@@ -78,18 +78,21 @@
 <li><strong>Guidance</strong>: the shared skill at <code>~/.agents/skills/deja-history/SKILL.md</code>. Kimi Code 0.28.1 scans both that directory and <code>$KIMI_CODE_HOME/skills</code>, and deja writes the shared one so a machine with several harnesses keeps one copy. The <code>~/.kimi/skills/</code> in some write-ups belongs to <code>MoonshotAI/kimi-cli</code>, a different tool with the same name. An older deja wrote a block into the global <code>AGENTS.md</code>, which install now removes.</li>
 <li><strong>Auto-recall</strong>: <code>deja install kimi-auto</code> adds marked <code>[[hooks]]</code> entries to</li>
 </ul>
-<p><code>$KIMI_CODE_HOME/config.toml</code>: two <code>UserPromptSubmit</code> hooks</p>
-<p>(<code>deja hook-context --plain --once</code>, <code>deja hook-prompt --plain</code>) and a</p>
-<p><code>PreCompact</code> one, and a <code>SessionEnd</code> hook that runs <code>deja hook-session-end</code>. Measured on 0.28.1, <code>UserPromptSubmit</code> is the only event</p>
-<p>whose output reaches the model, and it takes plain stdout, so the session</p>
-<p>digest rides the first prompt rather than a session-start hook. Two more</p>
-<p>entries, <code>PostToolUse</code> and <code>PostToolUseFailure</code> on <code>Bash</code>, run</p>
-<p><code>deja hook-tool-after --defer</code>: Kimi does not wait for them and drops what</p>
-<p>they print, so the fix pair for a failed command is held and handed over</p>
-<p>once, on the session&#39;s next prompt. A <code>PreToolUse</code> entry on <code>^(Edit|Write)$</code></p>
-<p>runs <code>deja hook-tool --defer</code> the same way: Kimi waits for it but keeps only</p>
-<p>a block&#39;s reason (<code>runPreToolUse</code>), so the line about the edited file comes</p>
-<p>with the next prompt, after the edit.</p>
+<p><code>$KIMI_CODE_HOME/config.toml</code>: <code>SessionStart</code> (<code>deja hook-context --kimi</code>), two</p>
+<p><code>UserPromptSubmit</code> hooks (<code>deja hook-context --plain --once</code>,</p>
+<p><code>deja hook-prompt --plain</code>), <code>PreCompact</code>, <code>SessionEnd</code> and <code>Stop</code></p>
+<p>(<code>deja hook-session-end</code>), <code>PreToolUse</code> on <code>^mcp__deja__</code></p>
+<p>(<code>deja hook-mcp-call</code>), <code>PostToolUse</code> on <code>^(Edit|Write|Bash)$</code> and</p>
+<p><code>PostToolUseFailure</code> on <code>Bash</code> (<code>deja hook-tool-after --kimi</code>), plus</p>
+<p><code>PreToolUse</code> on <code>^(Edit|Write)$</code> (<code>deja hook-tool --defer</code>). On <code>&lt;= 2.8.x</code>,</p>
+<p><code>SessionStart</code> and <code>PostToolUse</code> output is dropped, so <code>hook-context --kimi</code></p>
+<p>stays silent (leaving the digest on <code>UserPromptSubmit --once</code>), <code>hook-tool</code></p>
+<p>defers edit recall to <code>UserPromptSubmit</code>, and <code>hook-tool-after --kimi</code></p>
+<p>defers command fix pairs. On <code>&gt;= 2.9.0</code>, <code>SessionStart</code> emits</p>
+<p><code>hookSpecificOutput.additionalContext</code> and <code>PostToolUse</code> returns</p>
+<p><code>hookSpecificOutput.updatedToolOutput</code> for <code>Edit</code>/<code>Write</code> when <code>tool_output</code></p>
+<p>is under Kimi&#39;s 2000-character slice boundary (avoiding truncation of larger</p>
+<p>outputs and deferring <code>Bash</code>/error results to the next prompt).</p>
 <ul>
 <li><strong>Resume</strong>: <code>kimi --session &lt;sessionId&gt;</code>, run in the <code>workDir</code> from the</li>
 </ul>
