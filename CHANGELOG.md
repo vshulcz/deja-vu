@@ -7,9 +7,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.25.2] - 2026-11-28
+
+GigaCode CLI and CodeBuddy IDE 4.x history readers (bringing `deja` to 53
+coding agents), persistent `config.toml` defaults with detached and OpenAI
+async-batch embeddings, AEAD-sealed live index sidecars and Unix-socket MCP,
+Kimi 2.9 native hook outputs, delta-proportional rename and SQLite cursor
+indexing, and faster `deja audit --secrets` scans.
+
 ### Added
 
-- CodeBuddy IDE 4.x conversations are searchable. deja reads the history the IDE kept in `CodeBuddyExtension/Data` on macOS, Windows and Linux, with or without 5.x installed, under the same `codebuddy` source as CodeBuddy Code and IDE 5.x. Prompts are read without the context the IDE wrapped around them, answers to the agent's questions are kept, and file, edit, command and tool output records carry over as the 5.x converter writes them. Once IDE 5.x has converted a conversation, the converted transcript is read in its place, so an upgraded conversation is listed once with the turns added after the upgrade. A conversation the IDE kept in two workspace directories is read once, a conversation with no recorded time is dated by its files, and message files the IDE deleted when it compacted a conversation are not reported as unreadable. `DEJA_CODEBUDDY_LEGACY_ROOTS` points deja at another copy, such as one from a Remote-SSH machine.
+- GigaCode CLI (`gigacode`, `~/.gigacode/projects` JSONL sessions with `gigacode` and `gigacode-auto` installer targets, bringing `deja` to 53 coding agents) and CodeBuddy IDE 4.x (`CodeBuddyExtension/Data` on macOS, Windows, and Linux under `codebuddy`, deduplicating workspaces and 5.x-converted conversations, preserving user answers and tool records, and honoring `DEJA_CODEBUDDY_LEGACY_ROOTS`, from @XYZliang) (#6192, #6195).
+- Persistent user configuration in `~/.config/deja/config.toml` (`DEJA_CONFIG_FILE`), detached periodic `deja hook-embed` sidecar refreshes stored beside `index.db`, and OpenAI-compatible asynchronous batch embedding mode (`[embed].async_batch`) via `/v1/files` and `/v1/batches` (#6191, #6210).
+- AEAD-sealed live index records and sidecars while a vault is unlocked, OS keyring unlock inside hooks, and isolated multi-client MCP serving over `0600` Unix domain sockets (#6194).
+- Kimi Code CLI 2.9+ native `SessionStart` and `PostToolUse` JSON `additionalContext` hook outputs alongside the plugin skill, with version gating that preserves stdout behavior on Kimi versions below 2.9 (#6209).
+- External MCP tool CWD and command-output header unwrapping in hooks, unified filesystem project-path scoping across CLI and MCP, sealed session-end fix and rule candidate persistence, Crush `/user:deja` argument-expansion docs (from @gomitrah), updated ClickHouse Loom guide citation (from @zlareb1), a Glama MCP directory footer link, and a one-click star line in the README (#6177, #6184, #6196, #6202, #6203).
+
+### Changed
+
+- Binary session catalog, unified SQLite watermarks and `FileState.DBCursor` rowid and timestamp cursors, and `O(G + A)` delta-proportional file and directory rename pairing cut incremental index work without disk prefix reads on same-size moves (#6183, #6201).
+- `deja audit --secrets` skips disabled rule passes and scans with pooled 512 KiB LPT workers, cutting a 12 GB store scan from over 35 s to 7.26 s and surfacing `--secrets` in bare `deja audit`, while harness installers, CLI and MCP command registries, subprocess execution, and `hookengine` stores consolidate behind shared specs (#6178, #6179, #6180, #6181, #6182, #6185, #6186, #6188, #6190, #6200).
+
+### Fixed
+
+- Vault lock cleanup preserves a valid `.vault` archive when interrupted, and index append recovery keeps `append.pending` intact when `records.bin` truncation fails (#6207, #6208).
+- Streaming offset parses in `codex`, `antigravity`, and `claude` seed pre-offset metadata and token state, cap edit spans on UTF-8 rune boundaries, and re-read preamble-only transcripts from byte zero on the first turn append so incremental updates match cold rebuilds (#6193).
 
 ## [0.25.1] - 2026-11-24
 
@@ -2912,7 +2934,8 @@ See the release notes: Antigravity harness, share redaction hardening.
 - Stdio MCP memory server with `recall` and `recall_context` tools.
 - Idempotent installers for claude-code, codex, and opencode MCP config.
 
-[Unreleased]: https://github.com/vshulcz/deja-vu/compare/v0.25.1...HEAD
+[Unreleased]: https://github.com/vshulcz/deja-vu/compare/v0.25.2...HEAD
+[0.25.2]: https://github.com/vshulcz/deja-vu/compare/v0.25.1...v0.25.2
 [0.25.1]: https://github.com/vshulcz/deja-vu/compare/v0.25.0...v0.25.1
 [0.25.0]: https://github.com/vshulcz/deja-vu/compare/v0.24.3...v0.25.0
 [0.24.3]: https://github.com/vshulcz/deja-vu/compare/v0.24.2...v0.24.3
