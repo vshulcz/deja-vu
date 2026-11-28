@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"mime/multipart"
 	"net/http"
 	"net/url"
@@ -80,16 +81,16 @@ func BatchStatePath(dir string) string {
 	return strings.TrimSuffix(filepath.Clean(dir), string(filepath.Separator)) + ".embed-batch"
 }
 
-// EmbedIndexContext embeds index records and polls async batches until done
+// IndexContext embeds index records and polls async batches until done
 // or ctx is canceled. When interrupted in async batch mode, .embed-batch stays
 // on disk so the next run resumes without re-uploading.
-func EmbedIndexContext(ctx context.Context, dir string, client *Client, keep func(index.Record) bool) (Sidecar, error) {
+func IndexContext(ctx context.Context, dir string, client *Client, keep func(index.Record) bool) (Sidecar, error) {
 	if !client.AsyncBatch() {
 		return embedIndexSync(ctx, dir, client, keep)
 	}
 	poll := asyncBatchMinPoll
 	for {
-		sidecar, pending, err := EmbedIndexStep(ctx, dir, client, keep)
+		sidecar, pending, err := IndexStep(ctx, dir, client, keep)
 		if err != nil || !pending {
 			return sidecar, err
 		}
@@ -100,10 +101,10 @@ func EmbedIndexContext(ctx context.Context, dir string, client *Client, keep fun
 	}
 }
 
-// EmbedIndexStep executes one non-blocking step of indexing: submitting a new
+// IndexStep executes one non-blocking step of indexing: submitting a new
 // async batch if none is active, or checking active batches and absorbing any
 // completed outputs. Returns pending=true when remote batches are still running.
-func EmbedIndexStep(ctx context.Context, dir string, client *Client, keep func(index.Record) bool) (Sidecar, bool, error) {
+func IndexStep(ctx context.Context, dir string, client *Client, keep func(index.Record) bool) (Sidecar, bool, error) {
 	if !client.AsyncBatch() {
 		s, err := embedIndexSync(ctx, dir, client, keep)
 		return s, false, err
@@ -121,24 +122,22 @@ func EmbedIndexStep(ctx context.Context, dir string, client *Client, keep func(i
 		return Sidecar{}, false, err
 	}
 
-	st, err := readBatchState(dir)
+	st, hasState, err := readBatchState(dir)
 	if err != nil {
 		return Sidecar{}, false, err
 	}
-	if st != nil && (st.URL != client.URL || st.StoredModel != client.storedModel()) {
-		cleanupRemoteShards(ctx, client, st.URL, st.Shards, true)
+	if hasState && (st.URL != client.URL || st.StoredModel != client.storedModel()) {
+		cleanupRemoteShards(ctx, client, st.URL, st.Shards)
 		removeBatchState(dir)
-		st = nil
+		hasState = false
 	}
 
 	justCreated := false
-	if st == nil {
+	if !hasState {
 		// Copy covered so toEmbed deduplication does not mark records as already
 		// covered before vectors are persisted.
 		queuedSeen := make(map[uint64]bool, len(covered))
-		for k, v := range covered {
-			queuedSeen[k] = v
-		}
+		maps.Copy(queuedSeen, covered)
 		pending := toEmbed(recs, queuedSeen)
 		if len(pending) == 0 {
 			old.Model, old.Generation, old.Covered = client.storedModel(), gen, len(recs)
@@ -147,10 +146,11 @@ func EmbedIndexStep(ctx context.Context, dir string, client *Client, keep func(i
 			}
 			return old, false, nil
 		}
-		st, err = submitBatchShards(ctx, dir, client, baseURL, pending)
-		if err != nil {
-			return Sidecar{}, false, err
+		submitted, sErr := submitBatchShards(ctx, dir, client, baseURL, pending)
+		if sErr != nil {
+			return Sidecar{}, false, sErr
 		}
+		st = *submitted
 		justCreated = true
 	}
 
@@ -175,7 +175,7 @@ func EmbedIndexStep(ctx context.Context, dir string, client *Client, keep func(i
 			if err != nil {
 				if isUnsupportedOrMissingBatch(err) {
 					flushPartialVectors(dir, client.storedModel(), gen, &old, recs, covered, resolved)
-					cleanupRemoteShards(ctx, client, st.URL, st.Shards, true)
+					cleanupRemoteShards(ctx, client, st.URL, st.Shards)
 					removeBatchState(dir)
 				}
 				return Sidecar{}, false, err
@@ -189,16 +189,16 @@ func EmbedIndexStep(ctx context.Context, dir string, client *Client, keep func(i
 		case "validating", "in_progress", "finalizing", "cancelling", "queued":
 			anyPending = true
 		case "completed":
-			if err := absorbCompletedShard(ctx, client, baseURL, shard, resolved); err != nil {
+			if aErr := absorbCompletedShard(ctx, client, baseURL, shard, resolved); aErr != nil {
 				flushPartialVectors(dir, client.storedModel(), gen, &old, recs, covered, resolved)
-				cleanupRemoteShards(ctx, client, st.URL, st.Shards, true)
+				cleanupRemoteShards(ctx, client, st.URL, st.Shards)
 				removeBatchState(dir)
-				return Sidecar{}, false, err
+				return Sidecar{}, false, aErr
 			}
 		case "failed", "expired", "cancelled":
 			detail := terminalBatchError(ctx, client, baseURL, b)
 			flushPartialVectors(dir, client.storedModel(), gen, &old, recs, covered, resolved)
-			cleanupRemoteShards(ctx, client, st.URL, st.Shards, true)
+			cleanupRemoteShards(ctx, client, st.URL, st.Shards)
 			removeBatchState(dir)
 			return Sidecar{}, false, fmt.Errorf("async embed batch %s entered terminal state %q%s", shard.BatchID, b.Status, detail)
 		default:
@@ -206,8 +206,8 @@ func EmbedIndexStep(ctx context.Context, dir string, client *Client, keep func(i
 		}
 	}
 
-	if err := mergeResolvedVectors(&old, recs, covered, resolved); err != nil {
-		return Sidecar{}, false, err
+	if mErr := mergeResolvedVectors(&old, recs, covered, resolved); mErr != nil {
+		return Sidecar{}, false, mErr
 	}
 	if anyPending {
 		if len(resolved) > 0 && len(old.Vectors) > 0 {
@@ -216,16 +216,14 @@ func EmbedIndexStep(ctx context.Context, dir string, client *Client, keep func(i
 				return Sidecar{}, false, wErr
 			}
 		}
-		if wErr := writeBatchState(dir, *st); wErr != nil {
+		if wErr := writeBatchState(dir, st); wErr != nil {
 			return Sidecar{}, false, wErr
 		}
 		return old, true, nil
 	}
 
 	coveredSet := make(map[uint64]bool, len(covered))
-	for k, v := range covered {
-		coveredSet[k] = v
-	}
+	maps.Copy(coveredSet, covered)
 	stillMissing := len(toEmbed(recs, coveredSet))
 	old.Model, old.Generation, old.Covered = client.storedModel(), gen, len(recs)-stillMissing
 	if wErr := write(dir, old); wErr != nil {
@@ -250,9 +248,7 @@ func absorbCompletedShard(ctx context.Context, client *Client, baseURL string, s
 	if err != nil {
 		return err
 	}
-	for id, vec := range vecs {
-		resolved[id] = vec
-	}
+	maps.Copy(resolved, vecs)
 	if shard.ErrorFileID != "" {
 		// Drain errors only to keep error diagnostics clean if output was empty;
 		// partial failures still delete remote artifacts below.
@@ -321,14 +317,14 @@ func submitBatchShards(ctx context.Context, dir string, client *Client, baseURL 
 	for i, payload := range payloads {
 		fileID, err := uploadBatchFile(ctx, client, baseURL, fmt.Sprintf("deja-batch-%d.jsonl", i), payload)
 		if err != nil {
-			cleanupRemoteShards(ctx, client, client.URL, st.Shards, true)
+			cleanupRemoteShards(ctx, client, client.URL, st.Shards)
 			removeBatchState(dir)
 			return nil, err
 		}
 		b, err := createBatch(ctx, client, baseURL, fileID)
 		if err != nil {
 			_ = deleteRemoteFile(ctx, client, baseURL, fileID)
-			cleanupRemoteShards(ctx, client, client.URL, st.Shards, true)
+			cleanupRemoteShards(ctx, client, client.URL, st.Shards)
 			removeBatchState(dir)
 			return nil, err
 		}
@@ -408,22 +404,22 @@ func batchBaseURL(endpoint string) (string, error) {
 	return strings.TrimRight(u.String(), "/"), nil
 }
 
-func readBatchState(dir string) (*asyncBatchState, error) {
+func readBatchState(dir string) (asyncBatchState, bool, error) {
 	raw, err := vault.ReadSealedFile(dir, BatchStatePath(dir), vault.DomainSidecar)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return nil, nil
+			return asyncBatchState{}, false, nil
 		}
-		return nil, err
+		return asyncBatchState{}, false, err
 	}
 	var st asyncBatchState
-	if err := json.Unmarshal(raw, &st); err != nil {
-		return nil, fmt.Errorf("decode %s: %w", BatchStatePath(dir), err)
+	if uErr := json.Unmarshal(raw, &st); uErr != nil {
+		return asyncBatchState{}, false, fmt.Errorf("decode %s: %w", BatchStatePath(dir), uErr)
 	}
 	if len(st.Shards) == 0 {
-		return nil, nil
+		return asyncBatchState{}, false, nil
 	}
-	return &st, nil
+	return st, true, nil
 }
 
 func writeBatchState(dir string, st asyncBatchState) error {
@@ -590,7 +586,7 @@ func deleteShardFiles(ctx context.Context, client *Client, baseURL string, shard
 	_ = deleteRemoteFile(ctx, client, baseURL, shard.ErrorFileID)
 }
 
-func cleanupRemoteShards(ctx context.Context, client *Client, endpointURL string, shards []asyncBatchShard, cancelActive bool) {
+func cleanupRemoteShards(ctx context.Context, client *Client, endpointURL string, shards []asyncBatchShard) {
 	baseURL, err := batchBaseURL(endpointURL)
 	if err != nil {
 		return
@@ -598,7 +594,7 @@ func cleanupRemoteShards(ctx context.Context, client *Client, endpointURL string
 	cleanCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
 	for _, shard := range shards {
-		if cancelActive && !shard.Done && shard.BatchID != "" {
+		if !shard.Done && shard.BatchID != "" {
 			_ = cancelBatch(cleanCtx, client, baseURL, shard.BatchID)
 		}
 		deleteShardFiles(cleanCtx, client, baseURL, shard)

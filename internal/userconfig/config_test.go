@@ -487,8 +487,8 @@ func TestConfigTypeErrorsStringListsSubagentsAndHome(t *testing.T) {
 	}
 
 	falseBatchPath := filepath.Join(t.TempDir(), "async-false.toml")
-	if err := os.WriteFile(falseBatchPath, []byte("[embed]\nasync_batch = false\n"), 0o600); err != nil {
-		t.Fatal(err)
+	if wErr := os.WriteFile(falseBatchPath, []byte("[embed]\nasync_batch = false\n"), 0o600); wErr != nil {
+		t.Fatal(wErr)
 	}
 	falseBatchCfg, err := LoadPath(falseBatchPath)
 	if err != nil {

@@ -251,6 +251,7 @@ func newAsyncBatchTestServer(t *testing.T, completeOnPoll int32, onBatchCreated 
 			t.Errorf("unexpected synchronous /v1/embeddings call in async batch mode")
 			http.Error(w, "sync forbidden", http.StatusInternalServerError)
 		case r.Method == http.MethodPost && r.URL.Path == "/v1/files":
+			r.Body = http.MaxBytesReader(w, r.Body, 10<<20)
 			f, _, err := r.FormFile("file")
 			if err != nil {
 				t.Errorf("FormFile: %v", err)

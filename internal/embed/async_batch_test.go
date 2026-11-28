@@ -29,7 +29,6 @@ type mockBatchState struct {
 	status      string
 	polls       int
 	completeAt  int
-	failWith    string
 	terminalErr string
 	outputID    string
 	errorID     string
@@ -109,6 +108,7 @@ func newMockOpenAIBatchServer(t *testing.T) *mockBatchServer {
 			http.Error(w, "upload unsupported", m.postStatus)
 			return
 		}
+		r.Body = http.MaxBytesReader(w, r.Body, 32<<20)
 		if err := r.ParseMultipartForm(32 << 20); err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
@@ -252,19 +252,20 @@ func newMockOpenAIBatchServer(t *testing.T) *mockBatchServer {
 			}
 			b.polls++
 			if !b.canceled && b.polls >= b.completeAt {
-				if b.terminalErr != "" {
+				switch {
+				case b.terminalErr != "":
 					b.status = b.terminalErr
 					m.seq++
 					errID := fmt.Sprintf("file-err-%d", m.seq)
 					m.files[errID] = `{"custom_id":"x","response":{"status_code":429},"error":{"code":"batch_failed","message":"quota exceeded"}}` + "\n"
 					b.errorID = errID
-				} else if m.failAllErr {
+				case m.failAllErr:
 					b.status = "completed"
 					m.seq++
 					errID := fmt.Sprintf("file-err-%d", m.seq)
 					m.files[errID] = `{"custom_id":"x","response":{"status_code":400,"body":{"error":{"message":"invalid model"}}}}` + "\n"
 					b.errorID = errID
-				} else {
+				default:
 					b.status = "completed"
 					m.seq++
 					outID := fmt.Sprintf("file-out-%d", m.seq)
@@ -336,9 +337,9 @@ func TestAsyncBatchNonBlockingStepLifecycle(t *testing.T) {
 	}
 
 	// Step 1: uploads JSONL and creates batch; returns pending=true without blocking.
-	_, pending, err := EmbedIndexStep(context.Background(), dir, client, nil)
+	_, pending, err := IndexStep(context.Background(), dir, client, nil)
 	if err != nil || !pending {
-		t.Fatalf("step 1 EmbedIndexStep = (pending=%v, err=%v), want (true, nil)", pending, err)
+		t.Fatalf("step 1 IndexStep = (pending=%v, err=%v), want (true, nil)", pending, err)
 	}
 	if _, statErr := os.Stat(BatchStatePath(dir)); statErr != nil {
 		t.Fatalf("expected %s to exist while pending: %v", BatchStatePath(dir), statErr)
@@ -348,18 +349,18 @@ func TestAsyncBatchNonBlockingStepLifecycle(t *testing.T) {
 	}
 
 	// Step 2: poll sees in_progress (poll 1 < completeAt 2) -> still pending, no re-upload.
-	_, pending, err = EmbedIndexStep(context.Background(), dir, client, nil)
+	_, pending, err = IndexStep(context.Background(), dir, client, nil)
 	if err != nil || !pending {
-		t.Fatalf("step 2 EmbedIndexStep = (pending=%v, err=%v), want (true, nil)", pending, err)
+		t.Fatalf("step 2 IndexStep = (pending=%v, err=%v), want (true, nil)", pending, err)
 	}
 	if srv.uploadCalls.Load() != 1 || srv.createCalls.Load() != 1 {
 		t.Fatalf("step 2 re-uploaded/created batch: upload=%d create=%d", srv.uploadCalls.Load(), srv.createCalls.Load())
 	}
 
 	// Step 3: poll reaches completeAt -> downloads output, deletes remote files, writes .vectors.bin, removes .embed-batch.
-	sidecar, pending, err := EmbedIndexStep(context.Background(), dir, client, nil)
+	sidecar, pending, err := IndexStep(context.Background(), dir, client, nil)
 	if err != nil || pending {
-		t.Fatalf("step 3 EmbedIndexStep = (pending=%v, err=%v), want (false, nil)", pending, err)
+		t.Fatalf("step 3 IndexStep = (pending=%v, err=%v), want (false, nil)", pending, err)
 	}
 	if len(sidecar.Vectors) != 5 || sidecar.Covered != 5 {
 		t.Fatalf("sidecar vectors=%d covered=%d, want 5/5", len(sidecar.Vectors), sidecar.Covered)
@@ -393,8 +394,8 @@ func TestAsyncBatchContextCancelPreservesStateAndResumes(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
 	defer cancel()
-	if _, err := EmbedIndexContext(ctx, dir, client, nil); !errors.Is(err, context.DeadlineExceeded) && !errors.Is(err, context.Canceled) {
-		t.Fatalf("EmbedIndexContext interrupted = %v, want context cancel/deadline", err)
+	if _, err := IndexContext(ctx, dir, client, nil); !errors.Is(err, context.DeadlineExceeded) && !errors.Is(err, context.Canceled) {
+		t.Fatalf("IndexContext interrupted = %v, want context cancel/deadline", err)
 	}
 	if _, err := os.Stat(BatchStatePath(dir)); err != nil {
 		t.Fatalf("expected .embed-batch preserved on cancel: %v", err)
@@ -404,9 +405,9 @@ func TestAsyncBatchContextCancelPreservesStateAndResumes(t *testing.T) {
 	srv.mu.Lock()
 	srv.batches[srv.batchOrder[0]].completeAt = 1
 	srv.mu.Unlock()
-	done, err := EmbedIndexContext(context.Background(), dir, client, nil)
+	done, err := IndexContext(context.Background(), dir, client, nil)
 	if err != nil {
-		t.Fatalf("resumed EmbedIndexContext = %v", err)
+		t.Fatalf("resumed IndexContext = %v", err)
 	}
 	if len(done.Vectors) != 5 {
 		t.Fatalf("resumed vectors = %d, want 5", len(done.Vectors))
@@ -440,9 +441,9 @@ func TestAsyncBatchSplitsShardsByLinesAndBytes(t *testing.T) {
 			t.Setenv("DEJA_EMBED_ASYNC_BATCH", "1")
 			client := &Client{URL: srv.srv.URL + "/v1/embeddings", Model: "text-embedding-3-small"}
 
-			done, err := EmbedIndexContext(context.Background(), dir, client, nil)
+			done, err := IndexContext(context.Background(), dir, client, nil)
 			if err != nil {
-				t.Fatalf("EmbedIndexContext = %v", err)
+				t.Fatalf("IndexContext = %v", err)
 			}
 			if len(done.Vectors) != 5 {
 				t.Fatalf("vectors = %d, want 5", len(done.Vectors))
@@ -464,7 +465,7 @@ func TestAsyncBatchErrorsNeverFallbackToSync(t *testing.T) {
 			srv := newMockOpenAIBatchServer(t)
 			srv.postStatus = code
 			client := &Client{URL: srv.srv.URL + "/v1/embeddings", Model: "m"}
-			if _, _, err := EmbedIndexStep(context.Background(), dir, client, nil); err == nil {
+			if _, _, err := IndexStep(context.Background(), dir, client, nil); err == nil {
 				t.Fatal("expected error when /files unsupported")
 			}
 			if srv.syncCalls.Load() != 0 {
@@ -479,7 +480,7 @@ func TestAsyncBatchErrorsNeverFallbackToSync(t *testing.T) {
 			srv := newMockOpenAIBatchServer(t)
 			srv.terminalTo = status
 			client := &Client{URL: srv.srv.URL + "/v1/embeddings", Model: "m"}
-			_, err := EmbedIndexContext(context.Background(), dir, client, nil)
+			_, err := IndexContext(context.Background(), dir, client, nil)
 			if err == nil || !strings.Contains(err.Error(), status) {
 				t.Fatalf("err = %v, want terminal status %q", err, status)
 			}
@@ -497,7 +498,7 @@ func TestAsyncBatchErrorsNeverFallbackToSync(t *testing.T) {
 		srv := newMockOpenAIBatchServer(t)
 		srv.failAllErr = true
 		client := &Client{URL: srv.srv.URL + "/v1/embeddings", Model: "m"}
-		_, err := EmbedIndexContext(context.Background(), dir, client, nil)
+		_, err := IndexContext(context.Background(), dir, client, nil)
 		if err == nil || !strings.Contains(err.Error(), "invalid model") {
 			t.Fatalf("err = %v, want error detail from error_file_id", err)
 		}
@@ -515,7 +516,7 @@ func TestAsyncBatchConfigChangeCancelsOldBatchAndStartsFresh(t *testing.T) {
 
 	t.Setenv("DEJA_EMBED_ASYNC_BATCH", "1")
 	oldClient := &Client{URL: srv.srv.URL + "/v1/embeddings", Model: "model-v1", PassagePrefix: "old: "}
-	_, pending, err := EmbedIndexStep(context.Background(), dir, oldClient, nil)
+	_, pending, err := IndexStep(context.Background(), dir, oldClient, nil)
 	if err != nil || !pending {
 		t.Fatalf("initial step = (%v, %v)", pending, err)
 	}
@@ -524,9 +525,9 @@ func TestAsyncBatchConfigChangeCancelsOldBatchAndStartsFresh(t *testing.T) {
 	// Switching model/prefix cancels the queued batch and submits a fresh one.
 	srv.completeAt = 1
 	newClient := &Client{URL: srv.srv.URL + "/v1/embeddings", Model: "model-v2", PassagePrefix: "new: "}
-	done, err := EmbedIndexContext(context.Background(), dir, newClient, nil)
+	done, err := IndexContext(context.Background(), dir, newClient, nil)
 	if err != nil {
-		t.Fatalf("EmbedIndexContext after config change = %v", err)
+		t.Fatalf("IndexContext after config change = %v", err)
 	}
 	if len(done.Vectors) != 5 {
 		t.Fatalf("vectors = %d, want 5", len(done.Vectors))
@@ -577,9 +578,9 @@ func TestAsyncBatchVaultSealsStateAndFailsClosedWhenLocked(t *testing.T) {
 	t.Setenv("DEJA_EMBED_ASYNC_BATCH", "1")
 	client := &Client{URL: srv.srv.URL + "/v1/embeddings", Model: "text-embedding-3-small"}
 
-	_, pending, err := EmbedIndexStep(context.Background(), dir, client, nil)
+	_, pending, err := IndexStep(context.Background(), dir, client, nil)
 	if err != nil || !pending {
-		t.Fatalf("EmbedIndexStep = (%v, %v)", pending, err)
+		t.Fatalf("IndexStep = (%v, %v)", pending, err)
 	}
 	raw, err := os.ReadFile(BatchStatePath(dir))
 	if err != nil {
@@ -597,7 +598,7 @@ func TestAsyncBatchVaultSealsStateAndFailsClosedWhenLocked(t *testing.T) {
 	if err := vault.Lock(dir, "batch-vault-pass"); err != nil {
 		t.Fatalf("vault.Lock: %v", err)
 	}
-	if _, _, err := EmbedIndexStep(context.Background(), dir, client, nil); !errors.Is(err, vault.ErrLocked) {
-		t.Fatalf("locked EmbedIndexStep = %v, want vault.ErrLocked", err)
+	if _, _, err := IndexStep(context.Background(), dir, client, nil); !errors.Is(err, vault.ErrLocked) {
+		t.Fatalf("locked IndexStep = %v, want vault.ErrLocked", err)
 	}
 }

@@ -301,7 +301,7 @@ func Path(dir string) string {
 // trust policy withholds off the wire to an external endpoint. A nil keep
 // embeds every record.
 func EmbedIndex(dir string, client *Client, keep func(index.Record) bool) (Sidecar, error) { //nolint:revive // the name is used from cmd/deja
-	return EmbedIndexContext(context.Background(), dir, client, keep)
+	return IndexContext(context.Background(), dir, client, keep)
 }
 
 func embedIndexSync(ctx context.Context, dir string, client *Client, keep func(index.Record) bool) (Sidecar, error) {

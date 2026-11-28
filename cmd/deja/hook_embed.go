@@ -38,7 +38,7 @@ func runHookEmbedPass(dir string) error {
 	if err != nil {
 		return err
 	}
-	_, pending, err := embed.EmbedIndexStep(context.Background(), dir, client, keep)
+	_, pending, err := embed.IndexStep(context.Background(), dir, client, keep)
 	if err != nil {
 		return err
 	}
