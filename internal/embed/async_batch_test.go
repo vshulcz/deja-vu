@@ -108,22 +108,48 @@ func newMockOpenAIBatchServer(t *testing.T) *mockBatchServer {
 			http.Error(w, "upload unsupported", m.postStatus)
 			return
 		}
-		r.Body = http.MaxBytesReader(w, r.Body, 32<<20)
-		if err := r.ParseMultipartForm(32 << 20); err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
-			return
-		}
-		if r.FormValue("purpose") != "batch" {
-			http.Error(w, "bad purpose", http.StatusBadRequest)
-			return
-		}
-		f, _, err := r.FormFile("file")
+		r.Body = http.MaxBytesReader(w, r.Body, 4<<20)
+		mr, err := r.MultipartReader()
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
-		defer func() { _ = f.Close() }()
-		raw, _ := io.ReadAll(f)
+		var (
+			purpose string
+			raw     []byte
+			hasFile bool
+		)
+		for {
+			part, pErr := mr.NextPart()
+			if errors.Is(pErr, io.EOF) {
+				break
+			}
+			if pErr != nil {
+				http.Error(w, pErr.Error(), http.StatusBadRequest)
+				return
+			}
+			data, rErr := io.ReadAll(part)
+			_ = part.Close()
+			if rErr != nil {
+				http.Error(w, rErr.Error(), http.StatusBadRequest)
+				return
+			}
+			switch part.FormName() {
+			case "purpose":
+				purpose = string(data)
+			case "file":
+				raw = data
+				hasFile = true
+			}
+		}
+		if purpose != "batch" {
+			http.Error(w, "bad purpose", http.StatusBadRequest)
+			return
+		}
+		if !hasFile {
+			http.Error(w, "missing file", http.StatusBadRequest)
+			return
+		}
 		m.mu.Lock()
 		m.seq++
 		id := fmt.Sprintf("file-in-%d", m.seq)
