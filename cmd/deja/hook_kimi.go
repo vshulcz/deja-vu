@@ -85,13 +85,28 @@ func kimiSemverAtLeast29(raw string) bool {
 	return major > 2 || (major == 2 && minor >= 9)
 }
 
+func hasSemverBoundary(s string, i int) bool {
+	if i == 0 {
+		return true
+	}
+	prev := rune(s[i-1])
+	if prev == 'v' || prev == 'V' {
+		if i == 1 {
+			return true
+		}
+		pprev := rune(s[i-2])
+		return !unicode.IsLetter(pprev) && !unicode.IsDigit(pprev) && pprev != '.'
+	}
+	return !unicode.IsLetter(prev) && !unicode.IsDigit(prev) && prev != '.'
+}
+
 func parseKimiSemver(s string) (major, minor, patch int, ok bool) {
 	for i := 0; i < len(s); i++ {
 		if !unicode.IsDigit(rune(s[i])) {
 			continue
 		}
-		// Require a word boundary so hashes or dates glued to letters don't match.
-		if i > 0 && (unicode.IsLetter(rune(s[i-1])) || unicode.IsDigit(rune(s[i-1]))) {
+		// Require a word boundary (or standalone v prefix) so rejected prefixes cannot match via a following dot.
+		if !hasSemverBoundary(s, i) {
 			continue
 		}
 		j := i

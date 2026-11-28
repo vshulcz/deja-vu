@@ -389,3 +389,96 @@ func TestKimiAutoInstallUpgradeAndDoctor(t *testing.T) {
 		t.Fatalf("doctor auto-recall row for kimi = %+v, want wired and present binary", kimiRow)
 	}
 }
+
+func TestKimiVersionDiscoveryAndHelpers(t *testing.T) {
+	writeFakeKimi := func(t *testing.T, dir, unixBody, winBody string) string {
+		t.Helper()
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		name, body := "kimi", unixBody
+		if runtime.GOOS == "windows" {
+			name, body = "kimi.cmd", winBody
+		}
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, []byte(body), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+
+	for _, s := range []string{"", "none", "abc123def", "only100", "2.", "2.x", "v2.8.9", "rev2.9.0", "sha1.9.0", "2.999999999999999999999999"} {
+		if kimiSemverAtLeast29(s) {
+			t.Errorf("kimiSemverAtLeast29(%q) = true, want false", s)
+		}
+	}
+	for _, s := range []string{"kimi-code 2.9.0", "v2.10", "3.0.1"} {
+		if !kimiSemverAtLeast29(s) {
+			t.Errorf("kimiSemverAtLeast29(%q) = false, want true", s)
+		}
+	}
+
+	prefix := t.TempDir()
+	pkgDir := filepath.Join(prefix, "lib", "node_modules", "@moonshot-ai", "kimi-code")
+	if err := os.MkdirAll(pkgDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(pkgDir, "package.json"), []byte(`{"name":"@moonshot-ai/kimi-code","version":"2.9.2"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	binDir := filepath.Join(prefix, "bin")
+	binPath := writeFakeKimi(t, binDir, "#!/bin/sh\nexit 1\n", "@exit /b 1\r\n")
+	if got := kimiPackageVersionNear(binPath); got != "2.9.2" {
+		t.Fatalf("kimiPackageVersionNear(%s) = %q, want 2.9.2", binPath, got)
+	}
+
+	// Non-matching package.json and malformed JSON must fall through to empty string.
+	badRoot := filepath.Join(t.TempDir(), "a", "b", "c", "d", "bad")
+	badPkgDir := filepath.Join(badRoot, "node_modules", "@moonshot-ai", "kimi-code")
+	if err := os.MkdirAll(badPkgDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(badPkgDir, "package.json"), []byte(`{"name":"other-pkg","version":"9.9.9"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(badRoot, "package.json"), []byte(`{bad json`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := kimiPackageVersionNear(filepath.Join(badRoot, "kimi")); got != "" {
+		t.Fatalf("kimiPackageVersionNear(bad) = %q, want empty", got)
+	}
+	if got := kimiPackageVersionNear(filepath.Join(t.TempDir(), "missing", "kimi")); got != "" {
+		t.Fatalf("kimiPackageVersionNear(missing) = %q, want empty", got)
+	}
+
+	t.Setenv("DEJA_KIMI_VERSION", "")
+	t.Setenv("PATH", t.TempDir())
+	if kimiSupportsHookOutputs() {
+		t.Fatal("kimiSupportsHookOutputs() = true with empty PATH, want false")
+	}
+
+	t.Setenv("PATH", binDir)
+	if !kimiSupportsHookOutputs() {
+		t.Fatal("kimiSupportsHookOutputs() = false with 2.9.2 package.json near bin, want true")
+	}
+
+	cliOKDir := filepath.Join(t.TempDir(), "a", "b", "c", "d", "e", "cli-ok")
+	writeFakeKimi(t, cliOKDir, "#!/bin/sh\necho \"kimi, version 2.10.0\"\n", "@echo kimi, version 2.10.0\r\n")
+	t.Setenv("PATH", cliOKDir)
+	if !kimiSupportsHookOutputs() {
+		t.Fatal("kimiSupportsHookOutputs() = false with kimi --version 2.10.0, want true")
+	}
+
+	cliFailDir := filepath.Join(t.TempDir(), "a", "b", "c", "d", "e", "cli-fail")
+	writeFakeKimi(t, cliFailDir, "#!/bin/sh\nexit 1\n", "@exit /b 1\r\n")
+	t.Setenv("PATH", cliFailDir)
+	if kimiSupportsHookOutputs() {
+		t.Fatal("kimiSupportsHookOutputs() = true when kimi --version fails, want false")
+	}
+
+	dir, _ := seedKimiHookWorkspace(t)
+	withHookStdin(t, `{"prompt":"hi"}`)
+	if err := runKimiHook(dir, "hook-prompt", []string{"--kimi"}, func(string, []string) error { return nil }); err != nil {
+		t.Fatalf("runKimiHook default branch err = %v", err)
+	}
+}
