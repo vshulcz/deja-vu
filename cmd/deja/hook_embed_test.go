@@ -440,3 +440,113 @@ func TestRunEmbedContextAsyncBatchCancelAndResume(t *testing.T) {
 		t.Fatalf("resumed sidecar = (%+v, %v), want Covered=1", s, rErr)
 	}
 }
+
+func TestHookEmbedSentinelAndTimestampBranches(t *testing.T) {
+	// readTimestampFile handles missing files and fallbackModTime for garbage content.
+	tmp := t.TempDir()
+	missing := filepath.Join(tmp, "missing-ts")
+	if _, ok := readTimestampFile(missing, true); ok {
+		t.Fatal("readTimestampFile(missing) = true, want false")
+	}
+
+	badTS := filepath.Join(tmp, "bad-ts")
+	if wErr := os.WriteFile(badTS, []byte("not-a-timestamp\n"), 0o600); wErr != nil {
+		t.Fatal(wErr)
+	}
+	modTime := time.Now().Add(-5 * time.Minute).Truncate(time.Second)
+	_ = os.Chtimes(badTS, modTime, modTime)
+	if _, ok := readTimestampFile(badTS, false); ok {
+		t.Fatal("readTimestampFile(garbage, fallback=false) = true, want false")
+	}
+	if ts, ok := readTimestampFile(badTS, true); !ok || !ts.Equal(modTime) {
+		t.Fatalf("readTimestampFile(garbage, fallback=true) = (%v, %v), want %v", ts, ok, modTime)
+	}
+
+	// canClaimEmbedSentinel holds fresh garbage / foreign claims and reclaims stale ones.
+	garbageSentinel := filepath.Join(tmp, "garbage.embed-running")
+	if wErr := os.WriteFile(garbageSentinel, []byte("corrupt-sentinel\n"), 0o600); wErr != nil {
+		t.Fatal(wErr)
+	}
+	if canClaimEmbedSentinel(garbageSentinel) {
+		t.Fatal("canClaimEmbedSentinel(fresh garbage) = true, want false")
+	}
+	staleTime := time.Now().Add(-hookEmbedFallbackStale - time.Minute)
+	_ = os.Chtimes(garbageSentinel, staleTime, staleTime)
+	if !canClaimEmbedSentinel(garbageSentinel) {
+		t.Fatal("canClaimEmbedSentinel(stale garbage) = false, want true")
+	}
+
+	foreignSentinel := filepath.Join(tmp, "foreign.embed-running")
+	writeClaim(t, foreignSentinel, 10*time.Second, "owner 424242 0 other-remote-host\n")
+	if canClaimEmbedSentinel(foreignSentinel) {
+		t.Fatal("canClaimEmbedSentinel(fresh foreign host) = true, want false")
+	}
+	_ = os.Chtimes(foreignSentinel, staleTime, staleTime)
+	if !canClaimEmbedSentinel(foreignSentinel) {
+		t.Fatal("canClaimEmbedSentinel(stale foreign host) = false, want true")
+	}
+
+	// requestPeriodicEmbed cleans up .embed-running if spawning the detached worker fails.
+	dir, _ := setupPeriodicEmbedTest(t, "[embed]\nevery = \"30m\"\n")
+	prevStart := startEmbedWorker
+	t.Cleanup(func() { startEmbedWorker = prevStart })
+	startEmbedWorker = func(*exec.Cmd) (int, error) {
+		return 0, errors.New("spawn failed")
+	}
+	requestPeriodicEmbed(dir)
+	if _, statErr := os.Stat(embedRunningPath(dir)); !os.IsNotExist(statErr) {
+		t.Fatalf("expected .embed-running removed after spawn error, err=%v", statErr)
+	}
+
+	// runHookEmbed on errEmbedBatchPending clears .embed-running and .embed-retry without writing .embed-last.
+	running := embedRunningPath(dir)
+	retry := embedRetryPath(dir)
+	if wErr := os.WriteFile(running, []byte("123"), 0o600); wErr != nil {
+		t.Fatal(wErr)
+	}
+	if wErr := os.WriteFile(retry, []byte("999"), 0o600); wErr != nil {
+		t.Fatal(wErr)
+	}
+	prevRunner := embedRunner
+	t.Cleanup(func() { embedRunner = prevRunner })
+	embedRunner = func(string) error { return errEmbedBatchPending }
+	runHookEmbed(dir)
+	for _, p := range []string{running, retry, embedLastPath(dir)} {
+		if _, statErr := os.Stat(p); !os.IsNotExist(statErr) {
+			t.Fatalf("expected %s absent after pending hook pass, err=%v", p, statErr)
+		}
+	}
+
+	// runHookEmbedPass direct guard branches: off, disabled URL, invalid index dir, and sync IndexStep error.
+	t.Setenv("DEJA_EMBED_OFF", "1")
+	if err := runHookEmbedPass(dir); err == nil {
+		t.Fatal("runHookEmbedPass(DEJA_EMBED_OFF=1) = nil, want error")
+	}
+	t.Setenv("DEJA_EMBED_OFF", "")
+	t.Setenv("DEJA_EMBED_URL", "off")
+	if err := runHookEmbedPass(dir); err == nil {
+		t.Fatal("runHookEmbedPass(DEJA_EMBED_URL=off) = nil, want error")
+	}
+	notADir := filepath.Join(tmp, "not-a-dir")
+	if wErr := os.WriteFile(notADir, []byte("file"), 0o600); wErr != nil {
+		t.Fatal(wErr)
+	}
+	ts := newAsyncBatchTestServer(t, 0, nil)
+	defer ts.Close()
+	t.Setenv("DEJA_EMBED_URL", ts.URL+"/v1/embeddings")
+	if err := runHookEmbedPass(notADir); err == nil {
+		t.Fatal("runHookEmbedPass(regular file dir) = nil, want error")
+	}
+	failSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "upstream down", http.StatusInternalServerError)
+	}))
+	defer failSrv.Close()
+	writeClaudeFixture(t, filepath.Join(os.Getenv("DEJA_CLAUDE_ROOT"), "p", "fail.jsonl"), "fail-s", []string{
+		`{"type":"user","sessionId":"fail-s","timestamp":"2026-01-02T03:04:05Z","message":{"role":"user","content":"session triggering 500 embed failure"}}`,
+	})
+	t.Setenv("DEJA_EMBED_URL", failSrv.URL+"/v1/embeddings")
+	t.Setenv("DEJA_EMBED_ASYNC_BATCH", "0")
+	if err := runHookEmbedPass(dir); err == nil {
+		t.Fatal("runHookEmbedPass(500 embeddings) = nil, want error")
+	}
+}
