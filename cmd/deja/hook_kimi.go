@@ -14,7 +14,7 @@ import (
 	"unicode"
 	"unicode/utf16"
 
-	"github.com/vshulcz/deja-vu/internal/hideconsole"
+	"github.com/vshulcz/deja-vu/internal/proc"
 )
 
 const kimiBinaryTimeout = 500 * time.Millisecond
@@ -35,8 +35,7 @@ func kimiSupportsHookOutputs() bool {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), kimiBinaryTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, bin, "--version")
-	hideconsole.Apply(cmd)
+	cmd := proc.CommandContext(ctx, bin, "--version")
 	out, err := cmd.Output()
 	if err != nil {
 		return false
@@ -105,7 +104,7 @@ func parseKimiSemver(s string) (major, minor, patch int, ok bool) {
 			continue
 		}
 		maj, err1 := strconv.Atoi(parts[0])
-		min, err2 := strconv.Atoi(parts[1])
+		mn, err2 := strconv.Atoi(parts[1])
 		if err1 != nil || err2 != nil {
 			i = j
 			continue
@@ -114,7 +113,7 @@ func parseKimiSemver(s string) (major, minor, patch int, ok bool) {
 		if len(parts) >= 3 && parts[2] != "" {
 			pat, _ = strconv.Atoi(parts[2])
 		}
-		return maj, min, pat, true
+		return maj, mn, pat, true
 	}
 	return 0, 0, 0, false
 }

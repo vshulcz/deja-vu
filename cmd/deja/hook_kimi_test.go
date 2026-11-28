@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -293,14 +295,18 @@ func TestKimiAutoInstallUpgradeAndDoctor(t *testing.T) {
 
 	// Create a runnable fake binary on PATH so doctor reports wired rather than missing binary.
 	binDir := t.TempDir()
-	dejaExe := filepath.Join(binDir, "deja")
-	if err := os.WriteFile(dejaExe, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
-		t.Fatal(err)
+	dejaName := "deja"
+	if runtime.GOOS == "windows" {
+		dejaName = "deja.exe"
+	}
+	dejaExe := filepath.Join(binDir, dejaName)
+	if wErr := os.WriteFile(dejaExe, []byte("#!/bin/sh\nexit 0\n"), 0o755); wErr != nil {
+		t.Fatal(wErr)
 	}
 
 	cfgDir := filepath.Join(home, ".kimi-code")
-	if err := os.MkdirAll(cfgDir, 0o755); err != nil {
-		t.Fatal(err)
+	if mErr := os.MkdirAll(cfgDir, 0o755); mErr != nil {
+		t.Fatal(mErr)
 	}
 	cfgPath := filepath.Join(cfgDir, "config.toml")
 	exe := hookExeInConfigs(dejaExe)
@@ -314,28 +320,28 @@ func TestKimiAutoInstallUpgradeAndDoctor(t *testing.T) {
 		kimiHookMarker,
 		`[[hooks]]`,
 		`event = "UserPromptSubmit"`,
-		`command = "` + exe + ` hook-prompt --plain"`,
+		`command = ` + strconv.Quote(hookRun(exe, "hook-prompt", "--plain")),
 		`timeout = 30`,
 		``,
 		`[[hooks]]`,
 		`event = "PostToolUse"`,
 		`matcher = "Bash"`,
-		`command = "` + exe + ` hook-tool-after --defer"`,
+		`command = ` + strconv.Quote(hookRun(exe, "hook-tool-after", "--defer")),
 		`timeout = 30`,
 		``,
 		`[[hooks]]`,
 		`event = "PostToolUseFailure"`,
 		`matcher = "Bash"`,
-		`command = "` + exe + ` hook-tool-after --defer"`,
+		`command = ` + strconv.Quote(hookRun(exe, "hook-tool-after", "--defer")),
 		`timeout = 30`,
 		``,
 	}, "\n")
-	if err := os.WriteFile(cfgPath, []byte(initial), 0o600); err != nil {
-		t.Fatal(err)
+	if wErr := os.WriteFile(cfgPath, []byte(initial), 0o600); wErr != nil {
+		t.Fatal(wErr)
 	}
 
-	if _, err := installKimiAuto(dejaExe, false); err != nil {
-		t.Fatalf("installKimiAuto: %v", err)
+	if _, iErr := installKimiAuto(dejaExe, false); iErr != nil {
+		t.Fatalf("installKimiAuto: %v", iErr)
 	}
 	b, err := os.ReadFile(cfgPath)
 	if err != nil {
@@ -351,17 +357,17 @@ func TestKimiAutoInstallUpgradeAndDoctor(t *testing.T) {
 	}
 	for _, want := range []string{
 		`event = "SessionStart"`,
-		exe + ` hook-context --kimi`,
-		exe + ` hook-context --plain --once`,
-		exe + ` hook-prompt --plain`,
-		exe + ` hook-precompact --harness kimi`,
-		exe + ` hook-session-end`,
+		strconv.Quote(hookRun(exe, "hook-context", "--kimi")),
+		strconv.Quote(hookRun(exe, "hook-context", "--plain", "--once")),
+		strconv.Quote(hookRun(exe, "hook-prompt", "--plain")),
+		strconv.Quote(hookRun(exe, "hook-precompact", "--harness", "kimi")),
+		strconv.Quote(hookRun(exe, "hook-session-end")),
 		`matcher = "^mcp__deja__"`,
-		exe + ` hook-mcp-call`,
+		strconv.Quote(hookRun(exe, "hook-mcp-call")),
 		`matcher = "^(Edit|Write|Bash)$"`,
-		exe + ` hook-tool-after --kimi`,
+		strconv.Quote(hookRun(exe, "hook-tool-after", "--kimi")),
 		`matcher = "^(Edit|Write)$"`,
-		exe + ` hook-tool --defer`,
+		strconv.Quote(hookRun(exe, "hook-tool", "--defer")),
 	} {
 		if !strings.Contains(cfg, want) {
 			t.Errorf("upgraded config missing %q:\n%s", want, cfg)
