@@ -86,7 +86,7 @@ func encodeRepoFileTree(t repoFileTree) ([]byte, bool) {
 	if atNano == 0 {
 		return nil, false
 	}
-	binary.LittleEndian.PutUint64(hdr[13:21], uint64(atNano)) //nolint:gosec // signed UnixNano bit-preserved in fixed header
+	binary.LittleEndian.PutUint64(hdr[13:21], uint64(atNano))
 
 	var w symBinWriter
 	w.strSlice(t.files)
@@ -204,7 +204,9 @@ func orientRepoTree(cwd string) repoFileTree {
 				return filepath.SkipDir
 			}
 			if path != cwd {
-				if info, infoErr := d.Info(); infoErr == nil {
+				// os.Stat refreshes directory metadata on Windows/NTFS where
+				// ReadDir/DirEntry.Info can lag behind a just-created file.
+				if info, infoErr := os.Stat(path); infoErr == nil {
 					dirMtimes[path] = info.ModTime().UnixNano()
 				} else {
 					t.truncated = true

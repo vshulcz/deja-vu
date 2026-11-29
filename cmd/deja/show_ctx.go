@@ -283,10 +283,6 @@ type showOptions struct {
 	sliced bool
 }
 
-// showLargeSession is where `deja show` mentions the flags that read a slice.
-// A 200k-message transcript prints 600 001 lines.
-const showLargeSession = app.TerminalLargeSessionThreshold
-
 func parseShow(args []string) (showOptions, error) {
 	o := showOptions{limit: 50}
 	args = splitKnownValueFlags(args, "--harness", "--offset", "--limit")

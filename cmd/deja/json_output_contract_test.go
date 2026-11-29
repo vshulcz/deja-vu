@@ -53,7 +53,7 @@ func TestJSONOutputContractShowLargeSessionAndSlice(t *testing.T) {
 	claudeStore := filepath.Join(os.Getenv("DEJA_CLAUDE_ROOT"), "-work-large")
 	base := time.Now().Add(-2 * time.Hour).UTC()
 	lines := make([]string, 0, 1050)
-	for i := 0; i < 1050; i++ {
+	for i := range 1050 {
 		ts := base.Add(time.Duration(i) * time.Second).Format(time.RFC3339)
 		if i%2 == 0 {
 			lines = append(lines, fmt.Sprintf(`{"type":"user","sessionId":"large-1050","cwd":"/work/large","timestamp":%q,"message":{"role":"user","content":"turn %04d question about retry"}}`, ts, i))
@@ -76,8 +76,8 @@ func TestJSONOutputContractShowLargeSessionAndSlice(t *testing.T) {
 		t.Fatalf("deja show --json emitted terminal slice hint to stderr: %q", stderr)
 	}
 	var full sessionJSON
-	if err := json.Unmarshal([]byte(stdout), &full); err != nil {
-		t.Fatalf("deja show --json invalid JSON: %v\nout=%s", err, stdout[:min(len(stdout), 300)])
+	if uErr := json.Unmarshal([]byte(stdout), &full); uErr != nil {
+		t.Fatalf("deja show --json invalid JSON: %v\nout=%s", uErr, stdout[:min(len(stdout), 300)])
 	}
 	if full.Window.Total != 1050 || full.Window.Returned != 1050 || len(full.Session.Messages) != 1050 {
 		t.Fatalf("deja show --json returned total=%d returned=%d msgs=%d, want 1050",
@@ -89,8 +89,8 @@ func TestJSONOutputContractShowLargeSessionAndSlice(t *testing.T) {
 		t.Fatalf("deja show --json --offset 10 --limit 5: %v\nstderr=%s", err, sliceErr)
 	}
 	var sliced sessionJSON
-	if err := json.Unmarshal([]byte(sliceOut), &sliced); err != nil {
-		t.Fatalf("deja show --json slice invalid JSON: %v", err)
+	if uErr := json.Unmarshal([]byte(sliceOut), &sliced); uErr != nil {
+		t.Fatalf("deja show --json slice invalid JSON: %v", uErr)
 	}
 	if sliced.Window.Offset != 10 || sliced.Window.Limit != 5 || sliced.Window.Total != 1050 ||
 		sliced.Window.Returned != 5 || len(sliced.Session.Messages) != 5 || !sliced.Window.Capped {

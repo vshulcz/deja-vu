@@ -64,6 +64,9 @@ func TestInstallIndexWarmupRespectsRolePolicy(t *testing.T) {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			t.Fatal(err)
 		}
+		// On BSD/macOS under /tmp, new directories inherit wheel so chmod strips
+		// S_ISGID unless the directory group matches the effective gid first.
+		_ = os.Chown(dir, -1, os.Getegid())
 		if err := os.Chmod(dir, 0o775|os.ModeSetgid); err != nil {
 			t.Fatal(err)
 		}
@@ -104,9 +107,11 @@ func TestInstallIndexWarmupRespectsRolePolicy(t *testing.T) {
 		writeClaudeFixture(t, filepath.Join(claudeRoot, "proj", "s2.jsonl"), "s2", []string{
 			`{"type":"user","sessionId":"s2","timestamp":"2026-09-01T10:00:00Z","cwd":"/work/app","message":{"role":"user","content":"shared group session"}}`,
 		})
+		t.Setenv("DEJA_NO_AUTO_INDEX", "")
 		if err := index.Ensure(dir, "", true, &bytes.Buffer{}); err != nil {
 			t.Fatal(err)
 		}
+		t.Setenv("DEJA_NO_AUTO_INDEX", "1")
 		if !sharedIndexClientReady(dir, doctorIndexReport{State: "ok"}) {
 			t.Fatalf("sharedIndexClientReady returned false for shared-group ok index")
 		}

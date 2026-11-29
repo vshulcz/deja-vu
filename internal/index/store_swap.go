@@ -38,6 +38,10 @@ func swapIndexDir(dir, tmp string) error {
 		}
 	}
 	carryTombstoneMirror(dir, tmp)
+	// Capture shared-group policy and setgid group before parking dir, because
+	// dir disappears briefly during the swap and its parent may not be setgid.
+	wasShared := SharedGroup(dir)
+	sharedGID, hasSharedGID := sharedTargetGID(dir)
 	// The parking step can afford to wait: the index is still where readers
 	// look until it succeeds, so nobody is waiting on it, and this is the
 	// rename a pass that spent seconds building tmp would otherwise give up on
@@ -69,6 +73,11 @@ func swapIndexDir(dir, tmp string) error {
 	}
 	moveManifestCache(tmp, dir)
 	_, _ = clearParked(dir)
+	if wasShared {
+		chmodSharedDir(dir, sharedGID, hasSharedGID)
+		chmodSharedDir(filepath.Join(dir, "buckets"), sharedGID, hasSharedGID)
+		ensureSharedIndexPerms(dir)
+	}
 	return nil
 }
 

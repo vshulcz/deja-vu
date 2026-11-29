@@ -61,7 +61,7 @@ func osImport(file *ast.File) (alias string, dot bool) {
 func checkAtomicWriteAST(fset *token.FileSet, rel string, file *ast.File) []string {
 	osAlias, dotImport := osImport(file)
 	if dotImport {
-		return []string{fmt.Sprintf("%s: dot-import of os is forbidden", rel)}
+		return []string{rel + ": dot-import of os is forbidden"}
 	}
 	if osAlias == "" {
 		return nil

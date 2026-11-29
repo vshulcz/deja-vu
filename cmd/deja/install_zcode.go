@@ -141,6 +141,44 @@ func installZCodeWith(exe string, uninstall, alsoLiveConfig bool) (installResult
 	return zcodeAlsoLegacy(res, uninstall, edit)
 }
 
+func configureZCodeSeedOps(path string, ops *harness.Ops, ioErr *error, lastOld *[]byte) error {
+	seedOld, seedRoot, err := readZCodeSetting(path, false)
+	if err != nil {
+		return err
+	}
+	if len(seedOld) == 0 {
+		return nil
+	}
+	var specBytes []byte
+	if len(seedRoot) > 0 {
+		specBytes, err = marshalConfigLike(seedOld, seedRoot)
+		if err != nil {
+			return err
+		}
+	}
+	ops.ReadFile = func(string) ([]byte, error) {
+		*lastOld = specBytes
+		return specBytes, nil
+	}
+	ops.MarshalJSON = func(_ []byte, root map[string]any) ([]byte, error) {
+		next, merr := marshalConfigLike(seedOld, root)
+		if merr != nil {
+			return nil, merr
+		}
+		return append(next, '\n'), nil
+	}
+	ops.WriteFile = func(p string, _, next []byte) (string, error) {
+		formatted := matchFinalNewline(seedOld, matchLineEndings(seedOld, next))
+		a, werr := writeIfChanged(p, nil, formatted)
+		if werr != nil {
+			*ioErr = werr
+			return "", werr
+		}
+		return a, nil
+	}
+	return nil
+}
+
 func zcodeServerAt(path, exe string, uninstall bool) (installResult, error) {
 	ops, ioErr, lastOld := newCmdHarnessOps(false)
 	var entry map[string]any
@@ -148,38 +186,8 @@ func zcodeServerAt(path, exe string, uninstall bool) (installResult, error) {
 		entry = mcpServerEntry(exe)
 		if path == zcodeConfigPath() && !fileExists(path) &&
 			!fileExists(filepath.Join(filepath.Dir(path), "migrations", "settings-v1.json")) {
-			seedOld, seedRoot, err := readZCodeSetting(path, false)
-			if err != nil {
+			if err := configureZCodeSeedOps(path, ops, ioErr, lastOld); err != nil {
 				return installResult{}, err
-			}
-			if len(seedOld) > 0 {
-				var specBytes []byte
-				if len(seedRoot) > 0 {
-					specBytes, err = marshalConfigLike(seedOld, seedRoot)
-					if err != nil {
-						return installResult{}, err
-					}
-				}
-				ops.ReadFile = func(string) ([]byte, error) {
-					*lastOld = specBytes
-					return specBytes, nil
-				}
-				ops.MarshalJSON = func(_ []byte, root map[string]any) ([]byte, error) {
-					next, merr := marshalConfigLike(seedOld, root)
-					if merr != nil {
-						return nil, merr
-					}
-					return append(next, '\n'), nil
-				}
-				ops.WriteFile = func(p string, _, next []byte) (string, error) {
-					formatted := matchFinalNewline(seedOld, matchLineEndings(seedOld, next))
-					a, werr := writeIfChanged(p, nil, formatted)
-					if werr != nil {
-						*ioErr = werr
-						return "", werr
-					}
-					return a, nil
-				}
 			}
 		}
 	}

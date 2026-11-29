@@ -4,10 +4,12 @@ package ospaths
 
 import (
 	"os"
-	"path/filepath"
+	"path"
 	"runtime"
 	"strings"
 )
+
+var hostGOOS = runtime.GOOS
 
 // Env parameterizes base-directory resolution over target OS, home directory,
 // and environment lookup so Linux, macOS, and Windows layouts are testable from
@@ -25,7 +27,7 @@ func Host() Env {
 		h = os.Getenv("HOME")
 	}
 	return Env{
-		GOOS:   runtime.GOOS,
+		GOOS:   hostGOOS,
 		Home:   h,
 		Getenv: os.Getenv,
 	}
@@ -43,7 +45,7 @@ func EnvForOS(goos string) Env {
 
 func (e Env) goos() string {
 	if strings.TrimSpace(e.GOOS) == "" {
-		return runtime.GOOS
+		return hostGOOS
 	}
 	return e.GOOS
 }
@@ -86,10 +88,11 @@ func IsAbsEnvPath(goos, p string) bool {
 			return true
 		}
 		// Allow host POSIX temp directories when simulating Windows on Unix CI runners.
-		return runtime.GOOS != "windows" && strings.HasPrefix(trimmed, "/")
+		return hostGOOS != "windows" && strings.HasPrefix(trimmed, "/")
 	}
 	if hasWindowsDrivePrefix(trimmed) {
-		return false
+		// Allow host Windows temp directories (drive paths) when simulating Unix on Windows CI runners.
+		return hostGOOS == "windows" && isWindowsAbsPath(trimmed)
 	}
 	return strings.HasPrefix(trimmed, "/")
 }
@@ -123,9 +126,10 @@ func (e Env) Join(elem ...string) string {
 		return ""
 	}
 	first := parts[0]
-	useBackslash := e.goos() == "windows" && (isWindowsAbsPath(first) || strings.ContainsRune(first, '\\'))
+	useBackslash := isWindowsAbsPath(first) || strings.ContainsRune(first, '\\') ||
+		(e.goos() == "windows" && !strings.HasPrefix(first, "/"))
 	if !useBackslash {
-		return filepath.Join(parts...)
+		return path.Join(parts...)
 	}
 	var cleaned []string
 	for i, p := range parts {
@@ -142,9 +146,6 @@ func (e Env) Join(elem ...string) string {
 		if trimmed != "" {
 			cleaned = append(cleaned, trimmed)
 		}
-	}
-	if len(cleaned) == 0 {
-		return ""
 	}
 	if strings.HasSuffix(cleaned[0], `\`) {
 		if len(cleaned) == 1 {

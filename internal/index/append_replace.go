@@ -122,7 +122,7 @@ func recoverAppendedTail(dir string) {
 	_ = atomicfile.RecoverPending(filepath.Join(dir, appendPendingFile), func(b []byte) error {
 		size, err := strconv.ParseInt(strings.TrimSpace(string(b)), 10, 64)
 		if err != nil || size <= 0 {
-			return nil
+			return nil //nolint:nilerr // malformed or non-positive pending marker has nothing to truncate
 		}
 		return undoAppendErr(dir, size)
 	})

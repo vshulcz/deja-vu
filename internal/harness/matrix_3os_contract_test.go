@@ -169,8 +169,8 @@ func TestMatrix3OSHarnessLifecycleContracts(t *testing.T) {
 				if !strings.Contains(string(b), "// user comment") {
 					t.Fatalf("Wire dropped JSONC comment:\n%s", b)
 				}
-				if _, err := spec.Unwire(); err != nil {
-					t.Fatalf("Unwire(jsonc): %v", err)
+				if _, uErr := spec.Unwire(); uErr != nil {
+					t.Fatalf("Unwire(jsonc): %v", uErr)
 				}
 				b, err = os.ReadFile(p)
 				if err != nil {

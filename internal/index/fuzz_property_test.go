@@ -473,22 +473,22 @@ func TestPropertyIncrementalStateMachineMatchesColdRebuild(t *testing.T) {
 					if qIdx%2 == 1 && len(q) >= 6 {
 						q = q[:len(q)-1] + "z"
 					}
-					if res, rErr := SearchDetailed(incDir, query.Options{Query: q, Limit: 10}); rErr != nil {
+					res, rErr := SearchDetailed(incDir, query.Options{Query: q, Limit: 10})
+					if rErr != nil {
 						select {
 						case readerErr <- fmt.Errorf("concurrent SearchDetailed(%q): %w", q, rErr):
 						default:
 						}
 						return
-					} else {
-						for _, s := range res.Sessions {
-							for _, msg := range s.Messages {
-								if !utf8.ValidString(msg.Text) {
-									select {
-									case readerErr <- fmt.Errorf("invalid UTF-8 in %s", s.Key()):
-									default:
-									}
-									return
+					}
+					for _, s := range res.Sessions {
+						for _, msg := range s.Messages {
+							if !utf8.ValidString(msg.Text) {
+								select {
+								case readerErr <- fmt.Errorf("invalid UTF-8 in %s", s.Key()):
+								default:
 								}
+								return
 							}
 						}
 					}

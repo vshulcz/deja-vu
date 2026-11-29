@@ -185,12 +185,6 @@ func signalLines(text string) string {
 // bytes, and they are where the posting explosion comes from.
 const signalFloor = 8192
 
-// runeBoundary is n, or the largest offset below it that does not split a
-// character.
-func runeBoundary(s string, n int) int {
-	return len(utf8cut.Bytes(s, n))
-}
-
 func signalLine(l string) bool {
 	for _, p := range []string{"FAIL", "fail", "Error", "error", "panic:", "fatal",
 		"Traceback", "not found", "undefined", "cannot", "refused", "denied",

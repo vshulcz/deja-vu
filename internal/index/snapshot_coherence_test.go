@@ -63,8 +63,8 @@ func TestBucketsSignatureIgnoresTmpAndSurvivesOverlayUnlink(t *testing.T) {
 		t.Fatalf("bucketsSignature before tmp: %v", err)
 	}
 	tmpPath := filepath.Join(bucketsDir, "qu.bin.tmp-99999")
-	if err := os.WriteFile(tmpPath, []byte("partial-tmp"), 0o600); err != nil {
-		t.Fatal(err)
+	if wErr := os.WriteFile(tmpPath, []byte("partial-tmp"), 0o600); wErr != nil {
+		t.Fatal(wErr)
 	}
 	withTmpSig, err := bucketsSignature(dir)
 	if err != nil {
@@ -102,8 +102,8 @@ func TestBucketsSignatureIgnoresTmpAndSurvivesOverlayUnlink(t *testing.T) {
 	// Now verify tokenIndexCached never poisons the snapshot cache with a stale
 	// signature when overlays are retired between bucketsSignature and tokenCatalogDirs.
 	ov3 := overlayPath(filepath.Join(bucketsDir, "qu.bin"), 2)
-	if err := writeBucket(ov3, map[string][]posting{"ttransienttok": {{Off: 0, Sid: 1}}}); err != nil {
-		t.Fatalf("writeBucket ov3: %v", err)
+	if wErr := writeBucket(ov3, map[string][]posting{"ttransienttok": {{Off: 0, Sid: 1}}}); wErr != nil {
+		t.Fatalf("writeBucket ov3: %v", wErr)
 	}
 	invalidateManifestCache(dir)
 	var cachedHookCalls atomic.Int32
@@ -372,8 +372,8 @@ func TestBucketReaderBindsManifestDeadRecordsWithoutReReadingStore(t *testing.T)
 	// in-place append/delete finishing mid-query after caller read m1.
 	m2 := m1
 	m2.DeadRecords = []int64{victimOff}
-	if err := writeManifest(dir, m2); err != nil {
-		t.Fatalf("writeManifest m2: %v", err)
+	if wErr := writeManifest(dir, m2); wErr != nil {
+		t.Fatalf("writeManifest m2: %v", wErr)
 	}
 
 	// Reader bound to m1.DeadRecords must NOT observe m2's DeadRecords via deadRecordsOf.

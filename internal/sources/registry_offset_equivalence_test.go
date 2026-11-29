@@ -51,7 +51,6 @@ func TestRegistryOffsetParseEquivalence(t *testing.T) {
 			t.Fatalf("missing test spec for offset FileKind %q", k.Name)
 		}
 		seenSpecs[k.Name] = true
-		k := k
 		t.Run(k.Name, func(t *testing.T) {
 			verifyOffsetFileKind(t, k, spec)
 		})
@@ -111,6 +110,7 @@ func offsetFixtureSpecs() map[string]offsetKindFixtureSpec {
 					`{"display":"inspect logs","timestamp":1760000010000,"project":"/work/other","sessionId":"cl-hist-2"}` + "\n",
 			),
 			setup: func(t *testing.T, work string) string {
+				t.Helper()
 				t.Setenv("DEJA_CLAUDE_ROOT", filepath.Join(work, "claude-projects"))
 				target := filepath.Join(work, "claude", "history.jsonl")
 				t.Setenv("DEJA_CLAUDE_HISTORY_FILE", target)
@@ -120,6 +120,7 @@ func offsetFixtureSpecs() map[string]offsetKindFixtureSpec {
 		"claude": {
 			kindName: "claude",
 			setup: func(t *testing.T, work string) string {
+				t.Helper()
 				root := filepath.Join(work, "claude-projects")
 				t.Setenv("DEJA_CLAUDE_ROOT", root)
 				targetRel := "-workspace-registry-demo/session.jsonl"
@@ -130,6 +131,7 @@ func offsetFixtureSpecs() map[string]offsetKindFixtureSpec {
 		"codearts": {
 			kindName: "codearts",
 			setup: func(t *testing.T, work string) string {
+				t.Helper()
 				root := filepath.Join(work, "codearts")
 				t.Setenv("DEJA_CODEARTS_ROOT", root)
 				copyFrom("fixtures/registry/codearts")(t, root)
@@ -144,6 +146,7 @@ func offsetFixtureSpecs() map[string]offsetKindFixtureSpec {
 					`{"session_id":"cx-hist-2","ts":1760000010,"text":"other session prompt"}` + "\n",
 			),
 			setup: func(t *testing.T, work string) string {
+				t.Helper()
 				root := filepath.Join(work, "codex")
 				t.Setenv("DEJA_CODEX_ROOT", root)
 				t.Setenv("DEJA_XCODE_CODEX_ROOT", filepath.Join(work, "xcode-codex"))
@@ -153,6 +156,7 @@ func offsetFixtureSpecs() map[string]offsetKindFixtureSpec {
 		"codex": {
 			kindName: "codex",
 			setup: func(t *testing.T, work string) string {
+				t.Helper()
 				root := filepath.Join(work, "codex")
 				t.Setenv("DEJA_CODEX_ROOT", root)
 				t.Setenv("DEJA_XCODE_CODEX_ROOT", filepath.Join(work, "xcode-codex"))
@@ -169,6 +173,7 @@ func offsetFixtureSpecs() map[string]offsetKindFixtureSpec {
 					`{"session_id":"tr-hist-2","ts":1760000010,"text":"other trae prompt"}` + "\n",
 			),
 			setup: func(t *testing.T, work string) string {
+				t.Helper()
 				root := filepath.Join(work, "trae")
 				t.Setenv("DEJA_TRAE_ROOT", root)
 				return filepath.Join(root, "history.jsonl")
@@ -177,6 +182,7 @@ func offsetFixtureSpecs() map[string]offsetKindFixtureSpec {
 		"trae": {
 			kindName: "trae",
 			setup: func(t *testing.T, work string) string {
+				t.Helper()
 				root := filepath.Join(work, "trae")
 				t.Setenv("DEJA_TRAE_ROOT", root)
 				targetRel := "sessions/rollout-2026-10-01T09-00-00-019fbcca-0000-7000-8000-00000000trae.jsonl"
@@ -187,6 +193,7 @@ func offsetFixtureSpecs() map[string]offsetKindFixtureSpec {
 		"mcode": {
 			kindName: "mcode",
 			setup: func(t *testing.T, work string) string {
+				t.Helper()
 				base := filepath.Join(work, "mcode")
 				copyFrom("fixtures/registry/mcode")(t, base)
 				root := filepath.Join(base, "v2", "sessions")
@@ -197,6 +204,7 @@ func offsetFixtureSpecs() map[string]offsetKindFixtureSpec {
 		"cursor": {
 			kindName: "cursor",
 			setup: func(t *testing.T, work string) string {
+				t.Helper()
 				root := filepath.Join(work, "cursor")
 				t.Setenv("DEJA_CURSOR_CLI_ROOT", root)
 				copyFrom("fixtures/registry/cursor")(t, root)
@@ -206,6 +214,7 @@ func offsetFixtureSpecs() map[string]offsetKindFixtureSpec {
 		"antigravity": {
 			kindName: "antigravity",
 			setup: func(t *testing.T, work string) string {
+				t.Helper()
 				root := filepath.Join(work, "antigravity")
 				t.Setenv("DEJA_ANTIGRAVITY_ROOT", root)
 				copyFrom("fixtures/registry/antigravity")(t, root)
@@ -215,6 +224,7 @@ func offsetFixtureSpecs() map[string]offsetKindFixtureSpec {
 		"grok": {
 			kindName: "grok",
 			setup: func(t *testing.T, work string) string {
+				t.Helper()
 				root := filepath.Join(work, "grok")
 				t.Setenv("DEJA_GROK_ROOT", root)
 				copyFrom("fixtures/registry/grok")(t, root)
@@ -224,6 +234,7 @@ func offsetFixtureSpecs() map[string]offsetKindFixtureSpec {
 		"goose-jsonl": {
 			kindName: "goose-jsonl",
 			setup: func(t *testing.T, work string) string {
+				t.Helper()
 				root := filepath.Join(work, "goose")
 				t.Setenv("DEJA_GOOSE_ROOT", root)
 				copyFrom("fixtures/registry/goose")(t, root)
@@ -233,6 +244,7 @@ func offsetFixtureSpecs() map[string]offsetKindFixtureSpec {
 		"qwen": {
 			kindName: "qwen",
 			setup: func(t *testing.T, work string) string {
+				t.Helper()
 				root := filepath.Join(work, "qwen")
 				t.Setenv("DEJA_QWEN_ROOT", root)
 				copyFrom("fixtures/registry/qwen")(t, root)
@@ -242,6 +254,7 @@ func offsetFixtureSpecs() map[string]offsetKindFixtureSpec {
 		"gigacode": {
 			kindName: "gigacode",
 			setup: func(t *testing.T, work string) string {
+				t.Helper()
 				root := filepath.Join(work, "gigacode")
 				t.Setenv("DEJA_GIGACODE_ROOT", root)
 				copyFrom("fixtures/registry/gigacode")(t, root)
@@ -251,6 +264,7 @@ func offsetFixtureSpecs() map[string]offsetKindFixtureSpec {
 		"qoder": {
 			kindName: "qoder",
 			setup: func(t *testing.T, work string) string {
+				t.Helper()
 				root := filepath.Join(work, "qoder")
 				t.Setenv("DEJA_QODER_ROOT", root)
 				copyFrom("fixtures/registry/qoder")(t, root)
@@ -260,6 +274,7 @@ func offsetFixtureSpecs() map[string]offsetKindFixtureSpec {
 		"kimi": {
 			kindName: "kimi",
 			setup: func(t *testing.T, work string) string {
+				t.Helper()
 				root := filepath.Join(work, "kimi")
 				t.Setenv("DEJA_KIMI_ROOT", root)
 				copyFrom("fixtures/registry/kimi")(t, root)
@@ -269,6 +284,7 @@ func offsetFixtureSpecs() map[string]offsetKindFixtureSpec {
 		"cherrystudio": {
 			kindName: "cherrystudio",
 			setup: func(t *testing.T, work string) string {
+				t.Helper()
 				root := filepath.Join(work, "cherrystudio")
 				t.Setenv("DEJA_CHERRYSTUDIO_ROOTS", root)
 				copyFrom("fixtures/registry/cherrystudio")(t, root)
@@ -277,18 +293,19 @@ func offsetFixtureSpecs() map[string]offsetKindFixtureSpec {
 		},
 		"cherrystudio-pi": {
 			kindName: "cherrystudio-pi",
-			setup: func(t *testing.T, work string) string {
+			setup: func(t *testing.T, _ string) string {
+				t.Helper()
 				t.Setenv("DEJA_CHERRYSTUDIO_ROOTS", "")
 				data, err := os.ReadFile(filepath.Join("..", "..", "fixtures", "registry", "pi", "session.jsonl"))
 				if err != nil {
 					t.Fatal(err)
 				}
 				target := filepath.Join(cherryStudioDefaultDir(), "Data", "Agents", ".pi", "sessions", "-workspace-demo", "session.jsonl")
-				if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
-					t.Fatal(err)
+				if mkErr := os.MkdirAll(filepath.Dir(target), 0o755); mkErr != nil {
+					t.Fatal(mkErr)
 				}
-				if err := os.WriteFile(target, data, 0o600); err != nil {
-					t.Fatal(err)
+				if wrErr := os.WriteFile(target, data, 0o600); wrErr != nil {
+					t.Fatal(wrErr)
 				}
 				return target
 			},
@@ -296,6 +313,7 @@ func offsetFixtureSpecs() map[string]offsetKindFixtureSpec {
 		"senpi": {
 			kindName: "senpi",
 			setup: func(t *testing.T, work string) string {
+				t.Helper()
 				root := filepath.Join(work, "senpi")
 				t.Setenv("DEJA_SENPI_ROOT", root)
 				copyFrom("fixtures/registry/senpi")(t, root)
@@ -305,6 +323,7 @@ func offsetFixtureSpecs() map[string]offsetKindFixtureSpec {
 		"gjc": {
 			kindName: "gjc",
 			setup: func(t *testing.T, work string) string {
+				t.Helper()
 				root := filepath.Join(work, "gjc")
 				t.Setenv("DEJA_GJC_ROOT", root)
 				copyFrom("fixtures/registry/gjc")(t, root)
@@ -314,6 +333,7 @@ func offsetFixtureSpecs() map[string]offsetKindFixtureSpec {
 		"kimchi": {
 			kindName: "kimchi",
 			setup: func(t *testing.T, work string) string {
+				t.Helper()
 				root := filepath.Join(work, "kimchi")
 				t.Setenv("DEJA_KIMCHI_ROOT", root)
 				copyFrom("fixtures/registry/kimchi")(t, root)
@@ -323,6 +343,7 @@ func offsetFixtureSpecs() map[string]offsetKindFixtureSpec {
 		"clawcode": {
 			kindName: "clawcode",
 			setup: func(t *testing.T, work string) string {
+				t.Helper()
 				root := filepath.Join(work, "clawcode")
 				t.Setenv("DEJA_CLAWCODE_ROOT", root)
 				t.Setenv("DEJA_CLAWCODE_ROOTS", "")
@@ -334,6 +355,7 @@ func offsetFixtureSpecs() map[string]offsetKindFixtureSpec {
 		"commandcode": {
 			kindName: "commandcode",
 			setup: func(t *testing.T, work string) string {
+				t.Helper()
 				root := filepath.Join(work, "commandcode")
 				t.Setenv("DEJA_COMMANDCODE_ROOT", root)
 				copyFrom("fixtures/registry/commandcode")(t, root)
@@ -343,6 +365,7 @@ func offsetFixtureSpecs() map[string]offsetKindFixtureSpec {
 		"zcode": {
 			kindName: "zcode",
 			setup: func(t *testing.T, work string) string {
+				t.Helper()
 				root := filepath.Join(work, "zcode")
 				t.Setenv("DEJA_ZCODE_ROOT", root)
 				copyFrom("fixtures/registry/zcode")(t, root)
@@ -352,6 +375,7 @@ func offsetFixtureSpecs() map[string]offsetKindFixtureSpec {
 		"kiro-cli": {
 			kindName: "kiro-cli",
 			setup: func(t *testing.T, work string) string {
+				t.Helper()
 				root := filepath.Join(work, "kiro")
 				t.Setenv("DEJA_KIRO_ROOT", root)
 				copyFrom("fixtures/registry/kiro")(t, root)
@@ -361,6 +385,7 @@ func offsetFixtureSpecs() map[string]offsetKindFixtureSpec {
 		"kiro-ide": {
 			kindName: "kiro-ide",
 			setup: func(t *testing.T, work string) string {
+				t.Helper()
 				root := filepath.Join(work, "kiro")
 				t.Setenv("DEJA_KIRO_ROOT", root)
 				copyFrom("fixtures/registry/kiro")(t, root)
@@ -370,6 +395,7 @@ func offsetFixtureSpecs() map[string]offsetKindFixtureSpec {
 		"pi": {
 			kindName: "pi",
 			setup: func(t *testing.T, work string) string {
+				t.Helper()
 				root := filepath.Join(work, "pi")
 				t.Setenv("DEJA_PI_ROOT", root)
 				copyFrom("fixtures/registry/pi")(t, root)
@@ -379,6 +405,7 @@ func offsetFixtureSpecs() map[string]offsetKindFixtureSpec {
 		"prime": {
 			kindName: "prime",
 			setup: func(t *testing.T, work string) string {
+				t.Helper()
 				root := filepath.Join(work, "prime")
 				t.Setenv("DEJA_PRIME_ROOT", root)
 				copyFrom("fixtures/registry/prime")(t, root)
@@ -388,6 +415,7 @@ func offsetFixtureSpecs() map[string]offsetKindFixtureSpec {
 		"omp": {
 			kindName: "omp",
 			setup: func(t *testing.T, work string) string {
+				t.Helper()
 				root := filepath.Join(work, "omp")
 				t.Setenv("DEJA_OMP_ROOT", root)
 				copyFileFrom("fixtures/registry/omp/session.jsonl", "-workspace-demo/session.jsonl")(t, root)
@@ -397,6 +425,7 @@ func offsetFixtureSpecs() map[string]offsetKindFixtureSpec {
 		"openclaw": {
 			kindName: "openclaw",
 			setup: func(t *testing.T, work string) string {
+				t.Helper()
 				base := filepath.Join(work, "openclaw")
 				copyFrom("fixtures/registry/openclaw")(t, base)
 				t.Setenv("DEJA_OPENCLAW_ROOT", filepath.Join(base, "agents"))
@@ -406,6 +435,7 @@ func offsetFixtureSpecs() map[string]offsetKindFixtureSpec {
 		"copilot": {
 			kindName: "copilot",
 			setup: func(t *testing.T, work string) string {
+				t.Helper()
 				root := filepath.Join(work, "copilot")
 				t.Setenv("DEJA_COPILOT_ROOT", root)
 				copyFrom("fixtures/registry/copilot")(t, root)
@@ -415,6 +445,7 @@ func offsetFixtureSpecs() map[string]offsetKindFixtureSpec {
 		"ante": {
 			kindName: "ante",
 			setup: func(t *testing.T, work string) string {
+				t.Helper()
 				base := filepath.Join(work, "ante")
 				copyFrom("fixtures/registry/ante")(t, base)
 				t.Setenv("DEJA_ANTE_ROOT", filepath.Join(base, "sessions"))
@@ -429,6 +460,7 @@ func offsetFixtureSpecs() map[string]offsetKindFixtureSpec {
 					`{"ts":"2026-10-01T08:02:00Z","project":"other","text":"check windows paths"}` + "\n",
 			),
 			setup: func(t *testing.T, work string) string {
+				t.Helper()
 				target := filepath.Join(work, "deja", "notes.jsonl")
 				t.Setenv("DEJA_NOTES_FILE", target)
 				return target
@@ -516,11 +548,11 @@ func verifyOffsetFileKind(t *testing.T, k FileKind, spec offsetKindFixtureSpec) 
 	fixedMtime := time.Date(2026, 10, 1, 12, 0, 0, 0, time.UTC)
 	writeTarget := func(data []byte) {
 		t.Helper()
-		if err := os.WriteFile(target, data, 0o600); err != nil {
-			t.Fatal(err)
+		if wErr := os.WriteFile(target, data, 0o600); wErr != nil {
+			t.Fatal(wErr)
 		}
-		if err := os.Chtimes(target, fixedMtime, fixedMtime); err != nil {
-			t.Fatal(err)
+		if cErr := os.Chtimes(target, fixedMtime, fixedMtime); cErr != nil {
+			t.Fatal(cErr)
 		}
 	}
 	writeTarget(rawLF)
@@ -613,8 +645,11 @@ func verifyOffsetFileKind(t *testing.T, k FileKind, spec offsetKindFixtureSpec) 
 }
 
 func newlineCuts(raw []byte) []int {
+	if len(raw) <= 1 {
+		return nil
+	}
 	var cuts []int
-	for i := 0; i < len(raw)-1; i++ {
+	for i := range len(raw) - 1 {
 		if raw[i] == '\n' {
 			cuts = append(cuts, i+1)
 		}

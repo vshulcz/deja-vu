@@ -1615,7 +1615,7 @@ func TestAVariationSelectorIsNotPartOfTheWord(t *testing.T) {
 func TestAShortAsciiQueryDoesNotReadTheCatalog(t *testing.T) {
 	dir := seedOneWord(t, "\u0643\u064e\u062a\u064e\u0628\u064e")
 	before := catalogReads.Load()
-	if _, _, err := fuzzyPostings(dir, []string{"abc", "xyz"}, nil); err != nil {
+	if _, _, err := fuzzyPostings(dir, []string{"abc", "xyz"}); err != nil {
 		t.Fatal(err)
 	}
 	if got := catalogReads.Load() - before; got != 0 {
@@ -1623,7 +1623,7 @@ func TestAShortAsciiQueryDoesNotReadTheCatalog(t *testing.T) {
 	}
 	// A short non-ASCII term does reach it, which is what the exemption is for.
 	before = catalogReads.Load()
-	if _, _, err := fuzzyPostings(dir, []string{"\u0643\u062a\u0628"}, nil); err != nil {
+	if _, _, err := fuzzyPostings(dir, []string{"\u0643\u062a\u0628"}); err != nil {
 		t.Fatal(err)
 	}
 	if catalogReads.Load() == before {
@@ -3498,7 +3498,7 @@ func TestFuzzyWidensRareWordsAndLeavesCommonOnesAlone(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, variants, err := fuzzyPostings(dir, []string{"deploy"}, nil)
+	_, variants, err := fuzzyPostings(dir, []string{"deploy"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -3506,7 +3506,7 @@ func TestFuzzyWidensRareWordsAndLeavesCommonOnesAlone(t *testing.T) {
 		t.Fatalf("a word the corpus is full of was widened to %v", v)
 	}
 
-	_, variants, err = fuzzyPostings(dir, []string{"rice"}, nil)
+	_, variants, err = fuzzyPostings(dir, []string{"rice"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -3515,7 +3515,7 @@ func TestFuzzyWidensRareWordsAndLeavesCommonOnesAlone(t *testing.T) {
 	}
 
 	// A real typo still has to reach the word behind it.
-	_, variants, err = fuzzyPostings(dir, []string{"rcie"}, nil)
+	_, variants, err = fuzzyPostings(dir, []string{"rcie"})
 	if err != nil {
 		t.Fatal(err)
 	}

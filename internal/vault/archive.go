@@ -356,12 +356,16 @@ func OpenTree(indexDir string, dek []byte) error {
 			return err
 		}
 		if shared {
-			_ = filepath.WalkDir(base, func(p string, d fs.DirEntry, werr error) error {
-				if werr == nil && d.IsDir() {
-					_ = os.Chmod(p, 0o770|os.ModeSetgid)
-				}
-				return nil
-			})
+			_ = os.Chmod(base, 0o770|os.ModeSetgid)
+			if baseRoot, rErr := os.OpenRoot(base); rErr == nil {
+				_ = fs.WalkDir(baseRoot.FS(), ".", func(rel string, d fs.DirEntry, werr error) error {
+					if werr == nil && d.IsDir() && rel != "." {
+						_ = baseRoot.Chmod(rel, 0o770|os.ModeSetgid)
+					}
+					return nil
+				})
+				_ = baseRoot.Close()
+			}
 		}
 	}
 	for _, suf := range contentSidecars {
@@ -640,10 +644,6 @@ func addPromptCacheToTar(tw *tar.Writer, base string) error {
 	return nil
 }
 
-func restorePromptCache(stage, base string) error {
-	return restorePromptCacheWithMode(stage, base, atomicfile.SharedGroup(base))
-}
-
 func restorePromptCacheWithMode(stage, base string, shared bool) error {
 	cacheDir, singleFile := promptCacheTargets(base)
 	if cacheDir != "" {
@@ -678,10 +678,6 @@ func restorePromptCacheWithMode(stage, base string, shared bool) error {
 		}
 	}
 	return nil
-}
-
-func copyTreeSecure(srcDir, dstDir string) error {
-	return copyTreeMode(srcDir, dstDir, atomicfile.SharedGroup(dstDir))
 }
 
 func copyTreeMode(srcDir, dstDir string, shared bool) error {

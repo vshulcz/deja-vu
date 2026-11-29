@@ -57,9 +57,42 @@ func sharedSiblingSidecars(dir string) []string {
 	return out
 }
 
+func chmodSharedDir(dir string, gid int, hasGID bool) {
+	if hasGID {
+		_ = os.Chown(dir, -1, gid)
+	}
+	_ = os.Chmod(dir, 0o770|os.ModeSetgid)
+}
+
+func sharedTargetGID(path string) (int, bool) {
+	if path == "" {
+		return -1, false
+	}
+	cur := filepath.Clean(path)
+	for range 4 {
+		if gid, ok := setgidDirGID(cur); ok {
+			return gid, true
+		}
+		parent := filepath.Dir(cur)
+		base := filepath.Base(cur)
+		for dot := strings.LastIndexByte(base, '.'); dot > 0; dot = strings.LastIndexByte(base, '.') {
+			base = base[:dot]
+			if gid, ok := setgidDirGID(filepath.Join(parent, base)); ok {
+				return gid, true
+			}
+		}
+		if parent == cur {
+			break
+		}
+		cur = parent
+	}
+	return -1, false
+}
+
 func chmodIndexDir(dir string) {
 	if SharedGroup(dir) {
-		_ = os.Chmod(dir, 0o770|os.ModeSetgid)
+		gid, hasGID := sharedTargetGID(dir)
+		chmodSharedDir(dir, gid, hasGID)
 		return
 	}
 	_ = os.Chmod(dir, 0o700)
@@ -69,12 +102,13 @@ func mkdirIndexAll(path string) error {
 	if !SharedGroup(path) {
 		return os.MkdirAll(path, 0o700)
 	}
+	gid, hasGID := sharedTargetGID(path)
 	if err := os.MkdirAll(path, 0o770|os.ModeSetgid); err != nil {
 		return err
 	}
-	_ = os.Chmod(path, 0o770|os.ModeSetgid)
+	chmodSharedDir(path, gid, hasGID)
 	if parent := filepath.Dir(path); strings.HasSuffix(parent, ".tmp") || strings.HasSuffix(parent, ".part") {
-		_ = os.Chmod(parent, 0o770|os.ModeSetgid)
+		chmodSharedDir(parent, gid, hasGID)
 	}
 	return nil
 }
@@ -141,19 +175,20 @@ func ensureSharedIndexPerms(dir string) {
 	if !SharedGroup(dir) {
 		return
 	}
+	gid, hasGID := sharedTargetGID(dir)
 	for _, p := range sharedSiblingSidecars(dir) {
 		fi, err := os.Stat(p)
 		if err != nil {
 			continue
 		}
 		if fi.IsDir() {
-			_ = os.Chmod(p, 0o770|os.ModeSetgid)
+			chmodSharedDir(p, gid, hasGID)
 		} else {
 			_ = os.Chmod(p, 0o660)
 		}
 	}
 	for _, d := range []string{dir, filepath.Join(dir, "buckets")} {
-		_ = os.Chmod(d, 0o770|os.ModeSetgid)
+		chmodSharedDir(d, gid, hasGID)
 		entries, err := os.ReadDir(d)
 		if err != nil {
 			continue

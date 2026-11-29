@@ -43,6 +43,7 @@ func TestBytesBoundariesAndScripts(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			got := Bytes(tc.in, tc.max)
 			if got != tc.want {
 				t.Fatalf("Bytes(%q, %d) = %q (%x), want %q (%x)", tc.in, tc.max, got, got, tc.want, tc.want)
@@ -133,6 +134,12 @@ func TestRunesAndRunesEllipsis(t *testing.T) {
 		t.Fatalf("Runes(10) = %q, want %q", got, s)
 	}
 
+	if got := RunesEllipsis("", 3, "…"); got != "" {
+		t.Fatalf("RunesEllipsis(empty) = %q, want empty", got)
+	}
+	if got := RunesEllipsis("abcdef", 0, "…"); got != "" {
+		t.Fatalf("RunesEllipsis(0) = %q, want empty", got)
+	}
 	if got := RunesEllipsis(s, 4, "…"); got != s {
 		t.Fatalf("RunesEllipsis exact = %q, want %q", got, s)
 	}

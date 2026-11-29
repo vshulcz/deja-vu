@@ -13,8 +13,8 @@ import (
 	"github.com/vshulcz/deja-vu/internal/query"
 )
 
-func fuzzyPostings(dir string, terms, phrases []string) ([]posting, map[string][]string, error) {
-	return fuzzyPostingsDead(dir, terms, phrases, deadRecordsOf(dir))
+func fuzzyPostings(dir string, terms []string) ([]posting, map[string][]string, error) {
+	return fuzzyPostingsDead(dir, terms, nil, deadRecordsOf(dir))
 }
 
 func fuzzyPostingsDead(dir string, terms, phrases []string, dead []int64) ([]posting, map[string][]string, error) {
@@ -171,13 +171,8 @@ func tokenCatalogDirs(dir string) (map[string]bool, []bucketDir, error) {
 // directory and the open of its entries: where an append's cleanup lands.
 var catalogListed func()
 
-func readTokenCatalogDirs(dir string) (map[string]bool, []bucketDir, error) {
-	catalog, dirs, _, err := readTokenCatalogDirsMissing(dir)
-	return catalog, dirs, err
-}
-
 func readTokenCatalogDirsMissing(dir string) (map[string]bool, []bucketDir, string, error) {
-	entries, err := os.ReadDir(filepath.Join(dir, "buckets"))
+	entries, err := readIndexDir(filepath.Join(dir, "buckets"))
 	if err != nil {
 		if os.IsNotExist(err) {
 			return map[string]bool{}, nil, "", nil

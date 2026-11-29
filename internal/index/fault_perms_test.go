@@ -112,9 +112,9 @@ func TestSharedGroupCoversTombstoneMirrorAndArbitrarySidecars(t *testing.T) {
 	}
 
 	for _, p := range ignoredPaths {
-		fi, err := os.Stat(p)
-		if err != nil {
-			t.Fatalf("stat %s: %v", p, err)
+		fi, sErr := os.Stat(p)
+		if sErr != nil {
+			t.Fatalf("stat %s: %v", p, sErr)
 		}
 		if perm := fi.Mode().Perm(); perm != 0o600 {
 			t.Errorf("ignored sibling %s mode = %04o, want untouched 0600", p, perm)
@@ -122,11 +122,11 @@ func TestSharedGroupCoversTombstoneMirrorAndArbitrarySidecars(t *testing.T) {
 	}
 
 	// Rewriting tombstones must keep the shared mirror at 0o660.
-	if err := os.Remove(filepath.Join(dir, "tombstones")); err != nil {
-		t.Fatal(err)
+	if rmErr := os.Remove(filepath.Join(dir, "tombstones")); rmErr != nil {
+		t.Fatal(rmErr)
 	}
-	if err := writeTombstones(map[string]bool{"claude:s1": true}); err != nil {
-		t.Fatalf("writeTombstones: %v", err)
+	if wtErr := writeTombstones(map[string]bool{"claude:s1": true}); wtErr != nil {
+		t.Fatalf("writeTombstones: %v", wtErr)
 	}
 	mfi, err := os.Stat(tombstoneMirrorPath(dir))
 	if err != nil {
@@ -135,8 +135,8 @@ func TestSharedGroupCoversTombstoneMirrorAndArbitrarySidecars(t *testing.T) {
 	if perm := mfi.Mode().Perm(); perm != 0o660 {
 		t.Errorf("tombstone mirror mode = %04o, want 0660", perm)
 	}
-	if err := writeIndexFile(filepath.Join(dir, "custom.meta"), []byte("ok\n")); err != nil {
-		t.Fatalf("writeIndexFile: %v", err)
+	if wiErr := writeIndexFile(filepath.Join(dir, "custom.meta"), []byte("ok\n")); wiErr != nil {
+		t.Fatalf("writeIndexFile: %v", wiErr)
 	}
 	cfi, err := os.Stat(filepath.Join(dir, "custom.meta"))
 	if err != nil {
@@ -144,6 +144,22 @@ func TestSharedGroupCoversTombstoneMirrorAndArbitrarySidecars(t *testing.T) {
 	}
 	if perm := cfi.Mode().Perm(); perm != 0o660 {
 		t.Errorf("writeIndexFile mode = %04o, want 0660", perm)
+	}
+
+	// Full rebuild swap must preserve the setgid bit and group even when parent dir is not setgid.
+	t.Setenv("DEJA_NO_AUTO_INDEX", "")
+	if eErr := Ensure(dir, "", true, io.Discard); eErr != nil {
+		t.Fatalf("full rebuild Ensure: %v", eErr)
+	}
+	if !SharedGroup(dir) {
+		t.Fatalf("SharedGroup(%s) = false after full rebuild swap", dir)
+	}
+	rfi, rfErr := os.Stat(dir)
+	if rfErr != nil {
+		t.Fatalf("stat rebuilt %s: %v", dir, rfErr)
+	}
+	if rfi.Mode()&os.ModeSetgid == 0 {
+		t.Errorf("rebuilt %s lost ModeSetgid: mode=%v", dir, rfi.Mode())
 	}
 }
 
@@ -182,16 +198,16 @@ func TestAppendRecoveryFaultInjection(t *testing.T) {
 		t.Fatalf("lockDir: %v", lockErr)
 	}
 	unlock()
-	if _, err := os.Stat(pendingPath); err != nil {
-		t.Fatalf("append.pending removed on retry lock when truncate failed: %v", err)
+	if _, stErr := os.Stat(pendingPath); stErr != nil {
+		t.Fatalf("append.pending removed on retry lock when truncate failed: %v", stErr)
 	}
 
 	// Once truncation succeeds, recovery trims records.bin, removes pending, and restores parity.
 	beforeAppendSwap = nil
 	truncateRecordsFile = origTrunc
 	parityPass(t, inc, false)
-	if _, err := os.Stat(pendingPath); !os.IsNotExist(err) {
-		t.Fatalf("append.pending still exists after recovery: %v", err)
+	if _, st2Err := os.Stat(pendingPath); !os.IsNotExist(st2Err) {
+		t.Fatalf("append.pending still exists after recovery: %v", st2Err)
 	}
 	sameAsRebuild(t, inc)
 

@@ -36,11 +36,9 @@ func TestHookASTGuard(t *testing.T) {
 			if err != nil {
 				continue
 			}
-			alias := ""
+			alias := filepath.Base(impPath)
 			if imp.Name != nil {
 				alias = imp.Name.Name
-			} else {
-				alias = filepath.Base(impPath)
 			}
 			switch impPath {
 			case "path/filepath":

@@ -284,14 +284,6 @@ func clipDigest(digest string) string {
 	return head + fmt.Sprintf("\n… (clipped: the whole digest was %d bytes)", len(digest))
 }
 
-// runeBoundaryAt is n backed up to where a rune starts, so a cut lands between
-// characters rather than inside one. A half rune is not an error — the encoder
-// writes U+FFFD for it — but it is a mojibake tail on the last line of a digest
-// someone reads.
-func runeBoundaryAt(s string, n int) int {
-	return len(utf8cut.Bytes(s, n))
-}
-
 func snapshotWriteInto(indexDir, kind, digest, into string, sessions int, policyName string, terms []string) {
 	snapshotWriteIntoAt(indexDir, kind, digest, into, sessions, policyName, terms, nil, time.Now().UTC())
 }
