@@ -19,6 +19,10 @@ import (
 
 const kimiBinaryTimeout = 500 * time.Millisecond
 
+var runKimiVersion = func(ctx context.Context, bin string) ([]byte, error) {
+	return proc.CommandContext(ctx, bin, "--version").Output()
+}
+
 // kimiSupportsHookOutputs reports whether Kimi Code on this machine is >= 2.9.0,
 // which consumes SessionStart hookSpecificOutput.additionalContext and
 // PostToolUse hookSpecificOutput.updatedToolOutput (#6198).
@@ -35,8 +39,7 @@ func kimiSupportsHookOutputs() bool {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), kimiBinaryTimeout)
 	defer cancel()
-	cmd := proc.CommandContext(ctx, bin, "--version")
-	out, err := cmd.Output()
+	out, err := runKimiVersion(ctx, bin)
 	if err != nil {
 		return false
 	}

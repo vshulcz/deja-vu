@@ -65,6 +65,7 @@ type mockBatchServer struct {
 	terminalTo  string
 	failAllErr  bool
 	wantAuth    string
+	onPoll      func(id string)
 }
 
 func newMockOpenAIBatchServer(t *testing.T) *mockBatchServer {
@@ -323,7 +324,11 @@ func newMockOpenAIBatchServer(t *testing.T) *mockBatchServer {
 				"output_file_id": b.outputID,
 				"error_file_id":  b.errorID,
 			}
+			onPoll := m.onPoll
 			m.mu.Unlock()
+			if onPoll != nil {
+				onPoll(rest)
+			}
 			_ = json.NewEncoder(w).Encode(resp)
 			return
 		}
@@ -418,10 +423,13 @@ func TestAsyncBatchContextCancelPreservesStateAndResumes(t *testing.T) {
 	t.Setenv("DEJA_EMBED_ASYNC_BATCH", "1")
 	client := &Client{URL: srv.srv.URL + "/v1/embeddings", Model: "text-embedding-3-small"}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	if _, err := IndexContext(ctx, dir, client, nil); !errors.Is(err, context.DeadlineExceeded) && !errors.Is(err, context.Canceled) {
-		t.Fatalf("IndexContext interrupted = %v, want context cancel/deadline", err)
+	srv.mu.Lock()
+	srv.onPoll = func(string) { cancel() }
+	srv.mu.Unlock()
+	if _, err := IndexContext(ctx, dir, client, nil); !errors.Is(err, context.Canceled) {
+		t.Fatalf("IndexContext interrupted = %v, want context.Canceled", err)
 	}
 	if _, err := os.Stat(BatchStatePath(dir)); err != nil {
 		t.Fatalf("expected .embed-batch preserved on cancel: %v", err)
@@ -429,6 +437,7 @@ func TestAsyncBatchContextCancelPreservesStateAndResumes(t *testing.T) {
 
 	// Resuming finishes using the same uploaded batch without creating a second batch.
 	srv.mu.Lock()
+	srv.onPoll = nil
 	srv.batches[srv.batchOrder[0]].completeAt = 1
 	srv.mu.Unlock()
 	done, err := IndexContext(context.Background(), dir, client, nil)
