@@ -781,7 +781,7 @@ func callMCPRecall(dir string, raw json.RawMessage, served *int) (string, error)
 		if served != nil {
 			*served = sessions
 		}
-		usage.RecordServedFromInto(dir, usage.KindRecall, text, mcpConnID(), sessions, rawBytes, ids, projects, policy.Load().Describe(policy.ActivationMCP))
+		usage.RecordServedQueryFromInto(dir, usage.KindRecall, a.Query, text, mcpConnID(), sessions, rawBytes, ids, projects, policy.Load().Describe(policy.ActivationMCP))
 	}
 	return text, err
 }
@@ -844,7 +844,7 @@ func callMCPToolRaw(dir, name string, raw json.RawMessage, served *int) (string,
 		if line := buildingNowForAgent(dir); line != "" {
 			return frameRecall(line), nil
 		}
-		text, sessions, raw, ids, projects, note, err := recallContextResultFrom(dir, a.Query, a.Harness)
+		text, sessions, raw, ids, projects, note, byID, err := recallContextResultServed(dir, a.Query, a.Harness)
 		if err == nil {
 			// Above the frame, the way the resource reader puts its own note:
 			// inside it, deja's statement of fact would read as recalled text
@@ -864,7 +864,11 @@ func callMCPToolRaw(dir, name string, raw json.RawMessage, served *int) (string,
 			if served != nil {
 				*served = sessions
 			}
-			usage.RecordServedFromInto(dir, usage.KindContext, text, mcpConnID(), sessions, raw, ids, projects, policy.Load().Describe(policy.ActivationMCP))
+			recordedQuery := a.Query
+			if byID {
+				recordedQuery = ""
+			}
+			usage.RecordServedQueryFromInto(dir, usage.KindContext, recordedQuery, text, mcpConnID(), sessions, raw, ids, projects, policy.Load().Describe(policy.ActivationMCP))
 		}
 		return text, err
 	case "blame":
@@ -894,13 +898,13 @@ func callMCPToolRaw(dir, name string, raw json.RawMessage, served *int) (string,
 		if line := buildingNowForAgent(dir); line != "" {
 			return line, nil
 		}
-		text, hits, err := blameTextResult(dir, search.BlameOptions{Harness: a.Harness, Project: a.Project, Since: since, All: a.All}, a.Path, int(a.Limit))
+		text, hits, ids, projects, err := blameTextResultServed(dir, search.BlameOptions{Harness: a.Harness, Project: a.Project, Since: since, All: a.All}, a.Path, int(a.Limit))
 		if err == nil {
 			// blame answers the agent the way recall does, and hands over more
 			// than either — whole sessions rather than budgeted snippets. Not
 			// recording it left `deja log` understating what the agent was
 			// given (#682).
-			usage.RecordServedFromInto(dir, usage.KindBlame, text, mcpConnID(), hits, 0, nil, nil, policy.Load().Describe(policy.ActivationMCP))
+			usage.RecordServedQueryFromInto(dir, usage.KindBlame, a.Path, text, mcpConnID(), hits, 0, ids, projects, policy.Load().Describe(policy.ActivationMCP))
 		}
 		return text, err
 	case "fix":
@@ -1112,6 +1116,13 @@ func recallFileBlameSummary(dir, harness, project string, ps QueryScope, cwd, ra
 
 // blameTextResult returns the answer and how many sessions it names.
 func blameTextResult(dir string, o search.BlameOptions, path string, limit int) (string, int, error) {
+	body, n, _, _, err := blameTextResultServed(dir, o, path, limit)
+	return body, n, err
+}
+
+// blameTextResultServed returns blameTextResult plus the served session IDs
+// and deduplicated projects for usage accounting.
+func blameTextResultServed(dir string, o search.BlameOptions, path string, limit int) (string, int, []string, []string, error) {
 	checkCWD := howCwd()
 	if strings.TrimSpace(o.Project) != "" {
 		if ps, err := resolveQueryScope(QueryScopeInput{CWD: checkCWD, Project: o.Project, Activation: policy.ActivationMCP}); err == nil {
@@ -1123,11 +1134,11 @@ func blameTextResult(dir string, o search.BlameOptions, path string, limit int) 
 	}
 	target, err := search.ResolveBlamePathIn(checkCWD, path)
 	if err != nil {
-		return "", 0, asArgError(err)
+		return "", 0, nil, nil, asArgError(err)
 	}
 	hits, _, _, refreshing, err := findBlameHitsStale(dir, target, o, policy.ActivationMCP, mcpProgress())
 	if err != nil {
-		return "", 0, err
+		return "", 0, nil, nil, err
 	}
 	if limit <= 0 {
 		limit = 10
@@ -1164,7 +1175,7 @@ func blameTextResult(dir string, o search.BlameOptions, path string, limit int) 
 			}
 		}
 		if err == nil && active == 0 {
-			return emptyStoreSentence("so nothing can be found"), 0, nil
+			return emptyStoreSentence("so nothing can be found"), 0, nil, nil, nil
 		}
 		out := noBlameHistorySentence(target.Base, visible)
 		if refreshing {
@@ -1172,7 +1183,7 @@ func blameTextResult(dir string, o search.BlameOptions, path string, limit int) 
 			c.Stale = true
 			out += " (" + coverageLine(c) + ")"
 		}
-		return out, 0, nil
+		return out, 0, nil, nil, nil
 	}
 	// Trimmed without the notes, then rebuilt with them: a session must not
 	// be dropped to make room for a sentence about the index. The answer can
@@ -1194,7 +1205,19 @@ func blameTextResult(dir string, o search.BlameOptions, path string, limit int) 
 		}
 		body = renderMCPBlame(path, target.Base, hits, omitted, stale)
 	}
-	return body, len(hits), nil
+	ids := make([]string, 0, len(hits))
+	var projects []string
+	seenProj := make(map[string]bool)
+	for _, h := range hits {
+		if h.Session.ID != "" {
+			ids = append(ids, h.Session.ID)
+		}
+		if p := strings.TrimSpace(h.Session.Project); p != "" && !seenProj[p] {
+			seenProj[p] = true
+			projects = append(projects, p)
+		}
+	}
+	return body, len(hits), ids, projects, nil
 }
 
 // recallMCPBudget is the whole recall reply: the framed page and, on the first

@@ -17,6 +17,7 @@ import (
 	"github.com/vshulcz/deja-vu/internal/policy"
 	"github.com/vshulcz/deja-vu/internal/search"
 	"github.com/vshulcz/deja-vu/internal/sources"
+	"github.com/vshulcz/deja-vu/internal/usage"
 )
 
 func cmdShow(dir string, rest []string, sourceInstance string) error {
@@ -431,7 +432,7 @@ func cmdCtx(dir string, rest []string) error {
 			return err
 		}
 	}
-	o := search.Options{Query: nfcfold.Compose(q), All: true}
+	o := search.Options{Query: nfcfold.Compose(q), RecallWorn: usage.WornSessionsForQuery(dir, q), All: true}
 	if err := ensureForCLISearch(dir, o, false, os.Stderr); err != nil {
 		if !staleUnwritableIndex(dir, err) {
 			return err

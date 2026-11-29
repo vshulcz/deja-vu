@@ -3049,6 +3049,7 @@ func TestLogJSONKeysMatchTheDocumentedContract(t *testing.T) {
 		t.Fatal(err)
 	}
 	usage.RecordServedSessions(dir, usage.KindRecall, 900, 2, false, 9000, []string{"s1", "s2"})
+	usage.RecordServedQueryFromInto(dir, usage.KindRecall, "jwt refresh", "", "", 1, 500, []string{"s3"}, nil, "")
 	usage.RecordResultRaw(dir, usage.KindHook, 400, 1, false, 4000)
 	usage.RecordResult(dir, usage.KindRecall, 0, 0, true)
 	_ = tmp
@@ -3061,8 +3062,8 @@ func TestLogJSONKeysMatchTheDocumentedContract(t *testing.T) {
 	if err = json.Unmarshal([]byte(out), &events); err != nil {
 		t.Fatalf("%v: %s", err, out)
 	}
-	if len(events) != 3 {
-		t.Fatalf("wrote three events, read %d: %s", len(events), out)
+	if len(events) != 4 {
+		t.Fatalf("wrote four events, read %d: %s", len(events), out)
 	}
 
 	doc, err := os.ReadFile("../../docs/json-output.md")

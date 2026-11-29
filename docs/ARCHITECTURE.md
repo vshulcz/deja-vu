@@ -368,7 +368,7 @@ Search intersects postings to find candidates, then scores each with BM25 over t
 
 - **decision** — a session that reached a conclusion is lifted, and the decision-carrying line (not the query-match line) is what recall shows.
 - **outcome** — a session whose own text reports it reverted an approach and settled nothing else is damped; one that reverted and then settled keeps the decision lift. A promoted `rejected`/`superseded`/`stale` lifecycle state travels with the session and is surfaced on every hit.
-- **worn (reuse)** — a session agents keep recalling is lifted on a `log2` curve capped at +50%, on the theory that what the machine keeps needing is worth surfacing; the cap keeps popularity below relevance.
+- **worn (reuse)** — a session agents keep recalling is lifted on a `log2` curve capped at +50%, scoped to recalls whose hashed query-subject tags (`qtags`, inherited onto ID-resolved `context` calls and emitted by `blame` paths) overlap the current query so popularity on one subject does not lift an unrelated topic in a long session; the cap keeps popularity below relevance.
 - **promoted note** — a curated note outranks the raw transcript it was distilled from.
 - **freshness** — recency decays the score gently so time is a hint, not a filter.
 

@@ -132,6 +132,9 @@ type Event struct {
 	// SessionIDs lists the sessions served by an agent-initiated recall, so
 	// search can weigh what agents actually re-used.
 	SessionIDs []string `json:"ids,omitempty"`
+	// QueryTags holds up to eight one-way digests of query subject terms on
+	// agent-initiated lookups so wornBoost lifts sessions only on matching topics.
+	QueryTags []string `json:"qtags,omitempty"`
 	// Into is the agent session that received this injection, as the harness
 	// names it. The digest log has carried it since #1494, and the event did
 	// not, so the audit list showed several injections as identical rows and
