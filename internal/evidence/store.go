@@ -199,27 +199,7 @@ func write(dir string, all map[uint64]string) error {
 			return err
 		}
 	}
-	tmp := filepath.Join(dir, fileName+".tmp")
-	shared := atomicfile.SharedGroup(dir)
-	perm := os.FileMode(0o600)
-	if shared {
-		perm = 0o660
-	}
-	if err := os.WriteFile(tmp, payload, perm); err != nil {
-		_ = os.Remove(tmp)
-		return err
-	}
-	if shared {
-		_ = os.Chmod(tmp, 0o660)
-	}
-	dst := filepath.Join(dir, fileName)
-	if err := os.Rename(tmp, dst); err != nil {
-		return err
-	}
-	if shared {
-		_ = os.Chmod(dst, 0o660)
-	}
-	return nil
+	return atomicfile.Write(filepath.Join(dir, fileName), payload, 0o600)
 }
 
 // Drop removes the receipts in dir, for a pass that changed sessions and

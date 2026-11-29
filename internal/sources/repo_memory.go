@@ -397,7 +397,7 @@ func writeRepoMemorySlice(root, dir, path string, all []RepoEntry) error {
 	// directory. Someone who deletes or edits either afterwards meant to.
 	if created {
 		for name, body := range map[string]string{".gitattributes": RepoGitattributes, "README.md": RepoReadme} {
-			if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
+			if err := atomicfile.Write(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
 				return err
 			}
 		}

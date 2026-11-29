@@ -16,22 +16,45 @@ func SharedGroup(path string) bool {
 	return atomicfile.SharedGroup(path)
 }
 
+func isTransientSidecarSuffix(suf string) bool {
+	return suf == ".old" ||
+		strings.HasPrefix(suf, ".old.") ||
+		strings.HasPrefix(suf, ".tmp") ||
+		strings.HasPrefix(suf, ".part") ||
+		strings.HasPrefix(suf, ".probe") ||
+		strings.HasPrefix(suf, ".stage") ||
+		strings.HasPrefix(suf, ".vault-unpack-") ||
+		strings.Contains(suf, ".tmp-")
+}
+
 func sharedSiblingSidecars(dir string) []string {
 	if dir == "" {
 		return nil
 	}
-	return []string{
-		dir + ".lock",
-		dir + ".live",
-		dir + ".hookseen",
-		dir + ".hookseen.lock",
-		dir + ".dejavu",
-		dir + ".forks",
-		dir + ".warming",
-		dir + ".usage.jsonl",
-		dir + ".injections.jsonl",
-		filepath.Join(filepath.Dir(dir), "compactions.json"),
+	clean := strings.TrimSuffix(filepath.Clean(dir), string(filepath.Separator))
+	parent := filepath.Dir(clean)
+	base := filepath.Base(clean)
+	prefix := base + "."
+
+	var out []string
+	if entries, err := os.ReadDir(parent); err == nil {
+		for _, e := range entries {
+			name := e.Name()
+			if !strings.HasPrefix(name, prefix) {
+				continue
+			}
+			suf := strings.TrimPrefix(name, base)
+			if isTransientSidecarSuffix(suf) {
+				continue
+			}
+			out = append(out, filepath.Join(parent, name))
+		}
 	}
+	compactions := filepath.Join(parent, "compactions.json")
+	if _, err := os.Lstat(compactions); err == nil {
+		out = append(out, compactions)
+	}
+	return out
 }
 
 func chmodIndexDir(dir string) {
@@ -61,31 +84,34 @@ func openIndexFileWrite(path string, flag int) (*os.File, error) {
 }
 
 func writeIndexFile(path string, data []byte) error {
-	shared := SharedGroup(path)
-	perm := os.FileMode(0o600)
-	if shared {
-		perm = 0o660
+	return atomicfile.Write(path, data, 0o600)
+}
+
+func hasSharedMode(fi os.FileInfo) bool {
+	want := os.FileMode(0o060)
+	if fi.IsDir() {
+		want = 0o070
 	}
-	if err := os.WriteFile(path, data, perm); err != nil {
-		return err
-	}
-	if shared {
-		_ = os.Chmod(path, 0o660)
-	}
-	return nil
+	return fi.Mode().Perm()&want == want
 }
 
 // UnsharedFiles returns the number of files or directories in a shared index
-// (including its sibling .lock and hook/usage sidecar files) that are missing
-// group read+write permissions (0o060). Returns 0 when SharedGroup(dir) is false.
+// (including its sibling .lock and hook/usage sidecar files and directories)
+// that are missing group read+write permissions (0o060 for files, 0o070 for
+// directories). Returns 0 when SharedGroup(dir) is false.
 func UnsharedFiles(dir string) int {
 	if !SharedGroup(dir) {
 		return 0
 	}
 	bad := 0
+	seen := map[string]bool{}
 	paths := append([]string{dir, filepath.Join(dir, "buckets")}, sharedSiblingSidecars(dir)...)
 	for _, p := range paths {
-		if fi, err := os.Stat(p); err == nil && fi.Mode().Perm()&0o060 != 0o060 {
+		if seen[p] {
+			continue
+		}
+		seen[p] = true
+		if fi, err := os.Stat(p); err == nil && !hasSharedMode(fi) {
 			bad++
 		}
 	}
@@ -98,7 +124,12 @@ func UnsharedFiles(dir string) int {
 			if e.IsDir() {
 				continue
 			}
-			if fi, sErr := e.Info(); sErr == nil && fi.Mode().Perm()&0o060 != 0o060 {
+			p := filepath.Join(sub, e.Name())
+			if seen[p] {
+				continue
+			}
+			seen[p] = true
+			if fi, sErr := e.Info(); sErr == nil && !hasSharedMode(fi) {
 				bad++
 			}
 		}
@@ -111,7 +142,13 @@ func ensureSharedIndexPerms(dir string) {
 		return
 	}
 	for _, p := range sharedSiblingSidecars(dir) {
-		if _, err := os.Stat(p); err == nil {
+		fi, err := os.Stat(p)
+		if err != nil {
+			continue
+		}
+		if fi.IsDir() {
+			_ = os.Chmod(p, 0o770|os.ModeSetgid)
+		} else {
 			_ = os.Chmod(p, 0o660)
 		}
 	}

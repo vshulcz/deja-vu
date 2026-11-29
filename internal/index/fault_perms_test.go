@@ -1,0 +1,206 @@
+package index
+
+import (
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"runtime"
+	"testing"
+)
+
+func makeSetgidIndexDir(t *testing.T, dir string) {
+	t.Helper()
+	if err := os.MkdirAll(dir, 0o770); err != nil {
+		t.Fatal(err)
+	}
+	// On BSD/macOS under /tmp, new directories inherit wheel so chmod strips
+	// S_ISGID unless the directory group matches the effective gid first.
+	_ = os.Chown(dir, -1, os.Getegid())
+	if err := os.Chmod(dir, 0o770|os.ModeSetgid); err != nil {
+		t.Fatal(err)
+	}
+	fi, err := os.Stat(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fi.Mode()&os.ModeSetgid == 0 {
+		t.Skip("filesystem does not preserve setgid bit")
+	}
+}
+
+func TestSharedGroupCoversTombstoneMirrorAndArbitrarySidecars(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX permissions are not modeled on Windows")
+	}
+	tmp := t.TempDir()
+	setHome(t, tmp)
+	t.Setenv("DEJA_SHARED_GROUP", "")
+
+	dir := filepath.Join(tmp, "team", "index.db")
+	t.Setenv("DEJA_INDEX_DIR", dir)
+	makeSetgidIndexDir(t, dir)
+	makeSetgidIndexDir(t, filepath.Join(dir, "buckets"))
+
+	// Seed arbitrary sibling sidecar files, a sibling directory, and tombstones
+	// with owner-only permissions to mirror files left by pre-migration writers.
+	fileSidecars := []string{
+		dir + ".tip",
+		dir + ".release",
+		dir + ".lastversion",
+		dir + ".lastimport",
+		dir + ".custom.sidecar",
+		filepath.Join(dir, "tombstones"),
+	}
+	for _, p := range fileSidecars {
+		if err := os.WriteFile(p, []byte("seed"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(p, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	deferredDir := dir + ".deferred"
+	if err := os.MkdirAll(deferredDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(deferredDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	// Transient/unrelated siblings must not be counted or re-permissioned.
+	ignoredPaths := []string{
+		dir + ".old",
+		dir + ".old.1",
+		dir + ".tmp-staging",
+		filepath.Join(filepath.Dir(dir), ".hidden"),
+		filepath.Join(filepath.Dir(dir), "unrelated.txt"),
+	}
+	for _, p := range ignoredPaths {
+		if err := os.WriteFile(p, []byte("ignored"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(p, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if got := UnsharedFiles(dir); got != len(fileSidecars)+1 {
+		t.Fatalf("UnsharedFiles(dir) = %d, want %d (6 sidecars/mirror + .deferred dir)", got, len(fileSidecars)+1)
+	}
+
+	ensureSharedIndexPerms(dir)
+	if got := UnsharedFiles(dir); got != 0 {
+		t.Fatalf("UnsharedFiles(dir) after ensureSharedIndexPerms = %d, want 0", got)
+	}
+
+	for _, p := range fileSidecars {
+		fi, err := os.Stat(p)
+		if err != nil {
+			t.Fatalf("stat %s: %v", p, err)
+		}
+		if perm := fi.Mode().Perm(); perm != 0o660 {
+			t.Errorf("%s mode = %04o, want 0660", p, perm)
+		}
+	}
+	dfi, err := os.Stat(deferredDir)
+	if err != nil {
+		t.Fatalf("stat %s: %v", deferredDir, err)
+	}
+	if !dfi.IsDir() || dfi.Mode().Perm()&0o070 != 0o070 {
+		t.Errorf("%s mode = %v, want directory with group rwx (0o070)", deferredDir, dfi.Mode())
+	}
+
+	for _, p := range ignoredPaths {
+		fi, err := os.Stat(p)
+		if err != nil {
+			t.Fatalf("stat %s: %v", p, err)
+		}
+		if perm := fi.Mode().Perm(); perm != 0o600 {
+			t.Errorf("ignored sibling %s mode = %04o, want untouched 0600", p, perm)
+		}
+	}
+
+	// Rewriting tombstones must keep the shared mirror at 0o660.
+	if err := os.Remove(filepath.Join(dir, "tombstones")); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeTombstones(map[string]bool{"claude:s1": true}); err != nil {
+		t.Fatalf("writeTombstones: %v", err)
+	}
+	mfi, err := os.Stat(tombstoneMirrorPath(dir))
+	if err != nil {
+		t.Fatalf("stat mirror: %v", err)
+	}
+	if perm := mfi.Mode().Perm(); perm != 0o660 {
+		t.Errorf("tombstone mirror mode = %04o, want 0660", perm)
+	}
+	if err := writeIndexFile(filepath.Join(dir, "custom.meta"), []byte("ok\n")); err != nil {
+		t.Fatalf("writeIndexFile: %v", err)
+	}
+	cfi, err := os.Stat(filepath.Join(dir, "custom.meta"))
+	if err != nil {
+		t.Fatalf("stat custom.meta: %v", err)
+	}
+	if perm := cfi.Mode().Perm(); perm != 0o660 {
+		t.Errorf("writeIndexFile mode = %04o, want 0660", perm)
+	}
+}
+
+func TestAppendRecoveryFaultInjection(t *testing.T) {
+	t.Setenv("DEJA_SHARED_GROUP", "1")
+	proj, inc := replaceStore(t, 8)
+	pendingPath := filepath.Join(inc, appendPendingFile)
+
+	origTrunc := truncateRecordsFile
+	t.Cleanup(func() {
+		truncateRecordsFile = origTrunc
+		beforeAppendSwap = nil
+	})
+
+	// Interrupt an in-place append pass while truncateRecordsFile fails: the
+	// pending marker must survive with shared-group permissions until truncation works.
+	rewriteSession(t, proj, "s003")
+	beforeAppendSwap = func() error { return errors.New("interrupted before swap") }
+	truncateRecordsFile = func(_ string, _ int64) error {
+		return errors.New("injected truncate failure")
+	}
+	if err := Ensure(inc, "", false, io.Discard); err == nil {
+		t.Fatal("expected Ensure failure under injected hook")
+	}
+	pfi, err := os.Stat(pendingPath)
+	if err != nil {
+		t.Fatalf("append.pending missing on failed truncate: %v", err)
+	}
+	if runtime.GOOS != "windows" && pfi.Mode().Perm() != 0o660 {
+		t.Fatalf("append.pending mode = %04o, want 0660", pfi.Mode().Perm())
+	}
+
+	// Re-acquiring lockDir while truncate still fails preserves append.pending.
+	unlock, lockErr := lockDir(inc)
+	if lockErr != nil {
+		t.Fatalf("lockDir: %v", lockErr)
+	}
+	unlock()
+	if _, err := os.Stat(pendingPath); err != nil {
+		t.Fatalf("append.pending removed on retry lock when truncate failed: %v", err)
+	}
+
+	// Once truncation succeeds, recovery trims records.bin, removes pending, and restores parity.
+	beforeAppendSwap = nil
+	truncateRecordsFile = origTrunc
+	parityPass(t, inc, false)
+	if _, err := os.Stat(pendingPath); !os.IsNotExist(err) {
+		t.Fatalf("append.pending still exists after recovery: %v", err)
+	}
+	sameAsRebuild(t, inc)
+
+	// Shared-group append run still leaves zero leftover temp files.
+	matches, err := filepath.Glob(filepath.Join(inc, "*tmp*"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(matches) != 0 {
+		t.Fatalf("leftover temp files in %s: %v", inc, matches)
+	}
+}

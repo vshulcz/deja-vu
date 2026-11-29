@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/vshulcz/deja-vu/internal/atomicfile"
 	"github.com/vshulcz/deja-vu/internal/sources"
 )
 
@@ -363,7 +364,7 @@ func recordWiring(targets []string, uninstall bool) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return
 	}
-	_ = os.WriteFile(path, append(b, '\n'), 0o644)
+	_ = atomicfile.Write(path, append(b, '\n'), 0o644)
 	forgetWrittenExes()
 }
 
