@@ -1,0 +1,1156 @@
+package main
+
+import (
+	"math"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/vshulcz/deja-vu/internal/index"
+	"github.com/vshulcz/deja-vu/internal/policy"
+	"github.com/vshulcz/deja-vu/internal/prompt"
+	"github.com/vshulcz/deja-vu/internal/sources"
+)
+
+type repoRemoteCacheEntry struct {
+	words []string
+	at    time.Time
+}
+
+var repoRemoteWordsCache sync.Map
+
+func cachedRepoRemoteWords(cwd string) []string {
+	if cwd == "" {
+		return nil
+	}
+	if v, ok := repoRemoteWordsCache.Load(cwd); ok {
+		if cached, ok := v.(repoRemoteCacheEntry); ok && time.Since(cached.at) < 10*time.Second {
+			return cached.words
+		}
+	}
+	root := orientMainRepoRoot(cwd)
+	if root == "" {
+		if g := gitRootOf(filepath.Join(cwd, "x")); g != "" {
+			if main := orientMainRepoRoot(g); main != "" {
+				root = main
+			} else {
+				root = g
+			}
+		}
+	}
+	seen := map[string]bool{}
+	var words []string
+	addWord := func(w string) {
+		w = strings.ToLower(strings.TrimSpace(w))
+		if len(w) < 3 || seen[w] {
+			return
+		}
+		seen[w] = true
+		words = append(words, w)
+	}
+	if root != "" {
+		if raw, err := os.ReadFile(filepath.Join(root, ".git", "config")); err == nil && len(raw) <= 128*1024 {
+			inRemote := false
+			for line := range strings.SplitSeq(string(raw), "\n") {
+				tr := strings.TrimSpace(line)
+				if strings.HasPrefix(tr, "[") {
+					inRemote = strings.HasPrefix(strings.ToLower(tr), "[remote ")
+					continue
+				}
+				if !inRemote {
+					continue
+				}
+				k, v, ok := strings.Cut(tr, "=")
+				if !ok || strings.ToLower(strings.TrimSpace(k)) != "url" {
+					continue
+				}
+				u := strings.TrimSuffix(strings.TrimSpace(v), ".git")
+				for part := range strings.FieldsFuncSeq(u, func(r rune) bool {
+					return r == ':' || r == '/' || r == '@' || r == '.' || r == '-' || r == '_'
+				}) {
+					addWord(part)
+				}
+			}
+		}
+		for dir, depth := filepath.Dir(root), 0; depth < 4 && dir != "" && dir != "." && dir != string(filepath.Separator); dir, depth = filepath.Dir(dir), depth+1 {
+			base := strings.ToLower(filepath.Base(dir))
+			if len(base) < 4 || strings.HasPrefix(base, "test") || base == "folders" || base == "temp" || base == "code" || base == "repos" {
+				continue
+			}
+			addWord(base)
+		}
+	}
+	repoRemoteWordsCache.Store(cwd, repoRemoteCacheEntry{words: words, at: time.Now()})
+	return words
+}
+
+func selfProjectWordSet(cwd string) map[string]bool {
+	out := map[string]bool{
+		"github": true, "gitlab": true, "bitbucket": true,
+		"origin": true, "upstream": true, "master": true,
+		"users": true, "home": true, "claude": true, "codex": true,
+		"gemini": true, "opencode": true, "anthropic": true, "openai": true,
+	}
+	for _, w := range cachedRepoRemoteWords(cwd) {
+		out[w] = true
+		for _, tok := range extractPromptASCIIWords(w) {
+			if len(tok) >= 3 {
+				out[tok] = true
+			}
+		}
+	}
+	for _, p := range cachedProjectNameCandidates(cwd) {
+		low := strings.ToLower(p)
+		out[low] = true
+		for _, tok := range extractPromptASCIIWords(low) {
+			if len(tok) >= 3 {
+				out[tok] = true
+			}
+		}
+		for part := range strings.FieldsFuncSeq(low, func(r rune) bool {
+			return r == '/' || r == '.'
+		}) {
+			if len(part) >= 3 {
+				out[part] = true
+			}
+		}
+	}
+	return out
+}
+
+var conversationalHistStopWords = map[string]bool{
+	"давай": true, "дава": true, "дальше": true, "дальш": true, "давайте": true,
+	"изучать": true, "изуча": true, "изучи": true, "вопрос": true, "вопро": true, "вопросы": true,
+	"низкоуровнево": true, "низкоуровн": true, "улучшать": true, "улучш": true,
+	"улучшения": true, "улучшени": true, "инструмент": true, "инструм": true,
+	"работы": true, "работ": true, "работа": true, "работать": true, "работает": true, "работают": true,
+	"агент": true, "агентов": true, "агенты": true, "агента": true,
+	"думать": true, "думай": true, "думаю": true, "подумать": true, "подумай": true, "подумаем": true,
+	"механизм": true, "механизмы": true,
+	"лечить": true, "помогать": true, "помочь": true, "людей": true, "людям": true,
+	"разработчик": true, "разработчикам": true, "сделать": true, "сделай": true, "сделаем": true, "сделано": true,
+	"посмотрим": true, "посмотреть": true, "посмотри": true, "продолжай": true, "продолжать": true,
+	"проверь": true, "проверить": true, "проверим": true, "правильно": true,
+	"покажи": true, "показать": true, "расскажи": true, "подскажи": true, "напиши": true,
+	"исправь": true, "почини": true, "понять": true, "понятно": true,
+	"нужно": true, "нужен": true, "нужна": true, "нужны": true,
+	"можно": true, "может": true, "можем": true, "можешь": true, "сможешь": true, "могу": true,
+	"сейчас": true, "теперь": true, "потом": true, "опять": true, "снова": true,
+	"вообще": true, "просто": true, "реально": true, "полезно": true, "лучше": true, "хуже": true,
+	"неделю": true, "последнюю": true, "какие": true, "почему": true,
+	"когда": true, "через": true, "после": true, "перед": true, "сначала": true, "порядку": true,
+	"какой": true, "какая": true, "какое": true, "каким": true, "каких": true,
+	"которые": true, "который": true, "которая": true, "которое": true,
+	"должен": true, "должна": true, "должны": true, "должно": true,
+	"будет": true, "будем": true, "будут": true, "хочется": true, "хотим": true,
+	"только": true, "очень": true, "более": true, "менее": true,
+	"чтобы": true, "потому": true, "зачем": true, "кстати": true, "прямо": true, "вместе": true,
+	"этап": true, "этапа": true, "этапе": true, "этапу": true, "этапы": true, "этапов": true,
+	"план": true, "плана": true, "плане": true, "плану": true, "планы": true,
+	"релиз": true, "релиза": true, "релизе": true, "релизу": true, "релизы": true,
+	"задача": true, "задачи": true, "задачу": true, "задач": true, "задаче": true,
+	"пункт": true, "пункта": true, "пункты": true, "пунктов": true,
+	"ветка": true, "ветки": true, "ветку": true, "ветке": true, "веток": true,
+	"коммит": true, "коммита": true, "коммиты": true, "коммитов": true, "коммитить": true,
+	"мерж": true, "мержить": true, "смержить": true,
+	"репо": true, "репозиторий": true, "репозитория": true, "репозитории": true,
+	"проект": true, "проекта": true, "проекте": true, "проекту": true, "проекты": true,
+	"сессия": true, "сессии": true, "сессию": true, "сессий": true,
+	"бенч": true, "бенчи": true, "бенчах": true, "бенчмарк": true, "бенчмарки": true,
+	"метрик": true, "метрика": true, "метрики": true, "метрику": true,
+	"цифры": true, "цифр": true, "замеры": true, "замер": true,
+	"версия": true, "версии": true, "версию": true,
+	"пример": true, "примера": true, "например": true, "контекст": true, "контекста": true,
+	"готов": true, "готово": true, "стоит": true, "получить": true, "получилось": true,
+	"объясни": true, "опиши": true, "сравни": true, "оцени": true, "добей": true, "доделай": true, "допиши": true,
+	"прогони": true, "прогнать": true, "запусти": true, "запустить": true, "разберись": true,
+}
+
+var conversationalHistPrefixes = []string{
+	"задач", "этап", "ветк", "веток", "комми", "релиз", "репозитор", "бенчм",
+	"метрик", "замер", "цифр", "работ", "улучш", "инструм", "вопрос", "подум",
+	"продолж", "разбир", "сдела", "делае", "делат", "делал", "хотел", "хочет",
+	"нужн", "можн", "котор", "следу", "сначал", "наприм", "сесси",
+}
+
+func isConversationalHistStop(t string) bool {
+	if conversationalHistStopWords[t] {
+		return true
+	}
+	for _, pref := range conversationalHistPrefixes {
+		if strings.HasPrefix(t, pref) {
+			return true
+		}
+	}
+	return false
+}
+
+func isHexHashLike(t string) bool {
+	if len(t) < 6 || len(t) > 64 {
+		return false
+	}
+	hasDigit := false
+	for i := range len(t) {
+		b := t[i]
+		switch {
+		case b >= '0' && b <= '9':
+			hasDigit = true
+		case b >= 'a' && b <= 'f':
+		default:
+			return false
+		}
+	}
+	return hasDigit || len(t) >= 12
+}
+
+func isLiteralASCIITechToken(t string) bool {
+	if len(t) == 3 {
+		return isThreeCharASCIIToken(t)
+	}
+	if len(t) < 4 {
+		return false
+	}
+	hasLetter := false
+	for i := range len(t) {
+		b := t[i]
+		switch {
+		case b >= 'a' && b <= 'z':
+			hasLetter = true
+		case (b >= '0' && b <= '9') || b == '_':
+		default:
+			return false
+		}
+	}
+	return hasLetter && !isHexHashLike(t)
+}
+
+func isThreeCharASCIIToken(t string) bool {
+	if len(t) != 3 || len([]rune(t)) != 3 {
+		return false
+	}
+	hasLetter := false
+	for i := range len(t) {
+		b := t[i]
+		if b >= 'a' && b <= 'z' {
+			hasLetter = true
+			continue
+		}
+		if b < '0' || b > '9' {
+			return false
+		}
+	}
+	return hasLetter
+}
+
+func extractHistoricalQueryTerms(asked string, projSelf map[string]bool) []string {
+	focused, codeSpans, quotedPhrases := focusTaskPrompt(asked)
+	seen := map[string]bool{}
+	var out []string
+	add := func(t string) {
+		t = strings.Trim(strings.ToLower(t), "._-/")
+		rCount := len([]rune(t))
+		if rCount < 3 || (rCount == 3 && !isThreeCharASCIIToken(t)) {
+			return
+		}
+		if localizeStopWords[t] || commonThreeLetterStopWords[t] || workflowMetaWords[t] || isConversationalHistStop(t) || projSelf[t] || isHexHashLike(t) || seen[t] {
+			return
+		}
+		allDigits := true
+		for _, r := range t {
+			if r < '0' || r > '9' {
+				allDigits = false
+				break
+			}
+		}
+		if allDigits {
+			return
+		}
+		seen[t] = true
+		out = append(out, t)
+	}
+	addWords := func(s string) {
+		for _, w := range extractPromptASCIIWords(s) {
+			add(w)
+			for _, sub := range splitIdentifierWords(w) {
+				add(sub)
+			}
+		}
+	}
+	for _, span := range codeSpans {
+		addWords(span)
+	}
+	for _, qp := range quotedPhrases {
+		addWords(qp)
+	}
+	for _, t := range prompt.Terms(focused) {
+		if !projSelf[strings.ToLower(t)] {
+			add(t)
+		}
+	}
+	// Prioritize the opening problem statement before trailing instructions.
+	for i, line := range strings.Split(focused, "\n") {
+		if i >= 3 {
+			break
+		}
+		addWords(line)
+	}
+	// Extract non-ASCII words and cross-script ASCII bridges before body filler can saturate out[:24].
+	var cur []rune
+	flushNonASCII := func() {
+		if len(cur) >= 4 {
+			add(string(cur))
+		}
+		cur = cur[:0]
+	}
+	for _, r := range focused {
+		if r > 127 && unicode.IsLetter(r) {
+			cur = append(cur, unicode.ToLower(r))
+		} else {
+			flushNonASCII()
+		}
+	}
+	flushNonASCII()
+	for _, w := range extractPromptCrossScriptASCIIWords(focused) {
+		add(w)
+	}
+	addWords(focused)
+	if len(out) > 24 {
+		out = out[:24]
+	}
+	return out
+}
+
+var workflowMetaWords = map[string]bool{
+	"worktree": true, "worktrees": true, "branched": true, "commits": true,
+	"committed": true, "pushed": true, "pushing": true, "merged": true,
+	"merging": true, "deliverables": true, "contributor": true,
+	"blanket": true, "feat": true, "chore": true, "docs": true,
+	"refactor": true, "perf": true, "style": true, "git": true,
+	"head": true, "tmp": true, "temp": true, "goal": true,
+	"real": true, "near": true, "slot": true, "approved": true,
+	"current": true, "follow": true, "hunt": true, "offline": true,
+}
+
+func isAllDigitsWord(s string) bool {
+	if s == "" {
+		return false
+	}
+	for _, r := range s {
+		if r < '0' || r > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+var workflowClausePrefixes = []string{
+	"report:", "report pr ", "report branch", "report ",
+	"return a ", "return 1", "return:", "return ",
+	"commit ", "commits:", "commits ", "checks:", "hard rules:", "constraints:", "constraints ",
+	"deliverables:", "deliverables", "output format:", "output:", "output report",
+	"verification:", "verification",
+	"non-goals:", "success criteria:",
+	"run golangci-lint", "gofmt ",
+	"do not push", "don't push", "do not post ", "do not merge", "never push",
+	"never touch", "never run deja", "never go clean",
+	"stop if free disk", "keep disk", "clean up", "when done",
+	"save the final patch", "stage named paths", "use a temp home", "live dirs",
+	"privacy:", "writing in issue",
+	"work in your own worktree", "work from current origin/", "branch from origin/",
+	"create branch ", "blanket ok to ", "house rule:", "keep disk low",
+	"this is a read-only review", "post nothing to github",
+}
+
+func isWorkflowMetaSpan(span string) bool {
+	low := strings.ToLower(strings.TrimSpace(span))
+	for _, pfx := range []string{
+		"gh issue ", "gh pr ", "gh run ", "gh api ",
+		"git fetch", "git checkout", "git switch", "git branch", "git worktree",
+		"git status", "git diff", "git log", "git show", "git rev-parse",
+		"go test ", "pytest ", "cargo test", "npm test", "pnpm test",
+	} {
+		if strings.HasPrefix(low, pfx) {
+			return true
+		}
+	}
+	return false
+}
+
+func parseBranchSlugToken(prevLow, low string) string {
+	for _, pfx := range []string{"fix/", "feat/", "perf/", "refactor/", "bugfix/", "hotfix/"} {
+		if after, ok := strings.CutPrefix(low, pfx); ok {
+			if len(after) < 4 || len(after) > 48 || strings.Contains(after, "/") {
+				return ""
+			}
+			return after
+		}
+	}
+	if prevLow != "branch" {
+		return ""
+	}
+	ns, slug, ok := strings.Cut(low, "/")
+	if !ok || len(ns) < 2 || len(slug) < 4 || len(low) > 56 ||
+		strings.Contains(slug, "/") || strings.Contains(ns, ".") || strings.Contains(slug, ".") {
+		return ""
+	}
+	switch ns {
+	case "origin", "upstream", "refs", "heads":
+		return ""
+	}
+	return ns + "-" + slug
+}
+
+func extractBranchFeatureSlugs(asked string) []string {
+	var out []string
+	seen := map[string]bool{}
+	prevLow := ""
+	for tok := range strings.FieldsSeq(asked) {
+		trimmed := strings.Trim(tok, "\"'`(),:;!?[]{}<>.")
+		low := strings.ToLower(trimmed)
+		rest := parseBranchSlugToken(prevLow, low)
+		prevLow = low
+		if rest == "" {
+			continue
+		}
+		var words []string
+		for w := range strings.FieldsSeq(strings.NewReplacer("-", " ", "_", " ").Replace(rest)) {
+			if len(w) < 3 || localizeStopWords[w] || workflowMetaWords[w] || isAllDigitsWord(w) {
+				continue
+			}
+			words = append(words, w)
+		}
+		if len(words) < 2 && (len(words) == 0 || len(words[0]) < 6) {
+			continue
+		}
+		phrase := strings.Join(words, " ")
+		if !seen[phrase] {
+			seen[phrase] = true
+			out = append(out, phrase)
+		}
+	}
+	return out
+}
+
+func hasWorkflowClausePrefix(low string) bool {
+	for _, pfx := range workflowClausePrefixes {
+		if strings.HasPrefix(low, pfx) {
+			return true
+		}
+	}
+	return false
+}
+
+// focusTaskPrompt isolates the technical problem description, non-boilerplate
+// backticked code/CLI spans, and quoted error diagnostics from multi-paragraph
+// task specifications while stripping git/PR/reporting workflow instructions.
+func focusTaskPrompt(asked string) (focused string, codeSpans []string, quotedPhrases []string) {
+	cleaned := asked
+	branchSlugs := extractBranchFeatureSlugs(asked)
+	var keptSpans []string
+	for rest := asked; ; {
+		i := strings.IndexByte(rest, '`')
+		if i < 0 {
+			break
+		}
+		j := strings.IndexByte(rest[i+1:], '`')
+		if j < 0 {
+			break
+		}
+		span := strings.TrimSpace(rest[i+1 : i+1+j])
+		full := rest[i : i+2+j]
+		rest = rest[i+2+j:]
+		if span == "" || len(span) > 140 || strings.Contains(span, "\n") {
+			continue
+		}
+		if isWorkflowMetaSpan(span) {
+			cleaned = strings.ReplaceAll(cleaned, full, " ")
+			continue
+		}
+		keptSpans = append(keptSpans, span)
+	}
+	for rest := cleaned; ; {
+		i := strings.IndexByte(rest, '"')
+		if i < 0 {
+			break
+		}
+		j := strings.IndexByte(rest[i+1:], '"')
+		if j < 0 {
+			break
+		}
+		phrase := strings.TrimSpace(rest[i+1 : i+1+j])
+		rest = rest[i+2+j:]
+		if len(phrase) >= 14 && len(phrase) <= 120 && !strings.ContainsAny(phrase, "\n`") && strings.Contains(phrase, " ") {
+			quotedPhrases = append(quotedPhrases, phrase)
+		}
+	}
+	var keptLines []string
+	for rawLine := range strings.SplitSeq(cleaned, "\n") {
+		line := strings.TrimSpace(rawLine)
+		if line == "" {
+			continue
+		}
+		if hasWorkflowClausePrefix(strings.ToLower(line)) {
+			continue
+		}
+		var keptClauses []string
+		for sent := range strings.SplitSeq(line, ". ") {
+			sTrim := strings.TrimSpace(sent)
+			if sTrim == "" {
+				continue
+			}
+			if hasWorkflowClausePrefix(strings.ToLower(sTrim)) {
+				continue
+			}
+			var keptSubs []string
+			for sub := range strings.SplitSeq(sTrim, "; ") {
+				subTrim := strings.TrimSpace(sub)
+				if subTrim == "" || hasWorkflowClausePrefix(strings.ToLower(subTrim)) {
+					continue
+				}
+				keptSubs = append(keptSubs, subTrim)
+			}
+			if len(keptSubs) > 0 {
+				keptClauses = append(keptClauses, strings.Join(keptSubs, "; "))
+			}
+		}
+		if len(keptClauses) > 0 {
+			keptLines = append(keptLines, strings.Join(keptClauses, ". "))
+		}
+	}
+	focused = strings.TrimSpace(strings.Join(keptLines, "\n"))
+	if focused == "" {
+		focused = asked
+	}
+	if len(branchSlugs) > 0 {
+		lowFocused := strings.ToLower(focused)
+		var missing []string
+		for _, slug := range branchSlugs {
+			keptSpans = append(keptSpans, slug)
+			if !strings.Contains(lowFocused, slug) {
+				missing = append(missing, slug)
+			}
+		}
+		if len(missing) > 0 {
+			focused += "\n" + strings.Join(missing, " ")
+		}
+	}
+	return focused, keptSpans, quotedPhrases
+}
+
+var taskRecallPreamblePrefixes = []string{
+	"read /", "read ~/.", "read and follow ", "work in ", "create a git worktree",
+	"branch from ", "repo:", "workspace:", "cwd:",
+}
+
+func stripLeadingBriefPointer(line string) string {
+	low := strings.ToLower(line)
+	if strings.HasPrefix(low, "read ") {
+		if idx := strings.Index(low, ".md"); idx > 0 && idx < 110 {
+			if dot := strings.Index(line[idx:], ". "); dot >= 0 {
+				return strings.TrimSpace(line[idx+dot+2:])
+			}
+		}
+	}
+	if len(line) < 110 {
+		for _, pfx := range taskRecallPreamblePrefixes {
+			if strings.HasPrefix(low, pfx) {
+				return ""
+			}
+		}
+	}
+	return line
+}
+
+// focusPromptForTaskRecall narrows long task prompts to their opening technical
+// problem statement and key code spans so prompt.Terms does not lock onto
+// trailing git, lint, or reporting boilerplate.
+func focusPromptForTaskRecall(asked string) string {
+	trimmed := strings.TrimSpace(asked)
+	if len(trimmed) < 240 || strings.HasSuffix(trimmed, "?") {
+		return asked
+	}
+	focused, spans, _ := focusTaskPrompt(trimmed)
+	var kept []string
+	total := 0
+	for rawLine := range strings.SplitSeq(focused, "\n") {
+		line := strings.TrimSpace(rawLine)
+		if line == "" {
+			continue
+		}
+		if len(kept) == 0 {
+			line = stripLeadingBriefPointer(line)
+			if line == "" {
+				continue
+			}
+		}
+		if total > 0 && total+len(line) > 420 {
+			if total < 220 {
+				remain := 420 - total - 1
+				if remain > 60 {
+					kept = append(kept, strings.TrimSpace(line[:min(len(line), remain)]))
+				}
+			}
+			break
+		}
+		kept = append(kept, line)
+		total += len(line) + 1
+	}
+	if len(kept) == 0 {
+		return focused
+	}
+	out := strings.Join(kept, "\n")
+	var extraSpans []string
+	outLow := strings.ToLower(out)
+	for _, sp := range spans {
+		if len(sp) < 4 || len(sp) > 40 || strings.Contains(sp, "/") || strings.ContainsAny(sp, " \t") {
+			continue
+		}
+		if !strings.Contains(outLow, strings.ToLower(sp)) {
+			extraSpans = append(extraSpans, sp)
+			if len(extraSpans) >= 4 {
+				break
+			}
+		}
+	}
+	if len(extraSpans) > 0 {
+		out += "\n" + strings.Join(extraSpans, " ")
+	}
+	return out
+}
+
+func selectPrioritizedTaskWords(focused string, codeSpans, quotedPhrases []string, projSelf map[string]bool, idx *repoSymbolMap, structVeryRareCap, maxWords int) (qWords, boostWords map[string]bool) {
+	qWords = map[string]bool{}
+	boostWords = map[string]bool{}
+	addToken := func(w string, boost bool) {
+		if len(qWords) >= maxWords {
+			return
+		}
+		if len(w) < 3 || localizeStopWords[w] || commonThreeLetterStopWords[w] || workflowMetaWords[w] || projSelf[w] || isAllDigitsWord(w) || isHexHashLike(w) {
+			return
+		}
+		if len(w) == 3 && (idx == nil || idx.structDF[w] == 0 || idx.structDF[w] > structVeryRareCap) {
+			return
+		}
+		qWords[w] = true
+		if boost {
+			boostWords[w] = true
+		}
+	}
+	addText := func(s string, boost bool) {
+		for _, w := range extractPromptASCIIWords(s) {
+			for _, sub := range splitIdentifierWords(w) {
+				addToken(sub, boost)
+			}
+			addToken(w, boost)
+		}
+		for _, w := range extractPromptCrossScriptASCIIWords(s) {
+			addToken(w, boost)
+		}
+	}
+	for _, span := range codeSpans {
+		addText(span, true)
+	}
+	for _, qp := range quotedPhrases {
+		addText(qp, true)
+	}
+	lines := strings.Split(focused, "\n")
+	multiLine := len(lines) > 2
+	for i, line := range lines {
+		addText(line, multiLine && i < 5)
+		if len(qWords) >= maxWords {
+			break
+		}
+	}
+	return qWords, boostWords
+}
+
+func matchDiagnosticPhraseFiles(cwd string, idx *repoSymbolMap, phrases []string, projSelf map[string]bool) map[string]float64 {
+	if len(phrases) == 0 || idx == nil || idx.numFiles == 0 {
+		return nil
+	}
+	scanRoot := safeScanRoot(cwd)
+	if scanRoot == "" {
+		return nil
+	}
+	var out map[string]float64
+	for _, ph := range phrases {
+		lowPh := strings.ToLower(strings.TrimSpace(ph))
+		if len(lowPh) < 16 {
+			continue
+		}
+		var reqWords []string
+		for _, w := range extractPromptASCIIWords(lowPh) {
+			if len(w) >= 5 && !localizeStopWords[w] && !projSelf[w] {
+				reqWords = append(reqWords, w)
+			}
+		}
+		if len(reqWords) == 0 {
+			continue
+		}
+		var prefiltered []string
+		for _, f := range idx.files {
+			ok := true
+			for _, rw := range reqWords {
+				if f.bodyWords[rw] == 0 {
+					ok = false
+					break
+				}
+			}
+			if ok {
+				prefiltered = append(prefiltered, f.rel)
+			}
+		}
+		if len(prefiltered) == 0 || len(prefiltered) > 48 {
+			continue
+		}
+		var hits []string
+		for _, rel := range prefiltered {
+			raw, err := os.ReadFile(filepath.Join(scanRoot, rel))
+			if err != nil || len(raw) > 256<<10 {
+				continue
+			}
+			if strings.Contains(strings.ToLower(string(raw)), lowPh) {
+				hits = append(hits, rel)
+				if len(hits) > 3 {
+					break
+				}
+			}
+		}
+		if len(hits) >= 1 && len(hits) <= 3 {
+			if out == nil {
+				out = map[string]float64{}
+			}
+			for _, rel := range hits {
+				out[rel] = max(out[rel], 10.5)
+			}
+		}
+	}
+	return out
+}
+
+func hayMatchesHistTerm(hay, qt string) bool {
+	runes := []rune(qt)
+	if len(runes) <= 3 {
+		return containsWholeWord(hay, qt)
+	}
+	if strings.Contains(hay, qt) {
+		return true
+	}
+	nonASCII := false
+	for _, r := range runes {
+		if r > 127 {
+			nonASCII = true
+			break
+		}
+	}
+	if nonASCII {
+		stemLen := 0
+		switch {
+		case len(runes) >= 9:
+			stemLen = len(runes) - 3
+		case len(runes) >= 6:
+			stemLen = len(runes) - 2
+		case len(runes) == 5:
+			stemLen = 4
+		}
+		if stemLen >= 4 {
+			return containsWordPrefix(hay, string(runes[:stemLen]))
+		}
+		return false
+	}
+	if stem := asciiMorphRoot(qt); stem != qt && len(stem) >= 4 {
+		return containsWordPrefix(hay, stem)
+	}
+	return false
+}
+
+// containsWholeWord reports whether hay contains word bounded by non-alphanumeric runes.
+func containsWholeWord(hay, word string) bool {
+	if hay == "" || word == "" {
+		return false
+	}
+	for off := 0; off < len(hay); {
+		idx := strings.Index(hay[off:], word)
+		if idx < 0 {
+			return false
+		}
+		start := off + idx
+		end := start + len(word)
+		leftOK := start == 0
+		if !leftOK {
+			r, _ := utf8.DecodeLastRuneInString(hay[:start])
+			leftOK = !unicode.IsLetter(r) && !unicode.IsDigit(r)
+		}
+		rightOK := end == len(hay)
+		if !rightOK {
+			r, _ := utf8.DecodeRuneInString(hay[end:])
+			rightOK = !unicode.IsLetter(r) && !unicode.IsDigit(r)
+		}
+		if leftOK && rightOK {
+			return true
+		}
+		off = start + len(word)
+	}
+	return false
+}
+
+func containsWordPrefix(hay, prefix string) bool {
+	if prefix == "" {
+		return false
+	}
+	offset := 0
+	for {
+		idx := strings.Index(hay[offset:], prefix)
+		if idx < 0 {
+			return false
+		}
+		pos := offset + idx
+		if pos == 0 {
+			return true
+		}
+		prev, _ := utf8.DecodeLastRuneInString(hay[:pos])
+		if !unicode.IsLetter(prev) && !unicode.IsDigit(prev) {
+			return true
+		}
+		offset = pos + len(prefix)
+	}
+}
+
+// repoMemoryTargetBoost scores repository files referenced in .deja/memory.jsonl
+// whose entry text or file paths match the prompt's technical vocabulary.
+func repoMemoryTargetBoost(cwd, asked string, projSelf map[string]bool) map[string]float64 {
+	root := sources.RepoRoot(cwd)
+	if root == "" {
+		return nil
+	}
+	if !policy.Load().Allows(policy.ActivationAuto, sources.RepoMemoryProject(root)) {
+		return nil
+	}
+	entries, _, err := sources.ReadRepoMemory(sources.RepoMemoryPath(root))
+	if err != nil || len(entries) == 0 {
+		return nil
+	}
+	qTerms := extractHistoricalQueryTerms(asked, projSelf)
+	if len(qTerms) < 2 {
+		return nil
+	}
+	boost := map[string]float64{}
+	for _, e := range entries {
+		if len(e.Files) == 0 || len(e.Files) > 4 {
+			continue
+		}
+		live := resolveRepoTouchedTargets(cwd, e.Files)
+		if len(live) == 0 || len(live) > 4 {
+			continue
+		}
+		hay := strings.ToLower(e.Kind + " " + e.Text + " " + strings.Join(e.Files, " "))
+		matched := 0
+		for _, qt := range qTerms {
+			if hayMatchesHistTerm(hay, qt) {
+				matched++
+			}
+		}
+		if matched < 2 {
+			continue
+		}
+		w := 6.6 + 1.2*float64(min(matched-2, 2))
+		for _, rel := range live {
+			if w > boost[rel] {
+				boost[rel] = w
+			}
+		}
+	}
+	return boost
+}
+
+func isASCIIOnlyToken(s string) bool {
+	if s == "" {
+		return false
+	}
+	for i := range len(s) {
+		if s[i] > 127 {
+			return false
+		}
+	}
+	return true
+}
+
+func isStrongTechHistTerm(qt string, literal bool, dfVal, veryRareCap int) bool {
+	if isThreeCharASCIIToken(qt) || (isASCIIOnlyToken(qt) && len(qt) >= 4) {
+		return true
+	}
+	if dfVal > veryRareCap {
+		return false
+	}
+	rLen := len([]rune(qt))
+	return rLen >= 7 || (literal && rLen >= 6)
+}
+
+// fixPairTargetBoost consults in-scope FixPair edit remedies in RAM so prompts
+// naming an error family, panic kind, or causal failure vocabulary inherit the
+// exact repository file that previously settled it, even without pasted stderr.
+func fixPairTargetBoost(dir, cwd, asked string, skip map[string]bool) (map[string]float64, map[string]int) {
+	if dir == "" || cwd == "" || !planIndexReady(dir) {
+		return nil, nil
+	}
+	projSelf := selfProjectWordSet(cwd)
+	qTerms := extractHistoricalQueryTerms(asked, projSelf)
+	if len(qTerms) < 2 {
+		return nil, nil
+	}
+	pairs := index.ReadFixes(dir)
+	if len(pairs) == 0 {
+		return nil, nil
+	}
+	pol := policy.Load()
+	projNames := cachedProjectNameCandidates(cwd)
+	type fixDoc struct {
+		rel     string
+		sessID  string
+		matched []string
+		literal map[string]bool
+	}
+	var docs []fixDoc
+	df := map[string]int{}
+	pairFileDF := map[string]int{}
+	totalPairs := 0
+	for _, p := range pairs {
+		if p.Edit == "" || p.Candidate {
+			continue
+		}
+		sessID := ""
+		if p.Key != "" {
+			if _, id, ok := strings.Cut(p.Key, ":"); ok {
+				sessID = id
+				if skip != nil && skip[id] {
+					continue
+				}
+			}
+		}
+		if p.Project != "" {
+			if !pol.Allows(policy.ActivationAuto, p.Project) {
+				continue
+			}
+			if len(projNames) > 0 && !slices.Contains(projNames, p.Project) {
+				continue
+			}
+		}
+		targets := resolveRepoTouchedTargets(cwd, []string{p.Edit})
+		if len(targets) == 0 {
+			continue
+		}
+		rel := targets[0]
+		pairFileDF[rel]++
+		totalPairs++
+		hay := strings.ToLower(p.Error + " " + p.Symbol + " " + p.Why)
+		var matched []string
+		var literal map[string]bool
+		for _, qt := range qTerms {
+			if hayMatchesHistTerm(hay, qt) {
+				matched = append(matched, qt)
+				df[qt]++
+				if containsWholeWord(hay, qt) {
+					if literal == nil {
+						literal = map[string]bool{}
+					}
+					literal[qt] = true
+				}
+			}
+		}
+		if len(matched) >= 2 {
+			docs = append(docs, fixDoc{rel: rel, sessID: sessID, matched: matched, literal: literal})
+		}
+	}
+	if totalPairs == 0 || len(docs) == 0 {
+		return nil, nil
+	}
+	effectiveTotal := max(totalPairs, 8)
+	pairRareCap := max(4, totalPairs/8)
+	pairVeryRareCap := max(2, totalPairs/20)
+	hubPairCap := max(6, totalPairs/10)
+	fileSessCap := max(4, totalPairs/10)
+	fileSessionDF := projectFileSessionDF(dir, cwd, skip)
+	bestBoost := map[string]float64{}
+	bestHits := map[string]int{}
+	pairSess := map[string]map[string]bool{}
+	hasASCIILit := map[string]bool{}
+	for _, d := range docs {
+		rareMatched := 0
+		veryRareMatched := 0
+		literalRare := 0
+		hasStrongTech := false
+		docASCIILit := false
+		var score float64
+		for _, qt := range d.matched {
+			dfVal := df[qt]
+			if dfVal > 0 && dfVal <= pairRareCap {
+				rareMatched++
+				score += math.Log(1.0 + float64(effectiveTotal)/float64(dfVal))
+				if dfVal <= pairVeryRareCap {
+					veryRareMatched++
+				}
+				if d.literal[qt] {
+					literalRare++
+					if isLiteralASCIITechToken(qt) {
+						docASCIILit = true
+					}
+				}
+				if isStrongTechHistTerm(qt, d.literal[qt], dfVal, pairVeryRareCap) {
+					hasStrongTech = true
+				}
+			}
+		}
+		if rareMatched < 2 || !hasStrongTech || (literalRare < 1 && veryRareMatched < 1 && len(d.matched) < 3) {
+			continue
+		}
+		if d.sessID != "" {
+			if pairSess[d.rel] == nil {
+				pairSess[d.rel] = map[string]bool{}
+			}
+			pairSess[d.rel][d.sessID] = true
+		}
+		if docASCIILit {
+			hasASCIILit[d.rel] = true
+		}
+		w := min(9.5, 2.0+1.65*score)
+		if fdf := pairFileDF[d.rel]; fdf > hubPairCap {
+			w *= float64(hubPairCap) / float64(fdf)
+		}
+		if fdf := fileSessionDF[d.rel]; fdf > fileSessCap {
+			w *= float64(fileSessCap) / float64(fdf)
+		}
+		if w > bestBoost[d.rel] {
+			bestBoost[d.rel] = w
+		}
+		if rareMatched > bestHits[d.rel] {
+			bestHits[d.rel] = rareMatched
+		}
+	}
+	boost := map[string]float64{}
+	hits := map[string]int{}
+	for rel, w := range bestBoost {
+		if len(pairSess[rel]) < 2 && !hasASCIILit[rel] {
+			continue
+		}
+		boost[rel] = w
+		hits[rel] = bestHits[rel]
+	}
+	return boost, hits
+}
+
+func bm25SessionTouchedBoost(dir, cwd, asked string, skip map[string]bool) (map[string]float64, map[string]int) {
+	if dir == "" || cwd == "" || !planIndexReady(dir) {
+		return nil, nil
+	}
+	terms := prompt.Terms(focusPromptForTaskRecall(asked))
+	if len(terms) == 0 {
+		return nil, nil
+	}
+	pol := policy.Load()
+	rawProjects := cachedProjectNameCandidates(cwd)
+	projNames := make([]string, 0, len(rawProjects))
+	for _, p := range rawProjects {
+		if pol.Allows(policy.ActivationAuto, p) {
+			projNames = append(projNames, p)
+		}
+	}
+	if len(projNames) == 0 {
+		return nil, nil
+	}
+	ranked, matched, strong, err := index.ProjectRelevantMetas(dir, projNames, terms, 18, skip)
+	if err != nil || len(ranked) == 0 {
+		return nil, nil
+	}
+	metas, _ := index.AllMetaShared(dir)
+	totalProj := 0
+	for _, m := range metas {
+		if slices.Contains(projNames, m.Project) {
+			totalProj++
+		}
+	}
+	fileSessionDF := projectFileSessionDF(dir, cwd, skip)
+	hubFileCap := max(6, totalProj/14)
+	qWords := extractTargetQueryWords(cwd, asked)
+	var symIdx repoSymbolMap
+	var byRel map[string]repoFileEntry
+	pathMemo := &touchedPathMemo{}
+	boost := map[string]float64{}
+	sessCount := map[string]int{}
+	for i, s := range ranked {
+		if i >= 15 {
+			break
+		}
+		if (skip != nil && skip[s.ID]) || s.Kind == "cron" {
+			continue
+		}
+		m, sc := 0, 0
+		if i < len(matched) {
+			m = matched[i]
+		}
+		if i < len(strong) {
+			sc = strong[i]
+		}
+		if m < 2 && (sc < 1 || (len(terms) > 8 && i >= 2)) {
+			continue
+		}
+		meta, ok := resolvePromotedNoteTouchedMeta(dir, s.PromotedNoteID(), s, true)
+		if !ok || len(meta.Touched) == 0 {
+			continue
+		}
+		targets, okT := filterAndRankTouchedTargetsWithDFMemo(cwd, &symIdx, &byRel, qWords, fileSessionDF, meta.Touched, 28, pathMemo)
+		if !okT {
+			continue
+		}
+		docScore := 2.8 + 0.90*float64(min(m, 4)) + 1.40*float64(min(sc, 3))
+		if i == 0 {
+			docScore *= 1.15
+		} else {
+			docScore /= 1.0 + 0.12*float64(i)
+		}
+		capScore := 7.8
+		if sc >= 2 || (sc >= 1 && m >= 3) || m >= 4 {
+			capScore = 8.8
+		}
+		if docScore > capScore {
+			docScore = capScore
+		}
+		div := math.Pow(float64(max(1, min(len(targets), 8))), 0.25)
+		for pos, rel := range targets {
+			if pos >= 6 {
+				break
+			}
+			w := docScore * 0.85
+			switch pos {
+			case 0:
+				w *= 1.45
+			case 1:
+				if fdf := fileSessionDF[rel]; fdf == 0 || fdf <= hubFileCap {
+					w *= 1.12
+				}
+			case 2:
+				w *= 0.75
+			case 3:
+				w *= 0.55
+			case 4:
+				w *= 0.42
+			case 5:
+				w *= 0.35
+			}
+			w /= div
+			if fdf := fileSessionDF[rel]; fdf > hubFileCap {
+				w *= float64(hubFileCap) / float64(fdf)
+			}
+			boost[rel] += w
+			sessCount[rel]++
+		}
+	}
+	if len(boost) == 0 {
+		return nil, nil
+	}
+	return boost, sessCount
+}
