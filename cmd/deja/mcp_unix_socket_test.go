@@ -1048,10 +1048,10 @@ func TestMCPUnixSocketEdgeCases(t *testing.T) {
 	if uc, ok := overConn.(*net.UnixConn); ok {
 		_ = uc.CloseWrite()
 	}
-	overResp, _ := io.ReadAll(overConn)
+	overResp, overErr := io.ReadAll(overConn)
 	_ = overConn.Close()
 	if !bytes.Contains(overResp, []byte("-32700")) {
-		t.Fatalf("oversized line response = %q, want -32700", overResp)
+		t.Fatalf("oversized line response = %q (err=%v), want -32700", overResp, overErr)
 	}
 
 	for _, rawFrame := range []string{
@@ -1319,10 +1319,10 @@ func TestMCPUnixSocketCoverageEdges(t *testing.T) {
 	if uc, ok := overConn.(*net.UnixConn); ok {
 		_ = uc.CloseWrite()
 	}
-	overResp, _ := io.ReadAll(overConn)
+	overResp, overErr := io.ReadAll(overConn)
 	_ = overConn.Close()
 	if !strings.Contains(string(overResp), "-32700") {
-		t.Fatalf("oversized line reply = %q, want -32700", overResp)
+		t.Fatalf("oversized line reply = %q (err=%v), want -32700", overResp, overErr)
 	}
 
 	// Invalid Content-Length header returns -32700 Content-Length parse error.
@@ -1412,5 +1412,246 @@ func TestMCPUnixSocketCoverageEdges(t *testing.T) {
 	}
 	if ancestorInfo, ancErr := os.Stat(fileAncestor); ancErr != nil || sameSocketFile(fileAncestor, ancestorInfo) {
 		t.Fatalf("sameSocketFile on non-socket file = err:%v", ancErr)
+	}
+}
+
+// abortiveHalfPipe models Winsock/afunix.sys close semantics on a bounded 64 KiB
+// socket receive buffer: closing the server side while client->server bytes remain
+// unread (or before client CloseWrite) aborts with WSAECONNRESET and discards unread
+// server->client response bytes.
+type abortiveHalfPipe struct {
+	mu          sync.Mutex
+	cond        *sync.Cond
+	c2s         []byte
+	c2sCap      int
+	c2sClosed   bool
+	s2c         []byte
+	s2cClosed   bool
+	resetErr    error
+	srvClosed   bool
+	cliClosed   bool
+	srvDeadline time.Time
+	cliDeadline time.Time
+}
+
+func newAbortiveHalfPipePair(c2sCap int) (net.Conn, net.Conn) {
+	p := &abortiveHalfPipe{c2sCap: c2sCap}
+	p.cond = sync.NewCond(&p.mu)
+	return &abortivePipeConn{p: p, server: false}, &abortivePipeConn{p: p, server: true}
+}
+
+type abortivePipeAddr string
+
+func (a abortivePipeAddr) Network() string { return "unix" }
+func (a abortivePipeAddr) String() string  { return string(a) }
+
+type abortivePipeConn struct {
+	p      *abortiveHalfPipe
+	server bool
+}
+
+func (c *abortivePipeConn) LocalAddr() net.Addr  { return abortivePipeAddr("local.sock") }
+func (c *abortivePipeConn) RemoteAddr() net.Addr { return abortivePipeAddr("remote.sock") }
+
+func (c *abortivePipeConn) SetDeadline(t time.Time) error {
+	_ = c.SetReadDeadline(t)
+	return c.SetWriteDeadline(t)
+}
+
+func (c *abortivePipeConn) SetReadDeadline(t time.Time) error {
+	c.p.mu.Lock()
+	if c.server {
+		c.p.srvDeadline = t
+	} else {
+		c.p.cliDeadline = t
+	}
+	c.p.cond.Broadcast()
+	c.p.mu.Unlock()
+	return nil
+}
+
+func (c *abortivePipeConn) SetWriteDeadline(time.Time) error { return nil }
+
+func (c *abortivePipeConn) deadlineLocked() time.Time {
+	if c.server {
+		return c.p.srvDeadline
+	}
+	return c.p.cliDeadline
+}
+
+func (c *abortivePipeConn) Read(b []byte) (int, error) {
+	c.p.mu.Lock()
+	defer c.p.mu.Unlock()
+	for {
+		if c.server {
+			if c.p.srvClosed {
+				return 0, net.ErrClosed
+			}
+			if len(c.p.c2s) > 0 {
+				n := copy(b, c.p.c2s)
+				c.p.c2s = append(c.p.c2s[:0], c.p.c2s[n:]...)
+				c.p.cond.Broadcast()
+				return n, nil
+			}
+			if c.p.c2sClosed {
+				return 0, io.EOF
+			}
+		} else {
+			if c.p.cliClosed {
+				return 0, net.ErrClosed
+			}
+			if c.p.resetErr != nil {
+				return 0, c.p.resetErr
+			}
+			if len(c.p.s2c) > 0 {
+				n := copy(b, c.p.s2c)
+				c.p.s2c = append(c.p.s2c[:0], c.p.s2c[n:]...)
+				c.p.cond.Broadcast()
+				return n, nil
+			}
+			if c.p.s2cClosed {
+				return 0, io.EOF
+			}
+		}
+		if dl := c.deadlineLocked(); !dl.IsZero() && !time.Now().Before(dl) {
+			return 0, os.ErrDeadlineExceeded
+		}
+		if dl := c.deadlineLocked(); !dl.IsZero() {
+			wait := time.Until(dl)
+			timer := time.AfterFunc(wait, func() {
+				c.p.mu.Lock()
+				c.p.cond.Broadcast()
+				c.p.mu.Unlock()
+			})
+			c.p.cond.Wait()
+			timer.Stop()
+			continue
+		}
+		c.p.cond.Wait()
+	}
+}
+
+func (c *abortivePipeConn) Write(b []byte) (int, error) {
+	c.p.mu.Lock()
+	defer c.p.mu.Unlock()
+	if c.server {
+		if c.p.srvClosed || c.p.s2cClosed {
+			return 0, net.ErrClosed
+		}
+		if c.p.cliClosed {
+			return 0, errors.New("broken pipe")
+		}
+		c.p.s2c = append(c.p.s2c, b...)
+		c.p.cond.Broadcast()
+		return len(b), nil
+	}
+	written := 0
+	for written < len(b) {
+		if c.p.cliClosed || c.p.c2sClosed {
+			return written, net.ErrClosed
+		}
+		if c.p.resetErr != nil {
+			return written, c.p.resetErr
+		}
+		if c.p.srvClosed {
+			return written, errors.New("wsasend: An existing connection was forcibly closed by the remote host")
+		}
+		avail := c.p.c2sCap - len(c.p.c2s)
+		if avail > 0 {
+			chunk := min(len(b)-written, avail)
+			c.p.c2s = append(c.p.c2s, b[written:written+chunk]...)
+			written += chunk
+			c.p.cond.Broadcast()
+			continue
+		}
+		c.p.cond.Wait()
+	}
+	return written, nil
+}
+
+func (c *abortivePipeConn) CloseWrite() error {
+	c.p.mu.Lock()
+	defer c.p.mu.Unlock()
+	if (c.server && c.p.srvClosed) || (!c.server && c.p.cliClosed) {
+		return net.ErrClosed
+	}
+	if c.server {
+		c.p.s2cClosed = true
+	} else {
+		c.p.c2sClosed = true
+	}
+	c.p.cond.Broadcast()
+	return nil
+}
+
+func (c *abortivePipeConn) Close() error {
+	c.p.mu.Lock()
+	if c.server {
+		c.p.srvClosed = true
+		c.p.s2cClosed = true
+		if len(c.p.c2s) > 0 || !c.p.c2sClosed {
+			c.p.s2c = nil
+			c.p.resetErr = errors.New("wsarecv: An existing connection was forcibly closed by the remote host")
+		}
+	} else {
+		c.p.cliClosed = true
+		c.p.c2sClosed = true
+	}
+	c.p.cond.Broadcast()
+	c.p.mu.Unlock()
+	return nil
+}
+
+func TestHandleAcceptedMCPUnixConnDrainsBeforeClose(t *testing.T) {
+	dir := t.TempDir()
+	if err := index.Ensure(dir, "", true, nil); err != nil {
+		t.Fatal(err)
+	}
+	httpLn := newChannelListener(abortivePipeAddr("test.sock"))
+	defer func() { _ = httpLn.Close() }()
+	stop := make(chan struct{})
+	defer close(stop)
+
+	cases := []struct {
+		name    string
+		payload []byte
+	}{
+		{
+			name:    "oversized_first_line",
+			payload: bytes.Repeat([]byte("A"), 70*1024),
+		},
+		{
+			name:    "invalid_content_length_with_trailing_body",
+			payload: append([]byte("Content-Length: nope\r\n\r\n"), bytes.Repeat([]byte("B"), 70*1024)...),
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			cliConn, srvConn := newAbortiveHalfPipePair(64 * 1024)
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				handleAcceptedMCPUnixConn(dir, false, "", srvConn, httpLn, stop)
+			}()
+
+			if _, wErr := cliConn.Write(tc.payload); wErr != nil {
+				t.Fatalf("client write: %v", wErr)
+			}
+			if cw, ok := cliConn.(interface{ CloseWrite() error }); ok {
+				if cwErr := cw.CloseWrite(); cwErr != nil {
+					t.Fatalf("client CloseWrite: %v", cwErr)
+				}
+			}
+			resp, rErr := io.ReadAll(cliConn)
+			_ = cliConn.Close()
+			<-done
+			if rErr != nil {
+				t.Fatalf("client ReadAll error = %v (resp=%q), want -32700 without reset", rErr, resp)
+			}
+			if !strings.Contains(string(resp), "-32700") {
+				t.Fatalf("client response = %q, want -32700", resp)
+			}
+		})
 	}
 }
