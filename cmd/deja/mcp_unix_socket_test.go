@@ -1558,10 +1558,7 @@ func (c *abortivePipeConn) Write(b []byte) (int, error) {
 		}
 		avail := c.p.c2sCap - len(c.p.c2s)
 		if avail > 0 {
-			chunk := len(b) - written
-			if chunk > avail {
-				chunk = avail
-			}
+			chunk := min(len(b)-written, avail)
 			c.p.c2s = append(c.p.c2s, b[written:written+chunk]...)
 			written += chunk
 			c.p.cond.Broadcast()
@@ -1574,13 +1571,16 @@ func (c *abortivePipeConn) Write(b []byte) (int, error) {
 
 func (c *abortivePipeConn) CloseWrite() error {
 	c.p.mu.Lock()
+	defer c.p.mu.Unlock()
+	if (c.server && c.p.srvClosed) || (!c.server && c.p.cliClosed) {
+		return net.ErrClosed
+	}
 	if c.server {
 		c.p.s2cClosed = true
 	} else {
 		c.p.c2sClosed = true
 	}
 	c.p.cond.Broadcast()
-	c.p.mu.Unlock()
 	return nil
 }
 
