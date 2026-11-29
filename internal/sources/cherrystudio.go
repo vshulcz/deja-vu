@@ -374,7 +374,7 @@ func CherryStudioResumes(path string, offset int64) bool {
 	if !claudeResumes(path, offset) {
 		return false
 	}
-	key := cherrySnapshotKey(lastLineBefore(path, offset))
+	key := cherrySnapshotKey(trimJSONSpace(lastLineBefore(path, offset)))
 	if key == "" {
 		return true
 	}

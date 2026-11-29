@@ -56,7 +56,22 @@ func FuzzStreamingJSONLAndParsers(f *testing.F) {
 		clPath := filepath.Join(tmp, "proj", "fuzz.jsonl")
 		cxPath := filepath.Join(tmp, "sessions", "rollout-2026-10-01T00-00-00-fuzz.jsonl")
 		agPath := filepath.Join(tmp, "brain", "fuzz-id", ".system_generated", "logs", "transcript.jsonl")
-		for _, p := range []string{clPath, cxPath, agPath} {
+		grPath := filepath.Join(tmp, "grok", "sessions", "workspace%2Ffuzz", "fuzz-id", "updates.jsonl")
+		goPath := filepath.Join(tmp, "goose", "sessions", "fuzz.jsonl")
+		qwPath := filepath.Join(tmp, "qwen", "projects", "-work-app", "chats", "fuzz.jsonl")
+		gcPath := filepath.Join(tmp, "gigacode", "projects", "-work-app", "chats", "fuzz.jsonl")
+		qoPath := filepath.Join(tmp, "qoder", "projects", "-work-app", "fuzz.jsonl")
+		kmPath := filepath.Join(tmp, "kimi", "sessions", "wd_fuzz", "sess_fuzz", "agents", "main", "wire.jsonl")
+		csPath := filepath.Join(tmp, "cherry", "projects", "-work-app", "fuzz.jsonl")
+		piPath := filepath.Join(tmp, "pi", "fuzz.jsonl")
+		ocPath := filepath.Join(tmp, "openclaw", "agents", "main", "sessions", "fuzz.jsonl")
+		cpPath := filepath.Join(tmp, "copilot", "fuzz-id", "events.jsonl")
+		anPath := filepath.Join(tmp, "ante", "sessions", "fuzz-id", "events.jsonl")
+		ntPath := filepath.Join(tmp, "deja", "notes.jsonl")
+		for _, p := range []string{
+			clPath, cxPath, agPath,
+			grPath, goPath, qwPath, gcPath, qoPath, kmPath, csPath, piPath, ocPath, cpPath, anPath, ntPath,
+		} {
 			if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 				t.Fatal(err)
 			}
@@ -82,5 +97,26 @@ func FuzzStreamingJSONLAndParsers(f *testing.F) {
 		checkSessions("ag-full", func() ([]model.Session, error) { return ParseAntigravityFile(agPath) })
 		checkSessions("ag-off", func() ([]model.Session, error) { return ParseAntigravityFileFromOffset(agPath, off) })
 		_ = antigravityResumes(agPath, off)
+		checkSessions("grok-off", func() ([]model.Session, error) { return ParseGrokFileFromOffset(grPath, off) })
+		_ = GrokResumes(grPath, off)
+		checkSessions("goose-off", func() ([]model.Session, error) { return ParseGooseFileFromOffset(goPath, off) })
+		_ = gooseExitResumes(goPath, off)
+		checkSessions("qwen-off", func() ([]model.Session, error) { return ParseQwenFileFromOffset(qwPath, off) })
+		_ = qwenExitResumes(qwPath, off)
+		checkSessions("gigacode-off", func() ([]model.Session, error) { return ParseGigaCodeFileFromOffset(gcPath, off) })
+		checkSessions("qoder-off", func() ([]model.Session, error) { return ParseQoderFileFromOffset(qoPath, off) })
+		_ = claudeResumes(qoPath, off)
+		checkSessions("kimi-off", func() ([]model.Session, error) { return ParseKimiFileFromOffset(kmPath, off) })
+		_ = kimiTailResumes(kmPath, off)
+		checkSessions("cherrystudio-off", func() ([]model.Session, error) { return ParseCherryStudioFileFromOffset(csPath, off) })
+		_ = CherryStudioResumes(csPath, off)
+		checkSessions("pi-off", func() ([]model.Session, error) { return ParsePiFileFromOffset(piPath, off) })
+		_ = piResumes(piPath, off)
+		checkSessions("openclaw-off", func() ([]model.Session, error) { return ParseOpenClawFileFromOffset(ocPath, off) })
+		checkSessions("copilot-off", func() ([]model.Session, error) { return ParseCopilotFileFromOffset(cpPath, off) })
+		_ = copilotResumes(cpPath, off)
+		checkSessions("ante-off", func() ([]model.Session, error) { return ParseAnteFileFromOffset(anPath, off) })
+		_ = anteResumes(anPath, off)
+		checkSessions("notes-off", func() ([]model.Session, error) { return ParseNotesFileFromOffset(ntPath, off) })
 	})
 }

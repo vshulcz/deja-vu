@@ -665,9 +665,62 @@ var anteEventsResumes = resumesUnlessSettling(`"Tool`, func(m map[string]any) (c
 	return []string{id}
 })
 
+func antePrefixHasUsageUpdate(path string, offset int64) bool {
+	found := false
+	eachLineBefore(path, offset, func(line []byte) bool {
+		if !bytes.Contains(line, []byte("UsageUpdate")) {
+			return true
+		}
+		ev, ok := decodeJSONLine(line)["event"].(map[string]any)
+		if !ok {
+			return true
+		}
+		if uu, ok := ev["UsageUpdate"].(map[string]any); ok && anteExtractUsageMap(uu) != nil {
+			found = true
+			return false
+		}
+		return true
+	})
+	return found
+}
+
+func anteTailNeedsUsageReset(path string, offset int64) bool {
+	if offset <= 0 {
+		return false
+	}
+	tailUpdatesUsage := false
+	eachLineFrom(path, offset, func(line []byte) bool {
+		if !bytes.Contains(line, []byte("UsageUpdate")) && !bytes.Contains(line, []byte("SessionEnd")) {
+			return true
+		}
+		ev, ok := decodeJSONLine(line)["event"].(map[string]any)
+		if !ok {
+			return true
+		}
+		if uu, ok := ev["UsageUpdate"].(map[string]any); ok && anteExtractUsageMap(uu) != nil {
+			tailUpdatesUsage = true
+			return false
+		}
+		if se, ok := ev["SessionEnd"].(map[string]any); ok {
+			if u, ok := se["usage"].(map[string]any); ok && u != nil {
+				tailUpdatesUsage = true
+				return false
+			}
+		}
+		return true
+	})
+	if !tailUpdatesUsage {
+		return false
+	}
+	return !antePrefixHasUsageUpdate(path, offset)
+}
+
 func anteResumes(path string, offset int64) bool {
 	if filepath.Base(path) == "dialog.json" {
 		return false
 	}
-	return anteEventsResumes(path, offset)
+	if !anteEventsResumes(path, offset) {
+		return false
+	}
+	return !anteTailNeedsUsageReset(path, offset)
 }

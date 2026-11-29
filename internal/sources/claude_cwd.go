@@ -108,7 +108,7 @@ func transcriptCWDStamp(path string, fits func(cwd string) bool) (string, claude
 			var v struct {
 				CWD string `json:"cwd"`
 			}
-			if json.Unmarshal(line, &v) == nil && v.CWD != "" && fits(v.CWD) {
+			if json.Unmarshal(trimJSONSpace(line), &v) == nil && v.CWD != "" && fits(v.CWD) {
 				return v.CWD, stamp
 			}
 		}
