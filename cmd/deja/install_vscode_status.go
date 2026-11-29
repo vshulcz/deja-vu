@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/vshulcz/deja-vu/internal/ospaths"
 	"github.com/vshulcz/deja-vu/internal/sources"
 )
 
@@ -259,7 +260,7 @@ func vsCodeForkUserDir(app string) string {
 		}
 		return filepath.Join(sources.Home(), "AppData", "Roaming", app, "User")
 	default:
-		if v := strings.TrimSpace(os.Getenv("XDG_CONFIG_HOME")); v != "" {
+		if v := ospaths.XDGConfigHome(); v != "" {
 			return filepath.Join(v, app, "User")
 		}
 		return filepath.Join(sources.Home(), ".config", app, "User")

@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/vshulcz/deja-vu/internal/model"
+	"github.com/vshulcz/deja-vu/internal/ospaths"
 )
 
 // Cherry Studio (github.com/CherryHQ/cherry-studio) runs Claude Code sessions
@@ -136,7 +137,7 @@ func cherryStudioDefaultDir() string {
 		}
 		return filepath.Join(app, "CherryStudio")
 	default:
-		cfg := os.Getenv("XDG_CONFIG_HOME")
+		cfg := ospaths.XDGConfigHome()
 		if cfg == "" {
 			cfg = filepath.Join(Home(), ".config")
 		}

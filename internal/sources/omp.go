@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/vshulcz/deja-vu/internal/model"
+	"github.com/vshulcz/deja-vu/internal/ospaths"
 )
 
 // omp (Oh My Pi, github.com/can1357/oh-my-pi) is a pi-lineage coding agent.
@@ -49,7 +50,7 @@ func OmpSessionRoots() []string {
 	home := filepath.Join(Home(), ".omp")
 	roots := []string{filepath.Join(home, "agent", "sessions")}
 	roots = append(roots, ompProfileRoots(filepath.Join(home, "profiles"), "agent")...)
-	if xdg := os.Getenv("XDG_DATA_HOME"); xdg != "" {
+	if xdg := ospaths.XDGDataHome(); xdg != "" {
 		base := filepath.Join(xdg, "omp")
 		if fi, err := os.Stat(base); err == nil && fi.IsDir() {
 			roots = append(roots, filepath.Join(base, "sessions"))

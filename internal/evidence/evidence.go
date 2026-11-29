@@ -20,6 +20,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/vshulcz/deja-vu/internal/model"
+	"github.com/vshulcz/deja-vu/internal/utf8cut"
 )
 
 // Labels a recall surface puts in front of a line, by who wrote it.
@@ -97,11 +98,8 @@ const keyHead = 4096
 // normalised.
 func keyText(text string) string {
 	if len(text) > keyHead {
-		cut := keyHead
-		for cut > 0 && !utf8.RuneStart(text[cut]) {
-			cut--
-		}
-		if n := Norm(text[:cut]); utf8.RuneCountInString(n) > keyRunes {
+		head := utf8cut.Bytes(text, keyHead)
+		if n := Norm(head); utf8.RuneCountInString(n) > keyRunes {
 			return prefix(n, keyRunes)
 		}
 	}

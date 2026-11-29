@@ -13,12 +13,12 @@ import (
 	"sync/atomic"
 	"time"
 	"unicode"
-	"unicode/utf8"
 
 	"github.com/vshulcz/deja-vu/internal/cjkfold"
 	"github.com/vshulcz/deja-vu/internal/model"
 	"github.com/vshulcz/deja-vu/internal/redact"
 	"github.com/vshulcz/deja-vu/internal/sources"
+	"github.com/vshulcz/deja-vu/internal/utf8cut"
 )
 
 // indexTextParallel hands the feed a push callback and moves jobs to the
@@ -163,16 +163,13 @@ func signalLines(text string) string {
 		if len(text) > signalFloor {
 			// Rune-safe: this text is indexed and served back through recall,
 			// so a character split here is a broken byte in an answer (#1319).
-			head := text[:runeBoundary(text, signalFloor)]
+			head := utf8cut.Bytes(text, signalFloor)
 			if len(text) <= signalFloor+signalTail {
 				return text
 			}
 			// Both ends: the tail is cut from the other side, and a character
 			// split there is the same broken byte in the same answer.
-			tail := text[len(text)-signalTail:]
-			for len(tail) > 0 && !utf8.ValidString(tail) {
-				tail = tail[1:]
-			}
+			tail := utf8cut.TailBytes(text, signalTail)
 			return head + "\n" + tail
 		}
 		return text
@@ -191,13 +188,7 @@ const signalFloor = 8192
 // runeBoundary is n, or the largest offset below it that does not split a
 // character.
 func runeBoundary(s string, n int) int {
-	if n >= len(s) {
-		return len(s)
-	}
-	for n > 0 && !utf8.ValidString(s[:n]) {
-		n--
-	}
-	return n
+	return len(utf8cut.Bytes(s, n))
 }
 
 func signalLine(l string) bool {

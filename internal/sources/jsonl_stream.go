@@ -9,6 +9,8 @@ import (
 	"os"
 	"unicode/utf16"
 	"unicode/utf8"
+
+	"github.com/vshulcz/deja-vu/internal/utf8cut"
 )
 
 // A JSONL line longer than the read buffer is decoded as it streams rather
@@ -445,12 +447,7 @@ func (d *streamDecoder) str() (string, error) {
 	if err := s.drain(); err != nil {
 		return "", err
 	}
-	kept = validUTF8(kept)
-	cut := longStringCap
-	for cut > 0 && !utf8.RuneStart(kept[cut]) {
-		cut--
-	}
-	return string(kept[:cut]), nil
+	return utf8cut.Bytes(string(validUTF8(kept)), longStringCap), nil
 }
 
 // boundedJSONText is a long string that holds JSON, an output or arguments

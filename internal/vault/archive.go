@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/vshulcz/deja-vu/internal/atomicfile"
+	"github.com/vshulcz/deja-vu/internal/ospaths"
 )
 
 const (
@@ -558,7 +559,7 @@ func wipePromptCache(base string) {
 }
 
 func promptCacheRoot() string {
-	if base := os.Getenv("XDG_CACHE_HOME"); filepath.IsAbs(base) {
+	if base := ospaths.XDGCacheHome(); base != "" {
 		return filepath.Clean(base)
 	}
 	if runtime.GOOS == "windows" {

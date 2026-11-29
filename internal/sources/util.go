@@ -18,6 +18,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/vshulcz/deja-vu/internal/model"
+	"github.com/vshulcz/deja-vu/internal/ospaths"
+	"github.com/vshulcz/deja-vu/internal/utf8cut"
 )
 
 // maxParsedMessage bounds one parsed message before it reaches the index. It
@@ -33,27 +35,13 @@ const maxParsedMessage = 1 << 20
 // slice would split a multibyte rune and hand invalid UTF-8 to NFC folding and
 // redaction downstream.
 func capParsedMessage(s string) string {
-	if len(s) <= maxParsedMessage {
-		return s
-	}
-	cut := maxParsedMessage
-	for cut > 0 && !utf8.RuneStart(s[cut]) {
-		cut--
-	}
-	return s[:cut]
+	return utf8cut.Bytes(s, maxParsedMessage)
 }
 
 // capEditSpan bounds an edit span to editSpanMax bytes on a UTF-8 rune
 // boundary and repairs any invalid UTF-8 sequences.
 func capEditSpan(s string) string {
-	res := s
-	if len(res) > editSpanMax {
-		cut := editSpanMax
-		for cut > 0 && !utf8.RuneStart(res[cut]) {
-			cut--
-		}
-		res = res[:cut]
-	}
+	res := utf8cut.Bytes(s, editSpanMax)
 	if utf8.ValidString(res) {
 		return res
 	}
@@ -145,7 +133,7 @@ func extraHomeRoots() []string {
 // command ran from, where no later run looks (#1693, #5052). With no home
 // directory the answer is relative too; main refuses to run in that case.
 func ConfigHome() string {
-	if base := os.Getenv("XDG_CONFIG_HOME"); filepath.IsAbs(base) {
+	if base := ospaths.XDGConfigHome(); base != "" {
 		return base
 	}
 	return filepath.Join(Home(), ".config")
@@ -771,13 +759,7 @@ func HarnessAuthored(role string) bool {
 // Callers store or display the result, so a broken byte survives far past the
 // cut that made it.
 func truncateRunes(s string, n int) string {
-	if len(s) <= n {
-		return s
-	}
-	for n > 0 && !utf8.ValidString(s[:n]) {
-		n--
-	}
-	return s[:n]
+	return utf8cut.Bytes(s, n)
 }
 
 // millisecondBackoff formats a watermark for a clause that compares through

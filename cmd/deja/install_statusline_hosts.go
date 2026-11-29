@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/vshulcz/deja-vu/internal/ospaths"
 	"github.com/vshulcz/deja-vu/internal/sources"
 )
 
@@ -411,7 +412,7 @@ func cursorCLIConfigPath() string {
 	if v := strings.TrimSpace(os.Getenv("CURSOR_CONFIG_DIR")); v != "" {
 		return filepath.Join(v, "cli-config.json")
 	}
-	if v := strings.TrimSpace(os.Getenv("XDG_CONFIG_HOME")); v != "" {
+	if v := ospaths.XDGConfigHome(); v != "" {
 		return filepath.Join(v, "cursor", "cli-config.json")
 	}
 	return filepath.Join(sources.Home(), ".cursor", "cli-config.json")

@@ -21,6 +21,7 @@ import (
 	"github.com/vshulcz/deja-vu/internal/model"
 	"github.com/vshulcz/deja-vu/internal/redact"
 	"github.com/vshulcz/deja-vu/internal/sources"
+	"github.com/vshulcz/deja-vu/internal/utf8cut"
 )
 
 // ShareBudget is the byte budget Share uses when given none.
@@ -502,16 +503,7 @@ func cutMarked(s string, n int) string {
 
 // UTF8SafeCut cuts s to at most n bytes without splitting a rune.
 func UTF8SafeCut(s string, n int) string {
-	if n <= 0 {
-		return ""
-	}
-	if n >= len(s) {
-		return s
-	}
-	for n > 0 && !utf8.RuneStart(s[n]) {
-		n--
-	}
-	return s[:n]
+	return utf8cut.Bytes(s, n)
 }
 
 // ProjectNameCandidates is every name the sessions of the project at cwd may

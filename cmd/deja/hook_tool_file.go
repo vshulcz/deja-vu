@@ -8,7 +8,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unicode/utf8"
 
 	"github.com/vshulcz/deja-vu/internal/digest"
 	"github.com/vshulcz/deja-vu/internal/hookengine"
@@ -18,6 +17,7 @@ import (
 	"github.com/vshulcz/deja-vu/internal/prompt"
 	"github.com/vshulcz/deja-vu/internal/search"
 	"github.com/vshulcz/deja-vu/internal/sources"
+	"github.com/vshulcz/deja-vu/internal/utf8cut"
 )
 
 func fileHookLineOutsideWithEdit(dir, cwd, path, editText string, self func(index.SessionMeta, string) bool) string {
@@ -759,16 +759,7 @@ func noteFromMeta(meta index.SessionMeta) sources.PromotedNote {
 // clipDecision keeps a promoted note inside the same budget a scanned
 // conclusion is held to, so one long note cannot take the line over.
 func clipDecision(s string, budget int) string {
-	if len(s) <= budget {
-		return s
-	}
-	// On a rune boundary: a note in Russian or Japanese cut mid-character puts
-	// invalid UTF-8 into the payload an agent is handed.
-	end := budget
-	for end > 0 && !utf8.ValidString(s[:end]) {
-		end--
-	}
-	return s[:end]
+	return utf8cut.Bytes(s, budget)
 }
 
 func metaSession(meta index.SessionMeta) model.Session {
@@ -911,14 +902,7 @@ func baseName(p string) string { return index.CrossBase(p) }
 // truncateToolLine caps the line at max bytes on a rune boundary, so a
 // non-ASCII filename near the limit is not split mid-rune into a U+FFFD.
 func truncateToolLine(s string, limit int) string {
-	if len(s) <= limit {
-		return s
-	}
-	cut := limit
-	for cut > 0 && !utf8.RuneStart(s[cut]) {
-		cut--
-	}
-	return s[:cut]
+	return utf8cut.Bytes(s, limit)
 }
 
 // shortHash fingerprints the injected line for per-session dedupe.

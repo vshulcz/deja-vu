@@ -14,12 +14,12 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
-	"unicode/utf8"
 
 	"github.com/vshulcz/deja-vu/internal/model"
 	"github.com/vshulcz/deja-vu/internal/nfcfold"
 	"github.com/vshulcz/deja-vu/internal/redact"
 	"github.com/vshulcz/deja-vu/internal/sources"
+	"github.com/vshulcz/deja-vu/internal/utf8cut"
 )
 
 // resumeOffset is where an appended read of a known file starts: the end of
@@ -689,11 +689,7 @@ func indexedText(text string) (string, redact.Counts, bool) {
 	if len(redacted) <= maxIndexedText {
 		return redacted, counts, false
 	}
-	cut := maxIndexedText
-	for cut > 0 && !utf8.RuneStart(redacted[cut]) {
-		cut--
-	}
-	return redacted[:cut], counts, true
+	return utf8cut.Bytes(redacted, maxIndexedText), counts, true
 }
 
 // preRedactSessions redacts every message concurrently before the write

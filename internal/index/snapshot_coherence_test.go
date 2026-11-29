@@ -405,4 +405,3 @@ func TestBucketReaderBindsManifestDeadRecordsWithoutReReadingStore(t *testing.T)
 		t.Fatalf("newBucketReaderFor(m2.DeadRecords): got %d want %d", len(posts2), len(basePosts)-1)
 	}
 }
-

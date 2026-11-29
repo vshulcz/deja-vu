@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"runtime"
 
+	"github.com/vshulcz/deja-vu/internal/ospaths"
 	"github.com/vshulcz/deja-vu/internal/sources"
 )
 
@@ -25,11 +26,7 @@ func vsCodeDefaultUserDir() string {
 		}
 		return filepath.Join(app, "Code", "User")
 	default:
-		cfg := os.Getenv("XDG_CONFIG_HOME")
-		if cfg == "" {
-			cfg = filepath.Join(sources.Home(), ".config")
-		}
-		return filepath.Join(cfg, "Code", "User")
+		return filepath.Join(ospaths.ConfigHome(), "Code", "User")
 	}
 }
 

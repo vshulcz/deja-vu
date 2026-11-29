@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/vshulcz/deja-vu/internal/model"
+	"github.com/vshulcz/deja-vu/internal/ospaths"
 )
 
 // Reasonix (esengine/DeepSeek-Reasonix) keeps one transcript per session, one
@@ -135,7 +136,7 @@ func reasonixLegacyRoots() []string {
 		cands = append(cands, filepath.Join(Home(), "Library", "Application Support", "reasonix"))
 	}
 	if runtime.GOOS != "windows" {
-		if x := os.Getenv("XDG_CONFIG_HOME"); x != "" {
+		if x := ospaths.XDGConfigHome(); x != "" {
 			cands = append(cands, filepath.Join(x, "reasonix"))
 		}
 		cands = append(cands, filepath.Join(Home(), ".config", "reasonix"))

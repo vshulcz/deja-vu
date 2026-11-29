@@ -15,6 +15,7 @@ import (
 	"github.com/vshulcz/deja-vu/internal/model"
 	"github.com/vshulcz/deja-vu/internal/prompt"
 	"github.com/vshulcz/deja-vu/internal/query"
+	"github.com/vshulcz/deja-vu/internal/utf8cut"
 )
 
 // The auto-recall modes.
@@ -241,14 +242,14 @@ func clipLineToBytes(line string, maxBytes int) string {
 	if len(body) <= maxBytes {
 		return line
 	}
-	cut := max(0, maxBytes-len("…"))
-	for cut > 0 && !utf8.RuneStart(body[cut]) {
-		cut--
-	}
-	if cut == 0 {
+	if maxBytes <= len("…") {
 		return ""
 	}
-	out := strings.TrimRight(body[:cut], " \t") + "…"
+	head := utf8cut.Bytes(body, maxBytes-len("…"))
+	if head == "" {
+		return ""
+	}
+	out := strings.TrimRight(head, " \t") + "…"
 	if hasNL {
 		out += "\n"
 	}
@@ -358,11 +359,7 @@ func cutDigestSection(text string, limit int) string {
 			return prefix
 		}
 	}
-	cut := limit
-	for cut > 0 && !utf8.RuneStart(text[cut]) {
-		cut--
-	}
-	return text[:cut]
+	return utf8cut.Bytes(text, limit)
 }
 
 // dropReceipts blanks receipt lines of secs, whose lines come to total bytes,
@@ -496,13 +493,10 @@ func BuildAutoRecall(ss []model.Session, o AutoRecallOptions) AutoRecallResult {
 			continue
 		}
 		if b.Len()+len(section) > budget {
-			cut := budget - b.Len()
-			for cut > 0 && !utf8.RuneStart(section[cut]) {
-				cut--
-			}
+			prefix := utf8cut.Bytes(section, budget-b.Len())
 			if len(fingerprints) > 0 {
-				if nl := strings.LastIndexByte(section[:cut], '\n'); nl > 0 {
-					section = section[:nl+1]
+				if nl := strings.LastIndexByte(prefix, '\n'); nl > 0 {
+					section = prefix[:nl+1]
 				} else {
 					section = ""
 				}
@@ -510,7 +504,7 @@ func BuildAutoRecall(ss []model.Session, o AutoRecallOptions) AutoRecallResult {
 					section = ""
 				}
 			} else {
-				section = section[:cut]
+				section = prefix
 			}
 		}
 		if section == "" {

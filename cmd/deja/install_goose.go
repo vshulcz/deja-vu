@@ -15,6 +15,7 @@ import (
 
 	"github.com/vshulcz/deja-vu/internal/harness"
 	"github.com/vshulcz/deja-vu/internal/index"
+	"github.com/vshulcz/deja-vu/internal/ospaths"
 	"github.com/vshulcz/deja-vu/internal/proc"
 	"github.com/vshulcz/deja-vu/internal/search"
 )
@@ -348,7 +349,7 @@ func gooseConfigDirFor(goos string) string {
 		}
 		return filepath.Join(appData, "Block", "goose", "config")
 	}
-	if xdg := os.Getenv("XDG_CONFIG_HOME"); filepath.IsAbs(xdg) {
+	if xdg := ospaths.EnvForOS(goos).XDGConfigHome(); xdg != "" {
 		return filepath.Join(xdg, "goose")
 	}
 	return filepath.Join(homeDir(), ".config", "goose")

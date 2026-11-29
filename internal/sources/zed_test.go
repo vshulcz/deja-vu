@@ -98,6 +98,12 @@ func TestZedConfigDirPerPlatform(t *testing.T) {
 	if got, want := zedConfigDir("linux"), filepath.Join(xdg, "zed"); got != want {
 		t.Errorf("XDG_CONFIG_HOME ignored: %q, want %q", got, want)
 	}
+	for _, rel := range []string{"relative/zed", "./dotrel", "C:drive-rel"} {
+		t.Setenv("XDG_CONFIG_HOME", rel)
+		if got, want := zedConfigDir("linux"), filepath.Join(home, ".config", "zed"); got != want {
+			t.Errorf("relative XDG_CONFIG_HOME %q accepted: %q, want %q", rel, got, want)
+		}
+	}
 }
 
 // The override is what lets anyone whose layout differs point deja at the real

@@ -15,9 +15,9 @@ import (
 	"sort"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/vshulcz/deja-vu/internal/atomicfile"
+	"github.com/vshulcz/deja-vu/internal/utf8cut"
 	"github.com/vshulcz/deja-vu/internal/vault"
 )
 
@@ -280,7 +280,7 @@ func clipDigest(digest string) string {
 	if len(digest) <= snapshotDigestMax {
 		return digest
 	}
-	head := digest[:runeBoundaryAt(digest, snapshotDigestMax)]
+	head := utf8cut.Bytes(digest, snapshotDigestMax)
 	return head + fmt.Sprintf("\n… (clipped: the whole digest was %d bytes)", len(digest))
 }
 
@@ -289,10 +289,7 @@ func clipDigest(digest string) string {
 // writes U+FFFD for it — but it is a mojibake tail on the last line of a digest
 // someone reads.
 func runeBoundaryAt(s string, n int) int {
-	for n > 0 && !utf8.RuneStart(s[n]) {
-		n--
-	}
-	return n
+	return len(utf8cut.Bytes(s, n))
 }
 
 func snapshotWriteInto(indexDir, kind, digest, into string, sessions int, policyName string, terms []string) {

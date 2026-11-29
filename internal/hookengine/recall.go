@@ -5,9 +5,9 @@ import (
 	"regexp"
 	"strings"
 	"unicode"
-	"unicode/utf8"
 
 	"github.com/vshulcz/deja-vu/internal/evidence"
+	"github.com/vshulcz/deja-vu/internal/utf8cut"
 )
 
 // UserRuleSentence names the one exception inside recalled history frames:
@@ -139,17 +139,7 @@ func AppendUnwrappedRecallParts(dst []string, msg string, seen map[string]bool) 
 
 // TruncateUTF8 caps s to at most limit bytes on a valid UTF-8 rune boundary.
 func TruncateUTF8(s string, limit int) string {
-	if limit <= 0 {
-		return ""
-	}
-	if len(s) <= limit {
-		return s
-	}
-	cut := limit
-	for cut > 0 && !utf8.RuneStart(s[cut]) {
-		cut--
-	}
-	return s[:cut]
+	return utf8cut.Bytes(s, limit)
 }
 
 // FitSealed joins blocks with sep within limit bytes without leaving any

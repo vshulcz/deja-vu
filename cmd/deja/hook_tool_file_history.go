@@ -8,7 +8,6 @@ import (
 	"strings"
 	"time"
 	"unicode"
-	"unicode/utf8"
 
 	"github.com/vshulcz/deja-vu/internal/digest"
 	"github.com/vshulcz/deja-vu/internal/index"
@@ -16,6 +15,7 @@ import (
 	"github.com/vshulcz/deja-vu/internal/policy"
 	"github.com/vshulcz/deja-vu/internal/search"
 	"github.com/vshulcz/deja-vu/internal/sources"
+	"github.com/vshulcz/deja-vu/internal/utf8cut"
 )
 
 // fileDecisionLineWithSymbols returns the single most relevant prior decision recorded
@@ -440,12 +440,9 @@ func clipReversalDecision(clean string, budget int) string {
 	// Right-side truncation cut off the reversal clause in the second sentence;
 	// keep the tail up to budget starting at a clean word/clause boundary.
 	if len(trimmed) > budget {
-		start := len(trimmed) - budget
-		for start < len(trimmed) && !utf8.ValidString(trimmed[start:]) {
-			start++
-		}
-		if sp := strings.IndexAny(trimmed[start:], " ;—"); sp > 0 && start+sp+1 < len(trimmed) {
-			tail := strings.TrimLeft(trimmed[start+sp+1:], " —;-")
+		tailWin := utf8cut.TailBytes(trimmed, budget)
+		if sp := strings.IndexAny(tailWin, " ;—"); sp > 0 && sp+1 < len(tailWin) {
+			tail := strings.TrimLeft(tailWin[sp+1:], " —;-")
 			if cand := trimTrailingFragment(search.SafeText(tail)); cand != "" {
 				if _, ok := index.GiveUpLine(cand); ok {
 					return cand

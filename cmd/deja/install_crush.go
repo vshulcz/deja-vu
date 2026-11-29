@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+
+	"github.com/vshulcz/deja-vu/internal/ospaths"
 )
 
 // Crush keeps one global config, and both surfaces deja reaches live in it:
@@ -24,7 +26,7 @@ func crushConfigDir() string {
 	if p := os.Getenv("CRUSH_GLOBAL_CONFIG"); p != "" {
 		return p
 	}
-	if xdg := os.Getenv("XDG_CONFIG_HOME"); xdg != "" {
+	if xdg := ospaths.XDGConfigHome(); xdg != "" {
 		return filepath.Join(xdg, "crush")
 	}
 	return filepath.Join(homeDir(), ".config", "crush")

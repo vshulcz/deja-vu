@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/vshulcz/deja-vu/internal/model"
+	"github.com/vshulcz/deja-vu/internal/ospaths"
 )
 
 // Cursor keeps IDE chats in per-user SQLite key-value stores (state.vscdb,
@@ -43,7 +44,7 @@ func CursorUserRoot() string {
 		}
 		return filepath.Join(app, "Cursor", "User")
 	}
-	if xdg := os.Getenv("XDG_CONFIG_HOME"); xdg != "" {
+	if xdg := ospaths.XDGConfigHome(); xdg != "" {
 		if _, err := os.Stat(filepath.Join(xdg, "Cursor", "User")); err == nil {
 			return filepath.Join(xdg, "Cursor", "User")
 		}
