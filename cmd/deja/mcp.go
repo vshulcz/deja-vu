@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vshulcz/deja-vu/internal/app"
 	"github.com/vshulcz/deja-vu/internal/index"
 	"github.com/vshulcz/deja-vu/internal/model"
 	"github.com/vshulcz/deja-vu/internal/policy"
@@ -1058,10 +1059,7 @@ func recallFileBlameSummary(dir, harness, project string, ps QueryScope, cwd, ra
 	if len(ps.ExcludeIDs) > 0 || len(ps.ExcludeUpTo) > 0 {
 		filtered := hits[:0]
 		for _, h := range hits {
-			if ps.ExcludeIDs[h.Session.ID] {
-				continue
-			}
-			if cut, ok := ps.ExcludeUpTo[h.Session.ID]; ok && !h.Session.Updated.After(cut) {
+			if app.ShouldExcludeSession(h.Session.ID, h.Session.Updated, ps.ExcludeIDs, ps.ExcludeUpTo) {
 				continue
 			}
 			filtered = append(filtered, h)
@@ -1124,12 +1122,17 @@ func blameTextResult(dir string, o search.BlameOptions, path string, limit int) 
 // and deduplicated projects for usage accounting.
 func blameTextResultServed(dir string, o search.BlameOptions, path string, limit int) (string, int, []string, []string, error) {
 	checkCWD := howCwd()
-	if strings.TrimSpace(o.Project) != "" {
-		if ps, err := resolveQueryScope(QueryScopeInput{CWD: checkCWD, Project: o.Project, Activation: policy.ActivationMCP}); err == nil {
-			o.Projects = ps.Projects
-			if ps.ProjectDir != "" {
-				checkCWD = ps.ProjectDir
-			}
+	ps, scopeErr := resolveQueryScope(QueryScopeInput{
+		IndexDir:           dir,
+		CWD:                checkCWD,
+		Project:            o.Project,
+		IncludeLiveLineage: true,
+		Activation:         policy.ActivationMCP,
+	})
+	if strings.TrimSpace(o.Project) != "" && scopeErr == nil {
+		o.Projects = ps.Projects
+		if ps.ProjectDir != "" {
+			checkCWD = ps.ProjectDir
 		}
 	}
 	target, err := search.ResolveBlamePathIn(checkCWD, path)
@@ -1139,6 +1142,16 @@ func blameTextResultServed(dir string, o search.BlameOptions, path string, limit
 	hits, _, _, refreshing, err := findBlameHitsStale(dir, target, o, policy.ActivationMCP, mcpProgress())
 	if err != nil {
 		return "", 0, nil, nil, err
+	}
+	if len(ps.ExcludeIDs) > 0 || len(ps.ExcludeUpTo) > 0 {
+		filtered := hits[:0]
+		for _, h := range hits {
+			if app.ShouldExcludeSession(h.Session.ID, h.Session.Updated, ps.ExcludeIDs, ps.ExcludeUpTo) {
+				continue
+			}
+			filtered = append(filtered, h)
+		}
+		hits = filtered
 	}
 	if limit <= 0 {
 		limit = 10
