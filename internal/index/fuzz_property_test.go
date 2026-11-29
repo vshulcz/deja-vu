@@ -16,6 +16,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 	"unicode/utf8"
@@ -449,6 +450,66 @@ func TestPropertyIncrementalStateMachineMatchesColdRebuild(t *testing.T) {
 			}
 
 			stepTime := baseTime
+			// Concurrent MCP-like reader exercising exact, typo/fuzzy, and AllMeta
+			// reads continuously after initial seed across appends, rewrites, and
+			// cold rebuilds.
+			seeded := make(chan struct{})
+			stopReader := make(chan struct{})
+			readerErr := make(chan error, 1)
+			var readerWG sync.WaitGroup
+			readerWG.Go(func() {
+				select {
+				case <-seeded:
+				case <-stopReader:
+					return
+				}
+				for qIdx := 0; ; qIdx++ {
+					select {
+					case <-stopReader:
+						return
+					default:
+					}
+					q := vocab[qIdx%len(vocab)]
+					if qIdx%2 == 1 && len(q) >= 6 {
+						q = q[:len(q)-1] + "z"
+					}
+					if res, rErr := SearchDetailed(incDir, query.Options{Query: q, Limit: 10}); rErr != nil {
+						select {
+						case readerErr <- fmt.Errorf("concurrent SearchDetailed(%q): %w", q, rErr):
+						default:
+						}
+						return
+					} else {
+						for _, s := range res.Sessions {
+							for _, msg := range s.Messages {
+								if !utf8.ValidString(msg.Text) {
+									select {
+									case readerErr <- fmt.Errorf("invalid UTF-8 in %s", s.Key()):
+									default:
+									}
+									return
+								}
+							}
+						}
+					}
+					if _, mErr := AllMeta(incDir); mErr != nil {
+						select {
+						case readerErr <- fmt.Errorf("concurrent AllMeta: %w", mErr):
+						default:
+						}
+						return
+					}
+				}
+			})
+			t.Cleanup(func() {
+				select {
+				case <-stopReader:
+				default:
+					close(stopReader)
+				}
+				readerWG.Wait()
+			})
+
 			for step := range 9 {
 				stepTime = stepTime.Add(2 * time.Minute)
 				op := rng.IntN(4)
@@ -521,6 +582,9 @@ insert into part values(%q,%q,%q,%d,%d,'{"type":"text","text":"Decided %s invari
 				if err := Ensure(incDir, "", false, io.Discard); err != nil {
 					t.Fatalf("step %d incremental Ensure: %v", step, err)
 				}
+				if step == 0 {
+					close(seeded)
+				}
 
 				// Compare incremental state against a clean cold rebuild at checkpoints.
 				if step == 2 || step == 5 || step == 8 {
@@ -560,6 +624,13 @@ insert into part values(%q,%q,%q,%d,%d,'{"type":"text","text":"Decided %s invari
 							step, sortedSessionIDs(incRel), sortedSessionIDs(coldRel))
 					}
 				}
+			}
+			close(stopReader)
+			readerWG.Wait()
+			select {
+			case rErr := <-readerErr:
+				t.Fatal(rErr)
+			default:
 			}
 
 			if seed == 0 {

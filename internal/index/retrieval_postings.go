@@ -20,11 +20,15 @@ import (
 )
 
 func postingsFor(dir, tok string) ([]posting, error) {
+	return postingsForDead(dir, tok, deadRecordsOf(dir))
+}
+
+func postingsForDead(dir, tok string, dead []int64) ([]posting, error) {
 	p, ok := bucketPath(dir, tok)
 	if !ok {
 		return nil, nil
 	}
-	return readBucketToken(p, tok, deadRecordsOf(dir))
+	return readBucketToken(p, tok, dead)
 }
 
 // bucketName is every name bucket can return. A query reaches a file name
@@ -230,12 +234,16 @@ func IgnoredWithAllTerms(dir string, terms []string) int {
 }
 
 func intersectPostings(dir string, keys []string) ([]posting, error) {
+	return intersectPostingsDead(dir, keys, deadRecordsOf(dir))
+}
+
+func intersectPostingsDead(dir string, keys []string, dead []int64) ([]posting, error) {
 	if len(keys) == 0 {
 		return nil, nil
 	}
 	lists := make([][]posting, 0, len(keys))
 	for _, key := range keys {
-		list, err := postingsFor(dir, key)
+		list, err := postingsForDead(dir, key, dead)
 		if os.IsNotExist(err) {
 			return nil, nil
 		}
@@ -311,6 +319,10 @@ func compoundQueryTokens(toks []string) ([]string, map[string]string) {
 }
 
 func intersectSubstringPostingsDetailed(dir string, bare []string) ([]posting, map[string][]string, error) {
+	return intersectSubstringPostingsDead(dir, bare, deadRecordsOf(dir))
+}
+
+func intersectSubstringPostingsDead(dir string, bare []string, dead []int64) ([]posting, map[string][]string, error) {
 	if len(bare) == 0 {
 		return nil, nil, nil
 	}
@@ -322,7 +334,7 @@ func intersectSubstringPostingsDetailed(dir string, bare []string) ([]posting, m
 	// and it runs whenever the words never meet as typed, which is most
 	// Russian questions (#5378).
 	if idx, err := tokenIndexCached(dir); err == nil && idx.dirs != nil {
-		if posts, variants, ok, err := substringPostingsFrom(idx.dirs, bare, deadRecordsOf(dir)); ok || err != nil {
+		if posts, variants, ok, err := substringPostingsFrom(idx.dirs, bare, dead); ok || err != nil {
 			return posts, variants, err
 		}
 	}
@@ -340,7 +352,7 @@ func intersectSubstringPostingsDetailed(dir string, bare []string) ([]posting, m
 		}
 		dirs = append(dirs, bucketDir{path: filepath.Join(dir, "buckets", de.Name())})
 	}
-	posts, variants, _, err := substringPostingsFrom(dirs, bare, deadRecordsOf(dir))
+	posts, variants, _, err := substringPostingsFrom(dirs, bare, dead)
 	return posts, variants, err
 }
 

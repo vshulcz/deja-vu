@@ -549,13 +549,19 @@ type bucketReader struct {
 }
 
 func newBucketReader(dir string) *bucketReader {
+	return newBucketReaderFor(dir, deadRecordsOf(dir))
+}
+
+// newBucketReaderFor constructs a bucketReader bound to a caller-supplied
+// DeadRecords snapshot so the reader never straddles a newer manifest commit.
+func newBucketReaderFor(dir string, dead []int64) *bucketReader {
 	return &bucketReader{
 		dir:    dir,
 		dirs:   map[string]*cachedBucketDir{},
 		files:  map[string]*indexBlobFile{},
 		layers: map[string][]string{},
 		posts:  map[string][]posting{},
-		dead:   deadRecordsOf(dir),
+		dead:   dead,
 	}
 }
 

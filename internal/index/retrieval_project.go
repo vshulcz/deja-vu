@@ -528,7 +528,7 @@ func relevantMetasCountsForQuery(dir string, m Manifest, projects []string, rawQ
 			place[all[idx].Ord] = int32(p)
 		}
 	}
-	br := newBucketReader(dir)
+	br := newBucketReaderFor(dir, m.DeadRecords)
 	defer br.close()
 	a := newRelevanceAcc(m, all, metaIdx, place, br)
 	long := isLongQuery(terms)
