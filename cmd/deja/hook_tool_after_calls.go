@@ -271,31 +271,26 @@ func findFailingTestSUTTarget(scanRoot string, lines []string, targetLineNo int)
 }
 
 func locateFailingFileInScanRoot(scanRoot, filePart, defaultDisk, defaultRel string) (string, string) {
-	if policy.SourceHintsOff() {
+	if policy.SourceHintsOff() || scanRoot == "" {
 		return defaultDisk, defaultRel
 	}
-	diskPath := defaultDisk
-	rel := defaultRel
-	_ = filepath.WalkDir(scanRoot, func(p string, d os.DirEntry, walkErr error) error {
-		if walkErr != nil {
-			return nil //nolint:nilerr // skip unreadable paths
+	root := safeScanRoot(scanRoot)
+	if root == "" {
+		return defaultDisk, defaultRel
+	}
+	cleanScan := filepath.Clean(scanRoot)
+	for _, slash := range cachedRepoFiles(root) {
+		if !strings.EqualFold(filepath.Base(slash), filePart) {
+			continue
 		}
-		if d.IsDir() {
-			if p != scanRoot && strings.HasPrefix(d.Name(), ".") {
-				return filepath.SkipDir
-			}
-			return nil
+		abs := filepath.Join(root, filepath.FromSlash(slash))
+		r, rErr := filepath.Rel(cleanScan, abs)
+		if rErr != nil || strings.HasPrefix(r, "..") {
+			continue
 		}
-		if strings.EqualFold(d.Name(), filePart) {
-			diskPath = p
-			if r, rErr := filepath.Rel(scanRoot, p); rErr == nil && !strings.HasPrefix(r, "..") {
-				rel = filepath.ToSlash(r)
-			}
-			return filepath.SkipAll
-		}
-		return nil
-	})
-	return diskPath, rel
+		return abs, filepath.ToSlash(r)
+	}
+	return defaultDisk, defaultRel
 }
 
 // compilerSymbolSignatureLine inspects compiler or test failure output for
@@ -423,37 +418,24 @@ func findTSMethodByNameInRepo(cwd, member string, excludeTestFiles bool) (string
 		rel string
 	}
 	var files []tsScanFile
-	_ = filepath.WalkDir(scanRoot, func(p string, d os.DirEntry, walkErr error) error {
-		if walkErr != nil {
-			return nil //nolint:nilerr // skip unreadable paths during symbol lookup
-		}
-		if d.IsDir() {
-			name := d.Name()
-			if p != scanRoot && (strings.HasPrefix(name, ".") || isSkippedScanDir(name) || name == "target") {
-				return filepath.SkipDir
-			}
-			return nil
-		}
+	for _, rel := range cachedRepoFiles(scanRoot) {
 		if len(files) >= 300 {
-			return filepath.SkipAll
+			break
 		}
-		ext := strings.ToLower(filepath.Ext(d.Name()))
+		ext := strings.ToLower(filepath.Ext(rel))
 		switch ext {
 		case ".ts", ".tsx", ".js", ".jsx", ".mjs":
 		default:
-			return nil
+			continue
 		}
-		rel, rErr := filepath.Rel(scanRoot, p)
-		if rErr != nil || strings.HasPrefix(rel, "..") {
-			return nil //nolint:nilerr // ignore paths outside scanRoot
-		}
-		rel = filepath.ToSlash(rel)
 		if excludeTestFiles && isTestFilePath(rel) {
-			return nil
+			continue
 		}
-		files = append(files, tsScanFile{abs: p, rel: rel})
-		return nil
-	})
+		files = append(files, tsScanFile{
+			abs: filepath.Join(scanRoot, filepath.FromSlash(rel)),
+			rel: rel,
+		})
+	}
 	for _, f := range files {
 		raw, err := os.ReadFile(f.abs)
 		if err != nil || len(raw) > 256<<10 {
