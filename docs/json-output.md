@@ -151,7 +151,8 @@ session (`connection->conection`); it is omitted on every other tier.
 Stemmed search may also include `variants`; semantic search sets `semantic`.
 `superseded` (optional) carries the date of a newer same-project session whose
 matches overlap this hit — an earlier-attempt signal. `reused` (optional)
-counts recent agent recalls that served this session. `moved` (optional) is a
+counts recent agent recalls that served this session on overlapping query
+terms. `moved` (optional) is a
 sentence saying how many of the files the session touched have commits since
 it ended; only the first three hits are checked, and `DEJA_MOVED=0` turns it
 off. `lifecycle`, `lifecycle_note` and `lifecycle_at` (optional) on the hit
@@ -1268,7 +1269,8 @@ rows never carry query text or memory content and carry additive metadata fields
 behind a served digest, which is omitted when there is none. `bytes` is always
 there, zero included: a recall that served nothing is a fact, not a missing
 field. `sessions` counts what the digest held, `ids` names them for a
-recall, and `empty` marks an event no session went into — a recall that returned
+recall, `qtags` holds short hashed query-subject digests used to scope reuse
+boosts to the matched topic without writing plaintext query terms, and `empty` marks an event no session went into — a recall that returned
 no sessions is still a recall, and the count of those is what
 `empty_result_rate` is made of. It does not mean nothing was served: a session
 start on a checkout with no sessions of its own injects the environment block,

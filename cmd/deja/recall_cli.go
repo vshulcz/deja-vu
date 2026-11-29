@@ -133,7 +133,7 @@ func runRecall(dir string, args []string, stdout io.Writer) error {
 		text = brief + "\n\n" + text
 	}
 	text = frameRecall(text)
-	usage.RecordServedFromInto(dir, usage.KindRecall, text, "", sessions, raw, ids, projects, policy.Load().Describe(policy.ActivationMCP))
+	usage.RecordServedQueryFromInto(dir, usage.KindRecall, q, text, "", sessions, raw, ids, projects, policy.Load().Describe(policy.ActivationMCP))
 	// Only a terminal gets the screen form: printableWidth answers COLUMNS for
 	// a pipe too, and a plugin tool that inherited it handed the model a
 	// rewrapped page with the frame's own line cut in four (#5568).

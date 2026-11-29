@@ -126,7 +126,7 @@ func searchWithOptions(dir string, args []string, sourceInstance string, bare bo
 		}
 	}
 	o.SourceInstance = sourceInstance
-	o.RecallWorn = usage.WornSessions(dir)
+	o.RecallWorn = usage.WornSessionsForQuery(dir, o.Query)
 	prepareFirstIndexGreeting(dir)
 	if err = withBuildProgress(func() error { return ensureForCLISearch(dir, o, force, os.Stderr) }); err != nil {
 		// A store that cannot be written still has an index that can be read:

@@ -189,9 +189,7 @@ func RecordServedFrom(indexDir, kind, digest string, sessions int, raw int64, id
 // none, so nothing an agent pulled itself could be paired with what it did
 // next — the half of the evidence that says whether a recall was any use.
 func RecordServedFromInto(indexDir, kind, digest, into string, sessions int, raw int64, ids, projects []string, policyName string) {
-	at := time.Now().UTC()
-	recordFullAtHash(indexDir, kind, len(digest), sessions, sessions == 0, raw, ids, into, digestHash(indexDir, digest), at, false)
-	snapshotWriteIntoAt(indexDir, kind, digest, into, sessions, policyName, nil, projects, at)
+	RecordServedQueryFromInto(indexDir, kind, "", digest, into, sessions, raw, ids, projects, policyName)
 }
 
 // RecordDigestPolicySessions is RecordDigestPolicyInto plus the ids of the
