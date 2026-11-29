@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/vshulcz/deja-vu/internal/harness"
 	"github.com/vshulcz/deja-vu/internal/sources"
 )
 
@@ -141,79 +142,79 @@ func installZCodeWith(exe string, uninstall, alsoLiveConfig bool) (installResult
 }
 
 func zcodeServerAt(path, exe string, uninstall bool) (installResult, error) {
-	old, root, err := readZCodeSetting(path, uninstall)
-	if err != nil {
-		return installResult{}, err
-	}
-	var note string
-	mcp, _ := root["mcp"].(map[string]any)
-	if mcp == nil {
-		if uninstall {
-			return installResult{Path: path, Action: "unchanged"}, nil
+	ops, ioErr, lastOld := newCmdHarnessOps(false)
+	var entry map[string]any
+	if !uninstall {
+		entry = mcpServerEntry(exe)
+		if path == zcodeConfigPath() && !fileExists(path) &&
+			!fileExists(filepath.Join(filepath.Dir(path), "migrations", "settings-v1.json")) {
+			seedOld, seedRoot, err := readZCodeSetting(path, false)
+			if err != nil {
+				return installResult{}, err
+			}
+			if len(seedOld) > 0 {
+				var specBytes []byte
+				if len(seedRoot) > 0 {
+					specBytes, err = marshalConfigLike(seedOld, seedRoot)
+					if err != nil {
+						return installResult{}, err
+					}
+				}
+				ops.ReadFile = func(string) ([]byte, error) {
+					*lastOld = specBytes
+					return specBytes, nil
+				}
+				ops.MarshalJSON = func(_ []byte, root map[string]any) ([]byte, error) {
+					next, merr := marshalConfigLike(seedOld, root)
+					if merr != nil {
+						return nil, merr
+					}
+					return append(next, '\n'), nil
+				}
+				ops.WriteFile = func(p string, _, next []byte) (string, error) {
+					formatted := matchFinalNewline(seedOld, matchLineEndings(seedOld, next))
+					a, werr := writeIfChanged(p, nil, formatted)
+					if werr != nil {
+						*ioErr = werr
+						return "", werr
+					}
+					return a, nil
+				}
+			}
 		}
-		mcp = map[string]any{}
-		// Both containers are recorded, because both may be deja's own: the
-		// uninstall took its entry out and left `"mcp": {"servers": {}}` in a
-		// file it had created itself, which is what the record exists to
-		// prevent (#2604, and this writer is new enough to have missed it —
-		// #3690).
-		noteBlockAdded(path, "mcp")
 	}
-	servers, _ := mcp["servers"].(map[string]any)
-	if servers == nil {
-		if uninstall {
-			return installResult{Path: path, Action: "unchanged"}, nil
-		}
-		servers = map[string]any{}
-		noteBlockAdded(path, "mcp.servers")
+	spec := &harness.JSONMCPSpec{
+		HarnessName: "zcode",
+		Path:        path,
+		BlockKey:    "mcp.servers",
+		EntryKey:    "deja",
+		Entry:       entry,
+		Ops:         ops,
 	}
 	if uninstall {
-		before := len(servers)
-		delete(servers, "deja")
-		removeAdoptedDejaEntries(path, "mcp.servers", servers)
-		note = leftDejaEntriesNote(servers)
-		if len(servers) == before {
-			return installResult{Path: path, Action: "unchanged", Note: note}, nil
+		ures, err := spec.Unwire()
+		if err != nil {
+			return installResult{}, err
 		}
-		mcp["servers"] = servers
-		if len(servers) == 0 && blockWasAdded(path, "mcp.servers") {
-			delete(mcp, "servers")
-			forgetBlockAdded(path, "mcp.servers")
-		}
-		root["mcp"] = mcp
-		if len(mcp) == 0 && blockWasAdded(path, "mcp") {
-			delete(root, "mcp")
-			forgetBlockAdded(path, "mcp")
-		}
-	} else {
-		// deja under another name is adopted, not doubled (#4556).
-		key := dejaEntryKey(servers)
-		if key != "deja" {
-			noteBlockAdded(path, "mcp.servers."+key)
-		}
-		entry := mcpServerEntry(exe)
-		note = keepSwitch(servers[key], entry)
-		servers[key] = entry
-		note = withOtherDejaEntries(note, servers, key)
-		mcp["servers"] = servers
-		root["mcp"] = mcp
+		return installResult{
+			Path:   path,
+			Action: ures.Action,
+			Note:   leftNamedDejaEntriesNote(ures.LeftKeys),
+		}, nil
 	}
-	// In the reader's key order and indent: the runtime writes its own file
-	// and a sorted copy of it reads as a rewrite (#4431).
-	next, err := marshalConfigLike(old, root)
+	wres, err := spec.Wire()
 	if err != nil {
 		return installResult{}, err
 	}
-	next = append(next, '\n')
-	noteCreatedDirs(filepath.Dir(path))
-	if merr := os.MkdirAll(filepath.Dir(path), 0o755); merr != nil {
-		return installResult{}, merr
+	note := replacedEntryNote(wres.PrevEntry, entry)
+	if wres.PreservedDisabled {
+		if note != "" {
+			note += "; "
+		}
+		note += switchedOffNote
 	}
-	action, err := writeIfChanged(path, old, next)
-	if err != nil {
-		return installResult{}, err
-	}
-	return installResult{Path: path, Action: action, Note: note}, nil
+	note = withOtherDejaNames(note, wres.LeftKeys)
+	return installResult{Path: path, Action: wres.Action, Note: note}, nil
 }
 
 // zcodeHookEntry is one wired event, in the shape the config takes.
