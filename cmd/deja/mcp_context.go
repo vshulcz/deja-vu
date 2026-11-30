@@ -6,6 +6,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/vshulcz/deja-vu/internal/app"
 	"github.com/vshulcz/deja-vu/internal/index"
 	"github.com/vshulcz/deja-vu/internal/model"
 	"github.com/vshulcz/deja-vu/internal/nfcfold"
@@ -37,28 +38,8 @@ type idContext struct {
 // stay searches even if a session id happens to begin with those letters. Long
 // enough to be a prefix worth resolving, and a selector has no spaces in it.
 func looksLikeSessionID(q string) bool {
-	q = strings.TrimSpace(q)
-	if len([]rune(q)) < mcpIDPrefixMin || strings.ContainsAny(q, " \t\n") {
-		return false
-	}
-	marked := false
-	for _, r := range q {
-		switch {
-		case r >= '0' && r <= '9', r == '-', r == '_':
-			marked = true
-		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z':
-		default:
-			// Anything else — punctuation, a slash, a non-Latin letter — is
-			// not in any store's id.
-			return false
-		}
-	}
-	return marked
+	return app.LooksLikeSessionID(q)
 }
-
-// mcpIDPrefixMin is how much of an id has to be given before it is read as
-// one, matching the CLI's own bar.
-const mcpIDPrefixMin = 6
 
 // contextByID answers from the session an id-prefix names, for the tool an
 // agent calls with whatever deja printed at it (#1622). Empty when the string

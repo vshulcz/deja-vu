@@ -35,7 +35,7 @@ func installTargetCase(target string) (installTargetFunc, bool) {
 		"trae-auto":        installTargetTraeAuto,
 		"trae-ide":         installTraeIDE,
 		"trae-ide-auto":    installTraeIDEAuto,
-		"codebuddy":        installCodeBuddyMCP,
+		"codebuddy":        wireRegisteredTarget("codebuddy"),
 		"codebuddy-auto":   installCodeBuddyAuto,
 		"workbuddy":        wireRegisteredTarget("workbuddy"),
 		"workbuddy-auto":   installWorkBuddyAuto,
@@ -72,7 +72,7 @@ func installTargetCase(target string) (installTargetFunc, bool) {
 		"codewhale-auto":    installCodeWhaleAuto,
 		"junie":             installJunie,
 		"junie-auto":        installJunieAuto,
-		"jetbrains":         installJetBrains,
+		"jetbrains":         wireRegisteredTarget("jetbrains"),
 		"windsurf":          installWindsurf,
 		"gjc":               installGjc,
 		"gjc-auto":          installGjcAuto,
@@ -279,7 +279,7 @@ func installTargetKimiAuto(exe string, uninstall bool) (installResult, error) {
 // installClineMCP wires Cline's MCP entry and sets alwaysAllow: ["deja"] on install.
 func installClineMCP(exe string, uninstall bool) (installResult, error) {
 	path := sources.ClineMCPSettingsPath()
-	res, err := installMCPJSON(path, exe, uninstall)
+	res, err := wireRegisteredMCP("cline", exe, uninstall)
 	if err != nil || uninstall {
 		return res, err
 	}

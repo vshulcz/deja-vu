@@ -22,6 +22,18 @@ func stdJSONMCPSpec(name, blockKey string, pathFn func() string) func(exe string
 	}
 }
 
+func stdioJSONMCPSpec(name, blockKey string, pathFn func() string) func(exe string) harness.Spec {
+	return func(exe string) harness.Spec {
+		return &harness.JSONMCPSpec{
+			HarnessName: name,
+			Path:        pathFn(),
+			BlockKey:    blockKey,
+			EntryKey:    "deja",
+			Entry:       mcpServerEntry(exe),
+		}
+	}
+}
+
 func onlySentinel(name string, sentinelFn func() string) harness.Descriptor {
 	return harness.Descriptor{
 		Name:         name,
@@ -49,8 +61,13 @@ func harnessDescriptors() []harness.Descriptor {
 			Name:         "claude-code",
 			Aliases:      []string{"claude"},
 			AppSentinels: func() []string { return []string{sources.ClaudeConfigDir(), sources.ClaudeJSONPath()} },
+			MCPSpec:      stdioJSONMCPSpec("claude-code", "mcpServers", sources.ClaudeJSONPath),
 		},
-		onlySentinel("codex", sources.CodexHome),
+		{
+			Name:         "codex",
+			AppSentinels: func() []string { return []string{sources.CodexHome()} },
+			MCPSpec:      launchTOMLMCPSpec("codex", sources.CodexHome),
+		},
 		{
 			Name:         "opencode",
 			AppSentinels: func() []string { return []string{filepath.Join(opencodeConfigHome(), "opencode")} },
@@ -78,12 +95,24 @@ func harnessDescriptors() []harness.Descriptor {
 				}
 			},
 		},
-		onlySentinel("grok", sources.GrokRoot),
+		{
+			Name:         "grok",
+			AppSentinels: func() []string { return []string{sources.GrokRoot()} },
+			MCPSpec:      launchTOMLMCPSpec("grok", sources.GrokHome),
+		},
 		jsonMCPFileDescriptor("qwen", sources.QwenConfigDir, "settings.json"),
 		jsonMCPFileDescriptor("gigacode", sources.GigaCodeConfigDir, "settings.json"),
 		jsonMCPFileDescriptor("kimi", sources.KimiConfigDir, "mcp.json"),
-		onlySentinel("cline", sources.ClineConfigDir),
-		onlySentinel("hermes", sources.HermesHome),
+		{
+			Name:         "cline",
+			AppSentinels: func() []string { return []string{sources.ClineConfigDir()} },
+			MCPSpec:      stdJSONMCPSpec("cline", "mcpServers", sources.ClineMCPSettingsPath),
+		},
+		{
+			Name:         "hermes",
+			AppSentinels: func() []string { return []string{sources.HermesHome()} },
+			MCPSpec:      hermesMCPSpec,
+		},
 		jsonMCPFileDescriptor("pi", sources.PiConfigDir, "mcp.json"),
 		jsonMCPFileDescriptor("omp", sources.OmpConfigDir, "mcp.json"),
 		{
@@ -103,7 +132,11 @@ func harnessDescriptors() []harness.Descriptor {
 		// The session store, not the config directory: deja creates the
 		// latter itself, which would make every machine look like a Goose
 		// machine after one install.
-		onlySentinel("goose", sources.GooseRoot),
+		{
+			Name:         "goose",
+			AppSentinels: func() []string { return []string{sources.GooseRoot()} },
+			MCPSpec:      gooseMCPSpec,
+		},
 		onlySentinel("roo", rooFirstRoot),
 		// Kilo Code is keyed on its own globalStorage rather than on the
 		// editor's: a VS Code install without the extension is not a Kilo
@@ -144,12 +177,17 @@ func harnessDescriptors() []harness.Descriptor {
 		{
 			Name:         "trae",
 			AppSentinels: func() []string { return []string{filepath.Join(sources.TraeRoot(), "sessions")} },
+			MCPSpec:      traeMCPSpec,
 		},
 		onlySentinel("muse", sources.MuseRoot),
 		// The session store, not the config: deja creates mcp.json and the
 		// plugin package itself, so keying on the config would make every
 		// machine a MiniMax Code machine after one install.
-		onlySentinel("mcode", sources.McodeRoot),
+		{
+			Name:         "mcode",
+			AppSentinels: func() []string { return []string{sources.McodeRoot()} },
+			MCPSpec:      mcodeMCPSpec,
+		},
 		{
 			// The IDE's own globalStorage, not User/: deja writes User/mcp.json.
 			Name:         "trae-ide",
@@ -162,8 +200,16 @@ func harnessDescriptors() []harness.Descriptor {
 		},
 		// Amp's thread store rather than its settings file: deja writes into
 		// the settings file.
-		onlySentinel("amp", sources.AmpRoot),
-		onlySentinel("prime", sources.PrimeRoot),
+		{
+			Name:         "amp",
+			AppSentinels: func() []string { return []string{sources.AmpRoot()} },
+			MCPSpec:      ampMCPSpec,
+		},
+		{
+			Name:         "prime",
+			AppSentinels: func() []string { return []string{sources.PrimeRoot()} },
+			MCPSpec:      primeMCPSpec,
+		},
 		{
 			Name:         "crush",
 			AppSentinels: func() []string { return []string{filepath.Join(sources.CrushDataHome(), "projects.json")} },
@@ -186,22 +232,35 @@ var harnessRegistry = sync.OnceValue(func() *harness.Registry {
 	return harness.MustRegistry(harnessDescriptors()...)
 })
 
-func wireRegisteredJSONMCP(name, exe string, uninstall bool) (installResult, error) {
+func wireRegisteredMCP(name, exe string, uninstall bool) (installResult, error) {
 	d, ok := harnessRegistry().Lookup(name)
 	if !ok || d.MCPSpec == nil {
 		return installResult{}, fmt.Errorf("harness %q has no registered MCP spec", name)
 	}
-	spec := d.MCPSpec(exe)
-	js, ok := spec.(*harness.JSONMCPSpec)
-	if !ok {
-		return installResult{}, fmt.Errorf("harness %q MCP spec is %T, want *harness.JSONMCPSpec", name, spec)
+	specExe := exe
+	if uninstall {
+		specExe = ""
 	}
-	return runJSONMCPSpec(js.Path, js.BlockKey, js.Entry, uninstall, false)
+	spec := d.MCPSpec(specExe)
+	switch s := spec.(type) {
+	case *harness.JSONMCPSpec:
+		return runJSONSpec(s, uninstall)
+	case *harness.TOMLMCPSpec:
+		return runTOMLSpec(s, uninstall)
+	case *harness.YAMLSectionSpec:
+		return runYAMLSectionSpec(s, uninstall)
+	default:
+		return installResult{}, fmt.Errorf("harness %q MCP spec has unsupported type %T", name, spec)
+	}
+}
+
+func wireRegisteredJSONMCP(name, exe string, uninstall bool) (installResult, error) {
+	return wireRegisteredMCP(name, exe, uninstall)
 }
 
 func wireRegisteredTarget(name string) installTargetFunc {
 	return func(exe string, uninstall bool) (installResult, error) {
-		return wireRegisteredJSONMCP(name, exe, uninstall)
+		return wireRegisteredMCP(name, exe, uninstall)
 	}
 }
 
@@ -210,14 +269,31 @@ func doctorMCPRow(name string) doctorMCPConfig {
 	if !ok || d.MCPSpec == nil {
 		panic(fmt.Sprintf("doctorMCPRow: harness %q has no registered MCP spec", name))
 	}
-	js, ok := d.MCPSpec("").(*harness.JSONMCPSpec)
-	if !ok {
-		panic(fmt.Sprintf("doctorMCPRow: harness %q MCP spec is %T, want *harness.JSONMCPSpec", name, d.MCPSpec("")))
-	}
-	return doctorMCPConfig{
-		name:  d.Name,
-		path:  js.Path,
-		wired: doctorJSONWired(js.BlockKey),
-		dupes: doctorJSONDejaKeys(js.BlockKey),
+	spec := d.MCPSpec("")
+	switch s := spec.(type) {
+	case *harness.JSONMCPSpec:
+		blockKey := s.BlockKey
+		return doctorMCPConfig{
+			name:  d.Name,
+			path:  s.Path,
+			wired: func(p string) bool { return probeDoctorJSONBlockWired(p, blockKey) },
+			dupes: func(p string) []string { return probeDoctorJSONBlockKeys(p, blockKey) },
+		}
+	case *harness.TOMLMCPSpec:
+		return doctorMCPConfig{
+			name:  d.Name,
+			path:  s.Path,
+			wired: doctorTOMLWired,
+			dupes: doctorTOMLDejaKeys,
+		}
+	case *harness.YAMLSectionSpec:
+		newSpec := d.MCPSpec
+		return doctorMCPConfig{
+			name:  d.Name,
+			path:  s.Path,
+			wired: func(p string) bool { return probeDoctorYAMLWired(newSpec, p) },
+		}
+	default:
+		panic(fmt.Sprintf("doctorMCPRow: harness %q MCP spec has unsupported type %T", name, spec))
 	}
 }

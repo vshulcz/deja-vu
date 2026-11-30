@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/vshulcz/deja-vu/internal/app"
 	"github.com/vshulcz/deja-vu/internal/index"
 	"github.com/vshulcz/deja-vu/internal/model"
 	"github.com/vshulcz/deja-vu/internal/policy"
@@ -172,18 +173,10 @@ func runBlame(dir string, args []string) error {
 	}
 	elsewhere, onlyElsewhere := 0, false
 	if len(scope) > 0 {
-		var in []search.BlameHit
-		for _, h := range hits {
-			if howProjectMatches(h.Session.Project, scope) {
-				in = append(in, h)
-			}
-		}
-		elsewhere = len(hits) - len(in)
-		if len(in) > 0 {
-			hits = in
-		} else {
-			onlyElsewhere = len(hits) > 0
-		}
+		scoped := app.FilterBlameByScope(hits, scope)
+		hits = scoped.Filtered
+		elsewhere = scoped.Elsewhere
+		onlyElsewhere = scoped.OnlyElsewhere
 		total = len(hits)
 		o.All = wantAll
 		hits = search.CapBlame(hits, o)
@@ -265,11 +258,7 @@ func runBlame(dir string, args []string) error {
 // the working directory, --project and --all-projects all leave it to the
 // rest of the options.
 func blameScope(cwd string, target search.BlameTarget, project string, allProjects bool) []string {
-	if allProjects || strings.TrimSpace(project) != "" || cwd == "" {
-		return nil
-	}
-	rel, err := filepath.Rel(cwd, target.FullPath)
-	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+	if allProjects || strings.TrimSpace(project) != "" || !app.TargetInsideCheckout(cwd, target.FullPath) {
 		return nil
 	}
 	return howScope(cwd, "", false)

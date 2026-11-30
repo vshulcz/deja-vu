@@ -98,9 +98,9 @@ func yamlEntrySwitchedOff(doc, topKey, name string) bool {
 	return false
 }
 
-func installGoose(exe string, uninstall bool) (installResult, error) {
+func gooseMCPSpec(exe string) harness.Spec {
 	path := filepath.Join(gooseConfigDir(), "config.yaml")
-	spec := &harness.YAMLSectionSpec{
+	return &harness.YAMLSectionSpec{
 		HarnessName:        "goose",
 		Path:               path,
 		SectionKey:         "extensions:",
@@ -112,7 +112,7 @@ func installGoose(exe string, uninstall bool) (installResult, error) {
 		SequenceMessage:    "extensions: holds a list, and goose keys extensions by name — deja cannot add itself to it",
 		Inspect: func(doc string) harness.YAMLProbeInfo {
 			return harness.YAMLProbeInfo{
-				DejaKeys: yamlDejaEntryNames(doc, "extensions:"),
+				DejaKeys: yamlSectionDejaKeys(doc, "extensions:"),
 				Disabled: yamlEntrySwitchedOff(doc, "extensions:", "deja"),
 			}
 		},
@@ -159,7 +159,10 @@ func installGoose(exe string, uninstall bool) (installResult, error) {
 			return withOtherDejaNames(baseNote, otherNames)
 		},
 	}
-	return runYAMLSectionSpec(spec, uninstall)
+}
+
+func installGoose(exe string, uninstall bool) (installResult, error) {
+	return wireRegisteredMCP("goose", exe, uninstall)
 }
 
 // normaliseNewlines returns the text with LF endings and whether it had CRLF,

@@ -210,29 +210,43 @@ func runJSONMCPSpec(path, blockKey string, entry map[string]any, uninstall, open
 	if !openclaw {
 		specKey = literalJSONKey(blockKey)
 	}
-	spec := &harness.JSONMCPSpec{
+	return runJSONSpec(&harness.JSONMCPSpec{
 		Path:     path,
 		BlockKey: specKey,
 		EntryKey: "deja",
 		Entry:    entry,
 		Ops:      ops,
+	}, uninstall)
+}
+
+func runJSONSpec(spec *harness.JSONMCPSpec, uninstall bool) (installResult, error) {
+	if spec == nil {
+		return installResult{}, errors.New("missing JSON MCP spec")
+	}
+	cp := *spec
+	if cp.Ops == nil {
+		ops, _, _ := newCmdHarnessOps(false)
+		cp.Ops = ops
+	}
+	if cp.EntryKey == "" {
+		cp.EntryKey = "deja"
 	}
 	if uninstall {
-		ures, err := spec.Unwire()
+		ures, err := cp.Unwire()
 		if err != nil {
 			return installResult{}, err
 		}
 		return installResult{
-			Path:   path,
+			Path:   cp.Path,
 			Action: ures.Action,
 			Note:   leftNamedDejaEntriesNote(ures.LeftKeys),
 		}, nil
 	}
-	wres, err := spec.Wire()
+	wres, err := cp.Wire()
 	if err != nil {
 		return installResult{}, err
 	}
-	note := replacedEntryNote(wres.PrevEntry, entry)
+	note := replacedEntryNote(wres.PrevEntry, cp.Entry)
 	if wres.PreservedDisabled {
 		if note != "" {
 			note += "; "
@@ -241,7 +255,7 @@ func runJSONMCPSpec(path, blockKey string, entry map[string]any, uninstall, open
 	}
 	note = withOtherDejaNames(note, wres.LeftKeys)
 	return installResult{
-		Path:   path,
+		Path:   cp.Path,
 		Action: wres.Action,
 		Note:   note,
 	}, nil
@@ -249,15 +263,26 @@ func runJSONMCPSpec(path, blockKey string, entry map[string]any, uninstall, open
 
 func runTOMLMCPSpec(path, header, block string, legacyKeys []string, uninstall bool) (installResult, error) {
 	ops, _, _ := newCmdHarnessOps(false)
-	spec := &harness.TOMLMCPSpec{
+	return runTOMLSpec(&harness.TOMLMCPSpec{
 		Path:        path,
 		BlockHeader: header,
 		Block:       block,
 		LegacyKeys:  legacyKeys,
 		Ops:         ops,
+	}, uninstall)
+}
+
+func runTOMLSpec(spec *harness.TOMLMCPSpec, uninstall bool) (installResult, error) {
+	if spec == nil {
+		return installResult{}, errors.New("missing TOML MCP spec")
+	}
+	cp := *spec
+	if cp.Ops == nil {
+		ops, _, _ := newCmdHarnessOps(false)
+		cp.Ops = ops
 	}
 	if uninstall {
-		ures, err := spec.Unwire()
+		ures, err := cp.Unwire()
 		if err != nil {
 			return installResult{}, err
 		}
@@ -266,12 +291,12 @@ func runTOMLMCPSpec(path, header, block string, legacyKeys []string, uninstall b
 			left[i] = quoteTOMLMCPKey(k)
 		}
 		return installResult{
-			Path:   path,
+			Path:   cp.Path,
 			Action: ures.Action,
 			Note:   leftNamedDejaEntriesNote(left),
 		}, nil
 	}
-	wres, err := spec.Wire()
+	wres, err := cp.Wire()
 	if err != nil {
 		return installResult{}, err
 	}
@@ -280,13 +305,13 @@ func runTOMLMCPSpec(path, header, block string, legacyKeys []string, uninstall b
 		if wres.Action != "unchanged" {
 			note = fmt.Sprintf("updated %q, which already ran deja, instead of adding a second entry", wres.AdoptedKey)
 		}
-		return installResult{Path: path, Action: wres.Action, Note: note}, nil
+		return installResult{Path: cp.Path, Action: wres.Action, Note: note}, nil
 	}
 	var note string
 	if wres.PreservedDisabled {
 		note = switchedOffNote
 	}
-	return installResult{Path: path, Action: wres.Action, Note: note}, nil
+	return installResult{Path: cp.Path, Action: wres.Action, Note: note}, nil
 }
 
 func newDoctorJSONOps() (*harness.Ops, *error, *[]byte) {
@@ -305,10 +330,14 @@ func newDoctorJSONOps() (*harness.Ops, *error, *[]byte) {
 }
 
 func probeDoctorJSONWired(path, key string) bool {
+	return probeDoctorJSONBlockWired(path, literalJSONKey(key))
+}
+
+func probeDoctorJSONBlockWired(path, blockKey string) bool {
 	ops, ioErr, lastOld := newDoctorJSONOps()
 	spec := &harness.JSONMCPSpec{
 		Path:     path,
-		BlockKey: literalJSONKey(key),
+		BlockKey: blockKey,
 		Ops:      ops,
 	}
 	res, err := spec.Probe()
@@ -322,10 +351,14 @@ func probeDoctorJSONWired(path, key string) bool {
 }
 
 func probeDoctorJSONKeys(path, key string) []string {
+	return probeDoctorJSONBlockKeys(path, literalJSONKey(key))
+}
+
+func probeDoctorJSONBlockKeys(path, blockKey string) []string {
 	ops, _, _ := newDoctorJSONOps()
 	spec := &harness.JSONMCPSpec{
 		Path:     path,
-		BlockKey: literalJSONKey(key),
+		BlockKey: blockKey,
 		Ops:      ops,
 	}
 	res, err := spec.Probe()
@@ -333,6 +366,22 @@ func probeDoctorJSONKeys(path, key string) []string {
 		return nil
 	}
 	return res.DejaKeys
+}
+
+func probeDoctorYAMLWired(newSpec func(string) harness.Spec, path string) bool {
+	if newSpec == nil {
+		return false
+	}
+	ys, ok := newSpec("").(*harness.YAMLSectionSpec)
+	if !ok {
+		return false
+	}
+	ops, _, _ := newDoctorJSONOps()
+	cp := *ys
+	cp.Path = path
+	cp.Ops = ops
+	res, err := cp.Probe()
+	return err == nil && res.Wired
 }
 
 func probeDoctorTOMLWired(path string) bool {

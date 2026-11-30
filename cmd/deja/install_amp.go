@@ -1,13 +1,11 @@
 package main
 
 import (
-	"bytes"
-	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 
+	"github.com/vshulcz/deja-vu/internal/harness"
 	"github.com/vshulcz/deja-vu/internal/sources"
 )
 
@@ -16,66 +14,26 @@ import (
 // The key is a literal with a dot in it, not a nested object, so it cannot go
 // through the nested-path writer.
 func installAmpMCP(exe string, uninstall bool) (installResult, error) {
-	return installAmpMCPAt(sources.AmpSettingsFile(), exe, uninstall)
+	return wireRegisteredMCP("amp", exe, uninstall)
+}
+
+func ampMCPSpec(exe string) harness.Spec {
+	return ampMCPSpecAt(sources.AmpSettingsFile(), exe)
+}
+
+func ampMCPSpecAt(path, exe string) *harness.JSONMCPSpec {
+	return &harness.JSONMCPSpec{
+		HarnessName:     "amp",
+		Path:            path,
+		BlockKey:        literalJSONKey(ampServersKey),
+		EntryKey:        "deja",
+		IgnoreSwitchOff: true,
+		Entry:           ampServerEntry(exe),
+	}
 }
 
 func installAmpMCPAt(path, exe string, uninstall bool) (installResult, error) {
-	old, err := readConfig(path)
-	if err != nil {
-		return installResult{}, err
-	}
-	// A JSONC file goes through the text writer, so the reader's comments and
-	// key order stay through an install and an uninstall, as for prime (#4357).
-	// The dot is escaped: one literal key, not an "amp" object.
-	if len(bytes.TrimSpace(old)) > 0 && configIsJSONC(old) {
-		return writeJSONCEntry(path, old, strings.ReplaceAll(ampServersKey, ".", `\.`), ampServerEntry(exe), uninstall)
-	}
-	var root map[string]any
-	if len(bytes.TrimSpace(old)) == 0 {
-		if uninstall {
-			return installResult{Path: path, Action: "unchanged"}, nil
-		}
-		root = map[string]any{}
-	} else if uerr := json.Unmarshal([]byte(jsoncToJSON(string(old))), &root); uerr != nil {
-		return installResult{}, configParseError(path, uerr)
-	}
-	servers, _ := root[ampServersKey].(map[string]any)
-	if servers == nil {
-		if uninstall {
-			return installResult{Path: path, Action: "unchanged"}, nil
-		}
-		servers = map[string]any{}
-		root[ampServersKey] = servers
-	}
-	var note string
-	if uninstall {
-		delete(servers, "deja")
-		removeAdoptedDejaEntries(path, strings.ReplaceAll(ampServersKey, ".", `\.`), servers)
-		note = leftDejaEntriesNote(servers)
-		if len(servers) == 0 {
-			delete(root, ampServersKey)
-		}
-	} else {
-		// deja under another name is adopted, not doubled (#4556). Recorded
-		// under the escaped key, the spelling the JSONC writer records.
-		key := dejaEntryKey(servers)
-		if key != "deja" {
-			noteBlockAdded(path, strings.ReplaceAll(ampServersKey, ".", `\.`)+"."+key)
-		}
-		servers[key] = ampServerEntry(exe)
-		note = withOtherDejaEntries("", servers, key)
-	}
-	next, err := marshalConfigLike(old, root)
-	if err != nil {
-		return installResult{}, err
-	}
-	next = append(next, '\n')
-	noteCreatedDirs(filepath.Dir(path))
-	if merr := os.MkdirAll(filepath.Dir(path), 0o755); merr != nil {
-		return installResult{}, merr
-	}
-	a, err := writeIfChanged(path, old, next)
-	return installResult{Path: path, Action: a, Note: note}, err
+	return runJSONSpec(ampMCPSpecAt(path, exe), uninstall)
 }
 
 // The key is one literal string with a dot in it — the way Amp's own
