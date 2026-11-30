@@ -13,6 +13,7 @@ import (
 
 	"github.com/vshulcz/deja-vu/internal/peers"
 
+	"github.com/vshulcz/deja-vu/internal/atomicfile"
 	"github.com/vshulcz/deja-vu/internal/index"
 	"github.com/vshulcz/deja-vu/internal/model"
 	"github.com/vshulcz/deja-vu/internal/policy"
@@ -348,7 +349,7 @@ func recordLastImport(dir string, records, forgot, own int) {
 	if err != nil {
 		return
 	}
-	_ = os.WriteFile(lastImportPath(dir), b, 0o600)
+	_ = atomicfile.Write(lastImportPath(dir), b, 0o600)
 }
 
 func readLastImport(dir string) (lastImport, bool) {

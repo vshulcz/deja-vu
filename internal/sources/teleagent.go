@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/vshulcz/deja-vu/internal/model"
+	"github.com/vshulcz/deja-vu/internal/ospaths"
 )
 
 // TeleAgent (星辰超级智能体, the China Telecom TeleAI desktop client) keeps one
@@ -30,8 +31,8 @@ func TeleAgentDataDir() string {
 	if p := strings.TrimSpace(os.Getenv("TELEAGENT_HOME")); p != "" {
 		return expandTilde(p)
 	}
-	if xdg := strings.TrimSpace(os.Getenv("XDG_DATA_HOME")); xdg != "" {
-		return filepath.Join(expandTilde(xdg), "TeleAgent")
+	if xdg := ospaths.XDGDataHome(); xdg != "" {
+		return filepath.Join(xdg, "TeleAgent")
 	}
 	return filepath.Join(Home(), ".local", "share", "TeleAgent")
 }

@@ -32,38 +32,38 @@ import (
 	"time"
 )
 
-var sharedSidecarSuffixes = []string{
-	".tmp",
-	".part",
-	".lock",
-	".live",
-	".coord",
-	".coord.lock",
-	".hookseen",
-	".hookseen.lock",
-	".dejavu",
-	".forks",
-	".warming",
-	".usage.jsonl",
-	".injections.jsonl",
-	".refreshing",
-	".weeknote",
-	".synctip",
-	".deadhooks",
-	".skills",
-	".starnote",
-	".wheretolook",
-	".builtnote",
-	".receipt",
-	".nudge",
-	".envblock",
-	".firstrecall",
+type sysOps struct {
+	createTemp func(dir, pattern string) (*os.File, error)
+	write      func(f *os.File, b []byte) (int, error)
+	sync       func(f *os.File) error
+	close      func(f *os.File) error
+	chmod      func(name string, mode os.FileMode) error
+	rename     func(oldpath, newpath string) error
+	remove     func(name string) error
 }
+
+func defaultSysOps() sysOps {
+	return sysOps{
+		createTemp: os.CreateTemp,
+		write:      func(f *os.File, b []byte) (int, error) { return f.Write(b) },
+		sync:       func(f *os.File) error { return f.Sync() },
+		close:      func(f *os.File) error { return f.Close() },
+		chmod:      os.Chmod,
+		rename:     os.Rename,
+		remove:     os.Remove,
+	}
+}
+
+var ops = defaultSysOps()
+
+type opsWriter struct{ f *os.File }
+
+func (w opsWriter) Write(p []byte) (int, error) { return ops.write(w.f, p) }
 
 // SharedGroup reports whether path belongs to an index configured for shared
 // multi-user group access (#5759, #5772, #5807): either DEJA_SHARED_GROUP=1 is
-// set in the environment, or the index directory (or an ancestor within 4
-// levels) carries the Unix setgid bit (os.ModeSetgid, chmod 2770).
+// set in the environment, or the index directory (or an ancestor/base directory
+// within 4 levels) carries the Unix setgid bit (os.ModeSetgid, chmod 2770).
 func SharedGroup(path string) bool {
 	if v := strings.TrimSpace(os.Getenv("DEJA_SHARED_GROUP")); v == "1" || strings.EqualFold(v, "true") {
 		return true
@@ -73,26 +73,30 @@ func SharedGroup(path string) bool {
 	}
 	cur := filepath.Clean(path)
 	for range 4 {
-		cands := []string{cur}
-		trimmed := cur
-		for _, suf := range sharedSidecarSuffixes {
-			if next := strings.TrimSuffix(trimmed, suf); next != trimmed && next != "" {
-				trimmed = next
-				cands = append(cands, trimmed)
-			}
+		if hasSetgidDir(cur) {
+			return true
 		}
-		for _, cand := range cands {
-			if fi, err := os.Stat(cand); err == nil && fi.IsDir() && fi.Mode()&os.ModeSetgid != 0 {
+		parent := filepath.Dir(cur)
+		base := filepath.Base(cur)
+		// Any "<indexDir>.<sidecar...>" file or directory inherits the
+		// shared-group policy of its base index directory without a fixed list.
+		for dot := strings.LastIndexByte(base, '.'); dot > 0; dot = strings.LastIndexByte(base, '.') {
+			base = base[:dot]
+			if hasSetgidDir(filepath.Join(parent, base)) {
 				return true
 			}
 		}
-		parent := filepath.Dir(cur)
 		if parent == cur {
 			break
 		}
 		cur = parent
 	}
 	return false
+}
+
+func hasSetgidDir(dir string) bool {
+	fi, err := os.Stat(dir)
+	return err == nil && fi.IsDir() && fi.Mode()&os.ModeSetgid != 0
 }
 
 // SharedPerm upgrades owner-only 0o600 permissions to group-read/write 0o660
@@ -152,12 +156,34 @@ func MkdirSharedAll(path string) error {
 // rename on unix, is not going to change in a second, and a hook used to wait
 // the whole schedule out before reporting it.
 func publish(tmp, path string) error {
-	err := os.Rename(tmp, path)
+	err := ops.rename(tmp, path)
 	for i := 0; err != nil && retryable(err) && i < renameTries; i++ {
 		time.Sleep(renameBackoff(i))
-		err = os.Rename(tmp, path)
+		err = ops.rename(tmp, path)
 	}
 	return err
+}
+
+// Publish renames src over dst, retrying transient Windows sharing refusals
+// while another process holds dst open for reading.
+func Publish(src, dst string) error {
+	return publish(src, dst)
+}
+
+// SetPublishHookForTest intercepts Publish renames and enables retry of
+// Windows open-refusal errnos (ERROR_ACCESS_DENIED / ERROR_SHARING_VIOLATION)
+// on any OS until the returned restore function is called.
+func SetPublishHookForTest(fn func(oldpath, newpath string, realRename func(string, string) error) error) func() {
+	prevRename := ops.rename
+	prevRetryable := retryable
+	ops.rename = func(oldpath, newpath string) error {
+		return fn(oldpath, newpath, prevRename)
+	}
+	retryable = isOpenRefusal
+	return func() {
+		ops.rename = prevRename
+		retryable = prevRetryable
+	}
 }
 
 // refusedWhileOpen is the rename windows refuses because another handle has
@@ -224,36 +250,99 @@ func sweepStale(dir, base string) {
 	}
 }
 
+// Staged holds a temp file written beside its target path, ready to publish
+// via Commit or discard via Abort.
+type Staged struct {
+	tmp       string
+	dst       string
+	committed bool
+	aborted   bool
+}
+
+// Stage creates a temp file beside path, runs fn against it, optionally syncs
+// it to disk, closes it, and applies SharedPerm(path, perm). On any error it
+// removes the temp file before returning.
+func Stage(path string, perm os.FileMode, syncFile bool, fn func(io.Writer) error) (*Staged, error) {
+	dir := filepath.Dir(path)
+	f, err := ops.createTemp(dir, "."+filepath.Base(path)+".tmp-*")
+	if err != nil {
+		return nil, err
+	}
+	tmp := f.Name()
+	cleanup := func() {
+		_ = ops.remove(tmp)
+	}
+	if err := fn(opsWriter{f: f}); err != nil {
+		_ = ops.close(f)
+		cleanup()
+		return nil, err
+	}
+	if syncFile {
+		if err := ops.sync(f); err != nil {
+			_ = ops.close(f)
+			cleanup()
+			return nil, err
+		}
+	}
+	if err := ops.close(f); err != nil {
+		cleanup()
+		return nil, err
+	}
+	if err := ops.chmod(tmp, SharedPerm(path, perm)); err != nil {
+		cleanup()
+		return nil, err
+	}
+	return &Staged{tmp: tmp, dst: path}, nil
+}
+
+// Commit atomically publishes the staged file over its target path.
+func (s *Staged) Commit() error {
+	if s == nil || s.committed {
+		return nil
+	}
+	if s.aborted {
+		return errors.New("atomicfile: commit on aborted stage")
+	}
+	defer sweepStale(filepath.Dir(s.dst), filepath.Base(s.dst))
+	if err := publish(s.tmp, s.dst); err != nil {
+		_ = ops.remove(s.tmp)
+		s.aborted = true
+		return err
+	}
+	s.committed = true
+	return nil
+}
+
+// Abort deletes an uncommitted staged temp file. Calling Abort after Commit
+// is a safe no-op.
+func (s *Staged) Abort() {
+	if s == nil || s.committed || s.aborted {
+		return
+	}
+	s.aborted = true
+	_ = ops.remove(s.tmp)
+}
+
 // WriteStream is Write for content too large to hold twice: the embedding
 // sidecar is megabytes of vectors, and buffering it to hand over as one slice
 // would double that for no gain. fn writes the whole file; if it returns an
 // error nothing is published.
 func WriteStream(path string, perm os.FileMode, fn func(io.Writer) error) error {
-	defer sweepStale(filepath.Dir(path), filepath.Base(path))
-	dir := filepath.Dir(path)
-	f, err := os.CreateTemp(dir, "."+filepath.Base(path)+".tmp-*")
+	s, err := Stage(path, perm, false, fn)
 	if err != nil {
 		return err
 	}
-	tmp := f.Name()
-	if err := fn(f); err != nil {
-		_ = f.Close()
-		_ = os.Remove(tmp)
+	return s.Commit()
+}
+
+// WriteStreamSync works like WriteStream, calling Sync on the temp file before
+// closing and publishing.
+func WriteStreamSync(path string, perm os.FileMode, fn func(io.Writer) error) error {
+	s, err := Stage(path, perm, true, fn)
+	if err != nil {
 		return err
 	}
-	if err := f.Close(); err != nil {
-		_ = os.Remove(tmp)
-		return err
-	}
-	if err := os.Chmod(tmp, SharedPerm(path, perm)); err != nil {
-		_ = os.Remove(tmp)
-		return err
-	}
-	if err := publish(tmp, path); err != nil {
-		_ = os.Remove(tmp)
-		return err
-	}
-	return nil
+	return s.Commit()
 }
 
 // Write replaces path with b. The temp file is created beside it, so the rename
@@ -261,28 +350,46 @@ func WriteStream(path string, perm os.FileMode, fn func(io.Writer) error) error 
 // share it. On any failure the temp file is removed rather than left on a disk
 // that may have just filled up.
 func Write(path string, b []byte, perm os.FileMode) error {
-	defer sweepStale(filepath.Dir(path), filepath.Base(path))
-	dir := filepath.Dir(path)
-	f, err := os.CreateTemp(dir, "."+filepath.Base(path)+".tmp-*")
+	return writeBytes(path, b, perm, false)
+}
+
+// WriteSync atomically replaces path with b, calling Sync on the temp file
+// before publishing so durable markers and policy files survive crashes.
+func WriteSync(path string, b []byte, perm os.FileMode) error {
+	return writeBytes(path, b, perm, true)
+}
+
+func writeBytes(path string, b []byte, perm os.FileMode, syncFile bool) error {
+	s, err := Stage(path, perm, syncFile, func(w io.Writer) error {
+		_, wErr := w.Write(b)
+		return wErr
+	})
 	if err != nil {
 		return err
 	}
-	tmp := f.Name()
-	if _, err := f.Write(b); err != nil {
-		_ = f.Close()
-		_ = os.Remove(tmp)
+	return s.Commit()
+}
+
+// WritePending durably records a crash-recovery intent marker beside a store.
+func WritePending(markerPath string, payload []byte) error {
+	return WriteSync(markerPath, payload, 0o600)
+}
+
+// RecoverPending reads markerPath if present and runs apply(payload). The
+// marker stays on disk unless apply returns nil, preventing premature removal
+// when rollback or truncation fails.
+func RecoverPending(markerPath string, apply func(payload []byte) error) error {
+	payload, err := os.ReadFile(markerPath)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
 		return err
 	}
-	if err := f.Close(); err != nil {
-		_ = os.Remove(tmp)
+	if err := apply(payload); err != nil {
 		return err
 	}
-	if err := os.Chmod(tmp, SharedPerm(path, perm)); err != nil {
-		_ = os.Remove(tmp)
-		return err
-	}
-	if err := publish(tmp, path); err != nil {
-		_ = os.Remove(tmp)
+	if err := ops.remove(markerPath); err != nil && !os.IsNotExist(err) {
 		return err
 	}
 	return nil

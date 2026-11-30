@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/vshulcz/deja-vu/internal/model"
+	"github.com/vshulcz/deja-vu/internal/ospaths"
 )
 
 // MiMo-Code (github.com/XiaomiMiMo/MiMo-Code, `@xiaomimimo/cli`) is Xiaomi's
@@ -30,7 +31,7 @@ func MimoConfigDir() string {
 	if h := strings.TrimSpace(os.Getenv("MIMOCODE_HOME")); h != "" {
 		return filepath.Join(expandTilde(h), "config")
 	}
-	if xdg := strings.TrimSpace(os.Getenv("XDG_CONFIG_HOME")); xdg != "" {
+	if xdg := ospaths.XDGConfigHome(); xdg != "" {
 		return filepath.Join(xdg, "mimocode")
 	}
 	return filepath.Join(Home(), ".config", "mimocode")
@@ -40,7 +41,7 @@ func mimoDataDir() string {
 	if h := strings.TrimSpace(os.Getenv("MIMOCODE_HOME")); h != "" {
 		return filepath.Join(expandTilde(h), "data")
 	}
-	if xdg := strings.TrimSpace(os.Getenv("XDG_DATA_HOME")); xdg != "" {
+	if xdg := ospaths.XDGDataHome(); xdg != "" {
 		return filepath.Join(xdg, "mimocode")
 	}
 	return filepath.Join(Home(), ".local", "share", "mimocode")
@@ -60,7 +61,7 @@ func MimoDB() string {
 		return filepath.Join(mimoDataDir(), v)
 	}
 	def := filepath.Join(Home(), ".local", "share", "mimocode", "mimocode.db")
-	if os.Getenv("MIMOCODE_HOME") == "" && os.Getenv("XDG_DATA_HOME") != "" {
+	if os.Getenv("MIMOCODE_HOME") == "" && ospaths.XDGDataHome() != "" {
 		xdg := filepath.Join(mimoDataDir(), "mimocode.db")
 		if _, err := os.Stat(xdg); err == nil {
 			return xdg

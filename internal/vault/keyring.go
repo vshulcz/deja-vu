@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vshulcz/deja-vu/internal/ospaths"
 	"github.com/vshulcz/deja-vu/internal/proc"
 )
 
@@ -145,7 +146,7 @@ func usePassphraseOnly() bool {
 
 func linuxDBusSocket() string {
 	var cands []string
-	if dir := strings.TrimSpace(os.Getenv("XDG_RUNTIME_DIR")); dir != "" {
+	if dir := ospaths.XDGRuntimeDir(); dir != "" {
 		cands = append(cands, filepath.Join(dir, "bus"))
 	}
 	if uid := os.Getuid(); uid >= 0 {

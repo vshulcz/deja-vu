@@ -9,9 +9,9 @@ import (
 	"github.com/vshulcz/deja-vu/internal/policy"
 	"strings"
 	"sync"
-	"unicode/utf8"
 
 	"github.com/vshulcz/deja-vu/internal/index"
+	"github.com/vshulcz/deja-vu/internal/utf8cut"
 	"github.com/vshulcz/deja-vu/internal/vault"
 )
 
@@ -294,31 +294,11 @@ func elideMiddleBytes(text string, limit int) string {
 
 // cutBytes and cutBytesRight take whole runes from each end.
 func cutBytes(text string, n int) string {
-	if n <= 0 {
-		return ""
-	}
-	if len(text) <= n {
-		return text
-	}
-	out := text[:n]
-	for len(out) > 0 && !utf8.ValidString(out) {
-		out = out[:len(out)-1]
-	}
-	return out
+	return utf8cut.Bytes(text, n)
 }
 
 func cutBytesRight(text string, n int) string {
-	if n <= 0 {
-		return ""
-	}
-	if len(text) <= n {
-		return text
-	}
-	out := text[len(text)-n:]
-	for len(out) > 0 && !utf8.ValidString(out) {
-		out = out[1:]
-	}
-	return out
+	return utf8cut.TailBytes(text, n)
 }
 
 // environmentRemedy is the command this machine ran after a wall, when one is

@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/vshulcz/deja-vu/internal/model"
+	"github.com/vshulcz/deja-vu/internal/ospaths"
 )
 
 // JetBrains AI Assistant keeps its chats in the IDE's config directory, one
@@ -61,7 +62,7 @@ func JetBrainsRoot() string {
 		}
 		return filepath.Join(app, "JetBrains")
 	default:
-		cfg := os.Getenv("XDG_CONFIG_HOME")
+		cfg := ospaths.XDGConfigHome()
 		if cfg == "" {
 			cfg = filepath.Join(Home(), ".config")
 		}

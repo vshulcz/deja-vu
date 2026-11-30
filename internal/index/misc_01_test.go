@@ -186,10 +186,10 @@ func TestFuzzyHelperCapsAndDistanceRules(t *testing.T) {
 	if catalog, err := tokenCatalog(empty); err != nil || len(catalog) != 0 {
 		t.Fatalf("missing catalog=%v err=%v", catalog, err)
 	}
-	if posts, variants, err := fuzzyPostings(empty, []string{"abc"}, nil); err != nil || posts != nil || variants != nil {
+	if posts, variants, err := fuzzyPostings(empty, []string{"abc"}); err != nil || posts != nil || variants != nil {
 		t.Fatalf("short fuzzy query=%v %v err=%v", posts, variants, err)
 	}
-	if posts, variants, err := fuzzyPostings(empty, []string{"abcd"}, nil); err != nil || posts != nil || variants != nil {
+	if posts, variants, err := fuzzyPostings(empty, []string{"abcd"}); err != nil || posts != nil || variants != nil {
 		t.Fatalf("unmatched fuzzy query=%v %v err=%v", posts, variants, err)
 	}
 	bad := filepath.Join(empty, "buckets")

@@ -11,7 +11,8 @@ import (
 	"slices"
 	"sort"
 	"strings"
-	"unicode/utf8"
+
+	"github.com/vshulcz/deja-vu/internal/utf8cut"
 )
 
 // reasonixRootIsStore reports whether a root was pointed straight at a
@@ -333,10 +334,7 @@ func reasonixWorkspaceSlug(abs string) string {
 	}
 	h := fnv.New64a()
 	_, _ = h.Write([]byte(slug))
-	prefix := slug[:255-17]
-	for len(prefix) > 0 && !utf8.ValidString(prefix) {
-		prefix = prefix[:len(prefix)-1]
-	}
+	prefix := utf8cut.Bytes(slug, 255-17)
 	return fmt.Sprintf("%s-%016x", prefix, h.Sum64())
 }
 

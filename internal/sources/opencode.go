@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/vshulcz/deja-vu/internal/model"
+	"github.com/vshulcz/deja-vu/internal/ospaths"
 )
 
 // OpencodeDB mirrors upstream's path logic (core/src/database): the data
@@ -28,7 +29,7 @@ func OpencodeDB() string {
 	}
 	def := filepath.Join(Home(), ".local", "share", "opencode")
 	data := def
-	if xdg := os.Getenv("XDG_DATA_HOME"); xdg != "" {
+	if xdg := ospaths.XDGDataHome(); xdg != "" {
 		data = filepath.Join(xdg, "opencode")
 	}
 	if p := os.Getenv("OPENCODE_DB"); p != "" && p != ":memory:" {

@@ -10,7 +10,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/vshulcz/deja-vu/internal/harnesscolor"
 	"github.com/vshulcz/deja-vu/internal/index"
@@ -19,6 +18,7 @@ import (
 	"github.com/vshulcz/deja-vu/internal/search"
 	"github.com/vshulcz/deja-vu/internal/sources"
 	"github.com/vshulcz/deja-vu/internal/termwidth"
+	"github.com/vshulcz/deja-vu/internal/utf8cut"
 )
 
 // frictionRowBytes is what one row of the list holds.
@@ -423,17 +423,12 @@ func elideFrictionMiddle(l string) string {
 	}
 	tail := (frictionRowBytes - len(ellipsis)) / 2
 	head := frictionRowBytes - len(ellipsis) - tail
-	for head > 0 && !utf8.ValidString(s[:head]) {
-		head--
-	}
-	start := len(s) - tail
-	for start < len(s) && !utf8.ValidString(s[start:]) {
-		start++
-	}
-	if head == 0 || start >= len(s) {
+	headPart := utf8cut.Bytes(s, head)
+	tailPart := utf8cut.TailBytes(s, tail)
+	if headPart == "" || tailPart == "" {
 		return truncatePlanBytes(s, frictionRowBytes)
 	}
-	return strings.TrimSpace(s[:head]) + ellipsis + strings.TrimSpace(s[start:])
+	return strings.TrimSpace(headPart) + ellipsis + strings.TrimSpace(tailPart)
 }
 
 func trimFriction(l string) string {

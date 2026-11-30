@@ -18,6 +18,7 @@ import (
 
 	"github.com/vshulcz/deja-vu/internal/index"
 	"github.com/vshulcz/deja-vu/internal/model"
+	"github.com/vshulcz/deja-vu/internal/ospaths"
 	"github.com/vshulcz/deja-vu/internal/policy"
 	"github.com/vshulcz/deja-vu/internal/search"
 	"github.com/vshulcz/deja-vu/internal/sources"
@@ -1176,7 +1177,7 @@ func freshHomePath(p string) bool {
 	if underHome(a) != a {
 		return true
 	}
-	if xdg := os.Getenv("XDG_CACHE_HOME"); filepath.IsAbs(xdg) && filepath.Clean(a) == filepath.Clean(xdg) {
+	if xdg := ospaths.XDGCacheHome(); xdg != "" && filepath.Clean(a) == filepath.Clean(xdg) {
 		return true
 	}
 	entries, err := os.ReadDir(a)

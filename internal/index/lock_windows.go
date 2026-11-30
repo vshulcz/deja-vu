@@ -185,3 +185,5 @@ func lockDirHeld(dir string) bool {
 	_ = unlockFileEx(h, 0, 1, 0, &ol)
 	return false
 }
+
+func setgidDirGID(string) (int, bool) { return -1, false }

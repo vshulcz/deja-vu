@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+
+	"github.com/vshulcz/deja-vu/internal/ospaths"
 )
 
 // Zed takes deja's server in two shapes under the same id, and only one of them
@@ -28,11 +30,7 @@ func zedExtensionDirs() []string {
 		}
 		return nil
 	default:
-		base := os.Getenv("XDG_DATA_HOME")
-		if base == "" {
-			base = filepath.Join(homeDir(), ".local", "share")
-		}
-		return []string{filepath.Join(base, "zed", "extensions", "installed")}
+		return []string{filepath.Join(ospaths.DataHome(), "zed", "extensions", "installed")}
 	}
 }
 

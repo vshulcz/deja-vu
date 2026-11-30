@@ -13,6 +13,8 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+
+	"github.com/vshulcz/deja-vu/internal/atomicfile"
 )
 
 // A pass that replaces a few sessions wrote the whole store again: on 25,000
@@ -73,7 +75,7 @@ func appendsInPlace(dir, tmp string, old Manifest) bool {
 	}
 	// Before the first byte is appended: a pass killed after it leaves the
 	// mark behind.
-	if writeRawFileAtomic(filepath.Join(dir, appendPendingFile), []byte(strconv.FormatInt(old.RecordsSize, 10))) != nil {
+	if atomicfile.WritePending(filepath.Join(dir, appendPendingFile), []byte(strconv.FormatInt(old.RecordsSize, 10))) != nil {
 		return undo()
 	}
 	return true
@@ -89,23 +91,27 @@ func createLog(p string) (*os.File, error) {
 	return openIndexFileWrite(p, os.O_RDWR|os.O_CREATE|os.O_EXCL)
 }
 
-// undoAppend cuts the log in dir back to what its manifest committed, after a
-// pass that appended to it did not swap its index in.
-func undoAppend(dir string, size int64) {
+func undoAppendErr(dir string, size int64) error {
 	p := filepath.Join(dir, "records.bin")
 	fi, statErr := os.Stat(p)
 	if statErr != nil {
 		if os.IsNotExist(statErr) {
-			_ = os.Remove(filepath.Join(dir, appendPendingFile))
+			return nil
 		}
-		return
+		return statErr
 	}
 	if fi.Size() > size {
-		if truncErr := truncateRecordsFile(p, size); truncErr != nil {
-			return
-		}
+		return truncateRecordsFile(p, size)
 	}
-	_ = os.Remove(filepath.Join(dir, appendPendingFile))
+	return nil
+}
+
+// undoAppend cuts the log in dir back to what its manifest committed, after a
+// pass that appended to it did not swap its index in.
+func undoAppend(dir string, size int64) {
+	if undoAppendErr(dir, size) == nil {
+		_ = os.Remove(filepath.Join(dir, appendPendingFile))
+	}
 }
 
 // recoverAppendedTail undoes what a pass killed while appending left in dir.
@@ -113,16 +119,13 @@ func undoAppend(dir string, size int64) {
 // append, so the bytes past the mark's size are that pass's and nobody's
 // else: any other writer takes the lock first and runs this before it.
 func recoverAppendedTail(dir string) {
-	b, err := os.ReadFile(filepath.Join(dir, appendPendingFile))
-	if err != nil {
-		return
-	}
-	size, err := strconv.ParseInt(strings.TrimSpace(string(b)), 10, 64)
-	if err != nil || size <= 0 {
-		_ = os.Remove(filepath.Join(dir, appendPendingFile))
-		return
-	}
-	undoAppend(dir, size)
+	_ = atomicfile.RecoverPending(filepath.Join(dir, appendPendingFile), func(b []byte) error {
+		size, err := strconv.ParseInt(strings.TrimSpace(string(b)), 10, 64)
+		if err != nil || size <= 0 {
+			return nil //nolint:nilerr // malformed or non-positive pending marker has nothing to truncate
+		}
+		return undoAppendErr(dir, size)
+	})
 }
 
 // mergeDead joins two ascending offset lists that share none.

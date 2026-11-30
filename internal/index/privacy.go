@@ -206,37 +206,26 @@ func readTombstoneFile(path string) map[string]bool {
 	return out
 }
 
-func writeTombstones(set map[string]bool) error {
-	if err := os.MkdirAll(privacyDir(), 0o700); err != nil {
+func writeTombstoneFile(path string, keys []string) error {
+	if err := atomicfile.MkdirSharedAll(filepath.Dir(path)); err != nil {
 		return err
 	}
+	var buf bytes.Buffer
+	for _, key := range keys {
+		fmt.Fprintln(&buf, key)
+	}
+	// Tombstones are privacy policy, not cache: a crash mid-write must never
+	// truncate the set and let a later rebuild resurrect forgotten sessions.
+	return atomicfile.WriteSync(path, buf.Bytes(), 0o600)
+}
+
+func writeTombstones(set map[string]bool) error {
 	keys := make([]string, 0, len(set))
 	for key := range set {
 		keys = append(keys, key)
 	}
 	sort.Strings(keys)
-	// Tombstones are privacy policy, not cache: a crash mid-write must never
-	// truncate the set and let a later rebuild resurrect forgotten sessions.
-	// Write a sibling temp file, fsync, then rename over the live one.
-	tmp := tombstonePath() + ".tmp"
-	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
-	if err != nil {
-		return err
-	}
-	for _, key := range keys {
-		if _, err := fmt.Fprintln(f, key); err != nil {
-			_ = f.Close()
-			return err
-		}
-	}
-	if err := f.Sync(); err != nil {
-		_ = f.Close()
-		return err
-	}
-	if err := f.Close(); err != nil {
-		return err
-	}
-	if err := os.Rename(tmp, tombstonePath()); err != nil {
+	if err := writeTombstoneFile(tombstonePath(), keys); err != nil {
 		return err
 	}
 	// The mirror is best effort: an index directory that cannot be written
@@ -293,29 +282,7 @@ func writeTombstoneMirror(keys []string) error {
 }
 
 func writeTombstoneMirrorAt(dir string, keys []string) error {
-	path := tombstoneMirrorPath(dir)
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return err
-	}
-	tmp := path + ".tmp"
-	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
-	if err != nil {
-		return err
-	}
-	for _, key := range keys {
-		if _, err := fmt.Fprintln(f, key); err != nil {
-			_ = f.Close()
-			return err
-		}
-	}
-	if err := f.Sync(); err != nil {
-		_ = f.Close()
-		return err
-	}
-	if err := f.Close(); err != nil {
-		return err
-	}
-	return os.Rename(tmp, path)
+	return writeTombstoneFile(tombstoneMirrorPath(dir), keys)
 }
 
 func filterTombstoned(ss []model.Session) []model.Session {

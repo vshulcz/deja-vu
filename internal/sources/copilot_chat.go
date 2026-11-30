@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/vshulcz/deja-vu/internal/model"
+	"github.com/vshulcz/deja-vu/internal/ospaths"
 )
 
 // VS Code Copilot Chat keeps one session per file under the editor's User
@@ -53,7 +54,7 @@ func CopilotChatRoots() []string {
 			bases = append(bases, filepath.Join(app, host, "User"))
 		}
 	default:
-		cfg := os.Getenv("XDG_CONFIG_HOME")
+		cfg := ospaths.XDGConfigHome()
 		if cfg == "" {
 			cfg = filepath.Join(Home(), ".config")
 		}

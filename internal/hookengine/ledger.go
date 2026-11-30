@@ -333,13 +333,18 @@ func (l *Ledger) Lock() (tx *SeenTx, release func(), contended bool) {
 	advRelease, ok, busy := atomicfile.TakeAdvisoryLock(l.lockPath, false)
 	if !ok && busy {
 		inProcContended = true
-		advRelease, _, _ = atomicfile.TakeAdvisoryLock(l.lockPath, true)
+		for attempt := 0; attempt < 12 && !ok && busy; attempt++ {
+			time.Sleep(2 * time.Millisecond)
+			advRelease, ok, busy = atomicfile.TakeAdvisoryLock(l.lockPath, false)
+		}
 	}
 	var once sync.Once
 	tx = &SeenTx{ledger: l}
 	release = func() {
 		once.Do(func() {
-			advRelease()
+			if advRelease != nil {
+				advRelease()
+			}
 			mu.Unlock()
 		})
 	}

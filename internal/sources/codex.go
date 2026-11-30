@@ -417,6 +417,9 @@ func parseCodexRolloutPath(path string, offset int64, id, project, harness strin
 				head = cwd
 			}
 		}
+		if tc := codexLastTurnContextBefore(path, offset); tc != nil {
+			codexTurnContext(&s, tc, seedProvider)
+		}
 		seedLastTokens = codexLastTokenTotalBefore(path, offset)
 	}
 	// An append is parsed from an offset, so the head above already settled the
@@ -1737,4 +1740,33 @@ func codexLastTokenTotalBefore(path string, offset int64) int64 {
 		}
 	}
 	return 0
+}
+
+// codexLastTurnContextBefore returns the payload of the last turn_context
+// record before offset so an incremental tail read inherits model and mode.
+func codexLastTurnContextBefore(path string, offset int64) map[string]any {
+	var found map[string]any
+	eachLineBefore(path, offset, func(raw []byte) bool {
+		if !bytes.Contains(raw, []byte("turn_context")) {
+			return true
+		}
+		m, ok, _ := decodeJSONObjectLine(raw)
+		if !ok || str(m["type"]) != "turn_context" {
+			return true
+		}
+		payload, _ := m["payload"].(map[string]any)
+		if payload == nil {
+			return true
+		}
+		if str(payload["model"]) != "" {
+			found = payload
+			return false
+		}
+		if cm, _ := payload["collaboration_mode"].(map[string]any); cm != nil {
+			found = payload
+			return false
+		}
+		return true
+	})
+	return found
 }

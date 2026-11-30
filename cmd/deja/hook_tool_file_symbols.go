@@ -549,23 +549,23 @@ func collectCallerCandidates(scanRoot, pkgDir, cleanTarget, ext string) []string
 		}
 	}
 	if scanRoot != "" && len(candidates) < 150 {
-		_ = filepath.WalkDir(scanRoot, func(p string, d os.DirEntry, err error) error {
-			if err != nil {
-				return nil //nolint:nilerr // best-effort caller scan skips unreadable entries
-			}
-			if d.IsDir() {
-				name := d.Name()
-				if p != scanRoot && (strings.HasPrefix(name, ".") || name == "vendor" || name == "node_modules" || name == "dist" || name == "build" || name == "testdata") {
-					return filepath.SkipDir
-				}
-				return nil
-			}
+		root := safeScanRoot(scanRoot)
+		cleanScan := filepath.Clean(scanRoot)
+		for _, slash := range cachedRepoFiles(root) {
 			if len(candidates) >= 150 {
-				return filepath.SkipAll
+				break
+			}
+			if hasPathSegment(slash, "testdata") {
+				continue
+			}
+			p := filepath.Join(root, filepath.FromSlash(slash))
+			if root != cleanScan {
+				if r, err := filepath.Rel(cleanScan, p); err != nil || strings.HasPrefix(r, "..") {
+					continue
+				}
 			}
 			addCand(p)
-			return nil
-		})
+		}
 	}
 	return candidates
 }
@@ -625,38 +625,31 @@ func findSymbolDeclarationInRepo(cwd, sym string) (string, int, string) {
 		maxFile = 256 << 10
 	}
 	var files []string
-	_ = filepath.WalkDir(scanRoot, func(p string, d os.DirEntry, err error) error {
-		if err != nil {
-			return nil //nolint:nilerr // skip unreadable paths during symbol lookup
-		}
-		if d.IsDir() {
-			name := d.Name()
-			if p != scanRoot && (isSkippedScanDir(name) || name == "testdata") {
-				return filepath.SkipDir
-			}
-			return nil
-		}
+	for _, slash := range cachedRepoFiles(scanRoot) {
 		if len(files) >= 2000 {
-			return filepath.SkipAll
+			break
 		}
-		base := strings.ToLower(d.Name())
+		if hasPathSegment(slash, "testdata") {
+			continue
+		}
+		base := strings.ToLower(filepath.Base(slash))
 		if strings.HasSuffix(base, "_test.go") || strings.Contains(base, ".test.") || strings.Contains(base, ".spec.") {
-			return nil
+			continue
 		}
 		switch strings.ToLower(filepath.Ext(base)) {
 		case ".go", ".py", ".ts", ".tsx", ".js", ".jsx", ".rs":
+			p := filepath.Join(scanRoot, filepath.FromSlash(slash))
 			if len(alreadyIndexed) > 0 {
-				if r, err := filepath.Rel(cwd, p); err == nil && !strings.HasPrefix(r, "..") && alreadyIndexed[filepath.ToSlash(r)] {
-					return nil
+				if alreadyIndexed[slash] {
+					continue
 				}
-				if r, err := filepath.Rel(scanRoot, p); err == nil && !strings.HasPrefix(r, "..") && alreadyIndexed[filepath.ToSlash(r)] {
-					return nil
+				if r, err := filepath.Rel(cwd, p); err == nil && !strings.HasPrefix(r, "..") && alreadyIndexed[filepath.ToSlash(r)] {
+					continue
 				}
 			}
 			files = append(files, p)
 		}
-		return nil
-	})
+	}
 	const (
 		directMaxBytes int64 = 16 << 20
 		directBudget         = 500 * time.Millisecond

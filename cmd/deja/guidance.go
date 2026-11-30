@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/vshulcz/deja-vu/internal/ospaths"
 	"github.com/vshulcz/deja-vu/internal/sources"
 )
 
@@ -191,10 +192,7 @@ func guidancePath(harness string) string {
 }
 
 func opencodeConfigHome() string {
-	if xdg := os.Getenv("XDG_CONFIG_HOME"); xdg != "" {
-		return xdg
-	}
-	return filepath.Join(homeDir(), ".config")
+	return ospaths.ConfigHome()
 }
 
 // skillFile wraps a body in the SKILL.md frontmatter every harness expects.

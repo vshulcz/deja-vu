@@ -13,8 +13,8 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unicode/utf8"
 
+	"github.com/vshulcz/deja-vu/internal/app"
 	"github.com/vshulcz/deja-vu/internal/embed"
 	"github.com/vshulcz/deja-vu/internal/index"
 	"github.com/vshulcz/deja-vu/internal/jsonout"
@@ -23,6 +23,7 @@ import (
 	"github.com/vshulcz/deja-vu/internal/policy"
 	"github.com/vshulcz/deja-vu/internal/sources"
 	"github.com/vshulcz/deja-vu/internal/userconfig"
+	"github.com/vshulcz/deja-vu/internal/utf8cut"
 	"github.com/vshulcz/deja-vu/internal/vault"
 )
 
@@ -1182,7 +1183,12 @@ func inspectDoctorIndex(dir string, storeMods []time.Time) doctorIndexReport {
 }
 
 func sharedIndexClientReady(dir string, idx doctorIndexReport) bool {
-	return index.SharedGroup(dir) && index.Manual() && idx.State == "ok"
+	return app.ResolveRolePolicy(app.RoleInput{
+		SharedGroup: index.SharedGroup(dir),
+		Manual:      index.Manual(),
+		HasManifest: idx.State != "missing",
+		IndexState:  idx.State,
+	}).ReadyClient()
 }
 
 // collectDoctorAutoRecall reads the same files and asks the same questions as
@@ -1359,11 +1365,7 @@ func boundedStoreError(msg string) string {
 		msg = strings.TrimSpace(msg[:i])
 	}
 	if len(msg) > storeErrorMax {
-		cut := storeErrorMax
-		for cut > 0 && !utf8.ValidString(msg[:cut]) {
-			cut--
-		}
-		msg = strings.TrimSpace(msg[:cut]) + "…"
+		msg = strings.TrimSpace(utf8cut.Bytes(msg, storeErrorMax)) + "…"
 	}
 	return msg
 }

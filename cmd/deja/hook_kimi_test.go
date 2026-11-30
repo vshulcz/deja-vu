@@ -1,7 +1,9 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -462,18 +464,51 @@ func TestKimiVersionDiscoveryAndHelpers(t *testing.T) {
 		t.Fatal("kimiSupportsHookOutputs() = false with 2.9.2 package.json near bin, want true")
 	}
 
-	cliOKDir := filepath.Join(t.TempDir(), "a", "b", "c", "d", "e", "cli-ok")
-	writeFakeKimi(t, cliOKDir, "#!/bin/sh\necho \"kimi, version 2.10.0\"\n", "@echo kimi, version 2.10.0\r\n")
-	t.Setenv("PATH", cliOKDir)
+	origRun := runKimiVersion
+	t.Cleanup(func() { runKimiVersion = origRun })
+
+	cliDir := filepath.Join(t.TempDir(), "a", "b", "c", "d", "e", "cli")
+	fakeBin := writeFakeKimi(t, cliDir, "#!/bin/sh\necho \"kimi, version 2.10.0\"\n", "@echo kimi, version 2.10.0\r\n")
+	t.Setenv("PATH", cliDir)
+
+	var seenTimeout bool
+	runKimiVersion = func(ctx context.Context, gotBin string) ([]byte, error) {
+		_, seenTimeout = ctx.Deadline()
+		if gotBin != fakeBin {
+			return nil, errors.New("unexpected bin: " + gotBin)
+		}
+		return []byte("kimi, version 2.10.0\n"), nil
+	}
 	if !kimiSupportsHookOutputs() {
 		t.Fatal("kimiSupportsHookOutputs() = false with kimi --version 2.10.0, want true")
 	}
+	if !seenTimeout {
+		t.Fatal("runKimiVersion did not receive a deadline context")
+	}
 
-	cliFailDir := filepath.Join(t.TempDir(), "a", "b", "c", "d", "e", "cli-fail")
-	writeFakeKimi(t, cliFailDir, "#!/bin/sh\nexit 1\n", "@exit /b 1\r\n")
-	t.Setenv("PATH", cliFailDir)
+	runKimiVersion = func(context.Context, string) ([]byte, error) {
+		return nil, errors.New("exit status 1")
+	}
 	if kimiSupportsHookOutputs() {
 		t.Fatal("kimiSupportsHookOutputs() = true when kimi --version fails, want false")
+	}
+
+	runKimiVersion = func(context.Context, string) ([]byte, error) {
+		return nil, context.DeadlineExceeded
+	}
+	if kimiSupportsHookOutputs() {
+		t.Fatal("kimiSupportsHookOutputs() = true when kimi --version times out, want false")
+	}
+
+	// Smoke-check the default subprocess wrapper under a generous CI-safe timeout.
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	out, err := origRun(ctx, fakeBin)
+	if err != nil {
+		t.Fatalf("origRun(%q) err = %v", fakeBin, err)
+	}
+	if !kimiSemverAtLeast29(string(out)) {
+		t.Fatalf("origRun(%q) output = %q, want >= 2.9.0", fakeBin, string(out))
 	}
 
 	dir, _ := seedKimiHookWorkspace(t)

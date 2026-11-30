@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/vshulcz/deja-vu/internal/model"
+	"github.com/vshulcz/deja-vu/internal/ospaths"
 )
 
 // Crush (charmbracelet/crush) keeps one SQLite store per project rather than
@@ -40,7 +41,7 @@ func CrushDataHome() string {
 	if p := os.Getenv("DEJA_CRUSH_ROOT"); p != "" {
 		return p
 	}
-	if xdg := os.Getenv("XDG_DATA_HOME"); xdg != "" {
+	if xdg := ospaths.XDGDataHome(); xdg != "" {
 		return filepath.Join(xdg, "crush")
 	}
 	return filepath.Join(Home(), ".local", "share", "crush")

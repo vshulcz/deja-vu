@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/vshulcz/deja-vu/internal/app"
 	"github.com/vshulcz/deja-vu/internal/digest"
 	"github.com/vshulcz/deja-vu/internal/index"
 	"github.com/vshulcz/deja-vu/internal/model"
@@ -137,7 +138,7 @@ func runInstall(dir string, args []string, uninstall bool) error {
 	// reads recall on the way to write its block, and that read started a
 	// detached build: install then waited on it, built nothing and printed
 	// "index: built (0 sessions, 0 messages)" over a full store (#4268).
-	installBuildsIndex = !uninstall && !noIndex
+	installBuildsIndex = !uninstall && !noIndex && !index.Manual()
 	defer func() { installBuildsIndex = false }()
 	for _, t := range targets {
 		ir.target(t)
@@ -265,9 +266,14 @@ func installBuiltLine(dir string) string {
 var installBuildsIndex bool
 
 func installIndexWarmup(dir string, mcp, hooks, guidance int, summary bool) {
+	pol := app.ResolveRolePolicy(app.RoleInput{
+		SharedGroup: index.SharedGroup(dir),
+		Manual:      index.Manual(),
+		HasManifest: index.HasManifest(dir),
+	})
 	built := false
 	detected := 0
-	if !index.HasManifest(dir) {
+	if pol.AutoBuildOnInstall() {
 		for _, check := range doctorStoreChecks() {
 			store, _ := inspectDoctorStore(check)
 			if store.Files > 0 {
@@ -293,7 +299,7 @@ func installIndexWarmup(dir string, mcp, hooks, guidance int, summary bool) {
 		fmt.Fprint(os.Stderr, installBuiltLine(dir))
 	} else if !index.HasManifest(dir) && detected > 0 {
 		fmt.Fprintln(os.Stderr, "next: run `deja index` to finish building memory")
-	} else if n := deniedStoreCount(); !index.HasManifest(dir) && n > 0 {
+	} else if n := deniedStoreCount(); !pol.SuppressStoreDenied() && !index.HasManifest(dir) && n > 0 {
 		// "no agent history detected" is a claim about the machine, and the
 		// install said it over a store deja is not allowed to open — the very
 		// first step told the newcomer they had nothing, and only doctor, three
@@ -502,9 +508,14 @@ func installIndexHint(dir string) string {
 		return "no agent history found on this machine; checked " + strings.Join(paths, ", ")
 	}
 	if detected == 0 {
+		pol := app.ResolveRolePolicy(app.RoleInput{
+			SharedGroup: index.SharedGroup(dir),
+			Manual:      index.Manual(),
+			HasManifest: index.HasManifest(dir),
+		})
 		// Every store deja found is one it cannot open: "index 0 agent stores"
 		// is a zero with an instruction that would change nothing.
-		if n := deniedStoreCount(); n > 0 {
+		if n := deniedStoreCount(); !pol.SuppressStoreDenied() && n > 0 {
 			return fmt.Sprintf("%d agent store%s could not be read (permission denied) — `deja doctor` names %s", n, pluralS(n), pluralWhich(n))
 		}
 	}

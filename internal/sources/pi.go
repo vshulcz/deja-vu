@@ -1,6 +1,7 @@
 package sources
 
 import (
+	"bytes"
 	"encoding/json"
 	"math"
 	"path/filepath"
@@ -68,8 +69,63 @@ func parsePiFileFromOffset(path string, offset int64) ([]model.Session, error) {
 // header's cwd to the project key when present.
 func parsePiShaped(path string, offset int64, harness, project string, useHeaderCwd bool) ([]model.Session, error) { //nolint:unparam // every pi-shaped harness takes the header cwd today; parsePiShapedScan keeps the switch
 	return parsePiShapedScan(path, harness, project, useHeaderCwd, func(fn func(map[string]any)) error {
-		return scanJSONLWithHeaderFromOffsetFunc(path, offset, headerLookahead, isPiHeader, fn)
+		if offset <= 0 {
+			return scanJSONLWithHeaderFromOffsetFunc(path, 0, headerLookahead, isPiHeader, fn)
+		}
+		seededModel := false
+		seedModel := func() {
+			if seededModel {
+				return
+			}
+			seededModel = true
+			if ev := piLastModelEventBefore(path, offset); ev != nil {
+				fn(ev)
+			}
+		}
+		return scanJSONLWithHeaderFromOffsetFunc(path, offset, headerLookahead, isPiHeader, func(m map[string]any) {
+			if isPiHeader(m) {
+				fn(m)
+				seedModel()
+				return
+			}
+			seedModel()
+			fn(m)
+		})
 	})
+}
+
+func piLastModelEventBefore(path string, offset int64) map[string]any {
+	var found map[string]any
+	eachLineBefore(path, offset, func(line []byte) bool {
+		if !bytes.Contains(line, []byte(`"model`)) {
+			return true
+		}
+		m, ok, _ := decodeJSONObjectLine(line)
+		if !ok {
+			return true
+		}
+		switch str(m["type"]) {
+		case "model_change":
+			if str(m["modelId"]) != "" || str(m["model"]) != "" {
+				found = m
+				return false
+			}
+		case "message":
+			if msg, ok := m["message"].(map[string]any); ok && str(msg["role"]) == "assistant" {
+				if id := str(msg["model"]); id != "" {
+					found = map[string]any{
+						"type":      "model_change",
+						"timestamp": m["timestamp"],
+						"provider":  msg["provider"],
+						"modelId":   id,
+					}
+					return false
+				}
+			}
+		}
+		return true
+	})
+	return found
 }
 
 // parsePiShapedScan is parsePiShaped with the lines supplied by scan, for a

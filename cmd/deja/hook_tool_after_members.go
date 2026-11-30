@@ -236,41 +236,20 @@ func collectTypeMembersInRepo(cwd, typeName string, isModule bool) (defRel strin
 		return "", 0, nil
 	}
 	modPath := strings.ReplaceAll(typeName, ".", "/")
-	filesScanned := 0
 	var paths []string
-	_ = filepath.WalkDir(scanRoot, func(p string, d os.DirEntry, walkErr error) error {
-		if walkErr != nil {
-			return nil //nolint:nilerr // skip unreadable paths during symbol lookup
+	for _, rel := range cachedRepoFiles(scanRoot) {
+		if len(paths) >= 300 {
+			break
 		}
-		if d.IsDir() {
-			name := d.Name()
-			if p != scanRoot && (strings.HasPrefix(name, ".") || isSkippedScanDir(name) || name == "__pycache__" || name == ".venv" || name == "target") {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if filesScanned >= 300 {
-			return filepath.SkipAll
-		}
-		ext := strings.ToLower(filepath.Ext(d.Name()))
-		if !isCodeExtForSymbolScan(ext) {
-			return nil
-		}
-		rel, rErr := filepath.Rel(scanRoot, p)
-		if rErr != nil || strings.HasPrefix(rel, "..") {
-			return nil //nolint:nilerr // ignore paths outside scanRoot
-		}
-		rel = filepath.ToSlash(rel)
-		if isTestFilePath(rel) {
-			return nil
+		ext := strings.ToLower(filepath.Ext(rel))
+		if !isCodeExtForSymbolScan(ext) || isTestFilePath(rel) {
+			continue
 		}
 		if isModule && ext != ".py" {
-			return nil
+			continue
 		}
-		filesScanned++
 		paths = append(paths, rel)
-		return nil
-	})
+	}
 	for _, rel := range paths {
 		ext := strings.ToLower(filepath.Ext(rel))
 		if isModule && !matchesPythonModuleRel(rel, modPath) {
@@ -735,34 +714,15 @@ func nearMissSymbolSignatureLine(cwd, missingSym, modHint string) string {
 		return ""
 	}
 	var paths []string
-	_ = filepath.WalkDir(scanRoot, func(p string, d os.DirEntry, walkErr error) error {
-		if walkErr != nil {
-			return nil //nolint:nilerr // skip unreadable paths during near-miss lookup
-		}
-		if d.IsDir() {
-			name := d.Name()
-			if p != scanRoot && (strings.HasPrefix(name, ".") || isSkippedScanDir(name) || name == "__pycache__" || name == ".venv" || name == "target") {
-				return filepath.SkipDir
-			}
-			return nil
-		}
+	for _, rel := range cachedRepoFiles(scanRoot) {
 		if len(paths) >= 300 {
-			return filepath.SkipAll
+			break
 		}
-		if !isCodeExtForSymbolScan(strings.ToLower(filepath.Ext(d.Name()))) {
-			return nil
-		}
-		rel, rErr := filepath.Rel(scanRoot, p)
-		if rErr != nil || strings.HasPrefix(rel, "..") {
-			return nil //nolint:nilerr // ignore paths outside scanRoot
-		}
-		rel = filepath.ToSlash(rel)
-		if isTestFilePath(rel) {
-			return nil
+		if !isCodeExtForSymbolScan(strings.ToLower(filepath.Ext(rel))) || isTestFilePath(rel) {
+			continue
 		}
 		paths = append(paths, rel)
-		return nil
-	})
+	}
 	var best repoMemberDecl
 	bestScore := 1 << 20
 	for _, rel := range paths {

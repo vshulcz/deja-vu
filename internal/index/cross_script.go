@@ -75,7 +75,7 @@ func bridgedRetry(dir string, m Manifest, projects, terms []string, n int, skip 
 		if idfOf[t] < dejaVuStrongIDFFloor || len(neighbours[t]) == 0 {
 			continue
 		}
-		tPosts, terr := postingsFor(dir, "t"+t)
+		tPosts, terr := postingsForDead(dir, "t"+t, m.DeadRecords)
 		if terr != nil || len(tPosts) == 0 {
 			continue
 		}
@@ -93,7 +93,7 @@ func bridgedRetry(dir string, m Manifest, projects, terms []string, n int, skip 
 			if have[cand] || query.IsStopWord(cand) {
 				continue
 			}
-			cPosts, cerr := postingsFor(dir, "t"+cand)
+			cPosts, cerr := postingsForDead(dir, "t"+cand, m.DeadRecords)
 			if cerr != nil || len(cPosts) == 0 {
 				continue
 			}
@@ -123,7 +123,7 @@ func bridgedRetry(dir string, m Manifest, projects, terms []string, n int, skip 
 			if have[cand] {
 				continue
 			}
-			cPosts, cerr := postingsFor(dir, "t"+cjkfold.String(cand))
+			cPosts, cerr := postingsForDead(dir, "t"+cjkfold.String(cand), m.DeadRecords)
 			if cerr != nil || len(cPosts) == 0 {
 				continue
 			}
@@ -194,7 +194,7 @@ func shouldBlockSameScriptBridge(dir string, m Manifest, terms []string, idfOf m
 		if !hasASCIILetterOrDigit(t) || len(t) < 3 || idfOf[t] > 0 || !search.HasIdentifierTerm([]string{t}) {
 			continue
 		}
-		tPosts, err := postingsFor(dir, "t"+t)
+		tPosts, err := postingsForDead(dir, "t"+t, m.DeadRecords)
 		if err != nil || len(tPosts) == 0 {
 			continue
 		}

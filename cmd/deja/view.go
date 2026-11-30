@@ -12,7 +12,6 @@ import (
 	"sort"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/vshulcz/deja-vu/internal/digest"
 	"github.com/vshulcz/deja-vu/internal/harnesscolor"
@@ -26,6 +25,7 @@ import (
 	"github.com/vshulcz/deja-vu/internal/sources"
 	"github.com/vshulcz/deja-vu/internal/stats"
 	"github.com/vshulcz/deja-vu/internal/usage"
+	"github.com/vshulcz/deja-vu/internal/utf8cut"
 )
 
 // viewTranscripts caps how many recent sessions embed message previews; the
@@ -392,11 +392,7 @@ func clipForPage(s string) string {
 	if len(s) <= viewPreviewBytes {
 		return s
 	}
-	cut := viewPreviewBytes
-	for cut > 0 && !utf8.RuneStart(s[cut]) {
-		cut--
-	}
-	return s[:cut] + "…"
+	return utf8cut.Bytes(s, viewPreviewBytes) + "…"
 }
 
 func openInBrowser(path string) {

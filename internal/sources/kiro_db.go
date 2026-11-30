@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/vshulcz/deja-vu/internal/model"
+	"github.com/vshulcz/deja-vu/internal/ospaths"
 )
 
 // `kiro-cli chat --no-interactive` writes nothing under ~/.kiro/sessions: the
@@ -38,7 +39,7 @@ func kiroDataDir() string {
 		}
 		return filepath.Join(app, "kiro-cli")
 	}
-	data := os.Getenv("XDG_DATA_HOME")
+	data := ospaths.XDGDataHome()
 	if data == "" {
 		data = filepath.Join(Home(), ".local", "share")
 	}

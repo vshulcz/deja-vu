@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/vshulcz/deja-vu/internal/ospaths"
 	"github.com/vshulcz/deja-vu/internal/sources"
 )
 
@@ -21,12 +22,7 @@ import (
 // it. The MCPB bundle this project already publishes is the other path and
 // needs nothing new.
 func cherryStudioImportPath() string {
-	base := os.Getenv("XDG_CONFIG_HOME")
-	if base == "" {
-		h, _ := os.UserHomeDir()
-		base = filepath.Join(h, ".config")
-	}
-	return filepath.Join(base, "deja", "cherrystudio-mcp.json")
+	return filepath.Join(ospaths.ConfigHome(), "deja", "cherrystudio-mcp.json")
 }
 
 const cherryStudioImportNote = "import it in Cherry Studio: Settings → MCP → Import from JSON " +

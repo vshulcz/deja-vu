@@ -7,7 +7,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/vshulcz/deja-vu/internal/digest"
 	"github.com/vshulcz/deja-vu/internal/index"
@@ -15,6 +14,7 @@ import (
 	"github.com/vshulcz/deja-vu/internal/policy"
 	"github.com/vshulcz/deja-vu/internal/query"
 	"github.com/vshulcz/deja-vu/internal/search"
+	"github.com/vshulcz/deja-vu/internal/utf8cut"
 )
 
 // decorateRecallHits puts every line in its author's words, and the person's
@@ -668,16 +668,7 @@ func markCut(s string) string {
 }
 
 func trimUTF8(s string, budget int) string {
-	if budget <= 0 {
-		return ""
-	}
-	if len(s) <= budget {
-		return s
-	}
-	for budget > 0 && !utf8.RuneStart(s[budget]) {
-		budget--
-	}
-	return s[:budget]
+	return utf8cut.Bytes(s, budget)
 }
 
 // recallRank runs one recall search and turns its sessions into ranked hits.

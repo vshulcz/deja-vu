@@ -126,7 +126,7 @@ func KimchiSubagentFile(p string) bool {
 		Type       string `json:"type"`
 		CustomType string `json:"customType"`
 	}
-	if json.Unmarshal(next, &m) != nil {
+	if json.Unmarshal(trimJSONSpace(next), &m) != nil {
 		return false
 	}
 	return m.Type == "custom" && m.CustomType == "kimchi:subagent-session"

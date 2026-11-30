@@ -13,6 +13,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/vshulcz/deja-vu/internal/atomicfile"
 )
 
 type memKeyring struct {
@@ -733,14 +735,15 @@ func TestVaultOSKeyringCommandsAndEdgeCases(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(idxBlocked, "a.bin"), []byte("secret"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	// Make ArchivePath(idxBlocked)+".tmp" a directory so os.OpenFile fails inside SealTree.
-	if err := os.MkdirAll(ArchivePath(idxBlocked)+".tmp", 0o700); err != nil {
+	// Make sealPendingPath(idxBlocked) a directory so WritePending fails after Stage and aborts the staged temp.
+	pendingBlock := sealPendingPath(idxBlocked)
+	if err := os.MkdirAll(pendingBlock, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	if err := SealTree(idxBlocked, dek); err == nil {
-		t.Fatal("expected SealTree OpenFile error when .tmp is directory")
+		t.Fatal("expected SealTree error when .wiping pending marker is a directory")
 	}
-	_ = os.RemoveAll(ArchivePath(idxBlocked) + ".tmp")
+	_ = os.RemoveAll(pendingBlock)
 	// Make ArchivePath(idxBlocked) a directory so os.Rename fails inside SealTree.
 	if err := os.MkdirAll(ArchivePath(idxBlocked), 0o700); err != nil {
 		t.Fatal(err)
@@ -1291,14 +1294,20 @@ func TestVaultBranchErrorsAndLimits(t *testing.T) {
 	if _, err := openAEAD([]byte("short"), nil, make([]byte, 32)); err == nil {
 		t.Fatal("expected openAEAD error with invalid key length")
 	}
-	tmpBlock := ArchivePath(idx2) + ".tmp"
-	if err := os.MkdirAll(tmpBlock, 0o700); err != nil {
-		t.Fatal(err)
+	if err := SealTree(idx2, []byte("short")); err == nil {
+		t.Fatal("expected SealTree Stage error with invalid key length")
 	}
+	restorePublish := atomicfile.SetPublishHookForTest(func(oldpath, newpath string, realRename func(string, string) error) error {
+		if newpath == ArchivePath(idx2) {
+			return errors.New("publish refused")
+		}
+		return realRename(oldpath, newpath)
+	})
 	if err := SealTree(idx2, dek2); err == nil {
-		t.Fatal("expected SealTree OpenFile error when .tmp is a directory")
+		restorePublish()
+		t.Fatal("expected SealTree Publish error when archive rename is refused")
 	}
-	_ = os.Remove(tmpBlock)
+	restorePublish()
 	blockFile := filepath.Join(filepath.Dir(idx2), "blocker")
 	if err := os.WriteFile(blockFile, []byte("x"), 0o600); err != nil {
 		t.Fatal(err)

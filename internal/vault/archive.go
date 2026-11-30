@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/vshulcz/deja-vu/internal/atomicfile"
+	"github.com/vshulcz/deja-vu/internal/ospaths"
 )
 
 const (
@@ -229,7 +230,7 @@ func SealTree(indexDir string, dek []byte) error {
 	base := strings.TrimSuffix(indexDir, string(filepath.Separator))
 	archPath := ArchivePath(base)
 	pendingPath := sealPendingPath(base)
-	if mkErr := os.MkdirAll(filepath.Dir(archPath), 0o700); mkErr != nil {
+	if mkErr := atomicfile.MkdirSharedAll(filepath.Dir(archPath)); mkErr != nil {
 		return mkErr
 	}
 	if !hasPlaintextStore(base) {
@@ -245,53 +246,54 @@ func SealTree(indexDir string, dek []byte) error {
 			return fmt.Errorf("vault: existing archive corrupt after interrupted cleanup: %w", verifyErr)
 		}
 	}
-	tmpPath := archPath + ".tmp"
-	f, err := os.OpenFile(tmpPath, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
+	staged, err := atomicfile.Stage(archPath, 0o600, true, func(w io.Writer) error {
+		cw, err := newChunkWriter(w, dek)
+		if err != nil {
+			return err
+		}
+		tw := tar.NewWriter(cw)
+		if err := writeTreeToTar(tw, base); err != nil {
+			_ = tw.Close()
+			return err
+		}
+		if err := tw.Close(); err != nil {
+			return err
+		}
+		return cw.Close()
+	})
 	if err != nil {
 		return err
 	}
-	cw, err := newChunkWriter(f, dek)
-	if err != nil {
-		_ = f.Close()
-		_ = os.Remove(tmpPath)
-		return err
-	}
-	tw := tar.NewWriter(cw)
-	if err := writeTreeToTar(tw, base); err != nil {
-		_ = tw.Close()
-		_ = f.Close()
-		_ = os.Remove(tmpPath)
-		return err
-	}
-	if err := tw.Close(); err != nil {
-		_ = f.Close()
-		_ = os.Remove(tmpPath)
-		return err
-	}
-	if err := cw.Close(); err != nil {
-		_ = f.Close()
-		_ = os.Remove(tmpPath)
-		return err
-	}
-	if err := f.Sync(); err != nil {
-		_ = f.Close()
-		_ = os.Remove(tmpPath)
-		return err
-	}
-	if err := f.Close(); err != nil {
-		_ = os.Remove(tmpPath)
-		return err
-	}
-	if writeErr := atomicfile.Write(pendingPath, []byte("1\n"), 0o600); writeErr != nil {
-		_ = os.Remove(tmpPath)
+	if writeErr := atomicfile.WritePending(pendingPath, []byte("1\n")); writeErr != nil {
+		staged.Abort()
 		return writeErr
 	}
-	if renErr := os.Rename(tmpPath, archPath); renErr != nil {
-		_ = os.Remove(tmpPath)
+	if renErr := staged.Commit(); renErr != nil {
+		staged.Abort()
 		_ = os.Remove(pendingPath)
 		return renErr
 	}
 	return finishWipePlaintextStore(base, pendingPath)
+}
+
+func mkdirAllInRoot(root *os.Root, rel string, shared bool) error {
+	clean := filepath.Clean(rel)
+	if clean == "." || clean == "" {
+		return nil
+	}
+	mode := os.FileMode(0o700)
+	if shared {
+		mode = 0o770
+	}
+	if err := root.MkdirAll(clean, mode); err != nil {
+		return err
+	}
+	if shared {
+		for cur := clean; cur != "." && cur != string(filepath.Separator); cur = filepath.Dir(cur) {
+			_ = root.Chmod(cur, mode)
+		}
+	}
+	return nil
 }
 
 // OpenTree decrypts ArchivePath(indexDir) into indexDir + sibling sidecars.
@@ -301,6 +303,7 @@ func OpenTree(indexDir string, dek []byte) error {
 	if _, statErr := os.Stat(archPath); statErr != nil {
 		return statErr
 	}
+	shared := atomicfile.SharedGroup(base)
 	stage, err := os.MkdirTemp(filepath.Dir(base), ".vault-unpack-*")
 	if err != nil {
 		return err
@@ -313,23 +316,30 @@ func OpenTree(indexDir string, dek []byte) error {
 	}
 	defer func() { _ = stageRoot.Close() }()
 
+	fileMode := os.FileMode(0o600)
+	if shared {
+		fileMode = 0o660
+	}
 	walkErr := walkArchive(archPath, dek,
 		func(rel string) error {
-			return stageRoot.MkdirAll(rel, 0o700)
+			return mkdirAllInRoot(stageRoot, rel, shared)
 		},
 		func(rel string, size int64, r io.Reader) error {
 			if parent := filepath.Dir(rel); parent != "." {
-				if mkErr := stageRoot.MkdirAll(parent, 0o700); mkErr != nil {
+				if mkErr := mkdirAllInRoot(stageRoot, parent, shared); mkErr != nil {
 					return mkErr
 				}
 			}
-			out, openErr := stageRoot.OpenFile(rel, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
+			out, openErr := stageRoot.OpenFile(rel, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, fileMode)
 			if openErr != nil {
 				return openErr
 			}
 			if _, copyErr := io.CopyN(out, r, size); copyErr != nil {
 				_ = out.Close()
 				return copyErr
+			}
+			if shared {
+				_ = out.Chmod(0o660)
 			}
 			return out.Close()
 		},
@@ -342,8 +352,20 @@ func OpenTree(indexDir string, dek []byte) error {
 	stagedIndex := filepath.Join(stage, "index")
 	if fi, err := os.Stat(stagedIndex); err == nil && fi.IsDir() {
 		wipeTree(base)
-		if err := os.Rename(stagedIndex, base); err != nil {
+		if err := atomicfile.Publish(stagedIndex, base); err != nil {
 			return err
+		}
+		if shared {
+			_ = os.Chmod(base, 0o770|os.ModeSetgid)
+			if baseRoot, rErr := os.OpenRoot(base); rErr == nil {
+				_ = fs.WalkDir(baseRoot.FS(), ".", func(rel string, d fs.DirEntry, werr error) error {
+					if werr == nil && d.IsDir() && rel != "." {
+						_ = baseRoot.Chmod(rel, 0o770|os.ModeSetgid)
+					}
+					return nil
+				})
+				_ = baseRoot.Close()
+			}
 		}
 	}
 	for _, suf := range contentSidecars {
@@ -351,12 +373,15 @@ func OpenTree(indexDir string, dek []byte) error {
 		if _, err := os.Stat(src); err == nil {
 			dst := base + suf
 			shredFile(dst)
-			if err := os.Rename(src, dst); err != nil {
+			if err := atomicfile.Publish(src, dst); err != nil {
 				return err
+			}
+			if shared {
+				_ = os.Chmod(dst, 0o660)
 			}
 		}
 	}
-	if err := restorePromptCache(stage, base); err != nil {
+	if err := restorePromptCacheWithMode(stage, base, shared); err != nil {
 		return err
 	}
 	if rmErr := os.Remove(archPath); rmErr != nil {
@@ -538,7 +563,7 @@ func wipePromptCache(base string) {
 }
 
 func promptCacheRoot() string {
-	if base := os.Getenv("XDG_CACHE_HOME"); filepath.IsAbs(base) {
+	if base := ospaths.XDGCacheHome(); base != "" {
 		return filepath.Clean(base)
 	}
 	if runtime.GOOS == "windows" {
@@ -619,13 +644,13 @@ func addPromptCacheToTar(tw *tar.Writer, base string) error {
 	return nil
 }
 
-func restorePromptCache(stage, base string) error {
+func restorePromptCacheWithMode(stage, base string, shared bool) error {
 	cacheDir, singleFile := promptCacheTargets(base)
 	if cacheDir != "" {
 		wipeTree(cacheDir)
 		srcDir := filepath.Join(stage, "prompt-cache")
 		if info, err := os.Stat(srcDir); err == nil && info.IsDir() {
-			if err := copyTreeSecure(srcDir, cacheDir); err != nil {
+			if err := copyTreeMode(srcDir, cacheDir, shared); err != nil {
 				return err
 			}
 		}
@@ -643,7 +668,11 @@ func restorePromptCache(stage, base string) error {
 			if readErr != nil {
 				return readErr
 			}
-			if err := atomicfile.Write(singleFile, b, 0o600); err != nil {
+			perm := os.FileMode(0o600)
+			if shared {
+				perm = 0o660
+			}
+			if err := atomicfile.Write(singleFile, b, perm); err != nil {
 				return err
 			}
 		}
@@ -651,9 +680,21 @@ func restorePromptCache(stage, base string) error {
 	return nil
 }
 
-func copyTreeSecure(srcDir, dstDir string) error {
-	if err := os.MkdirAll(dstDir, 0o700); err != nil {
+func copyTreeMode(srcDir, dstDir string, shared bool) error {
+	if !shared {
+		shared = atomicfile.SharedGroup(dstDir)
+	}
+	rootDirMode := os.FileMode(0o700)
+	fileMode := os.FileMode(0o600)
+	if shared {
+		rootDirMode = 0o770
+		fileMode = 0o660
+	}
+	if err := os.MkdirAll(dstDir, rootDirMode); err != nil {
 		return err
+	}
+	if shared {
+		_ = os.Chmod(dstDir, 0o770|os.ModeSetgid)
 	}
 	srcRoot, err := os.OpenRoot(srcDir)
 	if err != nil {
@@ -677,8 +718,12 @@ func copyTreeSecure(srcDir, dstDir string) error {
 			return nil
 		}
 		if d.IsDir() {
-			if mkErr := dstRoot.Mkdir(rel, 0o700); mkErr != nil && !os.IsExist(mkErr) {
+			if mkErr := dstRoot.Mkdir(rel, rootDirMode); mkErr != nil && !os.IsExist(mkErr) {
 				return mkErr
+			}
+			if shared {
+				_ = dstRoot.Chmod(rel, rootDirMode)
+				_ = os.Chmod(filepath.Join(dstDir, rel), 0o770|os.ModeSetgid)
 			}
 			return nil
 		}
@@ -689,7 +734,13 @@ func copyTreeSecure(srcDir, dstDir string) error {
 		if err != nil {
 			return err
 		}
-		return dstRoot.WriteFile(rel, data, 0o600)
+		if err := dstRoot.WriteFile(rel, data, fileMode); err != nil {
+			return err
+		}
+		if shared {
+			return dstRoot.Chmod(rel, fileMode)
+		}
+		return nil
 	})
 }
 

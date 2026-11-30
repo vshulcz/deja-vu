@@ -36,7 +36,7 @@ func loneWordSearch(dir string, m Manifest, o query.Options) (SearchResult, erro
 // back to its one informative word (stemPostingsFor).
 func stemSearchFor(dir string, m Manifest, o query.Options, sessions int) (SearchResult, error) {
 	terms, phrases := query.QueryParts(o.Query)
-	posts, variants, err := stemPostingsFor(dir, terms, phrases, sessions)
+	posts, variants, err := stemPostingsDead(dir, terms, phrases, sessions, m.DeadRecords)
 	if err != nil || len(posts) == 0 {
 		return SearchResult{}, err
 	}
@@ -68,6 +68,10 @@ func loneWordInforms(term string, set map[int64]posting, sessions int) bool {
 // stemPostingsFor is stemPostings that, given the store's session count, also
 // lets a two-word question fall back to its one informative word.
 func stemPostingsFor(dir string, terms, phrases []string, sessions int) ([]posting, map[string][]string, error) {
+	return stemPostingsDead(dir, terms, phrases, sessions, deadRecordsOf(dir))
+}
+
+func stemPostingsDead(dir string, terms, phrases []string, sessions int, dead []int64) ([]posting, map[string][]string, error) {
 	lone := sessions > 0 && len(terms) == 2
 	if !lone && !hasStemToken(terms) {
 		return nil, nil, nil
@@ -115,7 +119,7 @@ func stemPostingsFor(dir string, terms, phrases []string, sessions int) ([]posti
 		variants[term] = matchesPer[i]
 		set := map[int64]posting{}
 		for _, variant := range matchesPer[i] {
-			posts, err := postingsFor(dir, "t"+variant)
+			posts, err := postingsForDead(dir, "t"+variant, dead)
 			if err != nil {
 				return nil, nil, err
 			}

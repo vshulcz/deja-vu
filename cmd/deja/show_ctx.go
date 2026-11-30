@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/vshulcz/deja-vu/internal/app"
 	"github.com/vshulcz/deja-vu/internal/cliarg"
 	"github.com/vshulcz/deja-vu/internal/digest"
 	"github.com/vshulcz/deja-vu/internal/index"
@@ -86,27 +87,27 @@ func cmdShow(dir string, rest []string, sourceInstance string) error {
 	if err := denyPolicyHidden(o.id, s, os.Stderr); err != nil {
 		return err
 	}
+	mode := app.ModeTerminal
 	if o.json {
-		limit := o.limit
-		if !o.sliced {
-			limit = len(s.Messages)
-		}
-		return printSessionJSON(os.Stdout, s, o.offset, limit, sourceInstance)
+		mode = app.ModeJSON
 	}
-	if o.sliced {
+	win := app.ResolveSessionSlice(mode, len(s.Messages), o.offset, o.limit, o.sliced)
+	if o.json {
+		return printSessionJSON(os.Stdout, s, win.Offset, win.Limit, sourceInstance)
+	}
+	if win.Sliced {
 		// Both flags are documented for `show` and only the JSON path honoured
 		// them; the text output printed the whole session (#709).
-		total := len(s.Messages)
-		s.Messages = sliceMessages(s.Messages, o.offset, o.limit)
+		s.Messages = sliceMessages(s.Messages, win.Offset, win.Limit)
 		// The JSON has reported the window all along; the terminal printed the
 		// slice and said nothing, so five turns of two hundred read the same as
 		// a session that is five turns long (#2296). search says it in this
 		// shape two commands away.
-		if line := showWindowNote(o.offset, len(s.Messages), total); line != "" {
+		if line := showWindowNote(win.Offset, len(s.Messages), win.Total); line != "" {
 			fmt.Fprintln(os.Stderr, line)
 		}
-	} else if n := len(s.Messages); n > showLargeSession {
-		fmt.Fprintf(os.Stderr, "deja: %d messages — `--offset n --limit n` reads a slice\n", n)
+	} else if win.SuggestSliceFlags {
+		fmt.Fprintf(os.Stderr, "deja: %d messages — `--offset n --limit n` reads a slice\n", len(s.Messages))
 	}
 	if o.harness == "" {
 		noteAmbiguousPrefix(dir, o.id, "showing")
@@ -281,10 +282,6 @@ type showOptions struct {
 	// --json modes, while --offset/--limit pages up to 50 default / 200 max.
 	sliced bool
 }
-
-// showLargeSession is where `deja show` mentions the flags that read a slice.
-// A 200k-message transcript prints 600 001 lines.
-const showLargeSession = 1000
 
 func parseShow(args []string) (showOptions, error) {
 	o := showOptions{limit: 50}
