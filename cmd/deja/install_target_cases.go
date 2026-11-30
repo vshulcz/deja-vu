@@ -15,44 +15,36 @@ type installTargetFunc func(exe string, uninstall bool) (installResult, error)
 // initialization cycle.
 func installTargetCase(target string) (installTargetFunc, bool) {
 	cases := map[string]installTargetFunc{
-		"claude-auto": installTargetClaudeAuto,
-		"claude-code": installClaude,
-		"codex":       installCodex,
-		"codex-auto":  installTargetCodexAuto,
-		"cursor":      installCursor,
-		"cursor-auto": installTargetCursorAuto,
-		"gemini": func(exe string, uninstall bool) (installResult, error) {
-			return installMCPJSON(filepath.Join(sources.GeminiHome(), "settings.json"), exe, uninstall)
-		},
+		"claude-auto":      installTargetClaudeAuto,
+		"claude-code":      installClaude,
+		"codex":            installCodex,
+		"codex-auto":       installTargetCodexAuto,
+		"cursor":           installCursor,
+		"cursor-auto":      installTargetCursorAuto,
+		"gemini":           wireRegisteredTarget("gemini"),
 		"gemini-auto":      installTargetGeminiAuto,
 		"antigravity":      installAntigravityMCP,
 		"antigravity-auto": installAntigravityAuto,
 		"grok":             installGrok,
 		"grok-auto":        installTargetGrokAuto,
-		"qwen": func(exe string, uninstall bool) (installResult, error) {
-			return installMCPJSON(filepath.Join(sources.QwenConfigDir(), "settings.json"), exe, uninstall)
-		},
-		"qwen-auto": installTargetQwenAuto,
-		"gigacode": func(exe string, uninstall bool) (installResult, error) {
-			return installMCPJSON(filepath.Join(sources.GigaCodeConfigDir(), "settings.json"), exe, uninstall)
-		},
-		"gigacode-auto":  installTargetGigaCodeAuto,
-		"trae":           installTrae,
-		"trae-auto":      installTargetTraeAuto,
-		"trae-ide":       installTraeIDE,
-		"trae-ide-auto":  installTraeIDEAuto,
-		"codebuddy":      installCodeBuddyMCP,
-		"codebuddy-auto": installCodeBuddyAuto,
-		"workbuddy": func(exe string, uninstall bool) (installResult, error) {
-			return installMCPJSON(workBuddyMCPPath(), exe, uninstall)
-		},
-		"workbuddy-auto": installWorkBuddyAuto,
-		"muse":           installMuseMCP,
-		"muse-auto":      installMuseAuto,
-		"mcode":          installMcode,
-		"mcode-auto":     installMcodeAuto,
-		"kimi":           installKimiMCP,
-		"kimi-auto":      installTargetKimiAuto,
+		"qwen":             wireRegisteredTarget("qwen"),
+		"qwen-auto":        installTargetQwenAuto,
+		"gigacode":         wireRegisteredTarget("gigacode"),
+		"gigacode-auto":    installTargetGigaCodeAuto,
+		"trae":             installTrae,
+		"trae-auto":        installTargetTraeAuto,
+		"trae-ide":         installTraeIDE,
+		"trae-ide-auto":    installTraeIDEAuto,
+		"codebuddy":        installCodeBuddyMCP,
+		"codebuddy-auto":   installCodeBuddyAuto,
+		"workbuddy":        wireRegisteredTarget("workbuddy"),
+		"workbuddy-auto":   installWorkBuddyAuto,
+		"muse":             installMuseMCP,
+		"muse-auto":        installMuseAuto,
+		"mcode":            installMcode,
+		"mcode-auto":       installMcodeAuto,
+		"kimi":             installKimiMCP,
+		"kimi-auto":        installTargetKimiAuto,
 		"zed": func(exe string, uninstall bool) (installResult, error) {
 			return installZedMCP(sources.ZedSettingsPath(), exe, uninstall)
 		},
@@ -105,18 +97,16 @@ func installTargetCase(target string) (installTargetFunc, bool) {
 		"hermes-auto":       installHermesAuto,
 		"pi":                installPiMCP,
 		"pi-auto":           installPiAuto,
-		"omp": func(exe string, uninstall bool) (installResult, error) {
-			return installMCPJSON(filepath.Join(sources.OmpConfigDir(), "mcp.json"), exe, uninstall)
-		},
-		"omp-auto":      installOmpAuto,
-		"amp":           installAmpMCP,
-		"amp-auto":      installAmpAuto,
-		"prime":         installPrimeMCP,
-		"prime-auto":    installPrimeAuto,
-		"deepseek":      installDeepSeekMCP,
-		"deepseek-auto": installDeepSeekAuto,
-		"openclaw":      installOpenClawMCP,
-		"openclaw-auto": installOpenClawAuto,
+		"omp":               wireRegisteredTarget("omp"),
+		"omp-auto":          installOmpAuto,
+		"amp":               installAmpMCP,
+		"amp-auto":          installAmpAuto,
+		"prime":             installPrimeMCP,
+		"prime-auto":        installPrimeAuto,
+		"deepseek":          installDeepSeekMCP,
+		"deepseek-auto":     installDeepSeekAuto,
+		"openclaw":          installOpenClawMCP,
+		"openclaw-auto":     installOpenClawAuto,
 		"reasonix": func(exe string, uninstall bool) (installResult, error) {
 			return installReasonix(exe, uninstall, false)
 		},
@@ -171,7 +161,7 @@ func installTargetGeminiAuto(exe string, uninstall bool) (installResult, error) 
 	if err != nil {
 		return installResult{}, err
 	}
-	mcp, err := installMCPJSON(filepath.Join(sources.GeminiHome(), "settings.json"), exe, uninstall)
+	mcp, err := wireRegisteredJSONMCP("gemini", exe, uninstall)
 	if err != nil {
 		return installResult{}, err
 	}
@@ -223,15 +213,15 @@ func installTargetGrokAuto(exe string, uninstall bool) (installResult, error) {
 
 // installTargetQwenAuto wires qwen's hook, MCP entry and status line.
 func installTargetQwenAuto(exe string, uninstall bool) (installResult, error) {
-	return installTargetQwenFamilyAuto(sources.QwenConfigDir(), installQwenAuto, installQwenStatusline, exe, uninstall)
+	return installTargetQwenFamilyAuto("qwen", installQwenAuto, installQwenStatusline, exe, uninstall)
 }
 
 // installTargetGigaCodeAuto wires gigacode's hooks, MCP entry and status line.
 func installTargetGigaCodeAuto(exe string, uninstall bool) (installResult, error) {
-	return installTargetQwenFamilyAuto(sources.GigaCodeConfigDir(), installGigaCodeAuto, installGigaCodeStatusline, exe, uninstall)
+	return installTargetQwenFamilyAuto("gigacode", installGigaCodeAuto, installGigaCodeStatusline, exe, uninstall)
 }
 
-func installTargetQwenFamilyAuto(configDir string, wireHooks, wireStatusline func(string, bool) (installResult, error), exe string, uninstall bool) (installResult, error) {
+func installTargetQwenFamilyAuto(target string, wireHooks, wireStatusline func(string, bool) (installResult, error), exe string, uninstall bool) (installResult, error) {
 	// The hook first: it lives in the same file as the MCP entry, and a
 	// refusal after the entry was written left the target reported as
 	// refused with half its wiring in the file and a .bak beside it
@@ -240,7 +230,7 @@ func installTargetQwenFamilyAuto(configDir string, wireHooks, wireStatusline fun
 	if err != nil {
 		return installResult{}, err
 	}
-	mcp, err := installMCPJSON(filepath.Join(configDir, "settings.json"), exe, uninstall)
+	mcp, err := wireRegisteredJSONMCP(target, exe, uninstall)
 	if err != nil {
 		return installResult{}, err
 	}

@@ -1056,16 +1056,9 @@ func recallFileBlameSummary(dir, harness, project string, ps QueryScope, cwd, ra
 	if err != nil || len(hits) == 0 {
 		return ""
 	}
-	if len(ps.ExcludeIDs) > 0 || len(ps.ExcludeUpTo) > 0 {
-		filtered := hits[:0]
-		for _, h := range hits {
-			if app.ShouldExcludeSession(h.Session.ID, h.Session.Updated, ps.ExcludeIDs, ps.ExcludeUpTo) {
-				continue
-			}
-			filtered = append(filtered, h)
-		}
-		hits = filtered
-	}
+	hits = app.FilterSliceByLive(hits, ps.ExcludeIDs, ps.ExcludeUpTo, func(h search.BlameHit) (string, time.Time) {
+		return h.Session.ID, h.Session.Updated
+	})
 	if len(hits) == 0 {
 		return ""
 	}
@@ -1143,16 +1136,9 @@ func blameTextResultServed(dir string, o search.BlameOptions, path string, limit
 	if err != nil {
 		return "", 0, nil, nil, err
 	}
-	if len(ps.ExcludeIDs) > 0 || len(ps.ExcludeUpTo) > 0 {
-		filtered := hits[:0]
-		for _, h := range hits {
-			if app.ShouldExcludeSession(h.Session.ID, h.Session.Updated, ps.ExcludeIDs, ps.ExcludeUpTo) {
-				continue
-			}
-			filtered = append(filtered, h)
-		}
-		hits = filtered
-	}
+	hits = app.FilterSliceByLive(hits, ps.ExcludeIDs, ps.ExcludeUpTo, func(h search.BlameHit) (string, time.Time) {
+		return h.Session.ID, h.Session.Updated
+	})
 	if limit <= 0 {
 		limit = 10
 	}

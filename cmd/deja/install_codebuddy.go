@@ -89,7 +89,7 @@ var codeBuddyHookWiring = []struct{ Event, Sub, Matcher string }{
 const codeBuddyHookTimeout = 60
 
 func installCodeBuddyMCP(exe string, uninstall bool) (installResult, error) {
-	return installMCPJSON(codeBuddyMCPPath(), exe, uninstall)
+	return wireRegisteredJSONMCP("codebuddy", exe, uninstall)
 }
 
 func installCodeBuddyHooksIn(path, exe string, uninstall bool) (installResult, error) {

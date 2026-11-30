@@ -14,6 +14,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/vshulcz/deja-vu/internal/app"
 	"github.com/vshulcz/deja-vu/internal/index"
 	"github.com/vshulcz/deja-vu/internal/policy"
 	"github.com/vshulcz/deja-vu/internal/query"
@@ -732,21 +733,7 @@ func olderThanWindow(dir string, since time.Duration) string {
 // name as a typo, so nothing below it ever saw the alias, and `deja stats`
 // compares the stored name exactly (#2191).
 func checkHarness(name *string) error {
-	if *name == "notes" {
-		*name = "deja"
-	}
-	if *name == "" || sources.IsKnownHarness(*name) {
-		return nil
-	}
-	return fmt.Errorf("%q is not a harness deja knows — one of: %s", *name, strings.Join(sources.HarnessNames(), ", "))
-}
-
-// knownRoles is the set `--role` accepts. It lists the documented spellings the
-// help text prints plus "tool-output", the stored form "tool" is an alias for —
-// both reach tool records, so both must be accepted.
-var knownRoles = []string{
-	"user", "assistant", "tool", sources.RoleToolOutput,
-	sources.RoleFiles, sources.RoleCommand, sources.RoleEdit, sources.RoleSummary,
+	return app.CheckHarness(name)
 }
 
 // checkRole rejects a --role value that is not a known role. Like an unknown
@@ -754,13 +741,7 @@ var knownRoles = []string{
 // matches: `--role toool` said "matched nothing under role toool" instead of
 // naming the mistake (#1113).
 func checkRole(role string) error {
-	if role == "" {
-		return nil
-	}
-	if slices.Contains(knownRoles, role) {
-		return nil
-	}
-	return fmt.Errorf("%q is not a role deja knows — one of: %s", role, strings.Join(knownRoles, ", "))
+	return app.CheckRole(role)
 }
 
 // emptyRoleNote says when a role found nothing because the store holds none of

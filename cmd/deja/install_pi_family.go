@@ -65,7 +65,7 @@ func senpiMCPPath() string {
 }
 
 func installSenpi(exe string, uninstall bool) (installResult, error) {
-	return installMCPJSON(senpiMCPPath(), exe, uninstall)
+	return wireRegisteredJSONMCP("senpi", exe, uninstall)
 }
 
 // installSenpiAuto adds the extension, which is both the injection point and
@@ -94,7 +94,7 @@ func kimchiSkillPath() string {
 }
 
 func installKimchi(exe string, uninstall bool) (installResult, error) {
-	res, err := installMCPJSON(kimchiMCPPath(), exe, uninstall)
+	res, err := wireRegisteredJSONMCP("kimchi", exe, uninstall)
 	if err != nil {
 		return res, err
 	}
@@ -134,7 +134,7 @@ func gjcSkillPath() string {
 }
 
 func installGjc(exe string, uninstall bool) (installResult, error) {
-	res, err := installMCPJSON(gjcMCPPath(), exe, uninstall)
+	res, err := wireRegisteredJSONMCP("gjc", exe, uninstall)
 	if err != nil {
 		return res, err
 	}

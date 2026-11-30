@@ -26,8 +26,7 @@ func codewhaleConfigPath() string {
 const codewhaleToolName = "mcp_deja_deja"
 
 func installCodeWhale(exe string, uninstall bool) (installResult, error) {
-	command, args := mcpCommandArgs(exe)
-	res, err := installMCPJSONEntry(codewhaleMCPPath(), "servers", map[string]any{"command": command, "args": args}, uninstall)
+	res, err := wireRegisteredJSONMCP("codewhale", exe, uninstall)
 	if err != nil {
 		return res, err
 	}

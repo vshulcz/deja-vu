@@ -24,7 +24,7 @@ var clawCodeHookEvents = []struct {
 }
 
 func installClawCode(exe string, uninstall bool) (installResult, error) {
-	mcpRes, err := installMCPJSON(clawCodeSettings(), exe, uninstall)
+	mcpRes, err := wireRegisteredJSONMCP("clawcode", exe, uninstall)
 	if err != nil {
 		return installResult{}, err
 	}

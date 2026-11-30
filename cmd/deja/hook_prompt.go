@@ -180,10 +180,7 @@ func runHookPromptMode(dir string, stdin io.Reader, stdout io.Writer, plain bool
 	// Version, not just presence: terms hash into buckets an index from
 	// another format never wrote, so a stale store answers every prompt with
 	// nothing and looks exactly like a user with no history (#777).
-	if !index.HasManifest(dir) || !index.IsCurrentVersion(dir) || index.HookDamaged(dir) {
-		if !index.RebuildInProgress(dir) {
-			requestWarmup(dir)
-		}
+	if !ensureHookSnapshotOrWarmup(dir) {
 		return emitCommittedNudgeOnly(dir, cwd, input.SessionID, asked, advisories, failNudge, nil, nil, nil, nil, false, plain, stdout)
 	}
 	// A new session whose first words ask to carry on another one gets that

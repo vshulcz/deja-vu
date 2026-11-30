@@ -478,9 +478,8 @@ func kimiTableIsDejas(body []string, exe string) bool {
 // installKimiMCP writes mcp.json. Kimi Code 2.2 reads only `enabled` on the
 // entry, so a "disabled": true kept from the reader is not called off.
 func installKimiMCP(exe string, uninstall bool) (installResult, error) {
-	path := filepath.Join(sources.KimiConfigDir(), "mcp.json")
-	res, err := installMCPJSON(path, exe, uninstall)
-	if err == nil && !uninstall && !dejaEntrySwitchedOff("kimi", path) {
+	res, err := wireRegisteredJSONMCP("kimi", exe, uninstall)
+	if err == nil && !uninstall && !dejaEntrySwitchedOff("kimi", res.Path) {
 		res.Note = dropNotePart(res.Note, switchedOffNote)
 	}
 	return res, err

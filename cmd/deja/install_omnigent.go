@@ -35,7 +35,7 @@ var omnigentHookWiring = []struct {
 }
 
 func installOmnigent(exe string, uninstall bool) (installResult, error) {
-	mcp, err := installMCPJSON(omnigentMCPPath(), exe, uninstall)
+	mcp, err := wireRegisteredJSONMCP("omnigent", exe, uninstall)
 	if err != nil {
 		return installResult{}, err
 	}

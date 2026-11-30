@@ -548,19 +548,7 @@ func refusalRemedy(errs []error) string {
 }
 
 func existingTargets() []string {
-	checks := existingTargetChecks()
-	var out []string
-	for name, p := range checks {
-		if _, err := os.Stat(p); err == nil {
-			out = append(out, name)
-		} else if name == "claude-code" {
-			if _, err := os.Stat(sources.ClaudeJSONPath()); err == nil {
-				out = append(out, name)
-			}
-		}
-	}
-	sort.Strings(out)
-	return out
+	return harnessRegistry().DetectedNames(os.Stat)
 }
 
 // installTargetAliases are the other names a target answers to. Each is a name
@@ -572,13 +560,7 @@ func existingTargets() []string {
 // One map rather than an extra case label per target, because the name has to
 // reach `guidanceHarness` too: aliasing only the wiring installed the server
 // and skipped the skill.
-var installTargetAliases = map[string]string{
-	"claude":        "claude-code",
-	"dsh":           "deepseek",
-	"dsh-auto":      "deepseek-auto",
-	"mimocode":      "mimo",
-	"mimocode-auto": "mimo-auto",
-}
+var installTargetAliases = harnessRegistry().InstallAliases()
 
 // knownInstallTarget reports whether installTarget has a case for target.
 func knownInstallTarget(target string) bool {

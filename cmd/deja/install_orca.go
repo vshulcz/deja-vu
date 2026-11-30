@@ -31,7 +31,7 @@ var orcaHookWiring = []struct {
 }
 
 func installOrca(exe string, uninstall bool) (installResult, error) {
-	mcp, err := installMCPJSON(orcaMCPPath(), exe, uninstall)
+	mcp, err := wireRegisteredJSONMCP("orca", exe, uninstall)
 	if err != nil {
 		return installResult{}, err
 	}

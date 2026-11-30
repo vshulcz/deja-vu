@@ -51,7 +51,7 @@ var junieHookWiring = []struct {
 const junieHookTimeout = 30
 
 func installJunie(exe string, uninstall bool) (installResult, error) {
-	return installMCPJSON(junieMCPPath(), exe, uninstall)
+	return wireRegisteredJSONMCP("junie", exe, uninstall)
 }
 
 func installJunieHooks(exe string, uninstall bool) (installResult, error) {
@@ -96,5 +96,5 @@ func jetBrainsMCPPath() string {
 }
 
 func installJetBrains(exe string, uninstall bool) (installResult, error) {
-	return installMCPJSON(jetBrainsMCPPath(), exe, uninstall)
+	return wireRegisteredJSONMCP("jetbrains", exe, uninstall)
 }
