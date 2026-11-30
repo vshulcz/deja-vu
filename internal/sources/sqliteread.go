@@ -129,6 +129,7 @@ func (r *sqliteRead) Output() ([]byte, error) {
 		var ee *exec.ExitError
 		if captured && errors.As(werr, &ee) {
 			ee.Stderr = stderr.Bytes()
+			return b, withStderr(werr, &stderr.Buffer)
 		}
 		return b, werr
 	}

@@ -1336,6 +1336,148 @@ insert into session_summaries values (
 	}
 }
 
+func TestClaudeMemDB17xSchema(t *testing.T) {
+	if !SQLite3Available() {
+		t.Skip("sqlite3 CLI not available")
+	}
+	schema17x := `
+create table sdk_sessions (
+  id integer primary key autoincrement,
+  content_session_id text,
+  memory_session_id text,
+  project text,
+  platform_source text,
+  user_prompt text,
+  started_at text,
+  started_at_epoch integer,
+  completed_at text,
+  completed_at_epoch integer,
+  status text,
+  worker_port integer,
+  prompt_counter integer,
+  custom_title text,
+  observed_model text,
+  observed_billing text,
+  cwd text,
+  project_key_source text
+);
+
+create table user_prompts (
+  id integer primary key autoincrement,
+  content_session_id text,
+  prompt_text text,
+  created_at_epoch integer
+);
+
+create table observations (
+  id integer primary key autoincrement,
+  memory_session_id text,
+  title text,
+  subtitle text,
+  narrative text,
+  text text,
+  facts text,
+  files_modified text,
+  created_at_epoch integer
+);
+
+create table session_summaries (
+  id integer primary key autoincrement,
+  memory_session_id text,
+  request text,
+  investigated text,
+  learned text,
+  completed text,
+  next_steps text,
+  notes text,
+  created_at_epoch integer
+);
+
+insert into sdk_sessions (content_session_id, memory_session_id, project, started_at_epoch, completed_at_epoch)
+values ('content-xyz-1', 'mem-abc-1', '/Users/alice/projects/demo-17', 1700000000, 1700000200);
+
+insert into user_prompts (content_session_id, prompt_text, created_at_epoch)
+values ('content-xyz-1', 'fix claude-mem 17.x schema drift', 1700000010);
+
+insert into observations (memory_session_id, title, subtitle, narrative, text, facts, files_modified, created_at_epoch)
+values ('mem-abc-1', 'Schema 17.x', 'Renamed columns', 'Detected memory_session_id', 'Body', 'Fact', '["internal/sources/claudemem.go"]', 1700000050);
+
+insert into session_summaries (memory_session_id, request, investigated, learned, completed, next_steps, notes, created_at_epoch)
+values ('mem-abc-1', 'Support claude-mem 17.x', 'Checked pragma_table_info', 'Columns renamed', 'Updated queries', '', '', 1700000150);
+`
+	db := filepath.Join(t.TempDir(), "claude-mem.db")
+	cmd := exec.CommandContext(t.Context(), "sqlite3", db)
+	cmd.Stdin = strings.NewReader(schema17x)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("create claude-mem 17.x fixture: %v: %s", err, out)
+	}
+
+	sessions, err := ParseClaudeMemDB(db)
+	if err != nil {
+		t.Fatalf("ParseClaudeMemDB err: %v", err)
+	}
+	if len(sessions) != 1 {
+		t.Fatalf("ParseClaudeMemDB returned %d sessions, want 1", len(sessions))
+	}
+	s := sessions[0]
+	if s.ID != "cm-mem-abc-1" {
+		t.Errorf("ID = %q, want %q", s.ID, "cm-mem-abc-1")
+	}
+	if s.Project != "projects/demo-17" {
+		t.Errorf("Project = %q, want %q", s.Project, "projects/demo-17")
+	}
+	if s.Title != "Support claude-mem 17.x" {
+		t.Errorf("Title = %q, want %q", s.Title, "Support claude-mem 17.x")
+	}
+	var hasPrompt, hasObs, hasSummary bool
+	for _, m := range s.Messages {
+		if m.Role == "user" && strings.Contains(m.Text, "fix claude-mem 17.x schema drift") {
+			hasPrompt = true
+		}
+		if m.Role == "assistant" && strings.Contains(m.Text, "Schema 17.x") {
+			hasObs = true
+		}
+		if m.Role == "assistant" && strings.Contains(m.Text, "Checked pragma_table_info") {
+			hasSummary = true
+		}
+	}
+	if !hasPrompt || !hasObs || !hasSummary {
+		t.Errorf("missing expected messages (prompt=%v obs=%v summary=%v): %v", hasPrompt, hasObs, hasSummary, s.Messages)
+	}
+
+	sinceOld, err := ParseClaudeMemDBSince(db, time.Unix(1700000100, 0))
+	if err != nil {
+		t.Fatalf("ParseClaudeMemDBSince err: %v", err)
+	}
+	if len(sinceOld) != 1 {
+		t.Fatalf("ParseClaudeMemDBSince before completed_at returned %d sessions, want 1", len(sinceOld))
+	}
+	sinceNew, err := ParseClaudeMemDBSince(db, time.Unix(1700000500, 0))
+	if err != nil {
+		t.Fatalf("ParseClaudeMemDBSince err: %v", err)
+	}
+	if len(sinceNew) != 0 {
+		t.Fatalf("ParseClaudeMemDBSince after completed_at returned %d sessions, want 0", len(sinceNew))
+	}
+}
+
+func TestSQLiteOutputSurfacesStderr(t *testing.T) {
+	if !SQLite3Available() {
+		t.Skip("sqlite3 CLI not available")
+	}
+	db := createTestClaudeMemDB(t, "")
+	_, err := sqliteOutput(db, "select no_such_column from sdk_sessions")
+	if err == nil {
+		t.Fatal("expected error for missing column, got nil")
+	}
+	if !strings.Contains(err.Error(), "no such column") {
+		t.Errorf("err.Error() = %q, want sqlite3 stderr message included", err.Error())
+	}
+	if line := ExitStderrLine(err); !strings.Contains(line, "no such column") {
+		t.Errorf("ExitStderrLine(err) = %q, want sqlite3 stderr line", line)
+	}
+}
+
 const clawCodeCall = `{"type":"message","message":{"role":"assistant","blocks":[{"type":"tool_use","id":"call-cc-1","name":"bash","input":"{\"command\":\"go test ./...\"}"}]}}` + "\n"
 
 func clawCodeResult(outputJSON string, isError bool) string {

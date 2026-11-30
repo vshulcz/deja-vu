@@ -2,7 +2,6 @@ package sources
 
 import (
 	"encoding/json"
-	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
@@ -41,34 +40,48 @@ func ParseClaudeMemDBSince(db string, t time.Time) ([]model.Session, error) {
 	if statErr != nil || fi.Size() == 0 {
 		return nil, nil //nolint:nilerr // missing or empty optional store is not an error
 	}
-	where := ""
-	if !t.IsZero() {
-		cutoff := t.Add(-time.Second)
-		where = fmt.Sprintf(" where (%s or %s or %s)",
-			newerThanEpoch("s.last_activity_epoch", cutoff),
-			newerThanEpoch("s.completed_at_epoch", cutoff),
-			newerThanEpoch("s.created_at_epoch", cutoff),
-		)
-	}
-	return parseClaudeMemDBWhere(db, where)
-}
-
-func parseClaudeMemDBWhere(db, where string) ([]model.Session, error) {
-	out, err := sqliteOutput(db, "select count(*) from sqlite_master where type='table' and name='sdk_sessions'")
+	cols, err := claudeMemTableCols(db)
 	if err != nil {
 		return nil, err
 	}
-	if strings.TrimSpace(string(out)) == "0" {
+	sCols := cols["sdk_sessions"]
+	if len(sCols) == 0 {
 		return nil, nil
 	}
+	sdkIDCol := firstCol(sCols, "sdk_session_id", "memory_session_id")
+	if sdkIDCol == "" {
+		return nil, nil
+	}
+	claudeIDCol := firstCol(sCols, "claude_session_id", "content_session_id")
+	createdCol := firstCol(sCols, "created_at_epoch", "started_at_epoch")
+	completedCol := firstCol(sCols, "completed_at_epoch")
+	lastActivityCol := firstCol(sCols, "last_activity_epoch")
 
-	qSessions := "select json_object('sdk_session_id',cast(s.sdk_session_id as text)," +
-		"'claude_session_id',cast(coalesce(s.claude_session_id,'') as text)," +
-		"'project',cast(coalesce(s.project,'') as text)," +
-		"'created_at_epoch',s.created_at_epoch," +
-		"'completed_at_epoch',coalesce(s.completed_at_epoch,0)," +
-		"'last_activity_epoch',coalesce(s.last_activity_epoch,0)) " +
-		"from sdk_sessions s" + where + " order by s.created_at_epoch"
+	where := ""
+	if !t.IsZero() {
+		cutoff := t.Add(-time.Second)
+		var conds []string
+		for _, col := range []string{lastActivityCol, completedCol, createdCol} {
+			if col != "" {
+				conds = append(conds, newerThanEpoch("s."+col, cutoff))
+			}
+		}
+		if len(conds) > 0 {
+			where = " where (" + strings.Join(conds, " or ") + ")"
+		}
+	}
+
+	orderBy := ""
+	if createdCol != "" {
+		orderBy = " order by s." + createdCol
+	}
+	qSessions := "select json_object('sdk_session_id',cast(s." + sdkIDCol + " as text)," +
+		"'claude_session_id'," + sqlTextCol("s", claudeIDCol) + "," +
+		"'project'," + sqlTextCol("s", firstCol(sCols, "project")) + "," +
+		"'created_at_epoch'," + sqlEpochCol("s", createdCol) + "," +
+		"'completed_at_epoch'," + sqlEpochCol("s", completedCol) + "," +
+		"'last_activity_epoch'," + sqlEpochCol("s", lastActivityCol) + ") " +
+		"from sdk_sessions s" + where + orderBy
 	outSessions, err := sqliteOutput(db, qSessions)
 	if err != nil {
 		return nil, err
@@ -110,9 +123,9 @@ func parseClaudeMemDBWhere(db, where string) ([]model.Session, error) {
 		sessionOrder = append(sessionOrder, r.SDKSessionID)
 	}
 
-	appendClaudeMemPrompts(db, where, sessionsByID)
-	appendClaudeMemObservations(db, where, sessionsByID)
-	appendClaudeMemSummaries(db, where, sessionsByID)
+	appendClaudeMemPrompts(db, where, sdkIDCol, claudeIDCol, cols["user_prompts"], sessionsByID)
+	appendClaudeMemObservations(db, where, sdkIDCol, claudeIDCol, cols["observations"], sessionsByID)
+	appendClaudeMemSummaries(db, where, sdkIDCol, claudeIDCol, cols["session_summaries"], sessionsByID)
 
 	var result []model.Session
 	for _, id := range sessionOrder {
@@ -124,6 +137,61 @@ func parseClaudeMemDBWhere(db, where string) ([]model.Session, error) {
 		result = append(result, *s)
 	}
 	return result, nil
+}
+
+func claudeMemTableCols(db string) (map[string]map[string]bool, error) {
+	out, err := sqliteOutput(db,
+		"select m.name || '.' || p.name from sqlite_master m, pragma_table_info(m.name) p "+
+			"where m.type='table' and m.name in ('sdk_sessions','user_prompts','observations','session_summaries')")
+	if err != nil {
+		return nil, err
+	}
+	cols := map[string]map[string]bool{}
+	for line := range strings.SplitSeq(string(out), "\n") {
+		line = strings.TrimSpace(line)
+		table, col, ok := strings.Cut(line, ".")
+		if !ok || table == "" || col == "" {
+			continue
+		}
+		if cols[table] == nil {
+			cols[table] = map[string]bool{}
+		}
+		cols[table][col] = true
+	}
+	return cols, nil
+}
+
+func firstCol(cols map[string]bool, names ...string) string {
+	for _, name := range names {
+		if cols[name] {
+			return name
+		}
+	}
+	return ""
+}
+
+func sqlTextCol(alias, col string) string {
+	if col == "" {
+		return "''"
+	}
+	return "cast(coalesce(" + alias + "." + col + ",'') as text)"
+}
+
+func sqlEpochCol(alias, col string) string {
+	if col == "" {
+		return "0"
+	}
+	return "coalesce(" + alias + "." + col + ",0)"
+}
+
+func claudeMemJoin(alias string, childCols map[string]bool, sdkIDCol, claudeIDCol string) (string, bool) {
+	if childID := firstCol(childCols, "sdk_session_id", "memory_session_id"); childID != "" {
+		return " join sdk_sessions s on " + alias + "." + childID + " = s." + sdkIDCol, true
+	}
+	if childCols["content_session_id"] && claudeIDCol != "" {
+		return " join sdk_sessions s on " + alias + ".content_session_id = s." + claudeIDCol, true
+	}
+	return "", false
 }
 
 func claudeMemProjectName(raw string) string {
@@ -147,15 +215,23 @@ func claudeMemUpdatedTime(lastActivity, completed int64, started time.Time) time
 	return started
 }
 
-func appendClaudeMemPrompts(db, where string, sessionsByID map[string]*model.Session) {
-	hasPrompts, _ := sqliteOutput(db, "select count(*) from sqlite_master where type='table' and name='user_prompts'")
-	if strings.TrimSpace(string(hasPrompts)) == "0" {
+func appendClaudeMemPrompts(db, where, sdkIDCol, claudeIDCol string, uCols map[string]bool, sessionsByID map[string]*model.Session) {
+	if len(uCols) == 0 {
 		return
 	}
-	qPrompts := "select json_object('sdk_session_id',cast(u.sdk_session_id as text)," +
-		"'prompt_text',cast(coalesce(u.prompt_text,'') as text)," +
-		"'created_at_epoch',u.created_at_epoch) " +
-		"from user_prompts u join sdk_sessions s on u.sdk_session_id = s.sdk_session_id" + where + " order by u.created_at_epoch"
+	join, ok := claudeMemJoin("u", uCols, sdkIDCol, claudeIDCol)
+	if !ok {
+		return
+	}
+	createdCol := firstCol(uCols, "created_at_epoch", "started_at_epoch")
+	orderBy := ""
+	if createdCol != "" {
+		orderBy = " order by u." + createdCol
+	}
+	qPrompts := "select json_object('sdk_session_id',cast(s." + sdkIDCol + " as text)," +
+		"'prompt_text'," + sqlTextCol("u", firstCol(uCols, "prompt_text")) + "," +
+		"'created_at_epoch'," + sqlEpochCol("u", createdCol) + ") " +
+		"from user_prompts u" + join + where + orderBy
 	outPrompts, err := sqliteOutput(db, qPrompts)
 	if err != nil {
 		return
@@ -180,20 +256,28 @@ func appendClaudeMemPrompts(db, where string, sessionsByID map[string]*model.Ses
 	}
 }
 
-func appendClaudeMemObservations(db, where string, sessionsByID map[string]*model.Session) {
-	hasObs, _ := sqliteOutput(db, "select count(*) from sqlite_master where type='table' and name='observations'")
-	if strings.TrimSpace(string(hasObs)) == "0" {
+func appendClaudeMemObservations(db, where, sdkIDCol, claudeIDCol string, oCols map[string]bool, sessionsByID map[string]*model.Session) {
+	if len(oCols) == 0 {
 		return
 	}
-	qObs := "select json_object('sdk_session_id',cast(o.sdk_session_id as text)," +
-		"'title',cast(coalesce(o.title,'') as text)," +
-		"'subtitle',cast(coalesce(o.subtitle,'') as text)," +
-		"'narrative',cast(coalesce(o.narrative,'') as text)," +
-		"'text',cast(coalesce(o.text,'') as text)," +
-		"'facts',cast(coalesce(o.facts,'') as text)," +
-		"'files_modified',cast(coalesce(o.files_modified,'') as text)," +
-		"'created_at_epoch',o.created_at_epoch) " +
-		"from observations o join sdk_sessions s on o.sdk_session_id = s.sdk_session_id" + where + " order by o.created_at_epoch"
+	join, ok := claudeMemJoin("o", oCols, sdkIDCol, claudeIDCol)
+	if !ok {
+		return
+	}
+	createdCol := firstCol(oCols, "created_at_epoch", "started_at_epoch")
+	orderBy := ""
+	if createdCol != "" {
+		orderBy = " order by o." + createdCol
+	}
+	qObs := "select json_object('sdk_session_id',cast(s." + sdkIDCol + " as text)," +
+		"'title'," + sqlTextCol("o", firstCol(oCols, "title")) + "," +
+		"'subtitle'," + sqlTextCol("o", firstCol(oCols, "subtitle")) + "," +
+		"'narrative'," + sqlTextCol("o", firstCol(oCols, "narrative")) + "," +
+		"'text'," + sqlTextCol("o", firstCol(oCols, "text")) + "," +
+		"'facts'," + sqlTextCol("o", firstCol(oCols, "facts")) + "," +
+		"'files_modified'," + sqlTextCol("o", firstCol(oCols, "files_modified")) + "," +
+		"'created_at_epoch'," + sqlEpochCol("o", createdCol) + ") " +
+		"from observations o" + join + where + orderBy
 	outObs, err := sqliteOutput(db, qObs)
 	if err != nil {
 		return
@@ -264,20 +348,28 @@ func parseClaudeMemFiles(raw string) []string {
 	return out
 }
 
-func appendClaudeMemSummaries(db, where string, sessionsByID map[string]*model.Session) {
-	hasSum, _ := sqliteOutput(db, "select count(*) from sqlite_master where type='table' and name='session_summaries'")
-	if strings.TrimSpace(string(hasSum)) == "0" {
+func appendClaudeMemSummaries(db, where, sdkIDCol, claudeIDCol string, mCols map[string]bool, sessionsByID map[string]*model.Session) {
+	if len(mCols) == 0 {
 		return
 	}
-	qSum := "select json_object('sdk_session_id',cast(m.sdk_session_id as text)," +
-		"'request',cast(coalesce(m.request,'') as text)," +
-		"'investigated',cast(coalesce(m.investigated,'') as text)," +
-		"'learned',cast(coalesce(m.learned,'') as text)," +
-		"'completed',cast(coalesce(m.completed,'') as text)," +
-		"'next_steps',cast(coalesce(m.next_steps,'') as text)," +
-		"'notes',cast(coalesce(m.notes,'') as text)," +
-		"'created_at_epoch',m.created_at_epoch) " +
-		"from session_summaries m join sdk_sessions s on m.sdk_session_id = s.sdk_session_id" + where + " order by m.created_at_epoch"
+	join, ok := claudeMemJoin("m", mCols, sdkIDCol, claudeIDCol)
+	if !ok {
+		return
+	}
+	createdCol := firstCol(mCols, "created_at_epoch", "started_at_epoch")
+	orderBy := ""
+	if createdCol != "" {
+		orderBy = " order by m." + createdCol
+	}
+	qSum := "select json_object('sdk_session_id',cast(s." + sdkIDCol + " as text)," +
+		"'request'," + sqlTextCol("m", firstCol(mCols, "request")) + "," +
+		"'investigated'," + sqlTextCol("m", firstCol(mCols, "investigated")) + "," +
+		"'learned'," + sqlTextCol("m", firstCol(mCols, "learned")) + "," +
+		"'completed'," + sqlTextCol("m", firstCol(mCols, "completed")) + "," +
+		"'next_steps'," + sqlTextCol("m", firstCol(mCols, "next_steps")) + "," +
+		"'notes'," + sqlTextCol("m", firstCol(mCols, "notes")) + "," +
+		"'created_at_epoch'," + sqlEpochCol("m", createdCol) + ") " +
+		"from session_summaries m" + join + where + orderBy
 	outSum, err := sqliteOutput(db, qSum)
 	if err != nil {
 		return
