@@ -391,11 +391,12 @@ jobs:
             echo "every shard passed"
             exit 0
           fi
-          if [ "$SHARDS" != failure ] && [ "$SHARDS" != cancelled ]; then
+          if [ "$SHARDS" != failure ] && [ "$SHARDS" != cancelled ] && [ "$SHARDS" != abandoned ]; then
             echo "::error::test-shard: $SHARDS"
             exit 1
           fi
-          # A shard failed or timed out somewhere; find out whether it was one
+          # A shard failed, timed out, or expired unstarted in the runner queue
+          # (needs.test-shard.result is `abandoned`). Find out whether it was one
           # of this OS's. Every shard has finished by now, so a row that is not
           # `completed` is the API lagging: wait for it rather than call it a
           # failure. filter=all with the newest attempt per name, because
