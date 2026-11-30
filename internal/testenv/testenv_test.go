@@ -3,7 +3,6 @@ package testenv
 import (
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 )
 
@@ -56,36 +55,20 @@ func TestScrubKeepsHelperSignalsAndPins(t *testing.T) {
 }
 
 func TestMainScrubsRedirectsAndPinsBlankXDG(t *testing.T) {
-	saved := make(map[string]string)
-	for _, kv := range os.Environ() {
-		k, v, ok := strings.Cut(kv, "=")
-		if ok {
-			saved[k] = v
-		}
+	for _, k := range []string{"HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA"} {
+		t.Setenv(k, os.Getenv(k))
 	}
-	t.Cleanup(func() {
-		for _, kv := range os.Environ() {
-			k, _, ok := strings.Cut(kv, "=")
-			if ok {
-				_ = os.Unsetenv(k)
-			}
-		}
-		for k, v := range saved {
-			_ = os.Setenv(k, v)
-		}
-	})
-
-	_ = os.Setenv("HERMES_HOME", "/real/hermes")
-	_ = os.Setenv("GITHUB_TOKEN", "ghp_secret")
-	_ = os.Setenv("OPENAI_API_KEY", "sk-secret")
-	_ = os.Setenv("DEJA_CUSTOM_HELPER", "keep-helper")
-	_ = os.Setenv("DEJA_WRITE_EXTENSIONS", "1")
-	_ = os.Setenv("DEJA_PASS_CUSTOM", "keep-pass")
-	_ = os.Setenv("XDG_CONFIG_HOME", "/real/xdg/config")
-	_ = os.Setenv("XDG_DATA_HOME", "/real/xdg/data")
-	_ = os.Setenv("XDG_STATE_HOME", "/real/xdg/state")
-	_ = os.Setenv("XDG_CACHE_HOME", "/real/xdg/cache")
-	_ = os.Setenv("DEJA_NOTES_FILE", "/real/notes.jsonl")
+	t.Setenv("HERMES_HOME", "/real/hermes")
+	t.Setenv("GITHUB_TOKEN", "ghp_secret")
+	t.Setenv("OPENAI_API_KEY", "sk-secret")
+	t.Setenv("DEJA_CUSTOM_HELPER", "keep-helper")
+	t.Setenv("DEJA_WRITE_EXTENSIONS", "1")
+	t.Setenv("DEJA_PASS_CUSTOM", "keep-pass")
+	t.Setenv("XDG_CONFIG_HOME", "/real/xdg/config")
+	t.Setenv("XDG_DATA_HOME", "/real/xdg/data")
+	t.Setenv("XDG_STATE_HOME", "/real/xdg/state")
+	t.Setenv("XDG_CACHE_HOME", "/real/xdg/cache")
+	t.Setenv("DEJA_NOTES_FILE", "/real/notes.jsonl")
 
 	root, cleanup := PrepareTempHome("DEJA_PASS_")
 	if root == "" {

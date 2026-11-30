@@ -64,7 +64,7 @@ func TestHarnessRegistryCoversAllInstallPresenceAndDoctorRows(t *testing.T) {
 		if err != nil || !pr.Wired {
 			t.Fatalf("%s Probe after wire = (%+v, %v), want Wired=true", d.Name, pr, err)
 		}
-		if _, err := wireRegisteredJSONMCP(d.Name, "/bin/deja", true); err != nil {
+		if _, err = wireRegisteredJSONMCP(d.Name, "/bin/deja", true); err != nil {
 			t.Fatalf("wireRegisteredJSONMCP(%q, uninstall): %v", d.Name, err)
 		}
 		pr, err = js.Probe()

@@ -22,6 +22,27 @@ func stdJSONMCPSpec(name, blockKey string, pathFn func() string) func(exe string
 	}
 }
 
+func onlySentinel(name string, sentinelFn func() string) harness.Descriptor {
+	return harness.Descriptor{
+		Name:         name,
+		AppSentinels: func() []string { return []string{sentinelFn()} },
+	}
+}
+
+func jsonMCPDescriptor(name, blockKey string, sentinelFn, mcpPathFn func() string) harness.Descriptor {
+	return harness.Descriptor{
+		Name:         name,
+		AppSentinels: func() []string { return []string{sentinelFn()} },
+		MCPSpec:      stdJSONMCPSpec(name, blockKey, mcpPathFn),
+	}
+}
+
+func jsonMCPFileDescriptor(name string, dirFn func() string, file string) harness.Descriptor {
+	return jsonMCPDescriptor(name, "mcpServers", dirFn, func() string {
+		return filepath.Join(dirFn(), file)
+	})
+}
+
 func harnessDescriptors() []harness.Descriptor {
 	return []harness.Descriptor{
 		{
@@ -29,21 +50,12 @@ func harnessDescriptors() []harness.Descriptor {
 			Aliases:      []string{"claude"},
 			AppSentinels: func() []string { return []string{sources.ClaudeConfigDir(), sources.ClaudeJSONPath()} },
 		},
-		{
-			Name:         "codex",
-			AppSentinels: func() []string { return []string{sources.CodexHome()} },
-		},
+		onlySentinel("codex", sources.CodexHome),
 		{
 			Name:         "opencode",
 			AppSentinels: func() []string { return []string{filepath.Join(opencodeConfigHome(), "opencode")} },
 		},
-		{
-			Name:         "cursor",
-			AppSentinels: func() []string { return []string{sources.CursorCLIHome()} },
-			MCPSpec: stdJSONMCPSpec("cursor", "mcpServers", func() string {
-				return filepath.Join(sources.CursorCLIHome(), "mcp.json")
-			}),
-		},
+		jsonMCPFileDescriptor("cursor", sources.CursorCLIHome, "mcp.json"),
 		{
 			Name:         "gemini",
 			AppSentinels: func() []string { return []string{filepath.Join(sources.GeminiHome(), "settings.json")} },
@@ -51,13 +63,7 @@ func harnessDescriptors() []harness.Descriptor {
 				return filepath.Join(sources.GeminiHome(), "settings.json")
 			}),
 		},
-		{
-			Name:         "antigravity",
-			AppSentinels: func() []string { return []string{antigravityConfigHome()} },
-			MCPSpec: stdJSONMCPSpec("antigravity", "mcpServers", func() string {
-				return filepath.Join(antigravityConfigHome(), "mcp_config.json")
-			}),
-		},
+		jsonMCPFileDescriptor("antigravity", antigravityConfigHome, "mcp_config.json"),
 		{
 			Name:         "copilot",
 			AppSentinels: func() []string { return []string{sources.CopilotHome()} },
@@ -72,63 +78,21 @@ func harnessDescriptors() []harness.Descriptor {
 				}
 			},
 		},
-		{
-			Name:         "grok",
-			AppSentinels: func() []string { return []string{sources.GrokRoot()} },
-		},
-		{
-			Name:         "qwen",
-			AppSentinels: func() []string { return []string{sources.QwenConfigDir()} },
-			MCPSpec: stdJSONMCPSpec("qwen", "mcpServers", func() string {
-				return filepath.Join(sources.QwenConfigDir(), "settings.json")
-			}),
-		},
-		{
-			Name:         "gigacode",
-			AppSentinels: func() []string { return []string{sources.GigaCodeConfigDir()} },
-			MCPSpec: stdJSONMCPSpec("gigacode", "mcpServers", func() string {
-				return filepath.Join(sources.GigaCodeConfigDir(), "settings.json")
-			}),
-		},
-		{
-			Name:         "kimi",
-			AppSentinels: func() []string { return []string{sources.KimiConfigDir()} },
-			MCPSpec: stdJSONMCPSpec("kimi", "mcpServers", func() string {
-				return filepath.Join(sources.KimiConfigDir(), "mcp.json")
-			}),
-		},
-		{
-			Name:         "cline",
-			AppSentinels: func() []string { return []string{sources.ClineConfigDir()} },
-		},
-		{
-			Name:         "hermes",
-			AppSentinels: func() []string { return []string{sources.HermesHome()} },
-		},
-		{
-			Name:         "pi",
-			AppSentinels: func() []string { return []string{sources.PiConfigDir()} },
-			MCPSpec: stdJSONMCPSpec("pi", "mcpServers", func() string {
-				return filepath.Join(sources.PiConfigDir(), "mcp.json")
-			}),
-		},
-		{
-			Name:         "omp",
-			AppSentinels: func() []string { return []string{sources.OmpConfigDir()} },
-			MCPSpec: stdJSONMCPSpec("omp", "mcpServers", func() string {
-				return filepath.Join(sources.OmpConfigDir(), "mcp.json")
-			}),
-		},
+		onlySentinel("grok", sources.GrokRoot),
+		jsonMCPFileDescriptor("qwen", sources.QwenConfigDir, "settings.json"),
+		jsonMCPFileDescriptor("gigacode", sources.GigaCodeConfigDir, "settings.json"),
+		jsonMCPFileDescriptor("kimi", sources.KimiConfigDir, "mcp.json"),
+		onlySentinel("cline", sources.ClineConfigDir),
+		onlySentinel("hermes", sources.HermesHome),
+		jsonMCPFileDescriptor("pi", sources.PiConfigDir, "mcp.json"),
+		jsonMCPFileDescriptor("omp", sources.OmpConfigDir, "mcp.json"),
 		{
 			Name:         "deepseek",
 			Aliases:      []string{"dsh"},
 			HasAutoAlias: true,
 			AppSentinels: func() []string { return []string{sources.DSHHome()} },
 		},
-		{
-			Name:         "openclaw",
-			AppSentinels: func() []string { return []string{sources.OpenClawStateDir()} },
-		},
+		onlySentinel("openclaw", sources.OpenClawStateDir),
 		{
 			// aider keeps no config directory: its history file is what says it
 			// has been used here. The binary alone would match every machine that
@@ -136,108 +100,42 @@ func harnessDescriptors() []harness.Descriptor {
 			Name:         "aider",
 			AppSentinels: func() []string { return []string{filepath.Join(homeDir(), ".aider.chat.history.md")} },
 		},
-		{
-			// The session store, not the config directory: deja creates the
-			// latter itself, which would make every machine look like a Goose
-			// machine after one install.
-			Name:         "goose",
-			AppSentinels: func() []string { return []string{sources.GooseRoot()} },
-		},
-		{
-			Name:         "roo",
-			AppSentinels: func() []string { return []string{rooFirstRoot()} },
-		},
-		{
-			// Kilo Code is keyed on its own globalStorage rather than on the
-			// editor's: a VS Code install without the extension is not a Kilo
-			// machine, and --auto must not write settings for one.
-			Name:         "kilocode",
-			AppSentinels: func() []string { return []string{kilocodeFirstRoot()} },
-		},
+		// The session store, not the config directory: deja creates the
+		// latter itself, which would make every machine look like a Goose
+		// machine after one install.
+		onlySentinel("goose", sources.GooseRoot),
+		onlySentinel("roo", rooFirstRoot),
+		// Kilo Code is keyed on its own globalStorage rather than on the
+		// editor's: a VS Code install without the extension is not a Kilo
+		// machine, and --auto must not write settings for one.
+		onlySentinel("kilocode", kilocodeFirstRoot),
 		{
 			Name:         "mimo",
 			Aliases:      []string{"mimocode"},
 			HasAutoAlias: true,
 			AppSentinels: func() []string { return []string{sources.MimoDB()} },
 		},
-		{
-			Name:         "omnigent",
-			AppSentinels: func() []string { return []string{sources.OmnigentDB()} },
-			MCPSpec:      stdJSONMCPSpec("omnigent", "mcpServers", omnigentMCPPath),
-		},
-		{
-			Name:         "orca",
-			AppSentinels: func() []string { return []string{sources.OrcaDB()} },
-			MCPSpec:      stdJSONMCPSpec("orca", "mcpServers", orcaMCPPath),
-		},
-		{
-			// Cherry Studio keeps its servers in its own database, so --auto only
-			// writes the import file where the app itself has a store.
-			Name:         "cherrystudio",
-			AppSentinels: func() []string { return []string{cherryStudioFirstRoot()} },
-		},
-		{
-			Name:         "kiro",
-			AppSentinels: func() []string { return []string{sources.KiroRoot()} },
-		},
-		{
-			Name:         "senpi",
-			AppSentinels: func() []string { return []string{sources.SenpiRoot()} },
-			MCPSpec:      stdJSONMCPSpec("senpi", "mcpServers", senpiMCPPath),
-		},
-		{
-			Name:         "kimchi",
-			AppSentinels: func() []string { return []string{sources.KimchiRoot()} },
-			MCPSpec:      stdJSONMCPSpec("kimchi", "mcpServers", kimchiMCPPath),
-		},
-		{
-			Name:         "codewhale",
-			AppSentinels: func() []string { return []string{sources.CodeWhaleRoot()} },
-			MCPSpec:      stdJSONMCPSpec("codewhale", "servers", codewhaleMCPPath),
-		},
-		{
-			Name:         "junie",
-			AppSentinels: func() []string { return []string{sources.JunieRoot()} },
-			MCPSpec:      stdJSONMCPSpec("junie", "mcpServers", junieMCPPath),
-		},
-		{
-			Name:         "jetbrains",
-			AppSentinels: func() []string { return []string{sources.JetBrainsRoot()} },
-			MCPSpec:      stdJSONMCPSpec("jetbrains", "mcpServers", jetBrainsMCPPath),
-		},
+		jsonMCPDescriptor("omnigent", "mcpServers", sources.OmnigentDB, omnigentMCPPath),
+		jsonMCPDescriptor("orca", "mcpServers", sources.OrcaDB, orcaMCPPath),
+		// Cherry Studio keeps its servers in its own database, so --auto only
+		// writes the import file where the app itself has a store.
+		onlySentinel("cherrystudio", cherryStudioFirstRoot),
+		onlySentinel("kiro", sources.KiroRoot),
+		jsonMCPDescriptor("senpi", "mcpServers", sources.SenpiRoot, senpiMCPPath),
+		jsonMCPDescriptor("kimchi", "mcpServers", sources.KimchiRoot, kimchiMCPPath),
+		jsonMCPDescriptor("codewhale", "servers", sources.CodeWhaleRoot, codewhaleMCPPath),
+		jsonMCPDescriptor("junie", "mcpServers", sources.JunieRoot, junieMCPPath),
+		jsonMCPDescriptor("jetbrains", "mcpServers", sources.JetBrainsRoot, jetBrainsMCPPath),
 		{
 			Name:         "windsurf",
 			AppSentinels: func() []string { return []string{filepath.Join(sources.WindsurfRoot(), "cascade")} },
 		},
-		{
-			Name:         "gjc",
-			AppSentinels: func() []string { return []string{sources.GjcRoot()} },
-			MCPSpec:      stdJSONMCPSpec("gjc", "mcpServers", gjcMCPPath),
-		},
-		{
-			Name:         "zcode",
-			AppSentinels: func() []string { return []string{sources.ZCodeRoot()} },
-		},
-		{
-			Name:         "commandcode",
-			AppSentinels: func() []string { return []string{commandCodeFirstRoot()} },
-			MCPSpec:      stdJSONMCPSpec("commandcode", "mcpServers", commandCodeMCPPath),
-		},
-		{
-			Name:         "clawcode",
-			AppSentinels: func() []string { return []string{sources.ClawCodeRoot()} },
-			MCPSpec:      stdJSONMCPSpec("clawcode", "mcpServers", clawCodeSettings),
-		},
-		{
-			Name:         "ante",
-			AppSentinels: func() []string { return []string{sources.AnteRoot()} },
-			MCPSpec:      stdJSONMCPSpec("ante", "mcp_servers", anteSettingsPath),
-		},
-		{
-			Name:         "codebuddy",
-			AppSentinels: func() []string { return []string{sources.CodeBuddyRoot()} },
-			MCPSpec:      stdJSONMCPSpec("codebuddy", "mcpServers", codeBuddyMCPPath),
-		},
+		jsonMCPDescriptor("gjc", "mcpServers", sources.GjcRoot, gjcMCPPath),
+		onlySentinel("zcode", sources.ZCodeRoot),
+		jsonMCPDescriptor("commandcode", "mcpServers", commandCodeFirstRoot, commandCodeMCPPath),
+		jsonMCPDescriptor("clawcode", "mcpServers", sources.ClawCodeRoot, clawCodeSettings),
+		jsonMCPDescriptor("ante", "mcp_servers", sources.AnteRoot, anteSettingsPath),
+		jsonMCPDescriptor("codebuddy", "mcpServers", sources.CodeBuddyRoot, codeBuddyMCPPath),
 		{
 			Name:         "workbuddy",
 			AppSentinels: func() []string { return []string{filepath.Join(sources.WorkBuddyConfigDir(), "projects")} },
@@ -247,17 +145,11 @@ func harnessDescriptors() []harness.Descriptor {
 			Name:         "trae",
 			AppSentinels: func() []string { return []string{filepath.Join(sources.TraeRoot(), "sessions")} },
 		},
-		{
-			Name:         "muse",
-			AppSentinels: func() []string { return []string{sources.MuseRoot()} },
-		},
-		{
-			// The session store, not the config: deja creates mcp.json and the
-			// plugin package itself, so keying on the config would make every
-			// machine a MiniMax Code machine after one install.
-			Name:         "mcode",
-			AppSentinels: func() []string { return []string{sources.McodeRoot()} },
-		},
+		onlySentinel("muse", sources.MuseRoot),
+		// The session store, not the config: deja creates mcp.json and the
+		// plugin package itself, so keying on the config would make every
+		// machine a MiniMax Code machine after one install.
+		onlySentinel("mcode", sources.McodeRoot),
 		{
 			// The IDE's own globalStorage, not User/: deja writes User/mcp.json.
 			Name:         "trae-ide",
@@ -268,16 +160,10 @@ func harnessDescriptors() []harness.Descriptor {
 			Name:         "reasonix",
 			AppSentinels: func() []string { return []string{filepath.Join(sources.ReasonixHome(), "config.toml")} },
 		},
-		{
-			// Amp's thread store rather than its settings file: deja writes into
-			// the settings file.
-			Name:         "amp",
-			AppSentinels: func() []string { return []string{sources.AmpRoot()} },
-		},
-		{
-			Name:         "prime",
-			AppSentinels: func() []string { return []string{sources.PrimeRoot()} },
-		},
+		// Amp's thread store rather than its settings file: deja writes into
+		// the settings file.
+		onlySentinel("amp", sources.AmpRoot),
+		onlySentinel("prime", sources.PrimeRoot),
 		{
 			Name:         "crush",
 			AppSentinels: func() []string { return []string{filepath.Join(sources.CrushDataHome(), "projects.json")} },
@@ -286,19 +172,13 @@ func harnessDescriptors() []harness.Descriptor {
 			Name:         "continue",
 			AppSentinels: func() []string { return []string{filepath.Join(sources.ContinueRoot(), "sessions")} },
 		},
-		{
-			Name:         "zed",
-			AppSentinels: func() []string { return []string{sources.ZedRoot()} },
-		},
+		onlySentinel("zed", sources.ZedRoot),
 		{
 			Name:         "devin",
 			AppSentinels: func() []string { return []string{filepath.Join(devinConfigDir(), "cli")} },
 			MCPSpec:      stdJSONMCPSpec("devin", "mcpServers", devinMCPConfigPath),
 		},
-		{
-			Name:         "vscode",
-			AppSentinels: func() []string { return []string{vsCodeFirstRoot()} },
-		},
+		onlySentinel("vscode", vsCodeFirstRoot),
 	}
 }
 

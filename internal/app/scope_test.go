@@ -125,14 +125,18 @@ func TestResolveQueryScope(t *testing.T) {
 
 	t.Run("live lineage callback and ApplyToSearch", func(t *testing.T) {
 		cutAt := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
+		idxDir := t.TempDir()
 		calls := 0
 		scope, err := ResolveQueryScope(QueryScopeInput{
-			IndexDir:           t.TempDir(),
+			IndexDir:           idxDir,
 			Project:            "sample",
 			Harness:            "notes",
 			IncludeLiveLineage: true,
 			LiveLineageCut: func(indexDir string) (map[string]bool, map[string]time.Time) {
 				calls++
+				if indexDir != idxDir {
+					t.Errorf("LiveLineageCut indexDir = %q, want %q", indexDir, idxDir)
+				}
 				return map[string]bool{"live-1": true}, map[string]time.Time{"fork-1": cutAt}
 			},
 		})
@@ -237,7 +241,7 @@ func TestFilterSliceByLive(t *testing.T) {
 		},
 		meta,
 	)
-	var ids []string
+	ids := make([]string, 0, len(got))
 	for _, it := range got {
 		ids = append(ids, it.id)
 	}

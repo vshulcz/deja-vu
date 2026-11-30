@@ -9,16 +9,8 @@ type QueryScopeInput = app.QueryScopeInput
 // QueryScope holds a normalized project/harness/live-session filter.
 type QueryScope = app.QueryScope
 
-func resolveProjectInput(project, fallbackCWD string) (string, []string) {
-	return app.ResolveProjectInput(project, fallbackCWD)
-}
-
 func normalizeProjectName(project, fallbackCWD string) string {
 	return app.NormalizeProjectName(project, fallbackCWD)
-}
-
-func projectNamesForDir(cwd string) []string {
-	return app.ProjectNamesForDir(cwd)
 }
 
 func resolveQueryScope(in QueryScopeInput) (QueryScope, error) {
