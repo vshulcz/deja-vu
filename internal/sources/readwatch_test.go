@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -122,11 +123,14 @@ func TestAStalledDirectoryIsNotWaitedOnTwice(t *testing.T) {
 	if _, err := Watch(filepath.Join(dir, "a.jsonl"), func() (int, error) { <-block; return 0, nil }); err == nil {
 		t.Fatal("a blocked read was not given up")
 	}
+	t.Setenv("DEJA_STORE_TIMEOUT", "5s")
+	var called atomic.Bool
 	start := time.Now()
-	_, err := Watch(filepath.Join(dir, "b.jsonl"), func() (int, error) { <-block; return 0, nil })
+	_, err := Watch(filepath.Join(dir, "b.jsonl"), func() (int, error) { called.Store(true); <-block; return 0, nil })
+	elapsed := time.Since(start)
 	var stalled *StalledReadError
-	if !errors.As(err, &stalled) || time.Since(start) > 50*time.Millisecond {
-		t.Fatalf("the second file waited %v (%v)", time.Since(start), err)
+	if !errors.As(err, &stalled) || stalled == nil || stalled.Idle != 0 || called.Load() || elapsed >= 2*time.Second {
+		t.Fatalf("the second file waited %v (called=%v, err=%v)", elapsed, called.Load(), err)
 	}
 	other := t.TempDir()
 	if n, err := Watch(filepath.Join(other, "c.jsonl"), func() (int, error) { return 7, nil }); err != nil || n != 7 {
