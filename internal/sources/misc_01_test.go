@@ -1478,6 +1478,125 @@ func TestSQLiteOutputSurfacesStderr(t *testing.T) {
 	}
 }
 
+func TestClaudeMemDB17xNullableMemorySessionIDAndChildWatermark(t *testing.T) {
+	if !SQLite3Available() {
+		t.Skip("sqlite3 CLI not available")
+	}
+	schema := `
+create table sdk_sessions (
+  id integer primary key autoincrement,
+  content_session_id text not null,
+  memory_session_id text,
+  project text,
+  started_at_epoch integer,
+  completed_at_epoch integer
+);
+create table user_prompts (
+  id integer primary key autoincrement,
+  content_session_id text,
+  prompt_text text,
+  created_at_epoch integer
+);
+insert into sdk_sessions (content_session_id, memory_session_id, project, started_at_epoch, completed_at_epoch)
+values ('content-null-mem', null, '/Users/alice/projects/demo-null', 1700000000, null);
+insert into user_prompts (content_session_id, prompt_text, created_at_epoch)
+values ('content-null-mem', 'prompt on null memory_session_id', 1700000500);
+`
+	db := filepath.Join(t.TempDir(), "claude-mem.db")
+	cmd := exec.CommandContext(t.Context(), "sqlite3", db)
+	cmd.Stdin = strings.NewReader(schema)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("create fixture: %v: %s", err, out)
+	}
+
+	sessions, err := ParseClaudeMemDB(db)
+	if err != nil {
+		t.Fatalf("ParseClaudeMemDB err: %v", err)
+	}
+	if len(sessions) != 1 {
+		t.Fatalf("ParseClaudeMemDB returned %d sessions, want 1", len(sessions))
+	}
+	if sessions[0].ID != "cm-content-null-mem" {
+		t.Errorf("ID = %q, want %q", sessions[0].ID, "cm-content-null-mem")
+	}
+	if !sessions[0].Updated.Equal(time.Unix(1700000500, 0)) {
+		t.Errorf("Updated = %v, want %v", sessions[0].Updated, time.Unix(1700000500, 0))
+	}
+
+	sinceBetween, err := ParseClaudeMemDBSince(db, time.Unix(1700000100, 0))
+	if err != nil {
+		t.Fatalf("ParseClaudeMemDBSince err: %v", err)
+	}
+	if len(sinceBetween) != 1 {
+		t.Fatalf("ParseClaudeMemDBSince after started_at with newer child row returned %d sessions, want 1", len(sinceBetween))
+	}
+
+	sinceAfter, err := ParseClaudeMemDBSince(db, time.Unix(1700000600, 0))
+	if err != nil {
+		t.Fatalf("ParseClaudeMemDBSince err: %v", err)
+	}
+	if len(sinceAfter) != 0 {
+		t.Fatalf("ParseClaudeMemDBSince after child row returned %d sessions, want 0", len(sinceAfter))
+	}
+}
+
+func TestClaudeMemDBSessionDBIDJoin(t *testing.T) {
+	if !SQLite3Available() {
+		t.Skip("sqlite3 CLI not available")
+	}
+	schema := `
+create table sdk_sessions (
+  id integer primary key autoincrement,
+  content_session_id text not null,
+  memory_session_id text,
+  platform_source text,
+  project text,
+  started_at_epoch integer,
+  completed_at_epoch integer
+);
+create table user_prompts (
+  id integer primary key autoincrement,
+  session_db_id integer,
+  content_session_id text,
+  prompt_text text,
+  created_at_epoch integer
+);
+insert into sdk_sessions (id, content_session_id, memory_session_id, platform_source, project, started_at_epoch, completed_at_epoch)
+values
+  (1, 'shared-content', 'mem-a', 'claude-code', '/tmp/a', 1700000000, 1700000100),
+  (2, 'shared-content', 'mem-b', 'opencode', '/tmp/b', 1700000000, 1700000100);
+insert into user_prompts (session_db_id, content_session_id, prompt_text, created_at_epoch)
+values
+  (1, 'shared-content', 'only for mem-a', 1700000010),
+  (2, 'shared-content', 'only for mem-b', 1700000020);
+`
+	db := filepath.Join(t.TempDir(), "claude-mem.db")
+	cmd := exec.CommandContext(t.Context(), "sqlite3", db)
+	cmd.Stdin = strings.NewReader(schema)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("create fixture: %v: %s", err, out)
+	}
+
+	sessions, err := ParseClaudeMemDB(db)
+	if err != nil {
+		t.Fatalf("ParseClaudeMemDB err: %v", err)
+	}
+	if len(sessions) != 2 {
+		t.Fatalf("ParseClaudeMemDB returned %d sessions, want 2", len(sessions))
+	}
+	for _, s := range sessions {
+		if len(s.Messages) != 1 {
+			t.Fatalf("session %s has %d messages, want 1 (cross-joined?): %v", s.ID, len(s.Messages), s.Messages)
+		}
+		if s.ID == "cm-mem-a" && s.Messages[0].Text != "only for mem-a" {
+			t.Errorf("cm-mem-a message = %q, want %q", s.Messages[0].Text, "only for mem-a")
+		}
+		if s.ID == "cm-mem-b" && s.Messages[0].Text != "only for mem-b" {
+			t.Errorf("cm-mem-b message = %q, want %q", s.Messages[0].Text, "only for mem-b")
+		}
+	}
+}
+
 const clawCodeCall = `{"type":"message","message":{"role":"assistant","blocks":[{"type":"tool_use","id":"call-cc-1","name":"bash","input":"{\"command\":\"go test ./...\"}"}]}}` + "\n"
 
 func clawCodeResult(outputJSON string, isError bool) string {

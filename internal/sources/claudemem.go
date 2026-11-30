@@ -49,10 +49,11 @@ func ParseClaudeMemDBSince(db string, t time.Time) ([]model.Session, error) {
 		return nil, nil
 	}
 	sdkIDCol := firstCol(sCols, "sdk_session_id", "memory_session_id")
-	if sdkIDCol == "" {
+	claudeIDCol := firstCol(sCols, "claude_session_id", "content_session_id")
+	sessionIDExpr := claudeMemSessionIDExpr(sCols, sdkIDCol, claudeIDCol)
+	if sessionIDExpr == "" {
 		return nil, nil
 	}
-	claudeIDCol := firstCol(sCols, "claude_session_id", "content_session_id")
 	createdCol := firstCol(sCols, "created_at_epoch", "started_at_epoch")
 	completedCol := firstCol(sCols, "completed_at_epoch")
 	lastActivityCol := firstCol(sCols, "last_activity_epoch")
@@ -66,6 +67,26 @@ func ParseClaudeMemDBSince(db string, t time.Time) ([]model.Session, error) {
 				conds = append(conds, newerThanEpoch("s."+col, cutoff))
 			}
 		}
+		for _, child := range []struct {
+			table string
+			alias string
+		}{
+			{"user_prompts", "u2"},
+			{"observations", "o2"},
+			{"session_summaries", "m2"},
+		} {
+			cCols := cols[child.table]
+			if len(cCols) == 0 {
+				continue
+			}
+			cCreated := firstCol(cCols, "created_at_epoch", "started_at_epoch")
+			if cCreated == "" {
+				continue
+			}
+			if joinCond, ok := claudeMemJoinCond(child.alias, cCols, sCols, sdkIDCol, claudeIDCol); ok {
+				conds = append(conds, "exists (select 1 from "+child.table+" "+child.alias+" where "+joinCond+" and "+newerThanEpoch(child.alias+"."+cCreated, cutoff)+")")
+			}
+		}
 		if len(conds) > 0 {
 			where = " where (" + strings.Join(conds, " or ") + ")"
 		}
@@ -75,7 +96,7 @@ func ParseClaudeMemDBSince(db string, t time.Time) ([]model.Session, error) {
 	if createdCol != "" {
 		orderBy = " order by s." + createdCol
 	}
-	qSessions := "select json_object('sdk_session_id',cast(s." + sdkIDCol + " as text)," +
+	qSessions := "select json_object('sdk_session_id'," + sessionIDExpr + "," +
 		"'claude_session_id'," + sqlTextCol("s", claudeIDCol) + "," +
 		"'project'," + sqlTextCol("s", firstCol(sCols, "project")) + "," +
 		"'created_at_epoch'," + sqlEpochCol("s", createdCol) + "," +
@@ -123,9 +144,9 @@ func ParseClaudeMemDBSince(db string, t time.Time) ([]model.Session, error) {
 		sessionOrder = append(sessionOrder, r.SDKSessionID)
 	}
 
-	appendClaudeMemPrompts(db, where, sdkIDCol, claudeIDCol, cols["user_prompts"], sessionsByID)
-	appendClaudeMemObservations(db, where, sdkIDCol, claudeIDCol, cols["observations"], sessionsByID)
-	appendClaudeMemSummaries(db, where, sdkIDCol, claudeIDCol, cols["session_summaries"], sessionsByID)
+	appendClaudeMemPrompts(db, where, sessionIDExpr, sdkIDCol, claudeIDCol, sCols, cols["user_prompts"], sessionsByID)
+	appendClaudeMemObservations(db, where, sessionIDExpr, sdkIDCol, claudeIDCol, sCols, cols["observations"], sessionsByID)
+	appendClaudeMemSummaries(db, where, sessionIDExpr, sdkIDCol, claudeIDCol, sCols, cols["session_summaries"], sessionsByID)
 
 	var result []model.Session
 	for _, id := range sessionOrder {
@@ -184,14 +205,44 @@ func sqlEpochCol(alias, col string) string {
 	return "coalesce(" + alias + "." + col + ",0)"
 }
 
-func claudeMemJoin(alias string, childCols map[string]bool, sdkIDCol, claudeIDCol string) (string, bool) {
-	if childID := firstCol(childCols, "sdk_session_id", "memory_session_id"); childID != "" {
-		return " join sdk_sessions s on " + alias + "." + childID + " = s." + sdkIDCol, true
+func claudeMemSessionIDExpr(sCols map[string]bool, sdkIDCol, claudeIDCol string) string {
+	var parts []string
+	for _, col := range []string{sdkIDCol, claudeIDCol} {
+		if col != "" {
+			parts = append(parts, "nullif(cast(s."+col+" as text),'')")
+		}
+	}
+	if sCols["id"] {
+		parts = append(parts, "nullif(cast(s.id as text),'')")
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return "coalesce(" + strings.Join(parts, ",") + ",'')"
+}
+
+func claudeMemJoinCond(alias string, childCols, sCols map[string]bool, sdkIDCol, claudeIDCol string) (string, bool) {
+	if childCols["session_db_id"] && sCols["id"] {
+		if childCols["content_session_id"] && claudeIDCol != "" {
+			return "(" + alias + ".session_db_id = s.id or (" + alias + ".session_db_id is null and " + alias + ".content_session_id = s." + claudeIDCol + "))", true
+		}
+		return alias + ".session_db_id = s.id", true
+	}
+	if childID := firstCol(childCols, "sdk_session_id", "memory_session_id"); childID != "" && sdkIDCol != "" {
+		return alias + "." + childID + " = s." + sdkIDCol, true
 	}
 	if childCols["content_session_id"] && claudeIDCol != "" {
-		return " join sdk_sessions s on " + alias + ".content_session_id = s." + claudeIDCol, true
+		return alias + ".content_session_id = s." + claudeIDCol, true
 	}
 	return "", false
+}
+
+func claudeMemJoin(alias string, childCols, sCols map[string]bool, sdkIDCol, claudeIDCol string) (string, bool) {
+	cond, ok := claudeMemJoinCond(alias, childCols, sCols, sdkIDCol, claudeIDCol)
+	if !ok {
+		return "", false
+	}
+	return " join sdk_sessions s on " + cond, true
 }
 
 func claudeMemProjectName(raw string) string {
@@ -215,11 +266,11 @@ func claudeMemUpdatedTime(lastActivity, completed int64, started time.Time) time
 	return started
 }
 
-func appendClaudeMemPrompts(db, where, sdkIDCol, claudeIDCol string, uCols map[string]bool, sessionsByID map[string]*model.Session) {
+func appendClaudeMemPrompts(db, where, sessionIDExpr, sdkIDCol, claudeIDCol string, sCols, uCols map[string]bool, sessionsByID map[string]*model.Session) {
 	if len(uCols) == 0 {
 		return
 	}
-	join, ok := claudeMemJoin("u", uCols, sdkIDCol, claudeIDCol)
+	join, ok := claudeMemJoin("u", uCols, sCols, sdkIDCol, claudeIDCol)
 	if !ok {
 		return
 	}
@@ -228,7 +279,7 @@ func appendClaudeMemPrompts(db, where, sdkIDCol, claudeIDCol string, uCols map[s
 	if createdCol != "" {
 		orderBy = " order by u." + createdCol
 	}
-	qPrompts := "select json_object('sdk_session_id',cast(s." + sdkIDCol + " as text)," +
+	qPrompts := "select json_object('sdk_session_id'," + sessionIDExpr + "," +
 		"'prompt_text'," + sqlTextCol("u", firstCol(uCols, "prompt_text")) + "," +
 		"'created_at_epoch'," + sqlEpochCol("u", createdCol) + ") " +
 		"from user_prompts u" + join + where + orderBy
@@ -256,11 +307,11 @@ func appendClaudeMemPrompts(db, where, sdkIDCol, claudeIDCol string, uCols map[s
 	}
 }
 
-func appendClaudeMemObservations(db, where, sdkIDCol, claudeIDCol string, oCols map[string]bool, sessionsByID map[string]*model.Session) {
+func appendClaudeMemObservations(db, where, sessionIDExpr, sdkIDCol, claudeIDCol string, sCols, oCols map[string]bool, sessionsByID map[string]*model.Session) {
 	if len(oCols) == 0 {
 		return
 	}
-	join, ok := claudeMemJoin("o", oCols, sdkIDCol, claudeIDCol)
+	join, ok := claudeMemJoin("o", oCols, sCols, sdkIDCol, claudeIDCol)
 	if !ok {
 		return
 	}
@@ -269,7 +320,7 @@ func appendClaudeMemObservations(db, where, sdkIDCol, claudeIDCol string, oCols 
 	if createdCol != "" {
 		orderBy = " order by o." + createdCol
 	}
-	qObs := "select json_object('sdk_session_id',cast(s." + sdkIDCol + " as text)," +
+	qObs := "select json_object('sdk_session_id'," + sessionIDExpr + "," +
 		"'title'," + sqlTextCol("o", firstCol(oCols, "title")) + "," +
 		"'subtitle'," + sqlTextCol("o", firstCol(oCols, "subtitle")) + "," +
 		"'narrative'," + sqlTextCol("o", firstCol(oCols, "narrative")) + "," +
@@ -348,11 +399,11 @@ func parseClaudeMemFiles(raw string) []string {
 	return out
 }
 
-func appendClaudeMemSummaries(db, where, sdkIDCol, claudeIDCol string, mCols map[string]bool, sessionsByID map[string]*model.Session) {
+func appendClaudeMemSummaries(db, where, sessionIDExpr, sdkIDCol, claudeIDCol string, sCols, mCols map[string]bool, sessionsByID map[string]*model.Session) {
 	if len(mCols) == 0 {
 		return
 	}
-	join, ok := claudeMemJoin("m", mCols, sdkIDCol, claudeIDCol)
+	join, ok := claudeMemJoin("m", mCols, sCols, sdkIDCol, claudeIDCol)
 	if !ok {
 		return
 	}
@@ -361,7 +412,7 @@ func appendClaudeMemSummaries(db, where, sdkIDCol, claudeIDCol string, mCols map
 	if createdCol != "" {
 		orderBy = " order by m." + createdCol
 	}
-	qSum := "select json_object('sdk_session_id',cast(s." + sdkIDCol + " as text)," +
+	qSum := "select json_object('sdk_session_id'," + sessionIDExpr + "," +
 		"'request'," + sqlTextCol("m", firstCol(mCols, "request")) + "," +
 		"'investigated'," + sqlTextCol("m", firstCol(mCols, "investigated")) + "," +
 		"'learned'," + sqlTextCol("m", firstCol(mCols, "learned")) + "," +
@@ -429,8 +480,8 @@ func finalizeClaudeMemSession(s *model.Session) {
 	if s.Started.IsZero() {
 		s.Started = s.Messages[0].Time
 	}
-	if s.Updated.IsZero() {
-		s.Updated = s.Messages[len(s.Messages)-1].Time
+	if last := s.Messages[len(s.Messages)-1].Time; s.Updated.IsZero() || last.After(s.Updated) {
+		s.Updated = last
 	}
 	if s.Updated.Before(s.Started) {
 		s.Updated = s.Started
