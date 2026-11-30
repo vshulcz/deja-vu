@@ -88,18 +88,92 @@ func TestHandoffFramesThePackagedContext(t *testing.T) {
 // makes recall answer with tool echoes instead of what the user said.
 func TestIsAgentArtifactSpotsPlumbing(t *testing.T) {
 	for text, want := range map[string]bool{
-		"<environment_context>cwd: /tmp</environment_context>": true,
-		"total 24\ndrwxr-xr-x  3 user staff":                   true,
-		"File created successfully at: /tmp/x.go":              true,
-		"diff --git a/main.go b/main.go":                       true,
-		"$ go test ./...":                                      true,
-		"the connection pool keeps running out":                false,
-		"why did we replace the etag reuse?":                   false,
-		"":                                                     false,
+		"<environment_context>cwd: /tmp</environment_context>":                                                     true,
+		"# AGENTS.md instructions for C:\\repo\n\n<INSTRUCTIONS>\nbe terse\n</INSTRUCTIONS>":                       true,
+		"# AGENTS.md instructions for C:\\repo\n\n<INSTRUCTIONS>\nbe terse\n</INSTRUCTIONS>\nfix the failing test": false,
+		"total 24\ndrwxr-xr-x  3 user staff":                                                                       true,
+		"File created successfully at: /tmp/x.go":                                                                  true,
+		"diff --git a/main.go b/main.go":                                                                           true,
+		"$ go test ./...":                                                                                          true,
+		"the connection pool keeps running out":                                                                    false,
+		"why did we replace the etag reuse?":                                                                       false,
+		"":                                                                                                         false,
 	} {
 		if got := IsAgentArtifact(text); got != want {
 			t.Fatalf("IsAgentArtifact(%.40q) = %v, want %v", text, got, want)
 		}
+	}
+	withBlock := "# AGENTS.md instructions for C:\\repo\n\n<INSTRUCTIONS>\nbe terse\n</INSTRUCTIONS>\nreal question"
+	if got := StripClosedHarnessBlocks(withBlock); got != "real question" {
+		t.Fatalf("StripClosedHarnessBlocks = %q, want %q", got, "real question")
+	}
+	if got := StripHarnessBlocks(withBlock); got != "real question" {
+		t.Fatalf("StripHarnessBlocks = %q, want %q", got, "real question")
+	}
+}
+
+func TestStripAgentsBlockAndCloserAfterEdges(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		in       string
+		wantRest string
+		wantOK   bool
+	}{
+		{
+			name:     "bare heading",
+			in:       "# AGENTS.md instructions\n<INSTRUCTIONS>rules</INSTRUCTIONS>\ntail",
+			wantRest: "\ntail",
+			wantOK:   true,
+		},
+		{
+			name:     "directory heading with CRLF and nested INSTRUCTIONS",
+			in:       "# AGENTS.md instructions for C:\\repo\r\n\r\n<INSTRUCTIONS>outer<INSTRUCTIONS>inner</INSTRUCTIONS>end</INSTRUCTIONS>\ntail",
+			wantRest: "\ntail",
+			wantOK:   true,
+		},
+		{
+			name:   "unrelated text",
+			in:     "plain question",
+			wantOK: false,
+		},
+		{
+			name:   "for dir without newline",
+			in:     "# AGENTS.md instructions for my team",
+			wantOK: false,
+		},
+		{
+			name:   "empty dir before newline",
+			in:     "# AGENTS.md instructions for   \r\n<INSTRUCTIONS>x</INSTRUCTIONS>",
+			wantOK: false,
+		},
+		{
+			name:   "heading without INSTRUCTIONS opener",
+			in:     "# AGENTS.md instructions for /repo\nHow do I disable this?",
+			wantOK: false,
+		},
+		{
+			name:   "unclosed INSTRUCTIONS",
+			in:     "# AGENTS.md instructions for /repo\n<INSTRUCTIONS>never closed",
+			wantOK: false,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rest, ok := StripAgentsBlock(tc.in)
+			if ok != tc.wantOK || rest != tc.wantRest {
+				t.Fatalf("StripAgentsBlock(%q) = (%q, %v), want (%q, %v)", tc.in, rest, ok, tc.wantRest, tc.wantOK)
+			}
+		})
+	}
+
+	nested := "<T>a<T>b</T>c</T>tail"
+	if end, ok := CloserAfter(nested, "<T>", "</T>"); !ok || nested[end:] != "tail" {
+		t.Fatalf("CloserAfter(nested) = (%d, %v), want tail=%q", end, ok, "tail")
+	}
+	if _, ok := CloserAfter("<T>a<T>b</T>", "<T>", "</T>"); ok {
+		t.Fatal("CloserAfter should return false when outer tag is unclosed")
+	}
+	if _, ok := CloserAfter("<T>abc", "<T>", "</T>"); ok {
+		t.Fatal("CloserAfter should return false when closer is missing")
 	}
 }
 

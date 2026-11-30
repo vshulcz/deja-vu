@@ -821,6 +821,9 @@ func IsAgentArtifact(text string) bool {
 	if IsCompactionSummary(trimmed) || IsHookStatusLine(trimmed) || isReviewVerdict(trimmed) || harnessNotice(trimmed) {
 		return true
 	}
+	if rest, ok := StripAgentsBlock(trimmed); ok && strings.TrimSpace(rest) == "" {
+		return true
+	}
 	// Harness preambles injected as user turns: <environment_context>,
 	// <user_instructions> and similar XML-wrapped plumbing.
 	if strings.HasPrefix(trimmed, "<") && strings.Contains(trimmed, "</") {

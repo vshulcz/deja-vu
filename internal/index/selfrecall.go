@@ -1,6 +1,10 @@
 package index
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/vshulcz/deja-vu/internal/digest"
+)
 
 // deja injects recall into an agent's context wrapped in <deja-recall> markers.
 // The harness then writes that context into its own transcript, and deja indexes
@@ -77,25 +81,6 @@ var injectedPrefixBlocks = [][2]string{
 	{"<user_instructions>", "</user_instructions>"},
 }
 
-// agentsHeading is the line Codex writes above the AGENTS.md block it injects,
-// and it needs its own rule rather than a place in the list above.
-//
-// As a plain open/close pair it spans from the heading to the *next*
-// `</INSTRUCTIONS>` anywhere in the message, and the two do not have to belong
-// together. A person writing "# AGENTS.md instructions — how do I stop Codex
-// injecting these? Mine is: <INSTRUCTIONS>be terse</INSTRUCTIONS>" lost the
-// whole question, which is precisely the message someone writes when reporting
-// this bug. Requiring the opening tag to follow the heading immediately makes
-// the span the injected block and nothing else.
-const (
-	agentsHeading = "# AGENTS.md instructions"
-	agentsOpen    = "<INSTRUCTIONS>"
-	agentsClose   = "</INSTRUCTIONS>"
-)
-
-// Whole-line markers: a harness note that occupies its own line, with no
-// closing tag. Matched at line granularity so a line quoting one inside a real
-// message does not take the message with it.
 var injectedLines = []string{
 	// The preamble a harness writes when it resumes a compacted session. It is
 	// the harness explaining itself to the model, and it titled real sessions
@@ -196,18 +181,7 @@ func stripInjectedPrefixes(text string) string {
 // immediately by the block it introduces. Anything else that begins with the
 // same words is someone talking about it.
 func stripAgentsBlock(trimmed string) (string, bool) {
-	if !strings.HasPrefix(trimmed, agentsHeading) {
-		return "", false
-	}
-	rest := strings.TrimSpace(trimmed[len(agentsHeading):])
-	if !strings.HasPrefix(rest, agentsOpen) {
-		return "", false
-	}
-	end, ok := closerAfter(rest, agentsOpen, agentsClose)
-	if !ok {
-		return "", false
-	}
-	return rest[end:], true
+	return digest.StripAgentsBlock(trimmed)
 }
 
 // closerAfter returns the offset just past the closer that matches the opener
@@ -215,26 +189,7 @@ func stripAgentsBlock(trimmed string) (string, bool) {
 // count, `<T>a<T>b</T>c</T>tail` strips to `c</T>tail` and leaves a dangling
 // closer in the index.
 func closerAfter(text, open, closeTag string) (int, bool) {
-	depth := 1
-	i := len(open)
-	for i < len(text) {
-		nextClose := strings.Index(text[i:], closeTag)
-		if nextClose < 0 {
-			return 0, false
-		}
-		nextOpen := strings.Index(text[i:], open)
-		if nextOpen >= 0 && nextOpen < nextClose {
-			depth++
-			i += nextOpen + len(open)
-			continue
-		}
-		depth--
-		i += nextClose + len(closeTag)
-		if depth == 0 {
-			return i, true
-		}
-	}
-	return 0, false
+	return digest.CloserAfter(text, open, closeTag)
 }
 
 // unwrapBlock removes a wrapper's tags and keeps what is between them.

@@ -873,10 +873,12 @@ func carriedText(harness, role, text string) string {
 }
 
 // retitleWrappedPaste clears a title an older reader cut from a prompt still
-// inside its paste wrapper, so metaForSession derives it again from the
-// unwrapped turns.
+// inside its paste wrapper or Codex AGENTS.md preamble, so metaForSession
+// derives it again from the unwrapped turns.
 func retitleWrappedPaste(s *model.Session) {
-	if strings.Contains(s.Title, "<pasted_content id=") {
+	if strings.Contains(s.Title, "<pasted_content id=") ||
+		strings.HasPrefix(s.Title, "# AGENTS.md instructions for ") ||
+		(strings.HasPrefix(s.Title, "# AGENTS.md instructions") && strings.Contains(s.Title, "<INSTRUCTIONS>")) {
 		s.Title = ""
 		s.AgentTitle = false
 	}

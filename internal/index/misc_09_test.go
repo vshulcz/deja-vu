@@ -2268,6 +2268,42 @@ func TestAgentsHeadingNeedsItsBlockToFollow(t *testing.T) {
 	}
 }
 
+// Codex writes the AGENTS.md heading with the directory ("# AGENTS.md instructions for C:\example").
+// The suffix is skipped so the block is stripped, while genuine messages discussing the heading remain untouched.
+func TestAgentsHeadingWithDirectory(t *testing.T) {
+	for _, injected := range []string{
+		"# AGENTS.md instructions for C:\\example\n\n<INSTRUCTIONS>\n# Example rules\n\n## Deploy\n</INSTRUCTIONS>\nthe real question",
+		"# AGENTS.md instructions for /home/me/my repo\n\n<INSTRUCTIONS>project rules</INSTRUCTIONS>\nthe real question",
+		"# AGENTS.md instructions for C:\\example\r\n\r\n<INSTRUCTIONS>\r\nrules\r\n</INSTRUCTIONS>\r\nthe real question",
+	} {
+		if got := strings.TrimSpace(stripSelfRecall(injected)); got != "the real question" {
+			t.Errorf("block under a directory heading was kept:\n  in  %q\n  out %q", injected, got)
+		}
+	}
+	for _, genuine := range []string{
+		"# AGENTS.md instructions for C:\\repo\n\nHow do I stop Codex injecting these? Mine is:\n<INSTRUCTIONS>be terse</INSTRUCTIONS>\n",
+		"# AGENTS.md instructions for my team are confusing",
+		"# AGENTS.md instructions, for the record\n<INSTRUCTIONS>x</INSTRUCTIONS>",
+		"# AGENTS.md instructions for \n<INSTRUCTIONS>x</INSTRUCTIONS>",
+		"# AGENTS.md instructions for   \r\n<INSTRUCTIONS>x</INSTRUCTIONS>",
+	} {
+		if got := stripSelfRecall(genuine); got != genuine {
+			t.Errorf("ate a real message:\n  in  %q\n  out %q", genuine, got)
+		}
+	}
+
+	for _, title := range []string{
+		"# AGENTS.md instructions for C:\\example <INSTRUCTIONS> rules",
+		"# AGENTS.md instructions for /Users/alex/work/very-long-workspace-name…",
+	} {
+		s := model.Session{Title: title, AgentTitle: true}
+		retitleWrappedPaste(&s)
+		if s.Title != "" || s.AgentTitle {
+			t.Errorf("retitleWrappedPaste(%q) did not clear AGENTS.md title: %+v", title, s)
+		}
+	}
+}
+
 // Nested copies of the same tag must be counted, or the outer closer is left
 // behind in the index.
 func TestPrefixStripCountsNesting(t *testing.T) {
