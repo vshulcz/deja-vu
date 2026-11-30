@@ -1695,7 +1695,13 @@ func TestTheFrameAndTheInstructionsSayTheSameAboutRecalledLines(t *testing.T) {
 			t.Errorf("the policy text carries an em dash: %q", text)
 		}
 	}
-	for _, text := range []string{kiroSteering("deja"), hermesMemoryPy("deja"), string(repoFile(t, "GEMINI.md"))} {
+	for _, text := range []string{
+		kiroSteering("deja"),
+		hermesMemoryPy("deja"),
+		antigravityPluginRules,
+		string(repoFile(t, "GEMINI.md")),
+		string(repoFile(t, "QWEN.md")),
+	} {
 		flat := strings.Join(strings.Fields(strings.ReplaceAll(text, `"`, "")), " ")
 		if !strings.Contains(flat, "User said (this project)") {
 			t.Errorf("a steering file does not name the mark:\n%s", text)
@@ -2364,12 +2370,17 @@ func TestCommonDirPrefixStopsAtADirectoryBoundary(t *testing.T) {
 // when to recall has to name them, not just the one the sessions went through.
 func TestEverySurfaceCarriesTheQuietTriggers(t *testing.T) {
 	surfaces := map[string]string{
-		"mcp instructions":  mcpInstructions(t.TempDir(), ""),
-		"guidance block":    guidanceBody,
-		"skill body":        skillBody,
-		"skill frontmatter": skillFile(""),
-		"cli skill":         cliSkillFile(),
-		"hermes provider":   hermesMemoryPy("deja"),
+		"mcp instructions":    mcpInstructions(t.TempDir(), ""),
+		"guidance block":      guidanceBody,
+		"vscode instructions": guidanceText("vscode"),
+		"skill body":          skillBody,
+		"skill frontmatter":   skillFile(""),
+		"cli skill":           cliSkillFile(),
+		"hermes provider":     hermesMemoryPy("deja"),
+		"kiro steering":       kiroSteering("deja"),
+		"gemini extension":    string(repoFile(t, "GEMINI.md")),
+		"qwen extension":      string(repoFile(t, "QWEN.md")),
+		"agents guide":        string(repoFile(t, "antigravity-plugin/rules/AGENTS.md")),
 	}
 	for name, text := range surfaces {
 		low := strings.ToLower(text)
@@ -2393,19 +2404,22 @@ func TestEverySurfaceCarriesTheQuietTriggers(t *testing.T) {
 func recallSurfaces(t *testing.T) map[string]string {
 	t.Helper()
 	return map[string]string{
-		"mcp instructions":     mcpInstructions(t.TempDir(), ""),
-		"mcp tool description": dejaToolDescription(),
-		"guidance block":       guidanceBody,
-		"skill body":           skillBody,
-		"skill frontmatter":    skillFile(""),
-		"cli skill":            cliSkillFile(),
-		"hermes provider":      hermesMemoryPy("deja"),
-		"kiro steering":        kiroSteering("deja"),
-		"gemini extension":     string(repoFile(t, "GEMINI.md")),
-		"agents guide":         string(repoFile(t, "antigravity-plugin/rules/AGENTS.md")),
-		"opencode plugin":      string(repoFile(t, "extensions/opencode/index.js")),
-		"dsh plugin":           string(repoFile(t, "extensions/dsh/index.js")),
-		"openclaw plugin":      string(repoFile(t, "extensions/openclaw/index.mjs")),
+		"mcp instructions":            mcpInstructions(t.TempDir(), ""),
+		"mcp tool description":        dejaToolDescription(),
+		"guidance block":              guidanceBody,
+		"vscode instructions":         guidanceText("vscode"),
+		"skill body":                  skillBody,
+		"skill frontmatter":           skillFile(""),
+		"cli skill":                   cliSkillFile(),
+		"hermes provider":             hermesMemoryPy("deja"),
+		"kiro steering":               kiroSteering("deja"),
+		"gemini extension":            string(repoFile(t, "GEMINI.md")),
+		"qwen extension":              string(repoFile(t, "QWEN.md")),
+		"agents guide":                string(repoFile(t, "antigravity-plugin/rules/AGENTS.md")),
+		"antigravity installer rules": antigravityPluginRules,
+		"opencode plugin":             string(repoFile(t, "extensions/opencode/index.js")),
+		"dsh plugin":                  string(repoFile(t, "extensions/dsh/index.js")),
+		"openclaw plugin":             string(repoFile(t, "extensions/openclaw/index.mjs")),
 	}
 }
 
@@ -2436,6 +2450,22 @@ func TestEverySurfaceRecallsBeforeAPlanAndOnDiscoveredNames(t *testing.T) {
 	}
 }
 
+func TestAlwaysOnTier1SurfacesStayCompact(t *testing.T) {
+	const maxBytes = 1200
+	for name, text := range map[string]string{
+		"guidance block":      guidanceBody,
+		"vscode instructions": guidanceText("vscode"),
+		"antigravity rules":   antigravityPluginRules,
+		"kiro steering":       kiroSteering("deja"),
+		"gemini extension":    string(repoFile(t, "GEMINI.md")),
+		"qwen extension":      string(repoFile(t, "QWEN.md")),
+	} {
+		if len(text) > maxBytes {
+			t.Errorf("%s is %d bytes, want <= %d bytes for always-on prompt budget", name, len(text), maxBytes)
+		}
+	}
+}
+
 // The repository ships its own copy of the CLI skill, and nothing compared it
 // with the installer: the four deja-history copies are pinned, this one was not,
 // so it kept the old trigger list while `deja install` wrote the new one.
@@ -2443,6 +2473,24 @@ func TestBundledCLISkillMatchesInstaller(t *testing.T) {
 	got := string(repoFile(t, "skills/deja-search/SKILL.md"))
 	if want := cliSkillRegistryFile(); got != want {
 		t.Fatalf("skills/deja-search/SKILL.md has drifted from cliSkillRegistryFile:\n--- file ---\n%s\n--- installer ---\n%s", got, want)
+	}
+}
+
+// Always-on Tier-1 bundle files shipped in the repository must stay byte-identical
+// to the compact guidance built by the Go installers.
+func TestBundledTier1RulesMatchInstaller(t *testing.T) {
+	for _, tc := range []struct {
+		path string
+		want string
+	}{
+		{"antigravity-plugin/rules/AGENTS.md", antigravityPluginRules},
+		{"GEMINI.md", "# deja\n\n" + guidanceBody + "\n"},
+		{"QWEN.md", "# deja\n\n" + guidanceBody + "\n"},
+	} {
+		got := string(repoFile(t, tc.path))
+		if got != tc.want {
+			t.Errorf("%s has drifted from installer rules:\n--- file ---\n%s\n--- installer ---\n%s", tc.path, got, tc.want)
+		}
 	}
 }
 
