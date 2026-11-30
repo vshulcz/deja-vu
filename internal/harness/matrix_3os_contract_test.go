@@ -2,6 +2,7 @@ package harness_test
 
 import (
 	"bytes"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -261,6 +262,124 @@ func TestMatrix3OSHarnessLifecycleContracts(t *testing.T) {
 					t.Fatal("AppInstalled returned false after app sentinel was created")
 				}
 			})
+		})
+	}
+}
+
+func TestMatrix3OSRegistryAndMCPSpecContracts(t *testing.T) {
+	if _, err := harness.NewRegistry(harness.Descriptor{}); err == nil {
+		t.Fatal("NewRegistry accepted empty descriptor name")
+	}
+	if _, err := harness.NewRegistry(
+		harness.Descriptor{Name: "alpha"},
+		harness.Descriptor{Name: "alpha"},
+	); err == nil {
+		t.Fatal("NewRegistry accepted duplicate descriptor name")
+	}
+	if _, err := harness.NewRegistry(
+		harness.Descriptor{Name: "alpha", Aliases: []string{"a"}},
+		harness.Descriptor{Name: "beta", Aliases: []string{"a"}},
+	); err == nil {
+		t.Fatal("NewRegistry accepted duplicate alias")
+	}
+	if _, err := harness.NewRegistry(
+		harness.Descriptor{Name: "alpha"},
+		harness.Descriptor{Name: "beta", Aliases: []string{"alpha"}},
+	); err == nil {
+		t.Fatal("NewRegistry accepted alias colliding with canonical name")
+	}
+
+	for _, layout := range simulatedOSLayouts() {
+		t.Run(layout.name, func(t *testing.T) {
+			root := t.TempDir()
+			cfg := layout.configDir(root)
+			appDir := filepath.Join(root, "app-data", "alpha")
+			claudeAlt := filepath.Join(root, "home", ".claude.json")
+
+			reg, err := harness.NewRegistry(
+				harness.Descriptor{
+					Name:    "claude-code",
+					Aliases: []string{"claude"},
+					AppSentinels: func() []string {
+						return []string{filepath.Join(cfg, "absent-claude"), claudeAlt}
+					},
+				},
+				harness.Descriptor{
+					Name:         "alpha",
+					Aliases:      []string{"al"},
+					HasAutoAlias: true,
+					AppSentinels: func() []string { return []string{appDir} },
+					MCPSpec: func(exe string) harness.Spec {
+						return &harness.JSONMCPSpec{
+							HarnessName: "alpha",
+							Path:        filepath.Join(cfg, "alpha", "mcp.json"),
+							BlockKey:    "mcpServers",
+							EntryKey:    "deja",
+							Entry:       map[string]any{"command": exe, "args": []string{"mcp"}},
+						}
+					},
+				},
+				harness.Descriptor{
+					Name:    "beta",
+					Aliases: []string{"b"},
+					AppSentinels: func() []string {
+						return []string{filepath.Join(root, "app-data", "beta")}
+					},
+					MCPSpec: func(exe string) harness.Spec {
+						return &harness.JSONMCPSpec{
+							HarnessName: "beta",
+							Path:        filepath.Join(cfg, "beta", "settings.json"),
+							BlockKey:    "mcp_servers",
+							EntryKey:    "deja",
+							Entry:       map[string]any{"command": exe, "args": []string{"mcp"}},
+						}
+					},
+				},
+			)
+			if err != nil {
+				t.Fatalf("NewRegistry: %v", err)
+			}
+			if d, ok := reg.Lookup("al"); !ok || d.Name != "alpha" {
+				t.Fatalf("Lookup(al) = (%q, %v), want alpha, true", d.Name, ok)
+			}
+			if d, ok := reg.Lookup("alpha"); !ok || d.Name != "alpha" {
+				t.Fatalf("Lookup(alpha) = (%q, %v), want alpha, true", d.Name, ok)
+			}
+			if name, ok := reg.CanonicalName("b"); !ok || name != "beta" {
+				t.Fatalf("CanonicalName(b) = (%q, %v), want beta, true", name, ok)
+			}
+			wantAliases := map[string]string{"claude": "claude-code", "al": "alpha", "b": "beta"}
+			if got := reg.Aliases(); !maps.Equal(got, wantAliases) {
+				t.Fatalf("Aliases() = %v, want %v", got, wantAliases)
+			}
+			wantInstallAliases := map[string]string{
+				"claude":  "claude-code",
+				"al":      "alpha",
+				"al-auto": "alpha-auto",
+				"b":       "beta",
+			}
+			if got := reg.InstallAliases(); !maps.Equal(got, wantInstallAliases) {
+				t.Fatalf("InstallAliases() = %v, want %v", got, wantInstallAliases)
+			}
+
+			alphaDesc, _ := reg.Lookup("alpha")
+			runSpecFullLifecycle(t, alphaDesc.MCPSpec("/usr/local/bin/deja"))
+			if _, werr := alphaDesc.MCPSpec("/usr/local/bin/deja").Wire(); werr != nil {
+				t.Fatal(werr)
+			}
+			if got := reg.DetectedNames(os.Stat); len(got) != 0 {
+				t.Fatalf("DetectedNames after Wire = %v, want empty until app sentinel exists", got)
+			}
+			if err := os.MkdirAll(appDir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(claudeAlt, []byte("{}"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			wantDetected := []string{"alpha", "claude-code"}
+			if got := reg.DetectedNames(os.Stat); !slices.Equal(got, wantDetected) {
+				t.Fatalf("DetectedNames = %v, want %v", got, wantDetected)
+			}
 		})
 	}
 }

@@ -12,6 +12,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/vshulcz/deja-vu/internal/app"
 	"github.com/vshulcz/deja-vu/internal/index"
 	"github.com/vshulcz/deja-vu/internal/jsonout"
 	"github.com/vshulcz/deja-vu/internal/policy"
@@ -538,27 +539,14 @@ func howCwd() string {
 // howScopeName is what to call the scope on screen and in --json: the first
 // name form, which is the one a person recognises, and "" for the machine.
 func howScopeName(scope []string) string {
-	if len(scope) == 0 {
-		return ""
-	}
-	return scope[0]
+	return app.ScopeName(scope)
 }
 
 // howProjectMatches reports whether a record's project is one the answer was
 // scoped to. Substring, the way `--project` has always matched, so `--project
 // deja` still finds `goprojects/deja-vu`; an empty scope takes everything.
 func howProjectMatches(recordProject string, projects []string) bool {
-	if len(projects) == 0 {
-		return true
-	}
-	low := strings.ToLower(recordProject)
-	for _, name := range projects {
-		name = strings.ToLower(strings.TrimSpace(name))
-		if name != "" && strings.Contains(low, name) {
-			return true
-		}
-	}
-	return false
+	return app.ProjectMatches(recordProject, projects)
 }
 
 func pluralRuns(n int) string {

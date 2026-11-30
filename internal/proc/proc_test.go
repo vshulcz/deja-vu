@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/vshulcz/deja-vu/internal/testenv"
 )
 
 const helperEnv = "DEJA_PROC_TEST_HELPER"
@@ -20,7 +22,7 @@ func TestMain(m *testing.M) {
 		_, _ = os.Stdout.WriteString(strings.Join(args, " "))
 		os.Exit(0)
 	}
-	os.Exit(m.Run())
+	os.Exit(testenv.Main(m))
 }
 
 func testExe(t *testing.T) string {

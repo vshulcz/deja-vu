@@ -122,12 +122,11 @@ func isAntigravityRuleEdited(raw []byte) bool {
 }
 
 func installAntigravityMCP(exe string, uninstall bool) (installResult, error) {
-	path := filepath.Join(antigravityConfigHome(), "mcp_config.json")
-	res, err := installMCPJSON(path, exe, uninstall)
+	res, err := wireRegisteredJSONMCP("antigravity", exe, uninstall)
 	if err != nil || uninstall {
 		return res, err
 	}
-	changed, err := antigravityEagerDejasTool(path)
+	changed, err := antigravityEagerDejasTool(res.Path)
 	if err != nil {
 		return installResult{}, err
 	}

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/vshulcz/deja-vu/internal/app"
 	"github.com/vshulcz/deja-vu/internal/embed"
 	"github.com/vshulcz/deja-vu/internal/index"
 	"github.com/vshulcz/deja-vu/internal/model"
@@ -543,7 +544,7 @@ func TestHookPromptToolAfterSessionEndCompletion(t *testing.T) {
 }
 
 func TestSearchAndStatsRoleAndHarnessCompletion(t *testing.T) {
-	roles := strings.Join(knownRoles, " ")
+	roles := strings.Join(app.KnownRoles(), " ")
 	bash := emittedCompletion(t, "bash")
 	for _, cmd := range []string{"stats", "search"} {
 		block := shellCommandBlock("bash", bash, cmd)
@@ -2904,9 +2905,9 @@ func TestLastAndStatsCompletionValueDispatch(t *testing.T) {
 
 		// Known value lists and ordinary flag suggestions must still work.
 		{"deja last --harness <Tab>", sources.HarnessNames()},
-		{"deja last --role <Tab>", knownRoles},
+		{"deja last --role <Tab>", app.KnownRoles()},
 		{"deja stats --harness <Tab>", sources.HarnessNames()},
-		{"deja stats --role <Tab>", knownRoles},
+		{"deja stats --role <Tab>", app.KnownRoles()},
 		{"deja last <Tab>", lastFlags},
 		{"deja stats <Tab>", statsFlags},
 	}
@@ -3107,10 +3108,11 @@ func TestCompletionSubstitutesEveryPlaceholder(t *testing.T) {
 // PowerShell kept two copies of the old list after that, because this test
 // never looked at it. (#5017)
 func TestCompletionOffersEveryRole(t *testing.T) {
-	if len(knownRoles) < 5 {
-		t.Fatalf("knownRoles holds %d entries, so this test proves nothing", len(knownRoles))
+	roles := app.KnownRoles()
+	if len(roles) < 5 {
+		t.Fatalf("KnownRoles holds %d entries, so this test proves nothing", len(roles))
 	}
-	want := strings.Join(knownRoles, " ")
+	want := strings.Join(roles, " ")
 	for _, shell := range completionTestShells {
 		script := emittedCompletion(t, shell)
 		if !strings.Contains(script, want) {

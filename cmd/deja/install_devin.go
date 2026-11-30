@@ -89,7 +89,7 @@ var devinHookWiring = []struct{ Event, Sub, Matcher string }{
 
 // installDevinMCP is the `devin` target: the MCP server alone.
 func installDevinMCP(exe string, uninstall bool) (installResult, error) {
-	mcp, err := installMCPJSON(devinMCPConfigPath(), exe, uninstall)
+	mcp, err := wireRegisteredJSONMCP("devin", exe, uninstall)
 	if err != nil {
 		return installResult{}, err
 	}

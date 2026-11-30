@@ -149,7 +149,7 @@ func runHookPrecompactWith(dir string, stdin io.Reader, harness string) {
 		hookengine.NewLedger(dir).ForgetSessions(input.SessionID, compactionFailureKey(input.SessionID))
 	}
 	captureCompaction(dir, input)
-	requestWarmup(dir)
+	requestWarmupIfIdle(dir)
 }
 
 // precompactHarnessArg is the value of --harness, or "". A hook never fails
@@ -890,7 +890,7 @@ func preparePostCompactionContext(seenTx *hookengine.SeenTx, dir, sessionID, tra
 		WorkspaceRoots: roots,
 		Harness:        "devin",
 	})
-	requestWarmup(dir)
+	requestWarmupIfIdle(dir)
 }
 
 func resolveContextSubagentBrief(dir, source, sessionID, parentSessionID, transcriptPath, parentTranscript, harness, ctxCWD string) string {

@@ -3,9 +3,11 @@ package testenv
 
 import (
 	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
+	"testing"
 )
 
 // location matches a variable that names a place: a harness home, a store
@@ -65,6 +67,37 @@ func Scrub(pinned map[string]string, keep ...string) {
 			panic(err)
 		}
 	}
+}
+
+// PrepareTempHome creates an isolated temp home directory, scrubs ambient
+// agent/store environment overrides while preserving variables matching keep, and
+// returns the temp root and a cleanup callback.
+func PrepareTempHome(keep ...string) (string, func()) {
+	root, err := os.MkdirTemp("", "deja-test-")
+	if err != nil {
+		panic(err)
+	}
+	Scrub(map[string]string{
+		"HOME":            root,
+		"USERPROFILE":     root,
+		"APPDATA":         filepath.Join(root, "AppData", "Roaming"),
+		"LOCALAPPDATA":    filepath.Join(root, "AppData", "Local"),
+		"XDG_CONFIG_HOME": "",
+		"XDG_DATA_HOME":   "",
+		"XDG_STATE_HOME":  "",
+		"XDG_CACHE_HOME":  "",
+		"DEJA_NOTES_FILE": "",
+	}, keep...)
+	return root, func() { _ = os.RemoveAll(root) }
+}
+
+// Main runs m inside an isolated temporary home with ambient store overrides
+// scrubbed via PrepareTempHome.
+func Main(m *testing.M, keep ...string) int {
+	_, cleanup := PrepareTempHome(keep...)
+	code := m.Run()
+	cleanup()
+	return code
 }
 
 func kept(name string, keep []string) bool {
