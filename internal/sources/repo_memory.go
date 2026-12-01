@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"sort"
 	"strings"
@@ -548,24 +549,53 @@ func repoOffListPath() string {
 	return filepath.Join(filepath.Dir(NotesFile()), "repo-off.txt")
 }
 
+func canonicalRepoPath(root string) string {
+	root = strings.TrimSpace(root)
+	if root == "" {
+		return ""
+	}
+	if abs, err := filepath.Abs(root); err == nil {
+		root = abs
+	}
+	if resolved, err := filepath.EvalSymlinks(root); err == nil {
+		root = resolved
+	}
+	return filepath.Clean(root)
+}
+
+func sameRepoPath(a, b string, bInfo os.FileInfo) bool {
+	ca := canonicalRepoPath(a)
+	if ca == "" || b == "" {
+		return false
+	}
+	if ca == b || (runtime.GOOS == "windows" && strings.EqualFold(ca, b)) {
+		return true
+	}
+	if bInfo != nil {
+		if aInfo, err := os.Stat(ca); err == nil && os.SameFile(aInfo, bInfo) {
+			return true
+		}
+	}
+	return false
+}
+
 // RepoAutoDisabled reports whether automatic .deja/memory.jsonl evolution is
 // turned off for root (via DEJA_REPO=off or `deja repo off`).
 func RepoAutoDisabled(root string) bool {
 	if v := strings.ToLower(strings.TrimSpace(os.Getenv("DEJA_REPO"))); v == "off" || v == "0" || v == "false" {
 		return true
 	}
-	if root == "" {
+	canon := canonicalRepoPath(root)
+	if canon == "" {
 		return false
-	}
-	if abs, err := filepath.Abs(root); err == nil {
-		root = abs
 	}
 	b, err := os.ReadFile(repoOffListPath())
 	if err != nil {
 		return false
 	}
+	rootInfo, _ := os.Stat(canon)
 	for line := range strings.SplitSeq(string(b), "\n") {
-		if strings.TrimSpace(line) == root {
+		if sameRepoPath(line, canon, rootInfo) {
 			return true
 		}
 	}
@@ -575,24 +605,23 @@ func RepoAutoDisabled(root string) bool {
 // SetRepoAutoDisabled turns automatic .deja/memory.jsonl evolution off or on
 // for root.
 func SetRepoAutoDisabled(root string, off bool) error {
-	if root == "" {
+	canon := canonicalRepoPath(root)
+	if canon == "" {
 		return errors.New("empty repository root")
 	}
-	if abs, err := filepath.Abs(root); err == nil {
-		root = abs
-	}
+	rootInfo, _ := os.Stat(canon)
 	p := repoOffListPath()
 	var current []string
 	if b, err := os.ReadFile(p); err == nil {
 		for line := range strings.SplitSeq(string(b), "\n") {
 			line = strings.TrimSpace(line)
-			if line != "" && line != root {
+			if line != "" && !sameRepoPath(line, canon, rootInfo) {
 				current = append(current, line)
 			}
 		}
 	}
 	if off {
-		current = append(current, root)
+		current = append(current, canon)
 	}
 	sort.Strings(current)
 	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {

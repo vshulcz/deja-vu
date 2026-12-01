@@ -3017,8 +3017,18 @@ func TestEvolveRepoEntriesAndAutoToggle(t *testing.T) {
 	if err := SetRepoAutoDisabled(root, true); err != nil || !RepoAutoDisabled(root) {
 		t.Fatalf("SetRepoAutoDisabled(true): disabled=%v err=%v", RepoAutoDisabled(root), err)
 	}
-	if err := SetRepoAutoDisabled(root, false); err != nil || RepoAutoDisabled(root) {
-		t.Fatalf("SetRepoAutoDisabled(false): disabled=%v err=%v", RepoAutoDisabled(root), err)
+	linkRoot := filepath.Join(filepath.Dir(root), "repo-link")
+	if err := os.Symlink(root, linkRoot); err == nil {
+		if !RepoAutoDisabled(linkRoot) {
+			t.Fatalf("RepoAutoDisabled(%q) = false, want true for symlink to disabled repo", linkRoot)
+		}
+		if err := SetRepoAutoDisabled(linkRoot, false); err != nil || RepoAutoDisabled(root) {
+			t.Fatalf("SetRepoAutoDisabled(%q, false) failed to re-enable %q: disabled=%v err=%v", linkRoot, root, RepoAutoDisabled(root), err)
+		}
+	} else {
+		if err := SetRepoAutoDisabled(root, false); err != nil || RepoAutoDisabled(root) {
+			t.Fatalf("SetRepoAutoDisabled(false): disabled=%v err=%v", RepoAutoDisabled(root), err)
+		}
 	}
 }
 

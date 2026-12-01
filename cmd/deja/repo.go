@@ -375,23 +375,33 @@ func repoEntryFromCandidate(c repoCandidate) sources.RepoEntry {
 	}
 }
 
+// repoMemoryAutoRoot returns the repository root for automatic .deja/ reads and
+// writes when repo memory is opted in and allowed, or "" otherwise.
+func repoMemoryAutoRoot(cwd string) string {
+	if redact.Disabled() || cwd == "" {
+		return ""
+	}
+	root := sources.RepoRoot(cwd)
+	if root == "" || sources.RepoAutoDisabled(root) {
+		return ""
+	}
+	if !policy.Load().Allows(policy.ActivationAuto, sources.RepoMemoryProject(root)) {
+		return ""
+	}
+	if strings.ToLower(strings.TrimSpace(os.Getenv("DEJA_REPO"))) != "on" && !fileThere(sources.RepoMemoryPath(root)) {
+		return ""
+	}
+	return root
+}
+
 // autoEvolveRepoMemory quietly evolves an existing .deja/memory.jsonl from the
 // local index unless disabled via `deja repo off`, DEJA_REPO=off, or policy.
 // It never creates .deja/ in an untouched repository unless DEJA_REPO=on is
 // explicitly set; `deja repo sync`, `deja repo init`, or `deja repo add` opts
 // a repository in by creating the file (#6037).
 func autoEvolveRepoMemory(dir, cwd string) {
-	if redact.Disabled() {
-		return
-	}
-	root := sources.RepoRoot(cwd)
-	if root == "" || sources.RepoAutoDisabled(root) {
-		return
-	}
-	if !policy.Load().Allows(policy.ActivationAuto, sources.RepoMemoryProject(root)) {
-		return
-	}
-	if strings.ToLower(strings.TrimSpace(os.Getenv("DEJA_REPO"))) != "on" && !fileThere(sources.RepoMemoryPath(root)) {
+	root := repoMemoryAutoRoot(cwd)
+	if root == "" {
 		return
 	}
 	if !index.HasManifest(dir) || !index.IsCurrentVersion(dir) || index.Damaged(dir) {
@@ -698,33 +708,35 @@ func readRepoMemoryAndNotes(root string) ([]sources.RepoEntry, int, error) {
 			}
 		}
 	}
-	var livePaths []string
-	if root != "" {
-		livePaths = append(livePaths,
-			filepath.Join(root, ".deja", "live_rules.jsonl"),
-			filepath.Join(root, "live_rules.jsonl"),
-		)
-	}
-	if activeDir := getActiveDejaDir(); activeDir != "" {
-		livePaths = append(livePaths, filepath.Join(activeDir, "live_rules.jsonl"))
-	}
-	seenLivePath := map[string]bool{}
-	for _, lp := range livePaths {
-		if seenLivePath[lp] {
-			continue
+	if !liveRulesDisabled() {
+		var livePaths []string
+		if root != "" {
+			livePaths = append(livePaths,
+				filepath.Join(root, ".deja", "live_rules.jsonl"),
+				filepath.Join(root, "live_rules.jsonl"),
+			)
 		}
-		seenLivePath[lp] = true
-		for _, le := range readLiveRulesFile(lp) {
-			id := le.ID
-			if id == "" {
-				id = sources.RepoEntryID(le.Kind, le.Text)
-			}
-			if have[id] {
+		if activeDir := getActiveDejaDir(); activeDir != "" {
+			livePaths = append(livePaths, filepath.Join(activeDir, "live_rules.jsonl"))
+		}
+		seenLivePath := map[string]bool{}
+		for _, lp := range livePaths {
+			if seenLivePath[lp] {
 				continue
 			}
-			have[id] = true
-			le.ID = id
-			entries = append(entries, le)
+			seenLivePath[lp] = true
+			for _, le := range readLiveRulesFile(lp) {
+				id := le.ID
+				if id == "" {
+					id = sources.RepoEntryID(le.Kind, le.Text)
+				}
+				if have[id] {
+					continue
+				}
+				have[id] = true
+				le.ID = id
+				entries = append(entries, le)
+			}
 		}
 	}
 	return entries, bad, nil
