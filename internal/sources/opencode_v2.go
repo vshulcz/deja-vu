@@ -41,8 +41,11 @@ import (
 
 // opencodeSchema says where a store keeps its sessions and its turns.
 type opencodeSchema struct {
-	v2           bool   // the conversation is in session_message
-	sessionTable string // session_v2 on a 2.0 store, session before it
+	v2                   bool   // the conversation is in session_message
+	hasSessionPart       bool   // assistant parts are stored in session_part (OpenCode 2.4+)
+	sessionPartSessionID bool   // session_part carries session_id
+	sessionPartStamped   bool   // session_part carries time_updated
+	sessionTable         string // session_v2 on a 2.0 store, session before it
 	// legacy is a 2.0 store that still holds 1.x sessions in session,
 	// message and part, read beside the 2.0 ones.
 	legacy bool
@@ -92,10 +95,12 @@ func readOpencodeSchema(db string) opencodeSchema {
 	// process. pragma_table_info on a missing table is empty, not an error.
 	b, err := sqliteOutput(db, `select group_concat(n) from (`+
 		`select name n from sqlite_master where type='table' `+
-		`and name in ('session','session_v2','session_message','message','part')`+
+		`and name in ('session','session_v2','session_message','message','part','session_part')`+
 		` union all select 'message.time_updated' from pragma_table_info('message') where name='time_updated'`+
 		` union all select 'part.'||name from pragma_table_info('part') where name in ('time_updated','session_id','id')`+
-		` union all select 'session_message.time_updated' from pragma_table_info('session_message') where name='time_updated')`)
+		` union all select 'session_message.time_updated' from pragma_table_info('session_message') where name='time_updated'`+
+		` union all select 'session_part.'||name from pragma_table_info('session_part') where name in ('time_updated','session_id','id')`+
+		`)`)
 	if err != nil {
 		return out
 	}
@@ -103,13 +108,22 @@ func readOpencodeSchema(db string) opencodeSchema {
 	for name := range strings.SplitSeq(strings.TrimSpace(string(b)), ",") {
 		have[name] = true
 	}
-	for _, name := range []string{"session", "session_v2", "session_message", "message", "part"} {
+	out.hasSessionPart = have["session_part"]
+	out.sessionPartSessionID = have["session_part.session_id"]
+	out.sessionPartStamped = have["session_part.time_updated"]
+	for _, name := range []string{"session", "session_v2", "session_message", "message", "part", "session_part"} {
 		if !have[name] {
 			continue
 		}
 		keyExpr := "cast(id as text)"
 		if name == "part" && !have["part.id"] {
 			keyExpr = "coalesce(cast(message_id as text),'')"
+		}
+		if name == "session_part" {
+			keyExpr = "coalesce(cast(message_id as text)||':'||cast(ordinal as text),'')"
+			if have["session_part.id"] {
+				keyExpr = "cast(id as text)"
+			}
 		}
 		out.tables = append(out.tables, sqliteTableSpec{Name: name, KeyExpr: keyExpr})
 	}
@@ -168,7 +182,8 @@ func opencodeSessionTables(db string) []string {
 //
 // A user turn keeps its text at the top of `data` and has no parts at all, so
 // it is wrapped as the single text part it would have been on the old schema.
-// An assistant turn holds its parts under `$.content`. The other message types
+// An assistant turn holds its parts under `$.content` on 2.0-2.3 stores, or as
+// rows in `session_part` on 2.4+ stores. The other message types
 // — `synthetic`, `system`, `idle`, `shell`, `skill`, `model-switched` and the
 // rest — are opencode talking to itself, which is what `$.synthetic` marked on
 // the old schema and what the parser dropped there too.
@@ -177,37 +192,63 @@ func opencodeSessionTables(db string) []string {
 // expands a message's JSON: put on s.id outside the CTE, SQLite did not push it
 // into the branches and decoded every message of the store to return one
 // session: over 12 s on a 4 GB store against 17 ms for the same rows (#4951).
-func opencodeV2Parts(only string) string {
+func opencodeV2Parts(sc opencodeSchema, only string) string {
+	onlyMsg := ""
+	onlyPart := ""
 	if only != "" {
-		only = " and sm.session_id " + only
+		onlyMsg = " and sm.session_id " + only
+		if sc.sessionPartSessionID {
+			onlyPart = " and sp.session_id " + only
+		}
+	}
+	spBranch := ""
+	noSP := ""
+	if sc.hasSessionPart {
+		noSP = " and not exists (select 1 from session_part sp where sp.message_id=sm.id)"
+		spBranch = `union all ` +
+			`select sm.id as mid, sm.session_id as sid, sm.type as role, sm.time_created as mc, sm.data as mdata, ` +
+			`sp.data as data, sp.ordinal as ord, sp.time_created as pc ` +
+			`from session_part sp join session_message sm on sm.id=sp.message_id ` +
+			`where sm.type='assistant'` + onlyPart + onlyMsg + ` `
 	}
 	return `with parts as (` +
 		`select sm.id as mid, sm.session_id as sid, sm.type as role, sm.time_created as mc, sm.data as mdata, ` +
-		`j.value as data, j.key as ord ` +
+		`j.value as data, j.key as ord, null as pc ` +
 		`from session_message sm, json_each(sm.data,'$.content') j ` +
-		`where sm.type='assistant' and json_type(sm.data,'$.content')='array'` + only + ` ` +
+		`where sm.type='assistant' and json_type(sm.data,'$.content')='array'` + noSP + onlyMsg + ` ` +
+		spBranch +
 		`union all ` +
 		`select sm.id, sm.session_id, sm.type, sm.time_created, sm.data, ` +
-		`json_object('type','text','text',json_extract(sm.data,'$.text'),'time',json_extract(sm.data,'$.time')), 0 ` +
+		`json_object('type','text','text',json_extract(sm.data,'$.text'),'time',json_extract(sm.data,'$.time')), 0, sm.time_created as pc ` +
 		`from session_message sm ` +
-		`where sm.type='user' and json_extract(sm.data,'$.text') is not null` + only + ` ` +
+		`where sm.type='user' and json_extract(sm.data,'$.text') is not null` + onlyMsg + ` ` +
 		`union all ` +
 		// What opencode compacted away, kept the way the old schema's summary
 		// message is: searchable, and not the agent talking.
 		`select sm.id, sm.session_id, sm.type, sm.time_created, sm.data, ` +
-		`json_object('type','text','text',json_extract(sm.data,'$.summary'),'time',json_extract(sm.data,'$.time')), 0 ` +
+		`json_object('type','text','text',json_extract(sm.data,'$.summary'),'time',json_extract(sm.data,'$.time')), 0, sm.time_created as pc ` +
 		`from session_message sm ` +
-		`where sm.type='compaction' and json_extract(sm.data,'$.summary') is not null` + only + `) `
+		`where sm.type='compaction' and json_extract(sm.data,'$.summary') is not null` + onlyMsg + `) `
 }
 
 // opencodeV2Query returns the 2.x reader, emitting the same row object the 1.x
 // projection does so one loop reads both.
-func opencodeV2Query(sessionTable, where string, limit int, only string) string {
+func opencodeV2Query(sessionTable, where string, limit int, only string, schema ...any) string {
 	lim := ""
 	if limit > 0 {
 		lim = fmt.Sprintf(" limit %d", limit)
 	}
-	return opencodeV2Parts(only) +
+	var sc opencodeSchema
+	if len(schema) > 0 {
+		switch v := schema[0].(type) {
+		case bool:
+			sc.hasSessionPart = v
+			sc.sessionPartSessionID = v
+		case opencodeSchema:
+			sc = v
+		}
+	}
+	return opencodeV2Parts(sc, only) +
 		`select json_object(` +
 		`'id',cast(s.id as text),'directory',cast(s.directory as text),` +
 		`'time_created',s.time_created,'time_updated',s.time_updated,` +
@@ -246,7 +287,7 @@ func opencodeV2Query(sessionTable, where string, limit int, only string) string 
 		`select group_concat(json_extract(c.value,'$.text'),char(10)) from json_each(p.data,'$.state.content') c ` +
 		`where json_extract(c.value,'$.type')='text') end,` +
 		`'exit',coalesce(json_extract(p.data,'$.state.structured.exit'),json_extract(p.data,'$.state.metadata.exit')),` +
-		`'pt',coalesce(json_extract(p.data,'$.time.start'),json_extract(p.data,'$.time.created')),` +
+		`'pt',coalesce(json_extract(p.data,'$.time.start'),json_extract(p.data,'$.time.created'),p.pc),` +
 		`'mt',json_extract(p.mdata,'$.time.created'),` +
 		`'mc',p.mc) ` +
 		`from ` + sessionTable + ` s join parts p on p.sid=s.id ` +
@@ -260,9 +301,9 @@ func opencodeV2SinceSet(db string, t time.Time) string {
 	touched := opencodeV2Touched(db, t)
 	if !opencodeSchemaOf(db).turnsStamped {
 		rfc := sqlEscape(t.UTC().Format(time.RFC3339Nano))
-		at := "coalesce(json_extract(x.data,'$.time.start'),json_extract(x.data,'$.time.created'))"
-		touched = fmt.Sprintf("select x.sid from parts x where %s or x.mc > '%s' or %s or %s > '%s'",
-			newerThanEpoch("x.mc", t), rfc, newerThanEpoch(at, t), at, rfc)
+		at := "coalesce(json_extract(x.data,'$.time.start'),json_extract(x.data,'$.time.created'),x.pc)"
+		touched = fmt.Sprintf("select x.sid from parts x where %s or x.mc > '%s' or %s or %s > '%s' or %s or x.pc > '%s'",
+			newerThanEpoch("x.mc", t), rfc, newerThanEpoch(at, t), at, rfc, newerThanEpoch("x.pc", t), rfc)
 	}
 	return opencodeTouchedSet(opencodeSessionTable(db), t, touched)
 }
@@ -271,11 +312,24 @@ func opencodeV2SinceSet(db string, t time.Time) string {
 // after t, from the row's own columns, so it stands outside the 2.x query too.
 func opencodeV2Touched(db string, t time.Time) string {
 	newer := newerThanEpoch("time_created", t)
-	if opencodeSchemaOf(db).turnsStamped {
+	sc := opencodeSchemaOf(db)
+	if sc.turnsStamped {
 		newer += " or " + newerThanEpoch("time_updated", t)
 	}
 	cand := opencodeCandidateSessions(opencodeSessionTable(db), t)
-	return fmt.Sprintf("select session_id from session_message where session_id in (%s) and (%s)", cand, newer)
+	out := fmt.Sprintf("select session_id from session_message where session_id in (%s) and (%s)", cand, newer)
+	if sc.hasSessionPart {
+		spNewer := newerThanEpoch("sp.time_created", t)
+		if sc.sessionPartStamped {
+			spNewer += " or " + newerThanEpoch("sp.time_updated", t)
+		}
+		if sc.sessionPartSessionID {
+			out += fmt.Sprintf(" union select sp.session_id from session_part sp where sp.session_id in (%s) and (%s)", cand, spNewer)
+		} else {
+			out += fmt.Sprintf(" union select sm.session_id from session_part sp join session_message sm on sm.id=sp.message_id where sm.session_id in (%s) and (%s)", cand, spNewer)
+		}
+	}
+	return out
 }
 
 // opencodeSessionTable is the table sessions live in, for the reads beside the

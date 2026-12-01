@@ -1094,6 +1094,111 @@ insert into part values ('rp1', 'rm1', '{"type":"text","text":"root new msg","ti
 			t.Fatalf("missing root-new in delta: %+v", d)
 		}
 	})
+
+	t.Run("v24-session-part", func(t *testing.T) {
+		db := filepath.Join(t.TempDir(), "v24_delta.db")
+		execSQLite(t, db, `
+create table session_v2 (id text primary key, project_id text, parent_id text, directory text, title text, time_created integer, time_updated integer);
+create table session_message (id text primary key, session_id text not null, type text not null, seq integer, time_created integer, time_updated integer, data text not null);
+create table session_part (message_id text not null, session_id text not null, ordinal integer not null, type text not null, call_id text, time_created integer not null, time_updated integer not null, data text not null, primary key(message_id, ordinal));
+insert into session_v2 values ('s1', '', null, '/Users/alex/work/v24', 'V24 Session', 1780000000000, 1780000001000);
+insert into session_message values ('m1', 's1', 'user', 1, 1780000000000, 1780000000000, '{"time":{"created":1780000000000},"text":"initial"}');
+insert into session_message values ('m2', 's1', 'assistant', 2, 1780000001000, 1780000001000, '{"time":{"created":1780000001000},"content":[]}');
+insert into session_part values ('m2', 's1', 0, 'text', null, 1780000001000, 1780000001000, '{"type":"text","text":"initial reply"}');
+`)
+		wm := time.UnixMilli(1780000020000)
+		cur := CaptureOpencodeDBCursor(db)
+		if cur == "" {
+			t.Fatal("CaptureOpencodeDBCursor returned empty for v2.4 store")
+		}
+		tNew := wm.Add(20 * time.Second).UnixMilli()
+		execSQLite(t, db, fmt.Sprintf(`
+insert into session_part values ('m2', 's1', 1, 'text', null, %d, %d, '{"type":"text","text":"delta reply"}');
+`, tNew, tNew))
+		d, cur2, derr := ParseOpencodeDBDelta(db, wm, cur)
+		if derr != nil || len(d) != 1 || d[0].ID != "s1" || cur2 == "" {
+			t.Fatalf("v24-session-part delta = (%+v, %q, %v)", d, cur2, derr)
+		}
+		assistantTexts := make([]string, 0, len(d[0].Messages))
+		for _, m := range d[0].Messages {
+			if m.Role == "assistant" {
+				assistantTexts = append(assistantTexts, m.Text)
+			}
+		}
+		if len(assistantTexts) != 2 || assistantTexts[1] != "delta reply" {
+			t.Fatalf("assistant texts = %v, want initial reply and delta reply", assistantTexts)
+		}
+	})
+
+	t.Run("unstamped-session-part", func(t *testing.T) {
+		db := filepath.Join(t.TempDir(), "v24-unstamped.db")
+		execSQLite(t, db, `
+create table session_v2 (id text primary key, project_id text, parent_id text, directory text, title text, time_created integer, time_updated integer);
+create table session_message (id text primary key, session_id text not null, type text not null, seq integer, time_created integer, data text not null);
+create table session_part (message_id text not null, session_id text not null, ordinal integer not null, type text not null, call_id text, time_created integer not null, data text not null, primary key(message_id, ordinal));
+insert into session_v2 values ('s1', '', null, '/Users/alex/work/v24', 'V24 Session', 1780000000000, 1780000001000);
+insert into session_message values ('m1', 's1', 'user', 1, 1780000000000, '{"time":{"created":1780000000000},"text":"initial"}');
+insert into session_message values ('m2', 's1', 'assistant', 2, 1780000001000, '{"time":{"created":1780000001000},"content":[]}');
+insert into session_part values ('m2', 's1', 0, 'text', null, 1780000001000, '{"type":"text","text":"initial reply"}');
+`)
+		wm := time.UnixMilli(1780000020000)
+		cur := CaptureOpencodeDBCursor(db)
+		if cur == "" {
+			t.Fatal("CaptureOpencodeDBCursor returned empty for v2.4 unstamped store")
+		}
+		tNew := wm.Add(20 * time.Second).UnixMilli()
+		execSQLite(t, db, fmt.Sprintf(`
+insert into session_part values ('m2', 's1', 1, 'text', null, %d, '{"type":"text","text":"unstamped delta reply"}');
+`, tNew))
+		d, cur2, derr := ParseOpencodeDBDelta(db, wm, cur)
+		if derr != nil || len(d) != 1 || d[0].ID != "s1" || cur2 == "" {
+			t.Fatalf("unstamped-session-part delta = (%+v, %q, %v)", d, cur2, derr)
+		}
+		assistantTexts := make([]string, 0, len(d[0].Messages))
+		for _, m := range d[0].Messages {
+			if m.Role == "assistant" {
+				assistantTexts = append(assistantTexts, m.Text)
+			}
+		}
+		if len(assistantTexts) != 2 || assistantTexts[1] != "unstamped delta reply" {
+			t.Fatalf("assistant texts = %v, want initial reply and unstamped delta reply", assistantTexts)
+		}
+	})
+
+	t.Run("session-part-without-session-id", func(t *testing.T) {
+		db := filepath.Join(t.TempDir(), "v24-nosessid.db")
+		execSQLite(t, db, `
+create table session_v2 (id text primary key, project_id text, parent_id text, directory text, title text, time_created integer, time_updated integer);
+create table session_message (id text primary key, session_id text not null, type text not null, seq integer, time_created integer, time_updated integer, data text not null);
+create table session_part (message_id text not null, ordinal integer not null, type text not null, call_id text, time_created integer not null, time_updated integer not null, data text not null, primary key(message_id, ordinal));
+insert into session_v2 values ('s1', '', null, '/Users/alex/work/v24', 'V24 Session', 1780000000000, 1780000001000);
+insert into session_message values ('m1', 's1', 'user', 1, 1780000000000, 1780000000000, '{"time":{"created":1780000000000},"text":"initial"}');
+insert into session_message values ('m2', 's1', 'assistant', 2, 1780000001000, 1780000001000, '{"time":{"created":1780000001000},"content":[]}');
+insert into session_part values ('m2', 0, 'text', null, 1780000001000, 1780000001000, '{"type":"text","text":"initial reply"}');
+`)
+		wm := time.UnixMilli(1780000020000)
+		cur := CaptureOpencodeDBCursor(db)
+		if cur == "" {
+			t.Fatal("CaptureOpencodeDBCursor returned empty for v2.4 store without session_id")
+		}
+		tNew := wm.Add(20 * time.Second).UnixMilli()
+		execSQLite(t, db, fmt.Sprintf(`
+insert into session_part values ('m2', 1, 'text', null, %d, %d, '{"type":"text","text":"no sessid delta reply"}');
+`, tNew, tNew))
+		d, cur2, derr := ParseOpencodeDBDelta(db, wm, cur)
+		if derr != nil || len(d) != 1 || d[0].ID != "s1" || cur2 == "" {
+			t.Fatalf("session-part-without-session-id delta = (%+v, %q, %v)", d, cur2, derr)
+		}
+		assistantTexts := make([]string, 0, len(d[0].Messages))
+		for _, m := range d[0].Messages {
+			if m.Role == "assistant" {
+				assistantTexts = append(assistantTexts, m.Text)
+			}
+		}
+		if len(assistantTexts) != 2 || assistantTexts[1] != "no sessid delta reply" {
+			t.Fatalf("assistant texts = %v, want initial reply and no sessid delta reply", assistantTexts)
+		}
+	})
 }
 
 func TestSQLiteCursorAnchorEdgeCases(t *testing.T) {
