@@ -360,7 +360,7 @@ func TestResolveRecallCausalPathAndBriefHelpers(t *testing.T) {
 	}
 }
 
-func runHookPromptWithStdin(t *testing.T, payload []byte) (string, error) {
+func runHookPromptWithStdin(t *testing.T, payload []byte) error {
 	t.Helper()
 	r, w, err := os.Pipe()
 	if err != nil {
@@ -376,7 +376,8 @@ func runHookPromptWithStdin(t *testing.T, payload []byte) (string, error) {
 		os.Stdin = oldStdin
 		_ = r.Close()
 	}()
-	return captureRun(t, "hook-prompt", "--plain")
+	_, err = captureRun(t, "hook-prompt", "--plain")
+	return err
 }
 
 func TestLiveRulesRespectRepoAutoDisabled(t *testing.T) {
@@ -431,7 +432,7 @@ func TestLiveRulesRespectRepoAutoDisabled(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, runErr := runHookPromptWithStdin(t, payload); runErr != nil {
+	if runErr := runHookPromptWithStdin(t, payload); runErr != nil {
 		t.Fatalf("hook-prompt under repo off failed: %v", runErr)
 	}
 	if _, err := os.Stat(filepath.Join(repo, ".deja")); !os.IsNotExist(err) {
@@ -507,7 +508,7 @@ func TestLiveRulesDisabledViaEnvAndUserConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, runErr := runHookPromptWithStdin(t, payload); runErr != nil {
+	if runErr := runHookPromptWithStdin(t, payload); runErr != nil {
 		t.Fatalf("hook-prompt with [hooks] live_rules = false failed: %v", runErr)
 	}
 	if _, statErr := os.Stat(filepath.Join(repo, ".deja")); !os.IsNotExist(statErr) {
@@ -520,7 +521,7 @@ func TestLiveRulesDisabledViaEnvAndUserConfig(t *testing.T) {
 	// 3. Explicit DEJA_LIVE_RULES=1 overrides [hooks] live_rules = false, and disabling
 	// afterwards also suppresses reading any pre-existing live_rules.jsonl.
 	t.Setenv("DEJA_LIVE_RULES", "1")
-	if _, runErr := runHookPromptWithStdin(t, payload); runErr != nil {
+	if runErr := runHookPromptWithStdin(t, payload); runErr != nil {
 		t.Fatalf("hook-prompt with DEJA_LIVE_RULES=1 override failed: %v", runErr)
 	}
 	if entries := readLiveRulesFile(repoLivePath); len(entries) != 1 {
@@ -583,9 +584,7 @@ func TestLiveRulesSkipCodexAndCoordSubagents(t *testing.T) {
 	codexSubBody := fmt.Sprintf(
 		`{"timestamp":"2026-11-30T10:00:00Z","type":"session_meta","payload":{"id":%q,"cwd":%q,"timestamp":"2026-11-30T10:00:00Z","source":{"subagent":{"thread_spawn":{"parent_thread_id":%q,"depth":1}}}}}`,
 		codexSubID, repo, codexParentID,
-	) + "\n" + fmt.Sprintf(
-		`{"timestamp":"2026-11-30T10:00:01Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"Never touch pkg/store/db.go while auditing"}]}}`,
-	) + "\n"
+	) + "\n" + `{"timestamp":"2026-11-30T10:00:01Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"Never touch pkg/store/db.go while auditing"}]}}` + "\n"
 	if err := os.WriteFile(codexSubPath, []byte(codexSubBody), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -599,7 +598,7 @@ func TestLiveRulesSkipCodexAndCoordSubagents(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, runErr := runHookPromptWithStdin(t, payloadSub); runErr != nil {
+	if runErr := runHookPromptWithStdin(t, payloadSub); runErr != nil {
 		t.Fatalf("hook-prompt for Codex subagent failed: %v", runErr)
 	}
 
