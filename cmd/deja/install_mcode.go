@@ -238,7 +238,7 @@ func installMcodePlugin(exe string, uninstall bool) (installResult, error) {
 		// The skill, inside the package: the runtime loads a package's skills
 		// from the manifest, and the directory name has to match the name in
 		// the frontmatter.
-		{mcodeSkillPath(), []byte(skillFile(guidanceBody))},
+		{mcodeSkillPath(), []byte(skillFile(skillBody))},
 	}
 	// Whether the package was there before this run: the report says
 	// "created" for a package that is not there yet and "updated" for one

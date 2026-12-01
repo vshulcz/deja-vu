@@ -3497,6 +3497,9 @@ func TestMcodeAutoWritesThePackageAndTheMCPEntry(t *testing.T) {
 	if !strings.Contains(string(sb), "name: deja-history") {
 		t.Errorf("the skill has no frontmatter: %s", sb)
 	}
+	if string(sb) != skillFile(skillBody) {
+		t.Errorf("mcode SKILL.md wrote wrong body (len %d, want full skillFile(skillBody) len %d)", len(sb), len(skillFile(skillBody)))
+	}
 	icon := filepath.Join(home, ".minimax", "plugins", "deja", filepath.FromSlash(m.Icon))
 	if fi, err := os.Stat(icon); err != nil || fi.Size() == 0 {
 		t.Errorf("the icon the manifest names is not there: %v", err)
