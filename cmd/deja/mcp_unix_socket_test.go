@@ -1689,16 +1689,14 @@ func TestServeMCPUnixSocketShutdownRacesAccept(t *testing.T) {
 			if derr == nil {
 				var dialWG sync.WaitGroup
 				for range 2 {
-					dialWG.Add(1)
-					go func() {
-						defer dialWG.Done()
+					dialWG.Go(func() {
 						dctx, dcancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
 						c, cerr := (&net.Dialer{}).DialContext(dctx, "unix", sockPath)
 						dcancel()
 						if cerr == nil {
 							_ = c.Close()
 						}
-					}()
+					})
 				}
 				_ = conn.Close()
 				close(stopCh)
@@ -1719,8 +1717,8 @@ func TestServeMCPUnixSocketShutdownRacesAccept(t *testing.T) {
 		}
 		if !ready {
 			close(stopCh)
-			<-doneCh
-			t.Fatalf("iter %d: socket never became ready", i)
+			serr := <-doneCh
+			t.Fatalf("iter %d: socket never became ready (err=%v)", i, serr)
 		}
 	}
 }
