@@ -306,7 +306,7 @@ func filterAndSortOrientCmds(cmds []howEntry) []howEntry {
 	var newestLast time.Time
 	for _, body := range order {
 		e := *mergedByBody[body]
-		if index.HighFailRate(e.Outcomes, e.Failures) {
+		if e.HighFailRate() {
 			continue
 		}
 		filteredCmds = append(filteredCmds, e)

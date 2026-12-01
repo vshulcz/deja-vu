@@ -431,7 +431,7 @@ func commandsMatchingWords(dir string, terms []string) int {
 		low := strings.ToLower(u.Command)
 		matched := true
 		for _, t := range terms {
-			if !commandMentions(low, strings.ToLower(t)) {
+			if !app.CommandMentions(low, strings.ToLower(t)) {
 				matched = false
 				break
 			}

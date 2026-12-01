@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/vshulcz/deja-vu/internal/app"
 	"github.com/vshulcz/deja-vu/internal/policy"
 	"github.com/vshulcz/deja-vu/internal/search"
 	"github.com/vshulcz/deja-vu/internal/termwidth"
@@ -111,28 +112,12 @@ func runRecall(dir string, args []string, stdout io.Writer) error {
 		return err
 	}
 	brief, blameHead := recallHeaderBlocks(dir, harness, project, offset, q)
-	budget := recallMCPBudget - recallFrameOverhead
-	if brief != "" {
-		budget -= len(brief) + 2
-	}
-	if blameHead != "" {
-		budget -= len(blameHead) + 2
-	}
+	budget := app.RecallBodyBudget(recallMCPBudget, recallFrameOverhead, brief, blameHead, "", "")
 	text, sessions, raw, ids, projects, err := recallTextResultIn(dir, q, harness, project, limit, offset, budget)
 	if err != nil {
 		return err
 	}
-	if blameHead != "" {
-		if strings.TrimSpace(text) != "" {
-			text = blameHead + "\n\n" + text
-		} else {
-			text = blameHead
-		}
-	}
-	if brief != "" {
-		text = brief + "\n\n" + text
-	}
-	text = frameRecall(text)
+	text = frameRecall(app.AssembleRecallBody(text, brief, blameHead, ""))
 	usage.RecordServedQueryFromInto(dir, usage.KindRecall, q, text, "", sessions, raw, ids, projects, policy.Load().Describe(policy.ActivationMCP))
 	// Only a terminal gets the screen form: printableWidth answers COLUMNS for
 	// a pipe too, and a plugin tool that inherited it handed the model a

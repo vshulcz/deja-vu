@@ -44,6 +44,7 @@ func TestSyncHooksSkipWarmupRequestWhileRebuildInProgress(t *testing.T) {
 	if err := runHookPlan(dir, strings.NewReader(`{"tool_name":"ExitPlanMode","tool_input":{"plan":"1. Edit internal/index/retrieval.go\n2. Run go test ./internal/index"},"cwd":"/Users/alex/proj"}`), io.Discard); err != nil {
 		t.Fatalf("runHookPlan: %v", err)
 	}
+	_, _, _, _, _, _, _ = cachedHookDigestFor(dir, "/Users/alex/proj")
 
 	if spawned != 0 {
 		t.Fatalf("spawned = %d while rebuild in progress, want 0", spawned)

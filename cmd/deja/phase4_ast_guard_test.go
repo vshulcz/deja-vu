@@ -134,17 +134,27 @@ func TestSynchronousHooksAreReadOnlyAndNeverWalkStores(t *testing.T) {
 	if err != nil {
 		t.Fatalf("glob hook*.go: %v", err)
 	}
+	paths = append(paths, "digest_cache.go")
 	sort.Strings(paths)
 	if len(paths) == 0 {
 		t.Fatal("found no hook*.go files to check")
 	}
 
+	allowedHookSourcesLoad := map[string]bool{
+		"LoadPromotedNotes":    true,
+		"LoadNotes":            true,
+		"LoadRepoMemory":       true,
+		"LoadClaudeAutoMemory": true,
+	}
+
 	fset := token.NewFileSet()
 	var violations []string
+	seen := map[string]bool{}
 	for _, p := range paths {
-		if strings.HasSuffix(p, "_test.go") {
+		if strings.HasSuffix(p, "_test.go") || seen[p] {
 			continue
 		}
+		seen[p] = true
 		base := filepath.Base(p)
 		f, err := parser.ParseFile(fset, p, nil, 0)
 		if err != nil {
@@ -164,41 +174,52 @@ func TestSynchronousHooksAreReadOnlyAndNeverWalkStores(t *testing.T) {
 			importsByAlias[alias] = importPath
 		}
 
-		ast.Inspect(f, func(n ast.Node) bool {
-			call, ok := n.(*ast.CallExpr)
-			if !ok {
-				return true
+		for _, decl := range f.Decls {
+			fnName := ""
+			if fn, ok := decl.(*ast.FuncDecl); ok {
+				fnName = fn.Name.Name
 			}
-			pos := fset.Position(call.Pos())
-			switch fun := call.Fun.(type) {
-			case *ast.Ident:
-				if fun.Name == "requestWarmup" && base != "hook_readonly_seam.go" {
-					violations = append(violations, p+":"+strconv.Itoa(pos.Line)+": direct requestWarmup call outside hook_readonly_seam.go")
-				}
-			case *ast.SelectorExpr:
-				pkgIdent, ok := fun.X.(*ast.Ident)
+			allowIndexEnsure := base == "hook_embed.go" || (base == "digest_cache.go" && fnName == "runHookRefresh")
+
+			ast.Inspect(decl, func(n ast.Node) bool {
+				call, ok := n.(*ast.CallExpr)
 				if !ok {
 					return true
 				}
-				pkgPath := importsByAlias[pkgIdent.Name]
-				sel := fun.Sel.Name
-				switch pkgPath {
-				case "github.com/vshulcz/deja-vu/internal/index":
-					if (sel == "Ensure" && base != "hook_embed.go") || sel == "Build" || sel == "Rebuild" {
-						violations = append(violations, p+":"+strconv.Itoa(pos.Line)+": synchronous hook calls index."+sel)
+				pos := fset.Position(call.Pos())
+				switch fun := call.Fun.(type) {
+				case *ast.Ident:
+					if fun.Name == "requestWarmup" && base != "hook_readonly_seam.go" {
+						violations = append(violations, p+":"+strconv.Itoa(pos.Line)+": direct requestWarmup call outside hook_readonly_seam.go")
 					}
-				case "github.com/vshulcz/deja-vu/internal/sources":
-					if strings.HasPrefix(sel, "Discover") || sel == "LoadAll" {
-						violations = append(violations, p+":"+strconv.Itoa(pos.Line)+": synchronous hook calls sources."+sel)
+				case *ast.SelectorExpr:
+					pkgIdent, ok := fun.X.(*ast.Ident)
+					if !ok {
+						return true
 					}
-				case "path/filepath":
-					if (sel == "Walk" || sel == "WalkDir") && base != "hook_repo_files.go" && base != "hook_symbol_map.go" {
-						violations = append(violations, p+":"+strconv.Itoa(pos.Line)+": synchronous hook calls filepath."+sel)
+					pkgPath := importsByAlias[pkgIdent.Name]
+					sel := fun.Sel.Name
+					switch pkgPath {
+					case "github.com/vshulcz/deja-vu/internal/index":
+						switch {
+						case sel == "RebuildInProgress":
+							violations = append(violations, p+":"+strconv.Itoa(pos.Line)+": synchronous hook calls index.RebuildInProgress instead of requestWarmupIfIdle")
+						case (strings.HasPrefix(sel, "Ensure") && !allowIndexEnsure) || sel == "Build" || sel == "Rebuild" || sel == "Import" || sel == "Forget":
+							violations = append(violations, p+":"+strconv.Itoa(pos.Line)+": synchronous hook calls index."+sel)
+						}
+					case "github.com/vshulcz/deja-vu/internal/sources":
+						if strings.HasPrefix(sel, "Discover") || (strings.HasPrefix(sel, "Load") && !allowedHookSourcesLoad[sel]) || strings.HasPrefix(sel, "Forget") || strings.HasPrefix(sel, "WriteBack") {
+							violations = append(violations, p+":"+strconv.Itoa(pos.Line)+": synchronous hook calls sources."+sel)
+						}
+					case "path/filepath":
+						if (sel == "Walk" || sel == "WalkDir") && base != "hook_repo_files.go" && base != "hook_symbol_map.go" {
+							violations = append(violations, p+":"+strconv.Itoa(pos.Line)+": synchronous hook calls filepath."+sel)
+						}
 					}
 				}
-			}
-			return true
-		})
+				return true
+			})
+		}
 	}
 	if len(violations) > 0 {
 		t.Fatalf("synchronous hook read-only violations:\n%s", strings.Join(violations, "\n"))
@@ -228,9 +249,14 @@ func TestQueryScopeAndValidationLiveInInternalApp(t *testing.T) {
 		for _, decl := range f.Decls {
 			switch d := decl.(type) {
 			case *ast.FuncDecl:
-				if d.Recv == nil && (d.Name.Name == "hasWindowsDrivePrefix" || d.Name.Name == "pathProjectCandidatesFromString") {
-					pos := fset.Position(d.Pos())
-					violations = append(violations, p+":"+strconv.Itoa(pos.Line)+": "+d.Name.Name+" must live in internal/app")
+				if d.Recv == nil {
+					switch d.Name.Name {
+					case "hasWindowsDrivePrefix", "pathProjectCandidatesFromString",
+						"commandMentions", "isCommandWordRune", "firstCommandLine", "howScreenCommand",
+						"writeEditContextLine", "looksLikeAPastedLine":
+						pos := fset.Position(d.Pos())
+						violations = append(violations, p+":"+strconv.Itoa(pos.Line)+": "+d.Name.Name+" must live in internal/app")
+					}
 				}
 			case *ast.GenDecl:
 				if d.Tok != token.VAR {
