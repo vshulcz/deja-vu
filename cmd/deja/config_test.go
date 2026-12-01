@@ -82,7 +82,7 @@ func TestUserConfigLauncherEnvSkipsConfigInjectedVars(t *testing.T) {
 	hermeticEnv(t)
 	unsetTestEnv(t,
 		"DEJA_CONFIG_FILE", "XDG_CONFIG_HOME",
-		"DEJA_INDEX_DIR", "DEJA_RECALL", "DEJA_NO_AUTO_INDEX", "DEJA_EMBED_KEY",
+		"DEJA_INDEX_DIR", "DEJA_RECALL", "DEJA_NO_AUTO_INDEX", "DEJA_LIVE_RULES", "DEJA_EMBED_KEY",
 	)
 
 	xdg := filepath.Join(t.TempDir(), "xdg-custom")
@@ -99,6 +99,7 @@ api_key = "sk-do-not-bake"
 [hooks]
 recall = "aggressive"
 no_auto_index = true
+live_rules = false
 
 [index]
 dir = "~/cfg-index"
@@ -122,7 +123,7 @@ dir = "~/cfg-index"
 	if got["DEJA_RECALL"] != "safe" {
 		t.Fatalf("launcherEnv dropped explicit outer DEJA_RECALL: got %q, want \"safe\"", got["DEJA_RECALL"])
 	}
-	for _, omitted := range []string{"DEJA_INDEX_DIR", "DEJA_NO_AUTO_INDEX", "DEJA_EMBED_KEY"} {
+	for _, omitted := range []string{"DEJA_INDEX_DIR", "DEJA_NO_AUTO_INDEX", "DEJA_LIVE_RULES", "DEJA_EMBED_KEY"} {
 		if v, ok := got[omitted]; ok {
 			t.Fatalf("launcherEnv baked config-applied %s=%q into wrapper environment", omitted, v)
 		}
@@ -254,6 +255,7 @@ unknown_opt = true
 
 [hooks]
 recall = "safe"
+live_rules = false
 `)
 	if err := os.Chmod(cfgPath, 0o644); err != nil {
 		t.Fatal(err)
@@ -279,7 +281,7 @@ recall = "safe"
 	if !reflect.DeepEqual(rep.Config.Unknown, []string{"embed.unknown_opt"}) {
 		t.Fatalf("rep.Config.Unknown = %v", rep.Config.Unknown)
 	}
-	for _, wantKey := range []string{"embed.api_key", "embed.async_batch", "embed.model", "hooks.recall"} {
+	for _, wantKey := range []string{"embed.api_key", "embed.async_batch", "embed.model", "hooks.live_rules", "hooks.recall"} {
 		if !slices.Contains(rep.Config.Keys, wantKey) {
 			t.Fatalf("rep.Config.Keys = %v, missing %q", rep.Config.Keys, wantKey)
 		}
