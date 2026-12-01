@@ -637,6 +637,25 @@ func TestPromptLogSessionIDsReadsOnlyTheSpan(t *testing.T) {
 	}
 }
 
+func TestClaudeHistoryTextDeterministicAndDeduped(t *testing.T) {
+	m := map[string]any{
+		"display": "check [Pasted text #2 +3 lines]",
+		"pastedContents": map[string]any{
+			"2":     map[string]any{"id": float64(2), "type": "text", "content": "inline-two"},
+			"10":    map[string]any{"type": "text", "content": "num-ten"},
+			"beta":  map[string]any{"type": "text", "content": "str-beta"},
+			"alpha": map[string]any{"type": "text", "content": "str-alpha"},
+			"alias": map[string]any{"id": float64(10), "type": "text", "content": "num-ten"},
+		},
+	}
+	want := "check inline-two\n\nnum-ten\n\nstr-alpha\n\nstr-beta"
+	for range 10 {
+		if got := claudeHistoryText(m); got != want {
+			t.Fatalf("claudeHistoryText = %q, want %q", got, want)
+		}
+	}
+}
+
 func TestParseClaudeInlineToolsAndThinking(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "-workspace-app")
 	if err := os.MkdirAll(dir, 0o755); err != nil {

@@ -158,8 +158,10 @@ func claudeHistoryText(m map[string]any) string {
 		if n, ok := p["id"].(float64); ok {
 			id = strconv.Itoa(int(n))
 		}
+		if _, exists := content[id]; !exists {
+			keys = append(keys, id)
+		}
 		content[id] = c
-		keys = append(keys, id)
 	}
 	used := map[string]bool{}
 	text := pastedRef.ReplaceAllStringFunc(display, func(ref string) string {
@@ -171,18 +173,24 @@ func claudeHistoryText(m map[string]any) string {
 		return ref
 	})
 	sort.Slice(keys, func(i, j int) bool {
-		a, _ := strconv.Atoi(keys[i])
-		b, _ := strconv.Atoi(keys[j])
-		return a < b
+		a, errA := strconv.Atoi(keys[i])
+		b, errB := strconv.Atoi(keys[j])
+		if errA == nil && errB == nil && a != b {
+			return a < b
+		}
+		if (errA == nil) != (errB == nil) {
+			return errA == nil
+		}
+		return keys[i] < keys[j]
 	})
-	var textSb177 strings.Builder
+	var extra strings.Builder
 	for _, k := range keys {
 		if !used[k] {
-			textSb177.WriteString("\n\n" + content[k])
+			extra.WriteString("\n\n")
+			extra.WriteString(content[k])
 		}
 	}
-	text += textSb177.String()
-	return text
+	return text + extra.String()
 }
 
 // claudeTranscriptOnDisk reports whether a session still has its transcript

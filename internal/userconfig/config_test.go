@@ -77,6 +77,7 @@ recall_global = true
 autorecall_local_only = true
 no_source_hints = false
 no_auto_index = true
+live_rules = false
 
 [index]
 dir = "~/custom-index"
@@ -130,6 +131,9 @@ search_only = true
 	}
 	if cfg.Hooks.Recall != "aggressive" {
 		t.Fatalf("Hooks.Recall = %q", cfg.Hooks.Recall)
+	}
+	if cfg.Hooks.LiveRules == nil || *cfg.Hooks.LiveRules {
+		t.Fatalf("Hooks.LiveRules = %v, want false", cfg.Hooks.LiveRules)
 	}
 	if cfg.Index.Dir != filepath.Join(home, "custom-index") {
 		t.Fatalf("Index.Dir = %q", cfg.Index.Dir)
@@ -443,6 +447,7 @@ func TestConfigTypeErrorsStringListsSubagentsAndHome(t *testing.T) {
 		"off = true\n" +
 		"[hooks]\n" +
 		"recall_global = false\n" +
+		"live_rules = false\n" +
 		"[index]\n" +
 		"dir = \"~\"\n" +
 		"policy_file = \"~/policy.json\"\n" +
@@ -470,17 +475,19 @@ func TestConfigTypeErrorsStringListsSubagentsAndHome(t *testing.T) {
 		t.Fatalf("Stores = %v", cfg.Index.Stores)
 	}
 	bindings := cfg.EnvBindings()
-	var gotOff, gotGlobal string
+	var gotOff, gotGlobal, gotLiveRules string
 	for _, b := range bindings {
 		switch b.Key {
 		case "DEJA_EMBED_OFF":
 			gotOff = b.Value
 		case "DEJA_RECALL_GLOBAL":
 			gotGlobal = b.Value
+		case "DEJA_LIVE_RULES":
+			gotLiveRules = b.Value
 		}
 	}
-	if gotOff != "1" || gotGlobal != "0" {
-		t.Fatalf("EnvBindings booleans: off=%q global=%q", gotOff, gotGlobal)
+	if gotOff != "1" || gotGlobal != "0" || gotLiveRules != "0" {
+		t.Fatalf("EnvBindings booleans: off=%q global=%q live_rules=%q", gotOff, gotGlobal, gotLiveRules)
 	}
 
 	if got := expandHome("/abs/path"); got != "/abs/path" {
@@ -523,6 +530,7 @@ func TestConfigTypeErrorsStringListsSubagentsAndHome(t *testing.T) {
 		{"embed.off str", "[embed]\noff = \"yes\"\n"},
 		{"hooks.recall int", "[hooks]\nrecall = 1\n"},
 		{"hooks.recall_global str", "[hooks]\nrecall_global = \"yes\"\n"},
+		{"hooks.live_rules str", "[hooks]\nlive_rules = \"yes\"\n"},
 		{"index.dir bool", "[index]\ndir = true\n"},
 		{"index.include_subagents int", "[index]\ninclude_subagents = 1\n"},
 		{"index.stores bool", "[index]\nstores = true\n"},

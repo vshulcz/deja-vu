@@ -698,33 +698,35 @@ func readRepoMemoryAndNotes(root string) ([]sources.RepoEntry, int, error) {
 			}
 		}
 	}
-	var livePaths []string
-	if root != "" {
-		livePaths = append(livePaths,
-			filepath.Join(root, ".deja", "live_rules.jsonl"),
-			filepath.Join(root, "live_rules.jsonl"),
-		)
-	}
-	if activeDir := getActiveDejaDir(); activeDir != "" {
-		livePaths = append(livePaths, filepath.Join(activeDir, "live_rules.jsonl"))
-	}
-	seenLivePath := map[string]bool{}
-	for _, lp := range livePaths {
-		if seenLivePath[lp] {
-			continue
+	if !liveRulesDisabled() {
+		var livePaths []string
+		if root != "" {
+			livePaths = append(livePaths,
+				filepath.Join(root, ".deja", "live_rules.jsonl"),
+				filepath.Join(root, "live_rules.jsonl"),
+			)
 		}
-		seenLivePath[lp] = true
-		for _, le := range readLiveRulesFile(lp) {
-			id := le.ID
-			if id == "" {
-				id = sources.RepoEntryID(le.Kind, le.Text)
-			}
-			if have[id] {
+		if activeDir := getActiveDejaDir(); activeDir != "" {
+			livePaths = append(livePaths, filepath.Join(activeDir, "live_rules.jsonl"))
+		}
+		seenLivePath := map[string]bool{}
+		for _, lp := range livePaths {
+			if seenLivePath[lp] {
 				continue
 			}
-			have[id] = true
-			le.ID = id
-			entries = append(entries, le)
+			seenLivePath[lp] = true
+			for _, le := range readLiveRulesFile(lp) {
+				id := le.ID
+				if id == "" {
+					id = sources.RepoEntryID(le.Kind, le.Text)
+				}
+				if have[id] {
+					continue
+				}
+				have[id] = true
+				le.ID = id
+				entries = append(entries, le)
+			}
 		}
 	}
 	return entries, bad, nil
