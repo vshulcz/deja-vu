@@ -841,3 +841,52 @@ func TestFixSaysTheRemedyWasWithheldRatherThanThatNothingRan(t *testing.T) {
 		t.Errorf("fix does not say the remedy was withheld: %q", out)
 	}
 }
+
+func TestMCPFixNormalizesWorktreeEditPathLikeCLI(t *testing.T) {
+	hermeticEnv(t)
+	repoRaw := t.TempDir()
+	repoDir, err := filepath.EvalSymlinks(repoRaw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(repoDir)
+	worktreeDir := filepath.Join(repoDir, ".git", "worktrees", "wt-demo")
+	worktreeEdit := filepath.Join(worktreeDir, "cmd", "app", "main.go")
+	root := os.Getenv("DEJA_CLAUDE_ROOT")
+	for i, id := range []string{"wf1", "wf2"} {
+		at := time.Now().Add(-time.Duration(i+1) * time.Hour).UTC().Format(time.RFC3339)
+		rows := []string{
+			fmt.Sprintf(`{"type":"user","sessionId":%q,"timestamp":%q,"cwd":%q,"message":{"role":"user","content":"fix build"}}`, id, at, worktreeDir),
+			fmt.Sprintf(`{"type":"assistant","sessionId":%q,"timestamp":%q,"cwd":%q,"message":{"role":"assistant","content":[{"type":"tool_use","name":"Bash","id":"b%s","input":{"command":"go test ./cmd/app"}}]}}`, id, at, worktreeDir, id),
+			fmt.Sprintf(`{"type":"user","sessionId":%q,"timestamp":%q,"cwd":%q,"message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"b%s","content":"--- FAIL: TestWorktreePathNorm (0.01s)"}]}}`, id, at, worktreeDir, id),
+			fmt.Sprintf(`{"type":"assistant","sessionId":%q,"timestamp":%q,"cwd":%q,"message":{"role":"assistant","content":[{"type":"tool_use","name":"Edit","id":"e%s","input":{"file_path":%q,"old_string":"oldVal","new_string":"newVal"}}]}}`, id, at, worktreeDir, id, worktreeEdit),
+		}
+		writeClaudeFixture(t, filepath.Join(root, "-tmp-wt-demo", id+".jsonl"), id, rows)
+	}
+	dir := index.DefaultDir()
+	if err = index.Ensure(dir, "", true, nil); err != nil {
+		t.Fatal(err)
+	}
+	cliOut, err := captureRun(t, "fix", "--- FAIL: TestWorktreePathNorm")
+	if err != nil {
+		t.Fatalf("cli fix: %v", err)
+	}
+	mcpOut, err := callMCPTool(dir, "fix", json.RawMessage(`{"error":"--- FAIL: TestWorktreePathNorm"}`))
+	if err != nil {
+		t.Fatalf("mcp fix: %v", err)
+	}
+	for _, tc := range []struct {
+		name string
+		out  string
+	}{
+		{name: "cli", out: cliOut},
+		{name: "mcp", out: mcpOut},
+	} {
+		if !strings.Contains(tc.out, "changed next: cmd/app/main.go") {
+			t.Errorf("%s fix did not normalize worktree edit path:\n%s", tc.name, tc.out)
+		}
+		if strings.Contains(tc.out, ".git/worktrees/wt-demo") {
+			t.Errorf("%s fix leaked raw worktree path:\n%s", tc.name, tc.out)
+		}
+	}
+}

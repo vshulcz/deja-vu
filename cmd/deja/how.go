@@ -6,11 +6,9 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
-	"unicode"
 
 	"github.com/vshulcz/deja-vu/internal/app"
 	"github.com/vshulcz/deja-vu/internal/index"
@@ -34,27 +32,6 @@ import (
 
 const howCommandMax = 200
 
-// firstCommandLine is firstLine for a command: the first line, otherwise left
-// alone. firstLine collapses runs of whitespace, which is right for the note
-// titles it was written for and wrong here — `-run "Pool  Size"` came back as a
-// different test filter (#2052). Not cut: two long commands that share a start
-// are two rows, and the JSON row is run as written. The screen cuts its copy.
-func firstCommandLine(s string) string {
-	if i := strings.IndexByte(s, '\n'); i > 0 {
-		s = s[:i]
-	}
-	return s
-}
-
-// howScreenCommand is a command bounded for one row of the screen.
-func howScreenCommand(s string) string {
-	r := []rune(s)
-	if len(r) <= 80 {
-		return s
-	}
-	return string(r[:80]) + "…"
-}
-
 // stripViewerPipe drops trailing output-slicing pipes (`| head ...`, `| tail ...`,
 // `2>&1 | tail ...`) that agents append to cap stdout, so `go test ./... 2>&1 | tail -50`
 // and `golangci-lint run | head -40` group with the canonical command.
@@ -62,51 +39,7 @@ func stripViewerPipe(cmd string) string {
 	return index.StripViewerPipe(cmd)
 }
 
-type howEntry struct {
-	Command  string
-	Runs     int
-	Sessions map[string]bool
-	Last     time.Time
-	// Outcomes is the number of runs a source recorded an exit status for —
-	// on a real store about one in a hundred — and Failures how many of those
-	// were not zero. Both, because "every run failed" is only true when deja
-	// knows what every run did.
-	Outcomes  int
-	Failures  int
-	ExitCode  int
-	MixedExit bool
-}
-
-// failedEveryTime reports whether deja knows the outcome of every run of this
-// command and every one of them failed. A command that sometimes fails is
-// ordinary; a command deja has no outcome for is most of the store.
-func (e howEntry) failedEveryTime() bool {
-	return e.Outcomes > 0 && e.Outcomes == e.Runs && e.Failures == e.Outcomes
-}
-
-// highFailRate reports whether at least half of recorded outcomes failed.
-func (e howEntry) highFailRate() bool {
-	return index.HighFailRate(e.Outcomes, e.Failures)
-}
-
-// failureNote is what the count line says about a command that never once
-// worked here. `how` answers "how do I run this here", so offering such a
-// command in the shape of one that has always worked is the sharpest miss the
-// screen can make (#2624). It is not a ranking signal: one command record in a
-// hundred carries an outcome at all, so ordering on it would be arbitrary.
-func (e howEntry) failureNote() string {
-	if !e.failedEveryTime() {
-		return ""
-	}
-	what := "every run recorded here failed"
-	if e.Runs == 1 {
-		what = "the one run recorded here failed"
-	}
-	if e.MixedExit {
-		return " · " + what
-	}
-	return fmt.Sprintf(" · %s (exit %d)", what, e.ExitCode)
-}
+type howEntry = app.HowEntry
 
 var howFlags = []string{"--project", "--all-projects", "--limit", "--json"}
 
@@ -236,35 +169,14 @@ func writeHowEntries(w io.Writer, entries []howEntry, limit int, lastSep string)
 // shape.
 func writeHowEntriesFor(w io.Writer, entries []howEntry, limit int, lastSep string, human bool) {
 	color := human && search.ColorOK(w)
-	for i, e := range entries {
-		if i >= limit {
-			break
-		}
-		when := ""
-		if !e.Last.IsZero() {
-			if human {
-				when = lastSep + search.DisplayDate(e.Last)
-			} else {
-				when = lastSep + e.Last.Local().Format("2006-01-02")
-			}
-		}
-		// The command itself, kept the way a person would copy it, folded onto
-		// one line so a newline in it cannot forge a row of deja's (#1863).
-		// A pipe keeps the "$ " that marks each row: scripts split on it.
-		cmd := search.SafeCommand(howScreenCommand(e.Command))
-		if human && printableWidth(w) > 0 {
-			cmd = strings.TrimPrefix(cmd, "$ ")
-		}
-		if color {
-			cmd = statBold + cmd + statReset
-		}
-		fmt.Fprintf(w, "%s\n", cmd)
-		ran := fmt.Sprintf("  ran %s in %s%s%s", pluralRuns(e.Runs), pluralSessions(len(e.Sessions)), when, e.failureNote())
-		if color {
-			ran = statDim + ran + statReset
-		}
-		fmt.Fprintln(w, ran)
-	}
+	app.WriteHowEntries(w, entries, limit, lastSep, app.HowRenderOptions{
+		Human:             human,
+		StripDollarPrompt: human && printableWidth(w) > 0,
+		Color:             color,
+		BoldPrefix:        statBold,
+		DimPrefix:         statDim,
+		ResetSuffix:       statReset,
+	})
 }
 
 // howCapNote is the sentence that says the list was cut, or empty when it was
@@ -272,10 +184,7 @@ func writeHowEntriesFor(w io.Writer, entries []howEntry, limit int, lastSep stri
 // except for how to see the rest, which is a flag at a terminal and another
 // call over MCP, where there is no flag to raise.
 func howCapNote(found, limit int, raise string) string {
-	if found <= limit {
-		return ""
-	}
-	return fmt.Sprintf("showing %d of %d — %s", limit, found, raise)
+	return app.HowCapNote(found, limit, raise)
 }
 
 // howEntries groups the commands that mention every term, so the same
@@ -390,17 +299,17 @@ func howEntriesWithFallback(dir string, terms []string, projects []string, widen
 			// 2" is the same command as "$ make test", and counting them apart put
 			// one command on two rows of this screen (#2590).
 			rawBody, code, hasExit := index.CommandExitOutcome(strings.TrimRight(r.Text, " \t\r\n"))
-			line := strings.TrimSpace(firstCommandLine(rawBody))
+			line := strings.TrimSpace(app.FirstCommandLine(rawBody))
 			cmd := index.CanonicalRecurringCommand(line)
 			// Measured on the form the screen prints, as it always was: the whole
 			// command is what the row groups and the JSON hands over, and a long
 			// one-liner is still a row.
-			if cmd == "" || (len(cmd) > howCommandMax && len(howScreenCommand(cmd)) > howCommandMax) {
+			if cmd == "" || (len(cmd) > howCommandMax && len(app.HowScreenCommand(cmd)) > howCommandMax) {
 				return
 			}
 			low := strings.ToLower(strings.TrimSpace(strings.TrimPrefix(cmd, "$ ")))
 			for _, t := range lowTerms {
-				if !commandMentions(low, t) {
+				if !app.CommandMentions(low, t) {
 					return
 				}
 			}
@@ -440,33 +349,7 @@ func howEntriesWithFallback(dir string, terms []string, projects []string, widen
 	// Commands whose every recorded run failed or that only mention the tool
 	// inside a multi-step script yield to direct invocations that worked; within
 	// each tier, sessions come before runs.
-	var direct map[string]bool
-	if len(terms) > 0 {
-		direct = make(map[string]bool, len(out))
-		for i := range out {
-			direct[out[i].Command] = howDirectMatch(out[i].Command, terms)
-		}
-	}
-	sort.Slice(out, func(i, j int) bool {
-		if fi, fj := out[i].failedEveryTime(), out[j].failedEveryTime(); fi != fj {
-			return !fi
-		}
-		if hi, hj := out[i].highFailRate(), out[j].highFailRate(); hi != hj {
-			return !hi
-		}
-		if direct != nil {
-			if di, dj := direct[out[i].Command], direct[out[j].Command]; di != dj {
-				return di
-			}
-		}
-		if len(out[i].Sessions) != len(out[j].Sessions) {
-			return len(out[i].Sessions) > len(out[j].Sessions)
-		}
-		if !out[i].Last.Equal(out[j].Last) {
-			return out[i].Last.After(out[j].Last)
-		}
-		return out[i].Command < out[j].Command
-	})
+	app.SortHowEntries(out, terms)
 	return out, len(chosen.hidden), len(chosen.ignored), widened, nil
 }
 
@@ -474,44 +357,7 @@ func howEntriesWithFallback(dir string, terms []string, projects []string, widen
 // prefix) mentions every query term rather than burying the tool inside a
 // multi-step `&&` / `;` pipeline.
 func howDirectMatch(cmd string, terms []string) bool {
-	if len(terms) == 0 {
-		return true
-	}
-	head := strings.TrimPrefix(strings.TrimSpace(cmd), "$ ")
-	for {
-		head = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(head), "$ "))
-		low := strings.ToLower(head)
-		if !strings.HasPrefix(low, "cd ") &&
-			!strings.HasPrefix(low, "export ") &&
-			!strings.HasPrefix(low, "source ") &&
-			!strings.HasPrefix(low, ". ") {
-			break
-		}
-		andIdx := strings.Index(head, "&&")
-		semiIdx := strings.IndexByte(head, ';')
-		if andIdx < 0 && semiIdx < 0 {
-			break
-		}
-		switch {
-		case andIdx >= 0 && (semiIdx < 0 || andIdx < semiIdx):
-			head = strings.TrimSpace(head[andIdx+2:])
-		case semiIdx >= 0:
-			head = strings.TrimSpace(head[semiIdx+1:])
-		}
-	}
-	if idx := strings.Index(head, "&&"); idx >= 0 {
-		head = head[:idx]
-	}
-	if idx := strings.IndexAny(head, ";\n"); idx >= 0 {
-		head = head[:idx]
-	}
-	low := strings.ToLower(head)
-	for _, t := range terms {
-		if !commandMentions(low, strings.ToLower(t)) {
-			return false
-		}
-	}
-	return true
+	return app.HowDirectMatch(cmd, terms)
 }
 
 // howScope is the project the answer is about: what was asked for, the project
@@ -549,71 +395,8 @@ func howProjectMatches(recordProject string, projects []string) bool {
 	return app.ProjectMatches(recordProject, projects)
 }
 
-func pluralRuns(n int) string {
-	if n == 1 {
-		return "once"
-	}
-	return fmt.Sprintf("%d times", n)
-}
-
 func pluralSessions(n int) string {
-	if n == 1 {
-		return "1 session"
-	}
-	return fmt.Sprintf("%d sessions", n)
-}
-
-// fold collapses runs of whitespace, for comparing a query against a command
-// without touching the command itself.
-func fold(s string) string { return strings.Join(strings.Fields(s), " ") }
-
-// commandMentions is the membership test for `how`: the term has to appear in
-// the command as a word, not inside a longer one. A raw substring test answered
-// `how go` with `golangci-lint run ./...`, and ranked it first (#1630) — and the
-// short names are exactly the ones people ask about: go, gh, rg, jq, sed, cd.
-//
-// A word here ends at anything that is not a letter or a digit, so `go` matches
-// `go test` and `/usr/local/bin/go` but not `golangci` — and a dash or an
-// underscore is a boundary like any other, so `lint` still finds
-// `golangci-lint` and `node` still finds `node_modules`, which is how people
-// name the halves of a hyphenated tool.
-// A term that itself carries a separator (`go test`, `./x`) is matched as
-// written: it is already more specific than one word.
-func commandMentions(low, term string) bool {
-	if term == "" {
-		return false
-	}
-	if strings.ContainsFunc(term, func(r rune) bool { return !isCommandWordRune(r) }) {
-		if strings.Contains(low, term) {
-			return true
-		}
-		// Matching folds the whitespace the command keeps. The record holds
-		// what ran, spacing and all (#2052), so `deja how "pool size"` stopped
-		// finding a command written `"Pool  Size"` — the answer is to compare a
-		// folded copy, not to print one.
-		if strings.ContainsFunc(term, unicode.IsSpace) {
-			return strings.Contains(fold(low), fold(term))
-		}
-		return false
-	}
-	for at := 0; ; {
-		i := strings.Index(low[at:], term)
-		if i < 0 {
-			return false
-		}
-		i += at
-		beforeOK := i == 0 || !isCommandWordRune(rune(low[i-1]))
-		end := i + len(term)
-		afterOK := end == len(low) || !isCommandWordRune(rune(low[end]))
-		if beforeOK && afterOK {
-			return true
-		}
-		at = i + 1
-	}
-}
-
-func isCommandWordRune(r rune) bool {
-	return (r >= '0' && r <= '9') || (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z')
+	return app.PluralSessions(n)
 }
 
 // howJSON is the `deja how --json` envelope. See docs/json-output.md.
@@ -678,14 +461,14 @@ func writeHowJSON(stdout io.Writer, entries []howEntry, limit, withheld, ignored
 			Command:         search.SafeCommand(index.BareCommand(e.Command)),
 			Runs:            e.Runs,
 			Sessions:        len(e.Sessions),
-			FailedEveryTime: e.failedEveryTime(),
+			FailedEveryTime: e.FailedEveryTime(),
 			Outcomes:        e.Outcomes,
 			Failures:        e.Failures,
 		}
 		if !e.Last.IsZero() {
 			row.Last = e.Last.UTC().Format(time.RFC3339)
 		}
-		if e.failedEveryTime() && !e.MixedExit {
+		if e.FailedEveryTime() && !e.MixedExit {
 			code := e.ExitCode
 			row.ExitCode = &code
 		}

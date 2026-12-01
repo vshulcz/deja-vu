@@ -755,29 +755,10 @@ func callMCPRecall(dir string, raw json.RawMessage, served *int) (string, error)
 		dated = line + "\n\n"
 	}
 	brief, blameHead := recallHeaderBlocks(dir, a.Harness, a.Project, int(a.Offset), a.Query)
-	budget := recallMCPBudget - recallFrameOverhead - len(env) - len(dated)
-	if brief != "" {
-		budget -= len(brief) + 2
-	}
-	if blameHead != "" {
-		budget -= len(blameHead) + 2
-	}
+	budget := app.RecallBodyBudget(recallMCPBudget, recallFrameOverhead, brief, blameHead, env, dated)
 	text, sessions, rawBytes, ids, projects, err := recallTextResultIn(dir, a.Query, a.Harness, a.Project, int(a.Limit), int(a.Offset), budget)
 	if err == nil {
-		if blameHead != "" {
-			if strings.TrimSpace(text) != "" {
-				text = blameHead + "\n\n" + text
-			} else {
-				text = blameHead
-			}
-		}
-		if brief != "" {
-			text = brief + "\n\n" + text
-		}
-		if strings.TrimSpace(text) == "" {
-			env = strings.TrimLeft(env, "\n")
-		}
-		text = dated + frameRecall(text+env)
+		text = dated + frameRecall(app.AssembleRecallBody(text, brief, blameHead, env))
 		deliverEnv()
 		if served != nil {
 			*served = sessions
@@ -1342,41 +1323,7 @@ func mcpFix(dir, name string, raw json.RawMessage) (string, int, error) {
 		return "No session on this machine ran a command after that error." + emptyStoreNote(dir), 0, nil
 	}
 	var fb strings.Builder
-	for _, p := range pairs {
-		when := ""
-		if !p.When.IsZero() {
-			when = " (" + p.When.Local().Format("2006-01-02") + ")"
-		}
-		if p.Edit != "" {
-			// An edit is not something to run, so it is not offered as one:
-			// the file, in the words `deja fix` uses for the same pair
-			// (#2163). This surface said "ran next:" with nothing after it
-			// (#3261).
-			changed := "changed next"
-			if p.Candidate {
-				changed = "changed next, unconfirmed"
-			}
-			fmt.Fprintf(&fb, "%s%s\n  %s: %s\n", recallListingLine(p.Error), when, changed,
-				search.SafePath(p.Edit))
-			writeEditContextLine(&fb, p)
-			for _, dl := range fixEditDiffLines(dir, p) {
-				fmt.Fprintf(&fb, "    %s\n", dl)
-			}
-			continue
-		}
-		ran := "ran next"
-		if p.Candidate {
-			ran = "ran next, unconfirmed"
-		}
-		fmt.Fprintf(&fb, "%s%s\n  %s: %s\n", recallListingLine(p.Error), when, ran,
-			commandListingLine(p.Command))
-		// What makes a repaired remedy the answer is the command before it, so
-		// the surface that hands it over shows both — otherwise the agent is
-		// asked to trust a long line that names nothing of its error.
-		if p.Failed != "" {
-			fmt.Fprintf(&fb, "  after this failed: %s\n", commandListingLine(p.Failed))
-		}
-	}
+	app.WriteFixEntries(&fb, buildFixEntries(dir, howCwd(), pairs), true)
 	// Framed like `how` (#2844) and for a sharper reason: this hands an agent a
 	// command at the moment it has just hit an error, which is the moment it is
 	// most likely to run it without reading. The command came out of a

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vshulcz/deja-vu/internal/app"
 	"github.com/vshulcz/deja-vu/internal/index"
 	"github.com/vshulcz/deja-vu/internal/jsonout"
 	"github.com/vshulcz/deja-vu/internal/policy"
@@ -75,7 +76,7 @@ func runFix(dir string, args []string, stdout io.Writer) error {
 			// dashes go test writes, no flag has that shape, and refusing it
 			// left the reader with a command deja itself had printed and
 			// nothing that would run it (#2799).
-			if strings.HasPrefix(args[i], "-") && args[i] != "-" && !looksLikeAPastedLine(args[i]) {
+			if strings.HasPrefix(args[i], "-") && args[i] != "-" && !app.LooksLikePastedErrorLine(args[i]) {
 				return unknownFlag("fix", args[i], fixFlags)
 			}
 			parts = appendNonBlank(parts, args[i])
@@ -166,49 +167,34 @@ func runFix(dir string, args []string, stdout io.Writer) error {
 // command after that error" was false there.
 const fixWithheldLine = "deja: what ran after that error on this machine was a merge, a force push or a deletion — deja does not hand those over as a fix"
 
-func printFixPairsFrom(dir string, stdout io.Writer, pairs []index.FixPair) error {
-	cwd := howCwd()
+func buildFixEntries(dir, cwd string, pairs []index.FixPair) []app.FixEntry {
+	entries := make([]app.FixEntry, 0, len(pairs))
 	for _, p := range pairs {
-		when := ""
-		if !p.When.IsZero() {
-			when = " · " + p.When.Local().Format("2006-01-02")
+		edit := p.Edit
+		if edit != "" && cwd != "" {
+			edit = orientPath(edit, cwd)
 		}
-		fmt.Fprintf(stdout, "%s%s\n", search.SafeLine(p.Error), when)
+		var diffLines []string
 		if p.Edit != "" {
-			// An edit is not something to run, so it is not offered as one:
-			// what fixes a failing test is a change to a file, and the useful
-			// half of that is which file (#2163).
-			changed := "changed next"
-			if p.Candidate {
-				changed = "changed next, unconfirmed"
-			}
-			edit := p.Edit
-			if cwd != "" {
-				edit = orientPath(edit, cwd)
-			}
-			fmt.Fprintf(stdout, "  %s: %s\n", changed, search.SafePath(edit))
-			writeEditContextLine(stdout, p)
-			for _, dl := range fixEditDiffLines(dir, p) {
-				fmt.Fprintf(stdout, "    %s\n", dl)
-			}
-			continue
+			diffLines = fixEditDiffLines(dir, p)
 		}
-		ran := "ran next"
-		if p.Candidate {
-			// One session doing something after an error is half the evidence,
-			// and the reader has to be told which half they are holding.
-			ran = "ran next, unconfirmed"
-		}
-		fmt.Fprintf(stdout, "  %s: %s\n", ran, search.SafeCommand(p.Command))
-		// A repaired remedy is the failing command corrected, and on its own it
-		// reads as an unrelated line — 107 of the 360 pairs served on a real
-		// store share no word with the error they answer, because what ties
-		// them is the command before, not the words. Shown, the reader sees the
-		// correction instead of a long command to trust.
-		if p.Failed != "" {
-			fmt.Fprintf(stdout, "  after this failed: %s\n", search.SafeCommand(p.Failed))
-		}
+		entries = append(entries, app.FixEntry{
+			Error:     p.Error,
+			When:      p.When,
+			Edit:      edit,
+			Symbol:    p.Symbol,
+			Why:       p.Why,
+			DiffLines: diffLines,
+			Command:   p.Command,
+			Failed:    p.Failed,
+			Candidate: p.Candidate,
+		})
 	}
+	return entries
+}
+
+func printFixPairsFrom(dir string, stdout io.Writer, pairs []index.FixPair) error {
+	app.WriteFixEntries(stdout, buildFixEntries(dir, howCwd(), pairs), false)
 	return nil
 }
 
@@ -298,13 +284,6 @@ func writeFixJSON(stdout io.Writer, pairs []index.FixPair) error {
 	return enc.Encode(fixJSON{SchemaVersion: jsonout.Version, Fixes: rows})
 }
 
-// looksLikeAPastedLine tells a mistyped flag from an error line that happens to
-// start with one. A flag is one word; what a reader pastes is a sentence, and
-// the shape that brought this up is go test's "--- FAIL: TestX (0.01s)".
-func looksLikeAPastedLine(arg string) bool {
-	return strings.HasPrefix(arg, "--- ") || strings.ContainsAny(arg, " \t")
-}
-
 // fixHintCommand is the command deja prints for the reader to paste, escaped so
 // that it runs: a line starting with a dash needs the `--` in front of it, or
 // the command deja just offered answers with "unknown flag" (#2799).
@@ -313,17 +292,4 @@ func fixHintCommand(line string) string {
 		return "deja fix -- " + pasteSafe(line)
 	}
 	return "deja fix " + pasteSafe(line)
-}
-
-func writeEditContextLine(w io.Writer, p index.FixPair) {
-	sym := search.SafeLine(strings.TrimSpace(p.Symbol))
-	why := search.SafeLine(strings.TrimSpace(p.Why))
-	switch {
-	case sym != "" && why != "":
-		fmt.Fprintf(w, "    in %s: %s\n", sym, why)
-	case sym != "":
-		fmt.Fprintf(w, "    in %s\n", sym)
-	case why != "":
-		fmt.Fprintf(w, "    why: %s\n", why)
-	}
 }
