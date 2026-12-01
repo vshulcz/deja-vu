@@ -94,7 +94,3 @@ func installJunieAuto(exe string, uninstall bool) (installResult, error) {
 func jetBrainsMCPPath() string {
 	return filepath.Join(homeDir(), ".ai", "mcp", "mcp.json")
 }
-
-func installJetBrains(exe string, uninstall bool) (installResult, error) {
-	return wireRegisteredJSONMCP("jetbrains", exe, uninstall)
-}

@@ -450,18 +450,18 @@ func yamlQuote(s string) string {
 	return `"` + r.Replace(s) + `"`
 }
 
-// installHermesMCP edits config.yaml by hand rather than through a YAML
+// hermesMCPSpec edits config.yaml by hand rather than through a YAML
 // round-trip: the file ships with section comments a re-serialise would drop,
 // and `hermes mcp add` prompts before saving, which an installer cannot answer.
-func installHermesMCP(exe string, uninstall bool) (installResult, error) {
+func hermesMCPSpec(exe string) harness.Spec {
 	path := filepath.Join(sources.HermesHome(), "config.yaml")
 	// Hermes passes its MCP servers only PATH, HOME, XDG_* and a few more, so
 	// the entry names the launcher, which carries DEJA_INDEX_DIR (#5269).
-	if !uninstall {
+	if exe != "" {
 		exe = hookExeFor(exe, false)
 	}
-	spec := &harness.YAMLSectionSpec{
-		HarnessName:        "hermes-mcp",
+	return &harness.YAMLSectionSpec{
+		HarnessName:        "hermes",
 		Path:               path,
 		SectionKey:         "mcp_servers:",
 		EntryKey:           "deja",
@@ -470,7 +470,7 @@ func installHermesMCP(exe string, uninstall bool) (installResult, error) {
 		PadAppendedSection: true,
 		Inspect: func(doc string) harness.YAMLProbeInfo {
 			return harness.YAMLProbeInfo{
-				DejaKeys: yamlDejaEntryNames(doc, "mcp_servers:"),
+				DejaKeys: yamlSectionDejaKeys(doc, "mcp_servers:"),
 			}
 		},
 		EditExisting: func(doc string) (string, bool, bool, string, error) {
@@ -493,7 +493,10 @@ func installHermesMCP(exe string, uninstall bool) (installResult, error) {
 			return withOtherDejaNames(baseNote, otherNames)
 		},
 	}
-	return runYAMLSectionSpec(spec, uninstall)
+}
+
+func installHermesMCP(exe string, uninstall bool) (installResult, error) {
+	return wireRegisteredMCP("hermes", exe, uninstall)
 }
 
 // removeHermesMCPBlock drops our entry and nothing else: the block ends at the

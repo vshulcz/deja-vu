@@ -182,6 +182,105 @@ func TestMatrix3OSHarnessLifecycleContracts(t *testing.T) {
 				}
 			})
 
+			t.Run("amp-literal-dotted-jsonc", func(t *testing.T) {
+				p := filepath.Join(cfg, "amp", "settings.json")
+				if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				seed := "{\n  // amp user settings\n  \"amp.notifications.enabled\": false,\n  \"amp.mcpServers\": {\n    \"other\": {\"command\": \"npx\"}\n  }\n}\n"
+				if err := os.WriteFile(p, []byte(seed), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				spec := &harness.JSONMCPSpec{
+					HarnessName:     "amp",
+					Path:            p,
+					BlockKey:        `amp\.mcpServers`,
+					EntryKey:        "deja",
+					IgnoreSwitchOff: true,
+					Entry:           map[string]any{"command": "/usr/local/bin/deja", "args": []string{"mcp"}},
+				}
+				if _, err := spec.Wire(); err != nil {
+					t.Fatalf("Wire(amp): %v", err)
+				}
+				pr, err := spec.Probe()
+				if err != nil || !pr.Wired {
+					t.Fatalf("Probe(amp after wire) = (%+v, %v), want Wired=true", pr, err)
+				}
+				b, err := os.ReadFile(p)
+				if err != nil {
+					t.Fatal(err)
+				}
+				s := string(b)
+				if !strings.Contains(s, "// amp user settings") || !strings.Contains(s, `"amp.notifications.enabled"`) || !strings.Contains(s, `"amp.mcpServers"`) {
+					t.Fatalf("Wire corrupted dotted literal amp config:\n%s", s)
+				}
+				if _, err = spec.Unwire(); err != nil {
+					t.Fatalf("Unwire(amp): %v", err)
+				}
+				pr, err = spec.Probe()
+				if err != nil || pr.Wired {
+					t.Fatalf("Probe(amp after unwire) = (%+v, %v), want Wired=false", pr, err)
+				}
+				b, err = os.ReadFile(p)
+				if err != nil {
+					t.Fatal(err)
+				}
+				s = string(b)
+				if !strings.Contains(s, "// amp user settings") || !strings.Contains(s, `"other"`) || strings.Contains(s, `"deja"`) {
+					t.Fatalf("Unwire corrupted dotted literal amp config:\n%s", s)
+				}
+			})
+
+			t.Run("prime-stdio-preserves-disabled", func(t *testing.T) {
+				p := filepath.Join(cfg, "prime", "settings.json")
+				if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				seed := "{\n  \"mcpServers\": {\n    \"deja\": {\n      \"command\": \"/old/deja\",\n      \"args\": [\"mcp\"],\n      \"disabled\": true\n    },\n    \"other\": {\"type\": \"http\"}\n  }\n}\n"
+				if err := os.WriteFile(p, []byte(seed), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				spec := &harness.JSONMCPSpec{
+					HarnessName: "prime",
+					Path:        p,
+					BlockKey:    "mcpServers",
+					EntryKey:    "deja",
+					Entry:       map[string]any{"type": "stdio", "command": "/new/deja", "args": []string{"mcp"}},
+				}
+				wres, err := spec.Wire()
+				if err != nil {
+					t.Fatalf("Wire(prime): %v", err)
+				}
+				if !wres.PreservedDisabled {
+					t.Fatalf("Wire(prime) PreservedDisabled = false, want true (%+v)", wres)
+				}
+				pr, err := spec.Probe()
+				if err != nil || !pr.Wired || !pr.Disabled {
+					t.Fatalf("Probe(prime after wire) = (%+v, %v), want Wired=true Disabled=true", pr, err)
+				}
+				b, err := os.ReadFile(p)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !strings.Contains(string(b), `"type": "stdio"`) || !strings.Contains(string(b), `"disabled": true`) {
+					t.Fatalf("Wire(prime) lost stdio type or disabled flag:\n%s", b)
+				}
+				if _, err = spec.Unwire(); err != nil {
+					t.Fatalf("Unwire(prime): %v", err)
+				}
+				pr, err = spec.Probe()
+				if err != nil || pr.Wired {
+					t.Fatalf("Probe(prime after unwire) = (%+v, %v), want Wired=false", pr, err)
+				}
+				b, err = os.ReadFile(p)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !strings.Contains(string(b), `"other"`) || strings.Contains(string(b), `"deja"`) {
+					t.Fatalf("Unwire(prime) corrupted sibling entry:\n%s", b)
+				}
+			})
+
 			t.Run("bom-crlf-and-disabled-and-adopted", func(t *testing.T) {
 				bom := "\xef\xbb\xbf"
 				p := filepath.Join(cfg, "vscode", "mcp.json")

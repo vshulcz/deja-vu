@@ -146,26 +146,10 @@ func clippedMessageNote(dir string, s model.Session) string {
 	}
 	files := index.IngestFilesReport(dir)
 	e, ok := files[s.Path]
-	if !ok || e.Clipped == 0 {
+	if !ok {
 		return ""
 	}
-	n := e.ClippedSessions[s.ID]
-	if e.ClippedSessions == nil {
-		// A store built before the split: the file's count is all there is.
-		n = e.Clipped
-	}
-	if n == 0 {
-		return ""
-	}
-	return fmt.Sprintf("deja: %s stored short of what the transcript holds — the rest of %s is in the file itself",
-		pluralMessages(n), pluralThem(n))
-}
-
-func pluralMessages(n int) string {
-	if n == 1 {
-		return "one message was"
-	}
-	return fmt.Sprintf("%d messages were", n)
+	return app.FormatClippedMessageNote(e.Clipped, e.ClippedSessions, s.ID)
 }
 
 func pluralThem(n int) string {
@@ -179,30 +163,7 @@ func pluralThem(n int) string {
 // printed and how many there are. Empty when the slice is the whole session,
 // because a reader who asked for everything needs no arithmetic.
 func showWindowNote(offset, returned, total int) string {
-	if total == 0 {
-		// Not the offset's fault, and asked before the full-window case below:
-		// a session deja holds with nothing readable in it answers every
-		// window the same way, and printing a bare header for it is the silent
-		// empty this note exists to end.
-		return "deja: this session has no messages to show"
-	}
-	if offset <= 0 && returned == total {
-		return ""
-	}
-	if returned == 0 {
-		return fmt.Sprintf("deja: --offset %d is past the end — the session has %d message%s", offset, total, pluralS(total))
-	}
-	first := offset + 1
-	last := offset + returned
-	if last >= total {
-		// The last slice has no next one, and pointing at the offset after it
-		// sent the reader to "--offset 16 is past the end — the session has 16
-		// messages", which is deja answering its own advice (#3578).
-		return fmt.Sprintf("deja: showing message%s %d-%d of %d — the end of the session",
-			pluralS(returned), first, last, total)
-	}
-	return fmt.Sprintf("deja: showing message%s %d-%d of %d — `--offset %d` reads the next slice",
-		pluralS(returned), first, last, total, last)
+	return app.FormatSliceWindowNote(offset, returned, total)
 }
 
 // printSpawnEdges names the sessions around this one when an agent spawned it

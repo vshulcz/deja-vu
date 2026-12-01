@@ -249,3 +249,47 @@ func TestFilterSliceByLive(t *testing.T) {
 		t.Fatalf("filtered ids = %v, want [fork-newer other]", ids)
 	}
 }
+
+func TestScopeEdgeCases(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+
+	if err := CheckHarness(nil); err != nil {
+		t.Fatalf("CheckHarness(nil) = %v, want nil", err)
+	}
+	if got := ProjectNamesForDir(""); got != nil {
+		t.Fatalf("ProjectNamesForDir(\"\") = %v, want nil", got)
+	}
+	if got := NormalizeProjectName("", ""); got != "" {
+		t.Fatalf("NormalizeProjectName(\"\", \"\") = %q, want \"\"", got)
+	}
+	if got := NormalizeProjectName("plain-label", ""); got != "plain-label" {
+		t.Fatalf("NormalizeProjectName(\"plain-label\", \"\") = %q, want \"plain-label\"", got)
+	}
+
+	cwd := t.TempDir()
+	sub := filepath.Join(cwd, "sub", "child")
+	if err := os.MkdirAll(sub, 0o755); err != nil {
+		t.Fatalf("mkdir %s: %v", sub, err)
+	}
+	if got := NormalizeProjectName(sub, ""); got == "" || got == sub {
+		t.Fatalf("NormalizeProjectName(%q, \"\") = %q, want canonical project label", sub, got)
+	}
+
+	if dir, names := ResolveProjectInput("", ""); dir != "" || names != nil {
+		t.Fatalf("ResolveProjectInput(\"\", \"\") = (%q, %v), want (\"\", nil)", dir, names)
+	}
+	if dir, _ := ResolveProjectInput("~", ""); dir != home {
+		t.Fatalf("ResolveProjectInput(\"~\", \"\") = %q, want %q", dir, home)
+	}
+	if dir, names := ResolveProjectInput(".", cwd); dir != filepath.Clean(cwd) || len(names) == 0 {
+		t.Fatalf("ResolveProjectInput(\".\", %q) = (%q, %v), want clean cwd with names", cwd, dir, names)
+	}
+	if dir, _ := ResolveProjectInput("sub/child", cwd); dir != sub {
+		t.Fatalf("ResolveProjectInput(\"sub/child\", %q) = %q, want %q", cwd, dir, sub)
+	}
+	if _, names := ResolveProjectInput("C:/work/sample", ""); !slices.Contains(names, "work/sample") || !slices.Contains(names, "sample") {
+		t.Fatalf("ResolveProjectInput(\"C:/work/sample\", \"\") names = %v, want work/sample and sample", names)
+	}
+}

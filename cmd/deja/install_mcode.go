@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/vshulcz/deja-vu/internal/harness"
 	"github.com/vshulcz/deja-vu/internal/sources"
 )
 
@@ -43,14 +44,23 @@ func mcodeSkillPath() string {
 	return filepath.Join(mcodePluginRoot(), "skills", "deja-history", "SKILL.md")
 }
 
-// installMcode writes deja's MCP server into MCode's configuration.
-func installMcode(exe string, uninstall bool) (installResult, error) {
+func mcodeMCPSpec(exe string) harness.Spec {
 	// The command as MiniMax Code's own MCP page writes it: the binary's
 	// path and the subcommand beside it, with no shell in between. The
 	// helper the other targets use wraps the command in `cmd /c` on Windows
 	// for the hosts that need one; this host spawns the command itself.
-	return installMCPJSONEntry(mcodeConfigPath(), "mcpServers",
-		map[string]any{"type": "stdio", "command": exe, "args": []any{"mcp"}}, uninstall)
+	return &harness.JSONMCPSpec{
+		HarnessName: "mcode",
+		Path:        mcodeConfigPath(),
+		BlockKey:    "mcpServers",
+		EntryKey:    "deja",
+		Entry:       map[string]any{"type": "stdio", "command": exe, "args": []any{"mcp"}},
+	}
+}
+
+// installMcode writes deja's MCP server into MCode's configuration.
+func installMcode(exe string, uninstall bool) (installResult, error) {
+	return wireRegisteredMCP("mcode", exe, uninstall)
 }
 
 // installMcodeAuto writes the plugin and the MCP entry.

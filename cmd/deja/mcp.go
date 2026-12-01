@@ -1063,15 +1063,7 @@ func recallFileBlameSummary(dir, harness, project string, ps QueryScope, cwd, ra
 		return ""
 	}
 	if strings.TrimSpace(project) == "" && len(ps.Projects) > 0 {
-		var inScope []search.BlameHit
-		for _, h := range hits {
-			if howProjectMatches(h.Session.Project, ps.Projects) {
-				inScope = append(inScope, h)
-			}
-		}
-		if len(inScope) > 0 {
-			hits = inScope
-		}
+		hits = app.FilterBlameByScope(hits, ps.Projects).Filtered
 	}
 	sort.SliceStable(hits, func(i, j int) bool {
 		return (hits[i].Lifecycle != "") && (hits[j].Lifecycle == "")
@@ -1229,10 +1221,7 @@ const recallMCPBudget = 4096
 // session whole: it pointed at `deja ctx`, which cuts at the same 8 KB, and at
 // recall_context, a tool name the one-tool server no longer lists (#5392).
 func contextDigestCut(id string) string {
-	if id == "" {
-		id = "<id>"
-	}
-	return "\n[digest trimmed to fit the ~8KB budget, the rest of this session left out — `deja show " + search.SafeLine(id) + "` in a shell prints all of it]\n"
+	return app.ContextDigestCut(id)
 }
 
 // fitContextDigest trims a digest to budget, cutting at a line boundary where
@@ -1240,24 +1229,7 @@ func contextDigestCut(id string) string {
 // trim, the way recall reserves its paging line (#1726), so the thing that
 // explains the cut is not itself the thing that gets cut.
 func fitContextDigest(text, query, id string, budget int) string {
-	if len(text) <= budget {
-		return text
-	}
-	cutLine := contextDigestCut(id)
-	if budget <= len(cutLine) {
-		return trimUTF8(text, budget)
-	}
-	body := trimUTF8(text, budget-len(cutLine))
-	// Back up to the last line break if one is close, so the digest does not
-	// end in the middle of a sentence it will not finish — but never at the
-	// cost of the words the digest was asked for. A match sitting in that last
-	// line is the answer; ending mid-word is only untidy.
-	if i := strings.LastIndexByte(body, '\n'); i > len(body)-400 && i > 0 {
-		if shorter := body[:i]; keepsQuery(shorter, body, query) {
-			body = shorter
-		}
-	}
-	return body + cutLine
+	return app.FitContextDigest(text, query, id, budget)
 }
 
 func firstID(ids []string) string {
@@ -1265,21 +1237,6 @@ func firstID(ids []string) string {
 		return ""
 	}
 	return ids[0]
-}
-
-// keepsQuery reports whether the shorter body still carries a query word that
-// the longer one did. A query whose words are nowhere in either is no reason to
-// keep the ragged ending.
-func keepsQuery(shorter, longer, query string) bool {
-	for word := range strings.FieldsSeq(strings.ToLower(query)) {
-		if len(word) < 3 {
-			continue
-		}
-		if strings.Contains(strings.ToLower(longer), word) && !strings.Contains(strings.ToLower(shorter), word) {
-			return false
-		}
-	}
-	return true
 }
 
 // contextMCPBudget is the whole framed recall_context reply, matching the

@@ -13,73 +13,11 @@ import (
 )
 
 func installClaude(exe string, uninstall bool) (installResult, error) {
-	path := sources.ClaudeJSONPath()
-	old, err := readConfig(path)
-	if err != nil {
-		return installResult{}, err
+	res, err := wireRegisteredMCP("claude-code", exe, uninstall)
+	if !entrySwitchHonored("claude-code") {
+		res.Note = dropNotePart(res.Note, switchedOffNote)
 	}
-	var root map[string]any
-	var note string
-	if len(bytes.TrimSpace(old)) == 0 {
-		root = map[string]any{}
-	} else if configIsJSONC(old) {
-		res, werr := writeJSONCEntry(path, old, "mcpServers", mcpServerEntry(exe), uninstall)
-		if !entrySwitchHonored("claude-code") {
-			res.Note = dropNotePart(res.Note, switchedOffNote)
-		}
-		return res, werr
-	} else if uerr := json.Unmarshal(old, &root); uerr != nil {
-		return installResult{}, configParseError(path, uerr)
-	}
-	m, _, err := mcpBlock(root, "mcpServers", path)
-	if err != nil {
-		// On the way out there is nothing of deja's in a block it never wrote,
-		// and refusing here would leave the rest of the target wired (#2399).
-		if uninstall {
-			return installResult{Path: path, Action: "unchanged"}, nil
-		}
-		return installResult{}, err
-	}
-	if m == nil {
-		// Adding the empty block on the way out rewrites a config that never
-		// mentioned deja, and leaves a .bak of it besides (#676).
-		if uninstall {
-			return installResult{Path: path, Action: "unchanged"}, nil
-		}
-		m = map[string]any{}
-		root["mcpServers"] = m
-		noteBlockAdded(path, "mcpServers")
-	}
-	if uninstall {
-		delete(m, "deja")
-		removeAdoptedDejaEntries(path, "mcpServers", m)
-		note = leftDejaEntriesNote(m)
-		// And the block itself, when deja is what put it there: a config the
-		// reader owned came back with an empty `mcpServers` they never wrote,
-		// while the copy install promised sat beside it holding the real thing
-		// (#2604). A block they wrote stays, empty or not.
-		if len(m) == 0 && blockWasAdded(path, "mcpServers") {
-			delete(root, "mcpServers")
-			forgetBlockAdded(path, "mcpServers")
-		}
-	} else {
-		key := dejaEntryKey(m)
-		if key != "deja" {
-			noteBlockAdded(path, "mcpServers."+key)
-		}
-		m[key], note = mergeDejaEntry(m[key], mcpServerEntry(exe))
-		if !entrySwitchHonored("claude-code") {
-			note = dropNotePart(note, switchedOffNote)
-		}
-		note = withOtherDejaEntries(note, m, key)
-	}
-	next, err := marshalConfigLike(old, root)
-	if err != nil {
-		return installResult{}, err
-	}
-	next = append(next, '\n')
-	a, err := writeIfChanged(path, old, next)
-	return installResult{Path: path, Action: a, Note: note}, err
+	return res, err
 }
 
 // claudeHookWiring is every event deja installs into Claude Code, in one place

@@ -449,7 +449,7 @@ func entrySwitchedOffFor(client string, entry map[string]any) bool {
 }
 
 // dropNotePart removes one "; "-joined part from an install note.
-func dropNotePart(note, part string) string { //nolint:unparam // the part to drop is the caller's to name
+func dropNotePart(note, part string) string {
 	var keep []string
 	for p := range strings.SplitSeq(note, "; ") {
 		if p != part {
