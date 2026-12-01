@@ -875,6 +875,7 @@ func TestMCPFixNormalizesWorktreeEditPathLikeCLI(t *testing.T) {
 	if err != nil {
 		t.Fatalf("mcp fix: %v", err)
 	}
+	wantEdit := "changed next: " + filepath.Join("cmd", "app", "main.go")
 	for _, tc := range []struct {
 		name string
 		out  string
@@ -882,10 +883,10 @@ func TestMCPFixNormalizesWorktreeEditPathLikeCLI(t *testing.T) {
 		{name: "cli", out: cliOut},
 		{name: "mcp", out: mcpOut},
 	} {
-		if !strings.Contains(tc.out, "changed next: cmd/app/main.go") {
-			t.Errorf("%s fix did not normalize worktree edit path:\n%s", tc.name, tc.out)
+		if !strings.Contains(tc.out, wantEdit) {
+			t.Errorf("%s fix did not normalize worktree edit path (want %q):\n%s", tc.name, wantEdit, tc.out)
 		}
-		if strings.Contains(tc.out, ".git/worktrees/wt-demo") {
+		if strings.Contains(filepath.ToSlash(tc.out), ".git/worktrees/wt-demo") {
 			t.Errorf("%s fix leaked raw worktree path:\n%s", tc.name, tc.out)
 		}
 	}

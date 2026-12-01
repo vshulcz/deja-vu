@@ -543,6 +543,7 @@ func carryFromStores(dir string, m Manifest, stores map[string]bool, fresh []mod
 			}
 			cp := sessionFromMeta(meta)
 			cp.Path = r.SourcePath
+			retitleWrappedPaste(&cp)
 			s = &cp
 			by[r.Key] = s
 		}

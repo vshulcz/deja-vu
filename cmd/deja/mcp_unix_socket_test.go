@@ -1655,3 +1655,70 @@ func TestHandleAcceptedMCPUnixConnDrainsBeforeClose(t *testing.T) {
 		})
 	}
 }
+
+func TestServeMCPUnixSocketShutdownRacesAccept(t *testing.T) {
+	hermeticEnv(t)
+	dir := index.DefaultDir()
+	if err := index.Ensure(dir, "", true, nil); err != nil {
+		t.Fatalf("index.Ensure: %v", err)
+	}
+	baseDir, err := allocShortSockDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(baseDir) })
+
+	iters := 100
+	if runtime.GOOS == "windows" {
+		iters = 25
+	}
+	for i := range iters {
+		sockPath := filepath.Join(baseDir, fmt.Sprintf("s%d.sock", i))
+		stopCh := make(chan struct{})
+		doneCh := make(chan error, 1)
+		go func() {
+			doneCh <- serveMCPUnixSocketUntil(dir, sockPath, false, stopCh)
+		}()
+
+		deadline := time.Now().Add(5 * time.Second)
+		ready := false
+		for time.Now().Before(deadline) {
+			ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+			conn, derr := (&net.Dialer{}).DialContext(ctx, "unix", sockPath)
+			cancel()
+			if derr == nil {
+				var dialWG sync.WaitGroup
+				for range 2 {
+					dialWG.Go(func() {
+						dctx, dcancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+						c, cerr := (&net.Dialer{}).DialContext(dctx, "unix", sockPath)
+						dcancel()
+						if cerr == nil {
+							_ = c.Close()
+						}
+					})
+				}
+				_ = conn.Close()
+				close(stopCh)
+				ready = true
+				if serr := <-doneCh; serr != nil {
+					dialWG.Wait()
+					t.Fatalf("iter %d: serveMCPUnixSocketUntil error: %v", i, serr)
+				}
+				dialWG.Wait()
+				break
+			}
+			select {
+			case serr := <-doneCh:
+				t.Fatalf("iter %d: serveMCPUnixSocketUntil exited early: %v", i, serr)
+			default:
+			}
+			time.Sleep(time.Millisecond)
+		}
+		if !ready {
+			close(stopCh)
+			serr := <-doneCh
+			t.Fatalf("iter %d: socket never became ready (err=%v)", i, serr)
+		}
+	}
+}
