@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/vshulcz/deja-vu/internal/model"
+	"github.com/vshulcz/deja-vu/internal/ospaths"
 )
 
 // Roo Code (github.com/RooCodeInc/Roo-Code) is a Cline fork whose VS Code
@@ -65,7 +66,7 @@ func RooRoots() []string {
 			app = filepath.Join(Home(), "AppData", "Roaming")
 		}
 	default:
-		app = os.Getenv("XDG_CONFIG_HOME")
+		app = ospaths.XDGConfigHome()
 		if app == "" {
 			app = filepath.Join(Home(), ".config")
 		}
@@ -143,7 +144,7 @@ func vsCodeUserSettingsPaths() []string {
 			out = append(out, filepath.Join(app, host, "User", "settings.json"))
 		}
 	default:
-		cfg := os.Getenv("XDG_CONFIG_HOME")
+		cfg := ospaths.XDGConfigHome()
 		if cfg == "" {
 			cfg = filepath.Join(Home(), ".config")
 		}

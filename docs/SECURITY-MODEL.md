@@ -81,9 +81,12 @@ Privacy control files in `~/.config/deja` are primary data, not cache data:
 - **Store exclusions (`harness:<name>` / `DEJA_EXCLUDE_HARNESSES`):** an exact store name from the fifty-four `deja sources` prints (e.g. `harness:opencode`) skips that store at ingest, `sync export` and `sync import`; `deja doctor` and `deja sources` report it as `excluded`.
 
 Usage events are appended to the sibling file `<index-dir>.usage.jsonl`. This
-sidecar records the kind and time of local search, recall, context, and hook
-use. It rotates at 1 MiB and retains 14 days; it does not contain session text
-or queries.
+sidecar records the kind and time of local search, recall, context, blame, and
+hook use, plus up to eight short hashed query-subject digests (`qtags`) so
+session reuse boosts stay scoped to the matched topic (`HMAC-SHA256` keyed by
+the vault DEK when unlocked, omitted when locked; truncated `SHA-256` when
+unencrypted). It rotates at 1 MiB and retains 14 days; it does not contain
+plaintext session text or queries.
 
 Compaction capture and first-edit measurement events use this same bounded log.
 They carry hashed session/workspace identifiers, a capture revision, action

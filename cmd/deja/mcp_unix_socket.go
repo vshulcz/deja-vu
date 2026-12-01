@@ -200,11 +200,8 @@ func serveMCPUnixSocketUntil(dir, rawPath string, contextOnly bool, stop <-chan 
 			wg.Add(1)
 			go func(c net.Conn) {
 				defer wg.Done()
-				forwarded := serveMCPUnixConn(dir, contextOnly, token, c, httpLn, stop)
-				untrackConn(c)
-				if !forwarded {
-					_ = c.Close()
-				}
+				defer untrackConn(c)
+				handleAcceptedMCPUnixConn(dir, contextOnly, token, c, httpLn, stop)
 			}(conn)
 		}
 	}()
@@ -234,6 +231,23 @@ func serveMCPUnixSocketUntil(dir, rawPath string, contextOnly bool, stop <-chan 
 		shutdown()
 		return nil
 	}
+}
+
+const mcpUnixCloseDrainTimeout = 500 * time.Millisecond
+
+func handleAcceptedMCPUnixConn(dir string, contextOnly bool, token string, c net.Conn, httpLn *channelListener, stop <-chan struct{}) {
+	if !serveMCPUnixConn(dir, contextOnly, token, c, httpLn, stop) {
+		closeMCPUnixConn(c)
+	}
+}
+
+func closeMCPUnixConn(c net.Conn) {
+	if cw, ok := c.(interface{ CloseWrite() error }); ok {
+		_ = cw.CloseWrite()
+	}
+	_ = c.SetReadDeadline(time.Now().Add(mcpUnixCloseDrainTimeout))
+	_, _ = io.Copy(io.Discard, io.LimitReader(c, mcpMaxFrame))
+	_ = c.Close()
 }
 
 // serveMCPUnixConn inspects the first byte/line on conn to dispatch Streamable

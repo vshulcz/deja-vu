@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	dejavu "github.com/vshulcz/deja-vu"
+	"github.com/vshulcz/deja-vu/internal/atomicfile"
 	"github.com/vshulcz/deja-vu/internal/termwidth"
 )
 
@@ -83,7 +84,7 @@ func whatChangedFor(dir string) ([]string, string) {
 	if last == version {
 		return nil, ""
 	}
-	if err := os.WriteFile(marker, []byte(version+"\n"), 0o600); err != nil || last == "" {
+	if err := atomicfile.Write(marker, []byte(version+"\n"), 0o600); err != nil || last == "" {
 		return nil, ""
 	}
 	items := whatChangedItems(dejavu.Changelog, last, version)

@@ -30,6 +30,46 @@ const (
 // not which goroutine the scheduler picks (#1782).
 var waitOutSwapWindow = func() { time.Sleep(swapWindowWait) }
 
+var (
+	openRawIndexFile = os.Open
+	statRawIndexFile = os.Stat
+	readRawIndexDir  = os.ReadDir
+)
+
+func isSwapTransient(err error) bool {
+	return errors.Is(err, fs.ErrNotExist) || renameHeldOpen(err)
+}
+
+func waitSwapWindow[T any](path string, op func(string) (T, error)) (T, error) {
+	var zero T
+	v, err := op(path)
+	if err == nil || !isSwapTransient(err) {
+		return v, err
+	}
+	// Observe the state first, then try the path. Both orders were wrong the
+	// other way round: checking after a failed open gave up on a swap that had
+	// just finished, so the reader was handed the very ENOENT this exists to
+	// absorb. Reading the state first makes the miss decidable — if no swap was
+	// in flight when we looked and the file is still not there (nor held open
+	// by Windows), it is not coming.
+	for range swapWindowTries {
+		inFlight := swapInFlight(path)
+		v2, err2 := op(path)
+		if err2 == nil {
+			return v2, nil
+		}
+		err = err2
+		if !isSwapTransient(err) {
+			return zero, err
+		}
+		if !renameHeldOpen(err) && !inFlight {
+			return zero, err
+		}
+		waitOutSwapWindow()
+	}
+	return zero, err
+}
+
 // openIndexFile is os.Open for a file inside the index directory.
 func openIndexFile(path string) (*os.File, error) {
 	if err := ensureVaultUnlocked(vaultDirForFile(path)); err != nil {
@@ -39,30 +79,7 @@ func openIndexFile(path string) (*os.File, error) {
 }
 
 func openIndexFileRaw(path string) (*os.File, error) {
-	f, err := os.Open(path)
-	// errors.Is rather than os.IsNotExist: Windows reports a directory caught
-	// mid-rename as a sharing violation, and the wrapped form is the one that
-	// keeps matching as the standard library grows cases.
-	if err == nil || !errors.Is(err, fs.ErrNotExist) {
-		return f, err
-	}
-	// Observe the state first, then try the file. Both orders were wrong the
-	// other way round: checking after a failed open gave up on a swap that had
-	// just finished, so the reader was handed the very ENOENT this exists to
-	// absorb. Reading the state first makes the miss decidable — if no swap was
-	// in flight when we looked and the file is still not there, it is not
-	// coming.
-	for range swapWindowTries {
-		inFlight := swapInFlight(path)
-		if of, oerr := os.Open(path); oerr == nil {
-			return of, nil
-		}
-		if !inFlight {
-			return nil, err
-		}
-		waitOutSwapWindow()
-	}
-	return nil, err
+	return waitSwapWindow(path, openRawIndexFile)
 }
 
 // statIndexFile is os.Stat for a file inside the index directory, waiting out a
@@ -74,21 +91,11 @@ func openIndexFileRaw(path string) (*os.File, error) {
 // recall, so a prompt submitted in that window lost its memory because a
 // directory was missing for a millisecond (#1319).
 func statIndexFile(path string) (os.FileInfo, error) {
-	fi, err := os.Stat(path)
-	if err == nil || !errors.Is(err, fs.ErrNotExist) {
-		return fi, err
-	}
-	for range swapWindowTries {
-		inFlight := swapInFlight(path)
-		if fi, serr := os.Stat(path); serr == nil {
-			return fi, nil
-		}
-		if !inFlight {
-			return nil, err
-		}
-		waitOutSwapWindow()
-	}
-	return nil, err
+	return waitSwapWindow(path, statRawIndexFile)
+}
+
+func readIndexDir(path string) ([]os.DirEntry, error) {
+	return waitSwapWindow(path, readRawIndexDir)
 }
 
 // swapInFlight reports whether a directory on the way to path has been renamed

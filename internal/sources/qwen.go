@@ -179,15 +179,19 @@ func parseQwenScan(path string, scan func(func(map[string]any)) error) ([]model.
 }
 
 func parseQwenFamilyScan(harness, root, path string, scan func(func(map[string]any)) error) ([]model.Session, error) {
+	base := qwenFamilyProjectDirBase(root, path)
+	fromDir := false
 	project := cwdProjectName(qwenFamilyTranscriptCWD(root, path))
 	if project == "" {
 		project = claudeProjectName(projectDir(filepath.Join(root, "projects"), path))
+		fromDir = true
 	}
 	s := model.Session{
-		Harness: harness,
-		ID:      strings.TrimSuffix(filepath.Base(path), ".jsonl"),
-		Project: project,
-		Path:    path,
+		Harness:        harness,
+		ID:             strings.TrimSuffix(filepath.Base(path), ".jsonl"),
+		Project:        project,
+		ProjectFromDir: fromDir,
+		Path:           path,
 	}
 	// A sub-agent's log sits under the session that spawned it, and its
 	// records may carry that session's id: it keeps an id of its own so it is
@@ -209,6 +213,14 @@ func parseQwenFamilyScan(harness, root, path string, scan func(func(map[string]a
 	// harness, so the branch's own recall can leave it out.
 	forkedFrom := ""
 	err := scan(func(m map[string]any) {
+		if s.ProjectFromDir {
+			if cwd, _ := m["cwd"].(string); cwd != "" && (base == "" || qwenFolderIs(cwd, base)) {
+				if name := cwdProjectName(cwd); name != "" {
+					s.Project = name
+					s.ProjectFromDir = false
+				}
+			}
+		}
 		typ, _ := m["type"].(string)
 		if ff, ok := m["forkedFrom"].(map[string]any); ok && forkedFrom == "" {
 			forkedFrom, _ = ff["sessionId"].(string)

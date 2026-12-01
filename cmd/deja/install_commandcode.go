@@ -50,7 +50,7 @@ var commandCodeHookWiring = []struct{ Event, Sub, Matcher string }{
 }
 
 func installCommandCode(exe string, uninstall bool) (installResult, error) {
-	server, err := installMCPJSON(commandCodeMCPPath(), exe, uninstall)
+	server, err := wireRegisteredJSONMCP("commandcode", exe, uninstall)
 	if err != nil {
 		return installResult{}, err
 	}

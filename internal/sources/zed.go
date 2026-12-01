@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/vshulcz/deja-vu/internal/model"
+	"github.com/vshulcz/deja-vu/internal/ospaths"
 	"github.com/vshulcz/deja-vu/internal/proc"
 )
 
@@ -68,7 +69,7 @@ func zedDataDir(goos string) string {
 		if p := os.Getenv("FLATPAK_XDG_DATA_HOME"); p != "" {
 			return filepath.Join(p, "zed")
 		}
-		if p := os.Getenv("XDG_DATA_HOME"); p != "" {
+		if p := ospaths.EnvForOS(goos).XDGDataHome(); p != "" {
 			return filepath.Join(p, "zed")
 		}
 		return filepath.Join(Home(), ".local", "share", "zed")
@@ -104,7 +105,7 @@ func zedConfigDir(goos string) string {
 		}
 		return filepath.Join(Home(), "AppData", "Roaming", "Zed")
 	}
-	if p := os.Getenv("XDG_CONFIG_HOME"); p != "" {
+	if p := ospaths.EnvForOS(goos).XDGConfigHome(); p != "" {
 		return filepath.Join(p, "zed")
 	}
 	return filepath.Join(Home(), ".config", "zed")

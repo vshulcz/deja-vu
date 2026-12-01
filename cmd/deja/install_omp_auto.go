@@ -30,7 +30,7 @@ func installOmpAuto(exe string, uninstall bool) (installResult, error) {
 	// The MCP half rides in the result rather than being dropped: the report
 	// is what says which files were touched, and mcp.json was written without
 	// ever being named (#3254).
-	mcp, err := installMCPJSON(filepath.Join(sources.OmpConfigDir(), "mcp.json"), exe, uninstall)
+	mcp, err := wireRegisteredJSONMCP("omp", exe, uninstall)
 	if err != nil {
 		return installResult{}, err
 	}

@@ -13,8 +13,8 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unicode/utf8"
 
+	"github.com/vshulcz/deja-vu/internal/app"
 	"github.com/vshulcz/deja-vu/internal/embed"
 	"github.com/vshulcz/deja-vu/internal/index"
 	"github.com/vshulcz/deja-vu/internal/jsonout"
@@ -23,6 +23,7 @@ import (
 	"github.com/vshulcz/deja-vu/internal/policy"
 	"github.com/vshulcz/deja-vu/internal/sources"
 	"github.com/vshulcz/deja-vu/internal/userconfig"
+	"github.com/vshulcz/deja-vu/internal/utf8cut"
 	"github.com/vshulcz/deja-vu/internal/vault"
 )
 
@@ -299,6 +300,7 @@ var configEnvToKey = map[string]string{ //nolint:gosec // env var name to config
 	"DEJA_EMBED_QUERY_PREFIX":    "embed.query_prefix",
 	"DEJA_EMBED_PASSAGE_PREFIX":  "embed.passage_prefix",
 	"DEJA_EMBED_OFF":             "embed.off",
+	"DEJA_EMBED_ASYNC_BATCH":     "embed.async_batch",
 	"DEJA_RECALL":                "hooks.recall",
 	"DEJA_RECALL_GLOBAL":         "hooks.recall_global",
 	"DEJA_AUTORECALL_LOCAL_ONLY": "hooks.autorecall_local_only",
@@ -644,7 +646,10 @@ func doctorStoreChecks() []doctorStoreCheck {
 		{"qwen", []string{filepath.Join(sources.QwenRoot(), "projects")}, sources.QwenSessionFiles, sources.ParseQwenFile},
 		{"gigacode", []string{filepath.Join(sources.GigaCodeRoot(), "projects")}, sources.GigaCodeSessionFiles, sources.ParseGigaCodeFile},
 		{"qoder", []string{filepath.Join(sources.QoderRoot(), "projects")}, sources.QoderSessionFiles, sources.ParseQoderFile},
-		{"codebuddy", sources.CodeBuddyRoots(), sources.CodeBuddySessionFiles, sources.ParseCodeBuddyFile},
+		// The CLI transcripts and the IDE 4.x conversation indexes are one
+		// harness with two readers. The newest of either store is probed with
+		// the parser its path belongs to, as ZCode's two stores are.
+		{"codebuddy", append(sources.CodeBuddyRoots(), sources.CodeBuddyIDE4Roots()...), sources.CodeBuddyAllFiles, doctorProbeCodeBuddy},
 		{"kimi", []string{filepath.Join(sources.KimiRoot(), "sessions")}, sources.KimiSessionFiles, sources.ParseKimiFile},
 		{"goose", sources.GooseSessionsDirs(), sources.GooseSessionFiles, parseDoctorGoose},
 		{"continue", []string{filepath.Join(sources.ContinueRoot(), "sessions")}, sources.ContinueSessionFiles, sources.ParseContinueFile},
@@ -768,6 +773,20 @@ func doctorProbeZCode(path string) ([]model.Session, error) {
 		return sources.ParseZCodeLegacyFile(path)
 	}
 	return sources.ParseZCodeFile(path)
+}
+
+// doctorProbeCodeBuddy picks the reader by path: a 4.x conversation's
+// index.json and a CodeBuddy Code transcript are different files under one
+// harness. Probing the newest 4.x index with the JSONL reader reported the
+// store as empty when it held the only history on the machine.
+func doctorProbeCodeBuddy(path string) ([]model.Session, error) {
+	if sources.IsCodeBuddyIDE4Session(path) {
+		if converted := sources.CodeBuddyIDE4ConvertedTranscript(path); converted != "" {
+			return sources.ParseCodeBuddyFile(converted)
+		}
+		return sources.ParseCodeBuddyIDE4File(path)
+	}
+	return sources.ParseCodeBuddyFile(path)
 }
 
 // doctorProbeZed reads the newest thread in the store the way the indexer does,
@@ -1165,7 +1184,12 @@ func inspectDoctorIndex(dir string, storeMods []time.Time) doctorIndexReport {
 }
 
 func sharedIndexClientReady(dir string, idx doctorIndexReport) bool {
-	return index.SharedGroup(dir) && index.Manual() && idx.State == "ok"
+	return app.ResolveRolePolicy(app.RoleInput{
+		SharedGroup: index.SharedGroup(dir),
+		Manual:      index.Manual(),
+		HasManifest: idx.State != "missing",
+		IndexState:  idx.State,
+	}).ReadyClient()
 }
 
 // collectDoctorAutoRecall reads the same files and asks the same questions as
@@ -1342,11 +1366,7 @@ func boundedStoreError(msg string) string {
 		msg = strings.TrimSpace(msg[:i])
 	}
 	if len(msg) > storeErrorMax {
-		cut := storeErrorMax
-		for cut > 0 && !utf8.ValidString(msg[:cut]) {
-			cut--
-		}
-		msg = strings.TrimSpace(msg[:cut]) + "…"
+		msg = strings.TrimSpace(utf8cut.Bytes(msg, storeErrorMax)) + "…"
 	}
 	return msg
 }

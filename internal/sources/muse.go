@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/vshulcz/deja-vu/internal/model"
+	"github.com/vshulcz/deja-vu/internal/ospaths"
 )
 
 // Muse Code is Meta's terminal agent. It keeps one directory per session,
@@ -59,7 +60,7 @@ func MuseRoots() []string {
 		}
 		return out
 	}
-	if xdg := os.Getenv("XDG_DATA_HOME"); filepath.IsAbs(xdg) {
+	if xdg := ospaths.XDGDataHome(); xdg != "" {
 		return []string{filepath.Join(xdg, "muse", "sessions")}
 	}
 	return []string{filepath.Join(Home(), ".local", "share", "muse", "sessions")}

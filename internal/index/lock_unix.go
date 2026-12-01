@@ -131,3 +131,15 @@ func lockDirHeld(dir string) bool {
 	_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
 	return false
 }
+
+func setgidDirGID(path string) (int, bool) {
+	fi, err := os.Stat(path)
+	if err != nil || !fi.IsDir() || fi.Mode()&os.ModeSetgid == 0 {
+		return -1, false
+	}
+	st, ok := fi.Sys().(*syscall.Stat_t)
+	if !ok {
+		return -1, false
+	}
+	return int(st.Gid), true
+}

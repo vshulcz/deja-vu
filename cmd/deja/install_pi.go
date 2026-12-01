@@ -72,7 +72,7 @@ func installPiShapedExtension(agentDir, exe string, uninstall bool) (installResu
 // pi-mcp-adapter package. Install says so when nothing in the pi here reads
 // it (#4583).
 func installPiMCP(exe string, uninstall bool) (installResult, error) {
-	r, err := installMCPJSON(filepath.Join(sources.PiConfigDir(), "mcp.json"), exe, uninstall)
+	r, err := wireRegisteredJSONMCP("pi", exe, uninstall)
 	if err != nil || uninstall {
 		return r, err
 	}

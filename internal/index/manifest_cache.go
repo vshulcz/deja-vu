@@ -1,8 +1,10 @@
 package index
 
 import (
+	"errors"
 	"fmt"
 	"hash/fnv"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
@@ -377,23 +379,40 @@ func (t *tokenIndex) markedFormsOf(word string) []string {
 	return out
 }
 
-// bucketsSignature changes whenever any bucket file is added, removed, resized
-// or rewritten. Stat-only, so it costs a fraction of building the catalog.
+// bucketsSignature changes whenever any bucket or overlay file is added,
+// removed, resized, or rewritten. Transient temporary files are ignored and
+// concurrent overlay retirements are retried boundedly.
 func bucketsSignature(dir string) (string, error) {
-	entries, err := os.ReadDir(filepath.Join(dir, "buckets"))
-	if err != nil {
-		return "", err
-	}
-	h := fnv.New64a()
-	for _, de := range entries {
-		fi, err := de.Info()
+	const maxAttempts = 4
+	var lastErr error
+	for range maxAttempts {
+		entries, err := os.ReadDir(filepath.Join(dir, "buckets"))
 		if err != nil {
 			return "", err
 		}
-		_, _ = h.Write([]byte(de.Name()))
-		_, _ = fmt.Fprintf(h, "|%d|%d;", fi.Size(), fi.ModTime().UnixNano())
+		h := fnv.New64a()
+		retry := false
+		for _, de := range entries {
+			if de.IsDir() || !isPostingsFile(de.Name()) {
+				continue
+			}
+			fi, err := de.Info()
+			if err != nil {
+				if errors.Is(err, fs.ErrNotExist) {
+					lastErr = err
+					retry = true
+					break
+				}
+				return "", err
+			}
+			_, _ = h.Write([]byte(de.Name()))
+			_, _ = fmt.Fprintf(h, "|%d|%d;", fi.Size(), fi.ModTime().UnixNano())
+		}
+		if !retry {
+			return strconv.FormatUint(h.Sum64(), 16), nil
+		}
 	}
-	return strconv.FormatUint(h.Sum64(), 16), nil
+	return "", lastErr
 }
 
 func tokenCatalogCached(dir string) (map[string]bool, error) {
@@ -438,6 +457,8 @@ func tokenIndexCached(dir string) (*tokenIndex, error) {
 	}
 	i := newTokenIndex(c)
 	i.dirs = dirs
-	storeCatalogAtEpoch(dir, wantEpoch, sig, i)
+	if afterSig, afterErr := bucketsSignature(dir); afterErr == nil && afterSig == sig {
+		storeCatalogAtEpoch(dir, wantEpoch, sig, i)
+	}
 	return i, nil
 }

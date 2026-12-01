@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/vshulcz/deja-vu/internal/model"
+	"github.com/vshulcz/deja-vu/internal/ospaths"
 	"github.com/vshulcz/deja-vu/internal/query"
 )
 
@@ -679,7 +680,7 @@ func DefaultDir() string {
 	if v := os.Getenv("DEJA_INDEX_DIR"); v != "" {
 		return v
 	}
-	if base := os.Getenv("XDG_CACHE_HOME"); filepath.IsAbs(base) {
+	if base := ospaths.XDGCacheHome(); base != "" {
 		return filepath.Join(base, "deja", "index.db")
 	}
 	h, _ := os.UserHomeDir()

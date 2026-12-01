@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/vshulcz/deja-vu/internal/atomicfile"
+	"github.com/vshulcz/deja-vu/internal/ospaths"
 )
 
 const (
@@ -80,7 +81,7 @@ func homeDir() string {
 }
 
 func configHome() string {
-	if dir := os.Getenv("XDG_CONFIG_HOME"); filepath.IsAbs(dir) {
+	if dir := ospaths.XDGConfigHome(); dir != "" {
 		return dir
 	}
 	if runtime.GOOS == "windows" {
@@ -112,7 +113,7 @@ func NotesPath() string {
 	if p := strings.TrimSpace(os.Getenv("DEJA_NOTES_FILE")); p != "" {
 		return p
 	}
-	if dir := os.Getenv("XDG_DATA_HOME"); filepath.IsAbs(dir) {
+	if dir := ospaths.XDGDataHome(); dir != "" {
 		return filepath.Join(dir, "deja", "notes.jsonl")
 	}
 	if runtime.GOOS == "windows" {
@@ -129,7 +130,7 @@ func DefaultIndexDir() string {
 	if v := strings.TrimSpace(os.Getenv("DEJA_INDEX_DIR")); v != "" {
 		return v
 	}
-	if base := os.Getenv("XDG_CACHE_HOME"); filepath.IsAbs(base) {
+	if base := ospaths.XDGCacheHome(); base != "" {
 		return filepath.Join(base, "deja", "index.db")
 	}
 	h := homeDir()

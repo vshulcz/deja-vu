@@ -13,6 +13,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/vshulcz/deja-vu/internal/atomicfile"
 )
 
 type memKeyring struct {
@@ -331,10 +333,17 @@ func TestVaultFailClosedAndArchiveTamper(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(indexDir, "records.bin"), make([]byte, archiveChunkSize+128), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	embedBatchSidecar := indexDir + ".embed-batch"
+	if err := os.WriteFile(embedBatchSidecar, []byte(`{"batch_id":"b1"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	dek := make([]byte, 32)
 	_, _ = rand.Read(dek)
 	if err := SealTree(indexDir, dek); err != nil {
 		t.Fatalf("SealTree multi-chunk: %v", err)
+	}
+	if _, statErr := os.Stat(embedBatchSidecar); !os.IsNotExist(statErr) {
+		t.Fatalf("SealTree left embed-batch sidecar on disk: %v", statErr)
 	}
 	arch := ArchivePath(indexDir)
 	orig, readErr := os.ReadFile(arch)
@@ -363,6 +372,9 @@ func TestVaultFailClosedAndArchiveTamper(t *testing.T) {
 	}
 	if err := OpenTree(indexDir, dek); err != nil {
 		t.Fatalf("OpenTree valid multi-chunk: %v", err)
+	}
+	if gotEB, ebErr := os.ReadFile(embedBatchSidecar); ebErr != nil || string(gotEB) != `{"batch_id":"b1"}` {
+		t.Fatalf("OpenTree embed-batch = (%q, %v)", gotEB, ebErr)
 	}
 	snapEnc, snapErr := SealSnapshot(dek, "hello world")
 	if snapErr != nil {
@@ -723,14 +735,15 @@ func TestVaultOSKeyringCommandsAndEdgeCases(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(idxBlocked, "a.bin"), []byte("secret"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	// Make ArchivePath(idxBlocked)+".tmp" a directory so os.OpenFile fails inside SealTree.
-	if err := os.MkdirAll(ArchivePath(idxBlocked)+".tmp", 0o700); err != nil {
+	// Make sealPendingPath(idxBlocked) a directory so WritePending fails after Stage and aborts the staged temp.
+	pendingBlock := sealPendingPath(idxBlocked)
+	if err := os.MkdirAll(pendingBlock, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	if err := SealTree(idxBlocked, dek); err == nil {
-		t.Fatal("expected SealTree OpenFile error when .tmp is directory")
+		t.Fatal("expected SealTree error when .wiping pending marker is a directory")
 	}
-	_ = os.RemoveAll(ArchivePath(idxBlocked) + ".tmp")
+	_ = os.RemoveAll(pendingBlock)
 	// Make ArchivePath(idxBlocked) a directory so os.Rename fails inside SealTree.
 	if err := os.MkdirAll(ArchivePath(idxBlocked), 0o700); err != nil {
 		t.Fatal(err)
@@ -1281,14 +1294,20 @@ func TestVaultBranchErrorsAndLimits(t *testing.T) {
 	if _, err := openAEAD([]byte("short"), nil, make([]byte, 32)); err == nil {
 		t.Fatal("expected openAEAD error with invalid key length")
 	}
-	tmpBlock := ArchivePath(idx2) + ".tmp"
-	if err := os.MkdirAll(tmpBlock, 0o700); err != nil {
-		t.Fatal(err)
+	if err := SealTree(idx2, []byte("short")); err == nil {
+		t.Fatal("expected SealTree Stage error with invalid key length")
 	}
+	restorePublish := atomicfile.SetPublishHookForTest(func(oldpath, newpath string, realRename func(string, string) error) error {
+		if newpath == ArchivePath(idx2) {
+			return errors.New("publish refused")
+		}
+		return realRename(oldpath, newpath)
+	})
 	if err := SealTree(idx2, dek2); err == nil {
-		t.Fatal("expected SealTree OpenFile error when .tmp is a directory")
+		restorePublish()
+		t.Fatal("expected SealTree Publish error when archive rename is refused")
 	}
-	_ = os.Remove(tmpBlock)
+	restorePublish()
 	blockFile := filepath.Join(filepath.Dir(idx2), "blocker")
 	if err := os.WriteFile(blockFile, []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
@@ -1611,5 +1630,98 @@ func TestPromptCacheHelpersAndPlaintextDetection(t *testing.T) {
 	absentIdx := filepath.Join(t.TempDir(), "absent", "index.db")
 	if !hasPlaintextStore(absentIdx) {
 		t.Fatalf("hasPlaintextStore(%q) = false with DEJA_PROMPT_CACHE_FILE present, want true", absentIdx)
+	}
+}
+
+func TestLockRetryAfterInterruptedCleanupPreservesArchive(t *testing.T) {
+	indexDir, _ := withTestVaultEnv(t)
+	ClearCache()
+	t.Cleanup(ClearCache)
+
+	if mkErr := os.MkdirAll(indexDir, 0o700); mkErr != nil {
+		t.Fatal(mkErr)
+	}
+	const wantRecords = "complete-records-payload"
+	const wantManifest = `{"sentinel":"complete-index"}`
+	const wantInjections = "{\"ts\":1}\n"
+	if wErr := os.WriteFile(filepath.Join(indexDir, "records.bin"), []byte(wantRecords), 0o600); wErr != nil {
+		t.Fatal(wErr)
+	}
+	if wErr := os.WriteFile(filepath.Join(indexDir, "manifest.json"), []byte(wantManifest), 0o600); wErr != nil {
+		t.Fatal(wErr)
+	}
+	if wErr := os.WriteFile(indexDir+".injections.jsonl", []byte(wantInjections), 0o600); wErr != nil {
+		t.Fatal(wErr)
+	}
+
+	const pass = "interrupt-cleanup-pass"
+	if _, initErr := Init(indexDir, pass, 0); initErr != nil {
+		t.Fatalf("Init: %v", initErr)
+	}
+	dek, dekErr := CheckUnlocked(indexDir)
+	if dekErr != nil {
+		t.Fatalf("CheckUnlocked: %v", dekErr)
+	}
+	defer clear(dek)
+
+	origWipe := wipePlaintextStoreFn
+	t.Cleanup(func() { wipePlaintextStoreFn = origWipe })
+	wipePlaintextStoreFn = func(base string) {
+		// Simulate interruption mid-cleanup: the index dir is gone, sidecar remains.
+		wipeTree(base)
+	}
+	_ = SealTree(indexDir, dek)
+	wipePlaintextStoreFn = origWipe
+
+	if lockErr := Lock(indexDir, pass); lockErr != nil {
+		t.Fatalf("retry Lock: %v", lockErr)
+	}
+	if hasPlaintextStore(indexDir) {
+		t.Fatal("plaintext store still present after retry Lock")
+	}
+	if unlockErr := Unlock(indexDir, pass); unlockErr != nil {
+		t.Fatalf("Unlock after retry Lock: %v", unlockErr)
+	}
+
+	if got, readErr := os.ReadFile(filepath.Join(indexDir, "records.bin")); readErr != nil || string(got) != wantRecords {
+		t.Fatalf("records.bin = %q (%v), want %q", got, readErr, wantRecords)
+	}
+	if got, readErr := os.ReadFile(filepath.Join(indexDir, "manifest.json")); readErr != nil || string(got) != wantManifest {
+		t.Fatalf("manifest.json = %q (%v), want %q", got, readErr, wantManifest)
+	}
+	if got, readErr := os.ReadFile(indexDir + ".injections.jsonl"); readErr != nil || string(got) != wantInjections {
+		t.Fatalf("sidecar = %q (%v), want %q", got, readErr, wantInjections)
+	}
+	if _, pStatErr := os.Stat(sealPendingPath(indexDir)); !os.IsNotExist(pStatErr) {
+		t.Fatalf("pending wipe marker left behind after Unlock: %v", pStatErr)
+	}
+
+	// Corrupt archive combined with a leftover .wiping marker must fail closed
+	// rather than silently overwriting the damaged archive with partial plaintext.
+	archPath := ArchivePath(indexDir)
+	corruptData := []byte("corrupt")
+	if wErr := os.WriteFile(archPath, corruptData, 0o600); wErr != nil {
+		t.Fatal(wErr)
+	}
+	if wErr := os.WriteFile(sealPendingPath(indexDir), []byte("1\n"), 0o600); wErr != nil {
+		t.Fatal(wErr)
+	}
+	if lockErr := Lock(indexDir, pass); lockErr == nil {
+		t.Fatal("expected error when archive is corrupt during interrupted cleanup")
+	}
+	if got, readErr := os.ReadFile(archPath); readErr != nil || !bytes.Equal(got, corruptData) {
+		t.Fatalf("archive overwritten on corrupt interrupted cleanup: %q (%v)", got, readErr)
+	}
+
+	// Without .wiping, a stale corrupt archive is replaced by Lock and unlocks intact.
+	_ = os.Remove(sealPendingPath(indexDir))
+	if lockErr := Lock(indexDir, pass); lockErr != nil {
+		t.Fatalf("Lock replacing corrupt archive without .wiping: %v", lockErr)
+	}
+	if unlockErr := Unlock(indexDir, pass); unlockErr != nil {
+		t.Fatalf("Unlock after replacing corrupt archive: %v", unlockErr)
+	}
+	if got, readErr := os.ReadFile(filepath.Join(indexDir, "records.bin")); readErr != nil || string(got) != wantRecords {
+		t.Fatalf("records.bin = %q (%v), want %q", got, readErr, wantRecords)
 	}
 }

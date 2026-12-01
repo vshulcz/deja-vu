@@ -621,7 +621,7 @@ type rankedRecall struct {
 // rankRecall runs the search recall serves from. context_search reads the
 // same ranking, so the two surfaces cannot disagree about what is relevant.
 func rankRecall(dir, q, harness, project string, window int) (rankedRecall, error) {
-	o := search.Options{Query: nfcfold.Compose(q), Harness: harness, All: true, RecallWorn: usage.WornSessions(dir), Window: window, Activation: policy.ActivationMCP, LoneWord: true}
+	o := search.Options{Query: nfcfold.Compose(q), Harness: harness, All: true, RecallWorn: usage.WornSessionsForQuery(dir, q), Window: window, Activation: policy.ActivationMCP, LoneWord: true}
 	cov, err := index.EnsureForSearchCoverage(dir, o, mcpProgress())
 	if err != nil {
 		return rankedRecall{}, err

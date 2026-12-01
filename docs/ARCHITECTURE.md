@@ -44,7 +44,7 @@ keeping real links inside a store out of the walk.
 | Junie | `junie.go`, `aui.go` | one `events.jsonl` per session under `${JUNIE_HOME:-~/.junie}/sessions`, blocks folded by step |
 | JetBrains AI Assistant | `jetbrains.go`, `aui.go` | the chats in each IDE's `workspace/*.xml`, agent chats in `aia-task-history/*.events` |
 | Windsurf / Devin Desktop | `windsurf.go` | one AES-GCM sealed `CortexTrajectory` protobuf per Cascade conversation under `~/.codeium/windsurf/cascade` |
-| CodeBuddy Code | `codebuddy.go` | JSONL per session under `${CODEBUDDY_CONFIG_DIR:-~/.codebuddy}/projects/<cwd>/`, OpenAI Responses-style items; WorkBuddy's `~/.workbuddy` too |
+| CodeBuddy Code | `codebuddy.go`, `codebuddy_ide4.go`, `codebuddy_ide4_parse.go` | JSONL per session under `${CODEBUDDY_CONFIG_DIR:-~/.codebuddy}/projects/<cwd>/`, OpenAI Responses-style items; WorkBuddy's `~/.workbuddy` too; IDE 4.x conversations as `index.json` plus one JSON file per message under `CodeBuddyExtension/Data/.../history/` in the platform's app data directory, read until IDE 5.x converts them into this store |
 | Reasonix | `reasonix.go`, `reasonix_stores.go`, `reasonix_v4.go` | under `~/.reasonix` (`%APPDATA%\reasonix` on Windows): flat role/content JSONL in `sessions/` and `projects/<slug>/sessions/`, and the 1.x session directories (`sessions-v4/<id>/`, `desktop-sessions-v5/by-id/<id>/`) whose `events.frames` log is zstd-framed JSON |
 | TRAE CLI | `trae.go`, `codex.go` | Codex rollouts under `${TRAE_HOME:-~/.trae}/cli` (`sessions/`, `archived_sessions/`, `history.jsonl`); user turns from `user_message` and `item_completed` events only, tool calls from `history_mutation` |
 | Muse Code | `muse.go` | one event-sourced JSONL per session under `${XDG_DATA_HOME:-~/.local/share}/muse/sessions/YYYY/MM/DD/<id>/`, `retained_frame` children unwrapped; subagent logs under `subagent/` as task, edits and last turns (`DEJA_INCLUDE_SUBAGENTS=1` whole, `=0` none) |
@@ -368,7 +368,7 @@ Search intersects postings to find candidates, then scores each with BM25 over t
 
 - **decision** — a session that reached a conclusion is lifted, and the decision-carrying line (not the query-match line) is what recall shows.
 - **outcome** — a session whose own text reports it reverted an approach and settled nothing else is damped; one that reverted and then settled keeps the decision lift. A promoted `rejected`/`superseded`/`stale` lifecycle state travels with the session and is surfaced on every hit.
-- **worn (reuse)** — a session agents keep recalling is lifted on a `log2` curve capped at +50%, on the theory that what the machine keeps needing is worth surfacing; the cap keeps popularity below relevance.
+- **worn (reuse)** — a session agents keep recalling is lifted on a `log2` curve capped at +50%, scoped to recalls whose hashed query-subject tags (`qtags`, inherited onto ID-resolved `context` calls and emitted by `blame` paths) overlap the current query so popularity on one subject does not lift an unrelated topic in a long session; the cap keeps popularity below relevance.
 - **promoted note** — a curated note outranks the raw transcript it was distilled from.
 - **freshness** — recency decays the score gently so time is a hint, not a filter.
 

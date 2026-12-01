@@ -131,7 +131,7 @@ func TestNewExplicitAndProbeOrder(t *testing.T) {
 	for body, wantErr := range map[string]bool{`{"embeddings":[]}`: true, `{"embeddings":[[]]}`: true, `{"embeddings":[[1]]}`: false} {
 		ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(body)) }))
 		probeClient := &Client{URL: ts.URL, Model: "m"}
-		probeErr := probeClient.probe()
+		probeErr := probeClient.probe(context.Background())
 		if (probeErr != nil) != wantErr {
 			t.Fatalf("probe body %s err=%v", body, probeErr)
 		}

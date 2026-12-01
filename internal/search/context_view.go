@@ -9,13 +9,13 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
-	"unicode/utf8"
 
 	"github.com/vshulcz/deja-vu/internal/digest"
 	"github.com/vshulcz/deja-vu/internal/harnesscolor"
 	"github.com/vshulcz/deja-vu/internal/model"
 	"github.com/vshulcz/deja-vu/internal/redact"
 	"github.com/vshulcz/deja-vu/internal/termwidth"
+	"github.com/vshulcz/deja-vu/internal/utf8cut"
 )
 
 // repeatedStamps names the minutes this session renders more than once from
@@ -683,11 +683,9 @@ func cutAtWord(text string, n int) int {
 	if n >= len(text) {
 		return len(text)
 	}
-	cut := max(0, n)
-	for cut > 0 && !utf8.RuneStart(text[cut]) {
-		cut--
-	}
-	if i := strings.LastIndexAny(text[:cut], " \t\n"); i > 0 && i >= cut-200 {
+	head := utf8cut.Bytes(text, n)
+	cut := len(head)
+	if i := strings.LastIndexAny(head, " \t\n"); i > 0 && i >= cut-200 {
 		return i
 	}
 	return cut

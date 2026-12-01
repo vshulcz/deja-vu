@@ -6,10 +6,12 @@ import (
 	"os"
 	"strings"
 
+	"github.com/vshulcz/deja-vu/internal/app"
 	"github.com/vshulcz/deja-vu/internal/digest"
 	"github.com/vshulcz/deja-vu/internal/index"
 	"github.com/vshulcz/deja-vu/internal/model"
 	"github.com/vshulcz/deja-vu/internal/policy"
+	"github.com/vshulcz/deja-vu/internal/search"
 	"github.com/vshulcz/deja-vu/internal/sources"
 )
 
@@ -24,6 +26,7 @@ import (
 // of that harness in this project, or nothing for the newest session here that
 // is not being written right now.
 func mcpHandoff(dir, name string, raw json.RawMessage) (string, int, error) {
+	setActiveDejaDir(dir)
 	var a mcpHandoffArgs
 	if err := decodeToolArgs(name, raw, &a); err != nil {
 		return "", 0, err
@@ -40,6 +43,9 @@ func mcpHandoff(dir, name string, raw json.RawMessage) (string, int, error) {
 	}
 	if line := buildingNowForAgent(dir); line != "" {
 		return frameRecall(line), 0, nil
+	}
+	if _, err := index.EnsureForSearchStale(dir, search.Options{}, mcpProgress()); err != nil {
+		return "", 0, err
 	}
 	s, why := handoffTargetForAgent(dir, sel, harness, project)
 	if s.ID == "" {
@@ -84,23 +90,21 @@ func handoffTargetForAgent(dir, sel, harness string, projects ...string) (model.
 	// here is usually it. A named harness is different: the session it names
 	// may have stopped a minute ago on a usage limit, inside the live window,
 	// and that is exactly the one wanted.
-	live := map[string]bool{}
-	if harness == "" {
-		live = liveSessionIDs(dir)
-	}
 	pol := policy.Load()
 	metas, _ := index.AllMetaShared(dir)
 	var newestMeta index.SessionMeta
 	handoffScope, _ := resolveQueryScope(QueryScopeInput{
-		CWD:        cwd,
-		Project:    project,
-		Activation: policy.ActivationMCP,
+		IndexDir:           dir,
+		CWD:                cwd,
+		Project:            project,
+		IncludeLiveLineage: harness == "",
+		Activation:         policy.ActivationMCP,
 	})
 	names := handoffScope.Projects
 	for _, name := range names {
 		for _, m := range metas {
 			inScope := index.ProjectInScopeStrict(m.Project, name) || (project != "" && howProjectMatches(m.Project, []string{name}))
-			if !isHandoverMeta(m) || !inScope || live[m.ID] {
+			if !isHandoverMeta(m) || !inScope || app.ShouldExcludeSession(m.ID, m.Updated, handoffScope.ExcludeIDs, handoffScope.ExcludeUpTo) {
 				continue
 			}
 			if harness != "" && m.Harness != harness {

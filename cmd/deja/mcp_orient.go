@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -307,7 +306,7 @@ func filterAndSortOrientCmds(cmds []howEntry) []howEntry {
 	var newestLast time.Time
 	for _, body := range order {
 		e := *mergedByBody[body]
-		if index.HighFailRate(e.Outcomes, e.Failures) {
+		if e.HighFailRate() {
 			continue
 		}
 		filteredCmds = append(filteredCmds, e)
@@ -1226,15 +1225,6 @@ func containsDotProjectsOrJobs(low string) bool {
 	return false
 }
 
-type repoFileTree struct {
-	rel    map[string]bool
-	base   map[string]bool
-	byBase map[string]string
-	at     time.Time
-}
-
-var orientTreeCache sync.Map
-
 // isSkippedScanDir reports whether a directory name is a dependency, build, or
 // platform cache directory that should never be walked during repo scans.
 func isSkippedScanDir(name string) bool {
@@ -1315,87 +1305,6 @@ func safeScanRoot(cwd string) string {
 		}
 	}
 	return clean
-}
-
-func orientRepoTree(cwd string) repoFileTree {
-	cwd = safeScanRoot(cwd)
-	if cwd == "" {
-		return repoFileTree{}
-	}
-	if v, ok := orientTreeCache.Load(cwd); ok {
-		if cached, ok := v.(repoFileTree); ok && time.Since(cached.at) < 250*time.Millisecond {
-			return cached
-		}
-	}
-	t := repoFileTree{
-		rel:    map[string]bool{},
-		base:   map[string]bool{},
-		byBase: map[string]string{},
-	}
-	fi, err := os.Stat(cwd)
-	if err != nil || !fi.IsDir() {
-		t.at = time.Now()
-		return t
-	}
-	count := 0
-	scanStart := time.Now()
-	_ = filepath.WalkDir(cwd, func(path string, d fs.DirEntry, walkErr error) error {
-		if walkErr != nil {
-			return nil //nolint:nilerr // unreadable subdirectories are skipped during best-effort walk
-		}
-		if d.IsDir() {
-			name := d.Name()
-			if path != cwd && isSkippedScanDir(name) {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		count++
-		if count > 8000 || (count >= 64 && time.Since(scanStart) > 250*time.Millisecond) {
-			return fs.SkipAll
-		}
-		b := strings.ToLower(d.Name())
-		t.base[b] = true
-		if rel, err := filepath.Rel(cwd, path); err == nil {
-			slash := filepath.ToSlash(rel)
-			t.rel[slash] = true
-			if prev, exists := t.byBase[b]; !exists || len(slash) < len(prev) {
-				t.byBase[b] = slash
-			}
-		}
-		return nil
-	})
-	t.at = time.Now()
-	orientTreeCache.Store(cwd, t)
-	return t
-}
-
-func (t repoFileTree) exists(named string) bool {
-	if named == "" {
-		return false
-	}
-	slash := filepath.ToSlash(named)
-	if t.rel[slash] {
-		return true
-	}
-	if !strings.Contains(slash, "/") {
-		return t.base[strings.ToLower(slash)]
-	}
-	return false
-}
-
-func (t repoFileTree) resolveRel(named string) string {
-	if named == "" {
-		return ""
-	}
-	slash := strings.TrimPrefix(filepath.ToSlash(named), "./")
-	if t.rel[slash] {
-		return slash
-	}
-	if !strings.Contains(slash, "/") {
-		return t.byBase[strings.ToLower(slash)]
-	}
-	return ""
 }
 
 func orientMatchesAny[V any](t repoFileTree, byPath map[string]V) bool {

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/vshulcz/deja-vu/internal/model"
+	"github.com/vshulcz/deja-vu/internal/ospaths"
 )
 
 // Cline (github.com/cline/cline) has two session-store generations, both
@@ -96,7 +97,7 @@ func ClineLegacyRoots() []string {
 			bases = append(bases, filepath.Join(app, host, "User", "globalStorage", ext))
 		}
 	default:
-		cfg := os.Getenv("XDG_CONFIG_HOME")
+		cfg := ospaths.XDGConfigHome()
 		if cfg == "" {
 			cfg = filepath.Join(Home(), ".config")
 		}

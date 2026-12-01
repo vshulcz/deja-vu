@@ -456,3 +456,121 @@ func TestSharedGroupOpenAndMkdir(t *testing.T) {
 		t.Fatal("SharedGroup(dir+\".live\") = false when dir has setgid bit")
 	}
 }
+
+func TestStoreAndPublishHelpers(t *testing.T) {
+	privDir := filepath.Join(t.TempDir(), "priv")
+	s := NewStore(privDir + string(filepath.Separator))
+	if s.Dir() != privDir {
+		t.Fatalf("Dir() = %q, want %q", s.Dir(), privDir)
+	}
+	if s.Shared() {
+		t.Fatal("Shared() = true on private store")
+	}
+	if got := s.Sidecar(""); got != privDir {
+		t.Fatalf("Sidecar(\"\") = %q, want %q", got, privDir)
+	}
+	if got := s.Sidecar(".live"); got != privDir+".live" {
+		t.Fatalf("Sidecar(\".live\") = %q", got)
+	}
+	if got := s.Sidecar("live"); got != privDir+".live" {
+		t.Fatalf("Sidecar(\"live\") = %q", got)
+	}
+	if err := s.MkdirAll(); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.MkdirAll("sub"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Write("a.txt", []byte("one")); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.WriteSync(filepath.Join("sub", "b.txt"), []byte("two")); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.WriteSidecar("live", []byte("three")); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(s.Path("sub", "b.txt")); err != nil || string(got) != "two" {
+		t.Fatalf("ReadFile(sub/b.txt) = %q, %v", got, err)
+	}
+
+	t.Setenv("DEJA_SHARED_GROUP", "1")
+	sh := NewStore(filepath.Join(t.TempDir(), "shared"))
+	if !sh.Shared() {
+		t.Fatal("Shared() = false with DEJA_SHARED_GROUP=1")
+	}
+	if err := sh.MkdirAll("nested"); err != nil {
+		t.Fatal(err)
+	}
+	if err := sh.Write("x.txt", []byte("sx")); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("DEJA_SHARED_GROUP", "")
+
+	if err := WriteStreamSync(s.Path("stream.bin"), 0o600, func(w io.Writer) error {
+		_, wErr := w.Write([]byte("synced"))
+		return wErr
+	}); err != nil {
+		t.Fatal(err)
+	}
+	boom := errors.New("stream boom")
+	if err := WriteStreamSync(s.Path("stream-fail.bin"), 0o600, func(io.Writer) error {
+		return boom
+	}); !errors.Is(err, boom) {
+		t.Fatalf("WriteStreamSync error = %v, want boom", err)
+	}
+
+	var nilStaged *Staged
+	nilStaged.Abort()
+	if err := nilStaged.Commit(); err != nil {
+		t.Fatalf("nil Commit = %v", err)
+	}
+	st, stErr := Stage(s.Path("aborted.txt"), 0o600, false, func(w io.Writer) error {
+		_, wErr := w.Write([]byte("discard"))
+		return wErr
+	})
+	if stErr != nil {
+		t.Fatal(stErr)
+	}
+	st.Abort()
+	st.Abort()
+	if err := st.Commit(); err == nil {
+		t.Fatal("Commit after Abort succeeded")
+	}
+	st2, st2Err := Stage(s.Path("committed.txt"), 0o600, false, func(w io.Writer) error {
+		_, wErr := w.Write([]byte("keep"))
+		return wErr
+	})
+	if st2Err != nil {
+		t.Fatal(st2Err)
+	}
+	if err := st2.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	if err := st2.Commit(); err != nil {
+		t.Fatalf("idempotent Commit = %v", err)
+	}
+	st2.Abort()
+
+	src := s.Path("pub.src")
+	dst := s.Path("pub.dst")
+	if err := os.WriteFile(src, []byte("published"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	attempts := 0
+	restore := SetPublishHookForTest(func(oldp, newp string, realRename func(string, string) error) error {
+		attempts++
+		if attempts == 1 {
+			return &os.LinkError{Op: "rename", Old: oldp, New: newp, Err: syscall.Errno(32)}
+		}
+		return realRename(oldp, newp)
+	})
+	pErr := Publish(src, dst)
+	restore()
+	if pErr != nil {
+		t.Fatalf("Publish = %v", pErr)
+	}
+	if attempts != 2 {
+		t.Fatalf("Publish attempts = %d, want 2", attempts)
+	}
+}

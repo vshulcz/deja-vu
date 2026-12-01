@@ -51,7 +51,7 @@ var junieHookWiring = []struct {
 const junieHookTimeout = 30
 
 func installJunie(exe string, uninstall bool) (installResult, error) {
-	return installMCPJSON(junieMCPPath(), exe, uninstall)
+	return wireRegisteredJSONMCP("junie", exe, uninstall)
 }
 
 func installJunieHooks(exe string, uninstall bool) (installResult, error) {
@@ -93,8 +93,4 @@ func installJunieAuto(exe string, uninstall bool) (installResult, error) {
 // same {"mcpServers": …} shape. Every JetBrains IDE on the machine reads it.
 func jetBrainsMCPPath() string {
 	return filepath.Join(homeDir(), ".ai", "mcp", "mcp.json")
-}
-
-func installJetBrains(exe string, uninstall bool) (installResult, error) {
-	return installMCPJSON(jetBrainsMCPPath(), exe, uninstall)
 }

@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/vshulcz/deja-vu/internal/app"
 	"github.com/vshulcz/deja-vu/internal/cliarg"
 	"github.com/vshulcz/deja-vu/internal/digest"
 	"github.com/vshulcz/deja-vu/internal/index"
@@ -17,6 +18,7 @@ import (
 	"github.com/vshulcz/deja-vu/internal/policy"
 	"github.com/vshulcz/deja-vu/internal/search"
 	"github.com/vshulcz/deja-vu/internal/sources"
+	"github.com/vshulcz/deja-vu/internal/usage"
 )
 
 func cmdShow(dir string, rest []string, sourceInstance string) error {
@@ -85,27 +87,27 @@ func cmdShow(dir string, rest []string, sourceInstance string) error {
 	if err := denyPolicyHidden(o.id, s, os.Stderr); err != nil {
 		return err
 	}
+	mode := app.ModeTerminal
 	if o.json {
-		limit := o.limit
-		if !o.sliced {
-			limit = len(s.Messages)
-		}
-		return printSessionJSON(os.Stdout, s, o.offset, limit, sourceInstance)
+		mode = app.ModeJSON
 	}
-	if o.sliced {
+	win := app.ResolveSessionSlice(mode, len(s.Messages), o.offset, o.limit, o.sliced)
+	if o.json {
+		return printSessionJSON(os.Stdout, s, win.Offset, win.Limit, sourceInstance)
+	}
+	if win.Sliced {
 		// Both flags are documented for `show` and only the JSON path honoured
 		// them; the text output printed the whole session (#709).
-		total := len(s.Messages)
-		s.Messages = sliceMessages(s.Messages, o.offset, o.limit)
+		s.Messages = sliceMessages(s.Messages, win.Offset, win.Limit)
 		// The JSON has reported the window all along; the terminal printed the
 		// slice and said nothing, so five turns of two hundred read the same as
 		// a session that is five turns long (#2296). search says it in this
 		// shape two commands away.
-		if line := showWindowNote(o.offset, len(s.Messages), total); line != "" {
+		if line := showWindowNote(win.Offset, len(s.Messages), win.Total); line != "" {
 			fmt.Fprintln(os.Stderr, line)
 		}
-	} else if n := len(s.Messages); n > showLargeSession {
-		fmt.Fprintf(os.Stderr, "deja: %d messages — `--offset n --limit n` reads a slice\n", n)
+	} else if win.SuggestSliceFlags {
+		fmt.Fprintf(os.Stderr, "deja: %d messages — `--offset n --limit n` reads a slice\n", len(s.Messages))
 	}
 	if o.harness == "" {
 		noteAmbiguousPrefix(dir, o.id, "showing")
@@ -144,26 +146,10 @@ func clippedMessageNote(dir string, s model.Session) string {
 	}
 	files := index.IngestFilesReport(dir)
 	e, ok := files[s.Path]
-	if !ok || e.Clipped == 0 {
+	if !ok {
 		return ""
 	}
-	n := e.ClippedSessions[s.ID]
-	if e.ClippedSessions == nil {
-		// A store built before the split: the file's count is all there is.
-		n = e.Clipped
-	}
-	if n == 0 {
-		return ""
-	}
-	return fmt.Sprintf("deja: %s stored short of what the transcript holds — the rest of %s is in the file itself",
-		pluralMessages(n), pluralThem(n))
-}
-
-func pluralMessages(n int) string {
-	if n == 1 {
-		return "one message was"
-	}
-	return fmt.Sprintf("%d messages were", n)
+	return app.FormatClippedMessageNote(e.Clipped, e.ClippedSessions, s.ID)
 }
 
 func pluralThem(n int) string {
@@ -177,30 +163,7 @@ func pluralThem(n int) string {
 // printed and how many there are. Empty when the slice is the whole session,
 // because a reader who asked for everything needs no arithmetic.
 func showWindowNote(offset, returned, total int) string {
-	if total == 0 {
-		// Not the offset's fault, and asked before the full-window case below:
-		// a session deja holds with nothing readable in it answers every
-		// window the same way, and printing a bare header for it is the silent
-		// empty this note exists to end.
-		return "deja: this session has no messages to show"
-	}
-	if offset <= 0 && returned == total {
-		return ""
-	}
-	if returned == 0 {
-		return fmt.Sprintf("deja: --offset %d is past the end — the session has %d message%s", offset, total, pluralS(total))
-	}
-	first := offset + 1
-	last := offset + returned
-	if last >= total {
-		// The last slice has no next one, and pointing at the offset after it
-		// sent the reader to "--offset 16 is past the end — the session has 16
-		// messages", which is deja answering its own advice (#3578).
-		return fmt.Sprintf("deja: showing message%s %d-%d of %d — the end of the session",
-			pluralS(returned), first, last, total)
-	}
-	return fmt.Sprintf("deja: showing message%s %d-%d of %d — `--offset %d` reads the next slice",
-		pluralS(returned), first, last, total, last)
+	return app.FormatSliceWindowNote(offset, returned, total)
 }
 
 // printSpawnEdges names the sessions around this one when an agent spawned it
@@ -280,10 +243,6 @@ type showOptions struct {
 	// --json modes, while --offset/--limit pages up to 50 default / 200 max.
 	sliced bool
 }
-
-// showLargeSession is where `deja show` mentions the flags that read a slice.
-// A 200k-message transcript prints 600 001 lines.
-const showLargeSession = 1000
 
 func parseShow(args []string) (showOptions, error) {
 	o := showOptions{limit: 50}
@@ -431,7 +390,7 @@ func cmdCtx(dir string, rest []string) error {
 			return err
 		}
 	}
-	o := search.Options{Query: nfcfold.Compose(q), All: true}
+	o := search.Options{Query: nfcfold.Compose(q), RecallWorn: usage.WornSessionsForQuery(dir, q), All: true}
 	if err := ensureForCLISearch(dir, o, false, os.Stderr); err != nil {
 		if !staleUnwritableIndex(dir, err) {
 			return err

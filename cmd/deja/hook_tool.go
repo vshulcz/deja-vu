@@ -251,9 +251,7 @@ func runHookToolMode(dir string, stdin io.Reader, stdout io.Writer, shape hookTo
 	// Spawning an agent is the one action whose reply has to reach someone
 	// other than the caller, so it answers in its own shape. See hook_spawn.go.
 	if isSpawnTool(input.ToolName) {
-		if !planIndexReady(dir) {
-			requestWarmup(dir)
-		}
+		ensureHookSnapshotOrWarmup(dir)
 		// Run spawn coordination even on cold stores so live parent briefs reach subagents.
 		return runHookSpawn(dir, input, raw, stdout)
 	}
@@ -289,7 +287,7 @@ func runHookToolMode(dir string, stdin io.Reader, stdout io.Writer, shape hookTo
 	}
 	// Never build or repair from here. This runs inside an action the user is
 	// waiting on, and a miss costs nothing while a rebuild costs seconds.
-	indexReady := planIndexReady(dir)
+	indexReady := ensureHookSnapshotOrWarmup(dir)
 	if !indexReady {
 		// Ask, do not build. #777 gave the per-prompt and session-start hooks
 		// this: an index in a format this build cannot read answers nothing,
@@ -300,7 +298,6 @@ func runHookToolMode(dir string, stdin io.Reader, stdout io.Writer, shape hookTo
 		// (#2567). requestWarmup writes a sentinel and detaches a child; the
 		// action pays neither the read nor the wait.
 		// Keep running index-free coordination, repo-memory and AST checks on cold stores.
-		requestWarmup(dir)
 		if coordLine == "" && cwd == "" {
 			return nil
 		}

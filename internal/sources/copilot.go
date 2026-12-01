@@ -569,7 +569,7 @@ func copilotReadHead(path string) copilotHead {
 				} `json:"context"`
 			} `json:"data"`
 		}
-		if json.Unmarshal(sc.Bytes(), &rec) == nil && rec.Type == "session.start" {
+		if json.Unmarshal(trimJSONSpace(sc.Bytes()), &rec) == nil && rec.Type == "session.start" {
 			started := parseTimeAny(rec.Data.StartTime)
 			if started.IsZero() {
 				started = parseTimeAny(rec.Timestamp)

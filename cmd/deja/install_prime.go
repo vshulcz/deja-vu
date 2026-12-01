@@ -1,12 +1,11 @@
 package main
 
 import (
-	"bytes"
-	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
 
+	"github.com/vshulcz/deja-vu/internal/harness"
 	"github.com/vshulcz/deja-vu/internal/sources"
 )
 
@@ -30,75 +29,32 @@ import (
 //     ~/.agents/skills directory is loaded — `deja install` writes the skill
 //     there already.
 func installPrimeMCP(exe string, uninstall bool) (installResult, error) {
-	return installPrimeMCPAt(primeSettingsPath(), exe, uninstall)
+	return wireRegisteredMCP("prime", exe, uninstall)
 }
 
 func primeSettingsPath() string {
 	return filepath.Join(sources.PrimeConfigDir(), "settings.json")
 }
 
+func primeMCPSpec(exe string) harness.Spec {
+	return primeMCPSpecAt(primeSettingsPath(), exe)
+}
+
+func primeMCPSpecAt(path, exe string) *harness.JSONMCPSpec {
+	// type: "stdio" explicitly: prime-agent's settings carry both stdio and
+	// http servers under the same key, and its docs write the type out.
+	command, args := mcpCommandArgs(exe)
+	return &harness.JSONMCPSpec{
+		HarnessName: "prime",
+		Path:        path,
+		BlockKey:    "mcpServers",
+		EntryKey:    "deja",
+		Entry:       map[string]any{"type": "stdio", "command": command, "args": args},
+	}
+}
+
 func installPrimeMCPAt(path, exe string, uninstall bool) (installResult, error) {
-	old, err := readConfig(path)
-	if err != nil {
-		return installResult{}, err
-	}
-	// A JSONC file goes through the text writer, so a comment the reader
-	// kept stays; re-marshalling the object dropped it for good (#3243).
-	if len(bytes.TrimSpace(old)) > 0 && configIsJSONC(old) {
-		command, args := mcpCommandArgs(exe)
-		return writeJSONCEntry(path, old, "mcpServers",
-			map[string]any{"type": "stdio", "command": command, "args": args}, uninstall)
-	}
-	var root map[string]any
-	if len(bytes.TrimSpace(old)) == 0 {
-		if uninstall {
-			return installResult{Path: path, Action: "unchanged"}, nil
-		}
-		root = map[string]any{}
-	} else if uerr := json.Unmarshal([]byte(jsoncToJSON(string(old))), &root); uerr != nil {
-		return installResult{}, configParseError(path, uerr)
-	}
-	servers, _ := root["mcpServers"].(map[string]any)
-	if servers == nil {
-		if uninstall {
-			return installResult{Path: path, Action: "unchanged"}, nil
-		}
-		servers = map[string]any{}
-		root["mcpServers"] = servers
-	}
-	var note string
-	if uninstall {
-		delete(servers, "deja")
-		removeAdoptedDejaEntries(path, "mcpServers", servers)
-		note = leftDejaEntriesNote(servers)
-		if len(servers) == 0 {
-			delete(root, "mcpServers")
-		}
-	} else {
-		// deja under another name is adopted, not doubled (#4556).
-		key := dejaEntryKey(servers)
-		if key != "deja" {
-			noteBlockAdded(path, "mcpServers."+key)
-		}
-		command, args := mcpCommandArgs(exe)
-		// type: "stdio" explicitly: prime-agent's settings carry both stdio and
-		// http servers under the same key, and its docs write the type out.
-		entry := map[string]any{"type": "stdio", "command": command, "args": args}
-		note = keepSwitch(servers[key], entry)
-		servers[key] = entry
-		note = withOtherDejaEntries(note, servers, key)
-	}
-	next, err := marshalConfigLike(old, root)
-	if err != nil {
-		return installResult{}, err
-	}
-	next = append(next, '\n')
-	noteCreatedDirs(filepath.Dir(path))
-	if merr := os.MkdirAll(filepath.Dir(path), 0o755); merr != nil {
-		return installResult{}, merr
-	}
-	a, err := writeIfChanged(path, old, next)
-	return installResult{Path: path, Action: a, Note: note}, err
+	return runJSONSpec(primeMCPSpecAt(path, exe), uninstall)
 }
 
 // installPrimeAuto writes the extension and the MCP server both, for the same

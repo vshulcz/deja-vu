@@ -15,6 +15,7 @@ import (
 
 	"github.com/vshulcz/deja-vu/internal/harness"
 	"github.com/vshulcz/deja-vu/internal/index"
+	"github.com/vshulcz/deja-vu/internal/ospaths"
 	"github.com/vshulcz/deja-vu/internal/proc"
 	"github.com/vshulcz/deja-vu/internal/search"
 )
@@ -97,9 +98,9 @@ func yamlEntrySwitchedOff(doc, topKey, name string) bool {
 	return false
 }
 
-func installGoose(exe string, uninstall bool) (installResult, error) {
+func gooseMCPSpec(exe string) harness.Spec {
 	path := filepath.Join(gooseConfigDir(), "config.yaml")
-	spec := &harness.YAMLSectionSpec{
+	return &harness.YAMLSectionSpec{
 		HarnessName:        "goose",
 		Path:               path,
 		SectionKey:         "extensions:",
@@ -111,7 +112,7 @@ func installGoose(exe string, uninstall bool) (installResult, error) {
 		SequenceMessage:    "extensions: holds a list, and goose keys extensions by name — deja cannot add itself to it",
 		Inspect: func(doc string) harness.YAMLProbeInfo {
 			return harness.YAMLProbeInfo{
-				DejaKeys: yamlDejaEntryNames(doc, "extensions:"),
+				DejaKeys: yamlSectionDejaKeys(doc, "extensions:"),
 				Disabled: yamlEntrySwitchedOff(doc, "extensions:", "deja"),
 			}
 		},
@@ -158,7 +159,10 @@ func installGoose(exe string, uninstall bool) (installResult, error) {
 			return withOtherDejaNames(baseNote, otherNames)
 		},
 	}
-	return runYAMLSectionSpec(spec, uninstall)
+}
+
+func installGoose(exe string, uninstall bool) (installResult, error) {
+	return wireRegisteredMCP("goose", exe, uninstall)
 }
 
 // normaliseNewlines returns the text with LF endings and whether it had CRLF,
@@ -348,7 +352,7 @@ func gooseConfigDirFor(goos string) string {
 		}
 		return filepath.Join(appData, "Block", "goose", "config")
 	}
-	if xdg := os.Getenv("XDG_CONFIG_HOME"); filepath.IsAbs(xdg) {
+	if xdg := ospaths.EnvForOS(goos).XDGConfigHome(); xdg != "" {
 		return filepath.Join(xdg, "goose")
 	}
 	return filepath.Join(homeDir(), ".config", "goose")

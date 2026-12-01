@@ -30,6 +30,7 @@ type Client struct {
 	QueryPrefix   string
 	PassagePrefix string
 	sendInputType bool
+	asyncBatch    *bool
 }
 
 // Made reports whether the vectors of s came from this client's model and
@@ -79,8 +80,30 @@ func Off() bool {
 	return os.Getenv("DEJA_EMBED_OFF") == "1" || Disabled()
 }
 
+// AsyncBatchEnabled reports whether DEJA_EMBED_ASYNC_BATCH enables OpenAI-compatible
+// async Batch API indexing for this process.
+func AsyncBatchEnabled() bool {
+	v := strings.TrimSpace(os.Getenv("DEJA_EMBED_ASYNC_BATCH"))
+	return v == "1" || strings.EqualFold(v, "true") || strings.EqualFold(v, "yes")
+}
+
+// AsyncBatch reports whether index embedding uses async Batch API endpoints.
+// Query embedding always remains synchronous.
+func (c *Client) AsyncBatch() bool {
+	if c != nil && c.asyncBatch != nil {
+		return *c.asyncBatch
+	}
+	return AsyncBatchEnabled()
+}
+
 // New builds a client from the DEJA_EMBED_* environment.
 func New() (*Client, error) {
+	return NewContext(context.Background())
+}
+
+// NewContext builds a client from the DEJA_EMBED_* environment, bounding any
+// localhost probe by ctx.
+func NewContext(ctx context.Context) (*Client, error) {
 	if Disabled() {
 		return nil, errNoEmbedEndpoint
 	}
@@ -104,7 +127,7 @@ func New() (*Client, error) {
 	}
 	for _, endpoint := range probeURLs {
 		c := &Client{URL: endpoint, Model: model, HTTP: &http.Client{Timeout: 120 * time.Second}, QueryPrefix: os.Getenv("DEJA_EMBED_QUERY_PREFIX"), PassagePrefix: os.Getenv("DEJA_EMBED_PASSAGE_PREFIX")}
-		if err := c.probe(); err == nil {
+		if err := c.probe(ctx); err == nil {
 			return c, nil
 		}
 	}
@@ -222,10 +245,10 @@ func embedAPIKey(endpoint string) string {
 	return ""
 }
 
-func (c *Client) probe() error {
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+func (c *Client) probe(ctx context.Context) error {
+	probeCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
-	v, err := c.Embed(ctx, []string{"deja probe"})
+	v, err := c.Embed(probeCtx, []string{"deja probe"})
 	if err != nil || len(v) != 1 || len(v[0]) == 0 {
 		if err != nil {
 			return err

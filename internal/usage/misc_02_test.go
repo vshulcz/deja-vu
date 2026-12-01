@@ -856,7 +856,7 @@ func TestLogJSONShapesAreStable(t *testing.T) {
 	// and the recipient was one file over (#2307).
 	assertShape(t, "Event", topLevelJSONKeys(Event{}), map[string]bool{
 		"t": true, "kind": true, "bytes": true, "sessions": true,
-		"empty": true, "raw": true, "ids": true, "into": true,
+		"empty": true, "raw": true, "ids": true, "qtags": true, "into": true,
 		// "unreadable" is additive and optional: an injection whose host sent
 		// a payload deja could not decode has no receiver to name, and without
 		// this its row is identical to one from a host that sent nothing

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/vshulcz/deja-vu/internal/model"
+	"github.com/vshulcz/deja-vu/internal/ospaths"
 )
 
 // Kilo Code (github.com/Kilo-Org/kilocode) keeps two stores, and both are
@@ -87,7 +88,7 @@ func KiloDB() string {
 		return p
 	}
 	base := filepath.Join(Home(), ".local", "share")
-	if v := os.Getenv("XDG_DATA_HOME"); v != "" {
+	if v := ospaths.XDGDataHome(); v != "" {
 		base = v
 	}
 	return filepath.Join(base, "kilo", "kilo.db")
@@ -148,7 +149,7 @@ func vsCodeUserDir(host string) string {
 		}
 		return filepath.Join(app, host, "User")
 	default:
-		cfg := os.Getenv("XDG_CONFIG_HOME")
+		cfg := ospaths.XDGConfigHome()
 		if cfg == "" {
 			cfg = filepath.Join(Home(), ".config")
 		}

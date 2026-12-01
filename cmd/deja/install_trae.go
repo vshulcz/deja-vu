@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"path/filepath"
 
+	"github.com/vshulcz/deja-vu/internal/harness"
 	"github.com/vshulcz/deja-vu/internal/sources"
 )
 
@@ -28,10 +29,18 @@ func traeConfigPath() string { return filepath.Join(sources.TraeHome(), "traecli
 
 func traeHooksPath() string { return filepath.Join(sources.TraeCLIHome(), "hooks.json") }
 
-func installTrae(exe string, uninstall bool) (installResult, error) {
+func traeMCPSpec(exe string) harness.Spec {
 	cmd, args := mcpCommandArgs(exe)
-	block := fmt.Sprintf("[mcp_servers.deja]\ncommand = %q\nargs = %s\n", cmd, tomlStringArray(args))
-	return installTOML(traeConfigPath(), block, uninstall)
+	return &harness.TOMLMCPSpec{
+		HarnessName: "trae",
+		Path:        traeConfigPath(),
+		BlockHeader: "[mcp_servers.deja]",
+		Block:       fmt.Sprintf("[mcp_servers.deja]\ncommand = %q\nargs = %s\n", cmd, tomlStringArray(args)),
+	}
+}
+
+func installTrae(exe string, uninstall bool) (installResult, error) {
+	return wireRegisteredMCP("trae", exe, uninstall)
 }
 
 // traeHookWiring is Codex's, with the pre-edit hook also on Edit and Write:

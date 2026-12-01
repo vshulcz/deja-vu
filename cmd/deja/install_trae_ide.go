@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"runtime"
 
+	"github.com/vshulcz/deja-vu/internal/ospaths"
 	"github.com/vshulcz/deja-vu/internal/sources"
 )
 
@@ -48,11 +49,7 @@ func traeIDEAppDir(app string) string {
 		}
 		return filepath.Join(dir, app)
 	}
-	cfg := os.Getenv("XDG_CONFIG_HOME")
-	if cfg == "" {
-		cfg = filepath.Join(sources.Home(), ".config")
-	}
-	return filepath.Join(cfg, app)
+	return filepath.Join(ospaths.ConfigHome(), app)
 }
 
 func (e traeIDEEdition) userDir() string { return filepath.Join(traeIDEAppDir(e.app), "User") }

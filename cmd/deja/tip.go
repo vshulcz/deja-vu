@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/vshulcz/deja-vu/internal/atomicfile"
 )
 
 // dailyTips each name a command a searcher may not have met, one line apiece.
@@ -40,7 +42,7 @@ func maybeTip(w io.Writer, stamp string, now time.Time) {
 		}
 	}
 	record := fmt.Sprintf("%d %d", now.Unix(), (next+1)%len(dailyTips))
-	if err := os.WriteFile(stamp, []byte(record), 0o600); err != nil {
+	if err := atomicfile.Write(stamp, []byte(record), 0o600); err != nil {
 		return
 	}
 	fmt.Fprintln(w, dailyTips[next])

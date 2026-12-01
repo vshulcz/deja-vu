@@ -64,3 +64,11 @@ func yamlDejaEntryNames(text, key string) []string {
 	flush()
 	return names
 }
+
+func yamlSectionDejaKeys(doc, sectionKey string) []string {
+	var keys []string
+	if len(yamlDejaKeyEntries(strings.Split(doc, "\n"), sectionKey)) > 0 {
+		keys = append(keys, "deja")
+	}
+	return append(keys, yamlDejaEntryNames(doc, sectionKey)...)
+}

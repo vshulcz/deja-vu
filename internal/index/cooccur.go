@@ -682,7 +682,7 @@ func cooccurSearchOver(dir string, m Manifest, o query.Options, terms []string, 
 	if !ok {
 		return SearchResult{}, nil
 	}
-	br := newBucketReader(dir)
+	br := newBucketReaderFor(dir, m.DeadRecords)
 	defer br.close()
 	inCatalog := map[string]bool{}
 	hasCatalogToken := func(tok string) (bool, error) {

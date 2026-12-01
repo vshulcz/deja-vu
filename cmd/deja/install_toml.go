@@ -6,16 +6,28 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/vshulcz/deja-vu/internal/sources"
+	"github.com/vshulcz/deja-vu/internal/harness"
 )
 
+func launchTOMLMCPSpec(name string, homeFn func() string) func(string) harness.Spec {
+	return func(exe string) harness.Spec {
+		cmd, args := exe, []string{"mcp"}
+		if exe != "" {
+			cmd, args = mcpLaunchCommandArgs(exe, false)
+		}
+		// No `type` key: codex picks stdio from `command`, and 0.163 warns that
+		// `mcp_servers.deja.type` is a setting it does not know (#5590).
+		return &harness.TOMLMCPSpec{
+			HarnessName: name,
+			Path:        filepath.Join(homeFn(), "config.toml"),
+			BlockHeader: "[mcp_servers.deja]",
+			Block:       fmt.Sprintf("[mcp_servers.deja]\ncommand = %q\nargs = %s\n", cmd, tomlStringArray(args)),
+		}
+	}
+}
+
 func installCodex(exe string, uninstall bool) (installResult, error) {
-	path := filepath.Join(sources.CodexHome(), "config.toml")
-	cmd, args := mcpLaunchCommandArgs(exe, uninstall)
-	// No `type` key: codex picks stdio from `command`, and 0.163 warns that
-	// `mcp_servers.deja.type` is a setting it does not know (#5590).
-	block := fmt.Sprintf("[mcp_servers.deja]\ncommand = %q\nargs = %s\n", cmd, tomlStringArray(args))
-	return installTOML(path, block, uninstall)
+	return wireRegisteredMCP("codex", exe, uninstall)
 }
 
 // tomlStringArray renders a Go string slice as a TOML inline array, e.g.
@@ -53,9 +65,7 @@ func installGrok(exe string, uninstall bool) (installResult, error) {
 
 // installGrokConfig is Grok Build's half: [mcp_servers.deja] in config.toml.
 func installGrokConfig(exe string, uninstall bool) (installResult, error) {
-	cmd, args := mcpLaunchCommandArgs(exe, uninstall)
-	block := fmt.Sprintf("[mcp_servers.deja]\ncommand = %q\nargs = %s\n", cmd, tomlStringArray(args))
-	return installTOML(filepath.Join(sources.GrokHome(), "config.toml"), block, uninstall)
+	return wireRegisteredMCP("grok", exe, uninstall)
 }
 
 // tomlHeadersClose is the smallest check worth making on a TOML file deja is

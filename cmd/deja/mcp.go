@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vshulcz/deja-vu/internal/app"
 	"github.com/vshulcz/deja-vu/internal/index"
 	"github.com/vshulcz/deja-vu/internal/model"
 	"github.com/vshulcz/deja-vu/internal/policy"
@@ -754,34 +755,15 @@ func callMCPRecall(dir string, raw json.RawMessage, served *int) (string, error)
 		dated = line + "\n\n"
 	}
 	brief, blameHead := recallHeaderBlocks(dir, a.Harness, a.Project, int(a.Offset), a.Query)
-	budget := recallMCPBudget - recallFrameOverhead - len(env) - len(dated)
-	if brief != "" {
-		budget -= len(brief) + 2
-	}
-	if blameHead != "" {
-		budget -= len(blameHead) + 2
-	}
+	budget := app.RecallBodyBudget(recallMCPBudget, recallFrameOverhead, brief, blameHead, env, dated)
 	text, sessions, rawBytes, ids, projects, err := recallTextResultIn(dir, a.Query, a.Harness, a.Project, int(a.Limit), int(a.Offset), budget)
 	if err == nil {
-		if blameHead != "" {
-			if strings.TrimSpace(text) != "" {
-				text = blameHead + "\n\n" + text
-			} else {
-				text = blameHead
-			}
-		}
-		if brief != "" {
-			text = brief + "\n\n" + text
-		}
-		if strings.TrimSpace(text) == "" {
-			env = strings.TrimLeft(env, "\n")
-		}
-		text = dated + frameRecall(text+env)
+		text = dated + frameRecall(app.AssembleRecallBody(text, brief, blameHead, env))
 		deliverEnv()
 		if served != nil {
 			*served = sessions
 		}
-		usage.RecordServedFromInto(dir, usage.KindRecall, text, mcpConnID(), sessions, rawBytes, ids, projects, policy.Load().Describe(policy.ActivationMCP))
+		usage.RecordServedQueryFromInto(dir, usage.KindRecall, a.Query, text, mcpConnID(), sessions, rawBytes, ids, projects, policy.Load().Describe(policy.ActivationMCP))
 	}
 	return text, err
 }
@@ -844,7 +826,7 @@ func callMCPToolRaw(dir, name string, raw json.RawMessage, served *int) (string,
 		if line := buildingNowForAgent(dir); line != "" {
 			return frameRecall(line), nil
 		}
-		text, sessions, raw, ids, projects, note, err := recallContextResultFrom(dir, a.Query, a.Harness)
+		text, sessions, raw, ids, projects, note, byID, err := recallContextResultServed(dir, a.Query, a.Harness)
 		if err == nil {
 			// Above the frame, the way the resource reader puts its own note:
 			// inside it, deja's statement of fact would read as recalled text
@@ -864,7 +846,11 @@ func callMCPToolRaw(dir, name string, raw json.RawMessage, served *int) (string,
 			if served != nil {
 				*served = sessions
 			}
-			usage.RecordServedFromInto(dir, usage.KindContext, text, mcpConnID(), sessions, raw, ids, projects, policy.Load().Describe(policy.ActivationMCP))
+			recordedQuery := a.Query
+			if byID {
+				recordedQuery = ""
+			}
+			usage.RecordServedQueryFromInto(dir, usage.KindContext, recordedQuery, text, mcpConnID(), sessions, raw, ids, projects, policy.Load().Describe(policy.ActivationMCP))
 		}
 		return text, err
 	case "blame":
@@ -894,13 +880,13 @@ func callMCPToolRaw(dir, name string, raw json.RawMessage, served *int) (string,
 		if line := buildingNowForAgent(dir); line != "" {
 			return line, nil
 		}
-		text, hits, err := blameTextResult(dir, search.BlameOptions{Harness: a.Harness, Project: a.Project, Since: since, All: a.All}, a.Path, int(a.Limit))
+		text, hits, ids, projects, err := blameTextResultServed(dir, search.BlameOptions{Harness: a.Harness, Project: a.Project, Since: since, All: a.All}, a.Path, int(a.Limit))
 		if err == nil {
 			// blame answers the agent the way recall does, and hands over more
 			// than either — whole sessions rather than budgeted snippets. Not
 			// recording it left `deja log` understating what the agent was
 			// given (#682).
-			usage.RecordServedFromInto(dir, usage.KindBlame, text, mcpConnID(), hits, 0, nil, nil, policy.Load().Describe(policy.ActivationMCP))
+			usage.RecordServedQueryFromInto(dir, usage.KindBlame, a.Path, text, mcpConnID(), hits, 0, ids, projects, policy.Load().Describe(policy.ActivationMCP))
 		}
 		return text, err
 	case "fix":
@@ -1051,32 +1037,14 @@ func recallFileBlameSummary(dir, harness, project string, ps QueryScope, cwd, ra
 	if err != nil || len(hits) == 0 {
 		return ""
 	}
-	if len(ps.ExcludeIDs) > 0 || len(ps.ExcludeUpTo) > 0 {
-		filtered := hits[:0]
-		for _, h := range hits {
-			if ps.ExcludeIDs[h.Session.ID] {
-				continue
-			}
-			if cut, ok := ps.ExcludeUpTo[h.Session.ID]; ok && !h.Session.Updated.After(cut) {
-				continue
-			}
-			filtered = append(filtered, h)
-		}
-		hits = filtered
-	}
+	hits = app.FilterSliceByLive(hits, ps.ExcludeIDs, ps.ExcludeUpTo, func(h search.BlameHit) (string, time.Time) {
+		return h.Session.ID, h.Session.Updated
+	})
 	if len(hits) == 0 {
 		return ""
 	}
 	if strings.TrimSpace(project) == "" && len(ps.Projects) > 0 {
-		var inScope []search.BlameHit
-		for _, h := range hits {
-			if howProjectMatches(h.Session.Project, ps.Projects) {
-				inScope = append(inScope, h)
-			}
-		}
-		if len(inScope) > 0 {
-			hits = inScope
-		}
+		hits = app.FilterBlameByScope(hits, ps.Projects).Filtered
 	}
 	sort.SliceStable(hits, func(i, j int) bool {
 		return (hits[i].Lifecycle != "") && (hits[j].Lifecycle == "")
@@ -1112,23 +1080,38 @@ func recallFileBlameSummary(dir, harness, project string, ps QueryScope, cwd, ra
 
 // blameTextResult returns the answer and how many sessions it names.
 func blameTextResult(dir string, o search.BlameOptions, path string, limit int) (string, int, error) {
+	body, n, _, _, err := blameTextResultServed(dir, o, path, limit)
+	return body, n, err
+}
+
+// blameTextResultServed returns blameTextResult plus the served session IDs
+// and deduplicated projects for usage accounting.
+func blameTextResultServed(dir string, o search.BlameOptions, path string, limit int) (string, int, []string, []string, error) {
 	checkCWD := howCwd()
-	if strings.TrimSpace(o.Project) != "" {
-		if ps, err := resolveQueryScope(QueryScopeInput{CWD: checkCWD, Project: o.Project, Activation: policy.ActivationMCP}); err == nil {
-			o.Projects = ps.Projects
-			if ps.ProjectDir != "" {
-				checkCWD = ps.ProjectDir
-			}
+	ps, scopeErr := resolveQueryScope(QueryScopeInput{
+		IndexDir:           dir,
+		CWD:                checkCWD,
+		Project:            o.Project,
+		IncludeLiveLineage: true,
+		Activation:         policy.ActivationMCP,
+	})
+	if strings.TrimSpace(o.Project) != "" && scopeErr == nil {
+		o.Projects = ps.Projects
+		if ps.ProjectDir != "" {
+			checkCWD = ps.ProjectDir
 		}
 	}
 	target, err := search.ResolveBlamePathIn(checkCWD, path)
 	if err != nil {
-		return "", 0, asArgError(err)
+		return "", 0, nil, nil, asArgError(err)
 	}
 	hits, _, _, refreshing, err := findBlameHitsStale(dir, target, o, policy.ActivationMCP, mcpProgress())
 	if err != nil {
-		return "", 0, err
+		return "", 0, nil, nil, err
 	}
+	hits = app.FilterSliceByLive(hits, ps.ExcludeIDs, ps.ExcludeUpTo, func(h search.BlameHit) (string, time.Time) {
+		return h.Session.ID, h.Session.Updated
+	})
 	if limit <= 0 {
 		limit = 10
 	}
@@ -1164,7 +1147,7 @@ func blameTextResult(dir string, o search.BlameOptions, path string, limit int) 
 			}
 		}
 		if err == nil && active == 0 {
-			return emptyStoreSentence("so nothing can be found"), 0, nil
+			return emptyStoreSentence("so nothing can be found"), 0, nil, nil, nil
 		}
 		out := noBlameHistorySentence(target.Base, visible)
 		if refreshing {
@@ -1172,7 +1155,7 @@ func blameTextResult(dir string, o search.BlameOptions, path string, limit int) 
 			c.Stale = true
 			out += " (" + coverageLine(c) + ")"
 		}
-		return out, 0, nil
+		return out, 0, nil, nil, nil
 	}
 	// Trimmed without the notes, then rebuilt with them: a session must not
 	// be dropped to make room for a sentence about the index. The answer can
@@ -1194,7 +1177,19 @@ func blameTextResult(dir string, o search.BlameOptions, path string, limit int) 
 		}
 		body = renderMCPBlame(path, target.Base, hits, omitted, stale)
 	}
-	return body, len(hits), nil
+	ids := make([]string, 0, len(hits))
+	var projects []string
+	seenProj := make(map[string]bool)
+	for _, h := range hits {
+		if h.Session.ID != "" {
+			ids = append(ids, h.Session.ID)
+		}
+		if p := strings.TrimSpace(h.Session.Project); p != "" && !seenProj[p] {
+			seenProj[p] = true
+			projects = append(projects, p)
+		}
+	}
+	return body, len(hits), ids, projects, nil
 }
 
 // recallMCPBudget is the whole recall reply: the framed page and, on the first
@@ -1207,10 +1202,7 @@ const recallMCPBudget = 4096
 // session whole: it pointed at `deja ctx`, which cuts at the same 8 KB, and at
 // recall_context, a tool name the one-tool server no longer lists (#5392).
 func contextDigestCut(id string) string {
-	if id == "" {
-		id = "<id>"
-	}
-	return "\n[digest trimmed to fit the ~8KB budget, the rest of this session left out — `deja show " + search.SafeLine(id) + "` in a shell prints all of it]\n"
+	return app.ContextDigestCut(id)
 }
 
 // fitContextDigest trims a digest to budget, cutting at a line boundary where
@@ -1218,24 +1210,7 @@ func contextDigestCut(id string) string {
 // trim, the way recall reserves its paging line (#1726), so the thing that
 // explains the cut is not itself the thing that gets cut.
 func fitContextDigest(text, query, id string, budget int) string {
-	if len(text) <= budget {
-		return text
-	}
-	cutLine := contextDigestCut(id)
-	if budget <= len(cutLine) {
-		return trimUTF8(text, budget)
-	}
-	body := trimUTF8(text, budget-len(cutLine))
-	// Back up to the last line break if one is close, so the digest does not
-	// end in the middle of a sentence it will not finish — but never at the
-	// cost of the words the digest was asked for. A match sitting in that last
-	// line is the answer; ending mid-word is only untidy.
-	if i := strings.LastIndexByte(body, '\n'); i > len(body)-400 && i > 0 {
-		if shorter := body[:i]; keepsQuery(shorter, body, query) {
-			body = shorter
-		}
-	}
-	return body + cutLine
+	return app.FitContextDigest(text, query, id, budget)
 }
 
 func firstID(ids []string) string {
@@ -1243,21 +1218,6 @@ func firstID(ids []string) string {
 		return ""
 	}
 	return ids[0]
-}
-
-// keepsQuery reports whether the shorter body still carries a query word that
-// the longer one did. A query whose words are nowhere in either is no reason to
-// keep the ragged ending.
-func keepsQuery(shorter, longer, query string) bool {
-	for word := range strings.FieldsSeq(strings.ToLower(query)) {
-		if len(word) < 3 {
-			continue
-		}
-		if strings.Contains(strings.ToLower(longer), word) && !strings.Contains(strings.ToLower(shorter), word) {
-			return false
-		}
-	}
-	return true
 }
 
 // contextMCPBudget is the whole framed recall_context reply, matching the
@@ -1363,41 +1323,7 @@ func mcpFix(dir, name string, raw json.RawMessage) (string, int, error) {
 		return "No session on this machine ran a command after that error." + emptyStoreNote(dir), 0, nil
 	}
 	var fb strings.Builder
-	for _, p := range pairs {
-		when := ""
-		if !p.When.IsZero() {
-			when = " (" + p.When.Local().Format("2006-01-02") + ")"
-		}
-		if p.Edit != "" {
-			// An edit is not something to run, so it is not offered as one:
-			// the file, in the words `deja fix` uses for the same pair
-			// (#2163). This surface said "ran next:" with nothing after it
-			// (#3261).
-			changed := "changed next"
-			if p.Candidate {
-				changed = "changed next, unconfirmed"
-			}
-			fmt.Fprintf(&fb, "%s%s\n  %s: %s\n", recallListingLine(p.Error), when, changed,
-				search.SafePath(p.Edit))
-			writeEditContextLine(&fb, p)
-			for _, dl := range fixEditDiffLines(dir, p) {
-				fmt.Fprintf(&fb, "    %s\n", dl)
-			}
-			continue
-		}
-		ran := "ran next"
-		if p.Candidate {
-			ran = "ran next, unconfirmed"
-		}
-		fmt.Fprintf(&fb, "%s%s\n  %s: %s\n", recallListingLine(p.Error), when, ran,
-			commandListingLine(p.Command))
-		// What makes a repaired remedy the answer is the command before it, so
-		// the surface that hands it over shows both — otherwise the agent is
-		// asked to trust a long line that names nothing of its error.
-		if p.Failed != "" {
-			fmt.Fprintf(&fb, "  after this failed: %s\n", commandListingLine(p.Failed))
-		}
-	}
+	app.WriteFixEntries(&fb, buildFixEntries(dir, howCwd(), pairs), true)
 	// Framed like `how` (#2844) and for a sharper reason: this hands an agent a
 	// command at the moment it has just hit an error, which is the moment it is
 	// most likely to run it without reading. The command came out of a

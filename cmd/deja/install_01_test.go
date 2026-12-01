@@ -747,6 +747,74 @@ func TestVSCodeGuidanceIsWrittenAndRemoved(t *testing.T) {
 	}
 }
 
+// Upgrading from the legacy full-skill VS Code instructions file snapshots it to
+// .bak; uninstall must drop that snapshot rather than restoring deja's old text,
+// while still restoring a user's own instructions file.
+func TestVSCodeGuidanceUpgradeDropsRetiredBackupOnUninstall(t *testing.T) {
+	t.Run("retired deja instructions dropped on uninstall", func(t *testing.T) {
+		home := t.TempDir()
+		t.Setenv("HOME", home)
+		t.Setenv("USERPROFILE", home)
+		dir := filepath.Join(home, "User")
+		t.Setenv("DEJA_VSCODE_USER_DIRS", dir)
+
+		path := guidancePath("vscode")
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		legacy := instructionsFile(strings.TrimSuffix(skillBody, "\n\n"+rulesSkillSection))
+		if err := os.WriteFile(path, []byte(legacy), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		anotherRun()
+		if _, err := guidanceResult("vscode", false); err != nil {
+			t.Fatalf("guidance upgrade: %v", err)
+		}
+		if _, err := os.Stat(path + ".bak"); err != nil {
+			t.Fatalf("setup: expected .bak snapshot of upgraded file: %v", err)
+		}
+		anotherRun()
+		if _, err := guidanceResult("vscode", true); err != nil {
+			t.Fatalf("guidance uninstall: %v", err)
+		}
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Errorf("retired instructions file restored/left at %s", path)
+		}
+		if _, err := os.Stat(path + ".bak"); !os.IsNotExist(err) {
+			t.Errorf("retired instructions backup left at %s.bak", path)
+		}
+	})
+
+	t.Run("custom user instructions restored on uninstall", func(t *testing.T) {
+		home := t.TempDir()
+		t.Setenv("HOME", home)
+		t.Setenv("USERPROFILE", home)
+		dir := filepath.Join(home, "User")
+		t.Setenv("DEJA_VSCODE_USER_DIRS", dir)
+
+		path := guidancePath("vscode")
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		mine := "---\napplyTo: \"**\"\n---\n\nAlways reply concisely.\n"
+		if err := os.WriteFile(path, []byte(mine), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		anotherRun()
+		if _, err := guidanceResult("vscode", false); err != nil {
+			t.Fatalf("guidance install: %v", err)
+		}
+		anotherRun()
+		if _, err := guidanceResult("vscode", true); err != nil {
+			t.Fatalf("guidance uninstall: %v", err)
+		}
+		got, err := os.ReadFile(path)
+		if err != nil || string(got) != mine {
+			t.Fatalf("custom user instructions not restored: err=%v, got=%q", err, got)
+		}
+	})
+}
+
 // Three hosts written, one named: the result of the last host was the whole
 // answer, so Code and Insiders were updated in silence (#3233).
 func TestInstallVSCodeNamesEveryHostItWrites(t *testing.T) {

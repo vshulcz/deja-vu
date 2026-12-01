@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/vshulcz/deja-vu/internal/app"
 	"github.com/vshulcz/deja-vu/internal/sources"
 )
 
@@ -33,7 +34,7 @@ func runCompletion(args []string) error {
 	script = strings.ReplaceAll(script, "%HANDOFF_TARGETS%", strings.Join(handoffTargets(), " "))
 	// The last hand-written list: seven copies of "user assistant tool" while
 	// --role accepted four more (#1658).
-	script = strings.ReplaceAll(script, "%ROLES%", strings.Join(knownRoles, " "))
+	script = strings.ReplaceAll(script, "%ROLES%", strings.Join(app.KnownRoles(), " "))
 	// The promote states come from the map promote checks against, sorted
 	// because a map has no order of its own (#5066).
 	states := make([]string, 0, len(sources.NoteStates))

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/vshulcz/deja-vu/internal/model"
+	"github.com/vshulcz/deja-vu/internal/ospaths"
 )
 
 // Devin CLI (`devin`, Cognition's local agent) keeps every session in one
@@ -71,7 +72,7 @@ func devinDataDirFor(goos string) string {
 		}
 		return filepath.Join(app, "devin")
 	}
-	data := os.Getenv("XDG_DATA_HOME")
+	data := ospaths.EnvForOS(goos).XDGDataHome()
 	if data == "" {
 		data = filepath.Join(Home(), ".local", "share")
 	}

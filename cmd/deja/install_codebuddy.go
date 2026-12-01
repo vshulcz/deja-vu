@@ -88,10 +88,6 @@ var codeBuddyHookWiring = []struct{ Event, Sub, Matcher string }{
 // codeBuddyHookTimeout is in seconds, CodeBuddy's default.
 const codeBuddyHookTimeout = 60
 
-func installCodeBuddyMCP(exe string, uninstall bool) (installResult, error) {
-	return installMCPJSON(codeBuddyMCPPath(), exe, uninstall)
-}
-
 func installCodeBuddyHooksIn(path, exe string, uninstall bool) (installResult, error) {
 	exe = hookExeFor(exe, uninstall)
 	var res installResult

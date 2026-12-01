@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/vshulcz/deja-vu/internal/model"
+	"github.com/vshulcz/deja-vu/internal/ospaths"
 )
 
 // Orca (github.com/stablyai/orca) is an Electron agent orchestrator that
@@ -53,7 +54,7 @@ func orcaDataDir(goos string) string {
 			base = filepath.Join(Home(), "AppData", "Roaming")
 		}
 	default:
-		base = os.Getenv("XDG_CONFIG_HOME")
+		base = ospaths.EnvForOS(goos).XDGConfigHome()
 		if base == "" {
 			base = filepath.Join(Home(), ".config")
 		}

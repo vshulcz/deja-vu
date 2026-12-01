@@ -4191,14 +4191,16 @@ func TestInstallAntigravityPluginRulesAndPreservesUserEdits(t *testing.T) {
 		t.Fatalf("installed rules/AGENTS.md mismatch:\ngot:\n%s\nwant:\n%s", got, antigravityPluginRules)
 	}
 
-	if err := os.WriteFile(rulesPath, []byte(retiredAntigravityPluginRules[0]), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := installAntigravityPlugin("/usr/local/bin/deja", false); err != nil {
-		t.Fatal(err)
-	}
-	if upgraded, rerr := os.ReadFile(rulesPath); rerr != nil || string(upgraded) != antigravityPluginRules {
-		t.Fatalf("retired rules were not upgraded: err=%v, got=%q", rerr, upgraded)
+	for i, old := range retiredAntigravityPluginRules {
+		if err := os.WriteFile(rulesPath, []byte(old), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := installAntigravityPlugin("/usr/local/bin/deja", false); err != nil {
+			t.Fatal(err)
+		}
+		if upgraded, rerr := os.ReadFile(rulesPath); rerr != nil || string(upgraded) != antigravityPluginRules {
+			t.Fatalf("retired rules[%d] were not upgraded: err=%v, got=%q", i, rerr, upgraded)
+		}
 	}
 
 	custom := antigravityPluginRules + "\nCustom team rule.\n"

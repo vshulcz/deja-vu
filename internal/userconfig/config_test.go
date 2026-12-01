@@ -445,6 +445,7 @@ func TestConfigTypeErrorsStringListsSubagentsAndHome(t *testing.T) {
 	src := "" +
 		"[embed]\n" +
 		"off = true\n" +
+		"async_batch = true\n" +
 		"[hooks]\n" +
 		"recall_global = false\n" +
 		"live_rules = false\n" +
@@ -475,19 +476,39 @@ func TestConfigTypeErrorsStringListsSubagentsAndHome(t *testing.T) {
 		t.Fatalf("Stores = %v", cfg.Index.Stores)
 	}
 	bindings := cfg.EnvBindings()
-	var gotOff, gotGlobal, gotLiveRules string
+	var gotOff, gotAsyncBatch, gotGlobal, gotLiveRules string
 	for _, b := range bindings {
 		switch b.Key {
 		case "DEJA_EMBED_OFF":
 			gotOff = b.Value
+		case "DEJA_EMBED_ASYNC_BATCH":
+			gotAsyncBatch = b.Value
 		case "DEJA_RECALL_GLOBAL":
 			gotGlobal = b.Value
 		case "DEJA_LIVE_RULES":
 			gotLiveRules = b.Value
 		}
 	}
-	if gotOff != "1" || gotGlobal != "0" || gotLiveRules != "0" {
-		t.Fatalf("EnvBindings booleans: off=%q global=%q live_rules=%q", gotOff, gotGlobal, gotLiveRules)
+	if gotOff != "1" || gotAsyncBatch != "1" || gotGlobal != "0" || gotLiveRules != "0" {
+		t.Fatalf("EnvBindings booleans: off=%q async_batch=%q global=%q live_rules=%q", gotOff, gotAsyncBatch, gotGlobal, gotLiveRules)
+	}
+
+	falseBatchPath := filepath.Join(t.TempDir(), "async-false.toml")
+	if wErr := os.WriteFile(falseBatchPath, []byte("[embed]\nasync_batch = false\n"), 0o600); wErr != nil {
+		t.Fatal(wErr)
+	}
+	falseBatchCfg, err := LoadPath(falseBatchPath)
+	if err != nil {
+		t.Fatalf("LoadPath(async-false) = %v", err)
+	}
+	var gotFalseBatch string
+	for _, b := range falseBatchCfg.EnvBindings() {
+		if b.Key == "DEJA_EMBED_ASYNC_BATCH" {
+			gotFalseBatch = b.Value
+		}
+	}
+	if gotFalseBatch != "0" {
+		t.Fatalf("EnvBindings(async_batch=false) = %q, want 0", gotFalseBatch)
 	}
 
 	if got := expandHome("/abs/path"); got != "/abs/path" {
@@ -528,6 +549,7 @@ func TestConfigTypeErrorsStringListsSubagentsAndHome(t *testing.T) {
 		{"embed.query_prefix int", "[embed]\nquery_prefix = 1\n"},
 		{"embed.passage_prefix int", "[embed]\npassage_prefix = 1\n"},
 		{"embed.off str", "[embed]\noff = \"yes\"\n"},
+		{"embed.async_batch str", "[embed]\nasync_batch = \"yes\"\n"},
 		{"hooks.recall int", "[hooks]\nrecall = 1\n"},
 		{"hooks.recall_global str", "[hooks]\nrecall_global = \"yes\"\n"},
 		{"hooks.live_rules str", "[hooks]\nlive_rules = \"yes\"\n"},

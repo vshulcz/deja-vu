@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"github.com/vshulcz/deja-vu/internal/app"
 	"github.com/vshulcz/deja-vu/internal/index"
 	"github.com/vshulcz/deja-vu/internal/jsonout"
 	"github.com/vshulcz/deja-vu/internal/model"
@@ -3691,7 +3692,7 @@ func TestCheckRoleRejectsOnlyUnknownRoles(t *testing.T) {
 	if err := checkRole(""); err != nil {
 		t.Errorf("an empty role is the no-filter case, not an error: %v", err)
 	}
-	for _, r := range knownRoles {
+	for _, r := range app.KnownRoles() {
 		if err := checkRole(r); err != nil {
 			t.Errorf("known role %q rejected: %v", r, err)
 		}

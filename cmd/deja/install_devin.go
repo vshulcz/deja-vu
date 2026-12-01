@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+
+	"github.com/vshulcz/deja-vu/internal/ospaths"
 )
 
 // Devin CLI reads the same two config surfaces as every other agent: an MCP
@@ -40,11 +42,7 @@ func devinConfigDirFor(goos string) string {
 		}
 		return filepath.Join(app, "devin")
 	}
-	cfg := os.Getenv("XDG_CONFIG_HOME")
-	if cfg == "" {
-		cfg = filepath.Join(homeDir(), ".config")
-	}
-	return filepath.Join(cfg, "devin")
+	return filepath.Join(ospaths.EnvForOS(goos).ConfigHome(), "devin")
 }
 
 // devinMCPConfigPath is the user-scope MCP file `devin mcp add --scope user`
@@ -91,7 +89,7 @@ var devinHookWiring = []struct{ Event, Sub, Matcher string }{
 
 // installDevinMCP is the `devin` target: the MCP server alone.
 func installDevinMCP(exe string, uninstall bool) (installResult, error) {
-	mcp, err := installMCPJSON(devinMCPConfigPath(), exe, uninstall)
+	mcp, err := wireRegisteredJSONMCP("devin", exe, uninstall)
 	if err != nil {
 		return installResult{}, err
 	}

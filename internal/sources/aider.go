@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vshulcz/deja-vu/internal/atomicfile"
 	"github.com/vshulcz/deja-vu/internal/model"
 )
 
@@ -163,19 +164,7 @@ func RecordAiderProject(dir string) error {
 	if !found {
 		keep = append(keep, dir)
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".aider-projects-")
-	if err != nil {
-		return err
-	}
-	defer func() { _ = os.Remove(tmp.Name()) }()
-	if _, err := tmp.WriteString(strings.Join(keep, "\n") + "\n"); err != nil {
-		_ = tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	return os.Rename(tmp.Name(), path)
+	return atomicfile.Write(path, []byte(strings.Join(keep, "\n")+"\n"), 0o644)
 }
 
 // LoadAider reads every Aider chat history on this machine.

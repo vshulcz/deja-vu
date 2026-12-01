@@ -14,7 +14,6 @@ import (
 	"strings"
 	"time"
 	"unicode"
-	"unicode/utf8"
 
 	"github.com/vshulcz/deja-vu/internal/digest"
 	"github.com/vshulcz/deja-vu/internal/index"
@@ -24,6 +23,7 @@ import (
 	"github.com/vshulcz/deja-vu/internal/search"
 	"github.com/vshulcz/deja-vu/internal/sources"
 	"github.com/vshulcz/deja-vu/internal/usage"
+	"github.com/vshulcz/deja-vu/internal/utf8cut"
 )
 
 // maxPlanFileBytes bounds disk reads when a plan hook names a plan file path.
@@ -329,7 +329,7 @@ func planFindingsIn(dir, cwd, plan, sessionID string) []string {
 
 	// This path never asks for a rebuild. A missing, stale, or damaged
 	// snapshot is a silent miss so plan submission cannot block on indexing.
-	if !planIndexReady(dir) {
+	if !ensureHookSnapshotOrWarmup(dir) {
 		// Ask, do not build. #777 gave the per-prompt and session-start hooks
 		// this: an index in a format this build cannot read answers nothing,
 		// which reads as a user with no history, and nothing else asks for the
@@ -338,7 +338,6 @@ func planFindingsIn(dir, cwd, plan, sessionID string) []string {
 		// fleet works against a stale index until its parent types something
 		// (#2567). requestWarmup writes a sentinel and detaches a child; the
 		// action pays neither the read nor the wait.
-		requestWarmup(dir)
 		if len(extraFindings) == 0 {
 			return nil
 		}
@@ -986,12 +985,9 @@ func truncatePlanBytes(text string, limit int) string {
 	if limit <= len(ellipsis) {
 		return ""
 	}
-	end := limit - len(ellipsis)
-	for end > 0 && !utf8.ValidString(text[:end]) {
-		end--
-	}
-	if end == 0 {
+	head := utf8cut.Bytes(text, limit-len(ellipsis))
+	if head == "" {
 		return ""
 	}
-	return strings.TrimSpace(text[:end]) + ellipsis
+	return strings.TrimSpace(head) + ellipsis
 }

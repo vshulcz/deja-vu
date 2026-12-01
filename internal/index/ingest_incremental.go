@@ -87,9 +87,9 @@ func updateIndexPass(dir, harness, scope string, files map[string]FileState, for
 	// owner where a rebuild hands it to a copy. A rename that keeps the order
 	// changes nothing a rebuild would, and reading the session again sent it
 	// down the replacing path: 20 s for 20 renames at 40,000 sessions (#5466).
-	var regather []string
+	var rename renamePlan
 	if err == nil && !force {
-		regather = followRenames(dir, &old, files, progress)
+		rename = planRenames(&old, files)
 	}
 	// The format is checked beside the version because the two answer different
 	// questions: a store whose content rules are stale still reads, a store
@@ -129,16 +129,24 @@ func updateIndexPass(dir, harness, scope string, files map[string]FileState, for
 	// moved; a live transcript growing beside an unrelated deletion still
 	// appends.
 	sharedBy := keysByFile(old.Sessions)
-	handover := handsOver(changed, files, old.Files, newlyKept, sharedBy, regather)
+	handover := handsOver(changed, files, old.Files, newlyKept, sharedBy, rename.regather)
 	if len(changed) == 0 && len(removed) == 0 && !handover {
 		sayKept(progress, kept, unseen)
 		lastIngestFiles.Store(0)
-		return writeQuietPass(dir, old, files, newlyKept, touched, dated)
+		err = writeQuietPass(dir, old, files, newlyKept, touched, dated, rename)
+		if err == nil {
+			sayRenamed(progress, rename.pairs)
+		}
+		return err
 	}
 	takenFrom := sharedTakeovers(dir, harness, old, changed, files)
 	if len(removed) == 0 && !rewritten && !handover && !promptLogTakeover(changed, old.Files, old.Sessions) && takenFrom == nil {
 		if canAppendIncremental(changed, old.Files) {
-			return appendPass(dir, harness, scope, old, files, changed, true, progress, kept, unseen, nil)
+			err = appendPass(dir, harness, scope, old, files, changed, true, progress, kept, unseen, nil)
+			if err == nil {
+				finishAppendRename(dir, old, rename, progress)
+			}
+			return err
 		}
 		// Decided per file: the appendable ones are appended, and the pass
 		// after it, over the same walk, replaces only the rest (#5324).
@@ -148,48 +156,20 @@ func updateIndexPass(dir, harness, scope string, files map[string]FileState, for
 				if passErr := appendPass(dir, harness, scope, old, withoutRest(files, rest, old.Files), appendable, false, progress, kept, unseen, ready.appendFiles); passErr != nil {
 					return passErr
 				}
+				finishAppendRename(dir, old, rename, progress)
 				return updateIndexPass(dir, harness, scope, withoutDeferred(walked, ready.appendFiles, old.Files), false, false, progress, ready)
 			}
 			readAhead = ready.restFiles
 		}
 	}
 	rp := &replacePass{dir: dir, harness: harness, scope: scope, progress: progress, old: old, files: files, changed: changed,
-		removed: removed, kept: kept, unseen: unseen, newlyKept: newlyKept, sharedBy: sharedBy, readAhead: readAhead}
-	return rp.run(takenFrom)
-}
-
-// followRenames points the index at transcripts that moved under a new name,
-// and returns the renamed files that have to be read again with their copies.
-func followRenames(dir string, old *Manifest, files map[string]FileState, progress io.Writer) []string {
-	var regather []string
-	if pairs := detectRenamedFiles(old.Files, files); len(pairs) > 0 {
-		reprojected := applyRenamedFiles(old, pairs)
-		heldBy := keysByFile(old.Sessions)
-		for np := range pairs {
-			for _, key := range heldBy[np] {
-				if renameReorders(sessionFiles(old.Sessions[key]), pairs) {
-					regather = append(regather, np)
-					break
-				}
-			}
-		}
-		// Failing to record it costs the duplicate this exists to avoid,
-		// not correctness: the pass below then treats the file as new.
-		// A rename read again is recorded by the pass that reads it, which
-		// writes the manifest anyway; one that fails leaves the rename to
-		// be found again.
-		var werr error
-		if len(regather) == 0 || len(reprojected) > 0 {
-			werr = writeManifestMeta(dir, *old)
-		}
-		if werr == nil && len(reprojected) > 0 {
-			reprojectSidecars(dir, old.Sessions, reprojected)
-		}
-		if werr == nil && progress != nil {
-			fmt.Fprintf(progress, "deja: %d transcript%s renamed — the index followed the new name\n", len(pairs), pluralS(len(pairs)))
-		}
+		removed: removed, kept: kept, unseen: unseen, newlyKept: newlyKept, sharedBy: sharedBy, readAhead: readAhead,
+		reprojected: rename.reprojected}
+	err = rp.run(takenFrom)
+	if err == nil {
+		sayRenamed(progress, rename.pairs)
 	}
-	return regather
+	return err
 }
 
 // sayFullPass says why a pass reads every source again.
@@ -291,11 +271,22 @@ func keepRemoved(removed map[string]bool, changed, files map[string]FileState, o
 	newlyKept := map[string]bool{}
 	var view *listedView
 	var held map[string]bool
+	var cb4 *codeBuddyIDE4Listed
+	if len(removed) > 0 {
+		cb4 = listedCodeBuddyIDE4(files)
+	}
 	// Read before the loop and set after it: what a store written before
 	// deja dated deletions lost is undated, and from here on it is dated.
 	dated := old.KeptDated
 	for p := range removed {
 		if superseded[p] {
+			continue
+		}
+		// One copy of a 4.x conversation the store holds twice: the walk
+		// lists the other, so this one is read no more, as a rebuild does
+		// not read it. Kept back as a file still on disk, the conversation
+		// was held from both and its turns written twice.
+		if cb4.copyListed(p) {
 			continue
 		}
 		// A file still on disk that the listing left out was not deleted. When
@@ -331,7 +322,7 @@ func keepRemoved(removed map[string]bool, changed, files map[string]FileState, o
 			}
 			continue
 		}
-		if !deletedFromLiveStore(p) {
+		if !deletedFromLiveStore(p) || cb4.conversionWentAway(p) {
 			continue
 		}
 		if d := goneSessionDir(p); d != "" && arrivedDirs[filepath.Base(d)] {
@@ -366,6 +357,51 @@ func keepRemoved(removed map[string]bool, changed, files map[string]FileState, o
 		}
 	}
 	return kept, unseen, newlyKept, dated
+}
+
+// codeBuddyIDE4Listed is the 4.x conversations a walk listed and reads — a
+// kept one is not read — by id, with the 4.x roots read once for the pass.
+// A removed path is asked against it, so it is built before the pass puts
+// any removed file back.
+type codeBuddyIDE4Listed struct {
+	roots []string
+	ids   map[string]bool
+}
+
+func listedCodeBuddyIDE4(files map[string]FileState) *codeBuddyIDE4Listed {
+	l := &codeBuddyIDE4Listed{roots: sources.CodeBuddyIDE4Roots(), ids: map[string]bool{}}
+	for q, f := range files {
+		if !f.Kept && sources.CodeBuddyIDE4IndexPath(q, l.roots) {
+			l.ids[filepath.Base(filepath.Dir(q))] = true
+		}
+	}
+	return l
+}
+
+// conversionWentAway reports a deleted CodeBuddy Code transcript that the
+// 5.x IDE converted from a 4.x conversation still listed under the same id.
+// The 4.x reader yields to a converted transcript while it is readable, so a
+// deleted conversion hands the conversation back to the 4.x index.json, and
+// keeping the deleted transcript's records would hold its turns twice. Only
+// a transcript the converter's marker still names is that conversion
+// (sources.CodeBuddyIDE4ConversionTranscript), as attributeSession asks: any
+// other deleted transcript that shares the id — a CLI session of its own,
+// another agent's — is kept as #2970 keeps one, and so is a conversion
+// deleted together with its marker, which is how the IDE deletes a
+// conversation.
+func (l *codeBuddyIDE4Listed) conversionWentAway(p string) bool {
+	return filepath.Ext(p) == ".jsonl" && l.ids[strings.TrimSuffix(filepath.Base(p), ".jsonl")] &&
+		sources.CodeBuddyIDE4ConversionTranscript(p)
+}
+
+// copyListed reports a 4.x conversation index no longer listed while another
+// index of the same conversation is. The IDE can hold one conversation in two
+// workspace directories, and the walk lists one copy
+// (sources.CodeBuddyIDE4SessionFilesAndCopies); which one moves when the
+// other is written or deleted. The copy that is not listed hands the
+// conversation to the one that is, whether it is still on disk or gone.
+func (l *codeBuddyIDE4Listed) copyListed(p string) bool {
+	return sources.CodeBuddyIDE4IndexPath(p, l.roots) && l.ids[filepath.Base(filepath.Dir(p))]
 }
 
 // sayKept says how many removed transcripts the index keeps.
@@ -440,15 +476,10 @@ func handsOver(changed, files, oldFiles map[string]FileState, newlyKept map[stri
 }
 
 // writeQuietPass records what a pass with nothing to read still has to.
-func writeQuietPass(dir string, old Manifest, files map[string]FileState, newlyKept, touched map[string]bool, dated bool) error {
-	if !old.SearchOnly {
-		if _, ok := readFixRaw(dir); !ok {
-			remineFixes(dir)
-		}
-	}
-	// Nothing to read, but the kept mark has to land, or the next run
+func writeQuietPass(dir string, old Manifest, files map[string]FileState, newlyKept, touched map[string]bool, dated bool, rename renamePlan) error {
+	// Nothing to read, but the kept mark or rename has to land, or the next run
 	// takes the same file for a fresh deletion.
-	if len(newlyKept) > 0 || !dated || len(touched) > 0 || !unreadableCurrent(old, files) {
+	if len(rename.pairs) > 0 || len(newlyKept) > 0 || !dated || len(touched) > 0 || !unreadableCurrent(old, files) {
 		for p := range newlyKept {
 			old.Files[p] = files[p]
 		}
@@ -458,7 +489,21 @@ func writeQuietPass(dir string, old Manifest, files map[string]FileState, newlyK
 		if !unreadableCurrent(old, files) {
 			mergeIngestDiag(&old)
 		}
-		return writeManifestOnly(dir, old)
+		if len(rename.pairs) > 0 {
+			if err := writeManifestMeta(dir, old); err != nil {
+				return err
+			}
+		} else if err := writeManifestOnly(dir, old); err != nil {
+			return err
+		}
+	}
+	if !old.SearchOnly {
+		if _, ok := readFixRaw(dir); !ok {
+			remineFixes(dir)
+		}
+	}
+	if len(rename.reprojected) > 0 {
+		reprojectSidecars(dir, old, rename.reprojected)
 	}
 	return nil
 }

@@ -128,7 +128,7 @@ func contextSearchCall(dir string, raw json.RawMessage) map[string]any {
 	}
 	text, structured := renderContextSearch(items)
 	rawBytes, ids, projects := recallServedFacts(hits, len(hits))
-	usage.RecordServedFromInto(dir, usage.KindRecall, text, mcpConnID(), len(hits), rawBytes, ids, projects, policy.Load().Describe(policy.ActivationMCP))
+	usage.RecordServedQueryFromInto(dir, usage.KindRecall, query, text, mcpConnID(), len(hits), rawBytes, ids, projects, policy.Load().Describe(policy.ActivationMCP))
 	return map[string]any{
 		"content":           []map[string]string{{"type": "text", "text": text}},
 		"structuredContent": structured,

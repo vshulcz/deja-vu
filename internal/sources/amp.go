@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/vshulcz/deja-vu/internal/model"
+	"github.com/vshulcz/deja-vu/internal/ospaths"
 )
 
 // AmpConfigDir is where Amp keeps settings.json and its system plugins. Amp
@@ -20,7 +21,7 @@ import (
 // the settings file itself.
 func AmpConfigDir() string {
 	base := filepath.Join(Home(), ".config")
-	if p := os.Getenv("XDG_CONFIG_HOME"); p != "" {
+	if p := ospaths.XDGConfigHome(); p != "" {
 		base = p
 	}
 	return filepath.Join(base, "amp")
@@ -44,7 +45,7 @@ func AmpRoot() string {
 }
 
 func ampDataHome() string {
-	if p := os.Getenv("XDG_DATA_HOME"); p != "" {
+	if p := ospaths.XDGDataHome(); p != "" {
 		return filepath.Join(p, "amp")
 	}
 	return filepath.Join(Home(), ".local", "share", "amp")

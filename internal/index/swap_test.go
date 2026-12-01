@@ -2,6 +2,7 @@ package index
 
 import (
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -793,5 +794,92 @@ func TestALeftoverParkingSpotCostsNothing(t *testing.T) {
 	}
 	if took := time.Since(start); took > swapWindowWait {
 		t.Errorf("a missing file cost %v beside a leftover .old directory", took)
+	}
+}
+
+func TestReadersWaitOutWindowsSharingViolation(t *testing.T) {
+	onWindows(t)
+	dir := t.TempDir()
+	idx := filepath.Join(dir, "index.db")
+	buckets := filepath.Join(idx, "buckets")
+	if err := os.MkdirAll(buckets, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	filePath := filepath.Join(idx, "manifest.gob")
+	if err := os.WriteFile(filePath, []byte("ok"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	origOpen := openRawIndexFile
+	origStat := statRawIndexFile
+	origReadDir := readRawIndexDir
+	origWait := waitOutSwapWindow
+	t.Cleanup(func() {
+		openRawIndexFile = origOpen
+		statRawIndexFile = origStat
+		readRawIndexDir = origReadDir
+		waitOutSwapWindow = origWait
+	})
+
+	waits := 0
+	waitOutSwapWindow = func() { waits++ }
+
+	openCalls := 0
+	openRawIndexFile = func(p string) (*os.File, error) {
+		openCalls++
+		if openCalls <= 2 {
+			return nil, syscall.Errno(32)
+		}
+		return origOpen(p)
+	}
+	f, err := openIndexFile(filePath)
+	if err != nil {
+		t.Fatalf("openIndexFile after sharing violation = %v", err)
+	}
+	_ = f.Close()
+	if waits == 0 {
+		t.Fatal("openIndexFile did not wait out ERROR_SHARING_VIOLATION")
+	}
+
+	statCalls := 0
+	statRawIndexFile = func(p string) (os.FileInfo, error) {
+		statCalls++
+		if statCalls <= 2 {
+			return nil, syscall.Errno(32)
+		}
+		return origStat(p)
+	}
+	if _, sErr := statIndexFile(filePath); sErr != nil {
+		t.Fatalf("statIndexFile after sharing violation = %v", sErr)
+	}
+
+	dirCalls := 0
+	readRawIndexDir = func(p string) ([]os.DirEntry, error) {
+		dirCalls++
+		if dirCalls <= 2 {
+			return nil, syscall.Errno(32)
+		}
+		return origReadDir(p)
+	}
+	if _, dErr := readIndexDir(buckets); dErr != nil {
+		t.Fatalf("readIndexDir after sharing violation = %v", dErr)
+	}
+
+	// If a sharing violation transitions to ErrNotExist with no swap in flight,
+	// return the updated ErrNotExist instead of spinning or returning stale Errno(32).
+	waits = 0
+	missCalls := 0
+	openRawIndexFile = func(string) (*os.File, error) {
+		missCalls++
+		if missCalls == 1 {
+			return nil, syscall.Errno(32)
+		}
+		return nil, fs.ErrNotExist
+	}
+	if _, mErr := openIndexFile(filePath); !errors.Is(mErr, fs.ErrNotExist) {
+		t.Fatalf("transition error = %v, want fs.ErrNotExist", mErr)
+	}
+	if waits != 0 {
+		t.Fatalf("waited %d times after ErrNotExist with no swap in flight", waits)
 	}
 }

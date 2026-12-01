@@ -449,7 +449,7 @@ func entrySwitchedOffFor(client string, entry map[string]any) bool {
 }
 
 // dropNotePart removes one "; "-joined part from an install note.
-func dropNotePart(note, part string) string { //nolint:unparam // the part to drop is the caller's to name
+func dropNotePart(note, part string) string {
 	var keep []string
 	for p := range strings.SplitSeq(note, "; ") {
 		if p != part {
@@ -530,7 +530,7 @@ func mcpCommandArgs(exe string) (string, []string) {
 // (~/.cursor/mcp.json). Gemini CLI and Antigravity use the identical
 // mcpServers shape in their own files.
 func installCursor(exe string, uninstall bool) (installResult, error) {
-	res, err := installMCPJSON(filepath.Join(sources.CursorCLIHome(), "mcp.json"), exe, uninstall)
+	res, err := wireRegisteredJSONMCP("cursor", exe, uninstall)
 	if !entrySwitchHonored("cursor") {
 		res.Note = dropNotePart(res.Note, switchedOffNote)
 	}
@@ -549,10 +549,7 @@ func copilotMCPConfigPath() string {
 // differs from the common mcpServers shape: entries carry a type and an
 // enabled-tools list.
 func installCopilotMCP(exe string, uninstall bool) (installResult, error) {
-	command, args := mcpCommandArgs(exe)
-	return runJSONMCPSpec(copilotMCPConfigPath(), "mcpServers",
-		map[string]any{"type": "local", "command": command, "args": args, "tools": []string{"*"}},
-		uninstall, false)
+	return wireRegisteredJSONMCP("copilot", exe, uninstall)
 }
 
 // installOpenClawMCP wires deja into openclaw.json — OpenClaw keeps MCP
@@ -986,99 +983,16 @@ func noAgentConfigHere(uninstall bool) {
 // test that holds it to the target list can ask for a path instead of
 // repeating the platform switches (#3192).
 func existingTargetChecks() map[string]string {
-	return map[string]string{
-		"claude-code": sources.ClaudeConfigDir(),
-		"codex":       sources.CodexHome(),
-		"opencode":    filepath.Join(opencodeConfigHome(), "opencode"),
-		"cursor":      sources.CursorCLIHome(),
-		"gemini":      filepath.Join(sources.GeminiHome(), "settings.json"),
-		"antigravity": antigravityConfigHome(),
-		"copilot":     sources.CopilotHome(),
-		"grok":        sources.GrokRoot(),
-		"qwen":        sources.QwenConfigDir(),
-		"gigacode":    sources.GigaCodeConfigDir(),
-		"kimi":        sources.KimiConfigDir(),
-		"cline":       sources.ClineConfigDir(),
-		"hermes":      sources.HermesHome(),
-		"pi":          sources.PiConfigDir(),
-		"omp":         sources.OmpConfigDir(),
-		"deepseek":    sources.DSHHome(),
-		"openclaw":    sources.OpenClawStateDir(),
-		// aider keeps no config directory: its history file is what says it
-		// has been used here. The binary alone would match every machine that
-		// merely has it on PATH.
-		"aider": filepath.Join(homeDir(), ".aider.chat.history.md"),
-		// The session store, not the config directory: deja creates the
-		// latter itself, which would make every machine look like a Goose
-		// machine after one install.
-		"goose": sources.GooseRoot(),
-		"roo":   rooFirstRoot(),
-		// Kilo Code is keyed on its own globalStorage rather than on the
-		// editor's: a VS Code install without the extension is not a Kilo
-		// machine, and --auto must not write settings for one.
-		"kilocode": kilocodeFirstRoot(),
-		"mimo":     sources.MimoDB(),
-		"omnigent": sources.OmnigentDB(),
-		"orca":     sources.OrcaDB(),
-		// Cherry Studio keeps its servers in its own database, so --auto only
-		// writes the import file where the app itself has a store.
-		"cherrystudio": cherryStudioFirstRoot(),
-		"kiro":         sources.KiroRoot(),
-		"senpi":        sources.SenpiRoot(),
-		"kimchi":       sources.KimchiRoot(),
-		"codewhale":    sources.CodeWhaleRoot(), // its sessions; deja creates mcp.json
-		"junie":        sources.JunieRoot(),     // its sessions; deja creates config.json and mcp/
-		"jetbrains":    sources.JetBrainsRoot(), // the IDEs' config; deja writes ~/.ai/mcp
-		"windsurf":     filepath.Join(sources.WindsurfRoot(), "cascade"),
-		"gjc":          sources.GjcRoot(),
-		"zcode":        sources.ZCodeRoot(),
-		"commandcode":  commandCodeFirstRoot(),
-		"clawcode":     sources.ClawCodeRoot(),
-		"ante":         sources.AnteRoot(),
-		"codebuddy":    sources.CodeBuddyRoot(), // its session store; deja creates the config dir
-		"workbuddy":    filepath.Join(sources.WorkBuddyConfigDir(), "projects"),
-		"trae":         filepath.Join(sources.TraeRoot(), "sessions"), // the same: deja creates traecli.toml
-		"muse":         sources.MuseRoot(),                            // the same: deja creates ~/.config/muse
-		// The session store, not the config: deja creates mcp.json and the
-		// plugin package itself, so keying on the config would make every
-		// machine a MiniMax Code machine after one install.
-		"mcode": sources.McodeRoot(),
-		// The IDE's own globalStorage, not User/: deja writes User/mcp.json.
-		"trae-ide": filepath.Join(traeIDEUserDir(), "globalStorage"),
-		// Reasonix's own config.toml, which it writes on first run. deja
-		// writes beside it — plugins/ and plugin-packages.json — and never
-		// into it, so keying on the home itself would make every machine a
-		// Reasonix machine after one install.
-		"reasonix": filepath.Join(sources.ReasonixHome(), "config.toml"),
-		// These six have install targets and were in the matrix with nothing
-		// looking for them, so `--auto` wired the other nineteen and said
-		// nothing about Amp, prime-agent, Crush, Continue, Zed or VS Code on a
-		// machine that had them (#3192). Each is keyed on something the harness
-		// writes for itself, for the reason goose's entry gives.
-		//
-		// Amp's thread store rather than its settings file: deja writes into
-		// the settings file.
-		"amp": sources.AmpRoot(),
-		// prime-agent's sessions directory, and it honours the harness's own
-		// relocation variables, so a moved store is still found.
-		"prime": sources.PrimeRoot(),
-		// Crush's project registry, in its data home. Its config directory is
-		// where deja writes crush.json, so keying on that would make every
-		// machine a Crush machine after one install.
-		"crush": filepath.Join(sources.CrushDataHome(), "projects.json"),
-		// Continue's session directory. The folder above it holds the config
-		// deja writes, and Continue creates the sessions directory on its
-		// first conversation — so a Continue that has been installed and never
-		// used is not detected, which is the same bar the aider entry sets.
-		"continue": filepath.Join(sources.ContinueRoot(), "sessions"),
-		// Zed's data directory, not the config file deja edits.
-		"zed": sources.ZedRoot(),
-		// The CLI's own versions live under config/devin/cli — a directory
-		// `devin` creates and deja only reads beside, so a machine that merely
-		// installed deja does not look like a Devin machine.
-		"devin": filepath.Join(devinConfigDir(), "cli"),
-		// VS Code's own User folder, which the editor creates on first run;
-		// deja only ever writes inside it.
-		"vscode": vsCodeFirstRoot(),
+	descs := harnessRegistry().Descriptors()
+	checks := make(map[string]string, len(descs))
+	for _, d := range descs {
+		if d.AppSentinels == nil {
+			continue
+		}
+		sentinels := d.AppSentinels()
+		if len(sentinels) > 0 {
+			checks[d.Name] = sentinels[0]
+		}
 	}
+	return checks
 }

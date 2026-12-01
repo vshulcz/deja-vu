@@ -15,9 +15,9 @@ import (
 	"sort"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/vshulcz/deja-vu/internal/atomicfile"
+	"github.com/vshulcz/deja-vu/internal/utf8cut"
 	"github.com/vshulcz/deja-vu/internal/vault"
 )
 
@@ -189,9 +189,7 @@ func RecordServedFrom(indexDir, kind, digest string, sessions int, raw int64, id
 // none, so nothing an agent pulled itself could be paired with what it did
 // next — the half of the evidence that says whether a recall was any use.
 func RecordServedFromInto(indexDir, kind, digest, into string, sessions int, raw int64, ids, projects []string, policyName string) {
-	at := time.Now().UTC()
-	recordFullAtHash(indexDir, kind, len(digest), sessions, sessions == 0, raw, ids, into, digestHash(indexDir, digest), at, false)
-	snapshotWriteIntoAt(indexDir, kind, digest, into, sessions, policyName, nil, projects, at)
+	RecordServedQueryFromInto(indexDir, kind, "", digest, into, sessions, raw, ids, projects, policyName)
 }
 
 // RecordDigestPolicySessions is RecordDigestPolicyInto plus the ids of the
@@ -282,19 +280,8 @@ func clipDigest(digest string) string {
 	if len(digest) <= snapshotDigestMax {
 		return digest
 	}
-	head := digest[:runeBoundaryAt(digest, snapshotDigestMax)]
+	head := utf8cut.Bytes(digest, snapshotDigestMax)
 	return head + fmt.Sprintf("\n… (clipped: the whole digest was %d bytes)", len(digest))
-}
-
-// runeBoundaryAt is n backed up to where a rune starts, so a cut lands between
-// characters rather than inside one. A half rune is not an error — the encoder
-// writes U+FFFD for it — but it is a mojibake tail on the last line of a digest
-// someone reads.
-func runeBoundaryAt(s string, n int) int {
-	for n > 0 && !utf8.RuneStart(s[n]) {
-		n--
-	}
-	return n
 }
 
 func snapshotWriteInto(indexDir, kind, digest, into string, sessions int, policyName string, terms []string) {

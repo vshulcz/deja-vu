@@ -13,7 +13,11 @@ import (
 	"github.com/vshulcz/deja-vu/internal/query"
 )
 
-func fuzzyPostings(dir string, terms, phrases []string) ([]posting, map[string][]string, error) {
+func fuzzyPostings(dir string, terms []string) ([]posting, map[string][]string, error) {
+	return fuzzyPostingsDead(dir, terms, nil, deadRecordsOf(dir))
+}
+
+func fuzzyPostingsDead(dir string, terms, phrases []string, dead []int64) ([]posting, map[string][]string, error) {
 	var idx *tokenIndex
 	if !hasFuzzyToken(terms, nil) {
 		// Every term is below the length floor. One of them may still be a
@@ -52,7 +56,7 @@ func fuzzyPostings(dir string, terms, phrases []string) ([]posting, map[string][
 		// when it is spelled correctly, because a near-neighbour of a rare
 		// word is usually the same thing said differently.
 		var matches []string
-		if exact, eerr := postingsFor(dir, "t"+term); eerr == nil && len(exact) >= commonTokenPostings {
+		if exact, eerr := postingsForDead(dir, "t"+term, dead); eerr == nil && len(exact) >= commonTokenPostings {
 			matches = []string{term}
 		} else {
 			matches = closeTokens(term, idx)
@@ -63,7 +67,7 @@ func fuzzyPostings(dir string, terms, phrases []string) ([]posting, map[string][
 		variants[term] = matches
 		perToken[i] = map[int64]posting{}
 		for _, variant := range matches {
-			posts, err := postingsFor(dir, "t"+variant)
+			posts, err := postingsForDead(dir, "t"+variant, dead)
 			if err != nil {
 				return nil, nil, err
 			}
@@ -80,7 +84,7 @@ func fuzzyPostings(dir string, terms, phrases []string) ([]posting, map[string][
 
 func fuzzySearch(dir string, m Manifest, o query.Options) (SearchResult, error) {
 	terms, phrases := query.QueryParts(o.Query)
-	posts, variants, err := fuzzyPostings(dir, terms, phrases)
+	posts, variants, err := fuzzyPostingsDead(dir, terms, phrases, m.DeadRecords)
 	if err != nil || len(posts) == 0 {
 		return SearchResult{}, err
 	}
@@ -146,14 +150,20 @@ type bucketDir struct {
 // A reader that listed the directory before the retirement then opens an
 // overlay that is gone. The manifest did not change, so the generation retry
 // above never sees it, and recall failed with ENOENT until the next query
-// (#6168). The whole read is tried once more from a fresh listing: an entry of
-// the old listing is not skipped, because a file still missing on the second
-// listing is a lost overlay, and that error is returned.
+// (#6168). Sequential retirements across distinct overlays are retried boundedly,
+// while the same path staying unopenable on two consecutive listings stops at
+// once as a lost overlay.
 func tokenCatalogDirs(dir string) (map[string]bool, []bucketDir, error) {
-	catalog, dirs, err := readTokenCatalogDirs(dir)
-	if errors.Is(err, fs.ErrNotExist) {
-		return readTokenCatalogDirs(dir)
+	const maxAttempts = 8
+	prevMissing := ""
+	for range maxAttempts {
+		catalog, dirs, missing, err := readTokenCatalogDirsMissing(dir)
+		if !errors.Is(err, fs.ErrNotExist) || missing == "" || missing == prevMissing {
+			return catalog, dirs, err
+		}
+		prevMissing = missing
 	}
+	catalog, dirs, _, err := readTokenCatalogDirsMissing(dir)
 	return catalog, dirs, err
 }
 
@@ -161,13 +171,13 @@ func tokenCatalogDirs(dir string) (map[string]bool, []bucketDir, error) {
 // directory and the open of its entries: where an append's cleanup lands.
 var catalogListed func()
 
-func readTokenCatalogDirs(dir string) (map[string]bool, []bucketDir, error) {
-	entries, err := os.ReadDir(filepath.Join(dir, "buckets"))
+func readTokenCatalogDirsMissing(dir string) (map[string]bool, []bucketDir, string, error) {
+	entries, err := readIndexDir(filepath.Join(dir, "buckets"))
 	if err != nil {
 		if os.IsNotExist(err) {
-			return map[string]bool{}, nil, nil
+			return map[string]bool{}, nil, "", nil
 		}
-		return nil, nil, err
+		return nil, nil, "", err
 	}
 	if catalogListed != nil {
 		catalogListed()
@@ -182,12 +192,12 @@ func readTokenCatalogDirs(dir string) (map[string]bool, []bucketDir, error) {
 		path := filepath.Join(dir, "buckets", de.Name())
 		header, f, err := openBucketDir(path)
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, path, err
 		}
 		fi, serr := f.Stat()
 		_ = f.Close()
 		if serr != nil {
-			return nil, nil, serr
+			return nil, nil, path, serr
 		}
 		tokens += len(header)
 		dirs = append(dirs, bucketDir{path: path, stat: fi, entries: header})
@@ -201,7 +211,7 @@ func readTokenCatalogDirs(dir string) (map[string]bool, []bucketDir, error) {
 			catalog[strings.TrimPrefix(entry.tok, "t")] = true
 		}
 	}
-	return catalog, dirs, nil
+	return catalog, dirs, "", nil
 }
 
 func closeTokens(query string, idx *tokenIndex) []string {

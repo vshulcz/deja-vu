@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/vshulcz/deja-vu/internal/model"
+	"github.com/vshulcz/deja-vu/internal/ospaths"
 )
 
 // GooseDataDir is where goose keeps its data on this platform: the first of
@@ -48,7 +49,7 @@ func GooseDataDirs() []string {
 		return []string{filepath.Join(root, "data")}
 	}
 	xdg := filepath.Join(Home(), ".local", "share")
-	if v := os.Getenv("XDG_DATA_HOME"); filepath.IsAbs(v) {
+	if v := ospaths.XDGDataHome(); v != "" {
 		xdg = v
 	}
 	var out []string
