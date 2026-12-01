@@ -366,8 +366,8 @@ func runHookPromptWithStdin(t *testing.T, payload []byte) error {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := w.Write(payload); err != nil {
-		t.Fatal(err)
+	if _, writeErr := w.Write(payload); writeErr != nil {
+		t.Fatal(writeErr)
 	}
 	_ = w.Close()
 	oldStdin := os.Stdin
