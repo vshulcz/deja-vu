@@ -158,6 +158,7 @@ func serveMCPUnixSocketUntil(dir, rawPath string, contextOnly bool, stop <-chan 
 			return false
 		}
 		liveConns[c] = struct{}{}
+		wg.Add(1)
 		return true
 	}
 	untrackConn := func(c net.Conn) {
@@ -181,12 +182,16 @@ func serveMCPUnixSocketUntil(dir, rawPath string, contextOnly bool, stop <-chan 
 	}
 
 	httpErrCh := make(chan error, 1)
+	httpDone := make(chan struct{})
 	go func() {
+		defer close(httpDone)
 		httpErrCh <- httpSrv.Serve(httpLn)
 	}()
 
 	acceptErrCh := make(chan error, 1)
+	acceptDone := make(chan struct{})
 	go func() {
+		defer close(acceptDone)
 		for {
 			conn, aerr := ln.Accept()
 			if aerr != nil {
@@ -197,7 +202,6 @@ func serveMCPUnixSocketUntil(dir, rawPath string, contextOnly bool, stop <-chan 
 				_ = conn.Close()
 				return
 			}
-			wg.Add(1)
 			go func(c net.Conn) {
 				defer wg.Done()
 				defer untrackConn(c)
@@ -207,10 +211,13 @@ func serveMCPUnixSocketUntil(dir, rawPath string, contextOnly bool, stop <-chan 
 	}()
 
 	shutdown := func() {
+		_ = ln.Close()
 		shutCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		_ = httpSrv.Shutdown(shutCtx)
 		closeAll()
+		<-acceptDone
+		<-httpDone
 		wg.Wait()
 	}
 
