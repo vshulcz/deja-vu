@@ -1520,6 +1520,233 @@ insert into session_message values('m4','s1','model-switched',4,1767409207000,17
 	return db
 }
 
+func opencodeV24Fixture(t *testing.T) string {
+	t.Helper()
+	if _, err := exec.LookPath("sqlite3"); err != nil {
+		t.Skip("sqlite3 not installed")
+	}
+	db := filepath.Join(t.TempDir(), "opencode24.db")
+	patch := `*** Begin Patch\n*** Update File: /w/app.go\n@@\n-func old() error {\n+func nw() error {\n*** End Patch`
+	script := `create table session_v2(id text primary key, project_id text, parent_id text, directory text, title text, time_created integer, time_updated integer);
+create table session_message(id text primary key, session_id text, type text, seq integer, time_created integer, time_updated integer, data text);
+create table session_part(message_id text not null, session_id text not null, ordinal integer not null, type text not null, call_id text, time_created integer not null, time_updated integer not null, data text not null, primary key(message_id, ordinal));
+insert into session_v2 values('s1','p1',null,'/w','retry flake in the payments suite',1767409200000,1767495600000);
+insert into session_message values('m1','s1','user',1,1767409200000,1767409200000,'{"metadata":{},"time":{"created":1767409200000},"text":"why does TestRetry flake"}');
+insert into session_message values('m2','s1','assistant',2,1767409201000,1767409201000,'{"time":{"created":1767409201000},"agent":"build","content":[],"finish":"stop"}');
+insert into session_part values('m2','s1',0,'text',null,1767409201100,1767409201100,'{"type":"text","text":"the timeout is too short"}');
+insert into session_part values('m2','s1',1,'reasoning',null,1767409201200,1767409201200,'{"type":"reasoning","text":"thinking about it"}');
+insert into session_part values('m2','s1',2,'tool','call_1',1767409202000,1767409202000,'{"type":"tool","id":"call_1","name":"bash","state":{"status":"completed","input":{"command":"go test ./pkg/ -run Retry"},"content":[{"type":"text","text":"--- FAIL: TestRetry"}],"metadata":{"exit":1}},"time":{"start":1767409202000}}');
+insert into session_part values('m2','s1',3,'tool','call_2',1767409203000,1767409203000,'{"type":"tool","id":"call_2","name":"bash","state":{"status":"completed","input":{"command":"ls -la"},"content":[],"metadata":{"exit":0}},"time":{"start":1767409203000}}');
+insert into session_part values('m2','s1',4,'tool','call_3',1767409204000,1767409204000,'{"type":"tool","id":"call_3","name":"read","state":{"status":"completed","input":{"filePath":"/w/retry.go"},"content":[{"type":"text","text":"package main // thousands of lines"}]},"time":{"start":1767409204000}}');
+insert into session_part values('m2','s1',5,'tool','call_4',1767409205000,1767409205000,'{"type":"tool","id":"call_4","name":"apply_patch","state":{"status":"completed","input":{"patchText":"` + patch + `"}},"time":{"start":1767409205000}}');
+insert into session_message values('m3','s1','synthetic',3,1767409206000,1767409206000,'{"time":{"created":1767409206000},"text":"Continue if you have next steps"}');
+insert into session_message values('m4','s1','model-switched',4,1767409207000,1767409207000,'{"time":{"created":1767409207000},"text":"switched to another model"}');`
+	if out, err := exec.CommandContext(t.Context(), "sqlite3", db, script).CombinedOutput(); err != nil {
+		t.Fatalf("sqlite setup: %v %s", err, out)
+	}
+	return db
+}
+
+func TestOpencodeReadsTheV24Schema(t *testing.T) {
+	db := opencodeV24Fixture(t)
+	ss, err := ParseOpencodeDB(db)
+	if err != nil {
+		t.Fatalf("a 2.4.x store must parse, not report the schema missing: %v", err)
+	}
+	if len(ss) != 1 {
+		t.Fatalf("got %d sessions, want the one the store holds", len(ss))
+	}
+	s := ss[0]
+	if s.Project != projectName("/w") || s.Path != "/w" {
+		t.Errorf("project = %q path = %q — session_v2.directory still names the project", s.Project, s.Path)
+	}
+	if s.Title != "retry flake in the payments suite" {
+		t.Errorf("title = %q", s.Title)
+	}
+	if s.Agent != "build" {
+		t.Errorf("agent = %q, want build", s.Agent)
+	}
+	var user, assistant, cmds, outs, files, edits []string
+	for _, m := range s.Messages {
+		switch m.Role {
+		case "user":
+			user = append(user, m.Text)
+		case "assistant":
+			assistant = append(assistant, m.Text)
+		case RoleCommand:
+			cmds = append(cmds, m.Text)
+		case RoleToolOutput:
+			outs = append(outs, m.Text)
+		case RoleFiles:
+			files = append(files, m.Text)
+		case RoleEdit:
+			edits = append(edits, m.Text)
+		}
+	}
+	if len(user) != 1 || user[0] != "why does TestRetry flake" {
+		t.Errorf("user turns = %v", user)
+	}
+	if len(assistant) != 1 || assistant[0] != "the timeout is too short" {
+		t.Errorf("assistant turns = %v", assistant)
+	}
+	if len(cmds) != 1 || !strings.HasPrefix(cmds[0], "$ go test ./pkg/ -run Retry") {
+		t.Fatalf("commands = %v — `ls` is not work worth recording", cmds)
+	}
+	if !strings.Contains(cmds[0], "→ exit 1") {
+		t.Errorf("a non-zero exit belongs on the command: %q", cmds[0])
+	}
+	if len(outs) != 1 || !strings.Contains(outs[0], "--- FAIL: TestRetry") {
+		t.Errorf("tool output = %v", outs)
+	}
+	for _, o := range outs {
+		if strings.Contains(o, "thousands of lines") {
+			t.Error("a file body is not command output, on either schema")
+		}
+	}
+	if len(files) != 1 || files[0] != "/w/retry.go" {
+		t.Errorf("files = %v", files)
+	}
+	if len(edits) != 1 || !strings.HasPrefix(edits[0], "/w/app.go\n") {
+		t.Errorf("edits = %v", edits)
+	}
+	for _, m := range s.Messages {
+		if strings.Contains(m.Text, "Continue if you have next steps") ||
+			strings.Contains(m.Text, "switched to another model") ||
+			strings.Contains(m.Text, "thinking about it") {
+			t.Errorf("%s: %q is not speech", m.Role, m.Text)
+		}
+	}
+	if s.Started.IsZero() || s.Updated.IsZero() {
+		t.Errorf("started = %v updated = %v — the epoch milliseconds still date the session", s.Started, s.Updated)
+	}
+}
+
+func TestOpencodeV24ReproductionIssue6222(t *testing.T) {
+	if _, err := exec.LookPath("sqlite3"); err != nil {
+		t.Skip("sqlite3 not installed")
+	}
+	db := filepath.Join(t.TempDir(), "issue6222.db")
+	script := `CREATE TABLE session_v2 (
+  id text PRIMARY KEY,
+  project_id text NOT NULL,
+  slug text NOT NULL,
+  directory text NOT NULL,
+  title text,
+  version text NOT NULL,
+  time_created integer NOT NULL,
+  time_updated integer NOT NULL
+);
+CREATE TABLE session_message (
+  id text PRIMARY KEY,
+  session_id text NOT NULL,
+  type text NOT NULL,
+  seq integer NOT NULL,
+  time_created integer NOT NULL,
+  time_updated integer NOT NULL,
+  data text NOT NULL
+);
+CREATE TABLE session_part (
+  message_id text NOT NULL,
+  session_id text NOT NULL,
+  ordinal integer NOT NULL,
+  type text NOT NULL,
+  call_id text,
+  time_created integer NOT NULL,
+  time_updated integer NOT NULL,
+  data text NOT NULL,
+  PRIMARY KEY(message_id, ordinal)
+);
+INSERT INTO session_v2 (id, project_id, slug, directory, title, version, time_created, time_updated)
+VALUES ('ses_000000000000000001', 'prj_000000000000000001', 'repro-session', 'C:/repro', 'repro', '2.4.2', 1795900000000, 1795900001000);
+INSERT INTO session_message (id, session_id, type, seq, time_created, time_updated, data) VALUES
+  ('msg_000000000000000001', 'ses_000000000000000001', 'user', 1, 1795900000000, 1795900000000,
+   '{"time":{"created":1795900000000},"text":"Please run the ZEBRAFIDGET lint check and report the result"}'),
+  ('msg_000000000000000002', 'ses_000000000000000001', 'assistant', 2, 1795900000010, 1795900000700,
+   '{"time":{"created":1795900000010,"completed":1795900000700},"agent":"build","content":[],"finish":"stop"}');
+INSERT INTO session_part (message_id, session_id, ordinal, type, time_created, time_updated, data) VALUES
+  ('msg_000000000000000002', 'ses_000000000000000001', 0, 'text', 1795900000100, 1795900000100,
+   '{"type":"text","text":"The lint check passed with no warnings (QUOKKAMARK)"}'),
+  ('msg_000000000000000002', 'ses_000000000000000001', 1, 'tool', 1795900000200, 1795900000700,
+   '{"type":"tool","id":"call_000000000000000001","name":"shell","executed":true,"state":{"status":"completed","input":{"command":"npm run lint --profile KOOKABURRA"},"content":[{"type":"text","text":"WOMBATBUFFER lint ok: 0 problems"}],"metadata":{}},"time":{"start":1795900000200,"end":1795900000700}}');
+`
+	if out, err := exec.CommandContext(t.Context(), "sqlite3", db, script).CombinedOutput(); err != nil {
+		t.Fatalf("sqlite setup: %v %s", err, out)
+	}
+	ss, err := ParseOpencodeDB(db)
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	if len(ss) != 1 {
+		t.Fatalf("got %d sessions, want 1", len(ss))
+	}
+	s := ss[0]
+	if s.Agent != "build" {
+		t.Errorf("agent = %q, want build", s.Agent)
+	}
+	texts := make([]string, 0, len(s.Messages))
+	for _, m := range s.Messages {
+		texts = append(texts, m.Text)
+	}
+	hasSub := func(substr string) bool {
+		for _, tx := range texts {
+			if strings.Contains(tx, substr) {
+				return true
+			}
+		}
+		return false
+	}
+	if !hasSub("QUOKKAMARK") {
+		t.Errorf("assistant reply with QUOKKAMARK not found in %v", texts)
+	}
+	if !hasSub("KOOKABURRA") {
+		t.Errorf("command with KOOKABURRA not found in %v", texts)
+	}
+	if !hasSub("WOMBATBUFFER") {
+		t.Errorf("tool output with WOMBATBUFFER not found in %v", texts)
+	}
+}
+
+func TestOpencodeV24SinceReadsNewTurnInSessionPart(t *testing.T) {
+	if _, err := exec.LookPath("sqlite3"); err != nil {
+		t.Skip("sqlite3 not installed")
+	}
+	db := opencodeV24Fixture(t)
+	// In opencodeV24Fixture, session_v2.time_updated is 1767495600000.
+	// Advance t0 past session_v2.time_updated by more than opencodeSinceSlack (5s).
+	t0 := time.UnixMilli(1767495600000 + 15000)
+	ss, err := ParseOpencodeDBSince(db, t0)
+	if err != nil {
+		t.Fatalf("since: %v", err)
+	}
+	if len(ss) != 0 {
+		t.Fatalf("expected 0 sessions before new part, got %d", len(ss))
+	}
+
+	tNew := t0.Add(20 * time.Second).UnixMilli()
+	patch := `insert into session_part values('m2','s1',6,'text',null,` + fmt.Sprintf("%d,%d", tNew, tNew) + `,'{"type":"text","text":"new part after watermark"}');`
+	if out, cmdErr := exec.CommandContext(t.Context(), "sqlite3", db, patch).CombinedOutput(); cmdErr != nil {
+		t.Fatalf("sqlite insert: %v %s", cmdErr, out)
+	}
+
+	ss, err = ParseOpencodeDBSince(db, t0)
+	if err != nil {
+		t.Fatalf("since after part insert: %v", err)
+	}
+	if len(ss) != 1 || ss[0].ID != "s1" {
+		t.Fatalf("expected 1 session, got %v", ss)
+	}
+	found := false
+	for _, m := range ss[0].Messages {
+		if strings.Contains(m.Text, "new part after watermark") {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatalf("expected new part text in session messages, got: %+v", ss[0].Messages)
+	}
+}
+
 func TestOpencodeReadsTheV2Schema(t *testing.T) {
 	db := opencodeV2Fixture(t)
 	ss, err := ParseOpencodeDB(db)
