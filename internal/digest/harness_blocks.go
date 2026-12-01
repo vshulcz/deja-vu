@@ -132,6 +132,9 @@ func unwrapUserQuery(text string) string {
 // but a surface that prints the turn back must not lose words to a tag
 // somebody typed themselves.
 func StripClosedHarnessBlocks(text string) string {
+	if rest, ok := StripAgentsBlock(strings.TrimSpace(text)); ok {
+		text = rest
+	}
 	if !strings.Contains(text, "<") {
 		return strings.TrimSpace(text)
 	}
@@ -184,6 +187,9 @@ func BeforeHarnessBlock(text string) string {
 // envelope's field names as the identifying terms (#3156) — and once the block
 // was gone, about the host's own paragraph above it.
 func StripHarnessBlocks(prompt string) string {
+	if rest, ok := StripAgentsBlock(strings.TrimSpace(prompt)); ok {
+		prompt = rest
+	}
 	prompt = stripForkBoilerplate(prompt)
 	if strings.Contains(prompt, checkpointOpen) {
 		prompt = checkpointTurn(prompt)
@@ -308,4 +314,61 @@ func stripHookStatusLines(text string) string {
 		kept = append(kept, l)
 	}
 	return strings.Join(kept, "\n")
+}
+
+const (
+	agentsHeading = "# AGENTS.md instructions"
+	agentsOpen    = "<INSTRUCTIONS>"
+	agentsClose   = "</INSTRUCTIONS>"
+)
+
+// StripAgentsBlock removes Codex's AGENTS.md preamble, which is a heading
+// ("# AGENTS.md instructions" or "# AGENTS.md instructions for <dir>")
+// followed immediately by the <INSTRUCTIONS>...</INSTRUCTIONS> block.
+func StripAgentsBlock(trimmed string) (string, bool) {
+	if !strings.HasPrefix(trimmed, agentsHeading) {
+		return "", false
+	}
+	rest := trimmed[len(agentsHeading):]
+	if strings.HasPrefix(rest, " for ") {
+		nl := strings.IndexByte(rest, '\n')
+		if nl < 0 || strings.TrimSpace(rest[len(" for "):nl]) == "" {
+			return "", false
+		}
+		rest = rest[nl:]
+	}
+	rest = strings.TrimSpace(rest)
+	if !strings.HasPrefix(rest, agentsOpen) {
+		return "", false
+	}
+	end, ok := CloserAfter(rest, agentsOpen, agentsClose)
+	if !ok {
+		return "", false
+	}
+	return rest[end:], true
+}
+
+// CloserAfter returns the offset just past the closer that matches the opener
+// at the head of text, counting nested copies of the same tag.
+func CloserAfter(text, open, closeTag string) (int, bool) {
+	depth := 1
+	i := len(open)
+	for i < len(text) {
+		nextClose := strings.Index(text[i:], closeTag)
+		if nextClose < 0 {
+			return 0, false
+		}
+		nextOpen := strings.Index(text[i:], open)
+		if nextOpen >= 0 && nextOpen < nextClose {
+			depth++
+			i += nextOpen + len(open)
+			continue
+		}
+		depth--
+		i += nextClose + len(closeTag)
+		if depth == 0 {
+			return i, true
+		}
+	}
+	return 0, false
 }
