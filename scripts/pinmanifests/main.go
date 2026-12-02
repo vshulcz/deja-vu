@@ -16,6 +16,7 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -26,6 +27,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -82,6 +84,7 @@ const (
 	// two have to be the release's.
 	specKitExtension = "extensions/spec-kit/extension.yml"
 	vscodeExtension  = "extensions/vscode/package.json"
+	siteIndex        = "docs/index.html"
 	releaseAPI       = "https://api.github.com/repos/vshulcz/deja-vu/releases/latest"
 	assetBase        = "https://github.com/vshulcz/deja-vu/releases/download"
 )
@@ -188,6 +191,7 @@ func targets() map[string]func(pins) ([]byte, error) {
 		mcpbRegistryServer:    renderMCPBRegistryServer(mcpbRegistryServer),
 		specKitExtension:      renderYAMLExtensionVersion(specKitExtension),
 		vscodeExtension:       renderPluginVersion(vscodeExtension),
+		siteIndex:             renderSiteIndex(siteIndex),
 	}
 	// The harness packages depend on the deja binary package. The pin is a
 	// caret on a 0.x version, which npm reads as "this minor and no further",
@@ -377,6 +381,24 @@ func renderMCPBRegistryServer(path string) func(pins) ([]byte, error) {
 	}
 }
 
+func renderSiteIndex(path string) func(pins) ([]byte, error) {
+	return func(p pins) ([]byte, error) {
+		b, err := os.ReadFile(path)
+		if err != nil {
+			return nil, err
+		}
+		if n := len(siteSoftwareVersion.FindAllIndex(b, -1)); n != 1 {
+			return nil, fmt.Errorf("%s has %d softwareVersion fields, want 1", path, n)
+		}
+		if n := len(siteDemoVersion.FindAllIndex(b, -1)); n != 1 {
+			return nil, fmt.Errorf("%s has %d demo version elements, want 1", path, n)
+		}
+		b = siteSoftwareVersion.ReplaceAll(b, []byte(`"softwareVersion": "`+p.version+`"`))
+		b = siteDemoVersion.ReplaceAll(b, []byte(`${1}`+p.version+`${2}`))
+		return b, nil
+	}
+}
+
 var (
 	versionLine = regexp.MustCompile(`(?m)^PackageVersion: .*$`)
 	// (?m) matches tag references both mid-URL and at end-of-line (e.g. ReleaseNotesUrl).
@@ -388,6 +410,9 @@ var (
 	// `version:` under requires, which sits deeper.
 	yamlExtensionVersion = regexp.MustCompile(`(?m)^(  version:[ \t]*)"[^"\n]*"`)
 	amdSha               = regexp.MustCompile(`(?m)^(\s*InstallerSha256: )[0-9A-Fa-f]{64}(\s*)$`)
+	siteSoftwareVersion  = regexp.MustCompile(`"softwareVersion":\s*"\d+\.\d+\.\d+"`)
+	siteDemoVersion      = regexp.MustCompile(`(<p class="none">deja )\d+\.\d+\.\d+(</p>)`)
+	changelogTopVersion  = regexp.MustCompile(`(?m)^## \[(\d+\.\d+\.\d+)\]`)
 )
 
 func edit(path string, p pins) ([]byte, error) {
@@ -438,8 +463,13 @@ func runCheck(root string) error {
 	if err != nil {
 		return err
 	}
+	sitePins := siteTargetPins(root, p)
 	for path, render := range targets() {
-		want, err := render(p)
+		tp := p
+		if path == siteIndex {
+			tp = sitePins
+		}
+		want, err := render(tp)
 		if err != nil {
 			return err
 		}
@@ -448,10 +478,64 @@ func runCheck(root string) error {
 			return err
 		}
 		if !bytes.Equal(got, want) {
-			return fmt.Errorf("%s is not pinned to %s — run: go run ./scripts/pinmanifests -version %s -checksums <checksums.txt>", path, version, version)
+			return fmt.Errorf("%s is not pinned to %s — run: go run ./scripts/pinmanifests -version %s -checksums <checksums.txt>", path, tp.version, tp.version)
 		}
 	}
 	return nil
+}
+
+// siteTargetPins lets a release-prep PR advance docs/index.html alongside its
+// CHANGELOG section before the tag exists, while catching stale site pins when
+// CHANGELOG.md is edited or after the release ships.
+func siteTargetPins(root string, p pins) pins {
+	if cv := topChangelogVersion(filepath.Join(root, "CHANGELOG.md")); cv != "" && compareSemver(cv, p.version) > 0 {
+		p.version = cv
+	}
+	return p
+}
+
+func topChangelogVersion(path string) string {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return ""
+	}
+	m := changelogTopVersion.FindSubmatch(b)
+	if len(m) < 2 {
+		return ""
+	}
+	return string(m[1])
+}
+
+func compareSemver(a, b string) int {
+	pa, okA := parseSemverTuple(a)
+	pb, okB := parseSemverTuple(b)
+	if !okA || !okB {
+		return 0
+	}
+	for i := range 3 {
+		if c := cmp.Compare(pa[i], pb[i]); c != 0 {
+			return c
+		}
+	}
+	return 0
+}
+
+func parseSemverTuple(v string) ([3]int, bool) {
+	var out [3]int
+	core := strings.TrimPrefix(strings.TrimSpace(v), "v")
+	core, _, _ = strings.Cut(core, "-")
+	parts := strings.Split(core, ".")
+	if len(parts) != 3 {
+		return out, false
+	}
+	for i, part := range parts {
+		n, err := strconv.Atoi(part)
+		if err != nil || n < 0 {
+			return out, false
+		}
+		out[i] = n
+	}
+	return out, true
 }
 
 func latestRelease() (string, error) {
@@ -471,24 +555,45 @@ func latestRelease() (string, error) {
 	return strings.TrimPrefix(r.TagName, "v"), nil
 }
 
+var retryBackoffs = []time.Duration{500 * time.Millisecond, 1500 * time.Millisecond}
+
 func fetch(url string) ([]byte, error) {
 	client := &http.Client{Timeout: 30 * time.Second}
+	var lastErr error
+	for attempt := range len(retryBackoffs) + 1 {
+		if attempt > 0 {
+			time.Sleep(retryBackoffs[attempt-1])
+		}
+		status, body, err := fetchOnce(client, url)
+		if err == nil {
+			return body, nil
+		}
+		lastErr = err
+		if status != 0 && status != http.StatusTooManyRequests && status < http.StatusInternalServerError {
+			return nil, err
+		}
+	}
+	return nil, lastErr
+}
+
+func fetchOnce(client *http.Client, url string) (int, []byte, error) {
 	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, url, nil)
 	if err != nil {
-		return nil, err
+		return 0, nil, err
 	}
 	if token := os.Getenv("GITHUB_TOKEN"); token != "" && strings.HasPrefix(url, "https://api.github.com") {
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return nil, err
+		return 0, nil, err
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("GET %s: %s", url, resp.Status)
+		return resp.StatusCode, nil, fmt.Errorf("GET %s: %s", url, resp.Status)
 	}
-	return io.ReadAll(resp.Body)
+	body, err := io.ReadAll(resp.Body)
+	return resp.StatusCode, body, err
 }
 
 func fail(err error) {

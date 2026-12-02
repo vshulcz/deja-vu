@@ -14,8 +14,10 @@ package main
 
 import (
 	"bufio"
+	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"regexp"
 	"strings"
@@ -24,35 +26,51 @@ import (
 const changelogPath = "CHANGELOG.md"
 
 func main() {
-	check := flag.Bool("check", false, "verify every version heading has a body")
-	path := flag.String("changelog", changelogPath, "path to CHANGELOG.md")
-	flag.Parse()
-
-	body, err := os.ReadFile(*path)
-	if err != nil {
+	if err := run(os.Args[1:], os.Stdout); err != nil {
 		fmt.Fprintf(os.Stderr, "relnotes: %v\n", err)
 		os.Exit(1)
 	}
-
-	if *check {
-		if err := checkSections(string(body)); err != nil {
-			fmt.Fprintf(os.Stderr, "relnotes: %v\n", err)
-			os.Exit(1)
-		}
-		return
-	}
-
-	if flag.NArg() != 1 {
-		fmt.Fprintln(os.Stderr, "usage: relnotes <version>")
-		os.Exit(2)
-	}
-	// A missing section is not an error: a release can be cut before the
-	// changelog entry lands, and a release page with only the generated list is
-	// worse than a failed release.
-	fmt.Print(Section(string(body), flag.Arg(0)))
 }
 
-var versionHeading = regexp.MustCompile(`^## \[([^\]]+)\]`)
+func run(args []string, stdout io.Writer) error {
+	fs := flag.NewFlagSet("relnotes", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	check := fs.Bool("check", false, "verify every version heading has a body")
+	require := fs.String("require", "", "verify and print a required version section")
+	path := fs.String("changelog", changelogPath, "path to CHANGELOG.md")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+
+	body, err := os.ReadFile(*path)
+	if err != nil {
+		return err
+	}
+
+	if *check {
+		return checkSections(string(body))
+	}
+
+	if *require != "" {
+		var s string
+		s, err = requireSection(string(body), *require)
+		if err != nil {
+			return err
+		}
+		_, err = fmt.Fprint(stdout, s)
+		return err
+	}
+
+	if fs.NArg() != 1 {
+		return errors.New("usage: relnotes <version>")
+	}
+	// A missing section is not an error without -require: callers without the
+	// flag accept empty output when no entry exists yet.
+	_, err = fmt.Fprint(stdout, Section(string(body), fs.Arg(0)))
+	return err
+}
+
+var versionHeading = regexp.MustCompile(`(?m)^## \[([^\]]+)\]`)
 
 // Section returns the body under `## [version]`, without the heading, trimmed.
 func Section(changelog, version string) string {
@@ -77,10 +95,11 @@ func Section(changelog, version string) string {
 	return strings.TrimSpace(strings.Join(out, "\n"))
 }
 
-// checkSections reports a version heading with nothing under it. An empty
-// section reads on the release page as a release that did nothing.
+// checkSections reports a version heading with no body or no footer compare
+// link. An empty section reads on the release page as a release that did
+// nothing, and a missing footer link turns the heading into unlinked text.
 func checkSections(changelog string) error {
-	var empty []string
+	var empty, missingLinks []string
 	for _, m := range versionHeading.FindAllStringSubmatch(changelog, -1) {
 		v := m[1]
 		if strings.EqualFold(v, "Unreleased") {
@@ -89,9 +108,36 @@ func checkSections(changelog string) error {
 		if Section(changelog, v) == "" {
 			empty = append(empty, v)
 		}
+		if !hasFooterLink(changelog, v) {
+			missingLinks = append(missingLinks, v)
+		}
+	}
+	if len(empty) > 0 && len(missingLinks) > 0 {
+		return fmt.Errorf("changelog sections with no body: %s; missing compare links: %s",
+			strings.Join(empty, ", "), strings.Join(missingLinks, ", "))
 	}
 	if len(empty) > 0 {
 		return fmt.Errorf("changelog sections with no body: %s", strings.Join(empty, ", "))
 	}
+	if len(missingLinks) > 0 {
+		return fmt.Errorf("changelog sections missing compare links: %s", strings.Join(missingLinks, ", "))
+	}
 	return nil
+}
+
+func hasFooterLink(changelog, version string) bool {
+	re := regexp.MustCompile(`(?m)^\[` + regexp.QuoteMeta(version) + `\]:\s+https://github\.com/vshulcz/deja-vu/(?:compare/|releases/tag/)\S+\s*$`)
+	return re.MatchString(changelog)
+}
+
+func requireSection(changelog, version string) (string, error) {
+	if err := checkSections(changelog); err != nil {
+		return "", err
+	}
+	v := strings.TrimPrefix(version, "v")
+	s := Section(changelog, v)
+	if s == "" {
+		return "", fmt.Errorf("CHANGELOG.md has no non-empty section for %s", v)
+	}
+	return s, nil
 }

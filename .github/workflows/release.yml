@@ -39,21 +39,22 @@ jobs:
           go-version: '1.26.x'
           cache: false
 
+      # The release page opens with the changelog section for this version, so
+      # a reader arriving from Homebrew or npm learns what the release is
+      # before being told how to install it. Fail early if the section is empty
+      # or missing compare links before installing release tools.
+      - name: Read this version's changelog section
+        run: |
+          notes=$(go run ./scripts/relnotes -require "${GITHUB_REF_NAME#v}")
+          {
+            echo 'RELEASE_LEDE<<RELEASE_LEDE_EOF'
+            printf '%s\n\n' "$notes"
+            echo 'RELEASE_LEDE_EOF'
+          } >> "$GITHUB_ENV"
+
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
 
       - uses: anchore/sbom-action/download-syft@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
-
-      # The release page opens with the changelog section for this version, so
-      # a reader arriving from Homebrew or npm learns what the release is
-      # before being told how to install it.
-      - name: Read this version's changelog section
-        run: |
-          {
-            echo 'RELEASE_LEDE<<RELEASE_LEDE_EOF'
-            go run ./scripts/relnotes "${GITHUB_REF_NAME#v}"
-            echo
-            echo RELEASE_LEDE_EOF
-          } >> "$GITHUB_ENV"
 
       - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7
         with:
