@@ -76,6 +76,7 @@ func RecentMatchingCounted(dir string, n int, o query.Options) ([]model.Session,
 	if err != nil {
 		return nil, 0, err
 	}
+	m = withoutTombstonedSessions(dir, m)
 	out := make([]model.Session, 0, len(m.Sessions))
 	for _, meta := range m.Sessions {
 		if !sessionMetaMatches(meta, o) {

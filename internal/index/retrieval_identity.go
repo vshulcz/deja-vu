@@ -53,6 +53,7 @@ func FindByPrefixIn(dir, p, harness string) (model.Session, bool, error) {
 	if err != nil {
 		return model.Session{}, false, err
 	}
+	m = withoutTombstonedSessions(dir, m)
 	matches := resolveSelectorMatches(inHarness(m.Sessions, harness), p, nil)
 	if len(matches) == 0 {
 		return model.Session{}, false, nil
@@ -201,6 +202,7 @@ func PrefixMatchesIn(dir, p, harness string, allow func(project string) bool) in
 	if err != nil {
 		return 0
 	}
+	m = withoutTombstonedSessions(dir, m)
 	return len(resolveSelectorMatches(inHarness(m.Sessions, harness), p, allow))
 }
 
@@ -313,6 +315,7 @@ func FindByIdentityInRoles(dir, harness, id string, roles map[string]bool) (mode
 	if mustRebuildBeforeAnswering(m, version) {
 		return model.Session{}, false, ErrStoreWithheld
 	}
+	m = withoutTombstonedSessions(dir, m)
 	meta, ok := metaForIdentity(m, harness, id)
 	if !ok {
 		return model.Session{}, false, nil
@@ -346,6 +349,7 @@ func FindTailByIdentity(dir, harness, id string, tail int) (model.Session, bool,
 	if mustRebuildBeforeAnswering(m, version) {
 		return model.Session{}, false, ErrStoreWithheld
 	}
+	m = withoutTombstonedSessions(dir, m)
 	meta, ok := metaForIdentity(m, harness, id)
 	if !ok {
 		return model.Session{}, false, nil

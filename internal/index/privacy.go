@@ -22,11 +22,31 @@ import (
 )
 
 // ForgetOptions selects what Forget drops; DryRun counts without dropping.
+// DeferRebuild writes tombstones without rebuilding the index immediately.
 type ForgetOptions struct {
-	Session string
-	Project string
-	Before  time.Time
-	DryRun  bool
+	Session      string
+	Sessions     []string
+	Project      string
+	Before       time.Time
+	DryRun       bool
+	DeferRebuild bool
+}
+
+func (o ForgetOptions) sessionSelectors() []string {
+	var out []string
+	seen := map[string]bool{}
+	add := func(s string) {
+		s = strings.TrimSpace(s)
+		if s != "" && !seen[s] {
+			seen[s] = true
+			out = append(out, s)
+		}
+	}
+	add(o.Session)
+	for _, s := range o.Sessions {
+		add(s)
+	}
+	return out
 }
 
 // ForgetResult counts what Forget dropped.
@@ -65,6 +85,12 @@ type ForgetResult struct {
 	// in their stores, nothing was dropped, and the tombstones keep them out
 	// of the first build.
 	Unindexed bool
+	// Deferred is set when DeferRebuild was requested: tombstones were written
+	// without rebuilding the index.
+	Deferred bool
+	// MatchedBySelector maps each session selector in ForgetOptions to the
+	// session keys it matched.
+	MatchedBySelector map[string][]string
 }
 
 // copiesOf is the sessions outside matched that open on a matched session's
@@ -307,21 +333,70 @@ func filterTombstonedSet(ss []model.Session, dead map[string]bool) []model.Sessi
 	return out
 }
 
-func sessionMatches(meta SessionMeta, o ForgetOptions) bool {
-	// The same reading of an id as everywhere else: a result line elides the
-	// middle of a long one, and forget was the last command that would not take
-	// what the reader copied off the screen — answering "nothing was changed"
-	// on a session that is there (#855).
-	if o.Session != "" && !selectorMatches(meta, o.Session) {
+func isTombstonedMeta(meta SessionMeta, dead map[string]bool) bool {
+	if len(dead) == 0 {
 		return false
 	}
+	if dead[meta.Key()] {
+		return true
+	}
+	return meta.InParentFile() && dead[meta.ParentKey()]
+}
+
+func withoutTombstonedSessions(dir string, m Manifest) Manifest {
+	dead := readTombstonesAt(dir)
+	if len(dead) == 0 || len(m.Sessions) == 0 {
+		return m
+	}
+	anyDead := false
+	for _, meta := range m.Sessions {
+		if isTombstonedMeta(meta, dead) {
+			anyDead = true
+			break
+		}
+	}
+	if !anyDead {
+		return m
+	}
+	filtered := make(map[string]SessionMeta, len(m.Sessions))
+	for k, meta := range m.Sessions {
+		if isTombstonedMeta(meta, dead) {
+			continue
+		}
+		filtered[k] = meta
+	}
+	m.Sessions = filtered
+	return m
+}
+
+func sessionMatches(meta SessionMeta, o ForgetOptions) bool {
+	_, ok := matchingSelectors(meta, o, o.sessionSelectors(), nil)
+	return ok
+}
+
+func matchingSelectors(meta SessionMeta, o ForgetOptions, sels []string, exact map[string]bool) ([]string, bool) {
 	if o.Project != "" && !strings.Contains(strings.ToLower(meta.Project), strings.ToLower(o.Project)) {
-		return false
+		return nil, false
 	}
 	if !o.Before.IsZero() && !meta.Updated.Before(o.Before) {
-		return false
+		return nil, false
 	}
-	return o.Session != "" || o.Project != "" || !o.Before.IsZero()
+	if len(sels) == 0 {
+		return nil, o.Project != "" || !o.Before.IsZero()
+	}
+	var matched []string
+	for _, sel := range sels {
+		if exact[sel] {
+			if meta.ID == sel {
+				matched = append(matched, sel)
+			}
+			continue
+		}
+		if selectorMatches(meta, sel) {
+			matched = append(matched, sel)
+		}
+	}
+	return matched, len(matched) > 0
 }
 
 // SelectorMatches is selectorMatches for callers outside the package: the CLI
@@ -405,7 +480,7 @@ func Forget(dir string, o ForgetOptions) (ForgetResult, error) {
 	}
 	dead := readTombstonesAt(dir)
 	matched := map[string]bool{}
-	result := ForgetResult{}
+	result := ForgetResult{MatchedBySelector: map[string][]string{}}
 	rows, exact := forgetRows(m, o)
 	added := matchForget(rows, m.Sessions, o, exact, dead, matched, &result)
 	// A sub-agent run kept in its parent's own file is part of that
@@ -513,11 +588,9 @@ func Forget(dir string, o ForgetOptions) (ForgetResult, error) {
 	if err := forgetCompactionSidecar(dir, o, exact); err != nil {
 		return result, err
 	}
-	if compactionOnly {
-		// This path has no rebuild to recreate the index-local mirror below.
-		// The mirror must be durable before returning: losing the global config
-		// copy between this first forget and the first index build must still
-		// keep the transcript from being indexed again.
+	if compactionOnly || o.DeferRebuild {
+		// When compactionOnly or DeferRebuild is set, there is no rebuild to
+		// recreate the index-local mirror below, so persist the mirror now.
 		keys := make([]string, 0, len(dead))
 		for key := range dead {
 			keys = append(keys, key)
@@ -525,6 +598,9 @@ func Forget(dir string, o ForgetOptions) (ForgetResult, error) {
 		sort.Strings(keys)
 		if err := writeTombstoneMirrorAt(dir, keys); err != nil {
 			return result, err
+		}
+		if o.DeferRebuild && !compactionOnly {
+			result.Deferred = true
 		}
 		return result, nil
 	}
@@ -543,16 +619,9 @@ func Forget(dir string, o ForgetOptions) (ForgetResult, error) {
 	return result, nil
 }
 
-// forgetRows is the rows a forget selector is matched against and the session
-// id it names exactly, or "" when it names none.
-func forgetRows(m Manifest, o ForgetOptions) (map[string]SessionMeta, string) {
-	// An id that names a session exactly means that session. Prefix matching
-	// is documented and useful, but it also made `forget --session s1` drop
-	// s1 and every s1x beside it — twelve sessions for a selector that named
-	// one, reported only afterwards (#870).
-	// A row set aside with nothing to index answers to the same selectors as
-	// a listed one: its title and project sit in manifest.gob, and its
-	// tombstone keeps the session out once it holds text (#5563).
+// forgetRows is the rows a forget selector is matched against and the set of
+// session ids that matched a selector exactly.
+func forgetRows(m Manifest, o ForgetOptions) (map[string]SessionMeta, map[string]bool) {
 	rows := m.Sessions
 	if len(m.Empty) > 0 {
 		rows = maps.Clone(m.Sessions)
@@ -562,18 +631,20 @@ func forgetRows(m Manifest, o ForgetOptions) (map[string]SessionMeta, string) {
 			}
 		}
 	}
-	exact := ""
-	if o.Session != "" {
+	exact := map[string]bool{}
+	for _, sel := range o.sessionSelectors() {
+		found := false
 		for _, meta := range rows {
-			if meta.ID == o.Session {
-				exact = o.Session
+			if meta.ID == sel {
+				exact[sel] = true
+				found = true
 				break
 			}
 		}
-		if exact == "" {
+		if !found {
 			for _, state := range m.Compactions {
-				if state.SessionID == o.Session {
-					exact = o.Session
+				if state.SessionID == sel {
+					exact[sel] = true
 					break
 				}
 			}
@@ -585,25 +656,31 @@ func forgetRows(m Manifest, o ForgetOptions) (map[string]SessionMeta, string) {
 // matchForget marks the rows o selects in matched and counts them into result.
 // Unless o is a dry run each is tombstoned in dead, and the keys new to dead
 // come back.
-func matchForget(rows, sessions map[string]SessionMeta, o ForgetOptions, exact string, dead, matched map[string]bool, result *ForgetResult) []string {
+func matchForget(rows, sessions map[string]SessionMeta, o ForgetOptions, exact map[string]bool, dead, matched map[string]bool, result *ForgetResult) []string {
 	var added []string
+	sels := o.sessionSelectors()
 	for key, meta := range rows {
-		if exact != "" && meta.ID != exact {
-			continue
-		}
-		if !sessionMatches(meta, o) {
+		matchedSels, ok := matchingSelectors(meta, o, sels, exact)
+		if !ok {
 			continue
 		}
 		matched[key] = true
 		result.Sessions++
 		result.Keys = append(result.Keys, key)
+		for _, sel := range matchedSels {
+			if result.MatchedBySelector != nil {
+				result.MatchedBySelector[sel] = append(result.MatchedBySelector[sel], key)
+			}
+		}
 		// A run kept in its parent's own log, matched along with the parent,
 		// is covered by the parent's tombstone (#5216): one of its own would
 		// outlive an unforget of the parent.
 		if meta.InParentFile() {
-			if pm, ok := sessions[meta.ParentKey()]; ok && (exact == "" || pm.ID == exact) && sessionMatches(pm, o) {
-				result.Attached++
-				continue
+			if pm, ok := sessions[meta.ParentKey()]; ok {
+				if _, parentOK := matchingSelectors(pm, o, sels, exact); parentOK {
+					result.Attached++
+					continue
+				}
 			}
 		}
 		if meta.Harness == model.NotesHarness {

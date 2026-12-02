@@ -2,6 +2,7 @@ package index
 
 import (
 	"encoding/json"
+	"fmt"
 	"github.com/vshulcz/deja-vu/internal/search"
 	"os"
 	"path/filepath"
@@ -471,5 +472,78 @@ func TestForgetReportsWhereItWasAlreadyPushed(t *testing.T) {
 	}
 	if len(peers) != 2 || peers[0] != "mini" || peers[1] != "work" {
 		t.Errorf("peers = %v, want [mini work]", peers)
+	}
+}
+
+func TestForgetMultipleSessionsAndDeferRebuild(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(tmp, "config"))
+	claudeRoot := filepath.Join(tmp, "claude")
+	t.Setenv("DEJA_CLAUDE_ROOT", claudeRoot)
+	proj := filepath.Join(claudeRoot, "-proj")
+	if err := os.MkdirAll(proj, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	write := func(id, needle string, ts string) {
+		rec := fmt.Sprintf(`{"type":"user","message":{"role":"user","content":%q},"timestamp":%q,"sessionId":%q,"cwd":"/proj"}`+"\n",
+			needle, ts, id)
+		if err := os.WriteFile(filepath.Join(proj, id+".jsonl"), []byte(rec), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("s1", "deferredneedleone", "2026-07-11T10:00:00Z")
+	write("s2", "deferredneedletwo", "2026-07-11T11:00:00Z")
+	write("s3", "deferredneedlethree", "2026-07-11T12:00:00Z")
+
+	dir := filepath.Join(tmp, "index.db")
+	if err := Ensure(dir, "", false, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	res, err := Forget(dir, ForgetOptions{
+		Sessions:     []string{"s1", "s2"},
+		DeferRebuild: true,
+	})
+	if err != nil {
+		t.Fatalf("Forget(DeferRebuild): %v", err)
+	}
+	if !res.Deferred || res.Tombstones != 2 || res.Sessions != 2 {
+		t.Fatalf("unexpected ForgetResult: %+v", res)
+	}
+	if !Tombstoned("claude:s1") || !Tombstoned("claude:s2") || Tombstoned("claude:s3") {
+		t.Fatalf("tombstones = %v", Tombstones())
+	}
+
+	// Even before rebuild, search, RecentMatchingCounted, and FindByPrefix exclude s1 and s2.
+	for _, needle := range []string{"deferredneedleone", "deferredneedletwo"} {
+		ss, serr := Search(dir, search.Options{Query: needle, All: true})
+		if serr != nil {
+			t.Fatalf("Search(%q): %v", needle, serr)
+		}
+		if len(ss) != 0 {
+			t.Errorf("Search(%q) returned tombstoned session before rebuild: %+v", needle, ss)
+		}
+	}
+	if ss, serr := Search(dir, search.Options{Query: "deferredneedlethree", All: true}); serr != nil || len(ss) != 1 || ss[0].ID != "s3" {
+		t.Errorf("Search(s3) = (%+v, %v), want s3", ss, serr)
+	}
+	recent, total, rerr := RecentMatchingCounted(dir, 10, search.Options{})
+	if rerr != nil || total != 1 || len(recent) != 1 || recent[0].ID != "s3" {
+		t.Errorf("RecentMatchingCounted = (%+v, %d, %v), want only s3", recent, total, rerr)
+	}
+	if _, ok, _ := FindByPrefix(dir, "s1"); ok {
+		t.Error("FindByPrefix(s1) returned tombstoned session")
+	}
+	if _, ok, _ := FindByIdentity(dir, "claude", "s2"); ok {
+		t.Error("FindByIdentity(s2) returned tombstoned session")
+	}
+
+	// Next rebuild drops the tombstoned sessions from the index on disk.
+	if err := Ensure(dir, "", true, nil); err != nil {
+		t.Fatalf("Ensure rebuild: %v", err)
+	}
+	indexed := IndexedSessionKeys(dir)
+	if indexed["claude:s1"] || indexed["claude:s2"] || !indexed["claude:s3"] {
+		t.Errorf("IndexedSessionKeys after rebuild = %v, want only claude:s3", indexed)
 	}
 }

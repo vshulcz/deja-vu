@@ -115,6 +115,7 @@ func searchDetailedRead(dir string, o query.Options) (SearchResult, error) {
 	if err != nil {
 		return SearchResult{}, fmt.Errorf("manifest: %w", err)
 	}
+	m = withoutTombstonedSessions(dir, m)
 	if !recordsReadable(dir, m) {
 		return SearchResult{}, fmt.Errorf("%w: records.bin size does not match the manifest (crash-truncated or uncommitted tail)", errCorruptIndex)
 	}

@@ -1,8 +1,10 @@
 package main
 
 import (
+	"bufio"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"sort"
 	"strings"
@@ -19,18 +21,24 @@ type forgetArgs struct {
 	o             index.ForgetOptions
 	list          bool
 	allMatches    bool
+	jsonOut       bool
 	unforget      string
 	unforgetGiven bool
 }
 
 // parseForgetArgs reads the `deja forget` arguments.
 func parseForgetArgs(args []string) (forgetArgs, error) {
+	return parseForgetArgsIn(args, os.Stdin)
+}
+
+func parseForgetArgsIn(args []string, in io.Reader) (forgetArgs, error) {
 	var o index.ForgetOptions
 	list := false
 	allMatches := false
+	jsonOut := false
 	unforget, unforgetGiven := "", false
 	given := map[string]bool{}
-	args = splitKnownValueFlags(args, "--session", "--project", "--before", "--unforget")
+	args = splitKnownValueFlags(args, "--session", "--sessions-from", "--project", "--before", "--unforget")
 	for i := 0; i < len(args); i++ {
 		switch args[i] {
 		case "--list":
@@ -39,12 +47,12 @@ func parseForgetArgs(args []string) (forgetArgs, error) {
 			o.DryRun = true
 		case "--all-matches":
 			allMatches = true
-		case "--session", "--project", "--before", "--unforget":
-			// Given twice, the last one used to win in silence: `deja forget
-			// --session a --session b` deleted b, reported one session and
-			// left a behind, which the reader believes is gone (#2271).
-			// stats already refuses this shape for its own flags.
-			if given[args[i]] {
+		case "--defer-rebuild":
+			o.DeferRebuild = true
+		case "--json":
+			jsonOut = true
+		case "--session", "--sessions-from", "--project", "--before", "--unforget":
+			if args[i] != "--session" && given[args[i]] {
 				return forgetArgs{}, fmt.Errorf("forget: %s specified twice", args[i])
 			}
 			given[args[i]] = true
@@ -65,7 +73,16 @@ func parseForgetArgs(args []string) (forgetArgs, error) {
 				if err != nil {
 					return forgetArgs{}, errors.New("forget: --session needs a value")
 				}
-				o.Session = sel.Clean
+				if o.Session == "" && len(o.Sessions) == 0 {
+					o.Session = sel.Clean
+				}
+				o.Sessions = append(o.Sessions, sel.Clean)
+			case "--sessions-from":
+				sels, err := readSelectorsFrom("forget", args[i], in)
+				if err != nil {
+					return forgetArgs{}, err
+				}
+				o.Sessions = append(o.Sessions, sels...)
 			case "--project":
 				o.Project = args[i]
 			case "--unforget":
@@ -101,7 +118,43 @@ func parseForgetArgs(args []string) (forgetArgs, error) {
 			return forgetArgs{}, unknownFlag("forget", args[i], forgetFlags)
 		}
 	}
-	return forgetArgs{o: o, list: list, allMatches: allMatches, unforget: unforget, unforgetGiven: unforgetGiven}, nil
+	return forgetArgs{o: o, list: list, allMatches: allMatches, jsonOut: jsonOut, unforget: unforget, unforgetGiven: unforgetGiven}, nil
+}
+
+// readSelectorsFrom reads one session selector per line from path, or from in
+// when path is "-". Blank lines are ignored.
+func readSelectorsFrom(cmd, path string, in io.Reader) ([]string, error) {
+	var r io.Reader
+	if path == "-" {
+		if in == nil {
+			in = os.Stdin
+		}
+		r = in
+	} else {
+		f, err := os.Open(path)
+		if err != nil {
+			return nil, fmt.Errorf("%s: --sessions-from %s: %w", cmd, path, err)
+		}
+		defer f.Close()
+		r = f
+	}
+	var out []string
+	sc := bufio.NewScanner(r)
+	for sc.Scan() {
+		line := strings.TrimSpace(sc.Text())
+		if line == "" {
+			continue
+		}
+		sel, err := cliarg.ParseSelector(line)
+		if err != nil {
+			continue
+		}
+		out = append(out, sel.Clean)
+	}
+	if err := sc.Err(); err != nil {
+		return nil, fmt.Errorf("%s: --sessions-from %s: %w", cmd, path, err)
+	}
+	return out, nil
 }
 
 // printForgetList prints the tombstones this machine holds.
