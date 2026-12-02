@@ -507,7 +507,7 @@ func kimiAsarPackageVersion(asarPath string) string {
 	defer f.Close()
 
 	var hdr [16]byte
-	if _, err := io.ReadFull(f, hdr[:]); err != nil {
+	if _, readErr := io.ReadFull(f, hdr[:]); readErr != nil {
 		return ""
 	}
 	if binary.LittleEndian.Uint32(hdr[0:4]) != 4 {
@@ -519,7 +519,7 @@ func kimiAsarPackageVersion(asarPath string) string {
 		return ""
 	}
 	jsonBuf := make([]byte, jsonLen)
-	if _, err := io.ReadFull(f, jsonBuf); err != nil {
+	if _, readErr := io.ReadFull(f, jsonBuf); readErr != nil {
 		return ""
 	}
 	var idx struct {
@@ -543,11 +543,11 @@ func kimiAsarPackageVersion(asarPath string) string {
 	if offset > math.MaxInt64-dataStart {
 		return ""
 	}
-	if _, err := f.Seek(dataStart+offset, io.SeekStart); err != nil {
+	if _, seekErr := f.Seek(dataStart+offset, io.SeekStart); seekErr != nil {
 		return ""
 	}
 	pkgBuf := make([]byte, entry.Size)
-	if _, err := io.ReadFull(f, pkgBuf); err != nil {
+	if _, readErr := io.ReadFull(f, pkgBuf); readErr != nil {
 		return ""
 	}
 	var pkg struct {

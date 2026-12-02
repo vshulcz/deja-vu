@@ -30,8 +30,8 @@ func peVersionFromRSRC(data []byte) (v [3]int, ok bool) {
 	// wLength, wValueLength, wType, then the UTF-16 key "VS_VERSION_INFO\0".
 	// Everything after the header is aligned to 4 bytes.
 	key := make([]byte, 0, len("VS_VERSION_INFO")*2+2)
-	for _, r := range "VS_VERSION_INFO" {
-		key = append(key, byte(r), 0x00)
+	for _, b := range []byte("VS_VERSION_INFO") {
+		key = append(key, b, 0x00)
 	}
 	key = append(key, 0x00, 0x00)
 	for i := 6; i+len(key) <= len(data); i += 2 {
