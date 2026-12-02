@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/vshulcz/deja-vu/internal/app"
 	"github.com/vshulcz/deja-vu/internal/index"
 	"github.com/vshulcz/deja-vu/internal/model"
 	"github.com/vshulcz/deja-vu/internal/policy"
@@ -1549,7 +1550,7 @@ func TestTheLeadsNameTheDeepRead(t *testing.T) {
 	if ptr := weakRecallPointer(nil, nil); ptr != "" {
 		t.Errorf("empty pointer: %q", ptr)
 	}
-	if note := contextOthersNote(3, false); !strings.Contains(note, `"recall" mode`) {
+	if note := app.FormatContextOthersNote(3, false); !strings.Contains(note, `"recall" mode`) {
 		t.Errorf("contextOthersNote does not name the 1-tool recall mode: %q", note)
 	}
 }

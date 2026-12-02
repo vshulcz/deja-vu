@@ -237,7 +237,7 @@ func collectTypeMembersInRepo(cwd, typeName string, isModule bool) (defRel strin
 	}
 	modPath := strings.ReplaceAll(typeName, ".", "/")
 	var paths []string
-	for _, rel := range cachedRepoFiles(scanRoot) {
+	for _, rel := range hookCachedRepoFiles(scanRoot) {
 		if len(paths) >= 300 {
 			break
 		}
@@ -714,7 +714,7 @@ func nearMissSymbolSignatureLine(cwd, missingSym, modHint string) string {
 		return ""
 	}
 	var paths []string
-	for _, rel := range cachedRepoFiles(scanRoot) {
+	for _, rel := range hookCachedRepoFiles(scanRoot) {
 		if len(paths) >= 300 {
 			break
 		}

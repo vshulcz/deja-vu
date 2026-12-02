@@ -30,7 +30,7 @@ func failingTestSourceLine(cwd, output string, pol policy.Policy) string {
 	if scanRoot == "" {
 		return ""
 	}
-	tree := orientRepoTree(scanRoot)
+	tree := hookRepoTree("", scanRoot)
 	for _, target := range targets {
 		if line := resolveFailingTargetSnippet(scanRoot, tree, target); line != "" {
 			return line
@@ -279,7 +279,7 @@ func locateFailingFileInScanRoot(scanRoot, filePart, defaultDisk, defaultRel str
 		return defaultDisk, defaultRel
 	}
 	cleanScan := filepath.Clean(scanRoot)
-	for _, slash := range cachedRepoFiles(root) {
+	for _, slash := range hookCachedRepoFiles(root) {
 		if !strings.EqualFold(filepath.Base(slash), filePart) {
 			continue
 		}
@@ -418,7 +418,7 @@ func findTSMethodByNameInRepo(cwd, member string, excludeTestFiles bool) (string
 		rel string
 	}
 	var files []tsScanFile
-	for _, rel := range cachedRepoFiles(scanRoot) {
+	for _, rel := range hookCachedRepoFiles(scanRoot) {
 		if len(files) >= 300 {
 			break
 		}
@@ -715,7 +715,7 @@ func callErrorSourceSignatureLine(cwd, output string) string {
 	if scanRoot == "" {
 		return ""
 	}
-	tree := orientRepoTree(scanRoot)
+	tree := hookRepoTree("", scanRoot)
 	for _, target := range targets {
 		diskPath, _ := resolveSourceTargetPath(scanRoot, tree, target.filePart)
 		raw, err := os.ReadFile(diskPath)

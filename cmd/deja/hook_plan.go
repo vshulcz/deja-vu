@@ -506,7 +506,7 @@ func planReferencedRepoFiles(cwd, plan string) []string {
 	if root == "" || strings.TrimSpace(plan) == "" {
 		return nil
 	}
-	tree := orientRepoTree(root)
+	tree := hookRepoTree("", root)
 	if len(tree.rel) == 0 {
 		return nil
 	}

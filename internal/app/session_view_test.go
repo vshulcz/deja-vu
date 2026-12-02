@@ -1,9 +1,13 @@
 package app
 
 import (
+	"bytes"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf8"
+
+	"github.com/vshulcz/deja-vu/internal/model"
 )
 
 func TestLooksLikeSessionID(t *testing.T) {
@@ -304,6 +308,163 @@ func TestContextDigestCutAndFit(t *testing.T) {
 		want := raw[:bodyBudget] + cut
 		if got != want {
 			t.Fatalf("backed up past 400B threshold: len(got)=%d want %d", len(got), len(want))
+		}
+	})
+}
+
+func TestBucketDayNote(t *testing.T) {
+	saved := time.Local
+	t.Cleanup(func() { time.Local = saved })
+
+	at := time.Date(2026, 8, 4, 6, 30, 0, 0, time.UTC)
+
+	t.Run("non-deja harness returns empty", func(t *testing.T) {
+		time.Local = time.FixedZone("west", -7*60*60)
+		s := model.Session{
+			Harness:  "claude",
+			ID:       "deja-2026-08-04-app",
+			Messages: []model.Message{{Time: at}},
+		}
+		if got := BucketDayNote(s); got != "" {
+			t.Fatalf("got %q, want empty", got)
+		}
+	})
+
+	t.Run("non-bucket id returns empty", func(t *testing.T) {
+		time.Local = time.FixedZone("west", -7*60*60)
+		s := model.Session{
+			Harness:  "deja",
+			ID:       "deja-note-123",
+			Messages: []model.Message{{Time: at}},
+		}
+		if got := BucketDayNote(s); got != "" {
+			t.Fatalf("got %q, want empty", got)
+		}
+	})
+
+	t.Run("malformed short bucket id returns empty", func(t *testing.T) {
+		time.Local = time.FixedZone("west", -7*60*60)
+		s := model.Session{
+			Harness:  "deja",
+			ID:       "deja-2026-08",
+			Messages: []model.Message{{Time: at}},
+		}
+		if got := BucketDayNote(s); got != "" {
+			t.Fatalf("got %q, want empty", got)
+		}
+	})
+
+	t.Run("skips zero time and stays silent on matching local day", func(t *testing.T) {
+		time.Local = time.UTC
+		s := model.Session{
+			Harness: "deja",
+			ID:      "deja-2026-08-04-app",
+			Messages: []model.Message{
+				{Time: time.Time{}},
+				{Time: at},
+			},
+		}
+		if got := BucketDayNote(s); got != "" {
+			t.Fatalf("got %q, want empty", got)
+		}
+	})
+
+	t.Run("explains day when local timezone differs", func(t *testing.T) {
+		time.Local = time.FixedZone("west", -7*60*60)
+		s := model.Session{
+			Harness: "deja",
+			ID:      "deja-2026-08-04-app",
+			Messages: []model.Message{
+				{Time: time.Time{}},
+				{Time: at},
+			},
+		}
+		got := BucketDayNote(s)
+		if !strings.Contains(got, "2026-08-04") || !strings.Contains(got, "day the index was built in") {
+			t.Fatalf("got %q, want bucket day explanation", got)
+		}
+	})
+}
+
+func TestFormatSpawnEdges(t *testing.T) {
+	t.Run("fork parent uses quote callback and falls back when nil", func(t *testing.T) {
+		s := model.Session{ID: "fork-1", Kind: "fork", Parent: "01a0fb73-70b2-7572-bae8-690bebe8820f"}
+		var buf bytes.Buffer
+		FormatSpawnEdges(&buf, s, nil, func(id string) string { return "<" + id + ">" })
+		got := buf.String()
+		if !strings.Contains(got, "forked from 01a0fb73") || !strings.Contains(got, "`deja show <01a0fb73") {
+			t.Fatalf("got %q", got)
+		}
+
+		buf.Reset()
+		FormatSpawnEdges(&buf, s, nil, nil)
+		if !strings.Contains(buf.String(), "`deja show 01a0fb73") {
+			t.Fatalf("nil quote fallback got %q", buf.String())
+		}
+	})
+
+	t.Run("spawned parent with and without agent", func(t *testing.T) {
+		var buf bytes.Buffer
+		FormatSpawnEdges(&buf, model.Session{
+			ID:     "child-1",
+			Kind:   "subagent",
+			Parent: "01a00a65-7a72-7102-9574-0de51ab0d0ee",
+			Agent:  "reviewer",
+		}, nil, nil)
+		if got := buf.String(); !strings.Contains(got, "spawned from 01a00a65") || !strings.Contains(got, " as reviewer ") {
+			t.Fatalf("with agent got %q", got)
+		}
+
+		buf.Reset()
+		FormatSpawnEdges(&buf, model.Session{
+			ID:     "child-2",
+			Parent: "01a00a65-7a72-7102-9574-0de51ab0d0ee",
+		}, nil, nil)
+		if got := buf.String(); !strings.Contains(got, "spawned from 01a00a65") || strings.Contains(got, " as ") {
+			t.Fatalf("without agent got %q", got)
+		}
+	})
+
+	t.Run("imported and local kind without parent", func(t *testing.T) {
+		var buf bytes.Buffer
+		FormatSpawnEdges(&buf, model.Session{
+			ID:      "imp-1",
+			Project: model.ImportedPrefix + "peer/app",
+			Kind:    "subagent",
+		}, nil, nil)
+		if got := buf.String(); got != "deja: subagent session from another machine\n" {
+			t.Fatalf("imported kind got %q", got)
+		}
+
+		buf.Reset()
+		FormatSpawnEdges(&buf, model.Session{
+			ID:   "orphan-1",
+			Kind: "subagent",
+		}, nil, nil)
+		if got := buf.String(); got != "deja: subagent session — the harness records no parent for it\n" {
+			t.Fatalf("orphan kind got %q", got)
+		}
+	})
+
+	t.Run("children counts singular, couple, capped and plain zero", func(t *testing.T) {
+		var buf bytes.Buffer
+		FormatSpawnEdges(&buf, model.Session{ID: "plain"}, nil, nil)
+		if buf.Len() != 0 {
+			t.Fatalf("plain session wrote %q", buf.String())
+		}
+
+		FormatSpawnEdges(&buf, model.Session{ID: "p1"}, []model.Session{{ID: "child-a"}}, nil)
+		if got := buf.String(); got != "deja: spawned 1 session: child-a\n" {
+			t.Fatalf("1 child got %q", got)
+		}
+
+		buf.Reset()
+		FormatSpawnEdges(&buf, model.Session{ID: "p2"}, []model.Session{
+			{ID: "c1"}, {ID: "c2"}, {ID: "c3"}, {ID: "c4"}, {ID: "c5"},
+		}, nil)
+		want := "deja: spawned 5 sessions: c1, c2, c3 and 2 more\n"
+		if got := buf.String(); got != want {
+			t.Fatalf("5 children got %q, want %q", got, want)
 		}
 	})
 }

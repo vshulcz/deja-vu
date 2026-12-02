@@ -111,30 +111,36 @@ func encodeRepoFileTree(t repoFileTree) ([]byte, bool) {
 }
 
 func decodeRepoFileTree(data []byte) (repoFileTree, bool) {
+	t, ok, _ := decodeRepoFileTreeSnapshot(data, false)
+	return t, ok
+}
+
+func decodeRepoFileTreeSnapshot(data []byte, allowExpired bool) (repoFileTree, bool, bool) {
 	if len(data) < repoSymbolDiskHdrLen || string(data[:8]) != repoTreeDiskMagic {
-		return repoFileTree{}, false
+		return repoFileTree{}, false, false
 	}
 	if binary.LittleEndian.Uint32(data[8:12]) != repoTreeDiskVersion || data[12] != 0 {
-		return repoFileTree{}, false
+		return repoFileTree{}, false, false
 	}
 	atNano := int64(binary.LittleEndian.Uint64(data[13:21])) //nolint:gosec // signed UnixNano bit-preserved in fixed header
 	if atNano == 0 {
-		return repoFileTree{}, false
+		return repoFileTree{}, false, false
 	}
 	at := time.Unix(0, atNano)
-	if time.Since(at) >= repoTreeDiskTTL {
-		return repoFileTree{}, false
+	expired := time.Since(at) >= repoTreeDiskTTL
+	if expired && !allowExpired {
+		return repoFileTree{}, false, true
 	}
 
 	r := symBinReader{b: data[repoSymbolDiskHdrLen:]}
 	numFiles, ok := r.readSymStringPool()
 	if !ok {
-		return repoFileTree{}, false
+		return repoFileTree{}, false, false
 	}
 	files, okFiles := r.strSlice()
 	dirMtimes, okMtimes := r.strInt64Map()
 	if !okFiles || !okMtimes || len(r.b) != 0 || len(files) != numFiles || len(dirMtimes) == 0 {
-		return repoFileTree{}, false
+		return repoFileTree{}, false, false
 	}
 
 	t := repoFileTree{
@@ -143,37 +149,57 @@ func decodeRepoFileTree(data []byte) (repoFileTree, bool) {
 		at:        at,
 	}
 	populateRepoFileTreeMaps(&t)
-	return t, true
+	return t, true, expired
 }
 
-// orientRepoTree returns a bounded, mtime-validated file tree for cwd without
-// creating any files inside the target repository.
-func orientRepoTree(cwd string) repoFileTree {
+func orientRepoTreeCached(dir, cwd string, allowExpired bool) (repoFileTree, bool, bool) {
 	cwd = safeScanRoot(cwd)
 	if cwd == "" {
-		return repoFileTree{}
+		return repoFileTree{}, true, false
 	}
 	if v, ok := orientTreeCache.Load(cwd); ok {
 		if cached, ok := v.(repoFileTree); ok {
 			if cached.truncated {
 				if time.Since(cached.at) < repoTreeWalkBudget {
-					return cached
+					return cached, true, false
 				}
-			} else if time.Since(cached.at) < repoTreeDiskTTL && repoTreeDirMtimesMatch(cached.dirMtimes) {
-				return cached
+			} else if repoTreeDirMtimesMatch(cached.dirMtimes) {
+				expired := time.Since(cached.at) >= repoTreeDiskTTL
+				if !expired || allowExpired {
+					return cached, true, expired
+				}
 			}
 		}
 	}
 
-	diskDir, diskOK := repoSymbolDiskCacheAllowed()
+	diskDir, diskOK := repoSymbolDiskCacheAllowedFor(dir)
 	if diskOK {
 		if data, err := os.ReadFile(repoTreeDiskPath(diskDir, cwd)); err == nil {
-			if disk, hit := decodeRepoFileTree(data); hit && repoTreeDirMtimesMatch(disk.dirMtimes) {
-				disk.at = time.Now()
+			if disk, hit, expired := decodeRepoFileTreeSnapshot(data, allowExpired); hit && repoTreeDirMtimesMatch(disk.dirMtimes) {
+				if !expired {
+					disk.at = time.Now()
+				}
 				orientTreeCache.Store(cwd, disk)
-				return disk
+				return disk, true, expired
 			}
 		}
+	}
+	return repoFileTree{}, false, false
+}
+
+// orientRepoTree returns a bounded, mtime-validated file tree for cwd without
+// creating any files inside the target repository.
+func orientRepoTree(cwd string) repoFileTree {
+	return orientRepoTreeTo("", cwd)
+}
+
+func orientRepoTreeTo(dir, cwd string) repoFileTree {
+	cwd = safeScanRoot(cwd)
+	if cwd == "" {
+		return repoFileTree{}
+	}
+	if cached, hit, expired := orientRepoTreeCached(dir, cwd, false); hit && !expired {
+		return cached
 	}
 
 	t := repoFileTree{
@@ -229,7 +255,7 @@ func orientRepoTree(cwd string) repoFileTree {
 	t.at = time.Now()
 	orientTreeCache.Store(cwd, t)
 
-	if diskOK && !t.truncated && len(t.dirMtimes) > 0 {
+	if diskDir, diskOK := repoSymbolDiskCacheAllowedFor(dir); diskOK && !t.truncated && len(t.dirMtimes) > 0 {
 		if data, ok := encodeRepoFileTree(t); ok {
 			_ = atomicfile.Write(repoTreeDiskPath(diskDir, cwd), data, 0o600)
 		}
@@ -263,11 +289,6 @@ func (t repoFileTree) resolveRel(named string) string {
 		return t.byBase[strings.ToLower(slash)]
 	}
 	return ""
-}
-
-// cachedRepoFiles returns the cached slash-relative repository file list for cwd.
-func cachedRepoFiles(cwd string) []string {
-	return orientRepoTree(cwd).files
 }
 
 // hasPathSegment reports whether slashRel contains seg as an exact path segment.

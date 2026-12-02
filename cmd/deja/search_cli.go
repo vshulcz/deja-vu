@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vshulcz/deja-vu/internal/app"
 	"github.com/vshulcz/deja-vu/internal/index"
 	"github.com/vshulcz/deja-vu/internal/model"
 	"github.com/vshulcz/deja-vu/internal/policy"
@@ -158,10 +159,18 @@ func searchWithOptions(dir string, args []string, sourceInstance string, bare bo
 	// that runs later still lets denied sessions occupy the result slots and
 	// the allowed ones never reach the page (#1060).
 	ss, policyHidden := policyFilterSessionsCounted(policy.ActivationSearch, search.WithoutIgnored(result.Sessions))
-	policyHidden += unreadWithheld(result)
+	policyHidden += app.UnreadWithheld(result.Unread)
 	o.PolicyWithheld = policyHidden
 	o.Tier = result.Tier
-	applySearchLadder(&o, result)
+	switch app.ApplySearchLadder(&o, searchLadderInput(result)) {
+	case app.RungExact:
+	case app.RungNeighbour:
+		printNeighbour(os.Stderr, result.Variants)
+	case app.RungStemmed:
+		printStemmed(os.Stderr, result.Variants)
+	case app.RungFuzzy:
+		printFuzzy(os.Stderr, result.Variants)
+	}
 	// The relevance and error tiers hand back a ranked window, not the
 	// whole match: date order over them is the newest of that window, and
 	// tierWindow says the match ran past it.
@@ -321,25 +330,15 @@ func searchAfterRank(dir string, hits []search.Hit, o *search.Options) ([]search
 	return hits, demoted
 }
 
-// applySearchLadder records which rung of the word ladder answered, and says
-// so on stderr.
-func applySearchLadder(o *search.Options, result index.SearchResult) {
-	switch {
-	case result.Neighbour:
-		printNeighbour(os.Stderr, result.Variants)
-		o.Stemmed = true
-		o.FuzzyVariants = result.Variants
-	case result.Stemmed:
-		printStemmed(os.Stderr, result.Variants)
-		o.Stemmed = true
-		o.FuzzyVariants = result.Variants
-	case result.Fuzzy:
-		printFuzzy(os.Stderr, result.Variants)
-		o.Fuzzy = true
-		o.FuzzyVariants = result.Variants
-	}
-	if result.Tier == search.TierClose && o.FuzzyVariants == nil {
-		o.FuzzyVariants = result.Variants
+// searchLadderInput projects index.SearchResult onto app.SearchLadderInput.
+func searchLadderInput(r index.SearchResult) app.SearchLadderInput {
+	return app.SearchLadderInput{
+		Neighbour: r.Neighbour,
+		Stemmed:   r.Stemmed,
+		Fuzzy:     r.Fuzzy,
+		Tier:      r.Tier,
+		Variants:  r.Variants,
+		Unread:    r.Unread,
 	}
 }
 

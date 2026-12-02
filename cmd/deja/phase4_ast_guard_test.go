@@ -192,6 +192,12 @@ func TestSynchronousHooksAreReadOnlyAndNeverWalkStores(t *testing.T) {
 					if fun.Name == "requestWarmup" && base != "hook_readonly_seam.go" {
 						violations = append(violations, p+":"+strconv.Itoa(pos.Line)+": direct requestWarmup call outside hook_readonly_seam.go")
 					}
+					switch fun.Name {
+					case "orientRepoTree", "cachedRepoFiles", "loadRepoSymbolMap", "ensureRepoFileByRel":
+						if base != "digest_cache.go" || fnName != "runHookRefresh" {
+							violations = append(violations, p+":"+strconv.Itoa(pos.Line)+": synchronous hook calls "+fun.Name+" instead of hook* checkout cache seam")
+						}
+					}
 				case *ast.SelectorExpr:
 					pkgIdent, ok := fun.X.(*ast.Ident)
 					if !ok {
@@ -212,7 +218,7 @@ func TestSynchronousHooksAreReadOnlyAndNeverWalkStores(t *testing.T) {
 							violations = append(violations, p+":"+strconv.Itoa(pos.Line)+": synchronous hook calls sources."+sel)
 						}
 					case "path/filepath":
-						if (sel == "Walk" || sel == "WalkDir") && base != "hook_repo_files.go" && base != "hook_symbol_map.go" {
+						if sel == "Walk" || sel == "WalkDir" {
 							violations = append(violations, p+":"+strconv.Itoa(pos.Line)+": synchronous hook calls filepath."+sel)
 						}
 					}
@@ -253,7 +259,10 @@ func TestQueryScopeAndValidationLiveInInternalApp(t *testing.T) {
 					switch d.Name.Name {
 					case "hasWindowsDrivePrefix", "pathProjectCandidatesFromString",
 						"commandMentions", "isCommandWordRune", "firstCommandLine", "howScreenCommand",
-						"writeEditContextLine", "looksLikeAPastedLine":
+						"writeEditContextLine", "looksLikeAPastedLine",
+						"applySearchLadder", "withoutScoped", "unreadWithheld",
+						"unreadEstimated", "unreadSessions", "aboutCount",
+						"contextOthersNote", "bucketDayNote", "printSpawnEdges":
 						pos := fset.Position(d.Pos())
 						violations = append(violations, p+":"+strconv.Itoa(pos.Line)+": "+d.Name.Name+" must live in internal/app")
 					}
