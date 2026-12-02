@@ -8,33 +8,30 @@ import (
 	"testing"
 )
 
-func buildVSVersionInfoRSRC(major, minor, patch, wValueLen uint16, sig uint32) []byte {
-	const headerBytes = 6
-	keyUTF16Len := (len("VS_VERSION_INFO") + 1) * 2
-	valOffset := headerBytes + keyUTF16Len
-	for valOffset%4 != 0 {
-		valOffset++
-	}
-	valueSize := int(wValueLen)
-	if valueSize < 16 {
-		valueSize = 16
-	}
-	rsrc := make([]byte, valOffset+valueSize)
-	binary.LittleEndian.PutUint16(rsrc[0:], uint16(len(rsrc)))
+func buildVSVersionInfoRSRC(major, minor, patch, wValueLen uint16, sig uint32) ([]byte, uint32) {
+	const (
+		headerBytes uint16 = 6
+		valOffset   uint16 = 40 // 6 + 32 (UTF-16 "VS_VERSION_INFO\0"), aligned to 4 bytes
+	)
+	valueSize := max(wValueLen, 16)
+	total := valOffset + valueSize
+	rsrc := make([]byte, int(total))
+	binary.LittleEndian.PutUint16(rsrc[0:], total)
 	binary.LittleEndian.PutUint16(rsrc[2:], wValueLen)
-	off := headerBytes
+	off := int(headerBytes)
 	for _, b := range []byte("VS_VERSION_INFO") {
 		rsrc[off] = b
 		off += 2
 	}
-	binary.LittleEndian.PutUint32(rsrc[valOffset:], sig)
-	binary.LittleEndian.PutUint32(rsrc[valOffset+4:], 0x00010000)
-	binary.LittleEndian.PutUint32(rsrc[valOffset+8:], uint32(major)<<16|uint32(minor))
-	binary.LittleEndian.PutUint32(rsrc[valOffset+12:], uint32(patch)<<16)
-	return rsrc
+	vOff := int(valOffset)
+	binary.LittleEndian.PutUint32(rsrc[vOff:], sig)
+	binary.LittleEndian.PutUint32(rsrc[vOff+4:], 0x00010000)
+	binary.LittleEndian.PutUint32(rsrc[vOff+8:], uint32(major)<<16|uint32(minor))
+	binary.LittleEndian.PutUint32(rsrc[vOff+12:], uint32(patch)<<16)
+	return rsrc, uint32(total)
 }
 
-func buildSyntheticPERsrcFile(t *testing.T, name string, withRsrc bool, rsrc []byte) string {
+func buildSyntheticPERsrcFile(t *testing.T, name string, withRsrc bool, rsrc []byte, rsrcLen uint32) string {
 	t.Helper()
 	const peOffset = 0x40
 	const secHdrOffset = peOffset + 4 + 20
@@ -52,9 +49,9 @@ func buildSyntheticPERsrcFile(t *testing.T, name string, withRsrc bool, rsrc []b
 	if withRsrc {
 		binary.LittleEndian.PutUint16(buf[peOffset+6:], 1)
 		copy(buf[secHdrOffset:], ".rsrc")
-		binary.LittleEndian.PutUint32(buf[secHdrOffset+8:], uint32(len(rsrc)))
+		binary.LittleEndian.PutUint32(buf[secHdrOffset+8:], rsrcLen)
 		binary.LittleEndian.PutUint32(buf[secHdrOffset+12:], 0x1000)
-		binary.LittleEndian.PutUint32(buf[secHdrOffset+16:], uint32(len(rsrc)))
+		binary.LittleEndian.PutUint32(buf[secHdrOffset+16:], rsrcLen)
 		binary.LittleEndian.PutUint32(buf[secHdrOffset+20:], rawOffset)
 		copy(buf[rawOffset:], rsrc)
 	}
@@ -67,8 +64,8 @@ func buildSyntheticPERsrcFile(t *testing.T, name string, withRsrc bool, rsrc []b
 }
 
 func TestPEVersionFromRSRCAndFile(t *testing.T) {
-	rsrc := buildVSVersionInfoRSRC(1, 6, 4, 52, 0xFEEF04BD)
-	exePath := buildSyntheticPERsrcFile(t, "Kimi Code.exe", true, rsrc)
+	rsrc, rsrcLen := buildVSVersionInfoRSRC(1, 6, 4, 52, 0xFEEF04BD)
+	exePath := buildSyntheticPERsrcFile(t, "Kimi Code.exe", true, rsrc, rsrcLen)
 
 	got, ok := peFixedFileVersion(exePath)
 	if !ok || got != [3]int{1, 6, 4} {
@@ -78,7 +75,7 @@ func TestPEVersionFromRSRCAndFile(t *testing.T) {
 		t.Fatalf("kimiDesktopVersionFromPath(synthetic PE) = %q, want 1.6.4", ver)
 	}
 
-	noRsrc := buildSyntheticPERsrcFile(t, "no-rsrc.exe", false, nil)
+	noRsrc := buildSyntheticPERsrcFile(t, "no-rsrc.exe", false, nil, 0)
 	if _, ok := peFixedFileVersion(noRsrc); ok {
 		t.Fatal("peFixedFileVersion(no .rsrc) = true, want false")
 	}
@@ -91,12 +88,12 @@ func TestPEVersionFromRSRCAndFile(t *testing.T) {
 		t.Fatal("peFixedFileVersion(non-PE) = true, want false")
 	}
 
-	shortVal := buildVSVersionInfoRSRC(1, 6, 0, 16, 0xFEEF04BD)
+	shortVal, _ := buildVSVersionInfoRSRC(1, 6, 0, 16, 0xFEEF04BD)
 	if _, ok := peVersionFromRSRC(shortVal); ok {
 		t.Fatal("peVersionFromRSRC(wValueLength < 52) = true, want false")
 	}
 
-	badSig := buildVSVersionInfoRSRC(1, 6, 0, 52, 0xDEADBEEF)
+	badSig, _ := buildVSVersionInfoRSRC(1, 6, 0, 52, 0xDEADBEEF)
 	if _, ok := peVersionFromRSRC(badSig); ok {
 		t.Fatal("peVersionFromRSRC(bad signature) = true, want false")
 	}
