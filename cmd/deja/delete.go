@@ -572,11 +572,6 @@ func idStartsWith(id, p string) bool {
 	return strings.HasPrefix(id, p)
 }
 
-// forgetErased drops deja's copy of a session just erased from its agent.
-func forgetErased(dir, id string) error {
-	return runForget(dir, []string{"--session", id})
-}
-
 func forgetErasedMany(dir string, ids []string, deferRebuild bool) error {
 	args := make([]string, 0, 2*len(ids)+1)
 	for _, id := range ids {

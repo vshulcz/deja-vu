@@ -98,6 +98,9 @@ var commandSpecs = []CommandSpec{
 		Flags: []FlagSpec{
 			{Name: "--dry-run"},
 			{Name: "--yes"},
+			{Name: "--sessions-from", TakesValue: true},
+			{Name: "--defer-rebuild"},
+			{Name: "--json"},
 		},
 	},
 	{
@@ -133,9 +136,12 @@ var commandSpecs = []CommandSpec{
 			{Name: "--dry-run"},
 			{Name: "--all-matches"},
 			{Name: "--session", TakesValue: true},
+			{Name: "--sessions-from", TakesValue: true},
 			{Name: "--project", TakesValue: true},
 			{Name: "--before", TakesValue: true},
 			{Name: "--unforget", TakesValue: true},
+			{Name: "--defer-rebuild"},
+			{Name: "--json"},
 		},
 	},
 	{
@@ -535,6 +541,8 @@ var primaryFlagOwners = map[string]string{
 	"--list":             "forget",
 	"--unforget":         "forget",
 	"--before":           "forget",
+	"--sessions-from":    "forget",
+	"--defer-rebuild":    "forget",
 	"--to":               "handoff",
 	"--exec":             "resume",
 	"--write-back":       "resume",

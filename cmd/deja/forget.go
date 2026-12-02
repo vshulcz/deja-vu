@@ -159,13 +159,14 @@ func runForgetIn(dir string, args []string, in io.Reader, w io.Writer) error {
 	if result.Sessions == 0 && result.Messages == 0 {
 		return forgetNothingMatched(dir, o, result)
 	}
-	if result.Unindexed {
+	switch {
+	case result.Unindexed:
 		fmt.Fprintf(w, "nothing is indexed yet, so nothing was dropped\ntombstones added: %d — the first `deja index` leaves %s out\n",
 			result.Tombstones, safeForStatusline(joinCapped(result.Keys, 5), 400))
-	} else if result.Deferred {
+	case result.Deferred:
 		fmt.Fprintf(w, "tombstones added: %d (rebuild deferred — records remain on disk until the next rebuild; excluded from search and recall)\n",
 			result.Tombstones)
-	} else {
+	default:
 		fmt.Fprintf(w, "sessions dropped: %d\nmessages dropped: %d\ntombstones added: %d\n", result.Sessions, result.Messages, result.Tombstones)
 	}
 	// "1 session" can be two conversations: transcripts that share an id are

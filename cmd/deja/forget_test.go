@@ -1471,7 +1471,7 @@ func TestForgetAndDeleteBatchDeferAndJSON(t *testing.T) {
 		t.Fatalf("runForgetIn: %v", err)
 	}
 	var fRes forgetJSONPayload
-	if err := json.Unmarshal([]byte(fBuf.String()), &fRes); err != nil {
+	if err = json.Unmarshal([]byte(fBuf.String()), &fRes); err != nil {
 		t.Fatalf("unmarshal forget json: %v\n%s", err, fBuf.String())
 	}
 	if !fRes.Deferred || fRes.Tombstones != 2 || fRes.Sessions != 2 {
