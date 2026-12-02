@@ -12,7 +12,6 @@ Engineering direction rather than release commitments; shipped work moves to `CH
 ## Next
 
 - **Compaction recovery across remaining hosts.** Recovery reaches 39 of the 53 harnesses (capture/reset in 40) via `PreCompact`/`PostCompaction` hooks or catch-up parsers; remaining hosts depend on upstream hook support (`#308`).
-- **Pre-execution plan checks.** `deja check`, `hook-plan`, `hook-tool` (`ExitPlanMode`), and `hook-antigravity` (`exit_plan_mode`) answer proposed plans with project-scoped failure walls, per-file guardrails, and direct coupled-file checks before execution starts.
 - **Point-of-action coverage.** File-history hints and failure remediation reach 42 of the 53 harnesses; remaining targets are wired as upstream hosts expose tool middleware.
 
 ## Later
