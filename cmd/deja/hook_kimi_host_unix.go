@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
@@ -21,13 +22,17 @@ func kimiAncestors(depth int) []kimiAncestor {
 }
 
 func kimiLinuxAncestors(depth int) []kimiAncestor {
+	return kimiLinuxAncestorsFrom("/proc", os.Getppid(), depth)
+}
+
+func kimiLinuxAncestorsFrom(procRoot string, startPID, depth int) []kimiAncestor {
 	var out []kimiAncestor
-	pid := os.Getppid()
+	pid := startPID
 	seen := map[int]bool{}
 	for i := 0; i < depth && pid > 1 && !seen[pid]; i++ {
 		seen[pid] = true
 		p := strconv.Itoa(pid)
-		stat, err := os.ReadFile("/proc/" + p + "/stat")
+		stat, err := os.ReadFile(filepath.Join(procRoot, p, "stat"))
 		if err != nil {
 			break
 		}
@@ -44,9 +49,9 @@ func kimiLinuxAncestors(depth int) []kimiAncestor {
 		if err != nil {
 			break
 		}
-		exe, _ := os.Readlink("/proc/" + p + "/exe")
+		exe, _ := os.Readlink(filepath.Join(procRoot, p, "exe"))
 		var args []string
-		if cmdline, readErr := os.ReadFile("/proc/" + p + "/cmdline"); readErr == nil {
+		if cmdline, readErr := os.ReadFile(filepath.Join(procRoot, p, "cmdline")); readErr == nil {
 			trimmed := strings.TrimRight(string(cmdline), "\x00")
 			if trimmed != "" {
 				args = strings.Split(trimmed, "\x00")
@@ -65,6 +70,10 @@ func kimiPSAncestors(depth int) []kimiAncestor {
 	if err != nil {
 		return nil
 	}
+	return parseKimiPSOutput(out, os.Getppid(), depth)
+}
+
+func parseKimiPSOutput(out []byte, startPID, depth int) []kimiAncestor {
 	type entry struct {
 		ppid int
 		cmd  string
@@ -91,7 +100,7 @@ func kimiPSAncestors(depth int) []kimiAncestor {
 		table[pid] = entry{ppid: ppid, cmd: strings.TrimSpace(cmd)}
 	}
 	var ancestors []kimiAncestor
-	pid := os.Getppid()
+	pid := startPID
 	seen := map[int]bool{}
 	for i := 0; i < depth && pid > 1 && !seen[pid]; i++ {
 		seen[pid] = true

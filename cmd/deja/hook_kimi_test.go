@@ -898,3 +898,134 @@ func TestKimiHookOutputsOverridesAndDesktopDetection(t *testing.T) {
 		}
 	})
 }
+
+func TestKimiHookOutputsEdgeCases(t *testing.T) {
+	t.Run("nearer kimi CLI wins over outer Desktop ancestor and Desktop wins when closer", func(t *testing.T) {
+		gotCLI := classifyKimiAncestors([]kimiAncestor{
+			{exe: "/usr/local/bin/kimi", args: []string{"/usr/local/bin/kimi"}},
+			{exe: "/Applications/Kimi Code.app/Contents/MacOS/Kimi Code"},
+		})
+		if gotCLI.kind != kimiHostCLI {
+			t.Fatalf("classifyKimiAncestors(CLI inside Desktop) = %+v, want kimiHostCLI", gotCLI)
+		}
+
+		gotDesktop := classifyKimiAncestors([]kimiAncestor{
+			{exe: "/Applications/Kimi Code.app/Contents/MacOS/Kimi Code"},
+			{exe: "/usr/local/bin/kimi", args: []string{"/usr/local/bin/kimi"}},
+		})
+		if gotDesktop.kind != kimiHostDesktop {
+			t.Fatalf("classifyKimiAncestors(Desktop inside CLI) = %+v, want kimiHostDesktop", gotDesktop)
+		}
+	})
+
+	t.Run("explicit client_type overrides opposite ancestor detection in both directions", func(t *testing.T) {
+		dir, cwd := seedKimiHookWorkspace(t)
+		t.Setenv("DEJA_KIMI_HOOK_OUTPUTS", "")
+		t.Setenv("DEJA_KIMI_VERSION", "2.8.1")
+		t.Setenv("DEJA_KIMI_DESKTOP_VERSION", "1.6.0")
+		detectKimiHost = func() kimiHostInfo {
+			return kimiHostInfo{kind: kimiHostDesktop, desktopVer: "1.6.0"}
+		}
+		outCLI := runHookViaDeferred(t, dir, "hook-context", []string{"--kimi"}, map[string]any{
+			"hook_event_name": "SessionStart",
+			"session_id":      "cli-in-desktop",
+			"cwd":             cwd,
+			"client_type":     "kimi_code_cli",
+			"source":          "startup",
+		})
+		if strings.TrimSpace(outCLI) != "" {
+			t.Fatalf("expected silent SessionStart for client_type=kimi_code_cli 2.8.1 inside Desktop 1.6.0, got %q", outCLI)
+		}
+
+		detectKimiHost = func() kimiHostInfo {
+			return kimiHostInfo{kind: kimiHostCLI, binPath: "/usr/local/bin/kimi"}
+		}
+		outDesktop := runHookViaDeferred(t, dir, "hook-context", []string{"--kimi"}, map[string]any{
+			"hook_event_name": "SessionStart",
+			"session_id":      "desktop-over-cli",
+			"cwd":             cwd,
+			"client_type":     "kimi_code_desktop",
+			"source":          "startup",
+		})
+		var resp sessionStartHookResponse
+		if err := json.Unmarshal([]byte(strings.TrimSpace(outDesktop)), &resp); err != nil {
+			t.Fatalf("expected JSON for client_type=kimi_code_desktop over CLI, got %q: %v", outDesktop, err)
+		}
+	})
+
+	t.Run("kimiAppBundleFromCmdLine handles quoted and edge-case .app paths", func(t *testing.T) {
+		for _, tc := range []struct {
+			in   string
+			want string
+		}{
+			{`sh -c "/Applications/Kimi Code.app/Contents/MacOS/Kimi Code"`, `/Applications/Kimi Code.app`},
+			{`"/Applications/Kimi Code.app"`, `/Applications/Kimi Code.app`},
+			{`env APP='/Applications/Kimi Code.app/Contents/MacOS/Kimi Code'`, `/Applications/Kimi Code.app`},
+			{`/Applications/Kimi Code.app/Contents/MacOS/Kimi`, `/Applications/Kimi Code.app`},
+			{`/Applications/foo.apple/bar`, ``},
+			{`plain binary without bundle`, ``},
+		} {
+			if got := kimiAppBundleFromCmdLine(tc.in); got != tc.want {
+				t.Errorf("kimiAppBundleFromCmdLine(%q) = %q, want %q", tc.in, got, tc.want)
+			}
+		}
+	})
+
+	t.Run("bundle discovery, symlink traversal, Info.plist identity, and ASAR bounds", func(t *testing.T) {
+		// Bundle stem without "kimi" still matches via Info.plist identity.
+		appRoot := filepath.Join(t.TempDir(), "Electron.app")
+		if err := os.MkdirAll(filepath.Join(appRoot, "Contents", "Resources", "app"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(appRoot, "Contents", "Info.plist"), []byte(`<plist><dict><key>CFBundleIdentifier</key><string>com.moonshot.kimi-code-desktop</string></dict></plist>`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(appRoot, "Contents", "Resources", "app", "package.json"), []byte(`{"name":"kimi-code-desktop","version":"1.6.5"}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if !kimiIsDesktopAppBundle(appRoot) {
+			t.Fatal("kimiIsDesktopAppBundle should match Info.plist identity")
+		}
+		if got := kimiDesktopVersionFromAppBundle(appRoot); got != "1.6.5" {
+			t.Fatalf("kimiDesktopVersionFromAppBundle(package.json fallback) = %q, want 1.6.5", got)
+		}
+
+		// Symlink inside nested dir walks upward via kimiDesktopBundleVersionNear.
+		realBin := filepath.Join(appRoot, "Contents", "MacOS", "helper")
+		if err := os.MkdirAll(filepath.Dir(realBin), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(realBin, []byte("x"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		sym := filepath.Join(t.TempDir(), "kimi-link")
+		if err := os.Symlink(realBin, sym); err != nil {
+			t.Fatal(err)
+		}
+		if got := kimiDesktopBundleVersionNear(sym); got != "1.6.5" {
+			t.Fatalf("kimiDesktopBundleVersionNear(symlink) = %q, want 1.6.5", got)
+		}
+
+		// readLimitedFile rejects files larger than limit.
+		bigFile := filepath.Join(t.TempDir(), "big.txt")
+		if err := os.WriteFile(bigFile, []byte("0123456789"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := readLimitedFile(bigFile, 4); err == nil {
+			t.Fatal("readLimitedFile(over limit) succeeded, want error")
+		}
+
+		// ASAR header valid size=4 but pointing past EOF returns empty safely.
+		truncAsar := filepath.Join(t.TempDir(), "trunc.asar")
+		var hdr [16]byte
+		binary.LittleEndian.PutUint32(hdr[0:4], 4)
+		binary.LittleEndian.PutUint32(hdr[4:8], 32)
+		binary.LittleEndian.PutUint32(hdr[12:16], 16)
+		if err := os.WriteFile(truncAsar, hdr[:], 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if got := kimiAsarPackageVersion(truncAsar); got != "" {
+			t.Fatalf("kimiAsarPackageVersion(truncated) = %q, want empty", got)
+		}
+	})
+}

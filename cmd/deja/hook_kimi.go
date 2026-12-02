@@ -72,10 +72,8 @@ func kimiSupportsHookOutputsFor(rawStdin []byte) bool {
 		return override
 	}
 	host := detectKimiHost()
-	if host.kind == kimiHostUnknown {
-		host.kind = kimiPayloadHostKind(rawStdin)
-	} else if payloadKind := kimiPayloadHostKind(rawStdin); payloadKind == kimiHostDesktop && host.kind != kimiHostDesktop {
-		host.kind = kimiHostDesktop
+	if payloadKind := kimiPayloadHostKind(rawStdin); payloadKind != kimiHostUnknown {
+		host.kind = payloadKind
 	}
 	switch host.kind {
 	case kimiHostDesktop:
@@ -176,16 +174,18 @@ func kimiDetectHostReal() kimiHostInfo {
 
 func classifyKimiAncestors(ancestors []kimiAncestor) kimiHostInfo {
 	var (
-		sawDesktop    bool
+		desktopIdx    = -1
 		desktopVer    string
-		sawCLI        bool
+		cliIdx        = -1
 		cliBin        string
 		cliPkgPath    string
 		kapServerPath string
 	)
-	for _, a := range ancestors {
+	for i, a := range ancestors {
 		if match, ver := kimiDesktopAncestorMatch(a); match {
-			sawDesktop = true
+			if desktopIdx < 0 {
+				desktopIdx = i
+			}
 			if desktopVer == "" && ver != "" {
 				desktopVer = ver
 			}
@@ -197,7 +197,9 @@ func classifyKimiAncestors(ancestors []kimiAncestor) kimiHostInfo {
 			}
 		}
 		if bin, pkg, ok := kimiCLIAncestorMatch(a); ok {
-			sawCLI = true
+			if cliIdx < 0 {
+				cliIdx = i
+			}
 			if cliBin == "" && bin != "" {
 				cliBin = bin
 			}
@@ -206,16 +208,16 @@ func classifyKimiAncestors(ancestors []kimiAncestor) kimiHostInfo {
 			}
 		}
 	}
-	if sawDesktop {
+	switch {
+	case desktopIdx >= 0 && (cliIdx < 0 || desktopIdx <= cliIdx):
 		return kimiHostInfo{kind: kimiHostDesktop, desktopVer: desktopVer}
-	}
-	if sawCLI {
+	case cliIdx >= 0:
 		return kimiHostInfo{kind: kimiHostCLI, binPath: cliBin, pkgPath: cliPkgPath}
-	}
-	if kapServerPath != "" {
+	case kapServerPath != "":
 		return kimiHostInfo{kind: kimiHostDesktop, desktopVer: desktopVer}
+	default:
+		return kimiHostInfo{}
 	}
-	return kimiHostInfo{}
 }
 
 func kimiAncestorCandidates(a kimiAncestor) []string {
@@ -245,16 +247,16 @@ func kimiAppBundleFromCmdLine(cmdLine string) string {
 		return ""
 	}
 	end := idx + len(".app")
-	if end < len(cmdLine) && cmdLine[end] != '/' && cmdLine[end] != '\\' && cmdLine[end] != ' ' {
+	if end < len(cmdLine) && !strings.ContainsRune(`/\ "'`+"\t", rune(cmdLine[end])) {
 		return ""
 	}
-	start := strings.LastIndex(cmdLine[:idx], " /")
-	if start >= 0 {
-		start++
-	} else {
-		start = 0
+	start := 0
+	for _, sep := range []string{" /", "\t/", "\"/", "'/", "=/"} {
+		if i := strings.LastIndex(cmdLine[:idx], sep); i >= 0 && i+1 > start {
+			start = i + 1
+		}
 	}
-	return strings.TrimSpace(cmdLine[start:end])
+	return strings.TrimSpace(strings.Trim(cmdLine[start:end], `"'`))
 }
 
 func kimiAppBundleRoot(p string) string {
