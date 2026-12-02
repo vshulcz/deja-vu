@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Pre-execution plan checks (`deja check`, `hook-plan`, `hook-tool`, and `hook-antigravity`) now match prose plan steps against repo memory entries, project-scoped personal and promoted notes, and rejected or superseded session lifecycles.
+
 ## [0.25.2] - 2026-11-28
 
 GigaCode CLI and CodeBuddy IDE 4.x history readers (bringing `deja` to 53

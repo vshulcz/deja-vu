@@ -672,15 +672,26 @@ func stripQuotedAndCodeSpans(s string) string {
 // notes from .deja/notes.jsonl so `remember --repo` and `promote --repo` work
 // seamlessly alongside `deja repo` without duplicating index records.
 func readRepoMemoryAndNotes(root string) ([]sources.RepoEntry, int, error) {
-	entries, bad, err := sources.ReadRepoMemory(sources.RepoMemoryPath(root))
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return nil, bad, err
+	return readRepoMemoryAndNotesPolicy(root, policy.Policy{})
+}
+
+func readRepoMemoryAndNotesPolicy(root string, pol policy.Policy) ([]sources.RepoEntry, int, error) {
+	proj := sources.RepoMemoryProject(root)
+	memPath := sources.RepoMemoryPath(root)
+	var entries []sources.RepoEntry
+	var bad int
+	if !pol.Ignored(memPath, proj) {
+		var err error
+		entries, bad, err = sources.ReadRepoMemory(memPath)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return nil, bad, err
+		}
 	}
 	have := map[string]bool{}
 	for _, e := range entries {
 		have[e.ID] = true
 	}
-	if np := sources.RepoNotesFile(root); np != "" && np != sources.NotesFile() {
+	if np := sources.RepoNotesFile(root); np != "" && np != sources.NotesFile() && !pol.Ignored(np, proj) {
 		if ss, nerr := sources.ParseNotesFile(np); nerr == nil {
 			for _, s := range ss {
 				for _, m := range s.Messages {
@@ -721,7 +732,7 @@ func readRepoMemoryAndNotes(root string) ([]sources.RepoEntry, int, error) {
 		}
 		seenLivePath := map[string]bool{}
 		for _, lp := range livePaths {
-			if seenLivePath[lp] {
+			if seenLivePath[lp] || pol.Ignored(lp, proj) {
 				continue
 			}
 			seenLivePath[lp] = true
