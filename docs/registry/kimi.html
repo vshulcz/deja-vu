@@ -84,15 +84,20 @@
 <p>(<code>deja hook-session-end</code>), <code>PreToolUse</code> on <code>^mcp__deja__</code></p>
 <p>(<code>deja hook-mcp-call</code>), <code>PostToolUse</code> on <code>^(Edit|Write|Bash)$</code> and</p>
 <p><code>PostToolUseFailure</code> on <code>Bash</code> (<code>deja hook-tool-after --kimi</code>), plus</p>
-<p><code>PreToolUse</code> on <code>^(Edit|Write)$</code> (<code>deja hook-tool --defer</code>). On <code>&lt;= 2.8.x</code>,</p>
-<p><code>SessionStart</code> and <code>PostToolUse</code> output is dropped, so <code>hook-context --kimi</code></p>
-<p>stays silent (leaving the digest on <code>UserPromptSubmit --once</code>), <code>hook-tool</code></p>
-<p>defers edit recall to <code>UserPromptSubmit</code>, and <code>hook-tool-after --kimi</code></p>
-<p>defers command fix pairs. On <code>&gt;= 2.9.0</code>, <code>SessionStart</code> emits</p>
+<p><code>PreToolUse</code> on <code>^(Edit|Write)$</code> (<code>deja hook-tool --defer</code>). On CLI <code>&lt;= 2.8.x</code></p>
+<p>and Desktop <code>&lt;= 1.5.x</code>, <code>SessionStart</code> and <code>PostToolUse</code> output is dropped, so</p>
+<p><code>hook-context --kimi</code> stays silent (leaving the digest on</p>
+<p><code>UserPromptSubmit --once</code>), <code>hook-tool</code> defers edit recall to</p>
+<p><code>UserPromptSubmit</code>, and <code>hook-tool-after --kimi</code> defers command fix pairs. On</p>
+<p>CLI <code>&gt;= 2.9.0</code> and Desktop <code>&gt;= 1.6.0</code>, <code>SessionStart</code> emits</p>
 <p><code>hookSpecificOutput.additionalContext</code> and <code>PostToolUse</code> returns</p>
 <p><code>hookSpecificOutput.updatedToolOutput</code> for <code>Edit</code>/<code>Write</code> when <code>tool_output</code></p>
 <p>is under Kimi&#39;s 2000-character slice boundary (avoiding truncation of larger</p>
-<p>outputs and deferring <code>Bash</code>/error results to the next prompt).</p>
+<p>outputs and deferring <code>Bash</code>/error results to the next prompt). deja inspects</p>
+<p>the active host (stdin <code>client_type</code>, <code>KIMI_CLI</code>, and process ancestry) so an</p>
+<p>older CLI on <code>PATH</code> does not downgrade Desktop 1.6+ and Desktop does not</p>
+<p>enable outputs on CLI <code>&lt;= 2.8.x</code>, and honors <code>DEJA_KIMI_HOOK_OUTPUTS=1</code>/<code>0</code></p>
+<p>(host-independent), <code>DEJA_KIMI_DESKTOP_VERSION</code>, and <code>DEJA_KIMI_VERSION</code>.</p>
 <ul>
 <li><strong>Resume</strong>: <code>kimi --session &lt;sessionId&gt;</code>, run in the <code>workDir</code> from the</li>
 </ul>

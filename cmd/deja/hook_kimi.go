@@ -3,11 +3,15 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"encoding/json"
 	"fmt"
+	"io"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -19,20 +23,125 @@ import (
 
 const kimiBinaryTimeout = 500 * time.Millisecond
 
-var runKimiVersion = func(ctx context.Context, bin string) ([]byte, error) {
-	return proc.CommandContext(ctx, bin, "--version").Output()
+type kimiHostKind int
+
+const (
+	kimiHostUnknown kimiHostKind = iota
+	kimiHostCLI
+	kimiHostDesktop
+)
+
+type kimiHostInfo struct {
+	kind       kimiHostKind
+	binPath    string
+	pkgPath    string
+	desktopVer string
 }
 
-// kimiSupportsHookOutputs reports whether Kimi Code on this machine is >= 2.9.0,
-// which consumes SessionStart hookSpecificOutput.additionalContext and
-// PostToolUse hookSpecificOutput.updatedToolOutput (#6198).
-func kimiSupportsHookOutputs() bool {
-	if raw := strings.TrimSpace(os.Getenv("DEJA_KIMI_VERSION")); raw != "" {
-		return kimiSemverAtLeast29(raw)
+type kimiAncestor struct {
+	exe     string
+	cmdLine string
+	args    []string
+}
+
+var (
+	runKimiVersion = func(ctx context.Context, bin string) ([]byte, error) {
+		return proc.CommandContext(ctx, bin, "--version").Output()
 	}
-	bin, err := exec.LookPath("kimi")
-	if err != nil || bin == "" {
+	detectKimiHost = kimiDetectHostReal
+
+	plistShortVersionRe  = regexp.MustCompile(`(?s)<key>\s*CFBundleShortVersionString\s*</key>\s*<string>\s*([^<]+?)\s*</string>`)
+	plistBundleVersionRe = regexp.MustCompile(`(?s)<key>\s*CFBundleVersion\s*</key>\s*<string>\s*([^<]+?)\s*</string>`)
+	plistIdentityRe      = regexp.MustCompile(`(?is)<key>\s*CFBundle(?:Identifier|Name|DisplayName)\s*</key>\s*<string>\s*([^<]*kimi[^<]*)\s*</string>`)
+)
+
+// kimiSupportsHookOutputs reports whether the active Kimi Code host supports
+// SessionStart hookSpecificOutput.additionalContext and PostToolUse
+// hookSpecificOutput.updatedToolOutput (#6198, #6235): CLI >= 2.9.0 or Kimi
+// Desktop >= 1.6.0.
+//
+// DEJA_KIMI_HOOK_OUTPUTS=1/0 overrides host and version detection outright;
+// DEJA_KIMI_DESKTOP_VERSION and DEJA_KIMI_VERSION override Desktop and CLI
+// version checks independently.
+func kimiSupportsHookOutputs() bool {
+	return kimiSupportsHookOutputsFor(nil)
+}
+
+func kimiSupportsHookOutputsFor(rawStdin []byte) bool {
+	if override, ok := kimiHookOutputsOverride(); ok {
+		return override
+	}
+	host := detectKimiHost()
+	if host.kind == kimiHostUnknown {
+		host.kind = kimiPayloadHostKind(rawStdin)
+	} else if payloadKind := kimiPayloadHostKind(rawStdin); payloadKind == kimiHostDesktop && host.kind != kimiHostDesktop {
+		host.kind = kimiHostDesktop
+	}
+	switch host.kind {
+	case kimiHostDesktop:
+		if raw := strings.TrimSpace(os.Getenv("DEJA_KIMI_DESKTOP_VERSION")); raw != "" {
+			return kimiDesktopSemverAtLeast16(raw)
+		}
+		if host.desktopVer != "" {
+			return kimiDesktopSemverAtLeast16(host.desktopVer)
+		}
 		return false
+	case kimiHostCLI:
+		if raw := strings.TrimSpace(os.Getenv("DEJA_KIMI_VERSION")); raw != "" {
+			return kimiSemverAtLeast29(raw)
+		}
+		return kimiCLISupportsHookOutputs(host.binPath, host.pkgPath)
+	case kimiHostUnknown:
+		if raw := strings.TrimSpace(os.Getenv("DEJA_KIMI_VERSION")); raw != "" {
+			return kimiSemverAtLeast29(raw)
+		}
+		if raw := strings.TrimSpace(os.Getenv("DEJA_KIMI_DESKTOP_VERSION")); raw != "" {
+			return kimiDesktopSemverAtLeast16(raw)
+		}
+		return kimiCLISupportsHookOutputs("", "")
+	default:
+		return false
+	}
+}
+
+func kimiPayloadHostKind(raw []byte) kimiHostKind {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || trimmed[0] != '{' {
+		return kimiHostUnknown
+	}
+	var p struct {
+		ClientType      string `json:"client_type"`
+		ClientTypeCamel string `json:"clientType"`
+	}
+	if json.Unmarshal(trimmed, &p) != nil {
+		return kimiHostUnknown
+	}
+	ct := strings.ToLower(strings.TrimSpace(adoptGrok(p.ClientType, p.ClientTypeCamel)))
+	switch {
+	case ct == "":
+		return kimiHostUnknown
+	case strings.Contains(ct, "desktop"):
+		return kimiHostDesktop
+	case ct == "kimi_code_cli" || ct == "cli":
+		return kimiHostCLI
+	default:
+		return kimiHostUnknown
+	}
+}
+
+func kimiCLISupportsHookOutputs(binPath, pkgPath string) bool {
+	if pkgPath != "" {
+		if ver := kimiPackageVersionNear(pkgPath); ver != "" {
+			return kimiSemverAtLeast29(ver)
+		}
+	}
+	bin := binPath
+	if bin == "" {
+		var err error
+		bin, err = exec.LookPath("kimi")
+		if err != nil || bin == "" {
+			return false
+		}
 	}
 	if ver := kimiPackageVersionNear(bin); ver != "" {
 		return kimiSemverAtLeast29(ver)
@@ -44,6 +153,423 @@ func kimiSupportsHookOutputs() bool {
 		return false
 	}
 	return kimiSemverAtLeast29(string(out))
+}
+
+func kimiHookOutputsOverride() (val, ok bool) {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv("DEJA_KIMI_HOOK_OUTPUTS"))) {
+	case "1", "true", "yes", "on":
+		return true, true
+	case "0", "false", "no", "off":
+		return false, true
+	default:
+		return false, false
+	}
+}
+
+func kimiDetectHostReal() kimiHostInfo {
+	info := classifyKimiAncestors(kimiAncestors(8))
+	if info.kind == kimiHostUnknown && os.Getenv("KIMI_CLI") != "" {
+		info.kind = kimiHostCLI
+	}
+	return info
+}
+
+func classifyKimiAncestors(ancestors []kimiAncestor) kimiHostInfo {
+	var (
+		sawDesktop    bool
+		desktopVer    string
+		sawCLI        bool
+		cliBin        string
+		cliPkgPath    string
+		kapServerPath string
+	)
+	for _, a := range ancestors {
+		if match, ver := kimiDesktopAncestorMatch(a); match {
+			sawDesktop = true
+			if desktopVer == "" && ver != "" {
+				desktopVer = ver
+			}
+		}
+		if p := kimiKapServerPath(a); p != "" && kapServerPath == "" {
+			kapServerPath = p
+			if desktopVer == "" {
+				desktopVer = kimiDesktopVersionFromPath(p)
+			}
+		}
+		if bin, pkg, ok := kimiCLIAncestorMatch(a); ok {
+			sawCLI = true
+			if cliBin == "" && bin != "" {
+				cliBin = bin
+			}
+			if cliPkgPath == "" && pkg != "" {
+				cliPkgPath = pkg
+			}
+		}
+	}
+	if sawDesktop {
+		return kimiHostInfo{kind: kimiHostDesktop, desktopVer: desktopVer}
+	}
+	if sawCLI {
+		return kimiHostInfo{kind: kimiHostCLI, binPath: cliBin, pkgPath: cliPkgPath}
+	}
+	if kapServerPath != "" {
+		return kimiHostInfo{kind: kimiHostDesktop, desktopVer: desktopVer}
+	}
+	return kimiHostInfo{}
+}
+
+func kimiAncestorCandidates(a kimiAncestor) []string {
+	var out []string
+	add := func(s string) {
+		s = strings.TrimSpace(s)
+		if s != "" {
+			out = append(out, s)
+		}
+	}
+	add(a.exe)
+	for _, arg := range a.args {
+		add(arg)
+	}
+	if a.cmdLine != "" {
+		if app := kimiAppBundleFromCmdLine(a.cmdLine); app != "" {
+			add(app)
+		}
+	}
+	return out
+}
+
+func kimiAppBundleFromCmdLine(cmdLine string) string {
+	lower := strings.ToLower(cmdLine)
+	idx := strings.Index(lower, ".app")
+	if idx < 0 {
+		return ""
+	}
+	end := idx + len(".app")
+	if end < len(cmdLine) && cmdLine[end] != '/' && cmdLine[end] != '\\' && cmdLine[end] != ' ' {
+		return ""
+	}
+	start := strings.LastIndex(cmdLine[:idx], " /")
+	if start >= 0 {
+		start++
+	} else {
+		start = 0
+	}
+	return strings.TrimSpace(cmdLine[start:end])
+}
+
+func kimiAppBundleRoot(p string) string {
+	norm := strings.ReplaceAll(p, "\\", "/")
+	lower := strings.ToLower(norm)
+	idx := strings.Index(lower, ".app")
+	if idx < 0 {
+		return ""
+	}
+	end := idx + len(".app")
+	if end < len(norm) && norm[end] != '/' {
+		return ""
+	}
+	return filepath.FromSlash(norm[:end])
+}
+
+func kimiExeStem(p string) string {
+	base := strings.ToLower(filepath.Base(strings.TrimSpace(p)))
+	for _, ext := range []string{".exe", ".cmd", ".bat", ".app"} {
+		base = strings.TrimSuffix(base, ext)
+	}
+	return base
+}
+
+func kimiDesktopAncestorMatch(a kimiAncestor) (bool, string) {
+	for _, cand := range kimiAncestorCandidates(a) {
+		if appRoot := kimiAppBundleRoot(cand); appRoot != "" {
+			if kimiIsDesktopAppBundle(appRoot) {
+				return true, kimiDesktopVersionFromAppBundle(appRoot)
+			}
+		}
+	}
+	for _, p := range kimiPrimaryExeCandidates(a) {
+		stem := kimiExeStem(p)
+		switch stem {
+		case "kimi-code-desktop", "kimi-code-app", "kimi-desktop",
+			"kimi code", "kimi desktop", "kimi code desktop":
+			return true, kimiDesktopVersionFromPath(p)
+		case "kimi", "kimi-code":
+			if ver := kimiDesktopBundleVersionNear(p); ver != "" {
+				return true, ver
+			}
+			if kimiHasElectronBundle(p) {
+				return true, kimiDesktopVersionFromPath(p)
+			}
+		case "electron":
+			if ver := kimiDesktopBundleVersionNear(p); ver != "" {
+				return true, ver
+			}
+		}
+	}
+	return false, ""
+}
+
+func kimiPrimaryExeCandidates(a kimiAncestor) []string {
+	var out []string
+	if a.exe != "" {
+		out = append(out, a.exe)
+	}
+	if len(a.args) > 0 && a.args[0] != "" {
+		out = append(out, a.args[0])
+	}
+	return out
+}
+
+func kimiIsDesktopAppBundle(appRoot string) bool {
+	stem := kimiExeStem(appRoot)
+	if strings.Contains(stem, "kimi") {
+		return true
+	}
+	b, err := readLimitedFile(filepath.Join(appRoot, "Contents", "Info.plist"), 1<<20)
+	if err != nil {
+		return false
+	}
+	return plistIdentityRe.Match(b)
+}
+
+func kimiKapServerPath(a kimiAncestor) string {
+	for _, cand := range kimiAncestorCandidates(a) {
+		lower := strings.ToLower(strings.ReplaceAll(cand, "\\", "/"))
+		if kimiExeStem(cand) == "kap-server" ||
+			strings.Contains(lower, "/kap-server/") ||
+			strings.HasSuffix(lower, "/kap-server") ||
+			strings.Contains(lower, "/packages/kap-server") {
+			return cand
+		}
+	}
+	if strings.Contains(strings.ToLower(a.cmdLine), "kap-server") {
+		return a.cmdLine
+	}
+	return ""
+}
+
+func kimiCLIAncestorMatch(a kimiAncestor) (binPath, pkgPath string, ok bool) {
+	for _, p := range kimiPrimaryExeCandidates(a) {
+		if kimiExeStem(p) == "kimi" && !kimiHasElectronBundle(p) && kimiDesktopBundleVersionNear(p) == "" {
+			return p, "", true
+		}
+	}
+	for _, arg := range a.args {
+		lower := strings.ToLower(strings.ReplaceAll(arg, "\\", "/"))
+		if strings.Contains(lower, "@moonshot-ai/kimi-code") || strings.Contains(lower, "/apps/kimi-code/") {
+			return "", arg, true
+		}
+	}
+	return "", "", false
+}
+
+func kimiHasElectronBundle(exePath string) bool {
+	if !filepath.IsAbs(exePath) {
+		return false
+	}
+	dir := filepath.Dir(exePath)
+	for _, rel := range []string{
+		filepath.Join("resources", "app.asar"),
+		filepath.Join("resources", "app", "package.json"),
+	} {
+		if _, err := os.Stat(filepath.Join(dir, rel)); err == nil {
+			return true
+		}
+	}
+	return false
+}
+
+func kimiDesktopVersionFromPath(p string) string {
+	if p == "" {
+		return ""
+	}
+	if appRoot := kimiAppBundleRoot(p); appRoot != "" {
+		if ver := kimiDesktopVersionFromAppBundle(appRoot); ver != "" {
+			return ver
+		}
+	}
+	if ver := kimiDesktopBundleVersionNear(p); ver != "" {
+		return ver
+	}
+	if strings.HasSuffix(strings.ToLower(p), ".exe") && filepath.IsAbs(p) && isKimiDesktopExeForPE(p) {
+		if v, ok := peFixedFileVersion(p); ok {
+			return fmt.Sprintf("%d.%d.%d", v[0], v[1], v[2])
+		}
+	}
+	return ""
+}
+
+func isKimiDesktopExeForPE(p string) bool {
+	switch kimiExeStem(p) {
+	case "kimi-code-desktop", "kimi-code-app", "kimi-desktop",
+		"kimi code", "kimi desktop", "kimi code desktop":
+		return true
+	case "kimi", "kimi-code":
+		return kimiHasElectronBundle(p)
+	default:
+		return false
+	}
+}
+
+func kimiDesktopVersionFromAppBundle(appRoot string) string {
+	if ver := kimiInfoPlistVersion(filepath.Join(appRoot, "Contents", "Info.plist")); ver != "" {
+		return ver
+	}
+	if ver := kimiDesktopPackageJSONVersion(filepath.Join(appRoot, "Contents", "Resources", "app", "package.json")); ver != "" {
+		return ver
+	}
+	return kimiAsarPackageVersion(filepath.Join(appRoot, "Contents", "Resources", "app.asar"))
+}
+
+func kimiDesktopBundleVersionNear(p string) string {
+	if p == "" || !filepath.IsAbs(p) {
+		return ""
+	}
+	resolved, err := filepath.EvalSymlinks(p)
+	if err == nil && resolved != "" {
+		p = resolved
+	}
+	dir := p
+	if fi, statErr := os.Stat(p); statErr != nil || !fi.IsDir() {
+		dir = filepath.Dir(p)
+	}
+	for range 5 {
+		for _, pkgPath := range []string{
+			filepath.Join(dir, "package.json"),
+			filepath.Join(dir, "resources", "app", "package.json"),
+			filepath.Join(dir, "Contents", "Resources", "app", "package.json"),
+		} {
+			if ver := kimiDesktopPackageJSONVersion(pkgPath); ver != "" {
+				return ver
+			}
+		}
+		for _, asarPath := range []string{
+			filepath.Join(dir, "resources", "app.asar"),
+			filepath.Join(dir, "Contents", "Resources", "app.asar"),
+		} {
+			if ver := kimiAsarPackageVersion(asarPath); ver != "" {
+				return ver
+			}
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			break
+		}
+		dir = parent
+	}
+	return ""
+}
+
+func kimiInfoPlistVersion(plistPath string) string {
+	b, err := readLimitedFile(plistPath, 1<<20)
+	if err != nil {
+		return ""
+	}
+	if m := plistShortVersionRe.FindSubmatch(b); len(m) == 2 {
+		return strings.TrimSpace(string(m[1]))
+	}
+	if m := plistBundleVersionRe.FindSubmatch(b); len(m) == 2 {
+		return strings.TrimSpace(string(m[1]))
+	}
+	return ""
+}
+
+func isKimiDesktopPackageName(name string) bool {
+	switch strings.ToLower(strings.TrimSpace(name)) {
+	case "kimi-code-app", "kimi-code-desktop", "kimi-desktop",
+		"@moonshot-ai/kimi-code-app", "@moonshot-ai/kimi-code-desktop":
+		return true
+	default:
+		return false
+	}
+}
+
+func kimiDesktopPackageJSONVersion(path string) string {
+	b, err := readLimitedFile(path, 256*1024)
+	if err != nil {
+		return ""
+	}
+	var pkg struct {
+		Name    string `json:"name"`
+		Version string `json:"version"`
+	}
+	if json.Unmarshal(b, &pkg) != nil || !isKimiDesktopPackageName(pkg.Name) {
+		return ""
+	}
+	return strings.TrimSpace(pkg.Version)
+}
+
+func kimiAsarPackageVersion(asarPath string) string {
+	f, err := os.Open(asarPath)
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+
+	var hdr [16]byte
+	if _, err := io.ReadFull(f, hdr[:]); err != nil {
+		return ""
+	}
+	if binary.LittleEndian.Uint32(hdr[0:4]) != 4 {
+		return ""
+	}
+	headerSize := binary.LittleEndian.Uint32(hdr[4:8])
+	jsonLen := binary.LittleEndian.Uint32(hdr[12:16])
+	if headerSize < 8 || headerSize > 8*1024*1024 || jsonLen == 0 || jsonLen > headerSize-8 || jsonLen > 4*1024*1024 {
+		return ""
+	}
+	jsonBuf := make([]byte, jsonLen)
+	if _, err := io.ReadFull(f, jsonBuf); err != nil {
+		return ""
+	}
+	var idx struct {
+		Files map[string]struct {
+			Offset string `json:"offset"`
+			Size   int64  `json:"size"`
+		} `json:"files"`
+	}
+	if json.Unmarshal(jsonBuf, &idx) != nil {
+		return ""
+	}
+	entry, ok := idx.Files["package.json"]
+	if !ok || entry.Size <= 0 || entry.Size > 256*1024 {
+		return ""
+	}
+	offset, err := strconv.ParseInt(entry.Offset, 10, 64)
+	if err != nil || offset < 0 {
+		return ""
+	}
+	dataStart := int64(8) + int64(headerSize)
+	if offset > math.MaxInt64-dataStart {
+		return ""
+	}
+	if _, err := f.Seek(dataStart+offset, io.SeekStart); err != nil {
+		return ""
+	}
+	pkgBuf := make([]byte, entry.Size)
+	if _, err := io.ReadFull(f, pkgBuf); err != nil {
+		return ""
+	}
+	var pkg struct {
+		Name    string `json:"name"`
+		Version string `json:"version"`
+	}
+	if json.Unmarshal(pkgBuf, &pkg) != nil || !isKimiDesktopPackageName(pkg.Name) {
+		return ""
+	}
+	return strings.TrimSpace(pkg.Version)
+}
+
+func readLimitedFile(path string, maxBytes int64) ([]byte, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	if fi, statErr := f.Stat(); statErr == nil && fi.Size() > maxBytes {
+		return nil, fmt.Errorf("%s exceeds %d bytes", path, maxBytes)
+	}
+	return io.ReadAll(io.LimitReader(f, maxBytes))
 }
 
 func kimiPackageVersionNear(bin string) string {
@@ -81,11 +607,19 @@ func kimiPackageVersionNear(bin string) string {
 }
 
 func kimiSemverAtLeast29(raw string) bool {
+	return kimiSemverAtLeast(raw, 2, 9)
+}
+
+func kimiDesktopSemverAtLeast16(raw string) bool {
+	return kimiSemverAtLeast(raw, 1, 6)
+}
+
+func kimiSemverAtLeast(raw string, wantMajor, wantMinor int) bool {
 	major, minor, _, ok := parseKimiSemver(raw)
 	if !ok {
 		return false
 	}
-	return major > 2 || (major == 2 && minor >= 9)
+	return major > wantMajor || (major == wantMajor && minor >= wantMinor)
 }
 
 func hasSemverBoundary(s string, i int) bool {
@@ -176,14 +710,16 @@ func runKimiToolAfterHook(dir string, rest []string, cmd command) error {
 	})
 	afterText := hookOutputContext(out)
 
-	// Kimi >= 2.9 passes output.slice(0, 2000) in UTF-16 code units; replacing at
-	// the 2000-unit boundary would drop the tail of longer tool results (#6198).
-	canInline := kimiSupportsHookOutputs() &&
-		(payload.HookEventName == "" || payload.HookEventName == "PostToolUse") &&
+	// Kimi CLI >= 2.9 / Desktop >= 1.6 passes output.slice(0, 2000) in UTF-16
+	// code units; replacing at the 2000-unit boundary would drop the tail of
+	// longer tool results (#6198). Probe host capability last so Bash, errors,
+	// and oversized results skip process inspection.
+	canInline := (payload.HookEventName == "" || payload.HookEventName == "PostToolUse") &&
 		!payload.IsError &&
 		(toolName == "Edit" || toolName == "Write") &&
 		hasOutput &&
-		len(utf16.Encode([]rune(toolOutput))) < 2000
+		len(utf16.Encode([]rune(toolOutput))) < 2000 &&
+		kimiSupportsHookOutputsFor(raw)
 	if !canInline {
 		if afterText != "" {
 			deferText(dir, key, "hook-tool-after", afterText)
@@ -240,10 +776,10 @@ func joinKimiRecallParts(parts ...string) string {
 }
 
 func runKimiContextHook(dir string, rest []string, cmd command) error {
-	if !kimiSupportsHookOutputs() {
+	raw := readHookStdin()
+	if !kimiSupportsHookOutputsFor(raw) {
 		return nil
 	}
-	raw := readHookStdin()
 	key, event := readDeferredPayload(raw)
 	args := rest
 	if !hasFlag(args, "--once") {
