@@ -44,15 +44,20 @@ Media is out of scope.
   (`deja hook-session-end`), `PreToolUse` on `^mcp__deja__`
   (`deja hook-mcp-call`), `PostToolUse` on `^(Edit|Write|Bash)$` and
   `PostToolUseFailure` on `Bash` (`deja hook-tool-after --kimi`), plus
-  `PreToolUse` on `^(Edit|Write)$` (`deja hook-tool --defer`). On `<= 2.8.x`,
-  `SessionStart` and `PostToolUse` output is dropped, so `hook-context --kimi`
-  stays silent (leaving the digest on `UserPromptSubmit --once`), `hook-tool`
-  defers edit recall to `UserPromptSubmit`, and `hook-tool-after --kimi`
-  defers command fix pairs. On `>= 2.9.0`, `SessionStart` emits
+  `PreToolUse` on `^(Edit|Write)$` (`deja hook-tool --defer`). On CLI `<= 2.8.x`
+  and Desktop `<= 1.5.x`, `SessionStart` and `PostToolUse` output is dropped, so
+  `hook-context --kimi` stays silent (leaving the digest on
+  `UserPromptSubmit --once`), `hook-tool` defers edit recall to
+  `UserPromptSubmit`, and `hook-tool-after --kimi` defers command fix pairs. On
+  CLI `>= 2.9.0` and Desktop `>= 1.6.0`, `SessionStart` emits
   `hookSpecificOutput.additionalContext` and `PostToolUse` returns
   `hookSpecificOutput.updatedToolOutput` for `Edit`/`Write` when `tool_output`
   is under Kimi's 2000-character slice boundary (avoiding truncation of larger
-  outputs and deferring `Bash`/error results to the next prompt).
+  outputs and deferring `Bash`/error results to the next prompt). deja inspects
+  the active host (stdin `client_type`, `KIMI_CLI`, and process ancestry) so an
+  older CLI on `PATH` does not downgrade Desktop 1.6+ and Desktop does not
+  enable outputs on CLI `<= 2.8.x`, and honors `DEJA_KIMI_HOOK_OUTPUTS=1`/`0`
+  (host-independent), `DEJA_KIMI_DESKTOP_VERSION`, and `DEJA_KIMI_VERSION`.
 - **Resume**: `kimi --session <sessionId>`, run in the `workDir` from the
   session's `state.json`: Kimi refuses a session from any other directory
   (verified live on 0.28.1). A `workDir` that is gone is refused with a

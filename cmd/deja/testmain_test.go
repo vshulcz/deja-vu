@@ -22,6 +22,7 @@ func TestMain(m *testing.M) {
 		os.Exit(0)
 	}
 	openclawGatewayUp = func() bool { return false }
+	detectKimiHost = func() kimiHostInfo { return kimiHostInfo{} }
 	root, err := os.MkdirTemp("", "deja-command-test-")
 	if err != nil {
 		panic(err)
@@ -49,9 +50,12 @@ func TestMain(m *testing.M) {
 		"LOCALAPPDATA":             filepath.Join(root, "AppData", "Local"),
 		// A developer with DEJA_INDEX_DIR exported reads their own index
 		// here, and the suite went red on their machine only.
-		"DEJA_INDEX_DIR":       "",
-		"DEJA_NOTES_FILE":      "",
-		"DEJA_SOURCE_INSTANCE": "",
+		"DEJA_INDEX_DIR":            "",
+		"DEJA_NOTES_FILE":           "",
+		"DEJA_SOURCE_INSTANCE":      "",
+		"DEJA_KIMI_HOOK_OUTPUTS":    "",
+		"DEJA_KIMI_DESKTOP_VERSION": "",
+		"DEJA_KIMI_VERSION":         "",
 		// Set by grok on the hooks it runs, where hook-context and
 		// hook-prompt answer nothing (#4588).
 		"GROK_HOOK_EVENT": "",
