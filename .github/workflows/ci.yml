@@ -399,22 +399,49 @@ jobs:
           # (needs.test-shard.result is `abandoned`). Find out whether it was one
           # of this OS's. Every shard has finished by now, so a row that is not
           # `completed` is the API lagging: wait for it rather than call it a
-          # failure. filter=all with the newest attempt per name, because
-          # filter=latest drops the jobs a partial re-run did not repeat.
+          # failure. Query each attempt separately and take the newest attempt
+          # per name: filter=latest drops jobs a partial re-run did not repeat,
+          # while filter=all 502s on multi-attempt runs.
           all=$(jq -r '.include[] | "test \(.shard)/\(.of) / \(.os)"' <<<"$MATRIX")
+          cur_attempt=${GITHUB_RUN_ATTEMPT:-1}
+          tmp=$(mktemp -d)
+          trap 'rm -rf "$tmp"' EXIT
           got=
-          for _ in $(seq 1 60); do
-            got=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?filter=all&per_page=100" \
-              --jq '.jobs[] | [.name, .run_attempt, .status, (.conclusion // "")] | @tsv' |
-              sort -t$'\t' -k2,2n |
-              awk -F'\t' '{ row[$1] = $3 "\t" $4 } END { for (n in row) print n "\t" row[n] }') || { sleep 10; continue; }
-            pending=0
-            while IFS= read -r name; do
-              st=$(awk -F'\t' -v n="$name" '$1 == n { print $2 }' <<<"$got")
-              if [ "$st" != completed ]; then pending=1; fi
-            done <<<"$want"
-            [ "$pending" = 0 ] && break
-            sleep 10
+          for try in $(seq 1 24); do
+            fetch_ok=1
+            for a in $(seq 1 "$cur_attempt"); do
+              if [ "$a" -lt "$cur_attempt" ] && [ -f "$tmp/done-$a" ]; then
+                continue
+              fi
+              if gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$a/jobs?per_page=100" \
+                --jq '.jobs[] | [.name, .run_attempt, .status, (.conclusion // "")] | @tsv' \
+                >"$tmp/attempt-$a.tsv.tmp"; then
+                mv "$tmp/attempt-$a.tsv.tmp" "$tmp/attempt-$a.tsv"
+                if [ "$a" -lt "$cur_attempt" ]; then
+                  : >"$tmp/done-$a"
+                fi
+              else
+                rm -f "$tmp/attempt-$a.tsv.tmp"
+                fetch_ok=0
+                break
+              fi
+            done
+            if [ "$fetch_ok" = 1 ]; then
+              got=$(cat "$tmp"/attempt-*.tsv |
+                sort -t$'\t' -k2,2n |
+                awk -F'\t' '{ row[$1] = $3 "\t" $4 } END { for (n in row) print n "\t" row[n] }')
+              pending=0
+              while IFS= read -r name; do
+                st=$(awk -F'\t' -v n="$name" '$1 == n { print $2 }' <<<"$got")
+                if [ "$st" != completed ]; then pending=1; fi
+              done <<<"$want"
+              if [ "$pending" = 0 ]; then
+                break
+              fi
+            fi
+            if [ "$try" -lt 24 ]; then
+              sleep 10
+            fi
           done
           fail=0
           while IFS= read -r name; do
