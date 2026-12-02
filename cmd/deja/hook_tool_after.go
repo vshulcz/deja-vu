@@ -693,7 +693,7 @@ func repoMemoryLineForFailedOutput(cwd, command, output string, pol policy.Polic
 	if err != nil || len(entries) == 0 {
 		return ""
 	}
-	tree := orientRepoTree(root)
+	tree := hookRepoTree("", root)
 	combined := command + "\n" + output
 	seen := map[string]bool{}
 	var citedFiles []string

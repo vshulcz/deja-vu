@@ -7,6 +7,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/vshulcz/deja-vu/internal/app"
 	"github.com/vshulcz/deja-vu/internal/digest"
 	"github.com/vshulcz/deja-vu/internal/index"
 	"github.com/vshulcz/deja-vu/internal/model"
@@ -540,7 +541,7 @@ func recallTextResultIn(dir, q, harness, project string, limit, offset, budget i
 			if result.Tier == search.TierRelevance {
 				what = "sessions ranked by wording"
 			}
-			return fmt.Sprintf("No more %s for %q: %s total, offset %d.", what, clampEcho(q), aboutCount(total, about), offset), 0, 0, nil, nil, nil
+			return fmt.Sprintf("No more %s for %q: %s total, offset %d.", what, clampEcho(q), app.AboutCount(total, about), offset), 0, 0, nil, nil, nil
 		}
 		hits = hits[offset:]
 	}
@@ -689,7 +690,7 @@ func rankRecall(dir, q, harness, project string, window int) (rankedRecall, erro
 	}
 	// Matching sessions ranking never read count toward the total all the
 	// same (#5467).
-	unread, about := unreadSessions(result), unreadEstimated(result)
+	unread, about := app.UnreadSessions(result.Unread), app.UnreadEstimated(result.Unread)
 	if len(pathScope) > 0 {
 		hits = inProjectHits(hits, pathScope)
 	}
@@ -734,10 +735,10 @@ func rankRecall(dir, q, harness, project string, window int) (rankedRecall, erro
 			// What the two runs left unread: the machine's figure covers
 			// the project's sessions too, so the larger of the two.
 			if rest == nil {
-				unread, about = unreadSessions(pr), unreadEstimated(pr)
+				unread, about = app.UnreadSessions(pr.Unread), app.UnreadEstimated(pr.Unread)
 			} else {
-				unread = max(unreadSessions(pr), unread+len(hits)-len(ph)-len(rest))
-				about = about || unreadEstimated(pr)
+				unread = max(app.UnreadSessions(pr.Unread), unread+len(hits)-len(ph)-len(rest))
+				about = about || app.UnreadEstimated(pr.Unread)
 			}
 			result, o2, policyHidden = pr, po2, phidden
 			// The machine's best answer keeps a place, from the same tier only,

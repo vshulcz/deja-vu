@@ -11,7 +11,6 @@ import (
 
 	"github.com/vshulcz/deja-vu/internal/app"
 	"github.com/vshulcz/deja-vu/internal/cliarg"
-	"github.com/vshulcz/deja-vu/internal/digest"
 	"github.com/vshulcz/deja-vu/internal/index"
 	"github.com/vshulcz/deja-vu/internal/model"
 	"github.com/vshulcz/deja-vu/internal/nfcfold"
@@ -117,10 +116,10 @@ func cmdShow(dir string, rest []string, sourceInstance string) error {
 	// A day bucket's date is the day the index was built in, not the moment a
 	// line was written: read in another zone, `show` lists a record dated the
 	// day before the id says, and nothing connected the two (#1006).
-	if note := bucketDayNote(s); note != "" {
+	if note := app.BucketDayNote(s); note != "" {
 		fmt.Fprintln(os.Stderr, note)
 	}
-	printSpawnEdges(os.Stderr, dir, s)
+	writeSpawnEdges(os.Stderr, dir, s)
 	if s.Harness == "claude" && sources.IsPromptLog(s.Path) {
 		fmt.Fprintln(os.Stderr, "deja: only the prompts are left — Claude Code deleted the transcript, and history.jsonl kept what was typed")
 	}
@@ -166,73 +165,18 @@ func showWindowNote(offset, returned, total int) string {
 	return app.FormatSliceWindowNote(offset, returned, total)
 }
 
-// printSpawnEdges names the sessions around this one when an agent spawned it
-// or spawned others from it. A subagent's work lives in its own session, so a
-// reader who found the parent could not get to it and a reader who found the
-// child could not say what asked for it (#1385).
-func printSpawnEdges(w io.Writer, dir string, s model.Session) {
-	switch {
-	case s.Parent != "" && s.Kind == "fork":
-		// A Codex fork names the thread it branched from; nothing spawned it.
-		fmt.Fprintf(w, "deja: forked from %s — `deja show %s`\n", digest.Short(s.Parent), pasteSafe(digest.Short(s.Parent)))
-	case s.Parent != "":
-		by := ""
-		if s.Agent != "" {
-			by = " as " + s.Agent
-		}
-		fmt.Fprintf(w, "deja: spawned from %s%s — `deja show %s`\n", digest.Short(s.Parent), by, pasteSafe(digest.Short(s.Parent)))
-	case s.Kind != "" && s.IsImported():
-		// The parent is on the machine that sent it.
-		fmt.Fprintf(w, "deja: %s session from another machine\n", s.Kind)
-	case s.Kind != "":
-		// A kind with no parent is all the harness recorded; saying which
-		// session asked for it would be a guess.
-		fmt.Fprintf(w, "deja: %s session — the harness records no parent for it\n", s.Kind)
-	}
+// writeSpawnEdges resolves child sessions and formats spawn edges onto w.
+func writeSpawnEdges(w io.Writer, dir string, s model.Session) {
 	children, err := ChildrenOfSession(dir, s.ID)
-	if err != nil || len(children) == 0 {
-		return
+	if err != nil {
+		children = nil
 	}
-	// A long session spawns a hundred agents; naming them all buries the line
-	// that says how many there were.
-	const named = 3
-	ids := make([]string, 0, named)
-	for _, c := range children[:min(named, len(children))] {
-		ids = append(ids, digest.Short(c.ID))
-	}
-	rest := ""
-	if len(children) > len(ids) {
-		rest = fmt.Sprintf(" and %d more", len(children)-len(ids))
-	}
-	fmt.Fprintf(w, "deja: spawned %d session%s: %s%s\n", len(children), pluralS(len(children)), strings.Join(ids, ", "), rest)
+	app.FormatSpawnEdges(w, s, children, pasteSafe)
 }
 
 // ChildrenOfSession is a thin seam so the surface can be tested without an
 // index on disk.
 var ChildrenOfSession = index.ChildrenOf
-
-// bucketDayNote explains a note bucket's date when the records inside it fall
-// on a different local day than the id claims — and stays silent otherwise, so
-// the ordinary case gains no line.
-func bucketDayNote(s model.Session) string {
-	if s.Harness != "deja" || !strings.HasPrefix(s.ID, "deja-20") {
-		return ""
-	}
-	parts := strings.Split(strings.TrimPrefix(s.ID, "deja-"), "-")
-	if len(parts) < 3 {
-		return ""
-	}
-	day := strings.Join(parts[:3], "-")
-	for _, m := range s.Messages {
-		if m.Time.IsZero() {
-			continue
-		}
-		if m.Time.Local().Format("2006-01-02") != day {
-			return fmt.Sprintf("deja: %s in this id is the day the index was built in; the times below are this machine's — `deja index` regroups them", day)
-		}
-	}
-	return ""
-}
 
 type showOptions struct {
 	id, harness   string
@@ -413,22 +357,14 @@ func cmdCtx(dir string, rest []string) error {
 	// Which rung answered, said out loud on stderr as the search screen says
 	// it — stdout stays the context block an agent parses. ctx served an
 	// answer to a word the caller never typed and said nothing about it.
-	switch {
-	case result.Neighbour:
+	switch app.ApplySearchLadder(&o, searchLadderInput(result)) {
+	case app.RungExact:
+	case app.RungNeighbour:
 		printNeighbour(os.Stderr, result.Variants)
-		o.Stemmed = true
-		o.FuzzyVariants = result.Variants
-	case result.Stemmed:
+	case app.RungStemmed:
 		printStemmed(os.Stderr, result.Variants)
-		o.Stemmed = true
-		o.FuzzyVariants = result.Variants
-	case result.Fuzzy:
+	case app.RungFuzzy:
 		printSpellings(os.Stderr, result.Variants)
-		o.Fuzzy = true
-		o.FuzzyVariants = result.Variants
-	}
-	if result.Tier == search.TierClose && o.FuzzyVariants == nil {
-		o.FuzzyVariants = result.Variants
 	}
 	var hits []search.Hit
 	if result.Tier == search.TierError {

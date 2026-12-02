@@ -2,8 +2,11 @@ package app
 
 import (
 	"fmt"
+	"io"
 	"strings"
 
+	"github.com/vshulcz/deja-vu/internal/digest"
+	"github.com/vshulcz/deja-vu/internal/model"
 	"github.com/vshulcz/deja-vu/internal/search"
 	"github.com/vshulcz/deja-vu/internal/utf8cut"
 )
@@ -131,4 +134,63 @@ func pluralS(n int) string {
 		return ""
 	}
 	return "s"
+}
+
+// BucketDayNote explains a note bucket's date when its messages fall on a
+// different local day than the bucket id names, and returns empty otherwise.
+func BucketDayNote(s model.Session) string {
+	if s.Harness != "deja" || !strings.HasPrefix(s.ID, "deja-20") {
+		return ""
+	}
+	parts := strings.Split(strings.TrimPrefix(s.ID, "deja-"), "-")
+	if len(parts) < 3 {
+		return ""
+	}
+	day := strings.Join(parts[:3], "-")
+	for _, m := range s.Messages {
+		if m.Time.IsZero() {
+			continue
+		}
+		if m.Time.Local().Format("2006-01-02") != day {
+			return fmt.Sprintf("deja: %s in this id is the day the index was built in; the times below are this machine's — `deja index` regroups them", day)
+		}
+	}
+	return ""
+}
+
+// FormatSpawnEdges writes parent/fork/spawn provenance lines for s and up to
+// three direct children. quoteID formats parent IDs for shell display and
+// defaults to the identity function when nil.
+func FormatSpawnEdges(w io.Writer, s model.Session, children []model.Session, quoteID func(string) string) {
+	if quoteID == nil {
+		quoteID = func(id string) string { return id }
+	}
+	shortParent := digest.Short(s.Parent)
+	switch {
+	case s.Parent != "" && s.Kind == "fork":
+		fmt.Fprintf(w, "deja: forked from %s — `deja show %s`\n", shortParent, quoteID(shortParent))
+	case s.Parent != "":
+		by := ""
+		if s.Agent != "" {
+			by = " as " + s.Agent
+		}
+		fmt.Fprintf(w, "deja: spawned from %s%s — `deja show %s`\n", shortParent, by, quoteID(shortParent))
+	case s.Kind != "" && s.IsImported():
+		fmt.Fprintf(w, "deja: %s session from another machine\n", s.Kind)
+	case s.Kind != "":
+		fmt.Fprintf(w, "deja: %s session — the harness records no parent for it\n", s.Kind)
+	}
+	if len(children) == 0 {
+		return
+	}
+	const named = 3
+	ids := make([]string, 0, min(named, len(children)))
+	for _, c := range children[:min(named, len(children))] {
+		ids = append(ids, digest.Short(c.ID))
+	}
+	rest := ""
+	if len(children) > len(ids) {
+		rest = fmt.Sprintf(" and %d more", len(children)-len(ids))
+	}
+	fmt.Fprintf(w, "deja: spawned %d session%s: %s%s\n", len(children), pluralS(len(children)), strings.Join(ids, ", "), rest)
 }

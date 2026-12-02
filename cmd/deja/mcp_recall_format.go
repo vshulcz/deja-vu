@@ -4,10 +4,10 @@ import (
 	"fmt"
 	"os"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
+	"github.com/vshulcz/deja-vu/internal/app"
 	"github.com/vshulcz/deja-vu/internal/digest"
 	"github.com/vshulcz/deja-vu/internal/index"
 	"github.com/vshulcz/deja-vu/internal/model"
@@ -108,7 +108,7 @@ func recallPageFooter(b *strings.Builder, hits []search.Hit, result index.Search
 		if pageFull {
 			page = " (page full)"
 		}
-		more = fmt.Sprintf("\n%s more %s%s — call recall again with offset=%d.\n", aboutCount(left, about), what, page, offset+served)
+		more = fmt.Sprintf("\n%s more %s%s — call recall again with offset=%d.\n", app.AboutCount(left, about), what, page, offset+served)
 	}
 	// The move the paging line cannot offer. A hit quotes at most three of its
 	// matches, so a session that matched hundreds of times arrives as a
@@ -690,23 +690,13 @@ var recallSearch = index.SearchWithRecoveryDetailed
 // recallRankFromWithLive is recallRankWithLive on a search already run.
 func recallRankFromWithLive(dir, q string, o search.Options, result index.SearchResult, live map[string]bool, liveKnown bool) (index.SearchResult, search.Options, []search.Hit, int, error) {
 	var err error
-	ss := withoutScoped(result)
+	ss := app.WithoutScopedSessions(result.Sessions, result.Unread)
 	if liveKnown {
 		ss = withoutExcludedSessions(ss, live)
 	} else {
 		ss = withoutLiveSessions(dir, ss)
 	}
-	o.Tier = result.Tier
-	o.Unread = result.Unread
-	if result.Stemmed {
-		o.Stemmed = true
-		o.FuzzyVariants = result.Variants
-	} else if result.Fuzzy {
-		o.FuzzyVariants = result.Variants
-	}
-	if o.Tier == search.TierClose && o.FuzzyVariants == nil {
-		o.FuzzyVariants = result.Variants
-	}
+	app.ApplySearchResult(&o, searchLadderInput(result))
 	var hits []search.Hit
 	if result.Tier == search.TierError {
 		hits = search.ErrorHits(ss, o.Query)
@@ -716,7 +706,7 @@ func recallRankFromWithLive(dir, q string, o search.Options, result index.Search
 		return index.SearchResult{}, o, nil, 0, err
 	}
 	hits, policyHidden := policyFilterHitsCounted(policy.ActivationMCP, hits)
-	policyHidden += unreadWithheld(result)
+	policyHidden += app.UnreadWithheld(result.Unread)
 	o.Activation = policy.ActivationMCP
 	if !embedOff() {
 		hits = maybeRerank(dir, hits, o, os.Stderr)
@@ -731,52 +721,6 @@ func recallRankFromWithLive(dir, q string, o search.Options, result index.Search
 	}
 	o.Semantic = semantic
 	return result, o, hits, policyHidden, nil
-}
-
-// withoutScoped is what a search read for its own ranking: the sessions
-// read only so a project's answer could be cut from it are left out.
-func withoutScoped(r index.SearchResult) []model.Session {
-	if r.Unread == nil || len(r.Unread.Scoped) == 0 {
-		return r.Sessions
-	}
-	out := make([]model.Session, 0, len(r.Sessions))
-	for _, s := range r.Sessions {
-		if !r.Unread.Scoped[s.Key()] {
-			out = append(out, s)
-		}
-	}
-	return out
-}
-
-// unreadWithheld is how many matching sessions the trust policy kept out of
-// the pool, which the filter after ranking never sees.
-func unreadWithheld(r index.SearchResult) int {
-	if r.Unread == nil {
-		return 0
-	}
-	return r.Unread.Withheld
-}
-
-// unreadEstimated says unreadSessions is an estimate: retrieval scaled it
-// from a sample rather than checking each unread session against the text.
-func unreadEstimated(r index.SearchResult) bool {
-	return r.Unread != nil && r.Unread.Estimated
-}
-
-// aboutCount is n, said as an estimate when about is set.
-func aboutCount(n int, about bool) string {
-	if about {
-		return fmt.Sprintf("about %d", n)
-	}
-	return strconv.Itoa(n)
-}
-
-// unreadSessions is how many matching sessions retrieval left unread.
-func unreadSessions(r index.SearchResult) int {
-	if r.Unread == nil {
-		return 0
-	}
-	return r.Unread.Sessions
 }
 
 // inProjectHits keeps the hits whose session belongs to one of names.

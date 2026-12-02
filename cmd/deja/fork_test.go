@@ -1492,7 +1492,7 @@ func TestAForkOpensWithoutASecondDigest(t *testing.T) {
 // source had spawned it.
 func TestShowSaysAForkWasForked(t *testing.T) {
 	var w strings.Builder
-	printSpawnEdges(&w, "", model.Session{ID: "fork-x", Kind: "fork", Parent: "01a0fb73-70b2-7572-bae8-690bebe8820f"})
+	writeSpawnEdges(&w, "", model.Session{ID: "fork-x", Kind: "fork", Parent: "01a0fb73-70b2-7572-bae8-690bebe8820f"})
 	if got := w.String(); !strings.Contains(got, "forked from 01a0fb73") || strings.Contains(got, "spawned") {
 		t.Errorf("a fork reads as spawned:\n%s", got)
 	}

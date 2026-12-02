@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/vshulcz/deja-vu/internal/atomicfile"
@@ -100,6 +101,7 @@ const (
 
 var (
 	repoSymbolMapCache                   sync.Map
+	repoSymbolMapWalks                   atomic.Int64
 	maxRepoSymbolFileBytes               int64 = 256 << 10
 	repoSymbolScanMaxFiles                     = 2000
 	repoSymbolScanMaxBytes               int64 = 16 << 20
@@ -145,6 +147,10 @@ func repoSymbolDiskPath(dir, scanRoot, cwd string) string {
 }
 
 func repoSymbolDiskCacheAllowed() (string, bool) {
+	return repoSymbolDiskCacheAllowedFor("")
+}
+
+func repoSymbolDiskCacheAllowedFor(dir string) (string, bool) {
 	if repoSymbolScanHook != nil ||
 		maxRepoSymbolFileBytes != 256<<10 ||
 		repoSymbolScanMaxFiles != 2000 ||
@@ -153,11 +159,17 @@ func repoSymbolDiskCacheAllowed() (string, bool) {
 		repoSymbolScanMinFilesBeforeDeadline != 128 {
 		return "", false
 	}
-	dir := getActiveDejaDir()
+	if dir == "" {
+		dir = getActiveDejaDir()
+	}
 	if dir == "" || !index.HasManifest(dir) {
 		return "", false
 	}
 	return dir, true
+}
+
+func repoCheckoutRefreshAllowed(dir string) bool {
+	return dir != "" && index.HasManifest(dir) && !index.RebuildInProgress(dir)
 }
 
 type symStrWriter struct {
@@ -444,21 +456,27 @@ func encodeRepoSymbolMap(idx repoSymbolMap) ([]byte, bool) {
 }
 
 func parseRepoSymbolHeader(data []byte) (time.Time, bool) {
+	at, ok, _ := parseRepoSymbolHeaderSnapshot(data, false)
+	return at, ok
+}
+
+func parseRepoSymbolHeaderSnapshot(data []byte, allowExpired bool) (time.Time, bool, bool) {
 	if len(data) < repoSymbolDiskHdrLen || string(data[:8]) != repoSymbolDiskMagic {
-		return time.Time{}, false
+		return time.Time{}, false, false
 	}
 	if binary.LittleEndian.Uint32(data[8:12]) != repoSymbolDiskVersion || data[12] > 1 {
-		return time.Time{}, false
+		return time.Time{}, false, false
 	}
 	atNano := int64(binary.LittleEndian.Uint64(data[13:21])) //nolint:gosec // signed UnixNano bit-preserved in fixed header
 	if atNano == 0 {
-		return time.Time{}, false
+		return time.Time{}, false, false
 	}
 	at := time.Unix(0, atNano)
-	if time.Since(at) >= repoSymbolDiskTTL {
-		return time.Time{}, false
+	expired := time.Since(at) >= repoSymbolDiskTTL
+	if expired && !allowExpired {
+		return time.Time{}, false, true
 	}
-	return at, true
+	return at, true, expired
 }
 
 func (r *symBinReader) readSymStringPool() (int, bool) {
@@ -576,14 +594,19 @@ func (r *symBinReader) readFirstDeclMap() (map[string]symbolDeclLoc, bool) {
 }
 
 func decodeRepoSymbolMap(data []byte, cwd string) (repoSymbolMap, bool) {
-	at, ok := parseRepoSymbolHeader(data)
+	idx, ok, _ := decodeRepoSymbolMapSnapshot(data, cwd, false)
+	return idx, ok
+}
+
+func decodeRepoSymbolMapSnapshot(data []byte, cwd string, allowExpired bool) (repoSymbolMap, bool, bool) {
+	at, ok, expired := parseRepoSymbolHeaderSnapshot(data, allowExpired)
 	if !ok {
-		return repoSymbolMap{}, false
+		return repoSymbolMap{}, false, expired
 	}
 	r := symBinReader{b: data[repoSymbolDiskHdrLen:]}
 	numFiles, ok := r.readSymStringPool()
 	if !ok {
-		return repoSymbolMap{}, false
+		return repoSymbolMap{}, false, false
 	}
 	files, okFiles := r.readFileEntries()
 	byStem, okStem := r.readStemSliceMap()
@@ -597,7 +620,7 @@ func decodeRepoSymbolMap(data []byte, cwd string) (repoSymbolMap, bool) {
 	fileMtimes, ok7 := r.strInt64Map()
 	fileSizes, ok8 := r.strInt64Map()
 	if !okFiles || !okStem || !ok1 || !ok2 || !ok3 || !ok4 || !ok5 || !okDecls || !ok6 || !ok7 || !ok8 || len(r.b) != 0 {
-		return repoSymbolMap{}, false
+		return repoSymbolMap{}, false, false
 	}
 
 	var cleanCWD string
@@ -620,19 +643,24 @@ func decodeRepoSymbolMap(data []byte, cwd string) (repoSymbolMap, bool) {
 		fileSizes:  fileSizes,
 		numFiles:   numFiles,
 		capped:     data[12] == 1,
-	}, true
+	}, true, expired
 }
 
 func loadRepoSymbolMapFromDisk(dir, scanRoot, cwd string) (repoSymbolMap, bool) {
+	idx, ok, _ := loadRepoSymbolMapDiskSnapshot(dir, scanRoot, cwd, false)
+	return idx, ok
+}
+
+func loadRepoSymbolMapDiskSnapshot(dir, scanRoot, cwd string, allowExpired bool) (repoSymbolMap, bool, bool) {
 	data, err := os.ReadFile(repoSymbolDiskPath(dir, scanRoot, cwd))
 	if err != nil {
-		return repoSymbolMap{}, false
+		return repoSymbolMap{}, false, false
 	}
-	idx, ok := decodeRepoSymbolMap(data, cwd)
+	idx, ok, expired := decodeRepoSymbolMapSnapshot(data, cwd, allowExpired)
 	if !ok || !repoSymbolMapMtimesMatch(idx) {
-		return repoSymbolMap{}, false
+		return repoSymbolMap{}, false, false
 	}
-	return idx, true
+	return idx, true, expired
 }
 
 func saveRepoSymbolMapToDisk(dir, scanRoot, cwd string, idx repoSymbolMap) {
@@ -643,7 +671,40 @@ func saveRepoSymbolMapToDisk(dir, scanRoot, cwd string, idx repoSymbolMap) {
 	_ = atomicfile.Write(repoSymbolDiskPath(dir, scanRoot, cwd), data, 0o600)
 }
 
+func repoSymbolMapCached(dir, cwd string, allowExpired bool) (repoSymbolMap, bool, bool) {
+	if cwd == "" || policy.SourceHintsOff() {
+		return repoSymbolMap{}, true, false
+	}
+	scanRoot := safeScanRoot(cwd)
+	if scanRoot == "" {
+		return repoSymbolMap{}, true, false
+	}
+	cleanCWD := filepath.Clean(cwd)
+	if v, ok := repoSymbolMapCache.Load(scanRoot); ok {
+		if cached, ok := v.(repoSymbolMap); ok && cached.cwd == cleanCWD && !cached.at.IsZero() {
+			expired := time.Since(cached.at) >= 5*time.Second
+			if (!expired || allowExpired) && repoSymbolMapMtimesMatch(cached) {
+				return cached, true, expired
+			}
+		}
+	}
+	if diskDir, ok := repoSymbolDiskCacheAllowedFor(dir); ok {
+		if disk, hit, expired := loadRepoSymbolMapDiskSnapshot(diskDir, scanRoot, cwd, allowExpired); hit {
+			if !expired {
+				disk.at = time.Now()
+			}
+			repoSymbolMapCache.Store(scanRoot, disk)
+			return disk, true, expired
+		}
+	}
+	return repoSymbolMap{}, false, false
+}
+
 func loadRepoSymbolMap(cwd string) repoSymbolMap {
+	return loadRepoSymbolMapTo("", cwd)
+}
+
+func loadRepoSymbolMapTo(dir, cwd string) repoSymbolMap {
 	if cwd == "" || policy.SourceHintsOff() {
 		return repoSymbolMap{}
 	}
@@ -652,17 +713,8 @@ func loadRepoSymbolMap(cwd string) repoSymbolMap {
 		return repoSymbolMap{}
 	}
 	cleanCWD := filepath.Clean(cwd)
-	if v, ok := repoSymbolMapCache.Load(scanRoot); ok {
-		if cached, ok := v.(repoSymbolMap); ok && cached.cwd == cleanCWD && repoSymbolMapFresh(cached) {
-			return cached
-		}
-	}
-	if dir, ok := repoSymbolDiskCacheAllowed(); ok {
-		if disk, hit := loadRepoSymbolMapFromDisk(dir, scanRoot, cwd); hit {
-			disk.at = time.Now()
-			repoSymbolMapCache.Store(scanRoot, disk)
-			return disk
-		}
+	if cached, hit, expired := repoSymbolMapCached(dir, cwd, false); hit && !expired {
+		return cached
 	}
 	fi, err := os.Stat(scanRoot)
 	if err != nil || !fi.IsDir() {
@@ -681,6 +733,7 @@ func loadRepoSymbolMap(cwd string) repoSymbolMap {
 		fileMtimes: map[string]int64{},
 		fileSizes:  map[string]int64{},
 	}
+	repoSymbolMapWalks.Add(1)
 	scanStart := time.Now()
 	var bytesRead int64
 	_ = filepath.WalkDir(scanRoot, func(p string, d fs.DirEntry, walkErr error) error {
@@ -725,17 +778,17 @@ func loadRepoSymbolMap(cwd string) repoSymbolMap {
 	}
 	idx.at = time.Now()
 	repoSymbolMapCache.Store(scanRoot, idx)
-	if dir, ok := repoSymbolDiskCacheAllowed(); ok && len(idx.dirMtimes) > 0 && !idx.timedOut {
-		saveRepoSymbolMapToDisk(dir, scanRoot, cwd, idx)
+	if diskDir, ok := repoSymbolDiskCacheAllowedFor(dir); ok && len(idx.dirMtimes) > 0 && !idx.timedOut {
+		saveRepoSymbolMapToDisk(diskDir, scanRoot, cwd, idx)
 	}
 	return idx
 }
 
-func ensureRepoFileByRel(cwd string, qWords map[string]bool, symIdx *repoSymbolMap, byRel *map[string]repoFileEntry) {
+func ensureRepoFileByRelWith(cwd string, qWords map[string]bool, symIdx *repoSymbolMap, byRel *map[string]repoFileEntry, loader func(string) repoSymbolMap) {
 	if policy.SourceHintsOff() || len(qWords) == 0 || *byRel != nil || symIdx.numFiles != 0 {
 		return
 	}
-	*symIdx = loadRepoSymbolMap(cwd)
+	*symIdx = loader(cwd)
 	*byRel = buildRepoFileByRel(*symIdx)
 }
 

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/vshulcz/deja-vu/internal/app"
 	"github.com/vshulcz/deja-vu/internal/index"
 	"github.com/vshulcz/deja-vu/internal/model"
 	"github.com/vshulcz/deja-vu/internal/policy"
@@ -2348,13 +2349,13 @@ func TestBucketDayIsExplainedOnlyWhenItDiffers(t *testing.T) {
 
 	// Read where the record falls on the day the id names: no line.
 	time.Local = time.UTC
-	if note := bucketDayNote(s); note != "" {
+	if note := app.BucketDayNote(s); note != "" {
 		t.Errorf("a bucket read in its own zone was explained anyway: %q", note)
 	}
 
 	// Seven hours west, the same record is the previous day.
 	time.Local = time.FixedZone("west", -7*60*60)
-	note := bucketDayNote(s)
+	note := app.BucketDayNote(s)
 	if note == "" {
 		t.Fatal("nothing explains an id dated a day after the line inside it")
 	}
@@ -2366,7 +2367,7 @@ func TestBucketDayIsExplainedOnlyWhenItDiffers(t *testing.T) {
 	// own notes are grouped by day.
 	other := s
 	other.Harness = "claude"
-	if n := bucketDayNote(other); n != "" {
+	if n := app.BucketDayNote(other); n != "" {
 		t.Errorf("a transcript picked up the bucket note: %q", n)
 	}
 }

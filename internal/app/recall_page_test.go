@@ -55,3 +55,42 @@ func TestAssembleRecallBody(t *testing.T) {
 		})
 	}
 }
+
+func TestAboutCount(t *testing.T) {
+	if got := AboutCount(5, false); got != "5" {
+		t.Fatalf("AboutCount(5, false) = %q, want %q", got, "5")
+	}
+	if got := AboutCount(5, true); got != "about 5" {
+		t.Fatalf("AboutCount(5, true) = %q, want %q", got, "about 5")
+	}
+}
+
+func TestFormatContextOthersNote(t *testing.T) {
+	cases := []struct {
+		name  string
+		hits  int
+		about bool
+		want  string
+	}{
+		{name: "zero hits", hits: 0, want: ""},
+		{name: "single hit", hits: 1, want: ""},
+		{
+			name: "two exact hits singular",
+			hits: 2,
+			want: "\n1 other session matched this question — call the deja tool in \"recall\" mode (or recall) for the list if this one does not answer it.\n",
+		},
+		{
+			name:  "forty one estimated hits plural",
+			hits:  41,
+			about: true,
+			want:  "\nabout 40 other sessions matched this question — call the deja tool in \"recall\" mode (or recall) for the list if this one does not answer it.\n",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := FormatContextOthersNote(tc.hits, tc.about); got != tc.want {
+				t.Fatalf("FormatContextOthersNote(%d, %v) = %q, want %q", tc.hits, tc.about, got, tc.want)
+			}
+		})
+	}
+}
