@@ -804,6 +804,11 @@ func TestBlameDoesNotQuoteTheShapesThatCameAfterTheFirstPass(t *testing.T) {
 			own:  "  user turn (2m before edit): fix internal/pool/pool.go connection leak\n  user turn before edit: fix internal/pool/pool.go connection leak",
 			mark: "before edit",
 		},
+		{
+			name: "the fallback session ask blame quotes",
+			own:  "  session asked: fix internal/pool/pool.go connection leak",
+			mark: "session asked",
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := model.Session{
