@@ -210,3 +210,131 @@ insert into part values ('p1', 'm1', 's1', '{"type":"text","text":"sqliterc isol
 		t.Fatalf("unexpected stdin ParseOpencodeDBWhere result: %#v", ssLong)
 	}
 }
+
+func TestZedRowsErrorAndLiveBannerAbort(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX shell sqlite3 fixture is unix-only")
+	}
+	t.Run("zero_rows_exit1", func(t *testing.T) {
+		hermeticSourcesEnv(t)
+		script := "#!/bin/sh\ncase \"$*\" in\n" +
+			"*\"json_object('deja',1)\"*) printf '{\"deja\":1}\\n'; exit 0 ;;\n" +
+			"*from\\ threads*) printf 'Progr'; printf 'Error: disk I/O\\n' >&2; exit 1 ;;\n" +
+			"esac\nexit 0\n"
+		installFakeSQLiteScript(t, script)
+		db := filepath.Join(t.TempDir(), "threads.db")
+		if err := os.WriteFile(db, []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		_, err := zedRows(db, "summary", "")
+		if err == nil || !strings.Contains(err.Error(), "the store schema may have changed") || !strings.Contains(err.Error(), "Error: disk I/O") {
+			t.Fatalf("zedRows error = %v, want schemaChanged with disk I/O stderr", err)
+		}
+	})
+	t.Run("partial_row_exit1", func(t *testing.T) {
+		hermeticSourcesEnv(t)
+		script := "#!/bin/sh\ncase \"$*\" in\n" +
+			"*\"json_object('deja',1)\"*) printf '{\"deja\":1}\\n'; exit 0 ;;\n" +
+			"*from\\ threads*) printf '{\"summary\":\"ok\"}\\n{\"bad\":'; printf 'Error: corrupt page\\n' >&2; exit 1 ;;\n" +
+			"esac\nexit 0\n"
+		installFakeSQLiteScript(t, script)
+		db := filepath.Join(t.TempDir(), "threads.db")
+		if err := os.WriteFile(db, []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		_, err := zedRows(db, "summary", "")
+		if err == nil || !strings.Contains(err.Error(), "Error: corrupt page") || strings.Contains(err.Error(), "schema may have changed") {
+			t.Fatalf("zedRows partial error = %v, want raw child stderr without schemaChanged", err)
+		}
+	})
+	t.Run("live_banner_abort", func(t *testing.T) {
+		hermeticSourcesEnv(t)
+		t.Setenv("DEJA_STORE_TIMEOUT", "0")
+		script := "#!/bin/sh\ncase \"$*\" in\n" +
+			"*\"json_object('deja',1)\"*) printf '{\"deja\":1}\\n'; exit 0 ;;\n" +
+			"*from\\ threads*) awk 'BEGIN{for(i=0;i<20000;i++)print \"BANNER LINE NOT JSON\"}' ;;\n" +
+			"esac\nexit 0\n"
+		installFakeSQLiteScript(t, script)
+		db := filepath.Join(t.TempDir(), "threads.db")
+		if err := os.WriteFile(db, []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		_, err := zedRows(db, "summary", "")
+		if err == nil || !strings.Contains(err.Error(), "unexpected non-JSON output on sqlite3 stdout") {
+			t.Fatalf("zedRows live banner error = %v, want unexpected non-JSON output", err)
+		}
+	})
+}
+
+func TestSQLiteStoreReadersDecodeTrailingAndSubqueryErrors(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX shell sqlite3 fixture is unix-only")
+	}
+	readers := []struct {
+		name string
+		call func(db string) error
+	}{
+		{"omnigent", func(db string) error { _, err := ParseOmnigentDB(db); return err }},
+		{"orca", func(db string) error { _, err := ParseOrcaDB(db); return err }},
+		{"openclaw", func(db string) error { _, err := parseOpenClawDBWhere(db, ""); return err }},
+		{"grok", func(db string) error { _, err := ParseGrokDBSince(db, time.Time{}); return err }},
+		{"kiro", func(db string) error { _, err := ParseKiroDB(db); return err }},
+		{"devin", func(db string) error { _, err := ParseDevinDB(db); return err }},
+	}
+	actions := []struct {
+		name    string
+		action  string
+		wantSub string
+	}{
+		{"bad_decode", `printf '{"bad":\n'; printf 'Error: bad row\n' >&2; exit 1`, "Error: bad row"},
+		{"trailing_tokens", `printf 'Progr'; printf 'Error: trailing\n' >&2; exit 1`, "Error: trailing"},
+	}
+	for _, r := range readers {
+		for _, a := range actions {
+			t.Run(r.name+"_"+a.name, func(t *testing.T) {
+				hermeticSourcesEnv(t)
+				script := "#!/bin/sh\ncase \"$*\" in\n" +
+					"*\"json_object('deja',1)\"*) printf '{\"deja\":1}\\n'; exit 0 ;;\n" +
+					"*sqlite_master*|*table_info*|*count*) printf '1\\n'; exit 0 ;;\n" +
+					"*json_object*) " + a.action + " ;;\n" +
+					"esac\nexit 0\n"
+				installFakeSQLiteScript(t, script)
+				db := filepath.Join(t.TempDir(), "store.db")
+				if err := os.WriteFile(db, []byte("x"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				err := r.call(db)
+				if err == nil || !strings.Contains(err.Error(), a.wantSub) {
+					t.Fatalf("%s/%s error = %v, want substring %q", r.name, a.name, err, a.wantSub)
+				}
+			})
+		}
+	}
+
+	t.Run("kiro_session_dir_and_subquery_aborts", func(t *testing.T) {
+		hermeticSourcesEnv(t)
+		script := "#!/bin/sh\ncase \"$*\" in\n" +
+			"*\"json_object('deja',1)\"*) printf '{\"deja\":1}\\n'; exit 0 ;;\n" +
+			"*sqlite_master*|*table_info*|*count*) printf '1\\n'; exit 0 ;;\n" +
+			"*from\\ conversation_items*) printf 'Error: items failed\\n' >&2; exit 1 ;;\n" +
+			"*from\\ journal_rows*) printf 'Error: journal failed\\n' >&2; exit 1 ;;\n" +
+			"*from\\ conversations\\ c*) printf '{\"id\":\"11111111-1111-1111-1111-111111111111\",\"title\":\"t\"}\\n'; exit 0 ;;\n" +
+			"*from\\ agent_session_records*) printf '{\"id\":\"s1\",\"epoch\":\"1\",\"rec\":\"{}\"}\\n'; exit 0 ;;\n" +
+			"*conversations_v2*) printf '{\"key\":\"/workspace/demo\"}\\n'; exit 0 ;;\n" +
+			"esac\nexit 0\n"
+		installFakeSQLiteScript(t, script)
+		db := filepath.Join(t.TempDir(), "store.db")
+		if err := os.WriteFile(db, []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if got := KiroDBSessionDir(db, "c1"); got != "/workspace/demo" {
+			t.Fatalf("KiroDBSessionDir = %q, want /workspace/demo", got)
+		}
+		if _, err := ParseOmnigentDB(db); err == nil || !strings.Contains(err.Error(), "Error: items failed") {
+			t.Fatalf("ParseOmnigentDB items error = %v, want items failed", err)
+		}
+		if _, err := ParseOrcaDB(db); err == nil || !strings.Contains(err.Error(), "Error: journal failed") {
+			t.Fatalf("ParseOrcaDB journal error = %v, want journal failed", err)
+		}
+	})
+}
