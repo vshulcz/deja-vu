@@ -1,10 +1,13 @@
 package sources
 
 import (
+	"bufio"
 	"bytes"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"net/url"
 	"os"
 	"path"
@@ -302,8 +305,10 @@ func parseAntigravityWithOffset(path string, offset int64, scan func(func(map[st
 	// that ran it says it did (#4528).
 	pendingWrites := map[string]string{}
 	cwd := ""
+	fullLog := newAntigravityFullLog(path)
+	defer fullLog.Close()
 	if offset > 0 {
-		cwd = seedAntigravityBefore(path, offset, fromCalls, pendingWrites, &s.Started)
+		cwd = seedAntigravityBeforeWithFull(path, offset, fromCalls, pendingWrites, &s.Started, fullLog)
 	}
 	// The commands the latest planner row asked for, where they sit, waiting
 	// for the step that says how each ended. A step carries no call id, so
@@ -324,6 +329,7 @@ func parseAntigravityWithOffset(path string, offset int64, scan func(func(map[st
 			if str(m["type"]) != "CHECKPOINT" {
 				return
 			}
+			fullLog.hydrate(m)
 			if text := antigravityCheckpointSummary(str(m["content"])); text != "" {
 				t, _ := time.Parse(time.RFC3339Nano, str(m["created_at"]))
 				if t.IsZero() {
@@ -336,6 +342,7 @@ func parseAntigravityWithOffset(path string, offset int64, scan func(func(map[st
 		default:
 			return
 		}
+		fullLog.hydrate(m)
 		t, _ := time.Parse(time.RFC3339Nano, str(m["created_at"]))
 		if t.IsZero() {
 			t = s.Started
@@ -528,10 +535,350 @@ func antigravityTelemetry(s *model.Session, m map[string]any) {
 	}
 }
 
+const (
+	antigravityFullSeekMinSize int64 = 1 << 20
+	antigravityFullSeekStopGap int64 = 64 << 10
+)
+
+// antigravityFullLog streams transcript_full.jsonl beside transcript.jsonl,
+// binary-seeking to the first needed step on files >= 1 MiB so incremental
+// parses do not decode the full history (#6261).
+type antigravityFullLog struct {
+	path        string
+	opened      bool
+	missing     bool
+	f           *os.File
+	r           *bufio.Reader
+	size        int64
+	hasCur      bool
+	curStep     int64
+	curKind     string
+	curFull     map[string]any
+	hasLastWant bool
+	lastWant    int64
+	seeks       int
+	bytesRead   int64
+}
+
+type antigravityCountReader struct {
+	r io.Reader
+	n *int64
+}
+
+func (c antigravityCountReader) Read(p []byte) (int, error) {
+	k, err := c.r.Read(p)
+	*c.n += int64(k)
+	return k, err
+}
+
+func newAntigravityFullLog(transcriptPath string) *antigravityFullLog {
+	if filepath.Base(transcriptPath) == "transcript_full.jsonl" {
+		return nil
+	}
+	return &antigravityFullLog{
+		path: filepath.Join(filepath.Dir(transcriptPath), "transcript_full.jsonl"),
+	}
+}
+
+func (l *antigravityFullLog) Close() {
+	if l == nil {
+		return
+	}
+	if l.r != nil {
+		l.r.Reset(nil)
+		jsonlReaders.Put(l.r)
+		l.r = nil
+	}
+	if l.f != nil {
+		_ = l.f.Close()
+		l.f = nil
+	}
+}
+
+func antigravityHydrateFields(m map[string]any) []string {
+	if m == nil || m["step_index"] == nil || str(m["type"]) == "" {
+		return nil
+	}
+	tf, _ := m["truncated_fields"].([]any)
+	if len(tf) == 0 {
+		return nil
+	}
+	skipContent := str(m["type"]) == "GENERIC" && str(m["source"]) == "MODEL" &&
+		str(m["status"]) != "ERROR" && !IndexToolOutput() && !IndexToolPaths()
+	var fields []string
+	for _, raw := range tf {
+		field, ok := raw.(string)
+		if !ok || field == "" || field == "thinking" {
+			continue
+		}
+		if field == "content" && skipContent {
+			continue
+		}
+		fields = append(fields, field)
+	}
+	return fields
+}
+
+// antigravityLineStepIndex extracts the top-level integer "step_index" from
+// one JSONL object line without allocating or being misled by nested fields.
+func antigravityLineStepIndex(raw []byte) (int64, bool) {
+	raw = trimBOM(bytes.TrimSpace(raw))
+	if len(raw) == 0 || raw[0] != '{' {
+		return 0, false
+	}
+	depth := 0
+	expectKey := false
+	for i := 0; i < len(raw); i++ {
+		switch raw[i] {
+		case '"':
+			start := i + 1
+			i = antigravityScanJSONStringEnd(raw, start)
+			if i >= len(raw) {
+				return 0, false
+			}
+			if depth == 1 && expectKey {
+				key := raw[start:i]
+				expectKey = false
+				if bytes.Equal(key, []byte("step_index")) {
+					return antigravityParseJSONInt(raw[i+1:])
+				}
+			}
+		case '{':
+			depth++
+			expectKey = depth == 1
+		case '[':
+			depth++
+			expectKey = false
+		case '}', ']':
+			depth--
+			expectKey = false
+			if depth <= 0 {
+				return 0, false
+			}
+		case ',':
+			expectKey = depth == 1
+		}
+	}
+	return 0, false
+}
+
+func antigravityScanJSONStringEnd(raw []byte, i int) int {
+	for ; i < len(raw); i++ {
+		switch raw[i] {
+		case '\\':
+			i++
+		case '"':
+			return i
+		}
+	}
+	return len(raw)
+}
+
+func antigravityParseJSONInt(raw []byte) (int64, bool) {
+	i := 0
+	for i < len(raw) && (raw[i] == ' ' || raw[i] == '\t') {
+		i++
+	}
+	if i >= len(raw) || raw[i] != ':' {
+		return 0, false
+	}
+	i++
+	for i < len(raw) && (raw[i] == ' ' || raw[i] == '\t') {
+		i++
+	}
+	if i >= len(raw) || raw[i] < '0' || raw[i] > '9' {
+		return 0, false
+	}
+	var n int64
+	for ; i < len(raw) && raw[i] >= '0' && raw[i] <= '9'; i++ {
+		n = n*10 + int64(raw[i]-'0')
+	}
+	return n, true
+}
+
+func antigravityReadRawLine(r *bufio.Reader) ([]byte, int, error) {
+	frag, err := r.ReadSlice('\n')
+	if !errors.Is(err, bufio.ErrBufferFull) {
+		return frag, len(frag), err
+	}
+	var buf []byte
+	buf = append(buf, frag...)
+	total := len(frag)
+	for errors.Is(err, bufio.ErrBufferFull) {
+		frag, err = r.ReadSlice('\n')
+		buf = append(buf, frag...)
+		total += len(frag)
+	}
+	return buf, total, err
+}
+
+func probeAntigravityStep(r *bufio.Reader, pos int64) (int64, int64, bool) {
+	for range 16 {
+		line, n, err := antigravityReadRawLine(r)
+		pos += int64(n)
+		if len(line) > 0 {
+			if step, ok := antigravityLineStepIndex(line); ok {
+				return step, pos, true
+			}
+		}
+		if err != nil {
+			return 0, pos, false
+		}
+	}
+	return 0, pos, false
+}
+
+func (l *antigravityFullLog) seekStart(wantStep int64) int64 {
+	if l.size < antigravityFullSeekMinSize || wantStep <= 0 {
+		return 0
+	}
+	// Probe with a 4 KiB buffer instead of jsonlReader()'s 1 MiB buffer so binary
+	// search does not pre-read 1 MiB past EOF on every seek probe.
+	r := bufio.NewReaderSize(nil, 4096)
+	lo, hi := int64(0), l.size
+	var best int64
+	for hi-lo > antigravityFullSeekStopGap {
+		mid := lo + (hi-lo)/2
+		if _, err := l.f.Seek(mid, io.SeekStart); err != nil {
+			return 0
+		}
+		r.Reset(antigravityCountReader{r: l.f, n: &l.bytesRead})
+		l.seeks++
+		_, n, _ := antigravityReadRawLine(r) // mid >= antigravityFullSeekStopGap/2 > 0; align to next line
+		step, nextPos, ok := probeAntigravityStep(r, mid+int64(n))
+		if !ok || step >= wantStep {
+			hi = mid
+			continue
+		}
+		best = nextPos
+		lo = nextPos
+	}
+	return best
+}
+
+func (l *antigravityFullLog) positionAt(offset int64) bool {
+	if _, err := l.f.Seek(offset, io.SeekStart); err != nil {
+		return false
+	}
+	if l.r == nil {
+		l.r = jsonlReader()
+	}
+	l.r.Reset(antigravityCountReader{r: l.f, n: &l.bytesRead})
+	l.hasCur = false
+	l.curFull = nil
+	return true
+}
+
+func (l *antigravityFullLog) ensureReady(wantStep int64) bool {
+	if !l.opened {
+		l.opened = true
+		f, err := os.Open(l.path)
+		if err != nil {
+			l.missing = true
+			return false
+		}
+		fi, err := f.Stat()
+		if err != nil {
+			_ = f.Close()
+			l.missing = true
+			return false
+		}
+		l.f = f
+		l.size = fi.Size()
+		return l.positionAt(l.seekStart(wantStep))
+	}
+	if l.missing || l.f == nil {
+		return false
+	}
+	if l.hasLastWant && wantStep < l.lastWant {
+		return l.positionAt(l.seekStart(wantStep))
+	}
+	return true
+}
+
+func (l *antigravityFullLog) setCur(step int64, m map[string]any) {
+	l.hasCur = true
+	l.curStep = step
+	l.curKind = str(m["type"])
+	l.curFull = m
+}
+
+func (l *antigravityFullLog) advanceFromLine(res jsonLine, wantStep int64) bool {
+	if res.long {
+		if !res.ok || res.m == nil || res.m["step_index"] == nil {
+			return false
+		}
+		l.setCur(int64Of(res.m["step_index"]), res.m)
+		return true
+	}
+	step, ok := antigravityLineStepIndex(res.raw)
+	if !ok || step < wantStep {
+		return false
+	}
+	m, ok, _ := decodeJSONObjectLine(res.raw)
+	if !ok {
+		return false
+	}
+	l.setCur(step, m)
+	return true
+}
+
+func (l *antigravityFullLog) find(wantStep int64, wantKind string) map[string]any {
+	for {
+		if l.hasCur {
+			if l.curStep > wantStep {
+				return nil
+			}
+			if l.curStep == wantStep && l.curKind == wantKind {
+				return l.curFull
+			}
+			l.hasCur = false
+			l.curFull = nil
+		}
+		res, err := readJSONLine(l.r)
+		eof := err == nil || errors.Is(err, io.EOF)
+		if !res.long && len(res.raw) == 0 && err != nil {
+			return nil
+		}
+		if !l.advanceFromLine(res, wantStep) && !eof {
+			return nil
+		}
+	}
+}
+
+func (l *antigravityFullLog) hydrate(m map[string]any) {
+	if l == nil {
+		return
+	}
+	fields := antigravityHydrateFields(m)
+	if len(fields) == 0 {
+		return
+	}
+	wantStep := int64Of(m["step_index"])
+	if !l.ensureReady(wantStep) {
+		return
+	}
+	l.lastWant = wantStep
+	l.hasLastWant = true
+	full := l.find(wantStep, str(m["type"]))
+	if full == nil {
+		return
+	}
+	for _, field := range fields {
+		if val, exists := full[field]; exists {
+			m[field] = val
+		}
+	}
+}
+
 // seedAntigravityBefore populates fromCalls, pendingWrites, cwd, and started
 // from the latest PLANNER_RESPONSE before offset so tool execution steps at the
 // start of an appended tail deduplicate against their planner row's calls.
 func seedAntigravityBefore(path string, offset int64, fromCalls map[model.Message]int, pendingWrites map[string]string, started *time.Time) string {
+	return seedAntigravityBeforeWithFull(path, offset, fromCalls, pendingWrites, started, nil)
+}
+
+func seedAntigravityBeforeWithFull(path string, offset int64, fromCalls map[model.Message]int, pendingWrites map[string]string, started *time.Time, fullLog *antigravityFullLog) string {
 	f, err := os.Open(path)
 	if err != nil {
 		return ""
@@ -578,6 +925,7 @@ func seedAntigravityBefore(path string, offset int64, fromCalls map[model.Messag
 		if m == nil || str(m["source"]) != "MODEL" {
 			continue
 		}
+		fullLog.hydrate(m)
 		calls, c := antigravityToolCalls(m["tool_calls"], time.Time{})
 		if cwd == "" {
 			cwd = c
@@ -1471,13 +1819,17 @@ func antigravityParentProject(path, parent string) string {
 		}
 	}
 	var msgs []model.Message
+	parentFull := newAntigravityFullLog(parentTranscript)
+	defer parentFull.Close()
 	_ = scanJSONLFromOffset(parentTranscript, 0, func(m map[string]any) {
 		switch str(m["source"]) {
 		case "USER_EXPLICIT":
+			parentFull.hydrate(m)
 			if t := cleanAntigravityUserContent(str(m["content"])); t != "" {
 				msgs = append(msgs, model.Message{Role: "user", Text: t})
 			}
 		case "MODEL":
+			parentFull.hydrate(m)
 			calls, _ := antigravityToolCalls(m["tool_calls"], time.Time{})
 			msgs = append(msgs, calls...)
 			if text := strings.TrimSpace(str(m["content"])); text != "" {
