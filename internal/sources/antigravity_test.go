@@ -1279,3 +1279,93 @@ func TestUnwrapMCPCommandHeaderAndExtendedMCPTools(t *testing.T) {
 		t.Fatalf("AntigravityCommandCalls extended = %q, want %q", got, wantCmds)
 	}
 }
+
+func TestParseAntigravityHydratesTruncatedFieldsFromFullLog(t *testing.T) {
+	t.Setenv("DEJA_INDEX_COMMANDS", "1")
+	root := t.TempDir()
+	logs := filepath.Join(root, "brain", "sess-full-1", ".system_generated", "logs")
+	if err := os.MkdirAll(logs, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	transcript := filepath.Join(logs, "transcript.jsonl")
+	full := filepath.Join(logs, "transcript_full.jsonl")
+
+	compactLines := strings.Join([]string{
+		`{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","created_at":"2026-07-08T14:18:27Z","truncated_fields":["content"],"content":"<USER_REQUEST>\nhead prompt\n<truncated 100 bytes>\ntail prompt\n</USER_REQUEST>"}`,
+		`{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","created_at":"2026-07-08T14:18:28Z","truncated_fields":["content","tool_calls"],"content":"head reply\n<truncated 100 bytes>\ntail reply","tool_calls":[{"name":"run_command","args":{"CommandLine":"echo truncated"}}]}`,
+		`{"step_index":2,"source":"SYSTEM","type":"CHECKPOINT","created_at":"2026-07-08T14:18:29Z","truncated_fields":["content"],"content":"<SUMMARY>\nhead summary\n<truncated 100 bytes>\ntail summary\n</SUMMARY>"}`,
+	}, "\n") + "\n"
+
+	fullLines := strings.Join([]string{
+		`{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","created_at":"2026-07-08T14:18:27Z","content":"<USER_REQUEST>\nhead prompt\nelided-user-needle\ntail prompt\n</USER_REQUEST>"}`,
+		`{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","created_at":"2026-07-08T14:18:28Z","content":"head reply\nelided-assistant-needle\ntail reply","tool_calls":[{"name":"run_command","args":{"CommandLine":"go test ./full-cmd-needle","Cwd":"/work/full"}}]}`,
+		`{"step_index":2,"source":"SYSTEM","type":"CHECKPOINT","created_at":"2026-07-08T14:18:29Z","content":"<SUMMARY>\nhead summary\nelided-summary-needle\ntail summary\n</SUMMARY>"}`,
+	}, "\n") + "\n"
+
+	if err := os.WriteFile(transcript, []byte(compactLines), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(full, []byte(fullLines), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	ss, err := ParseAntigravityFile(transcript)
+	if err != nil || len(ss) != 1 {
+		t.Fatalf("ParseAntigravityFile = %v, len=%d", err, len(ss))
+	}
+	s := ss[0]
+	if s.Project != "work/full" {
+		t.Errorf("Project = %q, want work/full (from full tool_calls)", s.Project)
+	}
+	joined := make([]string, len(s.Messages))
+	for i, m := range s.Messages {
+		joined[i] = m.Role + ":" + m.Text
+	}
+	all := strings.Join(joined, "\n")
+	for _, needle := range []string{
+		"elided-user-needle",
+		"elided-assistant-needle",
+		"full-cmd-needle",
+		"elided-summary-needle",
+	} {
+		if !strings.Contains(all, needle) {
+			t.Errorf("parsed messages missing %q:\n%s", needle, all)
+		}
+	}
+
+	// Incremental tail parse starting after step 0 also hydrates truncated fields.
+	firstLineEnd := strings.IndexByte(compactLines, '\n') + 1
+	tailSS, err := ParseAntigravityFileFromOffset(transcript, int64(firstLineEnd))
+	if err != nil || len(tailSS) != 1 {
+		t.Fatalf("ParseAntigravityFileFromOffset = %v, len=%d", err, len(tailSS))
+	}
+	if len(tailSS[0].Messages) != len(s.Messages)-1 {
+		t.Fatalf("tail messages = %d, want %d", len(tailSS[0].Messages), len(s.Messages)-1)
+	}
+	for i, m := range tailSS[0].Messages {
+		if m.Text != s.Messages[i+1].Text || m.Role != s.Messages[i+1].Role {
+			t.Errorf("tail message[%d] = %+v, want %+v", i, m, s.Messages[i+1])
+		}
+	}
+}
+
+func TestParseAntigravityFallsBackWhenFullLogMissing(t *testing.T) {
+	root := t.TempDir()
+	logs := filepath.Join(root, "brain", "sess-no-full", ".system_generated", "logs")
+	if err := os.MkdirAll(logs, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	transcript := filepath.Join(logs, "transcript.jsonl")
+	compact := `{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","created_at":"2026-07-08T14:18:27Z","truncated_fields":["content"],"content":"<USER_REQUEST>\nhead prompt\n<truncated 100 bytes>\ntail prompt\n</USER_REQUEST>"}` + "\n"
+	if err := os.WriteFile(transcript, []byte(compact), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	ss, err := ParseAntigravityFile(transcript)
+	if err != nil || len(ss) != 1 || len(ss[0].Messages) != 1 {
+		t.Fatalf("ParseAntigravityFile = %v, %+v", err, ss)
+	}
+	if !strings.Contains(ss[0].Messages[0].Text, "head prompt") || !strings.Contains(ss[0].Messages[0].Text, "tail prompt") {
+		t.Errorf("fallback text = %q, want head and tail prompt", ss[0].Messages[0].Text)
+	}
+}

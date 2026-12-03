@@ -302,8 +302,9 @@ func parseAntigravityWithOffset(path string, offset int64, scan func(func(map[st
 	// that ran it says it did (#4528).
 	pendingWrites := map[string]string{}
 	cwd := ""
+	fullLog := newAntigravityFullLog(path)
 	if offset > 0 {
-		cwd = seedAntigravityBefore(path, offset, fromCalls, pendingWrites, &s.Started)
+		cwd = seedAntigravityBeforeWithFull(path, offset, fromCalls, pendingWrites, &s.Started, fullLog)
 	}
 	// The commands the latest planner row asked for, where they sit, waiting
 	// for the step that says how each ended. A step carries no call id, so
@@ -324,6 +325,7 @@ func parseAntigravityWithOffset(path string, offset int64, scan func(func(map[st
 			if str(m["type"]) != "CHECKPOINT" {
 				return
 			}
+			fullLog.hydrate(m)
 			if text := antigravityCheckpointSummary(str(m["content"])); text != "" {
 				t, _ := time.Parse(time.RFC3339Nano, str(m["created_at"]))
 				if t.IsZero() {
@@ -336,6 +338,7 @@ func parseAntigravityWithOffset(path string, offset int64, scan func(func(map[st
 		default:
 			return
 		}
+		fullLog.hydrate(m)
 		t, _ := time.Parse(time.RFC3339Nano, str(m["created_at"]))
 		if t.IsZero() {
 			t = s.Started
@@ -528,10 +531,82 @@ func antigravityTelemetry(s *model.Session, m map[string]any) {
 	}
 }
 
+type antigravityRecordKey struct {
+	step int64
+	kind string
+}
+
+// antigravityFullLog lazily loads transcript_full.jsonl beside transcript.jsonl
+// and restores any fields listed in a record's truncated_fields (#6261).
+type antigravityFullLog struct {
+	path   string
+	loaded bool
+	byKey  map[antigravityRecordKey]map[string]any
+}
+
+func newAntigravityFullLog(transcriptPath string) *antigravityFullLog {
+	if filepath.Base(transcriptPath) == "transcript_full.jsonl" {
+		return nil
+	}
+	return &antigravityFullLog{
+		path: filepath.Join(filepath.Dir(transcriptPath), "transcript_full.jsonl"),
+	}
+}
+
+func (l *antigravityFullLog) hydrate(m map[string]any) {
+	if l == nil || m == nil || m["step_index"] == nil {
+		return
+	}
+	tf, _ := m["truncated_fields"].([]any)
+	if len(tf) == 0 {
+		return
+	}
+	kind := str(m["type"])
+	if kind == "" {
+		return
+	}
+	if !l.loaded {
+		l.loaded = true
+		byKey := map[antigravityRecordKey]map[string]any{}
+		if err := scanJSONLFromOffset(l.path, 0, func(full map[string]any) {
+			if full["step_index"] == nil {
+				return
+			}
+			k := str(full["type"])
+			if k == "" {
+				return
+			}
+			byKey[antigravityRecordKey{step: int64Of(full["step_index"]), kind: k}] = full
+		}); err == nil {
+			l.byKey = byKey
+		}
+	}
+	if len(l.byKey) == 0 {
+		return
+	}
+	full, ok := l.byKey[antigravityRecordKey{step: int64Of(m["step_index"]), kind: kind}]
+	if !ok {
+		return
+	}
+	for _, rawField := range tf {
+		field, ok := rawField.(string)
+		if !ok || field == "" {
+			continue
+		}
+		if val, exists := full[field]; exists {
+			m[field] = val
+		}
+	}
+}
+
 // seedAntigravityBefore populates fromCalls, pendingWrites, cwd, and started
 // from the latest PLANNER_RESPONSE before offset so tool execution steps at the
 // start of an appended tail deduplicate against their planner row's calls.
 func seedAntigravityBefore(path string, offset int64, fromCalls map[model.Message]int, pendingWrites map[string]string, started *time.Time) string {
+	return seedAntigravityBeforeWithFull(path, offset, fromCalls, pendingWrites, started, nil)
+}
+
+func seedAntigravityBeforeWithFull(path string, offset int64, fromCalls map[model.Message]int, pendingWrites map[string]string, started *time.Time, fullLog *antigravityFullLog) string {
 	f, err := os.Open(path)
 	if err != nil {
 		return ""
@@ -578,6 +653,7 @@ func seedAntigravityBefore(path string, offset int64, fromCalls map[model.Messag
 		if m == nil || str(m["source"]) != "MODEL" {
 			continue
 		}
+		fullLog.hydrate(m)
 		calls, c := antigravityToolCalls(m["tool_calls"], time.Time{})
 		if cwd == "" {
 			cwd = c
