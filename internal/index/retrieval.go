@@ -111,7 +111,7 @@ func searchDetailedRead(dir string, o query.Options) (SearchResult, error) {
 	if ok {
 		defer unlock()
 	}
-	m, err := readManifestCached(dir)
+	m, err := readVisibleManifest(dir)
 	if err != nil {
 		return SearchResult{}, fmt.Errorf("manifest: %w", err)
 	}
@@ -736,7 +736,7 @@ func TopIDF(dir string) float64 {
 	if dir == "" {
 		dir = DefaultDir()
 	}
-	m, err := readManifestCached(dir)
+	m, err := readVisibleManifest(dir)
 	if err != nil {
 		return math.Inf(1)
 	}

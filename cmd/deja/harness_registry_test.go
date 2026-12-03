@@ -54,7 +54,7 @@ func TestHarnessRegistryCoversAllInstallPresenceAndDoctorRows(t *testing.T) {
 		mcpCount++
 		spec := d.MCPSpec("/bin/deja")
 		switch spec.(type) {
-		case *harness.JSONMCPSpec, *harness.TOMLMCPSpec, *harness.YAMLSectionSpec:
+		case *harness.JSONMCPSpec, *harness.TOMLMCPSpec, *harness.YAMLSectionSpec, *harness.FileAssetSpec:
 		default:
 			t.Fatalf("descriptor %q MCPSpec returned unsupported type %T", d.Name, spec)
 		}
@@ -86,13 +86,13 @@ func TestHarnessRegistryCoversAllInstallPresenceAndDoctorRows(t *testing.T) {
 			t.Errorf("%s doctorRow.wired(%q) = true after unwire", d.Name, spec.TargetPath())
 		}
 	}
-	if mcpCount != 33 {
-		t.Fatalf("registered MCPSpec count = %d, want 33", mcpCount)
+	if mcpCount != 38 {
+		t.Fatalf("registered MCPSpec count = %d, want 38", mcpCount)
 	}
 
 	t.Run("spec-probe-without-exe-has-no-disk-side-effects", func(t *testing.T) {
 		hermeticEnv(t)
-		for _, name := range []string{"codex", "grok", "hermes"} {
+		for _, name := range []string{"codex", "grok", "hermes", "openclaw", "cherrystudio"} {
 			d, ok := harnessRegistry().Lookup(name)
 			if !ok || d.MCPSpec == nil {
 				t.Fatalf("harnessRegistry().Lookup(%q) missing MCPSpec", name)
@@ -125,7 +125,7 @@ func TestHarnessRegistryCoversAllInstallPresenceAndDoctorRows(t *testing.T) {
 		"codebuddy", "workbuddy", "devin", "omnigent", "orca",
 		"senpi", "kimchi", "codewhale", "junie", "jetbrains",
 		"gjc", "clawcode", "ante",
-		"amp", "prime", "mcode", "trae", "goose",
+		"amp", "prime", "mcode", "trae", "goose", "cherrystudio", "kiro", "windsurf", "crush",
 	}
 	for _, name := range separateStoreTargets {
 		if _, err := wireRegisteredMCP(name, "/bin/deja", false); err != nil {

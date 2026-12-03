@@ -16,11 +16,16 @@ const maxCachedSnapshots = 4
 type indexSnapshot struct {
 	epoch uint64
 
-	fi         os.FileInfo
-	sessions   os.FileInfo
-	m          Manifest
-	manifestOK bool
-	views      *metaViews
+	fi           os.FileInfo
+	sessions     os.FileInfo
+	m            Manifest
+	manifestOK   bool
+	views        *metaViews
+	tombGlobalFI os.FileInfo
+	tombMirrorFI os.FileInfo
+	visibleOK    bool
+	visibleM     Manifest
+	visibleViews *metaViews
 
 	catalogSig string
 	catalogIdx *tokenIndex
@@ -47,6 +52,8 @@ func (s *indexSnapshot) clearDerived() {
 	s.cooccurStat, s.cooccurMap = nil, nil
 	s.fixesFI, s.fixesPairs, s.fixesOK = nil, nil, false
 	s.fileCountTarget, s.fileCountMtime, s.fileCount, s.fileCountOK = "", 0, 0, false
+	s.tombGlobalFI, s.tombMirrorFI = nil, nil
+	s.visibleM, s.visibleOK, s.visibleViews = Manifest{}, false, nil
 }
 
 func (s *indexSnapshot) clearAll() {
@@ -60,7 +67,8 @@ func (s *indexSnapshot) hasDerived() bool {
 		s.cooccurStat != nil ||
 		s.cooccurMap != nil ||
 		s.fixesOK ||
-		s.fileCountOK
+		s.fileCountOK ||
+		s.visibleOK
 }
 
 // snapshotStore manages per-directory indexSnapshot entries and monotonic epochs.
@@ -238,14 +246,35 @@ func cachedViewsFor(m Manifest) *metaViews {
 	snapshots.mu.Lock()
 	for _, d := range slices.Backward(snapshots.order) {
 		snap := snapshots.byDir[d]
-		if snap != nil && snap.manifestOK && snap.views != nil && sameTable(snap.views.sessions, m.Sessions) {
+		if snap == nil || !snap.manifestOK {
+			continue
+		}
+		if snap.views != nil && sameTable(snap.views.sessions, m.Sessions) {
 			v := snap.views
+			snapshots.mu.Unlock()
+			return v
+		}
+		if snap.visibleOK && snap.visibleViews != nil && sameTable(snap.visibleViews.sessions, m.Sessions) {
+			v := snap.visibleViews
 			snapshots.mu.Unlock()
 			return v
 		}
 	}
 	snapshots.mu.Unlock()
 	return &metaViews{sessions: m.Sessions}
+}
+
+func invalidateTombstoneSnapshots() {
+	snapshots.mu.Lock()
+	for _, snap := range snapshots.byDir {
+		if snap == nil {
+			continue
+		}
+		snap.tombGlobalFI, snap.tombMirrorFI = nil, nil
+		snap.visibleM, snap.visibleOK, snap.visibleViews = Manifest{}, false, nil
+		snap.fixesFI, snap.fixesPairs, snap.fixesOK = nil, nil, false
+	}
+	snapshots.mu.Unlock()
 }
 
 func cachedBucketDirs(dir string) map[string]*cachedBucketDir {
@@ -291,6 +320,8 @@ func storeManifestAtEpoch(dir string, wantEpoch uint64, fi, si os.FileInfo, m Ma
 	snap.fi, snap.sessions = fi, si
 	snap.m, snap.manifestOK = m, true
 	snap.views = &metaViews{sessions: m.Sessions}
+	snap.tombGlobalFI, snap.tombMirrorFI = nil, nil
+	snap.visibleM, snap.visibleOK, snap.visibleViews = Manifest{}, false, nil
 	snapshots.touchLocked(norm)
 	return true
 }

@@ -53,8 +53,12 @@ var launcherEnvSettings = map[string]bool{
 	"DEJA_AUTORECALL_LOCAL_ONLY": true,
 	"DEJA_NO_AUTO_INDEX":         true,
 	"DEJA_NO_SOURCE_HINTS":       true,
+	"DEJA_LIVE_RULES":            true,
 	"DEJA_SEARCH_ONLY":           true,
 	"DEJA_VAULT_BACKEND":         true,
+	"DEJA_KIMI_HOOK_OUTPUTS":     true,
+	"DEJA_KIMI_VERSION":          true,
+	"DEJA_KIMI_DESKTOP_VERSION":  true,
 }
 
 // launcherEnvLocation matches the DEJA_* variables that name a path: the index

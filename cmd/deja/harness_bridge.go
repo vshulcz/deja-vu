@@ -384,6 +384,22 @@ func probeDoctorYAMLWired(newSpec func(string) harness.Spec, path string) bool {
 	return err == nil && res.Wired
 }
 
+func probeDoctorFileAssetWired(newSpec func(string) harness.Spec, path string) bool {
+	if newSpec == nil {
+		return false
+	}
+	fs, ok := newSpec("").(*harness.FileAssetSpec)
+	if !ok {
+		return false
+	}
+	ops, _, _ := newDoctorJSONOps()
+	cp := *fs
+	cp.Path = path
+	cp.Ops = ops
+	res, err := cp.Probe()
+	return err == nil && res.Wired
+}
+
 func probeDoctorTOMLWired(path string) bool {
 	return len(probeDoctorTOMLKeys(path)) > 0
 }
@@ -497,4 +513,30 @@ func runJSONHooksSpec(spec *harness.JSONHooksSpec, uninstall bool) (installResul
 		return installResult{}, err
 	}
 	return installResult{Path: spec.Path, Action: wres.Action, Note: wres.Note}, nil
+}
+
+func runFileAssetSpec(spec *harness.FileAssetSpec, uninstall bool) (installResult, error) {
+	if spec == nil {
+		return installResult{}, errors.New("missing file asset spec")
+	}
+	cp := *spec
+	if cp.Ops == nil {
+		ops, _, _ := newCmdHarnessOps(false)
+		cp.Ops = ops
+	}
+	if uninstall {
+		if _, err := readConfig(cp.Path); err != nil {
+			return installResult{}, err
+		}
+		ures, err := cp.Unwire()
+		if err != nil {
+			return installResult{}, err
+		}
+		return installResult{Path: cp.Path, Action: ures.Action, Note: ures.Note}, nil
+	}
+	wres, err := cp.Wire()
+	if err != nil {
+		return installResult{}, err
+	}
+	return installResult{Path: cp.Path, Action: wres.Action, Note: wres.Note}, nil
 }

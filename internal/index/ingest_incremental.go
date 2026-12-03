@@ -71,6 +71,9 @@ func updateIndexPass(dir, harness, scope string, files map[string]FileState, for
 	if err == nil && miningChanged(old) {
 		force = true // search-only turned on or off: the sidecars go or come back whole
 	}
+	if err == nil && hasDeferredTombstones(dir, old) {
+		force = true
+	}
 	if err == nil && !force && newerIndex(old) {
 		sayNewerIndex(progress, dir, old)
 		return nil

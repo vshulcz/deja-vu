@@ -1362,7 +1362,7 @@ one line, and the array above is unchanged — a consumer reading
 `deja blame <path> --json` sees nothing new.
 
 ```json
-{"kind":"deja.blame-line","schema_version":2,"file":"pool.go","line":42,"commit":{"sha":"33ec9160c1","subject":"fix: one pool per shard","author":"someone","when":"2026-09-18T09:12:00Z"},"attributed":true,"rule":"wrote","matched":"cfg.MaxConns = int32(size)","said_before":"the pool was one per shard and the shard count moved at runtime, so the size has to come from config","session":{"harness":"claude","id":"2915986c","project":"myapp","asked":"make the pool size configurable","ctx":"deja ctx 2915986c"}}
+{"kind":"deja.blame-line","schema_version":2,"file":"pool.go","line":42,"commit":{"sha":"33ec9160c1","subject":"fix: one pool per shard","author":"someone","when":"2026-09-18T09:12:00Z"},"attributed":true,"rule":"wrote","matched":"cfg.MaxConns = int32(size)","said_before":"the pool was one per shard and the shard count moved at runtime, so the size has to come from config","prompt":"make the pool size configurable","turn_gap":"2m","session":{"harness":"claude","id":"2915986c","project":"myapp","asked":"make the pool size configurable","ctx":"deja ctx 2915986c"}}
 ```
 
 `rule` says which rule answered, and the two are not equally strong.
@@ -1370,6 +1370,12 @@ one line, and the array above is unchanged — a consumer reading
 made this change. `wrote` means the session wrote this line, into this file,
 before the commit — a line written in twenty sessions attributes to the last of
 them. A consumer that wants only the strong claim reads `rule == "replaced"`.
+
+`prompt` is the nearest substantive user turn before the edit (skipping
+compaction summaries, agent plumbing, slash commands, and bare continuations)
+and is absent when none precedes the edit. `turn_gap` is the elapsed time from
+that user turn to the edit and is omitted when timestamps are equal or absent.
+`session.asked` remains the session's opening prompt.
 
 `said_before` is what the session said in the turn the edit sits in, bounded to
 220 characters. It is deliberately not called the reason: measured over 41
@@ -1533,4 +1539,63 @@ risk, indexed recoverable edits, and wiring state:
 and non-empty. `next_command` is omitted when at least one agent target is
 wired; when none are wired, it holds the `install --auto` command to wire
 recall.
+
+## `deja forget --json`
+
+Drops sessions matching the given selectors (or `--project` / `--before`), writes
+tombstones, and optionally defers index compaction with `--defer-rebuild`:
+
+```json
+{
+  "schema_version": 2,
+  "sessions": 1,
+  "messages": 6,
+  "tombstones": 1,
+  "deferred": true,
+  "dry_run": true,
+  "results": [
+    {
+      "id": "fix03",
+      "key": "claude:fix03",
+      "status": "dry_run"
+    }
+  ]
+}
+```
+
+`schema_version`, `sessions`, `messages`, and `tombstones` are always present.
+`deferred` is omitted unless `--defer-rebuild` recorded tombstones without a full
+rebuild. `dry_run` is omitted outside `--dry-run`. `results` holds per-selector
+or per-key entries (`id`, `key`, `status`) and is omitted when nothing matched;
+`key` is omitted on `not_found` entries. `status` is `erased`, `tombstoned`,
+`dry_run`, or `not_found`.
+
+## `deja delete --json`
+
+Erases the matched transcripts from their agent stores and drops them from
+deja's index:
+
+```json
+{
+  "schema_version": 2,
+  "sessions": 1,
+  "tombstones": 1,
+  "deferred": true,
+  "dry_run": true,
+  "results": [
+    {
+      "id": "fix03",
+      "key": "claude:fix03",
+      "status": "dry_run"
+    }
+  ]
+}
+```
+
+`delete` emits no `messages` count, and under `--dry-run` it sets `status` to
+`dry_run` and `tombstones` to `0`. `deferred` is omitted unless `--defer-rebuild`
+recorded tombstones without a full rebuild. `dry_run` is omitted outside
+`--dry-run`. `results` holds per-selector entries (`id`, `key`, `status`) and is
+omitted when empty; `key` is omitted on `not_found` entries. `status` is
+`erased`, `tombstoned`, `dry_run`, or `not_found`.
 

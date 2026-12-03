@@ -551,7 +551,7 @@ func collectCallerCandidates(scanRoot, pkgDir, cleanTarget, ext string) []string
 	if scanRoot != "" && len(candidates) < 150 {
 		root := safeScanRoot(scanRoot)
 		cleanScan := filepath.Clean(scanRoot)
-		for _, slash := range cachedRepoFiles(root) {
+		for _, slash := range hookCachedRepoFiles(root) {
 			if len(candidates) >= 150 {
 				break
 			}
@@ -604,7 +604,7 @@ func findSymbolDeclarationInRepo(cwd, sym string) (string, int, string) {
 		return "", 0, ""
 	}
 	var alreadyIndexed map[string]bool
-	if idx := loadRepoSymbolMap(cwd); idx.numFiles > 0 || idx.capped {
+	if idx := hookRepoSymbolMap("", cwd); idx.numFiles > 0 || idx.capped {
 		if loc, ok := idx.firstDecl[lowSym]; ok {
 			return loc.rel, loc.line, loc.sig
 		}
@@ -625,7 +625,7 @@ func findSymbolDeclarationInRepo(cwd, sym string) (string, int, string) {
 		maxFile = 256 << 10
 	}
 	var files []string
-	for _, slash := range cachedRepoFiles(scanRoot) {
+	for _, slash := range hookCachedRepoFiles(scanRoot) {
 		if len(files) >= 2000 {
 			break
 		}

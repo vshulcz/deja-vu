@@ -365,7 +365,7 @@ func overview(dir string, servable bool) (OverviewStats, error) {
 	if dir == "" {
 		dir = DefaultDir()
 	}
-	m, err := readManifestCached(dir)
+	m, err := readVisibleManifest(dir)
 	if err != nil {
 		return OverviewStats{}, err
 	}
@@ -422,7 +422,7 @@ func AllMeta(dir string) ([]SessionMeta, error) {
 	if dir == "" {
 		dir = DefaultDir()
 	}
-	m, err := readManifestCached(dir)
+	m, err := readVisibleManifest(dir)
 	if err != nil {
 		return nil, err
 	}
@@ -441,7 +441,7 @@ func AllMetaShared(dir string) ([]SessionMeta, error) {
 	if dir == "" {
 		dir = DefaultDir()
 	}
-	m, err := readManifestCached(dir)
+	m, err := readVisibleManifest(dir)
 	if err != nil {
 		return nil, err
 	}
@@ -461,14 +461,16 @@ func SessionCount(dir string) (int, error) {
 	if _, err := statIndexFile(filepath.Join(dir, "manifest.gob")); err != nil {
 		return 0, err
 	}
-	n, err := readSessionsBinCount(dir)
-	if err == nil {
-		return n, nil
+	if !hasTombstones(dir) {
+		n, err := readSessionsBinCount(dir)
+		if err == nil {
+			return n, nil
+		}
+		if !errors.Is(err, fs.ErrNotExist) {
+			return 0, err
+		}
 	}
-	if !errors.Is(err, fs.ErrNotExist) {
-		return 0, err
-	}
-	m, mErr := readManifestCached(dir)
+	m, mErr := readVisibleManifest(dir)
 	if mErr != nil {
 		return 0, mErr
 	}
@@ -486,14 +488,16 @@ func MetaForKey(dir, key string) (SessionMeta, bool) {
 	if _, err := statIndexFile(filepath.Join(dir, "manifest.gob")); err != nil {
 		return SessionMeta{}, false
 	}
-	meta, ok, err := readSessionsBinKey(dir, key)
-	if err == nil {
-		return meta, ok
+	if !hasTombstones(dir) {
+		meta, ok, err := readSessionsBinKey(dir, key)
+		if err == nil {
+			return meta, ok
+		}
+		if !errors.Is(err, fs.ErrNotExist) {
+			return SessionMeta{}, false
+		}
 	}
-	if !errors.Is(err, fs.ErrNotExist) {
-		return SessionMeta{}, false
-	}
-	m, mErr := readManifestCached(dir)
+	m, mErr := readVisibleManifest(dir)
 	if mErr != nil {
 		return SessionMeta{}, false
 	}

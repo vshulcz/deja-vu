@@ -338,7 +338,7 @@ func filterAndRankTouchedTargetsWithDFMemo(
 		return resolved, true
 	}
 	if !policy.SourceHintsOff() && len(qWords) > 0 && *byRel == nil && symIdx.numFiles == 0 {
-		*symIdx = loadRepoSymbolMap(cwd)
+		*symIdx = hookRepoSymbolMap("", cwd)
 		*byRel = buildRepoFileByRel(*symIdx)
 	}
 	ranked, topScore, matchedCount := rankTouchedWithSymbolMapAndDF(symIdx, *byRel, qWords, fileSessionDF, resolved)
@@ -546,7 +546,7 @@ func sessionActionMapLineForPrompt(dir, cwd, asked string, ss []model.Session, s
 	var idx repoSymbolMap
 	var byRel map[string]repoFileEntry
 	if !policy.SourceHintsOff() && len(qWords) > 0 {
-		idx = loadRepoSymbolMap(cwd)
+		idx = hookRepoSymbolMap(dir, cwd)
 		byRel = buildRepoFileByRel(idx)
 	}
 	fileSessionDF := projectFileSessionDF(dir, cwd, skip)
@@ -676,7 +676,7 @@ func rankedTouchedConsensusLineForPrompt(dir, cwd, asked string, ranked []model.
 	}
 	var cands []cand
 	if contributingSessions >= 2 {
-		ensureRepoFileByRel(cwd, qWords, &symIdx, &byRel)
+		hookEnsureRepoFileByRel("", cwd, qWords, &symIdx, &byRel)
 		for rel, t := range counts {
 			if fileSessionDF[rel] > hubFileCap && !fileMatchesQueryWords(byRel, rel, qWords) {
 				continue
@@ -770,7 +770,7 @@ func singleStrongSessionTouchedLineWithDF(dir, cwd, asked string, ranked []model
 			continue
 		}
 		if allowTwoTermLeaf {
-			ensureRepoFileByRel(cwd, qWords, &symIdx, &byRel)
+			hookEnsureRepoFileByRel(dir, cwd, qWords, &symIdx, &byRel)
 			if !allowTwoTermLeafMatch(qWords, touched0, fileSessionDF, byRel, hubFileCap) {
 				continue
 			}

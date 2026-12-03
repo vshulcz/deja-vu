@@ -3,10 +3,14 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 )
 
 const sample = `aaaa1111aaaa1111aaaa1111aaaa1111aaaa1111aaaa1111aaaa1111aaaa1111  deja-vu_1.2.3_windows_amd64.zip
@@ -245,4 +249,198 @@ func objAt(t *testing.T, m map[string]any, key string) map[string]any {
 		t.Fatalf("%s is a %T, want an object", key, m[key])
 	}
 	return v
+}
+
+func TestRenderSiteIndexAndSiteTargetPins(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+
+	if err := os.MkdirAll("docs", 0o755); err != nil {
+		t.Fatal(err)
+	}
+	const sampleHTML = `<html><head><script type="application/ld+json">{"softwareVersion": "0.25.2"}</script></head>` +
+		`<body>'version':'<p class="none">deja 0.25.2</p>'</body></html>`
+	if err := os.WriteFile(siteIndex, []byte(sampleHTML), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := renderSiteIndex(siteIndex)(pins{version: "0.25.3"})
+	if err != nil {
+		t.Fatalf("renderSiteIndex: %v", err)
+	}
+	want := `<html><head><script type="application/ld+json">{"softwareVersion": "0.25.3"}</script></head>` +
+		`<body>'version':'<p class="none">deja 0.25.3</p>'</body></html>`
+	if string(got) != want {
+		t.Fatalf("renderSiteIndex output mismatch:\ngot:  %s\nwant: %s", got, want)
+	}
+
+	// Missing or duplicate markers must error rather than partially rewriting docs/index.html.
+	badSoftware := filepath.Join(dir, "missing-software.html")
+	if err := os.WriteFile(badSoftware, []byte(`<p class="none">deja 0.25.2</p>`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := renderSiteIndex(badSoftware)(pins{version: "0.25.3"}); err == nil {
+		t.Fatal("renderSiteIndex with missing softwareVersion succeeded, want error")
+	}
+
+	badDemo := filepath.Join(dir, "missing-demo.html")
+	if err := os.WriteFile(badDemo, []byte(`{"softwareVersion": "0.25.2"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := renderSiteIndex(badDemo)(pins{version: "0.25.3"}); err == nil {
+		t.Fatal("renderSiteIndex with missing demo version succeeded, want error")
+	}
+	if _, err := renderSiteIndex(filepath.Join(dir, "missing.html"))(pins{version: "0.25.3"}); err == nil {
+		t.Fatal("renderSiteIndex on missing file succeeded, want error")
+	}
+
+	if got := compareSemver("0.25.3", "0.25.2"); got <= 0 {
+		t.Fatalf("compareSemver(0.25.3, 0.25.2) = %d, want > 0", got)
+	}
+	if got := compareSemver("0.25.2", "0.25.2"); got != 0 {
+		t.Fatalf("compareSemver(0.25.2, 0.25.2) = %d, want 0", got)
+	}
+	if got := compareSemver("bad", "0.25.2"); got != 0 {
+		t.Fatalf("compareSemver(bad, 0.25.2) = %d, want 0", got)
+	}
+	if got := compareSemver("0.25.x", "0.25.2"); got != 0 {
+		t.Fatalf("compareSemver(0.25.x, 0.25.2) = %d, want 0", got)
+	}
+	if got := compareSemver("0.-1.2", "0.25.2"); got != 0 {
+		t.Fatalf("compareSemver(0.-1.2, 0.25.2) = %d, want 0", got)
+	}
+
+	// No CHANGELOG.md: keeps released pins.
+	base := pins{version: "0.25.2"}
+	if got := siteTargetPins(dir, base); got != base {
+		t.Fatalf("siteTargetPins without CHANGELOG.md = %+v, want %+v", got, base)
+	}
+
+	// CHANGELOG.md with only Unreleased: keeps released pins.
+	if err := os.WriteFile(filepath.Join(dir, "CHANGELOG.md"), []byte("# Changelog\n\n## [Unreleased]\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := siteTargetPins(dir, base); got != base {
+		t.Fatalf("siteTargetPins with only Unreleased = %+v, want %+v", got, base)
+	}
+
+	// Older CHANGELOG section keeps released pins.
+	if err := os.WriteFile(filepath.Join(dir, "CHANGELOG.md"), []byte("## [Unreleased]\n\n## [0.25.1] - 2026-11-24\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := siteTargetPins(dir, base); got != base {
+		t.Fatalf("siteTargetPins with older changelog = %+v, want %+v", got, base)
+	}
+
+	// Equal CHANGELOG section keeps released pins.
+	if err := os.WriteFile(filepath.Join(dir, "CHANGELOG.md"), []byte("## [Unreleased]\n\n## [0.25.2] - 2026-11-28\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := siteTargetPins(dir, base); got != base {
+		t.Fatalf("siteTargetPins with equal changelog = %+v, want %+v", got, base)
+	}
+
+	// Newer CHANGELOG section advances site pins for release-prep PRs.
+	if err := os.WriteFile(filepath.Join(dir, "CHANGELOG.md"), []byte("## [Unreleased]\n\n## [0.25.3] - 2026-12-02\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := siteTargetPins(dir, base); got.version != "0.25.3" {
+		t.Fatalf("siteTargetPins with newer changelog = %+v, want version 0.25.3", got)
+	}
+}
+
+func TestFetchRetriesTransientErrorsAndFailsFastOn404(t *testing.T) {
+	origBackoffs := retryBackoffs
+	retryBackoffs = []time.Duration{time.Millisecond, time.Millisecond}
+	t.Cleanup(func() { retryBackoffs = origBackoffs })
+
+	t.Run("retries 502 then succeeds", func(t *testing.T) {
+		var attempts atomic.Int32
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			if attempts.Add(1) < 3 {
+				w.WriteHeader(http.StatusBadGateway)
+				return
+			}
+			_, _ = w.Write([]byte("recovered"))
+		}))
+		defer srv.Close()
+
+		got, err := fetch(srv.URL)
+		if err != nil {
+			t.Fatalf("fetch failed after retries: %v", err)
+		}
+		if string(got) != "recovered" {
+			t.Fatalf("got body %q, want %q", got, "recovered")
+		}
+		if attempts.Load() != 3 {
+			t.Fatalf("attempts = %d, want 3", attempts.Load())
+		}
+	})
+
+	t.Run("retries 429 then succeeds", func(t *testing.T) {
+		var attempts atomic.Int32
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			if attempts.Add(1) == 1 {
+				w.WriteHeader(http.StatusTooManyRequests)
+				return
+			}
+			_, _ = w.Write([]byte("ok"))
+		}))
+		defer srv.Close()
+
+		got, err := fetch(srv.URL)
+		if err != nil {
+			t.Fatalf("fetch failed after 429 retry: %v", err)
+		}
+		if string(got) != "ok" {
+			t.Fatalf("got body %q, want %q", got, "ok")
+		}
+		if attempts.Load() != 2 {
+			t.Fatalf("attempts = %d, want 2", attempts.Load())
+		}
+	})
+
+	t.Run("fails fast on 404 without retrying", func(t *testing.T) {
+		var attempts atomic.Int32
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			attempts.Add(1)
+			http.NotFound(w, r)
+		}))
+		defer srv.Close()
+
+		if _, err := fetch(srv.URL); err == nil {
+			t.Fatal("fetch on 404 succeeded, want error")
+		}
+		if attempts.Load() != 1 {
+			t.Fatalf("attempts on 404 = %d, want 1", attempts.Load())
+		}
+	})
+
+	t.Run("exhausts retries on persistent 502", func(t *testing.T) {
+		var attempts atomic.Int32
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			attempts.Add(1)
+			w.WriteHeader(http.StatusBadGateway)
+		}))
+		defer srv.Close()
+
+		if _, err := fetch(srv.URL); err == nil {
+			t.Fatal("fetch on persistent 502 succeeded, want error")
+		}
+		if attempts.Load() != 3 {
+			t.Fatalf("attempts on persistent 502 = %d, want 3", attempts.Load())
+		}
+	})
+
+	t.Run("handles invalid URL and transport error", func(t *testing.T) {
+		if _, err := fetch("://bad-url"); err == nil {
+			t.Fatal("fetch on invalid URL succeeded, want error")
+		}
+
+		srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) {}))
+		srv.Close()
+		if _, err := fetch(srv.URL); err == nil {
+			t.Fatal("fetch on closed server succeeded, want transport error")
+		}
+	})
 }

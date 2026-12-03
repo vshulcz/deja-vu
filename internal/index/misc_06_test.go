@@ -2564,17 +2564,17 @@ func waitUntil(t *testing.T, what string, cond func() bool) {
 func (k *freshKeeper) checkedOnce() bool {
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	return !k.checked.IsZero()
+	return k.runs > 0
 }
 
 func kickKeeper(k *freshKeeper) {
 	k.mu.Lock()
-	before := k.checked
+	before := k.runs
 	k.mu.Unlock()
 	k.kick <- struct{}{}
 	for {
 		k.mu.Lock()
-		done := k.checked.After(before)
+		done := k.runs > before
 		k.mu.Unlock()
 		if done {
 			return
@@ -2619,7 +2619,11 @@ func TestKeepFreshTakesTheWalkOffTheQuery(t *testing.T) {
 func TestKeepFreshHandsOnRewritesAndForgetsThemOnPublish(t *testing.T) {
 	dir, path := keepFreshStore(t)
 	var handed atomic.Int32
-	stop := KeepFresh(dir, time.Hour, func() { handed.Add(1) }, io.Discard)
+	stop := KeepFresh(dir, time.Hour, func() {
+		runtime.Gosched()
+		time.Sleep(15 * time.Millisecond)
+		handed.Add(1)
+	}, io.Discard)
 	defer stop()
 	k := keptFresh(dir)
 	waitUntil(t, "the first check", k.checkedOnce)

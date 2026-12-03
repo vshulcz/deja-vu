@@ -263,7 +263,7 @@ func missingFileHintLine(cwd, path, toolName string) string {
 		return ""
 	}
 	base := filepath.Base(diskPath)
-	tree := orientRepoTree(scanRoot)
+	tree := hookRepoTree("", scanRoot)
 	if resolved := tree.resolveRel(base); resolved != "" {
 		return missingFileLocatedLabel + search.SafePath(resolved)
 	}

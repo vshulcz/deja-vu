@@ -231,7 +231,7 @@ func coChangeCompanionIn(cwd, path string, metas []index.SessionMeta) (string, i
 	var tree repoFileTree
 	checkDisk := false
 	if !policy.SourceHintsOff() {
-		tree = orientRepoTree(cwd)
+		tree = hookRepoTree("", cwd)
 		checkDisk = tree.exists(orientPath(path, cwd)) || tree.exists(targetBase)
 	}
 	for _, m := range metas {

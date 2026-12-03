@@ -2915,7 +2915,7 @@ startup_timeout_ms = 20000
 			t.Errorf("updated block lost %q:\n%s", want, got)
 		}
 	}
-	command, args := mcpLaunchCommandArgs(exe, false)
+	command, args := mcpLaunchCommandArgs(exe)
 	for _, want := range []string{
 		fmt.Sprintf("command = %q", command),
 		"args = " + tomlStringArray(args),

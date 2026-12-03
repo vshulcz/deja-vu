@@ -153,12 +153,20 @@ func stripTrailingCommas(raw []byte) []byte {
 }
 
 func parseJSONObject(raw []byte) (map[string]any, error) {
+	return decodeJSONObject(raw, true)
+}
+
+func parseStrictJSONObject(raw []byte) (map[string]any, error) {
+	return decodeJSONObject(raw, false)
+}
+
+func decodeJSONObject(raw []byte, allowJSONC bool) (map[string]any, error) {
 	trimmed := bytes.TrimSpace(raw)
 	if len(trimmed) == 0 {
 		return map[string]any{}, nil
 	}
 	payload := raw
-	if isJSONC(raw) {
+	if allowJSONC && isJSONC(raw) {
 		var err error
 		payload, err = toStrictJSON(raw)
 		if err != nil {

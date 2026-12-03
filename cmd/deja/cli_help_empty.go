@@ -162,8 +162,8 @@ var (
 	indexFlags  = []string{"--rebuild", "--quiet"}
 	showFlags   = []string{"--json", "--harness", "--offset", "--limit"}
 	forgetFlags = []string{
-		"--list", "--dry-run", "--all-matches",
-		"--session", "--project", "--before", "--unforget",
+		"--list", "--dry-run", "--all-matches", "--defer-rebuild", "--json",
+		"--session", "--sessions-from", "--project", "--before", "--unforget",
 	}
 	statsFlags = []string{
 		"--json", "--html", "--redaction", "--impact", "--card", "--year", "--no-index",

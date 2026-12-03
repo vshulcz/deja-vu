@@ -44,7 +44,7 @@ func AnyInScope(dir string, scope []string) bool {
 	if dir == "" {
 		dir = DefaultDir()
 	}
-	m, err := readManifestCached(dir)
+	m, err := readVisibleManifest(dir)
 	if err != nil {
 		return true
 	}

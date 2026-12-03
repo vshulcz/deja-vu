@@ -124,7 +124,7 @@ func ScanSecrets(dir string) (SecretScan, error) {
 	if dir == "" {
 		dir = DefaultDir()
 	}
-	m, err := readManifestCached(dir)
+	m, err := readVisibleManifest(dir)
 	if err != nil {
 		return SecretScan{}, err
 	}

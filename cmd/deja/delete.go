@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -13,9 +14,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/vshulcz/deja-vu/internal/cliarg"
 	"github.com/vshulcz/deja-vu/internal/digest"
 	"github.com/vshulcz/deja-vu/internal/index"
+	"github.com/vshulcz/deja-vu/internal/jsonout"
 	"github.com/vshulcz/deja-vu/internal/model"
 	"github.com/vshulcz/deja-vu/internal/proc"
 	"github.com/vshulcz/deja-vu/internal/search"
@@ -359,40 +360,72 @@ func (c cliStore) run(args ...string) ([]byte, error) {
 	return out, nil
 }
 
-var deleteFlags = []string{"--dry-run", "--yes"}
+var deleteFlags = []string{"--dry-run", "--yes", "--session", "--sessions-from", "--defer-rebuild", "--json"}
+
+type deleteTarget struct {
+	sel   string
+	s     model.Session
+	files []string
+}
 
 func runDelete(dir string, args []string, w io.Writer) error {
 	return runDeleteIn(dir, args, os.Stdin, w)
 }
 
 func runDeleteIn(dir string, args []string, in io.Reader, w io.Writer) error {
-	dry, yes := false, false
-	prefix := ""
-	for _, a := range args {
+	dry, yes, deferRebuild, jsonOut := false, false, false, false
+	var prefixes []string
+	sessionsFromSeen := false
+	args = splitKnownValueFlags(args, "--session", "--sessions-from")
+	for i := 0; i < len(args); i++ {
+		a := args[i]
 		switch a {
 		case "--dry-run":
 			dry = true
 		case "--yes":
 			yes = true
+		case "--defer-rebuild":
+			deferRebuild = true
+		case "--json":
+			jsonOut = true
+		case "--session":
+			if i+1 >= len(args) {
+				return errors.New("delete: --session needs a value")
+			}
+			i++
+			sel, serr := parseSessionSelector(args[i])
+			if serr != nil {
+				return idPrefixNeeded(dir, "delete needs a session id prefix", "delete needs a session id prefix (see `deja last`)")
+			}
+			prefixes = append(prefixes, sel.Clean)
+		case "--sessions-from":
+			if sessionsFromSeen {
+				return errors.New("delete: --sessions-from specified twice")
+			}
+			sessionsFromSeen = true
+			if i+1 >= len(args) {
+				return errors.New("delete: --sessions-from needs a value")
+			}
+			i++
+			sels, err := readSelectorsFrom("delete", args[i], in)
+			if err != nil {
+				return err
+			}
+			prefixes = append(prefixes, sels...)
 		default:
 			if strings.HasPrefix(a, "-") {
 				return unknownFlag("delete", a, deleteFlags)
 			}
-			sel, serr := cliarg.ParseSelector(a)
+			sel, serr := parseSessionSelector(a)
 			if serr != nil {
 				return idPrefixNeeded(dir, "delete needs a session id prefix", "delete needs a session id prefix (see `deja last`)")
 			}
-			if prefix != "" {
-				return fmt.Errorf("delete takes one session id; got %q and %q", prefix, a)
-			}
-			prefix = sel.Clean
+			prefixes = append(prefixes, sel.Clean)
 		}
 	}
-	if prefix == "" {
+	if len(prefixes) == 0 {
 		return idPrefixNeeded(dir, "delete needs a session id prefix", "delete needs a session id prefix (see `deja last`)")
 	}
-	// Read from the index only: the fallback that reads the agents' stores
-	// live has nothing to check a removal against.
 	if err := ensureForCLIRead(dir); err != nil {
 		return err
 	}
@@ -400,43 +433,74 @@ func runDeleteIn(dir string, args []string, in io.Reader, w io.Writer) error {
 	if err != nil {
 		return err
 	}
-	if n := index.PrefixMatches(dir, prefix); n > 1 {
-		return fmt.Errorf("%d sessions match %q — delete erases one; use a longer prefix (`deja last` prints ids whole)", n, prefix)
+	var targets []deleteTarget
+	var notFound []forgetJSONEntry
+	seenKeys := map[string]bool{}
+	for _, prefix := range prefixes {
+		if n := index.PrefixMatches(dir, prefix); n > 1 {
+			return fmt.Errorf("%d sessions match %q — delete erases one; use a longer prefix (`deja last` prints ids whole)", n, prefix)
+		}
+		s, ok, err := index.FindByPrefix(dir, prefix)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			if jsonOut {
+				notFound = append(notFound, forgetJSONEntry{ID: prefix, Status: "not_found"})
+				continue
+			}
+			return noSessionMatches(dir, prefix)
+		}
+		if !sessionIDStartsWith(s, prefix) {
+			return fmt.Errorf("%q is not the start of a session id; delete takes the id as `deja last` prints it", prefix)
+		}
+		if seenKeys[s.Key()] {
+			continue
+		}
+		seenKeys[s.Key()] = true
+		var files []string
+		if c, ok := cliStores[s.Harness]; ok {
+			files = []string{"(through " + c.bin + " session delete)"}
+		} else if files, err = sessionFiles(s, all); err != nil {
+			return err
+		}
+		targets = append(targets, deleteTarget{sel: prefix, s: s, files: files})
 	}
-	s, ok, err := index.FindByPrefix(dir, prefix)
-	if err != nil {
-		return err
+	if len(targets) == 0 {
+		if jsonOut {
+			return writeDeleteJSON(w, dry, deferRebuild, nil, notFound)
+		}
+		return noSessionMatches(dir, prefixes[0])
 	}
-	if !ok {
-		return noSessionMatches(dir, prefix)
-	}
-	// The resolver also matches the middle of an id; an erase takes the start
-	// of one, or the head…tail form deja prints.
-	if !sessionIDStartsWith(s, prefix) {
-		return fmt.Errorf("%q is not the start of a session id; delete takes the id as `deja last` prints it", prefix)
-	}
-	var files []string
-	if c, ok := cliStores[s.Harness]; ok {
-		files = []string{"(through " + c.bin + " session delete)"}
-	} else if files, err = sessionFiles(s, all); err != nil {
-		return err
-	}
-	fmt.Fprintf(w, "%s session %s: %s\n", agentName(s.Harness), digest.Short(s.ID), s.Title)
-	for _, f := range files {
-		fmt.Fprintf(w, "  %s\n", f)
+	if !jsonOut {
+		for _, t := range targets {
+			fmt.Fprintf(w, "%s session %s: %s\n", agentName(t.s.Harness), digest.Short(t.s.ID), t.s.Title)
+			for _, f := range t.files {
+				fmt.Fprintf(w, "  %s\n", f)
+			}
+		}
 	}
 	if dry {
+		if jsonOut {
+			return writeDeleteJSON(w, true, deferRebuild, targets, notFound)
+		}
 		fmt.Fprintln(w, "dry run: nothing removed; without --dry-run these go, and deja's copy with them")
 		return nil
 	}
-	if err := refuseFresh(s, files); err != nil {
-		return err
+	for _, t := range targets {
+		if err := refuseFresh(t.s, t.files); err != nil {
+			return err
+		}
 	}
 	if !yes {
 		if !isTerminalReader(in) {
 			return errors.New("delete cannot be undone; run it at a terminal to confirm, or add --yes")
 		}
-		fmt.Fprint(w, "erase it from "+agentName(s.Harness)+" and from deja? this cannot be undone [y/N] ")
+		if len(targets) == 1 {
+			fmt.Fprint(w, "erase it from "+agentName(targets[0].s.Harness)+" and from deja? this cannot be undone [y/N] ")
+		} else {
+			fmt.Fprintf(w, "erase %d sessions from their agents and from deja? this cannot be undone [y/N] ", len(targets))
+		}
 		var ans string
 		_, _ = fmt.Fscanln(in, &ans)
 		if a := strings.ToLower(strings.TrimSpace(ans)); a != "y" && a != "yes" {
@@ -444,21 +508,74 @@ func runDeleteIn(dir string, args []string, in io.Reader, w io.Writer) error {
 			return nil
 		}
 	}
-	if _, err := eraseSession(dir, s, all); err != nil {
-		return err
+	erasedKeys := make([]string, 0, len(targets))
+	for _, t := range targets {
+		if _, err := eraseSession(dir, t.s, all); err != nil {
+			return err
+		}
+		erasedKeys = append(erasedKeys, t.s.Key())
 	}
-	if err := forgetErased(dir, s.Key()); err != nil {
-		return fmt.Errorf("removed from %s, but deja still holds a copy: %w — `deja forget --session %s` drops it", agentName(s.Harness), err, digest.Short(s.ID))
+	if err := forgetErasedMany(dir, erasedKeys, deferRebuild); err != nil {
+		if len(targets) == 1 {
+			return fmt.Errorf("removed from %s, but deja still holds a copy: %w — `deja forget --session %s` drops it", agentName(targets[0].s.Harness), err, digest.Short(targets[0].s.ID))
+		}
+		return fmt.Errorf("removed from agents, but deja still holds copies: %w — `deja forget` drops them", err)
 	}
-	fmt.Fprintf(w, "erased %s from %s and from deja\n", digest.Short(s.ID), agentName(s.Harness))
+	if jsonOut {
+		return writeDeleteJSON(w, false, deferRebuild, targets, notFound)
+	}
+	for _, t := range targets {
+		fmt.Fprintf(w, "erased %s from %s and from deja\n", digest.Short(t.s.ID), agentName(t.s.Harness))
+	}
+	if deferRebuild {
+		fmt.Fprintln(w, "rebuild deferred — index records remain on disk until the next rebuild; excluded from search and recall")
+	}
 	return nil
+}
+
+type deleteJSONPayload struct {
+	SchemaVersion int               `json:"schema_version"`
+	Sessions      int               `json:"sessions"`
+	Tombstones    int               `json:"tombstones"`
+	Deferred      bool              `json:"deferred,omitempty"`
+	DryRun        bool              `json:"dry_run,omitempty"`
+	Results       []forgetJSONEntry `json:"results,omitempty"`
+}
+
+func writeDeleteJSON(w io.Writer, dry, deferRebuild bool, targets []deleteTarget, notFound []forgetJSONEntry) error {
+	status := "erased"
+	if dry {
+		status = "dry_run"
+	} else if deferRebuild {
+		status = "tombstoned"
+	}
+	entries := make([]forgetJSONEntry, 0, len(targets)+len(notFound))
+	for _, t := range targets {
+		entries = append(entries, forgetJSONEntry{ID: t.sel, Key: t.s.Key(), Status: status})
+	}
+	entries = append(entries, notFound...)
+	tombstones := len(targets)
+	if dry {
+		tombstones = 0
+	}
+	payload := deleteJSONPayload{
+		SchemaVersion: jsonout.Version,
+		Sessions:      len(targets),
+		Tombstones:    tombstones,
+		Deferred:      deferRebuild && !dry && len(targets) > 0,
+		DryRun:        dry,
+		Results:       entries,
+	}
+	enc := json.NewEncoder(w)
+	enc.SetIndent("", "  ")
+	return enc.Encode(payload)
 }
 
 func sessionIDStartsWith(s model.Session, p string) bool {
 	if idStartsWith(s.ID, p) {
 		return true
 	}
-	if h, id, ok := strings.Cut(p, ":"); ok && strings.EqualFold(s.Harness, h) {
+	if h, id, ok := strings.Cut(p, ":"); ok && id != "" && strings.EqualFold(s.Harness, h) {
 		return idStartsWith(s.ID, id)
 	}
 	return false
@@ -471,9 +588,15 @@ func idStartsWith(id, p string) bool {
 	return strings.HasPrefix(id, p)
 }
 
-// forgetErased drops deja's copy of a session just erased from its agent.
-func forgetErased(dir, id string) error {
-	return runForget(dir, []string{"--session", id})
+func forgetErasedMany(dir string, ids []string, deferRebuild bool) error {
+	args := make([]string, 0, 2*len(ids)+1)
+	for _, id := range ids {
+		args = append(args, "--session", id)
+	}
+	if deferRebuild {
+		args = append(args, "--defer-rebuild")
+	}
+	return runForgetIn(dir, args, nil, io.Discard)
 }
 
 func isTerminalReader(r io.Reader) bool {

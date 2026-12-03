@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/vshulcz/deja-vu/internal/index"
+	"github.com/vshulcz/deja-vu/internal/jsonout"
 	"github.com/vshulcz/deja-vu/internal/sources"
 	"github.com/vshulcz/deja-vu/internal/usage"
 	"io/fs"
@@ -979,7 +980,6 @@ func TestForgetRefusesARepeatedSelector(t *testing.T) {
 	}
 
 	for _, args := range [][]string{
-		{"forget", "--session", "a1b2", "--session", "c3d4", "--dry-run"},
 		{"forget", "--project", "alpha", "--project", "beta", "--dry-run"},
 		{"forget", "--before", "30d", "--before", "10d", "--dry-run"},
 	} {
@@ -993,7 +993,10 @@ func TestForgetRefusesARepeatedSelector(t *testing.T) {
 		}
 	}
 
-	// One of each still works, including the combination that narrows.
+	// Repeated --session is accepted for batching, and single selectors still work.
+	if _, err := captureRun(t, "forget", "--session", "a1b2", "--session", "c3d4", "--dry-run"); err != nil {
+		t.Errorf("repeated --session: %v", err)
+	}
 	if _, err := captureRun(t, "forget", "--session", "a1b2", "--dry-run"); err != nil {
 		t.Errorf("a single --session: %v", err)
 	}
@@ -1430,5 +1433,318 @@ func TestFreshHomePathOutsideHome(t *testing.T) {
 	}
 	if freshHomePath(filepath.Join(t.TempDir(), "idx")) {
 		t.Error("an empty directory outside the home no longer reads as a mount point")
+	}
+}
+
+func TestForgetAndDeleteBatchDeferAndJSON(t *testing.T) {
+	hermeticEnv(t)
+	proj := filepath.Join(os.Getenv("DEJA_CLAUDE_ROOT"), "-proj")
+	if err := os.MkdirAll(proj, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	write := func(id, text, ts string) {
+		rec := fmt.Sprintf(`{"type":"user","message":{"role":"user","content":%q},"timestamp":%q,"sessionId":%q,"cwd":"/proj"}`+"\n",
+			text, ts, id)
+		p := filepath.Join(proj, id+".jsonl")
+		if err := os.WriteFile(p, []byte(rec), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		old := time.Now().Add(-10 * time.Minute)
+		if err := os.Chtimes(p, old, old); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("forget11", "batchforgetone", "2026-07-01T10:00:00Z")
+	write("forget22", "batchforgettwo", "2026-07-01T11:00:00Z")
+	write("del11111", "batchdeleteone", "2026-07-01T12:00:00Z")
+	write("del22222", "batchdeletetwo", "2026-07-01T13:00:00Z")
+	write("keep1111", "batchkeep", "2026-07-01T14:00:00Z")
+
+	dir := indexDirForTest()
+	if err := index.Ensure(dir, "", false, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	var fBuf strings.Builder
+	err := runForgetIn(dir, []string{"--sessions-from", "-", "--session", "missing-id", "--defer-rebuild", "--json"},
+		strings.NewReader("forget11\nforget22\n"), &fBuf)
+	if err != nil {
+		t.Fatalf("runForgetIn: %v", err)
+	}
+	var fRes forgetJSONPayload
+	if err = json.Unmarshal([]byte(fBuf.String()), &fRes); err != nil {
+		t.Fatalf("unmarshal forget json: %v\n%s", err, fBuf.String())
+	}
+	if fRes.SchemaVersion != jsonout.Version || !fRes.Deferred || fRes.Tombstones != 2 || fRes.Sessions != 2 {
+		t.Fatalf("forget json = %+v", fRes)
+	}
+	statusByID := map[string]string{}
+	for _, r := range fRes.Results {
+		statusByID[r.ID] = r.Status
+	}
+	if statusByID["forget11"] != "tombstoned" || statusByID["forget22"] != "tombstoned" || statusByID["missing-id"] != "not_found" {
+		t.Fatalf("forget results = %+v", fRes.Results)
+	}
+
+	var dBuf strings.Builder
+	err = runDeleteIn(dir, []string{"del11111", "del22222", "nope", "--yes", "--defer-rebuild", "--json"}, nil, &dBuf)
+	if err != nil {
+		t.Fatalf("runDeleteIn: %v", err)
+	}
+	var dRaw map[string]any
+	if err := json.Unmarshal([]byte(dBuf.String()), &dRaw); err != nil {
+		t.Fatalf("unmarshal raw delete json: %v\n%s", err, dBuf.String())
+	}
+	if _, hasMessages := dRaw["messages"]; hasMessages {
+		t.Fatalf("delete json should not include messages key: %s", dBuf.String())
+	}
+	var dRes deleteJSONPayload
+	if err := json.Unmarshal([]byte(dBuf.String()), &dRes); err != nil {
+		t.Fatalf("unmarshal delete json: %v\n%s", err, dBuf.String())
+	}
+	if dRes.SchemaVersion != jsonout.Version || !dRes.Deferred || dRes.Tombstones != 2 || dRes.Sessions != 2 {
+		t.Fatalf("delete json = %+v", dRes)
+	}
+	dStatus := map[string]string{}
+	for _, r := range dRes.Results {
+		dStatus[r.ID] = r.Status
+	}
+	if dStatus["del11111"] != "tombstoned" || dStatus["del22222"] != "tombstoned" || dStatus["nope"] != "not_found" {
+		t.Fatalf("delete results = %+v", dRes.Results)
+	}
+	if _, err := os.Stat(filepath.Join(proj, "del11111.jsonl")); !os.IsNotExist(err) {
+		t.Errorf("del11111.jsonl still exists after delete")
+	}
+	if _, err := os.Stat(filepath.Join(proj, "del22222.jsonl")); !os.IsNotExist(err) {
+		t.Errorf("del22222.jsonl still exists after delete")
+	}
+}
+
+func TestForgetAndDeleteDryRunJSON(t *testing.T) {
+	hermeticEnv(t)
+	proj := filepath.Join(os.Getenv("DEJA_CLAUDE_ROOT"), "-proj")
+	if err := os.MkdirAll(proj, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	rec := `{"type":"user","message":{"role":"user","content":"dryrun fixture"},"timestamp":"2026-07-01T10:00:00Z","sessionId":"dry11111","cwd":"/proj"}` + "\n"
+	p := filepath.Join(proj, "dry11111.jsonl")
+	if err := os.WriteFile(p, []byte(rec), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	old := time.Now().Add(-10 * time.Minute)
+	if err := os.Chtimes(p, old, old); err != nil {
+		t.Fatal(err)
+	}
+	dir := indexDirForTest()
+	if err := index.Ensure(dir, "", false, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	var fBuf strings.Builder
+	if err := runForgetIn(dir, []string{"--session", "dry11111", "--defer-rebuild", "--dry-run", "--json"}, nil, &fBuf); err != nil {
+		t.Fatalf("runForgetIn: %v", err)
+	}
+	var fRes forgetJSONPayload
+	if err := json.Unmarshal([]byte(fBuf.String()), &fRes); err != nil {
+		t.Fatalf("unmarshal forget dry-run json: %v\n%s", err, fBuf.String())
+	}
+	if fRes.SchemaVersion != jsonout.Version || !fRes.DryRun || fRes.Deferred || fRes.Sessions != 1 || fRes.Tombstones != 1 {
+		t.Fatalf("forget dry-run json = %+v", fRes)
+	}
+	if len(fRes.Results) != 1 || fRes.Results[0].Status != "dry_run" {
+		t.Fatalf("forget dry-run results = %+v", fRes.Results)
+	}
+	if index.Tombstoned("claude:dry11111") {
+		t.Fatal("forget --dry-run wrote a tombstone")
+	}
+
+	var dBuf strings.Builder
+	if err := runDeleteIn(dir, []string{"dry11111", "--defer-rebuild", "--dry-run", "--json"}, nil, &dBuf); err != nil {
+		t.Fatalf("runDeleteIn: %v", err)
+	}
+	var dRes deleteJSONPayload
+	if err := json.Unmarshal([]byte(dBuf.String()), &dRes); err != nil {
+		t.Fatalf("unmarshal delete dry-run json: %v\n%s", err, dBuf.String())
+	}
+	if dRes.SchemaVersion != jsonout.Version || !dRes.DryRun || dRes.Deferred || dRes.Sessions != 1 || dRes.Tombstones != 0 {
+		t.Fatalf("delete dry-run json = %+v", dRes)
+	}
+	if len(dRes.Results) != 1 || dRes.Results[0].Status != "dry_run" {
+		t.Fatalf("delete dry-run results = %+v", dRes.Results)
+	}
+	if _, err := os.Stat(p); err != nil {
+		t.Fatalf("delete --dry-run removed %s: %v", p, err)
+	}
+	if index.Tombstoned("claude:dry11111") {
+		t.Fatal("delete --dry-run wrote a tombstone")
+	}
+}
+
+func TestForgetJSONScrubsPromotedNotesAndTitles(t *testing.T) {
+	hermeticEnv(t)
+	notesDir := filepath.Join(t.TempDir(), "notes")
+	if err := os.MkdirAll(notesDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("DEJA_NOTES_FILE", filepath.Join(notesDir, "notes.jsonl"))
+	store := filepath.Join(os.Getenv("DEJA_CLAUDE_ROOT"), "-proj")
+	if err := os.MkdirAll(store, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	line := `{"type":"user","message":{"role":"user","content":"gearbox oil change for acme yard"},"timestamp":"2026-07-01T10:00:00Z","sessionId":"p9s1","cwd":"/proj"}`
+	if err := os.WriteFile(filepath.Join(store, "p9s1.jsonl"), []byte(line+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := captureRunStderr(t, "index"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := captureRun(t, "promote", "p9s1", "--state", "accepted", "--note", "agreed at 240k"); err != nil {
+		t.Fatal(err)
+	}
+
+	out, err := captureRun(t, "forget", "--session", "p9s1", "--json")
+	if err != nil {
+		t.Fatalf("forget source --json: %v", err)
+	}
+	var res forgetJSONPayload
+	if uerr := json.Unmarshal([]byte(out), &res); uerr != nil {
+		t.Fatalf("forget source stdout is not pure JSON: %v\n%s", uerr, out)
+	}
+	if res.SchemaVersion != jsonout.Version || res.Sessions != 1 {
+		t.Fatalf("forget source json = %+v", res)
+	}
+	body, err := os.ReadFile(sources.NotesFile())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(body), "acme yard") {
+		t.Fatalf("borrowed title survived forget --json:\n%s", body)
+	}
+	if !strings.Contains(string(body), "240k") {
+		t.Fatalf("promoted note text lost when forgetting source:\n%s", body)
+	}
+
+	out2, err := captureRun(t, "forget", "--session", "deja-note-claude-p9s1", "--json")
+	if err != nil {
+		t.Fatalf("forget note --json: %v", err)
+	}
+	var res2 forgetJSONPayload
+	if uerr := json.Unmarshal([]byte(out2), &res2); uerr != nil {
+		t.Fatalf("forget note stdout is not pure JSON: %v\n%s", uerr, out2)
+	}
+	if res2.SchemaVersion != jsonout.Version {
+		t.Fatalf("forget note json = %+v", res2)
+	}
+	body2, err := os.ReadFile(sources.NotesFile())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(body2), "240k") {
+		t.Fatalf("orphan promoted note survived forget --json:\n%s", body2)
+	}
+}
+
+func TestSelectorRejectsEmptyIDAndComments(t *testing.T) {
+	for _, raw := range []string{"claude:", ":"} {
+		if _, err := parseSessionSelector(raw); err == nil {
+			t.Errorf("parseSessionSelector(%q) succeeded, want empty-id error", raw)
+		}
+	}
+	sels, err := readSelectorsFrom("forget", "-", strings.NewReader("# comment line\n\n  sess1  \n# trailing\nclaude:sess2\n"))
+	if err != nil {
+		t.Fatalf("readSelectorsFrom valid+comments: %v", err)
+	}
+	if len(sels) != 2 || sels[0] != "sess1" || sels[1] != "claude:sess2" {
+		t.Fatalf("readSelectorsFrom = %v, want [sess1 claude:sess2]", sels)
+	}
+	if _, err := readSelectorsFrom("forget", "-", strings.NewReader("sess1\nclaude:\n")); err == nil {
+		t.Error("readSelectorsFrom accepted empty-id selector claude:")
+	}
+}
+
+func TestForgetBatchDryRunAmbiguousSelector(t *testing.T) {
+	hermeticEnv(t)
+	proj := filepath.Join(os.Getenv("DEJA_CLAUDE_ROOT"), "-proj")
+	if err := os.MkdirAll(proj, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"ambig-1", "ambig-2", "exact-9"} {
+		rec := fmt.Sprintf(`{"type":"user","message":{"role":"user","content":"batch %s"},"timestamp":"2026-07-01T10:00:00Z","sessionId":%q,"cwd":"/proj"}`+"\n", id, id)
+		p := filepath.Join(proj, id+".jsonl")
+		if err := os.WriteFile(p, []byte(rec), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := captureRunStderr(t, "index"); err != nil {
+		t.Fatal(err)
+	}
+	out, err := captureRun(t, "forget", "--session", "ambig-", "--session", "exact-9", "--dry-run")
+	if err != nil {
+		t.Fatalf("batch dry-run: %v", err)
+	}
+	if !strings.Contains(out, `"ambig-" matches 2 sessions`) || !strings.Contains(out, "add --all-matches") {
+		t.Fatalf("batch dry-run missed ambiguity warning:\n%s", out)
+	}
+}
+
+func TestDeleteBatchSessionFlagsAndDeferText(t *testing.T) {
+	hermeticEnv(t)
+	proj := filepath.Join(os.Getenv("DEJA_CLAUDE_ROOT"), "-proj")
+	if err := os.MkdirAll(proj, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	write := func(id, text string) {
+		rec := fmt.Sprintf(`{"type":"user","message":{"role":"user","content":%q},"timestamp":"2026-07-01T10:00:00Z","sessionId":%q,"cwd":"/proj"}`+"\n", text, id)
+		p := filepath.Join(proj, id+".jsonl")
+		if err := os.WriteFile(p, []byte(rec), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		old := time.Now().Add(-10 * time.Minute)
+		if err := os.Chtimes(p, old, old); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("delsess1", "delete flag one")
+	write("delsess2", "delete flag two")
+	write("ambdel01", "ambiguous one")
+	write("ambdel02", "ambiguous two")
+
+	dir := indexDirForTest()
+	if err := index.Ensure(dir, "", false, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, bad := range [][]string{
+		{"--session"},
+		{"--session", "claude:"},
+		{"--sessions-from"},
+		{"--sessions-from", "-", "--sessions-from", "-"},
+		{"--sessions-from", filepath.Join(t.TempDir(), "missing.txt")},
+		{"ambdel"},
+	} {
+		var out strings.Builder
+		if err := runDeleteIn(dir, bad, strings.NewReader(""), &out); err == nil {
+			t.Errorf("runDeleteIn(%v) succeeded, want error", bad)
+		}
+	}
+
+	var missingJSON strings.Builder
+	if err := runDeleteIn(dir, []string{"--session", "no-such-id", "--json"}, nil, &missingJSON); err != nil {
+		t.Fatalf("delete missing --json: %v", err)
+	}
+	if !strings.Contains(missingJSON.String(), `"not_found"`) {
+		t.Fatalf("delete missing --json output:\n%s", missingJSON.String())
+	}
+
+	listFile := filepath.Join(t.TempDir(), "ids.txt")
+	if err := os.WriteFile(listFile, []byte("# batch file\ndelsess2\ndelsess1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var textOut strings.Builder
+	if err := runDeleteIn(dir, []string{"--session", "delsess1", "--sessions-from", listFile, "--yes", "--defer-rebuild"}, nil, &textOut); err != nil {
+		t.Fatalf("delete batch text: %v", err)
+	}
+	if !strings.Contains(textOut.String(), "erased delsess1") || !strings.Contains(textOut.String(), "rebuild deferred") {
+		t.Fatalf("unexpected delete batch text output:\n%s", textOut.String())
 	}
 }

@@ -52,6 +52,7 @@ type HooksConfig struct {
 	AutoRecallLocalOnly *bool
 	NoSourceHints       *bool
 	NoAutoIndex         *bool
+	LiveRules           *bool
 }
 
 // IndexConfig controls storage locations, source selection, and indexed fields.
@@ -246,6 +247,7 @@ func (c Config) EnvBindings() []EnvBinding {
 	addBool("DEJA_AUTORECALL_LOCAL_ONLY", c.Hooks.AutoRecallLocalOnly)
 	addBool("DEJA_NO_SOURCE_HINTS", c.Hooks.NoSourceHints)
 	addBool("DEJA_NO_AUTO_INDEX", c.Hooks.NoAutoIndex)
+	addBool("DEJA_LIVE_RULES", c.Hooks.LiveRules)
 
 	addStr("DEJA_INDEX_DIR", c.Index.Dir)
 	addStr("DEJA_POLICY_FILE", c.Index.PolicyFile)
@@ -450,6 +452,8 @@ func applyHooksEntry(path, full string, val tomlValue, cfg *HooksConfig) (bool, 
 		return applyBoolField(path, full, val, &cfg.NoSourceHints)
 	case "hooks.no_auto_index":
 		return applyBoolField(path, full, val, &cfg.NoAutoIndex)
+	case "hooks.live_rules":
+		return applyBoolField(path, full, val, &cfg.LiveRules)
 	default:
 		return false, nil
 	}

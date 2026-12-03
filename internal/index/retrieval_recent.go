@@ -72,7 +72,7 @@ func RecentMatchingCounted(dir string, n int, o query.Options) ([]model.Session,
 	if ok {
 		defer unlock()
 	}
-	m, err := readManifestCached(dir)
+	m, err := readVisibleManifest(dir)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -153,7 +153,7 @@ func RecentInProject(dir, project string, n int) ([]model.Session, error) {
 	if ok {
 		defer unlock()
 	}
-	m, err := readManifestCached(dir)
+	m, err := readVisibleManifest(dir)
 	if err != nil {
 		return nil, err
 	}
@@ -359,7 +359,7 @@ func IgnoredMatching(dir string, o query.Options) int {
 	if dir == "" {
 		dir = DefaultDir()
 	}
-	m, err := readManifestCached(dir)
+	m, err := readVisibleManifest(dir)
 	if err != nil {
 		return 0
 	}
@@ -427,7 +427,7 @@ func sessionsForMetasInRolesWindowed(dir string, metas []SessionMeta, roles map[
 }
 
 func sessionsForMetasInRolesWindowedTail(dir string, metas []SessionMeta, roles map[string]bool, matchedOffsets map[uint32][]int64, tail int) ([]model.Session, error) {
-	m, err := readManifestCached(dir)
+	m, err := readVisibleManifest(dir)
 	if err != nil {
 		return nil, err
 	}
@@ -474,8 +474,8 @@ var sessionReread func()
 // been zeroed in the log they share (#5449). Every pass stamps its build
 // time, and one that zeroes records lists them dead.
 func liveManifest(dir string, m Manifest) (Manifest, bool) {
-	cur, err := readManifestCached(dir)
-	if err != nil || len(cur.DeadRecords) == len(m.DeadRecords) && cur.BuiltAt.Equal(m.BuiltAt) && cur.Generation == m.Generation {
+	cur, err := readVisibleManifest(dir)
+	if err != nil || len(cur.DeadRecords) == len(m.DeadRecords) && len(cur.Sessions) == len(m.Sessions) && cur.BuiltAt.Equal(m.BuiltAt) && cur.Generation == m.Generation {
 		return m, false
 	}
 	return cur, true
@@ -538,7 +538,7 @@ func RecentProjectsUnderTail(dir string, projects []string, root string, perName
 	if ok {
 		defer unlock()
 	}
-	m, err := readManifestCached(dir)
+	m, err := readVisibleManifest(dir)
 	if err != nil {
 		return nil, err
 	}
@@ -553,7 +553,7 @@ func RecentProjectMetasUnder(dir string, projects []string, root string, since t
 	if dir == "" {
 		dir = DefaultDir()
 	}
-	m, err := readManifestCached(dir)
+	m, err := readVisibleManifest(dir)
 	if err != nil {
 		return nil, err
 	}

@@ -120,7 +120,8 @@ func dejaLineAnswerLine(l string) bool {
 	// front of it is the only part that is deja's, so it is what this keys on.
 	if strings.HasPrefix(l, "said just before this edit: ") ||
 		strings.HasPrefix(l, "user turn before edit: ") ||
-		(strings.HasPrefix(l, "user turn (") && strings.Contains(l, " before edit): ")) {
+		(strings.HasPrefix(l, "user turn (") && strings.Contains(l, " before edit): ")) ||
+		strings.HasPrefix(l, "session asked: ") {
 		return true
 	}
 	return dejaLineHeader.MatchString(l) || dejaGitNoteLine.MatchString(l)
@@ -152,7 +153,8 @@ func mayHoldOwnReport(text string) bool {
 		// (#3723).
 		strings.Contains(text, "said just before this edit") ||
 		strings.Contains(text, " before edit):") ||
-		strings.Contains(text, "user turn before edit:")
+		strings.Contains(text, "user turn before edit:") ||
+		strings.Contains(text, "session asked:")
 }
 
 // WithoutOwnReport is withoutOwnReport for a caller outside this package:

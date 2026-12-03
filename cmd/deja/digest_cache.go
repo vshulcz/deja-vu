@@ -309,6 +309,11 @@ func runHookRefresh(dir string) {
 	}
 	captureSessionEndCandidates(dir, cwd)
 	autoEvolveRepoMemory(dir, cwd)
+	orientRepoTreeTo(dir, cwd)
+	if root := safeScanRoot(cwd); root != "" && root != filepath.Clean(cwd) {
+		orientRepoTreeTo(dir, root)
+	}
+	loadRepoSymbolMapTo(dir, cwd)
 	writeHookCacheEntry(dir, cwd, hookDigestEntryFor(dir, ""))
 	_ = os.Remove(hookCachePath(dir, cwd) + ".refreshing")
 }

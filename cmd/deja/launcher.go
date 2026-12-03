@@ -53,8 +53,8 @@ func hookExeFor(exe string, uninstall bool) string {
 // ~/.cache/deja and never saw the live stamps the hooks wrote, and the asking
 // session came back in its own recall (#5269, #5124). The launcher carries
 // the install-time values as fallbacks, as it does for hooks.
-func mcpLaunchCommandArgs(exe string, uninstall bool) (string, []string) {
-	return mcpCommandArgs(hookExeFor(exe, uninstall))
+func mcpLaunchCommandArgs(exe string) (string, []string) {
+	return mcpCommandArgs(hookCommandExe(exe))
 }
 
 // hookRun is a hook command line: the binary, quoted where the shell running

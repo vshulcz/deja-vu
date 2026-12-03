@@ -308,14 +308,12 @@ func compactionExcluded(state CompactionState) bool {
 	return sources.ExcludedProject(state.Project) || sources.ExcludedProject(state.Workspace)
 }
 
-func compactionMatches(state CompactionState, o ForgetOptions, exact string) bool {
-	if exact != "" && state.SessionID != exact {
-		return false
-	}
-	return sessionMatches(SessionMeta{ID: state.SessionID, Harness: state.Harness, Project: state.Project, Updated: state.CapturedAt}, o)
+func compactionMatches(state CompactionState, o ForgetOptions, exact map[string]bool) bool {
+	_, ok := matchingSelectors(SessionMeta{ID: state.SessionID, Harness: state.Harness, Project: state.Project, Updated: state.CapturedAt}, o, o.sessionSelectors(), exact)
+	return ok
 }
 
-func removeMatchingCompactions(m *Manifest, o ForgetOptions, exact string) []string {
+func removeMatchingCompactions(m *Manifest, o ForgetOptions, exact map[string]bool) []string {
 	if m == nil || len(m.Compactions) == 0 {
 		return nil
 	}
@@ -482,7 +480,7 @@ func putCompactionSidecar(dir string, next CompactionState) (CompactionState, er
 	return updated, nil
 }
 
-func forgetCompactionSidecar(dir string, o ForgetOptions, exact string) error {
+func forgetCompactionSidecar(dir string, o ForgetOptions, exact map[string]bool) error {
 	pre, err := readCompactionSidecar(dir)
 	if err != nil || len(pre) == 0 {
 		return err

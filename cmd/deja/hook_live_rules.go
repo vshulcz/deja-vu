@@ -19,15 +19,61 @@ import (
 )
 
 func isSubagentTranscriptPath(path string) bool {
-	p := strings.ToLower(filepath.ToSlash(strings.TrimSpace(path)))
-	if p == "" {
+	raw := strings.TrimSpace(path)
+	if raw == "" {
 		return false
 	}
+	if sources.IsSubagentPath(raw) ||
+		sources.IsPrimeChildPath(raw) ||
+		sources.KimiSubagentRun(raw) ||
+		sources.MuseSubagentFile(raw) ||
+		sources.AntigravitySubagentFile(raw) {
+		return true
+	}
+	p := strings.ToLower(filepath.ToSlash(raw))
 	if strings.Contains(p, "/subagents/") {
 		return true
 	}
 	base := filepath.Base(p)
 	return strings.HasPrefix(base, "agent-") && strings.HasSuffix(base, ".jsonl")
+}
+
+func isSubagentPromptSession(dir string, input promptHookInput) bool {
+	if input.ParentSessionID != "" || isSpawnedReader(input.SessionID) {
+		return true
+	}
+	if isSubagentTranscriptPath(input.TranscriptPath) {
+		return true
+	}
+	sid := strings.TrimSpace(input.SessionID)
+	if sid == "" {
+		return false
+	}
+	hName := strings.ToLower(strings.TrimSpace(input.Harness))
+	resolvedPath := strings.TrimSpace(input.TranscriptPath)
+	if resolvedPath == "" && dir != "" && hName != "" {
+		resolvedPath = indexedTranscriptPath(dir, hName, sid)
+		if isSubagentTranscriptPath(resolvedPath) {
+			return true
+		}
+	}
+	if dir != "" && hName != "" {
+		if meta, ok := index.MetaForKey(dir, model.SessionKey(hName, sid)); ok && (meta.IsSpawned() || isSubagentTranscriptPath(meta.Path)) {
+			return true
+		}
+	}
+	if dir != "" {
+		st := loadCoordState(dir)
+		if sess := st.Sessions[sid]; sess != nil && sess.ParentID != "" {
+			return true
+		}
+	}
+	if resolvedPath != "" {
+		if s, err := sources.TranscriptHead(resolvedPath, sid); err == nil && s.IsSpawned() {
+			return true
+		}
+	}
+	return false
 }
 
 func isSubagentOrProbePrompt(text string) bool {
@@ -68,12 +114,26 @@ func isSubagentOrProbePrompt(text string) bool {
 	return false
 }
 
+// liveRulesDisabled reports whether live rule extraction and pinning are turned
+// off via DEJA_LIVE_RULES=off/0/false/no or [hooks] live_rules = false.
+func liveRulesDisabled() bool {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv("DEJA_LIVE_RULES"))) {
+	case "0", "false", "no", "off":
+		return true
+	default:
+		return false
+	}
+}
+
 func maybePinLiveUserRule(dir, cwd, sessionID, prompt string) {
+	if liveRulesDisabled() {
+		return
+	}
 	t := strings.TrimSpace(prompt)
 	if len(t) < 12 || len(t) > 1200 {
 		return
 	}
-	if isSubagentOrProbePrompt(t) {
+	if isSubagentOrProbePrompt(t) || digest.IsAgentArtifact(t) {
 		return
 	}
 	rules := digest.ExtractStandingRules(model.Session{
@@ -95,8 +155,11 @@ func maybePinLiveUserRule(dir, cwd, sessionID, prompt string) {
 // harnesses (using the live transcript, in-memory messages, or harness session
 // store when available) and returns the preceding assistant message text.
 func syncLiveSessionRules(dir, cwd string, input promptHookInput, asked string) string {
+	if liveRulesDisabled() {
+		return ""
+	}
 	msgs, prevRules, prevAssistant := liveSessionRecentMessages(dir, cwd, input, asked)
-	if input.ParentSessionID != "" || isSubagentTranscriptPath(input.TranscriptPath) {
+	if isSubagentPromptSession(dir, input) || digest.IsAgentArtifact(asked) {
 		return prevAssistant
 	}
 	if len(msgs) == 0 && len(prevRules) == 0 {
@@ -105,7 +168,7 @@ func syncLiveSessionRules(dir, cwd string, input promptHookInput, asked string) 
 	}
 	filtered := make([]model.Message, 0, len(msgs))
 	for _, m := range msgs {
-		if m.Role == "user" && isSubagentOrProbePrompt(m.Text) {
+		if m.Role == "user" && (isSubagentOrProbePrompt(m.Text) || digest.IsAgentArtifact(m.Text)) {
 			continue
 		}
 		filtered = append(filtered, m)
@@ -328,6 +391,9 @@ func parseGenericHookMessages(raw json.RawMessage) []model.Message {
 }
 
 func pinExtractedLiveRule(dir, cwd, sessionID, ruleText string, extraSyms ...string) {
+	if liveRulesDisabled() {
+		return
+	}
 	ruleText = strings.TrimSpace(ruleText)
 	if ruleText == "" {
 		return
@@ -361,13 +427,8 @@ func pinExtractedLiveRule(dir, cwd, sessionID, ruleText string, extraSyms ...str
 		From:  from,
 	}
 	var targets []string
-	if cwd != "" {
-		root := sources.RepoRoot(cwd)
-		if root != "" {
-			targets = append(targets, filepath.Join(root, ".deja", "live_rules.jsonl"))
-		} else if len(cachedProjectNameCandidates(cwd)) > 0 {
-			targets = append(targets, filepath.Join(cwd, ".deja", "live_rules.jsonl"))
-		}
+	if root := repoMemoryAutoRoot(cwd); root != "" {
+		targets = append(targets, filepath.Join(root, ".deja", "live_rules.jsonl"))
 	}
 	effDir := dir
 	if effDir == "" {
@@ -382,6 +443,15 @@ func pinExtractedLiveRule(dir, cwd, sessionID, ruleText string, extraSyms ...str
 }
 
 func syncAntigravitySessionRules(dir, cwd, conversationID string, steps []transcriptStep) {
+	if liveRulesDisabled() {
+		return
+	}
+	if dir != "" && conversationID != "" {
+		st := loadCoordState(dir)
+		if sess := st.Sessions[conversationID]; sess != nil && sess.ParentID != "" {
+			return
+		}
+	}
 	var msgs []model.Message
 	var prevRules []model.ContextFact
 	if conversationID != "" {
@@ -408,7 +478,7 @@ func syncAntigravitySessionRules(dir, cwd, conversationID string, steps []transc
 				msgs = append(msgs, model.Message{Role: "assistant", Text: st.Content})
 			}
 		case "USER_INPUT":
-			if q := userRequestText(st.Content); q != "" && !isSubagentOrProbePrompt(q) {
+			if q := userRequestText(st.Content); q != "" && !isSubagentOrProbePrompt(q) && !digest.IsAgentArtifact(q) {
 				msgs = append(msgs, model.Message{Role: "user", Text: q})
 			}
 		}
@@ -477,17 +547,16 @@ func isTechnicalRuleSymbol(tok string) bool {
 }
 
 func sessionStandingRuleLine(dir, cwd, sessionID, asked string, seen map[string]bool, prevAssistant ...string) (string, string) {
+	if liveRulesDisabled() {
+		return "", ""
+	}
 	effDir := dir
 	if effDir == "" {
 		effDir = index.DefaultDir()
 	}
 	var paths []string
-	if cwd != "" {
-		if root := sources.RepoRoot(cwd); root != "" {
-			paths = append(paths, filepath.Join(root, ".deja", "live_rules.jsonl"))
-		} else if len(cachedProjectNameCandidates(cwd)) > 0 {
-			paths = append(paths, filepath.Join(cwd, ".deja", "live_rules.jsonl"))
-		}
+	if root := repoMemoryAutoRoot(cwd); root != "" {
+		paths = append(paths, filepath.Join(root, ".deja", "live_rules.jsonl"))
 	}
 	if effDir != "" {
 		paths = append(paths, filepath.Join(effDir, "live_rules.jsonl"))

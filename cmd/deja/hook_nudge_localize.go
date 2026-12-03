@@ -267,7 +267,7 @@ func promptTaskTargetsLine(dir, cwd, asked string, seen, skip map[string]bool) (
 	if len(words) == 0 && len(codeSpans) == 0 && len(quotedPhrases) == 0 {
 		return "", nil
 	}
-	idx := loadRepoSymbolMap(cwd)
+	idx := hookRepoSymbolMap(dir, cwd)
 	if idx.numFiles == 0 {
 		return "", nil
 	}

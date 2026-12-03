@@ -13,7 +13,7 @@ func launchTOMLMCPSpec(name string, homeFn func() string) func(string) harness.S
 	return func(exe string) harness.Spec {
 		cmd, args := exe, []string{"mcp"}
 		if exe != "" {
-			cmd, args = mcpLaunchCommandArgs(exe, false)
+			cmd, args = mcpLaunchCommandArgs(exe)
 		}
 		// No `type` key: codex picks stdio from `command`, and 0.163 warns that
 		// `mcp_servers.deja.type` is a setting it does not know (#5590).

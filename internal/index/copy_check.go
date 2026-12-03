@@ -151,7 +151,7 @@ func FindManyForCopyCheck(dir string, ids []Identity) ([]model.Session, error) {
 	if ok {
 		defer unlock()
 	}
-	m, err := readManifestCached(dir)
+	m, err := readVisibleManifest(dir)
 	if err != nil {
 		return nil, err
 	}
@@ -444,7 +444,7 @@ func FindForRecallConclusions(dir string, hitSession model.Session, quoted []str
 	}
 	defer release()
 
-	m, err := readManifestCached(dir)
+	m, err := readVisibleManifest(dir)
 	if err != nil {
 		return model.Session{}, false, err
 	}

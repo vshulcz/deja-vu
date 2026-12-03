@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"github.com/vshulcz/deja-vu/internal/app"
 	"github.com/vshulcz/deja-vu/internal/index"
 	"github.com/vshulcz/deja-vu/internal/search"
 	"github.com/vshulcz/deja-vu/internal/usage"
@@ -1160,7 +1161,7 @@ func TestEstimatedTotalSaysAbout(t *testing.T) {
 		// An estimate of none left over still says it is one, and not by
 		// editing the query it echoes.
 		{recallCountLineAbout("1 of 3", search.TierExact, 0, 3, 3, 0, false, true), `"1 of 3" (3 of about 3 matched)`},
-		{contextOthersNote(41, true), "about 40 other sessions"},
+		{app.FormatContextOthersNote(41, true), "about 40 other sessions"},
 	} {
 		if !strings.Contains(c.line, c.want) {
 			t.Errorf("%q does not say %q", c.line, c.want)

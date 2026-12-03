@@ -355,4 +355,52 @@ func TestOpsHooksAndDeepCoverageEdgeCases(t *testing.T) {
 			t.Fatalf("Unwire did not propagate DropRetired error: %v", err)
 		}
 	})
+
+	t.Run("JSONMCPSpec StrictJSON rejects comments and trailing commas", func(t *testing.T) {
+		for _, bad := range []string{`{"mcp": { /* c */ }}`, `{"mcp": {"a": 1,}}`} {
+			path := filepath.Join(t.TempDir(), "crush.json")
+			if err := os.WriteFile(path, []byte(bad), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			spec := &harness.JSONMCPSpec{
+				HarnessName: "crush",
+				Path:        path,
+				BlockKey:    "mcp",
+				EntryKey:    "deja",
+				Entry:       map[string]any{"command": "deja", "args": []string{"mcp"}},
+				StrictJSON:  true,
+			}
+			if _, err := spec.Probe(); err == nil {
+				t.Fatalf("Probe accepted invalid strict JSON %q", bad)
+			}
+			if _, err := spec.Wire(); err == nil {
+				t.Fatalf("Wire accepted invalid strict JSON %q", bad)
+			}
+			if _, err := spec.Unwire(); err == nil {
+				t.Fatalf("Unwire accepted invalid strict JSON %q", bad)
+			}
+		}
+
+		path := filepath.Join(t.TempDir(), "crush.json")
+		if err := os.WriteFile(path, []byte("{\"mcp\": {}}\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		spec := &harness.JSONMCPSpec{
+			HarnessName: "crush",
+			Path:        path,
+			BlockKey:    "mcp",
+			EntryKey:    "deja",
+			Entry:       map[string]any{"command": "deja", "args": []string{"mcp"}},
+			StrictJSON:  true,
+		}
+		if _, err := spec.Wire(); err != nil {
+			t.Fatalf("Wire valid strict JSON: %v", err)
+		}
+		if res, err := spec.Probe(); err != nil || !res.Wired {
+			t.Fatalf("Probe after Wire = (%+v, %v), want Wired=true", res, err)
+		}
+		if _, err := spec.Unwire(); err != nil {
+			t.Fatalf("Unwire valid strict JSON: %v", err)
+		}
+	})
 }

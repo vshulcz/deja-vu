@@ -49,7 +49,7 @@ func FindByPrefixIn(dir, p, harness string) (model.Session, bool, error) {
 	if strings.TrimSpace(p) == "" {
 		return model.Session{}, false, nil
 	}
-	m, err := readManifestCached(dir)
+	m, err := readVisibleManifest(dir)
 	if err != nil {
 		return model.Session{}, false, err
 	}
@@ -197,7 +197,7 @@ func PrefixMatchesIn(dir, p, harness string, allow func(project string) bool) in
 	if strings.TrimSpace(p) == "" {
 		return 0
 	}
-	m, err := readManifestCached(dir)
+	m, err := readVisibleManifest(dir)
 	if err != nil {
 		return 0
 	}
@@ -260,7 +260,7 @@ func PrefixHarnesses(dir, id string) []string {
 	if id == "" {
 		return nil
 	}
-	m, err := readManifestCached(dir)
+	m, err := readVisibleManifest(dir)
 	if err != nil {
 		return nil
 	}
@@ -301,7 +301,7 @@ func FindByIdentityInRoles(dir, harness, id string, roles map[string]bool) (mode
 	if ok {
 		defer unlock()
 	}
-	m, err := readManifestCached(dir)
+	m, err := readVisibleManifest(dir)
 	if err != nil {
 		return model.Session{}, false, err
 	}
@@ -339,7 +339,7 @@ func FindTailByIdentity(dir, harness, id string, tail int) (model.Session, bool,
 	if ok {
 		defer unlock()
 	}
-	m, err := readManifestCached(dir)
+	m, err := readVisibleManifest(dir)
 	if err != nil {
 		return model.Session{}, false, err
 	}
@@ -408,7 +408,7 @@ func FindManyByIdentityInRolesTail(dir string, ids []Identity, roles map[string]
 	if ok {
 		defer unlock()
 	}
-	m, err := readManifestCached(dir)
+	m, err := readVisibleManifest(dir)
 	if err != nil {
 		return nil, err
 	}
@@ -434,7 +434,7 @@ func ChildrenOf(dir, id string) ([]model.Session, error) {
 	if id == "" {
 		return nil, nil
 	}
-	m, err := readManifestCached(dir)
+	m, err := readVisibleManifest(dir)
 	if err != nil {
 		return nil, err
 	}
@@ -482,7 +482,7 @@ func FindMetaByIDPreferProject(dir, id, project string) (SessionMeta, bool, erro
 	if ok {
 		defer unlock()
 	}
-	m, err := readManifestCached(dir)
+	m, err := readVisibleManifest(dir)
 	if err != nil {
 		return SessionMeta{}, false, err
 	}
@@ -519,7 +519,7 @@ func FindByIDPreferProject(dir, id, project string) (model.Session, bool, error)
 	if ok {
 		defer unlock()
 	}
-	m, err := readManifestCached(dir)
+	m, err := readVisibleManifest(dir)
 	if err != nil {
 		return model.Session{}, false, err
 	}

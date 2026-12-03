@@ -2,13 +2,19 @@ package index
 
 import (
 	"encoding/json"
-	"github.com/vshulcz/deja-vu/internal/search"
+	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/vshulcz/deja-vu/internal/query"
+	"github.com/vshulcz/deja-vu/internal/search"
 )
 
 // A Claude Code fork opens with its source's turns rewritten under its own
@@ -471,5 +477,329 @@ func TestForgetReportsWhereItWasAlreadyPushed(t *testing.T) {
 	}
 	if len(peers) != 2 || peers[0] != "mini" || peers[1] != "work" {
 		t.Errorf("peers = %v, want [mini work]", peers)
+	}
+}
+
+func TestForgetMultipleSessionsAndDeferRebuild(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(tmp, "config"))
+	claudeRoot := filepath.Join(tmp, "claude")
+	t.Setenv("DEJA_CLAUDE_ROOT", claudeRoot)
+	proj := filepath.Join(claudeRoot, "-proj")
+	if err := os.MkdirAll(proj, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	write := func(id, needle string, ts string) {
+		rec := fmt.Sprintf(`{"type":"user","message":{"role":"user","content":%q},"timestamp":%q,"sessionId":%q,"cwd":"/proj"}`+"\n",
+			needle, ts, id)
+		if err := os.WriteFile(filepath.Join(proj, id+".jsonl"), []byte(rec), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("s1", "deferredneedleone", "2026-07-11T10:00:00Z")
+	write("s2", "deferredneedletwo", "2026-07-11T11:00:00Z")
+	write("s3", "deferredneedlethree", "2026-07-11T12:00:00Z")
+
+	dir := filepath.Join(tmp, "index.db")
+	if err := Ensure(dir, "", false, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	res, err := Forget(dir, ForgetOptions{
+		Sessions:     []string{"s1", "s2"},
+		DeferRebuild: true,
+	})
+	if err != nil {
+		t.Fatalf("Forget(DeferRebuild): %v", err)
+	}
+	if !res.Deferred || res.Tombstones != 2 || res.Sessions != 2 {
+		t.Fatalf("unexpected ForgetResult: %+v", res)
+	}
+	if !Tombstoned("claude:s1") || !Tombstoned("claude:s2") || Tombstoned("claude:s3") {
+		t.Fatalf("tombstones = %v", Tombstones())
+	}
+
+	// Even before rebuild, search, RecentMatchingCounted, and FindByPrefix exclude s1 and s2.
+	for _, needle := range []string{"deferredneedleone", "deferredneedletwo"} {
+		ss, serr := Search(dir, search.Options{Query: needle, All: true})
+		if serr != nil {
+			t.Fatalf("Search(%q): %v", needle, serr)
+		}
+		if len(ss) != 0 {
+			t.Errorf("Search(%q) returned tombstoned session before rebuild: %+v", needle, ss)
+		}
+	}
+	if ss, serr := Search(dir, search.Options{Query: "deferredneedlethree", All: true}); serr != nil || len(ss) != 1 || ss[0].ID != "s3" {
+		t.Errorf("Search(s3) = (%+v, %v), want s3", ss, serr)
+	}
+	recent, total, rerr := RecentMatchingCounted(dir, 10, search.Options{})
+	if rerr != nil || total != 1 || len(recent) != 1 || recent[0].ID != "s3" {
+		t.Errorf("RecentMatchingCounted = (%+v, %d, %v), want only s3", recent, total, rerr)
+	}
+	if _, ok, _ := FindByPrefix(dir, "s1"); ok {
+		t.Error("FindByPrefix(s1) returned tombstoned session")
+	}
+	if _, ok, _ := FindByIdentity(dir, "claude", "s2"); ok {
+		t.Error("FindByIdentity(s2) returned tombstoned session")
+	}
+
+	// Next rebuild drops the tombstoned sessions from the index on disk.
+	if err := Ensure(dir, "", true, nil); err != nil {
+		t.Fatalf("Ensure rebuild: %v", err)
+	}
+	indexed := IndexedSessionKeys(dir)
+	if indexed["claude:s1"] || indexed["claude:s2"] || !indexed["claude:s3"] {
+		t.Errorf("IndexedSessionKeys after rebuild = %v, want only claude:s3", indexed)
+	}
+}
+
+func TestReadManifestCachedAllowlist(t *testing.T) {
+	allowedCached := map[string]bool{
+		"AnswersWhileRebuilding": true,
+		"BuiltSearchOnly":        true,
+		"DamageReason":           true,
+		"EnsureUnlessBusy":       true,
+		"ExclusionsChanged":      true,
+		"FormatDirection":        true,
+		"HarnessUnreadCountsFor": true,
+		"HookDamaged":            true,
+		"IndexedSessionKeys":     true,
+		"IngestHealth":           true,
+		"IsCurrentVersion":       true,
+		"ManifestBuiltAt":        true,
+		"ManifestSourcesReadAt":  true,
+		"ProjectAliasesChanged":  true,
+		"ReadStateOf":            true,
+		"ReadableSnapshot":       true,
+		"Redactions":             true,
+		"TouchedAfter":           true,
+		"deadRecordsOf":          true,
+		"ensureHeldFrom":         true,
+		"ensureLocked":           true,
+		"filterTombstonedFixes":  true,
+		"loadRecordTables":       true,
+		"manualCheck":            true,
+		"priorToolFingerprint":   true,
+		"readVisibleManifest":    true,
+		"searchOnlyFor":          true,
+		"servable":               true,
+		"staleLocked":            true,
+		"walkRecordsStable":      true,
+	}
+
+	fset := token.NewFileSet()
+	goFiles, err := filepath.Glob("*.go")
+	if err != nil {
+		t.Fatalf("Glob: %v", err)
+	}
+	for _, filePath := range goFiles {
+		if strings.HasSuffix(filePath, "_test.go") {
+			continue
+		}
+		file, perr := parser.ParseFile(fset, filePath, nil, 0)
+		if perr != nil {
+			t.Fatalf("ParseFile(%s): %v", filePath, perr)
+		}
+		for _, decl := range file.Decls {
+			fn, ok := decl.(*ast.FuncDecl)
+			if !ok || fn.Body == nil {
+				continue
+			}
+			ast.Inspect(fn.Body, func(n ast.Node) bool {
+				call, ok := n.(*ast.CallExpr)
+				if !ok {
+					return true
+				}
+				id, ok := call.Fun.(*ast.Ident)
+				if !ok {
+					return true
+				}
+				if id.Name == "readManifestCached" && !allowedCached[fn.Name.Name] {
+					pos := fset.Position(call.Pos())
+					t.Errorf("%s:%d (%s): unexpected call to readManifestCached; use readVisibleManifest for visible sessions",
+						filepath.Base(filePath), pos.Line, fn.Name.Name)
+				}
+				if id.Name == "withoutTombstonedSessions" && fn.Name.Name != "readVisibleManifest" {
+					pos := fset.Position(call.Pos())
+					t.Errorf("%s:%d (%s): unexpected call to withoutTombstonedSessions outside readVisibleManifest",
+						filepath.Base(filePath), pos.Line, fn.Name.Name)
+				}
+				return true
+			})
+		}
+	}
+}
+
+func TestForgetDeferRebuildHidesEverywhereAndRebuilds(t *testing.T) {
+	tmp := t.TempDir()
+	setHome(t, filepath.Join(tmp, "home"))
+	t.Setenv("USERPROFILE", filepath.Join(tmp, "home"))
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(tmp, "config"))
+	claudeRoot := filepath.Join(tmp, "claude")
+	t.Setenv("DEJA_CLAUDE_ROOT", claudeRoot)
+	t.Setenv("DEJA_CODEX_ROOT", filepath.Join(tmp, "codex"))
+	t.Setenv("DEJA_OPENCODE_DB", filepath.Join(tmp, "opencode.db"))
+	proj := filepath.Join(claudeRoot, "-proj")
+	if err := os.MkdirAll(proj, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	recentTS := time.Now().UTC().Add(-1 * time.Hour).Format(time.RFC3339)
+	s1Lines := strings.Join([]string{
+		fmt.Sprintf(`{"type":"user","message":{"role":"user","content":"Investigate the s1 build failure and keep this decision"},"timestamp":%q,"sessionId":"s1","cwd":"/proj"}`, recentTS),
+		fmt.Sprintf(`{"type":"assistant","message":{"role":"assistant","content":"We decided to switch the local verification cache over to s1token for faster runs."},"timestamp":%q,"sessionId":"s1","cwd":"/proj"}`, recentTS),
+	}, "\n") + "\n"
+	if err := os.WriteFile(filepath.Join(proj, "s1.jsonl"), []byte(s1Lines), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	s2Lines := fmt.Sprintf(`{"type":"user","message":{"role":"user","content":"Keep session s2 active in the corpus for regression comparison."},"timestamp":%q,"sessionId":"s2","cwd":"/proj"}`+"\n", recentTS)
+	if err := os.WriteFile(filepath.Join(proj, "s2.jsonl"), []byte(s2Lines), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	dir := filepath.Join(tmp, "index.db")
+	if err := Ensure(dir, "", false, nil); err != nil {
+		t.Fatal(err)
+	}
+	writeFixTables(dir, []FixPair{
+		{Sig: 991122, Error: "make check-s1 failed", Command: "make check-s1-fixed", Key: "claude:s1", When: time.Now(), Project: "/proj", Repaired: true},
+	})
+	if !HasRecordOfRole(dir, "assistant") {
+		t.Fatal("HasRecordOfRole(assistant) = false before Forget; want true from s1")
+	}
+	if fixes := ReadFixes(dir); len(fixes) != 1 {
+		t.Fatalf("ReadFixes before Forget = %d, want 1", len(fixes))
+	}
+
+	// Verify imported session matching by OrigID.
+	if !isTombstonedMeta(SessionMeta{Harness: "claude", ID: "imported-s1", OrigID: "s1"}, map[string]bool{"claude:s1": true}) {
+		t.Error("isTombstonedMeta did not match imported session via Harness+OrigID")
+	}
+
+	res, err := Forget(dir, ForgetOptions{
+		Session:      "s1",
+		DeferRebuild: true,
+	})
+	if err != nil {
+		t.Fatalf("Forget(DeferRebuild): %v", err)
+	}
+	if !res.Deferred || res.Tombstones != 1 || res.Sessions != 1 {
+		t.Fatalf("ForgetResult = %+v", res)
+	}
+
+	// Records remain on disk until rebuild, but every public reader hides s1.
+	if !IndexedSessionKeys(dir)["claude:s1"] {
+		t.Fatal("IndexedSessionKeys lost claude:s1 before rebuild")
+	}
+	if _, ok, _ := FindByIDPreferProject(dir, "s1", "/proj"); ok {
+		t.Error("FindByIDPreferProject returned tombstoned session before rebuild")
+	}
+	metas, merr := AllMeta(dir)
+	if merr != nil || len(metas) != 1 || metas[0].Key() != "claude:s2" {
+		t.Errorf("AllMeta = (%+v, %v), want only claude:s2", metas, merr)
+	}
+	if _, ok := MetaForKey(dir, "claude:s1"); ok {
+		t.Error("MetaForKey returned tombstoned claude:s1")
+	}
+	if cnt, cerr := SessionCount(dir); cerr != nil || cnt != 1 {
+		t.Errorf("SessionCount = (%d, %v), want (1, nil)", cnt, cerr)
+	}
+	recap, rerr := ScanRecap(dir, 24*time.Hour, 3)
+	if rerr != nil {
+		t.Fatalf("ScanRecap: %v", rerr)
+	}
+	for _, rs := range recap.Sessions {
+		if rs.ID == "s1" {
+			t.Errorf("ScanRecap returned tombstoned session s1: %+v", rs)
+		}
+	}
+	ov, oerr := OverviewServable(dir)
+	if oerr != nil || ov.Sessions != 1 {
+		t.Errorf("OverviewServable = (%+v, %v), want 1 visible session", ov, oerr)
+	}
+	if HasRecordOfRole(dir, "assistant") {
+		t.Error("HasRecordOfRole(assistant) leaked tombstoned s1 assistant record")
+	}
+	if fixes := ReadFixes(dir); len(fixes) != 0 {
+		t.Errorf("ReadFixes returned tombstoned fix pairs: %+v", fixes)
+	}
+	exportDir := filepath.Join(tmp, "export")
+	exported, xerr := Export(dir, exportDir)
+	if xerr != nil {
+		t.Fatalf("Export: %v", xerr)
+	}
+	if exported != 1 {
+		t.Errorf("Export wrote %d records, want 1 (s2 only)", exported)
+	}
+
+	// Index must report stale while deferred tombstones remain in manifest.
+	if fresh, _, _ := CheckUpToDate(dir, ""); fresh {
+		t.Error("CheckUpToDate reported fresh while deferred tombstones exist in manifest")
+	}
+	if stale, serr := EnsureForSearchStale(dir, query.Options{}, nil); serr != nil || !stale {
+		t.Errorf("EnsureForSearchStale = (%v, %v), want (true, nil)", stale, serr)
+	}
+
+	// Non-forced Ensure must detect deferred tombstones and trigger rebuild automatically.
+	if err := Ensure(dir, "", false, nil); err != nil {
+		t.Fatalf("Ensure after deferred Forget: %v", err)
+	}
+	indexed := IndexedSessionKeys(dir)
+	if indexed["claude:s1"] || !indexed["claude:s2"] {
+		t.Errorf("IndexedSessionKeys after Ensure = %v, want only claude:s2", indexed)
+	}
+	if fresh, _, _ := CheckUpToDate(dir, ""); !fresh {
+		t.Error("CheckUpToDate reported stale after rebuild cleared deferred tombstones")
+	}
+}
+
+func TestForgetMatchedBySelectorExcludesAttachedSubagents(t *testing.T) {
+	tmp := t.TempDir()
+	setHome(t, filepath.Join(tmp, "home"))
+	t.Setenv("USERPROFILE", filepath.Join(tmp, "home"))
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(tmp, "config"))
+	t.Setenv("DEJA_CLAUDE_ROOT", filepath.Join(tmp, "claude"))
+	t.Setenv("DEJA_CODEX_ROOT", filepath.Join(tmp, "codex"))
+	t.Setenv("DEJA_OPENCODE_DB", filepath.Join(tmp, "opencode.db"))
+	copilotRoot := filepath.Join(tmp, "copilot")
+	t.Setenv("DEJA_COPILOT_ROOT", copilotRoot)
+
+	parentID := "f67048ad-042c-42f4-ac33-5db51c4d48b0"
+	childID := "717532a2-bf69-4164-be09-03daacd1762f"
+	sdir := filepath.Join(copilotRoot, parentID)
+	if err := os.MkdirAll(sdir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	lines := []string{
+		`{"type":"session.start","data":{"sessionId":"` + parentID + `","copilotVersion":"1.0.98","startTime":"2026-10-18T05:31:46.707Z","context":{"cwd":"/app"}},"timestamp":"2026-10-18T05:31:46.707Z","parentId":null}`,
+		`{"type":"user.message","data":{"content":"run subagent task"},"timestamp":"2026-10-18T05:31:47.305Z"}`,
+		`{"type":"tool.execution_start","data":{"toolCallId":"call_task","toolName":"task","arguments":{"description":"task","prompt":"helper work","agent_type":"general-purpose","name":"helper"}},"timestamp":"2026-10-18T05:31:47.355Z"}`,
+		`{"type":"subagent.started","agentId":"` + childID + `","data":{"toolCallId":"call_task","agentName":"general-purpose","agentDisplayName":"helper","agentType":"general-purpose","resumable":false},"timestamp":"2026-10-18T05:31:47.356Z"}`,
+		`{"type":"user.message","agentId":"` + childID + `","data":{"content":"helper work"},"timestamp":"2026-10-18T05:31:47.399Z"}`,
+		`{"type":"assistant.message","agentId":"` + childID + `","data":{"content":"helper done","parentToolCallId":"call_task"},"timestamp":"2026-10-18T05:31:49.063Z"}`,
+		`{"type":"subagent.completed","agentId":"` + childID + `","data":{"toolCallId":"call_task","agentName":"general-purpose"},"timestamp":"2026-10-18T05:31:49.064Z"}`,
+		`{"type":"assistant.message","data":{"content":"finished helper work"},"timestamp":"2026-10-18T05:31:51.660Z"}`,
+	}
+	if err := os.WriteFile(filepath.Join(sdir, "events.jsonl"), []byte(strings.Join(lines, "\n")+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	dir := filepath.Join(tmp, "index.db")
+	if err := Ensure(dir, "", false, nil); err != nil {
+		t.Fatal(err)
+	}
+	res, err := Forget(dir, ForgetOptions{
+		Sessions: []string{parentID},
+		DryRun:   true,
+	})
+	if err != nil {
+		t.Fatalf("Forget(DryRun): %v", err)
+	}
+	if res.Attached != 1 {
+		t.Fatalf("res.Attached = %d, want 1", res.Attached)
+	}
+	got := res.MatchedBySelector[parentID]
+	if len(got) != 1 || got[0] != "copilot:"+parentID {
+		t.Fatalf("MatchedBySelector[%q] = %v, want [copilot:%s]", parentID, got, parentID)
 	}
 }

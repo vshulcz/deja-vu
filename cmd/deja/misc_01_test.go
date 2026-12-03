@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/vshulcz/deja-vu/internal/app"
 	"github.com/vshulcz/deja-vu/internal/index"
 	"github.com/vshulcz/deja-vu/internal/model"
 	"github.com/vshulcz/deja-vu/internal/policy"
@@ -2348,13 +2349,13 @@ func TestBucketDayIsExplainedOnlyWhenItDiffers(t *testing.T) {
 
 	// Read where the record falls on the day the id names: no line.
 	time.Local = time.UTC
-	if note := bucketDayNote(s); note != "" {
+	if note := app.BucketDayNote(s); note != "" {
 		t.Errorf("a bucket read in its own zone was explained anyway: %q", note)
 	}
 
 	// Seven hours west, the same record is the previous day.
 	time.Local = time.FixedZone("west", -7*60*60)
-	note := bucketDayNote(s)
+	note := app.BucketDayNote(s)
 	if note == "" {
 		t.Fatal("nothing explains an id dated a day after the line inside it")
 	}
@@ -2366,7 +2367,7 @@ func TestBucketDayIsExplainedOnlyWhenItDiffers(t *testing.T) {
 	// own notes are grouped by day.
 	other := s
 	other.Harness = "claude"
-	if n := bucketDayNote(other); n != "" {
+	if n := app.BucketDayNote(other); n != "" {
 		t.Errorf("a transcript picked up the bucket note: %q", n)
 	}
 }
@@ -3528,9 +3529,9 @@ func TestCheckTellsAnOlderIndexFromNoIndex(t *testing.T) {
 		// damaged" on the same store while search answers from the snapshot
 		// and rebuilds behind it (#2682).
 		{name: "a damaged index", damaged: true, want: "the index is damaged"},
-		// It reports walls, not decisions, and says so: a plan reversing a
-		// recorded decision came back with a bare "nothing found".
-		{name: "a healthy index with nothing to say", ready: true, want: "nothing found for this plan — it checks repeated errors, not decisions"},
+		// Check now covers recorded project decisions alongside error walls and
+		// file guardrails.
+		{name: "a healthy index with nothing to say", ready: true, want: "nothing found for this plan — checked repeated errors, file guardrails, and recorded project decisions"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			hermeticEnv(t)

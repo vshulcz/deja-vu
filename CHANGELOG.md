@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.25.3] - 2026-12-02
+
+Pre-execution plan checks against recorded project decisions, subject-scoped
+session reuse boosts, Kimi Desktop 1.6+ hook outputs, OpenCode `session_part`
+and `claude-mem` 17.x history compatibility, opt-in live rules gating, and
+Unix-socket MCP and query rendering fixes.
+
+### Added
+
+- Pre-execution plan checks (`deja check`, `hook-plan`, `hook-tool`, and `hook-antigravity`) now match prose plan steps against repo memory entries, project-scoped personal and promoted notes, and rejected or superseded session lifecycles (#6251).
+- Query-subject scoping on session reuse boosts prevents multi-topic sessions recalled on one subject from ranking higher on unrelated queries (#6215).
+- Always-on tier-1 rule files stay compacted under 1,200 bytes with shared quiet-recall triggers, stale `.bak` snapshots are dropped on uninstall, and the `mcode` skill is fixed (#6233).
+
+### Fixed
+
+- Kimi Desktop 1.6+ hook outputs are detected via host binary version inspection (Mach-O, ELF, and Windows PE resources) with `DEJA_KIMI_HOOK_OUTPUTS` override support. From @gomitrah (#6252).
+- Reader support for `claude-mem` 17.x `sdk_sessions` schemas (surfacing `sqlite3` stderr diagnostics on query errors) and OpenCode v2.4+ `session_part` tables when `session_message.content` is empty. From @gomitrah (#6223, #6225).
+- Stripped Codex directory-scoped `# AGENTS.md instructions for <dir>` preambles in digest and index paths (bumping index to v114), and gated `.deja/live_rules.jsonl` writes and reads on repo opt-in (`DEJA_LIVE_RULES` / `[hooks] live_rules`) while skipping subagent sessions. From @gomitrah (#6238, #6239).
+- Drained unread Unix-socket input before closing connections, synchronized `accept` WaitGroups during shutdown, normalized `mcp fix` git worktree edit paths via shared CLI/MCP render seams, guarded `digest_cache` hook warmup, and kept synchronous hooks off repo directory walks using mtime-valid checkout snapshots (#6217, #6236, #6247, #6250).
+
 ## [0.25.2] - 2026-11-28
 
 GigaCode CLI and CodeBuddy IDE 4.x history readers (bringing `deja` to 53
@@ -2934,14 +2954,16 @@ See the release notes: Antigravity harness, share redaction hardening.
 - Stdio MCP memory server with `recall` and `recall_context` tools.
 - Idempotent installers for claude-code, codex, and opencode MCP config.
 
-[Unreleased]: https://github.com/vshulcz/deja-vu/compare/v0.25.2...HEAD
+[Unreleased]: https://github.com/vshulcz/deja-vu/compare/v0.25.3...HEAD
+[0.25.3]: https://github.com/vshulcz/deja-vu/compare/v0.25.2...v0.25.3
 [0.25.2]: https://github.com/vshulcz/deja-vu/compare/v0.25.1...v0.25.2
 [0.25.1]: https://github.com/vshulcz/deja-vu/compare/v0.25.0...v0.25.1
 [0.25.0]: https://github.com/vshulcz/deja-vu/compare/v0.24.3...v0.25.0
 [0.24.3]: https://github.com/vshulcz/deja-vu/compare/v0.24.2...v0.24.3
 [0.24.2]: https://github.com/vshulcz/deja-vu/compare/v0.24.1...v0.24.2
 [0.24.1]: https://github.com/vshulcz/deja-vu/compare/v0.24.0...v0.24.1
-[0.24.0]: https://github.com/vshulcz/deja-vu/compare/v0.23.4...v0.24.0
+[0.24.0]: https://github.com/vshulcz/deja-vu/compare/v0.23.5...v0.24.0
+[0.23.5]: https://github.com/vshulcz/deja-vu/compare/v0.23.4...v0.23.5
 [0.23.4]: https://github.com/vshulcz/deja-vu/compare/v0.23.3...v0.23.4
 [0.23.3]: https://github.com/vshulcz/deja-vu/compare/v0.23.2...v0.23.3
 [0.23.2]: https://github.com/vshulcz/deja-vu/compare/v0.23.1...v0.23.2
@@ -2949,7 +2971,8 @@ See the release notes: Antigravity harness, share redaction hardening.
 [0.23.0]: https://github.com/vshulcz/deja-vu/compare/v0.22.2...v0.23.0
 [0.22.2]: https://github.com/vshulcz/deja-vu/compare/v0.22.1...v0.22.2
 [0.22.1]: https://github.com/vshulcz/deja-vu/compare/v0.22.0...v0.22.1
-[0.22.0]: https://github.com/vshulcz/deja-vu/compare/v0.21.6...v0.22.0
+[0.22.0]: https://github.com/vshulcz/deja-vu/compare/v0.21.7...v0.22.0
+[0.21.7]: https://github.com/vshulcz/deja-vu/compare/v0.21.6...v0.21.7
 [0.21.6]: https://github.com/vshulcz/deja-vu/compare/v0.21.5...v0.21.6
 [0.21.5]: https://github.com/vshulcz/deja-vu/compare/v0.21.4...v0.21.5
 [0.21.4]: https://github.com/vshulcz/deja-vu/compare/v0.21.3...v0.21.4

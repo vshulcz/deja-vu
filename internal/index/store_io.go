@@ -619,7 +619,7 @@ func HasRecordOfRole(dir, role string) bool {
 	if dir == "" {
 		dir = DefaultDir()
 	}
-	m, err := readManifestCached(dir)
+	m, err := readVisibleManifest(dir)
 	if err != nil {
 		return true // unknown is not the same as absent; say nothing extra
 	}
@@ -629,7 +629,10 @@ func HasRecordOfRole(dir, role string) bool {
 	// prints nothing is the common one, and paying a full scan of a multi-gigabyte
 	// log to stay silent is not a cost an empty search should carry.
 	_ = eachRecordUntil(filepath.Join(dir, "records.bin"), tablesFromManifest(m), func(r Record) bool {
-		if r.Role == role {
+		if r.Role != role {
+			return true
+		}
+		if _, ok := m.Sessions[r.Key]; ok {
 			found = true
 		}
 		return !found
@@ -683,7 +686,7 @@ func manifestStamp(dir string) string {
 // the generation decides rather than the stamp: a full build stamps a new one,
 // an append keeps the old.
 func walkRecordsStable(dir string, walk func(m Manifest) error) error {
-	m, err := readManifestCached(dir)
+	m, err := readVisibleManifest(dir)
 	if err != nil {
 		return err
 	}
@@ -800,7 +803,7 @@ func SpanInventoryWhere(dir string, keep func(SessionMeta) bool) (spans, files i
 	if dir == "" {
 		dir = DefaultDir()
 	}
-	m, err := readManifestCached(dir)
+	m, err := readVisibleManifest(dir)
 	if err != nil {
 		return 0, 0, err
 	}

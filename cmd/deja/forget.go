@@ -1,8 +1,10 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"slices"
 	"sort"
@@ -10,6 +12,7 @@ import (
 	"time"
 
 	"github.com/vshulcz/deja-vu/internal/index"
+	"github.com/vshulcz/deja-vu/internal/jsonout"
 	"github.com/vshulcz/deja-vu/internal/model"
 	"github.com/vshulcz/deja-vu/internal/policy"
 	"github.com/vshulcz/deja-vu/internal/sources"
@@ -82,23 +85,28 @@ func forgetScopeRefusal(selector string, matches int, allMatches bool) error {
 }
 
 func runForget(dir string, args []string) error {
-	fa, perr := parseForgetArgs(args)
+	return runForgetIn(dir, args, os.Stdin, os.Stdout)
+}
+
+func runForgetIn(dir string, args []string, in io.Reader, w io.Writer) error {
+	fa, perr := parseForgetArgsIn(args, in)
 	if perr != nil {
 		return perr
 	}
-	o, list, allMatches, unforget, unforgetGiven := fa.o, fa.list, fa.allMatches, fa.unforget, fa.unforgetGiven
+	o, list, allMatches, jsonOut, unforget, unforgetGiven := fa.o, fa.list, fa.allMatches, fa.jsonOut, fa.unforget, fa.unforgetGiven
 	// An empty `--unforget` was answered with the selectors for forgetting:
 	// the reader asked to bring something back and was told how to drop more
 	// (#1041).
 	if unforgetGiven && unforget == "" {
 		return errors.New("forget: --unforget needs an id — `deja forget --list` names the ids")
 	}
-	if !list && unforget == "" && o.Session == "" && o.Project == "" && o.Before.IsZero() {
+	sels := forgetSessionSelectors(o)
+	if !list && unforget == "" && len(sels) == 0 && o.Project == "" && o.Before.IsZero() {
 		// Naming the selectors here is what separates one call from hundreds:
 		// forgetting 100 sessions one id at a time took 10.5s against 0.2s for
 		// `--project`, and nothing on this path said the second form exists
 		// (#1022).
-		return errors.New("forget: selector required — `--session <id>`, `--project <name>` or `--before <date>`; `--dry-run` shows what would go, `--list` what already went")
+		return errors.New("forget: selector required — `--session <id>`, `--sessions-from <file|->`, `--project <name>` or `--before <date>`; `--dry-run` shows what would go, `--list` what already went")
 	}
 	if list {
 		return printForgetList(dir)
@@ -106,16 +114,6 @@ func runForget(dir string, args []string) error {
 	if unforget != "" {
 		return runUnforget(dir, unforget, allMatches, o.DryRun)
 	}
-	// The scope check runs on a dry pass first: a refusal printed after
-	// index.Forget has already written the tombstones is not a refusal.
-	//
-	// The same pass answers what is about to go: after the real Forget the rows
-	// are out of the manifest, so a row that covered two conversations can no
-	// longer be recognised (#970).
-	// With no index, Forget matches in the stores and writes only the
-	// tombstones. An index on a disk that went away also reads as no index,
-	// and saying "nothing indexed yet" there would leave the session in the
-	// index that comes back with the disk.
 	if parent, gone := indexLooksUnmounted(dir); gone && !index.HasManifest(dir) {
 		return fmt.Errorf("the index directory is not there (%s) — the disk it lives on may have been unmounted; reconnect it, or point DEJA_INDEX_DIR somewhere local", parent)
 	}
@@ -125,65 +123,57 @@ func runForget(dir string, args []string) error {
 		probe.DryRun = true
 		pr, perr := index.Forget(dir, probe)
 		if perr != nil {
-			// The probe fails the same ways the real pass does — a vanished
-			// volume, a read-only cache — and handing its syscall back was the
-			// shape #798 replaced everywhere else.
 			return ensureError(dir, perr)
 		}
-		if o.Session != "" {
-			if err := forgetScopeRefusal(o.Session, pr.Sessions-pr.Attached, allMatches); err != nil {
+		if len(sels) == 1 {
+			if err := forgetScopeRefusal(sels[0], pr.Sessions-pr.Attached, allMatches); err != nil {
 				return err
+			}
+		} else {
+			for _, sel := range sels {
+				if err := forgetScopeRefusal(sel, len(pr.MatchedBySelector[sel]), allMatches); err != nil {
+					return err
+				}
 			}
 		}
 		shared = sharedRowsAmong(dir, pr.Keys)
 	}
 	result, err := index.Forget(dir, o)
 	if !o.DryRun {
-		// The digests cached beside the index quote sessions as prose, and a
-		// forget left them there: recall never served them past their minute,
-		// and the text was still on the disk (#3411).
 		dropHookCaches(dir)
 	}
 	if err != nil {
-		// The tombstone is already written; what failed is the rebuild that
-		// takes the records out. Handing back `mkdir /…/idx.tmp: permission
-		// denied` names an internal path and leaves the reader believing the
-		// session is gone while search still returns it (#976).
-		if !o.DryRun && index.Tombstoned(forgetKeyOf(dir, o)) {
+		if !o.DryRun && (slices.ContainsFunc(result.Keys, index.Tombstoned) || index.Tombstoned(forgetKeyOf(dir, o))) {
 			return fmt.Errorf("%w\nthe session is marked forgotten and is still in the index until it can be rebuilt — search keeps returning it until then", ensureError(dir, err))
 		}
 		return ensureError(dir, err)
 	}
+	if !o.DryRun && len(result.Keys) > 0 {
+		forgetPromotedLeftovers(dir, o, result, jsonOut)
+	}
+	if jsonOut {
+		if !o.DryRun && result.Sessions == 0 && result.Messages == 0 && len(sels) > 0 {
+			if _, err := forgetOrphanPromotedNotes(sels); err != nil {
+				fmt.Fprintf(os.Stderr, "could not remove promoted notes from %s: %v\n", sources.NotesFile(), err)
+			}
+		}
+		return printForgetJSON(w, o, sels, result)
+	}
 	if o.DryRun {
 		return printForgetDryRun(dir, o, result, allMatches, shared)
 	}
-	// A promoted note borrows the source session's first line as its title, and
-	// the note is a separate record — so forgetting a session left that line on
-	// screen in `deja last` (#666). The note stays; only the borrowed title
-	// goes, and the parser falls back to "promoted from <src>".
-	//
-	// Matching on the keys that were actually dropped rather than on the
-	// selector: --project and --before drop sessions too, and keying off
-	// o.Session left the borrowed line — a customer name, in the case that
-	// found this — sitting in notes.jsonl after the project was forgotten
-	// (#690).
-	if len(result.Keys) > 0 {
-		forgetPromotedLeftovers(dir, o, result)
-	}
-	// Nothing matched is a different answer from nothing was dropped: the
-	// first means the selector found no session, and reporting it as a
-	// successful removal of zero leaves the reader believing they deleted
-	// something that is in fact still there under a different id.
 	if result.Sessions == 0 && result.Messages == 0 {
 		return forgetNothingMatched(dir, o, result)
 	}
-	if result.Unindexed {
-		// Nothing was in an index to drop; "sessions dropped: 1" would claim a
-		// removal that never happened.
-		fmt.Fprintf(os.Stdout, "nothing is indexed yet, so nothing was dropped\ntombstones added: %d — the first `deja index` leaves %s out\n",
+	switch {
+	case result.Unindexed:
+		fmt.Fprintf(w, "nothing is indexed yet, so nothing was dropped\ntombstones added: %d — the first `deja index` leaves %s out\n",
 			result.Tombstones, safeForStatusline(joinCapped(result.Keys, 5), 400))
-	} else {
-		fmt.Fprintf(os.Stdout, "sessions dropped: %d\nmessages dropped: %d\ntombstones added: %d\n", result.Sessions, result.Messages, result.Tombstones)
+	case result.Deferred:
+		fmt.Fprintf(w, "tombstones added: %d (rebuild deferred — records remain on disk until the next rebuild; excluded from search and recall)\n",
+			result.Tombstones)
+	default:
+		fmt.Fprintf(w, "sessions dropped: %d\nmessages dropped: %d\ntombstones added: %d\n", result.Sessions, result.Messages, result.Tombstones)
 	}
 	// "1 session" can be two conversations: transcripts that share an id are
 	// filed under one row, and the message count is the only tell (#970).
@@ -251,12 +241,85 @@ func verbWere(n int) string {
 	return "are"
 }
 
+func forgetSessionSelectors(o index.ForgetOptions) []string {
+	var out []string
+	seen := map[string]bool{}
+	add := func(s string) {
+		s = strings.TrimSpace(s)
+		if s != "" && !seen[s] {
+			seen[s] = true
+			out = append(out, s)
+		}
+	}
+	add(o.Session)
+	for _, s := range o.Sessions {
+		add(s)
+	}
+	return out
+}
+
+type forgetJSONEntry struct {
+	ID     string `json:"id"`
+	Key    string `json:"key,omitempty"`
+	Status string `json:"status"`
+}
+
+type forgetJSONPayload struct {
+	SchemaVersion int               `json:"schema_version"`
+	Sessions      int               `json:"sessions"`
+	Messages      int               `json:"messages"`
+	Tombstones    int               `json:"tombstones"`
+	Deferred      bool              `json:"deferred,omitempty"`
+	DryRun        bool              `json:"dry_run,omitempty"`
+	Results       []forgetJSONEntry `json:"results,omitempty"`
+}
+
+func printForgetJSON(w io.Writer, o index.ForgetOptions, sels []string, result index.ForgetResult) error {
+	status := "erased"
+	if o.DryRun {
+		status = "dry_run"
+	} else if o.DeferRebuild || result.Unindexed {
+		status = "tombstoned"
+	}
+	var entries []forgetJSONEntry
+	if len(sels) > 0 {
+		for _, sel := range sels {
+			keys := result.MatchedBySelector[sel]
+			if len(keys) == 0 {
+				entries = append(entries, forgetJSONEntry{ID: sel, Status: "not_found"})
+				continue
+			}
+			for _, k := range keys {
+				entries = append(entries, forgetJSONEntry{ID: sel, Key: k, Status: status})
+			}
+		}
+	} else {
+		for _, k := range result.Keys {
+			entries = append(entries, forgetJSONEntry{ID: k, Key: k, Status: status})
+		}
+	}
+	payload := forgetJSONPayload{
+		SchemaVersion: jsonout.Version,
+		Sessions:      result.Sessions,
+		Messages:      result.Messages,
+		Tombstones:    result.Tombstones,
+		Deferred:      result.Deferred && !o.DryRun,
+		DryRun:        o.DryRun,
+		Results:       entries,
+	}
+	enc := json.NewEncoder(w)
+	enc.SetIndent("", "  ")
+	return enc.Encode(payload)
+}
+
 // forgetSelector names what the caller asked to forget, so the empty answer
 // says which selector came back empty.
 func forgetSelector(o index.ForgetOptions) string {
 	var parts []string
-	if o.Session != "" {
-		parts = append(parts, fmt.Sprintf("session %q", o.Session))
+	if sels := forgetSessionSelectors(o); len(sels) == 1 {
+		parts = append(parts, fmt.Sprintf("session %q", sels[0]))
+	} else if len(sels) > 1 {
+		parts = append(parts, fmt.Sprintf("sessions %q", strings.Join(sels, ", ")))
 	}
 	if o.Project != "" {
 		parts = append(parts, fmt.Sprintf("project %q", o.Project))
@@ -541,7 +604,8 @@ func selectorNamesSession(selector, key string, resolved bool) bool {
 // forgetKeyOf names the exact session a selector reached, so a failed forget
 // can tell whether the tombstone landed (#976).
 func forgetKeyOf(dir string, o index.ForgetOptions) string {
-	if o.Session == "" {
+	sels := forgetSessionSelectors(o)
+	if len(sels) == 0 {
 		return ""
 	}
 	metas, err := index.AllMeta(dir)
@@ -555,8 +619,10 @@ func forgetKeyOf(dir string, o index.ForgetOptions) string {
 		if !o.Before.IsZero() && !m.Updated.Before(o.Before) {
 			continue
 		}
-		if index.SelectorMatches(m, o.Session) {
-			return m.Key()
+		for _, sel := range sels {
+			if index.SelectorMatches(m, sel) {
+				return m.Key()
+			}
 		}
 	}
 	return ""

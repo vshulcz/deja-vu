@@ -128,17 +128,7 @@ func recallContextResultServed(dir, q, harness string) (string, int, int64, []st
 		return "", 0, 0, nil, nil, "", false, err
 	}
 	ss := withoutExcludedSessions(result.Sessions, live)
-	o.Tier = result.Tier
-	o.Unread = result.Unread
-	if result.Stemmed {
-		o.Stemmed = true
-		o.FuzzyVariants = result.Variants
-	} else if result.Fuzzy {
-		o.FuzzyVariants = result.Variants
-	}
-	if o.Tier == search.TierClose && o.FuzzyVariants == nil {
-		o.FuzzyVariants = result.Variants
-	}
+	app.ApplySearchResult(&o, searchLadderInput(result))
 	var hits []search.Hit
 	if result.Tier == search.TierError {
 		hits = search.ErrorHits(ss, o.Query)
@@ -148,7 +138,7 @@ func recallContextResultServed(dir, q, harness string) (string, int, int64, []st
 		return "", 0, 0, nil, nil, "", false, err
 	}
 	hits, policyHidden := policyFilterHitsCounted(policy.ActivationMCP, hits)
-	policyHidden += unreadWithheld(result)
+	policyHidden += app.UnreadWithheld(result.Unread)
 	var semantic bool
 	hits, semantic = maybeSemantic(dir, hits, o, os.Stderr)
 	if semantic {
@@ -187,7 +177,7 @@ func recallContextResultServed(dir, q, harness string) (string, int, int64, []st
 	var b bytes.Buffer
 	search.PrintContext(&b, whole, q)
 	requireBind := hits[0].Tier != search.TierExact && !hits[0].Strict
-	text := withChangesForSearch(b.String(), whole, q, requireBind, result.TermIDF, result.SessionIDF, index.TopIDF(dir)) + contextOthersNote(len(hits)+unreadSessions(result), unreadEstimated(result))
+	text := withChangesForSearch(b.String(), whole, q, requireBind, result.TermIDF, result.SessionIDF, index.TopIDF(dir)) + app.FormatContextOthersNote(len(hits)+app.UnreadSessions(result.Unread), app.UnreadEstimated(result.Unread))
 	if hits[0].Tier != search.TierExact {
 		tier := result.Tier
 		if hits[0].Tier == search.TierRelevance {
@@ -293,24 +283,6 @@ func pluralHave(n int) string {
 		return "has"
 	}
 	return "have"
-}
-
-// contextOthersNote says how many other sessions matched the question this
-// digest answers.
-//
-// The tool returns one session on purpose. What it did not say is how many it
-// chose from, so a digest picked out of forty read exactly like the only thing
-// deja held — the misread #1308 fixed for the counted page, where "(5
-// match(es))" reads as five exist. blame already names what it left out.
-//
-// Silent on a single match: a sentence about others would be untrue, and an
-// agent told to go looking spends a call finding nothing.
-func contextOthersNote(hits int, about bool) string {
-	if hits < 2 {
-		return ""
-	}
-	return fmt.Sprintf("\n%s other session%s matched this question — call the deja tool in \"recall\" mode (or recall) for the list if this one does not answer it.\n",
-		aboutCount(hits-1, about), pluralS(hits-1))
 }
 
 // relevanceHitsAreAboutIt reports whether some session being served is about

@@ -135,7 +135,7 @@ func dropRevoked(rules, revoked []string) []string {
 // say where recall cuts orders, are filled for every session.
 func MarkUserRules(dir string, s *model.Session, scope []string) {
 	s.UserRules, s.TakenBack, s.Planted, s.Foreign = nil, nil, nil, false
-	m, err := readManifestCached(dir)
+	m, err := readVisibleManifest(dir)
 	if err != nil {
 		return
 	}

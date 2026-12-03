@@ -306,6 +306,7 @@ var configEnvToKey = map[string]string{ //nolint:gosec // env var name to config
 	"DEJA_AUTORECALL_LOCAL_ONLY": "hooks.autorecall_local_only",
 	"DEJA_NO_SOURCE_HINTS":       "hooks.no_source_hints",
 	"DEJA_NO_AUTO_INDEX":         "hooks.no_auto_index",
+	"DEJA_LIVE_RULES":            "hooks.live_rules",
 	"DEJA_INDEX_DIR":             "index.dir",
 	"DEJA_POLICY_FILE":           "index.policy_file",
 	"DEJA_NOTES_FILE":            "index.notes_file",
