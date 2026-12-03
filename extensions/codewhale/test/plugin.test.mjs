@@ -6,8 +6,11 @@ const root = new URL("..", import.meta.url)
 
 test("codewhale plugin.json obeys Claude-compatible bundle constraints", () => {
   const manifest = JSON.parse(readFileSync(new URL(".claude-plugin/plugin.json", root), "utf8"))
+  const rootPlugin = JSON.parse(readFileSync(new URL("../../plugin.json", root), "utf8"))
+  const pkg = JSON.parse(readFileSync(new URL("package.json", root), "utf8"))
   assert.match(manifest.name, /^[a-z0-9-]+$/)
-  assert.equal(manifest.version, "0.24.2")
+  assert.equal(manifest.version, rootPlugin.version)
+  assert.equal(pkg.version, rootPlugin.version)
   assert.equal(manifest.license, "MIT")
   assert.equal(manifest.hooks, undefined)
   assert.equal(manifest.lspServers, undefined)

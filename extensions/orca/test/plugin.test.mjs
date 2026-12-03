@@ -27,6 +27,11 @@ test("orca-plugin.json declares v2 trusted-worker contract cleanly", () => {
   assert.equal(manifest.license, "MIT")
   assert.equal(manifest.publisher, undefined)
 
+  const rootPlugin = JSON.parse(readFileSync(new URL("../../../plugin.json", import.meta.url), "utf8"))
+  const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"))
+  assert.equal(manifest.version, rootPlugin.version)
+  assert.equal(pkg.version, rootPlugin.version)
+
   for (const reserved of ["agentHarnesses", "skills", "mcpServers", "taskSources", "connections", "sidebarCards"]) {
     assert.equal(manifest[reserved], undefined, `reserved key ${reserved} must be omitted`)
   }
