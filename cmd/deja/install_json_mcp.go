@@ -568,11 +568,7 @@ func installOpenClawMCP(exe string, uninstall bool) (installResult, error) {
 }
 
 func installOpenClawMCPEntry(exe string, uninstall bool) (installResult, error) {
-	path := filepath.Join(sources.OpenClawStateDir(), "openclaw.json")
-	command, args := mcpLaunchCommandArgs(exe, uninstall)
-	return runJSONMCPSpec(path, "mcp.servers",
-		map[string]any{"command": command, "args": args},
-		uninstall, true)
+	return wireRegisteredMCP("openclaw", exe, uninstall)
 }
 
 // firstDirThatTakesAWrite is the directory a write would actually land in: the

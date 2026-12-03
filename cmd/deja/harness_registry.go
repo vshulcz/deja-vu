@@ -55,6 +55,33 @@ func jsonMCPFileDescriptor(name string, dirFn func() string, file string) harnes
 	})
 }
 
+func openclawMCPSpec(exe string) harness.Spec {
+	cmd, args := exe, []string{"mcp"}
+	if exe != "" {
+		cmd, args = mcpLaunchCommandArgs(exe)
+	}
+	ops, _, _ := newCmdHarnessOps(true)
+	return &harness.JSONMCPSpec{
+		HarnessName: "openclaw",
+		Path:        filepath.Join(sources.OpenClawStateDir(), "openclaw.json"),
+		BlockKey:    "mcp.servers",
+		EntryKey:    "deja",
+		Entry:       map[string]any{"command": cmd, "args": args},
+		Ops:         ops,
+	}
+}
+
+func crushMCPSpec(exe string) harness.Spec {
+	return &harness.JSONMCPSpec{
+		HarnessName: "crush",
+		Path:        crushConfigPath(),
+		BlockKey:    "mcp",
+		EntryKey:    "deja",
+		Entry:       mcpServerEntry(exe),
+		StrictJSON:  true,
+	}
+}
+
 func harnessDescriptors() []harness.Descriptor {
 	return []harness.Descriptor{
 		{
@@ -121,7 +148,11 @@ func harnessDescriptors() []harness.Descriptor {
 			HasAutoAlias: true,
 			AppSentinels: func() []string { return []string{sources.DSHHome()} },
 		},
-		onlySentinel("openclaw", sources.OpenClawStateDir),
+		{
+			Name:         "openclaw",
+			AppSentinels: func() []string { return []string{sources.OpenClawStateDir()} },
+			MCPSpec:      openclawMCPSpec,
+		},
 		{
 			// aider keeps no config directory: its history file is what says it
 			// has been used here. The binary alone would match every machine that
@@ -152,8 +183,12 @@ func harnessDescriptors() []harness.Descriptor {
 		jsonMCPDescriptor("orca", "mcpServers", sources.OrcaDB, orcaMCPPath),
 		// Cherry Studio keeps its servers in its own database, so --auto only
 		// writes the import file where the app itself has a store.
-		onlySentinel("cherrystudio", cherryStudioFirstRoot),
-		onlySentinel("kiro", sources.KiroRoot),
+		{
+			Name:         "cherrystudio",
+			AppSentinels: func() []string { return []string{cherryStudioFirstRoot()} },
+			MCPSpec:      cherryStudioMCPSpec,
+		},
+		jsonMCPDescriptor("kiro", "mcpServers", sources.KiroRoot, kiroMCPSettingsPath),
 		jsonMCPDescriptor("senpi", "mcpServers", sources.SenpiRoot, senpiMCPPath),
 		jsonMCPDescriptor("kimchi", "mcpServers", sources.KimchiRoot, kimchiMCPPath),
 		jsonMCPDescriptor("codewhale", "servers", sources.CodeWhaleRoot, codewhaleMCPPath),
@@ -162,6 +197,7 @@ func harnessDescriptors() []harness.Descriptor {
 		{
 			Name:         "windsurf",
 			AppSentinels: func() []string { return []string{filepath.Join(sources.WindsurfRoot(), "cascade")} },
+			MCPSpec:      stdJSONMCPSpec("windsurf", "mcpServers", windsurfMCPPath),
 		},
 		jsonMCPDescriptor("gjc", "mcpServers", sources.GjcRoot, gjcMCPPath),
 		onlySentinel("zcode", sources.ZCodeRoot),
@@ -213,6 +249,7 @@ func harnessDescriptors() []harness.Descriptor {
 		{
 			Name:         "crush",
 			AppSentinels: func() []string { return []string{filepath.Join(sources.CrushDataHome(), "projects.json")} },
+			MCPSpec:      crushMCPSpec,
 		},
 		{
 			Name:         "continue",
@@ -249,6 +286,8 @@ func wireRegisteredMCP(name, exe string, uninstall bool) (installResult, error) 
 		return runTOMLSpec(s, uninstall)
 	case *harness.YAMLSectionSpec:
 		return runYAMLSectionSpec(s, uninstall)
+	case *harness.FileAssetSpec:
+		return runFileAssetSpec(s, uninstall)
 	default:
 		return installResult{}, fmt.Errorf("harness %q MCP spec has unsupported type %T", name, spec)
 	}
@@ -292,6 +331,13 @@ func doctorMCPRow(name string) doctorMCPConfig {
 			name:  d.Name,
 			path:  s.Path,
 			wired: func(p string) bool { return probeDoctorYAMLWired(newSpec, p) },
+		}
+	case *harness.FileAssetSpec:
+		newSpec := d.MCPSpec
+		return doctorMCPConfig{
+			name:  d.Name,
+			path:  s.Path,
+			wired: func(p string) bool { return probeDoctorFileAssetWired(newSpec, p) },
 		}
 	default:
 		panic(fmt.Sprintf("doctorMCPRow: harness %q MCP spec has unsupported type %T", name, spec))

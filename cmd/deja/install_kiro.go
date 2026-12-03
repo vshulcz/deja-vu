@@ -117,7 +117,7 @@ func kiroGlobalHooksJSON(exe string) (string, error) {
 }
 
 func installKiro(exe string, uninstall bool) (installResult, error) {
-	res, err := installMCPJSON(kiroMCPSettingsPath(), exe, uninstall)
+	res, err := wireRegisteredMCP("kiro", exe, uninstall)
 	if err != nil {
 		return res, err
 	}

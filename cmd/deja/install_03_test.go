@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/vshulcz/deja-vu/internal/harness"
 	"github.com/vshulcz/deja-vu/internal/index"
 	"github.com/vshulcz/deja-vu/internal/sources"
 	"io"
@@ -293,7 +294,7 @@ func TestReinstallCodexDropsOldType(t *testing.T) {
 	if !strings.Contains(block, "startup_timeout_sec = 30") {
 		t.Errorf("a reinstall dropped the reader's own key:\n%s", block)
 	}
-	if want, _ := mcpLaunchCommandArgs(exe, false); dejaCommandIn(path) != want {
+	if want, _ := mcpLaunchCommandArgs(exe); dejaCommandIn(path) != want {
 		t.Errorf("the block runs %q, want %q", dejaCommandIn(path), want)
 	}
 	// And a second run has nothing left to change.
@@ -339,7 +340,7 @@ func TestDoctorReadsCodexBlockWithoutType(t *testing.T) {
 	if !doctorTOMLWired(path) {
 		t.Error("doctor does not count the block as wired")
 	}
-	if want, _ := mcpLaunchCommandArgs(exe, false); dejaCommandIn(path) != want {
+	if want, _ := mcpLaunchCommandArgs(exe); dejaCommandIn(path) != want {
 		t.Errorf("dejaCommandIn = %q, want %q", dejaCommandIn(path), want)
 	}
 	if got := dejaCommandMissing(path); got != "" {
@@ -4187,4 +4188,44 @@ func dedupe(in []string) []string {
 		}
 	}
 	return out
+}
+
+func TestFileAssetBridgeAndMCPSentinels(t *testing.T) {
+	hermeticEnv(t)
+	if probeDoctorFileAssetWired(nil, filepath.Join(t.TempDir(), "x")) {
+		t.Fatal("nil spec reported wired")
+	}
+	if probeDoctorFileAssetWired(func(string) harness.Spec { return &harness.JSONMCPSpec{} }, filepath.Join(t.TempDir(), "x")) {
+		t.Fatal("non-file-asset spec reported wired")
+	}
+	if _, err := runFileAssetSpec(nil, false); err == nil {
+		t.Fatal("nil FileAssetSpec succeeded")
+	}
+	raw, ok := cherryStudioMCPSpec("/bin/deja").(*harness.FileAssetSpec)
+	if !ok {
+		t.Fatalf("cherryStudioMCPSpec type = %T", cherryStudioMCPSpec("/bin/deja"))
+	}
+	raw.Ops = nil
+	res, err := runFileAssetSpec(raw, false)
+	if err != nil || res.Action != "created" {
+		t.Fatalf("wire file asset: %+v, %v", res, err)
+	}
+	if !probeDoctorFileAssetWired(cherryStudioMCPSpec, raw.Path) {
+		t.Fatal("probeDoctorFileAssetWired returned false after wire")
+	}
+	ures, err := runFileAssetSpec(raw, true)
+	if err != nil || ures.Action != "removed" {
+		t.Fatalf("unwire file asset: %+v, %v", ures, err)
+	}
+	dirAsFile := t.TempDir()
+	bad := *raw
+	bad.Path = dirAsFile
+	if _, err := runFileAssetSpec(&bad, true); err == nil {
+		t.Fatal("unwire over directory path succeeded")
+	}
+	for _, d := range harnessDescriptors() {
+		if d.AppSentinels != nil {
+			_ = d.AppSentinels()
+		}
+	}
 }

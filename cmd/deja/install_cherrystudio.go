@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/vshulcz/deja-vu/internal/harness"
 	"github.com/vshulcz/deja-vu/internal/ospaths"
 	"github.com/vshulcz/deja-vu/internal/sources"
 )
@@ -28,20 +29,31 @@ func cherryStudioImportPath() string {
 const cherryStudioImportNote = "import it in Cherry Studio: Settings → MCP → Import from JSON " +
 	"(or Import from MCPB with the bundle from the release)"
 
+func cherryStudioMCPSpec(exe string) harness.Spec {
+	var content []byte
+	if exe != "" {
+		b, err := json.MarshalIndent(map[string]any{
+			"mcpServers": map[string]any{"deja": mcpServerEntry(exe)},
+		}, "", "  ")
+		if err == nil {
+			b = append(b, '\n')
+			content = b
+		}
+	}
+	return &harness.FileAssetSpec{
+		HarnessName: "cherrystudio",
+		Path:        cherryStudioImportPath(),
+		Content:     content,
+		CheckWired:  func(_ string, _ []byte) bool { return true },
+	}
+}
+
 func installCherryStudio(exe string, uninstall bool) (installResult, error) {
-	path := cherryStudioImportPath()
-	old, err := readConfig(path)
+	res, err := wireRegisteredMCP("cherrystudio", exe, uninstall)
 	if err != nil {
 		return installResult{}, err
 	}
 	if uninstall {
-		res := installResult{Path: path, Action: "unchanged"}
-		if len(old) > 0 {
-			if rerr := os.Remove(path); rerr != nil {
-				return installResult{}, rerr
-			}
-			res.Action = "removed"
-		}
 		// The skill install wrote goes too, unless another harness that reads
 		// the shared file is still installed (#4345).
 		if sharedSkillStillWanted("cherrystudio") {
@@ -53,22 +65,6 @@ func installCherryStudio(exe string, uninstall bool) (installResult, error) {
 		}
 		return cherryStudioResult(res, skill), nil
 	}
-	body, err := json.MarshalIndent(map[string]any{
-		"mcpServers": map[string]any{"deja": mcpServerEntry(exe)},
-	}, "", "  ")
-	if err != nil {
-		return installResult{}, err
-	}
-	body = append(body, '\n')
-	noteCreatedDirs(filepath.Dir(path))
-	if merr := os.MkdirAll(filepath.Dir(path), 0o755); merr != nil {
-		return installResult{}, merr
-	}
-	action, err := writeIfChanged(path, old, body)
-	if err != nil {
-		return installResult{}, err
-	}
-	res := installResult{Path: path, Action: action}
 	// The note rides on every result, not only the first: the file being
 	// unchanged does not mean anyone has imported it yet.
 	res.Note = joinNotes(res.Note, cherryStudioImportNote)
