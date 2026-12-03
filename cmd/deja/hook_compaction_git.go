@@ -61,8 +61,9 @@ func boundedWorktreeDigest(ctx context.Context, root string) string {
 }
 
 // compactionGitBudget bounds the seven git calls this function makes, together.
-// It exists so a compaction cannot hang on a slow disk, and where processes are
-// cheap 750 ms is a ceiling nothing reaches.
+// It exists so a compaction cannot hang on a slow disk, with headroom for seven
+// sequential spawns on loaded macOS CI runners (darwin 2.5s, linux 1.5s) and
+// slower Windows process starts (4s).
 //
 // A cold git.exe is not cheap, and the whole budget is what one of these runs
 // spent on the CI runner: the digest never finished and `symbolic-ref` returned
@@ -72,10 +73,14 @@ func boundedWorktreeDigest(ctx context.Context, root string) string {
 var compactionGitBudget = compactionBudgetFor(runtime.GOOS)
 
 func compactionBudgetFor(goos string) time.Duration {
-	if goos == "windows" {
+	switch goos {
+	case "windows":
 		return 4 * time.Second
+	case "darwin":
+		return 2500 * time.Millisecond
+	default:
+		return 1500 * time.Millisecond
 	}
-	return 750 * time.Millisecond
 }
 
 func compactionFreshness(root string) model.RepositoryFreshness {

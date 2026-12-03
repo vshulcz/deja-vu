@@ -2475,9 +2475,16 @@ func TestCompactionFreshnessBudgetIsSizedForTheSlowPlatform(t *testing.T) {
 		t.Errorf("one dirty file cost %.2f times what %d bare git processes cost just before it in each of %d batches (%.2f); the check makes %d calls and may cost %.1f times",
 			ratio, gitCalls, len(batches), batches, gitCalls, maxRatio)
 	}
-	if win, unix := compactionBudgetFor("windows"), compactionBudgetFor("linux"); win <= unix {
-		t.Errorf("windows budget = %v against %v elsewhere: the platform where a process is expensive needs more, not the same",
-			win, unix)
+	win := compactionBudgetFor("windows")
+	mac := compactionBudgetFor("darwin")
+	lin := compactionBudgetFor("linux")
+	if mac < 2*time.Second || lin < 1500*time.Millisecond {
+		t.Errorf("non-windows budgets (%v darwin, %v linux) leave too little headroom for 7 sequential git processes on loaded CI",
+			mac, lin)
+	}
+	if win <= mac || mac <= lin {
+		t.Errorf("budget ordering = windows %v, darwin %v, linux %v: want windows > darwin > linux",
+			win, mac, lin)
 	}
 	if compactionBudgetFor(runtime.GOOS) != compactionGitBudget {
 		t.Errorf("the budget in use (%v) is not the one this platform gets (%v)",
