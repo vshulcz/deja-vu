@@ -141,7 +141,7 @@
     var copyTxt=isRu?'копировать':isZh?'复制':'copy';
     var copiedTxt=isRu?'скопировано':isZh?'已复制':'copied';
     cta.innerHTML=
-      '<div class="cta-cmd"><span class="p">$</span><code>'+cmdText+'</code><button type="button">copy</button></div>'+
+      '<div class="cta-cmd"><span class="p">$</span><code>'+cmdText+'</code><button type="button">'+copyTxt+'</button></div>'+
       '<div class="cta-row"><span>'+leadTxt+'</span>'+
       '<a class="cta-btn" href="https://github.com/vshulcz/deja-vu">'+starTxt+'</a>'+
       '<a class="cta-demo" href="'+rootPrefix+'view/">'+demoTxt+'</a></div>';
@@ -149,8 +149,8 @@
     if(btn){
       btn.addEventListener('click',function(){
         navigator.clipboard.writeText(cmdText);
-        btn.textContent='copied';
-        setTimeout(function(){btn.textContent='copy'},1200);
+        btn.textContent=copiedTxt;
+        setTimeout(function(){btn.textContent=copyTxt},1200);
       });
     }
 
@@ -186,18 +186,19 @@
     if(saveFirst)saveFirst.querySelectorAll('.save-actions .save-cmd').forEach(function(row){
       var b=row.querySelector('button'),c=row.querySelector('code');
       if(!b||!c)return;
+      b.textContent=copyTxt;
       b.addEventListener('click',function(){
         navigator.clipboard.writeText(c.textContent);
-        b.textContent='copied';
-        setTimeout(function(){b.textContent='copy'},1200);
+        b.textContent=copiedTxt;
+        setTimeout(function(){b.textContent=copyTxt},1200);
       });
     });
     if(saveFirst&&!saveFirst.querySelector('.save-actions')){
-      var saveCmd='curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh | sh && deja index';
+      var saveCmd=cmdText;
       var bar=document.createElement('div');
       bar.className='save-actions';
       bar.innerHTML=
-        '<div class="save-cmd"><span class="p">$</span><code>'+saveCmd+'</code><button type="button">copy</button></div>'+
+        '<div class="save-cmd"><span class="p">$</span><code>'+saveCmd+'</code><button type="button">'+copyTxt+'</button></div>'+
         '<a class="save-btn" href="https://github.com/vshulcz/deja-vu">'+starTxt+'</a>'+
         '<a class="save-demo" href="'+rootPrefix+'view/">'+demoTxt+'</a>';
       saveFirst.appendChild(bar);
@@ -205,8 +206,8 @@
       if(sbtn){
         sbtn.addEventListener('click',function(){
           navigator.clipboard.writeText(saveCmd);
-          sbtn.textContent='copied';
-          setTimeout(function(){sbtn.textContent='copy'},1200);
+          sbtn.textContent=copiedTxt;
+          setTimeout(function(){sbtn.textContent=copyTxt},1200);
         });
       }
     }

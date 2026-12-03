@@ -18,6 +18,41 @@
     <summary>Shared local memory, session history search, cross-agent handoff, and uncommitted code recovery across 53 coding agents (Claude Code, Codex, Cursor, OpenCode, Gemini CLI, OpenClaw and 47 more agents). One Go binary, zero LLM calls.</summary>
   </entry>
   <entry>
+    <title>Codex CLI History: List, View, Search — deja-vu</title>
+    <id>https://vshulcz.github.io/deja-vu/guide/codex-history.html</id>
+    <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/codex-history.html"></link>
+    <updated>2026-12-03T00:00:00Z</updated>
+    <summary>Where Codex CLI stores history (~/.codex/sessions), how to list and view past sessions with jq/sqlite3, and search all rollouts fast across projects.</summary>
+  </entry>
+  <entry>
+    <title>Cursor state.vscdb Too Large? Shrink or Clean It Safely</title>
+    <id>https://vshulcz.github.io/deja-vu/guide/cursor-state-vscdb-too-large.html</id>
+    <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/cursor-state-vscdb-too-large.html"></link>
+    <updated>2026-12-03T00:00:00Z</updated>
+    <summary>Why Cursor&#39;s state.vscdb and state.vscdb.backup hit 10–125 GB, why deleting it wipes every chat, and step-by-step SQLite commands to shrink it safely.</summary>
+  </entry>
+  <entry>
+    <title>How to Delete or Purge Codex CLI Sessions — deja-vu</title>
+    <id>https://vshulcz.github.io/deja-vu/guide/delete-codex-sessions.html</id>
+    <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/delete-codex-sessions.html"></link>
+    <updated>2026-12-03T00:00:00Z</updated>
+    <summary>How to delete or purge Codex CLI sessions: codex delete &lt;id&gt;, codex archive, wiping ~/.codex/sessions and archived_sessions, and keeping history.jsonl.</summary>
+  </entry>
+  <entry>
+    <title>Delete Cursor Archived Chats &amp; Chat History — deja-vu</title>
+    <id>https://vshulcz.github.io/deja-vu/guide/delete-cursor-chat-history.html</id>
+    <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/delete-cursor-chat-history.html"></link>
+    <updated>2026-12-03T00:00:00Z</updated>
+    <summary>Step-by-step: permanently delete Cursor chat history and archived chats in the UI, via Developer: Delete Old Chats, state.vscdb SQLite, or CLI files.</summary>
+  </entry>
+  <entry>
+    <title>How to Delete Claude Code Sessions (CLI, VS Code) — deja-vu</title>
+    <id>https://vshulcz.github.io/deja-vu/guide/session-files-on-disk.html</id>
+    <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/session-files-on-disk.html"></link>
+    <updated>2026-12-03T00:00:00Z</updated>
+    <summary>Safely delete one Claude Code session or purge a project (CLI, VS Code): why --resume keeps chats, 30-day cleanup pitfalls, and how to archive history first.</summary>
+  </entry>
+  <entry>
     <title>deja-vu — локальная память для Claude Code, Codex и Cursor</title>
     <id>https://vshulcz.github.io/deja-vu/ru/</id>
     <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/ru/"></link>
@@ -30,6 +65,13 @@
     <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/ru/guide/after-compaction.html"></link>
     <updated>2026-12-03T00:00:00Z</updated>
     <summary>Что сохраняет и что выбрасывает компакция (замер 43 реальных случаев: 77% решений vs 0,2% shell-команд) и как хук PreCompact возвращает забытое.</summary>
+  </entry>
+  <entry>
+    <title>MCP-сервер памяти для Claude Code, Cursor и Codex — deja-vu</title>
+    <id>https://vshulcz.github.io/deja-vu/ru/guide/agents.html</id>
+    <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/ru/guide/agents.html"></link>
+    <updated>2026-12-03T00:00:00Z</updated>
+    <summary>Как добавить локальный MCP-сервер памяти deja в Claude Code, Cursor, Codex CLI и OpenCode: 8 режимов одного инструмента, 7 хуков и 477 токенов схемы.</summary>
   </entry>
   <entry>
     <title>Быстрый старт deja: память для кодинг-агентов — deja-vu</title>
@@ -151,11 +193,11 @@
     <summary>Claude Code, Codex, Cursor и Gemini CLI забывают контекст между сессиями. Что остаётся на диске, что теряется при компакции и как дать агентам общую память.</summary>
   </entry>
   <entry>
-    <title>Как удалить сессии Claude Code на диске — deja-vu</title>
+    <title>Как удалить чаты и сессии Claude Code (CLI) — deja-vu</title>
     <id>https://vshulcz.github.io/deja-vu/ru/guide/session-files-on-disk.html</id>
     <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/ru/guide/session-files-on-disk.html"></link>
     <updated>2026-11-25T00:00:00Z</updated>
-    <summary>Где Claude Code хранит сессии в ~/.claude/projects, как удалить одну сессию или проект через claude project purge, настройка cleanupPeriodDays и бэкап в deja.</summary>
+    <summary>Пошагово: как удалить один чат или все сессии Claude Code в ~/.claude/projects, почистить историю проекта, настроить cleanupPeriodDays и сохранить бэкап.</summary>
   </entry>
   <entry>
     <title>支持 Codex、Cursor、opencode 的 claude-mem 替代方案 — deja-vu</title>
@@ -170,13 +212,6 @@
     <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/after-compaction.html"></link>
     <updated>2026-11-24T00:00:00Z</updated>
     <summary>What a compaction keeps and what it drops, measured over 43 real ones, and how to recover the commands, errors and edits the summary left out.</summary>
-  </entry>
-  <entry>
-    <title>Delete Cursor Chat History and Archived Chats — deja-vu</title>
-    <id>https://vshulcz.github.io/deja-vu/guide/delete-cursor-chat-history.html</id>
-    <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/delete-cursor-chat-history.html"></link>
-    <updated>2026-11-23T00:00:00Z</updated>
-    <summary>Permanently delete Cursor archived chats and chat history: Archive vs Delete in the UI, Developer: Delete Old Chats, state.vscdb rows, and CLI transcripts.</summary>
   </entry>
   <entry>
     <title>Add memory to DeepSeek Harness: all agents — deja-vu</title>
@@ -254,40 +289,5 @@
     <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/claude-code-memory-hooks.html"></link>
     <updated>2026-11-18T00:00:00Z</updated>
     <summary>How deja install claude-auto configures 7 Claude Code hooks in ~/.claude/settings.json, when each hook runs, and its exact per-turn injection budget.</summary>
-  </entry>
-  <entry>
-    <title>Claude Code MEMORY.md 200-line limit — deja-vu</title>
-    <id>https://vshulcz.github.io/deja-vu/guide/claude-code-memory-md-limit.html</id>
-    <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/claude-code-memory-md-limit.html"></link>
-    <updated>2026-11-18T00:00:00Z</updated>
-    <summary>Why Claude Code truncates MEMORY.md at 200 lines or 25 KB, what belongs in CLAUDE.md vs .deja/memory.jsonl, and how to recall past sessions on demand.</summary>
-  </entry>
-  <entry>
-    <title>Codex CLI memory &amp; config.toml hooks setup — deja-vu</title>
-    <id>https://vshulcz.github.io/deja-vu/guide/codex-memories-config.html</id>
-    <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/codex-memories-config.html"></link>
-    <updated>2026-11-18T00:00:00Z</updated>
-    <summary>Configure Codex CLI with ~/.codex/config.toml MCP, AGENTS.md 32 KiB limit context, features.memories comparison, and ~/.codex/hooks.json /hooks approval.</summary>
-  </entry>
-  <entry>
-    <title>Cursor MCP memory &amp; hooks setup across agents — deja-vu</title>
-    <id>https://vshulcz.github.io/deja-vu/guide/cursor-mcp-memory.html</id>
-    <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/cursor-mcp-memory.html"></link>
-    <updated>2026-11-18T00:00:00Z</updated>
-    <summary>Set up persistent Cursor memory in ~/.cursor/mcp.json and ~/.cursor/hooks.json, share history with Claude Code and Codex, and index before shrinking vscdb.</summary>
-  </entry>
-  <entry>
-    <title>Cursor state.vscdb Too Large? Shrink or Clean It Safely</title>
-    <id>https://vshulcz.github.io/deja-vu/guide/cursor-state-vscdb-too-large.html</id>
-    <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/cursor-state-vscdb-too-large.html"></link>
-    <updated>2026-11-18T00:00:00Z</updated>
-    <summary>Why Cursor&#39;s state.vscdb and state.vscdb.backup hit 10–125 GB, why deleting it wipes every chat, and step-by-step SQLite commands to shrink it safely.</summary>
-  </entry>
-  <entry>
-    <title>Delete or Purge Codex CLI Sessions — deja-vu</title>
-    <id>https://vshulcz.github.io/deja-vu/guide/delete-codex-sessions.html</id>
-    <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/delete-codex-sessions.html"></link>
-    <updated>2026-11-18T00:00:00Z</updated>
-    <summary>How to delete or purge Codex CLI sessions: codex delete &lt;id&gt;, codex archive, wiping ~/.codex/sessions and archived_sessions, and keeping history.jsonl.</summary>
   </entry>
 </feed>

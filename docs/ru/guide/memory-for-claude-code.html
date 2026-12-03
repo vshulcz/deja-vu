@@ -46,6 +46,7 @@
 <aside><a href="../">← Главная (RU)</a>
 <div class="grp">Руководство (RU)</div>
 <a href="getting-started.html">Быстрый старт</a>
+<a href="agents.html">MCP-сервер и агенты</a>
 <a href="does-my-agent-remember.html">Помнит ли агент прошлые сессии?</a>
 <a href="after-compaction.html">Что теряется при компакции</a>
 <a href="where-sessions-are-stored.html">Где хранятся сессии 53 агентов</a>
@@ -81,17 +82,17 @@
 <p>Каждый завершённый и текущий диалог лежит в JSONL-файлах внутри <code>${CLAUDE_CONFIG_DIR:-~/.claude}/projects/</code> — по одному файлу на сессию. Там сохранены все ваши запросы, ответы модели, вызванные команды и тексты ошибок. По умолчанию они удаляются через 30 дней параметром <code>cleanupPeriodDays</code>, а сам Claude Code по ним не ищет.</p>
 <p>Подробнее о структуре записей и полях JSONL читайте в <a href="../../registry/claude-code.html">реестре формата Claude Code</a> или в заметке <a href="session-files-on-disk.html">как устроены файлы сессий и их очистка</a>.</p>
 
-<h2>Подключение памяти одной командой</h2>
+<h2 id="mcp">Как включить память и добавить MCP в Claude Code</h2>
 <pre>npx @vshulcz/deja-vu install --auto
 # или отдельно только для Claude Code:
 deja install claude-auto</pre>
-<p>Команда <code>deja install claude-auto</code> делает три вещи без перезаписи ваших правил:</p>
+<p>Команда <code>deja install claude-auto</code> включает локальную память и добавляет MCP без перезаписи ваших правил:</p>
 <ul>
 <li>Регистрирует один MCP-сервер <code>deja</code> в <code>~/.claude.json</code> (всего 477 токенов в описании схем, чтобы не тратить контекстное окно впустую).</li>
 <li>Добавляет слэш-команду <code>/deja</code> в <code>~/.claude/commands/deja.md</code>.</li>
 <li>Подключает 7 хуков в <code>~/.claude/settings.json</code>: <code>SessionStart</code>, <code>UserPromptSubmit</code>, <code>PreToolUse</code>, <code>PostToolUse</code>, <code>PostToolUseFailure</code>, <code>PreCompact</code> и <code>SessionEnd</code>.</li>
 </ul>
-<p>Если вам нужен только MCP-инструмент без автоматических хуков, запустите <code>deja install claude-code</code>. Также проект доступен как маркетплейс плагинов:</p>
+<p>Если вам нужен только MCP-инструмент без автоматических хуков, запустите <code>deja install claude-code</code>. Подробнее обо всех 8 режимах инструмента <code>deja</code> смотрите в <a href="agents.html">руководстве по MCP-серверу</a>. Также проект доступен как маркетплейс плагинов:</p>
 <pre>claude plugin marketplace add vshulcz/deja-vu
 claude plugin install deja-vu@deja-vu</pre>
 

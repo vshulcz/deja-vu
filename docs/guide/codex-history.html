@@ -4,16 +4,16 @@
 <script>document.documentElement.className=document.documentElement.className.replace("no-js","js")</script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Codex CLI history in ~/.codex/sessions: search it — deja-vu</title>
-<meta name="description" content="Where Codex CLI keeps session history (~/.codex/sessions), why grep misses rollouts older than a week, jq and sqlite3 recipes, and search across all of it.">
+<title>Codex CLI History: List, View, Search — deja-vu</title>
+<meta name="description" content="Where Codex CLI stores history (~/.codex/sessions), how to list and view past sessions with jq/sqlite3, and search all rollouts fast across projects.">
 <link rel="canonical" href="https://vshulcz.github.io/deja-vu/guide/codex-history.html">
 <link rel="alternate" hreflang="en" href="https://vshulcz.github.io/deja-vu/guide/codex-history.html">
 <link rel="alternate" hreflang="zh-Hans" href="https://vshulcz.github.io/deja-vu/zh/guide/codex-history.html">
 <link rel="alternate" hreflang="ru" href="https://vshulcz.github.io/deja-vu/ru/guide/codex-history.html">
 <link rel="alternate" hreflang="x-default" href="https://vshulcz.github.io/deja-vu/guide/codex-history.html">
 <meta property="og:type" content="article">
-<meta property="og:title" content="Codex CLI history in ~/.codex/sessions: search it">
-<meta property="og:description" content="Where Codex CLI keeps session history (~/.codex/sessions), why grep misses rollouts older than a week, jq and sqlite3 recipes, and search across all of it.">
+<meta property="og:title" content="Codex CLI History: List, View, Search">
+<meta property="og:description" content="Where Codex CLI stores history (~/.codex/sessions), how to list and view past sessions with jq/sqlite3, and search all rollouts fast across projects.">
 <meta property="og:url" content="https://vshulcz.github.io/deja-vu/guide/codex-history.html">
 <meta property="og:image" content="https://vshulcz.github.io/deja-vu/assets/og.png">
 <meta name="twitter:card" content="summary_large_image">
@@ -28,14 +28,14 @@
 <meta property="og:image:width" content="1280">
 <meta property="og:image:height" content="640">
 <meta property="og:image:alt" content="deja-vu — searchable local memory for coding agents">
-<meta name="twitter:title" content="Codex CLI history in ~/.codex/sessions: search it">
-<meta name="twitter:description" content="Where Codex CLI keeps session history (~/.codex/sessions), why grep misses rollouts older than a week, jq and sqlite3 recipes, and search across all of it.">
+<meta name="twitter:title" content="Codex CLI History: List, View, Search">
+<meta name="twitter:description" content="Where Codex CLI stores history (~/.codex/sessions), how to list and view past sessions with jq/sqlite3, and search all rollouts fast across projects.">
 <meta name="twitter:image" content="https://vshulcz.github.io/deja-vu/assets/og.png">
 <meta name="twitter:image:alt" content="deja-vu — searchable local memory for coding agents">
 <link rel="apple-touch-icon" href="../assets/icon.svg">
 <link rel="sitemap" type="application/xml" href="https://vshulcz.github.io/deja-vu/sitemap.xml">
 <link rel="describedby" type="text/markdown" href="https://vshulcz.github.io/deja-vu/llms.txt">
-<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Codex CLI history in ~/.codex/sessions: search it", "description": "Where Codex CLI keeps session history (~/.codex/sessions), why grep misses rollouts older than a week, jq and sqlite3 recipes, and search across all of it.", "url": "https://vshulcz.github.io/deja-vu/guide/codex-history.html", "inLanguage": "en", "author": {"@type": "Person", "name": "vshulcz"}, "publisher": {"@type": "Person", "name": "vshulcz"}, "mainEntityOfPage": {"@type": "WebPage", "@id": "https://vshulcz.github.io/deja-vu/guide/codex-history.html"}, "isPartOf": {"@type": "WebSite", "name": "deja-vu", "url": "https://vshulcz.github.io/deja-vu/"}, "datePublished": "2026-09-30", "dateModified": "2026-11-02"}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Codex CLI History: List, View, Search", "description": "Where Codex CLI stores history (~/.codex/sessions), how to list and view past sessions with jq/sqlite3, and search all rollouts fast across projects.", "url": "https://vshulcz.github.io/deja-vu/guide/codex-history.html", "inLanguage": "en", "author": {"@type": "Person", "name": "vshulcz"}, "publisher": {"@type": "Person", "name": "vshulcz"}, "mainEntityOfPage": {"@type": "WebPage", "@id": "https://vshulcz.github.io/deja-vu/guide/codex-history.html"}, "isPartOf": {"@type": "WebSite", "name": "deja-vu", "url": "https://vshulcz.github.io/deja-vu/"}, "datePublished": "2026-09-30", "dateModified": "2026-12-03"}</script>
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "deja-vu", "item": "https://vshulcz.github.io/deja-vu/"}, {"@type": "ListItem", "position": 2, "name": "Codex CLI history", "item": "https://vshulcz.github.io/deja-vu/guide/codex-history.html"}]}</script>
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "Where is Codex CLI history stored?", "acceptedAnswer": {"@type": "Answer", "text": "Under ${CODEX_HOME:-~/.codex}: one rollout file per session at sessions/YYYY/MM/DD/rollout-*.jsonl, compressed to .jsonl.zst after seven days, archived sessions in archived_sessions/, your prompts alone in history.jsonl, and the resume picker's session list in state_5.sqlite."}}, {"@type": "Question", "name": "How do I search my Codex history?", "acceptedAnswer": {"@type": "Answer", "text": "codex resume lists sessions by title but does not search inside them. grep works on .jsonl rollouts but misses the .jsonl.zst ones older than a week; zstdgrep reads those. deja-vu indexes both, plus archived sessions, and ranks results: deja --harness codex \"your query\"."}}, {"@type": "Question", "name": "Can I sync Codex history between machines?", "acceptedAnswer": {"@type": "Answer", "text": "Codex keeps history local. deja sync ssh <host> carries deja's index of it to another machine, where it is searchable with deja; it does not add sessions to that machine's codex resume picker."}}]}</script>
 </head>
@@ -258,6 +258,7 @@ deja sync ssh devbox --both # and pull its sessions here</pre>
 <p>What arrives is searchable with <code>deja</code> on the other side. It does not add sessions to the other machine's resume picker. <a href="sync-across-machines.html">Across machines</a> has the details.</p>
 
 <p><a href="delete-codex-sessions.html">Deleting Codex sessions</a> · <a href="where-sessions-are-stored.html">Where every agent stores history</a> · <a href="resume-a-session.html">Resuming a session</a></p>
+<nav class="related-guides" aria-label="Related guides"><p><b>Related guides:</b> <a href="memory-for-codex.html">Memory for Codex</a> · <a href="codex-memories-config.html">Codex memories &amp; config</a> · <a href="codex-resume-session.html">Codex resume</a> · <a href="delete-codex-sessions.html">Deleting Codex sessions</a> · <a href="after-compaction.html">After compaction</a> · <a href="export-conversations.html">Exporting sessions</a> · <a href="harnesses.html">Harnesses</a> · <a href="day-zero.html">Day zero</a> · <a href="agents.html">Agents &amp; MCP</a></p></nav>
 <p class="star-cta">Found this useful? <a href="https://github.com/vshulcz/deja-vu">Star deja-vu on GitHub</a>.</p>
 
 </article>
