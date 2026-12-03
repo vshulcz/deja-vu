@@ -59,7 +59,7 @@ func TestEveryRepoPluginManifestIsPinned(t *testing.T) {
 		".gradle":      true,
 	}
 
-	var found []string
+	var candidates []string
 	err = filepath.WalkDir(".", func(path string, d fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
@@ -71,27 +71,35 @@ func TestEveryRepoPluginManifestIsPinned(t *testing.T) {
 			return nil
 		}
 		rel := filepath.ToSlash(path)
-		if !isManifestCandidate(rel) {
-			return nil
+		if isManifestCandidate(rel) {
+			candidates = append(candidates, rel)
 		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("walk repo: %v", err)
+	}
+
+	var found []string
+	for _, rel := range candidates {
 		data, err := os.ReadFile(rel)
 		if err != nil {
-			return err
+			t.Fatalf("read %s: %v", rel, err)
 		}
 		ver := extractManifestVersion(t, rel, data)
 		if ver == "" {
-			return nil
+			continue
 		}
 		found = append(found, rel)
 		if independent[rel] {
-			return nil
+			continue
 		}
 		if _, ok := allTargets[rel]; !ok {
 			t.Errorf("%s declares version %q but is missing from pinmanifests targets()", rel, ver)
-			return nil
+			continue
 		}
 		if npmDepsOnly[rel] {
-			return nil
+			continue
 		}
 		if ver != rootVer {
 			t.Errorf("%s version = %q, want %q (matching %s)", rel, ver, rootVer, agentPlugin)
@@ -99,16 +107,12 @@ func TestEveryRepoPluginManifestIsPinned(t *testing.T) {
 		rendered, err := allTargets[rel](pins{version: rootVer, amd64: "deadbeef", arm64: "cafebabe"})
 		if err != nil {
 			t.Errorf("render %s: %v", rel, err)
-			return nil
+			continue
 		}
 		got := extractManifestVersion(t, rel, rendered)
 		if got != rootVer {
 			t.Errorf("rendered %s version = %q, want %q", rel, got, rootVer)
 		}
-		return nil
-	})
-	if err != nil {
-		t.Fatalf("walk repo: %v", err)
 	}
 	if len(found) == 0 {
 		t.Fatal("walk found zero manifest files")
@@ -180,19 +184,19 @@ func TestReleaseWorkflowPinsBeforeEveryBundleAndVerifiesPackedVersions(t *testin
 
 func isManifestCandidate(rel string) bool {
 	base := filepath.Base(rel)
-	switch {
-	case base == "plugin.json",
-		base == "orca-plugin.json",
-		base == "kimi.plugin.json",
-		base == "gemini-extension.json",
-		base == "qwen-extension.json",
-		base == "server.json",
-		base == "registry-server.json",
-		base == "manifest.json",
-		base == "package.json",
-		base == "extension.yml",
-		base == "plugin.yaml",
-		base == "extension.toml":
+	switch base {
+	case "plugin.json",
+		"orca-plugin.json",
+		"kimi.plugin.json",
+		"gemini-extension.json",
+		"qwen-extension.json",
+		"server.json",
+		"registry-server.json",
+		"manifest.json",
+		"package.json",
+		"extension.yml",
+		"plugin.yaml",
+		"extension.toml":
 		return true
 	default:
 		return false
@@ -205,7 +209,7 @@ func extractManifestVersion(t *testing.T, rel string, data []byte) string {
 		return extractJSONVersion(t, rel, data)
 	}
 	if strings.HasSuffix(rel, ".yml") || strings.HasSuffix(rel, ".yaml") || strings.HasSuffix(rel, ".toml") {
-		for _, line := range strings.Split(string(data), "\n") {
+		for line := range strings.SplitSeq(string(data), "\n") {
 			trimmed := strings.TrimSpace(line)
 			if strings.HasPrefix(trimmed, "#") {
 				continue
@@ -213,7 +217,7 @@ func extractManifestVersion(t *testing.T, rel string, data []byte) string {
 			// Top-level or 2-space-indented scalar version (excludes nested ">=" constraints).
 			if strings.HasPrefix(line, "version") || strings.HasPrefix(line, "  version:") {
 				norm := strings.ReplaceAll(trimmed, "=", ":")
-				if m := yamlVersionRe.FindStringSubmatch(norm); m != nil && semverRe.MatchString(m[1]) {
+				if m := yamlVersionRe.FindStringSubmatch(norm); len(m) > 1 && semverRe.MatchString(m[1]) {
 					return m[1]
 				}
 			}
