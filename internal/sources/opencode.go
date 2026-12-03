@@ -791,7 +791,7 @@ func readOpencodeRows(harness, db, q string, by map[string]*model.Session) (int,
 		var r map[string]any
 		if err := sqliteDecodeRow(dec, &r); err != nil {
 			_ = cmd.Wait()
-			return rows, fmt.Errorf("bad sqlite json: %w", err)
+			return rows, cmd.badJSONError(err)
 		}
 		rows++
 		id, _ := r["id"].(string)

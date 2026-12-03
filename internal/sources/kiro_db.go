@@ -95,7 +95,7 @@ func parseKiroDBWhere(db, where string) ([]model.Session, error) {
 		}
 		if err := dec.Decode(&r); err != nil {
 			_ = cmd.Wait()
-			return nil, fmt.Errorf("bad sqlite json: %w", err)
+			return nil, cmd.badJSONError(err)
 		}
 		rows++
 		if r.ID == "" {

@@ -47,6 +47,7 @@ type sqliteRead struct {
 	quit    chan struct{}
 	once    sync.Once
 	pipe    io.ReadCloser
+	filter  *progressFilter
 }
 
 // sqliteReadCmd builds a read against a SQLite store under the store read
@@ -93,7 +94,19 @@ func (r *sqliteRead) stdout() (io.Reader, error) {
 		return nil, err
 	}
 	r.pipe = pipe
-	return &progressFilter{r: bufio.NewReaderSize(pipe, 64<<10), moved: r.moved, ended: r.ended}, nil
+	r.filter = &progressFilter{r: bufio.NewReaderSize(pipe, 64<<10), moved: r.moved, ended: r.ended}
+	return r.filter, nil
+}
+
+// badJSONError distinguishes unexpected sqlite3 shell output (such as an
+// unfiltered status line) from malformed JSON inside a row object.
+func (r *sqliteRead) badJSONError(err error) error {
+	if r != nil && r.filter != nil {
+		if preview := r.filter.unexpectedLine(); preview != "" {
+			return fmt.Errorf("bad sqlite json (unexpected shell output %q): %w", preview, err)
+		}
+	}
+	return fmt.Errorf("bad sqlite json (malformed row JSON): %w", err)
 }
 
 // Start starts the child and the watch on it.
@@ -224,12 +237,13 @@ func (r *sqliteRead) watch() {
 // progressFilter drops the "Progress N" lines `.progress` writes among the
 // rows, and reports every byte as movement.
 type progressFilter struct {
-	r       *bufio.Reader
-	moved   func()
-	ended   func(error) error
-	pending []byte
-	midLine bool
-	err     error
+	r        *bufio.Reader
+	moved    func()
+	ended    func(error) error
+	pending  []byte
+	midLine  bool
+	err      error
+	lastLine []byte
 }
 
 func (f *progressFilter) Read(p []byte) (int, error) {
@@ -243,20 +257,41 @@ func (f *progressFilter) Read(p []byte) (int, error) {
 		}
 		atStart := !f.midLine
 		f.midLine = errors.Is(err, bufio.ErrBufferFull)
+		lineEnd := err == nil || errors.Is(err, io.EOF)
+		if atStart && lineEnd && isProgressLine(chunk) {
+			if err == nil {
+				continue
+			}
+			if f.ended != nil {
+				err = f.ended(err)
+			}
+			f.err = err
+			return 0, f.err
+		}
 		if err != nil && !f.midLine {
 			if f.ended != nil {
 				err = f.ended(err)
 			}
 			f.err = err
 		}
-		if atStart && err == nil && isProgressLine(chunk) {
-			continue
+		if atStart && len(chunk) > 0 {
+			const maxPreview = 80
+			n := min(len(chunk), maxPreview)
+			f.lastLine = append(f.lastLine[:0], chunk[:n]...)
 		}
 		f.pending = chunk
 	}
 	n := copy(p, f.pending)
 	f.pending = f.pending[n:]
 	return n, nil
+}
+
+func (f *progressFilter) unexpectedLine() string {
+	trimmed := strings.TrimSpace(string(f.lastLine))
+	if trimmed == "" || strings.HasPrefix(trimmed, "{") {
+		return ""
+	}
+	return trimmed
 }
 
 // isProgressLine reports a whole line of the form "Progress 123".

@@ -796,7 +796,7 @@ func parseGooseDBWhere(db, where string) ([]model.Session, error) {
 		var r map[string]any
 		if err := sqliteDecodeRow(dec, &r); err != nil {
 			_ = cmd.Wait()
-			return nil, fmt.Errorf("bad sqlite json: %w", err)
+			return nil, cmd.badJSONError(err)
 		}
 		rows++
 		id, _ := r["id"].(string)
