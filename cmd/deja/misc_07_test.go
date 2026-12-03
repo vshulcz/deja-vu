@@ -91,6 +91,26 @@ func TestKimiPluginManifest(t *testing.T) {
 		t.Fatalf("manifest must wire SessionStart --kimi plus UserPromptSubmit fallback hooks, got %+v", manifest.Hooks)
 	}
 
+	var mcpPreToolMatcher string
+	for _, h := range manifest.Hooks {
+		if h.Event == "PreToolUse" && strings.Contains(h.Command, "hook-mcp-call") {
+			mcpPreToolMatcher = h.Matcher
+			break
+		}
+	}
+	re, err := regexp.Compile(mcpPreToolMatcher)
+	if err != nil || mcpPreToolMatcher == "" {
+		t.Fatalf("PreToolUse hook-mcp-call matcher %q invalid: %v", mcpPreToolMatcher, err)
+	}
+	for _, wantMatch := range []string{"mcp__deja__deja", "mcp__plugin-deja_deja__deja"} {
+		if !re.MatchString(wantMatch) {
+			t.Errorf("PreToolUse matcher %q does not match %q", mcpPreToolMatcher, wantMatch)
+		}
+	}
+	if re.MatchString("mcp__other__deja") {
+		t.Errorf("PreToolUse matcher %q unexpectedly matched unrelated tool", mcpPreToolMatcher)
+	}
+
 	// `command: "node"` is the one form Kimi rewrites to its own runtime when
 	// it ships as a native binary, so the server starts on a machine with no
 	// node on PATH.

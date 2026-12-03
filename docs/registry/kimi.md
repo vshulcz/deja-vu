@@ -41,7 +41,7 @@ Media is out of scope.
   `$KIMI_CODE_HOME/config.toml`: `SessionStart` (`deja hook-context --kimi`), two
   `UserPromptSubmit` hooks (`deja hook-context --plain --once`,
   `deja hook-prompt --plain`), `PreCompact`, `SessionEnd` and `Stop`
-  (`deja hook-session-end`), `PreToolUse` on `^mcp__deja__`
+  (`deja hook-session-end`), `PreToolUse` on `^mcp__(deja|plugin-deja_deja)__`
   (`deja hook-mcp-call`), `PostToolUse` on `^(Edit|Write|Bash)$` and
   `PostToolUseFailure` on `Bash` (`deja hook-tool-after --kimi`), plus
   `PreToolUse` on `^(Edit|Write)$` (`deja hook-tool --defer`). On `<= 2.8.x`,

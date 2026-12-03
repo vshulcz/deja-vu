@@ -3917,7 +3917,7 @@ func TestKimiStopClearsTheStampAndMCPCallRestampsIt(t *testing.T) {
 	}
 	for _, want := range [][2]string{
 		{"event = \"Stop\"\ncommand = ", " hook-session-end\"\n"},
-		{"event = \"PreToolUse\"\nmatcher = \"^mcp__deja__\"\ncommand = ", " hook-mcp-call\"\n"},
+		{"event = \"PreToolUse\"\nmatcher = \"^mcp__(deja|plugin-deja_deja)__\"\ncommand = ", " hook-mcp-call\"\n"},
 	} {
 		found := false
 		for table := range strings.SplitSeq(string(b), "[[hooks]]") {
@@ -3930,14 +3930,16 @@ func TestKimiStopClearsTheStampAndMCPCallRestampsIt(t *testing.T) {
 
 	dir := t.TempDir()
 	const sid = "session_8ebaf6dc-4f8c-4c97-b1a4-6107e0d4b51d"
-	markSessionLive(dir, sid)
-	runHookSessionEnd(dir, strings.NewReader(`{"hook_event_name":"Stop","session_id":"`+sid+`","cwd":"/w/kite-app","client_type":"kimi_code_cli","stop_hook_active":false}`))
-	if liveSessionIDs(dir)[sid] {
-		t.Fatalf("kimi's Stop payload left the session stamped: %v", readLiveSessions(dir))
-	}
-	runHookMCPCall(dir, strings.NewReader(`{"hook_event_name":"PreToolUse","session_id":"`+sid+`","cwd":"/w/kite-app","tool_name":"mcp__deja__deja","tool_input":{"query":"HERON-B1"}}`), nil)
-	if !liveSessionIDs(dir)[sid] {
-		t.Errorf("deja's MCP call did not stamp the asking session: %v", readLiveSessions(dir))
+	for _, toolName := range []string{"mcp__deja__deja", "mcp__plugin-deja_deja__deja"} {
+		markSessionLive(dir, sid)
+		runHookSessionEnd(dir, strings.NewReader(`{"hook_event_name":"Stop","session_id":"`+sid+`","cwd":"/w/kite-app","client_type":"kimi_code_cli","stop_hook_active":false}`))
+		if liveSessionIDs(dir)[sid] {
+			t.Fatalf("kimi's Stop payload left the session stamped (%s): %v", toolName, readLiveSessions(dir))
+		}
+		runHookMCPCall(dir, strings.NewReader(`{"hook_event_name":"PreToolUse","session_id":"`+sid+`","cwd":"/w/kite-app","tool_name":"`+toolName+`","tool_input":{"query":"HERON-B1"}}`), nil)
+		if !liveSessionIDs(dir)[sid] {
+			t.Errorf("deja's MCP call (%s) did not stamp the asking session: %v", toolName, readLiveSessions(dir))
+		}
 	}
 }
 
