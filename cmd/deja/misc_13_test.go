@@ -4081,3 +4081,14 @@ func TestCardPunchlineKeepsPluralAboveOne(t *testing.T) {
 		t.Fatalf("got %q", got)
 	}
 }
+
+func TestCIConcurrencyCancelsSupersededMainPushes(t *testing.T) {
+	ci := string(repoFile(t, ".github/workflows/ci.yml"))
+	if !strings.Contains(ci, "group: ci-${{ github.ref }}") {
+		t.Fatal("ci.yml concurrency group changed unexpectedly")
+	}
+	want := "cancel-in-progress: ${{ github.event_name == 'push' || github.event.action == 'synchronize' }}"
+	if !strings.Contains(ci, want) {
+		t.Fatalf("ci.yml must cancel superseded push runs as well as PR synchronizations (want %q)", want)
+	}
+}

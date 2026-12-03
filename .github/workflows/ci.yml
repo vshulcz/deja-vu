@@ -28,7 +28,7 @@ concurrency:
   # event action instead made the workflow fail to start at all, with no job and
   # no log (run 34748731350).
   group: ci-${{ github.ref }}
-  cancel-in-progress: ${{ github.event.action == 'synchronize' }}
+  cancel-in-progress: ${{ github.event_name == 'push' || github.event.action == 'synchronize' }}
 
 jobs:
   # Whether the windows leg runs the suite, decided here rather than from the
