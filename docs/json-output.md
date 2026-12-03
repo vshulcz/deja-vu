@@ -1534,3 +1534,62 @@ and non-empty. `next_command` is omitted when at least one agent target is
 wired; when none are wired, it holds the `install --auto` command to wire
 recall.
 
+## `deja forget --json`
+
+Drops sessions matching the given selectors (or `--project` / `--before`), writes
+tombstones, and optionally defers index compaction with `--defer-rebuild`:
+
+```json
+{
+  "schema_version": 2,
+  "sessions": 1,
+  "messages": 6,
+  "tombstones": 1,
+  "deferred": true,
+  "dry_run": true,
+  "results": [
+    {
+      "id": "fix03",
+      "key": "claude:fix03",
+      "status": "dry_run"
+    }
+  ]
+}
+```
+
+`schema_version`, `sessions`, `messages`, and `tombstones` are always present.
+`deferred` is omitted unless `--defer-rebuild` recorded tombstones without a full
+rebuild. `dry_run` is omitted outside `--dry-run`. `results` holds per-selector
+or per-key entries (`id`, `key`, `status`) and is omitted when nothing matched;
+`key` is omitted on `not_found` entries. `status` is `erased`, `tombstoned`,
+`dry_run`, or `not_found`.
+
+## `deja delete --json`
+
+Erases the matched transcripts from their agent stores and drops them from
+deja's index:
+
+```json
+{
+  "schema_version": 2,
+  "sessions": 1,
+  "tombstones": 1,
+  "deferred": true,
+  "dry_run": true,
+  "results": [
+    {
+      "id": "fix03",
+      "key": "claude:fix03",
+      "status": "dry_run"
+    }
+  ]
+}
+```
+
+`delete` emits no `messages` count, and under `--dry-run` it sets `status` to
+`dry_run` and `tombstones` to `0`. `deferred` is omitted unless `--defer-rebuild`
+recorded tombstones without a full rebuild. `dry_run` is omitted outside
+`--dry-run`. `results` holds per-selector entries (`id`, `key`, `status`) and is
+omitted when empty; `key` is omitted on `not_found` entries. `status` is
+`erased`, `tombstoned`, `dry_run`, or `not_found`.
+

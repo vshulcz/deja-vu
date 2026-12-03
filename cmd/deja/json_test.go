@@ -1003,6 +1003,8 @@ func jsonSurfaces(sessionID string) []jsonSurface {
 		{heading: "## `deja wip --json`", args: []string{"wip", "--json"}},
 		{heading: "## `deja rules candidates --json`", args: []string{"rules", "candidates", "--json"}},
 		{heading: "## `deja audit --json`", args: []string{"audit", "--json"}},
+		{heading: "## `deja forget --json`", args: []string{"forget", "--session", sessionID, "--dry-run", "--json"}},
+		{heading: "## `deja delete --json`", args: []string{"delete", sessionID, "--dry-run", "--json"}},
 	}
 }
 
@@ -1013,7 +1015,7 @@ func contractFixture(t *testing.T, cwd string) string {
 	t.Helper()
 	sessions := map[string][]string{}
 	for i, day := range []string{"01", "02", "03"} {
-		id := "fix" + day
+		id := "fix000" + day
 		ts := "2026-09-" + day + "T10:00:00Z"
 		u := string(rune('a' + i))
 		sessions[id] = []string{
@@ -1045,7 +1047,7 @@ func contractFixture(t *testing.T, cwd string) string {
 		fixtureRow("corr01", "user", "2026-09-05T10:02:00Z", "/work/app", "no, don't mock the pool in these tests"),
 	})
 	fixtureStore(t, sessions)
-	return "fix03"
+	return "fix00003"
 }
 
 func TestEveryJSONSurfaceMatchesItsSection(t *testing.T) {
@@ -1352,7 +1354,7 @@ func fixtureFailThenFix(t *testing.T, cwd string) {
 	t.Helper()
 	sessions := map[string][]string{}
 	for i, day := range []string{"01", "02", "03"} {
-		id := "fix" + day
+		id := "fix000" + day
 		ts := "2026-09-" + day + "T10:00:00Z"
 		u := string(rune('a' + i))
 		sessions[id] = []string{

@@ -133,13 +133,17 @@ _deja_completion() {
             COMPREPLY=( $(compgen -W "--json --secrets --fail-on-secrets" -- "$cur") )
             ;;
         delete)
-            COMPREPLY=( $(compgen -W "--dry-run --yes" -- "$cur") )
-            ;;
-        forget)
-            if [[ "$prev" == "--session" || "$prev" == "--project" || "$prev" == "--before" || "$prev" == "--unforget" ]]; then
+            if [[ "$prev" == "--session" || "$prev" == "--sessions-from" ]]; then
                 COMPREPLY=()
             else
-                COMPREPLY=( $(compgen -W "--list --dry-run --session --project --before --unforget --all-matches" -- "$cur") )
+                COMPREPLY=( $(compgen -W "--dry-run --yes --session --sessions-from --defer-rebuild --json" -- "$cur") )
+            fi
+            ;;
+        forget)
+            if [[ "$prev" == "--session" || "$prev" == "--sessions-from" || "$prev" == "--project" || "$prev" == "--before" || "$prev" == "--unforget" ]]; then
+                COMPREPLY=()
+            else
+                COMPREPLY=( $(compgen -W "--list --dry-run --session --sessions-from --project --before --unforget --all-matches --defer-rebuild --json" -- "$cur") )
             fi
             ;;
         handoff)
@@ -505,10 +509,10 @@ _deja() {
       _arguments '--json[print JSON]' '--secrets[scan raw transcripts for unredacted credentials]' '--fail-on-secrets[exit non-zero when unredacted credentials are found]'
       ;;
     delete)
-      _arguments '--dry-run[list the files, remove nothing]' '--yes[do not ask]' '1:session ID prefix:'
+      _arguments '--dry-run[list the files, remove nothing]' '--yes[do not ask]' '*--session=[session ID prefix]:session:' '--sessions-from=[file or - for stdin]:file:_files' '--defer-rebuild[write tombstones and defer index rebuild]' '--json[JSON output]' '1:session ID prefix:'
       ;;
     forget)
-      _arguments '--list[list tombstones]' '--dry-run[show changes without applying]' '--session=[session ID prefix]:session:' '--project=[project substring]:project:' '--before=[duration or date]:time:' '--unforget=[tombstone ID]:ID:' '--all-matches[act on every match]'
+      _arguments '--list[list tombstones]' '--dry-run[show changes without applying]' '*--session=[session ID prefix]:session:' '--sessions-from=[file or - for stdin]:file:_files' '--project=[project substring]:project:' '--before=[duration or date]:time:' '--unforget=[tombstone ID]:ID:' '--all-matches[act on every match]' '--defer-rebuild[write tombstones and defer index rebuild]' '--json[JSON output]'
       ;;
     handoff)
       _arguments '--to=[target agent]:agent:(%HANDOFF_TARGETS%)' '--project=[filter by project]:project:' '--harness=[filter by harness]:harness:($harnesses)' '--exec[launch the target agent]' '1:session ID prefix:'
@@ -721,16 +725,23 @@ complete -c deja -n '__fish_seen_subcommand_from status' -l harness -r -a '%HARN
 complete -c deja -n '__fish_seen_subcommand_from status' -l json
 complete -c deja -n '__fish_seen_subcommand_from delete' -l dry-run -d 'List the files, remove nothing'
 complete -c deja -n '__fish_seen_subcommand_from delete' -l yes -d 'Do not ask'
+complete -c deja -n '__fish_seen_subcommand_from delete' -l session -r -d 'Session ID prefix'
+complete -c deja -n '__fish_seen_subcommand_from delete' -l sessions-from -r -d 'Read session IDs from file or -'
+complete -c deja -n '__fish_seen_subcommand_from delete' -l defer-rebuild -d 'Write tombstones and defer index rebuild'
+complete -c deja -n '__fish_seen_subcommand_from delete' -l json -d 'JSON output'
 complete -c deja -n '__fish_seen_subcommand_from mcp' -l context-search -d 'Serve only context_search'
 complete -c deja -n '__fish_seen_subcommand_from mcp' -l http -r -d 'Listen on Streamable HTTP address'
 complete -c deja -n '__fish_seen_subcommand_from mcp' -l unix-socket -r -d 'Listen on Unix domain socket path'
 complete -c deja -n '__fish_seen_subcommand_from forget; and not __fish_seen_subcommand_from sync' -l list
 complete -c deja -n '__fish_seen_subcommand_from forget; and not __fish_seen_subcommand_from sync' -l dry-run
 complete -c deja -n '__fish_seen_subcommand_from forget; and not __fish_seen_subcommand_from sync' -l session -r
+complete -c deja -n '__fish_seen_subcommand_from forget; and not __fish_seen_subcommand_from sync' -l sessions-from -r
 complete -c deja -n '__fish_seen_subcommand_from forget; and not __fish_seen_subcommand_from sync' -l project -r
 complete -c deja -n '__fish_seen_subcommand_from forget; and not __fish_seen_subcommand_from sync' -l before -r
 complete -c deja -n '__fish_seen_subcommand_from forget; and not __fish_seen_subcommand_from sync' -l unforget -r
 complete -c deja -n '__fish_seen_subcommand_from forget; and not __fish_seen_subcommand_from sync' -l all-matches
+complete -c deja -n '__fish_seen_subcommand_from forget; and not __fish_seen_subcommand_from sync' -l defer-rebuild
+complete -c deja -n '__fish_seen_subcommand_from forget; and not __fish_seen_subcommand_from sync' -l json
 complete -c deja -n '__fish_seen_subcommand_from handoff' -l to -r -a '%HANDOFF_TARGETS%'
 complete -c deja -n '__fish_seen_subcommand_from handoff' -l project -r
 complete -c deja -n '__fish_seen_subcommand_from handoff' -l harness -r -a '%HARNESSES%'
@@ -924,10 +935,13 @@ Register-ArgumentCompleter -Native -CommandName deja -ScriptBlock {
             }
             'doctor' { @('--json', '--offline', '--deep', '--all') }
             'audit' { @('--json', '--secrets', '--fail-on-secrets') }
-            'delete' { @('--dry-run', '--yes') }
+            'delete' {
+                if ($previous -in @('--session', '--sessions-from')) { @() }
+                else { @('--dry-run', '--yes', '--session', '--sessions-from', '--defer-rebuild', '--json') }
+            }
             'forget' {
-                if ($previous -in @('--session', '--project', '--before', '--unforget')) { @() }
-                else { @('--list', '--dry-run', '--session', '--project', '--before', '--unforget', '--all-matches') }
+                if ($previous -in @('--session', '--sessions-from', '--project', '--before', '--unforget')) { @() }
+                else { @('--list', '--dry-run', '--session', '--sessions-from', '--project', '--before', '--unforget', '--all-matches', '--defer-rebuild', '--json') }
             }
             'handoff' {
                 if ($previous -eq '--to') { $handoffTargets }

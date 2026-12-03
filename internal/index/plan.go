@@ -70,7 +70,7 @@ func PlanFrictionMatches(dir string, steps [][]string, keep func(SessionMeta) bo
 		defer unlock()
 	}
 
-	manifest, err := readManifestCached(dir)
+	manifest, err := readVisibleManifest(dir)
 	if err != nil || len(manifest.Sessions) == 0 || !recordsReadable(dir, manifest) {
 		return nil
 	}

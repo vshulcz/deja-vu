@@ -9,7 +9,7 @@ func BuiltSummary(dir string, allow func(project string) bool) (sessions, harnes
 	if dir == "" {
 		dir = DefaultDir()
 	}
-	m, err := readManifestCached(dir)
+	m, err := readVisibleManifest(dir)
 	if err != nil {
 		return 0, 0, 0
 	}

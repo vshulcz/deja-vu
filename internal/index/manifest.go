@@ -153,7 +153,7 @@ func ImportedSessionCounts(dir string) map[string]int {
 	if dir == "" {
 		dir = DefaultDir()
 	}
-	m, err := readManifestCached(dir)
+	m, err := readVisibleManifest(dir)
 	if err != nil {
 		return nil
 	}
@@ -173,7 +173,7 @@ func ImportedByMachine(dir string) map[string]int {
 	if dir == "" {
 		dir = DefaultDir()
 	}
-	m, err := readManifestCached(dir)
+	m, err := readVisibleManifest(dir)
 	if err != nil {
 		return nil
 	}
@@ -260,7 +260,7 @@ func HarnessSessionCounts(dir string) map[string]int {
 	if dir == "" {
 		dir = DefaultDir()
 	}
-	m, err := readManifestCached(dir)
+	m, err := readVisibleManifest(dir)
 	if err != nil {
 		return nil
 	}
@@ -350,7 +350,7 @@ func HarnessSharedCounts(dir string) map[string]int {
 	if dir == "" {
 		dir = DefaultDir()
 	}
-	m, err := readManifestCached(dir)
+	m, err := readVisibleManifest(dir)
 	if err != nil {
 		return nil
 	}
@@ -372,7 +372,7 @@ func HarnessKeptCounts(dir string) map[string]int {
 	if dir == "" {
 		dir = DefaultDir()
 	}
-	m, err := readManifestCached(dir)
+	m, err := readVisibleManifest(dir)
 	if err != nil {
 		return nil
 	}

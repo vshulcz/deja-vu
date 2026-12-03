@@ -1613,7 +1613,7 @@ func TestCompactionRemovalMatchesForgetSelectors(t *testing.T) {
 	state := compactionState("native-1", workspace, time.Unix(20, 0))
 	states[compactionKey(state.SessionID, workspace)] = state
 	m := Manifest{Compactions: states}
-	keys := removeMatchingCompactions(&m, ForgetOptions{Project: "exam"}, "")
+	keys := removeMatchingCompactions(&m, ForgetOptions{Project: "exam"}, nil)
 	if len(keys) != 1 || keys[0] != "codex:native-1" || len(m.Compactions) != 0 {
 		t.Fatalf("keys=%v states=%#v", keys, m.Compactions)
 	}

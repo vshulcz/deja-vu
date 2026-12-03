@@ -1,8 +1,10 @@
 package main
 
 import (
+	"bufio"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"sort"
 	"strings"
@@ -19,18 +21,24 @@ type forgetArgs struct {
 	o             index.ForgetOptions
 	list          bool
 	allMatches    bool
+	jsonOut       bool
 	unforget      string
 	unforgetGiven bool
 }
 
 // parseForgetArgs reads the `deja forget` arguments.
 func parseForgetArgs(args []string) (forgetArgs, error) {
+	return parseForgetArgsIn(args, os.Stdin)
+}
+
+func parseForgetArgsIn(args []string, in io.Reader) (forgetArgs, error) {
 	var o index.ForgetOptions
 	list := false
 	allMatches := false
+	jsonOut := false
 	unforget, unforgetGiven := "", false
 	given := map[string]bool{}
-	args = splitKnownValueFlags(args, "--session", "--project", "--before", "--unforget")
+	args = splitKnownValueFlags(args, "--session", "--sessions-from", "--project", "--before", "--unforget")
 	for i := 0; i < len(args); i++ {
 		switch args[i] {
 		case "--list":
@@ -39,12 +47,12 @@ func parseForgetArgs(args []string) (forgetArgs, error) {
 			o.DryRun = true
 		case "--all-matches":
 			allMatches = true
-		case "--session", "--project", "--before", "--unforget":
-			// Given twice, the last one used to win in silence: `deja forget
-			// --session a --session b` deleted b, reported one session and
-			// left a behind, which the reader believes is gone (#2271).
-			// stats already refuses this shape for its own flags.
-			if given[args[i]] {
+		case "--defer-rebuild":
+			o.DeferRebuild = true
+		case "--json":
+			jsonOut = true
+		case "--session", "--sessions-from", "--project", "--before", "--unforget":
+			if args[i] != "--session" && given[args[i]] {
 				return forgetArgs{}, fmt.Errorf("forget: %s specified twice", args[i])
 			}
 			given[args[i]] = true
@@ -61,11 +69,17 @@ func parseForgetArgs(args []string) (forgetArgs, error) {
 			}
 			switch args[i-1] {
 			case "--session":
-				sel, err := cliarg.ParseSelector(args[i])
+				sel, err := parseSessionSelector(args[i])
 				if err != nil {
 					return forgetArgs{}, errors.New("forget: --session needs a value")
 				}
-				o.Session = sel.Clean
+				o.Sessions = append(o.Sessions, sel.Clean)
+			case "--sessions-from":
+				sels, err := readSelectorsFrom("forget", args[i], in)
+				if err != nil {
+					return forgetArgs{}, err
+				}
+				o.Sessions = append(o.Sessions, sels...)
 			case "--project":
 				o.Project = args[i]
 			case "--unforget":
@@ -101,7 +115,46 @@ func parseForgetArgs(args []string) (forgetArgs, error) {
 			return forgetArgs{}, unknownFlag("forget", args[i], forgetFlags)
 		}
 	}
-	return forgetArgs{o: o, list: list, allMatches: allMatches, unforget: unforget, unforgetGiven: unforgetGiven}, nil
+	if o.Session == "" && len(o.Sessions) == 1 {
+		o.Session = o.Sessions[0]
+	}
+	return forgetArgs{o: o, list: list, allMatches: allMatches, jsonOut: jsonOut, unforget: unforget, unforgetGiven: unforgetGiven}, nil
+}
+
+// readSelectorsFrom reads one session selector per line from path, or from in
+// when path is "-". Blank lines are ignored.
+func readSelectorsFrom(cmd, path string, in io.Reader) ([]string, error) {
+	var r io.Reader
+	if path == "-" {
+		if in == nil {
+			in = os.Stdin
+		}
+		r = in
+	} else {
+		f, err := os.Open(path)
+		if err != nil {
+			return nil, fmt.Errorf("%s: --sessions-from %s: %w", cmd, path, err)
+		}
+		defer f.Close()
+		r = f
+	}
+	var out []string
+	sc := bufio.NewScanner(r)
+	for sc.Scan() {
+		line := strings.TrimSpace(sc.Text())
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		sel, err := parseSessionSelector(line)
+		if err != nil {
+			return nil, fmt.Errorf("invalid session selector %q: %w", line, err)
+		}
+		out = append(out, sel.Clean)
+	}
+	if err := sc.Err(); err != nil {
+		return nil, fmt.Errorf("%s: --sessions-from %s: %w", cmd, path, err)
+	}
+	return out, nil
 }
 
 // printForgetList prints the tombstones this machine holds.
@@ -218,8 +271,26 @@ func printForgetDryRun(dir string, o index.ForgetOptions, result index.ForgetRes
 	// `--all-matches`, while the command as typed drops nothing (#1032).
 	// The refusal itself points here, so it is not repeated: this run is
 	// the listing it promises.
-	if o.Session != "" && forgetScopeRefusal(o.Session, result.Sessions-result.Attached, allMatches) != nil {
-		fmt.Fprintf(os.Stdout, "%q matches %d sessions — add --all-matches to drop them all\n", o.Session, result.Sessions-result.Attached)
+	sels := forgetSessionSelectors(o)
+	var ambiguous []string
+	switch len(sels) {
+	case 1:
+		n := result.Sessions - result.Attached
+		if forgetScopeRefusal(sels[0], n, allMatches) != nil {
+			ambiguous = append(ambiguous, fmt.Sprintf("%q matches %d sessions", sels[0], n))
+		}
+	default:
+		for _, sel := range sels {
+			n := len(result.MatchedBySelector[sel])
+			if forgetScopeRefusal(sel, n, allMatches) != nil {
+				ambiguous = append(ambiguous, fmt.Sprintf("%q matches %d sessions", sel, n))
+			}
+		}
+	}
+	if len(ambiguous) > 0 {
+		for _, msg := range ambiguous {
+			fmt.Fprintf(os.Stdout, "%s — add --all-matches to drop them all\n", msg)
+		}
 		fmt.Fprintf(os.Stdout, "dry run — nothing was changed\nas it stands this run drops nothing; with --all-matches it would drop: %s\nwould add: %s\n",
 			forgetCounts(result.Sessions, result.Messages), countNoun(result.Tombstones, "tombstone"))
 	} else {
@@ -260,9 +331,40 @@ func printForgetDryRun(dir string, o index.ForgetOptions, result index.ForgetRes
 	return nil
 }
 
+// parseSessionSelector validates a CLI session selector and rejects empty IDs
+// after a harness prefix (such as "claude:" or ":").
+func parseSessionSelector(raw string) (cliarg.Selector, error) {
+	sel, err := cliarg.ParseSelector(raw)
+	if err != nil {
+		return cliarg.Selector{}, err
+	}
+	if strings.HasSuffix(sel.Clean, ":") {
+		return cliarg.Selector{}, fmt.Errorf("empty session id in selector %q", sel.Clean)
+	}
+	return sel, nil
+}
+
+// forgetOrphanPromotedNotes removes promoted notes matching sels directly from notes.jsonl.
+func forgetOrphanPromotedNotes(sels []string) (int, error) {
+	if len(sels) == 0 {
+		return 0, nil
+	}
+	wanted := make(map[string]bool, len(sels))
+	for _, sel := range sels {
+		wanted[strings.TrimPrefix(sel, "deja:")] = true
+	}
+	return sources.ForgetPromotedNotes(func(noteID string) bool {
+		return wanted[noteID]
+	})
+}
+
 // forgetPromotedLeftovers clears what the dropped sessions left behind in the
 // notes file and the injection log.
-func forgetPromotedLeftovers(dir string, o index.ForgetOptions, result index.ForgetResult) {
+func forgetPromotedLeftovers(dir string, o index.ForgetOptions, result index.ForgetResult, jsonOut bool) {
+	errOut := os.Stdout
+	if jsonOut {
+		errOut = os.Stderr
+	}
 	dropped := make(map[string]bool, len(result.Keys))
 	for _, k := range result.Keys {
 		dropped[k] = true
@@ -271,12 +373,12 @@ func forgetPromotedLeftovers(dir string, o index.ForgetOptions, result index.For
 	// --before is a decision they deliberately kept, and destroying it is
 	// what #690 exists to prevent. Naming the note's own id is the one
 	// case where "forget this" can only mean its text (#841).
-	if o.Session != "" {
+	if len(forgetSessionSelectors(o)) > 0 {
 		if gone, err := sources.ForgetPromotedNotes(func(noteID string) bool {
 			return dropped["deja:"+noteID]
 		}); err != nil {
-			fmt.Fprintf(os.Stdout, "could not remove %s from %s: %v\n", pluralNote(result.Notes), sources.NotesFile(), err)
-		} else if gone > 0 {
+			fmt.Fprintf(errOut, "could not remove %s from %s: %v\n", pluralNote(result.Notes), sources.NotesFile(), err)
+		} else if gone > 0 && !jsonOut {
 			fmt.Fprintf(os.Stdout, "removed %d promoted note%s from %s\n", gone, pluralS(gone), sources.NotesFile())
 		}
 	}
@@ -285,8 +387,8 @@ func forgetPromotedLeftovers(dir string, o index.ForgetOptions, result index.For
 	// same reason (#690, #841). The usage log stays — an event is what
 	// happened, not what was said (#2325).
 	if gone, err := usage.ForgetSnapshots(dir, forgetDigestMatcher(o, result.Keys)); err != nil {
-		fmt.Fprintf(os.Stdout, "could not remove stored digests from the injection log: %v\n", err)
-	} else if gone > 0 {
+		fmt.Fprintf(errOut, "could not remove stored digests from the injection log: %v\n", err)
+	} else if gone > 0 && !jsonOut {
 		fmt.Fprintf(os.Stdout, "removed %d stored digest%s from the injection log\n", gone, pluralS(gone))
 	}
 	n, err := sources.ForgetPromotedTitles(func(src string) bool {
@@ -299,12 +401,12 @@ func forgetPromotedLeftovers(dir string, o index.ForgetOptions, result index.For
 		// the error left three success lines standing over a line still on
 		// disk, which is the one thing the privacy command must not do
 		// (#804).
-		fmt.Fprintf(os.Stdout, "could not clear the title borrowed from the forgotten session%s: %v\n", pluralS(len(result.Keys)), err)
+		fmt.Fprintf(errOut, "could not clear the title borrowed from the forgotten session%s: %v\n", pluralS(len(result.Keys)), err)
 		// Name the fix by the cause: on a full disk the first version of
 		// this line sent people to chmod a file that was already writable
 		// (#808).
-		fmt.Fprintf(os.Stdout, "it is still in %s — %s and run this again\n", sources.NotesFile(), forgetTitleFix(err))
-	case n > 0:
+		fmt.Fprintf(errOut, "it is still in %s — %s and run this again\n", sources.NotesFile(), forgetTitleFix(err))
+	case n > 0 && !jsonOut:
 		// The note keeps the decision it was promoted for — often the
 		// reason the raw session was safe to forget (#666) — so say that
 		// its content is still there rather than let the line read as
@@ -328,13 +430,15 @@ func forgetNothingMatched(dir string, o index.ForgetOptions, result index.Forget
 	// notes.jsonl while its index row is gone, and the id the forget
 	// line offers then matched nothing at all — the file, not the
 	// index, is what holds a note (#1030).
-	if o.Session != "" {
-		if gone, err := sources.ForgetPromotedNotes(func(noteID string) bool {
-			return noteID == strings.TrimPrefix(o.Session, "deja:")
-		}); err == nil && gone > 0 {
-			fmt.Fprintf(os.Stdout, "removed %d promoted note%s from %s\n", gone, pluralS(gone), sources.NotesFile())
-			return nil
-		}
+	sels := forgetSessionSelectors(o)
+	if gone, err := forgetOrphanPromotedNotes(sels); err == nil && gone > 0 {
+		fmt.Fprintf(os.Stdout, "removed %d promoted note%s from %s\n", gone, pluralS(gone), sources.NotesFile())
+		return nil
+	}
+	hasSel := len(sels) > 0
+	hintSel := o.Session
+	if hintSel == "" && len(sels) == 1 {
+		hintSel = sels[0]
 	}
 	// A name that matched nothing is a failure, the way `--unforget` has
 	// treated one since #2263: `deja forget --session $ID && echo removed`
@@ -345,16 +449,16 @@ func forgetNothingMatched(dir string, o index.ForgetOptions, result index.Forget
 	if result.Unindexed {
 		// No index to drop from, and no store holds a match: there is no
 		// harness:id to write a tombstone under.
-		if o.Session != "" || o.Project != "" {
+		if hasSel || o.Project != "" {
 			return fmt.Errorf("nothing matched %s — nothing is indexed yet and no session store on this machine holds one, so no tombstone was written", forgetSelector(o))
 		}
 		fmt.Fprintf(os.Stdout, "nothing matched %s — nothing is indexed yet and no session store on this machine holds one\n", forgetSelector(o))
 		return nil
 	}
-	if o.Session != "" || o.Project != "" {
+	if hasSel || o.Project != "" {
 		return fmt.Errorf("nothing matched %s — no session was dropped%s",
-			forgetSelector(o), movedBucketHint(dir, o.Session))
+			forgetSelector(o), movedBucketHint(dir, hintSel))
 	}
-	fmt.Fprintf(os.Stdout, "nothing matched %s — no session was dropped%s\n", forgetSelector(o), movedBucketHint(dir, o.Session))
+	fmt.Fprintf(os.Stdout, "nothing matched %s — no session was dropped%s\n", forgetSelector(o), movedBucketHint(dir, hintSel))
 	return nil
 }

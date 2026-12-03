@@ -67,6 +67,66 @@ func readManifestCached(dir string) (Manifest, error) {
 	return m, nil
 }
 
+// readVisibleManifest returns the cached manifest filtered by active tombstones.
+// When no tombstone files exist on disk, it returns the cached manifest without
+// copying Sessions; otherwise it caches the filtered manifest per snapshot epoch
+// and invalidates when either tombstone file changes.
+func readVisibleManifest(dir string) (Manifest, error) {
+	if dir == "" {
+		dir = DefaultDir()
+	}
+	raw, err := readManifestCached(dir)
+	if err != nil {
+		return Manifest{}, err
+	}
+	gfi, _ := os.Stat(tombstonePath())
+	mfi, _ := os.Stat(tombstoneMirrorPath(dir))
+	if gfi == nil && mfi == nil {
+		return raw, nil
+	}
+	warmFileIdentity(gfi)
+	warmFileIdentity(mfi)
+	norm := normSnapshotDir(dir)
+	var wantEpoch uint64
+	if norm != "" {
+		snapshots.mu.Lock()
+		if snap := snapshots.byDir[norm]; snap != nil && snap.manifestOK && sameTable(snap.m.Sessions, raw.Sessions) {
+			if snap.visibleOK && sameGeneration(snap.tombGlobalFI, gfi) && sameGeneration(snap.tombMirrorFI, mfi) {
+				vis := snap.visibleM
+				snapshots.touchLocked(norm)
+				snapshots.mu.Unlock()
+				return vis, nil
+			}
+			wantEpoch = snap.epoch
+		}
+		snapshots.mu.Unlock()
+	}
+	vis := withoutTombstonedSessions(dir, raw)
+	if norm != "" && wantEpoch != 0 {
+		gfi2, _ := os.Stat(tombstonePath())
+		mfi2, _ := os.Stat(tombstoneMirrorPath(dir))
+		warmFileIdentity(gfi2)
+		warmFileIdentity(mfi2)
+		if sameGeneration(gfi, gfi2) && sameGeneration(mfi, mfi2) {
+			snapshots.mu.Lock()
+			if snap := snapshots.byDir[norm]; snap != nil && snap.epoch == wantEpoch && snap.manifestOK && sameTable(snap.m.Sessions, raw.Sessions) {
+				snap.tombGlobalFI = gfi
+				snap.tombMirrorFI = mfi
+				snap.visibleM = vis
+				if sameTable(vis.Sessions, raw.Sessions) {
+					snap.visibleViews = snap.views
+				} else {
+					snap.visibleViews = &metaViews{sessions: vis.Sessions}
+				}
+				snap.visibleOK = true
+				snapshots.touchLocked(norm)
+			}
+			snapshots.mu.Unlock()
+		}
+	}
+	return vis, nil
+}
+
 // cacheManifest makes m the cached manifest of dir, as read from the files fi
 // and si describe. Another generation of the index, so the bucket directories
 // cached for the last one go with it.
