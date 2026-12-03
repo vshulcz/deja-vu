@@ -55,7 +55,7 @@ func windsurfWorkflow(exe string) string {
 // (docs.devin.ai/desktop/cascade/hooks). The rule and the skill are what tell
 // Cascade to call the MCP tool instead.
 func installWindsurf(exe string, uninstall bool) (installResult, error) {
-	mcp, err := installMCPJSON(windsurfMCPPath(), exe, uninstall)
+	mcp, err := wireRegisteredMCP("windsurf", exe, uninstall)
 	if err != nil {
 		return installResult{}, err
 	}

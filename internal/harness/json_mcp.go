@@ -16,9 +16,17 @@ type JSONMCPSpec struct {
 	EntryKey        string
 	Entry           map[string]any
 	IgnoreSwitchOff bool
+	StrictJSON      bool
 	Ops             *Ops
 
 	mem *memoryState
+}
+
+func (s *JSONMCPSpec) parseRoot(raw []byte) (map[string]any, error) {
+	if s.StrictJSON {
+		return parseStrictJSONObject(raw)
+	}
+	return parseJSONObject(raw)
 }
 
 // Name returns the harness name.
@@ -68,7 +76,7 @@ func (s *JSONMCPSpec) Probe() (ProbeResult, error) {
 	if len(bytes.TrimSpace(old)) == 0 {
 		return res, nil
 	}
-	root, err := parseJSONObject(old)
+	root, err := s.parseRoot(old)
 	if err != nil {
 		return ProbeResult{Path: s.Path, Present: true}, ops.formatErr(s.Path, err)
 	}
@@ -99,8 +107,8 @@ func (s *JSONMCPSpec) Wire() (WireResult, error) {
 	if err != nil {
 		return WireResult{}, ops.formatErr(s.Path, err)
 	}
-	useJSONC := len(bytes.TrimSpace(old)) > 0 && isJSONC(old)
-	root, err := parseJSONObject(old)
+	useJSONC := !s.StrictJSON && len(bytes.TrimSpace(old)) > 0 && isJSONC(old)
+	root, err := s.parseRoot(old)
 	if err != nil {
 		return WireResult{}, ops.formatErr(s.Path, err)
 	}
@@ -169,8 +177,8 @@ func (s *JSONMCPSpec) Unwire() (UnwireResult, error) {
 	if len(bytes.TrimSpace(old)) == 0 {
 		return UnwireResult{Path: s.Path, Action: ActionUnchanged}, nil
 	}
-	useJSONC := isJSONC(old)
-	root, err := parseJSONObject(old)
+	useJSONC := !s.StrictJSON && isJSONC(old)
+	root, err := s.parseRoot(old)
 	if err != nil {
 		return UnwireResult{}, ops.formatErr(s.Path, err)
 	}

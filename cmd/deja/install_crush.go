@@ -41,48 +41,7 @@ func crushConfigPath() string { return filepath.Join(crushConfigDir(), "crush.js
 const crushHookMatcher = "^(bash|edit|write|multiedit)$"
 
 func installCrushMCP(exe string, uninstall bool) (installResult, error) {
-	path := crushConfigPath()
-	old, err := readConfig(path)
-	if err != nil {
-		return installResult{}, err
-	}
-	root, err := crushRoot(path, old)
-	if err != nil {
-		return installResult{}, err
-	}
-	var note string
-	m, _, err := mcpBlock(root, "mcp", path)
-	if err != nil {
-		if uninstall {
-			return installResult{Path: path, Action: "unchanged"}, nil
-		}
-		return installResult{}, err
-	}
-	if m == nil {
-		if uninstall {
-			return installResult{Path: path, Action: "unchanged"}, nil
-		}
-		m = map[string]any{}
-		root["mcp"] = m
-		noteBlockAdded(path, "mcp")
-	}
-	if uninstall {
-		delete(m, "deja")
-		removeAdoptedDejaEntries(path, "mcp", m)
-		note = leftDejaEntriesNote(m)
-		if len(m) == 0 && blockWasAdded(path, "mcp") {
-			delete(root, "mcp")
-			forgetBlockAdded(path, "mcp")
-		}
-	} else {
-		key := dejaEntryKey(m)
-		if key != "deja" {
-			noteBlockAdded(path, "mcp."+key)
-		}
-		m[key], note = mergeDejaEntry(m[key], mcpServerEntry(exe))
-		note = withOtherDejaEntries(note, m, key)
-	}
-	return writeCrushRoot(path, old, root, note)
+	return wireRegisteredMCP("crush", exe, uninstall)
 }
 
 // installCrushAuto wires the PreToolUse hook. It shares crush.json with the MCP
