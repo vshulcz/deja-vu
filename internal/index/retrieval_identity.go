@@ -49,11 +49,10 @@ func FindByPrefixIn(dir, p, harness string) (model.Session, bool, error) {
 	if strings.TrimSpace(p) == "" {
 		return model.Session{}, false, nil
 	}
-	m, err := readManifestCached(dir)
+	m, err := readVisibleManifest(dir)
 	if err != nil {
 		return model.Session{}, false, err
 	}
-	m = withoutTombstonedSessions(dir, m)
 	matches := resolveSelectorMatches(inHarness(m.Sessions, harness), p, nil)
 	if len(matches) == 0 {
 		return model.Session{}, false, nil
@@ -198,11 +197,10 @@ func PrefixMatchesIn(dir, p, harness string, allow func(project string) bool) in
 	if strings.TrimSpace(p) == "" {
 		return 0
 	}
-	m, err := readManifestCached(dir)
+	m, err := readVisibleManifest(dir)
 	if err != nil {
 		return 0
 	}
-	m = withoutTombstonedSessions(dir, m)
 	return len(resolveSelectorMatches(inHarness(m.Sessions, harness), p, allow))
 }
 
@@ -262,7 +260,7 @@ func PrefixHarnesses(dir, id string) []string {
 	if id == "" {
 		return nil
 	}
-	m, err := readManifestCached(dir)
+	m, err := readVisibleManifest(dir)
 	if err != nil {
 		return nil
 	}
@@ -303,7 +301,7 @@ func FindByIdentityInRoles(dir, harness, id string, roles map[string]bool) (mode
 	if ok {
 		defer unlock()
 	}
-	m, err := readManifestCached(dir)
+	m, err := readVisibleManifest(dir)
 	if err != nil {
 		return model.Session{}, false, err
 	}
@@ -315,7 +313,6 @@ func FindByIdentityInRoles(dir, harness, id string, roles map[string]bool) (mode
 	if mustRebuildBeforeAnswering(m, version) {
 		return model.Session{}, false, ErrStoreWithheld
 	}
-	m = withoutTombstonedSessions(dir, m)
 	meta, ok := metaForIdentity(m, harness, id)
 	if !ok {
 		return model.Session{}, false, nil
@@ -342,14 +339,13 @@ func FindTailByIdentity(dir, harness, id string, tail int) (model.Session, bool,
 	if ok {
 		defer unlock()
 	}
-	m, err := readManifestCached(dir)
+	m, err := readVisibleManifest(dir)
 	if err != nil {
 		return model.Session{}, false, err
 	}
 	if mustRebuildBeforeAnswering(m, version) {
 		return model.Session{}, false, ErrStoreWithheld
 	}
-	m = withoutTombstonedSessions(dir, m)
 	meta, ok := metaForIdentity(m, harness, id)
 	if !ok {
 		return model.Session{}, false, nil
@@ -412,7 +408,7 @@ func FindManyByIdentityInRolesTail(dir string, ids []Identity, roles map[string]
 	if ok {
 		defer unlock()
 	}
-	m, err := readManifestCached(dir)
+	m, err := readVisibleManifest(dir)
 	if err != nil {
 		return nil, err
 	}
@@ -438,7 +434,7 @@ func ChildrenOf(dir, id string) ([]model.Session, error) {
 	if id == "" {
 		return nil, nil
 	}
-	m, err := readManifestCached(dir)
+	m, err := readVisibleManifest(dir)
 	if err != nil {
 		return nil, err
 	}
@@ -486,7 +482,7 @@ func FindMetaByIDPreferProject(dir, id, project string) (SessionMeta, bool, erro
 	if ok {
 		defer unlock()
 	}
-	m, err := readManifestCached(dir)
+	m, err := readVisibleManifest(dir)
 	if err != nil {
 		return SessionMeta{}, false, err
 	}
@@ -523,7 +519,7 @@ func FindByIDPreferProject(dir, id, project string) (model.Session, bool, error)
 	if ok {
 		defer unlock()
 	}
-	m, err := readManifestCached(dir)
+	m, err := readVisibleManifest(dir)
 	if err != nil {
 		return model.Session{}, false, err
 	}

@@ -165,6 +165,7 @@ func exportRecordsWith(dir, outDir, peer string, full, relay bool) (int, func() 
 	// beyond it. Held records are not sent, and they are not settled either.
 	heldFrom := map[string]int64{}
 	var noteStates map[string]sources.Lifecycle
+	dead := readTombstonesAt(dir)
 	err = eachRecord(filepath.Join(dir, "records.bin"), tablesFromManifest(m), func(r Record) {
 		// What arrived by sync travels on rather than stopping here. A machine
 		// that pulled from a container and is then pulled from itself used to
@@ -207,7 +208,7 @@ func exportRecordsWith(dir, outDir, peer string, full, relay bool) (int, func() 
 			}
 		}
 		meta, ok := m.Sessions[r.Key]
-		if !ok {
+		if !ok || isTombstonedMeta(meta, dead) {
 			return
 		}
 		// Repo memory travels with the repository; a copy over sync would

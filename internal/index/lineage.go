@@ -17,7 +17,7 @@ func HasAnySession(dir string, ids ...string) bool {
 	if len(ids) == 0 {
 		return false
 	}
-	m, err := readManifestCached(dir)
+	m, err := readVisibleManifest(dir)
 	if err != nil {
 		return false
 	}
@@ -57,7 +57,7 @@ func lineage(dir string, ids map[string]bool, heads, wholes []model.Session) (ma
 	}
 	var metaForks []SessionMeta
 	wholeForks, wholeOpenings := unindexedAskers(ids, heads, wholes, headOpenings, parentOf)
-	m, err := readManifestCached(dir)
+	m, err := readVisibleManifest(dir)
 	if err != nil {
 		// Nothing indexed to hide, so a named source costs nothing.
 		for _, wf := range wholeForks {
@@ -335,7 +335,7 @@ func HasSession(dir, id string) bool {
 	if id == "" {
 		return false
 	}
-	m, err := readManifestCached(dir)
+	m, err := readVisibleManifest(dir)
 	if err != nil {
 		return false
 	}

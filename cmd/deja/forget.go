@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/vshulcz/deja-vu/internal/index"
+	"github.com/vshulcz/deja-vu/internal/jsonout"
 	"github.com/vshulcz/deja-vu/internal/model"
 	"github.com/vshulcz/deja-vu/internal/policy"
 	"github.com/vshulcz/deja-vu/internal/sources"
@@ -142,19 +143,24 @@ func runForgetIn(dir string, args []string, in io.Reader, w io.Writer) error {
 		dropHookCaches(dir)
 	}
 	if err != nil {
-		if !o.DryRun && index.Tombstoned(forgetKeyOf(dir, o)) {
+		if !o.DryRun && (slices.ContainsFunc(result.Keys, index.Tombstoned) || index.Tombstoned(forgetKeyOf(dir, o))) {
 			return fmt.Errorf("%w\nthe session is marked forgotten and is still in the index until it can be rebuilt — search keeps returning it until then", ensureError(dir, err))
 		}
 		return ensureError(dir, err)
 	}
+	if !o.DryRun && len(result.Keys) > 0 {
+		forgetPromotedLeftovers(dir, o, result, jsonOut)
+	}
 	if jsonOut {
+		if !o.DryRun && result.Sessions == 0 && result.Messages == 0 && len(sels) > 0 {
+			if _, err := forgetOrphanPromotedNotes(sels); err != nil {
+				fmt.Fprintf(os.Stderr, "could not remove promoted notes from %s: %v\n", sources.NotesFile(), err)
+			}
+		}
 		return printForgetJSON(w, o, sels, result)
 	}
 	if o.DryRun {
 		return printForgetDryRun(dir, o, result, allMatches, shared)
-	}
-	if len(result.Keys) > 0 {
-		forgetPromotedLeftovers(dir, o, result)
 	}
 	if result.Sessions == 0 && result.Messages == 0 {
 		return forgetNothingMatched(dir, o, result)
@@ -259,17 +265,20 @@ type forgetJSONEntry struct {
 }
 
 type forgetJSONPayload struct {
-	Sessions   int               `json:"sessions"`
-	Messages   int               `json:"messages"`
-	Tombstones int               `json:"tombstones"`
-	Deferred   bool              `json:"deferred,omitempty"`
-	DryRun     bool              `json:"dry_run,omitempty"`
-	Results    []forgetJSONEntry `json:"results,omitempty"`
+	SchemaVersion int               `json:"schema_version"`
+	Sessions      int               `json:"sessions"`
+	Messages      int               `json:"messages"`
+	Tombstones    int               `json:"tombstones"`
+	Deferred      bool              `json:"deferred,omitempty"`
+	DryRun        bool              `json:"dry_run,omitempty"`
+	Results       []forgetJSONEntry `json:"results,omitempty"`
 }
 
 func printForgetJSON(w io.Writer, o index.ForgetOptions, sels []string, result index.ForgetResult) error {
 	status := "erased"
-	if o.DeferRebuild || result.Unindexed {
+	if o.DryRun {
+		status = "dry_run"
+	} else if o.DeferRebuild || result.Unindexed {
 		status = "tombstoned"
 	}
 	var entries []forgetJSONEntry
@@ -290,12 +299,13 @@ func printForgetJSON(w io.Writer, o index.ForgetOptions, sels []string, result i
 		}
 	}
 	payload := forgetJSONPayload{
-		Sessions:   result.Sessions,
-		Messages:   result.Messages,
-		Tombstones: result.Tombstones,
-		Deferred:   result.Deferred,
-		DryRun:     o.DryRun,
-		Results:    entries,
+		SchemaVersion: jsonout.Version,
+		Sessions:      result.Sessions,
+		Messages:      result.Messages,
+		Tombstones:    result.Tombstones,
+		Deferred:      result.Deferred && !o.DryRun,
+		DryRun:        o.DryRun,
+		Results:       entries,
 	}
 	enc := json.NewEncoder(w)
 	enc.SetIndent("", "  ")

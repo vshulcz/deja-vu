@@ -18,7 +18,7 @@ func EachAssistantTurnSince(dir string, since time.Time, allow func(project stri
 	if dir == "" {
 		dir = DefaultDir()
 	}
-	m, err := readManifestCached(dir)
+	m, err := readVisibleManifest(dir)
 	if err != nil {
 		return err
 	}
@@ -62,7 +62,7 @@ func RecentSpokenAssistantTurnsForTerms(dir string, terms []string, allowedKeys 
 	if dir == "" {
 		dir = DefaultDir()
 	}
-	m, err := readManifestCached(dir)
+	m, err := readVisibleManifest(dir)
 	if err != nil {
 		return nil, err
 	}
@@ -245,7 +245,7 @@ func GiveUpRecordsForKeys(dir string, allowedKeys map[string]bool) ([]Record, er
 	if dir == "" {
 		dir = DefaultDir()
 	}
-	m, err := readManifestCached(dir)
+	m, err := readVisibleManifest(dir)
 	if err != nil {
 		return nil, err
 	}

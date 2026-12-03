@@ -31,7 +31,7 @@ func SnapshotCoverage(dir string) Coverage {
 	if dir == "" {
 		dir = DefaultDir()
 	}
-	m, err := readManifestCached(dir)
+	m, err := readVisibleManifest(dir)
 	if err != nil {
 		return Coverage{}
 	}

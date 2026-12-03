@@ -258,6 +258,7 @@ func writeTombstones(set map[string]bool) error {
 	// is a problem the caller already has, and failing here would leave the
 	// forget half-done after the authoritative copy is already on disk.
 	_ = writeTombstoneMirror(keys)
+	invalidateTombstoneSnapshots()
 	return nil
 }
 
@@ -287,20 +288,22 @@ func appendTombstones(keys []string) error {
 		return err
 	}
 	if atomicfile.EndsMidLine(f) {
-		if _, err := f.Write([]byte{'\n'}); err != nil {
+		if _, err = f.Write([]byte{'\n'}); err != nil {
 			_ = f.Close()
 			return err
 		}
 	}
-	if _, err := f.Write(buf.Bytes()); err != nil {
+	if _, err = f.Write(buf.Bytes()); err != nil {
 		_ = f.Close()
 		return err
 	}
-	if err := f.Sync(); err != nil {
+	if err = f.Sync(); err != nil {
 		_ = f.Close()
 		return err
 	}
-	return f.Close()
+	err = f.Close()
+	invalidateTombstoneSnapshots()
+	return err
 }
 
 func writeTombstoneMirror(keys []string) error {
@@ -308,7 +311,42 @@ func writeTombstoneMirror(keys []string) error {
 }
 
 func writeTombstoneMirrorAt(dir string, keys []string) error {
-	return writeTombstoneFile(tombstoneMirrorPath(dir), keys)
+	err := writeTombstoneFile(tombstoneMirrorPath(dir), keys)
+	invalidateTombstoneSnapshots()
+	return err
+}
+
+func hasTombstones(dir string) bool {
+	if _, err := os.Stat(tombstonePath()); err == nil {
+		return true
+	}
+	if _, err := os.Stat(tombstoneMirrorPath(dir)); err == nil {
+		return true
+	}
+	return false
+}
+
+// hasDeferredTombstones reports whether any tombstone file on disk suppresses a
+// session or compaction packet still present in manifest m.
+func hasDeferredTombstones(dir string, m Manifest) bool {
+	if !hasTombstones(dir) {
+		return false
+	}
+	dead := readTombstonesAt(dir)
+	if len(dead) == 0 {
+		return false
+	}
+	for _, meta := range m.Sessions {
+		if isTombstonedMeta(meta, dead) {
+			return true
+		}
+	}
+	for _, cs := range m.Compactions {
+		if dead[cs.Key()] {
+			return true
+		}
+	}
+	return false
 }
 
 func filterTombstoned(ss []model.Session) []model.Session {
@@ -338,6 +376,9 @@ func isTombstonedMeta(meta SessionMeta, dead map[string]bool) bool {
 		return false
 	}
 	if dead[meta.Key()] {
+		return true
+	}
+	if meta.OrigID != "" && dead[meta.OrigKey()] {
 		return true
 	}
 	return meta.InParentFile() && dead[meta.ParentKey()]
@@ -667,11 +708,6 @@ func matchForget(rows, sessions map[string]SessionMeta, o ForgetOptions, exact m
 		matched[key] = true
 		result.Sessions++
 		result.Keys = append(result.Keys, key)
-		for _, sel := range matchedSels {
-			if result.MatchedBySelector != nil {
-				result.MatchedBySelector[sel] = append(result.MatchedBySelector[sel], key)
-			}
-		}
 		// A run kept in its parent's own log, matched along with the parent,
 		// is covered by the parent's tombstone (#5216): one of its own would
 		// outlive an unforget of the parent.
@@ -681,6 +717,11 @@ func matchForget(rows, sessions map[string]SessionMeta, o ForgetOptions, exact m
 					result.Attached++
 					continue
 				}
+			}
+		}
+		for _, sel := range matchedSels {
+			if result.MatchedBySelector != nil {
+				result.MatchedBySelector[sel] = append(result.MatchedBySelector[sel], key)
 			}
 		}
 		if meta.Harness == model.NotesHarness {

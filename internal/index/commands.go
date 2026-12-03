@@ -236,7 +236,7 @@ func CommandSettledUsableOutside(dir, cmd string, projects []string, allow func(
 	if !ok || len(use.ByProject) == 0 {
 		return ""
 	}
-	m, err := readManifestCached(dir)
+	m, err := readVisibleManifest(dir)
 	if err != nil {
 		return ""
 	}
@@ -312,7 +312,7 @@ func CommandHistoryOutside(dir, cmd, self string) (CommandUse, bool) {
 	if !ok || self == "" || len(use.ByProject) == 0 {
 		return use, ok
 	}
-	m, err := readManifestCached(dir)
+	m, err := readVisibleManifest(dir)
 	if err != nil {
 		return use, ok
 	}
@@ -421,7 +421,7 @@ func FileSessions(dir, path string) []SessionMeta {
 	if base == "" || base == "." || base == string(filepath.Separator) {
 		return nil
 	}
-	m, err := readManifestCached(dir)
+	m, err := readVisibleManifest(dir)
 	if err != nil {
 		return nil
 	}

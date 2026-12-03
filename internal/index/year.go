@@ -41,7 +41,7 @@ func ScanYearWork(dir string, from time.Time) (YearWork, error) {
 		dir = DefaultDir()
 	}
 	out := YearWork{Records: map[string]int{}}
-	m, err := readManifestCached(dir)
+	m, err := readVisibleManifest(dir)
 	if err != nil {
 		return out, err
 	}

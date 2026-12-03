@@ -14,9 +14,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/vshulcz/deja-vu/internal/cliarg"
 	"github.com/vshulcz/deja-vu/internal/digest"
 	"github.com/vshulcz/deja-vu/internal/index"
+	"github.com/vshulcz/deja-vu/internal/jsonout"
 	"github.com/vshulcz/deja-vu/internal/model"
 	"github.com/vshulcz/deja-vu/internal/proc"
 	"github.com/vshulcz/deja-vu/internal/search"
@@ -393,7 +393,7 @@ func runDeleteIn(dir string, args []string, in io.Reader, w io.Writer) error {
 				return errors.New("delete: --session needs a value")
 			}
 			i++
-			sel, serr := cliarg.ParseSelector(args[i])
+			sel, serr := parseSessionSelector(args[i])
 			if serr != nil {
 				return idPrefixNeeded(dir, "delete needs a session id prefix", "delete needs a session id prefix (see `deja last`)")
 			}
@@ -416,7 +416,7 @@ func runDeleteIn(dir string, args []string, in io.Reader, w io.Writer) error {
 			if strings.HasPrefix(a, "-") {
 				return unknownFlag("delete", a, deleteFlags)
 			}
-			sel, serr := cliarg.ParseSelector(a)
+			sel, serr := parseSessionSelector(a)
 			if serr != nil {
 				return idPrefixNeeded(dir, "delete needs a session id prefix", "delete needs a session id prefix (see `deja last`)")
 			}
@@ -533,9 +533,20 @@ func runDeleteIn(dir string, args []string, in io.Reader, w io.Writer) error {
 	return nil
 }
 
+type deleteJSONPayload struct {
+	SchemaVersion int               `json:"schema_version"`
+	Sessions      int               `json:"sessions"`
+	Tombstones    int               `json:"tombstones"`
+	Deferred      bool              `json:"deferred,omitempty"`
+	DryRun        bool              `json:"dry_run,omitempty"`
+	Results       []forgetJSONEntry `json:"results,omitempty"`
+}
+
 func writeDeleteJSON(w io.Writer, dry, deferRebuild bool, targets []deleteTarget, notFound []forgetJSONEntry) error {
 	status := "erased"
-	if deferRebuild {
+	if dry {
+		status = "dry_run"
+	} else if deferRebuild {
 		status = "tombstoned"
 	}
 	entries := make([]forgetJSONEntry, 0, len(targets)+len(notFound))
@@ -543,12 +554,17 @@ func writeDeleteJSON(w io.Writer, dry, deferRebuild bool, targets []deleteTarget
 		entries = append(entries, forgetJSONEntry{ID: t.sel, Key: t.s.Key(), Status: status})
 	}
 	entries = append(entries, notFound...)
-	payload := forgetJSONPayload{
-		Sessions:   len(targets),
-		Tombstones: len(targets),
-		Deferred:   deferRebuild,
-		DryRun:     dry,
-		Results:    entries,
+	tombstones := len(targets)
+	if dry {
+		tombstones = 0
+	}
+	payload := deleteJSONPayload{
+		SchemaVersion: jsonout.Version,
+		Sessions:      len(targets),
+		Tombstones:    tombstones,
+		Deferred:      deferRebuild && !dry && len(targets) > 0,
+		DryRun:        dry,
+		Results:       entries,
 	}
 	enc := json.NewEncoder(w)
 	enc.SetIndent("", "  ")
@@ -559,7 +575,7 @@ func sessionIDStartsWith(s model.Session, p string) bool {
 	if idStartsWith(s.ID, p) {
 		return true
 	}
-	if h, id, ok := strings.Cut(p, ":"); ok && strings.EqualFold(s.Harness, h) {
+	if h, id, ok := strings.Cut(p, ":"); ok && id != "" && strings.EqualFold(s.Harness, h) {
 		return idStartsWith(s.ID, id)
 	}
 	return false

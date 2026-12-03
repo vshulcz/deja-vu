@@ -129,7 +129,7 @@ func PromotedNoteMetas(dir string, allow func(project string) bool) []SessionMet
 	if dir == "" {
 		dir = DefaultDir()
 	}
-	m, err := readManifestCached(dir)
+	m, err := readVisibleManifest(dir)
 	if err != nil {
 		return nil
 	}
@@ -162,7 +162,7 @@ func FrictionSessions(dir string, sig uint64, allow func(project string) bool) i
 	if dir == "" {
 		dir = DefaultDir()
 	}
-	m, err := readManifestCached(dir)
+	m, err := readVisibleManifest(dir)
 	if err != nil {
 		return 0
 	}
@@ -238,7 +238,7 @@ func topFriction(dir string, n int, allow func(project string) bool, settled pol
 	if dir == "" {
 		dir = DefaultDir()
 	}
-	m, err := readManifestCached(dir)
+	m, err := readVisibleManifest(dir)
 	if err != nil {
 		return nil
 	}

@@ -111,11 +111,10 @@ func searchDetailedRead(dir string, o query.Options) (SearchResult, error) {
 	if ok {
 		defer unlock()
 	}
-	m, err := readManifestCached(dir)
+	m, err := readVisibleManifest(dir)
 	if err != nil {
 		return SearchResult{}, fmt.Errorf("manifest: %w", err)
 	}
-	m = withoutTombstonedSessions(dir, m)
 	if !recordsReadable(dir, m) {
 		return SearchResult{}, fmt.Errorf("%w: records.bin size does not match the manifest (crash-truncated or uncommitted tail)", errCorruptIndex)
 	}
@@ -737,7 +736,7 @@ func TopIDF(dir string) float64 {
 	if dir == "" {
 		dir = DefaultDir()
 	}
-	m, err := readManifestCached(dir)
+	m, err := readVisibleManifest(dir)
 	if err != nil {
 		return math.Inf(1)
 	}

@@ -306,9 +306,9 @@ func ReadFixes(dir string) []FixPair {
 	snap := snapshots.getOrCreateLocked(norm)
 	if snap.fixesOK && sameGeneration(snap.fixesFI, fi) {
 		snapshots.touchLocked(norm)
-		cached := slices.Clone(snap.fixesPairs)
+		cached := snap.fixesPairs
 		snapshots.mu.Unlock()
-		return cached
+		return filterTombstonedFixes(dir, cached)
 	}
 	wantEpoch := snap.epoch
 	snapshots.mu.Unlock()
@@ -317,7 +317,45 @@ func ReadFixes(dir string) []FixPair {
 		return nil
 	}
 	storeFixesAtEpoch(dir, wantEpoch, fi, out)
-	return slices.Clone(out)
+	return filterTombstonedFixes(dir, out)
+}
+
+func filterTombstonedFixes(dir string, fixes []FixPair) []FixPair {
+	if len(fixes) == 0 || !hasTombstones(dir) {
+		return slices.Clone(fixes)
+	}
+	dead := readTombstonesAt(dir)
+	if len(dead) == 0 {
+		return slices.Clone(fixes)
+	}
+	raw, rawErr := readManifestCached(dir)
+	var out []FixPair
+	for i, p := range fixes {
+		drop := false
+		if p.Key != "" {
+			if dead[p.Key] {
+				drop = true
+			} else if rawErr == nil {
+				if meta, ok := raw.Sessions[p.Key]; ok && isTombstonedMeta(meta, dead) {
+					drop = true
+				}
+			}
+		}
+		if drop {
+			if out == nil {
+				out = make([]FixPair, i, len(fixes)-1)
+				copy(out, fixes[:i])
+			}
+			continue
+		}
+		if out != nil {
+			out = append(out, p)
+		}
+	}
+	if out == nil {
+		return slices.Clone(fixes)
+	}
+	return out
 }
 
 // fixSignaturesFor is the set of error signatures the text asks about.
@@ -370,7 +408,7 @@ func fixIgnoreGate(dir string) func(FixPair) bool {
 			if dir == "" {
 				dir = DefaultDir()
 			}
-			m, _ = readManifestCached(dir)
+			m, _ = readVisibleManifest(dir)
 			pol = policy.Load()
 			excluded = excludedHarnesses()
 			loaded = true

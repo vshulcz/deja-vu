@@ -115,7 +115,7 @@ type projectRelevantMetasRead struct {
 func rankProjectRelevant(dir string, projects, terms []string, n int, skip map[string]bool) (
 	metas []SessionMeta, matched, strong, naming []int, idf map[string]float64, offsets map[uint32][]int64, err error,
 ) {
-	m, err := readManifestCached(dir)
+	m, err := readVisibleManifest(dir)
 	if err != nil {
 		return nil, nil, nil, nil, nil, nil, err
 	}
@@ -419,7 +419,7 @@ func ProjectsMatchingTerms(dir string, terms []string) []string {
 	if dir == "" {
 		dir = DefaultDir()
 	}
-	m, err := readManifestCached(dir)
+	m, err := readVisibleManifest(dir)
 	if err != nil {
 		return nil
 	}

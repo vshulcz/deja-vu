@@ -96,7 +96,7 @@ func ScanRecap(dir string, since time.Duration, perSession int) (Recap, error) {
 	if perSession <= 0 {
 		perSession = 3
 	}
-	m, err := readManifestCached(dir)
+	m, err := readVisibleManifest(dir)
 	if err != nil {
 		return Recap{}, err
 	}
