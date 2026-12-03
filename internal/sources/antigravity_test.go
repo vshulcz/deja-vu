@@ -1369,3 +1369,357 @@ func TestParseAntigravityFallsBackWhenFullLogMissing(t *testing.T) {
 		t.Errorf("fallback text = %q, want head and tail prompt", ss[0].Messages[0].Text)
 	}
 }
+
+func TestParseAntigravityHydratesParentProjectToolCalls(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("DEJA_ANTIGRAVITY_ROOT", root)
+	parentID := "11111111-1111-1111-1111-111111111111"
+	childID := "22222222-2222-2222-2222-222222222222"
+
+	parentLogs := filepath.Join(root, "brain", parentID, ".system_generated", "logs")
+	subMetaDir := filepath.Join(root, "brain", parentID, ".system_generated", "subagents")
+	cacheDir := filepath.Join(root, "cache")
+	childLogs := filepath.Join(root, "brain", childID, ".system_generated", "logs")
+	for _, dir := range []string{parentLogs, subMetaDir, cacheDir, childLogs} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if err := os.WriteFile(filepath.Join(cacheDir, "last_conversations.json"), []byte(`{"/Users/me":"`+parentID+`"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(subMetaDir, childID+".json"), []byte(`{"subagentDescriptor":{"typeName":"research","role":"Codebase Researcher"},"workspaceUris":["file:///Users/me"]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	parentCompact := strings.Join([]string{
+		`{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","created_at":"2026-07-08T14:18:27Z","content":"check parent"}`,
+		`{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","created_at":"2026-07-08T14:18:30Z","truncated_fields":["tool_calls"],"content":"inspecting file"}`,
+	}, "\n") + "\n"
+	parentFull := strings.Join([]string{
+		`{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","created_at":"2026-07-08T14:18:27Z","content":"check parent"}`,
+		`{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","created_at":"2026-07-08T14:18:30Z","content":"inspecting file","tool_calls":[{"name":"view_file","args":{"AbsolutePath":"/Users/me/coding/parentproj/main.go"}}]}`,
+	}, "\n") + "\n"
+	if err := os.WriteFile(filepath.Join(parentLogs, "transcript.jsonl"), []byte(parentCompact), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(parentLogs, "transcript_full.jsonl"), []byte(parentFull), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	childPath := filepath.Join(childLogs, "transcript.jsonl")
+	childBody := strings.Join([]string{
+		`{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","created_at":"2026-07-08T14:19:00Z","content":"child task"}`,
+		`{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","created_at":"2026-07-08T14:19:05Z","content":"child reply"}`,
+	}, "\n") + "\n"
+	if err := os.WriteFile(childPath, []byte(childBody), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	ss, err := ParseAntigravityFile(childPath)
+	if err != nil || len(ss) != 1 {
+		t.Fatalf("ParseAntigravityFile = %v, len=%d", err, len(ss))
+	}
+	if ss[0].Project != "coding/parentproj" {
+		t.Errorf("Project = %q, want coding/parentproj", ss[0].Project)
+	}
+}
+
+func TestParseAntigravitySurvivesMalformedAndDirectFullLog(t *testing.T) {
+	root := t.TempDir()
+	logs := filepath.Join(root, "brain", "sess-malformed", ".system_generated", "logs")
+	if err := os.MkdirAll(logs, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	transcript := filepath.Join(logs, "transcript.jsonl")
+	fullPath := filepath.Join(logs, "transcript_full.jsonl")
+
+	compact := strings.Join([]string{
+		`{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","created_at":"2026-07-08T14:18:27Z","content":"hello"}`,
+		`{"step_index":1,"source":"USER_EXPLICIT","type":"USER_INPUT","created_at":"2026-07-08T14:18:35Z","truncated_fields":["content"],"content":"short"}`,
+		`{"step_index":3,"source":"USER_EXPLICIT","type":"USER_INPUT","created_at":"2026-07-08T14:18:40Z","truncated_fields":["content"],"content":"fallback-missing-in-full"}`,
+		`{"step_index":4,"source":"USER_EXPLICIT","type":"USER_INPUT","created_at":"2026-07-08T14:18:45Z","truncated_fields":["content"],"content":"after-missing"}`,
+	}, "\n") + "\n"
+	full := strings.Join([]string{
+		`{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","content":"\"step_index\":999","meta":{"step_index":999},"created_at":"2026-07-08T14:18:27Z"}`,
+		`{corrupt json line`,
+		`{"source":"USER_EXPLICIT","type":"USER_INPUT","content":"no step index"}`,
+		`{"step_index":1,"source":"USER_EXPLICIT","content":"missing type"}`,
+		`{"step_index":1,"source":"USER_EXPLICIT","type":"USER_INPUT","content":"full literal {\"step_index\":999} step one"}`,
+		`{"step_index":4,"source":"USER_EXPLICIT","type":"USER_INPUT","content":"hydrated step four"}`,
+	}, "\n") + "\n"
+	if err := os.WriteFile(transcript, []byte(compact), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(fullPath, []byte(full), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	ss, err := ParseAntigravityFile(transcript)
+	if err != nil || len(ss) != 1 || len(ss[0].Messages) != 4 {
+		t.Fatalf("ParseAntigravityFile = %v, msgs=%d", err, len(ss[0].Messages))
+	}
+	if !strings.Contains(ss[0].Messages[1].Text, "step one") {
+		t.Errorf("msg[1] = %q, want hydrated step 1", ss[0].Messages[1].Text)
+	}
+	if ss[0].Messages[2].Text != "fallback-missing-in-full" {
+		t.Errorf("msg[2] = %q, want fallback-missing-in-full", ss[0].Messages[2].Text)
+	}
+	if ss[0].Messages[3].Text != "hydrated step four" {
+		t.Errorf("msg[3] = %q, want hydrated step four", ss[0].Messages[3].Text)
+	}
+
+	// Parsing transcript_full.jsonl directly skips hydrating from itself.
+	direct := strings.Join([]string{
+		`{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","created_at":"2026-07-08T14:18:27Z","truncated_fields":["content"],"content":"direct full body"}`,
+	}, "\n") + "\n"
+	if err = os.WriteFile(fullPath, []byte(direct), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	dss, err := ParseAntigravityFile(fullPath)
+	if err != nil || len(dss) != 1 || dss[0].Messages[0].Text != "direct full body" {
+		t.Fatalf("ParseAntigravityFile(transcript_full) = %v, %+v", err, dss)
+	}
+}
+
+func TestParseAntigravityFromOffsetHydratesLargeFullLog(t *testing.T) {
+	t.Setenv("DEJA_INDEX_WRITES", "1")
+	root := t.TempDir()
+	logs := filepath.Join(root, "brain", "sess-seek", ".system_generated", "logs")
+	if err := os.MkdirAll(logs, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	transcript := filepath.Join(logs, "transcript.jsonl")
+	fullPath := filepath.Join(logs, "transcript_full.jsonl")
+
+	const totalSteps = 160
+	pad := strings.Repeat("x", 10*1024) // ~1.6 MiB total > seek threshold
+	var compactBuf, fullBuf strings.Builder
+	var offset int64
+	for i := range totalSteps {
+		switch i {
+		case totalSteps - 2:
+			offset = int64(compactBuf.Len())
+			cLine := `{"step_index":` + strconv.Itoa(i) + `,"source":"MODEL","type":"PLANNER_RESPONSE","created_at":"2026-07-08T14:20:00Z","truncated_fields":["tool_calls"],"content":"writing file","tool_calls":[{"name":"write_to_file","args":{"TargetFile":"/work/app/calc.go"}}]}` + "\n"
+			code := "package calc\n\nfunc Answer() int { return 42 }\n"
+			fullCall, err := json.Marshal(map[string]any{
+				"name": "write_to_file",
+				"args": map[string]string{
+					"TargetFile":  "/work/app/calc.go",
+					"CodeContent": code,
+				},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			fLine := `{"step_index":` + strconv.Itoa(i) + `,"source":"MODEL","type":"PLANNER_RESPONSE","created_at":"2026-07-08T14:20:00Z","content":"writing file","tool_calls":[` + string(fullCall) + `]}` + "\n"
+			compactBuf.WriteString(cLine)
+			fullBuf.WriteString(fLine)
+		case totalSteps - 1:
+			line := `{"step_index":` + strconv.Itoa(i) + `,"source":"MODEL","type":"CODE_ACTION","status":"DONE","created_at":"2026-07-08T14:20:01Z","content":"Created file file:///work/app/calc.go with content"}` + "\n"
+			compactBuf.WriteString(line)
+			fullBuf.WriteString(line)
+		default:
+			cLine := `{"step_index":` + strconv.Itoa(i) + `,"source":"USER_EXPLICIT","type":"USER_INPUT","created_at":"2026-07-08T14:18:00Z","content":"msg ` + strconv.Itoa(i) + `"}` + "\n"
+			fLine := `{"step_index":` + strconv.Itoa(i) + `,"source":"USER_EXPLICIT","type":"USER_INPUT","created_at":"2026-07-08T14:18:00Z","content":"` + pad + `"}` + "\n"
+			compactBuf.WriteString(cLine)
+			fullBuf.WriteString(fLine)
+		}
+	}
+	if err := os.WriteFile(transcript, []byte(compactBuf.String()), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(fullPath, []byte(fullBuf.String()), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	tailStart := offset + int64(strings.Index(compactBuf.String()[offset:], "\n")+1)
+	tailSS, err := ParseAntigravityFileFromOffset(transcript, tailStart)
+	if err != nil || len(tailSS) != 1 {
+		t.Fatalf("ParseAntigravityFileFromOffset = %v, len=%d", err, len(tailSS))
+	}
+	var wrote []string
+	for _, m := range tailSS[0].Messages {
+		if m.Role == RoleWrote {
+			wrote = append(wrote, m.Text)
+		}
+	}
+	wantWrote := WroteRecord("/work/app/calc.go", "package calc\n\nfunc Answer() int { return 42 }\n")
+	if !slices.Contains(wrote, wantWrote) {
+		t.Errorf("RoleWrote = %v, want %q from step %d", wrote, wantWrote, totalSteps-2)
+	}
+}
+
+func TestParseAntigravityGenericContentRespectsIndexToolOutput(t *testing.T) {
+	root := t.TempDir()
+	logs := filepath.Join(root, "brain", "sess-gen", ".system_generated", "logs")
+	if err := os.MkdirAll(logs, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	transcript := filepath.Join(logs, "transcript.jsonl")
+	fullPath := filepath.Join(logs, "transcript_full.jsonl")
+	compact := strings.Join([]string{
+		`{"step_index":0,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-07-08T14:18:27Z","truncated_fields":["thinking"],"content":"thought reply"}`,
+		`{"step_index":1,"source":"MODEL","type":"GENERIC","status":"DONE","created_at":"2026-07-08T14:18:28Z","truncated_fields":["content"],"content":"Task Description: inspect\nOutput:\n<truncated 100 bytes>"}`,
+	}, "\n") + "\n"
+	full := strings.Join([]string{
+		`{"step_index":0,"source":"MODEL","type":"PLANNER_RESPONSE","thinking":"long internal reasoning","content":"thought reply"}`,
+		`{"step_index":1,"source":"MODEL","type":"GENERIC","status":"DONE","content":"Task Description: inspect\nOutput:\nhydrated tool payload\n"}`,
+	}, "\n") + "\n"
+	if err := os.WriteFile(transcript, []byte(compact), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(fullPath, []byte(full), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Setenv("DEJA_INDEX_TOOL_OUTPUT", "0")
+	t.Setenv("DEJA_INDEX_PATHS", "0")
+	ssDisabled, err := ParseAntigravityFile(transcript)
+	if err != nil || len(ssDisabled) != 1 || len(ssDisabled[0].Messages) != 1 {
+		t.Fatalf("ParseAntigravityFile disabled = %v, %+v", err, ssDisabled)
+	}
+
+	t.Setenv("DEJA_INDEX_TOOL_OUTPUT", "1")
+	ssToolOut, err := ParseAntigravityFile(transcript)
+	if err != nil || len(ssToolOut) != 1 {
+		t.Fatalf("ParseAntigravityFile tool output = %v, %+v", err, ssToolOut)
+	}
+	if !slices.ContainsFunc(ssToolOut[0].Messages, func(m model.Message) bool {
+		return m.Role == RoleToolOutput && strings.Contains(m.Text, "hydrated tool payload")
+	}) {
+		t.Errorf("messages = %+v, want RoleToolOutput with hydrated tool payload", ssToolOut[0].Messages)
+	}
+}
+
+func TestAntigravityFullLogSeekRewindLongAndSkip(t *testing.T) {
+	root := t.TempDir()
+	logs := filepath.Join(root, "brain", "sess-internal", ".system_generated", "logs")
+	if err := os.MkdirAll(logs, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	transcript := filepath.Join(logs, "transcript.jsonl")
+	fullPath := filepath.Join(logs, "transcript_full.jsonl")
+
+	// Skip opening transcript_full.jsonl completely when fields are irrelevant or invalid.
+	if err := os.WriteFile(fullPath, []byte(`{"step_index":0,"type":"PLANNER_RESPONSE","content":"should-not-open"}`+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("DEJA_INDEX_TOOL_OUTPUT", "0")
+	t.Setenv("DEJA_INDEX_PATHS", "0")
+	skipLog := newAntigravityFullLog(transcript)
+	defer skipLog.Close()
+	for _, rec := range []map[string]any{
+		nil,
+		{"type": "USER_INPUT", "truncated_fields": []any{"content"}},
+		{"step_index": float64(0), "type": "", "truncated_fields": []any{"content"}},
+		{"step_index": float64(0), "type": "PLANNER_RESPONSE"},
+		{"step_index": float64(0), "type": "PLANNER_RESPONSE", "truncated_fields": []any{"thinking", ""}},
+		{"step_index": float64(1), "source": "MODEL", "type": "GENERIC", "status": "DONE", "truncated_fields": []any{"content"}},
+	} {
+		skipLog.hydrate(rec)
+	}
+	if skipLog.opened || skipLog.bytesRead != 0 {
+		t.Fatalf("expected lazy skip without opening full log, got opened=%v bytesRead=%d", skipLog.opened, skipLog.bytesRead)
+	}
+
+	// Build >= 1.5 MiB full log including > 1 MiB long line, spaced step_index, and BOM.
+	var largeBuf strings.Builder
+	bigPad := strings.Repeat("a", 1100*1024) // > 1 MiB bufio line buffer
+	largeBuf.WriteString("\ufeff" + `{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","content":"first-body"}` + "\n")
+	for i := 1; i < 60; i++ {
+		if i == 25 {
+			largeBuf.WriteString(`{"step_index": 25 , "source":"USER_EXPLICIT","type":"USER_INPUT","content":"` + bigPad + `"}` + "\n")
+			continue
+		}
+		largeBuf.WriteString(`{"step_index":` + strconv.Itoa(i) + `,"source":"USER_EXPLICIT","type":"USER_INPUT","content":"` + strings.Repeat("b", 12*1024) + `"}` + "\n")
+	}
+	largeBuf.WriteString(`{"step_index":60,"source":"USER_EXPLICIT","type":"USER_INPUT","content":"sixty-body"}` + "\n")
+	if err := os.WriteFile(fullPath, []byte(largeBuf.String()), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	fullSize := int64(largeBuf.Len())
+
+	seekLog := newAntigravityFullLog(transcript)
+	defer seekLog.Close()
+
+	step60 := map[string]any{
+		"step_index":       float64(60),
+		"source":           "USER_EXPLICIT",
+		"type":             "USER_INPUT",
+		"truncated_fields": []any{"content"},
+		"content":          "compact",
+	}
+	seekLog.hydrate(step60)
+	if step60["content"] != "sixty-body" {
+		t.Fatalf("step60 content = %q, want sixty-body", step60["content"])
+	}
+	if seekLog.seeks == 0 || seekLog.bytesRead >= fullSize/2 {
+		t.Fatalf("expected binary seek read << file size (%d), got seeks=%d bytesRead=%d", fullSize, seekLog.seeks, seekLog.bytesRead)
+	}
+
+	// Rewind to long > 1 MiB step 25 and then step 0 (hits res.long and rewind).
+	step25 := map[string]any{
+		"step_index":       float64(25),
+		"source":           "USER_EXPLICIT",
+		"type":             "USER_INPUT",
+		"truncated_fields": []any{"content"},
+		"content":          "compact",
+	}
+	seekLog.hydrate(step25)
+	if got := str(step25["content"]); len(got) < 1<<20 || !strings.HasPrefix(got, "aaaa") {
+		t.Fatalf("step25 hydrated len = %d, want >= 1 MiB (prefix aaaa)", len(got))
+	}
+	step0 := map[string]any{
+		"step_index":       float64(0),
+		"source":           "USER_EXPLICIT",
+		"type":             "USER_INPUT",
+		"truncated_fields": []any{"content"},
+		"content":          "compact",
+	}
+	seekLog.hydrate(step0)
+	if step0["content"] != "first-body" {
+		t.Fatalf("step0 content = %q, want first-body", step0["content"])
+	}
+
+	// Non-monotonic transcript_full.jsonl [step 3, step 1] falls back cleanly on step 1
+	// and still hydrates step 3.
+	if err := os.WriteFile(fullPath, []byte(strings.Join([]string{
+		`{"step_index":3,"source":"USER_EXPLICIT","type":"USER_INPUT","content":"third-body"}`,
+		`{"step_index":1,"source":"USER_EXPLICIT","type":"USER_INPUT","content":"first-body"}`,
+	}, "\n")), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(transcript, []byte(strings.Join([]string{
+		`{"step_index":1,"source":"USER_EXPLICIT","type":"USER_INPUT","created_at":"2026-07-08T14:18:27Z","truncated_fields":["content"],"content":"fallback-one"}`,
+		`{"step_index":3,"source":"USER_EXPLICIT","type":"USER_INPUT","created_at":"2026-07-08T14:18:30Z","truncated_fields":["content"],"content":"compact-three"}`,
+	}, "\n")+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	nss, err := ParseAntigravityFile(transcript)
+	if err != nil || len(nss) != 1 || len(nss[0].Messages) != 2 {
+		t.Fatalf("non-monotonic ParseAntigravityFile = %v, %+v", err, nss)
+	}
+	if nss[0].Messages[0].Text != "fallback-one" || nss[0].Messages[1].Text != "third-body" {
+		t.Errorf("non-monotonic msgs = %+v, want [fallback-one, third-body]", nss[0].Messages)
+	}
+
+	// Scanner edge cases: unclosed string, nested array/object, invalid key spacing.
+	for _, tc := range []struct {
+		raw  string
+		want int64
+		ok   bool
+	}{
+		{raw: `[]`, ok: false},
+		{raw: `{"arr":[1,2],"nest":{"step_index":8},"step_index" : 12}`, want: 12, ok: true},
+		{raw: `{"unclosed":"abc`, ok: false},
+		{raw: `{"step_index":"not-int"}`, ok: false},
+		{raw: `{"step_index"}`, ok: false},
+	} {
+		got, ok := antigravityLineStepIndex([]byte(tc.raw))
+		if ok != tc.ok || got != tc.want {
+			t.Errorf("antigravityLineStepIndex(%q) = (%d, %v), want (%d, %v)", tc.raw, got, ok, tc.want, tc.ok)
+		}
+	}
+}
