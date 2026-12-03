@@ -380,7 +380,7 @@ var kimiHooks = []struct {
 	{"PreCompact", "", []string{"hook-precompact", "--harness", "kimi"}},
 	{"SessionEnd", "", []string{"hook-session-end"}},
 	{"Stop", "", []string{"hook-session-end"}},
-	{"PreToolUse", "^mcp__deja__", []string{"hook-mcp-call"}},
+	{"PreToolUse", "^mcp__(plugin-deja_deja|deja)__", []string{"hook-mcp-call"}},
 	{"PostToolUse", "^(Edit|Write|Bash)$", []string{"hook-tool-after", "--kimi"}},
 	{"PostToolUseFailure", "Bash", []string{"hook-tool-after", "--kimi"}},
 	{"PreToolUse", "^(Edit|Write)$", []string{"hook-tool", "--defer"}},
@@ -430,13 +430,14 @@ func removeUnmarkedKimiDejaHooks(s, exe string) string {
 }
 
 // kimiLegacyHooks are lines an older kimi-auto wrote: PreCompact ran
-// without --harness before #4793, and PostToolUse/PostToolUseFailure passed
-// --defer before #6198.
+// without --harness before #4793, PostToolUse/PostToolUseFailure passed
+// --defer before #6198, and PreToolUse matched only ^mcp__deja__ before #6270.
 var kimiLegacyHooks = []struct {
 	event, matcher string
 	args           []string
 }{
 	{"PreCompact", "", []string{"hook-precompact"}},
+	{"PreToolUse", "^mcp__deja__", []string{"hook-mcp-call"}},
 	{"PostToolUse", "Bash", []string{"hook-tool-after", "--defer"}},
 	{"PostToolUseFailure", "Bash", []string{"hook-tool-after", "--defer"}},
 }

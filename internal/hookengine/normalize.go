@@ -572,7 +572,13 @@ func FirstNonScratchSliceFromAny(v any) string {
 func IsDejaMCPToolCall(name string) bool {
 	return strings.HasPrefix(name, "mcp__deja__") ||
 		strings.HasPrefix(name, "mcp_deja_") ||
-		strings.HasPrefix(name, "deja__")
+		strings.HasPrefix(name, "deja__") ||
+		strings.HasPrefix(name, "mcp__plugin-deja_deja__") ||
+		strings.HasPrefix(name, "mcp__plugin_deja-vu_deja__") ||
+		strings.HasPrefix(name, "mcp__plugin_deja_deja__") ||
+		strings.HasPrefix(name, "mcp_plugin-deja_deja_") ||
+		strings.HasPrefix(name, "mcp_plugin_deja-vu_deja_") ||
+		strings.HasPrefix(name, "mcp_plugin_deja_deja_")
 }
 
 // IsExternalMCPToolWithSuffix reports whether name is a non-deja MCP tool whose

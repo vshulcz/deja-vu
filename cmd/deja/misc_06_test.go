@@ -3917,7 +3917,7 @@ func TestKimiStopClearsTheStampAndMCPCallRestampsIt(t *testing.T) {
 	}
 	for _, want := range [][2]string{
 		{"event = \"Stop\"\ncommand = ", " hook-session-end\"\n"},
-		{"event = \"PreToolUse\"\nmatcher = \"^mcp__deja__\"\ncommand = ", " hook-mcp-call\"\n"},
+		{"event = \"PreToolUse\"\nmatcher = \"^mcp__(plugin-deja_deja|deja)__\"\ncommand = ", " hook-mcp-call\"\n"},
 	} {
 		found := false
 		for table := range strings.SplitSeq(string(b), "[[hooks]]") {
@@ -3938,6 +3938,11 @@ func TestKimiStopClearsTheStampAndMCPCallRestampsIt(t *testing.T) {
 	runHookMCPCall(dir, strings.NewReader(`{"hook_event_name":"PreToolUse","session_id":"`+sid+`","cwd":"/w/kite-app","tool_name":"mcp__deja__deja","tool_input":{"query":"HERON-B1"}}`), nil)
 	if !liveSessionIDs(dir)[sid] {
 		t.Errorf("deja's MCP call did not stamp the asking session: %v", readLiveSessions(dir))
+	}
+	runHookSessionEnd(dir, strings.NewReader(`{"hook_event_name":"Stop","session_id":"`+sid+`","cwd":"/w/kite-app","client_type":"kimi_code_cli","stop_hook_active":false}`))
+	runHookMCPCall(dir, strings.NewReader(`{"hook_event_name":"PreToolUse","session_id":"`+sid+`","cwd":"/w/kite-app","tool_name":"mcp__plugin-deja_deja__deja","tool_input":{"query":"HERON-B1"}}`), nil)
+	if !liveSessionIDs(dir)[sid] {
+		t.Errorf("plugin-namespaced deja MCP call did not stamp the asking session: %v", readLiveSessions(dir))
 	}
 }
 

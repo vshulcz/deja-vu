@@ -65,7 +65,7 @@
     },
     {
       "event": "PreToolUse",
-      "matcher": "^mcp__deja__",
+      "matcher": "^mcp__(plugin-deja_deja|deja)__",
       "command": "node ./hooks/recall.mjs hook-mcp-call",
       "timeout": 30
     },

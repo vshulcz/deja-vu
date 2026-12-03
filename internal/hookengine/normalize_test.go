@@ -334,10 +334,10 @@ func TestHelpersProjectPathMapStringAndToolPredicates(t *testing.T) {
 		t.Fatalf("StripReadPathSelectors empty = %q", got)
 	}
 
-	if !IsDejaMCPToolCall("mcp__deja__recall") || IsDejaMCPToolCall("mcp_fs_read") {
+	if !IsDejaMCPToolCall("mcp__deja__recall") || !IsDejaMCPToolCall("mcp__plugin-deja_deja__deja") || !IsDejaMCPToolCall("mcp__plugin_deja-vu_deja__deja") || IsDejaMCPToolCall("mcp_fs_read") || IsDejaMCPToolCall("mcp__plugin-other_fs__read") {
 		t.Fatalf("IsDejaMCPToolCall mismatch")
 	}
-	if !IsExternalMCPCommandTool("mcp_fs_cmd") || IsExternalMCPCommandTool("mcp__deja__cmd") || IsExternalMCPCommandTool("Bash") {
+	if !IsExternalMCPCommandTool("mcp_fs_cmd") || IsExternalMCPCommandTool("mcp__deja__cmd") || IsExternalMCPCommandTool("mcp__plugin-deja_deja__cmd") || IsExternalMCPCommandTool("Bash") {
 		t.Fatalf("IsExternalMCPCommandTool mismatch")
 	}
 	if !IsExternalMCPEditTool("mcp_fs_edit") || IsExternalMCPEditTool("mcp_fs_read") {
