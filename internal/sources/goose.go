@@ -795,8 +795,7 @@ func parseGooseDBWhere(db, where string) ([]model.Session, error) {
 	for dec.More() {
 		var r map[string]any
 		if err := sqliteDecodeRow(dec, &r); err != nil {
-			_ = cmd.Wait()
-			return nil, fmt.Errorf("bad sqlite json: %w", err)
+			return nil, sqliteRowError(cmd, err)
 		}
 		rows++
 		id, _ := r["id"].(string)
@@ -853,8 +852,7 @@ func parseGooseDBWhere(db, where string) ([]model.Session, error) {
 		appendGooseParts(s, role, t, parts, exits[id])
 	}
 	if _, err := dec.Token(); err != nil && err != io.EOF {
-		_ = cmd.Wait()
-		return nil, err
+		return nil, sqliteRowError(cmd, err)
 	}
 	if err := cmd.Wait(); err != nil {
 		if rows == 0 {

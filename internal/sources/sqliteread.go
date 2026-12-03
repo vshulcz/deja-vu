@@ -36,17 +36,30 @@ const sqliteProgressArg = ".progress 1000"
 // exec.Cmd it wraps: set Stderr, then Output, or sqliteRows and Wait.
 type sqliteRead struct {
 	*exec.Cmd
-	db      string
-	budget  time.Duration
-	last    atomic.Int64 // unix nanos of the last byte
-	marked  atomic.Int64 // unix nanos of the last mark on the outer watch
-	stalled atomic.Bool
-	killed  chan struct{}
-	started atomic.Bool
-	waited  atomic.Bool
-	quit    chan struct{}
-	once    sync.Once
-	pipe    io.ReadCloser
+	db          string
+	budget      time.Duration
+	last        atomic.Int64 // unix nanos of the last byte
+	marked      atomic.Int64 // unix nanos of the last mark on the outer watch
+	stalled     atomic.Bool
+	killed      chan struct{}
+	started     atomic.Bool
+	waited      atomic.Bool
+	quit        chan struct{}
+	once        sync.Once
+	pipeOnce    sync.Once
+	pipe        io.ReadCloser
+	stderr      *cappedBuffer
+	stderrOwned bool
+	waitOnce    sync.Once
+	waitDone    chan error
+}
+
+func sqliteSetupArgs(withProgress bool) []string {
+	setup := []string{".timeout 5000", ".mode list", ".headers off", ".stats off", ".timer off"}
+	if withProgress {
+		setup = append(setup, sqliteProgressArg)
+	}
+	return setup
 }
 
 // sqliteReadCmd builds a read against a SQLite store under the store read
@@ -56,10 +69,7 @@ type sqliteRead struct {
 // names it, rather than the run sitting on it forever.
 func sqliteReadCmd(db string, tail ...string) (*sqliteRead, func()) {
 	budget := storeReadBudget()
-	setup := []string{".timeout 5000"}
-	if budget > 0 && sqlite3Progress() {
-		setup = append(setup, sqliteProgressArg)
-	}
+	setup := sqliteSetupArgs(budget > 0 && sqlite3Progress())
 	args := []string{"-readonly", sqliteTarget(db)}
 	var in io.Reader
 	if n := len(strings.Join(tail, "")); n > sqliteArgvMax {
@@ -98,6 +108,11 @@ func (r *sqliteRead) stdout() (io.Reader, error) {
 
 // Start starts the child and the watch on it.
 func (r *sqliteRead) Start() error {
+	if r.Stderr == nil {
+		r.stderr = &cappedBuffer{max: 32 << 10}
+		r.Stderr = r.stderr
+		r.stderrOwned = true
+	}
 	if err := r.Cmd.Start(); err != nil {
 		return err
 	}
@@ -111,12 +126,6 @@ func (r *sqliteRead) Start() error {
 
 // Output is exec.Cmd's Output through the filter and the watch.
 func (r *sqliteRead) Output() ([]byte, error) {
-	// Capped as exec.Cmd.Output caps it: the head of an error is what is read.
-	stderr := &cappedBuffer{max: 32 << 10}
-	captured := r.Stderr == nil
-	if captured {
-		r.Stderr = stderr
-	}
 	out, err := r.stdout()
 	if err != nil {
 		return nil, err
@@ -126,11 +135,6 @@ func (r *sqliteRead) Output() ([]byte, error) {
 	}
 	b, rerr := io.ReadAll(out)
 	if werr := r.Wait(); werr != nil {
-		var ee *exec.ExitError
-		if captured && errors.As(werr, &ee) {
-			ee.Stderr = stderr.Bytes()
-			return b, withStderr(werr, &stderr.Buffer)
-		}
 		return b, werr
 	}
 	return b, rerr
@@ -141,16 +145,38 @@ func (r *sqliteRead) Output() ([]byte, error) {
 // answers, and the run must not wait on it.
 var sqliteReapWait = 5 * time.Second
 
+// sqliteAbortGrace is how long abortWait waits for an already-exiting child to
+// finish and flush stderr before closing its pipe and killing it.
+var sqliteAbortGrace = 150 * time.Millisecond
+
+func (r *sqliteRead) closePipe() {
+	r.pipeOnce.Do(func() {
+		if r.pipe != nil {
+			_ = r.pipe.Close()
+		}
+	})
+}
+
+func (r *sqliteRead) startWait() <-chan error {
+	r.waitOnce.Do(func() {
+		r.waitDone = make(chan error, 1)
+		go func() { r.waitDone <- r.Cmd.Wait() }()
+	})
+	return r.waitDone
+}
+
 // Wait waits for the child; one given up reports why.
 func (r *sqliteRead) Wait() error {
-	done := make(chan error, 1)
-	go func() { done <- r.Cmd.Wait() }()
+	done := r.startWait()
 	var err error
+	reaped := false
 	select {
 	case err = <-done:
+		reaped = true
 	case <-r.killed:
 		select {
 		case err = <-done:
+			reaped = true
 		case <-time.After(sqliteReapWait):
 		}
 	}
@@ -159,13 +185,68 @@ func (r *sqliteRead) Wait() error {
 	if r.stalled.Load() {
 		return r.stallError()
 	}
+	if reaped && err != nil && r.stderr != nil && r.stderrOwned {
+		var ee *exec.ExitError
+		if errors.As(err, &ee) {
+			ee.Stderr = r.stderr.Bytes()
+			return withStderr(err, &r.stderr.Buffer)
+		}
+	}
 	return err
+}
+
+// abortWait stops reading stdout mid-stream, gives an already-exiting child a
+// short window to exit and flush stderr, and closes + kills a live writer so
+// callers never deadlock on a full pipe.
+func (r *sqliteRead) abortWait() (error, bool) {
+	done := r.startWait()
+	var err error
+	reaped := false
+	killedLive := false
+	select {
+	case err = <-done:
+		reaped = true
+	case <-r.killed:
+		select {
+		case err = <-done:
+			reaped = true
+		case <-time.After(sqliteReapWait):
+		}
+	case <-time.After(sqliteAbortGrace):
+		killedLive = true
+		r.closePipe()
+		if r.Process != nil {
+			_ = r.Process.Kill()
+		}
+		select {
+		case err = <-done:
+			reaped = true
+		case <-time.After(sqliteReapWait):
+		}
+	}
+	r.waited.Store(true)
+	r.once.Do(func() { close(r.quit) })
+	if r.stalled.Load() {
+		return r.stallError(), false
+	}
+	if killedLive {
+		return nil, true
+	}
+	if reaped && err != nil && r.stderr != nil && r.stderrOwned {
+		var ee *exec.ExitError
+		if errors.As(err, &ee) {
+			ee.Stderr = r.stderr.Bytes()
+			return withStderr(err, &r.stderr.Buffer), false
+		}
+	}
+	return err, false
 }
 
 func (r *sqliteRead) release() {
 	r.once.Do(func() { close(r.quit) })
 	if r.started.Load() && !r.waited.Load() && r.Process != nil {
 		_ = r.Process.Kill()
+		r.closePipe()
 	}
 }
 
@@ -213,9 +294,7 @@ func (r *sqliteRead) watch() {
 			close(r.killed)
 			// A child the kill does not reach can still hold the pipe open:
 			// close it so the reader returns.
-			if r.pipe != nil {
-				_ = r.pipe.Close()
-			}
+			r.closePipe()
 			return
 		}
 	}
@@ -243,13 +322,14 @@ func (f *progressFilter) Read(p []byte) (int, error) {
 		}
 		atStart := !f.midLine
 		f.midLine = errors.Is(err, bufio.ErrBufferFull)
+		eof := errors.Is(err, io.EOF)
 		if err != nil && !f.midLine {
 			if f.ended != nil {
 				err = f.ended(err)
 			}
 			f.err = err
 		}
-		if atStart && err == nil && isProgressLine(chunk) {
+		if atStart && (err == nil || eof) && isProgressLine(chunk) {
 			continue
 		}
 		f.pending = chunk
@@ -283,6 +363,10 @@ func isProgressLine(b []byte) bool {
 func schemaChanged(store string, err error) error {
 	var st *StalledReadError
 	if errors.As(err, &st) {
+		return err
+	}
+	var ee *exec.ExitError
+	if errors.As(err, &ee) && !ee.Exited() {
 		return err
 	}
 	return fmt.Errorf("%s: query failed, the store schema may have changed: %w", store, err)
