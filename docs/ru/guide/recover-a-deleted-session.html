@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="ru" class="no-js">
+<head>
+<script>document.documentElement.className=document.documentElement.className.replace("no-js","js")</script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Как восстановить сессию Claude Code — deja-vu</title>
+<meta name="description" content="Сессия Claude Code CLI пропала из --resume: 4 причины на диске (30-дневная очистка cleanupPeriodDays, перенос проекта, CLAUDE_CONFIG_DIR) и запись обратно.">
+<link rel="canonical" href="https://vshulcz.github.io/deja-vu/ru/guide/recover-a-deleted-session.html">
+<link rel="alternate" hreflang="ru" href="https://vshulcz.github.io/deja-vu/ru/guide/recover-a-deleted-session.html">
+<link rel="alternate" hreflang="en" href="https://vshulcz.github.io/deja-vu/guide/recover-a-deleted-session.html">
+<link rel="alternate" hreflang="zh-Hans" href="https://vshulcz.github.io/deja-vu/zh/guide/recover-a-deleted-session.html">
+<link rel="alternate" hreflang="x-default" href="https://vshulcz.github.io/deja-vu/guide/recover-a-deleted-session.html">
+<meta property="og:type" content="article">
+<meta property="og:locale" content="ru_RU">
+<meta property="og:title" content="Как восстановить сессию Claude Code">
+<meta property="og:description" content="Сессия Claude Code CLI пропала из --resume: 4 причины на диске (30-дневная очистка cleanupPeriodDays, перенос проекта, CLAUDE_CONFIG_DIR) и запись обратно.">
+<meta property="og:url" content="https://vshulcz.github.io/deja-vu/ru/guide/recover-a-deleted-session.html">
+<meta property="og:image" content="https://vshulcz.github.io/deja-vu/assets/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta property="og:image:alt" content="deja-vu — локальная память и поиск по истории для кодинг-агентов">
+<link rel="describedby" type="text/markdown" href="https://vshulcz.github.io/deja-vu/llms.txt">
+<meta name="twitter:title" content="Как восстановить сессию Claude Code">
+<meta name="twitter:description" content="Сессия Claude Code CLI пропала из --resume: 4 причины на диске (30-дневная очистка cleanupPeriodDays, перенос проекта, CLAUDE_CONFIG_DIR) и запись обратно.">
+<meta name="twitter:image" content="https://vshulcz.github.io/deja-vu/assets/og.png">
+<link rel="icon" type="image/svg+xml" sizes="16x16" href="../../assets/favicon.svg">
+<link rel="icon" type="image/svg+xml" sizes="any" href="../../assets/icon.svg">
+<link rel="stylesheet" href="../../assets/site.css">
+<meta name="author" content="vshulcz">
+<meta name="robots" content="index,follow,max-image-preview:large,max-snippet:-1">
+<meta name="theme-color" content="#0d0b16">
+<meta name="color-scheme" content="dark light">
+<meta property="og:site_name" content="deja-vu">
+<link rel="apple-touch-icon" href="../../assets/icon.svg">
+<link rel="sitemap" type="application/xml" href="https://vshulcz.github.io/deja-vu/sitemap.xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Как восстановить сессию Claude Code", "description": "Сессия Claude Code CLI пропала из --resume: 4 причины на диске (30-дневная очистка cleanupPeriodDays, перенос проекта, CLAUDE_CONFIG_DIR) и запись обратно.", "url": "https://vshulcz.github.io/deja-vu/ru/guide/recover-a-deleted-session.html", "inLanguage": "ru", "author": {"@type": "Person", "name": "vshulcz"}, "publisher": {"@type": "Person", "name": "vshulcz"}, "mainEntityOfPage": {"@type": "WebPage", "@id": "https://vshulcz.github.io/deja-vu/ru/guide/recover-a-deleted-session.html"}, "isPartOf": {"@type": "WebSite", "name": "deja-vu", "url": "https://vshulcz.github.io/deja-vu/"}, "datePublished": "2026-12-03", "dateModified": "2026-12-03"}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "deja-vu", "item": "https://vshulcz.github.io/deja-vu/ru/"}, {"@type": "ListItem", "position": 2, "name": "Восстановление сессии Claude Code", "item": "https://vshulcz.github.io/deja-vu/ru/guide/recover-a-deleted-session.html"}]}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "Можно ли восстановить удалённую сессию Claude Code CLI?", "acceptedAnswer": {"@type": "Answer", "text": "В самом Claude Code архива нет: удаление стирает .jsonl-файл. Но часто сессия осталась в другом каталоге после переименования проекта, в ~/.claude/transcripts или в локальном индексе deja-vu, откуда её можно записать обратно через deja resume <id> --write-back."}},{"@type": "Question", "name": "Почему исчезли старые диалоги из claude --resume?", "acceptedAnswer": {"@type": "Answer", "text": "Обычно виноват cleanupPeriodDays (по умолчанию Claude Code удаляет сессии старше 30 дней) или переименование каталога проекта, из-за чего имя подкаталога в ~/.claude/projects больше не совпадает с текущей папкой."}}]}</script>
+</head>
+<body>
+<div class="glow"></div>
+<nav><a class="brand" href="../../"><img src="../../assets/icon.svg" alt="" width="22" height="22">deja-vu</a><span class="spacer"></span><a class="lnk" href="../">Главная</a><a class="lnk" href="getting-started.html">Документация</a><a class="nav-cta" href="https://github.com/vshulcz/deja-vu"><span class="star-ic" aria-hidden="true">★</span>GitHub</a></nav>
+<div class="wrap"><div class="doc">
+<aside><a href="../">← Главная (RU)</a>
+<div class="grp">Руководство (RU)</div>
+<a href="getting-started.html">Быстрый старт</a>
+<a href="does-my-agent-remember.html">Помнит ли агент прошлые сессии?</a>
+<a href="after-compaction.html">Что теряется при компакции</a>
+<a href="where-sessions-are-stored.html">Где хранятся сессии 53 агентов</a>
+<a href="recover-a-deleted-session.html" aria-current="page">Восстановление удалённых сессий</a>
+<div class="grp">По агентам (RU)</div>
+<a href="memory-for-claude-code.html">Память для Claude Code</a>
+<a href="memory-for-codex.html">Память для Codex CLI</a>
+<a href="memory-for-cursor.html">Память для Cursor</a>
+<a href="memory-for-opencode.html">Память для OpenCode</a>
+<a href="codex-history.html">История сессий Codex CLI</a>
+<a href="session-files-on-disk.html">Как удалить сессии Claude Code</a>
+<a href="cursor-state-vscdb-too-large.html">state.vscdb в Cursor слишком большой</a>
+<a href="delete-cursor-chat-history.html">Как удалить историю чатов Cursor</a>
+<div class="grp">English</div>
+<a href="../../guide/getting-started.html">Getting started</a>
+<a href="../../guide/agents.html">Agents &amp; MCP</a>
+<a href="../../guide/harnesses.html">Harnesses</a>
+<a href="../../guide/benchmarks.html">Benchmarks</a>
+<a href="../../guide/compare.html">Compare</a>
+<div class="grp">Справка</div>
+<a href="../../view/">Демо в браузере</a>
+<a href="https://github.com/vshulcz/deja-vu/blob/main/docs/readme/README.ru.md">README на русском</a>
+<a href="../../registry/README.html">Реестр форматов</a><a class="sidecat" href="../"><img src="../../assets/icon-live.svg" width="46" height="46" alt=""><span>помнит за вас</span></a></aside>
+<article>
+
+<h1>Как восстановить удалённую сессию Claude Code CLI</h1>
+<p class="pagelede">четыре причины пропажи из <code>claude --resume</code> — и только одна из них настоящее удаление<span class="mins" data-mins></span></p>
+
+<p>Список в <code>claude --resume</code> строится по файлам на диске. Если нужный диалог пропал, стоит сначала проверить три частых случая, когда файл никуда не исчез.</p>
+
+<div class="save-first"><b>Если <a href="https://github.com/vshulcz/deja-vu">deja-vu</a> уже индексировал сессию:</b> найдите её по смыслу и запишите обратно в <code>~/.claude/projects</code> для <code>claude --resume</code>. Ещё не установлен? Запустите проверку, чтобы не терять сессии при 30-дневной очистке.<div class="save-actions"><div class="save-cmd"><span class="p">$</span><code>npx @vshulcz/deja-vu audit</code><button type="button">копировать</button></div><div class="save-cmd"><span class="p">$</span><code>deja resume &lt;id&gt; --write-back</code><button type="button">копировать</button></div><a class="save-btn" href="https://github.com/vshulcz/deja-vu">★ Звезда на GitHub</a><a class="save-demo" href="getting-started.html">Другие способы установки &rarr;</a></div></div>
+
+<h2>Четыре причины пропажи сессии</h2>
+<ol>
+<li><b>Автоудаление через 30 дней.</b> Настройка <code>cleanupPeriodDays</code> в <code>~/.claude/settings.json</code> по умолчанию удаляет старые файлы без предупреждения (<a href="session-files-on-disk.html">подробнее об очистке</a>).</li>
+<li><b>Проект перенесли или переименовали.</b> Каталог в <code>~/.claude/projects</code> кодирует абсолютный путь репозитория; после переименования старые файлы лежат под старым именем.</li>
+<li><b>Другой <code>CLAUDE_CONFIG_DIR</code>.</b> Разная переменная окружения в разных окнах терминала делит историю на две папки.</li>
+<li><b>SDK или запуск через Xcode.</b> Headless/SDK пишут в <code>~/.claude/transcripts/</code>, а Claude из Xcode — в <code>~/Library/Developer/Xcode/CodingAssistant/ClaudeAgentConfig</code>.</li>
+</ol>
+
+<h2>Как найти файл на диске</h2>
+<pre># самые свежие транскрипты во всех подпапках
+find ~/.claude -name '*.jsonl' -type f -print0 | xargs -0 ls -t | head
+
+# старые закодированные пути проектов
+ls ~/.claude/projects | grep -i &lt;repo-name&gt;</pre>
+
+<h2>Восстановление из локального индекса deja</h2>
+<p>Если исходный файл удалился, но <code>deja</code> успел его прочитать раньше, диалог полностью сохраняется в индексе (пока вы явно не выполните <code>deja forget</code>). Нажмите <code>deja</code>, перейдите во вкладку <b>Deleted</b> и нажмите <code>R</code> или выполните:</p>
+<pre>deja "суть прошлой задачи"
+deja show &lt;id&gt;
+deja resume &lt;id&gt; --write-back</pre>
+<p>Флаг <code>--write-back</code> восстанавливает <code>.jsonl</code> прямо в <code>~/.claude/projects</code>, чтобы снова работал штатный <code>claude --resume</code>.</p>
+
+<p><a href="session-files-on-disk.html">Как устроены файлы сессий Claude Code</a> · <a href="where-sessions-are-stored.html">Где хранятся сессии 53 агентов</a> · <a href="memory-for-claude-code.html">Память для Claude Code</a></p>
+<p class="star-cta">Пригодилось? <a href="https://github.com/vshulcz/deja-vu">Поставьте deja-vu звезду на GitHub</a>.</p>
+</article>
+</div>
+<footer>deja-vu распространяется под лицензией MIT и работает локально на вашей машине. <a href="https://github.com/vshulcz/deja-vu">Исходный код на GitHub</a> · <a href="../">Главная (RU)</a></footer>
+</div>
+<script src="../../assets/guide.js" defer></script>
+</body>
+</html>

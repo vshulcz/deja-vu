@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="ru" class="no-js">
+<head>
+<script>document.documentElement.className=document.documentElement.className.replace("no-js","js")</script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Память для Claude Code (хуки + MCP) — deja-vu</title>
+<meta name="description" content="Как дать Claude Code постоянную память по всем прошлым сессиям ~/.claude/projects и 52 другим агентам через 7 хуков settings.json и компактный MCP без LLM.">
+<link rel="canonical" href="https://vshulcz.github.io/deja-vu/ru/guide/memory-for-claude-code.html">
+<link rel="alternate" hreflang="ru" href="https://vshulcz.github.io/deja-vu/ru/guide/memory-for-claude-code.html">
+<link rel="alternate" hreflang="en" href="https://vshulcz.github.io/deja-vu/guide/memory-for-claude-code.html">
+<link rel="alternate" hreflang="zh-Hans" href="https://vshulcz.github.io/deja-vu/zh/guide/memory-for-claude-code.html">
+<link rel="alternate" hreflang="x-default" href="https://vshulcz.github.io/deja-vu/guide/memory-for-claude-code.html">
+<meta property="og:type" content="article">
+<meta property="og:locale" content="ru_RU">
+<meta property="og:title" content="Память для Claude Code (хуки + MCP)">
+<meta property="og:description" content="Как дать Claude Code постоянную память по всем прошлым сессиям ~/.claude/projects и 52 другим агентам через 7 хуков settings.json и компактный MCP без LLM.">
+<meta property="og:url" content="https://vshulcz.github.io/deja-vu/ru/guide/memory-for-claude-code.html">
+<meta property="og:image" content="https://vshulcz.github.io/deja-vu/assets/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta property="og:image:alt" content="deja-vu — локальная память и поиск по истории для кодинг-агентов">
+<link rel="describedby" type="text/markdown" href="https://vshulcz.github.io/deja-vu/llms.txt">
+<meta name="twitter:title" content="Память для Claude Code (хуки + MCP)">
+<meta name="twitter:description" content="Как дать Claude Code постоянную память по всем прошлым сессиям ~/.claude/projects и 52 другим агентам через 7 хуков settings.json и компактный MCP без LLM.">
+<meta name="twitter:image" content="https://vshulcz.github.io/deja-vu/assets/og.png">
+<link rel="icon" type="image/svg+xml" sizes="16x16" href="../../assets/favicon.svg">
+<link rel="icon" type="image/svg+xml" sizes="any" href="../../assets/icon.svg">
+<link rel="stylesheet" href="../../assets/site.css">
+<meta name="author" content="vshulcz">
+<meta name="robots" content="index,follow,max-image-preview:large,max-snippet:-1">
+<meta name="theme-color" content="#0d0b16">
+<meta name="color-scheme" content="dark light">
+<meta property="og:site_name" content="deja-vu">
+<link rel="apple-touch-icon" href="../../assets/icon.svg">
+<link rel="sitemap" type="application/xml" href="https://vshulcz.github.io/deja-vu/sitemap.xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Память для Claude Code (хуки + MCP)", "description": "Как дать Claude Code постоянную память по всем прошлым сессиям ~/.claude/projects и 52 другим агентам через 7 хуков settings.json и компактный MCP без LLM.", "url": "https://vshulcz.github.io/deja-vu/ru/guide/memory-for-claude-code.html", "inLanguage": "ru", "author": {"@type": "Person", "name": "vshulcz"}, "publisher": {"@type": "Person", "name": "vshulcz"}, "mainEntityOfPage": {"@type": "WebPage", "@id": "https://vshulcz.github.io/deja-vu/ru/guide/memory-for-claude-code.html"}, "isPartOf": {"@type": "WebSite", "name": "deja-vu", "url": "https://vshulcz.github.io/deja-vu/"}, "datePublished": "2026-12-03", "dateModified": "2026-12-03"}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "deja-vu", "item": "https://vshulcz.github.io/deja-vu/ru/"}, {"@type": "ListItem", "position": 2, "name": "Память для Claude Code", "item": "https://vshulcz.github.io/deja-vu/ru/guide/memory-for-claude-code.html"}]}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "Как дать Claude Code память между сессиями?", "acceptedAnswer": {"@type": "Answer", "text": "Выполните deja install claude-auto (или npx @vshulcz/deja-vu install --auto). Команда регистрирует локальный MCP-сервер в ~/.claude.json, слэш-команду в ~/.claude/commands/deja.md и 7 хуков в ~/.claude/settings.json."}},{"@type": "Question", "name": "Сколько токенов занимает MCP-сервер deja в Claude Code?", "acceptedAnswer": {"@type": "Answer", "text": "Весь MCP-инструмент занимает 477 токенов в описании схем, а автоматическая вставка через хук ограничена 1 536 байт на промпт и около 4 КБ на вызов инструмента — без фонового раздувания контекста."}},{"@type": "Question", "name": "Читает ли deja-vu старые сессии Claude Code и других агентов?", "acceptedAnswer": {"@type": "Answer", "text": "Да. Индекс строится сразу по существующим JSONL-файлам в ~/.claude/projects и по хранилищам ещё 52 кодинг-агентов (Codex CLI, Cursor, OpenCode, Gemini CLI) с первого запуска."}}]}</script>
+</head>
+<body>
+<div class="glow"></div>
+<nav><a class="brand" href="../../"><img src="../../assets/icon.svg" alt="" width="22" height="22">deja-vu</a><span class="spacer"></span><a class="lnk" href="../">Главная</a><a class="lnk" href="getting-started.html">Документация</a><a class="nav-cta" href="https://github.com/vshulcz/deja-vu"><span class="star-ic" aria-hidden="true">★</span>GitHub</a></nav>
+<div class="wrap"><div class="doc">
+<aside><a href="../">← Главная (RU)</a>
+<div class="grp">Руководство (RU)</div>
+<a href="getting-started.html">Быстрый старт</a>
+<a href="does-my-agent-remember.html">Помнит ли агент прошлые сессии?</a>
+<a href="after-compaction.html">Что теряется при компакции</a>
+<a href="where-sessions-are-stored.html">Где хранятся сессии 53 агентов</a>
+<a href="recover-a-deleted-session.html">Восстановление удалённых сессий</a>
+<div class="grp">По агентам (RU)</div>
+<a href="memory-for-claude-code.html" aria-current="page">Память для Claude Code</a>
+<a href="memory-for-codex.html">Память для Codex CLI</a>
+<a href="memory-for-cursor.html">Память для Cursor</a>
+<a href="memory-for-opencode.html">Память для OpenCode</a>
+<a href="codex-history.html">История сессий Codex CLI</a>
+<a href="session-files-on-disk.html">Как удалить сессии Claude Code</a>
+<a href="cursor-state-vscdb-too-large.html">state.vscdb в Cursor слишком большой</a>
+<a href="delete-cursor-chat-history.html">Как удалить историю чатов Cursor</a>
+<div class="grp">English</div>
+<a href="../../guide/getting-started.html">Getting started</a>
+<a href="../../guide/agents.html">Agents &amp; MCP</a>
+<a href="../../guide/harnesses.html">Harnesses</a>
+<a href="../../guide/benchmarks.html">Benchmarks</a>
+<a href="../../guide/compare.html">Compare</a>
+<div class="grp">Справка</div>
+<a href="../../view/">Демо в браузере</a>
+<a href="https://github.com/vshulcz/deja-vu/blob/main/docs/readme/README.ru.md">README на русском</a>
+<a href="../../registry/README.html">Реестр форматов</a><a class="sidecat" href="../"><img src="../../assets/icon-live.svg" width="46" height="46" alt=""><span>помнит за вас</span></a></aside>
+<article>
+
+<h1>Постоянная память для Claude Code</h1>
+<p class="pagelede">CLAUDE.md, ~/.claude/projects и подключение 7 хуков + MCP за одну команду<span class="mins" data-mins></span></p>
+
+<p>В Claude Code есть <code>CLAUDE.md</code>, <code>~/.claude/CLAUDE.md</code> и автоматическая память через <code>/memory</code>. Всё это полезно для статических правил проекта, но не отвечает на главный рабочий вопрос: как именно вы чинили ту же ошибку в другом репозитории две недели назад или какую команду запускали в прошлом месяце.</p>
+<div class="term-shot"><img src="../../assets/demo.gif" alt="Демо работы deja-vu: поиск по прошлым сессиям на диске за миллисекунды без вызовов LLM" loading="lazy"><p class="cap">Один и тот же вопрос без памяти и с deja-vu — локальный BM25 по прошлым сессиям, без вызовов LLM</p></div>
+
+<h2>Где Claude Code уже хранит всю историю</h2>
+<p>Каждый завершённый и текущий диалог лежит в JSONL-файлах внутри <code>${CLAUDE_CONFIG_DIR:-~/.claude}/projects/</code> — по одному файлу на сессию. Там сохранены все ваши запросы, ответы модели, вызванные команды и тексты ошибок. По умолчанию они удаляются через 30 дней параметром <code>cleanupPeriodDays</code>, а сам Claude Code по ним не ищет.</p>
+<p>Подробнее о структуре записей и полях JSONL читайте в <a href="../../registry/claude-code.html">реестре формата Claude Code</a> или в заметке <a href="session-files-on-disk.html">как устроены файлы сессий и их очистка</a>.</p>
+
+<h2>Подключение памяти одной командой</h2>
+<pre>npx @vshulcz/deja-vu install --auto
+# или отдельно только для Claude Code:
+deja install claude-auto</pre>
+<p>Команда <code>deja install claude-auto</code> делает три вещи без перезаписи ваших правил:</p>
+<ul>
+<li>Регистрирует один MCP-сервер <code>deja</code> в <code>~/.claude.json</code> (всего 477 токенов в описании схем, чтобы не тратить контекстное окно впустую).</li>
+<li>Добавляет слэш-команду <code>/deja</code> в <code>~/.claude/commands/deja.md</code>.</li>
+<li>Подключает 7 хуков в <code>~/.claude/settings.json</code>: <code>SessionStart</code>, <code>UserPromptSubmit</code>, <code>PreToolUse</code>, <code>PostToolUse</code>, <code>PostToolUseFailure</code>, <code>PreCompact</code> и <code>SessionEnd</code>.</li>
+</ul>
+<p>Если вам нужен только MCP-инструмент без автоматических хуков, запустите <code>deja install claude-code</code>. Также проект доступен как маркетплейс плагинов:</p>
+<pre>claude plugin marketplace add vshulcz/deja-vu
+claude plugin install deja-vu@deja-vu</pre>
+
+<h2>Сколько контекста расходуют хуки</h2>
+<p>Главная проблема систем памяти — «мусорный» контекст на каждом сообщении. В deja автоподстановка строго ограничена: до 1 536 байт на промпт и около 4 КБ на вызов инструмента. Если совпадений высокой уверенности в истории нет, хук не добавляет в диалог ни одного лишнего символа.</p>
+<p>Перед индексацией все секреты, API-ключи и приватные ключи автоматически вырезаются на вашей машине.</p>
+
+<h2>Командная память в git и передача задач агентам</h2>
+<p>Проверенные решения и тупиковые подходы для команды можно зафиксировать прямо в репозитории в файле <code>.deja/memory.jsonl</code>:</p>
+<pre>deja repo candidates
+deja repo add &lt;id&gt;</pre>
+<p>Файл хранится отсортированным с поддержкой <code>merge=union</code> для чистого слияния веток. А если нужно продолжить текущую задачу Claude Code в Codex CLI, Cursor или OpenCode (например, когда упёрлись в лимит запросов), выполните передачу состояния одной командой:</p>
+<pre>deja handoff --to codex</pre>
+
+<p><a href="getting-started.html">Быстрый старт deja</a> · <a href="after-compaction.html">Что теряется при компакции</a> · <a href="recover-a-deleted-session.html">Как восстановить удалённую сессию Claude Code</a></p>
+<p class="star-cta">Пригодилось? <a href="https://github.com/vshulcz/deja-vu">Поставьте deja-vu звезду на GitHub</a>.</p>
+</article>
+</div>
+<footer>deja-vu распространяется под лицензией MIT и работает локально на вашей машине. <a href="https://github.com/vshulcz/deja-vu">Исходный код на GitHub</a> · <a href="../">Главная (RU)</a></footer>
+</div>
+<script src="../../assets/guide.js" defer></script>
+</body>
+</html>

@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="ru" class="no-js">
+<head>
+<script>document.documentElement.className=document.documentElement.className.replace("no-js","js")</script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Как вернуть контекст после компакции — deja-vu</title>
+<meta name="description" content="Что сохраняет и что выбрасывает компакция (замер 43 реальных случаев: 77% решений vs 0,2% shell-команд) и как хук PreCompact возвращает забытое.">
+<link rel="canonical" href="https://vshulcz.github.io/deja-vu/ru/guide/after-compaction.html">
+<link rel="alternate" hreflang="ru" href="https://vshulcz.github.io/deja-vu/ru/guide/after-compaction.html">
+<link rel="alternate" hreflang="en" href="https://vshulcz.github.io/deja-vu/guide/after-compaction.html">
+<link rel="alternate" hreflang="x-default" href="https://vshulcz.github.io/deja-vu/guide/after-compaction.html">
+<meta property="og:type" content="article">
+<meta property="og:locale" content="ru_RU">
+<meta property="og:title" content="Как вернуть контекст после компакции">
+<meta property="og:description" content="Что сохраняет и что выбрасывает компакция (замер 43 реальных случаев: 77% решений vs 0,2% shell-команд) и как хук PreCompact возвращает забытое.">
+<meta property="og:url" content="https://vshulcz.github.io/deja-vu/ru/guide/after-compaction.html">
+<meta property="og:image" content="https://vshulcz.github.io/deja-vu/assets/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta property="og:image:alt" content="deja-vu — локальная память и поиск по истории для кодинг-агентов">
+<link rel="describedby" type="text/markdown" href="https://vshulcz.github.io/deja-vu/llms.txt">
+<meta name="twitter:title" content="Как вернуть контекст после компакции">
+<meta name="twitter:description" content="Что сохраняет и что выбрасывает компакция (замер 43 реальных случаев: 77% решений vs 0,2% shell-команд) и как хук PreCompact возвращает забытое.">
+<meta name="twitter:image" content="https://vshulcz.github.io/deja-vu/assets/og.png">
+<link rel="icon" type="image/svg+xml" sizes="16x16" href="../../assets/favicon.svg">
+<link rel="icon" type="image/svg+xml" sizes="any" href="../../assets/icon.svg">
+<link rel="stylesheet" href="../../assets/site.css">
+<meta name="author" content="vshulcz">
+<meta name="robots" content="index,follow,max-image-preview:large,max-snippet:-1">
+<meta name="theme-color" content="#0d0b16">
+<meta name="color-scheme" content="dark light">
+<meta property="og:site_name" content="deja-vu">
+<link rel="apple-touch-icon" href="../../assets/icon.svg">
+<link rel="sitemap" type="application/xml" href="https://vshulcz.github.io/deja-vu/sitemap.xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Как вернуть контекст после компакции", "description": "Что сохраняет и что выбрасывает компакция (замер 43 реальных случаев: 77% решений vs 0,2% shell-команд) и как хук PreCompact возвращает забытое.", "url": "https://vshulcz.github.io/deja-vu/ru/guide/after-compaction.html", "inLanguage": "ru", "author": {"@type": "Person", "name": "vshulcz"}, "publisher": {"@type": "Person", "name": "vshulcz"}, "mainEntityOfPage": {"@type": "WebPage", "@id": "https://vshulcz.github.io/deja-vu/ru/guide/after-compaction.html"}, "isPartOf": {"@type": "WebSite", "name": "deja-vu", "url": "https://vshulcz.github.io/deja-vu/"}, "datePublished": "2026-12-03", "dateModified": "2026-12-03"}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "deja-vu", "item": "https://vshulcz.github.io/deja-vu/ru/"}, {"@type": "ListItem", "position": 2, "name": "После компакции", "item": "https://vshulcz.github.io/deja-vu/ru/guide/after-compaction.html"}]}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "Что агент теряет при /compact и автоматической компакции?", "acceptedAnswer": {"@type": "Answer", "text": "По замеру 43 реальных компакций в 58 транскриптах сводка сохраняет 77% текстовых решений и лишь 9,8% путей к файлам, 1,9% точных чисел и 0,2% shell-команд с флагами."}},{"@type": "Question", "name": "Как вернуть забытые команды и ошибки после компакции?", "acceptedAnswer": {"@type": "Answer", "text": "Подключите хуки через deja install --auto. Хук PreCompact сохраняет рабочие файлы, команды с их статусом, ошибки и правила сессии, а затем однократно подаёт их в контекст на следующем ходе после суммаризации."}}]}</script>
+</head>
+<body>
+<div class="glow"></div>
+<nav><a class="brand" href="../../"><img src="../../assets/icon.svg" alt="" width="22" height="22">deja-vu</a><span class="spacer"></span><a class="lnk" href="../">Главная</a><a class="lnk" href="getting-started.html">Документация</a><a class="nav-cta" href="https://github.com/vshulcz/deja-vu"><span class="star-ic" aria-hidden="true">★</span>GitHub</a></nav>
+<div class="wrap"><div class="doc">
+<aside><a href="../">← Главная (RU)</a>
+<div class="grp">Руководство (RU)</div>
+<a href="getting-started.html">Быстрый старт</a>
+<a href="does-my-agent-remember.html">Помнит ли агент прошлые сессии?</a>
+<a href="after-compaction.html" aria-current="page">Что теряется при компакции</a>
+<a href="where-sessions-are-stored.html">Где хранятся сессии 53 агентов</a>
+<a href="recover-a-deleted-session.html">Восстановление удалённых сессий</a>
+<div class="grp">По агентам (RU)</div>
+<a href="memory-for-claude-code.html">Память для Claude Code</a>
+<a href="memory-for-codex.html">Память для Codex CLI</a>
+<a href="memory-for-cursor.html">Память для Cursor</a>
+<a href="memory-for-opencode.html">Память для OpenCode</a>
+<a href="codex-history.html">История сессий Codex CLI</a>
+<a href="session-files-on-disk.html">Как удалить сессии Claude Code</a>
+<a href="cursor-state-vscdb-too-large.html">state.vscdb в Cursor слишком большой</a>
+<a href="delete-cursor-chat-history.html">Как удалить историю чатов Cursor</a>
+<div class="grp">English</div>
+<a href="../../guide/getting-started.html">Getting started</a>
+<a href="../../guide/agents.html">Agents &amp; MCP</a>
+<a href="../../guide/harnesses.html">Harnesses</a>
+<a href="../../guide/benchmarks.html">Benchmarks</a>
+<a href="../../guide/compare.html">Compare</a>
+<div class="grp">Справка</div>
+<a href="../../view/">Демо в браузере</a>
+<a href="https://github.com/vshulcz/deja-vu/blob/main/docs/readme/README.ru.md">README на русском</a>
+<a href="../../registry/README.html">Реестр форматов</a><a class="sidecat" href="../"><img src="../../assets/icon-live.svg" width="46" height="46" alt=""><span>помнит за вас</span></a></aside>
+<article>
+
+<h1>Что теряется при компакции и как это вернуть</h1>
+<p class="pagelede">замер 43 реальных компакций: модель оставляет пересказ, но вырезает команды, пути и точные цифры<span class="mins" data-mins></span></p>
+
+<p>Когда диалог с кодинг-агентом переполняет контекстное окно, агент запускает компакцию (например, <code>/compact</code>) — сжимает историю в короткую сводку и продолжает работу. Внутреннее состояние сессии сбрасывается сильнее, чем кажется по тексту саммари: агент помнит общую цель, но тут же повторяет уже отклонённые команды или теряет флаг запуска тестов.</p>
+
+<h2>Что показало измерение 43 реальных компакций</h2>
+<p>Мы проверили 58 транскриптов и 43 компакции в рабочих репозиториях (общий объём исходников сжался с 2,59 ГБ до 0,72 МБ). Вот какая доля фактов дошла до сводки после компакции:</p>
+<table>
+<thead><tr><th>Что было в диалоге до /compact</th><th>Выжило в сводке</th></tr></thead>
+<tbody>
+<tr><td>Текстовые решения и договорённости</td><td>77%</td></tr>
+<tr><td>Точные пути к файлам</td><td>9,8%</td></tr>
+<tr><td>Измеренные числа и тайминги</td><td>1,9%</td></tr>
+<tr><td>Shell-команды с флагами запуска</td><td>0,2%</td></tr>
+</tbody>
+</table>
+<p>Сами исходные файлы на диске (например, JSONL-транскрипты) при этом не удаляются — компакция обрезает только активное контекстное окно модели.</p>
+
+<h2>Как хук PreCompact сохраняет рабочее состояние</h2>
+<p>Во время установки <code>deja install --auto</code> регистрирует хук до и после компакции для Claude Code, Codex CLI, OpenCode, Cursor CLI, Copilot CLI, Qwen, Kimi, Cline, Kilo, TRAE, pi, OpenClaw, Hermes и Gemini CLI.</p>
+<ul>
+<li>Перед компакцией хук считывает транскрипт прямо с диска, фиксирует открытые файлы, последние ошибки, выполненные команды с результатом (успех/ошибка) и ваши пользовательские ограничения.</li>
+<li>На первом ходе после компакции короткая структурированная сводка вставляется обратно один раз (или вызывается <code>deja wip</code> для просмотра активной картины), а поиск по всем деталям остаётся доступным через <code>deja how</code>, <code>deja fix</code> и <code>deja blame</code>.</li>
+</ul>
+
+<h2>Проверка качества поиска без облачных вызовов</h2>
+<p>Поиск опирается на локальный индекс с оценкой BM25 (88,9% hit@1 и 97,4% hit@5 на очищенном наборе LongMemEval-S из 470 вопросов) и занимает около 250x меньше токенов на восстановление контекста, чем повторное скармливание длинных логов модели. На Windows доступен также нативный бинарник через <code>winget install vshulcz.deja-vu</code> и <code>scoop install deja-vu</code>.</p>
+<p>Для оценки скорости и токенов в вашей среде можно запустить встроенный бенчмарк <code>deja bench context</code> или проверить транскрипты на утечки через <code>deja audit --secrets</code> и <code>deja secrets</code>.</p>
+
+<pre>npx @vshulcz/deja-vu install --auto</pre>
+
+<p><a href="does-my-agent-remember.html">Помнит ли агент прошлые сессии?</a> · <a href="memory-for-claude-code.html">Память для Claude Code</a> · <a href="recover-a-deleted-session.html">Восстановление удалённых сессий</a></p>
+<p class="star-cta">Пригодилось? <a href="https://github.com/vshulcz/deja-vu">Поставьте deja-vu звезду на GitHub</a>.</p>
+</article>
+</div>
+<footer>deja-vu распространяется под лицензией MIT и работает локально на вашей машине. <a href="https://github.com/vshulcz/deja-vu">Исходный код на GitHub</a> · <a href="../">Главная (RU)</a></footer>
+</div>
+<script src="../../assets/guide.js" defer></script>
+</body>
+</html>
