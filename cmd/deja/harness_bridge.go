@@ -540,3 +540,46 @@ func runFileAssetSpec(spec *harness.FileAssetSpec, uninstall bool) (installResul
 	}
 	return installResult{Path: cp.Path, Action: wres.Action, Note: wres.Note}, nil
 }
+
+func runCustomSpec(spec *harness.CustomSpec, uninstall bool) (installResult, error) {
+	if spec == nil {
+		return installResult{}, errors.New("missing custom spec")
+	}
+	if uninstall {
+		ures, err := spec.Unwire()
+		if err != nil {
+			return installResult{}, err
+		}
+		return installResult{Path: ures.Path, Action: ures.Action, Note: ures.Note}, nil
+	}
+	wres, err := spec.Wire()
+	if err != nil {
+		return installResult{}, err
+	}
+	return installResult{Path: wres.Path, Action: wres.Action, Note: wres.Note}, nil
+}
+
+func probeDoctorCustomWired(cs *harness.CustomSpec, path string) bool {
+	if cs == nil {
+		return false
+	}
+	cp := *cs
+	cp.Path = path
+	cp.PathFn = nil
+	res, err := cp.Probe()
+	return err == nil && res.Wired
+}
+
+func probeDoctorCustomKeys(cs *harness.CustomSpec, path string) []string {
+	if cs == nil {
+		return nil
+	}
+	cp := *cs
+	cp.Path = path
+	cp.PathFn = nil
+	res, err := cp.Probe()
+	if err != nil {
+		return nil
+	}
+	return res.DejaKeys
+}

@@ -19,8 +19,12 @@ func mimoConfigPath() string {
 	return filepath.Join(dir, "mimocode.jsonc")
 }
 
+func installMimoMCP(exe string, uninstall bool) (installResult, error) {
+	return installOpencodeShaped(sources.MimoConfigDir(), "mimocode", exe, uninstall)
+}
+
 func installMimo(exe string, uninstall bool) (installResult, error) {
-	cfg, err := installOpencodeShaped(sources.MimoConfigDir(), "mimocode", exe, uninstall)
+	cfg, err := installMimoMCP(exe, uninstall)
 	if err != nil {
 		return cfg, err
 	}

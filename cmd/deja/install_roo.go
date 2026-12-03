@@ -27,6 +27,10 @@ func rooMCPSettingsPaths() []string {
 	return out
 }
 
+func rooDoctorMCPPath() string {
+	return doctorFirstExisting(rooMCPSettingsPaths(), vsCodeExtensionMCPPath(sources.RooExtensionID))
+}
+
 // installRoo writes the MCP server into every host that has Roo installed:
 // the same person often runs it in both VS Code and Cursor, and wiring one
 // leaves the other silently without recall.
