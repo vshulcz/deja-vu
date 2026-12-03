@@ -291,6 +291,29 @@ func zedRows(db, cols, where string) ([]zedRow, error) {
 			cut = err
 		}
 	}
+	if cut != nil {
+		werr, killedLive := cmd.abortWait()
+		if werr != nil {
+			if len(rows) == 0 {
+				return nil, schemaChanged("zed", werr)
+			}
+			return nil, werr
+		}
+		if killedLive {
+			return nil, errors.New("unexpected non-JSON output on sqlite3 stdout")
+		}
+		// Anything that is not a truncation — output that was never JSON, a row
+		// whose shape is wrong — still fails: the store is then unreadable rather
+		// than short. Half an object is a truncation whatever came before it; a
+		// syntax error is one only after a whole row has arrived, since with no
+		// row behind it the answer was never rows to begin with.
+		var syntax *json.SyntaxError
+		truncated := errors.Is(cut, io.ErrUnexpectedEOF) || (errors.As(cut, &syntax) && len(rows) > 0)
+		if !truncated {
+			return nil, cut
+		}
+		return rows, nil
+	}
 	if err := cmd.Wait(); err != nil {
 		if len(rows) == 0 {
 			// Empty stdout means either a query that matched nothing or one
@@ -300,16 +323,6 @@ func zedRows(db, cols, where string) ([]zedRow, error) {
 			return nil, schemaChanged("zed", err)
 		}
 		return nil, err
-	}
-	// Anything that is not a truncation — output that was never JSON, a row
-	// whose shape is wrong — still fails: the store is then unreadable rather
-	// than short. Half an object is a truncation whatever came before it; a
-	// syntax error is one only after a whole row has arrived, since with no
-	// row behind it the answer was never rows to begin with.
-	var syntax *json.SyntaxError
-	truncated := errors.Is(cut, io.ErrUnexpectedEOF) || (errors.As(cut, &syntax) && len(rows) > 0)
-	if cut != nil && !truncated {
-		return nil, cut
 	}
 	return rows, nil
 }
