@@ -42,7 +42,7 @@ func kilocodeSkillPath() string {
 	return filepath.Join(sources.Home(), ".kilocode", "skills", "deja-history", "SKILL.md")
 }
 
-func installKilocode(exe string, uninstall bool) (installResult, error) {
+func installKilocodeMCPParts(exe string, uninstall bool) ([]installResult, int, error) {
 	paths := kilocodeMCPSettingsPaths()
 	var results []installResult
 	seen := 0
@@ -55,12 +55,12 @@ func installKilocode(exe string, uninstall bool) (installResult, error) {
 		seen++
 		res, err := installMCPJSON(p, exe, uninstall)
 		if err != nil {
-			return installResult{}, err
+			return nil, seen, err
 		}
 		if !uninstall {
 			changed, err := rooAllowDejasTool(p)
 			if err != nil {
-				return installResult{}, err
+				return nil, seen, err
 			}
 			if changed && res.Action == "unchanged" {
 				res.Action = "updated"
@@ -76,10 +76,38 @@ func installKilocode(exe string, uninstall bool) (installResult, error) {
 	// install reported success (#3672).
 	cliRes, err := installKilocodeCLI(exe, uninstall)
 	if err != nil {
-		return installResult{}, err
+		return nil, seen, err
 	}
 	if cliRes.Path != "" {
 		results = append(results, cliRes)
+	}
+	return results, seen, nil
+}
+
+func finishKilocodeResult(seen int, results []installResult) installResult {
+	out := wroteAll(results...)
+	if seen == 0 {
+		// Saying nothing here would leave the reader thinking the MCP server is
+		// wired in an editor that never had Kilo. The CLI is wired either way,
+		// which is the half the old wording denied.
+		out.Note = joinNotes(out.Note,
+			"no VS Code host has Kilo Code installed, so the extension's settings were not written — the CLI is wired")
+	}
+	return out
+}
+
+func installKilocodeMCP(exe string, uninstall bool) (installResult, error) {
+	results, seen, err := installKilocodeMCPParts(exe, uninstall)
+	if err != nil {
+		return installResult{}, err
+	}
+	return finishKilocodeResult(seen, results), nil
+}
+
+func installKilocode(exe string, uninstall bool) (installResult, error) {
+	results, seen, err := installKilocodeMCPParts(exe, uninstall)
+	if err != nil {
+		return installResult{}, err
 	}
 
 	// The skill is a user-level file and this target was asked for by name, so
@@ -104,15 +132,7 @@ func installKilocode(exe string, uninstall bool) (installResult, error) {
 		results = append(results, cmdRes)
 	}
 
-	out := wroteAll(results...)
-	if seen == 0 {
-		// Saying nothing here would leave the reader thinking the MCP server is
-		// wired in an editor that never had Kilo. The CLI is wired either way,
-		// which is the half the old wording denied.
-		out.Note = joinNotes(out.Note,
-			"no VS Code host has Kilo Code installed, so the extension's settings were not written — the CLI is wired")
-	}
-	return out, nil
+	return finishKilocodeResult(seen, results), nil
 }
 
 // installKilocodeCLI writes the server into Kilo's own CLI config. The

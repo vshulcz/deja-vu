@@ -602,68 +602,65 @@ type doctorMCPConfig struct {
 	dupes func(string) []string
 }
 
+// doctorMCPOrder preserves the operator-facing display order across all
+// MCP-capable descriptors in harnessRegistry.
+var doctorMCPOrder = []string{
+	"claude-code",
+	"codex",
+	"opencode",
+	"cursor",
+	"gemini",
+	"antigravity",
+	"grok",
+	"qwen",
+	"gigacode",
+	"codebuddy",
+	"workbuddy",
+	"trae",
+	"muse",
+	"kimi",
+	"cline",
+	"pi",
+	"omp",
+	"amp",
+	"prime",
+	"openclaw",
+	"copilot",
+	"vscode",
+	"hermes",
+	"goose",
+	"continue",
+	"crush",
+	"zed",
+	"devin",
+	"deepseek",
+	"roo",
+	"kilocode",
+	"mimo",
+	"omnigent",
+	"orca",
+	"kiro",
+	"senpi",
+	"kimchi",
+	"codewhale",
+	"junie",
+	"jetbrains",
+	"windsurf",
+	"mcode",
+	"gjc",
+	"zcode",
+	"commandcode",
+	"clawcode",
+	"ante",
+	"cherrystudio",
+	"reasonix",
+	"trae-ide",
+}
+
 func doctorMCPConfigs() []doctorMCPConfig {
-	configs := []doctorMCPConfig{ //nolint:prealloc // a literal table; the loop below adds a row per IDE
-		doctorMCPRow("claude-code"),
-		doctorMCPRow("codex"),
-		{"opencode", doctorOpencodeConfigPath(), doctorJSONWiredIn(doctorOpencodeServers), doctorJSONDejaKeysIn(doctorOpencodeServers)},
-		doctorMCPRow("cursor"),
-		doctorMCPRow("gemini"),
-		doctorMCPRow("antigravity"),
-		doctorMCPRow("grok"),
-		doctorMCPRow("qwen"),
-		doctorMCPRow("gigacode"),
-		doctorMCPRow("codebuddy"),
-		doctorMCPRow("workbuddy"),
-		doctorMCPRow("trae"),
-		{"muse", museSettingsPath(), doctorJSONWiredIn(doctorMuseServers), doctorJSONDejaKeysIn(doctorMuseServers)},
-		doctorMCPRow("kimi"),
-		doctorMCPRow("cline"),
-		doctorMCPRow("pi"),
-		doctorMCPRow("omp"),
-		doctorMCPRow("amp"),
-		doctorMCPRow("prime"),
-		doctorMCPRow("openclaw"),
-		doctorMCPRow("copilot"),
-		{"vscode", doctorVSCodeMCPPath(), doctorJSONWired("servers"), doctorJSONDejaKeys("servers")},
-		doctorMCPRow("hermes"),
-		doctorMCPRow("goose"),
-		{"continue", continueConfigPath(), doctorContinueWired, nil},
-		doctorMCPRow("crush"),
-		{"zed", sources.ZedSettingsPath(), doctorZedWired, nil},
-		doctorMCPRow("devin"),
-		// The nine targets `deja install` has always had and this table never
-		// named. A row here is the only place a machine says whether the
-		// server is declared and which binary it runs, so for these the report
-		// said nothing at all — deepseek's entry on the author's machine still
-		// pointed at a throwaway build with every other row repaired.
-		{"deepseek", dshPatchPath(), doctorDSHWired, nil},
-		{"roo", doctorFirstExisting(rooMCPSettingsPaths(), vsCodeExtensionMCPPath(sources.RooExtensionID)), doctorJSONWired("mcpServers"), doctorJSONDejaKeys("mcpServers")},
-		{"kilocode", kilocodeDoctorPath(), doctorKilocodeWired, doctorJSONDejaKeysIn(doctorKilocodeServers)},
-		{"mimo", mimoConfigPath(), doctorJSONWiredIn(doctorOpencodeServers), doctorJSONDejaKeysIn(doctorOpencodeServers)},
-		doctorMCPRow("omnigent"),
-		doctorMCPRow("orca"),
-		doctorMCPRow("kiro"),
-		doctorMCPRow("senpi"),
-		doctorMCPRow("kimchi"),
-		doctorMCPRow("codewhale"),
-		doctorMCPRow("junie"),
-		doctorMCPRow("jetbrains"),
-		doctorMCPRow("windsurf"),
-		doctorMCPRow("mcode"),
-		doctorMCPRow("gjc"),
-		{"zcode", zcodeDoctorMCPPath(), doctorZCodeWired, doctorJSONDejaKeysIn(doctorMCPServersBlock)},
-		doctorMCPRow("commandcode"),
-		doctorMCPRow("clawcode"),
-		doctorMCPRow("ante"),
-		doctorMCPRow("cherrystudio"),
-		// The server rides in deja's plugin package; the manifest Reasonix
-		// loaded it from is the file that says so.
-		{"reasonix", reasonixInstalledManifest(), doctorJSONWired("mcpServers"), doctorJSONDejaKeys("mcpServers")},
-	}
-	// One row per TRAE IDE build on this machine; each reads its own file.
-	for _, e := range traeIDEPresent() {
-		configs = append(configs, doctorMCPConfig{"trae-ide", e.mcpPath(), doctorJSONWired("mcpServers"), doctorJSONDejaKeys("mcpServers")})
+	configs := make([]doctorMCPConfig, 0, len(doctorMCPOrder))
+	for _, name := range doctorMCPOrder {
+		configs = append(configs, doctorMCPRows(name)...)
 	}
 	return configs
 }
