@@ -222,8 +222,7 @@ func parseHermesDBWhere(db, where string) ([]model.Session, error) {
 	}
 	out, err := decodeHermesArray(dec, hermesProfile(db), db)
 	if err != nil {
-		_ = cmd.Wait()
-		return nil, err
+		return nil, sqliteRowError(cmd, err)
 	}
 	if err := cmd.Wait(); err != nil {
 		if len(out) == 0 {

@@ -88,8 +88,7 @@ func ParseGrokDBSince(db string, t time.Time) ([]model.Session, error) {
 			At    string `json:"at"`
 		}
 		if err := dec.Decode(&r); err != nil {
-			_ = cmd.Wait()
-			return nil, cmd.badJSONError(err)
+			return nil, sqliteRowError(cmd, err)
 		}
 		rows++
 		if r.ID == "" {
@@ -129,8 +128,7 @@ func ParseGrokDBSince(db string, t time.Time) ([]model.Session, error) {
 		s.Messages = append(s.Messages, work...)
 	}
 	if _, err := dec.Token(); err != nil && err != io.EOF {
-		_ = cmd.Wait()
-		return nil, err
+		return nil, sqliteRowError(cmd, err)
 	}
 	if err := cmd.Wait(); err != nil {
 		if rows == 0 {

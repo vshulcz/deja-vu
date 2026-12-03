@@ -244,8 +244,7 @@ func parseOpenClawDBWhere(db, where string) ([]model.Session, error) {
 	for dec.More() {
 		var row openclawEventRow
 		if err := sqliteDecodeRow(dec, &row); err != nil {
-			_ = cmd.Wait()
-			return nil, fmt.Errorf("bad sqlite json: %w", err)
+			return nil, sqliteRowError(cmd, err)
 		}
 		rows++
 		if s == nil || s.ID != row.SessionID {
@@ -256,8 +255,7 @@ func parseOpenClawDBWhere(db, where string) ([]model.Session, error) {
 	}
 	flush()
 	if _, err := dec.Token(); err != nil && err != io.EOF {
-		_ = cmd.Wait()
-		return nil, err
+		return nil, sqliteRowError(cmd, err)
 	}
 	if err := cmd.Wait(); err != nil {
 		if rows == 0 {
