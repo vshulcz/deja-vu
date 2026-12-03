@@ -32,6 +32,7 @@ type freshKeeper struct {
 	queried atomic.Int64 // unix nanos of the last query served
 
 	mu      sync.Mutex
+	runs    uint64
 	checked time.Time
 	stale   bool
 	pending int
@@ -106,12 +107,13 @@ func (k *freshKeeper) check(onStale func(), progress io.Writer) {
 		stamp = Stamp(k.dir)
 	}
 	unlock()
-	k.mu.Lock()
-	k.checked, k.stale, k.pending, k.found, k.stamp = time.Now(), stale, pending, found, stamp
-	k.mu.Unlock()
 	if stale && onStale != nil {
 		onStale()
 	}
+	k.mu.Lock()
+	k.runs++
+	k.checked, k.stale, k.pending, k.found, k.stamp = time.Now(), stale, pending, found, stamp
+	k.mu.Unlock()
 }
 
 // verdict is what a query takes instead of walking: whether the index was
