@@ -46,6 +46,8 @@ type lineAnswerJSON struct {
 	// say what is about to be done, which is why the field, the prose label
 	// and the docs all say what it literally is (#3723).
 	SaidBefore string `json:"said_before,omitempty"`
+	Prompt     string `json:"prompt,omitempty"`
+	TurnGap    string `json:"turn_gap,omitempty"`
 	Why        string `json:"why,omitempty"`
 }
 
@@ -108,6 +110,10 @@ func buildLineAnswer(target search.BlameTarget, c lineCommit, a lineAuthor, foun
 	}
 	out.Matched = search.SafeLine(a.Matched)
 	out.SaidBefore = search.SafeLine(a.Said)
+	out.Prompt = search.SafeLine(a.Prompt)
+	if a.TurnGap > 0 {
+		out.TurnGap = formatOriginGap(a.TurnGap)
+	}
 	out.Session = &lineSessionJSON{
 		Harness: search.SafeLine(a.Session.Harness),
 		ID:      a.Session.ID,

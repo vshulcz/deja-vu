@@ -1362,7 +1362,7 @@ one line, and the array above is unchanged — a consumer reading
 `deja blame <path> --json` sees nothing new.
 
 ```json
-{"kind":"deja.blame-line","schema_version":2,"file":"pool.go","line":42,"commit":{"sha":"33ec9160c1","subject":"fix: one pool per shard","author":"someone","when":"2026-09-18T09:12:00Z"},"attributed":true,"rule":"wrote","matched":"cfg.MaxConns = int32(size)","said_before":"the pool was one per shard and the shard count moved at runtime, so the size has to come from config","session":{"harness":"claude","id":"2915986c","project":"myapp","asked":"make the pool size configurable","ctx":"deja ctx 2915986c"}}
+{"kind":"deja.blame-line","schema_version":2,"file":"pool.go","line":42,"commit":{"sha":"33ec9160c1","subject":"fix: one pool per shard","author":"someone","when":"2026-09-18T09:12:00Z"},"attributed":true,"rule":"wrote","matched":"cfg.MaxConns = int32(size)","said_before":"the pool was one per shard and the shard count moved at runtime, so the size has to come from config","prompt":"make the pool size configurable","turn_gap":"2m","session":{"harness":"claude","id":"2915986c","project":"myapp","asked":"make the pool size configurable","ctx":"deja ctx 2915986c"}}
 ```
 
 `rule` says which rule answered, and the two are not equally strong.
@@ -1370,6 +1370,12 @@ one line, and the array above is unchanged — a consumer reading
 made this change. `wrote` means the session wrote this line, into this file,
 before the commit — a line written in twenty sessions attributes to the last of
 them. A consumer that wants only the strong claim reads `rule == "replaced"`.
+
+`prompt` is the nearest substantive user turn before the edit (skipping
+compaction summaries, agent plumbing, slash commands, and bare continuations)
+and is absent when none precedes the edit. `turn_gap` is the elapsed time from
+that user turn to the edit and is omitted when timestamps are equal or absent.
+`session.asked` remains the session's opening prompt.
 
 `said_before` is what the session said in the turn the edit sits in, bounded to
 220 characters. It is deliberately not called the reason: measured over 41

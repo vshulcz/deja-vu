@@ -2267,3 +2267,214 @@ func TestAShortLineIsNeverAttributedByTheWrittenRule(t *testing.T) {
 		t.Error("`return nil` was attributed to a session")
 	}
 }
+
+func TestAttributeLineTakesEditPromptNotOpeningPrompt(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "calc.py")
+	const line = "    return round(sum(items) * 1.1, 2)  # applied discount rate"
+	if err := os.WriteFile(path, []byte("def total(items):\n"+line+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	baseTime := time.Date(2026, 9, 1, 10, 0, 0, 0, time.UTC)
+	commit := lineCommit{SHA: "553a04c0abcdef12", Subject: "fix: round subtotal", When: baseTime.Add(2 * time.Hour)}
+	target := search.BlameTarget{FullPath: path, Base: "calc.py", Stem: "calc", Line: 2}
+
+	opening := "investigate CI flakiness on unrelated package"
+	editPrompt := "round total to two decimals in calc.py"
+
+	for _, tc := range []struct {
+		name    string
+		ruleMsg model.Message
+		removed map[string]bool
+		wantWr  bool
+	}{
+		{
+			name: "replaced",
+			ruleMsg: model.Message{
+				Role: sources.RoleEdit,
+				Text: path + "\n" + line,
+				Time: baseTime.Add(62 * time.Minute),
+			},
+			removed: map[string]bool{blameSpanKey(line): true},
+			wantWr:  false,
+		},
+		{
+			name: "wrote",
+			ruleMsg: model.Message{
+				Role: sources.RoleWrote,
+				Text: sources.WroteRecord(path, line),
+				Time: baseTime.Add(62 * time.Minute),
+			},
+			removed: nil,
+			wantWr:  true,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := model.Session{
+				Harness: "claude", ID: "multi-turn-1", Project: "app",
+				Messages: []model.Message{
+					{Role: "user", Text: opening, Time: baseTime},
+					{Role: "assistant", Text: "Checked unrelated CI workflows and saw transient timeouts.", Time: baseTime.Add(time.Minute)},
+					{Role: "user", Text: editPrompt, Time: baseTime.Add(time.Hour)},
+					{Role: "user", Text: "/compact", Time: baseTime.Add(60*time.Minute + 10*time.Second)},
+					{Role: "user", Text: "This session is being continued from a previous conversation that ran out of context.", Time: baseTime.Add(60*time.Minute + 20*time.Second)},
+					{Role: "user", Text: "continue", Time: baseTime.Add(60*time.Minute + 30*time.Second)},
+					{Role: "assistant", Text: aReason, Time: baseTime.Add(61 * time.Minute)},
+					tc.ruleMsg,
+				},
+			}
+			got, ok := attributeLine([]model.Session{s}, target, commit, tc.removed)
+			if !ok {
+				t.Fatal("attributeLine returned not found")
+			}
+			if got.Wrote != tc.wantWr {
+				t.Errorf("Wrote = %v, want %v", got.Wrote, tc.wantWr)
+			}
+			if got.Prompt != editPrompt {
+				t.Errorf("Prompt = %q, want %q", got.Prompt, editPrompt)
+			}
+			if got.TurnGap != 2*time.Minute {
+				t.Errorf("TurnGap = %v, want 2m", got.TurnGap)
+			}
+			if got.Asked != opening {
+				t.Errorf("Asked = %q, want %q", got.Asked, opening)
+			}
+
+			var prose bytes.Buffer
+			printLineAuthor(&prose, target, commit, got, true)
+			if !strings.Contains(prose.String(), "user turn (2m before edit): "+editPrompt) {
+				t.Errorf("prose missing edit prompt label:\n%s", prose.String())
+			}
+			if strings.Contains(prose.String(), opening) {
+				t.Errorf("prose leaked opening prompt instead of edit prompt:\n%s", prose.String())
+			}
+
+			var js bytes.Buffer
+			if err := writeLineAnswerJSON(&js, buildLineAnswer(target, commit, got, true, "")); err != nil {
+				t.Fatal(err)
+			}
+			var decoded lineAnswerJSON
+			if err := json.Unmarshal(js.Bytes(), &decoded); err != nil {
+				t.Fatal(err)
+			}
+			if decoded.Prompt != editPrompt || decoded.TurnGap != "2m" {
+				t.Errorf("JSON prompt/gap = (%q, %q), want (%q, %q)", decoded.Prompt, decoded.TurnGap, editPrompt, "2m")
+			}
+			if decoded.Session == nil || decoded.Session.Asked != opening {
+				t.Errorf("JSON session.asked = %+v, want %q", decoded.Session, opening)
+			}
+		})
+	}
+
+	// Fallback when no substantive user turn precedes the edit: label the
+	// opening ask explicitly as "session asked:" rather than attributing it to
+	// the edit.
+	var fallbackProse bytes.Buffer
+	printLineAuthor(&fallbackProse, target, commit, lineAuthor{
+		Session: model.Session{Harness: "claude", ID: "fallback-1", Project: "app"},
+		Matched: line,
+		Asked:   opening,
+		Wrote:   true,
+	}, true)
+	if !strings.Contains(fallbackProse.String(), "session asked: "+opening) {
+		t.Errorf("fallback prose missing explicit session label:\n%s", fallbackProse.String())
+	}
+}
+
+func TestBlameLineUsesEditTurnInMultiTurnSession(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not available")
+	}
+	tmp := hermeticEnv(t)
+	repo := filepath.Join(tmp, "app")
+	if err := os.MkdirAll(repo, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	git := func(args ...string) {
+		t.Helper()
+		cmd := exec.CommandContext(t.Context(), "git", append([]string{"-C", repo}, args...)...)
+		cmd.Env = append(os.Environ(),
+			"GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.com",
+			"GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.com")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	file := filepath.Join(repo, "calc.py")
+	if err := os.WriteFile(file, []byte("def total(items):\n    return sum(items) * 1.1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	git("init", "-q")
+	git("add", "calc.py")
+	git("commit", "-qm", "init calc")
+	if err := os.WriteFile(file, []byte("def total(items):\n    return round(sum(items) * 1.1, 2)  # rounded tax\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	git("commit", "-aqm", "round tax total")
+
+	store := filepath.Join(os.Getenv("DEJA_CLAUDE_ROOT"), "-app")
+	if err := os.MkdirAll(store, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	const id = "bbbb1111-2222-4000-8000-c3d4e5f6a7b8"
+	t0 := time.Now().UTC().Add(-2 * time.Hour)
+	t1 := t0.Add(time.Hour)
+	t2 := t1.Add(2 * time.Minute)
+	var b strings.Builder
+	for _, rec := range []map[string]any{
+		{"type": "user", "sessionId": id, "cwd": repo, "timestamp": t0.Format(time.RFC3339),
+			"message": map[string]any{"role": "user", "content": "check why login test failed earlier"}},
+		{"type": "assistant", "sessionId": id, "cwd": repo, "timestamp": t0.Add(time.Minute).Format(time.RFC3339),
+			"message": map[string]any{"role": "assistant", "content": "login tests look healthy now."}},
+		{"type": "user", "sessionId": id, "cwd": repo, "timestamp": t1.Format(time.RFC3339),
+			"message": map[string]any{"role": "user", "content": "round the total in calc.py to two decimals"}},
+		{"type": "assistant", "sessionId": id, "cwd": repo, "timestamp": t2.Format(time.RFC3339),
+			"message": map[string]any{"role": "assistant", "content": []any{
+				map[string]any{"type": "tool_use", "name": "Edit", "input": map[string]any{
+					"file_path":  file,
+					"old_string": "    return sum(items) * 1.1",
+					"new_string": "    return round(sum(items) * 1.1, 2)  # rounded tax",
+				}},
+			}}},
+	} {
+		line, err := json.Marshal(rec)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b.Write(line)
+		b.WriteByte('\n')
+	}
+	if err := os.WriteFile(filepath.Join(store, id+".jsonl"), []byte(b.String()), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	dir := index.DefaultDir()
+	if err := index.Ensure(dir, "", true, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	out, err := captureRun(t, "blame", file+":2", "--attribution")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "user turn (2m before edit): round the total in calc.py to two decimals") {
+		t.Fatalf("attribution prose did not show edit prompt:\n%s", out)
+	}
+	if strings.Contains(out, "check why login test failed earlier") {
+		t.Fatalf("attribution prose showed unrelated opening prompt:\n%s", out)
+	}
+
+	jsOut, err := captureRun(t, "blame", file+":2", "--attribution", "--json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got lineAnswerJSON
+	if err := json.Unmarshal([]byte(jsOut), &got); err != nil {
+		t.Fatalf("unmarshal json: %v\n%s", err, jsOut)
+	}
+	if got.Prompt != "round the total in calc.py to two decimals" || got.TurnGap != "2m" {
+		t.Errorf("JSON prompt/gap = (%q, %q)", got.Prompt, got.TurnGap)
+	}
+	if got.Session == nil || got.Session.Asked != "check why login test failed earlier" {
+		t.Errorf("JSON session.asked = %+v, want opening prompt", got.Session)
+	}
+}
