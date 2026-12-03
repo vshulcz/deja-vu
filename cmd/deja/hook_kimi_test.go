@@ -338,6 +338,12 @@ func TestKimiAutoInstallUpgradeAndDoctor(t *testing.T) {
 		`command = ` + strconv.Quote(hookRun(exe, "hook-tool-after", "--defer")),
 		`timeout = 30`,
 		``,
+		`[[hooks]]`,
+		`event = "PreToolUse"`,
+		`matcher = "^mcp__deja__"`,
+		`command = ` + strconv.Quote(hookRun(exe, "hook-mcp-call")),
+		`timeout = 30`,
+		``,
 	}, "\n")
 	if wErr := os.WriteFile(cfgPath, []byte(initial), 0o600); wErr != nil {
 		t.Fatal(wErr)
@@ -355,6 +361,9 @@ func TestKimiAutoInstallUpgradeAndDoctor(t *testing.T) {
 	if strings.Contains(cfg, "hook-tool-after --defer") {
 		t.Fatalf("upgrade left legacy hook-tool-after --defer behind:\n%s", cfg)
 	}
+	if strings.Contains(cfg, `matcher = "^mcp__deja__"`) {
+		t.Fatalf("upgrade left legacy ^mcp__deja__ matcher behind:\n%s", cfg)
+	}
 	if !strings.Contains(cfg, `command = "user-stop"`) {
 		t.Fatalf("upgrade dropped user-owned hook:\n%s", cfg)
 	}
@@ -365,7 +374,7 @@ func TestKimiAutoInstallUpgradeAndDoctor(t *testing.T) {
 		strconv.Quote(hookRun(exe, "hook-prompt", "--plain")),
 		strconv.Quote(hookRun(exe, "hook-precompact", "--harness", "kimi")),
 		strconv.Quote(hookRun(exe, "hook-session-end")),
-		`matcher = "^mcp__deja__"`,
+		`matcher = "^mcp__(deja|plugin-deja_deja)__"`,
 		strconv.Quote(hookRun(exe, "hook-mcp-call")),
 		`matcher = "^(Edit|Write|Bash)$"`,
 		strconv.Quote(hookRun(exe, "hook-tool-after", "--kimi")),

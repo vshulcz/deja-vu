@@ -81,7 +81,7 @@
 <p><code>$KIMI_CODE_HOME/config.toml</code>: <code>SessionStart</code> (<code>deja hook-context --kimi</code>), two</p>
 <p><code>UserPromptSubmit</code> hooks (<code>deja hook-context --plain --once</code>,</p>
 <p><code>deja hook-prompt --plain</code>), <code>PreCompact</code>, <code>SessionEnd</code> and <code>Stop</code></p>
-<p>(<code>deja hook-session-end</code>), <code>PreToolUse</code> on <code>^mcp__deja__</code></p>
+<p>(<code>deja hook-session-end</code>), <code>PreToolUse</code> on <code>^mcp__(deja|plugin-deja_deja)__</code></p>
 <p>(<code>deja hook-mcp-call</code>), <code>PostToolUse</code> on <code>^(Edit|Write|Bash)$</code> and</p>
 <p><code>PostToolUseFailure</code> on <code>Bash</code> (<code>deja hook-tool-after --kimi</code>), plus</p>
 <p><code>PreToolUse</code> on <code>^(Edit|Write)$</code> (<code>deja hook-tool --defer</code>). On CLI <code>&lt;= 2.8.x</code></p>
