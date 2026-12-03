@@ -1,0 +1,430 @@
+<!DOCTYPE html>
+<html lang="ru" class="no-js">
+<head>
+<script>document.documentElement.className=document.documentElement.className.replace("no-js","js")</script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>deja-vu — локальная память для Claude Code, Codex и Cursor</title>
+<meta name="theme-color" content="#0b0f10">
+<meta name="description" content="Общая локальная память, поиск по истории сессий и передача контекста между 53 кодинг-агентами (Claude Code, Codex CLI, Cursor, OpenCode, Gemini CLI, OpenClaw и ещё 47). Один Go-бинарник, ноль вызовов LLM.">
+<meta name="robots" content="index,follow,max-image-preview:large,max-snippet:-1">
+<link rel="canonical" href="https://vshulcz.github.io/deja-vu/ru/">
+<link rel="alternate" hreflang="ru" href="https://vshulcz.github.io/deja-vu/ru/">
+<link rel="alternate" hreflang="en" href="https://vshulcz.github.io/deja-vu/">
+<link rel="alternate" hreflang="x-default" href="https://vshulcz.github.io/deja-vu/">
+<link rel="describedby" type="text/markdown" href="https://vshulcz.github.io/deja-vu/llms.txt">
+<link rel="alternate" type="application/atom+xml" title="deja-vu docs" href="https://vshulcz.github.io/deja-vu/feed.xml">
+<meta property="og:type" content="website">
+<meta property="og:locale" content="ru_RU">
+<meta property="og:title" content="deja-vu — локальная память для Claude Code, Codex и Cursor">
+<meta property="og:description" content="Общая локальная память, поиск по истории сессий и передача контекста между 53 кодинг-агентами (Claude Code, Codex CLI, Cursor, OpenCode, Gemini CLI, OpenClaw и ещё 47). Один Go-бинарник, ноль вызовов LLM.">
+<meta property="og:url" content="https://vshulcz.github.io/deja-vu/ru/">
+<meta property="og:image" content="https://vshulcz.github.io/deja-vu/assets/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="deja-vu — локальная память для Claude Code, Codex и Cursor">
+<meta name="twitter:description" content="Общая локальная память, поиск по истории сессий и передача контекста между 53 кодинг-агентами (Claude Code, Codex CLI, Cursor, OpenCode, Gemini CLI, OpenClaw и ещё 47). Один Go-бинарник, ноль вызовов LLM.">
+<meta name="twitter:image" content="https://vshulcz.github.io/deja-vu/assets/og.png">
+<link rel="icon" type="image/svg+xml" sizes="16x16" href="../assets/favicon.svg">
+<link rel="icon" type="image/svg+xml" sizes="any" href="../assets/icon.svg">
+<link rel="apple-touch-icon" href="../assets/icon.svg">
+<link rel="sitemap" type="application/xml" href="https://vshulcz.github.io/deja-vu/sitemap.xml">
+<script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebSite","@id":"https://vshulcz.github.io/deja-vu/ru/#website","name":"deja-vu (RU)","alternateName":"deja","url":"https://vshulcz.github.io/deja-vu/ru/","inLanguage":"ru","description":"Локальная память, поиск по истории сессий, восстановление контекста после компакции и передача задач между 53 кодинг-агентами: Claude Code, Codex CLI, Cursor, OpenCode, Gemini CLI и другими.","isPartOf":{"@type":"WebSite","url":"https://vshulcz.github.io/deja-vu/"}},{"@type":"SoftwareApplication","@id":"https://vshulcz.github.io/deja-vu/ru/#app","name":"deja-vu","alternateName":"deja","applicationCategory":"DeveloperApplication","operatingSystem":"macOS, Linux, Windows","softwareVersion":"0.25.3","license":"https://opensource.org/licenses/MIT","url":"https://vshulcz.github.io/deja-vu/ru/","codeRepository":"https://github.com/vshulcz/deja-vu","inLanguage":"ru","description":"Один Go-бинарник без облачных вызовов LLM: индексирует уже записанные на диск сессии 53 кодинг-агентов и подключает общий поиск по ним через MCP и хуки.","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}},{"@type":"FAQPage","mainEntity":[{"@type":"Question","name":"Помнит ли Claude Code или Codex предыдущие сессии?","acceptedAnswer":{"@type":"Answer","text":"Сами по себе — нет. Новая сессия стартует с пустым окном контекста (кроме CLAUDE.md или AGENTS.md), хотя полные транскрипты всех прошлых диалогов уже лежат локально на диске. deja-vu индексирует их и подаёт релевантные решения через MCP и хуки."}},{"@type":"Question","name":"Как объединить память между Claude Code, Codex CLI, Cursor и OpenCode?","acceptedAnswer":{"@type":"Answer","text":"Выполните npx @vshulcz/deja-vu install --auto (или установите бинарник и запустите deja install --auto). Утилита строит единый индекс по хранилищам всех 53 агентов и настраивает MCP-сервер и хуки для каждого установленного инструмента."}},{"@type":"Question","name":"Отправляются ли мои сессии и код в облако или внешние LLM?","acceptedAnswer":{"@type":"Answer","text":"Нет. Индексация, поиск BM25 и очистка секретов выполняются полностью локально на вашей машине без API-ключей и сетевых запросов."}}]}]}</script>
+<style>
+:root{
+  --bg:#0b0f10; --panel:#12171a; --panel-2:#161c1f; --line:#1e262a;
+  --coat:#8787af; --coat-hi:#afafd7; --coat-dim:#5f5f87;
+  --amber:#ff8700; --ink:#f4f7f7; --body:#c4cdcf; --faint:#6b7a80;
+  --mono:"Berkeley Mono","SF Mono","JetBrains Mono","Fira Code",Menlo,monospace;
+  --sans:"Inter","SF Pro Display",-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,sans-serif;
+}
+*{margin:0;padding:0;box-sizing:border-box}
+html{scroll-behavior:smooth;overflow-x:hidden}
+body{background:var(--bg);color:var(--body);font:16px/1.65 var(--sans);
+  -webkit-font-smoothing:antialiased;overflow-x:hidden}
+a{color:var(--coat-hi);text-decoration:none}
+a:hover{color:var(--ink)}
+::selection{background:#3a3a5c;color:var(--ink)}
+
+.grid{position:fixed;inset:0;pointer-events:none;z-index:0;
+  background-image:linear-gradient(var(--line) 1px,transparent 1px),
+                   linear-gradient(90deg,var(--line) 1px,transparent 1px);
+  background-size:48px 48px;opacity:.4;
+  -webkit-mask-image:radial-gradient(ellipse 90% 55% at 50% 0%,#000 15%,transparent 70%);
+  mask-image:radial-gradient(ellipse 90% 55% at 50% 0%,#000 15%,transparent 70%)}
+
+.wrap{position:relative;z-index:1;max-width:1140px;margin:0 auto;padding:0 32px}
+
+nav{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:6px;
+  padding:16px 32px;font:13px/1 var(--mono);max-width:1140px;margin:0 auto;
+  backdrop-filter:blur(8px);background:rgba(11,15,16,.72)}
+nav .brand{display:flex;align-items:center;gap:10px;color:var(--ink);font-weight:600}
+nav .brand img{width:26px;height:26px}
+nav .sp{flex:1}
+nav .lnk{color:var(--faint);padding:7px 10px;border-radius:6px}
+nav .lnk:hover{color:var(--ink);background:var(--panel)}
+nav .cta{display:inline-flex;align-items:center;gap:6px;color:var(--bg);background:var(--coat);padding:8px 14px;border-radius:7px;font-weight:600}
+nav .cta:hover{background:var(--coat-hi);color:var(--bg)}
+
+header{padding:64px 0 84px;display:grid;grid-template-columns:minmax(0,1fr) 220px;gap:36px;align-items:center}
+h1{font:700 clamp(34px,4.5vw,52px)/1.09 var(--sans);letter-spacing:-.028em;color:var(--ink);margin-bottom:22px}
+h1 em{font-style:normal;color:var(--amber)}
+.lede{font-size:18.5px;line-height:1.58;max-width:48ch;margin-bottom:30px}
+.catwrap{justify-self:center;position:relative}
+.catwrap img{width:220px;height:220px;display:block}
+.catwrap .say{position:absolute;left:50%;transform:translateX(-50%);bottom:-14px;
+  font:11px var(--mono);color:var(--faint);white-space:nowrap;opacity:0;transition:opacity .3s}
+.catwrap:hover .say{opacity:1}
+
+.install-tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;max-width:760px}
+.itab{background:none;border:1px solid var(--line);color:var(--faint);border-radius:6px;
+  padding:4px 10px;font:11.5px var(--mono);cursor:pointer;transition:color .15s,border-color .15s,background .15s}
+.itab:hover{color:var(--ink);border-color:var(--coat-dim)}
+.itab.on{color:var(--ink);background:var(--panel);border-color:var(--coat)}
+.cmdline{display:flex;align-items:center;gap:10px;background:var(--panel);
+  border:1px solid var(--line);border-radius:10px;padding:13px 15px;font:12.5px var(--mono);max-width:760px}
+.cmdline .p{color:var(--amber)}
+.cmdline code{color:var(--ink);flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cmdline button{background:none;border:1px solid var(--line);color:var(--faint);
+  border-radius:6px;padding:5px 10px;font:11px var(--mono);cursor:pointer}
+.cmdline button:hover{color:var(--ink);border-color:var(--coat-dim)}
+.under{margin-top:12px;font:12.5px var(--mono);color:var(--faint)}
+.under b{color:var(--coat-hi);font-weight:400}
+
+.hero-actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:20px;font:12.5px var(--mono)}
+.hero-btn{display:inline-flex;align-items:center;gap:7px;padding:9px 15px;border-radius:8px;
+  border:1px solid var(--line);background:var(--panel);color:var(--ink);font-weight:600;transition:border-color .15s,background .15s}
+.hero-btn:hover{border-color:var(--coat);background:var(--panel-2);color:var(--ink)}
+.hero-btn.primary{background:var(--coat);border-color:var(--coat);color:var(--bg)}
+.hero-btn.primary:hover{background:var(--coat-hi);border-color:var(--coat-hi);color:var(--bg)}
+
+.defn{margin:-48px 0 56px;max-width:70ch;font-size:15px;color:var(--body)}
+.proof{display:grid;grid-template-columns:repeat(3,1fr);gap:1px;background:var(--line);
+  border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.proof div{background:var(--bg);padding:26px 24px}
+.proof b{display:block;font:700 31px/1 var(--sans);color:var(--ink);letter-spacing:-.02em}
+.proof b i{font-style:normal;font-size:16px;color:var(--faint);font-weight:500}
+.proof .lab{display:block;margin-top:9px;font:12.5px var(--mono);color:var(--faint)}
+.proofcap{margin:14px 0 92px;font:13px/1.5 var(--mono);color:var(--faint)}
+
+section{margin-bottom:92px}
+h2{font:700 12px/1 var(--mono);letter-spacing:.18em;color:var(--faint);
+  text-transform:uppercase;margin-bottom:18px}
+.big{font:400 clamp(22px,2.8vw,31px)/1.35 var(--sans);color:var(--ink);letter-spacing:-.02em;max-width:30ch}
+.big em{font-style:normal;color:var(--coat-hi)}
+.note{margin-top:14px;max-width:68ch;color:var(--body)}
+
+.steps{display:grid;grid-template-columns:repeat(3,1fr);gap:18px;margin-top:26px}
+.step{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:22px;display:flex;flex-direction:column;gap:10px}
+.step .n{font:700 11px var(--mono);color:var(--amber);letter-spacing:.12em}
+.step h3{font:600 17px var(--sans);color:var(--ink);line-height:1.3}
+.step p{font-size:14.5px;color:var(--faint);line-height:1.55;flex:1}
+.step .more{font:12.5px var(--mono);color:var(--coat-hi)}
+.step:hover{border-color:var(--coat-dim)}
+
+.band{position:relative;padding:72px 0;margin-bottom:92px}
+.band::before{content:"";position:absolute;inset:0 calc(50% - 50vw);
+  background:var(--panel);border-top:1px solid var(--line);border-bottom:1px solid var(--line);z-index:-1}
+
+.cardshot{border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--panel);margin-top:24px;max-width:780px}
+.cardshot img{display:block;width:100%;height:auto}
+
+.home-cmp{margin-top:24px;border:1px solid var(--line);border-radius:12px;overflow-x:auto;background:var(--panel)}
+.home-cmp table{width:100%;border-collapse:collapse;font:13px/1.55 var(--mono);min-width:680px}
+.home-cmp th,.home-cmp td{padding:12px 15px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+.home-cmp tr:last-child td{border-bottom:0}
+.home-cmp th{background:var(--panel-2);color:var(--faint);font-weight:500;font-size:11px;text-transform:uppercase;letter-spacing:.1em}
+.home-cmp tr.us td{background:rgba(135,135,175,.12);color:var(--ink)}
+.home-cmp tr.us td:first-child{color:var(--amber);font-weight:700}
+
+.closer{position:relative;padding:80px 0 88px;text-align:center;margin-top:88px}
+.closer::before{content:"";position:absolute;inset:0 calc(50% - 50vw);
+  background:var(--panel);border-top:1px solid var(--line);z-index:-1}
+.closer img{width:104px;height:104px;margin:0 auto 22px;display:block}
+.closer h2{font:700 clamp(24px,3.2vw,36px)/1.2 var(--sans);letter-spacing:-.022em;
+  color:var(--ink);text-transform:none;margin-bottom:12px}
+.closer p{color:var(--faint);font:13px var(--mono);margin-bottom:24px}
+.closer .cmdline{margin:0 auto}
+
+footer{border-top:1px solid var(--line);margin-top:0;padding:42px 0 60px;
+  display:grid;grid-template-columns:1.3fr 1fr 1fr 1fr 1fr;gap:26px;
+  font:12.5px/1.9 var(--mono);color:var(--faint)}
+footer .who{display:flex;flex-direction:column;gap:10px}
+footer .who img{width:34px;height:34px;border-radius:9px}
+footer .col b{display:block;color:var(--body);font-weight:400;text-transform:uppercase;
+  letter-spacing:.14em;font-size:10.5px;margin-bottom:8px;opacity:.75}
+footer a{display:block;color:var(--faint)}
+footer a:hover{color:var(--ink)}
+
+@media(max-width:860px){
+  header{grid-template-columns:minmax(0,1fr);gap:28px}
+  .catwrap{order:-1;justify-self:start}
+  .catwrap img{width:150px;height:150px}
+  .proof,.steps{grid-template-columns:1fr}
+  footer{grid-template-columns:1fr 1fr;gap:24px}
+}
+@media(max-width:620px){
+  .wrap{padding:0 20px}
+  nav{flex-wrap:wrap;row-gap:6px;padding:12px 20px}
+  nav .sp{display:none}
+  nav .brand{white-space:nowrap;width:100%}
+  nav .lnk{padding:6px 8px}
+  .cmdline{padding:11px 12px;font-size:11.5px}
+  .cmdline code{overflow-x:auto;text-overflow:clip}
+}
+</style>
+</head>
+<body>
+
+<div class="grid"></div>
+
+<nav>
+  <a class="brand" href="../"><img src="../assets/icon.svg" alt="">deja-vu</a>
+  <span class="sp"></span>
+  <a class="lnk" href="../view/">Демо</a>
+  <a class="lnk" href="guide/getting-started.html">Документация</a>
+  <a class="lnk" href="../registry/README.html">Агенты</a>
+  <a class="lnk" href="../">EN</a>
+  <a class="cta" href="https://github.com/vshulcz/deja-vu"><span aria-hidden="true">★</span>GitHub</a>
+</nav>
+
+<div class="wrap">
+<header>
+  <div>
+    <h1>Ваш кодинг-агент забывает <em>прошлые сессии</em> — хотя они уже на диске.</h1>
+    <p class="lede">Claude Code, Codex CLI, Cursor, OpenCode и ещё 49 агентов записывают каждый диалог, команду и ошибку в локальные файлы. <b>deja-vu</b> индексирует эту историю локально за секунды и подаёт готовые решения обратно в контекст без вызовов LLM.</p>
+    <div class="install-tabs" role="tablist" aria-label="Способ установки">
+      <button type="button" class="itab on" role="tab" aria-selected="true" data-cmd="npx @vshulcz/deja-vu install --auto" data-under="ставит <b>~/.local/bin/deja</b> и подключает MCP + хуки ко всем найденным агентам">npx (1 шаг)</button>
+      <button type="button" class="itab" role="tab" aria-selected="false" data-cmd="curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh | sh && deja install --auto" data-under="скачивает один статический бинарник и настраивает все установленные агенты">curl (macOS / Linux)</button>
+      <button type="button" class="itab" role="tab" aria-selected="false" data-cmd="brew install deja-vu && deja install --auto" data-under="формула Homebrew для macOS и Linux, затем автоподключение">Homebrew</button>
+      <button type="button" class="itab" role="tab" aria-selected="false" data-cmd="winget install vshulcz.deja-vu" data-under="нативный бинарник для Windows через winget (доступен также scoop install deja-vu)">Windows</button>
+      <button type="button" class="itab" role="tab" aria-selected="false" data-cmd="npx @vshulcz/deja-vu audit" data-under="<b>проверка без изменений</b> — покажет хранилища агентов, риск 30-дневного удаления и файлы на диске">Проверить (без установки)</button>
+    </div>
+    <div class="cmdline">
+      <span class="p">$</span>
+      <code id="i1">npx @vshulcz/deja-vu install --auto</code>
+      <button type="button" class="copy" data-copy="i1">копировать</button>
+    </div>
+    <p class="under" id="u1">ставит <b>~/.local/bin/deja</b> и подключает MCP + хуки ко всем найденным агентам</p>
+    <div class="hero-actions">
+      <a class="hero-btn primary" href="https://github.com/vshulcz/deja-vu">★ Поставить звезду на GitHub</a>
+      <a class="hero-btn" href="guide/getting-started.html">Быстрый старт →</a>
+      <a class="hero-btn" href="../view/">Живое демо в браузере →</a>
+    </div>
+  </div>
+  <div class="catwrap">
+    <img src="../assets/icon-live.svg" alt="Талисман deja-vu" width="220" height="220">
+    <span class="say">локальный индекс без облака</span>
+  </div>
+</header>
+
+<p class="defn">deja-vu (vshulcz/deja-vu) — инструмент локальной памяти и поиска по сессиям для кодинг-агентов: читает историю 53 инструментов с первого дня без фоновых демонов, облачных API-ключей и суммаризации через LLM.</p>
+
+<div class="proof">
+  <div><b>88.9% <i>hit@1 · 97.4% hit@5</i></b><span class="lab">LongMemEval-S (очищенный набор, все 470 вопросов)</span></div>
+  <div><b>12 мс <i>· ноль LLM</i></b><span class="lab">локальный BM25 по транскриптам на диске, 1 536 байт на промпт</span></div>
+  <div><b>53 <i>агента</i></b><span class="lab">Claude Code, Codex, Cursor, OpenCode, Gemini CLI, OpenClaw и др.</span></div>
+</div>
+<p class="proofcap">Без фоновой перезаписи файлов агентов и без утечек токенов и ключей API: секреты редактируются при индексации.</p>
+
+<section>
+  <h2>С чего начать и базовые вопросы</h2>
+  <p class="big">Почему агенты <em>теряют контекст</em> между сессиями и после компакции — и как вернуть его за минуту.</p>
+  <div class="steps">
+    <a class="step" href="guide/getting-started.html">
+      <span class="n">01 · УСТАНОВКА</span>
+      <h3>Быстрый старт: установка и индекс</h3>
+      <p>Установка за 10 секунд через curl, Homebrew, npm или winget, индексация прошлых месяцев работы и подключение MCP + хуков.</p>
+      <span class="more">Открыть инструкцию →</span>
+    </a>
+    <a class="step" href="guide/does-my-agent-remember.html">
+      <span class="n">02 · КАК УСТРОЕНО</span>
+      <h3>Помнит ли агент прошлые сессии?</h3>
+      <p>Что именно сохраняют на диск Claude Code, Codex, Cursor и Gemini CLI, почему новая сессия открывается пустой и как дать общую память.</p>
+      <span class="more">Читать разбор →</span>
+    </a>
+    <a class="step" href="guide/after-compaction.html">
+      <span class="n">03 · КОМПАКЦИЯ</span>
+      <h3>Что теряется при /compact и компакции</h3>
+      <p>Замер 43 реальных компакций: остаётся 77% текстовых решений, но лишь 0,2% точных команд. Как хуки возвращают рабочее состояние и ошибки.</p>
+      <span class="more">Смотреть разбор →</span>
+    </a>
+    <a class="step" href="guide/where-sessions-are-stored.html">
+      <span class="n">04 · ПУТИ НА ДИСКЕ</span>
+      <h3>Где хранятся сессии 53 кодинг-агентов</h3>
+      <p>Точные пути macOS, Linux и Windows: JSONL, SQLite-базы state.vscdb и threads.db, zstd-архивы и поиск по всем сразу.</p>
+      <span class="more">Таблица путей →</span>
+    </a>
+    <a class="step" href="guide/recover-a-deleted-session.html">
+      <span class="n">05 · ВОССТАНОВЛЕНИЕ</span>
+      <h3>Восстановление удалённой сессии Claude Code</h3>
+      <p>Четыре причины пропажи сессии из claude --resume (очистка через 30 дней, переименование папки, CLAUDE_CONFIG_DIR) и запись обратно на диск.</p>
+      <span class="more">Вернуть сессию →</span>
+    </a>
+    <a class="step" href="guide/agents.html">
+      <span class="n">06 · MCP И ХУКИ</span>
+      <h3>MCP-сервер памяти для агентов</h3>
+      <p>Как добавить один локальный MCP-сервер deja (8 режимов, 477 токенов) в Claude Code, Cursor, Codex CLI, OpenCode и Gemini CLI.</p>
+      <span class="more">Настроить MCP →</span>
+    </a>
+  </div>
+</section>
+
+<div class="band">
+<section style="margin-bottom:0">
+  <h2>Память и обслуживание по агентам</h2>
+  <p class="big">Выберите свой основной инструмент — или подключите <em>все сразу</em> к одной общей памяти.</p>
+  <p class="note">Смена инструмента посреди задачи больше не требует пересказа проекта: <code>deja handoff --to &lt;агент&gt;</code> переносит цель, изменённые файлы и незакоммиченные правки.</p>
+  <div class="steps">
+    <a class="step" href="guide/memory-for-claude-code.html">
+      <span class="n">CLAUDE CODE</span>
+      <h3>Постоянная память для Claude Code</h3>
+      <p>Ограничения CLAUDE.md и MEMORY.md на 200 строк, настройка 7 хуков через <code>deja install claude-auto</code> и плагин 477 токенов MCP.</p>
+      <span class="more">Подключить Claude Code →</span>
+    </a>
+    <a class="step" href="guide/memory-for-codex.html">
+      <span class="n">CODEX CLI</span>
+      <h3>Постоянная память для Codex CLI</h3>
+      <p>Настройка <code>~/.codex/config.toml</code> и <code>~/.codex/hooks.json</code>, одобрение в <code>/hooks</code>, почему короткие rollout-файлы удобнее искать по индексу.</p>
+      <span class="more">Подключить Codex CLI →</span>
+    </a>
+    <a class="step" href="guide/memory-for-cursor.html">
+      <span class="n">CURSOR IDE + CLI</span>
+      <h3>Общая память для Cursor и терминала</h3>
+      <p>Чтение SQLite-базы <code>state.vscdb</code> + логов CLI в единый индекс с Claude Code и Codex через <code>deja install cursor-auto</code>.</p>
+      <span class="more">Подключить Cursor →</span>
+    </a>
+    <a class="step" href="guide/memory-for-opencode.html">
+      <span class="n">OPENCODE</span>
+      <h3>Плагин памяти и MCP для OpenCode</h3>
+      <p>Чтение <code>opencode.db</code>, четыре момента автоподстановки, лимит 1 536 байт на промпт и передача задач другим CLI-агентам.</p>
+      <span class="more">Подключить OpenCode →</span>
+    </a>
+    <a class="step" href="guide/codex-history.html">
+      <span class="n">ИСТОРИЯ CODEX</span>
+      <h3>История сессий Codex CLI и сжатые .zst</h3>
+      <p>Почему <code>grep</code> пропускает файлы старше 7 дней, SQL-запросы к <code>state_5.sqlite</code> и мгновенный поиск через <code>deja</code>.</p>
+      <span class="more">Поиск в Codex →</span>
+    </a>
+    <a class="step" href="guide/session-files-on-disk.html">
+      <span class="n">УДАЛЕНИЕ CLAUDE CODE</span>
+      <h3>Как удалить сессии Claude Code безопасно</h3>
+      <p>Где лежат <code>.jsonl</code>, как отключить автоудаление через 30 дней (<code>cleanupPeriodDays</code>) и как освободить гигабайты без потери решений.</p>
+      <span class="more">Инструкция по очистке →</span>
+    </a>
+    <a class="step" href="guide/cursor-state-vscdb-too-large.html">
+      <span class="n">РАЗМЕР CURSOR</span>
+      <h3>state.vscdb в Cursor занимает 30–125 ГБ</h3>
+      <p>Два безопасных read-only SQL-запроса для поиска тяжёлых чатов, удаление устаревшего backup и сохранение архива в индекс deja.</p>
+      <span class="more">Уменьшить state.vscdb →</span>
+    </a>
+    <a class="step" href="guide/delete-cursor-chat-history.html">
+      <span class="n">ОЧИСТКА CURSOR</span>
+      <h3>Как удалить историю чатов Cursor</h3>
+      <p>Почему нельзя просто удалить <code>state.vscdb</code> целиком без потери настроек IDE и как точечно чистить чаты Cursor CLI.</p>
+      <span class="more">Удаление чатов →</span>
+    </a>
+  </div>
+</section>
+</div>
+
+<section>
+  <h2>Сравнение подходов</h2>
+  <p class="big">Работает поверх файлов, которые агенты <em>уже записали</em> за прошлые месяцы.</p>
+  <div class="cardshot">
+    <img src="../assets/demo.gif" alt="Одинаковый вопрос агенту без deja и с deja-vu — ответ находится по прошлой сессии за миллисекунды" loading="lazy">
+  </div>
+  <div class="home-cmp">
+    <table>
+      <thead><tr><th>Инструмент</th><th>С какими агентами работает</th><th>Нужен ли LLM / API-ключ</th><th>Помнит старые сессии</th><th>Выгрузка и восстановление</th></tr></thead>
+      <tbody>
+        <tr class="us"><td>deja-vu</td><td>53 агента (Claude Code, Codex, Cursor, OpenCode, Gemini…)</td><td>Нет (локальный BM25)</td><td>Да, с первого запуска</td><td>Да (write-back, handoff)</td></tr>
+        <tr><td>CLAUDE.md / AGENTS.md</td><td>Вручную для каждого агента</td><td>Нет</td><td>Только то, что записано руками</td><td>Нет</td></tr>
+        <tr><td>claude-mem</td><td>В основном Claude Code</td><td>Да (генерация заметок LLM)</td><td>Нет, только с момента установки</td><td>Нет</td></tr>
+        <tr><td>Mem0</td><td>Через SDK / MCP</td><td>Да (LLM + эмбеддинги)</td><td>Нет, только новые записи</td><td>Нет</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="closer">
+  <img src="../assets/icon-live.svg" width="104" height="104" alt="">
+  <h2>История уже на вашей машине.</h2>
+  <p>десять секунд на установку, около десяти на индексацию — и следующая сессия уже знает контекст</p>
+  <div class="cmdline">
+    <span class="p">$</span>
+    <code id="i2">curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh | sh &amp;&amp; deja install --auto</code>
+    <button type="button" class="copy" data-copy="i2">копировать</button>
+  </div>
+  <div class="hero-actions" style="justify-content:center;margin-top:22px">
+    <a class="hero-btn primary" href="https://github.com/vshulcz/deja-vu">★ Поставить звезду на GitHub</a>
+    <a class="hero-btn" href="../view/">Живое демо в браузере →</a>
+    <a class="hero-btn" href="guide/getting-started.html">Документация →</a>
+  </div>
+</section>
+
+<footer>
+  <div class="who">
+    <img src="../assets/icon.svg" alt="">
+    <span>deja-vu · лицензия MIT</span>
+    <span>локальный Go-бинарник, исходный код открыт</span>
+  </div>
+  <div class="col"><b>Старт и восстановление</b>
+    <a href="guide/getting-started.html">Быстрый старт</a>
+    <a href="guide/agents.html">MCP-сервер и агенты</a>
+    <a href="guide/does-my-agent-remember.html">Помнит ли агент сессии?</a>
+    <a href="guide/after-compaction.html">После компакции</a>
+    <a href="guide/where-sessions-are-stored.html">Где хранятся сессии</a>
+    <a href="guide/recover-a-deleted-session.html">Восстановление сессий</a>
+  </div>
+  <div class="col"><b>Агенты</b>
+    <a href="guide/memory-for-claude-code.html">Claude Code</a>
+    <a href="guide/memory-for-codex.html">Codex CLI</a>
+    <a href="guide/memory-for-cursor.html">Cursor</a>
+    <a href="guide/memory-for-opencode.html">OpenCode</a>
+  </div>
+  <div class="col"><b>Хранилище и очистка</b>
+    <a href="guide/codex-history.html">История Codex CLI</a>
+    <a href="guide/session-files-on-disk.html">Удаление Claude Code</a>
+    <a href="guide/cursor-state-vscdb-too-large.html">Размер state.vscdb</a>
+    <a href="guide/delete-cursor-chat-history.html">Удаление чатов Cursor</a>
+  </div>
+  <div class="col"><b>Проект</b>
+    <a href="https://github.com/vshulcz/deja-vu">GitHub (★ Star)</a>
+    <a href="../view/">Живое демо</a>
+    <a href="../registry/README.html">Реестр форматов</a>
+    <a href="../">English (EN)</a>
+  </div>
+</footer>
+</div>
+
+<script>
+(function(){
+  var under=document.getElementById('u1');
+  var code=document.getElementById('i1');
+  document.querySelectorAll('.itab').forEach(function(b){
+    b.addEventListener('click',function(){
+      document.querySelectorAll('.itab').forEach(function(x){
+        x.classList.remove('on');
+        x.setAttribute('aria-selected','false');
+      });
+      b.classList.add('on');
+      b.setAttribute('aria-selected','true');
+      if(code)code.textContent=b.getAttribute('data-cmd');
+      if(under)under.innerHTML=b.getAttribute('data-under');
+    });
+  });
+  document.querySelectorAll('button.copy').forEach(function(btn){
+    btn.addEventListener('click',function(){
+      var id=btn.getAttribute('data-copy');
+      var el=id&&document.getElementById(id);
+      if(!el||!navigator.clipboard)return;
+      navigator.clipboard.writeText(el.textContent);
+      var prev=btn.textContent;
+      btn.textContent='скопировано';
+      setTimeout(function(){btn.textContent=prev},1400);
+    });
+  });
+})();
+</script>
+</body>
+</html>

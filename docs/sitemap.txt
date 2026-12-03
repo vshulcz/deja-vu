@@ -135,3 +135,12 @@ https://vshulcz.github.io/deja-vu/guide/claude-code-memory-md-limit.html
 https://vshulcz.github.io/deja-vu/guide/claude-code-memory-hooks.html
 https://vshulcz.github.io/deja-vu/guide/codex-memories-config.html
 https://vshulcz.github.io/deja-vu/guide/cursor-mcp-memory.html
+https://vshulcz.github.io/deja-vu/ru/
+https://vshulcz.github.io/deja-vu/ru/guide/memory-for-claude-code.html
+https://vshulcz.github.io/deja-vu/ru/guide/after-compaction.html
+https://vshulcz.github.io/deja-vu/ru/guide/where-sessions-are-stored.html
+https://vshulcz.github.io/deja-vu/ru/guide/memory-for-cursor.html
+https://vshulcz.github.io/deja-vu/ru/guide/memory-for-codex.html
+https://vshulcz.github.io/deja-vu/ru/guide/memory-for-opencode.html
+https://vshulcz.github.io/deja-vu/ru/guide/recover-a-deleted-session.html
+https://vshulcz.github.io/deja-vu/ru/guide/agents.html
