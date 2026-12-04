@@ -1,21 +1,28 @@
 package main
 
 import (
-	"bufio"
 	"errors"
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
 	"strings"
+	"sync"
+	"syscall"
 	"time"
 
+	"github.com/vshulcz/deja-vu/internal/tui"
 	"github.com/vshulcz/deja-vu/internal/vault"
 )
 
 var (
-	initFlags   = []string{"--encrypted", "--passphrase-stdin", "--auto-lock"}
-	lockFlags   = []string{"--passphrase-stdin"}
-	unlockFlags = []string{"--passphrase-stdin"}
+	vaultPromptFile   = func() *os.File { return os.Stdin }
+	vaultPromptInput  io.Reader
+	vaultPromptOutput io.Writer
+	vaultDisableEcho  = tui.DisableEcho
+	initFlags         = []string{"--encrypted", "--passphrase-stdin", "--auto-lock"}
+	lockFlags         = []string{"--passphrase-stdin"}
+	unlockFlags       = []string{"--passphrase-stdin"}
 )
 
 func cmdInit(dir string, args []string) error {
@@ -49,7 +56,7 @@ func cmdInit(dir string, args []string) error {
 	if !encrypted {
 		return errors.New("init: pass --encrypted to initialize encrypted storage")
 	}
-	pass, err := readVaultPassphrase(passStdin, true)
+	pass, err := readVaultPassphraseWithConfirm(passStdin, true, true)
 	if err != nil {
 		return err
 	}
@@ -123,27 +130,121 @@ func cmdUnlock(dir string, args []string) error {
 }
 
 func readVaultPassphrase(fromStdin, required bool) (string, error) {
-	if !fromStdin {
-		if p := os.Getenv(vault.EnvVaultPassphrase); p != "" {
-			return p, nil
+	return readVaultPassphraseWithConfirm(fromStdin, required, false)
+}
+
+func readVaultPassphraseWithConfirm(fromStdin, required, confirm bool) (string, error) {
+	inFile := vaultPromptFile()
+	in := vaultPromptInput
+	if in == nil {
+		if inFile != nil {
+			in = inFile
+		} else {
+			in = os.Stdin
 		}
-		if fi, err := os.Stdin.Stat(); err == nil && (fi.Mode()&os.ModeCharDevice) == 0 {
+	}
+	out := vaultPromptOutput
+	if out == nil {
+		out = os.Stderr
+	}
+	if fromStdin {
+		pass, err := readPassphraseLine(in)
+		if err != nil {
+			return "", err
+		}
+		if required && pass == "" {
+			return "", errors.New("empty passphrase")
+		}
+		return pass, nil
+	}
+	if p := os.Getenv(vault.EnvVaultPassphrase); p != "" {
+		return p, nil
+	}
+	if inFile != nil {
+		if fi, err := inFile.Stat(); err == nil && (fi.Mode()&os.ModeCharDevice) == 0 {
 			// Piped non-TTY without --passphrase-stdin stays explicit unless env is set.
 			if !required {
 				return "", nil
 			}
 			return "", errors.New("passphrase required — pass --passphrase-stdin or set " + vault.EnvVaultPassphrase)
 		}
-		fmt.Fprint(os.Stderr, "Passphrase: ")
 	}
-	r := bufio.NewReader(os.Stdin)
-	line, err := r.ReadString('\n')
-	if err != nil && !errors.Is(err, io.EOF) {
+	pass, err := readHiddenVaultLine(inFile, in, out, "Vault passphrase: ")
+	if err != nil {
 		return "", err
 	}
-	pass := strings.TrimRight(line, "\r\n")
 	if required && pass == "" {
 		return "", errors.New("empty passphrase")
 	}
+	if confirm {
+		again, err := readHiddenVaultLine(inFile, in, out, "Confirm vault passphrase: ")
+		if err != nil {
+			return "", err
+		}
+		if again != pass {
+			return "", errors.New("vault passphrases do not match")
+		}
+	}
 	return pass, nil
+}
+
+func readHiddenVaultLine(inFile *os.File, in io.Reader, out io.Writer, prompt string) (string, error) {
+	fmt.Fprint(out, prompt)
+	restore, hidden := vaultDisableEcho(inFile)
+	if restore == nil {
+		restore = func() {}
+	}
+	done := make(chan struct{})
+	sigCh := make(chan os.Signal, 2)
+	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		select {
+		case sig := <-sigCh:
+			restore()
+			if hidden {
+				if f, ok := out.(*os.File); ok {
+					_, _ = f.WriteString("\n")
+				}
+			}
+			signal.Stop(sigCh)
+			signal.Reset(sig)
+			if p, perr := os.FindProcess(os.Getpid()); perr == nil {
+				_ = p.Signal(sig)
+			}
+		case <-done:
+		}
+	})
+	defer func() {
+		signal.Stop(sigCh)
+		close(done)
+		wg.Wait()
+		restore()
+	}()
+	pass, err := readPassphraseLine(in)
+	if hidden {
+		fmt.Fprintln(out)
+	}
+	return pass, err
+}
+
+func readPassphraseLine(r io.Reader) (string, error) {
+	var buf [1]byte
+	var line []byte
+	for {
+		n, err := r.Read(buf[:])
+		if n > 0 {
+			if buf[0] == '\n' {
+				break
+			}
+			line = append(line, buf[0])
+		}
+		if err != nil {
+			if errors.Is(err, io.EOF) {
+				break
+			}
+			return "", err
+		}
+	}
+	return strings.TrimRight(string(line), "\r\n"), nil
 }
