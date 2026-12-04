@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"github.com/vshulcz/deja-vu/internal/digest"
 	"github.com/vshulcz/deja-vu/internal/index"
@@ -11,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -821,6 +823,45 @@ func TestHandoffExecMissingBinary(t *testing.T) {
 	err := runHandoff(index.DefaultDir(), []string{"--to", "grok", "c3", "--exec"}, discardWriter{})
 	if err == nil || !strings.Contains(err.Error(), "not installed") {
 		t.Fatalf("exec missing binary error = %v", err)
+	}
+}
+
+func TestHandoffExecUsesExecInteractive(t *testing.T) {
+	withStatsStores(t)
+	binDir := t.TempDir()
+	binName := "codex"
+	if runtime.GOOS == "windows" {
+		binName = "codex.exe"
+	}
+	if err := os.WriteFile(filepath.Join(binDir, binName), []byte("#!/bin/sh\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", binDir)
+
+	var gotDir string
+	var gotArgv []string
+	orig := execInteractive
+	execInteractive = func(dir string, argv []string) error {
+		gotDir = dir
+		gotArgv = slices.Clone(argv)
+		return nil
+	}
+	t.Cleanup(func() { execInteractive = orig })
+
+	if err := runHandoff(index.DefaultDir(), []string{"--to", "codex", "c3", "--exec"}, discardWriter{}); err != nil {
+		t.Fatalf("runHandoff --exec: %v", err)
+	}
+	if gotDir != "" {
+		t.Fatalf("dir = %q, want empty", gotDir)
+	}
+	if len(gotArgv) != 2 || gotArgv[0] != "codex" || !strings.Contains(gotArgv[1], "picking up work handed off") {
+		t.Fatalf("unexpected argv = %q", gotArgv)
+	}
+
+	boom := errors.New("exec boom")
+	execInteractive = func(string, []string) error { return boom }
+	if err := runHandoff(index.DefaultDir(), []string{"--to", "codex", "c3", "--exec"}, discardWriter{}); !errors.Is(err, boom) {
+		t.Fatalf("error = %v, want %v", err, boom)
 	}
 }
 

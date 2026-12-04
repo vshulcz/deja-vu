@@ -5,6 +5,7 @@ import (
 	"crypto/md5" //nolint:gosec // Cursor names its chat folder by this hash
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"github.com/vshulcz/deja-vu/internal/index"
 	"github.com/vshulcz/deja-vu/internal/model"
 	"github.com/vshulcz/deja-vu/internal/sources"
@@ -15,6 +16,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -3032,5 +3034,53 @@ func TestWriteBackRefusalSaysWhatIsMissing(t *testing.T) {
 	err = writeBackSession(index.DefaultDir(), s, &bytes.Buffer{})
 	if err == nil || !strings.Contains(err.Error(), "deja show") {
 		t.Fatalf("an unsupported harness: %v", err)
+	}
+}
+
+func TestResumeExecUsesExecInteractive(t *testing.T) {
+	tmp := hermeticEnv(t)
+	workDir := filepath.Join(tmp, "proj")
+	if err := os.MkdirAll(workDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	cwdJSON, err := json.Marshal(workDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	claudeRoot := os.Getenv("DEJA_CLAUDE_ROOT")
+	encoded := strings.Map(func(r rune) rune {
+		if r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' {
+			return r
+		}
+		return '-'
+	}, workDir)
+	writeClaudeFixture(t, filepath.Join(claudeRoot, encoded, "res1.jsonl"), "res1", []string{
+		`{"type":"user","sessionId":"res1","cwd":` + string(cwdJSON) + `,"timestamp":"2026-01-02T10:00:00Z","message":{"role":"user","content":"resume me"}}`,
+		`{"type":"assistant","sessionId":"res1","cwd":` + string(cwdJSON) + `,"timestamp":"2026-01-02T10:01:00Z","message":{"role":"assistant","content":"ok"}}`,
+	})
+	var gotDir string
+	var gotArgv []string
+	orig := execInteractive
+	execInteractive = func(dir string, argv []string) error {
+		gotDir = dir
+		gotArgv = slices.Clone(argv)
+		return nil
+	}
+	t.Cleanup(func() { execInteractive = orig })
+
+	if runErr := runResume(index.DefaultDir(), []string{"res1", "--exec"}, io.Discard); runErr != nil {
+		t.Fatalf("runResume --exec: %v", runErr)
+	}
+	if !slices.Equal(gotArgv, []string{"claude", "--resume", "res1"}) {
+		t.Fatalf("argv = %q, want [claude --resume res1]", gotArgv)
+	}
+	if gotDir != workDir {
+		t.Fatalf("dir = %q, want %q", gotDir, workDir)
+	}
+
+	boom := errors.New("exec boom")
+	execInteractive = func(string, []string) error { return boom }
+	if runErr := runResume(index.DefaultDir(), []string{"res1", "--exec"}, io.Discard); !errors.Is(runErr, boom) {
+		t.Fatalf("error = %v, want %v", runErr, boom)
 	}
 }
