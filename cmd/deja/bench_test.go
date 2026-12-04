@@ -1277,7 +1277,7 @@ func benchCorpusHash(t *testing.T, sub string, args ...string) string {
 func TestBenchSeedChangesTheCorpusOnEverySubcommand(t *testing.T) {
 	hermeticEnv(t)
 	t.Chdir(t.TempDir())
-	for _, sub := range []string{"recall", "context", "prompt", "block"} {
+	for _, sub := range []string{"recall", "context", "prompt", "block", "experience"} {
 		one := benchCorpusHash(t, sub, "--seed", "1", "--json")
 		other := benchCorpusHash(t, sub, "--seed", "7", "--json")
 		if one == "" || other == "" {

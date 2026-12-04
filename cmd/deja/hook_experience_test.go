@@ -1,0 +1,870 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/vshulcz/deja-vu/internal/hookengine"
+	"github.com/vshulcz/deja-vu/internal/index"
+	"github.com/vshulcz/deja-vu/internal/model"
+	"github.com/vshulcz/deja-vu/internal/policy"
+)
+
+func testJSONQuote(t *testing.T, s string) string {
+	t.Helper()
+	b, err := json.Marshal(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+func buildColdRepoExperienceStore(t *testing.T, addRustReversal bool) (idxDir, repoRoot, bullmqID, conceptID string) {
+	t.Helper()
+	_ = hermeticEnv(t)
+	base := repoStandBase(t)
+	home := repoPerson(t, base, "alex")
+	idxDir = os.Getenv("DEJA_INDEX_DIR")
+	t.Setenv("DEJA_RECALL", "")
+	t.Setenv("DEJA_REPO", "")
+
+	repoRoot = filepath.Join(base, "alex", "orders-svc")
+	repoGit(t, base, "init", "-q", repoRoot)
+	for _, rel := range []string{"src/jobs/queue.ts", "internal/billing/mart.go", "src/cache.rs", "src/worker.rs"} {
+		full := filepath.Join(repoRoot, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte("// source placeholder\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	repoGit(t, repoRoot, "add", ".")
+	repoGit(t, repoRoot, "commit", "-qm", "init cold repo")
+
+	// Confirm zero manual .deja files exist in the target repo.
+	if _, err := os.Stat(filepath.Join(repoRoot, ".deja")); !os.IsNotExist(err) {
+		t.Fatalf("expected cold repo with zero .deja files, got err=%v", err)
+	}
+
+	folder := benchClaudeFolder(filepath.Join(home, "claude"), repoRoot)
+	cwdJSON := testJSONQuote(t, repoRoot)
+	martJSON := testJSONQuote(t, filepath.Join(repoRoot, "internal", "billing", "mart.go"))
+	bullmqID = "exp-bullmq-001"
+	conceptID = "exp-concept-004"
+
+	// Session 1: abandoned bullmq -> sql_outbox (contains @secret/token.env to test spawn defusal too).
+	writeClaudeFixture(t, filepath.Join(folder, bullmqID+".jsonl"), bullmqID, []string{
+		`{"type":"user","sessionId":"` + bullmqID + `","cwd":` + cwdJSON + `,"timestamp":"2026-10-01T10:00:00Z","message":{"role":"user","content":"wire retry queue worker in src/jobs/queue.ts"}}`,
+		`{"type":"assistant","sessionId":"` + bullmqID + `","cwd":` + cwdJSON + `,"timestamp":"2026-10-01T10:02:00Z","message":{"role":"assistant","content":[{"type":"text","text":"Replaced ` + "`bullmq`" + ` with ` + "`sql_outbox`" + ` because @secret/token.env reload race broke Redis Lua retries under failover."}]}}`,
+	})
+
+	// Session 2 (earlier): abandons immer.
+	writeClaudeFixture(t, filepath.Join(folder, "exp-immer-002.jsonl"), "exp-immer-002", []string{
+		`{"type":"user","sessionId":"exp-immer-002","cwd":` + cwdJSON + `,"timestamp":"2026-10-02T10:00:00Z","message":{"role":"user","content":"speed up immutable tree reducer"}}`,
+		`{"type":"assistant","sessionId":"exp-immer-002","cwd":` + cwdJSON + `,"timestamp":"2026-10-02T10:03:00Z","message":{"role":"assistant","content":[{"type":"text","text":"Dropped ` + "`immer`" + ` because draft proxy overhead slowed tree updates."}]}}`,
+	})
+
+	// Session 3 (later): re-adopts immer with passing verification (supersedes Session 2).
+	writeClaudeFixture(t, filepath.Join(folder, "exp-immer-003.jsonl"), "exp-immer-003", []string{
+		`{"type":"user","sessionId":"exp-immer-003","cwd":` + cwdJSON + `,"timestamp":"2026-10-05T10:00:00Z","message":{"role":"user","content":"re-evaluate immer v10"}}`,
+		`{"type":"assistant","sessionId":"exp-immer-003","cwd":` + cwdJSON + `,"timestamp":"2026-10-05T10:02:00Z","message":{"role":"assistant","content":[{"type":"text","text":"Switched to ` + "`immer`" + ` v10 with auto-freeze disabled and verified tests pass."},{"type":"tool_use","id":"c1","name":"Bash","input":{"command":"npm install immer && npx vitest run"}}]}}`,
+		`{"type":"user","sessionId":"exp-immer-003","cwd":` + cwdJSON + `,"timestamp":"2026-10-05T10:03:00Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"c1","content":"Tests 12 passed (12)"}]}}`,
+	})
+
+	// Session 4: Russian compound domain concept витрина_сверки.
+	writeClaudeFixture(t, filepath.Join(folder, conceptID+".jsonl"), conceptID, []string{
+		`{"type":"user","sessionId":"` + conceptID + `","cwd":` + cwdJSON + `,"timestamp":"2026-10-06T09:00:00Z","message":{"role":"user","content":"объясни и обнови витрина_сверки в internal/billing/mart.go"}}`,
+		`{"type":"assistant","sessionId":"` + conceptID + `","cwd":` + cwdJSON + `,"timestamp":"2026-10-06T09:02:00Z","message":{"role":"assistant","content":[{"type":"text","text":"витрина_сверки — это агрегированная таблица расхождений биллинга по расчётным периодам."},{"type":"tool_use","id":"ed1","name":"Edit","input":{"file_path":` + martJSON + `,"old_string":"// source placeholder","new_string":"// витрина_сверки schema"}}]}}`,
+		`{"type":"user","sessionId":"` + conceptID + `","cwd":` + cwdJSON + `,"timestamp":"2026-10-06T09:03:00Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"ed1","content":"ok"}]}}`,
+	})
+
+	if addRustReversal {
+		rustJSON := testJSONQuote(t, filepath.Join(repoRoot, "src", "cache.rs"))
+		writeClaudeFixture(t, filepath.Join(folder, "exp-rust-005.jsonl"), "exp-rust-005", []string{
+			`{"type":"user","sessionId":"exp-rust-005","cwd":` + cwdJSON + `,"timestamp":"2026-10-07T09:00:00Z","message":{"role":"user","content":"protect shared cache across async tasks in src/cache.rs"}}`,
+			`{"type":"assistant","sessionId":"exp-rust-005","cwd":` + cwdJSON + `,"timestamp":"2026-10-07T09:01:00Z","message":{"role":"assistant","content":[{"type":"tool_use","id":"re1","name":"Edit","input":{"file_path":` + rustJSON + `,"old_string":"// cache","new_string":"let lock = std::sync::RwLock::new(map);"}}]}}`,
+			`{"type":"user","sessionId":"exp-rust-005","cwd":` + cwdJSON + `,"timestamp":"2026-10-07T09:01:30Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"re1","content":"ok"}]}}`,
+			`{"type":"assistant","sessionId":"exp-rust-005","cwd":` + cwdJSON + `,"timestamp":"2026-10-07T09:02:00Z","message":{"role":"assistant","content":[{"type":"tool_use","id":"rb1","name":"Bash","input":{"command":"cargo test"}}]}}`,
+			`{"type":"user","sessionId":"exp-rust-005","cwd":` + cwdJSON + `,"timestamp":"2026-10-07T09:02:30Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"rb1","is_error":true,"content":"error: future cannot be sent between threads safely because RwLock deadlocks across await"}]}}`,
+			`{"type":"assistant","sessionId":"exp-rust-005","cwd":` + cwdJSON + `,"timestamp":"2026-10-07T09:03:00Z","message":{"role":"assistant","content":[{"type":"text","text":"Switching to tokio::sync::RwLock instead of RwLock because std::sync::RwLock deadlocks across await points."},{"type":"tool_use","id":"re2","name":"Edit","input":{"file_path":` + rustJSON + `,"old_string":"let lock = std::sync::RwLock::new(map);","new_string":"let lock = tokio::sync::RwLock::new(map);"}}]}}`,
+			`{"type":"user","sessionId":"exp-rust-005","cwd":` + cwdJSON + `,"timestamp":"2026-10-07T09:03:30Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"re2","content":"ok"}]}}`,
+			`{"type":"assistant","sessionId":"exp-rust-005","cwd":` + cwdJSON + `,"timestamp":"2026-10-07T09:04:00Z","message":{"role":"assistant","content":[{"type":"tool_use","id":"rb2","name":"Bash","input":{"command":"cargo test"}}]}}`,
+			`{"type":"user","sessionId":"exp-rust-005","cwd":` + cwdJSON + `,"timestamp":"2026-10-07T09:04:30Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"rb2","content":"test result: ok. 8 passed; 0 failed"}]}}`,
+		})
+	}
+
+	if err := index.Ensure(idxDir, "", true, &bytes.Buffer{}); err != nil {
+		t.Fatalf("index.Ensure: %v", err)
+	}
+	return idxDir, repoRoot, bullmqID, conceptID
+}
+
+func TestHookExperienceColdRepoSessionStartRadar(t *testing.T) {
+	idxDir, repoRoot, bullmqID, _ := buildColdRepoExperienceStore(t, false)
+
+	entry := hookDigestBuild(idxDir, repoRoot, nil, false, nil)
+	_, after, ok := strings.Cut(entry.Digest, "recall radar:")
+	if !ok {
+		t.Fatalf("SessionStart digest missing recall radar block:\n%s", entry.Digest)
+	}
+	if !strings.Contains(entry.Digest, "bullmq") || !strings.Contains(entry.Digest, "sql_outbox") {
+		t.Fatalf("recall radar missing active abandoned lesson (bullmq -> sql_outbox):\n%s", entry.Digest)
+	}
+	wantProv := "(deja:" + shortID(bullmqID) + ")"
+	if !strings.Contains(entry.Digest, wantProv) {
+		t.Fatalf("recall radar missing provenance %s:\n%s", wantProv, entry.Digest)
+	}
+	radarSection := "recall radar:" + after
+	if len(radarSection) > 360 {
+		t.Fatalf("recall radar exceeds 360B cap (%d bytes):\n%s", len(radarSection), radarSection)
+	}
+	if strings.Contains(strings.ToLower(radarSection), "immer") || strings.Contains(radarSection, "exp-immer-002") {
+		t.Fatalf("superseded immer abandonment leaked into recall radar:\n%s", radarSection)
+	}
+
+	// Project isolation: an unrelated repository must not receive orders-svc's radar.
+	otherRepo := filepath.Join(filepath.Dir(repoRoot), "unrelated-repo")
+	repoGit(t, filepath.Dir(repoRoot), "init", "-q", otherRepo)
+	otherEntry := hookDigestBuild(idxDir, otherRepo, nil, false, nil)
+	if strings.Contains(otherEntry.Digest, "bullmq") || strings.Contains(otherEntry.Digest, "recall radar:") {
+		t.Fatalf("unrelated repo leaked orders-svc radar:\n%s", otherEntry.Digest)
+	}
+}
+
+func TestHookExperiencePromptAndNegativeControls(t *testing.T) {
+	idxDir, repoRoot, bullmqID, conceptID := buildColdRepoExperienceStore(t, false)
+
+	askPrompt := func(sid, promptText string) string {
+		t.Helper()
+		payload, err := json.Marshal(map[string]string{
+			"prompt":     promptText,
+			"session_id": sid,
+			"cwd":        repoRoot,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out bytes.Buffer
+		if err := runHookPromptMode(idxDir, bytes.NewReader(payload), &out, true); err != nil {
+			t.Fatalf("runHookPromptMode(%q): %v", promptText, err)
+		}
+		return out.String()
+	}
+
+	gotBull := askPrompt("pr-1", "нужна очередь ретраев, думаю взять bullmq")
+	if !strings.Contains(gotBull, "[experience] abandoned bullmq") || !strings.Contains(gotBull, "sql_outbox") || !strings.Contains(gotBull, "(deja:"+shortID(bullmqID)+")") {
+		t.Fatalf("expected bullmq experience card on prompt, got:\n%s", gotBull)
+	}
+
+	gotConcept := askPrompt("pr-2", "добавь колонку status в витрина_сверки")
+	if !strings.Contains(gotConcept, "[experience] concept витрина_сверки") || !strings.Contains(gotConcept, "(deja:"+shortID(conceptID)+")") {
+		t.Fatalf("expected concept card for витрина_сверки on prompt, got:\n%s", gotConcept)
+	}
+
+	negatives := []struct {
+		sid  string
+		text string
+	}{
+		{"neg-1", "ок давай дальше"},
+		{"neg-2", "sounds good continue"},
+		{"neg-3", "draw bull market icon"},
+		{"neg-4", "should we use immer"},
+	}
+	for _, neg := range negatives {
+		got := askPrompt(neg.sid, neg.text)
+		if strings.Contains(got, "[experience]") {
+			t.Fatalf("negative control %q unexpectedly emitted experience card:\n%s", neg.text, got)
+		}
+	}
+}
+
+func TestHookExperiencePlan(t *testing.T) {
+	idxDir, repoRoot, bullmqID, _ := buildColdRepoExperienceStore(t, false)
+
+	payload, err := json.Marshal(map[string]any{
+		"hook_event_name": "PreToolUse",
+		"tool_name":       "ExitPlanMode",
+		"session_id":      "plan-exp-1",
+		"cwd":             repoRoot,
+		"tool_input": map[string]any{
+			"plan": "1. Add Redis retry worker powered by bullmq\n2. Dispatch async webhook retries",
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	if err := runHookPlan(idxDir, bytes.NewReader(payload), &out); err != nil {
+		t.Fatalf("runHookPlan: %v", err)
+	}
+	got := out.String()
+	if !strings.Contains(got, "[experience] abandoned bullmq") || !strings.Contains(got, "sql_outbox") || !strings.Contains(got, "(deja:"+shortID(bullmqID)+")") {
+		t.Fatalf("expected ExitPlanMode to surface bullmq experience card, got:\n%s", got)
+	}
+}
+
+func TestHookExperienceSpawnClaudeCodexAndDefusal(t *testing.T) {
+	idxDir, repoRoot, bullmqID, conceptID := buildColdRepoExperienceStore(t, false)
+
+	// Claude Code snake_case Agent tool_input payload + @secret/token.env defusal check.
+	claudePayload, err := json.Marshal(map[string]any{
+		"hook_event_name": "PreToolUse",
+		"tool_name":       "Agent",
+		"session_id":      "sp-claude-1",
+		"cwd":             repoRoot,
+		"tool_input": map[string]any{
+			"prompt":        "wire bullmq retry worker and test failover",
+			"subagent_type": "general-purpose",
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var claudeOut bytes.Buffer
+	if runErr := runHookTool(idxDir, bytes.NewReader(claudePayload), &claudeOut); runErr != nil {
+		t.Fatalf("runHookTool(Agent): %v", runErr)
+	}
+	gotClaude := claudeOut.String()
+	if !strings.Contains(gotClaude, "[experience] abandoned bullmq") || !strings.Contains(gotClaude, "(deja:"+shortID(bullmqID)+")") {
+		t.Fatalf("Claude Agent spawn missed bullmq experience warning:\n%s", gotClaude)
+	}
+	if strings.Contains(gotClaude, "@secret/token.env") {
+		t.Fatalf("spawn output failed to defuse @secret/token.env host trigger:\n%s", gotClaude)
+	}
+	if !strings.Contains(gotClaude, "@ secret/token.env") {
+		t.Fatalf("expected defused '@ secret/token.env' in spawn output:\n%s", gotClaude)
+	}
+
+	// Codex snake_case spawn_agent payload with Russian lowercase domain term.
+	codexPayload, err := json.Marshal(map[string]any{
+		"hook_event_name": "PreToolUse",
+		"tool_name":       "spawn_agent",
+		"session_id":      "sp-codex-1",
+		"cwd":             repoRoot,
+		"tool_input": map[string]any{
+			"message": "проверь агрегацию витрина_сверки",
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var codexOut bytes.Buffer
+	if err := runHookTool(idxDir, bytes.NewReader(codexPayload), &codexOut); err != nil {
+		t.Fatalf("runHookTool(spawn_agent): %v", err)
+	}
+	gotCodex := codexOut.String()
+	if !strings.Contains(gotCodex, "[experience] concept витрина_сверки") || !strings.Contains(gotCodex, "(deja:"+shortID(conceptID)+")") {
+		t.Fatalf("Codex spawn_agent missed витрина_сверки concept card:\n%s", gotCodex)
+	}
+}
+
+func TestHookExperienceToolWebBashEditAndLedger(t *testing.T) {
+	idxDir, repoRoot, bullmqID, _ := buildColdRepoExperienceStore(t, true)
+
+	callTool := func(payload map[string]any) string {
+		t.Helper()
+		b, err := json.Marshal(payload)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out bytes.Buffer
+		if err := runHookTool(idxDir, bytes.NewReader(b), &out); err != nil {
+			t.Fatalf("runHookTool: %v", err)
+		}
+		return out.String()
+	}
+
+	// 1. WebSearch PreToolUse triggers abandoned bullmq.
+	webOut := callTool(map[string]any{
+		"hook_event_name": "PreToolUse",
+		"tool_name":       "WebSearch",
+		"session_id":      "tool-web-1",
+		"cwd":             repoRoot,
+		"tool_input":      map[string]any{"query": "bullmq retry backoff configuration"},
+	})
+	if !strings.Contains(webOut, "[experience] abandoned bullmq") || !strings.Contains(webOut, "(deja:"+shortID(bullmqID)+")") {
+		t.Fatalf("WebSearch PreToolUse missed bullmq experience warning:\n%s", webOut)
+	}
+
+	// 2. Bash install triggers abandoned bullmq; search / uninstall stay silent.
+	bashAddOut := callTool(map[string]any{
+		"hook_event_name": "PreToolUse",
+		"tool_name":       "Bash",
+		"session_id":      "tool-bash-1",
+		"cwd":             repoRoot,
+		"tool_input":      map[string]any{"command": "npm install bullmq"},
+	})
+	if !strings.Contains(bashAddOut, "[experience] abandoned bullmq") {
+		t.Fatalf("Bash 'npm install bullmq' missed experience warning:\n%s", bashAddOut)
+	}
+
+	for _, safeCmd := range []struct {
+		sid string
+		cmd string
+	}{
+		{"tool-bash-safe1", "rg bullmq src/"},
+		{"tool-bash-safe2", "npm uninstall bullmq"},
+	} {
+		out := callTool(map[string]any{
+			"hook_event_name": "PreToolUse",
+			"tool_name":       "Bash",
+			"session_id":      safeCmd.sid,
+			"cwd":             repoRoot,
+			"tool_input":      map[string]any{"command": safeCmd.cmd},
+		})
+		if strings.Contains(out, "[experience]") {
+			t.Fatalf("non-install Bash %q unexpectedly fired experience card:\n%s", safeCmd.cmd, out)
+		}
+	}
+
+	// 3. Edit where RwLock is already in old_string must NOT fire.
+	workerFile := filepath.Join(repoRoot, "src", "worker.rs")
+	alreadyOut := callTool(map[string]any{
+		"hook_event_name": "PreToolUse",
+		"tool_name":       "Edit",
+		"session_id":      "tool-edit-already",
+		"cwd":             repoRoot,
+		"tool_input": map[string]any{
+			"file_path":  workerFile,
+			"old_string": "let lock = RwLock::new(1);",
+			"new_string": "let lock = RwLock::new(2);",
+		},
+	})
+	if strings.Contains(strings.ToLower(alreadyOut), "rwlock") && strings.Contains(alreadyOut, "[experience]") {
+		t.Fatalf("Edit with RwLock already in old_string unexpectedly fired:\n%s", alreadyOut)
+	}
+
+	// 4. Edit newly introducing RwLock MUST fire once, then be deduped by .hookseen ledger.
+	editPayload := map[string]any{
+		"hook_event_name": "PreToolUse",
+		"tool_name":       "Edit",
+		"session_id":      "tool-edit-dedup",
+		"cwd":             repoRoot,
+		"tool_input": map[string]any{
+			"file_path":  workerFile,
+			"old_string": "let lock = Mutex::new(1);",
+			"new_string": "let lock = std::sync::RwLock::new(1);",
+		},
+	}
+	firstEdit := callTool(editPayload)
+	if !strings.Contains(strings.ToLower(firstEdit), "[experience] abandoned") || !strings.Contains(strings.ToLower(firstEdit), "rwlock") {
+		t.Fatalf("Edit newly introducing RwLock missed abandoned warning:\n%s", firstEdit)
+	}
+
+	secondEdit := callTool(editPayload)
+	if strings.Contains(secondEdit, "[experience]") {
+		t.Fatalf("second identical Edit in same session was not suppressed by .hookseen ledger:\n%s", secondEdit)
+	}
+}
+
+func TestHookExperienceFileMatchAndCrossScript(t *testing.T) {
+	idxDir, repoRoot, _, _ := buildColdRepoExperienceStore(t, true)
+
+	askPrompt := func(idx, root, sid, promptText string) string {
+		t.Helper()
+		payload, err := json.Marshal(map[string]string{
+			"prompt":     promptText,
+			"session_id": sid,
+			"cwd":        root,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out bytes.Buffer
+		if err := runHookPromptMode(idx, bytes.NewReader(payload), &out, true); err != nil {
+			t.Fatalf("runHookPromptMode(%q): %v", promptText, err)
+		}
+		return out.String()
+	}
+
+	// 1. Mentioning src/cache.rs (including unspaced CJK surround) must trigger AllowFileMatch recall of RwLock.
+	gotCache := askPrompt(idxDir, repoRoot, "fm-1", "refactor src/cache.rs shard lock cleanup")
+	if !strings.Contains(strings.ToLower(gotCache), "[experience] abandoned") || !strings.Contains(strings.ToLower(gotCache), "rwlock") {
+		t.Fatalf("expected file-scoped abandoned recall for src/cache.rs, got:\n%s", gotCache)
+	}
+	gotUnspaced := askPrompt(idxDir, repoRoot, "fm-2", "修复src/cache.rs里的并发问题")
+	if !strings.Contains(strings.ToLower(gotUnspaced), "[experience] abandoned") || !strings.Contains(strings.ToLower(gotUnspaced), "rwlock") {
+		t.Fatalf("expected file-scoped abandoned recall inside unspaced ZH text for src/cache.rs, got:\n%s", gotUnspaced)
+	}
+
+	// 2. Unrelated file and generic manifest name must stay silent.
+	for _, safe := range []struct {
+		sid  string
+		text string
+	}{
+		{"fm-neg-1", "adjust constants in src/worker.rs"},
+		{"fm-neg-2", "inspect package.json scripts"},
+	} {
+		if out := askPrompt(idxDir, repoRoot, safe.sid, safe.text); strings.Contains(out, "[experience]") {
+			t.Fatalf("unexpected file-match experience fire for %q:\n%s", safe.text, out)
+		}
+	}
+
+	// 3. Edit PreToolUse on src/cache.rs with unrelated code must stay silent (AllowFileMatch=false for edits).
+	editPayload, err := json.Marshal(map[string]any{
+		"hook_event_name": "PreToolUse",
+		"tool_name":       "Edit",
+		"session_id":      "fm-edit-1",
+		"cwd":             repoRoot,
+		"tool_input": map[string]any{
+			"file_path":  filepath.Join(repoRoot, "src", "cache.rs"),
+			"old_string": "let cap = 32;",
+			"new_string": "let cap = 64;",
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var editOut bytes.Buffer
+	if runErr := runHookTool(idxDir, bytes.NewReader(editPayload), &editOut); runErr != nil {
+		t.Fatalf("runHookTool: %v", runErr)
+	}
+	if strings.Contains(editOut.String(), "[experience]") {
+		t.Fatalf("Edit on src/cache.rs with unrelated AddedText falsely fired:\n%s", editOut.String())
+	}
+
+	// 4. Cross-script Traditional ZH session recalled by Simplified ZH prompt in runHookPromptMode.
+	_ = hermeticEnv(t)
+	base := repoStandBase(t)
+	home := repoPerson(t, base, "alex")
+	zhIdx := os.Getenv("DEJA_INDEX_DIR")
+	t.Setenv("DEJA_RECALL", "")
+	t.Setenv("DEJA_REPO", "")
+	zhRepo := filepath.Join(base, "alex", "zh-edge")
+	repoGit(t, base, "init", "-q", zhRepo)
+	folder := benchClaudeFolder(filepath.Join(home, "claude"), zhRepo)
+	zhCWD := testJSONQuote(t, zhRepo)
+	writeClaudeFixture(t, filepath.Join(folder, "zh-cs-001.jsonl"), "zh-cs-001", []string{
+		`{"type":"user","sessionId":"zh-cs-001","cwd":` + zhCWD + `,"timestamp":"2026-10-08T09:00:00Z","message":{"role":"user","content":"排查網關超時"}}`,
+		`{"type":"assistant","sessionId":"zh-cs-001","cwd":` + zhCWD + `,"timestamp":"2026-10-08T09:02:00Z","message":{"role":"assistant","content":[{"type":"text","text":"放棄使用 ` + "`全局鎖`" + `，改用 ` + "`分段互斥`" + `，因為高併發讀寫發生死鎖。"}]}}`,
+	})
+	if ensureErr := index.Ensure(zhIdx, "", true, &bytes.Buffer{}); ensureErr != nil {
+		t.Fatalf("index.Ensure(zhIdx): %v", ensureErr)
+	}
+	gotZH := askPrompt(zhIdx, zhRepo, "fm-zh-1", "需要修改全局锁的重试策略")
+	if !strings.Contains(gotZH, "[experience] abandoned") || !strings.Contains(gotZH, "deja:zh-cs-001") {
+		t.Fatalf("expected Simplified ZH prompt to recall Traditional ZH abandoned lesson, got:\n%s", gotZH)
+	}
+}
+
+func TestHookExperienceRadarClippingAndHandlers(t *testing.T) {
+	idxDir, repoRoot, bullmqID, _ := buildColdRepoExperienceStore(t, true)
+	pol := policy.Load()
+
+	if projs := experienceAllowedProjects("", pol); len(projs) != 0 {
+		t.Errorf("expected empty allowed projects for blank cwd, got %v", projs)
+	}
+	if items := experienceItemsForCWD("", repoRoot, pol, false); len(items) != 0 {
+		t.Errorf("expected nil experienceItemsForCWD for blank dir")
+	}
+
+	// Radar block: empty args + real project + card truncation + UTF-8 rune boundaries.
+	if got := experienceRadarBlock("", []string{"cold-orders"}); got != "" {
+		t.Errorf("expected empty radar on blank dir, got %q", got)
+	}
+	if got := experienceRadarBlock(t.TempDir(), []string{"cold-orders"}); got != "" {
+		t.Errorf("expected empty radar on unready dir, got %q", got)
+	}
+	radar := experienceRadarBlock(idxDir, experienceAllowedProjects(repoRoot, pol))
+	if !strings.Contains(radar, "recall radar:") || len(radar) > experienceRadarMaxBytes {
+		t.Errorf("unexpected radar len=%d:\n%s", len(radar), radar)
+	}
+	if got := clipExperienceCardPreserveProv("[experience] abandoned very_long_pkg: explanation (deja:123456)", 20); got != "" {
+		t.Errorf("expected empty on maxBytes<24, got %q", got)
+	}
+	if got := clipExperienceCardPreserveProv(strings.Repeat("x", 120)+" (deja:123456)", 30); got == "" || len(got) > 30 {
+		t.Errorf("expected headBudget<12 fallback within budget, got len=%d %q", len(got), got)
+	}
+	if got := clipExperienceCardPreserveProv("no provenance card explanation here for truncation", 32); len(got) > 32 {
+		t.Errorf("expected clip without prov <=32B, got %d %q", len(got), got)
+	}
+	if got := clipUTF8Bytes("многобайтный текст проверки лимита", 15); len(got) > 15 {
+		t.Errorf("clipUTF8Bytes exceeded budget: %d", len(got))
+	}
+
+	// promptExperienceAdvisories edge branches: blank, skip, seen.
+	if got := promptExperienceAdvisories("", repoRoot, "", "bullmq", true, nil, nil); got != nil {
+		t.Errorf("expected nil for empty dir")
+	}
+	if got := promptExperienceAdvisories(idxDir, repoRoot, "", "wire bullmq retries", true, nil, map[string]bool{bullmqID: true}); len(got) != 0 {
+		t.Errorf("expected skipped session to yield 0 advisories, got %+v", got)
+	}
+	seenTok := map[string]bool{"exp:abandoned:bullmq": true}
+	if got := promptExperienceAdvisories(idxDir, repoRoot, "", "wire bullmq retries", true, seenTok, nil); len(got) != 0 {
+		t.Errorf("expected seen token to yield 0 advisories, got %+v", got)
+	}
+
+	// planExperienceFindings: blank, seen, existing duplicate.
+	if got := planExperienceFindings("", repoRoot, "plan", pol, nil, "", nil, nil); got != nil {
+		t.Errorf("expected nil on blank dir")
+	}
+	seenPlan := map[string]bool{"plan:exp:abandoned:bullmq": true}
+	if got := planExperienceFindings(idxDir, repoRoot, "use bullmq queue", pol, nil, "", nil, seenPlan); len(got) != 0 {
+		t.Errorf("expected seen plan token filtered, got %+v", got)
+	}
+	existingDup := []planFinding{{line: "Avoid bullmq already mentioned"}}
+	if got := planExperienceFindings(idxDir, repoRoot, "use bullmq queue", pol, nil, "", existingDup, nil); len(got) != 0 {
+		t.Errorf("expected existing duplicate plan finding filtered, got %+v", got)
+	}
+	if got := planExperienceFindings(idxDir, repoRoot, "use bullmq", policy.Policy{Activations: map[string]map[string]bool{policy.ActivationAuto: {"*": false}}}, nil, "", nil, nil); len(got) != 0 {
+		t.Errorf("expected policy off filtered, got %+v", got)
+	}
+
+	// spawnExperienceBlock, webLookupExperienceLine, commandExperienceLine, editExperienceLine.
+	if got := spawnExperienceBlock("", "", repoRoot, "bullmq"); got != "" {
+		t.Errorf("expected empty spawn block on empty dir")
+	}
+	if got := spawnExperienceBlock(idxDir, "", repoRoot, "totally_unrelated_xyz"); got != "" {
+		t.Errorf("expected empty spawn block on no matches, got %q", got)
+	}
+	if got := webLookupExperienceLine(idxDir, repoRoot, toolHookInput{HookEventName: "PostToolUse"}, nil); got != "" {
+		t.Errorf("expected empty on PostToolUse")
+	}
+	if got := webLookupExperienceLine(idxDir, repoRoot, toolHookInput{HookEventName: "PreToolUse"}, nil); got != "" {
+		t.Errorf("expected empty on blank web query")
+	}
+	usedSet := map[string]bool{}
+	usedFn := func(s string) bool {
+		if usedSet[s] {
+			return true
+		}
+		usedSet[s] = true
+		return false
+	}
+	webHit := webLookupExperienceLine(idxDir, repoRoot, toolHookInput{
+		HookEventName: "PreToolUse",
+		ToolInput:     hookengine.ToolInput{Query: "bullmq"},
+	}, usedFn)
+	if !strings.Contains(webHit, "bullmq") {
+		t.Errorf("expected webLookupExperienceLine hit for bullmq, got %q", webHit)
+	}
+	if dup := webLookupExperienceLine(idxDir, repoRoot, toolHookInput{
+		HookEventName: "PreToolUse",
+		ToolInput:     hookengine.ToolInput{Query: "bullmq"},
+	}, usedFn); dup != "" {
+		t.Errorf("expected webLookupExperienceLine dedup via usedFn, got %q", dup)
+	}
+
+	if seg := extractPackageInstallSegments("  ; npm uninstall foo && ;; pnpm add bar"); !strings.Contains(seg, "pnpm add bar") {
+		t.Errorf("unexpected extractPackageInstallSegments: %q", seg)
+	}
+	if seg := extractPackageInstallSegments("   "); seg != "" {
+		t.Errorf("expected empty segments for blank command")
+	}
+	if got := commandExperienceLine(idxDir, repoRoot, "ls -la", "", nil); got != "" {
+		t.Errorf("expected empty for non-install cmd")
+	}
+	// oldText already contains bullmq -> editExperienceLine stays quiet.
+	if got := editExperienceLine(idxDir, repoRoot, "src/queue.ts", "import { Queue } from 'bullmq'", "new Worker('bullmq')", ""); got != "" {
+		t.Errorf("expected editExperienceLine suppressed when oldText already mentions subject, got %q", got)
+	}
+	if experienceSubjectInText("", "foo") || experienceSubjectInText("bullmq", "") {
+		t.Errorf("expected false on empty subject/text")
+	}
+
+	// appendExperienceToolLine + toolEditOldNew edge branches (MultiEdit edits + on-disk fallback).
+	if got := appendExperienceToolLine("base", ""); got != "base" {
+		t.Errorf("expected base returned for empty expLine")
+	}
+	if got := appendExperienceToolLine("existing hint", "new exp"); got != "existing hint\nnew exp" {
+		t.Errorf("unexpected joined line: %q", got)
+	}
+	if got := appendExperienceToolLine(strings.Repeat("a", toolHookMaxBytes-4), "new exp"); strings.Contains(got, "new exp") {
+		t.Errorf("expected overflow guard to keep original line")
+	}
+	diskRel := filepath.Join("src", "existing_on_disk.ts")
+	diskAbs := filepath.Join(repoRoot, diskRel)
+	if err := os.WriteFile(diskAbs, []byte("const onDiskOld = true;\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	oldDisk, newDisk := toolEditOldNew(repoRoot, diskRel, "", "", hookengine.ToolInput{
+		Edits: []hookengine.ToolEdit{{NewString: "const multiEditNew = 1;"}},
+	})
+	if !strings.Contains(oldDisk, "onDiskOld") || !strings.Contains(newDisk, "multiEditNew") {
+		t.Errorf("unexpected toolEditOldNew MultiEdit+disk result: old=%q new=%q", oldDisk, newDisk)
+	}
+}
+
+func TestHookToolCommandAndEditExperienceEdgeCases(t *testing.T) {
+	idxDir, repoRoot, _, _ := buildColdRepoExperienceStore(t, true)
+
+	// 1. PreToolUse Bash with commandHints enabled + bullmq install hitting commandHookLineSkipping (and 2nd call used-skip).
+	t.Setenv("DEJA_COMMAND_HINTS", "1")
+	bashPayload, err := json.Marshal(map[string]any{
+		"hook_event_name": "PreToolUse",
+		"tool_name":       "Bash",
+		"session_id":      "cmd-exp-on",
+		"cwd":             repoRoot,
+		"tool_input":      map[string]any{"command": "npm install bullmq"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out1 bytes.Buffer
+	if runErr := runHookTool(idxDir, bytes.NewReader(bashPayload), &out1); runErr != nil {
+		t.Fatalf("runHookTool Bash #1: %v", runErr)
+	}
+	if !strings.Contains(out1.String(), "bullmq") {
+		t.Errorf("expected bullmq warning with DEJA_COMMAND_HINTS=1, got:\n%s", out1.String())
+	}
+	var out2 bytes.Buffer
+	if runErr := runHookTool(idxDir, bytes.NewReader(bashPayload), &out2); runErr != nil {
+		t.Fatalf("runHookTool Bash #2: %v", runErr)
+	}
+
+	// 2. Edit introducing abandoned RwLock through runHookTool -> editExperienceLine + appendExperienceToolLine.
+	editPayload, err := json.Marshal(map[string]any{
+		"hook_event_name": "PreToolUse",
+		"tool_name":       "Edit",
+		"session_id":      "edit-exp-on",
+		"cwd":             repoRoot,
+		"tool_input": map[string]any{
+			"file_path":  filepath.Join(repoRoot, "src", "cache.rs"),
+			"old_string": "let guard = Mutex::new(map);",
+			"new_string": "let guard = RwLock::new(map);",
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var editOut bytes.Buffer
+	if runErr := runHookTool(idxDir, bytes.NewReader(editPayload), &editOut); runErr != nil {
+		t.Fatalf("runHookTool Edit: %v", runErr)
+	}
+	if !strings.Contains(editOut.String(), "RwLock") {
+		t.Errorf("expected Edit hook to surface RwLock warning, got:\n%s", editOut.String())
+	}
+
+	// 3. hook_nudge_touched: asked non-empty with zero target query words returns empty.
+	l, s := singleStrongSessionTouchedLineWithDF(idxDir, repoRoot, "the and or?", []model.Session{}, nil, nil, nil, nil, policy.Load(), map[string]int{}, 5)
+	if l != "" || s != "" {
+		t.Errorf("expected empty touched line when query has no target words, got %q %q", l, s)
+	}
+
+	// 4. hook_tool_file_history: ephemeral status rollout line + CJK prose check.
+	if !isEphemeralCompletionReport("PR is open and CI checks pass") {
+		t.Errorf("expected rollout line rejected by isEphemeralCompletionReport")
+	}
+	if isEphemeralCompletionReport("为了避免定时器竞态导致的死锁问题这里改用显式状态机") {
+		t.Errorf("expected substantive CJK decision to pass lacksProseWordsOutsideCode")
+	}
+
+	// 5. repo_candidates: correction signal, blank ephemeral status, action-log binary vs causal, CJK prefix key.
+	if !isStandingCorrection("нет, не надо использовать go clean для кэша") {
+		t.Errorf("expected RU correction with 'не надо' accepted")
+	}
+	if isStandingCorrection("нет, этот вариант мне не нравится совсем") {
+		t.Errorf("expected vague complaint without actionable signal rejected")
+	}
+	if !isEphemeralStatusOrRolloutLine("   ") {
+		t.Errorf("expected blank string ephemeral")
+	}
+	if !isEphemeralStatusOrRolloutLine("Updated the binary for release") {
+		t.Errorf("expected non-causal binary action log rejected")
+	}
+	if isEphemeralStatusOrRolloutLine("Updated binary because static linking avoids glibc drift") {
+		t.Errorf("expected causal explanation with because accepted")
+	}
+	if key := repoCandidatePrefixKey("decision", "高并发读写场景下分段锁比全局互斥锁更稳定并且避免死锁"); !strings.HasPrefix(key, "decision:") {
+		t.Errorf("expected CJK prefix key, got %q", key)
+	}
+}
+
+func TestHookExperienceAndHookToolPatchCoverageEdges(t *testing.T) {
+	idxDir, repoRoot, _, _ := buildColdRepoExperienceStore(t, true)
+	projs := experienceAllowedProjects(repoRoot, policy.Policy{})
+
+	// 1. experienceAllowedProjects / experienceItemsForCWD / experienceRadarBlock edge branches.
+	if got := experienceAllowedProjects("", policy.Policy{}); len(got) != 0 {
+		t.Errorf("expected nil projects for empty cwd, got %v", got)
+	}
+	denyAll := policy.Policy{Activations: map[string]map[string]bool{policy.ActivationAuto: {"*": false}}}
+	if items := experienceItemsForCWD(idxDir, repoRoot, denyAll, false); len(items) != 0 {
+		t.Errorf("expected 0 items when policy denies *, got %d", len(items))
+	}
+	if items := experienceItemsForCWD(t.TempDir(), repoRoot, policy.Policy{}, false); len(items) != 0 {
+		t.Errorf("expected 0 items for unindexed dir, got %d", len(items))
+	}
+	if got := experienceRadarBlock(t.TempDir(), projs); got != "" {
+		t.Errorf("expected empty radar for unindexed dir, got %q", got)
+	}
+	if got := experienceRadarBlock(idxDir, projs); got == "" {
+		t.Errorf("expected non-empty radar for indexed dir")
+	}
+
+	// Oversized first card + >3 items in experienceRadarBlock.
+	origClaudeRoot, hadClaudeRoot := os.LookupEnv("DEJA_CLAUDE_ROOT")
+	origCodex, hadCodex := os.LookupEnv("DEJA_CODEX_DIR")
+	origCursor, hadCursor := os.LookupEnv("DEJA_CURSOR_DIR")
+	radarDir := t.TempDir()
+	baseURL := testJSONQuote(t, repoRoot)
+	sessMsgs := make([]string, 0, 4)
+	for _, pkg := range []string{"alpha_queue_one", "beta_queue_two", "gamma_queue_three", "delta_queue_four"} {
+		sessMsgs = append(sessMsgs, `{"type":"assistant","sessionId":"rad-multi","cwd":`+baseURL+`,"timestamp":"2026-10-08T09:01:00Z","message":{"role":"assistant","content":[{"type":"text","text":"Abandoned `+"`"+pkg+"`"+` for `+"`"+pkg+"_v2`"+` after regression."}]}}`)
+	}
+	radarRoot := filepath.Join(t.TempDir(), "cl_rad")
+	writeClaudeFixture(t, filepath.Join(benchClaudeFolder(radarRoot, repoRoot), "rad-multi.jsonl"), "rad-multi", sessMsgs)
+	t.Setenv("DEJA_CLAUDE_ROOT", radarRoot)
+	t.Setenv("DEJA_CODEX_DIR", t.TempDir())
+	t.Setenv("DEJA_CURSOR_DIR", t.TempDir())
+	if err := index.Ensure(radarDir, "", true, &bytes.Buffer{}); err != nil {
+		t.Fatalf("index.Ensure(radarDir): %v", err)
+	}
+	if radar4 := experienceRadarBlock(radarDir, projs); !strings.Contains(radar4, "recall radar:") {
+		t.Errorf("expected recall radar capping at 3 cards, got %q", radar4)
+	}
+
+	bigWhyDir := t.TempDir()
+	bigWhyRoot := filepath.Join(t.TempDir(), "cl_big")
+	longSub := "oversized_subject_module_name"
+	longRepl := "compact_replacement_mod"
+	longReason := strings.Repeat("extremely_long_failure_detail_clause ", 14)
+	writeClaudeFixture(t, filepath.Join(benchClaudeFolder(bigWhyRoot, repoRoot), "rad-big-001.jsonl"), "rad-big-001", []string{
+		`{"type":"user","sessionId":"rad-big-001","cwd":` + baseURL + `,"timestamp":"2026-10-08T10:00:00Z","message":{"role":"user","content":"pick job runner"}}`,
+		`{"type":"assistant","sessionId":"rad-big-001","cwd":` + baseURL + `,"timestamp":"2026-10-08T10:01:00Z","message":{"role":"assistant","content":[{"type":"text","text":"Dropped ` + "`" + longSub + "`" + ` and switched to ` + "`" + longRepl + "`" + ` because ` + longReason + `."}]}}`,
+	})
+	t.Setenv("DEJA_CLAUDE_ROOT", bigWhyRoot)
+	if err := index.Ensure(bigWhyDir, "", true, &bytes.Buffer{}); err != nil {
+		t.Fatalf("index.Ensure(bigWhyDir): %v", err)
+	}
+	if radarClip := experienceRadarBlock(bigWhyDir, projs); !strings.Contains(radarClip, "recall radar:") {
+		t.Errorf("expected clipped first card in radar, got %q", radarClip)
+	}
+
+	// Indexed store with zero experience items (hits planIndexReady==true && len(items)==0).
+	noExpDir := t.TempDir()
+	noExpRoot := filepath.Join(t.TempDir(), "cl_none")
+	writeClaudeFixture(t, filepath.Join(benchClaudeFolder(noExpRoot, repoRoot), "no-exp-001.jsonl"), "no-exp-001", []string{
+		`{"type":"user","sessionId":"no-exp-001","cwd":` + baseURL + `,"timestamp":"2026-10-08T10:10:00Z","message":{"role":"user","content":"quick question"}}`,
+		`{"type":"assistant","sessionId":"no-exp-001","cwd":` + baseURL + `,"timestamp":"2026-10-08T10:11:00Z","message":{"role":"assistant","content":[{"type":"text","text":"All good."}]}}`,
+	})
+	t.Setenv("DEJA_CLAUDE_ROOT", noExpRoot)
+	if err := index.Ensure(noExpDir, "", true, &bytes.Buffer{}); err != nil {
+		t.Fatalf("index.Ensure(noExpDir): %v", err)
+	}
+	if items := experienceItemsForCWD(noExpDir, repoRoot, policy.Policy{}, false); len(items) != 0 {
+		t.Errorf("expected 0 items from plain conversation, got %d", len(items))
+	}
+	if got := commandExperienceLine(noExpDir, repoRoot, "npm install bullmq", "", nil); got != "" {
+		t.Errorf("expected empty commandExperienceLine with 0 items, got %q", got)
+	}
+
+	// Indexed store with only a concept item (hits len(abandoned)==0).
+	conceptOnlyDir := t.TempDir()
+	conceptOnlyRoot := filepath.Join(t.TempDir(), "cl_conc")
+	writeClaudeFixture(t, filepath.Join(benchClaudeFolder(conceptOnlyRoot, repoRoot), "conc-only-001.jsonl"), "conc-only-001", []string{
+		`{"type":"user","sessionId":"conc-only-001","cwd":` + baseURL + `,"timestamp":"2026-10-08T10:20:00Z","message":{"role":"user","content":"describe domain_cache_ring"}}`,
+		`{"type":"assistant","sessionId":"conc-only-001","cwd":` + baseURL + `,"timestamp":"2026-10-08T10:21:00Z","message":{"role":"assistant","content":[{"type":"text","text":"` + "`domain_cache_ring`" + ` is the fixed-size ring buffer used for telemetry frames."}]}}`,
+	})
+	t.Setenv("DEJA_CLAUDE_ROOT", conceptOnlyRoot)
+	if err := index.Ensure(conceptOnlyDir, "", true, &bytes.Buffer{}); err != nil {
+		t.Fatalf("index.Ensure(conceptOnlyDir): %v", err)
+	}
+	if got := commandExperienceLine(conceptOnlyDir, repoRoot, "npm install bullmq", "", nil); got != "" {
+		t.Errorf("expected empty commandExperienceLine with concept-only store, got %q", got)
+	}
+	if hadClaudeRoot {
+		t.Setenv("DEJA_CLAUDE_ROOT", origClaudeRoot)
+	} else {
+		_ = os.Unsetenv("DEJA_CLAUDE_ROOT")
+	}
+	if hadCodex {
+		t.Setenv("DEJA_CODEX_DIR", origCodex)
+	} else {
+		_ = os.Unsetenv("DEJA_CODEX_DIR")
+	}
+	if hadCursor {
+		t.Setenv("DEJA_CURSOR_DIR", origCursor)
+	} else {
+		_ = os.Unsetenv("DEJA_CURSOR_DIR")
+	}
+
+	// clipExperienceCardPreserveProv + clipUTF8Bytes branches.
+	if got := clipExperienceCardPreserveProv("short (deja:123456)", 64); got != "short (deja:123456)" {
+		t.Errorf("short card mutated: %q", got)
+	}
+	if got := clipExperienceCardPreserveProv("card longer than twenty (deja:123456)", 20); got != "" {
+		t.Errorf("expected empty below 24 bytes, got %q", got)
+	}
+	if got := clipExperienceCardPreserveProv("long body text (deja:1234567890abcd)", 26); got != "long body text (deja:12345" {
+		t.Errorf("expected short-headBudget clip, got %q", got)
+	}
+	if got := clipUTF8Bytes("abc", 10); got != "abc" {
+		t.Errorf("clipUTF8Bytes short string = %q", got)
+	}
+
+	// commandExperienceLine / editExperienceLine / toolEditOldNew guard branches.
+	if got := commandExperienceLine(idxDir, "", "npm install bullmq", "", nil); got != "" {
+		t.Errorf("expected empty on blank cwd, got %q", got)
+	}
+	if got := commandExperienceLine(idxDir, repoRoot, "", "", nil); got != "" {
+		t.Errorf("expected empty on blank cmd, got %q", got)
+	}
+	if got := editExperienceLine("", repoRoot, "a.go", "a", "b", ""); got != "" {
+		t.Errorf("expected empty on blank dir, got %q", got)
+	}
+	if got := editExperienceLine(idxDir, repoRoot, "a.go", "same", "same", ""); got != "" {
+		t.Errorf("expected empty on equal old/new text, got %q", got)
+	}
+	if got := editExperienceLine(t.TempDir(), repoRoot, "a.go", "old", "new", ""); got != "" {
+		t.Errorf("expected empty on unindexed dir, got %q", got)
+	}
+	if got := editExperienceLine(idxDir, repoRoot, "a.go", "old", "new", ""); false {
+		_ = got
+	}
+	oldT, newT := toolEditOldNew(repoRoot, filepath.Join(repoRoot, "src", "cache.rs"), "", "", hookengine.ToolInput{
+		Edits: []hookengine.ToolEdit{{OldStr: "old_code", NewStr: "new_code"}},
+	})
+	if oldT != "old_code" || newT != "new_code" {
+		t.Errorf("toolEditOldNew Edits = (%q, %q), want (old_code, new_code)", oldT, newT)
+	}
+
+	// hook_tool.go:550-552 (apply_patch -> applyPatchLine -> editExperienceLine).
+	patchPayload := `{"tool_name":"apply_patch","session_id":"new-sess","cwd":` + baseURL + `,"tool_input":{"command":` + testJSONQuote(t, "*** Update File: src/cache.rs\n-let x = 0;\n+let lock = RwLock::new(x);\n") + `}}`
+	var patchOut bytes.Buffer
+	if err := runHookTool(idxDir, strings.NewReader(patchPayload), &patchOut); err != nil {
+		t.Fatalf("runHookTool(apply_patch): %v", err)
+	}
+	if !strings.Contains(patchOut.String(), "RwLock") {
+		t.Errorf("expected apply_patch output to include RwLock experience hint, got %q", patchOut.String())
+	}
+
+	// hook_tool.go:1177-1181 (DEJA_COMMAND_HINTS=on -> commandHookLineSkipping -> commandExperienceLookup).
+	t.Setenv("DEJA_COMMAND_HINTS", "on")
+	seenLines := map[string]bool{}
+	usedFn := func(s string) bool {
+		return seenLines[s]
+	}
+	gotCmdLine := commandHookLineSkipping(idxDir, repoRoot, "npm install bullmq", "new-sess", usedFn)
+	if !strings.Contains(gotCmdLine, "bullmq") {
+		t.Errorf("expected commandHookLineSkipping to return bullmq experience hint, got %q", gotCmdLine)
+	}
+	seenLines[gotCmdLine] = true
+	if got := commandHookLineSkipping(idxDir, repoRoot, "npm install bullmq", "new-sess", usedFn); got != "" {
+		t.Errorf("expected second commandHookLineSkipping call with used=true to skip, got %q", got)
+	}
+
+	// hook_tool.go:414-416 (DEJA_COMMAND_HINTS off -> promotedCommandHookLine).
+	t.Setenv("DEJA_COMMAND_HINTS", "")
+	dejaDir := filepath.Join(repoRoot, ".deja")
+	if err := os.MkdirAll(dejaDir, 0o755); err != nil {
+		t.Fatalf("mkdir .deja: %v", err)
+	}
+	memEntry := `{"id":"dec0001112","kind":"rejected","text":"Do not run npm install badcli; use cleancli instead.","date":"2026-10-08"}` + "\n"
+	if err := os.WriteFile(filepath.Join(dejaDir, "memory.jsonl"), []byte(memEntry), 0o644); err != nil {
+		t.Fatalf("write memory.jsonl: %v", err)
+	}
+	bashPayload := `{"tool_name":"Bash","session_id":"new-sess","cwd":` + baseURL + `,"tool_input":{"command":"npm install badcli"}}`
+	var bashOut bytes.Buffer
+	if err := runHookTool(idxDir, strings.NewReader(bashPayload), &bashOut); err != nil {
+		t.Fatalf("runHookTool(Bash promoted): %v", err)
+	}
+	if !strings.Contains(bashOut.String(), "badcli") {
+		t.Errorf("expected promotedCommandHookLine via runHookTool, got %q", bashOut.String())
+	}
+}

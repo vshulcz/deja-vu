@@ -329,11 +329,13 @@ var workflowMetaWords = map[string]bool{
 	"worktree": true, "worktrees": true, "branched": true, "commits": true,
 	"committed": true, "pushed": true, "pushing": true, "merged": true,
 	"merging": true, "deliverables": true, "contributor": true,
-	"blanket": true, "feat": true, "chore": true, "docs": true,
+	"feat": true, "chore": true, "docs": true,
 	"refactor": true, "perf": true, "style": true, "git": true,
 	"head": true, "tmp": true, "temp": true, "goal": true,
-	"real": true, "near": true, "slot": true, "approved": true,
-	"current": true, "follow": true, "hunt": true, "offline": true,
+	"approved": true, "current": true, "follow": true, "offline": true,
+	"sounds": true, "step": true, "steps": true, "okay": true,
+	"sure": true, "fine": true, "continue": true, "proceed": true,
+	"going": true, "agree": true,
 }
 
 func isAllDigitsWord(s string) bool {

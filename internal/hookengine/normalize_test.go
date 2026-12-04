@@ -421,4 +421,13 @@ func TestExternalMCPAndProjectPathAndToolInputCWD(t *testing.T) {
 	if !ok || filepath.ToSlash(evNested.CWD) != filepath.ToSlash(repoDir) {
 		t.Fatalf("NormalizeToolEvent toolArgs.working_directory ok=%v cwd=%q, want %q", ok, evNested.CWD, repoDir)
 	}
+
+	webEv, ok := NormalizeToolEvent([]byte(`{"tool_name":"WebSearch","tool_input":{"query":"bullmq backoff"}}`))
+	if !ok || webEv.ToolInput.Query != "bullmq backoff" || !IsWebLookupTool(webEv.ToolName) {
+		t.Fatalf("WebSearch normalize = (%+v, ok=%v)", webEv.ToolInput, ok)
+	}
+	fetchEv, ok := NormalizeToolEvent([]byte(`{"tool_name":"mcp__web__fetch","toolArgs":{"uri":"https://example.org/docs/pg-boss","q":"pg-boss"}}`))
+	if !ok || fetchEv.ToolInput.URL != "https://example.org/docs/pg-boss" || fetchEv.ToolInput.Query != "pg-boss" || !IsWebLookupTool(fetchEv.ToolName) {
+		t.Fatalf("WebFetch nested normalize = (%+v, ok=%v)", fetchEv.ToolInput, ok)
+	}
 }

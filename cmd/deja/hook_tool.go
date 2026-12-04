@@ -191,7 +191,7 @@ func runHookTool(dir string, stdin io.Reader, stdout io.Writer) error {
 // to 154 different files, which is a line on every edit saying the same thing.
 // What repeats is the decision, not the sentence built around it.
 func dedupeFact(line string) string {
-	for _, label := range []string{standingLabel, repoDecisionLabel, decisionLabel, modelOrderLabel, revertedLabel, breakageLabel, ranLabel, failLabel} {
+	for _, label := range []string{standingLabel, repoDecisionLabel, decisionLabel, modelOrderLabel, revertedLabel, breakageLabel, ranLabel, failLabel, "[experience] "} {
 		if i := strings.Index(line, label); i >= 0 {
 			return line[i:]
 		}
@@ -411,7 +411,10 @@ func toolHookLineSkipping(dir, cwd string, input toolHookInput, used func(string
 		}
 		if !commandHintsOn() {
 			if cmd := strings.TrimSpace(input.ToolInput.Command); cmd != "" {
-				return promotedCommandHookLine(dir, cwd, cmd, input.SessionID, used)
+				if line := promotedCommandHookLine(dir, cwd, cmd, input.SessionID, used); line != "" {
+					return line
+				}
+				return commandExperienceLine(dir, cwd, cmd, input.SessionID, used)
 			}
 			return ""
 		}
@@ -479,6 +482,9 @@ func toolHookLineSkipping(dir, cwd string, input toolHookInput, used func(string
 		}
 		return fileLineFor(dir, cwd, input)
 	default:
+		if hookengine.IsWebLookupTool(input.ToolName) {
+			return webLookupExperienceLine(dir, cwd, input, used)
+		}
 		if isExternalMCPEditTool(input.ToolName) {
 			if strings.TrimSpace(input.ToolInput.FilePath) == "" {
 				if patch := strings.TrimSpace(firstNonEmpty(input.ToolInput.PatchText, input.ToolInput.Patch, input.ToolInput.Command)); patch != "" {
@@ -540,6 +546,9 @@ func applyPatchLine(dir, cwd, patch string, self func(index.SessionMeta, string)
 			} else if len(line)+len(hallucinated) <= toolHookMaxBytes {
 				line += hallucinated
 			}
+		}
+		if expLine := editExperienceLine(dir, cwd, path, oldPatch, newPatch, ""); expLine != "" {
+			line = appendExperienceToolLine(line, expLine)
 		}
 		if line != "" {
 			return line
@@ -627,6 +636,12 @@ func fileLineFor(dir, cwd string, input toolHookInput) string {
 			} else if len(line)+len(mismatch) <= toolHookMaxBytes {
 				line += mismatch
 			}
+		}
+	}
+	if !isReadOnlyFileTool(input.ToolName) && !postToolEvent(input.HookEventName) {
+		oldExp, newExp := toolEditOldNew(cwd, path, rawOldStr, newStr, input.ToolInput)
+		if expLine := editExperienceLine(dir, cwd, path, oldExp, newExp, input.SessionID); expLine != "" {
+			line = appendExperienceToolLine(line, expLine)
 		}
 	}
 	return line
@@ -1157,6 +1172,11 @@ func commandHookLineSkipping(dir, cwd, cmd, self string, used func(string) bool)
 			if !used(line) {
 				return line
 			}
+			skipped = true
+		}
+		if line, expSkipped := commandExperienceLookup(dir, cwd, cmd, self, used); line != "" {
+			return line
+		} else if expSkipped {
 			skipped = true
 		}
 	}

@@ -163,6 +163,14 @@ func withoutSharedLead(a, b []string) ([]string, []string) {
 // https://github.com/o/r`.
 const substituteMinShared = 2
 
+func searchOrInspectProgram(prog string) bool {
+	switch strings.ToLower(strings.TrimSpace(prog)) {
+	case "rg", "ag", "ack", "fd", "fdfind", "bat", "batcat", "exa", "eza", "lsd", "tree", "jq", "yq", "grep", "find", "cat", "head", "tail", "ls":
+		return true
+	}
+	return false
+}
+
 // substitutedProgram reports whether cmd does the missing program's job with
 // another program: the part of the failing line that ran the missing program,
 // and a part of cmd that runs something else on mostly the same arguments.
@@ -171,11 +179,15 @@ func substitutedProgram(line, failed, cmd string) bool {
 	if missing == "" {
 		return false
 	}
+	missingIsViewer := searchOrInspectProgram(missing)
 	// Every part that ran it: `gh auth status && gh api repos/o/r/issues/1`
 	// failed on the first and meant the second.
 	want := map[string]bool{}
 	for _, part := range commandParts(failed) {
 		if commandProgram(commandTokens(part)) == missing {
+			if ViewerCommand(part) {
+				missingIsViewer = true
+			}
 			for t := range argumentTerms(part, missing) {
 				want[t] = true
 			}
@@ -187,6 +199,9 @@ func substitutedProgram(line, failed, cmd string) bool {
 	for _, part := range commandParts(cmd) {
 		prog := commandProgram(commandTokens(part))
 		if prog == "" || prog == missing || navigationCommands[prog] {
+			continue
+		}
+		if !missingIsViewer && ViewerCommand(part) {
 			continue
 		}
 		shared := 0

@@ -994,7 +994,7 @@ func scoreBodyQueryWordMatch(
 
 func explicitFileRefBasenames(asked string) map[string]bool {
 	out := map[string]bool{}
-	for tok := range strings.FieldsSeq(asked) {
+	for _, tok := range promptPathTokens(asked) {
 		tok = strings.Trim(tok, "\"'`(),:;!?[]{}<>")
 		if idx := strings.IndexByte(tok, ':'); idx > 0 {
 			tok = tok[:idx]
@@ -1015,7 +1015,7 @@ func extractExplicitRepoDirScopes(asked string, idx *repoSymbolMap) map[string]i
 		return nil
 	}
 	var out map[string]int
-	for tok := range strings.FieldsSeq(asked) {
+	for _, tok := range promptPathTokens(asked) {
 		cand := strings.Trim(tok, "\"'`()[]{}.,:;!?<>")
 		if colon := strings.IndexByte(cand, ':'); colon > 0 {
 			cand = cand[:colon]

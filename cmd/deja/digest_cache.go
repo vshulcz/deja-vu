@@ -498,6 +498,16 @@ func hookDigestBuild(dir, fromPayload string, exclude []string, variants bool, c
 		}
 		return orient
 	}
+	radarDone := false
+	var radar string
+	radarBlock := func() string {
+		if !radarDone {
+			radarDone = true
+			radar = experienceRadarBlock(dir, allowedNames)
+			mark("radar")
+		}
+		return radar
+	}
 	// Each variant works on its own copy: the steps below sort and trim in
 	// place, and the next variant has to start from the order the store gave.
 	render := func(exclude []string) hookCacheEntry {
@@ -524,8 +534,12 @@ func hookDigestBuild(dir, fromPayload string, exclude []string, variants bool, c
 			// show them (the transcript was forgotten, or aged past the window).
 			// The standing decisions still apply, so serve them alone rather than
 			// going out empty.
-			if conventions != "" {
-				return hookCacheEntry{Digest: conventions, Withheld: withheld, Projects: allowedNames}
+			combined := conventions
+			if withheld == 0 {
+				combined = joinBlocks(combined, radarBlock())
+			}
+			if combined != "" {
+				return hookCacheEntry{Digest: combined, Withheld: withheld, Projects: allowedNames}
 			}
 			// withheld travels even with nothing to show: it is the only thing
 			// that separates "the rule hid all of it" from "no history here".
@@ -582,6 +596,11 @@ func hookDigestBuild(dir, fromPayload string, exclude []string, variants bool, c
 		// environment block, from tables the build already wrote.
 		if om := orientBlock(); om != "" {
 			text += "\n" + om
+		}
+		if withheld == 0 {
+			if rb := radarBlock(); rb != "" {
+				text = joinBlocks(text, rb)
+			}
 		}
 		// The project's standing decisions lead the block: they are the user's own
 		// settled choices, and an agent should read them before the session digest,
