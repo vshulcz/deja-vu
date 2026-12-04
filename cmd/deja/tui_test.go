@@ -17,6 +17,7 @@ import (
 	"reflect"
 	"regexp"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -2181,4 +2182,55 @@ func TestTUIBuildProgressAndNews(t *testing.T) {
 
 	a.leaving = "Continuing in Codex CLI…"
 	wantOnScreen(t, screen(a.frame(120, 30)), "Continuing in Codex CLI", "Claude Code")
+}
+
+func TestTUIAfterClosuresCaptureDirByValue(t *testing.T) {
+	dir, _ := tuiStore(t)
+	binDir := t.TempDir()
+	binName := "codex"
+	if runtime.GOOS == "windows" {
+		binName = "codex.exe"
+	}
+	if err := os.WriteFile(filepath.Join(binDir, binName), []byte("#!/bin/sh\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", binDir)
+	t.Cleanup(func() { pickedOnScreen = nil })
+
+	var gotArgv []string
+	orig := execInteractive
+	execInteractive = func(_ string, argv []string) error {
+		gotArgv = slices.Clone(argv)
+		return nil
+	}
+	t.Cleanup(func() { execInteractive = orig })
+
+	a := newTestTUI(t, dir)
+	a.resumeSelected()
+	if a.after == nil {
+		t.Fatal("resumeSelected left a.after nil")
+	}
+	a.dir = filepath.Join(t.TempDir(), "stale")
+	if err := a.after(); err != nil {
+		t.Fatalf("resume after(): %v", err)
+	}
+	if len(gotArgv) < 2 || gotArgv[0] != "claude" {
+		t.Fatalf("resume argv = %q, want claude ...", gotArgv)
+	}
+
+	gotArgv = nil
+	pickedOnScreen = nil
+	a = newTestTUI(t, dir)
+	a.openContinue()
+	a.continueIn(continueTarget{id: "codex", installed: true})
+	if a.after == nil {
+		t.Fatal("continueIn left a.after nil")
+	}
+	a.dir = filepath.Join(t.TempDir(), "stale")
+	if err := a.after(); err != nil {
+		t.Fatalf("continue after(): %v", err)
+	}
+	if len(gotArgv) != 2 || gotArgv[0] != "codex" {
+		t.Fatalf("continue argv = %q, want [codex <prompt>]", gotArgv)
+	}
 }
