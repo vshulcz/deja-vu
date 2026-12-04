@@ -43,10 +43,13 @@ func starLine(dir string) string {
 	return starText
 }
 
+// cliStarTipAsk lets CLI tests bypass maybeStarTip's test.v guard.
+var cliStarTipAsk = maybeStarTip
+
 // cliStarTip wraps maybeStarTip so CLI surfaces stay quiet once the
 // one-time hook star note (.starnote) has already been shown.
 func cliStarTip(dir string, served int) string {
-	return cliStarTipLine(dir, served, maybeStarTip)
+	return cliStarTipLine(dir, served, cliStarTipAsk)
 }
 
 func cliStarTipLine(dir string, served int, ask func(string, int) string) string {
