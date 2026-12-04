@@ -842,11 +842,12 @@ func repoMemoryTargetBoost(cwd, asked string, projSelf map[string]bool) map[stri
 		return nil
 	}
 	boost := map[string]float64{}
+	pathMemo := newTouchedPathMemo("", cwd)
 	for _, e := range entries {
 		if len(e.Files) == 0 || len(e.Files) > 4 {
 			continue
 		}
-		live := resolveRepoTouchedTargets(cwd, e.Files)
+		live := resolveRepoTouchedTargetsMemo(cwd, e.Files, pathMemo)
 		if len(live) == 0 || len(live) > 4 {
 			continue
 		}
@@ -921,6 +922,7 @@ func fixPairTargetBoost(dir, cwd, asked string, skip map[string]bool) (map[strin
 	df := map[string]int{}
 	pairFileDF := map[string]int{}
 	totalPairs := 0
+	pathMemo := newTouchedPathMemo(dir, cwd)
 	for _, p := range pairs {
 		if p.Edit == "" || p.Candidate {
 			continue
@@ -942,7 +944,7 @@ func fixPairTargetBoost(dir, cwd, asked string, skip map[string]bool) (map[strin
 				continue
 			}
 		}
-		targets := resolveRepoTouchedTargets(cwd, []string{p.Edit})
+		targets := resolveRepoTouchedTargetsMemo(cwd, []string{p.Edit}, pathMemo)
 		if len(targets) == 0 {
 			continue
 		}
@@ -976,7 +978,7 @@ func fixPairTargetBoost(dir, cwd, asked string, skip map[string]bool) (map[strin
 	pairVeryRareCap := max(2, totalPairs/20)
 	hubPairCap := max(6, totalPairs/10)
 	fileSessCap := max(4, totalPairs/10)
-	fileSessionDF := projectFileSessionDF(dir, cwd, skip)
+	fileSessionDF := projectFileSessionDFWithOrienter(dir, cwd, skip, pathMemo.orienter)
 	bestBoost := map[string]float64{}
 	bestHits := map[string]int{}
 	pairSess := map[string]map[string]bool{}
@@ -1075,12 +1077,12 @@ func bm25SessionTouchedBoost(dir, cwd, asked string, skip map[string]bool) (map[
 			totalProj++
 		}
 	}
-	fileSessionDF := projectFileSessionDF(dir, cwd, skip)
+	pathMemo := newTouchedPathMemo(dir, cwd)
+	fileSessionDF := projectFileSessionDFWithOrienter(dir, cwd, skip, pathMemo.orienter)
 	hubFileCap := max(6, totalProj/14)
 	qWords := extractTargetQueryWords(cwd, asked)
 	var symIdx repoSymbolMap
 	var byRel map[string]repoFileEntry
-	pathMemo := &touchedPathMemo{}
 	boost := map[string]float64{}
 	sessCount := map[string]int{}
 	for i, s := range ranked {

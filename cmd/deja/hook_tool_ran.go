@@ -220,6 +220,10 @@ const (
 // path almost always modified alongside it (at least 3 sessions and 2/3 of the
 // focused sessions that touched path).
 func coChangeCompanionIn(cwd, path string, metas []index.SessionMeta) (string, int, int) {
+	return coChangeCompanionWithOrienter(cwd, path, metas, nil)
+}
+
+func coChangeCompanionWithOrienter(cwd, path string, metas []index.SessionMeta, orienter *pathOrienter) (string, int, int) {
 	targetBase := strings.ToLower(baseName(path))
 	if targetBase == "" {
 		return "", 0, 0
@@ -231,8 +235,16 @@ func coChangeCompanionIn(cwd, path string, metas []index.SessionMeta) (string, i
 	var tree repoFileTree
 	checkDisk := false
 	if !policy.SourceHintsOff() {
-		tree = hookRepoTree("", cwd)
-		checkDisk = tree.exists(orientPath(path, cwd)) || tree.exists(targetBase)
+		if orienter != nil {
+			tree = orienter.repoTree()
+		} else {
+			tree = hookRepoTree("", cwd)
+			orienter = newPathOrienter(cwd, &tree, nil)
+		}
+		checkDisk = tree.exists(orienter.orient(path)) || tree.exists(targetBase)
+	}
+	if orienter == nil {
+		orienter = newPathOrienter(cwd, nil, func() repoFileTree { return hookRepoTree("", cwd) })
 	}
 	for _, m := range metas {
 		key := m.Key()
@@ -250,7 +262,7 @@ func coChangeCompanionIn(cwd, path string, metas []index.SessionMeta) (string, i
 			if isScratch(t) {
 				continue
 			}
-			norm := orientPath(t, cwd)
+			norm := orienter.orient(t)
 			if norm == "" {
 				norm = baseName(t)
 			}

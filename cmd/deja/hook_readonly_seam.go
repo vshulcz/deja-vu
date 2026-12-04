@@ -24,7 +24,7 @@ func hookRepoTree(dir, cwd string) repoFileTree {
 	if d == "" {
 		d = getActiveDejaDir()
 	}
-	if t, hit, expired := orientRepoTreeCached(d, cwd, true); hit {
+	if t, hit, expired := orientRepoTreeCached(d, cwd); hit {
 		if expired && repoCheckoutRefreshAllowed(d) {
 			requestHookRefresh(d, cwd)
 		}
@@ -48,7 +48,7 @@ func hookRepoSymbolMap(dir, cwd string) repoSymbolMap {
 	if d == "" {
 		d = getActiveDejaDir()
 	}
-	if idx, hit, expired := repoSymbolMapCached(d, cwd, true); hit {
+	if idx, hit, expired := repoSymbolMapCached(d, cwd); hit {
 		if expired && repoCheckoutRefreshAllowed(d) {
 			requestHookRefresh(d, cwd)
 		}

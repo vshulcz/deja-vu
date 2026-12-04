@@ -1102,7 +1102,7 @@ func planCoupledFileFindings(
 	if len(names) == 0 {
 		return out
 	}
-	pairs := orientCoChangePairs(dir, names, cwd, orientFiles(dir, names, cwd), policy.ActivationAuto)
+	pairs := orientCoChangePairs(dir, names, cwd, orientFilesWithTree(dir, names, cwd, true), policy.ActivationAuto)
 	for _, pair := range pairs {
 		parts := strings.SplitN(pair, " (", 2)
 		if len(parts) != 2 {
