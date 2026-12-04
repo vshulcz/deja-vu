@@ -108,6 +108,7 @@ func TestBlockReportPrintsEveryArm(t *testing.T) {
 // outside the scratch directory.
 func TestBlockJSONAndIsolation(t *testing.T) {
 	outside := t.TempDir()
+	t.Chdir(t.TempDir())
 	t.Setenv("HOME", outside)
 	t.Setenv("USERPROFILE", outside)
 	t.Setenv("DEJA_EMBED_URL", "http://127.0.0.1:1")
@@ -162,6 +163,7 @@ func TestBlockArgs(t *testing.T) {
 // shows what that costs the session-start block.
 func TestTheContextBenchMeasuresOneLongSessionToo(t *testing.T) {
 	outside := t.TempDir()
+	t.Chdir(t.TempDir())
 	t.Setenv("HOME", outside)
 	t.Setenv("USERPROFILE", outside)
 	t.Setenv("DEJA_EMBED_URL", "http://127.0.0.1:1")
@@ -276,6 +278,7 @@ func TestContextCoverageAndColdArm(t *testing.T) {
 
 func TestContextJSONAndIsolation(t *testing.T) {
 	outside := t.TempDir()
+	t.Chdir(t.TempDir())
 	t.Setenv("HOME", outside)
 	t.Setenv("USERPROFILE", outside)
 	t.Setenv("DEJA_EMBED_URL", "http://127.0.0.1:1")
@@ -408,6 +411,7 @@ func TestBenchPreparesItsRunTreeElsewhere(t *testing.T) {
 // not.
 func TestBenchIngestNoUpdateRewritesTheStore(t *testing.T) {
 	hermeticEnv(t)
+	t.Chdir(t.TempDir())
 	report, err := measureIngest(bench.Seed)
 	if err != nil {
 		t.Fatal(err)
@@ -925,6 +929,7 @@ func TestTheMarathonDoesNotTakeTheSpecificQuestion(t *testing.T) {
 		t.Skip("the prompt bench builds a corpus")
 	}
 	outside := t.TempDir()
+	t.Chdir(t.TempDir())
 	t.Setenv("HOME", outside)
 	t.Setenv("USERPROFILE", outside)
 	t.Setenv("DEJA_EMBED_URL", "http://127.0.0.1:1")
@@ -996,6 +1001,8 @@ func TestPromptBenchScoresAndReports(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds an index")
 	}
+	hermeticEnv(t)
+	t.Chdir(t.TempDir())
 	report, err := measurePrompt(bench.Seed)
 	if err != nil {
 		t.Fatal(err)
@@ -1079,6 +1086,8 @@ func TestRunBenchPromptWritesJSONAndText(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds an index")
 	}
+	hermeticEnv(t)
+	t.Chdir(t.TempDir())
 	out := captureStdout(t, func() {
 		if err := runBenchPrompt([]string{"--json"}); err != nil {
 			t.Fatal(err)
@@ -1125,6 +1134,8 @@ func TestFinishPromptArmHandlesEmptyArms(t *testing.T) {
 // which is how `bench prompt` reported precision 1.00 while the hook was
 // injecting a stranger's session on a real machine (2026-08-19).
 func TestBucketArmCannotBeSatisfied(t *testing.T) {
+	hermeticEnv(t)
+	t.Chdir(t.TempDir())
 	report, err := measurePrompt(1)
 	if err != nil {
 		t.Fatal(err)
@@ -1265,6 +1276,7 @@ func benchCorpusHash(t *testing.T, sub string, args ...string) string {
 // one. Every subcommand with a seeded corpus belongs in this loop.
 func TestBenchSeedChangesTheCorpusOnEverySubcommand(t *testing.T) {
 	hermeticEnv(t)
+	t.Chdir(t.TempDir())
 	for _, sub := range []string{"recall", "context", "prompt", "block"} {
 		one := benchCorpusHash(t, sub, "--seed", "1", "--json")
 		other := benchCorpusHash(t, sub, "--seed", "7", "--json")
@@ -1304,6 +1316,7 @@ func TestBenchSeedNotANumberSaysSo(t *testing.T) {
 
 func TestBenchRecallJSONAndIsolation(t *testing.T) {
 	outside := t.TempDir()
+	t.Chdir(t.TempDir())
 	t.Setenv("HOME", outside)
 	t.Setenv("USERPROFILE", outside)
 	t.Setenv("DEJA_EMBED_URL", "http://127.0.0.1:1")
@@ -1356,6 +1369,8 @@ func TestBenchRecallJSONAndIsolation(t *testing.T) {
 }
 
 func TestBenchRecallHumanAndInvalidArgs(t *testing.T) {
+	hermeticEnv(t)
+	t.Chdir(t.TempDir())
 	t.Setenv("DEJA_EMBED_URL", "http://127.0.0.1:1")
 	out, err := captureRun(t, "bench", "recall")
 	if err != nil || !strings.Contains(out, "recall@5") || !strings.Contains(out, "hybrid: endpoint unavailable, skipped") {
@@ -1404,11 +1419,14 @@ func TestBenchHelpers(t *testing.T) {
 }
 
 func TestBenchmarkTempDirStaysInWorkspace(t *testing.T) {
+	hermeticEnv(t)
+	work := t.TempDir()
+	t.Chdir(work)
 	dir, err := benchmarkTempDir()
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = os.RemoveAll(dir) }()
+	defer releaseBenchTempDir(dir)
 	workingDir, err := os.Getwd()
 	if err != nil {
 		t.Fatal(err)
@@ -1455,6 +1473,8 @@ func TestMeasureRecallUsesFuzzyVariants(t *testing.T) {
 }
 
 func TestBenchHybridWhenEndpointIsAvailable(t *testing.T) {
+	hermeticEnv(t)
+	t.Chdir(t.TempDir())
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var request struct {
 			Input []string `json:"input"`
