@@ -51,10 +51,11 @@ func seedPathOrienterLatencyFixture(t *testing.T) (idxDir, proj string) {
 	// Seed 40 sessions touching distinct foreign worktree paths alongside beta.go,
 	// plus verified FixPair failures so projectFileSessionDF, orientCoChangePairs,
 	// coChangeCompanionIn, and fixPairTargetBoost all traverse foreign paths.
+	foreignRoot := filepath.Join(filepath.VolumeName(proj)+string(filepath.Separator), "Users", "alex", "worktrees")
 	for i := range 40 {
 		sid := fmt.Sprintf("s%02d", i)
 		group := i / 2
-		foreignAlpha := fmt.Sprintf("/Users/alex/worktrees/wt-%02d/pkg/alpha.go", group)
+		foreignAlpha := filepath.Join(foreignRoot, fmt.Sprintf("wt-%02d", group), "pkg", "alpha.go")
 		tsBase := fmt.Sprintf("2026-03-01T%02d:%02d", (10+i/30)%24, i%30)
 		errMsg := fmt.Sprintf("delta%02d socket frame timeout", group)
 		if group < 2 {
@@ -201,7 +202,9 @@ func TestSafeScanRootRejectsStaticAndUserRootsAndAcceptsSubdirs(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	t.Setenv("TMPDIR", tmpDir)
+	for _, k := range []string{"TMPDIR", "TMP", "TEMP"} {
+		t.Setenv(k, tmpDir)
+	}
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
 

@@ -1241,8 +1241,13 @@ func TestInTempDirCachesEvalTempDirAcrossTMPDIRChanges(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(outside), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	setTempDir := func(dir string) {
+		for _, k := range []string{"TMPDIR", "TMP", "TEMP"} {
+			t.Setenv(k, dir)
+		}
+	}
 
-	t.Setenv("TMPDIR", linkTmp)
+	setTempDir(linkTmp)
 	rawUnderTmp := filepath.Join(linkTmp, "work", "a.go")
 	resolvedUnderTmp := filepath.Join(evalTempDirForTest(t, linkTmp), "work", "a.go")
 	realExisting := filepath.Join(realTmp, "work", "existing.go")
@@ -1262,7 +1267,7 @@ func TestInTempDirCachesEvalTempDirAcrossTMPDIRChanges(t *testing.T) {
 		t.Fatalf("inTempDir(%q) = true outside TMPDIR %q", outside, linkTmp)
 	}
 
-	t.Setenv("TMPDIR", otherTmp)
+	setTempDir(otherTmp)
 	if inTempDir(rawUnderTmp) || inTempDir(resolvedUnderTmp) || inTempDir(realExisting) {
 		t.Fatalf("inTempDir still treated old TMPDIR %q as temp after change to %q", linkTmp, otherTmp)
 	}
