@@ -602,6 +602,9 @@ func rankedTouchedConsensusLineForPrompt(dir, cwd, asked string, ranked []model.
 	pol := policy.Load()
 	projNames := cachedProjectNameCandidates(cwd)
 	qWords := extractTargetQueryWords(cwd, asked)
+	if asked != "" && len(qWords) == 0 {
+		return "", ""
+	}
 	fileSessionDF := projectFileSessionDF(dir, cwd, skip)
 	hubFileCap := projectHubFileCap(dir, cwd, skip)
 	var symIdx repoSymbolMap
@@ -734,6 +737,9 @@ func allowTwoTermLeafMatch(qWords map[string]bool, touched []string, fileSession
 func singleStrongSessionTouchedLineWithDF(dir, cwd, asked string, ranked []model.Session, matched, strong []int, seen, skip map[string]bool, pol policy.Policy, fileSessionDF map[string]int, hubFileCap int) (string, string) {
 	projNames := cachedProjectNameCandidates(cwd)
 	qWords := extractTargetQueryWords(cwd, asked)
+	if asked != "" && len(qWords) == 0 {
+		return "", ""
+	}
 	var symIdx repoSymbolMap
 	var byRel map[string]repoFileEntry
 	pathMemo := &touchedPathMemo{}

@@ -10,10 +10,13 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
+	"github.com/vshulcz/deja-vu/internal/cjkfold"
 	"github.com/vshulcz/deja-vu/internal/digest"
 	"github.com/vshulcz/deja-vu/internal/index"
 	"github.com/vshulcz/deja-vu/internal/model"
+	"github.com/vshulcz/deja-vu/internal/query"
 	"github.com/vshulcz/deja-vu/internal/search"
 	"github.com/vshulcz/deja-vu/internal/sources"
 )
@@ -546,6 +549,175 @@ func isTechnicalRuleSymbol(tok string) bool {
 		hasMixedCaseOrUnderscore(tok)
 }
 
+func isEphemeralRuleTarget(files []string, text, asked string) bool {
+	isScratchPath := func(p string) bool {
+		slash := filepath.ToSlash(strings.ToLower(strings.TrimSpace(p)))
+		if slash == "" {
+			return false
+		}
+		if strings.HasPrefix(slash, "/tmp/") || strings.HasPrefix(slash, "/private/tmp/") || strings.HasPrefix(slash, "/var/folders/") {
+			return true
+		}
+		return sources.IsAgentScratchPath(p)
+	}
+	if len(files) > 0 {
+		allScratch := true
+		for _, f := range files {
+			if strings.TrimSpace(f) != "" && !isScratchPath(f) {
+				allScratch = false
+				break
+			}
+		}
+		if allScratch && !commandTouchesRepoEntryFiles(asked, files) {
+			return true
+		}
+	}
+	lowText := strings.ToLower(text)
+	lowAsked := strings.ToLower(asked)
+	if (strings.Contains(lowText, "/tmp/") || strings.Contains(lowText, "/private/tmp/")) &&
+		!strings.Contains(lowAsked, "/tmp/") && !strings.Contains(lowAsked, "/private/tmp/") {
+		return true
+	}
+	return false
+}
+
+// liveRuleDiscourseWords filters non-topical conversational acknowledgments that
+// grammar stopwords do not cover, avoiding unanchored prevAssistant misfires.
+var liveRuleDiscourseWords = map[string]bool{
+	"okay": true, "sure": true, "fine": true, "good": true, "sounds": true,
+	"keep": true, "going": true, "continue": true, "proceed": true,
+	"please": true, "thanks": true, "thank": true, "step": true, "steps": true,
+	"ahead": true,
+	"понял": true, "продолжаем": true, "хорошо": true, "понятно": true,
+	"ладно": true, "дальше": true,
+}
+
+func containsUnspacedScript(s string) bool {
+	for _, r := range s {
+		if cjkfold.Unspaced(r) {
+			return true
+		}
+	}
+	return false
+}
+
+func scriptTokenClass(r rune) int {
+	if !unicode.IsLetter(r) && !unicode.IsDigit(r) && r != '_' {
+		return 0
+	}
+	switch {
+	case unicode.In(r, unicode.Han):
+		return 1
+	case unicode.In(r, unicode.Katakana) || r == 'ー' || r == 'ｰ':
+		return 2
+	case unicode.In(r, unicode.Hiragana):
+		return 3
+	case unicode.In(r, unicode.Hangul):
+		return 4
+	case cjkfold.Unspaced(r):
+		return 5
+	default:
+		return 6
+	}
+}
+
+func ruleTopicWords(s string) []string {
+	folded := cjkfold.String(s)
+	var words []string
+	seen := map[string]bool{}
+	addTok := func(w string) {
+		if w == "" || seen[w] {
+			return
+		}
+		seen[w] = true
+		words = append(words, w)
+	}
+
+	var cur []rune
+	curClass := 0
+	flush := func() {
+		if len(cur) == 0 {
+			return
+		}
+		cls := curClass
+		raw := string(cur)
+		cur = cur[:0]
+		curClass = 0
+
+		if cls == 6 {
+			w := strings.ToLower(raw)
+			if utf8.RuneCountInString(w) >= 3 && !query.IsStopWord(w) && !liveRuleDiscourseWords[w] {
+				addTok(w)
+			}
+			return
+		}
+		if cls == 3 {
+			return
+		}
+		rc := utf8.RuneCountInString(raw)
+		if rc >= 2 && rc <= 8 && !query.CJKFunctionBigram(raw) {
+			addTok(raw)
+		}
+		if cls == 1 && rc >= 3 {
+			for _, bg := range cjkfold.Bigrams(raw) {
+				if !query.CJKFunctionBigram(bg) {
+					addTok(bg)
+				}
+			}
+		}
+	}
+
+	for _, r := range folded {
+		cls := scriptTokenClass(r)
+		if cls == 0 {
+			flush()
+			continue
+		}
+		if cls != curClass && len(cur) > 0 {
+			flush()
+		}
+		curClass = cls
+		cur = append(cur, unicode.ToLower(r))
+	}
+	flush()
+	for _, comp := range query.CJKTechnicalCompounds(folded) {
+		addTok(comp)
+	}
+	return words
+}
+
+func rulePromptSharesTopic(asked, text string, symbols, files []string) bool {
+	aWords := ruleTopicWords(asked)
+	if len(aWords) == 0 {
+		return false
+	}
+	targetWords := ruleTopicWords(text + " " + strings.Join(symbols, " ") + " " + strings.Join(files, " "))
+	if len(targetWords) == 0 {
+		return false
+	}
+	tSet := make(map[string]bool, len(targetWords))
+	for _, w := range targetWords {
+		tSet[w] = true
+	}
+	for _, aw := range aWords {
+		if tSet[aw] {
+			return true
+		}
+		if !containsUnspacedScript(aw) {
+			ar := []rune(aw)
+			if len(ar) >= 5 {
+				pfx := string(ar[:5])
+				for _, tw := range targetWords {
+					if strings.HasPrefix(tw, pfx) {
+						return true
+					}
+				}
+			}
+		}
+	}
+	return false
+}
+
 func sessionStandingRuleLine(dir, cwd, sessionID, asked string, seen map[string]bool, prevAssistant ...string) (string, string) {
 	if liveRulesDisabled() {
 		return "", ""
@@ -579,12 +751,20 @@ func sessionStandingRuleLine(dir, cwd, sessionID, asked string, seen map[string]
 			if !isSameSession && !isProjectFile {
 				continue
 			}
+			if isEphemeralRuleTarget(e.Files, e.Text, asked) {
+				continue
+			}
 			topicMatch := repoEntryMentionsCommand(asked, e.Text) ||
 				commandTouchesRepoEntryFiles(asked, e.Files) ||
 				mentionsAnySymbol(rec.Symbols, asked)
 			if !topicMatch && len(askedPaths) == 0 && prevAsst != "" {
-				topicMatch = repoEntryMentionsCommand(prevAsst, e.Text) ||
-					mentionsAnySymbol(rec.Symbols, prevAsst)
+				// Only allow prevAssistant to bridge an unanchored follow-up when either:
+				// (a) the prompt itself shares a topic stem with the rule, or
+				// (b) it is an explicit "Do not suggest <X>" refusal whose target is mentioned in prevAssistant.
+				if rulePromptSharesTopic(asked, e.Text, rec.Symbols, e.Files) || strings.HasPrefix(e.Text, "Do not suggest ") {
+					topicMatch = repoEntryMentionsCommand(prevAsst, e.Text) ||
+						mentionsAnySymbol(rec.Symbols, prevAsst)
+				}
 			}
 			// A session-wide turn-pair refusal ("Do not suggest <X>: ...") pinned
 			// in the current session applies to any non-file-specific prompt in
@@ -600,7 +780,11 @@ func sessionStandingRuleLine(dir, cwd, sessionID, asked string, seen map[string]
 			if seen != nil && seen[tok] {
 				continue
 			}
-			line := "User standing rule (do not violate or re-suggest): " + search.SafeText(clipDecision(e.Text, 240))
+			prov := ""
+			if from := strings.TrimSpace(e.From); from != "" && !strings.HasPrefix(from, "deja:") {
+				prov = " (deja:" + shortID(from) + ")"
+			}
+			line := "User standing rule (do not violate or re-suggest): " + search.SafeText(clipDecision(e.Text, 240)) + prov
 			return line, tok
 		}
 	}
@@ -688,24 +872,20 @@ func extractLiveRulePathsAndSymbols(cwd, text string) ([]string, []string) {
 		}
 	}
 
-	// 2. Word tokens for file names or paths
-	words := strings.FieldsFunc(text, func(r rune) bool {
-		return r == ' ' || r == '\t' || r == '\n' || r == ',' || r == ';' || r == ':' || r == '(' || r == ')'
-	})
+	// 2. Word tokens for file names or paths (splitting also on CJK script transitions).
 	root := sources.RepoRoot(cwd)
 	if root == "" {
 		root = cwd
 	}
-	for _, w := range words {
-		wClean := strings.Trim(w, "`'\".,;()[]{}")
+	checkPathCand := func(raw string) {
+		wClean := strings.Trim(raw, "`'\".,;()[]{}")
 		if wClean == "" {
-			continue
+			return
 		}
 		if isCodeFilePath(wClean) {
 			addPath(wClean)
-			continue
+			return
 		}
-		// Check if exists in cwd or root
 		for _, base := range []string{cwd, root} {
 			p := filepath.Join(base, wClean)
 			if fi, err := os.Stat(p); err == nil && !fi.IsDir() {
@@ -713,6 +893,28 @@ func extractLiveRulePathsAndSymbols(cwd, text string) ([]string, []string) {
 				break
 			}
 		}
+	}
+	words := strings.FieldsFunc(text, func(r rune) bool {
+		return r == ' ' || r == '\t' || r == '\n' || r == ',' || r == ';' || r == ':' || r == '(' || r == ')'
+	})
+	for _, w := range words {
+		checkPathCand(w)
+	}
+	// Also split unspaced script boundaries so CJK prompts around ASCII paths
+	// (e.g. "检查pkg/auth/verifier.go里的超时") isolate the file path cleanly.
+	var seg strings.Builder
+	for _, r := range text {
+		if unicode.IsSpace(r) || cjkfold.Unspaced(r) || strings.ContainsRune(",;()[]{}\"'`<>!?，。；：、（）「」『』【】", r) {
+			if seg.Len() > 0 {
+				checkPathCand(seg.String())
+				seg.Reset()
+			}
+			continue
+		}
+		seg.WriteRune(r)
+	}
+	if seg.Len() > 0 {
+		checkPathCand(seg.String())
 	}
 	return paths, syms
 }

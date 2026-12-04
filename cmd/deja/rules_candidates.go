@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vshulcz/deja-vu/internal/cjkfold"
 	"github.com/vshulcz/deja-vu/internal/index"
 	"github.com/vshulcz/deja-vu/internal/policy"
 	"github.com/vshulcz/deja-vu/internal/search"
@@ -49,7 +50,8 @@ This takes a strong model: on one machine's 236 candidates a frontier model foun
 var (
 	correctionRU        = `(^нет[,.!\s]|(^|\s)(не так|я же (говорил|просил|сказал|писал)|не надо|зачем ты|^стоп|стоп[,.!]|ты (опять|снова)|неправильно|я не просил|не нужно|никогда не|больше не (делай|пиши|надо)|перестань|хватит|сколько раз|^не то[,.!\s]|это не то\b|почему ты|не делай))`
 	correctionEN        = `(^no[,.!\s]|\bwrong\b|\bdon'?t\b|\bi said\b|\bi told you\b|\binstead\b|not what i|\bwhy did you\b|^stop\b|\bnever\b|you should(n'?t| not)|\bi asked\b)`
-	correctionRe        = regexp.MustCompile(`(?i)` + correctionRU + `|` + correctionEN)
+	correctionCJK       = `(?:绝对不要|千万不要|永远不要|不要再|请勿|别再|不要直接|必须始终|总是要|不是我要的|我说过|絶対に.{0,12}ないで|しないでください|やめてください|使わないで|実行しないで|常に.{0,12}して|절대.{0,16}마세요|하지\s*마세요|사용하지\s*마세요|실행하지\s*마세요|반드시.{0,16}해야|항상.{0,12}하세요)`
+	correctionRe        = regexp.MustCompile(`(?i)` + correctionRU + `|` + correctionEN + `|` + correctionCJK)
 	numberedListReplyRe = regexp.MustCompile(`(?i)^\s*1[.)]\s*(да|нет|yes|no)\b`)
 	// pseudoUserRe is text a harness files under the user's role without the
 	// user having typed it: system reminders and other tagged blocks, skill
@@ -270,10 +272,14 @@ func skippedStandsNote(stands int) string {
 
 func isCorrection(x string) bool {
 	r := []rune(strings.TrimSpace(x))
-	if len(r) < 12 || len(r) >= candidateMaxRunes {
+	minLen := 12
+	if containsUnspacedScript(x) {
+		minLen = 10
+	}
+	if len(r) < minLen || len(r) >= candidateMaxRunes {
 		return false
 	}
-	head := firstRunes(x, candidateScanRunes)
+	head := cjkfold.String(firstRunes(x, candidateScanRunes))
 	if numberedListReplyRe.MatchString(head) {
 		return false
 	}

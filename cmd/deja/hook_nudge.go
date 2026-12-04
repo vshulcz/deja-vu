@@ -10,8 +10,10 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/vshulcz/deja-vu/internal/atomicfile"
+	"github.com/vshulcz/deja-vu/internal/cjkfold"
 	"github.com/vshulcz/deja-vu/internal/digest"
 	"github.com/vshulcz/deja-vu/internal/index"
 	"github.com/vshulcz/deja-vu/internal/model"
@@ -150,6 +152,7 @@ func collectPromptDirectAdvisories(dir, cwd, sessionID, asked string, readOnly b
 	if fxLine, fxTok := promptErrorFixLine(dir, cwd, asked, seen); fxLine != "" {
 		items = append(items, promptAdvisoryItem{line: fxLine, tokens: nonEmptyTokens(fxTok)})
 	}
+	items = append(items, promptExperienceAdvisories(dir, cwd, sessionID, asked, readOnly, seen, skip)...)
 	if isSpawnedReader(sessionID) {
 		return items
 	}
@@ -431,7 +434,7 @@ func promptFileBriefLineIn(dir, cwd, asked string, seen, skip map[string]bool) (
 	seenFiles := map[string]bool{}
 	var docFallbackLine string
 	var docFallbackToks []string
-	for tok := range strings.FieldsSeq(asked) {
+	for _, tok := range promptPathTokens(asked) {
 		tok = strings.Trim(tok, "\"'`(),:;!?[]{}<>")
 		if idx := strings.IndexByte(tok, ':'); idx > 0 {
 			tok = tok[:idx]
@@ -496,6 +499,31 @@ func promptFileBriefLineIn(dir, cwd, asked string, seen, skip map[string]bool) (
 		return line, []string{pTok, tTok}
 	}
 	return docFallbackLine, docFallbackToks
+}
+
+func isPromptUnspacedBoundary(r rune) bool {
+	return cjkfold.Unspaced(r) || (r >= 0x3000 && r <= 0x303F) || (r >= 0xFF00 && r <= 0xFFEF)
+}
+
+func promptPathTokens(s string) []string {
+	var out []string
+	for raw := range strings.FieldsSeq(s) {
+		hasBoundary := false
+		for _, r := range raw {
+			if isPromptUnspacedBoundary(r) {
+				hasBoundary = true
+				break
+			}
+		}
+		if !hasBoundary {
+			out = append(out, raw)
+			continue
+		}
+		out = append(out, strings.FieldsFunc(raw, func(r rune) bool {
+			return unicode.IsSpace(r) || isPromptUnspacedBoundary(r)
+		})...)
+	}
+	return out
 }
 
 func looksLikePromptFileRef(tok string) bool {

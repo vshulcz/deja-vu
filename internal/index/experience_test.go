@@ -1,0 +1,1259 @@
+package index
+
+import (
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/vshulcz/deja-vu/internal/model"
+)
+
+func TestExperienceExtractsRustEditReversal(t *testing.T) {
+	dir := t.TempDir()
+	t0 := time.Date(2026, 10, 1, 10, 0, 0, 0, time.UTC)
+
+	s1 := model.Session{
+		Harness: "claude",
+		ID:      "rust-rev-001122",
+		Project: "rust-engine",
+		Started: t0,
+		Updated: t0.Add(20 * time.Minute),
+		Messages: []model.Message{
+			{Role: "user", Text: "parallelize cache shard lookups without contention", Time: t0},
+			{
+				Role: roleEdit,
+				Text: "/workspace/rust-engine/.claude/worktrees/feat-cache/crates/engine/src/cache.rs\npub shards: HashMap<ShardId, Entry>,",
+				Time: t0.Add(2 * time.Minute),
+			},
+			{Role: roleCommand, Text: "cargo test -p engine", Time: t0.Add(3 * time.Minute)},
+			{Role: roleToolOutput, Text: "thread 'shard_lookup' panicked at deadlock detected across RwLock upgrade", Time: t0.Add(3 * time.Minute)},
+			{
+				Role: "assistant",
+				Text: "RwLock read-to-write lock upgrade deadlocked under shard eviction; switching to Mutex.",
+				Time: t0.Add(4 * time.Minute),
+			},
+			{
+				Role: roleEdit,
+				Text: "/workspace/rust-engine/.claude/worktrees/feat-cache/crates/engine/src/cache.rs\npub shards: std::sync::RwLock<HashMap<ShardId, Entry>>,",
+				Time: t0.Add(5 * time.Minute),
+			},
+			{Role: roleCommand, Text: "cargo test -p engine", Time: t0.Add(6 * time.Minute)},
+			{Role: roleToolOutput, Text: "test result: ok. 12 passed; 0 failed", Time: t0.Add(6 * time.Minute)},
+		},
+	}
+	writeTestStore(t, dir, s1)
+
+	items, err := ProjectExperience(dir, []string{"rust-engine"})
+	if err != nil {
+		t.Fatalf("ProjectExperience: %v", err)
+	}
+	var found *ExperienceItem
+	for i := range items {
+		if items[i].Kind == ExperienceAbandoned && items[i].Subject == "rwlock" {
+			found = &items[i]
+			break
+		}
+	}
+	if found == nil {
+		t.Fatalf("expected abandoned RwLock experience item, got %+v", items)
+	}
+	if found.Display != "RwLock" {
+		t.Errorf("Display = %q, want RwLock", found.Display)
+	}
+	if !strings.EqualFold(found.Replacement, "Mutex") {
+		t.Errorf("Replacement = %q, want Mutex", found.Replacement)
+	}
+	if found.ShortID != "rust-rev-001" {
+		t.Errorf("ShortID = %q, want rust-rev-001", found.ShortID)
+	}
+	if !strings.Contains(strings.ToLower(found.Why), "deadlock") && !strings.Contains(strings.ToLower(found.Why), "upgrade") {
+		t.Errorf("Why = %q, expected causal deadlock reason", found.Why)
+	}
+	joinedFiles := strings.Join(found.Files, "\n")
+	if !strings.Contains(joinedFiles, "crates/engine/src/cache.rs") || strings.Contains(joinedFiles, ".claude/worktrees") {
+		t.Errorf("Files = %v, expected collapsed worktree path crates/engine/src/cache.rs", found.Files)
+	}
+}
+
+func TestExperienceExtractsPackageAndProposalPivotsENRU(t *testing.T) {
+	dir := t.TempDir()
+	t0 := time.Date(2026, 10, 2, 12, 0, 0, 0, time.UTC)
+
+	tsSession := model.Session{
+		Harness: "codex",
+		ID:      "ts-pivot-aaa111",
+		Project: "queue-svc",
+		Started: t0,
+		Updated: t0.Add(15 * time.Minute),
+		Messages: []model.Message{
+			{Role: "user", Text: "set up durable job retries for webhooks", Time: t0},
+			{Role: roleCommand, Text: "npm install bullmq", Time: t0.Add(time.Minute)},
+			{Role: roleToolOutput, Text: "added 18 packages", Time: t0.Add(time.Minute)},
+			{Role: roleCommand, Text: "npm test -- webhook", Time: t0.Add(2 * time.Minute)},
+			{Role: roleToolOutput, Text: "FAIL tests/webhook.test.ts: bullmq worker requires Redis eviction policy noeviction", Time: t0.Add(2 * time.Minute)},
+			{Role: "assistant", Text: "Switched from bullmq to pg-boss because bullmq required dedicated Redis streams.", Time: t0.Add(3 * time.Minute)},
+			{Role: roleCommand, Text: "npm uninstall bullmq && npm install pg-boss", Time: t0.Add(4 * time.Minute)},
+			{Role: roleToolOutput, Text: "removed bullmq, added pg-boss", Time: t0.Add(4 * time.Minute)},
+		},
+	}
+
+	pySession := model.Session{
+		Harness: "claude",
+		ID:      "py-pivot-bbb222",
+		Project: "billing-py",
+		Started: t0.Add(time.Hour),
+		Updated: t0.Add(75 * time.Minute),
+		Messages: []model.Message{
+			{Role: "user", Text: "подключи асинхронный клиент Redis в воркер", Time: t0.Add(time.Hour)},
+			{Role: "assistant", Text: "Отказались от `aioredis` и перешли на `redis.asyncio` из-за конфликта TimeoutError в Python 3.12.", Time: t0.Add(62 * time.Minute)},
+		},
+	}
+
+	writeTestStore(t, dir, tsSession, pySession)
+
+	tsItems, err := ProjectExperience(dir, []string{"queue-svc"})
+	if err != nil {
+		t.Fatalf("ProjectExperience(queue-svc): %v", err)
+	}
+	var gotBull bool
+	for _, it := range tsItems {
+		if it.Kind == ExperienceAbandoned && it.Subject == "bullmq" {
+			gotBull = true
+			if it.Replacement != "pg-boss" {
+				t.Errorf("bullmq Replacement = %q, want pg-boss", it.Replacement)
+			}
+		}
+	}
+	if !gotBull {
+		t.Fatalf("expected bullmq abandoned item in queue-svc, got %+v", tsItems)
+	}
+
+	pyItems, err := ProjectExperience(dir, []string{"billing-py"})
+	if err != nil {
+		t.Fatalf("ProjectExperience(billing-py): %v", err)
+	}
+	var gotAio bool
+	for _, it := range pyItems {
+		if it.Kind == ExperienceAbandoned && it.Subject == "aioredis" {
+			gotAio = true
+			if it.Replacement != "redis.asyncio" {
+				t.Errorf("aioredis Replacement = %q, want redis.asyncio", it.Replacement)
+			}
+		}
+	}
+	if !gotAio {
+		t.Fatalf("expected aioredis abandoned item in billing-py, got %+v", pyItems)
+	}
+}
+
+func TestExperienceExtractsDomainConceptsCrossScriptZeroFiller(t *testing.T) {
+	dir := t.TempDir()
+	t0 := time.Date(2026, 10, 3, 9, 0, 0, 0, time.UTC)
+
+	s1 := model.Session{
+		Harness: "claude",
+		ID:      "concept-en-111",
+		Project: "multi-lang",
+		Touched: []string{"src/db/fence.ts", "src/billing/recon.py", "crates/cache/gen.rs"},
+		Started: t0,
+		Updated: t0.Add(10 * time.Minute),
+		Messages: []model.Message{
+			{Role: "user", Text: "`tenant_fence` is our row-level shard guard ensuring billing queries never cross org boundaries.", Time: t0},
+			{Role: "assistant", Text: "Sounds good, let's proceed carefully! Also test_helper and ctx look clean.", Time: t0.Add(time.Minute)},
+		},
+	}
+	s2 := model.Session{
+		Harness: "codex",
+		ID:      "concept-ru-ja-222",
+		Project: "multi-lang",
+		Touched: []string{"src/billing/recon.py", "crates/cache/gen.rs"},
+		Started: t0.Add(30 * time.Minute),
+		Updated: t0.Add(45 * time.Minute),
+		Messages: []model.Message{
+			{Role: "user", Text: "давай проверим витрину", Time: t0.Add(30 * time.Minute)},
+			{Role: "assistant", Text: "`витрина_сверки` — это дневная витрина сверки платежей для дедупликации проводок.\n`世代番号`とはキャッシュ世代を識別する単調増加カウンタです。", Time: t0.Add(32 * time.Minute)},
+			{Role: "assistant", Text: "Done! Everything passes.", Time: t0.Add(35 * time.Minute)},
+		},
+	}
+	writeTestStore(t, dir, s1, s2)
+
+	items, err := ProjectExperience(dir, []string{"multi-lang"})
+	if err != nil {
+		t.Fatalf("ProjectExperience: %v", err)
+	}
+	bySub := map[string]ExperienceItem{}
+	for _, it := range items {
+		if it.Kind == ExperienceConcept {
+			bySub[it.Subject] = it
+		}
+	}
+	for _, want := range []string{"tenant_fence", "витрина_сверки", "世代番号"} {
+		if _, ok := bySub[want]; !ok {
+			t.Errorf("missing domain concept %q in %+v", want, items)
+		}
+	}
+	for _, noise := range []string{"sounds", "давай", "test_helper", "ctx", "done", "error", "passes"} {
+		if _, ok := bySub[noise]; ok {
+			t.Errorf("filler/noise token %q captured as concept: %+v", noise, bySub[noise])
+		}
+	}
+}
+
+func TestExperienceTemporalBeliefRevisionSupersession(t *testing.T) {
+	dir := t.TempDir()
+	t0 := time.Date(2026, 10, 4, 10, 0, 0, 0, time.UTC)
+
+	earlyAbandon := model.Session{
+		Harness: "claude",
+		ID:      "sup-early-001",
+		Project: "web-ui",
+		Started: t0,
+		Updated: t0.Add(15 * time.Minute),
+		Messages: []model.Message{
+			{Role: "user", Text: "optimize deep tree reducer updates", Time: t0},
+			{Role: "assistant", Text: "Dropped `immer` because draft proxy overhead slowed deep tree updates.\n已放弃 `本地缓存`，改用 `集中缓存`，因为多实例数据不一致。", Time: t0.Add(5 * time.Minute)},
+		},
+	}
+	laterAdopt := model.Session{
+		Harness: "claude",
+		ID:      "sup-late-002",
+		Project: "web-ui",
+		Started: t0.Add(48 * time.Hour),
+		Updated: t0.Add(49 * time.Hour),
+		Messages: []model.Message{
+			{Role: "user", Text: "re-evaluate immutable state updates on v10", Time: t0.Add(48 * time.Hour)},
+			{Role: "assistant", Text: "Switched to `immer` v10 with auto-freeze disabled and verified perf tests pass.\n单节点环境下重新采用 `本地缓存`，测试全部通过。", Time: t0.Add(48*time.Hour + 5*time.Minute)},
+			{Role: roleCommand, Text: "npm install immer && npx vitest run src/state/tree.test.ts", Time: t0.Add(48*time.Hour + 6*time.Minute)},
+			{Role: roleToolOutput, Text: "Test Files  4 passed (4)\nTests  24 passed (24)", Time: t0.Add(48*time.Hour + 7*time.Minute)},
+		},
+	}
+	unrevertedAbandon := model.Session{
+		Harness: "claude",
+		ID:      "sup-mobx-003",
+		Project: "web-ui",
+		Started: t0.Add(72 * time.Hour),
+		Updated: t0.Add(73 * time.Hour),
+		Messages: []model.Message{
+			{Role: "assistant", Text: "Replaced `mobx` with `zustand` because observable proxy traps broke SSR hydration.", Time: t0.Add(72*time.Hour + 2*time.Minute)},
+		},
+	}
+	writeTestStore(t, dir, earlyAbandon, laterAdopt, unrevertedAbandon)
+
+	items, err := ProjectExperience(dir, []string{"web-ui"})
+	if err != nil {
+		t.Fatalf("ProjectExperience: %v", err)
+	}
+	var gotMobx bool
+	for _, it := range items {
+		if (it.Kind == ExperienceAbandoned || it.Kind == ExperienceConcept) && (it.Subject == "immer" || it.Subject == "本地缓存") {
+			t.Fatalf("superseded abandonment leaked as %s: %+v", it.Kind, it)
+		}
+		if it.Kind == ExperienceAbandoned && it.Subject == "mobx" {
+			gotMobx = true
+		}
+	}
+	if !gotMobx {
+		t.Fatalf("expected non-superseded mobx abandonment to remain, got %+v", items)
+	}
+}
+
+func TestExperienceSidecarCachingPrivacyPolicyAndNoFormatBump(t *testing.T) {
+	if version != 114 || onDiskFormat != 3 {
+		t.Fatalf("index format constants changed: version=%d onDiskFormat=%d (must stay 114/3)", version, onDiskFormat)
+	}
+
+	dir := t.TempDir()
+	polFile := filepath.Join(t.TempDir(), "policy.json")
+	if err := os.WriteFile(polFile, []byte(`{"ignore":["ignored-proj"],"activations":{"auto":{"imported":false}}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("DEJA_POLICY_FILE", polFile)
+
+	t0 := time.Date(2026, 10, 5, 8, 0, 0, 0, time.UTC)
+	allowed := model.Session{
+		Harness: "claude",
+		ID:      "priv-ok-111",
+		Project: "ok-proj",
+		Path:    "/Users/alex/ok-proj/session.jsonl",
+		Started: t0,
+		Updated: t0.Add(10 * time.Minute),
+		Messages: []model.Message{
+			{Role: "assistant", Text: "Avoid `fsnotify` because Bearer sk_test_secret_token_9876543210abcdef leaked in env watcher.", Time: t0},
+		},
+	}
+	ignored := model.Session{
+		Harness: "claude",
+		ID:      "priv-ign-222",
+		Project: "ignored-proj",
+		Path:    "/Users/alex/ignored-proj/session.jsonl",
+		Started: t0,
+		Updated: t0.Add(10 * time.Minute),
+		Messages: []model.Message{
+			{Role: "assistant", Text: "Abandoned `secretpkg` because internal rule.", Time: t0},
+		},
+	}
+	blocked := model.Session{
+		Harness: "claude",
+		ID:      "priv-blk-333",
+		Project: "imported:blocked-proj",
+		Started: t0,
+		Updated: t0.Add(10 * time.Minute),
+		Messages: []model.Message{
+			{Role: "assistant", Text: "Abandoned `blockedpkg` because policy blocked auto.", Time: t0},
+		},
+	}
+	writeTestStore(t, dir, allowed, ignored, blocked)
+
+	items, err := ProjectExperience(dir, nil)
+	if err != nil {
+		t.Fatalf("ProjectExperience: %v", err)
+	}
+	if _, statErr := os.Stat(filepath.Join(dir, "experience.gob")); statErr != nil {
+		t.Fatalf("expected experience.gob sidecar to be persisted: %v", statErr)
+	}
+
+	var gotFsnotify bool
+	for _, it := range items {
+		if it.Subject == "secretpkg" || it.Subject == "blockedpkg" {
+			t.Fatalf("policy-ignored or blocked session leaked experience item: %+v", it)
+		}
+		if it.Subject == "fsnotify" {
+			gotFsnotify = true
+			if strings.Contains(it.Why, "sk_test_secret_token_9876543210abcdef") {
+				t.Fatalf("unredacted secret in Why: %q", it.Why)
+			}
+		}
+	}
+	if !gotFsnotify {
+		t.Fatalf("expected fsnotify from allowed project, got %+v", items)
+	}
+
+	// Corrupt experience.gob -> must rebuild gracefully without failing.
+	if writeErr := os.WriteFile(filepath.Join(dir, "experience.gob"), []byte("torn-sidecar-bytes"), 0o600); writeErr != nil {
+		t.Fatal(writeErr)
+	}
+	rebuilt, err := ProjectExperience(dir, []string{"ok-proj"})
+	if err != nil || len(rebuilt) == 0 {
+		t.Fatalf("corrupted experience.gob failed recovery: items=%+v err=%v", rebuilt, err)
+	}
+
+	// Add another session on rebuild/update -> must pick up newly indexed experience.
+	extra := model.Session{
+		Harness: "codex",
+		ID:      "priv-ok-444",
+		Project: "ok-proj",
+		Started: t0.Add(time.Hour),
+		Updated: t0.Add(70 * time.Minute),
+		Messages: []model.Message{
+			{Role: "assistant", Text: "Replaced `chokidar` with polling due to container bind mount inotify limits.", Time: t0.Add(time.Hour)},
+		},
+	}
+	writeTestStore(t, dir, allowed, ignored, blocked, extra)
+	updated, err := ProjectExperience(dir, []string{"ok-proj"})
+	if err != nil {
+		t.Fatalf("ProjectExperience after update: %v", err)
+	}
+	var gotChokidar bool
+	for _, it := range updated {
+		if it.Subject == "chokidar" {
+			gotChokidar = true
+		}
+	}
+	if !gotChokidar {
+		t.Fatalf("updated index did not surface newly added chokidar item: %+v", updated)
+	}
+}
+
+func TestMatchExperiencePrecisionAndFormatCard(t *testing.T) {
+	items := []ExperienceItem{
+		{
+			Kind:        ExperienceAbandoned,
+			Subject:     "bullmq",
+			Display:     "bullmq",
+			Replacement: "pg-boss",
+			Why:         "requires dedicated Redis eviction settings",
+			Files:       []string{"src/jobs/worker.ts"},
+			SessionID:   "s1a2b3c4d5e6",
+			ShortID:     "s1a2b3c4d5e6",
+			Project:     "queue-svc",
+			Sessions:    1,
+		},
+		{
+			Kind:        ExperienceAbandoned,
+			Subject:     "rwlock",
+			Display:     "RwLock",
+			Replacement: "Mutex",
+			Why:         "read-to-write lock upgrade deadlocked",
+			Files:       []string{"crates/engine/src/cache.rs"},
+			SessionID:   "r1234567890ab",
+			ShortID:     "r1234567890a",
+			Project:     "rust-engine",
+			Sessions:    1,
+		},
+		{
+			Kind:      ExperienceConcept,
+			Subject:   "витрина_сверки",
+			Display:   "витрина_сверки",
+			Why:       "дневная витрина сверки платежей для дедупликации проводок",
+			Files:     []string{"src/billing/recon.py"},
+			SessionID: "c1234567890",
+			ShortID:   "c1234567890",
+			Project:   "billing-py",
+			Sessions:  2,
+		},
+		{
+			Kind:      ExperienceConcept,
+			Subject:   "世代番号",
+			Display:   "世代番号",
+			Why:       "単調増加カウンタ for cache generations",
+			SessionID: "j9988776655",
+			ShortID:   "j9988776655",
+			Project:   "rust-engine",
+			Sessions:  1,
+		},
+	}
+
+	// Whole-token negative controls: "bull" must not match "bullmq"; "--lock" must not match "RwLock".
+	if got := MatchExperience(items, ExperienceQuery{Text: "upload the bull market badge svg"}); len(got) != 0 {
+		t.Fatalf("substring false match on bull: %+v", got)
+	}
+	if got := MatchExperience(items, ExperienceQuery{Text: "run npm ci --lock flag"}); len(got) != 0 {
+		t.Fatalf("substring false match on --lock: %+v", got)
+	}
+
+	// Positive matches across prompt, edit AddedText + FilePath, Cyrillic, CJK.
+	if got := MatchExperience(items, ExperienceQuery{Text: "should we enqueue retries with bullmq"}); len(got) != 1 || got[0].Subject != "bullmq" {
+		t.Fatalf("expected bullmq match, got %+v", got)
+	}
+	if got := MatchExperience(items, ExperienceQuery{
+		FilePath:  "/workspace/rust-engine/crates/engine/src/cache.rs",
+		AddedText: "pub shards: RwLock<ShardMap>,",
+	}); len(got) != 1 || got[0].Subject != "rwlock" {
+		t.Fatalf("expected RwLock edit match, got %+v", got)
+	}
+	if got := MatchExperience(items, ExperienceQuery{Text: "как работает витрина_сверки при повторах"}); len(got) != 1 || got[0].Subject != "витрина_сверки" {
+		t.Fatalf("expected Cyrillic concept match, got %+v", got)
+	}
+	if got := MatchExperience(items, ExperienceQuery{Text: "世代番号 の更新箇所を教えて"}); len(got) != 1 || got[0].Subject != "世代番号" {
+		t.Fatalf("expected CJK concept match, got %+v", got)
+	}
+
+	cardAb := FormatExperienceCard(items[0])
+	if !strings.HasPrefix(cardAb, "[experience] abandoned bullmq -> pg-boss:") || !strings.Contains(cardAb, "(deja:s1a2b3c4d5e6)") || len(cardAb) > 220 {
+		t.Fatalf("unexpected abandoned card format (len=%d): %q", len(cardAb), cardAb)
+	}
+	cardCon := FormatExperienceCard(items[2])
+	if !strings.HasPrefix(cardCon, "[experience] concept витрина_сверки") || !strings.Contains(cardCon, "(deja:c1234567890)") || len(cardCon) > 220 {
+		t.Fatalf("unexpected concept card format (len=%d): %q", len(cardCon), cardCon)
+	}
+}
+
+func TestExperienceQualifiedSubjectDoesNotFalseMatchSiblingNamespace(t *testing.T) {
+	dir := t.TempDir()
+	t0 := time.Date(2026, 10, 6, 10, 0, 0, 0, time.UTC)
+
+	s := model.Session{
+		Harness: "claude",
+		ID:      "qual-ns-001122",
+		Project: "rust-cache",
+		Started: t0,
+		Updated: t0.Add(10 * time.Minute),
+		Messages: []model.Message{
+			{Role: "user", Text: "protect async shard map in src/cache.rs", Time: t0},
+			{
+				Role: roleEdit,
+				Text: "/workspace/rust-cache/src/cache.rs\n// placeholder",
+				Time: t0.Add(time.Minute),
+			},
+			{Role: roleToolOutput, Text: "ok", Time: t0.Add(time.Minute)},
+			{Role: roleCommand, Text: "cargo test", Time: t0.Add(2 * time.Minute)},
+			{Role: roleToolOutput, Text: "error: std::sync::RwLock guard held across await", Time: t0.Add(2 * time.Minute)},
+			{
+				Role: "assistant",
+				Text: "Replaced `std::sync::RwLock` with `tokio::sync::RwLock` because `std::sync::RwLock` deadlocks across async await points.",
+				Time: t0.Add(3 * time.Minute),
+			},
+			{
+				Role: roleEdit,
+				Text: "/workspace/rust-cache/src/cache.rs\nlet lock = std::sync::RwLock::new(entries);",
+				Time: t0.Add(4 * time.Minute),
+			},
+			{Role: roleCommand, Text: "cargo test", Time: t0.Add(5 * time.Minute)},
+			{Role: roleToolOutput, Text: "test result: ok. 14 passed; 0 failed", Time: t0.Add(5 * time.Minute)},
+		},
+	}
+	writeTestStore(t, dir, s)
+
+	items, err := ProjectExperience(dir, []string{"rust-cache"})
+	if err != nil {
+		t.Fatalf("ProjectExperience: %v", err)
+	}
+	var abandoned []ExperienceItem
+	for _, it := range items {
+		if it.Kind == ExperienceAbandoned {
+			abandoned = append(abandoned, it)
+		}
+	}
+	if len(abandoned) != 1 || abandoned[0].Subject != "std::sync::rwlock" {
+		t.Fatalf("expected single qualified abandoned item std::sync::rwlock, got %+v", abandoned)
+	}
+	if got := MatchExperience(abandoned, ExperienceQuery{AddedText: "let l = std::sync::RwLock::new(v);"}); len(got) != 1 {
+		t.Fatalf("expected match when adding std::sync::RwLock, got %+v", got)
+	}
+	if got := MatchExperience(abandoned, ExperienceQuery{AddedText: "let l = tokio::sync::RwLock::new(v);"}); len(got) != 0 {
+		t.Fatalf("unexpected match when adding sibling tokio::sync::RwLock: %+v", got)
+	}
+}
+
+func TestExperienceMultilingual(t *testing.T) {
+	dir := t.TempDir()
+	t0 := time.Date(2026, 10, 5, 9, 0, 0, 0, time.UTC)
+
+	// Chinese (Simplified + Traditional cross-script, unquoted concepts, 。 without trailing space)
+	sZH1 := model.Session{
+		Harness: "claude",
+		ID:      "zh-exp-001",
+		Project: "edge-gateway",
+		Started: t0,
+		Updated: t0.Add(15 * time.Minute),
+		Messages: []model.Message{
+			{Role: "user", Text: "修复网关并发错误，谢谢，明白了，继续吧。", Time: t0},
+			{
+				Role: "assistant",
+				Text: "為了避免緩存穿透發生鎖競爭，放棄使用全局鎖定，改用分段互斥。雙重檢查用於保護熱鍵。",
+				Time: t0.Add(3 * time.Minute),
+			},
+		},
+	}
+	sZH2 := model.Session{
+		Harness: "codex",
+		ID:      "zh-exp-002",
+		Project: "edge-gateway",
+		Started: t0.Add(24 * time.Hour),
+		Updated: t0.Add(24*time.Hour + 10*time.Minute),
+		Messages: []model.Message{
+			{Role: "user", Text: "今天继续检查缓存穿透问题。收到，请继续。", Time: t0.Add(24 * time.Hour)},
+			{
+				Role: "assistant",
+				Text: "这里也记录了缓存穿透的高频访问路径。",
+				Time: t0.Add(24*time.Hour + 4*time.Minute),
+			},
+		},
+	}
+
+	// Japanese (「...」とは + をやめて...に移行 + katakana long mark ー)
+	sJA := model.Session{
+		Harness: "claude",
+		ID:      "ja-exp-001",
+		Project: "stream-proxy",
+		Started: t0.Add(48 * time.Hour),
+		Updated: t0.Add(48*time.Hour + 10*time.Minute),
+		Messages: []model.Message{
+			{Role: "user", Text: "プロキシの制御を直す。了解、そのまま進めてください。", Time: t0.Add(48 * time.Hour)},
+			{
+				Role: "assistant",
+				Text: "「帯域リミッタ」とは上流接続数を保護する境界である。旧プール制御をやめて分散セマフォに移行した。",
+				Time: t0.Add(48*time.Hour + 4*time.Minute),
+			},
+		},
+	}
+
+	// Korean (Hangul pivot) + pure Cyrillic Russian (no English tokens)
+	sKORU := model.Session{
+		Harness: "claude",
+		ID:      "ko-ru-exp-001",
+		Project: "polyglot-svc",
+		Started: t0.Add(72 * time.Hour),
+		Updated: t0.Add(72*time.Hour + 15*time.Minute),
+		Messages: []model.Message{
+			{Role: "user", Text: "네, 알겠습니다. 계속 진행해 주세요. Хорошо, понятно, продолжай дальше по задаче.", Time: t0.Add(72 * time.Hour)},
+			{
+				Role: "assistant",
+				Text: "기존 동기큐방식 대신 비동기링버퍼를 사용한다. В сервисе отказались от буферной_очереди и перешли на кольцевой_лог из-за взаимной блокировки.",
+				Time: t0.Add(72*time.Hour + 5*time.Minute),
+			},
+		},
+	}
+
+	writeTestStore(t, dir, sZH1, sZH2, sJA, sKORU)
+
+	items, err := ProjectExperience(dir, []string{"edge-gateway", "stream-proxy", "polyglot-svc"})
+	if err != nil {
+		t.Fatalf("ProjectExperience: %v", err)
+	}
+
+	// 1. Cross-script Simplified <-> Traditional match on abandoned lock & recurring concept
+	if got := MatchExperience(items, ExperienceQuery{Text: "是否还要用全局锁定处理缓存"}); len(got) == 0 {
+		t.Fatalf("expected Simplified query 全局锁定 to match Traditional abandoned 全局鎖定, got 0 (items=%+v)", items)
+	}
+	if got := MatchExperience(items, ExperienceQuery{Text: "我們檢查緩存穿透的熱鍵路徑"}); len(got) == 0 {
+		t.Fatalf("expected Traditional query 緩存穿透 to match unquoted recurring CJK concept 缓存穿透, got 0 (items=%+v)", items)
+	}
+
+	// 2. Japanese pivot + katakana concept
+	if got := MatchExperience(items, ExperienceQuery{Text: "旧プール制御について確認したい"}); len(got) == 0 {
+		t.Fatalf("expected Japanese abandoned 旧プール制御 match, got 0 (items=%+v)", items)
+	}
+	if got := MatchExperience(items, ExperienceQuery{Text: "帯域リミッタの設定を見る"}); len(got) == 0 {
+		t.Fatalf("expected Japanese concept 帯域リミッタ match, got 0 (items=%+v)", items)
+	}
+
+	// 3. Korean pivot
+	if got := MatchExperience(items, ExperienceQuery{Text: "동기큐방식 적용 여부"}); len(got) == 0 {
+		t.Fatalf("expected Korean abandoned 동기큐방식 match, got 0 (items=%+v)", items)
+	}
+
+	// 4. Pure Cyrillic pivot
+	if got := MatchExperience(items, ExperienceQuery{Text: "Вернуть буферной_очереди в обработчик?"}); len(got) == 0 {
+		t.Fatalf("expected Russian Cyrillic abandoned буферной_очереди match, got 0 (items=%+v)", items)
+	}
+
+	// 5. Conversational negative controls across EN/RU/ZH/JA/KO must produce zero matches
+	for _, neg := range []string{
+		"谢谢，明白了，继续吧。",
+		"了解、そのまま進めてください。",
+		"네, 알겠습니다. 계속 진행해 주세요.",
+		"Хорошо, понятно, продолжай дальше по задаче.",
+		"Okay, sounds good, please keep going step by step.",
+	} {
+		if got := MatchExperience(items, ExperienceQuery{Text: neg}); len(got) != 0 {
+			t.Fatalf("conversational negative control %q falsely matched: %+v", neg, got)
+		}
+	}
+}
+
+func TestExperienceFileMatch(t *testing.T) {
+	dir := t.TempDir()
+	t0 := time.Date(2026, 10, 6, 12, 0, 0, 0, time.UTC)
+
+	s := model.Session{
+		Harness: "claude",
+		ID:      "file-match-001",
+		Project: "ledger-svc",
+		Started: t0,
+		Updated: t0.Add(15 * time.Minute),
+		Messages: []model.Message{
+			{Role: "user", Text: "fix database busy errors", Time: t0},
+			{
+				Role: roleEdit,
+				Text: "/workspace/ledger-svc/pkg/store/db.go\ndb.SetPragma(\"wal_autocheckpoint\")",
+				Time: t0.Add(2 * time.Minute),
+			},
+			{
+				Role: "assistant",
+				Text: "Abandoned `sqlite_wal` in favor of `postgres_pool` because NFS mounts corrupted the WAL frame.",
+				Time: t0.Add(4 * time.Minute),
+			},
+		},
+	}
+	writeTestStore(t, dir, s)
+
+	items, err := ProjectExperience(dir, []string{"ledger-svc"})
+	if err != nil {
+		t.Fatalf("ProjectExperience: %v", err)
+	}
+
+	// File-path scoped prompt should recall the abandoned lesson even without mentioning sqlite_wal.
+	if got := MatchExperience(items, ExperienceQuery{
+		Text:           "adjust connection retry loop",
+		FilePath:       "pkg/store/db.go",
+		AllowFileMatch: true,
+	}); len(got) == 0 {
+		t.Fatalf("expected abandoned recall when AllowFileMatch=true for pkg/store/db.go, got 0 (items=%+v)", items)
+	}
+
+	// Unrelated file must not match.
+	if got := MatchExperience(items, ExperienceQuery{
+		Text:           "adjust connection retry loop",
+		FilePath:       "pkg/store/cache.go",
+		AllowFileMatch: true,
+	}); len(got) != 0 {
+		t.Fatalf("unexpected match for unrelated file pkg/store/cache.go: %+v", got)
+	}
+
+	// Edit checks (AllowFileMatch=false) must NOT fire just because FilePath matches when AddedText is unrelated.
+	if got := MatchExperience(items, ExperienceQuery{
+		FilePath:  "pkg/store/db.go",
+		AddedText: "const maxRetries = 5",
+	}); len(got) != 0 {
+		t.Fatalf("edit query without AllowFileMatch should not fire on unrelated AddedText: %+v", got)
+	}
+}
+
+func TestExperienceDomainReversal(t *testing.T) {
+	dir := t.TempDir()
+	t0 := time.Date(2026, 10, 7, 14, 0, 0, 0, time.UTC)
+
+	s := model.Session{
+		Harness: "claude",
+		ID:      "py-domain-001",
+		Project: "py-cache",
+		Started: t0,
+		Updated: t0.Add(20 * time.Minute),
+		Messages: []model.Message{
+			{Role: "user", Text: "fix eviction race in store/cache.py", Time: t0},
+			{
+				Role: roleEdit,
+				Text: "/workspace/py-cache/store/cache.py\nindex = plain_dict.lookup(key)",
+				Time: t0.Add(2 * time.Minute),
+			},
+			{Role: roleCommand, Text: "pytest tests/test_cache.py", Time: t0.Add(3 * time.Minute)},
+			{Role: roleToolOutput, Text: "FAILED tests/test_cache.py::test_evict - KeyError in shards_v1 stale slot", Time: t0.Add(3 * time.Minute)},
+			{
+				Role: "assistant",
+				Text: "Switched to ring_map because stale entries persisted.",
+				Time: t0.Add(4 * time.Minute),
+			},
+			{
+				Role: roleEdit,
+				Text: "/workspace/py-cache/store/cache.py\nindex = shards_v1.lookup(key)",
+				Time: t0.Add(5 * time.Minute),
+			},
+			{Role: roleCommand, Text: "pytest tests/test_cache.py", Time: t0.Add(6 * time.Minute)},
+			{Role: roleToolOutput, Text: "3 passed in 0.12s", Time: t0.Add(6 * time.Minute)},
+		},
+	}
+	writeTestStore(t, dir, s)
+
+	items, err := ProjectExperience(dir, []string{"py-cache"})
+	if err != nil {
+		t.Fatalf("ProjectExperience: %v", err)
+	}
+	got := MatchExperience(items, ExperienceQuery{AddedText: "val = shards_v1.get(k)"})
+	if len(got) == 0 {
+		t.Fatalf("expected domain reversal shards_v1 to be extracted and matched without Rust keyword blacklisting, got 0 (items=%+v)", items)
+	}
+	if got[0].Replacement != "ring_map" {
+		t.Errorf("Replacement = %q, want ring_map", got[0].Replacement)
+	}
+}
+
+func TestExperienceScriptPrefilterAllScriptsAndEdgeCases(t *testing.T) {
+	dir := t.TempDir()
+	t0 := time.Date(2026, 10, 5, 9, 0, 0, 0, time.UTC)
+
+	sessions := []model.Session{
+		{
+			Harness: "claude",
+			ID:      "prefilter-en-ru-001",
+			Project: "prefilter-proj",
+			Started: t0,
+			Updated: t0.Add(10 * time.Minute),
+			Messages: []model.Message{
+				{
+					Role: "user",
+					Text: "Dropped `old_pool` in favor of `fast_pool` because connections stalled.\nshard_router\tis the primary coordinator for partitions.",
+					Time: t0.Add(time.Minute),
+				},
+				{
+					Role: "assistant",
+					Text: "Убрали `legacy_cron` на `tick_sched` из-за дублирования.\n`LeaseGuard` — это распределенный замок для воркеров.\nPlain discussion with no pivots or definitions anywhere in this sentence.",
+					Time: t0.Add(2 * time.Minute),
+				},
+			},
+		},
+		{
+			Harness: "claude",
+			ID:      "prefilter-cjk-002",
+			Project: "prefilter-proj",
+			Started: t0.Add(20 * time.Minute),
+			Updated: t0.Add(30 * time.Minute),
+			Messages: []model.Message{
+				{
+					Role: "user",
+					Text: "不再使用 「舊快取」，改用 「新快取」 因為超時。\n「分片鎖」是系統的核心组件。",
+					Time: t0.Add(21 * time.Minute),
+				},
+				{
+					Role: "assistant",
+					Text: "「レガシーキュー」をやめて 「ストリームキュー」 に切り替える。\n「シャードマップ」とは 分散ルーティング表のことです。",
+					Time: t0.Add(22 * time.Minute),
+				},
+				{
+					Role: "user",
+					Text: "`구형캐시` 버리고 `신형캐시` 사용.\n`샤드라우터`란 파티션 분배기입니다.",
+					Time: t0.Add(23 * time.Minute),
+				},
+			},
+		},
+		{
+			Harness: "claude",
+			ID:      "prefilter-adopt-003",
+			Project: "prefilter-proj",
+			Started: t0.Add(40 * time.Minute),
+			Updated: t0.Add(50 * time.Minute),
+			Messages: []model.Message{
+				{
+					Role: "assistant",
+					Text: "Verified: re-enabled old_pool after fixing idle timeouts and all checks pass.",
+					Time: t0.Add(41 * time.Minute),
+				},
+				{Role: roleCommand, Text: "go test ./...", Time: t0.Add(42 * time.Minute)},
+				{Role: roleToolOutput, Text: "ok all tests passed", Time: t0.Add(42 * time.Minute)},
+			},
+		},
+	}
+	writeTestStore(t, dir, sessions...)
+
+	items, err := ProjectExperienceMode(dir, []string{"prefilter-proj"}, false)
+	if err != nil {
+		t.Fatalf("ProjectExperienceMode: %v", err)
+	}
+
+	bySubject := make(map[string]ExperienceItem, len(items))
+	for _, it := range items {
+		bySubject[it.Subject] = it
+	}
+
+	// Adopted in later non-GaveUp session -> old_pool should be superseded.
+	if _, stillActive := bySubject["old_pool"]; stillActive {
+		t.Errorf("expected old_pool to be superseded after later verified adoption")
+	}
+
+	for _, wantSub := range []string{"legacy_cron", "旧快取", "レガシーキュー", "구형캐시"} {
+		it, ok := bySubject[wantSub]
+		if !ok || it.Kind != ExperienceAbandoned {
+			t.Errorf("missing abandoned item %q (got=%+v)", wantSub, it)
+		}
+	}
+
+	for _, wantCon := range []string{"shard_router", "leaseguard", "分片锁", "シャードマップ", "샤드라우터"} {
+		it, ok := bySubject[wantCon]
+		if !ok || it.Kind != ExperienceConcept {
+			t.Errorf("missing definitional concept %q (got=%+v)", wantCon, it)
+		}
+	}
+}
+
+func BenchmarkExtractSessionExperience(b *testing.B) {
+	t0 := time.Date(2026, 10, 5, 9, 0, 0, 0, time.UTC)
+	para := "Reviewing the request pipeline across multiple handlers and storage helpers. Checking pagination offsets, cursor tokens, retry backoff intervals, and structured log fields. Everything builds cleanly without modifying third-party manifests."
+	msgs := make([]model.Message, 0, 48)
+	for i := range 20 {
+		ts := t0.Add(time.Duration(i) * time.Minute)
+		msgs = append(msgs,
+			model.Message{Role: "user", Text: para + "\n" + para, Time: ts},
+			model.Message{Role: "assistant", Text: para + "\nSwitched to `ring_map` instead of `shards_v1` because stalls hit.\n`shard_router` is the coordinator for partitions.", Time: ts},
+		)
+	}
+	meta := SessionMeta{
+		Harness: "claude",
+		ID:      "bench-exp-001",
+		Project: "bench-proj",
+		Path:    "/workspace/bench-proj",
+		Started: t0,
+		Updated: t0.Add(time.Hour),
+		Words:   1200,
+		Touched: []string{"/workspace/bench-proj/router.go", "/workspace/bench-proj/cache.go"},
+	}
+	sess := model.Session{
+		Harness:  meta.Harness,
+		ID:       meta.ID,
+		Project:  meta.Project,
+		Path:     meta.Path,
+		Started:  meta.Started,
+		Updated:  meta.Updated,
+		Messages: msgs,
+	}
+	b.ResetTimer()
+	for range b.N {
+		_ = extractSessionExperience(meta, sess)
+	}
+}
+
+func TestParsePackageManagerCmdAllManagersAndFlags(t *testing.T) {
+	cases := []struct {
+		cmd      string
+		wantVerb string
+		wantPkgs []string
+	}{
+		{"npm", "", nil},
+		{"go test ./...", "", nil},
+		{"go get golang.org/x/sync@v0.8.0", "install", []string{"golang.org/x/sync"}},
+		{"npm install --save-dev @scope/pkg@1.2.3, foo >out", "install", []string{"@scope/pkg", "foo"}},
+		{"npm uninstall legacy_queue", "remove", []string{"legacy_queue"}},
+		{"npm run build", "", nil},
+		{"pnpm add --filter=app zod", "install", []string{"zod"}},
+		{"pnpm remove lodash", "remove", []string{"lodash"}},
+		{"yarn list --depth=0", "", nil},
+		{"uv pip install --no-cache httpx==0.27.0", "install", []string{"httpx"}},
+		{"uv pip remove requests", "remove", []string{"requests"}},
+		{"gem install nokogiri", "install", []string{"nokogiri"}},
+		{"gem uninstall nokogiri", "remove", []string{"nokogiri"}},
+		{"gem list nokogiri", "", nil},
+		{"composer require monolog/monolog", "install", []string{"monolog/monolog"}},
+		{"composer remove monolog/monolog", "remove", []string{"monolog/monolog"}},
+		{"composer dump foo", "", nil},
+		{"dotnet add package Serilog", "install", []string{"Serilog"}},
+		{"dotnet remove package Serilog", "remove", []string{"Serilog"}},
+		{"dotnet add package", "", nil},
+		{"dotnet build sln", "", nil},
+		{"make build app", "", nil},
+	}
+	for _, tc := range cases {
+		verb, pkgs := parsePackageManagerCmd(tc.cmd)
+		if verb != tc.wantVerb || !slices.Equal(pkgs, tc.wantPkgs) {
+			t.Errorf("parsePackageManagerCmd(%q) = (%q, %v), want (%q, %v)", tc.cmd, verb, pkgs, tc.wantVerb, tc.wantPkgs)
+		}
+	}
+}
+
+func TestExperienceHelpersAndMultilingualTrim(t *testing.T) {
+	if got := MatchExperience(nil, ExperienceQuery{Text: "anything"}); got != nil {
+		t.Fatalf("expected nil on empty items, got %v", got)
+	}
+	if _, err := ProjectExperienceMode("", []string{"proj"}, false); err == nil {
+		t.Fatalf("expected error on missing default index dir")
+	}
+	if _, err := ProjectExperienceMode(t.TempDir(), []string{"proj"}, false); err == nil {
+		t.Fatalf("expected error on missing manifest.gob in empty dir")
+	}
+
+	now := time.Date(2026, 10, 10, 12, 0, 0, 0, time.UTC)
+	items := []ExperienceItem{
+		{
+			Kind:      ExperienceAbandoned,
+			Subject:   "self_old",
+			Why:       "excluded via ShortID",
+			SessionID: "sess-abc-12345678",
+			ShortID:   experienceShortID("sess-abc-12345678"),
+			Sessions:  2,
+			Updated:   now,
+		},
+		{
+			Kind:      ExperienceAbandoned,
+			Subject:   "z_tie",
+			Files:     []string{"main.go", "internal/queue.go"},
+			Why:       "pure file tie older",
+			SessionID: "sess-1",
+			ShortID:   "sess-1",
+			Sessions:  1,
+			Updated:   now.Add(-time.Minute),
+		},
+		{
+			Kind:      ExperienceAbandoned,
+			Subject:   "a_tie",
+			Files:     []string{"internal/queue.go"},
+			Why:       "same timestamp alphabetical tie",
+			SessionID: "sess-2",
+			ShortID:   "sess-2",
+			Sessions:  1,
+			Updated:   now,
+		},
+		{
+			Kind:      ExperienceAbandoned,
+			Subject:   "b_tie",
+			Files:     []string{"internal/queue.go"},
+			Why:       "same timestamp b tie",
+			SessionID: "sess-3",
+			ShortID:   "sess-3",
+			Sessions:  1,
+			Updated:   now,
+		},
+		{
+			Kind:      ExperienceConcept,
+			Subject:   "shard_router",
+			Display:   "ShardRouter",
+			Files:     []string{"internal/queue.go"},
+			Why:       strings.Repeat("very long explanation about consistent shard ownership ", 6),
+			SessionID: "sess-4",
+			ShortID:   "sess-4",
+			Sessions:  1,
+			Updated:   now,
+		},
+	}
+
+	// Exclude via ShortID + match via AddedText + FilePath + tie-breaking + Limit.
+	hits := MatchExperience(items, ExperienceQuery{
+		Text:           "check z_tie",
+		AddedText:      "a_tie and b_tie and shard_router",
+		FilePath:       "internal/queue.go",
+		FilePaths:      []string{"package.json", ".", "main.go", "internal/queue.go"},
+		AllowFileMatch: true,
+		ExcludeID:      "sess-abc-12345678",
+		Limit:          3,
+	})
+	if len(hits) != 3 || hits[0].Subject == "self_old" {
+		t.Fatalf("unexpected MatchExperience hits: %+v", hits)
+	}
+	if card := FormatExperienceCard(items[4]); !strings.Contains(card, "...) ") && !strings.HasSuffix(card, " (deja:sess-4)") {
+		t.Fatalf("unexpected truncated concept card: %q", card)
+	}
+	if card := FormatExperienceCard(ExperienceItem{Kind: ExperienceConcept, Subject: "plain_tok", Why: "short why"}); card != "[experience] concept plain_tok: short why" {
+		t.Fatalf("unexpected concept card without files: %q", card)
+	}
+	if got := clipBytesEllipsis("abcd", 3); got != "" {
+		t.Fatalf("clipBytesEllipsis(maxBytes=3) = %q, want empty", got)
+	}
+	if got := clipBytesEllipsis("hello, мир", 8); !strings.HasSuffix(got, "...") {
+		t.Fatalf("clipBytesEllipsis multibyte = %q", got)
+	}
+
+	// CJK morphological particle trimming and quoted passthrough.
+	if got := trimZHParticle("分段锁的"); got != "分段锁" {
+		t.Errorf("trimZHParticle = %q", got)
+	}
+	if got := trimZHParticle("这个"); got != "" {
+		t.Errorf("trimZHParticle demonstrative = %q", got)
+	}
+	if got := trimZHParticle("`全局锁`"); got != "`全局锁`" {
+		t.Errorf("trimZHParticle quoted = %q", got)
+	}
+	if got := trimJapaneseParticle("`テスト`"); got != "`テスト`" {
+		t.Errorf("trimJapaneseParticle quoted = %q", got)
+	}
+	if got := trimKoreanParticle("Mutex가"); got != "Mutex" {
+		t.Errorf("trimKoreanParticle non-hangul stem = %q", got)
+	}
+	if got := trimKoreanParticle("구형캐시에서"); got != "구형캐시" {
+		t.Errorf("trimKoreanParticle hangul suffix = %q", got)
+	}
+	if got := trimKoreanParticle("`레디스`"); got != "`레디스`" {
+		t.Errorf("trimKoreanParticle quoted = %q", got)
+	}
+	if isPureHangul("") || isPureHangul("캐시1") || !isPureHangul("캐시") {
+		t.Errorf("isPureHangul failed edge checks")
+	}
+
+	// Token filters and concept candidate extraction (mixed CJK+ASCII, bad tokens, colons, paths).
+	cands := extractConceptCandidates("`a b` TokenBucketの制御とRateLimiter:fast https://example.com/a 12345 deadbeef test_helper")
+	if !slices.Contains(cands, "TokenBucket") || !slices.Contains(cands, "RateLimiter") {
+		t.Errorf("extractConceptCandidates missing expected ASCII/CJK-split tokens: %v", cands)
+	}
+	for _, bad := range []string{"foo:bar", "a/b/c", "x/y", "12345", "abcdef12", "ひらがな", "the", "xy"} {
+		if isPivotCandidateToken(bad, false) {
+			t.Errorf("expected isPivotCandidateToken(%q, false) = false", bad)
+		}
+	}
+	if !isPivotCandidateToken("std::sync::Mutex", false) {
+		t.Errorf("expected std::sync::Mutex allowed")
+	}
+	if isValidConceptToken("worker_test", false) {
+		t.Errorf("expected worker_test rejected as test symbol")
+	}
+	if !isGenericBareEntryFile("utils.go") || isGenericBareEntryFile("shard_router.go") {
+		t.Errorf("isGenericBareEntryFile failed edge check")
+	}
+}
+
+func TestExperienceAdoptionsCommandHistoryAndCacheModes(t *testing.T) {
+	dir := t.TempDir()
+	t0 := time.Date(2026, 10, 12, 9, 0, 0, 0, time.UTC)
+
+	sDej := model.Session{
+		Harness: "deja",
+		ID:      "note-001",
+		Project: "exp-edge",
+		Path:    "/Users/alex/exp-edge",
+		Started: t0,
+		Updated: t0.Add(time.Minute),
+		Messages: []model.Message{
+			{Role: "assistant", Text: "Switched away from ignored_note because promoted note", Time: t0.Add(time.Minute)},
+		},
+	}
+	sCmd := model.Session{
+		Harness: "claude",
+		ID:      "cmd-001",
+		Project: "exp-edge",
+		Path:    "/Users/alex/exp-edge",
+		Started: t0.Add(5 * time.Minute),
+		Updated: t0.Add(15 * time.Minute),
+		Messages: []model.Message{
+			{Role: roleCommand, Text: "pnpm add bad_pkg && yarn test", Time: t0.Add(6 * time.Minute)},
+			{Role: roleToolOutput, Text: "ERR! bad_pkg failed resolution\nexit status 1", Time: t0.Add(7 * time.Minute)},
+			{Role: roleCommand, Text: "pnpm remove bad_pkg && pnpm add good_pkg", Time: t0.Add(8 * time.Minute)},
+			{Role: roleToolOutput, Text: "ok passed", Time: t0.Add(9 * time.Minute)},
+			{Role: roleEdit, Text: "only_path_without_body", Time: t0.Add(10 * time.Minute)},
+			{Role: "assistant", Text: "```go\nfunc ignore_fenced_code() {}\n```\nReverted `bad_lock` because timer wheel panicked.\n`bad_lock`を再導入し、パスした。\n`ko_cache`를 재도입했고 통과했습니다.", Time: t0.Add(11 * time.Minute)},
+		},
+	}
+	sAdopt := model.Session{
+		Harness: "claude",
+		ID:      "adopt-ja-ko",
+		Project: "exp-edge",
+		Path:    "/Users/alex/exp-edge",
+		Started: t0.Add(20 * time.Minute),
+		Updated: t0.Add(25 * time.Minute),
+		Messages: []model.Message{
+			{Role: "assistant", Text: "`old_ja_lib`を採用してテストがパスした。\n`old_ko_lib`를 채택하여 통과.", Time: t0.Add(21 * time.Minute)},
+			{Role: roleCommand, Text: "npm install @scope/good_dep", Time: t0.Add(22 * time.Minute)},
+			{Role: roleToolOutput, Text: "ok all checks passed", Time: t0.Add(23 * time.Minute)},
+		},
+	}
+	writeTestStore(t, dir, sDej, sCmd, sAdopt)
+
+	// Read-only memo miss -> build -> read-only memo hit (2nd call) -> persist -> disk cache fast hit.
+	ro1, err := ProjectExperienceMode(dir, []string{"exp-edge"}, false)
+	if err != nil {
+		t.Fatalf("ProjectExperienceMode(false #1): %v", err)
+	}
+	ro2, err := ProjectExperienceMode(dir, []string{"exp-edge"}, false)
+	if err != nil {
+		t.Fatalf("ProjectExperienceMode(false #2): %v", err)
+	}
+	if len(ro1) != len(ro2) {
+		t.Errorf("read-only memo mismatch: %d vs %d", len(ro1), len(ro2))
+	}
+	persisted, err := ProjectExperience(dir, []string{"exp-edge"})
+	if err != nil {
+		t.Fatalf("ProjectExperience(true): %v", err)
+	}
+	fastDisk, err := ProjectExperience(dir, []string{"exp-edge"})
+	if err != nil || len(fastDisk) != len(persisted) {
+		t.Fatalf("ProjectExperience disk fast hit mismatch: %v len=%d vs %d", err, len(fastDisk), len(persisted))
+	}
+
+	subs := map[string]bool{}
+	for _, it := range persisted {
+		subs[it.Subject] = true
+	}
+	if subs["ignored_note"] {
+		t.Errorf("expected deja harness session to be skipped from experience extraction")
+	}
+	if !subs["bad_pkg"] {
+		t.Errorf("expected command remove bad_pkg to extract abandoned item; got subjects %v", subs)
+	}
+}
+
+func TestEditReversalAndPickRemovedIdentifier(t *testing.T) {
+	disp, repl, why := pickRemovedIdentifierFromEdit(
+		[]string{"new_limiter", "old_limiter"},
+		"func f() { old_limiter() }",
+		"error: old_limiter panicked on empty bucket",
+		"Switched to `new_limiter` instead of `old_limiter` because empty bucket panicked.",
+	)
+	if disp != "old_limiter" || repl == "" || why == "" {
+		t.Fatalf("unexpected pickRemovedIdentifierFromEdit result: disp=%q repl=%q why=%q", disp, repl, why)
+	}
+	dispSingle, _, _ := pickRemovedIdentifierFromEdit([]string{"solo_buggy"}, "", "failed", "")
+	if dispSingle != "solo_buggy" {
+		t.Fatalf("expected single candidate fallback solo_buggy, got %q", dispSingle)
+	}
+	if d, _, _ := pickRemovedIdentifierFromEdit(nil, "", "", ""); d != "" {
+		t.Fatalf("expected empty on no candidates, got %q", d)
+	}
+
+	gotCands := extractPivotReplacementCands("use new_impl instead of old_impl")
+	if len(gotCands) == 0 {
+		t.Fatalf("expected instead-of replacement candidate, got none")
+	}
+}
+
+func TestExperienceChronologySupersessionIncrementalCacheAndHelpers(t *testing.T) {
+	dir := t.TempDir()
+	t0 := time.Date(2026, 10, 9, 12, 0, 0, 0, time.UTC)
+
+	// Equal Updated timestamps exercise sessionChronologyLess tie-breakers (Started, Ord, ID)
+	// plus non-human artifact skip, unquoted plain-prose rejection, activeAbandoned skip,
+	// concept fallback to Touched, and edit reversal.
+	s1 := model.Session{
+		Harness: "claude",
+		ID:      "exp-edge-001",
+		Project: "edge-proj",
+		Started: t0,
+		Updated: t0.Add(20 * time.Minute),
+		Touched: []string{"/Users/alex/edge-proj/internal/cache/lock.go", "/Users/alex/edge-proj/main.go"},
+		Messages: []model.Message{
+			{Role: "assistant", Text: "Recall: switched from `plain_opt` to `better_opt` earlier.", Time: t0.Add(time.Minute)},
+			{Role: "assistant", Text: "switched from unquoted_a to unquoted_b here.", Time: t0.Add(2 * time.Minute)},
+			{Role: "assistant", Text: "Abandoned `dup_sub` and switched to `alt_sub` after flaky retries.", Time: t0.Add(3 * time.Minute)},
+			{Role: "assistant", Text: "`domain_ledger` represents the append-only reconciliation state across nodes.", Time: t0.Add(4 * time.Minute)},
+			{Role: roleCommand, Text: "go test ./internal/cache", Time: t0.Add(5 * time.Minute)},
+			{Role: roleToolOutput, Text: "\n   \nFAIL: timeout on legacy_mutex in internal/cache/lock.go", Time: t0.Add(6 * time.Minute)},
+			{Role: roleEdit, Text: "internal/cache/lock.go: -legacy_mutex() +striped_mutex()", Time: t0.Add(7 * time.Minute)},
+			{Role: "assistant", Text: "Replaced `legacy_mutex` with `striped_mutex` to stop lock contention.", Time: t0.Add(8 * time.Minute)},
+		},
+	}
+	writeTestStore(t, dir, s1)
+
+	// Persist cache with 1 session, then read with persist=false (hits memo).
+	items1, err := ProjectExperienceMode(dir, []string{"edge-proj"}, true)
+	if err != nil {
+		t.Fatalf("ProjectExperienceMode(persist): %v", err)
+	}
+	if len(items1) == 0 {
+		t.Fatalf("expected experience items from s1")
+	}
+	if _, memoErr := ProjectExperienceMode(dir, []string{"edge-proj"}, false); memoErr != nil {
+		t.Fatalf("ProjectExperienceMode(memo): %v", memoErr)
+	}
+
+	// Add second session with equal Updated so sameSessionStamps mismatches and
+	// incremental sidecar reuses s1 while extracting s2. Also covers activeAbandoned
+	// vs concept exclusion and package fail -> pass flow.
+	s2 := model.Session{
+		Harness: "codex",
+		ID:      "exp-edge-002",
+		Project: "edge-proj",
+		Started: t0.Add(time.Minute),
+		Updated: t0.Add(20 * time.Minute),
+		Touched: []string{"/Users/alex/edge-proj/main.go"},
+		Messages: []model.Message{
+			{Role: "assistant", Text: "`dup_sub` — temporary token reused as concept.", Time: t0.Add(2 * time.Minute)},
+			{Role: roleCommand, Text: "npm install flake_pkg", Time: t0.Add(3 * time.Minute)},
+			{Role: roleToolOutput, Text: "Exit code 1\nrandom unflagged diagnostic line", Time: t0.Add(4 * time.Minute)},
+			{Role: "assistant", Text: "Adopted `alt_sub` for steady throughput.", Time: t0.Add(5 * time.Minute)},
+			{Role: roleCommand, Text: "npm install steady_pkg && npm test", Time: t0.Add(6 * time.Minute)},
+			{Role: roleToolOutput, Text: "Tests 5 passed (5)", Time: t0.Add(7 * time.Minute)},
+		},
+	}
+	writeTestStore(t, dir, s1, s2)
+
+	items2, err := ProjectExperienceMode(dir, []string{"edge-proj"}, true)
+	if err != nil {
+		t.Fatalf("ProjectExperienceMode(incremental s1+s2): %v", err)
+	}
+	if len(items2) == 0 {
+		t.Fatalf("expected items after adding s2")
+	}
+	if m := MatchExperience(items2, ExperienceQuery{Text: "domain_ledger main.go", FilePaths: []string{"cmd/app/main.go"}, AllowFileMatch: true, Limit: 3}); len(m) == 0 {
+		t.Errorf("expected bare entry file main.go to match cmd/app/main.go")
+	}
+
+	// Direct helper boundary coverage.
+	if isAllHiragana("") {
+		t.Errorf("empty string is not all hiragana")
+	}
+	if !isConceptFillerSentence("   ") {
+		t.Errorf("blank sentence should be filler")
+	}
+	if line := firstMeaningfulFailLine("\n   \nplain detail line\n", ""); line != "plain detail line" {
+		t.Errorf("firstMeaningfulFailLine fallback = %q", line)
+	}
+	if got := cleanExpGloss(strings.Repeat("word ", 60)); !strings.HasSuffix(got, "...") {
+		t.Errorf("expected truncated gloss, got %q", got)
+	}
+	if got := cleanExpFilePath("proj", "  "); got != "" {
+		t.Errorf("expected empty cleaned file path, got %q", got)
+	}
+	if got := cleanProjectFiles("proj", []string{"", "a.go", "a.go", "b.go", "c.go"}, 2); len(got) != 2 {
+		t.Errorf("cleanProjectFiles cap = %v, want 2", got)
+	}
+	if itemMatchesFile([]string{"", "sub/a.go"}, "other/b.go") {
+		t.Errorf("expected mismatch for other/b.go")
+	}
+	if !projectMatchesAny("alex/repo", "/Users/alex/repo", []string{"", "/Users/alex/repo/sub"}) {
+		t.Errorf("expected ancestor path match")
+	}
+	if got := mergeUniqueStrings([]string{"a"}, []string{"a", "b", "c"}, 2); len(got) != 2 {
+		t.Errorf("mergeUniqueStrings limit = %v, want 2", got)
+	}
+	if got := optSubmatch([]string{"x"}, 3); got != "" {
+		t.Errorf("optSubmatch out of range = %q", got)
+	}
+	if got := extractFirstTechToken("   "); got != "" {
+		t.Errorf("extractFirstTechToken blank = %q", got)
+	}
+	if sc := scoreEditReversalCandidate("pkg/mod.v1", "fail", "pivot"); sc <= 0 {
+		t.Errorf("expected positive score for path-like candidate, got %d", sc)
+	}
+	toks := collectSessionTechTokens([]model.Message{
+		{Role: "assistant", Text: "Use `---` and `clean_tok`."},
+	})
+	if !toks["clean_tok"] {
+		t.Errorf("expected clean_tok in collected tokens, got %v", toks)
+	}
+}
