@@ -325,3 +325,60 @@ func TestRenderBadgesBlockIncludesQualityBadges(t *testing.T) {
 		}
 	}
 }
+
+func TestCheckNpmHarnessCountAndLandingHreflang(t *testing.T) {
+	reg := registry{Harnesses: make([]registryEntry, 5)}
+	tmp := t.TempDir()
+
+	writeFile := func(rel, content string) {
+		p := filepath.Join(tmp, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Absent files are skipped gracefully (synthetic workspace support).
+	var errs []string
+	checkNpmHarnessCount(tmp, reg, &errs)
+	checkLandingHreflang(tmp, &errs)
+	if len(errs) != 0 {
+		t.Fatalf("expected empty errors when optional repo files are absent, got: %v", errs)
+	}
+
+	// Mismatched npm count and incomplete landing pages fail.
+	writeFile("npm/package.json", `{"description":"Memory for Claude Code, Codex, and 2 more agents."}`)
+	validHreflangs := `<link rel="alternate" hreflang="en" href="https://vshulcz.github.io/deja-vu/">
+<link rel="alternate" hreflang="ru" href="https://vshulcz.github.io/deja-vu/ru/">
+<link rel="alternate" hreflang="zh-Hans" href="https://vshulcz.github.io/deja-vu/zh/">
+<link rel="alternate" hreflang="x-default" href="https://vshulcz.github.io/deja-vu/">`
+	writeFile("docs/index.html", validHreflangs)
+	writeFile("docs/ru/index.html", `<link rel="alternate" hreflang="en" href="https://vshulcz.github.io/deja-vu/">`)
+
+	checkNpmHarnessCount(tmp, reg, &errs)
+	checkLandingHreflang(tmp, &errs)
+	joined := strings.Join(errs, "\n")
+	for _, want := range []string{"advertises 4 harnesses", "docs/zh/index.html", `hreflang="zh-Hans"`} {
+		if !strings.Contains(joined, want) {
+			t.Errorf("expected error containing %q, got:\n%s", want, joined)
+		}
+	}
+
+	// Both "for ..." and "across ..." formats pass when counts match and all landing pages are symmetric.
+	writeFile("docs/ru/index.html", validHreflangs)
+	writeFile("docs/zh/index.html", validHreflangs)
+	for _, desc := range []string{
+		"Local memory for Claude Code, Codex, Cursor, and 2 more coding agents.",
+		"Session history across Claude Code, Codex, and 3 more agents.",
+	} {
+		writeFile("npm/package.json", `{"description":"`+desc+`"}`)
+		errs = nil
+		checkNpmHarnessCount(tmp, reg, &errs)
+		checkLandingHreflang(tmp, &errs)
+		if len(errs) != 0 {
+			t.Fatalf("expected %q and symmetric hreflangs to pass, got: %v", desc, errs)
+		}
+	}
+}
