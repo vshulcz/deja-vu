@@ -4,6 +4,7 @@ package tui
 
 import (
 	"os"
+	"sync"
 	"syscall"
 	"time"
 	"unsafe"
@@ -164,4 +165,25 @@ func (t *Term) watchSize() {
 			}
 		}
 	}
+}
+
+// DisableEcho turns off console input echo on f and returns an idempotent
+// restore callback; non-console files return a no-op callback and false.
+func DisableEcho(f *os.File) (func(), bool) {
+	if f == nil {
+		return func() {}, false
+	}
+	old, ok := consoleMode(f)
+	if !ok {
+		return func() {}, false
+	}
+	if !setConsoleMode(f, old&^enableEchoInput) {
+		return func() {}, false
+	}
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			_ = setConsoleMode(f, old)
+		})
+	}, true
 }

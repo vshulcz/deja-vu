@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 	"time"
 	"unsafe"
@@ -70,4 +71,27 @@ func (t *Term) watchSize() {
 			t.send(Event{Kind: EvResize, W: w, H: h})
 		}
 	}
+}
+
+// DisableEcho turns off terminal input echo on f and returns an idempotent
+// restore callback; non-TTY files return a no-op callback and false.
+func DisableEcho(f *os.File) (func(), bool) {
+	if f == nil {
+		return func() {}, false
+	}
+	var old syscall.Termios
+	if e := ioctl(f, ioctlGetTermios, unsafe.Pointer(&old)); e != 0 { //nolint:gosec // ioctl takes the struct's address
+		return func() {}, false
+	}
+	noEcho := old
+	noEcho.Lflag &^= syscall.ECHO
+	if e := ioctl(f, ioctlSetTermios, unsafe.Pointer(&noEcho)); e != 0 { //nolint:gosec // ioctl takes the struct's address
+		return func() {}, false
+	}
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			_ = ioctl(f, ioctlSetTermios, unsafe.Pointer(&old)) //nolint:gosec // ioctl takes the struct's address
+		})
+	}, true
 }
