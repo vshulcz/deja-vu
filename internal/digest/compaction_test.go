@@ -1584,6 +1584,86 @@ func TestStandingRulesMultilingualENRUZHJA(t *testing.T) {
 	}
 }
 
+func TestStandingRulesRejectsVagueTargetsAndBareDeferrals(t *testing.T) {
+	// 1. Numbered prose-only items with no concrete technical entity must not become Do not suggest rules.
+	for _, userText := range []string{
+		"2. нет, давай потом",
+		"1. no, too risky right now",
+	} {
+		s := model.Session{
+			ID:      "prose-only-items",
+			Harness: "claude",
+			Messages: []model.Message{
+				{Role: "assistant", Text: "1. Rewrite the billing pipeline\n2. Delay the release"},
+				{Role: "user", Text: userText},
+			},
+		}
+		if got := ExtractStandingRules(s, nil); len(got) != 0 {
+			t.Errorf("prose-only proposal + %q extracted unwanted rules: %+v", userText, got)
+		}
+	}
+
+	// 2. Generic backticked words and size measurements are not concrete proposal entities.
+	for _, assistantText := range []string{
+		"Run `restore` on the branch?",
+		"Check `plan` first?",
+		"Drop buffer from `200MB` to `~20MB`?",
+	} {
+		s := model.Session{
+			ID:      "generic-backtick-target",
+			Harness: "claude",
+			Messages: []model.Message{
+				{Role: "assistant", Text: assistantText},
+				{Role: "user", Text: "No, that breaks the workflow"},
+			},
+		}
+		if got := ExtractStandingRules(s, nil); len(got) != 0 {
+			t.Errorf("generic target %q extracted unwanted rules: %+v", assistantText, got)
+		}
+	}
+
+	// 3. Bare deferrals / refusals without a substantive reason must not become standing rules
+	// even when paired with concrete technical entities.
+	for _, tc := range []struct {
+		assistant string
+		user      string
+	}{
+		{"1. Run `cmd/deja/star_tip.go` check\n2. Run `docker compose down -v`", "2. нет, давай потом"},
+		{"1. Run `cmd/deja/star_tip.go` check\n2. Run `docker compose down -v`", "2. нет, пока не надо"},
+		{"1. Run `cmd/deja/star_tip.go` check\n2. Run `docker compose down -v`", "1. no, skip this"},
+		{"1. Run `cmd/deja/star_tip.go` check\n2. Run `docker compose down -v`", "1. no, not right now"},
+		{"Should I run `docker compose down -v`?", "No, not right now"},
+		{"Should I run `docker compose down -v`?", "Нет, давай позже"},
+	} {
+		s := model.Session{
+			ID:      "bare-deferral-refusal",
+			Harness: "claude",
+			Messages: []model.Message{
+				{Role: "assistant", Text: tc.assistant},
+				{Role: "user", Text: tc.user},
+			},
+		}
+		if got := ExtractStandingRules(s, nil); len(got) != 0 {
+			t.Errorf("bare refusal (%q -> %q) extracted unwanted rules: %+v", tc.assistant, tc.user, got)
+		}
+	}
+
+	// 4. Concrete entity + substantive reason still extracts as a standing rule.
+	sValid := model.Session{
+		ID:      "concrete-substantive-refusal",
+		Harness: "claude",
+		Messages: []model.Message{
+			{Role: "assistant", Text: "1. Delete `schema.sql`\n2. Run `docker compose down -v`"},
+			{Role: "user", Text: "2. no, it deletes the local postgres volume"},
+		},
+	}
+	got := ExtractStandingRules(sValid, nil)
+	want := "Do not suggest docker compose down -v: 2. no, it deletes the local postgres volume"
+	if len(got) != 1 || got[0].Text != want {
+		t.Fatalf("ExtractStandingRules(valid) = %+v, want %q", got, want)
+	}
+}
+
 // A Claude transcript records no exit code for a failed command, so the first
 // run of a fix — the one whose output ended in `--- FAIL` — was labelled
 // "recorded" in the handoff, next to the later runs that passed. The runner's

@@ -350,8 +350,8 @@ func TestMultilingualRulesAndHandoffUnwrapHelpers(t *testing.T) {
 		t.Fatal("expected numbered refusal rule from turnPairRules")
 	}
 	rules2 := turnPairRules("1. Rewrite the entire billing pipeline from scratch — this will take three weeks and break existing webhooks in production if we are not careful", "1 не буду, слишком долго")
-	if len(rules2) == 0 {
-		t.Fatal("expected summary refusal rule from turnPairRules")
+	if len(rules2) != 0 {
+		t.Fatalf("expected no standing rule from prose-only item without technical entity, got %+v", rules2)
 	}
 	rules3 := turnPairRules("Should we run `docker compose down -v`?", "2 нет, удалит базу")
 	if len(rules3) == 0 {
