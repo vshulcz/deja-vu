@@ -1782,6 +1782,13 @@ func TestPrintInstallProofListsDistinctProjects(t *testing.T) {
 	if strings.Count(out, "[claude") > 2 {
 		t.Fatalf("projects not deduped: %q", out)
 	}
+	// Install runs before any session-start recall; the star line waits until value is delivered.
+	if strings.Contains(out, starText) || strings.Contains(out, "gh repo star") {
+		t.Fatalf("printInstallProof emitted star prompt prematurely: %q", out)
+	}
+	if _, err := os.Stat(index.DefaultDir() + ".starnote"); err == nil {
+		t.Fatalf("printInstallProof spent .starnote prematurely")
+	}
 }
 
 // TestInstallCodexHooksHonoursCodexHome pins #850: install must write to

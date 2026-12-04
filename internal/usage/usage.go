@@ -537,6 +537,46 @@ func Totals(indexDir string) Summary {
 	return out
 }
 
+// ValueSummary counts retained non-empty memory deliveries from the usage log.
+type ValueSummary struct {
+	// Active counts targeted deliveries where deja answered a specific query,
+	// prompt, error, command, or tool action.
+	Active int
+	// Total is Active plus session-start hook injections that carried at least
+	// one prior project session.
+	Total int
+}
+
+// ValueCounts counts retained deliveries where deja handed an agent real
+// memory (excluding empty results, env-only hook blocks, human CLI searches,
+// write/measurement rows, and future-dated records).
+func ValueCounts(indexDir string) ValueSummary {
+	var out ValueSummary
+	now := time.Now()
+	for _, e := range read(Path(indexDir)) {
+		if ahead(e.Time, now) {
+			continue
+		}
+		switch {
+		case servedKind(e.Kind), e.Kind == KindFix, e.Kind == KindHow, e.Kind == KindOrient, e.Kind == KindTool:
+			if !e.Empty {
+				out.Active++
+				out.Total++
+			}
+		case e.Kind == KindDejaVu:
+			if e.Sessions > 0 {
+				out.Active++
+				out.Total++
+			}
+		case e.Kind == KindHook:
+			if !e.Empty && e.Sessions > 0 {
+				out.Total++
+			}
+		}
+	}
+	return out
+}
+
 // Week aggregates the trailing seven days, split by who initiated: recalls
 // counts only what the AGENT asked for and got (non-empty recall/context
 // calls) — the honest demand-side number — while injected counts the hook

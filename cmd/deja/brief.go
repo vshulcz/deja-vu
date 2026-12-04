@@ -190,8 +190,8 @@ func runBrief(dir string, w io.Writer) error {
 	if drift := repoRulesDriftNote(""); drift != "" {
 		fmt.Fprintf(w, "rules      %s\n", drift)
 	}
-	if n := usage.StatusCounters(dir); n.Recalls+n.Injected > 0 {
-		if tip := maybeStarTip(dir, n.Recalls+n.Injected); tip != "" {
+	if total := usage.ValueCounts(dir).Total; total > 0 {
+		if tip := cliStarTip(dir, total); tip != "" {
 			fmt.Fprintf(w, "star       %s\n", strings.TrimSpace(strings.TrimPrefix(tip, "  If it helps")))
 		}
 	}
