@@ -1,6 +1,8 @@
 # @vshulcz/openclaw-deja
 
-[English](../README.md) | [简体中文](zh.md) | [繁體中文](zh-TW.md) | [日本語](ja.md) | [한국어](ko.md) | [Español](es.md) | [Português](pt.md) | [Français](fr.md) | [Deutsch](de.md) | Русский | [Türkçe](tr.md) | [हिन्दी](hi.md)
+<!-- ext-lang-switcher:start -->
+[English](../README.md) | [简体中文](zh.md) | [日本語](ja.md) | [한국어](ko.md) | Русский
+<!-- ext-lang-switcher:end -->
 
 [![#1 Go Repository Of The Day](https://trendshift.io/api/badge/trendshift/repositories/83640/daily?language=Go)](https://trendshift.io/repositories/83640)
 
@@ -99,3 +101,5 @@ openclaw config set plugins.entries.deja-vu.hooks.allowConversationAccess true
 Индекс хранится в `~/.cache/deja/index.db` (`DEJA_INDEX_DIR`), токены `sk-*`, `ghp_*`, `AKIA*` и `Bearer` вырезаются при индексации. Без явного запуска `deja embed` данные никуда не передаются. Для подключения всех 53 агентов сразу выполните `deja install --auto`.
 
 Часть [deja-vu](https://github.com/vshulcz/deja-vu). Лицензия MIT.
+
+<!-- source-sha256: a4d70de422882a00 -->

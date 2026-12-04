@@ -1,171 +1,148 @@
 <p align="center">
-  <a href="https://github.com/vshulcz/deja-vu">
-    <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/vshulcz/deja-vu/main/assets/logo-dark.svg">
-      <img src="https://raw.githubusercontent.com/vshulcz/deja-vu/main/assets/logo.svg" width="330" alt="deja-vu">
-    </picture>
-  </a>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/vshulcz/deja-vu/main/assets/logo-dark.svg">
+    <img src="https://raw.githubusercontent.com/vshulcz/deja-vu/main/assets/logo.svg" width="240" alt="deja-vu">
+  </picture>
 </p>
 
-<p align="center"><b>跨 53 个编程智能体的本地共享记忆、跨智能体交接与代码恢复。</b></p>
+<p align="center"><b>为 53 款编程智能体提供即用型本地记忆 — 直接读取磁盘上已有的会话日志。</b><br>
+LongMemEval-S <b>97.2% R@5</b> &middot; <b>token 减少 58%</b> &middot; <b>0</b> 次 LLM 调用，<b>$0</b> API 费用，<b>0.7 ms</b> 检索 &middot; 单文件 Go 二进制。</p>
 
-<p align="center">Claude Code、Codex、Cursor、OpenClaw、Gemini CLI、OpenCode、Hermes 以及另外 46 个智能体本来就把每次会话写在磁盘上。<br>
-deja 在本地索引全部历史，让智能体跨 <code>/compact</code> 保住上下文、用 <code>deja handoff</code> 中途换智能体接着做、用 <code>deja restore</code> 找回被覆盖的代码——无需 LLM，单个 Go 二进制。</p>
-
+<!-- lang-switcher:start -->
 <p align="center"><a href="../../README.md">English</a> | 简体中文 | <a href="README.zh-TW.md">繁體中文</a> | <a href="README.ja.md">日本語</a> | <a href="README.ko.md">한국어</a> | <a href="README.es.md">Español</a> | <a href="README.pt.md">Português</a> | <a href="README.fr.md">Français</a> | <a href="README.de.md">Deutsch</a> | <a href="README.ru.md">Русский</a> | <a href="README.tr.md">Türkçe</a> | <a href="README.hi.md">हिन्दी</a></p>
+<!-- lang-switcher:end -->
 
+<!-- badges:start -->
 <p align="center">
-  <a href="https://trendshift.io/repositories/83640" target="_blank"><img src="https://trendshift.io/api/badge/trendshift/repositories/83640/daily?language=Go" alt="vshulcz/deja-vu — Trendshift" width="250" height="55" /></a>
+  <a href="https://trendshift.io/repositories/83640" target="_blank"><img src="https://trendshift.io/api/badge/trendshift/repositories/83640/daily?language=Go" alt="vshulcz/deja-vu — #1 Go Repository Of The Day on Trendshift" width="250" height="55"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/vshulcz/deja-vu"><img src="https://img.shields.io/github/stars/vshulcz/deja-vu?style=social" alt="GitHub Stars"></a>
   <a href="https://github.com/vshulcz/deja-vu/actions/workflows/ci.yml"><img src="https://github.com/vshulcz/deja-vu/actions/workflows/ci.yml/badge.svg?branch=main&event=push" alt="CI"></a>
   <a href="https://github.com/vshulcz/deja-vu/actions/workflows/ci.yml"><img src="https://img.shields.io/badge/coverage-88%25-brightgreen" alt="Coverage"></a>
-  <a href="https://github.com/vshulcz/deja-vu/releases/latest"><img src="https://img.shields.io/github/v/release/vshulcz/deja-vu" alt="Release"></a>
-  <a href="https://mcptoplist.com/server/io.github.vshulcz%2Fdeja-vu"><img src="https://mcptoplist.com/badge/io.github.vshulcz%2Fdeja-vu.svg" alt="MCP Toplist"></a>
-  <a href="https://www.npmjs.com/package/@vshulcz/deja-vu"><img src="https://img.shields.io/npm/v/%40vshulcz%2Fdeja-vu" alt="npm"></a>
-  <a href="https://opensource.org/licenses/MIT"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License: MIT"></a>
+  <a href="https://github.com/vshulcz/deja-vu/releases"><img src="https://img.shields.io/github/v/release/vshulcz/deja-vu" alt="Release"></a>
+  <a href="../../LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT License"></a>
+  &middot;
+  <a href="https://vshulcz.github.io/deja-vu/">官网</a> &middot; <a href="https://vshulcz.github.io/deja-vu/view/">在线演示</a> &middot; <a href="https://vshulcz.github.io/deja-vu/zh/guide/getting-started.html">中文文档</a> &middot; <a href="https://vshulcz.github.io/deja-vu/guide/benchmarks.html">基准评测</a> &middot; <a href="https://vshulcz.github.io/deja-vu/guide/compare.html">竞品对比</a> &middot; <a href="../ARCHITECTURE.md">架构设计</a>
 </p>
+<!-- badges:end -->
 
-<p align="center"><a href="https://github.com/vshulcz/deja-vu"><b>★ vshulcz/deja-vu (GitHub)</b></a> &middot; <a href="https://vshulcz.github.io/deja-vu/"><b>官网与交互搜索</b></a> &middot; <a href="https://vshulcz.github.io/deja-vu/view/"><b>浏览器在线演示</b></a> &middot; <a href="https://vshulcz.github.io/deja-vu/zh/guide/getting-started.html">中文快速开始</a> &middot; <a href="https://vshulcz.github.io/deja-vu/guide/benchmarks.html">评测</a> &middot; <a href="https://vshulcz.github.io/deja-vu/guide/compare.html">与同类对比</a></p>
+<p align="center"><img src="https://raw.githubusercontent.com/vshulcz/deja-vu/main/assets/demo.gif" width="720" alt="deja-vu 从过往会话历史中回答问题"></p>
 
-<p align="center"><img src="https://raw.githubusercontent.com/vshulcz/deja-vu/main/assets/demo.gif" width="720" alt="同一个问题问同一个智能体两次：没有记忆时它毫无印象，有 deja 时它用八个月前的结论作答"></p>
-
+<!-- install-hero:start -->
 ```sh
-npx @vshulcz/deja-vu install --auto                # 一步跨平台安装并接好已安装的智能体
-# 或通过 shell / Homebrew：
+npx @vshulcz/deja-vu install --auto                # 安装并自动接入检测到的智能体（约 10 秒）
 curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh | sh && deja install --auto
 ```
 
-<p align="center"><sub>Homebrew：<code>brew install deja-vu &amp;&amp; deja install --auto</code> &middot; Claude Code 插件：<code>claude plugin marketplace add vshulcz/deja-vu &amp;&amp; claude plugin install deja-vu@deja-vu</code> &middot; Agent Skills：<code>npx skills add vshulcz/deja-vu</code><br><a href="#安装">Windows（Scoop / winget）、国内 npm 镜像、Codex、OpenCode、OpenClaw 等</a> &middot; 免安装试用：<code>npx @vshulcz/deja-vu stats --no-index --card</code> 或 <code>npx @vshulcz/deja-vu audit --secrets</code> &middot; <a href="https://vshulcz.github.io/deja-vu/view/">浏览器在线演示 →</a></sub></p>
+<sub>也支持 Homebrew、Scoop / winget、国内 npm 镜像，以及 Claude Code、Codex、Gemini CLI、opencode 原生插件 — 详见 <a href="#install">安装</a>。</sub>
+<!-- install-hero:end -->
 
+<!-- metrics:start -->
 <table align="center">
 <tr>
 <td align="center" width="33%">召回率<br><b>97.2% R@5</b>（LongMemEval-S）<br><sub>全部 500 题</sub></td>
-<td align="center" width="33%">Token 用量<br>重复任务 <b>token 减少 58%</b><br><sub>53,558 对比无记忆 126,222<br>工具定义每轮 477 token，零 LLM 调用</sub></td>
-<td align="center" width="33%">索引耗时<br><b>13.6 秒</b>索引 19,195 个会话<br><sub>首次回答 26 毫秒，搜索中位数 97 毫秒</sub></td>
+<td align="center" width="33%">Token 成本<br>重复任务 <b>token 减少 58%</b><br><sub>53,558 vs 126,222 · 每轮 477 schema tokens · 0 LLM 调用</sub></td>
+<td align="center" width="33%">速度<br><b>13.6 s</b> 索引 19,195 个会话<br><sub>进程内 0.7–0.8 ms · 首次回答 26 ms · 97 ms p50</sub></td>
 </tr>
 </table>
+<!-- metrics:end -->
 
-### 与同类对比
+<!-- compare:start -->
+### 对比主流记忆方案
 
-| 工具 | 已有历史（第零天） | 需要 LLM / 密钥 | MCP 工具定义开销 / 轮 | 索引 19,195 个会话 | 运行体积 |
+| 工具 | 已有历史（第零天） | 需要 LLM / 密钥 | MCP schema 开销 / 轮 | 索引 19,195 个会话 | 运行时体积 |
 | --- | --- | --- | --- | --- | --- |
-| **deja-vu** | **有** — 53 款智能体（`36/100` hit@5） | **无需**（`$0`） | **477 tokens**（1 个工具） | **13.6 秒**（中位 `97 ms`） | **18.6 MB** Go 二进制，无常驻进程 |
-| [claude-mem](https://github.com/thedotmack/claude-mem) | 无 — 从零记录（`0/100`） | 需要（模型观察器） | 2,307 tokens（15 个工具） | —（仅向后记录） | Bun 进程 + SQLite + Chroma |
-| [MemPalace](https://github.com/MemPalace/mempalace) | 需执行 `mine`（`20/100` hit@5） | 本地嵌入模型 | 8,183 tokens（45 个工具） | 约 3 小时（中位 `2.6 s`） | 312 MB + 168 MB 模型 + Chroma |
-| [agentmemory](https://github.com/rohitg00/agentmemory) | 导入 Claude JSONL（`34/100`） | 可选（无密钥 BM25） | 745 tokens（7 个工具） | 95 秒（中位 `145 ms`） | 689 MB npm + 28 MB 引擎，4 端口 |
-| [Mem0](https://github.com/mem0ai/mem0) | 无 — 仅向后记录 | 需要（`gpt-5-mini` / API） | 托管 / Docker / SDK | —（仅向后记录） | 云端 API 或 Docker 服务 |
+| **deja-vu** | **支持** — 53 款智能体（`36/100` hit@5） | **不需要**（`$0`） | **477 tokens**（1 个工具） | **13.6 s**（`97 ms` p50） | **18.6 MB** 单文件 Go 二进制，无常驻进程 |
+| [claude-mem](https://github.com/thedotmack/claude-mem) | 不支持 — 从空开始（`0/100`） | 需要（模型观察器） | 2,307 tokens（15 个工具） | —（仅向后记录） | Bun 进程 + SQLite + Chroma |
+| [MemPalace](https://github.com/MemPalace/mempalace) | 需执行 `mine`（`20/100` hit@5） | 本地嵌入模型 | 8,183 tokens（45 个工具） | 约 3 h（`2.6 s` p50） | 312 MB + 168 MB 模型 + Chroma |
+| [agentmemory](https://github.com/rohitg00/agentmemory) | 导入 Claude JSONL（`34/100`） | 可选（无密钥 BM25） | 745 tokens（7 个工具） | 95 s（`145 ms` p50） | 689 MB npm + 28 MB 引擎，4 端口 |
+| [Mem0](https://github.com/mem0ai/mem0) | 不支持 — 仅向后记录 | 需要（`gpt-5-mini` / API） | 托管 / Docker / SDK | —（仅向后记录） | 云端 API 或 Docker 服务 |
 
-<sub>每个驱动脚本、合成语料和 `tools/list` token 统计（`tiktoken o200k_base`）都在本仓库里 — [第零天基准评测](https://vshulcz.github.io/deja-vu/guide/day-zero.html) &middot; [完整对比](https://vshulcz.github.io/deja-vu/guide/compare.html) &middot; [LongMemEval 与 LoCoMo 运行记录](https://vshulcz.github.io/deja-vu/guide/benchmarks.html)。</sub>
+<sub>每个驱动、测试语料及 `tools/list` token 统计（`tiktoken o200k_base`）均已随仓库提供 — [第零天基准评测](https://vshulcz.github.io/deja-vu/guide/day-zero.html) &middot; [完整对比](https://vshulcz.github.io/deja-vu/guide/compare.html) &middot; [LongMemEval 与 LoCoMo 运行记录](https://vshulcz.github.io/deja-vu/guide/benchmarks.html)。</sub>
+<!-- compare:end -->
+
+```sh
+$ deja "jwt refresh token"             # 跨越 53 款编程智能体的词法与结构化搜索
+$ deja handoff --to codex              # 在智能体之间移交目标、决策与待办工作
+$ deja restore internal/auth/jwt.go    # 找回在 git commit 前被覆盖的编辑片段
+$ deja blame internal/auth/jwt.go:42   # 追踪是哪次智能体会话编写或替换了某一行
+$ deja audit --secrets                 # 检查存储路径、清理风险与疑似密钥泄露
+```
+
+## 概览
+
+编程智能体已经把对话记录保存在本地 JSONL 和 SQLite 存储中（`~/.claude`、`~/.codex`、Cursor `state.vscdb`、OpenCode、Gemini CLI、Hermes 以及其余已接入的客户端）。`deja` 直接原地索引这些历史记录，写入 `~/.cache/deja` 下的只追加倒排索引，并通过终端 TUI、CLI、MCP 服务器和生命周期 hooks 对外提供统一记忆。
+
+- **安装即用，追溯已有历史。** 无需后台捕获守护进程或 API 密钥，安装后即可立刻检索全部 [五十三个编程智能体](#supported-harnesses) 的存量会话。
+- **跨 `/compact` 与上下文重置留存记忆。** 在压缩开始前提取待办任务、已敲定决策、相关文件与验证命令，并在下一轮触发时注入有界恢复包（[详情](../compaction.md)）。
+- **跨智能体无缝交接（`deja handoff`）。** 把目标、持久约束、改动文件、已通过校验及未完成事项在智能体之间交接。
+- **代码找回与溯源（`deja restore`、`deja blame`、`deja origin`）。** 索引每次编辑替换片段、打开过的文件及带退出码的命令输出，找回未提交却被覆盖的代码修改，并将提交或代码行映射回起源会话。
+- **决策生命周期与陈旧度预警。** 使用 `deja promote <id> --state rejected` 可标记后续命中中曾被推翻的方案（`--state accepted` 可收回拒绝标记）；当引用的工作区文件在会话后发生变动时，搜索结果会自动给出提示。
+- **团队仓库共享记忆。** 通过 `deja repo add` 将脱敏筛选后的结论导出到 `.deja/memory.jsonl`，配合 git 的 `merge=union` 合并语义（[详情](#memory-in-the-repository)）。
+- **增量索引与凭证脱敏。** 只追加 `records.bin`、token 分桶叠加层与带水位线的 `manifest.gob` 让重复新鲜度检查保持在约 50 ms，索引占用约为多 GB 原文体积的 ~4%；已知密钥在建索引时直接脱敏（[架构](../ARCHITECTURE.md)、[隐私](#privacy)）。
+
+## 交互式搜索
+
+不带参数运行 `deja` 会启动终端搜索界面，优先列出未提交改动关联的会话与项目最近历史（`deja brief` 输出纯文本摘要；`deja view` 生成独立本地 HTML 浏览器 — [在线演示](https://vshulcz.github.io/deja-vu/view/)）。
+
+<p align="center"><img src="https://raw.githubusercontent.com/vshulcz/deja-vu/main/assets/tui.gif" width="720" alt="交互式终端搜索与跨智能体交接"></p>
+
+- **浏览定位：** `↑↓` 选择会话，`↵` 在命中位置打开，`/` 在当前记录内搜索，`]` / `[` 按用户轮次跳转，`^s` 切换相关性/时间排序（`deja search --sort date`）。
+- **条件筛选：** 按智能体前缀（`codex:`）、时间范围（`today`、`yesterday`、`week`、`month`）或项目（`in:<项目>`）过滤。
+- **后续操作：** `r` 在原智能体中恢复会话；`o` 交接给其他智能体；`tab` 在当前项目、全部项目和 **Deleted**（已被原客户端删去但索引仍保留的会话）间切换（`R` 还原、`D` 删除、`?` 查看全部快捷键）。
+
+<a id="install"></a>
 
 ## 安装
 
+`install.sh` 将二进制安装到 `~/.local/bin`；`deja install --auto` 自动为检测到的智能体配置 MCP 召回与生命周期 hooks，并完成首次索引（约 10 秒）。
+
+<p align="center"><img src="https://raw.githubusercontent.com/vshulcz/deja-vu/main/assets/banner.png" width="700" alt="首次运行索引摘要与示例查询"></p>
+
+<details>
+<summary><b>包管理器、国内镜像、Windows（Scoop / winget）、原生插件与纯二进制用法</b></summary>
+
+若网络直连 `raw.githubusercontent.com` 受限，可直接使用国内 npm 镜像安装同版本：
+
 ```sh
-curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh | sh
-deja install --auto
+npm i -g @vshulcz/deja-vu --registry=https://registry.npmmirror.com && deja install --auto
 ```
 
-脚本把二进制放在 `~/.local/bin`。如果这个目录还不在 `PATH` 里，同一个 shell 找不到第二条命令：运行脚本打印的 `next:` 那一行（带完整路径），或者在加上 `PATH` 那一行之后开一个新 shell。
+其他安装途径：`brew install deja-vu`、`mise use -g aqua:vshulcz/deja-vu`、`nix run github:numtide/llm-agents.nix#deja-vu`、`go install github.com/vshulcz/deja-vu/cmd/deja@latest`，或直接运行 `npx @vshulcz/deja-vu "查询词"` 零安装体验。桌面端 MCP 客户端可在[最新发布](https://github.com/vshulcz/deja-vu/releases/latest)中打开已签名的 `.mcpb` 扩展包。
 
-连不上 `raw.githubusercontent.com` 时走 npm 镜像，版本是同一个：
-
-```sh
-npm i -g @vshulcz/deja-vu --registry=https://registry.npmmirror.com
-deja install --auto
-```
-
-安装十秒，建索引约十秒，然后就能用了。第二条命令会把 MCP 召回接到它找到的每一个智能体上，
-在支持的地方打开会话启动时的召回，并建好第一份索引，这样下一次会话不必再等。
-
-打开一个新的智能体会话，问一件几个月前做过的事：
-
-> 我们以前处理过 jwt refresh rotation 吗？查一下你的记忆
-
-也不必特意去问——开启自动召回后，会话一打开，智能体就已经知道你在这个项目里解决过什么。想自己翻一翻，运行 `deja`。
-
-opencode、DeepSeek Harness、Zed、Kimi Code、Qwen Code、Codex CLI、Grok Build、OpenClaw、pi、Hermes 和 Magpie 也有各自生态里的包，习惯在那边装扩展的人
-可以直接用：
+Codex CLI、opencode、Claude Code、Gemini CLI、Qwen 与 OpenClaw 也支持通过各自官方插件市场安装（配合 Cursor 的 [`cursor-plugin/`](../../cursor-plugin/) 和 Antigravity 的 [`antigravity-plugin/`](../../antigravity-plugin/)；Copilot CLI 仅从 bundle 安装 skill — 请运行 `deja install copilot-auto` 启用 hooks 与 MCP）：
 
 ```sh
+claude plugin marketplace add vshulcz/deja-vu && claude plugin install deja-vu@deja-vu
+codex plugin marketplace add https://github.com/vshulcz/deja-vu && codex plugin add deja-vu@deja-vu
+gemini extensions install https://github.com/vshulcz/deja-vu
 opencode plugin add opencode-deja
-dsh plugin --profile web add dsh-deja
-magpie plugin add @vshulcz/magpie-deja
-qwen extensions install https://github.com/vshulcz/deja-vu
-# Zed：扩展面板里搜 deja
-# Kimi Code：/plugins install https://github.com/vshulcz/deja-vu
-# Codex CLI：codex plugin marketplace add https://github.com/vshulcz/deja-vu && codex plugin add deja-vu@deja-vu
-# Grok Build：grok plugin marketplace add vshulcz/deja-vu && grok plugin install deja
-openclaw plugins install clawhub:@vshulcz/openclaw-deja && openclaw config set plugins.entries.deja-vu.hooks.allowConversationAccess true
-pi install npm:@vshulcz/pi-deja
-hermes plugins install deja-memory
 ```
 
-`deja install --auto` 已经把上面这些都接好了，两条路走哪条都够。两边都装也没问题：包会看
-`deja install` 写了什么，只补上缺的部分，不会重复注册工具、也不会重复召回。详见
-[`extensions/`](../../extensions)。
+`install.sh` 仅支持 macOS 与 Linux，在 Windows 下会退出并提示 `unsupported OS`。Windows 请使用 Scoop 或 winget 安装，或从[最新发布](https://github.com/vshulcz/deja-vu/releases/latest)下载 `deja-vu_<version>_windows_amd64.zip` 并将解压后的可执行文件放入 `PATH`：
 
-同一套搜索也是一个 skill，任何会读 `SKILL.md` 的智能体都能装：
-
-```sh
-npx skills add https://github.com/vshulcz/deja-vu --skill deja-search   # skills CLI：Claude Code、Cursor、Goose、Copilot…
-openclaw skills install @vshulcz/deja-search                            # ClawHub
-hermes skills install vshulcz/deja-vu/skills/deja-search                # Hermes
+```powershell
+scoop install deja-vu
+winget install vshulcz.deja-vu
 ```
 
-skill 调用的是上面装好的 `deja` 二进制，自己不带。
+只使用单一 `deja` 二进制即可完成建索引、搜索、`show`、`ctx` 与 `blame`；是否运行 `deja install` 接入 MCP 与 hooks 完全可选（optional）。未执行配置前，`deja doctor` 会将检测到的 MCP 目标标注为 `config missing` 或 `not-wired`。对于依赖 CLI skill 而非 MCP 的智能体，`deja warmup` 会写入 `~/.agents/skills/deja-search/SKILL.md`（[`skills/deja-search/SKILL.md`](../../skills/deja-search/SKILL.md)）。运行 `deja install --all` 可只接入 MCP 而不安装会话启动 hooks；详见[智能体接入指南](https://vshulcz.github.io/deja-vu/zh/guide/agents.html)。
 
-其他安装方式：`brew install deja-vu`、
-`go install github.com/vshulcz/deja-vu/cmd/deja@latest`，或者用
-`npx @vshulcz/deja-vu "查询词"` 先试试而不装任何东西。Windows 上安装脚本会退出并提示
-`unsupported OS`——它是 shell 脚本。请用 `scoop install deja-vu`（在 Scoop 自带的 main bucket 里）或 `winget install vshulcz.deja-vu`，或从
-[最新发布](https://github.com/vshulcz/deja-vu/releases/latest)取
-`deja-vu_<version>_windows_amd64.zip`，把 `deja.exe` 放进 `PATH`。
+</details>
 
-只有二进制文件也是一次完整安装：索引、搜索、`show`、`ctx`、`blame`、`--json`
-和脱敏都不需要别的东西。`deja install` 负责的是把 MCP 接进你的智能体、打开会话启动召回——值得有，但可选。
+<details>
+<summary>用户级规则与指导写入目标</summary>
 
-## 自己搜索
+`install` 还会为检测到的智能体写入用户级指导规则：Claude Code、Codex、opencode、Gemini CLI、Antigravity、Qwen、GigaCode CLI、Kimi Code、pi、Senpi、Copilot、VS Code Copilot Chat、Goose、OpenClaw、Hermes、Roo Code、omp、Amp、prime-agent、DeepSeek Harness、Continue、Crush、CodeBuddy Code、WorkBuddy、Zed、TRAE CLI、TRAE IDE、Muse Code、CodeWhale、ZCode 与 Junie 均写入各自的规则文件（或遵循设置的 `XDG_CONFIG_HOME`）。重复运行只会更新 deja 标记块或 skill，不改动用户的其他规则。传入 `deja install --all --no-guidance` 可跳过规则写入；Grok Build、Devin CLI 与 Ante 读取位于 `~/.agents/skills` 的共享 skill（旁边的 `~/.grok/GROK.md` 供同名社区 CLI 读取）。Cursor 没有单一用户级指令文件，因此会在 `~/.agents/skills` 获得共享 skill，并在判断相关时按需触发。Kilo Code、gajae-code、Kimchi、Command Code、Cherry Studio 与 Reasonix 写入 skill，MiniMax Code 在插件包内提供，Kiro 则从自身安装目标获得 skill 与 steering 文件。
 
-在终端里不带参数运行 `deja`，会打开一个覆盖所有智能体历史的搜索界面。最先列出的是你尚未提交的改动背后的会话，
-然后是这个项目最近的会话，边输入列表边收窄。
+</details>
 
-<p align="center"><img src="https://raw.githubusercontent.com/vshulcz/deja-vu/main/assets/tui.gif" width="720" alt="在 deja 界面里输入搜索、阅读找到的会话，并在另一个智能体里接着做"></p>
-
-- `↑↓` 选会话，`↵` 在命中处打开，`n` 和 `N` 在命中之间跳转，`esc` 返回。在会话里按 `/` 找词，`]` 和 `[` 在你问过的问题之间跳。
-- 搜索框也认筛选词：带冒号的智能体名（`codex:`）、`today`、`yesterday`、`week`、`month`，以及 `in:<项目>`。
-- `r` 在写下这个会话的智能体里恢复它。`o` 在任意其他智能体里接着做，新智能体一开始就带着这个会话问过什么、定下了什么、还有什么没解决。
-- `tab` 在本项目、所有项目和 Deleted 之间切换；Deleted 是智能体已经删掉、deja 仍然保留的会话，`R` 把其中一个放回原处。
-- `?` 列出所有按键，其余操作在 `^k` 里（复制会话 id 或项目路径、忘掉一个会话），在列表里 `q` 退出；`esc` 后退一步，搜索框为空时退出。
-
-设置 `DEJA_TUI=0` 时改为打印文本摘要，也就是 `deja brief` 的输出。输出到管道时，它打印已经索引了什么、下一步该运行哪条命令。
-
-## 能得到什么
-
-**在 Codex 里解决，Claude 记得。** 五十三个编程智能体把每一次对话都写进本地文件，
-deja 把这些文件变成一层它们都能读的记忆。
-
-| | |
-| --- | --- |
-| **回溯式搜索** | `deja "connection pool exhausted"` 搜遍几个 GB，包括你安装 deja 之前的一切。自然语言提问会退化到相关性档位。时间是提示，不是过滤条件。 |
-| **跨智能体召回** | MCP 的 `deja` 工具用 `recall` 模式在任何一个智能体里都能回答「这个我们三周前修过」，不管当初是谁修的。 |
-| **压缩之后仍然在** | 在 43 次上下文压缩上实测：摘要保住了 77% 的决策和 0.2% 的你跑过的命令。其余 99.8% 由 deja 交回。在 Claude Code 和 Codex 上，压缩刚开始时 deja 就把任务、文件和命令记下来，压缩之后交回一次。 |
-| **在动手的那一刻召回** | 智能体改文件或跑命令之前，`PreToolUse` 钩子会说出这个文件此前的决定、这条命令能用的写法，或者这台机器上根本没有的那个程序。命令失败时，`PostToolUse` 钩子给出这台机器上同样报错之后跑过什么——那正是智能体不会主动去问的一对。 |
-| **索引的是活儿，不只是话** | 每一轮打开过的文件、跑过的命令及其退出码、以及一次编辑替换掉的确切片段。那正是所有摘要都会丢掉的部分。 |
-
-还有：`deja promote <id> --state rejected` 标注被推翻的决定，此后每一次命中都会显示它试过并被否决；
-命中会报告「本会话涉及的 4 个文件此后已变更」，判断不了时就不说；
-`deja sync ssh laptop` 在机器之间搬运记忆，只追加、中间没有云；
-`deja handoff --to codex` 把当前上下文打包，好在另一个智能体里接着做；
-已知形态的密钥、令牌、JWT 和私钥块在建索引时会被剥掉；模式匹配不是密钥检测，未知形态可能漏过。
-
-完整的功能参考在[文档站](https://vshulcz.github.io/deja-vu/)。
+<a id="memory-in-the-repository"></a>
 
 ## 仓库中的记忆
 
-Sync 负责在你自己的设备之间迁移历史。想把智能体踩坑学到的少数关键经验交给一起开发的同伴，
-可以放进代码仓库：
+若希望把经过验证的项目决策和踩坑结论通过 git 共享给团队，可以从本地任意智能体历史中挑选候选项写入 `.deja/memory.jsonl`：
 
 ```text
 $ deja repo candidates
@@ -175,29 +152,25 @@ added 1 entry to .deja/memory.jsonl
 nothing is committed: review with `git diff .deja/` and commit it like code
 ```
 
-候选项来自每个智能体在这个项目里的历史：提升与记下的笔记、会话中记录的回退，以及各次会话
-敲定的结论。在你挑选之前不会写入任何内容；写入时每条都会先做敏感信息脱敏，仍命中任何密钥
-规则的条目会被拒绝。`.deja/memory.jsonl` 是按内容哈希排序的 JSON 行文件，旁边带有 `merge=union`
-属性，多人并行追加会自动合并；删掉一行即可移除对应条目。克隆仓库之后，这些条目会在任何已接入
-deja 的智能体开启新会话和召回时重新出现，标明来自仓库并与其他记录一样包在非受信任边界内。
-信任策略中的 `{"activations":{"auto":{"repo":false}}}` 可将其排除在 hooks 之外。
-[了解更多](https://vshulcz.github.io/deja-vu/zh/guide/repo-memory.html)。
+写入前会自动脱敏（命中密钥特征的条目直接拒绝保存），并按内容哈希排序存入 JSON 行文件，同时在 `.deja/.gitattributes` 配置 `merge=union`，确保多人分支并行追加时无冲突合并。克隆后的仓库会在受控的非受信任边界下加载这些条目（在 `policy.json` 中设置 `{"activations":{"auto":{"repo":false}}}` 可禁用 hook 自动注入）。详见[仓库记忆指南](https://vshulcz.github.io/deja-vu/zh/guide/repo-memory.html)。
+
+在 GitHub Actions 中也可无需单独安装步骤直接调用：
+
+```yaml
+- uses: vshulcz/deja-vu@main
+  with:
+    args: audit --fail-on-secrets
+```
+
+<a id="privacy"></a>
 
 ## 隐私
 
-建索引和搜索都在本地。只有 `deja update`、`deja sync ssh`、`deja doctor` 里的版本检查、指向你所配置端点的 `deja embed`（语义索引建好之后，每次搜索也会把查询发到那个端点），以及交互式命令每天一次查看最新发布，会用到网络。这次查看不发送任何会话数据；`DEJA_OFFLINE=1` 或 `DEJA_NO_UPDATE_NOTICE=1` 可以关掉它。
+索引构建与全文检索完全在本地运行，不调用外部推理服务。仅当显式执行 `deja update`、`deja sync ssh`、`deja doctor` 版本检查、已配置的 `deja embed` 向量端点，以及每日一次的版本检查（设置 `DEJA_OFFLINE=1` 或 `DEJA_NO_UPDATE_NOTICE=1` 可关闭）时才会发起网络请求。
 
-凭据在建索引时脱敏：AWS 密钥、`api_key=` 与 `token=` 赋值、bearer 令牌与裸 JWT、PEM 私钥块、
-各家提供商的令牌、`scheme://user:pass@host` 形式的 URL、没有规则能匹配的高熵值，
-以及写在散文里的口令——「the admin password is …」这种没有任何分隔符可依的写法。
-值会变成 `[redacted:<kind>]`，周围的文本仍然可搜。`deja share` 和 `deja sync export` 在导出时再做一次脱敏。模式匹配不是密钥检测：规则不认识的形态可能原样通过，见安全模型。
+已知凭据形态（云厂商/模型 API 密钥、Bearer Token、JWT、PEM/PGP 私钥块、带认证信息的 URL、CLI 密码参数、高熵变量赋值）在建立索引时都会被替换为 `[redacted:<kind>]`，同时保留前后上下文可供检索。`deja secrets [--scrub]` 可扫描并可选清理原始会话记录中的密钥（自动备份原件）；`deja forget` 可跨越重建永久排除指定会话；`~/.config/deja/exclude` 支持按项目路径、名称或整类客户端（`harness:opencode`）过滤。详见[安全模型](../SECURITY-MODEL.md)。
 
-`deja forget` 把会话从重建后的索引里移除并写下墓碑，之后的 `deja index` 无法从原始历史里把它们恢复回来。
-[安全模型](../../docs/SECURITY-MODEL.md)记录了数据流向、脱敏的边界、信任假设与发布验证。
-
-## 命令行
-
-在终端里单独运行 `deja` 会打开[搜索界面](#自己搜索)。带上查询词或下面任意一条命令时，它打印结果后退出：
+## CLI 与 MCP
 
 ```text
 $ deja "jwt refresh token"
@@ -208,216 +181,261 @@ $ deja "jwt refresh token"
   refresh token cookie needed SameSite=Lax in local callback flow
 ```
 
-| 命令 | 作用 |
+| 命令 | 用途 |
 | --- | --- |
-| `deja <查询词>` | 搜索所有历史。多个词是 AND，引号内要求连续文本；没有精确命中时会尝试词形与近似拼写。 |
-| `deja` | 在终端里是上面那个全屏搜索。`deja brief` 改为打印文本摘要：今天的会话、deja 交出了什么、最近的工作和一条可以试试的搜索。 |
-| `deja wip` | 这个目录里上一个会话在做什么：任务、定下来的结论、手上的文件、最后一条命令以及它是否失败。全部从记录里推出来，不依赖谁记得写笔记。 |
-| `deja blame <路径>[:行号]` | 哪些会话讨论过这个文件、当时决定了什么、为什么。给出行号时：最后改动这一行的提交，以及写下这一行、或写下被这次提交替换的那段文本的会话。 |
-| `deja files <主题>` | 反方向：某个主题的工作实际动过哪些文件。 |
-| `deja how <工具>` | 这台机器实际怎么跑一件事，带真实参数，来自智能体此前跑过的命令。 |
-| `deja fix <报错>` | 这台机器上同样的报错之后跑过什么，且那次之后错误没有再出现。绝不会是 merge、force push 或删除。 |
-| `deja friction` | 命中三个以上不同会话的报错，并指出来自哪些工具。 |
-| `deja ctx <查询词>` | 最佳命中的 Markdown 摘要，附带它改动的代码，可直接接进提示词。 |
-| `deja resume <id>` | 在原来的工具里重新打开找到的那个会话。 |
-| `deja view` | 把整个记忆导出成一个本地 HTML 文件。没有服务端，数据不离开本机。 |
-| `deja doctor [--deep]` | 自检；加 `--deep` 时用源文件验证索引。 |
-| `deja mcp` | stdio 的 MCP 服务端，也就是 `deja install` 接进去的那个。 |
+| `deja <query>` | 跨全部存储的多词 AND 与精确短语搜索；精确词未命中时自动回退词形与近似拼写（如 `code` 命中 `opencode`）。支持 `--sort date`、`--harness`、`--project`、`--since`、`--role`。 |
+| `deja` / `deja brief` | 启动交互式 TUI 搜索，或输出紧凑的非交互式文本摘要。 |
+| `deja wip` | 从当前目录最近会话中重构进行中的任务、已敲定结论、改动文件与最近一次命令。 |
+| `deja blame <path>[:line]` | 列出讨论或修改过某文件的会话，或结合 git 提交与记录编辑片段追踪指定代码行归属（支持 `--attribution`、`--json`、`--git-note`）。 |
+| `deja origin [rev\|range]` | 将 git 提交或提交区间映射回起源智能体会话与用户指令（标记 `attributed`、`uncertain` 或 `unknown`）。 |
+| `deja review [rev\|range]` | 汇总工作区 diff 或提交区间涉及文件对应的历史会话与精选笔记。 |
+| `deja files <topic>` | 反向定位：查找某主题相关会话中被修改过的文件。 |
+| `deja how <tool>` | 检索本环境中曾实测通过的命令调用与参数写法。 |
+| `deja fix <error>` | 检索同一报错文本之后实际成功解决问题的命令记录（绝不返回破坏性操作）。 |
+| `deja friction` | 按智能体汇总横跨 3 次及以上会话的常见报错。 |
 
-完整参考见[命令文档](https://vshulcz.github.io/deja-vu/guide/commands.html)。
+<details>
+<summary>会话查看、整理、同步与诊断命令</summary>
+
+| 命令 | 用途 |
+| --- | --- |
+| `deja ctx <query>` | 输出带变更代码片段的 Markdown 上下文摘要，便于直接注入提示词。 |
+| `deja recall <words>` | 与 MCP `recall` 模式一致的 ~4 KB 有界片段页（设置 `DEJA_RECALL_GLOBAL=1` 取消当前项目优先偏置）。 |
+| `deja resume <id>` | 在原智能体中重新打开指定会话（`--app` 支持唤起 Codex 桌面端）。 |
+| `deja restore <path>` | 找回被智能体覆盖但尚未提交的 `old_string` 编辑原貌（不会自动覆盖工作区文件）。 |
+| `deja promote <id>` | 将会话结论沉淀为精选笔记（支持 `--state accepted\|rejected\|superseded`，`--repo` 写入 `.deja/notes.jsonl`）。 |
+| `deja share <id>` | 导出已完成脱敏的会话摘要用于分享。 |
+| `deja sync export\|import\|ssh` | 基于水位线、幂等且仅追加的跨机器记忆同步。 |
+| `deja repo candidates\|add` | 将脱敏检查后的结论筛选并写入团队仓库的 `.deja/memory.jsonl`。 |
+| `deja view` / `deja stats` | 生成本地独立 HTML 会话浏览器（`deja view`），查看存储统计或导出贡献热力图（`deja stats --card`、[PNG 转换器](https://vshulcz.github.io/deja-vu/card/)）。 |
+| `deja secrets [--scrub]` | 扫描或清理原始会话记录中的疑似凭据泄露。 |
+| `deja rules [sync\|candidates]` | 从 `~/.config/deja/rules.md` 同步常驻规则或从纠错对话中提取候选规则。 |
+| `deja audit [--json]` | 检查数据保留设置、已清理会话、可恢复片段以及 hook/MCP 接入状态。 |
+| `deja doctor [--deep]` / `deja mcp` | 校验存储一致性，并启动 stdio（`--http` 启动 Streamable HTTP）MCP 服务。 |
+
+</details>
+
+参考文档：[CLI 命令参考](https://vshulcz.github.io/deja-vu/zh/guide/commands.html) · [JSON 输出规范](../json-output.md)。
 
 ### MCP 工具
 
-服务端只暴露一个工具 `deja`，用 `mode` 参数选择能力：`recall`、`context`、`blame`、`fix`、`how`、`orient`、`remember`、`handoff`。
-`deja install` 会自动接好，只有手工配置智能体时才需要关心它。原来的六个工具名对已经接好的客户端仍然有效。
+`deja mcp` 仅注册 **1 个工具** `deja`，通过 `mode` 参数路由不同查询（每轮仅占 477 schema tokens；为兼容旧配置，`tools/call` 仍兼容原先的六工具调用名）。使用 `deja mcp --context-search` 则按 Qwen Code External Context MCP Profile v1 暴露单一 `context_search` 工具（[详情](../registry/qwen.md)）。
 
-## 支持的工具
+<details>
+<summary>工具定义与模式说明</summary>
 
-开启自动召回后，Claude Code 和 Codex 会在压缩开始时把当前记录交给 deja，它留下摘要即将丢掉的东西：
-任务、结论、文件、每条命令跑成了什么、以及还剩什么没做完。同一个会话、同一个工作目录下的下一个钩子
-会把这些一次性交回，总量不超过 4 KB，并附一行说明仓库此后有没有变动。
-`deja stats` 统计压缩之后到第一次编辑之间的工具调用次数，这个功能就是拿它来衡量的。
-细节见[压缩后自动恢复](../../docs/compaction.md)。
+| 工具 | 参数 | 返回值 |
+| --- | --- | --- |
+| `deja` | `mode`、`q`、`harness?`、`project?`、`limit?` | 下表各模式对应的有界响应内容。 |
 
-Claude Code · Claw Code · Cline · Codex CLI · opencode · aider · Gemini CLI · Cursor · Antigravity ·
-Grok Build · Hermes · Goose · Qwen Code · GigaCode CLI · Kimi Code · pi · omp (Oh My Pi) · OpenClaw ·
-Copilot CLI · VS Code Copilot Chat · Amp · prime-agent (PrimeIntellect) · Roo Code ·
-Continue · Crush · DeepSeek Harness · Cherry Studio · Senpi · gajae-code · Kimchi Coding ·
-Command Code · ZCode · CodeWhale · Reasonix · Kiro · Kilo Code · CodeBuddy Code ·
-CodeArts Desktop ·
-Ante ·
-Doubao ·
-Qoder · TRAE CLI · Muse Code · Junie · JetBrains AI Assistant · Devin CLI · Windsurf / Devin Desktop · MiniMax Code · MiMo Code · Omnigent · Orca · TeleAgent · Zed。
+| 模式 | `q` | 可选参数 | 返回值 |
+| --- | --- | --- | --- |
+| `recall` | 1–3 个精确词（路径、报错、参数或符号） | `harness?`、`limit?`、`offset?` | 限制在 4 KB 内的紧凑片段。 |
+| `context` | 1–3 个精确词 | `harness?` | 包含修改代码片段的 Markdown 会话摘要。 |
+| `blame` | 文件路径（可选 `:line`） | `harness?`、`project?`、`since?`、`limit?`、`all?` | 与该文件相关的会话与历史结论。 |
+| `fix` | 报错原文 | `limit?` | 同报错之后实际执行成功的修复命令。 |
+| `how` | 命令或工具名（如 `go test`） | `project?`、`limit?` | 在本机观测到过的真实调用与参数。 |
+| `orient` | 留空或项目主题 | `project?`、`limit?` | 项目高频命令与活跃修改文件。 |
+| `remember` | 结论或避坑点 | `project?`、`tags?` | 保存到本地记录，或通过 `repo:` / `repo:rejected` / `repo:gotcha` 标签写入 `.deja/memory.jsonl`。 |
+| `handoff` | 会话 id 或目标智能体名 | `harness?` | 结构化任务交接包，便于切换客户端续接。 |
 
-每个工具分别支持 MCP 召回、自动召回、技能、命令、resume 和 handoff 中的哪些，见
-[英文 README 的能力矩阵](../../README.md#supported-harnesses)。自定义存储位置通过 `DEJA_*_ROOT`
-变量指定，各家自己的迁移变量也会被尊重。
+</details>
 
-### 自带插件包的智能体
+<a id="supported-harnesses"></a>
 
-`deja install --auto` 会像接其他工具一样把下面这几个接好，那始终是最短的一条路。
-它们同时在各自的生态里有一个包，方便习惯从那边装扩展的人：
+## 支持的智能体
 
-| 智能体 | 包 | 安装 |
+全部五十三个编程智能体共用同一份本地索引、CLI 与 MCP 服务（支持 `DEJA_*_ROOT` 与上游目录环境变量；详见[会话格式注册表](https://vshulcz.github.io/deja-vu/registry/README.html)）。TRAE IDE 的聊天库采用加密存储，因此 `deja install trae-ide` 负责接入 MCP 与 skill（在 IDE 设置启用后可通过 `trae-ide-auto` 挂载 hooks），不做库文件解析。
+
+<!-- matrix:start -->
+Claude Code &middot; Codex CLI &middot; Cursor &middot; opencode &middot; Gemini CLI &middot; Antigravity &middot; OpenClaw &middot; Hermes &middot; Zed &middot; aider &middot; Amp &middot; Ante &middot; Cherry Studio &middot; Claw Code &middot; Cline &middot; CodeArts Desktop &middot; CodeBuddy Code &middot; CodeWhale &middot; Command Code &middot; Continue &middot; Copilot CLI &middot; VS Code Copilot Chat &middot; Crush &middot; DeepSeek Harness &middot; Devin CLI &middot; Doubao &middot; gajae-code &middot; Goose &middot; Grok Build &middot; JetBrains AI Assistant &middot; Junie &middot; Kilo Code &middot; Kimchi Coding &middot; Kimi Code &middot; Kiro &middot; MiniMax Code &middot; MiMo-Code &middot; Muse Code &middot; TeleAgent &middot; Omnigent &middot; omp (Oh My Pi) &middot; Orca &middot; pi &middot; prime-agent (PrimeIntellect) &middot; Qoder &middot; Qwen Code &middot; GigaCode CLI &middot; Reasonix &middot; Roo Code &middot; Senpi &middot; TRAE CLI &middot; Windsurf / Devin Desktop &middot; ZCode.
+
+<details>
+<summary>各智能体支持矩阵</summary>
+
+| 智能体 | MCP 召回 | 自动召回 | Skill | 斜杠命令 | 恢复 | 交接 | 前置条件 |
+| --- | :-: | :-: | :-: | :-: | :-: | :-: | --- |
+| aider | ⚠ | ✅ | ✕ | ⚠ | ✕ | ✅ | deja aider |
+| Amp | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | threads from 0.0.1774963753 on live on ampcode.com; deja reads those its plugin has written out, and older local ones |
+| Ante | ✅ | ✕ | ✅ | ✅ | ✅ | ✅ | — |
+| Antigravity | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — |
+| Cherry Studio | ✅ | ✅ | ✅ | ✕ | ✕ | 粘贴 | import the server once in Settings -> MCP; enable the skill for the agent |
+| Claude Code | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — |
+| Claw Code | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | none |
+| Cline | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — |
+| CodeArts Desktop | ⚠ | ⚠ | ⚠ | ⚠ | ✕ | 粘贴 | — |
+| CodeBuddy Code | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | none |
+| CodeWhale | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | none |
+| Codex CLI | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — |
+| Command Code | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | none |
+| Continue | ✅ | ⚠ | ✅ | ✅ | ✅ | ✅ | — |
+| Copilot CLI | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — |
+| VS Code Copilot Chat | ✅ | ✅ | ✅ | ✅ | ✕ | ✅ | — |
+| Crush | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | sqlite3 |
+| Cursor | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | sqlite3 (IDE chats, CLI tool output) |
+| DeepSeek Harness | ✅ | ✅ | ✅ | ✅ | ✕ | ✅ | zstd |
+| Devin CLI | ✅ | ✅ | ✅ | ✕ | ✅ | ✅ | sqlite3 |
+| Doubao | ⚠ | ⚠ | ⚠ | ⚠ | ✕ | 粘贴 | — |
+| Gemini CLI | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — |
+| gajae-code | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | none |
+| Goose | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | deja goose |
+| Grok Build | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | sqlite3 (grok-dev store) |
+| Hermes | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | sqlite3 |
+| JetBrains AI Assistant | ✅ | ⚠ | ⚠ | ⚠ | ✕ | 粘贴 | none |
+| Junie | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | none |
+| Kilo Code | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | sqlite3 for the CLI store |
+| Kimchi Coding | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | none |
+| Kimi Code | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — |
+| Kiro | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | sqlite3 for the CLI database |
+| MiniMax Code | ✅ | ✅ | ✅ | ✕ | ✅ | ✅ | the MiniMax Code CLI (`mcode`) for `deja resume` and `deja handoff --to mcode --exec`; `sqlite3` for the session's workspace |
+| MiMo-Code | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | sqlite3 |
+| Muse Code | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | none |
+| TeleAgent | ⚠ | ⚠ | ⚠ | ⚠ | ✕ | 粘贴 | sqlite3 |
+| Omnigent | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | sqlite3 |
+| omp (Oh My Pi) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — |
+| OpenClaw | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | sqlite3 (2026.8+ store); zstd for .zst archives and compressed events (2026.9.9+) |
+| opencode | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | sqlite3 |
+| Orca | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | sqlite3 |
+| pi | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — |
+| prime-agent (PrimeIntellect) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — |
+| Qoder | ? | ? | ? | ? | ? | 粘贴 | none |
+| Qwen Code | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — |
+| GigaCode CLI | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — |
+| Reasonix | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | zstd for 1.x sessions |
+| Roo Code | ✅ | ✕ | ✅ | ✅ | ✅ | 粘贴 | roo CLI (editor tasks reopen in the editor) |
+| Senpi | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | none |
+| TRAE CLI | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | none |
+| Windsurf / Devin Desktop | ✅ | ⚠ | ✅ | ✅ | ✕ | 粘贴 | none |
+| ZCode | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | sqlite3 for the CLI database |
+| Zed | ✅ | ✕ | ✅ | ✅ | ✕ | 粘贴 | sqlite3 + zstd |
+
+✅ 可用 &middot; — 可实现，待补充 &middot; ✕ 工具无此机制 &middot; ⚠ 等待上游支持 &middot; ? 未测试
+
+</details>
+<!-- matrix:end -->
+
+<details>
+<summary><h3>拥有独立扩展包的客户端</h3></summary>
+
+`deja install --auto` 会直接接好所有集成；对于偏好通过生态自身包管理器安装的用户，同样提供以下扩展并可无缝共存、不重复注册：
+
+<!-- packages:start -->
+| 智能体 / 客户端 | 扩展包 | 安装命令 |
 | --- | --- | --- |
 | opencode | npm `opencode-deja` | `opencode plugin add opencode-deja` |
 | DeepSeek Harness | npm `dsh-deja` | `dsh plugin --profile web add dsh-deja` |
 | Zed | `deja-context-server` | Zed → Extensions → deja |
-| Kimi Code | 插件 `deja` | `/plugins install https://github.com/vshulcz/deja-vu` |
-| Gemini CLI | 扩展 `@vshulcz/deja`，上架于 [Gemini CLI Extensions Gallery](https://geminicli.com/extensions/) | `gemini extensions install https://github.com/vshulcz/deja-vu` |
-| Antigravity | 插件 `deja-vu`（[`antigravity-plugin/`](../../antigravity-plugin/)） | `agy plugin install deja-vu` |
-| Codex CLI | 插件 `deja-vu` | `codex plugin marketplace add https://github.com/vshulcz/deja-vu`，然后 `codex plugin add deja-vu@deja-vu` |
-| Grok Build | 插件 `deja` | `grok plugin marketplace add vshulcz/deja-vu`，然后 `grok plugin install deja` |
-| OpenClaw | ClawHub 与 npm `@vshulcz/openclaw-deja` | `openclaw plugins install clawhub:@vshulcz/openclaw-deja` |
-| pi（以及 omp） | npm `@vshulcz/pi-deja` | `pi install npm:@vshulcz/pi-deja` |
-| Hermes | 记忆提供者 `deja-memory`，在 Hermes 插件目录里 | `hermes plugins install deja-memory`，或从 GitHub：`hermes plugins install vshulcz/deja-vu/extensions/hermes` |
+| Kimi Code | plugin `deja` | `/plugins install https://github.com/vshulcz/deja-vu` |
+| Gemini CLI | extension `@vshulcz/deja` | `gemini extensions install https://github.com/vshulcz/deja-vu` |
+| Antigravity | plugin `deja-vu` ([`antigravity-plugin/`](../../antigravity-plugin/)) | `agy plugin install deja-vu` |
+| Codex CLI | plugin `deja-vu` | `codex plugin marketplace add https://github.com/vshulcz/deja-vu` then `codex plugin add deja-vu@deja-vu` |
+| Grok Build | plugin `deja` | `grok plugin marketplace add vshulcz/deja-vu` then `grok plugin install deja` |
+| OpenClaw | ClawHub &amp; npm `@vshulcz/openclaw-deja` | `openclaw plugins install clawhub:@vshulcz/openclaw-deja` |
+| pi (and omp) | npm `@vshulcz/pi-deja` | `pi install npm:@vshulcz/pi-deja` |
+| Hermes | memory provider `deja-memory` | `hermes plugins install vshulcz/deja-vu/extensions/hermes` |
 | Magpie | npm `@vshulcz/magpie-deja` | `magpie plugin add @vshulcz/magpie-deja` |
-| Orca | v2 `trusted-worker` 插件 `deja` | `Orca → Plugins → extensions/orca`（再运行 `deja install orca` 启用原生 MCP 与钩子） |
-| CodeWhale | Claude 兼容插件包 `deja-vu` | `/plugin install extensions/codewhale`（再运行 `deja install codewhale` 启用原生钩子） |
-| VS Code / Cursor / Windsurf | 状态栏扩展 `vshulcz.deja-status` | `code --install-extension vshulcz.deja-status` |
-| JetBrains 全家桶 | IntelliJ、GoLand、PyCharm、WebStorm 与 RustRover 插件（[`extensions/jetbrains/`](../../extensions/jetbrains/docs/zh.md)） | `idea installPlugins com.github.vshulcz.deja-vu` |
-| Neovim | `lazy.nvim` 与 CodeCompanion 插件（[`extensions/nvim/`](../../extensions/nvim/docs/zh.md)） | `{ "vshulcz/deja-vu", opts = {} }` |
-| tmux | [TPM](https://github.com/tmux-plugins/tpm) 弹窗（`prefix + D`）与状态栏 `#{deja_status}`（`deja.tmux`） | `set -g @plugin 'vshulcz/deja-vu'` |
+| Orca | v2 `trusted-worker` plugin `deja` | `Orca → Plugins → extensions/orca` |
+| CodeWhale | bundle `deja-vu` | `/plugin install extensions/codewhale` |
+| VS Code / Cursor / Windsurf | status extension `vshulcz.deja-status` | `code --install-extension vshulcz.deja-status` |
+| JetBrains IDEs | [JetBrains Marketplace](https://plugins.jetbrains.com/plugin/35998-deja-vu-cross-agent-ai-session-memory) | `idea installPlugins com.github.vshulcz.deja-vu` |
+| Neovim | `lazy.nvim` &amp; CodeCompanion ([`extensions/nvim/`](../../extensions/nvim/)) | `{ "vshulcz/deja-vu", opts = {} }` |
+| tmux | TPM popup &amp; status (`deja.tmux`) | `set -g @plugin 'vshulcz/deja-vu'` |
 | Raycast | [Raycast Store](https://www.raycast.com/vshulcz/deja-vu) | `open raycast://extensions/vshulcz/deja-vu` |
-| CC Switch | 一键导入 MCP 与 Skill 仓库（`ccswitch://`） | [导入 MCP 到 CC Switch](ccswitch://v1/import?resource=mcp&apps=claude,codex,gemini,opencode&config=eyJtY3BTZXJ2ZXJzIjp7ImRlamEiOnsiY29tbWFuZCI6Im5weCIsImFyZ3MiOlsiLXkiLCJAdnNodWxjei9kZWphLXZ1Iiwic2VydmUiXX19fQ==) · [跨智能体切换指南](https://vshulcz.github.io/deja-vu/guide/switch-agents-without-losing-context.html) |
+| Spec Kit | Spec Kit extension | `specify extension add deja-vu --from https://github.com/vshulcz/deja-vu/releases/latest/download/deja-spec-kit.zip` |
+| CC Switch | 1-click import (`ccswitch://`) | [Add MCP to CC Switch](ccswitch://v1/import?resource=mcp&apps=claude,codex,gemini,opencode&config=eyJtY3BTZXJ2ZXJzIjp7ImRlamEiOnsiY29tbWFuZCI6Im5weCIsImFyZ3MiOlsiLXkiLCJAdnNodWxjei9kZWphLXZ1Iiwic2VydmUiXX19fQ==) |
+<!-- packages:end -->
 
-两条路各自都够用，两条都走也不会出问题：每个包都会先读 `deja install` 写下的配置。
-opencode、dsh 和 OpenClaw 只补上缺的那部分；Kimi、Grok、Codex 和 pi 在安装器已经接好时
-直接让位；在 Zed 里两边用的是同一个 server id。所以无论先装哪个都不会重复。
+独立智能体 skill（`npx skills add https://github.com/vshulcz/deja-vu --skill deja-search`、`openclaw skills install @vshulcz/deja-search`、`hermes skills install vshulcz/deja-vu/skills/deja-search`）直接驱动已安装的 `deja` 二进制。
 
-它们用的都是你已经装好的 deja，包里自带的那份只是兜底。
+</details>
 
-在 [Spec Kit](https://github.com/github/spec-kit) 项目里，有一个扩展提供 `/speckit.deja-vu.recall`，在实现功能之前先搜索过去的会话：
+## 语义召回（可选）
+
+设置 `DEJA_EMBED_URL` 将 `deja embed` 指向本地 Ollama、LM Studio 或兼容 OpenAI 接口的向量端点，即可在 BM25 基础上开启混合向量重排。未配置端点或端点不可达时，词法检索与 MCP 召回仍正常运作。
+
+<details>
+<summary>端点环境变量、指令前缀与向量边车文件说明</summary>
 
 ```sh
-specify extension add deja-vu --from https://github.com/vshulcz/deja-vu/releases/latest/download/deja-spec-kit.zip
+export DEJA_EMBED_URL='https://api.openai.com/v1/embeddings'
+export DEJA_EMBED_MODEL='text-embedding-3-small'
+export OPENAI_API_KEY='sk-...'
+deja embed
 ```
 
-## 可选的语义召回
+当 `DEJA_EMBED_URL` 未显式设置时，除非指定 `DEJA_EMBED_OFF=1` 或 `DEJA_EMBED_URL=off`，`deja embed` 会探测 `localhost:11434` 与 `localhost:1234`。私有鉴权端点请使用 `DEJA_EMBED_KEY`（`OPENAI_API_KEY` 仅发送至 `https://api.openai.com`）。需要区分 query/passage 前缀的模型可设置 `DEJA_EMBED_QUERY_PREFIX` 与 `DEJA_EMBED_PASSAGE_PREFIX`。
 
-用 `DEJA_EMBED_URL` 把 `deja embed` 指向本地的 Ollama、LM Studio 或任何 OpenAI 兼容端点，
-换个说法提问也能命中。没有可用的运行时，词法搜索和 MCP 召回照常工作。
+向量数据保存在 `index.db` 同目录的 `.vectors.bin` 中。对于 1,024 维模型，每 1k 条消息的 float32 向量约占 4 MB。发送向量化前已完成脱敏且每条截断至 ~2k 字符以内。
 
-## 证据
+</details>
 
-<p>
-同一台机器已经做过的任务，<b>少花 58% 的 token</b> &middot; LongMemEval-S（470 题清理集）上 <b>88.9% hit@1</b> &middot; LoCoMo 上 <b>71.9%</b> &middot; 数 GB 历史上的查询在<b>毫秒</b>级<br>
-<sub>每组 11 次运行：53,558 token，对比未接入任何记忆时的 126,222；之后的版本上再各跑 11 次：52,815 对比 103,443 &middot;
-<a href="https://vshulcz.github.io/deja-vu/guide/day-zero.html">完成一个任务要花多少</a> &middot;
-两套检索评测都在本仓库里，几分钟即可在公开数据集上跑完 &middot;
-<a href="https://vshulcz.github.io/deja-vu/guide/benchmarks.html">自己核对这些数字</a></sub>
-</p>
+## 基准评测
+
+在 LongMemEval-S 上测得 88.9% hit@1（470 题清洗子集）——并在全部全集上达到 `88.2% hit@1`、`97.2% R@5`（全部 500 题），LoCoMo `71.9% hit@1`，重复仓库任务降低 `58%` token 消耗，进程内检索延迟 `0.7–0.8 ms`（`deja bench recall`）。所有可复现驱动均随仓库提供（[基准评测指南](https://vshulcz.github.io/deja-vu/zh/guide/benchmarks.html)）。
 
 ```sh
-deja bench recall     # 排序回归下限：100 条查询，一半是俄语，召回下降时 CI 失败
-deja bench context    # 30 条带种子的任务链，外加五个负对照
-deja bench block      # 交出去的那段文字里还剩不剩答案
-deja bench prompt     # 逐条提示的钩子在什么时候开口，又在什么时候开错
-deja bench ingest     # 一次索引更新的代价：没有变化、追加一轮、新增一个记录文件、整文件重写
-deja bench read       # 读取一个数据库存储的代价，以及一个超长值对它的影响
+deja bench recall     # 100 条中英双语排序回归门禁
+deja bench context    # 30 条预设任务链与负样本对照
+deja bench block      # 上下文压缩与会话启动结论留存测试
+deja bench prompt     # 逐轮自动触发精确率与误触发套件
+deja bench ingest     # 增量追加、重写与重命名开销测试
+deja bench read       # SQLite 会话解析吞吐基准
 ```
 
-上下文实验把 deja 召回与全量历史、朴素 grep 和冷启动作对比。默认种子下：
+<details>
+<summary>实测数据与架构对比</summary>
 
-| 方案 | token 中位数 | 覆盖率中位数 | 负对照 token |
-| --- | ---: | ---: | ---: |
-| deja-recall | 1,096 | 1.00 | 0 |
-| full-history | 80,547 | 1.00 | 78,145 |
-| naive-grep | 273,238 | 1.00 | 0 |
-| cold | 0 | 0.00 | 0 |
+- **LongMemEval-S / LoCoMo：** 仓库 [`docs/benchmarks/`](../benchmarks/) 下记录的 JSON 基准产物显示：`88.9% hit@1`（470 题清洗集）、`88.2% hit@1` / `97.2% R@5`（全部 500 题），以及 LoCoMo `71.9% hit@1`。
+- **任务 token 成本（`Bench` A/B 对照）：** 无记忆时消耗 126,222 tokens，开启记忆后降至 53,558 tokens；在交替进行的 11 轮对照试验中为 52,815 vs 103,443 tokens（**减少 `58%`**）。
+- **真实存储实测延迟（2,419–2,754 个会话、179k–358k 条消息、1.9–5.7 GB）：** 进程内检索中位数 0.7–0.8 ms（LongMemEval-S 长草堆约 ~15 ms），CLI 端到端（含新鲜度检查）约 `~0.2–0.25 s`，无新增变化检查约 `~50 ms`，索引空间占比约为 `4%`（5.7 GB 对应 232 MB；19k 会话压缩后 185 MB）。
 
-与直接 grep 原始日志相同的事实覆盖率，token 少约 250 倍；比完整重放命中的会话少约 70 倍；
-在没有相关历史的链条上则什么都不注入。语料生成器和相关性标注是普通的、可审阅的 Go 代码。
-在相信任何数字之前，先审清「相关」是怎么定义的——包括我们的数字。
+| 方案形态 | 安装前已有历史 | 捕获步骤 | 运行依赖 | 文件恢复 |
+| --- | --- | --- | --- | --- |
+| **deja-vu**（日志原地索引） | 覆盖 53 款客户端的全部历史 | 无需 | 单文件 Go 二进制 | `deja restore <path>` |
+| 向前记录型 MCP 服务 | 安装后从空开始 | 显式写入或模型观察 hook | 后台守护进程 / LLM 调用 | 不支持 |
+| 原始记录 grep | 完整文本日志 | 无需 | 人工排查，噪声高 | 不支持 |
 
-在一份真实的存储上测得：2,419 个会话、179k 条消息，共 1.9 GB 的记录。
+方法细节参见[对比方法说明](https://vshulcz.github.io/deja-vu/guide/compare.html)。
 
-| 指标 | 结果 |
-| --- | --- |
-| 进程内查询 | 中位数 **0.7–0.8 ms**，LongMemEval-S 干草堆上约 15 ms |
-| `deja <查询词>` 端到端 | 该存储上中位数约 0.2 s：进程启动、对所有存储做新鲜度检查、排序、打印 |
-| 仅新鲜度检查 | 没有变化时约 50 ms |
-| 索引大小 | 200 MB，约为语料的 10% |
+</details>
 
-索引是增量的。会话文件变长时，只重新读那一个文件。
-
-## 工作原理
-
-`~/.cache/deja` 里的本地倒排索引：解析 JSONL 与 SQLite 存储、脱敏凭据、写出 `records.bin`
-和词桶，并在 `manifest.gob` 里记录每个文件的状态，因此重复运行只摄入变化的部分。
-MCP 服务端、统计、分享和同步都读这一份索引。细节见
-[docs/ARCHITECTURE.md](../../docs/ARCHITECTURE.md)。
-
-## 常见问题
+## 配置与常见问题
 
 <details>
-<summary><b>和其他记忆工具有什么不同？</b></summary>
+<summary><b>~/.config/deja 下的配置文件</b></summary>
 
-| | deja | 记忆平台 | 会话检索 |
-| --- | :-: | :-: | :-: |
-| 知道安装它之前的工作 | 是 | 否 | 是 |
-| 需要采集步骤 | 不需要，转录本身就是记忆 | 由智能体或你的代码写入事实 | 不需要 |
-| 需要大模型或嵌入密钥 | 否 | 是 | 可选 |
-| 不用问也会召回 | 会话开始时、以及工具执行前 | 否 | 否 |
-
-[完整对比](https://vshulcz.github.io/deja-vu/guide/compare.html)覆盖了其中十五个。
+- `policy.json`（`DEJA_POLICY_FILE`）：按来源配置激活策略（`local`/`imported`/`repo` 在 `search`/`mcp`/`auto` 下的开关）、`ignore` 路径通配、`auto_index`、`search_only`。
+- `exclude`：按行排除项目名、路径模式或整类客户端（`harness:<name>`，也可用 `DEJA_EXCLUDE_PROJECTS`、`DEJA_EXCLUDE_HARNESSES`）。
+- `projects`：`<path> = <name>` 映射表，将同一仓库的多个工作树并入同一项目名。
+- `rules.md`：通过 `deja rules sync` 同步到各个智能体规则文件中的常驻指令。
+- Hook 注入粒度：`DEJA_RECALL=safe`（默认，上限 2 KB / 3 个会话）、`aggressive`（4 KB / 6 个会话）或 `off`。
 
 </details>
 
 <details>
-<summary><b>会拖慢我的智能体吗？</b></summary>
+<summary><b>多工作树合并与完全卸载</b></summary>
 
-一次召回是对本地索引的词法查询：中位数 0.7–0.8 ms，没有任何东西在等模型。
-钩子会额外加上进程启动和对存储的新鲜度检查——在 19k 个会话的索引上，每次提示的钩子中位数是 107 ms。
-
-</details>
-
-<details>
-<summary><b>Claude Code 的会话历史存在哪里，能搜索吗？</b></summary>
-
-在 `~/.claude/projects` 下，每个会话一个 JSONL 文件；Codex 存在 `~/.codex/sessions`，Cursor 存在 SQLite 的 `state.vscdb`。deja 就地读取它们：单独运行 `deja` 会打开一个搜索和阅读它们的界面，`deja search` 在脚本里做同样的事，`deja last` 列出每个智能体最近的会话，`deja view` 把全部历史打开成一个本地页面。各智能体的路径见[会话存在哪里](https://vshulcz.github.io/deja-vu/guide/where-sessions-are-stored.html)。
-
-</details>
-
-<details>
-<summary><b>Claude Code 的会话历史不见了，是丢了吗？</b></summary>
-
-Claude Code 会删除 30 天以前的记录（`~/.claude/settings.json` 里的 `cleanupPeriodDays`），`claude --resume` 只列出还剩下的。deja 在清理前索引过的会话，文件没了之后仍然可以搜索。详见[磁盘上的会话文件](https://vshulcz.github.io/deja-vu/guide/session-files-on-disk.html)。
-
-</details>
-
-<details>
-<summary><b>怎么全部清除？</b></summary>
+在 `~/.config/deja/projects` 中配置映射关系（如 `~/work/repo = work`）后运行 `deja index --rebuild`。若需彻底移除状态与所有已注入 hooks：
 
 ```sh
 deja uninstall --all
 rm -rf ~/.cache/deja ~/.local/share/deja ~/.config/deja
 ```
 
-索引在 `~/.cache/deja`，`remember` 和 `promote` 的笔记在 `~/.local/share/deja`，
-规则、排除列表和 hook 启动脚本在 `~/.config/deja`（设置了 `XDG_DATA_HOME` 和
-`XDG_CONFIG_HOME` 时在它们下面；Windows 上笔记在 `%AppData%\deja`）。
-
 </details>
 
-## 指南
+## 文档
 
-- **快速上手与上下文：** [快速开始（中文）](https://vshulcz.github.io/deja-vu/zh/guide/getting-started.html) · [编程智能体记得之前的对话吗（中文）](https://vshulcz.github.io/deja-vu/zh/guide/does-my-agent-remember.html) · [为什么智能体会忘事（中文）](https://vshulcz.github.io/deja-vu/zh/guide/forgetting.html) · [上下文窗口满了（中文）](https://vshulcz.github.io/deja-vu/zh/guide/context-window-full.html) · [智能体把你刚才的上下文弄丢了](https://vshulcz.github.io/deja-vu/guide/lost-context.html) · [压缩会丢掉什么](https://vshulcz.github.io/deja-vu/guide/after-compaction.html)
-- **查找与继续工作：** [接着昨天的会话做](https://vshulcz.github.io/deja-vu/guide/resume-a-session.html) · [找到当初解决它的那次会话](https://vshulcz.github.io/deja-vu/guide/find-a-session.html) · [智能体又犯了你已经修过的错](https://vshulcz.github.io/deja-vu/guide/repeated-mistakes.html) · [换一个智能体](https://vshulcz.github.io/deja-vu/guide/switching-agents.html)
-- **会话文件与日常维护：** [磁盘上的会话文件](https://vshulcz.github.io/deja-vu/guide/session-files-on-disk.html) · [每个智能体把历史存在哪里](https://vshulcz.github.io/deja-vu/guide/where-sessions-are-stored.html) · [审计智能体做过什么](https://vshulcz.github.io/deja-vu/guide/auditing-agents.html) · [导出一次对话](https://vshulcz.github.io/deja-vu/guide/export-conversations.html) · [跨机器](https://vshulcz.github.io/deja-vu/guide/sync-across-machines.html) · [记忆要花多少 token](https://vshulcz.github.io/deja-vu/guide/token-cost.html)
+- [快速开始](https://vshulcz.github.io/deja-vu/zh/guide/getting-started.html) · [架构设计](../ARCHITECTURE.md) · [CLI 与配置参考](https://vshulcz.github.io/deja-vu/zh/guide/commands.html)
+- [压缩上下文恢复](../compaction.md) · [安全模型](../SECURITY-MODEL.md) · [会话格式注册表](https://vshulcz.github.io/deja-vu/registry/README.html)
+- [会话存储位置](https://vshulcz.github.io/deja-vu/guide/where-sessions-are-stored.html) · [基准评测](https://vshulcz.github.io/deja-vu/zh/guide/benchmarks.html)
 
-## 参与开发
+## 参与贡献与支持
 
-`make build test lint`，然后看 [CONTRIBUTING.md](../../CONTRIBUTING.md)。
-新增一个工具从[解析器注册表](../../docs/ARCHITECTURE.md#source-parsers)开始。
-优先级与非目标见 [ROADMAP.md](../../ROADMAP.md)。
+提交 PR 前请运行 `make build test lint`；详见 [CONTRIBUTING.md](../../CONTRIBUTING.md) 与 [ROADMAP.md](../../ROADMAP.md)。新增客户端解析器可从 [`docs/ARCHITECTURE.md#source-parsers`](../ARCHITECTURE.md#source-parsers) 入手。
 
-## 支持
-
-问题和建议请提交到 [issues](https://github.com/vshulcz/deja-vu/issues)。
-如果你认为某个问题存在可利用风险，请改走 [SECURITY.md](../../SECURITY.md) 里的私密安全通告链接。
-deja 读取什么、绝不向外发送什么，以及如何排除项目或遗忘会话，见 [隐私](#隐私)。
-
-## 许可
+错误反馈请提交至 [GitHub Issues](https://github.com/vshulcz/deja-vu/issues)，安全问题请按 [SECURITY.md](../../SECURITY.md) 报告。
 
 MIT © [Vladislav Shulcz](https://github.com/vshulcz)
+
+<!-- source-sha256: 3a6a861bac5b37ae -->

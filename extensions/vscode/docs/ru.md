@@ -2,11 +2,13 @@
 
 [![#1 Go Repository Of The Day](https://trendshift.io/api/badge/trendshift/repositories/83640/daily?language=Go)](https://trendshift.io/repositories/83640)
 
-[English](../README.md) | [简体中文](zh.md) | [繁體中文](zh-TW.md) | [日本語](ja.md) | [한국어](ko.md) | [Español](es.md) | [Português](pt.md) | [Français](fr.md) | [Deutsch](de.md) | Русский | [Türkçe](tr.md) | [हिन्दी](hi.md)
+<!-- ext-lang-switcher:start -->
+[English](../README.md) | [简体中文](zh.md) | [日本語](ja.md) | [한국어](ko.md) | Русский
+<!-- ext-lang-switcher:end -->
 
 **Ваши агенты больше не отлаживают с нуля то, что вы уже починили.**
 
-[deja-vu](https://github.com/vshulcz/deja-vu) локально индексирует историю сессий, которую Claude Code, Cursor, Codex, Windsurf, Copilot Chat, OpenCode, Cline, Roo Code и ещё 41 кодинг-агент уже сохраняют на диск — один Go-бинарник, без LLM и без фонового демона.
+[deja-vu](https://github.com/vshulcz/deja-vu) локально индексирует историю сессий, которую Claude Code, Cursor, Codex, Windsurf, Copilot Chat, OpenCode, Cline, Roo Code и ещё 45 кодинг-агентов уже сохраняют на диск — один Go-бинарник, без LLM и без фонового демона.
 
 **[Документация](https://vshulcz.github.io/deja-vu/guide/getting-started.html)** · **[Бенчмарки](https://vshulcz.github.io/deja-vu/guide/benchmarks.html)**
 
@@ -50,3 +52,5 @@ code --install-extension vshulcz.deja-status
 MIT — [github.com/vshulcz/deja-vu](https://github.com/vshulcz/deja-vu)
 
 Часть [deja-vu](https://github.com/vshulcz/deja-vu). Лицензия MIT.
+
+<!-- source-sha256: 9889f6546fab5b7a -->

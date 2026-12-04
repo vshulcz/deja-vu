@@ -1,6 +1,8 @@
 # deja-vu（CodeWhale 版）
 
-[English](../README.md) | 简体中文 | [繁體中文](zh-TW.md) | [日本語](ja.md) | [한국어](ko.md) | [Español](es.md) | [Português](pt.md) | [Français](fr.md) | [Deutsch](de.md) | [Русский](ru.md) | [Türkçe](tr.md) | [हिन्दी](hi.md)
+<!-- ext-lang-switcher:start -->
+[English](../README.md) | 简体中文 | [日本語](ja.md) | [한국어](ko.md) | [Русский](ru.md)
+<!-- ext-lang-switcher:end -->
 
 面向 CodeWhale 的 Claude 兼容插件包——在对话会话中直接提供 `deja` MCP 服务（包含 `recall`、`fix`、`blame`、`how`、`orient`、`context`、`remember`、`handoff` 八个工具）、`deja-history` 技能指引以及 `/deja` 斜杠命令，检索范围覆盖五十三个编程工具（包含本机其他五十二个智能体已经写入磁盘的历史会话）。
 
@@ -40,3 +42,5 @@ deja install codewhale-auto
 ## 许可证
 
 [MIT](../LICENSE)
+
+<!-- source-sha256: b6304da11e466ca9 -->

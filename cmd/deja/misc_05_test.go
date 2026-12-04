@@ -684,12 +684,18 @@ func countHangulChars(s string) int {
 	return n
 }
 
-// Every extension under extensions/ must carry all 11 non-English docs linked
-// both ways, reference the demo asset, repo memory, and handoff, avoid SVG
-// assets on VS Code, keep `--profile` on dsh install commands, and hold real
-// translated text in each target script.
-func TestExtensionDocsCoverAllElevenLocales(t *testing.T) {
-	locales := []string{"zh", "zh-TW", "ja", "ko", "es", "pt", "fr", "de", "ru", "tr", "hi"}
+// Every extension under extensions/ must carry only the active non-English docs
+// (zh, ja, ko, ru) linked both ways, reference the demo asset, repo memory, and
+// handoff, avoid SVG assets on VS Code, keep `--profile` on dsh install
+// commands, and hold real translated text in each target script.
+func TestExtensionDocsCoverActiveLocales(t *testing.T) {
+	locales := []string{"zh", "ja", "ko", "ru"}
+	allowedDocs := map[string]bool{
+		"zh.md": true,
+		"ja.md": true,
+		"ko.md": true,
+		"ru.md": true,
+	}
 	root := filepath.Join("..", "..")
 	entries, err := os.ReadDir(filepath.Join(root, "extensions"))
 	if err != nil {
@@ -708,6 +714,17 @@ func TestExtensionDocsCoverAllElevenLocales(t *testing.T) {
 		}
 		packages++
 		readme := string(readmeBytes)
+
+		docEntries, err := os.ReadDir(filepath.Join(root, "extensions", name, "docs"))
+		if err != nil {
+			t.Errorf("extensions/%s/docs missing: %v", name, err)
+		} else {
+			for _, de := range docEntries {
+				if de.IsDir() || !allowedDocs[de.Name()] {
+					t.Errorf("extensions/%s/docs/%s is not an active locale doc", name, de.Name())
+				}
+			}
+		}
 
 		for _, lang := range locales {
 			wantURL := "https://github.com/vshulcz/deja-vu/blob/main/extensions/" + name + "/docs/" + lang + ".md"
@@ -755,7 +772,7 @@ func TestExtensionDocsCoverAllElevenLocales(t *testing.T) {
 			}
 
 			switch lang {
-			case "zh", "zh-TW":
+			case "zh":
 				if n := countCJK(doc); n < 200 {
 					t.Errorf("extensions/%s/docs/%s.md has %d CJK chars (< 200)", name, lang, n)
 				}
@@ -770,10 +787,6 @@ func TestExtensionDocsCoverAllElevenLocales(t *testing.T) {
 			case "ru":
 				if n := countRuneRange(doc, 0x0400, 0x04FF); n < 200 {
 					t.Errorf("extensions/%s/docs/%s.md has %d Cyrillic chars (< 200)", name, lang, n)
-				}
-			case "hi":
-				if n := countRuneRange(doc, 0x0900, 0x097F); n < 150 {
-					t.Errorf("extensions/%s/docs/%s.md has %d Devanagari chars (< 150)", name, lang, n)
 				}
 			}
 		}

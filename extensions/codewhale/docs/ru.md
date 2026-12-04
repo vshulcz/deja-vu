@@ -1,6 +1,8 @@
 # deja-vu для CodeWhale
 
-[English](../README.md) | [简体中文](zh.md) | [繁體中文](zh-TW.md) | [日本語](ja.md) | [한국어](ko.md) | [Español](es.md) | [Português](pt.md) | [Français](fr.md) | [Deutsch](de.md) | Русский | [Türkçe](tr.md) | [हिन्दी](hi.md)
+<!-- ext-lang-switcher:start -->
+[English](../README.md) | [简体中文](zh.md) | [日本語](ja.md) | [한국어](ko.md) | Русский
+<!-- ext-lang-switcher:end -->
 
 Claude-совместимый плагин-бандл для CodeWhale: подключает MCP-сервер `deja` (`recall`, `fix`, `blame`, `how`, `orient`, `context`, `remember`, `handoff`), навык `deja-history` и команду `/deja` по сессиям из 53 инструментов ИИ-разработки.
 
@@ -40,3 +42,5 @@ deja install codewhale-auto
 ## Лицензия
 
 [MIT](../LICENSE)
+
+<!-- source-sha256: b6304da11e466ca9 -->

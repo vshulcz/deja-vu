@@ -72,6 +72,36 @@ func handoffMark(kind string) string {
 	}
 }
 
+// featuredRosterIDs puts the highest-traffic coding agents first in the visible
+// summary line while the collapsible capability table keeps alphabetical order.
+var featuredRosterIDs = []string{
+	"claude", "codex", "cursor", "opencode", "gemini",
+	"antigravity", "openclaw", "hermes", "zed",
+}
+
+func rosterNames(r registry) []string {
+	byID := make(map[string]entry, len(r.Harnesses))
+	for _, e := range r.Harnesses {
+		if e.ID != "deja" {
+			byID[e.ID] = e
+		}
+	}
+	seen := make(map[string]bool, len(featuredRosterIDs))
+	names := make([]string, 0, len(byID))
+	for _, id := range featuredRosterIDs {
+		if e, ok := byID[id]; ok {
+			names = append(names, e.DisplayName)
+			seen[id] = true
+		}
+	}
+	for _, e := range r.Harnesses {
+		if e.ID != "deja" && !seen[e.ID] {
+			names = append(names, e.DisplayName)
+		}
+	}
+	return names
+}
+
 func markdownTable(r registry) string {
 	var b strings.Builder
 	// No Store column here. The glob paths are four lines deep for some
@@ -81,12 +111,7 @@ func markdownTable(r registry) string {
 	// The list answers the only question most readers have here — is my agent in
 	// it — and the grid answers the one a few of them have next, so the grid
 	// folds rather than spending seventeen rows of the front page on it.
-	names := make([]string, 0, len(r.Harnesses))
-	for _, e := range r.Harnesses {
-		if e.ID != "deja" {
-			names = append(names, e.DisplayName)
-		}
-	}
+	names := rosterNames(r)
 	fmt.Fprintf(&b, "%s.\n\n", strings.Join(names, " &middot; "))
 	b.WriteString("<details>\n<summary>What each one supports</summary>\n\n")
 	b.WriteString("| Harness | MCP recall | Auto-recall | Skill | Command | Resume | Handoff | Needs |\n")

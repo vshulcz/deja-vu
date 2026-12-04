@@ -1,7 +1,9 @@
 # deja-vu for Neovim
 
 [![#1 Go Repository Of The Day](https://trendshift.io/api/badge/trendshift/repositories/83640/daily?language=Go)](https://trendshift.io/repositories/83640)
-English | [简体中文](https://github.com/vshulcz/deja-vu/blob/main/extensions/nvim/docs/zh.md) | [繁體中文](https://github.com/vshulcz/deja-vu/blob/main/extensions/nvim/docs/zh-TW.md) | [日本語](https://github.com/vshulcz/deja-vu/blob/main/extensions/nvim/docs/ja.md) | [한국어](https://github.com/vshulcz/deja-vu/blob/main/extensions/nvim/docs/ko.md) | [Español](https://github.com/vshulcz/deja-vu/blob/main/extensions/nvim/docs/es.md) | [Português](https://github.com/vshulcz/deja-vu/blob/main/extensions/nvim/docs/pt.md) | [Français](https://github.com/vshulcz/deja-vu/blob/main/extensions/nvim/docs/fr.md) | [Deutsch](https://github.com/vshulcz/deja-vu/blob/main/extensions/nvim/docs/de.md) | [Русский](https://github.com/vshulcz/deja-vu/blob/main/extensions/nvim/docs/ru.md) | [Türkçe](https://github.com/vshulcz/deja-vu/blob/main/extensions/nvim/docs/tr.md) | [हिन्दी](https://github.com/vshulcz/deja-vu/blob/main/extensions/nvim/docs/hi.md)
+<!-- ext-lang-switcher:start -->
+English | [简体中文](https://github.com/vshulcz/deja-vu/blob/main/extensions/nvim/docs/zh.md) | [日本語](https://github.com/vshulcz/deja-vu/blob/main/extensions/nvim/docs/ja.md) | [한국어](https://github.com/vshulcz/deja-vu/blob/main/extensions/nvim/docs/ko.md) | [Русский](https://github.com/vshulcz/deja-vu/blob/main/extensions/nvim/docs/ru.md)
+<!-- ext-lang-switcher:end -->
 
 Part of **[deja-vu](https://github.com/vshulcz/deja-vu)** (**< 1 ms** SQLite FTS5 lookup · **~4%** index footprint · **0** LLM tokens at ingest) · [Documentation](https://vshulcz.github.io/deja-vu/) · [Browser demo](https://vshulcz.github.io/deja-vu/view/) · [Benchmarks](https://vshulcz.github.io/deja-vu/guide/benchmarks.html)
 

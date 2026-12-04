@@ -1,6 +1,8 @@
 # deja for Grok Build
 
-English | [简体中文](https://github.com/vshulcz/deja-vu/blob/main/extensions/grok/docs/zh.md) | [繁體中文](https://github.com/vshulcz/deja-vu/blob/main/extensions/grok/docs/zh-TW.md) | [日本語](https://github.com/vshulcz/deja-vu/blob/main/extensions/grok/docs/ja.md) | [한국어](https://github.com/vshulcz/deja-vu/blob/main/extensions/grok/docs/ko.md) | [Español](https://github.com/vshulcz/deja-vu/blob/main/extensions/grok/docs/es.md) | [Português](https://github.com/vshulcz/deja-vu/blob/main/extensions/grok/docs/pt.md) | [Français](https://github.com/vshulcz/deja-vu/blob/main/extensions/grok/docs/fr.md) | [Deutsch](https://github.com/vshulcz/deja-vu/blob/main/extensions/grok/docs/de.md) | [Русский](https://github.com/vshulcz/deja-vu/blob/main/extensions/grok/docs/ru.md) | [Türkçe](https://github.com/vshulcz/deja-vu/blob/main/extensions/grok/docs/tr.md) | [हिन्दी](https://github.com/vshulcz/deja-vu/blob/main/extensions/grok/docs/hi.md)
+<!-- ext-lang-switcher:start -->
+English | [简体中文](https://github.com/vshulcz/deja-vu/blob/main/extensions/grok/docs/zh.md) | [日本語](https://github.com/vshulcz/deja-vu/blob/main/extensions/grok/docs/ja.md) | [한국어](https://github.com/vshulcz/deja-vu/blob/main/extensions/grok/docs/ko.md) | [Русский](https://github.com/vshulcz/deja-vu/blob/main/extensions/grok/docs/ru.md)
+<!-- ext-lang-switcher:end -->
 
 [![#1 Go Repository Of The Day](https://trendshift.io/api/badge/trendshift/repositories/83640/daily?language=Go)](https://trendshift.io/repositories/83640)
 

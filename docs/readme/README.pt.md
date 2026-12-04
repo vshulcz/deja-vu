@@ -1,166 +1,142 @@
 <p align="center">
-  <a href="https://github.com/vshulcz/deja-vu">
-    <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/vshulcz/deja-vu/main/assets/logo-dark.svg">
-      <img src="https://raw.githubusercontent.com/vshulcz/deja-vu/main/assets/logo.svg" width="330" alt="deja-vu">
-    </picture>
-  </a>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/vshulcz/deja-vu/main/assets/logo-dark.svg">
+    <img src="https://raw.githubusercontent.com/vshulcz/deja-vu/main/assets/logo.svg" width="240" alt="deja-vu">
+  </picture>
 </p>
 
-<p align="center"><b>Memória local compartilhada, transferência entre agentes e recuperação de código para 53 agentes de código.</b></p>
+<p align="center"><b>Memória local instantânea para 53 agentes de programação — lê os logs de sessão que já estão no seu disco.</b><br>
+<b>97.2% R@5</b> no LongMemEval-S &middot; <b>58% menos tokens</b> &middot; <b>0</b> chamadas de LLM, <b>$0</b> custo de API, <b>0.7 ms</b> busca &middot; binário Go único.</p>
 
-<p align="center">Claude Code, Codex, Cursor, OpenClaw, Gemini CLI, OpenCode, Hermes e mais 46 agentes já salvam cada sessão em disco.<br>
-O deja indexa tudo localmente para que seus agentes mantenham o contexto após o <code>/compact</code>, passem a tarefa adiante com <code>deja handoff</code> e recuperem código sobrescrito com <code>deja restore</code> — sem LLM, um único binário em Go.</p>
-
+<!-- lang-switcher:start -->
 <p align="center"><a href="../../README.md">English</a> | <a href="README.zh.md">简体中文</a> | <a href="README.zh-TW.md">繁體中文</a> | <a href="README.ja.md">日本語</a> | <a href="README.ko.md">한국어</a> | <a href="README.es.md">Español</a> | Português | <a href="README.fr.md">Français</a> | <a href="README.de.md">Deutsch</a> | <a href="README.ru.md">Русский</a> | <a href="README.tr.md">Türkçe</a> | <a href="README.hi.md">हिन्दी</a></p>
+<!-- lang-switcher:end -->
 
+<!-- badges:start -->
 <p align="center">
-  <a href="https://trendshift.io/repositories/83640" target="_blank"><img src="https://trendshift.io/api/badge/trendshift/repositories/83640/daily?language=Go" alt="vshulcz/deja-vu — Trendshift" width="250" height="55" /></a>
+  <a href="https://trendshift.io/repositories/83640" target="_blank"><img src="https://trendshift.io/api/badge/trendshift/repositories/83640/daily?language=Go" alt="vshulcz/deja-vu — #1 Go Repository Of The Day on Trendshift" width="250" height="55"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/vshulcz/deja-vu"><img src="https://img.shields.io/github/stars/vshulcz/deja-vu?style=social" alt="GitHub Stars"></a>
   <a href="https://github.com/vshulcz/deja-vu/actions/workflows/ci.yml"><img src="https://github.com/vshulcz/deja-vu/actions/workflows/ci.yml/badge.svg?branch=main&event=push" alt="CI"></a>
   <a href="https://github.com/vshulcz/deja-vu/actions/workflows/ci.yml"><img src="https://img.shields.io/badge/coverage-88%25-brightgreen" alt="Coverage"></a>
-  <a href="https://github.com/vshulcz/deja-vu/releases/latest"><img src="https://img.shields.io/github/v/release/vshulcz/deja-vu" alt="Release"></a>
-  <a href="https://mcptoplist.com/server/io.github.vshulcz%2Fdeja-vu"><img src="https://mcptoplist.com/badge/io.github.vshulcz%2Fdeja-vu.svg" alt="MCP Toplist"></a>
-  <a href="https://www.npmjs.com/package/@vshulcz/deja-vu"><img src="https://img.shields.io/npm/v/%40vshulcz%2Fdeja-vu" alt="npm"></a>
-  <a href="https://opensource.org/licenses/MIT"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License: MIT"></a>
+  <a href="https://github.com/vshulcz/deja-vu/releases"><img src="https://img.shields.io/github/v/release/vshulcz/deja-vu" alt="Release"></a>
+  <a href="../../LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT License"></a>
+  &middot;
+  <a href="https://vshulcz.github.io/deja-vu/">Site</a> &middot; <a href="https://vshulcz.github.io/deja-vu/view/">Demo ao vivo</a> &middot; <a href="https://vshulcz.github.io/deja-vu/guide/getting-started.html">Docs</a> &middot; <a href="https://vshulcz.github.io/deja-vu/guide/benchmarks.html">Benchmarks</a> &middot; <a href="https://vshulcz.github.io/deja-vu/guide/compare.html">Comparação</a> &middot; <a href="../ARCHITECTURE.md">Arquitetura</a>
 </p>
+<!-- badges:end -->
 
-<p align="center"><a href="https://github.com/vshulcz/deja-vu"><b>★ vshulcz/deja-vu (GitHub)</b></a> &middot; <a href="https://vshulcz.github.io/deja-vu/"><b>Site e busca interativa</b></a> &middot; <a href="https://vshulcz.github.io/deja-vu/view/"><b>Demo ao vivo no navegador</b></a> &middot; <a href="https://vshulcz.github.io/deja-vu/guide/benchmarks.html">Benchmarks</a> &middot; <a href="https://vshulcz.github.io/deja-vu/guide/compare.html">Comparação</a></p>
+<p align="center"><img src="https://raw.githubusercontent.com/vshulcz/deja-vu/main/assets/demo.gif" width="720" alt="deja-vu respondendo a uma pergunta a partir do histórico de sessões"></p>
 
-<p align="center"><img src="https://raw.githubusercontent.com/vshulcz/deja-vu/main/assets/demo.gif" width="720" alt="a mesma pergunta ao mesmo agente duas vezes: sem memória ele não lembra de nada, com o deja responde com uma conclusão de oito meses atrás"></p>
-
+<!-- install-hero:start -->
 ```sh
-npx @vshulcz/deja-vu install --auto                # Instalação multiplataforma em 1 passo + configuração dos agentes instalados
-# ou via shell / Homebrew:
+npx @vshulcz/deja-vu install --auto                # instalar e conectar agentes detectados (~10 s)
 curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh | sh && deja install --auto
 ```
 
-<p align="center"><sub>Homebrew: <code>brew install deja-vu &amp;&amp; deja install --auto</code> &middot; Plugin do Claude Code: <code>claude plugin marketplace add vshulcz/deja-vu &amp;&amp; claude plugin install deja-vu@deja-vu</code> &middot; Agent Skills: <code>npx skills add vshulcz/deja-vu</code><br><a href="#instalação">Windows (Scoop / winget), Codex, OpenCode, OpenClaw e mais</a> &middot; Testar sem instalar: <code>npx @vshulcz/deja-vu stats --no-index --card</code> ou <code>npx @vshulcz/deja-vu audit</code> &middot; <a href="https://vshulcz.github.io/deja-vu/view/">Demo ao vivo →</a></sub></p>
+<sub>Também via Homebrew, Scoop/winget e plugins nativos para Claude Code, Codex, Gemini CLI e opencode — veja <a href="#install">Instalação</a>.</sub>
+<!-- install-hero:end -->
 
+<!-- metrics:start -->
 <table align="center">
 <tr>
-<td align="center" width="33%">Recall<br><b>97.2% R@5</b> no LongMemEval-S<br><sub>todas as 500 perguntas</sub></td>
-<td align="center" width="33%">Tokens<br><b>58% menos tokens</b> em tarefas repetidas<br><sub>53,558 contra 126,222 sem memória<br>477 tokens de definições por turno, 0 chamadas LLM</sub></td>
-<td align="center" width="33%">Indexação<br><b>13.6 s</b> para indexar 19,195 sessões<br><sub>26 ms até a primeira resposta, mediana de busca de 97 ms</sub></td>
+<td align="center" width="33%">Recall<br><b>97.2% R@5</b> (LongMemEval-S)<br><sub>todas as 500 perguntas</sub></td>
+<td align="center" width="33%">Custo de tokens<br><b>58% menos tokens</b> em tarefas repetidas<br><sub>53,558 vs 126,222 · 477 tokens de esquema/turno · 0 chamadas LLM</sub></td>
+<td align="center" width="33%">Velocidade<br><b>13.6 s</b> para indexar 19,195 sessões<br><sub>0.7–0.8 ms no processo · 26 ms 1ª resposta · 97 ms p50</sub></td>
 </tr>
 </table>
+<!-- metrics:end -->
 
-<p align="center"><sub>Cada driver, o corpus e a regra de pontuação estão neste repositório &middot;
-<a href="https://vshulcz.github.io/deja-vu/guide/day-zero.html">a comparação direta e como medir de novo uma linha de que duvide</a> &middot;
-<a href="https://vshulcz.github.io/deja-vu/guide/benchmarks.html">execuções do LongMemEval e do LoCoMo</a></sub></p>
+<!-- compare:start -->
+### Como se compara
+
+| Ferramenta | Histórico existente (dia zero) | Requer LLM / chave | Custo MCP / turno | Indexar 19,195 sessões | Pegada em execução |
+| --- | --- | --- | --- | --- | --- |
+| **deja-vu** | **Sim** — 53 agentes (`36/100` hit@5) | **Não** (`$0`) | **477 tokens** (1 ferramenta) | **13.6 s** (`97 ms` p50) | **18.6 MB** binário Go, sem daemon |
+| [claude-mem](https://github.com/thedotmack/claude-mem) | Não — começa vazio (`0/100`) | Sim (observador com modelo) | 2,307 tokens (15 ferramentas) | — (apenas adiante) | Worker Bun + SQLite + Chroma |
+| [MemPalace](https://github.com/MemPalace/mempalace) | Via `mine` (`20/100` hit@5) | Embeddings locais | 8,183 tokens (45 ferramentas) | ≈3 h (`2.6 s` p50) | 312 MB + modelo 168 MB + Chroma |
+| [agentmemory](https://github.com/rohitg00/agentmemory) | Importação JSONL Claude (`34/100`) | Opcional (BM25 sem chave) | 745 tokens (7 ferramentas) | 95 s (`145 ms` p50) | 689 MB npm + 28 MB motor, 4 portas |
+| [Mem0](https://github.com/mem0ai/mem0) | Não — grava apenas adiante | Sim (`gpt-5-mini` / API) | Hosted / Docker / SDK | — (apenas adiante) | API em nuvem ou servidor Docker |
+
+<sub>Cada driver, corpus e contador de tokens de `tools/list` (`tiktoken o200k_base`) está neste repo — [benchmark dia zero](https://vshulcz.github.io/deja-vu/guide/day-zero.html) &middot; [comparação completa](https://vshulcz.github.io/deja-vu/guide/compare.html) &middot; [LongMemEval e LoCoMo](https://vshulcz.github.io/deja-vu/guide/benchmarks.html).</sub>
+<!-- compare:end -->
+
+```sh
+$ deja "jwt refresh token"             # busca lexical e estrutural em 53 agentes de programação
+$ deja handoff --to codex              # transferir objetivo, decisões e trabalho pendente entre agentes
+$ deja restore internal/auth/jwt.go    # recuperar edições sobrescritas antes de git commit
+$ deja blame internal/auth/jwt.go:42   # rastrear qual sessão de agente escreveu ou substituiu uma linha
+$ deja audit --secrets                 # auditar caminhos de armazenamento, risco de limpeza e chaves vazadas
+```
+
+## Visão geral
+
+Agentes de programação já gravam transcrições localmente em JSONL e SQLite (`~/.claude`, `~/.codex`, Cursor `state.vscdb`, OpenCode, Gemini CLI, Hermes e todos os demais clientes suportados). O `deja` indexa essas transcrições no local em um índice invertido append-only em `~/.cache/deja` e expõe a memória via TUI no terminal, CLI, servidor MCP e hooks de ciclo de vida.
+
+- **Retroativo desde o primeiro dia.** Transcrições anteriores de todos os [53 agentes](#supported-harnesses) ficam pesquisáveis imediatamente, sem daemon de captura em segundo plano nem chaves de API.
+- **Sobrevive ao `/compact` e a reinícios de contexto.** Extrai trabalho ativo, decisões tomadas, arquivos alterados e comandos de verificação antes da compactação e injeta um pacote limitado de recuperação no próximo turno ([detalhes](../compaction.md)).
+- **Transição entre agentes (`deja handoff`).** Transfere objetivo, regras duráveis, arquivos modificados, validações aprovadas e trabalho em aberto de um agente para outro.
+- **Recuperação de código e atribuição (`deja restore`, `deja blame`, `deja origin`).** Indexa blocos de edição registrados, arquivos abertos e comandos com código de saída para restaurar edições não commitadas sobrescritas e associar commits ou linhas às sessões de origem.
+- **Ciclo de vida de decisões e aviso de defasagem.** `deja promote <id> --state rejected` sinaliza abordagens descartadas em buscas futuras (`--state accepted` remove a marca); a busca alerta quando arquivos referenciados mudaram após a sessão.
+- **Memória compartilhada no repositório.** `deja repo add` exporta notas curadas e redigidas para `.deja/memory.jsonl` com `merge=union` para merge Git sem conflitos ([detalhes](#memory-in-the-repository)).
+- **Indexação incremental e redação.** `records.bin` append-only, camadas de buckets de tokens e `manifest.gob` com marca d'água mantêm verificações repetidas em ~50 ms e o índice em ~4% de armazenamentos multi-GB; segredos conhecidos são mascarados ao indexar ([arquitetura](../ARCHITECTURE.md), [privacidade](#privacy)).
+
+## Busca interativa
+
+Rodar `deja` sem argumentos abre a busca no terminal destacando primeiro as sessões com alterações pendentes de commit (`deja brief` imprime resumo em texto puro; `deja view` gera um navegador HTML local autônomo — [demo ao vivo](https://vshulcz.github.io/deja-vu/view/)).
+
+<p align="center"><img src="https://raw.githubusercontent.com/vshulcz/deja-vu/main/assets/tui.gif" width="720" alt="Busca interativa no terminal e transição entre agentes"></p>
+
+- **Navegar:** `↑↓` seleciona sessão, `↵` abre no trecho encontrado, `/` busca dentro da transcrição, `]` / `[` salta entre turnos, `^s` alterna relevância/data (`deja search --sort date`).
+- **Filtrar:** prefixe por agente (`codex:`), período (`today`, `yesterday`, `week`, `month`) ou projeto (`in:<projeto>`).
+- **Agir:** `r` retoma no cliente nativo; `o` transfere para outro agente; `tab` alterna entre projeto atual, todos os projetos e **Deleted** (transcrições mantidas no índice após exclusão na origem; `R` restaura, `D` apaga, `?` exibe atalhos).
+
+<a id="install"></a>
 
 ## Instalação
 
-```sh
-curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh | sh
-deja install --auto
-```
+`install.sh` instala o binário em `~/.local/bin`; `deja install --auto` conecta busca MCP e hooks nos agentes detectados e cria o índice inicial (~10 s).
 
-O script coloca o binário em `~/.local/bin`. Se esse diretório ainda não estiver no seu `PATH`, o mesmo shell não encontra o segundo comando: rode a linha `next:` que o script imprime, com o caminho completo, ou abra um novo shell depois que a linha do `PATH` for adicionada.
+<p align="center"><img src="https://raw.githubusercontent.com/vshulcz/deja-vu/main/assets/banner.png" width="700" alt="Resumo da primeira indexação e consulta de exemplo"></p>
 
-Se o `raw.githubusercontent.com` não estiver acessível, existe um espelho no npm com a mesma versão:
+<details>
+<summary><b>Gerenciadores de pacotes, Windows (Scoop / winget), plugins nativos e uso só do binário</b></summary>
 
-```sh
-npm i -g @vshulcz/deja-vu --registry=https://registry.npmmirror.com
-deja install --auto
-```
+Outras formas de instalação: `brew install deja-vu`, `mise use -g aqua:vshulcz/deja-vu`, `nix run github:numtide/llm-agents.nix#deja-vu`, `go install github.com/vshulcz/deja-vu/cmd/deja@latest`, ou execute `npx @vshulcz/deja-vu "consulta"` sem instalar. Clientes MCP desktop podem abrir o pacote `.mcpb` assinado na [última versão](https://github.com/vshulcz/deja-vu/releases/latest).
 
-Dez segundos para instalar, uns dez para indexar. O segundo comando conecta o recall via MCP em cada agente que
-encontrar, liga o recall no início da sessão onde o agente suporta isso, e monta o primeiro índice, para que a
-sessão seguinte não espere nada.
-
-Abra uma sessão nova e pergunte sobre algo de meses atrás:
-
-> a gente já mexeu com jwt refresh rotation antes? procura na sua memória
-
-Nem é preciso perguntar: com o recall automático ligado, o agente já sabe na abertura da sessão o que foi
-resolvido neste projeto. Para procurar você mesmo, rode `deja`.
-
-opencode, DeepSeek Harness, Zed, Kimi Code, Codex CLI, Grok Build, OpenClaw, pi e Hermes também têm pacote no próprio
-ecossistema, para quem está acostumado a instalar extensões por lá:
+Codex CLI, opencode, Claude Code, Gemini CLI, Qwen e OpenClaw também suportam marketplaces/registros nativos de plugins (além de [`cursor-plugin/`](../../cursor-plugin/) para Cursor e [`antigravity-plugin/`](../../antigravity-plugin/) para Antigravity; o Copilot CLI instala apenas a skill pelo bundle — rode `deja install copilot-auto` para ativar hooks e MCP):
 
 ```sh
+claude plugin marketplace add vshulcz/deja-vu && claude plugin install deja-vu@deja-vu
+codex plugin marketplace add https://github.com/vshulcz/deja-vu && codex plugin add deja-vu@deja-vu
+gemini extensions install https://github.com/vshulcz/deja-vu
 opencode plugin add opencode-deja
-dsh plugin --profile web add dsh-deja
-# Zed: procure deja no painel de extensões
-# Kimi Code: /plugins install https://github.com/vshulcz/deja-vu
-# Codex CLI: codex plugin marketplace add https://github.com/vshulcz/deja-vu && codex plugin add deja-vu@deja-vu
-# Grok Build: grok plugin marketplace add vshulcz/deja-vu && grok plugin install deja
-openclaw plugins install clawhub:@vshulcz/openclaw-deja && openclaw config set plugins.entries.deja-vu.hooks.allowConversationAccess true
-pi install npm:@vshulcz/pi-deja
-hermes plugins install deja-memory
 ```
 
-O `deja install --auto` já conecta tudo isso, então qualquer um dos dois caminhos basta. Os dois juntos também
-não incomodam: cada pacote lê o que o `deja install` escreveu e completa só o que falta, sem registrar
-ferramentas em duplicidade nem fazer o recall duas vezes. Detalhes em [`extensions/`](../../extensions).
+`install.sh` atende apenas macOS e Linux e encerra no Windows com `unsupported OS`. No Windows instale com Scoop ou winget, ou descompacte `deja-vu_<version>_windows_amd64.zip` da [última versão](https://github.com/vshulcz/deja-vu/releases/latest) no seu `PATH`:
 
-A mesma busca existe como skill, instalável por qualquer agente que leia `SKILL.md`:
-
-```sh
-npx skills add https://github.com/vshulcz/deja-vu --skill deja-search   # skills CLI: Claude Code, Cursor, Goose, Copilot…
-openclaw skills install @vshulcz/deja-search                            # ClawHub
-hermes skills install vshulcz/deja-vu/skills/deja-search                # Hermes
+```powershell
+scoop install deja-vu
+winget install vshulcz.deja-vu
 ```
 
-O skill chama o binário `deja` que você já instalou; não traz um próprio.
+O binário isolado executa indexação, busca, `show`, `ctx` e `blame` integralmente sem integração com clientes; rodar `deja install` para configurar MCP e hooks é opcional (`optional`). Sem configuração prévia, `deja doctor` aponta `config missing` ou `not-wired` para os alvos MCP detectados. `deja warmup` grava `~/.agents/skills/deja-search/SKILL.md` ([`skills/deja-search/SKILL.md`](../../skills/deja-search/SKILL.md)) para agentes que usam skills CLI em vez de MCP. `deja install --all` configura MCP sem hooks de início de sessão; veja o [guia de agentes](https://vshulcz.github.io/deja-vu/guide/agents.html).
 
-Outros caminhos: `brew install deja-vu`,
-`go install github.com/vshulcz/deja-vu/cmd/deja@latest`, ou `npx @vshulcz/deja-vu "consulta"` para
-experimentar sem instalar nada. No Windows o script de instalação termina com `unsupported OS` porque é um
-script de shell; use `scoop install deja-vu` (está no bucket main do Scoop) ou `winget install vshulcz.deja-vu`, ou pegue `deja-vu_<version>_windows_amd64.zip` da
-[última release](https://github.com/vshulcz/deja-vu/releases/latest) e coloque `deja.exe` no `PATH`.
+</details>
 
-Só o binário já é uma instalação completa: indexar, buscar, `show`, `ctx`, `blame`, `--json` e a limpeza de
-credenciais não precisam de mais nada. O que o `deja install` faz é plugar o MCP nos seus agentes e ligar o
-recall no início da sessão — vale a pena, mas é opcional.
+<details>
+<summary>Locais onde instruções do usuário são gravadas</summary>
 
-## Pesquise você mesmo
+`install` também grava orientações no nível de usuário para agentes detectados: Claude Code, Codex, opencode, Gemini CLI, Antigravity, Qwen, GigaCode CLI, Kimi Code, pi, Senpi, Copilot, VS Code Copilot Chat, Goose, OpenClaw, Hermes, Roo Code, omp, Amp, prime-agent, DeepSeek Harness, Continue, Crush, CodeBuddy Code, WorkBuddy, Zed, TRAE CLI, TRAE IDE, Muse Code, CodeWhale, ZCode e Junie recebem cada um seu arquivo de regras (ou sob `XDG_CONFIG_HOME`). Novas execuções atualizam apenas a skill ou o bloco marcado pelo deja, preservando instruções próprias. Passe `deja install --all --no-guidance` para pular; Grok Build, Devin CLI e Ante leem a skill compartilhada em `~/.agents/skills` (com `~/.grok/GROK.md` ao lado para o CLI comunitário de mesmo nome). O Cursor não possui arquivo global único de instruções, recebendo `~/.agents/skills` e carregando conforme relevância. Kilo Code, gajae-code, Kimchi, Command Code, Cherry Studio e Reasonix recebem skill, MiniMax Code vem empacotado no plugin e Kiro recebe skill e arquivo steering pelo alvo de instalação.
 
-`deja` sem argumentos num terminal abre uma busca no histórico de todos os agentes. Ela começa pelas sessões
-por trás da sua mudança ainda não commitada, depois as recentes deste projeto, e a lista vai afunilando
-enquanto você digita.
+</details>
 
-<p align="center"><img src="https://raw.githubusercontent.com/vshulcz/deja-vu/main/assets/tui.gif" width="720" alt="Digitando uma busca na tela do deja, lendo a sessão encontrada e continuando essa sessão em outro agente"></p>
-
-- `↑↓` escolhe uma sessão, `↵` abre no trecho encontrado, `n` e `N` passam pelas ocorrências, `esc` volta. Dentro de uma sessão, `/` procura uma palavra e `]` `[` pulam entre as perguntas que você fez.
-- A caixa aceita filtros: um agente com dois-pontos (`codex:`), `today`, `yesterday`, `week`, `month` e `in:<projeto>`.
-- `r` retoma a sessão no agente que a escreveu. `o` continua em qualquer outro agente, que começa com o que a sessão perguntou, decidiu e deixou em aberto.
-- `tab` alterna entre este projeto, todos os projetos e Deleted, as sessões que o próprio agente apagou e que o deja ainda guarda; `R` devolve uma ao lugar.
-- `?` lista todas as teclas, `^k` tem o resto (copiar o id da sessão ou o caminho do projeto, esquecer uma sessão), na lista, `q` sai; `esc` volta um passo e sai com a caixa de busca vazia.
-
-Com `DEJA_TUI=0` ele imprime o resumo em texto, que também é o `deja brief`. Num pipe, imprime o que está
-indexado e qual comando rodar em seguida.
-
-## O que você ganha
-
-**Resolvido no Codex, lembrado pelo Claude.** Cinquenta e três agentes de código escrevem cada conversa em
-arquivos locais, e o deja transforma esses arquivos numa camada de memória que todos eles conseguem ler.
-
-| | |
-| --- | --- |
-| **Busca para trás no tempo** | `deja "connection pool exhausted"` varre gigabytes, incluindo tudo o que veio antes de você instalar o deja. Uma pergunta em linguagem natural cai no modo por relevância. Tempo é uma dica, não um filtro. |
-| **Recall entre agentes** | A ferramenta MCP `deja` no modo `recall` responde «isso a gente corrigiu três semanas atrás» de dentro de qualquer agente, não importa quem corrigiu na época. |
-| **Sobrevive à compactação** | Medido em 43 compactações: o resumo preservou 77% das decisões e 0.2% dos comandos que você rodou. Os 99.8% restantes o deja devolve. No Claude Code e no Codex, o deja anota a tarefa, os arquivos e os comandos no instante em que a compactação começa, e devolve tudo uma vez, logo depois dela. |
-| **Recall na hora de agir** | Antes de o agente editar um arquivo ou rodar um comando, o hook `PreToolUse` diz o que já foi decidido sobre aquele arquivo, qual forma daquele comando funciona aqui, ou que o programa simplesmente não existe nesta máquina. Quando um comando falha, o hook `PostToolUse` mostra o que foi rodado depois do mesmo erro nesta máquina — exatamente o par que o agente não vai perguntar. |
-| **Indexa o trabalho, não só a conversa** | Cada arquivo aberto em cada turno, cada comando executado com seu código de saída, e o trecho exato que uma edição substituiu. Justamente o que todo resumo perde. |
-
-Além disso: `deja promote <id> --state rejected` marca uma decisão revertida, e daí em diante todo resultado
-mostra que aquilo foi tentado e descartado; um resultado avisa que «4 arquivos desta sessão mudaram desde
-então» e fica calado quando não tem como saber; `deja sync ssh laptop` move a memória entre máquinas só
-acrescentando, sem nuvem no meio; `deja handoff --to codex` empacota o contexto atual para continuar em outro
-agente; chaves, tokens, JWT e blocos de chave privada de formatos conhecidos são removidos na indexação — mas
-casar padrão não é detectar segredo, e um formato desconhecido pode passar.
-
-A referência completa está no [site da documentação](https://vshulcz.github.io/deja-vu/).
+<a id="memory-in-the-repository"></a>
 
 ## Memória no repositório
 
-O Sync move o histórico entre as suas próprias máquinas. Para passar às pessoas com quem você trabalha
-as poucas coisas que os seus agentes aprenderam do jeito difícil, coloque-as no repositório:
+Para compartilhar decisões validadas e becos sem saída com a equipe via Git, promova candidatos do seu histórico local para `.deja/memory.jsonl`:
 
 ```text
 $ deja repo candidates
@@ -170,39 +146,25 @@ added 1 entry to .deja/memory.jsonl
 nothing is committed: review with `git diff .deja/` and commit it like code
 ```
 
-Os candidatos vêm do histórico deste projeto em cada agente: notas promovidas e guardadas, reversões
-relatadas em sessão e o que as sessões resolveram. Nada é gravado até você escolher; cada entrada é
-redactada na entrada e qualquer uma que ainda bata com uma regra de segredo é recusada. O arquivo
-`.deja/memory.jsonl` é em JSON lines ordenado por hash de conteúdo, com o atributo `merge=union` ao lado
-para que adições em paralelo sejam mescladas; apagar uma linha remove uma entrada. Depois de um clone,
-as entradas voltam no início da sessão e no recall em qualquer agente conectado ao deja, marcadas como
-vindas do repositório e isoladas como não confiáveis como o restante.
-`{"activations":{"auto":{"repo":false}}}` na política de confiança as mantém fora dos hooks.
-[Mais](https://vshulcz.github.io/deja-vu/guide/repo-memory.html).
+As entradas são redigidas na gravação (segredos são bloqueados), ordenadas por hash de conteúdo e configuradas com `merge=union` em `.deja/.gitattributes` para mesclar alterações de branches paralelas sem conflitos. Repositórios clonados carregam as notas com isolamento de conteúdo não confiável (`{"activations":{"auto":{"repo":false}}}` em `policy.json` desativa injeção via hooks). Veja o [guia de memória no repositório](https://vshulcz.github.io/deja-vu/guide/repo-memory.html).
+
+No GitHub Actions roda diretamente sem etapa prévia de instalação:
+
+```yaml
+- uses: vshulcz/deja-vu@main
+  with:
+    args: audit --fail-on-secrets
+```
+
+<a id="privacy"></a>
 
 ## Privacidade
 
-Indexar e buscar são operações locais. Só usam a rede `deja update`, `deja sync ssh`, a checagem de versão
-dentro do `deja doctor`, o `deja embed`, que vai ao endpoint que você configurar (e, depois que o sidecar semântico existe, cada busca, que envia a consulta a esse endpoint), e uma olhada diária na
-última release a partir de um comando interativo. Essa olhada não envia dados de sessão; `DEJA_OFFLINE=1` ou
-`DEJA_NO_UPDATE_NOTICE=1` a desliga.
+Indexação e busca rodam totalmente locais, sem inferência remota. Solicitações de rede só acontecem quando você executa explicitamente `deja update`, `deja sync ssh`, a checagem de versão do `deja doctor`, um endpoint configurado em `deja embed` ou a verificação diária de release (`DEJA_OFFLINE=1` ou `DEJA_NO_UPDATE_NOTICE=1` desativam).
 
-Credenciais são limpas na indexação: chaves AWS, atribuições `api_key=` e `token=`, tokens bearer e JWT nus,
-blocos PEM de chave privada, tokens de vários provedores, URLs no formato `scheme://user:pass@host`, valores de
-alta entropia que nenhuma regra cobre, e senhas escritas em prosa — «the admin password is …», onde não há
-separador nenhum em que se apoiar. O valor vira `[redacted:<kind>]` e o texto ao redor continua pesquisável.
-`deja share` e `deja sync export` limpam de novo na exportação. Casar padrão não é detectar segredo: um formato
-que as regras não conhecem pode passar do jeito que está — veja o modelo de segurança.
+Padrões conhecidos de credenciais (chaves de nuvem/provedores, tokens Bearer, JWTs, blocos PEM/PGP, credenciais em URLs, flags de senha em CLI, atribuições de alta entropia) são substituídos por `[redacted:<kind>]` na indexação, mantendo o texto ao redor pesquisável. `deja secrets [--scrub]` audita e opcionalmente limpa segredos nas transcrições originais (com backup). `deja forget` exclui sessões de reconstruções futuras; `~/.config/deja/exclude` filtra projetos ou clientes inteiros (`harness:opencode`). Veja o [modelo de segurança](../SECURITY-MODEL.md).
 
-`deja forget` tira sessões do índice reconstruído e deixa uma lápide, então o `deja index` seguinte não
-consegue trazê-las de volta do histórico original.
-O [modelo de segurança](../../docs/SECURITY-MODEL.md) documenta os fluxos de dados, os limites da limpeza, as
-premissas de confiança e a verificação das releases.
-
-## Linha de comando
-
-`deja` sozinho num terminal abre [a tela de busca](#pesquise-você-mesmo). Com uma consulta, ou qualquer comando
-abaixo, ele imprime e sai:
+## CLI e MCP
 
 ```text
 $ deja "jwt refresh token"
@@ -215,246 +177,259 @@ $ deja "jwt refresh token"
 
 | Comando | O que faz |
 | --- | --- |
-| `deja <consulta>` | Busca em todo o histórico. Várias palavras são AND, aspas exigem texto contíguo; sem correspondência exata ele tenta formas da palavra e grafias próximas. |
-| `deja` | Num terminal, a busca em tela cheia descrita acima. `deja brief` imprime no lugar o resumo em texto: as sessões de hoje, o que o deja entregou, o trabalho recente e uma busca para experimentar. |
-| `deja wip` | O que a última sessão neste diretório estava fazendo: a tarefa, o que ficou decidido, os arquivos em mão, o último comando e se ele falhou. Tudo deduzido dos registros, sem depender de alguém ter anotado. |
-| `deja blame <caminho>[:linha]` | Quais sessões discutiram este arquivo, o que foi decidido e por quê. Com número de linha: o commit que a alterou por último e a sessão que escreveu essa linha ou o texto que esse commit substituiu. |
-| `deja files <assunto>` | Na direção contrária: quais arquivos o trabalho sobre um assunto realmente mexeu. |
-| `deja how <ferramenta>` | Como isso é executado de verdade nesta máquina, com argumentos reais, tirados de comandos que os agentes já rodaram. |
-| `deja fix <erro>` | O que foi executado depois do mesmo erro nesta máquina, e depois do quê o erro não voltou. Nunca um merge, um force push nem uma exclusão. |
-| `deja friction` | Erros que aparecem em três ou mais sessões diferentes, dizendo de quais ferramentas vieram. |
-| `deja ctx <consulta>` | Resumo em Markdown do melhor resultado, com o código que ele alterou, pronto para entrar num prompt. |
-| `deja resume <id>` | Reabre a sessão encontrada na ferramenta a que ela pertence. |
-| `deja view` | Exporta toda a memória para um único arquivo HTML local. Sem servidor, nada sai da máquina. |
-| `deja doctor [--deep]` | Autodiagnóstico; com `--deep` verifica o índice contra os arquivos de origem. |
-| `deja mcp` | O servidor MCP por stdio, o mesmo que o `deja install` conecta. |
+| `deja <query>` | Busca AND multipalavra e frases exatas em todos os armazenamentos com fallback morfológico/aproximado (`code` acha `opencode`). Aceita `--sort date`, `--harness`, `--project`, `--since`, `--role`. |
+| `deja` / `deja brief` | Abre o seletor TUI interativo ou imprime resumo compacto em texto. |
+| `deja wip` | Reconstrói tarefa ativa, decisões tomadas, arquivos alterados e último comando da sessão mais recente aqui. |
+| `deja blame <path>[:line]` | Lista sessões que editaram ou citaram um arquivo, ou atribui linhas via Git + edições gravadas (`--attribution`, `--json`, `--git-note`). |
+| `deja origin [rev\|range]` | Mapeia commits ou intervalos às sessões e prompts de origem (`attributed`, `uncertain`, `unknown`). |
+| `deja review [rev\|range]` | Exibe sessões anteriores e notas curadas ligadas aos arquivos alterados no diff ou intervalo. |
+| `deja files <topic>` | Busca reversa: arquivos modificados em sessões sobre um tópico. |
+| `deja how <tool>` | Exibe comandos e flags observados anteriormente neste ambiente. |
+| `deja fix <error>` | Exibe comandos bem-sucedidos registrados após a mesma mensagem de erro (nunca destrutivos). |
+| `deja friction` | Resume erros recorrentes em 3 ou mais sessões por agente. |
 
-A referência completa está na [documentação dos comandos](https://vshulcz.github.io/deja-vu/guide/commands.html).
+<details>
+<summary>Inspeção de sessões, curadoria, sincronização e diagnóstico</summary>
+
+| Comando | O que faz |
+| --- | --- |
+| `deja ctx <query>` | Resumo Markdown com trechos alterados para colar em prompts. |
+| `deja recall <words>` | Mesma página limitada (~4 KB) do modo `recall` no MCP (`DEJA_RECALL_GLOBAL=1` desativa viés pelo projeto atual). |
+| `deja resume <id>` | Reabre a sessão no agente nativo (`--app` abre o app desktop do Codex). |
+| `deja restore <path>` | Recupera texto `old_string` sobrescrito antes de commit sem alterar o arquivo de trabalho automaticamente. |
+| `deja promote <id>` | Promove um aprendizado da transcrição como nota curada (`--state accepted\|rejected\|superseded`, `--repo` grava em `.deja/notes.jsonl`). |
+| `deja share <id>` | Exporta resumo redigido da sessão para compartilhamento. |
+| `deja sync export\|import\|ssh` | Replicação append-only idempotente por marca d'água entre máquinas. |
+| `deja repo candidates\|add` | Seleciona e grava notas validadas em `.deja/memory.jsonl`. |
+| `deja view` / `deja stats` | Gera navegador HTML autônomo (`deja view`), telemetria dos armazenamentos ou cards de atividade (`deja stats --card`, [conversor PNG](https://vshulcz.github.io/deja-vu/card/)). |
+| `deja secrets [--scrub]` | Lista ou limpa padrões de segredos nas transcrições originais. |
+| `deja rules [sync\|candidates]` | Sincroniza regras duráveis de `~/.config/deja/rules.md` ou extrai candidatos de correções. |
+| `deja audit [--json]` | Verifica retenção, sessões apagadas, edições recuperáveis e integração hooks/MCP. |
+| `deja doctor [--deep]` / `deja mcp` | Checa paridade de armazenamento e inicia servidor MCP stdio (`--http` para Streamable HTTP). |
+
+</details>
+
+Referência: [comandos CLI](https://vshulcz.github.io/deja-vu/guide/commands.html) · [esquema JSON](../json-output.md).
 
 ### Ferramentas MCP
 
-O servidor expõe uma única ferramenta, `deja`, e o parâmetro `mode` escolhe a capacidade: `recall`, `context`,
-`blame`, `fix`, `how`, `orient`, `remember`, `handoff`. O `deja install` conecta sozinho, então isso só importa se você configurar
-um agente à mão. Os seis nomes antigos continuam funcionando nos clientes já conectados.
+`deja mcp` registra **uma única ferramenta** `deja`, roteada via `mode` (477 tokens de esquema por turno; os seis nomes antigos continuam compatíveis em `tools/call`). `deja mcp --context-search` expõe uma única ferramenta `context_search` para o Qwen Code External Context MCP Profile v1 ([detalhes](../registry/qwen.md)).
 
-Uma ferramenta em vez de sete é questão de custo, não de estilo. Um servidor MCP conectado manda as definições
-das suas ferramentas em cada requisição, então elas são pagas a cada turno, tenha o agente chamado algo ou não:
-477 tokens aqui, contra 8,283 do maior dos sete servidores medidos. O do próprio deja era 828 até o schema ser
-reduzido a uma ferramenta com modos.
+<details>
+<summary>Esquema da ferramenta e modos</summary>
 
-## Ferramentas suportadas
+| Ferramenta | Argumentos | O que retorna |
+| --- | --- | --- |
+| `deja` | `mode`, `q`, `harness?`, `project?`, `limit?` | Resposta compacta específica do modo. |
 
-Com o recall automático ligado, Claude Code e Codex entregam ao deja o registro atual quando a compactação
-começa, e o deja guarda o que o resumo está a ponto de perder: a tarefa, as conclusões, os arquivos, no que
-cada comando deu, e o que ficou pendente. O hook seguinte da mesma sessão e do mesmo diretório devolve isso de
-uma vez, sem passar de 4 KB, com uma linha sobre se o repositório mudou desde então. O `deja stats` conta as
-chamadas de ferramenta entre a compactação e a primeira edição, que foi com o que isso se mediu.
-Detalhes em [recuperação depois da compactação](../../docs/compaction.md).
+| Modo | `q` | Args opcionais | O que retorna |
+| --- | --- | --- | --- |
+| `recall` | 1–3 termos exatos (caminho, erro, flag, símbolo) | `harness?`, `limit?`, `offset?` | Trechos compactos limitados a ~4 KB. |
+| `context` | 1–3 termos exatos | `harness?` | Resumo Markdown com trechos de código editados. |
+| `blame` | Caminho de arquivo (opcional `:line`) | `harness?`, `project?`, `since?`, `limit?`, `all?` | Sessões e decisões ligadas ao arquivo. |
+| `fix` | Mensagem exata do erro | `limit?` | Comandos que funcionaram após o mesmo erro. |
+| `how` | Comando ou ferramenta (ex.: `go test`) | `project?`, `limit?` | Chamadas e flags observados aqui. |
+| `orient` | Vazio ou tópico do projeto | `project?`, `limit?` | Comandos frequentes e arquivos ativos. |
+| `remember` | Fato ou correção | `project?`, `tags?` | Grava localmente ou em `.deja/memory.jsonl` com tags `repo:` / `repo:rejected` / `repo:gotcha`. |
+| `handoff` | ID da sessão ou nome do cliente | `harness?` | Pacote estruturado para continuar em outro agente. |
 
-Claude Code · Claw Code · Cline · Codex CLI · opencode · aider · Gemini CLI · Cursor · Antigravity ·
-Grok Build · Hermes · Goose · Qwen Code · GigaCode CLI · Kimi Code · pi · omp (Oh My Pi) · OpenClaw ·
-Copilot CLI · VS Code Copilot Chat · Amp · prime-agent (PrimeIntellect) · Roo Code ·
-Continue · Crush · DeepSeek Harness · Cherry Studio · Senpi · gajae-code · Kimchi Coding ·
-Command Code · ZCode · CodeWhale · Reasonix · Kiro · Kilo Code · CodeBuddy Code ·
-CodeArts Desktop ·
-Ante ·
-Doubao ·
-Qoder · TRAE CLI · Muse Code · Junie · JetBrains AI Assistant · Devin CLI · Windsurf / Devin Desktop · MiniMax Code · MiMo Code · Omnigent · Orca · TeleAgent · Zed.
+</details>
 
-O que cada um suporta — recall por MCP, recall automático, skills, comandos, resume, handoff — está na
-[matriz de recursos do README em inglês](../../README.md#supported-harnesses). Locais de armazenamento customizados
-se indicam com variáveis `DEJA_*_ROOT`, e as variáveis de migração de cada ferramenta também são respeitadas.
+<a id="supported-harnesses"></a>
 
-### Agentes com pacote próprio
+## Agentes suportados
 
-O `deja install --auto` conecta estes como qualquer outro, e esse é sempre o caminho mais curto. Além disso
-cada um tem um pacote no próprio ecossistema, para quem instala extensões por lá:
+Todos os 53 agentes de programação suportados compartilham o mesmo índice, CLI e servidor MCP (`DEJA_*_ROOT` e variáveis nativas são respeitadas; [registro de formatos de sessão](https://vshulcz.github.io/deja-vu/registry/README.html)). O TRAE IDE criptografa o banco de chat, então `deja install trae-ide` configura MCP e skills (e hooks via `trae-ide-auto` quando ativado na IDE) sem ler transcrições.
 
-| Agente | Pacote | Instalação |
+<!-- matrix:start -->
+Claude Code &middot; Codex CLI &middot; Cursor &middot; opencode &middot; Gemini CLI &middot; Antigravity &middot; OpenClaw &middot; Hermes &middot; Zed &middot; aider &middot; Amp &middot; Ante &middot; Cherry Studio &middot; Claw Code &middot; Cline &middot; CodeArts Desktop &middot; CodeBuddy Code &middot; CodeWhale &middot; Command Code &middot; Continue &middot; Copilot CLI &middot; VS Code Copilot Chat &middot; Crush &middot; DeepSeek Harness &middot; Devin CLI &middot; Doubao &middot; gajae-code &middot; Goose &middot; Grok Build &middot; JetBrains AI Assistant &middot; Junie &middot; Kilo Code &middot; Kimchi Coding &middot; Kimi Code &middot; Kiro &middot; MiniMax Code &middot; MiMo-Code &middot; Muse Code &middot; TeleAgent &middot; Omnigent &middot; omp (Oh My Pi) &middot; Orca &middot; pi &middot; prime-agent (PrimeIntellect) &middot; Qoder &middot; Qwen Code &middot; GigaCode CLI &middot; Reasonix &middot; Roo Code &middot; Senpi &middot; TRAE CLI &middot; Windsurf / Devin Desktop &middot; ZCode.
+
+<details>
+<summary>O que cada agente suporta</summary>
+
+| Agente | MCP recall | Auto-recall | Skill | Comando | Retomar | Handoff | Requisitos |
+| --- | :-: | :-: | :-: | :-: | :-: | :-: | --- |
+| aider | ⚠ | ✅ | ✕ | ⚠ | ✕ | ✅ | deja aider |
+| Amp | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | threads from 0.0.1774963753 on live on ampcode.com; deja reads those its plugin has written out, and older local ones |
+| Ante | ✅ | ✕ | ✅ | ✅ | ✅ | ✅ | — |
+| Antigravity | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — |
+| Cherry Studio | ✅ | ✅ | ✅ | ✕ | ✕ | colar | import the server once in Settings -> MCP; enable the skill for the agent |
+| Claude Code | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — |
+| Claw Code | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | none |
+| Cline | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — |
+| CodeArts Desktop | ⚠ | ⚠ | ⚠ | ⚠ | ✕ | colar | — |
+| CodeBuddy Code | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | none |
+| CodeWhale | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | none |
+| Codex CLI | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — |
+| Command Code | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | none |
+| Continue | ✅ | ⚠ | ✅ | ✅ | ✅ | ✅ | — |
+| Copilot CLI | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — |
+| VS Code Copilot Chat | ✅ | ✅ | ✅ | ✅ | ✕ | ✅ | — |
+| Crush | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | sqlite3 |
+| Cursor | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | sqlite3 (IDE chats, CLI tool output) |
+| DeepSeek Harness | ✅ | ✅ | ✅ | ✅ | ✕ | ✅ | zstd |
+| Devin CLI | ✅ | ✅ | ✅ | ✕ | ✅ | ✅ | sqlite3 |
+| Doubao | ⚠ | ⚠ | ⚠ | ⚠ | ✕ | colar | — |
+| Gemini CLI | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — |
+| gajae-code | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | none |
+| Goose | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | deja goose |
+| Grok Build | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | sqlite3 (grok-dev store) |
+| Hermes | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | sqlite3 |
+| JetBrains AI Assistant | ✅ | ⚠ | ⚠ | ⚠ | ✕ | colar | none |
+| Junie | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | none |
+| Kilo Code | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | sqlite3 for the CLI store |
+| Kimchi Coding | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | none |
+| Kimi Code | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — |
+| Kiro | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | sqlite3 for the CLI database |
+| MiniMax Code | ✅ | ✅ | ✅ | ✕ | ✅ | ✅ | the MiniMax Code CLI (`mcode`) for `deja resume` and `deja handoff --to mcode --exec`; `sqlite3` for the session's workspace |
+| MiMo-Code | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | sqlite3 |
+| Muse Code | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | none |
+| TeleAgent | ⚠ | ⚠ | ⚠ | ⚠ | ✕ | colar | sqlite3 |
+| Omnigent | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | sqlite3 |
+| omp (Oh My Pi) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — |
+| OpenClaw | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | sqlite3 (2026.8+ store); zstd for .zst archives and compressed events (2026.9.9+) |
+| opencode | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | sqlite3 |
+| Orca | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | sqlite3 |
+| pi | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — |
+| prime-agent (PrimeIntellect) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — |
+| Qoder | ? | ? | ? | ? | ? | colar | none |
+| Qwen Code | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — |
+| GigaCode CLI | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — |
+| Reasonix | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | zstd for 1.x sessions |
+| Roo Code | ✅ | ✕ | ✅ | ✅ | ✅ | colar | roo CLI (editor tasks reopen in the editor) |
+| Senpi | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | none |
+| TRAE CLI | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | none |
+| Windsurf / Devin Desktop | ✅ | ⚠ | ✅ | ✅ | ✕ | colar | none |
+| ZCode | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | sqlite3 for the CLI database |
+| Zed | ✅ | ✕ | ✅ | ✅ | ✕ | colar | sqlite3 + zstd |
+
+✅ funciona &middot; — possível, pendente &middot; ✕ sem suporte no agente &middot; ⚠ aguardando o agente &middot; ? não investigado
+
+</details>
+<!-- matrix:end -->
+
+<details>
+<summary><h3>Agentes com pacote próprio</h3></summary>
+
+`deja install --auto` configura todas as integrações. Para instalação pelo gerenciador nativo de cada ecossistema, existem pacotes dedicados que coexistem sem duplicidade:
+
+<!-- packages:start -->
+| Agente / Cliente | Pacote | Instalação |
 | --- | --- | --- |
 | opencode | npm `opencode-deja` | `opencode plugin add opencode-deja` |
 | DeepSeek Harness | npm `dsh-deja` | `dsh plugin --profile web add dsh-deja` |
 | Zed | `deja-context-server` | Zed → Extensions → deja |
 | Kimi Code | plugin `deja` | `/plugins install https://github.com/vshulcz/deja-vu` |
-| Gemini CLI | extensão `@vshulcz/deja`, na [Gemini CLI Extensions Gallery](https://geminicli.com/extensions/) | `gemini extensions install https://github.com/vshulcz/deja-vu` |
+| Gemini CLI | extension `@vshulcz/deja` | `gemini extensions install https://github.com/vshulcz/deja-vu` |
 | Antigravity | plugin `deja-vu` ([`antigravity-plugin/`](../../antigravity-plugin/)) | `agy plugin install deja-vu` |
-| Codex CLI | plugin `deja-vu` | `codex plugin marketplace add https://github.com/vshulcz/deja-vu`, depois `codex plugin add deja-vu@deja-vu` |
-| Grok Build | plugin `deja` | `grok plugin marketplace add vshulcz/deja-vu`, depois `grok plugin install deja` |
-| OpenClaw | ClawHub e npm `@vshulcz/openclaw-deja` | `openclaw plugins install clawhub:@vshulcz/openclaw-deja` |
-| pi (e omp) | npm `@vshulcz/pi-deja` | `pi install npm:@vshulcz/pi-deja` |
-| Hermes | provedor de memória `deja-memory`, no catálogo de plugins do Hermes | `hermes plugins install deja-memory`, ou do GitHub: `hermes plugins install vshulcz/deja-vu/extensions/hermes` |
+| Codex CLI | plugin `deja-vu` | `codex plugin marketplace add https://github.com/vshulcz/deja-vu` then `codex plugin add deja-vu@deja-vu` |
+| Grok Build | plugin `deja` | `grok plugin marketplace add vshulcz/deja-vu` then `grok plugin install deja` |
+| OpenClaw | ClawHub &amp; npm `@vshulcz/openclaw-deja` | `openclaw plugins install clawhub:@vshulcz/openclaw-deja` |
+| pi (and omp) | npm `@vshulcz/pi-deja` | `pi install npm:@vshulcz/pi-deja` |
+| Hermes | memory provider `deja-memory` | `hermes plugins install vshulcz/deja-vu/extensions/hermes` |
 | Magpie | npm `@vshulcz/magpie-deja` | `magpie plugin add @vshulcz/magpie-deja` |
-| Orca | plugin v2 `trusted-worker` `deja` | `Orca → Plugins → extensions/orca` (e `deja install orca` para MCP e hooks nativos) |
-| CodeWhale | pacote compatível com Claude `deja-vu` | `/plugin install extensions/codewhale` (e `deja install codewhale` para hooks nativos) |
-| VS Code / Cursor / Windsurf | extensão de barra de status `vshulcz.deja-status` | `code --install-extension vshulcz.deja-status` |
-| JetBrains IDEs | [JetBrains Marketplace](https://plugins.jetbrains.com/plugin/35998-deja-vu-cross-agent-ai-session-memory) (`com.github.vshulcz.deja-vu`) ([`extensions/jetbrains/`](../../extensions/jetbrains/docs/pt.md)) | `idea installPlugins com.github.vshulcz.deja-vu` |
-| Neovim | plugin `lazy.nvim` e CodeCompanion ([`extensions/nvim/`](../../extensions/nvim/docs/pt.md)) | `{ "vshulcz/deja-vu", opts = {} }` |
-| tmux | popup [TPM](https://github.com/tmux-plugins/tpm) (`prefix + D`) e `#{deja_status}` (`deja.tmux`) | `set -g @plugin 'vshulcz/deja-vu'` |
+| Orca | v2 `trusted-worker` plugin `deja` | `Orca → Plugins → extensions/orca` |
+| CodeWhale | bundle `deja-vu` | `/plugin install extensions/codewhale` |
+| VS Code / Cursor / Windsurf | status extension `vshulcz.deja-status` | `code --install-extension vshulcz.deja-status` |
+| JetBrains IDEs | [JetBrains Marketplace](https://plugins.jetbrains.com/plugin/35998-deja-vu-cross-agent-ai-session-memory) | `idea installPlugins com.github.vshulcz.deja-vu` |
+| Neovim | `lazy.nvim` &amp; CodeCompanion ([`extensions/nvim/`](../../extensions/nvim/)) | `{ "vshulcz/deja-vu", opts = {} }` |
+| tmux | TPM popup &amp; status (`deja.tmux`) | `set -g @plugin 'vshulcz/deja-vu'` |
 | Raycast | [Raycast Store](https://www.raycast.com/vshulcz/deja-vu) | `open raycast://extensions/vshulcz/deja-vu` |
-| CC Switch | importação em 1 clique de MCP e repositório de Skills (`ccswitch://`) | [Adicionar MCP ao CC Switch](ccswitch://v1/import?resource=mcp&apps=claude,codex,gemini,opencode&config=eyJtY3BTZXJ2ZXJzIjp7ImRlamEiOnsiY29tbWFuZCI6Im5weCIsImFyZ3MiOlsiLXkiLCJAdnNodWxjei9kZWphLXZ1Iiwic2VydmUiXX19fQ==) · [Guia de troca de agente](https://vshulcz.github.io/deja-vu/guide/switch-agents-without-losing-context.html) |
+| Spec Kit | Spec Kit extension | `specify extension add deja-vu --from https://github.com/vshulcz/deja-vu/releases/latest/download/deja-spec-kit.zip` |
+| CC Switch | 1-click import (`ccswitch://`) | [Add MCP to CC Switch](ccswitch://v1/import?resource=mcp&apps=claude,codex,gemini,opencode&config=eyJtY3BTZXJ2ZXJzIjp7ImRlamEiOnsiY29tbWFuZCI6Im5weCIsImFyZ3MiOlsiLXkiLCJAdnNodWxjei9kZWphLXZ1Iiwic2VydmUiXX19fQ==) |
+<!-- packages:end -->
 
-Qualquer um dos dois caminhos basta e os dois juntos não quebram nada: cada pacote lê primeiro o que o
-`deja install` deixou escrito. opencode, dsh e OpenClaw só completam o que falta; Kimi, Grok, Codex e pi saem
-de cena se o instalador já conectou; no Zed os dois lados usam o mesmo id de servidor. Então a ordem de
-instalação não importa.
+Skills independentes (`npx skills add https://github.com/vshulcz/deja-vu --skill deja-search`, `openclaw skills install @vshulcz/deja-search`, `hermes skills install vshulcz/deja-vu/skills/deja-search`) chamam o binário `deja` já instalado.
 
-Todos usam o deja que você já instalou; a cópia dentro do pacote é só o plano B.
+</details>
 
-Em um projeto [Spec Kit](https://github.com/github/spec-kit), uma extensão adiciona
-`/speckit.deja-vu.recall`, que pesquisa em sessões passadas o contexto da funcionalidade antes
-da implementação:
+## Busca semântica (opcional)
+
+Aponte `DEJA_EMBED_URL` no `deja embed` para Ollama local, LM Studio ou um endpoint compatível com OpenAI para habilitar reranqueamento vetorial híbrido sobre BM25. Sem endpoint configurado ou acessível, a busca lexical e o recall MCP continuam funcionando normalmente.
+
+<details>
+<summary>Variáveis de endpoint, prefixos e armazenamento lateral</summary>
 
 ```sh
-specify extension add deja-vu --from https://github.com/vshulcz/deja-vu/releases/latest/download/deja-spec-kit.zip
+export DEJA_EMBED_URL='https://api.openai.com/v1/embeddings'
+export DEJA_EMBED_MODEL='text-embedding-3-small'
+export OPENAI_API_KEY='sk-...'
+deja embed
 ```
 
-## Recall semântico, opcional
+Quando `DEJA_EMBED_URL` não está definida, `deja embed` testa `localhost:11434` e `localhost:1234`, exceto se `DEJA_EMBED_OFF=1` ou `DEJA_EMBED_URL=off`. Use `DEJA_EMBED_KEY` para endpoints próprios (`OPENAI_API_KEY` só é enviada para `https://api.openai.com`). Modelos com prefixo de instrução aceitam `DEJA_EMBED_QUERY_PREFIX` e `DEJA_EMBED_PASSAGE_PREFIX`.
 
-Aponte o `deja embed` para um Ollama local, LM Studio ou qualquer endpoint compatível com OpenAI via
-`DEJA_EMBED_URL` e perguntar com outras palavras também acerta. Sem runtime disponível, a busca léxica e o
-recall por MCP funcionam como sempre.
+Os vetores ficam em `.vectors.bin` ao lado de `index.db`. Embeddings float32 de 1,024 dimensões usam ~4 MB por 1k mensagens. Apenas texto redigido e truncado em ~2k caracteres é enviado.
 
-## Evidência
+</details>
 
-<p>
-<b>58% menos tokens</b> numa tarefa que esta máquina já havia resolvido &middot; <b>88.9% hit@1</b> no LongMemEval-S (conjunto limpo de 470 perguntas) &middot; <b>71.9%</b> no LoCoMo &middot; consultas em <b>milissegundos</b> sobre gigabytes de histórico<br>
-<sub>Onze execuções por braço: 53,558 tokens contra 126,222 sem nada conectado, e 52,815 contra 103,443 numa versão posterior, de novo onze execuções &middot;
-<a href="https://vshulcz.github.io/deja-vu/guide/day-zero.html">quanto custa terminar uma tarefa</a> &middot;
-os dois harnesses de recuperação estão neste repositório e rodam sobre datasets públicos em minutos &middot;
-<a href="https://vshulcz.github.io/deja-vu/guide/benchmarks.html">confira os números você mesmo</a></sub>
-</p>
+## Benchmarks
+
+88.9% hit@1 (470 questões limpas no LongMemEval-S), `88.2% hit@1` e `97.2% R@5` (500 questões completas), `71.9% hit@1` no LoCoMo, `58%` menos tokens em tarefas repetidas no repositório e consultas em processo de `0.7–0.8 ms` (`deja bench recall`). Scripts reproduzíveis estão incluídos no repositório ([guia de benchmarks](https://vshulcz.github.io/deja-vu/guide/benchmarks.html)).
 
 ```sh
-deja bench recall     # piso de regressão do ranking: 100 consultas, metade em russo, CI falha se o recall cair
-deja bench context    # 30 cadeias de tarefas com semente mais cinco controles negativos
-deja bench block      # se a resposta continua no trecho de texto entregue
-deja bench prompt     # quando o hook por prompt fala e quando fala errado
-deja bench ingest     # custo de uma atualização do índice: sem mudança, um turno acrescentado, um arquivo novo, reescrita completa
-deja bench read       # quanto custa ler um armazenamento em banco de dados e o que um único valor longo faz com ele
+deja bench recall     # regressão bilíngue de ranqueamento (100 consultas)
+deja bench context    # 30 cadeias fixas de tarefas + controles negativos
+deja bench block      # sobrevivência à compactação e início de sessão
+deja bench prompt     # precisão e falsos positivos por turno
+deja bench ingest     # custo de append, reescrita e renomeação
+deja bench read       # benchmark de escala dos leitores SQLite
 ```
 
-O experimento de contexto compara o recall do deja com o histórico completo, um grep ingênuo e a partida a
-frio. Com a semente padrão:
+<details>
+<summary>Números medidos e comparação de arquitetura</summary>
 
-| Abordagem | Tokens (mediana) | Cobertura (mediana) | Tokens do controle negativo |
-| --- | ---: | ---: | ---: |
-| deja-recall | 1,096 | 1.00 | 0 |
-| full-history | 80,547 | 1.00 | 78,145 |
-| naive-grep | 273,238 | 1.00 | 0 |
-| cold | 0 | 0.00 | 0 |
+- **LongMemEval-S / LoCoMo:** artefatos JSON versionados em [`docs/benchmarks/`](../benchmarks/) mostram `88.9% hit@1` (470 questões), `88.2% hit@1` / `97.2% R@5` (500 questões) e `71.9% hit@1` no LoCoMo.
+- **Custo em tokens (`Bench` A/B):** 53,558 vs 126,222 tokens sem memória; 52,815 vs 103,443 em série alternada de 11 execuções (**`58%` menos tokens**).
+- **Latência medida em armazenamentos reais (2,419–2,754 sessões, 179k–358k mensagens, 1.9–5.7 GB):** 0.7–0.8 ms mediana em processo (~15 ms no LongMemEval-S), `~0.2–0.25 s` CLI ponta a ponta com checagem de atualizações, `~50 ms` sem alterações novas, ~`4%` do tamanho original (232 MB em 5.7 GB; 185 MB compactado para 19k sessões).
 
-A mesma cobertura de fatos que dar grep nos logs crus com cerca de 250 vezes menos tokens; umas 70 vezes menos
-que as sessões encontradas reproduzindo tudo; e nada injetado nas cadeias sem histórico relevante. O gerador do
-corpus e a rotulagem de relevância são código Go comum e auditável. Antes de acreditar em qualquer número, veja
-como ele define «relevante» — inclusive os nossos.
+| Modelo | Histórico anterior à instalação | Etapa de captura | Dependência em execução | Recuperação de arquivos |
+| --- | --- | --- | --- | --- |
+| **deja-vu** (índice de transcrições) | Armazenamentos completos de 53 agentes | Nenhuma | Binário Go único | `deja restore <path>` |
+| Servidores MCP de registro futuro | Começam vazios | Gravações explícitas / hooks observadores | Worker em segundo plano / chamadas LLM | Não |
+| Grep bruto nas transcrições | Logs completos | Nenhuma | Busca manual, alto ruído | Não |
 
-Medido sobre um store real: 2,419 sessões, 179k mensagens, 1.9 GB de registros.
+Detalhes metodológicos em [metodologia de comparação](https://vshulcz.github.io/deja-vu/guide/compare.html).
 
-| Métrica | Resultado |
-| --- | --- |
-| Consulta dentro do processo | mediana **0.7–0.8 ms**, cerca de 15 ms nos palheiros do LongMemEval-S |
-| `deja <consulta>` ponta a ponta | mediana de uns 0.2 s nesse store: partida do processo, checagem de frescor de todos os stores, ranking, impressão |
-| Só a checagem de frescor | cerca de 50 ms quando nada mudou |
-| Tamanho do índice | 200 MB, uns 10% do corpus |
+</details>
 
-O índice é incremental. Quando um arquivo de sessão cresce, só aquele arquivo é lido de novo.
-
-## Como funciona
-
-Um índice invertido local em `~/.cache/deja`: faz o parse de stores JSONL e SQLite, limpa credenciais, escreve
-`records.bin` e buckets de palavras, e guarda o estado de cada arquivo em `manifest.gob`, de modo que uma
-segunda execução ingere só o que mudou. O servidor MCP, as estatísticas, o share e o sync leem esse mesmo
-índice. Detalhes em [docs/ARCHITECTURE.md](../../docs/ARCHITECTURE.md).
-
-## Perguntas frequentes
+## Configuração e perguntas frequentes
 
 <details>
-<summary><b>Qual a diferença em relação a outras ferramentas de memória?</b></summary>
+<summary><b>Arquivos de configuração em ~/.config/deja</b></summary>
 
-| | deja | Plataformas de memória | Busca de sessões |
-| --- | :-: | :-: | :-: |
-| Conhece o trabalho anterior à instalação | sim | não | sim |
-| Precisa de uma etapa de captura | não, a transcrição é a memória | o agente ou seu código escrevem fatos | não |
-| Precisa de chave de LLM ou de embeddings | não | sim | opcional |
-| Faz recall sem ser perguntado | no início da sessão e antes de executar ferramentas | não | não |
-
-A [comparação completa](https://vshulcz.github.io/deja-vu/guide/compare.html) cobre quinze delas.
+- `policy.json` (`DEJA_POLICY_FILE`): políticas de ativação por origem (`local`/`imported`/`repo` para `search`/`mcp`/`auto`), globs `ignore`, `auto_index`, `search_only`.
+- `exclude`: linhas com nomes de projeto, padrões de caminho ou `harness:<name>` (`DEJA_EXCLUDE_PROJECTS`, `DEJA_EXCLUDE_HARNESSES`).
+- `projects`: mapeamentos `<path> = <name>` reunindo várias worktrees sob o mesmo projeto.
+- `rules.md`: regras permanentes sincronizadas com arquivos de instrução via `deja rules sync`.
+- Escopo de hooks: `DEJA_RECALL=safe` (padrão, teto 2 KB / 3 sessões), `aggressive` (4 KB / 6 sessões) ou `off`.
 
 </details>
 
 <details>
-<summary><b>Vai deixar meu agente mais lento?</b></summary>
+<summary><b>Projetos com múltiplos checkouts e remoção completa</b></summary>
 
-Um recall é uma consulta léxica a um índice local: mediana de 0.7–0.8 ms
-e nada esperando um modelo. O hook acrescenta a partida do processo e a checagem de frescor dos stores —
-num índice de 19k sessões, o hook de cada prompt leva 107 ms de mediana.
-
-</details>
-
-<details>
-<summary><b>Onde fica o histórico de sessões do Claude Code e dá para pesquisar?</b></summary>
-
-Em `~/.claude/projects`, um arquivo
-JSONL por sessão; Codex em `~/.codex/sessions`, Cursor no SQLite `state.vscdb`. O deja lê tudo onde
-está: `deja` sozinho abre uma tela para buscar e ler, o `deja search` faz o mesmo a partir de um script, o `deja last` lista as sessões recentes de todos os agentes, e o `deja view` abre o histórico inteiro como
-uma página local. Os caminhos por agente estão em
-[onde as sessões ficam guardadas](https://vshulcz.github.io/deja-vu/guide/where-sessions-are-stored.html).
-
-</details>
-
-<details>
-<summary><b>Meu histórico do Claude Code desapareceu, eu perdi?</b></summary>
-
-O Claude Code apaga registros com mais de 30 dias
-(`cleanupPeriodDays` em `~/.claude/settings.json`), e o `claude --resume` lista só o que sobrou. As sessões que
-o deja indexou antes da limpeza continuam pesquisáveis depois de o arquivo sumir. Detalhes em
-[arquivos de sessão em disco](https://vshulcz.github.io/deja-vu/guide/session-files-on-disk.html).
-
-</details>
-
-<details>
-<summary><b>Como apagar tudo?</b></summary>
+Agrupe checkouts em `~/.config/deja/projects` (`~/work/repo = work`) e execute `deja index --rebuild`. Para remover todo estado e hooks instalados:
 
 ```sh
 deja uninstall --all
 rm -rf ~/.cache/deja ~/.local/share/deja ~/.config/deja
 ```
 
-O índice fica em `~/.cache/deja`, suas notas de `remember` e `promote` em
-`~/.local/share/deja`, e as regras, a lista de exclusão e o lançador dos hooks em
-`~/.config/deja` (ou sob `XDG_DATA_HOME` e `XDG_CONFIG_HOME` quando definidos; no
-Windows as notas ficam em `%AppData%\deja`).
-
 </details>
 
-## Guias
+## Documentação
 
-Escritos por situação, não por recurso:
+- [Primeiros passos](https://vshulcz.github.io/deja-vu/guide/getting-started.html) · [Arquitetura](../ARCHITECTURE.md) · [Referência de CLI e configuração](https://vshulcz.github.io/deja-vu/guide/commands.html)
+- [Recuperação de compactação](../compaction.md) · [Modelo de segurança](../SECURITY-MODEL.md) · [Registro de formatos de sessão](https://vshulcz.github.io/deja-vu/registry/README.html)
+- [Onde as sessões são salvas](https://vshulcz.github.io/deja-vu/guide/where-sessions-are-stored.html) · [Benchmarks](https://vshulcz.github.io/deja-vu/guide/benchmarks.html)
 
-- [Um agente de código lembra das conversas anteriores?](https://vshulcz.github.io/deja-vu/guide/does-my-agent-remember.html) — o que cada agente deixa entre sessões e o que perde
-- [Arquivos de sessão em disco](https://vshulcz.github.io/deja-vu/guide/session-files-on-disk.html) — quanto cresce o `~/.claude/projects` e o que custa apagar
-- [O agente perdeu o contexto](https://vshulcz.github.io/deja-vu/guide/lost-context.html) — depois de um crash, depois de um clear, ou quando a sessão volta vazia
-- [A janela de contexto está cheia](https://vshulcz.github.io/deja-vu/guide/context-window-full.html) — o que a compactação realmente preserva, com medições, e o que fazer no lugar
-- [Continuar a sessão de ontem](https://vshulcz.github.io/deja-vu/guide/resume-a-session.html) — achar entre todos os agentes e abrir naquele a que ela pertence
-- [O agente repetiu um erro que você já corrigiu](https://vshulcz.github.io/deja-vu/guide/repeated-mistakes.html)
-- [Achar a sessão em que isso foi resolvido](https://vshulcz.github.io/deja-vu/guide/find-a-session.html)
-- [Por que agentes esquecem entre sessões](https://vshulcz.github.io/deja-vu/guide/forgetting.html) · [onde cada agente guarda o histórico](https://vshulcz.github.io/deja-vu/guide/where-sessions-are-stored.html)
-- [O que a compactação perde](https://vshulcz.github.io/deja-vu/guide/after-compaction.html) · [trocar de agente](https://vshulcz.github.io/deja-vu/guide/switching-agents.html) · [auditar o que os agentes fizeram](https://vshulcz.github.io/deja-vu/guide/auditing-agents.html) · [exportar uma conversa](https://vshulcz.github.io/deja-vu/guide/export-conversations.html) · [entre máquinas](https://vshulcz.github.io/deja-vu/guide/sync-across-machines.html) · [quantos tokens a memória custa](https://vshulcz.github.io/deja-vu/guide/token-cost.html)
+## Contribuição e suporte
 
-## Desenvolvimento
+Rode `make build test lint` antes de enviar um PR; veja [CONTRIBUTING.md](../../CONTRIBUTING.md) e [ROADMAP.md](../../ROADMAP.md). Novos parsers começam em [`docs/ARCHITECTURE.md#source-parsers`](../ARCHITECTURE.md#source-parsers).
 
-`make build test lint`, e depois [CONTRIBUTING.md](../../CONTRIBUTING.md).
-Um agente novo começa pelo [registro de parsers](../../docs/ARCHITECTURE.md#source-parsers).
-Prioridades e o que não vamos fazer estão no [ROADMAP.md](../../ROADMAP.md).
-
-## Suporte
-
-Bugs e dúvidas vão para [issues](https://github.com/vshulcz/deja-vu/issues).
-Qualquer falha que você considere explorável deve seguir pelo link privado de aviso em
-[SECURITY.md](../../SECURITY.md). O que o deja lê, o que nunca envia para lugar algum
-e como excluir um projeto ou esquecer uma sessão está em
-[Privacidade](#privacidade).
-
-## Licença
+Abra bugs em [GitHub Issues](https://github.com/vshulcz/deja-vu/issues) e relate falhas de segurança via [SECURITY.md](../../SECURITY.md).
 
 MIT © [Vladislav Shulcz](https://github.com/vshulcz)
+
+<!-- source-sha256: 3a6a861bac5b37ae -->

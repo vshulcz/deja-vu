@@ -1,6 +1,8 @@
 # deja-memory for Hermes
 
-[English](../README.md) | [简体中文](zh.md) | [繁體中文](zh-TW.md) | [日本語](ja.md) | 한국어 | [Español](es.md) | [Português](pt.md) | [Français](fr.md) | [Deutsch](de.md) | [Русский](ru.md) | [Türkçe](tr.md) | [हिन्दी](hi.md)
+<!-- ext-lang-switcher:start -->
+[English](../README.md) | [简体中文](zh.md) | [日本語](ja.md) | 한국어 | [Русский](ru.md)
+<!-- ext-lang-switcher:end -->
 
 [![#1 Go Repository Of The Day](https://trendshift.io/api/badge/trendshift/repositories/83640/daily?language=Go)](https://trendshift.io/repositories/83640)
 
@@ -53,3 +55,5 @@ git을 통해 `.deja/memory.jsonl`에 검증된 프로젝트 결정 사항과 �
 `deja install hermes-auto`는 이 프로바이더를 `~/.hermes/plugins/deja-memory`에 기록하면서 MCP 서버와 `pre_llm_call` 훅 플러그인도 같이 씁니다. 여기 있는 파일은 동일한 소스(`cmd/deja/install_hermes_memory.go`)에서 생성되며, 유일한 차이는 경로를 고정하지 않고 PATH에서 `deja`를 찾는다는 점입니다. 둘이 어긋나면 `TestHermesExtensionIsTheProviderInstallWrites`가 실패합니다.
 
 [deja-vu](https://github.com/vshulcz/deja-vu)의 일부입니다. MIT.
+
+<!-- source-sha256: 4b17b38fdad92fef -->
