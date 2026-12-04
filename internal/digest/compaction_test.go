@@ -1820,3 +1820,104 @@ func TestCompactionContextNormalizesWorktreeModifiedPaths(t *testing.T) {
 		t.Fatalf("normalizeModifiedFilePath(Windows worktree) = %q, want pkg/d.go", win)
 	}
 }
+
+func TestStandingRefusalReasonAndProposalEntityPredicates(t *testing.T) {
+	reasonCases := []struct {
+		tail string
+		want bool
+	}{
+		{"", false},
+		{"...!", false},
+		{"not now please", false},
+		{"skip thanks", false},
+		{"пока не надо пожалуйста", false},
+		{"давай позже спасибо", false},
+		{"不要这样", false},
+		{"因为会破坏本地缓存", true},
+		{"ok 123", false},
+		{"breaks local migrations", true},
+		{"потому что ломает тесты 123", true},
+	}
+	for _, tc := range reasonCases {
+		if got := hasSubstantiveRefusalReason(tc.tail); got != tc.want {
+			t.Errorf("hasSubstantiveRefusalReason(%q) = %v, want %v", tc.tail, got, tc.want)
+		}
+	}
+
+	bareBodyCases := []struct {
+		body string
+		want bool
+	}{
+		{"", true},
+		{"   ", true},
+		{"2. нет", true},
+		{"2. нет, давай потом", true},
+		{"2. no, breaks local postgres volume", false},
+		{"No, not right now please", true},
+		{"Нет, удалит локальную базу", false},
+		{"breaks offline builds", false},
+		{"2. skip", true},
+		{"2) 123", false},
+		{"12", true},
+		{"ok", false},
+	}
+	for _, tc := range bareBodyCases {
+		if got := IsBareRefusalBody(tc.body); got != tc.want {
+			t.Errorf("IsBareRefusalBody(%q) = %v, want %v", tc.body, got, tc.want)
+		}
+	}
+
+	entityCases := []struct {
+		tok  string
+		want bool
+	}{
+		// Invalid outer/shape checks
+		{"x", false},
+		{"-a", false},
+		{"-foo bar", false},
+		{"---", false},
+		{"--1", false},
+		{"--dry-run", true},
+		// CLI commands
+		{"git rebase --onto", true},
+		{"customctl --dry-run", true},
+		{"customctl pkg/app/main.go", true},
+		{"mytool --verbose", true},
+		{"Git status", false},
+		{"a b", false},
+		{"my!tool --flag", false},
+		{"write better docs", false},
+		{"tool foo!", false},
+		{"tool проверка", false},
+		// Filenames
+		{"config.yaml", true},
+		{"sub/app_01.json", true},
+		{"file.MARKDOWNX", false},
+		{"file.Bar", false},
+		{"file.a_b", false},
+		{".config.json", false},
+		{"foo@bar.json", false},
+		// Paths
+		{"./main", false},
+		{"cmd//main", false},
+		{"cmd/./main", false},
+		{"cmd/тест/main", false},
+		{"cmd/a$b/c", false},
+		{"foo/bar_2", true},
+		{"pkg/store/db", true},
+		// Code symbols
+		{"standingRuleTopicOverlap", true},
+		{"snake_case_id", true},
+		{"worker2", true},
+		{"_leading", false},
+		{"trailing:", false},
+		{"a1_", false},
+		{"foo$bar", false},
+		{"Memory", false},
+	}
+	for _, tc := range entityCases {
+		if got := isValidProposalEntity(tc.tok); got != tc.want {
+			t.Errorf("isValidProposalEntity(%q) = %v, want %v", tc.tok, got, tc.want)
+		}
+	}
+}

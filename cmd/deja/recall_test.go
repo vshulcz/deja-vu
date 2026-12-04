@@ -1589,6 +1589,17 @@ func TestWriteFormsLineFiltersNoisyStemmerCascadesAndCaps(t *testing.T) {
 	if parts := strings.Split(rest, "/"); len(parts) > 3 {
 		t.Fatalf("retry variants exceeded cap 3 (%d): %q", len(parts), rest)
 	}
+
+	// Empty variants return nil summary; hyphen/slash or excessive length differences fail isCleanStemVariant.
+	if got := recallFormsSummary(nil, true, false); got != nil {
+		t.Fatalf("recallFormsSummary(nil) = %v, want nil", got)
+	}
+	if isCleanStemVariant("edit", "edit-mode") {
+		t.Fatal("expected hyphenated stem variant to be rejected")
+	}
+	if isCleanStemVariant("edit", "editorialize") {
+		t.Fatal("expected over-long stem variant to be rejected")
+	}
 }
 
 func TestNothingPageDropsSnippetlessFillerRows(t *testing.T) {
@@ -1603,6 +1614,19 @@ func TestNothingPageDropsSnippetlessFillerRows(t *testing.T) {
 	}
 	if regexp.MustCompile(`(?m)^2\. \[`).MatchString(text) {
 		t.Fatalf("expected snippetless filler row 2 to be dropped, got:\n%s", text)
+	}
+
+	if filterNothingLeads(nil, []string{"alpha"}, "") != nil {
+		t.Fatal("filterNothingLeads(nil) != nil")
+	}
+	hits := []search.Hit{
+		{Session: model.Session{ID: "h1", Messages: []model.Message{{Role: "user", Text: "rule only"}}}, Snippets: []string{search.UserRuleLabel + "rule"}},
+		{Session: model.Session{ID: "h2", Messages: []model.Message{{Role: "user", Text: "second session"}}}, Snippets: []string{"lead excerpt"}},
+		{Session: model.Session{ID: "h3", Messages: []model.Message{{Role: "user", Text: "unrelated"}}}, Snippets: []string{"third"}},
+	}
+	filtered := filterNothingLeads(hits, []string{"alpha", "beta"}, hitKey(hits[2]))
+	if len(filtered) != 2 || filtered[0].Session.ID != "h2" || filtered[1].Session.ID != "h3" {
+		t.Fatalf("filterNothingLeads kept unexpected hits: %+v", filtered)
 	}
 }
 
