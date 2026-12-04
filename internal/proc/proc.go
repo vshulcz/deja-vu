@@ -1,6 +1,7 @@
 // Package proc centralizes subprocess construction and execution across
-// deja-vu so console-window suppression (Windows) and detached spawning
-// (session setup / process reaping) live behind one seam.
+// deja-vu so console-window suppression (Windows), detached spawning
+// (session setup / process reaping), and in-place interactive handoffs (Unix)
+// live behind one seam.
 package proc
 
 import (

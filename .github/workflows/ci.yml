@@ -546,7 +546,7 @@ jobs:
             [internal/evidence]=85 [internal/gitread]=100 [internal/harness]=90
             [internal/harnesscolor]=100 [internal/hideconsole]=100 [internal/hookengine]=90 [internal/index]=90 [internal/mark]=98 [internal/model]=100
             [internal/nfcfold]=100 [internal/peers]=80 [internal/policy]=100
-            [internal/proc]=90 [internal/prompt]=95 [internal/query]=100 [internal/redact]=98
+            [internal/proc]=97 [internal/prompt]=95 [internal/query]=100 [internal/redact]=98
             [internal/search]=93 [internal/sources]=87 [internal/stats]=94
             [internal/termwidth]=100 [internal/testenv]=88 [internal/tui]=90 [internal/usage]=95
             [internal/userconfig]=90 [internal/vault]=85
