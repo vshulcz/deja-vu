@@ -126,11 +126,12 @@ var featuredRosterIDs = []string{
 }
 
 var (
-	coverageBadgeRe = regexp.MustCompile(`https://img\.shields\.io/badge/coverage-[^"]+`)
-	sourceStampRe   = regexp.MustCompile(`<!--\s*source-sha256:\s*([0-9a-f]+)\s*-->`)
-	markerBlockRe   = regexp.MustCompile(`(?s)<!--\s*([a-z0-9-]+):start\s*-->.*?<!--\s*[a-z0-9-]+:end\s*-->`)
-	imgSrcRe        = regexp.MustCompile(`(?:src|srcset)="([^"]+)"`)
-	doubleH2Re      = regexp.MustCompile(`^##\s+##\s+`)
+	coverageBadgeRe   = regexp.MustCompile(`https://img\.shields\.io/badge/coverage-[^"]+`)
+	sourceStampRe     = regexp.MustCompile(`<!--\s*source-sha256:\s*([0-9a-f]+)\s*-->`)
+	markerBlockRe     = regexp.MustCompile(`(?s)<!--\s*([a-z0-9-]+):start\s*-->.*?<!--\s*[a-z0-9-]+:end\s*-->`)
+	imgSrcRe          = regexp.MustCompile(`(?:src|srcset)="([^"]+)"`)
+	doubleH2Re        = regexp.MustCompile(`^##\s+##\s+`)
+	npmHarnessCountRe = regexp.MustCompile(`(?i)(?:for|across)\s+([^.]+?)(?:,)?\s+and\s+(\d+)\s+more`)
 )
 
 func main() {
@@ -161,6 +162,10 @@ func run(root string, check, stamp bool) error {
 	}
 	if err := syncExtDocs(root, cfg, check, stamp, &errs); err != nil {
 		return err
+	}
+	if check {
+		checkNpmHarnessCount(root, reg, &errs)
+		checkLandingHreflang(root, &errs)
 	}
 	if len(errs) > 0 {
 		return fmt.Errorf("gendocs found %d issue(s):\n  - %s", len(errs), strings.Join(errs, "\n  - "))
@@ -721,4 +726,69 @@ func checkDocContent(path, text string, required, forbidden []string, checkAbsIm
 		}
 	}
 	return errs
+}
+
+func checkNpmHarnessCount(root string, reg registry, errs *[]string) {
+	p := filepath.Join(root, "npm", "package.json")
+	raw, err := os.ReadFile(p)
+	if os.IsNotExist(err) {
+		return
+	}
+	if err != nil {
+		*errs = append(*errs, fmt.Sprintf("read npm/package.json: %v", err))
+		return
+	}
+	var pkg struct {
+		Description string `json:"description"`
+	}
+	if err = json.Unmarshal(raw, &pkg); err != nil {
+		*errs = append(*errs, fmt.Sprintf("parse npm/package.json: %v", err))
+		return
+	}
+	m := npmHarnessCountRe.FindStringSubmatch(pkg.Description)
+	if len(m) < 3 {
+		*errs = append(*errs, fmt.Sprintf("npm/package.json description %q does not declare '<listed>, and N more' harness count", pkg.Description))
+		return
+	}
+	listed := 0
+	for item := range strings.SplitSeq(m[1], ",") {
+		if strings.TrimSpace(item) != "" {
+			listed++
+		}
+	}
+	rest, err := strconv.Atoi(m[2])
+	if err != nil {
+		*errs = append(*errs, fmt.Sprintf("npm/package.json invalid extra harness count %q: %v", m[2], err))
+		return
+	}
+	total := listed + rest
+	if want := len(reg.Harnesses); total != want {
+		*errs = append(*errs, fmt.Sprintf("npm/package.json description advertises %d harnesses (%d named + %d more); registry.json has %d", total, listed, rest, want))
+	}
+}
+
+func checkLandingHreflang(root string, errs *[]string) {
+	indexPath := filepath.Join(root, "docs", "index.html")
+	if _, err := os.Stat(indexPath); os.IsNotExist(err) {
+		return
+	}
+	requiredLinks := []string{
+		`hreflang="en" href="https://vshulcz.github.io/deja-vu/"`,
+		`hreflang="ru" href="https://vshulcz.github.io/deja-vu/ru/"`,
+		`hreflang="zh-Hans" href="https://vshulcz.github.io/deja-vu/zh/"`,
+		`hreflang="x-default" href="https://vshulcz.github.io/deja-vu/"`,
+	}
+	for _, rel := range []string{"docs/index.html", "docs/ru/index.html", "docs/zh/index.html"} {
+		body, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(rel)))
+		if err != nil {
+			*errs = append(*errs, fmt.Sprintf("%s missing or unreadable for landing hreflang check: %v", rel, err))
+			continue
+		}
+		text := string(body)
+		for _, want := range requiredLinks {
+			if !strings.Contains(text, want) {
+				*errs = append(*errs, fmt.Sprintf("%s missing %s", rel, want))
+			}
+		}
+	}
 }
