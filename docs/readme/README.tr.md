@@ -1,166 +1,142 @@
 <p align="center">
-  <a href="https://github.com/vshulcz/deja-vu">
-    <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/vshulcz/deja-vu/main/assets/logo-dark.svg">
-      <img src="https://raw.githubusercontent.com/vshulcz/deja-vu/main/assets/logo.svg" width="330" alt="deja-vu">
-    </picture>
-  </a>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/vshulcz/deja-vu/main/assets/logo-dark.svg">
+    <img src="https://raw.githubusercontent.com/vshulcz/deja-vu/main/assets/logo.svg" width="240" alt="deja-vu">
+  </picture>
 </p>
 
-<p align="center"><b>53 kodlama ajanı arasında paylaşılan yerel bellek, ajanlar arası görev devri ve kod kurtarma.</b></p>
+<p align="center"><b>53 kodlama aracı için anında yerel bellek — diskinizde zaten duran oturum kayıtlarını okur.</b><br>
+LongMemEval-S <b>97.2% R@5</b> &middot; <b>58% daha az token</b> &middot; <b>0</b> LLM çağrısı, <b>$0</b> API maliyeti, <b>0.7 ms</b> arama &middot; tek Go ikilisi.</p>
 
-<p align="center">Claude Code, Codex, Cursor, OpenClaw, Gemini CLI, OpenCode, Hermes ve 46 ajan daha her oturumu zaten diske kaydediyor.<br>
-deja tüm geçmişi yerel olarak indeksler; böylece ajanlarınız <code>/compact</code> sonrasında bağlamı korur, <code>deja handoff</code> ile görevi devreder ve <code>deja restore</code> ile üzerine yazılmış kodu kurtarır — LLM yok, tek bir Go ikilisi.</p>
-
+<!-- lang-switcher:start -->
 <p align="center"><a href="../../README.md">English</a> | <a href="README.zh.md">简体中文</a> | <a href="README.zh-TW.md">繁體中文</a> | <a href="README.ja.md">日本語</a> | <a href="README.ko.md">한국어</a> | <a href="README.es.md">Español</a> | <a href="README.pt.md">Português</a> | <a href="README.fr.md">Français</a> | <a href="README.de.md">Deutsch</a> | <a href="README.ru.md">Русский</a> | Türkçe | <a href="README.hi.md">हिन्दी</a></p>
+<!-- lang-switcher:end -->
 
+<!-- badges:start -->
 <p align="center">
-  <a href="https://trendshift.io/repositories/83640" target="_blank"><img src="https://trendshift.io/api/badge/trendshift/repositories/83640/daily?language=Go" alt="vshulcz/deja-vu — Trendshift" width="250" height="55" /></a>
+  <a href="https://trendshift.io/repositories/83640" target="_blank"><img src="https://trendshift.io/api/badge/trendshift/repositories/83640/daily?language=Go" alt="vshulcz/deja-vu — #1 Go Repository Of The Day on Trendshift" width="250" height="55"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/vshulcz/deja-vu"><img src="https://img.shields.io/github/stars/vshulcz/deja-vu?style=social" alt="GitHub Stars"></a>
   <a href="https://github.com/vshulcz/deja-vu/actions/workflows/ci.yml"><img src="https://github.com/vshulcz/deja-vu/actions/workflows/ci.yml/badge.svg?branch=main&event=push" alt="CI"></a>
   <a href="https://github.com/vshulcz/deja-vu/actions/workflows/ci.yml"><img src="https://img.shields.io/badge/coverage-88%25-brightgreen" alt="Coverage"></a>
-  <a href="https://github.com/vshulcz/deja-vu/releases/latest"><img src="https://img.shields.io/github/v/release/vshulcz/deja-vu" alt="Release"></a>
-  <a href="https://mcptoplist.com/server/io.github.vshulcz%2Fdeja-vu"><img src="https://mcptoplist.com/badge/io.github.vshulcz%2Fdeja-vu.svg" alt="MCP Toplist"></a>
-  <a href="https://www.npmjs.com/package/@vshulcz/deja-vu"><img src="https://img.shields.io/npm/v/%40vshulcz%2Fdeja-vu" alt="npm"></a>
-  <a href="https://opensource.org/licenses/MIT"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License: MIT"></a>
+  <a href="https://github.com/vshulcz/deja-vu/releases"><img src="https://img.shields.io/github/v/release/vshulcz/deja-vu" alt="Release"></a>
+  <a href="../../LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT License"></a>
+  &middot;
+  <a href="https://vshulcz.github.io/deja-vu/">Web sitesi</a> &middot; <a href="https://vshulcz.github.io/deja-vu/view/">Canlı demo</a> &middot; <a href="https://vshulcz.github.io/deja-vu/guide/getting-started.html">Belgeler</a> &middot; <a href="https://vshulcz.github.io/deja-vu/guide/benchmarks.html">Kıyaslamalar</a> &middot; <a href="https://vshulcz.github.io/deja-vu/guide/compare.html">Karşılaştırma</a> &middot; <a href="../ARCHITECTURE.md">Mimari</a>
 </p>
+<!-- badges:end -->
 
-<p align="center"><a href="https://github.com/vshulcz/deja-vu"><b>★ vshulcz/deja-vu (GitHub)</b></a> &middot; <a href="https://vshulcz.github.io/deja-vu/"><b>Web sitesi ve etkileşimli arama</b></a> &middot; <a href="https://vshulcz.github.io/deja-vu/view/"><b>Tarayıcıda canlı demo</b></a> &middot; <a href="https://vshulcz.github.io/deja-vu/guide/benchmarks.html">Ölçümler</a> &middot; <a href="https://vshulcz.github.io/deja-vu/guide/compare.html">Karşılaştırma</a></p>
+<p align="center"><img src="https://raw.githubusercontent.com/vshulcz/deja-vu/main/assets/demo.gif" width="720" alt="deja-vu geçmiş oturum kaydından soru yanıtlarken"></p>
 
-<p align="center"><img src="https://raw.githubusercontent.com/vshulcz/deja-vu/main/assets/demo.gif" width="720" alt="aynı soru aynı ajana iki kez: bellek yokken hiçbir şey hatırlamıyor, deja varken sekiz ay önceki sonuçla yanıtlıyor"></p>
-
+<!-- install-hero:start -->
 ```sh
-npx @vshulcz/deja-vu install --auto                # Tek adımda çapraz platform kurulum + kurulu ajanları bağlama
-# veya kabuk / Homebrew ile:
+npx @vshulcz/deja-vu install --auto                # kur ve algılanan ajanları bağla (~10 sn)
 curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh | sh && deja install --auto
 ```
 
-<p align="center"><sub>Homebrew: <code>brew install deja-vu &amp;&amp; deja install --auto</code> &middot; Claude Code eklentisi: <code>claude plugin marketplace add vshulcz/deja-vu &amp;&amp; claude plugin install deja-vu@deja-vu</code> &middot; Agent Skills: <code>npx skills add vshulcz/deja-vu</code><br><a href="#kurulum">Windows (Scoop / winget), Codex, OpenCode, OpenClaw ve daha fazlası</a> &middot; Kurmadan deneyin: <code>npx @vshulcz/deja-vu stats --no-index --card</code> veya <code>npx @vshulcz/deja-vu audit</code> &middot; <a href="https://vshulcz.github.io/deja-vu/view/">Canlı demo →</a></sub></p>
+<sub>Homebrew, Scoop/winget ve Claude Code, Codex, Gemini CLI ile opencode için yerel eklentilerle de kurulabilir — bkz. <a href="#install">Kurulum</a>.</sub>
+<!-- install-hero:end -->
 
+<!-- metrics:start -->
 <table align="center">
 <tr>
-<td align="center" width="33%">İsabet<br>LongMemEval-S'te <b>%97.2 R@5</b><br><sub>500 sorunun tamamı</sub></td>
-<td align="center" width="33%">Token<br>tekrarlanan işlerde <b>%58 daha az token</b><br><sub>belleksiz 126,222'ye karşı 53,558<br>tur başına 477 token araç tanımı, 0 LLM çağrısı</sub></td>
-<td align="center" width="33%">İndeksleme<br>19,195 oturumu <b>13.6 sn</b>'de indeksler<br><sub>ilk yanıta 26 ms, arama medyanı 97 ms</sub></td>
+<td align="center" width="33%">Geri çağırma<br><b>97.2% R@5</b> (LongMemEval-S)<br><sub>500 sorunun tamamı</sub></td>
+<td align="center" width="33%">Token maliyeti<br>Tekrarlanan görevlerde <b>58% daha az token</b><br><sub>53,558 vs 126,222 · tur başına 477 şema tokenı · 0 LLM çağrısı</sub></td>
+<td align="center" width="33%">Hız<br>19,195 oturumu <b>13.6 s</b> içinde indeksler<br><sub>işlem içi 0.7–0.8 ms · 26 ms ilk yanıt · 97 ms p50</sub></td>
 </tr>
 </table>
+<!-- metrics:end -->
 
-<p align="center"><sub>Tüm sürücüler, derlem ve puanlama kuralı bu depoda &middot;
-<a href="https://vshulcz.github.io/deja-vu/guide/day-zero.html">birebir karşılaştırma ve şüphelendiğiniz bir satırı yeniden ölçme</a> &middot;
-<a href="https://vshulcz.github.io/deja-vu/guide/benchmarks.html">LongMemEval ve LoCoMo çalıştırmaları</a></sub></p>
+<!-- compare:start -->
+### Karşılaştırma
+
+| Araç | Mevcut geçmiş (ilk gün) | LLM / anahtar gerekli mi | MCP şema maliyeti / tur | 19,195 oturum indeksleme | Çalışma boyutu |
+| --- | --- | --- | --- | --- | --- |
+| **deja-vu** | **Evet** — 53 ajan (`36/100` hit@5) | **Hayır** (`$0`) | **477 token** (1 araç) | **13.6 s** (`97 ms` p50) | **18.6 MB** Go ikili dosyası, daemon yok |
+| [claude-mem](https://github.com/thedotmack/claude-mem) | Hayır — boş başlar (`0/100`) | Evet (model gözlemcisi) | 2,307 token (15 araç) | — (yalnızca ileriye dönük) | Bun worker + SQLite + Chroma |
+| [MemPalace](https://github.com/MemPalace/mempalace) | `mine` ile (`20/100` hit@5) | Yerel gömme modeli | 8,183 token (45 araç) | ≈3 saat (`2.6 s` p50) | 312 MB + 168 MB model + Chroma |
+| [agentmemory](https://github.com/rohitg00/agentmemory) | Claude JSONL içe aktarma (`34/100`) | İsteğe bağlı (anahtarsız BM25) | 745 token (7 araç) | 95 s (`145 ms` p50) | 689 MB npm + 28 MB motor, 4 port |
+| [Mem0](https://github.com/mem0ai/mem0) | Hayır — yalnızca ileri kaydeder | Evet (`gpt-5-mini` / API) | Barındırılan / Docker / SDK | — (yalnızca ileriye dönük) | Bulut API veya Docker sunucusu |
+
+<sub>Tüm sürücüler, derlem ve `tools/list` token sayacı (`tiktoken o200k_base`) bu depodadır — [ilk gün testi](https://vshulcz.github.io/deja-vu/guide/day-zero.html) &middot; [tam karşılaştırma](https://vshulcz.github.io/deja-vu/guide/compare.html) &middot; [LongMemEval &amp; LoCoMo](https://vshulcz.github.io/deja-vu/guide/benchmarks.html).</sub>
+<!-- compare:end -->
+
+```sh
+$ deja "jwt refresh token"             # 53 kodlama aracı arasında sözcüksel ve yapısal arama
+$ deja handoff --to codex              # hedefi, kararları ve açık işi araçlar arasında devret
+$ deja restore internal/auth/jwt.go    # git commit öncesi üzerine yazılan düzenlemeleri kurtar
+$ deja blame internal/auth/jwt.go:42   # bir satırı hangi ajan oturumunun yazdığını bul
+$ deja audit --secrets                 # depolama yollarını, silinme riskini ve gizli anahtarları denetle
+```
+
+## Genel bakış
+
+Kodlama ajanları oturum kayıtlarını zaten yerel JSONL ve SQLite depolarında saklar (`~/.claude`, `~/.codex`, Cursor `state.vscdb`, OpenCode, Gemini CLI, Hermes ve diğer tüm desteklenen araçlar). `deja` bu kayıtları yerinde tarayarak `~/.cache/deja` altında yalnızca eklemeli bir ters dizine yazar ve terminal TUI, CLI, MCP sunucusu ile yaşam döngüsü hook'ları üzerinden sunar.
+
+- **İlk günden geriye dönük çalışır.** Arka plan yakalama servisi veya API anahtarı olmadan tüm [53 aracın](#supported-harnesses) mevcut kayıtlarında anında arama yapın.
+- **`/compact` ve bağlam sıfırlamalarını atlatır.** Sıkıştırma başlamadan önce aktif işi, alınan kararları, değiştirilen dosyaları ve doğrulama komutlarını çıkarır; sonraki turda sınırlı bir kurtarma paketi enjekte eder ([ayrıntılar](../compaction.md)).
+- **Araçlar arası devir (`deja handoff`).** Hedefi, kalıcı kısıtları, dokunulan dosyaları, geçen kontrolleri ve açık işleri bir araçtan diğerine aktarır.
+- **Kod kurtarma ve kaynak takibi (`deja restore`, `deja blame`, `deja origin`).** Kaydedilen düzenleme aralıklarını, açılan dosyaları ve çıkış kodlu komutları dizinler; commit edilmeden ezilen değişiklikleri geri getirir ve satırları ya da commit'leri kaynak oturumlarla eşleştirir.
+- **Karar yaşam döngüsü ve eskime uyarısı.** `deja promote <id> --state rejected` sonraki aramalarda vazgeçilen yaklaşımları işaretler (`--state accepted` işareti kaldırır); arama, başvurulan çalışma alanı dosyaları oturumdan sonra değiştiyse uyarı verir.
+- **Paylaşılan depo belleği.** `deja repo add` maskelenmiş ve seçilmiş notları `.deja/memory.jsonl` dosyasına yazar; `.deja/.gitattributes` içindeki `merge=union` çakışmasız Git birleştirmesi sağlar ([ayrıntılar](#memory-in-the-repository)).
+- **Artımlı dizinleme ve gizli veri maskeleme.** Yalnızca eklemeli `records.bin`, token kovası katmanları ve filigranlı `manifest.gob` tekrar kontrollerini ~50 ms düzeyinde ve dizin boyutunu çoklu-GB depolarda ~4% civarında tutar; bilinen gizli bilgiler dizinleme sırasında maskelenir ([mimari](../ARCHITECTURE.md), [gizlilik](#privacy)).
+
+## Etkileşimli arama
+
+Parametresiz `deja` çalıştırmak, commit edilmemiş değişikliklerle ilişkili oturumları üstte gösteren terminal arayüzünü açar (`deja brief` kısa metin özeti basar; `deja view` bağımsız yerel bir HTML gezgini oluşturur — [canlı demo](https://vshulcz.github.io/deja-vu/view/)).
+
+<p align="center"><img src="https://raw.githubusercontent.com/vshulcz/deja-vu/main/assets/tui.gif" width="720" alt="Etkileşimli terminal araması ve araçlar arası devir"></p>
+
+- **Gezinme:** `↑↓` oturum seçer, `↵` eşleşen konumda açar, `/` kayıt içinde arar, `]` / `[` kullanıcı turları arasında atlar, `^s` ilgi/tarih sıralamasını değiştirir (`deja search --sort date`).
+- **Filtreleme:** ajan ön eki (`codex:`), zaman aralığı (`today`, `yesterday`, `week`, `month`) veya proje (`in:<proje>`) ile süzün.
+- **Eylemler:** `r` yerel araçta oturumu sürdürür; `o` başka bir araca devreder; `tab` geçerli proje, tüm projeler ve **Deleted** (kaynak araçtan silinse de dizinde tutulan kayıtlar) arasında geçiş yapar (`R` geri yükler, `D` siler, `?` kısayolları gösterir).
+
+<a id="install"></a>
 
 ## Kurulum
 
-```sh
-curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh | sh
-deja install --auto
-```
+`install.sh` ikili dosyayı `~/.local/bin` altına kurar; `deja install --auto` algılanan araçlara MCP ve hook bağlantılarını kurup ilk dizinlemeyi (~10 sn) tamamlar.
 
-Betik ikili dosyayı `~/.local/bin` içine koyar. Bu dizin henüz `PATH` içinde değilse ikinci komut aynı kabukta bulunmaz: betiğin yazdırdığı, tam yolu içeren `next:` satırını çalıştırın ya da `PATH` satırı eklendikten sonra yeni bir kabuk açın.
+<p align="center"><img src="https://raw.githubusercontent.com/vshulcz/deja-vu/main/assets/banner.png" width="700" alt="İlk çalıştırma dizin özeti ve örnek sorgu"></p>
 
-`raw.githubusercontent.com` erişilemiyorsa aynı sürümü sunan bir npm aynası var:
+<details>
+<summary><b>Paket yöneticileri, Windows (Scoop / winget), yerel eklentiler ve salt ikili kullanımı</b></summary>
 
-```sh
-npm i -g @vshulcz/deja-vu --registry=https://registry.npmmirror.com
-deja install --auto
-```
+Diğer kurulum yolları: `brew install deja-vu`, `mise use -g aqua:vshulcz/deja-vu`, `nix run github:numtide/llm-agents.nix#deja-vu`, `go install github.com/vshulcz/deja-vu/cmd/deja@latest`, ya da kurulum olmadan doğrudan `npx @vshulcz/deja-vu "sorgu"`. Masaüstü MCP istemcileri [son sürümdeki](https://github.com/vshulcz/deja-vu/releases/latest) imzalı `.mcpb` paketini açabilir.
 
-Kurulum on saniye, indeksleme on saniye kadar. İkinci komut bulduğu her ajana MCP geri çağırmayı bağlar,
-ajanın desteklediği yerlerde oturum başlangıcında geri çağırmayı açar ve ilk indeksi kurar; böylece bir
-sonraki oturum hiçbir şey beklemez.
-
-Yeni bir ajan oturumu açın ve aylar önce yaptığınız bir şeyi sorun:
-
-> daha önce jwt refresh rotation ile uğraşmış mıydık? belleğine bak
-
-Sormanız da gerekmiyor: otomatik geri çağırma açıkken ajan, oturum açılır açılmaz bu projede neyin çözüldüğünü
-zaten biliyor. Kendiniz bakmak için `deja` çalıştırın.
-
-opencode, DeepSeek Harness, Zed, Kimi Code, Codex CLI, Grok Build, OpenClaw, pi ve Hermes için kendi ekosistemlerinde
-birer paket de var; eklentilerini oradan kurmaya alışkın olanlar için:
+Codex CLI, opencode, Claude Code, Gemini CLI, Qwen ve OpenClaw kendi yerel eklenti mağaza/kayıtlarını da destekler (Cursor için [`cursor-plugin/`](../../cursor-plugin/) ve Antigravity için [`antigravity-plugin/`](../../antigravity-plugin/) ile birlikte; Copilot CLI paketten yalnızca skill kurar — hook ve MCP için `deja install copilot-auto` çalıştırın):
 
 ```sh
+claude plugin marketplace add vshulcz/deja-vu && claude plugin install deja-vu@deja-vu
+codex plugin marketplace add https://github.com/vshulcz/deja-vu && codex plugin add deja-vu@deja-vu
+gemini extensions install https://github.com/vshulcz/deja-vu
 opencode plugin add opencode-deja
-dsh plugin --profile web add dsh-deja
-# Zed: eklenti panelinde deja'yı arayın
-# Kimi Code: /plugins install https://github.com/vshulcz/deja-vu
-# Codex CLI: codex plugin marketplace add https://github.com/vshulcz/deja-vu && codex plugin add deja-vu@deja-vu
-# Grok Build: grok plugin marketplace add vshulcz/deja-vu && grok plugin install deja
-openclaw plugins install clawhub:@vshulcz/openclaw-deja && openclaw config set plugins.entries.deja-vu.hooks.allowConversationAccess true
-pi install npm:@vshulcz/pi-deja
-hermes plugins install deja-memory
 ```
 
-`deja install --auto` yukarıdakilerin hepsini zaten bağlıyor, yani iki yoldan biri yeter. İkisi birden de
-sorun çıkarmaz: her paket `deja install`'ın yazdığını okur ve yalnızca eksik olanı tamamlar; araçlar iki kez
-kaydedilmez, geri çağırma iki kez çalışmaz. Ayrıntılar [`extensions/`](../../extensions) altında.
+`install.sh` yalnızca macOS ve Linux içindir; Windows'ta `unsupported OS` ile çıkar. Windows üzerinde Scoop veya winget kullanın ya da [son sürümden](https://github.com/vshulcz/deja-vu/releases/latest) `deja-vu_<version>_windows_amd64.zip` arşivini `PATH` içine açın:
 
-Aynı arama bir skill olarak da var; `SKILL.md` okuyan her ajan kurabilir:
-
-```sh
-npx skills add https://github.com/vshulcz/deja-vu --skill deja-search   # skills CLI: Claude Code, Cursor, Goose, Copilot…
-openclaw skills install @vshulcz/deja-search                            # ClawHub
-hermes skills install vshulcz/deja-vu/skills/deja-search                # Hermes
+```powershell
+scoop install deja-vu
+winget install vshulcz.deja-vu
 ```
 
-Skill, kurduğunuz `deja` ikilisini çağırır; kendi kopyasını taşımaz.
+Tek başına ikili dosya araç bağlantısı olmadan dizinleme, arama, `show`, `ctx` ve `blame` işlevlerini tamamen çalıştırır; MCP ve hook bağlantısı için `deja install` çalıştırmak isteğe bağlıdır (`optional`). Kurulum yapılmadan `deja doctor` algılanan MCP hedefleri için `config missing` veya `not-wired` bildirir. `deja warmup` MCP yerine CLI skill kullanan araçlar için `~/.agents/skills/deja-search/SKILL.md` ([`skills/deja-search/SKILL.md`](../../skills/deja-search/SKILL.md)) dosyasını yazar. `deja install --all` oturum başlangıç hook'ları olmadan yalnızca MCP bağlar; ayrıntılar için [araç kurulum kılavuzu](https://vshulcz.github.io/deja-vu/guide/agents.html).
 
-Diğer yollar: `brew install deja-vu`,
-`go install github.com/vshulcz/deja-vu/cmd/deja@latest` ya da hiçbir şey kurmadan denemek için
-`npx @vshulcz/deja-vu "sorgu"`. Windows'ta kurulum betiği `unsupported OS` diyerek çıkar, çünkü bir shell
-betiği; `scoop install deja-vu` kullanın (Scoop'un main bucket'ında) veya `winget install vshulcz.deja-vu` kullanın ya da [son sürümden](https://github.com/vshulcz/deja-vu/releases/latest)
-`deja-vu_<version>_windows_amd64.zip` dosyasını alıp `deja.exe`'yi `PATH`'e koyun.
+</details>
 
-Yalnızca ikili dosya bile tam bir kurulumdur: indeksleme, arama, `show`, `ctx`, `blame`, `--json` ve kimlik
-bilgisi temizliği başka hiçbir şeye ihtiyaç duymaz. `deja install`'ın yaptığı, MCP'yi ajanlarınıza bağlamak ve
-oturum başlangıcında geri çağırmayı açmaktır; değerli ama isteğe bağlı.
+<details>
+<summary>Kullanıcı düzeyi yönergelerin yazıldığı yerler</summary>
 
-## Kendiniz arayın
+`install` ayrıca algılanan araçlara kullanıcı düzeyi yönergeler yazar: Claude Code, Codex, opencode, Gemini CLI, Antigravity, Qwen, GigaCode CLI, Kimi Code, pi, Senpi, Copilot, VS Code Copilot Chat, Goose, OpenClaw, Hermes, Roo Code, omp, Amp, prime-agent, DeepSeek Harness, Continue, Crush, CodeBuddy Code, WorkBuddy, Zed, TRAE CLI, TRAE IDE, Muse Code, CodeWhale, ZCode ve Junie her biri kendi kural dosyasını alır (veya ayarlıysa `XDG_CONFIG_HOME` altında). Tekrar çalıştırmak yalnızca skill veya deja işaretli bloğu günceller, kullanıcı metnine dokunmaz. Atlamak için `deja install --all --no-guidance` kullanın; Grok Build, Devin CLI ve Ante `~/.agents/skills` içindeki ortak skill'i okur (yanındaki `~/.grok/GROK.md` aynı adlı topluluk CLI içindir). Cursor tek bir global talimat dosyasına sahip olmadığından `~/.agents/skills` alır ve ilgili olduğunda yükler. Kilo Code, gajae-code, Kimchi, Command Code, Cherry Studio ve Reasonix skill alır; MiniMax Code eklenti paketi içinde gelir ve Kiro kendi kurulum hedefinden bir skill ile steering dosyası alır.
 
-Terminalde argümansız `deja`, tüm ajanların geçmişinde bir arama ekranı açar. Önce commit edilmemiş
-değişikliğinizin arkasındaki oturumları, sonra bu projedeki son oturumları gösterir; siz yazdıkça liste
-daralır.
+</details>
 
-<p align="center"><img src="https://raw.githubusercontent.com/vshulcz/deja-vu/main/assets/tui.gif" width="720" alt="deja ekranında bir arama yazmak, bulunan oturumu okumak ve o oturuma başka bir ajanda devam etmek"></p>
+<a id="memory-in-the-repository"></a>
 
-- `↑↓` bir oturum seçer, `↵` onu eşleşmenin olduğu yerde açar, `n` ve `N` eşleşmeler arasında gezer, `esc` geri döner. Oturumun içinde `/` bir kelime arar, `]` ve `[` sorduğun sorular arasında atlar.
-- Arama kutusu filtre de alır: iki nokta üst üsteli bir ajan (`codex:`), `today`, `yesterday`, `week`, `month` ve `in:<proje>`.
-- `r` oturumu onu yazan ajanda sürdürür. `o` başka herhangi bir ajanda devam ettirir; o ajan, oturumun ne sorduğu, neye karar verdiği ve neyi açık bıraktığıyla başlar.
-- `tab` bu proje, tüm projeler ve Deleted arasında geçiş yapar; Deleted, ajanının sildiği ama deja'nın hâlâ tuttuğu oturumlardır. `R` birini yerine koyar.
-- `?` tüm tuşları listeler, geri kalanı `^k` içindedir (oturum id'sini veya proje yolunu kopyalamak, bir oturumu unutmak), listede `q` çıkar; `esc` bir adım geri gider, arama kutusu boşsa çıkar.
+## Depo içi bellek
 
-`DEJA_TUI=0` ile bunun yerine düz metin özeti yazdırır; bu, `deja brief` çıktısıyla aynıdır. Bir pipe'a
-bağlıyken neyin indekslendiğini ve sırada hangi komutun çalıştırılacağını yazdırır.
-
-## Ne kazandırıyor
-
-**Codex'te çözüldü, Claude hatırlıyor.** Elli üç kodlama ajanı her konuşmayı yerel dosyalara yazıyor; deja
-bu dosyaları hepsinin okuyabildiği bir bellek katmanına dönüştürüyor.
-
-| | |
-| --- | --- |
-| **Geriye doğru arama** | `deja "connection pool exhausted"` gigabaytları tarar, deja'yı kurmanızdan öncesi dahil. Doğal dildeki bir soru ilgi düzeyine göre çalışan kipe düşer. Zaman bir ipucudur, filtre değil. |
-| **Ajanlar arası geri çağırma** | MCP'deki `deja` aracı `recall` kipinde, hangi ajanın içinden olursa olsun "bunu üç hafta önce düzeltmiştik" yanıtını verir; o zaman kimin düzelttiği fark etmez. |
-| **Sıkıştırmadan sağ çıkar** | 43 bağlam sıkıştırması üzerinde ölçüldü: özet, kararların %77'sini ve çalıştırdığınız komutların %0.2'sini korudu. Kalan %99.8'i deja geri verir. Claude Code ve Codex'te deja, sıkıştırma başladığı anda görevi, dosyaları ve komutları not eder ve sıkıştırmadan sonra bir kez geri verir. |
-| **Harekete geçme anında geri çağırma** | Ajan bir dosyayı değiştirmeden veya bir komut çalıştırmadan önce `PreToolUse` kancası, o dosya hakkında daha önce ne karar verildiğini, o komutun burada işe yarayan biçimini ya da programın bu makinede hiç olmadığını söyler. Komut başarısız olduğunda `PostToolUse` kancası, bu makinede aynı hatadan sonra ne çalıştırıldığını gösterir — ajanın kendiliğinden sormayacağı tam da bu ikilidir. |
-| **Konuşmayı değil işi indeksler** | Her turda açılan her dosya, çalıştırılan her komut ve çıkış kodu, bir düzenlemenin yerine geçtiği tam parça. Her özetin kaybettiği şey tam olarak budur. |
-
-Ayrıca: `deja promote <id> --state rejected` geri alınmış bir kararı işaretler ve bundan sonra her sonuç onun
-denenip elendiğini gösterir; bir sonuç "bu oturumun dokunduğu 4 dosya o zamandan beri değişti" der ve karar
-veremediğinde susar; `deja sync ssh laptop` belleği makineler arasında yalnızca ekleyerek taşır, araya bulut
-girmez; `deja handoff --to codex` başka bir ajanda devam etmek için mevcut bağlamı paketler; bilinen biçimdeki
-anahtarlar, token'lar, JWT'ler ve özel anahtar blokları indeksleme sırasında çıkarılır — ne var ki örüntü
-eşleştirme sır tespiti değildir ve bilinmeyen bir biçim geçebilir.
-
-Tam başvuru [belge sitesinde](https://vshulcz.github.io/deja-vu/).
-
-## Depoda bellek
-
-Sync geçmişi kendi makineleriniz arasında taşır. Birlikte çalıştığınız kişilere ajanlarınızın
-zor yoldan öğrendiği birkaç şeyi aktarmak için bunları depoya koyun:
+Doğrulanmış proje kararlarını ve çıkmazları ekiple Git üzerinden paylaşmak için yerel geçmişten seçtiğiniz adayları `.deja/memory.jsonl` dosyasına ekleyin:
 
 ```text
 $ deja repo candidates
@@ -170,40 +146,25 @@ added 1 entry to .deja/memory.jsonl
 nothing is committed: review with `git diff .deja/` and commit it like code
 ```
 
-Adaylar her ajandaki bu proje geçmişinden gelir: öne çıkarılmış ve hatırlanan notlar, bir oturumda
-bildirilen geri almalar ve oturumlarda karara bağlananlar. Siz seçmeden hiçbir şey yazılmaz; içeri
-alınırken her kayıt gizlenir ve hâlâ bir gizli anahtar kuralına takılanlar reddedilir. `.deja/memory.jsonl`
-dosyası içerik özetine göre sıralanmış JSON satırlarından oluşur ve yanında `merge=union` özniteliği bulunur;
-böylece paralel eklemeler birleşir ve bir satırı silmek kaydı kaldırır. Klonlama sonrasında kayıtlar, deja'nın
-bağlı olduğu herhangi bir ajanda oturum başlangıcında ve geri çağırmada depodan geldiği işaretlenerek ve
-diğerleri gibi güvenilmeyen çerçeve içinde geri gelir. Güven politikasındaki `{"activations":{"auto":{"repo":false}}}`
-ayarı bunları kancaların dışında tutar.
-[Ayrıntılar](https://vshulcz.github.io/deja-vu/guide/repo-memory.html).
+Girdiler yazılırken gizli veri açısından maskelenir (gizli anahtar içerenler reddedilir), içerik özetine göre sıralanır ve paralel dalların çakışmasız birleşmesi için `.deja/.gitattributes` içinde `merge=union` kullanır. Klonlanan depolar bunları güvenilmeyen çerçeve içinde yükler (`policy.json` içinde `{"activations":{"auto":{"repo":false}}}` hook enjeksiyonunu kapatır). Bkz. [depo belleği kılavuzu](https://vshulcz.github.io/deja-vu/guide/repo-memory.html).
+
+GitHub Actions içinde ayrıca bir kurulum adımı olmadan doğrudan çalışır:
+
+```yaml
+- uses: vshulcz/deja-vu@main
+  with:
+    args: audit --fail-on-secrets
+```
+
+<a id="privacy"></a>
 
 ## Gizlilik
 
-İndeksleme ve arama yereldir. Ağı yalnızca `deja update`, `deja sync ssh`, `deja doctor` içindeki sürüm
-denetimi, sizin yapılandırdığınız uç noktaya giden `deja embed` (anlamsal sidecar kurulduktan sonra sorguyu o uç noktaya gönderen her arama da) ve etkileşimli bir komutun günde bir kez son
-sürüme bakması kullanır. Bu bakış oturum verisi göndermez; `DEJA_OFFLINE=1` ya da `DEJA_NO_UPDATE_NOTICE=1`
-onu kapatır.
+Dizinleme ve arama tamamen yerelde çalışır, uzak çıkarım çağrısı yapmaz. Ağ istekleri yalnızca açıkça `deja update`, `deja sync ssh`, `deja doctor` sürüm kontrolü, yapılandırılmış bir `deja embed` vektör uç noktası çalıştırdığınızda veya günlük sürüm denetiminde gerçekleşir (`DEJA_OFFLINE=1` ya da `DEJA_NO_UPDATE_NOTICE=1` ile kapatılabilir).
 
-Kimlik bilgileri indeksleme sırasında temizlenir: AWS anahtarları, `api_key=` ve `token=` atamaları, bearer
-token'lar ve çıplak JWT'ler, PEM özel anahtar blokları, çeşitli sağlayıcıların token'ları,
-`scheme://user:pass@host` biçimindeki URL'ler, hiçbir kuralın kapsamadığı yüksek entropili değerler ve düz
-metin içine yazılmış parolalar — "the admin password is …" gibi, tutunacak hiçbir ayracın olmadığı durumlar.
-Değer `[redacted:<kind>]` olur, çevresindeki metin aranabilir kalır. `deja share` ve `deja sync export` dışa
-aktarırken bir kez daha temizler. Örüntü eşleştirme sır tespiti değildir: kuralların tanımadığı bir biçim
-olduğu gibi geçebilir, güvenlik modeline bakın.
+Bilinen gizli bilgi kalıpları (bulut/model API anahtarları, Bearer token'lar, JWT'ler, PEM/PGP blokları, URL kimlik bilgileri, CLI parola bayrakları, yüksek entropili atamalar) dizinleme sırasında `[redacted:<kind>]` ile değiştirilir, çevreleyen bağlam aranabilir kalır. `deja secrets [--scrub]` kaynak kayıtlardaki gizli verileri denetler ve isteğe bağlı olarak (yedekle birlikte) temizler. `deja forget` oturumları yeniden dizinleme boyunca hariç tutar; `~/.config/deja/exclude` proje veya tam araç bazında (`harness:opencode`) filtreleme sağlar. Bkz. [güvenlik modeli](../SECURITY-MODEL.md).
 
-`deja forget` oturumları yeniden kurulan indeksten çıkarır ve bir mezar taşı bırakır; böylece sonraki
-`deja index` onları özgün geçmişten geri getiremez.
-[Güvenlik modeli](../../docs/SECURITY-MODEL.md) veri akışlarını, temizliğin sınırlarını, güven varsayımlarını ve
-sürüm doğrulamasını belgeler.
-
-## Komut satırı
-
-Terminalde yalın `deja` [arama ekranını](#kendiniz-arayın) açar. Bir sorguyla ya da aşağıdaki komutlardan
-biriyle çalıştırıldığında çıktıyı yazdırıp çıkar:
+## CLI ve MCP
 
 ```text
 $ deja "jwt refresh token"
@@ -214,246 +175,261 @@ $ deja "jwt refresh token"
   refresh token cookie needed SameSite=Lax in local callback flow
 ```
 
-| Komut | Ne yapar |
+| Komut | İşlevi |
 | --- | --- |
-| `deja <sorgu>` | Tüm geçmişte arar. Birden çok sözcük VE anlamına gelir, tırnak bitişik metin ister; tam eşleşme yoksa sözcük biçimlerini ve yakın yazımları dener. |
-| `deja` | Terminalde, yukarıdaki tam ekran arama. `deja brief` bunun yerine metin özetini yazdırır: bugünün oturumları, deja'nın neler sunduğu, son çalışmalar ve denenecek bir arama. |
-| `deja wip` | Bu dizindeki son oturum ne yapıyordu: görev, varılan sonuç, elde olan dosyalar, son komut ve başarısız olup olmadığı. Hepsi kayıtlardan çıkarılır, kimsenin not tutmuş olmasına bağlı değildir. |
-| `deja blame <yol>[:satır]` | Bu dosyayı hangi oturumlar konuştu, ne karar verildi ve neden. Satır numarası verilirse: o satırı en son değiştiren commit ve o satırı ya da o commit'in değiştirdiği metni yazan oturum. |
-| `deja files <konu>` | Ters yön: bir konudaki çalışmanın gerçekte hangi dosyalara dokunduğu. |
-| `deja how <araç>` | Bu makinede bu iş gerçekte nasıl çalıştırılıyor — ajanların daha önce çalıştırdığı komutlardan alınmış gerçek argümanlarla. |
-| `deja fix <hata>` | Bu makinede aynı hatadan sonra ne çalıştırıldı ve ondan sonra hata bir daha çıkmadı. Asla bir merge, force push ya da silme değil. |
-| `deja friction` | Üç veya daha fazla farklı oturuma isabet eden hatalar ve hangi araçlardan geldikleri. |
-| `deja ctx <sorgu>` | En iyi sonucun Markdown özeti, değiştirdiği kodla birlikte, doğrudan bir prompt'a girecek biçimde. |
-| `deja resume <id>` | Bulunan oturumu ait olduğu araçta yeniden açar. |
-| `deja view` | Tüm belleği tek bir yerel HTML dosyasına aktarır. Sunucu yok, veri makineden çıkmaz. |
-| `deja doctor [--deep]` | Kendi kendine denetim; `--deep` ile indeksi kaynak dosyalara karşı doğrular. |
-| `deja mcp` | stdio üzerinden MCP sunucusu — `deja install`'ın bağladığının ta kendisi. |
+| `deja <query>` | Tüm depolarda çok sözcüklü AND ve tam ifade araması; kök/bulanık geri dönüşle (`code` sorgusu `opencode` bulur). `--sort date`, `--harness`, `--project`, `--since`, `--role` destekler. |
+| `deja` / `deja brief` | Etkileşimli TUI arayüzünü başlatır veya yoğun metin özeti yazdırır. |
+| `deja wip` | Buradaki en güncel oturumdan aktif görevi, sabit kararları, değiştirilen dosyaları ve son komutu yeniden kurar. |
+| `deja blame <path>[:line]` | Dosyayı düzenleyen veya tartışan oturumları listeler ya da Git + kayıtlı düzenlemelerle satır ataması yapar (`--attribution`, `--json`, `--git-note`). |
+| `deja origin [rev\|range]` | Commit veya aralıkları kaynak ajan oturumu ve kullanıcı istemiyle eşleştirir (`attributed`, `uncertain`, `unknown`). |
+| `deja review [rev\|range]` | Çalışma diff'i veya commit aralığında değişen dosyalar için geçmiş oturumları ve seçilmiş notları gösterir. |
+| `deja files <topic>` | Ters arama: bir konu hakkındaki oturumlarda değiştirilen dosyalar. |
+| `deja how <tool>` | Bu ortamda daha önce gözlemlenen komut çağrılarını ve bayrakları gösterir. |
+| `deja fix <error>` | Aynı hata iletisinden sonra başarıyla çalışmış onarım komutlarını gösterir (asla yıkıcı değildir). |
+| `deja friction` | 3+ oturumda tekrarlanan hataları ajana göre özetler. |
 
-Tam başvuru [komut belgelerinde](https://vshulcz.github.io/deja-vu/guide/commands.html).
+<details>
+<summary>Oturum inceleme, seçme, eşitleme ve tanılama</summary>
+
+| Komut | İşlevi |
+| --- | --- |
+| `deja ctx <query>` | İsteme eklenmeye hazır değiştirilmiş kod aralıklarıyla Markdown özeti. |
+| `deja recall <words>` | MCP `recall` moduyla aynı ~4 KB sınırlı parça sayfası (`DEJA_RECALL_GLOBAL=1` geçerli proje önceliğini kapatır). |
+| `deja resume <id>` | Oturumu yerel aracında yeniden açar (`--app` Codex masaüstü uygulamasını açar). |
+| `deja restore <path>` | Commit öncesi ezilmiş `old_string` düzenlemesini dosyayı otomatik üzerine yazmadan kurtarır. |
+| `deja promote <id>` | Oturum bulgusunu not olarak kaydeder (`--state accepted\|rejected\|superseded`, `--repo` `.deja/notes.jsonl` içine yazar). |
+| `deja share <id>` | Paylaşıma uygun maskelenmiş oturum özeti dışa aktarır. |
+| `deja sync export\|import\|ssh` | Makineler arası filigranlı, eşgüçlü ve yalnızca eklemeli eşitleme. |
+| `deja repo candidates\|add` | Denetlenmiş depo notlarını seçip `.deja/memory.jsonl` içine yazar. |
+| `deja view` / `deja stats` | Bağımsız HTML gezgini (`deja view`), depo ölçümleri veya katkı kartları (`deja stats --card`, [PNG dönüştürücü](https://vshulcz.github.io/deja-vu/card/)) üretir. |
+| `deja secrets [--scrub]` | Kaynak kayıtlardaki gizli bilgi kalıplarını raporlar veya temizler. |
+| `deja rules [sync\|candidates]` | `~/.config/deja/rules.md` dosyasından kalıcı kuralları eşitler veya düzeltme turlarını listeler. |
+| `deja audit [--json]` | Saklama süresi, silinen oturumlar, kurtarılabilir aralıklar ve hook/MCP kurulumunu denetler. |
+| `deja doctor [--deep]` / `deja mcp` | Depo tutarlılığını denetler ve stdio (`--http` ile Streamable HTTP) MCP sunucusunu başlatır. |
+
+</details>
+
+Başvuru: [CLI komutları](https://vshulcz.github.io/deja-vu/guide/commands.html) · [JSON şeması](../json-output.md).
 
 ### MCP araçları
 
-Sunucu tek bir `deja` aracı sunar, yeteneği `mode` parametresi seçer: `recall`, `context`, `blame`, `fix`,
-`how`, `orient`, `remember`, `handoff`. `deja install` bunu kendiliğinden bağlar, yani yalnızca bir ajanı elle yapılandırırken
-önemlidir. Eski altı araç adı, hâlihazırda bağlı istemcilerde çalışmaya devam eder.
+`deja mcp` yalnızca `mode` ile yönlendirilen **tek bir araç** `deja` kaydeder (tur başına 477 şema token'ı; önceki altı araç adı `tools/call` üzerinden uyumlu kalır). `deja mcp --context-search`, Qwen Code External Context MCP Profile v1 için tek `context_search` aracını sunar ([ayrıntılar](../registry/qwen.md)).
 
-Yedi yerine tek araç bir maliyet meselesidir, üslup meselesi değil. Bağlı bir MCP sunucusu araç tanımlarını
-her istekle birlikte gönderir, dolayısıyla ajan bir şey çağırsa da çağırmasa da her turda bedeli ödenir:
-burada 477 token, ölçülen yedi sunucunun en büyüğünde ise 8,283. deja'nınki de, şema kipleri olan tek bir
-araca indirilene kadar 828'di.
+<details>
+<summary>Araç şeması ve modlar</summary>
+
+| Araç | Parametreler | Dönüş değeri |
+| --- | --- | --- |
+| `deja` | `mode`, `q`, `harness?`, `project?`, `limit?` | Seçilen moda özel boyut sınırlı yanıt. |
+
+| Mod | `q` | İsteğe bağlı | Dönüş değeri |
+| --- | --- | --- | --- |
+| `recall` | 1–3 kesin terim (yol, hata, bayrak, sembol) | `harness?`, `limit?`, `offset?` | En fazla ~4 KB kompakt parçalar. |
+| `context` | 1–3 kesin terim | `harness?` | Değiştirilmiş kod aralıklarıyla Markdown özeti. |
+| `blame` | Dosya yolu (isteğe bağlı `:line`) | `harness?`, `project?`, `since?`, `limit?`, `all?` | Dosyayla ilişkili oturumlar ve kararlar. |
+| `fix` | Birebir hata metni | `limit?` | Aynı hatadan sonra çalışan komutlar. |
+| `how` | Komut veya araç adı (örn. `go test`) | `project?`, `limit?` | Bu ortamda gözlenen çağrılar ve bayraklar. |
+| `orient` | Boş veya proje konusu | `project?`, `limit?` | Sık komutlar ve etkin dosyalar. |
+| `remember` | Bilgi veya düzeltme notu | `project?`, `tags?` | Yerel olarak ya da `repo:` / `repo:rejected` / `repo:gotcha` etiketleriyle `.deja/memory.jsonl` içine yazar. |
+| `handoff` | Oturum kimliği veya araç adı | `harness?` | Araç geçişi için yapılandırılmış devir paketi. |
+
+</details>
+
+<a id="supported-harnesses"></a>
 
 ## Desteklenen araçlar
 
-Otomatik geri çağırma açıkken Claude Code ve Codex, sıkıştırma başladığında mevcut kaydı deja'ya verir; deja da
-özetin birazdan kaybedeceğini saklar: görevi, sonuçları, dosyaları, her komutun nasıl bittiğini ve geriye ne
-kaldığını. Aynı oturumdaki ve aynı çalışma dizinindeki sonraki kanca bunu tek seferde, 4 KB'ı aşmadan geri
-verir ve deponun o zamandan beri değişip değişmediğini bir satırla ekler. `deja stats`, sıkıştırma ile ilk
-düzenleme arasındaki araç çağrısı sayısını sayar; bu özellik onunla ölçüldü.
-Ayrıntılar [sıkıştırma sonrası kurtarma](../../docs/compaction.md) belgesinde.
+Desteklenen 53 kodlama aracının tamamı tek bir dizini, CLI'ı ve MCP sunucusunu paylaşır (`DEJA_*_ROOT` ve üst akım ortam değişkenleri dikkate alınır; [oturum biçimi kayıt defteri](https://vshulcz.github.io/deja-vu/registry/README.html)). TRAE IDE sohbet veritabanını şifrelediği için `deja install trae-ide` kayıtları okumadan MCP ve skill kurar (IDE ayarlarında açıldığında `trae-ide-auto` hook'ları da bağlar).
 
-Claude Code · Claw Code · Cline · Codex CLI · opencode · aider · Gemini CLI · Cursor · Antigravity ·
-Grok Build · Hermes · Goose · Qwen Code · GigaCode CLI · Kimi Code · pi · omp (Oh My Pi) · OpenClaw ·
-Copilot CLI · VS Code Copilot Chat · Amp · prime-agent (PrimeIntellect) · Roo Code ·
-Continue · Crush · DeepSeek Harness · Cherry Studio · Senpi · gajae-code · Kimchi Coding ·
-Command Code · ZCode · CodeWhale · Reasonix · Kiro · Kilo Code · CodeBuddy Code ·
-CodeArts Desktop ·
-Ante ·
-Doubao ·
-Qoder · TRAE CLI · Muse Code · Junie · JetBrains AI Assistant · Devin CLI · Windsurf / Devin Desktop · MiniMax Code · MiMo Code · Omnigent · Orca · TeleAgent · Zed.
+<!-- matrix:start -->
+Claude Code &middot; Codex CLI &middot; Cursor &middot; opencode &middot; Gemini CLI &middot; Antigravity &middot; OpenClaw &middot; Hermes &middot; Zed &middot; aider &middot; Amp &middot; Ante &middot; Cherry Studio &middot; Claw Code &middot; Cline &middot; CodeArts Desktop &middot; CodeBuddy Code &middot; CodeWhale &middot; Command Code &middot; Continue &middot; Copilot CLI &middot; VS Code Copilot Chat &middot; Crush &middot; DeepSeek Harness &middot; Devin CLI &middot; Doubao &middot; gajae-code &middot; Goose &middot; Grok Build &middot; JetBrains AI Assistant &middot; Junie &middot; Kilo Code &middot; Kimchi Coding &middot; Kimi Code &middot; Kiro &middot; MiniMax Code &middot; MiMo-Code &middot; Muse Code &middot; TeleAgent &middot; Omnigent &middot; omp (Oh My Pi) &middot; Orca &middot; pi &middot; prime-agent (PrimeIntellect) &middot; Qoder &middot; Qwen Code &middot; GigaCode CLI &middot; Reasonix &middot; Roo Code &middot; Senpi &middot; TRAE CLI &middot; Windsurf / Devin Desktop &middot; ZCode.
 
-Her birinin neyi desteklediği — MCP geri çağırma, otomatik geri çağırma, skill'ler, komutlar, resume, handoff —
-[İngilizce README'deki yetenek tablosunda](../../README.md#supported-harnesses). Özel depolama konumları `DEJA_*_ROOT`
-değişkenleriyle belirtilir; araçların kendi geçiş değişkenlerine de uyulur.
+<details>
+<summary>Her birinin destekledikleri</summary>
 
-### Kendi paketi olan ajanlar
+| Ajan | MCP recall | Oto-çağırma | Skill | Komut | Devam | Devretme | Gereksinim |
+| --- | :-: | :-: | :-: | :-: | :-: | :-: | --- |
+| aider | ⚠ | ✅ | ✕ | ⚠ | ✕ | ✅ | deja aider |
+| Amp | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | threads from 0.0.1774963753 on live on ampcode.com; deja reads those its plugin has written out, and older local ones |
+| Ante | ✅ | ✕ | ✅ | ✅ | ✅ | ✅ | — |
+| Antigravity | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — |
+| Cherry Studio | ✅ | ✅ | ✅ | ✕ | ✕ | yapıştır | import the server once in Settings -> MCP; enable the skill for the agent |
+| Claude Code | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — |
+| Claw Code | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | none |
+| Cline | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — |
+| CodeArts Desktop | ⚠ | ⚠ | ⚠ | ⚠ | ✕ | yapıştır | — |
+| CodeBuddy Code | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | none |
+| CodeWhale | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | none |
+| Codex CLI | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — |
+| Command Code | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | none |
+| Continue | ✅ | ⚠ | ✅ | ✅ | ✅ | ✅ | — |
+| Copilot CLI | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — |
+| VS Code Copilot Chat | ✅ | ✅ | ✅ | ✅ | ✕ | ✅ | — |
+| Crush | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | sqlite3 |
+| Cursor | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | sqlite3 (IDE chats, CLI tool output) |
+| DeepSeek Harness | ✅ | ✅ | ✅ | ✅ | ✕ | ✅ | zstd |
+| Devin CLI | ✅ | ✅ | ✅ | ✕ | ✅ | ✅ | sqlite3 |
+| Doubao | ⚠ | ⚠ | ⚠ | ⚠ | ✕ | yapıştır | — |
+| Gemini CLI | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — |
+| gajae-code | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | none |
+| Goose | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | deja goose |
+| Grok Build | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | sqlite3 (grok-dev store) |
+| Hermes | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | sqlite3 |
+| JetBrains AI Assistant | ✅ | ⚠ | ⚠ | ⚠ | ✕ | yapıştır | none |
+| Junie | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | none |
+| Kilo Code | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | sqlite3 for the CLI store |
+| Kimchi Coding | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | none |
+| Kimi Code | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — |
+| Kiro | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | sqlite3 for the CLI database |
+| MiniMax Code | ✅ | ✅ | ✅ | ✕ | ✅ | ✅ | the MiniMax Code CLI (`mcode`) for `deja resume` and `deja handoff --to mcode --exec`; `sqlite3` for the session's workspace |
+| MiMo-Code | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | sqlite3 |
+| Muse Code | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | none |
+| TeleAgent | ⚠ | ⚠ | ⚠ | ⚠ | ✕ | yapıştır | sqlite3 |
+| Omnigent | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | sqlite3 |
+| omp (Oh My Pi) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — |
+| OpenClaw | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | sqlite3 (2026.8+ store); zstd for .zst archives and compressed events (2026.9.9+) |
+| opencode | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | sqlite3 |
+| Orca | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | sqlite3 |
+| pi | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — |
+| prime-agent (PrimeIntellect) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — |
+| Qoder | ? | ? | ? | ? | ? | yapıştır | none |
+| Qwen Code | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — |
+| GigaCode CLI | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — |
+| Reasonix | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | zstd for 1.x sessions |
+| Roo Code | ✅ | ✕ | ✅ | ✅ | ✅ | yapıştır | roo CLI (editor tasks reopen in the editor) |
+| Senpi | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | none |
+| TRAE CLI | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | none |
+| Windsurf / Devin Desktop | ✅ | ⚠ | ✅ | ✅ | ✕ | yapıştır | none |
+| ZCode | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | sqlite3 for the CLI database |
+| Zed | ✅ | ✕ | ✅ | ✅ | ✕ | yapıştır | sqlite3 + zstd |
 
-`deja install --auto` bunları da diğerleri gibi bağlar ve bu her zaman en kısa yoldur. Ayrıca her birinin
-kendi ekosisteminde bir paketi var; eklentilerini oradan kuranlar için:
+✅ çalışır &middot; — mümkün, henüz yapılmadı &middot; ✕ ajanda mekanizma yok &middot; ⚠ ajan desteği bekleniyor &middot; ? incelenmedi
 
-| Ajan | Paket | Kurulum |
+</details>
+<!-- matrix:end -->
+
+<details>
+<summary><h3>Kendi paketine sahip araçlar</h3></summary>
+
+`deja install --auto` tüm entegrasyonları bağlar. Ekosistemin kendi paket yöneticisini tercih edenler için çakışmasız birlikte çalışan paketler mevcuttur:
+
+<!-- packages:start -->
+| Ajan / İstemci | Paket | Kurulum |
 | --- | --- | --- |
 | opencode | npm `opencode-deja` | `opencode plugin add opencode-deja` |
 | DeepSeek Harness | npm `dsh-deja` | `dsh plugin --profile web add dsh-deja` |
 | Zed | `deja-context-server` | Zed → Extensions → deja |
-| Kimi Code | eklenti `deja` | `/plugins install https://github.com/vshulcz/deja-vu` |
-| Gemini CLI | [Gemini CLI Extensions Gallery](https://geminicli.com/extensions/) içinde `@vshulcz/deja` uzantısı | `gemini extensions install https://github.com/vshulcz/deja-vu` |
-| Antigravity | `deja-vu` eklentisi ([`antigravity-plugin/`](../../antigravity-plugin/)) | `agy plugin install deja-vu` |
-| Codex CLI | eklenti `deja-vu` | `codex plugin marketplace add https://github.com/vshulcz/deja-vu`, sonra `codex plugin add deja-vu@deja-vu` |
-| Grok Build | eklenti `deja` | `grok plugin marketplace add vshulcz/deja-vu`, sonra `grok plugin install deja` |
-| OpenClaw | ClawHub ve npm `@vshulcz/openclaw-deja` | `openclaw plugins install clawhub:@vshulcz/openclaw-deja` |
-| pi (ve omp) | npm `@vshulcz/pi-deja` | `pi install npm:@vshulcz/pi-deja` |
-| Hermes | Hermes eklenti kataloğunda `deja-memory` bellek sağlayıcısı | `hermes plugins install deja-memory` ya da GitHub'dan: `hermes plugins install vshulcz/deja-vu/extensions/hermes` |
+| Kimi Code | plugin `deja` | `/plugins install https://github.com/vshulcz/deja-vu` |
+| Gemini CLI | extension `@vshulcz/deja` | `gemini extensions install https://github.com/vshulcz/deja-vu` |
+| Antigravity | plugin `deja-vu` ([`antigravity-plugin/`](../../antigravity-plugin/)) | `agy plugin install deja-vu` |
+| Codex CLI | plugin `deja-vu` | `codex plugin marketplace add https://github.com/vshulcz/deja-vu` then `codex plugin add deja-vu@deja-vu` |
+| Grok Build | plugin `deja` | `grok plugin marketplace add vshulcz/deja-vu` then `grok plugin install deja` |
+| OpenClaw | ClawHub &amp; npm `@vshulcz/openclaw-deja` | `openclaw plugins install clawhub:@vshulcz/openclaw-deja` |
+| pi (and omp) | npm `@vshulcz/pi-deja` | `pi install npm:@vshulcz/pi-deja` |
+| Hermes | memory provider `deja-memory` | `hermes plugins install vshulcz/deja-vu/extensions/hermes` |
 | Magpie | npm `@vshulcz/magpie-deja` | `magpie plugin add @vshulcz/magpie-deja` |
-| Orca | v2 `trusted-worker` eklentisi `deja` | `Orca → Plugins → extensions/orca` (yerel MCP ve kancalar için `deja install orca`) |
-| CodeWhale | Claude uyumlu paket `deja-vu` | `/plugin install extensions/codewhale` (yerel kancalar için `deja install codewhale`) |
-| VS Code / Cursor / Windsurf | durum çubuğu uzantısı `vshulcz.deja-status` | `code --install-extension vshulcz.deja-status` |
-| JetBrains IDEs | [JetBrains Marketplace](https://plugins.jetbrains.com/plugin/35998-deja-vu-cross-agent-ai-session-memory) (`com.github.vshulcz.deja-vu`) ([`extensions/jetbrains/`](../../extensions/jetbrains/docs/tr.md)) | `idea installPlugins com.github.vshulcz.deja-vu` |
-| Neovim | `lazy.nvim` ve CodeCompanion eklentisi ([`extensions/nvim/`](../../extensions/nvim/docs/tr.md)) | `{ "vshulcz/deja-vu", opts = {} }` |
-| tmux | [TPM](https://github.com/tmux-plugins/tpm) açılır penceresi (`prefix + D`) ve `#{deja_status}` (`deja.tmux`) | `set -g @plugin 'vshulcz/deja-vu'` |
+| Orca | v2 `trusted-worker` plugin `deja` | `Orca → Plugins → extensions/orca` |
+| CodeWhale | bundle `deja-vu` | `/plugin install extensions/codewhale` |
+| VS Code / Cursor / Windsurf | status extension `vshulcz.deja-status` | `code --install-extension vshulcz.deja-status` |
+| JetBrains IDEs | [JetBrains Marketplace](https://plugins.jetbrains.com/plugin/35998-deja-vu-cross-agent-ai-session-memory) | `idea installPlugins com.github.vshulcz.deja-vu` |
+| Neovim | `lazy.nvim` &amp; CodeCompanion ([`extensions/nvim/`](../../extensions/nvim/)) | `{ "vshulcz/deja-vu", opts = {} }` |
+| tmux | TPM popup &amp; status (`deja.tmux`) | `set -g @plugin 'vshulcz/deja-vu'` |
 | Raycast | [Raycast Store](https://www.raycast.com/vshulcz/deja-vu) | `open raycast://extensions/vshulcz/deja-vu` |
-| CC Switch | tek tıkla MCP ve Skill deposu aktarımı (`ccswitch://`) | [CC Switch'e MCP ekle](ccswitch://v1/import?resource=mcp&apps=claude,codex,gemini,opencode&config=eyJtY3BTZXJ2ZXJzIjp7ImRlamEiOnsiY29tbWFuZCI6Im5weCIsImFyZ3MiOlsiLXkiLCJAdnNodWxjei9kZWphLXZ1Iiwic2VydmUiXX19fQ==) · [Ajan geçiş kılavuzu](https://vshulcz.github.io/deja-vu/guide/switch-agents-without-losing-context.html) |
+| Spec Kit | Spec Kit extension | `specify extension add deja-vu --from https://github.com/vshulcz/deja-vu/releases/latest/download/deja-spec-kit.zip` |
+| CC Switch | 1-click import (`ccswitch://`) | [Add MCP to CC Switch](ccswitch://v1/import?resource=mcp&apps=claude,codex,gemini,opencode&config=eyJtY3BTZXJ2ZXJzIjp7ImRlamEiOnsiY29tbWFuZCI6Im5weCIsImFyZ3MiOlsiLXkiLCJAdnNodWxjei9kZWphLXZ1Iiwic2VydmUiXX19fQ==) |
+<!-- packages:end -->
 
-İki yoldan biri yeter, ikisi birden de bir şey bozmaz: her paket önce `deja install`'ın yazdığını okur.
-opencode, dsh ve OpenClaw yalnızca eksiği tamamlar; Kimi, Grok, Codex ve pi kurucu zaten bağladıysa geri
-çekilir; Zed'de iki taraf aynı sunucu kimliğini kullanır. Yani kurulum sırası önemli değil.
+Bağımsız ajan skill'leri (`npx skills add https://github.com/vshulcz/deja-vu --skill deja-search`, `openclaw skills install @vshulcz/deja-search`, `hermes skills install vshulcz/deja-vu/skills/deja-search`) kurulu `deja` ikilisini kullanır.
 
-Hepsi sizin kurduğunuz deja'yı kullanır; paketin içindeki kopya yalnızca yedektir.
+</details>
 
-Bir [Spec Kit](https://github.com/github/spec-kit) projesinde bir uzantı `/speckit.deja-vu.recall`
-komutunu ekler; bu komut özelliği uygulamadan önce geçmiş oturumlarda arama yapar:
+## Anlamsal arama (isteğe bağlı)
+
+BM25 üzerinde hibrit vektör yeniden sıralamasını açmak için `DEJA_EMBED_URL` değişkenini `deja embed` için yerel Ollama, LM Studio veya OpenAI uyumlu bir embedding uç noktasına yönlendirin. Uç nokta yapılandırılmadığında veya erişilemediğinde sözcüksel arama ve MCP çağrısı normal çalışmayı sürdürür.
+
+<details>
+<summary>Uç nokta değişkenleri, ön ekler ve yan depolama</summary>
 
 ```sh
-specify extension add deja-vu --from https://github.com/vshulcz/deja-vu/releases/latest/download/deja-spec-kit.zip
+export DEJA_EMBED_URL='https://api.openai.com/v1/embeddings'
+export DEJA_EMBED_MODEL='text-embedding-3-small'
+export OPENAI_API_KEY='sk-...'
+deja embed
 ```
 
-## İsteğe bağlı anlamsal geri çağırma
+`DEJA_EMBED_URL` tanımlı değilse `deja embed`, `DEJA_EMBED_OFF=1` veya `DEJA_EMBED_URL=off` verilmedikçe `localhost:11434` ve `localhost:1234` adreslerini yoklar. Özel yetkili uç noktalar için `DEJA_EMBED_KEY` kullanın (`OPENAI_API_KEY` yalnızca `https://api.openai.com` adresine gönderilir). Sorgu/pasaj ön eki isteyen modeller `DEJA_EMBED_QUERY_PREFIX` ve `DEJA_EMBED_PASSAGE_PREFIX` değişkenlerini kabul eder.
 
-`DEJA_EMBED_URL` ile `deja embed`'i yerel bir Ollama'ya, LM Studio'ya veya OpenAI uyumlu herhangi bir uç
-noktaya yönlendirin; başka sözcüklerle sorulan soru da isabet etsin. Kullanılabilir bir çalışma zamanı yoksa
-sözcüksel arama ve MCP geri çağırma her zamanki gibi çalışır.
+Vektörler `index.db` yanında `.vectors.bin` dosyasında tutulur. 1,024 boyutlu float32 embedding'ler her 1k ileti için ~4 MB kaplar. Gönderilen metin maskelenir ve ~2k karakterle sınırlandırılır.
 
-## Kanıt
+</details>
 
-<p>
-Bu makinenin daha önce çözdüğü bir işte <b>%58 daha az token</b> &middot; LongMemEval-S üzerinde (470 soruluk temizlenmiş küme) <b>%88.9 hit@1</b> &middot; LoCoMo üzerinde <b>%71.9</b> &middot; gigabaytlarca geçmişte <b>milisaniyelik</b> sorgular<br>
-<sub>Kol başına on bir çalıştırma: hiçbir şey bağlı değilken 126,222'ye karşı 53,558 token; sonraki bir sürümde yine on birer çalıştırma: 103,443'e karşı 52,815 &middot;
-<a href="https://vshulcz.github.io/deja-vu/guide/day-zero.html">bir işi bitirmenin maliyeti</a> &middot;
-her iki erişim değerlendirme düzeneği de bu depoda ve açık veri kümelerinde dakikalar içinde koşuyor &middot;
-<a href="https://vshulcz.github.io/deja-vu/guide/benchmarks.html">sayıları kendiniz doğrulayın</a></sub>
-</p>
+## Karşılaştırmalar
+
+88.9% hit@1 (LongMemEval-S temizlenmiş 470 soru), `88.2% hit@1` ve `97.2% R@5` (500 sorunun tamamı), LoCoMo üzerinde `71.9% hit@1`, tekrarlanan depo görevlerinde `58%` daha az token ve süreç içi `0.7–0.8 ms` arama (`deja bench recall`). Yinelenebilir ölçüm sürücüleri depoda yer alır ([ölçüm kılavuzu](https://vshulcz.github.io/deja-vu/guide/benchmarks.html)).
 
 ```sh
-deja bench recall     # sıralama gerilemesi için alt sınır: 100 sorgu, yarısı Rusça, geri çağırma düşerse CI kırılır
-deja bench context    # tohumlu 30 görev zinciri ve beş olumsuz kontrol
-deja bench block      # teslim edilen metin parçasında yanıt hâlâ var mı
-deja bench prompt     # prompt başına kanca ne zaman konuşuyor, ne zaman yanlış konuşuyor
-deja bench ingest     # bir indeks güncellemesinin maliyeti: değişiklik yok, bir tur eklendi, yeni bir kayıt dosyası, dosyanın tümden yeniden yazılması
-deja bench read       # veritabanı tabanlı bir deponun okunma maliyeti ve tek bir uzun değerin buna etkisi
+deja bench recall     # 100 sorguluk çift dilli sıralama gerileme eşiği
+deja bench context    # 30 sabit görev zinciri ve negatif kontrol
+deja bench block      # compaction ve oturum başlangıcı kalıcılık oranı
+deja bench prompt     # tur başına tetikleme kesinliği ve yanlış pozitif paketi
+deja bench ingest     # ekleme, yeniden yazma ve yeniden adlandırma maliyeti
+deja bench read       # SQLite okuyucu ölçekleme testi
 ```
 
-Bağlam deneyi, deja'nın geri çağırmasını tam geçmişle, naif grep ile ve soğuk başlangıçla karşılaştırır.
-Varsayılan tohumda:
+<details>
+<summary>Ölçüm sonuçları ve mimari karşılaştırma</summary>
 
-| Yaklaşım | Token (ortanca) | Kapsam (ortanca) | Olumsuz kontrol token'ı |
-| --- | ---: | ---: | ---: |
-| deja-recall | 1,096 | 1.00 | 0 |
-| full-history | 80,547 | 1.00 | 78,145 |
-| naive-grep | 273,238 | 1.00 | 0 |
-| cold | 0 | 0.00 | 0 |
+- **LongMemEval-S / LoCoMo:** [`docs/benchmarks/`](../benchmarks/) altındaki JSON çıktıları `88.9% hit@1` (470 soru), `88.2% hit@1` / `97.2% R@5` (500 soru) ve LoCoMo `71.9% hit@1` gösterir.
+- **Token maliyeti (`Bench` A/B):** belleksiz 126,222 token'a karşı 53,558; 11 dönüşümlü koşuda 103,443'e karşı 52,815 (**`58%` daha az token**).
+- **Gerçek depo gecikmesi (2,419–2,754 oturum, 179k–358k ileti, 1.9–5.7 GB):** 0.7–0.8 ms süreç içi medyan arama (LongMemEval-S yığınlarında ~15 ms), tazelik denetimi dahil CLI uçtan uca `~0.2–0.25 s`, değişiklik yokken `~50 ms`, ham boyutun ~`4%`ü kadar dizin (5.7 GB üzerinde 232 MB; 19k oturumda sıkıştırılmış 185 MB).
 
-Ham günlüklerde grep yapmakla aynı olgu kapsamı, yaklaşık 250 kat daha az token'la; tümünü yeniden oynatarak
-bulunan oturumlardan yaklaşık 70 kat az; ve ilgili geçmişi olmayan zincirlere hiçbir şey enjekte edilmiyor.
-Külliyat üreteci ve ilgililik etiketlemesi sıradan, okunabilir Go kodudur. Herhangi bir sayıya inanmadan önce
-orada "ilgili"nin nasıl tanımlandığına bakın — bizimkiler dahil.
+| Model | Kurulum öncesi geçmiş | Yakalama adımı | Çalışma zamanı bağımlılığı | Dosya kurtarma |
+| --- | --- | --- | --- | --- |
+| **deja-vu** (kayıt dizini) | 53 araçtaki tüm kayıtlar | Yok | Tek Go ikilisi | `deja restore <path>` |
+| İleri kayıt MCP sunucuları | Boş başlar | Açık yazma / gözlemci hook'ları | Arka plan işçisi / LLM çağrıları | Hayır |
+| Ham kayıt grep'i | Tam metin kayıtlar | Yok | Elle arama, yüksek gürültü | Hayır |
 
-Gerçek bir depoda ölçüldü: 2,419 oturum, 179k mesaj, 1.9 GB kayıt.
+Yöntem ayrıntıları için [karşılaştırma metodolojisi](https://vshulcz.github.io/deja-vu/guide/compare.html).
 
-| Ölçüt | Sonuç |
-| --- | --- |
-| Süreç içi sorgu | ortanca **0.7–0.8 ms**, LongMemEval-S samanlıklarında yaklaşık 15 ms |
-| Uçtan uca `deja <sorgu>` | o depoda ortanca yaklaşık 0.2 s: süreç başlatma, tüm depoların tazelik denetimi, sıralama, yazdırma |
-| Yalnızca tazelik denetimi | hiçbir şey değişmediğinde yaklaşık 50 ms |
-| İndeks boyutu | 200 MB, külliyatın yaklaşık %10'u |
+</details>
 
-İndeks artımlıdır. Bir oturum dosyası uzadığında yalnızca o dosya yeniden okunur.
-
-## Nasıl çalışır
-
-`~/.cache/deja` içinde yerel bir ters indeks: JSONL ve SQLite depolarını ayrıştırır, kimlik bilgilerini
-temizler, `records.bin` ile sözcük kovalarını yazar ve her dosyanın durumunu `manifest.gob` içinde tutar;
-böylece ikinci çalıştırma yalnızca değişeni alır. MCP sunucusu, istatistikler, share ve sync aynı indeksi
-okur. Ayrıntılar [docs/ARCHITECTURE.md](../../docs/ARCHITECTURE.md) dosyasında.
-
-## Sık sorulanlar
+## Yapılandırma ve SSS
 
 <details>
-<summary><b>Diğer bellek araçlarından farkı ne?</b></summary>
+<summary><b>~/.config/deja altındaki yapılandırma dosyaları</b></summary>
 
-| | deja | Bellek platformları | Oturum araması |
-| --- | :-: | :-: | :-: |
-| Kurulmadan önceki işi bilir | evet | hayır | evet |
-| Bir toplama adımı gerekir | hayır, dökümün kendisi bellektir | olguları ajan ya da kodunuz yazar | hayır |
-| LLM veya gömme anahtarı gerekir | hayır | evet | isteğe bağlı |
-| Sorulmadan geri çağırır | oturum başlangıcında ve araç çalıştırılmadan önce | hayır | hayır |
-
-[Tam karşılaştırma](https://vshulcz.github.io/deja-vu/guide/compare.html) bunlardan on beş tanesini kapsıyor.
+- `policy.json` (`DEJA_POLICY_FILE`): kaynağa göre etkinleştirme kuralları (`local`/`imported`/`repo` için `search`/`mcp`/`auto`), `ignore` yol kalıpları, `auto_index`, `search_only`.
+- `exclude`: satır başına proje adları, yol kalıpları veya `harness:<name>` (`DEJA_EXCLUDE_PROJECTS`, `DEJA_EXCLUDE_HARNESSES`).
+- `projects`: birden çok worktree'yi tek proje altında toplayan `<path> = <name>` eşlemeleri.
+- `rules.md`: `deja rules sync` ile kurulu kural dosyalarına aktarılan kalıcı yönergeler.
+- Hook kapsamı: `DEJA_RECALL=safe` (varsayılan, 2 KB / 3 oturum sınırı), `aggressive` (4 KB / 6 oturum) veya `off`.
 
 </details>
 
 <details>
-<summary><b>Ajanımı yavaşlatır mı?</b></summary>
+<summary><b>Çoklu checkout projeleri ve tam kaldırma</b></summary>
 
-Bir geri çağırma, yerel indekse yapılan sözcüksel bir sorgudur: ortanca 0.7–0.8 ms
-ve hiçbir şey model beklemez. Kanca, süreç başlatmayı ve depoların tazelik denetimini ekler; 19k oturumluk bir indekste
-her istemdeki kanca ortanca 107 ms sürer.
-
-</details>
-
-<details>
-<summary><b>Claude Code oturum geçmişi nerede ve aranabilir mi?</b></summary>
-
-`~/.claude/projects` altında, oturum başına bir JSONL
-dosyası; Codex `~/.codex/sessions` altında, Cursor ise SQLite `state.vscdb` içinde. deja bunları
-yerinde okur: yalın `deja` onları aramak ve okumak için bir ekran açar, `deja search` aynısını bir betikten yapar, `deja last` tüm ajanların son oturumlarını listeler, `deja view` ise tüm geçmişi yerel bir sayfa
-olarak açar. Ajan başına yollar
-[oturumların saklandığı yer](https://vshulcz.github.io/deja-vu/guide/where-sessions-are-stored.html)
-sayfasında.
-
-</details>
-
-<details>
-<summary><b>Claude Code geçmişim kayboldu, gitti mi?</b></summary>
-
-Claude Code 30 günden eski kayıtları siler
-(`~/.claude/settings.json` içindeki `cleanupPeriodDays`) ve `claude --resume` yalnızca kalanları listeler.
-deja'nın temizlikten önce indekslediği oturumlar, dosya kaybolduktan sonra da aranabilir kalır. Ayrıntılar
-[diskteki oturum dosyaları](https://vshulcz.github.io/deja-vu/guide/session-files-on-disk.html) sayfasında.
-
-</details>
-
-<details>
-<summary><b>Her şeyi nasıl silerim?</b></summary>
+Checkout yollarını `~/.config/deja/projects` altında birleştirin (`~/work/repo = work`) ve `deja index --rebuild` çalıştırın. Tüm durum verilerini ve kurulan hook'ları kaldırmak için:
 
 ```sh
 deja uninstall --all
 rm -rf ~/.cache/deja ~/.local/share/deja ~/.config/deja
 ```
 
-İndeks `~/.cache/deja` altında, `remember` ve `promote` notlarınız
-`~/.local/share/deja` altında, kurallar, hariç tutma listesi ve hook başlatıcısı ise
-`~/.config/deja` altındadır (ayarlanmışsa `XDG_DATA_HOME` ve `XDG_CONFIG_HOME` altında;
-Windows'ta notlar `%AppData%\deja` içindedir).
-
 </details>
 
-## Kılavuzlar
+## Dokümantasyon
 
-Özelliklere göre değil, durumlara göre yazıldı:
+- [Başlangıç](https://vshulcz.github.io/deja-vu/guide/getting-started.html) · [Mimari](../ARCHITECTURE.md) · [CLI ve yapılandırma başvurusu](https://vshulcz.github.io/deja-vu/guide/commands.html)
+- [Compaction kurtarma](../compaction.md) · [Güvenlik modeli](../SECURITY-MODEL.md) · [Oturum biçimi kayıt defteri](https://vshulcz.github.io/deja-vu/registry/README.html)
+- [Oturumların saklandığı yerler](https://vshulcz.github.io/deja-vu/guide/where-sessions-are-stored.html) · [Karşılaştırmalar](https://vshulcz.github.io/deja-vu/guide/benchmarks.html)
 
-- [Bir kodlama ajanı önceki konuşmaları hatırlar mı?](https://vshulcz.github.io/deja-vu/guide/does-my-agent-remember.html) — her ajan oturumlar arasında neyi bırakıyor, neyi kaybediyor
-- [Diskteki oturum dosyaları](https://vshulcz.github.io/deja-vu/guide/session-files-on-disk.html) — `~/.claude/projects` ne kadar büyür ve silmenin bedeli nedir
-- [Ajan bağlamınızı az önce kaybetti](https://vshulcz.github.io/deja-vu/guide/lost-context.html) — çökmeden sonra, clear'dan sonra ya da oturum boş döndüğünde
-- [Bağlam penceresi doldu](https://vshulcz.github.io/deja-vu/guide/context-window-full.html) — sıkıştırma gerçekte neyi koruyor, ölçümlerle, ve yerine ne yapılabilir
-- [Dünkü oturuma devam etmek](https://vshulcz.github.io/deja-vu/guide/resume-a-session.html) — tüm ajanlar arasında bulup ait olduğu araçta açmak
-- [Ajan, zaten düzelttiğiniz bir hatayı yeniden yaptı](https://vshulcz.github.io/deja-vu/guide/repeated-mistakes.html)
-- [Bunun çözüldüğü oturumu bulmak](https://vshulcz.github.io/deja-vu/guide/find-a-session.html)
-- [Ajanlar oturumlar arasında neden unutur](https://vshulcz.github.io/deja-vu/guide/forgetting.html) · [her ajan geçmişini nerede tutar](https://vshulcz.github.io/deja-vu/guide/where-sessions-are-stored.html)
-- [Sıkıştırmanın kaybettikleri](https://vshulcz.github.io/deja-vu/guide/after-compaction.html) · [ajan değiştirmek](https://vshulcz.github.io/deja-vu/guide/switching-agents.html) · [ajanların ne yaptığını denetlemek](https://vshulcz.github.io/deja-vu/guide/auditing-agents.html) · [bir konuşmayı dışa aktarmak](https://vshulcz.github.io/deja-vu/guide/export-conversations.html) · [makineler arasında](https://vshulcz.github.io/deja-vu/guide/sync-across-machines.html) · [belleğin token maliyeti](https://vshulcz.github.io/deja-vu/guide/token-cost.html)
+## Katkı ve destek
 
-## Geliştirme
+PR göndermeden önce `make build test lint` çalıştırın; bkz. [CONTRIBUTING.md](../../CONTRIBUTING.md) ve [ROADMAP.md](../../ROADMAP.md). Yeni ayrıştırıcılar için başlangıç: [`docs/ARCHITECTURE.md#source-parsers`](../ARCHITECTURE.md#source-parsers).
 
-`make build test lint`, ardından [CONTRIBUTING.md](../../CONTRIBUTING.md).
-Yeni bir araç [ayrıştırıcı kaydından](../../docs/ARCHITECTURE.md#source-parsers) başlar.
-Öncelikler ve yapmayacaklarımız [ROADMAP.md](../../ROADMAP.md) dosyasında.
-
-## Destek
-
-Hatalar ve sorular [issues](https://github.com/vshulcz/deja-vu/issues) sayfasına gider.
-İstismar edilebilir olduğunu düşündüğünüz her şey bunun yerine [SECURITY.md](../../SECURITY.md) içindeki
-özel bildirim bağlantısı üzerinden iletilir. deja'nın neyi okuduğu, hiçbir yere neyi göndermediği ve
-bir projeyi hariç tutma ya da oturum unutma adımları [Gizlilik](#gizlilik) bölümündedir.
-
-## Lisans
+Hata bildirimlerini [GitHub Issues](https://github.com/vshulcz/deja-vu/issues) üzerinden açın; güvenlik açıklarını [SECURITY.md](../../SECURITY.md) aracılığıyla bildirin.
 
 MIT © [Vladislav Shulcz](https://github.com/vshulcz)
+
+<!-- source-sha256: 3a6a861bac5b37ae -->

@@ -1,6 +1,8 @@
 # @vshulcz/openclaw-deja
 
-[English](../README.md) | [简体中文](zh.md) | [繁體中文](zh-TW.md) | 日本語 | [한국어](ko.md) | [Español](es.md) | [Português](pt.md) | [Français](fr.md) | [Deutsch](de.md) | [Русский](ru.md) | [Türkçe](tr.md) | [हिन्दी](hi.md)
+<!-- ext-lang-switcher:start -->
+[English](../README.md) | [简体中文](zh.md) | 日本語 | [한국어](ko.md) | [Русский](ru.md)
+<!-- ext-lang-switcher:end -->
 
 [![#1 Go Repository Of The Day](https://trendshift.io/api/badge/trendshift/repositories/83640/daily?language=Go)](https://trendshift.io/repositories/83640)
 
@@ -99,3 +101,5 @@ openclaw config set plugins.entries.deja-vu.hooks.allowConversationAccess true
 インデックスは `~/.cache/deja/index.db`（`DEJA_INDEX_DIR` で変更可）に保管され、`sk-*`、`ghp_*`、`AKIA*`、`Bearer` 等を構築時に自動削除します。明示的な `deja embed` を使わない限り完全ローカルで動作し、`deja install --auto` で 53 ツール全体に一括導入できます。
 
 [deja-vu](https://github.com/vshulcz/deja-vu) の一部です。MIT。
+
+<!-- source-sha256: a4d70de422882a00 -->

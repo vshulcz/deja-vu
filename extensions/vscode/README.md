@@ -2,11 +2,13 @@
 
 
 [![#1 Go Repository Of The Day](https://trendshift.io/api/badge/trendshift/repositories/83640/daily?language=Go)](https://trendshift.io/repositories/83640)
-English | [简体中文](https://github.com/vshulcz/deja-vu/blob/main/extensions/vscode/docs/zh.md) | [繁體中文](https://github.com/vshulcz/deja-vu/blob/main/extensions/vscode/docs/zh-TW.md) | [日本語](https://github.com/vshulcz/deja-vu/blob/main/extensions/vscode/docs/ja.md) | [한국어](https://github.com/vshulcz/deja-vu/blob/main/extensions/vscode/docs/ko.md) | [Español](https://github.com/vshulcz/deja-vu/blob/main/extensions/vscode/docs/es.md) | [Português](https://github.com/vshulcz/deja-vu/blob/main/extensions/vscode/docs/pt.md) | [Français](https://github.com/vshulcz/deja-vu/blob/main/extensions/vscode/docs/fr.md) | [Deutsch](https://github.com/vshulcz/deja-vu/blob/main/extensions/vscode/docs/de.md) | [Русский](https://github.com/vshulcz/deja-vu/blob/main/extensions/vscode/docs/ru.md) | [Türkçe](https://github.com/vshulcz/deja-vu/blob/main/extensions/vscode/docs/tr.md) | [हिन्दी](https://github.com/vshulcz/deja-vu/blob/main/extensions/vscode/docs/hi.md)
+<!-- ext-lang-switcher:start -->
+English | [简体中文](https://github.com/vshulcz/deja-vu/blob/main/extensions/vscode/docs/zh.md) | [日本語](https://github.com/vshulcz/deja-vu/blob/main/extensions/vscode/docs/ja.md) | [한국어](https://github.com/vshulcz/deja-vu/blob/main/extensions/vscode/docs/ko.md) | [Русский](https://github.com/vshulcz/deja-vu/blob/main/extensions/vscode/docs/ru.md)
+<!-- ext-lang-switcher:end -->
 
 **Your coding agents stop re-debugging what you already fixed.**
 
-[deja-vu](https://github.com/vshulcz/deja-vu) indexes the session transcripts Claude Code, Cursor, Codex, Windsurf, Copilot Chat, OpenCode, Cline, Roo Code and 41 other coding agents already write to disk — locally, in one Go binary, with no LLM and no background daemon.
+[deja-vu](https://github.com/vshulcz/deja-vu) indexes the session transcripts Claude Code, Cursor, Codex, Windsurf, Copilot Chat, OpenCode, Cline, Roo Code and 45 other coding agents already write to disk — locally, in one Go binary, with no LLM and no background daemon.
 
 **[Documentation](https://vshulcz.github.io/deja-vu/guide/getting-started.html)** · **[Benchmarks](https://vshulcz.github.io/deja-vu/guide/benchmarks.html)**
 

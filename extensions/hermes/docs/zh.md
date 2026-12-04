@@ -1,6 +1,8 @@
 # deja-memory for Hermes
 
-[English](../README.md) | 简体中文 | [繁體中文](zh-TW.md) | [日本語](ja.md) | [한국어](ko.md) | [Español](es.md) | [Português](pt.md) | [Français](fr.md) | [Deutsch](de.md) | [Русский](ru.md) | [Türkçe](tr.md) | [हिन्दी](hi.md)
+<!-- ext-lang-switcher:start -->
+[English](../README.md) | 简体中文 | [日本語](ja.md) | [한국어](ko.md) | [Русский](ru.md)
+<!-- ext-lang-switcher:end -->
 
 [![#1 Go Repository Of The Day](https://trendshift.io/api/badge/trendshift/repositories/83640/daily?language=Go)](https://trendshift.io/repositories/83640)
 
@@ -53,3 +55,5 @@ hermes config set memory.provider deja-memory
 `deja install hermes-auto` 会将此后端写入 `~/.hermes/plugins/deja-memory`，并连同 MCP 服务与 `pre_llm_call` 钩子插件一并部署。此处扩展文件与安装器出自同一份源码（`cmd/deja/install_hermes_memory.go`）；唯一差异在于本扩展从 `PATH` 查找 `deja`，而安装器会把路径直接写入。一旦两者产生漂移，`TestHermesExtensionIsTheProviderInstallWrites` 测试就会报错。
 
 [deja-vu](https://github.com/vshulcz/deja-vu) 生态组件。MIT 协议。
+
+<!-- source-sha256: 4b17b38fdad92fef -->

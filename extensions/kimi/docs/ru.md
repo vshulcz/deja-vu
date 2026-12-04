@@ -1,6 +1,8 @@
 # deja для Kimi Code
 
-[English](../README.md) | [简体中文](zh.md) | [繁體中文](zh-TW.md) | [日本語](ja.md) | [한국어](ko.md) | [Español](es.md) | [Português](pt.md) | [Français](fr.md) | [Deutsch](de.md) | Русский | [Türkçe](tr.md) | [हिन्दी](hi.md)
+<!-- ext-lang-switcher:start -->
+[English](../README.md) | [简体中文](zh.md) | [日本語](ja.md) | [한국어](ko.md) | Русский
+<!-- ext-lang-switcher:end -->
 
 [![#1 Go Repository Of The Day](https://trendshift.io/api/badge/trendshift/repositories/83640/daily?language=Go)](https://trendshift.io/repositories/83640)
 
@@ -74,3 +76,5 @@ CLI записывает тот же MCP-сервер в `~/.kimi-code/mcp.json`
 MIT
 
 Часть [deja-vu](https://github.com/vshulcz/deja-vu). Лицензия MIT.
+
+<!-- source-sha256: 559957760d79c36d -->

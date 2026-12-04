@@ -1,7 +1,9 @@
 # deja-vu for JetBrains IDEs
 
 [![#1 Go Repository Of The Day](https://trendshift.io/api/badge/trendshift/repositories/83640/daily?language=Go)](https://trendshift.io/repositories/83640)
-[English](../README.md) | 简体中文 | [繁體中文](zh-TW.md) | [日本語](ja.md) | [한국어](ko.md) | [Español](es.md) | [Português](pt.md) | [Français](fr.md) | [Deutsch](de.md) | [Русский](ru.md) | [Türkçe](tr.md) | [हिन्दी](hi.md)
+<!-- ext-lang-switcher:start -->
+[English](../README.md) | 简体中文 | [日本語](ja.md) | [한국어](ko.md) | [Русский](ru.md)
+<!-- ext-lang-switcher:end -->
 
 为 IntelliJ IDEA、GoLand、PyCharm、WebStorm、RustRover、CLion、PhpStorm 与 Rider（`2024.2+`）提供本地跨智能体会话检索、AI 代码行溯源（AI Line Blame）与跨智能体交接。
 
@@ -65,3 +67,5 @@ cd extensions/jetbrains
 ## 许可证
 
 MIT — [github.com/vshulcz/deja-vu](https://github.com/vshulcz/deja-vu)
+
+<!-- source-sha256: c9e29d391b80ecd7 -->

@@ -1,6 +1,8 @@
 # deja-vu for CodeWhale
 
-English | [简体中文](https://github.com/vshulcz/deja-vu/blob/main/extensions/codewhale/docs/zh.md) | [繁體中文](https://github.com/vshulcz/deja-vu/blob/main/extensions/codewhale/docs/zh-TW.md) | [日本語](https://github.com/vshulcz/deja-vu/blob/main/extensions/codewhale/docs/ja.md) | [한국어](https://github.com/vshulcz/deja-vu/blob/main/extensions/codewhale/docs/ko.md) | [Español](https://github.com/vshulcz/deja-vu/blob/main/extensions/codewhale/docs/es.md) | [Português](https://github.com/vshulcz/deja-vu/blob/main/extensions/codewhale/docs/pt.md) | [Français](https://github.com/vshulcz/deja-vu/blob/main/extensions/codewhale/docs/fr.md) | [Deutsch](https://github.com/vshulcz/deja-vu/blob/main/extensions/codewhale/docs/de.md) | [Русский](https://github.com/vshulcz/deja-vu/blob/main/extensions/codewhale/docs/ru.md) | [Türkçe](https://github.com/vshulcz/deja-vu/blob/main/extensions/codewhale/docs/tr.md) | [हिन्दी](https://github.com/vshulcz/deja-vu/blob/main/extensions/codewhale/docs/hi.md)
+<!-- ext-lang-switcher:start -->
+English | [简体中文](https://github.com/vshulcz/deja-vu/blob/main/extensions/codewhale/docs/zh.md) | [日本語](https://github.com/vshulcz/deja-vu/blob/main/extensions/codewhale/docs/ja.md) | [한국어](https://github.com/vshulcz/deja-vu/blob/main/extensions/codewhale/docs/ko.md) | [Русский](https://github.com/vshulcz/deja-vu/blob/main/extensions/codewhale/docs/ru.md)
+<!-- ext-lang-switcher:end -->
 
 Claude-compatible plugin bundle for CodeWhale — exposes the `deja` MCP server (`recall`, `fix`, `blame`, `how`, `orient`, `context`, `remember`, `handoff`), the `deja-history` skill, and `/deja` across sessions from fifty-three AI coding tools.
 

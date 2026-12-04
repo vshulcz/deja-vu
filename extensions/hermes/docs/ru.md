@@ -1,6 +1,8 @@
 # deja-memory для Hermes
 
-[English](../README.md) | [简体中文](zh.md) | [繁體中文](zh-TW.md) | [日本語](ja.md) | [한국어](ko.md) | [Español](es.md) | [Português](pt.md) | [Français](fr.md) | [Deutsch](de.md) | Русский | [Türkçe](tr.md) | [हिन्दी](hi.md)
+<!-- ext-lang-switcher:start -->
+[English](../README.md) | [简体中文](zh.md) | [日本語](ja.md) | [한국어](ko.md) | Русский
+<!-- ext-lang-switcher:end -->
 
 [![#1 Go Repository Of The Day](https://trendshift.io/api/badge/trendshift/repositories/83640/daily?language=Go)](https://trendshift.io/repositories/83640)
 
@@ -53,3 +55,5 @@ hermes config set memory.provider deja-memory
 `deja install hermes-auto` записывает этот провайдер в `~/.hermes/plugins/deja-memory` вместе с MCP-сервером и хук-плагином `pre_llm_call`. Файлы здесь сгенерированы из того же исходника (`cmd/deja/install_hermes_memory.go`); единственное отличие — эта копия ищет `deja` в `PATH`, а не жёстко зашивает путь. Тест `TestHermesExtensionIsTheProviderInstallWrites` падает при любом расхождении.
 
 Часть [deja-vu](https://github.com/vshulcz/deja-vu). Лицензия MIT.
+
+<!-- source-sha256: 4b17b38fdad92fef -->

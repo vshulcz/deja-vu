@@ -1,6 +1,8 @@
 # @vshulcz/openclaw-deja
 
-[English](../README.md) | [简体中文](zh.md) | [繁體中文](zh-TW.md) | [日本語](ja.md) | 한국어 | [Español](es.md) | [Português](pt.md) | [Français](fr.md) | [Deutsch](de.md) | [Русский](ru.md) | [Türkçe](tr.md) | [हिन्दी](hi.md)
+<!-- ext-lang-switcher:start -->
+[English](../README.md) | [简体中文](zh.md) | [日本語](ja.md) | 한국어 | [Русский](ru.md)
+<!-- ext-lang-switcher:end -->
 
 [![#1 Go Repository Of The Day](https://trendshift.io/api/badge/trendshift/repositories/83640/daily?language=Go)](https://trendshift.io/repositories/83640)
 
@@ -99,3 +101,5 @@ git을 통해 `.deja/memory.jsonl`에 검증된 프로젝트 결정 사항과 �
 인덱스는 `~/.cache/deja/index.db`(`DEJA_INDEX_DIR`로 변경 가능)에 저장되며 `sk-*`, `ghp_*`, `AKIA*`, `Bearer` 자격 증명은 색인 단계에서 제거됩니다. `deja embed`를 별도 지정하지 않는 한 로컬에서만 처리되며, `deja install --auto`로 53개 에이전트 전체에 적용할 수 있습니다.
 
 [deja-vu](https://github.com/vshulcz/deja-vu)의 일부입니다. MIT.
+
+<!-- source-sha256: a4d70de422882a00 -->

@@ -39,6 +39,7 @@ deja-stats.svg
 # One line per Go command under scripts/ (verified by `go run ./scripts/ignorecheck`).
 /day0bench
 /demo
+/gendocs
 /genlogo
 /gennav
 /genfeed

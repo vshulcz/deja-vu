@@ -1,6 +1,8 @@
 # deja-vu for Orca
 
-English | [简体中文](https://github.com/vshulcz/deja-vu/blob/main/extensions/orca/docs/zh.md) | [繁體中文](https://github.com/vshulcz/deja-vu/blob/main/extensions/orca/docs/zh-TW.md) | [日本語](https://github.com/vshulcz/deja-vu/blob/main/extensions/orca/docs/ja.md) | [한국어](https://github.com/vshulcz/deja-vu/blob/main/extensions/orca/docs/ko.md) | [Español](https://github.com/vshulcz/deja-vu/blob/main/extensions/orca/docs/es.md) | [Português](https://github.com/vshulcz/deja-vu/blob/main/extensions/orca/docs/pt.md) | [Français](https://github.com/vshulcz/deja-vu/blob/main/extensions/orca/docs/fr.md) | [Deutsch](https://github.com/vshulcz/deja-vu/blob/main/extensions/orca/docs/de.md) | [Русский](https://github.com/vshulcz/deja-vu/blob/main/extensions/orca/docs/ru.md) | [Türkçe](https://github.com/vshulcz/deja-vu/blob/main/extensions/orca/docs/tr.md) | [हिन्दी](https://github.com/vshulcz/deja-vu/blob/main/extensions/orca/docs/hi.md)
+<!-- ext-lang-switcher:start -->
+English | [简体中文](https://github.com/vshulcz/deja-vu/blob/main/extensions/orca/docs/zh.md) | [日本語](https://github.com/vshulcz/deja-vu/blob/main/extensions/orca/docs/ja.md) | [한국어](https://github.com/vshulcz/deja-vu/blob/main/extensions/orca/docs/ko.md) | [Русский](https://github.com/vshulcz/deja-vu/blob/main/extensions/orca/docs/ru.md)
+<!-- ext-lang-switcher:end -->
 
 Orca v2 `trusted-worker` plugin for `deja` — brings session memory across fifty-three AI coding tools (Claude Code, Codex, Cursor, opencode, Gemini CLI, Orca, and more), including sessions recorded before `deja` was installed.
 

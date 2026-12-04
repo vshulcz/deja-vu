@@ -1,164 +1,142 @@
 <p align="center">
-  <a href="https://github.com/vshulcz/deja-vu">
-    <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/vshulcz/deja-vu/main/assets/logo-dark.svg">
-      <img src="https://raw.githubusercontent.com/vshulcz/deja-vu/main/assets/logo.svg" width="330" alt="deja-vu">
-    </picture>
-  </a>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/vshulcz/deja-vu/main/assets/logo-dark.svg">
+    <img src="https://raw.githubusercontent.com/vshulcz/deja-vu/main/assets/logo.svg" width="240" alt="deja-vu">
+  </picture>
 </p>
 
-<p align="center"><b>53개 코딩 에이전트를 아우르는 로컬 공유 기억, 에이전트 간 작업 인계, 코드 복구.</b></p>
+<p align="center"><b>53개 코딩 에이전트를 위한 즉각적인 로컬 메모리 — 디스크에 이미 남아 있는 세션 로그를 바로 읽습니다.</b><br>
+LongMemEval-S <b>97.2% R@5</b> &middot; <b>토큰 58% 절감</b> &middot; LLM 호출 <b>0</b>회, API 비용 <b>$0</b>, <b>0.7 ms</b> 조회 &middot; 단일 Go 바이너리.</p>
 
-<p align="center">Claude Code, Codex, Cursor, OpenClaw, Gemini CLI, OpenCode, Hermes 등 53개 에이전트는 이미 모든 세션을 디스크에 저장합니다.<br>
-deja는 그 기록을 로컬에서 색인해 <code>/compact</code> 이후에도 컨텍스트를 유지하고, <code>deja handoff</code>로 작업을 인계하며, <code>deja restore</code>로 덮어쓴 코드를 복구합니다 — LLM 없이 단일 Go 바이너리로.</p>
-
+<!-- lang-switcher:start -->
 <p align="center"><a href="../../README.md">English</a> | <a href="README.zh.md">简体中文</a> | <a href="README.zh-TW.md">繁體中文</a> | <a href="README.ja.md">日本語</a> | 한국어 | <a href="README.es.md">Español</a> | <a href="README.pt.md">Português</a> | <a href="README.fr.md">Français</a> | <a href="README.de.md">Deutsch</a> | <a href="README.ru.md">Русский</a> | <a href="README.tr.md">Türkçe</a> | <a href="README.hi.md">हिन्दी</a></p>
+<!-- lang-switcher:end -->
 
+<!-- badges:start -->
 <p align="center">
-  <a href="https://trendshift.io/repositories/83640" target="_blank"><img src="https://trendshift.io/api/badge/trendshift/repositories/83640/daily?language=Go" alt="vshulcz/deja-vu — Trendshift" width="250" height="55" /></a>
+  <a href="https://trendshift.io/repositories/83640" target="_blank"><img src="https://trendshift.io/api/badge/trendshift/repositories/83640/daily?language=Go" alt="vshulcz/deja-vu — #1 Go Repository Of The Day on Trendshift" width="250" height="55"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/vshulcz/deja-vu"><img src="https://img.shields.io/github/stars/vshulcz/deja-vu?style=social" alt="GitHub Stars"></a>
   <a href="https://github.com/vshulcz/deja-vu/actions/workflows/ci.yml"><img src="https://github.com/vshulcz/deja-vu/actions/workflows/ci.yml/badge.svg?branch=main&event=push" alt="CI"></a>
   <a href="https://github.com/vshulcz/deja-vu/actions/workflows/ci.yml"><img src="https://img.shields.io/badge/coverage-88%25-brightgreen" alt="Coverage"></a>
-  <a href="https://github.com/vshulcz/deja-vu/releases/latest"><img src="https://img.shields.io/github/v/release/vshulcz/deja-vu" alt="Release"></a>
-  <a href="https://mcptoplist.com/server/io.github.vshulcz%2Fdeja-vu"><img src="https://mcptoplist.com/badge/io.github.vshulcz%2Fdeja-vu.svg" alt="MCP Toplist"></a>
-  <a href="https://www.npmjs.com/package/@vshulcz/deja-vu"><img src="https://img.shields.io/npm/v/%40vshulcz%2Fdeja-vu" alt="npm"></a>
-  <a href="https://opensource.org/licenses/MIT"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License: MIT"></a>
+  <a href="https://github.com/vshulcz/deja-vu/releases"><img src="https://img.shields.io/github/v/release/vshulcz/deja-vu" alt="Release"></a>
+  <a href="../../LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT License"></a>
+  &middot;
+  <a href="https://vshulcz.github.io/deja-vu/">웹사이트</a> &middot; <a href="https://vshulcz.github.io/deja-vu/view/">라이브 데모</a> &middot; <a href="https://vshulcz.github.io/deja-vu/guide/getting-started.html">문서</a> &middot; <a href="https://vshulcz.github.io/deja-vu/guide/benchmarks.html">벤치마크</a> &middot; <a href="https://vshulcz.github.io/deja-vu/guide/compare.html">비교</a> &middot; <a href="../ARCHITECTURE.md">아키텍처</a>
 </p>
+<!-- badges:end -->
 
-<p align="center"><a href="https://github.com/vshulcz/deja-vu"><b>★ vshulcz/deja-vu (GitHub)</b></a> &middot; <a href="https://vshulcz.github.io/deja-vu/"><b>문서 및 대화형 검색</b></a> &middot; <a href="https://vshulcz.github.io/deja-vu/view/"><b>브라우저 라이브 데모</b></a> &middot; <a href="https://vshulcz.github.io/deja-vu/guide/benchmarks.html">벤치마크</a> &middot; <a href="https://vshulcz.github.io/deja-vu/guide/compare.html">비교</a></p>
+<p align="center"><img src="https://raw.githubusercontent.com/vshulcz/deja-vu/main/assets/demo.gif" width="720" alt="이전 세션 기록에서 질문에 답하는 deja-vu"></p>
 
-<p align="center"><img src="https://raw.githubusercontent.com/vshulcz/deja-vu/main/assets/demo.gif" width="720" alt="같은 에이전트에게 같은 질문을 두 번: 기억이 없을 때는 아무것도 모르고, deja가 있으면 8개월 전 결론으로 답한다"></p>
-
+<!-- install-hero:start -->
 ```sh
-npx @vshulcz/deja-vu install --auto                # 1단계 크로스플랫폼 설치 + 설치된 에이전트 연결
-# 또는 셸 / Homebrew 사용:
+npx @vshulcz/deja-vu install --auto                # 감지된 에이전트 설치 및 자동 연결 (약 10초)
 curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh | sh && deja install --auto
 ```
 
-<p align="center"><sub>Homebrew: <code>brew install deja-vu &amp;&amp; deja install --auto</code> &middot; Claude Code 플러그인: <code>claude plugin marketplace add vshulcz/deja-vu &amp;&amp; claude plugin install deja-vu@deja-vu</code> &middot; Agent Skills: <code>npx skills add vshulcz/deja-vu</code><br><a href="#설치">Windows (Scoop / winget), Codex, OpenCode, OpenClaw 등</a> &middot; 설치 없이 실행: <code>npx @vshulcz/deja-vu stats --no-index --card</code> 또는 <code>npx @vshulcz/deja-vu audit</code> &middot; <a href="https://vshulcz.github.io/deja-vu/view/">라이브 데모 →</a></sub></p>
+<sub>Homebrew, Scoop / winget 및 Claude Code, Codex, Gemini CLI, opencode 네이티브 플러그인도 지원 — <a href="#install">설치</a> 참고.</sub>
+<!-- install-hero:end -->
 
+<!-- metrics:start -->
 <table align="center">
 <tr>
-<td align="center" width="33%">재현율<br>LongMemEval-S <b>97.2% R@5</b><br><sub>전체 500문항</sub></td>
-<td align="center" width="33%">토큰<br>반복 작업에서 <b>토큰 58% 절감</b><br><sub>메모리 없음 126,222 대 53,558<br>턴당 도구 정의 477토큰, LLM 호출 0회</sub></td>
-<td align="center" width="33%">색인 시간<br>19,195개 세션 인덱싱 <b>13.6초</b><br><sub>첫 응답 26ms, 검색 중앙값 97ms</sub></td>
+<td align="center" width="33%">재현율 (Recall)<br><b>97.2% R@5</b> (LongMemEval-S)<br><sub>전체 500문항</sub></td>
+<td align="center" width="33%">토큰 비용<br>반복 작업 <b>토큰 58% 절감</b><br><sub>53,558 vs 126,222 · 턴당 477 스키마 토큰 · LLM 호출 0회</sub></td>
+<td align="center" width="33%">속도<br>19,195개 세션 <b>13.6 s</b> 색인<br><sub>인프로세스 0.7–0.8 ms · 첫 응답 26 ms · 97 ms p50</sub></td>
 </tr>
 </table>
+<!-- metrics:end -->
 
-<p align="center"><sub>모든 드라이버, 코퍼스, 채점 규칙이 이 저장소에 있습니다 &middot;
-<a href="https://vshulcz.github.io/deja-vu/guide/day-zero.html">직접 비교와 의심스러운 행을 다시 돌리는 방법</a> &middot;
-<a href="https://vshulcz.github.io/deja-vu/guide/benchmarks.html">LongMemEval 및 LoCoMo 실행 결과</a></sub></p>
+<!-- compare:start -->
+### 타 도구 비교
+
+| 도구 | 기존 기록 (첫날부터) | LLM / 키 필요 여부 | MCP 스키마 부담 / 턴 | 19,195개 세션 색인 | 런타임 구성 |
+| --- | --- | --- | --- | --- | --- |
+| **deja-vu** | **지원** — 53개 에이전트 (`36/100` hit@5) | **불필요** (`$0`) | **477 tokens** (도구 1개) | **13.6 s** (`97 ms` p50) | **18.6 MB** Go 단일 바이너리, 데몬 없음 |
+| [claude-mem](https://github.com/thedotmack/claude-mem) | 미지원 — 빈 상태에서 시작 (`0/100`) | 필요 (모델 옵저버) | 2,307 tokens (도구 15개) | — (앞으로만 기록) | Bun 워커 + SQLite + Chroma |
+| [MemPalace](https://github.com/MemPalace/mempalace) | `mine` 실행 필요 (`20/100` hit@5) | 로컬 임베딩 | 8,183 tokens (도구 45개) | ≈3 h (`2.6 s` p50) | 312 MB + 168 MB 모델 + Chroma |
+| [agentmemory](https://github.com/rohitg00/agentmemory) | Claude JSONL 가져오기 (`34/100`) | 선택 (키 없는 BM25) | 745 tokens (도구 7개) | 95 s (`145 ms` p50) | 689 MB npm + 28 MB 엔진, 포트 4개 |
+| [Mem0](https://github.com/mem0ai/mem0) | 미지원 — 이후 기록만 | 필요 (`gpt-5-mini` / API) | 호스팅 / Docker / SDK | — (앞으로만 기록) | 클라우드 API 또는 Docker 서버 |
+
+<sub>모든 드라이버, 코퍼스, `tools/list` 토큰 카운터(`tiktoken o200k_base`)가 저장소에 포함되어 있습니다 — [첫날 벤치마크](https://vshulcz.github.io/deja-vu/guide/day-zero.html) &middot; [전체 비교](https://vshulcz.github.io/deja-vu/guide/compare.html) &middot; [LongMemEval &amp; LoCoMo 결과](https://vshulcz.github.io/deja-vu/guide/benchmarks.html).</sub>
+<!-- compare:end -->
+
+```sh
+$ deja "jwt refresh token"             # 53개 코딩 에이전트 통합 어휘·구조 검색
+$ deja handoff --to codex              # 목표·결정 사항·남은 작업을 다른 에이전트로 인계
+$ deja restore internal/auth/jwt.go    # git commit 전에 덮어쓴 편집 스팬 복원
+$ deja blame internal/auth/jwt.go:42   # 해당 줄을 작성·수정한 에이전트 세션 추적
+$ deja audit --secrets                 # 저장 경로·정리 위험·유출 비밀 점검
+```
+
+## 개요
+
+코딩 에이전트는 이미 대화 내역을 로컬 JSONL 및 SQLite(`~/.claude`, `~/.codex`, Cursor `state.vscdb`, OpenCode, Gemini CLI, Hermes 및 나머지 지원 하네스)에 기록합니다. `deja`는 이 기록을 제자리에서 인덱싱해 `~/.cache/deja` 아래의 추가 전용(append-only) 역인덱스로 저장하고 터미널 TUI, CLI, MCP 서버, 수명주기 훅으로 제공합니다.
+
+- **첫날부터 과거 기록까지 소급 검색.** 백그라운드 캡처 데몬이나 API 키 없이도 전체 [53개 에이전트](#supported-harnesses)의 기존 세션을 즉시 검색할 수 있습니다.
+- **`/compact` 및 컨텍스트 초기화 이후에도 맥락 유지.** 압축 시작 시 진행 작업, 확정 결정, 수정 파일, 검증 명령을 추출해 다음 턴에 크기 제한이 있는 복구 패킷으로 다시 주입합니다([세부 정보](../compaction.md)).
+- **에이전트 간 작업 인계(`deja handoff`).** 목표, 상시 규칙, 수정 파일, 통과한 검증, 미완료 작업을 다른 에이전트로 넘깁니다.
+- **코드 복구 및 추적(`deja restore`, `deja blame`, `deja origin`).** 편집 스팬, 열었던 파일, 종료 코드가 기록된 셸 명령을 인덱싱해 커밋 전 덮어쓴 변경을 복구하고 커밋이나 특정 줄을 원본 세션과 연결합니다.
+- **결정 수명주기 및 노후 경고.** `deja promote <id> --state rejected`는 철회된 접근법을 이후 검색 결과에 경고로 표시하며(`--state accepted`로 되돌림), 세션 이후 워크스페이스 파일이 바뀌면 검색 시 알려줍니다.
+- **팀 저장소 공유 메모리.** `deja repo add`로 마스킹된 핵심 노트를 `.deja/memory.jsonl`로 내보내고 git `merge=union` 병합으로 충돌 없이 공유합니다([세부 정보](#memory-in-the-repository)).
+- **증분 인덱싱과 자격 증명 마스킹.** 추가 전용 `records.bin`, 토큰 버킷 오버레이, 워터마크 `manifest.gob` 덕분에 반복 신선도 검사는 ~50 ms, 다중 GB 저장소 대비 인덱스 크기는 ~4% 수준을 유지하며 알려진 시크릿은 인덱싱 시 마스킹됩니다([아키텍처](../ARCHITECTURE.md), [개인정보 보호](#privacy)).
+
+## 대화형 검색
+
+인수 없이 `deja`를 실행하면 커밋되지 않은 변경 사항과 연관된 세션 및 프로젝트 최근 기록을 우선 정렬해 주는 터미널 검색 화면이 열립니다(`deja brief`는 일반 텍스트 요약 출력, `deja view`는 단독 로컬 HTML 탐색기 생성 — [라이브 데모](https://vshulcz.github.io/deja-vu/view/)).
+
+<p align="center"><img src="https://raw.githubusercontent.com/vshulcz/deja-vu/main/assets/tui.gif" width="720" alt="대화형 터미널 검색 및 크로스 에이전트 인계"></p>
+
+- **탐색:** `↑↓` 세션 선택, `↵` 일치 위치 열기, `/` 세션 내 검색, `]` / `[` 턴 이동, `^s` 관련도/날짜 정렬 전환(`deja search --sort date`).
+- **필터:** 에이전트 접두사(`codex:`), 기간(`today`, `yesterday`, `week`, `month`), 프로젝트(`in:<project>`) 필터링.
+- **실행:** `r` 원래 에이전트에서 재개, `o` 다른 에이전트로 인계, `tab`으로 현재 프로젝트·전체 프로젝트·**Deleted**(원본에서 삭제됐지만 인덱스에 남은 세션) 전환(`R` 복원, `D` 삭제, `?` 단축키 도움말).
+
+<a id="install"></a>
 
 ## 설치
 
-```sh
-curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh | sh
-deja install --auto
-```
+`install.sh`는 바이너리를 `~/.local/bin`에 설치하며, `deja install --auto`는 감지된 에이전트에 MCP와 훅을 연결하고 초기 인덱스를 구축합니다(약 10초).
 
-스크립트는 바이너리를 `~/.local/bin`에 둡니다. 이 디렉터리가 아직 `PATH`에 없으면 같은 셸에서 두 번째 명령을 찾지 못합니다. 스크립트가 출력하는 전체 경로가 담긴 `next:` 줄을 실행하거나, `PATH` 줄을 추가한 뒤 새 셸을 여세요.
+<p align="center"><img src="https://raw.githubusercontent.com/vshulcz/deja-vu/main/assets/banner.png" width="700" alt="첫 실행 인덱스 요약 및 검색 예"></p>
 
-`raw.githubusercontent.com`에 연결되지 않으면 npm 미러를 쓰세요. 버전은 같습니다:
+<details>
+<summary><b>패키지 관리자, Windows(Scoop / winget), 네이티브 플러그인 및 바이너리 단독 설정</b></summary>
 
-```sh
-npm i -g @vshulcz/deja-vu --registry=https://registry.npmmirror.com
-deja install --auto
-```
+추가 설치 방법: `brew install deja-vu`, `mise use -g aqua:vshulcz/deja-vu`, `nix run github:numtide/llm-agents.nix#deja-vu`, `go install github.com/vshulcz/deja-vu/cmd/deja@latest`, 또는 설치 없이 `npx @vshulcz/deja-vu "query"` 실행. 데스크톱 MCP 클라이언트는 [최신 릴리스](https://github.com/vshulcz/deja-vu/releases/latest)에서 서명된 `.mcpb` 번들을 사용할 수 있습니다.
 
-설치에 10초, 색인에 10초쯤 걸립니다. 두 번째 명령은 찾아낸 모든 에이전트에 MCP recall을 연결하고,
-지원하는 곳에서는 세션 시작 시 회상을 켜고, 첫 색인을 만들어 둡니다. 다음 세션이 기다릴 일이 없도록.
-
-새 에이전트 세션을 열고 몇 달 전에 했던 일을 물어보세요:
-
-> jwt refresh rotation 전에 다뤄본 적 있나? 기억을 찾아봐
-
-굳이 묻지 않아도 됩니다. 자동 회상을 켜 두면 세션이 열리는 순간 에이전트는 이 프로젝트에서 무엇을
-해결했는지 이미 알고 있습니다. 직접 찾아보려면 `deja`를 실행하세요.
-
-opencode, DeepSeek Harness, Zed, Kimi Code, Codex CLI, Grok Build, OpenClaw, pi, Hermes는 각자의 생태계에
-패키지가 있습니다. 확장을 그쪽에서 설치하는 데 익숙하다면:
+Codex CLI, opencode, Claude Code, Gemini CLI, Qwen, OpenClaw는 각 마켓플레이스/레지스트리를 통한 직접 설치도 지원합니다(Cursor용 [`cursor-plugin/`](../../cursor-plugin/) 및 Antigravity용 [`antigravity-plugin/`](../../antigravity-plugin/) 병행; Copilot CLI는 번들에서 스킬만 설치하므로 훅과 MCP에는 `deja install copilot-auto`를 실행하세요):
 
 ```sh
+claude plugin marketplace add vshulcz/deja-vu && claude plugin install deja-vu@deja-vu
+codex plugin marketplace add https://github.com/vshulcz/deja-vu && codex plugin add deja-vu@deja-vu
+gemini extensions install https://github.com/vshulcz/deja-vu
 opencode plugin add opencode-deja
-dsh plugin --profile web add dsh-deja
-# Zed: 확장 패널에서 deja 검색
-# Kimi Code: /plugins install https://github.com/vshulcz/deja-vu
-# Codex CLI: codex plugin marketplace add https://github.com/vshulcz/deja-vu && codex plugin add deja-vu@deja-vu
-# Grok Build: grok plugin marketplace add vshulcz/deja-vu && grok plugin install deja
-openclaw plugins install clawhub:@vshulcz/openclaw-deja && openclaw config set plugins.entries.deja-vu.hooks.allowConversationAccess true
-pi install npm:@vshulcz/pi-deja
-hermes plugins install deja-memory
 ```
 
-`deja install --auto`가 위의 것들을 알아서 연결하므로 두 경로 중 하나면 충분합니다. 둘 다 써도
-문제없습니다. 각 패키지는 `deja install`이 써 둔 것을 읽고 빠진 부분만 채우므로, 도구가 중복 등록되거나
-회상이 두 번 일어나지 않습니다. 자세한 내용은 [`extensions/`](../../extensions)에 있습니다.
+`install.sh`는 macOS와 Linux 전용이므로 Windows에서는 `unsupported OS`로 종료됩니다. Windows에서는 Scoop 또는 winget으로 설치하거나 [최신 릴리스](https://github.com/vshulcz/deja-vu/releases/latest)에서 `deja-vu_<version>_windows_amd64.zip`을 받아 `PATH`에 추가하세요:
 
-같은 검색이 skill로도 존재해서, `SKILL.md`를 읽는 에이전트라면 어디든 설치할 수 있습니다:
-
-```sh
-npx skills add https://github.com/vshulcz/deja-vu --skill deja-search   # skills CLI: Claude Code, Cursor, Goose, Copilot…
-openclaw skills install @vshulcz/deja-search                            # ClawHub
-hermes skills install vshulcz/deja-vu/skills/deja-search                # Hermes
+```powershell
+scoop install deja-vu
+winget install vshulcz.deja-vu
 ```
 
-skill은 이미 설치된 `deja` 바이너리를 호출하며, 자체 바이너리를 들고 다니지 않습니다.
+하네스를 연결하지 않고 바이너리만 단독으로 사용해도 인덱싱, 검색, `show`, `ctx`, `blame`이 모두 동작하며 `deja install`을 통한 MCP·훅 설정은 선택 사항입니다. 연결 전 `deja doctor`는 감지된 MCP 대상을 `config missing` 또는 `not-wired`로 표시합니다. MCP 대신 CLI 스킬을 쓰는 에이전트를 위해 `deja warmup`은 `~/.agents/skills/deja-search/SKILL.md`([`skills/deja-search/SKILL.md`](../../skills/deja-search/SKILL.md))를 설치합니다. `deja install --all`은 세션 시작 훅 없이 MCP만 구성합니다([에이전트 설정 가이드](https://vshulcz.github.io/deja-vu/guide/agents.html)).
 
-다른 설치 방법: `brew install deja-vu`,
-`go install github.com/vshulcz/deja-vu/cmd/deja@latest`, 또는 아무것도 설치하지 않고 먼저 써 보려면
-`npx @vshulcz/deja-vu "검색어"`. Windows에서는 설치 스크립트가 `unsupported OS`로 끝납니다. shell
-스크립트이기 때문입니다. `scoop install deja-vu`(Scoop 기본 main 버킷에 있습니다)나 `winget install vshulcz.deja-vu`를 쓰거나 [최신 릴리스](https://github.com/vshulcz/deja-vu/releases/latest)에서
-`deja-vu_<version>_windows_amd64.zip`을 받아 `deja.exe`를 `PATH`에 두세요.
+</details>
 
-바이너리 하나만으로도 온전한 설치입니다. 색인, 검색, `show`, `ctx`, `blame`, `--json`, 비밀정보 제거는
-다른 무엇도 필요로 하지 않습니다. `deja install`이 하는 일은 MCP를 에이전트에 연결하고 세션 시작 회상을
-켜는 것입니다. 있으면 좋지만 선택 사항입니다.
+<details>
+<summary>사용자 수준 지침 파일 대상</summary>
 
-## 직접 검색하기
+`install`은 감지된 에이전트에 사용자 수준 지침도 함께 기록합니다: Claude Code, Codex, opencode, Gemini CLI, Antigravity, Qwen, GigaCode CLI, Kimi Code, pi, Senpi, Copilot, VS Code Copilot Chat, Goose, OpenClaw, Hermes, Roo Code, omp, Amp, prime-agent, DeepSeek Harness, Continue, Crush, CodeBuddy Code, WorkBuddy, Zed, TRAE CLI, TRAE IDE, Muse Code, CodeWhale, ZCode, Junie는 각자의 규칙 파일(또는 `XDG_CONFIG_HOME` 기준 경로)에 기록됩니다. 재실행 시 주변 사용자 내용은 건드리지 않고 deja 스킬이나 마커 블록만 갱신합니다. 제외하려면 `deja install --all --no-guidance`를 사용하세요. Grok Build, Devin CLI, Ante는 `~/.agents/skills`의 공용 스킬을 읽습니다(함께 생성되는 `~/.grok/GROK.md`는 별도 커뮤니티 CLI용입니다). Cursor는 사용자 전역 지침 파일이 없으므로 `~/.agents/skills`에 공용 스킬을 받아 관련 있을 때만 참조합니다. Kilo Code, gajae-code, Kimchi, Command Code, Cherry Studio, Reasonix는 스킬을, MiniMax Code는 플러그인 내부 번들을, Kiro는 자체 설치 대상에서 스킬과 steering 파일을 함께 받습니다.
 
-터미널에서 인자 없이 `deja`를 실행하면 모든 에이전트의 기록을 검색하는 화면이 열립니다. 아직 커밋하지 않은
-변경 뒤에 있는 세션부터 보여 주고, 그다음 이 프로젝트의 최근 세션이 이어지며, 입력할수록 목록이 좁혀집니다.
+</details>
 
-<p align="center"><img src="https://raw.githubusercontent.com/vshulcz/deja-vu/main/assets/tui.gif" width="720" alt="deja 화면에서 검색어를 입력하고, 찾은 세션을 읽고, 그 세션을 다른 에이전트에서 이어가는 모습"></p>
+<a id="memory-in-the-repository"></a>
 
-- `↑↓`로 세션을 고르고, `↵`로 일치한 곳에서 열고, `n`과 `N`으로 일치 항목 사이를 오가며, `esc`로 돌아갑니다. 세션 안에서는 `/`로 단어를 찾고, `]`와 `[`로 내가 한 질문 사이를 오갑니다.
-- 검색창은 필터도 받습니다. 콜론을 붙인 에이전트(`codex:`), `today`, `yesterday`, `week`, `month`, `in:<project>`입니다.
-- `r`은 세션을 작성한 에이전트에서 재개합니다. `o`는 다른 아무 에이전트에서 이어가며, 그 에이전트는 세션이 무엇을 물었고 무엇을 결정했고 무엇을 남겨 두었는지를 갖고 시작합니다.
-- `tab`은 이 프로젝트, 모든 프로젝트, Deleted 사이를 전환합니다. Deleted는 에이전트가 지웠지만 deja가 아직 가진 세션이고, `R`로 하나를 되돌려 놓습니다.
-- `?`는 모든 키를 보여 주고, `^k`에는 나머지(세션 id나 프로젝트 경로 복사, 세션 잊기)가 있으며, 목록에서 `q`는 종료하고, `esc`는 한 단계 뒤로 가며 검색창이 비어 있으면 종료합니다.
+## 저장소 내 메모리
 
-`DEJA_TUI=0`이면 화면 대신 텍스트 요약을 출력하며, `deja brief`와 같은 내용입니다. 파이프로 연결하면 무엇이
-색인되었는지와 다음에 실행할 명령을 출력합니다.
-
-## 무엇을 얻나
-
-**Codex에서 해결하면 Claude가 기억합니다.** 쉰세 개의 코딩 에이전트가 모든 대화를 로컬 파일에 쓰고,
-deja는 그 파일들을 모두가 읽을 수 있는 하나의 기억 계층으로 바꿉니다.
-
-| | |
-| --- | --- |
-| **과거로 향하는 검색** | `deja "connection pool exhausted"`는 deja를 설치하기 이전 것까지 포함해 수 기가바이트를 훑습니다. 자연어 질문은 관련도 모드로 넘어갑니다. 시간은 힌트이지 필터가 아닙니다. |
-| **에이전트를 넘는 회상** | MCP의 `deja` 도구는 `recall` 모드로, 어느 에이전트에서든 "이건 3주 전에 고쳤다"고 답합니다. 그때 누가 고쳤든 상관없이. |
-| **압축 이후에도 남습니다** | 43번의 컨텍스트 압축에서 측정: 요약은 결정의 77%와 실행한 명령의 0.2%를 지켰습니다. 나머지 99.8%는 deja가 돌려줍니다. Claude Code와 Codex에서는 압축이 시작되는 순간 deja가 작업, 파일, 명령을 적어 두고 압축이 끝난 뒤 한 번 돌려줍니다. |
-| **행동하는 바로 그 순간의 회상** | 에이전트가 파일을 고치거나 명령을 실행하기 직전에 `PreToolUse` 훅이 이 파일에 대한 이전 결정, 이 명령이 실제로 통하는 형태, 또는 이 컴퓨터에 아예 없는 프로그램을 말해 줍니다. 명령이 실패하면 `PostToolUse` 훅이 이 컴퓨터에서 같은 오류 뒤에 무엇을 실행했는지 보여 줍니다. 에이전트가 스스로 묻지 않는 바로 그 한 쌍입니다. |
-| **말이 아니라 작업을 색인합니다** | 각 턴에서 연 파일, 실행한 명령과 종료 코드, 편집이 대체한 정확한 조각. 어떤 요약이든 놓치는 부분이 바로 그것입니다. |
-
-그 밖에: `deja promote <id> --state rejected`는 뒤집힌 결정을 표시하고, 이후 모든 검색 결과에 시도했다가
-기각되었음이 함께 나옵니다. 검색 결과는 "이 세션이 다룬 파일 4개가 그 뒤 변경됨"을 알리고, 판단할 수 없을
-때는 말하지 않습니다. `deja sync ssh laptop`은 기계 사이에서 기억을 옮기며, 추가만 할 뿐 중간에 클라우드가
-없습니다. `deja handoff --to codex`는 현재 컨텍스트를 묶어 다른 에이전트에서 이어가게 합니다. 알려진 형태의
-키, 토큰, JWT, 개인 키 블록은 색인 시점에 제거됩니다. 다만 패턴 매칭은 비밀정보 탐지기가 아니라서 모르는
-형태는 지나갈 수 있습니다.
-
-전체 기능 레퍼런스는 [문서 사이트](https://vshulcz.github.io/deja-vu/)에 있습니다.
-
-## 저장소 안의 메모리
-
-Sync는 내 기기들 사이에서 기록을 옮깁니다. 함께 일하는 사람들에게 에이전트가 시행착오 끝에 배운
-몇 가지 사실을 넘기려면 저장소에 넣어 두세요:
+로컬 에이전트 기록에서 검증된 프로젝트 결정과 시행착오를 골라 `.deja/memory.jsonl`로 팀과 공유할 수 있습니다:
 
 ```text
 $ deja repo candidates
@@ -168,37 +146,25 @@ added 1 entry to .deja/memory.jsonl
 nothing is committed: review with `git diff .deja/` and commit it like code
 ```
 
-후보는 모든 에이전트에 남은 이 프로젝트의 기록에서 모읍니다. 승격되거나 기억해 둔 메모, 세션에서
-보고된 되돌리기, 그리고 세션에서 결론 난 내용들입니다. 사용자가 고르기 전까지는 아무것도 쓰지
-않으며, 기록할 때 모든 항목을 마스킹하고 비밀 규칙에 여전히 걸리는 항목은 거부합니다.
-`.deja/memory.jsonl`은 콘텐츠 해시순으로 정렬된 JSON 라인 파일이고 옆에 `merge=union` 속성이 붙어
-병렬 추가가 충돌 없이 합쳐지며, 줄을 지우면 항목이 삭제됩니다. 클론한 뒤에는 deja가 연결된 모든
-에이전트에서 세션 시작과 회상 시 저장소 출처 표시 및 나머지 기록과 동일한 비신뢰 경계로 항목이
-돌아옵니다. 신뢰 정책에 `{"activations":{"auto":{"repo":false}}}`를 넣으면 훅에서 제외됩니다.
-[자세히 보기](https://vshulcz.github.io/deja-vu/guide/repo-memory.html).
+기록 시 자동으로 시크릿을 마스킹하며(자격 증명 패턴이 남아 있으면 거부), 콘텐츠 해시 순으로 정렬된 JSON Lines로 저장되고 `.deja/.gitattributes`의 `merge=union`과 결합해 병렬 브랜치 추가가 충돌 없이 병합됩니다. 복제된 저장소는 비신뢰 경계로 표시되어 로드됩니다(`policy.json`의 `{"activations":{"auto":{"repo":false}}}`로 훅 주입 비활성화 가능). 자세한 내용은 [저장소 메모리 가이드](https://vshulcz.github.io/deja-vu/guide/repo-memory.html)를 참고하세요.
 
-## 프라이버시
+GitHub Actions에서도 별도 설치 단계 없이 실행할 수 있습니다:
 
-색인과 검색은 로컬에서 일어납니다. 네트워크를 쓰는 것은 `deja update`, `deja sync ssh`,
-`deja doctor` 안의 버전 확인, 여러분이 지정한 엔드포인트로 가는 `deja embed`(시맨틱 사이드카를 만든 뒤에는 검색할 때마다 쿼리를 그 엔드포인트로 보냄), 그리고 대화형 명령이 하루
-한 번 최신 릴리스를 확인하는 것뿐입니다. 이 확인은 세션 데이터를 보내지 않으며, `DEJA_OFFLINE=1` 또는
-`DEJA_NO_UPDATE_NOTICE=1`로 끌 수 있습니다.
+```yaml
+- uses: vshulcz/deja-vu@main
+  with:
+    args: audit --fail-on-secrets
+```
 
-자격 증명은 색인 시점에 제거됩니다. AWS 키, `api_key=`와 `token=` 대입, bearer 토큰과 맨 JWT,
-PEM 개인 키 블록, 각 제공자의 토큰, `scheme://user:pass@host` 형태의 URL, 어떤 규칙에도 걸리지 않는
-고엔트로피 값, 그리고 산문 속에 쓰인 비밀번호("the admin password is …"처럼 기댈 구분자가 없는 경우)까지.
-값은 `[redacted:<kind>]`가 되고 주변 텍스트는 그대로 검색됩니다. `deja share`와 `deja sync export`는
-내보낼 때 한 번 더 제거합니다. 패턴 매칭은 비밀정보 탐지기가 아닙니다. 규칙이 모르는 형태는 그대로 지나갈 수
-있습니다. 보안 모델을 참고하세요.
+<a id="privacy"></a>
 
-`deja forget`은 세션을 재구축된 색인에서 빼고 묘비를 남기므로, 이후의 `deja index`가 원본 기록에서
-되살리지 못합니다.
-[보안 모델](../../docs/SECURITY-MODEL.md)에 데이터 흐름, 제거의 경계, 신뢰 가정, 릴리스 검증이 적혀 있습니다.
+## 개인정보 보호
 
-## 명령줄
+인덱싱과 검색은 원격 추론 없이 전적으로 로컬에서 실행됩니다. 네트워크 통신은 사용자가 명시적으로 실행한 `deja update`, `deja sync ssh`, `deja doctor` 버전 확인, 직접 설정한 `deja embed` 엔드포인트, 그리고 일일 1회 릴리스 버전 확인(`DEJA_OFFLINE=1` 또는 `DEJA_NO_UPDATE_NOTICE=1`로 비활성화)에서만 발생합니다.
 
-터미널에서 인자 없는 `deja`는 [검색 화면](#직접-검색하기)을 엽니다. 검색어나 아래 명령을 주면 결과를 출력하고
-끝납니다:
+알려진 자격 증명 형태(클라우드/공급자 키, Bearer 토큰, JWT, PEM/PGP 키 블록, 인증 정보 포함 URL, CLI 비밀번호 플래그, 고엔트로피 할당문)는 인덱싱 시 `[redacted:<kind>]`로 치환되어 주변 맥락만 검색 가능하게 남습니다. `deja secrets [--scrub]`는 원본 로그 내 시크릿을 검사하거나 백업 후 제거하며, `deja forget`은 재구축 후에도 특정 세션을 영구 제외하고, `~/.config/deja/exclude`는 프로젝트나 전체 하네스(`harness:opencode`)를 필터링합니다. 자세한 내용은 [보안 모델](../SECURITY-MODEL.md)을 참고하세요.
+
+## CLI 및 MCP
 
 ```text
 $ deja "jwt refresh token"
@@ -209,240 +175,261 @@ $ deja "jwt refresh token"
   refresh token cookie needed SameSite=Lax in local callback flow
 ```
 
-| 명령 | 하는 일 |
+| 명령 | 용도 |
 | --- | --- |
-| `deja <검색어>` | 전체 기록을 검색합니다. 여러 단어는 AND이고 따옴표는 연속된 문구를 요구하며, 정확히 맞는 것이 없으면 어형과 비슷한 철자를 시도합니다. |
-| `deja` | 터미널에서는 위의 전체 화면 검색. `deja brief`는 대신 텍스트 요약을 출력합니다: 오늘의 세션, deja가 건넨 것, 최근 작업, 시도해 볼 검색어. |
-| `deja wip` | 이 디렉터리의 지난 세션이 무엇을 하고 있었는지: 작업, 결론, 손에 들고 있던 파일, 마지막 명령과 그것이 실패했는지. 전부 기록에서 도출하며 누가 메모를 남겼는지에 기대지 않습니다. |
-| `deja blame <경로>[:줄]` | 어떤 세션이 이 파일을 논의했고 무엇을 왜 결정했는지. 줄 번호를 주면 그 줄을 마지막으로 바꾼 커밋과, 그 줄이나 그 커밋이 바꾼 텍스트를 쓴 세션을 보여 줍니다. |
-| `deja files <주제>` | 반대 방향: 어떤 주제의 작업이 실제로 건드린 파일들. |
-| `deja how <도구>` | 이 컴퓨터에서 그 일을 실제로 어떻게 실행하는지, 에이전트가 이전에 돌린 명령에서 가져온 진짜 인자와 함께. |
-| `deja fix <오류>` | 이 컴퓨터에서 같은 오류 뒤에 무엇을 실행했고, 그 뒤 오류가 다시 나타나지 않았는지. merge, force push, 삭제는 내놓지 않습니다. |
-| `deja friction` | 서로 다른 세션 셋 이상에서 나온 오류와, 어느 도구에서 왔는지. |
-| `deja ctx <검색어>` | 가장 잘 맞는 결과의 Markdown 요약. 그 세션이 바꾼 코드도 담고, 프롬프트에 바로 넣을 수 있습니다. |
-| `deja resume <id>` | 찾은 세션을 원래의 도구에서 다시 엽니다. |
-| `deja view` | 기억 전체를 로컬 HTML 파일 하나로 내보냅니다. 서버가 없고 데이터는 기계를 떠나지 않습니다. |
-| `deja doctor [--deep]` | 자가 점검. `--deep`이면 원본 파일로 색인을 검증합니다. |
-| `deja mcp` | stdio MCP 서버. `deja install`이 연결하는 바로 그것입니다. |
+| `deja <query>` | 모든 저장소 대상 다중 단어 AND 및 따옴표 구문 검색. 정확 일치가 없으면 단어형 및 유사 철자로 대체(`code`로 `opencode` 검색). `--sort date`, `--harness`, `--project`, `--since`, `--role` 지원. |
+| `deja` / `deja brief` | 대화형 TUI 검색 실행 또는 간결한 비대화형 텍스트 요약 출력. |
+| `deja wip` | 현재 디렉터리의 최신 세션에서 진행 작업, 합의 내용, 편집 파일, 마지막 명령 재구성. |
+| `deja blame <path>[:line]` | 파일을 다루거나 수정한 세션 목록 조회, 또는 git 커밋·편집 스팬 기반 줄 단위 기원 추적(`--attribution`, `--json`, `--git-note`). |
+| `deja origin [rev\|range]` | 커밋이나 커밋 범위를 원본 에이전트 세션과 사용자 프롬프트로 매핑(`attributed`, `uncertain`, `unknown`). |
+| `deja review [rev\|range]` | 작업 트리 diff 또는 커밋 범위에서 변경된 파일의 과거 세션 및 큐레이션 노트 조회. |
+| `deja files <topic>` | 역방향 조회: 특정 주제와 일치하는 세션에서 수정된 파일 목록. |
+| `deja how <tool>` | 이 환경에서 과거에 실제로 사용된 명령 호출과 플래그 확인. |
+| `deja fix <error>` | 동일한 오류 출력 이후 실제로 문제를 해결한 후속 명령 조회(파괴적 명령 제외). |
+| `deja friction` | 3개 이상 세션에서 반복된 오류를 하네스별로 집계. |
 
-전체 레퍼런스는 [명령 문서](https://vshulcz.github.io/deja-vu/guide/commands.html)에 있습니다.
+<details>
+<summary>세션 조회, 큐레이션, 동기화 및 진단 명령</summary>
+
+| 명령 | 용도 |
+| --- | --- |
+| `deja ctx <query>` | 프롬프트 주입에 맞춘 변경 코드 스팬 포함 Markdown 요약. |
+| `deja recall <words>` | MCP `recall` 모드와 동일한 약 4 KB 범위 제한 스니펫 페이지(`DEJA_RECALL_GLOBAL=1`로 프로젝트 우선순위 해제). |
+| `deja resume <id>` | 원래 에이전트에서 세션 다시 열기(`--app`으로 Codex 데스크톱 실행). |
+| `deja restore <path>` | 에이전트가 덮어쓴 미커밋 `old_string` 편집 스팬을 자동 덮어쓰기 없이 복구. |
+| `deja promote <id>` | 세션 결론을 큐레이션 노트로 승격(`--state accepted\|rejected\|superseded`, `--repo`로 `.deja/notes.jsonl` 기록). |
+| `deja share <id>` | 공유용으로 마스킹된 세션 요약 내보내기. |
+| `deja sync export\|import\|ssh` | 워터마크 기반 멱등 추가 전용 머신 간 이력 동기화. |
+| `deja repo candidates\|add` | 시크릿 검사를 거친 저장소 공유 노트를 `.deja/memory.jsonl`에 추가. |
+| `deja view` / `deja stats` | 독립 로컬 HTML 탐색기 생성(`deja view`), 통계 점검, 프로필 히트맵 출력(`deja stats --card`, [PNG 변환기](https://vshulcz.github.io/deja-vu/card/)). |
+| `deja secrets [--scrub]` | 원본 세션 로그의 시크릿 패턴 보고 또는 정리. |
+| `deja rules [sync\|candidates]` | `~/.config/deja/rules.md`의 상시 규칙 동기화 또는 교정 턴 후보 확인. |
+| `deja audit [--json]` | 보존 설정, 삭제된 세션, 복구 가능 스팬, 훅/MCP 연결 상태 점검. |
+| `deja doctor [--deep]` / `deja mcp` | 저장소 정합성 확인 및 stdio(`--http`로 Streamable HTTP) MCP 서버 실행. |
+
+</details>
+
+참고: [CLI 명령어 레퍼런스](https://vshulcz.github.io/deja-vu/guide/commands.html) · [JSON 출력 스키마](../json-output.md).
 
 ### MCP 도구
 
-서버는 `deja` 하나만 노출하고 `mode` 인자로 기능을 고릅니다: `recall`, `context`, `blame`, `fix`,
-`how`, `orient`, `remember`, `handoff`. `deja install`이 알아서 연결하므로 에이전트를 수동으로 설정할 때만 신경 쓰면 됩니다.
-이전의 여섯 도구 이름은 이미 연결된 클라이언트에서 계속 동작합니다.
+`deja mcp`는 `mode`로 다중화된 **단일 도구** `deja`만 노출합니다(턴당 477 schema tokens; 기존 설정 호환을 위해 이전 6개 도구 호출도 `tools/call`에서 지원). `deja mcp --context-search`는 Qwen Code External Context MCP Profile v1용 단일 `context_search` 도구를 제공합니다([세부 정보](../registry/qwen.md)).
 
-일곱이 아니라 하나인 것은 취향이 아니라 비용 문제입니다. 연결된 MCP 서버는 요청마다 도구 정의를 함께
-보내므로, 에이전트가 무엇을 호출했든 안 했든 매 턴 그 값을 냅니다. 여기서는 477 토큰이고, 측정한 일곱 개
-서버 중 가장 큰 것은 8,283입니다. deja 자신도 스키마를 모드가 있는 하나의 도구로 줄이기 전에는 828이었습니다.
+<details>
+<summary>도구 스키마 및 모드</summary>
 
-## 지원하는 도구
+| 도구 | 인수 | 반환값 |
+| --- | --- | --- |
+| `deja` | `mode`, `q`, `harness?`, `project?`, `limit?` | 아래 각 모드에 정의된 크기 제한 페이로드. |
 
-자동 회상을 켜면 Claude Code와 Codex는 압축이 시작될 때 현재 기록을 deja에 넘기고, deja는 요약이 곧 잃을
-것을 남깁니다. 작업, 결론, 파일, 각 명령이 어떻게 끝났는지, 무엇이 아직 남았는지. 같은 세션, 같은 작업
-디렉터리의 다음 훅이 그것을 4 KB를 넘지 않는 한 덩어리로 돌려주고, 저장소가 그 뒤 바뀌었는지 한 줄로
-덧붙입니다. `deja stats`는 압축과 첫 편집 사이의 도구 호출 수를 세는데, 이 기능은 그것으로 측정했습니다.
-자세한 내용은 [압축 이후 자동 복구](../../docs/compaction.md)에 있습니다.
+| 모드 | `q` | 선택 인수 | 반환값 |
+| --- | --- | --- | --- |
+| `recall` | 1–3개 정확 검색어(경로, 오류, 플래그, 심볼) | `harness?`, `limit?`, `offset?` | 4 KB 상한의 간결한 스니펫. |
+| `context` | 1–3개 정확 검색어 | `harness?` | 수정된 코드 스팬이 포함된 Markdown 세션 요약. |
+| `blame` | 파일 경로(선택 `:line`) | `harness?`, `project?`, `since?`, `limit?`, `all?` | 해당 파일과 관련된 세션 및 결정. |
+| `fix` | 오류 출력 원문 | `limit?` | 동일 오류 이후 성공적으로 실행된 명령. |
+| `how` | 명령어 또는 도구명(예: `go test`) | `project?`, `limit?` | 현재 환경에서 관측된 호출 및 플래그. |
+| `orient` | 빈 값 또는 프로젝트 주제 | `project?`, `limit?` | 프로젝트 주요 명령 및 활성 파일. |
+| `remember` | 사실 또는 결정 사항 | `project?`, `tags?` | 로컬 노트 저장 또는 `repo:` / `repo:rejected` / `repo:gotcha`로 `.deja/memory.jsonl` 기록. |
+| `handoff` | 세션 id 또는 대상 에이전트명 | `harness?` | 다른 에이전트에서 이어서 작업하기 위한 구조화된 인계 패킷. |
 
-Claude Code · Claw Code · Cline · Codex CLI · opencode · aider · Gemini CLI · Cursor · Antigravity ·
-Grok Build · Hermes · Goose · Qwen Code · GigaCode CLI · Kimi Code · pi · omp (Oh My Pi) · OpenClaw ·
-Copilot CLI · VS Code Copilot Chat · Amp · prime-agent (PrimeIntellect) · Roo Code ·
-Continue · Crush · DeepSeek Harness · Cherry Studio · Senpi · gajae-code · Kimchi Coding ·
-Command Code · ZCode · CodeWhale · Reasonix · Kiro · Kilo Code · CodeBuddy Code ·
-CodeArts Desktop ·
-Ante ·
-Doubao ·
-Qoder · TRAE CLI · Muse Code · Junie · JetBrains AI Assistant · Devin CLI · Windsurf / Devin Desktop · MiniMax Code · MiMo Code · Omnigent · Orca · TeleAgent · Zed.
+</details>
 
-각 도구가 MCP 회상, 자동 회상, skill, 명령, resume, handoff 중 무엇을 지원하는지는
-[영문 README의 기능 표](../../README.md#supported-harnesses)에 있습니다. 저장 위치를 바꿨다면 `DEJA_*_ROOT`
-변수로 지정하고, 각 도구 자체의 마이그레이션 변수도 존중합니다.
+<a id="supported-harnesses"></a>
 
-### 자체 패키지가 있는 에이전트
+## 지원 하네스
 
-`deja install --auto`는 아래 것들도 다른 도구와 똑같이 연결하며, 그게 언제나 가장 짧은 길입니다.
-동시에 각자의 생태계에 패키지가 있어서, 확장을 그쪽에서 설치하는 사람에게 편합니다:
+지원하는 53개 코딩 에이전트가 모두 하나의 인덱스, CLI, MCP 서버를 공유합니다(`DEJA_*_ROOT` 및 업스트림 경로 환경 변수 지원, [세션 형식 레지스트리](https://vshulcz.github.io/deja-vu/registry/README.html)). TRAE IDE 로그는 암호화된 DB에 저장되므로 `deja install trae-ide`는 로그 수집 없이 MCP와 스킬(`trae-ide-auto`로 훅 추가 가능)을 연결합니다.
 
-| 에이전트 | 패키지 | 설치 |
+<!-- matrix:start -->
+Claude Code &middot; Codex CLI &middot; Cursor &middot; opencode &middot; Gemini CLI &middot; Antigravity &middot; OpenClaw &middot; Hermes &middot; Zed &middot; aider &middot; Amp &middot; Ante &middot; Cherry Studio &middot; Claw Code &middot; Cline &middot; CodeArts Desktop &middot; CodeBuddy Code &middot; CodeWhale &middot; Command Code &middot; Continue &middot; Copilot CLI &middot; VS Code Copilot Chat &middot; Crush &middot; DeepSeek Harness &middot; Devin CLI &middot; Doubao &middot; gajae-code &middot; Goose &middot; Grok Build &middot; JetBrains AI Assistant &middot; Junie &middot; Kilo Code &middot; Kimchi Coding &middot; Kimi Code &middot; Kiro &middot; MiniMax Code &middot; MiMo-Code &middot; Muse Code &middot; TeleAgent &middot; Omnigent &middot; omp (Oh My Pi) &middot; Orca &middot; pi &middot; prime-agent (PrimeIntellect) &middot; Qoder &middot; Qwen Code &middot; GigaCode CLI &middot; Reasonix &middot; Roo Code &middot; Senpi &middot; TRAE CLI &middot; Windsurf / Devin Desktop &middot; ZCode.
+
+<details>
+<summary>에이전트별 지원 기능</summary>
+
+| 에이전트 | MCP 검색 | 자동 회상 | Skill | 명령 | 재개 | 인계 | 필수 요구 |
+| --- | :-: | :-: | :-: | :-: | :-: | :-: | --- |
+| aider | ⚠ | ✅ | ✕ | ⚠ | ✕ | ✅ | deja aider |
+| Amp | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | threads from 0.0.1774963753 on live on ampcode.com; deja reads those its plugin has written out, and older local ones |
+| Ante | ✅ | ✕ | ✅ | ✅ | ✅ | ✅ | — |
+| Antigravity | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — |
+| Cherry Studio | ✅ | ✅ | ✅ | ✕ | ✕ | 붙여넣기 | import the server once in Settings -> MCP; enable the skill for the agent |
+| Claude Code | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — |
+| Claw Code | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | none |
+| Cline | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — |
+| CodeArts Desktop | ⚠ | ⚠ | ⚠ | ⚠ | ✕ | 붙여넣기 | — |
+| CodeBuddy Code | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | none |
+| CodeWhale | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | none |
+| Codex CLI | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — |
+| Command Code | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | none |
+| Continue | ✅ | ⚠ | ✅ | ✅ | ✅ | ✅ | — |
+| Copilot CLI | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — |
+| VS Code Copilot Chat | ✅ | ✅ | ✅ | ✅ | ✕ | ✅ | — |
+| Crush | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | sqlite3 |
+| Cursor | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | sqlite3 (IDE chats, CLI tool output) |
+| DeepSeek Harness | ✅ | ✅ | ✅ | ✅ | ✕ | ✅ | zstd |
+| Devin CLI | ✅ | ✅ | ✅ | ✕ | ✅ | ✅ | sqlite3 |
+| Doubao | ⚠ | ⚠ | ⚠ | ⚠ | ✕ | 붙여넣기 | — |
+| Gemini CLI | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — |
+| gajae-code | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | none |
+| Goose | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | deja goose |
+| Grok Build | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | sqlite3 (grok-dev store) |
+| Hermes | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | sqlite3 |
+| JetBrains AI Assistant | ✅ | ⚠ | ⚠ | ⚠ | ✕ | 붙여넣기 | none |
+| Junie | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | none |
+| Kilo Code | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | sqlite3 for the CLI store |
+| Kimchi Coding | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | none |
+| Kimi Code | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — |
+| Kiro | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | sqlite3 for the CLI database |
+| MiniMax Code | ✅ | ✅ | ✅ | ✕ | ✅ | ✅ | the MiniMax Code CLI (`mcode`) for `deja resume` and `deja handoff --to mcode --exec`; `sqlite3` for the session's workspace |
+| MiMo-Code | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | sqlite3 |
+| Muse Code | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | none |
+| TeleAgent | ⚠ | ⚠ | ⚠ | ⚠ | ✕ | 붙여넣기 | sqlite3 |
+| Omnigent | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | sqlite3 |
+| omp (Oh My Pi) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — |
+| OpenClaw | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | sqlite3 (2026.8+ store); zstd for .zst archives and compressed events (2026.9.9+) |
+| opencode | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | sqlite3 |
+| Orca | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | sqlite3 |
+| pi | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — |
+| prime-agent (PrimeIntellect) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — |
+| Qoder | ? | ? | ? | ? | ? | 붙여넣기 | none |
+| Qwen Code | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — |
+| GigaCode CLI | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — |
+| Reasonix | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | zstd for 1.x sessions |
+| Roo Code | ✅ | ✕ | ✅ | ✅ | ✅ | 붙여넣기 | roo CLI (editor tasks reopen in the editor) |
+| Senpi | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | none |
+| TRAE CLI | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | none |
+| Windsurf / Devin Desktop | ✅ | ⚠ | ✅ | ✅ | ✕ | 붙여넣기 | none |
+| ZCode | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | sqlite3 for the CLI database |
+| Zed | ✅ | ✕ | ✅ | ✅ | ✕ | 붙여넣기 | sqlite3 + zstd |
+
+✅ 동작 &middot; — 가능하나 미구현 &middot; ✕ 에이전트에 해당 기능 없음 &middot; ⚠ 상위 도구 대기 &middot; ? 미조사
+
+</details>
+<!-- matrix:end -->
+
+<details>
+<summary><h3>전용 패키지를 제공하는 하네스</h3></summary>
+
+`deja install --auto`가 모든 통합을 직접 연결하며, 생태계 네이티브 패키지도 함께 제공되어 중복 등록 없이 연동됩니다:
+
+<!-- packages:start -->
+| 에이전트 / 클라이언트 | 패키지 | 설치 명령 |
 | --- | --- | --- |
 | opencode | npm `opencode-deja` | `opencode plugin add opencode-deja` |
 | DeepSeek Harness | npm `dsh-deja` | `dsh plugin --profile web add dsh-deja` |
 | Zed | `deja-context-server` | Zed → Extensions → deja |
-| Kimi Code | 플러그인 `deja` | `/plugins install https://github.com/vshulcz/deja-vu` |
-| Gemini CLI | [Gemini CLI Extensions Gallery](https://geminicli.com/extensions/)의 확장 `@vshulcz/deja` | `gemini extensions install https://github.com/vshulcz/deja-vu` |
-| Antigravity | 플러그인 `deja-vu` ([`antigravity-plugin/`](../../antigravity-plugin/)) | `agy plugin install deja-vu` |
-| Codex CLI | 플러그인 `deja-vu` | `codex plugin marketplace add https://github.com/vshulcz/deja-vu` 다음 `codex plugin add deja-vu@deja-vu` |
-| Grok Build | 플러그인 `deja` | `grok plugin marketplace add vshulcz/deja-vu` 다음 `grok plugin install deja` |
-| OpenClaw | ClawHub와 npm `@vshulcz/openclaw-deja` | `openclaw plugins install clawhub:@vshulcz/openclaw-deja` |
-| pi (그리고 omp) | npm `@vshulcz/pi-deja` | `pi install npm:@vshulcz/pi-deja` |
-| Hermes | Hermes 플러그인 카탈로그의 메모리 공급자 `deja-memory` | `hermes plugins install deja-memory`, 또는 GitHub에서: `hermes plugins install vshulcz/deja-vu/extensions/hermes` |
+| Kimi Code | plugin `deja` | `/plugins install https://github.com/vshulcz/deja-vu` |
+| Gemini CLI | extension `@vshulcz/deja` | `gemini extensions install https://github.com/vshulcz/deja-vu` |
+| Antigravity | plugin `deja-vu` ([`antigravity-plugin/`](../../antigravity-plugin/)) | `agy plugin install deja-vu` |
+| Codex CLI | plugin `deja-vu` | `codex plugin marketplace add https://github.com/vshulcz/deja-vu` then `codex plugin add deja-vu@deja-vu` |
+| Grok Build | plugin `deja` | `grok plugin marketplace add vshulcz/deja-vu` then `grok plugin install deja` |
+| OpenClaw | ClawHub &amp; npm `@vshulcz/openclaw-deja` | `openclaw plugins install clawhub:@vshulcz/openclaw-deja` |
+| pi (and omp) | npm `@vshulcz/pi-deja` | `pi install npm:@vshulcz/pi-deja` |
+| Hermes | memory provider `deja-memory` | `hermes plugins install vshulcz/deja-vu/extensions/hermes` |
 | Magpie | npm `@vshulcz/magpie-deja` | `magpie plugin add @vshulcz/magpie-deja` |
-| Orca | v2 `trusted-worker` 플러그인 `deja` | `Orca → Plugins → extensions/orca` (네이티브 MCP와 훅은 `deja install orca`) |
-| CodeWhale | Claude 호환 번들 `deja-vu` | `/plugin install extensions/codewhale` (네이티브 훅은 `deja install codewhale`) |
-| VS Code / Cursor / Windsurf | 상태 표시줄 확장 `vshulcz.deja-status` | `code --install-extension vshulcz.deja-status` |
-| JetBrains IDEs | [JetBrains Marketplace](https://plugins.jetbrains.com/plugin/35998-deja-vu-cross-agent-ai-session-memory) (`com.github.vshulcz.deja-vu`) ([`extensions/jetbrains/`](../../extensions/jetbrains/docs/ko.md)) | `idea installPlugins com.github.vshulcz.deja-vu` |
-| Neovim | `lazy.nvim` &amp; CodeCompanion 플러그인 ([`extensions/nvim/`](../../extensions/nvim/docs/ko.md)) | `{ "vshulcz/deja-vu", opts = {} }` |
-| tmux | [TPM](https://github.com/tmux-plugins/tpm) 팝업 (`prefix + D`) &amp; `#{deja_status}` (`deja.tmux`) | `set -g @plugin 'vshulcz/deja-vu'` |
+| Orca | v2 `trusted-worker` plugin `deja` | `Orca → Plugins → extensions/orca` |
+| CodeWhale | bundle `deja-vu` | `/plugin install extensions/codewhale` |
+| VS Code / Cursor / Windsurf | status extension `vshulcz.deja-status` | `code --install-extension vshulcz.deja-status` |
+| JetBrains IDEs | [JetBrains Marketplace](https://plugins.jetbrains.com/plugin/35998-deja-vu-cross-agent-ai-session-memory) | `idea installPlugins com.github.vshulcz.deja-vu` |
+| Neovim | `lazy.nvim` &amp; CodeCompanion ([`extensions/nvim/`](../../extensions/nvim/)) | `{ "vshulcz/deja-vu", opts = {} }` |
+| tmux | TPM popup &amp; status (`deja.tmux`) | `set -g @plugin 'vshulcz/deja-vu'` |
 | Raycast | [Raycast Store](https://www.raycast.com/vshulcz/deja-vu) | `open raycast://extensions/vshulcz/deja-vu` |
-| CC Switch | 원클릭 MCP &amp; Skill 저장소 가져오기 (`ccswitch://`) | [CC Switch에 MCP 추가](ccswitch://v1/import?resource=mcp&apps=claude,codex,gemini,opencode&config=eyJtY3BTZXJ2ZXJzIjp7ImRlamEiOnsiY29tbWFuZCI6Im5weCIsImFyZ3MiOlsiLXkiLCJAdnNodWxjei9kZWphLXZ1Iiwic2VydmUiXX19fQ==) · [에이전트 전환 가이드](https://vshulcz.github.io/deja-vu/guide/switch-agents-without-losing-context.html) |
+| Spec Kit | Spec Kit extension | `specify extension add deja-vu --from https://github.com/vshulcz/deja-vu/releases/latest/download/deja-spec-kit.zip` |
+| CC Switch | 1-click import (`ccswitch://`) | [Add MCP to CC Switch](ccswitch://v1/import?resource=mcp&apps=claude,codex,gemini,opencode&config=eyJtY3BTZXJ2ZXJzIjp7ImRlamEiOnsiY29tbWFuZCI6Im5weCIsImFyZ3MiOlsiLXkiLCJAdnNodWxjei9kZWphLXZ1Iiwic2VydmUiXX19fQ==) |
+<!-- packages:end -->
 
-어느 쪽이든 하나면 충분하고 둘 다 해도 탈이 없습니다. 각 패키지는 먼저 `deja install`이 써 둔 설정을
-읽습니다. opencode, dsh, OpenClaw는 빠진 부분만 채우고, Kimi, Grok, Codex, pi는 설치기가 이미 연결했다면
-물러섭니다. Zed에서는 양쪽이 같은 server id를 씁니다. 그래서 설치 순서는 상관없습니다.
+독립 에이전트 스킬(`npx skills add https://github.com/vshulcz/deja-vu --skill deja-search`, `openclaw skills install @vshulcz/deja-search`, `hermes skills install vshulcz/deja-vu/skills/deja-search`)은 설치된 `deja` 바이너리를 호출합니다.
 
-모두 여러분이 이미 설치한 deja를 사용하며, 패키지 안에 든 것은 대비책일 뿐입니다.
+</details>
 
-[Spec Kit](https://github.com/github/spec-kit) 프로젝트에서는 확장이 `/speckit.deja-vu.recall`을 추가해
-기능을 구현하기 전에 과거 세션에서 관련 내용을 검색합니다:
+## 시맨틱 회상 (선택 사항)
+
+`DEJA_EMBED_URL`로 `deja embed`를 로컬 Ollama, LM Studio 또는 OpenAI 호환 임베딩 엔드포인트에 연결하면 BM25 위에 하이브리드 벡터 재정렬을 활성화할 수 있습니다. 엔드포인트가 미설정이거나 연결되지 않아도 어휘 검색과 MCP 회상은 정상 작동합니다.
+
+<details>
+<summary>엔드포인트 환경 변수, 접두사 및 사이드카 저장소</summary>
 
 ```sh
-specify extension add deja-vu --from https://github.com/vshulcz/deja-vu/releases/latest/download/deja-spec-kit.zip
+export DEJA_EMBED_URL='https://api.openai.com/v1/embeddings'
+export DEJA_EMBED_MODEL='text-embedding-3-small'
+export OPENAI_API_KEY='sk-...'
+deja embed
 ```
 
-## 선택적인 의미 기반 회상
+`DEJA_EMBED_URL`이 비어 있으면 `DEJA_EMBED_OFF=1` 또는 `DEJA_EMBED_URL=off`가 아닌 경우 `localhost:11434`와 `localhost:1234`를 탐색합니다. 사용자 지정 인증 엔드포인트는 `DEJA_EMBED_KEY`를 사용하세요(`OPENAI_API_KEY`는 `https://api.openai.com`으로만 전송됨). 접두사가 필요한 모델은 `DEJA_EMBED_QUERY_PREFIX`와 `DEJA_EMBED_PASSAGE_PREFIX`를 지원합니다.
 
-`DEJA_EMBED_URL`로 `deja embed`를 로컬 Ollama, LM Studio 또는 OpenAI 호환 엔드포인트에 가리키면
-다른 표현으로 물어도 걸립니다. 쓸 수 있는 런타임이 없으면 어휘 검색과 MCP 회상은 평소대로 동작합니다.
+벡터는 `index.db` 옆의 `.vectors.bin`에 저장되며 1,024차원 float32 기준 메시지 1k개당 약 4 MB를 차지합니다. 마스킹 처리 후 ~2k 자 이내로 자른 텍스트만 임베딩 요청에 포함됩니다.
 
-## 근거
+</details>
 
-<p>
-이 컴퓨터가 이미 해결한 작업에서 <b>토큰 58% 절감</b> &middot; LongMemEval-S(470문항 정제 세트)에서 <b>hit@1 88.9%</b> &middot; LoCoMo에서 <b>71.9%</b> &middot; 수 기가바이트 기록을 <b>밀리초</b> 단위로 조회<br>
-<sub>한쪽당 11회 실행: 53,558 토큰 대 아무것도 연결하지 않았을 때의 126,222, 이후 빌드에서 다시 11회 실행: 103,443 대비 52,815 &middot;
-<a href="https://vshulcz.github.io/deja-vu/guide/day-zero.html">작업 하나를 끝내는 비용</a> &middot;
-검색 평가 하네스 두 개 모두 이 저장소에 있고 공개 데이터셋에서 몇 분이면 돕니다 &middot;
-<a href="https://vshulcz.github.io/deja-vu/guide/benchmarks.html">숫자를 직접 확인하세요</a></sub>
-</p>
+## 벤치마크
+
+470문항 LongMemEval-S 정제 세트에서 88.9% hit@1(전체 500문항 기준 `88.2% hit@1`, `97.2% R@5`), LoCoMo `71.9% hit@1`, 반복 저장소 작업 토큰 `58%` 절감, 인프로세스 조회 `0.7–0.8 ms`(`deja bench recall`). 재현 가능한 드라이버가 저장소에 포함되어 있습니다([벤치마크 가이드](https://vshulcz.github.io/deja-vu/guide/benchmarks.html)).
 
 ```sh
-deja bench recall     # 랭킹 회귀의 하한: 질의 100개, 절반은 러시아어, 회상이 떨어지면 CI 실패
-deja bench context    # 시드가 있는 작업 사슬 30개와 음성 대조군 5개
-deja bench block      # 넘겨준 텍스트 조각에 답이 남아 있는지
-deja bench prompt     # 프롬프트별 훅이 언제 말하고 언제 잘못 말하는지
-deja bench ingest     # 색인 갱신 한 번의 비용: 변화 없음, 한 턴 추가, 기록 파일 하나 추가, 파일 전체 재작성
-deja bench read       # 데이터베이스 기반 저장소를 읽는 비용과, 긴 값 하나가 거기에 미치는 영향
+deja bench recall     # 100개 이중 언어 순위 회귀 게이트
+deja bench context    # 30개 작업 체인 + 부정 대조군
+deja bench block      # 압축 및 세션 시작 결론 생존 테스트
+deja bench prompt     # 턴별 자동 트리거 정밀도/오탐 테스트
+deja bench ingest     # 증분 추가, 덮어쓰기, 이름 변경 비용
+deja bench read       # SQLite 스토어 파서 확장성 벤치마크
 ```
 
-컨텍스트 실험은 deja 회상을 전체 기록, 단순 grep, 콜드 스타트와 비교합니다. 기본 시드에서:
+<details>
+<summary>측정 수치 및 아키텍처 비교</summary>
 
-| 방식 | 토큰 중앙값 | 커버리지 중앙값 | 음성 대조군 토큰 |
-| --- | ---: | ---: | ---: |
-| deja-recall | 1,096 | 1.00 | 0 |
-| full-history | 80,547 | 1.00 | 78,145 |
-| naive-grep | 273,238 | 1.00 | 0 |
-| cold | 0 | 0.00 | 0 |
+- **LongMemEval-S / LoCoMo:** [`docs/benchmarks/`](../benchmarks/)에 커밋된 JSON 아티팩트는 88.9% hit@1(470문항), 88.2% hit@1 / 97.2% R@5(500문항), LoCoMo `71.9% hit@1`을 기록하고 있습니다.
+- **작업 토큰 비용(`Bench` A/B):** 메모리 미사용 126,222 tokens 대비 53,558 tokens, 교차 11회 실행에서는 52,815 vs 103,443 tokens(**`58%` 토큰 절감**).
+- **실측 저장소 지연(2,419–2,754개 세션, 179k–358k개 메시지, 1.9–5.7 GB):** 인프로세스 조회 중앙값 0.7–0.8 ms(LongMemEval-S 대형 데이터셋 ~15 ms), CLI 종단 간(신선도 확인 포함) `~0.2–0.25 s`, 변경 없음 확인 `~50 ms`, 인덱스 점유율 `4%`(5.7 GB 기준 232 MB, 19k 세션 압축 시 185 MB).
 
-원본 로그를 직접 grep할 때와 같은 사실 커버리지를 약 250배 적은 토큰으로 냅니다. 전체 재생으로 찾은
-세션보다 약 70배 적고, 관련 기록이 없는 사슬에는 아무것도 주입하지 않습니다. 코퍼스 생성기와 관련도
-라벨링은 평범하게 읽을 수 있는 Go 코드입니다. 어떤 숫자든 믿기 전에 거기서 "관련 있음"을 어떻게 정의했는지
-먼저 보세요. 우리 숫자도 포함해서.
+| 모델 | 설치 전 기존 이력 | 캡처 단계 | 런타임 종속성 | 파일 복구 |
+| --- | --- | --- | --- | --- |
+| **deja-vu** (세션 로그 인덱스) | 53개 하네스 전체 기록 | 없음 | 단일 Go 바이너리 | `deja restore <path>` |
+| 순방향 기록 MCP 서버 | 설치 시 빈 상태 | 명시적 쓰기 / 옵저버 훅 | 백그라운드 워커 / LLM 호출 | 불가 |
+| 원본 로그 grep | 전체 로그 | 없음 | 수동 검색, 높은 노이즈 | 불가 |
 
-실제 저장소에서 측정: 세션 2,419개, 메시지 179k개, 기록 1.9 GB.
+방법론 세부 사항은 [비교 방법론](https://vshulcz.github.io/deja-vu/guide/compare.html)을 확인하세요.
 
-| 지표 | 결과 |
-| --- | --- |
-| 프로세스 안 질의 | 중앙값 **0.7–0.8 ms**, LongMemEval-S 건초더미에서는 약 15 ms |
-| `deja <검색어>` 전 구간 | 이 저장소에서 중앙값 약 0.2 s: 프로세스 시작, 모든 저장소 신선도 확인, 랭킹, 출력 |
-| 신선도 확인만 | 변화가 없을 때 약 50 ms |
-| 색인 크기 | 200 MB, 코퍼스의 약 10% |
+</details>
 
-색인은 증분입니다. 세션 파일이 길어지면 그 파일 하나만 다시 읽습니다.
-
-## 작동 방식
-
-`~/.cache/deja`에 있는 로컬 역색인입니다. JSONL과 SQLite 저장소를 파싱하고, 자격 증명을 제거하고,
-`records.bin`과 단어 버킷을 쓰고, 각 파일의 상태를 `manifest.gob`에 기록하므로 다시 실행하면 바뀐 것만
-가져옵니다. MCP 서버, 통계, share, sync가 모두 같은 색인을 읽습니다. 자세한 내용은
-[docs/ARCHITECTURE.md](../../docs/ARCHITECTURE.md)에 있습니다.
-
-## 자주 묻는 질문
+## 설정 및 FAQ
 
 <details>
-<summary><b>다른 기억 도구와 무엇이 다른가요?</b></summary>
+<summary><b>~/.config/deja 아래 설정 파일</b></summary>
 
-| | deja | 기억 플랫폼 | 세션 검색 |
-| --- | :-: | :-: | :-: |
-| 설치 이전의 작업을 안다 | 예 | 아니요 | 예 |
-| 수집 단계가 필요하다 | 아니요, 기록 자체가 기억 | 에이전트나 여러분 코드가 사실을 쓴다 | 아니요 |
-| LLM 또는 임베딩 키가 필요하다 | 아니요 | 예 | 선택 |
-| 묻지 않아도 회상한다 | 세션 시작 시, 그리고 도구 실행 직전 | 아니요 | 아니요 |
-
-[전체 비교](https://vshulcz.github.io/deja-vu/guide/compare.html)에서 열다섯 개를 다룹니다.
+- `policy.json`(`DEJA_POLICY_FILE`): 출처별 활성화 규칙(`local` / `imported` / `repo`의 `search` / `mcp` / `auto`), `ignore` 경로 글롭, `auto_index`, `search_only`.
+- `exclude`: 줄별 제외할 프로젝트명, 경로 패턴 또는 `harness:<name>`(`DEJA_EXCLUDE_PROJECTS`, `DEJA_EXCLUDE_HARNESSES`).
+- `projects`: `<path> = <name>` 매핑으로 여러 worktree를 하나의 프로젝트로 묶음.
+- `rules.md`: `deja rules sync`로 설치된 에이전트 규칙 파일들에 동기화되는 상시 지침.
+- 훅 출력량: `DEJA_RECALL=safe`(기본값, 2 KB / 3개 세션), `aggressive`(4 KB / 6개 세션), 또는 `off`.
 
 </details>
 
 <details>
-<summary><b>에이전트가 느려지나요?</b></summary>
+<summary><b>다중 체크아웃 통합 및 완전 제거</b></summary>
 
-회상 한 번은 로컬 색인에 대한 어휘 질의입니다. 중앙값 0.7–0.8 ms이고
-모델을 기다리는 것은 없습니다. 훅은 프로세스 시작과 저장소 신선도 확인을 더하는데, 세션 19k개 색인에서
-프롬프트마다 도는 훅은 중앙값 107 ms입니다.
-
-</details>
-
-<details>
-<summary><b>Claude Code 세션 기록은 어디 있고 검색할 수 있나요?</b></summary>
-
-`~/.claude/projects` 아래, 세션마다 JSONL 파일
-하나입니다. Codex는 `~/.codex/sessions`, Cursor는 SQLite의 `state.vscdb`입니다. deja는 그것들을
-제자리에서 읽습니다. 인자 없는 `deja`는 검색하고 읽는 화면을 열고, `deja search`는 스크립트에서 같은 일을 하며, `deja last`는 에이전트별 최근 세션을 보여 주며, `deja view`는 전체 기록을 로컬 페이지
-하나로 엽니다. 도구별 경로는
-[세션이 저장되는 곳](https://vshulcz.github.io/deja-vu/guide/where-sessions-are-stored.html)에 있습니다.
-
-</details>
-
-<details>
-<summary><b>Claude Code 세션 기록이 사라졌는데 잃어버린 건가요?</b></summary>
-
-Claude Code는 30일이 지난 기록을 지웁니다
-(`~/.claude/settings.json`의 `cleanupPeriodDays`). `claude --resume`은 남은 것만 보여 줍니다. 정리 전에
-deja가 색인한 세션은 파일이 사라진 뒤에도 검색됩니다. 자세한 내용은
-[디스크의 세션 파일](https://vshulcz.github.io/deja-vu/guide/session-files-on-disk.html)에 있습니다.
-
-</details>
-
-<details>
-<summary><b>전부 지우려면?</b></summary>
+`~/.config/deja/projects`에서 체크아웃 경로를 묶고(`~/work/repo = work`) `deja index --rebuild`를 실행하세요. 모든 상태와 훅을 완전히 제거하려면 다음을 실행하세요:
 
 ```sh
 deja uninstall --all
 rm -rf ~/.cache/deja ~/.local/share/deja ~/.config/deja
 ```
 
-인덱스는 `~/.cache/deja`, `remember`와 `promote` 노트는 `~/.local/share/deja`, 규칙과
-제외 목록, 훅 런처는 `~/.config/deja`에 있습니다(`XDG_DATA_HOME`과 `XDG_CONFIG_HOME`이
-설정되어 있으면 그 아래. Windows에서는 노트가 `%AppData%\deja`에 있습니다).
-
 </details>
 
-## 가이드
+## 문서
 
-기능이 아니라 상황에 따라 썼습니다:
+- [시작 가이드](https://vshulcz.github.io/deja-vu/guide/getting-started.html) · [아키텍처](../ARCHITECTURE.md) · [CLI 및 설정 레퍼런스](https://vshulcz.github.io/deja-vu/guide/commands.html)
+- [압축 복구](../compaction.md) · [보안 모델](../SECURITY-MODEL.md) · [세션 형식 레지스트리](https://vshulcz.github.io/deja-vu/registry/README.html)
+- [세션 저장 경로 목록](https://vshulcz.github.io/deja-vu/guide/where-sessions-are-stored.html) · [벤치마크](https://vshulcz.github.io/deja-vu/guide/benchmarks.html)
 
-- [코딩 에이전트는 이전 대화를 기억할까?](https://vshulcz.github.io/deja-vu/guide/does-my-agent-remember.html) — 각 에이전트가 세션 사이에 무엇을 남기고 무엇을 잃는지
-- [디스크의 세션 파일](https://vshulcz.github.io/deja-vu/guide/session-files-on-disk.html) — `~/.claude/projects`가 얼마나 커지고 지우면 무엇을 잃는지
-- [에이전트가 방금 컨텍스트를 잃었다](https://vshulcz.github.io/deja-vu/guide/lost-context.html) — 크래시 후, 초기화 후, 또는 세션이 비어서 돌아왔을 때
-- [컨텍스트 창이 가득 찼다](https://vshulcz.github.io/deja-vu/guide/context-window-full.html) — 압축이 실제로 무엇을 지키는지, 측정과 함께, 그리고 대신 무엇을 할 수 있는지
-- [어제 세션을 이어서](https://vshulcz.github.io/deja-vu/guide/resume-a-session.html) — 모든 에이전트에서 찾아내 원래 도구에서 열기
-- [에이전트가 이미 고친 실수를 또 했다](https://vshulcz.github.io/deja-vu/guide/repeated-mistakes.html)
-- [그걸 해결한 세션 찾기](https://vshulcz.github.io/deja-vu/guide/find-a-session.html)
-- [에이전트가 세션 사이에 잊는 이유](https://vshulcz.github.io/deja-vu/guide/forgetting.html) · [각 에이전트가 기록을 두는 곳](https://vshulcz.github.io/deja-vu/guide/where-sessions-are-stored.html)
-- [압축이 잃는 것](https://vshulcz.github.io/deja-vu/guide/after-compaction.html) · [에이전트 바꾸기](https://vshulcz.github.io/deja-vu/guide/switching-agents.html) · [에이전트가 한 일 감사하기](https://vshulcz.github.io/deja-vu/guide/auditing-agents.html) · [대화 내보내기](https://vshulcz.github.io/deja-vu/guide/export-conversations.html) · [기계 사이에서](https://vshulcz.github.io/deja-vu/guide/sync-across-machines.html) · [기억에 드는 토큰 비용](https://vshulcz.github.io/deja-vu/guide/token-cost.html)
+## 기여 및 지원
 
-## 개발
+PR을 열기 전에 `make build test lint`를 실행하세요. 자세한 내용은 [CONTRIBUTING.md](../../CONTRIBUTING.md) 및 [ROADMAP.md](../../ROADMAP.md)를 참고하세요. 새 하네스 추가는 [`docs/ARCHITECTURE.md#source-parsers`](../ARCHITECTURE.md#source-parsers)에서 시작합니다.
 
-`make build test lint` 다음 [CONTRIBUTING.md](../../CONTRIBUTING.md)를 보세요.
-새 도구는 [파서 레지스트리](../../docs/ARCHITECTURE.md#source-parsers)에서 시작합니다.
-우선순위와 하지 않을 일은 [ROADMAP.md](../../ROADMAP.md)에 있습니다.
-
-## 지원
-
-버그와 질문은 [issues](https://github.com/vshulcz/deja-vu/issues)에 남겨 주세요.
-악용 가능성이 있다고 생각되는 문제는 대신 [SECURITY.md](../../SECURITY.md)의 비공개 보안 권고 링크로
-제보해 주세요. deja가 읽는 범위, 절대 외부로 보내지 않는 항목, 프로젝트 제외 및 세션 삭제 방법은
-[프라이버시](#프라이버시)에 있습니다.
-
-## 라이선스
+버그는 [GitHub Issues](https://github.com/vshulcz/deja-vu/issues)에, 보안 취약점은 [SECURITY.md](../../SECURITY.md) 절차에 따라 제보해 주세요.
 
 MIT © [Vladislav Shulcz](https://github.com/vshulcz)
+
+<!-- source-sha256: 3a6a861bac5b37ae -->

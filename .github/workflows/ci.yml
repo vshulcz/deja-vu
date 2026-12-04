@@ -752,6 +752,7 @@ jobs:
         run: |
           go run ./scripts/gennav
           go run ./scripts/genmatrix
+          go run ./scripts/gendocs
           go run ./scripts/genregistry
           go run ./scripts/genfeed
           # --porcelain rather than `git diff`, because a generator that adds a
@@ -782,11 +783,13 @@ jobs:
             git --no-pager diff --stat
           elif [ -n "$stale" ]; then
             echo "::error::A generated file is not what its generator writes. Run:"
-            echo "::error::  go run ./scripts/gennav && go run ./scripts/genmatrix && go run ./scripts/genregistry && go run ./scripts/genfeed"
+            echo "::error::  go run ./scripts/gennav && go run ./scripts/genmatrix && go run ./scripts/gendocs && go run ./scripts/genregistry && go run ./scripts/genfeed"
             git --no-pager status --short
             git --no-pager diff --stat
             exit 1
           fi
+      - name: Multilingual docs are in sync
+        run: go run ./scripts/gendocs -check
 
   vuln:
     name: govulncheck

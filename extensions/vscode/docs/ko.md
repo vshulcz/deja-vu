@@ -2,11 +2,13 @@
 
 [![#1 Go Repository Of The Day](https://trendshift.io/api/badge/trendshift/repositories/83640/daily?language=Go)](https://trendshift.io/repositories/83640)
 
-[English](../README.md) | [简体中文](zh.md) | [繁體中文](zh-TW.md) | [日本語](ja.md) | 한국어 | [Español](es.md) | [Português](pt.md) | [Français](fr.md) | [Deutsch](de.md) | [Русский](ru.md) | [Türkçe](tr.md) | [हिन्दी](hi.md)
+<!-- ext-lang-switcher:start -->
+[English](../README.md) | [简体中文](zh.md) | [日本語](ja.md) | 한국어 | [Русский](ru.md)
+<!-- ext-lang-switcher:end -->
 
 **이미 고친 문제를 코딩 에이전트가 처음부터 다시 디버깅하는 일을 멈춥니다.**
 
-[deja-vu](https://github.com/vshulcz/deja-vu)는 Claude Code, Cursor, Codex, Windsurf, Copilot Chat, OpenCode, Cline, Roo Code 외 41개 코딩 에이전트가 디스크에 이미 기록해 둔 세션 트랜스크립트를 단일 Go 바이너리로 로컬 인덱싱합니다. LLM 호출이나 백그라운드 데몬이 없습니다.
+[deja-vu](https://github.com/vshulcz/deja-vu)는 Claude Code, Cursor, Codex, Windsurf, Copilot Chat, OpenCode, Cline, Roo Code 외 45개 코딩 에이전트가 디스크에 이미 기록해 둔 세션 트랜스크립트를 단일 Go 바이너리로 로컬 인덱싱합니다. LLM 호출이나 백그라운드 데몬이 없습니다.
 
 **[문서](https://vshulcz.github.io/deja-vu/guide/getting-started.html)** · **[벤치마크](https://vshulcz.github.io/deja-vu/guide/benchmarks.html)**
 
@@ -50,3 +52,5 @@ git을 통해 `.deja/memory.jsonl`에 검증된 프로젝트 결정 사항과 �
 MIT — [github.com/vshulcz/deja-vu](https://github.com/vshulcz/deja-vu)
 
 [deja-vu](https://github.com/vshulcz/deja-vu)의 일부입니다. MIT.
+
+<!-- source-sha256: 9889f6546fab5b7a -->
