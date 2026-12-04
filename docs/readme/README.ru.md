@@ -48,9 +48,17 @@ curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh | s
 </tr>
 </table>
 
-<p align="center"><sub>Драйверы, синтетический корпус и правила подсчёта лежат в репозитории &middot;
-<a href="https://vshulcz.github.io/deja-vu/guide/day-zero.html">сравнение лоб в лоб и как перепроверить любую строку</a> &middot;
-<a href="https://vshulcz.github.io/deja-vu/guide/benchmarks.html">прогоны LongMemEval и LoCoMo</a></sub></p>
+### Сравнение
+
+| Инструмент | История с первого дня | Нужен LLM / ключ | Налог MCP-схемы / ход | Индекс 19,195 сессий | Объём в работе |
+| --- | --- | --- | --- | --- | --- |
+| **deja-vu** | **Да** — 53 агента (`36/100` hit@5) | **Нет** (`$0`) | **477 токенов** (1 инструмент) | **13.6 с** (`97 мс` p50) | **18.6 МБ** Go-бинарник, без демона |
+| [claude-mem](https://github.com/thedotmack/claude-mem) | Нет — стартует пустым (`0/100`) | Да (модель-наблюдатель) | 2,307 токенов (15 инструментов) | — (только вперёд) | Bun-воркер + SQLite + Chroma |
+| [MemPalace](https://github.com/MemPalace/mempalace) | Через `mine` (`20/100` hit@5) | Локальные эмбеддинги | 8,183 токена (45 инструментов) | ≈3 ч (`2.6 с` p50) | 312 МБ + 168 МБ модель + Chroma |
+| [agentmemory](https://github.com/rohitg00/agentmemory) | Импорт Claude JSONL (`34/100`) | Опционально (BM25 без ключа) | 745 токенов (7 инструментов) | 95 с (`145 мс` p50) | 689 МБ npm + 28 МБ движок, 4 порта |
+| [Mem0](https://github.com/mem0ai/mem0) | Нет — запись только вперёд | Да (`gpt-5-mini` / API) | Облако / Docker / SDK | — (только вперёд) | Облачный API или Docker-сервер |
+
+<sub>Драйверы, синтетический корпус и счётчик токенов `tools/list` (`tiktoken o200k_base`) лежат в репозитории — [бенчмарк с первого дня](https://vshulcz.github.io/deja-vu/guide/day-zero.html) &middot; [полное сравнение](https://vshulcz.github.io/deja-vu/guide/compare.html) &middot; [прогоны LongMemEval и LoCoMo](https://vshulcz.github.io/deja-vu/guide/benchmarks.html).</sub>
 
 ## Установка
 
