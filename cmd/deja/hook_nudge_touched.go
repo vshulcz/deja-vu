@@ -51,7 +51,7 @@ func buildRepoFileByRel(idx repoSymbolMap) map[string]repoFileEntry {
 	return byRel
 }
 
-func projectFileSessionDF(dir, cwd string, skip map[string]bool) map[string]int {
+func projectFileSessionDFWithOrienter(dir, cwd string, skip map[string]bool, orienter *pathOrienter) map[string]int {
 	if dir == "" || cwd == "" || !planIndexReady(dir) {
 		return nil
 	}
@@ -70,8 +70,10 @@ func projectFileSessionDF(dir, cwd string, skip map[string]bool) map[string]int 
 		}
 	}
 	if rows == nil {
+		if orienter == nil {
+			orienter = newPathOrienter(cwd, nil, func() repoFileTree { return hookRepoTree(dir, cwd) })
+		}
 		rows = make([]cachedSessionRelFiles, 0, len(metas))
-		orientMemo := make(map[string]string, 128)
 		for _, m := range metas {
 			if len(m.Touched) == 0 {
 				continue
@@ -82,11 +84,7 @@ func projectFileSessionDF(dir, cwd string, skip map[string]bool) map[string]int 
 			seenRel := make(map[string]bool, len(m.Touched))
 			var rels []string
 			for _, raw := range m.Touched {
-				rel, ok := orientMemo[raw]
-				if !ok {
-					rel = filepath.ToSlash(orientPath(raw, cwd))
-					orientMemo[raw] = rel
-				}
+				rel := filepath.ToSlash(orienter.orient(raw))
 				if rel != "" && !seenRel[rel] {
 					seenRel[rel] = true
 					rels = append(rels, rel)
@@ -308,8 +306,15 @@ func selectLowDFTouchedTargets(ranked []string, fileSessionDF map[string]int, li
 }
 
 type touchedPathMemo struct {
-	orient map[string]string
-	exists map[string]bool
+	orienter *pathOrienter
+	orient   map[string]string
+	exists   map[string]bool
+}
+
+func newTouchedPathMemo(dir, cwd string) *touchedPathMemo {
+	return &touchedPathMemo{
+		orienter: newPathOrienter(cwd, nil, func() repoFileTree { return hookRepoTree(dir, cwd) }),
+	}
 }
 
 const maxUnrankedTouchedTargets = 8
@@ -477,12 +482,12 @@ func historicalTitleTouchedBoost(dir, cwd, asked string, skip map[string]bool) (
 	rareSessionCap := max(6, totalProj/10)
 	veryRareCap := max(4, totalProj/25)
 	ultraRareCap := max(2, totalProj/35)
-	fileSessionDF := projectFileSessionDF(dir, cwd, skip)
+	pathMemo := newTouchedPathMemo(dir, cwd)
+	fileSessionDF := projectFileSessionDFWithOrienter(dir, cwd, skip, pathMemo.orienter)
 	hubFileCap := max(6, totalProj/14)
 	qWords := extractTargetQueryWords(cwd, asked)
 	var symIdx repoSymbolMap
 	var byRel map[string]repoFileEntry
-	pathMemo := &touchedPathMemo{}
 	var qualifiedDocs []scoredHistDoc
 	for _, d := range projDocs {
 		rareHits := 0
@@ -549,9 +554,9 @@ func sessionActionMapLineForPrompt(dir, cwd, asked string, ss []model.Session, s
 		idx = hookRepoSymbolMap(dir, cwd)
 		byRel = buildRepoFileByRel(idx)
 	}
-	fileSessionDF := projectFileSessionDF(dir, cwd, skip)
+	pathMemo := newTouchedPathMemo(dir, cwd)
+	fileSessionDF := projectFileSessionDFWithOrienter(dir, cwd, skip, pathMemo.orienter)
 	hubFileCap := projectHubFileCap(dir, cwd, skip)
-	pathMemo := &touchedPathMemo{}
 	var targets []string
 	for _, s := range ss {
 		meta, ok := sessionMetaForTouched(dir, s)
@@ -605,7 +610,8 @@ func rankedTouchedConsensusLineForPrompt(dir, cwd, asked string, ranked []model.
 	if asked != "" && len(qWords) == 0 {
 		return "", ""
 	}
-	fileSessionDF := projectFileSessionDF(dir, cwd, skip)
+	pathMemo := newTouchedPathMemo(dir, cwd)
+	fileSessionDF := projectFileSessionDFWithOrienter(dir, cwd, skip, pathMemo.orienter)
 	hubFileCap := projectHubFileCap(dir, cwd, skip)
 	var symIdx repoSymbolMap
 	var byRel map[string]repoFileEntry
@@ -614,7 +620,6 @@ func rankedTouchedConsensusLineForPrompt(dir, cwd, asked string, ranked []model.
 		weight   float64
 	}
 	counts := map[string]*tally{}
-	pathMemo := &touchedPathMemo{}
 	contributingSessions := 0
 	for i := 0; i < len(ranked) && contributingSessions < 12; i++ {
 		s := ranked[i]
@@ -742,7 +747,7 @@ func singleStrongSessionTouchedLineWithDF(dir, cwd, asked string, ranked []model
 	}
 	var symIdx repoSymbolMap
 	var byRel map[string]repoFileEntry
-	pathMemo := &touchedPathMemo{}
+	pathMemo := newTouchedPathMemo(dir, cwd)
 	checkedTouched := 0
 	for i := 0; i < len(ranked) && i < 20 && checkedTouched < 5; i++ {
 		s0 := ranked[i]
@@ -807,10 +812,6 @@ func singleStrongSessionTouchedLineWithDF(dir, cwd, asked string, ranked []model
 	return "", ""
 }
 
-func resolveRepoTouchedTargets(cwd string, touched []string) []string {
-	return resolveRepoTouchedTargetsMemo(cwd, touched, nil)
-}
-
 func resolveRepoTouchedTargetsMemo(cwd string, touched []string, memo *touchedPathMemo) []string {
 	var primary, tests []string
 	seen := map[string]bool{}
@@ -820,7 +821,11 @@ func resolveRepoTouchedTargetsMemo(cwd string, touched []string, memo *touchedPa
 			if cached, ok := memo.orient[raw]; ok {
 				rel = cached
 			} else {
-				rel = orientPath(raw, cwd)
+				if memo.orienter != nil {
+					rel = memo.orienter.orient(raw)
+				} else {
+					rel = orientPath(raw, cwd)
+				}
 				if memo.orient == nil {
 					memo.orient = make(map[string]string, 32)
 				}

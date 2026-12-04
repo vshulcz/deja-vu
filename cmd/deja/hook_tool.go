@@ -568,10 +568,8 @@ func postToolEvent(name string) bool {
 	return false
 }
 
-// fileLineFor is the file line for an editor or reader call, by whichever
-// field the host named the file in.
-func fileLineFor(dir, cwd string, input toolHookInput) string {
-	setActiveDejaDir(dir)
+// toolInputFilePath extracts the target file path from an editor or reader hook payload.
+func toolInputFilePath(input toolHookInput) string {
 	path := strings.TrimSpace(input.ToolInput.FilePath)
 	if path == "" {
 		// TRAE CLI sends no file_path, only {"command": "Edit <path>"}.
@@ -580,6 +578,14 @@ func fileLineFor(dir, cwd string, input toolHookInput) string {
 			path = ""
 		}
 	}
+	return path
+}
+
+// fileLineFor is the file line for an editor or reader call, by whichever
+// field the host named the file in.
+func fileLineFor(dir, cwd string, input toolHookInput) string {
+	setActiveDejaDir(dir)
+	path := toolInputFilePath(input)
 	if path == "" || sources.IsAgentScratchPath(filepath.ToSlash(path)) {
 		return ""
 	}
@@ -745,6 +751,21 @@ func editTargetMismatchLine(cwd, path, oldStr, newStr string) string {
 // requested path, keeping ordinary reads silent while warning before an agent
 // designs a change to a guarded file or wastes turns hunting a moved path.
 func fileReadGuardLine(dir, cwd string, input toolHookInput) string {
+	setActiveDejaDir(dir)
+	path := toolInputFilePath(input)
+	if path == "" || sources.IsAgentScratchPath(filepath.ToSlash(path)) {
+		return ""
+	}
+	diskPath := path
+	if !filepath.IsAbs(diskPath) && cwd != "" {
+		diskPath = filepath.Join(cwd, diskPath)
+	}
+	if _, err := os.Stat(diskPath); err == nil {
+		_, fileSymbols := fileHookSymbols(cwd, path, "")
+		if repoMemoryDecisionForFile(cwd, path, fileSymbols, policy.Load()) == "" {
+			return ""
+		}
+	}
 	line := fileLineFor(dir, cwd, input)
 	if strings.Contains(line, repoDecisionLabel) || strings.Contains(line, missingFileLocatedLabel) || strings.Contains(line, missingFileSiblingLabel) {
 		return line

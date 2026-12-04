@@ -126,7 +126,7 @@ func promptDirectContextIn(dir, cwd, sessionID, asked string, readOnly bool, ski
 	if !readOnly {
 		seen = alreadyInjected(dir, sessionID)
 	}
-	items := collectPromptDirectAdvisories(dir, cwd, sessionID, asked, readOnly, seen, skip)
+	items := collectPromptDirectAdvisories(dir, cwd, sessionID, asked, readOnly, false, seen, skip)
 	if !readOnly && sessionID != "" {
 		if _, tokens := filterFreshPromptAdvisories(items, nil); len(tokens) > 0 {
 			rememberInjectedIDs(dir, sessionID, tokens...)
@@ -135,7 +135,7 @@ func promptDirectContextIn(dir, cwd, sessionID, asked string, readOnly bool, ski
 	return joinAdvisoryItems(items)
 }
 
-func collectPromptDirectAdvisories(dir, cwd, sessionID, asked string, readOnly bool, seen, skip map[string]bool, prevAssistant ...string) []promptAdvisoryItem {
+func collectPromptDirectAdvisories(dir, cwd, sessionID, asked string, readOnly, skipLocalization bool, seen, skip map[string]bool, prevAssistant ...string) []promptAdvisoryItem {
 	if strings.TrimSpace(asked) == "" || digest.IsAgentArtifact(asked) {
 		return nil
 	}
@@ -153,7 +153,7 @@ func collectPromptDirectAdvisories(dir, cwd, sessionID, asked string, readOnly b
 		items = append(items, promptAdvisoryItem{line: fxLine, tokens: nonEmptyTokens(fxTok)})
 	}
 	items = append(items, promptExperienceAdvisories(dir, cwd, sessionID, asked, readOnly, seen, skip)...)
-	if isSpawnedReader(sessionID) {
+	if isSpawnedReader(sessionID) || skipLocalization {
 		return items
 	}
 	namedSourceFile := false

@@ -1222,3 +1222,60 @@ func TestLoadNotesRecordsAFileItCannotRead(t *testing.T) {
 		t.Errorf("the unreadable notes file was not reported: %v", failed)
 	}
 }
+
+func TestInTempDirCachesEvalTempDirAcrossTMPDIRChanges(t *testing.T) {
+	base := t.TempDir()
+	realTmp := filepath.Join(base, "real-tmp")
+	if err := os.MkdirAll(filepath.Join(realTmp, "work"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	linkTmp := filepath.Join(base, "link-tmp")
+	if err := os.Symlink(realTmp, linkTmp); err != nil {
+		t.Skipf("symlink unsupported: %v", err)
+	}
+	otherTmp := filepath.Join(base, "other-tmp")
+	if err := os.MkdirAll(filepath.Join(otherTmp, "sub"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	outside := filepath.Join(base, "outside", "file.go")
+	if err := os.MkdirAll(filepath.Dir(outside), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Setenv("TMPDIR", linkTmp)
+	rawUnderTmp := filepath.Join(linkTmp, "work", "a.go")
+	resolvedUnderTmp := filepath.Join(evalTempDirForTest(t, linkTmp), "work", "a.go")
+	realExisting := filepath.Join(realTmp, "work", "existing.go")
+	if err := os.WriteFile(realExisting, []byte("package work\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if !inTempDir(rawUnderTmp) {
+		t.Fatalf("inTempDir(%q) = false under symlink TMPDIR %q", rawUnderTmp, linkTmp)
+	}
+	if !inTempDir(resolvedUnderTmp) {
+		t.Fatalf("inTempDir(%q) = false for symlink target of TMPDIR %q", resolvedUnderTmp, linkTmp)
+	}
+	if !inTempDir(realExisting) {
+		t.Fatalf("inTempDir(%q) = false for existing file in symlink target of TMPDIR %q", realExisting, linkTmp)
+	}
+	if inTempDir(outside) {
+		t.Fatalf("inTempDir(%q) = true outside TMPDIR %q", outside, linkTmp)
+	}
+
+	t.Setenv("TMPDIR", otherTmp)
+	if inTempDir(rawUnderTmp) || inTempDir(resolvedUnderTmp) || inTempDir(realExisting) {
+		t.Fatalf("inTempDir still treated old TMPDIR %q as temp after change to %q", linkTmp, otherTmp)
+	}
+	if !inTempDir(filepath.Join(otherTmp, "sub", "b.go")) {
+		t.Fatalf("inTempDir = false after switching TMPDIR to %q", otherTmp)
+	}
+}
+
+func evalTempDirForTest(t *testing.T, dir string) string {
+	t.Helper()
+	got, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return got
+}
