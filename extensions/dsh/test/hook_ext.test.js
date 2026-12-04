@@ -189,7 +189,13 @@ test("routes dsh contexts, command, compaction, tools, and session end through h
       await h.flush("session/disposed", { id: "session-s1", header: { cwd: stub.dir } });
     });
 
-    for (let i = 0; i < 40 && !stub.logged().some((e) => e.args.includes("session-end")); i++) {
+    for (
+      let i = 0;
+      i < 80 &&
+      !(stub.logged().some((e) => e.args.includes("precompact")) &&
+        stub.logged().some((e) => e.args.includes("session-end")));
+      i++
+    ) {
       await new Promise((r) => setTimeout(r, 25));
     }
     const entries = stub.logged();
@@ -229,7 +235,13 @@ test("falls back to legacy subcommands when hook-ext returns exit 2 non-JSON", {
       await h.flush("session/disposed", { id: "session-s2", header: { cwd: stub.dir } });
     });
 
-    for (let i = 0; i < 40 && !stub.logged().some((e) => e.args[0] === "hook-session-end"); i++) {
+    for (
+      let i = 0;
+      i < 80 &&
+      !(stub.logged().some((e) => e.args[0] === "hook-precompact") &&
+        stub.logged().some((e) => e.args[0] === "hook-session-end"));
+      i++
+    ) {
       await new Promise((r) => setTimeout(r, 25));
     }
     const entries = stub.logged();
@@ -270,7 +282,13 @@ test("does not fall back when hook-ext returns ok:false JSON envelope on exit 1"
       await h.flush("session/disposed", { id: "session-s3", header: { cwd: stub.dir } });
     });
 
-    for (let i = 0; i < 40 && !stub.logged().some((e) => e.args.includes("session-end")); i++) {
+    for (
+      let i = 0;
+      i < 80 &&
+      !(stub.logged().some((e) => e.args.includes("precompact")) &&
+        stub.logged().some((e) => e.args.includes("session-end")));
+      i++
+    ) {
       await new Promise((r) => setTimeout(r, 25));
     }
     const entries = stub.logged();

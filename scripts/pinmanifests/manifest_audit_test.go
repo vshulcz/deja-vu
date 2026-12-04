@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -48,34 +49,7 @@ func TestEveryRepoPluginManifestIsPinned(t *testing.T) {
 		npmDepsOnly[filepath.ToSlash(filepath.Join("extensions", h, "package.json"))] = true
 	}
 
-	skipDirs := map[string]bool{
-		".git":         true,
-		"node_modules": true,
-		"dist":         true,
-		"build":        true,
-		"target":       true,
-		"fixtures":     true,
-		"testdata":     true,
-		".gradle":      true,
-	}
-
-	var candidates []string
-	err = filepath.WalkDir(".", func(path string, d fs.DirEntry, walkErr error) error {
-		if walkErr != nil {
-			return walkErr
-		}
-		if d.IsDir() {
-			if skipDirs[d.Name()] {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		rel := filepath.ToSlash(path)
-		if isManifestCandidate(rel) {
-			candidates = append(candidates, rel)
-		}
-		return nil
-	})
+	candidates, err := walkManifestCandidates(".")
 	if err != nil {
 		t.Fatalf("walk repo: %v", err)
 	}
@@ -237,4 +211,74 @@ func extractJSONVersion(t *testing.T, rel string, data []byte) string {
 		return ""
 	}
 	return v
+}
+
+func walkManifestCandidates(root string) ([]string, error) {
+	skipDirs := map[string]bool{
+		".git":         true,
+		".deja-bench":  true,
+		"node_modules": true,
+		"dist":         true,
+		"build":        true,
+		"target":       true,
+		"fixtures":     true,
+		"testdata":     true,
+		".gradle":      true,
+	}
+
+	var candidates []string
+	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, walkErr error) error {
+		if d != nil && d.IsDir() && skipDirs[d.Name()] {
+			return filepath.SkipDir
+		}
+		if walkErr != nil {
+			if path != root && errors.Is(walkErr, fs.ErrNotExist) {
+				return nil
+			}
+			return walkErr
+		}
+		if d.IsDir() {
+			return nil
+		}
+		rel, relErr := filepath.Rel(root, path)
+		if relErr != nil {
+			return relErr
+		}
+		rel = filepath.ToSlash(rel)
+		if isManifestCandidate(rel) {
+			candidates = append(candidates, rel)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return candidates, nil
+}
+
+func TestWalkManifestCandidatesSkipsDejaBenchScratch(t *testing.T) {
+	root := t.TempDir()
+	wantPath := filepath.Join(root, ".claude-plugin", "plugin.json")
+	if err := os.MkdirAll(filepath.Dir(wantPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(wantPath, []byte(`{"version":"1.0.0"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	scratchPkg := filepath.Join(root, "cmd", "deja", ".deja-bench", "run-123", "package.json")
+	if err := os.MkdirAll(filepath.Dir(scratchPkg), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(scratchPkg, []byte(`{"version":"0.0.1"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := walkManifestCandidates(root)
+	if err != nil {
+		t.Fatalf("walkManifestCandidates(%q): %v", root, err)
+	}
+	if len(got) != 1 || got[0] != ".claude-plugin/plugin.json" {
+		t.Fatalf("walkManifestCandidates(%q) = %v, want [.claude-plugin/plugin.json]", root, got)
+	}
 }

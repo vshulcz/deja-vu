@@ -95,6 +95,7 @@ jobs:
             -e '^internal/sources/' \
             -e '^internal/index/' \
             -e '^docs/registry/' \
+            -e '^scripts/' \
             -e '^\.github/workflows/ci\.yml$' \
             -e '^cmd/deja/(doctor|install|sources|files|restore)' \
             || true)
