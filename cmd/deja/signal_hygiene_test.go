@@ -14,6 +14,7 @@ import (
 
 	"github.com/vshulcz/deja-vu/internal/hookengine"
 	"github.com/vshulcz/deja-vu/internal/index"
+	"github.com/vshulcz/deja-vu/internal/model"
 	"github.com/vshulcz/deja-vu/internal/sources"
 )
 
@@ -695,5 +696,138 @@ func TestLiveRulesSkipCodexAndCoordSubagents(t *testing.T) {
 	}, "Never bypass fsync in pkg/store/db.go")
 	if entries := readLiveRulesFile(repoLivePath); len(entries) != 1 || entries[0].From != codexForkID {
 		t.Fatalf("expected user-forked Codex session to pin live rule, got %+v", entries)
+	}
+}
+
+func TestSessionStandingRuleRequiresTopicOverlapAndRejectsBareRefusals(t *testing.T) {
+	tmp := hermeticEnv(t)
+	idxDir := filepath.Join(tmp, "index.db")
+	t.Setenv("DEJA_INDEX_DIR", idxDir)
+	t.Setenv("DEJA_REPO", "")
+	t.Setenv("DEJA_LIVE_RULES", "")
+
+	repo := filepath.Join(tmp, "work", "srule-topic")
+	if err := os.MkdirAll(filepath.Join(repo, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	livePath := filepath.Join(idxDir, "live_rules.jsonl")
+	today := time.Now().UTC().Format("2006-01-02")
+
+	appendLiveRule(livePath, sources.RepoEntry{
+		ID:   "rule-compact",
+		Kind: "rule",
+		Text: "Do not suggest /compact: компакт я делать не буду, он итак автоматический на 262к",
+		Date: today,
+		From: "sess-1",
+	}, []string{"/compact", "compact"})
+	pinExtractedLiveRule(idxDir, repo, "sess-1", "Do not suggest docker compose down -v: удалит локальную базу")
+	appendLiveRule(livePath, sources.RepoEntry{
+		ID:    "rule-malformed-bare",
+		Kind:  "rule",
+		Text:  "Do not suggest cmd/deja/star_tip.go: 2. нет",
+		Files: []string{"cmd/deja/star_tip.go"},
+		Date:  today,
+		From:  "sess-1",
+	}, []string{"cmd/deja/star_tip.go"})
+
+	for _, unrelated := range []string{
+		"какой дальше план?",
+		"check why unit tests are flaky",
+		"scroll down to the bottom",
+	} {
+		if line, _ := sessionStandingRuleLine(idxDir, repo, "sess-1", unrelated, nil); line != "" {
+			t.Fatalf("sessionStandingRuleLine(%q) = %q, want empty on unrelated prompt", unrelated, line)
+		}
+	}
+
+	for _, compactPrompt := range []string{
+		"как идет экономия лимитов?",
+		"how is token quota and context budget going?",
+		"现在的额度节省和上下文优化效果怎么样？",
+		"トークン節約とコンテキスト圧縮の効果はどうですか？",
+	} {
+		line, _ := sessionStandingRuleLine(idxDir, repo, "sess-1", compactPrompt, nil)
+		if !strings.Contains(line, "Do not suggest /compact") {
+			t.Fatalf("sessionStandingRuleLine(%q) = %q, want /compact rule", compactPrompt, line)
+		}
+	}
+
+	for _, dockerPrompt := range []string{
+		"reset docker compose database",
+		"перезапусти docker compose",
+		"это удалит локальную базу",
+	} {
+		line, _ := sessionStandingRuleLine(idxDir, repo, "sess-1", dockerPrompt, nil)
+		if !strings.Contains(line, "Do not suggest docker compose down -v") {
+			t.Fatalf("sessionStandingRuleLine(%q) = %q, want docker compose rule", dockerPrompt, line)
+		}
+	}
+
+	if !isMalformedStandingRuleText("Do not suggest cmd/deja/star_tip.go: 2. нет") {
+		t.Fatal("expected bare numbered refusal rule to be treated as malformed")
+	}
+	if !isMalformedStandingRuleText("Do not suggest docker compose down -v: 2. нет, давай потом") {
+		t.Fatal("expected bare deferral refusal rule to be treated as malformed")
+	}
+	if isMalformedStandingRuleText("Do not suggest docker compose down -v: 2. нет, удалит базу") {
+		t.Fatal("expected substantive refusal rule not to be treated as malformed")
+	}
+	if line, _ := sessionStandingRuleLine(idxDir, repo, "sess-1", "check cmd/deja/star_tip.go", nil); line != "" {
+		t.Fatalf("malformed bare refusal rule still injected for star_tip.go: %q", line)
+	}
+
+	// Topic overlap branches: exact target substring, stripped slash/flag prefix, CJK run, 5-rune stem prefix, and misses.
+	overlapCases := []struct {
+		rule    string
+		symbols []string
+		asked   string
+		want    bool
+	}{
+		{"Do not suggest --dry-run: skips apply", nil, "use --dry-run before deploy", true},
+		{"Do not suggest /review: burns tokens", nil, "run review on the diff", true},
+		{"Do not suggest pkg/store/db.go: 破坏本地缓存", nil, "为什么会破坏本地缓存呢", true},
+		{"Do not suggest pkg/migrate.go: alters schema", []string{"migration"}, "check migrating order", true},
+		{"Do not suggest /plan: skip", nil, "123 456", false},
+	}
+	for _, tc := range overlapCases {
+		if got := standingRuleTopicOverlap(tc.rule, tc.symbols, tc.asked); got != tc.want {
+			t.Errorf("standingRuleTopicOverlap(%q, %v, %q) = %v, want %v", tc.rule, tc.symbols, tc.asked, got, tc.want)
+		}
+	}
+
+	// Target extraction branches: single symbol with bare stripping, non-technical word, multi-word CLI/path/flag/symbol.
+	var paths, syms []string
+	collect := func(target string) (string, string) {
+		paths, syms = nil, nil
+		extractDoNotSuggestTarget(target, func(p string) { paths = append(paths, p) }, func(s string) { syms = append(syms, s) })
+		return strings.Join(paths, ","), strings.Join(syms, ",")
+	}
+	if _, gotSyms := collect("--dry-run"); gotSyms != "--dry-run" {
+		t.Errorf("extractDoNotSuggestTarget(--dry-run) syms = %q, want --dry-run", gotSyms)
+	}
+	if _, gotSyms := collect("--dry_run"); gotSyms != "--dry_run,dry_run" {
+		t.Errorf("extractDoNotSuggestTarget(--dry_run) syms = %q, want --dry_run,dry_run", gotSyms)
+	}
+	if gotPaths, gotSyms := collect("later"); gotPaths != "" || gotSyms != "" {
+		t.Errorf("extractDoNotSuggestTarget(later) = (%q, %q), want empty", gotPaths, gotSyms)
+	}
+	gotPaths, gotSyms := collect("git , scripts/migrate.go --dry-run parseConfig")
+	if gotPaths != "scripts/migrate.go" {
+		t.Errorf("extractDoNotSuggestTarget(multi) paths = %q, want scripts/migrate.go", gotPaths)
+	}
+	if gotSyms != "git,--dry-run,parseConfig" {
+		t.Errorf("extractDoNotSuggestTarget(multi) syms = %q, want git,--dry-run,parseConfig", gotSyms)
+	}
+
+	// turnPairContextTerms pulls Do not suggest target terms plus backticked symbols from the pair.
+	terms := turnPairContextTerms([]model.Message{
+		{Role: "assistant", Text: "Should I run `git rebase --onto` on `releaseBranch`?"},
+		{Role: "user", Text: "No, it rewrites shared commits"},
+	}, "Do not suggest git rebase --onto: it rewrites shared commits")
+	joinedTerms := strings.Join(terms, ",")
+	for _, want := range []string{"git", "rebase", "--onto", "releaseBranch"} {
+		if !strings.Contains(joinedTerms, want) {
+			t.Errorf("turnPairContextTerms missing %q in %v", want, terms)
+		}
 	}
 }

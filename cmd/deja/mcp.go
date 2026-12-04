@@ -1105,6 +1105,11 @@ func blameTextResultServed(dir string, o search.BlameOptions, path string, limit
 	if err != nil {
 		return "", 0, nil, nil, asArgError(err)
 	}
+	scope := blameScope(checkCWD, target, o.Project, o.All)
+	wantAll := o.All
+	if len(scope) > 0 {
+		o.All = true
+	}
 	hits, _, _, refreshing, err := findBlameHitsStale(dir, target, o, policy.ActivationMCP, mcpProgress())
 	if err != nil {
 		return "", 0, nil, nil, err
@@ -1112,6 +1117,14 @@ func blameTextResultServed(dir string, o search.BlameOptions, path string, limit
 	hits = app.FilterSliceByLive(hits, ps.ExcludeIDs, ps.ExcludeUpTo, func(h search.BlameHit) (string, time.Time) {
 		return h.Session.ID, h.Session.Updated
 	})
+	elsewhere, onlyElsewhere := 0, false
+	if len(scope) > 0 {
+		scoped := app.FilterBlameByScope(hits, scope)
+		hits = scoped.Filtered
+		elsewhere = scoped.Elsewhere
+		onlyElsewhere = scoped.OnlyElsewhere
+		o.All = wantAll
+	}
 	if limit <= 0 {
 		limit = 10
 	}
@@ -1157,6 +1170,12 @@ func blameTextResultServed(dir string, o search.BlameOptions, path string, limit
 		}
 		return out, 0, nil, nil, nil
 	}
+	scopeHead, scopeFoot := "", ""
+	if onlyElsewhere {
+		scopeHead = fmt.Sprintf("No session in %s mentions %s — these are from other projects.", howScopeName(scope), target.Base)
+	} else if elsewhere > 0 {
+		scopeFoot = fmt.Sprintf("%d session%s in other projects mention their own %s — pass all=true or project to inspect them.", elsewhere, pluralS(elsewhere), target.Base)
+	}
 	// Trimmed without the notes, then rebuilt with them: a session must not
 	// be dropped to make room for a sentence about the index. The answer can
 	// end up a note's length over the budget, about a hundred bytes and worth
@@ -1166,7 +1185,7 @@ func blameTextResultServed(dir string, o search.BlameOptions, path string, limit
 		hits = hits[:max(len(hits)*3/4, 1)]
 		body = renderMCPBlame(path, target.Base, hits, 0, "")
 	}
-	if omitted := found - len(hits); omitted > 0 || refreshing {
+	if omitted := found - len(hits); omitted > 0 || refreshing || scopeHead != "" || scopeFoot != "" {
 		// Silently returning the top slice let an agent conclude it had seen
 		// every session that touched the file.
 		stale := ""
@@ -1175,7 +1194,7 @@ func blameTextResultServed(dir string, o search.BlameOptions, path string, limit
 			c.Stale = true
 			stale = coverageLine(c)
 		}
-		body = renderMCPBlame(path, target.Base, hits, omitted, stale)
+		body = renderMCPBlameScoped(path, target.Base, hits, omitted, stale, scopeHead, scopeFoot)
 	}
 	ids := make([]string, 0, len(hits))
 	var projects []string
@@ -1423,10 +1442,17 @@ const blameTouchedCap = 3
 // It answered in JSON until #4634, the one agent-facing mode that did: on a
 // real store 65% of an answer was keys, transcript paths and float scores,
 // and the decision-taken-back line blame attaches never reached the agent.
-func renderMCPBlame(asked, base string, hits []search.BlameHit, omitted int, stale string) string {
+func renderMCPBlame(asked, base string, hits []search.BlameHit, omitted int, stale string) string { //nolint:unparam // keeps 5-arg signature for existing tests; blameTextResultServed calls renderMCPBlameScoped
+	return renderMCPBlameScoped(asked, base, hits, omitted, stale, "", "")
+}
+
+func renderMCPBlameScoped(asked, base string, hits []search.BlameHit, omitted int, stale, scopeHead, scopeFoot string) string {
 	var b strings.Builder
 	if stale != "" {
 		fmt.Fprintln(&b, "("+stale+")")
+	}
+	if scopeHead != "" {
+		fmt.Fprintln(&b, scopeHead)
 	}
 	fmt.Fprintf(&b, "deja blame for %q (%d session%s, the one that names it most specifically first)\n", recallListingLine(asked), len(hits), pluralS(len(hits)))
 	for i, h := range hits {
@@ -1459,6 +1485,9 @@ func renderMCPBlame(asked, base string, hits []search.BlameHit, omitted int, sta
 	if omitted > 0 {
 		fmt.Fprintf(&b, "\n%d more session%s touch this path and were left out to stay within one answer — narrow with project, harness or since, or call the deja tool in \"context\" mode (or recall_context) on one of the above.\n",
 			omitted, pluralS(omitted))
+	}
+	if scopeFoot != "" {
+		fmt.Fprintf(&b, "\n%s\n", scopeFoot)
 	}
 	return frameRecall(strings.TrimRight(b.String(), "\n"))
 }
