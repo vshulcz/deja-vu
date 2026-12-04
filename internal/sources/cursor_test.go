@@ -979,7 +979,7 @@ func TestCursorDBWithoutCursorDiskKVIsTreatedAsEmpty(t *testing.T) {
 		t.Skip("sqlite3 CLI not available")
 	}
 	db := filepath.Join(t.TempDir(), "state.vscdb")
-	cmd := exec.Command("sqlite3", db, `create table ItemTable (key text primary key, value blob); insert into ItemTable values ('workbench.panel', '{}');`)
+	cmd := exec.CommandContext(t.Context(), "sqlite3", db, `create table ItemTable (key text primary key, value blob); insert into ItemTable values ('workbench.panel', '{}');`)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("seed ItemTable: %v\n%s", err, out)
 	}
