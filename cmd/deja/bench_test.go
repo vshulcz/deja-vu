@@ -19,9 +19,49 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
+
+type promptReportCache struct {
+	mu      sync.Mutex
+	entries map[int64]*promptReportCacheEntry
+}
+
+type promptReportCacheEntry struct {
+	once   sync.Once
+	report promptReport
+	err    error
+}
+
+func (c *promptReportCache) get(seed int64, fn func(int64) (promptReport, error)) (promptReport, error) {
+	c.mu.Lock()
+	if c.entries == nil {
+		c.entries = make(map[int64]*promptReportCacheEntry)
+	}
+	e := c.entries[seed]
+	if e == nil {
+		e = &promptReportCacheEntry{}
+		c.entries[seed] = e
+	}
+	c.mu.Unlock()
+	e.once.Do(func() {
+		e.report, e.err = fn(seed)
+	})
+	return e.report, e.err
+}
+
+var sharedPromptReportCache promptReportCache
+
+func cachedMeasurePrompt(seed int64) (promptReport, error) {
+	return sharedPromptReportCache.get(seed, measurePrompt)
+}
+
+func init() {
+	measurePromptFn = cachedMeasurePrompt
+}
 
 // The corpus has to be able to say no. A bench whose baseline scores full
 // marks measures nothing, which is how bench context's coverage column ended
@@ -1003,7 +1043,7 @@ func TestPromptBenchScoresAndReports(t *testing.T) {
 	}
 	hermeticEnv(t)
 	t.Chdir(t.TempDir())
-	report, err := measurePrompt(bench.Seed)
+	report, err := cachedMeasurePrompt(bench.Seed)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1136,7 +1176,7 @@ func TestFinishPromptArmHandlesEmptyArms(t *testing.T) {
 func TestBucketArmCannotBeSatisfied(t *testing.T) {
 	hermeticEnv(t)
 	t.Chdir(t.TempDir())
-	report, err := measurePrompt(1)
+	report, err := cachedMeasurePrompt(1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1559,5 +1599,95 @@ func TestBenchCorpusCarriesToolOutput(t *testing.T) {
 	}
 	if !found {
 		t.Error("the indexed session holds no tool-output message carrying v41")
+	}
+}
+
+func TestPromptReportCacheDeduplicatesPerSeed(t *testing.T) {
+	var cache promptReportCache
+	var calls atomic.Int32
+	fn := func(seed int64) (promptReport, error) {
+		calls.Add(1)
+		if seed == 9 {
+			return promptReport{}, fmt.Errorf("synthetic prompt failure %d", seed)
+		}
+		return promptReport{Seed: seed, CorpusHash: fmt.Sprintf("hash-%d", seed)}, nil
+	}
+
+	var wg sync.WaitGroup
+	for range 6 {
+		wg.Go(func() {
+			got, err := cache.get(1, fn)
+			if err != nil || got.Seed != 1 || got.CorpusHash != "hash-1" {
+				t.Errorf("seed 1 got (%+v, %v)", got, err)
+			}
+		})
+	}
+	for range 3 {
+		wg.Go(func() {
+			got, err := cache.get(7, fn)
+			if err != nil || got.Seed != 7 || got.CorpusHash != "hash-7" {
+				t.Errorf("seed 7 got (%+v, %v)", got, err)
+			}
+		})
+	}
+	wg.Wait()
+	if got := calls.Load(); got != 2 {
+		t.Fatalf("cache invoked fn %d times for 2 seeds, want 2", got)
+	}
+
+	var errCache promptReportCache
+	beforeErr := calls.Load()
+	for range 2 {
+		if _, err := errCache.get(9, fn); err == nil {
+			t.Fatal("expected cached error")
+		}
+	}
+	if got := calls.Load() - beforeErr; got != 1 {
+		t.Fatalf("error cache invoked fn %d times, want 1", got)
+	}
+
+	orig := measurePromptFn
+	t.Cleanup(func() { measurePromptFn = orig })
+
+	var seamCache promptReportCache
+	var seamCalls atomic.Int32
+	measurePromptFn = func(seed int64) (promptReport, error) {
+		return seamCache.get(seed, func(s int64) (promptReport, error) {
+			seamCalls.Add(1)
+			return promptReport{
+				Seed:       s,
+				CorpusHash: fmt.Sprintf("seam-%d", s),
+				Real:       promptArmReport{Cases: 1, Fired: 1, Correct: 1, Precision: 1},
+			}, nil
+		})
+	}
+
+	for _, bad := range [][]string{{"--nope"}, {"--seed", "abc"}} {
+		if err := runBenchPrompt(bad); err == nil {
+			t.Fatalf("runBenchPrompt(%v) succeeded, want flag error", bad)
+		}
+	}
+	if seamCalls.Load() != 0 {
+		t.Fatalf("invalid flags invoked measurePromptFn %d times, want 0", seamCalls.Load())
+	}
+
+	jsonOut := captureStdout(t, func() {
+		if err := runBenchPrompt([]string{"--json", "--seed", "3"}); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if !strings.Contains(jsonOut, `"seam-3"`) {
+		t.Fatalf("unexpected JSON output: %s", jsonOut)
+	}
+	textOut := captureStdout(t, func() {
+		if err := runBenchPrompt([]string{"--seed", "3"}); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if !strings.Contains(textOut, "seed 3") {
+		t.Fatalf("unexpected text output: %s", textOut)
+	}
+	if seamCalls.Load() != 1 {
+		t.Fatalf("seam invoked fn %d times for repeated seed 3, want 1", seamCalls.Load())
 	}
 }

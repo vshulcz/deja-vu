@@ -97,7 +97,7 @@ jobs:
             -e '^docs/registry/' \
             -e '^scripts/' \
             -e '^\.github/workflows/ci\.yml$' \
-            -e '^cmd/deja/(doctor|install|sources|files|restore)' \
+            -e '^cmd/deja/(doctor|install|sources|files|restore|hook)' \
             || true)
           if [ -n "$want" ]; then
             printf '%s\n' "$want" | while IFS= read -r f; do echo "  $f"; done
