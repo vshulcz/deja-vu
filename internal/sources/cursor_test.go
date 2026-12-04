@@ -973,3 +973,27 @@ func TestCursorUserRootWindows(t *testing.T) {
 		t.Fatalf("CursorUserRoot without APPDATA = %q, want %q", got, want)
 	}
 }
+
+func TestCursorDBWithoutCursorDiskKVIsTreatedAsEmpty(t *testing.T) {
+	if !SQLite3Available() {
+		t.Skip("sqlite3 CLI not available")
+	}
+	db := filepath.Join(t.TempDir(), "state.vscdb")
+	cmd := exec.Command("sqlite3", db, `create table ItemTable (key text primary key, value blob); insert into ItemTable values ('workbench.panel', '{}');`)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("seed ItemTable: %v\n%s", err, out)
+	}
+
+	if ss, err := ParseCursorDB(db); err != nil || len(ss) != 0 {
+		t.Fatalf("ParseCursorDB = (%d sessions, %v), want (0, nil)", len(ss), err)
+	}
+	if ss, err := ParseCursorDBSince(db, time.Now().Add(-time.Hour)); err != nil || len(ss) != 0 {
+		t.Fatalf("ParseCursorDBSince = (%d sessions, %v), want (0, nil)", len(ss), err)
+	}
+	if ss, _, err := ParseCursorDBDelta(db, time.Now().Add(-time.Hour), ""); err != nil || len(ss) != 0 {
+		t.Fatalf("ParseCursorDBDelta = (%d sessions, %v), want (0, nil)", len(ss), err)
+	}
+	if ss, err := ParseCursorDBNewest(db); err != nil || len(ss) != 0 {
+		t.Fatalf("ParseCursorDBNewest = (%d sessions, %v), want (0, nil)", len(ss), err)
+	}
+}

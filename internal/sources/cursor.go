@@ -478,6 +478,11 @@ func cursorQuery(db, q string) ([]map[string]any, error) {
 	defer stopRead()
 	b, err := cmd.Output()
 	if err != nil {
+		// Workspace state.vscdb files that never held a Cursor chat have
+		// ItemTable without cursorDiskKV; treat them as empty rather than unreadable.
+		if strings.Contains(err.Error(), "no such table: cursorDiskKV") {
+			return nil, nil
+		}
 		return nil, fmt.Errorf("cursor sqlite: %w", err)
 	}
 	if len(b) == 0 {
