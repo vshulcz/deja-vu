@@ -65,7 +65,7 @@ func TestEveryHarnessPackageIsATarget(t *testing.T) {
 	// Named here rather than read from the list under test: a list that lost an
 	// entry would otherwise check nothing and pass.
 	for _, name := range []string{"dsh", "opencode", "openclaw", "pi", "magpie"} {
-		path := filepath.Join("extensions", name, "package.json")
+		path := filepath.ToSlash(filepath.Join("extensions", name, "package.json"))
 		if _, ok := got[path]; !ok {
 			t.Fatalf("%s is not pinned", path)
 		}

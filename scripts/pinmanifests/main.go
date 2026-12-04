@@ -207,8 +207,8 @@ func targets() map[string]func(pins) ([]byte, error) {
 	// one user who has no deja on PATH — the user who installed the plugin to
 	// get one (#2993).
 	for _, dir := range npmHarnessPackages {
-		path := filepath.Join("extensions", dir, "package.json")
-		t[path] = renderNpmDejaDep(path)
+		p := filepath.ToSlash(filepath.Join("extensions", dir, "package.json"))
+		t[p] = renderNpmDejaDep(p)
 	}
 	// The root manifest mirrors the dsh plugin — DSH installs a plugin from a
 	// repository root — and a test pins the two to agree, so it carries the
