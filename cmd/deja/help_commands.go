@@ -332,10 +332,10 @@ var helpEntries = []helpEntry{
 		examples: []string{"deja unlock"}},
 
 	{name: "help",
-		usage:    []string{"deja help [command]"},
-		desc:     "every command, or one command's flags and examples",
-		more:     "deja <command> --help says the same, except after aider and goose, where it is that tool's own help.",
-		examples: []string{"deja help blame", "deja blame --help"}},
+		usage:    []string{"deja help [--all | command]"},
+		desc:     "core commands, all commands (--all), or one command's help",
+		more:     "deja help lists core commands; deja help --all prints the full reference. deja <command> --help says the same, except after aider and goose, where it is that tool's own help.",
+		examples: []string{"deja help", "deja help --all", "deja help blame", "deja blame --help"}},
 
 	{name: "mcp", group: groupAgents,
 		usage:    []string{"deja mcp [--context-search] [--http <addr> | --unix-socket <path>]"},
@@ -454,7 +454,40 @@ func searchFlagsBlock() string {
 	return b.String()
 }
 
-// usageText is the page `deja help` prints.
+var coreHelpCommands = []string{
+	"search", "brief", "wip", "blame", "restore",
+	"handoff", "install", "doctor", "stats", "forget",
+}
+
+// compactUsageText is the short overview printed by `deja help` and `--help`.
+func compactUsageText() string {
+	var b strings.Builder
+	b.WriteString("deja - persistent memory for coding agents\n\n")
+	b.WriteString("Usage:\n")
+	b.WriteString(helpRow("deja <query>", "search your past agent sessions") + "\n")
+	b.WriteString(helpRow("deja <command>", "one of the core commands below") + "\n")
+	b.WriteString(helpRow("deja help <command>", "a command's flags and examples") + "\n")
+	b.WriteString(helpRow("deja help --all", "every command, search flag, and internal hook") + "\n")
+	b.WriteString("\nCore commands:\n")
+	for _, name := range coreHelpCommands {
+		if e, ok := helpEntryFor(name); ok {
+			b.WriteString(helpRow("deja "+e.name, e.desc) + "\n")
+		}
+	}
+	b.WriteString(`
+Examples:
+  deja "jwt refresh token bug"
+  deja '"connection pool exhausted"'
+  deja --harness claude --since 30d "panic in indexer"
+  deja last 20 --harness codex
+  deja install --auto
+
+Run ` + "`deja help --all`" + ` for all commands, search flags, and internal hooks.
+`)
+	return b.String()
+}
+
+// usageText is the page `deja help --all` prints.
 func usageText() string {
 	var b strings.Builder
 	b.WriteString("deja - persistent memory for coding agents\n\n")
@@ -496,7 +529,7 @@ func bareDejaPointer(dir string) string {
 	return "deja - persistent memory for coding agents\n" + held + "\n\n" +
 		helpRow("deja <query>", "search your past agent sessions") + "\n" +
 		helpRow("deja brief", "recent sessions and what deja served, as text") + "\n" +
-		helpRow("deja help", "every command, with a line on each") + "\n"
+		helpRow("deja help", "core commands (deja help --all for every command)") + "\n"
 }
 
 // helpForCommand answers `deja <cmd> --help` and `deja help <cmd>`: the usage,
@@ -580,10 +613,17 @@ func wrapProse(s string, width int) string {
 	return strings.Join(lines, "\n")
 }
 
-// cmdHelp is `deja help [command]`.
+// cmdHelp is `deja help [--all | command]`.
 func cmdHelp(_ string, rest []string) error {
 	if len(rest) == 0 {
 		printUsage()
+		return nil
+	}
+	if rest[0] == "--all" || rest[0] == "-all" {
+		if len(rest) > 1 {
+			return fmt.Errorf("help: --all takes no arguments — got %q", rest[1])
+		}
+		printFullUsage()
 		return nil
 	}
 	h := helpForCommand(rest[0])

@@ -3602,6 +3602,85 @@ func TestHelpTakesACommand(t *testing.T) {
 	}
 }
 
+func TestDefaultHelpShowsCoreCommandsAndPointsAtAll(t *testing.T) {
+	hermeticEnv(t)
+	helpOut, err := captureRun(t, "help")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, flag := range []string{"--help", "-h"} {
+		got, err := captureRun(t, flag)
+		if err != nil {
+			t.Fatalf("%s: %v", flag, err)
+		}
+		if got != helpOut {
+			t.Fatalf("deja %s differs from deja help", flag)
+		}
+	}
+	for _, core := range []string{
+		"search", "brief", "wip", "blame", "restore",
+		"handoff", "install", "doctor", "stats", "forget",
+	} {
+		if !strings.Contains(helpOut, "  deja "+core+" ") {
+			t.Errorf("default help missing core command %q:\n%s", core, helpOut)
+		}
+	}
+	for _, hidden := range []string{groupAgents, "hook-context", "hook-prompt", "hook-tool"} {
+		if strings.Contains(helpOut, hidden) {
+			t.Errorf("default help should not include %q:\n%s", hidden, helpOut)
+		}
+	}
+	if !strings.Contains(helpOut, "deja help --all") {
+		t.Errorf("default help should point to `deja help --all`:\n%s", helpOut)
+	}
+	col := -1
+	for line := range strings.SplitSeq(helpOut, "\n") {
+		if n := len([]rune(line)); n > 80 {
+			t.Errorf("default help line is %d wide: %q", n, line)
+		}
+		if !strings.HasPrefix(line, "  deja ") || strings.Contains(line, `"`) {
+			continue
+		}
+		rest := line[len("  deja "):]
+		gap := strings.Index(rest, "  ")
+		if gap < 0 {
+			continue
+		}
+		at := len("  deja ") + gap + len(rest[gap:]) - len(strings.TrimLeft(rest[gap:], " "))
+		if col < 0 {
+			col = at
+		} else if at != col {
+			t.Errorf("default help description at column %d, want %d: %q", at, col, line)
+		}
+	}
+}
+
+func TestHelpAllPrintsFullReference(t *testing.T) {
+	hermeticEnv(t)
+	want := usageText()
+	for _, args := range [][]string{{"help", "--all"}, {"--help", "--all"}, {"-h", "--all"}} {
+		got, err := captureRun(t, args...)
+		if err != nil {
+			t.Fatalf("%v: %v", args, err)
+		}
+		if got != want {
+			t.Errorf("deja %v differs from full usageText()", args)
+		}
+		for _, section := range []string{groupAgents, "hook-context", "Search flags", "deja update"} {
+			if !strings.Contains(got, section) {
+				t.Errorf("deja %v missing %q", args, section)
+			}
+		}
+	}
+}
+
+func TestHelpAllRejectsExtraArgs(t *testing.T) {
+	hermeticEnv(t)
+	if _, err := captureRun(t, "help", "--all", "blame"); err == nil {
+		t.Fatal("expected error for extra argument after `help --all`")
+	}
+}
+
 // The footers of tests, recap and secrets point at --limit 0, so their help says
 // what it does and the default it raises (#5079).
 func TestHelpSaysWhatLimitZeroDoes(t *testing.T) {
@@ -3836,7 +3915,7 @@ func captureHelp(t *testing.T) string {
 		_, _ = io.Copy(&b, r)
 		done <- b.String()
 	}()
-	printUsage()
+	printFullUsage()
 	_ = w.Close()
 	os.Stdout = old
 	return <-done
