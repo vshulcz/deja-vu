@@ -422,7 +422,7 @@ func writeStatsReport(dir string, report stats.Report, ss []model.Session, a sta
 			if nothingWired() {
 				fmt.Fprintln(os.Stdout, "\n  "+noIndexInstallHint)
 			}
-		} else if tip := maybeStarTip(dir, report.Recall.Recalls+report.Recall.Injections); tip != "" {
+		} else if tip := cliStarTip(dir, report.Recall.Recalls+report.Recall.Injections); tip != "" {
 			fmt.Fprintln(os.Stdout, tip)
 		}
 	}

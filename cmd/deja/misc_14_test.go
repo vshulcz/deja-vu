@@ -83,6 +83,138 @@ func TestStarTipSharedGroupMode(t *testing.T) {
 	}
 }
 
+func TestCLIStarTipRespectsStarnoteAndValueCounts(t *testing.T) {
+	t.Run("starnote suppresses CLI tip", func(t *testing.T) {
+		dir := filepath.Join(t.TempDir(), "index")
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(dir+".starnote", []byte("1\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if got := cliStarTipLine(dir, 20, starTipLine); got != "" {
+			t.Fatalf("cliStarTipLine with .starnote = %q, want empty", got)
+		}
+		if _, err := os.Stat(filepath.Join(dir, "star-tip-shown")); err == nil {
+			t.Fatal("star-tip-shown written when .starnote already existed")
+		}
+	})
+
+	t.Run("retained event count replaces bytes from StatusCounters", func(t *testing.T) {
+		dir := filepath.Join(t.TempDir(), "index")
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		// One large injection carries 2400 bytes, not 2400 recalls.
+		usage.RecordResult(dir, usage.KindHook, 2400, 2, false)
+		if got := cliStarTipLine(dir, usage.ValueCounts(dir).Total, starTipLine); got != "" {
+			t.Fatalf("1 real hook (2400 B) triggered CLI tip unexpectedly: %q", got)
+		}
+		if _, err := os.Stat(filepath.Join(dir, "star-tip-shown")); err == nil {
+			t.Fatal("star-tip-shown written after only 1 hook event")
+		}
+		for range 14 {
+			usage.RecordResult(dir, usage.KindRecall, 300, 1, false)
+		}
+		if got := cliStarTipLine(dir, usage.ValueCounts(dir).Total, starTipLine); !strings.Contains(got, "gh repo star vshulcz/deja-vu") {
+			t.Fatalf("at 15 retained events got %q, want star tip", got)
+		}
+		if got := cliStarTipLine(dir, usage.ValueCounts(dir).Total, starTipLine); got != "" {
+			t.Fatalf("second CLI tip call = %q, want empty", got)
+		}
+	})
+}
+
+func TestCLIStarTipCallersAndWriteError(t *testing.T) {
+	prevAsk := cliStarTipAsk
+	cliStarTipAsk = starTipLine
+	t.Cleanup(func() { cliStarTipAsk = prevAsk })
+
+	seedCLIStarEnv := func(t *testing.T, recalls int) string {
+		t.Helper()
+		tmp := writeEditFixture(t)
+		t.Setenv("DEJA_CLAUDE_ROOT", filepath.Join(tmp, "claude"))
+		dir := index.DefaultDir()
+		if err := index.Ensure(dir, "", true, nil); err != nil {
+			t.Fatal(err)
+		}
+		for range recalls {
+			usage.RecordResult(dir, usage.KindRecall, 300, 1, false)
+		}
+		return tmp
+	}
+
+	t.Run("starLine returns empty when starnote write fails", func(t *testing.T) {
+		missingDir := filepath.Join(t.TempDir(), "missing", "idx")
+		if got := starLine(missingDir); got != "" {
+			t.Fatalf("starLine with unwritable parent = %q, want empty", got)
+		}
+	})
+
+	t.Run("install prints CLI star tip once", func(t *testing.T) {
+		seedCLIStarEnv(t, 15)
+		_, stderr, err := captureRunBoth(t, "install", "cherrystudio", "--no-index")
+		if err != nil {
+			t.Fatalf("install: %v", err)
+		}
+		if !strings.Contains(stderr, "deja has answered 15 recalls on this machine") {
+			t.Fatalf("install stderr = %q, want 15-recall star prompt", stderr)
+		}
+		_, stderr, err = captureRunBoth(t, "install", "cherrystudio", "--no-index")
+		if err != nil {
+			t.Fatalf("second install: %v", err)
+		}
+		if strings.Contains(stderr, "gh repo star vshulcz/deja-vu") {
+			t.Fatalf("second install stderr = %q, want no repeated star prompt", stderr)
+		}
+	})
+
+	t.Run("brief prints CLI star tip", func(t *testing.T) {
+		seedCLIStarEnv(t, 15)
+		stdout, _, err := captureRunBoth(t, "brief")
+		if err != nil {
+			t.Fatalf("brief: %v", err)
+		}
+		if !strings.Contains(stdout, "star       ") || !strings.Contains(stdout, "gh repo star vshulcz/deja-vu") {
+			t.Fatalf("brief stdout = %q, want star line", stdout)
+		}
+	})
+
+	t.Run("handoff prints CLI star tip on stderr", func(t *testing.T) {
+		seedCLIStarEnv(t, 0)
+		_, stderr, err := captureRunBoth(t, "handoff", "--to", "codex", "claude-edit")
+		if err != nil {
+			t.Fatalf("handoff: %v", err)
+		}
+		if !strings.Contains(stderr, "gh repo star vshulcz/deja-vu") {
+			t.Fatalf("handoff stderr = %q, want star tip", stderr)
+		}
+	})
+
+	t.Run("restore prints CLI star tip on stderr", func(t *testing.T) {
+		tmp := seedCLIStarEnv(t, 0)
+		outPath := filepath.Join(tmp, "recovered.txt")
+		_, stderr, err := captureRunBoth(t, "restore", "retry.go", "--span", "3", "-o", outPath)
+		if err != nil {
+			t.Fatalf("restore: %v", err)
+		}
+		if !strings.Contains(stderr, "gh repo star vshulcz/deja-vu") {
+			t.Fatalf("restore stderr = %q, want star tip", stderr)
+		}
+	})
+
+	t.Run("stats prints CLI star tip on stdout", func(t *testing.T) {
+		seedCLIStarEnv(t, 15)
+		stdout, _, err := captureRunBoth(t, "stats")
+		if err != nil {
+			t.Fatalf("stats: %v", err)
+		}
+		if !strings.Contains(stdout, "gh repo star vshulcz/deja-vu") {
+			t.Fatalf("stats stdout = %q, want star tip", stdout)
+		}
+	})
+}
+
 func TestDoctorSharedIndexClientSuppressesDeniedExternalStoreWarning(t *testing.T) {
 	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
 		t.Skip("permission refusal requires non-root POSIX permissions")

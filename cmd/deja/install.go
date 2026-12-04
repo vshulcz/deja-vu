@@ -194,9 +194,11 @@ func runInstall(dir string, args []string, uninstall bool) error {
 	if banner && wired {
 		printInstallBanner(dir, ir.done, targetArgs[0] == "--all")
 	}
-	if n := usage.StatusCounters(dir); !uninstall {
-		if tip := maybeStarTip(dir, n.Recalls+n.Injected); tip != "" {
-			fmt.Fprintf(os.Stderr, "\ndeja has answered %d recalls on this machine — if it helps: gh repo star vshulcz/deja-vu\n", n.Recalls+n.Injected)
+	if !uninstall {
+		if total := usage.ValueCounts(dir).Total; total > 0 {
+			if tip := cliStarTip(dir, total); tip != "" {
+				fmt.Fprintf(os.Stderr, "\ndeja has answered %d recalls on this machine — if it helps: gh repo star vshulcz/deja-vu\n", total)
+			}
 		}
 	}
 	return refusal
@@ -330,12 +332,6 @@ func printInstallProof(dir string) {
 	printMemoryProofOf(dir, "deja already knows this machine:", nil, installLead(dir))
 	if xray := projectXRayLine(dir, howCwd()); xray != "" {
 		fmt.Fprintln(os.Stderr, "  "+xray)
-	}
-	// A blank line and a glyph set it apart from the proof: an aside, not a
-	// step of the install, and the last thing on the screen rather than the
-	// first.
-	if line := starLine(dir); line != "" {
-		fmt.Fprintln(os.Stderr, "\n  ★ "+line)
 	}
 }
 
