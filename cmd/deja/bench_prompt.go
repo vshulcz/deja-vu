@@ -288,12 +288,15 @@ type PromptChainRef struct {
 	ID       string
 }
 
+// measurePromptFn is a test seam for sharing deterministic per-seed prompt bench runs.
+var measurePromptFn = measurePrompt
+
 func runBenchPrompt(args []string) error {
 	jsonOut, seed, err := parseBenchArgs("prompt", args)
 	if err != nil {
 		return err
 	}
-	report, err := measurePrompt(seed)
+	report, err := measurePromptFn(seed)
 	if err != nil {
 		return err
 	}
