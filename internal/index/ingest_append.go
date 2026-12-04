@@ -269,6 +269,11 @@ func refreshAppendedSidecars(dir string, m Manifest, appended []model.Session, r
 		grew[s.Key()] = true
 	}
 	updateReceipts(dir, dir, m, grew)
+	expDirty := maps.Clone(grew)
+	for k := range rowMoved {
+		expDirty[k] = true
+	}
+	refreshExperienceSidecarLocked(dir, m, expDirty)
 	// The two command tables are mined from every record the index holds, which
 	// is a scan of records.bin — 2.9s of an 8.6s pass on a 191 MB store. Nothing
 	// this pass added can change them unless it added a command or the output of

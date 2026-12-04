@@ -388,8 +388,9 @@ func rebuildWithTombstones(dir string, harness string, scope string, files map[s
 	// are handed to the spiller (#5571).
 	// Skipped whole on a search-only index (#5395).
 	var failAcc *commandFailAcc
+	var expSessions map[string]experienceSessionCache
 	if !m.SearchOnly {
-		failAcc = mineRebuildSidecars(tmp, ss, m, keptSource)
+		failAcc, expSessions = mineRebuildSidecars(tmp, ss, m, keptSource)
 	}
 	// Counted in messages and reported when a batch has actually been
 	// indexed, not when it was handed to the spiller: reporting per session
@@ -451,6 +452,7 @@ func rebuildWithTombstones(dir string, harness string, scope string, files map[s
 	if !m.SearchOnly {
 		writeCommandsState(tmp, cmdState, m)
 		writeCommandFailState(tmp, m.Generation, failAcc)
+		writeExperienceSidecarLocked(tmp, m, expSessions, true)
 	}
 	summary.Messages = writtenMessages
 	summary.Dropped -= writtenMessages
@@ -795,6 +797,7 @@ func writeSessionsWithSync(tmp, dir string, ss []model.Session, files map[string
 		buildSessionFacts(tmp, cmds)
 		reportAdvance(1)
 		receipts.Wait()
+		buildExperienceSidecarLocked(tmp, m, ss, func(t string) string { r, _, _ := indexedText(t); return r })
 	}
 	reportPhase("writing index", sp.bucketCount())
 	if err := sp.writeBuckets(filepath.Join(tmp, "buckets")); err != nil {
