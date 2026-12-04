@@ -37,14 +37,30 @@ case "$arch" in
   *) fail "unsupported arch: $arch" ;;
 esac
 
-api="https://api.github.com/repos/$repo/releases/latest"
-tag=$(curl -fsSL "$api" | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | sed -n '1p')
+latest_url="https://github.com/$repo/releases/latest"
+tag=""
+effective=$(curl -fsSLI -o /dev/null -w '%{url_effective}' "$latest_url" 2>/dev/null || true)
+case "$effective" in
+  */releases/tag/*)
+    tag=${effective##*/releases/tag/}
+    tag=${tag%%[?#]*}
+    tag=${tag%/}
+    ;;
+esac
+if [ -z "$tag" ]; then
+  api="https://api.github.com/repos/$repo/releases/latest"
+  tag=$(curl -fsSL "$api" | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | sed -n '1p')
+fi
 [ -n "$tag" ] || fail "could not detect latest release tag"
 version=${tag#v}
 
 archive="deja-vu_${version}_${os}_${arch}.tar.gz"
 base="https://github.com/$repo/releases/download/$tag"
-tmp=${DEJA_INSTALL_TMPDIR:-"$PWD/.deja-vu-install.$$"}
+if [ -n "${DEJA_INSTALL_TMPDIR:-}" ]; then
+  tmp=$DEJA_INSTALL_TMPDIR
+else
+  tmp=$(mktemp -d)
+fi
 
 cleanup() {
   rm -rf "$tmp"
@@ -98,7 +114,7 @@ case ":$PATH:" in
       bash) rc="$HOME/.bashrc" ;;
       *) rc="$HOME/.profile" ;;
     esac
-    line="export PATH=$dest_dir:\$PATH"
+    line="export PATH=\"$dest_dir:\$PATH\""
     # stdin is the script itself under the documented `curl … | sh`, so a
     # guard on stdin being a terminal can never be true for anyone following
     # the README. The controlling terminal is still there, and reading the
