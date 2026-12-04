@@ -3924,3 +3924,114 @@ INSERT INTO part VALUES ('p2','m2','{"type":"text","text":"NEWSESSION"}');
 		t.Fatal("probe returned a session with no messages, doctor would call the store broken")
 	}
 }
+
+func TestDoctorCursorSkipsWorkspaceDBWithoutCursorDiskKV(t *testing.T) {
+	if _, err := exec.LookPath("sqlite3"); err != nil {
+		t.Skip("sqlite3 not installed")
+	}
+	seedDB := func(t *testing.T, path, sql string, mtime time.Time) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if out, err := exec.CommandContext(t.Context(), "sqlite3", path, sql).CombinedOutput(); err != nil {
+			t.Fatalf("seed %s: %v: %s", path, err, out)
+		}
+		if err := os.Chtimes(path, mtime, mtime); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cursorDoctorState := func(t *testing.T) doctorStore {
+		t.Helper()
+		for _, c := range doctorStoreChecks() {
+			if c.name == "cursor" {
+				s, _ := inspectDoctorStore(c)
+				return s
+			}
+		}
+		t.Fatal("cursor store check missing")
+		return doctorStore{}
+	}
+	setupRoots := func(t *testing.T) string {
+		t.Helper()
+		hermeticEnv(t)
+		root := filepath.Join(t.TempDir(), "cursor")
+		cliRoot := filepath.Join(t.TempDir(), "cursor-cli")
+		t.Setenv("DEJA_CURSOR_ROOT", root)
+		t.Setenv("DEJA_CURSOR_CLI_ROOT", cliRoot)
+		return root
+	}
+
+	const validGlobalSQL = `CREATE TABLE cursorDiskKV (key TEXT PRIMARY KEY, value TEXT);` +
+		`INSERT INTO cursorDiskKV VALUES ('composerData:c1', '{"composerId":"c1","createdAt":1700000000000,"lastUpdatedAt":1700000001000}');` +
+		`INSERT INTO cursorDiskKV VALUES ('bubbleId:c1:b1', '{"type":1,"text":"hello cursor","timestamp":1700000000500}');`
+	const itemTableMarkerSQL = `CREATE TABLE ItemTable (key TEXT, value TEXT);` +
+		`INSERT INTO ItemTable VALUES ('workbench.panel', '{"prompt":"#### heading","role":"user"}');`
+	const brokenGlobalSQL = `CREATE TABLE cursorDiskKV (bad_col TEXT); INSERT INTO cursorDiskKV VALUES ('x');`
+
+	now := time.Now()
+
+	t.Run("workspace_empty_newer_than_valid_global", func(t *testing.T) {
+		root := setupRoots(t)
+		seedDB(t, filepath.Join(root, "workspaceStorage", "ws-empty", "state.vscdb"), itemTableMarkerSQL, now.Add(time.Minute))
+		seedDB(t, filepath.Join(root, "globalStorage", "state.vscdb"), validGlobalSQL, now.Add(-2*time.Minute))
+		got := cursorDoctorState(t)
+		if got.State != "ok" {
+			t.Fatalf("got state=%q err=%q, want ok", got.State, got.Error)
+		}
+	})
+
+	t.Run("workspace_empty_newer_than_broken_global", func(t *testing.T) {
+		root := setupRoots(t)
+		seedDB(t, filepath.Join(root, "workspaceStorage", "ws-empty", "state.vscdb"), itemTableMarkerSQL, now.Add(time.Minute))
+		seedDB(t, filepath.Join(root, "globalStorage", "state.vscdb"), brokenGlobalSQL, now.Add(-2*time.Minute))
+		got := cursorDoctorState(t)
+		if got.State != "unreadable" || !strings.Contains(got.Error, "no such column") {
+			t.Fatalf("got state=%q err=%q, want unreadable with no such column", got.State, got.Error)
+		}
+	})
+
+	t.Run("only_workspace_itemtable_dbs", func(t *testing.T) {
+		root := setupRoots(t)
+		seedDB(t, filepath.Join(root, "workspaceStorage", "ws-empty", "state.vscdb"), itemTableMarkerSQL, now)
+		got := cursorDoctorState(t)
+		if got.State != "ok" {
+			t.Fatalf("got state=%q err=%q, want ok", got.State, got.Error)
+		}
+	})
+
+	t.Run("many_workspace_empty_dbs_do_not_hide_global", func(t *testing.T) {
+		root := setupRoots(t)
+		for i := range 12 {
+			dir := filepath.Join(root, "workspaceStorage", fmt.Sprintf("ws-%02d", i))
+			// Share identical mtime between pairs to cover deterministic path tie-breaking.
+			mt := now.Add(time.Minute + time.Duration(i/2)*time.Second)
+			seedDB(t, filepath.Join(dir, "state.vscdb"), itemTableMarkerSQL, mt)
+		}
+		seedDB(t, filepath.Join(root, "globalStorage", "state.vscdb"), brokenGlobalSQL, now.Add(-2*time.Minute))
+		got := cursorDoctorState(t)
+		if got.State != "unreadable" {
+			t.Fatalf("got state=%q err=%q, want unreadable", got.State, got.Error)
+		}
+	})
+
+	t.Run("workspace_empty_newer_than_empty_cli_transcript", func(t *testing.T) {
+		root := setupRoots(t)
+		seedDB(t, filepath.Join(root, "workspaceStorage", "ws-empty", "state.vscdb"), itemTableMarkerSQL, now.Add(time.Minute))
+		transcript := filepath.Join(os.Getenv("DEJA_CURSOR_CLI_ROOT"), "projects", "demo", "agent-transcripts", "s1.jsonl")
+		if err := os.MkdirAll(filepath.Dir(transcript), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(transcript, []byte(`{"type":"turn_ended"}`+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		old := now.Add(-time.Minute)
+		if err := os.Chtimes(transcript, old, old); err != nil {
+			t.Fatal(err)
+		}
+		got := cursorDoctorState(t)
+		if got.State != "ok" {
+			t.Fatalf("got state=%q err=%q, want ok", got.State, got.Error)
+		}
+	})
+}

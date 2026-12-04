@@ -973,3 +973,166 @@ func TestCursorUserRootWindows(t *testing.T) {
 		t.Fatalf("CursorUserRoot without APPDATA = %q, want %q", got, want)
 	}
 }
+
+func TestCursorDBWithoutCursorDiskKVIsTreatedAsEmpty(t *testing.T) {
+	if !SQLite3Available() {
+		t.Skip("sqlite3 CLI not available")
+	}
+	root := t.TempDir()
+	t.Setenv("DEJA_CURSOR_ROOT", root)
+	t.Setenv("DEJA_CURSOR_CLI_ROOT", t.TempDir())
+
+	wsDB := filepath.Join(root, "workspaceStorage", "ws-empty", "state.vscdb")
+	if err := os.MkdirAll(filepath.Dir(wsDB), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	execSQLite(t, wsDB, `create table ItemTable (key text primary key, value blob); insert into ItemTable values ('workbench.panel', '{"active":true}');`)
+
+	standaloneDB := filepath.Join(t.TempDir(), "state.vscdb")
+	execSQLite(t, standaloneDB, `create table ItemTable (key text primary key, value blob); insert into ItemTable values ('workbench.panel', '{"active":true}');`)
+
+	for _, db := range []string{wsDB, standaloneDB} {
+		if ss, err := ParseCursorDB(db); err != nil || len(ss) != 0 {
+			t.Fatalf("ParseCursorDB(%s) = (%d sessions, %v), want (0, nil)", db, len(ss), err)
+		}
+		if ss, err := ParseCursorDBSince(db, time.Now().Add(-time.Hour)); err != nil || len(ss) != 0 {
+			t.Fatalf("ParseCursorDBSince(%s) = (%d sessions, %v), want (0, nil)", db, len(ss), err)
+		}
+		if ss, cur, err := ParseCursorDBDelta(db, time.Now().Add(-time.Hour), ""); err != nil || len(ss) != 0 || cur != "" {
+			t.Fatalf("ParseCursorDBDelta(%s) = (%d sessions, cur=%q, err=%v), want (0, \"\", nil)", db, len(ss), cur, err)
+		}
+		if ss, err := ParseCursorDBNewest(db); err != nil || len(ss) != 0 {
+			t.Fatalf("ParseCursorDBNewest(%s) = (%d sessions, %v), want (0, nil)", db, len(ss), err)
+		}
+		if cur := CaptureCursorDBCursor(db); cur != "" {
+			t.Fatalf("CaptureCursorDBCursor(%s) = %q, want empty on DB without cursorDiskKV", db, cur)
+		}
+	}
+
+	// Valid globalStorage beside a workspace DB without cursorDiskKV loads cleanly
+	// and leaves no failed paths in ingest diagnostics.
+	gsDB := filepath.Join(root, "globalStorage", "state.vscdb")
+	if err := os.MkdirAll(filepath.Dir(gsDB), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	seedCursorStamped(t, gsDB, 1780000000000)
+	_ = DiagFailedPaths() // clear prior diagnostics
+	loaded := LoadCursor()
+	if len(loaded) != 1 || loaded[0].ID != "comp-1" {
+		t.Fatalf("LoadCursor = %+v, want 1 session comp-1", loaded)
+	}
+	if failed := DiagFailedPaths(); failed[wsDB] != "" || failed[gsDB] != "" {
+		t.Fatalf("DiagFailedPaths = %v, want no Cursor failures", failed)
+	}
+
+	// Incremental pickup when cursorDiskKV is created later on an ItemTable-only DB.
+	prevTime := time.UnixMilli(1779999990000)
+	curBefore := CaptureCursorDBCursor(wsDB)
+	execSQLite(t, wsDB, `create table cursorDiskKV (key text primary key, value text);
+insert into cursorDiskKV values
+ ('composerData:comp-ws', '{"composerId":"comp-ws","name":"WS chat","createdAt":1780000000000,"lastUpdatedAt":1780000005000}'),
+ ('bubbleId:comp-ws:b1', '{"type":1,"text":"added later","timestamp":1780000001000,"workspaceProjectDir":"/Users/alex/demo"}');`)
+	deltaSS, deltaCur, derr := ParseCursorDBDelta(wsDB, prevTime, curBefore)
+	if derr != nil || len(deltaSS) != 1 || deltaSS[0].ID != "comp-ws" || deltaCur == "" {
+		t.Fatalf("ParseCursorDBDelta after adding cursorDiskKV = (%d sessions, cur=%q, err=%v), want 1 session comp-ws and non-empty cursor", len(deltaSS), deltaCur, derr)
+	}
+}
+
+func TestCursorDBPreservesErrorsWhenCorruptOrMalformed(t *testing.T) {
+	if !SQLite3Available() {
+		t.Skip("sqlite3 CLI not available")
+	}
+	corruptDB := filepath.Join(t.TempDir(), "corrupt", "state.vscdb")
+	if err := os.MkdirAll(filepath.Dir(corruptDB), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(corruptDB, []byte("not a sqlite file"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	badSchemaDB := filepath.Join(t.TempDir(), "workspaceStorage", "ws-bad", "state.vscdb")
+	if err := os.MkdirAll(filepath.Dir(badSchemaDB), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	execSQLite(t, badSchemaDB, `create table cursorDiskKV (bad_col text); insert into cursorDiskKV values ('x');`)
+
+	for _, tc := range []struct {
+		name string
+		db   string
+	}{
+		{"corrupt", corruptDB},
+		{"bad_schema", badSchemaDB},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, err := ParseCursorDB(tc.db); err == nil {
+				t.Errorf("ParseCursorDB(%s) succeeded, want error", tc.name)
+			}
+			if _, err := ParseCursorDBSince(tc.db, time.Now().Add(-time.Hour)); err == nil {
+				t.Errorf("ParseCursorDBSince(%s) succeeded, want error", tc.name)
+			}
+			if _, _, err := ParseCursorDBDelta(tc.db, time.Now().Add(-time.Hour), ""); err == nil {
+				t.Errorf("ParseCursorDBDelta(%s) succeeded, want error", tc.name)
+			}
+			if _, err := ParseCursorDBNewest(tc.db); err == nil {
+				t.Errorf("ParseCursorDBNewest(%s) succeeded, want error", tc.name)
+			}
+		})
+	}
+}
+
+func TestCursorDBMissingDiskKVAndHasConversations(t *testing.T) {
+	if !SQLite3Available() {
+		t.Skip("sqlite3 CLI not available")
+	}
+	itemOnlyDB := filepath.Join(t.TempDir(), "workspaceStorage", "ws-item", "state.vscdb")
+	if err := os.MkdirAll(filepath.Dir(itemOnlyDB), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	execSQLite(t, itemOnlyDB, `create table ItemTable (key text, value text); insert into ItemTable values ('x', '{"role":"user"}');`)
+
+	emptyKVDB := filepath.Join(t.TempDir(), "globalStorage", "empty-kv.vscdb")
+	if err := os.MkdirAll(filepath.Dir(emptyKVDB), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	execSQLite(t, emptyKVDB, `create table cursorDiskKV (key text primary key, value text);`)
+
+	blankBubbleDB := filepath.Join(t.TempDir(), "globalStorage", "blank-bubble.vscdb")
+	execSQLite(t, blankBubbleDB, `create table cursorDiskKV (key text primary key, value text);`+
+		`insert into cursorDiskKV values ('composerData:c1', '{"composerId":"c1"}');`+
+		`insert into cursorDiskKV values ('bubbleId:c1:b1', '{"type":1,"text":"   "}');`)
+
+	driftedBubbleDB := filepath.Join(t.TempDir(), "globalStorage", "drifted.vscdb")
+	execSQLite(t, driftedBubbleDB, `create table cursorDiskKV (key text primary key, value text);`+
+		`insert into cursorDiskKV values ('composerData:c1', '{"composerId":"c1"}');`+
+		`insert into cursorDiskKV values ('bubbleId:c1:b1', '{"type":1,"content":"hi"}');`)
+
+	corruptDB := filepath.Join(t.TempDir(), "globalStorage", "corrupt.vscdb")
+	if err := os.MkdirAll(filepath.Dir(corruptDB), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(corruptDB, []byte("not a sqlite file"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tc := range []struct {
+		name        string
+		db          string
+		wantMissing bool
+		wantHasConv bool
+	}{
+		{"item_only", itemOnlyDB, true, false},
+		{"empty_kv", emptyKVDB, false, false},
+		{"blank_bubble", blankBubbleDB, false, false},
+		{"drifted_bubble", driftedBubbleDB, false, true},
+		{"corrupt", corruptDB, false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := CursorDBMissingDiskKV(tc.db); got != tc.wantMissing {
+				t.Errorf("CursorDBMissingDiskKV = %v, want %v", got, tc.wantMissing)
+			}
+			if got := CursorDBHasConversations(tc.db); got != tc.wantHasConv {
+				t.Errorf("CursorDBHasConversations = %v, want %v", got, tc.wantHasConv)
+			}
+		})
+	}
+}
