@@ -1452,19 +1452,30 @@ func repoMemoryDecisionForCommand(cwd, cmd string, pol policy.Policy) string {
 	if err != nil || len(entries) == 0 {
 		return ""
 	}
+	readOnly := isReadOnlyShellCommand(cmd)
+	candidates := make([]sources.RepoEntry, 0, len(entries))
+	for _, e := range entries {
+		if readOnly && isEditOnlyRepoMemoryRule(e.Text) {
+			continue
+		}
+		candidates = append(candidates, e)
+	}
+	if len(candidates) == 0 {
+		return ""
+	}
 	rank := map[string]int{"rejected": 0, "gotcha": 1, "decision": 2}
-	sort.SliceStable(entries, func(i, j int) bool {
-		fi := commandTouchesRepoEntryFiles(cmd, entries[i].Files)
-		fj := commandTouchesRepoEntryFiles(cmd, entries[j].Files)
+	sort.SliceStable(candidates, func(i, j int) bool {
+		fi := commandTouchesRepoEntryFiles(cmd, candidates[i].Files)
+		fj := commandTouchesRepoEntryFiles(cmd, candidates[j].Files)
 		if fi != fj {
 			return fi
 		}
-		if rank[entries[i].Kind] != rank[entries[j].Kind] {
-			return rank[entries[i].Kind] < rank[entries[j].Kind]
+		if rank[candidates[i].Kind] != rank[candidates[j].Kind] {
+			return rank[candidates[i].Kind] < rank[candidates[j].Kind]
 		}
-		return entries[i].Date > entries[j].Date
+		return candidates[i].Date > candidates[j].Date
 	})
-	for _, e := range entries {
+	for _, e := range candidates {
 		if commandTouchesRepoEntryFiles(cmd, e.Files) || repoEntryMentionsCommand(cmd, e.Text) {
 			body := "[" + e.Kind + "] " + e.Text
 			return trimTrailingFragment(search.SafeText(clipDecision(body, toolHookDecisionBudget)))
@@ -1477,8 +1488,9 @@ func commandTouchesRepoEntryFiles(cmd string, files []string) bool {
 	if len(files) == 0 || cmd == "" {
 		return false
 	}
+	stripped := stripCommandInlineBodies(cmd)
 	var tokens []string
-	for tok := range strings.FieldsSeq(cmd) {
+	for tok := range strings.FieldsSeq(stripped) {
 		tok = strings.Trim(tok, "\"'`();,|&<>=")
 		if idx := strings.LastIndex(tok, "="); idx >= 0 && idx+1 < len(tok) {
 			tok = tok[idx+1:]
@@ -1512,11 +1524,12 @@ func commandTouchesRepoEntryFiles(cmd string, files []string) bool {
 
 func repoEntryMentionsCommand(cmd, text string) bool {
 	low := strings.ToLower(text)
-	cmdLow := strings.ToLower(cmd)
+	stripped := stripCommandInlineBodies(cmd)
+	cmdLow := strings.ToLower(stripped)
 	if strings.Contains(cmdLow, ".deja") && strings.Contains(low, ".deja") {
 		return true
 	}
-	for _, seg := range splitCommandSegments(cmd) {
+	for _, seg := range splitCommandSegments(stripped) {
 		fields := strings.Fields(seg)
 		for len(fields) > 0 && strings.Contains(fields[0], "=") {
 			fields = fields[1:]
@@ -1541,12 +1554,276 @@ func repoEntryMentionsCommand(cmd, text string) bool {
 			}
 		}
 	}
-	for _, prog := range commandPrograms(cmd) {
+	for _, prog := range commandPrograms(stripped) {
 		prog = strings.ToLower(prog)
 		if len(prog) < 4 || !latinWord(prog) || genericCommandMultiplexers[prog] {
 			continue
 		}
 		if containsIdentifierWord(low, prog) {
+			return true
+		}
+	}
+	return false
+}
+
+var (
+	inlineCodeCFlagProgs = map[string]bool{
+		"sh": true, "bash": true, "zsh": true, "dash": true, "ash": true,
+		"ksh": true, "fish": true, "csh": true, "tcsh": true,
+		"pwsh": true, "powershell": true, "cmd": true,
+		"python": true, "python2": true, "python3": true, "pypy": true, "pypy3": true,
+	}
+	inlineCodeEFlagProgs = map[string]bool{
+		"node": true, "nodejs": true, "deno": true, "bun": true,
+		"perl": true, "ruby": true, "php": true, "lua": true, "luajit": true,
+		"awk": true, "gawk": true, "nawk": true, "mawk": true,
+		"sed": true, "gsed": true, "osascript": true,
+		"jq": true, "yq": true, "rg": true, "grep": true, "egrep": true, "fgrep": true, "ag": true,
+	}
+	shellPreWrappers = map[string]bool{
+		"env": true, "command": true, "nohup": true, "nice": true, "stdbuf": true, "sudo": true, "time": true,
+	}
+)
+
+// stripCommandInlineBodies removes heredoc bodies and inline script payloads
+// passed via flags like sh -lc '...', python3 -c '...', or node -e '...'
+// before matching touched repo files or commands.
+func stripCommandInlineBodies(cmd string) string {
+	noHeredoc := stripCommandHeredocs(cmd)
+	segs := splitCommandSegments(noHeredoc)
+	if len(segs) == 0 {
+		return noHeredoc
+	}
+	kept := make([]string, 0, len(segs))
+	for _, seg := range segs {
+		kept = append(kept, stripSegmentInlinePayload(seg))
+	}
+	return strings.Join(kept, " ; ")
+}
+
+func stripSegmentInlinePayload(seg string) string {
+	tokens := splitShellTokens(seg)
+	if len(tokens) < 2 {
+		return seg
+	}
+	progIdx := 0
+	for progIdx < len(tokens) {
+		tok := strings.Trim(tokens[progIdx], "\"'")
+		if isEnvAssignToken(tok) || shellPreWrappers[strings.ToLower(filepath.Base(tok))] {
+			progIdx++
+			continue
+		}
+		if strings.ToLower(filepath.Base(tok)) == "timeout" {
+			progIdx++
+			if progIdx < len(tokens) && !strings.HasPrefix(tokens[progIdx], "-") {
+				progIdx++
+			}
+			continue
+		}
+		break
+	}
+	if progIdx >= len(tokens) {
+		return seg
+	}
+	prog := strings.ToLower(filepath.Base(strings.Trim(tokens[progIdx], "\"'")))
+	isCProg := inlineCodeCFlagProgs[prog]
+	isEProg := inlineCodeEFlagProgs[prog]
+	if !isCProg && !isEProg {
+		return seg
+	}
+	out := make([]string, 0, len(tokens))
+	skipNext := false
+	for i, tok := range tokens {
+		if skipNext {
+			skipNext = false
+			continue
+		}
+		if i <= progIdx {
+			out = append(out, tok)
+			continue
+		}
+		unq := strings.Trim(tok, "\"'")
+		if isCInlineFlag(isCProg, unq) || isEInlineFlag(isEProg, unq) {
+			out = append(out, tok)
+			skipNext = true
+			continue
+		}
+		if idx := strings.IndexByte(unq, '='); idx > 0 {
+			flag := unq[:idx]
+			if isCInlineFlag(isCProg, flag) || isEInlineFlag(isEProg, flag) || flag == "--eval" || flag == "--command" || flag == "--exec" {
+				out = append(out, flag+"=")
+				continue
+			}
+		}
+		out = append(out, tok)
+	}
+	return strings.Join(out, " ")
+}
+
+func isCInlineFlag(ok bool, flag string) bool {
+	if !ok {
+		return false
+	}
+	switch flag {
+	case "-c", "-lc", "-ic", "-rc", "-xc", "-ec", "-ce", "--command":
+		return true
+	}
+	return false
+}
+
+func isEInlineFlag(ok bool, flag string) bool {
+	if !ok {
+		return false
+	}
+	switch flag {
+	case "-e", "--eval", "--exec":
+		return true
+	}
+	return false
+}
+
+func splitShellTokens(seg string) []string {
+	var out []string
+	var cur strings.Builder
+	var quote byte
+	escaped := false
+	hasContent := false
+	flush := func() {
+		if hasContent {
+			out = append(out, cur.String())
+			cur.Reset()
+			hasContent = false
+		}
+	}
+	for i := range len(seg) {
+		c := seg[i]
+		if escaped {
+			cur.WriteByte(c)
+			escaped = false
+			hasContent = true
+			continue
+		}
+		if quote != 0 {
+			cur.WriteByte(c)
+			hasContent = true
+			if c == '\\' && quote == '"' {
+				escaped = true
+			} else if c == quote {
+				quote = 0
+			}
+			continue
+		}
+		switch c {
+		case ' ', '\t', '\r', '\n':
+			flush()
+		case '\\':
+			cur.WriteByte(c)
+			escaped = true
+			hasContent = true
+		case '\'', '"':
+			cur.WriteByte(c)
+			quote = c
+			hasContent = true
+		default:
+			cur.WriteByte(c)
+			hasContent = true
+		}
+	}
+	flush()
+	return out
+}
+
+func isReadOnlyShellCommand(cmd string) bool {
+	noHeredoc := strings.TrimSpace(stripCommandHeredocs(cmd))
+	if noHeredoc == "" {
+		return false
+	}
+	segs := splitCommandSegments(noHeredoc)
+	if len(segs) == 0 {
+		return false
+	}
+	for _, seg := range segs {
+		if hasUnquotedFileWriteRedirect(seg) {
+			return false
+		}
+		if !index.InspectionCommand(seg) && !index.ViewerCommand(seg) {
+			return false
+		}
+	}
+	return true
+}
+
+// hasUnquotedFileWriteRedirect reports whether seg contains an unquoted output
+// redirection that writes outside /dev/null or fd-duplicating forms (2>&1).
+func hasUnquotedFileWriteRedirect(seg string) bool {
+	var quote byte
+	escaped := false
+	for i := range len(seg) {
+		c := seg[i]
+		if escaped {
+			escaped = false
+			continue
+		}
+		if quote != 0 {
+			if c == '\\' && quote == '"' {
+				escaped = true
+			} else if c == quote {
+				quote = 0
+			}
+			continue
+		}
+		switch c {
+		case '\\':
+			escaped = true
+		case '\'', '"':
+			quote = c
+		case '>':
+			if i+1 < len(seg) && seg[i+1] == '>' {
+				i++
+			}
+			rest := strings.TrimLeft(seg[i+1:], " \t")
+			if strings.HasPrefix(rest, "&") || strings.HasPrefix(rest, "/dev/null") {
+				continue
+			}
+			return true
+		}
+	}
+	return false
+}
+
+var editOnlyRepoMemoryPhrases = []string{
+	"when editing ",
+	"while editing ",
+	"before editing ",
+	"after editing ",
+	"when modifying ",
+	"while modifying ",
+	"before modifying ",
+	"when updating ",
+	"when changing ",
+	"before changing ",
+	"never edit ",
+	"never hand-edit ",
+	"never modify ",
+	"never rewrite ",
+	"do not edit ",
+	"do not hand-edit ",
+	"do not modify ",
+	"do not rewrite ",
+	"don't edit ",
+	"don't hand-edit ",
+	"don't modify ",
+	"avoid editing ",
+	"avoid modifying ",
+}
+
+func isEditOnlyRepoMemoryRule(text string) bool {
+	low := strings.ToLower(strings.TrimSpace(text))
+	if low == "" {
+		return false
+	}
+	for _, phrase := range editOnlyRepoMemoryPhrases {
+		if strings.Contains(low, phrase) {
 			return true
 		}
 	}
