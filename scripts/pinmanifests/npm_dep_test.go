@@ -65,7 +65,7 @@ func TestEveryHarnessPackageIsATarget(t *testing.T) {
 	// Named here rather than read from the list under test: a list that lost an
 	// entry would otherwise check nothing and pass.
 	for _, name := range []string{"dsh", "opencode", "openclaw", "pi", "magpie"} {
-		path := filepath.Join("extensions", name, "package.json")
+		path := filepath.ToSlash(filepath.Join("extensions", name, "package.json"))
 		if _, ok := got[path]; !ok {
 			t.Fatalf("%s is not pinned", path)
 		}
@@ -77,6 +77,11 @@ func TestEveryHarnessPackageIsATarget(t *testing.T) {
 	for _, path := range []string{scoopPath, installer, codexPlugin, codexRootPlugin, codebuddyPlugin, qwenExtension, kimiConst, agentPlugin} {
 		if _, ok := got[path]; !ok {
 			t.Fatalf("%s dropped out of the pinned set", path)
+		}
+	}
+	for key := range got {
+		if strings.Contains(key, `\`) {
+			t.Fatalf("target key %q contains backslash; targets() keys must use forward slashes", key)
 		}
 	}
 }
