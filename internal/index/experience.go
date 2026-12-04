@@ -27,7 +27,7 @@ import (
 
 const (
 	experienceSidecarFile    = "experience.gob"
-	experienceSidecarVersion = 2
+	experienceSidecarVersion = 3
 	experienceWhyMaxRunes    = 140
 	experienceCardMaxBytes   = 220
 )
@@ -74,7 +74,8 @@ type experienceSidecar struct {
 	Version     int
 	Generation  string
 	RecordsSize int64
-	LogFP       [sha256.Size]byte
+	LogFP       []byte
+	Complete    bool
 	Sessions    map[string]experienceSessionCache
 }
 
@@ -87,6 +88,7 @@ type experienceSessionCache struct {
 	Project     string
 	SessionID   string
 	GaveUp      bool
+	Skipped     bool
 	Touched     []string
 	Abandoned   []rawAbandonedExp
 	Concepts    []rawConceptExp
@@ -129,15 +131,15 @@ func ProjectExperienceMode(dir string, projects []string, persist bool) ([]Exper
 	if err != nil {
 		return nil, err
 	}
-	cache := loadOrUpdateExperienceCacheMode(dir, m, persist)
 	pol, excluded := metaIgnoredOrExcludedLoad()
+	cache := loadOrUpdateExperienceCacheMode(dir, m, projects, pol, excluded, persist)
 
 	// Collect allowed sessions grouped by normalized project for chronological
 	// supersession and cross-session concept aggregation.
 	byProject := map[string][]sessionExpRecord{}
 	for key, entry := range cache.Sessions {
 		meta, ok := m.Sessions[key]
-		if !ok || metaIgnoredOrExcluded(pol, excluded, meta) || !pol.Allows(policy.ActivationAuto, meta.Project) {
+		if !ok || entry.Skipped || metaIgnoredOrExcluded(pol, excluded, meta) || !pol.Allows(policy.ActivationAuto, meta.Project) {
 			continue
 		}
 		if len(projects) > 0 && !projectMatchesAny(meta.Project, meta.Path, projects) {
@@ -340,13 +342,21 @@ func sortExperienceItems(items []ExperienceItem) {
 	})
 }
 
-var experienceReadOnlyMemo struct {
-	mu          sync.Mutex
-	dir         string
-	generation  string
-	recordsSize int64
-	sessionLen  int
-	cache       experienceSidecar
+var (
+	experienceWriteMu     sync.Mutex
+	experienceRecordScans atomic.Int64
+)
+
+var experienceMemo struct {
+	mu             sync.Mutex
+	dir            string
+	generation     string
+	recordsSize    int64
+	sidecarExists  bool
+	sidecarSize    int64
+	sidecarModNano int64
+	sessionLen     int
+	cache          experienceSidecar
 }
 
 var (
@@ -375,17 +385,12 @@ func callExperienceMineHook(key string) {
 	}
 }
 
-func experienceCacheMatches(disk experienceSidecar, diskOK bool, m Manifest, recordsPath string, recSize int64) bool {
-	return diskOK && disk.Generation == m.Generation && m.RecordsSize == disk.RecordsSize && recSize == disk.RecordsSize &&
-		(disk.RecordsSize == 0 || logPrefixIs(recordsPath, disk.RecordsSize, disk.LogFP)) &&
-		sameSessionStamps(disk.Sessions, m.Sessions)
-}
-
 func extractDirtyExperienceSessions(dir string, m Manifest, dirty map[string]bool, nextSessions map[string]experienceSessionCache) bool {
 	if len(dirty) == 0 {
 		return true
 	}
 	atomic.AddInt64(&recordLogScans, 1)
+	experienceRecordScans.Add(1)
 	tbl := tablesFromManifest(m)
 	f, openErr := openRecordFile(filepath.Join(dir, "records.bin"), tbl)
 	if openErr != nil {
@@ -469,94 +474,239 @@ func extractDirtyExperienceSessions(dir string, m Manifest, dirty map[string]boo
 	return true
 }
 
-func loadOrUpdateExperienceCacheMode(dir string, m Manifest, persist bool) experienceSidecar {
+func invalidateExperienceMemo(dir string) {
+	experienceMemo.mu.Lock()
+	if dir == "" || experienceMemo.dir == dir {
+		experienceMemo.dir = ""
+		experienceMemo.cache = experienceSidecar{}
+	}
+	experienceMemo.mu.Unlock()
+}
+
+func statSidecar(path string) (exists bool, size, modNano int64) {
+	fi, err := os.Stat(path)
+	if err != nil {
+		return false, 0, 0
+	}
+	return true, fi.Size(), fi.ModTime().UnixNano()
+}
+
+func sessionIgnoredOrDeja(pol policy.Policy, excluded map[string]bool, meta SessionMeta) bool {
+	return meta.Harness == "deja" || metaIgnoredOrExcluded(pol, excluded, meta)
+}
+
+func sessionCacheMatchesStamp(c experienceSessionCache, meta SessionMeta) bool {
+	return c.UpdatedNano == meta.Updated.UnixNano() && c.Words == meta.Words && c.Path == meta.Path
+}
+
+func cacheSatisfiesExperienceQuery(cache experienceSidecar, m Manifest, projects []string, pol policy.Policy, excluded map[string]bool) bool {
+	if cache.Sessions == nil {
+		return false
+	}
+	if len(projects) == 0 && !cache.Complete {
+		return false
+	}
+	for k, meta := range m.Sessions {
+		skip := sessionIgnoredOrDeja(pol, excluded, meta)
+		c, ok := cache.Sessions[k]
+		if skip {
+			if ok && !c.Skipped {
+				return false
+			}
+			if len(projects) == 0 && !ok {
+				return false
+			}
+			continue
+		}
+		if len(projects) > 0 && !projectMatchesAny(meta.Project, meta.Path, projects) {
+			continue
+		}
+		if !ok || c.Skipped || !sessionCacheMatchesStamp(c, meta) {
+			return false
+		}
+	}
+	return true
+}
+
+func isCompleteExperienceCache(sessions map[string]experienceSessionCache, metas map[string]SessionMeta, pol policy.Policy, excluded map[string]bool) bool {
+	for k, meta := range metas {
+		c, ok := sessions[k]
+		if sessionIgnoredOrDeja(pol, excluded, meta) {
+			if !ok || !c.Skipped {
+				return false
+			}
+			continue
+		}
+		if !ok || c.Skipped || !sessionCacheMatchesStamp(c, meta) {
+			return false
+		}
+	}
+	return true
+}
+
+func lookupExperienceMemo(dir string, m Manifest, projects []string, pol policy.Policy, excluded map[string]bool, persist, scExists bool, scSize, scMod int64) (experienceSidecar, bool) {
+	if persist && !scExists {
+		return experienceSidecar{}, false
+	}
+	experienceMemo.mu.Lock()
+	defer experienceMemo.mu.Unlock()
+	if experienceMemo.dir != dir ||
+		experienceMemo.generation != m.Generation ||
+		experienceMemo.recordsSize != m.RecordsSize ||
+		experienceMemo.sessionLen != len(m.Sessions) ||
+		experienceMemo.sidecarExists != scExists ||
+		(scExists && (experienceMemo.sidecarSize != scSize || experienceMemo.sidecarModNano != scMod)) {
+		return experienceSidecar{}, false
+	}
+	if !cacheSatisfiesExperienceQuery(experienceMemo.cache, m, projects, pol, excluded) {
+		return experienceSidecar{}, false
+	}
+	return experienceMemo.cache, true
+}
+
+func reusableMemoSessions(dir string, m Manifest, scExists bool, scSize, scMod int64) map[string]experienceSessionCache {
+	experienceMemo.mu.Lock()
+	defer experienceMemo.mu.Unlock()
+	if experienceMemo.dir != dir ||
+		experienceMemo.generation != m.Generation ||
+		experienceMemo.recordsSize != m.RecordsSize ||
+		experienceMemo.sidecarExists != scExists ||
+		(scExists && (experienceMemo.sidecarSize != scSize || experienceMemo.sidecarModNano != scMod)) {
+		return nil
+	}
+	return experienceMemo.cache.Sessions
+}
+
+func storeExperienceMemo(dir string, m Manifest, scExists bool, scSize, scMod int64, cache experienceSidecar) {
+	experienceMemo.mu.Lock()
+	experienceMemo.dir = dir
+	experienceMemo.generation = m.Generation
+	experienceMemo.recordsSize = m.RecordsSize
+	experienceMemo.sidecarExists = scExists
+	experienceMemo.sidecarSize = scSize
+	experienceMemo.sidecarModNano = scMod
+	experienceMemo.sessionLen = len(m.Sessions)
+	experienceMemo.cache = cache
+	experienceMemo.mu.Unlock()
+}
+
+func experienceLogPrefixIs(recordsPath string, size int64, fp []byte) bool {
+	if len(fp) != sha256.Size {
+		return false
+	}
+	var want [sha256.Size]byte
+	copy(want[:], fp)
+	return logPrefixIs(recordsPath, size, want)
+}
+
+func readExperienceSidecarState(sidecarPath, recordsPath string, m Manifest, recSize int64) (disk experienceSidecar, diskReusable, diskFresh bool) {
+	if readGob(sidecarPath, &disk) != nil || disk.Version != experienceSidecarVersion || disk.Sessions == nil {
+		return experienceSidecar{}, false, false
+	}
+	if disk.Generation != m.Generation || recSize < disk.RecordsSize {
+		return disk, false, false
+	}
+	if disk.RecordsSize > 0 && !experienceLogPrefixIs(recordsPath, disk.RecordsSize, disk.LogFP) {
+		return disk, false, false
+	}
+	diskReusable = true
+	diskFresh = m.RecordsSize == disk.RecordsSize && recSize == disk.RecordsSize
+	return disk, diskReusable, diskFresh
+}
+
+func loadOrUpdateExperienceCacheMode(dir string, m Manifest, projects []string, pol policy.Policy, excluded map[string]bool, persist bool) experienceSidecar {
 	sidecarPath := filepath.Join(dir, experienceSidecarFile)
 	recordsPath := filepath.Join(dir, "records.bin")
-
-	var disk experienceSidecar
-	diskOK := readGob(sidecarPath, &disk) == nil && disk.Version == experienceSidecarVersion && disk.Sessions != nil
 
 	fi, statErr := os.Stat(recordsPath)
 	recSize := int64(0)
 	if statErr == nil {
 		recSize = fi.Size()
 	}
+	scExists, scSize, scMod := statSidecar(sidecarPath)
 
-	// Fast path: unchanged log generation, exact committed size, and intact prefix fingerprint.
-	if experienceCacheMatches(disk, diskOK, m, recordsPath, recSize) {
+	if memo, ok := lookupExperienceMemo(dir, m, projects, pol, excluded, persist, scExists, scSize, scMod); ok {
+		return memo
+	}
+
+	disk, diskReusable, diskFresh := readExperienceSidecarState(sidecarPath, recordsPath, m, recSize)
+	if diskFresh && cacheSatisfiesExperienceQuery(disk, m, projects, pol, excluded) {
+		storeExperienceMemo(dir, m, scExists, scSize, scMod, disk)
 		return disk
 	}
+
+	locked := false
 	if persist {
-		unlock, locked, lockErr := tryLockWriteFile(sidecarPath + ".lock")
+		unlockSidecar, sidecarLocked, lockErr := tryLockWriteFile(sidecarPath + ".lock")
 		switch {
 		case lockErr != nil:
 			persist = false
-		case !locked:
-			if diskOK {
+		case !sidecarLocked:
+			if disk.Version == experienceSidecarVersion && disk.Sessions != nil {
 				return disk
 			}
 			return experienceSidecar{Version: experienceSidecarVersion, Sessions: map[string]experienceSessionCache{}}
 		default:
-			defer unlock()
-			var freshDisk experienceSidecar
-			freshOK := readGob(sidecarPath, &freshDisk) == nil && freshDisk.Version == experienceSidecarVersion && freshDisk.Sessions != nil
+			defer unlockSidecar()
+			experienceWriteMu.Lock()
+			defer experienceWriteMu.Unlock()
+
 			fi, statErr = os.Stat(recordsPath)
 			recSize = 0
 			if statErr == nil {
 				recSize = fi.Size()
 			}
-			if experienceCacheMatches(freshDisk, freshOK, m, recordsPath, recSize) {
-				return freshDisk
+			scExists, scSize, scMod = statSidecar(sidecarPath)
+			if memo, ok := lookupExperienceMemo(dir, m, projects, pol, excluded, true, scExists, scSize, scMod); ok {
+				return memo
 			}
-			disk = freshDisk
-			diskOK = freshOK
+			if unlockDir, dirOK, dirErr := tryLockDir(dir); dirErr == nil && dirOK {
+				defer unlockDir()
+				locked = true
+				scExists, scSize, scMod = statSidecar(sidecarPath)
+			} else {
+				persist = false
+			}
+			disk, diskReusable, diskFresh = readExperienceSidecarState(sidecarPath, recordsPath, m, recSize)
+			if diskFresh && cacheSatisfiesExperienceQuery(disk, m, projects, pol, excluded) {
+				storeExperienceMemo(dir, m, scExists, scSize, scMod, disk)
+				return disk
+			}
 		}
 	}
 	if !persist {
-		experienceReadOnlyMemo.mu.Lock()
-		memoOK := experienceReadOnlyMemo.dir == dir &&
-			experienceReadOnlyMemo.generation == m.Generation &&
-			experienceReadOnlyMemo.recordsSize == m.RecordsSize &&
-			experienceReadOnlyMemo.sessionLen == len(m.Sessions) &&
-			experienceReadOnlyMemo.cache.Sessions != nil &&
-			sameSessionStamps(experienceReadOnlyMemo.cache.Sessions, m.Sessions)
-		memoCache := experienceReadOnlyMemo.cache
-		experienceReadOnlyMemo.mu.Unlock()
-		if memoOK {
-			return memoCache
+		if memo, ok := lookupExperienceMemo(dir, m, projects, pol, excluded, false, scExists, scSize, scMod); ok {
+			return memo
 		}
 	}
 
-	dirty := map[string]bool{}
-	canReuse := diskOK && disk.Generation == m.Generation && recSize >= disk.RecordsSize &&
-		(disk.RecordsSize == 0 || logPrefixIs(recordsPath, disk.RecordsSize, disk.LogFP))
+	var reusableDisk map[string]experienceSessionCache
+	if diskReusable {
+		reusableDisk = disk.Sessions
+	}
+	var reusableMem map[string]experienceSessionCache
+	if !persist {
+		reusableMem = reusableMemoSessions(dir, m, scExists, scSize, scMod)
+	}
 
 	nextSessions := make(map[string]experienceSessionCache, len(m.Sessions))
+	dirty := map[string]bool{}
 	for k, meta := range m.Sessions {
-		if meta.Harness == "deja" {
-			// Promoted/manual note artifacts are excluded from transcript mining;
-			// stamp them cleanly so future reads stay on the fast cache path.
-			nextSessions[k] = experienceSessionCache{
-				UpdatedNano: meta.Updated.UnixNano(),
-				StartedNano: meta.Started.UnixNano(),
-				Ord:         meta.Ord,
-				Words:       meta.Words,
-				Path:        meta.Path,
-				Project:     meta.Project,
-				SessionID:   meta.ID,
-			}
+		if sessionIgnoredOrDeja(pol, excluded, meta) {
+			nextSessions[k] = experienceSessionCache{Skipped: true}
 			continue
 		}
-		if canReuse {
-			if prev, ok := disk.Sessions[k]; ok &&
-				prev.UpdatedNano == meta.Updated.UnixNano() &&
-				prev.Words == meta.Words &&
-				prev.Path == meta.Path {
-				nextSessions[k] = prev
-				continue
-			}
+		if prev, ok := reusableDisk[k]; ok && !prev.Skipped && sessionCacheMatchesStamp(prev, meta) {
+			nextSessions[k] = prev
+			continue
 		}
-		dirty[k] = true
+		if prev, ok := reusableMem[k]; ok && !prev.Skipped && sessionCacheMatchesStamp(prev, meta) {
+			nextSessions[k] = prev
+			continue
+		}
+		if len(projects) == 0 || projectMatchesAny(meta.Project, meta.Path, projects) {
+			dirty[k] = true
+		}
 	}
 
 	if len(dirty) > 0 && !extractDirtyExperienceSessions(dir, m, dirty, nextSessions) {
@@ -568,43 +718,144 @@ func loadOrUpdateExperienceCacheMode(dir string, m Manifest, persist bool) exper
 		Version:     experienceSidecarVersion,
 		Generation:  m.Generation,
 		RecordsSize: m.RecordsSize,
+		Complete:    isCompleteExperienceCache(nextSessions, m.Sessions, pol, excluded),
 		Sessions:    nextSessions,
 	}
 	if statErr == nil && m.RecordsSize > 0 && recSize >= m.RecordsSize {
 		if fpFile, fpOpenErr := os.Open(recordsPath); fpOpenErr == nil {
 			if fp, fpErr := recordLogFingerprint(fpFile, m.RecordsSize); fpErr == nil {
-				out.LogFP = fp
+				out.LogFP = append([]byte(nil), fp[:]...)
 			}
 			_ = fpFile.Close()
 		}
 	}
-	// Best-effort atomic sidecar write when persist is enabled; read-only callers
-	// keep the result in the 1-slot in-memory memo instead of writing to dir.
-	if persist {
-		_ = writeGobAtomic(sidecarPath, out)
-		return out
+	if persist && locked {
+		if writeGobAtomic(sidecarPath, out) == nil {
+			scExists, scSize, scMod = statSidecar(sidecarPath)
+		}
 	}
-	experienceReadOnlyMemo.mu.Lock()
-	experienceReadOnlyMemo.dir = dir
-	experienceReadOnlyMemo.generation = m.Generation
-	experienceReadOnlyMemo.recordsSize = m.RecordsSize
-	experienceReadOnlyMemo.sessionLen = len(m.Sessions)
-	experienceReadOnlyMemo.cache = out
-	experienceReadOnlyMemo.mu.Unlock()
+	storeExperienceMemo(dir, m, scExists, scSize, scMod, out)
 	return out
 }
 
-func sameSessionStamps(cached map[string]experienceSessionCache, metas map[string]SessionMeta) bool {
-	if len(cached) != len(metas) {
-		return false
+func redactSessionForExperience(s model.Session, redactFn func(string) string) model.Session {
+	if redactFn == nil || len(s.Messages) == 0 {
+		return s
 	}
-	for k, meta := range metas {
-		c, ok := cached[k]
-		if !ok || c.UpdatedNano != meta.Updated.UnixNano() || c.Words != meta.Words || c.Path != meta.Path {
-			return false
+	msgs := make([]model.Message, len(s.Messages))
+	copy(msgs, s.Messages)
+	for i := range msgs {
+		msgs[i].Text = redactFn(msgs[i].Text)
+	}
+	s.Messages = msgs
+	return s
+}
+
+func mineExperienceSessionsLocked(m Manifest, ss []model.Session, redactFn func(string) string) map[string]experienceSessionCache {
+	pol, excluded := metaIgnoredOrExcludedLoad()
+	byKey := make(map[string]model.Session, len(ss))
+	for _, s := range ss {
+		k := s.Key()
+		meta, ok := m.Sessions[k]
+		if !ok {
+			continue
+		}
+		if prev, exists := byKey[k]; !exists || (meta.Path != "" && s.Path == meta.Path && prev.Path != meta.Path) {
+			byKey[k] = s
 		}
 	}
-	return true
+	sessions := make(map[string]experienceSessionCache, len(m.Sessions))
+	for k, meta := range m.Sessions {
+		if sessionIgnoredOrDeja(pol, excluded, meta) {
+			sessions[k] = experienceSessionCache{Skipped: true}
+			continue
+		}
+		s, ok := byKey[k]
+		if !ok {
+			s = sessionFromMeta(meta)
+		} else {
+			s = redactSessionForExperience(s, redactFn)
+		}
+		sessions[k] = extractSessionExperience(meta, s)
+	}
+	return sessions
+}
+
+func writeExperienceSidecarLocked(dir string, m Manifest, sessions map[string]experienceSessionCache, complete bool) {
+	if m.SearchOnly || sessions == nil {
+		return
+	}
+	recordsPath := filepath.Join(dir, "records.bin")
+	recSize := m.RecordsSize
+	if fi, err := os.Stat(recordsPath); err == nil {
+		recSize = fi.Size()
+	}
+	out := experienceSidecar{
+		Version:     experienceSidecarVersion,
+		Generation:  m.Generation,
+		RecordsSize: recSize,
+		Complete:    complete,
+		Sessions:    sessions,
+	}
+	if recSize > 0 {
+		if f, err := os.Open(recordsPath); err == nil {
+			if fp, fpErr := recordLogFingerprint(f, recSize); fpErr == nil {
+				out.LogFP = append([]byte(nil), fp[:]...)
+			}
+			_ = f.Close()
+		}
+	}
+	if writeGobAtomic(filepath.Join(dir, experienceSidecarFile), out) == nil {
+		invalidateExperienceMemo(dir)
+	}
+}
+
+func buildExperienceSidecarLocked(dir string, m Manifest, ss []model.Session, redactFn func(string) string) {
+	if m.SearchOnly {
+		return
+	}
+	sessions := mineExperienceSessionsLocked(m, ss, redactFn)
+	writeExperienceSidecarLocked(dir, m, sessions, true)
+}
+
+func refreshExperienceSidecarLocked(dir string, m Manifest, forceKeys map[string]bool) {
+	if m.SearchOnly {
+		return
+	}
+	sidecarPath := filepath.Join(dir, experienceSidecarFile)
+	var disk experienceSidecar
+	if readGob(sidecarPath, &disk) != nil || disk.Version != experienceSidecarVersion || disk.Sessions == nil {
+		return
+	}
+	pol, excluded := metaIgnoredOrExcludedLoad()
+	seenProj := make(map[string]bool)
+	for _, entry := range disk.Sessions {
+		if !entry.Skipped && entry.Project != "" {
+			seenProj[strings.ToLower(strings.TrimSpace(entry.Project))] = true
+		}
+	}
+	nextSessions := make(map[string]experienceSessionCache, len(m.Sessions))
+	dirty := map[string]bool{}
+	for k, meta := range m.Sessions {
+		if sessionIgnoredOrDeja(pol, excluded, meta) {
+			nextSessions[k] = experienceSessionCache{Skipped: true}
+			continue
+		}
+		prev, hasPrev := disk.Sessions[k]
+		if hasPrev && !prev.Skipped && !forceKeys[k] && sessionCacheMatchesStamp(prev, meta) {
+			nextSessions[k] = prev
+			continue
+		}
+		projKey := strings.ToLower(strings.TrimSpace(meta.Project))
+		if disk.Complete || hasPrev || (projKey != "" && seenProj[projKey]) {
+			dirty[k] = true
+		}
+	}
+	if len(dirty) > 0 && !extractDirtyExperienceSessions(dir, m, dirty, nextSessions) {
+		return
+	}
+	complete := isCompleteExperienceCache(nextSessions, m.Sessions, pol, excluded)
+	writeExperienceSidecarLocked(dir, m, nextSessions, complete)
 }
 
 func extractSessionExperience(meta SessionMeta, s model.Session) experienceSessionCache {

@@ -954,5 +954,6 @@ func (rp *replacePass) commit() error {
 	failRedo := maps.Clone(changedKeys)
 	buildCommandFailsFromIndex(rp.tmp, carriedCommandFailState(rp.dir, rp.old, rp.tmp, rp.m.Generation, failRedo), failRedo)
 	updateReceipts(rp.dir, rp.tmp, rp.m, changedKeys)
+	refreshExperienceSidecarLocked(rp.tmp, rp.m, changedKeys)
 	return rp.swap()
 }

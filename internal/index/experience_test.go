@@ -1287,6 +1287,8 @@ func TestExperienceCacheConcurrentContentionAndReadOnlyFallback(t *testing.T) {
 		},
 	}
 	writeTestStore(t, dir, s1)
+	_ = os.Remove(filepath.Join(dir, experienceSidecarFile))
+	invalidateExperienceMemo(dir)
 
 	// (a) Cold contention: worker 2 must degrade cleanly without waiting or scanning records.bin.
 	enteredCold := make(chan struct{})
@@ -1371,6 +1373,10 @@ func TestExperienceCacheConcurrentContentionAndReadOnlyFallback(t *testing.T) {
 	if warmInitErr != nil || !hasSubject(warmInit, "fsnotify") {
 		t.Fatalf("initial ProjectExperience(warmDir) items=%+v err=%v", warmInit, warmInitErr)
 	}
+	warmS1Bytes, warmReadErr := os.ReadFile(filepath.Join(warmDir, experienceSidecarFile))
+	if warmReadErr != nil {
+		t.Fatalf("read warm s1 sidecar: %v", warmReadErr)
+	}
 
 	warmS2JSON := `{"type":"assistant","sessionId":"exp-warm-002","cwd":"/Users/alex/lock-proj","timestamp":"2026-10-06T10:00:00Z","message":{"role":"assistant","content":"Replaced ` + "`chokidar`" + ` with bounded polling due to bind mount inotify limits."}}` + "\n"
 	if err := os.WriteFile(filepath.Join(projDir, "exp-warm-002.jsonl"), []byte(warmS2JSON), 0o600); err != nil {
@@ -1379,6 +1385,10 @@ func TestExperienceCacheConcurrentContentionAndReadOnlyFallback(t *testing.T) {
 	if err := Ensure(warmDir, "", false, nil); err != nil {
 		t.Fatalf("Ensure(warm s1+s2): %v", err)
 	}
+	if wErr := os.WriteFile(filepath.Join(warmDir, experienceSidecarFile), warmS1Bytes, 0o600); wErr != nil {
+		t.Fatalf("restore warm s1 sidecar: %v", wErr)
+	}
+	invalidateExperienceMemo(warmDir)
 
 	enteredWarm := make(chan struct{})
 	releaseWarm := make(chan struct{})
@@ -1445,6 +1455,8 @@ func TestExperienceCacheConcurrentContentionAndReadOnlyFallback(t *testing.T) {
 	if runtime.GOOS != "windows" && os.Geteuid() != 0 {
 		roDir := filepath.Join(t.TempDir(), "ro-index")
 		writeTestStore(t, roDir, s1)
+		_ = os.Remove(filepath.Join(roDir, experienceSidecarFile))
+		invalidateExperienceMemo(roDir)
 		if err := os.Chmod(roDir, 0o555); err != nil {
 			t.Fatal(err)
 		}
@@ -1516,6 +1528,8 @@ func TestExperienceStreamingEmptyHeaderAndMissingLogDegrade(t *testing.T) {
 	if wErr := writeManifest(dir, m); wErr != nil {
 		t.Fatal(wErr)
 	}
+	_ = os.Remove(filepath.Join(dir, experienceSidecarFile))
+	invalidateExperienceMemo(dir)
 
 	var minedMu sync.Mutex
 	minedCounts := map[string]int{}
@@ -1549,6 +1563,8 @@ func TestExperienceStreamingEmptyHeaderAndMissingLogDegrade(t *testing.T) {
 	// Missing records.bin degrades cleanly without persisting a broken sidecar.
 	missingDir := t.TempDir()
 	writeTestStore(t, missingDir, realSess)
+	_ = os.Remove(filepath.Join(missingDir, experienceSidecarFile))
+	invalidateExperienceMemo(missingDir)
 	if rmErr := os.Remove(filepath.Join(missingDir, "records.bin")); rmErr != nil {
 		t.Fatal(rmErr)
 	}
