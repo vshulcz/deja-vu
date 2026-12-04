@@ -1881,8 +1881,11 @@ func TestDoctorStatesSecurityBoundary(t *testing.T) {
 	if err := runDoctor(&out, []string{"--offline"}, nil, index.DefaultDir()); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out.String(), "plaintext on disk") || !strings.Contains(out.String(), "no encryption") {
-		t.Fatalf("doctor must state the security boundary:\n%s", out.String())
+	if !strings.Contains(out.String(), "vault off") || !strings.Contains(out.String(), "deja init --encrypted") {
+		t.Fatalf("doctor must state the security status neutrally:\n%s", out.String())
+	}
+	if strings.Contains(out.String(), "no encryption or access control") {
+		t.Fatalf("doctor still prints alarming plaintext security warning:\n%s", out.String())
 	}
 }
 

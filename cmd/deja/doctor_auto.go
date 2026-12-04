@@ -296,6 +296,10 @@ func harnessPluginNote(name string) (behind, idle string) {
 	return "", ""
 }
 
+func rooMCPWired() bool {
+	return doctorJSONWired("mcpServers")(rooDoctorMCPPath())
+}
+
 // autoWiringState is the state one auto-recall row is in, decided once for the
 // report and the JSON both: two surfaces reading one file and disagreeing is
 // the shape this repository keeps paying for. binaryMissing is the state an
@@ -314,7 +318,7 @@ func autoWiringState(a autoWiring) (state string, binaryMissing bool) {
 	// Roo's guidance is the skill most targets share, so the file says
 	// nothing about Roo: without deja in Roo's own server list, Roo was never
 	// wired.
-	case a.name == "roo" && !doctorJSONWired("mcpServers")(doctorFirstExisting(rooMCPSettingsPaths(), vsCodeExtensionMCPPath(sources.RooExtensionID))):
+	case a.name == "roo" && !rooMCPWired():
 		state = "missing"
 	case a.marker != "" && !strings.Contains(string(b), a.marker):
 		state = "stale"
@@ -479,6 +483,8 @@ func doctorAutoRecall(w io.Writer) {
 			// it: the MCP install writes this same file, and only the -auto
 			// target writes the hook (#3313, #4275).
 			fmt.Fprintf(w, "  %-12s %-11s %s  (no deja hook — `deja install %s-auto`)\n", a.name, "missing", reportPath(path), a.name)
+		case a.name == "roo" && !rooMCPWired():
+			fmt.Fprintf(w, "  %-12s %-11s %s%s\n", a.name, "missing", reportPath(path), note)
 		case a.marker != "" && !strings.Contains(string(b), a.marker):
 			// "reinstall" was the advice, and for the common way to get here
 			// it cannot work: the MCP install writes this same file, and only

@@ -733,7 +733,7 @@ func TestVaultLauncherEnvKeyringHooksAndDoctor(t *testing.T) {
 
 	// 2. Doctor telemetry before vault is initialized.
 	plainText := captureDoctorArgs(t, []string{"--offline"}, dir)
-	if !strings.Contains(plainText, "plaintext on disk") || !strings.Contains(plainText, "Vault\n") {
+	if !strings.Contains(plainText, "vault off") || !strings.Contains(plainText, "Vault\n") {
 		t.Fatalf("doctor plaintext output missing expected lines:\n%s", plainText)
 	}
 	plainJSON := captureDoctorArgs(t, []string{"--offline", "--json"}, dir)

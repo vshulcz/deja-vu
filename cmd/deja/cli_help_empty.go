@@ -294,6 +294,10 @@ func wrapTargets(names []string, indent string, width int) string {
 }
 
 func printUsage() {
+	fmt.Print(wrapUsage(compactUsageText(), printableWidth(os.Stdout)))
+}
+
+func printFullUsage() {
 	fmt.Print(wrapUsage(usageText(), printableWidth(os.Stdout)))
 }
 

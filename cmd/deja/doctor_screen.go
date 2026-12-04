@@ -26,7 +26,38 @@ func doctorScreen(text string, report doctorReport, all, colour bool, width int)
 	if v := doctorVerdict(report, present); v != "" {
 		out = append(out, v, "")
 	}
+	out = append(out, doctorTransformLines(text, present, all, true)...)
+	var b strings.Builder
+	section := ""
+	for _, line := range out {
+		if doctorSectionHeading(line) {
+			section = line
+		}
+		for _, l := range doctorWrap(line, width) {
+			if colour {
+				l = doctorColourState(section, l)
+			}
+			b.WriteString(l)
+			b.WriteByte('\n')
+		}
+	}
+	return b.String()
+}
+
+// doctorFoldPiped folds absent agents in MCP wiring, Commands and Hooks for
+// non-terminal output unless --all is requested, keeping lines unwrapped and
+// Harness stores as the opening section.
+func doctorFoldPiped(text string, report doctorReport, all bool) string {
+	if all {
+		return text
+	}
+	present := doctorAgentsHere(report)
+	return strings.Join(doctorTransformLines(text, present, false, false), "\n") + "\n"
+}
+
+func doctorTransformLines(text string, present map[string]bool, all, alignIndex bool) []string {
 	lines := strings.Split(strings.TrimSuffix(text, "\n"), "\n")
+	var out []string
 	section := ""
 	for i := 0; i < len(lines); i++ {
 		line := lines[i]
@@ -46,25 +77,13 @@ func doctorScreen(text string, report doctorReport, all, colour bool, width int)
 			i = end - 1
 			continue
 		case "Index:":
-			line = doctorIndexKey(line)
+			if alignIndex {
+				line = doctorIndexKey(line)
+			}
 		}
 		out = append(out, line)
 	}
-	var b strings.Builder
-	section = ""
-	for _, line := range out {
-		if doctorSectionHeading(line) {
-			section = line
-		}
-		for _, l := range doctorWrap(line, width) {
-			if colour {
-				l = doctorColourState(section, l)
-			}
-			b.WriteString(l)
-			b.WriteByte('\n')
-		}
-	}
-	return b.String()
+	return out
 }
 
 var doctorHeadingRe = regexp.MustCompile(`^[A-Z][A-Za-z ]*:$`)

@@ -113,19 +113,21 @@ func runDoctor(w io.Writer, args []string, lookup doctorVersionLookup, dir strin
 		}
 		return deepDriftErr(deepReport)
 	}
-	// A terminal gets the screen laid out for reading: a verdict first, agents
-	// that are not on this machine folded into one line, columns aligned and
-	// wrapped to the width. A pipe keeps every row as it always printed.
+	// A terminal gets the full laid-out screen (verdict, folded wiring, aligned
+	// keys, wrapping and colour). A pipe still folds absent agents unless --all
+	// is set, without wrapping, colour, or the terminal verdict header.
+	var buf bytes.Buffer
+	printDoctorText(&buf, report, deepReport, dir, all, offline)
 	if f, ok := w.(*os.File); ok && briefWanted(f) {
-		var buf bytes.Buffer
-		printDoctorText(&buf, report, deepReport, dir, all, offline)
 		_, err := io.WriteString(w, doctorScreen(buf.String(), report, all, statColorOK(w), briefWidth()))
 		if err != nil {
 			return err
 		}
 		return deepDriftErr(deepReport)
 	}
-	printDoctorText(w, report, deepReport, dir, all, offline)
+	if _, err := io.WriteString(w, doctorFoldPiped(buf.String(), report, all)); err != nil {
+		return err
+	}
 	return deepDriftErr(deepReport)
 }
 
@@ -864,9 +866,7 @@ func doctorIndex(w io.Writer, idx doctorIndexReport, dir string) {
 	if vault.Enabled() {
 		fmt.Fprintln(w, "  security vault encryption enabled — see Vault section above")
 	} else {
-		// A precise non-claim: users deciding what to trust deserve to read the
-		// boundary in the tool itself, not only in the security docs.
-		fmt.Fprintln(w, "  security plaintext on disk — protected by file permissions only, no encryption or access control")
+		fmt.Fprintln(w, "  security vault off (local index; run `deja init --encrypted` to encrypt)")
 	}
 	if n := index.UnsharedFiles(loc); n > 0 {
 		fmt.Fprintf(w, "  permissions %d file%s in shared index not group-writable — `chmod -R g+rwX %s`\n", n, pluralS(n), reportPath(loc))

@@ -389,7 +389,7 @@ _deja_completion() {
             fi
             ;;
         help)
-            COMPREPLY=( $(compgen -W "$commands" -- "$cur") )
+            COMPREPLY=( $(compgen -W "$commands --all" -- "$cur") )
             ;;
         aider|brief|check|ctx|embed|goose|hook-antigravity|hook-codewhale|hook-embed|hook-goose|hook-goose-prompt|hook-mcp-call|hook-plan|hook-precompact|hook-refresh|hook-stop|reasonix-ext|share|sources|statusline|version|warmup|warmup-status)
             COMPREPLY=()
@@ -649,7 +649,11 @@ _deja() {
       _arguments '--context-search[serve only context_search]' '--http=[listen on Streamable HTTP address]:address:' '--unix-socket=[listen on Unix domain socket]:path:_files'
       ;;
     help)
-      _describe -t commands 'deja command' commands
+      if [[ "$words[CURRENT]" == -* ]]; then
+        _values 'help flag' '--all[show all commands and search flags]'
+      else
+        _describe -t commands 'deja command' commands
+      fi
       ;;
     aider|brief|check|ctx|embed|goose|hook-antigravity|hook-codewhale|hook-embed|hook-goose|hook-goose-prompt|hook-mcp-call|hook-plan|hook-precompact|hook-refresh|hook-stop|reasonix-ext|share|sources|statusline|version|warmup|warmup-status)
       ;;
@@ -770,6 +774,7 @@ complete -c deja -n '__fish_seen_subcommand_from hook-ext' -l host -x
 complete -c deja -n '__fish_seen_subcommand_from hook-ext' -l op -x
 complete -c deja -n '__fish_seen_subcommand_from hook-session-end' -l json
 complete -c deja -n '__fish_seen_subcommand_from help' -a '%COMMANDS%'
+complete -c deja -n '__fish_seen_subcommand_from help' -l all -d 'Show all commands and search flags'
 complete -c deja -n '__fish_seen_subcommand_from index' -l rebuild
 complete -c deja -n '__fish_seen_subcommand_from index' -l quiet -d 'Say nothing when it worked'
 complete -c deja -n '__fish_seen_subcommand_from install uninstall' -a '%INSTALL_TARGETS% --all --auto'
@@ -1064,7 +1069,7 @@ Register-ArgumentCompleter -Native -CommandName deja -ScriptBlock {
                 if ($previous -eq '--http' -or $previous -eq '--unix-socket') { @() }
                 else { @('--context-search', '--http', '--unix-socket') }
             }
-            'help' { $commands }
+            'help' { $commands + @('--all') }
             { $_ -in @('aider', 'brief', 'check', 'ctx', 'embed', 'goose', 'hook-antigravity', 'hook-codewhale', 'hook-embed', 'hook-goose', 'hook-goose-prompt', 'hook-mcp-call', 'hook-plan', 'hook-precompact', 'hook-refresh', 'hook-stop', 'reasonix-ext', 'share', 'sources', 'statusline', 'version', 'warmup', 'warmup-status') } { @() }
             default { if ($previous -eq '--harness') { $harnesses } elseif ($previous -eq '--role') { $roles } elseif ($previous -eq '--sort') { @('relevance', 'date') } elseif ($previous -in @('--project', '--since', '--session', '--limit')) { @() } else { $defaultOptions } }
         }

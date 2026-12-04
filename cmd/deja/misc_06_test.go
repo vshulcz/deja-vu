@@ -233,7 +233,7 @@ func TestHelpNamesEveryRoleThatMatches(t *testing.T) {
 		}
 	}
 
-	help, err := captureRun(t, "help")
+	help, err := captureRun(t, "help", "--all")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -304,7 +304,7 @@ func TestOrdinarySearchCannotReachToolRecords(t *testing.T) {
 
 // The usage block is one column; a stray tab put `remember` outside it.
 func TestHelpUsageBlockIsOneColumn(t *testing.T) {
-	help, err := captureRun(t, "help")
+	help, err := captureRun(t, "help", "--all")
 	if err != nil {
 		t.Fatal(err)
 	}
