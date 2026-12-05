@@ -90,6 +90,7 @@ type tuiApp struct {
 	loading map[string]bool
 	loadQ   chan model.Session
 	updates chan func()
+	done    chan struct{}
 	bg      sync.WaitGroup // one-shot work off the event loop, see spawn
 
 	view   int
@@ -179,6 +180,7 @@ func newTUIApp(dir string, t *tui.Term) *tuiApp {
 		loading: map[string]bool{},
 		loadQ:   make(chan model.Session, 512),
 		updates: make(chan func(), 64),
+		done:    make(chan struct{}),
 		filter:  map[string]bool{},
 		keptIDs: map[string]bool{},
 	}
@@ -193,9 +195,20 @@ func newTUIApp(dir string, t *tui.Term) *tuiApp {
 
 func (a *tuiApp) post(f func()) {
 	select {
+	case <-a.done:
+		return
+	default:
+	}
+	select {
 	case a.updates <- f:
 	default:
-		go func() { a.updates <- f }()
+		done, updates := a.done, a.updates
+		go func() {
+			select {
+			case <-done:
+			case updates <- f:
+			}
+		}()
 	}
 }
 
@@ -208,6 +221,12 @@ func (a *tuiApp) spawn(f func()) {
 }
 
 func (a *tuiApp) run() {
+	defer func() {
+		close(a.done)
+		for len(a.loadQ) > 0 {
+			<-a.loadQ
+		}
+	}()
 	a.loadHome()
 	if a.scope == scopeHere && a.total == 0 {
 		a.scope = scopeAll
@@ -225,10 +244,16 @@ func (a *tuiApp) run() {
 	// did not change are not written, so an idle screen costs nothing.
 	tick := time.NewTicker(100 * time.Millisecond)
 	defer tick.Stop()
+	var events <-chan tui.Event
+	if a.t != nil {
+		events = a.t.Events()
+	}
 	for !a.quit {
-		a.render()
+		if a.t != nil {
+			a.render()
+		}
 		select {
-		case ev := <-a.t.Events():
+		case ev := <-events:
 			a.handle(ev)
 		case f := <-a.updates:
 			f()
@@ -236,7 +261,7 @@ func (a *tuiApp) run() {
 		}
 	}
 	// A last frame says where the reader is going before the screen closes.
-	if a.leaving != "" {
+	if a.leaving != "" && a.t != nil {
 		a.render()
 		time.Sleep(450 * time.Millisecond)
 	}
@@ -278,13 +303,21 @@ func (a *tuiApp) loadKept() {
 }
 
 func (a *tuiApp) detailWorker() {
-	for s := range a.loadQ {
-		d := tuiLoadDetail(a.dir, s)
-		key := sessionKey(s)
-		a.post(func() {
-			a.details[key] = d
-			delete(a.loading, key)
-		})
+	for {
+		select {
+		case <-a.done:
+			return
+		case s, ok := <-a.loadQ:
+			if !ok {
+				return
+			}
+			d := tuiLoadDetail(a.dir, s)
+			key := sessionKey(s)
+			a.post(func() {
+				a.details[key] = d
+				delete(a.loading, key)
+			})
+		}
 	}
 }
 
