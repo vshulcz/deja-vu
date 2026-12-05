@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	stdpath "path"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -438,7 +439,7 @@ func hasGenericBasename(path string) bool {
 }
 
 func mentionsUnqualifiedOrSameDirBase(path, fullBase, low string) bool {
-	parent := strings.ToLower(filepath.Base(filepath.Dir(path)))
+	parent := strings.ToLower(stdpath.Base(stdpath.Dir(path)))
 	offset := 0
 	for {
 		idx := strings.Index(low[offset:], fullBase)
@@ -446,16 +447,56 @@ func mentionsUnqualifiedOrSameDirBase(path, fullBase, low string) bool {
 			return false
 		}
 		pos := offset + idx
-		if pos == 0 || low[pos-1] != '/' {
-			return true
-		}
-		if parent != "" && parent != "." && strings.HasSuffix(low[:pos], "/"+parent+"/") {
-			return true
-		}
-		if parent != "" && parent != "." && pos == len(parent)+1 && strings.HasPrefix(low, parent+"/") {
-			return true
+		end := pos + len(fullBase)
+		if isFilePathRightBoundary(low, end) {
+			if isFilePathLeftBoundary(low, pos) {
+				return true
+			}
+			if pos > 0 && low[pos-1] == '/' && parent != "" && parent != "." && strings.HasSuffix(low[:pos], parent+"/") {
+				startParent := pos - len(parent) - 1
+				if isFilePathLeftBoundary(low, startParent) {
+					return true
+				}
+			}
 		}
 		offset = pos + len(fullBase)
+	}
+}
+
+func isFilePathLeftBoundary(low string, pos int) bool {
+	if pos == 0 {
+		return true
+	}
+	if pos >= 2 && low[pos-2:pos] == "./" && (pos == 2 || (!isIdentByte(low[pos-3]) && low[pos-3] != '.')) {
+		return true
+	}
+	return !isIdentByte(low[pos-1]) && low[pos-1] != '.'
+}
+
+func isFilePathRightBoundary(low string, end int) bool {
+	if end >= len(low) {
+		return true
+	}
+	return !isIdentByte(low[end]) && low[end] != '.'
+}
+
+func containsSlashPathToken(low, slashTarget string) bool {
+	if slashTarget == "" {
+		return false
+	}
+	offset := 0
+	for {
+		idx := strings.Index(low[offset:], slashTarget)
+		if idx < 0 {
+			return false
+		}
+		pos := offset + idx
+		end := pos + len(slashTarget)
+		leftOK := isFilePathLeftBoundary(low, pos) || low[pos-1] == '/'
+		if leftOK && isFilePathRightBoundary(low, end) {
+			return true
+		}
+		offset = pos + 1
 	}
 }
 
@@ -583,25 +624,39 @@ func repoEntryMentionsFile(root, path, text string) bool {
 	if path == "" || text == "" {
 		return false
 	}
-	low := strings.ToLower(text)
-	slashPath := filepath.ToSlash(path)
-	if root != "" && filepath.IsAbs(path) {
-		if rel, err := filepath.Rel(root, path); err == nil && !strings.HasPrefix(rel, "..") {
-			slashPath = filepath.ToSlash(rel)
+	normLow := strings.ReplaceAll(strings.ToLower(text), "\\", "/")
+	cleanPath := stdpath.Clean(strings.ReplaceAll(path, "\\", "/"))
+	slashPath := cleanPath
+	var rootBase string
+	if root != "" {
+		cleanRoot := stdpath.Clean(strings.ReplaceAll(root, "\\", "/"))
+		if cleanRoot != "" && cleanRoot != "." {
+			lowRoot := strings.ToLower(cleanRoot)
+			lowPath := strings.ToLower(cleanPath)
+			if strings.HasPrefix(lowPath, lowRoot+"/") {
+				slashPath = cleanPath[len(cleanRoot)+1:]
+			} else if filepath.IsAbs(path) {
+				if rel, err := filepath.Rel(cleanRoot, cleanPath); err == nil && !strings.HasPrefix(rel, "..") && rel != "." {
+					slashPath = filepath.ToSlash(rel)
+				}
+			}
+			if cleanRoot != "/" {
+				rootBase = strings.ToLower(stdpath.Base(cleanRoot))
+			}
 		}
 	}
-	base := strings.ToLower(filepath.Base(slashPath))
-	if !hasGenericBasename(slashPath) && mentionsUnqualifiedOrSameDirBase(slashPath, base, low) {
+	base := strings.ToLower(stdpath.Base(slashPath))
+	if !hasGenericBasename(slashPath) && mentionsUnqualifiedOrSameDirBase(slashPath, base, normLow) {
 		return true
 	}
-	if len(slashPath) >= 5 && strings.Contains(low, strings.ToLower(slashPath)) {
+	if len(slashPath) >= 5 && containsSlashPathToken(normLow, strings.ToLower(slashPath)) {
 		return true
 	}
 	stem := base
 	if i := strings.LastIndex(stem, "."); i > 0 {
 		stem = stem[:i]
 	}
-	if len(stem) >= 6 && (strings.ContainsRune(stem, '_') || strings.ContainsRune(stem, '-')) && containsIdentifierWord(low, stem) {
+	if len(stem) >= 6 && (strings.ContainsRune(stem, '_') || strings.ContainsRune(stem, '-')) && stem != rootBase && containsIdentifierWord(normLow, stem) {
 		return true
 	}
 	return false

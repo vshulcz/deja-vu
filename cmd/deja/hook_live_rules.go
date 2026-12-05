@@ -915,7 +915,8 @@ func cjkTopicRuns(s string) []string {
 	return out
 }
 
-// isMalformedStandingRuleText reports whether a standing rule has a punctuation-only or empty target.
+// isMalformedStandingRuleText reports whether a standing rule is empty,
+// conversational refusal/hedging, or has a punctuation-only or non-actionable target.
 func isMalformedStandingRuleText(text string) bool {
 	s := strings.TrimSpace(text)
 	if s == "" {
@@ -930,19 +931,22 @@ func isMalformedStandingRuleText(text string) bool {
 		}
 		return n
 	}
+	low := strings.NewReplacer("\u2019", "'", "\u2018", "'").Replace(strings.ToLower(s))
+	if isConversationalRefusalOrFiller(low) {
+		return true
+	}
 	if rest, ok := strings.CutPrefix(s, "Do not suggest "); ok {
 		subj, body, hasColon := strings.Cut(rest, ":")
-		if hasColon && (countLetters(subj) < 2 || countLetters(body) < 2 || digest.IsBareRefusalBody(body)) {
+		if hasColon && (countLetters(subj) < 2 || countLetters(body) < 2 || digest.IsBareRefusalBody(body) || isNonActionableRuleTarget(subj)) {
 			return true
 		}
-		if !hasColon && countLetters(rest) < 2 {
+		if !hasColon && (countLetters(rest) < 2 || isNonActionableRuleTarget(rest)) {
 			return true
 		}
 	}
-	low := strings.ToLower(s)
 	for _, prefix := range []string{"do not suggest ", "do not use ", "do not ", "don't use ", "don't ", "never use ", "never ", "always use ", "always ", "avoid "} {
 		if rest, ok := strings.CutPrefix(low, prefix); ok {
-			return countLetters(rest) < 2
+			return countLetters(rest) < 2 || isNonActionableDeicticAction(rest)
 		}
 	}
 	return countLetters(s) < 3
@@ -977,6 +981,45 @@ func extractDoNotSuggestTarget(target string, addPath, addSym func(string)) {
 			addSym(tok)
 		}
 	}
+}
+
+func isConversationalRefusalOrFiller(low string) bool {
+	for _, p := range []string{
+		"i can't ", "i cannot ", "i'm unable ", "i am unable ",
+		"i'm sorry", "i am sorry", "sorry,", "sorry ",
+		"apologies", "i apologize",
+		"as an ai", "as a language model",
+		"would you like ", "do you want me to ", "should i ", "let me know if ",
+		"never mind", "nevermind",
+		"no, don't", "no, do not", "no dont", "no do not",
+	} {
+		if strings.HasPrefix(low, p) {
+			return true
+		}
+	}
+	return false
+}
+
+func isNonActionableRuleTarget(subj string) bool {
+	clean := strings.Trim(strings.ToLower(strings.TrimSpace(subj)), ".,:;!?\"'`")
+	switch clean {
+	case "that", "this", "it", "them", "those", "these", "something", "anything", "nothing", "everything", "someone", "anyone", "none", "again", "anymore":
+		return true
+	}
+	return false
+}
+
+func isNonActionableDeicticAction(rest string) bool {
+	clean := strings.Trim(strings.TrimSpace(rest), ".,:;!?\"'`")
+	switch clean {
+	case "that", "this", "it", "that again", "it again",
+		"do that", "do that again", "do it", "do it again", "do this",
+		"try that", "try that again", "try it",
+		"repeat that", "say that", "write that",
+		"mind", "mind that", "mind, cancel that":
+		return true
+	}
+	return false
 }
 
 func extractLiveRulePathsAndSymbols(cwd, text string) ([]string, []string) {

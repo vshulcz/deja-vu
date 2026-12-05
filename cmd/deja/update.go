@@ -21,6 +21,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/vshulcz/deja-vu/internal/proc"
 )
 
 const (
@@ -100,6 +102,7 @@ type updateConfig struct {
 	// binary is left alone (#751).
 	force          bool
 	refreshPlugins bool
+	refreshExec    func(exe string, out io.Writer) error
 	currentVersion string
 	goos           string
 	goarch         string
@@ -110,12 +113,19 @@ type updateConfig struct {
 
 func runUpdate(args []string, out io.Writer) error {
 	force := false
+	refreshPlugins := false
 	for _, a := range args {
-		if a == "--force" {
+		switch a {
+		case "--force":
 			force = true
-			continue
+		case "--refresh-plugins":
+			refreshPlugins = true
+		default:
+			return fmt.Errorf("update takes no arguments except --force, got %q", a)
 		}
-		return fmt.Errorf("update takes no arguments except --force, got %q", a)
+	}
+	if refreshPlugins && force {
+		return errors.New("update: --refresh-plugins cannot be combined with --force")
 	}
 	executable, err := os.Executable()
 	if err != nil {
@@ -123,6 +133,10 @@ func runUpdate(args []string, out io.Writer) error {
 	}
 	if resolved, err := filepath.EvalSymlinks(executable); err == nil {
 		executable = resolved
+	}
+	if refreshPlugins {
+		refreshInstalledPluginScripts(executable, out)
+		return nil
 	}
 	return performUpdate(updateConfig{
 		force:          force,
@@ -254,7 +268,33 @@ func performUpdate(cfg updateConfig, out io.Writer) error {
 	}
 	fmt.Fprintf(out, "updated deja %s -> v%s at %s\n", from, latest, cfg.executable)
 	if cfg.refreshPlugins {
-		refreshInstalledPluginScripts(cfg.executable, out)
+		refresh := cfg.refreshExec
+		if refresh == nil {
+			refresh = execRefreshPlugins
+		}
+		if err := refresh(cfg.executable, out); err != nil {
+			fmt.Fprintf(out, "warning: could not refresh installed plugins with the new binary (%v) — run `deja doctor --fix`\n", err)
+		}
+	}
+	return nil
+}
+
+func execRefreshPlugins(exe string, out io.Writer) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	cmd := proc.CommandContext(ctx, exe, "update", "--refresh-plugins")
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	err := cmd.Run()
+	if stdout.Len() > 0 {
+		_, _ = out.Write(stdout.Bytes())
+	}
+	if err != nil {
+		if msg := strings.TrimSpace(stderr.String()); msg != "" {
+			return fmt.Errorf("%w: %s", err, msg)
+		}
+		return err
 	}
 	return nil
 }

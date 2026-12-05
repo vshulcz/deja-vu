@@ -59,7 +59,7 @@ curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh | s
 | [agentmemory](https://github.com/rohitg00/agentmemory) | Claude JSONL import (`34/100`) | Optional (keyless BM25) | 745 tokens (7 tools) | 95 s (`145 ms` p50) | 689 MB npm + 28 MB engine, 4 ports |
 | [Mem0](https://github.com/mem0ai/mem0) | No — records forward | Yes (`gpt-5-mini` / API) | Hosted / Docker / SDK | — (forward-only) | Cloud API or Docker server |
 
-<sub>Every driver, corpus, and `tools/list` token counter (`tiktoken o200k_base`) is in this repo — [day-zero benchmark](https://vshulcz.github.io/deja-vu/guide/day-zero.html) &middot; [full comparison](https://vshulcz.github.io/deja-vu/guide/compare.html) &middot; [LongMemEval &amp; LoCoMo runs](https://vshulcz.github.io/deja-vu/guide/benchmarks.html).</sub>
+<sub>97.2% R@5 is LongMemEval-S (all 500 questions); 36/100 hit@5 is the harder 100-query raw-transcript day-zero suite. Every driver, corpus, and `tools/list` token counter (`tiktoken o200k_base`) is in this repo — [day-zero benchmark](https://vshulcz.github.io/deja-vu/guide/day-zero.html) &middot; [full comparison](https://vshulcz.github.io/deja-vu/guide/compare.html) &middot; [LongMemEval &amp; LoCoMo runs](https://vshulcz.github.io/deja-vu/guide/benchmarks.html).</sub>
 <!-- compare:end -->
 
 ```sh
@@ -228,6 +228,9 @@ Reference: [CLI commands](https://vshulcz.github.io/deja-vu/guide/commands.html)
 | `orient` | Empty or project topic | `project?`, `limit?` | Frequent project commands and active files. |
 | `remember` | Fact or decision | `project?`, `tags?` | Persists note locally, or into `.deja/memory.jsonl` with `repo:` / `repo:rejected` / `repo:gotcha`. |
 | `handoff` | Session id or harness name | `harness?` | Structured task packet to resume in another agent. |
+| `wip` | _(empty)_ | `project?`, `harness?` | Latest work-in-progress resume packet for this project. |
+| `review` | Working tree, diff, or revision | `harness?`, `project?`, `limit?` | Past sessions and `repo:` decisions for changed files. |
+| `origin` | Working tree, commit, or revision | `harness?`, `project?`, `limit?` | Sessions that first introduced files or commits in scope. |
 
 </details>
 

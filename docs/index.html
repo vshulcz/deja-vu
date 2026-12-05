@@ -11,6 +11,7 @@
 <link rel="canonical" href="https://vshulcz.github.io/deja-vu/">
 <link rel="alternate" hreflang="en" href="https://vshulcz.github.io/deja-vu/">
 <link rel="alternate" hreflang="ru" href="https://vshulcz.github.io/deja-vu/ru/">
+<link rel="alternate" hreflang="zh-Hans" href="https://vshulcz.github.io/deja-vu/zh/">
 <link rel="alternate" hreflang="x-default" href="https://vshulcz.github.io/deja-vu/">
 <link rel="describedby" type="text/markdown" href="https://vshulcz.github.io/deja-vu/llms.txt">
 <link rel="alternate" type="text/markdown" title="llms-full.txt" href="https://vshulcz.github.io/deja-vu/llms-full.txt">
@@ -335,7 +336,7 @@ footer a:hover{color:var(--ink)}
   <a class="lnk" href="registry/README.html">Agents</a>
   <a class="lnk" href="guide/benchmarks.html">Benchmarks</a>
   <a class="lnk" href="guide/compare.html">Compare</a>
-  <a class="lnk" href="zh/guide/getting-started.html">中文</a>
+  <a class="lnk" href="zh/">中文</a>
   <a class="lnk" href="ru/">RU</a>
   <a class="cta" href="https://github.com/vshulcz/deja-vu">★ GitHub</a>
 </nav>
@@ -605,6 +606,7 @@ footer a:hover{color:var(--ink)}
     <a href="llms-full.txt">llms-full.txt</a>
   </div>
   <div class="col"><b>中文 / RU</b>
+    <a href="zh/">中文首页 (ZH)</a>
     <a href="zh/guide/getting-started.html">快速开始 (中文)</a>
     <a href="zh/guide/does-my-agent-remember.html">智能体记得之前的对话吗</a>
     <a href="ru/">Русская версия (RU)</a>
@@ -703,7 +705,7 @@ document.addEventListener('visibilitychange',function(){
     line.innerHTML='На русском: <a href="ru/">обзор, быстрый старт и документация →</a>';
     line.hidden=false;
   }else if(/^zh\b/.test(lang)){
-    line.innerHTML='中文指南：<a href="zh/guide/getting-started.html">快速开始与文档 →</a>';
+    line.innerHTML='中文指南：<a href="zh/">概览、快速开始与文档 →</a>';
     line.hidden=false;
   }
 })();

@@ -116,7 +116,7 @@ func rebuildRow(sessions map[string]SessionMeta, s model.Session, text sessionTe
 }
 
 // mineRebuildSidecars writes the five sidecars a full build mines from ss.
-func mineRebuildSidecars(tmp string, ss []model.Session, m Manifest, keptSource func(key string, s model.Session, msg model.Message) string) *commandFailAcc {
+func mineRebuildSidecars(tmp string, ss []model.Session, m Manifest, keptSource func(key string, s model.Session, msg model.Message) string) (*commandFailAcc, map[string]experienceSessionCache) {
 	reportPhase("mining fixes and commands", 5)
 	// Five passes over the same sessions, each writing its own file and reading
 	// nothing the others write, so they run together rather than one after the
@@ -124,6 +124,7 @@ func mineRebuildSidecars(tmp string, ss []model.Session, m Manifest, keptSource 
 	// (co-occurrence) of a 51 s build, with the whole machine idle beside them.
 	var sidecars sync.WaitGroup
 	var failAcc *commandFailAcc
+	var expSessions map[string]experienceSessionCache
 	cmds := commandSessions(ss, m, keptSource)
 	for _, build := range []func(){
 		func() { buildCooccur(tmp, ss) },
@@ -137,10 +138,11 @@ func mineRebuildSidecars(tmp string, ss []model.Session, m Manifest, keptSource 
 			reportAdvance(1)
 		})
 	}
-	// Receipts read the same sessions; no phase of their own.
+	// Receipts and experience cache read the same sessions; no phase of their own.
 	sidecars.Go(func() { evidence.Build(tmp, ss, nil) })
+	sidecars.Go(func() { expSessions = mineExperienceSessionsLocked(m, ss, nil) })
 	sidecars.Wait()
-	return failAcc
+	return failAcc, expSessions
 }
 
 // importedSessions preserves sync-imported data across full rebuilds: records

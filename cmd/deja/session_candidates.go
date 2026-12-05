@@ -208,7 +208,7 @@ func confirmedFixCandidate(
 	if p.Candidate || index.IsViewerFixPair(p) || p.Error == "" || !inScope(p.Project) || !allowed("", p.Project) {
 		return storedRememberCandidate{}, false
 	}
-	if isUnitTestFailureLine(p.Error) || orientSkipFixError(p.Error) {
+	if isUnitTestFailureLine(p.Error) || orientSkipFixError(p.Error) || isNoiseFixCandidateError(p.Error) {
 		return storedRememberCandidate{}, false
 	}
 	rawCmd, ok := withoutFailedExit(strings.TrimPrefix(strings.TrimSpace(search.SafeText(p.Command)), "$ "))
@@ -320,4 +320,38 @@ func mergeRememberCandidates(existing, incoming []storedRememberCandidate) []sto
 		merged = append(merged, r)
 	}
 	return merged
+}
+
+func isNoiseFixCandidateError(errMsg string) bool {
+	low := strings.ToLower(strings.TrimSpace(errMsg))
+	if low == "" {
+		return true
+	}
+	for _, prefix := range []string{
+		"ls:",
+		"cat:",
+		"head:",
+		"tail:",
+		"stat:",
+		"fatal: ambiguous argument ",
+		"fatal: bad revision ",
+	} {
+		if strings.HasPrefix(low, prefix) {
+			return true
+		}
+	}
+	for _, needle := range []string{
+		"command not found",
+		"not a git repository",
+		"error: pathspec ",
+		"did not match any file(s) known to git",
+		"nothing to commit",
+		"working tree clean",
+		"no changes added to commit",
+	} {
+		if strings.Contains(low, needle) {
+			return true
+		}
+	}
+	return false
 }

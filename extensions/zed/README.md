@@ -30,6 +30,9 @@ One tool, `deja`, called with a `mode`:
 | `orient` | The commands past sessions ran in this project and the files they worked in. |
 | `remember` | Stores one durable decision for later recall. |
 | `handoff` | Another session's state, to continue its work where it stopped. |
+| `wip` | What the latest session in this project left in progress. |
+| `review` | Prior sessions and repo decisions for working-tree or revision changes. |
+| `origin` | Which past agent sessions introduced the files or commits in scope. |
 
 ## Install
 

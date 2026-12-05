@@ -155,5 +155,81 @@ runs:
       run: |
         set -euo pipefail
         set -f
-        read -r -a arg_list <<< "$INPUT_ARGS"
-        "$BIN_PATH" "${arg_list[@]}"
+        s="${INPUT_ARGS:-}"
+        arg_list=()
+        token=""
+        in_token=0
+        mode="none"
+        i=0
+        n=${#s}
+        while [ "$i" -lt "$n" ]; do
+          ch="${s:i:1}"
+          if [ "$mode" = "single" ]; then
+            if [ "$ch" = "'" ]; then
+              mode="none"
+            else
+              token+="$ch"
+            fi
+          elif [ "$mode" = "double" ]; then
+            if [ "$ch" = '"' ]; then
+              mode="none"
+            elif [ "$ch" = '\' ]; then
+              i=$((i + 1))
+              if [ "$i" -ge "$n" ]; then
+                echo "error: trailing escape inside double quotes" >&2
+                exit 2
+              fi
+              next="${s:i:1}"
+              if [ "$next" = '"' ] || [ "$next" = '\' ] || [ "$next" = '$' ] || [ "$next" = '`' ]; then
+                token+="$next"
+              else
+                token+="\\$next"
+              fi
+            else
+              token+="$ch"
+            fi
+          else
+            if [ "$ch" = "'" ]; then
+              mode="single"
+              in_token=1
+            elif [ "$ch" = '"' ]; then
+              mode="double"
+              in_token=1
+            elif [ "$ch" = '\' ]; then
+              i=$((i + 1))
+              if [ "$i" -ge "$n" ]; then
+                echo "error: trailing backslash in args" >&2
+                exit 2
+              fi
+              token+="${s:i:1}"
+              in_token=1
+            else
+              case "$ch" in
+                [[:space:]])
+                  if [ "$in_token" -eq 1 ]; then
+                    arg_list+=("$token")
+                    token=""
+                    in_token=0
+                  fi
+                  ;;
+                *)
+                  token+="$ch"
+                  in_token=1
+                  ;;
+              esac
+            fi
+          fi
+          i=$((i + 1))
+        done
+        if [ "$mode" != "none" ]; then
+          echo "error: unclosed quote in args" >&2
+          exit 2
+        fi
+        if [ "$in_token" -eq 1 ]; then
+          arg_list+=("$token")
+        fi
+        if [ "${#arg_list[@]}" -gt 0 ]; then
+          "$BIN_PATH" "${arg_list[@]}"
+        else
+          "$BIN_PATH"
+        fi

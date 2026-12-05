@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"github.com/vshulcz/deja-vu/internal/bench"
 	"github.com/vshulcz/deja-vu/internal/embed"
@@ -3826,6 +3827,63 @@ func TestShellCommandWrapper(t *testing.T) {
 	}
 	if !strings.Contains(stderr.String(), "CGO_ENABLED=0") {
 		t.Errorf("expected fix-pair recall on stderr after command failure; got %q", stderr.String())
+	}
+}
+
+func TestTopLevelShellFlagsAndRecursionGuard(t *testing.T) {
+	hermeticEnv(t)
+	dir := filepath.Join(t.TempDir(), "index")
+	t.Setenv("DEJA_INDEX_DIR", dir)
+
+	for _, args := range [][]string{
+		{"-c", "echo hi-c"},
+		{"-lc", "echo hi-lc"},
+		{"-l", "-c", "echo hi-l-c"},
+	} {
+		out, err := captureRun(t, args...)
+		if err != nil {
+			t.Fatalf("run(%v) failed: %v (out=%q)", args, err, out)
+		}
+		if !strings.Contains(out, "hi-") {
+			t.Errorf("run(%v) out = %q, want echo output", args, out)
+		}
+	}
+
+	if out, err := captureRun(t, "-c", "echo --help"); err != nil {
+		t.Fatalf("run(-c, echo --help) failed: %v", err)
+	} else if !strings.Contains(out, "--help") || strings.Contains(out, "USAGE") {
+		t.Errorf("run(-c, echo --help) = %q, want literal --help echo without deja usage", out)
+	}
+
+	if runtime.GOOS != "windows" {
+		if out, err := captureRun(t, "-c", "echo $0:$1", "myname", "world"); err != nil {
+			t.Fatalf("run(-c with positional args) failed: %v", err)
+		} else if !strings.Contains(out, "myname:world") {
+			t.Errorf("run(-c positional) = %q, want myname:world", out)
+		}
+	}
+
+	_, err := captureRun(t, "-c", "exit 7")
+	var status exitStatus
+	if !errors.As(err, &status) || int(status) != 7 {
+		t.Errorf("run(-c, exit 7) err = %v, want exitStatus(7)", err)
+	}
+
+	// Self-pointing DEJA_REAL_SHELL must fall back rather than recurse.
+	selfLink := filepath.Join(t.TempDir(), "deja")
+	exe, err := os.Executable()
+	if err == nil {
+		_ = os.Symlink(exe, selfLink)
+	}
+	for _, bad := range []string{"/usr/local/bin/deja", selfLink} {
+		if bad == "" {
+			continue
+		}
+		t.Setenv("DEJA_REAL_SHELL", bad)
+		sh, shArgs := realShellCommand("echo safe", false, nil)
+		if filepath.Base(sh) == "deja" || filepath.Base(sh) == "deja.exe" || sh == selfLink {
+			t.Errorf("realShellCommand(%q) returned recursive shell %q %v", bad, sh, shArgs)
+		}
 	}
 }
 

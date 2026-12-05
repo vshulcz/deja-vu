@@ -127,7 +127,11 @@ func IndexStep(ctx context.Context, dir string, client *Client, keep func(index.
 		return Sidecar{}, false, err
 	}
 	if hasState && (st.URL != client.URL || st.StoredModel != client.storedModel()) {
-		cleanupRemoteShards(ctx, client, st.URL, st.Shards)
+		if st.URL == client.URL {
+			cleanupRemoteShards(ctx, client, st.URL, st.Shards)
+		} else {
+			fmt.Fprintln(os.Stderr, "deja: embedding endpoint changed — removed local batch state without contacting previous host so the new API key is not sent there")
+		}
 		removeBatchState(dir)
 		hasState = false
 	}

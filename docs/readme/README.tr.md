@@ -232,6 +232,9 @@ Başvuru: [CLI komutları](https://vshulcz.github.io/deja-vu/guide/commands.html
 | `orient` | Boş veya proje konusu | `project?`, `limit?` | Sık komutlar ve etkin dosyalar. |
 | `remember` | Bilgi veya düzeltme notu | `project?`, `tags?` | Yerel olarak ya da `repo:` / `repo:rejected` / `repo:gotcha` etiketleriyle `.deja/memory.jsonl` içine yazar. |
 | `handoff` | Oturum kimliği veya araç adı | `harness?` | Araç geçişi için yapılandırılmış devir paketi. |
+| `wip` | _(boş)_ | `project?`, `harness?` | Bu projede yarım kalan işi sürdürmek için en son devam paketi. |
+| `review` | Çalışma ağacı, diff veya revizyon | `harness?`, `project?`, `limit?` | Değişen dosyalar için geçmiş oturumlar ve `repo:` notları. |
+| `origin` | Çalışma ağacı, commit veya revizyon | `harness?`, `project?`, `limit?` | Kapsamdaki dosya veya commit'leri ilk oluşturan oturumlar. |
 
 </details>
 
@@ -432,4 +435,4 @@ Hata bildirimlerini [GitHub Issues](https://github.com/vshulcz/deja-vu/issues) �
 
 MIT © [Vladislav Shulcz](https://github.com/vshulcz)
 
-<!-- source-sha256: 3a6a861bac5b37ae -->
+<!-- source-sha256: 7f8106fcb64aec25 -->

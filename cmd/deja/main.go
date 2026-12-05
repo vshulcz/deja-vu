@@ -376,8 +376,12 @@ func run(args []string) error {
 	// index in whatever directory it happened to be run from, on the commands
 	// an agent runs unattended as much as on the ones a person types. #1690
 	// fixed install; this is the rest (#1692).
+	shellMode := isTopLevelShellFlag(args)
+	subShellMode := len(args) > 1 && args[0] == "shell" && isTopLevelShellFlag(args[1:])
 	name := ""
-	if len(args) > 0 {
+	if shellMode {
+		name = "shell"
+	} else if len(args) > 0 {
 		name = args[0]
 	}
 	if stop, err := homelessRefusal(name); stop {
@@ -409,9 +413,13 @@ func run(args []string) error {
 		return nil
 	}
 	sourceInstance := os.Getenv("DEJA_SOURCE_INSTANCE")
-	warnBrokenPolicy(args[0], os.Stderr)
-	warnBrokenConfig(args[0], os.Stderr)
-	if wantsHelp(args[1:]) {
+	warnName := args[0]
+	if shellMode {
+		warnName = "shell"
+	}
+	warnBrokenPolicy(warnName, os.Stderr)
+	warnBrokenConfig(warnName, os.Stderr)
+	if !shellMode && !subShellMode && wantsHelp(args[1:]) {
 		// `deja aider --help` is aider's: the help page promises the rest of
 		// the line goes to the tool, and answering with deja's page left no
 		// way to reach the tool's own short of calling it directly.
@@ -446,6 +454,9 @@ func run(args []string) error {
 				return err
 			}
 		}
+	}
+	if shellMode {
+		return runShell(dir, args, os.Stdout, os.Stderr)
 	}
 	switch args[0] {
 	case "show":
@@ -488,6 +499,13 @@ func run(args []string) error {
 		return nil
 	}
 	return runBareSearch(dir, args, sourceInstance)
+}
+
+func isTopLevelShellFlag(args []string) bool {
+	if len(args) == 0 {
+		return false
+	}
+	return args[0] == "-c" || args[0] == "-lc" || (args[0] == "-l" && len(args) > 1 && args[1] == "-c")
 }
 
 func cmdVersion(_ string, rest []string) error {
@@ -571,12 +589,15 @@ func indexQuietOutcome(fresh bool, sessions int) string {
 func cmdIndex(dir string, rest []string) error {
 	force := false
 	quiet := false
+	allowPartial := false
 	for _, a := range rest {
 		switch a {
 		case "--rebuild", "-rebuild":
 			force = true
 		case "--quiet", "-quiet":
 			quiet = true
+		case "--allow-partial", "-allow-partial":
+			allowPartial = true
 		default:
 			return unknownFlag("index", a, indexFlags)
 		}
@@ -656,6 +677,9 @@ func cmdIndex(dir string, rest []string) error {
 			fmt.Fprintln(os.Stderr, "deja: the exclude list changed since this index was built — `deja index --rebuild` applies it to sessions already indexed")
 		}
 		sayAliasesChanged(dir)
+		if allowPartial {
+			return nil
+		}
 		return partialIndex(unread, 0)
 	}
 	stopProgress()
@@ -780,6 +804,9 @@ func cmdIndex(dir string, rest []string) error {
 	// the same two numbers for the reader who watched it happen (#867).
 	if b := index.LastBuild; !b.Initial && b.Messages > 0 && logoWanted(os.Stdout) && os.Getenv("DEJA_WARMUP_SENTINEL") == "" {
 		fmt.Fprintf(said, "deja: indexed %d session%s, %d message%s%s\n", b.Sessions, pluralS(b.Sessions), b.Messages, pluralS(b.Messages), tookSuffix(b.Took))
+	}
+	if allowPartial {
+		return nil
 	}
 	return partialIndex(unread, index.SkippedThisRun()-skippedBefore)
 }

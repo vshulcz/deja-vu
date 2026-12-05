@@ -308,6 +308,9 @@ func TestValueCounts(t *testing.T) {
 		{Time: now, Kind: KindFix, Bytes: 80, Sessions: 1},
 		{Time: now, Kind: KindHow, Bytes: 90, Sessions: 1},
 		{Time: now, Kind: KindOrient, Bytes: 100, Sessions: 1},
+		{Time: now, Kind: KindWip, Bytes: 102, Sessions: 1},
+		{Time: now, Kind: KindReview, Bytes: 104, Sessions: 1},
+		{Time: now, Kind: KindOrigin, Bytes: 106, Sessions: 1},
 		{Time: now, Kind: KindTool, Bytes: 110, Sessions: 1},
 		{Time: now, Kind: KindDejaVu, Bytes: 120, Sessions: 2},
 		// Passive hook with real sessions -> Total only (1).
@@ -317,6 +320,9 @@ func TestValueCounts(t *testing.T) {
 		{Time: now, Kind: KindFix, Bytes: 10, Empty: true},
 		{Time: now, Kind: KindHow, Bytes: 10, Empty: true},
 		{Time: now, Kind: KindOrient, Bytes: 10, Empty: true},
+		{Time: now, Kind: KindWip, Bytes: 10, Empty: true},
+		{Time: now, Kind: KindReview, Bytes: 10, Empty: true},
+		{Time: now, Kind: KindOrigin, Bytes: 10, Empty: true},
 		{Time: now, Kind: KindTool, Bytes: 10, Empty: true},
 		{Time: now, Kind: KindHook, Bytes: 150, Sessions: 0, Empty: false},
 		{Time: now, Kind: KindHook, Bytes: 150, Sessions: 2, Empty: true},
@@ -337,7 +343,7 @@ func TestValueCounts(t *testing.T) {
 	if err := os.WriteFile(Path(idx), buf, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	want := ValueSummary{Active: 9, Total: 10}
+	want := ValueSummary{Active: 12, Total: 13}
 	if got := ValueCounts(idx); got != want {
 		t.Fatalf("ValueCounts = %+v, want %+v", got, want)
 	}

@@ -2776,7 +2776,7 @@ func TestFilesHowCompletionDispatch(t *testing.T) {
 func TestIndexQuietCompletionDispatch(t *testing.T) {
 	checkCompletionDispatch(t, []completionDispatchCase{
 		{[]string{"deja", "search", "foo", "--"}, []string{"--limit"}, []string{"--quiet", "-quiet"}},
-		{[]string{"deja", "index", "--"}, []string{"--rebuild", "--quiet"}, []string{"--json", "--limit"}},
+		{[]string{"deja", "index", "--"}, []string{"--rebuild", "--quiet", "--allow-partial"}, []string{"--json", "--limit"}},
 	})
 }
 
@@ -2785,10 +2785,10 @@ func TestIndexQuietCompletionDispatch(t *testing.T) {
 // script names the flag exactly once, on its index line.
 func TestQuietIsOfferedOnlyByIndex(t *testing.T) {
 	for _, tc := range []struct{ shell, flag, line string }{
-		{"bash", "--quiet", `compgen -W "--rebuild -rebuild --quiet -quiet"`},
+		{"bash", "--quiet", `compgen -W "--rebuild -rebuild --quiet -quiet --allow-partial -allow-partial"`},
 		{"zsh", "'--quiet[", "'--rebuild[force a full rebuild]' '-rebuild[force a full rebuild]' '--quiet["},
 		{"fish", "-l quiet", "__fish_seen_subcommand_from index' -l quiet"},
-		{"powershell", "'--quiet'", "'index' { @('--rebuild', '-rebuild', '--quiet', '-quiet') }"},
+		{"powershell", "'--quiet'", "'index' { @('--rebuild', '-rebuild', '--quiet', '-quiet', '--allow-partial', '-allow-partial') }"},
 	} {
 		script := emittedCompletion(t, tc.shell)
 		if n := strings.Count(script, tc.flag); n != 1 {
