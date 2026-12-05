@@ -1,13 +1,18 @@
 package index
 
 import (
+	"cmp"
 	"crypto/sha256"
+	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -344,6 +349,126 @@ var experienceReadOnlyMemo struct {
 	cache       experienceSidecar
 }
 
+var (
+	experienceMineHookMu sync.RWMutex
+	experienceMineHook   func(key string)
+)
+
+func setExperienceMineHook(fn func(string)) func() {
+	experienceMineHookMu.Lock()
+	prev := experienceMineHook
+	experienceMineHook = fn
+	experienceMineHookMu.Unlock()
+	return func() {
+		experienceMineHookMu.Lock()
+		experienceMineHook = prev
+		experienceMineHookMu.Unlock()
+	}
+}
+
+func callExperienceMineHook(key string) {
+	experienceMineHookMu.RLock()
+	fn := experienceMineHook
+	experienceMineHookMu.RUnlock()
+	if fn != nil {
+		fn(key)
+	}
+}
+
+func experienceCacheMatches(disk experienceSidecar, diskOK bool, m Manifest, recordsPath string, recSize int64) bool {
+	return diskOK && disk.Generation == m.Generation && m.RecordsSize == disk.RecordsSize && recSize == disk.RecordsSize &&
+		(disk.RecordsSize == 0 || logPrefixIs(recordsPath, disk.RecordsSize, disk.LogFP)) &&
+		sameSessionStamps(disk.Sessions, m.Sessions)
+}
+
+func extractDirtyExperienceSessions(dir string, m Manifest, dirty map[string]bool, nextSessions map[string]experienceSessionCache) bool {
+	if len(dirty) == 0 {
+		return true
+	}
+	atomic.AddInt64(&recordLogScans, 1)
+	tbl := tablesFromManifest(m)
+	f, openErr := openRecordFile(filepath.Join(dir, "records.bin"), tbl)
+	if openErr != nil {
+		return false
+	}
+	defer func() { _ = f.Close() }()
+	fi, fiErr := f.Stat()
+	if fiErr != nil {
+		return false
+	}
+
+	byKey := make(map[string][]int64, len(dirty))
+	var start int64
+	if ro, roErr := readRecordOffsetsFor(dir, f, dirty); roErr == nil {
+		if ro.byKey != nil {
+			byKey = ro.byKey
+		}
+		start = ro.covered
+	}
+	if start < fi.Size() {
+		if _, scanErr := scanRecordOffsets(f, tbl, start, fi.Size(), byKey); scanErr != nil &&
+			!errors.Is(scanErr, io.EOF) &&
+			!errors.Is(scanErr, io.ErrUnexpectedEOF) &&
+			!errors.Is(scanErr, errShortRecord) {
+			return false
+		}
+	}
+
+	spans := make([]remineSpan, 0, len(dirty))
+	for k := range dirty {
+		offs := slices.DeleteFunc(byKey[k], tbl.isDead)
+		if len(offs) == 0 {
+			continue
+		}
+		slices.Sort(offs)
+		spans = append(spans, remineSpan{key: k, offs: offs})
+	}
+	slices.SortFunc(spans, func(a, b remineSpan) int {
+		return cmp.Or(cmp.Compare(a.offs[0], b.offs[0]), cmp.Compare(a.key, b.key))
+	})
+
+	extracted := make([]experienceSessionCache, len(spans))
+	var readFailed atomic.Bool
+	parallelForRanked(len(spans), func(i int) {
+		if readFailed.Load() {
+			return
+		}
+		sp := spans[i]
+		meta := m.Sessions[sp.key]
+		s := sessionFromMeta(meta)
+		if recErr := eachRecordAt(f, sp.offs, tbl, func(r Record) {
+			if r.Key != sp.key || foreignPath(r.SourcePath, meta) {
+				return
+			}
+			s.Messages = append(s.Messages, model.Message{Role: r.Role, Text: r.Text, Time: r.Time})
+		}); recErr != nil {
+			readFailed.Store(true)
+			return
+		}
+		callExperienceMineHook(sp.key)
+		extracted[i] = extractSessionExperience(meta, s)
+		spans[i].offs = nil
+	})
+	if readFailed.Load() {
+		return false
+	}
+
+	done := make(map[string]bool, len(spans))
+	for i, sp := range spans {
+		nextSessions[sp.key] = extracted[i]
+		done[sp.key] = true
+	}
+	for k := range dirty {
+		if done[k] {
+			continue
+		}
+		meta := m.Sessions[k]
+		callExperienceMineHook(k)
+		nextSessions[k] = extractSessionExperience(meta, sessionFromMeta(meta))
+	}
+	return true
+}
+
 func loadOrUpdateExperienceCacheMode(dir string, m Manifest, persist bool) experienceSidecar {
 	sidecarPath := filepath.Join(dir, experienceSidecarFile)
 	recordsPath := filepath.Join(dir, "records.bin")
@@ -358,10 +483,32 @@ func loadOrUpdateExperienceCacheMode(dir string, m Manifest, persist bool) exper
 	}
 
 	// Fast path: unchanged log generation, exact committed size, and intact prefix fingerprint.
-	if diskOK && disk.Generation == m.Generation && m.RecordsSize == disk.RecordsSize && recSize == disk.RecordsSize &&
-		(disk.RecordsSize == 0 || logPrefixIs(recordsPath, disk.RecordsSize, disk.LogFP)) {
-		if sameSessionStamps(disk.Sessions, m.Sessions) {
-			return disk
+	if experienceCacheMatches(disk, diskOK, m, recordsPath, recSize) {
+		return disk
+	}
+	if persist {
+		unlock, locked, lockErr := tryLockWriteFile(sidecarPath + ".lock")
+		if lockErr != nil {
+			persist = false
+		} else if !locked {
+			if diskOK {
+				return disk
+			}
+			return experienceSidecar{Version: experienceSidecarVersion, Sessions: map[string]experienceSessionCache{}}
+		} else {
+			defer unlock()
+			var freshDisk experienceSidecar
+			freshOK := readGob(sidecarPath, &freshDisk) == nil && freshDisk.Version == experienceSidecarVersion && freshDisk.Sessions != nil
+			fi, statErr = os.Stat(recordsPath)
+			recSize = 0
+			if statErr == nil {
+				recSize = fi.Size()
+			}
+			if experienceCacheMatches(freshDisk, freshOK, m, recordsPath, recSize) {
+				return freshDisk
+			}
+			disk = freshDisk
+			diskOK = freshOK
 		}
 	}
 	if !persist {
@@ -411,24 +558,9 @@ func loadOrUpdateExperienceCacheMode(dir string, m Manifest, persist bool) exper
 		dirty[k] = true
 	}
 
-	if len(dirty) > 0 {
-		loaded, loadErr := rowSessionsFromRecords(dir, m, dirty)
-		if loadErr != nil {
-			// Degrade cleanly if the record log is momentarily missing on empty/in-flight store.
-			return experienceSidecar{Version: experienceSidecarVersion, Sessions: nextSessions}
-		}
-		byKey := make(map[string]model.Session, len(loaded))
-		for _, s := range loaded {
-			byKey[s.Key()] = s
-		}
-		for k := range dirty {
-			meta := m.Sessions[k]
-			s, ok := byKey[k]
-			if !ok {
-				s = sessionFromMeta(meta)
-			}
-			nextSessions[k] = extractSessionExperience(meta, s)
-		}
+	if len(dirty) > 0 && !extractDirtyExperienceSessions(dir, m, dirty, nextSessions) {
+		// Degrade cleanly if the record log is momentarily missing on empty/in-flight store.
+		return experienceSidecar{Version: experienceSidecarVersion, Sessions: nextSessions}
 	}
 
 	out := experienceSidecar{
@@ -438,11 +570,11 @@ func loadOrUpdateExperienceCacheMode(dir string, m Manifest, persist bool) exper
 		Sessions:    nextSessions,
 	}
 	if statErr == nil && m.RecordsSize > 0 && recSize >= m.RecordsSize {
-		if f, err := os.Open(recordsPath); err == nil {
-			if fp, fpErr := recordLogFingerprint(f, m.RecordsSize); fpErr == nil {
+		if fpFile, fpOpenErr := os.Open(recordsPath); fpOpenErr == nil {
+			if fp, fpErr := recordLogFingerprint(fpFile, m.RecordsSize); fpErr == nil {
 				out.LogFP = fp
 			}
-			_ = f.Close()
+			_ = fpFile.Close()
 		}
 	}
 	// Best-effort atomic sidecar write when persist is enabled; read-only callers
