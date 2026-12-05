@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vshulcz/deja-vu/internal/atomicfile"
 	"github.com/vshulcz/deja-vu/internal/digest"
 	"github.com/vshulcz/deja-vu/internal/harnesscolor"
 	"github.com/vshulcz/deja-vu/internal/index"
@@ -347,7 +348,7 @@ func writeViewHTML(dir, out string) (string, int, error) {
 	// ingest; counting the rendered page reports both without claiming which,
 	// and counts what a reader will actually find in the file.
 	masked := strings.Count(b.String(), redact.Marker)
-	if err := os.WriteFile(abs, []byte(b.String()), 0o644); err != nil {
+	if err := atomicfile.Write(abs, []byte(b.String()), 0o600); err != nil {
 		// A path on a disk that is gone came back as the bare syscall, which
 		// says nothing about what to change (#1036).
 		return "", 0, fmt.Errorf("cannot write the view to %s — %s", abs, writeFailureReason(err))
@@ -395,14 +396,20 @@ func clipForPage(s string) string {
 	return utf8cut.Bytes(s, viewPreviewBytes) + "…"
 }
 
-func openInBrowser(path string) {
-	name, args := "xdg-open", []string{path}
-	switch runtime.GOOS {
+func browserOpenCommand(goos, path string) (string, []string) {
+	switch goos {
 	case "darwin":
-		name = "open"
+		return "open", []string{path}
 	case "windows":
-		name, args = "cmd", []string{"/c", "start", "", path}
+		// rundll32 passes the path directly to the URL handler without cmd.exe shell parsing.
+		return "rundll32", []string{"url.dll,FileProtocolHandler", path}
+	default:
+		return "xdg-open", []string{path}
 	}
+}
+
+func openInBrowser(path string) {
+	name, args := browserOpenCommand(runtime.GOOS, path)
 	cmd := proc.CommandContext(context.Background(), name, args...)
 	_ = cmd.Start()
 }

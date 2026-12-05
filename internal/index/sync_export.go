@@ -431,7 +431,7 @@ func writeSyncBatches(outDir string, bySource map[string][]SyncRecord) (int, err
 			continue
 		}
 		name := fmt.Sprintf("deja-sync-%s-%d.jsonl", shortHash(source), time.Now().UnixNano())
-		f, err := os.Create(filepath.Join(outDir, name))
+		f, err := os.OpenFile(filepath.Join(outDir, name), os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
 		if err != nil {
 			return total, err
 		}
