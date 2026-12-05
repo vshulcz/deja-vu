@@ -349,12 +349,19 @@ type cliStore struct{ bin string }
 
 var cliStores = map[string]cliStore{"opencode": {"opencode"}, "mimo": {"mimo"}}
 
+var cliStoreTimeout = 30 * time.Second
+
 func (c cliStore) run(args ...string) ([]byte, error) {
-	cmd := proc.CommandContext(context.Background(), c.bin, args...)
+	ctx, cancel := context.WithTimeout(context.Background(), cliStoreTimeout)
+	defer cancel()
+	cmd := proc.CommandContext(ctx, c.bin, args...)
 	var stderr strings.Builder
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
 	if err != nil {
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			return out, fmt.Errorf("%s %s: %w %s", c.bin, strings.Join(args, " "), ctx.Err(), strings.TrimSpace(stderr.String()))
+		}
 		return out, fmt.Errorf("%s %s: %w %s", c.bin, strings.Join(args, " "), err, strings.TrimSpace(stderr.String()))
 	}
 	return out, nil
@@ -487,7 +494,11 @@ func runDeleteIn(dir string, args []string, in io.Reader, w io.Writer) error {
 		fmt.Fprintln(w, "dry run: nothing removed; without --dry-run these go, and deja's copy with them")
 		return nil
 	}
+	live := liveSessionIDs(dir)
 	for _, t := range targets {
+		if live[t.s.ID] {
+			return fmt.Errorf("session %s is running right now; end it first", digest.Short(t.s.ID))
+		}
 		if err := refuseFresh(t.s, t.files); err != nil {
 			return err
 		}
@@ -511,6 +522,9 @@ func runDeleteIn(dir string, args []string, in io.Reader, w io.Writer) error {
 	erasedKeys := make([]string, 0, len(targets))
 	for _, t := range targets {
 		if _, err := eraseSession(dir, t.s, all); err != nil {
+			if len(erasedKeys) > 0 {
+				_ = forgetErasedMany(dir, erasedKeys, deferRebuild)
+			}
 			return err
 		}
 		erasedKeys = append(erasedKeys, t.s.Key())
