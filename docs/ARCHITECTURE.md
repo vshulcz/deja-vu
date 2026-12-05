@@ -285,6 +285,9 @@ One tool, `deja`, with a required `mode`:
 - `orient`: the project's recurring commands and the files its sessions open, for an agent that would otherwise find them by reading.
 - `remember`: stores one durable decision for later recall.
 - `handoff`: the packet `deja handoff` prints, for an agent that reaches deja only through MCP.
+- `wip`: the latest project session's resume packet (`deja wip`) over MCP.
+- `review`: past sessions and `repo:` decisions for working-tree or revision changes (`deja review`).
+- `origin`: provenance linking modified files or a git revision to the sessions that created them (`deja origin`).
 
 Six tools were six envelopes declaring the same arguments, and six descriptions
 each arguing they were the entry point — a question about a command went to

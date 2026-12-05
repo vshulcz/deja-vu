@@ -571,12 +571,15 @@ func indexQuietOutcome(fresh bool, sessions int) string {
 func cmdIndex(dir string, rest []string) error {
 	force := false
 	quiet := false
+	allowPartial := false
 	for _, a := range rest {
 		switch a {
 		case "--rebuild", "-rebuild":
 			force = true
 		case "--quiet", "-quiet":
 			quiet = true
+		case "--allow-partial", "-allow-partial":
+			allowPartial = true
 		default:
 			return unknownFlag("index", a, indexFlags)
 		}
@@ -656,6 +659,9 @@ func cmdIndex(dir string, rest []string) error {
 			fmt.Fprintln(os.Stderr, "deja: the exclude list changed since this index was built — `deja index --rebuild` applies it to sessions already indexed")
 		}
 		sayAliasesChanged(dir)
+		if allowPartial {
+			return nil
+		}
 		return partialIndex(unread, 0)
 	}
 	stopProgress()
@@ -780,6 +786,9 @@ func cmdIndex(dir string, rest []string) error {
 	// the same two numbers for the reader who watched it happen (#867).
 	if b := index.LastBuild; !b.Initial && b.Messages > 0 && logoWanted(os.Stdout) && os.Getenv("DEJA_WARMUP_SENTINEL") == "" {
 		fmt.Fprintf(said, "deja: indexed %d session%s, %d message%s%s\n", b.Sessions, pluralS(b.Sessions), b.Messages, pluralS(b.Messages), tookSuffix(b.Took))
+	}
+	if allowPartial {
+		return nil
 	}
 	return partialIndex(unread, index.SkippedThisRun()-skippedBefore)
 }

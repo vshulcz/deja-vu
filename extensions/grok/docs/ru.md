@@ -33,7 +33,7 @@ grok plugin install deja
 
 ## Что входит в пакет
 
-- **MCP-инструмент `deja`** (8 режимов: `recall`, `fix`, `blame`, `how`, `orient`, `context`, `remember`, `handoff`)
+- **MCP-инструмент `deja`** (11 режимов: `recall`, `fix`, `blame`, `how`, `orient`, `context`, `remember`, `handoff`, `wip`, `review`, `origin`)
 - **Навык `deja-history`** и команда **`/deja:recall <query>`**
 - **5 хуков (`hooks/recall.mjs`)**: `SessionStart`, `UserPromptSubmit`, `PreToolUse` (`updatedInput`), `PostToolUse` (для `Bash` на Grok 1.0.41), `PreCompact` и `SessionEnd`
 
@@ -65,4 +65,4 @@ grok plugin install deja
 
 MIT
 
-<!-- source-sha256: 758fbe9ea38c9634 -->
+<!-- source-sha256: ec8464740b4ebf24 -->

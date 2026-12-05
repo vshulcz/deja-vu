@@ -233,6 +233,9 @@ Referenz: [CLI-Befehle](https://vshulcz.github.io/deja-vu/guide/commands.html) �
 | `orient` | Leer oder Projektthema | `project?`, `limit?` | Häufige Projektbefehle und aktive Dateien. |
 | `remember` | Fakt oder Entscheidung | `project?`, `tags?` | Speichert lokal oder über `repo:` / `repo:rejected` / `repo:gotcha` in `.deja/memory.jsonl`. |
 | `handoff` | Session-ID oder Harness-Name | `harness?` | Strukturiertes Aufgabenpaket für den Agentwechsel. |
+| `wip` | _(leer)_ | `project?`, `harness?` | Aktuelles Resume-Paket zur laufenden Arbeit in diesem Projekt. |
+| `review` | Arbeitsbaum, Diff oder Revision | `harness?`, `project?`, `limit?` | Frühere Sessions und `repo:`-Notizen zu geänderten Dateien. |
+| `origin` | Arbeitsbaum, Commit oder Revision | `harness?`, `project?`, `limit?` | Sessions, die geänderte Dateien oder Commits zuerst eingeführt haben. |
 
 </details>
 
@@ -433,4 +436,4 @@ Fehler bitte in [GitHub Issues](https://github.com/vshulcz/deja-vu/issues) melde
 
 MIT © [Vladislav Shulcz](https://github.com/vshulcz)
 
-<!-- source-sha256: 3a6a861bac5b37ae -->
+<!-- source-sha256: 7f8106fcb64aec25 -->

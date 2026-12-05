@@ -233,6 +233,9 @@ $ deja "jwt refresh token"
 | `orient` | खाली या प्रोजेक्ट विषय | `project?`, `limit?` | अक्सर चलने वाले कमांड और सक्रिय फाइलें। |
 | `remember` | तथ्य या सुधार सीख | `project?`, `tags?` | लोकल सेव करता है या `repo:` / `repo:rejected` / `repo:gotcha` टैग से `.deja/memory.jsonl` में लिखता है। |
 | `handoff` | सेशन ID या क्लाइंट नाम | `harness?` | दूसरे एजेंट पर जारी रखने के लिए संरचित पैकेट। |
+| `wip` | _(खाली)_ | `project?`, `harness?` | इस प्रोजेक्ट के अधूरे काम को फिर से शुरू करने का नवीनतम पैकेट। |
+| `review` | वर्किंग ट्री, डिफ या रिविज़न | `harness?`, `project?`, `limit?` | बदली हुई फाइलों से जुड़े पिछले सेशन और `repo:` नोट्स। |
+| `origin` | वर्किंग ट्री, कमिट या रिविज़न | `harness?`, `project?`, `limit?` | वे पिछले एजेंट सेशन जिन्होंने ये फाइलें या कमिट जोड़े। |
 
 </details>
 
@@ -433,4 +436,4 @@ PR से पहले `make build test lint` चलाएं; देखें [
 
 MIT © [Vladislav Shulcz](https://github.com/vshulcz)
 
-<!-- source-sha256: 3a6a861bac5b37ae -->
+<!-- source-sha256: 7f8106fcb64aec25 -->

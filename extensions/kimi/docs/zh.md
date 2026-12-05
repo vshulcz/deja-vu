@@ -41,7 +41,7 @@ kimi  plugin  ~/.kimi-code/config.toml  (v0.21.2 installed, v0.22.0 ships with t
 ## 包含功能
 
 - **与 `deja install kimi-auto` 同款的钩子**。在会话首条提问时注入本项目的既定结论（`deja hook-context --once`）；每次提问按问题相关性按需检索（`deja hook-prompt`），Kimi 将结果追加到本轮请求中，无匹配则静默；在压缩之前读取即将折叠的轮次，使下一条提示仍保留中断前的工作上下文（`deja hook-precompact`）；在 `SessionEnd` 时移除当前会话的活跃标记（`deja hook-session-end`）。
-- **工具**。插件将 `deja mcp` 注册为 MCP 服务：提供统一工具 `deja`，支持 `recall`、`context`、`blame`、`fix`、`how`、`orient`、`remember`、`handoff` 模式。
+- **工具**。插件将 `deja mcp` 注册为 MCP 服务：提供统一工具 `deja`，支持 `recall`、`context`、`blame`、`fix`、`how`、`orient`、`remember`、`handoff`、`wip`、`review`、`origin` 模式。
 - **`/deja:recall <query>`**：用于手动直接查询历史。
 - **`deja-history` 技能**：在会话开始时加载，引导智能体在重复排查前先查阅历史记录。
 
@@ -77,4 +77,4 @@ MIT
 
 [deja-vu](https://github.com/vshulcz/deja-vu) 生态组件。MIT 协议。
 
-<!-- source-sha256: 559957760d79c36d -->
+<!-- source-sha256: fe4cc4812a4d7f56 -->

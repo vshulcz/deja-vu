@@ -58,7 +58,7 @@ kimi  plugin  ~/.kimi-code/config.toml  (v0.21.2 installed, v0.22.0 ships with t
   the agent was in the middle of (`deja hook-precompact`). At `SessionEnd`, the
   session's live stamp goes (`deja hook-session-end`).
 - **Tools.** The plugin declares `deja mcp` as an MCP server: one `deja` tool
-  with a mode of `recall`, `context`, `blame`, `fix`, `how`, `orient`, `remember` or `handoff`.
+  with a mode of `recall`, `context`, `blame`, `fix`, `how`, `orient`, `remember`, `handoff`, `wip`, `review` or `origin`.
 - **`/deja:recall <query>`** to search history directly.
 - **The `deja-history` skill**, loaded at session start, so the agent knows to
   look before re-debugging something.

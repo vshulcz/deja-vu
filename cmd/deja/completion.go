@@ -187,7 +187,7 @@ _deja_completion() {
             COMPREPLY=( $(compgen -W "--json" -- "$cur") )
             ;;
         index)
-            COMPREPLY=( $(compgen -W "--rebuild -rebuild --quiet -quiet" -- "$cur") )
+            COMPREPLY=( $(compgen -W "--rebuild -rebuild --quiet -quiet --allow-partial -allow-partial" -- "$cur") )
             ;;
         install)
             COMPREPLY=( $(compgen -W "$install_targets --no-guidance --no-index --no-mcp --force" -- "$cur") )
@@ -540,7 +540,7 @@ _deja() {
       _arguments '--json[print JSON]'
       ;;
     index)
-      _arguments '--rebuild[force a full rebuild]' '-rebuild[force a full rebuild]' '--quiet[say nothing when it worked]' '-quiet[say nothing when it worked]'
+      _arguments '--rebuild[force a full rebuild]' '-rebuild[force a full rebuild]' '--quiet[say nothing when it worked]' '-quiet[say nothing when it worked]' '--allow-partial[exit 0 after partial reads]' '-allow-partial[exit 0 after partial reads]'
       ;;
     install)
       _arguments '--no-guidance[skip guidance files]' '--no-index[skip indexing]' '--no-mcp[skip MCP server entry]' '--force[replace edited guidance files]' "1:target:($install_targets)"
@@ -779,6 +779,7 @@ complete -c deja -n '__fish_seen_subcommand_from help' -a '%COMMANDS%'
 complete -c deja -n '__fish_seen_subcommand_from help' -l all -d 'Show all commands and search flags'
 complete -c deja -n '__fish_seen_subcommand_from index' -l rebuild
 complete -c deja -n '__fish_seen_subcommand_from index' -l quiet -d 'Say nothing when it worked'
+complete -c deja -n '__fish_seen_subcommand_from index' -l allow-partial -d 'Exit 0 after partial reads'
 complete -c deja -n '__fish_seen_subcommand_from install uninstall' -a '%INSTALL_TARGETS% --all --auto'
 complete -c deja -n '__fish_seen_subcommand_from install uninstall' -l no-guidance
 complete -c deja -n '__fish_seen_subcommand_from install' -l no-index -d 'Skip indexing'
@@ -969,7 +970,7 @@ Register-ArgumentCompleter -Native -CommandName deja -ScriptBlock {
                 else { @('--host', '--op') }
             }
             'hook-session-end' { @('--json') }
-            'index' { @('--rebuild', '-rebuild', '--quiet', '-quiet') }
+            'index' { @('--rebuild', '-rebuild', '--quiet', '-quiet', '--allow-partial', '-allow-partial') }
             'install' { $installTargets + @('--no-guidance', '--no-index', '--no-mcp', '--force') }
             'uninstall' { $installTargets + @('--no-guidance') }
             'last' {
