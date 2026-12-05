@@ -3,6 +3,8 @@ package embed
 import (
 	"os"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -72,7 +74,7 @@ func TestReadMemoIsDroppedWhenIdle(t *testing.T) {
 
 // Vectors are used only by the model and passage prefix that made them.
 func TestMadeMatchesModelAndPassagePrefix(t *testing.T) {
-	saidModelMismatch = false
+	saidModelMismatch.Store(false)
 	e5 := &Client{Model: "e5", PassagePrefix: "passage: "}
 	if !e5.Made(Sidecar{Model: "e5|passage: "}) || !e5.Made(Sidecar{}) {
 		t.Fatal("the client's own vectors were refused")
@@ -184,5 +186,31 @@ func TestReadMemoNoticesAChangedSizeTimeOrPath(t *testing.T) {
 	put(elsewhere, nine, mod)
 	if d, err := Read(elsewhere); err != nil || d.Vectors[0].Values[0] != 9 {
 		t.Fatalf("a file at another path read as %+v, err %v; want its own vectors", d.Vectors, err)
+	}
+}
+
+func TestMadeNoteConcurrentOnce(t *testing.T) {
+	saidModelMismatch.Store(false)
+	t.Cleanup(func() { saidModelMismatch.Store(false) })
+
+	e5 := &Client{Model: "e5", PassagePrefix: "passage: "}
+	const workers = 16
+	var nonEmpty atomic.Int32
+	var wg sync.WaitGroup
+	start := make(chan struct{})
+	for range workers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			if note := e5.MadeNote(Sidecar{Model: "e5"}); note != "" {
+				nonEmpty.Add(1)
+			}
+		}()
+	}
+	close(start)
+	wg.Wait()
+	if got := nonEmpty.Load(); got != 1 {
+		t.Fatalf("MadeNote emitted %d notices concurrently, want 1", got)
 	}
 }
