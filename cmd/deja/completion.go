@@ -476,6 +476,7 @@ _deja() {
   install_targets=(%INSTALL_TARGETS% --all --auto)
 
   if (( CURRENT == 2 )); then
+    _arguments '--version[print the version]'
     _describe -t commands 'deja command' commands
     return
   fi
@@ -671,6 +672,7 @@ const fishCompletion = `function __deja_needs_command
 end
 
 complete -c deja -n '__deja_needs_command' -a '%COMMANDS%'
+complete -c deja -n '__deja_needs_command' -l version -d 'Print the version'
 complete -c deja -n '__deja_needs_command' -l json -d 'Print JSON'
 complete -c deja -n '__fish_seen_subcommand_from search' -l json -d 'Print JSON'
 complete -c deja -n '__deja_needs_command' -l re -d 'Interpret query as a regular expression'
