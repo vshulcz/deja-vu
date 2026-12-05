@@ -23,7 +23,7 @@ import (
 var mcpConn atomic.Value
 
 func newMCPConn() string {
-	var b [8]byte
+	var b [16]byte
 	if _, err := rand.Read(b[:]); err != nil {
 		// A connection with no id records as an injection with no receiver,
 		// which is where this started — no reason to fail a recall over it.

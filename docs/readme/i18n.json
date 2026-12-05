@@ -103,7 +103,7 @@
           "— (forward-only)",
           "Cloud API or Docker server"
         ],
-        "footnote": "Every driver, corpus, and `tools/list` token counter (`tiktoken o200k_base`) is in this repo — [day-zero benchmark](https://vshulcz.github.io/deja-vu/guide/day-zero.html) &middot; [full comparison](https://vshulcz.github.io/deja-vu/guide/compare.html) &middot; [LongMemEval &amp; LoCoMo runs](https://vshulcz.github.io/deja-vu/guide/benchmarks.html)."
+        "footnote": "97.2% R@5 is LongMemEval-S (all 500 questions); 36/100 hit@5 is the harder 100-query raw-transcript day-zero suite. Every driver, corpus, and `tools/list` token counter (`tiktoken o200k_base`) is in this repo — [day-zero benchmark](https://vshulcz.github.io/deja-vu/guide/day-zero.html) &middot; [full comparison](https://vshulcz.github.io/deja-vu/guide/compare.html) &middot; [LongMemEval &amp; LoCoMo runs](https://vshulcz.github.io/deja-vu/guide/benchmarks.html)."
       },
       "matrix": {
         "summary": "What each one supports",
@@ -185,7 +185,7 @@
           "—（仅向后记录）",
           "云端 API 或 Docker 服务"
         ],
-        "footnote": "每个驱动、测试语料及 `tools/list` token 统计（`tiktoken o200k_base`）均已随仓库提供 — [第零天基准评测](https://vshulcz.github.io/deja-vu/guide/day-zero.html) &middot; [完整对比](https://vshulcz.github.io/deja-vu/guide/compare.html) &middot; [LongMemEval 与 LoCoMo 运行记录](https://vshulcz.github.io/deja-vu/guide/benchmarks.html)。"
+        "footnote": "97.2% R@5 为 LongMemEval-S（全部 500 题）；36/100 hit@5 为更严格的 100 条原始记录第零天评测。每个驱动、测试语料及 `tools/list` token 统计（`tiktoken o200k_base`）均已随仓库提供 — [第零天基准评测](https://vshulcz.github.io/deja-vu/guide/day-zero.html) &middot; [完整对比](https://vshulcz.github.io/deja-vu/guide/compare.html) &middot; [LongMemEval 与 LoCoMo 运行记录](https://vshulcz.github.io/deja-vu/guide/benchmarks.html)。"
       },
       "matrix": {
         "summary": "各智能体支持矩阵",
@@ -841,7 +841,7 @@
           "— (только вперёд)",
           "Облачный API или Docker-сервер"
         ],
-        "footnote": "Все драйверы, корпуса и счётчик токенов `tools/list` (`tiktoken o200k_base`) лежат в этом репозитории — [day-zero бенчмарк](https://vshulcz.github.io/deja-vu/guide/day-zero.html) &middot; [полное сравнение](https://vshulcz.github.io/deja-vu/guide/compare.html) &middot; [прогоны LongMemEval и LoCoMo](https://vshulcz.github.io/deja-vu/guide/benchmarks.html)."
+        "footnote": "97.2% R@5 — LongMemEval-S (все 500 вопросов); 36/100 hit@5 — более жёсткий day-zero прогон по 100 сырым запросам без предподготовки. Все драйверы, корпуса и счётчик токенов `tools/list` (`tiktoken o200k_base`) лежат в этом репозитории — [day-zero бенчмарк](https://vshulcz.github.io/deja-vu/guide/day-zero.html) &middot; [полное сравнение](https://vshulcz.github.io/deja-vu/guide/compare.html) &middot; [прогоны LongMemEval и LoCoMo](https://vshulcz.github.io/deja-vu/guide/benchmarks.html)."
       },
       "matrix": {
         "summary": "Что поддерживает каждый агент",

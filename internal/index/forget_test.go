@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/vshulcz/deja-vu/internal/model"
 	"github.com/vshulcz/deja-vu/internal/query"
 	"github.com/vshulcz/deja-vu/internal/search"
 )
@@ -731,6 +732,18 @@ func TestForgetDeferRebuildHidesEverywhereAndRebuilds(t *testing.T) {
 	if exported != 1 {
 		t.Errorf("Export wrote %d records, want 1 (s2 only)", exported)
 	}
+	recs, rErr := ReadRecords(dir)
+	if rErr != nil {
+		t.Fatalf("ReadRecords: %v", rErr)
+	}
+	for _, rec := range recs {
+		if rec.Record.Key == "claude:s1" {
+			t.Errorf("ReadRecords leaked tombstoned s1 record: %+v", rec.Record)
+		}
+	}
+	if len(recs) != 1 || recs[0].Record.Key != "claude:s2" {
+		t.Errorf("ReadRecords = %+v, want only claude:s2", recs)
+	}
 
 	// Index must report stale while deferred tombstones remain in manifest.
 	if fresh, _, _ := CheckUpToDate(dir, ""); fresh {
@@ -802,4 +815,113 @@ func TestForgetMatchedBySelectorExcludesAttachedSubagents(t *testing.T) {
 	if len(got) != 1 || got[0] != "copilot:"+parentID {
 		t.Fatalf("MatchedBySelector[%q] = %v, want [copilot:%s]", parentID, got, parentID)
 	}
+}
+
+func TestForgetDeferRebuildAllSessionsHidesReadRecords(t *testing.T) {
+	tmp := t.TempDir()
+	setHome(t, filepath.Join(tmp, "home"))
+	t.Setenv("USERPROFILE", filepath.Join(tmp, "home"))
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(tmp, "config"))
+	claudeRoot := filepath.Join(tmp, "claude")
+	t.Setenv("DEJA_CLAUDE_ROOT", claudeRoot)
+	t.Setenv("DEJA_CODEX_ROOT", filepath.Join(tmp, "codex"))
+	t.Setenv("DEJA_OPENCODE_DB", filepath.Join(tmp, "opencode.db"))
+	proj := filepath.Join(claudeRoot, "-proj")
+	if err := os.MkdirAll(proj, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	recentTS := time.Now().UTC().Add(-1 * time.Hour).Format(time.RFC3339)
+	s1Lines := fmt.Sprintf(`{"type":"user","message":{"role":"user","content":"Only session s1 in store"},"timestamp":%q,"sessionId":"s1","cwd":"/proj"}`+"\n", recentTS)
+	if err := os.WriteFile(filepath.Join(proj, "s1.jsonl"), []byte(s1Lines), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	dir := filepath.Join(tmp, "index.db")
+	if err := Ensure(dir, "", false, nil); err != nil {
+		t.Fatalf("Ensure: %v", err)
+	}
+	res, err := Forget(dir, ForgetOptions{Sessions: []string{"s1"}, DeferRebuild: true})
+	if err != nil {
+		t.Fatalf("Forget(DeferRebuild): %v", err)
+	}
+	if !res.Deferred || res.Sessions != 1 {
+		t.Fatalf("Forget result = %+v, want Deferred=true Sessions=1", res)
+	}
+	recs, err := ReadRecords(dir)
+	if err != nil {
+		t.Fatalf("ReadRecords: %v", err)
+	}
+	if len(recs) != 0 {
+		t.Fatalf("ReadRecords = %+v, want 0 records when only session is tombstoned", recs)
+	}
+}
+
+func TestRebuildDropsImportedSessionWhoseOrigIDIsTombstoned(t *testing.T) {
+	peer := newTwoWayEnv(t)
+	t.Setenv("DEJA_MACHINE", "peerbox")
+	peer.put("proj", "s1", hPrompt("proj", "s1", 1, 0, "peer retry budget note")+hSay("proj", "s1", 1, 1, "peer retry answer"))
+	peerDir := filepath.Join(peer.tmp, "peer-index.db")
+	if err := Ensure(peerDir, "", false, nil); err != nil {
+		t.Fatalf("peer Ensure: %v", err)
+	}
+	batchDir := filepath.Join(peer.tmp, "batch")
+	exported, err := Export(peerDir, batchDir)
+	if err != nil || exported == 0 {
+		t.Fatalf("peer Export = (%d, %v), want >0", exported, err)
+	}
+
+	local := newTwoWayEnv(t)
+	t.Setenv("DEJA_MACHINE", "localbox")
+	local.put("proj", "s1", hPrompt("proj", "s1", 2, 0, "local retry budget note")+hSay("proj", "s1", 2, 1, "local retry answer"))
+	dir := filepath.Join(local.tmp, "local-index.db")
+	if err = Ensure(dir, "", false, nil); err != nil {
+		t.Fatalf("local Ensure: %v", err)
+	}
+	imported, err := Import(dir, batchDir)
+	if err != nil || imported == 0 {
+		t.Fatalf("local Import = (%d, %v), want >0", imported, err)
+	}
+
+	importedKey := model.SessionKey("claude", ImportedSessionID("claude", "s1"))
+	before, err := readManifest(dir)
+	if err != nil {
+		t.Fatalf("readManifest before Forget: %v", err)
+	}
+	if _, ok := before.Sessions[importedKey]; !ok {
+		t.Fatalf("manifest missing imported session %s before Forget: %v", importedKey, before.Sessions)
+	}
+
+	if _, err := Forget(dir, ForgetOptions{Session: "s1"}); err != nil {
+		t.Fatalf("Forget: %v", err)
+	}
+
+	checkClean := func(phase string) {
+		t.Helper()
+		m, err := readManifest(dir)
+		if err != nil {
+			t.Fatalf("%s: readManifest: %v", phase, err)
+		}
+		if _, ok := m.Sessions["claude:s1"]; ok {
+			t.Errorf("%s: manifest kept tombstoned claude:s1", phase)
+		}
+		if _, ok := m.Sessions[importedKey]; ok {
+			t.Errorf("%s: manifest kept imported copy %s whose OrigID is tombstoned", phase, importedKey)
+		}
+		recs, err := ReadRecords(dir)
+		if err != nil {
+			t.Fatalf("%s: ReadRecords: %v", phase, err)
+		}
+		for _, rec := range recs {
+			if rec.Record.Key == "claude:s1" || rec.Record.Key == importedKey {
+				t.Errorf("%s: ReadRecords kept tombstoned record %s", phase, rec.Record.Key)
+			}
+		}
+	}
+
+	checkClean("after Forget")
+	if err := Ensure(dir, "", true, nil); err != nil {
+		t.Fatalf("Ensure rebuild: %v", err)
+	}
+	checkClean("after rebuild")
 }

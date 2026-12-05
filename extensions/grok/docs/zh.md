@@ -37,7 +37,7 @@ deja install --auto
 
 ## 安装后包含的能力
 
-- **`deja` MCP 工具**（8 种模式：`recall`、`fix`、`blame`、`how`、`orient`、`context`、`remember`、`handoff`）
+- **`deja` MCP 工具**（11 种模式：`recall`、`fix`、`blame`、`how`、`orient`、`context`、`remember`、`handoff`、`wip`、`review`、`origin`）
 - **`deja-history` 技能（skill）**与斜杠命令 **`/deja:recall <query>`**
 - **5 个生命周期钩子（`hooks/recall.mjs`）**：`SessionStart`、`UserPromptSubmit`、`PreToolUse`（通过 `updatedInput` 补充上下文）、`PostToolUse`（在 Grok 1.0.41 上于 `Bash` 后返回排障记忆）、`PreCompact` 与 `SessionEnd`
 
@@ -69,4 +69,4 @@ deja install --auto
 
 MIT
 
-<!-- source-sha256: 758fbe9ea38c9634 -->
+<!-- source-sha256: ec8464740b4ebf24 -->

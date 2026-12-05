@@ -233,6 +233,9 @@ $ deja "jwt refresh token"
 | `orient` | 留空或專案主題 | `project?`、`limit?` | 專案高頻指令與近期編輯檔案。 |
 | `remember` | 事實或決策 | `project?`、`tags?` | 寫入本機筆記，或透過 `repo:` / `repo:rejected` / `repo:gotcha` 寫入 `.deja/memory.jsonl`。 |
 | `handoff` | 工作階段 id 或目標代理名 | `harness?` | 用於切換代理繼續工作的結構化交接包。 |
+| `wip` | _(留空)_ | `project?`, `harness?` | 此專案最新未完成工作的接續摘要包。 |
+| `review` | 工作區、diff 或 Git 修訂版 | `harness?`, `project?`, `limit?` | 變更檔案對應的過往工作階段與 `repo:` 決策紀錄。 |
+| `origin` | 工作區、commit 或 Git 修訂版 | `harness?`, `project?`, `limit?` | 最早建立或引入相關檔案與提交的過往工作階段。 |
 
 </details>
 
@@ -433,4 +436,4 @@ rm -rf ~/.cache/deja ~/.local/share/deja ~/.config/deja
 
 MIT © [Vladislav Shulcz](https://github.com/vshulcz)
 
-<!-- source-sha256: 3a6a861bac5b37ae -->
+<!-- source-sha256: 7f8106fcb64aec25 -->

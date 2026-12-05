@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -44,14 +45,13 @@ func (c *Client) Made(s Sidecar) bool {
 
 // MadeNote names the mismatch Made found, once per process.
 func (c *Client) MadeNote(s Sidecar) string {
-	if saidModelMismatch {
+	if !saidModelMismatch.CompareAndSwap(false, true) {
 		return ""
 	}
-	saidModelMismatch = true
 	return fmt.Sprintf("deja: the vector sidecar was made with %q, the embedder is set to %q — semantic search is off until `deja embed` runs with the same model and DEJA_EMBED_PASSAGE_PREFIX\n", s.Model, c.storedModel())
 }
 
-var saidModelMismatch bool
+var saidModelMismatch atomic.Bool
 
 // storedModel is the name a sidecar is filed under: the model, plus the
 // passage prefix when there is one. Vectors made with another prefix are not

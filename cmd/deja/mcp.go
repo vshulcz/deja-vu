@@ -484,12 +484,10 @@ func harnessFilterDescription() string {
 // deja tool definition.
 func dejaToolDescription() string {
 	var b strings.Builder
-	b.WriteString("This user's own past sessions across every AI coding tool on this machine. " +
-		"Do NOT call for general programming questions, standard libraries, specs, or public docs unrelated to this repo, machine, or history. " +
-		"Pick the mode for the action: call BEFORE your first edit in a task (blame on files to edit, how for build/test flags, or recall); " +
-		"BEFORE any plan, design, review, audit, or recommending a tool or approach (inline recalled constraints and blame checks into plans and subagent prompts); " +
-		"BEFORE saying something is absent here; AFTER an unfamiliar failure (fix); and BEFORE calling work done (recall). " +
-		"Mid-task when a concrete file, error, flag, service, or prior claim surfaces, batch recall with reads before concluding.\n" +
+	b.WriteString("This user's past sessions across AI coding tools here. " +
+		"Skip for general docs/stdlib unrelated to this repo or history. " +
+		"Call BEFORE your first edit in a task (blame/how/recall), BEFORE any plan/review or recommending an approach (inline constraints), BEFORE claiming absence, AFTER failures (fix), and BEFORE calling work done (recall). " +
+		"Mid-task on concrete names/errors, batch recall with reads.\n" +
 		"Modes:\n")
 	for _, spec := range mcpModeSpecs {
 		b.WriteString("- ")
@@ -522,7 +520,7 @@ func dejaTool() map[string]any {
 			"type": "object",
 			"properties": map[string]any{
 				"mode":    map[string]any{"type": "string", "enum": declaredModeNames()},
-				"q":       map[string]any{"type": "string", "description": "What to ask about: 1-3 terms (recall), session id or query (context), path (blame), failing output (fix), fact (remember)."},
+				"q":       map[string]any{"type": "string", "description": "Subject: terms (recall), id (context), path (blame), error (fix), fact (remember), rev/range (review, origin)."},
 				"harness": map[string]any{"type": "string", "description": harnessFilterDescription()},
 				"project": map[string]any{"type": "string", "description": "Optional project filter; for remember, where it is filed."},
 				"limit":   map[string]any{"type": "number", "description": "Max sessions per ~4 KB page."},
@@ -572,6 +570,7 @@ var qAliases = map[string][]string{
 	"what":    {"q", "command", "cmd", "query"},
 	"text":    {"q", "fact", "note", "content", "query"},
 	"session": {"q", "session_id", "id", "query"},
+	"rev":     {"q", "range", "commit", "ref", "query"},
 }
 
 func nonEmptyJSONValue(raw json.RawMessage) bool {
@@ -900,6 +899,12 @@ func callMCPToolRaw(dir, name string, raw json.RawMessage, served *int) (string,
 		return recordedMCPAnswer(dir, usage.KindOrient, func() (string, int, error) { return mcpOrient(dir, name, raw) })
 	case "handoff":
 		return recordedMCPAnswer(dir, usage.KindHandoff, func() (string, int, error) { return mcpHandoff(dir, name, raw) })
+	case "wip":
+		return recordedMCPAnswer(dir, usage.KindWip, func() (string, int, error) { return mcpWip(dir, name, raw) })
+	case "review":
+		return recordedMCPAnswer(dir, usage.KindReview, func() (string, int, error) { return mcpReview(dir, name, raw) })
+	case "origin":
+		return recordedMCPAnswer(dir, usage.KindOrigin, func() (string, int, error) { return mcpOrigin(dir, name, raw) })
 	case "remember":
 		var a mcpRememberArgs
 		if err := decodeToolArgs(name, raw, &a); err != nil {

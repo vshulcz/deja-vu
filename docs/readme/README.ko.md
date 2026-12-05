@@ -233,6 +233,9 @@ $ deja "jwt refresh token"
 | `orient` | 빈 값 또는 프로젝트 주제 | `project?`, `limit?` | 프로젝트 주요 명령 및 활성 파일. |
 | `remember` | 사실 또는 결정 사항 | `project?`, `tags?` | 로컬 노트 저장 또는 `repo:` / `repo:rejected` / `repo:gotcha`로 `.deja/memory.jsonl` 기록. |
 | `handoff` | 세션 id 또는 대상 에이전트명 | `harness?` | 다른 에이전트에서 이어서 작업하기 위한 구조화된 인계 패킷. |
+| `wip` | _(비어 있음)_ | `project?`, `harness?` | 이 프로젝트의 최근 진행 중 작업 재개 패킷. |
+| `review` | 워킹 트리, diff 또는 리비전 | `harness?`, `project?`, `limit?` | 변경된 파일과 관련된 과거 세션 및 `repo:` 결정 사항. |
+| `origin` | 워킹 트리, 커밋 또는 리비전 | `harness?`, `project?`, `limit?` | 범위 내 파일이나 커밋을 처음 도입한 과거 세션. |
 
 </details>
 
@@ -433,4 +436,4 @@ PR을 열기 전에 `make build test lint`를 실행하세요. 자세한 내용�
 
 MIT © [Vladislav Shulcz](https://github.com/vshulcz)
 
-<!-- source-sha256: 3a6a861bac5b37ae -->
+<!-- source-sha256: 7f8106fcb64aec25 -->

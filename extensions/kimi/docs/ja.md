@@ -41,7 +41,7 @@ kimi  plugin  ~/.kimi-code/config.toml  (v0.21.2 installed, v0.22.0 ships with t
 ## 提供される機能
 
 - **`deja install kimi-auto` が設定するフック一式**：セッション初回プロンプトでこのプロジェクトの決定事項を渡し（`deja hook-context --once`）、各プロンプトで入力に合う過去履歴を検索して付加します（`deja hook-prompt`、該当なしなら何も出ません）。コンパクション前には要約対象となるターンを読み取り、次のプロンプトへ作業中の状態を引き継ぎ（`deja hook-precompact`）、`SessionEnd` でライブスタンプを消去します（`deja hook-session-end`）。
-- **ツール**：`deja mcp` を MCP サーバとして宣言し、`recall`、`context`、`blame`、`fix`、`how`、`orient`、`remember`、`handoff` の各モードを持つ 1 つの `deja` ツールを提供します。
+- **ツール**：`deja mcp` を MCP サーバとして宣言し、`recall`、`context`、`blame`、`fix`、`how`、`orient`、`remember`、`handoff`、`wip`、`review`、`origin` の各モードを持つ 1 つの `deja` ツールを提供します。
 - **`/deja:recall <query>`**：ユーザー自身が履歴を直接検索したいときのスラッシュコマンドです。
 - **`deja-history` スキル**：セッション開始時に読み込まれ、エージェントが再デバッグの前に履歴を確認するようにします。
 
@@ -77,4 +77,4 @@ MIT
 
 [deja-vu](https://github.com/vshulcz/deja-vu) の一部です。MIT。
 
-<!-- source-sha256: 559957760d79c36d -->
+<!-- source-sha256: fe4cc4812a4d7f56 -->

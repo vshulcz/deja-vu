@@ -10,6 +10,7 @@ package peers
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -182,6 +183,21 @@ func mergePeers(a, b Peer) Peer {
 	return out
 }
 
+// ValidHost reports whether host is safe to store and pass to ssh/scp as a
+// positional host operand (non-empty, not flag-shaped, and free of whitespace
+// or control characters).
+func ValidHost(host string) bool {
+	if host == "" || strings.HasPrefix(host, "-") {
+		return false
+	}
+	for _, r := range host {
+		if r <= 0x20 || r == 0x7f {
+			return false
+		}
+	}
+	return true
+}
+
 // Record notes an exchange with a host: which way it went, and whether it
 // worked. A host is added the first time it is named, so `deja sync ssh devbox`
 // once is all it takes for `deja sync` to know about devbox afterwards.
@@ -189,6 +205,9 @@ func Record(host string, pulled bool, when time.Time, err error) error {
 	host = strings.TrimSpace(host)
 	if host == "" {
 		return nil
+	}
+	if !ValidHost(host) {
+		return fmt.Errorf("invalid peer host %q", host)
 	}
 	// Locked around the read, the edit and the write: without it two syncs
 	// finishing at once each wrote back the list they had read, and the second

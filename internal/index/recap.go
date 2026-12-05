@@ -90,6 +90,11 @@ type Recap struct {
 // ScanRecap reads the sessions touched inside the window and returns what they
 // concluded, trimmed, deduplicated and masked for outbound use.
 func ScanRecap(dir string, since time.Duration, perSession int) (Recap, error) {
+	return ScanRecapAllowed(dir, since, perSession, nil)
+}
+
+// ScanRecapAllowed is ScanRecap filtered by an optional caller policy predicate.
+func ScanRecapAllowed(dir string, since time.Duration, perSession int, allow func(SessionMeta) bool) (Recap, error) {
 	if dir == "" {
 		dir = DefaultDir()
 	}
@@ -115,7 +120,7 @@ func ScanRecap(dir string, since time.Duration, perSession int) (Recap, error) {
 		if meta.IsSpawned() || sources.IsSubagentPath(meta.Path) {
 			continue
 		}
-		if pol.Ignored(meta.Path, meta.Project) {
+		if pol.Ignored(meta.Path, meta.Project) || !pol.Allows(policy.ActivationSearch, meta.Project) || (allow != nil && !allow(meta)) {
 			out.Withheld++
 			continue
 		}

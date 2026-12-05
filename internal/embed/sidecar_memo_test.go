@@ -74,7 +74,7 @@ func TestReadMemoIsDroppedWhenIdle(t *testing.T) {
 
 // Vectors are used only by the model and passage prefix that made them.
 func TestMadeMatchesModelAndPassagePrefix(t *testing.T) {
-	saidModelMismatch = false
+	saidModelMismatch.Store(false)
 	e5 := &Client{Model: "e5", PassagePrefix: "passage: "}
 	if !e5.Made(Sidecar{Model: "e5|passage: "}) || !e5.Made(Sidecar{}) {
 		t.Fatal("the client's own vectors were refused")
@@ -272,5 +272,29 @@ func TestReadCoalescesConcurrentMisses(t *testing.T) {
 	}
 	if got := calls.Load(); got != 1 {
 		t.Fatalf("readFileHook called %d times for concurrent identical Read misses, want 1", got)
+	}
+}
+
+func TestMadeNoteConcurrentOnce(t *testing.T) {
+	saidModelMismatch.Store(false)
+	t.Cleanup(func() { saidModelMismatch.Store(false) })
+
+	e5 := &Client{Model: "e5", PassagePrefix: "passage: "}
+	const workers = 16
+	var nonEmpty atomic.Int32
+	var wg sync.WaitGroup
+	start := make(chan struct{})
+	for range workers {
+		wg.Go(func() {
+			<-start
+			if note := e5.MadeNote(Sidecar{Model: "e5"}); note != "" {
+				nonEmpty.Add(1)
+			}
+		})
+	}
+	close(start)
+	wg.Wait()
+	if got := nonEmpty.Load(); got != 1 {
+		t.Fatalf("MadeNote emitted %d notices concurrently, want 1", got)
 	}
 }

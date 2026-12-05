@@ -137,26 +137,68 @@ type wipJSON struct {
 	Lines         []string `json:"lines,omitempty"`
 }
 
-// resumeSession is the session to pick up: the newest one in this project that
+type wipResult struct {
+	Session model.Session
+	Resume  digest.Resume
+	Found   bool
+	Hidden  int
+	Ignored int
+}
+
+// wipSession is the session to pick up: the newest one in this project that
 // the trust policy allows, read in full because the handover is about its last
 // few turns. The project rather than the machine — somebody else's work is not
 // a handover.
 func wipSession(dir string) (model.Session, digest.Resume, bool, error) {
+	res, err := wipSessionFor(dir, "", "", policy.ActivationSearch)
+	return res.Session, res.Resume, res.Found, err
+}
+
+func wipSessionFor(dir, project, harness, activation string) (wipResult, error) {
 	// The same lookup the session-start hook uses: the project by every name it
 	// answers to, plus the working directory itself, because a session started
 	// in a subdirectory keeps that directory's name and no list of names reaches
 	// down to it (#2040). Asking by name alone missed this very session, whose
 	// stored project is the tail of a worktree path.
 	cwd := hookCWD("")
-	ss, err := index.RecentProjectsUnder(dir, digest.ProjectNameCandidates(cwd), cwd, wipScan)
+	var (
+		ss  []model.Session
+		err error
+	)
+	if strings.TrimSpace(project) != "" {
+		resolved, rerr := resolveQueryScope(QueryScopeInput{
+			CWD:        cwd,
+			Project:    project,
+			Harness:    harness,
+			Activation: activation,
+		})
+		if rerr != nil {
+			return wipResult{}, rerr
+		}
+		ss, err = index.RecentProjectsUnder(dir, resolved.Projects, "", wipScan)
+	} else {
+		ss, err = index.RecentProjectsUnder(dir, digest.ProjectNameCandidates(cwd), cwd, wipScan)
+	}
 	if err != nil {
-		return model.Session{}, digest.Resume{}, false, err
+		return wipResult{}, err
 	}
 	pol := policy.Load()
+	var res wipResult
 	var fallback model.Session
 	var fallbackResume digest.Resume
 	for _, s := range ss {
-		if !isHandoverSession(s) || len(s.Messages) == 0 || !pol.Allows(policy.ActivationSearch, s.Project) {
+		if !isHandoverSession(s) || len(s.Messages) == 0 {
+			continue
+		}
+		if harness != "" && !strings.EqualFold(s.Harness, harness) {
+			continue
+		}
+		if pol.Ignored(s.Path, s.Project) {
+			res.Ignored++
+			continue
+		}
+		if !pol.Allows(activation, s.Project) || !pol.AllowsClientProject(activeClientForPolicy(), s.Project) {
+			res.Hidden++
 			continue
 		}
 		r := digest.ResumeFrom(s, index.LooksLikeError)
@@ -166,16 +208,22 @@ func wipSession(dir string) (model.Session, digest.Resume, bool, error) {
 		// non-empty is kept as the answer of last resort, because "what were we
 		// doing" deserves something over nothing.
 		if wipFacts(r) >= 2 {
-			return s, r, true, nil
+			res.Session = s
+			res.Resume = r
+			res.Found = true
+			return res, nil
 		}
 		if fallback.ID == "" && !r.Empty() {
 			fallback, fallbackResume = s, r
 		}
 	}
 	if fallback.ID != "" {
-		return fallback, fallbackResume, true, nil
+		res.Session = fallback
+		res.Resume = fallbackResume
+		res.Found = true
+		return res, nil
 	}
-	return model.Session{}, digest.Resume{}, false, nil
+	return res, nil
 }
 
 // isHandoverSession reports whether s is a root human/agent session eligible to

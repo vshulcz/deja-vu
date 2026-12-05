@@ -2669,6 +2669,93 @@ func TestEmbedRefusesWhenItCannotTellWhatIsLocal(t *testing.T) {
 	}
 }
 
+func TestEmbedKeepFailsClosedOnMissingAndTombstonedSessions(t *testing.T) {
+	hermeticEnv(t)
+	unsetTestEnv(t, "DEJA_EMBED", "DEJA_EMBED_OFF", "DEJA_EMBED_URL", "DEJA_EMBED_ASYNC_BATCH")
+
+	root := filepath.Join(t.TempDir(), "claude", "-proj")
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("DEJA_CLAUDE_ROOT", filepath.Dir(root))
+
+	writeSess := func(id, content string) {
+		t.Helper()
+		line := fmt.Sprintf(`{"type":"user","sessionId":%q,"cwd":"/work/app","timestamp":"2026-03-01T10:00:00Z","message":{"role":"user","content":%q}}`+"\n", id, content)
+		if err := os.WriteFile(filepath.Join(root, id+".jsonl"), []byte(line), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeSess("keep-s", "active keep needle")
+	writeSess("gone-s", "secret gone needle")
+
+	dir := index.DefaultDir()
+	if err := index.Ensure(dir, "", false, io.Discard); err != nil {
+		t.Fatalf("index.Ensure: %v", err)
+	}
+
+	// Missing manifest key must fail closed rather than escaping to the embedder.
+	keep, held, err := embedPolicyKeep(dir)
+	if err != nil {
+		t.Fatalf("embedPolicyKeep: %v", err)
+	}
+	if keep(index.Record{Key: "claude:unknown-session"}) {
+		t.Fatal("embedPolicyKeep allowed a record whose session is absent from manifest")
+	}
+	if held() != 1 {
+		t.Fatalf("held() = %d, want 1", held())
+	}
+
+	// Forgetting a session with --defer-rebuild must never send its records to the embed API.
+	if _, err := index.Forget(dir, index.ForgetOptions{Session: "gone-s", DeferRebuild: true}); err != nil {
+		t.Fatalf("index.Forget: %v", err)
+	}
+	var seen []string
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Input []string `json:"input"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		seen = append(seen, body.Input...)
+		out := make([][]float32, len(body.Input))
+		for i := range out {
+			out[i] = []float32{1, 0}
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"embeddings": out})
+	}))
+	defer ts.Close()
+	t.Setenv("DEJA_EMBED_URL", ts.URL)
+
+	// Direct IndexContext while the deferred tombstone is still on disk must
+	// exclude the tombstoned session's records.
+	if _, err := embed.IndexContext(t.Context(), dir, &embed.Client{URL: ts.URL, Model: "direct-check"}, keep); err != nil {
+		t.Fatalf("embed.IndexContext: %v", err)
+	}
+	directJoined := strings.Join(seen, "\n")
+	if strings.Contains(directJoined, "secret gone needle") {
+		t.Fatalf("deferred tombstoned session leaked via IndexContext: %q", directJoined)
+	}
+	if !strings.Contains(directJoined, "active keep needle") {
+		t.Fatalf("active session missing in IndexContext; seen=%q", directJoined)
+	}
+
+	seen = nil
+	var errBuf strings.Builder
+	if err := runEmbedContext(t.Context(), dir, nil, &errBuf); err != nil {
+		t.Fatalf("runEmbedContext: %v", err)
+	}
+	joined := strings.Join(seen, "\n")
+	if strings.Contains(joined, "secret gone needle") {
+		t.Fatalf("forgotten session leaked to embed server: %q", joined)
+	}
+	if !strings.Contains(joined, "active keep needle") {
+		t.Fatalf("active session was not embedded; seen=%q", joined)
+	}
+}
+
 var jsonMarshaler = reflect.TypeFor[json.Marshaler]()
 
 func writesItsOwnJSON(t reflect.Type) bool {

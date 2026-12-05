@@ -591,7 +591,7 @@ func TestMCPConcurrentMultiClientACLIsolation(t *testing.T) {
 	// Verify bounded session store eviction above maxMCPHTTPSessions.
 	store := newMCPHTTPSessionStore()
 	for i := range maxMCPHTTPSessions + 8 {
-		_ = store.getOrCreate(fmt.Sprintf("s-%d", i))
+		store.set(newMCPClientSession(fmt.Sprintf("s-%d", i)))
 	}
 	store.mu.Lock()
 	storeCount := len(store.sessions)
@@ -691,9 +691,24 @@ func TestMCPConcurrentMultiClientACLIsolation(t *testing.T) {
 
 		go func(id int) {
 			defer wg.Done()
+			initHdrs := map[string]string{
+				"Authorization":       "Bearer http-bearer",
+				"X-Deja-Client":       "client-denied",
+				"X-Deja-Client-Token": "token-denied",
+			}
+			initRec, pInit := serveHTTPHandlerPOST(t, handler, `{"jsonrpc":"2.0","id":0,"method":"initialize","params":{}}`, initHdrs)
+			if initRec.Code != http.StatusOK || mcpToolIsError(pInit) {
+				failf("denied HTTP worker %d init failed: (%d, %v)", id, initRec.Code, pInit)
+				return
+			}
+			sid := initRec.Header().Get("Mcp-Session-Id")
+			if sid == "" {
+				failf("denied HTTP worker %d missing Mcp-Session-Id", id)
+				return
+			}
 			hdrs := map[string]string{
 				"Authorization":       "Bearer http-bearer",
-				"Mcp-Session-Id":      fmt.Sprintf("denied-%d", id),
+				"Mcp-Session-Id":      sid,
 				"X-Deja-Client":       "client-denied",
 				"X-Deja-Client-Token": "token-denied",
 			}

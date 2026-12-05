@@ -13,6 +13,7 @@ import (
 
 	"github.com/vshulcz/deja-vu/internal/index"
 	"github.com/vshulcz/deja-vu/internal/jsonout"
+	"github.com/vshulcz/deja-vu/internal/policy"
 	"github.com/vshulcz/deja-vu/internal/search"
 	"github.com/vshulcz/deja-vu/internal/termwidth"
 )
@@ -81,7 +82,10 @@ func runTests(dir string, args []string, stdout io.Writer) error {
 	if err := index.Ensure(dir, "", false, os.Stderr); err != nil {
 		return ensureError(dir, err)
 	}
-	h, err := index.ScanTestHistory(dir)
+	pol := policy.Load()
+	h, err := index.ScanTestHistoryAllowed(dir, func(meta index.SessionMeta) bool {
+		return metaVisible(pol, policy.ActivationSearch, meta)
+	})
 	if err != nil {
 		return err
 	}
