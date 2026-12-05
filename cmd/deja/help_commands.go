@@ -340,10 +340,10 @@ var helpEntries = []helpEntry{
 		examples: []string{"deja help", "deja help --all", "deja help blame", "deja blame --help"}},
 
 	{name: "mcp", group: groupAgents,
-		usage:    []string{"deja mcp [--context-search] [--http <addr> | --unix-socket <path>]"},
+		usage:    []string{"deja mcp [--context-search] [--http <addr> | --unix-socket <path>]", "deja mcp --connect <path>"},
 		desc:     "the MCP server, on stdio, HTTP, or Unix socket",
-		more:     "deja install wires it into each agent on stdio; --http <addr> serves Streamable HTTP on <addr> (non-loopback addresses require DEJA_MCP_TOKEN); --unix-socket <path> serves raw JSON-RPC, Content-Length framing, and Streamable HTTP over a 0600 Unix domain socket. --context-search serves only context_search, Qwen Code's External Context MCP Profile v1. A tool call still running after 20 s is answered with a note; DEJA_MCP_DEADLINE sets that in seconds, 0 turns it off.",
-		examples: []string{"deja mcp < requests.jsonl", "deja mcp --http 127.0.0.1:8788", "deja mcp --unix-socket ~/.deja/mcp.sock"}},
+		more:     "deja install wires it into each agent on stdio; --http <addr> serves Streamable HTTP on <addr> (non-loopback addresses require DEJA_MCP_TOKEN); --unix-socket <path> serves raw JSON-RPC, Content-Length framing, and Streamable HTTP over a 0600 Unix domain socket. --connect <path> forwards stdio to an existing Unix socket service without loading another index, and preserves the client's working directory. Start the service first; reconnect clients after a service restart. Set DEJA_MCP_TOKEN on both sides if the listener requires it. --context-search serves only context_search, Qwen Code's External Context MCP Profile v1. A tool call still running after 20 s is answered with a note; DEJA_MCP_DEADLINE sets that in seconds, 0 turns it off.",
+		examples: []string{"deja mcp < requests.jsonl", "deja mcp --http 127.0.0.1:8788", "deja mcp --unix-socket ~/.deja/mcp.sock", "deja mcp --connect ~/.deja/mcp.sock"}},
 	{name: "statusline", group: groupAgents,
 		usage:    []string{"deja statusline"},
 		desc:     "one line for an agent's status bar",

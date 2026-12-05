@@ -20,13 +20,14 @@ var (
 	mcpGoroutineSessions sync.Map // uint64 gid -> *mcpClientSession
 )
 
-// mcpClientSession isolates per-connection identity, client policy credentials,
-// and transport authentication state across concurrent MCP sessions.
+// mcpClientSession isolates per-connection identity, workspace, client policy
+// credentials and transport authentication across concurrent MCP sessions.
 type mcpClientSession struct {
 	mu          sync.RWMutex
 	connID      string
 	client      string
 	clientToken string
+	cwd         string
 	authed      bool
 }
 

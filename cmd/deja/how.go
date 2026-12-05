@@ -375,7 +375,7 @@ func howScope(cwd, project string, allProjects bool) []string {
 // howCwd is the directory the answer is about. A caller with none — a daemon, a
 // process whose directory has been removed — asks the machine.
 func howCwd() string {
-	cwd, err := os.Getwd()
+	cwd, err := mcpWorkingDir()
 	if err != nil {
 		return ""
 	}
