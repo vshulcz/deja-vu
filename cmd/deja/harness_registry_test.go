@@ -1,12 +1,14 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
 	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/vshulcz/deja-vu/internal/harness"
@@ -261,4 +263,195 @@ func TestCustomBridgeAndRegistryEdgeCases(t *testing.T) {
 	mustPanic("doctorMCPRows(unknown)", func() { _ = doctorMCPRows("no-such-harness") })
 	mustPanic("doctorMCPRows(aider)", func() { _ = doctorMCPRows("aider") })
 	mustPanic("doctorMCPRowForSpec(nil)", func() { _ = doctorMCPRowForSpec(harness.Descriptor{Name: "x"}, nil) })
+}
+
+func TestAllRegisteredMCPSpecsRoundTripAndDeclarativeCoverage(t *testing.T) {
+	hermeticEnv(t)
+
+	prevReasonixCLI := reasonixCLI
+	reasonixCLI = func() string { return "" }
+	t.Cleanup(func() { reasonixCLI = prevReasonixCLI })
+
+	descs := harnessRegistry().Descriptors()
+	var customNames []string
+	var mcpDescs []harness.Descriptor
+	for _, d := range descs {
+		specs := d.AllMCPSpecs("/bin/deja")
+		if len(specs) == 0 {
+			continue
+		}
+		mcpDescs = append(mcpDescs, d)
+		for _, spec := range specs {
+			if _, isCustom := spec.(*harness.CustomSpec); isCustom {
+				customNames = append(customNames, d.Name)
+				break
+			}
+		}
+	}
+	slices.Sort(customNames)
+	if len(customNames) > 4 {
+		t.Fatalf("CustomSpec count = %d (%v), want <= 4", len(customNames), customNames)
+	}
+	wantCustom := []string{"continue", "deepseek", "reasonix", "zcode"}
+	if !slices.Equal(customNames, wantCustom) {
+		t.Fatalf("CustomSpec harnesses = %v, want %v", customNames, wantCustom)
+	}
+
+	findDoctorRow := func(name, targetPath string) (doctorMCPConfig, bool) {
+		for _, r := range doctorMCPRows(name) {
+			if r.path == targetPath {
+				return r, true
+			}
+		}
+		return doctorMCPConfig{}, false
+	}
+
+	for _, d := range mcpDescs {
+		t.Run("roundtrip/"+d.Name, func(t *testing.T) {
+			if _, err := wireRegisteredMCP(d.Name, "/bin/deja", true); err != nil {
+				t.Fatalf("initial unwire(%s): %v", d.Name, err)
+			}
+			res1, err := wireRegisteredMCP(d.Name, "/bin/deja", false)
+			if err != nil {
+				t.Fatalf("wire(%s): %v", d.Name, err)
+			}
+			if res1.Action == "unchanged" {
+				t.Errorf("first wire(%s) Action = unchanged, want write/create/update", d.Name)
+			}
+
+			specs := d.AllMCPSpecs("/bin/deja")
+			for _, spec := range specs {
+				pr, err := spec.Probe()
+				if err != nil || !pr.Wired {
+					t.Fatalf("%s Probe after wire = (%+v, %v), want Wired=true", d.Name, pr, err)
+				}
+				row, ok := findDoctorRow(d.Name, spec.TargetPath())
+				if !ok || !row.wired(spec.TargetPath()) {
+					t.Fatalf("%s doctor row missing or unwired at %s (found=%v)", d.Name, spec.TargetPath(), ok)
+				}
+			}
+
+			res2, err := wireRegisteredMCP(d.Name, "/bin/deja", false)
+			if err != nil {
+				t.Fatalf("second wire(%s): %v", d.Name, err)
+			}
+			if _, isJSON := specs[0].(*harness.JSONMCPSpec); isJSON && res2.Action != "unchanged" {
+				t.Errorf("second wire(%s) JSONMCPSpec Action = %q, want unchanged", d.Name, res2.Action)
+			}
+
+			if _, err := wireRegisteredMCP(d.Name, "/bin/deja", true); err != nil {
+				t.Fatalf("unwire(%s): %v", d.Name, err)
+			}
+			for _, spec := range d.AllMCPSpecs("") {
+				pr, err := spec.Probe()
+				if err != nil || pr.Wired {
+					t.Fatalf("%s Probe after unwire = (%+v, %v), want Wired=false", d.Name, pr, err)
+				}
+				row, ok := findDoctorRow(d.Name, spec.TargetPath())
+				if !ok || row.wired(spec.TargetPath()) {
+					t.Fatalf("%s doctor row missing or still wired at %s after unwire (found=%v)", d.Name, spec.TargetPath(), ok)
+				}
+			}
+		})
+	}
+
+	t.Run("multi-host/roo-kilocode-vscode", func(t *testing.T) {
+		hermeticEnv(t)
+		rootDir := t.TempDir()
+
+		// Roo with 2 hosts.
+		roo1 := filepath.Join(rootDir, "roo1")
+		roo2 := filepath.Join(rootDir, "roo2")
+		for _, r := range []string{roo1, roo2} {
+			if err := os.MkdirAll(r, 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		t.Setenv("DEJA_ROO_ROOTS", strings.Join([]string{roo1, roo2}, string(os.PathListSeparator)))
+		if _, err := installTarget("roo", "/bin/deja", false); err != nil {
+			t.Fatalf("installTarget(roo): %v", err)
+		}
+		if rows := doctorMCPRows("roo"); len(rows) != 2 {
+			t.Fatalf("len(doctorMCPRows(roo)) = %d, want 2", len(rows))
+		} else {
+			for _, r := range rows {
+				if !r.wired(r.path) {
+					t.Errorf("roo row %s not wired after install", r.path)
+				}
+				raw, err := os.ReadFile(r.path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				var root map[string]map[string]map[string]any
+				if err := json.Unmarshal(raw, &root); err != nil {
+					t.Fatal(err)
+				}
+				if root["mcpServers"]["deja"]["alwaysAllow"] == nil {
+					t.Errorf("roo %s missing alwaysAllow default: %s", r.path, raw)
+				}
+			}
+		}
+		if res2, err := installTarget("roo", "/bin/deja", false); err != nil || res2.Action != "unchanged" {
+			t.Fatalf("second installTarget(roo) = (%+v, %v), want unchanged", res2, err)
+		}
+		if _, err := installTarget("roo", "/bin/deja", true); err != nil {
+			t.Fatalf("uninstall(roo): %v", err)
+		}
+
+		// Kilo Code with 2 IDE hosts + 1 CLI host.
+		kilo1 := filepath.Join(rootDir, "kilo1")
+		kilo2 := filepath.Join(rootDir, "kilo2")
+		for _, k := range []string{kilo1, kilo2} {
+			if err := os.MkdirAll(k, 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		t.Setenv("DEJA_KILO_ROOTS", strings.Join([]string{kilo1, kilo2}, string(os.PathListSeparator)))
+		if _, err := installKilocodeMCP("/bin/deja", false); err != nil {
+			t.Fatalf("installKilocodeMCP: %v", err)
+		}
+		if rows := doctorMCPRows("kilocode"); len(rows) != 3 {
+			t.Fatalf("len(doctorMCPRows(kilocode)) = %d, want 3 (2 IDE + 1 CLI)", len(rows))
+		} else {
+			for _, r := range rows {
+				if !r.wired(r.path) {
+					t.Errorf("kilocode row %s not wired after install", r.path)
+				}
+			}
+		}
+		if res2, err := installKilocodeMCP("/bin/deja", false); err != nil || res2.Action != "unchanged" {
+			t.Fatalf("second installKilocodeMCP = (%+v, %v), want unchanged", res2, err)
+		}
+		if _, err := installKilocodeMCP("/bin/deja", true); err != nil {
+			t.Fatalf("uninstall kilocode MCP: %v", err)
+		}
+
+		// VS Code with 2 User directories.
+		vs1 := filepath.Join(rootDir, "vs1")
+		vs2 := filepath.Join(rootDir, "vs2")
+		for _, v := range []string{vs1, vs2} {
+			if err := os.MkdirAll(v, 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		t.Setenv("DEJA_VSCODE_USER_DIRS", strings.Join([]string{vs1, vs2}, string(os.PathListSeparator)))
+		if _, err := installVSCodeMCP("/bin/deja", false); err != nil {
+			t.Fatalf("installVSCodeMCP: %v", err)
+		}
+		if rows := doctorMCPRows("vscode"); len(rows) != 2 {
+			t.Fatalf("len(doctorMCPRows(vscode)) = %d, want 2", len(rows))
+		} else {
+			for _, r := range rows {
+				if !r.wired(r.path) {
+					t.Errorf("vscode row %s not wired after install", r.path)
+				}
+			}
+		}
+		if res2, err := installVSCodeMCP("/bin/deja", false); err != nil || res2.Action != "unchanged" {
+			t.Fatalf("second installVSCodeMCP = (%+v, %v), want unchanged", res2, err)
+		}
+		if _, err := installVSCodeMCP("/bin/deja", true); err != nil {
+			t.Fatalf("uninstall vscode MCP: %v", err)
+		}
+	})
 }

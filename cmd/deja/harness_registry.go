@@ -1,8 +1,11 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
+	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 
 	"github.com/vshulcz/deja-vu/internal/harness"
@@ -89,12 +92,248 @@ func traeIDEMCPSpecs(exe string) []harness.Spec {
 	return specs
 }
 
-func installReasonixMCP(exe string, uninstall bool) (installResult, error) {
-	return installReasonix(exe, uninstall, false)
+func opencodeShapedWritePath(dir, base string) string {
+	path := filepath.Join(dir, base+".json")
+	if _, err := os.Stat(path); err != nil {
+		if _, e := os.Stat(filepath.Join(dir, base+".jsonc")); e == nil {
+			return filepath.Join(dir, base+".jsonc")
+		}
+	}
+	return path
 }
 
-func installZedMCPTarget(exe string, uninstall bool) (installResult, error) {
-	return installZedMCP(sources.ZedSettingsPath(), exe, uninstall)
+func opencodeShapedMCPSpec(
+	name string,
+	targetPathFn func() string,
+	dir, base, exe string,
+	fallbackBlockKeys []string,
+) *harness.JSONMCPSpec {
+	return &harness.JSONMCPSpec{
+		HarnessName:       name,
+		Path:              targetPathFn(),
+		PathFn:            targetPathFn,
+		WritePathFn:       func() string { return opencodeShapedWritePath(dir, base) },
+		BlockKey:          "mcp",
+		NestedServersKey:  "servers",
+		FallbackBlockKeys: fallbackBlockKeys,
+		EntryKey:          "deja",
+		Entry:             map[string]any{"type": "local", "command": []string{exe, "mcp"}},
+		EditText: func(old []byte, uninstall bool) ([]byte, string, bool, error) {
+			if !configIsJSONC(old) {
+				return nil, "", false, nil
+			}
+			next, note, err := updateOpencodeJSONC(old, exe, uninstall)
+			return next, note, true, err
+		},
+	}
+}
+
+func opencodeMCPSpec(exe string) harness.Spec {
+	return opencodeShapedMCPSpec(
+		"opencode",
+		doctorOpencodeConfigPath,
+		filepath.Join(opencodeConfigHome(), "opencode"),
+		"opencode",
+		exe,
+		nil,
+	)
+}
+
+func mimoMCPSpec(exe string) harness.Spec {
+	return opencodeShapedMCPSpec(
+		"mimo",
+		mimoConfigPath,
+		sources.MimoConfigDir(),
+		"mimocode",
+		exe,
+		nil,
+	)
+}
+
+func vsCodeMCPSpecAt(path, exe string) *harness.JSONMCPSpec {
+	command, args := mcpCommandArgs(exe)
+	return &harness.JSONMCPSpec{
+		HarnessName:    "vscode",
+		Path:           path,
+		BlockKey:       "servers",
+		EntryKey:       "deja",
+		Entry:          map[string]any{"type": "stdio", "command": command, "args": args},
+		DropEmptyBlock: true,
+	}
+}
+
+func vsCodeMCPSpecs(exe string) []harness.Spec {
+	dirs := vsCodeUserDirs()
+	if len(dirs) == 0 {
+		return []harness.Spec{vsCodeMCPSpecAt(filepath.Join(vsCodeDefaultUserDir(), "mcp.json"), exe)}
+	}
+	specs := make([]harness.Spec, 0, len(dirs))
+	for _, dir := range dirs {
+		specs = append(specs, vsCodeMCPSpecAt(filepath.Join(dir, "mcp.json"), exe))
+	}
+	return specs
+}
+
+func rooHostMCPSpec(path, exe string) *harness.JSONMCPSpec {
+	command, args := mcpCommandArgs(exe)
+	return &harness.JSONMCPSpec{
+		HarnessName:        "roo",
+		Path:               path,
+		BlockKey:           "mcpServers",
+		EntryKey:           "deja",
+		Entry:              map[string]any{"command": command, "args": args},
+		DefaultEntryFields: map[string]any{"alwaysAllow": []any{"deja"}},
+	}
+}
+
+func rooExistingMCPSettingsPaths() []string {
+	var present []string
+	for _, p := range rooMCPSettingsPaths() {
+		if _, err := os.Stat(filepath.Dir(filepath.Dir(p))); err == nil {
+			present = append(present, p)
+		}
+	}
+	return present
+}
+
+func rooMCPSpecs(exe string) []harness.Spec {
+	paths := rooExistingMCPSettingsPaths()
+	if len(paths) == 0 {
+		return []harness.Spec{rooHostMCPSpec(rooDoctorMCPPath(), exe)}
+	}
+	specs := make([]harness.Spec, 0, len(paths))
+	for _, p := range paths {
+		specs = append(specs, rooHostMCPSpec(p, exe))
+	}
+	return specs
+}
+
+func kilocodeIDEMCPSpec(path, exe string) *harness.JSONMCPSpec {
+	command, args := mcpCommandArgs(exe)
+	return &harness.JSONMCPSpec{
+		HarnessName:        "kilocode",
+		Path:               path,
+		BlockKey:           "mcpServers",
+		EntryKey:           "deja",
+		Entry:              map[string]any{"command": command, "args": args},
+		DefaultEntryFields: map[string]any{"alwaysAllow": []any{"deja"}},
+	}
+}
+
+func kilocodeCLIMCPSpec(targetPathFn func() string, exe string) *harness.JSONMCPSpec {
+	return opencodeShapedMCPSpec(
+		"kilocode",
+		targetPathFn,
+		kilocodeCLIConfigDir(),
+		"kilo",
+		exe,
+		[]string{"mcpServers"},
+	)
+}
+
+func kilocodeExistingMCPSettingsPaths() []string {
+	var present []string
+	for _, p := range kilocodeMCPSettingsPaths() {
+		if _, err := os.Stat(filepath.Dir(filepath.Dir(p))); err == nil {
+			present = append(present, p)
+		}
+	}
+	return present
+}
+
+func kilocodeMCPSpecs(exe string) []harness.Spec {
+	paths := kilocodeExistingMCPSettingsPaths()
+	if len(paths) == 0 {
+		return []harness.Spec{kilocodeCLIMCPSpec(kilocodeDoctorPath, exe)}
+	}
+	specs := make([]harness.Spec, 0, len(paths)+1)
+	for _, p := range paths {
+		specs = append(specs, kilocodeIDEMCPSpec(p, exe))
+	}
+	specs = append(specs, kilocodeCLIMCPSpec(kilocodeCLIConfigPath, exe))
+	return specs
+}
+
+func museMCPSpec(exe string) harness.Spec {
+	path := museSettingsPath()
+	command, args := mcpCommandArgs(exe)
+	return &harness.JSONMCPSpec{
+		HarnessName:             "muse",
+		Path:                    path,
+		PathFn:                  museSettingsPath,
+		BlockKey:                "mcpServers",
+		FallbackBlockKeys:       []string{"mcp_servers"},
+		RefuseConflictingBlocks: true,
+		ConflictError:           museConflictError(path),
+		SeedEmptyDoc:            []byte(museSettingsSeed),
+		EntryKey:                "deja",
+		Entry: map[string]any{
+			"type":    "stdio",
+			"command": command,
+			"args":    args,
+			"mode":    "optional",
+		},
+	}
+}
+
+func zedMCPSpecAt(pathFn func() string, exe string) *harness.JSONMCPSpec {
+	command, args := mcpCommandArgs(exe)
+	want := map[string]any{"command": command, "args": args}
+	spec := &harness.JSONMCPSpec{
+		HarnessName:        "zed",
+		PathFn:             pathFn,
+		BlockKey:           zedServerKey,
+		EntryKey:           zedServerID,
+		LegacyEntryKeys:    []string{zedLegacyServerID},
+		DisableRawFallback: true,
+		SuppressDupes:      true,
+		Entry:              want,
+		EditText: func(old []byte, uninstall bool) ([]byte, string, bool, error) {
+			curWant := make(map[string]any, len(want)+1)
+			for k, v := range want {
+				curWant[k] = v
+			}
+			note := ""
+			if !uninstall {
+				note = keepSwitch(zedEntryOnFile(string(old)), curWant)
+			}
+			entry, err := zedEntryJSON(curWant)
+			if err != nil {
+				return nil, "", true, err
+			}
+			if len(strings.TrimSpace(string(old))) == 0 {
+				if uninstall {
+					return nil, "", true, nil
+				}
+				fresh := fmt.Sprintf("{\n  %q: {\n    %q: %s\n  }\n}\n", zedServerKey, zedServerID, entry)
+				return []byte(fresh), "", true, nil
+			}
+			next, err := zedSettingsWith(string(old), entry, uninstall)
+			if err != nil {
+				return nil, "", true, err
+			}
+			if !uninstall {
+				var root map[string]any
+				if json.Unmarshal([]byte(jsoncToJSON(next)), &root) == nil {
+					servers, _ := root[zedServerKey].(map[string]any)
+					note = withOtherDejaEntries(note, servers, zedServerID)
+				}
+			}
+			return []byte(next), note, true, nil
+		},
+	}
+	if pathFn != nil {
+		spec.Path = pathFn()
+	}
+	return spec
+}
+
+func zedMCPSpec(exe string) harness.Spec {
+	return zedMCPSpecAt(sources.ZedSettingsPath, exe)
+}
+
+func installReasonixMCP(exe string, uninstall bool) (installResult, error) {
+	return installReasonix(exe, uninstall, false)
 }
 
 func jsonMCPDescriptor(name, blockKey string, sentinelFn, mcpPathFn func() string) harness.Descriptor {
@@ -154,7 +393,7 @@ func harnessDescriptors() []harness.Descriptor {
 		{
 			Name:         "opencode",
 			AppSentinels: func() []string { return []string{filepath.Join(opencodeConfigHome(), "opencode")} },
-			MCPSpec:      customMCPSpec("opencode", doctorOpencodeConfigPath, doctorJSONWiredIn(doctorOpencodeServers), doctorJSONDejaKeysIn(doctorOpencodeServers), installOpencode),
+			MCPSpec:      opencodeMCPSpec,
 		},
 		jsonMCPFileDescriptor("cursor", sources.CursorCLIHome, "mcp.json"),
 		{
@@ -229,7 +468,7 @@ func harnessDescriptors() []harness.Descriptor {
 		{
 			Name:         "roo",
 			AppSentinels: func() []string { return []string{rooFirstRoot()} },
-			MCPSpec:      stdJSONMCPSpec("roo", "mcpServers", rooDoctorMCPPath),
+			MCPSpecs:     rooMCPSpecs,
 		},
 		// Kilo Code is keyed on its own globalStorage rather than on the
 		// editor's: a VS Code install without the extension is not a Kilo
@@ -237,14 +476,14 @@ func harnessDescriptors() []harness.Descriptor {
 		{
 			Name:         "kilocode",
 			AppSentinels: func() []string { return []string{kilocodeFirstRoot()} },
-			MCPSpec:      customMCPSpec("kilocode", kilocodeDoctorPath, doctorKilocodeWired, doctorJSONDejaKeysIn(doctorKilocodeServers), installKilocodeMCP),
+			MCPSpecs:     kilocodeMCPSpecs,
 		},
 		{
 			Name:         "mimo",
 			Aliases:      []string{"mimocode"},
 			HasAutoAlias: true,
 			AppSentinels: func() []string { return []string{sources.MimoDB()} },
-			MCPSpec:      customMCPSpec("mimo", mimoConfigPath, doctorJSONWiredIn(doctorOpencodeServers), doctorJSONDejaKeysIn(doctorOpencodeServers), installMimoMCP),
+			MCPSpec:      mimoMCPSpec,
 		},
 		jsonMCPDescriptor("omnigent", "mcpServers", sources.OmnigentDB, omnigentMCPPath),
 		jsonMCPDescriptor("orca", "mcpServers", sources.OrcaDB, orcaMCPPath),
@@ -289,7 +528,7 @@ func harnessDescriptors() []harness.Descriptor {
 		{
 			Name:         "muse",
 			AppSentinels: func() []string { return []string{sources.MuseRoot()} },
-			MCPSpec:      customMCPSpec("muse", museSettingsPath, doctorJSONWiredIn(doctorMuseServers), doctorJSONDejaKeysIn(doctorMuseServers), installMuseMCP),
+			MCPSpec:      museMCPSpec,
 		},
 		// The session store, not the config: deja creates mcp.json and the
 		// plugin package itself, so keying on the config would make every
@@ -336,7 +575,7 @@ func harnessDescriptors() []harness.Descriptor {
 		{
 			Name:         "zed",
 			AppSentinels: func() []string { return []string{sources.ZedRoot()} },
-			MCPSpec:      customMCPSpec("zed", sources.ZedSettingsPath, doctorZedWired, nil, installZedMCPTarget),
+			MCPSpec:      zedMCPSpec,
 		},
 		{
 			Name:         "devin",
@@ -346,7 +585,7 @@ func harnessDescriptors() []harness.Descriptor {
 		{
 			Name:         "vscode",
 			AppSentinels: func() []string { return []string{vsCodeFirstRoot()} },
-			MCPSpec:      customMCPSpec("vscode", doctorVSCodeMCPPath, doctorJSONWired("servers"), doctorJSONDejaKeys("servers"), installVSCodeMCP),
+			MCPSpecs:     vsCodeMCPSpecs,
 		},
 	}
 }
@@ -412,13 +651,16 @@ func wireRegisteredTarget(name string) installTargetFunc {
 func doctorMCPRowForSpec(d harness.Descriptor, spec harness.Spec) doctorMCPConfig {
 	switch s := spec.(type) {
 	case *harness.JSONMCPSpec:
-		blockKey := s.BlockKey
-		return doctorMCPConfig{
+		base := *s
+		row := doctorMCPConfig{
 			name:  d.Name,
-			path:  s.Path,
-			wired: func(p string) bool { return probeDoctorJSONBlockWired(p, blockKey) },
-			dupes: func(p string) []string { return probeDoctorJSONBlockKeys(p, blockKey) },
+			path:  s.TargetPath(),
+			wired: func(p string) bool { return probeDoctorJSONSpecWired(&base, p) },
 		}
+		if !s.SuppressDupes {
+			row.dupes = func(p string) []string { return probeDoctorJSONSpecKeys(&base, p) }
+		}
+		return row
 	case *harness.TOMLMCPSpec:
 		return doctorMCPConfig{
 			name:  d.Name,
