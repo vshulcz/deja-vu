@@ -488,14 +488,15 @@ func loadOrUpdateExperienceCacheMode(dir string, m Manifest, persist bool) exper
 	}
 	if persist {
 		unlock, locked, lockErr := tryLockWriteFile(sidecarPath + ".lock")
-		if lockErr != nil {
+		switch {
+		case lockErr != nil:
 			persist = false
-		} else if !locked {
+		case !locked:
 			if diskOK {
 				return disk
 			}
 			return experienceSidecar{Version: experienceSidecarVersion, Sessions: map[string]experienceSessionCache{}}
-		} else {
+		default:
 			defer unlock()
 			var freshDisk experienceSidecar
 			freshOK := readGob(sidecarPath, &freshDisk) == nil && freshDisk.Version == experienceSidecarVersion && freshDisk.Sessions != nil
