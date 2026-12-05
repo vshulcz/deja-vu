@@ -60,8 +60,8 @@ func runEmbedContext(ctx context.Context, dir string, args []string, errOut io.W
 // party, and no activation describes it, so it takes the agreement of all three
 // rather than borrowing `search` — which is usually the loosest of them, and
 // under which a machine shipped text it refused to show its own agent (#1311).
-// A record whose session is not in the manifest is kept: unknown origin should
-// not silently drop from search.
+// A record whose session is not in the visible manifest fails closed:
+// tombstoned or unknown origins never leave the machine.
 func embedPolicyKeep(dir string) (func(index.Record) bool, func() int, error) {
 	held := 0
 	metas, err := index.AllMeta(dir)
@@ -79,7 +79,8 @@ func embedPolicyKeep(dir string) (func(index.Record) bool, func() int, error) {
 	return func(r index.Record) bool {
 			m, ok := byKey[r.Key]
 			if !ok {
-				return true
+				held++
+				return false
 			}
 			if metaVisible(pol, "", m) && pol.AllowsEgress(m.Project) {
 				return true

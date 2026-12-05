@@ -28,13 +28,28 @@ var recordLogScans int64
 // RecordLogScans reports how many times this process walked the record log.
 func RecordLogScans() int64 { return atomic.LoadInt64(&recordLogScans) }
 
-// ReadRecords reads every record in the log with its offset.
+// ReadRecords reads every visible record in the log with its offset.
 func ReadRecords(dir string) ([]OffsetRecord, error) {
 	f, t, err := openRecordLog(dir)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = f.Close() }()
+	vis, err := readVisibleManifest(dir)
+	if err != nil {
+		return nil, err
+	}
+	var filterByVisible bool
+	var dead map[string]bool
+	if len(vis.Sessions) > 0 {
+		filterByVisible = true
+	} else if len(IndexedSessionKeys(dir)) > 0 {
+		// Every session in the manifest is tombstoned.
+		return nil, nil
+	} else if hasTombstones(dir) {
+		// Synthetic manifest with an empty Sessions map: still drop directly tombstoned keys.
+		dead = readTombstonesAt(dir)
+	}
 	atomic.AddInt64(&recordLogScans, 1)
 	var out []OffsetRecord
 	w := newLogWalk(f, t, 0)
@@ -50,9 +65,14 @@ func ReadRecords(dir string) ([]OffsetRecord, error) {
 		if err != nil {
 			return nil, err
 		}
-		// A key the table does not name is a record a pass is still writing:
-		// not in this snapshot, and not to be embedded or sent anywhere.
 		if r.Key == "" {
+			continue
+		}
+		if filterByVisible {
+			if _, ok := vis.Sessions[r.Key]; !ok {
+				continue
+			}
+		} else if dead[r.Key] {
 			continue
 		}
 		out = append(out, OffsetRecord{Offset: off, Record: r})
