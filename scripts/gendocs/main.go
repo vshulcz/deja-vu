@@ -126,11 +126,10 @@ var featuredRosterIDs = []string{
 }
 
 var (
-	coverageBadgeRe = regexp.MustCompile(`https://img\.shields\.io/badge/coverage-[^"]+`)
-	sourceStampRe   = regexp.MustCompile(`<!--\s*source-sha256:\s*([0-9a-f]+)\s*-->`)
-	markerBlockRe   = regexp.MustCompile(`(?s)<!--\s*([a-z0-9-]+):start\s*-->.*?<!--\s*[a-z0-9-]+:end\s*-->`)
-	imgSrcRe        = regexp.MustCompile(`(?:src|srcset)="([^"]+)"`)
-	doubleH2Re      = regexp.MustCompile(`^##\s+##\s+`)
+	sourceStampRe = regexp.MustCompile(`<!--\s*source-sha256:\s*([0-9a-f]+)\s*-->`)
+	markerBlockRe = regexp.MustCompile(`(?s)<!--\s*([a-z0-9-]+):start\s*-->.*?<!--\s*[a-z0-9-]+:end\s*-->`)
+	imgSrcRe      = regexp.MustCompile(`(?:src|srcset)="([^"]+)"`)
+	doubleH2Re    = regexp.MustCompile(`^##\s+##\s+`)
 )
 
 func main() {
@@ -150,13 +149,13 @@ func main() {
 }
 
 func run(root string, check, stamp bool) error {
-	cfg, reg, coverageURL, err := loadInputs(root)
+	cfg, reg, err := loadInputs(root)
 	if err != nil {
 		return err
 	}
 
 	var errs []string
-	if err := syncRootDocs(root, cfg, reg, coverageURL, check, stamp, &errs); err != nil {
+	if err := syncRootDocs(root, cfg, reg, check, stamp, &errs); err != nil {
 		return err
 	}
 	if err := syncExtDocs(root, cfg, check, stamp, &errs); err != nil {
@@ -168,37 +167,29 @@ func run(root string, check, stamp bool) error {
 	return nil
 }
 
-func loadInputs(root string) (i18nConfig, registry, string, error) {
+func loadInputs(root string) (i18nConfig, registry, error) {
 	var cfg i18nConfig
 	cfgBytes, err := os.ReadFile(filepath.Join(root, "docs", "readme", "i18n.json"))
 	if err != nil {
-		return cfg, registry{}, "", fmt.Errorf("read i18n.json: %w", err)
+		return cfg, registry{}, fmt.Errorf("read i18n.json: %w", err)
 	}
 	if uerr := json.Unmarshal(cfgBytes, &cfg); uerr != nil {
-		return cfg, registry{}, "", fmt.Errorf("parse i18n.json: %w", uerr)
+		return cfg, registry{}, fmt.Errorf("parse i18n.json: %w", uerr)
 	}
 
 	var reg registry
 	regBytes, err := os.ReadFile(filepath.Join(root, "docs", "registry", "registry.json"))
 	if err != nil {
-		return cfg, reg, "", fmt.Errorf("read registry.json: %w", err)
+		return cfg, reg, fmt.Errorf("read registry.json: %w", err)
 	}
 	if uerr := json.Unmarshal(regBytes, &reg); uerr != nil {
-		return cfg, reg, "", fmt.Errorf("parse registry.json: %w", uerr)
+		return cfg, reg, fmt.Errorf("parse registry.json: %w", uerr)
 	}
 
-	readmeBytes, err := os.ReadFile(filepath.Join(root, "README.md"))
-	if err != nil {
-		return cfg, reg, "", fmt.Errorf("read README.md: %w", err)
-	}
-	coverageURL := "https://img.shields.io/badge/coverage-88%25-brightgreen"
-	if m := coverageBadgeRe.FindString(string(readmeBytes)); m != "" {
-		coverageURL = m
-	}
-	return cfg, reg, coverageURL, nil
+	return cfg, reg, nil
 }
 
-func syncRootDocs(root string, cfg i18nConfig, reg registry, coverageURL string, check, stamp bool, errs *[]string) error {
+func syncRootDocs(root string, cfg i18nConfig, reg registry, check, stamp bool, errs *[]string) error {
 	enPath := filepath.Join(root, "README.md")
 	enBytes, err := os.ReadFile(enPath)
 	if err != nil {
@@ -207,7 +198,7 @@ func syncRootDocs(root string, cfg i18nConfig, reg registry, coverageURL string,
 	enText := string(enBytes)
 
 	if enBundle, ok := cfg.Strings["en"]; ok {
-		updated, blockErrs := applyRootBlocks(enText, "en", "README.md", cfg.RootLocales, enBundle, reg, coverageURL)
+		updated, blockErrs := applyRootBlocks(enText, "en", "README.md", cfg.RootLocales, enBundle, reg)
 		*errs = append(*errs, blockErrs...)
 		if check {
 			if updated != enText {
@@ -241,7 +232,7 @@ func syncRootDocs(root string, cfg i18nConfig, reg registry, coverageURL string,
 			continue
 		}
 		orig := string(raw)
-		updated, blockErrs := applyRootBlocks(orig, loc.Code, loc.File, cfg.RootLocales, bundle, reg, coverageURL)
+		updated, blockErrs := applyRootBlocks(orig, loc.Code, loc.File, cfg.RootLocales, bundle, reg)
 		*errs = append(*errs, blockErrs...)
 		if stamp {
 			updated = upsertSourceStamp(updated, enHash)
@@ -270,14 +261,14 @@ func syncRootDocs(root string, cfg i18nConfig, reg registry, coverageURL string,
 	return nil
 }
 
-func applyRootBlocks(text, code, filePath string, locales []rootLocale, bundle localeBundle, reg registry, coverageURL string) (string, []string) {
+func applyRootBlocks(text, code, filePath string, locales []rootLocale, bundle localeBundle, reg registry) (string, []string) {
 	var errs []string
 	blocks := []struct {
 		name    string
 		content string
 	}{
 		{"lang-switcher", renderRootSwitcher(filePath, locales)},
-		{"badges", renderBadgesBlock(filePath, bundle.Badges, coverageURL)},
+		{"badges", renderBadgesBlock(filePath, bundle.Badges)},
 		{"install-hero", renderInstallHero(bundle.InstallHero)},
 		{"metrics", renderMetricsBlock(bundle.Metrics)},
 		{"compare", renderCompareBlock(bundle.Compare, len(rosterNames(reg)))},
@@ -438,7 +429,7 @@ func renderRootSwitcher(current string, locales []rootLocale) string {
 	return b.String()
 }
 
-func renderBadgesBlock(filePath string, b badgesBundle, coverageURL string) string {
+func renderBadgesBlock(filePath string, b badgesBundle) string {
 	prefix := rootRelPrefix(filePath)
 	licenseHref := prefix + "LICENSE"
 	archHref := prefix + "docs/ARCHITECTURE.md"
@@ -451,13 +442,14 @@ func renderBadgesBlock(filePath string, b badgesBundle, coverageURL string) stri
 
 <p align="center">
   <a href="https://github.com/vshulcz/deja-vu/actions/workflows/ci.yml"><img src="https://github.com/vshulcz/deja-vu/actions/workflows/ci.yml/badge.svg?branch=main&event=push" alt="CI"></a>
-  <a href="https://github.com/vshulcz/deja-vu/actions/workflows/ci.yml"><img src="%s" alt="Coverage"></a>
+  <a href="https://app.codecov.io/gh/vshulcz/deja-vu"><img src="https://codecov.io/gh/vshulcz/deja-vu/graph/badge.svg?branch=main" alt="Coverage"></a>
+  <a href="https://goreportcard.com/report/github.com/vshulcz/deja-vu"><img src="https://goreportcard.com/badge/github.com/vshulcz/deja-vu" alt="Go Report Card"></a>
   <a href="https://github.com/vshulcz/deja-vu/releases"><img src="https://img.shields.io/github/v/release/vshulcz/deja-vu" alt="Release"></a>
   <a href="%s"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT License"></a>
   &middot;
   <a href="https://vshulcz.github.io/deja-vu/">%s</a> &middot; <a href="https://vshulcz.github.io/deja-vu/view/">%s</a> &middot; <a href="%s">%s</a> &middot; <a href="https://vshulcz.github.io/deja-vu/guide/benchmarks.html">%s</a> &middot; <a href="https://vshulcz.github.io/deja-vu/guide/compare.html">%s</a> &middot; <a href="%s">%s</a>
 </p>
-`, coverageURL, licenseHref, b.Website, b.LiveDemo, b.DocsURL, b.Docs, b.Benchmarks, b.Compare, archHref, b.Architecture)
+`, licenseHref, b.Website, b.LiveDemo, b.DocsURL, b.Docs, b.Benchmarks, b.Compare, archHref, b.Architecture)
 }
 
 func renderInstallHero(h installHeroBundle) string {
