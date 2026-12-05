@@ -189,7 +189,7 @@ func writeViewHTML(dir, out string) (string, int, error) {
 	// consulted the policy and this one did not: it embedded imported sessions
 	// a local-only rule had already withheld from search, the listing, stats
 	// and the agent. Browsing, so the search activation governs it (#937).
-	hiddenProjects := policyHiddenProjects(policy.ActivationSearch, metas)
+	hiddenProjects := hiddenProjectsForDir(dir, policy.Load(), metas)
 	metas, policyHidden := policyFilterSessionsCounted(policy.ActivationSearch, metas)
 	if note := policyHiddenNote(policy.ActivationSearch, policyHidden); note != "" {
 		fmt.Fprint(os.Stderr, note)
@@ -261,7 +261,7 @@ func writeViewHTML(dir, out string) (string, int, error) {
 	// session stayed on this page after a local-only rule withheld that project
 	// from search, the listing and the agent. Same gap as the digests above,
 	// with the project known exactly rather than recognised in prose (#2317).
-	loaded, page.NotesWithheld = notesAllowedOnPage(loaded)
+	loaded, page.NotesWithheld = notesAllowedOnPage(loaded, hiddenProjects)
 	// A decision promoted on another machine arrives as a session carrying its
 	// state, and recall and the tool hook both read it as a decision (#975).
 	// The tab that holds decisions was built from this machine's notes file
@@ -427,17 +427,59 @@ func withoutHiddenProjects(snaps []usage.Snapshot, hidden map[string]bool) ([]us
 // makes it right when the sessions behind it have left the index (#2324). One
 // written before that field existed can only be recognised by the names of the
 // projects a rule is hiding now, and that is the older, weaker test.
+func hiddenProjectsForDir(dir string, pol policy.Policy, metas []model.Session) map[string]bool {
+	hidden := policyHiddenProjects(policy.ActivationSearch, metas)
+	all, err := index.AllMeta(dir)
+	if err != nil {
+		return hidden
+	}
+	for _, m := range all {
+		if !pol.Ignored(m.Path, m.Project) && policyAllowsProject(pol, policy.ActivationSearch, m.Project) {
+			continue
+		}
+		if hidden == nil {
+			hidden = map[string]bool{}
+		}
+		if m.Project != "" {
+			hidden[m.Project] = true
+			if trimmed := strings.TrimPrefix(m.Project, "imported:"); trimmed != "" {
+				hidden[trimmed] = true
+			}
+		}
+	}
+	return hidden
+}
+
+func visibleLogSnapshots(dir string, snaps []usage.Snapshot) []usage.Snapshot {
+	if len(snaps) == 0 {
+		return nil
+	}
+	pol := policy.Load()
+	hidden := hiddenProjectsForDir(dir, pol, nil)
+	out := make([]usage.Snapshot, 0, len(snaps))
+	for _, sn := range snaps {
+		if snapshotWithheld(pol, sn, hidden) {
+			continue
+		}
+		out = append(out, sn)
+	}
+	return out
+}
+
 func snapshotWithheld(pol policy.Policy, sn usage.Snapshot, hidden map[string]bool) bool {
 	if len(sn.Projects) > 0 {
 		for _, project := range sn.Projects {
-			if !pol.Allows(policy.ActivationSearch, project) {
+			if hidden[project] || !policyAllowsProject(pol, policy.ActivationSearch, project) || pol.Ignored("", project) {
 				return true
 			}
 		}
 		return false
 	}
+	if !pol.AllowsClientProject(activeClientForPolicy(), "\x00") {
+		return true
+	}
 	for project := range hidden {
-		if strings.Contains(sn.Digest, project) {
+		if project != "" && strings.Contains(sn.Digest, project) {
 			return true
 		}
 	}
@@ -479,11 +521,16 @@ func importedDecisions(metas []model.Session) []sources.PromotedNote {
 // notesAllowedOnPage drops the promoted notes whose project a rule withholds,
 // and says how many went. Browsing, so the search activation governs it — the
 // same activation the session list on this page is filtered by.
-func notesAllowedOnPage(notes []sources.PromotedNote) ([]sources.PromotedNote, int) {
+func notesAllowedOnPage(notes []sources.PromotedNote, hidden map[string]bool) ([]sources.PromotedNote, int) {
 	p := policy.Load()
+	client := activeClientForPolicy()
 	kept := make([]sources.PromotedNote, 0, len(notes))
 	for _, n := range notes {
-		if n.Project != "" && !p.Allows(policy.ActivationSearch, n.Project) {
+		if n.Project == "" {
+			if !p.AllowsClientProject(client, "\x00") {
+				continue
+			}
+		} else if hidden[n.Project] || !policyAllowsProject(p, policy.ActivationSearch, n.Project) || p.Ignored("", n.Project) {
 			continue
 		}
 		kept = append(kept, n)
