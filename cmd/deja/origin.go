@@ -361,7 +361,6 @@ func loadOriginCandidateSessions(dir, repoRoot string, commits []originCommit, o
 	}
 	scope := howScope(repoRoot, o.Project, false)
 	pol := policy.Load()
-	clientProj := activeClientForPolicy()
 	sort.Slice(metas, func(i, j int) bool { return newestFirst(metas[i], metas[j]) })
 
 	var (
@@ -389,12 +388,12 @@ func loadOriginCandidateSessions(dir, repoRoot string, commits []originCommit, o
 		if !touchedBase {
 			continue
 		}
-		if sources.HarnessExcluded(meta.Harness) || pol.Ignored(meta.Path, meta.Project) {
-			ignored++
-			continue
-		}
-		if !pol.AllowsClientProject(clientProj, meta.Project) || (activation != "" && !pol.Allows(activation, meta.Project)) {
-			hidden++
+		if !metaVisible(pol, activation, meta) {
+			if sources.HarnessExcluded(meta.Harness) || pol.Ignored(meta.Path, meta.Project) {
+				ignored++
+			} else {
+				hidden++
+			}
 			continue
 		}
 		want = append(want, index.Identity{Harness: meta.Harness, ID: meta.ID})
