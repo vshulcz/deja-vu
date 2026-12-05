@@ -2356,3 +2356,13 @@ func TestTUIAfterHandoffCollectsTUIApp(t *testing.T) {
 		})
 	}
 }
+
+// A pane ten rows tall still shows the selected command: the rows left after
+// the palette's own chrome clamp at one instead of zero, which used to leave
+// an empty modal box (#6316).
+func TestTUIPaletteShortTerminal(t *testing.T) {
+	dir, _ := tuiStore(t)
+	a := newTestTUI(t, dir)
+	a.handle(tui.Event{Kind: tui.EvKey, Key: tui.KeyCtrl, Rune: 'k'})
+	wantOnScreen(t, screen(a.frame(120, 10)), "type a command", "Read this session")
+}

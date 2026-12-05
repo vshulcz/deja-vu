@@ -115,6 +115,12 @@ func (a *tuiApp) drawPalette() {
 	p := a.p
 	items := a.shownPalette()
 	rows := min(len(items), p.H-10)
+	// A pane ten rows or shorter leaves no rows once the palette's own chrome
+	// takes ten, and an empty modal hides even the selected command. Clamp to
+	// one visible row while there is anything to show (#6316).
+	if len(items) > 0 {
+		rows = max(rows, 1)
+	}
 	x, y, iw := a.modalBox(72, max(rows, 1)+7)
 	right := x + iw
 	p.Fill(x, y, iw, 1, cSurf2)
