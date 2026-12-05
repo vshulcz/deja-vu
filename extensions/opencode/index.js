@@ -9,12 +9,10 @@
 // This is the 1.x plugin. opencode 2.x loads server.js, which runs this same
 // function and wires its hooks to 2.x's seams.
 
-import { createRequire } from "node:module"
 import { execFile } from "node:child_process"
 import { promisify } from "node:util"
 import { homedir } from "node:os"
-import { join } from "node:path"
-import { accessSync, constants, existsSync, readFileSync } from "node:fs"
+import { existsSync, readFileSync } from "node:fs"
 
 import {
   argv,
@@ -28,6 +26,7 @@ import {
   recallArgv,
   recallSilence,
   rememberEntry,
+  resolveDeja,
   settleRecall,
   TOOL_SPECS,
   trailingRecall,
@@ -35,13 +34,8 @@ import {
   zodTools,
 } from "./lib.js"
 
-const require = createRequire(import.meta.url)
 const run_ = promisify(execFile)
 
-const WINDOWS = process.platform === "win32"
-const PLATFORM = WINDOWS ? "windows" : process.platform
-const ARCH = process.arch === "x64" ? "amd64" : process.arch
-const EXE = WINDOWS ? "deja.exe" : "deja"
 // How many turns of a session will ask again after being answered with
 // nothing. Three covers the moments that pass — a locked index, a call that
 // timed out, an upgrade replacing the binary — without turning a store that
@@ -55,49 +49,6 @@ let tool = null
 try {
   ;({ tool } = await import("@opencode-ai/plugin"))
 } catch {}
-
-// wellKnown lists the places a user's own install lands. PATH is the normal
-// answer; these cover the case where opencode was started from a launcher with
-// a PATH that never sourced a shell profile.
-function wellKnown() {
-  const home = homedir()
-  if (WINDOWS) {
-    const local = process.env.LOCALAPPDATA || join(home, "AppData", "Local")
-    return [join(local, "deja", "bin", EXE), join(home, ".local", "bin", EXE)]
-  }
-  return [
-    join(home, ".local", "bin", EXE),
-    "/usr/local/bin/deja",
-    "/opt/homebrew/bin/deja",
-    "/usr/bin/deja",
-  ]
-}
-
-// resolveDeja picks the binary in the order a user would expect: what they
-// pointed at, then the deja they installed themselves and keep current with
-// `deja update` or brew, and only last the copy npm brought along with this
-// plugin. Pinning them to our bundled copy would freeze their memory at
-// whatever version this package was released against.
-function resolveDeja(setting) {
-  const candidates = [setting, process.env.DEJA_BIN, EXE, ...wellKnown()]
-  try {
-    candidates.push(require.resolve(`@vshulcz/deja-vu-${PLATFORM}-${ARCH}/bin/${EXE}`))
-  } catch {}
-  for (const candidate of candidates) {
-    if (!candidate) continue
-    if (candidate.includes("/") || candidate.includes("\\")) {
-      try {
-        accessSync(candidate, constants.X_OK)
-      } catch {
-        continue
-      }
-    }
-    return candidate
-  }
-  // Nothing to check further; keep the plain name so a failure names the thing
-  // that is missing rather than a path nobody chose.
-  return EXE
-}
 
 // deja is asked for text, never for control flow: memory is optional
 // everywhere, and a throw here would end someone's turn.
@@ -148,9 +99,13 @@ async function runExt(bin, op, payload, cwd, timeout = 20000) {
 }
 
 const NOTHING = "Nothing in this machine's history matches that."
+const INSTALL_HINT =
+  process.platform === "win32"
+    ? "winget install vshulcz.deja-vu (or: scoop install deja-vu)"
+    : "curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh | sh"
 const MISSING =
   "deja is not installed on this machine, so there is no history to search. " +
-  "Install it with: curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh | sh"
+  `Install it with: ${INSTALL_HINT}`
 
 // installerWiring reads what `deja install` left on disk for opencode: the MCP
 // server in the config, and the plugin file `--auto` writes. Both reads are

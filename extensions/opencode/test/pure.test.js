@@ -1,9 +1,9 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { delimiter, join } from "node:path"
 
 import {
   argv,
@@ -14,8 +14,10 @@ import {
   mcpWired,
   recallArgv,
   recallSilence,
+  resolveDeja,
   stripJSONComments,
   userTurns,
+  wellKnown,
 } from "../lib.js"
 import { DejaPlugin } from "../index.js"
 
@@ -508,4 +510,41 @@ test("silence past the first page is an old deja, not an empty history", () => {
   assert.equal(recallSilence(recallArgv({ query: "x" })), "Nothing in this machine's history matches that.")
   // An offset JavaScript would print as 1e+21 is one deja cannot parse.
   assert.deepEqual(recallArgv({ query: "x", offset: 1e21 }), ["recall", "--limit", "5", "--offset", "1000000000", "x"])
+})
+
+test("resolveDeja searches PATH then wellKnown then bundled without short-circuiting to bare exe", () => {
+  const root = mkdtempSync(join(tmpdir(), "deja-oc-resolve-"))
+  try {
+    const home = join(root, "home")
+    const pathDir = join(root, "path")
+    const dirWithSameName = join(root, "bad-path")
+    const bundledBin = join(root, "bundled", "deja")
+    const wkBin = join(home, ".local", "bin", "deja")
+    const pathBin = join(pathDir, "deja")
+    mkdirSync(join(dirWithSameName, "deja"), { recursive: true })
+    mkdirSync(pathDir, { recursive: true })
+    mkdirSync(join(home, ".local", "bin"), { recursive: true })
+    mkdirSync(join(root, "bundled"), { recursive: true })
+    for (const f of [bundledBin, wkBin, pathBin]) {
+      writeFileSync(f, "#!/bin/sh\necho ok\n")
+      chmodSync(f, 0o755)
+    }
+
+    const opts = (envPath) => ({
+      env: { PATH: envPath },
+      home,
+      platform: "linux",
+      bundledResolve: () => bundledBin,
+    })
+    assert.equal(resolveDeja(undefined, { env: { DEJA_BIN: "deja-nonexistent-test-bin-9999", PATH: pathDir }, home, platform: "linux" }), "deja-nonexistent-test-bin-9999")
+    assert.equal(resolveDeja("deja-nonexistent-test-bin-9999", { env: { PATH: pathDir }, home, platform: "linux" }), "deja-nonexistent-test-bin-9999")
+    assert.equal(resolveDeja(undefined, opts(`${dirWithSameName}${delimiter}${pathDir}`)), pathBin)
+    assert.equal(resolveDeja(undefined, opts(dirWithSameName)), wkBin)
+    rmSync(wkBin)
+    assert.equal(resolveDeja(undefined, opts("")), bundledBin)
+    assert.equal(resolveDeja(undefined, { env: { PATH: "" }, home, platform: "linux", bundledResolve: () => "" }), "deja")
+    assert.ok(wellKnown(home, "win32", { LOCALAPPDATA: join(home, "AppData", "Local") }).some((p) => p.endsWith("deja.exe")))
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
 })

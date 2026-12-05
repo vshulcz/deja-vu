@@ -169,9 +169,13 @@ func tryLockWriteFile(lockPath string) (func(), bool, error) {
 // creating files, parent directories, or touching permissions on dir.
 func lockDirHeld(dir string) bool {
 	lockPath := dir + ".lock"
+	flags := uint32(lockfileExclusiveLock | lockfileFailImmediately)
 	f, err := os.OpenFile(lockPath, os.O_RDWR, 0)
 	if errors.Is(err, fs.ErrPermission) {
 		f, err = os.Open(lockPath)
+		// LockFileEx requires write access for LOCKFILE_EXCLUSIVE_LOCK; a shared
+		// probe still detects any active exclusive writer lock on a read-only handle.
+		flags = lockfileFailImmediately
 	}
 	if err != nil {
 		return false
@@ -179,7 +183,7 @@ func lockDirHeld(dir string) bool {
 	defer func() { _ = f.Close() }()
 	h := syscall.Handle(f.Fd())
 	var ol syscall.Overlapped
-	if err := lockFileEx(h, lockfileExclusiveLock|lockfileFailImmediately, 0, 1, 0, &ol); err != nil {
+	if err := lockFileEx(h, flags, 0, 1, 0, &ol); err != nil {
 		return errors.Is(err, errorLockViolation)
 	}
 	_ = unlockFileEx(h, 0, 1, 0, &ol)

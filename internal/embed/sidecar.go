@@ -10,6 +10,7 @@ import (
 	"io"
 	"math"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -65,7 +66,8 @@ func migrateVectorSidecar(indexDir string, dek []byte) error {
 		return wErr
 	}
 	readMemo.Lock()
-	readMemo.path, readMemo.car, readMemo.enc = "", Sidecar{}, false
+	readMemo.writeGen++
+	clearMemoLocked()
 	readMemo.Unlock()
 	return nil
 }
@@ -296,6 +298,24 @@ func Path(dir string) string {
 	return strings.TrimSuffix(dir, string(os.PathSeparator)) + ".vectors.bin"
 }
 
+// ErrIndexBusy is returned when another process is actively updating the vector sidecar.
+var ErrIndexBusy = errors.New("embedding sidecar is already being updated by another process")
+
+func acquireEmbedLock(dir string) (func(), error) {
+	lockPath := Path(dir) + ".lock"
+	if err := atomicfile.MkdirSharedAll(filepath.Dir(lockPath)); err != nil {
+		return nil, err
+	}
+	release, ok, busy := atomicfile.TakeAdvisoryLock(lockPath, false)
+	if !ok {
+		if busy {
+			return nil, ErrIndexBusy
+		}
+		return nil, fmt.Errorf("lock embed sidecar %s", lockPath)
+	}
+	return release, nil
+}
+
 // EmbedIndex embeds the index's records through client and writes the sidecar.
 // keep decides which records are sent: it is how the caller keeps content the
 // trust policy withholds off the wire to an external endpoint. A nil keep
@@ -305,6 +325,11 @@ func EmbedIndex(dir string, client *Client, keep func(index.Record) bool) (Sidec
 }
 
 func embedIndexSync(ctx context.Context, dir string, client *Client, keep func(index.Record) bool) (Sidecar, error) {
+	release, err := acquireEmbedLock(dir)
+	if err != nil {
+		return Sidecar{}, err
+	}
+	defer release()
 	recs, gen, old, covered, err := prepareSidecar(dir, client, keep)
 	if err != nil {
 		return Sidecar{}, err
@@ -453,6 +478,23 @@ func truncate(s string) string {
 	return string(r[:limit-12]) + "\n[truncated]"
 }
 
+type sidecarLoadKey struct {
+	path     string
+	size     int64
+	modSec   int64
+	modNSec  int32
+	enc      bool
+	writeGen uint64
+}
+
+type sidecarLoad struct {
+	done chan struct{}
+	car  Sidecar
+	err  error
+}
+
+var readFileHook = readFile
+
 // readMemo keeps the last sidecar parsed by this process. One search reads the
 // file for the rerank and again for the semantic tier, and parsing a few hundred
 // megabytes twice is seconds the second time buys nothing for. It is valid for
@@ -462,24 +504,42 @@ func truncate(s string) string {
 // memoIdle without a read.
 var readMemo struct {
 	sync.Mutex
-	path  string
-	size  int64
-	mod   time.Time
-	enc   bool
-	car   Sidecar
-	timer *time.Timer
+	path     string
+	size     int64
+	mod      time.Time
+	enc      bool
+	car      Sidecar
+	timer    *time.Timer
+	gen      uint64
+	writeGen uint64
+	loading  map[sidecarLoadKey]*sidecarLoad
 }
 
 var memoIdle = 2 * time.Minute
 
+// clearMemoLocked invalidates any cached sidecar and neutralizes pending idle
+// timers; readMemo must be locked.
+func clearMemoLocked() {
+	readMemo.gen++
+	if readMemo.timer != nil {
+		readMemo.timer.Stop()
+		readMemo.timer = nil
+	}
+	readMemo.path, readMemo.car, readMemo.enc = "", Sidecar{}, false
+}
+
 // touchMemo restarts the idle clock; readMemo must be locked.
 func touchMemo() {
+	readMemo.gen++
+	gen := readMemo.gen
 	if readMemo.timer != nil {
 		readMemo.timer.Stop()
 	}
 	readMemo.timer = time.AfterFunc(memoIdle, func() {
 		readMemo.Lock()
-		readMemo.path, readMemo.car, readMemo.enc = "", Sidecar{}, false
+		if readMemo.gen == gen {
+			readMemo.path, readMemo.car, readMemo.enc, readMemo.timer = "", Sidecar{}, false, nil
+		}
 		readMemo.Unlock()
 	})
 }
@@ -490,7 +550,7 @@ func Read(dir string) (Sidecar, error) {
 	dek, err := vault.CheckUnlocked(dir)
 	if err != nil {
 		readMemo.Lock()
-		readMemo.path, readMemo.car, readMemo.enc = "", Sidecar{}, false
+		clearMemoLocked()
 		readMemo.Unlock()
 		return Sidecar{}, err
 	}
@@ -510,14 +570,46 @@ func Read(dir string) (Sidecar, error) {
 		readMemo.Unlock()
 		return car, nil
 	}
+	key := sidecarLoadKey{
+		path:     path,
+		size:     st.Size(),
+		modSec:   st.ModTime().Unix(),
+		modNSec:  int32(st.ModTime().Nanosecond()), //nolint:gosec // Nanosecond is always in [0, 999999999]
+		enc:      wantEnc,
+		writeGen: readMemo.writeGen,
+	}
+	if load, ok := readMemo.loading[key]; ok {
+		readMemo.Unlock()
+		<-load.done
+		return load.car, load.err
+	}
+	load := &sidecarLoad{done: make(chan struct{})}
+	if readMemo.loading == nil {
+		readMemo.loading = make(map[sidecarLoadKey]*sidecarLoad)
+	}
+	readMemo.loading[key] = load
+	startWriteGen := readMemo.writeGen
 	readMemo.Unlock()
-	car, err := readFile(path)
+
+	defer func() {
+		readMemo.Lock()
+		if readMemo.loading[key] == load {
+			delete(readMemo.loading, key)
+		}
+		readMemo.Unlock()
+		close(load.done)
+	}()
+
+	car, err := readFileHook(path)
+	load.car, load.err = car, err
 	if err != nil {
 		return car, err
 	}
 	readMemo.Lock()
-	readMemo.path, readMemo.size, readMemo.mod, readMemo.enc, readMemo.car = path, st.Size(), st.ModTime(), wantEnc, car
-	touchMemo()
+	if readMemo.writeGen == startWriteGen {
+		readMemo.path, readMemo.size, readMemo.mod, readMemo.enc, readMemo.car = path, st.Size(), st.ModTime(), wantEnc, car
+		touchMemo()
+	}
 	readMemo.Unlock()
 	return car, nil
 }
@@ -621,7 +713,8 @@ func write(dir string, s Sidecar) error {
 		defer clear(dek)
 	}
 	readMemo.Lock()
-	readMemo.path, readMemo.car, readMemo.enc = "", Sidecar{}, false
+	readMemo.writeGen++
+	clearMemoLocked()
 	readMemo.Unlock()
 	return atomicfile.WriteStream(Path(dir), 0o600, func(w io.Writer) error {
 		dst := w

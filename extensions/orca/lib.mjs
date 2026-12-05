@@ -1,9 +1,9 @@
 // Pure path, binary resolution, stand-down, and prompt/input helpers for the
 // Orca v2 trusted-worker plugin.
 
-import { existsSync, readFileSync } from "node:fs"
+import { accessSync, constants, readFileSync, statSync } from "node:fs"
 import { homedir } from "node:os"
-import { join } from "node:path"
+import { delimiter, join } from "node:path"
 
 export function orcaRoots(env = process.env, home = homedir(), platform = process.platform) {
   const override = env.DEJA_ORCA_ROOT?.trim()
@@ -19,10 +19,36 @@ export function orcaRoots(env = process.env, home = homedir(), platform = proces
   return [join(base, "orca"), join(base, "Orca")]
 }
 
-export function wellKnown(home = homedir(), platform = process.platform) {
+function isExecutableFile(p) {
+  try {
+    if (!statSync(p).isFile()) return false
+    accessSync(p, constants.X_OK)
+    return true
+  } catch {
+    return false
+  }
+}
+
+function findOnPath(exe, env = process.env, exists = isExecutableFile, platform = process.platform) {
+  const pathVal = env.PATH || (platform === "win32" ? env.Path : "") || ""
+  if (!pathVal) return ""
+  const sep = platform === "win32" ? ";" : delimiter
+  for (const rawDir of pathVal.split(sep)) {
+    const dir = rawDir.trim().replace(/^"(.*)"$/, "$1")
+    if (!dir) continue
+    const candidate = join(dir, exe)
+    if (exists(candidate)) return candidate
+  }
+  return ""
+}
+
+export function wellKnown(home = homedir(), platform = process.platform, env = process.env) {
   if (platform === "win32") {
+    const local = env?.LOCALAPPDATA || join(home, "AppData", "Local")
     return [
-      join(envLocalAppData(), "Programs", "deja", "deja.exe"),
+      join(local, "deja", "bin", "deja.exe"),
+      join(local, "Programs", "deja", "deja.exe"),
+      join(home, "go", "bin", "deja.exe"),
       join(home, ".local", "bin", "deja.exe"),
       join(home, "bin", "deja.exe"),
     ]
@@ -35,22 +61,24 @@ export function wellKnown(home = homedir(), platform = process.platform) {
   ]
 }
 
-function envLocalAppData() {
-  return process.env.LOCALAPPDATA || join(homedir(), "AppData", "Local")
-}
-
 export function resolveDeja(
   env = process.env,
   home = homedir(),
-  exists = existsSync,
+  exists = isExecutableFile,
   platform = process.platform,
 ) {
+  const exe = platform === "win32" ? "deja.exe" : "deja"
   const fromEnv = env.DEJA_BIN?.trim()
-  if (fromEnv) return fromEnv
-  for (const candidate of wellKnown(home, platform)) {
+  if (fromEnv) {
+    if (!fromEnv.includes("/") && !fromEnv.includes("\\")) return fromEnv
+    if (exists(fromEnv)) return fromEnv
+  }
+  const onPath = findOnPath(exe, env, exists, platform)
+  if (onPath) return onPath
+  for (const candidate of wellKnown(home, platform, env)) {
     if (exists(candidate)) return candidate
   }
-  return platform === "win32" ? "deja.exe" : "deja"
+  return exe
 }
 
 export function userPromptHookPresent(raw) {

@@ -1,55 +1,13 @@
 // deja-vu for pi: recall from the coding sessions already on this machine at
 // session start and on every prompt, and /deja to search them by hand.
 import { execFileSync } from "node:child_process";
-import { accessSync, closeSync, constants, existsSync, openSync, readSync } from "node:fs";
-import { createRequire } from "node:module";
+import { closeSync, existsSync, openSync, readSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, join } from "node:path";
+import { basename } from "node:path";
 
-import { argv, branchCompactionKey, branchHoldsRecall, contextText, createSessionStore, installerExtensionPaths, rememberEntry, sessionKey } from "./lib.mjs";
+import { argv, branchCompactionKey, branchHoldsRecall, contextText, createSessionStore, installerExtensionPaths, rememberEntry, resolveDeja, sessionKey } from "./lib.mjs";
 
-const require = createRequire(import.meta.url);
-
-const WINDOWS = process.platform === "win32";
-const PLATFORM = WINDOWS ? "windows" : process.platform;
-const ARCH = process.arch === "x64" ? "amd64" : process.arch;
-const EXE = WINDOWS ? "deja.exe" : "deja";
-
-// wellKnown lists the places a user's own install lands, for a pi started
-// from a launcher whose PATH never sourced a shell profile.
-function wellKnown(): string[] {
-  const home = homedir();
-  if (WINDOWS) {
-    const local = process.env.LOCALAPPDATA || join(home, "AppData", "Local");
-    return [join(local, "deja", "bin", EXE), join(home, ".local", "bin", EXE)];
-  }
-  return [join(home, ".local", "bin", EXE), "/usr/local/bin/deja", "/opt/homebrew/bin/deja", "/usr/bin/deja"];
-}
-
-// resolveDeja: what the user pointed at, then the deja they installed and keep
-// current, and only last the copy npm brought with this package — pinning
-// them to our bundled copy would freeze their memory at whatever version this
-// package was released against.
-function resolveDeja(): string {
-  const candidates: string[] = [process.env.DEJA_BIN || "", EXE, ...wellKnown()];
-  try {
-    candidates.push(require.resolve(`@vshulcz/deja-vu-${PLATFORM}-${ARCH}/bin/${EXE}`));
-  } catch {}
-  for (const candidate of candidates) {
-    if (!candidate) continue;
-    if (candidate.includes("/") || candidate.includes("\\")) {
-      try {
-        accessSync(candidate, constants.X_OK);
-      } catch {
-        continue;
-      }
-    }
-    return candidate;
-  }
-  return EXE;
-}
-
-const DEJA = resolveDeja();
+const DEJA: string = resolveDeja();
 
 // deja is asked for text, never for control flow: memory is optional
 // everywhere, and a throw here would end someone's turn.

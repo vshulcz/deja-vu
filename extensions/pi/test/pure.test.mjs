@@ -1,8 +1,11 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { delimiter, join } from "node:path"
 import { fileURLToPath } from "node:url"
-import { argv, branchCompactionKey, branchHoldsRecall, contextText, installerExtensionPath, installerExtensionPaths, sessionKey } from "../lib.mjs"
+import { argv, branchCompactionKey, branchHoldsRecall, contextText, installerExtensionPath, installerExtensionPaths, resolveDeja, sessionKey, wellKnown } from "../lib.mjs"
 
 test("the installer's extension is looked for where the installer writes it", () => {
   assert.equal(installerExtensionPath("/home/u"), "/home/u/.pi/agent/extensions/deja.ts")
@@ -104,4 +107,33 @@ test("branchCompactionKey distinguishes empty branches and each compaction gener
     ]),
     "c:1:c1:m1",
   )
+})
+
+test("resolveDeja searches PATH then wellKnown then bundled without short-circuiting to bare exe", () => {
+  const dir = mkdtempSync(join(tmpdir(), "pi-resolve-"))
+  try {
+    const exe = process.platform === "win32" ? "deja.exe" : "deja"
+    const dirNamedDeja = join(dir, "path-dir")
+    mkdirSync(join(dirNamedDeja, exe), { recursive: true })
+
+    const pathHitDir = join(dir, "path-bin")
+    mkdirSync(pathHitDir, { recursive: true })
+    const pathBin = join(pathHitDir, exe)
+    writeFileSync(pathBin, "#!/bin/sh\nexit 0\n")
+    if (process.platform !== "win32") chmodSync(pathBin, 0o755)
+
+    const emptyHome = join(dir, "empty-home")
+    const fakeBundled = join(dir, "bundled", exe)
+    mkdirSync(join(dir, "bundled"), { recursive: true })
+    writeFileSync(fakeBundled, "#!/bin/sh\nexit 0\n")
+    if (process.platform !== "win32") chmodSync(fakeBundled, 0o755)
+
+    assert.equal(resolveDeja("deja-nonexistent-test-bin-9999", { env: { PATH: pathHitDir }, home: emptyHome, bundledResolve: () => fakeBundled }), "deja-nonexistent-test-bin-9999")
+    assert.equal(resolveDeja(undefined, { env: { DEJA_BIN: join(dir, "missing-bin", exe), PATH: `${dirNamedDeja}${delimiter}${pathHitDir}` }, home: emptyHome, bundledResolve: () => fakeBundled }), pathBin)
+    assert.equal(resolveDeja(undefined, { env: { PATH: dirNamedDeja }, home: emptyHome, bundledResolve: () => fakeBundled }), fakeBundled)
+    const winWellKnown = wellKnown("C:\\Users\\alex", "win32", { LOCALAPPDATA: "C:\\Users\\alex\\AppData\\Local" })
+    assert.ok(winWellKnown.some((p) => p.endsWith("deja\\bin\\deja.exe") || p.endsWith("deja/bin/deja.exe")))
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
 })

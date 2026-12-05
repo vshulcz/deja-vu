@@ -1,6 +1,9 @@
-import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs"
+import { accessSync, chmodSync, constants, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs"
+import { createRequire } from "node:module"
 import { homedir, tmpdir } from "node:os"
-import { dirname, isAbsolute, join } from "node:path"
+import { dirname, isAbsolute, join, win32 } from "node:path"
+
+const require = createRequire(import.meta.url)
 
 // The pure half of the extension: everything that reads deja's output or
 // decides what this package adds, with no process and no host, so it can be
@@ -272,4 +275,103 @@ export function createSessionStore(name = "pi-pkg-cache", { maxSessions = 128, d
     writePromptCacheFile(f, data, sessionKey, maxSessions)
   }
   return { read, write, compact }
+}
+
+export function isExecutableFile(p, platform = process.platform) {
+  try {
+    if (!statSync(p).isFile()) return false
+    if (platform !== "win32") accessSync(p, constants.X_OK)
+    return true
+  } catch {
+    return false
+  }
+}
+
+export function findOnPath(env = process.env, platform = process.platform, exists = isExecutableFile) {
+  const pathKey = Object.keys(env || {}).find((k) => k.toLowerCase() === "path")
+  const raw = (pathKey ? env[pathKey] : "") || ""
+  if (!raw) return null
+  const sep = platform === "win32" ? ";" : ":"
+  const exe = platform === "win32" ? "deja.exe" : "deja"
+  const exts =
+    platform === "win32"
+      ? (env?.PATHEXT || ".EXE;.CMD;.BAT;.COM")
+          .split(";")
+          .map((e) => e.trim().toLowerCase())
+          .filter(Boolean)
+      : [""]
+
+  for (const dir of raw.split(sep)) {
+    const clean = dir.trim().replace(/^"(.*)"$/, "$1")
+    if (!clean) continue
+    if (platform === "win32") {
+      const exact = join(clean, exe)
+      if (exists(exact, platform)) return exact
+      for (const ext of exts) {
+        if (ext === ".exe") continue
+        const candidate = join(clean, `deja${ext}`)
+        if (exists(candidate, platform)) return candidate
+      }
+    } else {
+      const candidate = join(clean, exe)
+      if (exists(candidate, platform)) return candidate
+    }
+  }
+  return null
+}
+
+export function wellKnown(home = homedir(), platform = process.platform, env = process.env) {
+  if (platform === "win32") {
+    const local = (env && env.LOCALAPPDATA) || win32.join(home, "AppData", "Local")
+    return [
+      win32.join(local, "deja", "bin", "deja.exe"),
+      win32.join(local, "Programs", "deja", "deja.exe"),
+      win32.join(home, ".local", "bin", "deja.exe"),
+      win32.join(home, "go", "bin", "deja.exe"),
+    ]
+  }
+  return [
+    join(home, ".local", "bin", "deja"),
+    "/opt/homebrew/bin/deja",
+    "/usr/local/bin/deja",
+    "/usr/bin/deja",
+    join(home, "go", "bin", "deja"),
+  ]
+}
+
+export function resolveDeja(setting, opts = {}) {
+  const env = opts.env ?? process.env
+  const home = opts.home ?? homedir()
+  const platform = opts.platform ?? process.platform
+  const arch = opts.arch ?? process.arch
+  const exists = opts.exists ?? isExecutableFile
+  const bundledResolve = opts.bundledResolve ?? ((pkg) => require.resolve(pkg))
+  const exe = platform === "win32" ? "deja.exe" : "deja"
+  const explicit = typeof setting === "string" ? setting.trim() : ""
+  const envBin = typeof env?.DEJA_BIN === "string" ? env.DEJA_BIN.trim() : ""
+
+  for (const candidate of [explicit, envBin]) {
+    if (!candidate) continue
+    if (candidate.includes("/") || candidate.includes("\\")) {
+      if (exists(candidate, platform)) return candidate
+      continue
+    }
+    return candidate
+  }
+
+  const fromPath = findOnPath(env, platform, exists)
+  if (fromPath) return fromPath
+
+  for (const candidate of wellKnown(home, platform, env)) {
+    if (exists(candidate, platform)) return candidate
+  }
+
+  const goPlatform = platform === "win32" ? "windows" : platform
+  const goArch = arch === "x64" ? "amd64" : arch
+  try {
+    const bundled = bundledResolve(`@vshulcz/deja-vu-${goPlatform}-${goArch}/bin/${exe}`)
+    if (bundled && exists(bundled, platform)) return bundled
+  } catch {}
+
+  return exe
 }

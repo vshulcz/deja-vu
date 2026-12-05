@@ -462,28 +462,38 @@ func TestHookEmbedSentinelAndTimestampBranches(t *testing.T) {
 		t.Fatalf("readTimestampFile(garbage, fallback=true) = (%v, %v), want %v", ts, ok, modTime)
 	}
 
-	// canClaimEmbedSentinel holds fresh garbage / foreign claims and reclaims stale ones.
+	// claimDetachedSentinel + embedClaimHeld holds fresh garbage/foreign claims and reclaims stale or gone ones.
 	garbageSentinel := filepath.Join(tmp, "garbage.embed-running")
 	if wErr := os.WriteFile(garbageSentinel, []byte("corrupt-sentinel\n"), 0o600); wErr != nil {
 		t.Fatal(wErr)
 	}
-	if canClaimEmbedSentinel(garbageSentinel) {
-		t.Fatal("canClaimEmbedSentinel(fresh garbage) = true, want false")
+	if _, ok := claimDetachedSentinel(garbageSentinel, embedClaimHeld); ok {
+		t.Fatal("claimDetachedSentinel(fresh garbage, embedClaimHeld) = true, want false")
 	}
 	staleTime := time.Now().Add(-hookEmbedFallbackStale - time.Minute)
 	_ = os.Chtimes(garbageSentinel, staleTime, staleTime)
-	if !canClaimEmbedSentinel(garbageSentinel) {
-		t.Fatal("canClaimEmbedSentinel(stale garbage) = false, want true")
+	if _, ok := claimDetachedSentinel(garbageSentinel, embedClaimHeld); !ok {
+		t.Fatal("claimDetachedSentinel(stale garbage, embedClaimHeld) = false, want true")
 	}
 
 	foreignSentinel := filepath.Join(tmp, "foreign.embed-running")
 	writeClaim(t, foreignSentinel, 10*time.Second, "owner 424242 0 other-remote-host\n")
-	if canClaimEmbedSentinel(foreignSentinel) {
-		t.Fatal("canClaimEmbedSentinel(fresh foreign host) = true, want false")
+	if _, ok := claimDetachedSentinel(foreignSentinel, embedClaimHeld); ok {
+		t.Fatal("claimDetachedSentinel(fresh foreign host, embedClaimHeld) = true, want false")
 	}
 	_ = os.Chtimes(foreignSentinel, staleTime, staleTime)
-	if !canClaimEmbedSentinel(foreignSentinel) {
-		t.Fatal("canClaimEmbedSentinel(stale foreign host) = false, want true")
+	if _, ok := claimDetachedSentinel(foreignSentinel, embedClaimHeld); !ok {
+		t.Fatal("claimDetachedSentinel(stale foreign host, embedClaimHeld) = false, want true")
+	}
+
+	goneClaim := warmupClaim{
+		stamp: 1,
+		owner: &warmupOwner{pid: os.Getpid(), start: "mismatched-start", host: warmupHost()},
+	}
+	if _, alive, known := processStart(os.Getpid()); known && alive {
+		if embedClaimHeld(time.Now(), goneClaim, true, time.Now()) {
+			t.Fatal("embedClaimHeld(ownerGone) = true, want false")
+		}
 	}
 
 	// requestPeriodicEmbed cleans up .embed-running if spawning the detached worker fails.
@@ -548,5 +558,57 @@ func TestHookEmbedSentinelAndTimestampBranches(t *testing.T) {
 	t.Setenv("DEJA_EMBED_ASYNC_BATCH", "0")
 	if err := runHookEmbedPass(dir); err == nil {
 		t.Fatal("runHookEmbedPass(500 embeddings) = nil, want error")
+	}
+}
+
+func TestRequestPeriodicEmbedConcurrentDedups(t *testing.T) {
+	if _, alive, known := processStart(os.Getpid()); !known || !alive {
+		t.Skip("this platform cannot name a process")
+	}
+	for round := range 5 {
+		dir, _ := setupPeriodicEmbedTest(t, "[embed]\nevery = \"30m\"\n")
+		var spawns atomic.Int32
+		startEmbedWorker = func(*exec.Cmd) (int, error) {
+			spawns.Add(1)
+			time.Sleep(10 * time.Millisecond)
+			return os.Getpid(), nil
+		}
+
+		start := make(chan struct{})
+		var wg sync.WaitGroup
+		for range 16 {
+			wg.Go(func() {
+				<-start
+				requestPeriodicEmbed(dir)
+			})
+		}
+		close(start)
+		wg.Wait()
+		if got := spawns.Load(); got != 1 {
+			t.Fatalf("round %d: concurrent requestPeriodicEmbed spawned %d times, want 1", round, got)
+		}
+	}
+}
+
+func TestRunHookEmbedBusyDoesNotWriteRetryBackoff(t *testing.T) {
+	dir, _ := setupPeriodicEmbedTest(t, "[embed]\nevery = \"30m\"\n")
+	if err := os.WriteFile(embedRunningPath(dir), []byte("123"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	prevRunner := embedRunner
+	t.Cleanup(func() { embedRunner = prevRunner })
+	embedRunner = func(string) error { return embed.ErrIndexBusy }
+
+	runHookEmbed(dir)
+
+	if _, err := os.Stat(embedRunningPath(dir)); !os.IsNotExist(err) {
+		t.Fatalf("expected .embed-running removed when busy, err=%v", err)
+	}
+	if _, err := os.Stat(embedRetryPath(dir)); !os.IsNotExist(err) {
+		t.Fatalf("expected .embed-retry absent when busy, err=%v", err)
+	}
+	if _, err := os.Stat(embedLastPath(dir)); !os.IsNotExist(err) {
+		t.Fatalf("expected .embed-last untouched when busy, err=%v", err)
 	}
 }

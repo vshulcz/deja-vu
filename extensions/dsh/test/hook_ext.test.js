@@ -33,6 +33,16 @@ if (args[0] === "hook-ext") {
     process.stderr.write("unknown command hook-ext\\n");
     process.exit(2);
   }
+  if (${JSON.stringify(mode)} === "transient-once") {
+    if (op === "context" || op === "tool-before") {
+      const marker = ${JSON.stringify(calls)} + ".transient-" + op;
+      if (!fs.existsSync(marker)) {
+        fs.writeFileSync(marker, "1");
+        process.stderr.write("temporary failure\\n");
+        process.exit(1);
+      }
+    }
+  }
   if (op === "context") {
     process.stdout.write(JSON.stringify({ ok: true, kind: "hook", context: "EXT-CTX", note: "EXT-NOTE-CTX" }) + "\\n");
   } else if (op === "prompt") {
@@ -294,6 +304,30 @@ test("does not fall back when hook-ext returns ok:false JSON envelope on exit 1"
     const entries = stub.logged();
     assert.ok(entries.length >= 6, JSON.stringify(entries));
     assert.ok(entries.every((e) => e.args[0] === "hook-ext"), "expected zero legacy fallbacks on ok:false");
+  } finally {
+    stub.cleanup();
+  }
+});
+
+test("transient hook-ext exit 1 falls back once without disabling future hook-ext calls", { skip }, async () => {
+  const stub = makeExtStub("transient-once");
+  try {
+    await withDSHEnv(stub, "ext-transient", async (h) => {
+      const firstCtx = h.contexts.get("deja:project")(h.assembly("session-t1", "why"));
+      assert.match(firstCtx, /LEGACY-CTX/);
+      const nextPrompt = h.contexts.get("deja:recall")(h.assembly("session-t1", "why"));
+      assert.match(nextPrompt, /EXT-PROMPT/);
+
+      const firstTool = await h.postExecute({ name: "read", arguments: { file_path: "a.go" }, agent: { sessionId: "session-t1", session: { header: { cwd: stub.dir } } } }, {});
+      assert.equal(firstTool.additionalContexts[0].content[0].text, "LEGACY-TOOL-BEFORE");
+      const nextTool = await h.postExecute({ name: "read", arguments: { file_path: "b.go" }, agent: { sessionId: "session-t1", session: { header: { cwd: stub.dir } } } }, {});
+      assert.equal(nextTool.additionalContexts[0].content[0].text, "EXT-TOOL-BEFORE");
+    });
+
+    const extOps = stub.logged().filter((e) => e.args[0] === "hook-ext").map((e) => e.args[e.args.indexOf("--op") + 1]);
+    assert.ok(extOps.includes("context"));
+    assert.ok(extOps.includes("prompt"));
+    assert.equal(extOps.filter((op) => op === "tool-before").length, 2);
   } finally {
     stub.cleanup();
   }

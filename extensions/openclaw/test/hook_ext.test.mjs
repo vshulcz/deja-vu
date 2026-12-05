@@ -251,3 +251,59 @@ test(
     assert.equal(slashRes.text, "legacy:search zorbit\n\nlegacy note")
   },
 )
+
+test(
+  "passes hook cwd to every legacy fallback ask call",
+  { skip: process.platform === "win32" && "executable node shebang" },
+  async () => {
+    const p = await setupPlugin("legacy")
+    const wantCwd = realpathSync(p.work)
+    assert.notEqual(wantCwd, realpathSync(process.cwd()), "test fixture work dir must differ from process.cwd")
+
+    await p.registeredHooks.get("agent:bootstrap")({
+      context: { bootstrapFiles: [], sessionId: "s-cwd-1", workspaceDir: p.work },
+    })
+
+    await p.hooks.get("before_dispatch")(
+      { from: "4242" },
+      { sessionKey: "agent:main:dm:cwd", channelId: "telegram", trigger: "user" },
+    )
+    await p.hooks.get("before_prompt_build")(
+      { prompt: "how did we deploy?" },
+      { sessionKey: "agent:main:dm:cwd", workspaceDir: p.work, channelId: "telegram", trigger: "user", runId: "r1" },
+    )
+
+    await p.hooks.get("before_prompt_build")(
+      { prompt: "plain fallback check" },
+      { sessionKey: "agent:main:plain", workspaceDir: p.work, trigger: "user", runId: "r2" },
+    )
+
+    await p.hooks.get("before_compaction")(
+      { sessionFile: "/tmp/sess.jsonl" },
+      { sessionKey: "agent:main:plain", sessionId: "s-cwd-1", workspaceDir: p.work },
+    )
+
+    await p.hooks.get("session_end")(
+      { sessionId: "s-cwd-1" },
+      { sessionKey: "agent:main:plain", workspaceDir: p.work },
+    )
+
+    await p.middlewares[0](
+      { toolName: "exec", args: { command: "go test" }, cwd: p.work, result: { content: [{ type: "text", text: "FAIL" }] } },
+      { sessionId: "s-cwd-1" },
+    )
+
+    const fallbacks = p.readCalls().filter(
+      (c) =>
+        (c.args[0] === "hook-context" && !c.args.includes("--notes")) ||
+        c.args[0] === "hook-prompt" ||
+        c.args[0] === "hook-precompact" ||
+        c.args[0] === "hook-session-end" ||
+        c.args[0] === "hook-tool-after",
+    )
+    assert.equal(fallbacks.length, 6, `expected 6 fallback calls, got ${JSON.stringify(fallbacks)}`)
+    for (const c of fallbacks) {
+      assert.equal(c.cwd, wantCwd, `fallback ${JSON.stringify(c.args)} ran in ${c.cwd}, want ${wantCwd}`)
+    }
+  },
+)

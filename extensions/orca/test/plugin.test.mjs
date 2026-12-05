@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { delimiter, join } from "node:path"
 import test from "node:test"
 
 import {
@@ -14,8 +14,9 @@ import {
   resolveDeja,
   rewriteSubagentInput,
   userPromptHookPresent,
+  wellKnown,
 } from "../lib.mjs"
-import { createWorker } from "../worker.mjs"
+import { createWorker, runDeja } from "../worker.mjs"
 
 test("orca-plugin.json declares v2 trusted-worker contract cleanly", () => {
   const manifest = JSON.parse(readFileSync(new URL("../orca-plugin.json", import.meta.url), "utf8"))
@@ -203,4 +204,90 @@ test("worker resolves workspace cwd, injects recall, stands down, and runs comma
   assert.equal(notifications.length, 2)
   assert.equal(parseRecallArgs(["orca", "hook"]), "orca hook")
   assert.equal(formatNotificationBody("a\n  b"), "a b")
+})
+
+test("wellKnown puts Windows bin install before legacy Programs path and includes go bin", () => {
+  const local = join("C:\\Users\\alex", "AppData", "Local")
+  const wk = wellKnown("C:\\Users\\alex", "win32", { LOCALAPPDATA: local })
+  const modernIdx = wk.indexOf(join(local, "deja", "bin", "deja.exe"))
+  const legacyIdx = wk.indexOf(join(local, "Programs", "deja", "deja.exe"))
+  assert.ok(modernIdx >= 0, "expected modern Windows deja/bin/deja.exe path")
+  assert.ok(legacyIdx > modernIdx, "expected deja/bin/deja.exe before legacy Programs path")
+  assert.ok(wk.includes(join("C:\\Users\\alex", "go", "bin", "deja.exe")))
+})
+
+test("resolveDeja probes PATH, skips directories named deja, and honors bare explicit override", () => {
+  const root = mkdtempSync(join(tmpdir(), "deja-orca-path-"))
+  const dirEntry = join(root, "dir-entry")
+  const binEntry = join(root, "bin-entry")
+  const prevPath = process.env.PATH
+  try {
+    mkdirSync(join(dirEntry, "deja"), { recursive: true })
+    mkdirSync(binEntry, { recursive: true })
+    const fakeBin = join(binEntry, "deja")
+    writeFileSync(fakeBin, "#!/bin/sh\necho ok\n")
+    chmodSync(fakeBin, 0o755)
+
+    assert.equal(
+      resolveDeja({ PATH: `${dirEntry}${delimiter}${binEntry}` }, root),
+      fakeBin,
+    )
+    assert.equal(
+      resolveDeja({ DEJA_BIN: "deja-nonexistent-test-bin-9999", PATH: binEntry }, root),
+      "deja-nonexistent-test-bin-9999",
+    )
+  } finally {
+    if (prevPath === undefined) delete process.env.PATH
+    else process.env.PATH = prevPath
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test("worker default runDeja pipes stdin to the spawned deja binary", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "deja-orca-stdin-"))
+  const fakeBin = join(dir, "deja")
+  const prevBin = process.env.DEJA_BIN
+  try {
+    writeFileSync(
+      fakeBin,
+      `#!/usr/bin/env node
+const fs = require("node:fs");
+const input = fs.readFileSync(0, "utf8");
+const req = JSON.parse(input || "{}");
+process.stdout.write("RECALL:" + (req.cwd || "") + ":" + (req.prompt || "") + "\\n");
+`,
+    )
+    chmodSync(fakeBin, 0o755)
+    process.env.DEJA_BIN = fakeBin
+
+    const hooks = new Map()
+    const activate = createWorker({
+      owns: () => false,
+      run: (args, opts) => runDeja(args, { ...opts, timeoutMs: 5000 }),
+    })
+    await activate({
+      hooks: {
+        on(event, fn) {
+          hooks.set(event, fn)
+        },
+      },
+      commands: { register() {} },
+      host: {
+        async call(method) {
+          if (method === "workspace.list") return { workspaces: [{ id: "ws-1", path: "/Users/alex/repo" }] }
+          return {}
+        },
+      },
+    })
+
+    const out = await hooks.get("agent.prompt.before")(
+      { workspaceId: "ws-1", terminalId: "t-1", prompt: "hello world" },
+      (p) => p,
+    )
+    assert.equal(out.prompt, "hello world\n\nRECALL:/Users/alex/repo:hello world")
+  } finally {
+    if (prevBin === undefined) delete process.env.DEJA_BIN
+    else process.env.DEJA_BIN = prevBin
+    rmSync(dir, { recursive: true, force: true })
+  }
 })

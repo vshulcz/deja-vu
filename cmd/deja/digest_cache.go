@@ -241,6 +241,52 @@ func writeHookCacheEntry(dir, cwd string, e hookCacheEntry) {
 	}
 }
 
+// claimDetachedSentinel atomically claims a detached-worker sentinel via
+// O_CREATE|O_EXCL, reclaiming unheld claims. When a freshly created file is
+// empty (parsed is false), held uses modTime.
+func claimDetachedSentinel(sentinel string, held func(now time.Time, claim warmupClaim, parsed bool, modTime time.Time) bool) (int64, bool) {
+	if err := atomicfile.MkdirSharedAll(filepath.Dir(sentinel)); err != nil {
+		return 0, false
+	}
+	now := time.Now()
+	f, err := atomicfile.OpenSharedFile(sentinel, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		if !os.IsExist(err) {
+			return 0, false
+		}
+		b, readErr := os.ReadFile(sentinel)
+		fi, statErr := os.Stat(sentinel)
+		if readErr == nil && statErr == nil {
+			claim, parsed := parseWarmupClaim(b)
+			if held(now, claim, parsed, fi.ModTime()) {
+				return 0, false
+			}
+			_ = os.Remove(sentinel)
+		} else if !os.IsNotExist(readErr) && !os.IsNotExist(statErr) {
+			return 0, false
+		}
+		f, err = atomicfile.OpenSharedFile(sentinel, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+		if err != nil {
+			return 0, false
+		}
+	}
+	stamp := now.UnixNano()
+	_, writeErr := fmt.Fprintln(f, stamp)
+	closeErr := f.Close()
+	if writeErr != nil || closeErr != nil {
+		_ = os.Remove(sentinel)
+		return 0, false
+	}
+	return stamp, true
+}
+
+func hookRefreshClaimHeld(now time.Time, claim warmupClaim, parsed bool, modTime time.Time) bool {
+	if parsed && claim.state() == ownerLive {
+		return true
+	}
+	return within(now.Sub(modTime), 2*time.Minute)
+}
+
 // requestHookRefresh spawns a detached `deja hook-refresh` for cwd; a
 // same-named sentinel prevents stampedes. Best effort by design.
 func requestHookRefresh(dir, cwd string) {
@@ -249,26 +295,20 @@ func requestHookRefresh(dir, cwd string) {
 	}
 	sentinel := hookCachePath(dir, cwd) + ".refreshing"
 	// Waiting for the index lock can outlast the window, as in warmup (#5719).
-	if b, err := os.ReadFile(sentinel); err == nil {
-		if claim, ok := parseWarmupClaim(b); ok && claim.state() == ownerLive {
-			return
-		}
-	}
-	if fi, err := os.Stat(sentinel); err == nil && time.Since(fi.ModTime()) < 2*time.Minute {
-		return
-	}
-	stamp := time.Now().UnixNano()
-	if err := atomicfile.Write(sentinel, []byte(strconv.FormatInt(stamp, 10)), 0o600); err != nil {
+	stamp, ok := claimDetachedSentinel(sentinel, hookRefreshClaimHeld)
+	if !ok {
 		return
 	}
 	exe, err := os.Executable()
 	if err != nil {
+		_ = os.Remove(sentinel)
 		return
 	}
 	cmd := proc.CommandContext(context.Background(), exe, "hook-refresh")
 	cmd.Env = append(os.Environ(), "DEJA_HOOK_REFRESH=1", "CLAUDE_PROJECT_DIR="+cwd)
 	devNull, err := os.OpenFile(os.DevNull, os.O_WRONLY, 0)
 	if err != nil {
+		_ = os.Remove(sentinel)
 		return
 	}
 	defer func() { _ = devNull.Close() }()
@@ -298,6 +338,7 @@ func runHookRefresh(dir string) {
 	if cwd == "" {
 		cwd, _ = os.Getwd()
 	}
+	defer func() { _ = os.Remove(hookCachePath(dir, cwd) + ".refreshing") }()
 	// The digest is recomputed from the index, so refreshing it off a stale
 	// index only re-serves the same snapshot: a project whose newest session
 	// reversed an earlier decision kept handing the agent the earlier one for
@@ -315,7 +356,6 @@ func runHookRefresh(dir string) {
 	}
 	loadRepoSymbolMapTo(dir, cwd)
 	writeHookCacheEntry(dir, cwd, hookDigestEntryFor(dir, ""))
-	_ = os.Remove(hookCachePath(dir, cwd) + ".refreshing")
 }
 
 // hookDigestResultFor is hookDigestResult for a caller that was told which
