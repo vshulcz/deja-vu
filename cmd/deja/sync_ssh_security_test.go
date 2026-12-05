@@ -54,8 +54,8 @@ func TestSyncSSHRejectsLeadingDashAndPassesDoubleDash(t *testing.T) {
 	if err := os.WriteFile(peers.Path(), []byte(poisoned), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := runSyncAll(os.Getenv("DEJA_INDEX_DIR"), false); err != nil {
-		t.Fatalf("runSyncAll with only poisoned peer: %v", err)
+	if err := runSyncAll(os.Getenv("DEJA_INDEX_DIR"), false); err == nil {
+		t.Fatal("expected error from runSyncAll with poisoned peer")
 	}
 	if called {
 		t.Fatal("sshRunner must not run for poisoned peers.json host")
@@ -315,4 +315,28 @@ func TestSyncSSHPullDefersRemoteWatermarkUntilLocalImportSucceeds(t *testing.T) 
 			t.Fatal("expected cleanup after legacy scp failure")
 		}
 	})
+}
+
+func TestRunSyncAllRejectsInvalidStoredPeerHost(t *testing.T) {
+	setupLocalIndex(t)
+	t.Setenv("DEJA_PEERS_FILE", os.Getenv("DEJA_INDEX_DIR")+"-peers.json")
+
+	old := sshRunner
+	defer func() { sshRunner = old }()
+	called := false
+	sshRunner = func(name string, args ...string) (string, error) {
+		called = true
+		return "", nil
+	}
+
+	raw := `{"peers":[{"host":"-oProxyCommand=id"}]}`
+	if err := os.WriteFile(peers.Path(), []byte(raw), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := runSyncAll(os.Getenv("DEJA_INDEX_DIR"), false); err == nil {
+		t.Fatal("expected runSyncAll to reject invalid stored peer host")
+	}
+	if called {
+		t.Fatal("sshRunner must not be called for invalid stored peer host")
+	}
 }

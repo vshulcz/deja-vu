@@ -429,11 +429,7 @@ func withoutHiddenProjects(snaps []usage.Snapshot, hidden map[string]bool) ([]us
 	return kept, len(snaps) - len(kept)
 }
 
-// snapshotWithheld decides whether a stored digest may go on the page. A record
-// that names its own projects is answered by the policy alone, which is what
-// makes it right when the sessions behind it have left the index (#2324). One
-// written before that field existed can only be recognised by the names of the
-// projects a rule is hiding now, and that is the older, weaker test.
+// hiddenProjectsForDir collects project names hidden by policy or ignore rules in dir.
 func hiddenProjectsForDir(dir string, pol policy.Policy, metas []model.Session) map[string]bool {
 	hidden := policyHiddenProjects(policy.ActivationSearch, metas)
 	all, err := index.AllMeta(dir)
@@ -449,7 +445,7 @@ func hiddenProjectsForDir(dir string, pol policy.Policy, metas []model.Session) 
 		}
 		if m.Project != "" {
 			hidden[m.Project] = true
-			if trimmed := strings.TrimPrefix(m.Project, "imported:"); trimmed != "" {
+			if trimmed := model.BareProject(m.Project); trimmed != "" {
 				hidden[trimmed] = true
 			}
 		}
@@ -473,6 +469,11 @@ func visibleLogSnapshots(dir string, snaps []usage.Snapshot) []usage.Snapshot {
 	return out
 }
 
+// snapshotWithheld decides whether a stored digest may go on the page. A record
+// that names its own projects is answered by the policy alone, which is what
+// makes it right when the sessions behind it have left the index (#2324). One
+// written before that field existed can only be recognised by the names of the
+// projects a rule is hiding now, and that is the older, weaker test.
 func snapshotWithheld(pol policy.Policy, sn usage.Snapshot, hidden map[string]bool) bool {
 	if len(sn.Projects) > 0 {
 		for _, project := range sn.Projects {

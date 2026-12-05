@@ -104,11 +104,15 @@ type TestHistory struct {
 // ScanTestHistory reads every command and tool-output record once and returns
 // the build and test history in it.
 func ScanTestHistory(dir string) (TestHistory, error) {
-	return ScanTestHistoryAllowed(dir, nil)
+	return scanTestHistory(dir, excludedHarnesses(), nil)
 }
 
 // ScanTestHistoryAllowed is ScanTestHistory filtered by an optional caller policy predicate.
 func ScanTestHistoryAllowed(dir string, allow func(SessionMeta) bool) (TestHistory, error) {
+	return scanTestHistory(dir, excludedHarnesses(), allow)
+}
+
+func scanTestHistory(dir string, excluded map[string]bool, allow func(SessionMeta) bool) (TestHistory, error) {
 	out := TestHistory{Tools: map[string]int{}}
 	type pending struct {
 		tool    string
@@ -155,7 +159,6 @@ func ScanTestHistoryAllowed(dir string, allow func(SessionMeta) bool) (TestHisto
 			b.NoVerdict++
 		}
 	}
-	excluded := excludedHarnesses()
 	err := eachRecordOfRoles(dir, map[string]bool{roleCommand: true, roleToolOutput: true},
 		func(meta SessionMeta, r Record) {
 			if excluded[strings.ToLower(meta.Harness)] {
