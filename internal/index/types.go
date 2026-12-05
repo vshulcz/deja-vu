@@ -199,9 +199,14 @@ type SessionDerived struct {
 
 // SessionMeta is the manifest's row for one indexed session.
 type SessionMeta struct {
-	ID, Harness, Project, Path, Title string
-	Started, Updated                  time.Time
-	Ord                               uint32
+	ID      string    `json:"ID"`
+	Harness string    `json:"Harness"`
+	Project string    `json:"Project"`
+	Path    string    `json:"Path"`
+	Title   string    `json:"Title"`
+	Started time.Time `json:"Started"`
+	Updated time.Time `json:"Updated"`
+	Ord     uint32    `json:"Ord"`
 	SessionWatermark
 	SessionDerived
 	// Shared marks a row that covers more than one conversation: two

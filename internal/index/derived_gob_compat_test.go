@@ -132,8 +132,8 @@ func TestDerivedGobEmbeddedAndFlatJSONAndGobCompat(t *testing.T) {
 		t.Fatalf("json.Marshal: %v", err)
 	}
 	var obj map[string]any
-	if err := json.Unmarshal(rawJSON, &obj); err != nil {
-		t.Fatalf("json.Unmarshal map: %v", err)
+	if unmarshalErr := json.Unmarshal(rawJSON, &obj); unmarshalErr != nil {
+		t.Fatalf("json.Unmarshal map: %v", unmarshalErr)
 	}
 	for _, key := range []string{"Counted", "Words", "LastMsg", "Opening", "Asked", "Touched", "TouchHits", "Settled", "RanCommand", "GaveUp", "Hit", "Rules", "Revokes", "Planted"} {
 		if _, ok := obj[key]; !ok {
@@ -187,11 +187,11 @@ func TestDerivedGobEmbeddedAndFlatJSONAndGobCompat(t *testing.T) {
 		Files:   map[string]FileState{},
 		Empty:   map[string]testFlatSessionMeta{"claude:e1": flatRow},
 	}
-	if err := writeGobAtomic(filepath.Join(dirLegacy, "manifest.gob"), flatCore); err != nil {
-		t.Fatalf("writeGobAtomic manifest.gob: %v", err)
+	if writeErr := writeGobAtomic(filepath.Join(dirLegacy, "manifest.gob"), flatCore); writeErr != nil {
+		t.Fatalf("writeGobAtomic manifest.gob: %v", writeErr)
 	}
-	if err := writeGobAtomic(filepath.Join(dirLegacy, "sessions.gob"), map[string]testFlatSessionMeta{"claude:s1": flatRow}); err != nil {
-		t.Fatalf("writeGobAtomic sessions.gob: %v", err)
+	if writeErr := writeGobAtomic(filepath.Join(dirLegacy, "sessions.gob"), map[string]testFlatSessionMeta{"claude:s1": flatRow}); writeErr != nil {
+		t.Fatalf("writeGobAtomic sessions.gob: %v", writeErr)
 	}
 
 	gotManifest, err := readManifest(dirLegacy)
@@ -212,8 +212,8 @@ func TestDerivedGobEmbeddedAndFlatJSONAndGobCompat(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			dirOut := t.TempDir()
 			if tc.name == "writeManifestOnly" {
-				if _, err := writeSessionsBinAtomicStat(filepath.Join(dirOut, "sessions.bin"), map[string]SessionMeta{"claude:s1": want}); err != nil {
-					t.Fatalf("seed sessions.bin: %v", err)
+				if _, seedErr := writeSessionsBinAtomicStat(filepath.Join(dirOut, "sessions.bin"), map[string]SessionMeta{"claude:s1": want}); seedErr != nil {
+					t.Fatalf("seed sessions.bin: %v", seedErr)
 				}
 			}
 			m := Manifest{
@@ -223,19 +223,19 @@ func TestDerivedGobEmbeddedAndFlatJSONAndGobCompat(t *testing.T) {
 				Sessions: map[string]SessionMeta{"claude:s1": want},
 				Empty:    map[string]SessionMeta{"claude:e1": want},
 			}
-			if err := tc.fn(dirOut, m); err != nil {
-				t.Fatalf("%s: %v", tc.name, err)
+			if runErr := tc.fn(dirOut, m); runErr != nil {
+				t.Fatalf("%s: %v", tc.name, runErr)
 			}
 			var decoded testFlatManifestCore
-			if err := readGob(filepath.Join(dirOut, "manifest.gob"), &decoded); err != nil {
-				t.Fatalf("readGob flat manifest.gob: %v", err)
+			if decodeErr := readGob(filepath.Join(dirOut, "manifest.gob"), &decoded); decodeErr != nil {
+				t.Fatalf("readGob flat manifest.gob: %v", decodeErr)
 			}
 			if !reflect.DeepEqual(decoded.Empty["claude:e1"], flatRow) {
 				t.Fatalf("decoded flat Empty mismatch:\ngot:  %+v\nwant: %+v", decoded.Empty["claude:e1"], flatRow)
 			}
-			gotBack, err := readManifest(dirOut)
-			if err != nil {
-				t.Fatalf("readManifest round-trip: %v", err)
+			gotBack, readErr := readManifest(dirOut)
+			if readErr != nil {
+				t.Fatalf("readManifest round-trip: %v", readErr)
 			}
 			assertSessionMetaEqual(t, "roundtrip.Empty", want, gotBack.Empty["claude:e1"])
 		})
