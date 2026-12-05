@@ -663,14 +663,13 @@ func mcpEntryWritable(path, blockKey string) error {
 
 func installMCPJSON(path, exe string, uninstall bool) (installResult, error) {
 	command, args := mcpCommandArgs(exe)
-	return installMCPJSONEntry(path, "mcpServers", map[string]any{"command": command, "args": args}, uninstall)
+	return installMCPJSONEntry(path, map[string]any{"command": command, "args": args}, uninstall)
 }
 
-// installMCPJSONEntry is installMCPJSON for a client whose block has another
-// name or whose entry carries more than the command: Muse reads the legacy
-// mcp_servers as well as mcpServers, and wants a type and a mode (#4709).
-func installMCPJSONEntry(path, blockKey string, entry map[string]any, uninstall bool) (installResult, error) {
-	return runJSONMCPSpec(path, blockKey, entry, uninstall, false)
+// installMCPJSONEntry is installMCPJSON for an entry that carries more than
+// the command (#4709).
+func installMCPJSONEntry(path string, entry map[string]any, uninstall bool) (installResult, error) {
+	return runJSONMCPSpec(path, "mcpServers", entry, uninstall, false)
 }
 
 // autoTargetFor maps a detected harness to the deepest integration it has: the

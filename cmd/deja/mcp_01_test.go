@@ -3060,7 +3060,7 @@ args = ["mcp"]
 
 func TestDoctorDejaKeyProbesCountEntries(t *testing.T) {
 	dir := t.TempDir()
-	jsonProbe := doctorJSONDejaKeys("mcpServers")
+	jsonProbe := doctorJSONDejaKeys()
 
 	jsonTwo := filepath.Join(dir, "two.json")
 	if err := os.WriteFile(jsonTwo, []byte(`{

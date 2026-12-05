@@ -1,8 +1,6 @@
 package main
 
 import (
-	"bytes"
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -75,91 +73,12 @@ func vsCodeFirstRoot() string {
 }
 
 func installVSCodeMCP(exe string, uninstall bool) (installResult, error) {
-	dirs := vsCodeUserDirs()
-	if len(dirs) == 0 {
-		// No VS Code User folder yet. On install, write the config the stable
-		// host will read once it exists — the same "ready before the harness"
-		// the cursor and gemini targets give. On uninstall there is nothing to
-		// remove.
-		if uninstall {
-			return installResult{Path: filepath.Join(vsCodeDefaultUserDir(), "mcp.json"), Action: "unchanged"}, nil
-		}
-		dirs = []string{vsCodeDefaultUserDir()}
-	}
-	// Every host's result, folded: the last host's alone was the answer, and
-	// the others were written in silence (#3233).
-	var results []installResult
-	for _, dir := range dirs {
-		r, err := installVSCodeMCPAt(filepath.Join(dir, "mcp.json"), exe, uninstall)
-		if err != nil {
-			return installResult{}, err
-		}
-		results = append(results, r)
-	}
-	return wroteAll(results...), nil
+	return wireRegisteredMCP("vscode", exe, uninstall)
 }
 
 // installVSCodeMCPAt writes one mcp.json. deja's entry is merged into the
 // `servers` map and every other server is left untouched; uninstall removes
 // only deja's.
 func installVSCodeMCPAt(path, exe string, uninstall bool) (installResult, error) {
-	old, err := readConfig(path)
-	if err != nil {
-		return installResult{}, err
-	}
-	// VS Code writes mcp.json with comments and trailing commas by default, so a
-	// strict parse would refuse a file the editor itself produced. Route JSONC
-	// through the comment-preserving path, the way the other MCP targets do.
-	if len(bytes.TrimSpace(old)) > 0 && configIsJSONC(old) {
-		command, args := mcpCommandArgs(exe)
-		return writeJSONCEntry(path, old, "servers",
-			map[string]any{"type": "stdio", "command": command, "args": args}, uninstall)
-	}
-	var root map[string]any
-	if len(bytes.TrimSpace(old)) == 0 {
-		if uninstall {
-			return installResult{Path: path, Action: "unchanged"}, nil
-		}
-		root = map[string]any{}
-	} else if uerr := json.Unmarshal(old, &root); uerr != nil {
-		return installResult{}, configParseError(path, uerr)
-	}
-	servers, _ := root["servers"].(map[string]any)
-	if servers == nil {
-		if uninstall {
-			return installResult{Path: path, Action: "unchanged"}, nil
-		}
-		servers = map[string]any{}
-		root["servers"] = servers
-	}
-	var note string
-	if uninstall {
-		delete(servers, "deja")
-		removeAdoptedDejaEntries(path, "servers", servers)
-		note = leftDejaEntriesNote(servers)
-		if len(servers) == 0 {
-			delete(root, "servers")
-		}
-	} else {
-		// An entry wired by hand under another name is taken over, not given
-		// a sibling that starts deja twice (#4556, as #2269 for mcpServers).
-		key := dejaEntryKey(servers)
-		if key != "deja" {
-			noteBlockAdded(path, "servers."+key)
-		}
-		command, args := mcpCommandArgs(exe)
-		servers[key] = map[string]any{"type": "stdio", "command": command, "args": args}
-		note = withOtherDejaEntries("", servers, key)
-	}
-	next, err := marshalConfigLike(old, root)
-	if err != nil {
-		return installResult{}, err
-	}
-	next = append(next, '\n')
-	noteCreatedDirs(filepath.Dir(path))
-	if merr := os.MkdirAll(filepath.Dir(path), 0o755); merr != nil {
-		return installResult{}, merr
-	}
-	a, err := writeIfChanged(path, old, next)
-	return installResult{Path: path, Action: a, Note: note}, err
+	return runJSONSpec(vsCodeMCPSpecAt(path, exe), uninstall)
 }

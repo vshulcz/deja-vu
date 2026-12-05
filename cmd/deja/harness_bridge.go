@@ -236,26 +236,41 @@ func runJSONSpec(spec *harness.JSONMCPSpec, uninstall bool) (installResult, erro
 		if err != nil {
 			return installResult{}, err
 		}
+		path := ures.Path
+		if path == "" {
+			path = cp.TargetPath()
+		}
+		note := ures.Note
+		if note == "" {
+			note = leftNamedDejaEntriesNote(ures.LeftKeys)
+		}
 		return installResult{
-			Path:   cp.Path,
+			Path:   path,
 			Action: ures.Action,
-			Note:   leftNamedDejaEntriesNote(ures.LeftKeys),
+			Note:   note,
 		}, nil
 	}
 	wres, err := cp.Wire()
 	if err != nil {
 		return installResult{}, err
 	}
-	note := replacedEntryNote(wres.PrevEntry, cp.Entry)
-	if wres.PreservedDisabled {
-		if note != "" {
-			note += "; "
-		}
-		note += switchedOffNote
+	path := wres.Path
+	if path == "" {
+		path = cp.TargetPath()
 	}
-	note = withOtherDejaNames(note, wres.LeftKeys)
+	note := wres.Note
+	if note == "" {
+		note = replacedEntryNote(wres.PrevEntry, cp.Entry)
+		if wres.PreservedDisabled {
+			if note != "" {
+				note += "; "
+			}
+			note += switchedOffNote
+		}
+		note = withOtherDejaNames(note, wres.LeftKeys)
+	}
 	return installResult{
-		Path:   cp.Path,
+		Path:   path,
 		Action: wres.Action,
 		Note:   note,
 	}, nil
@@ -334,15 +349,22 @@ func probeDoctorJSONWired(path, key string) bool {
 }
 
 func probeDoctorJSONBlockWired(path, blockKey string) bool {
-	ops, ioErr, lastOld := newDoctorJSONOps()
-	spec := &harness.JSONMCPSpec{
-		Path:     path,
-		BlockKey: blockKey,
-		Ops:      ops,
+	return probeDoctorJSONSpecWired(&harness.JSONMCPSpec{BlockKey: blockKey}, path)
+}
+
+func probeDoctorJSONSpecWired(base *harness.JSONMCPSpec, path string) bool {
+	if base == nil {
+		return false
 	}
-	res, err := spec.Probe()
+	ops, ioErr, lastOld := newDoctorJSONOps()
+	cp := *base
+	cp.Path = path
+	cp.PathFn = nil
+	cp.WritePathFn = nil
+	cp.Ops = ops
+	res, err := cp.Probe()
 	if err != nil {
-		if *ioErr == nil {
+		if *ioErr == nil && !cp.DisableRawFallback {
 			return strings.Contains(string(*lastOld), `"deja"`)
 		}
 		return false
@@ -355,13 +377,20 @@ func probeDoctorJSONKeys(path, key string) []string {
 }
 
 func probeDoctorJSONBlockKeys(path, blockKey string) []string {
-	ops, _, _ := newDoctorJSONOps()
-	spec := &harness.JSONMCPSpec{
-		Path:     path,
-		BlockKey: blockKey,
-		Ops:      ops,
+	return probeDoctorJSONSpecKeys(&harness.JSONMCPSpec{BlockKey: blockKey}, path)
+}
+
+func probeDoctorJSONSpecKeys(base *harness.JSONMCPSpec, path string) []string {
+	if base == nil {
+		return nil
 	}
-	res, err := spec.Probe()
+	ops, _, _ := newDoctorJSONOps()
+	cp := *base
+	cp.Path = path
+	cp.PathFn = nil
+	cp.WritePathFn = nil
+	cp.Ops = ops
+	res, err := cp.Probe()
 	if err != nil {
 		return nil
 	}

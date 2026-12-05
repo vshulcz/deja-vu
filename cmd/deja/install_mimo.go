@@ -20,7 +20,7 @@ func mimoConfigPath() string {
 }
 
 func installMimoMCP(exe string, uninstall bool) (installResult, error) {
-	return installOpencodeShaped(sources.MimoConfigDir(), "mimocode", exe, uninstall)
+	return wireRegisteredMCP("mimo", exe, uninstall)
 }
 
 func installMimo(exe string, uninstall bool) (installResult, error) {

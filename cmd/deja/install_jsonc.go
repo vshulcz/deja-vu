@@ -13,7 +13,7 @@ import (
 )
 
 func installOpencode(exe string, uninstall bool) (installResult, error) {
-	return installOpencodeShaped(filepath.Join(opencodeConfigHome(), "opencode"), "opencode", exe, uninstall)
+	return wireRegisteredMCP("opencode", exe, uninstall)
 }
 
 // installOpencodeShaped writes the `mcp` block into a config of OpenCode's
