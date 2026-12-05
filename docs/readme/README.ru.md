@@ -59,7 +59,7 @@ curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh | s
 | [agentmemory](https://github.com/rohitg00/agentmemory) | Импорт Claude JSONL (`34/100`) | Опционально (BM25 без ключа) | 745 токенов (7 инструментов) | 95 с (`145 ms` p50) | 689 MB npm + движок 28 MB, 4 порта |
 | [Mem0](https://github.com/mem0ai/mem0) | Нет — запись только вперёд | Да (`gpt-5-mini` / API) | Облако / Docker / SDK | — (только вперёд) | Облачный API или Docker-сервер |
 
-<sub>Все драйверы, корпуса и счётчик токенов `tools/list` (`tiktoken o200k_base`) лежат в этом репозитории — [day-zero бенчмарк](https://vshulcz.github.io/deja-vu/guide/day-zero.html) &middot; [полное сравнение](https://vshulcz.github.io/deja-vu/guide/compare.html) &middot; [прогоны LongMemEval и LoCoMo](https://vshulcz.github.io/deja-vu/guide/benchmarks.html).</sub>
+<sub>97.2% R@5 — LongMemEval-S (все 500 вопросов); 36/100 hit@5 — более жёсткий day-zero прогон по 100 сырым запросам без предподготовки. Все драйверы, корпуса и счётчик токенов `tools/list` (`tiktoken o200k_base`) лежат в этом репозитории — [day-zero бенчмарк](https://vshulcz.github.io/deja-vu/guide/day-zero.html) &middot; [полное сравнение](https://vshulcz.github.io/deja-vu/guide/compare.html) &middot; [прогоны LongMemEval и LoCoMo](https://vshulcz.github.io/deja-vu/guide/benchmarks.html).</sub>
 <!-- compare:end -->
 
 ```sh
@@ -146,7 +146,7 @@ added 1 entry to .deja/memory.jsonl
 nothing is committed: review with `git diff .deja/` and commit it like code
 ```
 
-Записи очищаются при записи (совпадения с секретами отклоняются), сортируются по хешу содержимого и сочетаются с `merge=union` в `.deja/.gitattributes` для чистого слияния параллельных веток. Клонированные репозитории загружают их в контуре недоверенного контекста (`{"activations":{"auto":{"repo":false}}}` в `policy.json` отключает вброс хуками). Подробнее в [руководстве по памяти репозитория](https://vshulcz.github.io/deja-vu/ru/guide/repo-memory.html).
+Записи очищаются при записи (совпадения с секретами отклоняются), сортируются по хешу содержимого и сочетаются с `merge=union` в `.deja/.gitattributes` для чистого слияния параллельных веток. Клонированные репозитории загружают их в контуре недоверенного контекста (`{"activations":{"auto":{"repo":false}}}` в `policy.json` отключает вброс хуками). Подробнее в [руководстве по памяти репозитория](https://vshulcz.github.io/deja-vu/guide/repo-memory.html).
 
 В GitHub Actions `deja` можно запускать напрямую без отдельного шага установки:
 
@@ -209,7 +209,7 @@ $ deja "jwt refresh token"
 
 </details>
 
-Справочник: [CLI-команды](https://vshulcz.github.io/deja-vu/ru/guide/commands.html) · [JSON-схема](../json-output.md).
+Справочник: [CLI-команды](https://vshulcz.github.io/deja-vu/guide/commands.html) · [JSON-схема](../json-output.md).
 
 ### Инструменты MCP
 
@@ -368,7 +368,7 @@ deja embed
 
 ## Бенчмарки
 
-88.9% hit@1 на очищенном наборе LongMemEval-S из 470 вопросов (`88.2% hit@1`, `97.2% R@5` на всех 500 вопросах), `71.9% hit@1` на LoCoMo, экономия `58%` токенов на повторных задачах и `0.7–0.8 ms` поиск в процессе (`deja bench recall`). Воспроизводимые драйверы включены в репозиторий ([руководство по бенчмаркам](https://vshulcz.github.io/deja-vu/ru/guide/benchmarks.html)).
+88.9% hit@1 на очищенном наборе LongMemEval-S из 470 вопросов (`88.2% hit@1`, `97.2% R@5` на всех 500 вопросах), `71.9% hit@1` на LoCoMo, экономия `58%` токенов на повторных задачах и `0.7–0.8 ms` поиск в процессе (`deja bench recall`). Воспроизводимые драйверы включены в репозиторий ([руководство по бенчмаркам](https://vshulcz.github.io/deja-vu/guide/benchmarks.html)).
 
 ```sh
 deja bench recall     # 100-запросный двуязычный регрессионный прогон ранжирования
@@ -423,9 +423,9 @@ rm -rf ~/.cache/deja ~/.local/share/deja ~/.config/deja
 
 ## Документация
 
-- [Быстрый старт](https://vshulcz.github.io/deja-vu/ru/guide/getting-started.html) · [Архитектура](../ARCHITECTURE.md) · [Справочник CLI и конфигурации](https://vshulcz.github.io/deja-vu/ru/guide/commands.html)
+- [Быстрый старт](https://vshulcz.github.io/deja-vu/ru/guide/getting-started.html) · [Архитектура](../ARCHITECTURE.md) · [Справочник CLI и конфигурации](https://vshulcz.github.io/deja-vu/guide/commands.html)
 - [Восстановление после compaction](../compaction.md) · [Модель безопасности](../SECURITY-MODEL.md) · [Реестр форматов сессий](https://vshulcz.github.io/deja-vu/registry/README.html)
-- [Где хранятся сессии](https://vshulcz.github.io/deja-vu/guide/where-sessions-are-stored.html) · [Бенчмарки](https://vshulcz.github.io/deja-vu/ru/guide/benchmarks.html)
+- [Где хранятся сессии](https://vshulcz.github.io/deja-vu/guide/where-sessions-are-stored.html) · [Бенчмарки](https://vshulcz.github.io/deja-vu/guide/benchmarks.html)
 
 ## Участие и поддержка
 
