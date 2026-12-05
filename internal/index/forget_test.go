@@ -731,6 +731,18 @@ func TestForgetDeferRebuildHidesEverywhereAndRebuilds(t *testing.T) {
 	if exported != 1 {
 		t.Errorf("Export wrote %d records, want 1 (s2 only)", exported)
 	}
+	recs, rErr := ReadRecords(dir)
+	if rErr != nil {
+		t.Fatalf("ReadRecords: %v", rErr)
+	}
+	for _, rec := range recs {
+		if rec.Record.Key == "claude:s1" {
+			t.Errorf("ReadRecords leaked tombstoned s1 record: %+v", rec.Record)
+		}
+	}
+	if len(recs) != 1 || recs[0].Record.Key != "claude:s2" {
+		t.Errorf("ReadRecords = %+v, want only claude:s2", recs)
+	}
 
 	// Index must report stale while deferred tombstones remain in manifest.
 	if fresh, _, _ := CheckUpToDate(dir, ""); fresh {
@@ -801,5 +813,45 @@ func TestForgetMatchedBySelectorExcludesAttachedSubagents(t *testing.T) {
 	got := res.MatchedBySelector[parentID]
 	if len(got) != 1 || got[0] != "copilot:"+parentID {
 		t.Fatalf("MatchedBySelector[%q] = %v, want [copilot:%s]", parentID, got, parentID)
+	}
+}
+
+func TestForgetDeferRebuildAllSessionsHidesReadRecords(t *testing.T) {
+	tmp := t.TempDir()
+	setHome(t, filepath.Join(tmp, "home"))
+	t.Setenv("USERPROFILE", filepath.Join(tmp, "home"))
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(tmp, "config"))
+	claudeRoot := filepath.Join(tmp, "claude")
+	t.Setenv("DEJA_CLAUDE_ROOT", claudeRoot)
+	t.Setenv("DEJA_CODEX_ROOT", filepath.Join(tmp, "codex"))
+	t.Setenv("DEJA_OPENCODE_DB", filepath.Join(tmp, "opencode.db"))
+	proj := filepath.Join(claudeRoot, "-proj")
+	if err := os.MkdirAll(proj, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	recentTS := time.Now().UTC().Add(-1 * time.Hour).Format(time.RFC3339)
+	s1Lines := fmt.Sprintf(`{"type":"user","message":{"role":"user","content":"Only session s1 in store"},"timestamp":%q,"sessionId":"s1","cwd":"/proj"}`+"\n", recentTS)
+	if err := os.WriteFile(filepath.Join(proj, "s1.jsonl"), []byte(s1Lines), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	dir := filepath.Join(tmp, "index.db")
+	if err := Ensure(dir, "", false, nil); err != nil {
+		t.Fatalf("Ensure: %v", err)
+	}
+	res, err := Forget(dir, ForgetOptions{Sessions: []string{"s1"}, DeferRebuild: true})
+	if err != nil {
+		t.Fatalf("Forget(DeferRebuild): %v", err)
+	}
+	if !res.Deferred || res.Sessions != 1 {
+		t.Fatalf("Forget result = %+v, want Deferred=true Sessions=1", res)
+	}
+	recs, err := ReadRecords(dir)
+	if err != nil {
+		t.Fatalf("ReadRecords: %v", err)
+	}
+	if len(recs) != 0 {
+		t.Fatalf("ReadRecords = %+v, want 0 records when only session is tombstoned", recs)
 	}
 }
