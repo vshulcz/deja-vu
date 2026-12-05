@@ -60,7 +60,7 @@ curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh | s
 | [agentmemory](https://github.com/rohitg00/agentmemory) | 导入 Claude JSONL（`34/100`） | 可选（无密钥 BM25） | 745 tokens（7 个工具） | 95 s（`145 ms` p50） | 689 MB npm + 28 MB 引擎，4 端口 |
 | [Mem0](https://github.com/mem0ai/mem0) | 不支持 — 仅向后记录 | 需要（`gpt-5-mini` / API） | 托管 / Docker / SDK | —（仅向后记录） | 云端 API 或 Docker 服务 |
 
-<sub>每个驱动、测试语料及 `tools/list` token 统计（`tiktoken o200k_base`）均已随仓库提供 — [第零天基准评测](https://vshulcz.github.io/deja-vu/guide/day-zero.html) &middot; [完整对比](https://vshulcz.github.io/deja-vu/guide/compare.html) &middot; [LongMemEval 与 LoCoMo 运行记录](https://vshulcz.github.io/deja-vu/guide/benchmarks.html)。</sub>
+<sub>97.2% R@5 为 LongMemEval-S（全部 500 题）；36/100 hit@5 为更严格的 100 条原始记录第零天评测。每个驱动、测试语料及 `tools/list` token 统计（`tiktoken o200k_base`）均已随仓库提供 — [第零天基准评测](https://vshulcz.github.io/deja-vu/guide/day-zero.html) &middot; [完整对比](https://vshulcz.github.io/deja-vu/guide/compare.html) &middot; [LongMemEval 与 LoCoMo 运行记录](https://vshulcz.github.io/deja-vu/guide/benchmarks.html)。</sub>
 <!-- compare:end -->
 
 ```sh
@@ -128,7 +128,7 @@ scoop install deja-vu
 winget install vshulcz.deja-vu
 ```
 
-只使用单一 `deja` 二进制即可完成建索引、搜索、`show`、`ctx` 与 `blame`；是否运行 `deja install` 接入 MCP 与 hooks 完全可选（optional）。未执行配置前，`deja doctor` 会将检测到的 MCP 目标标注为 `config missing` 或 `not-wired`。对于依赖 CLI skill 而非 MCP 的智能体，`deja warmup` 会写入 `~/.agents/skills/deja-search/SKILL.md`（[`skills/deja-search/SKILL.md`](../../skills/deja-search/SKILL.md)）。运行 `deja install --all` 可只接入 MCP 而不安装会话启动 hooks；详见[智能体接入指南](https://vshulcz.github.io/deja-vu/zh/guide/agents.html)。
+只使用单一 `deja` 二进制即可完成建索引、搜索、`show`、`ctx` 与 `blame`；是否运行 `deja install` 接入 MCP 与 hooks 完全可选（optional）。未执行配置前，`deja doctor` 会将检测到的 MCP 目标标注为 `config missing` 或 `not-wired`。对于依赖 CLI skill 而非 MCP 的智能体，`deja warmup` 会写入 `~/.agents/skills/deja-search/SKILL.md`（[`skills/deja-search/SKILL.md`](../../skills/deja-search/SKILL.md)）。运行 `deja install --all` 可只接入 MCP 而不安装会话启动 hooks；详见[智能体接入指南](https://vshulcz.github.io/deja-vu/guide/agents.html)。
 
 </details>
 
@@ -216,7 +216,7 @@ $ deja "jwt refresh token"
 
 </details>
 
-参考文档：[CLI 命令参考](https://vshulcz.github.io/deja-vu/zh/guide/commands.html) · [JSON 输出规范](../json-output.md)。
+参考文档：[CLI 命令参考](https://vshulcz.github.io/deja-vu/guide/commands.html) · [JSON 输出规范](../json-output.md)。
 
 ### MCP 工具
 
@@ -375,7 +375,7 @@ deja embed
 
 ## 基准评测
 
-在 LongMemEval-S 上测得 88.9% hit@1（470 题清洗子集）——并在全部全集上达到 `88.2% hit@1`、`97.2% R@5`（全部 500 题），LoCoMo `71.9% hit@1`，重复仓库任务降低 `58%` token 消耗，进程内检索延迟 `0.7–0.8 ms`（`deja bench recall`）。所有可复现驱动均随仓库提供（[基准评测指南](https://vshulcz.github.io/deja-vu/zh/guide/benchmarks.html)）。
+在 LongMemEval-S 上测得 88.9% hit@1（470 题清洗子集）——并在全部全集上达到 `88.2% hit@1`、`97.2% R@5`（全部 500 题），LoCoMo `71.9% hit@1`，重复仓库任务降低 `58%` token 消耗，进程内检索延迟 `0.7–0.8 ms`（`deja bench recall`）。所有可复现驱动均随仓库提供（[基准评测指南](https://vshulcz.github.io/deja-vu/guide/benchmarks.html)）。
 
 ```sh
 deja bench recall     # 100 条中英双语排序回归门禁
@@ -430,9 +430,9 @@ rm -rf ~/.cache/deja ~/.local/share/deja ~/.config/deja
 
 ## 文档
 
-- [快速开始](https://vshulcz.github.io/deja-vu/zh/guide/getting-started.html) · [架构设计](../ARCHITECTURE.md) · [CLI 与配置参考](https://vshulcz.github.io/deja-vu/zh/guide/commands.html)
+- [快速开始](https://vshulcz.github.io/deja-vu/zh/guide/getting-started.html) · [架构设计](../ARCHITECTURE.md) · [CLI 与配置参考](https://vshulcz.github.io/deja-vu/guide/commands.html)
 - [压缩上下文恢复](../compaction.md) · [安全模型](../SECURITY-MODEL.md) · [会话格式注册表](https://vshulcz.github.io/deja-vu/registry/README.html)
-- [会话存储位置](https://vshulcz.github.io/deja-vu/guide/where-sessions-are-stored.html) · [基准评测](https://vshulcz.github.io/deja-vu/zh/guide/benchmarks.html)
+- [会话存储位置](https://vshulcz.github.io/deja-vu/guide/where-sessions-are-stored.html) · [基准评测](https://vshulcz.github.io/deja-vu/guide/benchmarks.html)
 
 ## 参与贡献与支持
 
