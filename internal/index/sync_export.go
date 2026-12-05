@@ -2,6 +2,7 @@ package index
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"hash/fnv"
 	"maps"
@@ -11,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vshulcz/deja-vu/internal/atomicfile"
 	"github.com/vshulcz/deja-vu/internal/model"
 	"github.com/vshulcz/deja-vu/internal/policy"
 	"github.com/vshulcz/deja-vu/internal/redact"
@@ -56,6 +58,81 @@ func ExportDeferred(dir, outDir, peer string) (int, func() error, error) {
 	return exportRecordsDeferred(dir, outDir, peer, false)
 }
 
+const exportReceiptFile = ".deja-export-receipt.json"
+
+// ExportReceipt holds the unacknowledged watermark advance produced by
+// ExportDeferredReceipt until the caller runs CommitExportReceipt.
+type ExportReceipt struct {
+	Watermarks map[string]int64    `json:"watermarks,omitempty"`
+	Boundary   map[string][]uint64 `json:"boundary,omitempty"`
+}
+
+// ExportDeferredReceipt exports batches without advancing watermarks and writes
+// a receipt file alongside them so CommitExportReceipt can commit them later
+// once transfer and remote/local import have succeeded.
+func ExportDeferredReceipt(dir, outDir, peer string, full, relay bool) (int, error) {
+	n, rec, _, err := exportRecordsState(dir, outDir, peer, full, relay)
+	if err != nil {
+		return n, err
+	}
+	if n == 0 || len(rec.Watermarks) == 0 {
+		return n, nil
+	}
+	if dir == "" {
+		dir = DefaultDir()
+	}
+	data, err := json.Marshal(rec)
+	if err != nil {
+		return n, err
+	}
+	if err := atomicfile.Write(filepath.Join(outDir, exportReceiptFile), data, 0o600); err != nil {
+		return n, err
+	}
+	return n, nil
+}
+
+// CommitExportReceipt commits the watermarks recorded in batchDir's export
+// receipt and removes the receipt file. If no receipt exists (for instance after
+// a zero-record export), it returns nil.
+func CommitExportReceipt(dir, batchDir string) error {
+	if dir == "" {
+		dir = DefaultDir()
+	}
+	path := filepath.Join(batchDir, exportReceiptFile)
+	data, err := os.ReadFile(path)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		return err
+	}
+	var rec ExportReceipt
+	if err := json.Unmarshal(data, &rec); err != nil {
+		return err
+	}
+	if len(rec.Watermarks) > 0 {
+		touched := make(map[string]bool, len(rec.Watermarks))
+		boundary := make(map[string]map[uint64]bool, len(rec.Boundary))
+		for source := range rec.Watermarks {
+			touched[source] = true
+			if hashes := rec.Boundary[source]; len(hashes) > 0 {
+				set := make(map[uint64]bool, len(hashes))
+				for _, h := range hashes {
+					set[h] = true
+				}
+				boundary[source] = set
+			}
+		}
+		if err := commitExportWatermarks(dir, touched, rec.Watermarks, boundary); err != nil {
+			return err
+		}
+	}
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
+}
+
 // watermarkKey namespaces a source's watermark by peer: what a laptop has
 // already received says nothing about what a server has. An empty peer keeps
 // the bare source key, so manifests written before this existed still read.
@@ -99,25 +176,52 @@ func exportRecordsDeferred(dir, outDir, peer string, full bool) (int, func() err
 }
 
 func exportRecordsWith(dir, outDir, peer string, full, relay bool) (int, func() error, error) {
+	total, _, commit, err := exportRecordsState(dir, outDir, peer, full, relay)
+	return total, commit, err
+}
+
+func buildExportReceipt(touched map[string]bool, nextWatermarks map[string]int64, nextBoundary map[string]map[uint64]bool) ExportReceipt {
+	rec := ExportReceipt{
+		Watermarks: make(map[string]int64, len(touched)),
+		Boundary:   map[string][]uint64{},
+	}
+	for source := range touched {
+		rec.Watermarks[source] = nextWatermarks[source]
+		if set := nextBoundary[source]; len(set) > 0 && len(set) <= exportBoundaryCap {
+			hashes := make([]uint64, 0, len(set))
+			for h := range set {
+				hashes = append(hashes, h)
+			}
+			slices.Sort(hashes)
+			rec.Boundary[source] = hashes
+		}
+	}
+	if len(rec.Boundary) == 0 {
+		rec.Boundary = nil
+	}
+	return rec
+}
+
+func exportRecordsState(dir, outDir, peer string, full, relay bool) (int, ExportReceipt, func() error, error) {
 	if dir == "" {
 		dir = DefaultDir()
 	}
 	unlock, err := lockDir(dir)
 	if err != nil {
-		return 0, nil, err
+		return 0, ExportReceipt{}, nil, err
 	}
 	defer unlock()
 	m, err := readManifest(dir)
 	if err != nil {
-		return 0, nil, err
+		return 0, ExportReceipt{}, nil, err
 	}
 	if err = os.MkdirAll(outDir, 0o700); err != nil {
 		// The import side of the same mistake is worded; this one handed back
 		// `mkdir /…/file: not a directory` (#1112).
 		if fi, statErr := os.Stat(outDir); statErr == nil && !fi.IsDir() {
-			return 0, nil, fmt.Errorf("%s is a file; sync export wants a directory to write the batch into", search.SafeLine(outDir))
+			return 0, ExportReceipt{}, nil, fmt.Errorf("%s is a file; sync export wants a directory to write the batch into", search.SafeLine(outDir))
 		}
-		return 0, nil, err
+		return 0, ExportReceipt{}, nil, err
 	}
 	if m.ExportWatermarks == nil {
 		m.ExportWatermarks = map[string]int64{}
@@ -250,7 +354,7 @@ func exportRecordsWith(dir, outDir, peer string, full, relay bool) (int, func() 
 		advanceExportWatermark(nextWatermarks, nextBoundary, sentAtBoundary, wk, rh, r.Time.UnixNano())
 	})
 	if err != nil {
-		return 0, nil, err
+		return 0, ExportReceipt{}, nil, err
 	}
 	// Clamp each source's next watermark below the oldest record it held back.
 	for wk, held := range heldFrom {
@@ -261,10 +365,11 @@ func exportRecordsWith(dir, outDir, peer string, full, relay bool) (int, func() 
 	}
 	total, err := writeSyncBatches(outDir, bySource)
 	if err != nil {
-		return total, nil, err
+		return total, ExportReceipt{}, nil, err
 	}
+	receipt := buildExportReceipt(touched, nextWatermarks, nextBoundary)
 	commit := func() error { return commitExportWatermarks(dir, touched, nextWatermarks, nextBoundary) }
-	return total, commit, nil
+	return total, receipt, commit, nil
 }
 
 // exportNames is the project, session id and origin a record goes out under.
