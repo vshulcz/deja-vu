@@ -217,14 +217,14 @@ func (s *JSONMCPSpec) Wire() (WireResult, error) {
 		return WireResult{}, ops.formatErr(target, err)
 	}
 	if s.EditText != nil {
-		next, note, handled, err := s.EditText(old, false)
-		if err != nil {
-			return WireResult{}, ops.formatErr(target, err)
+		next, note, handled, editErr := s.EditText(old, false)
+		if editErr != nil {
+			return WireResult{}, ops.formatErr(target, editErr)
 		}
 		if handled {
-			action, err := ops.writeConfig(target, old, next)
-			if err != nil {
-				return WireResult{}, ops.formatErr(target, err)
+			action, writeErr := ops.writeConfig(target, old, next)
+			if writeErr != nil {
+				return WireResult{}, ops.formatErr(target, writeErr)
 			}
 			return WireResult{Path: target, Action: action, Note: note}, nil
 		}
@@ -318,17 +318,17 @@ func (s *JSONMCPSpec) Unwire() (UnwireResult, error) {
 		return UnwireResult{}, ops.formatErr(target, err)
 	}
 	if s.EditText != nil {
-		next, note, handled, err := s.EditText(old, true)
-		if err != nil {
-			return UnwireResult{}, ops.formatErr(target, err)
+		next, note, handled, editErr := s.EditText(old, true)
+		if editErr != nil {
+			return UnwireResult{}, ops.formatErr(target, editErr)
 		}
 		if handled {
 			if len(bytes.TrimSpace(old)) == 0 && len(bytes.TrimSpace(next)) == 0 {
 				return UnwireResult{Path: target, Action: ActionUnchanged, Note: note}, nil
 			}
-			action, err := ops.writeConfig(target, old, next)
-			if err != nil {
-				return UnwireResult{}, ops.formatErr(target, err)
+			action, writeErr := ops.writeConfig(target, old, next)
+			if writeErr != nil {
+				return UnwireResult{}, ops.formatErr(target, writeErr)
 			}
 			return UnwireResult{Path: target, Action: action, Note: note}, nil
 		}

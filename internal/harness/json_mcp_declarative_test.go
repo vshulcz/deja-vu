@@ -112,8 +112,8 @@ func TestJSONMCPSpecDeclarativeCapabilities(t *testing.T) {
 				t.Fatal(err)
 			}
 			var root map[string]any
-			if err := json.Unmarshal(raw, &root); err != nil {
-				t.Fatal(err)
+			if unmarshalErr := json.Unmarshal(raw, &root); unmarshalErr != nil {
+				t.Fatal(unmarshalErr)
 			}
 			if root["schema_version"] != float64(1) {
 				t.Fatalf("seeded schema_version = %v, want 1", root["schema_version"])
@@ -145,8 +145,8 @@ func TestJSONMCPSpecDeclarativeCapabilities(t *testing.T) {
 				t.Fatal(err)
 			}
 			var root map[string]any
-			if err := json.Unmarshal(raw, &root); err != nil {
-				t.Fatal(err)
+			if unmarshalErr := json.Unmarshal(raw, &root); unmarshalErr != nil {
+				t.Fatal(unmarshalErr)
 			}
 			if _, hasPrimary := root["mcpServers"]; hasPrimary {
 				t.Fatalf("created primary mcpServers alongside fallback: %s", raw)
@@ -163,15 +163,15 @@ func TestJSONMCPSpecDeclarativeCapabilities(t *testing.T) {
 			// Introducing both blocks causes Probe Wired=false and Wire ConflictError,
 			// while Unwire cleans deja out of both blocks without refusing.
 			both := []byte("{\n  \"mcpServers\": {\"deja\": {\"command\": \"/bin/deja\", \"args\": [\"mcp\"]}},\n  \"mcp_servers\": {\"deja\": {\"command\": \"/bin/deja\", \"args\": [\"mcp\"]}}\n}\n")
-			if err := os.WriteFile(p, both, 0o644); err != nil {
-				t.Fatal(err)
+			if writeErr := os.WriteFile(p, both, 0o644); writeErr != nil {
+				t.Fatal(writeErr)
 			}
 			pr, err = spec.Probe()
 			if err != nil || pr.Wired {
 				t.Fatalf("Probe with conflict = (%+v, %v), want Wired=false", pr, err)
 			}
-			if _, err := spec.Wire(); !errors.Is(err, conflictErr) {
-				t.Fatalf("Wire with conflict error = %v, want %v", err, conflictErr)
+			if _, wireErr := spec.Wire(); !errors.Is(wireErr, conflictErr) {
+				t.Fatalf("Wire with conflict error = %v, want %v", wireErr, conflictErr)
 			}
 			ures, err := spec.Unwire()
 			if err != nil {
@@ -182,8 +182,8 @@ func TestJSONMCPSpecDeclarativeCapabilities(t *testing.T) {
 			}
 			raw, _ = os.ReadFile(p)
 			var after map[string]map[string]any
-			if err := json.Unmarshal(raw, &after); err != nil {
-				t.Fatal(err)
+			if unmarshalErr := json.Unmarshal(raw, &after); unmarshalErr != nil {
+				t.Fatal(unmarshalErr)
 			}
 			if after["mcpServers"]["deja"] != nil || after["mcp_servers"]["deja"] != nil {
 				t.Fatalf("deja left behind after conflict Unwire: %s", raw)
@@ -215,8 +215,8 @@ func TestJSONMCPSpecDeclarativeCapabilities(t *testing.T) {
 		}
 		raw, _ := os.ReadFile(p)
 		var root map[string]any
-		if err := json.Unmarshal(raw, &root); err != nil {
-			t.Fatal(err)
+		if unmarshalErr := json.Unmarshal(raw, &root); unmarshalErr != nil {
+			t.Fatal(unmarshalErr)
 		}
 		mcpMap, _ := root["mcp"].(map[string]any)
 		serversMap, _ := mcpMap["servers"].(map[string]any)
@@ -226,13 +226,13 @@ func TestJSONMCPSpecDeclarativeCapabilities(t *testing.T) {
 
 		// Direct server running deja alongside servers object keeps 1.x flat placement.
 		flatP := filepath.Join(t.TempDir(), "flat.json")
-		if err := os.WriteFile(flatP, []byte("{\n  \"mcp\": {\n    \"servers\": {\"other\": {}},\n    \"deja-vu\": {\"command\": \"/bin/deja\", \"args\": [\"mcp\"]}\n  }\n}\n"), 0o644); err != nil {
-			t.Fatal(err)
+		if writeErr := os.WriteFile(flatP, []byte("{\n  \"mcp\": {\n    \"servers\": {\"other\": {}},\n    \"deja-vu\": {\"command\": \"/bin/deja\", \"args\": [\"mcp\"]}\n  }\n}\n"), 0o644); writeErr != nil {
+			t.Fatal(writeErr)
 		}
 		flatSpec := *spec
 		flatSpec.Path = flatP
-		if _, err := flatSpec.Wire(); err != nil {
-			t.Fatalf("Wire direct alongside servers: %v", err)
+		if _, wireErr := flatSpec.Wire(); wireErr != nil {
+			t.Fatalf("Wire direct alongside servers: %v", wireErr)
 		}
 		flatRaw, _ := os.ReadFile(flatP)
 		var flatRoot map[string]any
@@ -245,8 +245,8 @@ func TestJSONMCPSpecDeclarativeCapabilities(t *testing.T) {
 
 		// FallbackBlockKeys in mcpServers still probes and reports dupes.
 		extP := filepath.Join(t.TempDir(), "ext.json")
-		if err := os.WriteFile(extP, []byte("{\n  \"mcpServers\": {\n    \"deja\": {\"command\": \"/bin/deja\", \"args\": [\"mcp\"]},\n    \"deja-vu\": {\"command\": \"/opt/deja\", \"args\": [\"mcp\"]}\n  }\n}\n"), 0o644); err != nil {
-			t.Fatal(err)
+		if writeErr := os.WriteFile(extP, []byte("{\n  \"mcpServers\": {\n    \"deja\": {\"command\": \"/bin/deja\", \"args\": [\"mcp\"]},\n    \"deja-vu\": {\"command\": \"/opt/deja\", \"args\": [\"mcp\"]}\n  }\n}\n"), 0o644); writeErr != nil {
+			t.Fatal(writeErr)
 		}
 		extSpec := *spec
 		extSpec.Path = extP
@@ -255,8 +255,8 @@ func TestJSONMCPSpecDeclarativeCapabilities(t *testing.T) {
 			t.Fatalf("Probe fallback mcpServers = (%+v, %v), want Wired=true DejaKeys=[deja deja-vu]", prExt, err)
 		}
 
-		if _, err := spec.Unwire(); err != nil {
-			t.Fatalf("Unwire nested: %v", err)
+		if _, unwireErr := spec.Unwire(); unwireErr != nil {
+			t.Fatalf("Unwire nested: %v", unwireErr)
 		}
 		pr, err = spec.Probe()
 		if err != nil || pr.Wired {
@@ -391,7 +391,7 @@ func TestJSONMCPSpecDeclarativeCapabilities(t *testing.T) {
 		if err != nil || uresEmpty.Action != harness.ActionUnchanged {
 			t.Fatalf("EditText Unwire empty = (%+v, %v), want unchanged", uresEmpty, err)
 		}
-		if _, err := os.Stat(editPath); !os.IsNotExist(err) {
+		if _, statErr := os.Stat(editPath); !os.IsNotExist(statErr) {
 			t.Fatalf("EditText Unwire created %s", editPath)
 		}
 
@@ -404,11 +404,11 @@ func TestJSONMCPSpecDeclarativeCapabilities(t *testing.T) {
 			t.Fatalf("EditText Unwire = (%+v, %v), want Note=unwired-note", uresEdit, err)
 		}
 
-		if err := os.WriteFile(editPath, []byte("// fallthrough\n{\"context_servers\": {}}\n"), 0o644); err != nil {
-			t.Fatal(err)
+		if writeErr := os.WriteFile(editPath, []byte("// fallthrough\n{\"context_servers\": {}}\n"), 0o644); writeErr != nil {
+			t.Fatal(writeErr)
 		}
-		if _, err := editSpec.Wire(); err != nil {
-			t.Fatalf("EditText fallthrough Wire: %v", err)
+		if _, wireErr := editSpec.Wire(); wireErr != nil {
+			t.Fatalf("EditText fallthrough Wire: %v", wireErr)
 		}
 		if !fallthroughCalled {
 			t.Fatal("expected EditText returning handled=false to fall through to standard Wire")

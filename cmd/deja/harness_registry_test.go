@@ -321,9 +321,9 @@ func TestAllRegisteredMCPSpecsRoundTripAndDeclarativeCoverage(t *testing.T) {
 
 			specs := d.AllMCPSpecs("/bin/deja")
 			for _, spec := range specs {
-				pr, err := spec.Probe()
-				if err != nil || !pr.Wired {
-					t.Fatalf("%s Probe after wire = (%+v, %v), want Wired=true", d.Name, pr, err)
+				pr, probeErr := spec.Probe()
+				if probeErr != nil || !pr.Wired {
+					t.Fatalf("%s Probe after wire = (%+v, %v), want Wired=true", d.Name, pr, probeErr)
 				}
 				row, ok := findDoctorRow(d.Name, spec.TargetPath())
 				if !ok || !row.wired(spec.TargetPath()) {
@@ -339,13 +339,13 @@ func TestAllRegisteredMCPSpecsRoundTripAndDeclarativeCoverage(t *testing.T) {
 				t.Errorf("second wire(%s) JSONMCPSpec Action = %q, want unchanged", d.Name, res2.Action)
 			}
 
-			if _, err := wireRegisteredMCP(d.Name, "/bin/deja", true); err != nil {
-				t.Fatalf("unwire(%s): %v", d.Name, err)
+			if _, unwireErr := wireRegisteredMCP(d.Name, "/bin/deja", true); unwireErr != nil {
+				t.Fatalf("unwire(%s): %v", d.Name, unwireErr)
 			}
 			for _, spec := range d.AllMCPSpecs("") {
-				pr, err := spec.Probe()
-				if err != nil || pr.Wired {
-					t.Fatalf("%s Probe after unwire = (%+v, %v), want Wired=false", d.Name, pr, err)
+				pr, probeErr := spec.Probe()
+				if probeErr != nil || pr.Wired {
+					t.Fatalf("%s Probe after unwire = (%+v, %v), want Wired=false", d.Name, pr, probeErr)
 				}
 				row, ok := findDoctorRow(d.Name, spec.TargetPath())
 				if !ok || row.wired(spec.TargetPath()) {
