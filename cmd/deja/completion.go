@@ -382,10 +382,10 @@ _deja_completion() {
             COMPREPLY=( $(compgen -W "--passphrase-stdin" -- "$cur") )
             ;;
         mcp)
-            if [[ "$prev" == "--http" || "$prev" == "--unix-socket" ]]; then
+            if [[ "$prev" == "--http" || "$prev" == "--unix-socket" || "$prev" == "--connect" ]]; then
                 COMPREPLY=()
             else
-                COMPREPLY=( $(compgen -W "--context-search --http --unix-socket" -- "$cur") )
+                COMPREPLY=( $(compgen -W "--context-search --http --unix-socket --connect" -- "$cur") )
             fi
             ;;
         help)
@@ -646,7 +646,7 @@ _deja() {
       _arguments '--passphrase-stdin[read vault passphrase from stdin]'
       ;;
     mcp)
-      _arguments '--context-search[serve only context_search]' '--http=[listen on Streamable HTTP address]:address:' '--unix-socket=[listen on Unix domain socket]:path:_files'
+      _arguments '--context-search[serve only context_search]' '--http=[listen on Streamable HTTP address]:address:' '--unix-socket=[listen on Unix domain socket]:path:_files' '--connect=[connect to a shared Unix socket]:path:_files'
       ;;
     help)
       if [[ "$words[CURRENT]" == -* ]]; then
@@ -736,6 +736,7 @@ complete -c deja -n '__fish_seen_subcommand_from delete' -l json -d 'JSON output
 complete -c deja -n '__fish_seen_subcommand_from mcp' -l context-search -d 'Serve only context_search'
 complete -c deja -n '__fish_seen_subcommand_from mcp' -l http -r -d 'Listen on Streamable HTTP address'
 complete -c deja -n '__fish_seen_subcommand_from mcp' -l unix-socket -r -d 'Listen on Unix domain socket path'
+complete -c deja -n '__fish_seen_subcommand_from mcp' -l connect -r -d 'Connect to a shared Unix socket'
 complete -c deja -n '__fish_seen_subcommand_from forget; and not __fish_seen_subcommand_from sync' -l list
 complete -c deja -n '__fish_seen_subcommand_from forget; and not __fish_seen_subcommand_from sync' -l dry-run
 complete -c deja -n '__fish_seen_subcommand_from forget; and not __fish_seen_subcommand_from sync' -l session -r
@@ -1066,8 +1067,8 @@ Register-ArgumentCompleter -Native -CommandName deja -ScriptBlock {
                 @('--passphrase-stdin')
             }
             'mcp' {
-                if ($previous -eq '--http' -or $previous -eq '--unix-socket') { @() }
-                else { @('--context-search', '--http', '--unix-socket') }
+                if ($previous -eq '--http' -or $previous -eq '--unix-socket' -or $previous -eq '--connect') { @() }
+                else { @('--context-search', '--http', '--unix-socket', '--connect') }
             }
             'help' { $commands + @('--all') }
             { $_ -in @('aider', 'brief', 'check', 'ctx', 'embed', 'goose', 'hook-antigravity', 'hook-codewhale', 'hook-embed', 'hook-goose', 'hook-goose-prompt', 'hook-mcp-call', 'hook-plan', 'hook-precompact', 'hook-refresh', 'hook-stop', 'reasonix-ext', 'share', 'sources', 'statusline', 'version', 'warmup', 'warmup-status') } { @() }

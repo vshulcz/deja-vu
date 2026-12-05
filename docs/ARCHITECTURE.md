@@ -266,6 +266,42 @@ Cold rebuild does all parsing first, then writes `records.bin`, buckets, and man
 
 `cmd/deja/mcp.go` implements a small JSON-RPC stdio server (`cmd/deja/mcp_http.go` adds opt-in Streamable HTTP via `deja mcp --http <addr>`).
 
+Several stdio clients can share an index owner: start `deja mcp --unix-socket <path>`
+and configure each client to run `deja mcp --connect <path>`. The connector forwards
+newline-delimited JSON-RPC; it does not load the index or start a service implicitly.
+It attaches the launching directory as `initialize.params._meta.dejaCwd` while
+preserving request ids, client identity and other metadata. The server accepts an
+absolute, existing directory as connection-local project context. Missing or invalid
+directories retain the service's default cwd. This is advisory scope, not an access
+grant: transport authentication and per-client project policy still apply. The
+process working directory never changes. Existing stdio clients are unaffected.
+
+The socket service and connectors use the same OS user's permissions. Unix socket
+transport is opt-in; use the existing stdio or HTTP transports on platforms without
+Unix sockets. If the service requires `DEJA_MCP_TOKEN`, set it on connectors too.
+EOF drains replies before the connector exits; a service disconnect ends the stdio
+session, so hosts must reconnect to create a new session after a restart. No messages
+are replayed automatically.
+
+For a memory reproduction without private history, build a control binary from a
+clean checkout of the base commit and a candidate from this tree with
+`go build -trimpath -o <binary> ./cmd/deja`, then run:
+
+```sh
+python3 scripts/mcp_shared_bench.py --control /path/to/control \
+  --candidate /path/to/candidate --clients 45 --sessions 6000 --turns 64
+```
+
+The optional developer harness generates varied multi-session Claude fixtures in
+a temporary home, freezes one index, and samples stdio/shared/shared/stdio with
+equal live connection counts. It reports macOS top MEM or Linux VmRSS separately,
+including every connector and the shared service. The driver is a synthetic
+protocol client, not a Cursor process. It checks project instructions and one
+known recall but does not report query latency. No real configuration or history
+is read. The connector still pays the existing CLI's startup cost; avoiding
+duplicated index metadata does not remove that per-process baseline. No additional
+binary or automatic daemon configuration is installed by this option.
+
 Supported methods:
 
 - `initialize`

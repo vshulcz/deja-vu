@@ -3,7 +3,6 @@ package main
 import (
 	"encoding/json"
 	"fmt"
-	"os"
 	"strings"
 
 	"github.com/vshulcz/deja-vu/internal/app"
@@ -82,7 +81,7 @@ func handoffTargetForAgent(dir, sel, harness string, projects ...string) (model.
 		}
 		return kept[0], ""
 	}
-	cwd, err := os.Getwd()
+	cwd, err := mcpWorkingDir()
 	if err != nil && project == "" {
 		return model.Session{}, "no working directory to find this project's sessions from"
 	}
