@@ -1,10 +1,15 @@
 package index
 
 import (
+	"encoding/binary"
+	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -1255,5 +1260,419 @@ func TestExperienceChronologySupersessionIncrementalCacheAndHelpers(t *testing.T
 	})
 	if !toks["clean_tok"] {
 		t.Errorf("expected clean_tok in collected tokens, got %v", toks)
+	}
+}
+
+func TestExperienceCacheConcurrentContentionAndReadOnlyFallback(t *testing.T) {
+	hasSubject := func(items []ExperienceItem, sub string) bool {
+		for _, it := range items {
+			if it.Subject == sub {
+				return true
+			}
+		}
+		return false
+	}
+
+	dir := t.TempDir()
+	t0 := time.Date(2026, 10, 6, 9, 0, 0, 0, time.UTC)
+	s1 := model.Session{
+		Harness: "claude",
+		ID:      "exp-lock-001",
+		Project: "lock-proj",
+		Path:    "/Users/alex/lock-proj/s1.jsonl",
+		Started: t0,
+		Updated: t0.Add(10 * time.Minute),
+		Messages: []model.Message{
+			{Role: "assistant", Text: "Avoid `fsnotify` because file watcher FDs exhausted under nested build trees.", Time: t0},
+		},
+	}
+	writeTestStore(t, dir, s1)
+
+	// (a) Cold contention: worker 2 must degrade cleanly without waiting or scanning records.bin.
+	enteredCold := make(chan struct{})
+	releaseCold := make(chan struct{})
+	var releaseColdOnce sync.Once
+	unlockCold := func() { releaseColdOnce.Do(func() { close(releaseCold) }) }
+	defer unlockCold()
+
+	var blockColdOnce sync.Once
+	restoreHook := setExperienceMineHook(func(key string) {
+		if key != s1.Key() {
+			return
+		}
+		var shouldBlock bool
+		blockColdOnce.Do(func() { shouldBlock = true })
+		if shouldBlock {
+			close(enteredCold)
+			<-releaseCold
+		}
+	})
+	defer restoreHook()
+
+	type expRes struct {
+		items []ExperienceItem
+		err   error
+	}
+	var w1Res expRes
+	var w1Wg sync.WaitGroup
+	w1Wg.Add(1)
+	t.Cleanup(func() {
+		unlockCold()
+		w1Wg.Wait()
+	})
+	go func() {
+		defer w1Wg.Done()
+		items, err := ProjectExperience(dir, nil)
+		w1Res = expRes{items: items, err: err}
+	}()
+	<-enteredCold
+
+	before := RecordLogScans()
+	w2Items, w2Err := ProjectExperience(dir, nil)
+	w2Scans := RecordLogScans() - before
+	if w2Err != nil {
+		t.Fatalf("cold contention worker 2 error = %v", w2Err)
+	}
+	if len(w2Items) != 0 || w2Scans != 0 {
+		t.Fatalf("cold contention worker 2 items=%d scans=%d, want 0 and 0", len(w2Items), w2Scans)
+	}
+
+	unlockCold()
+	w1Wg.Wait()
+	if w1Res.err != nil || !hasSubject(w1Res.items, "fsnotify") {
+		t.Fatalf("cold contention worker 1 items=%+v err=%v, want fsnotify", w1Res.items, w1Res.err)
+	}
+
+	before = RecordLogScans()
+	fastItems, fastErr := ProjectExperience(dir, nil)
+	if scans := RecordLogScans() - before; fastErr != nil || scans != 0 || !hasSubject(fastItems, "fsnotify") {
+		t.Fatalf("post-cold fast path scans=%d items=%+v err=%v", scans, fastItems, fastErr)
+	}
+
+	// (b) Warm stale contention: real incremental Ensure keeps experience.gob on disk,
+	// reuses s1 while mining only s2, and worker 2 serves warm fsnotify without blocking.
+	warmHome := t.TempDir()
+	setHome(t, warmHome)
+	claudeRoot := filepath.Join(warmHome, "claude")
+	t.Setenv("DEJA_CLAUDE_ROOT", claudeRoot)
+	projDir := filepath.Join(claudeRoot, "-Users-alex-lock-proj")
+	if err := os.MkdirAll(projDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	warmS1JSON := `{"type":"assistant","sessionId":"exp-warm-001","cwd":"/Users/alex/lock-proj","timestamp":"2026-10-06T09:00:00Z","message":{"role":"assistant","content":"Avoid ` + "`fsnotify`" + ` because file watcher FDs exhausted under nested build trees."}}` + "\n"
+	if err := os.WriteFile(filepath.Join(projDir, "exp-warm-001.jsonl"), []byte(warmS1JSON), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	warmDir := filepath.Join(warmHome, "index.db")
+	if err := Ensure(warmDir, "", true, nil); err != nil {
+		t.Fatalf("Ensure(warm s1): %v", err)
+	}
+	warmInit, warmInitErr := ProjectExperience(warmDir, nil)
+	if warmInitErr != nil || !hasSubject(warmInit, "fsnotify") {
+		t.Fatalf("initial ProjectExperience(warmDir) items=%+v err=%v", warmInit, warmInitErr)
+	}
+
+	warmS2JSON := `{"type":"assistant","sessionId":"exp-warm-002","cwd":"/Users/alex/lock-proj","timestamp":"2026-10-06T10:00:00Z","message":{"role":"assistant","content":"Replaced ` + "`chokidar`" + ` with bounded polling due to bind mount inotify limits."}}` + "\n"
+	if err := os.WriteFile(filepath.Join(projDir, "exp-warm-002.jsonl"), []byte(warmS2JSON), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := Ensure(warmDir, "", false, nil); err != nil {
+		t.Fatalf("Ensure(warm s1+s2): %v", err)
+	}
+
+	enteredWarm := make(chan struct{})
+	releaseWarm := make(chan struct{})
+	var releaseWarmOnce sync.Once
+	unlockWarm := func() { releaseWarmOnce.Do(func() { close(releaseWarm) }) }
+	defer unlockWarm()
+
+	var blockWarmOnce sync.Once
+	var minedS1 atomic.Bool
+	restoreWarm := setExperienceMineHook(func(key string) {
+		if key == "claude:exp-warm-001" {
+			minedS1.Store(true)
+			return
+		}
+		if key != "claude:exp-warm-002" {
+			return
+		}
+		var shouldBlock bool
+		blockWarmOnce.Do(func() { shouldBlock = true })
+		if shouldBlock {
+			close(enteredWarm)
+			<-releaseWarm
+		}
+	})
+	defer restoreWarm()
+
+	var warmRes expRes
+	var warmWg sync.WaitGroup
+	warmWg.Add(1)
+	t.Cleanup(func() {
+		unlockWarm()
+		warmWg.Wait()
+	})
+	go func() {
+		defer warmWg.Done()
+		items, err := ProjectExperience(warmDir, nil)
+		warmRes = expRes{items: items, err: err}
+	}()
+	<-enteredWarm
+
+	before = RecordLogScans()
+	w2Warm, w2WarmErr := ProjectExperience(warmDir, nil)
+	w2WarmScans := RecordLogScans() - before
+	if w2WarmErr != nil || w2WarmScans != 0 || !hasSubject(w2Warm, "fsnotify") || hasSubject(w2Warm, "chokidar") {
+		t.Fatalf("warm contention worker 2 scans=%d items=%+v err=%v, want 0 scans and only fsnotify", w2WarmScans, w2Warm, w2WarmErr)
+	}
+
+	unlockWarm()
+	warmWg.Wait()
+	if warmRes.err != nil || !hasSubject(warmRes.items, "fsnotify") || !hasSubject(warmRes.items, "chokidar") {
+		t.Fatalf("warm contention worker 1 items=%+v err=%v, want fsnotify+chokidar", warmRes.items, warmRes.err)
+	}
+	if minedS1.Load() {
+		t.Fatalf("incremental update re-mined unchanged session claude:exp-warm-001")
+	}
+
+	before = RecordLogScans()
+	settled, settledErr := ProjectExperience(warmDir, nil)
+	if scans := RecordLogScans() - before; settledErr != nil || scans != 0 || !hasSubject(settled, "chokidar") {
+		t.Fatalf("post-warm fast path scans=%d items=%+v err=%v", scans, settled, settledErr)
+	}
+
+	// (c) Unwritable directory falls back to persist=false memo cleanly.
+	if runtime.GOOS != "windows" && os.Geteuid() != 0 {
+		roDir := filepath.Join(t.TempDir(), "ro-index")
+		writeTestStore(t, roDir, s1)
+		if err := os.Chmod(roDir, 0o555); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(roDir, 0o755) })
+
+		before = RecordLogScans()
+		roItems1, roErr1 := ProjectExperience(roDir, nil)
+		roScans1 := RecordLogScans() - before
+		if roErr1 != nil || roScans1 != 1 || !hasSubject(roItems1, "fsnotify") {
+			t.Fatalf("read-only first call scans=%d items=%+v err=%v, want 1 scan and fsnotify", roScans1, roItems1, roErr1)
+		}
+
+		before = RecordLogScans()
+		roItems2, roErr2 := ProjectExperience(roDir, nil)
+		roScans2 := RecordLogScans() - before
+		if roErr2 != nil || roScans2 != 0 || !hasSubject(roItems2, "fsnotify") {
+			t.Fatalf("read-only memo call scans=%d items=%+v err=%v, want 0 scans and fsnotify", roScans2, roItems2, roErr2)
+		}
+	}
+}
+
+func TestExperienceStreamingEmptyHeaderAndMissingLogDegrade(t *testing.T) {
+	home := t.TempDir()
+	setHome(t, home)
+	dir := t.TempDir()
+	t0 := time.Date(2026, 10, 7, 11, 0, 0, 0, time.UTC)
+	headerOnly := model.Session{
+		Harness: "claude",
+		ID:      "stream-hdr-001",
+		Project: "stream-proj",
+		Path:    "/Users/alex/stream-proj/hdr.jsonl",
+		Started: t0,
+		Updated: t0.Add(5 * time.Minute),
+	}
+	note := model.Session{
+		Harness: "deja",
+		ID:      "stream-note-002",
+		Project: "stream-proj",
+		Started: t0.Add(10 * time.Minute),
+		Updated: t0.Add(15 * time.Minute),
+		Messages: []model.Message{
+			{Role: "user", Text: "Abandoned `note_only` note artifact.", Time: t0.Add(10 * time.Minute)},
+		},
+	}
+	realSess := model.Session{
+		Harness: "claude",
+		ID:      "stream-real-003",
+		Project: "stream-proj",
+		Path:    "/Users/alex/stream-proj/real.jsonl",
+		Started: t0.Add(20 * time.Minute),
+		Updated: t0.Add(30 * time.Minute),
+		Messages: []model.Message{
+			{Role: "assistant", Text: "Dropped `redigo` in favor of pool-safe client after context timeout bug.", Time: t0.Add(21 * time.Minute)},
+		},
+	}
+	writeTestStore(t, dir, note, realSess)
+	m, err := readManifest(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.Sessions[headerOnly.Key()] = SessionMeta{
+		Harness: headerOnly.Harness,
+		ID:      headerOnly.ID,
+		Project: headerOnly.Project,
+		Path:    headerOnly.Path,
+		Started: headerOnly.Started,
+		Updated: headerOnly.Updated,
+	}
+	if wErr := writeManifest(dir, m); wErr != nil {
+		t.Fatal(wErr)
+	}
+
+	var minedMu sync.Mutex
+	minedCounts := map[string]int{}
+	restore := setExperienceMineHook(func(key string) {
+		minedMu.Lock()
+		minedCounts[key]++
+		minedMu.Unlock()
+	})
+	defer restore()
+
+	items, err := ProjectExperience(dir, []string{"stream-proj"})
+	if err != nil {
+		t.Fatalf("ProjectExperience: %v", err)
+	}
+	var gotRedigo bool
+	for _, it := range items {
+		if it.Subject == "note_only" {
+			t.Fatalf("deja harness note leaked into experience: %+v", it)
+		}
+		if it.Subject == "redigo" {
+			gotRedigo = true
+		}
+	}
+	if !gotRedigo {
+		t.Fatalf("expected redigo from streamed extraction, got %+v", items)
+	}
+	if minedCounts[headerOnly.Key()] != 1 || minedCounts[realSess.Key()] != 1 || minedCounts[note.Key()] != 0 {
+		t.Fatalf("unexpected mined counts = %v, want hdr=1 real=1 note=0", minedCounts)
+	}
+
+	// Missing records.bin degrades cleanly without persisting a broken sidecar.
+	missingDir := t.TempDir()
+	writeTestStore(t, missingDir, realSess)
+	if rmErr := os.Remove(filepath.Join(missingDir, "records.bin")); rmErr != nil {
+		t.Fatal(rmErr)
+	}
+	degraded, degErr := ProjectExperience(missingDir, []string{"stream-proj"})
+	if degErr != nil || len(degraded) != 0 {
+		t.Fatalf("missing records.bin items=%+v err=%v, want [] and nil", degraded, degErr)
+	}
+	if _, statErr := os.Stat(filepath.Join(missingDir, experienceSidecarFile)); !os.IsNotExist(statErr) {
+		t.Fatalf("broken experience sidecar persisted when records.bin was missing: statErr=%v", statErr)
+	}
+}
+
+func TestExtractDirtyExperienceSessionsOffsetsForeignAndCorruptLog(t *testing.T) {
+	home := t.TempDir()
+	setHome(t, home)
+	t0 := time.Date(2026, 10, 8, 12, 0, 0, 0, time.UTC)
+
+	// 1. Empty dirty map returns true without scanning.
+	if !extractDirtyExperienceSessions(t.TempDir(), Manifest{}, nil, map[string]experienceSessionCache{}) {
+		t.Fatal("empty dirty map returned false, want true")
+	}
+
+	// 2. Materialized offsets table + foreignPath record filtering.
+	dir := t.TempDir()
+	sharedSess := model.Session{
+		Harness: "claude",
+		ID:      "shared-foreign-001",
+		Project: "alpha-proj",
+		Path:    "/Users/alex/alpha-proj/s.jsonl",
+		Started: t0,
+		Updated: t0.Add(5 * time.Minute),
+		Messages: []model.Message{
+			{Role: "assistant", Text: "Abandoned `foreign_leak` in favor of safe_ alternative after crash.", Time: t0.Add(time.Minute)},
+		},
+	}
+	writeTestStore(t, dir, sharedSess)
+	m, mErr := readManifest(dir)
+	if mErr != nil {
+		t.Fatal(mErr)
+	}
+	rp := filepath.Join(dir, "records.bin")
+	rf, openErr := os.Open(rp)
+	if openErr != nil {
+		t.Fatal(openErr)
+	}
+	rfi, statErr := rf.Stat()
+	if statErr != nil {
+		_ = rf.Close()
+		t.Fatal(statErr)
+	}
+	fp, fpErr := recordLogFingerprint(rf, rfi.Size())
+	_ = rf.Close()
+	if fpErr != nil {
+		t.Fatal(fpErr)
+	}
+	offBytes := encodeRecordOffsets(rfi.Size(), 1, fp, map[string][]int64{sharedSess.Key(): {0}})
+	if writeOffErr := os.WriteFile(filepath.Join(dir, recordOffsetsFile), offBytes, 0o600); writeOffErr != nil {
+		t.Fatal(writeOffErr)
+	}
+	meta := m.Sessions[sharedSess.Key()]
+	meta.Shared = true
+	meta.Path = "/Users/alex/beta-proj/s.jsonl"
+	m.Sessions[sharedSess.Key()] = meta
+
+	next := map[string]experienceSessionCache{}
+	if !extractDirtyExperienceSessions(dir, m, map[string]bool{sharedSess.Key(): true}, next) {
+		t.Fatal("extractDirtyExperienceSessions with offsets + foreignPath returned false")
+	}
+	if len(next[sharedSess.Key()].Abandoned) != 0 {
+		t.Fatalf("foreign record leaked into shared session experience: %+v", next[sharedSess.Key()])
+	}
+
+	// 3. Mid-log payload corruption across multiple dirty sessions sets readFailed and returns false.
+	corruptDir := t.TempDir()
+	many := make([]model.Session, 0, 12)
+	for i := range 12 {
+		many = append(many, model.Session{
+			Harness: "claude",
+			ID:      fmt.Sprintf("corrupt-sess-%02d", i),
+			Project: "corrupt-proj",
+			Path:    fmt.Sprintf("/Users/alex/corrupt-proj/s%02d.jsonl", i),
+			Started: t0,
+			Updated: t0.Add(time.Duration(i+1) * time.Minute),
+			Messages: []model.Message{
+				{Role: "assistant", Text: "Dropped `bad_driver` in favor of clean_driver after corruption.", Time: t0},
+			},
+		})
+	}
+	writeTestStore(t, corruptDir, many...)
+	cm, cmErr := readManifest(corruptDir)
+	if cmErr != nil {
+		t.Fatal(cmErr)
+	}
+	crp := filepath.Join(corruptDir, "records.bin")
+	rawRec, readRecErr := os.ReadFile(crp)
+	if readRecErr != nil {
+		t.Fatal(readRecErr)
+	}
+	off := 4
+	_, k := binary.Uvarint(rawRec[off:])
+	off += k
+	_, k = binary.Uvarint(rawRec[off:])
+	off += k
+	_, k = binary.Uvarint(rawRec[off:])
+	off += k
+	rawRec[off] = 0xFF
+	if writeRecErr := os.WriteFile(crp, rawRec, 0o600); writeRecErr != nil {
+		t.Fatal(writeRecErr)
+	}
+	dirtyMany := make(map[string]bool, len(many))
+	for _, s := range many {
+		dirtyMany[s.Key()] = true
+	}
+	if extractDirtyExperienceSessions(corruptDir, cm, dirtyMany, map[string]experienceSessionCache{}) {
+		t.Fatal("expected false on mid-log payload decode error")
+	}
+
+	// 4. Oversized record length header without offsets table fails scanRecordOffsets and returns false.
+	_ = os.Remove(filepath.Join(corruptDir, recordOffsetsFile))
+	badHdr := []byte{0xFF, 0xFF, 0xFF, 0x7F, 0x01, 0x01}
+	if writeHdrErr := os.WriteFile(crp, badHdr, 0o600); writeHdrErr != nil {
+		t.Fatal(writeHdrErr)
+	}
+	if extractDirtyExperienceSessions(corruptDir, cm, dirtyMany, map[string]experienceSessionCache{}) {
+		t.Fatal("expected false on oversized record header in scanRecordOffsets")
 	}
 }
