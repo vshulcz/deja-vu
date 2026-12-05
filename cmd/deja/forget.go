@@ -178,19 +178,19 @@ func runForgetIn(dir string, args []string, in io.Reader, w io.Writer) error {
 	// "1 session" can be two conversations: transcripts that share an id are
 	// filed under one row, and the message count is the only tell (#970).
 	if shared > 0 {
-		fmt.Fprintf(os.Stdout, "%s covered more than one conversation — transcripts that share an id are filed under one row, and both went\n",
+		fmt.Fprintf(w, "%s covered more than one conversation — transcripts that share an id are filed under one row, and both went\n",
 			doctorCount(shared, "of them"))
 	}
 	// Forgetting keeps the session out of later pushes but cannot reach a
 	// machine that already has it. Three lines about what was dropped read as
 	// "it is gone everywhere" to someone forgetting a customer name (#788).
 	if len(result.Peers) > 0 {
-		fmt.Fprintf(os.Stdout, "already pushed to %s — forgetting here does not remove it there\n", strings.Join(result.Peers, ", "))
+		fmt.Fprintf(w, "already pushed to %s — forgetting here does not remove it there\n", strings.Join(result.Peers, ", "))
 	} else if result.Exported {
-		fmt.Fprintln(os.Stdout, "already exported once — forgetting here does not remove copies elsewhere")
+		fmt.Fprintln(w, "already exported once — forgetting here does not remove copies elsewhere")
 	}
 	if line := forgetCopiesLine(result.Copies); line != "" {
-		fmt.Fprintln(os.Stdout, line)
+		fmt.Fprintln(w, line)
 	}
 	// The notes are decisions the reader deliberately kept, so folding them
 	// into the session count reads as "four conversations" when half of it is
@@ -201,7 +201,7 @@ func runForgetIn(dir string, args []string, in io.Reader, w io.Writer) error {
 	// called them promoted — the same command, two answers, and the wrong one
 	// on the path that changes something (#3599).
 	if line := forgetNotesLine(result); line != "" {
-		fmt.Fprintln(os.Stdout, line)
+		fmt.Fprintln(w, line)
 	}
 	return nil
 }
