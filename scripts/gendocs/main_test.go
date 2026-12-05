@@ -1,6 +1,7 @@
 package main
 
 import (
+	"go/ast"
 	"go/parser"
 	"go/token"
 	"io/fs"
@@ -208,15 +209,25 @@ func TestEveryGoPackageHasDocComment(t *testing.T) {
 		if name != "." && (strings.HasPrefix(name, ".") || name == "vendor" || name == "node_modules") {
 			return filepath.SkipDir
 		}
-		pkgs, err := parser.ParseDir(fset, path, func(info fs.FileInfo) bool {
-			return !strings.HasSuffix(info.Name(), "_test.go")
-		}, parser.PackageClauseOnly|parser.ParseComments)
-		if err != nil {
-			return err
+		entries, readErr := os.ReadDir(path)
+		if readErr != nil {
+			return readErr
 		}
-		for pkgName, pkg := range pkgs {
+		pkgs := make(map[string][]*ast.File)
+		for _, entry := range entries {
+			if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".go") || strings.HasSuffix(entry.Name(), "_test.go") {
+				continue
+			}
+			parsedFile, parseErr := parser.ParseFile(fset, filepath.Join(path, entry.Name()), nil, parser.PackageClauseOnly|parser.ParseComments)
+			if parseErr != nil {
+				return parseErr
+			}
+			pkgName := parsedFile.Name.Name
+			pkgs[pkgName] = append(pkgs[pkgName], parsedFile)
+		}
+		for pkgName, files := range pkgs {
 			hasDoc := false
-			for _, f := range pkg.Files {
+			for _, f := range files {
 				if f.Doc != nil && strings.TrimSpace(f.Doc.Text()) != "" {
 					hasDoc = true
 					break
@@ -234,5 +245,83 @@ func TestEveryGoPackageHasDocComment(t *testing.T) {
 	}
 	if len(missing) > 0 {
 		t.Fatalf("Go packages missing package doc comment: %v", missing)
+	}
+}
+
+func TestLoadInputsErrors(t *testing.T) {
+	t.Run("missing i18n.json", func(t *testing.T) {
+		root := t.TempDir()
+		if _, _, err := loadInputs(root); err == nil || !strings.Contains(err.Error(), "read i18n.json") {
+			t.Fatalf("loadInputs() err = %v, want read i18n.json", err)
+		}
+	})
+
+	t.Run("invalid i18n.json", func(t *testing.T) {
+		root := t.TempDir()
+		readmeDir := filepath.Join(root, "docs", "readme")
+		if err := os.MkdirAll(readmeDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(readmeDir, "i18n.json"), []byte("{"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := loadInputs(root); err == nil || !strings.Contains(err.Error(), "parse i18n.json") {
+			t.Fatalf("loadInputs() err = %v, want parse i18n.json", err)
+		}
+	})
+
+	t.Run("missing registry.json", func(t *testing.T) {
+		root := t.TempDir()
+		readmeDir := filepath.Join(root, "docs", "readme")
+		if err := os.MkdirAll(readmeDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(readmeDir, "i18n.json"), []byte("{}"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := loadInputs(root); err == nil || !strings.Contains(err.Error(), "read registry.json") {
+			t.Fatalf("loadInputs() err = %v, want read registry.json", err)
+		}
+	})
+
+	t.Run("invalid registry.json", func(t *testing.T) {
+		root := t.TempDir()
+		readmeDir := filepath.Join(root, "docs", "readme")
+		registryDir := filepath.Join(root, "docs", "registry")
+		if err := os.MkdirAll(readmeDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.MkdirAll(registryDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(readmeDir, "i18n.json"), []byte("{}"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(registryDir, "registry.json"), []byte("{"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := loadInputs(root); err == nil || !strings.Contains(err.Error(), "parse registry.json") {
+			t.Fatalf("loadInputs() err = %v, want parse registry.json", err)
+		}
+	})
+}
+
+func TestRenderBadgesBlockIncludesQualityBadges(t *testing.T) {
+	got := renderBadgesBlock("README.md", badgesBundle{
+		Website:      "Website",
+		LiveDemo:     "Live Demo",
+		Docs:         "Docs",
+		DocsURL:      "docs/",
+		Benchmarks:   "Benchmarks",
+		Compare:      "Compare",
+		Architecture: "Architecture",
+	})
+	for _, want := range []string{
+		"https://app.codecov.io/gh/vshulcz/deja-vu",
+		"https://goreportcard.com/report/github.com/vshulcz/deja-vu",
+	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("renderBadgesBlock() missing %q:\n%s", want, got)
+		}
 	}
 }
