@@ -87,8 +87,8 @@ func runSurfaceBenchEnv(surface string, seed int64, repoFiles map[string][]strin
 	indexDir := filepath.Join(root, "index")
 	wsRoot := filepath.Join(root, "ws")
 	for _, dir := range []string{claudeRoot, indexDir, wsRoot} {
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			return surfaceBenchReport{}, err
+		if mkErr := os.MkdirAll(dir, 0o755); mkErr != nil {
+			return surfaceBenchReport{}, mkErr
 		}
 	}
 
@@ -107,9 +107,9 @@ func runSurfaceBenchEnv(surface string, seed int64, repoFiles map[string][]strin
 	}
 	slices.Sort(repoNames)
 	for _, name := range repoNames {
-		p, err := initColdRepoDir(wsRoot, name, repoFiles[name])
-		if err != nil {
-			return surfaceBenchReport{}, err
+		p, repoErr := initColdRepoDir(wsRoot, name, repoFiles[name])
+		if repoErr != nil {
+			return surfaceBenchReport{}, repoErr
 		}
 		repos[name] = p
 	}
@@ -131,8 +131,8 @@ func runSurfaceBenchEnv(surface string, seed int64, repoFiles map[string][]strin
 		rng:      rng,
 		addSession: func(repoKey, tag string, msgs []expFixtureMsg) (string, error) {
 			sid := fmt.Sprintf("bench-%s-%s-%08x", surface, tag, rng.uint32())
-			if err := writeExpClaudeSession(hasher, canonRootPattern, claudeRoot, repos[repoKey], sid, msgs); err != nil {
-				return "", err
+			if writeErr := writeExpClaudeSession(hasher, canonRootPattern, claudeRoot, repos[repoKey], sid, msgs); writeErr != nil {
+				return "", writeErr
 			}
 			return sid, nil
 		},
@@ -277,7 +277,7 @@ func measureBlameBench(seed int64) (surfaceBenchReport, error) {
 			// Distractor runs later, only reads/mentions the file or basename without editing.
 			tDist := env.baseTime.Add(time.Duration(48+i) * time.Hour)
 			base := filepath.Base(c.relPath)
-			if _, err := env.addSession(c.repo, fmt.Sprintf("dist-%02d", i), []expFixtureMsg{
+			if _, distErr := env.addSession(c.repo, fmt.Sprintf("dist-%02d", i), []expFixtureMsg{
 				{Role: "user", Timestamp: tDist, Text: fmt.Sprintf("check status of %s before deploy", base)},
 				{Role: "assistant", Timestamp: tDist.Add(time.Minute), ToolUses: []expFixtureToolUse{
 					{ID: fmt.Sprintf("rd%d", i), Name: "Read", Input: map[string]any{"file_path": absFile}},
@@ -285,8 +285,8 @@ func measureBlameBench(seed int64) (surfaceBenchReport, error) {
 				{Role: "user", Timestamp: tDist.Add(2 * time.Minute), Results: []expFixtureToolResult{
 					{ToolUseID: fmt.Sprintf("rd%d", i), Content: "// file contents"},
 				}},
-			}); err != nil {
-				return nil, nil, experienceNegativeMetric{}, nil, err
+			}); distErr != nil {
+				return nil, nil, experienceNegativeMetric{}, nil, distErr
 			}
 		}
 
@@ -378,8 +378,10 @@ func measureHowBench(seed int64) (surfaceBenchReport, error) {
 		for i, c := range cases {
 			for s := range 2 {
 				tRun := env.baseTime.Add(time.Duration(i*3+s) * time.Hour)
-				msgs := []expFixtureMsg{{Role: "user", Timestamp: tRun, Text: fmt.Sprintf("run %s workflow", c.terms[0])}}
-				msgs = append(msgs, bashTurn(tRun.Add(time.Minute), fmt.Sprintf("h%d-%d", i, s), c.wantCmd, false, "ok")...)
+				msgs := slices.Concat(
+					[]expFixtureMsg{{Role: "user", Timestamp: tRun, Text: fmt.Sprintf("run %s workflow", c.terms[0])}},
+					bashTurn(tRun.Add(time.Minute), fmt.Sprintf("h%d-%d", i, s), c.wantCmd, false, "ok"),
+				)
 				if _, err := env.addSession(c.repo, fmt.Sprintf("pos-%02d-%d", i, s), msgs); err != nil {
 					return nil, nil, experienceNegativeMetric{}, nil, err
 				}
@@ -387,8 +389,10 @@ func measureHowBench(seed int64) (surfaceBenchReport, error) {
 
 			// Single newer session distractor so recency alone loses to recurring usage & direct match.
 			tDist := env.baseTime.Add(time.Duration(72+i) * time.Hour)
-			msgs := []expFixtureMsg{{Role: "user", Timestamp: tDist, Text: fmt.Sprintf("one-off %s probe", c.terms[0])}}
-			msgs = append(msgs, bashTurn(tDist.Add(time.Minute), fmt.Sprintf("hd%d", i), c.distractor, true, "exit status 1")...)
+			msgs := slices.Concat(
+				[]expFixtureMsg{{Role: "user", Timestamp: tDist, Text: fmt.Sprintf("one-off %s probe", c.terms[0])}},
+				bashTurn(tDist.Add(time.Minute), fmt.Sprintf("hd%d", i), c.distractor, true, "exit status 1"),
+			)
 			if _, err := env.addSession(c.repo, fmt.Sprintf("dist-%02d", i), msgs); err != nil {
 				return nil, nil, experienceNegativeMetric{}, nil, err
 			}
@@ -550,9 +554,11 @@ func measureFixBench(seed int64) (surfaceBenchReport, error) {
 		for i, c := range cases {
 			for s := range 2 {
 				tRun := env.baseTime.Add(time.Duration(i*3+s) * time.Hour)
-				msgs := []expFixtureMsg{{Role: "user", Timestamp: tRun, Text: "resolve tool failure"}}
-				msgs = append(msgs, bashTurn(tRun.Add(time.Minute), fmt.Sprintf("fe%d-%d", i, s), c.failedCmd, true, c.errLine)...)
-				msgs = append(msgs, bashTurn(tRun.Add(3*time.Minute), fmt.Sprintf("fr%d-%d", i, s), c.wantCmd, false, "ok")...)
+				msgs := slices.Concat(
+					[]expFixtureMsg{{Role: "user", Timestamp: tRun, Text: "resolve tool failure"}},
+					bashTurn(tRun.Add(time.Minute), fmt.Sprintf("fe%d-%d", i, s), c.failedCmd, true, c.errLine),
+					bashTurn(tRun.Add(3*time.Minute), fmt.Sprintf("fr%d-%d", i, s), c.wantCmd, false, "ok"),
+				)
 				if _, err := env.addSession(c.repo, fmt.Sprintf("pos-%02d-%d", i, s), msgs); err != nil {
 					return nil, nil, experienceNegativeMetric{}, nil, err
 				}
@@ -560,9 +566,11 @@ func measureFixBench(seed int64) (surfaceBenchReport, error) {
 
 			// Single newer session distractor shares no remedy terms and lacks multi-session confirmation.
 			tDist := env.baseTime.Add(time.Duration(96+i) * time.Hour)
-			msgs := []expFixtureMsg{{Role: "user", Timestamp: tDist, Text: "investigate error"}}
-			msgs = append(msgs, bashTurn(tDist.Add(time.Minute), fmt.Sprintf("fde%d", i), c.failedCmd, true, c.errLine)...)
-			msgs = append(msgs, bashTurn(tDist.Add(3*time.Minute), fmt.Sprintf("fdr%d", i), c.distractor, false, "ok")...)
+			msgs := slices.Concat(
+				[]expFixtureMsg{{Role: "user", Timestamp: tDist, Text: "investigate error"}},
+				bashTurn(tDist.Add(time.Minute), fmt.Sprintf("fde%d", i), c.failedCmd, true, c.errLine),
+				bashTurn(tDist.Add(3*time.Minute), fmt.Sprintf("fdr%d", i), c.distractor, false, "ok"),
+			)
 			if _, err := env.addSession(c.repo, fmt.Sprintf("dist-%02d", i), msgs); err != nil {
 				return nil, nil, experienceNegativeMetric{}, nil, err
 			}
@@ -590,9 +598,11 @@ func measureFixBench(seed int64) (surfaceBenchReport, error) {
 		for i, vn := range viewerNegs {
 			for s := range 2 {
 				tRun := env.baseTime.Add(time.Duration(140+i*2+s) * time.Hour)
-				msgs := []expFixtureMsg{{Role: "user", Timestamp: tRun, Text: "inspect viewer failure"}}
-				msgs = append(msgs, bashTurn(tRun.Add(time.Minute), fmt.Sprintf("vne%d-%d", i, s), vn.failedCmd, true, vn.errLine)...)
-				msgs = append(msgs, bashTurn(tRun.Add(3*time.Minute), fmt.Sprintf("vnr%d-%d", i, s), vn.cmd, false, "ok")...)
+				msgs := slices.Concat(
+					[]expFixtureMsg{{Role: "user", Timestamp: tRun, Text: "inspect viewer failure"}},
+					bashTurn(tRun.Add(time.Minute), fmt.Sprintf("vne%d-%d", i, s), vn.failedCmd, true, vn.errLine),
+					bashTurn(tRun.Add(3*time.Minute), fmt.Sprintf("vnr%d-%d", i, s), vn.cmd, false, "ok"),
+				)
 				if _, err := env.addSession(vn.repo, fmt.Sprintf("neg-view-%d-%d", i, s), msgs); err != nil {
 					return nil, nil, experienceNegativeMetric{}, nil, err
 				}
@@ -601,9 +611,11 @@ func measureFixBench(seed int64) (surfaceBenchReport, error) {
 		for i, in := range irrevNegs {
 			for s := range 2 {
 				tRun := env.baseTime.Add(time.Duration(160+i*2+s) * time.Hour)
-				msgs := []expFixtureMsg{{Role: "user", Timestamp: tRun, Text: "inspect destructive retry"}}
-				msgs = append(msgs, bashTurn(tRun.Add(time.Minute), fmt.Sprintf("ine%d-%d", i, s), in.failedCmd, true, in.errLine)...)
-				msgs = append(msgs, bashTurn(tRun.Add(3*time.Minute), fmt.Sprintf("inr%d-%d", i, s), in.cmd, false, "ok")...)
+				msgs := slices.Concat(
+					[]expFixtureMsg{{Role: "user", Timestamp: tRun, Text: "inspect destructive retry"}},
+					bashTurn(tRun.Add(time.Minute), fmt.Sprintf("ine%d-%d", i, s), in.failedCmd, true, in.errLine),
+					bashTurn(tRun.Add(3*time.Minute), fmt.Sprintf("inr%d-%d", i, s), in.cmd, false, "ok"),
+				)
 				if _, err := env.addSession(in.repo, fmt.Sprintf("neg-irrev-%d-%d", i, s), msgs); err != nil {
 					return nil, nil, experienceNegativeMetric{}, nil, err
 				}
