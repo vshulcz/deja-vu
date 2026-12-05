@@ -78,7 +78,7 @@ func (a *tuiApp) handleModal(ev tui.Event) {
 		n = len(a.shownTargets())
 	}
 	switch ev.Key { //nolint:exhaustive // other keys do nothing here
-	case tui.KeyLeft:
+	case tui.KeyLeft, tui.KeyBackTab:
 		a.m.sel--
 	case tui.KeyRight, tui.KeyTab:
 		a.m.sel++

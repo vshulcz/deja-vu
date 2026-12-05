@@ -91,7 +91,7 @@ func (a *tuiApp) handlePalette(ev tui.Event) {
 	switch ev.Key { //nolint:exhaustive // other keys do nothing here
 	case tui.KeyEsc:
 		a.modal = modalNone
-	case tui.KeyUp:
+	case tui.KeyUp, tui.KeyBackTab:
 		a.m.sel--
 	case tui.KeyDown, tui.KeyTab:
 		a.m.sel++
