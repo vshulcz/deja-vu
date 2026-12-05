@@ -17,8 +17,11 @@ import (
 	"reflect"
 	"regexp"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -2181,4 +2184,175 @@ func TestTUIBuildProgressAndNews(t *testing.T) {
 
 	a.leaving = "Continuing in Codex CLI…"
 	wantOnScreen(t, screen(a.frame(120, 30)), "Continuing in Codex CLI", "Claude Code")
+}
+
+func TestTUIAfterClosuresCaptureDirByValue(t *testing.T) {
+	dir, _ := tuiStore(t)
+	binDir := t.TempDir()
+	binName := "codex"
+	if runtime.GOOS == "windows" {
+		binName = "codex.exe"
+	}
+	if err := os.WriteFile(filepath.Join(binDir, binName), []byte("#!/bin/sh\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", binDir)
+	t.Cleanup(func() { pickedOnScreen = nil })
+
+	var gotArgv []string
+	orig := execInteractive
+	execInteractive = func(_ string, argv []string) error {
+		gotArgv = slices.Clone(argv)
+		return nil
+	}
+	t.Cleanup(func() { execInteractive = orig })
+
+	a := newTestTUI(t, dir)
+	a.resumeSelected()
+	if a.after == nil {
+		t.Fatal("resumeSelected left a.after nil")
+	}
+	a.dir = filepath.Join(t.TempDir(), "stale")
+	if err := a.after(); err != nil {
+		t.Fatalf("resume after(): %v", err)
+	}
+	if len(gotArgv) < 2 || gotArgv[0] != "claude" {
+		t.Fatalf("resume argv = %q, want claude ...", gotArgv)
+	}
+
+	gotArgv = nil
+	pickedOnScreen = nil
+	a = newTestTUI(t, dir)
+	a.openContinue()
+	a.continueIn(continueTarget{id: "codex", installed: true})
+	if a.after == nil {
+		t.Fatal("continueIn left a.after nil")
+	}
+	a.dir = filepath.Join(t.TempDir(), "stale")
+	if err := a.after(); err != nil {
+		t.Fatalf("continue after(): %v", err)
+	}
+	if len(gotArgv) != 2 || gotArgv[0] != "codex" {
+		t.Fatalf("continue argv = %q, want [codex <prompt>]", gotArgv)
+	}
+}
+
+//go:noinline
+func launchTUIHeadlessForTest(dir string, trigger func(*tuiApp), collected *atomic.Bool) (func() error, <-chan struct{}) {
+	a := newTUIApp(dir, nil)
+	a.projects = nil
+	a.cwd = ""
+	a.scope = scopeAll
+	a.clock = func() time.Time { return time.Date(2026, 3, 4, 12, 0, 0, 0, time.UTC) }
+	a.copy = func(string) error { return nil }
+	runtime.AddCleanup(a, func(done *atomic.Bool) {
+		done.Store(true)
+	}, collected)
+
+	bgDone := make(chan struct{})
+	a.post(func() {
+		trigger(a)
+		select {
+		case a.loadQ <- model.Session{ID: "drain-on-exit"}:
+		default:
+		}
+	})
+	a.run()
+
+	go func(bg *sync.WaitGroup) {
+		bg.Wait()
+		close(bgDone)
+	}(&a.bg)
+
+	return a.after, bgDone
+}
+
+func TestTUIPostDropsAndUnblocksOnDone(t *testing.T) {
+	a := newTUIApp(t.TempDir(), nil)
+
+	for range cap(a.updates) {
+		a.post(func() {})
+	}
+	delivered := make(chan struct{})
+	a.post(func() { close(delivered) })
+	time.Sleep(10 * time.Millisecond)
+
+	<-a.updates
+	for range cap(a.updates) {
+		(<-a.updates)()
+	}
+	<-delivered
+
+	for range cap(a.updates) {
+		a.post(func() {})
+	}
+	a.post(func() {})
+	time.Sleep(10 * time.Millisecond)
+
+	close(a.done)
+	a.post(func() {
+		t.Fatal("post ran after done")
+	})
+}
+
+func TestTUIAfterHandoffCollectsTUIApp(t *testing.T) {
+	dir, _ := tuiStore(t)
+	binDir := t.TempDir()
+	binName := "codex"
+	if runtime.GOOS == "windows" {
+		binName = "codex.exe"
+	}
+	if err := os.WriteFile(filepath.Join(binDir, binName), []byte("#!/bin/sh\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", binDir)
+	t.Cleanup(func() { pickedOnScreen = nil })
+
+	for _, tc := range []struct {
+		name    string
+		trigger func(*tuiApp)
+	}{
+		{
+			name:    "resume",
+			trigger: func(a *tuiApp) { a.resumeSelected() },
+		},
+		{
+			name: "continue",
+			trigger: func(a *tuiApp) {
+				a.openContinue()
+				a.continueIn(continueTarget{id: "codex", installed: true})
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			pickedOnScreen = nil
+			var collected atomic.Bool
+			orig := execInteractive
+			execInteractive = func(_ string, _ []string) error {
+				deadline := time.Now().Add(5 * time.Second)
+				for time.Now().Before(deadline) {
+					runtime.GC()
+					if collected.Load() {
+						return nil
+					}
+					time.Sleep(20 * time.Millisecond)
+				}
+				return nil
+			}
+			t.Cleanup(func() { execInteractive = orig })
+
+			after, bgDone := launchTUIHeadlessForTest(dir, tc.trigger, &collected)
+			var err error
+			if after != nil {
+				err = after()
+			}
+			<-bgDone
+			if err != nil {
+				t.Fatalf("after(): %v", err)
+			}
+			if !collected.Load() {
+				t.Fatal("tuiApp remained reachable while a.after() ran")
+			}
+		})
+	}
 }

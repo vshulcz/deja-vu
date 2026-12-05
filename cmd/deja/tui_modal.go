@@ -155,10 +155,11 @@ func (a *tuiApp) continueIn(t continueTarget) {
 		a.copySession(s, "paste it into "+agentName(t.id))
 		return
 	}
+	dir := a.dir
 	a.after = func() error {
 		fmt.Fprintf(os.Stderr, "deja: continuing in %s\n", agentName(t.id))
 		pickedOnScreen = &s
-		return runHandoff(a.dir, []string{"--to", t.id, s.ID, "--exec"}, os.Stdout)
+		return runHandoff(dir, []string{"--to", t.id, s.ID, "--exec"}, os.Stdout)
 	}
 	a.leaving = "Continuing in " + agentName(t.id) + "…"
 	a.quit = true

@@ -187,10 +187,11 @@ func (a *tuiApp) resumeSelected() {
 		a.say(agentName(s.Harness)+" deleted this one. R puts it back first.", false)
 		return
 	}
+	dir := a.dir
 	a.after = func() error {
 		fmt.Fprintf(os.Stderr, "deja: resuming in %s\n", agentName(s.Harness))
 		pickedOnScreen = &s
-		return runResume(a.dir, []string{s.ID, "--exec"}, os.Stdout)
+		return runResume(dir, []string{s.ID, "--exec"}, os.Stdout)
 	}
 	a.leaving = "Resuming in " + agentName(s.Harness) + "…"
 	a.quit = true
