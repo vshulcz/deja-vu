@@ -2712,7 +2712,7 @@ func checkCompletionDispatch(t *testing.T, cases []completionDispatchCase) {
 
 func TestBenchCompletionDispatch(t *testing.T) {
 	checkCompletionDispatch(t, []completionDispatchCase{
-		{[]string{"deja", "bench", ""}, []string{"recall", "context", "prompt", "block", "ingest", "read", "live", "experience"}, []string{}},
+		{[]string{"deja", "bench", ""}, []string{"recall", "context", "prompt", "block", "ingest", "read", "live", "experience", "blame", "how", "fix"}, []string{}},
 		{[]string{"deja", "bench", "context", "--"}, []string{"--json", "--seed"}, []string{}},
 		{[]string{"deja", "bench", "prompt", "--"}, []string{"--json", "--seed"}, []string{}},
 		{[]string{"deja", "bench", "block", "--"}, []string{"--json", "--seed"}, []string{}},
@@ -2720,6 +2720,9 @@ func TestBenchCompletionDispatch(t *testing.T) {
 		{[]string{"deja", "bench", "read", "--"}, []string{"--json", "--seed"}, []string{}},
 		{[]string{"deja", "bench", "recall", "--"}, []string{"--json", "--seed"}, []string{"--delivery"}},
 		{[]string{"deja", "bench", "experience", "--"}, []string{"--json", "--seed"}, []string{"--delivery"}},
+		{[]string{"deja", "bench", "blame", "--"}, []string{"--json", "--seed"}, []string{"--delivery"}},
+		{[]string{"deja", "bench", "how", "--"}, []string{"--json", "--seed"}, []string{"--delivery"}},
+		{[]string{"deja", "bench", "fix", "--"}, []string{"--json", "--seed"}, []string{"--delivery"}},
 		{[]string{"deja", "bench", "live", "--"}, []string{"--delivery", "--json"}, []string{"--seed"}},
 	})
 }

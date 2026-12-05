@@ -300,8 +300,8 @@ var helpEntries = []helpEntry{
 	{name: "bench", group: groupSetup,
 		usage: []string{
 			"deja bench recall|context|prompt|block|ingest|read [--json] [--seed n]",
+			"deja bench experience|blame|how|fix [--json] [--seed n]",
 			"deja bench live [--delivery] [--json]",
-			"deja bench experience [--json] [--seed n]",
 		},
 		desc:     "benchmarks of recall, indexing, and live coverage",
 		examples: []string{"deja bench recall", "deja bench live", "deja bench ingest --json"}},
