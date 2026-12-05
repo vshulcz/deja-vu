@@ -1965,6 +1965,28 @@ func TestTUIAgentsFilter(t *testing.T) {
 	}
 }
 
+// On a short terminal the agent grid is cut, and the buttons follow the rows
+// that were drawn, not the rows there would have been (#6317).
+func TestTUIAgentsButtonsStayOnAShortTerminal(t *testing.T) {
+	dir, _ := tuiStore(t)
+	a := newTestTUI(t, dir)
+	a.agentsAll = nil
+	for _, h := range []string{"claude", "codex", "cursor", "gemini", "opencode", "aider", "amp", "cline", "goose", "kimi", "qwen", "roo"} {
+		for _, suffix := range []string{"", "-a", "-b"} {
+			a.agentsAll = append(a.agentsAll, agentCount{h: h + suffix, n: 1})
+		}
+	}
+	a.openModal(modalAgents)
+	for _, height := range []int{9, 12, 16, 19} {
+		c := a.frame(100, height)
+		wantOnScreen(t, screen(c), "Apply", "Pick", "Clear", "Close")
+		// Inside the box: the line above its bottom border.
+		if row := c.Text(height - 3); !strings.Contains(row, "Apply") {
+			t.Errorf("height %d: buttons are not on row %d:\n%s", height, height-3, screen(c))
+		}
+	}
+}
+
 // Resume leaves the screen first, and a session its agent deleted is offered
 // back before it is offered to resume.
 func TestTUIResumeAndPutBack(t *testing.T) {
