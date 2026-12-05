@@ -1242,44 +1242,69 @@ func TestEverySessionMetaFieldIsClassifiedForCarryAndKeep(t *testing.T) {
 		"Ord": true, "NoText": true, "Rules": true, "Revokes": true, "Planted": true,
 	}
 
-	rt := reflect.TypeFor[SessionMeta]()
-	for i := range rt.NumField() {
-		name := rt.Field(i).Name
-		if !watermarkFields[name] && !keptSameVersionOnly[name] && !syncCarryExtra[name] && !identityOrSpan[name] {
-			t.Errorf("SessionMeta.%s is unclassified: update withKeptRow / carryAccumulatedFrom / resetAccumulated in ingest_derived.go and classify it here", name)
+	var leafFields []struct {
+		name  string
+		index []int
+	}
+	var walkLeafFields func(t reflect.Type, prefix []int)
+	walkLeafFields = func(t reflect.Type, prefix []int) {
+		for i := range t.NumField() {
+			f := t.Field(i)
+			idx := append(slices.Clone(prefix), i)
+			if f.Anonymous && f.Type.Kind() == reflect.Struct {
+				walkLeafFields(f.Type, idx)
+				continue
+			}
+			leafFields = append(leafFields, struct {
+				name  string
+				index []int
+			}{name: f.Name, index: idx})
+		}
+	}
+	walkLeafFields(reflect.TypeFor[SessionMeta](), nil)
+	if len(leafFields) != 41 {
+		t.Fatalf("SessionMeta has %d leaf fields, expected 41", len(leafFields))
+	}
+	for _, f := range leafFields {
+		if !watermarkFields[f.name] && !keptSameVersionOnly[f.name] && !syncCarryExtra[f.name] && !identityOrSpan[f.name] {
+			t.Errorf("SessionMeta.%s is unclassified: update withKeptRow / carryAccumulatedFrom / resetAccumulated in ingest_derived.go and classify it here", f.name)
 		}
 	}
 
 	full := SessionMeta{
-		Counted: 7, Words: 42, LastMsg: 99, Opening: 123,
+		SessionWatermark: SessionWatermark{
+			Counted: 7, Words: 42, LastMsg: 99, Opening: 123,
+		},
+		SessionDerived: SessionDerived{
+			Settled: "fixed", RanCommand: true, Asked: []uint64{1}, Hit: []uint64{2}, GaveUp: true,
+			Touched: []string{"a.go"}, TouchHits: []int{3},
+			Rules: []string{"make test"}, Revokes: []string{"go test"}, Planted: []string{"plan"},
+		},
 		Kind: "subagent", Parent: "root-1", Agent: "worker",
 		Model:      &model.Model{Provider: "openai", ID: "gpt-5.4"},
 		Tokens:     &model.Tokens{Input: 100, Output: 50},
 		ToolCalls:  map[string]int{"Bash": 2},
 		ToolErrors: 1,
-		Settled:    "fixed", RanCommand: true, Asked: []uint64{1}, Hit: []uint64{2}, GaveUp: true,
-		Touched: []string{"a.go"}, TouchHits: []int{3}, NoText: true,
-		Rules: []string{"make test"}, Revokes: []string{"go test"}, Planted: []string{"plan"},
+		NoText:     true,
 	}
 
 	keptSame := withKeptRow(SessionMeta{}, full, true)
 	vFull := reflect.ValueOf(full)
 	vKeptSame := reflect.ValueOf(keptSame)
 	vKeptDiff := reflect.ValueOf(withKeptRow(SessionMeta{}, full, false))
-	for i := range rt.NumField() {
-		name := rt.Field(i).Name
-		if watermarkFields[name] || keptSameVersionOnly[name] {
-			if !reflect.DeepEqual(vKeptSame.Field(i).Interface(), vFull.Field(i).Interface()) {
-				t.Errorf("withKeptRow(sameVersion=true) did not copy SessionMeta.%s", name)
+	for _, f := range leafFields {
+		if watermarkFields[f.name] || keptSameVersionOnly[f.name] {
+			if !reflect.DeepEqual(vKeptSame.FieldByIndex(f.index).Interface(), vFull.FieldByIndex(f.index).Interface()) {
+				t.Errorf("withKeptRow(sameVersion=true) did not copy SessionMeta.%s", f.name)
 			}
 		}
-		if watermarkFields[name] {
-			if !reflect.DeepEqual(vKeptDiff.Field(i).Interface(), vFull.Field(i).Interface()) {
-				t.Errorf("withKeptRow(sameVersion=false) did not copy watermark field SessionMeta.%s", name)
+		if watermarkFields[f.name] {
+			if !reflect.DeepEqual(vKeptDiff.FieldByIndex(f.index).Interface(), vFull.FieldByIndex(f.index).Interface()) {
+				t.Errorf("withKeptRow(sameVersion=false) did not copy watermark field SessionMeta.%s", f.name)
 			}
-		} else if keptSameVersionOnly[name] {
-			if !vKeptDiff.Field(i).IsZero() {
-				t.Errorf("withKeptRow(sameVersion=false) leaked version-bound field SessionMeta.%s", name)
+		} else if keptSameVersionOnly[f.name] {
+			if !vKeptDiff.FieldByIndex(f.index).IsZero() {
+				t.Errorf("withKeptRow(sameVersion=false) leaked version-bound field SessionMeta.%s", f.name)
 			}
 		}
 	}
@@ -1287,22 +1312,20 @@ func TestEverySessionMetaFieldIsClassifiedForCarryAndKeep(t *testing.T) {
 	var carried SessionMeta
 	carryAccumulatedFrom(&carried, full)
 	vCarried := reflect.ValueOf(carried)
-	for i := range rt.NumField() {
-		name := rt.Field(i).Name
-		if watermarkFields[name] || syncCarryExtra[name] {
-			if !reflect.DeepEqual(vCarried.Field(i).Interface(), vFull.Field(i).Interface()) {
-				t.Errorf("carryAccumulatedFrom did not copy SessionMeta.%s", name)
+	for _, f := range leafFields {
+		if watermarkFields[f.name] || syncCarryExtra[f.name] {
+			if !reflect.DeepEqual(vCarried.FieldByIndex(f.index).Interface(), vFull.FieldByIndex(f.index).Interface()) {
+				t.Errorf("carryAccumulatedFrom did not copy SessionMeta.%s", f.name)
 			}
 		}
 	}
 
 	resetAccumulated(&carried, false)
 	vReset := reflect.ValueOf(carried)
-	for i := range rt.NumField() {
-		name := rt.Field(i).Name
-		if resetZeroed[name] {
-			if !vReset.Field(i).IsZero() {
-				t.Errorf("resetAccumulated did not zero SessionMeta.%s", name)
+	for _, f := range leafFields {
+		if resetZeroed[f.name] {
+			if !vReset.FieldByIndex(f.index).IsZero() {
+				t.Errorf("resetAccumulated did not zero SessionMeta.%s", f.name)
 			}
 		}
 	}

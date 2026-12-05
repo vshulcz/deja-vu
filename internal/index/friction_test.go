@@ -1085,12 +1085,12 @@ func TestFrictionSessionsCountsAndScopes(t *testing.T) {
 	}
 
 	m := Manifest{Sessions: map[string]SessionMeta{
-		"claude:a": {ID: "a", Harness: "claude", Project: "app", Hit: []uint64{7, 9}},
-		"claude:b": {ID: "b", Harness: "claude", Project: "app", Hit: []uint64{7}},
-		"claude:c": {ID: "c", Harness: "claude", Project: "other", Hit: []uint64{7}},
-		"claude:d": {ID: "d", Harness: "claude", Project: "app", Hit: []uint64{9}},
+		"claude:a": {ID: "a", Harness: "claude", Project: "app", SessionDerived: SessionDerived{Hit: []uint64{7, 9}}},
+		"claude:b": {ID: "b", Harness: "claude", Project: "app", SessionDerived: SessionDerived{Hit: []uint64{7}}},
+		"claude:c": {ID: "c", Harness: "claude", Project: "other", SessionDerived: SessionDerived{Hit: []uint64{7}}},
+		"claude:d": {ID: "d", Harness: "claude", Project: "app", SessionDerived: SessionDerived{Hit: []uint64{9}}},
 		// One session hitting the same wall twice is still one session.
-		"claude:e": {ID: "e", Harness: "claude", Project: "app", Hit: []uint64{7, 7}},
+		"claude:e": {ID: "e", Harness: "claude", Project: "app", SessionDerived: SessionDerived{Hit: []uint64{7, 7}}},
 	}}
 	if err := writeManifest(dir, m); err != nil {
 		t.Fatal(err)

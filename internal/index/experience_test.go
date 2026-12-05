@@ -840,14 +840,14 @@ func BenchmarkExtractSessionExperience(b *testing.B) {
 		)
 	}
 	meta := SessionMeta{
-		Harness: "claude",
-		ID:      "bench-exp-001",
-		Project: "bench-proj",
-		Path:    "/workspace/bench-proj",
-		Started: t0,
-		Updated: t0.Add(time.Hour),
-		Words:   1200,
-		Touched: []string{"/workspace/bench-proj/router.go", "/workspace/bench-proj/cache.go"},
+		Harness:          "claude",
+		ID:               "bench-exp-001",
+		Project:          "bench-proj",
+		Path:             "/workspace/bench-proj",
+		Started:          t0,
+		Updated:          t0.Add(time.Hour),
+		SessionWatermark: SessionWatermark{Words: 1200},
+		SessionDerived:   SessionDerived{Touched: []string{"/workspace/bench-proj/router.go", "/workspace/bench-proj/cache.go"}},
 	}
 	sess := model.Session{
 		Harness:  meta.Harness,

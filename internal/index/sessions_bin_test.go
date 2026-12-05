@@ -48,9 +48,22 @@ func assertSessionMetaEqual(t *testing.T, key string, want, got SessionMeta) {
 	}
 }
 
+func countLeafStructFields(t reflect.Type) int {
+	n := 0
+	for i := range t.NumField() {
+		f := t.Field(i)
+		if f.Anonymous && f.Type.Kind() == reflect.Struct {
+			n += countLeafStructFields(f.Type)
+			continue
+		}
+		n++
+	}
+	return n
+}
+
 func TestSessionsBinRoundTripAllFields(t *testing.T) {
-	if got := reflect.TypeFor[SessionMeta]().NumField(); got != 41 {
-		t.Fatalf("SessionMeta has %d fields; update binary catalog codec and this test", got)
+	if got := countLeafStructFields(reflect.TypeFor[SessionMeta]()); got != 41 {
+		t.Fatalf("SessionMeta has %d leaf fields; update binary catalog codec and this test", got)
 	}
 
 	tzPlus3 := time.FixedZone("UTC+3", 3*3600)
@@ -62,26 +75,35 @@ func TestSessionsBinRoundTripAllFields(t *testing.T) {
 			Title:   "Binary catalog indexing",
 			Started: time.Date(2026, 6, 15, 10, 20, 30, 123456789, tzPlus3),
 			Updated: time.Date(2026, 6, 15, 11, 45, 59, 987654321, tzMinus5),
-			Ord:     42, Asked: []uint64{10, 200, 3000}, Touched: []string{"main.go", "pkg/store.go"}, Settled: "pkg/store.go",
-			RanCommand: true, Shared: true, AgentTitle: true,
+			Ord:     42, Shared: true, AgentTitle: true,
 			SharedStarted: time.Date(2026, 6, 15, 10, 21, 0, 555, tzPlus3),
 			SharedUpdated: time.Date(2026, 6, 15, 11, 40, 0, 777, time.UTC),
 			Copies:        []string{"claude:copy-1", "codex:copy-2"}, OrigID: "orig-77", RemoteID: "remote-88",
 			Kind: "claude-mem", Parent: "claude:parent-1", Agent: "researcher",
 			Model:     &model.Model{Provider: "anthropic", ID: "claude-sonnet-4"},
 			Tokens:    &model.Tokens{Input: 1200, Output: 350, Reasoning: 90, CacheRead: 800},
-			ToolCalls: map[string]int{"bash": 3, "read_file": 7}, ToolErrors: 2, Opening: 19, From: "handoff:prior-1",
+			ToolCalls: map[string]int{"bash": 3, "read_file": 7}, ToolErrors: 2, From: "handoff:prior-1",
 			Lifecycle: "active", LifecycleNote: "ready for review", LifecycleAt: "2026-06-15T11:45:00Z",
-			GaveUp: true, Words: 9182, NoText: true, Counted: 11, LastMsg: 999,
-			TouchHits: []int{1, 0, 3}, Hit: []uint64{5, 8, 13},
-			Rules: []string{"never ship globals"}, Revokes: []string{"old rule"}, Planted: []string{"seed decision"},
+			NoText: true,
+			SessionWatermark: SessionWatermark{
+				Opening: 19, Words: 9182, Counted: 11, LastMsg: 999,
+			},
+			SessionDerived: SessionDerived{
+				Asked: []uint64{10, 200, 3000}, Touched: []string{"main.go", "pkg/store.go"}, Settled: "pkg/store.go",
+				RanCommand: true, GaveUp: true,
+				TouchHits: []int{1, 0, 3}, Hit: []uint64{5, 8, 13},
+				Rules: []string{"never ship globals"}, Revokes: []string{"old rule"}, Planted: []string{"seed decision"},
+			},
 		},
 		"codex:empty-containers": {
 			ID: "empty-containers", Harness: "codex", Project: "beta", Path: "/Users/alex/src/beta/rollout.jsonl",
 			Started: time.Unix(1700000000, 0).UTC(), Updated: time.Unix(1700000100, 0).UTC(),
-			Asked: []uint64{}, Touched: []string{}, Copies: []string{},
-			Model: &model.Model{}, Tokens: &model.Tokens{}, ToolCalls: map[string]int{},
-			TouchHits: []int{}, Hit: []uint64{}, Rules: []string{}, Revokes: []string{}, Planted: []string{},
+			Copies: []string{},
+			Model:  &model.Model{}, Tokens: &model.Tokens{}, ToolCalls: map[string]int{},
+			SessionDerived: SessionDerived{
+				Asked: []uint64{}, Touched: []string{},
+				TouchHits: []int{}, Hit: []uint64{}, Rules: []string{}, Revokes: []string{}, Planted: []string{},
+			},
 		},
 		"opencode:zero": {},
 	}
@@ -326,12 +348,16 @@ func BenchmarkReadSessionsBinVsGob(b *testing.B) {
 			Started:   base,
 			Updated:   base.Add(time.Duration(i) * time.Second),
 			Ord:       i + 1,
-			Asked:     []uint64{10, 20, 30},
-			Touched:   []string{"a.go", "b.go"},
 			Model:     &model.Model{Provider: "anthropic", ID: "claude-sonnet-4"},
 			Tokens:    &model.Tokens{Input: 1000, Output: 250},
 			ToolCalls: map[string]int{"bash": 2, "read": 5},
-			Words:     320,
+			SessionWatermark: SessionWatermark{
+				Words: 320,
+			},
+			SessionDerived: SessionDerived{
+				Asked:   []uint64{10, 20, 30},
+				Touched: []string{"a.go", "b.go"},
+			},
 		}
 	}
 

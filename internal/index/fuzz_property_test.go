@@ -255,18 +255,20 @@ func fuzzSessionMetaSidecar(t *testing.T, dir, key, project, termA, termB string
 	t.Helper()
 	now := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
 	meta := SessionMeta{
-		ID:         "sid-1",
-		Harness:    "claude",
-		Project:    project,
-		Path:       "/work/app/.claude/sid-1.jsonl",
-		Title:      termA,
-		Started:    now.Add(-time.Hour),
-		Updated:    now,
-		Ord:        uint32(hashSeed % 10000),
-		Asked:      []uint64{hashSeed, hashSeed ^ 0x9e37},
-		Touched:    []string{"internal/index/store_io.go", "internal/digest/handoff.go"},
-		Settled:    "verified " + termB,
-		RanCommand: hashSeed%2 == 0,
+		ID:      "sid-1",
+		Harness: "claude",
+		Project: project,
+		Path:    "/work/app/.claude/sid-1.jsonl",
+		Title:   termA,
+		Started: now.Add(-time.Hour),
+		Updated: now,
+		Ord:     uint32(hashSeed % 10000),
+		SessionDerived: SessionDerived{
+			Asked:      []uint64{hashSeed, hashSeed ^ 0x9e37},
+			Touched:    []string{"internal/index/store_io.go", "internal/digest/handoff.go"},
+			Settled:    "verified " + termB,
+			RanCommand: hashSeed%2 == 0,
+		},
 	}
 	encodedMeta, err := appendSessionMeta(nil, meta)
 	if err != nil {
