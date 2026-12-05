@@ -13,6 +13,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/vshulcz/deja-vu/internal/proc"
@@ -200,11 +201,14 @@ func runShellCommand(dir, cmdStr string, login bool, extraArgs []string, stdout,
 }
 
 type boundedBuffer struct {
+	mu  sync.Mutex
 	buf bytes.Buffer
 }
 
 func (b *boundedBuffer) Write(p []byte) (int, error) {
 	const maxCapture = 16384
+	b.mu.Lock()
+	defer b.mu.Unlock()
 	rem := maxCapture - b.buf.Len()
 	if rem > 0 {
 		if len(p) > rem {
@@ -217,6 +221,8 @@ func (b *boundedBuffer) Write(p []byte) (int, error) {
 }
 
 func (b *boundedBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
 	return b.buf.String()
 }
 
@@ -462,6 +468,7 @@ func probeMCPCallThrough(dir, bin string) shellVerifyRow {
 
 const zshShellLayerScript = `# deja shell layer for zsh — recall before commands and after failures
 _deja_shell_last_cmd=""
+_deja_shell_had_fail=0
 
 _deja_shell_preexec() {
   _deja_shell_last_cmd="$1"
@@ -475,12 +482,19 @@ _deja_shell_precmd() {
   local st=$?
   local cmd="$_deja_shell_last_cmd"
   _deja_shell_last_cmd=""
-  if (( st != 0 )) && [[ -n "$cmd" ]]; then
+  if [[ -n "$cmd" ]]; then
     case "$cmd" in
-      deja|deja\ *) return ;;
+      deja|deja\ *) return "$st" ;;
     esac
-    command deja shell postexec "$$" "$st" "$cmd"
+    if (( st != 0 )); then
+      _deja_shell_had_fail=1
+      command deja shell postexec "$$" "$st" "$cmd"
+    elif (( _deja_shell_had_fail )); then
+      _deja_shell_had_fail=0
+      command deja shell postexec "$$" 0 "$cmd"
+    fi
   fi
+  return "$st"
 }
 
 autoload -Uz add-zsh-hook
@@ -491,15 +505,54 @@ add-zsh-hook precmd _deja_shell_precmd
 const bashShellLayerScript = `# deja shell layer for bash — recall before commands and after failures
 _deja_shell_last_cmd=""
 _deja_shell_in_prompt=0
+_deja_shell_had_fail=0
+_deja_shell_ret() { return "$1"; }
+
+if [[ -z "${_deja_shell_prev_debug_captured:-}" ]]; then
+  _deja_shell_prev_debug=""
+  _deja_shell_trap_out="$(trap -p DEBUG)"
+  case "$_deja_shell_trap_out" in
+    *"_deja_shell_preexec"*) ;;
+    *"trap -- "*" DEBUG")
+      _deja_line="$_deja_shell_trap_out"
+      case "$_deja_line" in
+        "trap -- "*) ;;
+        *) _deja_line="${_deja_line##*$'\n'}" ;;
+      esac
+      case "$_deja_line" in
+        "trap -- "*" DEBUG")
+          _deja_line="${_deja_line#trap -- }"
+          _deja_line="${_deja_line% DEBUG}"
+          if [[ "$_deja_line" == \'*\' ]]; then
+            _deja_line="${_deja_line#\'}"
+            _deja_line="${_deja_line%\'}"
+            _deja_line="${_deja_line//\'\\\'\'/\'}"
+          fi
+          _deja_shell_prev_debug="$_deja_line"
+          ;;
+      esac
+      ;;
+  esac
+  _deja_shell_prev_debug_captured=1
+  unset _deja_shell_trap_out _deja_line
+fi
 
 _deja_shell_preexec() {
-  (( _deja_shell_in_prompt )) && return
-  [[ "$BASH_COMMAND" == "_deja_shell_precmd"* ]] && return
-  case "$BASH_COMMAND" in
-    deja|deja\ *) return ;;
+  local st=$?
+  local cmd="$BASH_COMMAND"
+  if (( _deja_shell_in_prompt )) || [[ "$cmd" == "_deja_shell_precmd"* ]]; then
+    return "$st"
+  fi
+  if [[ -n "$_deja_shell_prev_debug" ]]; then
+    _deja_shell_ret "$st"
+    BASH_COMMAND="$cmd" eval "$_deja_shell_prev_debug"
+  fi
+  case "$cmd" in
+    deja|deja\ *) return "$st" ;;
   esac
-  _deja_shell_last_cmd="$BASH_COMMAND"
-  command deja shell preexec "$$" "$BASH_COMMAND"
+  _deja_shell_last_cmd="$cmd"
+  command deja shell preexec "$$" "$cmd"
+  return "$st"
 }
 
 _deja_shell_precmd() {
@@ -507,16 +560,28 @@ _deja_shell_precmd() {
   _deja_shell_in_prompt=1
   local cmd="$_deja_shell_last_cmd"
   _deja_shell_last_cmd=""
-  if (( st != 0 )) && [[ -n "$cmd" ]]; then
-    command deja shell postexec "$$" "$st" "$cmd"
+  if [[ -n "$cmd" ]]; then
+    case "$cmd" in
+      deja|deja\ *) ;;
+      *)
+        if (( st != 0 )); then
+          _deja_shell_had_fail=1
+          command deja shell postexec "$$" "$st" "$cmd"
+        elif (( _deja_shell_had_fail )); then
+          _deja_shell_had_fail=0
+          command deja shell postexec "$$" 0 "$cmd"
+        fi
+        ;;
+    esac
   fi
   _deja_shell_in_prompt=0
+  return "$st"
 }
 
-trap '_deja_shell_preexec' DEBUG
 if [[ "${PROMPT_COMMAND:-}" != *"_deja_shell_precmd"* ]]; then
   PROMPT_COMMAND="_deja_shell_precmd${PROMPT_COMMAND:+;$PROMPT_COMMAND}"
 fi
+trap '_deja_shell_preexec' DEBUG
 `
 
 const fishShellLayerScript = `# deja shell layer for fish — recall before commands and after failures
@@ -530,12 +595,16 @@ end
 
 function _deja_shell_postexec --on-event fish_postexec
     set -l st $status
+    switch "$argv[1]"
+        case 'deja' 'deja *'
+            return
+    end
     if test $st -ne 0
-        switch "$argv[1]"
-            case 'deja' 'deja *'
-                return
-        end
+        set -g _deja_shell_had_fail 1
         command deja shell postexec "$fish_pid" "$st" "$argv[1]"
+    else if test "$_deja_shell_had_fail" = "1"
+        set -g _deja_shell_had_fail 0
+        command deja shell postexec "$fish_pid" 0 "$argv[1]"
     end
 end
 `
