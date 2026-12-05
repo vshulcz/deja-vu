@@ -17,6 +17,8 @@ func ioctl(f *os.File, req uintptr, arg unsafe.Pointer) syscall.Errno {
 	return e
 }
 
+var ioctlFn = ioctl
+
 // makeRaw is cfmakeraw, plus VMIN=0 VTIME=1: a read returns after a tenth of
 // a second with nothing, which is what lets the reader stop (see readLoop).
 func makeRaw(in, out *os.File) (func(), error) {
@@ -80,18 +82,18 @@ func DisableEcho(f *os.File) (func(), bool) {
 		return func() {}, false
 	}
 	var old syscall.Termios
-	if e := ioctl(f, ioctlGetTermios, unsafe.Pointer(&old)); e != 0 { //nolint:gosec // ioctl takes the struct's address
+	if e := ioctlFn(f, ioctlGetTermios, unsafe.Pointer(&old)); e != 0 { //nolint:gosec // ioctl takes the struct's address
 		return func() {}, false
 	}
 	noEcho := old
 	noEcho.Lflag &^= syscall.ECHO
-	if e := ioctl(f, ioctlSetTermios, unsafe.Pointer(&noEcho)); e != 0 { //nolint:gosec // ioctl takes the struct's address
+	if e := ioctlFn(f, ioctlSetTermios, unsafe.Pointer(&noEcho)); e != 0 { //nolint:gosec // ioctl takes the struct's address
 		return func() {}, false
 	}
 	var once sync.Once
 	return func() {
 		once.Do(func() {
-			_ = ioctl(f, ioctlSetTermios, unsafe.Pointer(&old)) //nolint:gosec // ioctl takes the struct's address
+			_ = ioctlFn(f, ioctlSetTermios, unsafe.Pointer(&old)) //nolint:gosec // ioctl takes the struct's address
 		})
 	}, true
 }
