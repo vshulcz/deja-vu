@@ -1,10 +1,14 @@
 package index
 
 import (
+	"cmp"
 	"crypto/sha256"
+	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -568,21 +572,8 @@ func loadOrUpdateExperienceCacheMode(dir string, m Manifest, projects []string, 
 
 	if len(dirty) > 0 {
 		experienceRecordScans.Add(1)
-		loaded, loadErr := rowSessionsFromRecords(dir, m, dirty)
-		if loadErr != nil {
+		if !extractDirtyExperienceSessions(dir, m, dirty, nextSessions) {
 			return experienceSidecar{Version: experienceSidecarVersion, Sessions: nextSessions}
-		}
-		byKey := make(map[string]model.Session, len(loaded))
-		for _, s := range loaded {
-			byKey[s.Key()] = s
-		}
-		for k := range dirty {
-			meta := m.Sessions[k]
-			s, ok := byKey[k]
-			if !ok {
-				s = sessionFromMeta(meta)
-			}
-			nextSessions[k] = extractSessionExperience(meta, s)
 		}
 	}
 
@@ -608,6 +599,94 @@ func loadOrUpdateExperienceCacheMode(dir string, m Manifest, projects []string, 
 	}
 	storeExperienceMemo(dir, m, scExists, scSize, scMod, out)
 	return out
+}
+
+// extractDirtyExperienceSessions streams dirty sessions one span at a time
+// instead of materializing all dirty records in memory at once.
+func extractDirtyExperienceSessions(dir string, m Manifest, dirty map[string]bool, nextSessions map[string]experienceSessionCache) bool {
+	if len(dirty) == 0 {
+		return true
+	}
+	atomic.AddInt64(&recordLogScans, 1)
+	tbl := tablesFromManifest(m)
+	f, openErr := openRecordFile(filepath.Join(dir, "records.bin"), tbl)
+	if openErr != nil {
+		return false
+	}
+	defer func() { _ = f.Close() }()
+	fi, fiErr := f.Stat()
+	if fiErr != nil {
+		return false
+	}
+
+	byKey := make(map[string][]int64, len(dirty))
+	var start int64
+	if ro, roErr := readRecordOffsetsFor(dir, f, dirty); roErr == nil {
+		if ro.byKey != nil {
+			byKey = ro.byKey
+		}
+		start = ro.covered
+	}
+	if start < fi.Size() {
+		if _, scanErr := scanRecordOffsets(f, tbl, start, fi.Size(), byKey); scanErr != nil &&
+			!errors.Is(scanErr, io.EOF) &&
+			!errors.Is(scanErr, io.ErrUnexpectedEOF) &&
+			!errors.Is(scanErr, errShortRecord) {
+			return false
+		}
+	}
+
+	spans := make([]remineSpan, 0, len(dirty))
+	for k := range dirty {
+		offs := slices.DeleteFunc(byKey[k], tbl.isDead)
+		if len(offs) == 0 {
+			continue
+		}
+		slices.Sort(offs)
+		spans = append(spans, remineSpan{key: k, offs: offs})
+	}
+	slices.SortFunc(spans, func(a, b remineSpan) int {
+		return cmp.Or(cmp.Compare(a.offs[0], b.offs[0]), cmp.Compare(a.key, b.key))
+	})
+
+	extracted := make([]experienceSessionCache, len(spans))
+	var readFailed atomic.Bool
+	parallelForRanked(len(spans), func(i int) {
+		if readFailed.Load() {
+			return
+		}
+		sp := spans[i]
+		meta := m.Sessions[sp.key]
+		s := sessionFromMeta(meta)
+		if recErr := eachRecordAt(f, sp.offs, tbl, func(r Record) {
+			if r.Key != sp.key || foreignPath(r.SourcePath, meta) {
+				return
+			}
+			s.Messages = append(s.Messages, model.Message{Role: r.Role, Text: r.Text, Time: r.Time})
+		}); recErr != nil {
+			readFailed.Store(true)
+			return
+		}
+		extracted[i] = extractSessionExperience(meta, s)
+		spans[i].offs = nil
+	})
+	if readFailed.Load() {
+		return false
+	}
+
+	done := make(map[string]bool, len(spans))
+	for i, sp := range spans {
+		nextSessions[sp.key] = extracted[i]
+		done[sp.key] = true
+	}
+	for k := range dirty {
+		if done[k] {
+			continue
+		}
+		meta := m.Sessions[k]
+		nextSessions[k] = extractSessionExperience(meta, sessionFromMeta(meta))
+	}
+	return true
 }
 
 func redactSessionForExperience(s model.Session, redactFn func(string) string) model.Session {
