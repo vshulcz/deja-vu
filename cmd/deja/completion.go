@@ -107,12 +107,12 @@ _deja_completion() {
             ;;
         bench)
             if (( COMP_CWORD == 2 )); then
-                COMPREPLY=( $(compgen -W "recall context prompt block ingest read live experience" -- "$cur") )
+                COMPREPLY=( $(compgen -W "recall context prompt block ingest read live experience blame how fix" -- "$cur") )
             elif [[ "$prev" == "--seed" ]]; then
                 COMPREPLY=()
             elif [[ "$action" == "live" ]]; then
                 COMPREPLY=( $(compgen -W "--delivery --json" -- "$cur") )
-            elif [[ "$action" == "recall" || "$action" == "context" || "$action" == "prompt"|| "$action" == "block" || "$action" == "ingest" || "$action" == "read" || "$action" == "experience" ]]; then
+            elif [[ "$action" == "recall" || "$action" == "context" || "$action" == "prompt"|| "$action" == "block" || "$action" == "ingest" || "$action" == "read" || "$action" == "experience" || "$action" == "blame" || "$action" == "how" || "$action" == "fix" ]]; then
                 COMPREPLY=( $(compgen -W "--json --seed" -- "$cur") )
             fi
             ;;
@@ -490,7 +490,7 @@ _deja() {
       ;;
     bench)
       if (( CURRENT == 3 )); then
-        _values 'benchmark' recall context prompt block ingest read live experience
+        _values 'benchmark' recall context prompt block ingest read live experience blame how fix
       elif [[ "$words[3]" == "live" ]]; then
         _arguments '--delivery[audit harness delivery wiring and push/pull efficiency]' '--json[print JSON]'
       else
@@ -716,10 +716,10 @@ complete -c deja -n '__fish_seen_subcommand_from origin review' -l json
 complete -c deja -n '__fish_seen_subcommand_from origin review' -l harness -r -a '%HARNESSES%'
 complete -c deja -n '__fish_seen_subcommand_from origin review' -l project -r
 complete -c deja -n '__fish_seen_subcommand_from origin review' -l limit -r
-complete -c deja -n '__fish_seen_subcommand_from bench; and not __fish_seen_subcommand_from recall context prompt block ingest read live experience' -a 'recall context prompt block ingest read live experience'
-complete -c deja -n '__fish_seen_subcommand_from bench; and __fish_seen_subcommand_from recall context prompt block ingest read live experience' -l json
+complete -c deja -n '__fish_seen_subcommand_from bench; and not __fish_seen_subcommand_from recall context prompt block ingest read live experience blame how fix' -a 'recall context prompt block ingest read live experience blame how fix'
+complete -c deja -n '__fish_seen_subcommand_from bench; and __fish_seen_subcommand_from recall context prompt block ingest read live experience blame how fix' -l json
 complete -c deja -n '__fish_seen_subcommand_from bench; and __fish_seen_subcommand_from live' -l delivery -d 'Audit harness delivery wiring and push/pull efficiency'
-complete -c deja -n '__fish_seen_subcommand_from bench; and __fish_seen_subcommand_from recall context prompt block ingest read experience' -l seed -r
+complete -c deja -n '__fish_seen_subcommand_from bench; and __fish_seen_subcommand_from recall context prompt block ingest read experience blame how fix' -l seed -r
 complete -c deja -n '__fish_seen_subcommand_from doctor' -l json
 complete -c deja -n '__fish_seen_subcommand_from doctor' -l offline
 complete -c deja -n '__fish_seen_subcommand_from doctor' -l deep
@@ -930,7 +930,7 @@ Register-ArgumentCompleter -Native -CommandName deja -ScriptBlock {
                 else { @('--json', '--harness', '--project', '--limit') }
             }
             'bench' {
-                if ($argumentPosition -eq 1) { @('recall', 'context', 'prompt', 'block', 'ingest', 'read', 'live', 'experience') }
+                if ($argumentPosition -eq 1) { @('recall', 'context', 'prompt', 'block', 'ingest', 'read', 'live', 'experience', 'blame', 'how', 'fix') }
                 elseif ($previous -eq '--seed') { @() }
                 elseif ($action -eq 'live') { @('--delivery', '--json') }
                 else { @('--json', '--seed') }
