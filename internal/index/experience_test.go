@@ -1,6 +1,8 @@
 package index
 
 import (
+	"encoding/binary"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -1556,5 +1558,121 @@ func TestExperienceStreamingEmptyHeaderAndMissingLogDegrade(t *testing.T) {
 	}
 	if _, statErr := os.Stat(filepath.Join(missingDir, experienceSidecarFile)); !os.IsNotExist(statErr) {
 		t.Fatalf("broken experience sidecar persisted when records.bin was missing: statErr=%v", statErr)
+	}
+}
+
+func TestExtractDirtyExperienceSessionsOffsetsForeignAndCorruptLog(t *testing.T) {
+	home := t.TempDir()
+	setHome(t, home)
+	t0 := time.Date(2026, 10, 8, 12, 0, 0, 0, time.UTC)
+
+	// 1. Empty dirty map returns true without scanning.
+	if !extractDirtyExperienceSessions(t.TempDir(), Manifest{}, nil, map[string]experienceSessionCache{}) {
+		t.Fatal("empty dirty map returned false, want true")
+	}
+
+	// 2. Materialized offsets table + foreignPath record filtering.
+	dir := t.TempDir()
+	sharedSess := model.Session{
+		Harness: "claude",
+		ID:      "shared-foreign-001",
+		Project: "alpha-proj",
+		Path:    "/Users/alex/alpha-proj/s.jsonl",
+		Started: t0,
+		Updated: t0.Add(5 * time.Minute),
+		Messages: []model.Message{
+			{Role: "assistant", Text: "Abandoned `foreign_leak` in favor of safe_ alternative after crash.", Time: t0.Add(time.Minute)},
+		},
+	}
+	writeTestStore(t, dir, sharedSess)
+	m, mErr := readManifest(dir)
+	if mErr != nil {
+		t.Fatal(mErr)
+	}
+	rp := filepath.Join(dir, "records.bin")
+	rf, openErr := os.Open(rp)
+	if openErr != nil {
+		t.Fatal(openErr)
+	}
+	rfi, statErr := rf.Stat()
+	if statErr != nil {
+		_ = rf.Close()
+		t.Fatal(statErr)
+	}
+	fp, fpErr := recordLogFingerprint(rf, rfi.Size())
+	_ = rf.Close()
+	if fpErr != nil {
+		t.Fatal(fpErr)
+	}
+	offBytes := encodeRecordOffsets(rfi.Size(), 1, fp, map[string][]int64{sharedSess.Key(): {0}})
+	if writeOffErr := os.WriteFile(filepath.Join(dir, recordOffsetsFile), offBytes, 0o600); writeOffErr != nil {
+		t.Fatal(writeOffErr)
+	}
+	meta := m.Sessions[sharedSess.Key()]
+	meta.Shared = true
+	meta.Path = "/Users/alex/beta-proj/s.jsonl"
+	m.Sessions[sharedSess.Key()] = meta
+
+	next := map[string]experienceSessionCache{}
+	if !extractDirtyExperienceSessions(dir, m, map[string]bool{sharedSess.Key(): true}, next) {
+		t.Fatal("extractDirtyExperienceSessions with offsets + foreignPath returned false")
+	}
+	if len(next[sharedSess.Key()].Abandoned) != 0 {
+		t.Fatalf("foreign record leaked into shared session experience: %+v", next[sharedSess.Key()])
+	}
+
+	// 3. Mid-log payload corruption across multiple dirty sessions sets readFailed and returns false.
+	corruptDir := t.TempDir()
+	many := make([]model.Session, 0, 12)
+	for i := range 12 {
+		many = append(many, model.Session{
+			Harness: "claude",
+			ID:      fmt.Sprintf("corrupt-sess-%02d", i),
+			Project: "corrupt-proj",
+			Path:    fmt.Sprintf("/Users/alex/corrupt-proj/s%02d.jsonl", i),
+			Started: t0,
+			Updated: t0.Add(time.Duration(i+1) * time.Minute),
+			Messages: []model.Message{
+				{Role: "assistant", Text: "Dropped `bad_driver` in favor of clean_driver after corruption.", Time: t0},
+			},
+		})
+	}
+	writeTestStore(t, corruptDir, many...)
+	cm, cmErr := readManifest(corruptDir)
+	if cmErr != nil {
+		t.Fatal(cmErr)
+	}
+	crp := filepath.Join(corruptDir, "records.bin")
+	rawRec, readRecErr := os.ReadFile(crp)
+	if readRecErr != nil {
+		t.Fatal(readRecErr)
+	}
+	off := 4
+	_, k := binary.Uvarint(rawRec[off:])
+	off += k
+	_, k = binary.Uvarint(rawRec[off:])
+	off += k
+	_, k = binary.Uvarint(rawRec[off:])
+	off += k
+	rawRec[off] = 0xFF
+	if writeRecErr := os.WriteFile(crp, rawRec, 0o600); writeRecErr != nil {
+		t.Fatal(writeRecErr)
+	}
+	dirtyMany := make(map[string]bool, len(many))
+	for _, s := range many {
+		dirtyMany[s.Key()] = true
+	}
+	if extractDirtyExperienceSessions(corruptDir, cm, dirtyMany, map[string]experienceSessionCache{}) {
+		t.Fatal("expected false on mid-log payload decode error")
+	}
+
+	// 4. Oversized record length header without offsets table fails scanRecordOffsets and returns false.
+	_ = os.Remove(filepath.Join(corruptDir, recordOffsetsFile))
+	badHdr := []byte{0xFF, 0xFF, 0xFF, 0x7F, 0x01, 0x01}
+	if writeHdrErr := os.WriteFile(crp, badHdr, 0o600); writeHdrErr != nil {
+		t.Fatal(writeHdrErr)
+	}
+	if extractDirtyExperienceSessions(corruptDir, cm, dirtyMany, map[string]experienceSessionCache{}) {
+		t.Fatal("expected false on oversized record header in scanRecordOffsets")
 	}
 }
