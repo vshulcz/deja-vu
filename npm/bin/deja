@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
 const { spawnSync } = require('node:child_process');
+const os = require('node:os');
 const path = require('node:path');
 
 const arch = process.arch === 'x64' ? 'amd64' : process.arch;
@@ -22,4 +23,13 @@ if (result.error) {
   console.error(result.error.message);
   process.exit(1);
 }
-process.exit(result.status ?? 0);
+if (result.signal) {
+  try {
+    process.kill(process.pid, result.signal);
+  } catch {
+    // Fall back to POSIX 128+signum exit code when re-signaling fails.
+  }
+  const code = os.constants.signals[result.signal];
+  process.exit(typeof code === 'number' ? 128 + code : 1);
+}
+process.exit(result.status ?? 1);
