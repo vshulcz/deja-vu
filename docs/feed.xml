@@ -6,10 +6,17 @@
   <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/"></link>
   <link rel="self" type="application/atom+xml" href="https://vshulcz.github.io/deja-vu/feed.xml"></link>
   <link rel="hub" href="https://pubsubhubbub.appspot.com/"></link>
-  <updated>2026-12-04T00:00:00Z</updated>
+  <updated>2026-12-05T00:00:00Z</updated>
   <author>
     <name>vshulcz</name>
   </author>
+  <entry>
+    <title>Qoder session history and local memory — deja-vu</title>
+    <id>https://vshulcz.github.io/deja-vu/guide/memory-for-qoder.html</id>
+    <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/memory-for-qoder.html"></link>
+    <updated>2026-12-05T00:00:00Z</updated>
+    <summary>Where Qoder CLI stores JSONL transcripts under ~/.qoder/projects, how deja indexes them, and why no hooks, MCP install or session resume are wired yet.</summary>
+  </entry>
   <entry>
     <title>deja-vu — Local Memory for Claude Code, Codex &amp; Cursor</title>
     <id>https://vshulcz.github.io/deja-vu/</id>
@@ -282,12 +289,5 @@
     <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/zh/guide/resume-a-session.html"></link>
     <updated>2026-11-19T00:00:00Z</updated>
     <summary>先在整台机器的所有智能体里找到那次会话，再在它所属的工具里重新打开——或者只取摘要，不要整段对话。</summary>
-  </entry>
-  <entry>
-    <title>Claude Code memory hooks in settings.json — deja-vu</title>
-    <id>https://vshulcz.github.io/deja-vu/guide/claude-code-memory-hooks.html</id>
-    <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/claude-code-memory-hooks.html"></link>
-    <updated>2026-11-18T00:00:00Z</updated>
-    <summary>How deja install claude-auto configures 7 Claude Code hooks in ~/.claude/settings.json, when each hook runs, and its exact per-turn injection budget.</summary>
   </entry>
 </feed>

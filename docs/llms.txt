@@ -141,6 +141,7 @@
 - [TRAE CLI](https://vshulcz.github.io/deja-vu/guide/memory-for-trae.html): MCP server in `traecli.toml` and Codex hooks in `cli/hooks.json`
 - [CodeBuddy Code & WorkBuddy](https://vshulcz.github.io/deja-vu/guide/memory-for-codebuddy.html): MCP, four hooks in `~/.codebuddy/settings.json`, skill, and `/deja`
 - [Junie](https://vshulcz.github.io/deja-vu/guide/memory-for-junie.html): MCP in `~/.junie/mcp/mcp.json` and shared skill in `~/.agents/skills/deja-history/SKILL.md`
+- [Qoder](https://vshulcz.github.io/deja-vu/guide/memory-for-qoder.html): Claude Code-shaped JSONL under `~/.qoder/projects`; indexed reader support, with no verified hook/MCP install or resume command
 - [JetBrains AI Assistant](https://vshulcz.github.io/deja-vu/guide/memory-for-jetbrains.html): MCP in `~/.ai/mcp/mcp.json`
 - [MiniMax Code](https://vshulcz.github.io/deja-vu/guide/memory-for-mcode.html): MCP server in `~/.minimax/mcp.json` and plugin hooks
 - [Muse Code](https://vshulcz.github.io/deja-vu/guide/memory-for-muse.html): MCP server and hooks in `~/.config/muse/settings.json`
