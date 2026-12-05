@@ -269,11 +269,13 @@ func (a *tuiApp) drawAgents() {
 	for _, ac := range a.agentsAll {
 		counts[ac.h] = ac.n
 	}
+	drawn := 0
 	for i, h := range a.m.ids {
 		r, c := i/3, i%3
 		if y+r >= p.H-4 {
 			break
 		}
+		drawn = r + 1
 		box := "□ "
 		if a.m.picked[h] {
 			box = "■ "
@@ -287,7 +289,7 @@ func (a *tuiApp) drawAgents() {
 		bx := p.Put(ex+1, y+r, box, on(cGrn, bg), ex+colW)
 		a.gridEntry(bx-1, y+r, colW-(bx-1-ex), h, i == a.m.sel, false, grouped(counts[h]))
 	}
-	y += rows + 1
+	y += drawn + 1
 	bx := p.button(x, y, "↵", "Apply", true, right)
 	bx = p.button(bx+2, y, "space", "Pick", false, right)
 	bx = p.button(bx+2, y, "x", "Clear", false, right)
