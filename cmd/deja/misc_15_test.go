@@ -990,6 +990,13 @@ func TestPerformUpdateRefreshesOutdatedPluginScripts(t *testing.T) {
 	var out bytes.Buffer
 	err := performUpdate(updateConfig{
 		refreshPlugins: true,
+		refreshExec: func(exe string, out io.Writer) error {
+			if exe != target {
+				t.Fatalf("refreshExec got %q, want %q", exe, target)
+			}
+			refreshInstalledPluginScripts(exe, out)
+			return nil
+		},
 		currentVersion: "1.1.0",
 		goos:           "linux",
 		goarch:         "amd64",
