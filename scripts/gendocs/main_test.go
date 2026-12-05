@@ -1,6 +1,10 @@
 package main
 
 import (
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -161,5 +165,163 @@ func TestRunCheckCatchesStaleStampAndStrayExtLocale(t *testing.T) {
 	msg := err.Error()
 	if !strings.Contains(msg, "source-sha256") || !strings.Contains(msg, "fr.md") {
 		t.Fatalf("expected stamp and stray-locale errors, got:\n%s", msg)
+	}
+}
+
+func TestBadgesBlockUsesLiveCodecovAndGoReportCard(t *testing.T) {
+	badges := badgesBundle{
+		Website:      "W",
+		LiveDemo:     "D",
+		Docs:         "Doc",
+		DocsURL:      "https://example.com",
+		Benchmarks:   "B",
+		Compare:      "C",
+		Architecture: "A",
+	}
+	got := renderBadgesBlock("README.md", badges)
+	for _, want := range []string{
+		`href="https://app.codecov.io/gh/vshulcz/deja-vu"`,
+		`src="https://codecov.io/gh/vshulcz/deja-vu/graph/badge.svg?branch=main"`,
+		`href="https://goreportcard.com/report/github.com/vshulcz/deja-vu"`,
+		`src="https://goreportcard.com/badge/github.com/vshulcz/deja-vu"`,
+	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("renderBadgesBlock() missing %q:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "img.shields.io/badge/coverage-") {
+		t.Fatalf("renderBadgesBlock() must not keep static coverage badge:\n%s", got)
+	}
+}
+
+func TestEveryGoPackageHasDocComment(t *testing.T) {
+	root := filepath.Join("..", "..")
+	fset := token.NewFileSet()
+	var missing []string
+	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if !d.IsDir() {
+			return nil
+		}
+		name := d.Name()
+		if name != "." && (strings.HasPrefix(name, ".") || name == "vendor" || name == "node_modules") {
+			return filepath.SkipDir
+		}
+		entries, readErr := os.ReadDir(path)
+		if readErr != nil {
+			return readErr
+		}
+		pkgs := make(map[string][]*ast.File)
+		for _, entry := range entries {
+			if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".go") || strings.HasSuffix(entry.Name(), "_test.go") {
+				continue
+			}
+			parsedFile, parseErr := parser.ParseFile(fset, filepath.Join(path, entry.Name()), nil, parser.PackageClauseOnly|parser.ParseComments)
+			if parseErr != nil {
+				return parseErr
+			}
+			pkgName := parsedFile.Name.Name
+			pkgs[pkgName] = append(pkgs[pkgName], parsedFile)
+		}
+		for pkgName, files := range pkgs {
+			hasDoc := false
+			for _, f := range files {
+				if f.Doc != nil && strings.TrimSpace(f.Doc.Text()) != "" {
+					hasDoc = true
+					break
+				}
+			}
+			if !hasDoc {
+				rel, _ := filepath.Rel(root, path)
+				missing = append(missing, filepath.ToSlash(rel)+" ("+pkgName+")")
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(missing) > 0 {
+		t.Fatalf("Go packages missing package doc comment: %v", missing)
+	}
+}
+
+func TestLoadInputsErrors(t *testing.T) {
+	t.Run("missing i18n.json", func(t *testing.T) {
+		root := t.TempDir()
+		if _, _, err := loadInputs(root); err == nil || !strings.Contains(err.Error(), "read i18n.json") {
+			t.Fatalf("loadInputs() err = %v, want read i18n.json", err)
+		}
+	})
+
+	t.Run("invalid i18n.json", func(t *testing.T) {
+		root := t.TempDir()
+		readmeDir := filepath.Join(root, "docs", "readme")
+		if err := os.MkdirAll(readmeDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(readmeDir, "i18n.json"), []byte("{"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := loadInputs(root); err == nil || !strings.Contains(err.Error(), "parse i18n.json") {
+			t.Fatalf("loadInputs() err = %v, want parse i18n.json", err)
+		}
+	})
+
+	t.Run("missing registry.json", func(t *testing.T) {
+		root := t.TempDir()
+		readmeDir := filepath.Join(root, "docs", "readme")
+		if err := os.MkdirAll(readmeDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(readmeDir, "i18n.json"), []byte("{}"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := loadInputs(root); err == nil || !strings.Contains(err.Error(), "read registry.json") {
+			t.Fatalf("loadInputs() err = %v, want read registry.json", err)
+		}
+	})
+
+	t.Run("invalid registry.json", func(t *testing.T) {
+		root := t.TempDir()
+		readmeDir := filepath.Join(root, "docs", "readme")
+		registryDir := filepath.Join(root, "docs", "registry")
+		if err := os.MkdirAll(readmeDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.MkdirAll(registryDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(readmeDir, "i18n.json"), []byte("{}"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(registryDir, "registry.json"), []byte("{"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := loadInputs(root); err == nil || !strings.Contains(err.Error(), "parse registry.json") {
+			t.Fatalf("loadInputs() err = %v, want parse registry.json", err)
+		}
+	})
+}
+
+func TestRenderBadgesBlockIncludesQualityBadges(t *testing.T) {
+	got := renderBadgesBlock("README.md", badgesBundle{
+		Website:      "Website",
+		LiveDemo:     "Live Demo",
+		Docs:         "Docs",
+		DocsURL:      "docs/",
+		Benchmarks:   "Benchmarks",
+		Compare:      "Compare",
+		Architecture: "Architecture",
+	})
+	for _, want := range []string{
+		"https://app.codecov.io/gh/vshulcz/deja-vu",
+		"https://goreportcard.com/report/github.com/vshulcz/deja-vu",
+	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("renderBadgesBlock() missing %q:\n%s", want, got)
+		}
 	}
 }
