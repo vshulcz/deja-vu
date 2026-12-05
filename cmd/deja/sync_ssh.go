@@ -96,6 +96,9 @@ func syncSSHHost(dir, host string, pull, full, both bool) error {
 	// it already had (#1867). ssh matches a host without regard to case, so
 	// this connects to the same machine either way.
 	host = peers.Canonical(host)
+	if !peers.ValidHost(host) {
+		return fmt.Errorf("sync ssh: invalid host %q", host)
+	}
 	if both {
 		if err := syncOneWay(dir, host, false, full); err != nil {
 			return err
@@ -240,9 +243,10 @@ func syncSSHPush(dir, host string, full bool) (err error) {
 	// 32,767 characters with "The filename or extension is too long", after the
 	// export has already run (#2002).
 	for _, chunk := range scpChunks(batches, sshArgsBudget(sshOpts(), host, rtmp)) {
-		scpArgs := append(append(sshOpts(), "-q"), chunk...)
+		scpArgs := append(append(sshOpts(), "-q", "--"), chunk...)
 		scpArgs = append(scpArgs, host+":"+rtmp+"/")
 		if scpOut, scpErr := sshRunner("scp", scpArgs...); scpErr != nil {
+			_, _ = sshRunner("ssh", append(sshOpts(), "--", host, "sh -lc "+shellQuote("rm -rf "+shellQuote(rtmp)))...)
 			return fmt.Errorf("scp: %w: %s", scpErr, remoteOutputForEcho(scpOut))
 		}
 	}
@@ -254,7 +258,7 @@ func syncSSHPush(dir, host string, full bool) (err error) {
 	// it happens — bounded and sanitised per line, since it is text a machine at
 	// the other end writes (#1833).
 	restore := streamRemoteLines(host)
-	out, err := sshRunner("ssh", append(sshOpts(), host, "sh -lc "+shellQuote(remote))...)
+	out, err := sshRunner("ssh", append(sshOpts(), "--", host, "sh -lc "+shellQuote(remote))...)
 	streamed := restore()
 	out = strings.TrimSpace(out)
 	if err != nil {
@@ -296,6 +300,9 @@ func syncSSHPull(dir, host string, full bool) (err error) {
 	if err != nil {
 		return err
 	}
+	cleanup := func() {
+		_, _ = sshRunner("ssh", append(sshOpts(), "--", host, "sh -lc "+shellQuote("rm -rf "+shellQuote(rtmp)))...)
+	}
 	phases.start("exporting on %s", hostForEcho(host))
 	exportCmd := "sync export"
 	if full {
@@ -305,31 +312,52 @@ func syncSSHPull(dir, host string, full bool) (err error) {
 	// nobody else. Without it a pull shares one watermark with every hand-run
 	// `deja sync export` there: whichever ran first settles the records, and
 	// the other silently receives almost nothing.
-	pullCmd := exportCmd
+	peerCmd := exportCmd
 	if self := index.MachineName(); self != "" {
-		pullCmd += " --peer " + shellQuote(self)
+		peerCmd += " --peer " + shellQuote(self)
+	}
+	deferCmd := peerCmd
+	deferred := !full
+	if deferred {
+		deferCmd += " --defer-watermark"
 	}
 	remoteCmd := func(c string) string {
 		return fmt.Sprintf(`d=$(command -v deja || echo "$HOME/.local/bin/deja"); "$d" %s %s`, c, shellQuote(rtmp))
 	}
-	out, err := sshRunner("ssh", append(sshOpts(), host, "sh -lc "+shellQuote(remoteCmd(pullCmd)))...)
+	isUnknownFlag := func(out string, err error) bool {
+		if err == nil {
+			return false
+		}
+		return strings.Contains(out, "unknown flag") || strings.Contains(err.Error(), "unknown flag")
+	}
+	namesFlag := func(out string, err error, flag string) bool {
+		return strings.Contains(out, flag) || (err != nil && strings.Contains(err.Error(), flag))
+	}
+	out, err := sshRunner("ssh", append(sshOpts(), "--", host, "sh -lc "+shellQuote(remoteCmd(deferCmd)))...)
 	out = strings.TrimSpace(out)
-	// A deja too old to know --peer refuses the flag rather than ignoring it,
-	// which is the behaviour that stops a typo from exporting nothing (#745).
-	// Upgrading both machines at once is not something a person does, so fall
-	// back to the shared watermark rather than failing the pull.
-	if err != nil && strings.Contains(out, "unknown flag") && pullCmd != exportCmd {
-		out, err = sshRunner("ssh", append(sshOpts(), host, "sh -lc "+shellQuote(remoteCmd(exportCmd)))...)
-		out = strings.TrimSpace(out)
+	// A deja too old to know --defer-watermark or --peer refuses the flag
+	// rather than ignoring it (#745). Fall back cleanly while keeping older
+	// two-step remotes intact.
+	if isUnknownFlag(out, err) && deferCmd != exportCmd {
+		deferred = false
+		if namesFlag(out, err, "--defer-watermark") && deferCmd != peerCmd {
+			out, err = sshRunner("ssh", append(sshOpts(), "--", host, "sh -lc "+shellQuote(remoteCmd(peerCmd)))...)
+			out = strings.TrimSpace(out)
+			if isUnknownFlag(out, err) && peerCmd != exportCmd {
+				out, err = sshRunner("ssh", append(sshOpts(), "--", host, "sh -lc "+shellQuote(remoteCmd(exportCmd)))...)
+				out = strings.TrimSpace(out)
+			}
+		} else {
+			out, err = sshRunner("ssh", append(sshOpts(), "--", host, "sh -lc "+shellQuote(remoteCmd(exportCmd)))...)
+			out = strings.TrimSpace(out)
+		}
 	}
 	if err != nil {
+		cleanup()
 		return fmt.Errorf("remote export: %w: %s", err, remoteOutputForEcho(out))
 	}
 	if out != "" {
 		fmt.Fprintf(os.Stdout, "%s: %s\n", hostForEcho(host), remoteOutputForEcho(out))
-	}
-	cleanup := func() {
-		_, _ = sshRunner("ssh", append(sshOpts(), host, "sh -lc "+shellQuote("rm -rf "+shellQuote(rtmp)))...)
 	}
 	if strings.Contains(out, "exported 0 records") {
 		cleanup()
@@ -343,22 +371,38 @@ func syncSSHPull(dir, host string, full bool) (err error) {
 	}
 	defer os.RemoveAll(ltmp)
 	phases.start("transferring from %s", hostForEcho(host))
-	if scpOut, scpErr := sshRunner("scp", append(sshOpts(), "-q", host+":"+rtmp+"/*.jsonl", ltmp+"/")...); scpErr != nil {
+	if scpOut, scpErr := sshRunner("scp", append(sshOpts(), "-q", "--", host+":"+rtmp+"/*.jsonl", ltmp+"/")...); scpErr != nil {
 		cleanup()
+		if deferred {
+			return fmt.Errorf("scp: %w: %s", scpErr, remoteOutputForEcho(scpOut))
+		}
 		// The host stays as written here: the sentence hands over a command to
 		// paste, and a bounded name would name no machine. Same tension as the
 		// tombstone id in #1794.
 		return fmt.Errorf("scp: %w: %s — the remote already advanced its watermark for this batch; recover it with `deja sync ssh %s --pull --full`",
 			scpErr, remoteOutputForEcho(scpOut), pasteSafe(host))
 	}
-	cleanup()
+	if !deferred {
+		cleanup()
+	}
 	// Taken before the import so only what this exchange brings is attributed
 	// to this host (#1887).
 	before := importsByPeerName(dir)
 	phases.start("importing what arrived")
 	n, err := index.Import(dir, ltmp)
 	if err != nil {
+		if deferred {
+			cleanup()
+			return err
+		}
 		return fmt.Errorf("%w — the remote already advanced its watermark for this batch; recover it with `deja sync ssh %s --pull --full`", err, pasteSafe(host))
+	}
+	if deferred {
+		ackRemote := fmt.Sprintf(`d=$(command -v deja || echo "$HOME/.local/bin/deja"); "$d" sync ack %s; rc=$?; rm -rf %s; exit $rc`,
+			shellQuote(rtmp), shellQuote(rtmp))
+		if _, ackErr := sshRunner("ssh", append(sshOpts(), "--", host, "sh -lc "+shellQuote(ackRemote))...); ackErr != nil {
+			fmt.Fprintf(os.Stderr, "deja: imported from %s, but could not commit remote watermark (%v)\n", hostForEcho(host), ackErr)
+		}
 	}
 	learnPeerMachine(dir, host, before)
 	fmt.Fprint(os.Stdout, sshCountLine("imported", n))
@@ -368,7 +412,7 @@ func syncSSHPull(dir, host string, full bool) (err error) {
 }
 
 func sshCapture(host, cmd string) (string, error) {
-	out, err := sshRunner("ssh", append(sshOpts(), host, cmd)...)
+	out, err := sshRunner("ssh", append(sshOpts(), "--", host, cmd)...)
 	s := strings.TrimSpace(out)
 	if err != nil {
 		return "", fmt.Errorf("ssh %s: %w: %s", hostForEcho(host), err, remoteOutputForEcho(s))
@@ -416,7 +460,7 @@ const scpCommandLineMax = 24000
 // sshArgsBudget is what is left for paths once the fixed part of the command
 // line is counted.
 func sshArgsBudget(opts []string, host, rtmp string) int {
-	fixed := len("scp") + len(" -q ") + len(host) + len(rtmp) + 4
+	fixed := len("scp") + len(" -q -- ") + len(host) + len(rtmp) + 4
 	for _, o := range opts {
 		fixed += len(o) + 1
 	}

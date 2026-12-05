@@ -55,7 +55,7 @@ func runSync(dir string, args []string) error {
 		// The word the reader typed is the part they got right; what is
 		// missing is the thing after it.
 		switch args[0] {
-		case "export", "import":
+		case "export", "import", "ack":
 			return fmt.Errorf("sync %s needs a directory: deja sync %s <dir>", args[0], args[0])
 		case "ssh":
 			return errors.New("sync ssh needs a host: deja sync ssh <host>")
@@ -92,6 +92,14 @@ func runSync(dir string, args []string) error {
 		return nil
 	case "export":
 		return runSyncExport(dir, args)
+	case "ack":
+		if len(args) > 2 {
+			return fmt.Errorf("sync ack: unexpected argument %q — it takes one directory", args[2])
+		}
+		if strings.TrimSpace(args[1]) == "" {
+			return errors.New("sync ack needs a directory: deja sync ack <dir>")
+		}
+		return index.CommitExportReceipt(dir, args[1])
 	case "import":
 		return runSyncImport(dir, args)
 	default:
@@ -103,6 +111,7 @@ func runSync(dir string, args []string) error {
 func runSyncExport(dir string, args []string) error {
 	full := false
 	relay := false
+	deferWatermark := false
 	rest := args[1:]
 	out := ""
 	peer := ""
@@ -111,6 +120,10 @@ func runSyncExport(dir string, args []string) error {
 		a := rest[i]
 		if a == "--full" {
 			full = true
+			continue
+		}
+		if a == "--defer-watermark" {
+			deferWatermark = true
 			continue
 		}
 		// What arrived from other machines stays put by default: passing
@@ -140,7 +153,7 @@ func runSyncExport(dir string, args []string) error {
 		// records into an empty directory while the reader believed they
 		// had carried their whole memory to another machine (#745).
 		if strings.HasPrefix(a, "-") {
-			return fmt.Errorf("sync export: unknown flag %q — only --full, --include-imported and --peer are accepted", a)
+			return fmt.Errorf("sync export: unknown flag %q — only --full, --include-imported, --peer and --defer-watermark are accepted", a)
 		}
 		if strings.TrimSpace(a) == "" {
 			return errors.New("sync export needs a directory: deja sync export <dir>")
@@ -162,17 +175,25 @@ func runSyncExport(dir string, args []string) error {
 	}
 	var n int
 	var err error
-	switch {
-	case relay:
-		n, err = index.ExportRelay(dir, out, peers.Identity(peer))
-	case full:
-		n, err = index.ExportFull(dir, out)
-	default:
-		// Folded, so one machine settles under one watermark whichever way
-		// the name was spelled — a pull runs this on the remote with that
-		// machine's hostname, capitalised on macOS, while the alias someone
-		// types by hand usually is not (#1878).
-		n, err = index.ExportTo(dir, out, peers.Identity(peer))
+	if deferWatermark {
+		peerName := peers.Identity(peer)
+		if full && !relay {
+			peerName = ""
+		}
+		n, err = index.ExportDeferredReceipt(dir, out, peerName, full, relay)
+	} else {
+		switch {
+		case relay:
+			n, err = index.ExportRelay(dir, out, peers.Identity(peer))
+		case full:
+			n, err = index.ExportFull(dir, out)
+		default:
+			// Folded, so one machine settles under one watermark whichever way
+			// the name was spelled — a pull runs this on the remote with that
+			// machine's hostname, capitalised on macOS, while the alias someone
+			// types by hand usually is not (#1878).
+			n, err = index.ExportTo(dir, out, peers.Identity(peer))
+		}
 	}
 	if err != nil {
 		// `open …/deja-sync-b9849e838232-1785639771368128000.jsonl:
