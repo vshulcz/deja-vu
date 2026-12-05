@@ -914,20 +914,10 @@ func kilocodeDoctorPath() string {
 	return vsCodeExtensionMCPPath(sources.KiloExtensionID)
 }
 
-// doctorKilocodeServers picks the server map out of whichever of Kilo's shapes
-// the file is in: `mcpServers` in the extension's settings, or OpenCode-shaped
-// `mcp` / `mcp.servers` in the CLI's kilo.jsonc.
-func doctorKilocodeServers(root map[string]any) map[string]any {
-	if m, _ := root["mcpServers"].(map[string]any); m != nil {
-		return m
-	}
-	return doctorOpencodeServers(root)
-}
-
 // doctorKilocodeWired reads whichever of the two shapes the named file is in:
 // `mcpServers` in the extension's settings, `mcp` / `mcp.servers` in the CLI's config.
 func doctorKilocodeWired(path string) bool {
-	return doctorJSONWiredIn(doctorKilocodeServers)(path)
+	return probeDoctorJSONSpecWired(kilocodeCLIMCPSpec(nil, ""), path)
 }
 
 // vsCodeExtensionMCPPath is where an extension would keep its MCP settings in
@@ -1015,20 +1005,6 @@ func doctorOpencodeServers(root map[string]any) map[string]any {
 	return m
 }
 
-// doctorMuseServers is the block Muse loads: either key on its own, and
-// neither when both are present, since Muse then drops every server (#4709).
-func doctorMuseServers(root map[string]any) map[string]any {
-	legacy, hasLegacy := root["mcp_servers"].(map[string]any)
-	current, hasCurrent := root["mcpServers"].(map[string]any)
-	if hasLegacy && hasCurrent {
-		return nil
-	}
-	if hasLegacy {
-		return legacy
-	}
-	return current
-}
-
 func doctorJSONWired(key string) func(string) bool {
 	return func(path string) bool { return probeDoctorJSONWired(path, key) }
 }
@@ -1066,8 +1042,8 @@ func doctorJSONWiredIn(pick func(map[string]any) map[string]any) func(string) bo
 // the duplicate line reads the same on every run (#2269). Nil on a file that
 // will not parse — the substring fallback above can say "wired", but it
 // cannot count.
-func doctorJSONDejaKeys(key string) func(string) []string {
-	return func(path string) []string { return probeDoctorJSONKeys(path, key) }
+func doctorJSONDejaKeys() func(string) []string {
+	return func(path string) []string { return probeDoctorJSONKeys(path, "mcpServers") }
 }
 
 func doctorJSONDejaKeysIn(pick func(map[string]any) map[string]any) func(string) []string {

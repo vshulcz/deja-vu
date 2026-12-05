@@ -43,43 +43,20 @@ func kilocodeSkillPath() string {
 }
 
 func installKilocodeMCPParts(exe string, uninstall bool) ([]installResult, int, error) {
-	paths := kilocodeMCPSettingsPaths()
-	var results []installResult
-	seen := 0
-	for _, p := range paths {
-		// Only a host Kilo has actually run in: creating the directory would
-		// leave settings behind for an editor that does not have the extension.
-		if _, err := os.Stat(filepath.Dir(filepath.Dir(p))); err != nil {
-			continue
-		}
-		seen++
-		res, err := installMCPJSON(p, exe, uninstall)
+	paths := kilocodeExistingMCPSettingsPaths()
+	seen := len(paths)
+	specExe := exe
+	if uninstall {
+		specExe = ""
+	}
+	specs := kilocodeMCPSpecs(specExe)
+	results := make([]installResult, 0, len(specs))
+	for _, spec := range specs {
+		res, err := runRegisteredMCPSpec("kilocode", spec, uninstall)
 		if err != nil {
 			return nil, seen, err
 		}
-		if !uninstall {
-			changed, err := rooAllowDejasTool(p)
-			if err != nil {
-				return nil, seen, err
-			}
-			if changed && res.Action == "unchanged" {
-				res.Action = "updated"
-			}
-		}
 		results = append(results, res)
-	}
-
-	// And the CLI, which is a different config from the extension's. Kilo's CLI
-	// is OpenCode vendored and keeps `<config>/kilo/kilo.jsonc` with OpenCode's
-	// `mcp` block; deja wrote only the extension's settings, so on a CLI-only
-	// machine `kilo mcp list` said "No MCP servers configured" while the
-	// install reported success (#3672).
-	cliRes, err := installKilocodeCLI(exe, uninstall)
-	if err != nil {
-		return nil, seen, err
-	}
-	if cliRes.Path != "" {
-		results = append(results, cliRes)
 	}
 	return results, seen, nil
 }
@@ -133,13 +110,6 @@ func installKilocode(exe string, uninstall bool) (installResult, error) {
 	}
 
 	return finishKilocodeResult(seen, results), nil
-}
-
-// installKilocodeCLI writes the server into Kilo's own CLI config. The
-// directory is `<config>/kilo`, the same one its global commands live in, which
-// is how `kilo mcp list` finds the entry.
-func installKilocodeCLI(exe string, uninstall bool) (installResult, error) {
-	return installOpencodeShaped(kilocodeCLIConfigDir(), "kilo", exe, uninstall)
 }
 
 // kilocodeCLIConfigDir is the directory Kilo's CLI keeps its config and its
