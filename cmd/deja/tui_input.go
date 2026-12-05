@@ -128,12 +128,7 @@ func (a *tuiApp) ctrlKey(r rune) {
 		a.query = nil
 		a.reload()
 	case 'w':
-		q := strings.TrimRight(string(a.query), " ")
-		if i := strings.LastIndex(q, " "); i >= 0 {
-			a.query = []rune(q[:i+1])
-		} else {
-			a.query = nil
-		}
+		a.query = dropWord(a.query)
 		a.reload()
 	case 'r':
 		a.resumeSelected()
@@ -150,6 +145,16 @@ func (a *tuiApp) ctrlKey(r rune) {
 	case 's':
 		a.toggleSort()
 	}
+}
+
+// dropWord is ctrl-w on a line: the last word goes, with the spaces after it,
+// and the space before it stays so the next word can be typed straight in.
+func dropWord(q []rune) []rune {
+	s := strings.TrimRight(string(q), " ")
+	if i := strings.LastIndex(s, " "); i >= 0 {
+		return []rune(s[:i+1])
+	}
+	return nil
 }
 
 // listAction runs a letter as an action and reports whether it was one.

@@ -1827,6 +1827,51 @@ func TestTUITypingSearches(t *testing.T) {
 	}
 }
 
+func TestTUIDropWord(t *testing.T) {
+	for in, want := range map[string]string{
+		"":                "",
+		"pool":            "",
+		"pool  ":          "",
+		"double charges":  "double ",
+		"double charges ": "double ",
+		"a b c":           "a b ",
+		"   ":             "",
+	} {
+		if got := string(dropWord([]rune(in))); got != want {
+			t.Errorf("dropWord(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+// The / line in the reader and the palette's filter edit the way the search
+// box does: ctrl-w drops a word, ctrl-u the whole line.
+func TestTUILineKeysInFindAndPalette(t *testing.T) {
+	dir, _ := tuiStore(t)
+	a := newTestTUI(t, dir)
+	ctrl := func(r rune) tui.Event { return tui.Event{Kind: tui.EvKey, Key: tui.KeyCtrl, Rune: r} }
+
+	a.reader.find = []rune("flaky cutover")
+	a.handleFind(ctrl('w'))
+	if string(a.reader.find) != "flaky " {
+		t.Errorf("ctrl-w in find left %q", string(a.reader.find))
+	}
+	a.handleFind(ctrl('u'))
+	if len(a.reader.find) != 0 {
+		t.Errorf("ctrl-u in find left %q", string(a.reader.find))
+	}
+
+	a.openPalette()
+	a.m.filter, a.m.sel = []rune("only claude"), 1
+	a.handle(ctrl('w'))
+	if string(a.m.filter) != "only " || a.m.sel != 0 {
+		t.Errorf("ctrl-w in palette left %q, sel %d", string(a.m.filter), a.m.sel)
+	}
+	a.handle(ctrl('u'))
+	if len(a.m.filter) != 0 || a.modal != modalPalette {
+		t.Errorf("ctrl-u in palette left %q, modal %d", string(a.m.filter), a.modal)
+	}
+}
+
 func TestTUIListKeys(t *testing.T) {
 	dir, _ := tuiStore(t)
 	a := newTestTUI(t, dir)
