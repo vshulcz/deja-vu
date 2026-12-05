@@ -735,6 +735,41 @@ func TestTUIPaletteShortTerminal(t *testing.T) {
 	}
 }
 
+// Shift+Tab steps back through the palette and both pickers, the reverse of
+// Tab, and stops at the first entry (#6318).
+func TestTUIShiftTabMovesBack(t *testing.T) {
+	dir, _ := tuiStore(t)
+	for _, tc := range []struct {
+		name string
+		open func(a *tuiApp)
+	}{
+		{"palette", func(a *tuiApp) { a.openPalette() }},
+		{"agents", func(a *tuiApp) { a.openModal(modalAgents); a.m.ids = []string{"claude", "codex", "gemini"} }},
+		{"continue", func(a *tuiApp) { a.openContinue(); a.m.expanded = true }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a := newTestTUI(t, dir)
+			tc.open(a)
+			modal := a.modal
+			for i, step := range []struct {
+				key  tui.Key
+				want int
+			}{
+				{tui.KeyTab, 1},
+				{tui.KeyTab, 2},
+				{tui.KeyBackTab, 1},
+				{tui.KeyBackTab, 0},
+				{tui.KeyBackTab, 0},
+			} {
+				a.handle(tui.Event{Kind: tui.EvKey, Key: step.key})
+				if a.m.sel != step.want || a.modal != modal {
+					t.Fatalf("step %d: sel %d modal %d, want sel %d modal %d", i, a.m.sel, a.modal, step.want, modal)
+				}
+			}
+		})
+	}
+}
+
 func TestTUIHistory(t *testing.T) {
 	dir, _ := tuiStore(t)
 	a := newTestTUI(t, dir)
