@@ -576,6 +576,60 @@ func TestAsyncBatchConfigChangeCancelsOldBatchAndStartsFresh(t *testing.T) {
 	}
 }
 
+func TestAsyncBatchEndpointChangeDoesNotLeakAPIKeyToOldHost(t *testing.T) {
+	withFastBatchPoll(t)
+	dir, _ := embedStore(t)
+	t.Setenv("DEJA_EMBED_ASYNC_BATCH", "1")
+
+	var oldPostSwitchReqs atomic.Int64
+	var leakedNewKey atomic.Bool
+	oldSrv := newMockOpenAIBatchServer(t)
+	oldSrv.completeAt = 5
+
+	oldClient := &Client{URL: oldSrv.srv.URL + "/v1/embeddings", Model: "model-v1", apiKey: "old-key"}
+	if _, pending, err := IndexStep(context.Background(), dir, oldClient, nil); err != nil || !pending {
+		t.Fatalf("initial step = (%v, %v)", pending, err)
+	}
+
+	// Wrap a listener URL pointing at an instrumented server written into .embed-batch
+	// so any HTTP call after endpoint switch is caught with its Authorization header.
+	trapSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		oldPostSwitchReqs.Add(1)
+		if strings.Contains(r.Header.Get("Authorization"), "new-secret-key") {
+			leakedNewKey.Store(true)
+		}
+		http.Error(w, "unexpected cleanup request", http.StatusGone)
+	}))
+	t.Cleanup(trapSrv.Close)
+
+	st, ok, err := readBatchState(dir)
+	if err != nil || !ok {
+		t.Fatalf("readBatchState = (%v, %v)", ok, err)
+	}
+	st.URL = trapSrv.URL + "/v1/embeddings"
+	if err := writeBatchState(dir, st); err != nil {
+		t.Fatalf("writeBatchState: %v", err)
+	}
+
+	newSrv := newMockOpenAIBatchServer(t)
+	newSrv.wantAuth = "Bearer new-secret-key"
+	newSrv.completeAt = 1
+	newClient := &Client{URL: newSrv.srv.URL + "/v1/embeddings", Model: "model-v1", apiKey: "new-secret-key"}
+	done, err := IndexContext(context.Background(), dir, newClient, nil)
+	if err != nil {
+		t.Fatalf("IndexContext on new host = %v", err)
+	}
+	if len(done.Vectors) != 5 {
+		t.Fatalf("vectors = %d, want 5", len(done.Vectors))
+	}
+	if leakedNewKey.Load() {
+		t.Fatal("new API key was leaked to previous endpoint during batch cleanup")
+	}
+	if got := oldPostSwitchReqs.Load(); got != 0 {
+		t.Fatalf("previous endpoint received %d requests after URL change, want 0", got)
+	}
+}
+
 func TestEmbedQueryRemainsSynchronousWhenAsyncBatchEnabled(t *testing.T) {
 	srv := newMockOpenAIBatchServer(t)
 	t.Setenv("DEJA_EMBED_ASYNC_BATCH", "1")
