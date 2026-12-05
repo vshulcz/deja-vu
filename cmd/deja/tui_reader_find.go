@@ -91,8 +91,11 @@ func (a *tuiApp) handleFind(ev tui.Event) {
 			r.find = r.find[:n-1]
 		}
 	case tui.KeyCtrl:
-		if ev.Rune == 'u' {
+		switch ev.Rune {
+		case 'u':
 			r.find = nil
+		case 'w':
+			r.find = dropWord(r.find)
 		}
 	case tui.KeyRune:
 		if !ev.Alt {

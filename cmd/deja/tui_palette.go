@@ -99,6 +99,13 @@ func (a *tuiApp) handlePalette(ev tui.Event) {
 		if n := len(a.m.filter); n > 0 {
 			a.m.filter, a.m.sel = a.m.filter[:n-1], 0
 		}
+	case tui.KeyCtrl:
+		switch ev.Rune {
+		case 'u':
+			a.m.filter, a.m.sel = nil, 0
+		case 'w':
+			a.m.filter, a.m.sel = dropWord(a.m.filter), 0
+		}
 	case tui.KeyRune:
 		a.m.filter, a.m.sel = append(a.m.filter, ev.Rune), 0
 	case tui.KeyEnter:
