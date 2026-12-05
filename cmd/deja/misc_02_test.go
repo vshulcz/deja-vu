@@ -2669,7 +2669,9 @@ func checkCompletionDispatch(t *testing.T, cases []completionDispatchCase) {
 						flags, body = []string{"--noprofile", "--norc"}, script+drive
 					case "zsh":
 						// Capture the dispatched specs without depending on an interactive ZLE.
-						stub := "compdef() { :; }; _arguments() { print -rl -- \"$@\"; }; _values() { shift; print -rl -- \"$@\"; };\n"
+						// _describe stands in for the command list the real function shows
+						// beside the flag specs; the cases below only assert on those.
+						stub := "compdef() { :; }; _arguments() { print -rl -- \"$@\"; }; _values() { shift; print -rl -- \"$@\"; }; _describe() { :; };\n"
 						drive := fmt.Sprintf("\nwords=(%s)\nCURRENT=%d\n_deja\n", strings.Join(quoted, " "), len(tc.words))
 						flags, body = []string{"-f"}, stub+script+drive
 					case "fish":
@@ -2796,6 +2798,16 @@ func TestQuietIsOfferedOnlyByIndex(t *testing.T) {
 			t.Errorf("%s completion does not offer %s to index", tc.shell, tc.flag)
 		}
 	}
+}
+
+// The first word listed the commands in all four shells, but only bash and
+// PowerShell also listed --version there. zsh and fish turned `deja --<Tab>`
+// into nothing, so the flag a fresh install reaches for first was the one the
+// completion would not spell out (#6315).
+func TestTopLevelVersionCompletionDispatch(t *testing.T) {
+	checkCompletionDispatch(t, []completionDispatchCase{
+		{[]string{"deja", "--"}, []string{"--version"}, []string{}},
+	})
 }
 
 func TestInstallCompletionDispatch(t *testing.T) {
