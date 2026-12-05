@@ -45,14 +45,14 @@ func readSessionsCatalog(dir string) (map[string]SessionMeta, error) {
 	if err == nil || !errors.Is(err, fs.ErrNotExist) {
 		return sessions, err
 	}
-	var legacy map[string]SessionMeta
+	var legacy map[string]gobSessionMeta
 	if gobErr := readGob(filepath.Join(dir, "sessions.gob"), &legacy); gobErr != nil {
 		return nil, gobErr
 	}
 	if legacy == nil {
-		legacy = map[string]SessionMeta{}
+		return map[string]SessionMeta{}, nil
 	}
-	return legacy, nil
+	return fromGobSessionMetaMap(legacy), nil
 }
 
 func writeSessionsBinAtomicStat(p string, sessions map[string]SessionMeta) (os.FileInfo, error) {

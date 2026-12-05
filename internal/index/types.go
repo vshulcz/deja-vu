@@ -105,11 +105,47 @@ type FileState struct {
 	WrittenBack bool `json:"written_back,omitempty"`
 }
 
-// SessionMeta is the manifest's row for one indexed session.
-type SessionMeta struct {
-	ID, Harness, Project, Path, Title string
-	Started, Updated                  time.Time
-	Ord                               uint32
+// SessionWatermark tracks how much of a transcript has already been folded into
+// SessionMeta's derived fields so incremental appends and re-deliveries (#1304,
+// #4549) know where to resume without double-counting.
+type SessionWatermark struct {
+	// Words is the whole session's length in words. Ranking reads back only
+	// the records that matched, so BM25 normalised by the size of the match
+	// rather than by the size of the session. Additive: a manifest written
+	// before it existed decodes with it zero and ranking falls back to what it
+	// can see.
+	Words int `json:",omitempty"`
+	// Counted is how many of this session's messages the derived fields above
+	// already include, and LastMsg fingerprints the newest of them.
+	//
+	// A transcript grows after being indexed — the ordinary case, not an edge
+	// one — and the append path folded whatever it was handed. What it is
+	// handed differs by store: a file yields only the region appended since
+	// last time, while goose re-delivers a live session whole on every pass. A
+	// count alone cannot tell those apart, so it either lost the tail or
+	// counted the same messages again, and a session new to the index was
+	// derived twice at once (#1304). Finding LastMsg in what arrived answers
+	// it: what follows is new, and if it is not there at all, all of it is.
+	//
+	// A row written before this existed carries neither, which reads as
+	// "nothing counted" — so the first delivery after an upgrade is folded
+	// whole. That is right for the file stores, where a delivery is the
+	// appended region; a store that re-delivers a live session counts it once
+	// more and then settles, which is cheaper than a format bump that would
+	// make every user rebuild.
+	Counted int    `json:",omitempty"`
+	LastMsg uint64 `json:",omitempty"`
+	// Opening identifies the turn the session opens with. A fork copies the
+	// turns it was forked from, times included, so a fork and its source open
+	// alike, and recall reads that to keep a fork's source off its page (#4549).
+	// Additive: an older manifest decodes with it zero, which matches nothing.
+	Opening uint64 `json:",omitempty"`
+}
+
+// SessionDerived holds the version-bound digests extracted from a session's
+// messages so incremental rebuilds on the same index version keep them when
+// only the header changes.
+type SessionDerived struct {
 	// Asked holds hashes of the substantial questions this session opened with.
 	// Hashes rather than text: the text of six questions per session would add
 	// a third of a megabyte to a manifest that is read on every search, and the
@@ -123,6 +159,11 @@ type SessionMeta struct {
 	// The field is additive: a manifest written before it existed decodes with
 	// it empty and the caller degrades to saying nothing.
 	Touched []string `json:",omitempty"`
+	// TouchHits is how often each path in Touched was touched, in the same
+	// order. Touched is a ranking, and a ranking cannot be merged without the
+	// numbers behind it: a file touched once in a tail outranked one touched
+	// throughout, because position was all the merge had to go on.
+	TouchHits []int `json:",omitempty"`
 	// Settled is what this session concluded, extracted once here for the same
 	// reason Touched is: the point-of-action hook needs it before a command
 	// runs, and finding it at that moment cost 133 ms a call against 21 ms —
@@ -135,6 +176,34 @@ type SessionMeta struct {
 	// is worth extracting. An append sees only the new messages and needs to
 	// know the ones before them did.
 	RanCommand bool `json:",omitempty"`
+	// GaveUp marks a session whose own text reports that something was tried
+	// and backed out. It is evidence, not a lifecycle state — the states are
+	// the user's judgement and stay theirs. Additive: an older manifest
+	// decodes with it false and hits print as they did before.
+	GaveUp bool `json:",omitempty"`
+	// Hit holds hashes of the specific errors this session tripped over, so
+	// the first screen can name a wall the machine keeps running into without
+	// reading a single session. Same trade as Asked: the text is recovered
+	// from the two or three sessions that matched.
+	Hit []uint64 `json:",omitempty"`
+	// Rules are the check and build rules the person typed in this session
+	// and did not take back in it, and Revokes the commands they took back
+	// here, which may be another session's rule (user_rules.go). Additive: an
+	// older manifest decodes with them empty, and no line is marked.
+	Rules   []string `json:",omitempty"`
+	Revokes []string `json:",omitempty"`
+	// Planted are the orders the session's person turns carried that no
+	// person typed (model.Session.Planted). Additive like Rules.
+	Planted []string `json:",omitempty"`
+}
+
+// SessionMeta is the manifest's row for one indexed session.
+type SessionMeta struct {
+	ID, Harness, Project, Path, Title string
+	Started, Updated                  time.Time
+	Ord                               uint32
+	SessionWatermark
+	SessionDerived
 	// Shared marks a row that covers more than one conversation: two
 	// transcripts wrote the same harness:id, so one row holds both. The build
 	// says so once (#698); forget had no way to know, and dropping "1 session"
@@ -183,11 +252,6 @@ type SessionMeta struct {
 	Tokens     *model.Tokens  `json:",omitempty"`
 	ToolCalls  map[string]int `json:",omitempty"`
 	ToolErrors int            `json:",omitempty"`
-	// Opening identifies the turn the session opens with. A fork copies the
-	// turns it was forked from, times included, so a fork and its source open
-	// alike, and recall reads that to keep a fork's source off its page (#4549).
-	// Additive: an older manifest decodes with it zero, which matches nothing.
-	Opening uint64 `json:",omitempty"`
 	// From is the machine this session was worked on. Every imported session
 	// read as "from elsewhere" and nothing more, so with three machines
 	// exchanging history there was no way to ask what the server did, and no
@@ -201,62 +265,12 @@ type SessionMeta struct {
 	Lifecycle     string `json:",omitempty"`
 	LifecycleNote string `json:",omitempty"`
 	LifecycleAt   string `json:",omitempty"`
-	// GaveUp marks a session whose own text reports that something was tried
-	// and backed out. It is evidence, not a lifecycle state — the states are
-	// the user's judgement and stay theirs. Additive: an older manifest
-	// decodes with it false and hits print as they did before.
-	GaveUp bool `json:",omitempty"`
-	// Words is the whole session's length in words. Ranking reads back only
-	// the records that matched, so BM25 normalised by the size of the match
-	// rather than by the size of the session. Additive: a manifest written
-	// before it existed decodes with it zero and ranking falls back to what it
-	// can see.
-	Words int `json:",omitempty"`
 	// NoText marks a row whose transcript had nothing left to index once
 	// plumbing was stripped, so a transcript holding the conversation under
 	// the same id takes the row instead of being reported as a clash (#4213).
 	// Words cannot say it: a row of emoji has text and no words. Additive: an
 	// older manifest decodes with it false, the answer it always gave.
 	NoText bool `json:",omitempty"`
-	// Counted is how many of this session's messages the derived fields above
-	// already include, and LastMsg fingerprints the newest of them.
-	//
-	// A transcript grows after being indexed — the ordinary case, not an edge
-	// one — and the append path folded whatever it was handed. What it is
-	// handed differs by store: a file yields only the region appended since
-	// last time, while goose re-delivers a live session whole on every pass. A
-	// count alone cannot tell those apart, so it either lost the tail or
-	// counted the same messages again, and a session new to the index was
-	// derived twice at once (#1304). Finding LastMsg in what arrived answers
-	// it: what follows is new, and if it is not there at all, all of it is.
-	//
-	// A row written before this existed carries neither, which reads as
-	// "nothing counted" — so the first delivery after an upgrade is folded
-	// whole. That is right for the file stores, where a delivery is the
-	// appended region; a store that re-delivers a live session counts it once
-	// more and then settles, which is cheaper than a format bump that would
-	// make every user rebuild.
-	Counted int    `json:",omitempty"`
-	LastMsg uint64 `json:",omitempty"`
-	// TouchHits is how often each path in Touched was touched, in the same
-	// order. Touched is a ranking, and a ranking cannot be merged without the
-	// numbers behind it: a file touched once in a tail outranked one touched
-	// throughout, because position was all the merge had to go on.
-	TouchHits []int `json:",omitempty"`
-	// Hit holds hashes of the specific errors this session tripped over, so
-	// the first screen can name a wall the machine keeps running into without
-	// reading a single session. Same trade as Asked: the text is recovered
-	// from the two or three sessions that matched.
-	Hit []uint64 `json:",omitempty"`
-	// Rules are the check and build rules the person typed in this session
-	// and did not take back in it, and Revokes the commands they took back
-	// here, which may be another session's rule (user_rules.go). Additive: an
-	// older manifest decodes with them empty, and no line is marked.
-	Rules   []string `json:",omitempty"`
-	Revokes []string `json:",omitempty"`
-	// Planted are the orders the session's person turns carried that no
-	// person typed (model.Session.Planted). Additive like Rules.
-	Planted []string `json:",omitempty"`
 }
 
 // Key returns the session's canonical "harness:id" composite identifier.
@@ -563,7 +577,7 @@ type manifestCore struct {
 	Deferred           map[string]FileState
 	PartialOf          int
 	SearchOnly         bool
-	Empty              map[string]SessionMeta
+	Empty              map[string]gobSessionMeta
 }
 
 // RedactionStats counts what redaction masked, in total, per file and per

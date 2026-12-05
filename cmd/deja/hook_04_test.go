@@ -4039,7 +4039,7 @@ func TestFileScopeDoesNotCrossProjectsOnABareName(t *testing.T) {
 		}
 	}
 	// The exact path always counts, whatever the project says.
-	touched := index.SessionMeta{Project: "acme/api", Touched: []string{"/work/api/ledger.go"}}
+	touched := index.SessionMeta{Project: "acme/api", SessionDerived: index.SessionDerived{Touched: []string{"/work/api/ledger.go"}}}
 	if !fileMetaInScope(touched, "/work/api/ledger.go", candidates) {
 		t.Errorf("a session that touched this very path is out of scope")
 	}

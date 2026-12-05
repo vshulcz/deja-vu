@@ -954,9 +954,9 @@ func TestFailingTestSourceLinePythonTraceback(t *testing.T) {
 }
 
 func TestFileMetaMatchesRepoSubpath(t *testing.T) {
-	formsMeta := index.SessionMeta{Touched: []string{"webapp/forms/models.py"}}
-	authMeta := index.SessionMeta{Touched: []string{"webapp/auth/models.py"}}
-	bareMeta := index.SessionMeta{Touched: []string{"models.py"}}
+	formsMeta := index.SessionMeta{SessionDerived: index.SessionDerived{Touched: []string{"webapp/forms/models.py"}}}
+	authMeta := index.SessionMeta{SessionDerived: index.SessionDerived{Touched: []string{"webapp/auth/models.py"}}}
+	bareMeta := index.SessionMeta{SessionDerived: index.SessionDerived{Touched: []string{"models.py"}}}
 
 	if !fileMetaMatchesRepoSubpath(formsMeta, "/Users/alex/repo", "/Users/alex/repo/webapp/forms/models.py") {
 		t.Fatal("expected exact subpath match to be kept")
