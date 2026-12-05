@@ -1722,3 +1722,24 @@ func TestServeMCPUnixSocketShutdownRacesAccept(t *testing.T) {
 		}
 	}
 }
+
+// A whitespace-only value must be refused in the space-separated form too,
+// the way the = form already is: it used to be trimmed to the empty string
+// and the server silently started on stdio instead (#6308).
+func TestParseMCPOptionsRefusesBlankValues(t *testing.T) {
+	for _, bad := range [][]string{
+		{"--http", "   "},
+		{"-http", " "},
+		{"--unix-socket", "   "},
+		{"-unix-socket", " "},
+	} {
+		if _, err := parseMCPOptions(bad); err == nil {
+			t.Errorf("parseMCPOptions(%v) unexpectedly succeeded", bad)
+		}
+	}
+
+	opts, err := parseMCPOptions([]string{"--http", "  127.0.0.1:8788  "})
+	if err != nil || opts.httpAddr != "127.0.0.1:8788" {
+		t.Errorf("parseMCPOptions --http with padding: (%+v, %v)", opts, err)
+	}
+}

@@ -42,6 +42,9 @@ func parseMCPOptions(args []string) (mcpOptions, error) {
 				return opts, errors.New("mcp: --http requires a listen address (for example 127.0.0.1:8788)")
 			}
 			opts.httpAddr = strings.TrimSpace(args[0])
+			if opts.httpAddr == "" {
+				return opts, errors.New("mcp: --http requires a listen address (for example 127.0.0.1:8788)")
+			}
 			args = args[1:]
 		case strings.HasPrefix(a, "--http="), strings.HasPrefix(a, "-http="):
 			_, v, _ := strings.Cut(a, "=")
@@ -54,6 +57,9 @@ func parseMCPOptions(args []string) (mcpOptions, error) {
 				return opts, errors.New("mcp: --unix-socket requires a socket path (for example ~/.deja/mcp.sock)")
 			}
 			opts.unixSocket = strings.TrimSpace(args[0])
+			if opts.unixSocket == "" {
+				return opts, errors.New("mcp: --unix-socket requires a socket path (for example ~/.deja/mcp.sock)")
+			}
 			args = args[1:]
 		case strings.HasPrefix(a, "--unix-socket="), strings.HasPrefix(a, "-unix-socket="):
 			_, v, _ := strings.Cut(a, "=")
