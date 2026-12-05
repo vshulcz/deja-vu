@@ -14,7 +14,7 @@ const execFileAsync = promisify(execFile)
 const HOOK_TIMEOUT_MS = 1300
 const COMMAND_TIMEOUT_MS = 5000
 
-async function runDeja(args, { stdin, timeoutMs = HOOK_TIMEOUT_MS, signal } = {}) {
+export async function runDeja(args, { stdin, timeoutMs = HOOK_TIMEOUT_MS, signal } = {}) {
   const bin = resolveDeja()
   const controller = new AbortController()
   const onAbort = () => controller.abort()
@@ -23,14 +23,18 @@ async function runDeja(args, { stdin, timeoutMs = HOOK_TIMEOUT_MS, signal } = {}
     signal.addEventListener("abort", onAbort, { once: true })
   }
   try {
-    const res = await execFileAsync(bin, args, {
+    const child = execFileAsync(bin, args, {
       encoding: "utf8",
-      input: stdin,
       timeout: timeoutMs,
       maxBuffer: 1024 * 1024,
       signal: controller.signal,
       windowsHide: true,
     })
+    if (stdin !== undefined && child.child.stdin) {
+      child.child.stdin.on("error", () => {})
+      child.child.stdin.end(stdin)
+    }
+    const res = await child
     return { ok: true, stdout: res.stdout || "" }
   } catch {
     return { ok: false, stdout: "" }

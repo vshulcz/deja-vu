@@ -1,10 +1,8 @@
 // deja-vu for OpenClaw: recall from the coding sessions already on this
 // machine before each turn, and three tools to ask the history directly.
 import { execFile } from "node:child_process"
-import { accessSync, constants, existsSync, readFileSync } from "node:fs"
-import { createRequire } from "node:module"
+import { existsSync, readFileSync } from "node:fs"
 import { homedir } from "node:os"
-import { join } from "node:path"
 import { promisify } from "node:util"
 
 import {
@@ -23,57 +21,26 @@ import {
   receiptAllowed,
   receiptLine,
   replyTakes,
+  resolveDeja,
   splitHookReply,
   toolCall,
   where,
   withReceipt,
 } from "./lib.mjs"
 
-const require = createRequire(import.meta.url)
 const run_ = promisify(execFile)
 
-const WINDOWS = process.platform === "win32"
-const PLATFORM = WINDOWS ? "windows" : process.platform
-const ARCH = process.arch === "x64" ? "amd64" : process.arch
-const EXE = WINDOWS ? "deja.exe" : "deja"
-
 const NOTHING = "Nothing in this machine's history matches that."
+const INSTALL_HINT =
+  process.platform === "win32"
+    ? "winget install vshulcz.deja-vu (or: scoop install deja-vu)"
+    : "brew install deja-vu (or: go install github.com/vshulcz/deja-vu/cmd/deja@latest)"
 const MISSING =
   "deja is not installed on this machine, so there is no history to search. " +
-  "Install it with: brew install deja-vu (or: go install github.com/vshulcz/deja-vu/cmd/deja@latest)"
+  `Install it with: ${INSTALL_HINT}`
 
-// wellKnown lists the places a user's own install lands, for a gateway started
-// from a launcher whose PATH never sourced a shell profile.
-function wellKnown() {
-  const home = homedir()
-  if (WINDOWS) {
-    const local = process.env.LOCALAPPDATA || join(home, "AppData", "Local")
-    return [join(local, "deja", "bin", EXE), join(home, ".local", "bin", EXE)]
-  }
-  return [join(home, ".local", "bin", EXE), "/usr/local/bin/deja", "/opt/homebrew/bin/deja", "/usr/bin/deja"]
-}
-
-// resolveDeja: what the user pointed at, then the deja they installed and keep
-// current, and only last the copy npm brought with this package — pinning
-// them to our bundled copy would freeze their memory at whatever version this
-// package was released against.
-function resolveDeja(setting) {
-  const candidates = [setting, process.env.DEJA_BIN, EXE, ...wellKnown()]
-  try {
-    candidates.push(require.resolve(`@vshulcz/deja-vu-${PLATFORM}-${ARCH}/bin/${EXE}`))
-  } catch {}
-  for (const candidate of candidates) {
-    if (!candidate) continue
-    if (candidate.includes("/") || candidate.includes("\\")) {
-      try {
-        accessSync(candidate, constants.X_OK)
-      } catch {
-        continue
-      }
-    }
-    return candidate
-  }
-  return EXE
+function safeCwd(cwd) {
+  return cwd && existsSync(cwd) ? cwd : process.cwd()
 }
 
 // deja is asked for text, never for control flow: memory is optional
@@ -84,7 +51,7 @@ async function run(bin, args, input, cwd, timeout = 20000) {
       windowsHide: true,
       encoding: "utf8",
       timeout,
-      cwd,
+      cwd: safeCwd(cwd),
       maxBuffer: 8 * 1024 * 1024,
     })
     if (input !== undefined) {
@@ -120,7 +87,7 @@ async function runExt(bin, op, payload, cwd, timeout = 20000) {
       windowsHide: true,
       encoding: "utf8",
       timeout,
-      cwd,
+      cwd: safeCwd(cwd),
       maxBuffer: 8 * 1024 * 1024,
     })
     if (payload !== undefined) {
@@ -333,7 +300,7 @@ export default {
         const payload = { session_id: at.id, cwd: at.cwd, source: "startup", deja_once: true, deja_prompt_stamps: true }
         const ext = await askExt("context", { ...payload, plain: true, once: true }, 10000, at.cwd)
         if (ext !== null) return ext.ok ? ext.context || "" : ""
-        return ask(["hook-context", "--plain"], JSON.stringify(payload), 10000)
+        return ask(["hook-context", "--plain"], JSON.stringify(payload), 10000, at.cwd)
       }
       // agent:bootstrap puts the digest in the Project Context. As a plugin
       // hook it is not behind allowConversationAccess, which OpenClaw 2026.8.1+
@@ -425,12 +392,12 @@ export default {
             }
             recall = ext.context || ""
           } else if (wantReceipt) {
-            const reply = splitHookReply(await ask(["hook-prompt"], JSON.stringify(payload), 10000))
+            const reply = splitHookReply(await ask(["hook-prompt"], JSON.stringify(payload), 10000, at.cwd))
             const line = receiptLine(reply.notes)
             if (line) keep(board, key, { ...turn, runId: ctx.runId, line })
             recall = reply.context
           } else {
-            recall = await ask(["hook-prompt", "--plain"], JSON.stringify(payload), 10000)
+            recall = await ask(["hook-prompt", "--plain"], JSON.stringify(payload), 10000, at.cwd)
           }
           // Silence is the common case — the hook speaks only when the user's
           // own history answers what they just asked.
@@ -469,7 +436,7 @@ export default {
           }
           const ext = await askExt("precompact", { ...payload, source: "openclaw" }, 10000, at.cwd)
           if (ext === null) {
-            await ask(["hook-precompact"], JSON.stringify(payload), 10000)
+            await ask(["hook-precompact"], JSON.stringify(payload), 10000, at.cwd)
           }
           promptCache.compact(scopeOf(at), false)
         },
@@ -488,7 +455,7 @@ export default {
           const cwd = (ctx && ctx.workspaceDir) || last.dir || process.cwd()
           const ext = await askExt("session-end", { session_id: id, cwd }, 5000, cwd)
           if (ext === null) {
-            await ask(["hook-session-end"], JSON.stringify({ session_id: id, cwd }), 5000)
+            await ask(["hook-session-end"], JSON.stringify({ session_id: id, cwd }), 5000, cwd)
           }
         },
         { timeoutMs: 10000 },
@@ -506,7 +473,7 @@ export default {
               if (!call) return
               const op = call.args[0] === "hook-tool-after" ? "tool-after" : "tool-before"
               const ext = await askExt(op, { ...call.payload, tool: call.payload.tool_name, plain: true }, 5000, call.payload.cwd)
-              const line = ext !== null ? (ext.ok ? ext.context || "" : "") : await ask(call.args, JSON.stringify(call.payload), 5000)
+              const line = ext !== null ? (ext.ok ? ext.context || "" : "") : await ask(call.args, JSON.stringify(call.payload), 5000, call.payload.cwd)
               if (!line) return
               const content = Array.isArray(event.result && event.result.content) ? event.result.content : []
               return { result: { ...event.result, content: [...content, { type: "text", text: line }] } }
