@@ -55,6 +55,9 @@ const (
 	// questions, and one journal line for both would make it impossible to see
 	// whether the map is ever asked for.
 	KindOrient = "orient"
+	KindWip    = "wip"
+	KindReview = "review"
+	KindOrigin = "origin"
 	// KindTool is the PreToolUse hook injection — one line about a command or
 	// file the agent is acting on. It is deduped per session, so it counts a
 	// distinct fact served, not every action. Leaving it out made deja's most
@@ -558,7 +561,8 @@ func ValueCounts(indexDir string) ValueSummary {
 			continue
 		}
 		switch {
-		case servedKind(e.Kind), e.Kind == KindFix, e.Kind == KindHow, e.Kind == KindOrient, e.Kind == KindTool:
+		case servedKind(e.Kind), e.Kind == KindFix, e.Kind == KindHow, e.Kind == KindOrient,
+			e.Kind == KindWip, e.Kind == KindReview, e.Kind == KindOrigin, e.Kind == KindTool:
 			if !e.Empty {
 				out.Active++
 				out.Total++

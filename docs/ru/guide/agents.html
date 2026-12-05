@@ -5,7 +5,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MCP-сервер памяти для Claude Code, Cursor и Codex — deja-vu</title>
-<meta name="description" content="Как добавить локальный MCP-сервер памяти deja в Claude Code, Cursor, Codex CLI и OpenCode: 8 режимов одного инструмента, 7 хуков и 477 токенов схемы.">
+<meta name="description" content="Как добавить локальный MCP-сервер памяти deja в Claude Code, Cursor, Codex CLI и OpenCode: 11 режимов одного инструмента, 7 хуков и 477 токенов схемы.">
 <link rel="canonical" href="https://vshulcz.github.io/deja-vu/ru/guide/agents.html">
 <link rel="alternate" hreflang="ru" href="https://vshulcz.github.io/deja-vu/ru/guide/agents.html">
 <link rel="alternate" hreflang="en" href="https://vshulcz.github.io/deja-vu/guide/agents.html">
@@ -13,7 +13,7 @@
 <meta property="og:type" content="article">
 <meta property="og:locale" content="ru_RU">
 <meta property="og:title" content="MCP-сервер памяти для Claude Code, Cursor и Codex">
-<meta property="og:description" content="Как добавить локальный MCP-сервер памяти deja в Claude Code, Cursor, Codex CLI и OpenCode: 8 режимов одного инструмента, 7 хуков и 477 токенов схемы.">
+<meta property="og:description" content="Как добавить локальный MCP-сервер памяти deja в Claude Code, Cursor, Codex CLI и OpenCode: 11 режимов одного инструмента, 7 хуков и 477 токенов схемы.">
 <meta property="og:url" content="https://vshulcz.github.io/deja-vu/ru/guide/agents.html">
 <meta property="og:image" content="https://vshulcz.github.io/deja-vu/assets/og.png">
 <meta name="twitter:card" content="summary_large_image">
@@ -22,7 +22,7 @@
 <meta property="og:image:alt" content="deja-vu — локальная память и поиск по истории для кодинг-агентов">
 <link rel="describedby" type="text/markdown" href="https://vshulcz.github.io/deja-vu/llms.txt">
 <meta name="twitter:title" content="MCP-сервер памяти для Claude Code, Cursor и Codex">
-<meta name="twitter:description" content="Как добавить локальный MCP-сервер памяти deja в Claude Code, Cursor, Codex CLI и OpenCode: 8 режимов одного инструмента, 7 хуков и 477 токенов схемы.">
+<meta name="twitter:description" content="Как добавить локальный MCP-сервер памяти deja в Claude Code, Cursor, Codex CLI и OpenCode: 11 режимов одного инструмента, 7 хуков и 477 токенов схемы.">
 <meta name="twitter:image" content="https://vshulcz.github.io/deja-vu/assets/og.png">
 <link rel="icon" type="image/svg+xml" sizes="16x16" href="../../assets/favicon.svg">
 <link rel="icon" type="image/svg+xml" sizes="any" href="../../assets/icon.svg">
@@ -34,7 +34,7 @@
 <meta property="og:site_name" content="deja-vu">
 <link rel="apple-touch-icon" href="../../assets/icon.svg">
 <link rel="sitemap" type="application/xml" href="https://vshulcz.github.io/deja-vu/sitemap.xml">
-<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "MCP-сервер памяти для Claude Code, Cursor и Codex", "description": "Как добавить локальный MCP-сервер памяти deja в Claude Code, Cursor, Codex CLI и OpenCode: 8 режимов одного инструмента, 7 хуков и 477 токенов схемы.", "url": "https://vshulcz.github.io/deja-vu/ru/guide/agents.html", "inLanguage": "ru", "author": {"@type": "Person", "name": "vshulcz"}, "publisher": {"@type": "Person", "name": "vshulcz"}, "mainEntityOfPage": {"@type": "WebPage", "@id": "https://vshulcz.github.io/deja-vu/ru/guide/agents.html"}, "isPartOf": {"@type": "WebSite", "name": "deja-vu", "url": "https://vshulcz.github.io/deja-vu/"}, "datePublished": "2026-12-03", "dateModified": "2026-12-03"}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "MCP-сервер памяти для Claude Code, Cursor и Codex", "description": "Как добавить локальный MCP-сервер памяти deja в Claude Code, Cursor, Codex CLI и OpenCode: 11 режимов одного инструмента, 7 хуков и 477 токенов схемы.", "url": "https://vshulcz.github.io/deja-vu/ru/guide/agents.html", "inLanguage": "ru", "author": {"@type": "Person", "name": "vshulcz"}, "publisher": {"@type": "Person", "name": "vshulcz"}, "mainEntityOfPage": {"@type": "WebPage", "@id": "https://vshulcz.github.io/deja-vu/ru/guide/agents.html"}, "isPartOf": {"@type": "WebSite", "name": "deja-vu", "url": "https://vshulcz.github.io/deja-vu/"}, "datePublished": "2026-12-03", "dateModified": "2026-12-04"}</script>
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "deja-vu", "item": "https://vshulcz.github.io/deja-vu/ru/"}, {"@type": "ListItem", "position": 2, "name": "MCP-сервер и агенты", "item": "https://vshulcz.github.io/deja-vu/ru/guide/agents.html"}]}</script>
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "Как добавить MCP-сервер памяти в Claude Code?", "acceptedAnswer": {"@type": "Answer", "text": "Выполните npx @vshulcz/deja-vu install --auto или deja install claude-auto. Команда регистрирует локальный stdio MCP-сервер deja в ~/.claude.json, слэш-команду /deja и 7 хуков автоподстановки в ~/.claude/settings.json."}},{"@type": "Question", "name": "Как подключить MCP-сервер в Cursor, Codex CLI и OpenCode?", "acceptedAnswer": {"@type": "Answer", "text": "deja install cursor-auto прописывает MCP в ~/.cursor/mcp.json, deja install codex-auto обновляет ~/.codex/config.toml и ~/.codex/hooks.json, а deja install opencode-auto добавляет плагин и MCP в opencode.json."}},{"@type": "Question", "name": "Сколько токенов занимает MCP-сервер deja?", "acceptedAnswer": {"@type": "Answer", "text": "Весь MCP-интерфейс реализован через один инструмент deja с параметром mode и занимает 477 токенов в описании схем, а автоподстановка через хук ограничена 1 536 байт на промпт и около 4 КБ на вызов инструмента."}}]}</script>
 </head>
@@ -87,7 +87,7 @@
 </tbody></table>
 <p>Варианты без <code>-auto</code> (<code>deja install claude-code</code>, <code>cursor</code>, <code>codex</code>, <code>opencode</code>, <code>gemini</code>) добавляют только MCP-сервер без хуков. Подробности по отдельным инструментам: <a href="memory-for-claude-code.html">Claude Code</a>, <a href="memory-for-cursor.html">Cursor</a>, <a href="memory-for-codex.html">Codex CLI</a> и <a href="memory-for-opencode.html">OpenCode</a>.</p>
 
-<h2>Восемь режимов одного инструмента <code>deja</code></h2>
+<h2>Одиннадцать режимов одного инструмента <code>deja</code></h2>
 <p>Вместо десятка разрозненных инструментов MCP экспортирует один инструмент <code>deja</code> с аргументом <code>mode</code> — вся схема занимает 477 токенов. Прежние имена (<code>recall_context</code> → <code>context</code> и остальные) остаются доступны для обратной совместимости:</p>
 <table><thead><tr><th>Режим</th><th>Что делает</th></tr></thead><tbody>
 <tr><td><code>recall</code></td><td>Поиск по прошлым сессиям всех агентов, возвращает сжатый ответ до ~4 КБ (для вопросов вроде «разве мы это уже не чинили?»).</td></tr>
@@ -98,6 +98,9 @@
 <tr><td><code>orient</code></td><td>Обзор репозитория для старта новой сессии: частые команды и ключевые файлы из прошлой истории.</td></tr>
 <tr><td><code>remember</code></td><td>Сохраняет зафиксированное решение локально, чтобы будущие сессии его находили.</td></tr>
 <tr><td><code>handoff</code></td><td>Передаёт текущую незавершённую задачу, выводы и проверки другой сессии по id или имени агента (аналог <code>deja handoff --to codex</code>).</td></tr>
+<tr><td><code>wip</code></td><td>Сводка незавершённой работы последней сессии проекта (задача, решения, файлы, статус последней команды; аналог <code>deja wip</code>).</td></tr>
+<tr><td><code>review</code></td><td>Прошлые сессии и заметки <code>repo:</code> по изменённым файлам в рабочем дереве или ревизии <code>rev</code> (аналог <code>deja review</code>).</td></tr>
+<tr><td><code>origin</code></td><td>Определяет, какие прошлые сессии агентов впервые внесли изменения или коммиты в рабочем дереве или ревизии <code>rev</code> (аналог <code>deja origin</code>).</td></tr>
 </tbody></table>
 
 <h2>Пять точек автоподстановки через хуки</h2>

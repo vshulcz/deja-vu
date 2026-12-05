@@ -232,6 +232,9 @@ Referência: [comandos CLI](https://vshulcz.github.io/deja-vu/guide/commands.htm
 | `orient` | Vazio ou tópico do projeto | `project?`, `limit?` | Comandos frequentes e arquivos ativos. |
 | `remember` | Fato ou correção | `project?`, `tags?` | Grava localmente ou em `.deja/memory.jsonl` com tags `repo:` / `repo:rejected` / `repo:gotcha`. |
 | `handoff` | ID da sessão ou nome do cliente | `harness?` | Pacote estruturado para continuar em outro agente. |
+| `wip` | _(vazio)_ | `project?`, `harness?` | Último pacote de retomada do trabalho em andamento neste projeto. |
+| `review` | Árvore de trabalho, diff ou revisão | `harness?`, `project?`, `limit?` | Sessões anteriores e notas `repo:` para arquivos alterados. |
+| `origin` | Árvore de trabalho, commit ou revisão | `harness?`, `project?`, `limit?` | Sessões que introduziram os arquivos ou commits no escopo. |
 
 </details>
 
@@ -432,4 +435,4 @@ Abra bugs em [GitHub Issues](https://github.com/vshulcz/deja-vu/issues) e relate
 
 MIT © [Vladislav Shulcz](https://github.com/vshulcz)
 
-<!-- source-sha256: 3a6a861bac5b37ae -->
+<!-- source-sha256: 7f8106fcb64aec25 -->

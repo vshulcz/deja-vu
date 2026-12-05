@@ -232,6 +232,9 @@ Référence : [commandes CLI](https://vshulcz.github.io/deja-vu/guide/commands.h
 | `orient` | Vide ou sujet du projet | `project?`, `limit?` | Commandes récurrentes et fichiers actifs. |
 | `remember` | Fait ou correction retenue | `project?`, `tags?` | Enregistre en local ou dans `.deja/memory.jsonl` via tags `repo:` / `repo:rejected` / `repo:gotcha`. |
 | `handoff` | ID de session ou nom de client | `harness?` | Dossier structuré pour poursuivre sur un autre agent. |
+| `wip` | _(vide)_ | `project?`, `harness?` | Dernier dossier de reprise du travail en cours sur ce projet. |
+| `review` | Copie de travail, diff ou révision | `harness?`, `project?`, `limit?` | Sessions passées et notes `repo:` liées aux fichiers modifiés. |
+| `origin` | Copie de travail, commit ou révision | `harness?`, `project?`, `limit?` | Sessions ayant introduit les fichiers ou commits concernés. |
 
 </details>
 
@@ -432,4 +435,4 @@ Signalez les bugs dans [GitHub Issues](https://github.com/vshulcz/deja-vu/issues
 
 MIT © [Vladislav Shulcz](https://github.com/vshulcz)
 
-<!-- source-sha256: 3a6a861bac5b37ae -->
+<!-- source-sha256: 7f8106fcb64aec25 -->

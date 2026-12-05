@@ -232,6 +232,9 @@ $ deja "jwt refresh token"
 | `orient` | 空文字またはプロジェクト主題 | `project?`, `limit?` | 頻出コマンドとアクティブファイル。 |
 | `remember` | 知見や決定事項 | `project?`, `tags?` | ローカルノート保存、または `repo:` / `repo:rejected` / `repo:gotcha` で `.deja/memory.jsonl` へ追記。 |
 | `handoff` | セッション id またはターゲット名 | `harness?` | 別エージェントで続行するための構造化引き継ぎパケット。 |
+| `wip` | _(空)_ | `project?`, `harness?` | このプロジェクトの直近セッションの作業再開パケット。 |
+| `review` | 作業ツリー、差分、またはリビジョン | `harness?`, `project?`, `limit?` | 変更ファイルに関する過去セッションと `repo:` 記録。 |
+| `origin` | 作業ツリー、コミット、またはリビジョン | `harness?`, `project?`, `limit?` | 対象ファイルやコミットを最初に導入したセッション。 |
 
 </details>
 
@@ -432,4 +435,4 @@ PR 作成前に `make build test lint` を実行してください。詳細は [
 
 MIT © [Vladislav Shulcz](https://github.com/vshulcz)
 
-<!-- source-sha256: 3a6a861bac5b37ae -->
+<!-- source-sha256: 7f8106fcb64aec25 -->

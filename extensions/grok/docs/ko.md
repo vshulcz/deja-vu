@@ -33,7 +33,7 @@ grok plugin install deja
 
 ## 제공 기능
 
-- **`deja` MCP 도구**(8개 모드: `recall`, `fix`, `blame`, `how`, `orient`, `context`, `remember`, `handoff`)
+- **`deja` MCP 도구**(11개 모드: `recall`, `fix`, `blame`, `how`, `orient`, `context`, `remember`, `handoff`, `wip`, `review`, `origin`)
 - **`deja-history` 스킬** 및 **`/deja:recall <query>`** 명령
 - **5개 훅(`hooks/recall.mjs`)**: `SessionStart`, `UserPromptSubmit`, `PreToolUse`(`updatedInput`), `PostToolUse`(Grok 1.0.41 `Bash` 실행 지원), `PreCompact`, `SessionEnd`
 
@@ -65,4 +65,4 @@ git을 통해 `.deja/memory.jsonl`에 검증된 프로젝트 결정 사항과 �
 
 MIT
 
-<!-- source-sha256: 758fbe9ea38c9634 -->
+<!-- source-sha256: ec8464740b4ebf24 -->

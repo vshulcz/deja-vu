@@ -238,6 +238,9 @@ $ deja "jwt refresh token"
 | `orient` | 留空或项目主题 | `project?`、`limit?` | 项目高频命令与活跃修改文件。 |
 | `remember` | 结论或避坑点 | `project?`、`tags?` | 保存到本地记录，或通过 `repo:` / `repo:rejected` / `repo:gotcha` 标签写入 `.deja/memory.jsonl`。 |
 | `handoff` | 会话 id 或目标智能体名 | `harness?` | 结构化任务交接包，便于切换客户端续接。 |
+| `wip` | _(留空)_ | `project?`, `harness?` | 当前项目最近会话的在研工作续接摘要包。 |
+| `review` | 工作区、diff 或 Git 修订 | `harness?`, `project?`, `limit?` | 改动文件关联的历史会话与 `repo:` 结论笔记。 |
+| `origin` | 工作区、commit 或 Git 修订 | `harness?`, `project?`, `limit?` | 最早创建或引入当前改动文件与提交的历史会话。 |
 
 </details>
 
@@ -438,4 +441,4 @@ rm -rf ~/.cache/deja ~/.local/share/deja ~/.config/deja
 
 MIT © [Vladislav Shulcz](https://github.com/vshulcz)
 
-<!-- source-sha256: 3a6a861bac5b37ae -->
+<!-- source-sha256: 7f8106fcb64aec25 -->

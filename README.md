@@ -228,6 +228,9 @@ Reference: [CLI commands](https://vshulcz.github.io/deja-vu/guide/commands.html)
 | `orient` | Empty or project topic | `project?`, `limit?` | Frequent project commands and active files. |
 | `remember` | Fact or decision | `project?`, `tags?` | Persists note locally, or into `.deja/memory.jsonl` with `repo:` / `repo:rejected` / `repo:gotcha`. |
 | `handoff` | Session id or harness name | `harness?` | Structured task packet to resume in another agent. |
+| `wip` | _(empty)_ | `project?`, `harness?` | Latest work-in-progress resume packet for this project. |
+| `review` | Working tree, diff, or revision | `harness?`, `project?`, `limit?` | Past sessions and `repo:` decisions for changed files. |
+| `origin` | Working tree, commit, or revision | `harness?`, `project?`, `limit?` | Sessions that first introduced files or commits in scope. |
 
 </details>
 

@@ -232,6 +232,9 @@ $ deja "jwt refresh token"
 | `orient` | Пусто или тема проекта | `project?`, `limit?` | Частые команды проекта и активные файлы. |
 | `remember` | Факт или решение | `project?`, `tags?` | Локальная заметка либо запись в `.deja/memory.jsonl` с тегом `repo:` / `repo:rejected` / `repo:gotcha`. |
 | `handoff` | ID сессии или имя агента | `harness?` | Структурированный пакет задачи для продолжения в другом агенте. |
+| `wip` | _(пусто)_ | `project?`, `harness?` | Сводка для продолжения незавершённой работы в текущем проекте. |
+| `review` | Рабочее дерево, diff или ревизия | `harness?`, `project?`, `limit?` | Прошлые сессии и заметки `repo:` по изменённым файлам. |
+| `origin` | Рабочее дерево, коммит или ревизия | `harness?`, `project?`, `limit?` | Сессии, в которых впервые появились эти файлы или коммиты. |
 
 </details>
 
@@ -432,4 +435,4 @@ rm -rf ~/.cache/deja ~/.local/share/deja ~/.config/deja
 
 MIT © [Vladislav Shulcz](https://github.com/vshulcz)
 
-<!-- source-sha256: 3a6a861bac5b37ae -->
+<!-- source-sha256: 7f8106fcb64aec25 -->
