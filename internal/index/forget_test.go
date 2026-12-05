@@ -875,7 +875,7 @@ func TestRebuildDropsImportedSessionWhoseOrigIDIsTombstoned(t *testing.T) {
 	t.Setenv("DEJA_MACHINE", "localbox")
 	local.put("proj", "s1", hPrompt("proj", "s1", 2, 0, "local retry budget note")+hSay("proj", "s1", 2, 1, "local retry answer"))
 	dir := filepath.Join(local.tmp, "local-index.db")
-	if err := Ensure(dir, "", false, nil); err != nil {
+	if err = Ensure(dir, "", false, nil); err != nil {
 		t.Fatalf("local Ensure: %v", err)
 	}
 	imported, err := Import(dir, batchDir)

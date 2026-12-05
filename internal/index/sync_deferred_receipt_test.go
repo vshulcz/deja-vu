@@ -49,23 +49,23 @@ func TestExportDeferredReceiptAndCommit(t *testing.T) {
 	if err != nil || n3 != 1 {
 		t.Fatalf("ExportDeferredReceipt(peer-b) = %d, %v; want 1, nil", n3, err)
 	}
-	if err := CommitExportReceipt(dir, out3); err != nil {
+	if err = CommitExportReceipt(dir, out3); err != nil {
 		t.Fatalf("CommitExportReceipt: %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(out3, ".deja-export-receipt.json")); !os.IsNotExist(err) {
+	if _, err = os.Stat(filepath.Join(out3, ".deja-export-receipt.json")); !os.IsNotExist(err) {
 		t.Fatalf("expected receipt file to be removed after commit, stat err = %v", err)
 	}
 
 	// Missing receipt (e.g., 0-record export) must be a clean no-op.
-	if err := CommitExportReceipt(dir, out3); err != nil {
+	if err = CommitExportReceipt(dir, out3); err != nil {
 		t.Fatalf("CommitExportReceipt on missing receipt: %v", err)
 	}
 
 	older := line + `{"type":"user","sessionId":"s1","timestamp":"2026-01-01T00:00:00Z","message":{"role":"user","content":"older than receipt watermark"}}` + "\n"
-	if err := os.WriteFile(filepath.Join(proj, "s1.jsonl"), []byte(older), 0o644); err != nil {
+	if err = os.WriteFile(filepath.Join(proj, "s1.jsonl"), []byte(older), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := Ensure(dir, "", true, nil); err != nil {
+	if err = Ensure(dir, "", true, nil); err != nil {
 		t.Fatal(err)
 	}
 	n4, err := ExportTo(dir, filepath.Join(tmp, "out4"), "peer-b")

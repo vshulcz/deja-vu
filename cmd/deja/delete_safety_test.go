@@ -144,7 +144,7 @@ func TestCLIStoreRunTimesOut(t *testing.T) {
 	t.Cleanup(func() { cliStoreTimeout = old })
 
 	start := time.Now()
-	_, err := (cliStore{bin: "sh"}).run("-c", "sleep 3")
+	err := (cliStore{bin: "sh"}).run("-c", "sleep 3")
 	elapsed := time.Since(start)
 	if err == nil {
 		t.Fatalf("expected timeout error from cliStore.run, got nil in %s", elapsed)

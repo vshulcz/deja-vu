@@ -35,14 +35,12 @@ func TestSidecarNoticeFlagsConcurrentRace(t *testing.T) {
 		var wg sync.WaitGroup
 		start := make(chan struct{})
 		for range workers {
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
+			wg.Go(func() {
 				<-start
 				if msg := unreadableSidecarNote(dir, errors.New("corrupt header")); msg != "" {
 					nonEmpty.Add(1)
 				}
-			}()
+			})
 		}
 		close(start)
 		wg.Wait()
@@ -58,14 +56,12 @@ func TestSidecarNoticeFlagsConcurrentRace(t *testing.T) {
 		var wg sync.WaitGroup
 		start := make(chan struct{})
 		for range workers {
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
+			wg.Go(func() {
 				<-start
 				if msg := staleSidecarNote(); msg != "" {
 					nonEmpty.Add(1)
 				}
-			}()
+			})
 		}
 		close(start)
 		wg.Wait()

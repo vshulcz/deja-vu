@@ -497,7 +497,7 @@ func TestExperienceCacheStreamsDirtySessionsAndSkipsDeadAndEmpty(t *testing.T) {
 	// Write recoffsets.bin while both offsets are still live, then mark them dead
 	// in m.DeadRecords so extractDirtyExperienceSessions must filter dead offsets
 	// and fall back cleanly for sessions with zero remaining live records.
-	if err := writeRecordOffsets(dir, tablesFromManifest(m), m.RecordsSize); err != nil {
+	if err = writeRecordOffsets(dir, tablesFromManifest(m), m.RecordsSize); err != nil {
 		t.Fatalf("writeRecordOffsets: %v", err)
 	}
 	deadList := []int64{deadOff, deadOnlyOff}
@@ -505,7 +505,7 @@ func TestExperienceCacheStreamsDirtySessionsAndSkipsDeadAndEmpty(t *testing.T) {
 		deadList = []int64{deadOnlyOff, deadOff}
 	}
 	m.DeadRecords = deadList
-	if err := writeManifest(dir, m); err != nil {
+	if err = writeManifest(dir, m); err != nil {
 		t.Fatalf("writeManifest: %v", err)
 	}
 

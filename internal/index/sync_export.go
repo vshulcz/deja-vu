@@ -78,9 +78,6 @@ func ExportDeferredReceipt(dir, outDir, peer string, full, relay bool) (int, err
 	if n == 0 || len(rec.Watermarks) == 0 {
 		return n, nil
 	}
-	if dir == "" {
-		dir = DefaultDir()
-	}
 	data, err := json.Marshal(rec)
 	if err != nil {
 		return n, err

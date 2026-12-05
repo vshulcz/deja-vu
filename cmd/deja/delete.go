@@ -302,7 +302,7 @@ func eraseSession(dir string, s model.Session, others []model.Session) ([]string
 		if _, err := exec.LookPath(c.bin); err != nil {
 			return nil, fmt.Errorf("deleting a %s session goes through its own command, and %s is not on PATH", agentName(s.Harness), c.bin)
 		}
-		if _, err := c.run("session", "delete", s.ID); err != nil {
+		if err := c.run("session", "delete", s.ID); err != nil {
 			return nil, err
 		}
 		return []string{c.bin + " session " + s.ID}, nil
@@ -351,20 +351,21 @@ var cliStores = map[string]cliStore{"opencode": {"opencode"}, "mimo": {"mimo"}}
 
 var cliStoreTimeout = 30 * time.Second
 
-func (c cliStore) run(args ...string) ([]byte, error) {
+func (c cliStore) run(args ...string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), cliStoreTimeout)
 	defer cancel()
 	cmd := proc.CommandContext(ctx, c.bin, args...)
 	var stderr strings.Builder
+	cmd.Stdout = io.Discard
 	cmd.Stderr = &stderr
-	out, err := cmd.Output()
-	if err != nil {
+	cmd.WaitDelay = 250 * time.Millisecond
+	if err := cmd.Run(); err != nil {
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-			return out, fmt.Errorf("%s %s: %w %s", c.bin, strings.Join(args, " "), ctx.Err(), strings.TrimSpace(stderr.String()))
+			return fmt.Errorf("%s %s: %w %s", c.bin, strings.Join(args, " "), ctx.Err(), strings.TrimSpace(stderr.String()))
 		}
-		return out, fmt.Errorf("%s %s: %w %s", c.bin, strings.Join(args, " "), err, strings.TrimSpace(stderr.String()))
+		return fmt.Errorf("%s %s: %w %s", c.bin, strings.Join(args, " "), err, strings.TrimSpace(stderr.String()))
 	}
-	return out, nil
+	return nil
 }
 
 var deleteFlags = []string{"--dry-run", "--yes", "--session", "--sessions-from", "--defer-rebuild", "--json"}

@@ -285,14 +285,12 @@ func TestMadeNoteConcurrentOnce(t *testing.T) {
 	var wg sync.WaitGroup
 	start := make(chan struct{})
 	for range workers {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			<-start
 			if note := e5.MadeNote(Sidecar{Model: "e5"}); note != "" {
 				nonEmpty.Add(1)
 			}
-		}()
+		})
 	}
 	close(start)
 	wg.Wait()

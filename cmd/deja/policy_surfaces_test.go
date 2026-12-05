@@ -34,12 +34,12 @@ func seedPolicyClaudeSession(t *testing.T, dirName, cwd, sid string, at time.Tim
 	})
 }
 
-func seedPolicyClaudeTestSession(t *testing.T, dirName, cwd, sid, day string, cmd, out string) {
+func seedPolicyClaudeTestSession(t *testing.T, dirName, cwd, sid, day, out string) {
 	t.Helper()
 	store := filepath.Join(os.Getenv("DEJA_CLAUDE_ROOT"), dirName)
 	ts := day + "T10:00:00Z"
 	writeClaudeFixture(t, filepath.Join(store, sid+".jsonl"), sid, []string{
-		`{"type":"assistant","sessionId":` + jsonQuoted(sid) + `,"cwd":` + jsonQuoted(cwd) + `,"timestamp":` + jsonQuoted(ts) + `,"message":{"role":"assistant","content":[{"type":"tool_use","id":"call-` + sid + `","name":"Bash","input":{"command":` + jsonQuoted(cmd) + `}}]}}`,
+		`{"type":"assistant","sessionId":` + jsonQuoted(sid) + `,"cwd":` + jsonQuoted(cwd) + `,"timestamp":` + jsonQuoted(ts) + `,"message":{"role":"assistant","content":[{"type":"tool_use","id":"call-` + sid + `","name":"Bash","input":{"command":` + jsonQuoted("go test ./...") + `}}]}}`,
 		`{"type":"user","sessionId":` + jsonQuoted(sid) + `,"cwd":` + jsonQuoted(cwd) + `,"timestamp":` + jsonQuoted(ts) + `,"message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"call-` + sid + `","content":` + jsonQuoted(out) + `}]}}`,
 	})
 }
@@ -276,13 +276,13 @@ func TestPolicySurfacesRecap(t *testing.T) {
 func TestPolicySurfacesTests(t *testing.T) {
 	hermeticEnv(t)
 	seedPolicyClaudeTestSession(t, "-work-allowed", "/work/allowed", "t-allow-1", "2026-04-01",
-		"go test ./...", "--- FAIL: TestAllowedOnly (0.01s)\nFAIL\twork/allowed\t0.02s\nFAIL")
+		"--- FAIL: TestAllowedOnly (0.01s)\nFAIL\twork/allowed\t0.02s\nFAIL")
 	seedPolicyClaudeTestSession(t, "-work-other", "/work/other", "t-other-1", "2026-04-02",
-		"go test ./...", "--- FAIL: TestOtherClientFlaky (0.01s)\nFAIL\twork/other\t0.02s\nFAIL")
+		"--- FAIL: TestOtherClientFlaky (0.01s)\nFAIL\twork/other\t0.02s\nFAIL")
 	seedPolicyClaudeTestSession(t, "-work-other", "/work/other", "t-other-2", "2026-04-03",
-		"go test ./...", "--- FAIL: TestOtherClientFlaky (0.01s)\nFAIL\twork/other\t0.02s\nFAIL")
+		"--- FAIL: TestOtherClientFlaky (0.01s)\nFAIL\twork/other\t0.02s\nFAIL")
 	seedPolicyClaudeTestSession(t, "-work-ignoredproj", "/work/ignoredproj", "t-ign-1", "2026-04-04",
-		"go test ./...", "--- FAIL: TestIgnoredFlaky (0.01s)\nFAIL\twork/ignoredproj\t0.02s\nFAIL")
+		"--- FAIL: TestIgnoredFlaky (0.01s)\nFAIL\twork/ignoredproj\t0.02s\nFAIL")
 
 	dir := index.DefaultDir()
 	if err := index.Ensure(dir, "", false, nil); err != nil {
@@ -334,13 +334,13 @@ func TestPolicySurfacesTests(t *testing.T) {
 }
 
 func TestPolicySurfacesView(t *testing.T) {
-	extractViewArrays := func(t *testing.T, page string) (sessionsJSON, recallsJSON, notesJSON string) {
+	extractViewArrays := func(t *testing.T, page string) (recallsJSON, notesJSON string) {
 		t.Helper()
 		m := regexp.MustCompile(`(?s)const S=(.*?),R=(.*?),N=(.*?);\n`).FindStringSubmatch(page)
 		if m == nil {
 			t.Fatalf("missing view page S/R/N script block")
 		}
-		return m[1], m[2], m[3]
+		return m[2], m[3]
 	}
 
 	t.Run("scoped_client_and_ignore_filter_notes_and_recalls", func(t *testing.T) {
@@ -385,7 +385,7 @@ func TestPolicySurfacesView(t *testing.T) {
 			t.Fatal(err)
 		}
 		page := readFileString(t, out)
-		_, recallsRaw, notesRaw := extractViewArrays(t, page)
+		recallsRaw, notesRaw := extractViewArrays(t, page)
 
 		if !strings.Contains(notesRaw, "note-allowed-visible") {
 			t.Fatalf("allowed note missing from N: %s", notesRaw)
@@ -442,7 +442,7 @@ func TestPolicySurfacesView(t *testing.T) {
 			t.Fatal(err)
 		}
 		page := readFileString(t, out)
-		_, recallsRaw, _ := extractViewArrays(t, page)
+		recallsRaw, _ := extractViewArrays(t, page)
 		if !strings.Contains(recallsRaw, "general untagged digest") {
 			t.Fatalf("expected general untagged digest to stay visible: %s", recallsRaw)
 		}

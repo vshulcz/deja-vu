@@ -13,26 +13,23 @@ func TestBoundedBufferConcurrentRace(t *testing.T) {
 	b := &boundedBuffer{}
 	var wg sync.WaitGroup
 	for g := range 8 {
-		wg.Add(1)
-		go func(id int) {
-			defer wg.Done()
-			msg := strings.Repeat(string(rune('a'+id)), 24) + "\n"
+		ch := "abcdefgh"[g : g+1]
+		wg.Go(func() {
+			msg := strings.Repeat(ch, 24) + "\n"
 			for range 100 {
 				if _, err := b.Write([]byte(msg)); err != nil {
 					t.Errorf("Write error: %v", err)
 					return
 				}
 			}
-		}(g)
+		})
 	}
 	for range 4 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			for range 100 {
 				_ = b.String()
 			}
-		}()
+		})
 	}
 	wg.Wait()
 	if b.String() == "" {
@@ -72,7 +69,7 @@ trap 'prior_dbg' DEBUG
 source "$LAYER_SCRIPT"
 echo hello >/dev/null
 `
-		cmd := exec.Command(bashPath, "-c", cmdStr)
+		cmd := exec.CommandContext(t.Context(), bashPath, "-c", cmdStr)
 		cmd.Env = append(os.Environ(),
 			"PATH="+binDir+string(os.PathListSeparator)+os.Getenv("PATH"),
 			"TRAP_LOG="+trapLog,
@@ -109,7 +106,7 @@ if [ "$got_after_precmd" -ne 37 ]; then
   exit 1
 fi
 `
-		cmd := exec.Command(bashPath, "-c", cmdStr)
+		cmd := exec.CommandContext(t.Context(), bashPath, "-c", cmdStr)
 		cmd.Env = append(os.Environ(),
 			"PATH="+binDir+string(os.PathListSeparator)+os.Getenv("PATH"),
 			"LAYER_SCRIPT="+scriptFile,
@@ -140,7 +137,7 @@ if [ "${_deja_shell_had_fail:-}" != "0" ]; then
   exit 1
 fi
 `
-		cmd := exec.Command(bashPath, "-c", cmdStr)
+		cmd := exec.CommandContext(t.Context(), bashPath, "-c", cmdStr)
 		cmd.Env = append(os.Environ(),
 			"PATH="+binDir+string(os.PathListSeparator)+os.Getenv("PATH"),
 			"LAYER_SCRIPT="+scriptFile,
@@ -184,7 +181,7 @@ if [ "${_deja_shell_had_fail:-}" != "0" ]; then
   exit 1
 fi
 `
-		cmd := exec.Command(zshPath, "-f", "-c", cmdStr)
+		cmd := exec.CommandContext(t.Context(), zshPath, "-f", "-c", cmdStr)
 		cmd.Env = append(os.Environ(),
 			"PATH="+binDir+string(os.PathListSeparator)+os.Getenv("PATH"),
 			"LAYER_SCRIPT="+scriptFile,

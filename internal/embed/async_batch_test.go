@@ -608,7 +608,7 @@ func TestAsyncBatchEndpointChangeDoesNotLeakAPIKeyToOldHost(t *testing.T) {
 		t.Fatalf("readBatchState = (%v, %v)", ok, err)
 	}
 	st.URL = trapSrv.URL + "/v1/embeddings"
-	if err := writeBatchState(dir, st); err != nil {
+	if err = writeBatchState(dir, st); err != nil {
 		t.Fatalf("writeBatchState: %v", err)
 	}
 

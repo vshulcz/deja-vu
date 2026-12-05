@@ -41,12 +41,13 @@ func ReadRecords(dir string) ([]OffsetRecord, error) {
 	}
 	var filterByVisible bool
 	var dead map[string]bool
-	if len(vis.Sessions) > 0 {
+	switch {
+	case len(vis.Sessions) > 0:
 		filterByVisible = true
-	} else if len(IndexedSessionKeys(dir)) > 0 {
+	case len(IndexedSessionKeys(dir)) > 0:
 		// Every session in the manifest is tombstoned.
 		return nil, nil
-	} else if hasTombstones(dir) {
+	case hasTombstones(dir):
 		// Synthetic manifest with an empty Sessions map: still drop directly tombstoned keys.
 		dead = readTombstonesAt(dir)
 	}

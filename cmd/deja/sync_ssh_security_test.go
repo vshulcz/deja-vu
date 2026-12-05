@@ -38,7 +38,7 @@ func TestSyncSSHRejectsLeadingDashAndPassesDoubleDash(t *testing.T) {
 	old := sshRunner
 	defer func() { sshRunner = old }()
 	called := false
-	sshRunner = func(name string, args ...string) (string, error) {
+	sshRunner = func(_ string, _ ...string) (string, error) {
 		called = true
 		return "", nil
 	}
@@ -78,7 +78,10 @@ func TestSyncSSHRejectsLeadingDashAndPassesDoubleDash(t *testing.T) {
 					return "", err
 				}
 				enc := json.NewEncoder(f)
-				_ = enc.Encode(index.SyncRecord{Harness: "claude", SessionID: "remote-1", Project: "otherbox", Role: "user", Text: "double dash needle", Time: time.Date(2026, 1, 3, 4, 5, 6, 0, time.UTC)})
+				if err := enc.Encode(index.SyncRecord{Harness: "claude", SessionID: "remote-1", Project: "otherbox", Role: "user", Text: "double dash needle", Time: time.Date(2026, 1, 3, 4, 5, 6, 0, time.UTC)}); err != nil {
+					_ = f.Close()
+					return "", err
+				}
 				_ = f.Close()
 			}
 			return "", nil
@@ -324,7 +327,7 @@ func TestRunSyncAllRejectsInvalidStoredPeerHost(t *testing.T) {
 	old := sshRunner
 	defer func() { sshRunner = old }()
 	called := false
-	sshRunner = func(name string, args ...string) (string, error) {
+	sshRunner = func(_ string, _ ...string) (string, error) {
 		called = true
 		return "", nil
 	}
