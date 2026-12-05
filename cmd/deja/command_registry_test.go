@@ -145,6 +145,38 @@ func TestCommandRegistryFlagListsAndBareSearchGuards(t *testing.T) {
 	}
 }
 
+func TestTopLevelCompletionOffersVersionFlag(t *testing.T) {
+	for _, sh := range []string{"bash", "zsh", "fish", "powershell"} {
+		script := emittedCompletion(t, sh)
+		offered := false
+		switch sh {
+		case "bash":
+			for line := range strings.Lines(script) {
+				if strings.Contains(line, "compgen -W \"$commands") && strings.Contains(line, "--version") {
+					offered = true
+				}
+			}
+		case "zsh":
+			if idx := strings.Index(script, "case \"$words[2]\""); idx >= 0 && strings.Contains(script[:idx], "--version") {
+				offered = true
+			}
+		case "fish":
+			offered = strings.Contains(script, "__deja_needs_command' -l version")
+		case "powershell":
+			if idx := strings.Index(script, "completingCommand)"); idx >= 0 {
+				block := script[idx:]
+				if end := strings.Index(block, "switch ($command)"); end > 0 {
+					block = block[:end]
+				}
+				offered = strings.Contains(block, "--version")
+			}
+		}
+		if !offered {
+			t.Errorf("%s top-level completion does not offer --version", sh)
+		}
+	}
+}
+
 func TestCompletionParityAcrossAllFourShells(t *testing.T) {
 	shells := []string{"bash", "zsh", "fish", "powershell"}
 	scripts := map[string]string{}

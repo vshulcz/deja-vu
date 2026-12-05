@@ -477,6 +477,7 @@ _deja() {
 
   if (( CURRENT == 2 )); then
     _describe -t commands 'deja command' commands
+    _arguments '--version[print the version]' '-version[print the version]'
     return
   fi
 
@@ -671,6 +672,7 @@ const fishCompletion = `function __deja_needs_command
 end
 
 complete -c deja -n '__deja_needs_command' -a '%COMMANDS%'
+complete -c deja -n '__deja_needs_command' -l version -o version -d 'Print the version'
 complete -c deja -n '__deja_needs_command' -l json -d 'Print JSON'
 complete -c deja -n '__fish_seen_subcommand_from search' -l json -d 'Print JSON'
 complete -c deja -n '__deja_needs_command' -l re -d 'Interpret query as a regular expression'
