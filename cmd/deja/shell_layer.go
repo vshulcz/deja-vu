@@ -55,11 +55,13 @@ func runShell(dir string, args []string, stdout, stderr io.Writer) error {
 	}
 
 	var (
-		verify   bool
-		jsonOut  bool
-		cmdFlag  bool
-		cmdStr   string
-		shellArg string
+		verify    bool
+		jsonOut   bool
+		login     bool
+		cmdFlag   bool
+		cmdStr    string
+		extraArgs []string
+		shellArg  string
 	)
 	for rest := args; len(rest) > 0; rest = rest[1:] {
 		a := rest[0]
@@ -68,13 +70,19 @@ func runShell(dir string, args []string, stdout, stderr io.Writer) error {
 			verify = true
 		case "--json", "-json":
 			jsonOut = true
-		case "-c":
+		case "-l":
+			login = true
+		case "-c", "-lc":
+			if a == "-lc" {
+				login = true
+			}
 			if len(rest) < 2 || strings.TrimSpace(rest[1]) == "" {
 				return errors.New("shell -c requires a command string")
 			}
 			cmdFlag = true
 			cmdStr = rest[1]
-			rest = rest[1:]
+			extraArgs = rest[2:]
+			rest = nil
 		default:
 			if strings.HasPrefix(a, "-") {
 				return fmt.Errorf("unknown flag for shell: %s (try: deja shell bash|zsh|fish, deja shell -c <cmd>, or deja shell --verify)", a)
@@ -87,10 +95,13 @@ func runShell(dir string, args []string, stdout, stderr io.Writer) error {
 			}
 			shellArg = a
 		}
+		if cmdFlag {
+			break
+		}
 	}
 
 	if verify {
-		if cmdFlag || shellArg != "" {
+		if cmdFlag || login || shellArg != "" {
 			return errors.New("shell --verify takes no shell name or -c command")
 		}
 		return runShellVerify(dir, jsonOut, stdout)
@@ -98,8 +109,11 @@ func runShell(dir string, args []string, stdout, stderr io.Writer) error {
 	if jsonOut {
 		return errors.New("shell --json is only supported with --verify")
 	}
+	if login && !cmdFlag {
+		return errors.New("shell -l requires -c <command>")
+	}
 	if cmdFlag {
-		return runShellCommand(dir, cmdStr, stdout, stderr)
+		return runShellCommand(dir, cmdStr, login, extraArgs, stdout, stderr)
 	}
 	switch shellArg {
 	case "bash":
@@ -157,14 +171,14 @@ func runShellPostexec(dir string, args []string, stderr io.Writer) error {
 	return nil
 }
 
-func runShellCommand(dir, cmdStr string, stdout, stderr io.Writer) error {
+func runShellCommand(dir, cmdStr string, login bool, extraArgs []string, stdout, stderr io.Writer) error {
 	sessionID := os.Getenv("DEJA_SHELL_SESSION")
 	if sessionID == "" {
 		sessionID = fmt.Sprintf("shell-%d", os.Getppid())
 	}
 	runHookShellBefore(dir, sessionID, cmdStr, stderr)
 
-	sh, shArgs := realShellCommand(cmdStr)
+	sh, shArgs := realShellCommand(cmdStr, login, extraArgs)
 	c := proc.InteractiveCommandContext(context.Background(), sh, shArgs...)
 	c.Stdin = os.Stdin
 	var captured boundedBuffer
@@ -206,14 +220,59 @@ func (b *boundedBuffer) String() string {
 	return b.buf.String()
 }
 
-func realShellCommand(cmdStr string) (string, []string) {
-	if s := strings.TrimSpace(os.Getenv("DEJA_REAL_SHELL")); s != "" {
-		return s, []string{"-c", cmdStr}
+func realShellCommand(cmdStr string, login bool, extraArgs []string) (string, []string) {
+	sh := strings.TrimSpace(os.Getenv("DEJA_REAL_SHELL"))
+	if sh != "" && isSelfShell(sh) {
+		sh = ""
 	}
-	if runtime.GOOS == "windows" {
-		return "cmd.exe", []string{"/c", cmdStr}
+	if sh == "" {
+		if runtime.GOOS == "windows" {
+			sh = "cmd.exe"
+		} else {
+			sh = "/bin/sh"
+		}
 	}
-	return "/bin/sh", []string{"-c", cmdStr}
+	if runtime.GOOS == "windows" && isCmdExe(sh) {
+		return sh, []string{"/c", cmdStr}
+	}
+	var args []string
+	if login {
+		args = append(args, "-l")
+	}
+	args = append(args, "-c", cmdStr)
+	args = append(args, extraArgs...)
+	return sh, args
+}
+
+func isCmdExe(sh string) bool {
+	base := strings.ToLower(filepath.Base(sh))
+	return base == "cmd" || base == "cmd.exe"
+}
+
+func isSelfShell(sh string) bool {
+	base := strings.ToLower(filepath.Base(sh))
+	if base == "deja" || base == "deja.exe" {
+		return true
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		return false
+	}
+	exeResolved, err := filepath.EvalSymlinks(exe)
+	if err != nil {
+		exeResolved = exe
+	}
+	cand := sh
+	if !strings.ContainsAny(sh, `/\`) {
+		if resolved, lpErr := exec.LookPath(sh); lpErr == nil {
+			cand = resolved
+		}
+	}
+	shResolved, err := filepath.EvalSymlinks(cand)
+	if err != nil {
+		shResolved = cand
+	}
+	return shResolved == exeResolved
 }
 
 func isDejaInvocation(cmdStr string) bool {
