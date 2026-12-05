@@ -295,6 +295,7 @@ var commandSpecs = []CommandSpec{
 			{Name: "--context-search"},
 			{Name: "--http", TakesValue: true},
 			{Name: "--unix-socket", TakesValue: true},
+			{Name: "--connect", TakesValue: true},
 		},
 	},
 	{
@@ -581,6 +582,7 @@ var primaryFlagOwners = map[string]string{
 	"--context-search":   "mcp",
 	"--http":             "mcp",
 	"--unix-socket":      "mcp",
+	"--connect":          "mcp",
 	"--secrets":          "audit",
 	"--fail-on-secrets":  "audit",
 	"--encrypted":        "init",
