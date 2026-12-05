@@ -684,6 +684,57 @@ func TestTUIPalette(t *testing.T) {
 	}
 }
 
+// In a terminal of 10 rows or fewer the palette still shows the selected
+// command instead of an empty box, as long as a row fits inside the box.
+func TestTUIPaletteShortTerminal(t *testing.T) {
+	dir, _ := tuiStore(t)
+	const hint = "Every action by name"
+	for _, tc := range []struct {
+		h, down  int
+		filter   string
+		want     string // on a line inside the box; "" for nothing
+		wantHint bool
+	}{
+		{h: 11, want: "Read this session", wantHint: true},
+		{h: 10, want: "Read this session", wantHint: true},
+		{h: 10, down: 2, want: "Continue in another agent…", wantHint: true},
+		{h: 9, down: 2, want: "Continue in another agent…", wantHint: true},
+		{h: 8, want: "Read this session"},
+		{h: 7, down: 2, want: "Continue in another agent…"},
+		{h: 6},
+		{h: 9, filter: "only claude", want: "Show only Claude Code", wantHint: true},
+		{h: 8, filter: "only claudex", want: "No command by that name."},
+	} {
+		a := newTestTUI(t, dir)
+		a.openPalette()
+		for _, r := range tc.filter {
+			a.handle(tui.Event{Kind: tui.EvKey, Key: tui.KeyRune, Rune: r})
+		}
+		for range tc.down {
+			a.handle(tui.Event{Kind: tui.EvKey, Key: tui.KeyDown})
+		}
+		s := screen(a.frame(120, tc.h))
+		lines := strings.Split(s, "\n")
+		for _, it := range a.shownPalette() {
+			if it.label != tc.want && strings.Contains(s, it.label) {
+				t.Errorf("height %d: %q drawn:\n%s", tc.h, it.label, s)
+			}
+		}
+		if tc.want != "" {
+			found := false
+			for _, l := range lines {
+				found = found || strings.Contains(l, tc.want) && strings.Count(l, "│") >= 2
+			}
+			if !found {
+				t.Errorf("height %d: %q not inside the box:\n%s", tc.h, tc.want, s)
+			}
+		}
+		if got := strings.Contains(s, hint); got != tc.wantHint {
+			t.Errorf("height %d: hint shown %v, want %v:\n%s", tc.h, got, tc.wantHint, s)
+		}
+	}
+}
+
 func TestTUIHistory(t *testing.T) {
 	dir, _ := tuiStore(t)
 	a := newTestTUI(t, dir)
