@@ -700,7 +700,7 @@ func TestAStaleSidecarIsNamedOnTheSearchPath(t *testing.T) {
 		}
 		return string(b)
 	}
-	reset := func() { saidSidecarStale = false }
+	reset := func() { saidSidecarStale.Store(false) }
 	t.Cleanup(reset)
 
 	// A sidecar search will use is not announced. It may still say the endpoint
@@ -822,7 +822,7 @@ func TestAnUnreadableSidecarIsNamedOnTheSearchPath(t *testing.T) {
 	}
 
 	// The note is once per process, so each case starts from an unspoken one.
-	reset := func() { saidSidecarUnreadable = false }
+	reset := func() { saidSidecarUnreadable.Store(false) }
 	t.Cleanup(reset)
 
 	hits := []search.Hit{{Session: model.Session{Harness: "claude", ID: "a1", Project: "app"}}}
