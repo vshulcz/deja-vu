@@ -1650,7 +1650,7 @@ func stripSegmentInlinePayload(seg string) string {
 		}
 		if idx := strings.IndexByte(unq, '='); idx > 0 {
 			flag := unq[:idx]
-			if isCInlineFlag(isCProg, flag) || isEInlineFlag(isEProg, flag) || flag == "--eval" || flag == "--command" || flag == "--exec" {
+			if isCInlineFlag(isCProg, flag) || isEInlineFlag(isEProg, flag) || anyInlineLongShellFlags[flag] {
 				out = append(out, flag+"=")
 				continue
 			}
@@ -1660,26 +1660,25 @@ func stripSegmentInlinePayload(seg string) string {
 	return strings.Join(out, " ")
 }
 
+var (
+	cInlineShellFlags = map[string]bool{
+		"-c": true, "-lc": true, "-ic": true, "-rc": true, "-xc": true, "-ec": true, "-ce": true,
+		"--command": true,
+	}
+	eInlineShellFlags = map[string]bool{
+		"-e": true, "--eval": true, "--exec": true,
+	}
+	anyInlineLongShellFlags = map[string]bool{
+		"--eval": true, "--command": true, "--exec": true,
+	}
+)
+
 func isCInlineFlag(ok bool, flag string) bool {
-	if !ok {
-		return false
-	}
-	switch flag {
-	case "-c", "-lc", "-ic", "-rc", "-xc", "-ec", "-ce", "--command":
-		return true
-	}
-	return false
+	return ok && cInlineShellFlags[flag]
 }
 
 func isEInlineFlag(ok bool, flag string) bool {
-	if !ok {
-		return false
-	}
-	switch flag {
-	case "-e", "--eval", "--exec":
-		return true
-	}
-	return false
+	return ok && eInlineShellFlags[flag]
 }
 
 func splitShellTokens(seg string) []string {

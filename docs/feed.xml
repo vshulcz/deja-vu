@@ -15,7 +15,7 @@
     <id>https://vshulcz.github.io/deja-vu/guide/agents.html</id>
     <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/agents.html"></link>
     <updated>2026-12-05T00:00:00Z</updated>
-    <summary>How deja gives coding agents a searchable memory over MCP: one tool with recall, context, blame, fix, how, orient, remember, handoff, wip, review and origin modes.</summary>
+    <summary>How deja gives coding agents searchable memory over MCP: one tool with recall, context, blame, fix, how, orient, remember, handoff, wip, review and origin.</summary>
   </entry>
   <entry>
     <title>deja CLI reference: search, recall, blame, stats — deja-vu</title>
