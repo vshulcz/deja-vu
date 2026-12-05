@@ -104,7 +104,7 @@ func Snapshot() ([]Peer, string) {
 	out := f.Peers[:0:0]
 	seen := map[string]int{}
 	for _, p := range f.Peers {
-		if p.Host = strings.TrimSpace(p.Host); !ValidHost(p.Host) {
+		if p.Host = strings.TrimSpace(p.Host); p.Host == "" {
 			continue
 		}
 		// One machine named twice was two rows, and Record only ever updated

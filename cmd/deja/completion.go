@@ -281,12 +281,12 @@ _deja_completion() {
             ;;
         sync)
             if (( COMP_CWORD == 2 )); then
-                COMPREPLY=( $(compgen -W "export import ssh forget --full" -- "$cur") )
+                COMPREPLY=( $(compgen -W "export ack import ssh forget --full" -- "$cur") )
             elif [[ "$action" == "export" ]]; then
                 if [[ "$prev" == "--peer" ]]; then
                     COMPREPLY=()
                 else
-                    COMPREPLY=( $(compgen -W "--full --include-imported --peer" -- "$cur") )
+                    COMPREPLY=( $(compgen -W "--full --include-imported --peer --defer-watermark" -- "$cur") )
                 fi
             elif [[ "$action" == "ssh" ]]; then
                 COMPREPLY=( $(compgen -W "--pull --full --both" -- "$cur") )
@@ -306,7 +306,7 @@ _deja_completion() {
             fi
             ;;
         update)
-            COMPREPLY=( $(compgen -W "--force" -- "$cur") )
+            COMPREPLY=( $(compgen -W "--force --refresh-plugins" -- "$cur") )
             ;;
         wip)
             COMPREPLY=( $(compgen -W "--json" -- "$cur") )
@@ -589,10 +589,10 @@ _deja() {
       ;;
     sync)
       if (( CURRENT == 3 )); then
-        _values 'sync action' export import ssh forget --full
+        _values 'sync action' export ack import ssh forget --full
       elif [[ "$words[3]" == "export" ]]; then
-        _arguments '--full[export all records]' '--include-imported[include records received from other machines]' '--peer=[destination peer name]:peer:' '1:directory:_files -/'
-      elif [[ "$words[3]" == "import" ]]; then
+        _arguments '--full[export all records]' '--include-imported[include records received from other machines]' '--peer=[destination peer name]:peer:' '--defer-watermark[defer advancing the export watermark until sync ack]' '1:directory:_files -/'
+      elif [[ "$words[3]" == "import" || "$words[3]" == "ack" ]]; then
         _arguments '1:directory:_files -/'
       elif [[ "$words[3]" == "forget" ]]; then
         _arguments '1:host:'
@@ -604,7 +604,7 @@ _deja() {
       _arguments '--json[print JSON]' '--harness=[filter by harness]:harness:($harnesses)' '--offset=[skip leading messages]:count:' '--limit=[cap messages printed]:count:' '1:session ID prefix:'
       ;;
     update)
-      _arguments '--force[write over a binary a package manager owns]'
+      _arguments '--force[write over a binary a package manager owns]' '--refresh-plugins[re-apply agent plugins using the updated binary]'
       ;;
     wip)
       _arguments '--json[print JSON]'
@@ -839,6 +839,7 @@ complete -c deja -n '__fish_seen_subcommand_from stats' -l project -r
 complete -c deja -n '__fish_seen_subcommand_from stats' -l since -r
 complete -c deja -n '__fish_seen_subcommand_from stats' -l role -r -a '%ROLES%'
 complete -c deja -n '__fish_seen_subcommand_from update' -l force -d 'Write over a binary a package manager owns'
+complete -c deja -n '__fish_seen_subcommand_from update' -l refresh-plugins -d 'Re-apply agent plugins using the updated binary'
 complete -c deja -n '__fish_seen_subcommand_from wip' -l json
 complete -c deja -n '__fish_seen_subcommand_from log' -l last -d 'Print the most recent injected digest'
 complete -c deja -n '__fish_seen_subcommand_from log' -l json
@@ -869,12 +870,14 @@ complete -c deja -n '__fish_seen_subcommand_from promote' -l note -x -d 'The not
 complete -c deja -n '__fish_seen_subcommand_from promote' -l tag -x -d 'Tag the note, repeatable'
 complete -c deja -n '__fish_seen_subcommand_from promote' -l to -r -F -d 'Also append the note to a Markdown file'
 complete -c deja -n '__fish_seen_subcommand_from promote' -l repo -d 'Write to .deja/notes.jsonl in the repository'
-complete -c deja -n '__fish_seen_subcommand_from sync; and not __fish_seen_subcommand_from rules; and not __fish_seen_subcommand_from export import ssh forget' -a 'export import ssh forget'
-complete -c deja -n '__fish_seen_subcommand_from sync; and not __fish_seen_subcommand_from rules; and not __fish_seen_subcommand_from export import ssh forget' -l full
+complete -c deja -n '__fish_seen_subcommand_from sync; and not __fish_seen_subcommand_from rules; and not __fish_seen_subcommand_from export ack import ssh forget' -a 'export ack import ssh forget'
+complete -c deja -n '__fish_seen_subcommand_from sync; and not __fish_seen_subcommand_from rules; and not __fish_seen_subcommand_from export ack import ssh forget' -l full
 complete -c deja -n '__fish_seen_subcommand_from sync; and __fish_seen_subcommand_from export' -l include-imported
 complete -c deja -n '__fish_seen_subcommand_from sync; and __fish_seen_subcommand_from export' -l peer -r
 complete -c deja -n '__fish_seen_subcommand_from sync; and __fish_seen_subcommand_from export' -l full
+complete -c deja -n '__fish_seen_subcommand_from sync; and __fish_seen_subcommand_from export' -l defer-watermark
 complete -c deja -n '__fish_seen_subcommand_from sync; and __fish_seen_subcommand_from export' -F
+complete -c deja -n '__fish_seen_subcommand_from sync; and __fish_seen_subcommand_from ack' -F
 complete -c deja -n '__fish_seen_subcommand_from sync; and __fish_seen_subcommand_from import' -F
 complete -c deja -n '__fish_seen_subcommand_from sync; and __fish_seen_subcommand_from ssh' -l pull
 complete -c deja -n '__fish_seen_subcommand_from sync; and __fish_seen_subcommand_from ssh' -l full
@@ -1018,8 +1021,8 @@ Register-ArgumentCompleter -Native -CommandName deja -ScriptBlock {
                 else { @('--json', '--impact', '--year', '--html', '--redaction', '--card', '--no-index', '--harness', '--project', '--since', '--role') }
             }
             'sync' {
-                if ($argumentPosition -eq 1) { @('export', 'import', 'ssh', 'forget', '--full') }
-                elseif ($action -eq 'export' -and $previous -ne '--peer') { @('--full', '--include-imported', '--peer') }
+                if ($argumentPosition -eq 1) { @('export', 'ack', 'import', 'ssh', 'forget', '--full') }
+                elseif ($action -eq 'export' -and $previous -ne '--peer') { @('--full', '--include-imported', '--peer', '--defer-watermark') }
                 elseif ($action -eq 'ssh') { @('--pull', '--full', '--both') }
                 else { @() }
             }
@@ -1028,7 +1031,7 @@ Register-ArgumentCompleter -Native -CommandName deja -ScriptBlock {
                 elseif ($previous -in @('--offset', '--limit')) { @() }
                 else { @('--json', '--harness', '--offset', '--limit') }
             }
-            'update' { @('--force') }
+            'update' { @('--force', '--refresh-plugins') }
             'wip' { @('--json') }
             'log' { @('--last', '--json', '--jsonl') }
             'view' {

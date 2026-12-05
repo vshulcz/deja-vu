@@ -250,7 +250,13 @@ func TestValidHostRejectsLeadingDashAndWhitespace(t *testing.T) {
 	if why != "" {
 		t.Fatalf("Snapshot why = %q, want empty", why)
 	}
-	if len(snap) != 1 || snap[0].Host != "mini" {
-		t.Fatalf("Snapshot() = %+v, want only valid host mini", snap)
+	want := map[string]bool{"-oProxyCommand=id": true, "mini": true, "bad host": true}
+	if len(snap) != len(want) {
+		t.Fatalf("Snapshot() = %+v, want %d raw rows", snap, len(want))
+	}
+	for _, p := range snap {
+		if !want[p.Host] {
+			t.Fatalf("Snapshot() unexpected host %q in %+v", p.Host, snap)
+		}
 	}
 }
