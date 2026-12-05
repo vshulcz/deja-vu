@@ -4,6 +4,7 @@ import (
 	"io"
 	"maps"
 	"os"
+	"os/signal"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -86,12 +87,13 @@ type tuiApp struct {
 	keptLoaded bool
 	keptIDs    map[string]bool
 
-	details map[string]*tuiDetail
-	loading map[string]bool
-	loadQ   chan model.Session
-	updates chan func()
-	done    chan struct{}
-	bg      sync.WaitGroup // one-shot work off the event loop, see spawn
+	details  map[string]*tuiDetail
+	loading  map[string]bool
+	loadQ    chan model.Session
+	updates  chan func()
+	done     chan struct{}
+	stopOnce sync.Once
+	bg       sync.WaitGroup // one-shot work off the event loop, see spawn
 
 	view   int
 	reader readerState
@@ -156,10 +158,18 @@ func runTUI(dir string) error {
 		os.Stderr = null
 		defer null.Close()
 	}
+	sigCh := make(chan os.Signal, 2)
+	signal.Notify(sigCh, tuiExitSignals...)
+	stopSignals := watchTUISignals(sigCh, func() {
+		a.stop()
+		t.Close()
+	}, resignalTUI)
 	func() {
 		defer func() {
-			os.Stderr = stderr
+			stopSignals()
 			t.Close()
+			a.shutdown()
+			os.Stderr = stderr
 			if r := recover(); r != nil {
 				panic(r)
 			}
@@ -170,6 +180,32 @@ func runTUI(dir string) error {
 		return a.after()
 	}
 	return nil
+}
+
+func watchTUISignals(sigCh chan os.Signal, onSignal func(), resignal func(os.Signal)) func() {
+	done := make(chan struct{})
+	var once sync.Once
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		select {
+		case sig := <-sigCh:
+			if onSignal != nil {
+				onSignal()
+			}
+			signal.Stop(sigCh)
+			if resignal != nil {
+				resignal(sig)
+			}
+		case <-done:
+		}
+	})
+	return func() {
+		once.Do(func() {
+			signal.Stop(sigCh)
+			close(done)
+			wg.Wait()
+		})
+	}
 }
 
 func newTUIApp(dir string, t *tui.Term) *tuiApp {
@@ -193,11 +229,43 @@ func newTUIApp(dir string, t *tui.Term) *tuiApp {
 	return a
 }
 
-func (a *tuiApp) post(f func()) {
+func (a *tuiApp) stop() {
+	a.stopOnce.Do(func() {
+		if a.done != nil {
+			close(a.done)
+		}
+	})
+}
+
+func (a *tuiApp) stopping() bool {
+	if a.done == nil {
+		return false
+	}
 	select {
 	case <-a.done:
-		return
+		return true
 	default:
+		return false
+	}
+}
+
+func (a *tuiApp) shutdown() {
+	a.stop()
+	a.bg.Wait()
+}
+
+func (a *tuiApp) post(f func()) {
+	if a.stopping() {
+		return
+	}
+	if a.done == nil {
+		select {
+		case a.updates <- f:
+		default:
+			updates := a.updates
+			go func() { updates <- f }()
+		}
+		return
 	}
 	select {
 	case a.updates <- f:
@@ -222,7 +290,7 @@ func (a *tuiApp) spawn(f func()) {
 
 func (a *tuiApp) run() {
 	defer func() {
-		close(a.done)
+		a.stop()
 		for len(a.loadQ) > 0 {
 			<-a.loadQ
 		}
@@ -232,7 +300,7 @@ func (a *tuiApp) run() {
 		a.scope = scopeAll
 		a.loadHome()
 	}
-	go a.detailWorker()
+	a.spawn(a.detailWorker)
 	if a.view == viewWelcome {
 		a.spawn(a.firstBuild)
 	} else {
@@ -257,11 +325,13 @@ func (a *tuiApp) run() {
 			a.handle(ev)
 		case f := <-a.updates:
 			f()
+		case <-a.done:
+			a.quit = true
 		case <-tick.C:
 		}
 	}
 	// A last frame says where the reader is going before the screen closes.
-	if a.leaving != "" && a.t != nil {
+	if a.leaving != "" && a.t != nil && !a.stopping() {
 		a.render()
 		time.Sleep(450 * time.Millisecond)
 	}
@@ -304,20 +374,22 @@ func (a *tuiApp) loadKept() {
 
 func (a *tuiApp) detailWorker() {
 	for {
+		var s model.Session
+		var ok bool
 		select {
 		case <-a.done:
 			return
-		case s, ok := <-a.loadQ:
-			if !ok {
+		case s, ok = <-a.loadQ:
+			if !ok || a.stopping() {
 				return
 			}
-			d := tuiLoadDetail(a.dir, s)
-			key := sessionKey(s)
-			a.post(func() {
-				a.details[key] = d
-				delete(a.loading, key)
-			})
 		}
+		d := tuiLoadDetail(a.dir, s)
+		key := sessionKey(s)
+		a.post(func() {
+			a.details[key] = d
+			delete(a.loading, key)
+		})
 	}
 }
 
@@ -559,10 +631,15 @@ func (a *tuiApp) searchPage(limit int, next bool) {
 	// history each one is a full pass, and a word typed at speed started one
 	// per letter, which held the screen still for seconds.
 	stale := func() bool { return a.latest.Load() != int64(seq) }
-	a.bg.Add(1)
-	time.AfterFunc(60*time.Millisecond, func() {
-		defer a.bg.Done()
-		if stale() {
+	a.spawn(func() {
+		timer := time.NewTimer(60 * time.Millisecond)
+		defer timer.Stop()
+		select {
+		case <-timer.C:
+		case <-a.done:
+			return
+		}
+		if stale() || a.stopping() {
 			return
 		}
 		start := time.Now()
