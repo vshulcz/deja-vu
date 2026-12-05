@@ -429,3 +429,110 @@ func TestExperienceCacheSkipsPolicyIgnoredBeforeMining(t *testing.T) {
 		t.Fatalf("expected un-ignored secretpkg after clearing ignore rule, got %+v", unignored)
 	}
 }
+
+func TestExperienceCacheStreamsDirtySessionsAndSkipsDeadAndEmpty(t *testing.T) {
+	t.Setenv("DEJA_POLICY_FILE", filepath.Join(t.TempDir(), "policy.json"))
+	dir := t.TempDir()
+	t0 := time.Date(2026, 10, 6, 13, 0, 0, 0, time.UTC)
+
+	sLive := model.Session{
+		Harness: "claude",
+		ID:      "stream-live-1",
+		Project: "proj-stream",
+		Path:    "/Users/alex/proj-stream/live.jsonl",
+		Started: t0,
+		Updated: t0.Add(10 * time.Minute),
+		Messages: []model.Message{
+			{Role: "assistant", Text: "Abandoned `dead_stream_pkg` in an old revision.", Time: t0},
+			{Role: "assistant", Text: "Dropped `live_stream_pkg` in favor of stdlib.", Time: t0.Add(time.Minute)},
+		},
+	}
+	sOther := model.Session{
+		Harness: "codex",
+		ID:      "stream-live-2",
+		Project: "proj-stream",
+		Path:    "/Users/alex/proj-stream/other.jsonl",
+		Started: t0.Add(2 * time.Minute),
+		Updated: t0.Add(12 * time.Minute),
+		Messages: []model.Message{
+			{Role: "assistant", Text: "Avoid `second_stream_pkg` due to high overhead.", Time: t0.Add(3 * time.Minute)},
+		},
+	}
+	sDeadOnly := model.Session{
+		Harness: "claude",
+		ID:      "stream-deadonly-3",
+		Project: "proj-stream",
+		Path:    "/Users/alex/proj-stream/deadonly.jsonl",
+		Started: t0.Add(4 * time.Minute),
+		Updated: t0.Add(14 * time.Minute),
+		Messages: []model.Message{
+			{Role: "assistant", Text: "Abandoned `deadonly_stream_pkg` before all records died.", Time: t0.Add(5 * time.Minute)},
+		},
+	}
+
+	writeTestStore(t, dir, sLive, sOther, sDeadOnly)
+
+	recs, err := ReadRecords(dir)
+	if err != nil {
+		t.Fatalf("ReadRecords: %v", err)
+	}
+	var deadOff int64 = -1
+	var deadOnlyOff int64 = -1
+	for _, r := range recs {
+		if strings.Contains(r.Record.Text, "dead_stream_pkg") {
+			deadOff = r.Offset
+		}
+		if strings.Contains(r.Record.Text, "deadonly_stream_pkg") {
+			deadOnlyOff = r.Offset
+		}
+	}
+	if deadOff < 0 || deadOnlyOff < 0 {
+		t.Fatalf("missing expected records in store: deadOff=%d deadOnlyOff=%d", deadOff, deadOnlyOff)
+	}
+
+	m, err := readManifest(dir)
+	if err != nil {
+		t.Fatalf("readManifest: %v", err)
+	}
+	// Write recoffsets.bin while both offsets are still live, then mark them dead
+	// in m.DeadRecords so extractDirtyExperienceSessions must filter dead offsets
+	// and fall back cleanly for sessions with zero remaining live records.
+	if err := writeRecordOffsets(dir, tablesFromManifest(m), m.RecordsSize); err != nil {
+		t.Fatalf("writeRecordOffsets: %v", err)
+	}
+	deadList := []int64{deadOff, deadOnlyOff}
+	if deadOnlyOff < deadOff {
+		deadList = []int64{deadOnlyOff, deadOff}
+	}
+	m.DeadRecords = deadList
+	if err := writeManifest(dir, m); err != nil {
+		t.Fatalf("writeManifest: %v", err)
+	}
+
+	sidecarPath := filepath.Join(dir, experienceSidecarFile)
+	_ = os.Remove(sidecarPath)
+	invalidateExperienceMemo(dir)
+
+	items, err := ProjectExperience(dir, []string{"proj-stream"})
+	if err != nil {
+		t.Fatalf("ProjectExperience: %v", err)
+	}
+	subjects := map[string]bool{}
+	for _, it := range items {
+		subjects[it.Subject] = true
+	}
+	if subjects["dead_stream_pkg"] || subjects["deadonly_stream_pkg"] {
+		t.Fatalf("dead offset record leaked into experience items: %+v", items)
+	}
+	if !subjects["live_stream_pkg"] || !subjects["second_stream_pkg"] {
+		t.Fatalf("expected live_stream_pkg and second_stream_pkg, got %+v", items)
+	}
+
+	var disk experienceSidecar
+	if err := readGob(sidecarPath, &disk); err != nil {
+		t.Fatalf("read %s: %v", experienceSidecarFile, err)
+	}
+	if _, ok := disk.Sessions[sDeadOnly.Key()]; !ok {
+		t.Fatalf("expected zero-live-record session %q in cached sessions", sDeadOnly.Key())
+	}
+}
