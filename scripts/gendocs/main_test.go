@@ -1,6 +1,9 @@
 package main
 
 import (
+	"go/parser"
+	"go/token"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -161,5 +164,75 @@ func TestRunCheckCatchesStaleStampAndStrayExtLocale(t *testing.T) {
 	msg := err.Error()
 	if !strings.Contains(msg, "source-sha256") || !strings.Contains(msg, "fr.md") {
 		t.Fatalf("expected stamp and stray-locale errors, got:\n%s", msg)
+	}
+}
+
+func TestBadgesBlockUsesLiveCodecovAndGoReportCard(t *testing.T) {
+	badges := badgesBundle{
+		Website:      "W",
+		LiveDemo:     "D",
+		Docs:         "Doc",
+		DocsURL:      "https://example.com",
+		Benchmarks:   "B",
+		Compare:      "C",
+		Architecture: "A",
+	}
+	got := renderBadgesBlock("README.md", badges)
+	for _, want := range []string{
+		`href="https://app.codecov.io/gh/vshulcz/deja-vu"`,
+		`src="https://codecov.io/gh/vshulcz/deja-vu/graph/badge.svg?branch=main"`,
+		`href="https://goreportcard.com/report/github.com/vshulcz/deja-vu"`,
+		`src="https://goreportcard.com/badge/github.com/vshulcz/deja-vu"`,
+	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("renderBadgesBlock() missing %q:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "img.shields.io/badge/coverage-") {
+		t.Fatalf("renderBadgesBlock() must not keep static coverage badge:\n%s", got)
+	}
+}
+
+func TestEveryGoPackageHasDocComment(t *testing.T) {
+	root := filepath.Join("..", "..")
+	fset := token.NewFileSet()
+	var missing []string
+	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if !d.IsDir() {
+			return nil
+		}
+		name := d.Name()
+		if name != "." && (strings.HasPrefix(name, ".") || name == "vendor" || name == "node_modules") {
+			return filepath.SkipDir
+		}
+		pkgs, err := parser.ParseDir(fset, path, func(info fs.FileInfo) bool {
+			return !strings.HasSuffix(info.Name(), "_test.go")
+		}, parser.PackageClauseOnly|parser.ParseComments)
+		if err != nil {
+			return err
+		}
+		for pkgName, pkg := range pkgs {
+			hasDoc := false
+			for _, f := range pkg.Files {
+				if f.Doc != nil && strings.TrimSpace(f.Doc.Text()) != "" {
+					hasDoc = true
+					break
+				}
+			}
+			if !hasDoc {
+				rel, _ := filepath.Rel(root, path)
+				missing = append(missing, filepath.ToSlash(rel)+" ("+pkgName+")")
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(missing) > 0 {
+		t.Fatalf("Go packages missing package doc comment: %v", missing)
 	}
 }
