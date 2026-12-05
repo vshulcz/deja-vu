@@ -186,8 +186,14 @@ func TestBlockJSONAndIsolation(t *testing.T) {
 }
 
 func TestBlockArgs(t *testing.T) {
-	if _, err := captureRun(t, "bench", "block", "--bad"); err == nil || !strings.Contains(err.Error(), "usage") {
+	_, err := captureRun(t, "bench", "block", "--bad")
+	if err == nil {
 		t.Fatal("invalid block flag did not fail")
+	}
+	// A typo near no flag is refused by unknownFlag, which names the command
+	// and points at its --help instead of the old generic usage line.
+	if !strings.Contains(err.Error(), "bench block") || !strings.Contains(err.Error(), "--help") {
+		t.Fatalf("refusal does not name the command or its help: %v", err)
 	}
 	if _, err := captureRun(t, "bench", "block", "--seed"); err == nil {
 		t.Fatal("missing seed did not fail")
@@ -367,8 +373,14 @@ func TestContextJSONAndIsolation(t *testing.T) {
 }
 
 func TestContextArgs(t *testing.T) {
-	if _, err := captureRun(t, "bench", "context", "--bad"); err == nil || !strings.Contains(err.Error(), "usage") {
+	_, err := captureRun(t, "bench", "context", "--bad")
+	if err == nil {
 		t.Fatal("invalid context flag did not fail")
+	}
+	// A typo near no flag is refused by unknownFlag, which names the command
+	// and points at its --help instead of the old generic usage line.
+	if !strings.Contains(err.Error(), "bench context") || !strings.Contains(err.Error(), "--help") {
+		t.Fatalf("refusal does not name the command or its help: %v", err)
 	}
 	if _, err := captureRun(t, "bench", "context", "--seed"); err == nil {
 		t.Fatal("missing seed did not fail")
@@ -1334,14 +1346,53 @@ func TestBenchSeedChangesTheCorpusOnEverySubcommand(t *testing.T) {
 }
 
 // The usage line names the flags, so it has to name --seed too.
-func TestBenchUsageNamesTheSeedFlag(t *testing.T) {
+// The old usage string named --seed for every typo; the refusal now names the
+// flag you probably meant, which is the same discoverability one typo closer.
+func TestBenchUnknownFlagSuggestsTheSeedFlag(t *testing.T) {
+	hermeticEnv(t)
+	_, err := captureRun(t, "bench", "recall", "--sed")
+	if err == nil {
+		t.Fatal("an unknown bench flag was accepted")
+	}
+	if !strings.Contains(err.Error(), "did you mean --seed?") {
+		t.Errorf("no near miss for --sed: %v", err)
+	}
+}
+
+// A typo with no near miss names the command and points at its --help.
+func TestBenchUnknownFlagPointsAtHelp(t *testing.T) {
 	hermeticEnv(t)
 	_, err := captureRun(t, "bench", "recall", "--nope")
 	if err == nil {
 		t.Fatal("an unknown bench flag was accepted")
 	}
-	if !strings.Contains(err.Error(), "--seed") {
-		t.Errorf("usage does not mention --seed: %v", err)
+	if !strings.Contains(err.Error(), "bench recall") || !strings.Contains(err.Error(), "--help") {
+		t.Errorf("refusal does not name the command or its help: %v", err)
+	}
+}
+
+// --seed=N is the same flag as --seed N, on every seeded subcommand — the
+// surfaces (blame, how, fix) parse through the same parseBenchArgs.
+func TestBenchSeedEqualsFormIsAccepted(t *testing.T) {
+	for _, sub := range []string{"recall", "context", "prompt", "block", "ingest", "read", "experience", "blame", "how", "fix"} {
+		_, seed, err := parseBenchArgs(sub, []string{"--seed=42"})
+		if err != nil {
+			t.Errorf("bench %s --seed=42: %v", sub, err)
+			continue
+		}
+		if seed != 42 {
+			t.Errorf("bench %s --seed=42: seed %d", sub, seed)
+		}
+	}
+}
+
+// bench live suggests the flag you probably meant, like every other parser.
+func TestBenchLiveUnknownFlagSuggestsNearMiss(t *testing.T) {
+	if _, err := parseBenchLiveArgs([]string{"--jsno"}); err == nil || !strings.Contains(err.Error(), "did you mean --json?") {
+		t.Errorf("bench live --jsno: %v", err)
+	}
+	if _, err := parseBenchLiveArgs([]string{"--json", "--delivery"}); err != nil {
+		t.Errorf("bench live --json --delivery: %v", err)
 	}
 }
 
