@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vshulcz/deja-vu/internal/atomicfile"
 	"github.com/vshulcz/deja-vu/internal/digest"
 	"github.com/vshulcz/deja-vu/internal/index"
 	"github.com/vshulcz/deja-vu/internal/policy"
@@ -188,6 +189,11 @@ func captureSessionEndCandidates(dir, cwd string) {
 	for i := range incoming {
 		incoming[i].Sessions = max(incoming[i].Sessions, len(sessByID[incoming[i].ID]))
 	}
+
+	lockPath := rememberCandidatesPath(dir) + ".lock"
+	_ = atomicfile.MkdirSharedAll(filepath.Dir(lockPath))
+	release, _, _ := atomicfile.TakeAdvisoryLock(lockPath, true)
+	defer release()
 
 	existing := readRememberCandidates(dir)
 	merged := mergeRememberCandidates(existing, incoming)

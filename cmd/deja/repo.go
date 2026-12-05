@@ -421,6 +421,11 @@ func autoEvolveRepoMemory(dir, cwd string) {
 			break
 		}
 	}
+	lockPath := filepath.Join(dir, "repo-evolve.lock")
+	_ = atomicfile.MkdirSharedAll(filepath.Dir(lockPath))
+	release, _, _ := atomicfile.TakeAdvisoryLock(lockPath, true)
+	defer release()
+
 	_, _, _, _ = sources.EvolveRepoEntries(root, incoming, 50)
 	_ = pruneFilteredRepoEntries(root, cands...)
 }

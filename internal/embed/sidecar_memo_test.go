@@ -3,6 +3,8 @@ package embed
 import (
 	"os"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -184,5 +186,91 @@ func TestReadMemoNoticesAChangedSizeTimeOrPath(t *testing.T) {
 	put(elsewhere, nine, mod)
 	if d, err := Read(elsewhere); err != nil || d.Vectors[0].Values[0] != 9 {
 		t.Fatalf("a file at another path read as %+v, err %v; want its own vectors", d.Vectors, err)
+	}
+}
+
+func TestStaleTimerDoesNotEvictFreshMemo(t *testing.T) {
+	dir, records := threeSessionStore(t)
+	old := memoIdle
+	t.Cleanup(func() {
+		memoIdle = old
+		readMemo.Lock()
+		clearMemoLocked()
+		readMemo.Unlock()
+	})
+	if err := write(dir, memoSidecar(records, 1, 1)); err != nil {
+		t.Fatal(err)
+	}
+
+	memoIdle = 5 * time.Millisecond
+	if _, err := Read(dir); err != nil {
+		t.Fatal(err)
+	}
+
+	readMemo.Lock()
+	time.Sleep(15 * time.Millisecond)
+	memoIdle = time.Hour
+	touchMemo()
+	readMemo.Unlock()
+
+	time.Sleep(20 * time.Millisecond)
+	readMemo.Lock()
+	held := readMemo.car.Vectors != nil
+	readMemo.Unlock()
+	if !held {
+		t.Fatal("stale idle timer evicted refreshed readMemo")
+	}
+}
+
+func TestReadCoalescesConcurrentMisses(t *testing.T) {
+	dir, records := threeSessionStore(t)
+	if err := write(dir, memoSidecar(records, 2, 3)); err != nil {
+		t.Fatal(err)
+	}
+	readMemo.Lock()
+	clearMemoLocked()
+	readMemo.Unlock()
+
+	var calls atomic.Int32
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	var once sync.Once
+	saved := readFileHook
+	readFileHook = func(path string) (Sidecar, error) {
+		calls.Add(1)
+		once.Do(func() { close(entered) })
+		<-release
+		return saved(path)
+	}
+	t.Cleanup(func() { readFileHook = saved })
+
+	const waiters = 8
+	start := make(chan struct{})
+	cars := make([]Sidecar, waiters)
+	errs := make([]error, waiters)
+	var wg sync.WaitGroup
+	for i := range waiters {
+		wg.Go(func() {
+			<-start
+			cars[i], errs[i] = Read(dir)
+		})
+	}
+	close(start)
+
+	<-entered
+	time.Sleep(15 * time.Millisecond)
+	close(release)
+	wg.Wait()
+
+	for i := range waiters {
+		if errs[i] != nil || len(cars[i].Vectors) != 2 {
+			t.Fatalf("reader %d = (%d vectors, %v), want 2 vectors", i, len(cars[i].Vectors), errs[i])
+		}
+		if &cars[i].Vectors[0] != &cars[0].Vectors[0] {
+			t.Fatalf("reader %d parsed separate Sidecar slice instead of sharing coalesced result", i)
+		}
+	}
+	if got := calls.Load(); got != 1 {
+		t.Fatalf("readFileHook called %d times for concurrent identical Read misses, want 1", got)
 	}
 }

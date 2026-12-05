@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/vshulcz/deja-vu/internal/atomicfile"
 	"github.com/vshulcz/deja-vu/internal/index"
 	"github.com/vshulcz/deja-vu/internal/policy"
 	"github.com/vshulcz/deja-vu/internal/sources"
@@ -617,5 +618,85 @@ func TestRememberCandidatesAndMCPHelperBranches(t *testing.T) {
 	merged := mergeRememberCandidates(existing, incoming)
 	if len(merged) != 2 || merged[0].Sessions != 2 || merged[0].From == "" || merged[0].Session != "sess-merged" || !slices.Contains(merged[0].Files, "pkg/worker/pool.go") {
 		t.Fatalf("mergeRememberCandidates result unexpected: %+v", merged)
+	}
+}
+
+func TestCaptureSessionEndCandidatesLocksRMW(t *testing.T) {
+	tmp := hermeticEnv(t)
+	repoDir := filepath.Join(tmp, "work", "org", "svc")
+	for _, d := range []string{filepath.Join(repoDir, ".git"), filepath.Join(repoDir, "pkg", "worker")} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	claudeRoot := os.Getenv("DEJA_CLAUDE_ROOT")
+	enc := claudeTestProjectDir(repoDir)
+	writeClaudeFixture(t, filepath.Join(claudeRoot, enc, "sess-lock.jsonl"), "sess-lock", []string{
+		`{"type":"user","entrypoint":"cli","sessionId":"sess-lock","cwd":` + strconv.Quote(repoDir) + `,"timestamp":"2026-08-12T10:00:00Z","message":{"role":"user","content":"Always run go test -race ./pkg/worker before commit"}}`,
+	})
+	dir := os.Getenv("DEJA_INDEX_DIR")
+	if err := index.Ensure(dir, "", true, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	proj := sources.ClaudeProjectName(repoDir)
+	seed := []storedRememberCandidate{{
+		ID:       "seed-1",
+		Project:  proj,
+		Kind:     "rule",
+		Text:     "Seed rule before lock",
+		Sessions: 1,
+		Source:   "user rule",
+		At:       time.Date(2026, 8, 12, 9, 0, 0, 0, time.UTC),
+	}}
+	writeRememberCandidates(dir, seed)
+
+	lockPath := rememberCandidatesPath(dir) + ".lock"
+	release, ok, _ := atomicfile.TakeAdvisoryLock(lockPath, true)
+	if !ok {
+		t.Fatalf("failed to take candidates test lock at %s", lockPath)
+	}
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		captureSessionEndCandidates(dir, repoDir)
+	}()
+
+	select {
+	case <-done:
+		release()
+		t.Fatal("captureSessionEndCandidates proceeded while remember_candidates advisory lock was held")
+	case <-time.After(30 * time.Millisecond):
+	}
+
+	updatedSeed := []storedRememberCandidate{
+		seed[0],
+		{
+			ID:       "seed-2",
+			Project:  proj,
+			Kind:     "rule",
+			Text:     "Concurrent rule written while lock held",
+			Sessions: 1,
+			Source:   "user rule",
+			At:       time.Date(2026, 8, 12, 9, 5, 0, 0, time.UTC),
+		},
+	}
+	writeRememberCandidates(dir, updatedSeed)
+	release()
+	<-done
+
+	got := readRememberCandidates(dir)
+	var sawConcurrent, sawIncoming bool
+	for _, r := range got {
+		if r.ID == "seed-2" {
+			sawConcurrent = true
+		}
+		if strings.Contains(r.Text, "Always run go test -race ./pkg/worker") {
+			sawIncoming = true
+		}
+	}
+	if !sawConcurrent || !sawIncoming {
+		t.Fatalf("expected merged candidates to keep both seed-2 and incoming, got %+v", got)
 	}
 }

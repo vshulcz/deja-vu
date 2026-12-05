@@ -88,9 +88,17 @@ func IndexContext(ctx context.Context, dir string, client *Client, keep func(ind
 	if !client.AsyncBatch() {
 		return embedIndexSync(ctx, dir, client, keep)
 	}
+	if err := ctx.Err(); err != nil {
+		return Sidecar{}, err
+	}
+	release, err := acquireEmbedLock(dir)
+	if err != nil {
+		return Sidecar{}, err
+	}
+	defer release()
 	poll := asyncBatchMinPoll
 	for {
-		sidecar, pending, err := IndexStep(ctx, dir, client, keep)
+		sidecar, pending, err := indexStepUnlocked(ctx, dir, client, keep)
 		if err != nil || !pending {
 			return sidecar, err
 		}
@@ -109,6 +117,18 @@ func IndexStep(ctx context.Context, dir string, client *Client, keep func(index.
 		s, err := embedIndexSync(ctx, dir, client, keep)
 		return s, false, err
 	}
+	if err := ctx.Err(); err != nil {
+		return Sidecar{}, false, err
+	}
+	release, err := acquireEmbedLock(dir)
+	if err != nil {
+		return Sidecar{}, false, err
+	}
+	defer release()
+	return indexStepUnlocked(ctx, dir, client, keep)
+}
+
+func indexStepUnlocked(ctx context.Context, dir string, client *Client, keep func(index.Record) bool) (Sidecar, bool, error) {
 	if err := ctx.Err(); err != nil {
 		return Sidecar{}, false, err
 	}

@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/vshulcz/deja-vu/internal/atomicfile"
 	"github.com/vshulcz/deja-vu/internal/search"
 	"github.com/vshulcz/deja-vu/internal/vault"
 )
@@ -1094,4 +1095,70 @@ func TestAsyncBatchStepBranchesAndPartialFlush(t *testing.T) {
 			t.Fatalf("flushPartialVectors Read = (Covered=%d, err=%v), want Covered=1", s.Covered, rErr)
 		}
 	})
+}
+
+func TestEmbedIndexReturnsBusyAcrossConcurrentWriters(t *testing.T) {
+	dir, _ := embedStore(t)
+
+	inEmbed := make(chan struct{})
+	releaseEmbed := make(chan struct{})
+	var once sync.Once
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		once.Do(func() {
+			close(inEmbed)
+			<-releaseEmbed
+		})
+		var req struct {
+			Input []string `json:"input"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		vecs := make([][]float32, len(req.Input))
+		for i := range vecs {
+			vecs[i] = []float32{1, 0}
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"embeddings": vecs})
+	}))
+	defer srv.Close()
+
+	client := &Client{URL: srv.URL + "/api/embed", Model: "m", HTTP: srv.Client()}
+	firstErr := make(chan error, 1)
+	go func() {
+		_, err := EmbedIndex(dir, client, nil)
+		firstErr <- err
+	}()
+
+	<-inEmbed
+	_, secondErr := EmbedIndex(dir, client, nil)
+	close(releaseEmbed)
+	if err := <-firstErr; err != nil {
+		t.Fatalf("first EmbedIndex failed: %v", err)
+	}
+	if !errors.Is(secondErr, ErrIndexBusy) {
+		t.Fatalf("concurrent EmbedIndex err = %v, want errors.Is(ErrIndexBusy)", secondErr)
+	}
+}
+
+func TestIndexStepAsyncReturnsBusyWhenLocked(t *testing.T) {
+	dir, _ := embedStore(t)
+	srv := newMockOpenAIBatchServer(t)
+	defer srv.srv.Close()
+	on := true
+	client := &Client{
+		URL:        srv.srv.URL + "/v1/embeddings",
+		Model:      "m",
+		apiKey:     "k",
+		asyncBatch: &on,
+		HTTP:       srv.srv.Client(),
+	}
+
+	release, ok, _ := atomicfile.TakeAdvisoryLock(Path(dir)+".lock", false)
+	if !ok {
+		t.Fatalf("failed to acquire embed test lock for %s", dir)
+	}
+	defer release()
+
+	_, _, err := IndexStep(context.Background(), dir, client, nil)
+	if !errors.Is(err, ErrIndexBusy) {
+		t.Fatalf("IndexStep while locked err = %v, want errors.Is(ErrIndexBusy)", err)
+	}
 }
