@@ -89,7 +89,7 @@ func (s *JSONMCPSpec) primaryKey() string {
 	return s.EntryKey
 }
 
-func (s *JSONMCPSpec) resolveBlock(ops resolvedOps, root map[string]any, blockPath, target string, allowNull bool) (jsonBlockTarget, error) {
+func (s *JSONMCPSpec) resolveBlock(root map[string]any, blockPath, target string, allowNull bool) (jsonBlockTarget, error) {
 	block, chain, err := lookupJSONBlock(root, blockPath, false, allowNull, nil, target)
 	if err != nil {
 		return jsonBlockTarget{}, err
@@ -102,10 +102,10 @@ func (s *JSONMCPSpec) resolveBlocks(ops resolvedOps, root map[string]any, target
 	var primary jsonBlockTarget
 	var err error
 	if optional {
-		b, c, _ := lookupJSONBlockOptional(root, bp, allowNull, target)
+		b, c := lookupJSONBlockOptional(root, bp, allowNull, target)
 		primary = jsonBlockTarget{blockPath: bp, block: b, chain: c}
 	} else {
-		primary, err = s.resolveBlock(ops, root, bp, target, allowNull)
+		primary, err = s.resolveBlock(root, bp, target, allowNull)
 		if err != nil {
 			return jsonBlockTarget{}, nil, false, err
 		}
@@ -131,10 +131,10 @@ func (s *JSONMCPSpec) resolveBlocks(ops resolvedOps, root map[string]any, target
 	for _, fb := range s.FallbackBlockKeys {
 		var cand jsonBlockTarget
 		if optional {
-			b, c, _ := lookupJSONBlockOptional(root, fb, allowNull, target)
+			b, c := lookupJSONBlockOptional(root, fb, allowNull, target)
 			cand = jsonBlockTarget{blockPath: fb, block: b, chain: c}
 		} else {
-			cand, err = s.resolveBlock(ops, root, fb, target, allowNull)
+			cand, err = s.resolveBlock(root, fb, target, allowNull)
 			if err != nil {
 				return jsonBlockTarget{}, nil, false, err
 			}

@@ -1042,8 +1042,8 @@ func doctorJSONWiredIn(pick func(map[string]any) map[string]any) func(string) bo
 // the duplicate line reads the same on every run (#2269). Nil on a file that
 // will not parse — the substring fallback above can say "wired", but it
 // cannot count.
-func doctorJSONDejaKeys(key string) func(string) []string {
-	return func(path string) []string { return probeDoctorJSONKeys(path, key) }
+func doctorJSONDejaKeys() func(string) []string {
+	return func(path string) []string { return probeDoctorJSONKeys(path, "mcpServers") }
 }
 
 func doctorJSONDejaKeysIn(pick func(map[string]any) map[string]any) func(string) []string {

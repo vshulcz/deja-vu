@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -383,7 +382,7 @@ func TestJSONMCPSpecDeclarativeCapabilities(t *testing.T) {
 				if uninstall {
 					return []byte("{\n  // kept\n}\n"), "unwired-note", true, nil
 				}
-				return []byte(fmt.Sprintf("{\n  \"context_servers\": {\"deja-context-server\": {\"command\": \"/bin/deja\"}}\n}\n")), "custom-note", true, nil
+				return []byte("{\n  \"context_servers\": {\"deja-context-server\": {\"command\": \"/bin/deja\"}}\n}\n"), "custom-note", true, nil
 			},
 		}
 

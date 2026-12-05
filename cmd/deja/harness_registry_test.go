@@ -455,3 +455,18 @@ func TestAllRegisteredMCPSpecsRoundTripAndDeclarativeCoverage(t *testing.T) {
 		}
 	})
 }
+
+func TestNilPathFnMCPSpecGuards(t *testing.T) {
+	if spec := kilocodeCLIMCPSpec(nil, ""); spec == nil || spec.Path != "" {
+		t.Fatalf("kilocodeCLIMCPSpec(nil, \"\") = %+v, want non-nil spec with empty Path", spec)
+	}
+	if wired := doctorKilocodeWired(filepath.Join(t.TempDir(), "missing.json")); wired {
+		t.Fatal("doctorKilocodeWired on missing file reported true")
+	}
+	if spec := stdJSONMCPSpec("test-std", "mcpServers", nil)(""); spec == nil {
+		t.Fatal("stdJSONMCPSpec(..., nil) returned nil")
+	}
+	if spec := stdioJSONMCPSpec("test-stdio", "mcpServers", nil)(""); spec == nil {
+		t.Fatal("stdioJSONMCPSpec(..., nil) returned nil")
+	}
+}

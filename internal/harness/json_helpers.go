@@ -73,12 +73,12 @@ func lookupJSONBlock(root map[string]any, blockPath string, create, allowNull bo
 	return cur, chain, nil
 }
 
-func lookupJSONBlockOptional(root map[string]any, blockPath string, allowNull bool, filePath string) (map[string]any, []jsonChainFrame, bool) {
+func lookupJSONBlockOptional(root map[string]any, blockPath string, allowNull bool, filePath string) (map[string]any, []jsonChainFrame) {
 	block, chain, err := lookupJSONBlock(root, blockPath, false, allowNull, nil, filePath)
 	if err != nil || block == nil {
-		return nil, nil, false
+		return nil, nil
 	}
-	return block, chain, true
+	return block, chain
 }
 
 func recordMissingJSONCBlocks(ops resolvedOps, filePath, blockPath string, have int) {
@@ -135,8 +135,7 @@ func unwireJSONCWithHook(
 }
 
 func collapseAddedJSONChain(chain []jsonChainFrame, ops *resolvedOps, filePath string, dropEmptyTop bool) {
-	for i := len(chain) - 1; i >= 0; i-- {
-		frame := chain[i]
+	for i, frame := range slices.Backward(chain) {
 		drop := ops.wasBlockAdded(filePath, frame.path) || (dropEmptyTop && i == len(chain)-1)
 		if len(frame.obj) > 0 || !drop {
 			return

@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -25,15 +26,23 @@ func stdJSONMCPSpecAt(name, blockKey, path, exe string) harness.Spec {
 
 func stdJSONMCPSpec(name, blockKey string, pathFn func() string) func(exe string) harness.Spec {
 	return func(exe string) harness.Spec {
-		return stdJSONMCPSpecAt(name, blockKey, pathFn(), exe)
+		var path string
+		if pathFn != nil {
+			path = pathFn()
+		}
+		return stdJSONMCPSpecAt(name, blockKey, path, exe)
 	}
 }
 
 func stdioJSONMCPSpec(name, blockKey string, pathFn func() string) func(exe string) harness.Spec {
 	return func(exe string) harness.Spec {
+		var path string
+		if pathFn != nil {
+			path = pathFn()
+		}
 		return &harness.JSONMCPSpec{
 			HarnessName: name,
-			Path:        pathFn(),
+			Path:        path,
 			BlockKey:    blockKey,
 			EntryKey:    "deja",
 			Entry:       mcpServerEntry(exe),
@@ -108,9 +117,13 @@ func opencodeShapedMCPSpec(
 	dir, base, exe string,
 	fallbackBlockKeys []string,
 ) *harness.JSONMCPSpec {
+	var path string
+	if targetPathFn != nil {
+		path = targetPathFn()
+	}
 	return &harness.JSONMCPSpec{
 		HarnessName:       name,
-		Path:              targetPathFn(),
+		Path:              path,
 		PathFn:            targetPathFn,
 		WritePathFn:       func() string { return opencodeShapedWritePath(dir, base) },
 		BlockKey:          "mcp",
@@ -290,9 +303,7 @@ func zedMCPSpecAt(pathFn func() string, exe string) *harness.JSONMCPSpec {
 		Entry:              want,
 		EditText: func(old []byte, uninstall bool) ([]byte, string, bool, error) {
 			curWant := make(map[string]any, len(want)+1)
-			for k, v := range want {
-				curWant[k] = v
-			}
+			maps.Copy(curWant, want)
 			note := ""
 			if !uninstall {
 				note = keepSwitch(zedEntryOnFile(string(old)), curWant)
@@ -548,7 +559,7 @@ func harnessDescriptors() []harness.Descriptor {
 			// Reasonix's own config.toml, which it writes on first run.
 			Name:         "reasonix",
 			AppSentinels: func() []string { return []string{filepath.Join(sources.ReasonixHome(), "config.toml")} },
-			MCPSpec:      customMCPSpec("reasonix", reasonixInstalledManifest, doctorJSONWired("mcpServers"), doctorJSONDejaKeys("mcpServers"), installReasonixMCP),
+			MCPSpec:      customMCPSpec("reasonix", reasonixInstalledManifest, doctorJSONWired("mcpServers"), doctorJSONDejaKeys(), installReasonixMCP),
 		},
 		// Amp's thread store rather than its settings file: deja writes into
 		// the settings file.
