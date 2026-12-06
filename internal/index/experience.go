@@ -27,17 +27,18 @@ import (
 
 const (
 	experienceSidecarFile    = "experience.gob"
-	experienceSidecarVersion = 3
+	experienceSidecarVersion = 4
 	experienceWhyMaxRunes    = 140
 	experienceCardMaxBytes   = 220
 )
 
-// ExperienceKind distinguishes abandoned approaches from recurring domain concepts.
+// ExperienceKind distinguishes abandoned approaches, settled decisions, and recurring domain concepts.
 type ExperienceKind string
 
-// ExperienceAbandoned and ExperienceConcept classify durable experience items.
+// ExperienceAbandoned, ExperienceSettled, and ExperienceConcept classify durable experience items.
 const (
 	ExperienceAbandoned ExperienceKind = "abandoned"
+	ExperienceSettled   ExperienceKind = "settled"
 	ExperienceConcept   ExperienceKind = "concept"
 )
 
@@ -91,8 +92,17 @@ type experienceSessionCache struct {
 	Skipped     bool
 	Touched     []string
 	Abandoned   []rawAbandonedExp
+	Settled     []rawSettledExp
 	Concepts    []rawConceptExp
 	Adopted     []string
+}
+
+type rawSettledExp struct {
+	Subject string
+	Display string
+	Why     string
+	Files   []string
+	Symbols []string
 }
 
 type rawAbandonedExp struct {
@@ -194,6 +204,14 @@ func mergeProjectExperience(recs []sessionExpRecord) []ExperienceItem {
 		seenSess    map[string]bool
 	}
 	abandonedBySub := map[string]*abandonedState{}
+	type settledState struct {
+		item       ExperienceItem
+		settledAt  int
+		count      int
+		superseded bool
+		seenSess   map[string]bool
+	}
+	settledBySub := map[string]*settledState{}
 
 	for idx, rec := range recs {
 		adoptedSet := make(map[string]bool, len(rec.cache.Adopted))
@@ -228,6 +246,9 @@ func mergeProjectExperience(recs []sessionExpRecord) []ExperienceItem {
 				Sessions:    st.count,
 				Updated:     rec.meta.Updated,
 			}
+			if sst, ok := settledBySub[ab.Subject]; ok && idx >= sst.settledAt {
+				sst.superseded = true
+			}
 		}
 
 		// Temporal belief revision: a strictly later non-GaveUp session that cleanly
@@ -239,6 +260,38 @@ func mergeProjectExperience(recs []sessionExpRecord) []ExperienceItem {
 				}
 				if st, ok := abandonedBySub[sub]; ok && idx > st.abandonedAt {
 					st.superseded = true
+				}
+			}
+			for _, se := range rec.cache.Settled {
+				if abandonedInTurn[se.Subject] {
+					continue
+				}
+				if ast, ok := abandonedBySub[se.Subject]; ok && idx > ast.abandonedAt {
+					ast.superseded = true
+				}
+				sst, exists := settledBySub[se.Subject]
+				if !exists {
+					sst = &settledState{seenSess: map[string]bool{}}
+					settledBySub[se.Subject] = sst
+				}
+				sst.superseded = false
+				sst.settledAt = idx
+				if !sst.seenSess[rec.meta.Key()] {
+					sst.seenSess[rec.meta.Key()] = true
+					sst.count++
+				}
+				sst.item = ExperienceItem{
+					Kind:      ExperienceSettled,
+					Subject:   se.Subject,
+					Display:   firstNonEmptyStr(se.Display, sst.item.Display, se.Subject),
+					Why:       firstNonEmptyStr(se.Why, sst.item.Why),
+					Files:     mergeUniqueStrings(sst.item.Files, se.Files, 3),
+					Symbols:   mergeUniqueStrings(sst.item.Symbols, se.Symbols, 3),
+					SessionID: rec.meta.ID,
+					ShortID:   experienceShortID(rec.meta.ID),
+					Project:   rec.meta.Project,
+					Sessions:  sst.count,
+					Updated:   rec.meta.Updated,
 				}
 			}
 		}
@@ -299,8 +352,16 @@ func mergeProjectExperience(recs []sessionExpRecord) []ExperienceItem {
 		activeAbandoned[st.item.Subject] = true
 		out = append(out, st.item)
 	}
+	activeSettled := map[string]bool{}
+	for _, sst := range settledBySub {
+		if sst.superseded || activeAbandoned[sst.item.Subject] {
+			continue
+		}
+		activeSettled[sst.item.Subject] = true
+		out = append(out, sst.item)
+	}
 	for sub, agg := range conceptsBySub {
-		if activeAbandoned[sub] {
+		if activeAbandoned[sub] || activeSettled[sub] {
 			continue
 		}
 		// Require either an explicit definition in at least 1 session or
@@ -327,10 +388,24 @@ func mergeProjectExperience(recs []sessionExpRecord) []ExperienceItem {
 	return out
 }
 
+func experienceKindRank(kind ExperienceKind) int {
+	switch kind {
+	case ExperienceAbandoned:
+		return 0
+	case ExperienceSettled:
+		return 1
+	case ExperienceConcept:
+		return 2
+	default:
+		return 2
+	}
+}
+
 func sortExperienceItems(items []ExperienceItem) {
 	sort.Slice(items, func(i, j int) bool {
-		if items[i].Kind != items[j].Kind {
-			return items[i].Kind == ExperienceAbandoned
+		ri, rj := experienceKindRank(items[i].Kind), experienceKindRank(items[j].Kind)
+		if ri != rj {
+			return ri < rj
 		}
 		if !items[i].Updated.Equal(items[j].Updated) {
 			return items[i].Updated.After(items[j].Updated)
@@ -861,6 +936,7 @@ func refreshExperienceSidecarLocked(dir string, m Manifest, forceKeys map[string
 func extractSessionExperience(meta SessionMeta, s model.Session) experienceSessionCache {
 	touched := cleanProjectFiles(meta.Project, meta.Touched, 4)
 	abandoned, adopted := extractSessionAbandonedAndAdopted(meta.Project, touched, s.Messages)
+	settled := extractSessionSettled(meta.GaveUp, touched, abandoned, s.Messages)
 	concepts := extractSessionConcepts(touched, s.Messages)
 	if len(abandoned) > 0 && len(concepts) > 0 {
 		abandonedSubs := make(map[string]bool, len(abandoned))
@@ -888,6 +964,7 @@ func extractSessionExperience(meta SessionMeta, s model.Session) experienceSessi
 		GaveUp:      meta.GaveUp,
 		Touched:     touched,
 		Abandoned:   abandoned,
+		Settled:     settled,
 		Concepts:    concepts,
 		Adopted:     adopted,
 	}
@@ -935,6 +1012,18 @@ var (
 	reExpWhyClause = regexp.MustCompile(`(?i)\b(?:because|since|due\s+to|as)\s+(.+)|(?:из-за|потому\s+что|так\s+как|чтобы)\s+(.+)|(?:因为|由于|原因是)\s*(.+)|(?:なぜなら|ため)\s*(.+)|때문\S*\s*(.*)`)
 	reExpReasonHit = regexp.MustCompile(`(?i)\b(deadlock\w*|panic\w*|race\w*|conflict\w*|eviction\w*|overhead|crash\w*|fail\w*|timeout\w*|oom|incompatib\w*|broken|broke)\b|(?:дедлок|паник|гонк|конфликт|утечк|падает|упал|ошибк|таймаут|сломал)|(?:死锁|竞态|崩溃|超时|冲突|溢出|失败|卡死|报错)|(?:デッドロック|競合|パニック|タイムアウト|クラッシュ|失敗|エラー)|(?:데드락|경합|패닉|타임아웃|크래시|실패|오류|충돌)`)
 	reExpSuccess   = regexp.MustCompile(`(?i)\b(passed|ok\b|0\s+failed|success|succeeded)\b|(?:прошли|успешно|все\s+тесты\s+прошли)|(?:通过|成功|パス|通った|통과|성공)`)
+
+	// Explicit settled engineering decisions across EN, RU, ZH, JA, KO.
+	reExpSettleEN = regexp.MustCompile(`(?i)\b(?:settled\s+on|standardized\s+on|standardised\s+on|committed\s+to|locked\s+in|decided\s+on)\s+(?:using\s+|the\s+)?(` + expTokenExpr + `)`)
+	reExpSettleRU = regexp.MustCompile(`(?i)(?:остановились\s+на|зафиксировали|утвердили|приняли\s+за\s+стандарт|стандартизировали(?:\s+на)?)\s+(?:использование\s+|пакет\s+|библиотеку\s+)?(` + expTokenExpr + `)`)
+	reExpSettleZH = regexp.MustCompile(`(?:最终选定|正式选定|确定采用|定型为|统一采用|最终采用|敲定(?:使用|采用)?|选定了?)\s*(` + zhPivotArgExpr + `)(?:\s*(?:作为|做为|为|方案|[,，。；;、\s]|因为|由于|$))`)
+	reExpSettleJA = regexp.MustCompile(`(?:検討の結果|最終的に|結論として|正式に|標準として)\s*[、,]?\s*(` + jaNounExpr + `)\s*(?:に決定(?:した|しました)?|で確定(?:した|しました)?|を採用(?:した|しました|することにした)?|に統一(?:した|しました)?|を選定(?:した|しました)?)|(` + jaNounExpr + `)\s*(?:に正式決定(?:した|しました)?|で最終確定(?:した|しました)?|に標準化(?:した|しました)?)`)
+	reExpSettleKO = regexp.MustCompile(`(?:결론적으로|최종적으로|검토\s*끝에|표준으로)\s*[,，]?\s*(` + koTokenExpr + `)\s*(?:으로|로|을|를)?\s*(?:확정\S*|최종\s*(?:선택|채택)\S*|결정\S*|표준화\S*|채택\S*)|(` + koTokenExpr + `)\s*(?:으로|로)\s*최종\s*확정\S*`)
+
+	reExpSettleWhyPrefix     = regexp.MustCompile(`(?i)\b(?:because|since|due\s+to|so\s+that|to\s+(?:avoid|prevent|eliminate|keep|reduce))\s+(.+)|(?:потому\s+что|так\s+как|из-за|поскольку|чтобы)\s+(.+)|(?:因为|由于|原因是|原因在于|为了)\s*(.+)|(?:理由は|なぜなら|というのは)\s*[,、：:]?\s*(.+)|(?:왜냐하면|이유는)\s*[,:]?\s*(.+)`)
+	reExpSettleWhyNextPrefix = regexp.MustCompile(`(?i)^\s*(?:because|since|due\s+to|this\s+(?:avoids|prevents|keeps|eliminates)|потому\s+что|так\s+как|из-за|поскольку|因为|由于|原因是|原因在于|理由は|なぜなら|というのは|왜냐하면|이유는)\s*[,，、：:]?\s*(.+)`)
+	reExpSettleWhyJAPost     = regexp.MustCompile(`(.{4,}(?:ため(?:だ|です)?|ので))$`)
+	reExpSettleWhyKOPost     = regexp.MustCompile(`(.{4,}(?:기\s*때문\S*|위해서\S*))$`)
 )
 
 const (
@@ -945,6 +1034,195 @@ const (
 	jaNounExpr         = `(?:` + expQuotedTokenExpr + `|[A-Za-z0-9_\@][A-Za-z0-9_\-@./:]*[A-Za-z0-9_]|[\p{Han}\p{Katakana}ーｰ]{2,16})`
 	koTokenExpr        = `(?:` + expQuotedTokenExpr + `|[A-Za-z0-9_\@\p{Hangul}][A-Za-z0-9_\-@./:\p{Hangul}]*[A-Za-z0-9_\p{Hangul}])`
 )
+
+func firstNonEmptyCapture(m []string) string {
+	for i := 1; i < len(m); i++ {
+		if tr := strings.TrimSpace(m[i]); tr != "" {
+			return tr
+		}
+	}
+	return ""
+}
+
+func isValidSettledWhy(raw string) string {
+	clean := cleanExpGloss(raw)
+	if clean == "" {
+		return ""
+	}
+	if len(clean) >= 10 || (hasUnspacedScript(clean) && utf8.RuneCountInString(clean) >= 3) {
+		return clean
+	}
+	return ""
+}
+
+func extractSettledReason(sent, nextSent string) string {
+	tryWhy := func(re *regexp.Regexp, s string) string {
+		if m := re.FindStringSubmatch(s); len(m) >= 2 {
+			if clean := isValidSettledWhy(firstNonEmptyCapture(m)); clean != "" {
+				return clean
+			}
+		}
+		return ""
+	}
+	scripts := expScriptMask(sent)
+	if clean := tryWhy(reExpSettleWhyPrefix, sent); clean != "" {
+		return clean
+	}
+	if scripts&expScriptHan != 0 {
+		if clean := tryWhy(reExpSettleWhyPrefix, foldIfHan(sent, scripts)); clean != "" {
+			return clean
+		}
+	}
+	if nextSent == "" {
+		return ""
+	}
+	nextScripts := expScriptMask(nextSent)
+	if clean := tryWhy(reExpSettleWhyNextPrefix, nextSent); clean != "" {
+		return clean
+	}
+	if nextScripts&expScriptHan != 0 {
+		if clean := tryWhy(reExpSettleWhyNextPrefix, foldIfHan(nextSent, nextScripts)); clean != "" {
+			return clean
+		}
+	}
+	if nextScripts&expScriptKana != 0 {
+		if clean := tryWhy(reExpSettleWhyJAPost, nextSent); clean != "" {
+			return clean
+		}
+	}
+	if nextScripts&expScriptHangul != 0 {
+		if clean := tryWhy(reExpSettleWhyKOPost, nextSent); clean != "" {
+			return clean
+		}
+	}
+	return ""
+}
+
+func collectSettledCandidates(sent string) []string {
+	scripts := expScriptMask(sent)
+	folded := foldIfHan(sent, scripts)
+	var candidates []string
+	if scripts&expScriptASCII != 0 {
+		for _, mat := range reExpSettleEN.FindAllStringSubmatch(sent, -1) {
+			if cand := firstNonEmptyCapture(mat); cand != "" {
+				candidates = append(candidates, cand)
+			}
+		}
+	}
+	if scripts&expScriptCyrillic != 0 {
+		for _, mat := range reExpSettleRU.FindAllStringSubmatch(sent, -1) {
+			if cand := firstNonEmptyCapture(mat); cand != "" {
+				candidates = append(candidates, cand)
+			}
+		}
+	}
+	if scripts&expScriptHan != 0 {
+		for _, mat := range reExpSettleZH.FindAllStringSubmatch(folded, -1) {
+			if cand := trimZHParticle(firstNonEmptyCapture(mat)); cand != "" {
+				candidates = append(candidates, cand)
+			}
+		}
+	}
+	if scripts&expScriptKana != 0 {
+		for _, mat := range reExpSettleJA.FindAllStringSubmatch(sent, -1) {
+			if cand := trimJapaneseParticle(firstNonEmptyCapture(mat)); cand != "" {
+				candidates = append(candidates, cand)
+			}
+		}
+	}
+	if scripts&expScriptHangul != 0 {
+		for _, mat := range reExpSettleKO.FindAllStringSubmatch(sent, -1) {
+			if cand := trimKoreanParticle(firstNonEmptyCapture(mat)); cand != "" {
+				candidates = append(candidates, cand)
+			}
+		}
+	}
+	return candidates
+}
+
+func upsertSettledExp(settled map[string]rawSettledExp, abandonedSubs, sessionTech map[string]bool, touched []string, rawDisp, why string) {
+	dispClean := cleanExpToken(rawDisp)
+	sub := normalizeExpSubject(dispClean)
+	dispQuoted := hasQuoteDelimiters(rawDisp)
+	if sub == "" || abandonedSubs[sub] || !isPivotCandidateToken(dispClean, dispQuoted) {
+		return
+	}
+	if isUnquotedPlainProseWord(dispClean, dispQuoted) && !sessionTech[sub] {
+		return
+	}
+	cur := settled[sub]
+	cur.Subject = sub
+	if cur.Display == "" || (hasMixedOrUpper(dispClean) && !hasMixedOrUpper(cur.Display)) {
+		cur.Display = dispClean
+	}
+	if len(why) > len(cur.Why) {
+		cur.Why = why
+	}
+	cur.Files = mergeUniqueStrings(cur.Files, touched, 3)
+	settled[sub] = cur
+}
+
+func extractSettledFromMessageText(text string, settled map[string]rawSettledExp, abandonedSubs, sessionTech map[string]bool, touched []string) {
+	for _, line := range nonCodeLines(text) {
+		sents := splitExpSentences(line)
+		for si, sent := range sents {
+			trimmedSent := strings.TrimSpace(sent)
+			if strings.HasSuffix(trimmedSent, "?") || strings.HasSuffix(trimmedSent, "？") {
+				continue
+			}
+			candidates := collectSettledCandidates(sent)
+			if len(candidates) == 0 {
+				continue
+			}
+			nextSent := ""
+			if si+1 < len(sents) {
+				nextSent = sents[si+1]
+			}
+			why := extractSettledReason(sent, nextSent)
+			if why == "" {
+				continue
+			}
+			for _, cand := range candidates {
+				upsertSettledExp(settled, abandonedSubs, sessionTech, touched, cand, why)
+			}
+		}
+	}
+}
+
+func extractSessionSettled(gaveUp bool, touched []string, abandoned []rawAbandonedExp, ms []model.Message) []rawSettledExp {
+	if gaveUp || len(ms) == 0 {
+		return nil
+	}
+	abandonedSubs := make(map[string]bool, len(abandoned))
+	for _, ab := range abandoned {
+		abandonedSubs[ab.Subject] = true
+	}
+	sessionTech := collectSessionTechTokens(ms)
+	settled := map[string]rawSettledExp{}
+
+	for idx, m := range ms {
+		if (m.Role != "user" && m.Role != "assistant") || IsNonHumanArtifact(m.Text) {
+			continue
+		}
+		if len(touched) == 0 && !hasPassingVerifyNear(ms, max(0, idx-3), 7) {
+			continue
+		}
+		extractSettledFromMessageText(m.Text, settled, abandonedSubs, sessionTech, touched)
+	}
+	if len(settled) == 0 {
+		return nil
+	}
+	keys := make([]string, 0, len(settled))
+	for k := range settled {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	out := make([]rawSettledExp, 0, len(keys))
+	for _, k := range keys {
+		out = append(out, settled[k])
+	}
+	return out
+}
 
 type editSpanEntry struct {
 	msgIdx int
@@ -1102,7 +1380,7 @@ func extractEditReversalAbandonments(edits []editSpanEntry, ms []model.Message, 
 		}
 
 		failIdx, failLine := findNearestFailureBefore(ms, ed.msgIdx, 6)
-		pivotCtxIdx, pivotText := findNearestPivotProse(ms, ed.msgIdx, 4, 3)
+		pivotCtxIdx, pivotText := findNearestPivotProse(ms, ed.msgIdx, 4, 3, failIdx >= 0)
 		if failIdx < 0 && pivotCtxIdx < 0 {
 			continue
 		}
@@ -1126,7 +1404,7 @@ func extractEditReversalAbandonments(edits []editSpanEntry, ms []model.Message, 
 				}
 			}
 		}
-		bestDisp, bestRepl, bestWhy := pickRemovedIdentifierFromEdit(candidates, ed.old, failLine, pivotText)
+		bestDisp, bestRepl, bestWhy := pickRemovedIdentifierFromEdit(candidates, prevOldSet != nil, ed.old, failLine, pivotText)
 		if bestDisp == "" {
 			continue
 		}
@@ -1763,7 +2041,7 @@ func containsAnyFoldedMarker(foldedLower, raw string, markers []string) bool {
 	return false
 }
 
-func findNearestPivotProse(ms []model.Message, editIdx, back, fwd int) (int, string) {
+func findNearestPivotProse(ms []model.Message, editIdx, back, fwd int, allowReasonOnly bool) (int, string) {
 	start := max(0, editIdx-back)
 	end := min(len(ms)-1, editIdx+fwd)
 	for j := start; j <= end; j++ {
@@ -1783,7 +2061,9 @@ func findNearestPivotProse(ms []model.Message, editIdx, back, fwd int) (int, str
 				hit = true
 				return false
 			})
-			if hit || reExpReasonHit.MatchString(folded) {
+			// Reason tokens alone (e.g. "eviction", "timeout") can appear in domain prose
+			// without a failure or pivot marker, so require a nearby failure when hit is false.
+			if hit || (allowReasonOnly && reExpReasonHit.MatchString(folded)) {
 				return j, txt
 			}
 		}
@@ -1875,7 +2155,7 @@ func collectPivotReplacements(pivotText string) map[string]bool {
 	return out
 }
 
-func pickRemovedIdentifierFromEdit(candidates []string, editOld, failLine, pivotText string) (disp, repl, why string) {
+func pickRemovedIdentifierFromEdit(candidates []string, hasPriorEdit bool, editOld, failLine, pivotText string) (disp, repl, why string) {
 	failFoldLow := strings.ToLower(cjkfold.String(failLine))
 	pivotFoldLow := strings.ToLower(cjkfold.String(pivotText))
 	combFoldLow := pivotFoldLow + "\n" + failFoldLow
@@ -1898,7 +2178,7 @@ func pickRemovedIdentifierFromEdit(candidates []string, editOld, failLine, pivot
 			disp = c
 		}
 	}
-	if disp == "" && len(candidates) == 1 && (failLine != "" || pivotText != "") {
+	if disp == "" && hasPriorEdit && len(candidates) == 1 && (failLine != "" || pivotText != "") {
 		lowC := strings.ToLower(cjkfold.String(candidates[0]))
 		if !replTargets[lowC] || hasWholeTokenIn(failFoldLow, lowC) {
 			disp = candidates[0]
@@ -1981,24 +2261,42 @@ func MatchExperience(items []ExperienceItem, q ExperienceQuery) []ExperienceItem
 		inText := matchesSubjectTokens(it.Subject, foldedText, textTokens)
 		inAdded := matchesSubjectTokens(it.Subject, foldedAdded, addedTokens)
 		fileMatch := itemMatchesAnyQueryFile(it.Files, queryFiles)
-		pureFileMatch := q.AllowFileMatch && fileMatch && it.Kind == ExperienceAbandoned
+		pureFileMatch := q.AllowFileMatch && fileMatch && (it.Kind == ExperienceAbandoned || it.Kind == ExperienceSettled)
 		if !inText && !inAdded && !pureFileMatch {
 			continue
 		}
 		var sc int
 		if !inText && !inAdded && pureFileMatch {
-			sc = 35 + it.Sessions
+			if it.Kind == ExperienceSettled {
+				sc = 28 + it.Sessions
+			} else {
+				sc = 35 + it.Sessions
+			}
 		} else {
 			sc = 20 + it.Sessions
-			if it.Kind == ExperienceAbandoned {
+			switch it.Kind {
+			case ExperienceAbandoned:
 				sc = 50 + it.Sessions
 				if inAdded && fileMatch {
 					sc += 50
 				} else if inAdded || fileMatch {
 					sc += 25
 				}
-			} else if fileMatch {
-				sc += 20
+			case ExperienceSettled:
+				sc = 35 + it.Sessions
+				if inAdded && fileMatch {
+					sc += 35
+				} else if inAdded || fileMatch {
+					sc += 20
+				}
+			case ExperienceConcept:
+				if fileMatch {
+					sc += 20
+				}
+			default:
+				if fileMatch {
+					sc += 20
+				}
 			}
 		}
 		hits = append(hits, scored{item: it, score: sc})
@@ -2037,6 +2335,8 @@ func FormatExperienceCard(it ExperienceItem) string {
 		} else {
 			header = "[experience] abandoned " + disp + ": "
 		}
+	case ExperienceSettled:
+		header = "[experience] settled " + disp + ": "
 	case ExperienceConcept:
 		fallthrough
 	default:
@@ -2333,7 +2633,8 @@ func isEditReversalIdentifier(tok string) bool {
 		"case", "default", "new", "delete", "typeof", "sizeof", "range",
 		"select", "chan", "int", "int8", "int16", "int32", "int64",
 		"uint", "uint8", "uint16", "uint32", "uint64", "float", "float32",
-		"float64", "str", "string", "bool", "byte", "rune", "char":
+		"float64", "str", "string", "bool", "byte", "rune", "char",
+		"placeholder", "todo", "fixme", "xxx", "stub", "dummy":
 		return false
 	}
 	return true

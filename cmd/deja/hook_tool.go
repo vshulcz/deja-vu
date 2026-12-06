@@ -407,7 +407,7 @@ func toolHookLineSkipping(dir, cwd string, input toolHookInput, used func(string
 		// does every edit that way — and the hook then names the tool Bash with
 		// the patch in the heredoc. That is an edit, not a command.
 		if cmd := input.ToolInput.Command; strings.Contains(cmd, "apply_patch") && strings.Contains(cmd, "*** Begin Patch") {
-			return applyPatchLine(dir, cwd, cmd, askerSkip(dir, input))
+			return applyPatchLine(dir, cwd, cmd, input.SessionID, used, askerSkip(dir, input))
 		}
 		if !commandHintsOn() {
 			if cmd := strings.TrimSpace(input.ToolInput.Command); cmd != "" {
@@ -455,15 +455,15 @@ func toolHookLineSkipping(dir, cwd string, input toolHookInput, used func(string
 		// Devin's notebook editor names its file notebook_path, folded into
 		// FilePath above, and its matcher already fires on the lowercase name.
 		"notebook_edit":
-		return fileLineFor(dir, cwd, input)
+		return fileLineForSkipping(dir, cwd, input, used)
 	case "Read":
 		// CodeBuddy and the other Claude-shaped hosts whose only channel is
 		// the tool's result: there the read is the step before the edit, as
 		// pi's is.
 		if postToolEvent(input.HookEventName) {
-			return fileLineFor(dir, cwd, input)
+			return fileLineForSkipping(dir, cwd, input, used)
 		}
-		return fileReadGuardLine(dir, cwd, input)
+		return fileReadGuardLineSkipping(dir, cwd, input, used)
 	case "apply_patch":
 		// Codex, OpenCode and other OpenAI-style agents make file edits through
 		// an apply_patch tool: the patch text is in `command`, `patchText` or
@@ -478,9 +478,9 @@ func toolHookLineSkipping(dir, cwd string, input toolHookInput, used func(string
 			patch = strings.TrimSpace(input.ToolInput.Patch)
 		}
 		if patch != "" {
-			return applyPatchLine(dir, cwd, patch, askerSkip(dir, input))
+			return applyPatchLine(dir, cwd, patch, input.SessionID, used, askerSkip(dir, input))
 		}
-		return fileLineFor(dir, cwd, input)
+		return fileLineForSkipping(dir, cwd, input, used)
 	default:
 		if hookengine.IsWebLookupTool(input.ToolName) {
 			return webLookupExperienceLine(dir, cwd, input, used)
@@ -488,13 +488,13 @@ func toolHookLineSkipping(dir, cwd string, input toolHookInput, used func(string
 		if isExternalMCPEditTool(input.ToolName) {
 			if strings.TrimSpace(input.ToolInput.FilePath) == "" {
 				if patch := strings.TrimSpace(firstNonEmpty(input.ToolInput.PatchText, input.ToolInput.Patch, input.ToolInput.Command)); patch != "" {
-					return applyPatchLine(dir, cwd, patch, askerSkip(dir, input))
+					return applyPatchLine(dir, cwd, patch, input.SessionID, used, askerSkip(dir, input))
 				}
 			}
-			return fileLineFor(dir, cwd, input)
+			return fileLineForSkipping(dir, cwd, input, used)
 		}
 		if isExternalMCPReadTool(input.ToolName) {
-			return fileLineFor(dir, cwd, input)
+			return fileLineForSkipping(dir, cwd, input, used)
 		}
 	}
 	return ""
@@ -524,7 +524,7 @@ func patchOldNewStrings(patch string) (string, string) {
 }
 
 // applyPatchLine is the file line for the first file in a patch that has one.
-func applyPatchLine(dir, cwd, patch string, self func(index.SessionMeta, string) bool) string {
+func applyPatchLine(dir, cwd, patch, sessionID string, used func(string) bool, self func(index.SessionMeta, string) bool) string {
 	oldPatch, newPatch := patchOldNewStrings(patch)
 	for _, path := range applyPatchFiles(patch) {
 		// A shell `cd sub && apply_patch` edits sub/<header> (#5306).
@@ -547,10 +547,8 @@ func applyPatchLine(dir, cwd, patch string, self func(index.SessionMeta, string)
 				line += hallucinated
 			}
 		}
-		if expLine := editExperienceLine(dir, cwd, path, oldPatch, newPatch, ""); expLine != "" {
-			line = appendExperienceToolLine(line, expLine)
-		}
-		if line != "" {
+		line = applyEditExperienceLine(dir, cwd, path, oldPatch, newPatch, sessionID, line, used)
+		if line != "" && (used == nil || !used(line)) {
 			return line
 		}
 	}
@@ -584,6 +582,10 @@ func toolInputFilePath(input toolHookInput) string {
 // fileLineFor is the file line for an editor or reader call, by whichever
 // field the host named the file in.
 func fileLineFor(dir, cwd string, input toolHookInput) string {
+	return fileLineForSkipping(dir, cwd, input, nil)
+}
+
+func fileLineForSkipping(dir, cwd string, input toolHookInput, used func(string) bool) string {
 	setActiveDejaDir(dir)
 	path := toolInputFilePath(input)
 	if path == "" || sources.IsAgentScratchPath(filepath.ToSlash(path)) {
@@ -644,10 +646,15 @@ func fileLineFor(dir, cwd string, input toolHookInput) string {
 			}
 		}
 	}
-	if !isReadOnlyFileTool(input.ToolName) && !postToolEvent(input.HookEventName) {
+	if !isReadOnlyFileTool(input.ToolName) {
 		oldExp, newExp := toolEditOldNew(cwd, path, rawOldStr, newStr, input.ToolInput)
-		if expLine := editExperienceLine(dir, cwd, path, oldExp, newExp, input.SessionID); expLine != "" {
-			line = appendExperienceToolLine(line, expLine)
+		line = applyEditExperienceLine(dir, cwd, path, oldExp, newExp, input.SessionID, line, used)
+	} else {
+		if line != "" && used != nil && used(line) {
+			line = ""
+		}
+		if line == "" {
+			line = fileReadExperienceLine(dir, cwd, path, input.SessionID, used)
 		}
 	}
 	return line
@@ -751,6 +758,10 @@ func editTargetMismatchLine(cwd, path, oldStr, newStr string) string {
 // requested path, keeping ordinary reads silent while warning before an agent
 // designs a change to a guarded file or wastes turns hunting a moved path.
 func fileReadGuardLine(dir, cwd string, input toolHookInput) string {
+	return fileReadGuardLineSkipping(dir, cwd, input, nil)
+}
+
+func fileReadGuardLineSkipping(dir, cwd string, input toolHookInput, used func(string) bool) string {
 	setActiveDejaDir(dir)
 	path := toolInputFilePath(input)
 	if path == "" || sources.IsAgentScratchPath(filepath.ToSlash(path)) {
@@ -760,13 +771,16 @@ func fileReadGuardLine(dir, cwd string, input toolHookInput) string {
 	if !filepath.IsAbs(diskPath) && cwd != "" {
 		diskPath = filepath.Join(cwd, diskPath)
 	}
-	if _, err := os.Stat(diskPath); err == nil {
-		_, fileSymbols := fileHookSymbols(cwd, path, "")
-		if repoMemoryDecisionForFile(cwd, path, fileSymbols, policy.Load()) == "" {
+	if fi, err := os.Stat(diskPath); err == nil {
+		if fi.IsDir() {
 			return ""
 		}
+		_, fileSymbols := fileHookSymbols(cwd, path, "")
+		if repoMemoryDecisionForFile(cwd, path, fileSymbols, policy.Load()) == "" {
+			return fileReadExperienceLine(dir, cwd, path, input.SessionID, used)
+		}
 	}
-	line := fileLineFor(dir, cwd, input)
+	line := fileLineForSkipping(dir, cwd, input, used)
 	if strings.Contains(line, repoDecisionLabel) || strings.Contains(line, missingFileLocatedLabel) || strings.Contains(line, missingFileSiblingLabel) {
 		return line
 	}

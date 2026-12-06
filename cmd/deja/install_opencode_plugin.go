@@ -401,6 +401,46 @@ export default {
         // only rewrite arguments, so this is where the line can reach the
         // model. Matched on the argument, because the tool that carries a file
         // path is a file action whatever this version calls it.
+        const tname = String(event.tool || "").toLowerCase()
+        const runAfter = async (toolName, toolInput) => {
+          const result =
+            event.result && typeof event.result === "object" && !Array.isArray(event.result)
+              ? event.result
+              : {}
+          const content = Array.isArray(result.content)
+            ? result.content
+            : typeof result.content === "string"
+              ? [{ type: "text", text: result.content }]
+              : typeof result.output === "string"
+                ? [{ type: "text", text: result.output }]
+                : typeof event.result === "string"
+                  ? [{ type: "text", text: event.result }]
+                  : []
+          const text = content.filter((c) => c?.type === "text").map((c) => c.text).join("\n")
+          if (!text) return
+          const payload = {
+            hook_event_name: "PostToolUse",
+            tool_name: toolName,
+            tool_input: toolInput,
+            tool_response: { output: text },
+            session_id: event.sessionID || "",
+            cwd,
+          }
+          const ext = await runExt("tool-after", { ...payload, tool: toolName })
+          let extra = ""
+          if (ext) {
+            if (ext.ok) extra = ext.context || ""
+          } else {
+            const raw = await runHook("hook-tool-after", JSON.stringify(payload))
+            if (!raw.trim()) return
+            extra = JSON.parse(raw)?.hookSpecificOutput?.additionalContext || ""
+          }
+          if (extra) event.result = { ...result, content: [...content, { type: "text", text: extra }] }
+        }
+        if ((tname === "grep" || tname === "glob") && event.status === "completed") {
+          await runAfter(tname, { ...(event.input || {}) })
+          return
+        }
         const fpath = event.input?.filePath || event.input?.path || ""
         const patchText = event.input?.patchText || event.input?.patch || (String(event.tool || "").toLowerCase().includes("patch") ? event.input?.input || "" : "")
         if ((fpath || patchText) && event.tool !== "shell" && event.status === "completed") {
@@ -434,39 +474,7 @@ export default {
           return
         }
         if (event.tool !== "shell" || event.status !== "completed") return
-        const result =
-          event.result && typeof event.result === "object" && !Array.isArray(event.result)
-            ? event.result
-            : {}
-        const content = Array.isArray(result.content)
-          ? result.content
-          : typeof result.content === "string"
-            ? [{ type: "text", text: result.content }]
-            : typeof result.output === "string"
-              ? [{ type: "text", text: result.output }]
-              : typeof event.result === "string"
-                ? [{ type: "text", text: event.result }]
-                : []
-        const text = content.filter((c) => c?.type === "text").map((c) => c.text).join("\n")
-        if (!text) return
-        const payload = {
-          hook_event_name: "PostToolUse",
-          tool_name: "bash",
-          tool_input: { command: event.input?.command || "" },
-          tool_response: { output: text },
-          session_id: event.sessionID || "",
-          cwd,
-        }
-        const ext = await runExt("tool-after", { ...payload, tool: "bash" })
-        let extra = ""
-        if (ext) {
-          if (ext.ok) extra = ext.context || ""
-        } else {
-          const raw = await runHook("hook-tool-after", JSON.stringify(payload))
-          if (!raw.trim()) return
-          extra = JSON.parse(raw)?.hookSpecificOutput?.additionalContext || ""
-        }
-        if (extra) event.result = { ...result, content: [...content, { type: "text", text: extra }] }
+        await runAfter("bash", { command: event.input?.command || "" })
       } catch {
         // memory is optional: never break a tool call over it
       }
@@ -1024,6 +1032,33 @@ func legacyPluginJSFor(target, exe string) string { //nolint:funlen // the body 
         // output, which the next request carries as the tool result. Matched
         // on the argument rather than the tool name — a tool carrying a file
         // path is a file action whatever this version calls it.
+        const tname = String(input?.tool || "").toLowerCase()
+        const runAfter = async (toolName, toolInput) => {
+          const text = output?.output
+          if (!text) return
+          const payload = {
+            hook_event_name: "PostToolUse",
+            tool_name: toolName,
+            tool_input: toolInput,
+            tool_response: { output: text },
+            session_id: input.sessionID || "",
+            cwd,
+          }
+          const ext = await runExt("tool-after", { ...payload, tool: toolName }, cwd)
+          let extra = ""
+          if (ext) {
+            if (ext.ok) extra = ext.context || ""
+          } else {
+            const raw = await $%secho ${JSON.stringify(payload)} | %s%q hook-tool-after%s.text()
+            if (!raw.trim()) return
+            extra = JSON.parse(raw)?.hookSpecificOutput?.additionalContext || ""
+          }
+          if (extra) output.output = text + "\n\n" + extra
+        }
+        if (tname === "grep" || tname === "glob") {
+          await runAfter(tname, { ...(input?.args || {}) })
+          return
+        }
         const fpath = input?.args?.filePath || input?.args?.path || ""
         const patchText = input?.args?.patchText || input?.args?.patch || (String(input?.tool || "").toLowerCase().includes("patch") ? input?.args?.input || "" : "")
         if ((fpath || patchText) && input?.tool !== "bash") {
@@ -1049,26 +1084,7 @@ func legacyPluginJSFor(target, exe string) string { //nolint:funlen // the body 
           return
         }
         if (input?.tool !== "bash") return
-        const text = output?.output
-        if (!text) return
-        const payload = {
-          hook_event_name: "PostToolUse",
-          tool_name: "bash",
-          tool_input: { command: input?.args?.command || "" },
-          tool_response: { output: text },
-          session_id: input.sessionID || "",
-          cwd,
-        }
-        const ext = await runExt("tool-after", { ...payload, tool: "bash" }, cwd)
-        let extra = ""
-        if (ext) {
-          if (ext.ok) extra = ext.context || ""
-        } else {
-          const raw = await $%secho ${JSON.stringify(payload)} | %s%q hook-tool-after%s.text()
-          if (!raw.trim()) return
-          extra = JSON.parse(raw)?.hookSpecificOutput?.additionalContext || ""
-        }
-        if (extra) output.output = text + "\n\n" + extra
+        await runAfter("bash", { command: input?.args?.command || "" })
       } catch {
         // memory is optional: never break a tool call over it
       }

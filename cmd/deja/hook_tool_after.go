@@ -186,7 +186,9 @@ func runHookToolAfterMode(dir string, stdin io.Reader, stdout io.Writer, plain b
 			name, _ = jsonStringAfter(after(string(raw), `"llm_tool_name"`))
 		}
 	}
-	if !isCommandTool(name) {
+	cmdTool := isCommandTool(name)
+	searchTool := isSearchToolName(name)
+	if !cmdTool && !searchTool {
 		return nil
 	}
 	response := input.ToolResponse
@@ -250,16 +252,26 @@ func runHookToolAfterMode(dir string, stdin io.Reader, stdout io.Writer, plain b
 		}
 	}
 	resolvedCWD := hookCWD(cwd)
-	streak := coordRecordAfterCommand(dir, resolvedCWD, cmdStr, out, raw, sessionID)
+	var streak int
+	if cmdTool {
+		streak = coordRecordAfterCommand(dir, resolvedCWD, cmdStr, out, raw, sessionID)
+	}
 	if out == "" {
 		return nil
 	}
-	line := fixPairLineForStreak(dir, resolvedCWD, cmdStr, out, streak)
-	if line == "" {
-		return nil
+	var line string
+	if cmdTool {
+		if fixLine := fixPairLineForStreak(dir, resolvedCWD, cmdStr, out, streak); fixLine != "" {
+			token := "fix:" + shortHash(fixLine)
+			if dir == "" || sessionID == "" || hookengine.NewLedger(dir).ClaimOnce(sessionID, token) {
+				line = fixLine
+			}
+		}
 	}
-	token := "fix:" + shortHash(line)
-	if dir != "" && sessionID != "" && !hookengine.NewLedger(dir).ClaimOnce(sessionID, token) {
+	if line == "" && ((cmdTool && isSearchCommand(cmdStr)) || searchTool) {
+		line = searchOutputExperienceLine(dir, resolvedCWD, out, sessionID)
+	}
+	if line == "" {
 		return nil
 	}
 	payload := frameRecall(truncateToolLine(line, toolAfterMaxBytes))

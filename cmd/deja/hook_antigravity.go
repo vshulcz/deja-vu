@@ -131,6 +131,9 @@ func runHookAntigravity(dir string, stdin io.Reader, stdout io.Writer) error {
 			if cmdLine := commandCallLines(dir, latestCommandCallsFromSteps(tailSteps), input.ConversationID, projectWorkspace); cmdLine != "" {
 				steps = append(steps, antigravityInjectStep{EphemeralMessage: cmdLine})
 			}
+			if searchLine := antigravitySearchWhisperBlock(dir, tailSteps, input.ConversationID, projectWorkspace); searchLine != "" {
+				steps = append(steps, antigravityInjectStep{EphemeralMessage: searchLine})
+			}
 		}
 		if planLine := antigravityPlanBlock(dir, tailSteps, input.ConversationID, projectWorkspace); planLine != "" {
 			steps = append(steps, antigravityInjectStep{EphemeralMessage: planLine})

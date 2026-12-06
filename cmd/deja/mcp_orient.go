@@ -1075,7 +1075,7 @@ func orientProjectFixes(dir string, projects []string, cwd, activation string) [
 			continue
 		}
 		rawErr := strings.TrimSpace(search.SafeLine(p.Error))
-		if orientSkipFixError(rawErr) {
+		if orientSkipFixError(rawErr) || orientStatefulVCSCommand(p.Failed) {
 			continue
 		}
 		errText := truncateToolLine(rawErr, 60)
@@ -1443,8 +1443,36 @@ func orientSkipFixError(errLine string) bool {
 		": undefined: ", "imported and not used", "declared and not used",
 		"syntax error:", "too many errors",
 		"failed to push some refs", "protected branch", "gh006:",
+		"merge_head exists", "you have not concluded your merge",
+		"cannot lock ref", ".git/index.lock", "another git process seems to be running",
+		"merge conflict in ", "automatic merge failed",
+		"would be overwritten by merge", "would be overwritten by checkout",
+		"rebase in progress", "cherry-pick is now empty",
+		"nothing to commit", "not a git repository",
+		"unrelated histories", "non-fast-forward",
 	} {
 		if strings.Contains(low, compileNoise) {
+			return true
+		}
+	}
+	return false
+}
+
+func orientStatefulVCSCommand(cmd string) bool {
+	trimmed := strings.TrimSpace(search.SafeText(cmd))
+	if trimmed == "" {
+		return false
+	}
+	trimmed = strings.TrimPrefix(trimmed, "$ ")
+	low := " " + strings.ToLower(trimmed) + " "
+	for _, vcs := range []string{
+		" git commit ", " git merge ", " git rebase ", " git cherry-pick ",
+		" git am ", " git tag ", " git branch ", " git worktree ",
+		" git pull ", " git push ", " git reset ", " git checkout ",
+		" git clean ", " git stash ", " git switch ", " git restore ",
+		"index.lock",
+	} {
+		if strings.Contains(low, vcs) {
 			return true
 		}
 	}
@@ -1455,7 +1483,10 @@ func orientDestructiveRemedy(cmd string) bool {
 	low := " " + strings.ToLower(cmd) + " "
 	for _, bad := range []string{
 		" git reset ", " git checkout ", " git clean ", " git stash ",
-		" git push ", " rm -rf ", " rm -f ",
+		" git push ", " git commit ", " git merge ", " git rebase ",
+		" git cherry-pick ", " git am ", " git tag ", " git branch ",
+		" git worktree ", " git pull ", "index.lock",
+		" rm -rf ", " rm -f ",
 		" npm view ", " gh pr ", " gh issue ",
 		" --abort ",
 	} {

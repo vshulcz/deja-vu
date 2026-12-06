@@ -548,3 +548,47 @@ test("resolveDeja searches PATH then wellKnown then bundled without short-circui
     rmSync(root, { recursive: true, force: true })
   }
 })
+
+test("tool.execute.after routes built-in grep and glob outputs to hook-tool-after", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "deja-oc-search-"))
+  const bin = join(dir, "deja")
+  const calls = join(dir, "calls")
+  writeFileSync(
+    bin,
+    `#!/bin/sh
+if [ "$1" = version ]; then echo 0.0.0; exit 0; fi
+body=$(cat)
+printf '%s %s\\n' "$1" "$body" >> ${calls}
+if [ "$1" = hook-tool-after ]; then
+  printf '{"hookSpecificOutput":{"hookEventName":"PostToolUse","additionalContext":"[deja] internal/wire/codec.go (msgpack)"}}\\n'
+fi
+`,
+    { mode: 0o755 },
+  )
+  try {
+    await withConfigHome(dir, async () => {
+      const hooks = await DejaPlugin({ client: quietClient(), directory: dir }, { bin })
+      const grepOut = { output: "internal/wire/codec.go:12:func Encode() {}\n" }
+      await hooks["tool.execute.after"](
+        { tool: "grep", sessionID: "oc-grep-1", args: { pattern: "Encode", path: dir } },
+        grepOut,
+      )
+      assert.match(grepOut.output, /\[deja\] internal\/wire\/codec\.go/)
+
+      const globOut = { output: "internal/wire/codec.go\ncmd/deja/hook_tool.go\n" }
+      await hooks["tool.execute.after"](
+        { tool: "glob", sessionID: "oc-grep-1", args: { pattern: "**/*.go", path: dir } },
+        globOut,
+      )
+      assert.match(globOut.output, /\[deja\] internal\/wire\/codec\.go/)
+
+      const log = readFileSync(calls, "utf8")
+        .split("\n")
+        .filter((l) => l.startsWith("hook-tool"))
+      assert.equal(log.filter((l) => l.startsWith("hook-tool-after ")).length, 2)
+      assert.equal(log.filter((l) => l.startsWith("hook-tool ")).length, 0)
+    })
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
