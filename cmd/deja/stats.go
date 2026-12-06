@@ -66,44 +66,56 @@ func parseStatsArgs(args []string) (statsArgs, error) {
 	sinceRaw, harnessRaw := "", ""
 	args = splitKnownValueFlags(args, "--harness", "--project", "--since", "--role")
 	for i := 0; i < len(args); i++ {
-		switch args[i] {
-		case "--json":
+		switch {
+		case args[i] == "--json":
 			jsonOut = true
-		case "--html":
+		case args[i] == "--html", strings.HasPrefix(args[i], "--html="):
 			if html {
 				return statsArgs{}, errors.New("stats: --html specified twice")
 			}
+			var val string
+			var hasPath bool
+			var err error
+			i, val, hasPath, err = consumeOptionalFlagPath(args, i, "--html")
+			if err != nil {
+				return statsArgs{}, err
+			}
 			html = true
 			htmlPath = "deja-stats.html"
-			if i+1 < len(args) && !strings.HasPrefix(args[i+1], "-") {
-				htmlPath = args[i+1]
-				i++
+			if hasPath {
+				htmlPath = val
 			}
-		case "--redaction":
+		case args[i] == "--redaction":
 			redaction = true
-		case "--impact":
+		case args[i] == "--impact":
 			impact = true
-		case "--year":
+		case args[i] == "--year":
 			year = true
-		case "--no-index":
+		case args[i] == "--no-index":
 			noIndex = true
-		case "--card":
+		case args[i] == "--card", strings.HasPrefix(args[i], "--card="):
 			if card {
 				return statsArgs{}, errors.New("stats: --card specified twice")
+			}
+			var val string
+			var hasPath bool
+			var err error
+			i, val, hasPath, err = consumeOptionalFlagPath(args, i, "--card")
+			if err != nil {
+				return statsArgs{}, err
 			}
 			card = true
 			// No path means the terminal. The SVG is for the places a
 			// terminal cannot reach — a profile README, a post — and asking
 			// for one of those is what naming a file is.
-			if i+1 < len(args) && !strings.HasPrefix(args[i+1], "-") {
+			if hasPath {
 				var note string
-				cardPath, note = cardFileName(args[i+1])
+				cardPath, note = cardFileName(val)
 				if note != "" {
 					fmt.Fprint(os.Stderr, note)
 				}
-				i++
 			}
-		case "--harness", "--project", "--since", "--role":
+		case args[i] == "--harness", args[i] == "--project", args[i] == "--since", args[i] == "--role":
 			if i+1 >= len(args) {
 				return statsArgs{}, fmt.Errorf("stats: %s needs value", args[i])
 			}
@@ -135,6 +147,25 @@ func parseStatsArgs(args []string) (statsArgs, error) {
 	}
 	return statsArgs{jsonOut: jsonOut, impact: impact, year: year, card: card, html: html, redaction: redaction, noIndex: noIndex,
 		cardPath: cardPath, htmlPath: htmlPath, options: options, sinceRaw: sinceRaw, harnessRaw: harnessRaw}, nil
+}
+
+// consumeOptionalFlagPath reads an optional path from `--flag=<path>` or a
+// space-separated `--flag <path>`, refusing an explicit blank value while still
+// allowing bare `--flag` at end-of-args or before another `-` flag.
+func consumeOptionalFlagPath(args []string, i int, flag string) (int, string, bool, error) {
+	if val, hasEq := strings.CutPrefix(args[i], flag+"="); hasEq {
+		if strings.TrimSpace(val) == "" {
+			return i, "", false, fmt.Errorf("stats: %s needs value", flag)
+		}
+		return i, val, true, nil
+	}
+	if i+1 < len(args) && !strings.HasPrefix(args[i+1], "-") {
+		if strings.TrimSpace(args[i+1]) == "" {
+			return i, "", false, fmt.Errorf("stats: %s needs value", flag)
+		}
+		return i + 1, args[i+1], true, nil
+	}
+	return i, "", false, nil
 }
 
 // checkStatsArgs refuses the flag combinations that ask for two things at once.

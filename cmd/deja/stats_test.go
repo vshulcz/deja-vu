@@ -1401,3 +1401,51 @@ func yearFixture(t *testing.T) string {
 	}
 	return dir
 }
+
+func TestParseStatsArgsHTMLAndCardForms(t *testing.T) {
+	a, err := parseStatsArgs([]string{"--html=out.html"})
+	if err != nil || !a.html || a.htmlPath != "out.html" {
+		t.Fatalf("parseStatsArgs(--html=out.html) = (%+v, %v), want htmlPath=out.html", a, err)
+	}
+
+	a, err = parseStatsArgs([]string{"--card=out.svg"})
+	if err != nil || !a.card || a.cardPath != "out.svg" {
+		t.Fatalf("parseStatsArgs(--card=out.svg) = (%+v, %v), want cardPath=out.svg", a, err)
+	}
+
+	a, err = parseStatsArgs([]string{"--card=out"})
+	if err != nil || !a.card || a.cardPath != "out.svg" {
+		t.Fatalf("parseStatsArgs(--card=out) = (%+v, %v), want cardPath=out.svg", a, err)
+	}
+
+	// Bare flags keep their default path / terminal output even before another flag.
+	for _, args := range [][]string{{"--html"}, {"--html", "--no-index"}} {
+		a, err = parseStatsArgs(args)
+		if err != nil || !a.html || a.htmlPath != "deja-stats.html" {
+			t.Fatalf("parseStatsArgs(%v) = (%+v, %v), want default deja-stats.html", args, a, err)
+		}
+	}
+	for _, args := range [][]string{{"--card"}, {"--card", "--no-index"}} {
+		a, err = parseStatsArgs(args)
+		if err != nil || !a.card || a.cardPath != "" {
+			t.Fatalf("parseStatsArgs(%v) = (%+v, %v), want empty terminal cardPath", args, a, err)
+		}
+	}
+
+	for _, bad := range [][]string{
+		{"--html="},
+		{"--html=   "},
+		{"--html", ""},
+		{"--html", "   "},
+		{"--card="},
+		{"--card=   "},
+		{"--card", ""},
+		{"--card", "   "},
+		{"--html", "--html=a.html"},
+		{"--card=a.svg", "--card", "b.svg"},
+	} {
+		if _, err := parseStatsArgs(bad); err == nil {
+			t.Errorf("parseStatsArgs(%v) unexpectedly succeeded", bad)
+		}
+	}
+}
