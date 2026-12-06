@@ -2509,3 +2509,24 @@ func TestTUIAfterHandoffCollectsTUIApp(t *testing.T) {
 		})
 	}
 }
+
+// Alt+letter is a chord, not typed text: the palette filter and the agents
+// modal must ignore it, as the list and the reader's find already do.
+func TestTUIAltChordsAreNotTypedInModals(t *testing.T) {
+	dir, _ := tuiStore(t)
+	a := newTestTUI(t, dir)
+	alt := func(r rune) { a.handle(tui.Event{Kind: tui.EvKey, Key: tui.KeyRune, Rune: r, Alt: true}) }
+
+	a.openModal(modalPalette)
+	alt('q')
+	if len(a.m.filter) != 0 {
+		t.Errorf("Alt+q typed into the palette filter: %q", string(a.m.filter))
+	}
+
+	a.openModal(modalAgents)
+	a.m.picked = map[string]bool{"claude": true}
+	alt('x')
+	if !a.m.picked["claude"] {
+		t.Errorf("Alt+x cleared the agents selection: %v", a.m.picked)
+	}
+}
