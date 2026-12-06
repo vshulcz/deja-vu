@@ -506,6 +506,7 @@ var commandSpecs = []CommandSpec{
 		Name: "update",
 		Flags: []FlagSpec{
 			{Name: "--force"},
+			{Name: "--refresh-plugins"},
 		},
 	},
 	{Name: "version"},
