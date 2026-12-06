@@ -511,14 +511,32 @@ func TestSyncExportRejectsUnknownFlags(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	for _, flag := range []string{"--ful", "--fully", "-full", "--json"} {
-		_, err := captureRun(t, "sync", "export", filepath.Join(tmp, "out-"+flag), flag)
-		if err == nil {
-			t.Errorf("%s was accepted", flag)
+	for _, tc := range []struct {
+		flag string
+		want string
+	}{
+		{"--ful", `sync export: unknown flag "--ful" — did you mean --full?`},
+		{"--fully", `sync export: unknown flag "--fully" — did you mean --full?`},
+		{"--include-import", `sync export: unknown flag "--include-import" — did you mean --include-imported?`},
+		{"--defer-watermarks", `sync export: unknown flag "--defer-watermarks" — did you mean --defer-watermark?`},
+		{"--per", `sync export: unknown flag "--per" — did you mean --peer?`},
+		{"--per=laptop", `sync export: unknown flag "--per=laptop" — did you mean --peer?`},
+		{"-full", "sync export: unknown flag \"-full\" — `deja sync --help` lists its flags"},
+		{"--json", "sync export: unknown flag \"--json\" — `deja sync --help` lists its flags"},
+	} {
+		_, runErr := captureRun(t, "sync", "export", filepath.Join(tmp, "out-"+tc.flag), tc.flag)
+		if runErr == nil {
+			t.Errorf("%s was accepted", tc.flag)
 			continue
 		}
-		if !strings.Contains(err.Error(), "unknown flag") {
-			t.Errorf("%s: %v", flag, err)
+		if !strings.Contains(runErr.Error(), "unknown flag") {
+			t.Errorf("%s: %v", tc.flag, runErr)
+		}
+		if runErr.Error() != tc.want {
+			t.Errorf("%s: got %q, want %q", tc.flag, runErr.Error(), tc.want)
+		}
+		if !strings.Contains(tc.want, "did you mean") && strings.Contains(runErr.Error(), "did you mean") {
+			t.Errorf("%s: unexpected suggestion in %q", tc.flag, runErr.Error())
 		}
 	}
 
