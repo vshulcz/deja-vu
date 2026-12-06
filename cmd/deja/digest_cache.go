@@ -338,14 +338,27 @@ func runHookRefresh(dir string) {
 	if cwd == "" {
 		cwd, _ = os.Getwd()
 	}
-	defer func() { _ = os.Remove(hookCachePath(dir, cwd) + ".refreshing") }()
+	busy := false
+	defer func() {
+		if !busy {
+			_ = os.Remove(hookCachePath(dir, cwd) + ".refreshing")
+		}
+	}()
 	// The digest is recomputed from the index, so refreshing it off a stale
 	// index only re-serves the same snapshot: a project whose newest session
 	// reversed an earlier decision kept handing the agent the earlier one for
 	// as long as the user went without running the CLI (#913). This runs
 	// detached, off the startup path, so the incremental build costs the hook
 	// nothing; a directory that cannot be written stays stale, as before.
-	if err := index.Ensure(dir, "", false, nil); err != nil {
+	//
+	// It never waits for the index lock, not even for a first build or a
+	// floor rebuild. A refresher is started per prompt per project, detached
+	// and with no terminal to close it with, so waiting let every later one
+	// queue behind a holder that never let go: dozens of idle refreshers alive
+	// for hours. Busy means another deja is bringing the index up to date; the
+	// sentinel stays, so the next prompt asks again once it ages out.
+	if b, err := index.EnsureNoWait(dir, nil); err != nil || b {
+		busy = b
 		return
 	}
 	captureSessionEndCandidates(dir, cwd)
