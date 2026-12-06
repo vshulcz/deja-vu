@@ -2,7 +2,6 @@ package main
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -17,6 +16,8 @@ import (
 	"github.com/vshulcz/deja-vu/internal/sources"
 	"github.com/vshulcz/deja-vu/internal/termwidth"
 )
+
+var wipFlags = []string{"--json"}
 
 // `deja wip` answers the question a session asks after it loses its context:
 // what was I doing.
@@ -42,7 +43,10 @@ func runWIP(dir string, args []string, stdout io.Writer) error {
 		case "--json":
 			asJSON = true
 		default:
-			return errors.New("wip takes --json and nothing else")
+			if strings.HasPrefix(a, "-") {
+				return unknownFlag("wip", a, wipFlags)
+			}
+			return fmt.Errorf("wip takes no positional arguments — got %q", a)
 		}
 	}
 	// Built first, like every other reader: on a fresh machine the lookup
