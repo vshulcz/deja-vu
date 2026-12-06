@@ -386,6 +386,41 @@ func EnsureUnlessBusy(dir string, progress io.Writer) (bool, error) {
 	return false, Ensure(dir, "", false, progress)
 }
 
+// EnsureNoWait is Ensure for a caller that must never wait for the index lock,
+// such as a detached hook refresh: one is started per prompt per project with
+// no terminal to close it, so a refresher that waited queued behind whatever
+// held the lock for as long as it held it. Unlike EnsureUnlessBusy it does not
+// fall back to waiting when there is no snapshot to answer from (a first build,
+// or a rebuild after a layout or redaction floor change): busy is busy, and
+// the caller tries again later. A lock file that cannot be created or opened
+// is an error, not a held lock.
+func EnsureNoWait(dir string, progress io.Writer) (bool, error) {
+	if dir == "" {
+		dir = DefaultDir()
+	}
+	if err := ensureVaultUnlocked(dir); err != nil {
+		return false, err
+	}
+	if autoUpdatesOff() {
+		return false, manualCheck(dir)
+	}
+	if err := checkIndexPath(dir); err != nil {
+		return false, err
+	}
+	chmodIndexDir(dir)
+	unlock, ok, err := tryLockWriteFile(dir + ".lock")
+	if err != nil {
+		return false, err
+	}
+	if !ok {
+		return true, nil
+	}
+	defer unlock()
+	// Under the lock, as lockDir does: finish any swap interrupted mid-rename.
+	recoverIndexDir(dir)
+	return false, ensureHeld(dir, "", false, progress)
+}
+
 // EnsureForSearch is Ensure before a search: an index it cannot write is
 // served as it is rather than refused.
 func EnsureForSearch(dir string, o query.Options, force bool, progress io.Writer) error {

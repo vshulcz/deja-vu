@@ -346,13 +346,13 @@ func runHookRefresh(dir string) {
 	// detached, off the startup path, so the incremental build costs the hook
 	// nothing; a directory that cannot be written stays stale, as before.
 	//
-	// It never waits for the index lock. A refresher is started per prompt per
-	// project, detached and with no terminal to close it with, so waiting let
-	// every later one queue behind a holder that never let go: dozens of idle
-	// refreshers alive for hours. Busy means another deja is bringing the index
-	// up to date; the sentinel stays, so the next prompt asks again once it
-	// ages out.
-	if busy, err := index.EnsureUnlessBusy(dir, nil); err != nil || busy {
+	// It never waits for the index lock, not even for a first build or a
+	// floor rebuild. A refresher is started per prompt per project, detached
+	// and with no terminal to close it with, so waiting let every later one
+	// queue behind a holder that never let go: dozens of idle refreshers alive
+	// for hours. Busy means another deja is bringing the index up to date; the
+	// sentinel stays, so the next prompt asks again once it ages out.
+	if busy, err := index.EnsureNoWait(dir, nil); err != nil || busy {
 		return
 	}
 	captureSessionEndCandidates(dir, cwd)
