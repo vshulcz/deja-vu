@@ -107,6 +107,9 @@ func (a *tuiApp) handleModal(ev tui.Event) {
 			a.m.sel = 0
 		}
 	case tui.KeyRune:
+		if ev.Alt {
+			return
+		}
 		if a.modal == modalAgents {
 			if ev.Rune == ' ' && a.m.sel < n {
 				h := a.m.ids[a.m.sel]

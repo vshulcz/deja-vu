@@ -107,6 +107,9 @@ func (a *tuiApp) handlePalette(ev tui.Event) {
 			a.m.filter, a.m.sel = dropWord(a.m.filter), 0
 		}
 	case tui.KeyRune:
+		if ev.Alt {
+			return
+		}
 		a.m.filter, a.m.sel = append(a.m.filter, ev.Rune), 0
 	case tui.KeyEnter:
 		if a.m.sel < len(items) {
