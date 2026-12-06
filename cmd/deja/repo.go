@@ -1142,7 +1142,10 @@ func mcpRememberRepo(kind, text string) (string, error) {
 // fresh clone has them before deja has indexed anything there. Dropped
 // approaches and traps lead, since they are what an agent repeats.
 func repoMemoryBlock(cwd string, pol policy.Policy, taskFiles ...string) string {
-	const maxRows, budget = 8, 900
+	maxRows, budget := 8, 900
+	if len(taskFiles) == 0 {
+		maxRows, budget = 3, 640
+	}
 	root := sources.RepoRoot(cwd)
 	if root == "" {
 		return ""

@@ -777,7 +777,7 @@ func singleStrongSessionTouchedLineWithDF(dir, cwd, asked string, ranked []model
 			continue
 		}
 		touched0, okT := filterAndRankTouchedTargetsWithDFMemo(cwd, &symIdx, &byRel, qWords, fileSessionDF, meta0.Touched, 36, pathMemo)
-		if !okT || (softBM25 && len(touched0) > 8) {
+		if !okT || (softBM25 && (len(meta0.Touched) > 6 || len(touched0) > 4)) {
 			continue
 		}
 		if allowTwoTermLeaf {
@@ -795,6 +795,10 @@ func singleStrongSessionTouchedLineWithDF(dir, cwd, asked string, ranked []model
 				}
 			}
 			if !hasNonHub {
+				continue
+			}
+			hookEnsureRepoFileByRel(dir, cwd, qWords, &symIdx, &byRel)
+			if fileSessionDF[touched0[0]] < 2 && !fileMatchesQueryWords(byRel, touched0[0], qWords) {
 				continue
 			}
 		}

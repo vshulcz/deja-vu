@@ -736,6 +736,50 @@ func TestExperienceDomainReversal(t *testing.T) {
 	}
 }
 
+func TestExperienceConceptEditWithEvictionDoesNotFabricatePlaceholderAbandonment(t *testing.T) {
+	dir := t.TempDir()
+	t0 := time.Date(2026, 10, 7, 14, 0, 0, 0, time.UTC)
+
+	s := model.Session{
+		Harness: "claude",
+		ID:      "rust-concept-placeholder-001",
+		Project: "rust-cache",
+		Started: t0,
+		Updated: t0.Add(10 * time.Minute),
+		Messages: []model.Message{
+			{Role: "user", Text: "explain epoch_shard_ring in src/cache.rs", Time: t0},
+			{
+				Role: "assistant",
+				Text: "`epoch_shard_ring` means a lock-free consistent hash ring partitioned by eviction epoch.",
+				Time: t0.Add(time.Minute),
+			},
+			{
+				Role: roleEdit,
+				Text: "/workspace/rust-cache/src/cache.rs\n// placeholder",
+				Time: t0.Add(2 * time.Minute),
+			},
+		},
+	}
+	writeTestStore(t, dir, s)
+
+	items, err := ProjectExperience(dir, []string{"rust-cache"})
+	if err != nil {
+		t.Fatalf("ProjectExperience: %v", err)
+	}
+	var concepts int
+	for _, it := range items {
+		if it.Kind == ExperienceAbandoned {
+			t.Fatalf("unexpected ExperienceAbandoned item from domain prose + stub edit: %+v", it)
+		}
+		if it.Kind == ExperienceConcept && it.Subject == "epoch_shard_ring" {
+			concepts++
+		}
+	}
+	if concepts == 0 {
+		t.Fatalf("expected ExperienceConcept for epoch_shard_ring, got items=%+v", items)
+	}
+}
+
 func TestExperienceScriptPrefilterAllScriptsAndEdgeCases(t *testing.T) {
 	dir := t.TempDir()
 	t0 := time.Date(2026, 10, 5, 9, 0, 0, 0, time.UTC)
@@ -1126,6 +1170,7 @@ func TestExperienceAdoptionsCommandHistoryAndCacheModes(t *testing.T) {
 func TestEditReversalAndPickRemovedIdentifier(t *testing.T) {
 	disp, repl, why := pickRemovedIdentifierFromEdit(
 		[]string{"new_limiter", "old_limiter"},
+		true,
 		"func f() { old_limiter() }",
 		"error: old_limiter panicked on empty bucket",
 		"Switched to `new_limiter` instead of `old_limiter` because empty bucket panicked.",
@@ -1133,11 +1178,14 @@ func TestEditReversalAndPickRemovedIdentifier(t *testing.T) {
 	if disp != "old_limiter" || repl == "" || why == "" {
 		t.Fatalf("unexpected pickRemovedIdentifierFromEdit result: disp=%q repl=%q why=%q", disp, repl, why)
 	}
-	dispSingle, _, _ := pickRemovedIdentifierFromEdit([]string{"solo_buggy"}, "", "failed", "")
+	dispSingle, _, _ := pickRemovedIdentifierFromEdit([]string{"solo_buggy"}, true, "", "failed", "")
 	if dispSingle != "solo_buggy" {
-		t.Fatalf("expected single candidate fallback solo_buggy, got %q", dispSingle)
+		t.Fatalf("expected single candidate fallback solo_buggy with prior edit, got %q", dispSingle)
 	}
-	if d, _, _ := pickRemovedIdentifierFromEdit(nil, "", "", ""); d != "" {
+	if d, _, _ := pickRemovedIdentifierFromEdit([]string{"solo_buggy"}, false, "", "failed", ""); d != "" {
+		t.Fatalf("expected empty single candidate fallback without prior edit, got %q", d)
+	}
+	if d, _, _ := pickRemovedIdentifierFromEdit(nil, false, "", "", ""); d != "" {
 		t.Fatalf("expected empty on no candidates, got %q", d)
 	}
 
@@ -1690,5 +1738,379 @@ func TestExtractDirtyExperienceSessionsOffsetsForeignAndCorruptLog(t *testing.T)
 	}
 	if extractDirtyExperienceSessions(corruptDir, cm, dirtyMany, map[string]experienceSessionCache{}) {
 		t.Fatal("expected false on oversized record header in scanRecordOffsets")
+	}
+}
+
+func TestExperienceSettledDecisionsAndBidirectionalSupersession(t *testing.T) {
+	dir := t.TempDir()
+	t0 := time.Date(2026, 10, 12, 9, 0, 0, 0, time.UTC)
+
+	sessions := []model.Session{
+		{
+			Harness: "claude",
+			ID:      "set-en-001",
+			Project: "exp-settled-en",
+			Started: t0,
+			Updated: t0.Add(10 * time.Minute),
+			Touched: []string{"internal/wire/codec.go"},
+			Messages: []model.Message{
+				{Role: "user", Text: "choose binary wire encoding for internal/wire/codec.go", Time: t0},
+				{Role: roleEdit, Text: "internal/wire/codec.go\npackage wire\nfunc EncodeFrame() {}", Time: t0.Add(2 * time.Minute)},
+				{Role: roleToolOutput, Text: "ok  \tapp/internal/wire\t0.031s", Time: t0.Add(3 * time.Minute)},
+				{Role: "assistant", Text: "Settled on `msgpack` for wire framing because json allocation blew the 2ms p99 budget.", Time: t0.Add(5 * time.Minute)},
+			},
+		},
+		{
+			Harness: "claude",
+			ID:      "set-ru-001",
+			Project: "exp-settled-ru",
+			Started: t0,
+			Updated: t0.Add(10 * time.Minute),
+			Touched: []string{"internal/db/pool.go"},
+			Messages: []model.Message{
+				{Role: "user", Text: "выбери пул соединений для актов", Time: t0},
+				{Role: roleEdit, Text: "internal/db/pool.go\npackage db\nfunc OpenPool() {}", Time: t0.Add(2 * time.Minute)},
+				{Role: roleToolOutput, Text: "PASS", Time: t0.Add(3 * time.Minute)},
+				{Role: "assistant", Text: "Остановились на `pgxpool` для пула актов, потому что кеш стейтментов снижает лишние аллокации.", Time: t0.Add(5 * time.Minute)},
+			},
+		},
+		{
+			Harness: "claude",
+			ID:      "set-zh-001",
+			Project: "exp-settled-zh",
+			Started: t0,
+			Updated: t0.Add(10 * time.Minute),
+			Touched: []string{"pkg/log/compress.go"},
+			Messages: []model.Message{
+				{Role: "user", Text: "选择日志压缩算法", Time: t0},
+				{Role: roleEdit, Text: "pkg/log/compress.go\npackage log\nfunc Compress() {}", Time: t0.Add(2 * time.Minute)},
+				{Role: roleToolOutput, Text: "ok  \tpkg/log\t0.022s", Time: t0.Add(3 * time.Minute)},
+				{Role: "assistant", Text: "最终选定 `zstd` 作为日志压缩方案，因为吞吐比 gzip 高三倍且延迟稳定。", Time: t0.Add(5 * time.Minute)},
+			},
+		},
+		{
+			Harness: "claude",
+			ID:      "set-ja-001",
+			Project: "exp-settled-ja",
+			Started: t0,
+			Updated: t0.Add(10 * time.Minute),
+			Touched: []string{"src/ring.rs"},
+			Messages: []model.Message{
+				{Role: "user", Text: "固定長バッファ方式を決めよう", Time: t0},
+				{Role: roleEdit, Text: "src/ring.rs\npub struct Ring {}", Time: t0.Add(2 * time.Minute)},
+				{Role: roleToolOutput, Text: "test result: ok. 6 passed; 0 failed", Time: t0.Add(3 * time.Minute)},
+				{Role: "assistant", Text: "検討の結果、`リングバッファ`を採用した。理由はGCポーズをゼロに抑えられるため。", Time: t0.Add(5 * time.Minute)},
+			},
+		},
+		{
+			Harness: "claude",
+			ID:      "set-ko-001",
+			Project: "exp-settled-ko",
+			Started: t0,
+			Updated: t0.Add(10 * time.Minute),
+			Touched: []string{"src/codec.ts"},
+			Messages: []model.Message{
+				{Role: "user", Text: "직렬화 코덱을 확정하자", Time: t0},
+				{Role: roleEdit, Text: "src/codec.ts\nexport const codec = 1;", Time: t0.Add(2 * time.Minute)},
+				{Role: roleToolOutput, Text: "Tests 4 passed (4)", Time: t0.Add(3 * time.Minute)},
+				{Role: "assistant", Text: "결론적으로 `msgpack_v2`로 확정했다. 왜냐하면 직렬화 지연을 절반으로 줄이기 때문이다.", Time: t0.Add(5 * time.Minute)},
+			},
+		},
+		// Negative guards: casual mention, GaveUp session, uncorroborated uncausal note.
+		{
+			Harness: "claude",
+			ID:      "set-neg-casual",
+			Project: "exp-settled-neg-casual",
+			Started: t0,
+			Updated: t0.Add(5 * time.Minute),
+			Touched: []string{"README.md"},
+			Messages: []model.Message{
+				{Role: "user", Text: "read codec docs", Time: t0},
+				{Role: "assistant", Text: "Read the `msgpack` README and noted options.", Time: t0.Add(time.Minute)},
+			},
+		},
+		{
+			Harness: "claude",
+			ID:      "set-neg-gaveup",
+			Project: "exp-settled-neg-gaveup",
+			Started: t0,
+			Updated: t0.Add(5 * time.Minute),
+			GaveUp:  true,
+			Touched: []string{"pkg/wire.go"},
+			Messages: []model.Message{
+				{Role: "assistant", Text: "Settled on `msgpack` for wire framing because json allocation blew the 2ms p99 budget.", Time: t0.Add(time.Minute)},
+			},
+		},
+		{
+			Harness: "claude",
+			ID:      "set-neg-nocause",
+			Project: "exp-settled-neg-nocause",
+			Started: t0,
+			Updated: t0.Add(5 * time.Minute),
+			Messages: []model.Message{
+				{Role: "assistant", Text: "Chose `sqlite`.", Time: t0.Add(time.Minute)},
+			},
+		},
+		// Chain 1: settled -> abandoned.
+		{
+			Harness: "claude",
+			ID:      "sup-bi-1",
+			Project: "exp-sup-bi",
+			Started: t0,
+			Updated: t0.Add(10 * time.Minute),
+			Touched: []string{"pkg/codec.go"},
+			Messages: []model.Message{
+				{Role: roleEdit, Text: "pkg/codec.go\npackage codec\nfunc Marshal() {}", Time: t0.Add(2 * time.Minute)},
+				{Role: "assistant", Text: "Settled on `msgpack` for framing because compact headers avoid GC pressure.", Time: t0.Add(4 * time.Minute)},
+			},
+		},
+		{
+			Harness: "claude",
+			ID:      "sup-bi-2",
+			Project: "exp-sup-bi",
+			Started: t0.Add(2 * time.Hour),
+			Updated: t0.Add(2*time.Hour + 10*time.Minute),
+			Touched: []string{"pkg/codec.go"},
+			Messages: []model.Message{
+				{Role: roleEdit, Text: "pkg/codec.go\npackage codec\nfunc MarshalProto() {}", Time: t0.Add(2*time.Hour + 2*time.Minute)},
+				{Role: "assistant", Text: "Dropped `msgpack` in favor of `protobuf` because schema evolution broke old clients.", Time: t0.Add(2*time.Hour + 4*time.Minute)},
+			},
+		},
+		// Chain 2: settled -> abandoned -> settled.
+		{
+			Harness: "claude",
+			ID:      "sup-tri-1",
+			Project: "exp-sup-tri",
+			Started: t0,
+			Updated: t0.Add(10 * time.Minute),
+			Touched: []string{"pkg/comp.go"},
+			Messages: []model.Message{
+				{Role: roleEdit, Text: "pkg/comp.go\npackage comp\nfunc Zip() {}", Time: t0.Add(2 * time.Minute)},
+				{Role: "assistant", Text: "Settled on `zstd` because dictionary frames keep memory flat.", Time: t0.Add(4 * time.Minute)},
+			},
+		},
+		{
+			Harness: "claude",
+			ID:      "sup-tri-2",
+			Project: "exp-sup-tri",
+			Started: t0.Add(2 * time.Hour),
+			Updated: t0.Add(2*time.Hour + 10*time.Minute),
+			Touched: []string{"pkg/comp.go"},
+			Messages: []model.Message{
+				{Role: roleEdit, Text: "pkg/comp.go\npackage comp\nfunc ZipLZ4() {}", Time: t0.Add(2*time.Hour + 2*time.Minute)},
+				{Role: "assistant", Text: "Abandoned `zstd` in favor of `lz4` because unbounded dictionary growth panicked workers.", Time: t0.Add(2*time.Hour + 4*time.Minute)},
+			},
+		},
+		{
+			Harness: "claude",
+			ID:      "sup-tri-3",
+			Project: "exp-sup-tri",
+			Started: t0.Add(4 * time.Hour),
+			Updated: t0.Add(4*time.Hour + 10*time.Minute),
+			Touched: []string{"pkg/comp.go"},
+			Messages: []model.Message{
+				{Role: roleEdit, Text: "pkg/comp.go\npackage comp\nfunc ZipV3() {}", Time: t0.Add(4*time.Hour + 2*time.Minute)},
+				{Role: roleToolOutput, Text: "ok  \tapp/pkg/comp\t0.020s", Time: t0.Add(4*time.Hour + 3*time.Minute)},
+				{Role: "assistant", Text: "Standardized on `zstd` because pinning dict v3 eliminates worker panics.", Time: t0.Add(4*time.Hour + 4*time.Minute)},
+			},
+		},
+	}
+
+	writeTestStore(t, dir, sessions...)
+
+	settledCases := []struct {
+		project string
+		subject string
+	}{
+		{"exp-settled-en", "msgpack"},
+		{"exp-settled-ru", "pgxpool"},
+		{"exp-settled-zh", "zstd"},
+		{"exp-settled-ja", "リングバッファ"},
+		{"exp-settled-ko", "msgpack_v2"},
+	}
+	for _, tc := range settledCases {
+		items, err := ProjectExperience(dir, []string{tc.project})
+		if err != nil {
+			t.Fatalf("ProjectExperience(%s): %v", tc.project, err)
+		}
+		var found *ExperienceItem
+		for i := range items {
+			if items[i].Subject == tc.subject && string(items[i].Kind) == "settled" {
+				found = &items[i]
+				break
+			}
+		}
+		if found == nil {
+			t.Fatalf("%s: want settled item for %q, got %+v", tc.project, tc.subject, items)
+		}
+		card := FormatExperienceCard(*found)
+		if !strings.HasPrefix(card, "[experience] settled ") || len(card) > experienceCardMaxBytes {
+			t.Fatalf("%s: unexpected card format/len (%d): %q", tc.project, len(card), card)
+		}
+	}
+
+	for _, negProj := range []string{"exp-settled-neg-casual", "exp-settled-neg-gaveup", "exp-settled-neg-nocause"} {
+		items, err := ProjectExperience(dir, []string{negProj})
+		if err != nil {
+			t.Fatalf("ProjectExperience(%s): %v", negProj, err)
+		}
+		for _, it := range items {
+			if string(it.Kind) == "settled" {
+				t.Fatalf("%s: unexpectedly extracted settled item %+v", negProj, it)
+			}
+		}
+	}
+
+	biItems, err := ProjectExperience(dir, []string{"exp-sup-bi"})
+	if err != nil {
+		t.Fatalf("ProjectExperience(exp-sup-bi): %v", err)
+	}
+	var biAbandoned, biSettled bool
+	for _, it := range biItems {
+		if it.Subject != "msgpack" {
+			continue
+		}
+		switch string(it.Kind) {
+		case string(ExperienceAbandoned):
+			biAbandoned = true
+		case "settled":
+			biSettled = true
+		}
+	}
+	if !biAbandoned || biSettled {
+		t.Fatalf("exp-sup-bi (settled -> abandoned): want abandoned=true settled=false, got abandoned=%v settled=%v (%+v)", biAbandoned, biSettled, biItems)
+	}
+
+	triItems, err := ProjectExperience(dir, []string{"exp-sup-tri"})
+	if err != nil {
+		t.Fatalf("ProjectExperience(exp-sup-tri): %v", err)
+	}
+	var triAbandoned, triSettled bool
+	for _, it := range triItems {
+		if it.Subject != "zstd" {
+			continue
+		}
+		switch string(it.Kind) {
+		case string(ExperienceAbandoned):
+			triAbandoned = true
+		case "settled":
+			triSettled = true
+		}
+	}
+	if triAbandoned || !triSettled {
+		t.Fatalf("exp-sup-tri (settled -> abandoned -> settled): want abandoned=false settled=true, got abandoned=%v settled=%v (%+v)", triAbandoned, triSettled, triItems)
+	}
+}
+
+func TestExperienceExtractionScalesOnMarathonSessions(t *testing.T) {
+	dir := t.TempDir()
+	t0 := time.Date(2026, 10, 7, 10, 0, 0, 0, time.UTC)
+
+	plainPad := strings.Repeat("alpha beta gamma delta ", 260)
+	toolFiller := strings.Repeat("compiling pkg/worker step completed cleanly\n", 130) + "ok  \texample.com/pkg\t0.012s"
+
+	sessions := make([]model.Session, 4)
+	metas := make(map[string]SessionMeta, len(sessions))
+	for i := range sessions {
+		ts := t0.Add(time.Duration(i) * time.Hour)
+		msgs := make([]model.Message, 0, 1204)
+		var touched []string
+		if i%2 == 1 {
+			touched = []string{"worker.go"}
+			msgs = append(msgs, model.Message{
+				Role: roleEdit,
+				Text: "/Users/alex/marathon-proj/worker.go\npackage worker\nfunc run() {}\n",
+				Time: ts,
+			})
+		}
+		for j := range 600 {
+			mt := ts.Add(time.Duration(j) * time.Second)
+			proseText := fmt.Sprintf("Because turn-%04d inspected output %s", j, plainPad)
+			if j < 2 {
+				proseText = fmt.Sprintf("Because turn-%04d inspected output alpha_token beta_value %s", j, plainPad)
+			}
+			msgs = append(msgs,
+				model.Message{Role: "assistant", Text: proseText, Time: mt},
+				model.Message{Role: roleToolOutput, Text: toolFiller, Time: mt},
+			)
+		}
+		if i == 2 {
+			end := ts.Add(15 * time.Minute)
+			msgs = append(msgs,
+				model.Message{
+					Role: "assistant",
+					Text: "We settled on `pgxpool` because connection multiplexing eliminated pool starvation under burst load.",
+					Time: end,
+				},
+				model.Message{
+					Role: roleToolOutput,
+					Text: "PASS\nok  \texample.com/db\t0.015s",
+					Time: end,
+				},
+			)
+		}
+		s := model.Session{
+			Harness:  "claude",
+			ID:       fmt.Sprintf("exp-marathon-%d", i),
+			Project:  "marathon-proj",
+			Path:     fmt.Sprintf("/Users/alex/marathon-proj/s%d.jsonl", i),
+			Started:  ts,
+			Updated:  ts.Add(20 * time.Minute),
+			Messages: msgs,
+		}
+		sessions[i] = s
+		metas[s.Key()] = SessionMeta{
+			ID:             s.ID,
+			Harness:        s.Harness,
+			Project:        s.Project,
+			Path:           s.Path,
+			Started:        s.Started,
+			Updated:        s.Updated,
+			SessionDerived: SessionDerived{Touched: touched},
+		}
+	}
+
+	m := Manifest{
+		Version:    version,
+		Format:     onDiskFormat,
+		Generation: "exp-marathon-gen",
+		Sessions:   metas,
+		Files:      map[string]FileState{},
+	}
+	if err := writeManifest(dir, m); err != nil {
+		t.Fatalf("writeManifest: %v", err)
+	}
+
+	experienceRegexEvals.Store(0)
+	experienceGlossRedacts.Store(0)
+	experienceRecordScans.Store(0)
+
+	buildExperienceSidecarLocked(dir, m, sessions, nil)
+	items, err := ProjectExperience(dir, []string{"marathon-proj"})
+	if err != nil {
+		t.Fatalf("ProjectExperience(marathon-proj): %v", err)
+	}
+	var foundSettled, foundAlpha, foundBeta bool
+	for _, it := range items {
+		switch {
+		case it.Subject == "pgxpool" && it.Kind == ExperienceSettled:
+			foundSettled = true
+		case it.Subject == "alpha_token" && it.Kind == ExperienceConcept && it.Sessions == len(sessions):
+			foundAlpha = true
+		case it.Subject == "beta_value" && it.Kind == ExperienceConcept && it.Sessions == len(sessions):
+			foundBeta = true
+		}
+	}
+	if !foundSettled || !foundAlpha || !foundBeta {
+		t.Fatalf("expected settled pgxpool and recurring concepts alpha_token/beta_value (sessions=%d), got %+v", len(sessions), items)
+	}
+	if got := experienceRegexEvals.Load(); got > 16 {
+		t.Fatalf("experienceRegexEvals = %d, want <= 16", got)
+	}
+	if got := experienceGlossRedacts.Load(); got > 16 {
+		t.Fatalf("experienceGlossRedacts = %d, want <= 16", got)
+	}
+	if got := experienceRecordScans.Load(); got != 0 {
+		t.Fatalf("experienceRecordScans = %d, want 0", got)
 	}
 }

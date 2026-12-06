@@ -15,6 +15,7 @@ import (
 	"github.com/vshulcz/deja-vu/internal/hookengine"
 	"github.com/vshulcz/deja-vu/internal/index"
 	"github.com/vshulcz/deja-vu/internal/model"
+	"github.com/vshulcz/deja-vu/internal/policy"
 	"github.com/vshulcz/deja-vu/internal/sources"
 )
 
@@ -261,6 +262,9 @@ func TestOrientProjectFixesSkipsViewerPairs(t *testing.T) {
 			Project: "app",
 			When:    now.Add(-time.Minute),
 		},
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
 	}
 	var buf bytes.Buffer
 	if err := gob.NewEncoder(&buf).Encode(pairs); err != nil {
@@ -829,5 +833,236 @@ func TestSessionStandingRuleRequiresTopicOverlapAndRejectsBareRefusals(t *testin
 		if !strings.Contains(joinedTerms, want) {
 			t.Errorf("turnPairContextTerms missing %q in %v", want, terms)
 		}
+	}
+}
+
+func TestOrientHygieneCompactionRadarAndCleanTreeMemoryBudget(t *testing.T) {
+	tmp := hermeticEnv(t)
+	dir := filepath.Join(tmp, "index.db")
+	t.Setenv("DEJA_INDEX_DIR", dir)
+	claudeRoot := os.Getenv("DEJA_CLAUDE_ROOT")
+
+	proj := filepath.Join(tmp, "work", "app")
+	if err := os.MkdirAll(filepath.Join(proj, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(proj, ".git", "HEAD"), []byte("ref: refs/heads/main\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(proj, "pkg"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(proj, "pkg", "target.go"), []byte("package pkg\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. orientProjectFixes rejects ephemeral git state traps and stateful VCS mutations.
+	now := time.Now().UTC()
+	pairs := []index.FixPair{
+		{
+			Sig:     1,
+			Failed:  "$ git merge feature",
+			Error:   "fatal: You have not concluded your merge (MERGE_HEAD exists)",
+			Command: `$ git commit -m "local test merge" && git merge --no-commit --no-ff feature`,
+			Project: "app",
+			When:    now,
+		},
+		{
+			Sig:     2,
+			Failed:  "$ git status",
+			Error:   "fatal: Unable to create '/work/app/.git/index.lock': File exists.",
+			Command: "$ rm -f .git/index.lock",
+			Project: "app",
+			When:    now.Add(-time.Minute),
+		},
+		{
+			Sig:     3,
+			Failed:  "$ git pull",
+			Error:   "error: Your local changes to the following files would be overwritten by merge:",
+			Command: `$ git commit -am "wip"`,
+			Project: "app",
+			When:    now.Add(-2 * time.Minute),
+		},
+		{
+			Sig:     4,
+			Failed:  "$ go test ./internal/checkout/...",
+			Error:   "dial tcp 127.0.0.1:5432: connect: connection refused",
+			Command: "$ docker compose up -d postgres",
+			Project: "app",
+			When:    now.Add(-3 * time.Minute),
+		},
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	var buf bytes.Buffer
+	if err := gob.NewEncoder(&buf).Encode(pairs); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "fixes.gob"), buf.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gotFixes := orientProjectFixes(dir, []string{"app"}, proj, "")
+	if len(gotFixes) != 1 || !strings.Contains(gotFixes[0], "docker compose up -d postgres") {
+		t.Fatalf("orientProjectFixes = %v, want only docker compose remedy", gotFixes)
+	}
+
+	// 2. compactionRecovery preserves recall radar on post-compaction resume within budget.
+	writeClaudeFixture(t, filepath.Join(claudeRoot, "app", "prior-exp.jsonl"), "prior-exp", []string{
+		fmt.Sprintf(`{"type":"user","sessionId":"prior-exp","cwd":%q,"timestamp":"2026-03-01T10:00:00Z","message":{"role":"user","content":"wire retry queue worker in pkg/target.go"}}`, proj),
+		fmt.Sprintf(`{"type":"assistant","sessionId":"prior-exp","cwd":%q,"timestamp":"2026-03-01T10:01:00Z","message":{"role":"assistant","content":"Replaced bullmq with pg_outbox because failover dropped delayed jobs."}}`, proj),
+	})
+	if err := index.Ensure(dir, "", true, os.Stderr); err != nil {
+		t.Fatal(err)
+	}
+	_, err := index.PutCompaction(dir, index.CompactionState{
+		SessionID:    "compact-live",
+		Harness:      "claude",
+		Workspace:    compactionWorkspace(proj),
+		Project:      "app",
+		SourceDigest: "digest-1",
+		CapturedAt:   now,
+		Data: model.CompactionContext{
+			Objective: model.ContextFact{Text: "Fix worker retry handling"},
+			Conclusions: []model.ContextFact{
+				{Text: "Need idempotent dispatch in pkg/target.go"},
+			},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, packet := compactionRecovery(dir, "compact-live", proj)
+	if !strings.Contains(packet, "recall radar:") || !strings.Contains(strings.ToLower(packet), "bullmq") {
+		t.Fatalf("compactionRecovery missing recall radar / bullmq:\n%s", packet)
+	}
+	if len(packet) > compactionRecoveryBytes || strings.Count(packet, "</deja-recall>") != 1 {
+		t.Fatalf("compactionRecovery broke budget/frame (len=%d):\n%s", len(packet), packet)
+	}
+
+	// 3. repoMemoryBlock tightens untargeted clean-tree injection while preserving targeted rows.
+	var entries []sources.RepoEntry
+	for i := 1; i <= 8; i++ {
+		targetNote := fmt.Sprintf("Architectural note number %d explaining general repository workflow conventions and style guidelines across packages for reviewers.", i)
+		if i == 8 {
+			targetNote = "Rule 8 applies to pkg/target.go and verifies targeted ranking still keeps matched file rules."
+		}
+		entries = append(entries, sources.RepoEntry{
+			ID:       fmt.Sprintf("e00000000%d", i),
+			Kind:     "rejected",
+			Text:     targetNote,
+			From:     "deja 2026-03-01",
+			Sessions: i,
+		})
+	}
+	if _, err := sources.AddRepoEntries(proj, entries); err != nil {
+		t.Fatal(err)
+	}
+	cleanBlock := repoMemoryBlock(proj, policy.Load())
+	if gotRows := strings.Count(cleanBlock, "  · ["); gotRows > 3 {
+		t.Fatalf("clean-tree repoMemoryBlock emitted %d rows, want <= 3:\n%s", gotRows, cleanBlock)
+	}
+	if gotRunes := utf8.RuneCountInString(cleanBlock); gotRunes > 680 {
+		t.Fatalf("clean-tree repoMemoryBlock runes = %d, want <= 680:\n%s", gotRunes, cleanBlock)
+	}
+	targetedBlock := repoMemoryBlock(proj, policy.Load(), "pkg/target.go")
+	if !strings.Contains(targetedBlock, "pkg/target.go") {
+		t.Fatalf("targeted repoMemoryBlock dropped matched pkg/target.go entry:\n%s", targetedBlock)
+	}
+}
+
+func TestConversationalMetaPromptSilenceAndSingleSessionFileGuard(t *testing.T) {
+	tmp := hermeticEnv(t)
+	dir := filepath.Join(tmp, "index.db")
+	t.Setenv("DEJA_INDEX_DIR", dir)
+	claudeRoot := os.Getenv("DEJA_CLAUDE_ROOT")
+
+	proj := filepath.Join(tmp, "work", "svc")
+	if err := os.MkdirAll(filepath.Join(proj, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(proj, ".git", "HEAD"), []byte("ref: refs/heads/main\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	workerFiles := []string{"dispatch.go", "queue.go", "retry.go", "metrics.go", "config.go", "types.go", "errors.go"}
+	if err := os.MkdirAll(filepath.Join(proj, "internal", "worker"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	sessionALines := make([]string, 0, 3+len(workerFiles))
+	sessionALines = append(sessionALines,
+		fmt.Sprintf(`{"type":"user","sessionId":"meta-noise-a","cwd":%q,"timestamp":"2026-03-10T10:00:00Z","message":{"role":"user","content":"проверим тесты и сделаем инструмент умнее на следующем этапе"}}`, proj),
+		fmt.Sprintf(`{"type":"user","sessionId":"meta-noise-a","cwd":%q,"timestamp":"2026-03-10T10:01:00Z","message":{"role":"user","content":"let's continue testing the next phase of the module and run the unit tests"}}`, proj),
+		fmt.Sprintf(`{"type":"user","sessionId":"meta-noise-a","cwd":%q,"timestamp":"2026-03-10T10:02:00Z","message":{"role":"user","content":"请继续推进下一阶段的优化并运行测试 / 次のステップに進んでテストを確認しましょう / 다음 단계로 계속 진행해서 테스트를 확인해 주세요"}}`, proj),
+	)
+	for i, name := range workerFiles {
+		p := filepath.Join(proj, "internal", "worker", name)
+		content := fmt.Sprintf("package worker\n\nfunc Step%d() {}\n", i)
+		if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		sessionALines = append(sessionALines,
+			fmt.Sprintf(`{"type":"assistant","sessionId":"meta-noise-a","cwd":%q,"timestamp":"2026-03-10T10:03:%02dZ","message":{"role":"assistant","content":[{"type":"tool_use","id":"w%d","name":"Edit","input":{"file_path":%q,"old_string":"func Step%d() {}","new_string":"func Step%d() { return }"}}]}}`, proj, i+1, i, p, i, i),
+		)
+	}
+	writeClaudeFixture(t, filepath.Join(claudeRoot, "svc", "meta-noise-a.jsonl"), "meta-noise-a", sessionALines)
+
+	if err := os.MkdirAll(filepath.Join(proj, "internal", "auth"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	hmacFile := filepath.Join(proj, "internal", "auth", "hmac.go")
+	if err := os.WriteFile(hmacFile, []byte("package auth\n\nfunc VerifyWebhookHMAC(sig string) bool { return sig != \"\" }\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	writeClaudeFixture(t, filepath.Join(claudeRoot, "svc", "auth-fix-b.jsonl"), "auth-fix-b", []string{
+		fmt.Sprintf(`{"type":"user","sessionId":"auth-fix-b","cwd":%q,"timestamp":"2026-03-11T10:00:00Z","message":{"role":"user","content":"fix webhook hmac replay check in internal/auth/hmac.go"}}`, proj),
+		fmt.Sprintf(`{"type":"assistant","sessionId":"auth-fix-b","cwd":%q,"timestamp":"2026-03-11T10:01:00Z","message":{"role":"assistant","content":[{"type":"tool_use","id":"h1","name":"Edit","input":{"file_path":%q,"old_string":"return sig != \"\"","new_string":"return VerifyWebhookHMACStrict(sig)"}}]}}`, proj, hmacFile),
+		fmt.Sprintf(`{"type":"assistant","sessionId":"auth-fix-b","cwd":%q,"timestamp":"2026-03-11T10:02:00Z","message":{"role":"assistant","content":"Fixed webhook hmac replay check."}}`, proj),
+	})
+	if err := index.Ensure(dir, "", true, os.Stderr); err != nil {
+		t.Fatal(err)
+	}
+
+	metaPrompts := []string{
+		"let's continue working on the next phase and run the unit tests",
+		"понимаешь мы же начали изучать вопрос как сделать умнее и лучше наш инструмент, давай активно развивать эту тему дальше",
+		"请继续推进下一阶段的优化并运行测试",
+		"次のステップに進んでテストを確認しましょう",
+		"다음 단계로 계속 진행해서 테스트를 확인해 주세요",
+	}
+	for i, mp := range metaPrompts {
+		if loc, _ := promptTaskTargetsLine(dir, proj, mp, nil, nil); loc != "" {
+			t.Fatalf("meta[%d] promptTaskTargetsLine(%q) = %q, want empty", i, mp, loc)
+		}
+		payload, err := json.Marshal(map[string]string{
+			"prompt":     mp,
+			"session_id": fmt.Sprintf("live-meta-%d", i),
+			"cwd":        proj,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out strings.Builder
+		if err := runHookPromptMode(dir, strings.NewReader(string(payload)), &out, true); err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.TrimSpace(out.String()); got != "" {
+			t.Fatalf("meta[%d] hook-prompt(%q) leaked recall:\n%s", i, mp, got)
+		}
+	}
+
+	posPayload, err := json.Marshal(map[string]string{
+		"prompt":     "fix webhook hmac replay check",
+		"session_id": "live-auth-pos",
+		"cwd":        proj,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var posOut strings.Builder
+	if err := runHookPromptMode(dir, strings.NewReader(string(posPayload)), &posOut, true); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(posOut.String(), "hmac.go") {
+		t.Fatalf("positive webhook hmac recall missed hmac.go:\n%s", posOut.String())
 	}
 }

@@ -577,6 +577,33 @@ export const DejaPlugin = async ({ client, directory }, options = {}) => {
       // Matched on the argument rather than the tool name: a tool carrying a
       // file path is a file action whatever this version calls it, and a name
       // deja does not recognise is answered with silence.
+      const tname = String(input?.tool || "").toLowerCase()
+      const runAfter = async (toolName, toolInput) => {
+        const text = output?.output
+        if (!text) return
+        const payload = {
+          hook_event_name: "PostToolUse",
+          tool_name: toolName,
+          tool_input: toolInput,
+          tool_response: { output: text },
+          session_id: input.sessionID || "",
+          cwd,
+        }
+        const ext = await askExt("tool-after", { ...payload, tool: toolName })
+        let extra = ""
+        if (ext) {
+          if (ext.ok) extra = ext.context || ""
+        } else {
+          const raw = await ask(["hook-tool-after"], JSON.stringify(payload))
+          if (!raw) return
+          extra = JSON.parse(raw)?.hookSpecificOutput?.additionalContext || ""
+        }
+        if (extra) output.output = text + "\n\n" + extra
+      }
+      if (tname === "grep" || tname === "glob") {
+        await runAfter(tname, { ...(input?.args || {}) })
+        return
+      }
       const fpath = input?.args?.filePath || input?.args?.path || ""
       const patchText =
         input?.args?.patchText ||
@@ -605,26 +632,7 @@ export const DejaPlugin = async ({ client, directory }, options = {}) => {
         return
       }
       if (input?.tool !== "bash") return
-      const text = output?.output
-      if (!text) return
-      const payload = {
-        hook_event_name: "PostToolUse",
-        tool_name: "bash",
-        tool_input: { command: input?.args?.command || "" },
-        tool_response: { output: text },
-        session_id: input.sessionID || "",
-        cwd,
-      }
-      const ext = await askExt("tool-after", { ...payload, tool: "bash" })
-      let extra = ""
-      if (ext) {
-        if (ext.ok) extra = ext.context || ""
-      } else {
-        const raw = await ask(["hook-tool-after"], JSON.stringify(payload))
-        if (!raw) return
-        extra = JSON.parse(raw)?.hookSpecificOutput?.additionalContext || ""
-      }
-      if (extra) output.output = text + "\n\n" + extra
+      await runAfter("bash", { command: input?.args?.command || "" })
     } catch {
       // memory is optional: never break a tool call over it
     }

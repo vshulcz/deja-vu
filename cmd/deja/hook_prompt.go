@@ -162,14 +162,16 @@ func runHookPromptMode(dir string, stdin io.Reader, stdout io.Writer, plain bool
 	seenFile := loadSeen(dir)
 	seen := seenFile.injected(input.SessionID)
 	var terms []string
+	hasSpec := false
 	repeatAsked := false
 	if asked != "" && !digest.IsAgentArtifact(asked) {
 		terms = prompt.Terms(focusPromptForTaskRecall(asked))
+		hasSpec = promptHasDomainSpecificity(asked, terms)
 		repeatAsked = !isSpawnedReader(input.SessionID) &&
-			promptTermsWorthAsking(terms) &&
+			promptTermsWorthAsking(terms) && hasSpec &&
 			seenFile.asked(input.SessionID, askKey(terms), repeatAskWindow)
 	}
-	advisories := collectPromptDirectAdvisories(dir, cwd, input.SessionID, asked, isSubagentPromptSession(dir, input), repeatAsked, seen, nil, prevAssistant)
+	advisories := collectPromptDirectAdvisories(dir, cwd, input.SessionID, asked, isSubagentPromptSession(dir, input), repeatAsked || !hasSpec, seen, nil, prevAssistant)
 	failNudge := failureNudge(dir, asked)
 	// Nobody asked. A harness delivers its own plumbing as the next user turn —
 	// a finished background task, a system reminder, a slash command's envelope
@@ -181,7 +183,7 @@ func runHookPromptMode(dir string, stdin io.Reader, stdout io.Writer, plain bool
 	if asked == "" || digest.IsAgentArtifact(asked) {
 		return emitCommittedNudgeOnly(dir, cwd, input.SessionID, asked, advisories, failNudge, nil, nil, nil, nil, false, plain, stdout)
 	}
-	if !promptTermsWorthAsking(terms) {
+	if !promptTermsWorthAsking(terms) || !hasSpec {
 		return emitCommittedNudgeOnly(dir, cwd, input.SessionID, asked, advisories, failNudge, nil, nil, nil, nil, false, plain, stdout)
 	}
 	// Version, not just presence: terms hash into buckets an index from
