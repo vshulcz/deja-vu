@@ -559,7 +559,7 @@ _deja() {
       ;;
     repo)
       if (( CURRENT == 3 )); then
-        _values 'repo action' candidates add rm init sync on off
+        _values 'repo action' candidates add rm init sync on off --json
       elif [[ "$words[3]" == "candidates" ]]; then
         _arguments '--json[print JSON]' '--limit=[maximum candidates]:count:' '--since=[filter by age]:duration:'
       elif [[ "$words[3]" == "init" || "$words[3]" == "sync" ]]; then
