@@ -290,4 +290,11 @@
     <updated>2026-11-19T00:00:00Z</updated>
     <summary>先在整台机器的所有智能体里找到那次会话，再在它所属的工具里重新打开——或者只取摘要，不要整段对话。</summary>
   </entry>
+  <entry>
+    <title>Add memory to DeepSeek Harness: every agent's sessions — deja-vu</title>
+    <id>https://vshulcz.github.io/deja-vu/guide/memory-for-deepseek.html</id>
+    <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/memory-for-deepseek.html"></link>
+    <updated>2026-12-06T00:00:00Z</updated>
+    <summary>Give DeepSeek Harness (dsh) recall over every coding agent's sessions on this machine — cordis.patch.yml, plugins, and zstd session indexing.</summary>
+  </entry>
 </feed>
