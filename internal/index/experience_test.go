@@ -2006,14 +2006,17 @@ func TestExperienceExtractionScalesOnMarathonSessions(t *testing.T) {
 	dir := t.TempDir()
 	t0 := time.Date(2026, 10, 7, 10, 0, 0, 0, time.UTC)
 
-	proseFiller := "because the user inspected output " + strings.Repeat("alpha_token beta_value ", 260)
+	plainPad := strings.Repeat("alpha beta gamma delta ", 260)
 	toolFiller := strings.Repeat("compiling pkg/worker step completed cleanly\n", 130) + "ok  \texample.com/pkg\t0.012s"
 
 	sessions := make([]model.Session, 4)
+	metas := make(map[string]SessionMeta, len(sessions))
 	for i := range sessions {
 		ts := t0.Add(time.Duration(i) * time.Hour)
 		msgs := make([]model.Message, 0, 1204)
+		var touched []string
 		if i%2 == 1 {
+			touched = []string{"worker.go"}
 			msgs = append(msgs, model.Message{
 				Role: roleEdit,
 				Text: "/Users/alex/marathon-proj/worker.go\npackage worker\nfunc run() {}\n",
@@ -2022,12 +2025,16 @@ func TestExperienceExtractionScalesOnMarathonSessions(t *testing.T) {
 		}
 		for j := range 600 {
 			mt := ts.Add(time.Duration(j) * time.Second)
+			proseText := fmt.Sprintf("Because turn-%04d inspected output %s", j, plainPad)
+			if j < 2 {
+				proseText = fmt.Sprintf("Because turn-%04d inspected output alpha_token beta_value %s", j, plainPad)
+			}
 			msgs = append(msgs,
-				model.Message{Role: "assistant", Text: proseFiller, Time: mt},
+				model.Message{Role: "assistant", Text: proseText, Time: mt},
 				model.Message{Role: roleToolOutput, Text: toolFiller, Time: mt},
 			)
 		}
-		if i == 3 {
+		if i == 2 {
 			end := ts.Add(15 * time.Minute)
 			msgs = append(msgs,
 				model.Message{
@@ -2042,7 +2049,7 @@ func TestExperienceExtractionScalesOnMarathonSessions(t *testing.T) {
 				},
 			)
 		}
-		sessions[i] = model.Session{
+		s := model.Session{
 			Harness:  "claude",
 			ID:       fmt.Sprintf("exp-marathon-%d", i),
 			Project:  "marathon-proj",
@@ -2051,32 +2058,59 @@ func TestExperienceExtractionScalesOnMarathonSessions(t *testing.T) {
 			Updated:  ts.Add(20 * time.Minute),
 			Messages: msgs,
 		}
+		sessions[i] = s
+		metas[s.Key()] = SessionMeta{
+			ID:             s.ID,
+			Harness:        s.Harness,
+			Project:        s.Project,
+			Path:           s.Path,
+			Started:        s.Started,
+			Updated:        s.Updated,
+			SessionDerived: SessionDerived{Touched: touched},
+		}
 	}
 
-	writeTestStore(t, dir, sessions...)
-	m, err := readManifest(dir)
-	if err != nil {
-		t.Fatalf("readManifest: %v", err)
+	m := Manifest{
+		Version:    version,
+		Format:     onDiskFormat,
+		Generation: "exp-marathon-gen",
+		Sessions:   metas,
+		Files:      map[string]FileState{},
+	}
+	if err := writeManifest(dir, m); err != nil {
+		t.Fatalf("writeManifest: %v", err)
 	}
 
-	start := time.Now()
+	experienceRegexEvals.Store(0)
+	experienceGlossRedacts.Store(0)
+	experienceRecordScans.Store(0)
+
 	buildExperienceSidecarLocked(dir, m, sessions, nil)
 	items, err := ProjectExperience(dir, []string{"marathon-proj"})
-	elapsed := time.Since(start)
 	if err != nil {
 		t.Fatalf("ProjectExperience(marathon-proj): %v", err)
 	}
-	var found bool
+	var foundSettled, foundAlpha, foundBeta bool
 	for _, it := range items {
-		if it.Subject == "pgxpool" && it.Kind == ExperienceSettled {
-			found = true
-			break
+		switch {
+		case it.Subject == "pgxpool" && it.Kind == ExperienceSettled:
+			foundSettled = true
+		case it.Subject == "alpha_token" && it.Kind == ExperienceConcept && it.Sessions == len(sessions):
+			foundAlpha = true
+		case it.Subject == "beta_value" && it.Kind == ExperienceConcept && it.Sessions == len(sessions):
+			foundBeta = true
 		}
 	}
-	if !found {
-		t.Fatalf("expected settled pgxpool item, got %+v", items)
+	if !foundSettled || !foundAlpha || !foundBeta {
+		t.Fatalf("expected settled pgxpool and recurring concepts alpha_token/beta_value (sessions=%d), got %+v", len(sessions), items)
 	}
-	if elapsed > 5*time.Second {
-		t.Fatalf("marathon extraction + query took %s, want <= 5s", elapsed)
+	if got := experienceRegexEvals.Load(); got > 16 {
+		t.Fatalf("experienceRegexEvals = %d, want <= 16", got)
+	}
+	if got := experienceGlossRedacts.Load(); got > 16 {
+		t.Fatalf("experienceGlossRedacts = %d, want <= 16", got)
+	}
+	if got := experienceRecordScans.Load(); got != 0 {
+		t.Fatalf("experienceRecordScans = %d, want 0", got)
 	}
 }

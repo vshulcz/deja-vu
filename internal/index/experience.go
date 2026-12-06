@@ -418,8 +418,10 @@ func sortExperienceItems(items []ExperienceItem) {
 }
 
 var (
-	experienceWriteMu     sync.Mutex
-	experienceRecordScans atomic.Int64
+	experienceWriteMu      sync.Mutex
+	experienceRecordScans  atomic.Int64
+	experienceRegexEvals   atomic.Int64
+	experienceGlossRedacts atomic.Int64
 )
 
 var experienceMemo struct {
@@ -950,8 +952,8 @@ func extractSessionExperience(meta SessionMeta, s model.Session) experienceSessi
 	touched := cleanProjectFiles(meta.Project, meta.Touched, 4)
 	ctx := newExpSessionCtx(s.Messages)
 	abandoned, adopted := extractSessionAbandonedAndAdopted(meta.Project, touched, s.Messages, ctx)
-	settled := extractSessionSettled(meta.GaveUp, touched, abandoned, s.Messages, ctx)
-	concepts := extractSessionConcepts(touched, s.Messages)
+	settled := extractSessionSettled(meta.GaveUp, touched, abandoned, ctx)
+	concepts := extractSessionConcepts(touched, ctx)
 	if len(abandoned) > 0 && len(concepts) > 0 {
 		abandonedSubs := make(map[string]bool, len(abandoned))
 		for _, ab := range abandoned {
@@ -1069,8 +1071,9 @@ func isValidSettledWhy(raw string) string {
 	return ""
 }
 
-func extractSettledReason(sent, nextSent string) string {
+func extractSettledReason(es, nextEs *expSentence) string {
 	tryWhy := func(re *regexp.Regexp, s string) string {
+		experienceRegexEvals.Add(1)
 		if m := re.FindStringSubmatch(s); len(m) >= 2 {
 			if clean := isValidSettledWhy(firstNonEmptyCapture(m)); clean != "" {
 				return clean
@@ -1078,34 +1081,32 @@ func extractSettledReason(sent, nextSent string) string {
 		}
 		return ""
 	}
-	scripts := expScriptMask(sent)
-	if clean := tryWhy(reExpSettleWhyPrefix, sent); clean != "" {
+	if clean := tryWhy(reExpSettleWhyPrefix, es.raw); clean != "" {
 		return clean
 	}
-	if scripts&expScriptHan != 0 {
-		if clean := tryWhy(reExpSettleWhyPrefix, foldIfHan(sent, scripts)); clean != "" {
+	if es.scripts&expScriptHan != 0 {
+		if clean := tryWhy(reExpSettleWhyPrefix, es.folded); clean != "" {
 			return clean
 		}
 	}
-	if nextSent == "" {
+	if nextEs == nil {
 		return ""
 	}
-	nextScripts := expScriptMask(nextSent)
-	if clean := tryWhy(reExpSettleWhyNextPrefix, nextSent); clean != "" {
+	if clean := tryWhy(reExpSettleWhyNextPrefix, nextEs.raw); clean != "" {
 		return clean
 	}
-	if nextScripts&expScriptHan != 0 {
-		if clean := tryWhy(reExpSettleWhyNextPrefix, foldIfHan(nextSent, nextScripts)); clean != "" {
+	if nextEs.scripts&expScriptHan != 0 {
+		if clean := tryWhy(reExpSettleWhyNextPrefix, nextEs.folded); clean != "" {
 			return clean
 		}
 	}
-	if nextScripts&expScriptKana != 0 {
-		if clean := tryWhy(reExpSettleWhyJAPost, nextSent); clean != "" {
+	if nextEs.scripts&expScriptKana != 0 {
+		if clean := tryWhy(reExpSettleWhyJAPost, nextEs.raw); clean != "" {
 			return clean
 		}
 	}
-	if nextScripts&expScriptHangul != 0 {
-		if clean := tryWhy(reExpSettleWhyKOPost, nextSent); clean != "" {
+	if nextEs.scripts&expScriptHangul != 0 {
+		if clean := tryWhy(reExpSettleWhyKOPost, nextEs.raw); clean != "" {
 			return clean
 		}
 	}
@@ -1137,58 +1138,44 @@ var (
 	}
 )
 
-func hasSettledTrigger(s string) bool {
-	if s == "" {
+func sentenceMatchesSettleSpec(es *expSentence, sp expSettleSpec) bool {
+	if es.scripts&sp.script == 0 {
 		return false
 	}
-	scripts := expScriptMask(s)
-	folded := foldIfHan(s, scripts)
-	var low string
-	if scripts&(expScriptASCII|expScriptCyrillic) != 0 {
-		low = strings.ToLower(folded)
+	gateText := es.raw
+	if sp.onFold {
+		gateText = es.folded
+	} else if sp.lowGate {
+		gateText = es.lowFold
 	}
+	return containsAnySubstr(gateText, sp.triggers)
+}
+
+func hasSettledTriggerInMsg(pm expProseMsg) bool {
 	for _, sp := range expSettleSpecs {
-		if scripts&sp.script == 0 {
+		if pm.scriptMask&sp.script == 0 {
 			continue
 		}
-		gateText := s
-		if sp.onFold {
-			gateText = folded
-		} else if sp.lowGate {
-			gateText = low
-		}
-		if containsAnySubstr(gateText, sp.triggers) {
-			return true
+		for i := range pm.sents {
+			if sentenceMatchesSettleSpec(&pm.sents[i], sp) {
+				return true
+			}
 		}
 	}
 	return false
 }
 
-func collectSettledCandidates(sent string) []string {
-	scripts := expScriptMask(sent)
-	folded := foldIfHan(sent, scripts)
-	var low string
-	if scripts&(expScriptASCII|expScriptCyrillic) != 0 {
-		low = strings.ToLower(folded)
-	}
+func collectSettledCandidatesFromSentence(es *expSentence) []string {
 	var candidates []string
 	for _, sp := range expSettleSpecs {
-		if scripts&sp.script == 0 {
+		if !sentenceMatchesSettleSpec(es, sp) {
 			continue
 		}
-		gateText := sent
+		target := es.raw
 		if sp.onFold {
-			gateText = folded
-		} else if sp.lowGate {
-			gateText = low
+			target = es.folded
 		}
-		if !containsAnySubstr(gateText, sp.triggers) {
-			continue
-		}
-		target := sent
-		if sp.onFold {
-			target = folded
-		}
+		experienceRegexEvals.Add(1)
 		for _, mat := range sp.re.FindAllStringSubmatch(target, -1) {
 			cand := firstNonEmptyCapture(mat)
 			if sp.trim != nil {
@@ -1224,35 +1211,8 @@ func upsertSettledExp(settled map[string]rawSettledExp, abandonedSubs map[string
 	settled[sub] = cur
 }
 
-func extractSettledFromMessageText(text string, settled map[string]rawSettledExp, abandonedSubs map[string]bool, ctx *expSessionCtx, touched []string) {
-	for _, line := range nonCodeLines(text) {
-		sents := splitExpSentences(line)
-		for si, sent := range sents {
-			trimmedSent := strings.TrimSpace(sent)
-			if strings.HasSuffix(trimmedSent, "?") || strings.HasSuffix(trimmedSent, "？") {
-				continue
-			}
-			candidates := collectSettledCandidates(sent)
-			if len(candidates) == 0 {
-				continue
-			}
-			nextSent := ""
-			if si+1 < len(sents) {
-				nextSent = sents[si+1]
-			}
-			why := extractSettledReason(sent, nextSent)
-			if why == "" {
-				continue
-			}
-			for _, cand := range candidates {
-				upsertSettledExp(settled, abandonedSubs, ctx, touched, cand, why)
-			}
-		}
-	}
-}
-
-func extractSessionSettled(gaveUp bool, touched []string, abandoned []rawAbandonedExp, ms []model.Message, ctx *expSessionCtx) []rawSettledExp {
-	if gaveUp || len(ms) == 0 {
+func extractSessionSettled(gaveUp bool, touched []string, abandoned []rawAbandonedExp, ctx *expSessionCtx) []rawSettledExp {
+	if gaveUp || len(ctx.ms) == 0 {
 		return nil
 	}
 	abandonedSubs := make(map[string]bool, len(abandoned))
@@ -1261,14 +1221,34 @@ func extractSessionSettled(gaveUp bool, touched []string, abandoned []rawAbandon
 	}
 	settled := map[string]rawSettledExp{}
 
-	for idx, m := range ms {
-		if (m.Role != "user" && m.Role != "assistant") || IsNonHumanArtifact(m.Text) || !hasSettledTrigger(m.Text) {
+	for _, pm := range ctx.proseMsgs() {
+		if !hasSettledTriggerInMsg(pm) {
 			continue
 		}
-		if len(touched) == 0 && !ctx.hasPassingVerifyNear(max(0, idx-3), 7) {
+		if len(touched) == 0 && !ctx.hasPassingVerifyNear(max(0, pm.idx-3), 7) {
 			continue
 		}
-		extractSettledFromMessageText(m.Text, settled, abandonedSubs, ctx, touched)
+		for si := range pm.sents {
+			es := &pm.sents[si]
+			if strings.HasSuffix(es.raw, "?") || strings.HasSuffix(es.raw, "？") {
+				continue
+			}
+			candidates := collectSettledCandidatesFromSentence(es)
+			if len(candidates) == 0 {
+				continue
+			}
+			var nextEs *expSentence
+			if es.nextInLine {
+				nextEs = &pm.sents[si+1]
+			}
+			why := extractSettledReason(es, nextEs)
+			if why == "" {
+				continue
+			}
+			for _, cand := range candidates {
+				upsertSettledExp(settled, abandonedSubs, ctx, touched, cand, why)
+			}
+		}
 	}
 	if len(settled) == 0 {
 		return nil
@@ -1343,34 +1323,25 @@ func extractSessionAbandonedAndAdopted(project string, touched []string, ms []mo
 
 	// Pass 1: Collect edit spans and check prose pivot / adoption frames.
 	for idx, m := range ms {
-		switch m.Role {
-		case roleEdit:
-			p, body, ok := strings.Cut(m.Text, "\n")
-			if !ok || strings.TrimSpace(body) == "" {
-				continue
-			}
-			edits = append(edits, editSpanEntry{
-				msgIdx: idx,
-				path:   cleanExpFilePath(project, p),
-				old:    body,
-				tokens: extractCodeIdentifiers(body),
-			})
-		case "user", "assistant":
-			if IsNonHumanArtifact(m.Text) {
-				continue
-			}
-			for _, line := range nonCodeLines(m.Text) {
-				for _, sent := range splitExpSentences(line) {
-					scripts := expScriptMask(sent)
-					folded := foldIfHan(sent, scripts)
-					lowFold := folded
-					if scripts&(expScriptASCII|expScriptCyrillic) != 0 {
-						lowFold = strings.ToLower(folded)
-					}
-					matchedForward := extractPivotsFromSentence(sent, folded, lowFold, scripts, ms, idx, touched, addProseAbandoned)
-					extractAdoptionsFromSentence(sent, folded, lowFold, scripts, matchedForward, ctx, idx, adopted)
-				}
-			}
+		if m.Role != roleEdit {
+			continue
+		}
+		p, body, ok := strings.Cut(m.Text, "\n")
+		if !ok || strings.TrimSpace(body) == "" {
+			continue
+		}
+		edits = append(edits, editSpanEntry{
+			msgIdx: idx,
+			path:   cleanExpFilePath(project, p),
+			old:    body,
+			tokens: extractCodeIdentifiers(body),
+		})
+	}
+	for _, pm := range ctx.proseMsgs() {
+		for i := range pm.sents {
+			es := &pm.sents[i]
+			matchedForward := extractPivotsFromSentence(es.raw, es.folded, es.lowFold, es.scripts, ms, pm.idx, touched, addProseAbandoned)
+			extractAdoptionsFromSentence(es.raw, es.folded, es.lowFold, es.scripts, matchedForward, ctx, pm.idx, adopted)
 		}
 	}
 
@@ -1492,39 +1463,108 @@ const (
 	expScriptHan
 	expScriptKana
 	expScriptHangul
+	expScriptUnspaced = expScriptHan | expScriptKana | expScriptHangul
 )
 
-func expScriptMask(s string) uint8 {
-	var mask uint8
-	for i := range len(s) {
-		b := s[i]
-		if b < 0x80 {
-			if (b >= 'A' && b <= 'Z') || (b >= 'a' && b <= 'z') {
-				mask |= expScriptASCII
+func firstNonASCII(s string) int {
+	i := 0
+	for ; i+64 <= len(s); i += 64 {
+		b := s[i : i+64]
+		or := b[0] | b[1] | b[2] | b[3] | b[4] | b[5] | b[6] | b[7] |
+			b[8] | b[9] | b[10] | b[11] | b[12] | b[13] | b[14] | b[15] |
+			b[16] | b[17] | b[18] | b[19] | b[20] | b[21] | b[22] | b[23] |
+			b[24] | b[25] | b[26] | b[27] | b[28] | b[29] | b[30] | b[31] |
+			b[32] | b[33] | b[34] | b[35] | b[36] | b[37] | b[38] | b[39] |
+			b[40] | b[41] | b[42] | b[43] | b[44] | b[45] | b[46] | b[47] |
+			b[48] | b[49] | b[50] | b[51] | b[52] | b[53] | b[54] | b[55] |
+			b[56] | b[57] | b[58] | b[59] | b[60] | b[61] | b[62] | b[63]
+		if or&0x80 != 0 {
+			for j := range 64 {
+				if b[j] >= 0x80 {
+					return i + j
+				}
 			}
-			continue
 		}
-		for _, r := range s[i:] {
-			if r < 0x80 {
-				if (r >= 'A' && r <= 'Z') || (r >= 'a' && r <= 'z') {
+	}
+	for ; i < len(s); i++ {
+		if s[i] >= 0x80 {
+			return i
+		}
+	}
+	return -1
+}
+
+// hasExpASCIILetter uses 8-byte SWAR so pure-ASCII scans avoid per-byte branches under -covermode=atomic.
+func hasExpASCIILetter(s string) bool {
+	const (
+		ones80 = 0x8080808080808080
+		mask7f = 0x7f7f7f7f7f7f7f7f
+		lowBit = 0x2020202020202020
+		addLo  = 0x1f1f1f1f1f1f1f1f
+		addHi  = 0x0505050505050505
+	)
+	i := 0
+	for ; i+8 <= len(s); i += 8 {
+		b := s[i : i+8]
+		x := uint64(b[0]) | uint64(b[1])<<8 | uint64(b[2])<<16 | uint64(b[3])<<24 |
+			uint64(b[4])<<32 | uint64(b[5])<<40 | uint64(b[6])<<48 | uint64(b[7])<<56
+		ascii := ^x & ones80
+		y := (x & mask7f) | lowBit
+		if (y+addLo)&^(y+addHi)&ascii != 0 {
+			return true
+		}
+	}
+	for ; i < len(s); i++ {
+		if (s[i]|0x20)-'a' < 26 {
+			return true
+		}
+	}
+	return false
+}
+
+func expScriptMaskAt(s string, nonASCIIIdx int) uint8 {
+	if nonASCIIIdx < 0 {
+		if hasExpASCIILetter(s) {
+			return expScriptASCII
+		}
+		return 0
+	}
+	var mask uint8
+	if nonASCIIIdx > 0 && hasExpASCIILetter(s[:nonASCIIIdx]) {
+		mask |= expScriptASCII
+	}
+	for i := nonASCIIIdx; i < len(s); {
+		if s[i] < 0x80 {
+			next := firstNonASCII(s[i:])
+			if next < 0 {
+				if mask&expScriptASCII == 0 && hasExpASCIILetter(s[i:]) {
 					mask |= expScriptASCII
 				}
-				continue
+				break
 			}
-			switch {
-			case unicode.Is(unicode.Cyrillic, r):
-				mask |= expScriptCyrillic
-			case unicode.Is(unicode.Han, r):
-				mask |= expScriptHan
-			case unicode.Is(unicode.Hiragana, r) || unicode.Is(unicode.Katakana, r) || r == 'ー' || r == 'ｰ':
-				mask |= expScriptKana
-			case unicode.Is(unicode.Hangul, r):
-				mask |= expScriptHangul
+			if next > 0 && mask&expScriptASCII == 0 && hasExpASCIILetter(s[i:i+next]) {
+				mask |= expScriptASCII
 			}
+			i += next
 		}
-		break
+		r, size := utf8.DecodeRuneInString(s[i:])
+		switch {
+		case unicode.Is(unicode.Cyrillic, r):
+			mask |= expScriptCyrillic
+		case unicode.Is(unicode.Han, r):
+			mask |= expScriptHan
+		case unicode.Is(unicode.Hiragana, r) || unicode.Is(unicode.Katakana, r) || r == 'ー' || r == 'ｰ':
+			mask |= expScriptKana
+		case unicode.Is(unicode.Hangul, r):
+			mask |= expScriptHangul
+		}
+		i += size
 	}
 	return mask
+}
+
+func expScriptMask(s string) uint8 {
+	return expScriptMaskAt(s, firstNonASCII(s))
 }
 
 func foldIfHan(s string, mask uint8) string {
@@ -1579,17 +1619,15 @@ func containsASCIIWord(s, word string) bool {
 	}
 }
 
-func isPureASCII(s string) bool {
-	for i := range len(s) {
-		if s[i] >= 0x80 {
-			return false
-		}
+func hasExpQuoteCharAt(s string, asciiOnly bool) bool {
+	if asciiOnly {
+		return strings.ContainsAny(s, "`\"'")
 	}
-	return true
+	return strings.ContainsAny(s, "`\"'«「『【")
 }
 
 func hasExpQuoteChar(s string) bool {
-	return strings.ContainsAny(s, "`\"'«「『【")
+	return hasExpQuoteCharAt(s, firstNonASCII(s) < 0)
 }
 
 type expPivotSpec struct {
@@ -1724,6 +1762,7 @@ func matchExpPivots(sent, folded, low string, scripts uint8, fn func(forward boo
 		if sp.onFold {
 			target = folded
 		}
+		experienceRegexEvals.Add(1)
 		m := sp.re.FindStringSubmatch(target)
 		if len(m) == 0 {
 			continue
@@ -1764,6 +1803,7 @@ func extractPivotsFromSentence(sent, folded, lowFold string, scripts uint8, ms [
 
 func extractPivotReason(sent string, ms []model.Message, msgIdx int, rawTok string) string {
 	folded := foldIfHan(sent, expScriptMask(sent))
+	experienceRegexEvals.Add(1)
 	if m := reExpWhyClause.FindStringSubmatch(folded); len(m) >= 2 {
 		for idx := 1; idx < len(m); idx++ {
 			reason := strings.TrimSpace(m[idx])
@@ -1823,21 +1863,25 @@ func extractAdoptionsFromSentence(sent, folded, lowFold string, scripts uint8, m
 		cands = append(cands, sub)
 	}
 	if wantENRU {
+		experienceRegexEvals.Add(1)
 		for _, m := range reExpAdopt.FindAllStringSubmatch(sent, 4) {
 			collect(m[1])
 		}
 	}
 	if wantZH {
+		experienceRegexEvals.Add(1)
 		for _, m := range reExpAdoptZH.FindAllStringSubmatch(folded, 4) {
 			collect(trimZHParticle(m[1]))
 		}
 	}
 	if wantJA {
+		experienceRegexEvals.Add(1)
 		for _, m := range reExpAdoptJA.FindAllStringSubmatch(sent, 4) {
 			collect(trimJapaneseParticle(m[1]))
 		}
 	}
 	if wantKO {
+		experienceRegexEvals.Add(1)
 		for _, m := range reExpAdoptKO.FindAllStringSubmatch(sent, 4) {
 			collect(trimKoreanParticle(m[1]))
 		}
@@ -2042,20 +2086,20 @@ func parsePackageManagerCmd(seg string) (verb string, pkgs []string) {
 	return verb, pkgs
 }
 
-func canImproveConceptWhy(cur rawConceptExp, gloss string, definitional bool) bool {
+func canImproveConceptWhy(cur rawConceptExp, gloss string, asciiOnly, definitional bool) bool {
 	if gloss == "" {
 		return false
 	}
 	if cur.Why == "" || (definitional && !cur.Definitional) {
 		return true
 	}
-	if len(cur.Why) >= experienceWhyMaxRunes && isPureASCII(gloss) {
+	if len(cur.Why) >= experienceWhyMaxRunes && asciiOnly {
 		return false
 	}
 	return true
 }
 
-func extractSessionConcepts(touched []string, ms []model.Message) []rawConceptExp {
+func extractSessionConcepts(touched []string, ctx *expSessionCtx) []rawConceptExp {
 	bySub := map[string]rawConceptExp{}
 	var lastRawGloss, lastCleanWhy string
 	cleanGloss := func(gloss string) string {
@@ -2066,7 +2110,7 @@ func extractSessionConcepts(touched []string, ms []model.Message) []rawConceptEx
 		lastCleanWhy = cleanExpGloss(gloss)
 		return lastCleanWhy
 	}
-	addConcept := func(rawTok, gloss string, definitional bool) {
+	addConcept := func(rawTok, gloss string, asciiOnly, definitional bool) {
 		disp := cleanExpToken(rawTok)
 		sub := normalizeExpSubject(disp)
 		if sub == "" || !isValidConceptToken(disp, definitional || hasQuoteDelimiters(rawTok)) {
@@ -2074,7 +2118,7 @@ func extractSessionConcepts(touched []string, ms []model.Message) []rawConceptEx
 		}
 		cur := bySub[sub]
 		var why string
-		if canImproveConceptWhy(cur, gloss, definitional) {
+		if canImproveConceptWhy(cur, gloss, asciiOnly, definitional) {
 			why = cleanGloss(gloss)
 		}
 		cur.Subject = sub
@@ -2091,28 +2135,29 @@ func extractSessionConcepts(touched []string, ms []model.Message) []rawConceptEx
 		bySub[sub] = cur
 	}
 
-	for _, m := range ms {
-		if (m.Role != "user" && m.Role != "assistant") || IsNonHumanArtifact(m.Text) {
-			continue
-		}
-		for _, line := range nonCodeLines(m.Text) {
-			for _, sent := range splitExpSentences(line) {
-				if isConceptFillerSentence(sent) {
-					continue
-				}
-				extractDefinitionalConceptsFromSentence(sent, addConcept)
+	seenNonDef := map[string]bool{}
+	for _, pm := range ctx.proseMsgs() {
+		for i := range pm.sents {
+			es := &pm.sents[i]
+			if isConceptFillerExpSentence(es) {
+				continue
+			}
+			extractDefinitionalConceptsFromSentence(es, addConcept)
+			if seenNonDef[es.raw] {
+				continue
+			}
+			seenNonDef[es.raw] = true
 
-				minRunes := 25
-				if hasUnspacedScript(sent) {
-					minRunes = 10
-				}
-				if utf8.RuneCountInString(sent) < minRunes {
-					continue
-				}
-				// Capture recurring compound technical/domain identifiers for cross-session promotion.
-				for _, tok := range extractConceptCandidates(sent) {
-					addConcept(tok, sent, false)
-				}
+			minRunes := 25
+			if es.unspaced {
+				minRunes = 10
+			}
+			if es.runes < minRunes {
+				continue
+			}
+			// Capture recurring compound technical/domain identifiers for cross-session promotion.
+			for _, tok := range extractConceptCandidatesFromSentence(es) {
+				addConcept(tok, es.raw, es.asciiOnly, false)
 			}
 		}
 	}
@@ -2125,46 +2170,46 @@ func extractSessionConcepts(touched []string, ms []model.Message) []rawConceptEx
 	return out
 }
 
-func extractDefinitionalConceptsFromSentence(sent string, addConcept func(rawTok, gloss string, definitional bool)) {
-	scripts := expScriptMask(sent)
-	foldedSent := foldIfHan(sent, scripts)
-	lowSent := foldedSent
-	if scripts&(expScriptASCII|expScriptCyrillic) != 0 {
-		lowSent = strings.ToLower(foldedSent)
-	}
-	if scripts&expScriptASCII != 0 && containsAnySubstr(lowSent, []string{" is", "\tis", "\nis", "means", "refers", "represents", "tracks", "guards", "stores", "enforces"}) {
-		if match := reExpDefEN.FindStringSubmatch(sent); len(match) >= 3 && match[1] != "" {
-			addConcept(match[1], sent, true)
+func extractDefinitionalConceptsFromSentence(es *expSentence, addConcept func(rawTok, gloss string, asciiOnly, definitional bool)) {
+	if es.scripts&expScriptASCII != 0 && containsAnySubstr(es.lowFold, []string{" is", "\tis", "\nis", "means", "refers", "represents", "tracks", "guards", "stores", "enforces"}) {
+		experienceRegexEvals.Add(1)
+		if match := reExpDefEN.FindStringSubmatch(es.raw); len(match) >= 3 && match[1] != "" {
+			addConcept(match[1], es.raw, es.asciiOnly, true)
 		}
 	}
-	if scripts&expScriptCyrillic != 0 && containsAnySubstr(sent, []string{"это", "означает", "отвечает", "хранит", "гарантирует"}) {
-		if match := reExpDefRU.FindStringSubmatch(sent); len(match) >= 3 && match[1] != "" {
-			addConcept(match[1], sent, true)
+	if es.scripts&expScriptCyrillic != 0 && containsAnySubstr(es.raw, []string{"это", "означает", "отвечает", "хранит", "гарантирует"}) {
+		experienceRegexEvals.Add(1)
+		if match := reExpDefRU.FindStringSubmatch(es.raw); len(match) >= 3 && match[1] != "" {
+			addConcept(match[1], es.raw, es.asciiOnly, true)
 		}
 	}
-	if scripts&expScriptKana != 0 && strings.Contains(sent, "は") {
-		if match := reExpDefJA.FindStringSubmatch(sent); len(match) >= 3 {
+	if es.scripts&expScriptKana != 0 && strings.Contains(es.raw, "は") {
+		experienceRegexEvals.Add(1)
+		if match := reExpDefJA.FindStringSubmatch(es.raw); len(match) >= 3 {
 			if tok := trimJapaneseParticle(firstNonEmptyStr(optSubmatch(match, 1), optSubmatch(match, 3))); tok != "" {
-				addConcept(tok, sent, true)
+				addConcept(tok, es.raw, es.asciiOnly, true)
 			}
 		}
 	}
-	if scripts&expScriptHangul != 0 && containsAnySubstr(sent, []string{"란", "은", "는"}) {
-		if match := reExpDefKO.FindStringSubmatch(sent); len(match) >= 3 {
+	if es.scripts&expScriptHangul != 0 && containsAnySubstr(es.raw, []string{"란", "은", "는"}) {
+		experienceRegexEvals.Add(1)
+		if match := reExpDefKO.FindStringSubmatch(es.raw); len(match) >= 3 {
 			if tok := trimKoreanParticle(firstNonEmptyStr(optSubmatch(match, 1), optSubmatch(match, 3))); tok != "" {
-				addConcept(tok, sent, true)
+				addConcept(tok, es.raw, es.asciiOnly, true)
 			}
 		}
 	}
-	if scripts&expScriptHan != 0 {
-		if containsAnySubstr(foldedSent, []string{"指的是", "是指", "定义为", "定义是", "就是", "是一种", "是一个", "负责", "用来", "用于"}) {
-			if match := reExpDefZH.FindStringSubmatch(foldedSent); len(match) >= 3 {
-				addConcept(trimZHParticle(match[1]), sent, true)
+	if es.scripts&expScriptHan != 0 {
+		if containsAnySubstr(es.folded, []string{"指的是", "是指", "定义为", "定义是", "就是", "是一种", "是一个", "负责", "用来", "用于"}) {
+			experienceRegexEvals.Add(1)
+			if match := reExpDefZH.FindStringSubmatch(es.folded); len(match) >= 3 {
+				addConcept(trimZHParticle(match[1]), es.raw, es.asciiOnly, true)
 			}
 		}
-		if strings.Contains(foldedSent, "是") {
-			if match := reExpDefZHStrict.FindStringSubmatch(foldedSent); len(match) >= 3 {
-				addConcept(trimZHParticle(match[1]), sent, true)
+		if strings.Contains(es.folded, "是") {
+			experienceRegexEvals.Add(1)
+			if match := reExpDefZHStrict.FindStringSubmatch(es.folded); len(match) >= 3 {
+				addConcept(trimZHParticle(match[1]), es.raw, es.asciiOnly, true)
 			}
 		}
 	}
@@ -2225,15 +2270,95 @@ func findNearestPivotProse(ms []model.Message, editIdx, back, fwd int, allowReas
 	return -1, ""
 }
 
+type expSentence struct {
+	raw        string
+	folded     string
+	lowFold    string
+	nonASCII   int
+	scripts    uint8
+	unspaced   bool
+	runes      int
+	lowRunes   int
+	asciiOnly  bool
+	nextInLine bool
+}
+
+type expProseMsg struct {
+	idx        int
+	scriptMask uint8
+	sents      []expSentence
+}
+
+func makeExpSentence(raw string, nextInLine bool) expSentence {
+	nonASCII := firstNonASCII(raw)
+	asciiOnly := nonASCII < 0
+	scripts := expScriptMaskAt(raw, nonASCII)
+	folded := foldIfHan(raw, scripts)
+	lowFold := folded
+	if scripts&(expScriptASCII|expScriptCyrillic) != 0 {
+		lowFold = strings.ToLower(folded)
+	}
+	var runes, lowRunes int
+	var unspaced bool
+	if asciiOnly {
+		runes = len(raw)
+		lowRunes = len(lowFold)
+	} else {
+		runes = utf8.RuneCountInString(raw)
+		lowRunes = utf8.RuneCountInString(lowFold)
+		unspaced = hasUnspacedScriptAt(raw, nonASCII)
+	}
+	return expSentence{
+		raw:        raw,
+		folded:     folded,
+		lowFold:    lowFold,
+		nonASCII:   nonASCII,
+		scripts:    scripts,
+		unspaced:   unspaced,
+		runes:      runes,
+		lowRunes:   lowRunes,
+		asciiOnly:  asciiOnly,
+		nextInLine: nextInLine,
+	}
+}
+
 type expSessionCtx struct {
 	ms           []model.Message
 	tech         map[string]bool
 	techBuilt    bool
 	verifyStates []uint8
+	prose        []expProseMsg
+	proseBuilt   bool
 }
 
 func newExpSessionCtx(ms []model.Message) *expSessionCtx {
 	return &expSessionCtx{ms: ms}
+}
+
+func (c *expSessionCtx) proseMsgs() []expProseMsg {
+	if c.proseBuilt {
+		return c.prose
+	}
+	c.proseBuilt = true
+	for idx, m := range c.ms {
+		if (m.Role != "user" && m.Role != "assistant") || IsNonHumanArtifact(m.Text) {
+			continue
+		}
+		var pm expProseMsg
+		pm.idx = idx
+		for _, line := range nonCodeLines(m.Text) {
+			lineSents := splitExpSentences(line)
+			for si, raw := range lineSents {
+				es := makeExpSentence(raw, si+1 < len(lineSents))
+				pm.scriptMask |= es.scripts
+				pm.sents = append(pm.sents, es)
+			}
+		}
+		if len(pm.sents) > 0 {
+			c.prose = append(c.prose, pm)
+		}
+	}
+	return c.prose
 }
 
 func (c *expSessionCtx) hasSessionTech(sub string) bool {
@@ -2292,10 +2417,11 @@ func isPassingVerifyOutput(txt string) bool {
 		(scripts&expScriptHan != 0 && containsAnySubstr(folded, []string{"通过", "成功"})) ||
 		(scripts&expScriptKana != 0 && containsAnySubstr(txt, []string{"パス", "通った"})) ||
 		(scripts&expScriptHangul != 0 && containsAnySubstr(txt, []string{"통과", "성공"}))
-	if !matchedTrigger {
+	if !matchedTrigger || commandFailed(txt) {
 		return false
 	}
-	return !commandFailed(txt) && reExpSuccess.MatchString(folded)
+	experienceRegexEvals.Add(1)
+	return reExpSuccess.MatchString(folded)
 }
 
 func scoreEditReversalCandidate(tok, failFoldLow, pivotFoldLow string) int {
@@ -2729,6 +2855,93 @@ func extractCodeIdentifiers(code string) []string {
 var reExpQuotedSpan = regexp.MustCompile("`([^`\\n]{2,64})`|\"([^\\n\"]{2,48})\"|'([^\\n']{2,48})'|«([^»\\n]{2,48})»|「([^」\\n]{2,48})」|『([^』\\n]{2,48})』|【([^】\\n]{2,48})】")
 
 func extractConceptCandidates(sent string) []string {
+	es := makeExpSentence(sent, false)
+	return extractConceptCandidatesFromSentence(&es)
+}
+
+const (
+	expASCIIConceptTriggers = "_ABCDEFGHIJKLMNOPQRSTUVWXYZ`\"'"
+	expASCIIWhitespace      = " \t\n\v\f\r"
+)
+
+func appendQuotedConceptCandidates(s string, add func(string)) {
+	experienceRegexEvals.Add(1)
+	for _, m := range reExpQuotedSpan.FindAllStringSubmatch(s, -1) {
+		var inner string
+		for k := 1; k < len(m); k++ {
+			if m[k] != "" {
+				inner = strings.TrimSpace(m[k])
+				break
+			}
+		}
+		if inner == "" || strings.ContainsAny(inner, " \t") {
+			continue
+		}
+		tok := cleanExpToken(inner)
+		if isCompoundConceptToken(tok, true) {
+			add(tok)
+		}
+	}
+}
+
+func extractASCIIConceptCandidates(s string, firstHit int) []string {
+	var out []string
+	seen := map[string]bool{}
+	add := func(tok string) {
+		sub := normalizeExpSubject(tok)
+		if sub != "" && !seen[sub] {
+			seen[sub] = true
+			out = append(out, tok)
+		}
+	}
+
+	// 1. Explicitly delimited tokens (`foo`, "BarBaz") anywhere in sentence.
+	if strings.ContainsAny(s[firstHit:], "`\"'") {
+		appendQuotedConceptCandidates(s, add)
+	}
+
+	// 2. Jump directly between ASCII trigger characters without per-word iterator overhead.
+	seenRaw := map[string]bool{}
+	for pos, hit := 0, firstHit; pos < len(s); {
+		wordStart := pos
+		if ws := strings.LastIndexAny(s[pos:hit], expASCIIWhitespace); ws >= 0 {
+			wordStart = pos + ws + 1
+		}
+		wordEnd := len(s)
+		if ws := strings.IndexAny(s[hit+1:], expASCIIWhitespace); ws >= 0 {
+			wordEnd = hit + 1 + ws
+		}
+		raw := s[wordStart:wordEnd]
+		if !seenRaw[raw] {
+			seenRaw[raw] = true
+			quoted := strings.ContainsAny(raw, "`\"'")
+			tok := cleanExpToken(raw)
+			if tok != "" && isCompoundConceptToken(tok, quoted) {
+				add(tok)
+			}
+		}
+		pos = wordEnd + 1
+		if pos >= len(s) {
+			break
+		}
+		rel := strings.IndexAny(s[pos:], expASCIIConceptTriggers)
+		if rel < 0 {
+			break
+		}
+		hit = pos + rel
+	}
+	return out
+}
+
+func extractConceptCandidatesFromSentence(es *expSentence) []string {
+	if es.asciiOnly {
+		firstHit := strings.IndexAny(es.raw, expASCIIConceptTriggers)
+		if firstHit < 0 {
+			return nil
+		}
+		return extractASCIIConceptCandidates(es.raw, firstHit)
+	}
+
 	var out []string
 	seen := map[string]bool{}
 	add := func(tok string) {
@@ -2740,28 +2953,13 @@ func extractConceptCandidates(sent string) []string {
 	}
 
 	// 1. Explicitly delimited tokens (`foo`, 「分片鎖」, etc.) anywhere in sentence, even unspaced.
-	if hasExpQuoteChar(sent) {
-		for _, m := range reExpQuotedSpan.FindAllStringSubmatch(sent, -1) {
-			var inner string
-			for k := 1; k < len(m); k++ {
-				if m[k] != "" {
-					inner = strings.TrimSpace(m[k])
-					break
-				}
-			}
-			if inner == "" || strings.ContainsAny(inner, " \t") {
-				continue
-			}
-			tok := cleanExpToken(inner)
-			if isCompoundConceptToken(tok, true) {
-				add(tok)
-			}
-		}
+	if hasExpQuoteCharAt(es.raw, false) {
+		appendQuotedConceptCandidates(es.raw, add)
 	}
 
 	// 2. Spaced fields and ASCII/mixed compound identifiers (snake_case, CamelCase).
 	seenRaw := map[string]bool{}
-	for raw := range strings.FieldsSeq(sent) {
+	for raw := range strings.FieldsSeq(es.raw) {
 		if seenRaw[raw] {
 			continue
 		}
@@ -2795,13 +2993,13 @@ func extractConceptCandidates(sent string) []string {
 	}
 
 	// 3. Unspaced CJK domain compounds: technical n-grams + contiguous Han/Katakana content runs.
-	if hasUnspacedScript(sent) {
-		for _, comp := range query.CJKTechnicalCompounds(sent) {
+	if es.unspaced {
+		for _, comp := range query.CJKTechnicalCompounds(es.raw) {
 			if isCompoundConceptToken(comp, false) {
 				add(comp)
 			}
 		}
-		for _, run := range extractUnspacedCJKContentRuns(sent) {
+		for _, run := range extractUnspacedCJKContentRuns(es.raw) {
 			if isCompoundConceptToken(run, false) {
 				add(run)
 			}
@@ -2962,7 +3160,10 @@ func normalizeExpSubject(raw string) string {
 	if tok == "" {
 		return ""
 	}
-	return strings.ToLower(cjkfold.String(tok))
+	if firstNonASCII(tok) >= 0 {
+		tok = cjkfold.String(tok)
+	}
+	return strings.ToLower(tok)
 }
 
 func cleanExpToken(raw string) string {
@@ -3014,13 +3215,29 @@ func hasCamelTransition(s string) bool {
 	return false
 }
 
-func hasUnspacedScript(s string) bool {
-	for _, r := range s {
+func hasUnspacedScriptAt(s string, nonASCIIIdx int) bool {
+	if nonASCIIIdx < 0 {
+		return false
+	}
+	for i := nonASCIIIdx; i < len(s); {
+		if s[i] < 0x80 {
+			next := firstNonASCII(s[i:])
+			if next < 0 {
+				return false
+			}
+			i += next
+		}
+		r, size := utf8.DecodeRuneInString(s[i:])
 		if cjkfold.Unspaced(r) {
 			return true
 		}
+		i += size
 	}
 	return false
+}
+
+func hasUnspacedScript(s string) bool {
+	return hasUnspacedScriptAt(s, firstNonASCII(s))
 }
 
 func isAllHiragana(s string) bool {
@@ -3054,6 +3271,7 @@ func isDigitsOrHex(s string) bool {
 func cleanExpGloss(raw string) string {
 	s := strings.TrimSpace(raw)
 	s = strings.Trim(s, "-•*> ")
+	experienceGlossRedacts.Add(1)
 	s, _ = redact.Text(s)
 	s = redact.SafeForDisplay(s)
 	s = strings.ReplaceAll(s, "**", "")
@@ -3067,27 +3285,65 @@ func cleanExpGloss(raw string) string {
 }
 
 func isConceptFillerSentence(sent string) bool {
-	folded := strings.ToLower(strings.TrimSpace(foldIfHan(sent, expScriptMask(sent))))
-	if folded == "" {
+	es := makeExpSentence(strings.TrimSpace(sent), false)
+	return isConceptFillerExpSentence(&es)
+}
+
+func isConceptFillerExpSentence(es *expSentence) bool {
+	if es.lowFold == "" {
 		return true
 	}
 	minRunes := 14
-	if hasUnspacedScript(folded) {
+	if es.unspaced {
 		minRunes = 8
 	}
-	if utf8.RuneCountInString(folded) < minRunes {
+	if es.lowRunes < minRunes {
 		return true
 	}
-	for _, prefix := range []string{
-		"sounds good", "looks good", "got it", "makes sense", "no problem", "thank you",
-		"let's ", "let me ", "i will ", "i'll ", "done!", "done.", "everything passes", "all tests pass",
-		"давай ", "хорошо", "готово", "понял", "отлично", "супер", "сделаю", "сейчас проверю",
-		"好的", "没问题", "明白了", "收到", "我看一下", "全部通过", "测试通过",
-		"わかりました", "了解", "なるほど", "やってみます", "テスト通",
-		"알겠습니다", "좋아요", "해볼게요", "확인해", "완료",
-	} {
-		if strings.HasPrefix(folded, prefix) {
-			return true
+	if es.scripts&expScriptASCII != 0 {
+		for _, prefix := range []string{
+			"sounds good", "looks good", "got it", "makes sense", "no problem", "thank you",
+			"let's ", "let me ", "i will ", "i'll ", "done!", "done.", "everything passes", "all tests pass",
+		} {
+			if strings.HasPrefix(es.lowFold, prefix) {
+				return true
+			}
+		}
+	}
+	if es.scripts&expScriptCyrillic != 0 {
+		for _, prefix := range []string{
+			"давай ", "хорошо", "готово", "понял", "отлично", "супер", "сделаю", "сейчас проверю",
+		} {
+			if strings.HasPrefix(es.lowFold, prefix) {
+				return true
+			}
+		}
+	}
+	if es.scripts&expScriptHan != 0 {
+		for _, prefix := range []string{
+			"好的", "没问题", "明白了", "收到", "我看一下", "全部通过", "测试通过", "了解",
+		} {
+			if strings.HasPrefix(es.lowFold, prefix) {
+				return true
+			}
+		}
+	}
+	if es.scripts&expScriptKana != 0 {
+		for _, prefix := range []string{
+			"わかりました", "なるほど", "やってみます", "テスト通",
+		} {
+			if strings.HasPrefix(es.lowFold, prefix) {
+				return true
+			}
+		}
+	}
+	if es.scripts&expScriptHangul != 0 {
+		for _, prefix := range []string{
+			"알겠습니다", "좋아요", "해볼게요", "확인해", "완료",
+		} {
+			if strings.HasPrefix(es.lowFold, prefix) {
+				return true
+			}
 		}
 	}
 	return false
@@ -3111,26 +3367,46 @@ func nonCodeLines(text string) []string {
 }
 
 func splitExpSentences(line string) []string {
+	nonASCII := firstNonASCII(line)
+	delimChars := ".!;`。！？；"
+	if nonASCII < 0 {
+		if !strings.ContainsAny(line, ".!;") {
+			if tail := strings.TrimSpace(line); tail != "" {
+				return []string{tail}
+			}
+			return nil
+		}
+		delimChars = ".!;`"
+	}
+
 	var out []string
 	inTick := false
 	start := 0
 	for i := 0; i < len(line); {
-		r, sz := utf8.DecodeRuneInString(line[i:])
-		if r == '`' {
-			inTick = !inTick
-			i += sz
-			continue
-		}
 		if inTick {
-			i += sz
+			idx := strings.IndexByte(line[i:], '`')
+			if idx < 0 {
+				break
+			}
+			inTick = false
+			i += idx + 1
 			continue
 		}
-		nextIdx := i + sz
-		switch r {
-		case '.', '!', ';':
+		idx := strings.IndexAny(line[i:], delimChars)
+		if idx < 0 {
+			break
+		}
+		pos := i + idx
+		b := line[pos]
+		if b == '`' {
+			inTick = true
+			i = pos + 1
+			continue
+		}
+		if b < 0x80 {
+			nextIdx := pos + 1
 			if nextIdx == len(line) || line[nextIdx] == ' ' {
-				seg := strings.TrimSpace(line[start:nextIdx])
-				if seg != "" {
+				if seg := strings.TrimSpace(line[start:nextIdx]); seg != "" {
 					out = append(out, seg)
 				}
 				if nextIdx < len(line) && line[nextIdx] == ' ' {
@@ -3138,16 +3414,18 @@ func splitExpSentences(line string) []string {
 				}
 				start = nextIdx
 			}
-		case '。', '！', '？', '；':
-			seg := strings.TrimSpace(line[start:nextIdx])
-			if seg != "" {
-				out = append(out, seg)
-			}
-			for nextIdx < len(line) && line[nextIdx] == ' ' {
-				nextIdx++
-			}
-			start = nextIdx
+			i = nextIdx
+			continue
 		}
+		_, sz := utf8.DecodeRuneInString(line[pos:])
+		nextIdx := pos + sz
+		if seg := strings.TrimSpace(line[start:nextIdx]); seg != "" {
+			out = append(out, seg)
+		}
+		for nextIdx < len(line) && line[nextIdx] == ' ' {
+			nextIdx++
+		}
+		start = nextIdx
 		i = nextIdx
 	}
 	if tail := strings.TrimSpace(line[start:]); tail != "" {
