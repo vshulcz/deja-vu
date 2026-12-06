@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -44,9 +45,12 @@ func runWIP(dir string, args []string, stdout io.Writer) error {
 			asJSON = true
 		default:
 			if strings.HasPrefix(a, "-") {
-				return unknownFlag("wip", a, wipFlags)
+				if near := nearestKnownFlag(a, wipFlags); near != "" {
+					return fmt.Errorf("wip: unknown flag — did you mean %s?", near)
+				}
+				return errors.New("wip: unknown flag — `deja wip --help` lists its flags")
 			}
-			return fmt.Errorf("wip takes no positional arguments — got %q", a)
+			return errors.New("wip takes no positional arguments")
 		}
 	}
 	// Built first, like every other reader: on a fresh machine the lookup

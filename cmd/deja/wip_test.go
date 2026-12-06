@@ -11,8 +11,10 @@ func TestWIPRejectsInvalidArguments(t *testing.T) {
 		args []string
 		want string
 	}{
-		{"flag typo", []string{"--jsno"}, `wip: unknown flag "--jsno" — did you mean --json?`},
-		{"positional argument", []string{"--json", "session"}, `wip takes no positional arguments — got "session"`},
+		{"flag typo", []string{"--jsno"}, "wip: unknown flag — did you mean --json?"},
+		{"flag typo with value", []string{"--jsno=synthetic-option-value"}, "wip: unknown flag — did you mean --json?"},
+		{"unrelated flag with value", []string{"--unrecognized=synthetic-option-value"}, "wip: unknown flag — `deja wip --help` lists its flags"},
+		{"positional argument", []string{"--json", "synthetic-positional-value"}, "wip takes no positional arguments"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
