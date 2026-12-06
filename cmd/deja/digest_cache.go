@@ -338,7 +338,12 @@ func runHookRefresh(dir string) {
 	if cwd == "" {
 		cwd, _ = os.Getwd()
 	}
-	defer func() { _ = os.Remove(hookCachePath(dir, cwd) + ".refreshing") }()
+	busy := false
+	defer func() {
+		if !busy {
+			_ = os.Remove(hookCachePath(dir, cwd) + ".refreshing")
+		}
+	}()
 	// The digest is recomputed from the index, so refreshing it off a stale
 	// index only re-serves the same snapshot: a project whose newest session
 	// reversed an earlier decision kept handing the agent the earlier one for
@@ -352,7 +357,8 @@ func runHookRefresh(dir string) {
 	// queue behind a holder that never let go: dozens of idle refreshers alive
 	// for hours. Busy means another deja is bringing the index up to date; the
 	// sentinel stays, so the next prompt asks again once it ages out.
-	if busy, err := index.EnsureNoWait(dir, nil); err != nil || busy {
+	if b, err := index.EnsureNoWait(dir, nil); err != nil || b {
+		busy = b
 		return
 	}
 	captureSessionEndCandidates(dir, cwd)
