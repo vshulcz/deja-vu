@@ -777,6 +777,30 @@ func warmupLooksDead(dir string, now time.Time, stamp int64) bool {
 	return !within(now.Sub(time.Unix(0, stamp)), warmupDeadAfter)
 }
 
+const (
+	warmupCooldown = 90 * time.Second
+	warmupDoneFile = "warmup.done"
+)
+
+func recordWarmupCompleted(dir string) {
+	if err := atomicfile.MkdirSharedAll(dir); err != nil {
+		return
+	}
+	_ = atomicfile.NewStore(dir).Write(warmupDoneFile, []byte(strconv.FormatInt(time.Now().UnixNano(), 10)+"\n"))
+}
+
+func warmupCompletedRecently(dir string, now time.Time) bool {
+	b, err := os.ReadFile(filepath.Join(dir, warmupDoneFile))
+	if err != nil {
+		return false
+	}
+	stamp, err := strconv.ParseInt(strings.TrimSpace(string(b)), 10, 64)
+	if err != nil {
+		return false
+	}
+	return within(now.Sub(time.Unix(0, stamp)), warmupCooldown)
+}
+
 func requestWarmup(dir string) {
 	if os.Getenv("DEJA_WARMUP_SENTINEL") != "" || installBuildsIndex || index.Manual() {
 		return
@@ -786,6 +810,9 @@ func requestWarmup(dir string) {
 	}
 	sentinel := filepath.Join(dir, "warmup.sentinel")
 	now := time.Now()
+	if _, statErr := os.Stat(sentinel); os.IsNotExist(statErr) && planIndexReady(dir) && warmupCompletedRecently(dir, now) {
+		return
+	}
 	f, err := atomicfile.OpenSharedFile(sentinel, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		if !os.IsExist(err) {

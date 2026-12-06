@@ -35,6 +35,9 @@ type ExtractOptions struct {
 	MaxTextBytes int
 	MaxItems     int
 	Workspace    string
+	// SkipHeadMessages skips leading messages parsed from a byte-0 header before
+	// extracting the tail window, objective, or session goal.
+	SkipHeadMessages int
 }
 
 func (o ExtractOptions) normalized() ExtractOptions {
@@ -57,15 +60,26 @@ func (o ExtractOptions) normalized() ExtractOptions {
 // a property of the transcript.
 func ExtractCompactionContext(s model.Session, opts ExtractOptions) model.CompactionContext {
 	opts = opts.normalized()
-	window, clipped := contextWindow(s.Messages, opts)
-	c := model.CompactionContext{Truncated: clipped}
-	c.Objective = contextObjective(s, window)
-	if goal := sessionGoal(s); goal.Text != "" && !sameRequest(goal.Text, c.Objective.Text) {
+	tail := s
+	headClipped := false
+	if opts.SkipHeadMessages > 0 {
+		headClipped = len(s.Messages) > 0
+		if opts.SkipHeadMessages < len(s.Messages) {
+			tail.Messages = s.Messages[opts.SkipHeadMessages:]
+		} else {
+			tail.Messages = nil
+		}
+	}
+	tail.Messages = withoutTrailingHostSummary(tail.Messages)
+	window, clipped := contextWindow(tail.Messages, opts)
+	c := model.CompactionContext{Truncated: clipped || headClipped}
+	c.Objective = contextObjective(tail, window)
+	if goal := sessionGoal(tail); goal.Text != "" && !sameRequest(goal.Text, c.Objective.Text) {
 		c.Goal = goal
 	}
 	c.Rules = ExtractStandingRules(s, nil)
-	c.Modified = extractModifiedFiles(s, opts.MaxItems, opts.Workspace)
-	verdicts := runOutputVerdicts(s.Messages)
+	c.Modified = extractModifiedFiles(tail, opts.MaxItems, opts.Workspace)
+	verdicts := runOutputVerdicts(tail.Messages)
 
 	for _, m := range slices.Backward(window) {
 
@@ -140,6 +154,9 @@ func contextWindow(messages []model.Message, opts ExtractOptions) ([]model.Messa
 	keptBytes, scannedBytes := 0, 0
 	truncated := false
 	for _, m := range slices.Backward(messages) {
+		if isHostSummary(m) {
+			break
+		}
 
 		scannedBytes += len(m.Text)
 		if scannedBytes > maxContextScanBytes {
@@ -182,11 +199,23 @@ func reverseMessages(in []model.Message) []model.Message {
 	return out
 }
 
+func summaryObjective(s model.Session, m model.Message, fallbackRule model.ContextFact) model.ContextFact {
+	if fallbackRule.Text != "" {
+		return fallbackRule
+	}
+	if text := contextProse(compactionIntent(m.Text), contextObjectiveBytes); text != "" {
+		return model.ContextFact{Text: text, Provenance: contextRef(s, m)}
+	}
+	return model.ContextFact{}
+}
+
 func contextObjective(s model.Session, window []model.Message) model.ContextFact {
 	var fallbackRule model.ContextFact
 	for _, m := range slices.Backward(window) {
-
-		if m.Role != "user" || IsAgentArtifact(m.Text) || IsCompactionSummary(strings.TrimSpace(m.Text)) {
+		if isHostSummary(m) {
+			return summaryObjective(s, m, fallbackRule)
+		}
+		if m.Role != "user" || IsAgentArtifact(m.Text) {
 			continue
 		}
 		raw := unwrapHandoffPrompt(m.Text, false)
@@ -207,7 +236,10 @@ func contextObjective(s model.Session, window []model.Message) model.ContextFact
 	// the task being resumed.
 	scanned := 0
 	for _, m := range slices.Backward(s.Messages) {
-		if m.Role != "user" || IsAgentArtifact(m.Text) || IsCompactionSummary(strings.TrimSpace(m.Text)) {
+		if isHostSummary(m) {
+			return summaryObjective(s, m, fallbackRule)
+		}
+		if m.Role != "user" || IsAgentArtifact(m.Text) {
 			continue
 		}
 		scanned += len(m.Text)

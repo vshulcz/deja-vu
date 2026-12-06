@@ -21,6 +21,41 @@ func isHostSummary(m model.Message) bool {
 		(m.Role == "user" && IsCompactionSummary(strings.TrimSpace(m.Text)))
 }
 
+func isCompactionSegmentTurn(m model.Message) bool {
+	switch m.Role {
+	case "user", "assistant":
+		return !IsAgentArtifact(m.Text)
+	case sources.RoleCommand, sources.RoleEdit, sources.RoleWrote:
+		return true
+	default:
+		return false
+	}
+}
+
+// withoutTrailingHostSummary drops host compaction summaries appended at the
+// end of messages when they close a non-empty segment of turns or actions.
+// Harnesses that append their compaction entry before the capture hook runs
+// (Pi, OpenClaw, Senpi, GJC, Prime) end the transcript with RoleSummary; that
+// entry closes the segment being captured rather than opening a new one.
+func withoutTrailingHostSummary(messages []model.Message) []model.Message {
+	end := len(messages)
+	for end > 0 && isHostSummary(messages[end-1]) {
+		end--
+	}
+	if end == 0 || end == len(messages) {
+		return messages
+	}
+	for i := end - 1; i >= 0; i-- {
+		if isHostSummary(messages[i]) {
+			return messages
+		}
+		if isCompactionSegmentTurn(messages[i]) {
+			return messages[:end]
+		}
+	}
+	return messages
+}
+
 // The "keep until closed" list: what a host's compaction summary tends to drop,
 // taken from the transcript without a model and carried from one compaction to
 // the next until the transcript closes it. Measured on 189 real compactions:
@@ -78,6 +113,7 @@ type carryItem struct {
 // compaction summary within the same 4 MiB scan the packet uses; a transcript
 // read without that boundary is judged whole.
 func ExtractCarry(messages []model.Message, prev []model.ContextCarry) []model.ContextCarry {
+	messages = withoutTrailingHostSummary(messages)
 	var ev []carryEvent
 	scanned := 0
 	for _, m := range slices.Backward(messages) {
@@ -239,12 +275,93 @@ func carryFreshItems(ev []carryEvent, items []carryItem, lastU int, closedAfter 
 			if carryVerdict(s) {
 				add(carryVerdictK, nil)
 			}
-			if carryDeferred(s) {
+			if carryDeferred(s) && !carryRecheckResolvedAfter(s, j, ev, closedAfter, mergedAfter) {
 				add(carryRecheck, nil)
 			}
 		}
 	}
 	return items
+}
+
+func carryRecheckResolvedAfter(s string, j int, ev []carryEvent, closedAfter func(n, j int) bool, mergedAfter func(j int) bool) bool {
+	if ms := carryNumRE.FindAllStringSubmatch(s, -1); len(ms) > 0 {
+		allClosed := true
+		for _, m := range ms {
+			n := atoiCarry(m[1])
+			if !closedAfter(n, j) && (!carryWaitMeRE.MatchString(s) || !mergedAfter(j)) {
+				allClosed = false
+				break
+			}
+		}
+		if allClosed {
+			return true
+		}
+	}
+	stems := carryRecheckStems(s)
+	if len(stems) == 0 {
+		return false
+	}
+	need := max(1, (len(stems)*2+2)/3)
+	for k := j + 1; k < len(ev); k++ {
+		if ev[k].kind != 'a' {
+			continue
+		}
+		for _, unit := range carryUnits(ev[k].text, false) {
+			if carryDeferred(unit) || !carryResolvedCueRE.MatchString(unit) {
+				continue
+			}
+			low := strings.ToLower(carryPlain(unit))
+			hits := 0
+			for _, st := range stems {
+				if strings.Contains(low, st) {
+					hits++
+				}
+			}
+			if hits >= need {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func carryRecheckStems(s string) []string {
+	plain := carryPlain(s)
+	plain = carryDVerbRE.ReplaceAllString(plain, " ")
+	plain = carryDTimeRE.ReplaceAllString(plain, " ")
+	seen := map[string]bool{}
+	var stems []string
+	for _, w := range carryTopicWordRE.FindAllString(plain, -1) {
+		low := strings.ToLower(w)
+		if carryFillerRE.MatchString(low) {
+			continue
+		}
+		st := carryTopicStem(low)
+		if st != "" && !seen[st] {
+			seen[st] = true
+			stems = append(stems, st)
+		}
+	}
+	return stems
+}
+
+func carryTopicStem(w string) string {
+	rs := []rune(w)
+	if len(rs) < 4 {
+		return ""
+	}
+	if (rs[0] >= 'а' && rs[0] <= 'я') || rs[0] == 'ё' {
+		if len(rs) >= 6 {
+			return string(rs[:len(rs)-2])
+		}
+		return string(rs[:len(rs)-1])
+	}
+	for _, suf := range []string{"ing", "ed", "es", "s"} {
+		if strings.HasSuffix(w, suf) && len(w)-len(suf) >= 4 {
+			return w[:len(w)-len(suf)]
+		}
+	}
+	return w
 }
 
 func carryHasLinkWord(low string) bool {

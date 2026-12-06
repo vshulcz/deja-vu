@@ -97,7 +97,7 @@ func runFix(dir string, args []string, stdout io.Writer) error {
 	if text == "" {
 		return errors.New("fix: give the error text as an argument, or pipe the failing output in")
 	}
-	if err := index.Ensure(dir, "", false, os.Stderr); err != nil {
+	if err := ensureForCLIRead(dir); err != nil {
 		return ensureError(dir, err)
 	}
 	// The trust policy gates browsing everywhere else (search, friction,

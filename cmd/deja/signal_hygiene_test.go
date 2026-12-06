@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 	"unicode/utf8"
@@ -277,6 +278,59 @@ func TestOrientProjectFixesSkipsViewerPairs(t *testing.T) {
 	got := orientProjectFixes(dir, []string{"app"}, "/work/app", "")
 	if len(got) != 1 || !strings.Contains(got[0], "docker compose up -d postgres") {
 		t.Fatalf("orientProjectFixes = %v, want only docker compose remedy pair", got)
+	}
+}
+
+func TestOrientProjectFixesSkipsLineNumberedBuildFailedAndTestFailEdits(t *testing.T) {
+	if !orientSkipFixError("26: FAIL\tgithub.com/acme/proj/pkg [build failed]") {
+		t.Fatal("orientSkipFixError should skip line-numbered tab build-failed line")
+	}
+	if !orientSkipFixError("1: FAIL github.com/acme/proj/pkg [build failed]") {
+		t.Fatal("orientSkipFixError should skip line-numbered space build-failed line")
+	}
+	if orientSkipFixError("502: Bad Gateway from upstream proxy") {
+		t.Fatal("orientSkipFixError must not skip non-build-failed numbered HTTP error")
+	}
+
+	dir := t.TempDir()
+	now := time.Now().UTC()
+	pairs := []index.FixPair{
+		{
+			Sig:     1,
+			Failed:  "$ go test ./internal/auth/...",
+			Error:   "--- FAIL: TestPlainHelper (0.01s)",
+			Edit:    "/work/app/internal/auth/plain.go",
+			Project: "app",
+			When:    now,
+		},
+		{
+			Sig:     2,
+			Failed:  "$ go build ./...",
+			Error:   "26: FAIL\tgithub.com/acme/proj/pkg [build failed]",
+			Command: "$ go mod tidy",
+			Project: "app",
+			When:    now.Add(-time.Minute),
+		},
+		{
+			Sig:     3,
+			Failed:  "$ go test ./internal/store/...",
+			Error:   "dial tcp 127.0.0.1:5432: connect: connection refused",
+			Command: "$ docker compose up -d postgres",
+			Project: "app",
+			When:    now.Add(-2 * time.Minute),
+		},
+	}
+	var buf bytes.Buffer
+	if err := gob.NewEncoder(&buf).Encode(pairs); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "fixes.gob"), buf.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	got := orientProjectFixes(dir, []string{"app"}, "/work/app", "")
+	if len(got) != 1 || !strings.Contains(got[0], "docker compose up -d postgres") {
+		t.Fatalf("orientProjectFixes = %v, want only docker compose pair (test fail edits and line-numbered build failed must be filtered)", got)
 	}
 }
 
@@ -1064,5 +1118,144 @@ func TestConversationalMetaPromptSilenceAndSingleSessionFileGuard(t *testing.T) 
 	}
 	if !strings.Contains(posOut.String(), "hmac.go") {
 		t.Fatalf("positive webhook hmac recall missed hmac.go:\n%s", posOut.String())
+	}
+}
+
+func TestReadOnlyShellCommandCompoundAndDejaGuard(t *testing.T) {
+	tmp := hermeticEnv(t)
+	repo := filepath.Join(tmp, "repo")
+	if err := os.MkdirAll(filepath.Join(repo, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(repo, ".deja"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	entry := `{"kind":"rejected","text":"Never edit .deja/memory.jsonl by hand.","files":[".deja/memory.jsonl"],"date":"2026-11-01"}` + "\n"
+	if err := os.WriteFile(filepath.Join(repo, ".deja", "memory.jsonl"), []byte(entry), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	pol := policy.Load()
+
+	readOnlyCmds := []string{
+		"DEJA_NO_AUTO_INDEX=1 ls -la .deja/memory.jsonl; ps -ef",
+		"if ps -p 123 >/dev/null 2>&1; then wc -l .deja/memory.jsonl; fi",
+		"stat .deja/memory.jsonl && head -n 5 .deja/memory.jsonl",
+		"(ls -la .deja/memory.jsonl && stat .deja/memory.jsonl)",
+		"rg '$(keep)' .deja/memory.jsonl",
+	}
+	for _, cmd := range readOnlyCmds {
+		if !isReadOnlyShellCommand(cmd) {
+			t.Errorf("isReadOnlyShellCommand(%q) = false, want true", cmd)
+		}
+		if got := repoMemoryDecisionForCommand(repo, cmd, pol); got != "" {
+			t.Errorf("repoMemoryDecisionForCommand(%q) = %q, want empty suppression", cmd, got)
+		}
+	}
+
+	mutatingCmds := []struct {
+		cmd       string
+		wantGuard bool
+	}{
+		{"if true; then rm .deja/memory.jsonl; fi", true},
+		{"cp a .deja/memory.jsonl", true},
+		{"echo '{}' >> .deja/memory.jsonl", true},
+		{"ls $(rm .deja/memory.jsonl)", true},
+		{"find .deja -name 'memory.jsonl' -delete", false},
+	}
+	for _, tc := range mutatingCmds {
+		if isReadOnlyShellCommand(tc.cmd) {
+			t.Errorf("isReadOnlyShellCommand(%q) = true, want false", tc.cmd)
+		}
+		got := repoMemoryDecisionForCommand(repo, tc.cmd, pol)
+		if tc.wantGuard && !strings.Contains(got, "Never edit .deja/memory.jsonl") {
+			t.Errorf("repoMemoryDecisionForCommand(%q) = %q, want .deja guard", tc.cmd, got)
+		}
+	}
+}
+
+func TestCLIReadCommandsDoNotBlockOnHeldIndexLock(t *testing.T) {
+	tmp := hermeticEnv(t)
+	proj := filepath.Join(tmp, "work", "app")
+	if err := os.MkdirAll(filepath.Join(proj, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(proj)
+
+	claudeStore := filepath.Join(os.Getenv("DEJA_CLAUDE_ROOT"), "-work-app")
+	if err := os.MkdirAll(claudeStore, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	lines := strings.Join([]string{
+		`{"type":"user","sessionId":"cli-lock-1","cwd":` + fmt.Sprintf("%q", proj) + `,"timestamp":"` + now.Add(-10*time.Minute).Format(time.RFC3339) + `","message":{"role":"user","content":"run tests and fix foo"}}`,
+		`{"type":"assistant","sessionId":"cli-lock-1","cwd":` + fmt.Sprintf("%q", proj) + `,"timestamp":"` + now.Add(-9*time.Minute).Format(time.RFC3339) + `","message":{"role":"assistant","content":[{"type":"tool_use","id":"c1","name":"Bash","input":{"command":"go test ./..."}}]}}`,
+		`{"type":"user","sessionId":"cli-lock-1","cwd":` + fmt.Sprintf("%q", proj) + `,"timestamp":"` + now.Add(-8*time.Minute).Format(time.RFC3339) + `","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"c1","content":"FAIL: undefined: foo\nFAIL\texample.com/app\t0.10s"}]}}`,
+		`{"type":"assistant","sessionId":"cli-lock-1","cwd":` + fmt.Sprintf("%q", proj) + `,"timestamp":"` + now.Add(-7*time.Minute).Format(time.RFC3339) + `","message":{"role":"assistant","content":[{"type":"tool_use","id":"c2","name":"Bash","input":{"command":"go test ./pkg/foo"}}]}}`,
+		`{"type":"user","sessionId":"cli-lock-1","cwd":` + fmt.Sprintf("%q", proj) + `,"timestamp":"` + now.Add(-6*time.Minute).Format(time.RFC3339) + `","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"c2","content":"ok  \texample.com/app/pkg/foo\t0.02s\nPASS"}]}}`,
+		`{"type":"assistant","sessionId":"cli-lock-1","cwd":` + fmt.Sprintf("%q", proj) + `,"timestamp":"` + now.Add(-5*time.Minute).Format(time.RFC3339) + `","message":{"role":"assistant","content":"Decided to keep table-driven tests after fixing foo."}}`,
+	}, "\n") + "\n"
+	if err := os.WriteFile(filepath.Join(claudeStore, "cli-lock-1.jsonl"), []byte(lines), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	dir := os.Getenv("DEJA_INDEX_DIR")
+	if err := index.Ensure(dir, "", false, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	// Add a newer session so any blocking index.Ensure call tries to take the
+	// index lock rather than short-circuiting on CheckUpToDate.
+	newer := `{"type":"user","sessionId":"cli-lock-2","cwd":` + fmt.Sprintf("%q", proj) + `,"timestamp":"` + now.Add(-time.Minute).Format(time.RFC3339) + `","message":{"role":"user","content":"pending session"}}` + "\n"
+	if err := os.WriteFile(filepath.Join(claudeStore, "cli-lock-2.jsonl"), []byte(newer), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	cases := []struct {
+		name string
+		run  func(*bytes.Buffer) error
+		want string
+	}{
+		{"how", func(buf *bytes.Buffer) error { return runHow(dir, []string{"test"}, buf) }, "go test"},
+		{"fix", func(buf *bytes.Buffer) error { return runFix(dir, []string{"undefined: foo"}, buf) }, "go test ./pkg/foo"},
+		{"tests", func(buf *bytes.Buffer) error { return runTests(dir, nil, buf) }, "run"},
+		{"recap", func(buf *bytes.Buffer) error { return runRecap(dir, nil, buf) }, "table-driven"},
+		{"wip", func(buf *bytes.Buffer) error { return runWIP(dir, nil, buf) }, "go test"},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			unlock := holdIndexLock(t, dir)
+			var once sync.Once
+			release := func() { once.Do(unlock) }
+			stop := make(chan struct{})
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				select {
+				case <-time.After(600 * time.Millisecond):
+					release()
+				case <-stop:
+				}
+			}()
+			t.Cleanup(func() {
+				close(stop)
+				release()
+				<-done
+			})
+
+			var buf bytes.Buffer
+			start := time.Now()
+			err := tc.run(&buf)
+			elapsed := time.Since(start)
+			if err != nil {
+				t.Fatalf("%s returned error under held lock: %v", tc.name, err)
+			}
+			if elapsed >= 350*time.Millisecond {
+				t.Fatalf("%s blocked on held index lock for %v (want <350ms); out=%q", tc.name, elapsed, buf.String())
+			}
+			if !strings.Contains(buf.String(), tc.want) {
+				t.Fatalf("%s output = %q, want substring %q", tc.name, buf.String(), tc.want)
+			}
+		})
 	}
 }

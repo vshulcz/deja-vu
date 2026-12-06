@@ -663,6 +663,7 @@ func cmdIndex(dir string, rest []string) error {
 		// is cleared leaves a build that is not running: the next request is
 		// suppressed until the retry window, and readWarmupStatus tells the
 		// agent memory is on its way (#839).
+		recordWarmupCompleted(dir)
 		clearWarmupSentinel()
 		fmt.Fprintf(said, "deja: index is up to date (%d session%s)\n", n, pluralS(n))
 		printRetentionDue(said, time.Now())
@@ -722,6 +723,7 @@ func cmdIndex(dir string, rest []string) error {
 		// said what to change since ensureError was written (#798).
 		return ensureError(dir, err)
 	}
+	recordWarmupCompleted(dir)
 	clearWarmupSentinel()
 	// Inside the branch, not in its initializer: Go runs an `if` initializer
 	// before it tests the condition, so the freshness walk — every registered

@@ -299,36 +299,49 @@ func commandExperienceLine(dir, cwd, cmd, self string, used func(string) bool) s
 }
 
 func commandExperienceLookup(dir, cwd, cmd, self string, used func(string) bool) (string, bool) {
-	installText := extractPackageInstallSegments(cmd)
-	if installText == "" || dir == "" || cwd == "" {
+	if dir == "" || cwd == "" || !planIndexReady(dir) {
+		return "", false
+	}
+	cmdText := extractActionableCommandText(cmd)
+	if cmdText == "" {
 		return "", false
 	}
 	items := experienceItemsForCWD(dir, cwd, policy.Load(), true)
 	if len(items) == 0 {
 		return "", false
 	}
-	abandoned := filterAbandonedExperience(items)
-	if len(abandoned) == 0 {
+	actionable := experienceActionableItems(items)
+	if len(actionable) == 0 {
 		return "", false
 	}
-	matches := index.MatchExperience(abandoned, index.ExperienceQuery{
-		Text:      installText,
+	matches := index.MatchExperience(actionable, index.ExperienceQuery{
+		Text:      cmdText,
 		ExcludeID: self,
 		Limit:     3,
 	})
-	skipped := false
-	for _, it := range matches {
-		card := index.FormatExperienceCard(it)
-		if card == "" {
-			continue
-		}
-		if used != nil && used(card) {
-			skipped = true
-			continue
-		}
-		return card, skipped
+	return claimActionableExperienceCardStatus(dir, self, matches, used, false)
+}
+
+func extractActionableCommandText(cmd string) string {
+	if installText := extractPackageInstallSegments(cmd); installText != "" {
+		return strings.Join(nonFlagCommandTokens(strings.Fields(installText)), " ")
 	}
-	return "", skipped
+	if strings.TrimSpace(cmd) == "" {
+		return ""
+	}
+	var kept []string
+	for _, seg := range reExpShellSep.Split(cmd, -1) {
+		seg = strings.TrimSpace(seg)
+		if seg == "" || reExpPkgRejectSegment.MatchString(seg) || isReadOnlyShellCommand(seg) || isSearchCommand(seg) {
+			continue
+		}
+		rest := stripShellSegmentPrefixes(strings.Fields(seg))
+		if len(rest) == 0 {
+			continue
+		}
+		kept = append(kept, nonFlagCommandTokens(rest)...)
+	}
+	return strings.Join(kept, " ")
 }
 
 func extractPackageInstallSegments(cmd string) string {
@@ -435,13 +448,20 @@ const experienceCardMaxCap = 220
 // claimActionableExperienceCard picks the highest-ranked unseen experience card
 // bounded to 220B, claiming expTok and (when claimToolTok is set) toolTok.
 func claimActionableExperienceCard(dir, sessionID string, matches []index.ExperienceItem, used func(string) bool, claimToolTok bool) string {
+	card, _ := claimActionableExperienceCardStatus(dir, sessionID, matches, used, claimToolTok)
+	return card
+}
+
+func claimActionableExperienceCardStatus(dir, sessionID string, matches []index.ExperienceItem, used func(string) bool, claimToolTok bool) (string, bool) {
 	if len(matches) == 0 {
-		return ""
+		return "", false
 	}
 	seen := alreadyInjected(dir, sessionID)
+	skipped := false
 	for _, it := range matches {
 		expTok := "exp:" + string(it.Kind) + ":" + it.Subject
 		if seen[expTok] {
+			skipped = true
 			continue
 		}
 		card := index.FormatExperienceCard(it)
@@ -451,41 +471,46 @@ func claimActionableExperienceCard(dir, sessionID string, matches []index.Experi
 		if len(card) > experienceCardMaxCap {
 			card = clipExperienceCardPreserveProv(card, experienceCardMaxCap)
 		}
-		if card == "" || (used != nil && used(card)) {
+		if card == "" {
+			continue
+		}
+		if used != nil && used(card) {
+			skipped = true
 			continue
 		}
 		toolTok := "tool:" + shortHash(dedupeFact(card))
 		if claimToolTok && seen[toolTok] {
+			skipped = true
 			continue
 		}
 		if sessionID != "" {
 			ledger := hookengine.NewLedger(dir)
 			if !ledger.ClaimOnce(sessionID, expTok) {
+				skipped = true
 				continue
 			}
 			if claimToolTok && !ledger.ClaimOnce(sessionID, toolTok) {
+				skipped = true
 				continue
 			}
 		}
-		return card
+		return card, skipped
 	}
-	return ""
+	return "", skipped
 }
 
 // fileReadExperienceLine returns at most one <=220B actionable experience card
 // (Abandoned or Settled) for an existing regular non-manifest repo file being
 // inspected mid-turn, claiming only expTok so runHookToolMode claims toolTok.
 func fileReadExperienceLine(dir, cwd, path, sessionID string, used func(string) bool) string {
-	return fileExperienceLineFor(dir, cwd, path, sessionID, false, used)
+	return fileExperienceLineFor(dir, cwd, path, "", "", sessionID, false, used)
 }
 
-// fileSettledExperienceLine returns at most one <=220B Settled experience card
-// for a non-manifest repo file being edited, written, or patched mid-turn.
-func fileSettledExperienceLine(dir, cwd, path, sessionID string, used func(string) bool) string {
-	return fileExperienceLineFor(dir, cwd, path, sessionID, true, used)
+func fileSettledExperienceLineWithEdit(dir, cwd, path, oldText, newText, sessionID string, used func(string) bool) string {
+	return fileExperienceLineFor(dir, cwd, path, oldText, newText, sessionID, true, used)
 }
 
-func fileExperienceLineFor(dir, cwd, path, sessionID string, settledOnly bool, used func(string) bool) string {
+func fileExperienceLineFor(dir, cwd, path, oldText, newText, sessionID string, settledOnly bool, used func(string) bool) string {
 	if dir == "" || cwd == "" || strings.TrimSpace(path) == "" || !planIndexReady(dir) {
 		return ""
 	}
@@ -513,12 +538,34 @@ func fileExperienceLineFor(dir, cwd, path, sessionID string, settledOnly bool, u
 	if len(items) == 0 {
 		return ""
 	}
+	addedText := ""
+	limit := 3
+	if settledOnly && strings.TrimSpace(newText) != "" && oldText != newText {
+		addedText = newText
+		limit = 4
+	}
 	matches := index.MatchExperience(items, index.ExperienceQuery{
 		FilePath:       path,
 		AllowFileMatch: true,
+		AddedText:      addedText,
 		ExcludeID:      sessionID,
-		Limit:          3,
+		Limit:          limit,
 	})
+	if settledOnly && strings.TrimSpace(oldText) != "" {
+		filtered := matches[:0]
+		for _, it := range matches {
+			fileLinked := len(index.MatchExperience([]index.ExperienceItem{it}, index.ExperienceQuery{
+				FilePath:       path,
+				AllowFileMatch: true,
+				Limit:          1,
+			})) > 0
+			if !fileLinked && experienceSubjectInText(it.Subject, oldText) {
+				continue
+			}
+			filtered = append(filtered, it)
+		}
+		matches = filtered
+	}
 	return claimActionableExperienceCard(dir, sessionID, matches, used, false)
 }
 
@@ -536,6 +583,74 @@ func isShellEnvAssign(tok string) bool {
 	return true
 }
 
+func stripShellSegmentPrefixes(fields []string) []string {
+	i := 0
+	for i < len(fields) && isShellEnvAssign(fields[i]) {
+		i++
+	}
+	if i >= len(fields) {
+		return nil
+	}
+	head := strings.Trim(fields[i], "\"'")
+	if head == "cd" || head == "pushd" {
+		return nil
+	}
+	for i < len(fields) {
+		w := strings.Trim(fields[i], "\"'")
+		if w != "env" && w != "nice" && w != "nohup" && w != "time" {
+			break
+		}
+		i++
+		for i < len(fields) && (isShellEnvAssign(fields[i]) || strings.HasPrefix(strings.Trim(fields[i], "\"'"), "-")) {
+			i++
+		}
+	}
+	if i >= len(fields) {
+		return nil
+	}
+	return fields[i:]
+}
+
+func nonFlagCommandTokens(fields []string) []string {
+	out := make([]string, 0, len(fields))
+	for _, raw := range fields {
+		tok := strings.Trim(raw, "\"'")
+		if tok == "" || strings.HasPrefix(tok, "-") {
+			continue
+		}
+		out = append(out, tok)
+	}
+	return out
+}
+
+func searchSegmentArgs(seg string) ([]string, bool) {
+	rest := stripShellSegmentPrefixes(strings.Fields(seg))
+	if len(rest) == 0 {
+		return nil, false
+	}
+	bin := strings.ToLower(filepath.Base(strings.Trim(rest[0], "\"'")))
+	switch bin {
+	case "rg", "ripgrep", "grep", "egrep", "fgrep", "ag", "ack", "fd", "fdfind", "find":
+		return rest[1:], true
+	case "git":
+		for j := 1; j < len(rest); j++ {
+			tok := strings.Trim(rest[j], "\"'")
+			if tok == "-C" || gitValueFlags[tok] {
+				j++
+				continue
+			}
+			if strings.HasPrefix(tok, "-") {
+				continue
+			}
+			if tok == "grep" || tok == "ls-files" {
+				return rest[j+1:], true
+			}
+			break
+		}
+	}
+	return nil, false
+}
+
 // isSearchCommand reports whether cmd invokes a code-search or file-finding
 // utility (rg, grep, ag, ack, fd, find, or git grep / git ls-files).
 func isSearchCommand(cmd string) bool {
@@ -543,45 +658,26 @@ func isSearchCommand(cmd string) bool {
 		return false
 	}
 	for _, seg := range reExpShellSep.Split(cmd, -1) {
-		fields := strings.Fields(seg)
-		i := 0
-		for i < len(fields) && isShellEnvAssign(fields[i]) {
-			i++
-		}
-		if i < len(fields) && (fields[i] == "cd" || fields[i] == "pushd") {
-			continue
-		}
-		for i < len(fields) && (fields[i] == "env" || fields[i] == "nice" || fields[i] == "nohup" || fields[i] == "time") {
-			i++
-			for i < len(fields) && (isShellEnvAssign(fields[i]) || strings.HasPrefix(fields[i], "-")) {
-				i++
-			}
-		}
-		if i >= len(fields) {
-			continue
-		}
-		bin := strings.ToLower(filepath.Base(strings.Trim(fields[i], "\"'")))
-		switch bin {
-		case "rg", "grep", "egrep", "fgrep", "ag", "ack", "fd", "fdfind", "find":
+		if _, ok := searchSegmentArgs(seg); ok {
 			return true
-		case "git":
-			for j := i + 1; j < len(fields); j++ {
-				tok := strings.Trim(fields[j], "\"'")
-				if tok == "-C" || gitValueFlags[tok] {
-					j++
-					continue
-				}
-				if strings.HasPrefix(tok, "-") {
-					continue
-				}
-				if tok == "grep" || tok == "ls-files" {
-					return true
-				}
-				break
-			}
 		}
 	}
 	return false
+}
+
+func searchCommandQueryText(cmd string) string {
+	if strings.TrimSpace(cmd) == "" {
+		return ""
+	}
+	var kept []string
+	for _, seg := range reExpShellSep.Split(cmd, -1) {
+		args, ok := searchSegmentArgs(seg)
+		if !ok {
+			continue
+		}
+		kept = append(kept, nonFlagCommandTokens(args)...)
+	}
+	return strings.Join(kept, " ")
 }
 
 // isSearchToolName reports whether toolName is a structured code/file search tool.
@@ -597,7 +693,9 @@ func isSearchToolName(toolName string) bool {
 		"grep", "grep_search", "glob", "find_by_name", "search_files", "find_files", "ripgrep", "locate", "search_code")
 }
 
-// extractExistingRepoPathsFromText returns up to 6 distinct existing regular
+const maxSearchOutputPaths = 16
+
+// extractExistingRepoPathsFromText returns up to 16 distinct existing regular
 // non-manifest repo files named in the first 4096B of text, without tree walks.
 func extractExistingRepoPathsFromText(cwd, text string) []string {
 	if strings.TrimSpace(cwd) == "" || strings.TrimSpace(text) == "" {
@@ -658,8 +756,8 @@ func extractExistingRepoPathsFromText(cwd, text string) []string {
 		}
 		seen[key] = true
 		out = append(out, absCand)
-		if len(out) > 6 {
-			return nil
+		if len(out) >= maxSearchOutputPaths {
+			break
 		}
 	}
 	if len(out) == 0 {
@@ -669,13 +767,15 @@ func extractExistingRepoPathsFromText(cwd, text string) []string {
 }
 
 // searchOutputExperienceLine surfaces an actionable experience card when a
-// search command or search tool discovers existing non-manifest repo files.
-func searchOutputExperienceLine(dir, cwd, out, sessionID string) string {
+// search command or search tool matches its query or discovers existing
+// non-manifest repo files.
+func searchOutputExperienceLine(dir, cwd, queryText, out, sessionID string) string {
 	if dir == "" || cwd == "" || strings.TrimSpace(out) == "" || !planIndexReady(dir) {
 		return ""
 	}
 	paths := extractExistingRepoPathsFromText(cwd, out)
-	if len(paths) == 0 {
+	qText := strings.TrimSpace(queryText)
+	if len(paths) == 0 && qText == "" {
 		return ""
 	}
 	actionable := experienceActionableItems(experienceItemsForCWD(dir, cwd, policy.Load(), true))
@@ -683,8 +783,9 @@ func searchOutputExperienceLine(dir, cwd, out, sessionID string) string {
 		return ""
 	}
 	matches := index.MatchExperience(actionable, index.ExperienceQuery{
+		Text:           qText,
 		FilePaths:      paths,
-		AllowFileMatch: true,
+		AllowFileMatch: len(paths) > 0 && len(paths) <= 12,
 		ExcludeID:      sessionID,
 		Limit:          3,
 	})
@@ -721,7 +822,7 @@ func applyEditExperienceLine(dir, cwd, path, oldText, newText, sessionID, line s
 	}
 	expLine := editExperienceLine(dir, cwd, path, oldText, newText, sessionID, used)
 	if expLine == "" {
-		expLine = fileSettledExperienceLine(dir, cwd, path, sessionID, used)
+		expLine = fileSettledExperienceLineWithEdit(dir, cwd, path, oldText, newText, sessionID, used)
 	}
 	return appendExperienceToolLine(line, expLine)
 }

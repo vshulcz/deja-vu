@@ -2114,3 +2114,306 @@ func TestExperienceExtractionScalesOnMarathonSessions(t *testing.T) {
 		t.Fatalf("experienceRecordScans = %d, want 0", got)
 	}
 }
+
+func TestExperienceSettledPromotionAndNoiseFiltering(t *testing.T) {
+	dir := t.TempDir()
+	t0 := time.Date(2026, 11, 1, 10, 0, 0, 0, time.UTC)
+
+	sessions := []model.Session{
+		{
+			Harness: "claude",
+			ID:      "promo-repl-1",
+			Project: "exp-promo-repl",
+			Started: t0,
+			Updated: t0.Add(5 * time.Minute),
+			Touched: []string{"internal/db/conn.go"},
+			Messages: []model.Message{
+				{Role: roleEdit, Text: "internal/db/conn.go\npackage db\nfunc Connect() {}\n", Time: t0},
+				{Role: roleToolOutput, Text: "ok  \tapp/internal/db\t0.015s", Time: t0.Add(time.Minute)},
+				{Role: "assistant", Text: "Switched to `pgx` instead of `sqlx` because `sqlx` lacks binary copy protocol.", Time: t0.Add(2 * time.Minute)},
+			},
+		},
+		{
+			Harness: "claude",
+			ID:      "promo-en-1",
+			Project: "exp-promo-en",
+			Started: t0,
+			Updated: t0.Add(5 * time.Minute),
+			Touched: []string{"internal/http/router.go"},
+			Messages: []model.Message{
+				{Role: roleEdit, Text: "internal/http/router.go\npackage http\nfunc NewRouter() {}\n", Time: t0},
+				{Role: roleToolOutput, Text: "PASS", Time: t0.Add(time.Minute)},
+				{Role: "assistant", Text: "We switched to `chi` for HTTP routing because `mux` is archived and unmaintained.", Time: t0.Add(2 * time.Minute)},
+			},
+		},
+		{
+			Harness: "claude",
+			ID:      "promo-went-1",
+			Project: "exp-promo-went",
+			Started: t0,
+			Updated: t0.Add(5 * time.Minute),
+			Touched: []string{"internal/db/queries.go"},
+			Messages: []model.Message{
+				{Role: roleEdit, Text: "internal/db/queries.go\npackage db\nfunc Queries() {}\n", Time: t0},
+				{Role: roleToolOutput, Text: "PASS", Time: t0.Add(time.Minute)},
+				{Role: "assistant", Text: "Went with `sqlc` for DB queries because codegen catches schema drift at compile time.", Time: t0.Add(2 * time.Minute)},
+			},
+		},
+		{
+			Harness: "claude",
+			ID:      "promo-ru-1",
+			Project: "exp-promo-ru",
+			Started: t0,
+			Updated: t0.Add(5 * time.Minute),
+			Touched: []string{"internal/log/logger.go"},
+			Messages: []model.Message{
+				{Role: roleEdit, Text: "internal/log/logger.go\npackage log\nfunc New() {}\n", Time: t0},
+				{Role: roleToolOutput, Text: "PASS", Time: t0.Add(time.Minute)},
+				{Role: "assistant", Text: "Перешли на `zerolog` для логирования, потому что нужен structured JSON без аллокаций.", Time: t0.Add(2 * time.Minute)},
+			},
+		},
+		{
+			Harness: "claude",
+			ID:      "noise-filter-1",
+			Project: "deja-vu",
+			Started: t0,
+			Updated: t0.Add(10 * time.Minute),
+			Touched: []string{"cmd/app/main.go"},
+			Messages: []model.Message{
+				{Role: roleEdit, Text: "cmd/app/main.go\npackage main\nfunc run() {}\n", Time: t0},
+				{Role: "assistant", Text: "Dropped `9.4` in favor of `4.7` because version numbers confused the changelog.\nAbandoned `worktree` because temporary checkouts stalled.\nRemoved `dead` because unreachable helpers rotted.\nDropped `sessions` because stale entries accumulated.\nDropped `text` because untyped blobs broke parsing.\nDropped `DEJA` because the wrapper masked flags.\n3. a8c1d224f0 dropped `legacy_rpc` because flaky timeouts under load.", Time: t0.Add(3 * time.Minute)},
+			},
+		},
+	}
+
+	writeTestStore(t, dir, sessions...)
+
+	replItems, err := ProjectExperience(dir, []string{"exp-promo-repl"})
+	if err != nil {
+		t.Fatalf("ProjectExperience(exp-promo-repl): %v", err)
+	}
+	var gotAbandoned bool
+	for _, it := range replItems {
+		if it.Kind == ExperienceSettled {
+			t.Fatalf("exp-promo-repl: unexpected settled item alongside abandoned replacement: %+v", replItems)
+		}
+		if it.Kind == ExperienceAbandoned && it.Subject == "sqlx" && it.Replacement == "pgx" {
+			gotAbandoned = true
+		}
+	}
+	if !gotAbandoned {
+		t.Fatalf("exp-promo-repl: want abandoned sqlx -> pgx without duplicate settled card, got %+v", replItems)
+	}
+
+	settledWant := []struct {
+		project string
+		subject string
+	}{
+		{"exp-promo-en", "chi"},
+		{"exp-promo-went", "sqlc"},
+		{"exp-promo-ru", "zerolog"},
+	}
+	for _, tc := range settledWant {
+		items, pErr := ProjectExperience(dir, []string{tc.project})
+		if pErr != nil {
+			t.Fatalf("ProjectExperience(%s): %v", tc.project, pErr)
+		}
+		var found bool
+		for _, it := range items {
+			if it.Kind == ExperienceSettled && it.Subject == tc.subject {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Fatalf("%s: want settled %q, got %+v", tc.project, tc.subject, items)
+		}
+	}
+
+	noiseItems, err := ProjectExperience(dir, []string{"deja-vu"})
+	if err != nil {
+		t.Fatalf("ProjectExperience(deja-vu): %v", err)
+	}
+	banned := map[string]bool{
+		"9.4": true, "4.7": true, "worktree": true, "dead": true,
+		"sessions": true, "text": true, "deja": true,
+	}
+	var legacyWhy string
+	var foundLegacy bool
+	for _, it := range noiseItems {
+		if banned[it.Subject] {
+			t.Fatalf("noise-filter: banned subject %q surfaced as %+v", it.Subject, it)
+		}
+		if it.Kind == ExperienceAbandoned && it.Subject == "legacy_rpc" {
+			foundLegacy = true
+			legacyWhy = it.Why
+		}
+	}
+	if !foundLegacy {
+		t.Fatalf("expected legacy_rpc abandoned item, got %+v", noiseItems)
+	}
+	if strings.HasPrefix(legacyWhy, "3.") || strings.Contains(legacyWhy, "a8c1d224f0") {
+		t.Fatalf("expected numbered-list and hash prefix stripped from Why, got %q", legacyWhy)
+	}
+}
+
+func TestExperienceSidecarV5AndViewerOutputNoiseFiltering(t *testing.T) {
+	dir := t.TempDir()
+	t0 := time.Date(2026, 2, 1, 9, 0, 0, 0, time.UTC)
+
+	sV5 := model.Session{
+		Harness: "claude",
+		ID:      "exp-v5-001",
+		Project: "acme/exp-v5-sidecar",
+		Started: t0,
+		Updated: t0.Add(10 * time.Minute),
+		Touched: []string{"pkg/cache/store.go"},
+		Messages: []model.Message{
+			{Role: "user", Text: "replace memcache_v1 with badger_v4 in pkg/cache/store.go", Time: t0},
+			{Role: "assistant", Text: "Dropped `memcache_v1` in favor of `badger_v4` because cold reads spiked latency.", Time: t0.Add(2 * time.Minute)},
+		},
+	}
+
+	sViewer := model.Session{
+		Harness: "claude",
+		ID:      "exp-viewer-001",
+		Project: "acme/exp-viewer-noise",
+		Started: t0,
+		Updated: t0.Add(15 * time.Minute),
+		Touched: []string{"pkg/store/clock.go"},
+		Messages: []model.Message{
+			{Role: "user", Text: "inspect clock helper test timing", Time: t0},
+			{Role: roleCommand, Text: "cat pkg/store/clock.go", Time: t0.Add(time.Minute)},
+			{
+				Role: roleToolOutput,
+				Text: "Created At: 2026-01-01T00:00:00Z\nCompleted At: 2026-01-01T00:00:01Z\nShowing lines 10-20 of 50\n12: {Role: roleToolOutput, Text: \"FAIL: timeout on legacy_lock\", Time: t0.Add(6 * time.Minute)}",
+				Time: t0.Add(time.Minute),
+			},
+			{
+				Role: roleEdit,
+				Text: "pkg/store/clock.go\nTime: t0.Add(6 * time.Minute)\nCustomToken: legacy_retry",
+				Time: t0.Add(2 * time.Minute),
+			},
+			{
+				Role: roleEdit,
+				Text: "pkg/store/clock.go\nTime: t0.Add(9 * time.Minute)\nCustomToken: active_retry",
+				Time: t0.Add(3 * time.Minute),
+			},
+			{
+				Role: roleToolOutput,
+				Text: "14: // FAIL: timeout in comment\n15: return nil",
+				Time: t0.Add(4 * time.Minute),
+			},
+			{
+				Role: roleEdit,
+				Text: "pkg/store/clock.go\nfunc Add(a int) int { return a }\n",
+				Time: t0.Add(5 * time.Minute),
+			},
+			{
+				Role: roleEdit,
+				Text: "pkg/store/clock.go\nfunc Sub(a int) int { return a }\n",
+				Time: t0.Add(6 * time.Minute),
+			},
+		},
+	}
+
+	sHyphen := model.Session{
+		Harness: "claude",
+		ID:      "exp-hyphen-001",
+		Project: "acme/exp-hyphen-pivot",
+		Started: t0,
+		Updated: t0.Add(12 * time.Minute),
+		Touched: []string{"pkg/bench/report.go"},
+		Messages: []model.Message{
+			{Role: "user", Text: "summarize timeout benchmark matrix", Time: t0},
+			{Role: roleCommand, Text: "go test ./pkg/bench", Time: t0.Add(time.Minute)},
+			{Role: roleToolOutput, Text: "repair latency: 42ms\nPASS", Time: t0.Add(2 * time.Minute)},
+			{
+				Role: "assistant",
+				Text: "Summary: useful 0 -> 9 (the timeout-dropped repair), unrelated 95 -> 15.",
+				Time: t0.Add(3 * time.Minute),
+			},
+		},
+	}
+
+	writeTestStore(t, dir, sV5, sViewer, sHyphen)
+
+	// Part (a): v4 sidecar with stale entry must be invalidated and rebuilt as v5.
+	items, err := ProjectExperience(dir, []string{"acme/exp-v5-sidecar"})
+	if err != nil {
+		t.Fatalf("ProjectExperience initial v5 build: %v", err)
+	}
+	if len(items) == 0 {
+		t.Fatal("expected initial v5 experience items, got none")
+	}
+
+	sidecarPath := filepath.Join(dir, experienceSidecarFile)
+	var disk experienceSidecar
+	if readErr := readGob(sidecarPath, &disk); readErr != nil {
+		t.Fatalf("readGob(%s): %v", sidecarPath, readErr)
+	}
+	if disk.Version != 5 {
+		t.Fatalf("expected persisted sidecar Version=5, got %d", disk.Version)
+	}
+	disk.Version = 4
+	for k, entry := range disk.Sessions {
+		if entry.Project == "acme/exp-v5-sidecar" {
+			entry.Abandoned = append(entry.Abandoned, rawAbandonedExp{
+				Subject: "stale_v4_entry",
+				Display: "stale_v4_entry",
+				Why:     "stale v4 item",
+			})
+			disk.Sessions[k] = entry
+		}
+	}
+	if writeErr := writeGobAtomic(sidecarPath, disk); writeErr != nil {
+		t.Fatalf("writeGobAtomic v4 fixture: %v", writeErr)
+	}
+	invalidateExperienceMemo(dir)
+
+	rebuilt, err := ProjectExperience(dir, []string{"acme/exp-v5-sidecar"})
+	if err != nil {
+		t.Fatalf("ProjectExperience v4->v5 rebuild: %v", err)
+	}
+	var sawMemcache bool
+	for _, it := range rebuilt {
+		if it.Subject == "stale_v4_entry" {
+			t.Fatalf("stale v4 sidecar entry survived v5 invalidation: %+v", it)
+		}
+		if it.Kind == ExperienceAbandoned && it.Subject == "memcache_v1" {
+			sawMemcache = true
+		}
+	}
+	if !sawMemcache {
+		t.Fatalf("expected memcache_v1 after v5 rebuild, got %+v", rebuilt)
+	}
+	var upgraded experienceSidecar
+	if readUpErr := readGob(sidecarPath, &upgraded); readUpErr != nil {
+		t.Fatalf("readGob after rebuild: %v", readUpErr)
+	}
+	if upgraded.Version != 5 {
+		t.Fatalf("expected rebuilt sidecar Version=5, got %d", upgraded.Version)
+	}
+
+	// Part (b): viewer outputs containing "FAIL: timeout" and edits to Add/Time must not mine "add".
+	viewerItems, err := ProjectExperience(dir, []string{"acme/exp-viewer-noise"})
+	if err != nil {
+		t.Fatalf("ProjectExperience(exp-viewer-noise): %v", err)
+	}
+	for _, it := range viewerItems {
+		if it.Kind == ExperienceAbandoned && (it.Subject == "add" || it.Subject == "legacy_retry") {
+			t.Fatalf("viewer output triggered false abandoned item: %+v", it)
+		}
+	}
+
+	// Part (c): hyphenated modifier "timeout-dropped repair" must not mine "repair".
+	hyphenItems, err := ProjectExperience(dir, []string{"acme/exp-hyphen-pivot"})
+	if err != nil {
+		t.Fatalf("ProjectExperience(exp-hyphen-pivot): %v", err)
+	}
+	for _, it := range hyphenItems {
+		if it.Subject == "repair" {
+			t.Fatalf("hyphenated modifier triggered false repair item: %+v", it)
+		}
+	}
+}
