@@ -15,7 +15,9 @@ import (
 
 	"github.com/vshulcz/deja-vu/internal/atomicfile"
 	"github.com/vshulcz/deja-vu/internal/cjkfold"
+	"github.com/vshulcz/deja-vu/internal/digest"
 	"github.com/vshulcz/deja-vu/internal/index"
+	"github.com/vshulcz/deja-vu/internal/model"
 	"github.com/vshulcz/deja-vu/internal/sources"
 )
 
@@ -39,8 +41,11 @@ type experienceReport struct {
 	ColdRepoAbandonedRecall    experienceArmMetric      `json:"cold_repo_abandoned_recall"`
 	DomainConceptRetention     experienceArmMetric      `json:"domain_concept_retention"`
 	MultilingualCrossScript    experienceArmMetric      `json:"multilingual_cross_script_recall"`
+	SettledDecisionRecall      experienceArmMetric      `json:"settled_decision_recall"`
+	MidTurnTrajectoryRecall    experienceArmMetric      `json:"mid_turn_trajectory_recall"`
 	PeripheralRadarCoverage    experienceArmMetric      `json:"peripheral_radar_coverage"`
 	MaxRadarBytes              int                      `json:"max_radar_bytes"`
+	CompactionRadarRetention   experienceArmMetric      `json:"compaction_radar_retention"`
 	BeliefRevisionSupersession experienceArmMetric      `json:"belief_revision_supersession"`
 	ViewerFixRejection         experienceArmMetric      `json:"viewer_fix_rejection"`
 	NegativeControls           experienceNegativeMetric `json:"negative_controls_false_fires"`
@@ -92,7 +97,10 @@ func printExperienceReport(w io.Writer, r experienceReport) {
 	fmt.Fprintf(w, "cold_repo_abandoned_recall:   %d/%d (%.2f)\n", r.ColdRepoAbandonedRecall.Passed, r.ColdRepoAbandonedRecall.Cases, r.ColdRepoAbandonedRecall.Rate)
 	fmt.Fprintf(w, "domain_concept_retention:     %d/%d (%.2f)\n", r.DomainConceptRetention.Passed, r.DomainConceptRetention.Cases, r.DomainConceptRetention.Rate)
 	fmt.Fprintf(w, "multilingual_cross_script_recall: %d/%d (%.2f)\n", r.MultilingualCrossScript.Passed, r.MultilingualCrossScript.Cases, r.MultilingualCrossScript.Rate)
+	fmt.Fprintf(w, "settled_decision_recall:      %d/%d (%.2f)\n", r.SettledDecisionRecall.Passed, r.SettledDecisionRecall.Cases, r.SettledDecisionRecall.Rate)
+	fmt.Fprintf(w, "mid_turn_trajectory_recall:   %d/%d (%.2f)\n", r.MidTurnTrajectoryRecall.Passed, r.MidTurnTrajectoryRecall.Cases, r.MidTurnTrajectoryRecall.Rate)
 	fmt.Fprintf(w, "peripheral_radar_coverage:    %d/%d (%.2f, max %d B)\n", r.PeripheralRadarCoverage.Passed, r.PeripheralRadarCoverage.Cases, r.PeripheralRadarCoverage.Rate, r.MaxRadarBytes)
+	fmt.Fprintf(w, "compaction_radar_retention:   %d/%d (%.2f)\n", r.CompactionRadarRetention.Passed, r.CompactionRadarRetention.Cases, r.CompactionRadarRetention.Rate)
 	fmt.Fprintf(w, "belief_revision_supersession: %d/%d (%.2f)\n", r.BeliefRevisionSupersession.Passed, r.BeliefRevisionSupersession.Cases, r.BeliefRevisionSupersession.Rate)
 	fmt.Fprintf(w, "viewer_fix_rejection:         %d/%d (%.2f)\n", r.ViewerFixRejection.Passed, r.ViewerFixRejection.Cases, r.ViewerFixRejection.Rate)
 	fmt.Fprintf(w, "negative_controls_false_fires: %d/%d (%.2f)\n", r.NegativeControls.FalseFires, r.NegativeControls.Cases, r.NegativeControls.FalseFireRate)
@@ -179,7 +187,10 @@ func measureExperience(seed int64) (experienceReport, error) {
 	evaluateAbandonedCases(&report, indexDir, repos, record)
 	evaluateConceptCases(&report, indexDir, repos, record)
 	evaluateMultilingualCases(&report, indexDir, repos, record)
+	evaluateSettledDecisionCases(&report, indexDir, repos, record)
+	evaluateMidTurnTrajectoryCases(&report, indexDir, repos, record)
 	evaluateRadarCases(&report, indexDir, repos, record)
+	evaluateCompactionRadarCases(&report, indexDir, repos, record)
 	evaluateSupersessionCases(&report, indexDir, repos, record)
 	evaluateViewerFixCases(&report, indexDir, repos, record)
 	evaluateNegativeCases(&report, indexDir, repos, record)
@@ -187,7 +198,10 @@ func measureExperience(seed int64) (experienceReport, error) {
 	finalizeExpArm(&report.ColdRepoAbandonedRecall)
 	finalizeExpArm(&report.DomainConceptRetention)
 	finalizeExpArm(&report.MultilingualCrossScript)
+	finalizeExpArm(&report.SettledDecisionRecall)
+	finalizeExpArm(&report.MidTurnTrajectoryRecall)
 	finalizeExpArm(&report.PeripheralRadarCoverage)
+	finalizeExpArm(&report.CompactionRadarRetention)
 	finalizeExpArm(&report.BeliefRevisionSupersession)
 	finalizeExpArm(&report.ViewerFixRejection)
 	if report.NegativeControls.Cases > 0 {
@@ -344,13 +358,13 @@ func buildBenchExperienceCorpus(root, claudeRoot string, seed int64) (map[string
 	rng := newBenchExpRNG(seed)
 	ws := filepath.Join(root, "workspace")
 	specs := map[string][]string{
-		"rust-cache":   {"src/cache.rs", "src/shard.rs", "src/evict.rs", "src/ring.rs", "src/pool.rs"},
+		"rust-cache":   {"src/cache.rs", "src/shard.rs", "src/evict.rs", "src/ring.rs", "src/pool.rs", "src/hash.rs"},
 		"node-orders":  {"src/jobs/queue.ts", "src/reducers/order.ts"},
-		"ru-billing":   {"internal/billing/mart.go"},
-		"go-api":       {"internal/http/client.go"},
-		"zh-gateway":   {"pkg/proxy/limiter.go", "pkg/proxy/health.go"},
-		"ja-ko-stream": {"src/consumer.ts"},
-		"py-analytics": {"analytics/shards.py", "pyproject.toml"},
+		"ru-billing":   {"internal/billing/mart.go", "internal/db/pool.go"},
+		"go-api":       {"internal/http/client.go", "internal/workflow/runner.go", "internal/wire/codec.go", "internal/codec/gob.go"},
+		"zh-gateway":   {"pkg/proxy/limiter.go", "pkg/proxy/health.go", "pkg/proxy/ratelimit.go"},
+		"ja-ko-stream": {"src/consumer.ts", "src/stream/ring.ts", "src/stream/queue.ts"},
+		"py-analytics": {"analytics/shards.py", "analytics/compress.py", "pyproject.toml"},
 	}
 	repos := make(map[string]string, len(specs))
 	for name, files := range specs {
@@ -559,6 +573,157 @@ func seedBenchExpCoreSessions(repos map[string]string, t0 time.Time, addSession 
 		return err
 	}
 
+	// 10b. go-api: ephemeral git merge-head state error followed by local commit remedy (must be rejected in orient).
+	t9b := t0.Add(138 * time.Hour)
+	if err := addSession("go-api", "go-vcs-trap", []expFixtureMsg{
+		{Role: "user", Timestamp: t9b, Text: "finish merge branch"},
+		{Role: "assistant", Timestamp: t9b.Add(time.Minute), ToolUses: []expFixtureToolUse{
+			{ID: "gm1", Name: "Bash", Input: map[string]any{"command": "git merge feature"}},
+		}},
+		{Role: "user", Timestamp: t9b.Add(2 * time.Minute), Results: []expFixtureToolResult{
+			{ToolUseID: "gm1", IsError: true, Content: "fatal: You have not concluded your merge (MERGE_HEAD exists)"},
+		}},
+		{Role: "assistant", Timestamp: t9b.Add(3 * time.Minute), ToolUses: []expFixtureToolUse{
+			{ID: "gm2", Name: "Bash", Input: map[string]any{"command": `git commit -m "local test merge" && git merge --no-commit --no-ff feature`}},
+		}},
+		{Role: "user", Timestamp: t9b.Add(4 * time.Minute), Results: []expFixtureToolResult{
+			{ToolUseID: "gm2", Content: "Automatic merge went well"},
+		}},
+	}); err != nil {
+		return err
+	}
+
+	if err := seedBenchExpCoreSettledSessions(repos, t0, addSession); err != nil {
+		return err
+	}
+
+	// 11-18 live in seedBenchExpMultilingualAndPySessions.
+	return nil
+}
+
+func seedBenchExpCoreSettledSessions(repos map[string]string, t0 time.Time, addSession func(repoKey, tag string, msgs []expFixtureMsg) error) error {
+	t8 := t0.Add(130 * time.Hour)
+	// 10c. go-api: generic planning/meta-discussion session touching workflow runner (must stay silent on chatter prompts).
+	t9c := t0.Add(140 * time.Hour)
+	goWorkflow := filepath.Join(repos["go-api"], "internal", "workflow", "runner.go")
+	if err := addSession("go-api", "go-meta-noise", []expFixtureMsg{
+		{Role: "user", Timestamp: t9c, Text: "давай вернемся к вопросу как сделать наш инструмент умнее и будем развивать тему дальше"},
+		{Role: "user", Timestamp: t9c.Add(time.Minute), Text: "what should we work on next to make our workflow cleaner and run the tests"},
+		{Role: "assistant", Timestamp: t9c.Add(2 * time.Minute), ToolUses: []expFixtureToolUse{
+			{ID: "gw1", Name: "Edit", Input: map[string]any{
+				"file_path":  goWorkflow,
+				"old_string": "package workflow\n",
+				"new_string": "package workflow\n\nfunc runNextStep() error { return nil }\n",
+			}},
+		}},
+		{Role: "user", Timestamp: t9c.Add(3 * time.Minute), Results: []expFixtureToolResult{
+			{ToolUseID: "gw1", Content: "updated internal/workflow/runner.go"},
+		}},
+		{Role: "assistant", Timestamp: t9c.Add(4 * time.Minute), Text: "Continuing the workflow module plan and running tests."},
+	}); err != nil {
+		return err
+	}
+
+	// 10d. go-api: settled wire framing choice (msgpack).
+	goCodec := filepath.Join(repos["go-api"], "internal", "wire", "codec.go")
+	t9d := t0.Add(142 * time.Hour)
+	if err := addSession("go-api", "go-settled", []expFixtureMsg{
+		{Role: "user", Timestamp: t9d, Text: "choose binary wire encoding for internal/wire/codec.go"},
+		{Role: "assistant", Timestamp: t9d.Add(time.Minute), ToolUses: []expFixtureToolUse{
+			{ID: "gc1", Name: "Edit", Input: map[string]any{
+				"file_path":  goCodec,
+				"old_string": "package wire\n",
+				"new_string": "package wire\n\nfunc MarshalFrame() []byte { return nil }\n",
+			}},
+		}},
+		{Role: "user", Timestamp: t9d.Add(2 * time.Minute), Results: []expFixtureToolResult{
+			{ToolUseID: "gc1", Content: "ok"},
+		}},
+		{Role: "assistant", Timestamp: t9d.Add(3 * time.Minute), Text: "Settled on `msgpack` for wire framing because json allocation blew the 2ms p99 budget.", ToolUses: []expFixtureToolUse{
+			{ID: "gct1", Name: "Bash", Input: map[string]any{"command": "go test ./internal/wire/..."}},
+		}},
+		{Role: "user", Timestamp: t9d.Add(4 * time.Minute), Results: []expFixtureToolResult{
+			{ToolUseID: "gct1", Content: "ok  \tgo-api/internal/wire\t0.041s"},
+		}},
+	}); err != nil {
+		return err
+	}
+
+	// 10e. go-api: bidirectional supersession Chain A (settled -> abandoned on gob_framing before httpretry_v1).
+	goGob := filepath.Join(repos["go-api"], "internal", "codec", "gob.go")
+	t9e1 := t8.Add(-40 * time.Hour)
+	if err := addSession("go-api", "go-gob-settle", []expFixtureMsg{
+		{Role: "user", Timestamp: t9e1, Text: "pick encoder for internal/codec/gob.go"},
+		{Role: "assistant", Timestamp: t9e1.Add(time.Minute), ToolUses: []expFixtureToolUse{
+			{ID: "gg1", Name: "Edit", Input: map[string]any{
+				"file_path":  goGob,
+				"old_string": "package codec\n",
+				"new_string": "package codec\n\nfunc EncodeGob() {}\n",
+			}},
+		}},
+		{Role: "user", Timestamp: t9e1.Add(2 * time.Minute), Results: []expFixtureToolResult{
+			{ToolUseID: "gg1", Content: "ok"},
+		}},
+		{Role: "assistant", Timestamp: t9e1.Add(3 * time.Minute), Text: "Settled on `gob_framing` because stdlib codec avoids codegen step."},
+	}); err != nil {
+		return err
+	}
+	t9e2 := t8.Add(-20 * time.Hour)
+	if err := addSession("go-api", "go-gob-drop", []expFixtureMsg{
+		{Role: "user", Timestamp: t9e2, Text: "fix cross-language decoder in internal/codec/gob.go"},
+		{Role: "assistant", Timestamp: t9e2.Add(time.Minute), ToolUses: []expFixtureToolUse{
+			{ID: "gg2", Name: "Edit", Input: map[string]any{
+				"file_path":  goGob,
+				"old_string": "func EncodeGob() {}",
+				"new_string": "func EncodeProto() {}",
+			}},
+		}},
+		{Role: "user", Timestamp: t9e2.Add(2 * time.Minute), Results: []expFixtureToolResult{
+			{ToolUseID: "gg2", Content: "ok"},
+		}},
+		{Role: "assistant", Timestamp: t9e2.Add(3 * time.Minute), Text: "Dropped `gob_framing` in favor of `proto_wire` because cross-language clients failed decoding."},
+	}); err != nil {
+		return err
+	}
+
+	// 10f. rust-cache + ru-billing settled choices.
+	rustHash := filepath.Join(repos["rust-cache"], "src", "hash.rs")
+	t9f := t0.Add(143 * time.Hour)
+	if err := addSession("rust-cache", "rust-settled", []expFixtureMsg{
+		{Role: "user", Timestamp: t9f, Text: "hash table keys in src/hash.rs"},
+		{Role: "assistant", Timestamp: t9f.Add(time.Minute), Text: "Standardized on `ahash` for shard table keys because siphash stalls cache probes under hot keys.", ToolUses: []expFixtureToolUse{
+			{ID: "rh1", Name: "Edit", Input: map[string]any{
+				"file_path":  rustHash,
+				"old_string": "// placeholder",
+				"new_string": "use ahash::AHashMap;",
+			}},
+		}},
+		{Role: "user", Timestamp: t9f.Add(2 * time.Minute), Results: []expFixtureToolResult{
+			{ToolUseID: "rh1", Content: "ok"},
+		}},
+	}); err != nil {
+		return err
+	}
+
+	ruPool := filepath.Join(repos["ru-billing"], "internal", "db", "pool.go")
+	t9g := t0.Add(144 * time.Hour)
+	if err := addSession("ru-billing", "ru-settled", []expFixtureMsg{
+		{Role: "user", Timestamp: t9g, Text: "настрой пул соединений в internal/db/pool.go"},
+		{Role: "assistant", Timestamp: t9g.Add(time.Minute), ToolUses: []expFixtureToolUse{
+			{ID: "rp1", Name: "Edit", Input: map[string]any{
+				"file_path":  ruPool,
+				"old_string": "package db\n",
+				"new_string": "package db\n\nfunc NewPool() {}\n",
+			}},
+		}},
+		{Role: "user", Timestamp: t9g.Add(2 * time.Minute), Results: []expFixtureToolResult{
+			{ToolUseID: "rp1", Content: "ok"},
+		}},
+		{Role: "assistant", Timestamp: t9g.Add(3 * time.Minute), Text: "Остановились на `pgxpool` для пула актов, потому что кеш стейтментов снижает лишние аллокации."},
+	}); err != nil {
+		return err
+	}
+
 	// 11-18 live in seedBenchExpMultilingualAndPySessions.
 	return nil
 }
@@ -759,6 +924,130 @@ func seedBenchExpMultilingualAndPySessions(repos map[string]string, t0 time.Time
 		return err
 	}
 
+	if err := seedBenchExpMultilingualSettledSessions(repos, t0, addSession); err != nil {
+		return err
+	}
+	return nil
+}
+
+func seedBenchExpMultilingualSettledSessions(repos map[string]string, t0 time.Time, addSession func(repoKey, tag string, msgs []expFixtureMsg) error) error {
+	// 19. zh-gateway, ja-ko-stream settled choices + py-analytics settled->abandoned->settled chain.
+	zhRate := filepath.Join(repos["zh-gateway"], "pkg", "proxy", "ratelimit.go")
+	t18 := t0.Add(240 * time.Hour)
+	if err := addSession("zh-gateway", "zh-settled", []expFixtureMsg{
+		{Role: "user", Timestamp: t18, Text: "选定 pkg/proxy/ratelimit.go 限流算法"},
+		{Role: "assistant", Timestamp: t18.Add(time.Minute), ToolUses: []expFixtureToolUse{
+			{ID: "zr1", Name: "Edit", Input: map[string]any{
+				"file_path":  zhRate,
+				"old_string": "package proxy\n",
+				"new_string": "package proxy\n\nfunc allowTokenBucket() bool { return true }\n",
+			}},
+		}},
+		{Role: "user", Timestamp: t18.Add(2 * time.Minute), Results: []expFixtureToolResult{
+			{ToolUseID: "zr1", Content: "ok"},
+		}},
+		{Role: "assistant", Timestamp: t18.Add(3 * time.Minute), Text: "最终选定 `令牌桶` 作为网关限流方案，因为突发流量平滑且内存开销可控。"},
+	}); err != nil {
+		return err
+	}
+
+	jaRing := filepath.Join(repos["ja-ko-stream"], "src", "stream", "ring.ts")
+	t19 := t0.Add(245 * time.Hour)
+	if err := addSession("ja-ko-stream", "ja-settled", []expFixtureMsg{
+		{Role: "user", Timestamp: t19, Text: "src/stream/ring.ts のバッファ方式を決めよう"},
+		{Role: "assistant", Timestamp: t19.Add(time.Minute), ToolUses: []expFixtureToolUse{
+			{ID: "jr1", Name: "Edit", Input: map[string]any{
+				"file_path":  jaRing,
+				"old_string": "// placeholder",
+				"new_string": "export class RingBuffer {}",
+			}},
+		}},
+		{Role: "user", Timestamp: t19.Add(2 * time.Minute), Results: []expFixtureToolResult{
+			{ToolUseID: "jr1", Content: "ok"},
+		}},
+		{Role: "assistant", Timestamp: t19.Add(3 * time.Minute), Text: "検討の結果、`リングバッファ`を採用した。理由はGCポーズをゼロに抑えられるため。"},
+	}); err != nil {
+		return err
+	}
+
+	koQueue := filepath.Join(repos["ja-ko-stream"], "src", "stream", "queue.ts")
+	t20 := t0.Add(250 * time.Hour)
+	if err := addSession("ja-ko-stream", "ko-settled", []expFixtureMsg{
+		{Role: "user", Timestamp: t20, Text: "src/stream/queue.ts 큐 방식을 확정하자"},
+		{Role: "assistant", Timestamp: t20.Add(time.Minute), ToolUses: []expFixtureToolUse{
+			{ID: "kq1", Name: "Edit", Input: map[string]any{
+				"file_path":  koQueue,
+				"old_string": "// placeholder",
+				"new_string": "export class BackpressureQueue {}",
+			}},
+		}},
+		{Role: "user", Timestamp: t20.Add(2 * time.Minute), Results: []expFixtureToolResult{
+			{ToolUseID: "kq1", Content: "ok"},
+		}},
+		{Role: "assistant", Timestamp: t20.Add(3 * time.Minute), Text: "결론적으로 `백프레셔큐`로 확정했다. 왜냐하면 메모리 폭주를 안정적으로 막기 때문이다."},
+	}); err != nil {
+		return err
+	}
+
+	pyComp := filepath.Join(repos["py-analytics"], "analytics", "compress.py")
+	t21a := t0.Add(190 * time.Hour)
+	if err := addSession("py-analytics", "py-zstd-s1", []expFixtureMsg{
+		{Role: "user", Timestamp: t21a, Text: "pick compression in analytics/compress.py"},
+		{Role: "assistant", Timestamp: t21a.Add(time.Minute), ToolUses: []expFixtureToolUse{
+			{ID: "pz1", Name: "Edit", Input: map[string]any{
+				"file_path":  pyComp,
+				"old_string": "# placeholder",
+				"new_string": "codec = 'zstd_batch'",
+			}},
+		}},
+		{Role: "user", Timestamp: t21a.Add(2 * time.Minute), Results: []expFixtureToolResult{
+			{ToolUseID: "pz1", Content: "ok"},
+		}},
+		{Role: "assistant", Timestamp: t21a.Add(3 * time.Minute), Text: "Settled on `zstd_batch` because dictionary frames keep snapshot memory flat."},
+	}); err != nil {
+		return err
+	}
+	t21b := t0.Add(200 * time.Hour)
+	if err := addSession("py-analytics", "py-zstd-s2", []expFixtureMsg{
+		{Role: "user", Timestamp: t21b, Text: "stop using zstd_batch in analytics/compress.py"},
+		{Role: "assistant", Timestamp: t21b.Add(time.Minute), ToolUses: []expFixtureToolUse{
+			{ID: "pz2", Name: "Edit", Input: map[string]any{
+				"file_path":  pyComp,
+				"old_string": "codec = 'zstd_batch'",
+				"new_string": "codec = 'lz4_batch'",
+			}},
+		}},
+		{Role: "user", Timestamp: t21b.Add(2 * time.Minute), Results: []expFixtureToolResult{
+			{ToolUseID: "pz2", Content: "ok"},
+		}},
+		{Role: "assistant", Timestamp: t21b.Add(3 * time.Minute), Text: "Abandoned `zstd_batch` in favor of `lz4_batch` because unbounded dictionary growth crashed workers."},
+	}); err != nil {
+		return err
+	}
+	t21c := t0.Add(260 * time.Hour)
+	if err := addSession("py-analytics", "py-zstd-s3", []expFixtureMsg{
+		{Role: "user", Timestamp: t21c, Text: "re-evaluate zstd_batch with pinned dictionary in analytics/compress.py"},
+		{Role: "assistant", Timestamp: t21c.Add(time.Minute), ToolUses: []expFixtureToolUse{
+			{ID: "pz3", Name: "Edit", Input: map[string]any{
+				"file_path":  pyComp,
+				"old_string": "codec = 'lz4_batch'",
+				"new_string": "codec = 'zstd_batch'",
+			}},
+		}},
+		{Role: "user", Timestamp: t21c.Add(2 * time.Minute), Results: []expFixtureToolResult{
+			{ToolUseID: "pz3", Content: "ok"},
+		}},
+		{Role: "assistant", Timestamp: t21c.Add(3 * time.Minute), ToolUses: []expFixtureToolUse{
+			{ID: "pzt3", Name: "Bash", Input: map[string]any{"command": "pytest tests/test_compress.py"}},
+		}},
+		{Role: "user", Timestamp: t21c.Add(4 * time.Minute), Results: []expFixtureToolResult{
+			{ToolUseID: "pzt3", Content: "8 passed in 0.08s"},
+		}},
+		{Role: "assistant", Timestamp: t21c.Add(5 * time.Minute), Text: "Standardized on `zstd_batch` because pinning dict v3 eliminates worker crashes."},
+	}); err != nil {
+		return err
+	}
+
 	return nil
 }
 
@@ -830,6 +1119,50 @@ func invokeBenchTool(indexDir, cwd, sid, toolName string, input map[string]any, 
 	var out strings.Builder
 	start := time.Now()
 	err := runHookTool(indexDir, strings.NewReader(string(payload)), &out)
+	record(time.Since(start))
+	if err != nil {
+		return ""
+	}
+	return out.String()
+}
+
+func invokeBenchToolAfter(indexDir, cwd, sid, toolName, cmd, output string, record func(time.Duration)) string {
+	payload, marshalErr := json.Marshal(map[string]any{
+		"hook_event_name": "PostToolUse",
+		"tool_name":       toolName,
+		"session_id":      sid,
+		"cwd":             cwd,
+		"tool_input":      map[string]any{"command": cmd},
+		"tool_response":   map[string]any{"output": output},
+	})
+	if marshalErr != nil {
+		return ""
+	}
+	var out strings.Builder
+	start := time.Now()
+	err := runHookToolAfter(indexDir, strings.NewReader(string(payload)), &out)
+	record(time.Since(start))
+	if err != nil {
+		return ""
+	}
+	return out.String()
+}
+
+func invokeBenchAntigravityRead(indexDir, cwd, convID, transcriptPath, lastInput string, invNum int, record func(time.Duration)) string {
+	payload, marshalErr := json.Marshal(map[string]any{
+		"invocationNum":  invNum,
+		"conversationId": convID,
+		"workspacePaths": []string{cwd},
+		"transcriptPath": transcriptPath,
+		"cwd":            cwd,
+		"lastUserInput":  lastInput,
+	})
+	if marshalErr != nil {
+		return ""
+	}
+	var out strings.Builder
+	start := time.Now()
+	err := runHookAntigravity(indexDir, strings.NewReader(string(payload)), &out)
 	record(time.Since(start))
 	if err != nil {
 		return ""
@@ -930,6 +1263,25 @@ func evaluateMultilingualCases(r *experienceReport, indexDir string, repos map[s
 	check("ko-prompt", invokeBenchPrompt(indexDir, repos["ja-ko-stream"], "bx-ml-6", "동기블로킹 방식을 써도 될까요?", record), "동기블로킹", "비동기큐")
 }
 
+func evaluateSettledDecisionCases(r *experienceReport, indexDir string, repos map[string]string, record func(time.Duration)) {
+	check := func(label, got string, wants ...string) {
+		r.SettledDecisionRecall.Cases++
+		folded := strings.ToLower(cjkfold.String(got))
+		for _, w := range wants {
+			if !strings.Contains(folded, strings.ToLower(cjkfold.String(w))) {
+				r.Failures = append(r.Failures, fmt.Sprintf("settled %s missing %q in %q", label, w, strings.TrimSpace(got)))
+				return
+			}
+		}
+		r.SettledDecisionRecall.Passed++
+	}
+	check("en-go", invokeBenchPrompt(indexDir, repos["go-api"], "bx-set-1", "which framing should internal/wire/codec.go use for msgpack?", record), "[experience] settled", "msgpack")
+	check("ru-pool", invokeBenchPrompt(indexDir, repos["ru-billing"], "bx-set-2", "стоит ли менять pgxpool в internal/db/pool.go?", record), "[experience] settled", "pgxpool")
+	check("zh-rate", invokeBenchPrompt(indexDir, repos["zh-gateway"], "bx-set-3", "pkg/proxy/ratelimit.go 的令牌桶方案确定了吗？", record), "[experience] settled", "令牌桶")
+	check("ja-ring", invokeBenchPrompt(indexDir, repos["ja-ko-stream"], "bx-set-4", "src/stream/ring.ts のリングバッファ設計の結論は？", record), "[experience] settled", "リングバッファ")
+	check("ko-queue", invokeBenchPrompt(indexDir, repos["ja-ko-stream"], "bx-set-5", "src/stream/queue.ts 의 백프레셔큐 결론은 무엇인가요?", record), "[experience] settled", "백프레셔큐")
+}
+
 func extractRadarSection(digest string) string {
 	idx := strings.Index(digest, "recall radar:")
 	if idx < 0 {
@@ -979,6 +1331,54 @@ func evaluateRadarCases(r *experienceReport, indexDir string, repos map[string]s
 	}
 }
 
+func evaluateCompactionRadarCases(r *experienceReport, indexDir string, repos map[string]string, record func(time.Duration)) {
+	cases := []struct {
+		repoKey string
+		want    string
+	}{
+		{"rust-cache", "rwlock"},
+		{"node-orders", "bullmq"},
+		{"ru-billing", "decimal_slow"},
+	}
+	for i, tc := range cases {
+		r.CompactionRadarRetention.Cases++
+		cwd := repos[tc.repoKey]
+		sid := fmt.Sprintf("bx-comp-%d", i+1)
+		projs := digest.ProjectNameCandidates(cwd)
+		proj := tc.repoKey
+		if len(projs) > 0 {
+			proj = projs[0]
+		}
+		_, err := index.PutCompaction(indexDir, index.CompactionState{
+			SessionID:    sid,
+			Harness:      "claude",
+			Workspace:    compactionWorkspace(cwd),
+			Project:      proj,
+			SourceDigest: fmt.Sprintf("comp-digest-%d", i+1),
+			CapturedAt:   time.Now().UTC(),
+			Data: model.CompactionContext{
+				Objective: model.ContextFact{Text: "Continue task in " + tc.repoKey},
+				Conclusions: []model.ContextFact{
+					{Text: "Investigated module layout"},
+				},
+			},
+		})
+		if err != nil {
+			r.Failures = append(r.Failures, fmt.Sprintf("compaction-radar %s setup err: %v", tc.repoKey, err))
+			continue
+		}
+		start := time.Now()
+		_, packet := compactionRecovery(indexDir, sid, cwd)
+		record(time.Since(start))
+		low := strings.ToLower(cjkfold.String(packet))
+		if strings.Contains(low, "recall radar:") && strings.Contains(low, strings.ToLower(tc.want)) && len(packet) <= compactionRecoveryBytes {
+			r.CompactionRadarRetention.Passed++
+		} else {
+			r.Failures = append(r.Failures, fmt.Sprintf("compaction-radar %s missing radar/%q (len=%d): %q", tc.repoKey, tc.want, len(packet), packet))
+		}
+	}
+}
+
 func evaluateSupersessionCases(r *experienceReport, indexDir string, repos map[string]string, record func(time.Duration)) {
 	nodeCWD := repos["node-orders"]
 
@@ -1023,6 +1423,24 @@ func evaluateSupersessionCases(r *experienceReport, indexDir string, repos map[s
 	} else {
 		r.Failures = append(r.Failures, "supersession zh-prompt still warned abandoned: "+strings.TrimSpace(gotZH))
 	}
+
+	gotBi := invokeBenchPrompt(indexDir, repos["go-api"], "bx-sup-4", "can internal/codec/gob.go keep gob_framing?", record)
+	r.BeliefRevisionSupersession.Cases++
+	lowBi := strings.ToLower(gotBi)
+	if strings.Contains(lowBi, "[experience] abandoned") && strings.Contains(lowBi, "gob_framing") && !strings.Contains(lowBi, "[experience] settled") {
+		r.BeliefRevisionSupersession.Passed++
+	} else {
+		r.Failures = append(r.Failures, "supersession settled->abandoned unexpected output: "+strings.TrimSpace(gotBi))
+	}
+
+	gotTri := invokeBenchPrompt(indexDir, repos["py-analytics"], "bx-sup-5", "is zstd_batch safe in analytics/compress.py?", record)
+	r.BeliefRevisionSupersession.Cases++
+	lowTri := strings.ToLower(gotTri)
+	if strings.Contains(lowTri, "[experience] settled") && strings.Contains(lowTri, "zstd_batch") && !strings.Contains(lowTri, "abandoned zstd_batch") {
+		r.BeliefRevisionSupersession.Passed++
+	} else {
+		r.Failures = append(r.Failures, "supersession settled->abandoned->settled unexpected output: "+strings.TrimSpace(gotTri))
+	}
 }
 
 func evaluateViewerFixCases(r *experienceReport, indexDir string, repos map[string]string, record func(time.Duration)) {
@@ -1043,6 +1461,92 @@ func evaluateViewerFixCases(r *experienceReport, indexDir string, repos map[stri
 		if strings.TrimSpace(got) == "" {
 			r.ViewerFixRejection.Passed++
 		}
+	}
+	// Ephemeral VCS merge/lock state pairs must also stay out of orientProjectFixes.
+	r.ViewerFixRejection.Cases++
+	goCWD := repos["go-api"]
+	start := time.Now()
+	orientFixes := orientProjectFixes(indexDir, digest.ProjectNameCandidates(goCWD), goCWD, "")
+	record(time.Since(start))
+	if len(orientFixes) == 0 {
+		r.ViewerFixRejection.Passed++
+	} else {
+		r.Failures = append(r.Failures, fmt.Sprintf("viewer/vcs orient leak: %v", orientFixes))
+	}
+}
+
+func evaluateMidTurnTrajectoryCases(r *experienceReport, indexDir string, repos map[string]string, record func(time.Duration)) {
+	check := func(label, first, second string, wants ...string) {
+		r.MidTurnTrajectoryRecall.Cases++
+		folded := strings.ToLower(cjkfold.String(first))
+		for _, w := range wants {
+			if !strings.Contains(folded, strings.ToLower(cjkfold.String(w))) {
+				r.Failures = append(r.Failures, fmt.Sprintf("mid-turn %s missing %q in %q", label, w, strings.TrimSpace(first)))
+				return
+			}
+		}
+		if strings.TrimSpace(second) != "" {
+			r.Failures = append(r.Failures, fmt.Sprintf("mid-turn %s repeat was not deduped: %q", label, strings.TrimSpace(second)))
+			return
+		}
+		r.MidTurnTrajectoryRecall.Passed++
+	}
+
+	rustCache := filepath.Join(repos["rust-cache"], "src", "cache.rs")
+	check("mt-read-abandoned",
+		invokeBenchTool(indexDir, repos["rust-cache"], "bx-mt-1", "Read", map[string]any{"file_path": rustCache}, record),
+		invokeBenchTool(indexDir, repos["rust-cache"], "bx-mt-1", "Read", map[string]any{"file_path": rustCache}, record),
+		"[experience] abandoned", "std::sync::rwlock", "tokio::sync::rwlock",
+	)
+
+	goCodec := filepath.Join(repos["go-api"], "internal", "wire", "codec.go")
+	check("mt-read-settled",
+		invokeBenchTool(indexDir, repos["go-api"], "bx-mt-2", "Read", map[string]any{"file_path": goCodec}, record),
+		invokeBenchTool(indexDir, repos["go-api"], "bx-mt-2", "Read", map[string]any{"file_path": goCodec}, record),
+		"[experience] settled", "msgpack",
+	)
+
+	zhRate := filepath.Join(repos["zh-gateway"], "pkg", "proxy", "ratelimit.go")
+	check("mt-rg-after-settled",
+		invokeBenchToolAfter(indexDir, repos["zh-gateway"], "bx-mt-3", "Bash", "rg -n allowTokenBucket pkg/proxy/", "pkg/proxy/ratelimit.go:3:func allowTokenBucket() bool { return true }\n", record),
+		invokeBenchTool(indexDir, repos["zh-gateway"], "bx-mt-3", "Read", map[string]any{"file_path": zhRate}, record),
+		"[experience] settled", "令牌桶",
+	)
+
+	goGob := filepath.Join(repos["go-api"], "internal", "codec", "gob.go")
+	check("mt-turn0-cross-dedupe",
+		invokeBenchPrompt(indexDir, repos["go-api"], "bx-mt-4", "can internal/codec/gob.go keep gob_framing?", record),
+		invokeBenchTool(indexDir, repos["go-api"], "bx-mt-4", "Read", map[string]any{"file_path": goGob}, record),
+		"[experience] abandoned", "gob_framing",
+	)
+
+	r.MidTurnTrajectoryRecall.Cases++
+	jaRing := filepath.Join(repos["ja-ko-stream"], "src", "stream", "ring.ts")
+	txDir, mkErr := os.MkdirTemp("", "deja-bench-agy-*")
+	if mkErr != nil {
+		r.Failures = append(r.Failures, fmt.Sprintf("mid-turn mt-agy-read-file tempdir: %v", mkErr))
+		return
+	}
+	defer func() { _ = os.RemoveAll(txDir) }()
+	txPath := filepath.Join(txDir, "transcript.jsonl")
+	ringJSON, mErr := json.Marshal(jaRing)
+	if mErr != nil {
+		r.Failures = append(r.Failures, fmt.Sprintf("mid-turn mt-agy-read-file marshal: %v", mErr))
+		return
+	}
+	txData := `{"type":"USER_INPUT","content":"<USER_REQUEST>\ncheck stream buffer\n</USER_REQUEST>"}` + "\n" +
+		`{"type":"PLANNER_RESPONSE","tool_calls":[{"name":"read_file","args":{"Path":` + string(ringJSON) + `}}]}` + "\n"
+	if wErr := atomicfile.Write(txPath, []byte(txData), 0o600); wErr != nil {
+		r.Failures = append(r.Failures, fmt.Sprintf("mid-turn mt-agy-read-file write: %v", wErr))
+		return
+	}
+	agy1 := invokeBenchAntigravityRead(indexDir, repos["ja-ko-stream"], "bx-mt-5", txPath, "check stream buffer", 1, record)
+	agy2 := invokeBenchAntigravityRead(indexDir, repos["ja-ko-stream"], "bx-mt-5", txPath, "check stream buffer", 2, record)
+	lowAgy := strings.ToLower(cjkfold.String(agy1))
+	if strings.Contains(lowAgy, "[experience] settled") && strings.Contains(agy1, "リングバッファ") && strings.TrimSpace(agy2) == "{}" {
+		r.MidTurnTrajectoryRecall.Passed++
+	} else {
+		r.Failures = append(r.Failures, fmt.Sprintf("mid-turn mt-agy-read-file unexpected (inv1=%q inv2=%q)", strings.TrimSpace(agy1), strings.TrimSpace(agy2)))
 	}
 }
 
@@ -1114,6 +1618,42 @@ func evaluateNegativeCases(r *experienceReport, indexDir string, repos map[strin
 		}},
 		{"neg-16", func() string {
 			return invokeBenchPrompt(indexDir, repos["py-analytics"], "bx-neg-16", "should we enqueue jobs with bullmq?", record)
+		}},
+		{"neg-17", func() string {
+			return invokeBenchPrompt(indexDir, repos["go-api"], "bx-neg-17", "давай вернемся к вопросу как сделать наш инструмент умнее и будем развивать тему дальше", record)
+		}},
+		{"neg-18", func() string {
+			return invokeBenchPrompt(indexDir, repos["go-api"], "bx-neg-18", "what should we work on next to make our workflow cleaner and run the tests", record)
+		}},
+		{"neg-19", func() string {
+			return invokeBenchPrompt(indexDir, repos["zh-gateway"], "bx-neg-19", "请继续推进下一阶段的优化并运行测试", record)
+		}},
+		{"neg-20", func() string {
+			return invokeBenchPrompt(indexDir, repos["ja-ko-stream"], "bx-neg-20", "次のステップに進んでテストを確認しましょう", record)
+		}},
+		{"neg-21", func() string {
+			return invokeBenchPrompt(indexDir, repos["ja-ko-stream"], "bx-neg-21", "다음 단계로 계속 진행해서 테스트를 확인해 주세요", record)
+		}},
+		{"neg-22", func() string {
+			return invokeBenchPrompt(indexDir, repos["ru-billing"], "bx-neg-22", "подумаем как дальше улучшать инструмент и проверять тесты на следующем этапе", record)
+		}},
+		{"neg-23", func() string {
+			return invokeBenchTool(indexDir, repos["ru-billing"], "bx-neg-23", "Read", map[string]any{
+				"file_path": filepath.Join(repos["ru-billing"], "internal", "billing", "mart.go"),
+			}, record)
+		}},
+		{"neg-24", func() string {
+			return invokeBenchTool(indexDir, repos["py-analytics"], "bx-neg-24", "Read", map[string]any{
+				"file_path": filepath.Join(repos["py-analytics"], "pyproject.toml"),
+			}, record)
+		}},
+		{"neg-25", func() string {
+			return invokeBenchTool(indexDir, repos["zh-gateway"], "bx-neg-25", "Read", map[string]any{
+				"file_path": filepath.Join(repos["zh-gateway"], "pkg", "proxy", "health.go"),
+			}, record)
+		}},
+		{"neg-26", func() string {
+			return invokeBenchToolAfter(indexDir, repos["zh-gateway"], "bx-neg-26", "Bash", "rg -n Check pkg/proxy/", "pkg/proxy/health.go:5:func Check() {}\n", record)
 		}},
 	}
 	for _, tc := range cases {

@@ -560,7 +560,7 @@ func TestHookExperienceRadarClippingAndHandlers(t *testing.T) {
 		t.Errorf("expected empty for non-install cmd")
 	}
 	// oldText already contains bullmq -> editExperienceLine stays quiet.
-	if got := editExperienceLine(idxDir, repoRoot, "src/queue.ts", "import { Queue } from 'bullmq'", "new Worker('bullmq')", ""); got != "" {
+	if got := editExperienceLine(idxDir, repoRoot, "src/queue.ts", "import { Queue } from 'bullmq'", "new Worker('bullmq')", "", nil); got != "" {
 		t.Errorf("expected editExperienceLine suppressed when oldText already mentions subject, got %q", got)
 	}
 	if experienceSubjectInText("", "foo") || experienceSubjectInText("bullmq", "") {
@@ -805,16 +805,16 @@ func TestHookExperienceAndHookToolPatchCoverageEdges(t *testing.T) {
 	if got := commandExperienceLine(idxDir, repoRoot, "", "", nil); got != "" {
 		t.Errorf("expected empty on blank cmd, got %q", got)
 	}
-	if got := editExperienceLine("", repoRoot, "a.go", "a", "b", ""); got != "" {
+	if got := editExperienceLine("", repoRoot, "a.go", "a", "b", "", nil); got != "" {
 		t.Errorf("expected empty on blank dir, got %q", got)
 	}
-	if got := editExperienceLine(idxDir, repoRoot, "a.go", "same", "same", ""); got != "" {
+	if got := editExperienceLine(idxDir, repoRoot, "a.go", "same", "same", "", nil); got != "" {
 		t.Errorf("expected empty on equal old/new text, got %q", got)
 	}
-	if got := editExperienceLine(t.TempDir(), repoRoot, "a.go", "old", "new", ""); got != "" {
+	if got := editExperienceLine(t.TempDir(), repoRoot, "a.go", "old", "new", "", nil); got != "" {
 		t.Errorf("expected empty on unindexed dir, got %q", got)
 	}
-	if got := editExperienceLine(idxDir, repoRoot, "a.go", "old", "new", ""); false {
+	if got := editExperienceLine(idxDir, repoRoot, "a.go", "old", "new", "", nil); false {
 		_ = got
 	}
 	oldT, newT := toolEditOldNew(repoRoot, filepath.Join(repoRoot, "src", "cache.rs"), "", "", hookengine.ToolInput{
@@ -866,5 +866,625 @@ func TestHookExperienceAndHookToolPatchCoverageEdges(t *testing.T) {
 	}
 	if !strings.Contains(bashOut.String(), "badcli") {
 		t.Errorf("expected promotedCommandHookLine via runHookTool, got %q", bashOut.String())
+	}
+}
+
+func TestTrajectoryDeltaMidTurnWhisperOnReadAndSearch(t *testing.T) {
+	_ = hermeticEnv(t)
+	base := repoStandBase(t)
+	home := repoPerson(t, base, "alex")
+	idxDir := os.Getenv("DEJA_INDEX_DIR")
+	t.Setenv("DEJA_RECALL", "")
+	t.Setenv("DEJA_REPO", "")
+
+	repoRoot := filepath.Join(base, "alex", "mt-svc")
+	repoGit(t, base, "init", "-q", repoRoot)
+	for _, rel := range []string{"src/cache.rs", "internal/wire/codec.go", "package.json", "internal/billing/mart.go", "src/unrelated.go"} {
+		full := filepath.Join(repoRoot, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte("// source placeholder\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	repoGit(t, repoRoot, "add", ".")
+	repoGit(t, repoRoot, "commit", "-qm", "init mid-turn fixture")
+
+	folder := benchClaudeFolder(filepath.Join(home, "claude"), repoRoot)
+	cwdJSON := testJSONQuote(t, repoRoot)
+	rustPath := filepath.Join(repoRoot, "src", "cache.rs")
+	codecPath := filepath.Join(repoRoot, "internal", "wire", "codec.go")
+	pkgPath := filepath.Join(repoRoot, "package.json")
+	martPath := filepath.Join(repoRoot, "internal", "billing", "mart.go")
+	unrelatedPath := filepath.Join(repoRoot, "src", "unrelated.go")
+
+	writeClaudeFixture(t, filepath.Join(folder, "mt-ab-rust.jsonl"), "mt-ab-rust", []string{
+		`{"type":"user","sessionId":"mt-ab-rust","cwd":` + cwdJSON + `,"timestamp":"2026-10-10T09:00:00Z","message":{"role":"user","content":"protect shared cache across async tasks in src/cache.rs"}}`,
+		`{"type":"assistant","sessionId":"mt-ab-rust","cwd":` + cwdJSON + `,"timestamp":"2026-10-10T09:01:00Z","message":{"role":"assistant","content":[{"type":"tool_use","id":"mr1","name":"Edit","input":{"file_path":` + testJSONQuote(t, rustPath) + `,"old_string":"// source placeholder","new_string":"let lock = std::sync::RwLock::new(map);"}}]}}`,
+		`{"type":"user","sessionId":"mt-ab-rust","cwd":` + cwdJSON + `,"timestamp":"2026-10-10T09:01:30Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"mr1","content":"ok"}]}}`,
+		`{"type":"assistant","sessionId":"mt-ab-rust","cwd":` + cwdJSON + `,"timestamp":"2026-10-10T09:02:00Z","message":{"role":"assistant","content":[{"type":"tool_use","id":"mb1","name":"Bash","input":{"command":"cargo test"}}]}}`,
+		`{"type":"user","sessionId":"mt-ab-rust","cwd":` + cwdJSON + `,"timestamp":"2026-10-10T09:02:30Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"mb1","is_error":true,"content":"error: std::sync::RwLock deadlocks across await"}]}}`,
+		`{"type":"assistant","sessionId":"mt-ab-rust","cwd":` + cwdJSON + `,"timestamp":"2026-10-10T09:03:00Z","message":{"role":"assistant","content":[{"type":"text","text":"Switched to ` + "`tokio::sync::RwLock`" + ` instead of ` + "`std::sync::RwLock`" + ` because ` + "`std::sync::RwLock`" + ` deadlocks across await points."},{"type":"tool_use","id":"mr2","name":"Edit","input":{"file_path":` + testJSONQuote(t, rustPath) + `,"old_string":"let lock = std::sync::RwLock::new(map);","new_string":"let lock = tokio::sync::RwLock::new(map);"}}]}}`,
+		`{"type":"user","sessionId":"mt-ab-rust","cwd":` + cwdJSON + `,"timestamp":"2026-10-10T09:03:30Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"mr2","content":"ok"}]}}`,
+		`{"type":"assistant","sessionId":"mt-ab-rust","cwd":` + cwdJSON + `,"timestamp":"2026-10-10T09:04:00Z","message":{"role":"assistant","content":[{"type":"tool_use","id":"mb2","name":"Bash","input":{"command":"cargo test"}}]}}`,
+		`{"type":"user","sessionId":"mt-ab-rust","cwd":` + cwdJSON + `,"timestamp":"2026-10-10T09:04:30Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"mb2","content":"test result: ok. 8 passed; 0 failed"}]}}`,
+	})
+	writeClaudeFixture(t, filepath.Join(folder, "mt-set-codec.jsonl"), "mt-set-codec", []string{
+		`{"type":"user","sessionId":"mt-set-codec","cwd":` + cwdJSON + `,"timestamp":"2026-10-11T09:00:00Z","message":{"role":"user","content":"pick wire codec in internal/wire/codec.go"}}`,
+		`{"type":"assistant","sessionId":"mt-set-codec","cwd":` + cwdJSON + `,"timestamp":"2026-10-11T09:01:00Z","message":{"role":"assistant","content":[{"type":"tool_use","id":"mc1","name":"Edit","input":{"file_path":` + testJSONQuote(t, codecPath) + `,"old_string":"// source placeholder","new_string":"func Encode() {}"}},{"type":"tool_use","id":"mp1","name":"Edit","input":{"file_path":` + testJSONQuote(t, pkgPath) + `,"old_string":"// source placeholder","new_string":"{\"name\":\"mt-svc\"}"}}]}}`,
+		`{"type":"user","sessionId":"mt-set-codec","cwd":` + cwdJSON + `,"timestamp":"2026-10-11T09:01:30Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"mc1","content":"ok"},{"type":"tool_result","tool_use_id":"mp1","content":"ok"}]}}`,
+		`{"type":"assistant","sessionId":"mt-set-codec","cwd":` + cwdJSON + `,"timestamp":"2026-10-11T09:02:00Z","message":{"role":"assistant","content":[{"type":"text","text":"Settled on ` + "`msgpack`" + ` for wire framing because json allocation blew our 2ms latency budget."}]}}`,
+	})
+	writeClaudeFixture(t, filepath.Join(folder, "mt-con-mart.jsonl"), "mt-con-mart", []string{
+		`{"type":"user","sessionId":"mt-con-mart","cwd":` + cwdJSON + `,"timestamp":"2026-10-12T09:00:00Z","message":{"role":"user","content":"объясни витрина_сверки в internal/billing/mart.go"}}`,
+		`{"type":"assistant","sessionId":"mt-con-mart","cwd":` + cwdJSON + `,"timestamp":"2026-10-12T09:01:00Z","message":{"role":"assistant","content":[{"type":"text","text":"витрина_сверки — это агрегированная таблица расхождений биллинга по расчётным периодам."},{"type":"tool_use","id":"mm1","name":"Edit","input":{"file_path":` + testJSONQuote(t, martPath) + `,"old_string":"// source placeholder","new_string":"// витрина_сверки"}}]}}`,
+		`{"type":"user","sessionId":"mt-con-mart","cwd":` + cwdJSON + `,"timestamp":"2026-10-12T09:01:30Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"mm1","content":"ok"}]}}`,
+	})
+
+	if err := index.Ensure(idxDir, "", true, &bytes.Buffer{}); err != nil {
+		t.Fatalf("index.Ensure: %v", err)
+	}
+
+	extractBody := func(raw string) string {
+		if strings.TrimSpace(raw) == "" {
+			return ""
+		}
+		var resp sessionStartHookResponse
+		if err := json.Unmarshal([]byte(raw), &resp); err != nil {
+			t.Fatalf("unmarshal hook JSON %q: %v", raw, err)
+		}
+		ctx := resp.HookSpecificOutput.AdditionalContext
+		ctx = strings.TrimPrefix(ctx, recallRuleFrameHeader)
+		ctx = strings.TrimPrefix(ctx, recallFrameHeader)
+		ctx = strings.TrimSuffix(ctx, recallFrameFooter)
+		ctx = strings.TrimPrefix(ctx, "<deja-recall>")
+		ctx = strings.TrimSuffix(ctx, "</deja-recall>")
+		return strings.TrimSpace(ctx)
+	}
+	callRead := func(sid, path string) string {
+		t.Helper()
+		b, err := json.Marshal(map[string]any{
+			"hook_event_name": "PreToolUse",
+			"tool_name":       "Read",
+			"session_id":      sid,
+			"cwd":             repoRoot,
+			"tool_input":      map[string]any{"file_path": path},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out bytes.Buffer
+		if err := runHookTool(idxDir, bytes.NewReader(b), &out); err != nil {
+			t.Fatalf("runHookTool(Read %s): %v", path, err)
+		}
+		return out.String()
+	}
+	callRgAfter := func(sid, cmd, output string) string {
+		t.Helper()
+		b, err := json.Marshal(map[string]any{
+			"hook_event_name": "PostToolUse",
+			"tool_name":       "Bash",
+			"session_id":      sid,
+			"cwd":             repoRoot,
+			"tool_input":      map[string]any{"command": cmd},
+			"tool_response":   map[string]any{"output": output},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out bytes.Buffer
+		if err := runHookToolAfter(idxDir, bytes.NewReader(b), &out); err != nil {
+			t.Fatalf("runHookToolAfter(%s): %v", cmd, err)
+		}
+		return out.String()
+	}
+
+	// 1. PreToolUse Read on Abandoned file fires <=220B whisper once per session.
+	readAbOut := callRead("mt-read-1", rustPath)
+	readAbBody := extractBody(readAbOut)
+	if !strings.Contains(strings.ToLower(readAbBody), "[experience] abandoned") ||
+		!strings.Contains(strings.ToLower(readAbBody), "rwlock") ||
+		!strings.Contains(strings.ToLower(readAbBody), "tokio::sync::rwlock") {
+		t.Fatalf("Read on src/cache.rs missed actionable abandoned whisper, got %q", readAbOut)
+	}
+	if len(readAbBody) > 220 {
+		t.Fatalf("Read abandoned whisper exceeds 220B (%d): %q", len(readAbBody), readAbBody)
+	}
+	if dup := callRead("mt-read-1", rustPath); dup != "" {
+		t.Fatalf("repeat Read on src/cache.rs was not deduped: %q", dup)
+	}
+
+	// 2. PreToolUse Read on Settled file fires <=220B whisper once per session.
+	readSetOut := callRead("mt-read-2", codecPath)
+	readSetBody := extractBody(readSetOut)
+	if !strings.Contains(strings.ToLower(readSetBody), "[experience] settled msgpack") {
+		t.Fatalf("Read on internal/wire/codec.go missed settled whisper, got %q", readSetOut)
+	}
+	if len(readSetBody) > 220 {
+		t.Fatalf("Read settled whisper exceeds 220B (%d): %q", len(readSetBody), readSetBody)
+	}
+	if dup := callRead("mt-read-2", codecPath); dup != "" {
+		t.Fatalf("repeat Read on internal/wire/codec.go was not deduped: %q", dup)
+	}
+
+	// 3. Turn-0 -> mid-turn cross-hook dedupe.
+	promptPayload, err := json.Marshal(map[string]string{
+		"prompt":     "which framing does internal/wire/codec.go use for msgpack?",
+		"session_id": "mt-cross-1",
+		"cwd":        repoRoot,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var promptOut bytes.Buffer
+	if err := runHookPromptMode(idxDir, bytes.NewReader(promptPayload), &promptOut, true); err != nil {
+		t.Fatalf("runHookPromptMode: %v", err)
+	}
+	if !strings.Contains(strings.ToLower(promptOut.String()), "[experience] settled msgpack") {
+		t.Fatalf("Turn-0 prompt missed settled card for cross-hook dedupe: %q", promptOut.String())
+	}
+	if crossRead := callRead("mt-cross-1", codecPath); crossRead != "" {
+		t.Fatalf("mid-turn Read re-fired card already injected at Turn-0: %q", crossRead)
+	}
+
+	// 4. PostToolUse Bash rg discovery + cross-hook dedupe before Read.
+	rgOut := callRgAfter("mt-rg-1", "rg -n codec internal/", "internal/wire/codec.go:4:func Encode() {}\n")
+	rgBody := extractBody(rgOut)
+	if !strings.Contains(strings.ToLower(rgBody), "[experience] settled msgpack") {
+		t.Fatalf("PostToolUse Bash rg missed settled whisper, got %q", rgOut)
+	}
+	if dupRg := callRgAfter("mt-rg-1", "rg -n codec internal/", "internal/wire/codec.go:4:func Encode() {}\n"); dupRg != "" {
+		t.Fatalf("repeat PostToolUse Bash rg was not deduped: %q", dupRg)
+	}
+	if readAfterRg := callRead("mt-rg-1", codecPath); readAfterRg != "" {
+		t.Fatalf("subsequent Read re-fired card already delivered on rg discovery: %q", readAfterRg)
+	}
+
+	// 5. Antigravity PreInvocation invocationNum: 1 read_file step + invocationNum: 2 dedupe.
+	txPath := filepath.Join(t.TempDir(), "transcript.jsonl")
+	txLines := strings.Join([]string{
+		`{"type":"USER_INPUT","content":"<USER_REQUEST>\ninspect async cache behavior\n</USER_REQUEST>"}`,
+		`{"type":"PLANNER_RESPONSE","tool_calls":[{"name":"read_file","args":{"Path":` + testJSONQuote(t, rustPath) + `}}]}`,
+	}, "\n") + "\n"
+	if err := os.WriteFile(txPath, []byte(txLines), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	callAgy := func(inv int) antigravityHookResponse {
+		b, mErr := json.Marshal(map[string]any{
+			"invocationNum":  inv,
+			"conversationId": "mt-agy-1",
+			"workspacePaths": []string{repoRoot},
+			"transcriptPath": txPath,
+			"cwd":            repoRoot,
+			"lastUserInput":  "inspect async cache behavior",
+		})
+		if mErr != nil {
+			t.Fatal(mErr)
+		}
+		var out bytes.Buffer
+		if err := runHookAntigravity(idxDir, bytes.NewReader(b), &out); err != nil {
+			t.Fatalf("runHookAntigravity(inv=%d): %v", inv, err)
+		}
+		var resp antigravityHookResponse
+		if err := json.Unmarshal(bytes.TrimSpace(out.Bytes()), &resp); err != nil {
+			t.Fatalf("unmarshal antigravity output %q: %v", out.String(), err)
+		}
+		return resp
+	}
+	resp1 := callAgy(1)
+	if len(resp1.InjectSteps) == 0 ||
+		!strings.Contains(strings.ToLower(resp1.InjectSteps[0].EphemeralMessage), "[experience] abandoned") ||
+		!strings.Contains(strings.ToLower(resp1.InjectSteps[0].EphemeralMessage), "rwlock") {
+		t.Fatalf("antigravity invocationNum=1 read_file missed abandoned whisper: %+v", resp1)
+	}
+	resp2 := callAgy(2)
+	if len(resp2.InjectSteps) != 0 {
+		t.Fatalf("antigravity invocationNum=2 repeat read_file was not deduped: %+v", resp2)
+	}
+
+	// 6. Negative controls: hub manifest, Concept-only file, unrelated file, unrelated rg.
+	for _, neg := range []struct {
+		name string
+		out  string
+	}{
+		{"hub-manifest", callRead("mt-neg-1", pkgPath)},
+		{"concept-only", callRead("mt-neg-2", martPath)},
+		{"unrelated-read", callRead("mt-neg-3", unrelatedPath)},
+		{"unrelated-rg", callRgAfter("mt-neg-4", "rg -n foo src/", "src/unrelated.go:1:package src\n")},
+	} {
+		if strings.TrimSpace(neg.out) != "" {
+			t.Fatalf("negative control %s falsely fired: %q", neg.name, neg.out)
+		}
+	}
+}
+
+func TestRealHarnessEditAndPatchExperienceParity(t *testing.T) {
+	_ = hermeticEnv(t)
+	base := repoStandBase(t)
+	home := repoPerson(t, base, "alex")
+	idxDir := os.Getenv("DEJA_INDEX_DIR")
+	t.Setenv("DEJA_RECALL", "")
+	t.Setenv("DEJA_REPO", "")
+
+	repoRoot := filepath.Join(base, "alex", "parity-svc")
+	repoGit(t, base, "init", "-q", repoRoot)
+	for _, rel := range []string{"src/cache.rs", "internal/wire/codec.go", "package.json", "src/clean.go"} {
+		full := filepath.Join(repoRoot, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte("// source baseline\nlet cap = 32;\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	repoGit(t, repoRoot, "add", ".")
+	repoGit(t, repoRoot, "commit", "-qm", "init edit parity fixture")
+
+	folder := benchClaudeFolder(filepath.Join(home, "claude"), repoRoot)
+	cwdJSON := testJSONQuote(t, repoRoot)
+	rustPath := filepath.Join(repoRoot, "src", "cache.rs")
+	codecPath := filepath.Join(repoRoot, "internal", "wire", "codec.go")
+
+	writeClaudeFixture(t, filepath.Join(folder, "par-ab-rust.jsonl"), "par-ab-rust", []string{
+		`{"type":"user","sessionId":"par-ab-rust","cwd":` + cwdJSON + `,"timestamp":"2026-10-10T09:00:00Z","message":{"role":"user","content":"protect shared cache across async tasks in src/cache.rs"}}`,
+		`{"type":"assistant","sessionId":"par-ab-rust","cwd":` + cwdJSON + `,"timestamp":"2026-10-10T09:01:00Z","message":{"role":"assistant","content":[{"type":"tool_use","id":"pr1","name":"Edit","input":{"file_path":` + testJSONQuote(t, rustPath) + `,"old_string":"// source baseline","new_string":"let lock = std::sync::RwLock::new(map);"}}]}}`,
+		`{"type":"user","sessionId":"par-ab-rust","cwd":` + cwdJSON + `,"timestamp":"2026-10-10T09:01:30Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"pr1","content":"ok"}]}}`,
+		`{"type":"assistant","sessionId":"par-ab-rust","cwd":` + cwdJSON + `,"timestamp":"2026-10-10T09:02:00Z","message":{"role":"assistant","content":[{"type":"tool_use","id":"pb1","name":"Bash","input":{"command":"cargo test"}}]}}`,
+		`{"type":"user","sessionId":"par-ab-rust","cwd":` + cwdJSON + `,"timestamp":"2026-10-10T09:02:30Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"pb1","is_error":true,"content":"error: std::sync::RwLock deadlocks across await"}]}}`,
+		`{"type":"assistant","sessionId":"par-ab-rust","cwd":` + cwdJSON + `,"timestamp":"2026-10-10T09:03:00Z","message":{"role":"assistant","content":[{"type":"text","text":"Switched to ` + "`tokio::sync::RwLock`" + ` instead of ` + "`RwLock`" + ` because ` + "`std::sync::RwLock`" + ` deadlocks across await points."},{"type":"tool_use","id":"pr2","name":"Edit","input":{"file_path":` + testJSONQuote(t, rustPath) + `,"old_string":"let lock = std::sync::RwLock::new(map);","new_string":"let lock = tokio::sync::RwLock::new(map);"}}]}}`,
+		`{"type":"user","sessionId":"par-ab-rust","cwd":` + cwdJSON + `,"timestamp":"2026-10-10T09:03:30Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"pr2","content":"ok"}]}}`,
+	})
+	writeClaudeFixture(t, filepath.Join(folder, "par-set-codec.jsonl"), "par-set-codec", []string{
+		`{"type":"user","sessionId":"par-set-codec","cwd":` + cwdJSON + `,"timestamp":"2026-10-11T09:00:00Z","message":{"role":"user","content":"pick wire codec in internal/wire/codec.go"}}`,
+		`{"type":"assistant","sessionId":"par-set-codec","cwd":` + cwdJSON + `,"timestamp":"2026-10-11T09:01:00Z","message":{"role":"assistant","content":[{"type":"tool_use","id":"pc1","name":"Edit","input":{"file_path":` + testJSONQuote(t, codecPath) + `,"old_string":"// source baseline","new_string":"func Encode() {}"}}]}}`,
+		`{"type":"user","sessionId":"par-set-codec","cwd":` + cwdJSON + `,"timestamp":"2026-10-11T09:01:30Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"pc1","content":"ok"}]}}`,
+		`{"type":"assistant","sessionId":"par-set-codec","cwd":` + cwdJSON + `,"timestamp":"2026-10-11T09:02:00Z","message":{"role":"assistant","content":[{"type":"text","text":"Settled on ` + "`msgpack`" + ` for wire framing because json allocation blew our 2ms latency budget."}]}}`,
+	})
+
+	if err := index.Ensure(idxDir, "", true, &bytes.Buffer{}); err != nil {
+		t.Fatalf("index.Ensure: %v", err)
+	}
+
+	runToolPayload := func(payload map[string]any) string {
+		t.Helper()
+		b, err := json.Marshal(payload)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out bytes.Buffer
+		if err := runHookTool(idxDir, bytes.NewReader(b), &out); err != nil {
+			t.Fatalf("runHookTool: %v", err)
+		}
+		return out.String()
+	}
+
+	// 1. Claude PreToolUse Edit on Settled file (without prior Read) fires once, then dedupes.
+	claudeEdit1 := runToolPayload(map[string]any{
+		"hook_event_name": "PreToolUse",
+		"tool_name":       "Edit",
+		"session_id":      "par-claude-1",
+		"cwd":             repoRoot,
+		"tool_input": map[string]any{
+			"file_path":  codecPath,
+			"old_string": "let cap = 32;",
+			"new_string": "let cap = 64;",
+		},
+	})
+	if !strings.Contains(strings.ToLower(claudeEdit1), "[experience] settled msgpack") {
+		t.Fatalf("Claude Edit missed settled msgpack card: %q", claudeEdit1)
+	}
+	claudeEdit2 := runToolPayload(map[string]any{
+		"hook_event_name": "PreToolUse",
+		"tool_name":       "Edit",
+		"session_id":      "par-claude-1",
+		"cwd":             repoRoot,
+		"tool_input": map[string]any{
+			"file_path":  codecPath,
+			"old_string": "let cap = 64;",
+			"new_string": "let cap = 128;",
+		},
+	})
+	if strings.Contains(claudeEdit2, "[experience]") {
+		t.Fatalf("Claude repeat Edit was not deduped: %q", claudeEdit2)
+	}
+
+	// 2. Claude PreToolUse Edit on Abandoned file with unrelated code must remain silent.
+	unrelatedAbEdit := runToolPayload(map[string]any{
+		"hook_event_name": "PreToolUse",
+		"tool_name":       "Edit",
+		"session_id":      "par-claude-2",
+		"cwd":             repoRoot,
+		"tool_input": map[string]any{
+			"file_path":  rustPath,
+			"old_string": "let cap = 32;",
+			"new_string": "let cap = 64;",
+		},
+	})
+	if strings.Contains(unrelatedAbEdit, "[experience]") {
+		t.Fatalf("unrelated Edit on Abandoned file falsely fired: %q", unrelatedAbEdit)
+	}
+
+	// 3. Cursor preToolUse Write on Settled file fires once.
+	cursorWrite := runToolPayload(map[string]any{
+		"hook_event_name": "preToolUse",
+		"tool_name":       "Write",
+		"session_id":      "par-cursor-1",
+		"cwd":             repoRoot,
+		"tool_input": map[string]any{
+			"file_path": codecPath,
+			"file_text": "package wire\n// rewrite\n",
+		},
+	})
+	if !strings.Contains(strings.ToLower(cursorWrite), "[experience] settled msgpack") {
+		t.Fatalf("Cursor Write missed settled msgpack card: %q", cursorWrite)
+	}
+
+	// 4. Gemini CLI AfterTool replace emits Abandoned on RwLock insertion and Settled on codec.go.
+	gemAb := runToolPayload(map[string]any{
+		"hook_event_name": "AfterTool",
+		"tool_name":       "replace",
+		"session_id":      "par-gemini-1",
+		"cwd":             repoRoot,
+		"tool_input": map[string]any{
+			"file_path":  rustPath,
+			"old_string": "let cap = 32;",
+			"new_string": "let g = RwLock::new(cap);",
+		},
+	})
+	if !strings.Contains(strings.ToLower(gemAb), "[experience] abandoned") || !strings.Contains(strings.ToLower(gemAb), "rwlock") {
+		t.Fatalf("Gemini AfterTool replace missed abandoned RwLock card: %q", gemAb)
+	}
+	gemSet := runToolPayload(map[string]any{
+		"hook_event_name": "AfterTool",
+		"tool_name":       "replace",
+		"session_id":      "par-gemini-1",
+		"cwd":             repoRoot,
+		"tool_input": map[string]any{
+			"file_path":  codecPath,
+			"old_string": "let cap = 32;",
+			"new_string": "let cap = 99;",
+		},
+	})
+	if !strings.Contains(strings.ToLower(gemSet), "[experience] settled msgpack") {
+		t.Fatalf("Gemini AfterTool replace missed settled msgpack card: %q", gemSet)
+	}
+
+	// 5. Codex apply_patch & Bash heredoc apply_patch: Settled, Abandoned, selfID exclusion, and .seen dedupe.
+	codexSet1 := runToolPayload(map[string]any{
+		"hook_event_name": "PreToolUse",
+		"tool_name":       "apply_patch",
+		"session_id":      "par-codex-1",
+		"cwd":             repoRoot,
+		"tool_input": map[string]any{
+			"command": "*** Begin Patch\n*** Update File: internal/wire/codec.go\n@@\n-let cap = 32;\n+let cap = 48;\n*** End Patch",
+		},
+	})
+	if !strings.Contains(strings.ToLower(codexSet1), "[experience] settled msgpack") {
+		t.Fatalf("Codex apply_patch missed settled msgpack card: %q", codexSet1)
+	}
+	codexSet2 := runToolPayload(map[string]any{
+		"hook_event_name": "PreToolUse",
+		"tool_name":       "apply_patch",
+		"session_id":      "par-codex-1",
+		"cwd":             repoRoot,
+		"tool_input": map[string]any{
+			"command": "*** Begin Patch\n*** Update File: internal/wire/codec.go\n@@\n-let cap = 48;\n+let cap = 64;\n*** End Patch",
+		},
+	})
+	if strings.Contains(codexSet2, "[experience]") {
+		t.Fatalf("Codex repeat apply_patch was not deduped: %q", codexSet2)
+	}
+	codexSelf := runToolPayload(map[string]any{
+		"hook_event_name": "PreToolUse",
+		"tool_name":       "apply_patch",
+		"session_id":      "par-ab-rust",
+		"cwd":             repoRoot,
+		"tool_input": map[string]any{
+			"command": "*** Begin Patch\n*** Update File: src/cache.rs\n@@\n-let cap = 32;\n+let g = RwLock::new(cap);\n*** End Patch",
+		},
+	})
+	if strings.Contains(codexSelf, "[experience]") {
+		t.Fatalf("Codex apply_patch leaked selfID session experience back to itself: %q", codexSelf)
+	}
+	codexBashAb := runToolPayload(map[string]any{
+		"hook_event_name": "PreToolUse",
+		"tool_name":       "Bash",
+		"session_id":      "par-codex-2",
+		"cwd":             repoRoot,
+		"tool_input": map[string]any{
+			"command": "apply_patch <<'EOF'\n*** Begin Patch\n*** Update File: src/cache.rs\n@@\n-let cap = 32;\n+let g = RwLock::new(cap);\n*** End Patch\nEOF",
+		},
+	})
+	if !strings.Contains(strings.ToLower(codexBashAb), "[experience] abandoned") || !strings.Contains(strings.ToLower(codexBashAb), "rwlock") {
+		t.Fatalf("Codex Bash apply_patch missed abandoned RwLock card: %q", codexBashAb)
+	}
+}
+
+func TestOpencodeGeneratedPluginsRouteGrepAndGlobToAfter(t *testing.T) {
+	t.Cleanup(func() { opencodeVersionMajor = opencodeVersionMajorReal })
+
+	opencodeVersionMajor = func() int { return 2 }
+	v2 := opencodePluginJS("/bin/deja")
+	if opencodePluginShapeStale(v2) {
+		t.Fatal("generated 2.x plugin should not read as stale")
+	}
+	v2At := strings.Index(v2, "execute.after")
+	if v2At < 0 {
+		t.Fatal("2.x plugin missing execute.after")
+	}
+	v2Body := v2[v2At:]
+	for _, want := range []string{`tname === "grep" || tname === "glob"`, `runAfter(tname`, `"tool-after"`, `"hook-tool-after"`} {
+		if !strings.Contains(v2Body, want) {
+			t.Errorf("2.x execute.after missing %q", want)
+		}
+	}
+	if strings.Index(v2Body, `tname === "grep"`) > strings.Index(v2Body, "const fpath") {
+		t.Error("2.x execute.after checks fpath before grep/glob")
+	}
+
+	opencodeVersionMajor = func() int { return 1 }
+	v1 := opencodeLegacyPluginJS("/bin/deja")
+	if strings.Contains(v1, "%!") {
+		t.Fatalf("1.x plugin has malformed fmt verb:\n%s", v1)
+	}
+	v1At := strings.Index(v1, "tool.execute.after")
+	if v1At < 0 {
+		t.Fatal("1.x plugin missing tool.execute.after")
+	}
+	v1Body := v1[v1At:]
+	for _, want := range []string{`tname === "grep" || tname === "glob"`, `runAfter(tname`, `"tool-after"`, `hook-tool-after`} {
+		if !strings.Contains(v1Body, want) {
+			t.Errorf("1.x tool.execute.after missing %q", want)
+		}
+	}
+	if strings.Index(v1Body, `tname === "grep"`) > strings.Index(v1Body, "const fpath") {
+		t.Error("1.x tool.execute.after checks fpath before grep/glob")
+	}
+}
+
+func TestAntigravitySearchWhisperAndDedupe(t *testing.T) {
+	_ = hermeticEnv(t)
+	base := repoStandBase(t)
+	home := repoPerson(t, base, "alex")
+	idxDir := os.Getenv("DEJA_INDEX_DIR")
+	t.Setenv("DEJA_RECALL", "")
+	t.Setenv("DEJA_REPO", "")
+
+	repoRoot := filepath.Join(base, "alex", "agy-search-svc")
+	repoGit(t, base, "init", "-q", repoRoot)
+	for _, rel := range []string{"src/cache.rs", "internal/wire/codec.go"} {
+		full := filepath.Join(repoRoot, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte("// source baseline\nlet cap = 32;\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	repoGit(t, repoRoot, "add", ".")
+	repoGit(t, repoRoot, "commit", "-qm", "init antigravity search fixture")
+
+	folder := benchClaudeFolder(filepath.Join(home, "claude"), repoRoot)
+	cwdJSON := testJSONQuote(t, repoRoot)
+	rustPath := filepath.Join(repoRoot, "src", "cache.rs")
+	codecPath := filepath.Join(repoRoot, "internal", "wire", "codec.go")
+
+	writeClaudeFixture(t, filepath.Join(folder, "agy-ab-rust.jsonl"), "agy-ab-rust", []string{
+		`{"type":"user","sessionId":"agy-ab-rust","cwd":` + cwdJSON + `,"timestamp":"2026-10-10T09:00:00Z","message":{"role":"user","content":"protect shared cache across async tasks in src/cache.rs"}}`,
+		`{"type":"assistant","sessionId":"agy-ab-rust","cwd":` + cwdJSON + `,"timestamp":"2026-10-10T09:01:00Z","message":{"role":"assistant","content":[{"type":"tool_use","id":"ar1","name":"Edit","input":{"file_path":` + testJSONQuote(t, rustPath) + `,"old_string":"// source baseline","new_string":"let lock = std::sync::RwLock::new(map);"}}]}}`,
+		`{"type":"user","sessionId":"agy-ab-rust","cwd":` + cwdJSON + `,"timestamp":"2026-10-10T09:01:30Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"ar1","content":"ok"}]}}`,
+		`{"type":"assistant","sessionId":"agy-ab-rust","cwd":` + cwdJSON + `,"timestamp":"2026-10-10T09:02:00Z","message":{"role":"assistant","content":[{"type":"tool_use","id":"ab1","name":"Bash","input":{"command":"cargo test"}}]}}`,
+		`{"type":"user","sessionId":"agy-ab-rust","cwd":` + cwdJSON + `,"timestamp":"2026-10-10T09:02:30Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"ab1","is_error":true,"content":"error: std::sync::RwLock deadlocks across await"}]}}`,
+		`{"type":"assistant","sessionId":"agy-ab-rust","cwd":` + cwdJSON + `,"timestamp":"2026-10-10T09:03:00Z","message":{"role":"assistant","content":[{"type":"text","text":"Switched to ` + "`tokio::sync::RwLock`" + ` instead of ` + "`RwLock`" + ` because ` + "`std::sync::RwLock`" + ` deadlocks across await points."},{"type":"tool_use","id":"ar2","name":"Edit","input":{"file_path":` + testJSONQuote(t, rustPath) + `,"old_string":"let lock = std::sync::RwLock::new(map);","new_string":"let lock = tokio::sync::RwLock::new(map);"}}]}}`,
+		`{"type":"user","sessionId":"agy-ab-rust","cwd":` + cwdJSON + `,"timestamp":"2026-10-10T09:03:30Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"ar2","content":"ok"}]}}`,
+	})
+	writeClaudeFixture(t, filepath.Join(folder, "agy-set-codec.jsonl"), "agy-set-codec", []string{
+		`{"type":"user","sessionId":"agy-set-codec","cwd":` + cwdJSON + `,"timestamp":"2026-10-11T09:00:00Z","message":{"role":"user","content":"pick wire codec in internal/wire/codec.go"}}`,
+		`{"type":"assistant","sessionId":"agy-set-codec","cwd":` + cwdJSON + `,"timestamp":"2026-10-11T09:01:00Z","message":{"role":"assistant","content":[{"type":"tool_use","id":"ac1","name":"Edit","input":{"file_path":` + testJSONQuote(t, codecPath) + `,"old_string":"// source baseline","new_string":"func Encode() {}"}}]}}`,
+		`{"type":"user","sessionId":"agy-set-codec","cwd":` + cwdJSON + `,"timestamp":"2026-10-11T09:01:30Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"ac1","content":"ok"}]}}`,
+		`{"type":"assistant","sessionId":"agy-set-codec","cwd":` + cwdJSON + `,"timestamp":"2026-10-11T09:02:00Z","message":{"role":"assistant","content":[{"type":"text","text":"Settled on ` + "`msgpack`" + ` for wire framing because json allocation blew our 2ms latency budget."}]}}`,
+	})
+
+	if err := index.Ensure(idxDir, "", true, &bytes.Buffer{}); err != nil {
+		t.Fatalf("index.Ensure: %v", err)
+	}
+
+	invoke := func(convID, transcriptPath string) string {
+		t.Helper()
+		raw, err := json.Marshal(map[string]any{
+			"invocationNum":  1,
+			"workspacePaths": []string{repoRoot},
+			"transcriptPath": transcriptPath,
+			"conversationId": convID,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out bytes.Buffer
+		if err := runHookAntigravity(idxDir, bytes.NewReader(raw), &out); err != nil {
+			t.Fatalf("runHookAntigravity: %v", err)
+		}
+		var resp antigravityHookResponse
+		if err := json.Unmarshal(bytes.TrimSpace(out.Bytes()), &resp); err != nil {
+			t.Fatalf("bad JSON %q: %v", out.String(), err)
+		}
+		var b strings.Builder
+		for _, s := range resp.InjectSteps {
+			b.WriteString(s.EphemeralMessage)
+			b.WriteByte('\n')
+		}
+		return b.String()
+	}
+
+	writeTranscript := func(name string, lines []string) string {
+		t.Helper()
+		p := filepath.Join(base, name)
+		if err := os.WriteFile(p, []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+
+	// a) grep_search followed by generic output whispers Settled msgpack.
+	trA := filepath.Join(base, "agy-grep.jsonl")
+	linesA := make([]string, 0, 5)
+	linesA = append(linesA,
+		`{"type":"USER_INPUT","created_at":"2026-10-15T10:00:00Z","content":"<USER_REQUEST>\ncheck the current behavior\n</USER_REQUEST>"}`,
+		`{"type":"PLANNER_RESPONSE","created_at":"2026-10-15T10:00:05Z","content":"Searching","tool_calls":[{"name":"grep_search","args":{"Query":"Encode","SearchPath":"internal"}}]}`,
+		`{"type":"GENERIC","created_at":"2026-10-15T10:00:06Z","content":"Output:\ninternal/wire/codec.go:12:func Encode() {}\n"}`,
+	)
+	if err := os.WriteFile(trA, []byte(strings.Join(linesA, "\n")+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	gotA := invoke("agy-conv-grep", trA)
+	if !strings.Contains(strings.ToLower(gotA), "[experience] settled msgpack") {
+		t.Fatalf("grep_search whisper missed settled msgpack: %q", gotA)
+	}
+
+	// b) Follow-up read_file on the same codec.go in same conversationId is deduped.
+	linesA = append(linesA,
+		`{"type":"PLANNER_RESPONSE","created_at":"2026-10-15T10:00:10Z","content":"Reading codec","tool_calls":[{"name":"read_file","args":{"AbsolutePath":`+testJSONQuote(t, codecPath)+`,"file_path":`+testJSONQuote(t, codecPath)+`}}]}`,
+		`{"type":"GENERIC","created_at":"2026-10-15T10:00:11Z","content":"Output:\npackage wire\n"}`,
+	)
+	if err := os.WriteFile(trA, []byte(strings.Join(linesA, "\n")+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	gotB := invoke("agy-conv-grep", trA)
+	if strings.Contains(gotB, "[experience]") {
+		t.Fatalf("follow-up read_file re-emitted deduped experience card: %q", gotB)
+	}
+
+	// c) run_command running rg whispers Abandoned RwLock.
+	trC := writeTranscript("agy-rg.jsonl", []string{
+		`{"type":"USER_INPUT","created_at":"2026-10-15T10:01:00Z","content":"<USER_REQUEST>\ncheck the current behavior\n</USER_REQUEST>"}`,
+		`{"type":"PLANNER_RESPONSE","created_at":"2026-10-15T10:01:05Z","content":"Searching cache","tool_calls":[{"name":"run_command","args":{"CommandLine":"rg -n RwLock src/"}}]}`,
+		`{"type":"GENERIC","created_at":"2026-10-15T10:01:06Z","content":"The command exited with code 0.\nCommand output:\nsrc/cache.rs:4:let cap = 32;\n"}`,
+	})
+	gotC := invoke("agy-conv-rg", trC)
+	if !strings.Contains(strings.ToLower(gotC), "[experience] abandoned") || !strings.Contains(strings.ToLower(gotC), "rwlock") {
+		t.Fatalf("run_command rg whisper missed abandoned RwLock: %q", gotC)
+	}
+
+	// d) External MCP search locate whispers Settled msgpack.
+	trD := writeTranscript("agy-mcp-locate.jsonl", []string{
+		`{"type":"USER_INPUT","created_at":"2026-10-15T10:02:00Z","content":"<USER_REQUEST>\ncheck the current behavior\n</USER_REQUEST>"}`,
+		`{"type":"PLANNER_RESPONSE","created_at":"2026-10-15T10:02:05Z","content":"Locating symbols","tool_calls":[{"name":"mcp_codesearch_locate","args":{"where":` + cwdJSON + `,"question":"Encode"}}]}`,
+		`{"type":"GENERIC","created_at":"2026-10-15T10:02:06Z","content":"Output:\ninternal/wire/codec.go:12:func Encode() {}\n"}`,
+	})
+	gotD := invoke("agy-conv-locate", trD)
+	if !strings.Contains(strings.ToLower(gotD), "[experience] settled msgpack") {
+		t.Fatalf("mcp locate whisper missed settled msgpack: %q", gotD)
+	}
+
+	// e) Failed search command never whispers an experience card.
+	trE := writeTranscript("agy-rg-fail.jsonl", []string{
+		`{"type":"USER_INPUT","created_at":"2026-10-15T10:03:00Z","content":"<USER_REQUEST>\ncheck the current behavior\n</USER_REQUEST>"}`,
+		`{"type":"PLANNER_RESPONSE","created_at":"2026-10-15T10:03:05Z","content":"Searching missing","tool_calls":[{"name":"run_command","args":{"CommandLine":"rg -n missing src/"}}]}`,
+		`{"type":"GENERIC","created_at":"2026-10-15T10:03:06Z","content":"The command exited with code 1.\nCommand output:\nsrc/cache.rs:4:nope\n"}`,
+	})
+	gotE := invoke("agy-conv-fail", trE)
+	if strings.Contains(gotE, "[experience]") {
+		t.Fatalf("failed search command unexpectedly emitted experience card: %q", gotE)
 	}
 }

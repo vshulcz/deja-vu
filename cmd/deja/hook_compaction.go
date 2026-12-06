@@ -506,7 +506,23 @@ func compactionRecovery(dir, sessionID, cwd string) (index.CompactionState, stri
 	case current.Head != captured.Head || current.Branch != captured.Branch || current.WorktreeState != captured.WorktreeState:
 		state.Data.Freshness.Error = "Repository changed since compaction. Revalidate conclusions and rerun relevant tests."
 	}
-	packet := digest.RenderCompactionContext(state.Data, compactionRecoveryBytes-recallFrameOverhead-1)
+	budget := compactionRecoveryBytes - recallFrameOverhead - 1
+	radar := experienceRadarBlock(dir, experienceAllowedProjects(state.Workspace, pol))
+	renderBudget := budget
+	if radar != "" {
+		if reserve := len(radar) + 2; renderBudget > reserve {
+			renderBudget -= reserve
+		}
+	}
+	packet := digest.RenderCompactionContext(state.Data, renderBudget)
+	if radar != "" {
+		switch {
+		case packet == "" && len(radar) <= budget:
+			packet = radar
+		case packet != "" && len(packet)+2+len(radar) <= budget:
+			packet += "\n\n" + radar
+		}
+	}
 	return state, frameRecall(packet)
 }
 
