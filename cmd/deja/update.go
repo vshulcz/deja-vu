@@ -111,6 +111,8 @@ type updateConfig struct {
 	download       updateDownloader
 }
 
+var updateFlags = []string{"--force", "--refresh-plugins"}
+
 func runUpdate(args []string, out io.Writer) error {
 	force := false
 	refreshPlugins := false
@@ -121,7 +123,10 @@ func runUpdate(args []string, out io.Writer) error {
 		case "--refresh-plugins":
 			refreshPlugins = true
 		default:
-			return fmt.Errorf("update takes no arguments except --force, got %q", a)
+			if strings.HasPrefix(a, "-") {
+				return unknownFlag("update", a, updateFlags)
+			}
+			return fmt.Errorf("update takes no positional arguments — got %q", a)
 		}
 	}
 	if refreshPlugins && force {
