@@ -94,6 +94,18 @@ func (a *tuiApp) handleModal(ev tui.Event) {
 			a.m.filter = a.m.filter[:k-1]
 			a.m.sel = 0
 		}
+	case tui.KeyCtrl:
+		if a.modal != modalContinue {
+			return
+		}
+		switch ev.Rune {
+		case 'u':
+			a.m.filter = nil
+			a.m.sel = 0
+		case 'w':
+			a.m.filter = dropWord(a.m.filter)
+			a.m.sel = 0
+		}
 	case tui.KeyRune:
 		if a.modal == modalAgents {
 			if ev.Rune == ' ' && a.m.sel < n {

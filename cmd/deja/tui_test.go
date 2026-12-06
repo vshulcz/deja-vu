@@ -2074,6 +2074,26 @@ func TestTUIContinueIn(t *testing.T) {
 	}
 }
 
+func TestTUIContinueFilterCtrlKeys(t *testing.T) {
+	dir, _ := tuiStore(t)
+	a := newTestTUI(t, dir)
+	a.openContinue()
+	ctrl := func(r rune) tui.Event { return tui.Event{Kind: tui.EvKey, Key: tui.KeyCtrl, Rune: r} }
+	a.m.filter = []rune("double charges")
+	a.m.sel = 2
+	a.handleModal(ctrl('w'))
+	if string(a.m.filter) != "double " || a.m.sel != 0 {
+		t.Errorf("ctrl-w drops the word in continue: filter %q, sel %d", string(a.m.filter), a.m.sel)
+	}
+	a.handleModal(ctrl('u'))
+	if len(a.m.filter) != 0 || a.m.sel != 0 {
+		t.Errorf("ctrl-u clears the continue filter: filter %q, sel %d", string(a.m.filter), a.m.sel)
+	}
+	if a.modal != modalContinue {
+		t.Error("ctrl-u and ctrl-w keep the continue modal open")
+	}
+}
+
 func TestTUIAgentsFilter(t *testing.T) {
 	dir, _ := tuiStore(t)
 	a := newTestTUI(t, dir)
