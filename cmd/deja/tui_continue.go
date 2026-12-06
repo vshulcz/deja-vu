@@ -200,7 +200,7 @@ func (a *tuiApp) drawContinue() {
 		total = line[len(ts)-1] + 1
 	}
 	const chrome = 11 // title, filter, note, button, the gaps and the border
-	room := min(total, p.H-2-chrome)
+	room := max(1, min(total, p.H-2-chrome))
 	x, y, iw := a.modalBox(76, room+chrome)
 	right := x + iw
 	cx := p.Put(x, y, "Continue this session in…", bold(cText), right)
