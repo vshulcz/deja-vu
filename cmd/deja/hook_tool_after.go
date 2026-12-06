@@ -58,6 +58,11 @@ type toolAfterInput struct {
 		CmdLine          string          `json:"command_line"`
 		Cmd              string          `json:"cmd"`
 		Script           string          `json:"script"`
+		Pattern          string          `json:"pattern"`
+		PatternCap       string          `json:"Pattern"`
+		Query            string          `json:"query"`
+		QueryCap         string          `json:"Query"`
+		Question         string          `json:"question"`
 		Args             any             `json:"args"`
 		CWD              string          `json:"cwd"`
 		CwdCamel         string          `json:"CWD"`
@@ -138,6 +143,23 @@ func (i *toolAfterInput) adopt() {
 		cmd += sources.CommandArgs(i.ToolInput.Args)
 	}
 	i.ToolInput.Command = cmd
+}
+
+func (i *toolAfterInput) searchQueryText(cmdTool bool, cmdStr string) string {
+	if cmdTool && isSearchCommand(cmdStr) {
+		return searchCommandQueryText(cmdStr)
+	}
+	if q := firstNonEmpty(i.ToolInput.Pattern, i.ToolInput.PatternCap, i.ToolInput.Query, i.ToolInput.QueryCap, i.ToolInput.Question); q != "" {
+		return q
+	}
+	for _, rawArgs := range []json.RawMessage{i.ToolInput.ToolArgs, i.ToolInput.ToolArgsSnake, i.ToolArgs, i.ToolArgsSnake} {
+		if args := copilotToolArgs(rawArgs); args != nil {
+			if q := mapString(args, "pattern", "Pattern", "query", "Query", "question"); q != "" {
+				return q
+			}
+		}
+	}
+	return ""
 }
 
 func runHookToolAfter(dir string, stdin io.Reader, stdout io.Writer) error {
@@ -269,7 +291,7 @@ func runHookToolAfterMode(dir string, stdin io.Reader, stdout io.Writer, plain b
 		}
 	}
 	if line == "" && ((cmdTool && isSearchCommand(cmdStr)) || searchTool) {
-		line = searchOutputExperienceLine(dir, resolvedCWD, out, sessionID)
+		line = searchOutputExperienceLine(dir, resolvedCWD, input.searchQueryText(cmdTool, cmdStr), out, sessionID)
 	}
 	if line == "" {
 		return nil

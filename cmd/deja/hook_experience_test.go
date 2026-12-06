@@ -1488,3 +1488,263 @@ func TestAntigravitySearchWhisperAndDedupe(t *testing.T) {
 		t.Fatalf("failed search command unexpectedly emitted experience card: %q", gotE)
 	}
 }
+
+func TestMidTurnExperienceDeliveryPrecision(t *testing.T) {
+	_ = hermeticEnv(t)
+	base := repoStandBase(t)
+	home := repoPerson(t, base, "alex")
+	idxDir := os.Getenv("DEJA_INDEX_DIR")
+	t.Setenv("DEJA_RECALL", "")
+	t.Setenv("DEJA_REPO", "")
+	t.Setenv("DEJA_COMMAND_HINTS", "")
+
+	repoRoot := filepath.Join(base, "alex", "prec-svc")
+	repoGit(t, base, "init", "-q", repoRoot)
+	rels := []string{
+		"src/jobs/queue.ts",
+		"internal/wire/codec.go",
+		"package.json",
+		"src/unrelated.go",
+		"src/other.go",
+		"internal/files/file1.go",
+		"internal/files/file2.go",
+		"internal/files/file3.go",
+		"internal/files/file4.go",
+		"internal/files/file5.go",
+		"internal/files/file6.go",
+		"internal/files/file7.go",
+		"internal/files/file8.go",
+	}
+	for _, rel := range rels {
+		full := filepath.Join(repoRoot, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte("// source baseline\nlet cap = 32;\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	repoGit(t, repoRoot, "add", ".")
+	repoGit(t, repoRoot, "commit", "-qm", "init precision fixture")
+
+	folder := benchClaudeFolder(filepath.Join(home, "claude"), repoRoot)
+	cwdJSON := testJSONQuote(t, repoRoot)
+	queuePath := filepath.Join(repoRoot, "src", "jobs", "queue.ts")
+	codecPath := filepath.Join(repoRoot, "internal", "wire", "codec.go")
+	file8Path := filepath.Join(repoRoot, "internal", "files", "file8.go")
+	unrelatedPath := filepath.Join(repoRoot, "src", "unrelated.go")
+	otherPath := filepath.Join(repoRoot, "src", "other.go")
+	newStreamPath := filepath.Join(repoRoot, "internal", "wire", "stream.go")
+
+	writeClaudeFixture(t, filepath.Join(folder, "prec-ab-bullmq.jsonl"), "prec-ab-bullmq", []string{
+		`{"type":"user","sessionId":"prec-ab-bullmq","cwd":` + cwdJSON + `,"timestamp":"2026-10-10T09:00:00Z","message":{"role":"user","content":"wire retries in src/jobs/queue.ts"}}`,
+		`{"type":"assistant","sessionId":"prec-ab-bullmq","cwd":` + cwdJSON + `,"timestamp":"2026-10-10T09:01:00Z","message":{"role":"assistant","content":[{"type":"tool_use","id":"pb1","name":"Edit","input":{"file_path":` + testJSONQuote(t, queuePath) + `,"old_string":"// source baseline","new_string":"// bullmq setup"}}]}}`,
+		`{"type":"user","sessionId":"prec-ab-bullmq","cwd":` + cwdJSON + `,"timestamp":"2026-10-10T09:01:30Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"pb1","content":"ok"}]}}`,
+		`{"type":"assistant","sessionId":"prec-ab-bullmq","cwd":` + cwdJSON + `,"timestamp":"2026-10-10T09:02:00Z","message":{"role":"assistant","content":[{"type":"tool_use","id":"pb2","name":"Bash","input":{"command":"npm install bullmq"}}]}}`,
+		`{"type":"user","sessionId":"prec-ab-bullmq","cwd":` + cwdJSON + `,"timestamp":"2026-10-10T09:02:30Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"pb2","is_error":true,"content":"ERR bullmq Redis max clients exceeded"}]}}`,
+		`{"type":"assistant","sessionId":"prec-ab-bullmq","cwd":` + cwdJSON + `,"timestamp":"2026-10-10T09:03:00Z","message":{"role":"assistant","content":[{"type":"text","text":"Dropped ` + "`bullmq`" + ` and switched to ` + "`sql_outbox`" + ` because Redis connection limit exhausted."}]}}`,
+	})
+	writeClaudeFixture(t, filepath.Join(folder, "prec-set-msgpack.jsonl"), "prec-set-msgpack", []string{
+		`{"type":"user","sessionId":"prec-set-msgpack","cwd":` + cwdJSON + `,"timestamp":"2026-10-11T09:00:00Z","message":{"role":"user","content":"pick wire codec in internal/wire/codec.go"}}`,
+		`{"type":"assistant","sessionId":"prec-set-msgpack","cwd":` + cwdJSON + `,"timestamp":"2026-10-11T09:01:00Z","message":{"role":"assistant","content":[{"type":"tool_use","id":"pm1","name":"Edit","input":{"file_path":` + testJSONQuote(t, codecPath) + `,"old_string":"// source baseline","new_string":"func Encode() {}"}}]}}`,
+		`{"type":"user","sessionId":"prec-set-msgpack","cwd":` + cwdJSON + `,"timestamp":"2026-10-11T09:01:30Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"pm1","content":"ok"}]}}`,
+		`{"type":"assistant","sessionId":"prec-set-msgpack","cwd":` + cwdJSON + `,"timestamp":"2026-10-11T09:02:00Z","message":{"role":"assistant","content":[{"type":"text","text":"Settled on ` + "`msgpack`" + ` for wire framing because allocation blew our 2ms latency budget."}]}}`,
+	})
+	writeClaudeFixture(t, filepath.Join(folder, "prec-set-cbor.jsonl"), "prec-set-cbor", []string{
+		`{"type":"user","sessionId":"prec-set-cbor","cwd":` + cwdJSON + `,"timestamp":"2026-10-12T09:00:00Z","message":{"role":"user","content":"pick snapshot format in internal/files/file8.go"}}`,
+		`{"type":"assistant","sessionId":"prec-set-cbor","cwd":` + cwdJSON + `,"timestamp":"2026-10-12T09:01:00Z","message":{"role":"assistant","content":[{"type":"tool_use","id":"pc1","name":"Edit","input":{"file_path":` + testJSONQuote(t, file8Path) + `,"old_string":"// source baseline","new_string":"func Snapshot() {}"}}]}}`,
+		`{"type":"user","sessionId":"prec-set-cbor","cwd":` + cwdJSON + `,"timestamp":"2026-10-12T09:01:30Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"pc1","content":"ok"}]}}`,
+		`{"type":"assistant","sessionId":"prec-set-cbor","cwd":` + cwdJSON + `,"timestamp":"2026-10-12T09:02:00Z","message":{"role":"assistant","content":[{"type":"text","text":"Settled on ` + "`cbor`" + ` for binary snapshots because plain text dumps grew too large."}]}}`,
+	})
+
+	if err := index.Ensure(idxDir, "", true, &bytes.Buffer{}); err != nil {
+		t.Fatalf("index.Ensure: %v", err)
+	}
+
+	callAfter := func(payload map[string]any) string {
+		t.Helper()
+		b, err := json.Marshal(payload)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out bytes.Buffer
+		if err := runHookToolAfter(idxDir, bytes.NewReader(b), &out); err != nil {
+			t.Fatalf("runHookToolAfter: %v", err)
+		}
+		return strings.ToLower(out.String())
+	}
+	callTool := func(payload map[string]any) string {
+		t.Helper()
+		b, err := json.Marshal(payload)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out bytes.Buffer
+		if err := runHookTool(idxDir, bytes.NewReader(b), &out); err != nil {
+			t.Fatalf("runHookTool: %v", err)
+		}
+		return strings.ToLower(out.String())
+	}
+
+	// 1. PostToolUse search: >=8 files in output still surfaces linked card.
+	var manyOut strings.Builder
+	for i := 1; i <= 8; i++ {
+		manyOut.WriteString("internal/files/file")
+		manyOut.WriteByte(byte('0' + i))
+		manyOut.WriteString(".go:1:package files\n")
+	}
+	gotMany := callAfter(map[string]any{
+		"hook_event_name": "PostToolUse",
+		"tool_name":       "Bash",
+		"session_id":      "prec-rg-many",
+		"cwd":             repoRoot,
+		"tool_input":      map[string]any{"command": "rg -n unrelated internal/files/"},
+		"tool_response":   map[string]any{"output": manyOut.String()},
+	})
+	if !strings.Contains(gotMany, "[experience] settled cbor") {
+		t.Fatalf("rg over 8 files missed settled cbor card: %q", gotMany)
+	}
+
+	// Structured Grep and Bash rg on hub manifest match via query text.
+	gotGrep := callAfter(map[string]any{
+		"hook_event_name": "PostToolUse",
+		"tool_name":       "Grep",
+		"session_id":      "prec-grep-pattern",
+		"cwd":             repoRoot,
+		"tool_input":      map[string]any{"pattern": "bullmq"},
+		"tool_response":   map[string]any{"output": "package.json:4:  \"bullmq\": \"^5.0.0\"\n"},
+	})
+	if !strings.Contains(gotGrep, "[experience] abandoned bullmq") {
+		t.Fatalf("Grep pattern on hub manifest missed abandoned bullmq card: %q", gotGrep)
+	}
+	gotRgPkg := callAfter(map[string]any{
+		"hook_event_name": "PostToolUse",
+		"tool_name":       "Bash",
+		"session_id":      "prec-rg-pkg",
+		"cwd":             repoRoot,
+		"tool_input":      map[string]any{"command": "rg -n bullmq package.json"},
+		"tool_response":   map[string]any{"output": "package.json:4:  \"bullmq\": \"^5.0.0\"\n"},
+	})
+	if !strings.Contains(gotRgPkg, "[experience] abandoned bullmq") {
+		t.Fatalf("Bash rg on hub manifest missed abandoned bullmq card: %q", gotRgPkg)
+	}
+
+	// Negative flag guard: CLI flags like --cbor / --msgpack / --json must not match subjects.
+	for i, cmd := range []string{
+		"rg --cbor unrelated " + unrelatedPath,
+		"rg --msgpack unrelated " + unrelatedPath,
+		"rg --json unrelated " + unrelatedPath,
+	} {
+		gotFlag := callAfter(map[string]any{
+			"hook_event_name": "PostToolUse",
+			"tool_name":       "Bash",
+			"session_id":      "prec-flag-" + string(byte('0'+i)),
+			"cwd":             repoRoot,
+			"tool_input":      map[string]any{"command": cmd},
+			"tool_response":   map[string]any{"output": "src/unrelated.go:1:package src\n"},
+		})
+		if strings.Contains(gotFlag, "[experience]") {
+			t.Fatalf("flag guard failed for %q: %q", cmd, gotFlag)
+		}
+	}
+
+	// 2. Brand-new Write introducing settled msgpack surfaces settled card;
+	// unlinked Edit where msgpack was already in old_string stays silent.
+	gotNewWrite := callTool(map[string]any{
+		"hook_event_name": "PreToolUse",
+		"tool_name":       "Write",
+		"session_id":      "prec-new-write",
+		"cwd":             repoRoot,
+		"tool_input": map[string]any{
+			"file_path": newStreamPath,
+			"content":   "package wire\n// frame payloads with msgpack\nfunc Stream() {}\n",
+		},
+	})
+	if !strings.Contains(gotNewWrite, "[experience] settled msgpack") {
+		t.Fatalf("brand-new Write introducing msgpack missed settled card: %q", gotNewWrite)
+	}
+	gotAlready := callTool(map[string]any{
+		"hook_event_name": "PreToolUse",
+		"tool_name":       "Edit",
+		"session_id":      "prec-edit-already",
+		"cwd":             repoRoot,
+		"tool_input": map[string]any{
+			"file_path":  otherPath,
+			"old_string": "// msgpack baseline\nlet cap = 32;",
+			"new_string": "// msgpack baseline\nlet cap = 64;",
+		},
+	})
+	if strings.Contains(gotAlready, "[experience]") {
+		t.Fatalf("Edit on unlinked file with msgpack already in old_string falsely fired: %q", gotAlready)
+	}
+	gotLinked := callTool(map[string]any{
+		"hook_event_name": "PreToolUse",
+		"tool_name":       "Edit",
+		"session_id":      "prec-edit-linked",
+		"cwd":             repoRoot,
+		"tool_input": map[string]any{
+			"file_path":  codecPath,
+			"old_string": "let cap = 32;",
+			"new_string": "let cap = 64;",
+		},
+	})
+	if !strings.Contains(gotLinked, "[experience] settled msgpack") {
+		t.Fatalf("linked Edit on codec.go lost settled msgpack card: %q", gotLinked)
+	}
+
+	// 3. PreToolUse Bash: settled package install, non-install CLI tool, cross-hook dedupe, and negatives.
+	gotInstallSet := callTool(map[string]any{
+		"hook_event_name": "PreToolUse",
+		"tool_name":       "Bash",
+		"session_id":      "prec-go-get",
+		"cwd":             repoRoot,
+		"tool_input":      map[string]any{"command": "go get github.com/vmihailenco/msgpack/v5"},
+	})
+	if !strings.Contains(gotInstallSet, "[experience] settled msgpack") {
+		t.Fatalf("go get msgpack missed settled card: %q", gotInstallSet)
+	}
+
+	gotNpx := callTool(map[string]any{
+		"hook_event_name": "PreToolUse",
+		"tool_name":       "Bash",
+		"session_id":      "prec-cmd-ab",
+		"cwd":             repoRoot,
+		"tool_input":      map[string]any{"command": "npx bullmq worker"},
+	})
+	if !strings.Contains(gotNpx, "[experience] abandoned bullmq") {
+		t.Fatalf("npx bullmq worker missed abandoned bullmq card: %q", gotNpx)
+	}
+	gotNpxDup := callTool(map[string]any{
+		"hook_event_name": "PreToolUse",
+		"tool_name":       "Bash",
+		"session_id":      "prec-cmd-ab",
+		"cwd":             repoRoot,
+		"tool_input":      map[string]any{"command": "npx bullmq worker --dry-run"},
+	})
+	if strings.Contains(gotNpxDup, "[experience] abandoned bullmq") {
+		t.Fatalf("repeat Bash command re-emitted bullmq card: %q", gotNpxDup)
+	}
+	gotReadAfterBash := callTool(map[string]any{
+		"hook_event_name": "PreToolUse",
+		"tool_name":       "Read",
+		"session_id":      "prec-cmd-ab",
+		"cwd":             repoRoot,
+		"tool_input":      map[string]any{"file_path": queuePath},
+	})
+	if strings.Contains(gotReadAfterBash, "[experience] abandoned bullmq") {
+		t.Fatalf("Read after Bash command re-emitted bullmq card (cross-hook dedupe failed): %q", gotReadAfterBash)
+	}
+
+	for i, cmd := range []string{"rg bullmq src/", "npm uninstall bullmq", "ls -la"} {
+		gotNeg := callTool(map[string]any{
+			"hook_event_name": "PreToolUse",
+			"tool_name":       "Bash",
+			"session_id":      "prec-bash-neg-" + string(byte('0'+i)),
+			"cwd":             repoRoot,
+			"tool_input":      map[string]any{"command": cmd},
+		})
+		if strings.Contains(gotNeg, "[experience]") {
+			t.Fatalf("negative Bash control %q unexpectedly emitted experience card: %q", cmd, gotNeg)
+		}
+	}
+}

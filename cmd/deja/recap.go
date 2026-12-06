@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"sort"
 	"strconv"
 	"strings"
@@ -90,7 +89,7 @@ func runRecap(dir string, args []string, stdout io.Writer) error {
 			return fmt.Errorf("recap: unknown flag %q — it takes --since 7d, --limit n and --json", args[i])
 		}
 	}
-	if err := index.Ensure(dir, "", false, os.Stderr); err != nil {
+	if err := ensureForCLIRead(dir); err != nil {
 		return ensureError(dir, err)
 	}
 	pol := policy.Load()

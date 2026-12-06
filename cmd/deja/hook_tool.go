@@ -1748,22 +1748,191 @@ func splitShellTokens(seg string) []string {
 
 func isReadOnlyShellCommand(cmd string) bool {
 	noHeredoc := strings.TrimSpace(stripCommandHeredocs(cmd))
-	if noHeredoc == "" {
+	if noHeredoc == "" || hasCommandSubstitution(noHeredoc) {
 		return false
 	}
 	segs := splitCommandSegments(noHeredoc)
 	if len(segs) == 0 {
 		return false
 	}
+	sawCmd := false
 	for _, seg := range segs {
 		if hasUnquotedFileWriteRedirect(seg) {
 			return false
 		}
-		if !index.InspectionCommand(seg) && !index.ViewerCommand(seg) {
+		inner := unwrapReadOnlyShellSegment(seg)
+		if isNoopShellSegment(inner) {
+			continue
+		}
+		sawCmd = true
+		if hasMutatingFindFlag(inner) {
+			return false
+		}
+		if !index.InspectionCommand(inner) && !index.ViewerCommand(inner) && !isExtraReadOnlyProbe(inner) {
 			return false
 		}
 	}
-	return true
+	return sawCmd
+}
+
+func hasCommandSubstitution(s string) bool {
+	var quote byte
+	escaped := false
+	for i := range len(s) {
+		c := s[i]
+		if escaped {
+			escaped = false
+			continue
+		}
+		if quote == '\'' {
+			if c == '\'' {
+				quote = 0
+			}
+			continue
+		}
+		if c == '\\' {
+			escaped = true
+			continue
+		}
+		if quote == 0 && (c == '\'' || c == '"') {
+			quote = c
+			continue
+		}
+		if quote == '"' && c == '"' {
+			quote = 0
+			continue
+		}
+		if c == '`' || (c == '$' && i+1 < len(s) && s[i+1] == '(') {
+			return true
+		}
+	}
+	return false
+}
+
+var (
+	shellControlLeadWords = map[string]bool{
+		"if": true, "then": true, "elif": true, "else": true,
+		"while": true, "until": true, "do": true, "!": true,
+	}
+	shellNoopKeywords = map[string]bool{
+		"": true, "fi": true, "done": true, "esac": true,
+		"true": true, "false": true, ":": true,
+	}
+	extraReadOnlyProbes = map[string]bool{
+		"ps": true, "stat": true, "lsof": true, "pgrep": true,
+		"du": true, "df": true, "file": true, "realpath": true,
+		"readlink": true, "basename": true, "dirname": true, "uname": true,
+		"whoami": true, "id": true, "date": true, "uptime": true,
+		"test": true, "[": true, "[[": true,
+	}
+	envValueFlags = map[string]bool{
+		"-u": true, "--unset": true, "-C": true, "--chdir": true,
+	}
+)
+
+func unwrapReadOnlyShellSegment(seg string) string {
+	s := strings.TrimSpace(seg)
+	for range 8 {
+		before := s
+		s = trimShellGroupDelims(s)
+		toks := splitShellTokens(s)
+		if len(toks) == 0 {
+			return ""
+		}
+		head := strings.ToLower(toks[0])
+		switch {
+		case shellControlLeadWords[head]:
+			s = strings.TrimSpace(strings.Join(toks[1:], " "))
+		case isShellEnvAssign(toks[0]):
+			rest := toks[1:]
+			for len(rest) > 0 && isShellEnvAssign(rest[0]) {
+				rest = rest[1:]
+			}
+			s = strings.Join(rest, " ")
+		case head == "env":
+			rest := skipEnvTokensForReadOnly(toks[1:])
+			s = strings.Join(rest, " ")
+		}
+		if s == before {
+			break
+		}
+	}
+	return strings.TrimSpace(s)
+}
+
+func trimShellGroupDelims(s string) string {
+	for {
+		s = strings.TrimSpace(s)
+		if s == "" {
+			return ""
+		}
+		trimmed := false
+		if s[0] == '(' || s[0] == '{' {
+			s = strings.TrimSpace(s[1:])
+			trimmed = true
+		}
+		if s != "" && s[len(s)-1] == ')' && strings.Count(s, "(") < strings.Count(s, ")") {
+			s = strings.TrimSpace(s[:len(s)-1])
+			trimmed = true
+		}
+		if s != "" && s[len(s)-1] == '}' && strings.Count(s, "{") < strings.Count(s, "}") {
+			s = strings.TrimSpace(s[:len(s)-1])
+			trimmed = true
+		}
+		if !trimmed {
+			return s
+		}
+	}
+}
+
+func skipEnvTokensForReadOnly(toks []string) []string {
+	i := 0
+	for i < len(toks) {
+		t := toks[i]
+		if t == "--" {
+			return toks[i+1:]
+		}
+		if envValueFlags[t] {
+			i += 2
+			continue
+		}
+		if strings.HasPrefix(t, "-") || isShellEnvAssign(t) {
+			i++
+			continue
+		}
+		break
+	}
+	if i >= len(toks) {
+		return nil
+	}
+	return toks[i:]
+}
+
+func isNoopShellSegment(seg string) bool {
+	return shellNoopKeywords[strings.ToLower(strings.TrimSpace(seg))]
+}
+
+func isExtraReadOnlyProbe(seg string) bool {
+	toks := splitShellTokens(seg)
+	if len(toks) == 0 {
+		return false
+	}
+	prog := strings.ToLower(filepath.Base(toks[0]))
+	return extraReadOnlyProbes[prog]
+}
+
+func hasMutatingFindFlag(seg string) bool {
+	toks := splitShellTokens(seg)
+	if len(toks) == 0 || strings.ToLower(filepath.Base(toks[0])) != "find" {
+		return false
+	}
+	for _, t := range toks[1:] {
+		switch strings.ToLower(t) {
+		case "-delete", "-exec", "-execdir", "-ok", "-okdir", "-fls", "-fprint", "-fprintf":
+			return true
+		}
+	}
+	return false
 }
 
 // hasUnquotedFileWriteRedirect reports whether seg contains an unquoted output

@@ -1921,3 +1921,197 @@ func TestStandingRefusalReasonAndProposalEntityPredicates(t *testing.T) {
 		}
 	}
 }
+
+func TestCompactionContinuityPrecision(t *testing.T) {
+	ts := func(minute int) time.Time {
+		return time.Date(2026, 11, 1, 10, minute, 0, 0, time.UTC)
+	}
+	msg := func(role, text string, minute int) model.Message {
+		return model.Message{Role: role, Text: text, Time: ts(minute)}
+	}
+
+	t.Run("same-segment recheck resolved later is dropped", func(t *testing.T) {
+		prClosed := []model.Message{
+			msg("user", "Проверь статус PR", 0),
+			msg("assistant", "Вернусь к проверке PR #4639 после прогона CI.", 1),
+			msg("assistant", "PR #4639 смёржен в main.", 2),
+			msg("user", "что дальше", 3),
+		}
+		gotPR := ExtractCarry(prClosed, nil)
+		for _, item := range gotPR {
+			if item.Kind == carryRecheck {
+				t.Fatalf("resolved PR recheck should not stay on carry: %#v", gotPR)
+			}
+		}
+
+		topicClosed := []model.Message{
+			msg("user", "Посмотри миграцию базы", 0),
+			msg("assistant", "Вернусь к миграции базы завтра.", 1),
+			msg("assistant", "Миграцию базы проверил и поправил, все тесты прошли.", 2),
+			msg("user", "ок", 3),
+		}
+		gotTopic := ExtractCarry(topicClosed, nil)
+		for _, item := range gotTopic {
+			if item.Kind == carryRecheck {
+				t.Fatalf("resolved topic recheck should not stay on carry: %#v", gotTopic)
+			}
+		}
+
+		unresolved := []model.Message{
+			msg("user", "Посмотри миграцию базы", 0),
+			msg("assistant", "Вернусь к миграции базы завтра.", 1),
+			msg("user", "пока сделай интерфейс", 2),
+		}
+		gotOpen := ExtractCarry(unresolved, nil)
+		var hasRecheck bool
+		for _, item := range gotOpen {
+			if item.Kind == carryRecheck {
+				hasRecheck = true
+			}
+		}
+		if !hasRecheck {
+			t.Fatalf("unresolved recheck must remain on carry: %#v", gotOpen)
+		}
+	})
+
+	t.Run("deja recall citation excluded from verdict while next line survives", func(t *testing.T) {
+		msgs := []model.Message{
+			msg("user", "Почини парсер", 0),
+			msg("assistant", "déjà vu: old parser rejected — used it (deja:abc12345)\nНовый парсер — confirmed UTF-8 boundaries.", 1),
+		}
+		got := ExtractCarry(msgs, nil)
+		var verdicts []string
+		for _, item := range got {
+			if item.Kind == carryVerdictK {
+				verdicts = append(verdicts, item.Text)
+			}
+		}
+		if len(verdicts) != 1 || !strings.Contains(verdicts[0], "Новый парсер") || strings.Contains(verdicts[0], "déjà vu") {
+			t.Fatalf("unexpected verdicts: %#v (all carry=%#v)", verdicts, got)
+		}
+	})
+
+	t.Run("contextObjective stops at host summary and uses compactionIntent", func(t *testing.T) {
+		summaryText := "This session is being continued from a previous conversation that ran out of context.\n\nSummary:\n1. Primary Request and Intent:\n   Fix compaction carry continuity across resumed sessions\n2. Key Technical Concepts:\n   - compaction carry"
+		withIntent := model.Session{
+			ID: "s-summary-intent",
+			Messages: []model.Message{
+				msg("user", "Старая задача по биллингу из прошлой недели", 0),
+				msg("assistant", "Сделал часть по биллингу.", 1),
+				msg("user", summaryText, 2),
+				msg("user", "продолжай", 3),
+			},
+		}
+		ctxIntent := ExtractCompactionContext(withIntent, ExtractOptions{})
+		if ctxIntent.Objective.Text != "Fix compaction carry continuity across resumed sessions" {
+			t.Fatalf("expected compactionIntent objective, got %q", ctxIntent.Objective.Text)
+		}
+		if strings.Contains(ctxIntent.Objective.Text, "биллингу") {
+			t.Fatalf("objective leaked pre-summary prompt: %q", ctxIntent.Objective.Text)
+		}
+
+		withRoleSummary := model.Session{
+			ID: "s-role-summary",
+			Messages: []model.Message{
+				msg("user", "Старая задача по биллингу из прошлой недели", 0),
+				msg(sources.RoleSummary, "Earlier conversation summarized.", 1),
+				msg("user", "continue", 2),
+			},
+		}
+		ctxRole := ExtractCompactionContext(withRoleSummary, ExtractOptions{})
+		if ctxRole.Objective.Text != "" {
+			t.Fatalf("expected empty objective across summary without intent, got %q", ctxRole.Objective.Text)
+		}
+	})
+
+	t.Run("SkipHeadMessages excludes byte-0 head messages from objective and goal", func(t *testing.T) {
+		headOnlyOldGoal := model.Session{
+			ID: "s-skip-head-1",
+			Messages: []model.Message{
+				msg("user", "Древняя цель из байта 0", 0),
+				msg("assistant", "Древний ответ из байта 0", 1),
+				msg("user", "Актуальный запрос в хвосте", 2),
+				msg("assistant", "Делаю", 3),
+			},
+		}
+		ctx1 := ExtractCompactionContext(headOnlyOldGoal, ExtractOptions{SkipHeadMessages: 2})
+		if ctx1.Objective.Text != "Актуальный запрос в хвосте" {
+			t.Fatalf("Objective = %q, want tail request", ctx1.Objective.Text)
+		}
+		if ctx1.Goal.Text != "" {
+			t.Fatalf("Goal = %q, want empty when head messages skipped", ctx1.Goal.Text)
+		}
+
+		withTailGoal := model.Session{
+			ID: "s-skip-head-2",
+			Messages: []model.Message{
+				msg("user", "Древняя цель из байта 0", 0),
+				msg("assistant", "Древний ответ из байта 0", 1),
+				msg("user", "Главная цель после обрезки", 2),
+				msg("assistant", "Понял", 3),
+				msg("user", "Текущий шаг в хвосте", 4),
+				msg("assistant", "Выполняю", 5),
+			},
+		}
+		ctx2 := ExtractCompactionContext(withTailGoal, ExtractOptions{SkipHeadMessages: 2})
+		if ctx2.Goal.Text != "Главная цель после обрезки" || ctx2.Objective.Text != "Текущий шаг в хвосте" {
+			t.Fatalf("got Goal=%q Objective=%q", ctx2.Goal.Text, ctx2.Objective.Text)
+		}
+	})
+
+	t.Run("trailing host summary after segment turns does not blank packet or carry", func(t *testing.T) {
+		piSeg := []model.Message{
+			msg("user", "fix the parser test", 0),
+			msg(sources.RoleCommand, "go test ./parser/...", 1),
+			msg(sources.RoleToolOutput, "--- FAIL: TestParseSeed\nwant 3, got 4\nFAIL", 2),
+			msg("assistant", "The parser test fails: want 3, got 4. I decided to fix parse.go next.\nPR #420 ждёт ревью.", 3),
+			msg(sources.RoleSummary, "done", 4),
+		}
+		ctx1 := ExtractCompactionContext(model.Session{ID: "s-trailing-1", Messages: piSeg}, ExtractOptions{})
+		if ctx1.Objective.Text != "fix the parser test" {
+			t.Fatalf("Objective = %q, want %q", ctx1.Objective.Text, "fix the parser test")
+		}
+		if len(ctx1.Tests) != 1 || ctx1.Tests[0].Outcome != "failed" {
+			t.Fatalf("Tests = %#v, want 1 failed test", ctx1.Tests)
+		}
+		if len(ctx1.Conclusions) != 1 {
+			t.Fatalf("Conclusions = %#v, want 1 conclusion", ctx1.Conclusions)
+		}
+		carry1 := ExtractCarry(piSeg, nil)
+		var has420 bool
+		for _, item := range carry1 {
+			if item.Kind == carryOpen && strings.Contains(item.Text, "#420") {
+				has420 = true
+			}
+		}
+		if !has420 {
+			t.Fatalf("ExtractCarry missing #420: %#v", carry1)
+		}
+
+		multiSeg := []model.Message{
+			msg("user", "Старая задача по биллингу", 0),
+			msg("assistant", "PR #100 ждёт ревью.", 1),
+			msg(sources.RoleSummary, "summary 1", 2),
+			msg("user", "Почини парсер", 3),
+			msg("assistant", "PR #420 ждёт ревью.", 4),
+			msg(sources.RoleSummary, "summary 2", 5),
+		}
+		ctx2 := ExtractCompactionContext(model.Session{ID: "s-trailing-2", Messages: multiSeg}, ExtractOptions{})
+		if ctx2.Objective.Text != "Почини парсер" || strings.Contains(ctx2.Objective.Text, "биллингу") {
+			t.Fatalf("Objective = %q, want %q without prior segment leak", ctx2.Objective.Text, "Почини парсер")
+		}
+		carry2 := ExtractCarry(multiSeg, nil)
+		var got100, got420 bool
+		for _, item := range carry2 {
+			if strings.Contains(item.Text, "#100") {
+				got100 = true
+			}
+			if item.Kind == carryOpen && strings.Contains(item.Text, "#420") {
+				got420 = true
+			}
+		}
+		if got100 || !got420 {
+			t.Fatalf("ExtractCarry = %#v, want #420 and no #100", carry2)
+		}
+	})
+}

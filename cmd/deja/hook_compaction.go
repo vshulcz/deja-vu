@@ -348,7 +348,10 @@ func captureCompactionFromWith(seenTx *hookengine.SeenTx, dir string, input prec
 			transcript.Session.Messages[i].Text = digest.StripHarnessBlocks(m.Text)
 		}
 	}
-	data := digest.ExtractCompactionContext(transcript.Session, digest.ExtractOptions{Workspace: workspace})
+	data := digest.ExtractCompactionContext(transcript.Session, digest.ExtractOptions{
+		Workspace:        workspace,
+		SkipHeadMessages: transcript.SkipHeadMessages,
+	})
 	withCommandOutcomes(&data, transcript.Session)
 	data.Truncated = data.Truncated || transcript.Truncated
 	data.Freshness = compactionFreshness(workspace)
@@ -367,7 +370,15 @@ func captureCompactionFromWith(seenTx *hookengine.SeenTx, dir string, input prec
 			data.Goal = last.Data.Goal
 		}
 	}
-	data.Carry = digest.ExtractCarry(transcript.Session.Messages, prev)
+	carryMsgs := transcript.Session.Messages
+	if transcript.SkipHeadMessages > 0 {
+		if transcript.SkipHeadMessages < len(carryMsgs) {
+			carryMsgs = carryMsgs[transcript.SkipHeadMessages:]
+		} else {
+			carryMsgs = nil
+		}
+	}
+	data.Carry = digest.ExtractCarry(carryMsgs, prev)
 	saved, err := index.PutCompaction(dir, index.CompactionState{
 		SessionID: input.SessionID, Harness: transcript.Harness, Workspace: workspace,
 		Project: transcript.Session.Project, TranscriptPath: transcript.Path,

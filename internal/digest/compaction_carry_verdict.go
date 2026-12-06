@@ -54,12 +54,28 @@ func carryWords(s string) []string {
 	return out
 }
 
+// isDejaRecallCitation reports a host-replayed deja recall block line such as
+// "déjà vu: <what> — used it (deja:<id>)" so it never feeds [verdict] carry.
+func isDejaRecallCitation(s string) bool {
+	trimmed := strings.TrimSpace(s)
+	trimmed = strings.TrimLeft(trimmed, "-*+•> \t`")
+	trimmed = strings.TrimSpace(trimmed)
+	low := strings.ToLower(trimmed)
+	return strings.HasPrefix(low, "déjà vu:") || strings.HasPrefix(low, "deja vu:") || strings.Contains(low, "(deja:")
+}
+
 // carryVerdict reports a verdict word with an identifiable subject before it on
 // the same line: "H487 отвергнута", "Cache hypothesis — REJECTED". A verdict
 // word alone is not enough; on the 189 compactions most of them were counts,
 // status enums, quotes or questions.
 func carryVerdict(s string) bool {
+	if isDejaRecallCitation(s) {
+		return false
+	}
 	raw := carryCodeRE.ReplaceAllString(strings.ReplaceAll(s, "**", ""), " ")
+	if isDejaRecallCitation(raw) {
+		return false
+	}
 	tail := strings.TrimRight(raw, " *")
 	if strings.HasSuffix(tail, "?") {
 		return false
@@ -137,6 +153,9 @@ var (
 	carryShortDRE   = regexp.MustCompile(`(?i)через\s+(?:\d+\s*)?(?:пару\s+)?(?:мин\p{L}*|час\p{L}*)|in (?:a|an|one|two|\d+) (?:minutes?|hours?)|later today`)
 	carryDCondRE    = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:если|скажешь|скажи|когда понадобится|if|in case|should you)(?:$|[^\p{L}])`)
 	carryNowRE      = regexp.MustCompile(`(?i)(` + carryLB + `(сначала|сперва|пока|сейчас|прямо сейчас)` + carryRB + `|\b(now|first|right away)\b)`)
+
+	carryResolvedCueRE = regexp.MustCompile(`(?i)(?:` + carryLB + `(?:проверил\p{L}*|поправил\p{L}*|исправил\p{L}*|сделал\p{L}*|готово|закрыл\p{L}*|см[её]ржен\p{L}*|прошл[аои]|зел[её]н\p{L}*)` + carryRB + `|\b(?:resolved|fixed|checked|verified|completed|done|merged|passed|green)\b)`)
+	carryTopicWordRE   = regexp.MustCompile(`[\p{L}\p{N}]{4,}`)
 )
 
 // carryDeferred reports a check put off to a named later time: a verb and a

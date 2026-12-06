@@ -27,7 +27,7 @@ import (
 
 const (
 	experienceSidecarFile    = "experience.gob"
-	experienceSidecarVersion = 4
+	experienceSidecarVersion = 5
 	experienceWhyMaxRunes    = 140
 	experienceCardMaxBytes   = 220
 )
@@ -952,7 +952,7 @@ func extractSessionExperience(meta SessionMeta, s model.Session) experienceSessi
 	touched := cleanProjectFiles(meta.Project, meta.Touched, 4)
 	ctx := newExpSessionCtx(s.Messages)
 	abandoned, adopted := extractSessionAbandonedAndAdopted(meta.Project, touched, s.Messages, ctx)
-	settled := extractSessionSettled(meta.GaveUp, touched, abandoned, ctx)
+	settled := extractSessionSettled(meta.Project, meta.GaveUp, touched, abandoned, ctx)
 	concepts := extractSessionConcepts(touched, ctx)
 	if len(abandoned) > 0 && len(concepts) > 0 {
 		abandonedSubs := make(map[string]bool, len(abandoned))
@@ -988,7 +988,7 @@ func extractSessionExperience(meta SessionMeta, s model.Session) experienceSessi
 
 var (
 	// EN: "<verb> <old> [to/with/for <new>]"
-	reExpPivotENForward = regexp.MustCompile(`(?i)\b(?:dropped|drop|abandoned|abandon|ditched|ditch|avoid|skip|reverted|revert|removed|remove|replaced|replace|(?:switched|migrated|moved)(?:\s+away)?\s+from|don't\s+use|do\s+not\s+use|no\s+longer\s+use|instead\s+of(?:\s+using)?)\s+(?:the\s+|using\s+)?(` + expTokenExpr + `)(?:\s+(?:with|to|in\s+favor\s+of|into|for|and\s+(?:switched|moved|migrated|went)\s+to)\s+(?:the\s+)?(` + expTokenExpr + `))?`)
+	reExpPivotENForward = regexp.MustCompile(`(?i)(?:^|[^A-Za-z0-9_-])(?:dropped|drop|abandoned|abandon|ditched|ditch|avoid|skip|reverted|revert|removed|remove|replaced|replace|(?:switched|migrated|moved)(?:\s+away)?\s+from|don't\s+use|do\s+not\s+use|no\s+longer\s+use|instead\s+of(?:\s+using)?)\s+(?:the\s+|using\s+)?(` + expTokenExpr + `)(?:\s+(?:with|to|in\s+favor\s+of|into|for|and\s+(?:switched|moved|migrated|went)\s+to)\s+(?:the\s+)?(` + expTokenExpr + `))?`)
 	// EN: "<verb> <new> instead of <old>"
 	reExpPivotENInstead = regexp.MustCompile(`(?i)\b(?:use|using|switched\s+to|switch\s+to|migrated\s+to|migrate\s+to|moved\s+to|prefer|chose|pick(?:ed)?)\s+(?:the\s+)?(` + expTokenExpr + `)(?:\s+v[0-9.]+)?\s+instead\s+of(?:\s+using)?\s+(?:the\s+)?(` + expTokenExpr + `)`)
 	// RU: "отказались от / заменили / вместо / не используем <old> [и перешли на / на / в пользу <new>]"
@@ -1030,8 +1030,8 @@ var (
 	reExpSuccess   = regexp.MustCompile(`(?i)\b(passed|ok\b|0\s+failed|success|succeeded)\b|(?:прошли|успешно|все\s+тесты\s+прошли)|(?:通过|成功|パス|通った|통과|성공)`)
 
 	// Explicit settled engineering decisions across EN, RU, ZH, JA, KO.
-	reExpSettleEN = regexp.MustCompile(`(?i)\b(?:settled\s+on|standardized\s+on|standardised\s+on|committed\s+to|locked\s+in|decided\s+on)\s+(?:using\s+|the\s+)?(` + expTokenExpr + `)`)
-	reExpSettleRU = regexp.MustCompile(`(?i)(?:остановились\s+на|зафиксировали|утвердили|приняли\s+за\s+стандарт|стандартизировали(?:\s+на)?)\s+(?:использование\s+|пакет\s+|библиотеку\s+)?(` + expTokenExpr + `)`)
+	reExpSettleEN = regexp.MustCompile(`(?i)\b(?:settled\s+on|standardized\s+on|standardised\s+on|committed\s+to|locked\s+in|decided\s+on|switched\s+to|went\s+with|stick(?:ing)?\s+with|stay(?:ing)?\s+with|chose|always\s+use)\s+(?:using\s+|the\s+)?(` + expTokenExpr + `)`)
+	reExpSettleRU = regexp.MustCompile(`(?i)(?:остановились\s+на|зафиксировали|утвердили|приняли\s+за\s+стандарт|стандартизировали(?:\s+на)?|перешли\s+на|оставляем|оста[её]мся\s+на|выбрали|делаем\s+через|всегда\s+используем)\s+(?:использование\s+|пакет\s+|библиотеку\s+)?(` + expTokenExpr + `)`)
 	reExpSettleZH = regexp.MustCompile(`(?:最终选定|正式选定|确定采用|定型为|统一采用|最终采用|敲定(?:使用|采用)?|选定了?)\s*(` + zhPivotArgExpr + `)(?:\s*(?:作为|做为|为|方案|[,，。；;、\s]|因为|由于|$))`)
 	reExpSettleJA = regexp.MustCompile(`(?:検討の結果|最終的に|結論として|正式に|標準として)\s*[、,]?\s*(` + jaNounExpr + `)\s*(?:に決定(?:した|しました)?|で確定(?:した|しました)?|を採用(?:した|しました|することにした)?|に統一(?:した|しました)?|を選定(?:した|しました)?)|(` + jaNounExpr + `)\s*(?:に正式決定(?:した|しました)?|で最終確定(?:した|しました)?|に標準化(?:した|しました)?)`)
 	reExpSettleKO = regexp.MustCompile(`(?:결론적으로|최종적으로|검토\s*끝에|표준으로)\s*[,，]?\s*(` + koTokenExpr + `)\s*(?:으로|로|을|를)?\s*(?:확정\S*|최종\s*(?:선택|채택)\S*|결정\S*|표준화\S*|채택\S*)|(` + koTokenExpr + `)\s*(?:으로|로)\s*최종\s*확정\S*`)
@@ -1123,8 +1123,8 @@ type expSettleSpec struct {
 }
 
 var (
-	expSettleTriggersEN = []string{"settled", "standardi", "committed", "locked", "decided"}
-	expSettleTriggersRU = []string{"остановились", "зафиксировали", "утвердили", "приняли", "стандартизировали"}
+	expSettleTriggersEN = []string{"settled", "standardi", "committed", "locked", "decided", "switched to", "went with", "stick", "stay", "chose", "always use"}
+	expSettleTriggersRU = []string{"остановились", "зафиксировали", "утвердили", "приняли", "стандартизировали", "перешли на", "оставляем", "остаемся", "остаёмся", "выбрали", "делаем через", "всегда используем"}
 	expSettleTriggersZH = []string{"选定", "采用", "定型为", "敲定"}
 	expSettleTriggersJA = []string{"決定", "確定", "を採用", "に統一", "を選定", "に標準化"}
 	expSettleTriggersKO = []string{"확정", "선택", "채택", "결정", "표준화"}
@@ -1189,11 +1189,14 @@ func collectSettledCandidatesFromSentence(es *expSentence) []string {
 	return candidates
 }
 
-func upsertSettledExp(settled map[string]rawSettledExp, abandonedSubs map[string]bool, ctx *expSessionCtx, touched []string, rawDisp, why string) {
+func upsertSettledExp(settled map[string]rawSettledExp, abandonedSubs map[string]bool, ctx *expSessionCtx, project string, touched []string, rawDisp, why string) {
 	dispClean := cleanExpToken(rawDisp)
-	sub := normalizeExpSubject(dispClean)
 	dispQuoted := hasQuoteDelimiters(rawDisp)
-	if sub == "" || abandonedSubs[sub] || !isPivotCandidateToken(dispClean, dispQuoted) {
+	if !isPivotCandidateToken(dispClean, dispQuoted) {
+		return
+	}
+	sub := normalizeExpSubject(dispClean)
+	if sub == "" || abandonedSubs[sub] || isProjectSelfSubject(project, sub) {
 		return
 	}
 	if isUnquotedPlainProseWord(dispClean, dispQuoted) && !ctx.hasSessionTech(sub) {
@@ -1211,13 +1214,16 @@ func upsertSettledExp(settled map[string]rawSettledExp, abandonedSubs map[string
 	settled[sub] = cur
 }
 
-func extractSessionSettled(gaveUp bool, touched []string, abandoned []rawAbandonedExp, ctx *expSessionCtx) []rawSettledExp {
+func extractSessionSettled(project string, gaveUp bool, touched []string, abandoned []rawAbandonedExp, ctx *expSessionCtx) []rawSettledExp {
 	if gaveUp || len(ctx.ms) == 0 {
 		return nil
 	}
-	abandonedSubs := make(map[string]bool, len(abandoned))
+	abandonedSubs := make(map[string]bool, len(abandoned)*2)
 	for _, ab := range abandoned {
 		abandonedSubs[ab.Subject] = true
+		if replSub := normalizeExpSubject(ab.Replacement); replSub != "" {
+			abandonedSubs[replSub] = true
+		}
 	}
 	settled := map[string]rawSettledExp{}
 
@@ -1246,7 +1252,7 @@ func extractSessionSettled(gaveUp bool, touched []string, abandoned []rawAbandon
 				continue
 			}
 			for _, cand := range candidates {
-				upsertSettledExp(settled, abandonedSubs, ctx, touched, cand, why)
+				upsertSettledExp(settled, abandonedSubs, ctx, project, touched, cand, why)
 			}
 		}
 	}
@@ -1281,12 +1287,13 @@ func extractSessionAbandonedAndAdopted(project string, touched []string, ms []mo
 		dispClean := cleanExpToken(disp)
 		sub := normalizeExpSubject(dispClean)
 		dispQuoted := hasQuoteDelimiters(disp)
-		if sub == "" || !isPivotCandidateToken(dispClean, dispQuoted) {
+		if sub == "" || isProjectSelfSubject(project, sub) || !isPivotCandidateToken(dispClean, dispQuoted) {
 			return
 		}
 		replClean := cleanExpToken(repl)
 		replQuoted := hasQuoteDelimiters(repl)
-		if normalizeExpSubject(replClean) == sub || !isPivotCandidateToken(replClean, replQuoted) {
+		replSub := normalizeExpSubject(replClean)
+		if replSub == sub || isProjectSelfSubject(project, replSub) || !isPivotCandidateToken(replClean, replQuoted) {
 			replClean = ""
 		}
 		if isUnquotedPlainProseWord(dispClean, dispQuoted) && !confirmed && !ctx.hasSessionTech(sub) {
@@ -2215,13 +2222,76 @@ func extractDefinitionalConceptsFromSentence(es *expSentence, addConcept func(ra
 	}
 }
 
+var reExpViewerNumberedLine = regexp.MustCompile(`^\s*\d+(?::\s|\s*→\s?|\|\s)`)
+
 func findNearestFailureBefore(ms []model.Message, editIdx, window int) (int, string) {
 	for j := editIdx - 1; j >= 0 && j >= editIdx-window; j-- {
-		if ms[j].Role == roleToolOutput && (commandFailed(ms[j].Text) || reExpReasonHit.MatchString(ms[j].Text)) {
+		if !isFailureCandidateToolOutput(ms, j) {
+			continue
+		}
+		if commandFailed(ms[j].Text) || reExpReasonHit.MatchString(ms[j].Text) {
 			return j, firstMeaningfulFailLine(ms[j].Text, "")
 		}
 	}
 	return -1, ""
+}
+
+func isFailureCandidateToolOutput(ms []model.Message, j int) bool {
+	if j < 0 || j >= len(ms) || ms[j].Role != roleToolOutput {
+		return false
+	}
+	return !precededByViewerOrInspectionCmd(ms, j) && !looksLikeViewerToolOutput(ms[j].Text)
+}
+
+func precededByViewerOrInspectionCmd(ms []model.Message, j int) bool {
+	steps := 0
+	for k := j - 1; k >= 0 && steps < 4; k-- {
+		steps++
+		switch ms[k].Role {
+		case roleToolOutput:
+			continue
+		case roleCommand:
+			cmd := strings.TrimSpace(ms[k].Text)
+			return cmd != "" && (ViewerCommand(cmd) || InspectionCommand(cmd))
+		default:
+			return false
+		}
+	}
+	return false
+}
+
+func looksLikeViewerToolOutput(text string) bool {
+	if text == "" {
+		return false
+	}
+	numbered := 0
+	checked := 0
+	sawMeta := true
+	for line := range strings.SplitSeq(text, "\n") {
+		tr := strings.TrimSpace(line)
+		if tr == "" {
+			continue
+		}
+		if sawMeta {
+			if strings.HasPrefix(tr, "Showing lines ") {
+				return true
+			}
+			if !strings.HasPrefix(tr, "Created At:") && !strings.HasPrefix(tr, "Completed At:") {
+				sawMeta = false
+			}
+		}
+		if reExpViewerNumberedLine.MatchString(line) {
+			numbered++
+			if numbered >= 2 {
+				return true
+			}
+		}
+		checked++
+		if checked >= 25 {
+			break
+		}
+	}
+	return false
 }
 
 var expStrongPivotMarkers = []string{
@@ -3054,7 +3124,16 @@ func isEditReversalIdentifier(tok string) bool {
 		"select", "chan", "int", "int8", "int16", "int32", "int64",
 		"uint", "uint8", "uint16", "uint32", "uint64", "float", "float32",
 		"float64", "str", "string", "bool", "byte", "rune", "char",
-		"placeholder", "todo", "fixme", "xxx", "stub", "dummy":
+		"placeholder", "todo", "fixme", "xxx", "stub", "dummy",
+		"add", "get", "set", "put", "run", "len", "cap", "err", "out",
+		"msg", "key", "val", "idx", "buf", "min", "max", "now", "old",
+		"raw", "sub", "tok", "txt", "res", "req", "opt", "cfg", "dir",
+		"cmd", "arg", "args", "log", "fmt", "time", "read", "write",
+		"open", "close", "copy", "make", "append", "remove", "update",
+		"create", "check", "build", "parse", "print", "split", "join",
+		"trim", "sort", "find", "list", "show", "load", "save", "send",
+		"call", "stop", "start", "wait", "skip", "drop", "keep", "move",
+		"repair":
 		return false
 	}
 	return true
@@ -3084,8 +3163,8 @@ func isPivotCandidateToken(tok string, quoted bool) bool {
 	if runes < 3 || runes > 48 {
 		return false
 	}
-	// Reject pure integers or hex hashes.
-	if isDigitsOrHex(tok) {
+	// Reject pure integers, versions, or hex hashes.
+	if isDigitsOrHex(tok) || isNumericOrVersionToken(tok) {
 		return false
 	}
 	low := strings.ToLower(tok)
@@ -3268,9 +3347,89 @@ func isDigitsOrHex(s string) bool {
 	return digits == total || (total >= 7 && hexes == total)
 }
 
+func isNumericOrVersionToken(s string) bool {
+	if s == "" {
+		return false
+	}
+	if (s[0] == 'v' || s[0] == 'V') && len(s) > 1 {
+		s = s[1:]
+	}
+	hasDigit := false
+	for _, r := range s {
+		switch {
+		case unicode.IsDigit(r):
+			hasDigit = true
+		case r == '.' || r == '_' || r == '-' || r == '%':
+		default:
+			return false
+		}
+	}
+	return hasDigit
+}
+
+func isProjectSelfSubject(project, sub string) bool {
+	if project == "" || sub == "" {
+		return false
+	}
+	base := strings.ToLower(filepath.Base(strings.TrimRight(project, "/\\")))
+	if base == "" || base == "." || base == "/" {
+		return false
+	}
+	subLow := strings.ToLower(sub)
+	if subLow == base {
+		return true
+	}
+	if len(subLow) >= 3 && !strings.ContainsAny(subLow, "-_./:") {
+		if strings.HasPrefix(base, subLow+"-") || strings.HasPrefix(base, subLow+"_") {
+			return true
+		}
+	}
+	return false
+}
+
+func isHexCommitPrefixToken(tok string) bool {
+	if len(tok) < 7 {
+		return false
+	}
+	hasDigit := false
+	for i := range len(tok) {
+		c := tok[i]
+		isDigit := c >= '0' && c <= '9'
+		isHexAlpha := (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')
+		if !isDigit && !isHexAlpha {
+			return false
+		}
+		if isDigit {
+			hasDigit = true
+		}
+	}
+	return hasDigit
+}
+
+func stripLeadingListAndHash(s string) string {
+	s = strings.TrimSpace(s)
+	// Strip leading ordinal markers such as "3. " or "12) " without eating semver like "3.0.1".
+	i := 0
+	for i < len(s) && i < 3 && s[i] >= '0' && s[i] <= '9' {
+		i++
+	}
+	if i > 0 && i+1 < len(s) && (s[i] == '.' || s[i] == ')') && s[i+1] == ' ' {
+		s = strings.TrimSpace(s[i+1:])
+	}
+	// Strip a leading short commit/session hex hash such as "a8c1d224f0 ".
+	if sp := strings.IndexByte(s, ' '); sp > 0 {
+		head := strings.TrimRight(s[:sp], ":,/")
+		if isHexCommitPrefixToken(head) {
+			s = strings.TrimSpace(s[sp+1:])
+		}
+	}
+	return s
+}
+
 func cleanExpGloss(raw string) string {
 	s := strings.TrimSpace(raw)
 	s = strings.Trim(s, "-•*> ")
+	s = stripLeadingListAndHash(s)
 	experienceGlossRedacts.Add(1)
 	s, _ = redact.Text(s)
 	s = redact.SafeForDisplay(s)
@@ -3774,9 +3933,18 @@ var expSyntaxStopwords = map[string]bool{
 	"fixme": true, "done": true, "pass": true, "fail": true, "failed": true, "passes": true,
 	"sounds": true, "good": true, "okay": true, "sure": true, "fine": true, "please": true,
 	"thanks": true, "test_helper": true, "stdout": true, "stderr": true,
+	"worktree": true, "worktrees": true, "dead": true, "session": true, "sessions": true,
+	"text": true, "branch": true, "branches": true, "commit": true, "commits": true,
+	"agent": true, "agents": true, "repo": true, "repos": true, "path": true, "paths": true,
+	"note": true, "notes": true, "item": true, "items": true, "word": true, "words": true,
+	"step": true, "steps": true, "case": true, "cases": true, "task": true, "tasks": true,
+	"tool": true, "tools": true, "log": true, "logs": true, "docs": true,
+	"check": true, "checks": true, "repair": true, "repairs": true,
 	"давай": true, "хорошо": true, "ладно": true, "тест": true, "тесты": true,
 	"файл": true, "файлы": true, "ошибка": true, "ошибки": true, "результат": true,
 	"код": true, "метод": true, "класс": true, "строка": true, "значение": true,
 	"далее": true, "дальше": true, "проверим": true, "сделаем": true, "можно": true,
 	"нужно": true, "просто": true, "будет": true, "было": true, "это": true,
+	"сессия": true, "сессии": true, "ветка": true, "ветки": true, "текст": true,
+	"задача": true, "задачи": true, "шаг": true, "шаги": true, "путь": true, "логи": true,
 }

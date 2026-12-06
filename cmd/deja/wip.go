@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"os"
 	"strings"
 
 	"github.com/vshulcz/deja-vu/internal/digest"
@@ -52,7 +51,7 @@ func runWIP(dir string, args []string, stdout io.Writer) error {
 	// Built first, like every other reader: on a fresh machine the lookup
 	// below opened a manifest that was never written and printed the raw
 	// open error.
-	if err := index.Ensure(dir, "", false, os.Stderr); err != nil {
+	if err := ensureForCLIRead(dir); err != nil {
 		return ensureError(dir, err)
 	}
 	s, r, ok, err := wipSession(dir)

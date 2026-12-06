@@ -110,6 +110,9 @@ type CompactionTranscript struct {
 	SourceMTime         time.Time `json:"source_mtime"`
 	TailOffset          int64     `json:"tail_offset"`
 	Truncated           bool      `json:"truncated"`
+	// SkipHeadMessages counts leading Session.Messages parsed from the byte-0
+	// header when Truncated is true and TailOffset skips past that header.
+	SkipHeadMessages int `json:"skip_head_messages,omitempty"`
 	// MetricComplete is false when a retained JSONL record could not be read.
 	// Recovery can still be an explicitly truncated best-effort packet, but
 	// action measurement must not turn an unknown record into a zero count.
@@ -192,6 +195,21 @@ func ReadCompactionTranscript(path, nativeSessionID string) (CompactionTranscrip
 	if session.ID != nativeSessionID {
 		return CompactionTranscript{}, compactionStage("verify_identity", fmt.Errorf("%w: got %q, want %q", ErrTranscriptIdentity, session.ID, nativeSessionID))
 	}
+	skipHead := 0
+	if truncated && len(header) > 0 && tailOffset > int64(len(header)) {
+		if headSess, headErr := parseCompactionSession(path, harness, workspace, header); headErr == nil && len(headSess.Messages) > 0 && len(headSess.Messages) <= len(session.Messages) {
+			matchPrefix := true
+			for i := range headSess.Messages {
+				if session.Messages[i].Role != headSess.Messages[i].Role {
+					matchPrefix = false
+					break
+				}
+			}
+			if matchPrefix {
+				skipHead = len(headSess.Messages)
+			}
+		}
+	}
 	headerFP := hashCompactionBytes(header)
 	if harness == "antigravity" || harness == "gemini" {
 		headerLine := header
@@ -221,6 +239,7 @@ func ReadCompactionTranscript(path, nativeSessionID string) (CompactionTranscrip
 		SourceMTime:         beforeMTime,
 		TailOffset:          tailOffset,
 		Truncated:           truncated || !metricComplete,
+		SkipHeadMessages:    skipHead,
 		MetricComplete:      metricComplete,
 		ToolCalls:           calls,
 		tail:                append([]byte(nil), tail...),

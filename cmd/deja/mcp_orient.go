@@ -1093,7 +1093,7 @@ func orientProjectFixes(dir string, projects []string, cwd, activation string) [
 			}
 			remedy = "`" + cleanCmd + "`"
 		case edit != "":
-			if isScratch(edit) || isOrientEphemeralFile(edit) {
+			if isScratch(edit) || isOrientEphemeralFile(edit) || strings.HasPrefix(strings.TrimSpace(rawErr), "--- FAIL:") {
 				continue
 			}
 			relEdit := search.SafePath(orienter.orient(edit))
@@ -1423,8 +1423,19 @@ func orientMatchesAny[V any](t repoFileTree, byPath map[string]V) bool {
 	return false
 }
 
+func stripLeadingLogLineNumber(low string) string {
+	i := 0
+	for i < len(low) && i < 6 && low[i] >= '0' && low[i] <= '9' {
+		i++
+	}
+	if i > 0 && i < len(low) && low[i] == ':' {
+		return strings.TrimSpace(low[i+1:])
+	}
+	return low
+}
+
 func orientSkipFixError(errLine string) bool {
-	low := strings.ToLower(strings.TrimSpace(errLine))
+	low := stripLeadingLogLineNumber(strings.ToLower(strings.TrimSpace(errLine)))
 	if low == "" || strings.HasPrefix(low, "--- skip:") || strings.Contains(low, "[command timed out") ||
 		strings.HasPrefix(low, "encountered error in step execution:") || strings.HasPrefix(low, "fatal: bad revision ") {
 		return true
