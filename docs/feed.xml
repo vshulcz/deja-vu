@@ -11,6 +11,13 @@
     <name>vshulcz</name>
   </author>
   <entry>
+    <title>deja-vu — Local Memory for Claude Code, Codex &amp; Cursor</title>
+    <id>https://vshulcz.github.io/deja-vu/</id>
+    <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/"></link>
+    <updated>2026-12-05T00:00:00Z</updated>
+    <summary>Shared local memory, session history search, cross-agent handoff, and uncommitted code recovery across 53 coding agents (Claude Code, Codex, Cursor, OpenCode, Gemini CLI, OpenClaw and 47 more agents). One Go binary, zero LLM calls.</summary>
+  </entry>
+  <entry>
     <title>Qoder session history and local memory — deja-vu</title>
     <id>https://vshulcz.github.io/deja-vu/guide/memory-for-qoder.html</id>
     <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/memory-for-qoder.html"></link>
@@ -18,17 +25,10 @@
     <summary>Where Qoder CLI stores JSONL transcripts under ~/.qoder/projects, how deja indexes them, and why no hooks, MCP install or session resume are wired yet.</summary>
   </entry>
   <entry>
-    <title>deja-vu — Local Memory for Claude Code, Codex &amp; Cursor</title>
-    <id>https://vshulcz.github.io/deja-vu/</id>
-    <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/"></link>
-    <updated>2026-12-04T00:00:00Z</updated>
-    <summary>Shared local memory, session history search, cross-agent handoff, and uncommitted code recovery across 53 coding agents (Claude Code, Codex, Cursor, OpenCode, Gemini CLI, OpenClaw and 47 more agents). One Go binary, zero LLM calls.</summary>
-  </entry>
-  <entry>
     <title>deja-vu — локальная память для Claude Code, Codex и Cursor</title>
     <id>https://vshulcz.github.io/deja-vu/ru/</id>
     <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/ru/"></link>
-    <updated>2026-12-04T00:00:00Z</updated>
+    <updated>2026-12-05T00:00:00Z</updated>
     <summary>Общая локальная память, поиск по истории сессий и передача контекста между 53 кодинг-агентами (Claude Code, Codex CLI, Cursor, OpenCode, Gemini CLI, OpenClaw и ещё 47). Один Go-бинарник, ноль вызовов LLM.</summary>
   </entry>
   <entry>
