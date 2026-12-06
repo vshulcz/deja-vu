@@ -1133,6 +1133,35 @@ func TestTUIFooterKeepsTheWayOut(t *testing.T) {
 	}
 }
 
+// On a terminal too short for the chrome the continue modal still draws the
+// selected agent above its footer buttons instead of hiding it.
+func TestTUIContinueShortTerminalShowsSelection(t *testing.T) {
+	dir, _ := tuiStore(t)
+	a := newTestTUI(t, dir)
+	a.openContinue()
+	ts := a.shownTargets()
+	if len(ts) == 0 {
+		t.Fatal("no agents to continue into")
+	}
+	want := agentName(ts[a.m.sel].id)
+	if ts[a.m.sel].more > 0 {
+		want = "not installed here"
+	}
+	lines := strings.Split(screen(a.frame(80, 12)), "\n")
+	rowLine, buttonLine := -1, -1
+	for i, l := range lines {
+		if rowLine < 0 && strings.Contains(l, want) && !strings.Contains(l, "Open in") {
+			rowLine = i
+		}
+		if buttonLine < 0 && strings.Contains(l, "Cancel") {
+			buttonLine = i
+		}
+	}
+	if rowLine < 0 || buttonLine < 0 || rowLine >= buttonLine {
+		t.Errorf("selected %q not drawn above the footer (row line %d, button line %d):\n%s", want, rowLine, buttonLine, strings.Join(lines, "\n"))
+	}
+}
+
 // The help columns are sized to what they hold. Thirds of the box cut most
 // labels short at 80 columns and one at any width.
 func TestTUIHelpLabelsWhole(t *testing.T) {
