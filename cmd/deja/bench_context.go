@@ -46,12 +46,17 @@ type contextMeasurement struct {
 	negative bool
 }
 
+// benchFlags is the list parseBenchArgs accepts, for the unknown-flag
+// refusal's near-miss suggestions.
+var benchFlags = []string{"--json", "--seed"}
+
 // parseBenchArgs reads the flags every bench subcommand documents. It is
 // shared because two of the three used to disagree with `deja help`: recall
 // rejected --seed outright and prompt accepted it and ran seed 1 anyway, so
 // the one knob that makes a benchmark reproducible worked on one subcommand.
 func parseBenchArgs(sub string, args []string) (jsonOutput bool, seed int64, err error) {
 	seed = bench.Seed
+	args = splitKnownValueFlags(args, "--seed")
 	for i := 0; i < len(args); i++ {
 		switch args[i] {
 		case "--json":
@@ -67,6 +72,9 @@ func parseBenchArgs(sub string, args []string) (jsonOutput bool, seed int64, err
 			seed = value
 			i++
 		default:
+			if strings.HasPrefix(args[i], "-") {
+				return false, 0, unknownFlag("bench "+sub, args[i], benchFlags)
+			}
 			return false, 0, fmt.Errorf("bench: usage: bench %s [--json] [--seed N]", sub)
 		}
 	}

@@ -88,8 +88,10 @@ func TestBenchSurfaces(t *testing.T) {
 				}
 			}
 
-			if _, flagErr := captureRun(t, "bench", sub, "--nope"); flagErr == nil || !strings.Contains(flagErr.Error(), "--seed") {
-				t.Errorf("bench %s --nope error = %v, want usage naming --seed", sub, flagErr)
+			// --nope is near no flag, so the refusal names the subcommand and
+			// points at `deja bench --help` instead of the old usage line.
+			if _, flagErr := captureRun(t, "bench", sub, "--nope"); flagErr == nil || !strings.Contains(flagErr.Error(), "bench "+sub) || !strings.Contains(flagErr.Error(), "--help") {
+				t.Errorf("bench %s --nope error = %v, want the refusal naming the command and its help", sub, flagErr)
 			}
 			if _, seedErr := captureRun(t, "bench", sub, "--seed", "abc"); seedErr == nil || !strings.Contains(seedErr.Error(), `--seed needs a whole number, got "abc"`) {
 				t.Errorf("bench %s --seed abc error = %v", sub, seedErr)
