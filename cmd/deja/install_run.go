@@ -49,6 +49,13 @@ func (ir *installRun) note(t string, err error) {
 	ir.refusedErrs = append(ir.refusedErrs, err)
 }
 
+// installFlags and uninstallFlags are the flags each verb takes, for the
+// near-miss suggestion when one is mistyped.
+var (
+	installFlags   = []string{"--all", "--auto", "--no-guidance", "--no-index", "--no-mcp", "--force"}
+	uninstallFlags = []string{"--all", "--auto", "--no-guidance"}
+)
+
 // parseInstallArgs splits the install flags from the targets.
 func parseInstallArgs(args []string) (guidance, noIndex, noMCP bool, targetArgs []string) {
 	guidance = true
@@ -88,9 +95,14 @@ func resolveInstallTargets(verb string, targetArgs []string, uninstall bool) (ta
 	// argument it fell through anyway and `deja install --nosuch` was reported
 	// as an unknown target, with thirty-eight harness names for a remedy
 	// (#1680). No target begins with a dash, so the shape alone settles it.
+	// A typo near a known flag names it, as every other command does (#6349).
+	flags := installFlags
+	if uninstall {
+		flags = uninstallFlags
+	}
 	for _, a := range targetArgs {
 		if strings.HasPrefix(a, "-") && a != "--all" && a != "--auto" {
-			return nil, false, fmt.Errorf("%s: unknown flag %q — it takes a target plus --no-guidance, --no-index, --no-mcp or --force", verb, a)
+			return nil, false, unknownFlag(verb, a, flags)
 		}
 	}
 	if len(targetArgs) == 0 {
