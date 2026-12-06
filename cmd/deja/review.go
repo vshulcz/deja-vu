@@ -65,6 +65,8 @@ type reviewSessionJSON struct {
 	Summary string `json:"summary,omitempty"`
 }
 
+var reviewFlags = []string{"--json", "--harness", "--project", "--limit"}
+
 func parseReview(args []string) (reviewOptions, error) {
 	o := reviewOptions{Limit: reviewDefaultLimit}
 	afterDashDash := false
@@ -114,7 +116,7 @@ func parseReview(args []string) (reviewOptions, error) {
 			}
 		default:
 			if strings.HasPrefix(a, "-") {
-				return o, fmt.Errorf("review: unknown flag %q; a revision that starts with a dash goes after `--`", a)
+				return o, fmt.Errorf("%w; a revision that starts with a dash goes after `--`", unknownFlag("review", a, reviewFlags))
 			}
 			if strings.TrimSpace(a) == "" {
 				return o, errors.New("review: revision cannot be empty")

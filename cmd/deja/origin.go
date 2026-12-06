@@ -112,6 +112,8 @@ type originVote struct {
 	lastWrite time.Time
 }
 
+var originFlags = []string{"--json", "--harness", "--project", "--limit"}
+
 func parseOrigin(args []string) (originOptions, error) {
 	o := originOptions{Limit: originDefaultLimit}
 	afterDashDash := false
@@ -161,7 +163,7 @@ func parseOrigin(args []string) (originOptions, error) {
 			}
 		default:
 			if strings.HasPrefix(a, "-") {
-				return o, fmt.Errorf("origin: unknown flag %q; a revision that starts with a dash goes after `--`", a)
+				return o, fmt.Errorf("%w; a revision that starts with a dash goes after `--`", unknownFlag("origin", a, originFlags))
 			}
 			if strings.TrimSpace(a) == "" {
 				return o, errors.New("origin: revision cannot be empty")
