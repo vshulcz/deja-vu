@@ -2001,3 +2001,82 @@ func TestExperienceSettledDecisionsAndBidirectionalSupersession(t *testing.T) {
 		t.Fatalf("exp-sup-tri (settled -> abandoned -> settled): want abandoned=false settled=true, got abandoned=%v settled=%v (%+v)", triAbandoned, triSettled, triItems)
 	}
 }
+
+func TestExperienceExtractionScalesOnMarathonSessions(t *testing.T) {
+	dir := t.TempDir()
+	t0 := time.Date(2026, 10, 7, 10, 0, 0, 0, time.UTC)
+
+	proseFiller := "because the user inspected output " + strings.Repeat("alpha_token beta_value ", 260)
+	toolFiller := strings.Repeat("compiling pkg/worker step completed cleanly\n", 130) + "ok  \texample.com/pkg\t0.012s"
+
+	sessions := make([]model.Session, 4)
+	for i := range sessions {
+		ts := t0.Add(time.Duration(i) * time.Hour)
+		msgs := make([]model.Message, 0, 1204)
+		if i%2 == 1 {
+			msgs = append(msgs, model.Message{
+				Role: roleEdit,
+				Text: "/Users/alex/marathon-proj/worker.go\npackage worker\nfunc run() {}\n",
+				Time: ts,
+			})
+		}
+		for j := range 600 {
+			mt := ts.Add(time.Duration(j) * time.Second)
+			msgs = append(msgs,
+				model.Message{Role: "assistant", Text: proseFiller, Time: mt},
+				model.Message{Role: roleToolOutput, Text: toolFiller, Time: mt},
+			)
+		}
+		if i == 3 {
+			end := ts.Add(15 * time.Minute)
+			msgs = append(msgs,
+				model.Message{
+					Role: "assistant",
+					Text: "We settled on `pgxpool` because connection multiplexing eliminated pool starvation under burst load.",
+					Time: end,
+				},
+				model.Message{
+					Role: roleToolOutput,
+					Text: "PASS\nok  \texample.com/db\t0.015s",
+					Time: end,
+				},
+			)
+		}
+		sessions[i] = model.Session{
+			Harness:  "claude",
+			ID:       fmt.Sprintf("exp-marathon-%d", i),
+			Project:  "marathon-proj",
+			Path:     fmt.Sprintf("/Users/alex/marathon-proj/s%d.jsonl", i),
+			Started:  ts,
+			Updated:  ts.Add(20 * time.Minute),
+			Messages: msgs,
+		}
+	}
+
+	writeTestStore(t, dir, sessions...)
+	m, err := readManifest(dir)
+	if err != nil {
+		t.Fatalf("readManifest: %v", err)
+	}
+
+	start := time.Now()
+	buildExperienceSidecarLocked(dir, m, sessions, nil)
+	items, err := ProjectExperience(dir, []string{"marathon-proj"})
+	elapsed := time.Since(start)
+	if err != nil {
+		t.Fatalf("ProjectExperience(marathon-proj): %v", err)
+	}
+	var found bool
+	for _, it := range items {
+		if it.Subject == "pgxpool" && it.Kind == ExperienceSettled {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatalf("expected settled pgxpool item, got %+v", items)
+	}
+	if elapsed > 5*time.Second {
+		t.Fatalf("marathon extraction + query took %s, want <= 5s", elapsed)
+	}
+}

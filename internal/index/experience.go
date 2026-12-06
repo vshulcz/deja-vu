@@ -840,18 +840,31 @@ func mineExperienceSessionsLocked(m Manifest, ss []model.Session, redactFn func(
 		}
 	}
 	sessions := make(map[string]experienceSessionCache, len(m.Sessions))
+	type expWorkItem struct {
+		key  string
+		meta SessionMeta
+	}
+	work := make([]expWorkItem, 0, len(m.Sessions))
 	for k, meta := range m.Sessions {
 		if sessionIgnoredOrDeja(pol, excluded, meta) {
 			sessions[k] = experienceSessionCache{Skipped: true}
 			continue
 		}
-		s, ok := byKey[k]
+		work = append(work, expWorkItem{key: k, meta: meta})
+	}
+	extracted := make([]experienceSessionCache, len(work))
+	parallelForRanked(len(work), func(i int) {
+		w := work[i]
+		s, ok := byKey[w.key]
 		if !ok {
-			s = sessionFromMeta(meta)
+			s = sessionFromMeta(w.meta)
 		} else {
 			s = redactSessionForExperience(s, redactFn)
 		}
-		sessions[k] = extractSessionExperience(meta, s)
+		extracted[i] = extractSessionExperience(w.meta, s)
+	})
+	for i, w := range work {
+		sessions[w.key] = extracted[i]
 	}
 	return sessions
 }
@@ -935,8 +948,9 @@ func refreshExperienceSidecarLocked(dir string, m Manifest, forceKeys map[string
 
 func extractSessionExperience(meta SessionMeta, s model.Session) experienceSessionCache {
 	touched := cleanProjectFiles(meta.Project, meta.Touched, 4)
-	abandoned, adopted := extractSessionAbandonedAndAdopted(meta.Project, touched, s.Messages)
-	settled := extractSessionSettled(meta.GaveUp, touched, abandoned, s.Messages)
+	ctx := newExpSessionCtx(s.Messages)
+	abandoned, adopted := extractSessionAbandonedAndAdopted(meta.Project, touched, s.Messages, ctx)
+	settled := extractSessionSettled(meta.GaveUp, touched, abandoned, s.Messages, ctx)
 	concepts := extractSessionConcepts(touched, s.Messages)
 	if len(abandoned) > 0 && len(concepts) > 0 {
 		abandonedSubs := make(map[string]bool, len(abandoned))
@@ -1098,41 +1112,89 @@ func extractSettledReason(sent, nextSent string) string {
 	return ""
 }
 
+type expSettleSpec struct {
+	re       *regexp.Regexp
+	script   uint8
+	triggers []string
+	onFold   bool
+	lowGate  bool
+	trim     func(string) string
+}
+
+var (
+	expSettleTriggersEN = []string{"settled", "standardi", "committed", "locked", "decided"}
+	expSettleTriggersRU = []string{"остановились", "зафиксировали", "утвердили", "приняли", "стандартизировали"}
+	expSettleTriggersZH = []string{"选定", "采用", "定型为", "敲定"}
+	expSettleTriggersJA = []string{"決定", "確定", "を採用", "に統一", "を選定", "に標準化"}
+	expSettleTriggersKO = []string{"확정", "선택", "채택", "결정", "표준화"}
+
+	expSettleSpecs = []expSettleSpec{
+		{re: reExpSettleEN, script: expScriptASCII, triggers: expSettleTriggersEN, lowGate: true},
+		{re: reExpSettleRU, script: expScriptCyrillic, triggers: expSettleTriggersRU, lowGate: true},
+		{re: reExpSettleZH, script: expScriptHan, triggers: expSettleTriggersZH, onFold: true, trim: trimZHParticle},
+		{re: reExpSettleJA, script: expScriptKana, triggers: expSettleTriggersJA, trim: trimJapaneseParticle},
+		{re: reExpSettleKO, script: expScriptHangul, triggers: expSettleTriggersKO, trim: trimKoreanParticle},
+	}
+)
+
+func hasSettledTrigger(s string) bool {
+	if s == "" {
+		return false
+	}
+	scripts := expScriptMask(s)
+	folded := foldIfHan(s, scripts)
+	var low string
+	if scripts&(expScriptASCII|expScriptCyrillic) != 0 {
+		low = strings.ToLower(folded)
+	}
+	for _, sp := range expSettleSpecs {
+		if scripts&sp.script == 0 {
+			continue
+		}
+		gateText := s
+		if sp.onFold {
+			gateText = folded
+		} else if sp.lowGate {
+			gateText = low
+		}
+		if containsAnySubstr(gateText, sp.triggers) {
+			return true
+		}
+	}
+	return false
+}
+
 func collectSettledCandidates(sent string) []string {
 	scripts := expScriptMask(sent)
 	folded := foldIfHan(sent, scripts)
+	var low string
+	if scripts&(expScriptASCII|expScriptCyrillic) != 0 {
+		low = strings.ToLower(folded)
+	}
 	var candidates []string
-	if scripts&expScriptASCII != 0 {
-		for _, mat := range reExpSettleEN.FindAllStringSubmatch(sent, -1) {
-			if cand := firstNonEmptyCapture(mat); cand != "" {
-				candidates = append(candidates, cand)
-			}
+	for _, sp := range expSettleSpecs {
+		if scripts&sp.script == 0 {
+			continue
 		}
-	}
-	if scripts&expScriptCyrillic != 0 {
-		for _, mat := range reExpSettleRU.FindAllStringSubmatch(sent, -1) {
-			if cand := firstNonEmptyCapture(mat); cand != "" {
-				candidates = append(candidates, cand)
-			}
+		gateText := sent
+		if sp.onFold {
+			gateText = folded
+		} else if sp.lowGate {
+			gateText = low
 		}
-	}
-	if scripts&expScriptHan != 0 {
-		for _, mat := range reExpSettleZH.FindAllStringSubmatch(folded, -1) {
-			if cand := trimZHParticle(firstNonEmptyCapture(mat)); cand != "" {
-				candidates = append(candidates, cand)
-			}
+		if !containsAnySubstr(gateText, sp.triggers) {
+			continue
 		}
-	}
-	if scripts&expScriptKana != 0 {
-		for _, mat := range reExpSettleJA.FindAllStringSubmatch(sent, -1) {
-			if cand := trimJapaneseParticle(firstNonEmptyCapture(mat)); cand != "" {
-				candidates = append(candidates, cand)
-			}
+		target := sent
+		if sp.onFold {
+			target = folded
 		}
-	}
-	if scripts&expScriptHangul != 0 {
-		for _, mat := range reExpSettleKO.FindAllStringSubmatch(sent, -1) {
-			if cand := trimKoreanParticle(firstNonEmptyCapture(mat)); cand != "" {
+		for _, mat := range sp.re.FindAllStringSubmatch(target, -1) {
+			cand := firstNonEmptyCapture(mat)
+			if sp.trim != nil {
+				cand = sp.trim(cand)
+			}
+			if cand != "" {
 				candidates = append(candidates, cand)
 			}
 		}
@@ -1140,14 +1202,14 @@ func collectSettledCandidates(sent string) []string {
 	return candidates
 }
 
-func upsertSettledExp(settled map[string]rawSettledExp, abandonedSubs, sessionTech map[string]bool, touched []string, rawDisp, why string) {
+func upsertSettledExp(settled map[string]rawSettledExp, abandonedSubs map[string]bool, ctx *expSessionCtx, touched []string, rawDisp, why string) {
 	dispClean := cleanExpToken(rawDisp)
 	sub := normalizeExpSubject(dispClean)
 	dispQuoted := hasQuoteDelimiters(rawDisp)
 	if sub == "" || abandonedSubs[sub] || !isPivotCandidateToken(dispClean, dispQuoted) {
 		return
 	}
-	if isUnquotedPlainProseWord(dispClean, dispQuoted) && !sessionTech[sub] {
+	if isUnquotedPlainProseWord(dispClean, dispQuoted) && !ctx.hasSessionTech(sub) {
 		return
 	}
 	cur := settled[sub]
@@ -1162,7 +1224,7 @@ func upsertSettledExp(settled map[string]rawSettledExp, abandonedSubs, sessionTe
 	settled[sub] = cur
 }
 
-func extractSettledFromMessageText(text string, settled map[string]rawSettledExp, abandonedSubs, sessionTech map[string]bool, touched []string) {
+func extractSettledFromMessageText(text string, settled map[string]rawSettledExp, abandonedSubs map[string]bool, ctx *expSessionCtx, touched []string) {
 	for _, line := range nonCodeLines(text) {
 		sents := splitExpSentences(line)
 		for si, sent := range sents {
@@ -1183,13 +1245,13 @@ func extractSettledFromMessageText(text string, settled map[string]rawSettledExp
 				continue
 			}
 			for _, cand := range candidates {
-				upsertSettledExp(settled, abandonedSubs, sessionTech, touched, cand, why)
+				upsertSettledExp(settled, abandonedSubs, ctx, touched, cand, why)
 			}
 		}
 	}
 }
 
-func extractSessionSettled(gaveUp bool, touched []string, abandoned []rawAbandonedExp, ms []model.Message) []rawSettledExp {
+func extractSessionSettled(gaveUp bool, touched []string, abandoned []rawAbandonedExp, ms []model.Message, ctx *expSessionCtx) []rawSettledExp {
 	if gaveUp || len(ms) == 0 {
 		return nil
 	}
@@ -1197,17 +1259,16 @@ func extractSessionSettled(gaveUp bool, touched []string, abandoned []rawAbandon
 	for _, ab := range abandoned {
 		abandonedSubs[ab.Subject] = true
 	}
-	sessionTech := collectSessionTechTokens(ms)
 	settled := map[string]rawSettledExp{}
 
 	for idx, m := range ms {
-		if (m.Role != "user" && m.Role != "assistant") || IsNonHumanArtifact(m.Text) {
+		if (m.Role != "user" && m.Role != "assistant") || IsNonHumanArtifact(m.Text) || !hasSettledTrigger(m.Text) {
 			continue
 		}
-		if len(touched) == 0 && !hasPassingVerifyNear(ms, max(0, idx-3), 7) {
+		if len(touched) == 0 && !ctx.hasPassingVerifyNear(max(0, idx-3), 7) {
 			continue
 		}
-		extractSettledFromMessageText(m.Text, settled, abandonedSubs, sessionTech, touched)
+		extractSettledFromMessageText(m.Text, settled, abandonedSubs, ctx, touched)
 	}
 	if len(settled) == 0 {
 		return nil
@@ -1231,12 +1292,10 @@ type editSpanEntry struct {
 	tokens []string
 }
 
-func extractSessionAbandonedAndAdopted(project string, touched []string, ms []model.Message) ([]rawAbandonedExp, []string) {
+func extractSessionAbandonedAndAdopted(project string, touched []string, ms []model.Message, ctx *expSessionCtx) ([]rawAbandonedExp, []string) {
 	abandoned := map[string]rawAbandonedExp{}
 	adopted := map[string]bool{}
 	var edits []editSpanEntry
-
-	sessionTech := collectSessionTechTokens(ms)
 
 	addAbandoned := func(disp, repl, why string, files, syms []string, confirmed bool) {
 		dispClean := cleanExpToken(disp)
@@ -1250,9 +1309,9 @@ func extractSessionAbandonedAndAdopted(project string, touched []string, ms []mo
 		if normalizeExpSubject(replClean) == sub || !isPivotCandidateToken(replClean, replQuoted) {
 			replClean = ""
 		}
-		if isUnquotedPlainProseWord(dispClean, dispQuoted) && !confirmed && !sessionTech[sub] {
+		if isUnquotedPlainProseWord(dispClean, dispQuoted) && !confirmed && !ctx.hasSessionTech(sub) {
 			replSub := normalizeExpSubject(replClean)
-			if replClean == "" || (isUnquotedPlainProseWord(replClean, replQuoted) && !sessionTech[replSub]) {
+			if replClean == "" || (isUnquotedPlainProseWord(replClean, replQuoted) && !ctx.hasSessionTech(replSub)) {
 				return
 			}
 		}
@@ -1309,7 +1368,7 @@ func extractSessionAbandonedAndAdopted(project string, touched []string, ms []mo
 						lowFold = strings.ToLower(folded)
 					}
 					matchedForward := extractPivotsFromSentence(sent, folded, lowFold, scripts, ms, idx, touched, addProseAbandoned)
-					extractAdoptionsFromSentence(sent, folded, lowFold, scripts, matchedForward, ms, idx, adopted)
+					extractAdoptionsFromSentence(sent, folded, lowFold, scripts, matchedForward, ctx, idx, adopted)
 				}
 			}
 		}
@@ -1319,7 +1378,7 @@ func extractSessionAbandonedAndAdopted(project string, touched []string, ms []mo
 	extractEditReversalAbandonments(edits, ms, addConfirmedAbandoned)
 
 	// Pass 3: Package-manager install -> remove/uninstall sequences & clean installs.
-	extractCommandPackageHistory(ms, touched, abandoned, adopted, addConfirmedAbandoned)
+	extractCommandPackageHistory(ms, touched, abandoned, adopted, ctx, addConfirmedAbandoned)
 
 	// Fold unqualified subjects extracted from code diffs into a qualified
 	// sibling (e.g. "rwlock" -> "std::sync::rwlock") so sibling namespaces like
@@ -1484,35 +1543,83 @@ func containsAnySubstr(s string, subs []string) bool {
 	return false
 }
 
+func isASCIIWordByte(b byte) bool {
+	return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '_'
+}
+
+func containsWordBoundedSubstr(s string, subs []string) bool {
+	for _, sub := range subs {
+		for off := 0; ; {
+			idx := strings.Index(s[off:], sub)
+			if idx < 0 {
+				break
+			}
+			pos := off + idx
+			if pos == 0 || !isASCIIWordByte(s[pos-1]) {
+				return true
+			}
+			off = pos + 1
+		}
+	}
+	return false
+}
+
+func containsASCIIWord(s, word string) bool {
+	for off := 0; ; {
+		idx := strings.Index(s[off:], word)
+		if idx < 0 {
+			return false
+		}
+		pos := off + idx
+		end := pos + len(word)
+		if (pos == 0 || !isASCIIWordByte(s[pos-1])) && (end == len(s) || !isASCIIWordByte(s[end])) {
+			return true
+		}
+		off = pos + 1
+	}
+}
+
+func isPureASCII(s string) bool {
+	for i := range len(s) {
+		if s[i] >= 0x80 {
+			return false
+		}
+	}
+	return true
+}
+
 func hasExpQuoteChar(s string) bool {
 	return strings.ContainsAny(s, "`\"'«「『【")
 }
 
 type expPivotSpec struct {
-	re       *regexp.Regexp
-	script   uint8
-	triggers []string
-	onFold   bool
-	lowGate  bool
-	forward  bool
-	swap     bool
-	trim     func(string) string
+	re        *regexp.Regexp
+	script    uint8
+	triggers  []string
+	onFold    bool
+	lowGate   bool
+	wordBound bool
+	forward   bool
+	swap      bool
+	trim      func(string) string
 }
 
 var expPivotSpecs = []expPivotSpec{
 	{
-		re:       reExpPivotENForward,
-		script:   expScriptASCII,
-		triggers: []string{"drop", "abandon", "ditch", "avoid", "skip", "revert", "remov", "replac", "switch", "migrat", "moved", "use", "instead"},
-		lowGate:  true,
-		forward:  true,
+		re:        reExpPivotENForward,
+		script:    expScriptASCII,
+		triggers:  []string{"drop", "abandon", "ditch", "avoid", "skip", "revert", "remov", "replac", "switch", "migrat", "moved", "don't", "not", "longer", "instead"},
+		lowGate:   true,
+		wordBound: true,
+		forward:   true,
 	},
 	{
-		re:       reExpPivotENInstead,
-		script:   expScriptASCII,
-		triggers: []string{"instead"},
-		lowGate:  true,
-		swap:     true,
+		re:        reExpPivotENInstead,
+		script:    expScriptASCII,
+		triggers:  []string{"instead"},
+		lowGate:   true,
+		wordBound: true,
+		swap:      true,
 	},
 	{
 		re:       reExpPivotRUForward,
@@ -1592,18 +1699,25 @@ var expPivotSpecs = []expPivotSpec{
 	},
 }
 
+func matchesPivotGate(sp expPivotSpec, sent, folded, low string) bool {
+	gateText := sent
+	if sp.onFold {
+		gateText = folded
+	} else if sp.lowGate {
+		gateText = low
+	}
+	if sp.wordBound {
+		return containsWordBoundedSubstr(gateText, sp.triggers)
+	}
+	return containsAnySubstr(gateText, sp.triggers)
+}
+
 func matchExpPivots(sent, folded, low string, scripts uint8, fn func(forward bool, disp, repl string) bool) {
 	for _, sp := range expPivotSpecs {
 		if scripts&sp.script == 0 {
 			continue
 		}
-		gateText := sent
-		if sp.onFold {
-			gateText = folded
-		} else if sp.lowGate {
-			gateText = low
-		}
-		if !containsAnySubstr(gateText, sp.triggers) {
+		if !matchesPivotGate(sp, sent, folded, low) {
 			continue
 		}
 		target := sent
@@ -1672,14 +1786,22 @@ func extractPivotReason(sent string, ms []model.Message, msgIdx int, rawTok stri
 	return sent
 }
 
-func extractAdoptionsFromSentence(sent, folded, lowFold string, scripts uint8, matchedForward bool, ms []model.Message, msgIdx int, adopted map[string]bool) {
+func hasENRUAdoptTrigger(lowFold string, scripts uint8) bool {
+	if scripts&expScriptASCII != 0 && (containsWordBoundedSubstr(lowFold, []string{
+		"switch", "adopt", "migrat", "re-enabl", "reenabl", "using",
+	}) || containsASCIIWord(lowFold, "use")) {
+		return true
+	}
+	return scripts&expScriptCyrillic != 0 && containsAnySubstr(lowFold, []string{
+		"перешли", "вернули", "используем",
+	})
+}
+
+func extractAdoptionsFromSentence(sent, folded, lowFold string, scripts uint8, matchedForward bool, ctx *expSessionCtx, msgIdx int, adopted map[string]bool) {
 	if matchedForward {
 		return
 	}
-	wantENRU := scripts&(expScriptASCII|expScriptCyrillic) != 0 && containsAnySubstr(lowFold, []string{
-		"switch", "adopt", "migrat", "re-enabl", "reenabl", "using", "use",
-		"перешли", "вернули", "используем",
-	})
+	wantENRU := hasENRUAdoptTrigger(lowFold, scripts)
 	wantZH := scripts&expScriptHan != 0 && containsAnySubstr(folded, []string{
 		"重新启用", "改回", "切回", "重新采用", "换回", "使用了", "采用",
 	})
@@ -1692,42 +1814,49 @@ func extractAdoptionsFromSentence(sent, folded, lowFold string, scripts uint8, m
 	if !wantENRU && !wantZH && !wantJA && !wantKO {
 		return
 	}
-	verified := hasPassingVerifyNear(ms, msgIdx, 4) || containsAnySubstr(lowFold, []string{
-		"verified", "pass", "прошли", "успешно", "通过", "成功", "パス", "通った", "통과", "성공",
-	})
-	if !verified {
-		return
-	}
-	addAdopt := func(raw string) {
+	var cands []string
+	collect := func(raw string) {
 		sub := normalizeExpSubject(raw)
 		if sub == "" || !isPivotCandidateToken(cleanExpToken(raw), hasQuoteDelimiters(raw)) {
 			return
 		}
-		adopted[sub] = true
+		cands = append(cands, sub)
 	}
 	if wantENRU {
 		for _, m := range reExpAdopt.FindAllStringSubmatch(sent, 4) {
-			addAdopt(m[1])
+			collect(m[1])
 		}
 	}
 	if wantZH {
 		for _, m := range reExpAdoptZH.FindAllStringSubmatch(folded, 4) {
-			addAdopt(trimZHParticle(m[1]))
+			collect(trimZHParticle(m[1]))
 		}
 	}
 	if wantJA {
 		for _, m := range reExpAdoptJA.FindAllStringSubmatch(sent, 4) {
-			addAdopt(trimJapaneseParticle(m[1]))
+			collect(trimJapaneseParticle(m[1]))
 		}
 	}
 	if wantKO {
 		for _, m := range reExpAdoptKO.FindAllStringSubmatch(sent, 4) {
-			addAdopt(trimKoreanParticle(m[1]))
+			collect(trimKoreanParticle(m[1]))
 		}
+	}
+	if len(cands) == 0 {
+		return
+	}
+	verified := containsAnySubstr(lowFold, []string{
+		"verified", "pass", "прошли", "успешно", "通过", "成功", "パス", "通った", "통과", "성공",
+	}) || ctx.hasPassingVerifyNear(msgIdx, 4)
+	if !verified {
+		return
+	}
+	for _, sub := range cands {
+		adopted[sub] = true
 	}
 }
 
-func extractCommandPackageHistory(ms []model.Message, touched []string, abandoned map[string]rawAbandonedExp, adopted map[string]bool, add func(disp, repl, why string, files, syms []string)) {
+func extractCommandPackageHistory(ms []model.Message, touched []string, abandoned map[string]rawAbandonedExp, adopted map[string]bool, ctx *expSessionCtx, add func(disp, repl, why string, files, syms []string)) {
 	type pkgInstall struct {
 		sub    string
 		disp   string
@@ -1753,7 +1882,7 @@ func extractCommandPackageHistory(ms []model.Message, touched []string, abandone
 				if commandFailed(ms[j].Text) {
 					failed = true
 					failLine = firstMeaningfulFailLine(ms[j].Text, "")
-				} else if reExpSuccess.MatchString(ms[j].Text) {
+				} else if isPassingVerifyOutput(ms[j].Text) {
 					passed = true
 				}
 			}
@@ -1769,7 +1898,7 @@ func extractCommandPackageHistory(ms []model.Message, touched []string, abandone
 						continue
 					}
 					installed = append(installed, pkgInstall{sub: sub, disp: p, cmdIdx: i, failed: failed})
-					if !failed && (passed || hasPassingVerifyNear(ms, i, 4)) && !removed[sub] {
+					if !failed && (passed || ctx.hasPassingVerifyNear(i, 4)) && !removed[sub] {
 						adopted[sub] = true
 					}
 				}
@@ -1913,16 +2042,41 @@ func parsePackageManagerCmd(seg string) (verb string, pkgs []string) {
 	return verb, pkgs
 }
 
+func canImproveConceptWhy(cur rawConceptExp, gloss string, definitional bool) bool {
+	if gloss == "" {
+		return false
+	}
+	if cur.Why == "" || (definitional && !cur.Definitional) {
+		return true
+	}
+	if len(cur.Why) >= experienceWhyMaxRunes && isPureASCII(gloss) {
+		return false
+	}
+	return true
+}
+
 func extractSessionConcepts(touched []string, ms []model.Message) []rawConceptExp {
 	bySub := map[string]rawConceptExp{}
+	var lastRawGloss, lastCleanWhy string
+	cleanGloss := func(gloss string) string {
+		if gloss == lastRawGloss {
+			return lastCleanWhy
+		}
+		lastRawGloss = gloss
+		lastCleanWhy = cleanExpGloss(gloss)
+		return lastCleanWhy
+	}
 	addConcept := func(rawTok, gloss string, definitional bool) {
 		disp := cleanExpToken(rawTok)
 		sub := normalizeExpSubject(disp)
 		if sub == "" || !isValidConceptToken(disp, definitional || hasQuoteDelimiters(rawTok)) {
 			return
 		}
-		why := cleanExpGloss(gloss)
 		cur := bySub[sub]
+		var why string
+		if canImproveConceptWhy(cur, gloss, definitional) {
+			why = cleanGloss(gloss)
+		}
 		cur.Subject = sub
 		if cur.Display == "" || (definitional && cur.Display == cur.Subject) {
 			cur.Display = disp
@@ -2071,14 +2225,77 @@ func findNearestPivotProse(ms []model.Message, editIdx, back, fwd int, allowReas
 	return -1, ""
 }
 
-func hasPassingVerifyNear(ms []model.Message, fromIdx, window int) bool {
-	end := min(len(ms)-1, fromIdx+window)
-	for j := max(0, fromIdx); j <= end; j++ {
-		if ms[j].Role == roleToolOutput && !commandFailed(ms[j].Text) && reExpSuccess.MatchString(cjkfold.String(ms[j].Text)) {
+type expSessionCtx struct {
+	ms           []model.Message
+	tech         map[string]bool
+	techBuilt    bool
+	verifyStates []uint8
+}
+
+func newExpSessionCtx(ms []model.Message) *expSessionCtx {
+	return &expSessionCtx{ms: ms}
+}
+
+func (c *expSessionCtx) hasSessionTech(sub string) bool {
+	if !c.techBuilt {
+		c.tech = collectSessionTechTokens(c.ms)
+		c.techBuilt = true
+	}
+	return c.tech[sub]
+}
+
+func (c *expSessionCtx) hasPassingVerifyNear(fromIdx, window int) bool {
+	if len(c.ms) == 0 {
+		return false
+	}
+	end := min(len(c.ms)-1, fromIdx+window)
+	start := max(0, fromIdx)
+	if start > end {
+		return false
+	}
+	if c.verifyStates == nil {
+		c.verifyStates = make([]uint8, len(c.ms))
+	}
+	for j := start; j <= end; j++ {
+		if c.ms[j].Role != roleToolOutput {
+			continue
+		}
+		if c.verifyStates[j] == 0 {
+			if isPassingVerifyOutput(c.ms[j].Text) {
+				c.verifyStates[j] = 2
+			} else {
+				c.verifyStates[j] = 1
+			}
+		}
+		if c.verifyStates[j] == 2 {
 			return true
 		}
 	}
 	return false
+}
+
+func isPassingVerifyOutput(txt string) bool {
+	if txt == "" {
+		return false
+	}
+	scripts := expScriptMask(txt)
+	if scripts&(expScriptASCII|expScriptCyrillic|expScriptHan|expScriptKana|expScriptHangul) == 0 {
+		return false
+	}
+	folded := foldIfHan(txt, scripts)
+	var low string
+	if scripts&(expScriptASCII|expScriptCyrillic) != 0 {
+		low = strings.ToLower(folded)
+	}
+	matchedTrigger := (scripts&expScriptASCII != 0 && containsAnySubstr(low, []string{"passed", "ok", "failed", "success", "succeeded"})) ||
+		(scripts&expScriptCyrillic != 0 && containsAnySubstr(low, []string{"прошли", "успешно"})) ||
+		(scripts&expScriptHan != 0 && containsAnySubstr(folded, []string{"通过", "成功"})) ||
+		(scripts&expScriptKana != 0 && containsAnySubstr(txt, []string{"パス", "通った"})) ||
+		(scripts&expScriptHangul != 0 && containsAnySubstr(txt, []string{"통과", "성공"}))
+	if !matchedTrigger {
+		return false
+	}
+	return !commandFailed(txt) && reExpSuccess.MatchString(folded)
 }
 
 func scoreEditReversalCandidate(tok, failFoldLow, pivotFoldLow string) int {
@@ -2401,7 +2618,7 @@ func extractWholeExpTokens(s string) map[string]bool {
 	if s == "" {
 		return out
 	}
-	runes := []rune(cjkfold.String(s))
+	runes := []rune(foldIfHan(s, expScriptMask(s)))
 	n := len(runes)
 	i := 0
 	for i < n {
@@ -2543,7 +2760,12 @@ func extractConceptCandidates(sent string) []string {
 	}
 
 	// 2. Spaced fields and ASCII/mixed compound identifiers (snake_case, CamelCase).
+	seenRaw := map[string]bool{}
 	for raw := range strings.FieldsSeq(sent) {
+		if seenRaw[raw] {
+			continue
+		}
+		seenRaw[raw] = true
 		quoted := hasQuoteDelimiters(raw)
 		tok := cleanExpToken(raw)
 		if tok != "" && isCompoundConceptToken(tok, quoted) {
