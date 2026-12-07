@@ -62,6 +62,7 @@ https://vshulcz.github.io/deja-vu/guide/memory-for-windsurf.html
 https://vshulcz.github.io/deja-vu/guide/memory-for-trae.html
 https://vshulcz.github.io/deja-vu/guide/memory-for-codebuddy.html
 https://vshulcz.github.io/deja-vu/guide/memory-for-junie.html
+https://vshulcz.github.io/deja-vu/guide/memory-for-ante.html
 https://vshulcz.github.io/deja-vu/guide/memory-for-jetbrains.html
 https://vshulcz.github.io/deja-vu/guide/memory-for-mcode.html
 https://vshulcz.github.io/deja-vu/guide/memory-for-muse.html
