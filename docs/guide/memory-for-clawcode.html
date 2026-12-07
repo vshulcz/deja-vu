@@ -6,11 +6,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Add memory to Claw Code: search past sessions — deja-vu</title>
 <meta name="description" content="Claw Code writes session logs under ~/.claw/sessions and cannot search old runs. deja indexes them locally alongside the other fifty-two agents.">
-<link rel="canonical" href="https://vshulcz.github.io/deja-vu/guide/memory-for-claw-code.html">
+<link rel="canonical" href="https://vshulcz.github.io/deja-vu/guide/memory-for-clawcode.html">
 <meta property="og:type" content="article">
 <meta property="og:title" content="Add memory to Claw Code: search past sessions">
 <meta property="og:description" content="Claw Code writes session logs under ~/.claw/sessions and cannot search old runs. deja indexes them locally alongside the other fifty-two agents.">
-<meta property="og:url" content="https://vshulcz.github.io/deja-vu/guide/memory-for-claw-code.html">
+<meta property="og:url" content="https://vshulcz.github.io/deja-vu/guide/memory-for-clawcode.html">
 <meta property="og:image" content="https://vshulcz.github.io/deja-vu/assets/og.png">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" type="image/svg+xml" sizes="16x16" href="../assets/favicon.svg">
@@ -31,8 +31,8 @@
 <link rel="apple-touch-icon" href="../assets/icon.svg">
 <link rel="sitemap" type="application/xml" href="https://vshulcz.github.io/deja-vu/sitemap.xml">
 <link rel="describedby" type="text/markdown" href="https://vshulcz.github.io/deja-vu/llms.txt">
-<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Adding memory to Claw Code", "description": "Claw Code writes session logs under ~/.claw/sessions and cannot search old runs. deja indexes them locally alongside the other fifty-two agents.", "url": "https://vshulcz.github.io/deja-vu/guide/memory-for-claw-code.html", "inLanguage": "en", "author": {"@type": "Person", "name": "vshulcz"}, "publisher": {"@type": "Person", "name": "vshulcz"}, "mainEntityOfPage": {"@type": "WebPage", "@id": "https://vshulcz.github.io/deja-vu/guide/memory-for-claw-code.html"}, "isPartOf": {"@type": "WebSite", "name": "deja-vu", "url": "https://vshulcz.github.io/deja-vu/"}, "datePublished": "2026-11-14", "dateModified": "2026-11-16"}</script>
-<script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "deja-vu", "item": "https://vshulcz.github.io/deja-vu/"}, {"@type": "ListItem", "position": 2, "name": "Memory for Claw Code", "item": "https://vshulcz.github.io/deja-vu/guide/memory-for-claw-code.html"}]}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Adding memory to Claw Code", "description": "Claw Code writes session logs under ~/.claw/sessions and cannot search old runs. deja indexes them locally alongside the other fifty-two agents.", "url": "https://vshulcz.github.io/deja-vu/guide/memory-for-clawcode.html", "inLanguage": "en", "author": {"@type": "Person", "name": "vshulcz"}, "publisher": {"@type": "Person", "name": "vshulcz"}, "mainEntityOfPage": {"@type": "WebPage", "@id": "https://vshulcz.github.io/deja-vu/guide/memory-for-clawcode.html"}, "isPartOf": {"@type": "WebSite", "name": "deja-vu", "url": "https://vshulcz.github.io/deja-vu/"}, "datePublished": "2026-11-14", "dateModified": "2026-12-07"}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "deja-vu", "item": "https://vshulcz.github.io/deja-vu/"}, {"@type": "ListItem", "position": 2, "name": "Memory for Claw Code", "item": "https://vshulcz.github.io/deja-vu/guide/memory-for-clawcode.html"}]}</script>
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "Does Claw Code remember previous sessions?", "acceptedAnswer": {"@type": "Answer", "text": "Claw Code writes session JSONL transcripts under ~/.claw/sessions and can resume a session with claw --resume <id>, but a new run reads none of your other runs or sessions from other harnesses. deja indexes them locally so every session is searchable."}}, {"@type": "Question", "name": "Where does Claw Code store its session history?", "acceptedAnswer": {"@type": "Answer", "text": "Under ${CLAW_CONFIG_HOME:-~/.claw}/sessions/ as .jsonl transcripts and legacy .json snapshots, ignoring .meta.json and .deleted.json sidecars. Override the read path with DEJA_CLAWCODE_ROOT or DEJA_CLAWCODE_ROOTS."}}, {"@type": "Question", "name": "How do I add automatic recall to Claw Code?", "acceptedAnswer": {"@type": "Answer", "text": "Run deja install clawcode-auto. It writes mcpServers.deja, PreToolUse, PostToolUse, and PostToolUseFailure hooks into ${CLAW_CONFIG_HOME:-~/.claw}/settings.json, plus the deja-history skill and /deja command."}}]}</script>
 </head>
 <body>
@@ -131,7 +131,7 @@
 <a href="memory-for-antigravity.html">Antigravity</a>
 <a href="memory-for-cherrystudio.html">Cherry Studio</a>
 <a href="memory-for-claude-code.html">Claude Code</a>
-<a href="memory-for-claw-code.html" aria-current="page">Claw Code</a>
+<a href="memory-for-clawcode.html" aria-current="page">Claw Code</a>
 <a href="memory-for-cline.html">Cline</a>
 <a href="memory-for-cmux.html">cmux</a>
 <a href="memory-for-codebuddy.html">CodeBuddy Code</a>

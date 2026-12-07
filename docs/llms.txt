@@ -145,7 +145,7 @@
 - [JetBrains AI Assistant](https://vshulcz.github.io/deja-vu/guide/memory-for-jetbrains.html): MCP in `~/.ai/mcp/mcp.json`
 - [MiniMax Code](https://vshulcz.github.io/deja-vu/guide/memory-for-mcode.html): MCP server in `~/.minimax/mcp.json` and plugin hooks
 - [Muse Code](https://vshulcz.github.io/deja-vu/guide/memory-for-muse.html): MCP server and hooks in `~/.config/muse/settings.json`
-- [Claw Code](https://vshulcz.github.io/deja-vu/guide/memory-for-claw-code.html): transcripts under `~/.claw/sessions/`, recalled via MCP and skill
+- [Claw Code](https://vshulcz.github.io/deja-vu/guide/memory-for-clawcode.html): transcripts under `~/.claw/sessions/`, recalled via MCP and skill
 - [oh-my-claudecode](https://vshulcz.github.io/deja-vu/guide/memory-for-oh-my-claudecode.html): Claude Code plugin overlay backed by Claude Code transcripts and hooks
 - [herdr](https://vshulcz.github.io/deja-vu/guide/memory-for-herdr.html): TUI supervisor over Claude Code, Codex, Cursor, OpenCode, and Grok
 - [cmux](https://vshulcz.github.io/deja-vu/guide/memory-for-cmux.html): Ghostty-based multiplexer for AI terminals; inner agent transcripts indexed directly

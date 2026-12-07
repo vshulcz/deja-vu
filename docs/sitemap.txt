@@ -128,7 +128,7 @@ https://vshulcz.github.io/deja-vu/guide/memory-for-teleagent.html
 https://vshulcz.github.io/deja-vu/guide/delete-teleagent-session-history.html
 https://vshulcz.github.io/deja-vu/guide/memory-for-omnigent.html
 https://vshulcz.github.io/deja-vu/guide/memory-for-orca.html
-https://vshulcz.github.io/deja-vu/guide/memory-for-claw-code.html
+https://vshulcz.github.io/deja-vu/guide/memory-for-clawcode.html
 https://vshulcz.github.io/deja-vu/guide/memory-for-oh-my-claudecode.html
 https://vshulcz.github.io/deja-vu/guide/memory-for-herdr.html
 https://vshulcz.github.io/deja-vu/guide/memory-for-cmux.html
