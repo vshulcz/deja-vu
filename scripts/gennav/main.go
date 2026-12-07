@@ -163,6 +163,7 @@ var groups = []group{
 		{"memory-for-orca.html", "Orca"},
 		{"memory-for-pi.html", "pi"},
 		{"memory-for-prime.html", "prime-agent"},
+		{"memory-for-qoder.html", "Qoder"},
 		{"memory-for-qwen.html", "Qwen Code"},
 		{"memory-for-reasonix.html", "Reasonix"},
 		{"memory-for-roo.html", "Roo Code"},
