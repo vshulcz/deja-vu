@@ -39,6 +39,20 @@ func nearestKnownFlag(a string, known []string) string {
 	return nearestTarget(name, known)
 }
 
+// unknownSubcommand is how a command refuses a word where it expected one of
+// its subcommands: named by the command that refused, with the near miss when
+// there is one, and where they are listed when there is not. nearestKnownFlag
+// only guesses at tokens that look like long flags, so a mistyped subcommand
+// used to come back as `unknown flag "snyc"` with no suggestion at all (#6394);
+// a bare word was never a flag. nearestTarget carries the prefix and two-edit
+// rule the install targets have always used.
+func unknownSubcommand(command, arg string, known []string) error {
+	if near := nearestTarget(arg, known); near != "" {
+		return fmt.Errorf("%s: unknown subcommand %q — did you mean %s?", command, arg, near)
+	}
+	return fmt.Errorf("%s: unknown subcommand %q — `deja %s --help` lists its subcommands", command, arg, strings.Fields(command)[0])
+}
+
 // splitKnownValueFlags splits `--flag=value` (and `-o=value`) into two
 // arguments before `--` for the flags a command accepts with a value.
 func splitKnownValueFlags(args []string, valueFlags ...string) []string {
