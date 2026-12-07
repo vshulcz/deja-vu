@@ -140,6 +140,7 @@ var groups = []group{
 		{"memory-for-dsh.html", "dsh"},
 		{"memory-for-gjc.html", "gajae-code"},
 		{"memory-for-gemini.html", "Gemini CLI"},
+		{"memory-for-gigacode.html", "GigaCode CLI"},
 		{"memory-for-goose.html", "Goose"},
 		{"memory-for-grok.html", "Grok Build"},
 		{"memory-for-herdr.html", "herdr"},

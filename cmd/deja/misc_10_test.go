@@ -2151,8 +2151,8 @@ func TestGuidePagesCarryDemoAndRepoMemory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(enGuides) != 52 {
-		t.Fatalf("expected 52 EN memory-for-* guides, got %d", len(enGuides))
+	if len(enGuides) != 53 {
+		t.Fatalf("expected 53 EN memory-for-* guides, got %d", len(enGuides))
 	}
 	zhGuides, err := filepath.Glob(filepath.Join(root, "docs", "zh", "guide", "memory-for-*.html"))
 	if err != nil {
