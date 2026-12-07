@@ -34,7 +34,7 @@
 <link rel="apple-touch-icon" href="../assets/icon.svg">
 <link rel="sitemap" type="application/xml" href="https://vshulcz.github.io/deja-vu/sitemap.xml">
 <link rel="describedby" type="text/markdown" href="https://vshulcz.github.io/deja-vu/llms.txt">
-<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Clean Up Old Claude Code Sessions & Free Disk", "description": "Safely delete old Claude Code sessions in ~/.claude/projects: why 30-day cleanup misses multi-GB subagent files, exact find/rm commands, and archiving.", "url": "https://vshulcz.github.io/deja-vu/guide/delete-old-claude-sessions.html", "inLanguage": "en", "author": {"@type": "Person", "name": "vshulcz"}, "publisher": {"@type": "Person", "name": "vshulcz"}, "mainEntityOfPage": {"@type": "WebPage", "@id": "https://vshulcz.github.io/deja-vu/guide/delete-old-claude-sessions.html"}, "isPartOf": {"@type": "WebSite", "name": "deja-vu", "url": "https://vshulcz.github.io/deja-vu/"}, "datePublished": "2026-09-26", "dateModified": "2026-11-18"}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Clean Up Old Claude Code Sessions & Free Disk", "description": "Safely delete old Claude Code sessions in ~/.claude/projects: why 30-day cleanup misses multi-GB subagent files, exact find/rm commands, and archiving.", "url": "https://vshulcz.github.io/deja-vu/guide/delete-old-claude-sessions.html", "inLanguage": "en", "author": {"@type": "Person", "name": "vshulcz"}, "publisher": {"@type": "Person", "name": "vshulcz"}, "mainEntityOfPage": {"@type": "WebPage", "@id": "https://vshulcz.github.io/deja-vu/guide/delete-old-claude-sessions.html"}, "isPartOf": {"@type": "WebSite", "name": "deja-vu", "url": "https://vshulcz.github.io/deja-vu/"}, "datePublished": "2026-09-26", "dateModified": "2026-12-07"}</script>
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "deja-vu", "item": "https://vshulcz.github.io/deja-vu/"}, {"@type": "ListItem", "position": 2, "name": "Delete old sessions", "item": "https://vshulcz.github.io/deja-vu/guide/delete-old-claude-sessions.html"}]}</script>
 </head>
 <body>
@@ -201,7 +201,7 @@
 
 <div class="save-first"><b>Before you run <code>find -delete</code>:</b> index <code>~/.claude/projects</code> with <a href="https://github.com/vshulcz/deja-vu">deja-vu</a> (local, ~10 seconds) and old sessions stay searchable after the raw <code>.jsonl</code> files are swept or deleted; <code>deja resume &lt;id&gt; --write-back</code> puts one back into <code>claude --resume</code> whenever you need it.<div class="save-actions"><div class="save-cmd"><span class="p">$</span><code>brew install deja-vu &amp;&amp; deja index</code><button type="button">copy</button></div><div class="save-cmd"><span class="p">$</span><code>npx @vshulcz/deja-vu index</code><button type="button">copy</button></div><a class="save-btn" href="https://github.com/vshulcz/deja-vu">deja-vu on GitHub</a><a class="save-demo" href="getting-started.html">Other ways to install &rarr;</a></div></div>
 
-<h2>Delete by age</h2>
+<h2 id="delete-by-age">Delete by age</h2>
 <p>One command, and it is worth running once without <code>-delete</code> to see what it would take.</p>
 <pre data-nosnippet># what would go: every transcript last written more than 30 days ago
 find ~/.claude/projects -name '*.jsonl' -mtime +30
@@ -215,18 +215,18 @@ find ~/.claude/projects -name '*.jsonl' -mtime +30 -delete</pre>
 
 <p>To drop a whole project rather than its old sessions, <code>claude project purge</code> (Claude Code 2.1.126 and later) deletes every transcript of it along with its memory directory and file-edit history; <code>--dry-run</code> lists them first. <a href="session-files-on-disk.html">Deleting Claude Code sessions</a> has the one-session case.</p>
 
-<h2>Let Claude Code do it</h2>
+<h2 id="let-claude-code-do-it">Let Claude Code do it</h2>
 <p>The same sweep is a setting. <code>cleanupPeriodDays</code> in <code>~/.claude/settings.json</code> is a retention in days, 30 unless you say otherwise, and transcripts older than that are removed for you.</p>
 <pre>{ "cleanupPeriodDays": 90 }</pre>
 <p>Raising it keeps history longer; lowering it is a sweep on a timer. The setting only covers <code>~/.claude/projects</code> &mdash; your prompt history in <code>~/.claude/history.jsonl</code> is a separate file and survives it.</p>
 
-<h2>Delete one session with deja</h2>
+<h2 id="delete-one-session-with-deja">Delete one session with deja</h2>
 <p>If deja is installed, run <code>deja last</code> and copy the session id. Preview the deletion, then run it from a terminal and confirm:</p>
 <pre>deja delete &lt;id&gt; --dry-run
 deja delete &lt;id&gt;</pre>
 <p>The dry run lists the paths without removing them. After confirmation, deja removes those paths and forgets its own copy of the session. This cannot be undone. It also removes the session's directory of sub-agent runs and tool output, if present. deja refuses deletion if a file or directory to be removed was written in the last 5 minutes; end the session and wait before deleting it.</p>
 
-<h2>Age is the wrong axis for disk space</h2>
+<h2 id="age-is-the-wrong-axis-for-disk-space">Age is the wrong axis for disk space</h2>
 <p>Measured on one machine, 1,320 transcripts across 21 project directories:</p>
 <pre>all sessions              1,320 files    2.73 GB
 older than 30 days          368 files    0.11 GB   (4% of the bytes)
@@ -237,7 +237,7 @@ the single largest           1 file      1.01 GB</pre>
 find ~/.claude/projects -name '*.jsonl' -exec du -m {} + | sort -rn | head</pre>
 <p><code>ls -S</code> looks like the shorter way to write that and is wrong for the job: <code>-exec &hellip; +</code> hands the command a batch at a time, so each batch is sorted on its own and the first ten lines are the largest of the first batch. Sorting after the exec is what makes the order global.</p>
 
-<h2>What you lose</h2>
+<h2 id="what-you-lose">What you lose</h2>
 <p>A deleted transcript leaves <code>claude --resume</code> immediately, and nothing in the agent breaks. What goes with it is the record: what you tried in that session, the command that finally worked, the reason a decision went the way it did. That is not recoverable from the repository, because most of it was never committed &mdash; and a backup snapshot taken before the sweep is the only copy left. <a href="recover-a-deleted-session.html">Recovering a deleted session</a> covers what is still reachable when it is already gone.</p>
 <p>An index built while the files existed keeps answering after you delete them with <code>find</code>, which is the one copy that survives a sweep by design. That is what <a href="../">deja</a> is: it reads the transcripts once, keeps its own index under <code>~/.cache/deja</code>, and answers from it &mdash; so you can run the <code>find</code> above without losing what those sessions knew. In the screen bare <code>deja</code> opens, swept sessions are listed under the Deleted tab, and <code>R</code> writes one back so <code>claude --resume</code> finds it again, with the conversation but not the tool calls.</p>
 

@@ -11,6 +11,20 @@
     <name>vshulcz</name>
   </author>
   <entry>
+    <title>Delete Cursor Archived Chats &amp; Chat History — deja-vu</title>
+    <id>https://vshulcz.github.io/deja-vu/guide/delete-cursor-chat-history.html</id>
+    <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/delete-cursor-chat-history.html"></link>
+    <updated>2026-12-07T00:00:00Z</updated>
+    <summary>Step-by-step: permanently delete Cursor chat history and archived chats in the UI, via Developer: Delete Old Chats, state.vscdb SQLite, or CLI files.</summary>
+  </entry>
+  <entry>
+    <title>Clean Up Old Claude Code Sessions &amp; Free Disk — deja-vu</title>
+    <id>https://vshulcz.github.io/deja-vu/guide/delete-old-claude-sessions.html</id>
+    <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/delete-old-claude-sessions.html"></link>
+    <updated>2026-12-07T00:00:00Z</updated>
+    <summary>Safely delete old Claude Code sessions in ~/.claude/projects: why 30-day cleanup misses multi-GB subagent files, exact find/rm commands, and archiving.</summary>
+  </entry>
+  <entry>
     <title>Add memory to Ante: every agent&#39;s sessions — deja-vu</title>
     <id>https://vshulcz.github.io/deja-vu/guide/memory-for-ante.html</id>
     <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/memory-for-ante.html"></link>
@@ -23,6 +37,20 @@
     <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/memory-for-clawcode.html"></link>
     <updated>2026-12-07T00:00:00Z</updated>
     <summary>Claw Code writes session logs under ~/.claw/sessions and cannot search old runs. deja indexes them locally alongside the other fifty-two agents.</summary>
+  </entry>
+  <entry>
+    <title>How to Delete Claude Code Sessions (CLI, VS Code) — deja-vu</title>
+    <id>https://vshulcz.github.io/deja-vu/guide/session-files-on-disk.html</id>
+    <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/session-files-on-disk.html"></link>
+    <updated>2026-12-07T00:00:00Z</updated>
+    <summary>Delete a Claude Code session by removing its .jsonl in ~/.claude/projects, or run claude project purge (CLI and VS Code). /clear leaves transcripts on disk.</summary>
+  </entry>
+  <entry>
+    <title>deja-vu — Local Memory for Claude Code, Codex &amp; Cursor</title>
+    <id>https://vshulcz.github.io/deja-vu/</id>
+    <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/"></link>
+    <updated>2026-12-05T00:00:00Z</updated>
+    <summary>Shared local memory, session history search, cross-agent handoff, and uncommitted code recovery across 53 coding agents (Claude Code, Codex, Cursor, OpenCode, Gemini CLI, OpenClaw and 47 more agents). One Go binary, zero LLM calls.</summary>
   </entry>
   <entry>
     <title>Persistent Memory MCP Server for Coding Agents — deja-vu</title>
@@ -53,17 +81,10 @@
     <summary>Как добавить локальный MCP-сервер памяти deja в Claude Code, Cursor, Codex CLI и OpenCode: 11 режимов одного инструмента, 7 хуков и 477 токенов схемы.</summary>
   </entry>
   <entry>
-    <title>deja-vu — Local Memory for Claude Code, Codex &amp; Cursor</title>
-    <id>https://vshulcz.github.io/deja-vu/</id>
-    <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/"></link>
-    <updated>2026-12-04T00:00:00Z</updated>
-    <summary>Shared local memory, session history search, cross-agent handoff, and uncommitted code recovery across 53 coding agents (Claude Code, Codex, Cursor, OpenCode, Gemini CLI, OpenClaw and 47 more agents). One Go binary, zero LLM calls.</summary>
-  </entry>
-  <entry>
     <title>deja-vu — 为 Claude Code、Codex 与 Cursor 打造的本地记忆</title>
     <id>https://vshulcz.github.io/deja-vu/zh/</id>
     <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/zh/"></link>
-    <updated>2026-12-04T00:00:00Z</updated>
+    <updated>2026-12-05T00:00:00Z</updated>
     <summary>覆盖 53 个编程智能体（Claude Code、Codex CLI、Cursor、OpenCode、Gemini CLI、OpenClaw 等）的共享本地记忆、历史会话检索与跨智能体交接。单一 Go 二进制，零 LLM 调用。</summary>
   </entry>
   <entry>
@@ -86,20 +107,6 @@
     <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/delete-codex-sessions.html"></link>
     <updated>2026-12-03T00:00:00Z</updated>
     <summary>How to delete or purge Codex CLI sessions: codex delete &lt;id&gt;, codex archive, wiping ~/.codex/sessions and archived_sessions, and keeping history.jsonl.</summary>
-  </entry>
-  <entry>
-    <title>Delete Cursor Archived Chats &amp; Chat History — deja-vu</title>
-    <id>https://vshulcz.github.io/deja-vu/guide/delete-cursor-chat-history.html</id>
-    <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/delete-cursor-chat-history.html"></link>
-    <updated>2026-12-03T00:00:00Z</updated>
-    <summary>Step-by-step: permanently delete Cursor chat history and archived chats in the UI, via Developer: Delete Old Chats, state.vscdb SQLite, or CLI files.</summary>
-  </entry>
-  <entry>
-    <title>How to Delete Claude Code Sessions (CLI, VS Code) — deja-vu</title>
-    <id>https://vshulcz.github.io/deja-vu/guide/session-files-on-disk.html</id>
-    <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/session-files-on-disk.html"></link>
-    <updated>2026-12-03T00:00:00Z</updated>
-    <summary>Safely delete one Claude Code session or purge a project (CLI, VS Code): why --resume keeps chats, 30-day cleanup pitfalls, and how to archive history first.</summary>
   </entry>
   <entry>
     <title>Как вернуть контекст после компакции — deja-vu</title>
@@ -282,12 +289,5 @@
     <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/memory-for-teleagent.html"></link>
     <updated>2026-11-21T00:00:00Z</updated>
     <summary>Where TeleAgent keeps its conversation history, and how deja indexes it — one OpenCode-schema SQLite store per account, no install surface.</summary>
-  </entry>
-  <entry>
-    <title>Resume yesterday&#39;s Claude Code or Codex session — deja-vu</title>
-    <id>https://vshulcz.github.io/deja-vu/guide/resume-a-session.html</id>
-    <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/resume-a-session.html"></link>
-    <updated>2026-11-21T00:00:00Z</updated>
-    <summary>Find the session across every agent on the machine, then reopen it in the tool that owns it — or take the digest instead of the whole conversation.</summary>
   </entry>
 </feed>

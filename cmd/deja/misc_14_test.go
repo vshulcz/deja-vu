@@ -3887,8 +3887,8 @@ func TestEachFlagListNamesEveryFlagItsParserTakes(t *testing.T) {
 				if !flagToken.MatchString(lit) || contains(known, lit) {
 					continue
 				}
-				if cmdName == "last" && lit == "--limit" {
-					// parseLast names --limit only to reject it with a custom hint (#3405).
+				if (cmdName == "last" || cmdName == "blame") && lit == "--limit" {
+					// parseLast and parseBlame name --limit only to reject it with a custom hint (#3405).
 					continue
 				}
 				t.Errorf("%s takes %s but %s does not list it — a near miss would be told to use something else",

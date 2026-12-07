@@ -201,6 +201,12 @@ func (a *tuiApp) drawContinue() {
 	}
 	const chrome = 11 // title, filter, note, button, the gaps and the border
 	room := min(total, p.H-2-chrome)
+	// On short terminals (`p.H <= 13`) the arithmetic above goes to 0 or negative:
+	// the selected agent then never draws and `y` walks up over the filter bar
+	// (issue #6355). At least one agent row stays visible while any target exists.
+	if len(ts) > 0 {
+		room = max(room, 1)
+	}
 	x, y, iw := a.modalBox(76, room+chrome)
 	right := x + iw
 	cx := p.Put(x, y, "Continue this session in…", bold(cText), right)
@@ -253,7 +259,9 @@ func (a *tuiApp) drawContinue() {
 	if len(ts) > 0 {
 		last = line[len(ts)-1]
 	}
-	y += min(last+1-first, room) + 1
+	// A short terminal leaves `room` negative here too; a negative advance would
+	// walk the note and buttons up over the filter bar (issue #6355).
+	y += max(min(last+1-first, room), 0) + 1
 	label := "Open"
 	note := "Starts it here with what this session decided and left open."
 	if a.m.sel < len(ts) {
