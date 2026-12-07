@@ -179,6 +179,8 @@ var (
 	statusFlags   = []string{"--json", "--harness"}
 	trailFlags    = []string{"--json", "--all-projects", "--project", "--harness", "--limit"}
 	auditFlags    = []string{"--json", "--secrets", "--fail-on-secrets"}
+	recapFlags    = []string{"--json", "--since", "--limit"}
+	testsFlags    = []string{"--json", "--limit"}
 )
 
 var searchFlags = []string{

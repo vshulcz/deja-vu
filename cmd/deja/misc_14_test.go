@@ -4133,6 +4133,12 @@ func TestConvertedCommandsRefuseWithTheirOwnName(t *testing.T) {
 		{"handoff", func(dir string, args []string) error {
 			return runHandoff(dir, args, io.Discard)
 		}, "--exe", "--exec"},
+		{"recap", func(dir string, args []string) error {
+			return runRecap(dir, args, io.Discard)
+		}, "--snce", "--since"},
+		{"tests", func(dir string, args []string) error {
+			return runTests(dir, args, io.Discard)
+		}, "--limt", "--limit"},
 	} {
 		t.Run(tc.command, func(t *testing.T) {
 			err := tc.run(t.TempDir(), []string{tc.typed})
@@ -4145,6 +4151,43 @@ func TestConvertedCommandsRefuseWithTheirOwnName(t *testing.T) {
 			}
 			if !strings.Contains(err.Error(), "did you mean "+tc.suggest) {
 				t.Errorf("%s said %q, want it to suggest %s", tc.command, err, tc.suggest)
+			}
+		})
+	}
+}
+
+// recap and tests get the near miss every converted command offers, and a bare
+// word is not reported as a flag: calling it one sends the reader looking for
+// a typo that is not there. The word gets the refusal status gives (#6347).
+func TestRecapAndTestsRefuseWhatTheyDoNotTake(t *testing.T) {
+	recap := func(dir string, args []string) error { return runRecap(dir, args, io.Discard) }
+	tests := func(dir string, args []string) error { return runTests(dir, args, io.Discard) }
+	for _, tc := range []struct {
+		name string
+		run  func(dir string, args []string) error
+		arg  string
+		want string
+	}{
+		{"recap/since", recap, "--snce", `recap: unknown flag "--snce" — did you mean --since?`},
+		{"recap/limit", recap, "--limt", `recap: unknown flag "--limt" — did you mean --limit?`},
+		{"recap/json", recap, "--jsn", `recap: unknown flag "--jsn" — did you mean --json?`},
+		{"recap/with value", recap, "--snce=3d", `recap: unknown flag "--snce=3d" — did you mean --since?`},
+		{"recap/nothing close", recap, "--nope", "recap: unknown flag \"--nope\" — `deja recap --help` lists its flags"},
+		{"recap/single dash", recap, "-x", "recap: unknown flag \"-x\" — `deja recap --help` lists its flags"},
+		{"recap/word", recap, "foo", `recap takes no positional arguments — got "foo"`},
+		{"recap/empty", recap, "", `recap takes no positional arguments — got ""`},
+		{"tests/limit", tests, "--limt", `tests: unknown flag "--limt" — did you mean --limit?`},
+		{"tests/json", tests, "--jsn", `tests: unknown flag "--jsn" — did you mean --json?`},
+		{"tests/with value", tests, "--limt=3", `tests: unknown flag "--limt=3" — did you mean --limit?`},
+		{"tests/not a tests flag", tests, "--since", "tests: unknown flag \"--since\" — `deja tests --help` lists its flags"},
+		{"tests/single dash", tests, "-x", "tests: unknown flag \"-x\" — `deja tests --help` lists its flags"},
+		{"tests/word", tests, "foo", `tests takes no positional arguments — got "foo"`},
+		{"tests/empty", tests, "", `tests takes no positional arguments — got ""`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := tc.run(t.TempDir(), []string{tc.arg})
+			if err == nil || err.Error() != tc.want {
+				t.Errorf("%q: got %v, want %q", tc.arg, err, tc.want)
 			}
 		})
 	}

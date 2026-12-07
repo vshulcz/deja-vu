@@ -86,7 +86,10 @@ func runRecap(dir string, args []string, stdout io.Writer) error {
 			}
 			limit = n
 		default:
-			return fmt.Errorf("recap: unknown flag %q — it takes --since 7d, --limit n and --json", args[i])
+			if strings.HasPrefix(args[i], "-") {
+				return unknownFlag("recap", args[i], recapFlags)
+			}
+			return fmt.Errorf("recap takes no positional arguments — got %q", args[i])
 		}
 	}
 	if err := ensureForCLIRead(dir); err != nil {
