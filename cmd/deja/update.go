@@ -112,6 +112,7 @@ type updateConfig struct {
 }
 
 func runUpdate(args []string, out io.Writer) error {
+	const updateFlags = "--force --refresh-plugins"
 	force := false
 	refreshPlugins := false
 	for _, a := range args {
@@ -121,7 +122,12 @@ func runUpdate(args []string, out io.Writer) error {
 		case "--refresh-plugins":
 			refreshPlugins = true
 		default:
-			return fmt.Errorf("update takes no arguments except --force, got %q", a)
+			// Dash-prefixed typos get the shared near-miss reply instead of a
+			// message that claims --force is the only flag (issue #6348).
+			if strings.HasPrefix(a, "-") {
+				return unknownFlag("update", a, []string{"--force", "--refresh-plugins"})
+			}
+			return fmt.Errorf("update takes no arguments, only %s; got %q", updateFlags, a)
 		}
 	}
 	if refreshPlugins && force {

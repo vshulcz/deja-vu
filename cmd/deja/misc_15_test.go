@@ -354,7 +354,7 @@ func TestPerformUpdateForcedOnADevBuild(t *testing.T) {
 func TestRunUpdateRejectsUnknownFlags(t *testing.T) {
 	var out bytes.Buffer
 	err := runUpdate([]string{"--nosuchflag"}, &out)
-	if err == nil || !strings.Contains(err.Error(), "except --force") {
+	if err == nil || !strings.Contains(err.Error(), `update: unknown flag "--nosuchflag"`) {
 		t.Errorf("err = %v", err)
 	}
 }

@@ -131,3 +131,27 @@ func TestPerformUpdateExecsNewBinaryForPluginRefresh(t *testing.T) {
 		}
 	})
 }
+
+// `deja update` refuses unknown dash-prefixed arguments through unknownFlag, so
+// a typo gets the near-miss suggestion and the message no longer claims --force
+// is the only flag (issue #6348).
+func TestUpdateUnknownFlagNearMiss(t *testing.T) {
+	out := &bytes.Buffer{}
+	err := runUpdate([]string{"--forc"}, out)
+	if err == nil || !strings.Contains(err.Error(), `did you mean --force?`) {
+		t.Fatalf("runUpdate(--forc) error = %v, want near-miss suggestion for --force", err)
+	}
+	err = runUpdate([]string{"--refresh-plugin"}, out)
+	if err == nil || !strings.Contains(err.Error(), `did you mean --refresh-plugins?`) {
+		t.Fatalf("runUpdate(--refresh-plugin) error = %v, want near-miss suggestion for --refresh-plugins", err)
+	}
+	err = runUpdate([]string{"--bogus"}, out)
+	if err == nil || !strings.Contains(err.Error(), `update: unknown flag "--bogus"`) {
+		t.Fatalf("runUpdate(--bogus) error = %v, want shared unknown-flag wording", err)
+	}
+	// A positional argument is reported as an argument, not a flag error.
+	err = runUpdate([]string{"extra"}, out)
+	if err == nil || !strings.Contains(err.Error(), `takes no arguments`) || strings.Contains(err.Error(), "unknown flag") {
+		t.Fatalf("runUpdate(extra) error = %v, want a takes-no-arguments message", err)
+	}
+}
