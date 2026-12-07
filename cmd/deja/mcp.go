@@ -258,11 +258,13 @@ func applyMCPInitializeClient(params json.RawMessage) {
 		Meta        struct {
 			ClientToken     string `json:"clientToken"`
 			DejaClientToken string `json:"dejaClientToken"`
+			CWD             string `json:"dejaCwd"`
 		} `json:"_meta"`
 	}
 	// A malformed or missing clientInfo only loses the client-specific
 	// sentence; initialize itself must still succeed.
 	_ = json.Unmarshal(params, &p)
+	setMCPWorkingDir(p.Meta.CWD)
 	name := strings.TrimSpace(p.ClientInfo.Name)
 	if name != "" || currentMCPClientSession() == nil {
 		setMCPClient(name)
@@ -913,7 +915,7 @@ func callMCPToolRaw(dir, name string, raw json.RawMessage, served *int) (string,
 		targetProject := strings.TrimSpace(a.Project)
 		if _, repo, _ := repoRememberKind(targetProject); repo || targetProject == "" {
 			targetProject = "notes"
-			if cwd, err := os.Getwd(); err == nil {
+			if cwd, err := mcpWorkingDir(); err == nil {
 				if p := sources.ClaudeProjectName(cwd); p != "" {
 					targetProject = p
 				}
@@ -943,7 +945,7 @@ func callMCPToolRaw(dir, name string, raw json.RawMessage, served *int) (string,
 			// Filed where `deja remember` files it, under the project the
 			// server runs in, so the hooks there serve it back.
 			a.Project = "notes"
-			if cwd, err := os.Getwd(); err == nil {
+			if cwd, err := mcpWorkingDir(); err == nil {
 				if p := sources.ClaudeProjectName(cwd); p != "" {
 					a.Project = p
 				}

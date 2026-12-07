@@ -415,6 +415,8 @@ func mcpCallKey(req rpcRequest) string {
 		b.WriteString(hex.EncodeToString(sum[:]))
 	}
 	b.WriteByte(0)
+	b.WriteString(sanitizeMCPKeyPart(mcpWorkingDirFor(req.session)))
+	b.WriteByte(0)
 	b.WriteString(req.Method)
 	b.WriteByte(0)
 	if json.Compact(&b, req.Params) != nil {
@@ -430,7 +432,7 @@ func mcpSplitCallKey(key string) (scope, rest string, ok bool) {
 	for i := range len(key) {
 		if key[i] == 0 {
 			n++
-			if n == 3 {
+			if n == 4 {
 				return key[:i+1], key[i+1:], true
 			}
 		}

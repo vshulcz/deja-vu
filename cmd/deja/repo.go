@@ -116,7 +116,7 @@ func runRepoToggle(w io.Writer, sub string, args []string, off bool) error {
 // repoCheckout is the repository the command is about: the one the process
 // stands in.
 func repoCheckout() (string, error) {
-	cwd, err := os.Getwd()
+	cwd, err := mcpWorkingDir()
 	if err != nil {
 		return "", err
 	}
