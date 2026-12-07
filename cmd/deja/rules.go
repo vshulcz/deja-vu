@@ -540,7 +540,11 @@ func runRulesTo(w io.Writer, args []string) error {
 			// bare word was meant to be a subcommand, and saying "unknown flag" about
 			// it hid the near miss (#6394).
 			if strings.HasPrefix(a, "-") {
-				return unknownFlag("rules", a, nil)
+				// `deja rules` takes no flag of its own: the flags its help documents
+				// belong to `candidates`, which runRules dispatches before this parser
+				// sees anything. An empty list says exactly that, so the refusal names
+				// the flag without guessing at one.
+				return unknownFlag("rules", a, []string{})
 			}
 			return unknownSubcommand("rules", a, []string{"sync", "status", "candidates"})
 		}
