@@ -82,6 +82,11 @@ func runSync(dir string, args []string) error {
 		if len(args) > 2 {
 			return fmt.Errorf("sync forget: unexpected argument %q — it takes one host", args[2])
 		}
+		// A host never starts with a flag character, and passing one on would
+		// only surface as "deja does not know a machine called --full" (#6399)
+		if strings.HasPrefix(args[1], "-") {
+			return unknownFlag("sync forget", args[1], nil)
+		}
 		// A machine deja knows is retried by every bare `deja sync`, and a
 		// typo'd hostname is one of those forever — at the cost of the connect
 		// timeout each time. peers.Forget did the work already and nothing
@@ -106,6 +111,11 @@ func runSync(dir string, args []string) error {
 	case "ack":
 		if len(args) > 2 {
 			return fmt.Errorf("sync ack: unexpected argument %q — it takes one directory", args[2])
+		}
+		// A directory never starts with a flag character, and CommitExportReceipt
+		// would otherwise write the receipt under a path named "--full" (#6399)
+		if strings.HasPrefix(args[1], "-") {
+			return unknownFlag("sync ack", args[1], nil)
 		}
 		if strings.TrimSpace(args[1]) == "" {
 			return errors.New("sync ack needs a directory: deja sync ack <dir>")
