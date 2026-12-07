@@ -53,8 +53,50 @@ func (ir *installRun) note(t string, err error) {
 // near-miss suggestion when one is mistyped.
 var (
 	installFlags   = []string{"--all", "--auto", "--no-guidance", "--no-index", "--no-mcp", "--force"}
-	uninstallFlags = []string{"--all", "--auto", "--no-guidance"}
+	uninstallFlags = []string{"--all", "--auto", "--no-guidance", "--no-index"}
 )
+
+// checkInstallFlags refuses the first flag in args that the verb does not take.
+// It runs on the raw arguments, before parseInstallArgs, so uninstall refuses
+// install-only flags (--force, --no-mcp, --no-index) instead of quietly
+// accepting them.
+func checkInstallFlags(verb string, args []string, uninstall bool) error {
+	for _, a := range args {
+		if !strings.HasPrefix(a, "-") {
+			continue
+		}
+		var err error
+		if uninstall {
+			err = uninstallFlagError(verb, a)
+		} else {
+			err = installFlagError(verb, a)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// installFlagError is nil for a flag install takes, and the refusal otherwise.
+// It lists every flag its parser reads, so the near-miss list matches them.
+func installFlagError(verb, a string) error {
+	switch a {
+	case "--all", "--auto", "--no-guidance", "--no-index", "--no-mcp", "--force":
+		return nil
+	}
+	return unknownFlag(verb, a, installFlags)
+}
+
+// uninstallFlagError is nil for a flag uninstall takes, and the refusal otherwise.
+// --no-index is accepted and does nothing on uninstall, as it always has.
+func uninstallFlagError(verb, a string) error {
+	switch a {
+	case "--all", "--auto", "--no-guidance", "--no-index":
+		return nil
+	}
+	return unknownFlag(verb, a, uninstallFlags)
+}
 
 // parseInstallArgs splits the install flags from the targets.
 func parseInstallArgs(args []string) (guidance, noIndex, noMCP bool, targetArgs []string) {
@@ -96,14 +138,8 @@ func resolveInstallTargets(verb string, targetArgs []string, uninstall bool) (ta
 	// as an unknown target, with thirty-eight harness names for a remedy
 	// (#1680). No target begins with a dash, so the shape alone settles it.
 	// A typo near a known flag names it, as every other command does (#6349).
-	flags := installFlags
-	if uninstall {
-		flags = uninstallFlags
-	}
-	for _, a := range targetArgs {
-		if strings.HasPrefix(a, "-") && a != "--all" && a != "--auto" {
-			return nil, false, unknownFlag(verb, a, flags)
-		}
+	if err := checkInstallFlags(verb, targetArgs, uninstall); err != nil {
+		return nil, false, err
 	}
 	if len(targetArgs) == 0 {
 		// The first command a new machine runs, so a bare word they have to go

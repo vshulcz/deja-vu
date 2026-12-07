@@ -72,15 +72,20 @@ func runInstall(dir string, args []string, uninstall bool) error {
 	}()
 	removingWiring = uninstall
 	defer func() { removingWiring = false }()
+	verb := "install"
+	if uninstall {
+		verb = "uninstall"
+	}
+	// Checked on the raw arguments: parseInstallArgs takes --force, --no-mcp and
+	// --no-index for either verb, so uninstall must refuse them here (#6349).
+	if err := checkInstallFlags(verb, args, uninstall); err != nil {
+		return err
+	}
 	guidance, noIndex, noMCP, targetArgs := parseInstallArgs(args)
 	skippingGuidance = !guidance
 	defer func() { skippingGuidance = false }()
 	skippingMCP = noMCP && !uninstall
 	defer func() { skippingMCP = false }()
-	verb := "install"
-	if uninstall {
-		verb = "uninstall"
-	}
 	targets, nothing, err := resolveInstallTargets(verb, targetArgs, uninstall)
 	if err != nil {
 		return err

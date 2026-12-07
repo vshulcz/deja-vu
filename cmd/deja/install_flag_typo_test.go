@@ -31,3 +31,24 @@ func TestInstallFlagTypoSuggestsNearMiss(t *testing.T) {
 		}
 	}
 }
+
+// uninstall refuses the install-only flags --force and --no-mcp by name, rather
+// than accepting them and ignoring them (#6349). --no-index stays accepted.
+func TestUninstallRefusesInstallOnlyFlags(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	for _, arg := range []string{"--force", "--no-mcp"} {
+		err := checkInstallFlags("uninstall", []string{"claude", arg}, true)
+		if err == nil || !strings.Contains(err.Error(), `unknown flag "`+arg+`"`) {
+			t.Errorf("uninstall %s: want unknown flag, got %v", arg, err)
+		}
+		if err := runInstall(t.TempDir(), []string{"claude", arg}, true); err == nil || !strings.Contains(err.Error(), `unknown flag "`+arg+`"`) {
+			t.Errorf("runInstall uninstall %s: want unknown flag, got %v", arg, err)
+		}
+		if err := checkInstallFlags("install", []string{"claude", arg}, false); err != nil {
+			t.Errorf("install %s: refused: %v", arg, err)
+		}
+	}
+	if err := checkInstallFlags("uninstall", []string{"claude", "--no-index"}, true); err != nil {
+		t.Errorf("uninstall --no-index: refused: %v", err)
+	}
+}
