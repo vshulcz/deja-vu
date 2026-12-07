@@ -257,10 +257,27 @@ func initColdRepoDir(workspaceRoot, name string, files []string) (string, error)
 	return repoRoot, nil
 }
 
+func encodeClaudeFolderBase(repoRoot string) string {
+	var b strings.Builder
+	for _, r := range repoRoot {
+		switch {
+		case r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9':
+			b.WriteRune(r)
+		case r > 0xFFFF:
+			b.WriteString("--")
+		default:
+			b.WriteByte('-')
+		}
+	}
+	enc := b.String()
+	if len(enc) > 200 {
+		return enc[:200] + "-bench"
+	}
+	return enc
+}
+
 func benchClaudeFolder(claudeRoot, repoRoot string) string {
-	slash := strings.TrimPrefix(filepath.ToSlash(repoRoot), "/")
-	sanitized := strings.ReplaceAll(strings.ReplaceAll(slash, ":", ""), "/", "-")
-	return filepath.Join(claudeRoot, "-"+sanitized)
+	return filepath.Join(claudeRoot, encodeClaudeFolderBase(repoRoot))
 }
 
 func writeExpClaudeSession(h io.Writer, canonRootPattern, claudeRoot, repoRoot, sid string, msgs []expFixtureMsg) error {

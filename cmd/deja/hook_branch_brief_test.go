@@ -470,12 +470,14 @@ func TestFormatBranchContinuityRelativizesRepoFilesAndDropsExternalStatePaths(t 
 			"/Users/alex/.local/state/agent-jobs/jobs/abc123/meta.json",
 			"/private/tmp/deja-scratch/out.json",
 			"/Users/alex/.gemini/antigravity-cli/brain/conv/plan.md",
+			`C:\Users\alex\AppData\Local\Temp\scratch-state.json`,
 		},
 		Messages: []model.Message{
 			{Role: "user", Text: "Keep branch continuity files strictly repo-relative", Time: now.Add(-14 * time.Minute)},
 			{Role: "edit", Text: "/Users/alex/.local/state/agent-jobs/jobs/abc123/meta.json\n{\"status\":\"running\"}", Time: now.Add(-12 * time.Minute)},
 			{Role: "edit", Text: "/private/tmp/deja-scratch/out.json\n{}", Time: now.Add(-11 * time.Minute)},
 			{Role: "edit", Text: "/Users/alex/.gemini/antigravity-cli/brain/conv/plan.md\n# plan", Time: now.Add(-10 * time.Minute)},
+			{Role: "edit", Text: `C:\Users\alex\AppData\Local\Temp\scratch-state.json` + "\n{}", Time: now.Add(-10 * time.Minute)},
 			{Role: "edit", Text: "payments-app/internal/index/experience.go\npackage index", Time: now.Add(-9 * time.Minute)},
 			{Role: "edit", Text: filepath.Join(repoRoot, "cmd", "deja", "hook_experience.go") + "\npackage main", Time: now.Add(-8 * time.Minute)},
 			{Role: "assistant", Text: "Decided on per-invocation hook side-cache to bound dirty mining.", Time: now.Add(-7 * time.Minute)},
@@ -488,10 +490,50 @@ func TestFormatBranchContinuityRelativizesRepoFilesAndDropsExternalStatePaths(t 
 	if !strings.Contains(got, "- files: cmd/deja/hook_experience.go, internal/index/experience.go") {
 		t.Fatalf("expected repo-relative files line, got:\n%s", got)
 	}
-	for _, forbidden := range []string{".local", "agent-jobs", "/tmp", ".gemini", repoRoot} {
+	for _, forbidden := range []string{".local", "agent-jobs", "/tmp", ".gemini", "Temp", "scratch-state", repoRoot} {
 		if strings.Contains(got, forbidden) {
 			t.Fatalf("branch continuity leaked external/temp/abs path %q:\n%s", forbidden, got)
 		}
+	}
+}
+
+func TestBenchClaudeFolderMatchesClaudePathEncoding(t *testing.T) {
+	claudeRoot := filepath.Join(t.TempDir(), "claude")
+	cases := []struct {
+		name     string
+		repoRoot string
+		wantBase string
+		wantLong bool
+	}{
+		{
+			name:     "unix path",
+			repoRoot: "/Users/alex/work/payments-app",
+			wantBase: "-Users-alex-work-payments-app",
+		},
+		{
+			name:     "windows drive path",
+			repoRoot: `C:\Users\alex\AppData\Local\Temp\001\payments-app`,
+			wantBase: "C--Users-alex-AppData-Local-Temp-001-payments-app",
+		},
+		{
+			name:     "long path clipped at 200 chars",
+			repoRoot: "/Users/alex/" + strings.Repeat("segment/", 30) + "payments-app",
+			wantLong: true,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := filepath.Base(benchClaudeFolder(claudeRoot, tc.repoRoot))
+			if tc.wantLong {
+				if len(got) != 206 || !strings.HasSuffix(got, "-bench") {
+					t.Fatalf("long folder base = %q (len=%d), want len 206 with -bench suffix", got, len(got))
+				}
+				return
+			}
+			if got != tc.wantBase {
+				t.Fatalf("benchClaudeFolder base(%q) = %q, want %q", tc.repoRoot, got, tc.wantBase)
+			}
+		})
 	}
 }
 

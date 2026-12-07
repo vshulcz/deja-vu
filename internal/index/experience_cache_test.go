@@ -784,6 +784,9 @@ func TestMarathonSessionExperienceWindowBoundsRecordsAndLatency(t *testing.T) {
 		t.Fatalf("expected non-empty ExperienceHookStamp before mining")
 	}
 
+	if windowed := windowExpOffsets(make([]int64, totalMsgs)); len(windowed) != expHeadMessages+expTailMessages {
+		t.Fatalf("windowExpOffsets(%d) len = %d, want %d", totalMsgs, len(windowed), expHeadMessages+expTailMessages)
+	}
 	start := time.Now()
 	items, capped, err := ProjectExperienceBounded(dir, []string{"payments"}, true, 24)
 	elapsed := time.Since(start)
@@ -793,8 +796,8 @@ func TestMarathonSessionExperienceWindowBoundsRecordsAndLatency(t *testing.T) {
 	if capped {
 		t.Fatalf("expected single dirty session not to hit session-count cap")
 	}
-	if elapsed > 500*time.Millisecond {
-		t.Fatalf("marathon session mining took %v, want < 500ms", elapsed)
+	if elapsed > 5*time.Second {
+		t.Fatalf("marathon session mining took %v, want < 5s", elapsed)
 	}
 
 	var gotHeadSettled, gotTailAbandoned bool

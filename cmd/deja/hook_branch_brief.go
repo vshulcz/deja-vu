@@ -206,7 +206,7 @@ func isExternalStateOrTempPath(slashPath string) bool {
 		}
 	}
 	for _, seg := range []string{
-		"/.local/", "/.cache/", "/agent-jobs/",
+		"/.local/", "/.cache/", "/agent-jobs/", "/appdata/local/temp/",
 		"/.gemini/", "/.claude/", "/.codex/", "/.cursor/", "/.aider",
 	} {
 		if strings.Contains(low, seg) {
@@ -216,12 +216,20 @@ func isExternalStateOrTempPath(slashPath string) bool {
 	return strings.HasSuffix(low, ".log") || strings.HasSuffix(low, ".output")
 }
 
+func isWindowsDrivePath(p string) bool {
+	if len(p) < 3 {
+		return false
+	}
+	c := p[0]
+	return ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')) && p[1] == ':' && (p[2] == '/' || p[2] == '\\')
+}
+
 func validBranchRelPath(rel string) bool {
 	rel = strings.TrimPrefix(strings.TrimSpace(rel), "./")
 	if rel == "" || rel == "." || rel == ".." || strings.HasPrefix(rel, "../") || strings.Contains(rel, "/../") {
 		return false
 	}
-	if strings.HasPrefix(rel, "/") || strings.HasPrefix(rel, "~") || strings.Contains(rel, "://") {
+	if strings.HasPrefix(rel, "/") || strings.HasPrefix(rel, "~") || strings.Contains(rel, "://") || isWindowsDrivePath(rel) || strings.Contains(rel, "\\") {
 		return false
 	}
 	if filepath.IsAbs(filepath.FromSlash(rel)) {
@@ -261,7 +269,8 @@ func cleanBranchRepoFile(rawPath, wtRoot, mainRoot string, projBases []string) s
 	if p == "" || strings.Contains(p, "://") {
 		return ""
 	}
-	rawSlash := filepath.ToSlash(filepath.Clean(filepath.FromSlash(p)))
+	pSlash := strings.ReplaceAll(p, "\\", "/")
+	rawSlash := filepath.ToSlash(filepath.Clean(filepath.FromSlash(pSlash)))
 	if rawSlash == "" || rawSlash == "." {
 		return ""
 	}
@@ -283,7 +292,7 @@ func cleanBranchRepoFile(rawPath, wtRoot, mainRoot string, projBases []string) s
 		return ""
 	}
 
-	if filepath.IsAbs(filepath.FromSlash(p)) || strings.HasPrefix(rawSlash, "/") || strings.HasPrefix(rawSlash, "~") {
+	if filepath.IsAbs(filepath.FromSlash(p)) || isWindowsDrivePath(rawSlash) || strings.HasPrefix(rawSlash, "/") || strings.HasPrefix(rawSlash, "~") {
 		collapsed := filepath.ToSlash(sources.CollapseWorktreePath(rawSlash))
 		if rel, ok := stripRepoRootPrefix(collapsed, wtRoot, mainRoot); ok {
 			return rel
@@ -394,7 +403,7 @@ func selectBranchContinuityFromSessions(cwd string, recent []model.Session, excl
 	if len(recent) == 0 {
 		return model.Session{}, digest.Resume{}, false
 	}
-	excluded := make(map[string]bool, len(excludeIDs)*2)
+	excluded := make(map[string]bool, len(excludeIDs))
 	for _, id := range excludeIDs {
 		id = strings.TrimSpace(id)
 		if id == "" {
