@@ -29,6 +29,25 @@ func TestRulesRefusesAMistypedSubcommandWithTheNearMiss(t *testing.T) {
 	}
 }
 
+// nearestTarget's prefix pass returns an exact match as its own near miss —
+// `unknown subcommand "sync"` followed by "did you mean sync?" — so the exact
+// word is filtered out before the suggestion is asked for.
+func TestRulesNeverSuggestsTheWordItself(t *testing.T) {
+	for _, arg := range []string{"sync", "status", "candidates"} {
+		t.Run(arg, func(t *testing.T) {
+			err := runRulesTo(&strings.Builder{}, []string{"sync", arg})
+			// `sync` is taken by the time arg is read, so arg reaches the
+			// refusal; if it survives the filter, the error names it twice.
+			if err == nil {
+				t.Fatalf("runRulesTo([sync %s]) = nil, want a refusal", arg)
+			}
+			if strings.Contains(err.Error(), "did you mean "+arg+"?") {
+				t.Fatalf("runRulesTo([sync %s]) suggested the word itself: %v", arg, err)
+			}
+		})
+	}
+}
+
 func TestRulesRefusesTwoSubcommands(t *testing.T) {
 	for _, tc := range []struct {
 		args []string
@@ -60,9 +79,12 @@ func TestRulesRefusesAFlagItDoesNotTake(t *testing.T) {
 }
 
 // One subcommand is still accepted: `deja rules status` reports where the rules
-// file is instead of refusing the word.
+// file is instead of refusing the word. rulesHome isolates the agent home
+// overrides (KILO_CONFIG_DIR, GROK_HOME, ...) that TestMain leaves live when
+// wiring.json is absent — os.UserHomeDir on Windows reads USERPROFILE, not
+// HOME, so a bare Setenv is not enough there.
 func TestRulesStatusStillRuns(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	rulesHome(t)
 	var out strings.Builder
 	if err := runRulesTo(&out, []string{"status"}); err != nil {
 		t.Fatalf("runRulesTo([status]) = %v, want no error", err)

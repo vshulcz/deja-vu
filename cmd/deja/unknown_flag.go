@@ -45,9 +45,18 @@ func nearestKnownFlag(a string, known []string) string {
 // only guesses at tokens that look like long flags, so a mistyped subcommand
 // used to come back as `unknown flag "snyc"` with no suggestion at all (#6394);
 // a bare word was never a flag. nearestTarget carries the prefix and two-edit
-// rule the install targets have always used.
+// rule the install targets have always used, but its prefix pass cannot tell
+// an exact match from a prefix one — `unknown subcommand "sync"` followed by
+// "did you mean sync?" — so exact matches are skipped here, the way
+// nearestKnownFlag skips a flag it was handed.
 func unknownSubcommand(command, arg string, known []string) error {
-	if near := nearestTarget(arg, known); near != "" {
+	var nearMisses []string
+	for _, k := range known {
+		if !strings.EqualFold(strings.TrimSpace(k), strings.TrimSpace(arg)) {
+			nearMisses = append(nearMisses, k)
+		}
+	}
+	if near := nearestTarget(arg, nearMisses); near != "" {
 		return fmt.Errorf("%s: unknown subcommand %q — did you mean %s?", command, arg, near)
 	}
 	return fmt.Errorf("%s: unknown subcommand %q — `deja %s --help` lists its subcommands", command, arg, strings.Fields(command)[0])
