@@ -29,7 +29,7 @@ func TestBenchSurfaces(t *testing.T) {
 		Failures         []string                 `json:"failures,omitempty"`
 	}
 
-	wantNegCases := map[string]int{"blame": 5, "how": 5, "fix": 6}
+	wantNegCases := map[string]int{"blame": 5, "how": 5, "fix": 9}
 	for _, sub := range []string{"blame", "how", "fix"} {
 		t.Run(sub, func(t *testing.T) {
 			out, err := captureRun(t, "bench", sub, "--json")

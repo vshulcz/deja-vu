@@ -161,16 +161,7 @@ func runHookPromptMode(dir string, stdin io.Reader, stdout io.Writer, plain bool
 	prevAssistant := syncLiveSessionRules(dir, cwd, input, asked)
 	seenFile := loadSeen(dir)
 	seen := seenFile.injected(input.SessionID)
-	var terms []string
-	hasSpec := false
-	repeatAsked := false
-	if asked != "" && !digest.IsAgentArtifact(asked) {
-		terms = prompt.Terms(focusPromptForTaskRecall(asked))
-		hasSpec = promptHasDomainSpecificity(asked, terms)
-		repeatAsked = !isSpawnedReader(input.SessionID) &&
-			promptTermsWorthAsking(terms) && hasSpec &&
-			seenFile.asked(input.SessionID, askKey(terms), repeatAskWindow)
-	}
+	terms, hasSpec, repeatAsked := classifyPromptAsk(seenFile, input.SessionID, asked)
 	advisories := collectPromptDirectAdvisories(dir, cwd, input.SessionID, asked, isSubagentPromptSession(dir, input), repeatAsked || !hasSpec, seen, nil, prevAssistant)
 	failNudge := failureNudge(dir, asked)
 	// Nobody asked. A harness delivers its own plumbing as the next user turn —
@@ -183,19 +174,21 @@ func runHookPromptMode(dir string, stdin io.Reader, stdout io.Writer, plain bool
 	if asked == "" || digest.IsAgentArtifact(asked) {
 		return emitCommittedNudgeOnly(dir, cwd, input.SessionID, asked, advisories, failNudge, nil, nil, nil, nil, false, plain, stdout)
 	}
+	handled, snapshotChecked, snapshotReady, handoffErr := tryTurn0PromptHandoff(dir, input, asked, cwd, advisories, failNudge, plain, stdout)
+	if handled {
+		return handoffErr
+	}
 	if !promptTermsWorthAsking(terms) || !hasSpec {
 		return emitCommittedNudgeOnly(dir, cwd, input.SessionID, asked, advisories, failNudge, nil, nil, nil, nil, false, plain, stdout)
 	}
-	// Version, not just presence: terms hash into buckets an index from
-	// another format never wrote, so a stale store answers every prompt with
-	// nothing and looks exactly like a user with no history (#777).
-	if !ensureHookSnapshotOrWarmup(dir) {
-		return emitCommittedNudgeOnly(dir, cwd, input.SessionID, asked, advisories, failNudge, nil, nil, nil, nil, false, plain, stdout)
+	if !snapshotChecked {
+		// Version, not just presence: terms hash into buckets an index from
+		// another format never wrote, so a stale store answers every prompt with
+		// nothing and looks exactly like a user with no history (#777).
+		snapshotReady = ensureHookSnapshotOrWarmup(dir)
 	}
-	// A new session whose first words ask to carry on another one gets that
-	// session's packet instead of a recall on the words of the request.
-	if emitAskedHandoff(dir, input, asked, cwd, plain, stdout) {
-		return nil
+	if !snapshotReady {
+		return emitCommittedNudgeOnly(dir, cwd, input.SessionID, asked, advisories, failNudge, nil, nil, nil, nil, false, plain, stdout)
 	}
 	// The same question, from the same reader, was answered a moment ago. The
 	// cooldowns below are per session shown, so an identical prompt arriving
@@ -385,6 +378,43 @@ func runHookPromptMode(dir string, stdin io.Reader, stdout io.Writer, plain bool
 	releaseSeenLock()
 	out := frameRecall(body)
 	return emitPromptBlock(stdout, dir, input.SessionID, out, shown, terms, unreadable, plain, showLine)
+}
+
+func classifyPromptAsk(seenFile seenLines, sid, asked string) (terms []string, hasSpec, repeatAsked bool) {
+	if asked == "" || digest.IsAgentArtifact(asked) {
+		return nil, false, false
+	}
+	terms = prompt.Terms(focusPromptForTaskRecall(asked))
+	hasSpec = promptHasDomainSpecificity(asked, terms)
+	repeatAsked = !isSpawnedReader(sid) &&
+		promptTermsWorthAsking(terms) && hasSpec &&
+		seenFile.asked(sid, askKey(terms), repeatAskWindow)
+	return terms, hasSpec, repeatAsked
+}
+
+func tryTurn0PromptHandoff(dir string, input promptHookInput, asked, cwd string, advisories []promptAdvisoryItem, failNudge string, plain bool, stdout io.Writer) (handled, snapshotChecked, snapshotReady bool, err error) {
+	_, wantsExplicitHandoff := digest.HandoffIntent(asked)
+	wantsBranchHandoff := !wantsExplicitHandoff && isBareContinuationPrompt(asked)
+	if !wantsExplicitHandoff && !wantsBranchHandoff {
+		return false, false, false, nil
+	}
+	// Version, not just presence: terms hash into buckets an index from
+	// another format never wrote, so a stale store answers every prompt with
+	// nothing and looks exactly like a user with no history (#777).
+	snapshotReady = ensureHookSnapshotOrWarmup(dir)
+	if !snapshotReady {
+		return true, true, false, emitCommittedNudgeOnly(dir, cwd, input.SessionID, asked, advisories, failNudge, nil, nil, nil, nil, false, plain, stdout)
+	}
+	// A new session whose first words ask to carry on another one — or
+	// bare continuation on an active feature branch — gets that session's
+	// handover packet instead of a low-specificity recall miss.
+	if wantsExplicitHandoff && emitAskedHandoff(dir, input, asked, cwd, plain, stdout) {
+		return true, true, true, nil
+	}
+	if wantsBranchHandoff && emitBranchContinuationHandoff(dir, input, asked, cwd, plain, stdout) {
+		return true, true, true, nil
+	}
+	return false, true, true, nil
 }
 
 func effectiveDigestWorth(worthDigest bool, seen map[string]bool, sessionID string, ss []model.Session, terms []string) bool {

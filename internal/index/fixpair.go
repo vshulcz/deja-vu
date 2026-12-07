@@ -199,10 +199,23 @@ func judgeFixes(all []FixPair) []FixPair {
 	// the error named, or the same remedy followed the same error in another
 	// session. That takes 356 pairs down to the ones worth handing an agent.
 	repeats := map[string]int{}
+	repeatSessions := map[string]map[string]bool{}
 	selfCorrectedKeys := map[string]bool{}
 	for _, p := range all {
 		k := fixKey(p)
-		repeats[k]++
+		if p.Key == "" {
+			repeats[k]++
+		} else {
+			seenSess := repeatSessions[k]
+			if seenSess == nil {
+				seenSess = map[string]bool{}
+				repeatSessions[k] = seenSess
+			}
+			if !seenSess[p.Key] {
+				seenSess[p.Key] = true
+				repeats[k]++
+			}
+		}
 		if p.SelfCorrected {
 			selfCorrectedKeys[k] = true
 		}
@@ -293,6 +306,9 @@ func selfEvidentPair(p FixPair) bool {
 	if p.Repaired || p.Substitute {
 		return true
 	}
+	if isAbandonmentOrWorkflowCmd(p.Command) || investigationCommand(p.Command) {
+		return false
+	}
 	if namedTestFailure(p.Error) && VerifyCommand(p.Command) {
 		return false
 	}
@@ -338,7 +354,72 @@ func repetitionConfirms(p FixPair) bool {
 	if p.Edit != "" {
 		return true
 	}
+	if isAbandonmentOrWorkflowCmd(p.Command) || (!p.Repaired && !p.Substitute && investigationCommand(p.Command)) {
+		return false
+	}
 	return !namedTestFailure(p.Error)
+}
+
+func isAbandonmentOrWorkflowCmd(cmd string) bool {
+	fields := strings.Fields(strings.ToLower(cmd))
+	if len(fields) > 0 && fields[0] == "$" {
+		fields = fields[1:]
+	}
+	if len(fields) == 0 {
+		return false
+	}
+	bin := filepath.Base(fields[0])
+	switch bin {
+	case "gh":
+		return len(fields) >= 2 && (fields[1] == "pr" || fields[1] == "issue")
+	case "git":
+		i := 1
+		for i < len(fields) {
+			f := fields[i]
+			switch f {
+			case "-c", "-C", "--git-dir", "--work-tree":
+				i += 2
+				continue
+			}
+			if strings.HasPrefix(f, "-") {
+				i++
+				continue
+			}
+			break
+		}
+		if i >= len(fields) {
+			return false
+		}
+		sub := fields[i]
+		rest := fields[i+1:]
+		switch sub {
+		case "restore", "stash", "clean", "switch":
+			return true
+		case "reset":
+			return slices.Contains(rest, "--hard")
+		case "checkout":
+			return slices.ContainsFunc(rest, func(a string) bool {
+				return a == "-b" || a == "-B" || a == "--" || a == "."
+			})
+		}
+	}
+	return false
+}
+
+func isProjectTaskRunnerTarget(cmd string) bool {
+	f, _ := commandFields(cmd)
+	if len(f) < 2 {
+		return false
+	}
+	switch filepath.Base(f[0]) {
+	case "make", "gmake", "just", "task", "mage":
+		for _, arg := range f[1:] {
+			if !strings.HasPrefix(arg, "-") {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // fixKey identifies one remedy for one error, so the same pair arriving from
@@ -639,16 +720,10 @@ func fixPairsIn(ms []model.Message, key, project string) []FixPair {
 			// one of the most repeated walls on the machine that mined it.
 			repaired := repairedVariant(failedCmd, cmd)
 			substituted := false
-			// Only when the refused line is known: without it there is nothing
-			// to hold the next command against, and that command is judged
-			// the way every other remedy is.
-			if env && failedCmd != "" {
-				repaired, substituted = envRemedy(line, failedCmd, cmd)
-				// Anything else after a refused line is the session moving
-				// on, and handed back it reads as the answer. An install is
-				// still one, named or not: `brew install ripgrep` answers
-				// `command not found: rg`.
-				if !repaired && !substituted && !sharesTerm(line, cmd) && !installVerbRE.MatchString(strings.ToLower(cmd)) {
+			if env {
+				var ok bool
+				repaired, substituted, ok = acceptEnvRemedyCandidate(line, failedCmd, cmd)
+				if !ok {
 					continue
 				}
 			}
@@ -703,6 +778,23 @@ func fixPairsIn(ms []model.Message, key, project string) []FixPair {
 		}
 	}
 	return out
+}
+
+func acceptEnvRemedyCandidate(line, failedCmd, cmd string) (repaired, substituted, ok bool) {
+	// When the refused line is known, require a repair, substitution, shared
+	// term, or install command; even without failedCmd, an environment refusal
+	// followed by an unrelated build/verify or VCS workflow command is the
+	// session moving on rather than a remedy.
+	if failedCmd != "" {
+		repaired, substituted = envRemedy(line, failedCmd, cmd)
+		ok = repaired || substituted || sharesTerm(line, cmd) || installVerbRE.MatchString(strings.ToLower(cmd))
+		return repaired, substituted, ok
+	}
+	if !sharesTerm(line, cmd) && !installVerbRE.MatchString(strings.ToLower(cmd)) &&
+		((VerifyCommand(cmd) && !isProjectTaskRunnerTarget(cmd)) || isAbandonmentOrWorkflowCmd(cmd)) {
+		return false, false, false
+	}
+	return false, false, true
 }
 
 func resolveFailedCommand(ms []model.Message, i int, line string, env bool) string {

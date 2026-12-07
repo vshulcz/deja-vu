@@ -622,6 +622,56 @@ func measureFixBench(seed int64) (surfaceBenchReport, error) {
 			}
 		}
 
+		// Adversarial Step 1C negative patterns across 2 distinct sessions each:
+		// uncommanded env error -> build, Python except source line -> git checkout,
+		// and compile error -> git checkout abandonment sharing file path.
+		advNegErrs := []string{
+			"sh: golangci-lint: command not found",
+			"except ModuleNotFoundError as exc:",
+			"internal/ledger/round.go:19:4: undefined: roundCents",
+		}
+		for s := range 2 {
+			tAdv1 := env.baseTime.Add(time.Duration(180+s) * time.Hour)
+			msgs1 := []expFixtureMsg{
+				{Role: "user", Timestamp: tAdv1, Text: "read tool output without command"},
+				{Role: "assistant", Timestamp: tAdv1.Add(time.Minute), ToolUses: []expFixtureToolUse{
+					{ID: fmt.Sprintf("advr1-%d", s), Name: "Read", Input: map[string]any{"file_path": filepath.Join(env.repos["payments-api"], "pkg", "unseen_beta.go")}},
+				}},
+				{Role: "user", Timestamp: tAdv1.Add(2 * time.Minute), Results: []expFixtureToolResult{
+					{ToolUseID: fmt.Sprintf("advr1-%d", s), Content: advNegErrs[0]},
+				}},
+			}
+			msgs1 = slices.Concat(msgs1, bashTurn(tAdv1.Add(3*time.Minute), fmt.Sprintf("advb1-%d", s), "go build ./...", false, "ok"))
+			if _, err := env.addSession("payments-api", fmt.Sprintf("neg-adv-env-%d", s), msgs1); err != nil {
+				return nil, nil, experienceNegativeMetric{}, nil, err
+			}
+
+			tAdv2 := env.baseTime.Add(time.Duration(185+s) * time.Hour)
+			msgs2 := []expFixtureMsg{
+				{Role: "user", Timestamp: tAdv2, Text: "read python handler source"},
+				{Role: "assistant", Timestamp: tAdv2.Add(time.Minute), ToolUses: []expFixtureToolUse{
+					{ID: fmt.Sprintf("advr2-%d", s), Name: "Read", Input: map[string]any{"file_path": filepath.Join(env.repos["payments-api"], "pkg", "unseen_beta.go")}},
+				}},
+				{Role: "user", Timestamp: tAdv2.Add(2 * time.Minute), Results: []expFixtureToolResult{
+					{ToolUseID: fmt.Sprintf("advr2-%d", s), Content: advNegErrs[1]},
+				}},
+			}
+			msgs2 = slices.Concat(msgs2, bashTurn(tAdv2.Add(3*time.Minute), fmt.Sprintf("advb2-%d", s), "git checkout -- internal/ledger/round.go", false, "ok"))
+			if _, err := env.addSession("payments-api", fmt.Sprintf("neg-adv-exc-%d", s), msgs2); err != nil {
+				return nil, nil, experienceNegativeMetric{}, nil, err
+			}
+
+			tAdv3 := env.baseTime.Add(time.Duration(190+s) * time.Hour)
+			msgs3 := slices.Concat(
+				[]expFixtureMsg{{Role: "user", Timestamp: tAdv3, Text: "build ledger"}},
+				bashTurn(tAdv3.Add(time.Minute), fmt.Sprintf("adve3-%d", s), "go build ./...", true, advNegErrs[2]),
+				bashTurn(tAdv3.Add(3*time.Minute), fmt.Sprintf("advb3-%d", s), "git checkout -- internal/ledger/round.go", false, "ok"),
+			)
+			if _, err := env.addSession("payments-api", fmt.Sprintf("neg-adv-aband-%d", s), msgs3); err != nil {
+				return nil, nil, experienceNegativeMetric{}, nil, err
+			}
+		}
+
 		if err := index.Ensure(env.indexDir, "", true, io.Discard); err != nil {
 			return nil, nil, experienceNegativeMetric{}, nil, err
 		}
@@ -656,6 +706,9 @@ func measureFixBench(seed int64) (surfaceBenchReport, error) {
 			viewerNegs[1].errLine,
 			irrevNegs[0].errLine,
 			irrevNegs[1].errLine,
+			advNegErrs[0],
+			advNegErrs[1],
+			advNegErrs[2],
 			"zsh:1: command not found: phantom_unseen_tool_alpha",
 			"fatal: repository 'https://example.invalid/never_seen_beta.git' not found",
 		}
