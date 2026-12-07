@@ -2718,6 +2718,13 @@ func TestBenchCompletionDispatch(t *testing.T) {
 		// token right after --seed completes nothing.
 		{[]string{"deja", "bench", "--"}, []string{"--json", "--seed"}, []string{}},
 		{[]string{"deja", "bench", "--seed", ""}, []string{}, []string{"--json", "--seed"}},
+		// A leading flag must not dead-end the dispatch once COMP_CWORD
+		// passes 2: the flags stay on offer until a mode word appears (#6400
+		// review), with or without a value in between.
+		{[]string{"deja", "bench", "--json", "--"}, []string{"--json", "--seed"}, []string{}},
+		{[]string{"deja", "bench", "--seed", "42", "--"}, []string{"--json", "--seed"}, []string{}},
+		{[]string{"deja", "bench", "--json", ""}, []string{"--json", "--seed"}, []string{"--delivery"}},
+		{[]string{"deja", "bench", "--seed", "42", ""}, []string{"--json", "--seed"}, []string{"--delivery"}},
 		{[]string{"deja", "bench", "context", "--"}, []string{"--json", "--seed"}, []string{}},
 		{[]string{"deja", "bench", "prompt", "--"}, []string{"--json", "--seed"}, []string{}},
 		{[]string{"deja", "bench", "block", "--"}, []string{"--json", "--seed"}, []string{}},

@@ -108,13 +108,15 @@ _deja_completion() {
         bench)
             if [[ "$prev" == "--seed" ]]; then
                 COMPREPLY=()
-            elif (( COMP_CWORD == 2 )) && [[ "$cur" != -* ]]; then
-                COMPREPLY=( $(compgen -W "recall context prompt block ingest read live experience blame how fix" -- "$cur") )
             elif [[ "$action" == "live" ]]; then
                 COMPREPLY=( $(compgen -W "--delivery --json" -- "$cur") )
-            elif (( COMP_CWORD == 2 )); then
-                COMPREPLY=( $(compgen -W "--json --seed" -- "$cur") )
-            elif [[ "$action" == "recall" || "$action" == "context" || "$action" == "prompt"|| "$action" == "block" || "$action" == "ingest" || "$action" == "read" || "$action" == "experience" || "$action" == "blame" || "$action" == "how" || "$action" == "fix" ]]; then
+            elif (( COMP_CWORD == 2 )) && [[ "$cur" != -* ]]; then
+                COMPREPLY=( $(compgen -W "recall context prompt block ingest read live experience blame how fix" -- "$cur") )
+            else
+                # Bare bench, and a flag that led it: either way no mode word
+                # sits in COMP_WORDS[2], so --json and --seed stay on offer
+                # until one appears (a leading flag used to dead-end every
+                # branch once COMP_CWORD passed 2).
                 COMPREPLY=( $(compgen -W "--json --seed" -- "$cur") )
             fi
             ;;
@@ -493,14 +495,12 @@ _deja() {
       _arguments '--json[print JSON]' '--harness=[filter by harness]:harness:($harnesses)' '--project=[filter by project]:project:' '--limit=[maximum items]:count:' '1:revision:'
       ;;
     bench)
-      if [[ "$prev" == "--seed" ]]; then
+      if [[ "$words[CURRENT-1]" == "--seed" ]]; then
         :
       elif (( CURRENT == 3 )) && [[ "$words[CURRENT]" != -* ]]; then
         _values 'benchmark' recall context prompt block ingest read live experience blame how fix
       elif [[ "$words[3]" == "live" ]]; then
         _arguments '--delivery[audit harness delivery wiring and push/pull efficiency]' '--json[print JSON]'
-      elif (( CURRENT == 3 )); then
-        _arguments '--json[print JSON]' '--seed=[benchmark seed]:seed:'
       else
         _arguments '--json[print JSON]' '--seed=[benchmark seed]:seed:'
       fi
