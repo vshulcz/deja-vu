@@ -99,6 +99,9 @@ func parseTrailArgs(args []string) (trailOptions, error) {
 			}
 		}
 	}
+	if o.allProjects && strings.TrimSpace(o.project) != "" {
+		return trailOptions{}, errors.New("trail: --project cannot be combined with --all-projects")
+	}
 	if strings.TrimSpace(o.path) == "" {
 		return trailOptions{}, errors.New("trail: path required — deja trail <path>")
 	}
