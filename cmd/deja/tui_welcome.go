@@ -106,6 +106,12 @@ func (a *tuiApp) handleWelcome(ev tui.Event) {
 	if ev.Kind != tui.EvKey {
 		return
 	}
+	// An Alt chord belongs to the pane switcher, not to this screen: Alt+q
+	// quit, and any Alt+<key> dismissed the welcome or claimed it was still
+	// reading (#6430).
+	if ev.Alt {
+		return
+	}
 	if ev.Key == tui.KeyEsc || (ev.Key == tui.KeyRune && ev.Rune == 'q') {
 		a.quit = true
 		return
