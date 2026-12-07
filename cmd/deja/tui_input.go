@@ -125,9 +125,11 @@ func (a *tuiApp) handleList(ev tui.Event) {
 func (a *tuiApp) ctrlKey(r rune) {
 	switch r {
 	case 'u':
+		a.listFocus = false
 		a.query = nil
 		a.reload()
 	case 'w':
+		a.listFocus = false
 		a.query = dropWord(a.query)
 		a.reload()
 	case 'r':

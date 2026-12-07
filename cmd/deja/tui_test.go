@@ -1878,6 +1878,28 @@ func TestTUIDropWord(t *testing.T) {
 	}
 }
 
+// Editing the query from the list goes back to the box, so the next letter is
+// typed rather than run as a list action (#6391).
+func TestTUILineKeysLeaveTheList(t *testing.T) {
+	dir, _ := tuiStore(t)
+	for _, tc := range []struct {
+		ctrl rune
+		want string
+	}{
+		{'u', "s"},
+		{'w', "double s"},
+	} {
+		a := newTestTUI(t, dir)
+		a.query = []rune("double charges")
+		a.listFocus = true
+		a.handle(tui.Event{Kind: tui.EvKey, Key: tui.KeyCtrl, Rune: tc.ctrl})
+		a.handle(tui.Event{Kind: tui.EvKey, Key: tui.KeyRune, Rune: 's'})
+		if a.listFocus || string(a.query) != tc.want {
+			t.Errorf("ctrl-%c then s: focus %v query %q, want %q", tc.ctrl, a.listFocus, string(a.query), tc.want)
+		}
+	}
+}
+
 // The / line in the reader and the palette's filter edit the way the search
 // box does: ctrl-w drops a word, ctrl-u the whole line.
 func TestTUILineKeysInFindAndPalette(t *testing.T) {
