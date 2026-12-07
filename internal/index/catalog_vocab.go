@@ -20,11 +20,11 @@ import (
 // (isBlankedWord) — so the zero is where a token ends, and a token is named by
 // the offset it starts at.
 //
-// The tokens are ordered by rune-length bucket (bucketFor), then by bytes, so
-// the tokens of one length are one stretch of the string, which is the walk the
-// close tier makes, and a token is found by binary search. cells marks where
-// each length and first byte starts, so that search is over a few hundred
-// tokens rather than millions.
+// The tokens are ordered by rune-length bucket (tokenBucket), then by bytes,
+// so the tokens of one length are one stretch of the string, which is the walk
+// the close tier makes, and a token is found by binary search. cells marks
+// where each length and first byte starts, so that search is over a few
+// hundred tokens rather than millions.
 type vocab struct {
 	text string
 	// cells[b*256+c] is where the tokens of length bucket b whose first byte
@@ -34,7 +34,14 @@ type vocab struct {
 	n     int
 }
 
-const vocabBuckets = maxIndexedTokenLen + 2
+// identifierBuckets is where the buckets of the tokens that are identifiers
+// rather than words (isIdentifier) start: one per length again, past every
+// bucket of words, so a walk over lengths never reaches them while has still
+// finds them where tokenBucket puts them. Kept by length, a cell of them is
+// as short as a cell of words, which is what keeps the build's sort cheap.
+const identifierBuckets = maxIndexedTokenLen + 2
+
+const vocabBuckets = 2 * identifierBuckets
 
 // noToken is a directory slot that holds no token: the postings block of a
 // word blanked in place, kept so the offsets of the blocks after it still add
@@ -53,14 +60,97 @@ type dirToken struct {
 // gigabytes of distinct words, which no transcript store comes near.
 var errCatalogTooLarge = errors.New("token catalog exceeds 4 GiB")
 
-// tokenBucket is the length bucket of tok, counted in runes as the close tier
-// counts them.
+// tokenBucket is the bucket of tok: its length, counted in runes as the close
+// tier counts them, past identifierBuckets for an identifier.
 func tokenBucket(tok string) int {
 	if isASCIIString(tok) {
+		if isIdentifier(tok) {
+			return identifierBuckets + bucketFor(len(tok))
+		}
 		return bucketFor(len(tok))
 	}
 	return bucketFor(utf8.RuneCountInString(tok))
 }
+
+// The catalog serves the tiers that guess at what a reader meant: the close
+// spelling, the other forms of a word, a word glued to another, a mark left
+// off. On a real store a fifth of its tokens are no word anyone types —
+// numbers, hashes and generated IDs — and no typo leads to one: 6168 is not a
+// misspelling of 6169, and a correction that offers it is noise. They stay in
+// the catalog for what it answers exactly (has; the close tier's own term; the
+// part-of-word step, which finds a hash from its first characters) and out of
+// the walks.
+//
+// isIdentifier is narrow on purpose: a word with a digit or two in it — k3s,
+// ipv6, utf8, x86, mp3, h264, sha256, v1beta1, utf8mb4, i18n, 2fa — is a word,
+// and so is a name a reader types from memory: nvme0n1p1, enp0s31f6,
+// enp129s0f0np0, libqt5core5a. An identifier is ASCII and either all digits;
+// or eight or more hex digits, at least one of them a digit and one a letter;
+// or sixteen characters or more of letters and digits alternating in five runs
+// or more, which is what a token, a key or a base64 fragment looks like and
+// what nothing typed by hand does.
+//
+// The catalog asks it of every token it builds from, so it reads a byte's
+// class from a table rather than branching on it — a hash alternates digits
+// and letters at random, which no branch predicts — and a word leaves at its
+// first letter no identifier of its length can hold: below eight characters
+// only a number qualifies, below sixteen only a number or a hash.
+func isIdentifier(tok string) bool {
+	n := len(tok)
+	if n == 0 {
+		return false
+	}
+	stop := byte(identOther)
+	switch {
+	case n < 8:
+		stop = identHex | identLetter | identOther
+	case n < 16:
+		stop = identLetter | identOther
+	}
+	seen, runs := byte(0), 1
+	prev := identClass[tok[0]] & identDigit
+	for i := range n {
+		k := identClass[tok[i]]
+		if k&stop != 0 {
+			return false
+		}
+		seen |= k
+		d := k & identDigit
+		runs += int(d ^ prev)
+		prev = d
+	}
+	switch seen {
+	case identDigit:
+		return true
+	case identDigit | identHex:
+		return n >= 8
+	}
+	return runs >= 5 && n >= 16
+}
+
+// The classes of a byte isIdentifier tells apart.
+const (
+	identDigit  = 1 << iota // 0-9
+	identHex                // a-f
+	identLetter             // g-z, A-Z
+	identOther              // anything else, which no identifier holds
+)
+
+var identClass = func() (t [256]byte) {
+	for i := range t {
+		switch c := byte(i); {
+		case c >= '0' && c <= '9':
+			t[i] = identDigit
+		case c >= 'a' && c <= 'f':
+			t[i] = identHex
+		case c >= 'g' && c <= 'z' || c >= 'A' && c <= 'Z':
+			t[i] = identLetter
+		default:
+			t[i] = identOther
+		}
+	}
+	return t
+}()
 
 func tokenCell(b int, tok string) int {
 	if tok == "" {
@@ -104,9 +194,10 @@ func (v *vocab) eachIn(lo, hi int, fn func(string)) {
 	}
 }
 
-// each visits every token.
+// each visits every token the walks see: every bucket of words, without the
+// identifiers.
 func (v *vocab) each(fn func(string)) {
-	v.eachIn(0, vocabBuckets-1, fn)
+	v.eachIn(0, identifierBuckets-1, fn)
 }
 
 // readBucketDirAt reads the directory of the bucket file at p.

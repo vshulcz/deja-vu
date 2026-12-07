@@ -47,7 +47,7 @@ func dirOfTokens(path string, start uint64, toks ...string) bucketDir {
 // overflow bucket, and tokens that sit in more than one directory.
 func TestVocabMatchesASetOfItsTokens(t *testing.T) {
 	rng := rand.New(rand.NewPCG(3, 3)) //nolint:gosec // a seeded fixture, not crypto
-	alphabets := [][]rune{[]rune("abcxyz019_-."), []rune("абвгдежз"), []rune("áäöüßé"), []rune("ข้าวกา")}
+	alphabets := [][]rune{[]rune("abcxyz019_-."), []rune("abf0123"), []rune("абвгдежз"), []rune("áäöüßé"), []rune("ข้าวกา")}
 	word := func(n int) string {
 		al := alphabets[rng.IntN(len(alphabets))]
 		r := make([]rune, n)
@@ -96,7 +96,11 @@ func TestVocabMatchesASetOfItsTokens(t *testing.T) {
 	for b := range vocabBuckets {
 		var want, got []string
 		for tok := range set {
-			if bucketFor(utf8.RuneCountInString(tok)) == b {
+			in := bucketFor(utf8.RuneCountInString(tok))
+			if isIdentifier(tok) {
+				in = identifierBuckets + bucketFor(len(tok))
+			}
+			if in == b {
 				want = append(want, tok)
 			}
 		}
@@ -219,6 +223,105 @@ func tokenCatalogCached(dir string) (map[string]bool, error) {
 
 func (v *vocab) set() map[string]bool {
 	set := make(map[string]bool, v.n)
-	v.each(func(tok string) { set[tok] = true })
+	v.eachIn(0, vocabBuckets-1, func(tok string) { set[tok] = true })
 	return set
+}
+
+// Numbers, hashes and generated IDs are no word a reader misspells: the
+// close tier and did-you-mean never offer one, while an exact question about
+// one — a stem form, the close tier's own term, the part-of-word step — still
+// finds it.
+func TestIdentifiersStayOutOfTheWalks(t *testing.T) {
+	for _, tc := range []struct {
+		tok  string
+		want bool
+	}{
+		{"6168", true}, {"0", true}, {"20261207", true},
+		{"c86b8cf8", true}, {"14c06aea075652a3", true}, {"5eb27b4", false},
+		{"backend6mapv3name", true}, {"jiynze3ide5lju1otjd", true}, {"a1b2c3d4e5f6g7h8", true},
+		{"a1b2c3d4e5f6g", false}, {"enp129s0f0np0", false}, {"libqt5core5a", false},
+		{"a1b2c", false}, {"nvme1n1p1", false}, {"enp0s31f6", false}, {"wlp132s0f1", false},
+		{"k3s", false}, {"ipv6", false}, {"utf8", false}, {"x86", false},
+		{"mp3", false}, {"h264", false}, {"sha256", false}, {"v1beta1", false},
+		{"v1alpha1", false}, {"utf8mb4", false}, {"i18n", false}, {"2fa", false},
+		{"deadbeef", false}, {"c83b474", false}, {"cafe", false},
+		{"x86_64", false}, {"127.0.0.1", false}, {"příkaz2", false}, {"", false},
+	} {
+		if got := isIdentifier(tc.tok); got != tc.want {
+			t.Errorf("isIdentifier(%q) = %v, want %v", tc.tok, got, tc.want)
+		}
+	}
+
+	idx := newTokenIndex(map[string]bool{
+		"6168": true, "6169": true, "c86b8cf8": true, "c86b8cf9": true, "aebc12345": true,
+		"deploy": true, "deplot": true, "k3s": true, "k3d": true,
+	})
+	for _, tc := range []struct {
+		query string
+		want  []string
+	}{
+		{"6160", nil},
+		{"6168", []string{"6168"}},
+		{"c86b8cf0", nil},
+		{"äbc12345", nil},
+		{"deploz", []string{"deplot", "deploy"}},
+	} {
+		if got := closeTokens(tc.query, idx); !slices.Equal(got, tc.want) {
+			t.Errorf("closeTokens(%q) = %q, want %q", tc.query, got, tc.want)
+		}
+	}
+	var walked []string
+	idx.candidates(3, 1, func(tok string) { walked = append(walked, tok) })
+	if !slices.Equal(walked, []string{"k3d", "k3s"}) {
+		t.Errorf("a walk around three runes sees %q, want only the words", walked)
+	}
+	for _, tok := range []string{"6168", "c86b8cf8", "k3s", "deploy"} {
+		if !idx.has(tok) {
+			t.Errorf("has(%q) = false; an identifier is still in the catalog", tok)
+		}
+	}
+	if got := stemMatches("6168", idx); !slices.Equal(got, []string{"6168"}) {
+		t.Errorf("stemMatches(6168) = %q, want the number itself", got)
+	}
+
+	// The part-of-word step reaches a hash from its first characters.
+	dir := t.TempDir()
+	p := filepath.Join(dir, "buckets", "tc.bin")
+	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeBucket(p, map[string][]posting{"tc86b8cf874ab12": {{Off: 7, Sid: 1}}, "tcache": {{Off: 9, Sid: 2}}}); err != nil {
+		t.Fatal(err)
+	}
+	cat, err := tokenCatalogDirs(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	posts, variants, ok, err := substringPostingsFrom(cat.dirs, []string{"c86b8cf"}, nil)
+	if err != nil || !ok || len(posts) != 1 || posts[0].Off != 7 || !slices.Equal(variants["c86b8cf"], []string{"c86b8cf874ab12"}) {
+		t.Errorf("part of a hash finds %v %v ok=%v err=%v", posts, variants, ok, err)
+	}
+}
+
+// A typo beside a number still finds the number: the close tier widens the
+// word, keeps the number as it is, and offers no neighbour for it, nor does
+// did-you-mean.
+func TestCloseTierKeepsAnIdentifierTerm(t *testing.T) {
+	dir, add := bucketDirStore(t)
+	add("near", "deploy 6168")
+	add("other", "deploy 6169")
+	add("near-word", "build 6168a")
+	posts, variants, err := fuzzyPostings(dir, []string{"deploz", "6168"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(variants["6168"], []string{"6168"}) || !slices.Contains(variants["deploz"], "deploy") {
+		t.Fatalf("variants = %q, want deploy for deploz and 6168 alone", variants)
+	}
+	if len(posts) == 0 {
+		t.Fatal("deploz 6168 found nothing; the number was dropped from the intersection")
+	}
+	if got := DidYouMean(dir, "61686"); got != "" {
+		t.Errorf("DidYouMean(61686) = %q, want nothing for a number", got)
+	}
 }

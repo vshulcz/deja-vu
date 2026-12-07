@@ -28,7 +28,8 @@ func DidYouMean(dir, q string) string {
 		}
 		t := toks[0]
 		n := len([]rune(t))
-		if n < 4 || idx.has(t) {
+		// A number or a hash is not misspelled (isIdentifier).
+		if n < 4 || idx.has(t) || isIdentifier(t) {
 			continue
 		}
 		limit := 1

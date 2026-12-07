@@ -196,6 +196,16 @@ func readTokenCatalogDirsMissing(dir string) (*tokenIndex, string, error) {
 }
 
 func closeTokens(query string, idx *tokenIndex) []string {
+	// A number, a hash or a generated ID (isIdentifier) is no misspelling of
+	// its neighbours, and the walk below holds none of them: the term is
+	// itself or nothing. A query that pairs one with a typo, deploz 6168,
+	// still finds the number.
+	if isIdentifier(query) {
+		if idx.has(query) {
+			return []string{query}
+		}
+		return nil
+	}
 	type match struct {
 		token    string
 		distance int
@@ -209,6 +219,11 @@ func closeTokens(query string, idx *tokenIndex) []string {
 	seen := make(map[string]bool)
 	consider := func(token string, d int) {
 		if seen[token] || d > limit {
+			return
+		}
+		// The lookups below can land on an identifier (äbc12345 spelled
+		// aebc12345); no spelling leads to one.
+		if isIdentifier(token) {
 			return
 		}
 		seen[token] = true

@@ -229,7 +229,8 @@ func samplePaths(files map[string]FileState, n int) []string {
 
 func sampleTokens(catalog *tokenIndex, n int) []string {
 	toks := make([]string, 0, catalog.n)
-	catalog.each(func(t string) { toks = append(toks, t) })
+	// Identifiers too: the sample checks postings, not words.
+	catalog.eachIn(0, vocabBuckets-1, func(t string) { toks = append(toks, t) })
 	sort.Slice(toks, func(i, j int) bool { return hash64(toks[i]) < hash64(toks[j]) })
 	if len(toks) > n {
 		toks = toks[:n]
