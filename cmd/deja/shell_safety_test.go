@@ -1,6 +1,7 @@
 package main
 
 import (
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -193,5 +194,23 @@ fi
 	}
 	if !strings.Contains(fishShellLayerScript, "set -g _deja_shell_had_fail 0") {
 		t.Fatalf("fishShellLayerScript missing fail reset on status 0:\n%s", fishShellLayerScript)
+	}
+}
+
+func TestShellUnknownFlagSuggestsNearMiss(t *testing.T) {
+	tests := []struct {
+		arg, want string
+	}{
+		{"--verfiy", "--verify"},
+		{"--jsno", "--json"},
+	}
+	for _, tt := range tests {
+		err := runShell(t.TempDir(), []string{tt.arg}, io.Discard, io.Discard)
+		if err == nil {
+			t.Fatalf("runShell(%s) returned nil, want unknown flag error", tt.arg)
+		}
+		if !strings.Contains(err.Error(), "did you mean "+tt.want) {
+			t.Errorf("runShell(%s) error = %q, want did-you-mean %s suggestion", tt.arg, err, tt.want)
+		}
 	}
 }
