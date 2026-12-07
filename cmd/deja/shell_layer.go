@@ -86,7 +86,10 @@ func runShell(dir string, args []string, stdout, stderr io.Writer) error {
 			rest = nil
 		default:
 			if strings.HasPrefix(a, "-") {
-				return fmt.Errorf("unknown flag for shell: %s (try: deja shell bash|zsh|fish, deja shell -c <cmd>, or deja shell --verify)", a)
+				// Route through unknownFlag so --json is listed and a typo like
+				// --verfiy gets the near-miss suggestion every other command
+				// gives (issue #6352).
+				return unknownFlag("shell", a, []string{"--verify", "--json", "-l", "-c", "-lc"})
 			}
 			if strings.TrimSpace(a) == "" {
 				return errors.New("usage: deja shell bash|zsh|fish, deja shell -c <cmd>, or deja shell --verify [--json]")

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -193,5 +194,31 @@ fi
 	}
 	if !strings.Contains(fishShellLayerScript, "set -g _deja_shell_had_fail 0") {
 		t.Fatalf("fishShellLayerScript missing fail reset on status 0:\n%s", fishShellLayerScript)
+	}
+}
+
+// `deja shell` routes unknown dash-prefixed flags through unknownFlag, so the
+// error lists --json and a typo gets the near-miss suggestion like every other
+// command (issue #6352).
+func TestShellUnknownFlagUsesSharedError(t *testing.T) {
+	dir := t.TempDir()
+	err := runShell(dir, []string{"--bogus"}, io.Discard, io.Discard)
+	if err == nil {
+		t.Fatal("runShell(--bogus) succeeded, want an unknown-flag error")
+	}
+	if !strings.Contains(err.Error(), `shell: unknown flag "--bogus"`) {
+		t.Fatalf("error = %v, want shell unknown-flag message", err)
+	}
+	typo := runShell(dir, []string{"--verfiy"}, io.Discard, io.Discard)
+	if typo == nil || !strings.Contains(typo.Error(), `did you mean --verify?`) {
+		t.Fatalf("runShell(--verfiy) error = %v, want near-miss suggestion for --verify", typo)
+	}
+	typoJSON := runShell(dir, []string{"--jsno"}, io.Discard, io.Discard)
+	if typoJSON == nil || !strings.Contains(typoJSON.Error(), `did you mean --json?`) {
+		t.Fatalf("runShell(--jsno) error = %v, want near-miss suggestion for --json", typoJSON)
+	}
+	// The supported flags still parse.
+	if err := runShell(dir, []string{"--json", "--verify"}, io.Discard, io.Discard); err != nil {
+		t.Fatalf("runShell(--json --verify) failed: %v", err)
 	}
 }
