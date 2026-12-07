@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/vshulcz/deja-vu/internal/model"
 )
 
 // A transcript whose chat is gone from chats/ re-read all of chats/ on every
@@ -1132,6 +1134,51 @@ func TestCursorDBMissingDiskKVAndHasConversations(t *testing.T) {
 			}
 			if got := CursorDBHasConversations(tc.db); got != tc.wantHasConv {
 				t.Errorf("CursorDBHasConversations = %v, want %v", got, tc.wantHasConv)
+			}
+		})
+	}
+}
+
+// Modern Cursor IDE stores often omit workspaceProjectDir on bubbles and keep
+// the workspace path on composerData.workspaceIdentifier.uri instead.
+func TestCursorDBWorkspaceIdentifierProjectFallback(t *testing.T) {
+	if _, err := exec.LookPath("sqlite3"); err != nil {
+		t.Skip("sqlite3 CLI not available")
+	}
+	db := filepath.Join(t.TempDir(), "globalStorage", "state.vscdb")
+	execSQLite(t, db, `create table cursorDiskKV (key text primary key, value text);
+insert into cursorDiskKV values
+ ('composerData:c-fspath', '{"composerId":"c-fspath","name":"from fsPath","createdAt":1752600000000,"workspaceIdentifier":{"uri":{"fsPath":"/Users/me/work/repo-alpha"}}}'),
+ ('bubbleId:c-fspath:b1', '{"type":1,"text":"hello alpha","timestamp":1752600001000}'),
+ ('composerData:c-path', '{"composerId":"c-path","name":"from path","createdAt":1752600000000,"workspaceIdentifier":{"uri":{"path":"/Users/me/work/repo-beta"}}}'),
+ ('bubbleId:c-path:b1', '{"type":1,"text":"hello beta","timestamp":1752600001000}'),
+ ('composerData:c-bubble', '{"composerId":"c-bubble","name":"bubble wins","createdAt":1752600000000,"workspaceIdentifier":{"uri":{"fsPath":"/Users/me/work/fallback"}}}'),
+ ('bubbleId:c-bubble:b1', '{"type":1,"text":"hello bubble","timestamp":1752600001000,"workspaceProjectDir":"/Users/me/work/repo-bubble"}');`)
+
+	for _, load := range []struct {
+		name string
+		fn   func(string) ([]model.Session, error)
+	}{
+		{"ParseCursorDB", ParseCursorDB},
+		{"ParseCursorDBNewest", ParseCursorDBNewest},
+	} {
+		t.Run(load.name, func(t *testing.T) {
+			ss, err := load.fn(db)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := map[string]string{}
+			for _, s := range ss {
+				got[s.ID] = s.Project
+			}
+			for id, want := range map[string]string{
+				"c-fspath": "work/repo-alpha",
+				"c-path":   "work/repo-beta",
+				"c-bubble": "work/repo-bubble",
+			} {
+				if got[id] != want {
+					t.Errorf("%s[%s].Project = %q, want %q", load.name, id, got[id], want)
+				}
 			}
 		})
 	}

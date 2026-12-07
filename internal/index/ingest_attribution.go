@@ -41,6 +41,15 @@ func ownerRow(prev SessionMeta, s model.Session, meta SessionMeta, ord uint32, c
 // holds the session; held, it kept a file that had moved on to another id.
 func rowRetaken(row SessionMeta, keptOwner string, reread map[string]FileState) SessionMeta {
 	row.SharedStarted, row.SharedUpdated = time.Time{}, time.Time{}
+	if row.Harness == "cursor" && isCursorStore(row.Path) {
+		// Cursor's state.vscdb only emits speech bubbles; work metadata
+		// (touched files, commands, settled conclusion, tool friction) is
+		// folded from the JSONL mirror(s) and must start clean before this
+		// pass re-folds the live copies so counts do not double or keep
+		// stale files from a rewritten or removed mirror.
+		row.Touched, row.TouchHits = nil, nil
+		row.RanCommand, row.Settled, row.Hit = false, "", nil
+	}
 	_, again := reread[row.Path]
 	if keptOwner != "" && row.Path == keptOwner || again && copyable(row.Path) {
 		row.Path, row.Shared = "", false
@@ -98,6 +107,18 @@ func attributeSession(held SessionMeta, s model.Session) (owns, collided bool) {
 	// about (#2066). The live store owns the row and the pair is not reported.
 	if s.Harness == "goose" {
 		if newIsDB, heldIsDB := isGooseStore(s.Path), isGooseStore(held.Path); newIsDB != heldIsDB {
+			return newIsDB, false
+		}
+	}
+	// Cursor IDE writes an agent conversation to state.vscdb and mirrors its
+	// turns to ~/.cursor/projects/<project>/agent-transcripts/<id>/<id>.jsonl
+	// under the same composer id — one conversation in two stores, the same
+	// shape as goose above. On macOS `.cursor/` also sorts ahead of
+	// `Library/Application Support/Cursor/`, so sort order filed IDE chats
+	// under the JSONL mirror instead of the database. The database owns the
+	// row and the pair is not reported.
+	if s.Harness == "cursor" {
+		if newIsDB, heldIsDB := isCursorStore(s.Path), isCursorStore(held.Path); newIsDB != heldIsDB {
 			return newIsDB, false
 		}
 	}
@@ -389,6 +410,100 @@ func isOpencodeDiff(path string) bool {
 // have read a differently configured root.
 func isGooseStore(path string) bool {
 	return strings.EqualFold(filepath.Base(path), "sessions.db")
+}
+
+// isCursorStore reports whether a path is Cursor's SQLite database rather than
+// one of its agent-transcript JSONL files. Named, not compared against
+// sources.CursorDBs(), for the reason isGooseStore gives.
+func isCursorStore(path string) bool {
+	return strings.EqualFold(filepath.Base(path), "state.vscdb")
+}
+
+// mergeCursorMirrorMeta folds a Cursor JSONL mirror's project and derived work
+// metadata (file touches, tool friction, command execution, and settled line)
+// onto the state.vscdb owner row. cursorSessions only emits speech bubbles from
+// state.vscdb, while ParseCursorTranscript emits file/edit/command records from
+// the JSONL mirror. Unrelated collisions and store-to-store pairs are ignored.
+func mergeCursorMirrorMeta(meta *SessionMeta, mirror SessionMeta, ownerMsgs []model.Message, collided bool) {
+	if collided || meta.Harness != "cursor" || !isCursorStore(meta.Path) || mirror.Path == "" || isCursorStore(mirror.Path) {
+		return
+	}
+	if (meta.Project == "" || meta.Project == "-") && mirror.Project != "" && mirror.Project != "-" {
+		meta.Project = mirror.Project
+	}
+	if len(mirror.Touched) > 0 {
+		meta.Touched, meta.TouchHits = mergeTouchedCounted(meta.Touched, meta.TouchHits, mirror.Touched, mirror.TouchHits)
+	}
+	if len(mirror.Hit) > 0 {
+		meta.Hit = mergeCappedU64(meta.Hit, mirror.Hit, frictionSessionCap)
+	}
+	if mirror.RanCommand {
+		meta.RanCommand = true
+		meta.Settled = mergeCursorSettled(meta.Harness, meta.Settled, mirror.Settled, ownerMsgs)
+	}
+}
+
+// mergeCursorMirrorTail folds an incrementally appended Cursor JSONL mirror
+// tail's project and derived work metadata onto the state.vscdb owner row.
+func mergeCursorMirrorTail(meta *SessionMeta, s model.Session, p string, known, collided bool, ownerMsgs func() []model.Message) {
+	if collided || meta.Harness != "cursor" || !isCursorStore(meta.Path) || s.Path == "" || isCursorStore(s.Path) {
+		return
+	}
+	if (meta.Project == "" || meta.Project == "-") && s.Project != "" && s.Project != "-" {
+		meta.Project = s.Project
+	}
+	if paths, hits := topTouchedCounted(s.Messages); len(paths) > 0 {
+		meta.Touched, meta.TouchHits = mergeTouchedCounted(meta.Touched, meta.TouchHits, paths, hits)
+	}
+	if hits := frictionHashes(s.Messages); len(hits) > 0 {
+		meta.Hit = mergeCappedU64(meta.Hit, hits, frictionSessionCap)
+	}
+	ran := meta.RanCommand
+	meta.RanCommand = meta.RanCommand || ranCommand(s.Messages)
+	if !meta.RanCommand {
+		return
+	}
+	win := s.Messages
+	if meta.Settled != "" {
+		win = append([]model.Message{{Role: "assistant", Text: meta.Settled}}, s.Messages...)
+	}
+	if settled := settledFrom(model.Session{Harness: meta.Harness, Messages: win}); settled != "" {
+		meta.Settled = settled
+	}
+	if !ran && known {
+		if whole, ok := wholeSession(p, s); ok {
+			if settled := sessionSettled(whole); settled != "" {
+				meta.Settled = settled
+			}
+		}
+	}
+	if meta.Settled == "" && ownerMsgs != nil {
+		if msgs := ownerMsgs(); len(msgs) > 0 {
+			meta.Settled = settledFrom(model.Session{Harness: meta.Harness, Messages: msgs})
+		}
+	}
+}
+
+// mergeCursorSettled reconciles an existing settled conclusion with one from a
+// Cursor JSONL mirror, falling back to the state.vscdb owner's assistant turns
+// when a tool-only mirror has RanCommand=true without assistant prose.
+func mergeCursorSettled(harness, have, add string, ownerMsgs []model.Message) string {
+	if add != "" {
+		if have == "" {
+			have = add
+		} else if have != add {
+			if s := settledFrom(model.Session{
+				Harness:  harness,
+				Messages: []model.Message{{Role: "assistant", Text: have}, {Role: "assistant", Text: add}},
+			}); s != "" {
+				have = s
+			}
+		}
+	}
+	if have == "" && len(ownerMsgs) > 0 {
+		have = settledFrom(model.Session{Harness: harness, Messages: ownerMsgs})
+	}
+	return have
 }
 
 // replacementPassMarker opens the line the replacement-grade pass prints, and
