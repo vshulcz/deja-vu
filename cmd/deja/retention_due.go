@@ -41,11 +41,22 @@ func (d retentionDue) line() string {
 }
 
 // retentionDueAll is every harness whose own cleanup deletes something within
-// the window, in a fixed order. A harness with nothing due is left out.
+// the window, in a fixed order. A harness with nothing due, or one this run
+// does not read (excluded or omitted from DEJA_STORES), is left out.
 func retentionDueAll(now time.Time) []retentionDue {
 	var out []retentionDue
-	for _, f := range []func(time.Time) (retentionDue, bool){claudeRetentionDue, geminiRetentionDue, hermesRetentionDue} {
-		if d, ok := f(now); ok && d.n > 0 {
+	for _, c := range []struct {
+		harness string
+		fn      func(time.Time) (retentionDue, bool)
+	}{
+		{"claude", claudeRetentionDue},
+		{"gemini", geminiRetentionDue},
+		{"hermes", hermesRetentionDue},
+	} {
+		if !sources.StoreRead(c.harness) {
+			continue
+		}
+		if d, ok := c.fn(now); ok && d.n > 0 {
 			out = append(out, d)
 		}
 	}
