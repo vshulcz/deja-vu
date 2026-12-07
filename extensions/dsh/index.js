@@ -6,16 +6,13 @@
 // machine, before dsh existed. The index is deja's; this file is the seam.
 
 import { installSearchRoute } from "./search.js";
-import { createRequire } from "node:module";
 import { execFile, execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
-import { argv, contributions, createSessionStore, recallArgv, recallSilence, exitStatus, guarded, inert, newestEvents, noteBoard, resultText, splitHookReply } from "./lib.js";
-
-const require = createRequire(import.meta.url);
+import { argv, contributions, createSessionStore, recallArgv, recallSilence, resolveDeja, exitStatus, guarded, inert, newestEvents, noteBoard, resultText, splitHookReply } from "./lib.js";
 
 // The tool registry lives in the host. A plugin that throws on a missing peer
 // takes the whole profile down with it, so this degrades: without dsh-tools the
@@ -25,38 +22,6 @@ let defineTool = null;
 try {
   ({ defineTool } = await import("@deepseek-ai/dsh-tools"));
 } catch {}
-
-const PLATFORM = process.platform === "win32" ? "windows" : process.platform;
-const ARCH = process.arch === "x64" ? "amd64" : process.arch;
-
-// resolveDeja picks the binary in the order a user would expect: what they
-// pointed at, then the deja they installed themselves and keep current with
-// `deja update` or a package manager, and only then the copy npm brought along
-// with this plugin. Each candidate is asked for its version rather than
-// trusted, because a name on PATH that does not run is worse than no name.
-function resolveDeja() {
-  const exe = PLATFORM === "windows" ? "deja.exe" : "deja";
-  const candidates = [process.env.DEJA_BIN, exe];
-  try {
-    candidates.push(require.resolve(`@vshulcz/deja-vu-${PLATFORM}-${ARCH}/bin/${exe}`));
-  } catch {}
-
-  for (const candidate of candidates) {
-    if (!candidate) continue;
-    try {
-      execFileSync(candidate, ["version"], {
-        windowsHide: true,
-        encoding: "utf8",
-        timeout: 5000,
-        stdio: ["ignore", "pipe", "ignore"],
-      });
-      return candidate;
-    } catch {}
-  }
-  // Nothing answered. Keep the plain name so the failure a user sees names the
-  // thing that is missing.
-  return exe;
-}
 
 const DEJA = resolveDeja();
 const promptCache = createSessionStore("dsh-pkg-cache", { dejaBin: DEJA });
@@ -100,6 +65,10 @@ function run(args, input, cwd) {
   }
 }
 
+function isLegacyHookExtUnsupported(err) {
+  return hookExt !== true && err != null && (err.status === 2 || err.code === 2);
+}
+
 function runExt(op, payload, cwd, timeoutMs = HOOK_TIMEOUT_MS) {
   if (hookExt === false) return null;
   const body = JSON.stringify(payload || {});
@@ -118,7 +87,7 @@ function runExt(op, payload, cwd, timeoutMs = HOOK_TIMEOUT_MS) {
       hookExt = true;
       return parsed;
     }
-    hookExt = false;
+    if (hookExt !== true) hookExt = false;
     return null;
   } catch (err) {
     const parsed = parseHookExtEnvelope(err && err.stdout);
@@ -126,8 +95,7 @@ function runExt(op, payload, cwd, timeoutMs = HOOK_TIMEOUT_MS) {
       hookExt = true;
       return parsed;
     }
-    if (err && (err.killed || err.code === "ETIMEDOUT")) return null;
-    hookExt = false;
+    if (isLegacyHookExtUnsupported(err)) hookExt = false;
     return null;
   }
 }
@@ -155,16 +123,11 @@ function runExtAsync(op, payload, cwd, timeoutMs = TOOL_TIMEOUT_MS) {
             resolve(parsed);
             return;
           }
-          if (err && (err.killed || err.code === "ETIMEDOUT")) {
-            resolve(null);
-            return;
-          }
-          hookExt = false;
+          if (isLegacyHookExtUnsupported(err)) hookExt = false;
           resolve(null);
         },
       );
       child.on("error", () => {
-        hookExt = false;
         resolve(null);
       });
       if (child.stdin) {
@@ -172,16 +135,19 @@ function runExtAsync(op, payload, cwd, timeoutMs = TOOL_TIMEOUT_MS) {
         child.stdin.end(body);
       }
     } catch {
-      hookExt = false;
       resolve(null);
     }
   });
 }
 
 const NOTHING = "Nothing in this machine's history matches that.";
+const INSTALL_HINT =
+  process.platform === "win32"
+    ? "winget install vshulcz.deja-vu (or: scoop install deja-vu)"
+    : "curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh | sh";
 const MISSING =
   "deja is not installed on this machine, so there is no history to search. " +
-  "Install it with: curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh | sh";
+  `Install it with: ${INSTALL_HINT}`;
 
 // installed answers whether the binary picked at load actually runs. Without
 // this every tool would report an empty history to a user who simply never

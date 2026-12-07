@@ -17,8 +17,11 @@ import (
 	"reflect"
 	"regexp"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -678,6 +681,92 @@ func TestTUIPalette(t *testing.T) {
 	}
 	if len(a.filter) != 0 || a.scope != scopeAll {
 		t.Errorf("filter %v scope %d", a.filter, a.scope)
+	}
+}
+
+// In a terminal of 10 rows or fewer the palette still shows the selected
+// command instead of an empty box, as long as a row fits inside the box.
+func TestTUIPaletteShortTerminal(t *testing.T) {
+	dir, _ := tuiStore(t)
+	const hint = "Every action by name"
+	for _, tc := range []struct {
+		h, down  int
+		filter   string
+		want     string // on a line inside the box; "" for nothing
+		wantHint bool
+	}{
+		{h: 11, want: "Read this session", wantHint: true},
+		{h: 10, want: "Read this session", wantHint: true},
+		{h: 10, down: 2, want: "Continue in another agent…", wantHint: true},
+		{h: 9, down: 2, want: "Continue in another agent…", wantHint: true},
+		{h: 8, want: "Read this session"},
+		{h: 7, down: 2, want: "Continue in another agent…"},
+		{h: 6},
+		{h: 9, filter: "only claude", want: "Show only Claude Code", wantHint: true},
+		{h: 8, filter: "only claudex", want: "No command by that name."},
+	} {
+		a := newTestTUI(t, dir)
+		a.openPalette()
+		for _, r := range tc.filter {
+			a.handle(tui.Event{Kind: tui.EvKey, Key: tui.KeyRune, Rune: r})
+		}
+		for range tc.down {
+			a.handle(tui.Event{Kind: tui.EvKey, Key: tui.KeyDown})
+		}
+		s := screen(a.frame(120, tc.h))
+		lines := strings.Split(s, "\n")
+		for _, it := range a.shownPalette() {
+			if it.label != tc.want && strings.Contains(s, it.label) {
+				t.Errorf("height %d: %q drawn:\n%s", tc.h, it.label, s)
+			}
+		}
+		if tc.want != "" {
+			found := false
+			for _, l := range lines {
+				found = found || strings.Contains(l, tc.want) && strings.Count(l, "│") >= 2
+			}
+			if !found {
+				t.Errorf("height %d: %q not inside the box:\n%s", tc.h, tc.want, s)
+			}
+		}
+		if got := strings.Contains(s, hint); got != tc.wantHint {
+			t.Errorf("height %d: hint shown %v, want %v:\n%s", tc.h, got, tc.wantHint, s)
+		}
+	}
+}
+
+// Shift+Tab steps back through the palette and both pickers, the reverse of
+// Tab, and stops at the first entry (#6318).
+func TestTUIShiftTabMovesBack(t *testing.T) {
+	dir, _ := tuiStore(t)
+	for _, tc := range []struct {
+		name string
+		open func(a *tuiApp)
+	}{
+		{"palette", func(a *tuiApp) { a.openPalette() }},
+		{"agents", func(a *tuiApp) { a.openModal(modalAgents); a.m.ids = []string{"claude", "codex", "gemini"} }},
+		{"continue", func(a *tuiApp) { a.openContinue(); a.m.expanded = true }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a := newTestTUI(t, dir)
+			tc.open(a)
+			modal := a.modal
+			for i, step := range []struct {
+				key  tui.Key
+				want int
+			}{
+				{tui.KeyTab, 1},
+				{tui.KeyTab, 2},
+				{tui.KeyBackTab, 1},
+				{tui.KeyBackTab, 0},
+				{tui.KeyBackTab, 0},
+			} {
+				a.handle(tui.Event{Kind: tui.EvKey, Key: step.key})
+				if a.m.sel != step.want || a.modal != modal {
+					t.Fatalf("step %d: sel %d modal %d, want sel %d modal %d", i, a.m.sel, a.modal, step.want, modal)
+				}
+			}
+		})
 	}
 }
 
@@ -1773,6 +1862,51 @@ func TestTUITypingSearches(t *testing.T) {
 	}
 }
 
+func TestTUIDropWord(t *testing.T) {
+	for in, want := range map[string]string{
+		"":                "",
+		"pool":            "",
+		"pool  ":          "",
+		"double charges":  "double ",
+		"double charges ": "double ",
+		"a b c":           "a b ",
+		"   ":             "",
+	} {
+		if got := string(dropWord([]rune(in))); got != want {
+			t.Errorf("dropWord(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+// The / line in the reader and the palette's filter edit the way the search
+// box does: ctrl-w drops a word, ctrl-u the whole line.
+func TestTUILineKeysInFindAndPalette(t *testing.T) {
+	dir, _ := tuiStore(t)
+	a := newTestTUI(t, dir)
+	ctrl := func(r rune) tui.Event { return tui.Event{Kind: tui.EvKey, Key: tui.KeyCtrl, Rune: r} }
+
+	a.reader.find = []rune("flaky cutover")
+	a.handleFind(ctrl('w'))
+	if string(a.reader.find) != "flaky " {
+		t.Errorf("ctrl-w in find left %q", string(a.reader.find))
+	}
+	a.handleFind(ctrl('u'))
+	if len(a.reader.find) != 0 {
+		t.Errorf("ctrl-u in find left %q", string(a.reader.find))
+	}
+
+	a.openPalette()
+	a.m.filter, a.m.sel = []rune("only claude"), 1
+	a.handle(ctrl('w'))
+	if string(a.m.filter) != "only " || a.m.sel != 0 {
+		t.Errorf("ctrl-w in palette left %q, sel %d", string(a.m.filter), a.m.sel)
+	}
+	a.handle(ctrl('u'))
+	if len(a.m.filter) != 0 || a.modal != modalPalette {
+		t.Errorf("ctrl-u in palette left %q, modal %d", string(a.m.filter), a.modal)
+	}
+}
+
 func TestTUIListKeys(t *testing.T) {
 	dir, _ := tuiStore(t)
 	a := newTestTUI(t, dir)
@@ -1940,6 +2074,26 @@ func TestTUIContinueIn(t *testing.T) {
 	}
 }
 
+func TestTUIContinueFilterCtrlKeys(t *testing.T) {
+	dir, _ := tuiStore(t)
+	a := newTestTUI(t, dir)
+	a.openContinue()
+	ctrl := func(r rune) tui.Event { return tui.Event{Kind: tui.EvKey, Key: tui.KeyCtrl, Rune: r} }
+	a.m.filter = []rune("double charges")
+	a.m.sel = 2
+	a.handleModal(ctrl('w'))
+	if string(a.m.filter) != "double " || a.m.sel != 0 {
+		t.Errorf("ctrl-w drops the word in continue: filter %q, sel %d", string(a.m.filter), a.m.sel)
+	}
+	a.handleModal(ctrl('u'))
+	if len(a.m.filter) != 0 || a.m.sel != 0 {
+		t.Errorf("ctrl-u clears the continue filter: filter %q, sel %d", string(a.m.filter), a.m.sel)
+	}
+	if a.modal != modalContinue {
+		t.Error("ctrl-u and ctrl-w keep the continue modal open")
+	}
+}
+
 func TestTUIAgentsFilter(t *testing.T) {
 	dir, _ := tuiStore(t)
 	a := newTestTUI(t, dir)
@@ -1959,6 +2113,28 @@ func TestTUIAgentsFilter(t *testing.T) {
 	a.reload()
 	if len(a.rows) != 0 {
 		t.Errorf("a filter on an agent with no sessions leaves nothing, got %d", len(a.rows))
+	}
+}
+
+// On a short terminal the agent grid is cut, and the buttons follow the rows
+// that were drawn, not the rows there would have been (#6317).
+func TestTUIAgentsButtonsStayOnAShortTerminal(t *testing.T) {
+	dir, _ := tuiStore(t)
+	a := newTestTUI(t, dir)
+	a.agentsAll = nil
+	for _, h := range []string{"claude", "codex", "cursor", "gemini", "opencode", "aider", "amp", "cline", "goose", "kimi", "qwen", "roo"} {
+		for _, suffix := range []string{"", "-a", "-b"} {
+			a.agentsAll = append(a.agentsAll, agentCount{h: h + suffix, n: 1})
+		}
+	}
+	a.openModal(modalAgents)
+	for _, height := range []int{9, 12, 16, 19} {
+		c := a.frame(100, height)
+		wantOnScreen(t, screen(c), "Apply", "Pick", "Clear", "Close")
+		// Inside the box: the line above its bottom border.
+		if row := c.Text(height - 3); !strings.Contains(row, "Apply") {
+			t.Errorf("height %d: buttons are not on row %d:\n%s", height, height-3, screen(c))
+		}
 	}
 }
 
@@ -2181,4 +2357,196 @@ func TestTUIBuildProgressAndNews(t *testing.T) {
 
 	a.leaving = "Continuing in Codex CLI…"
 	wantOnScreen(t, screen(a.frame(120, 30)), "Continuing in Codex CLI", "Claude Code")
+}
+
+func TestTUIAfterClosuresCaptureDirByValue(t *testing.T) {
+	dir, _ := tuiStore(t)
+	binDir := t.TempDir()
+	binName := "codex"
+	if runtime.GOOS == "windows" {
+		binName = "codex.exe"
+	}
+	if err := os.WriteFile(filepath.Join(binDir, binName), []byte("#!/bin/sh\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", binDir)
+	t.Cleanup(func() { pickedOnScreen = nil })
+
+	var gotArgv []string
+	orig := execInteractive
+	execInteractive = func(_ string, argv []string) error {
+		gotArgv = slices.Clone(argv)
+		return nil
+	}
+	t.Cleanup(func() { execInteractive = orig })
+
+	a := newTestTUI(t, dir)
+	a.resumeSelected()
+	if a.after == nil {
+		t.Fatal("resumeSelected left a.after nil")
+	}
+	a.dir = filepath.Join(t.TempDir(), "stale")
+	if err := a.after(); err != nil {
+		t.Fatalf("resume after(): %v", err)
+	}
+	if len(gotArgv) < 2 || gotArgv[0] != "claude" {
+		t.Fatalf("resume argv = %q, want claude ...", gotArgv)
+	}
+
+	gotArgv = nil
+	pickedOnScreen = nil
+	a = newTestTUI(t, dir)
+	a.openContinue()
+	a.continueIn(continueTarget{id: "codex", installed: true})
+	if a.after == nil {
+		t.Fatal("continueIn left a.after nil")
+	}
+	a.dir = filepath.Join(t.TempDir(), "stale")
+	if err := a.after(); err != nil {
+		t.Fatalf("continue after(): %v", err)
+	}
+	if len(gotArgv) != 2 || gotArgv[0] != "codex" {
+		t.Fatalf("continue argv = %q, want [codex <prompt>]", gotArgv)
+	}
+}
+
+//go:noinline
+func launchTUIHeadlessForTest(dir string, trigger func(*tuiApp), collected *atomic.Bool) (func() error, <-chan struct{}) {
+	a := newTUIApp(dir, nil)
+	a.projects = nil
+	a.cwd = ""
+	a.scope = scopeAll
+	a.clock = func() time.Time { return time.Date(2026, 3, 4, 12, 0, 0, 0, time.UTC) }
+	a.copy = func(string) error { return nil }
+	runtime.AddCleanup(a, func(done *atomic.Bool) {
+		done.Store(true)
+	}, collected)
+
+	bgDone := make(chan struct{})
+	a.post(func() {
+		trigger(a)
+		select {
+		case a.loadQ <- model.Session{ID: "drain-on-exit"}:
+		default:
+		}
+	})
+	a.run()
+
+	go func(bg *sync.WaitGroup) {
+		bg.Wait()
+		close(bgDone)
+	}(&a.bg)
+
+	return a.after, bgDone
+}
+
+func TestTUIPostDropsAndUnblocksOnDone(t *testing.T) {
+	a := newTUIApp(t.TempDir(), nil)
+
+	for range cap(a.updates) {
+		a.post(func() {})
+	}
+	delivered := make(chan struct{})
+	a.post(func() { close(delivered) })
+	time.Sleep(10 * time.Millisecond)
+
+	<-a.updates
+	for range cap(a.updates) {
+		(<-a.updates)()
+	}
+	<-delivered
+
+	for range cap(a.updates) {
+		a.post(func() {})
+	}
+	a.post(func() {})
+	time.Sleep(10 * time.Millisecond)
+
+	close(a.done)
+	a.post(func() {
+		t.Fatal("post ran after done")
+	})
+}
+
+func TestTUIAfterHandoffCollectsTUIApp(t *testing.T) {
+	dir, _ := tuiStore(t)
+	binDir := t.TempDir()
+	binName := "codex"
+	if runtime.GOOS == "windows" {
+		binName = "codex.exe"
+	}
+	if err := os.WriteFile(filepath.Join(binDir, binName), []byte("#!/bin/sh\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", binDir)
+	t.Cleanup(func() { pickedOnScreen = nil })
+
+	for _, tc := range []struct {
+		name    string
+		trigger func(*tuiApp)
+	}{
+		{
+			name:    "resume",
+			trigger: func(a *tuiApp) { a.resumeSelected() },
+		},
+		{
+			name: "continue",
+			trigger: func(a *tuiApp) {
+				a.openContinue()
+				a.continueIn(continueTarget{id: "codex", installed: true})
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			pickedOnScreen = nil
+			var collected atomic.Bool
+			orig := execInteractive
+			execInteractive = func(_ string, _ []string) error {
+				deadline := time.Now().Add(5 * time.Second)
+				for time.Now().Before(deadline) {
+					runtime.GC()
+					if collected.Load() {
+						return nil
+					}
+					time.Sleep(20 * time.Millisecond)
+				}
+				return nil
+			}
+			t.Cleanup(func() { execInteractive = orig })
+
+			after, bgDone := launchTUIHeadlessForTest(dir, tc.trigger, &collected)
+			var err error
+			if after != nil {
+				err = after()
+			}
+			<-bgDone
+			if err != nil {
+				t.Fatalf("after(): %v", err)
+			}
+			if !collected.Load() {
+				t.Fatal("tuiApp remained reachable while a.after() ran")
+			}
+		})
+	}
+}
+
+// Alt+letter is a chord, not typed text: the palette filter and the agents
+// modal must ignore it, as the list and the reader's find already do.
+func TestTUIAltChordsAreNotTypedInModals(t *testing.T) {
+	dir, _ := tuiStore(t)
+	a := newTestTUI(t, dir)
+	alt := func(r rune) { a.handle(tui.Event{Kind: tui.EvKey, Key: tui.KeyRune, Rune: r, Alt: true}) }
+
+	a.openModal(modalPalette)
+	alt('q')
+	if len(a.m.filter) != 0 {
+		t.Errorf("Alt+q typed into the palette filter: %q", string(a.m.filter))
+	}
+
+	a.openModal(modalAgents)
+	a.m.picked = map[string]bool{"claude": true}
+	alt('x')
+	if !a.m.picked["claude"] {
+		t.Errorf("Alt+x cleared the agents selection: %v", a.m.picked)
+	}
 }

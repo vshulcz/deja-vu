@@ -1405,14 +1405,14 @@ func TestGeminiResumeStubIsNotARenameOfADeletedTranscript(t *testing.T) {
 func TestClaimSessionOnlyOverridesAClash(t *testing.T) {
 	empty := model.Session{Harness: "goose", ID: "g", Path: "/h/.local/share/goose/sessions/sessions.db",
 		Messages: []model.Message{{Role: "user", Text: "  "}}}
-	held := SessionMeta{Harness: "goose", ID: "g", Path: "/h/.local/share/goose/sessions/g.jsonl", Words: 3}
+	held := SessionMeta{Harness: "goose", ID: "g", Path: "/h/.local/share/goose/sessions/g.jsonl", SessionWatermark: SessionWatermark{Words: 3}}
 	if owns, collided := claimSession(held, empty); !owns || collided {
 		t.Errorf("goose db over its jsonl: owns=%v collided=%v, want the store rule (owns, no clash)", owns, collided)
 	}
 
 	text := model.Session{Harness: "gemini", ID: "x", Path: "/c/session-a-x.jsonl",
 		Messages: []model.Message{{Role: "user", Text: "the pool deadlocked"}}}
-	emoji := SessionMeta{Harness: "gemini", ID: "x", Path: "/c/session-b-x.jsonl", Words: 0}
+	emoji := SessionMeta{Harness: "gemini", ID: "x", Path: "/c/session-b-x.jsonl", SessionWatermark: SessionWatermark{Words: 0}}
 	if _, collided := claimSession(emoji, text); !collided {
 		t.Error("a held row of emoji gave up the id without a clash being reported")
 	}

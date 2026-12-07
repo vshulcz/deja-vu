@@ -494,7 +494,7 @@ func TestDoctorSaysMissingForAnAntigravityRootThatIsNotThere(t *testing.T) {
 	t.Setenv("DEJA_ANTIGRAVITY_ROOT", filepath.Join(tmp, "no-such-antigravity"))
 
 	var buf bytes.Buffer
-	if err := runDoctor(&buf, []string{"--offline"}, stubLookup("1.0.0", false), t.TempDir()); err != nil {
+	if err := runDoctor(&buf, []string{"--offline", "--all"}, stubLookup("1.0.0", false), t.TempDir()); err != nil {
 		t.Fatal(err)
 	}
 	row := harnessRow(t, buf.String(), "antigravity")

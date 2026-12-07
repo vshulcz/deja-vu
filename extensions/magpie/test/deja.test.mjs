@@ -1,6 +1,6 @@
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 
@@ -9,6 +9,7 @@ import {
   maskSecrets,
   reset,
   resolveDeja,
+  wellKnown,
 } from "../deja.lib.mjs";
 
 function makeStubDeja(scriptBody) {
@@ -297,6 +298,35 @@ describe("@vshulcz/magpie-deja", () => {
     assert.doesNotThrow(() => resolveDeja(undefined));
     assert.doesNotThrow(() => resolveDeja(null));
     assert.doesNotThrow(() => resolveDeja(123));
+  });
+
+  it("resolveDeja searches PATH then wellKnown then bundled and skips directories", () => {
+    const dir = mkdtempSync(join(tmpdir(), "magpie-resolve-"));
+    try {
+      const exe = process.platform === "win32" ? "deja.exe" : "deja";
+      const dirNamedDeja = join(dir, "path-dir");
+      mkdirSync(join(dirNamedDeja, exe), { recursive: true });
+
+      const pathHitDir = join(dir, "path-bin");
+      mkdirSync(pathHitDir, { recursive: true });
+      const pathBin = join(pathHitDir, exe);
+      writeFileSync(pathBin, "#!/bin/sh\nexit 0\n");
+      if (process.platform !== "win32") chmodSync(pathBin, 0o755);
+
+      const emptyHome = join(dir, "empty-home");
+      const fakeBundled = join(dir, "bundled", exe);
+      mkdirSync(join(dir, "bundled"), { recursive: true });
+      writeFileSync(fakeBundled, "#!/bin/sh\nexit 0\n");
+      if (process.platform !== "win32") chmodSync(fakeBundled, 0o755);
+
+      assert.equal(resolveDeja("deja-nonexistent-test-bin-9999", { env: { PATH: pathHitDir }, home: emptyHome, bundledResolve: () => fakeBundled }), "deja-nonexistent-test-bin-9999");
+      assert.equal(resolveDeja(undefined, { env: { DEJA_BIN: join(dir, "missing-bin", exe), PATH: `${dirNamedDeja}${delimiter}${pathHitDir}` }, home: emptyHome, bundledResolve: () => fakeBundled }), pathBin);
+      assert.equal(resolveDeja(undefined, { env: { PATH: dirNamedDeja }, home: emptyHome, bundledResolve: () => fakeBundled }), fakeBundled);
+      const winWellKnown = wellKnown("C:\\Users\\alex", "win32", { LOCALAPPDATA: "C:\\Users\\alex\\AppData\\Local" });
+      assert.ok(winWellKnown.some((p) => p.endsWith("deja\\bin\\deja.exe") || p.endsWith("deja/bin/deja.exe")));
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it("persists per-turn sticky recall across process restarts and clears cache in reset()", async () => {

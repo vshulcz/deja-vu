@@ -17,9 +17,9 @@ One Go binary. No LLM, no embeddings, no API key. The network is used only by co
 **58% fewer tokens** on repeated repository tasks (53,558 vs 126,222 baseline; 52,815 vs 103,443 in alternated 11-run trials). **97.2% R@5** on LongMemEval-S (**88.9% hit@1** on the 470-question cleaned set), and **13.6 s** to index 19,195 sessions (**0.7–0.8 ms** in-process lookup).
 
 ```sh
-npx @vshulcz/deja-vu audit --secrets               # scan local logs for expiry & leaked keys, no install
-npx @vshulcz/deja-vu "connection pool exhausted"   # search existing sessions, no install
 npx @vshulcz/deja-vu install --auto                # stage ~/.local/bin/deja & wire every installed agent
+npx @vshulcz/deja-vu "connection pool exhausted"   # search existing sessions, no install
+npx @vshulcz/deja-vu audit --secrets               # scan local logs for expiry & leaked keys, no install
 ```
 
 `deja install --auto` wires MCP recall into every coding agent it finds on the

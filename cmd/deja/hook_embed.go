@@ -76,12 +76,8 @@ func requestPeriodicEmbed(dir string) {
 	}
 
 	sentinel := embedRunningPath(dir)
-	if !canClaimEmbedSentinel(sentinel) {
-		return
-	}
-
-	stamp := time.Now().UnixNano()
-	if err := atomicfile.Write(sentinel, []byte(strconv.FormatInt(stamp, 10)), 0o600); err != nil {
+	stamp, ok := claimDetachedSentinel(sentinel, embedClaimHeld)
+	if !ok {
 		return
 	}
 	exe, err := os.Executable()
@@ -118,6 +114,9 @@ func runHookEmbed(dir string) {
 			_ = os.Remove(embedRetryPath(dir))
 			return
 		}
+		if errors.Is(err, embed.ErrIndexBusy) {
+			return
+		}
 		backoff := userconfig.EffectiveEmbedEvery()
 		if backoff <= 0 || backoff > hookEmbedMaxRetryBackoff {
 			backoff = hookEmbedMaxRetryBackoff
@@ -131,24 +130,20 @@ func runHookEmbed(dir string) {
 	_ = os.Remove(embedRetryPath(dir))
 }
 
-func canClaimEmbedSentinel(sentinel string) bool {
-	b, err := os.ReadFile(sentinel)
-	if err != nil {
-		return true
+func embedClaimHeld(now time.Time, claim warmupClaim, parsed bool, modTime time.Time) bool {
+	if !parsed {
+		return within(now.Sub(modTime), hookEmbedFallbackStale)
 	}
-	if claim, ok := parseWarmupClaim(b); ok {
-		switch claim.state() {
-		case ownerLive:
-			return false
-		case ownerGone:
-			return true
-		case ownerUnknown:
-			fi, statErr := os.Stat(sentinel)
-			return statErr != nil || time.Since(fi.ModTime()) >= hookEmbedFallbackStale
-		}
+	var held bool
+	switch claim.state() {
+	case ownerLive:
+		held = true
+	case ownerGone:
+		held = false
+	case ownerUnknown:
+		held = within(now.Sub(modTime), hookEmbedFallbackStale)
 	}
-	fi, err := os.Stat(sentinel)
-	return err != nil || time.Since(fi.ModTime()) >= hookEmbedFallbackStale
+	return held
 }
 
 func readTimestampFile(path string, fallbackModTime bool) (time.Time, bool) {

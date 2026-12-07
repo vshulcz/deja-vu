@@ -9,6 +9,7 @@ import (
 	"syscall"
 	"testing"
 	"time"
+	"unsafe"
 )
 
 func next(t *testing.T, term *Term) Event {
@@ -114,5 +115,115 @@ func TestOpenRefusesAFile(t *testing.T) {
 	defer func() { os.Stdout = old }()
 	if _, err := Open(); !errors.Is(err, ErrNotTerminal) {
 		t.Errorf("Open with a file for stdout = %v", err)
+	}
+}
+
+func TestDisableEchoDisablesAndRestoresOnce(t *testing.T) {
+	f, err := os.CreateTemp(t.TempDir(), "tty")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+
+	orig := ioctlFn
+	t.Cleanup(func() { ioctlFn = orig })
+
+	initial := syscall.Termios{Lflag: syscall.ECHO | syscall.ICANON | syscall.ISIG}
+	var getCalls int
+	var sets []syscall.Termios
+
+	ioctlFn = func(gotFile *os.File, req uintptr, arg unsafe.Pointer) syscall.Errno {
+		if gotFile != f {
+			t.Errorf("ioctl file = %v, want %v", gotFile, f)
+		}
+		switch req {
+		case ioctlGetTermios:
+			getCalls++
+			*(*syscall.Termios)(arg) = initial
+			return 0
+		case ioctlSetTermios:
+			sets = append(sets, *(*syscall.Termios)(arg))
+			return 0
+		default:
+			t.Fatalf("unexpected ioctl req %#x", req)
+			return 0
+		}
+	}
+
+	restore, ok := DisableEcho(f)
+	if !ok {
+		t.Fatal("DisableEcho ok = false, want true")
+	}
+	if restore == nil {
+		t.Fatal("DisableEcho returned nil restore func")
+	}
+	if getCalls != 1 {
+		t.Errorf("getCalls = %d, want 1", getCalls)
+	}
+	if len(sets) != 1 {
+		t.Fatalf("len(sets) after DisableEcho = %d, want 1", len(sets))
+	}
+	if sets[0].Lflag&syscall.ECHO != 0 {
+		t.Errorf("ECHO bit still set in Lflag = %#x", sets[0].Lflag)
+	}
+	if want := initial.Lflag &^ syscall.ECHO; sets[0].Lflag != want {
+		t.Errorf("Lflag = %#x, want %#x", sets[0].Lflag, want)
+	}
+
+	restore()
+	restore()
+
+	if len(sets) != 2 {
+		t.Fatalf("len(sets) after double restore = %d, want 2", len(sets))
+	}
+	if sets[1] != initial {
+		t.Errorf("restored Termios = %+v, want %+v", sets[1], initial)
+	}
+}
+
+func TestDisableEchoSetFailure(t *testing.T) {
+	f, err := os.CreateTemp(t.TempDir(), "tty")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+
+	orig := ioctlFn
+	t.Cleanup(func() { ioctlFn = orig })
+
+	var setCalls int
+	ioctlFn = func(gotFile *os.File, req uintptr, arg unsafe.Pointer) syscall.Errno {
+		if gotFile != f {
+			t.Errorf("ioctl file = %v, want %v", gotFile, f)
+		}
+		switch req {
+		case ioctlGetTermios:
+			*(*syscall.Termios)(arg) = syscall.Termios{Lflag: syscall.ECHO}
+			return 0
+		case ioctlSetTermios:
+			setCalls++
+			return syscall.EIO
+		default:
+			t.Fatalf("unexpected ioctl req %#x", req)
+			return 0
+		}
+	}
+
+	restore, ok := DisableEcho(f)
+	if ok {
+		t.Fatal("DisableEcho ok = true, want false on ioctlSetTermios failure")
+	}
+	if restore == nil {
+		t.Fatal("DisableEcho returned nil restore func")
+	}
+	if setCalls != 1 {
+		t.Errorf("setCalls after DisableEcho = %d, want 1", setCalls)
+	}
+
+	restore()
+	restore()
+
+	if setCalls != 1 {
+		t.Errorf("setCalls after no-op restore = %d, want 1", setCalls)
 	}
 }

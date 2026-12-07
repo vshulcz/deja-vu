@@ -1,27 +1,7 @@
 "use strict";
 const vscode = require("vscode");
 const { execFile } = require("child_process");
-const fs = require("fs");
-const os = require("os");
-const path = require("path");
-
-function resolveDejaBinary() {
-  const home = os.homedir();
-  const ext = process.platform === "win32" ? ".exe" : "";
-  const candidates = [
-    path.join(home, ".config", "deja", "bin", "deja-hook" + ext),
-    path.join(home, ".local", "bin", "deja" + ext),
-    "/opt/homebrew/bin/deja",
-    "/usr/local/bin/deja",
-    path.join(home, "go", "bin", "deja" + ext),
-  ];
-  for (const c of candidates) {
-    try {
-      if (fs.statSync(c).isFile()) return c;
-    } catch {}
-  }
-  return "deja" + ext;
-}
+const { formatStatsCommand, resolveDejaBinary } = require("./resolve.js");
 
 function compactStatusLine(raw) {
   const cleaned = String(raw || "")
@@ -53,7 +33,7 @@ function activate(context) {
     if (!installed) {
       term.sendText("npx -y @vshulcz/deja-vu install --auto");
     } else {
-      term.sendText("deja stats");
+      term.sendText(formatStatsCommand(resolveDejaBinary()));
     }
   });
 

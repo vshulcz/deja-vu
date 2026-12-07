@@ -1,6 +1,8 @@
 # `@vshulcz/magpie-deja` — deja-vu 用 Magpie ゲートウェイフック
 
-[English](../README.md) | [简体中文](zh.md) | [繁體中文](zh-TW.md) | 日本語 | [한국어](ko.md) | [Español](es.md) | [Português](pt.md) | [Français](fr.md) | [Deutsch](de.md) | [Русский](ru.md) | [Türkçe](tr.md) | [हिन्दी](hi.md)
+<!-- ext-lang-switcher:start -->
+[English](../README.md) | [简体中文](zh.md) | 日本語 | [한국어](ko.md) | [Русский](ru.md)
+<!-- ext-lang-switcher:end -->
 
 [![#1 Go Repository Of The Day](https://trendshift.io/api/badge/trendshift/repositories/83640/daily?language=Go)](https://trendshift.io/repositories/83640) [![GitHub Stars](https://img.shields.io/github/stars/vshulcz/deja-vu?style=social)](https://github.com/vshulcz/deja-vu)
 
@@ -61,3 +63,5 @@ curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh | s
 ## ライセンス
 
 [deja-vu](https://github.com/vshulcz/deja-vu) の一部です。MIT。
+
+<!-- source-sha256: 7a7ace7deb7a7950 -->

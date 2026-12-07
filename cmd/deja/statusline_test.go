@@ -743,8 +743,8 @@ func TestStatuslineMemoryIdentityIsHarnessAndID(t *testing.T) {
 	self := index.SessionMeta{ID: "dup", Harness: "claude"}
 	metas := []index.SessionMeta{
 		self,
-		{ID: "dup", Harness: "codex", Touched: []string{"/w/a.go"}},
-		{ID: "other", Harness: "claude", Touched: []string{"/w/a.go"}},
+		{ID: "dup", Harness: "codex", SessionDerived: index.SessionDerived{Touched: []string{"/w/a.go"}}},
+		{ID: "other", Harness: "claude", SessionDerived: index.SessionDerived{Touched: []string{"/w/a.go"}}},
 	}
 	got := sessionsTouching(metas, "/w/a.go", self)
 	if len(got) != 2 {

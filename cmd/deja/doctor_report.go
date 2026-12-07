@@ -1044,6 +1044,13 @@ func parseDoctorStore(check doctorStoreCheck, store doctorStore, mod time.Time, 
 		store.Partial = len(check.files) > 1
 		return store, mod
 	}
+	if check.name == "cursor" && parseErr == nil && len(sessions) == 0 &&
+		strings.EqualFold(filepath.Base(newest), "state.vscdb") && sources.CursorDBMissingDiskKV(newest) {
+		if target := doctorNextCursorTarget(check.files, newest); target != "" {
+			newest = target
+			sessions, parseErr = check.parse(newest)
+		}
+	}
 	// A parser that could not run is not a store that could not be understood.
 	// Without this, removing the sqlite3 CLI told the user their harness had
 	// changed its format and asked them to report it — two lines above deja
@@ -1068,7 +1075,7 @@ func parseDoctorStore(check doctorStoreCheck, store doctorStore, mod time.Time, 
 	// correctly. Calling that a parse failure sends people looking for a bug
 	// in deja when the file simply holds no conversation — so only a file
 	// with something to parse counts.
-	if len(sessions) == 0 && !fileHasConversation(newest) {
+	if len(sessions) == 0 && !doctorFileHasConversation(newest) {
 		return store, mod
 	}
 	if len(sessions) == 0 {
@@ -1314,6 +1321,55 @@ func doctorParsedZeroWarning() string {
 		return ""
 	}
 	return "warning: " + strings.Join(names, ", ") + " files found but newest parsed to zero"
+}
+
+func doctorNextCursorTarget(files []string, skip string) string {
+	type candidate struct {
+		path string
+		mod  time.Time
+	}
+	cands := make([]candidate, 0, len(files))
+	for _, p := range files {
+		if p == skip {
+			continue
+		}
+		fi, err := os.Stat(p)
+		if err != nil {
+			continue
+		}
+		cands = append(cands, candidate{path: p, mod: fi.ModTime()})
+	}
+	sort.Slice(cands, func(i, j int) bool {
+		if !cands[i].mod.Equal(cands[j].mod) {
+			return cands[i].mod.After(cands[j].mod)
+		}
+		return cands[i].path < cands[j].path
+	})
+	const maxWSProbes = 8
+	wsProbes := 0
+	for _, c := range cands {
+		if !strings.EqualFold(filepath.Base(c.path), "state.vscdb") {
+			return c.path
+		}
+		isWS := strings.EqualFold(filepath.Base(filepath.Dir(filepath.Dir(c.path))), "workspaceStorage")
+		if isWS {
+			if wsProbes >= maxWSProbes {
+				continue
+			}
+			wsProbes++
+		}
+		if !sources.CursorDBMissingDiskKV(c.path) {
+			return c.path
+		}
+	}
+	return ""
+}
+
+func doctorFileHasConversation(path string) bool {
+	if strings.EqualFold(filepath.Ext(path), ".vscdb") {
+		return sources.CursorDBHasConversations(path)
+	}
+	return fileHasConversation(path)
 }
 
 // fileHasConversation reports whether a store file holds anything that should

@@ -107,12 +107,12 @@ _deja_completion() {
             ;;
         bench)
             if (( COMP_CWORD == 2 )); then
-                COMPREPLY=( $(compgen -W "recall context prompt block ingest read live" -- "$cur") )
+                COMPREPLY=( $(compgen -W "recall context prompt block ingest read live experience blame how fix" -- "$cur") )
             elif [[ "$prev" == "--seed" ]]; then
                 COMPREPLY=()
             elif [[ "$action" == "live" ]]; then
                 COMPREPLY=( $(compgen -W "--delivery --json" -- "$cur") )
-            elif [[ "$action" == "recall" || "$action" == "context" || "$action" == "prompt"|| "$action" == "block" || "$action" == "ingest" || "$action" == "read" ]]; then
+            elif [[ "$action" == "recall" || "$action" == "context" || "$action" == "prompt"|| "$action" == "block" || "$action" == "ingest" || "$action" == "read" || "$action" == "experience" || "$action" == "blame" || "$action" == "how" || "$action" == "fix" ]]; then
                 COMPREPLY=( $(compgen -W "--json --seed" -- "$cur") )
             fi
             ;;
@@ -187,7 +187,7 @@ _deja_completion() {
             COMPREPLY=( $(compgen -W "--json" -- "$cur") )
             ;;
         index)
-            COMPREPLY=( $(compgen -W "--rebuild -rebuild --quiet -quiet" -- "$cur") )
+            COMPREPLY=( $(compgen -W "--rebuild -rebuild --quiet -quiet --allow-partial -allow-partial" -- "$cur") )
             ;;
         install)
             COMPREPLY=( $(compgen -W "$install_targets --no-guidance --no-index --no-mcp --force" -- "$cur") )
@@ -281,12 +281,12 @@ _deja_completion() {
             ;;
         sync)
             if (( COMP_CWORD == 2 )); then
-                COMPREPLY=( $(compgen -W "export import ssh forget --full" -- "$cur") )
+                COMPREPLY=( $(compgen -W "export ack import ssh forget --full" -- "$cur") )
             elif [[ "$action" == "export" ]]; then
                 if [[ "$prev" == "--peer" ]]; then
                     COMPREPLY=()
                 else
-                    COMPREPLY=( $(compgen -W "--full --include-imported --peer" -- "$cur") )
+                    COMPREPLY=( $(compgen -W "--full --include-imported --peer --defer-watermark" -- "$cur") )
                 fi
             elif [[ "$action" == "ssh" ]]; then
                 COMPREPLY=( $(compgen -W "--pull --full --both" -- "$cur") )
@@ -306,7 +306,7 @@ _deja_completion() {
             fi
             ;;
         update)
-            COMPREPLY=( $(compgen -W "--force" -- "$cur") )
+            COMPREPLY=( $(compgen -W "--force --refresh-plugins" -- "$cur") )
             ;;
         wip)
             COMPREPLY=( $(compgen -W "--json" -- "$cur") )
@@ -389,7 +389,7 @@ _deja_completion() {
             fi
             ;;
         help)
-            COMPREPLY=( $(compgen -W "$commands" -- "$cur") )
+            COMPREPLY=( $(compgen -W "$commands --all" -- "$cur") )
             ;;
         aider|brief|check|ctx|embed|goose|hook-antigravity|hook-codewhale|hook-embed|hook-goose|hook-goose-prompt|hook-mcp-call|hook-plan|hook-precompact|hook-refresh|hook-stop|reasonix-ext|share|sources|statusline|version|warmup|warmup-status)
             COMPREPLY=()
@@ -476,6 +476,7 @@ _deja() {
   install_targets=(%INSTALL_TARGETS% --all --auto)
 
   if (( CURRENT == 2 )); then
+    _arguments '--version[print the version]'
     _describe -t commands 'deja command' commands
     return
   fi
@@ -489,7 +490,7 @@ _deja() {
       ;;
     bench)
       if (( CURRENT == 3 )); then
-        _values 'benchmark' recall context prompt block ingest read live
+        _values 'benchmark' recall context prompt block ingest read live experience blame how fix
       elif [[ "$words[3]" == "live" ]]; then
         _arguments '--delivery[audit harness delivery wiring and push/pull efficiency]' '--json[print JSON]'
       else
@@ -539,7 +540,7 @@ _deja() {
       _arguments '--json[print JSON]'
       ;;
     index)
-      _arguments '--rebuild[force a full rebuild]' '-rebuild[force a full rebuild]' '--quiet[say nothing when it worked]' '-quiet[say nothing when it worked]'
+      _arguments '--rebuild[force a full rebuild]' '-rebuild[force a full rebuild]' '--quiet[say nothing when it worked]' '-quiet[say nothing when it worked]' '--allow-partial[exit 0 after partial reads]' '-allow-partial[exit 0 after partial reads]'
       ;;
     install)
       _arguments '--no-guidance[skip guidance files]' '--no-index[skip indexing]' '--no-mcp[skip MCP server entry]' '--force[replace edited guidance files]' "1:target:($install_targets)"
@@ -588,10 +589,10 @@ _deja() {
       ;;
     sync)
       if (( CURRENT == 3 )); then
-        _values 'sync action' export import ssh forget --full
+        _values 'sync action' export ack import ssh forget --full
       elif [[ "$words[3]" == "export" ]]; then
-        _arguments '--full[export all records]' '--include-imported[include records received from other machines]' '--peer=[destination peer name]:peer:' '1:directory:_files -/'
-      elif [[ "$words[3]" == "import" ]]; then
+        _arguments '--full[export all records]' '--include-imported[include records received from other machines]' '--peer=[destination peer name]:peer:' '--defer-watermark[defer advancing the export watermark until sync ack]' '1:directory:_files -/'
+      elif [[ "$words[3]" == "import" || "$words[3]" == "ack" ]]; then
         _arguments '1:directory:_files -/'
       elif [[ "$words[3]" == "forget" ]]; then
         _arguments '1:host:'
@@ -603,7 +604,7 @@ _deja() {
       _arguments '--json[print JSON]' '--harness=[filter by harness]:harness:($harnesses)' '--offset=[skip leading messages]:count:' '--limit=[cap messages printed]:count:' '1:session ID prefix:'
       ;;
     update)
-      _arguments '--force[write over a binary a package manager owns]'
+      _arguments '--force[write over a binary a package manager owns]' '--refresh-plugins[re-apply agent plugins using the updated binary]'
       ;;
     wip)
       _arguments '--json[print JSON]'
@@ -649,7 +650,11 @@ _deja() {
       _arguments '--context-search[serve only context_search]' '--http=[listen on Streamable HTTP address]:address:' '--unix-socket=[listen on Unix domain socket]:path:_files'
       ;;
     help)
-      _describe -t commands 'deja command' commands
+      if [[ "$words[CURRENT]" == -* ]]; then
+        _values 'help flag' '--all[show all commands and search flags]'
+      else
+        _describe -t commands 'deja command' commands
+      fi
       ;;
     aider|brief|check|ctx|embed|goose|hook-antigravity|hook-codewhale|hook-embed|hook-goose|hook-goose-prompt|hook-mcp-call|hook-plan|hook-precompact|hook-refresh|hook-stop|reasonix-ext|share|sources|statusline|version|warmup|warmup-status)
       ;;
@@ -667,6 +672,7 @@ const fishCompletion = `function __deja_needs_command
 end
 
 complete -c deja -n '__deja_needs_command' -a '%COMMANDS%'
+complete -c deja -n '__deja_needs_command' -l version -d 'Print the version'
 complete -c deja -n '__deja_needs_command' -l json -d 'Print JSON'
 complete -c deja -n '__fish_seen_subcommand_from search' -l json -d 'Print JSON'
 complete -c deja -n '__deja_needs_command' -l re -d 'Interpret query as a regular expression'
@@ -710,10 +716,10 @@ complete -c deja -n '__fish_seen_subcommand_from origin review' -l json
 complete -c deja -n '__fish_seen_subcommand_from origin review' -l harness -r -a '%HARNESSES%'
 complete -c deja -n '__fish_seen_subcommand_from origin review' -l project -r
 complete -c deja -n '__fish_seen_subcommand_from origin review' -l limit -r
-complete -c deja -n '__fish_seen_subcommand_from bench; and not __fish_seen_subcommand_from recall context prompt block ingest read live' -a 'recall context prompt block ingest read live'
-complete -c deja -n '__fish_seen_subcommand_from bench; and __fish_seen_subcommand_from recall context prompt block ingest read live' -l json
+complete -c deja -n '__fish_seen_subcommand_from bench; and not __fish_seen_subcommand_from recall context prompt block ingest read live experience blame how fix' -a 'recall context prompt block ingest read live experience blame how fix'
+complete -c deja -n '__fish_seen_subcommand_from bench; and __fish_seen_subcommand_from recall context prompt block ingest read live experience blame how fix' -l json
 complete -c deja -n '__fish_seen_subcommand_from bench; and __fish_seen_subcommand_from live' -l delivery -d 'Audit harness delivery wiring and push/pull efficiency'
-complete -c deja -n '__fish_seen_subcommand_from bench; and __fish_seen_subcommand_from recall context prompt block ingest read' -l seed -r
+complete -c deja -n '__fish_seen_subcommand_from bench; and __fish_seen_subcommand_from recall context prompt block ingest read experience blame how fix' -l seed -r
 complete -c deja -n '__fish_seen_subcommand_from doctor' -l json
 complete -c deja -n '__fish_seen_subcommand_from doctor' -l offline
 complete -c deja -n '__fish_seen_subcommand_from doctor' -l deep
@@ -770,8 +776,10 @@ complete -c deja -n '__fish_seen_subcommand_from hook-ext' -l host -x
 complete -c deja -n '__fish_seen_subcommand_from hook-ext' -l op -x
 complete -c deja -n '__fish_seen_subcommand_from hook-session-end' -l json
 complete -c deja -n '__fish_seen_subcommand_from help' -a '%COMMANDS%'
+complete -c deja -n '__fish_seen_subcommand_from help' -l all -d 'Show all commands and search flags'
 complete -c deja -n '__fish_seen_subcommand_from index' -l rebuild
 complete -c deja -n '__fish_seen_subcommand_from index' -l quiet -d 'Say nothing when it worked'
+complete -c deja -n '__fish_seen_subcommand_from index' -l allow-partial -d 'Exit 0 after partial reads'
 complete -c deja -n '__fish_seen_subcommand_from install uninstall' -a '%INSTALL_TARGETS% --all --auto'
 complete -c deja -n '__fish_seen_subcommand_from install uninstall' -l no-guidance
 complete -c deja -n '__fish_seen_subcommand_from install' -l no-index -d 'Skip indexing'
@@ -831,6 +839,7 @@ complete -c deja -n '__fish_seen_subcommand_from stats' -l project -r
 complete -c deja -n '__fish_seen_subcommand_from stats' -l since -r
 complete -c deja -n '__fish_seen_subcommand_from stats' -l role -r -a '%ROLES%'
 complete -c deja -n '__fish_seen_subcommand_from update' -l force -d 'Write over a binary a package manager owns'
+complete -c deja -n '__fish_seen_subcommand_from update' -l refresh-plugins -d 'Re-apply agent plugins using the updated binary'
 complete -c deja -n '__fish_seen_subcommand_from wip' -l json
 complete -c deja -n '__fish_seen_subcommand_from log' -l last -d 'Print the most recent injected digest'
 complete -c deja -n '__fish_seen_subcommand_from log' -l json
@@ -861,12 +870,14 @@ complete -c deja -n '__fish_seen_subcommand_from promote' -l note -x -d 'The not
 complete -c deja -n '__fish_seen_subcommand_from promote' -l tag -x -d 'Tag the note, repeatable'
 complete -c deja -n '__fish_seen_subcommand_from promote' -l to -r -F -d 'Also append the note to a Markdown file'
 complete -c deja -n '__fish_seen_subcommand_from promote' -l repo -d 'Write to .deja/notes.jsonl in the repository'
-complete -c deja -n '__fish_seen_subcommand_from sync; and not __fish_seen_subcommand_from rules; and not __fish_seen_subcommand_from export import ssh forget' -a 'export import ssh forget'
-complete -c deja -n '__fish_seen_subcommand_from sync; and not __fish_seen_subcommand_from rules; and not __fish_seen_subcommand_from export import ssh forget' -l full
+complete -c deja -n '__fish_seen_subcommand_from sync; and not __fish_seen_subcommand_from rules; and not __fish_seen_subcommand_from export ack import ssh forget' -a 'export ack import ssh forget'
+complete -c deja -n '__fish_seen_subcommand_from sync; and not __fish_seen_subcommand_from rules; and not __fish_seen_subcommand_from export ack import ssh forget' -l full
 complete -c deja -n '__fish_seen_subcommand_from sync; and __fish_seen_subcommand_from export' -l include-imported
 complete -c deja -n '__fish_seen_subcommand_from sync; and __fish_seen_subcommand_from export' -l peer -r
 complete -c deja -n '__fish_seen_subcommand_from sync; and __fish_seen_subcommand_from export' -l full
+complete -c deja -n '__fish_seen_subcommand_from sync; and __fish_seen_subcommand_from export' -l defer-watermark
 complete -c deja -n '__fish_seen_subcommand_from sync; and __fish_seen_subcommand_from export' -F
+complete -c deja -n '__fish_seen_subcommand_from sync; and __fish_seen_subcommand_from ack' -F
 complete -c deja -n '__fish_seen_subcommand_from sync; and __fish_seen_subcommand_from import' -F
 complete -c deja -n '__fish_seen_subcommand_from sync; and __fish_seen_subcommand_from ssh' -l pull
 complete -c deja -n '__fish_seen_subcommand_from sync; and __fish_seen_subcommand_from ssh' -l full
@@ -923,7 +934,7 @@ Register-ArgumentCompleter -Native -CommandName deja -ScriptBlock {
                 else { @('--json', '--harness', '--project', '--limit') }
             }
             'bench' {
-                if ($argumentPosition -eq 1) { @('recall', 'context', 'prompt', 'block', 'ingest', 'read', 'live') }
+                if ($argumentPosition -eq 1) { @('recall', 'context', 'prompt', 'block', 'ingest', 'read', 'live', 'experience', 'blame', 'how', 'fix') }
                 elseif ($previous -eq '--seed') { @() }
                 elseif ($action -eq 'live') { @('--delivery', '--json') }
                 else { @('--json', '--seed') }
@@ -962,7 +973,7 @@ Register-ArgumentCompleter -Native -CommandName deja -ScriptBlock {
                 else { @('--host', '--op') }
             }
             'hook-session-end' { @('--json') }
-            'index' { @('--rebuild', '-rebuild', '--quiet', '-quiet') }
+            'index' { @('--rebuild', '-rebuild', '--quiet', '-quiet', '--allow-partial', '-allow-partial') }
             'install' { $installTargets + @('--no-guidance', '--no-index', '--no-mcp', '--force') }
             'uninstall' { $installTargets + @('--no-guidance') }
             'last' {
@@ -1010,8 +1021,8 @@ Register-ArgumentCompleter -Native -CommandName deja -ScriptBlock {
                 else { @('--json', '--impact', '--year', '--html', '--redaction', '--card', '--no-index', '--harness', '--project', '--since', '--role') }
             }
             'sync' {
-                if ($argumentPosition -eq 1) { @('export', 'import', 'ssh', 'forget', '--full') }
-                elseif ($action -eq 'export' -and $previous -ne '--peer') { @('--full', '--include-imported', '--peer') }
+                if ($argumentPosition -eq 1) { @('export', 'ack', 'import', 'ssh', 'forget', '--full') }
+                elseif ($action -eq 'export' -and $previous -ne '--peer') { @('--full', '--include-imported', '--peer', '--defer-watermark') }
                 elseif ($action -eq 'ssh') { @('--pull', '--full', '--both') }
                 else { @() }
             }
@@ -1020,7 +1031,7 @@ Register-ArgumentCompleter -Native -CommandName deja -ScriptBlock {
                 elseif ($previous -in @('--offset', '--limit')) { @() }
                 else { @('--json', '--harness', '--offset', '--limit') }
             }
-            'update' { @('--force') }
+            'update' { @('--force', '--refresh-plugins') }
             'wip' { @('--json') }
             'log' { @('--last', '--json', '--jsonl') }
             'view' {
@@ -1064,7 +1075,7 @@ Register-ArgumentCompleter -Native -CommandName deja -ScriptBlock {
                 if ($previous -eq '--http' -or $previous -eq '--unix-socket') { @() }
                 else { @('--context-search', '--http', '--unix-socket') }
             }
-            'help' { $commands }
+            'help' { $commands + @('--all') }
             { $_ -in @('aider', 'brief', 'check', 'ctx', 'embed', 'goose', 'hook-antigravity', 'hook-codewhale', 'hook-embed', 'hook-goose', 'hook-goose-prompt', 'hook-mcp-call', 'hook-plan', 'hook-precompact', 'hook-refresh', 'hook-stop', 'reasonix-ext', 'share', 'sources', 'statusline', 'version', 'warmup', 'warmup-status') } { @() }
             default { if ($previous -eq '--harness') { $harnesses } elseif ($previous -eq '--role') { $roles } elseif ($previous -eq '--sort') { @('relevance', 'date') } elseif ($previous -in @('--project', '--since', '--session', '--limit')) { @() } else { $defaultOptions } }
         }

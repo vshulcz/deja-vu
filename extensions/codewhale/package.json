@@ -1,6 +1,6 @@
 {
   "name": "@vshulcz/codewhale-deja",
-  "version": "0.24.2",
+  "version": "0.25.4",
   "private": true,
   "type": "module",
   "scripts": {

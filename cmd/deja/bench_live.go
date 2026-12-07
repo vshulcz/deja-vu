@@ -152,6 +152,10 @@ func runBenchLive(args []string) error {
 	return nil
 }
 
+// benchLiveFlags is what parseBenchLiveArgs accepts, for the unknown-flag
+// refusal's near-miss suggestions.
+var benchLiveFlags = []string{"--delivery", "--json"}
+
 // parseBenchLiveArgs reads flags for deja bench live.
 func parseBenchLiveArgs(args []string) (liveBenchOptions, error) {
 	var opts liveBenchOptions
@@ -162,6 +166,9 @@ func parseBenchLiveArgs(args []string) (liveBenchOptions, error) {
 		case "--delivery":
 			opts.delivery = true
 		default:
+			if strings.HasPrefix(arg, "-") {
+				return liveBenchOptions{}, unknownFlag("bench live", arg, benchLiveFlags)
+			}
 			return liveBenchOptions{}, errors.New("bench: usage: bench live [--delivery] [--json]")
 		}
 	}

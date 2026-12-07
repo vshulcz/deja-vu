@@ -56,7 +56,10 @@ location. The directory contains:
 - `manifest.gob` and `sessions.gob`, with source file state, session metadata,
   redaction counts by rule, sync watermarks, imported-record deduplication keys,
   the few files each session touched most, and hashes — not text — of the
-  questions it asked.
+  questions it asked;
+- `experience.gob`, caching redacted abandoned-approach and domain-concept
+  summaries by project; sessions matching `policy.json` `ignore` or store
+  exclusions are skipped before mining so their text is never written there.
 
 When text or a command is removed from a transcript, the next `deja index` pass removes it across all index structures:
 

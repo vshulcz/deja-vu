@@ -520,6 +520,104 @@ func TestBlameOverMCPIsRecorded(t *testing.T) {
 	}
 }
 
+func TestBlameOverMCPScopesToCurrentProjectByDefault(t *testing.T) {
+	tmp := hermeticEnv(t)
+	root := filepath.Join(tmp, "claude")
+	t.Setenv("DEJA_CLAUDE_ROOT", root)
+
+	repoA := filepath.Join(tmp, "work", "alpha")
+	repoB := filepath.Join(tmp, "work", "beta")
+	repoC := filepath.Join(tmp, "work", "gamma")
+	for _, d := range []string{repoA, repoB, repoC} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(d, "README.md"), []byte("# "+filepath.Base(d)+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	at := time.Now().Add(-time.Hour).UTC().Format(time.RFC3339)
+	writeSession := func(id, cwd, note string) {
+		readme := filepath.Join(cwd, "README.md")
+		userRec, err := json.Marshal(map[string]any{
+			"type":      "user",
+			"sessionId": id,
+			"timestamp": at,
+			"cwd":       cwd,
+			"message":   map[string]any{"role": "user", "content": note},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		editRec, err := json.Marshal(map[string]any{
+			"type":      "assistant",
+			"sessionId": id,
+			"timestamp": at,
+			"cwd":       cwd,
+			"message": map[string]any{
+				"role": "assistant",
+				"content": []map[string]any{{
+					"type":  "tool_use",
+					"name":  "Edit",
+					"input": map[string]any{"file_path": readme, "old_string": "# old", "new_string": "# new"},
+				}},
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeClaudeFixture(t, filepath.Join(root, "-work-"+filepath.Base(cwd), id+".jsonl"), id, []string{
+			string(userRec),
+			string(editRec),
+		})
+	}
+	writeSession("sA", repoA, "updated README.md for alpha release")
+	writeSession("sB", repoB, "updated README.md for beta release")
+
+	dir := index.DefaultDir()
+	if err := index.Ensure(dir, "", true, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Chdir(repoA)
+	out, err := callMCPTool(dir, "deja", json.RawMessage(`{"mode":"blame","q":"README.md"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "sA") || strings.Contains(out, "sB") {
+		t.Fatalf("default MCP blame in repoA leaked cross-project hit:\n%s", out)
+	}
+	if !strings.Contains(out, "other project") {
+		t.Fatalf("default MCP blame in repoA missing other-project note:\n%s", out)
+	}
+
+	outAll, err := callMCPTool(dir, "deja", json.RawMessage(`{"mode":"blame","q":"README.md","all":true}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(outAll, "sA") || !strings.Contains(outAll, "sB") {
+		t.Fatalf("MCP blame with all=true missing hits:\n%s", outAll)
+	}
+
+	outBeta, err := callMCPTool(dir, "deja", json.RawMessage(`{"mode":"blame","q":"README.md","project":"beta"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(outBeta, "sB") || strings.Contains(outBeta, "sA") {
+		t.Fatalf("MCP blame with project=beta got wrong hits:\n%s", outBeta)
+	}
+
+	t.Chdir(repoC)
+	outGamma, err := callMCPTool(dir, "deja", json.RawMessage(`{"mode":"blame","q":"README.md"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if (!strings.Contains(outGamma, "sA") && !strings.Contains(outGamma, "sB")) || !strings.Contains(outGamma, "from other projects") {
+		t.Fatalf("MCP blame fallback in repoC missing hits or from-other-projects note:\n%s", outGamma)
+	}
+}
+
 // seedBlameIndex builds a store whose sessions name a file in their speech,
 // which is what blame matches on.
 func seedBlameIndex(t *testing.T) string {
@@ -2962,7 +3060,7 @@ args = ["mcp"]
 
 func TestDoctorDejaKeyProbesCountEntries(t *testing.T) {
 	dir := t.TempDir()
-	jsonProbe := doctorJSONDejaKeys("mcpServers")
+	jsonProbe := doctorJSONDejaKeys()
 
 	jsonTwo := filepath.Join(dir, "two.json")
 	if err := os.WriteFile(jsonTwo, []byte(`{

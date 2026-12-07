@@ -1,6 +1,8 @@
 # deja-vu for CodeWhale
 
-[English](../README.md) | [简体中文](zh.md) | [繁體中文](zh-TW.md) | [日本語](ja.md) | 한국어 | [Español](es.md) | [Português](pt.md) | [Français](fr.md) | [Deutsch](de.md) | [Русский](ru.md) | [Türkçe](tr.md) | [हिन्दी](hi.md)
+<!-- ext-lang-switcher:start -->
+[English](../README.md) | [简体中文](zh.md) | [日本語](ja.md) | 한국어 | [Русский](ru.md)
+<!-- ext-lang-switcher:end -->
 
 CodeWhale용 Claude 호환 플러그인 번들입니다. 53개 AI 코딩 도구의 로컬 세션을 대상으로 `deja` MCP 서버(`recall`, `fix`, `blame`, `how`, `orient`, `context`, `remember`, `handoff`), `deja-history` 스킬, `/deja` 슬래시 명령을 제공합니다.
 
@@ -40,3 +42,5 @@ git을 통해 `.deja/memory.jsonl`에 검증된 프로젝트 결정 사항과 �
 ## 라이선스
 
 [MIT](../LICENSE)
+
+<!-- source-sha256: b6304da11e466ca9 -->

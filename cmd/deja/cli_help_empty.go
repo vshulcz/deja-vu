@@ -159,7 +159,7 @@ var flagsOfOtherCommands = buildFlagsOfOtherCommands()
 // them. A list that drifts from its parser costs a wrong suggestion, not a
 // wrong refusal, and unknown_flag_lists_test.go holds them together.
 var (
-	indexFlags  = []string{"--rebuild", "--quiet"}
+	indexFlags  = []string{"--rebuild", "--quiet", "--allow-partial"}
 	showFlags   = []string{"--json", "--harness", "--offset", "--limit"}
 	forgetFlags = []string{
 		"--list", "--dry-run", "--all-matches", "--defer-rebuild", "--json",
@@ -294,6 +294,10 @@ func wrapTargets(names []string, indent string, width int) string {
 }
 
 func printUsage() {
+	fmt.Print(wrapUsage(compactUsageText(), printableWidth(os.Stdout)))
+}
+
+func printFullUsage() {
 	fmt.Print(wrapUsage(usageText(), printableWidth(os.Stdout)))
 }
 

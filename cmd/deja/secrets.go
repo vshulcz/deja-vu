@@ -48,6 +48,8 @@ type secretsJSON struct {
 
 const secretsJSONKind = "deja.secrets"
 
+var secretsFlags = []string{"--limit", "--json", "--scrub", "--dry-run"}
+
 func runSecrets(dir string, args []string, stdout io.Writer) error {
 	asJSON := false
 	scrub, dryRun := false, false
@@ -72,7 +74,10 @@ func runSecrets(dir string, args []string, stdout io.Writer) error {
 			}
 			limit = n
 		default:
-			return fmt.Errorf("secrets: unknown flag %q — it takes --limit n, --json, --scrub and --dry-run", args[i])
+			if strings.HasPrefix(args[i], "-") {
+				return unknownFlag("secrets", args[i], secretsFlags)
+			}
+			return fmt.Errorf("secrets: unexpected argument %q", args[i])
 		}
 	}
 	if scrub {

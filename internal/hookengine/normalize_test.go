@@ -334,10 +334,10 @@ func TestHelpersProjectPathMapStringAndToolPredicates(t *testing.T) {
 		t.Fatalf("StripReadPathSelectors empty = %q", got)
 	}
 
-	if !IsDejaMCPToolCall("mcp__deja__recall") || IsDejaMCPToolCall("mcp_fs_read") {
+	if !IsDejaMCPToolCall("mcp__deja__recall") || !IsDejaMCPToolCall("mcp__plugin-deja_deja__deja") || !IsDejaMCPToolCall("mcp__plugin_deja-vu_deja__deja") || IsDejaMCPToolCall("mcp_fs_read") || IsDejaMCPToolCall("mcp__plugin-other_fs__read") {
 		t.Fatalf("IsDejaMCPToolCall mismatch")
 	}
-	if !IsExternalMCPCommandTool("mcp_fs_cmd") || IsExternalMCPCommandTool("mcp__deja__cmd") || IsExternalMCPCommandTool("Bash") {
+	if !IsExternalMCPCommandTool("mcp_fs_cmd") || IsExternalMCPCommandTool("mcp__deja__cmd") || IsExternalMCPCommandTool("mcp__plugin-deja_deja__cmd") || IsExternalMCPCommandTool("Bash") {
 		t.Fatalf("IsExternalMCPCommandTool mismatch")
 	}
 	if !IsExternalMCPEditTool("mcp_fs_edit") || IsExternalMCPEditTool("mcp_fs_read") {
@@ -420,5 +420,14 @@ func TestExternalMCPAndProjectPathAndToolInputCWD(t *testing.T) {
 	evNested, ok := NormalizeToolEvent([]byte(`{"tool_name":"mcp_runner_run","cwd":` + `"` + filepath.ToSlash(plainDir) + `"` + `,"toolArgs":{"command":"go test ./...","working_directory":` + `"` + filepath.ToSlash(repoDir) + `"` + `}}`))
 	if !ok || filepath.ToSlash(evNested.CWD) != filepath.ToSlash(repoDir) {
 		t.Fatalf("NormalizeToolEvent toolArgs.working_directory ok=%v cwd=%q, want %q", ok, evNested.CWD, repoDir)
+	}
+
+	webEv, ok := NormalizeToolEvent([]byte(`{"tool_name":"WebSearch","tool_input":{"query":"bullmq backoff"}}`))
+	if !ok || webEv.ToolInput.Query != "bullmq backoff" || !IsWebLookupTool(webEv.ToolName) {
+		t.Fatalf("WebSearch normalize = (%+v, ok=%v)", webEv.ToolInput, ok)
+	}
+	fetchEv, ok := NormalizeToolEvent([]byte(`{"tool_name":"mcp__web__fetch","toolArgs":{"uri":"https://example.org/docs/pg-boss","q":"pg-boss"}}`))
+	if !ok || fetchEv.ToolInput.URL != "https://example.org/docs/pg-boss" || fetchEv.ToolInput.Query != "pg-boss" || !IsWebLookupTool(fetchEv.ToolName) {
+		t.Fatalf("WebFetch nested normalize = (%+v, ok=%v)", fetchEv.ToolInput, ok)
 	}
 }

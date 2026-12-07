@@ -20,11 +20,14 @@ if (installerOwns("mcp")) {
   process.exit(0)
 }
 
+const installHint =
+  process.platform === "win32"
+    ? "winget install vshulcz.deja-vu (or: scoop install deja-vu)"
+    : "curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh | sh"
 const child = spawn(resolveDeja(), ["mcp"], { windowsHide: true, stdio: "inherit" })
 child.on("error", (err) => {
   process.stderr.write(
-    `deja could not start: ${err.message}. Install it with: ` +
-      "curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh | sh\n",
+    `deja could not start: ${err.message}. Install it with: ${installHint}\n`,
   )
   process.exit(1)
 })

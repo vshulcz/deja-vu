@@ -818,8 +818,16 @@ func recallPage(dir, q string, budget, offset, limit, total, demoted int, about 
 	if !nothing {
 		decorateRecallHits(dir, hits)
 	} else if len(hits) > 0 {
-		// The first lead keeps one excerpt, in its author's words.
-		markRecallHits(dir, hits[:1])
+		// The first lead keeps one excerpt, in its author's words. Scan
+		// forward only if the top hit carries no non-rule excerpt, then drop
+		// snippetless filler rows while preserving any cross-project rescue hit.
+		for i := range hits {
+			markRecallHits(dir, hits[i:i+1])
+			if hitHasLeadExcerpt(hits[i]) {
+				break
+			}
+		}
+		hits = filterNothingLeads(hits, cover.terms, added)
 	}
 	if note := demotedNote(hits, demoted); note != "" {
 		fmt.Fprintln(&b, note+" — read the order as the user's judgement, not as recency.")
@@ -869,4 +877,44 @@ func recallPage(dir, q string, budget, offset, limit, total, demoted int, about 
 	out := recallPageFooter(&b, hits, result, offset, served, total, budget, pageFull, about, nothing)
 	raw, ids, projects := recallServedFacts(hits, served)
 	return out, served, raw, ids, projects
+}
+
+func hitHasLeadExcerpt(h search.Hit) bool {
+	for _, sn := range h.Snippets {
+		if !strings.HasPrefix(sn, search.UserRuleLabel) && strings.TrimSpace(sn) != "" {
+			return true
+		}
+	}
+	return false
+}
+
+func filterNothingLeads(hits []search.Hit, terms []string, added string) []search.Hit {
+	if len(hits) == 0 {
+		return nil
+	}
+	leadIdx := 0
+	for i, h := range hits {
+		if hitHasLeadExcerpt(h) {
+			leadIdx = i
+			break
+		}
+	}
+	out := make([]search.Hit, 0, len(hits))
+	out = append(out, hits[leadIdx])
+	for i, h := range hits {
+		if i == leadIdx {
+			continue
+		}
+		if added != "" && hitKey(h) == added {
+			out = append(out, h)
+			continue
+		}
+		if len(terms) > 0 {
+			held := sessionHolds(h.Session, terms)
+			if len(held) >= 2 && 2*len(held) >= len(terms) {
+				out = append(out, h)
+			}
+		}
+	}
+	return out
 }

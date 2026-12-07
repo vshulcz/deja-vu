@@ -645,3 +645,64 @@ func TestCompactionRegistryHelpersAndBoundedProbes(t *testing.T) {
 		}
 	}
 }
+
+func TestReadCompactionTranscriptSetsSkipHeadMessages(t *testing.T) {
+	dir := t.TempDir()
+
+	smallPath := filepath.Join(dir, "small.jsonl")
+	smallBody := strings.Join([]string{
+		`{"type":"user","sessionId":"claude-small","timestamp":"2026-10-01T10:00:00Z","message":{"role":"user","content":"small goal"}}`,
+		`{"type":"assistant","sessionId":"claude-small","timestamp":"2026-10-01T10:00:01Z","message":{"role":"assistant","content":[{"type":"text","text":"small reply"}]}}`,
+	}, "\n") + "\n"
+	if err := os.WriteFile(smallPath, []byte(smallBody), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	trSmall, err := ReadCompactionTranscript(smallPath, "claude-small")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if trSmall.Truncated || trSmall.SkipHeadMessages != 0 {
+		t.Fatalf("small transcript Truncated=%v SkipHeadMessages=%d, want false / 0", trSmall.Truncated, trSmall.SkipHeadMessages)
+	}
+
+	largePath := filepath.Join(dir, "large.jsonl")
+	var b strings.Builder
+	b.WriteString(`{"type":"user","sessionId":"claude-big","timestamp":"2026-10-01T10:00:00Z","message":{"role":"user","content":"Ancient goal at byte 0"}}` + "\n")
+	b.WriteString(`{"type":"assistant","sessionId":"claude-big","timestamp":"2026-10-01T10:00:01Z","message":{"role":"assistant","content":[{"type":"text","text":"Ancient reply at byte 0"}]}}` + "\n")
+	pad := strings.Repeat("x", 4096)
+	for int64(b.Len()) <= CompactionTailBytes+128*1024 {
+		fmt.Fprintf(&b, `{"type":"assistant","sessionId":"claude-big","timestamp":"2026-10-01T10:01:00Z","message":{"role":"assistant","content":[{"type":"text","text":%q}]}}`+"\n", pad)
+	}
+	b.WriteString(`{"type":"user","sessionId":"claude-big","timestamp":"2026-10-01T12:00:00Z","message":{"role":"user","content":"Current tail objective"}}` + "\n")
+	b.WriteString(`{"type":"assistant","sessionId":"claude-big","timestamp":"2026-10-01T12:00:01Z","message":{"role":"assistant","content":[{"type":"text","text":"Working on tail objective"}]}}` + "\n")
+	if werr := os.WriteFile(largePath, []byte(b.String()), 0o600); werr != nil {
+		t.Fatal(werr)
+	}
+
+	trLarge, err := ReadCompactionTranscript(largePath, "claude-big")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !trLarge.Truncated {
+		t.Fatalf("expected Truncated=true on >4MiB transcript")
+	}
+	if trLarge.SkipHeadMessages < 2 || trLarge.SkipHeadMessages >= len(trLarge.Session.Messages) {
+		t.Fatalf("SkipHeadMessages = %d (total=%d), want in [2, total)", trLarge.SkipHeadMessages, len(trLarge.Session.Messages))
+	}
+	if !strings.Contains(trLarge.Session.Messages[0].Text, "Ancient goal at byte 0") {
+		t.Fatalf("expected byte-0 header message at index 0, got %#v", trLarge.Session.Messages[0])
+	}
+	tailMsgs := trLarge.Session.Messages[trLarge.SkipHeadMessages:]
+	var sawCurrent bool
+	for _, m := range tailMsgs {
+		if strings.Contains(m.Text, "Ancient goal at byte 0") || strings.Contains(m.Text, "Ancient reply at byte 0") {
+			t.Fatalf("tail messages after SkipHeadMessages still contain byte-0 head message: %#v", m)
+		}
+		if strings.Contains(m.Text, "Current tail objective") {
+			sawCurrent = true
+		}
+	}
+	if !sawCurrent {
+		t.Fatalf("tail messages missing Current tail objective")
+	}
+}

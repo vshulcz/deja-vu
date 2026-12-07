@@ -28,7 +28,7 @@ concurrency:
   # event action instead made the workflow fail to start at all, with no job and
   # no log (run 34748731350).
   group: ci-${{ github.ref }}
-  cancel-in-progress: ${{ github.event.action == 'synchronize' }}
+  cancel-in-progress: ${{ github.event_name == 'push' || github.event.action == 'synchronize' }}
 
 jobs:
   # Whether the windows leg runs the suite, decided here rather than from the
@@ -95,8 +95,9 @@ jobs:
             -e '^internal/sources/' \
             -e '^internal/index/' \
             -e '^docs/registry/' \
+            -e '^scripts/' \
             -e '^\.github/workflows/ci\.yml$' \
-            -e '^cmd/deja/(doctor|install|sources|files|restore)' \
+            -e '^cmd/deja/(doctor|install|sources|files|restore|hook)' \
             || true)
           if [ -n "$want" ]; then
             printf '%s\n' "$want" | while IFS= read -r f; do echo "  $f"; done
@@ -545,7 +546,7 @@ jobs:
             [internal/evidence]=85 [internal/gitread]=100 [internal/harness]=90
             [internal/harnesscolor]=100 [internal/hideconsole]=100 [internal/hookengine]=90 [internal/index]=90 [internal/mark]=98 [internal/model]=100
             [internal/nfcfold]=100 [internal/peers]=80 [internal/policy]=100
-            [internal/proc]=90 [internal/prompt]=95 [internal/query]=100 [internal/redact]=98
+            [internal/proc]=97 [internal/prompt]=95 [internal/query]=100 [internal/redact]=98
             [internal/search]=93 [internal/sources]=87 [internal/stats]=94
             [internal/termwidth]=100 [internal/testenv]=88 [internal/tui]=90 [internal/usage]=95
             [internal/userconfig]=90 [internal/vault]=85
@@ -751,6 +752,7 @@ jobs:
         run: |
           go run ./scripts/gennav
           go run ./scripts/genmatrix
+          go run ./scripts/gendocs
           go run ./scripts/genregistry
           go run ./scripts/genfeed
           # --porcelain rather than `git diff`, because a generator that adds a
@@ -781,11 +783,13 @@ jobs:
             git --no-pager diff --stat
           elif [ -n "$stale" ]; then
             echo "::error::A generated file is not what its generator writes. Run:"
-            echo "::error::  go run ./scripts/gennav && go run ./scripts/genmatrix && go run ./scripts/genregistry && go run ./scripts/genfeed"
+            echo "::error::  go run ./scripts/gennav && go run ./scripts/genmatrix && go run ./scripts/gendocs && go run ./scripts/genregistry && go run ./scripts/genfeed"
             git --no-pager status --short
             git --no-pager diff --stat
             exit 1
           fi
+      - name: Multilingual docs are in sync
+        run: go run ./scripts/gendocs -check
 
   vuln:
     name: govulncheck

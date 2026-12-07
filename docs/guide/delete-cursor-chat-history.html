@@ -4,16 +4,16 @@
 <script>document.documentElement.className=document.documentElement.className.replace("no-js","js")</script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Delete Cursor Chat History and Archived Chats — deja-vu</title>
-<meta name="description" content="Permanently delete Cursor archived chats and chat history: Archive vs Delete in the UI, Developer: Delete Old Chats, state.vscdb rows, and CLI transcripts.">
+<title>Delete Cursor Archived Chats &amp; Chat History — deja-vu</title>
+<meta name="description" content="Step-by-step: permanently delete Cursor chat history and archived chats in the UI, via Developer: Delete Old Chats, state.vscdb SQLite, or CLI files.">
 <link rel="canonical" href="https://vshulcz.github.io/deja-vu/guide/delete-cursor-chat-history.html">
 <link rel="alternate" hreflang="en" href="https://vshulcz.github.io/deja-vu/guide/delete-cursor-chat-history.html">
 <link rel="alternate" hreflang="zh-Hans" href="https://vshulcz.github.io/deja-vu/zh/guide/delete-cursor-chat-history.html">
 <link rel="alternate" hreflang="ru" href="https://vshulcz.github.io/deja-vu/ru/guide/delete-cursor-chat-history.html">
 <link rel="alternate" hreflang="x-default" href="https://vshulcz.github.io/deja-vu/guide/delete-cursor-chat-history.html">
 <meta property="og:type" content="article">
-<meta property="og:title" content="Delete Cursor Chat History and Archived Chats">
-<meta property="og:description" content="Permanently delete Cursor archived chats and chat history: Archive vs Delete in the UI, Developer: Delete Old Chats, state.vscdb rows, and CLI transcripts.">
+<meta property="og:title" content="Delete Cursor Archived Chats &amp; Chat History">
+<meta property="og:description" content="Step-by-step: permanently delete Cursor chat history and archived chats in the UI, via Developer: Delete Old Chats, state.vscdb SQLite, or CLI files.">
 <meta property="og:url" content="https://vshulcz.github.io/deja-vu/guide/delete-cursor-chat-history.html">
 <meta property="og:image" content="https://vshulcz.github.io/deja-vu/assets/og.png">
 <meta name="twitter:card" content="summary_large_image">
@@ -21,21 +21,21 @@
 <link rel="icon" type="image/svg+xml" sizes="any" href="../assets/icon.svg">
 <link rel="stylesheet" href="../assets/site.css">
 <meta name="author" content="vshulcz">
-<meta name="robots" content="index,follow,max-image-preview:large,max-snippet:160">
+<meta name="robots" content="index,follow,max-image-preview:large,max-snippet:-1">
 <meta name="theme-color" content="#0d0b16">
 <meta name="color-scheme" content="dark light">
 <meta property="og:site_name" content="deja-vu">
 <meta property="og:image:width" content="1280">
 <meta property="og:image:height" content="640">
 <meta property="og:image:alt" content="deja-vu — searchable local memory for coding agents">
-<meta name="twitter:title" content="Delete Cursor Chat History and Archived Chats">
-<meta name="twitter:description" content="Permanently delete Cursor archived chats and chat history: Archive vs Delete in the UI, Developer: Delete Old Chats, state.vscdb rows, and CLI transcripts.">
+<meta name="twitter:title" content="Delete Cursor Archived Chats &amp; Chat History">
+<meta name="twitter:description" content="Step-by-step: permanently delete Cursor chat history and archived chats in the UI, via Developer: Delete Old Chats, state.vscdb SQLite, or CLI files.">
 <meta name="twitter:image" content="https://vshulcz.github.io/deja-vu/assets/og.png">
 <meta name="twitter:image:alt" content="deja-vu — searchable local memory for coding agents">
 <link rel="apple-touch-icon" href="../assets/icon.svg">
 <link rel="sitemap" type="application/xml" href="https://vshulcz.github.io/deja-vu/sitemap.xml">
 <link rel="describedby" type="text/markdown" href="https://vshulcz.github.io/deja-vu/llms.txt">
-<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "How to delete Cursor chat history, and what you lose", "description": "Permanently delete Cursor archived chats and chat history: Archive vs Delete in the UI, Developer: Delete Old Chats, state.vscdb rows, and CLI transcripts.", "url": "https://vshulcz.github.io/deja-vu/guide/delete-cursor-chat-history.html", "inLanguage": "en", "author": {"@type": "Person", "name": "vshulcz"}, "publisher": {"@type": "Person", "name": "vshulcz"}, "mainEntityOfPage": {"@type": "WebPage", "@id": "https://vshulcz.github.io/deja-vu/guide/delete-cursor-chat-history.html"}, "isPartOf": {"@type": "WebSite", "name": "deja-vu", "url": "https://vshulcz.github.io/deja-vu/"}, "datePublished": "2026-09-15", "dateModified": "2026-11-23"}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Delete Cursor Archived Chats & Chat History", "description": "Step-by-step: permanently delete Cursor chat history and archived chats in the UI, via Developer: Delete Old Chats, state.vscdb SQLite, or CLI files.", "url": "https://vshulcz.github.io/deja-vu/guide/delete-cursor-chat-history.html", "inLanguage": "en", "author": {"@type": "Person", "name": "vshulcz"}, "publisher": {"@type": "Person", "name": "vshulcz"}, "mainEntityOfPage": {"@type": "WebPage", "@id": "https://vshulcz.github.io/deja-vu/guide/delete-cursor-chat-history.html"}, "isPartOf": {"@type": "WebSite", "name": "deja-vu", "url": "https://vshulcz.github.io/deja-vu/"}, "datePublished": "2026-09-15", "dateModified": "2026-12-03"}</script>
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "deja-vu", "item": "https://vshulcz.github.io/deja-vu/"}, {"@type": "ListItem", "position": 2, "name": "Delete Cursor chat history", "item": "https://vshulcz.github.io/deja-vu/guide/delete-cursor-chat-history.html"}]}</script>
 </head>
 <body>
@@ -248,7 +248,7 @@ deja delete &lt;id&gt;</pre>
 <p>deja reads both stores — the IDE database through <code>sqlite3</code> and the CLI transcripts directly — along with every other agent's history on the machine, so what you settled in Cursor comes back in Claude Code or Codex. Sessions already in its index stay searchable after you delete the originals through Cursor or by hand, and in the screen bare <code>deja</code> opens, <code>o</code> carries one into another agent. A CLI transcript removed by hand is listed under the screen's Deleted tab; deja does not write a chat back into either Cursor store.</p>
 
 <p><a href="where-sessions-are-stored.html">Where every agent stores history</a> · <a href="session-files-on-disk.html">The same question for Claude Code</a> · <a href="memory-for-cursor.html">Giving Cursor recall over the rest</a></p>
-<nav class="related-guides" aria-label="Related guides"><p><b>Related guides:</b> <a href="memory-for-cursor.html">Memory for Cursor</a> · <a href="../registry/cursor.html">Cursor format</a> · <a href="getting-started.html">Getting started</a> · <a href="day-zero.html">Day zero</a> · <a href="switching-agents.html">Switching agents</a> · <a href="sync-across-machines.html">Sync across machines</a> · <a href="compare.html">Compare memory tools</a> · <a href="claude-mem-alternative.html">claude-mem alternative</a> · <a href="memory-for-claude-code.html">Claude Code</a> · <a href="memory-for-codex.html">Codex</a> · <a href="memory-for-cursor.html">Cursor</a> · <a href="memory-for-opencode.html">opencode</a> · <a href="memory-for-gemini.html">Gemini CLI</a> · <a href="agents.html">Agents &amp; MCP</a></p></nav>
+<nav class="related-guides" aria-label="Related guides"><p><b>Related guides:</b> <a href="memory-for-cursor.html">Memory for Cursor</a> · <a href="cursor-mcp-memory.html">Cursor MCP memory</a> · <a href="../registry/cursor.html">Cursor format</a> · <a href="getting-started.html">Getting started</a> · <a href="after-compaction.html">After compaction</a> · <a href="credentials-in-transcripts.html">Credentials in transcripts</a> · <a href="export-conversations.html">Exporting sessions</a> · <a href="harnesses.html">Harnesses</a> · <a href="day-zero.html">Day zero</a> · <a href="switching-agents.html">Switching agents</a> · <a href="sync-across-machines.html">Sync across machines</a> · <a href="compare.html">Compare memory tools</a> · <a href="mem0-alternative.html">Mem0 alternative</a> · <a href="claude-mem-alternative.html">claude-mem alternative</a> · <a href="memory-for-claude-code.html">Claude Code</a> · <a href="memory-for-codex.html">Codex</a> · <a href="memory-for-opencode.html">opencode</a> · <a href="memory-for-gemini.html">Gemini CLI</a> · <a href="agents.html">Agents &amp; MCP</a></p></nav>
 <p class="star-cta">Found this useful? <a href="https://github.com/vshulcz/deja-vu">Star deja-vu on GitHub</a>.</p>
 </article>
 </div>

@@ -19,7 +19,26 @@ type Descriptor struct {
 	HasAutoAlias bool
 	AppSentinels func() []string
 	MCPSpec      func(exe string) Spec
+	MCPSpecs     func(exe string) []Spec
 	Specs        func() []Spec
+}
+
+// AllMCPSpecs returns all non-nil MCP specs declared by MCPSpec and MCPSpecs.
+func (d Descriptor) AllMCPSpecs(exe string) []Spec {
+	var out []Spec
+	if d.MCPSpec != nil {
+		if spec := d.MCPSpec(exe); spec != nil {
+			out = append(out, spec)
+		}
+	}
+	if d.MCPSpecs != nil {
+		for _, spec := range d.MCPSpecs(exe) {
+			if spec != nil {
+				out = append(out, spec)
+			}
+		}
+	}
+	return out
 }
 
 // AppInstalled reports whether any application sentinel path returned by

@@ -1444,3 +1444,72 @@ func TestEverySurfaceSaysWhenTheIndexIsBeingRebuilt(t *testing.T) {
 		t.Errorf("a machine with no index was told about a rebuild: %q", got)
 	}
 }
+
+func TestWarmupCompletedCooldownSuppressesImmediateRespawn(t *testing.T) {
+	tmp := hermeticEnv(t)
+	claudeStore := filepath.Join(os.Getenv("DEJA_CLAUDE_ROOT"), "-tmp-warmcool")
+	if err := os.MkdirAll(claudeStore, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	lines := strings.Join([]string{
+		`{"type":"user","sessionId":"warm-cool-1","cwd":"/tmp/warmcool","timestamp":"` + now.Add(-2*time.Minute).Format(time.RFC3339) + `","message":{"role":"user","content":"check tests"}}`,
+		`{"type":"assistant","sessionId":"warm-cool-1","cwd":"/tmp/warmcool","timestamp":"` + now.Add(-time.Minute).Format(time.RFC3339) + `","message":{"role":"assistant","content":"Ran go test ./..."}}`,
+	}, "\n") + "\n"
+	if err := os.WriteFile(filepath.Join(claudeStore, "warm-cool-1.jsonl"), []byte(lines), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	dir := os.Getenv("DEJA_INDEX_DIR")
+	t.Setenv("DEJA_WARMUP_SENTINEL", "")
+
+	var spawned int
+	saved := spawnWarmup
+	spawnWarmup = func(string, string) error {
+		spawned++
+		return nil
+	}
+	t.Cleanup(func() {
+		spawnWarmup = saved
+		clearWarmupSentinel()
+	})
+
+	if err := cmdIndex(dir, []string{"--quiet"}); err != nil {
+		t.Fatalf("cmdIndex: %v", err)
+	}
+	if !planIndexReady(dir) {
+		t.Fatal("expected ready index after cmdIndex")
+	}
+
+	// A completed build starts a short cooldown so an immediate stale/race hook
+	// does not respawn another detached warmup right away.
+	requestWarmup(dir)
+	if spawned != 0 {
+		t.Fatalf("requestWarmup immediately after completed cmdIndex spawned=%d, want 0", spawned)
+	}
+
+	// Once warmup.done expires past the 90s cooldown, a warmup request respawns.
+	_ = os.Remove(filepath.Join(dir, "warmup.sentinel"))
+	expired := strconv.FormatInt(time.Now().Add(-120*time.Second).UnixNano(), 10) + "\n"
+	if err := os.WriteFile(filepath.Join(dir, "warmup.done"), []byte(expired), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	requestWarmup(dir)
+	if spawned != 1 {
+		t.Fatalf("requestWarmup after expired warmup.done spawned=%d, want 1", spawned)
+	}
+
+	// Unready/unbuilt index stores bypass cooldown even if warmup.done exists.
+	unreadyDir := filepath.Join(tmp, "unready-index")
+	if err := os.MkdirAll(unreadyDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	fresh := strconv.FormatInt(time.Now().UnixNano(), 10) + "\n"
+	if err := os.WriteFile(filepath.Join(unreadyDir, "warmup.done"), []byte(fresh), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	requestWarmup(unreadyDir)
+	if spawned != 2 {
+		t.Fatalf("requestWarmup on unready index spawned=%d, want 2", spawned)
+	}
+}

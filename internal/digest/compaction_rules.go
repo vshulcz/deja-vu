@@ -335,18 +335,14 @@ func turnPairRules(prevAssistant, userText string) []string {
 			continue
 		}
 		if m := standingNumRefusalRE.FindStringSubmatch(line); m != nil {
-			if utf8.RuneCountInString(line) < 12 {
+			if utf8.RuneCountInString(line) < 12 || !hasSubstantiveRefusalReason(m[3]) {
 				continue
 			}
 			itemNum := m[1]
 			proposed := assistantItems[itemNum]
 			target := ""
 			if proposed != "" {
-				if t := unambiguousProposalTarget(proposed, proposedEntities(proposed)); t != "" {
-					target = t
-				} else {
-					target = compactProposalSummary(proposed)
-				}
+				target = unambiguousProposalTarget(proposed, proposedEntities(proposed))
 			} else if len(assistantItems) == 0 {
 				target = unambiguousProposalTarget(prevAssistant, entities)
 			}
@@ -364,10 +360,12 @@ func turnPairRules(prevAssistant, userText string) []string {
 		// / "Нет, там локальная база"), where the user states a declarative reason
 		// without repeating the command or using an imperative verb.
 		if len(assistantItems) == 0 && len(standingLines(line)) == 0 {
-			if target := unambiguousProposalTarget(prevAssistant, entities); target != "" && standingDirectRefusalRE.MatchString(cjkfold.String(line)) {
-				rule := "Do not suggest " + target + ": " + line
-				if fitsStanding(rule) {
-					out = append(out, rule)
+			if target := unambiguousProposalTarget(prevAssistant, entities); target != "" {
+				if dm := standingDirectRefusalRE.FindStringSubmatch(cjkfold.String(line)); len(dm) > 1 && hasSubstantiveRefusalReason(dm[1]) {
+					rule := "Do not suggest " + target + ": " + line
+					if fitsStanding(rule) {
+						out = append(out, rule)
+					}
 				}
 			}
 		}
@@ -427,6 +425,155 @@ func proposedEntities(text string) []string {
 	return out
 }
 
+var (
+	standingDeferralFiller = map[string]bool{
+		"давай": true, "давайте": true, "пока": true, "сейчас": true, "может": true,
+		"ладно": true, "ок": true, "окей": true, "ok": true, "lets": true, "let's": true,
+		"just": true, "please": true, "maybe": true, "actually": true, "well": true,
+		"нет": true, "не": true, "надо": true, "нужно": true, "буду": true, "стоит": true,
+		"потом": true, "позже": true, "мимо": true, "отбой": true, "пропустим": true,
+		"пропусти": true, "сегодня": true, "раз": true, "другой": true, "этого": true,
+		"no": true, "nope": true, "nah": true, "not": true, "now": true, "yet": true,
+		"right": true, "later": true, "skip": true, "this": true, "that": true, "it": true,
+		"pass": true, "thanks": true, "thank": true, "you": true, "today": true,
+		"never": true, "mind": true, "nevermind": true,
+	}
+	standingBareDeferral = map[string]bool{
+		"нет": true, "не надо": true, "не нужно": true, "не буду": true, "не стоит": true,
+		"потом": true, "позже": true, "не сейчас": true, "пока нет": true, "пока не надо": true,
+		"пока не нужно": true, "пока не стоит": true, "давай потом": true, "давай позже": true,
+		"потом сделаем": true, "позже сделаем": true, "мимо": true, "отбой": true,
+		"пропустим": true, "пропусти": true, "не сегодня": true, "другой раз": true,
+		"в другой раз": true, "без этого": true,
+		"no": true, "nope": true, "nah": true, "later": true, "not now": true, "not yet": true,
+		"not right now": true, "skip": true, "skip it": true, "skip this": true, "skip that": true,
+		"pass": true, "no thanks": true, "maybe later": true, "do it later": true, "leave it": true,
+		"never mind": true, "nevermind": true, "not today": true,
+		"不用": true, "不要": true, "不需要": true, "不做": true, "算了": true, "跳过": true,
+		"以后再说": true, "之后再说": true, "回头再说": true, "先不用": true, "先不要": true, "暂不需要": true, "暂时不用": true,
+		"いいえ": true, "いや": true, "やらない": true, "しない": true, "スキップ": true,
+		"あとで": true, "後で": true, "今はいい": true, "今は不要": true, "また今度": true, "見送り": true,
+	}
+	standingLeadingFillers = map[string]bool{
+		"давай": true, "давайте": true, "пока": true, "сейчас": true, "может": true,
+		"ладно": true, "ок": true, "окей": true, "ok": true, "let's": true, "lets": true,
+		"just": true, "please": true, "maybe": true, "actually": true, "well": true,
+	}
+	proposalCLIBinaries = map[string]bool{
+		"docker": true, "git": true, "go": true, "kubectl": true, "helm": true,
+		"npm": true, "pnpm": true, "yarn": true, "bun": true, "cargo": true,
+		"python": true, "python3": true, "pytest": true, "pip": true, "uv": true,
+		"make": true, "deja": true, "gh": true, "brew": true, "terraform": true,
+		"systemctl": true, "psql": true, "redis-cli": true, "sqlite3": true,
+		"curl": true, "ssh": true, "rsync": true, "tar": true, "ffmpeg": true,
+		"rm": true, "mv": true, "cp": true, "chmod": true,
+	}
+	proposalPathRoots = map[string]bool{
+		"cmd": true, "internal": true, "pkg": true, "src": true, "lib": true,
+		"app": true, "apps": true, "api": true, "web": true, "docs": true,
+		"doc": true, "scripts": true, "script": true, "test": true, "tests": true,
+		"bin": true, "config": true, "configs": true, "deploy": true, "infra": true,
+		"tools": true, "tool": true, "examples": true, "testdata": true, "assets": true,
+		"ui": true, "server": true, "client": true, "core": true, "common": true,
+		"shared": true, "utils": true, "util": true, "models": true, "model": true,
+		"handlers": true, "services": true, "store": true, "stores": true,
+	}
+)
+
+func hasSubstantiveRefusalReason(tail string) bool {
+	cleaned := strings.Trim(strings.TrimSpace(tail), ",.:;!?-—–，。、：！\"'«»“”`()[]{}")
+	if cleaned == "" {
+		return false
+	}
+	low := strings.ToLower(cjkfold.String(cleaned))
+	fields := strings.Fields(low)
+	for len(fields) > 0 && standingLeadingFillers[strings.Trim(fields[0], ",.:;!?")] {
+		fields = fields[1:]
+	}
+	for len(fields) > 0 {
+		last := strings.Trim(fields[len(fields)-1], ",.:;!?")
+		if last == "please" || last == "thanks" || last == "пожалуйста" || last == "спасибо" {
+			fields = fields[:len(fields)-1]
+			continue
+		}
+		break
+	}
+	norm := strings.Join(fields, " ")
+	if norm == "" || standingBareDeferral[norm] || standingBareDeferral[strings.ReplaceAll(low, " ", "")] {
+		return false
+	}
+	cjkCount := 0
+	for _, r := range norm {
+		if unicode.In(r, unicode.Han, unicode.Hiragana, unicode.Katakana) {
+			cjkCount++
+		}
+	}
+	if cjkCount >= 6 {
+		return true
+	}
+	substantiveWords := 0
+	word := strings.Builder{}
+	flushWord := func() {
+		if word.Len() == 0 {
+			return
+		}
+		w := word.String()
+		word.Reset()
+		if utf8.RuneCountInString(w) < 2 || standingDeferralFiller[w] {
+			return
+		}
+		for _, r := range w {
+			if unicode.IsLetter(r) {
+				substantiveWords++
+				return
+			}
+		}
+	}
+	for _, r := range norm {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) || r == '\'' || r == '-' {
+			word.WriteRune(r)
+		} else {
+			flushWord()
+		}
+	}
+	flushWord()
+	return substantiveWords >= 2
+}
+
+// IsBareRefusalBody reports whether the rationale half of a "Do not suggest X: body"
+// rule is only a bare refusal or deferral with no substantive reason.
+func IsBareRefusalBody(body string) bool {
+	folded := strings.TrimSpace(cjkfold.String(body))
+	if folded == "" {
+		return true
+	}
+	if m := standingNumRefusalRE.FindStringSubmatch(folded); m != nil {
+		return !hasSubstantiveRefusalReason(m[3])
+	}
+	if m := standingDirectRefusalRE.FindStringSubmatch(folded); m != nil {
+		return !hasSubstantiveRefusalReason(m[1])
+	}
+	if hasSubstantiveRefusalReason(folded) {
+		return false
+	}
+	low := strings.ToLower(strings.Trim(folded, ",.:;!?-—–，。、：！"))
+	fields := strings.Fields(low)
+	if len(fields) > 0 {
+		head := strings.TrimRight(fields[0], ".)、．")
+		isDigits := head != ""
+		for _, r := range head {
+			if r < '0' || r > '9' {
+				isDigits = false
+				break
+			}
+		}
+		if isDigits {
+			low = strings.TrimSpace(strings.Join(fields[1:], " "))
+		}
+	}
+	return low == "" || standingBareDeferral[low]
+}
+
 func isValidProposalEntity(tok string) bool {
 	if len(tok) < 2 || len(tok) > 80 || strings.ContainsAny(tok, "\n\r") {
 		return false
@@ -439,16 +586,158 @@ func isValidProposalEntity(tok string) bool {
 	case ',', ';', ':', '(', '[', '{':
 		return false
 	}
-	letters := 0
-	for _, r := range tok {
-		if unicode.IsLetter(r) {
-			letters++
-		}
+	if strings.HasPrefix(tok, "/") && !strings.Contains(tok[1:], "/") {
+		cmds := proposedSlashCommands(tok)
+		return len(cmds) == 1 && cmds[0] == tok
 	}
 	if strings.HasPrefix(tok, "-") {
-		return letters >= 1 && len(tok) >= 3
+		if len(tok) < 3 || strings.ContainsAny(tok, " \t") {
+			return false
+		}
+		for _, r := range tok {
+			if r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' {
+				return true
+			}
+		}
+		return false
 	}
-	return letters >= 2
+	if strings.ContainsAny(tok, " \t") {
+		return isProposalCLICommand(tok)
+	}
+	if len(tok) > 0 && (tok[0] >= '0' && tok[0] <= '9' || (tok[0] == '~' && len(tok) > 1 && tok[1] >= '0' && tok[1] <= '9')) {
+		return false
+	}
+	if strings.Contains(tok, "/") {
+		return isProposalPath(tok)
+	}
+	if isProposalFilename(tok) {
+		return true
+	}
+	return isProposalCodeSymbol(tok)
+}
+
+func isProposalCLICommand(tok string) bool {
+	fields := strings.Fields(tok)
+	if len(fields) < 2 || len(fields) > 6 || strings.ContainsAny(tok, ",?!") {
+		return false
+	}
+	for _, r := range tok {
+		if r > 127 {
+			return false
+		}
+	}
+	bin := fields[0]
+	if len(bin) < 2 || bin[0] < 'a' || bin[0] > 'z' {
+		return false
+	}
+	for _, r := range bin {
+		if (r < 'a' || r > 'z') && (r < '0' || r > '9') && r != '_' && r != '-' && r != '.' {
+			return false
+		}
+	}
+	if proposalCLIBinaries[bin] {
+		return true
+	}
+	for _, arg := range fields[1:] {
+		if strings.HasPrefix(arg, "-") || strings.ContainsAny(arg, "/_=:") || isProposalFilename(arg) {
+			return true
+		}
+	}
+	return false
+}
+
+func isProposalFilename(tok string) bool {
+	dot := strings.LastIndexByte(tok, '.')
+	if dot <= 0 || dot == len(tok)-1 {
+		return false
+	}
+	ext := tok[dot+1:]
+	if len(ext) < 1 || len(ext) > 8 || ext[0] < 'a' || ext[0] > 'z' {
+		return false
+	}
+	for _, r := range ext {
+		if (r < 'a' || r > 'z') && (r < '0' || r > '9') {
+			return false
+		}
+	}
+	base := tok[:dot]
+	if strings.HasPrefix(base, ".") {
+		return false
+	}
+	letters := 0
+	for _, r := range base {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z':
+			letters++
+		case r >= '0' && r <= '9', r == '_', r == '-', r == '.', r == '/':
+		default:
+			return false
+		}
+	}
+	return letters >= 1
+}
+
+func isProposalPath(tok string) bool {
+	if isProposalFilename(tok) {
+		return true
+	}
+	trimmed := strings.TrimPrefix(strings.TrimPrefix(strings.TrimPrefix(tok, "./"), "../"), "/")
+	segs := strings.Split(trimmed, "/")
+	if len(segs) < 2 {
+		return false
+	}
+	hasTechHint := len(segs) >= 3 || strings.HasPrefix(tok, "./") || strings.HasPrefix(tok, "../") || strings.HasPrefix(tok, "/")
+	for _, seg := range segs {
+		if seg == "" || seg == "." || seg == ".." {
+			return false
+		}
+		for _, r := range seg {
+			if r > 127 || ((r < 'a' || r > 'z') && (r < 'A' || r > 'Z') && (r < '0' || r > '9') && r != '_' && r != '-' && r != '.') {
+				return false
+			}
+			if r == '_' || r == '-' || (r >= '0' && r <= '9') {
+				hasTechHint = true
+			}
+		}
+	}
+	return hasTechHint || proposalPathRoots[strings.ToLower(segs[0])]
+}
+
+func isProposalCodeSymbol(tok string) bool {
+	letters := 0
+	hasLower, hasUpperAfterZero, hasDigit := false, false, false
+	hasDelim := false
+	for i, r := range tok {
+		switch {
+		case r >= 'a' && r <= 'z':
+			letters++
+			hasLower = true
+		case r >= 'A' && r <= 'Z':
+			letters++
+			if i > 0 {
+				hasUpperAfterZero = true
+			}
+		case r >= '0' && r <= '9':
+			hasDigit = true
+		case r == '_' || r == ':' || r == '-':
+			if i == 0 || i == len(tok)-1 {
+				return false
+			}
+			hasDelim = true
+		default:
+			return false
+		}
+	}
+	if letters < 2 {
+		return false
+	}
+	if hasDelim {
+		return true
+	}
+	if hasLower && hasUpperAfterZero {
+		return true
+	}
+	return (tok[0] >= 'a' && tok[0] <= 'z') && hasDigit
 }
 
 func proposedSlashCommands(text string) []string {
@@ -492,17 +781,6 @@ func extractNumberedProposals(text string) map[string]string {
 		}
 	}
 	return out
-}
-
-func compactProposalSummary(s string) string {
-	s = strings.TrimSpace(s)
-	if idx := strings.IndexAny(s, ".,;—:("); idx > 8 && idx <= 80 {
-		s = strings.TrimSpace(s[:idx])
-	}
-	if len(s) > 80 {
-		s = UTF8SafeCut(s, 80)
-	}
-	return s
 }
 
 func onlyStandingRules(text string) bool {

@@ -182,8 +182,7 @@ func parseDevinDBWhere(db, where string) ([]model.Session, error) {
 			Hidden  int64  `json:"hidden"`
 		}
 		if err := dec.Decode(&r); err != nil {
-			_ = cmd.Wait()
-			return nil, fmt.Errorf("bad sqlite json: %w", err)
+			return nil, sqliteRowError(cmd, err)
 		}
 		rows++
 		// A hidden session is one the harness itself no longer lists —
@@ -198,7 +197,7 @@ func parseDevinDBWhere(db, where string) ([]model.Session, error) {
 		}
 		nodes, err := devinSessionNodes(db, r.ID)
 		if err != nil {
-			_ = cmd.Wait()
+			_, _ = cmd.abortWait()
 			return nil, err
 		}
 		sides := devinSessionChains(&s, nodes, r.Head, devinSubagentHeads(db, r.ID, hasSubHeads))
@@ -217,8 +216,7 @@ func parseDevinDBWhere(db, where string) ([]model.Session, error) {
 		out = append(out, sides...)
 	}
 	if _, err := dec.Token(); err != nil && err != io.EOF {
-		_ = cmd.Wait()
-		return nil, err
+		return nil, sqliteRowError(cmd, err)
 	}
 	if err := cmd.Wait(); err != nil {
 		if rows == 0 {

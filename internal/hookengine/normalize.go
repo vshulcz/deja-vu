@@ -288,6 +288,10 @@ type ToolInput struct {
 	FileText           string          `json:"file_text"`
 	NewSource          string          `json:"new_source"`
 	Edits              []ToolEdit      `json:"edits"`
+	Query              string          `json:"query"`
+	Q                  string          `json:"q"`
+	URL                string          `json:"url"`
+	URI                string          `json:"uri"`
 }
 
 // ToolEvent holds the raw and normalized fields of a pre-tool hook payload.
@@ -352,6 +356,8 @@ func (ev *ToolEvent) Normalize() {
 	if ev.ToolInput.FilePath == "" {
 		ev.ToolInput.FilePath = FirstNonScratchPath(ev.ToolInput.PathsUpper...)
 	}
+	ev.ToolInput.Query = FirstNonEmpty(ev.ToolInput.Query, ev.ToolInput.Q)
+	ev.ToolInput.URL = FirstNonEmpty(ev.ToolInput.URL, ev.ToolInput.URI)
 	toolCWD := FirstNonEmpty(
 		ev.ToolInput.CWD,
 		ev.ToolInput.CwdCamel,
@@ -371,6 +377,12 @@ func (ev *ToolEvent) Normalize() {
 		}
 		if ev.ToolInput.FilePath == "" {
 			ev.ToolInput.FilePath = MapString(args, "path", "file_path", "filePath", "target_file", "AbsolutePath", "absolute_path")
+		}
+		if ev.ToolInput.Query == "" {
+			ev.ToolInput.Query = MapString(args, "query", "q", "search_query")
+		}
+		if ev.ToolInput.URL == "" {
+			ev.ToolInput.URL = MapString(args, "url", "uri")
 		}
 		if ev.ToolInput.FilePath == "" {
 			ev.ToolInput.FilePath = FirstNonScratchSliceFromAny(args["paths"])
@@ -572,7 +584,13 @@ func FirstNonScratchSliceFromAny(v any) string {
 func IsDejaMCPToolCall(name string) bool {
 	return strings.HasPrefix(name, "mcp__deja__") ||
 		strings.HasPrefix(name, "mcp_deja_") ||
-		strings.HasPrefix(name, "deja__")
+		strings.HasPrefix(name, "deja__") ||
+		strings.HasPrefix(name, "mcp__plugin-deja_deja__") ||
+		strings.HasPrefix(name, "mcp__plugin_deja-vu_deja__") ||
+		strings.HasPrefix(name, "mcp__plugin_deja_deja__") ||
+		strings.HasPrefix(name, "mcp_plugin-deja_deja_") ||
+		strings.HasPrefix(name, "mcp_plugin_deja-vu_deja_") ||
+		strings.HasPrefix(name, "mcp_plugin_deja_deja_")
 }
 
 // IsExternalMCPToolWithSuffix reports whether name is a non-deja MCP tool whose
@@ -636,6 +654,16 @@ func IsReadOnlyFileTool(toolName string) bool {
 		return true
 	}
 	return IsExternalMCPReadTool(toolName)
+}
+
+// IsWebLookupTool reports whether name performs a web search or page fetch.
+func IsWebLookupTool(toolName string) bool {
+	switch strings.ToLower(strings.TrimSpace(toolName)) {
+	case "websearch", "web_search", "search_web", "google_web_search",
+		"webfetch", "web_fetch", "fetch_url", "read_web_page":
+		return true
+	}
+	return IsExternalMCPToolWithSuffix(toolName, "_search", "_web_search", "_fetch", "_web_fetch", "_browse")
 }
 
 // AntigravityEvent holds the PreInvocation payload sent by Antigravity CLI,

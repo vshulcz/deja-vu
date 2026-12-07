@@ -70,6 +70,13 @@ jobs:
         with:
           subject-checksums: dist/checksums.txt
 
+      # Pin all plugin, extension, package and Windows manifests from the tag
+      # version and dist/checksums.txt before any bundle is packed so
+      # kimi-deja.zip, deja-spec-kit.zip and deja-status.vsix ship matching
+      # versions without per-step edits.
+      - name: Pin release manifests
+        run: go run ./scripts/pinmanifests -version "${GITHUB_REF_NAME#v}" -checksums dist/checksums.txt
+
       # One bundle per platform: the .mcpb manifest has no architecture
       # selector, so a single universal file would be wrong for half of Linux.
       - name: Pack MCP bundles
@@ -86,17 +93,12 @@ jobs:
           cd extensions/kimi
           zip -qr "$GITHUB_WORKSPACE/dist/kimi-deja.zip" . -x 'test/*' 'package.json'
           unzip -l "$GITHUB_WORKSPACE/dist/kimi-deja.zip" | grep -q kimi.plugin.json
+          unzip -p "$GITHUB_WORKSPACE/dist/kimi-deja.zip" kimi.plugin.json | grep -q "\"version\": \"${GITHUB_REF_NAME#v}\""
 
       - name: Attach the Kimi Code plugin to the release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: gh release upload "${GITHUB_REF_NAME}" dist/kimi-deja.zip --clobber
-
-      # Regenerate the Windows manifests from the checksums this run produced,
-      # and attach them so the scoop and winget submissions have a canonical
-      # file even before the repository catches up.
-      - name: Pin Windows manifests
-        run: go run ./scripts/pinmanifests -version "${GITHUB_REF_NAME#v}" -checksums dist/checksums.txt
 
       # After the pin, so the manifest inside says this release's version: the
       # Spec Kit catalog entry names that version, the zip's URL and its sha256.
@@ -117,13 +119,8 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           cd extensions/vscode
-          node -e '
-            const fs = require("node:fs");
-            const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
-            pkg.version = process.env.GITHUB_REF_NAME.replace(/^v/, "");
-            fs.writeFileSync("package.json", JSON.stringify(pkg, null, 2) + "\n");
-          '
           npx --yes @vscode/vsce package --no-dependencies -o "$GITHUB_WORKSPACE/dist/deja-status.vsix"
+          unzip -p "$GITHUB_WORKSPACE/dist/deja-status.vsix" extension/package.json | grep -q "\"version\": \"${GITHUB_REF_NAME#v}\""
           gh release upload "${GITHUB_REF_NAME}" "$GITHUB_WORKSPACE/dist/deja-status.vsix" --clobber
 
       - uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78 # v6.2.0

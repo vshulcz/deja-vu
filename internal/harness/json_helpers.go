@@ -73,12 +73,12 @@ func lookupJSONBlock(root map[string]any, blockPath string, create, allowNull bo
 	return cur, chain, nil
 }
 
-func lookupJSONBlockOptional(root map[string]any, blockPath string, allowNull bool, filePath string) (map[string]any, []jsonChainFrame, bool) {
+func lookupJSONBlockOptional(root map[string]any, blockPath string, allowNull bool, filePath string) (map[string]any, []jsonChainFrame) {
 	block, chain, err := lookupJSONBlock(root, blockPath, false, allowNull, nil, filePath)
 	if err != nil || block == nil {
-		return nil, nil, false
+		return nil, nil
 	}
-	return block, chain, true
+	return block, chain
 }
 
 func recordMissingJSONCBlocks(ops resolvedOps, filePath, blockPath string, have int) {
@@ -134,9 +134,10 @@ func unwireJSONCWithHook(
 	return cur, removed, nil
 }
 
-func collapseAddedJSONChain(chain []jsonChainFrame, ops *resolvedOps, filePath string) {
-	for _, frame := range slices.Backward(chain) {
-		if len(frame.obj) > 0 || !ops.wasBlockAdded(filePath, frame.path) {
+func collapseAddedJSONChain(chain []jsonChainFrame, ops *resolvedOps, filePath string, dropEmptyTop bool) {
+	for i, frame := range slices.Backward(chain) {
+		drop := ops.wasBlockAdded(filePath, frame.path) || (dropEmptyTop && i == len(chain)-1)
+		if len(frame.obj) > 0 || !drop {
 			return
 		}
 		delete(frame.parent, frame.key)
@@ -176,7 +177,7 @@ func resolveJSONTargetKey(ops resolvedOps, path, blockPath, primary string, bloc
 	return active, adopted, left
 }
 
-func collectRemoveKeys(ops resolvedOps, primary string, adopted []string, block map[string]any) []string {
+func collectRemoveKeys(ops resolvedOps, primary string, legacyKeys, adopted []string, block map[string]any) []string {
 	seen := map[string]bool{}
 	var out []string
 	add := func(k string) {
@@ -189,15 +190,18 @@ func collectRemoveKeys(ops resolvedOps, primary string, adopted []string, block 
 		}
 	}
 	add(primary)
+	for _, k := range legacyKeys {
+		add(k)
+	}
 	for _, k := range adopted {
-		if raw, ok := block[k]; ok && (k == primary || isJSONMapDejaEntry(ops, raw)) {
+		if raw, ok := block[k]; ok && (k == primary || slices.Contains(legacyKeys, k) || isJSONMapDejaEntry(ops, raw)) {
 			add(k)
 		}
 	}
 	return out
 }
 
-func findJSONProbeKeys(ops resolvedOps, primary string, block map[string]any) []string {
+func findJSONProbeKeys(ops resolvedOps, primary string, legacyKeys []string, block map[string]any) []string {
 	if block == nil {
 		return nil
 	}
@@ -207,7 +211,7 @@ func findJSONProbeKeys(ops resolvedOps, primary string, block map[string]any) []
 	}
 	var rest []string
 	for k, v := range block {
-		if k != primary && isJSONMapDejaEntry(ops, v) {
+		if k != primary && (slices.Contains(legacyKeys, k) || isJSONMapDejaEntry(ops, v)) {
 			rest = append(rest, k)
 		}
 	}
@@ -309,11 +313,69 @@ func jsonEntryDisabledFlags(raw any) []string {
 	return flags
 }
 
-func mergeJSONEntry(ops resolvedOps, existing any, desired map[string]any, ignoreSwitchOff bool) (map[string]any, bool, []string) {
+func nestedJSONBlock(ops resolvedOps, m map[string]any, primary, nestedKey string) (map[string]any, bool) {
+	if m == nil || nestedKey == "" {
+		return nil, false
+	}
+	sub, ok := m[nestedKey].(map[string]any)
+	if !ok || sub == nil {
+		return nil, false
+	}
+	for k, v := range m {
+		if k == nestedKey {
+			continue
+		}
+		if k == primary || isJSONMapDejaEntry(ops, v) {
+			return nil, false
+		}
+	}
+	return sub, true
+}
+
+func cloneDefaultValue(v any) any {
+	switch tv := v.(type) {
+	case []any:
+		out := make([]any, len(tv))
+		for i, item := range tv {
+			out[i] = cloneDefaultValue(item)
+		}
+		return out
+	case []string:
+		return slices.Clone(tv)
+	case map[string]any:
+		out := make(map[string]any, len(tv))
+		for k, item := range tv {
+			out[k] = cloneDefaultValue(item)
+		}
+		return out
+	default:
+		return v
+	}
+}
+
+func applyEntryDefaults(dst, defaults map[string]any) {
+	for k, v := range defaults {
+		if _, exists := dst[k]; !exists {
+			dst[k] = cloneDefaultValue(v)
+		}
+	}
+}
+
+func mergeJSONEntry(
+	ops resolvedOps,
+	existing any,
+	desired map[string]any,
+	ignoreSwitchOff bool,
+	defaults map[string]any,
+	applyDefaults bool,
+) (map[string]any, bool, []string) {
 	out := make(map[string]any, len(desired))
 	maps.Copy(out, desired)
 	old, ok := existing.(map[string]any)
 	if !ok || !ops.isDejaEntry(old) {
+		if applyDefaults {
+			applyEntryDefaults(out, defaults)
+		}
 		return out, false, nil
 	}
 	merged := make(map[string]any, len(old)+len(desired))
@@ -321,6 +383,9 @@ func mergeJSONEntry(ops resolvedOps, existing any, desired map[string]any, ignor
 	maps.Copy(merged, desired)
 	if _, hasCmd := merged["command"]; hasCmd {
 		delete(merged, "transport")
+	}
+	if applyDefaults {
+		applyEntryDefaults(merged, defaults)
 	}
 	if ignoreSwitchOff {
 		if _, explicit := desired["disabled"]; !explicit {

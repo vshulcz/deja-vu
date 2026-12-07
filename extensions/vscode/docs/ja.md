@@ -2,11 +2,13 @@
 
 [![#1 Go Repository Of The Day](https://trendshift.io/api/badge/trendshift/repositories/83640/daily?language=Go)](https://trendshift.io/repositories/83640)
 
-[English](../README.md) | [简体中文](zh.md) | [繁體中文](zh-TW.md) | 日本語 | [한국어](ko.md) | [Español](es.md) | [Português](pt.md) | [Français](fr.md) | [Deutsch](de.md) | [Русский](ru.md) | [Türkçe](tr.md) | [हिन्दी](hi.md)
+<!-- ext-lang-switcher:start -->
+[English](../README.md) | [简体中文](zh.md) | 日本語 | [한국어](ko.md) | [Русский](ru.md)
+<!-- ext-lang-switcher:end -->
 
 **解決済みの不具合をコーディングエージェントが何度も調べ直すのを終わらせます。**
 
-[deja-vu](https://github.com/vshulcz/deja-vu) は Claude Code・Cursor・Codex・Windsurf・Copilot Chat・OpenCode・Cline・Roo Code ほか 41 種のコーディングエージェントがディスクへ保存しているセッショントランスクリプトを単一 Go バイナリでローカルインデックスします。LLM 不要・常駐デーモン不要です。
+[deja-vu](https://github.com/vshulcz/deja-vu) は Claude Code・Cursor・Codex・Windsurf・Copilot Chat・OpenCode・Cline・Roo Code ほか 45 種のコーディングエージェントがディスクへ保存しているセッショントランスクリプトを単一 Go バイナリでローカルインデックスします。LLM 不要・常駐デーモン不要です。
 
 **[ドキュメント](https://vshulcz.github.io/deja-vu/guide/getting-started.html)** · **[ベンチマーク](https://vshulcz.github.io/deja-vu/guide/benchmarks.html)**
 
@@ -50,3 +52,5 @@ code --install-extension vshulcz.deja-status
 MIT — [github.com/vshulcz/deja-vu](https://github.com/vshulcz/deja-vu)
 
 [deja-vu](https://github.com/vshulcz/deja-vu) の一部です。MIT。
+
+<!-- source-sha256: 9889f6546fab5b7a -->

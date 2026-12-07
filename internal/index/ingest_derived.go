@@ -20,7 +20,7 @@ import (
 // that changes how they are read, or what is redacted from the conclusion,
 // recomputes them from the records.
 func withKeptRow(row, kept SessionMeta, sameVersion bool) SessionMeta {
-	row.Counted, row.Words, row.LastMsg, row.Opening = kept.Counted, kept.Words, kept.LastMsg, kept.Opening
+	row.SessionWatermark = kept.SessionWatermark
 	if row.Kind == "" {
 		row.Kind = kept.Kind
 	}
@@ -34,9 +34,7 @@ func withKeptRow(row, kept SessionMeta, sameVersion bool) SessionMeta {
 	row.Tokens = kept.Tokens.Clone()
 	row.ToolCalls, row.ToolErrors = maps.Clone(kept.ToolCalls), kept.ToolErrors
 	if sameVersion {
-		row.Settled, row.RanCommand, row.Asked, row.Hit, row.GaveUp = kept.Settled, kept.RanCommand, kept.Asked, kept.Hit, kept.GaveUp
-		row.Touched, row.TouchHits = kept.Touched, kept.TouchHits
-		row.Rules, row.Revokes, row.Planted = kept.Rules, kept.Revokes, kept.Planted
+		row.SessionDerived = kept.SessionDerived
 	}
 	return row
 }
@@ -44,9 +42,11 @@ func withKeptRow(row, kept SessionMeta, sameVersion bool) SessionMeta {
 // carryAccumulatedFrom copies the watermark and accumulated message-derived
 // fields from old onto dst before folding an incremental sync batch.
 func carryAccumulatedFrom(dst *SessionMeta, old SessionMeta) {
-	dst.Counted, dst.Words, dst.LastMsg, dst.Opening = old.Counted, old.Words, old.LastMsg, old.Opening
-	dst.Asked, dst.Hit, dst.GaveUp, dst.NoText = old.Asked, old.Hit, old.GaveUp, old.NoText
-	dst.Touched, dst.TouchHits, dst.Settled, dst.RanCommand = old.Touched, old.TouchHits, old.Settled, old.RanCommand
+	rules, revokes, planted := dst.Rules, dst.Revokes, dst.Planted
+	dst.SessionWatermark = old.SessionWatermark
+	dst.SessionDerived = old.SessionDerived
+	dst.Rules, dst.Revokes, dst.Planted = rules, revokes, planted
+	dst.NoText = old.NoText
 	if dst.Kind == "" {
 		dst.Kind = old.Kind
 	}
@@ -73,9 +73,12 @@ func carryAccumulatedFrom(dst *SessionMeta, old SessionMeta) {
 // resetAccumulated zeroes the watermark and accumulated message-derived fields
 // on dst before folding the first sync batch of a newly imported session.
 func resetAccumulated(dst *SessionMeta, noText bool) {
-	dst.Counted, dst.Words, dst.LastMsg, dst.Opening = 0, 0, 0, 0
-	dst.Asked, dst.Hit, dst.GaveUp = nil, nil, false
-	dst.Touched, dst.TouchHits, dst.Settled, dst.RanCommand = nil, nil, "", false
+	dst.SessionWatermark = SessionWatermark{}
+	dst.SessionDerived = SessionDerived{
+		Rules:   dst.Rules,
+		Revokes: dst.Revokes,
+		Planted: dst.Planted,
+	}
 	dst.NoText = noText
 }
 
@@ -99,12 +102,31 @@ func textOf(s model.Session) sessionText {
 	// A repo entry of kind rejected says "reverted" by design; it is not a
 	// session that abandoned something partway.
 	gave := gaveUp(s.Messages) && !strings.HasPrefix(s.Project, model.RepoOriginPrefix) && s.From != model.OriginRepo
-	return sessionText{title: s.Title, meta: SessionMeta{ID: s.ID, Harness: s.Harness, Project: s.Project, Path: s.Path, Title: title, AgentTitle: agentTitle, Started: s.Started, Updated: s.Updated, Touched: touched, TouchHits: touchHits, Counted: len(s.Messages), LastMsg: last, Asked: askedHashes(s.Messages), Hit: frictionHashes(s.Messages), GaveUp: gave, Words: sessionWords(s.Messages), NoText: !holdsText(s), Settled: sessionSettled(s), RanCommand: ranCommand(s.Messages),
-		Kind: s.Kind, Parent: s.Parent, Agent: s.Agent,
+	return sessionText{title: s.Title, meta: SessionMeta{
+		ID: s.ID, Harness: s.Harness, Project: s.Project, Path: s.Path, Title: title, AgentTitle: agentTitle, Started: s.Started, Updated: s.Updated,
+		SessionWatermark: SessionWatermark{
+			Counted: len(s.Messages),
+			Words:   sessionWords(s.Messages),
+			LastMsg: last,
+			Opening: SessionOpening(s),
+		},
+		SessionDerived: SessionDerived{
+			Asked:      askedHashes(s.Messages),
+			Touched:    touched,
+			TouchHits:  touchHits,
+			Settled:    sessionSettled(s),
+			RanCommand: ranCommand(s.Messages),
+			GaveUp:     gave,
+			Hit:        frictionHashes(s.Messages),
+			Rules:      rules,
+			Revokes:    revokes,
+			Planted:    planted,
+		},
+		NoText: !holdsText(s),
+		Kind:   s.Kind, Parent: s.Parent, Agent: s.Agent,
 		Model: s.Model.Clone(), Tokens: s.Tokens.Clone(), ToolCalls: maps.Clone(s.ToolCalls), ToolErrors: s.ToolErrors,
-		Opening: SessionOpening(s),
-		OrigID:  s.OrigID, RemoteID: s.RemoteID, From: s.From, Lifecycle: s.Lifecycle, LifecycleNote: s.LifecycleNote, LifecycleAt: s.LifecycleAt,
-		Rules: rules, Revokes: revokes, Planted: planted}}
+		OrigID: s.OrigID, RemoteID: s.RemoteID, From: s.From, Lifecycle: s.Lifecycle, LifecycleNote: s.LifecycleNote, LifecycleAt: s.LifecycleAt,
+	}}
 }
 
 // sessionSettled is what this session concluded, taken from its tail.

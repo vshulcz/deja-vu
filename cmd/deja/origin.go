@@ -112,6 +112,8 @@ type originVote struct {
 	lastWrite time.Time
 }
 
+var originFlags = []string{"--json", "--harness", "--project", "--limit"}
+
 func parseOrigin(args []string) (originOptions, error) {
 	o := originOptions{Limit: originDefaultLimit}
 	afterDashDash := false
@@ -161,7 +163,7 @@ func parseOrigin(args []string) (originOptions, error) {
 			}
 		default:
 			if strings.HasPrefix(a, "-") {
-				return o, fmt.Errorf("origin: unknown flag %q; a revision that starts with a dash goes after `--`", a)
+				return o, fmt.Errorf("%w; a revision that starts with a dash goes after `--`", unknownFlag("origin", a, originFlags))
 			}
 			if strings.TrimSpace(a) == "" {
 				return o, errors.New("origin: revision cannot be empty")
@@ -183,31 +185,14 @@ func runOrigin(dir string, args []string, w io.Writer) error {
 	if err != nil {
 		return err
 	}
-	if herr := checkHarness(&o.Harness); herr != nil {
-		return herr
-	}
-	cwd := howCwd()
-	if _, lerr := exec.LookPath("git"); lerr != nil {
-		return errors.New("origin: git is not installed")
-	}
-	rootOut, err := gitRun(cwd, "rev-parse", "--show-toplevel")
-	if err != nil || strings.TrimSpace(rootOut) == "" {
-		return errors.New("origin: not in a git repository")
-	}
-	repoRoot := strings.TrimSpace(rootOut)
-
-	commits, err := gitOriginCommits(repoRoot, o.Rev, o.Limit)
+	results, _, _, err := collectOrigin(dir, o, policy.ActivationSearch, func(dir, harness string) error {
+		if ierr := index.Ensure(dir, harness, false, os.Stderr); ierr != nil {
+			return ensureError(dir, ierr)
+		}
+		return nil
+	})
 	if err != nil {
 		return err
-	}
-	if ierr := index.Ensure(dir, o.Harness, false, os.Stderr); ierr != nil {
-		return ensureError(dir, ierr)
-	}
-
-	sessions := loadOriginCandidateSessions(dir, repoRoot, commits, o)
-	results := make([]originCommitJSON, 0, len(commits))
-	for _, c := range commits {
-		results = append(results, attributeOriginCommit(repoRoot, c, sessions))
 	}
 
 	if o.JSON {
@@ -220,6 +205,44 @@ func runOrigin(dir string, args []string, w io.Writer) error {
 	}
 	printOriginText(w, results)
 	return nil
+}
+
+func collectOrigin(dir string, o originOptions, activation string, ensureFn func(dir, harness string) error) ([]originCommitJSON, int, int, error) {
+	if herr := checkHarness(&o.Harness); herr != nil {
+		return nil, 0, 0, herr
+	}
+	if strings.TrimSpace(o.Rev) == "" {
+		o.Rev = "HEAD"
+	}
+	if o.Limit <= 0 {
+		o.Limit = originDefaultLimit
+	}
+	cwd := howCwd()
+	if _, lerr := exec.LookPath("git"); lerr != nil {
+		return nil, 0, 0, errors.New("origin: git is not installed")
+	}
+	rootOut, err := gitRun(cwd, "rev-parse", "--show-toplevel")
+	if err != nil || strings.TrimSpace(rootOut) == "" {
+		return nil, 0, 0, errors.New("origin: not in a git repository")
+	}
+	repoRoot := strings.TrimSpace(rootOut)
+
+	commits, err := gitOriginCommits(repoRoot, o.Rev, o.Limit)
+	if err != nil {
+		return nil, 0, 0, err
+	}
+	if ensureFn != nil {
+		if ierr := ensureFn(dir, o.Harness); ierr != nil {
+			return nil, 0, 0, ierr
+		}
+	}
+
+	sessions, hidden, ignored := loadOriginCandidateSessions(dir, repoRoot, commits, o, activation)
+	results := make([]originCommitJSON, 0, len(commits))
+	for _, c := range commits {
+		results = append(results, attributeOriginCommit(repoRoot, c, sessions))
+	}
+	return results, hidden, ignored, nil
 }
 
 func gitOriginCommits(repoRoot, rev string, limit int) ([]originCommit, error) {
@@ -324,10 +347,10 @@ func parseOriginDiff(diff string) []originFilePatch {
 	return patches
 }
 
-func loadOriginCandidateSessions(dir, repoRoot string, commits []originCommit, o originOptions) []model.Session {
+func loadOriginCandidateSessions(dir, repoRoot string, commits []originCommit, o originOptions, activation string) ([]model.Session, int, int) {
 	metas, err := index.AllMeta(dir)
 	if err != nil {
-		return nil
+		return nil, 0, 0
 	}
 	bases := map[string]bool{}
 	for _, c := range commits {
@@ -336,13 +359,17 @@ func loadOriginCandidateSessions(dir, repoRoot string, commits []originCommit, o
 		}
 	}
 	if len(bases) == 0 {
-		return nil
+		return nil, 0, 0
 	}
 	scope := howScope(repoRoot, o.Project, false)
 	pol := policy.Load()
 	sort.Slice(metas, func(i, j int) bool { return newestFirst(metas[i], metas[j]) })
 
-	var want []index.Identity
+	var (
+		want    []index.Identity
+		hidden  int
+		ignored int
+	)
 	for _, meta := range metas {
 		if len(want) >= blameToucherCap*2 {
 			break
@@ -353,28 +380,38 @@ func loadOriginCandidateSessions(dir, repoRoot string, commits []originCommit, o
 		if len(scope) > 0 && !howProjectMatches(meta.Project, scope) {
 			continue
 		}
-		if !metaVisible(pol, policy.ActivationSearch, meta) {
-			continue
-		}
+		touchedBase := false
 		for _, p := range meta.Touched {
 			if bases[strings.ToLower(filepath.Base(filepath.FromSlash(p)))] {
-				want = append(want, index.Identity{Harness: meta.Harness, ID: meta.ID})
+				touchedBase = true
 				break
 			}
 		}
+		if !touchedBase {
+			continue
+		}
+		if !metaVisible(pol, activation, meta) {
+			if sources.HarnessExcluded(meta.Harness) || pol.Ignored(meta.Path, meta.Project) {
+				ignored++
+			} else {
+				hidden++
+			}
+			continue
+		}
+		want = append(want, index.Identity{Harness: meta.Harness, ID: meta.ID})
 	}
 	if len(want) == 0 {
-		return nil
+		return nil, hidden, ignored
 	}
 	ss, err := index.FindManyByIdentity(dir, want)
 	if err != nil {
-		return nil
+		return nil, hidden, ignored
 	}
 	sourceInstance := os.Getenv("DEJA_SOURCE_INSTANCE")
 	for i := range ss {
 		ss[i].SetSource(sourceInstance)
 	}
-	return ss
+	return ss, hidden, ignored
 }
 
 func attributeOriginCommit(repoRoot string, c originCommit, sessions []model.Session) originCommitJSON {

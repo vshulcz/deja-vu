@@ -1,7 +1,9 @@
 # deja-vu for JetBrains IDEs
 
 [![#1 Go Repository Of The Day](https://trendshift.io/api/badge/trendshift/repositories/83640/daily?language=Go)](https://trendshift.io/repositories/83640)
-English | [简体中文](https://github.com/vshulcz/deja-vu/blob/main/extensions/jetbrains/docs/zh.md) | [繁體中文](https://github.com/vshulcz/deja-vu/blob/main/extensions/jetbrains/docs/zh-TW.md) | [日本語](https://github.com/vshulcz/deja-vu/blob/main/extensions/jetbrains/docs/ja.md) | [한국어](https://github.com/vshulcz/deja-vu/blob/main/extensions/jetbrains/docs/ko.md) | [Español](https://github.com/vshulcz/deja-vu/blob/main/extensions/jetbrains/docs/es.md) | [Português](https://github.com/vshulcz/deja-vu/blob/main/extensions/jetbrains/docs/pt.md) | [Français](https://github.com/vshulcz/deja-vu/blob/main/extensions/jetbrains/docs/fr.md) | [Deutsch](https://github.com/vshulcz/deja-vu/blob/main/extensions/jetbrains/docs/de.md) | [Русский](https://github.com/vshulcz/deja-vu/blob/main/extensions/jetbrains/docs/ru.md) | [Türkçe](https://github.com/vshulcz/deja-vu/blob/main/extensions/jetbrains/docs/tr.md) | [हिन्दी](https://github.com/vshulcz/deja-vu/blob/main/extensions/jetbrains/docs/hi.md)
+<!-- ext-lang-switcher:start -->
+English | [简体中文](https://github.com/vshulcz/deja-vu/blob/main/extensions/jetbrains/docs/zh.md) | [日本語](https://github.com/vshulcz/deja-vu/blob/main/extensions/jetbrains/docs/ja.md) | [한국어](https://github.com/vshulcz/deja-vu/blob/main/extensions/jetbrains/docs/ko.md) | [Русский](https://github.com/vshulcz/deja-vu/blob/main/extensions/jetbrains/docs/ru.md)
+<!-- ext-lang-switcher:end -->
 
 Local cross-agent session recall, AI line blame, and handoff for IntelliJ IDEA, GoLand, PyCharm, WebStorm, RustRover, CLion, PhpStorm, and Rider (`2024.2+`).
 

@@ -671,7 +671,7 @@ func saveRepoSymbolMapToDisk(dir, scanRoot, cwd string, idx repoSymbolMap) {
 	_ = atomicfile.Write(repoSymbolDiskPath(dir, scanRoot, cwd), data, 0o600)
 }
 
-func repoSymbolMapCached(dir, cwd string, allowExpired bool) (repoSymbolMap, bool, bool) {
+func repoSymbolMapCached(dir, cwd string) (repoSymbolMap, bool, bool) {
 	if cwd == "" || policy.SourceHintsOff() {
 		return repoSymbolMap{}, true, false
 	}
@@ -679,6 +679,10 @@ func repoSymbolMapCached(dir, cwd string, allowExpired bool) (repoSymbolMap, boo
 	if scanRoot == "" {
 		return repoSymbolMap{}, true, false
 	}
+	return repoSymbolMapCachedForRoot(dir, scanRoot, cwd, true)
+}
+
+func repoSymbolMapCachedForRoot(dir, scanRoot, cwd string, allowExpired bool) (repoSymbolMap, bool, bool) {
 	cleanCWD := filepath.Clean(cwd)
 	if v, ok := repoSymbolMapCache.Load(scanRoot); ok {
 		if cached, ok := v.(repoSymbolMap); ok && cached.cwd == cleanCWD && !cached.at.IsZero() {
@@ -713,7 +717,7 @@ func loadRepoSymbolMapTo(dir, cwd string) repoSymbolMap {
 		return repoSymbolMap{}
 	}
 	cleanCWD := filepath.Clean(cwd)
-	if cached, hit, expired := repoSymbolMapCached(dir, cwd, false); hit && !expired {
+	if cached, hit, expired := repoSymbolMapCachedForRoot(dir, scanRoot, cwd, false); hit && !expired {
 		return cached
 	}
 	fi, err := os.Stat(scanRoot)

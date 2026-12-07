@@ -13,12 +13,10 @@ import (
 )
 
 var allowForegroundExecFuncs = map[string]map[string]bool{
-	"handoff.go":       {"runHandoff": true},
 	"help_commands.go": {"runToolHelp": true},
 	"install_aider.go": {"cmdAider": true},
 	"install_goose.go": {"cmdGoose": true},
 	"proc.go":          {"InteractiveCommandContext": true},
-	"resume.go":        {"runResume": true},
 	"shell_layer.go":   {"runShellCommand": true},
 }
 

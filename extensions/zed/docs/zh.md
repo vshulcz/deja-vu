@@ -1,6 +1,8 @@
 # deja for Zed
 
-[English](../README.md) | 简体中文 | [繁體中文](zh-TW.md) | [日本語](ja.md) | [한국어](ko.md) | [Español](es.md) | [Português](pt.md) | [Français](fr.md) | [Deutsch](de.md) | [Русский](ru.md) | [Türkçe](tr.md) | [हिन्दी](hi.md)
+<!-- ext-lang-switcher:start -->
+[English](../README.md) | 简体中文 | [日本語](ja.md) | [한국어](ko.md) | [Русский](ru.md)
+<!-- ext-lang-switcher:end -->
 
 [![#1 Go Repository Of The Day](https://trendshift.io/api/badge/trendshift/repositories/83640/daily?language=Go)](https://trendshift.io/repositories/83640)
 
@@ -24,6 +26,9 @@
 | `orient` | 过往会话在此项目中运行过的命令与操作过的文件。 |
 | `remember` | 写入一条可长期保留的工程决策，供后续召回。 |
 | `handoff` | 读取另一会话的断点状态，从中断处继续工作。 |
+| `wip` | 当前项目最近一次会话尚未完成的在研进度。 |
+| `review` | 工作区或版本改动关联的过往会话与仓库决策。 |
+| `origin` | 哪些过往智能体会话最早引入了当前涉及的文件或提交。 |
 
 ## 安装
 
@@ -60,3 +65,5 @@
 MIT 协议，与 deja 一致。
 
 [deja-vu](https://github.com/vshulcz/deja-vu) 生态组件。MIT 协议。
+
+<!-- source-sha256: 62736f37b6160294 -->

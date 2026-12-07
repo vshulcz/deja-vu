@@ -1,6 +1,8 @@
 # deja-vu（Orca 版）
 
-[English](../README.md) | 简体中文 | [繁體中文](zh-TW.md) | [日本語](ja.md) | [한국어](ko.md) | [Español](es.md) | [Português](pt.md) | [Français](fr.md) | [Deutsch](de.md) | [Русский](ru.md) | [Türkçe](tr.md) | [हिन्दी](hi.md)
+<!-- ext-lang-switcher:start -->
+[English](../README.md) | 简体中文 | [日本語](ja.md) | [한국어](ko.md) | [Русский](ru.md)
+<!-- ext-lang-switcher:end -->
 
 `deja` 的 Orca v2 `trusted-worker` 插件——为 Orca 提供跨五十三个编程工具（Claude Code、Codex CLI、Cursor、opencode、Gemini CLI、Orca 及其他五十二个智能体）的本地会话记忆，涵盖安装 `deja` 之前已经记录的历史会话。
 
@@ -47,3 +49,5 @@ deja install orca-auto
 ## 许可证
 
 [MIT](../LICENSE)
+
+<!-- source-sha256: 6960ace58fef15e8 -->

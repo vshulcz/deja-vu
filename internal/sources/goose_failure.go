@@ -40,7 +40,7 @@ func gooseTurnIn(db, q string) (GooseTurnState, bool) {
 	if err != nil {
 		return st, false
 	}
-	defer func() { _ = cmd.Wait() }()
+	defer func() { _, _ = cmd.abortWait() }()
 	found := false
 	seen := map[string]bool{}
 	for dec.More() {

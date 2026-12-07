@@ -675,8 +675,8 @@ func TestChinesePagesArePairedWithTheirEnglishOnes(t *testing.T) {
 			rel := filepath.ToSlash(strings.TrimPrefix(loc, filepath.Join(root, "docs")+string(filepath.Separator)))
 			en := filepath.Join(root, "docs", filepath.FromSlash(strings.TrimPrefix(rel, tc.dir+"/")))
 
-			locURL := site + rel
-			enURL := site + strings.TrimPrefix(rel, tc.dir+"/")
+			locURL := site + strings.TrimSuffix(rel, "index.html")
+			enURL := site + strings.TrimSuffix(strings.TrimPrefix(rel, tc.dir+"/"), "index.html")
 
 			locBody, err := os.ReadFile(loc)
 			if err != nil {
@@ -1099,7 +1099,7 @@ func TestGuideDateModifiedIsTheSitemapDay(t *testing.T) {
 	}
 	modified := regexp.MustCompile(`"dateModified": ?"([^"]*)"`)
 	published := regexp.MustCompile(`"datePublished": ?"([^"]*)"`)
-	for _, glob := range []string{"guide/*.html", "zh/guide/*.html"} {
+	for _, glob := range []string{"guide/*.html", "zh/guide/*.html", "ru/guide/*.html"} {
 		pages, err := filepath.Glob(filepath.Join(root, "docs", filepath.FromSlash(glob)))
 		if err != nil {
 			t.Fatal(err)

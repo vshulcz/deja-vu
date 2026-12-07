@@ -8,12 +8,15 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 	"unicode/utf8"
 
 	"github.com/vshulcz/deja-vu/internal/hookengine"
 	"github.com/vshulcz/deja-vu/internal/index"
+	"github.com/vshulcz/deja-vu/internal/model"
+	"github.com/vshulcz/deja-vu/internal/policy"
 	"github.com/vshulcz/deja-vu/internal/sources"
 )
 
@@ -261,6 +264,9 @@ func TestOrientProjectFixesSkipsViewerPairs(t *testing.T) {
 			When:    now.Add(-time.Minute),
 		},
 	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
 	var buf bytes.Buffer
 	if err := gob.NewEncoder(&buf).Encode(pairs); err != nil {
 		t.Fatal(err)
@@ -272,6 +278,59 @@ func TestOrientProjectFixesSkipsViewerPairs(t *testing.T) {
 	got := orientProjectFixes(dir, []string{"app"}, "/work/app", "")
 	if len(got) != 1 || !strings.Contains(got[0], "docker compose up -d postgres") {
 		t.Fatalf("orientProjectFixes = %v, want only docker compose remedy pair", got)
+	}
+}
+
+func TestOrientProjectFixesSkipsLineNumberedBuildFailedAndTestFailEdits(t *testing.T) {
+	if !orientSkipFixError("26: FAIL\tgithub.com/acme/proj/pkg [build failed]") {
+		t.Fatal("orientSkipFixError should skip line-numbered tab build-failed line")
+	}
+	if !orientSkipFixError("1: FAIL github.com/acme/proj/pkg [build failed]") {
+		t.Fatal("orientSkipFixError should skip line-numbered space build-failed line")
+	}
+	if orientSkipFixError("502: Bad Gateway from upstream proxy") {
+		t.Fatal("orientSkipFixError must not skip non-build-failed numbered HTTP error")
+	}
+
+	dir := t.TempDir()
+	now := time.Now().UTC()
+	pairs := []index.FixPair{
+		{
+			Sig:     1,
+			Failed:  "$ go test ./internal/auth/...",
+			Error:   "--- FAIL: TestPlainHelper (0.01s)",
+			Edit:    "/work/app/internal/auth/plain.go",
+			Project: "app",
+			When:    now,
+		},
+		{
+			Sig:     2,
+			Failed:  "$ go build ./...",
+			Error:   "26: FAIL\tgithub.com/acme/proj/pkg [build failed]",
+			Command: "$ go mod tidy",
+			Project: "app",
+			When:    now.Add(-time.Minute),
+		},
+		{
+			Sig:     3,
+			Failed:  "$ go test ./internal/store/...",
+			Error:   "dial tcp 127.0.0.1:5432: connect: connection refused",
+			Command: "$ docker compose up -d postgres",
+			Project: "app",
+			When:    now.Add(-2 * time.Minute),
+		},
+	}
+	var buf bytes.Buffer
+	if err := gob.NewEncoder(&buf).Encode(pairs); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "fixes.gob"), buf.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	got := orientProjectFixes(dir, []string{"app"}, "/work/app", "")
+	if len(got) != 1 || !strings.Contains(got[0], "docker compose up -d postgres") {
+		t.Fatalf("orientProjectFixes = %v, want only docker compose pair (test fail edits and line-numbered build failed must be filtered)", got)
 	}
 }
 
@@ -695,5 +754,508 @@ func TestLiveRulesSkipCodexAndCoordSubagents(t *testing.T) {
 	}, "Never bypass fsync in pkg/store/db.go")
 	if entries := readLiveRulesFile(repoLivePath); len(entries) != 1 || entries[0].From != codexForkID {
 		t.Fatalf("expected user-forked Codex session to pin live rule, got %+v", entries)
+	}
+}
+
+func TestSessionStandingRuleRequiresTopicOverlapAndRejectsBareRefusals(t *testing.T) {
+	tmp := hermeticEnv(t)
+	idxDir := filepath.Join(tmp, "index.db")
+	t.Setenv("DEJA_INDEX_DIR", idxDir)
+	t.Setenv("DEJA_REPO", "")
+	t.Setenv("DEJA_LIVE_RULES", "")
+
+	repo := filepath.Join(tmp, "work", "srule-topic")
+	if err := os.MkdirAll(filepath.Join(repo, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	livePath := filepath.Join(idxDir, "live_rules.jsonl")
+	today := time.Now().UTC().Format("2006-01-02")
+
+	appendLiveRule(livePath, sources.RepoEntry{
+		ID:   "rule-compact",
+		Kind: "rule",
+		Text: "Do not suggest /compact: компакт я делать не буду, он итак автоматический на 262к",
+		Date: today,
+		From: "sess-1",
+	}, []string{"/compact", "compact"})
+	pinExtractedLiveRule(idxDir, repo, "sess-1", "Do not suggest docker compose down -v: удалит локальную базу")
+	appendLiveRule(livePath, sources.RepoEntry{
+		ID:    "rule-malformed-bare",
+		Kind:  "rule",
+		Text:  "Do not suggest cmd/deja/star_tip.go: 2. нет",
+		Files: []string{"cmd/deja/star_tip.go"},
+		Date:  today,
+		From:  "sess-1",
+	}, []string{"cmd/deja/star_tip.go"})
+
+	for _, unrelated := range []string{
+		"какой дальше план?",
+		"check why unit tests are flaky",
+		"scroll down to the bottom",
+	} {
+		if line, _ := sessionStandingRuleLine(idxDir, repo, "sess-1", unrelated, nil); line != "" {
+			t.Fatalf("sessionStandingRuleLine(%q) = %q, want empty on unrelated prompt", unrelated, line)
+		}
+	}
+
+	for _, compactPrompt := range []string{
+		"как идет экономия лимитов?",
+		"how is token quota and context budget going?",
+		"现在的额度节省和上下文优化效果怎么样？",
+		"トークン節約とコンテキスト圧縮の効果はどうですか？",
+	} {
+		line, _ := sessionStandingRuleLine(idxDir, repo, "sess-1", compactPrompt, nil)
+		if !strings.Contains(line, "Do not suggest /compact") {
+			t.Fatalf("sessionStandingRuleLine(%q) = %q, want /compact rule", compactPrompt, line)
+		}
+	}
+
+	for _, dockerPrompt := range []string{
+		"reset docker compose database",
+		"перезапусти docker compose",
+		"это удалит локальную базу",
+	} {
+		line, _ := sessionStandingRuleLine(idxDir, repo, "sess-1", dockerPrompt, nil)
+		if !strings.Contains(line, "Do not suggest docker compose down -v") {
+			t.Fatalf("sessionStandingRuleLine(%q) = %q, want docker compose rule", dockerPrompt, line)
+		}
+	}
+
+	if !isMalformedStandingRuleText("Do not suggest cmd/deja/star_tip.go: 2. нет") {
+		t.Fatal("expected bare numbered refusal rule to be treated as malformed")
+	}
+	if !isMalformedStandingRuleText("Do not suggest docker compose down -v: 2. нет, давай потом") {
+		t.Fatal("expected bare deferral refusal rule to be treated as malformed")
+	}
+	if isMalformedStandingRuleText("Do not suggest docker compose down -v: 2. нет, удалит базу") {
+		t.Fatal("expected substantive refusal rule not to be treated as malformed")
+	}
+	if line, _ := sessionStandingRuleLine(idxDir, repo, "sess-1", "check cmd/deja/star_tip.go", nil); line != "" {
+		t.Fatalf("malformed bare refusal rule still injected for star_tip.go: %q", line)
+	}
+
+	// Topic overlap branches: exact target substring, stripped slash/flag prefix, CJK run, 5-rune stem prefix, and misses.
+	overlapCases := []struct {
+		rule    string
+		symbols []string
+		asked   string
+		want    bool
+	}{
+		{"Do not suggest --dry-run: skips apply", nil, "use --dry-run before deploy", true},
+		{"Do not suggest /review: burns tokens", nil, "run review on the diff", true},
+		{"Do not suggest pkg/store/db.go: 破坏本地缓存", nil, "为什么会破坏本地缓存呢", true},
+		{"Do not suggest pkg/migrate.go: alters schema", []string{"migration"}, "check migrating order", true},
+		{"Do not suggest /plan: skip", nil, "123 456", false},
+	}
+	for _, tc := range overlapCases {
+		if got := standingRuleTopicOverlap(tc.rule, tc.symbols, tc.asked); got != tc.want {
+			t.Errorf("standingRuleTopicOverlap(%q, %v, %q) = %v, want %v", tc.rule, tc.symbols, tc.asked, got, tc.want)
+		}
+	}
+
+	// Target extraction branches: single symbol with bare stripping, non-technical word, multi-word CLI/path/flag/symbol.
+	var paths, syms []string
+	collect := func(target string) (string, string) {
+		paths, syms = nil, nil
+		extractDoNotSuggestTarget(target, func(p string) { paths = append(paths, p) }, func(s string) { syms = append(syms, s) })
+		return strings.Join(paths, ","), strings.Join(syms, ",")
+	}
+	if _, gotSyms := collect("--dry-run"); gotSyms != "--dry-run" {
+		t.Errorf("extractDoNotSuggestTarget(--dry-run) syms = %q, want --dry-run", gotSyms)
+	}
+	if _, gotSyms := collect("--dry_run"); gotSyms != "--dry_run,dry_run" {
+		t.Errorf("extractDoNotSuggestTarget(--dry_run) syms = %q, want --dry_run,dry_run", gotSyms)
+	}
+	if gotPaths, gotSyms := collect("later"); gotPaths != "" || gotSyms != "" {
+		t.Errorf("extractDoNotSuggestTarget(later) = (%q, %q), want empty", gotPaths, gotSyms)
+	}
+	gotPaths, gotSyms := collect("git , scripts/migrate.go --dry-run parseConfig")
+	if gotPaths != "scripts/migrate.go" {
+		t.Errorf("extractDoNotSuggestTarget(multi) paths = %q, want scripts/migrate.go", gotPaths)
+	}
+	if gotSyms != "git,--dry-run,parseConfig" {
+		t.Errorf("extractDoNotSuggestTarget(multi) syms = %q, want git,--dry-run,parseConfig", gotSyms)
+	}
+
+	// turnPairContextTerms pulls Do not suggest target terms plus backticked symbols from the pair.
+	terms := turnPairContextTerms([]model.Message{
+		{Role: "assistant", Text: "Should I run `git rebase --onto` on `releaseBranch`?"},
+		{Role: "user", Text: "No, it rewrites shared commits"},
+	}, "Do not suggest git rebase --onto: it rewrites shared commits")
+	joinedTerms := strings.Join(terms, ",")
+	for _, want := range []string{"git", "rebase", "--onto", "releaseBranch"} {
+		if !strings.Contains(joinedTerms, want) {
+			t.Errorf("turnPairContextTerms missing %q in %v", want, terms)
+		}
+	}
+}
+
+func TestOrientHygieneCompactionRadarAndCleanTreeMemoryBudget(t *testing.T) {
+	tmp := hermeticEnv(t)
+	dir := filepath.Join(tmp, "index.db")
+	t.Setenv("DEJA_INDEX_DIR", dir)
+	claudeRoot := os.Getenv("DEJA_CLAUDE_ROOT")
+
+	proj := filepath.Join(tmp, "work", "app")
+	if err := os.MkdirAll(filepath.Join(proj, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(proj, ".git", "HEAD"), []byte("ref: refs/heads/main\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(proj, "pkg"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(proj, "pkg", "target.go"), []byte("package pkg\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. orientProjectFixes rejects ephemeral git state traps and stateful VCS mutations.
+	now := time.Now().UTC()
+	pairs := []index.FixPair{
+		{
+			Sig:     1,
+			Failed:  "$ git merge feature",
+			Error:   "fatal: You have not concluded your merge (MERGE_HEAD exists)",
+			Command: `$ git commit -m "local test merge" && git merge --no-commit --no-ff feature`,
+			Project: "app",
+			When:    now,
+		},
+		{
+			Sig:     2,
+			Failed:  "$ git status",
+			Error:   "fatal: Unable to create '/work/app/.git/index.lock': File exists.",
+			Command: "$ rm -f .git/index.lock",
+			Project: "app",
+			When:    now.Add(-time.Minute),
+		},
+		{
+			Sig:     3,
+			Failed:  "$ git pull",
+			Error:   "error: Your local changes to the following files would be overwritten by merge:",
+			Command: `$ git commit -am "wip"`,
+			Project: "app",
+			When:    now.Add(-2 * time.Minute),
+		},
+		{
+			Sig:     4,
+			Failed:  "$ go test ./internal/checkout/...",
+			Error:   "dial tcp 127.0.0.1:5432: connect: connection refused",
+			Command: "$ docker compose up -d postgres",
+			Project: "app",
+			When:    now.Add(-3 * time.Minute),
+		},
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	var buf bytes.Buffer
+	if err := gob.NewEncoder(&buf).Encode(pairs); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "fixes.gob"), buf.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gotFixes := orientProjectFixes(dir, []string{"app"}, proj, "")
+	if len(gotFixes) != 1 || !strings.Contains(gotFixes[0], "docker compose up -d postgres") {
+		t.Fatalf("orientProjectFixes = %v, want only docker compose remedy", gotFixes)
+	}
+
+	// 2. compactionRecovery preserves recall radar on post-compaction resume within budget.
+	writeClaudeFixture(t, filepath.Join(claudeRoot, "app", "prior-exp.jsonl"), "prior-exp", []string{
+		fmt.Sprintf(`{"type":"user","sessionId":"prior-exp","cwd":%q,"timestamp":"2026-03-01T10:00:00Z","message":{"role":"user","content":"wire retry queue worker in pkg/target.go"}}`, proj),
+		fmt.Sprintf(`{"type":"assistant","sessionId":"prior-exp","cwd":%q,"timestamp":"2026-03-01T10:01:00Z","message":{"role":"assistant","content":"Replaced bullmq with pg_outbox because failover dropped delayed jobs."}}`, proj),
+	})
+	if err := index.Ensure(dir, "", true, os.Stderr); err != nil {
+		t.Fatal(err)
+	}
+	_, err := index.PutCompaction(dir, index.CompactionState{
+		SessionID:    "compact-live",
+		Harness:      "claude",
+		Workspace:    compactionWorkspace(proj),
+		Project:      "app",
+		SourceDigest: "digest-1",
+		CapturedAt:   now,
+		Data: model.CompactionContext{
+			Objective: model.ContextFact{Text: "Fix worker retry handling"},
+			Conclusions: []model.ContextFact{
+				{Text: "Need idempotent dispatch in pkg/target.go"},
+			},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, packet := compactionRecovery(dir, "compact-live", proj)
+	if !strings.Contains(packet, "recall radar:") || !strings.Contains(strings.ToLower(packet), "bullmq") {
+		t.Fatalf("compactionRecovery missing recall radar / bullmq:\n%s", packet)
+	}
+	if len(packet) > compactionRecoveryBytes || strings.Count(packet, "</deja-recall>") != 1 {
+		t.Fatalf("compactionRecovery broke budget/frame (len=%d):\n%s", len(packet), packet)
+	}
+
+	// 3. repoMemoryBlock tightens untargeted clean-tree injection while preserving targeted rows.
+	var entries []sources.RepoEntry
+	for i := 1; i <= 8; i++ {
+		targetNote := fmt.Sprintf("Architectural note number %d explaining general repository workflow conventions and style guidelines across packages for reviewers.", i)
+		if i == 8 {
+			targetNote = "Rule 8 applies to pkg/target.go and verifies targeted ranking still keeps matched file rules."
+		}
+		entries = append(entries, sources.RepoEntry{
+			ID:       fmt.Sprintf("e00000000%d", i),
+			Kind:     "rejected",
+			Text:     targetNote,
+			From:     "deja 2026-03-01",
+			Sessions: i,
+		})
+	}
+	if _, err := sources.AddRepoEntries(proj, entries); err != nil {
+		t.Fatal(err)
+	}
+	cleanBlock := repoMemoryBlock(proj, policy.Load())
+	if gotRows := strings.Count(cleanBlock, "  · ["); gotRows > 3 {
+		t.Fatalf("clean-tree repoMemoryBlock emitted %d rows, want <= 3:\n%s", gotRows, cleanBlock)
+	}
+	if gotRunes := utf8.RuneCountInString(cleanBlock); gotRunes > 680 {
+		t.Fatalf("clean-tree repoMemoryBlock runes = %d, want <= 680:\n%s", gotRunes, cleanBlock)
+	}
+	targetedBlock := repoMemoryBlock(proj, policy.Load(), "pkg/target.go")
+	if !strings.Contains(targetedBlock, "pkg/target.go") {
+		t.Fatalf("targeted repoMemoryBlock dropped matched pkg/target.go entry:\n%s", targetedBlock)
+	}
+}
+
+func TestConversationalMetaPromptSilenceAndSingleSessionFileGuard(t *testing.T) {
+	tmp := hermeticEnv(t)
+	dir := filepath.Join(tmp, "index.db")
+	t.Setenv("DEJA_INDEX_DIR", dir)
+	claudeRoot := os.Getenv("DEJA_CLAUDE_ROOT")
+
+	proj := filepath.Join(tmp, "work", "svc")
+	if err := os.MkdirAll(filepath.Join(proj, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(proj, ".git", "HEAD"), []byte("ref: refs/heads/main\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	workerFiles := []string{"dispatch.go", "queue.go", "retry.go", "metrics.go", "config.go", "types.go", "errors.go"}
+	if err := os.MkdirAll(filepath.Join(proj, "internal", "worker"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	sessionALines := make([]string, 0, 3+len(workerFiles))
+	sessionALines = append(sessionALines,
+		fmt.Sprintf(`{"type":"user","sessionId":"meta-noise-a","cwd":%q,"timestamp":"2026-03-10T10:00:00Z","message":{"role":"user","content":"проверим тесты и сделаем инструмент умнее на следующем этапе"}}`, proj),
+		fmt.Sprintf(`{"type":"user","sessionId":"meta-noise-a","cwd":%q,"timestamp":"2026-03-10T10:01:00Z","message":{"role":"user","content":"let's continue testing the next phase of the module and run the unit tests"}}`, proj),
+		fmt.Sprintf(`{"type":"user","sessionId":"meta-noise-a","cwd":%q,"timestamp":"2026-03-10T10:02:00Z","message":{"role":"user","content":"请继续推进下一阶段的优化并运行测试 / 次のステップに進んでテストを確認しましょう / 다음 단계로 계속 진행해서 테스트를 확인해 주세요"}}`, proj),
+	)
+	for i, name := range workerFiles {
+		p := filepath.Join(proj, "internal", "worker", name)
+		content := fmt.Sprintf("package worker\n\nfunc Step%d() {}\n", i)
+		if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		sessionALines = append(sessionALines,
+			fmt.Sprintf(`{"type":"assistant","sessionId":"meta-noise-a","cwd":%q,"timestamp":"2026-03-10T10:03:%02dZ","message":{"role":"assistant","content":[{"type":"tool_use","id":"w%d","name":"Edit","input":{"file_path":%q,"old_string":"func Step%d() {}","new_string":"func Step%d() { return }"}}]}}`, proj, i+1, i, p, i, i),
+		)
+	}
+	writeClaudeFixture(t, filepath.Join(claudeRoot, "svc", "meta-noise-a.jsonl"), "meta-noise-a", sessionALines)
+
+	if err := os.MkdirAll(filepath.Join(proj, "internal", "auth"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	hmacFile := filepath.Join(proj, "internal", "auth", "hmac.go")
+	if err := os.WriteFile(hmacFile, []byte("package auth\n\nfunc VerifyWebhookHMAC(sig string) bool { return sig != \"\" }\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	writeClaudeFixture(t, filepath.Join(claudeRoot, "svc", "auth-fix-b.jsonl"), "auth-fix-b", []string{
+		fmt.Sprintf(`{"type":"user","sessionId":"auth-fix-b","cwd":%q,"timestamp":"2026-03-11T10:00:00Z","message":{"role":"user","content":"fix webhook hmac replay check in internal/auth/hmac.go"}}`, proj),
+		fmt.Sprintf(`{"type":"assistant","sessionId":"auth-fix-b","cwd":%q,"timestamp":"2026-03-11T10:01:00Z","message":{"role":"assistant","content":[{"type":"tool_use","id":"h1","name":"Edit","input":{"file_path":%q,"old_string":"return sig != \"\"","new_string":"return VerifyWebhookHMACStrict(sig)"}}]}}`, proj, hmacFile),
+		fmt.Sprintf(`{"type":"assistant","sessionId":"auth-fix-b","cwd":%q,"timestamp":"2026-03-11T10:02:00Z","message":{"role":"assistant","content":"Fixed webhook hmac replay check."}}`, proj),
+	})
+	if err := index.Ensure(dir, "", true, os.Stderr); err != nil {
+		t.Fatal(err)
+	}
+
+	metaPrompts := []string{
+		"let's continue working on the next phase and run the unit tests",
+		"понимаешь мы же начали изучать вопрос как сделать умнее и лучше наш инструмент, давай активно развивать эту тему дальше",
+		"请继续推进下一阶段的优化并运行测试",
+		"次のステップに進んでテストを確認しましょう",
+		"다음 단계로 계속 진행해서 테스트를 확인해 주세요",
+	}
+	for i, mp := range metaPrompts {
+		if loc, _ := promptTaskTargetsLine(dir, proj, mp, nil, nil); loc != "" {
+			t.Fatalf("meta[%d] promptTaskTargetsLine(%q) = %q, want empty", i, mp, loc)
+		}
+		payload, err := json.Marshal(map[string]string{
+			"prompt":     mp,
+			"session_id": fmt.Sprintf("live-meta-%d", i),
+			"cwd":        proj,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out strings.Builder
+		if err := runHookPromptMode(dir, strings.NewReader(string(payload)), &out, true); err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.TrimSpace(out.String()); got != "" {
+			t.Fatalf("meta[%d] hook-prompt(%q) leaked recall:\n%s", i, mp, got)
+		}
+	}
+
+	posPayload, err := json.Marshal(map[string]string{
+		"prompt":     "fix webhook hmac replay check",
+		"session_id": "live-auth-pos",
+		"cwd":        proj,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var posOut strings.Builder
+	if err := runHookPromptMode(dir, strings.NewReader(string(posPayload)), &posOut, true); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(posOut.String(), "hmac.go") {
+		t.Fatalf("positive webhook hmac recall missed hmac.go:\n%s", posOut.String())
+	}
+}
+
+func TestReadOnlyShellCommandCompoundAndDejaGuard(t *testing.T) {
+	tmp := hermeticEnv(t)
+	repo := filepath.Join(tmp, "repo")
+	if err := os.MkdirAll(filepath.Join(repo, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(repo, ".deja"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	entry := `{"kind":"rejected","text":"Never edit .deja/memory.jsonl by hand.","files":[".deja/memory.jsonl"],"date":"2026-11-01"}` + "\n"
+	if err := os.WriteFile(filepath.Join(repo, ".deja", "memory.jsonl"), []byte(entry), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	pol := policy.Load()
+
+	readOnlyCmds := []string{
+		"DEJA_NO_AUTO_INDEX=1 ls -la .deja/memory.jsonl; ps -ef",
+		"if ps -p 123 >/dev/null 2>&1; then wc -l .deja/memory.jsonl; fi",
+		"stat .deja/memory.jsonl && head -n 5 .deja/memory.jsonl",
+		"(ls -la .deja/memory.jsonl && stat .deja/memory.jsonl)",
+		"rg '$(keep)' .deja/memory.jsonl",
+	}
+	for _, cmd := range readOnlyCmds {
+		if !isReadOnlyShellCommand(cmd) {
+			t.Errorf("isReadOnlyShellCommand(%q) = false, want true", cmd)
+		}
+		if got := repoMemoryDecisionForCommand(repo, cmd, pol); got != "" {
+			t.Errorf("repoMemoryDecisionForCommand(%q) = %q, want empty suppression", cmd, got)
+		}
+	}
+
+	mutatingCmds := []struct {
+		cmd       string
+		wantGuard bool
+	}{
+		{"if true; then rm .deja/memory.jsonl; fi", true},
+		{"cp a .deja/memory.jsonl", true},
+		{"echo '{}' >> .deja/memory.jsonl", true},
+		{"ls $(rm .deja/memory.jsonl)", true},
+		{"find .deja -name 'memory.jsonl' -delete", false},
+	}
+	for _, tc := range mutatingCmds {
+		if isReadOnlyShellCommand(tc.cmd) {
+			t.Errorf("isReadOnlyShellCommand(%q) = true, want false", tc.cmd)
+		}
+		got := repoMemoryDecisionForCommand(repo, tc.cmd, pol)
+		if tc.wantGuard && !strings.Contains(got, "Never edit .deja/memory.jsonl") {
+			t.Errorf("repoMemoryDecisionForCommand(%q) = %q, want .deja guard", tc.cmd, got)
+		}
+	}
+}
+
+func TestCLIReadCommandsDoNotBlockOnHeldIndexLock(t *testing.T) {
+	tmp := hermeticEnv(t)
+	proj := filepath.Join(tmp, "work", "app")
+	if err := os.MkdirAll(filepath.Join(proj, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(proj)
+
+	claudeStore := filepath.Join(os.Getenv("DEJA_CLAUDE_ROOT"), "-work-app")
+	if err := os.MkdirAll(claudeStore, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	lines := strings.Join([]string{
+		`{"type":"user","sessionId":"cli-lock-1","cwd":` + fmt.Sprintf("%q", proj) + `,"timestamp":"` + now.Add(-10*time.Minute).Format(time.RFC3339) + `","message":{"role":"user","content":"run tests and fix foo"}}`,
+		`{"type":"assistant","sessionId":"cli-lock-1","cwd":` + fmt.Sprintf("%q", proj) + `,"timestamp":"` + now.Add(-9*time.Minute).Format(time.RFC3339) + `","message":{"role":"assistant","content":[{"type":"tool_use","id":"c1","name":"Bash","input":{"command":"go test ./..."}}]}}`,
+		`{"type":"user","sessionId":"cli-lock-1","cwd":` + fmt.Sprintf("%q", proj) + `,"timestamp":"` + now.Add(-8*time.Minute).Format(time.RFC3339) + `","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"c1","content":"FAIL: undefined: foo\nFAIL\texample.com/app\t0.10s"}]}}`,
+		`{"type":"assistant","sessionId":"cli-lock-1","cwd":` + fmt.Sprintf("%q", proj) + `,"timestamp":"` + now.Add(-7*time.Minute).Format(time.RFC3339) + `","message":{"role":"assistant","content":[{"type":"tool_use","id":"c2","name":"Bash","input":{"command":"go test ./pkg/foo"}}]}}`,
+		`{"type":"user","sessionId":"cli-lock-1","cwd":` + fmt.Sprintf("%q", proj) + `,"timestamp":"` + now.Add(-6*time.Minute).Format(time.RFC3339) + `","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"c2","content":"ok  \texample.com/app/pkg/foo\t0.02s\nPASS"}]}}`,
+		`{"type":"assistant","sessionId":"cli-lock-1","cwd":` + fmt.Sprintf("%q", proj) + `,"timestamp":"` + now.Add(-5*time.Minute).Format(time.RFC3339) + `","message":{"role":"assistant","content":"Decided to keep table-driven tests after fixing foo."}}`,
+	}, "\n") + "\n"
+	if err := os.WriteFile(filepath.Join(claudeStore, "cli-lock-1.jsonl"), []byte(lines), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	dir := os.Getenv("DEJA_INDEX_DIR")
+	if err := index.Ensure(dir, "", false, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	// Add a newer session so any blocking index.Ensure call tries to take the
+	// index lock rather than short-circuiting on CheckUpToDate.
+	newer := `{"type":"user","sessionId":"cli-lock-2","cwd":` + fmt.Sprintf("%q", proj) + `,"timestamp":"` + now.Add(-time.Minute).Format(time.RFC3339) + `","message":{"role":"user","content":"pending session"}}` + "\n"
+	if err := os.WriteFile(filepath.Join(claudeStore, "cli-lock-2.jsonl"), []byte(newer), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	cases := []struct {
+		name string
+		run  func(*bytes.Buffer) error
+		want string
+	}{
+		{"how", func(buf *bytes.Buffer) error { return runHow(dir, []string{"test"}, buf) }, "go test"},
+		{"fix", func(buf *bytes.Buffer) error { return runFix(dir, []string{"undefined: foo"}, buf) }, "go test ./pkg/foo"},
+		{"tests", func(buf *bytes.Buffer) error { return runTests(dir, nil, buf) }, "run"},
+		{"recap", func(buf *bytes.Buffer) error { return runRecap(dir, nil, buf) }, "table-driven"},
+		{"wip", func(buf *bytes.Buffer) error { return runWIP(dir, nil, buf) }, "go test"},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			unlock := holdIndexLock(t, dir)
+			var once sync.Once
+			release := func() { once.Do(unlock) }
+			stop := make(chan struct{})
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				select {
+				case <-time.After(600 * time.Millisecond):
+					release()
+				case <-stop:
+				}
+			}()
+			t.Cleanup(func() {
+				close(stop)
+				release()
+				<-done
+			})
+
+			var buf bytes.Buffer
+			start := time.Now()
+			err := tc.run(&buf)
+			elapsed := time.Since(start)
+			if err != nil {
+				t.Fatalf("%s returned error under held lock: %v", tc.name, err)
+			}
+			if elapsed >= 350*time.Millisecond {
+				t.Fatalf("%s blocked on held index lock for %v (want <350ms); out=%q", tc.name, elapsed, buf.String())
+			}
+			if !strings.Contains(buf.String(), tc.want) {
+				t.Fatalf("%s output = %q, want substring %q", tc.name, buf.String(), tc.want)
+			}
+		})
 	}
 }

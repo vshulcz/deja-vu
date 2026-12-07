@@ -1,0 +1,1021 @@
+{
+  "root_locales": [
+    { "code": "en", "file": "README.md", "name": "English" },
+    { "code": "zh", "file": "docs/readme/README.zh.md", "name": "简体中文" },
+    { "code": "zh-TW", "file": "docs/readme/README.zh-TW.md", "name": "繁體中文" },
+    { "code": "ja", "file": "docs/readme/README.ja.md", "name": "日本語" },
+    { "code": "ko", "file": "docs/readme/README.ko.md", "name": "한국어" },
+    { "code": "es", "file": "docs/readme/README.es.md", "name": "Español" },
+    { "code": "pt", "file": "docs/readme/README.pt.md", "name": "Português" },
+    { "code": "fr", "file": "docs/readme/README.fr.md", "name": "Français" },
+    { "code": "de", "file": "docs/readme/README.de.md", "name": "Deutsch" },
+    { "code": "ru", "file": "docs/readme/README.ru.md", "name": "Русский" },
+    { "code": "tr", "file": "docs/readme/README.tr.md", "name": "Türkçe" },
+    { "code": "hi", "file": "docs/readme/README.hi.md", "name": "हिन्दी" }
+  ],
+  "ext_locales": [
+    { "code": "zh", "name": "简体中文" },
+    { "code": "ja", "name": "日本語" },
+    { "code": "ko", "name": "한국어" },
+    { "code": "ru", "name": "Русский" }
+  ],
+  "required_metrics": [
+    "97.2%",
+    "58%",
+    "13.6",
+    "19,195",
+    "36/100",
+    "477",
+    "18.6",
+    "0.7"
+  ],
+  "forbidden_tokens": [
+    "99.8%"
+  ],
+  "strings": {
+    "en": {
+      "badges": {
+        "website": "Website",
+        "live_demo": "Live demo",
+        "docs": "Docs",
+        "docs_url": "https://vshulcz.github.io/deja-vu/guide/getting-started.html",
+        "benchmarks": "Benchmarks",
+        "compare": "Compare",
+        "architecture": "Architecture"
+      },
+      "install_hero": {
+        "comment": "install and wire detected agents (~10 s)",
+        "caption": "Also via Homebrew, Scoop/winget, and native plugins for Claude Code, Codex, Gemini CLI, and opencode — see <a href=\"#install\">Install</a>."
+      },
+      "metrics": {
+        "recall_title": "Recall",
+        "recall_value": "<b>97.2% R@5</b> (LongMemEval-S)",
+        "recall_sub": "all 500 questions",
+        "token_title": "Token cost",
+        "token_value": "<b>58% fewer tokens</b> on repeat tasks",
+        "token_sub": "53,558 vs 126,222 · 477 schema tokens/turn · 0 LLM calls",
+        "speed_title": "Speed",
+        "speed_value": "<b>13.6 s</b> to index 19,195 sessions",
+        "speed_sub": "0.7–0.8 ms in-process · 26 ms first answer · 97 ms p50"
+      },
+      "compare": {
+        "heading": "How it compares",
+        "headers": [
+          "Tool",
+          "Existing history (day zero)",
+          "Needs LLM / key",
+          "MCP schema tax / turn",
+          "Build 19,195 sessions",
+          "Runtime footprint"
+        ],
+        "deja": [
+          "**Yes** — {{harnesses}} agents (`36/100` hit@5)",
+          "**No** (`$0`)",
+          "**477 tokens** (1 tool)",
+          "**13.6 s** (`97 ms` p50)",
+          "**18.6 MB** Go binary, no daemon"
+        ],
+        "claude_mem": [
+          "No — starts empty (`0/100`)",
+          "Yes (model observer)",
+          "2,307 tokens (15 tools)",
+          "— (forward-only)",
+          "Bun worker + SQLite + Chroma"
+        ],
+        "mempalace": [
+          "Via `mine` (`20/100` hit@5)",
+          "Local embeddings",
+          "8,183 tokens (45 tools)",
+          "≈3 h (`2.6 s` p50)",
+          "312 MB + 168 MB model + Chroma"
+        ],
+        "agentmemory": [
+          "Claude JSONL import (`34/100`)",
+          "Optional (keyless BM25)",
+          "745 tokens (7 tools)",
+          "95 s (`145 ms` p50)",
+          "689 MB npm + 28 MB engine, 4 ports"
+        ],
+        "mem0": [
+          "No — records forward",
+          "Yes (`gpt-5-mini` / API)",
+          "Hosted / Docker / SDK",
+          "— (forward-only)",
+          "Cloud API or Docker server"
+        ],
+        "footnote": "97.2% R@5 is LongMemEval-S (all 500 questions); 36/100 hit@5 is the harder 100-query raw-transcript day-zero suite. Every driver, corpus, and `tools/list` token counter (`tiktoken o200k_base`) is in this repo — [day-zero benchmark](https://vshulcz.github.io/deja-vu/guide/day-zero.html) &middot; [full comparison](https://vshulcz.github.io/deja-vu/guide/compare.html) &middot; [LongMemEval &amp; LoCoMo runs](https://vshulcz.github.io/deja-vu/guide/benchmarks.html)."
+      },
+      "matrix": {
+        "summary": "What each one supports",
+        "headers": ["Harness", "MCP recall", "Auto-recall", "Skill", "Command", "Resume", "Handoff", "Needs"],
+        "paste": "paste",
+        "legend": "✅ works &middot; — possible, not built yet &middot; ✕ the harness has no such mechanism &middot; ⚠ waiting on the harness itself &middot; ? not investigated"
+      },
+      "packages": {
+        "headers": ["Harness", "Package", "Install"]
+      }
+    },
+    "zh": {
+      "badges": {
+        "website": "官网",
+        "live_demo": "在线演示",
+        "docs": "中文文档",
+        "docs_url": "https://vshulcz.github.io/deja-vu/zh/guide/getting-started.html",
+        "benchmarks": "基准评测",
+        "compare": "竞品对比",
+        "architecture": "架构设计"
+      },
+      "install_hero": {
+        "comment": "安装并自动接入检测到的智能体（约 10 秒）",
+        "caption": "也支持 Homebrew、Scoop / winget、国内 npm 镜像，以及 Claude Code、Codex、Gemini CLI、opencode 原生插件 — 详见 <a href=\"#install\">安装</a>。"
+      },
+      "metrics": {
+        "recall_title": "召回率",
+        "recall_value": "<b>97.2% R@5</b>（LongMemEval-S）",
+        "recall_sub": "全部 500 题",
+        "token_title": "Token 成本",
+        "token_value": "重复任务 <b>token 减少 58%</b>",
+        "token_sub": "53,558 vs 126,222 · 每轮 477 schema tokens · 0 LLM 调用",
+        "speed_title": "速度",
+        "speed_value": "<b>13.6 s</b> 索引 19,195 个会话",
+        "speed_sub": "进程内 0.7–0.8 ms · 首次回答 26 ms · 97 ms p50"
+      },
+      "compare": {
+        "heading": "对比主流记忆方案",
+        "headers": [
+          "工具",
+          "已有历史（第零天）",
+          "需要 LLM / 密钥",
+          "MCP schema 开销 / 轮",
+          "索引 19,195 个会话",
+          "运行时体积"
+        ],
+        "deja": [
+          "**支持** — {{harnesses}} 款智能体（`36/100` hit@5）",
+          "**不需要**（`$0`）",
+          "**477 tokens**（1 个工具）",
+          "**13.6 s**（`97 ms` p50）",
+          "**18.6 MB** 单文件 Go 二进制，无常驻进程"
+        ],
+        "claude_mem": [
+          "不支持 — 从空开始（`0/100`）",
+          "需要（模型观察器）",
+          "2,307 tokens（15 个工具）",
+          "—（仅向后记录）",
+          "Bun 进程 + SQLite + Chroma"
+        ],
+        "mempalace": [
+          "需执行 `mine`（`20/100` hit@5）",
+          "本地嵌入模型",
+          "8,183 tokens（45 个工具）",
+          "约 3 h（`2.6 s` p50）",
+          "312 MB + 168 MB 模型 + Chroma"
+        ],
+        "agentmemory": [
+          "导入 Claude JSONL（`34/100`）",
+          "可选（无密钥 BM25）",
+          "745 tokens（7 个工具）",
+          "95 s（`145 ms` p50）",
+          "689 MB npm + 28 MB 引擎，4 端口"
+        ],
+        "mem0": [
+          "不支持 — 仅向后记录",
+          "需要（`gpt-5-mini` / API）",
+          "托管 / Docker / SDK",
+          "—（仅向后记录）",
+          "云端 API 或 Docker 服务"
+        ],
+        "footnote": "97.2% R@5 为 LongMemEval-S（全部 500 题）；36/100 hit@5 为更严格的 100 条原始记录第零天评测。每个驱动、测试语料及 `tools/list` token 统计（`tiktoken o200k_base`）均已随仓库提供 — [第零天基准评测](https://vshulcz.github.io/deja-vu/guide/day-zero.html) &middot; [完整对比](https://vshulcz.github.io/deja-vu/guide/compare.html) &middot; [LongMemEval 与 LoCoMo 运行记录](https://vshulcz.github.io/deja-vu/guide/benchmarks.html)。"
+      },
+      "matrix": {
+        "summary": "各智能体支持矩阵",
+        "headers": ["智能体", "MCP 召回", "自动召回", "Skill", "斜杠命令", "恢复", "交接", "前置条件"],
+        "paste": "粘贴",
+        "legend": "✅ 可用 &middot; — 可实现，待补充 &middot; ✕ 工具无此机制 &middot; ⚠ 等待上游支持 &middot; ? 未测试"
+      },
+      "packages": {
+        "headers": ["智能体 / 客户端", "扩展包", "安装命令"]
+      }
+    },
+    "zh-TW": {
+      "badges": {
+        "website": "官網",
+        "live_demo": "線上展示",
+        "docs": "文件",
+        "docs_url": "https://vshulcz.github.io/deja-vu/guide/getting-started.html",
+        "benchmarks": "基準評測",
+        "compare": "競品比較",
+        "architecture": "架構"
+      },
+      "install_hero": {
+        "comment": "安裝並自動接上已偵測的代理（約 10 秒）",
+        "caption": "亦支援 Homebrew、Scoop / winget，以及 Claude Code、Codex、Gemini CLI、opencode 原生外掛 — 詳見 <a href=\"#install\">安裝</a>。"
+      },
+      "metrics": {
+        "recall_title": "召回率",
+        "recall_value": "<b>97.2% R@5</b>（LongMemEval-S）",
+        "recall_sub": "全部 500 題",
+        "token_title": "Token 成本",
+        "token_value": "重複任務 <b>節省 58% token</b>",
+        "token_sub": "53,558 vs 126,222 · 每輪 477 schema tokens · 0 LLM 呼叫",
+        "speed_title": "速度",
+        "speed_value": "<b>13.6 s</b> 索引 19,195 個工作階段",
+        "speed_sub": "同程序 0.7–0.8 ms · 首答 26 ms · 97 ms p50"
+      },
+      "compare": {
+        "heading": "與主流方案比較",
+        "headers": [
+          "工具",
+          "既有歷史（第零天）",
+          "需要 LLM / 金鑰",
+          "MCP schema 開銷 / 輪",
+          "索引 19,195 個工作階段",
+          "執行環境佔用"
+        ],
+        "deja": [
+          "**支援** — {{harnesses}} 個代理（`36/100` hit@5）",
+          "**不需要**（`$0`）",
+          "**477 tokens**（1 個工具）",
+          "**13.6 s**（`97 ms` p50）",
+          "**18.6 MB** Go 單一執行檔，無背景常駐"
+        ],
+        "claude_mem": [
+          "不支援 — 從零開始（`0/100`）",
+          "需要（模型觀察器）",
+          "2,307 tokens（15 個工具）",
+          "—（僅向後記錄）",
+          "Bun 背景程式 + SQLite + Chroma"
+        ],
+        "mempalace": [
+          "需執行 `mine`（`20/100` hit@5）",
+          "本機嵌入模型",
+          "8,183 tokens（45 個工具）",
+          "約 3 h（`2.6 s` p50）",
+          "312 MB + 168 MB 模型 + Chroma"
+        ],
+        "agentmemory": [
+          "匯入 Claude JSONL（`34/100`）",
+          "選配（無金鑰 BM25）",
+          "745 tokens（7 個工具）",
+          "95 s（`145 ms` p50）",
+          "689 MB npm + 28 MB 引擎，4 連接埠"
+        ],
+        "mem0": [
+          "不支援 — 僅向後記錄",
+          "需要（`gpt-5-mini` / API）",
+          "託管 / Docker / SDK",
+          "—（僅向後記錄）",
+          "雲端 API 或 Docker 伺服器"
+        ],
+        "footnote": "所有測試驅動程式、語料與 `tools/list` token 計數器（`tiktoken o200k_base`）均附於本儲存庫 — [第零天評測](https://vshulcz.github.io/deja-vu/guide/day-zero.html) &middot; [完整比較](https://vshulcz.github.io/deja-vu/guide/compare.html) &middot; [LongMemEval 與 LoCoMo 結果](https://vshulcz.github.io/deja-vu/guide/benchmarks.html)。"
+      },
+      "matrix": {
+        "summary": "各代理支援一覽",
+        "headers": ["代理", "MCP 召回", "自動召回", "Skill", "命令", "恢復", "交接", "前置條件"],
+        "paste": "貼上",
+        "legend": "✅ 可用 &middot; — 可實作，尚未建置 &middot; ✕ 該代理無此機制 &middot; ⚠ 等待上游支援 &middot; ? 尚未測試"
+      },
+      "packages": {
+        "headers": ["代理 / 客戶端", "套件", "安裝指令"]
+      }
+    },
+    "ja": {
+      "badges": {
+        "website": "公式サイト",
+        "live_demo": "ブラウザデモ",
+        "docs": "ドキュメント",
+        "docs_url": "https://vshulcz.github.io/deja-vu/guide/getting-started.html",
+        "benchmarks": "ベンチマーク",
+        "compare": "比較",
+        "architecture": "アーキテクチャ"
+      },
+      "install_hero": {
+        "comment": "検出されたエージェントをインストールして自動接続（約 10 秒）",
+        "caption": "Homebrew、Scoop / winget、および Claude Code・Codex・Gemini CLI・opencode のネイティブプラグインにも対応 — 詳細は <a href=\"#install\">インストール</a>。"
+      },
+      "metrics": {
+        "recall_title": "再現率 (Recall)",
+        "recall_value": "<b>97.2% R@5</b> (LongMemEval-S)",
+        "recall_sub": "全 500 問",
+        "token_title": "トークンコスト",
+        "token_value": "反復タスクで <b>58% トークン削減</b>",
+        "token_sub": "53,558 vs 126,222 · 477 schema tokens/turn · LLM 呼び出し 0 回",
+        "speed_title": "速度",
+        "speed_value": "19,195 セッションを <b>13.6 s</b> で索引化",
+        "speed_sub": "プロセス内 0.7–0.8 ms · 初回応答 26 ms · 97 ms p50"
+      },
+      "compare": {
+        "heading": "他ツールとの比較",
+        "headers": [
+          "ツール",
+          "既存履歴（初日から）",
+          "LLM / API キー",
+          "MCP スキーマ負荷 / ターン",
+          "19,195 セッション構築",
+          "ランタイム構成"
+        ],
+        "deja": [
+          "**対応** — {{harnesses}} エージェント (`36/100` hit@5)",
+          "**不要** (`$0`)",
+          "**477 tokens** (1 ツール)",
+          "**13.6 s** (`97 ms` p50)",
+          "**18.6 MB** Go 単一バイナリ、デーモン不要"
+        ],
+        "claude_mem": [
+          "非対応 — 空から記録 (`0/100`)",
+          "必須 (モデルオブザーバ)",
+          "2,307 tokens (15 ツール)",
+          "— (追記のみ)",
+          "Bun ワーカー + SQLite + Chroma"
+        ],
+        "mempalace": [
+          "`mine` 経由 (`20/100` hit@5)",
+          "ローカル埋め込み",
+          "8,183 tokens (45 ツール)",
+          "約 3 h (`2.6 s` p50)",
+          "312 MB + 168 MB モデル + Chroma"
+        ],
+        "agentmemory": [
+          "Claude JSONL 取込 (`34/100`)",
+          "任意 (キー不要 BM25)",
+          "745 tokens (7 ツール)",
+          "95 s (`145 ms` p50)",
+          "689 MB npm + 28 MB エンジン, 4 ポート"
+        ],
+        "mem0": [
+          "非対応 — 追記のみ",
+          "必須 (`gpt-5-mini` / API)",
+          "Hosted / Docker / SDK",
+          "— (追記のみ)",
+          "クラウド API または Docker サーバー"
+        ],
+        "footnote": "計測ドライバ、コーパス、`tools/list` トークン計算 (`tiktoken o200k_base`) は本リポジトリに含まれています — [初日ベンチマーク](https://vshulcz.github.io/deja-vu/guide/day-zero.html) &middot; [詳細比較](https://vshulcz.github.io/deja-vu/guide/compare.html) &middot; [LongMemEval &amp; LoCoMo 計測結果](https://vshulcz.github.io/deja-vu/guide/benchmarks.html)。"
+      },
+      "matrix": {
+        "summary": "各エージェントの対応機能",
+        "headers": ["エージェント", "MCP 検索", "自動想起", "Skill", "コマンド", "再開", "引き継ぎ", "依存関係"],
+        "paste": "貼り付け",
+        "legend": "✅ 動作 &middot; — 対応可能（未実装） &middot; ✕ 仕組みなし &middot; ⚠ 上流対応待ち &middot; ? 未調査"
+      },
+      "packages": {
+        "headers": ["エージェント / クライアント", "パッケージ", "インストール"]
+      }
+    },
+    "ko": {
+      "badges": {
+        "website": "웹사이트",
+        "live_demo": "라이브 데모",
+        "docs": "문서",
+        "docs_url": "https://vshulcz.github.io/deja-vu/guide/getting-started.html",
+        "benchmarks": "벤치마크",
+        "compare": "비교",
+        "architecture": "아키텍처"
+      },
+      "install_hero": {
+        "comment": "감지된 에이전트 설치 및 자동 연결 (약 10초)",
+        "caption": "Homebrew, Scoop / winget 및 Claude Code, Codex, Gemini CLI, opencode 네이티브 플러그인도 지원 — <a href=\"#install\">설치</a> 참고."
+      },
+      "metrics": {
+        "recall_title": "재현율 (Recall)",
+        "recall_value": "<b>97.2% R@5</b> (LongMemEval-S)",
+        "recall_sub": "전체 500문항",
+        "token_title": "토큰 비용",
+        "token_value": "반복 작업 <b>토큰 58% 절감</b>",
+        "token_sub": "53,558 vs 126,222 · 턴당 477 스키마 토큰 · LLM 호출 0회",
+        "speed_title": "속도",
+        "speed_value": "19,195개 세션 <b>13.6 s</b> 색인",
+        "speed_sub": "인프로세스 0.7–0.8 ms · 첫 응답 26 ms · 97 ms p50"
+      },
+      "compare": {
+        "heading": "타 도구 비교",
+        "headers": [
+          "도구",
+          "기존 기록 (첫날부터)",
+          "LLM / 키 필요 여부",
+          "MCP 스키마 부담 / 턴",
+          "19,195개 세션 색인",
+          "런타임 구성"
+        ],
+        "deja": [
+          "**지원** — {{harnesses}}개 에이전트 (`36/100` hit@5)",
+          "**불필요** (`$0`)",
+          "**477 tokens** (도구 1개)",
+          "**13.6 s** (`97 ms` p50)",
+          "**18.6 MB** Go 단일 바이너리, 데몬 없음"
+        ],
+        "claude_mem": [
+          "미지원 — 빈 상태에서 시작 (`0/100`)",
+          "필요 (모델 옵저버)",
+          "2,307 tokens (도구 15개)",
+          "— (앞으로만 기록)",
+          "Bun 워커 + SQLite + Chroma"
+        ],
+        "mempalace": [
+          "`mine` 실행 필요 (`20/100` hit@5)",
+          "로컬 임베딩",
+          "8,183 tokens (도구 45개)",
+          "≈3 h (`2.6 s` p50)",
+          "312 MB + 168 MB 모델 + Chroma"
+        ],
+        "agentmemory": [
+          "Claude JSONL 가져오기 (`34/100`)",
+          "선택 (키 없는 BM25)",
+          "745 tokens (도구 7개)",
+          "95 s (`145 ms` p50)",
+          "689 MB npm + 28 MB 엔진, 포트 4개"
+        ],
+        "mem0": [
+          "미지원 — 이후 기록만",
+          "필요 (`gpt-5-mini` / API)",
+          "호스팅 / Docker / SDK",
+          "— (앞으로만 기록)",
+          "클라우드 API 또는 Docker 서버"
+        ],
+        "footnote": "모든 드라이버, 코퍼스, `tools/list` 토큰 카운터(`tiktoken o200k_base`)가 저장소에 포함되어 있습니다 — [첫날 벤치마크](https://vshulcz.github.io/deja-vu/guide/day-zero.html) &middot; [전체 비교](https://vshulcz.github.io/deja-vu/guide/compare.html) &middot; [LongMemEval &amp; LoCoMo 결과](https://vshulcz.github.io/deja-vu/guide/benchmarks.html)."
+      },
+      "matrix": {
+        "summary": "에이전트별 지원 기능",
+        "headers": ["에이전트", "MCP 검색", "자동 회상", "Skill", "명령", "재개", "인계", "필수 요구"],
+        "paste": "붙여넣기",
+        "legend": "✅ 동작 &middot; — 가능하나 미구현 &middot; ✕ 에이전트에 해당 기능 없음 &middot; ⚠ 상위 도구 대기 &middot; ? 미조사"
+      },
+      "packages": {
+        "headers": ["에이전트 / 클라이언트", "패키지", "설치 명령"]
+      }
+    },
+    "es": {
+      "badges": {
+        "website": "Sitio web",
+        "live_demo": "Demo en vivo",
+        "docs": "Documentación",
+        "docs_url": "https://vshulcz.github.io/deja-vu/guide/getting-started.html",
+        "benchmarks": "Benchmarks",
+        "compare": "Comparativa",
+        "architecture": "Arquitectura"
+      },
+      "install_hero": {
+        "comment": "instalar y conectar los agentes detectados (~10 s)",
+        "caption": "También vía Homebrew, Scoop/winget y plugins nativos para Claude Code, Codex, Gemini CLI y opencode — consulta <a href=\"#install\">Instalación</a>."
+      },
+      "metrics": {
+        "recall_title": "Recall",
+        "recall_value": "<b>97.2% R@5</b> (LongMemEval-S)",
+        "recall_sub": "las 500 preguntas",
+        "token_title": "Coste en tokens",
+        "token_value": "<b>58% menos tokens</b> en tareas repetidas",
+        "token_sub": "53,558 vs 126,222 · 477 tokens de esquema/turno · 0 llamadas LLM",
+        "speed_title": "Velocidad",
+        "speed_value": "<b>13.6 s</b> para indexar 19,195 sesiones",
+        "speed_sub": "0.7–0.8 ms en proceso · 26 ms primera respuesta · 97 ms p50"
+      },
+      "compare": {
+        "heading": "Comparativa",
+        "headers": [
+          "Herramienta",
+          "Historial previo (día cero)",
+          "Requiere LLM / clave",
+          "Impuesto MCP / turno",
+          "Indexar 19,195 sesiones",
+          "Huella en ejecución"
+        ],
+        "deja": [
+          "**Sí** — {{harnesses}} agentes (`36/100` hit@5)",
+          "**No** (`$0`)",
+          "**477 tokens** (1 herramienta)",
+          "**13.6 s** (`97 ms` p50)",
+          "**18.6 MB** binario Go, sin demonio"
+        ],
+        "claude_mem": [
+          "No — empieza vacío (`0/100`)",
+          "Sí (observador con modelo)",
+          "2,307 tokens (15 herramientas)",
+          "— (solo hacia adelante)",
+          "Worker Bun + SQLite + Chroma"
+        ],
+        "mempalace": [
+          "Vía `mine` (`20/100` hit@5)",
+          "Embeddings locales",
+          "8,183 tokens (45 herramientas)",
+          "≈3 h (`2.6 s` p50)",
+          "312 MB + modelo 168 MB + Chroma"
+        ],
+        "agentmemory": [
+          "Importación JSONL Claude (`34/100`)",
+          "Opcional (BM25 sin clave)",
+          "745 tokens (7 herramientas)",
+          "95 s (`145 ms` p50)",
+          "689 MB npm + 28 MB motor, 4 puertos"
+        ],
+        "mem0": [
+          "No — solo graba en adelante",
+          "Sí (`gpt-5-mini` / API)",
+          "Cloud / Docker / SDK",
+          "— (solo hacia adelante)",
+          "API en la nube o servidor Docker"
+        ],
+        "footnote": "Todos los drivers, corpus y el contador de tokens de `tools/list` (`tiktoken o200k_base`) están en este repo — [benchmark día cero](https://vshulcz.github.io/deja-vu/guide/day-zero.html) &middot; [comparativa completa](https://vshulcz.github.io/deja-vu/guide/compare.html) &middot; [LongMemEval y LoCoMo](https://vshulcz.github.io/deja-vu/guide/benchmarks.html)."
+      },
+      "matrix": {
+        "summary": "Qué soporta cada agente",
+        "headers": ["Agente", "MCP recall", "Auto-recall", "Skill", "Comando", "Reanudar", "Handoff", "Requisitos"],
+        "paste": "pegar",
+        "legend": "✅ funciona &middot; — posible, pendiente &middot; ✕ sin mecanismo en el agente &middot; ⚠ esperando al agente &middot; ? sin investigar"
+      },
+      "packages": {
+        "headers": ["Agente / Cliente", "Paquete", "Instalación"]
+      }
+    },
+    "pt": {
+      "badges": {
+        "website": "Site",
+        "live_demo": "Demo ao vivo",
+        "docs": "Docs",
+        "docs_url": "https://vshulcz.github.io/deja-vu/guide/getting-started.html",
+        "benchmarks": "Benchmarks",
+        "compare": "Comparação",
+        "architecture": "Arquitetura"
+      },
+      "install_hero": {
+        "comment": "instalar e conectar agentes detectados (~10 s)",
+        "caption": "Também via Homebrew, Scoop/winget e plugins nativos para Claude Code, Codex, Gemini CLI e opencode — veja <a href=\"#install\">Instalação</a>."
+      },
+      "metrics": {
+        "recall_title": "Recall",
+        "recall_value": "<b>97.2% R@5</b> (LongMemEval-S)",
+        "recall_sub": "todas as 500 perguntas",
+        "token_title": "Custo de tokens",
+        "token_value": "<b>58% menos tokens</b> em tarefas repetidas",
+        "token_sub": "53,558 vs 126,222 · 477 tokens de esquema/turno · 0 chamadas LLM",
+        "speed_title": "Velocidade",
+        "speed_value": "<b>13.6 s</b> para indexar 19,195 sessões",
+        "speed_sub": "0.7–0.8 ms no processo · 26 ms 1ª resposta · 97 ms p50"
+      },
+      "compare": {
+        "heading": "Como se compara",
+        "headers": [
+          "Ferramenta",
+          "Histórico existente (dia zero)",
+          "Requer LLM / chave",
+          "Custo MCP / turno",
+          "Indexar 19,195 sessões",
+          "Pegada em execução"
+        ],
+        "deja": [
+          "**Sim** — {{harnesses}} agentes (`36/100` hit@5)",
+          "**Não** (`$0`)",
+          "**477 tokens** (1 ferramenta)",
+          "**13.6 s** (`97 ms` p50)",
+          "**18.6 MB** binário Go, sem daemon"
+        ],
+        "claude_mem": [
+          "Não — começa vazio (`0/100`)",
+          "Sim (observador com modelo)",
+          "2,307 tokens (15 ferramentas)",
+          "— (apenas adiante)",
+          "Worker Bun + SQLite + Chroma"
+        ],
+        "mempalace": [
+          "Via `mine` (`20/100` hit@5)",
+          "Embeddings locais",
+          "8,183 tokens (45 ferramentas)",
+          "≈3 h (`2.6 s` p50)",
+          "312 MB + modelo 168 MB + Chroma"
+        ],
+        "agentmemory": [
+          "Importação JSONL Claude (`34/100`)",
+          "Opcional (BM25 sem chave)",
+          "745 tokens (7 ferramentas)",
+          "95 s (`145 ms` p50)",
+          "689 MB npm + 28 MB motor, 4 portas"
+        ],
+        "mem0": [
+          "Não — grava apenas adiante",
+          "Sim (`gpt-5-mini` / API)",
+          "Hosted / Docker / SDK",
+          "— (apenas adiante)",
+          "API em nuvem ou servidor Docker"
+        ],
+        "footnote": "Cada driver, corpus e contador de tokens de `tools/list` (`tiktoken o200k_base`) está neste repo — [benchmark dia zero](https://vshulcz.github.io/deja-vu/guide/day-zero.html) &middot; [comparação completa](https://vshulcz.github.io/deja-vu/guide/compare.html) &middot; [LongMemEval e LoCoMo](https://vshulcz.github.io/deja-vu/guide/benchmarks.html)."
+      },
+      "matrix": {
+        "summary": "O que cada agente suporta",
+        "headers": ["Agente", "MCP recall", "Auto-recall", "Skill", "Comando", "Retomar", "Handoff", "Requisitos"],
+        "paste": "colar",
+        "legend": "✅ funciona &middot; — possível, pendente &middot; ✕ sem suporte no agente &middot; ⚠ aguardando o agente &middot; ? não investigado"
+      },
+      "packages": {
+        "headers": ["Agente / Cliente", "Pacote", "Instalação"]
+      }
+    },
+    "fr": {
+      "badges": {
+        "website": "Site web",
+        "live_demo": "Démo en ligne",
+        "docs": "Docs",
+        "docs_url": "https://vshulcz.github.io/deja-vu/guide/getting-started.html",
+        "benchmarks": "Benchmarks",
+        "compare": "Comparatif",
+        "architecture": "Architecture"
+      },
+      "install_hero": {
+        "comment": "installer et connecter les agents détectés (~10 s)",
+        "caption": "Également via Homebrew, Scoop/winget et les plugins natifs pour Claude Code, Codex, Gemini CLI et opencode — voir <a href=\"#install\">Installation</a>."
+      },
+      "metrics": {
+        "recall_title": "Rappel (Recall)",
+        "recall_value": "<b>97.2% R@5</b> (LongMemEval-S)",
+        "recall_sub": "sur les 500 questions",
+        "token_title": "Coût en tokens",
+        "token_value": "<b>58% de tokens en moins</b>",
+        "token_sub": "53,558 vs 126,222 · 477 tokens de schéma/tour · 0 appel LLM",
+        "speed_title": "Vitesse",
+        "speed_value": "<b>13.6 s</b> pour indexer 19,195 sessions",
+        "speed_sub": "0.7–0.8 ms en mémoire · 26 ms 1re réponse · 97 ms p50"
+      },
+      "compare": {
+        "heading": "Comparaison",
+        "headers": [
+          "Outil",
+          "Historique existant (jour zéro)",
+          "LLM / clé requis",
+          "Taxe schéma MCP / tour",
+          "Indexer 19,195 sessions",
+          "Empreinte d’exécution"
+        ],
+        "deja": [
+          "**Oui** — {{harnesses}} agents (`36/100` hit@5)",
+          "**Non** (`$0`)",
+          "**477 tokens** (1 outil)",
+          "**13.6 s** (`97 ms` p50)",
+          "**18.6 MB** binaire Go, sans démon"
+        ],
+        "claude_mem": [
+          "Non — part de zéro (`0/100`)",
+          "Oui (modèle observateur)",
+          "2,307 tokens (15 outils)",
+          "— (enregistrement futur uniquement)",
+          "Worker Bun + SQLite + Chroma"
+        ],
+        "mempalace": [
+          "Via `mine` (`20/100` hit@5)",
+          "Embeddings locaux",
+          "8,183 tokens (45 outils)",
+          "≈3 h (`2.6 s` p50)",
+          "312 MB + modèle 168 MB + Chroma"
+        ],
+        "agentmemory": [
+          "Import JSONL Claude (`34/100`)",
+          "Optionnel (BM25 sans clé)",
+          "745 tokens (7 outils)",
+          "95 s (`145 ms` p50)",
+          "689 MB npm + moteur 28 MB, 4 ports"
+        ],
+        "mem0": [
+          "Non — enregistrement futur",
+          "Oui (`gpt-5-mini` / API)",
+          "Cloud / Docker / SDK",
+          "— (enregistrement futur)",
+          "API cloud ou serveur Docker"
+        ],
+        "footnote": "Chaque pilote, corpus et compteur de tokens `tools/list` (`tiktoken o200k_base`) est dans ce dépôt — [benchmark jour zéro](https://vshulcz.github.io/deja-vu/guide/day-zero.html) &middot; [comparaison complète](https://vshulcz.github.io/deja-vu/guide/compare.html) &middot; [LongMemEval et LoCoMo](https://vshulcz.github.io/deja-vu/guide/benchmarks.html)."
+      },
+      "matrix": {
+        "summary": "Fonctionnalités par agent",
+        "headers": ["Agent", "MCP recall", "Auto-rappel", "Skill", "Commande", "Reprise", "Passation", "Prérequis"],
+        "paste": "coller",
+        "legend": "✅ fonctionne &middot; — possible, non implémenté &middot; ✕ absent de l’agent &middot; ⚠ en attente côté agent &middot; ? non vérifié"
+      },
+      "packages": {
+        "headers": ["Agent / Client", "Paquet", "Installation"]
+      }
+    },
+    "de": {
+      "badges": {
+        "website": "Website",
+        "live_demo": "Live-Demo",
+        "docs": "Doku",
+        "docs_url": "https://vshulcz.github.io/deja-vu/guide/getting-started.html",
+        "benchmarks": "Benchmarks",
+        "compare": "Vergleich",
+        "architecture": "Architektur"
+      },
+      "install_hero": {
+        "comment": "installieren und erkannte Agenten automatisch verdrahten (~10 s)",
+        "caption": "Auch via Homebrew, Scoop/winget sowie native Plugins für Claude Code, Codex, Gemini CLI und opencode — siehe <a href=\"#install\">Installation</a>."
+      },
+      "metrics": {
+        "recall_title": "Recall",
+        "recall_value": "<b>97.2% R@5</b> (LongMemEval-S)",
+        "recall_sub": "alle 500 Fragen",
+        "token_title": "Token-Verbrauch",
+        "token_value": "<b>58% weniger Tokens</b> bei Wiederholungen",
+        "token_sub": "53,558 vs 126,222 · 477 Schema-Tokens/Turn · 0 LLM-Aufrufe",
+        "speed_title": "Geschwindigkeit",
+        "speed_value": "<b>13.6 s</b> für 19,195 Sessions",
+        "speed_sub": "0.7–0.8 ms im Prozess · 26 ms erste Antwort · 97 ms p50"
+      },
+      "compare": {
+        "heading": "Vergleich",
+        "headers": [
+          "Tool",
+          "Bestehender Verlauf (Tag 0)",
+          "LLM / Key nötig",
+          "MCP-Schema-Overhead / Turn",
+          "19,195 Sessions bauen",
+          "Laufzeit-Footprint"
+        ],
+        "deja": [
+          "**Ja** — {{harnesses}} Agenten (`36/100` hit@5)",
+          "**Nein** (`$0`)",
+          "**477 Tokens** (1 Tool)",
+          "**13.6 s** (`97 ms` p50)",
+          "**18.6 MB** Go-Binary, kein Daemon"
+        ],
+        "claude_mem": [
+          "Nein — startet leer (`0/100`)",
+          "Ja (Model-Observer)",
+          "2,307 Tokens (15 Tools)",
+          "— (nur vorwärts)",
+          "Bun-Worker + SQLite + Chroma"
+        ],
+        "mempalace": [
+          "Über `mine` (`20/100` hit@5)",
+          "Lokale Embeddings",
+          "8,183 Tokens (45 Tools)",
+          "≈3 h (`2.6 s` p50)",
+          "312 MB + 168 MB Modell + Chroma"
+        ],
+        "agentmemory": [
+          "Claude JSONL Import (`34/100`)",
+          "Optional (BM25 ohne Key)",
+          "745 Tokens (7 Tools)",
+          "95 s (`145 ms` p50)",
+          "689 MB npm + 28 MB Engine, 4 Ports"
+        ],
+        "mem0": [
+          "Nein — zeichnet nur neu auf",
+          "Ja (`gpt-5-mini` / API)",
+          "Hosted / Docker / SDK",
+          "— (nur vorwärts)",
+          "Cloud-API oder Docker-Server"
+        ],
+        "footnote": "Jeder Treiber, Korpus und `tools/list`-Token-Zähler (`tiktoken o200k_base`) liegt in diesem Repo — [Day-Zero-Benchmark](https://vshulcz.github.io/deja-vu/guide/day-zero.html) &middot; [vollständiger Vergleich](https://vshulcz.github.io/deja-vu/guide/compare.html) &middot; [LongMemEval &amp; LoCoMo](https://vshulcz.github.io/deja-vu/guide/benchmarks.html)."
+      },
+      "matrix": {
+        "summary": "Was jeder Agent unterstützt",
+        "headers": ["Agent", "MCP recall", "Auto-recall", "Skill", "Command", "Resume", "Handoff", "Voraussetzung"],
+        "paste": "einfügen",
+        "legend": "✅ funktioniert &middot; — möglich, noch offen &middot; ✕ kein Mechanismus im Agenten &middot; ⚠ wartet auf Agenten &middot; ? ungeprüft"
+      },
+      "packages": {
+        "headers": ["Agent / Client", "Paket", "Installation"]
+      }
+    },
+    "ru": {
+      "badges": {
+        "website": "Сайт",
+        "live_demo": "Живое демо",
+        "docs": "Документация",
+        "docs_url": "https://vshulcz.github.io/deja-vu/ru/guide/getting-started.html",
+        "benchmarks": "Бенчмарки",
+        "compare": "Сравнение",
+        "architecture": "Архитектура"
+      },
+      "install_hero": {
+        "comment": "установить и подключить найденных агентов (~10 с)",
+        "caption": "Также доступно через Homebrew, Scoop/winget и нативные плагины для Claude Code, Codex, Gemini CLI и opencode — см. <a href=\"#install\">Установка</a>."
+      },
+      "metrics": {
+        "recall_title": "Полнота",
+        "recall_value": "<b>97.2% R@5</b> (LongMemEval-S)",
+        "recall_sub": "все 500 вопросов",
+        "token_title": "Расход токенов",
+        "token_value": "<b>на 58% меньше токенов</b> на повторных задачах",
+        "token_sub": "53,558 vs 126,222 · 477 токенов схемы/ход · 0 вызовов LLM",
+        "speed_title": "Скорость",
+        "speed_value": "<b>13.6 с</b> на индексацию 19,195 сессий",
+        "speed_sub": "0.7–0.8 мс в процессе · 26 мс первый ответ · 97 мс p50"
+      },
+      "compare": {
+        "heading": "Сравнение",
+        "headers": [
+          "Инструмент",
+          "Прошлая история (сразу)",
+          "Нужен LLM / ключ",
+          "Налог схемы MCP / ход",
+          "Индекс 19,195 сессий",
+          "Размер в рантайме"
+        ],
+        "deja": [
+          "**Да** — {{harnesses}} агента (`36/100` hit@5)",
+          "**Нет** (`$0`)",
+          "**477 токенов** (1 инструмент)",
+          "**13.6 с** (`97 ms` p50)",
+          "**18.6 MB** Go-бинарник, без демона"
+        ],
+        "claude_mem": [
+          "Нет — стартует пустым (`0/100`)",
+          "Да (модель-наблюдатель)",
+          "2,307 токенов (15 инструментов)",
+          "— (только вперёд)",
+          "Bun-воркер + SQLite + Chroma"
+        ],
+        "mempalace": [
+          "Через `mine` (`20/100` hit@5)",
+          "Локальные эмбеддинги",
+          "8,183 токена (45 инструментов)",
+          "≈3 ч (`2.6 s` p50)",
+          "312 MB + модель 168 MB + Chroma"
+        ],
+        "agentmemory": [
+          "Импорт Claude JSONL (`34/100`)",
+          "Опционально (BM25 без ключа)",
+          "745 токенов (7 инструментов)",
+          "95 с (`145 ms` p50)",
+          "689 MB npm + движок 28 MB, 4 порта"
+        ],
+        "mem0": [
+          "Нет — запись только вперёд",
+          "Да (`gpt-5-mini` / API)",
+          "Облако / Docker / SDK",
+          "— (только вперёд)",
+          "Облачный API или Docker-сервер"
+        ],
+        "footnote": "97.2% R@5 — LongMemEval-S (все 500 вопросов); 36/100 hit@5 — более жёсткий day-zero прогон по 100 сырым запросам без предподготовки. Все драйверы, корпуса и счётчик токенов `tools/list` (`tiktoken o200k_base`) лежат в этом репозитории — [day-zero бенчмарк](https://vshulcz.github.io/deja-vu/guide/day-zero.html) &middot; [полное сравнение](https://vshulcz.github.io/deja-vu/guide/compare.html) &middot; [прогоны LongMemEval и LoCoMo](https://vshulcz.github.io/deja-vu/guide/benchmarks.html)."
+      },
+      "matrix": {
+        "summary": "Что поддерживает каждый агент",
+        "headers": ["Агент", "MCP recall", "Авто-поиск", "Skill", "Команда", "Resume", "Handoff", "Зависимости"],
+        "paste": "вставка",
+        "legend": "✅ работает &middot; — возможно, пока не сделано &middot; ✕ у агента нет механизма &middot; ⚠ ждём сам агент &middot; ? не проверено"
+      },
+      "packages": {
+        "headers": ["Агент / Клиент", "Пакет", "Установка"]
+      }
+    },
+    "tr": {
+      "badges": {
+        "website": "Web sitesi",
+        "live_demo": "Canlı demo",
+        "docs": "Belgeler",
+        "docs_url": "https://vshulcz.github.io/deja-vu/guide/getting-started.html",
+        "benchmarks": "Kıyaslamalar",
+        "compare": "Karşılaştırma",
+        "architecture": "Mimari"
+      },
+      "install_hero": {
+        "comment": "kur ve algılanan ajanları bağla (~10 sn)",
+        "caption": "Homebrew, Scoop/winget ve Claude Code, Codex, Gemini CLI ile opencode için yerel eklentilerle de kurulabilir — bkz. <a href=\"#install\">Kurulum</a>."
+      },
+      "metrics": {
+        "recall_title": "Geri çağırma",
+        "recall_value": "<b>97.2% R@5</b> (LongMemEval-S)",
+        "recall_sub": "500 sorunun tamamı",
+        "token_title": "Token maliyeti",
+        "token_value": "Tekrarlanan görevlerde <b>58% daha az token</b>",
+        "token_sub": "53,558 vs 126,222 · tur başına 477 şema tokenı · 0 LLM çağrısı",
+        "speed_title": "Hız",
+        "speed_value": "19,195 oturumu <b>13.6 s</b> içinde indeksler",
+        "speed_sub": "işlem içi 0.7–0.8 ms · 26 ms ilk yanıt · 97 ms p50"
+      },
+      "compare": {
+        "heading": "Karşılaştırma",
+        "headers": [
+          "Araç",
+          "Mevcut geçmiş (ilk gün)",
+          "LLM / anahtar gerekli mi",
+          "MCP şema maliyeti / tur",
+          "19,195 oturum indeksleme",
+          "Çalışma boyutu"
+        ],
+        "deja": [
+          "**Evet** — {{harnesses}} ajan (`36/100` hit@5)",
+          "**Hayır** (`$0`)",
+          "**477 token** (1 araç)",
+          "**13.6 s** (`97 ms` p50)",
+          "**18.6 MB** Go ikili dosyası, daemon yok"
+        ],
+        "claude_mem": [
+          "Hayır — boş başlar (`0/100`)",
+          "Evet (model gözlemcisi)",
+          "2,307 token (15 araç)",
+          "— (yalnızca ileriye dönük)",
+          "Bun worker + SQLite + Chroma"
+        ],
+        "mempalace": [
+          "`mine` ile (`20/100` hit@5)",
+          "Yerel gömme modeli",
+          "8,183 token (45 araç)",
+          "≈3 saat (`2.6 s` p50)",
+          "312 MB + 168 MB model + Chroma"
+        ],
+        "agentmemory": [
+          "Claude JSONL içe aktarma (`34/100`)",
+          "İsteğe bağlı (anahtarsız BM25)",
+          "745 token (7 araç)",
+          "95 s (`145 ms` p50)",
+          "689 MB npm + 28 MB motor, 4 port"
+        ],
+        "mem0": [
+          "Hayır — yalnızca ileri kaydeder",
+          "Evet (`gpt-5-mini` / API)",
+          "Barındırılan / Docker / SDK",
+          "— (yalnızca ileriye dönük)",
+          "Bulut API veya Docker sunucusu"
+        ],
+        "footnote": "Tüm sürücüler, derlem ve `tools/list` token sayacı (`tiktoken o200k_base`) bu depodadır — [ilk gün testi](https://vshulcz.github.io/deja-vu/guide/day-zero.html) &middot; [tam karşılaştırma](https://vshulcz.github.io/deja-vu/guide/compare.html) &middot; [LongMemEval &amp; LoCoMo](https://vshulcz.github.io/deja-vu/guide/benchmarks.html)."
+      },
+      "matrix": {
+        "summary": "Her birinin destekledikleri",
+        "headers": ["Ajan", "MCP recall", "Oto-çağırma", "Skill", "Komut", "Devam", "Devretme", "Gereksinim"],
+        "paste": "yapıştır",
+        "legend": "✅ çalışır &middot; — mümkün, henüz yapılmadı &middot; ✕ ajanda mekanizma yok &middot; ⚠ ajan desteği bekleniyor &middot; ? incelenmedi"
+      },
+      "packages": {
+        "headers": ["Ajan / İstemci", "Paket", "Kurulum"]
+      }
+    },
+    "hi": {
+      "badges": {
+        "website": "वेबसाइट",
+        "live_demo": "लाइव डेमो",
+        "docs": "दस्तावेज़",
+        "docs_url": "https://vshulcz.github.io/deja-vu/guide/getting-started.html",
+        "benchmarks": "बेंचमार्क",
+        "compare": "तुलना",
+        "architecture": "आर्किटेक्चर"
+      },
+      "install_hero": {
+        "comment": "इंस्टॉल करें और पहचाने गए एजेंट ऑटो-वायर करें (~10 s)",
+        "caption": "Homebrew, Scoop/winget तथा Claude Code, Codex, Gemini CLI और opencode के नेटिव प्लगइन से भी उपलब्ध — देखें <a href=\"#install\">इंस्टॉल</a>।"
+      },
+      "metrics": {
+        "recall_title": "रीकॉल",
+        "recall_value": "<b>97.2% R@5</b> (LongMemEval-S)",
+        "recall_sub": "सभी 500 प्रश्न",
+        "token_title": "टोकन लागत",
+        "token_value": "दोहराए गए कार्यों पर <b>58% कम टोकन</b>",
+        "token_sub": "53,558 बनाम 126,222 · 477 स्कीमा टोकन/टर्न · 0 LLM कॉल",
+        "speed_title": "गति",
+        "speed_value": "19,195 सत्रों को इंडेक्स करने में <b>13.6 s</b>",
+        "speed_sub": "इन-प्रोसेस 0.7–0.8 ms · 26 ms पहला उत्तर · 97 ms p50"
+      },
+      "compare": {
+        "heading": "तुलना",
+        "headers": [
+          "टूल",
+          "मौजूदा इतिहास (पहले दिन)",
+          "LLM / कुंजी आवश्यक",
+          "MCP स्कीमा लागत / टर्न",
+          "19,195 सत्र बिल्ड",
+          "रनटाइम फ़ुटप्रिंट"
+        ],
+        "deja": [
+          "**हाँ** — {{harnesses}} एजेंट (`36/100` hit@5)",
+          "**नहीं** (`$0`)",
+          "**477 टोकन** (1 टूल)",
+          "**13.6 s** (`97 ms` p50)",
+          "**18.6 MB** Go बाइनरी, कोई डेमन नहीं"
+        ],
+        "claude_mem": [
+          "नहीं — खाली शुरू होता है (`0/100`)",
+          "हाँ (मॉडल ऑब्ज़र्वर)",
+          "2,307 टोकन (15 टूल)",
+          "— (केवल आगे की रिकॉर्डिंग)",
+          "Bun वर्कर + SQLite + Chroma"
+        ],
+        "mempalace": [
+          "`mine` द्वारा (`20/100` hit@5)",
+          "लोकल एम्बेडिंग्स",
+          "8,183 टोकन (45 टूल)",
+          "≈3 h (`2.6 s` p50)",
+          "312 MB + 168 MB मॉडल + Chroma"
+        ],
+        "agentmemory": [
+          "Claude JSONL आयात (`34/100`)",
+          "वैकल्पिक (कुंजी-रहित BM25)",
+          "745 टोकन (7 टूल)",
+          "95 s (`145 ms` p50)",
+          "689 MB npm + 28 MB इंजन, 4 पोर्ट"
+        ],
+        "mem0": [
+          "नहीं — केवल आगे रिकॉर्ड करता है",
+          "हाँ (`gpt-5-mini` / API)",
+          "होस्टेड / Docker / SDK",
+          "— (केवल आगे की रिकॉर्डिंग)",
+          "क्लाउड API या Docker सर्वर"
+        ],
+        "footnote": "हर ड्राइवर, कॉर्पस और `tools/list` टोकन काउंटर (`tiktoken o200k_base`) इसी रेपो में है — [डे-ज़ीरो बेंचमार्क](https://vshulcz.github.io/deja-vu/guide/day-zero.html) &middot; [पूरी तुलना](https://vshulcz.github.io/deja-vu/guide/compare.html) &middot; [LongMemEval व LoCoMo परिणाम](https://vshulcz.github.io/deja-vu/guide/benchmarks.html)।"
+      },
+      "matrix": {
+        "summary": "हर एजेंट क्या सपोर्ट करता है",
+        "headers": ["एजेंट", "MCP रीकॉल", "ऑटो-रीकॉल", "Skill", "कमांड", "रीज़्यूम", "हैंडऑफ़", "आवश्यकता"],
+        "paste": "पेस्ट",
+        "legend": "✅ काम करता है &middot; — संभव, अभी बना नहीं &middot; ✕ एजेंट में सुविधा नहीं &middot; ⚠ अपस्ट्रीम प्रतीक्षारत &middot; ? जांचा नहीं"
+      },
+      "packages": {
+        "headers": ["एजेंट / क्लाइंट", "पैकेज", "इंस्टॉल"]
+      }
+    }
+  }
+}

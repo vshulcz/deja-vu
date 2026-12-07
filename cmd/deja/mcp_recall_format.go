@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/vshulcz/deja-vu/internal/app"
 	"github.com/vshulcz/deja-vu/internal/digest"
@@ -180,7 +182,7 @@ func writeRecallLead(b *strings.Builder, result index.SearchResult, hits []searc
 	}
 	switch {
 	case result.Stemmed, result.Fuzzy:
-		writeFormsLine(b, result)
+		writeFormsLine(b, result, absent && !cover.aboutIt())
 	case result.Tier == search.TierError:
 		fmt.Fprintln(b, "No exact match; these sessions hit the same error (matched by signature).")
 	case result.Directory != "" && strictShown == 0:
@@ -247,13 +249,109 @@ func writeRecallLead(b *strings.Builder, result index.SearchResult, hits []searc
 	return namesTheAsked, saidNothing
 }
 
+const maxRecallFormsPerToken = 3
+
 // writeFormsLine names the word forms or close spellings the ladder used.
-func writeFormsLine(b *strings.Builder, result index.SearchResult) {
+func writeFormsLine(b *strings.Builder, result index.SearchResult, omitExpansions bool) {
+	items := recallFormsSummary(result.Variants, result.Stemmed, omitExpansions)
+	if len(items) == 0 {
+		return
+	}
 	how := "word forms"
 	if !result.Stemmed {
 		how = "close spellings"
 	}
-	fmt.Fprintf(b, "No exact match; using %s: %s\n", how, joinWordsCapped(fuzzySummary(result.Variants)))
+	fmt.Fprintf(b, "No exact match; using %s: %s\n", how, joinWordsCapped(items))
+}
+
+func recallFormsSummary(variants map[string][]string, stemmed, omitExpansions bool) []string {
+	if len(variants) == 0 {
+		return nil
+	}
+	tokens := make([]string, 0, len(variants))
+	for tok := range variants {
+		tokens = append(tokens, tok)
+	}
+	slices.Sort(tokens)
+	var out []string
+	for _, token := range tokens {
+		ignored := false
+		seen := make(map[string]bool)
+		var kept []string
+		for _, value := range variants[token] {
+			if value == "" {
+				ignored = true
+				continue
+			}
+			if omitExpansions || value == token || seen[value] {
+				continue
+			}
+			if stemmed && !isCleanStemVariant(token, value) {
+				continue
+			}
+			seen[value] = true
+			kept = append(kept, value)
+		}
+		if ignored {
+			out = append(out, token+" (ignored: no session matches it with the rest)")
+		}
+		if len(kept) == 0 {
+			continue
+		}
+		slices.SortFunc(kept, func(a, b string) int {
+			if ca, cb := utf8.RuneCountInString(a), utf8.RuneCountInString(b); ca != cb {
+				return ca - cb
+			}
+			return strings.Compare(a, b)
+		})
+		if len(kept) > maxRecallFormsPerToken {
+			kept = kept[:maxRecallFormsPerToken]
+		}
+		if len(kept) == 1 {
+			out = append(out, token+" -> "+kept[0])
+		} else {
+			out = append(out, token+" -> "+strings.Join(kept, "/"))
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+func isCleanStemVariant(token, value string) bool {
+	hasNoise := func(s string, digits bool) bool {
+		for _, r := range s {
+			if digits && unicode.IsDigit(r) {
+				return true
+			}
+			if !digits && (r == '_' || r == '-' || r == '/' || r == '.') {
+				return true
+			}
+		}
+		return false
+	}
+	if (hasNoise(value, true) && !hasNoise(token, true)) || (hasNoise(value, false) && !hasNoise(token, false)) {
+		return false
+	}
+	tr := []rune(strings.ToLower(strings.TrimSpace(token)))
+	vr := []rune(strings.ToLower(strings.TrimSpace(value)))
+	if len(tr) < 3 || len(vr) < 3 {
+		return false
+	}
+	if len(vr) > len(tr)+5 || len(tr) > len(vr)+4 {
+		return false
+	}
+	lcp := commonPrefixRunes(tr, vr)
+	return lcp >= 3 && lcp >= (len(tr)+1)/2
+}
+
+func commonPrefixRunes(a, b []rune) int {
+	n := min(len(a), len(b))
+	for i := range n {
+		if a[i] != b[i] {
+			return i
+		}
+	}
+	return n
 }
 
 // writeRecallHitHeadBudgeted writes one hit's header, its marks and its

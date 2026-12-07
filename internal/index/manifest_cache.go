@@ -213,6 +213,7 @@ func Stamp(dir string) string {
 // in-memory Manifest from before that atomic replacement.
 func invalidateManifestCache(dir string) {
 	invalidateSnapshot(dir)
+	invalidateExperienceMemo(dir)
 }
 
 // The token catalog is every distinct token in the corpus — 180k strings on a

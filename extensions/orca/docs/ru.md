@@ -1,6 +1,8 @@
 # deja-vu для Orca
 
-[English](../README.md) | [简体中文](zh.md) | [繁體中文](zh-TW.md) | [日本語](ja.md) | [한국어](ko.md) | [Español](es.md) | [Português](pt.md) | [Français](fr.md) | [Deutsch](de.md) | Русский | [Türkçe](tr.md) | [हिन्दी](hi.md)
+<!-- ext-lang-switcher:start -->
+[English](../README.md) | [简体中文](zh.md) | [日本語](ja.md) | [한국어](ko.md) | Русский
+<!-- ext-lang-switcher:end -->
 
 Плагин Orca v2 (`trusted-worker`) для `deja` — даёт память по сессиям из 53 инструментов ИИ-разработки (Claude Code, Codex, Cursor, opencode, Gemini CLI, Orca и других), включая историю, записанную ещё до установки `deja`.
 
@@ -47,3 +49,5 @@ deja install orca-auto
 ## Лицензия
 
 [MIT](../LICENSE)
+
+<!-- source-sha256: 6960ace58fef15e8 -->

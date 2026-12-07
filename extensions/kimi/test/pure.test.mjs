@@ -1,6 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, chmodSync } from "node:fs"
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync, chmodSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
@@ -206,3 +206,29 @@ test("the MCP launcher stands down when the installer already declared the serve
     rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test("kimi plugin manifests match plugin-namespaced and direct deja MCP tool names", () => {
+  const packedText = readFileSync(new URL("../kimi.plugin.json", import.meta.url), "utf8")
+  const rootText = readFileSync(new URL("../../../kimi.plugin.json", import.meta.url), "utf8")
+  const packed = JSON.parse(packedText)
+  const root = JSON.parse(rootText)
+  const normalizePaths = (text) => text.replaceAll('"./', '"./extensions/kimi/').replaceAll("node ./", "node ./extensions/kimi/")
+  assert.deepEqual(
+    JSON.parse(normalizePaths(packedText)),
+    root,
+    "extensions/kimi/kimi.plugin.json and root kimi.plugin.json must stay in sync",
+  )
+
+  for (const manifest of [packed, root]) {
+    const entry = manifest.hooks.find((h) => h.event === "PreToolUse" && String(h.command).includes("hook-mcp-call"))
+    assert.ok(entry, "PreToolUse hook-mcp-call entry must exist")
+    const re = new RegExp(entry.matcher)
+    for (const name of ["mcp__plugin-deja_deja__deja", "mcp__deja__deja"]) {
+      assert.equal(re.test(name), true, `matcher ${entry.matcher} should match ${name}`)
+    }
+    for (const name of ["mcp__other__deja", "mcp__plugin-other_other__deja", "Edit"]) {
+      assert.equal(re.test(name), false, `matcher ${entry.matcher} must not match ${name}`)
+    }
+  }
+})
+

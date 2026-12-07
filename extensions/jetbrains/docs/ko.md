@@ -1,7 +1,9 @@
 # deja-vu for JetBrains IDEs
 
 [![#1 Go Repository Of The Day](https://trendshift.io/api/badge/trendshift/repositories/83640/daily?language=Go)](https://trendshift.io/repositories/83640)
-[English](../README.md) | [简体中文](zh.md) | [繁體中文](zh-TW.md) | [日本語](ja.md) | 한국어 | [Español](es.md) | [Português](pt.md) | [Français](fr.md) | [Deutsch](de.md) | [Русский](ru.md) | [Türkçe](tr.md) | [हिन्दी](hi.md)
+<!-- ext-lang-switcher:start -->
+[English](../README.md) | [简体中文](zh.md) | [日本語](ja.md) | 한국어 | [Русский](ru.md)
+<!-- ext-lang-switcher:end -->
 
 IntelliJ IDEA, GoLand, PyCharm, WebStorm, RustRover, CLion, PhpStorm, Rider(`2024.2+`)를 위한 로컬 에이전트 간 세션 검색, AI 라인 Blame, 핸드오프 플러그인입니다.
 
@@ -65,3 +67,5 @@ git을 통해 `.deja/memory.jsonl`에 검증된 프로젝트 결정 사항과 �
 ## 라이선스
 
 MIT — [github.com/vshulcz/deja-vu](https://github.com/vshulcz/deja-vu)
+
+<!-- source-sha256: c9e29d391b80ecd7 -->

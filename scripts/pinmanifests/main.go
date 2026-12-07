@@ -84,6 +84,10 @@ const (
 	// two have to be the release's.
 	specKitExtension = "extensions/spec-kit/extension.yml"
 	vscodeExtension  = "extensions/vscode/package.json"
+	orcaPlugin       = "extensions/orca/orca-plugin.json"
+	orcaPackage      = "extensions/orca/package.json"
+	codewhalePlugin  = "extensions/codewhale/.claude-plugin/plugin.json"
+	codewhalePackage = "extensions/codewhale/package.json"
 	siteIndex        = "docs/index.html"
 	releaseAPI       = "https://api.github.com/repos/vshulcz/deja-vu/releases/latest"
 	assetBase        = "https://github.com/vshulcz/deja-vu/releases/download"
@@ -191,6 +195,10 @@ func targets() map[string]func(pins) ([]byte, error) {
 		mcpbRegistryServer:    renderMCPBRegistryServer(mcpbRegistryServer),
 		specKitExtension:      renderYAMLExtensionVersion(specKitExtension),
 		vscodeExtension:       renderPluginVersion(vscodeExtension),
+		orcaPlugin:            renderPluginVersion(orcaPlugin),
+		orcaPackage:           renderPluginVersion(orcaPackage),
+		codewhalePlugin:       renderPluginVersion(codewhalePlugin),
+		codewhalePackage:      renderPluginVersion(codewhalePackage),
 		siteIndex:             renderSiteIndex(siteIndex),
 	}
 	// The harness packages depend on the deja binary package. The pin is a
@@ -199,7 +207,7 @@ func targets() map[string]func(pins) ([]byte, error) {
 	// one user who has no deja on PATH — the user who installed the plugin to
 	// get one (#2993).
 	for _, dir := range npmHarnessPackages {
-		path := filepath.Join("extensions", dir, "package.json")
+		path := filepath.ToSlash(filepath.Join("extensions", dir, "package.json"))
 		t[path] = renderNpmDejaDep(path)
 	}
 	// The root manifest mirrors the dsh plugin — DSH installs a plugin from a

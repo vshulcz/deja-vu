@@ -1963,6 +1963,11 @@ func TestSessionStartSaysAtMostTwoShortLines(t *testing.T) {
 	if err := index.Ensure(dir, "", true, nil); err != nil {
 		t.Fatal(err)
 	}
+	// Seed enough prior value so pendingStar is due alongside builtNote on the
+	// first start and spills over to the second start.
+	usage.RecordResult(dir, usage.KindHook, 900, 2, false)
+	usage.RecordResult(dir, usage.KindHook, 900, 2, false)
+	usage.RecordResult(dir, usage.KindRecall, 300, 1, false)
 	cwd := filepath.Join(t.TempDir(), "tmp", "beta")
 	if err := os.MkdirAll(cwd, 0o755); err != nil {
 		t.Fatal(err)

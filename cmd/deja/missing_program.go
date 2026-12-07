@@ -137,7 +137,7 @@ func isWrapperArgument(tok string) bool {
 func commandPrograms(cmd string) []string {
 	var out []string
 	seen := map[string]bool{}
-	for _, seg := range splitCommandSegments(cmd) {
+	for _, seg := range splitCommandSegments(stripCommandHeredocs(cmd)) {
 		fields := strings.Fields(seg)
 		if len(fields) > missingProgramMaxTokens {
 			fields = fields[:missingProgramMaxTokens]
@@ -162,17 +162,172 @@ func commandPrograms(cmd string) []string {
 	return out
 }
 
-// splitCommandSegments cuts a command line at the separators that start a new
-// command: a pipe, a semicolon, and the two boolean joiners.
+// splitCommandSegments cuts a command line at unquoted, unescaped separators
+// that start a new command (`|`, `;`, `&`, `&&`, `||`, newline), while keeping
+// fd redirection ampersands (`2>&1`, `>&2`, `<&0`, `&>`) intact.
 func splitCommandSegments(cmd string) []string {
-	fields := strings.FieldsFunc(cmd, func(r rune) bool {
-		return r == '|' || r == ';' || r == '&' || r == '\n'
-	})
-	out := make([]string, 0, len(fields))
-	for _, f := range fields {
-		if f = strings.TrimSpace(f); f != "" {
-			out = append(out, f)
+	var out []string
+	start := 0
+	var quote byte
+	escaped := false
+
+	flush := func(end int) {
+		if seg := strings.TrimSpace(cmd[start:end]); seg != "" {
+			out = append(out, seg)
+		}
+	}
+
+	for i := 0; i < len(cmd); i++ {
+		c := cmd[i]
+		if escaped {
+			escaped = false
+			continue
+		}
+		if quote != 0 {
+			if c == '\\' && quote == '"' {
+				escaped = true
+			} else if c == quote {
+				quote = 0
+			}
+			continue
+		}
+		switch c {
+		case '\\':
+			escaped = true
+		case '\'', '"':
+			quote = c
+		case ';', '\n':
+			flush(i)
+			start = i + 1
+		case '|':
+			flush(i)
+			if i+1 < len(cmd) && (cmd[i+1] == '|' || cmd[i+1] == '&') {
+				i++
+			}
+			start = i + 1
+		case '&':
+			// Keep redirection forms like 2>&1, <&0, >&2, &>, and &>> intact.
+			if (i > 0 && (cmd[i-1] == '>' || cmd[i-1] == '<')) || (i+1 < len(cmd) && cmd[i+1] == '>') {
+				continue
+			}
+			flush(i)
+			if i+1 < len(cmd) && cmd[i+1] == '&' {
+				i++
+			}
+			start = i + 1
+		}
+	}
+	flush(len(cmd))
+	return out
+}
+
+type heredocEnd struct {
+	delim     string
+	allowTabs bool
+}
+
+// stripCommandHeredocs drops heredoc body lines so data blocks passed to
+// cat/python/sh are not scanned as invoked commands or touched repo files.
+func stripCommandHeredocs(cmd string) string {
+	if !strings.Contains(cmd, "<<") {
+		return cmd
+	}
+	lines := strings.Split(cmd, "\n")
+	out := make([]string, 0, len(lines))
+	var pending []heredocEnd
+	for _, line := range lines {
+		if len(pending) > 0 {
+			check := line
+			if pending[0].allowTabs {
+				check = strings.TrimLeft(check, "\t")
+			}
+			if check == pending[0].delim {
+				pending = pending[1:]
+			}
+			continue
+		}
+		out = append(out, line)
+		pending = append(pending, extractLineHeredocs(line)...)
+	}
+	return strings.Join(out, "\n")
+}
+
+func extractLineHeredocs(line string) []heredocEnd {
+	var out []heredocEnd
+	var quote byte
+	escaped := false
+	for i := 0; i < len(line); i++ {
+		c := line[i]
+		if escaped {
+			escaped = false
+			continue
+		}
+		if quote != 0 {
+			if c == '\\' && quote == '"' {
+				escaped = true
+			} else if c == quote {
+				quote = 0
+			}
+			continue
+		}
+		switch c {
+		case '\\':
+			escaped = true
+		case '\'', '"':
+			quote = c
+		case '<':
+			if i+1 >= len(line) || line[i+1] != '<' {
+				continue
+			}
+			// Ignore bash here-strings (<<<).
+			if i+2 < len(line) && line[i+2] == '<' {
+				i += 2
+				continue
+			}
+			j := i + 2
+			allowTabs := false
+			if j < len(line) && line[j] == '-' {
+				allowTabs = true
+				j++
+			}
+			for j < len(line) && (line[j] == ' ' || line[j] == '\t') {
+				j++
+			}
+			delim, next := parseHeredocDelim(line, j)
+			if delim != "" {
+				out = append(out, heredocEnd{delim: delim, allowTabs: allowTabs})
+			}
+			i = next - 1
 		}
 	}
 	return out
+}
+
+func parseHeredocDelim(line string, start int) (string, int) {
+	var b strings.Builder
+	i := start
+	for i < len(line) {
+		c := line[i]
+		if c == ' ' || c == '\t' || c == ';' || c == '|' || c == '&' || c == '<' || c == '>' || c == ')' {
+			break
+		}
+		if c == '\'' || c == '"' {
+			q := c
+			i++
+			for i < len(line) && line[i] != q {
+				b.WriteByte(line[i])
+				i++
+			}
+			if i < len(line) {
+				i++
+			}
+			continue
+		}
+		if c == '\\' && i+1 < len(line) {
+			i++
+		}
+		b.WriteByte(line[i])
+		i++
+	}
+	return b.String(), i
 }

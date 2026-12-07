@@ -700,7 +700,7 @@ func TestAStaleSidecarIsNamedOnTheSearchPath(t *testing.T) {
 		}
 		return string(b)
 	}
-	reset := func() { saidSidecarStale = false }
+	reset := func() { saidSidecarStale.Store(false) }
 	t.Cleanup(reset)
 
 	// A sidecar search will use is not announced. It may still say the endpoint
@@ -822,7 +822,7 @@ func TestAnUnreadableSidecarIsNamedOnTheSearchPath(t *testing.T) {
 	}
 
 	// The note is once per process, so each case starts from an unspoken one.
-	reset := func() { saidSidecarUnreadable = false }
+	reset := func() { saidSidecarUnreadable.Store(false) }
 	t.Cleanup(reset)
 
 	hits := []search.Hit{{Session: model.Session{Harness: "claude", ID: "a1", Project: "app"}}}
@@ -4005,8 +4005,9 @@ func TestStarLineIsSaidOncePerIndex(t *testing.T) {
 }
 
 // A package install has no proof, so the line waits in the session-start
-// notes: never before the built note has been shown, once after it, and
-// never alongside another note.
+// notes: never before the built note has been shown, never on zero/empty
+// activity, once after real value has been served, and never alongside another
+// note or after the CLI star tip was shown.
 func TestSessionStartCarriesTheStarLineWhenTheInstallDidNot(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "index")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -4018,16 +4019,80 @@ func TestSessionStartCarriesTheStarLineWhenTheInstallDidNot(t *testing.T) {
 	if _, err := os.Stat(dir + ".starnote"); err == nil {
 		t.Fatal("the line was spent before anything was indexed")
 	}
-	// The built note has been shown.
+	// The built note has been shown, but no real recall or project hook has arrived yet.
 	if err := os.WriteFile(dir+".builtnote", []byte("1"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	if got := humanNotes(dir); got != "" {
+		t.Fatalf("empty usage after built note = %q, want empty", got)
+	}
+	// Env-only hooks (0 project sessions) and empty recalls do not earn the prompt.
+	usage.RecordResult(dir, usage.KindHook, 400, 0, false)
+	usage.RecordResult(dir, usage.KindHook, 400, 2, true)
+	usage.RecordResult(dir, usage.KindRecall, 50, 0, true)
+	if got := humanNotes(dir); got != "" {
+		t.Fatalf("env-only/empty usage = %q, want empty", got)
+	}
+	if _, err := os.Stat(dir + ".starnote"); err == nil {
+		t.Fatal("the line was spent on empty usage")
+	}
+	// Two real project hooks plus one active recall reach the earned threshold.
+	usage.RecordResult(dir, usage.KindHook, 900, 2, false)
+	usage.RecordResult(dir, usage.KindHook, 900, 2, false)
+	usage.RecordResult(dir, usage.KindRecall, 300, 1, false)
 	if got := humanNotes(dir); got != starText {
-		t.Fatalf("the session after the built note = %q, want the GitHub line alone", got)
+		t.Fatalf("after earned value = %q, want the GitHub line alone", got)
 	}
 	if again := humanNotes(dir); again != "" {
 		t.Fatalf("said twice: %q", again)
 	}
+}
+
+func TestPendingStarTriggersAfterFiveRealHooksAndSkipsAfterCLITip(t *testing.T) {
+	t.Run("five real hooks", func(t *testing.T) {
+		dir := filepath.Join(t.TempDir(), "index")
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(dir+".builtnote", []byte("1"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		for range 4 {
+			usage.RecordResult(dir, usage.KindHook, 900, 1, false)
+		}
+		if got := humanNotes(dir); got != "" {
+			t.Fatalf("after 4 real hooks = %q, want empty", got)
+		}
+		usage.RecordResult(dir, usage.KindHook, 900, 1, false)
+		if got := humanNotes(dir); got != starText {
+			t.Fatalf("after 5th real hook = %q, want %q", got, starText)
+		}
+		if again := humanNotes(dir); again != "" {
+			t.Fatalf("said twice after 5th hook: %q", again)
+		}
+	})
+
+	t.Run("skips after CLI star-tip-shown", func(t *testing.T) {
+		dir := filepath.Join(t.TempDir(), "index")
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(dir+".builtnote", []byte("1"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "star-tip-shown"), []byte("1\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		for range 5 {
+			usage.RecordResult(dir, usage.KindHook, 900, 1, false)
+		}
+		if got := humanNotes(dir); got != "" {
+			t.Fatalf("after star-tip-shown = %q, want empty", got)
+		}
+		if _, err := os.Stat(dir + ".starnote"); err == nil {
+			t.Fatal(".starnote written even though star-tip-shown existed")
+		}
+	})
 }
 
 // The week note no longer carries it: a due week note and the line are two
@@ -4041,11 +4106,13 @@ func TestWeekNoteGoesFirstAndTheStarLineWaits(t *testing.T) {
 		t.Fatal(err)
 	}
 	usage.RecordResult(dir, usage.KindHook, 900, 2, false)
+	usage.RecordResult(dir, usage.KindHook, 900, 2, false)
+	usage.RecordResult(dir, usage.KindRecall, 300, 1, false)
 	old := strconv.FormatInt(time.Now().Add(-8*24*time.Hour).Unix(), 10)
 	if err := os.WriteFile(dir+".weeknote", []byte(old), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if got := humanNotes(dir); got != "deja this week: 1 recall — deja stats --card" {
+	if got := humanNotes(dir); got != "deja this week: 3 recalls — deja stats --card" {
 		t.Fatalf("first session start = %q, want the week note alone", got)
 	}
 	if got := humanNotes(dir); got != starText {
@@ -4079,5 +4146,16 @@ func TestCardPunchlineKeepsPluralAboveOne(t *testing.T) {
 	}
 	if got := cardPunchline(stats.Report{WeekRecalls: 9}); !strings.Contains(got, "9 times") {
 		t.Fatalf("got %q", got)
+	}
+}
+
+func TestCIConcurrencyCancelsSupersededMainPushes(t *testing.T) {
+	ci := string(repoFile(t, ".github/workflows/ci.yml"))
+	if !strings.Contains(ci, "group: ci-${{ github.ref }}") {
+		t.Fatal("ci.yml concurrency group changed unexpectedly")
+	}
+	want := "cancel-in-progress: ${{ github.event_name == 'push' || github.event.action == 'synchronize' }}"
+	if !strings.Contains(ci, want) {
+		t.Fatalf("ci.yml must cancel superseded push runs as well as PR synchronizations (want %q)", want)
 	}
 }

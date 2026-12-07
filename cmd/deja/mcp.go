@@ -484,12 +484,10 @@ func harnessFilterDescription() string {
 // deja tool definition.
 func dejaToolDescription() string {
 	var b strings.Builder
-	b.WriteString("This user's own past sessions across every AI coding tool on this machine. " +
-		"Do NOT call for general programming questions, standard libraries, specs, or public docs unrelated to this repo, machine, or history. " +
-		"Pick the mode for the action: call BEFORE your first edit in a task (blame on files to edit, how for build/test flags, or recall); " +
-		"BEFORE any plan, design, review, audit, or recommending a tool or approach (inline recalled constraints and blame checks into plans and subagent prompts); " +
-		"BEFORE saying something is absent here; AFTER an unfamiliar failure (fix); and BEFORE calling work done (recall). " +
-		"Mid-task when a concrete file, error, flag, service, or prior claim surfaces, batch recall with reads before concluding.\n" +
+	b.WriteString("This user's past sessions across AI coding tools here. " +
+		"Skip for general docs/stdlib unrelated to this repo or history. " +
+		"Call BEFORE your first edit in a task (blame/how/recall), BEFORE any plan/review or recommending an approach (inline constraints), BEFORE claiming absence, AFTER failures (fix), and BEFORE calling work done (recall). " +
+		"Mid-task on concrete names/errors, batch recall with reads.\n" +
 		"Modes:\n")
 	for _, spec := range mcpModeSpecs {
 		b.WriteString("- ")
@@ -522,7 +520,7 @@ func dejaTool() map[string]any {
 			"type": "object",
 			"properties": map[string]any{
 				"mode":    map[string]any{"type": "string", "enum": declaredModeNames()},
-				"q":       map[string]any{"type": "string", "description": "What to ask about: 1-3 terms (recall), session id or query (context), path (blame), failing output (fix), fact (remember)."},
+				"q":       map[string]any{"type": "string", "description": "Subject: terms (recall), id (context), path (blame), error (fix), fact (remember), rev/range (review, origin)."},
 				"harness": map[string]any{"type": "string", "description": harnessFilterDescription()},
 				"project": map[string]any{"type": "string", "description": "Optional project filter; for remember, where it is filed."},
 				"limit":   map[string]any{"type": "number", "description": "Max sessions per ~4 KB page."},
@@ -572,6 +570,7 @@ var qAliases = map[string][]string{
 	"what":    {"q", "command", "cmd", "query"},
 	"text":    {"q", "fact", "note", "content", "query"},
 	"session": {"q", "session_id", "id", "query"},
+	"rev":     {"q", "range", "commit", "ref", "query"},
 }
 
 func nonEmptyJSONValue(raw json.RawMessage) bool {
@@ -900,6 +899,12 @@ func callMCPToolRaw(dir, name string, raw json.RawMessage, served *int) (string,
 		return recordedMCPAnswer(dir, usage.KindOrient, func() (string, int, error) { return mcpOrient(dir, name, raw) })
 	case "handoff":
 		return recordedMCPAnswer(dir, usage.KindHandoff, func() (string, int, error) { return mcpHandoff(dir, name, raw) })
+	case "wip":
+		return recordedMCPAnswer(dir, usage.KindWip, func() (string, int, error) { return mcpWip(dir, name, raw) })
+	case "review":
+		return recordedMCPAnswer(dir, usage.KindReview, func() (string, int, error) { return mcpReview(dir, name, raw) })
+	case "origin":
+		return recordedMCPAnswer(dir, usage.KindOrigin, func() (string, int, error) { return mcpOrigin(dir, name, raw) })
 	case "remember":
 		var a mcpRememberArgs
 		if err := decodeToolArgs(name, raw, &a); err != nil {
@@ -1105,6 +1110,11 @@ func blameTextResultServed(dir string, o search.BlameOptions, path string, limit
 	if err != nil {
 		return "", 0, nil, nil, asArgError(err)
 	}
+	scope := blameScope(checkCWD, target, o.Project, o.All)
+	wantAll := o.All
+	if len(scope) > 0 {
+		o.All = true
+	}
 	hits, _, _, refreshing, err := findBlameHitsStale(dir, target, o, policy.ActivationMCP, mcpProgress())
 	if err != nil {
 		return "", 0, nil, nil, err
@@ -1112,6 +1122,14 @@ func blameTextResultServed(dir string, o search.BlameOptions, path string, limit
 	hits = app.FilterSliceByLive(hits, ps.ExcludeIDs, ps.ExcludeUpTo, func(h search.BlameHit) (string, time.Time) {
 		return h.Session.ID, h.Session.Updated
 	})
+	elsewhere, onlyElsewhere := 0, false
+	if len(scope) > 0 {
+		scoped := app.FilterBlameByScope(hits, scope)
+		hits = scoped.Filtered
+		elsewhere = scoped.Elsewhere
+		onlyElsewhere = scoped.OnlyElsewhere
+		o.All = wantAll
+	}
 	if limit <= 0 {
 		limit = 10
 	}
@@ -1157,6 +1175,12 @@ func blameTextResultServed(dir string, o search.BlameOptions, path string, limit
 		}
 		return out, 0, nil, nil, nil
 	}
+	scopeHead, scopeFoot := "", ""
+	if onlyElsewhere {
+		scopeHead = fmt.Sprintf("No session in %s mentions %s — these are from other projects.", howScopeName(scope), target.Base)
+	} else if elsewhere > 0 {
+		scopeFoot = fmt.Sprintf("%d session%s in other projects mention their own %s — pass all=true or project to inspect them.", elsewhere, pluralS(elsewhere), target.Base)
+	}
 	// Trimmed without the notes, then rebuilt with them: a session must not
 	// be dropped to make room for a sentence about the index. The answer can
 	// end up a note's length over the budget, about a hundred bytes and worth
@@ -1166,7 +1190,7 @@ func blameTextResultServed(dir string, o search.BlameOptions, path string, limit
 		hits = hits[:max(len(hits)*3/4, 1)]
 		body = renderMCPBlame(path, target.Base, hits, 0, "")
 	}
-	if omitted := found - len(hits); omitted > 0 || refreshing {
+	if omitted := found - len(hits); omitted > 0 || refreshing || scopeHead != "" || scopeFoot != "" {
 		// Silently returning the top slice let an agent conclude it had seen
 		// every session that touched the file.
 		stale := ""
@@ -1175,7 +1199,7 @@ func blameTextResultServed(dir string, o search.BlameOptions, path string, limit
 			c.Stale = true
 			stale = coverageLine(c)
 		}
-		body = renderMCPBlame(path, target.Base, hits, omitted, stale)
+		body = renderMCPBlameScoped(path, target.Base, hits, omitted, stale, scopeHead, scopeFoot)
 	}
 	ids := make([]string, 0, len(hits))
 	var projects []string
@@ -1423,10 +1447,17 @@ const blameTouchedCap = 3
 // It answered in JSON until #4634, the one agent-facing mode that did: on a
 // real store 65% of an answer was keys, transcript paths and float scores,
 // and the decision-taken-back line blame attaches never reached the agent.
-func renderMCPBlame(asked, base string, hits []search.BlameHit, omitted int, stale string) string {
+func renderMCPBlame(asked, base string, hits []search.BlameHit, omitted int, stale string) string { //nolint:unparam // keeps 5-arg signature for existing tests; blameTextResultServed calls renderMCPBlameScoped
+	return renderMCPBlameScoped(asked, base, hits, omitted, stale, "", "")
+}
+
+func renderMCPBlameScoped(asked, base string, hits []search.BlameHit, omitted int, stale, scopeHead, scopeFoot string) string {
 	var b strings.Builder
 	if stale != "" {
 		fmt.Fprintln(&b, "("+stale+")")
+	}
+	if scopeHead != "" {
+		fmt.Fprintln(&b, scopeHead)
 	}
 	fmt.Fprintf(&b, "deja blame for %q (%d session%s, the one that names it most specifically first)\n", recallListingLine(asked), len(hits), pluralS(len(hits)))
 	for i, h := range hits {
@@ -1459,6 +1490,9 @@ func renderMCPBlame(asked, base string, hits []search.BlameHit, omitted int, sta
 	if omitted > 0 {
 		fmt.Fprintf(&b, "\n%d more session%s touch this path and were left out to stay within one answer — narrow with project, harness or since, or call the deja tool in \"context\" mode (or recall_context) on one of the above.\n",
 			omitted, pluralS(omitted))
+	}
+	if scopeFoot != "" {
+		fmt.Fprintf(&b, "\n%s\n", scopeFoot)
 	}
 	return frameRecall(strings.TrimRight(b.String(), "\n"))
 }

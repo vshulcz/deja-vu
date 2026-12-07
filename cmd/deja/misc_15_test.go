@@ -809,7 +809,7 @@ func TestUpdateCommandShapeAndPlatforms(t *testing.T) {
 	if err := run([]string{"update", "unexpected"}); err == nil || !strings.Contains(err.Error(), "takes no arguments") {
 		t.Fatalf("dispatcher error = %v", err)
 	}
-	out, err := captureRun(t, "help")
+	out, err := captureRun(t, "help", "--all")
 	if err != nil || !strings.Contains(out, "deja update") {
 		t.Fatalf("usage output = %q, error = %v", out, err)
 	}
@@ -990,6 +990,13 @@ func TestPerformUpdateRefreshesOutdatedPluginScripts(t *testing.T) {
 	var out bytes.Buffer
 	err := performUpdate(updateConfig{
 		refreshPlugins: true,
+		refreshExec: func(exe string, out io.Writer) error {
+			if exe != target {
+				t.Fatalf("refreshExec got %q, want %q", exe, target)
+			}
+			refreshInstalledPluginScripts(exe, out)
+			return nil
+		},
 		currentVersion: "1.1.0",
 		goos:           "linux",
 		goarch:         "amd64",
@@ -3963,7 +3970,7 @@ func TestChineseDocsCountTheHarnessesTheRegistryHas(t *testing.T) {
 			list := zhNamedList(text)
 			if list == "" {
 				t.Error("README.zh.md no longer names the harnesses; if that is on purpose, this check goes with it")
-			} else if got := strings.Count(list, "·") + 1; got != n {
+			} else if got := strings.Count(list, " &middot; ") + 1; got != n {
 				t.Errorf("README.zh.md names %d harnesses; the registry has %d", got, n)
 			}
 		}
@@ -3984,19 +3991,25 @@ func knownZhNumeral(s string) bool {
 	return false
 }
 
-// zhNamedList returns the paragraph that lists the harnesses by name — the one
-// closed by the full stop Chinese uses, right after Zed.
+// zhNamedList returns the first non-empty line inside the generated
+// <!-- matrix:start --> ... <!-- matrix:end --> block.
 func zhNamedList(text string) string {
-	const end = "Zed。"
-	i := strings.LastIndex(text, end)
-	if i < 0 {
+	const startMarker = "<!-- matrix:start -->"
+	const endMarker = "<!-- matrix:end -->"
+	_, afterStart, ok := strings.Cut(text, startMarker)
+	if !ok {
 		return ""
 	}
-	start := strings.LastIndex(text[:i], "\n\n")
-	if start < 0 {
+	block, _, ok := strings.Cut(afterStart, endMarker)
+	if !ok {
 		return ""
 	}
-	return text[start+2 : i+len(end)]
+	for line := range strings.SplitSeq(block, "\n") {
+		if trimmed := strings.TrimSpace(line); trimmed != "" {
+			return trimmed
+		}
+	}
+	return ""
 }
 
 // The Chinese half of the resume claim, which the English check cannot see: it

@@ -2,11 +2,13 @@
 
 [![#1 Go Repository Of The Day](https://trendshift.io/api/badge/trendshift/repositories/83640/daily?language=Go)](https://trendshift.io/repositories/83640)
 
-[English](../README.md) | 简体中文 | [繁體中文](zh-TW.md) | [日本語](ja.md) | [한국어](ko.md) | [Español](es.md) | [Português](pt.md) | [Français](fr.md) | [Deutsch](de.md) | [Русский](ru.md) | [Türkçe](tr.md) | [हिन्दी](hi.md)
+<!-- ext-lang-switcher:start -->
+[English](../README.md) | 简体中文 | [日本語](ja.md) | [한국어](ko.md) | [Русский](ru.md)
+<!-- ext-lang-switcher:end -->
 
 **让你的编程智能体不再重复排查已经解决过的问题。**
 
-[deja-vu](https://github.com/vshulcz/deja-vu) 本地索引 Claude Code、Cursor、Codex、Windsurf、Copilot Chat、OpenCode、Cline、Roo Code 与其他 41 个编程智能体写入磁盘的历史会话——单个 Go 二进制本地运行，无 LLM 调用、无后台守护进程。
+[deja-vu](https://github.com/vshulcz/deja-vu) 本地索引 Claude Code、Cursor、Codex、Windsurf、Copilot Chat、OpenCode、Cline、Roo Code 与其他 45 个编程智能体写入磁盘的历史会话——单个 Go 二进制本地运行，无 LLM 调用、无后台守护进程。
 
 **[文档](https://vshulcz.github.io/deja-vu/zh/guide/getting-started.html)** · **[基准评测](https://vshulcz.github.io/deja-vu/guide/benchmarks.html)**
 
@@ -50,3 +52,5 @@ code --install-extension vshulcz.deja-status
 MIT — [github.com/vshulcz/deja-vu](https://github.com/vshulcz/deja-vu)
 
 [deja-vu](https://github.com/vshulcz/deja-vu) 生态组件。MIT 协议。
+
+<!-- source-sha256: 9889f6546fab5b7a -->

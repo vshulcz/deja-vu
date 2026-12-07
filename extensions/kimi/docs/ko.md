@@ -1,6 +1,8 @@
 # deja for Kimi Code
 
-[English](../README.md) | [简体中文](zh.md) | [繁體中文](zh-TW.md) | [日本語](ja.md) | 한국어 | [Español](es.md) | [Português](pt.md) | [Français](fr.md) | [Deutsch](de.md) | [Русский](ru.md) | [Türkçe](tr.md) | [हिन्दी](hi.md)
+<!-- ext-lang-switcher:start -->
+[English](../README.md) | [简体中文](zh.md) | [日本語](ja.md) | 한국어 | [Русский](ru.md)
+<!-- ext-lang-switcher:end -->
 
 [![#1 Go Repository Of The Day](https://trendshift.io/api/badge/trendshift/repositories/83640/daily?language=Go)](https://trendshift.io/repositories/83640)
 
@@ -39,7 +41,7 @@ kimi  plugin  ~/.kimi-code/config.toml  (v0.21.2 installed, v0.22.0 ships with t
 ## 제공 구성 요소
 
 - **`deja install kimi-auto`가 등록하는 훅**: 세션의 첫 프롬프트에서 이 프로젝트의 확정 사항을 전달하고(`deja hook-context --once`), 매 프롬프트마다 질문에 맞는 기억을 조회해 Kimi가 해당 턴에 붙입니다(`deja hook-prompt`, 일치 항목이 없으면 생략). 컴팩션 직전 접힐 턴을 읽어 다음 프롬프트가 진행 중이던 맥락을 이어가며(`deja hook-precompact`), `SessionEnd`에서 활성 스탬프를 제거합니다(`deja hook-session-end`).
-- **도구**: 플러그인이 `deja mcp`를 MCP 서버로 등록해 `recall`, `context`, `blame`, `fix`, `how`, `orient`, `remember`, `handoff` 모드를 가진 단일 `deja` 도구를 노출합니다.
+- **도구**: 플러그인이 `deja mcp`를 MCP 서버로 등록해 `recall`, `context`, `blame`, `fix`, `how`, `orient`, `remember`, `handoff`, `wip`, `review`, `origin` 모드를 가진 단일 `deja` 도구를 노출합니다.
 - **`/deja:recall <query>`**: 사용자가 직접 과거 기록을 조회할 때 씁니다.
 - **`deja-history` 스킬**: 세션 시작 시 로드되어 에이전트가 다시 디버깅하기 전에 먼저 과거 기록을 확인하도록 안내합니다.
 
@@ -74,3 +76,5 @@ git을 통해 `.deja/memory.jsonl`에 검증된 프로젝트 결정 사항과 �
 MIT
 
 [deja-vu](https://github.com/vshulcz/deja-vu)의 일부입니다. MIT.
+
+<!-- source-sha256: fe4cc4812a4d7f56 -->

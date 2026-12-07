@@ -28,7 +28,7 @@ func TestHarnessParityJSONAndDoctor(t *testing.T) {
 	exe := filepath.Join(home, "bin", "deja")
 	entry := map[string]any{"command": exe, "args": []string{"mcp"}}
 
-	res, err := installMCPJSONEntry(cfgPath, "mcpServers", entry, false)
+	res, err := installMCPJSONEntry(cfgPath, entry, false)
 	if err != nil {
 		t.Fatalf("install: %v", err)
 	}
@@ -38,17 +38,17 @@ func TestHarnessParityJSONAndDoctor(t *testing.T) {
 	if !doctorJSONWired("mcpServers")(cfgPath) {
 		t.Fatal("doctorJSONWired reported false after install")
 	}
-	if keys := doctorJSONDejaKeys("mcpServers")(cfgPath); !reflect.DeepEqual(keys, []string{"deja"}) {
+	if keys := doctorJSONDejaKeys()(cfgPath); !reflect.DeepEqual(keys, []string{"deja"}) {
 		t.Fatalf("doctorJSONDejaKeys = %v, want [deja]", keys)
 	}
 
-	res2, err := installMCPJSONEntry(cfgPath, "mcpServers", entry, false)
+	res2, err := installMCPJSONEntry(cfgPath, entry, false)
 	if err != nil || res2.Action != "unchanged" {
 		t.Fatalf("second install = %+v, %v", res2, err)
 	}
 
 	ures := runUninstallStep(t, func() (installResult, error) {
-		return installMCPJSONEntry(cfgPath, "mcpServers", entry, true)
+		return installMCPJSONEntry(cfgPath, entry, true)
 	})
 	if ures.Action != "removed" {
 		t.Fatalf("uninstall action = %q, want removed", ures.Action)
@@ -133,14 +133,14 @@ func TestHarnessParityJSONDisabledAndAdoption(t *testing.T) {
 	if err := os.WriteFile(cfgPath, []byte(initial), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	res, err := installMCPJSONEntry(cfgPath, "mcpServers", entry, false)
+	res, err := installMCPJSONEntry(cfgPath, entry, false)
 	if err != nil {
 		t.Fatalf("install: %v", err)
 	}
 	if !strings.Contains(res.Note, switchedOffNote) {
 		t.Fatalf("expected switchedOffNote, got %q", res.Note)
 	}
-	if keys := doctorJSONDejaKeys("mcpServers")(cfgPath); !reflect.DeepEqual(keys, []string{"deja-vu"}) {
+	if keys := doctorJSONDejaKeys()(cfgPath); !reflect.DeepEqual(keys, []string{"deja-vu"}) {
 		t.Fatalf("adopted keys = %v, want [deja-vu]", keys)
 	}
 	body := readFileT(t, cfgPath)
@@ -150,7 +150,7 @@ func TestHarnessParityJSONDisabledAndAdoption(t *testing.T) {
 
 	// Uninstall removes adopted entry deja had rewritten.
 	ures := runUninstallStep(t, func() (installResult, error) {
-		return installMCPJSONEntry(cfgPath, "mcpServers", entry, true)
+		return installMCPJSONEntry(cfgPath, entry, true)
 	})
 	if ures.Action != "updated" {
 		t.Fatalf("uninstall action = %q, want updated", ures.Action)
@@ -172,7 +172,7 @@ func TestHarnessParityJSONDisabledAndAdoption(t *testing.T) {
 		t.Fatal(err)
 	}
 	u2 := runUninstallStep(t, func() (installResult, error) {
-		return installMCPJSONEntry(otherPath, "mcpServers", entry, true)
+		return installMCPJSONEntry(otherPath, entry, true)
 	})
 	if !strings.Contains(u2.Note, "other-deja") {
 		t.Fatalf("expected left note naming other-deja, got %q", u2.Note)
