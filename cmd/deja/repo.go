@@ -56,6 +56,14 @@ var (
 	repoRmFlags   = []string{}
 )
 
+// repoSubcommands is every word `deja repo` dispatches on, aliases included, so
+// that a mistyped one is refused as a subcommand and gets the near miss instead
+// of being called an unknown flag (#6395).
+var repoSubcommands = []string{
+	"candidates", "add", "gotcha", "rejected", "decision", "init", "sync",
+	"off", "disable", "on", "enable", "rm", "remove", "delete",
+}
+
 const repoFileShown = sources.RepoMemoryDir + "/" + sources.RepoMemoryName
 
 func runRepo(dir string, args []string) error {
@@ -131,7 +139,12 @@ func runRepoList(dir string, w io.Writer, args []string) error {
 	asJSON := false
 	for _, a := range args {
 		if a != "--json" {
-			return unknownFlag("repo", a, repoFlags)
+			// Everything that reaches here is a word runRepo did not dispatch on: a
+			// flag it does not take, or a subcommand it does not have.
+			if strings.HasPrefix(a, "-") {
+				return unknownFlag("repo", a, repoFlags)
+			}
+			return unknownSubcommand("repo", a, repoSubcommands)
 		}
 		asJSON = true
 	}
