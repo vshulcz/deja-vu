@@ -29,6 +29,11 @@ type blameMode struct {
 	AllProjects bool
 }
 
+var blameFlags = []string{
+	"--json", "--attribution", "--git-note", "--all", "--all-projects",
+	"--harness", "--project", "--since",
+}
+
 func parseBlame(args []string) (string, search.BlameOptions, blameMode, error) {
 	o := search.BlameOptions{}
 	mode := blameMode{}
@@ -93,6 +98,9 @@ func parseBlame(args []string) (string, search.BlameOptions, blameMode, error) {
 				if flagName(a) == "--limit" {
 					// blame widens with --all rather than a count (#3405).
 					return "", o, mode, fmt.Errorf("blame: unknown flag %q — it takes --all to show every session", a)
+				}
+				if nearestKnownFlag(a, blameFlags) != "" {
+					return "", o, mode, unknownFlag("blame", a, blameFlags)
 				}
 				return "", o, mode, fmt.Errorf("blame: unknown flag %q; a path or question that starts with a dash goes after `--`", a)
 			}
