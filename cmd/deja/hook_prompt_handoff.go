@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"io"
 	"os"
 	"strings"
@@ -16,7 +17,24 @@ import (
 // handoffPromptBudget is the packet's size when the prompt hook delivers it.
 // The CLI's 6 KB is for a package that is the whole first prompt; here it rides
 // beside what the person typed.
-const handoffPromptBudget = 4 << 10
+const (
+	handoffPromptBudget = 4 << 10
+
+	// promptHandoffHeadRecords and promptHandoffTailRecords keep marathon
+	// session loads bounded when building a 4 KB prompt handoff packet.
+	promptHandoffHeadRecords = 64
+	promptHandoffTailRecords = 512
+)
+
+func sessionForPromptHandoff(dir string, s model.Session) (model.Session, bool, error) {
+	harness := s.Harness
+	if harness == "" && s.ID != "" {
+		if meta, ok, err := index.FindMetaByID(dir, s.ID); err == nil && ok {
+			harness = meta.Harness
+		}
+	}
+	return index.FindHeadTailByIdentity(dir, harness, s.ID, promptHandoffHeadRecords, promptHandoffTailRecords)
+}
 
 // emitAskedHandoff answers the first prompt of a session that asks to carry on
 // another session's work — "перенеси в opencode сессию claude <id>" — with that
@@ -41,19 +59,42 @@ func emitAskedHandoff(dir string, input promptHookInput, asked, cwd string, plai
 	if alreadyInjected(dir, input.SessionID)[hookseenKey(key)] {
 		return false
 	}
-	if full, ok, err := wholeSessionForMCP(dir, src); err == nil && ok {
-		src = full
+	if len(src.Messages) == 0 {
+		if full, ok, err := sessionForPromptHandoff(dir, src); err == nil && ok {
+			src = full
+		}
 	}
+	age := branchAgeLabel(src)
 	body := "deja: this prompt names " + src.Harness + " session " + digest.Short(src.ID) +
-		"; its state, packaged so this session can continue it:\n\n" +
+		" (" + age + "); its state, packaged so this session can continue it:\n\n" +
 		handoffPrompt(digest.Handoff(src, handoffPromptBudget))
 	if dir != "" && input.SessionID != "" && key != "" && !hookengine.NewLedger(dir).ClaimOnce(input.SessionID, hookseenKey(key)) {
 		return false
 	}
 	usage.RecordDigestFrom(dir, usage.KindHandoff, frameRecall(body), input.SessionID, 1,
 		rawSize([]model.Session{src}), nil, sessionProjects([]model.Session{src}), sessionIDs([]model.Session{src}))
-	_ = emitNudgeOnly(stdout, plain, body)
+	receipt := fitNote(fmt.Sprintf("deja — handed off %s session %s (%s)", src.Harness, digest.Short(src.ID), age))
+	emitHandoffResponse(stdout, plain, body, receipt)
 	return true
+}
+
+func emitHandoffResponse(stdout io.Writer, plain bool, body, receipt string) {
+	out := frameRecall(body)
+	if out == "" {
+		return
+	}
+	if plain {
+		if receipt != "" {
+			fmt.Fprintln(stdout, receipt)
+		}
+		fmt.Fprintln(stdout, out)
+		return
+	}
+	var resp sessionStartHookResponse
+	resp.HookSpecificOutput.HookEventName = "UserPromptSubmit"
+	resp.HookSpecificOutput.AdditionalContext = out
+	resp.SystemMessage = receipt
+	writePromptResponse(stdout, resp)
 }
 
 // firstPromptOf reports whether the session has said nothing before this
@@ -63,7 +104,17 @@ func firstPromptOf(dir, sid string) bool {
 	if strings.TrimSpace(sid) == "" {
 		return false
 	}
-	s, ok, err := index.FindByID(dir, sid)
+	meta, ok, err := index.FindMetaByID(dir, sid)
+	if err != nil {
+		return false
+	}
+	if !ok {
+		return true
+	}
+	if meta.Counted > promptHandoffHeadRecords {
+		return false
+	}
+	s, ok, err := index.FindHeadTailByIdentity(dir, meta.Harness, meta.ID, promptHandoffHeadRecords, 0)
 	if err != nil {
 		return false
 	}
@@ -82,9 +133,14 @@ func firstPromptOf(dir, sid string) bool {
 // askedHandoffSource resolves what the prompt named: an id first, then the
 // newest session of the named harness in this project.
 func askedHandoffSource(dir string, ask digest.HandoffAsk, cwd string, self map[string]bool) (model.Session, bool) {
+	pol := policy.Load()
 	for _, id := range ask.IDs {
-		s, ok, err := index.FindByPrefixIn(dir, id, ask.Harness)
-		if err != nil || !ok || self[s.ID] {
+		meta, ok, err := index.FindMetaByPrefixIn(dir, id, ask.Harness)
+		if err != nil || !ok || self[meta.ID] || !metaVisible(pol, policy.ActivationAuto, meta) {
+			continue
+		}
+		s, ok, err := index.FindHeadTailByIdentity(dir, meta.Harness, meta.ID, promptHandoffHeadRecords, promptHandoffTailRecords)
+		if err != nil || !ok {
 			continue
 		}
 		if kept, _ := policyFilterSessionsCounted(policy.ActivationAuto, []model.Session{s}); len(kept) > 0 {
@@ -97,7 +153,6 @@ func askedHandoffSource(dir string, ask digest.HandoffAsk, cwd string, self map[
 	if cwd == "" {
 		cwd, _ = os.Getwd()
 	}
-	pol := policy.Load()
 	metas, _ := index.AllMetaShared(dir)
 	var newestMeta index.SessionMeta
 	for _, name := range digest.ProjectNameCandidates(cwd) {
@@ -115,7 +170,7 @@ func askedHandoffSource(dir string, ask digest.HandoffAsk, cwd string, self map[
 	}
 	var newest model.Session
 	if newestMeta.ID != "" {
-		if s, ok, err := index.FindByIdentity(dir, newestMeta.Harness, newestMeta.ID); err == nil && ok && isHandoverSession(s) {
+		if s, ok, err := index.FindHeadTailByIdentity(dir, newestMeta.Harness, newestMeta.ID, promptHandoffHeadRecords, promptHandoffTailRecords); err == nil && ok && isHandoverSession(s) {
 			if kept, _ := policyFilterSessionsCounted(policy.ActivationAuto, []model.Session{s}); len(kept) > 0 {
 				newest = kept[0]
 			}

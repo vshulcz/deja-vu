@@ -53,12 +53,47 @@ func FindByPrefixIn(dir, p, harness string) (model.Session, bool, error) {
 	if err != nil {
 		return model.Session{}, false, err
 	}
-	matches := resolveSelectorMatches(inHarness(m.Sessions, harness), p, nil)
-	if len(matches) == 0 {
+	meta, found := resolvePrefixMeta(m, p, harness)
+	if !found {
 		return model.Session{}, false, nil
 	}
+	return loadSessionMeta(dir, m, meta)
+}
+
+// FindMetaByPrefixIn resolves the newest session metadata matching selector
+// prefix p (optionally scoped to harness) without reading records.bin.
+func FindMetaByPrefixIn(dir, p, harness string) (SessionMeta, bool, error) {
+	if dir == "" {
+		dir = DefaultDir()
+	}
+	if p == "" {
+		return SessionMeta{}, false, nil
+	}
+	unlock, ok, err := tryLockDir(dir)
+	if err != nil {
+		return SessionMeta{}, false, err
+	}
+	if ok {
+		defer unlock()
+	}
+	if strings.TrimSpace(p) == "" {
+		return SessionMeta{}, false, nil
+	}
+	m, err := readVisibleManifest(dir)
+	if err != nil {
+		return SessionMeta{}, false, err
+	}
+	meta, found := resolvePrefixMeta(m, p, harness)
+	return meta, found, nil
+}
+
+func resolvePrefixMeta(m Manifest, p, harness string) (SessionMeta, bool) {
+	matches := resolveSelectorMatches(inHarness(m.Sessions, harness), p, nil)
+	if len(matches) == 0 {
+		return SessionMeta{}, false
+	}
 	sort.Slice(matches, func(i, j int) bool { return newestFirstMeta(matches[i], matches[j]) })
-	return loadSessionMeta(dir, m, matches[0])
+	return matches[0], true
 }
 
 // resolveSelectorMatches runs the six-rung selector resolution ladder shared by
@@ -326,7 +361,15 @@ func FindByIdentityInRoles(dir, harness, id string, roles map[string]bool) (mode
 // limit-notice checks) avoid decoding tens of thousands of earlier records on
 // marathon sessions.
 func FindTailByIdentity(dir, harness, id string, tail int) (model.Session, bool, error) {
-	if tail <= 0 {
+	return FindHeadTailByIdentity(dir, harness, id, 0, tail)
+}
+
+// FindHeadTailByIdentity is FindByIdentity bounded to the first head and last
+// tail records of the session when recoffsets.bin is available. When both
+// bounds are non-positive it loads the full session; promoted deja notes always
+// load whole.
+func FindHeadTailByIdentity(dir, harness, id string, head, tail int) (model.Session, bool, error) {
+	if head <= 0 && tail <= 0 {
 		return FindByIdentity(dir, harness, id)
 	}
 	if dir == "" {
@@ -350,7 +393,7 @@ func FindTailByIdentity(dir, harness, id string, tail int) (model.Session, bool,
 	if !ok {
 		return model.Session{}, false, nil
 	}
-	return loadSessionMetaTail(dir, m, meta, tail)
+	return loadSessionMetaHeadTail(dir, m, meta, head, tail)
 }
 
 func metaForIdentity(m Manifest, harness, id string) (SessionMeta, bool) {
@@ -618,19 +661,23 @@ func betterIDMatch(candidate, held SessionMeta) bool {
 }
 
 func loadSessionMeta(dir string, m Manifest, meta SessionMeta) (model.Session, bool, error) {
-	return loadSessionMetaInRolesTail(dir, m, meta, nil, 0)
+	return loadSessionMetaInRolesHeadTail(dir, m, meta, nil, 0, 0)
 }
 
-func loadSessionMetaTail(dir string, m Manifest, meta SessionMeta, tail int) (model.Session, bool, error) {
-	return loadSessionMetaInRolesTail(dir, m, meta, nil, tail)
+func loadSessionMetaHeadTail(dir string, m Manifest, meta SessionMeta, head, tail int) (model.Session, bool, error) {
+	return loadSessionMetaInRolesHeadTail(dir, m, meta, nil, head, tail)
 }
 
 func loadSessionMetaInRolesTail(dir string, m Manifest, meta SessionMeta, roles map[string]bool, tail int) (model.Session, bool, error) {
-	if tail > 0 && IsPromotedNote(meta.Harness, meta.ID, meta.OrigID) {
-		tail = 0
+	return loadSessionMetaInRolesHeadTail(dir, m, meta, roles, 0, tail)
+}
+
+func loadSessionMetaInRolesHeadTail(dir string, m Manifest, meta SessionMeta, roles map[string]bool, head, tail int) (model.Session, bool, error) {
+	if (head > 0 || tail > 0) && IsPromotedNote(meta.Harness, meta.ID, meta.OrigID) {
+		head, tail = 0, 0
 	}
 	key := meta.Key()
-	recs, err := recordsForKeyInRolesTail(filepath.Join(dir, "records.bin"), tablesFromManifest(m), key, roles, tail)
+	recs, err := recordsForKeyInRolesHeadTail(filepath.Join(dir, "records.bin"), tablesFromManifest(m), key, roles, head, tail)
 	// A pass that swapped in during the read zeroes the records it replaced
 	// in the log this one shares, and the session read empty (#5449). Once
 	// more from the live manifest; a failed read too, since the new log's tail
@@ -647,15 +694,13 @@ func loadSessionMetaInRolesTail(dir string, m Manifest, meta SessionMeta, roles 
 		if sessionReread != nil {
 			sessionReread()
 		}
-		recs, err = recordsForKeyInRolesTail(filepath.Join(dir, "records.bin"), tablesFromManifest(m), key, roles, tail)
+		recs, err = recordsForKeyInRolesHeadTail(filepath.Join(dir, "records.bin"), tablesFromManifest(m), key, roles, head, tail)
 	}
 	if err != nil {
 		return model.Session{}, false, err
 	}
 	s := sessionFromMeta(meta)
-	if tail > 0 && len(recs) > tail {
-		recs = recs[len(recs)-tail:]
-	}
+	recs = sliceHeadTail(recs, head, tail)
 	for _, r := range recs {
 		s.Messages = append(s.Messages, model.Message{Role: r.Role, Text: r.Text, Time: r.Time})
 	}

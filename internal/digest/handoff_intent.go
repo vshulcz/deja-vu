@@ -74,7 +74,24 @@ func HandoffIntent(text string) (HandoffAsk, bool) {
 		}
 	}
 	if near < 0 {
-		return HandoffAsk{}, false
+		best, bestDist := "", 1<<30
+		for i := 1; i < len(words); i++ {
+			if !handoffHarnessWord(words[i]) || !handoffSourcePrepositions[words[i-1]] {
+				continue
+			}
+			for _, v := range verbAt {
+				if i > v && i-v <= handoffVerbReach {
+					if d := i - v; d < bestDist {
+						best, bestDist = words[i], d
+					}
+				}
+			}
+		}
+		if best == "" {
+			return HandoffAsk{}, false
+		}
+		ask.Harness = best
+		return ask, true
 	}
 	// The harness nearest the session word, after it first: "перенеси в
 	// opencode сессию claude" moves a claude session into opencode.
@@ -112,8 +129,13 @@ func handoffHarnessWord(w string) bool {
 // handoffPrepositions put a harness name in the sentence as the place a
 // session lives: "the session we had in cursor", "из codex".
 var handoffPrepositions = map[string]bool{
-	"in": true, "from": true, "on": true, "into": true, "to": true, "with": true,
-	"в": true, "во": true, "из": true, "с": true, "со": true, "на": true,
+	"in": true, "from": true, "on": true, "into": true, "to": true, "with": true, "after": true,
+	"в": true, "во": true, "из": true, "с": true, "со": true, "на": true, "после": true, "от": true,
+}
+
+var handoffSourcePrepositions = map[string]bool{
+	"from": true, "after": true,
+	"из": true, "после": true, "от": true,
 }
 
 // handoffHarnessPlaced reports whether the harness word at i names a session:

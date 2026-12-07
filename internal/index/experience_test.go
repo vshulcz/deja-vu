@@ -2352,8 +2352,8 @@ func TestExperienceSidecarV5AndViewerOutputNoiseFiltering(t *testing.T) {
 	if readErr := readGob(sidecarPath, &disk); readErr != nil {
 		t.Fatalf("readGob(%s): %v", sidecarPath, readErr)
 	}
-	if disk.Version != 5 {
-		t.Fatalf("expected persisted sidecar Version=5, got %d", disk.Version)
+	if disk.Version != experienceSidecarVersion {
+		t.Fatalf("expected persisted sidecar Version=%d, got %d", experienceSidecarVersion, disk.Version)
 	}
 	disk.Version = 4
 	for k, entry := range disk.Sessions {
@@ -2391,8 +2391,8 @@ func TestExperienceSidecarV5AndViewerOutputNoiseFiltering(t *testing.T) {
 	if readUpErr := readGob(sidecarPath, &upgraded); readUpErr != nil {
 		t.Fatalf("readGob after rebuild: %v", readUpErr)
 	}
-	if upgraded.Version != 5 {
-		t.Fatalf("expected rebuilt sidecar Version=5, got %d", upgraded.Version)
+	if upgraded.Version != experienceSidecarVersion {
+		t.Fatalf("expected rebuilt sidecar Version=%d, got %d", experienceSidecarVersion, upgraded.Version)
 	}
 
 	// Part (b): viewer outputs containing "FAIL: timeout" and edits to Add/Time must not mine "add".
@@ -2415,5 +2415,327 @@ func TestExperienceSidecarV5AndViewerOutputNoiseFiltering(t *testing.T) {
 		if it.Subject == "repair" {
 			t.Fatalf("hyphenated modifier triggered false repair item: %+v", it)
 		}
+	}
+}
+
+func TestExperienceSidecarV6PathSegmentsGenericNounsAndGrepReasons(t *testing.T) {
+	// 1. Slash-delimited file paths must not explode directory stems ("internal", "index")
+	// into whole tokens, while `::` and `@scope/pkg` still keep scoped tokens.
+	pathToks := extractWholeExpTokens("read internal/index/experience.go and std::sync::RwLock with @acme/queue_v2")
+	if pathToks["internal"] || pathToks["index"] {
+		t.Fatalf("extractWholeExpTokens exploded filepath directory segments into tokens: %+v", pathToks)
+	}
+	if !pathToks["internal/index/experience.go"] {
+		t.Fatalf("expected full normalized filepath token to be retained: %+v", pathToks)
+	}
+	if !pathToks["rwlock"] || !pathToks["sync"] || !pathToks["queue_v2"] {
+		t.Fatalf("expected :: and @scope/pkg scoped sub-tokens to be retained: %+v", pathToks)
+	}
+	modToks := extractWholeExpTokens("go get github.com/vmihailenco/msgpack/v5 gopkg.in/yaml.v3")
+	if !modToks["msgpack"] || !modToks["yaml"] {
+		t.Fatalf("expected domain-qualified module package segments in tokens: %+v", modToks)
+	}
+	if modToks["v5"] {
+		t.Fatalf("unexpected bare module major-version segment v5 in tokens: %+v", modToks)
+	}
+	if relPathToks := extractWholeExpTokens("go test ./internal/index"); relPathToks["internal"] || relPathToks["index"] {
+		t.Fatalf("extractWholeExpTokens exploded relative path stems into tokens: %+v", relPathToks)
+	}
+
+	matchRes := MatchExperience([]ExperienceItem{
+		{Kind: ExperienceAbandoned, Subject: "index", Display: "index", Files: []string{"pkg/other/file.go"}},
+		{Kind: ExperienceAbandoned, Subject: "internal", Display: "internal", Files: []string{"pkg/other/file.go"}},
+	}, ExperienceQuery{
+		Text:           "go test ./internal/index",
+		FilePath:       "internal/index/experience.go",
+		AllowFileMatch: true,
+	})
+	if len(matchRes) != 0 {
+		t.Fatalf("MatchExperience matched filepath stems as abandoned subjects: %+v", matchRes)
+	}
+
+	dir := t.TempDir()
+	t0 := time.Date(2026, 10, 9, 10, 0, 0, 0, time.UTC)
+
+	// 2. Generic structural nouns appearing in tool outputs + prose must not be mined.
+	sGeneric := model.Session{
+		Harness: "claude",
+		ID:      "exp-v6-generic",
+		Project: "acme/exp-v6-prec",
+		Started: t0,
+		Updated: t0.Add(10 * time.Minute),
+		Touched: []string{"pkg/worker/run.go"},
+		Messages: []model.Message{
+			{Role: "user", Text: "check PR checks and inspect records index", Time: t0},
+			{Role: roleCommand, Text: "gh pr checks 42 --json name,conclusion --jq '.[]'", Time: t0.Add(time.Minute)},
+			{Role: roleToolOutput, Text: "name\tconclusion\ninternal/index/crash_safe_test.go:17:// A records.bin cut short by a crash\nfull summary empty nothing", Time: t0.Add(2 * time.Minute)},
+			{
+				Role: "assistant",
+				Text: "Abandoned records approach; dropped conclusion field; abandoned nothing and full scan, replaced by legacy_worker_v1.",
+				Time: t0.Add(3 * time.Minute),
+			},
+			{
+				Role: "assistant",
+				Text: "Abandoned `custom_broker_v1` and switched to `custom_broker_v2` because consumer lease expired.",
+				Time: t0.Add(4 * time.Minute),
+			},
+		},
+	}
+
+	// 3. Failure reason picker must skip viewer/grep comment lines and git oneline log lines.
+	sGrepReason := model.Session{
+		Harness: "claude",
+		ID:      "exp-v6-grepwhy",
+		Project: "acme/exp-v6-grep",
+		Started: t0,
+		Updated: t0.Add(10 * time.Minute),
+		Touched: []string{"pkg/broker/dial.go"},
+		Messages: []model.Message{
+			{Role: "user", Text: "fix dial_v1 retry failure", Time: t0},
+			{Role: roleCommand, Text: "rg -n fail pkg/broker/", Time: t0.Add(time.Minute)},
+			{Role: roleToolOutput, Text: "pkg/broker/dial_test.go:17:// panic: synthetic test failure comment\nb75a23808 fix: flaky error retry", Time: t0.Add(2 * time.Minute)},
+			{Role: roleCommand, Text: "go test ./pkg/broker", Time: t0.Add(3 * time.Minute)},
+			{Role: roleToolOutput, Text: "pkg/broker/dial_test.go:17:// error: comment header line\nFAIL: broker dial timeout after 5s", Time: t0.Add(4 * time.Minute)},
+			{
+				Role: "assistant",
+				Text: "Abandoned `legacy_broker_v1` and switched to `next_broker_v2`.",
+				Time: t0.Add(5 * time.Minute),
+			},
+		},
+	}
+
+	writeTestStore(t, dir, sGeneric, sGrepReason)
+
+	items, err := ProjectExperience(dir, []string{"acme/exp-v6-prec"})
+	if err != nil {
+		t.Fatalf("ProjectExperience(v6 prec): %v", err)
+	}
+	for _, it := range items {
+		switch it.Subject {
+		case "records", "conclusion", "name", "index", "nothing", "full":
+			t.Fatalf("generic prose noun mined as experience item: %+v", it)
+		}
+	}
+
+	grepItems, err := ProjectExperience(dir, []string{"acme/exp-v6-grep"})
+	if err != nil {
+		t.Fatalf("ProjectExperience(v6 grep): %v", err)
+	}
+	var foundBroker bool
+	for _, it := range grepItems {
+		if it.Subject == "legacy_broker_v1" {
+			foundBroker = true
+			if strings.Contains(it.Why, "dial_test.go:17:") || strings.Contains(it.Why, "b75a23808") {
+				t.Fatalf("experience Why cited grep/comment/git-log line: %q", it.Why)
+			}
+		}
+	}
+	if !foundBroker {
+		t.Fatalf("expected legacy_broker_v1 item in grepItems, got %+v", grepItems)
+	}
+
+	// 4. v5 sidecar with stale entry must be invalidated and rebuilt as v6.
+	sidecarPath := filepath.Join(dir, experienceSidecarFile)
+	var disk experienceSidecar
+	if readErr := readGob(sidecarPath, &disk); readErr != nil {
+		t.Fatalf("readGob(%s): %v", sidecarPath, readErr)
+	}
+	if disk.Version != experienceSidecarVersion {
+		t.Fatalf("expected persisted sidecar Version=%d, got %d", experienceSidecarVersion, disk.Version)
+	}
+	disk.Version = experienceSidecarVersion - 1
+	for k, entry := range disk.Sessions {
+		if entry.Project == "acme/exp-v6-prec" {
+			entry.Abandoned = append(entry.Abandoned, rawAbandonedExp{
+				Subject: "stale_v5_entry",
+				Display: "stale_v5_entry",
+				Why:     "stale v5 item",
+			})
+			disk.Sessions[k] = entry
+		}
+	}
+	if writeErr := writeGobAtomic(sidecarPath, disk); writeErr != nil {
+		t.Fatalf("writeGobAtomic v5 fixture: %v", writeErr)
+	}
+	invalidateExperienceMemo(dir)
+
+	rebuilt, err := ProjectExperience(dir, []string{"acme/exp-v6-prec"})
+	if err != nil {
+		t.Fatalf("ProjectExperience v5->v6 rebuild: %v", err)
+	}
+	for _, it := range rebuilt {
+		if it.Subject == "stale_v5_entry" {
+			t.Fatalf("stale v5 sidecar entry survived v6 invalidation: %+v", it)
+		}
+	}
+	var upgraded experienceSidecar
+	if readUpErr := readGob(sidecarPath, &upgraded); readUpErr != nil {
+		t.Fatalf("readGob after rebuild: %v", readUpErr)
+	}
+	if upgraded.Version != experienceSidecarVersion {
+		t.Fatalf("expected rebuilt sidecar Version=%d, got %d", experienceSidecarVersion, upgraded.Version)
+	}
+}
+
+func TestLiveSignalHygieneRegressions(t *testing.T) {
+	t.Setenv("DEJA_POLICY_FILE", filepath.Join(t.TempDir(), "policy.json"))
+	dir := t.TempDir()
+	t0 := time.Date(2026, 10, 10, 12, 0, 0, 0, time.UTC)
+
+	// Case A: Domain-qualified Go import path in build error must NOT mine host segment "github" or "com".
+	sGithub := model.Session{
+		Harness: "claude",
+		ID:      "hyg-github-1",
+		Project: "acme/hyg-github",
+		Started: t0,
+		Updated: t0.Add(5 * time.Minute),
+		Touched: []string{"internal/sources/parse.go"},
+		Messages: []model.Message{
+			{
+				Role: roleEdit,
+				Text: "/Users/alex/hyg-github/internal/sources/parse.go\n\"github.com/acme/payments/internal/sources\"",
+				Time: t0,
+			},
+			{
+				Role: roleCommand,
+				Text: "go test ./internal/sources",
+				Time: t0.Add(time.Minute),
+			},
+			{
+				Role: roleToolOutput,
+				Text: "FAIL\tgithub.com/acme/payments/internal/sources [build failed]",
+				Time: t0.Add(2 * time.Minute),
+			},
+			{
+				Role: "assistant",
+				Text: "cutSectionPreservingConclusion signature mismatch in github.com/acme/payments/internal/sources, switching to local helper.",
+				Time: t0.Add(3 * time.Minute),
+			},
+		},
+	}
+
+	// Case B: Passing test output whose test title contains "failed" must NOT count as a failure
+	// and must NOT turn "Command" into an abandoned subject.
+	sPassing := model.Session{
+		Harness: "claude",
+		ID:      "hyg-passing-2",
+		Project: "acme/hyg-passing",
+		Started: t0,
+		Updated: t0.Add(5 * time.Minute),
+		Touched: []string{"pkg/hook/after.go"},
+		Messages: []model.Message{
+			{
+				Role: roleCommand,
+				Text: "bun test pkg/hook/",
+				Time: t0,
+			},
+			{
+				Role: roleToolOutput,
+				Text: "✔ the after-tool hook folds the fix line into a failed command's output (0.330375ms)\n1 pass, 0 fail",
+				Time: t0.Add(time.Minute),
+			},
+			{
+				Role: roleEdit,
+				Text: "/Users/alex/hyg-passing/pkg/hook/after.go\ntype afterHook struct { Command string }",
+				Time: t0.Add(2 * time.Minute),
+			},
+			{
+				Role: "assistant",
+				Text: "The failure was only in the test description; switching to clean Command helper.",
+				Time: t0.Add(3 * time.Minute),
+			},
+		},
+	}
+
+	// Case C: Plain prose words appearing in commands/edits ("stats", "window") must not pollute
+	// ctx.tech and trigger false abandonments, while explicit package-manager installs ("bullmq") still work.
+	sProse := model.Session{
+		Harness: "claude",
+		ID:      "hyg-prose-3",
+		Project: "acme/hyg-prose",
+		Started: t0,
+		Updated: t0.Add(8 * time.Minute),
+		Touched: []string{"pkg/worker/queue.go"},
+		Messages: []model.Message{
+			{
+				Role: roleCommand,
+				Text: "deja stats && go test -count=1 ./...",
+				Time: t0,
+			},
+			{
+				Role: roleEdit,
+				Text: "/Users/alex/hyg-prose/pkg/worker/queue.go\n// stats window adjustment",
+				Time: t0.Add(time.Minute),
+			},
+			{
+				Role: roleCommand,
+				Text: "npm install bullmq",
+				Time: t0.Add(2 * time.Minute),
+			},
+			{
+				Role: roleToolOutput,
+				Text: "added bullmq@5.1.0",
+				Time: t0.Add(3 * time.Minute),
+			},
+			{
+				Role: "assistant",
+				Text: "Skip stats here and revert the window tweaks. We dropped bullmq for pg-boss because Redis eviction dropped jobs.",
+				Time: t0.Add(4 * time.Minute),
+			},
+		},
+	}
+
+	writeTestStore(t, dir, sGithub, sPassing, sProse)
+	_ = os.Remove(filepath.Join(dir, experienceSidecarFile))
+	invalidateExperienceMemo(dir)
+
+	// Assert sync.Map dot-splitting still works for qualified code identifiers without domain host leaks.
+	if !hasWholeTokenIn("switched from sync.map to mutex", "sync.map") || !hasWholeTokenIn("switched from sync.map to mutex", "map") {
+		t.Fatalf("expected sync.Map dot-splitting to remain intact")
+	}
+	if hasWholeTokenIn("fail github.com/acme/payments/internal/sources", "github") {
+		t.Fatalf("domain host token github leaked from github.com/... path")
+	}
+	if gotFail := firstMeaningfulFailLine("✔ passing case for failed command output\n--- FAIL: TestRealBug (0.01s)", ""); gotFail != "--- FAIL: TestRealBug (0.01s)" {
+		t.Fatalf("firstMeaningfulFailLine did not skip passing ✔ line: got %q", gotFail)
+	}
+
+	ghItems, err := ProjectExperience(dir, []string{"acme/hyg-github"})
+	if err != nil {
+		t.Fatalf("ProjectExperience(hyg-github): %v", err)
+	}
+	for _, it := range ghItems {
+		if it.Subject == "github" || it.Subject == "com" {
+			t.Fatalf("domain host token leaked as experience item: %+v", it)
+		}
+	}
+
+	passItems, err := ProjectExperience(dir, []string{"acme/hyg-passing"})
+	if err != nil {
+		t.Fatalf("ProjectExperience(hyg-passing): %v", err)
+	}
+	for _, it := range passItems {
+		if it.Subject == "command" || it.Subject == "commands" {
+			t.Fatalf("passing test line caused false Command experience item: %+v", it)
+		}
+	}
+
+	proseItems, err := ProjectExperience(dir, []string{"acme/hyg-prose"})
+	if err != nil {
+		t.Fatalf("ProjectExperience(hyg-prose): %v", err)
+	}
+	var sawBullMQ bool
+	for _, it := range proseItems {
+		switch it.Subject {
+		case "stats", "window", "count", "tweaks":
+			t.Fatalf("plain prose word leaked from command/edit tech pollution: %+v", it)
+		case "bullmq":
+			if it.Kind == ExperienceAbandoned && it.Replacement == "pg-boss" {
+				sawBullMQ = true
+			}
+		}
+	}
+	if !sawBullMQ {
+		t.Fatalf("expected real npm install pivot bullmq -> pg-boss, got %+v", proseItems)
 	}
 }

@@ -336,6 +336,15 @@ func sourceFragmentLooksLikeCode(l string) bool {
 		strings.HasPrefix(l, "`") || strings.Contains(l, "` ") {
 		return true
 	}
+	// Exception-handling keywords in source code (Python/JS/TS/Java/C#) are
+	// never runtime failure lines (`except ModuleNotFoundError as exc:`, `raise ...`).
+	if strings.HasPrefix(l, "except ") || l == "except:" ||
+		(strings.HasPrefix(l, "raise ") && strings.Contains(l, "(")) ||
+		strings.HasPrefix(l, "catch ") || strings.HasPrefix(l, "catch(") ||
+		strings.HasPrefix(l, "} catch") || strings.Contains(l, "} catch (") || strings.Contains(l, "} catch(") ||
+		strings.HasPrefix(l, "throw new ") || (strings.HasPrefix(l, "throw ") && strings.HasSuffix(l, ";")) {
+		return true
+	}
 	// A comment about an error is source too, and the wider marker list in
 	// #729 made these reachable: `// panic: this is a comment about panics`
 	// became the top wall on a store of shell snippets.

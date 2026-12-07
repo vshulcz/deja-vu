@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"crypto/sha256"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -23,13 +24,18 @@ import (
 	"github.com/vshulcz/deja-vu/internal/query"
 	"github.com/vshulcz/deja-vu/internal/redact"
 	"github.com/vshulcz/deja-vu/internal/sources"
+	"github.com/vshulcz/deja-vu/internal/utf8cut"
 )
 
 const (
 	experienceSidecarFile    = "experience.gob"
-	experienceSidecarVersion = 5
+	experienceSidecarVersion = 7
 	experienceWhyMaxRunes    = 140
 	experienceCardMaxBytes   = 220
+	maxExpSessionMessages    = 1600
+	expHeadMessages          = 200
+	expTailMessages          = 1400
+	maxExpTechScanBytes      = 4096
 )
 
 // ExperienceKind distinguishes abandoned approaches, settled decisions, and recurring domain concepts.
@@ -45,18 +51,18 @@ const (
 // ExperienceItem is a structured engineering lesson or domain term mined
 // directly from raw indexed transcripts without relying on manual note files.
 type ExperienceItem struct {
-	Kind        ExperienceKind
-	Subject     string
-	Display     string
-	Replacement string
-	Why         string
-	Files       []string
-	Symbols     []string
-	SessionID   string
-	ShortID     string
-	Project     string
-	Sessions    int
-	Updated     time.Time
+	Kind        ExperienceKind `json:"kind"`
+	Subject     string         `json:"subject"`
+	Display     string         `json:"display,omitempty"`
+	Replacement string         `json:"replacement,omitempty"`
+	Why         string         `json:"why,omitempty"`
+	Files       []string       `json:"files,omitempty"`
+	Symbols     []string       `json:"symbols,omitempty"`
+	SessionID   string         `json:"session_id,omitempty"`
+	ShortID     string         `json:"short_id,omitempty"`
+	Project     string         `json:"project,omitempty"`
+	Sessions    int            `json:"sessions,omitempty"`
+	Updated     time.Time      `json:"updated,omitzero"`
 }
 
 // ExperienceQuery selects experience items relevant to a prompt, plan, spawn
@@ -127,22 +133,60 @@ type rawConceptExp struct {
 // projects when projects is empty). Persistent results are cached in the
 // self-stamped experience.gob sidecar without bumping the core index format.
 func ProjectExperience(dir string, projects []string) ([]ExperienceItem, error) {
-	return ProjectExperienceMode(dir, projects, true)
+	items, _, err := ProjectExperienceBounded(dir, projects, true, 0)
+	return items, err
 }
 
 // ProjectExperienceMode returns active experience items across matching projects.
 // When persist is false (for read-only benchmarks or inspection paths), it reads
 // any existing sidecar or uses an in-memory cache without writing to dir.
 func ProjectExperienceMode(dir string, projects []string, persist bool) ([]ExperienceItem, error) {
+	items, _, err := ProjectExperienceBounded(dir, projects, persist, 0)
+	return items, err
+}
+
+// ExperienceHookStamp returns a cheap stat-based cache stamp covering the
+// manifest, sessions table, records log, experience sidecar, and tombstones.
+// Returns "" when manifest.gob is absent.
+func ExperienceHookStamp(dir string) string {
+	if dir == "" {
+		dir = DefaultDir()
+	}
+	mExists, mSize, mMod := statSidecar(filepath.Join(dir, "manifest.gob"))
+	if !mExists {
+		return ""
+	}
+	sExists, sSize, sMod := statSidecar(filepath.Join(dir, "sessions.gob"))
+	rExists, rSize, rMod := statSidecar(filepath.Join(dir, "records.bin"))
+	scExists, scSize, scMod := statSidecar(filepath.Join(dir, experienceSidecarFile))
+	gtExists, gtSize, gtMod := statSidecar(tombstonePath())
+	mtExists, mtSize, mtMod := statSidecar(tombstoneMirrorPath(dir))
+	return fmt.Sprintf(
+		"v%d|m:%d@%d|s:%t:%d@%d|r:%t:%d@%d|sc:%t:%d@%d|gt:%t:%d@%d|mt:%t:%d@%d",
+		experienceSidecarVersion,
+		mSize, mMod,
+		sExists, sSize, sMod,
+		rExists, rSize, rMod,
+		scExists, scSize, scMod,
+		gtExists, gtSize, gtMod,
+		mtExists, mtSize, mtMod,
+	)
+}
+
+// ProjectExperienceBounded returns active experience items across matching projects,
+// capping synchronous dirty-session mining to the maxDirty newest sessions when
+// maxDirty > 0. The boolean reports whether dirty mining was capped instead of
+// persisting a complete sidecar.
+func ProjectExperienceBounded(dir string, projects []string, persist bool, maxDirty int) ([]ExperienceItem, bool, error) {
 	if dir == "" {
 		dir = DefaultDir()
 	}
 	m, err := readVisibleManifest(dir)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	pol, excluded := metaIgnoredOrExcludedLoad()
-	cache := loadOrUpdateExperienceCacheMode(dir, m, projects, pol, excluded, persist)
+	cache, capped := loadOrUpdateExperienceCacheMode(dir, m, projects, pol, excluded, persist, maxDirty)
 
 	// Collect allowed sessions grouped by normalized project for chronological
 	// supersession and cross-session concept aggregation.
@@ -174,7 +218,7 @@ func ProjectExperienceMode(dir string, projects []string, persist bool) ([]Exper
 	}
 
 	sortExperienceItems(out)
-	return out, nil
+	return out, capped, nil
 }
 
 type sessionExpRecord struct {
@@ -503,6 +547,7 @@ func extractDirtyExperienceSessions(dir string, m Manifest, dirty map[string]boo
 			continue
 		}
 		slices.Sort(offs)
+		offs = windowExpOffsets(offs)
 		spans = append(spans, remineSpan{key: k, offs: offs})
 	}
 	slices.SortFunc(spans, func(a, b remineSpan) int {
@@ -691,7 +736,53 @@ func readExperienceSidecarState(sidecarPath, recordsPath string, m Manifest, rec
 	return disk, diskReusable, diskFresh
 }
 
-func loadOrUpdateExperienceCacheMode(dir string, m Manifest, projects []string, pol policy.Policy, excluded map[string]bool, persist bool) experienceSidecar {
+// countDirtyExperienceSessions returns how many sessions matching projects lack a valid cached entry.
+func countDirtyExperienceSessions(m Manifest, projects []string, pol policy.Policy, excluded map[string]bool, reusableDisk, reusableMem map[string]experienceSessionCache) int {
+	n := 0
+	for k, meta := range m.Sessions {
+		if sessionIgnoredOrDeja(pol, excluded, meta) {
+			continue
+		}
+		if prev, ok := reusableDisk[k]; ok && !prev.Skipped && sessionCacheMatchesStamp(prev, meta) {
+			continue
+		}
+		if prev, ok := reusableMem[k]; ok && !prev.Skipped && sessionCacheMatchesStamp(prev, meta) {
+			continue
+		}
+		if len(projects) == 0 || projectMatchesAny(meta.Project, meta.Path, projects) {
+			n++
+		}
+	}
+	return n
+}
+
+// capDirtyExperienceKeys keeps only the maxDirty newest dirty session keys ordered by sessionChronologyLess.
+func capDirtyExperienceKeys(m Manifest, dirty map[string]bool, maxDirty int) map[string]bool {
+	if maxDirty <= 0 || len(dirty) <= maxDirty {
+		return dirty
+	}
+	keys := make([]string, 0, len(dirty))
+	for k := range dirty {
+		keys = append(keys, k)
+	}
+	slices.SortFunc(keys, func(a, b string) int {
+		ma, mb := m.Sessions[a], m.Sessions[b]
+		if sessionChronologyLess(ma, mb) {
+			return 1
+		}
+		if sessionChronologyLess(mb, ma) {
+			return -1
+		}
+		return cmp.Compare(b, a)
+	})
+	capped := make(map[string]bool, maxDirty)
+	for _, k := range keys[:maxDirty] {
+		capped[k] = true
+	}
+	return capped
+}
+
+func loadOrUpdateExperienceCacheMode(dir string, m Manifest, projects []string, pol policy.Policy, excluded map[string]bool, persist bool, maxDirty int) (experienceSidecar, bool) {
 	sidecarPath := filepath.Join(dir, experienceSidecarFile)
 	recordsPath := filepath.Join(dir, "records.bin")
 
@@ -703,13 +794,27 @@ func loadOrUpdateExperienceCacheMode(dir string, m Manifest, projects []string, 
 	scExists, scSize, scMod := statSidecar(sidecarPath)
 
 	if memo, ok := lookupExperienceMemo(dir, m, projects, pol, excluded, persist, scExists, scSize, scMod); ok {
-		return memo
+		return memo, false
 	}
 
 	disk, diskReusable, diskFresh := readExperienceSidecarState(sidecarPath, recordsPath, m, recSize)
 	if diskFresh && cacheSatisfiesExperienceQuery(disk, m, projects, pol, excluded) {
 		storeExperienceMemo(dir, m, scExists, scSize, scMod, disk)
-		return disk
+		return disk, false
+	}
+
+	capped := false
+	if maxDirty > 0 && persist {
+		var reusableDiskPre map[string]experienceSessionCache
+		if diskReusable {
+			reusableDiskPre = disk.Sessions
+		}
+		reusableMemPre := reusableMemoSessions(dir, m, scExists, scSize, scMod)
+		if countDirtyExperienceSessions(m, projects, pol, excluded, reusableDiskPre, reusableMemPre) > maxDirty {
+			// Skip sidecar locking and persistence so cold foreground hooks never block on full-store remine.
+			persist = false
+			capped = true
+		}
 	}
 
 	locked := false
@@ -720,9 +825,9 @@ func loadOrUpdateExperienceCacheMode(dir string, m Manifest, projects []string, 
 			persist = false
 		case !sidecarLocked:
 			if disk.Version == experienceSidecarVersion && disk.Sessions != nil {
-				return disk
+				return disk, false
 			}
-			return experienceSidecar{Version: experienceSidecarVersion, Sessions: map[string]experienceSessionCache{}}
+			return experienceSidecar{Version: experienceSidecarVersion, Sessions: map[string]experienceSessionCache{}}, false
 		default:
 			defer unlockSidecar()
 			experienceWriteMu.Lock()
@@ -735,7 +840,7 @@ func loadOrUpdateExperienceCacheMode(dir string, m Manifest, projects []string, 
 			}
 			scExists, scSize, scMod = statSidecar(sidecarPath)
 			if memo, ok := lookupExperienceMemo(dir, m, projects, pol, excluded, true, scExists, scSize, scMod); ok {
-				return memo
+				return memo, false
 			}
 			if unlockDir, dirOK, dirErr := tryLockDir(dir); dirErr == nil && dirOK {
 				defer unlockDir()
@@ -747,13 +852,13 @@ func loadOrUpdateExperienceCacheMode(dir string, m Manifest, projects []string, 
 			disk, diskReusable, diskFresh = readExperienceSidecarState(sidecarPath, recordsPath, m, recSize)
 			if diskFresh && cacheSatisfiesExperienceQuery(disk, m, projects, pol, excluded) {
 				storeExperienceMemo(dir, m, scExists, scSize, scMod, disk)
-				return disk
+				return disk, false
 			}
 		}
 	}
 	if !persist {
 		if memo, ok := lookupExperienceMemo(dir, m, projects, pol, excluded, false, scExists, scSize, scMod); ok {
-			return memo
+			return memo, false
 		}
 	}
 
@@ -786,9 +891,14 @@ func loadOrUpdateExperienceCacheMode(dir string, m Manifest, projects []string, 
 		}
 	}
 
+	if maxDirty > 0 && len(dirty) > maxDirty {
+		dirty = capDirtyExperienceKeys(m, dirty, maxDirty)
+		capped = true
+	}
+
 	if len(dirty) > 0 && !extractDirtyExperienceSessions(dir, m, dirty, nextSessions) {
 		// Degrade cleanly if the record log is momentarily missing on empty/in-flight store.
-		return experienceSidecar{Version: experienceSidecarVersion, Sessions: nextSessions}
+		return experienceSidecar{Version: experienceSidecarVersion, Sessions: nextSessions}, capped
 	}
 
 	out := experienceSidecar{
@@ -806,13 +916,15 @@ func loadOrUpdateExperienceCacheMode(dir string, m Manifest, projects []string, 
 			_ = fpFile.Close()
 		}
 	}
-	if persist && locked {
+	if persist && locked && !capped {
 		if writeGobAtomic(sidecarPath, out) == nil {
 			scExists, scSize, scMod = statSidecar(sidecarPath)
 		}
 	}
-	storeExperienceMemo(dir, m, scExists, scSize, scMod, out)
-	return out
+	if !capped {
+		storeExperienceMemo(dir, m, scExists, scSize, scMod, out)
+	}
+	return out, capped
 }
 
 func redactSessionForExperience(s model.Session, redactFn func(string) string) model.Session {
@@ -948,10 +1060,25 @@ func refreshExperienceSidecarLocked(dir string, m Manifest, forceKeys map[string
 	writeExperienceSidecarLocked(dir, m, nextSessions, complete)
 }
 
+func windowExpSlice[T any](xs []T) []T {
+	if len(xs) <= maxExpSessionMessages {
+		return xs
+	}
+	out := make([]T, 0, expHeadMessages+expTailMessages)
+	out = append(out, xs[:expHeadMessages]...)
+	out = append(out, xs[len(xs)-expTailMessages:]...)
+	return out
+}
+
+func windowExpOffsets(offs []int64) []int64 { return windowExpSlice(offs) }
+
+func windowExpMessages(ms []model.Message) []model.Message { return windowExpSlice(ms) }
+
 func extractSessionExperience(meta SessionMeta, s model.Session) experienceSessionCache {
 	touched := cleanProjectFiles(meta.Project, meta.Touched, 4)
-	ctx := newExpSessionCtx(s.Messages)
-	abandoned, adopted := extractSessionAbandonedAndAdopted(meta.Project, touched, s.Messages, ctx)
+	ms := windowExpMessages(s.Messages)
+	ctx := newExpSessionCtx(ms)
+	abandoned, adopted := extractSessionAbandonedAndAdopted(meta.Project, touched, ms, ctx)
 	settled := extractSessionSettled(meta.Project, meta.GaveUp, touched, abandoned, ctx)
 	concepts := extractSessionConcepts(touched, ctx)
 	if len(abandoned) > 0 && len(concepts) > 0 {
@@ -1341,7 +1468,7 @@ func extractSessionAbandonedAndAdopted(project string, touched []string, ms []mo
 			msgIdx: idx,
 			path:   cleanExpFilePath(project, p),
 			old:    body,
-			tokens: extractCodeIdentifiers(body),
+			tokens: extractEditCodeIdentifiers(body),
 		})
 	}
 	for _, pm := range ctx.proseMsgs() {
@@ -1353,7 +1480,7 @@ func extractSessionAbandonedAndAdopted(project string, touched []string, ms []mo
 	}
 
 	// Pass 2: Edit reversals after failing test/build output (e.g. RwLock -> Mutex).
-	extractEditReversalAbandonments(edits, ms, addConfirmedAbandoned)
+	extractEditReversalAbandonments(edits, ms, ctx, addConfirmedAbandoned)
 
 	// Pass 3: Package-manager install -> remove/uninstall sequences & clean installs.
 	extractCommandPackageHistory(ms, touched, abandoned, adopted, ctx, addConfirmedAbandoned)
@@ -1404,7 +1531,7 @@ func extractSessionAbandonedAndAdopted(project string, touched []string, ms []mo
 	return outAbandoned, outAdopted
 }
 
-func extractEditReversalAbandonments(edits []editSpanEntry, ms []model.Message, addConfirmedAbandoned func(disp, repl, why string, files, syms []string)) {
+func extractEditReversalAbandonments(edits []editSpanEntry, ms []model.Message, ctx *expSessionCtx, addConfirmedAbandoned func(disp, repl, why string, files, syms []string)) {
 	for eIdx, ed := range edits {
 		// Find closest prior edit on the same normalized file path to compute
 		// which identifier was introduced and then ripped out in ed.old.
@@ -1422,13 +1549,30 @@ func extractEditReversalAbandonments(edits []editSpanEntry, ms []model.Message, 
 			continue
 		}
 
+		var failTokSet map[string]bool
+		if failIdx >= 0 && failLine != "" {
+			failTokSet = extractWholeExpTokens(strings.ToLower(cjkfold.String(failLine)))
+		}
+		allowCandidate := func(tok string) bool {
+			if !isEditReversalIdentifier(tok) {
+				return false
+			}
+			sub := normalizeExpSubject(tok)
+			if isUnquotedPlainProseWord(tok, false) && (ctx == nil || !ctx.hasSessionTech(sub)) {
+				if prevOldSet == nil || failIdx < 0 || !failTokSet[sub] {
+					return false
+				}
+			}
+			return true
+		}
+
 		var candidates []string
 		for _, tok := range ed.tokens {
 			low := strings.ToLower(tok)
 			if prevOldSet != nil && prevOldSet[low] {
 				continue
 			}
-			if !isEditReversalIdentifier(tok) {
+			if !allowCandidate(tok) {
 				continue
 			}
 			candidates = append(candidates, tok)
@@ -1436,7 +1580,7 @@ func extractEditReversalAbandonments(edits []editSpanEntry, ms []model.Message, 
 		if len(candidates) == 0 && prevOldSet != nil {
 			// Fallback to edit tokens mentioned explicitly in nearby failure/prose.
 			for _, tok := range ed.tokens {
-				if isEditReversalIdentifier(tok) {
+				if allowCandidate(tok) {
 					candidates = append(candidates, tok)
 				}
 			}
@@ -1824,7 +1968,7 @@ func extractPivotReason(sent string, ms []model.Message, msgIdx int, rawTok stri
 	}
 	sub := normalizeExpSubject(rawTok)
 	for j := msgIdx - 1; j >= 0 && j >= msgIdx-5; j-- {
-		if ms[j].Role == roleToolOutput && commandFailed(ms[j].Text) {
+		if isFailureCandidateToolOutput(ms, j) && commandFailed(ms[j].Text) {
 			if line := firstMeaningfulFailLine(ms[j].Text, sub); line != "" {
 				return line
 			}
@@ -1984,7 +2128,7 @@ func extractCommandPackageHistory(ms []model.Message, touched []string, abandone
 
 func firstSessionFailureReason(ms []model.Message, sub string, beforeIdx int) string {
 	for j := beforeIdx - 1; j >= 0 && j >= beforeIdx-6; j-- {
-		if ms[j].Role == roleToolOutput && commandFailed(ms[j].Text) {
+		if isFailureCandidateToolOutput(ms, j) && commandFailed(ms[j].Text) {
 			if line := firstMeaningfulFailLine(ms[j].Text, sub); line != "" {
 				return line
 			}
@@ -2229,8 +2373,11 @@ func findNearestFailureBefore(ms []model.Message, editIdx, window int) (int, str
 		if !isFailureCandidateToolOutput(ms, j) {
 			continue
 		}
-		if commandFailed(ms[j].Text) || reExpReasonHit.MatchString(ms[j].Text) {
-			return j, firstMeaningfulFailLine(ms[j].Text, "")
+		txt := ms[j].Text
+		if commandFailed(txt) || (!isPassingVerifyOutput(txt) && reExpReasonHit.MatchString(txt)) {
+			if line := firstMeaningfulFailLine(txt, ""); line != "" {
+				return j, line
+			}
 		}
 	}
 	return -1, ""
@@ -2495,12 +2642,16 @@ func isPassingVerifyOutput(txt string) bool {
 }
 
 func scoreEditReversalCandidate(tok, failFoldLow, pivotFoldLow string) int {
+	return scoreEditReversalCandidateTokens(tok, extractWholeExpTokens(failFoldLow), extractWholeExpTokens(pivotFoldLow))
+}
+
+func scoreEditReversalCandidateTokens(tok string, failTokens, pivotTokens map[string]bool) int {
 	sc := 0
 	low := strings.ToLower(cjkfold.String(tok))
-	if hasWholeTokenIn(pivotFoldLow, low) {
+	if pivotTokens[low] {
 		sc += 12
 	}
-	if hasWholeTokenIn(failFoldLow, low) {
+	if failTokens[low] {
 		sc += 10
 	}
 	if strings.ContainsAny(tok, ":./") {
@@ -2571,7 +2722,8 @@ func collectPivotReplacements(pivotText string) map[string]bool {
 func pickRemovedIdentifierFromEdit(candidates []string, hasPriorEdit bool, editOld, failLine, pivotText string) (disp, repl, why string) {
 	failFoldLow := strings.ToLower(cjkfold.String(failLine))
 	pivotFoldLow := strings.ToLower(cjkfold.String(pivotText))
-	combFoldLow := pivotFoldLow + "\n" + failFoldLow
+	failTokens := extractWholeExpTokens(failFoldLow)
+	pivotTokens := extractWholeExpTokens(pivotFoldLow)
 	replTargets := collectPivotReplacements(pivotText)
 
 	// Prefer the highest-scoring candidate explicitly named in the nearby failure or causal pivot prose,
@@ -2579,13 +2731,13 @@ func pickRemovedIdentifierFromEdit(candidates []string, hasPriorEdit bool, editO
 	bestScore := -1 << 30
 	for _, c := range candidates {
 		lowC := strings.ToLower(cjkfold.String(c))
-		if replTargets[lowC] && !hasWholeTokenIn(failFoldLow, lowC) {
+		if replTargets[lowC] && !failTokens[lowC] {
 			continue
 		}
-		if !hasWholeTokenIn(combFoldLow, lowC) {
+		if !failTokens[lowC] && !pivotTokens[lowC] {
 			continue
 		}
-		sc := scoreEditReversalCandidate(c, failFoldLow, pivotFoldLow)
+		sc := scoreEditReversalCandidateTokens(c, failTokens, pivotTokens)
 		if sc > bestScore {
 			bestScore = sc
 			disp = c
@@ -2593,7 +2745,7 @@ func pickRemovedIdentifierFromEdit(candidates []string, hasPriorEdit bool, editO
 	}
 	if disp == "" && hasPriorEdit && len(candidates) == 1 && (failLine != "" || pivotText != "") {
 		lowC := strings.ToLower(cjkfold.String(candidates[0]))
-		if !replTargets[lowC] || hasWholeTokenIn(failFoldLow, lowC) {
+		if !replTargets[lowC] || failTokens[lowC] {
 			disp = candidates[0]
 		}
 	}
@@ -2602,22 +2754,43 @@ func pickRemovedIdentifierFromEdit(candidates []string, hasPriorEdit bool, editO
 	}
 
 	// Extract replacement target if assistant/user named one across EN/RU/ZH/JA/KO or arrows.
+	lowDisp := strings.ToLower(cjkfold.String(disp))
+	pivotMentionsDisp := pivotTokens[lowDisp]
+	carried := !pivotMentionsDisp
 	for _, sent := range splitExpSentences(pivotText) {
 		folded := cjkfold.String(sent)
 		low := strings.ToLower(folded)
-		if !hasWholeTokenIn(low, strings.ToLower(cjkfold.String(disp))) && len(candidates) == 0 {
-			continue
+		mentionsDisp := hasWholeTokenIn(low, lowDisp)
+		if mentionsDisp {
+			carried = true
 		}
-		if repl == "" {
-			for _, cand := range extractPivotReplacementCands(sent) {
-				if !strings.EqualFold(cand, disp) {
-					repl = cand
-					break
+		if repl == "" && carried {
+			hasOtherExplicitOld := false
+			scripts := expScriptMask(sent)
+			matchExpPivots(sent, folded, low, scripts, func(_ bool, oldTok, _ string) bool {
+				cleanOld := cleanExpToken(oldTok)
+				if cleanOld != "" && !strings.EqualFold(cleanOld, disp) {
+					hasOtherExplicitOld = true
+				}
+				return !hasOtherExplicitOld
+			})
+			if !hasOtherExplicitOld {
+				for _, cand := range extractPivotReplacementCands(sent) {
+					if !strings.EqualFold(cand, disp) {
+						repl = cand
+						break
+					}
 				}
 			}
 		}
-		if why == "" && (reExpReasonHit.MatchString(folded) || strings.Contains(low, strings.ToLower(cjkfold.String(disp)))) {
+		if why == "" && (mentionsDisp || (carried && reExpReasonHit.MatchString(folded))) {
 			why = sent
+		}
+		if mentionsDisp {
+			continue
+		}
+		if pivotMentionsDisp {
+			carried = false
 		}
 	}
 	if why == "" {
@@ -2816,8 +2989,7 @@ func extractWholeExpTokens(s string) map[string]bool {
 	}
 	runes := []rune(foldIfHan(s, expScriptMask(s)))
 	n := len(runes)
-	i := 0
-	for i < n {
+	for i := 0; i < n; {
 		if !isExpIdentRune(runes[i]) {
 			i++
 			continue
@@ -2839,45 +3011,143 @@ func extractWholeExpTokens(s string) map[string]bool {
 		}
 		lowClean := strings.ToLower(cleaned)
 		out[lowClean] = true
-		if strings.Contains(lowClean, "::") {
-			parts := strings.Split(lowClean, "::")
-			for pi := range parts {
-				for pj := pi + 2; pj <= len(parts); pj++ {
-					if seg := strings.Join(parts[pi:pj], "::"); seg != "" {
-						out[seg] = true
-					}
-				}
-			}
-		}
-		// Split qualified dotted/slashed member references (std::sync::RwLock, shards_v1.get, or pkg/foo.bar -> base parts)
-		// without splitting filenames like cache.py into bare stems or splitting underscore identifiers.
-		if strings.Contains(lowClean, "::") || strings.Contains(lowClean, "/") {
-			for _, part := range strings.FieldsFunc(lowClean, func(r rune) bool { return r == ':' || r == '/' }) {
-				part = strings.Trim(part, ".-_")
-				if len(part) >= 2 {
-					out[part] = true
-				}
-			}
-		}
-		if strings.Contains(lowClean, ".") {
-			dotIdx := strings.LastIndexByte(lowClean, '.')
-			if dotIdx > 0 && !isLikelyFileExtension(lowClean[dotIdx+1:]) {
-				parts := strings.Split(lowClean, ".")
-				for pi := range parts {
-					for pj := pi + 2; pj <= len(parts); pj++ {
-						if seg := strings.Join(parts[pi:pj], "."); seg != "" {
-							out[seg] = true
-						}
-					}
-					part := strings.Trim(parts[pi], ".-_:/")
-					if len(part) >= 2 {
-						out[part] = true
-					}
+		addExpandedWholeExpTokens(rawTok, lowClean, out)
+		addDottedWholeTokens(lowClean, out)
+	}
+	return out
+}
+
+func addExpandedWholeExpTokens(rawTok, lowClean string, out map[string]bool) {
+	if strings.Contains(lowClean, "::") {
+		parts := strings.Split(lowClean, "::")
+		for pi := range parts {
+			for pj := pi + 2; pj <= len(parts); pj++ {
+				if seg := strings.Join(parts[pi:pj], "::"); seg != "" {
+					out[seg] = true
 				}
 			}
 		}
 	}
-	return out
+	// Split qualified namespace/scoped tokens (std::sync::RwLock or @scope/pkg)
+	// and domain-qualified module/import paths (github.com/org/pkg/v5,
+	// gopkg.in/yaml.v3) without exploding filesystem path directory stems
+	// (internal/index/foo.go).
+	switch {
+	case strings.Contains(lowClean, "::"):
+		for _, part := range strings.FieldsFunc(lowClean, func(r rune) bool { return r == ':' }) {
+			part = strings.Trim(part, ".-_")
+			if len(part) >= 2 {
+				out[part] = true
+			}
+		}
+	case strings.HasPrefix(lowClean, "@") && strings.Count(lowClean, "/") == 1:
+		for part := range strings.SplitSeq(lowClean, "/") {
+			part = strings.Trim(part, ".-_")
+			if len(part) >= 2 {
+				out[part] = true
+			}
+		}
+	case !strings.HasPrefix(rawTok, "/") && !strings.HasPrefix(rawTok, "."):
+		addModulePathWholeTokens(lowClean, out)
+	}
+}
+
+func addModulePathWholeTokens(lowClean string, out map[string]bool) {
+	modPath := strings.TrimPrefix(lowClean, "https://")
+	modPath = strings.TrimPrefix(modPath, "http://")
+	if firstSeg, rest, ok := strings.Cut(modPath, "/"); ok && isDomainHostSegment(firstSeg) {
+		for seg := range strings.SplitSeq(rest, "/") {
+			if at := strings.IndexByte(seg, '@'); at > 0 {
+				seg = seg[:at]
+			}
+			seg = strings.Trim(seg, ".-_")
+			if seg == "" {
+				continue
+			}
+			stem, bareMajor := trimModuleMajorSuffix(seg)
+			if bareMajor {
+				continue
+			}
+			if len(seg) >= 2 {
+				out[seg] = true
+			}
+			if len(stem) >= 2 {
+				out[stem] = true
+			}
+		}
+		return
+	}
+	if !strings.Contains(lowClean, "/") {
+		if at := strings.IndexByte(lowClean, '@'); at > 0 {
+			base := strings.Trim(lowClean[:at], ".-_:")
+			if len(base) >= 2 {
+				out[base] = true
+			}
+		}
+	}
+}
+
+func addDottedWholeTokens(lowClean string, out map[string]bool) {
+	if strings.Contains(lowClean, "/") || !strings.Contains(lowClean, ".") {
+		return
+	}
+	dotIdx := strings.LastIndexByte(lowClean, '.')
+	if dotIdx <= 0 || isLikelyFileExtension(lowClean[dotIdx+1:]) {
+		return
+	}
+	parts := strings.Split(lowClean, ".")
+	for pi := range parts {
+		for pj := pi + 2; pj <= len(parts); pj++ {
+			if seg := strings.Join(parts[pi:pj], "."); seg != "" {
+				out[seg] = true
+			}
+		}
+		part := strings.Trim(parts[pi], ".-_:/")
+		if len(part) >= 2 {
+			out[part] = true
+		}
+	}
+}
+
+func isDomainHostSegment(seg string) bool {
+	dot := strings.LastIndexByte(seg, '.')
+	if dot <= 0 || dot >= len(seg)-1 {
+		return false
+	}
+	tld := seg[dot+1:]
+	if len(tld) < 2 || isLikelyFileExtension(tld) {
+		return false
+	}
+	for i := range len(tld) {
+		if tld[i] < 'a' || tld[i] > 'z' {
+			return false
+		}
+	}
+	return true
+}
+
+func isModuleMajorVersionSeg(seg string) bool {
+	if len(seg) < 2 || seg[0] != 'v' {
+		return false
+	}
+	for i := 1; i < len(seg); i++ {
+		if seg[i] < '0' || seg[i] > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+func trimModuleMajorSuffix(seg string) (stem string, isBareMajor bool) {
+	if isModuleMajorVersionSeg(seg) {
+		return "", true
+	}
+	if dot := strings.LastIndexByte(seg, '.'); dot > 0 && dot < len(seg)-1 {
+		if isModuleMajorVersionSeg(seg[dot+1:]) {
+			return strings.Trim(seg[:dot], ".-_"), false
+		}
+	}
+	return "", false
 }
 
 func isLikelyFileExtension(ext string) bool {
@@ -2922,7 +3192,163 @@ func extractCodeIdentifiers(code string) []string {
 	return out
 }
 
-var reExpQuotedSpan = regexp.MustCompile("`([^`\\n]{2,64})`|\"([^\\n\"]{2,48})\"|'([^\\n']{2,48})'|«([^»\\n]{2,48})»|「([^」\\n]{2,48})」|『([^』\\n]{2,48})』|【([^】\\n]{2,48})】")
+func isHostWordByte(c byte) bool {
+	return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' || c == '.' || c == '-'
+}
+
+func isLowerHostByte(c byte) bool {
+	return c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '.' || c == '-'
+}
+
+func stripDomainHostPrefixes(s string) string {
+	if !strings.Contains(s, "/") || !strings.Contains(s, ".") {
+		return s
+	}
+	var b strings.Builder
+	b.Grow(len(s))
+	for i := 0; i < len(s); {
+		if i > 0 && isHostWordByte(s[i-1]) {
+			b.WriteByte(s[i])
+			i++
+			continue
+		}
+		rest := s[i:]
+		if len(rest) >= 8 && strings.EqualFold(rest[:8], "https://") {
+			i += 8
+			continue
+		}
+		if len(rest) >= 7 && strings.EqualFold(rest[:7], "http://") {
+			i += 7
+			continue
+		}
+		if slash := strings.IndexByte(rest, '/'); slash > 0 {
+			seg := rest[:slash]
+			validHost := !strings.Contains(seg, "_")
+			for k := 0; k < len(seg) && validHost; k++ {
+				if !isLowerHostByte(seg[k]) {
+					validHost = false
+				}
+			}
+			if validHost && isDomainHostSegment(seg) && slash+1 < len(rest) && isHostWordByte(rest[slash+1]) {
+				i += slash + 1
+				continue
+			}
+		}
+		b.WriteByte(s[i])
+		i++
+	}
+	return b.String()
+}
+
+func stripEditComments(code string) string {
+	var b strings.Builder
+	b.Grow(len(code))
+	for line := range strings.SplitSeq(code, "\n") {
+		tr := strings.TrimSpace(line)
+		if tr == "" || strings.HasPrefix(tr, "//") || strings.HasPrefix(tr, "/*") || strings.HasPrefix(tr, "* ") || tr == "*" || strings.HasPrefix(tr, "*/") {
+			continue
+		}
+		if strings.HasPrefix(tr, "#") && !strings.HasPrefix(tr, "#[") && !strings.HasPrefix(tr, "#include") && !strings.HasPrefix(tr, "#define") && !strings.HasPrefix(tr, "#pragma") {
+			continue
+		}
+		if idx := strings.Index(line, "//"); idx >= 0 && (idx == 0 || line[idx-1] != ':') {
+			line = line[:idx]
+		}
+		if b.Len() > 0 {
+			b.WriteByte('\n')
+		}
+		b.WriteString(line)
+	}
+	return b.String()
+}
+
+func extractEditCodeIdentifiers(code string) []string {
+	return extractCodeIdentifiers(stripDomainHostPrefixes(stripEditComments(code)))
+}
+
+func isExpASCIIAlnum(b byte) bool {
+	return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9')
+}
+
+func expQuoteSpanSpec(s string, i int) (openLen int, closeStr string, maxRunes int, ok bool) {
+	switch s[i] {
+	case '`':
+		return 1, "`", 64, true
+	case '"':
+		return 1, `"`, 48, true
+	case '\'':
+		if i > 0 && i+1 < len(s) && isExpASCIIAlnum(s[i-1]) && isExpASCIIAlnum(s[i+1]) {
+			return 0, "", 0, false
+		}
+		return 1, "'", 48, true
+	}
+	r, rLen := utf8.DecodeRuneInString(s[i:])
+	switch r {
+	case '«':
+		return rLen, "»", 48, true
+	case '「':
+		return rLen, "」", 48, true
+	case '『':
+		return rLen, "』", 48, true
+	case '【':
+		return rLen, "】", 48, true
+	}
+	return 0, "", 0, false
+}
+
+func forEachQuotedSpan(s string, maxSpans int, fn func(string)) {
+	emitted := 0
+	for i := 0; i < len(s); {
+		b := s[i]
+		if b < 0x80 && b != '`' && b != '"' && b != '\'' {
+			i++
+			continue
+		}
+		openLen, closeStr, maxRunes, ok := expQuoteSpanSpec(s, i)
+		if !ok {
+			if b < 0x80 {
+				i++
+			} else {
+				_, w := utf8.DecodeRuneInString(s[i:])
+				i += w
+			}
+			continue
+		}
+		start := i + openLen
+		j := start
+		runes := 0
+		matched := false
+		for j < len(s) {
+			if s[j] == '\n' {
+				break
+			}
+			if strings.HasPrefix(s[j:], closeStr) {
+				if runes >= 2 {
+					inner := strings.TrimSpace(s[start:j])
+					if inner != "" && !strings.ContainsAny(inner, " \t") {
+						fn(inner)
+						emitted++
+						if maxSpans > 0 && emitted >= maxSpans {
+							return
+						}
+					}
+				}
+				i = j + len(closeStr)
+				matched = true
+				break
+			}
+			runes++
+			if runes > maxRunes {
+				break
+			}
+			_, w := utf8.DecodeRuneInString(s[j:])
+			j += w
+		}
+		if !matched {
+			i += openLen
+		}
+	}
+}
 
 func extractConceptCandidates(sent string) []string {
 	es := makeExpSentence(sent, false)
@@ -2935,23 +3361,12 @@ const (
 )
 
 func appendQuotedConceptCandidates(s string, add func(string)) {
-	experienceRegexEvals.Add(1)
-	for _, m := range reExpQuotedSpan.FindAllStringSubmatch(s, -1) {
-		var inner string
-		for k := 1; k < len(m); k++ {
-			if m[k] != "" {
-				inner = strings.TrimSpace(m[k])
-				break
-			}
-		}
-		if inner == "" || strings.ContainsAny(inner, " \t") {
-			continue
-		}
+	forEachQuotedSpan(s, 0, func(inner string) {
 		tok := cleanExpToken(inner)
 		if isCompoundConceptToken(tok, true) {
 			add(tok)
 		}
-	}
+	})
 }
 
 func extractASCIIConceptCandidates(s string, firstHit int) []string {
@@ -3593,6 +4008,27 @@ func splitExpSentences(line string) []string {
 	return out
 }
 
+var (
+	reExpFileLineComment = regexp.MustCompile(`^(?:[A-Za-z0-9_.\\/-]+:\d+(?::\d+)?|\d+):\s*(?://|/\*|#|\*|--)`)
+	reExpGitOnelineLog   = regexp.MustCompile(`(?i)^[0-9a-f]{7,40}\s+(?:feat|fix|chore|docs|refactor|test|perf|ci|build|style|revert|merge|bump|wip|drop|add|update)\b`)
+)
+
+func isPassingTestOutputLine(tr string) bool {
+	return strings.HasPrefix(tr, "✔") || strings.HasPrefix(tr, "✓") ||
+		strings.HasPrefix(tr, "--- PASS:") || strings.HasPrefix(tr, "PASS:") ||
+		tr == "PASS" || strings.HasPrefix(tr, "ok \t") || strings.HasPrefix(tr, "ok  ")
+}
+
+func isNonErrorOutputLine(tr string) bool {
+	if isPassingTestOutputLine(tr) {
+		return true
+	}
+	if strings.HasPrefix(tr, "--- FAIL:") || strings.HasPrefix(tr, "FAIL:") || strings.HasPrefix(tr, "FAIL\t") {
+		return false
+	}
+	return looksLikeSource(tr) || reExpFileLineComment.MatchString(tr) || reExpGitOnelineLog.MatchString(tr)
+}
+
 func firstMeaningfulFailLine(out, subject string) string {
 	var firstNonEmpty string
 	for line := range strings.SplitSeq(out, "\n") {
@@ -3601,11 +4037,14 @@ func firstMeaningfulFailLine(out, subject string) string {
 			continue
 		}
 		tr, _ = redact.Text(tr)
+		if isNonErrorOutputLine(tr) {
+			continue
+		}
 		if firstNonEmpty == "" {
 			firstNonEmpty = tr
 		}
 		low := strings.ToLower(tr)
-		if (subject != "" && strings.Contains(low, subject)) || reExpReasonHit.MatchString(low) || strings.HasPrefix(low, "fail") || strings.Contains(low, "error") {
+		if (subject != "" && strings.Contains(low, subject)) || reExpReasonHit.MatchString(low) || strings.HasPrefix(low, "fail") || strings.HasPrefix(low, "--- fail:") || strings.Contains(low, "error") {
 			return tr
 		}
 	}
@@ -3729,6 +4168,59 @@ func toLowerSet(xs []string) map[string]bool {
 	return out
 }
 
+func clipExpUTF8Prefix(s string, maxBytes int) string {
+	return utf8cut.Bytes(s, maxBytes)
+}
+
+func collectModulePathTechTokens(rawPkg string, out map[string]bool) {
+	modPath := strings.ToLower(cleanExpToken(rawPkg))
+	if modPath == "" {
+		return
+	}
+	modPath = strings.TrimPrefix(modPath, "https://")
+	modPath = strings.TrimPrefix(modPath, "http://")
+	if firstSeg, rest, ok := strings.Cut(modPath, "/"); ok && isDomainHostSegment(firstSeg) {
+		out[strings.Split(modPath, "@")[0]] = true
+		for seg := range strings.SplitSeq(rest, "/") {
+			if at := strings.IndexByte(seg, '@'); at > 0 {
+				seg = seg[:at]
+			}
+			seg = strings.Trim(seg, ".-_")
+			if seg == "" {
+				continue
+			}
+			stem, bareMajor := trimModuleMajorSuffix(seg)
+			if bareMajor {
+				continue
+			}
+			if len(seg) >= 2 && !expSyntaxStopwords[seg] && !query.IsStopWord(seg) {
+				out[seg] = true
+			}
+			if len(stem) >= 2 && !expSyntaxStopwords[stem] && !query.IsStopWord(stem) {
+				out[stem] = true
+			}
+		}
+		return
+	}
+	if strings.HasPrefix(modPath, "@") && strings.Count(modPath, "/") == 1 {
+		basePkg := modPath
+		if at := strings.LastIndexByte(basePkg, '@'); at > 0 {
+			basePkg = basePkg[:at]
+		}
+		out[basePkg] = true
+		if _, leaf, ok := strings.Cut(basePkg, "/"); ok && len(leaf) >= 2 {
+			out[leaf] = true
+		}
+		return
+	}
+	if at := strings.IndexByte(modPath, '@'); at > 0 {
+		modPath = strings.Trim(modPath[:at], ".-_:")
+	}
+	if len(modPath) >= 2 && !expSyntaxStopwords[modPath] && !query.IsStopWord(modPath) {
+		out[modPath] = true
+	}
+}
+
 func collectSessionTechTokens(ms []model.Message) map[string]bool {
 	out := map[string]bool{}
 	addTok := func(raw string) {
@@ -3740,33 +4232,78 @@ func collectSessionTechTokens(ms []model.Message) map[string]bool {
 			out[sub] = true
 		}
 	}
+	addQuotedTech := func(s string) {
+		if !hasExpQuoteChar(s) {
+			return
+		}
+		forEachQuotedSpan(s, 32, func(inner string) {
+			clean := cleanExpToken(inner)
+			low := strings.ToLower(clean)
+			if clean == "" || expSyntaxStopwords[low] || query.IsStopWord(low) {
+				return
+			}
+			addTok(clean)
+			for tok := range extractWholeExpTokens(clean) {
+				if !expSyntaxStopwords[tok] && !query.IsStopWord(tok) {
+					out[tok] = true
+				}
+			}
+		})
+	}
 	for _, m := range ms {
+		txt := clipExpUTF8Prefix(m.Text, maxExpTechScanBytes)
 		switch m.Role {
-		case roleCommand, roleEdit, roleToolOutput:
-			for tok := range extractWholeExpTokens(m.Text) {
-				out[tok] = true
-			}
-			for _, tok := range extractCodeIdentifiers(m.Text) {
-				addTok(tok)
-			}
-		case "user", "assistant":
-			if IsNonHumanArtifact(m.Text) || !hasExpQuoteChar(m.Text) {
-				continue
-			}
-			for _, match := range reExpQuotedSpan.FindAllStringSubmatch(m.Text, 32) {
-				for k := 1; k < len(match); k++ {
-					if match[k] != "" && !strings.ContainsAny(match[k], " \t") {
-						addTok(match[k])
-						for tok := range extractWholeExpTokens(match[k]) {
-							out[tok] = true
+		case roleCommand, roleEdit:
+			if m.Role == roleCommand {
+				for _, seg := range splitShellChainSegments(txt) {
+					if _, pkgs := parsePackageManagerCmd(seg); len(pkgs) > 0 {
+						for _, p := range pkgs {
+							addTok(p)
+							collectModulePathTechTokens(p, out)
 						}
-						break
 					}
 				}
 			}
+			for tok := range extractWholeExpTokens(txt) {
+				if isTechnicalOutputToken(tok) {
+					out[tok] = true
+				}
+			}
+			for _, tok := range extractCodeIdentifiers(txt) {
+				if isTechnicalOutputToken(tok) {
+					addTok(tok)
+				}
+			}
+			addQuotedTech(txt)
+		case roleToolOutput:
+			for tok := range extractWholeExpTokens(txt) {
+				if isTechnicalOutputToken(tok) {
+					out[tok] = true
+				}
+			}
+			for _, tok := range extractCodeIdentifiers(txt) {
+				if isTechnicalOutputToken(tok) {
+					addTok(tok)
+				}
+			}
+			addQuotedTech(txt)
+		case "user", "assistant":
+			if IsNonHumanArtifact(txt) {
+				continue
+			}
+			addQuotedTech(txt)
 		}
 	}
 	return out
+}
+
+func isTechnicalOutputToken(raw string) bool {
+	tok := cleanExpToken(raw)
+	if tok == "" || isUnquotedPlainProseWord(tok, false) {
+		return false
+	}
+	low := strings.ToLower(tok)
+	return !expSyntaxStopwords[low] && !query.IsStopWord(low)
 }
 
 type queryFileRef struct {
@@ -3939,8 +4476,23 @@ var expSyntaxStopwords = map[string]bool{
 	"note": true, "notes": true, "item": true, "items": true, "word": true, "words": true,
 	"step": true, "steps": true, "case": true, "cases": true, "task": true, "tasks": true,
 	"tool": true, "tools": true, "log": true, "logs": true, "docs": true,
+	"command": true, "commands": true, "stats": true,
 	"check": true, "checks": true, "repair": true, "repairs": true,
-	"давай": true, "хорошо": true, "ладно": true, "тест": true, "тесты": true,
+	"name": true, "names": true, "conclusion": true, "conclusions": true,
+	"record": true, "records": true, "index": true, "indexes": true, "indices": true,
+	"nothing": true, "everything": true, "something": true, "anything": true,
+	"empty": true, "full": true, "status": true, "summary": true, "summaries": true,
+	"title": true, "titles": true, "body": true, "header": true, "headers": true,
+	"footer": true, "format": true, "formats": true, "schema": true, "field": true,
+	"fields": true, "column": true, "columns": true, "entry": true, "entries": true,
+	"data": true, "info": true, "meta": true, "metadata": true, "detail": true,
+	"details": true, "option": true, "options": true, "setting": true, "settings": true,
+	"param": true, "params": true, "default": true, "defaults": true, "total": true,
+	"count": true, "size": true, "version": true, "mode": true, "kind": true,
+	"type": true, "types": true, "list": true, "lists": true,
+	"next": true, "previous": true, "other": true, "same": true, "different": true,
+	"internal": true,
+	"давай":    true, "хорошо": true, "ладно": true, "тест": true, "тесты": true,
 	"файл": true, "файлы": true, "ошибка": true, "ошибки": true, "результат": true,
 	"код": true, "метод": true, "класс": true, "строка": true, "значение": true,
 	"далее": true, "дальше": true, "проверим": true, "сделаем": true, "можно": true,

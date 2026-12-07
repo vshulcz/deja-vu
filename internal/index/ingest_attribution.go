@@ -427,14 +427,49 @@ func recordsForKeyTail(path string, t *recordTables, key string, tail int) ([]Re
 }
 
 func recordsForKeyInRolesTail(path string, t *recordTables, key string, roles map[string]bool, tail int) ([]Record, error) {
+	return recordsForKeyInRolesHeadTail(path, t, key, roles, 0, tail)
+}
+
+func recordsForKeyInRolesHeadTail(path string, t *recordTables, key string, roles map[string]bool, head, tail int) ([]Record, error) {
 	var out []Record
-	err := eachRecordForKeysInRolesWindowedTail(path, t, map[string]bool{key: true}, roles, nil, tail, func(r Record) {
+	err := eachRecordForKeysInRolesWindowedHeadTail(path, t, map[string]bool{key: true}, roles, nil, head, tail, func(r Record) {
 		out = append(out, r)
 	})
-	if tail > 0 && len(out) > tail {
-		out = out[len(out)-tail:]
+	return sliceHeadTail(out, head, tail), err
+}
+
+// sliceHeadTail returns the first head and last tail elements of items when
+// head > 0 or tail > 0, keeping short slices whole without overlapping head and
+// tail.
+func sliceHeadTail[T any](items []T, head, tail int) []T {
+	if head < 0 {
+		head = 0
 	}
-	return out, err
+	if tail < 0 {
+		tail = 0
+	}
+	switch {
+	case head > 0 && tail > 0:
+		if len(items) <= head+tail {
+			return items
+		}
+		out := make([]T, 0, head+tail)
+		out = append(out, items[:head]...)
+		out = append(out, items[len(items)-tail:]...)
+		return out
+	case head > 0:
+		if len(items) > head {
+			return items[:head]
+		}
+		return items
+	case tail > 0:
+		if len(items) > tail {
+			return items[len(items)-tail:]
+		}
+		return items
+	default:
+		return items
+	}
 }
 
 func carryRedactions(m *Manifest, old Manifest, skip map[string]bool) {

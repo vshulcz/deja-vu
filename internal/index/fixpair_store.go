@@ -465,7 +465,7 @@ func FixesForCommand(dir, command, text string, limit int, allow func(project st
 		if len(timeoutOnly) > 0 && !p.answers(without(sigs, timeoutOnly)) && !sameFailingCommand(p, command) {
 			continue
 		}
-		if remedyIsTheFailure(p) || remedyIsIrreversible(p.Command) || (p.Edit != "" && !looksLikeEditedPath(p.Edit)) || IsViewerFixPair(p) {
+		if nonServableFixPair(p) {
 			continue
 		}
 		if !sigs[p.Sig] && (p.Repaired || p.Substitute) && !repairedAlsoAnswers(p, text, command) {
@@ -690,7 +690,7 @@ func FixCandidateSeen(dir, text string, allow func(project string) bool) bool {
 		}
 		// A sighting FixesFor would drop is not one a second session can
 		// promote into an answer, so it is not "waiting for a second sighting".
-		if remedyIsTheFailure(p) || remedyIsIrreversible(p.Command) || (p.Edit != "" && !looksLikeEditedPath(p.Edit)) || IsViewerFixPair(p) {
+		if nonServableFixPair(p) {
 			continue
 		}
 		if !sigs[p.Sig] && (p.Repaired || p.Substitute) && !repairedAlsoAnswers(p, text, "") {
@@ -733,4 +733,17 @@ func FixWithheldAsIrreversible(dir, text string, allow func(project string) bool
 		return true
 	}
 	return false
+}
+
+// nonServableFixPair reports whether p is a remedy FixesFor and
+// FixCandidateSeen must never surface: the failure echoed back, an
+// irreversible command, an abandonment or VCS workflow command that did not
+// itself repair or substitute the failing command, a non-source edit path,
+// or a viewer command.
+func nonServableFixPair(p FixPair) bool {
+	return remedyIsTheFailure(p) ||
+		remedyIsIrreversible(p.Command) ||
+		(!p.Repaired && !p.Substitute && isAbandonmentOrWorkflowCmd(p.Command)) ||
+		(p.Edit != "" && !looksLikeEditedPath(p.Edit)) ||
+		IsViewerFixPair(p)
 }
