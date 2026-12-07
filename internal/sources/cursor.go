@@ -155,7 +155,8 @@ const (
 		`'cid',json_extract(value,'$.composerId'),` +
 		`'name',json_extract(value,'$.name'),` +
 		`'created',json_extract(value,'$.createdAt'),` +
-		`'updated',json_extract(value,'$.lastUpdatedAt')) ` +
+		`'updated',json_extract(value,'$.lastUpdatedAt'),` +
+		`'wsdir',coalesce(json_extract(value,'$.workspaceIdentifier.uri.fsPath'),json_extract(value,'$.workspaceIdentifier.uri.path'))) ` +
 		`from cursorDiskKV where key >= 'composerData:' and key < 'composerData;' and value is not null`
 )
 
@@ -339,7 +340,8 @@ func parseCursorDBNewest(db string) ([]model.Session, error) {
 		`'cid',json_extract(value,'$.composerId'),` +
 		`'name',json_extract(value,'$.name'),` +
 		`'created',json_extract(value,'$.createdAt'),` +
-		`'updated',json_extract(value,'$.lastUpdatedAt')) ` +
+		`'updated',json_extract(value,'$.lastUpdatedAt'),` +
+		`'wsdir',coalesce(json_extract(value,'$.workspaceIdentifier.uri.fsPath'),json_extract(value,'$.workspaceIdentifier.uri.path'))) ` +
 		`from cursorDiskKV where key >= 'composerData:' and key < 'composerData;' and value is not null`
 	bubbles, err := cursorQuery(db, bubbleSelect)
 	if err != nil {
@@ -533,6 +535,11 @@ func cursorSessions(db string, composers, bubbles []map[string]any) []model.Sess
 				if ws := str(b["wsdir"]); ws != "" {
 					s.Project = projectName(ws)
 				}
+			}
+		}
+		if s.Project == "-" {
+			if ws := str(c["wsdir"]); ws != "" {
+				s.Project = projectName(ws)
 			}
 		}
 		if len(s.Messages) > 0 {
@@ -814,7 +821,7 @@ func cursorTranscriptProject(path string) string {
 		dir = parent
 	}
 	encoded := filepath.Base(dir)
-	if encoded == "" || encoded == "." {
+	if encoded == "" || encoded == "." || strings.EqualFold(encoded, "empty-window") {
 		return "-"
 	}
 	if resolved := resolveEncodedPath("-" + encoded); resolved != "" {
