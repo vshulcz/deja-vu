@@ -2941,6 +2941,11 @@ func TestLastAndStatsCompletionValueDispatch(t *testing.T) {
 		{"deja last --from <Tab>", nil},
 		{"deja stats --project <Tab>", nil},
 		{"deja stats --since <Tab>", nil},
+		// --html and --card take a file path, not another stats flag (#6401):
+		// bash completes files (an empty directory offers none) and PowerShell
+		// offers nothing, so in both shells the stats flags must be absent.
+		{"deja stats --html <Tab>", nil},
+		{"deja stats --card <Tab>", nil},
 
 		// Once the value is complete, the next word may be another flag.
 		{"deja last --project sample-project <Tab>", lastFlags},

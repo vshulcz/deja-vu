@@ -273,6 +273,8 @@ _deja_completion() {
                 COMPREPLY=( $(compgen -W "$harnesses" -- "$cur") )
             elif [[ "$prev" == "--role" ]]; then
                 COMPREPLY=( $(compgen -W "%ROLES%" -- "$cur") )
+            elif [[ "$prev" == "--html" || "$prev" == "--card" ]]; then
+                COMPREPLY=( $(compgen -f -- "$cur") )
             elif [[ "$prev" == "--project" || "$prev" == "--since" ]]; then
                 COMPREPLY=()
             else
@@ -1018,7 +1020,7 @@ Register-ArgumentCompleter -Native -CommandName deja -ScriptBlock {
             'stats' {
                 if ($previous -eq '--harness') { $harnesses }
                 elseif ($previous -eq '--role') { $roles }
-                elseif ($previous -in @('--project', '--since')) { @() }
+                elseif ($previous -in @('--project', '--since', '--html', '--card')) { @() }
                 else { @('--json', '--impact', '--year', '--html', '--redaction', '--card', '--no-index', '--harness', '--project', '--since', '--role') }
             }
             'sync' {
