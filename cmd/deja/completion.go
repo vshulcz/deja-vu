@@ -476,7 +476,7 @@ _deja() {
   install_targets=(%INSTALL_TARGETS% --all --auto)
 
   if (( CURRENT == 2 )); then
-    _arguments '--version[print the version]'
+    _arguments '--version[print the version]' '--json[print JSON]' '--re[interpret query as a regular expression]' '--all[include all results]' '--no-embed[skip semantic reranking]' '--harness=[filter by harness]:harness:($harnesses)' '--project=[filter by project]:project:' '--since=[filter by age]:duration:' '--role=[filter by role]:role:(%ROLES%)' '--session=[only one session]:id:' '--rebuild[force a full rebuild]' '--limit=[max sessions to return (1-100)]:count:' '--sort=[order of the results]:order:(relevance date)'
     _describe -t commands 'deja command' commands
     return
   fi

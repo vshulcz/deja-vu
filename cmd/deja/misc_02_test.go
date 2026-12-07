@@ -4176,3 +4176,19 @@ func TestADashLeadingQueryIsToldAboutTheSeparator(t *testing.T) {
 		}
 	}
 }
+
+func TestZshTopLevelBareSearchFlags(t *testing.T) {
+	script := emittedCompletion(t, "zsh")
+	// The top-level zsh branch (CURRENT == 2) must offer the same bare-search
+	// flags bash, fish and powershell complete at the first argument position
+	// (issue #6354).
+	for _, flag := range []string{
+		"--json", "--re", "--all", "--no-embed", "--harness", "--project",
+		"--since", "--role", "--session", "--rebuild", "--limit", "--sort",
+	} {
+		head := script[:strings.Index(script, `  case "$words[2]" in`)]
+		if !strings.Contains(head, flag) {
+			t.Errorf("zsh completion top level missing bare-search flag %s", flag)
+		}
+	}
+}
