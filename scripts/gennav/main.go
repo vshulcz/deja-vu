@@ -137,7 +137,7 @@ var groups = []group{
 		{"memory-for-crush.html", "Crush"},
 		{"memory-for-cursor.html", "Cursor"},
 		{"memory-for-devin.html", "Devin CLI"},
-		{"memory-for-dsh.html", "dsh"},
+		{"memory-for-dsh.html", "DeepSeek Harness (dsh)"},
 		{"memory-for-gjc.html", "gajae-code"},
 		{"memory-for-gemini.html", "Gemini CLI"},
 		{"memory-for-gigacode.html", "GigaCode CLI"},
