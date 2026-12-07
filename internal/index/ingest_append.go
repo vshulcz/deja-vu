@@ -407,6 +407,7 @@ func appendedRow(m *Manifest, key string, s model.Session, p string, of, now Fil
 	}
 	if !owns {
 		meta.SharedStarted, meta.SharedUpdated = widerSpan(meta.SharedStarted, meta.SharedUpdated, s.Started, s.Updated)
+		fillCursorProject(&meta, s.Harness, s.Project, collided)
 	}
 	if collided {
 		collisions.Add(key)

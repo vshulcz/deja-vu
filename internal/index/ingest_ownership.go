@@ -105,9 +105,14 @@ func rebuildRow(sessions map[string]SessionMeta, s model.Session, text sessionTe
 		if kept, ok := orphans.rows[orphanKey(key, s.Path)]; ok {
 			row = withKeptRow(row, kept, orphans.current)
 		}
+		fillCursorProject(&row, s.Harness, prev.Project, collided)
 		sessions[key] = row
 	} else {
 		widenSpan(sessions, key, own)
+		if row, ok := sessions[key]; ok {
+			fillCursorProject(&row, s.Harness, own.Project, collided)
+			sessions[key] = row
+		}
 	}
 	if collided {
 		markShared(sessions, key)

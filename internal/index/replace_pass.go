@@ -806,12 +806,18 @@ func (rp *replacePass) writeReplacements() (map[string]bool, error) {
 			collisions.Add(key)
 		}
 		if owns {
-			rp.m.Sessions[key] = ownerRow(held, s, texts[i].row(s), ord, collided)
+			row := ownerRow(held, s, texts[i].row(s), ord, collided)
+			fillCursorProject(&row, s.Harness, held.Project, collided)
+			rp.m.Sessions[key] = row
 		} else {
 			if _, present := rp.m.Sessions[key]; !present {
 				rp.m.Sessions[key] = held
 			}
 			widenSpan(rp.m.Sessions, key, s)
+			if row, ok := rp.m.Sessions[key]; ok {
+				fillCursorProject(&row, s.Harness, s.Project, collided)
+				rp.m.Sessions[key] = row
+			}
 		}
 		if collided {
 			markShared(rp.m.Sessions, key)
@@ -864,9 +870,14 @@ func (rp *replacePass) settleRows(readKeys map[string]bool) {
 			if q == rp.keptOwner[key] {
 				next = withKeptRow(next, rp.old.Sessions[key], true)
 			}
+			fillCursorProject(&next, cp.Harness, row.Project, collided)
 			rp.m.Sessions[key] = next
 		} else {
 			widenSpan(rp.m.Sessions, key, cp)
+			if cur, ok := rp.m.Sessions[key]; ok {
+				fillCursorProject(&cur, cp.Harness, cp.Project, collided)
+				rp.m.Sessions[key] = cur
+			}
 		}
 		if collided {
 			markShared(rp.m.Sessions, key)

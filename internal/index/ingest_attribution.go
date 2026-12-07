@@ -101,6 +101,18 @@ func attributeSession(held SessionMeta, s model.Session) (owns, collided bool) {
 			return newIsDB, false
 		}
 	}
+	// Cursor IDE writes an agent conversation to state.vscdb and mirrors its
+	// turns to ~/.cursor/projects/<project>/agent-transcripts/<id>/<id>.jsonl
+	// under the same composer id — one conversation in two stores, the same
+	// shape as goose above. On macOS `.cursor/` also sorts ahead of
+	// `Library/Application Support/Cursor/`, so sort order filed IDE chats
+	// under the JSONL mirror instead of the database. The database owns the
+	// row and the pair is not reported.
+	if s.Harness == "cursor" {
+		if newIsDB, heldIsDB := isCursorStore(s.Path), isCursorStore(held.Path); newIsDB != heldIsDB {
+			return newIsDB, false
+		}
+	}
 	// opencode writes a per-session diff file beside its database and both
 	// carry the same session id — one conversation in two stores, the same
 	// shape as the goose migration above. The database row owns the session;
@@ -389,6 +401,28 @@ func isOpencodeDiff(path string) bool {
 // have read a differently configured root.
 func isGooseStore(path string) bool {
 	return strings.EqualFold(filepath.Base(path), "sessions.db")
+}
+
+// isCursorStore reports whether a path is Cursor's SQLite database rather than
+// one of its agent-transcript JSONL files. Named, not compared against
+// sources.CursorDBs(), for the reason isGooseStore gives.
+func isCursorStore(path string) bool {
+	return strings.EqualFold(filepath.Base(path), "state.vscdb")
+}
+
+// fillCursorProject fills a missing ("-") project on a Cursor IDE row from its
+// JSONL mirror without letting an unrelated collision overwrite a real project.
+func fillCursorProject(meta *SessionMeta, harness, candidate string, collided bool) {
+	if collided || harness != "cursor" {
+		return
+	}
+	if meta.Project != "" && meta.Project != "-" {
+		return
+	}
+	if candidate == "" || candidate == "-" {
+		return
+	}
+	meta.Project = candidate
 }
 
 // replacementPassMarker opens the line the replacement-grade pass prints, and

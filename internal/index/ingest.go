@@ -721,9 +721,15 @@ func writeSessionsWithSync(tmp, dir string, ss []model.Session, files map[string
 				collisions.Add(key)
 			}
 			if owns {
-				m.Sessions[key] = ownerRow(prev, s, texts[i].row(s), ord, collided)
+				row := ownerRow(prev, s, texts[i].row(s), ord, collided)
+				fillCursorProject(&row, s.Harness, prev.Project, collided)
+				m.Sessions[key] = row
 			} else {
 				widenSpan(m.Sessions, key, own)
+				if row, ok := m.Sessions[key]; ok {
+					fillCursorProject(&row, s.Harness, own.Project, collided)
+					m.Sessions[key] = row
+				}
 			}
 			if collided {
 				markShared(m.Sessions, key)
