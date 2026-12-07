@@ -238,6 +238,21 @@ func resetAllSnapshots() {
 	snapshots.mu.Unlock()
 }
 
+// ReleaseCaches rests the freshness keeper until the next query and drops
+// this process's snapshot store: manifests, session tables and views, token
+// catalogs, bucket directories, co-occurrence, fix pairs and file counts.
+// Reads after release start from disk as on the first call. Running readers
+// keep the references they hold, but a load publishing against a dropped
+// snapshot's epoch cannot cache its result.
+func ReleaseCaches() {
+	if k := keeper.Load(); k != nil {
+		k.checkMu.Lock()
+		defer k.checkMu.Unlock()
+		k.queried.Store(keepReleased)
+	}
+	resetAllSnapshots()
+}
+
 func resetAllSnapshotsForTest() {
 	resetAllSnapshots()
 }
@@ -277,6 +292,8 @@ func invalidateTombstoneSnapshots() {
 	snapshots.mu.Unlock()
 }
 
+// cachedBucketDirs is the bucket directories a lookup in dir would find in
+// memory: the ones read on their own, and the catalog's.
 func cachedBucketDirs(dir string) map[string]*cachedBucketDir {
 	norm := normSnapshotDir(dir)
 	if norm == "" {
@@ -285,10 +302,20 @@ func cachedBucketDirs(dir string) map[string]*cachedBucketDir {
 	snapshots.mu.Lock()
 	defer snapshots.mu.Unlock()
 	snap := snapshots.byDir[norm]
-	if snap == nil || len(snap.byPath) == 0 {
+	if snap == nil {
 		return nil
 	}
-	return maps.Clone(snap.byPath)
+	var out map[string]*cachedBucketDir
+	if snap.catalogOK && len(snap.catalogIdx.dirOf) > 0 {
+		out = maps.Clone(snap.catalogIdx.dirOf)
+	}
+	if len(snap.byPath) > 0 {
+		if out == nil {
+			out = make(map[string]*cachedBucketDir, len(snap.byPath))
+		}
+		maps.Copy(out, snap.byPath)
+	}
+	return out
 }
 
 // warmFileIdentity resolves lazy OS file identity outside snapshots.mu so
@@ -331,6 +358,9 @@ func storeCatalogAtEpoch(dir string, wantEpoch uint64, sig string, idx *tokenInd
 	if norm == "" {
 		return false
 	}
+	for _, d := range idx.dirs {
+		warmFileIdentity(d.dir.stat)
+	}
 	snapshots.mu.Lock()
 	defer snapshots.mu.Unlock()
 	snap := snapshots.byDir[norm]
@@ -338,6 +368,13 @@ func storeCatalogAtEpoch(dir string, wantEpoch uint64, sig string, idx *tokenInd
 		return false
 	}
 	snap.catalogSig, snap.catalogIdx, snap.catalogOK = sig, idx, true
+	// A directory the catalog holds is looked up there from now on
+	// (bucketDirOf); the copy read on its own goes.
+	for p, d := range snap.byPath {
+		if c := idx.dirOf[p]; c != nil && sameFileVersion(c.stat, d.stat) {
+			delete(snap.byPath, p)
+		}
+	}
 	snapshots.touchLocked(norm)
 	return true
 }

@@ -21,6 +21,10 @@ import (
 // idle server does no work; the first query after a long quiet spell wakes it.
 const keepIdleAfter = 10 * time.Minute
 
+// keepReleased distinguishes an explicit cache release from a keeper that
+// has not had a query yet. A release must suppress even a pending kick.
+const keepReleased = -1
+
 // keepLockPatience is how long a check waits for the index lock before it
 // takes the holder for a build and calls the index stale, as a query does.
 const keepLockPatience = 3 * time.Second
@@ -30,6 +34,8 @@ type freshKeeper struct {
 	every   time.Duration
 	kick    chan struct{}
 	queried atomic.Int64 // unix nanos of the last query served
+
+	checkMu sync.Mutex
 
 	mu      sync.Mutex
 	runs    uint64
@@ -59,7 +65,7 @@ func KeepFresh(dir string, every time.Duration, onStale func(), progress io.Writ
 	quit, done := make(chan struct{}), make(chan struct{})
 	go func() {
 		defer close(done)
-		k.check(onStale, progress)
+		k.check(onStale, progress, false)
 		t := time.NewTicker(every)
 		defer t.Stop()
 		for {
@@ -67,11 +73,9 @@ func KeepFresh(dir string, every time.Duration, onStale func(), progress io.Writ
 			case <-quit:
 				return
 			case <-t.C:
-				if time.Since(time.Unix(0, k.queried.Load())) < keepIdleAfter {
-					k.check(onStale, progress)
-				}
+				k.check(onStale, progress, true)
 			case <-k.kick:
-				k.check(onStale, progress)
+				k.check(onStale, progress, false)
 			}
 		}
 	}()
@@ -85,7 +89,14 @@ func KeepFresh(dir string, every time.Duration, onStale func(), progress io.Writ
 	}
 }
 
-func (k *freshKeeper) check(onStale func(), progress io.Writer) {
+func (k *freshKeeper) check(onStale func(), progress io.Writer, periodic bool) {
+	k.checkMu.Lock()
+	defer k.checkMu.Unlock()
+	last := k.queried.Load()
+	if last == keepReleased || (periodic && time.Since(time.Unix(0, last)) >= keepIdleAfter) {
+		return
+	}
+
 	// No index yet, or one that must be rebuilt before it answers: the first
 	// query builds it, as it did before there was a keeper.
 	if _, ok := servable(k.dir); autoUpdatesOff() || !ok {
@@ -124,11 +135,11 @@ func (k *freshKeeper) check(onStale func(), progress io.Writer) {
 // means the first check is still running, or the index could not answer then
 // and the query built it.
 func (k *freshKeeper) verdict() (bool, int, int) {
-	k.queried.Store(time.Now().UnixNano())
+	last := k.queried.Swap(time.Now().UnixNano())
 	k.mu.Lock()
 	checked, stale, pending, found, stamp := k.checked, k.stale, k.pending, k.found, k.stamp
 	k.mu.Unlock()
-	if !checked.IsZero() && time.Since(checked) > 2*k.every {
+	if last == keepReleased || (!checked.IsZero() && time.Since(checked) > 2*k.every) {
 		select {
 		case k.kick <- struct{}{}:
 		default:

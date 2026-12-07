@@ -129,7 +129,7 @@ func TestMCPHTTPSessionAndHeaderEdgeBranches(t *testing.T) {
 		t.Error("store.delete expected false on empty and missing IDs")
 	}
 
-	h := newMCPHTTPHandler(index.DefaultDir(), false, "")
+	h := newMCPHTTPHandler(index.DefaultDir(), false, "", false, nil)
 	initBody := `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`
 
 	rec, _ := serveHTTPHandlerPOST(t, h, initBody, map[string]string{"X-Deja-Client": "bad\x01client"})

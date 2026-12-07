@@ -106,25 +106,26 @@ func batchReply(elems []json.RawMessage) (json.RawMessage, bool) {
 const mcpMaxFrame = 10 * 1024 * 1024
 
 func serveMCP(dir string, r io.Reader, w io.Writer) error {
-	return serveMCPAs(dir, r, w, false)
+	return serveMCPAs(dir, r, w, false, nil)
 }
 
 // serveMCPAs serves either deja's own tool or, with contextOnly, the single
 // context_search tool of Qwen Code's External Context MCP Profile v1.
-func serveMCPAs(dir string, r io.Reader, w io.Writer, contextOnly bool) error {
+func serveMCPAs(dir string, r io.Reader, w io.Writer, contextOnly bool, idle *idleRelease) error {
 	sess := newMCPClientSession(newMCPConn())
 	mcpConn.Store(sess.connIDValue())
 	br := bufio.NewReaderSize(r, 64*1024)
-	return serveMCPBuffered(dir, br, w, contextOnly, sess, "")
+	return serveMCPBuffered(dir, br, w, contextOnly, sess, "", idle)
 }
 
-func serveMCPBuffered(dir string, br *bufio.Reader, w io.Writer, contextOnly bool, sess *mcpClientSession, authToken string) error {
+func serveMCPBuffered(dir string, br *bufio.Reader, w io.Writer, contextOnly bool, sess *mcpClientSession, authToken string, idle *idleRelease) error {
 	if sess == nil {
 		sess = newMCPClientSession(newMCPConn())
 	}
 	enc := json.NewEncoder(w)
 	srv := newMCPServer(dir, enc)
 	srv.contextOnly = contextOnly
+	srv.idle = idle
 	for {
 		if werr := srv.writeErr(); werr != nil {
 			srv.wait()

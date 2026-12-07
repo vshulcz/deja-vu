@@ -582,11 +582,11 @@ func TestSnapshotSlowReaderCannotPoisonNewerEpoch(t *testing.T) {
 		}
 	}
 
-	unsortedDir := &cachedBucketDir{
-		entries: []bucketEntry{{tok: "tb", off: 10, n: 4}, {tok: "ta", off: 14, n: 6}},
-		sorted:  false,
+	unsortedDir := dirOfTokens("", 10, "b", "a").dir
+	if unsortedDir.sorted {
+		t.Fatal("a directory out of token order reads as sorted")
 	}
-	if e, ok := unsortedDir.find("ta"); !ok || e.off != 14 {
+	if e, ok := unsortedDir.find("ta"); !ok || e.off != 11 {
 		t.Fatalf("unsorted cachedBucketDir.find(ta) = (%+v, %v)", e, ok)
 	}
 	if _, ok := unsortedDir.find("tc"); ok {

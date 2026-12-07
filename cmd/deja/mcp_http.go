@@ -174,9 +174,11 @@ func serveMCPHTTPUntil(dir, addr string, contextOnly bool, stop <-chan struct{})
 		return err
 	}
 	defer func() { _ = ln.Close() }()
+	idle := startMCPIdle()
+	defer idle.stop()
 
 	httpSrv := &http.Server{
-		Handler:           newMCPHTTPHandler(dir, contextOnly, token),
+		Handler:           newMCPHTTPHandler(dir, contextOnly, token, false, idle),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 
@@ -282,14 +284,11 @@ func (s *mcpHTTPSessionStore) delete(id string) bool {
 	return true
 }
 
-func newMCPHTTPHandler(dir string, contextOnly bool, token string) http.Handler {
-	return newMCPHTTPHandlerWithOpts(dir, contextOnly, token, false)
-}
-
-func newMCPHTTPHandlerWithOpts(dir string, contextOnly bool, token string, unixSocket bool) http.Handler {
+func newMCPHTTPHandler(dir string, contextOnly bool, token string, unixSocket bool, idle *idleRelease) http.Handler {
 	store := newMCPHTTPSessionStore()
 	srv := newMCPServer(dir, json.NewEncoder(io.Discard))
 	srv.contextOnly = contextOnly
+	srv.idle = idle
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/" && r.URL.Path != "/mcp" {

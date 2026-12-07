@@ -79,6 +79,8 @@ func serveMCPProcess(dir string, r io.Reader, w io.Writer, contextOnly bool) err
 			requestWarmup(dir)
 		}
 	}, mcpProgress())()
+	idle := startMCPIdle()
+	defer idle.stop()
 
 	var lastRead atomic.Int64
 	lastRead.Store(time.Now().UnixNano())
@@ -93,7 +95,7 @@ func serveMCPProcess(dir string, r io.Reader, w io.Writer, contextOnly bool) err
 	// design rejected. No recorded parent, no watch — EOF still works.
 	ppid := os.Getppid()
 	if ppid <= 0 {
-		return serveMCPAs(dir, r, w, contextOnly)
+		return serveMCPAs(dir, r, w, contextOnly, idle)
 	}
 	stop := startOrphanWatch(
 		ppid,
@@ -109,5 +111,5 @@ func serveMCPProcess(dir string, r io.Reader, w io.Writer, contextOnly bool) err
 	)
 	defer stop()
 
-	return serveMCPAs(dir, &mcpStampReader{r: r, lastRead: &lastRead}, w, contextOnly)
+	return serveMCPAs(dir, &mcpStampReader{r: r, lastRead: &lastRead}, w, contextOnly, idle)
 }

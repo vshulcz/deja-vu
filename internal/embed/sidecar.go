@@ -65,10 +65,7 @@ func migrateVectorSidecar(indexDir string, dek []byte) error {
 	}); wErr != nil {
 		return wErr
 	}
-	readMemo.Lock()
-	readMemo.writeGen++
-	clearMemoLocked()
-	readMemo.Unlock()
+	ReleaseMemo()
 	return nil
 }
 
@@ -517,6 +514,15 @@ var readMemo struct {
 
 var memoIdle = 2 * time.Minute
 
+// ReleaseMemo drops the cached sidecar. Running readers keep their vectors,
+// but a load started before the release cannot refill the memo.
+func ReleaseMemo() {
+	readMemo.Lock()
+	readMemo.writeGen++
+	clearMemoLocked()
+	readMemo.Unlock()
+}
+
 // clearMemoLocked invalidates any cached sidecar and neutralizes pending idle
 // timers; readMemo must be locked.
 func clearMemoLocked() {
@@ -712,10 +718,7 @@ func write(dir string, s Sidecar) error {
 	if len(dek) > 0 {
 		defer clear(dek)
 	}
-	readMemo.Lock()
-	readMemo.writeGen++
-	clearMemoLocked()
-	readMemo.Unlock()
+	ReleaseMemo()
 	return atomicfile.WriteStream(Path(dir), 0o600, func(w io.Writer) error {
 		dst := w
 		var sw io.WriteCloser

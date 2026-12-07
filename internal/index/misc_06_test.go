@@ -2722,7 +2722,7 @@ func TestKeepFreshWaitsOutASearchHoldingTheLock(t *testing.T) {
 	if err2 != nil || !ok2 {
 		t.Fatalf("lock: ok=%v err=%v", ok2, err2)
 	}
-	k.check(func() { handed.Add(1) }, io.Discard)
+	k.check(func() { handed.Add(1) }, io.Discard, false)
 	unlock2()
 	if s, err := EnsureForSearchStale(dir, query.Options{All: true}, io.Discard); err != nil || s {
 		t.Fatalf("a build in flight left a stale verdict behind: stale=%v err=%v", s, err)
