@@ -2713,6 +2713,11 @@ func checkCompletionDispatch(t *testing.T, cases []completionDispatchCase) {
 func TestBenchCompletionDispatch(t *testing.T) {
 	checkCompletionDispatch(t, []completionDispatchCase{
 		{[]string{"deja", "bench", ""}, []string{"recall", "context", "prompt", "block", "ingest", "read", "live", "experience", "blame", "how", "fix"}, []string{}},
+		// Bare `deja bench` accepts --json and --seed without naming a benchmark
+		// (#6400): the flags are offered at the first position too, and the
+		// token right after --seed completes nothing.
+		{[]string{"deja", "bench", "--"}, []string{"--json", "--seed"}, []string{}},
+		{[]string{"deja", "bench", "--seed", ""}, []string{}, []string{"--json", "--seed"}},
 		{[]string{"deja", "bench", "context", "--"}, []string{"--json", "--seed"}, []string{}},
 		{[]string{"deja", "bench", "prompt", "--"}, []string{"--json", "--seed"}, []string{}},
 		{[]string{"deja", "bench", "block", "--"}, []string{"--json", "--seed"}, []string{}},
