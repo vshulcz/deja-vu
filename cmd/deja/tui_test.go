@@ -2550,3 +2550,36 @@ func TestTUIAltChordsAreNotTypedInModals(t *testing.T) {
 		t.Errorf("Alt+x cleared the agents selection: %v", a.m.picked)
 	}
 }
+
+// On short terminals the Continue modal used to compute room <= 0: the selected
+// agent never drew and the note/buttons walked up over the filter bar (#6355).
+func TestTUIContinueModalOnShortTerminal(t *testing.T) {
+	dir, _ := tuiStore(t)
+	a := newTestTUI(t, dir)
+	a.handle(tui.Event{Kind: tui.EvKey, Key: tui.KeyCtrl, Rune: 'o'})
+	if a.modal != modalContinue {
+		t.Fatal("ctrl-o opens continue-in")
+	}
+	if len(a.shownTargets()) == 0 {
+		t.Fatal("the test needs at least one continue target")
+	}
+	for _, sz := range [][2]int{{120, 13}, {120, 12}, {120, 11}, {120, 10}, {120, 8}, {120, 6}} {
+		s := screen(a.frame(sz[0], sz[1]))
+		if !strings.Contains(s, "Continue this session in…") {
+			t.Fatalf("%dx%d: the title is gone", sz[0], sz[1])
+		}
+		// The non-decreasing y must never overwrite the filter bar with the
+		// note or buttons, whatever the height.
+		if !strings.Contains(s, "type to filter") {
+			t.Fatalf("%dx%d: the filter bar was overwritten", sz[0], sz[1])
+		}
+		// Where the height allows one agent row inside the box, the clamp
+		// keeps it (and the footer on the taller sizes) on screen.
+		if sz[1] >= 8 && !strings.Contains(s, "not installed here") {
+			t.Fatalf("%dx%d: no agent row is visible", sz[0], sz[1])
+		}
+		if sz[1] >= 11 && (!strings.Contains(s, "Show them") || !strings.Contains(s, "Cancel")) {
+			t.Fatalf("%dx%d: the footer controls are hidden", sz[0], sz[1])
+		}
+	}
+}

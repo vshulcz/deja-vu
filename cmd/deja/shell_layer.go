@@ -45,6 +45,9 @@ type shellVerifyRow struct {
 	Message string `json:"message,omitempty"`
 }
 
+// shellFlags are the flags `deja shell` takes, for unknownFlag's near-miss hint.
+var shellFlags = []string{"--verify", "--json", "-l", "-c", "-lc"}
+
 func runShell(dir string, args []string, stdout, stderr io.Writer) error {
 	if len(args) > 0 {
 		switch args[0] {
@@ -86,7 +89,7 @@ func runShell(dir string, args []string, stdout, stderr io.Writer) error {
 			rest = nil
 		default:
 			if strings.HasPrefix(a, "-") {
-				return fmt.Errorf("unknown flag for shell: %s (try: deja shell bash|zsh|fish, deja shell -c <cmd>, or deja shell --verify)", a)
+				return unknownFlag("shell", a, shellFlags)
 			}
 			if strings.TrimSpace(a) == "" {
 				return errors.New("usage: deja shell bash|zsh|fish, deja shell -c <cmd>, or deja shell --verify [--json]")
