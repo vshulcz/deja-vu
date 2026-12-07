@@ -1449,3 +1449,17 @@ func TestParseStatsArgsHTMLAndCardForms(t *testing.T) {
 		}
 	}
 }
+
+// A bare word is not a flag: `stats extra` used to be refused as `unknown
+// flag "extra"` (#6428), and the reader's scope word now gets pointed at the
+// flag that takes it.
+func TestStatsNamesAPositionalArgumentAnArgument(t *testing.T) {
+	for _, tc := range []struct{ arg, want string }{
+		{"extra", `stats: unexpected argument "extra" — a scope goes in --harness, --project, or --since`},
+		{"--bogus", `stats: unknown flag "--bogus" — ` + "`deja stats --help` lists its flags"},
+	} {
+		if _, err := parseStatsArgs([]string{tc.arg}); err == nil || err.Error() != tc.want {
+			t.Errorf("parseStatsArgs(%q) = %v, want %q", tc.arg, err, tc.want)
+		}
+	}
+}
