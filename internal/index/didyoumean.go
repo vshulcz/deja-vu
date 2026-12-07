@@ -28,7 +28,7 @@ func DidYouMean(dir, q string) string {
 		}
 		t := toks[0]
 		n := len([]rune(t))
-		if n < 4 || idx.set[t] {
+		if n < 4 || idx.has(t) {
 			continue
 		}
 		limit := 1

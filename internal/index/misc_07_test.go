@@ -3472,7 +3472,7 @@ func TestAPluralReachesTheSingularOfAnEEndingNoun(t *testing.T) {
 			t.Errorf("suffixForms(%q) has no %q: %q", tc.plural, tc.singular, forms)
 		}
 		// And the catalog decides, so a store that holds the singular finds it.
-		got := stemMatches(tc.plural, map[string]bool{tc.singular: true})
+		got := stemMatches(tc.plural, newTokenIndex(map[string]bool{tc.singular: true}))
 		if !slices.Contains(got, tc.singular) {
 			t.Errorf("stemMatches(%q) = %q, want it to reach %q", tc.plural, got, tc.singular)
 		}

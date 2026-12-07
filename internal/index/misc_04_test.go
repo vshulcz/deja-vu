@@ -3447,8 +3447,8 @@ func TestTokenIndexBucketsByRuneLength(t *testing.T) {
 	catalog := map[string]bool{"ab": true, "abc": true, "мир": true, "конфигурация": true, strings.Repeat("x", maxIndexedTokenLen+5): true}
 	idx := newTokenIndex(catalog)
 	seen := map[string]int{}
-	for n, bucket := range idx.byLen {
-		for _, tok := range bucket {
+	for n := range vocabBuckets {
+		idx.eachIn(n, n, func(tok string) {
 			seen[tok]++
 			want := utf8.RuneCountInString(tok)
 			if want > maxIndexedTokenLen {
@@ -3457,7 +3457,7 @@ func TestTokenIndexBucketsByRuneLength(t *testing.T) {
 			if n != want {
 				t.Errorf("token %q sits in bucket %d, want %d", tok, n, want)
 			}
-		}
+		})
 	}
 	for tok := range catalog {
 		if seen[tok] != 1 {

@@ -90,13 +90,13 @@ func TestBucketsSignatureIgnoresTmpAndSurvivesOverlayUnlink(t *testing.T) {
 	}
 	t.Cleanup(func() { catalogListed = prevHook })
 
-	cat, dirs, err := tokenCatalogDirs(dir)
+	cat, err := tokenCatalogDirs(dir)
 	if err != nil {
 		t.Fatalf("tokenCatalogDirs across multi-overlay dropStale: %v (calls=%d)", err, calls.Load())
 	}
-	if len(dirs) == 0 || !cat["quorumx"] || !cat["zephyrk"] {
+	if len(cat.dirs) == 0 || !cat.has("quorumx") || !cat.has("zephyrk") {
 		t.Fatalf("catalog incomplete after multi-overlay dropStale: len(dirs)=%d quorumx=%v zephyrk=%v",
-			len(dirs), cat["quorumx"], cat["zephyrk"])
+			len(cat.dirs), cat.has("quorumx"), cat.has("zephyrk"))
 	}
 
 	// Now verify tokenIndexCached never poisons the snapshot cache with a stale
@@ -116,7 +116,7 @@ func TestBucketsSignatureIgnoresTmpAndSurvivesOverlayUnlink(t *testing.T) {
 	if err != nil {
 		t.Fatalf("tokenIndexCached across overlay retire: %v", err)
 	}
-	if idx.set["transienttok"] {
+	if idx.has("transienttok") {
 		t.Fatalf("tokenIndexCached returned retired overlay token")
 	}
 	postSig, err := bucketsSignature(dir)

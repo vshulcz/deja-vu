@@ -82,12 +82,12 @@ func stemPostingsDead(dir string, terms, phrases []string, sessions int, dead []
 	}
 	matchesPer := make([][]string, len(terms))
 	for i, term := range terms {
-		matchesPer[i] = stemMatches(term, catalog.set)
+		matchesPer[i] = stemMatches(term, catalog)
 	}
 	// Whatever the catalog has no whole word for gets one pass looking for the
 	// word inside a token that glued it to something else. One pass for all of
-	// them: the catalog is ~200k tokens on a real store, which is the walk the
-	// fuzzy tier goes out of its way not to do per term.
+	// them: the catalog is millions of tokens on a real store, which is the
+	// walk the fuzzy tier goes out of its way not to do per term.
 	fillGluedMatches(terms, matchesPer, catalog)
 	anchored := 0
 	for i := range terms {
@@ -246,7 +246,7 @@ func fillGluedMatches(terms []string, matchesPer [][]string, catalog *tokenIndex
 				// The keys are taken over non-ASCII tokens by whole runes,
 				// which is no way to find an ASCII form or a broken one;
 				// those are walked for under the old rule.
-				for tok := range catalog.set {
+				catalog.each(func(tok string) {
 					gluedCompared.Add(1)
 					if len([]rune(tok)) > len([]rune(f)) && (strings.HasPrefix(tok, f) || strings.HasSuffix(tok, f)) {
 						if found[i] == nil {
@@ -254,7 +254,7 @@ func fillGluedMatches(terms []string, matchesPer [][]string, catalog *tokenIndex
 						}
 						found[i][tok] = true
 					}
-				}
+				})
 				continue
 			}
 			heads, tails := glued.head[runeHead(f, gluedKeyRunes)], glued.tail[runeTail(f, gluedKeyRunes)]
@@ -288,6 +288,9 @@ func fillGluedMatches(terms []string, matchesPer [][]string, catalog *tokenIndex
 		sort.Strings(out)
 		if len(out) > 8 {
 			out = out[:8]
+		}
+		for j, tok := range out {
+			out[j] = strings.Clone(tok) // a result outlives the catalog it came from
 		}
 		matchesPer[i] = out
 	}
@@ -332,9 +335,9 @@ func stemMatchesWith(term string, has func(string) (bool, error)) ([]string, err
 	return matches, nil
 }
 
-func stemMatches(term string, catalog map[string]bool) []string {
+func stemMatches(term string, catalog *tokenIndex) []string {
 	matches, _ := stemMatchesWith(term, func(form string) (bool, error) {
-		return catalog[form], nil
+		return catalog.has(form), nil
 	})
 	return matches
 }

@@ -159,10 +159,10 @@ func DeepVerify(dir string) (DeepReport, error) {
 
 	// 3. Dead postings: a sample of tokens must resolve to readable records.
 	// Every way this section can fail to run is itself a finding: a truncated
-	// bucket makes tokenCatalog give up on the whole vocabulary, and skipping
+	// bucket makes tokenCatalogDirs give up on the whole vocabulary, and skipping
 	// quietly meant the check reported "no memory lost" over postings it could
 	// not read at all.
-	catalog, err := tokenCatalog(dir)
+	catalog, err := tokenCatalogDirs(dir)
 	dvTables, dvErr := loadRecordTables(dir)
 	switch {
 	case err != nil:
@@ -227,11 +227,9 @@ func samplePaths(files map[string]FileState, n int) []string {
 	return paths
 }
 
-func sampleTokens(catalog map[string]bool, n int) []string {
-	toks := make([]string, 0, len(catalog))
-	for t := range catalog {
-		toks = append(toks, t)
-	}
+func sampleTokens(catalog *tokenIndex, n int) []string {
+	toks := make([]string, 0, catalog.n)
+	catalog.each(func(t string) { toks = append(toks, t) })
 	sort.Slice(toks, func(i, j int) bool { return hash64(toks[i]) < hash64(toks[j]) })
 	if len(toks) > n {
 		toks = toks[:n]
