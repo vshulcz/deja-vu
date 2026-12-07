@@ -27,6 +27,10 @@ func rooMCPSettingsPaths() []string {
 	return out
 }
 
+func rooDoctorMCPPath() string {
+	return doctorFirstExisting(rooMCPSettingsPaths(), vsCodeExtensionMCPPath(sources.RooExtensionID))
+}
+
 // installRoo writes the MCP server into every host that has Roo installed:
 // the same person often runs it in both VS Code and Cursor, and wiring one
 // leaves the other silently without recall.
@@ -99,18 +103,9 @@ func installRoo(exe string, uninstall bool) (installResult, error) {
 		if skip[p] {
 			continue
 		}
-		res, err := installMCPJSON(p, exe, uninstall)
+		res, err := runJSONSpec(rooHostMCPSpec(p, exe), uninstall)
 		if err != nil {
 			return installResult{}, err
-		}
-		if !uninstall {
-			changed, err := rooAllowDejasTool(p)
-			if err != nil {
-				return installResult{}, err
-			}
-			if changed && res.Action == "unchanged" {
-				res.Action = "updated"
-			}
 		}
 		results = append(results, res)
 		if res.Action != "unchanged" {

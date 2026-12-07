@@ -1,7 +1,9 @@
 # deja-vu for Neovim
 
 [![#1 Go Repository Of The Day](https://trendshift.io/api/badge/trendshift/repositories/83640/daily?language=Go)](https://trendshift.io/repositories/83640)
-[English](../README.md) | 简体中文 | [繁體中文](zh-TW.md) | [日本語](ja.md) | [한국어](ko.md) | [Español](es.md) | [Português](pt.md) | [Français](fr.md) | [Deutsch](de.md) | [Русский](ru.md) | [Türkçe](tr.md) | [हिन्दी](hi.md)
+<!-- ext-lang-switcher:start -->
+[English](../README.md) | 简体中文 | [日本語](ja.md) | [한국어](ko.md) | [Русский](ru.md)
+<!-- ext-lang-switcher:end -->
 
 **[deja-vu](https://github.com/vshulcz/deja-vu)** 生态组件（**< 1 ms** SQLite FTS5 查询 · **~4%** 索引空间占用 · 索引阶段 **0** LLM token）· [文档](https://vshulcz.github.io/deja-vu/zh/) · [浏览器演示](https://vshulcz.github.io/deja-vu/view/) · [评测](https://vshulcz.github.io/deja-vu/guide/benchmarks.html)
 
@@ -87,3 +89,5 @@ sections = {
 开发到一半需要切换工具？运行 `deja handoff --to <agent>`（或通过 MCP 调用 `handoff`），即可将当前会话的目标、已定决策、修改过的文件、通过的检查与待办工作直接交给另一个编程智能体。
 
 [deja-vu](https://github.com/vshulcz/deja-vu) 生态组件。MIT 协议。
+
+<!-- source-sha256: e78c0ee350d248f2 -->

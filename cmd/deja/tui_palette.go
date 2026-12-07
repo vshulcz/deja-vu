@@ -91,7 +91,7 @@ func (a *tuiApp) handlePalette(ev tui.Event) {
 	switch ev.Key { //nolint:exhaustive // other keys do nothing here
 	case tui.KeyEsc:
 		a.modal = modalNone
-	case tui.KeyUp:
+	case tui.KeyUp, tui.KeyBackTab:
 		a.m.sel--
 	case tui.KeyDown, tui.KeyTab:
 		a.m.sel++
@@ -99,7 +99,17 @@ func (a *tuiApp) handlePalette(ev tui.Event) {
 		if n := len(a.m.filter); n > 0 {
 			a.m.filter, a.m.sel = a.m.filter[:n-1], 0
 		}
+	case tui.KeyCtrl:
+		switch ev.Rune {
+		case 'u':
+			a.m.filter, a.m.sel = nil, 0
+		case 'w':
+			a.m.filter, a.m.sel = dropWord(a.m.filter), 0
+		}
 	case tui.KeyRune:
+		if ev.Alt {
+			return
+		}
 		a.m.filter, a.m.sel = append(a.m.filter, ev.Rune), 0
 	case tui.KeyEnter:
 		if a.m.sel < len(items) {
@@ -114,8 +124,15 @@ func (a *tuiApp) handlePalette(ev tui.Event) {
 func (a *tuiApp) drawPalette() {
 	p := a.p
 	items := a.shownPalette()
-	rows := min(len(items), p.H-10)
-	x, y, iw := a.modalBox(72, max(rows, 1)+7)
+	// The box is the borders, the filter, the list, the hint and a gap after
+	// each. modalBox cuts it to the screen, so the list keeps a row only while
+	// that row is still inside the box.
+	const chrome = 7
+	rows := min(len(items), max(p.H-10, 1))
+	h := min(max(rows, 1)+chrome, p.H-2)
+	room := h - 4 // the lines between the filter's gap and the bottom border
+	rows = max(min(rows, room), 0)
+	x, y, iw := a.modalBox(72, h)
 	right := x + iw
 	p.Fill(x, y, iw, 1, cSurf2)
 	fx := p.Put(x+1, y, "› ", on(cAcc, cSurf2), right)
@@ -142,9 +159,11 @@ func (a *tuiApp) drawPalette() {
 		}
 		y++
 	}
-	if len(items) == 0 {
+	if len(items) == 0 && room > 0 {
 		p.Put(x+1, y, "No command by that name.", fgs(cFaint), right)
 		y++
 	}
-	p.PutClip(x, y+1, "Every action by name. The key beside it does the same from the list.", fgs(cMuted), right)
+	if max(rows, 1)+2 <= room {
+		p.PutClip(x, y+1, "Every action by name. The key beside it does the same from the list.", fgs(cMuted), right)
+	}
 }

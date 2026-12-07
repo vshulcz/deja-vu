@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -434,6 +433,10 @@ func orientCommand(cmd string) string {
 // this was written on were the user's own memory files, edited from every
 // project — so the caller drops what comes back unchanged.
 func orientPath(p, cwd string) string {
+	return orientPathWith(p, cwd, orientMainRepoRoot, func() repoFileTree { return orientRepoTree(cwd) })
+}
+
+func orientPathWith(p, cwd string, mainRootFn func(string) string, loadTree func() repoFileTree) string {
 	p = stripWorktreeSegment(p)
 	if cwd == "" {
 		return p
@@ -441,18 +444,76 @@ func orientPath(p, cwd string) string {
 	if rel, err := filepath.Rel(cwd, p); err == nil && !strings.HasPrefix(rel, "..") {
 		return rel
 	}
-	if mainRoot := orientMainRepoRoot(cwd); mainRoot != "" {
+	if mainRoot := mainRootFn(cwd); mainRoot != "" {
 		if rel, err := filepath.Rel(mainRoot, p); err == nil && !strings.HasPrefix(rel, "..") {
 			return rel
 		}
 	}
-	if rel := resolveForeignWorktreeSuffix(p, cwd); rel != "" {
+	if rel := resolveForeignWorktreeSuffixWithTree(p, cwd, loadTree); rel != "" {
 		return rel
 	}
 	return p
 }
 
-func resolveForeignWorktreeSuffix(p, cwd string) string {
+// pathOrienter normalizes session file paths relative to cwd within one call,
+// lazily resolving the main repo root and repository file tree at most once.
+type pathOrienter struct {
+	cwd         string
+	hasMainRoot bool
+	mainRoot    string
+	hasTree     bool
+	tree        repoFileTree
+	loadTree    func() repoFileTree
+	memo        map[string]string
+}
+
+func newPathOrienter(cwd string, tree *repoFileTree, loadTree func() repoFileTree) *pathOrienter {
+	o := &pathOrienter{
+		cwd:      cwd,
+		loadTree: loadTree,
+		memo:     make(map[string]string, 64),
+	}
+	if tree != nil {
+		o.hasTree = true
+		o.tree = *tree
+	}
+	return o
+}
+
+func (o *pathOrienter) repoTree() repoFileTree {
+	if o == nil {
+		return repoFileTree{}
+	}
+	if !o.hasTree {
+		if o.loadTree != nil {
+			o.tree = o.loadTree()
+		} else if o.cwd != "" {
+			o.tree = orientRepoTree(o.cwd)
+		}
+		o.hasTree = true
+	}
+	return o.tree
+}
+
+func (o *pathOrienter) orient(p string) string {
+	if o == nil {
+		return p
+	}
+	if cached, ok := o.memo[p]; ok {
+		return cached
+	}
+	rel := orientPathWith(p, o.cwd, func(string) string {
+		if !o.hasMainRoot {
+			o.mainRoot = orientMainRepoRoot(o.cwd)
+			o.hasMainRoot = true
+		}
+		return o.mainRoot
+	}, o.repoTree)
+	o.memo[p] = rel
+	return rel
+}
+
+func resolveForeignWorktreeSuffixWithTree(p, cwd string, loadTree func() repoFileTree) string {
 	if cwd == "" || !filepath.IsAbs(p) {
 		return ""
 	}
@@ -461,7 +522,7 @@ func resolveForeignWorktreeSuffix(p, cwd string) string {
 	if !strings.HasPrefix(low, "/tmp/") && !strings.HasPrefix(low, "/private/tmp/") && !strings.Contains(low, "/worktrees/") {
 		return ""
 	}
-	tree := orientRepoTree(cwd)
+	tree := loadTree()
 	parts := strings.Split(strings.TrimPrefix(slash, "/"), "/")
 	for i := 1; i < len(parts)-1; i++ {
 		rel := strings.Join(parts[i:], "/")
@@ -551,6 +612,10 @@ func orientSessionCount(dir string, projects []string) int {
 // the same answer cost a full pass over a 125 MB log on a surface that fires at
 // every session start.
 func orientFiles(dir string, projects []string, cwd string) []orientFile {
+	return orientFilesWithTree(dir, projects, cwd, false)
+}
+
+func orientFilesWithTree(dir string, projects []string, cwd string, useHookTree bool) []orientFile {
 	metas, err := index.AllMeta(dir)
 	if err != nil {
 		return nil
@@ -561,6 +626,12 @@ func orientFiles(dir string, projects []string, cwd string) []orientFile {
 		last     time.Time
 	}
 	byPath := map[string]*acc{}
+	orienter := newPathOrienter(cwd, nil, func() repoFileTree {
+		if useHookTree {
+			return hookRepoTree(dir, cwd)
+		}
+		return orientRepoTreeTo(dir, cwd)
+	})
 	for _, m := range metas {
 		if !howProjectMatches(m.Project, projects) {
 			continue
@@ -574,7 +645,7 @@ func orientFiles(dir string, projects []string, cwd string) []orientFile {
 			if p == "" || isOrientEphemeralFile(p) {
 				continue
 			}
-			named := orientPath(p, cwd)
+			named := orienter.orient(p)
 			if len(named) > orientPathMax {
 				continue
 			}
@@ -597,7 +668,7 @@ func orientFiles(dir string, projects []string, cwd string) []orientFile {
 			}
 		}
 	}
-	tree := orientRepoTree(cwd)
+	tree := orienter.repoTree()
 	checkDisk := orientMatchesAny(tree, byPath)
 	out := make([]orientFile, 0, len(byPath))
 	for named, a := range byPath {
@@ -826,7 +897,13 @@ func orientCoChangePairs(dir string, projects []string, cwd string, files []orie
 	if len(projects) > 0 && !howProjectMatches(projects[0], howScope(cwd, "", false)) && orientMainRepoRoot(cwd) == "" {
 		cwd = ""
 	}
-	tree := orientRepoTree(cwd)
+	var tree repoFileTree
+	if activation == policy.ActivationAuto {
+		tree = hookRepoTree(dir, cwd)
+	} else {
+		tree = orientRepoTree(cwd)
+	}
+	orienter := newPathOrienter(cwd, &tree, nil)
 	var inScope []index.SessionMeta
 	hasOnDisk := false
 	for _, m := range metas {
@@ -834,7 +911,7 @@ func orientCoChangePairs(dir string, projects []string, cwd string, files []orie
 			inScope = append(inScope, m)
 			if !hasOnDisk && len(tree.base) > 0 {
 				for _, t := range m.Touched {
-					if tree.exists(orientPath(t, cwd)) {
+					if tree.exists(orienter.orient(t)) {
 						hasOnDisk = true
 						break
 					}
@@ -850,7 +927,7 @@ func orientCoChangePairs(dir string, projects []string, cwd string, files []orie
 		for _, m := range inScope {
 			var kept []string
 			for _, t := range m.Touched {
-				named := orientPath(t, cwd)
+				named := orienter.orient(t)
 				if !isOrientEphemeralFile(t) && tree.exists(named) {
 					kept = append(kept, t)
 				}
@@ -901,7 +978,7 @@ func orientCoChangePairs(dir string, projects []string, cwd string, files []orie
 				}
 			}
 		}
-		companion, both, focused := coChangeCompanionIn(cwd, target, touching)
+		companion, both, focused := coChangeCompanionWithOrienter(cwd, target, touching, orienter)
 		if companion == "" {
 			continue
 		}
@@ -986,13 +1063,19 @@ func orientProjectFixes(dir string, projects []string, cwd, activation string) [
 		return pairs[i].Error < pairs[j].Error
 	})
 	seen := map[string]bool{}
+	orienter := newPathOrienter(cwd, nil, func() repoFileTree {
+		if activation == policy.ActivationAuto {
+			return hookRepoTree(dir, cwd)
+		}
+		return orientRepoTree(cwd)
+	})
 	var out []string
 	for _, p := range pairs {
 		if index.IsViewerFixPair(p) {
 			continue
 		}
 		rawErr := strings.TrimSpace(search.SafeLine(p.Error))
-		if orientSkipFixError(rawErr) {
+		if orientSkipFixError(rawErr) || orientStatefulVCSCommand(p.Failed) {
 			continue
 		}
 		errText := truncateToolLine(rawErr, 60)
@@ -1010,10 +1093,10 @@ func orientProjectFixes(dir string, projects []string, cwd, activation string) [
 			}
 			remedy = "`" + cleanCmd + "`"
 		case edit != "":
-			if isScratch(edit) || isOrientEphemeralFile(edit) {
+			if isScratch(edit) || isOrientEphemeralFile(edit) || strings.HasPrefix(strings.TrimSpace(rawErr), "--- FAIL:") {
 				continue
 			}
-			relEdit := search.SafePath(orientPath(edit, cwd))
+			relEdit := search.SafePath(orienter.orient(edit))
 			if cwd != "" && filepath.IsAbs(relEdit) {
 				continue
 			}
@@ -1239,6 +1322,18 @@ func isSkippedScanDir(name string) bool {
 	return false
 }
 
+var staticRejectedScanRoots = sync.OnceValue(func() map[string]bool {
+	out := make(map[string]bool, 20)
+	for _, dir := range []string{"/Users", "/home", "/tmp", "/private", "/private/tmp", "/var", "/private/var", "/opt", "/Library", "/Applications", "/System"} {
+		dClean := filepath.Clean(dir)
+		out[dClean] = true
+		if dEval, err := filepath.EvalSymlinks(dClean); err == nil {
+			out[dEval] = true
+		}
+	}
+	return out
+})
+
 // safeScanRoot returns the repository root for cwd, or a bounded non-repo
 // directory when cwd is not a broad OS/user root (such as $HOME, /, or /tmp).
 func safeScanRoot(cwd string) string {
@@ -1256,9 +1351,16 @@ func safeScanRoot(cwd string) string {
 	if filepath.Dir(clean) == clean {
 		return ""
 	}
+	staticRejected := staticRejectedScanRoots()
+	if staticRejected[clean] {
+		return ""
+	}
 	evalClean := clean
 	if resolved, err := filepath.EvalSymlinks(clean); err == nil {
 		evalClean = resolved
+	}
+	if staticRejected[evalClean] {
+		return ""
 	}
 	rejectExact := func(dir string) bool {
 		if dir == "" {
@@ -1275,17 +1377,19 @@ func safeScanRoot(cwd string) string {
 		}
 		return false
 	}
-	if rejectExact(sources.Home()) || rejectExact(os.TempDir()) {
-		return ""
-	}
-	if uh, err := os.UserHomeDir(); err == nil && rejectExact(uh) {
-		return ""
-	}
-	if slices.ContainsFunc([]string{"/Users", "/home", "/tmp", "/private", "/private/tmp", "/var", "/private/var", "/opt", "/Library", "/Applications", "/System"}, rejectExact) {
+	home := sources.Home()
+	if rejectExact(home) || rejectExact(os.TempDir()) {
 		return ""
 	}
 	uh, _ := os.UserHomeDir()
-	for _, h := range []string{sources.Home(), uh} {
+	if uh != "" && uh != home && rejectExact(uh) {
+		return ""
+	}
+	homes := []string{home}
+	if uh != "" && uh != home {
+		homes = append(homes, uh)
+	}
+	for _, h := range homes {
 		if h == "" {
 			continue
 		}
@@ -1319,8 +1423,19 @@ func orientMatchesAny[V any](t repoFileTree, byPath map[string]V) bool {
 	return false
 }
 
+func stripLeadingLogLineNumber(low string) string {
+	i := 0
+	for i < len(low) && i < 6 && low[i] >= '0' && low[i] <= '9' {
+		i++
+	}
+	if i > 0 && i < len(low) && low[i] == ':' {
+		return strings.TrimSpace(low[i+1:])
+	}
+	return low
+}
+
 func orientSkipFixError(errLine string) bool {
-	low := strings.ToLower(strings.TrimSpace(errLine))
+	low := stripLeadingLogLineNumber(strings.ToLower(strings.TrimSpace(errLine)))
 	if low == "" || strings.HasPrefix(low, "--- skip:") || strings.Contains(low, "[command timed out") ||
 		strings.HasPrefix(low, "encountered error in step execution:") || strings.HasPrefix(low, "fatal: bad revision ") {
 		return true
@@ -1339,8 +1454,36 @@ func orientSkipFixError(errLine string) bool {
 		": undefined: ", "imported and not used", "declared and not used",
 		"syntax error:", "too many errors",
 		"failed to push some refs", "protected branch", "gh006:",
+		"merge_head exists", "you have not concluded your merge",
+		"cannot lock ref", ".git/index.lock", "another git process seems to be running",
+		"merge conflict in ", "automatic merge failed",
+		"would be overwritten by merge", "would be overwritten by checkout",
+		"rebase in progress", "cherry-pick is now empty",
+		"nothing to commit", "not a git repository",
+		"unrelated histories", "non-fast-forward",
 	} {
 		if strings.Contains(low, compileNoise) {
+			return true
+		}
+	}
+	return false
+}
+
+func orientStatefulVCSCommand(cmd string) bool {
+	trimmed := strings.TrimSpace(search.SafeText(cmd))
+	if trimmed == "" {
+		return false
+	}
+	trimmed = strings.TrimPrefix(trimmed, "$ ")
+	low := " " + strings.ToLower(trimmed) + " "
+	for _, vcs := range []string{
+		" git commit ", " git merge ", " git rebase ", " git cherry-pick ",
+		" git am ", " git tag ", " git branch ", " git worktree ",
+		" git pull ", " git push ", " git reset ", " git checkout ",
+		" git clean ", " git stash ", " git switch ", " git restore ",
+		"index.lock",
+	} {
+		if strings.Contains(low, vcs) {
 			return true
 		}
 	}
@@ -1351,7 +1494,10 @@ func orientDestructiveRemedy(cmd string) bool {
 	low := " " + strings.ToLower(cmd) + " "
 	for _, bad := range []string{
 		" git reset ", " git checkout ", " git clean ", " git stash ",
-		" git push ", " rm -rf ", " rm -f ",
+		" git push ", " git commit ", " git merge ", " git rebase ",
+		" git cherry-pick ", " git am ", " git tag ", " git branch ",
+		" git worktree ", " git pull ", "index.lock",
+		" rm -rf ", " rm -f ",
 		" npm view ", " gh pr ", " gh issue ",
 		" --abort ",
 	} {

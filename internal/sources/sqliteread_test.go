@@ -261,6 +261,36 @@ func TestProgressFilterTakesOutOnlyProgressLines(t *testing.T) {
 	}
 }
 
+func TestProgressFilterStripsProgressAtEOFWithoutNewline(t *testing.T) {
+	for name, tc := range map[string]struct {
+		in   string
+		want string
+	}{
+		"after json row":       {in: "{\"a\":1}\nProgress 42", want: "{\"a\":1}\n"},
+		"progress alone":       {in: "Progress 42", want: ""},
+		"incomplete prefix":    {in: "Progr", want: "Progr"},
+		"non-digit at eof":     {in: "Progress ok", want: "Progress ok"},
+		"progress then cr eof": {in: "{\"a\":1}\nProgress 99\r", want: "{\"a\":1}\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := &progressFilter{r: bufio.NewReader(strings.NewReader(tc.in))}
+			got, err := io.ReadAll(f)
+			if err != nil {
+				t.Fatalf("ReadAll error = %v", err)
+			}
+			if string(got) != tc.want {
+				t.Fatalf("got %q, want %q", string(got), tc.want)
+			}
+		})
+	}
+	stall := &StalledReadError{Path: "x", Idle: time.Second}
+	f := &progressFilter{r: bufio.NewReader(strings.NewReader("{\"a\":1}\nProgress 42")), ended: func(error) error { return stall }}
+	got, err := io.ReadAll(f)
+	if !errors.Is(err, stall) || string(got) != "{\"a\":1}\n" {
+		t.Fatalf("stalled at EOF progress: got=%q err=%v, want stall", string(got), err)
+	}
+}
+
 // The SQL of a read goes to sqlite3 on stdin, not on its command line: a long
 // OpenCode changed-session list overran the Windows command-line limit and the
 // store was skipped (#5758).

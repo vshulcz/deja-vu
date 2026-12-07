@@ -1,6 +1,8 @@
 # deja-vu for Orca
 
-[English](../README.md) | [简体中文](zh.md) | [繁體中文](zh-TW.md) | 日本語 | [한국어](ko.md) | [Español](es.md) | [Português](pt.md) | [Français](fr.md) | [Deutsch](de.md) | [Русский](ru.md) | [Türkçe](tr.md) | [हिन्दी](hi.md)
+<!-- ext-lang-switcher:start -->
+[English](../README.md) | [简体中文](zh.md) | 日本語 | [한국어](ko.md) | [Русский](ru.md)
+<!-- ext-lang-switcher:end -->
 
 Orca v2 向けの `deja` `trusted-worker` プラグインです。Claude Code・Codex・Cursor・opencode・Gemini CLI・Orca など 53 種の AI コーディングツールのセッション記憶を Orca に統合します（`deja` 導入前の履歴も含みます）。
 
@@ -47,3 +49,5 @@ deja install orca-auto
 ## ライセンス
 
 [MIT](../LICENSE)
+
+<!-- source-sha256: 6960ace58fef15e8 -->

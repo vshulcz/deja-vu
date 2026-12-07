@@ -85,6 +85,7 @@ func allContractSpecs(t *testing.T) []harness.Spec {
 			TableHeader: "[[hooks]]",
 			Block:       "# deja: managed hook\n[[hooks]]\nevent = \"SessionEnd\"\ncommand = \"/usr/local/bin/deja hook-session-end\"\ntimeout = 30\n",
 		},
+		testCustomJSONSpec("custom-json", filepath.Join(dir, "custom", "mcp.json"), nil, "/usr/local/bin/deja"),
 	}
 }
 

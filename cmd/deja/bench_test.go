@@ -19,9 +19,49 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
+
+type promptReportCache struct {
+	mu      sync.Mutex
+	entries map[int64]*promptReportCacheEntry
+}
+
+type promptReportCacheEntry struct {
+	once   sync.Once
+	report promptReport
+	err    error
+}
+
+func (c *promptReportCache) get(seed int64, fn func(int64) (promptReport, error)) (promptReport, error) {
+	c.mu.Lock()
+	if c.entries == nil {
+		c.entries = make(map[int64]*promptReportCacheEntry)
+	}
+	e := c.entries[seed]
+	if e == nil {
+		e = &promptReportCacheEntry{}
+		c.entries[seed] = e
+	}
+	c.mu.Unlock()
+	e.once.Do(func() {
+		e.report, e.err = fn(seed)
+	})
+	return e.report, e.err
+}
+
+var sharedPromptReportCache promptReportCache
+
+func cachedMeasurePrompt(seed int64) (promptReport, error) {
+	return sharedPromptReportCache.get(seed, measurePrompt)
+}
+
+func init() {
+	measurePromptFn = cachedMeasurePrompt
+}
 
 // The corpus has to be able to say no. A bench whose baseline scores full
 // marks measures nothing, which is how bench context's coverage column ended
@@ -108,6 +148,7 @@ func TestBlockReportPrintsEveryArm(t *testing.T) {
 // outside the scratch directory.
 func TestBlockJSONAndIsolation(t *testing.T) {
 	outside := t.TempDir()
+	t.Chdir(t.TempDir())
 	t.Setenv("HOME", outside)
 	t.Setenv("USERPROFILE", outside)
 	t.Setenv("DEJA_EMBED_URL", "http://127.0.0.1:1")
@@ -145,8 +186,14 @@ func TestBlockJSONAndIsolation(t *testing.T) {
 }
 
 func TestBlockArgs(t *testing.T) {
-	if _, err := captureRun(t, "bench", "block", "--bad"); err == nil || !strings.Contains(err.Error(), "usage") {
+	_, err := captureRun(t, "bench", "block", "--bad")
+	if err == nil {
 		t.Fatal("invalid block flag did not fail")
+	}
+	// A typo near no flag is refused by unknownFlag, which names the command
+	// and points at its --help instead of the old generic usage line.
+	if !strings.Contains(err.Error(), "bench block") || !strings.Contains(err.Error(), "--help") {
+		t.Fatalf("refusal does not name the command or its help: %v", err)
 	}
 	if _, err := captureRun(t, "bench", "block", "--seed"); err == nil {
 		t.Fatal("missing seed did not fail")
@@ -162,6 +209,7 @@ func TestBlockArgs(t *testing.T) {
 // shows what that costs the session-start block.
 func TestTheContextBenchMeasuresOneLongSessionToo(t *testing.T) {
 	outside := t.TempDir()
+	t.Chdir(t.TempDir())
 	t.Setenv("HOME", outside)
 	t.Setenv("USERPROFILE", outside)
 	t.Setenv("DEJA_EMBED_URL", "http://127.0.0.1:1")
@@ -276,6 +324,7 @@ func TestContextCoverageAndColdArm(t *testing.T) {
 
 func TestContextJSONAndIsolation(t *testing.T) {
 	outside := t.TempDir()
+	t.Chdir(t.TempDir())
 	t.Setenv("HOME", outside)
 	t.Setenv("USERPROFILE", outside)
 	t.Setenv("DEJA_EMBED_URL", "http://127.0.0.1:1")
@@ -324,8 +373,14 @@ func TestContextJSONAndIsolation(t *testing.T) {
 }
 
 func TestContextArgs(t *testing.T) {
-	if _, err := captureRun(t, "bench", "context", "--bad"); err == nil || !strings.Contains(err.Error(), "usage") {
+	_, err := captureRun(t, "bench", "context", "--bad")
+	if err == nil {
 		t.Fatal("invalid context flag did not fail")
+	}
+	// A typo near no flag is refused by unknownFlag, which names the command
+	// and points at its --help instead of the old generic usage line.
+	if !strings.Contains(err.Error(), "bench context") || !strings.Contains(err.Error(), "--help") {
+		t.Fatalf("refusal does not name the command or its help: %v", err)
 	}
 	if _, err := captureRun(t, "bench", "context", "--seed"); err == nil {
 		t.Fatal("missing seed did not fail")
@@ -408,6 +463,7 @@ func TestBenchPreparesItsRunTreeElsewhere(t *testing.T) {
 // not.
 func TestBenchIngestNoUpdateRewritesTheStore(t *testing.T) {
 	hermeticEnv(t)
+	t.Chdir(t.TempDir())
 	report, err := measureIngest(bench.Seed)
 	if err != nil {
 		t.Fatal(err)
@@ -925,6 +981,7 @@ func TestTheMarathonDoesNotTakeTheSpecificQuestion(t *testing.T) {
 		t.Skip("the prompt bench builds a corpus")
 	}
 	outside := t.TempDir()
+	t.Chdir(t.TempDir())
 	t.Setenv("HOME", outside)
 	t.Setenv("USERPROFILE", outside)
 	t.Setenv("DEJA_EMBED_URL", "http://127.0.0.1:1")
@@ -996,7 +1053,9 @@ func TestPromptBenchScoresAndReports(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds an index")
 	}
-	report, err := measurePrompt(bench.Seed)
+	hermeticEnv(t)
+	t.Chdir(t.TempDir())
+	report, err := cachedMeasurePrompt(bench.Seed)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1079,6 +1138,8 @@ func TestRunBenchPromptWritesJSONAndText(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds an index")
 	}
+	hermeticEnv(t)
+	t.Chdir(t.TempDir())
 	out := captureStdout(t, func() {
 		if err := runBenchPrompt([]string{"--json"}); err != nil {
 			t.Fatal(err)
@@ -1125,7 +1186,9 @@ func TestFinishPromptArmHandlesEmptyArms(t *testing.T) {
 // which is how `bench prompt` reported precision 1.00 while the hook was
 // injecting a stranger's session on a real machine (2026-08-19).
 func TestBucketArmCannotBeSatisfied(t *testing.T) {
-	report, err := measurePrompt(1)
+	hermeticEnv(t)
+	t.Chdir(t.TempDir())
+	report, err := cachedMeasurePrompt(1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1265,7 +1328,8 @@ func benchCorpusHash(t *testing.T, sub string, args ...string) string {
 // one. Every subcommand with a seeded corpus belongs in this loop.
 func TestBenchSeedChangesTheCorpusOnEverySubcommand(t *testing.T) {
 	hermeticEnv(t)
-	for _, sub := range []string{"recall", "context", "prompt", "block"} {
+	t.Chdir(t.TempDir())
+	for _, sub := range []string{"recall", "context", "prompt", "block", "experience", "blame", "how", "fix"} {
 		one := benchCorpusHash(t, sub, "--seed", "1", "--json")
 		other := benchCorpusHash(t, sub, "--seed", "7", "--json")
 		if one == "" || other == "" {
@@ -1282,14 +1346,53 @@ func TestBenchSeedChangesTheCorpusOnEverySubcommand(t *testing.T) {
 }
 
 // The usage line names the flags, so it has to name --seed too.
-func TestBenchUsageNamesTheSeedFlag(t *testing.T) {
+// The old usage string named --seed for every typo; the refusal now names the
+// flag you probably meant, which is the same discoverability one typo closer.
+func TestBenchUnknownFlagSuggestsTheSeedFlag(t *testing.T) {
+	hermeticEnv(t)
+	_, err := captureRun(t, "bench", "recall", "--sed")
+	if err == nil {
+		t.Fatal("an unknown bench flag was accepted")
+	}
+	if !strings.Contains(err.Error(), "did you mean --seed?") {
+		t.Errorf("no near miss for --sed: %v", err)
+	}
+}
+
+// A typo with no near miss names the command and points at its --help.
+func TestBenchUnknownFlagPointsAtHelp(t *testing.T) {
 	hermeticEnv(t)
 	_, err := captureRun(t, "bench", "recall", "--nope")
 	if err == nil {
 		t.Fatal("an unknown bench flag was accepted")
 	}
-	if !strings.Contains(err.Error(), "--seed") {
-		t.Errorf("usage does not mention --seed: %v", err)
+	if !strings.Contains(err.Error(), "bench recall") || !strings.Contains(err.Error(), "--help") {
+		t.Errorf("refusal does not name the command or its help: %v", err)
+	}
+}
+
+// --seed=N is the same flag as --seed N, on every seeded subcommand — the
+// surfaces (blame, how, fix) parse through the same parseBenchArgs.
+func TestBenchSeedEqualsFormIsAccepted(t *testing.T) {
+	for _, sub := range []string{"recall", "context", "prompt", "block", "ingest", "read", "experience", "blame", "how", "fix"} {
+		_, seed, err := parseBenchArgs(sub, []string{"--seed=42"})
+		if err != nil {
+			t.Errorf("bench %s --seed=42: %v", sub, err)
+			continue
+		}
+		if seed != 42 {
+			t.Errorf("bench %s --seed=42: seed %d", sub, seed)
+		}
+	}
+}
+
+// bench live suggests the flag you probably meant, like every other parser.
+func TestBenchLiveUnknownFlagSuggestsNearMiss(t *testing.T) {
+	if _, err := parseBenchLiveArgs([]string{"--jsno"}); err == nil || !strings.Contains(err.Error(), "did you mean --json?") {
+		t.Errorf("bench live --jsno: %v", err)
+	}
+	if _, err := parseBenchLiveArgs([]string{"--json", "--delivery"}); err != nil {
+		t.Errorf("bench live --json --delivery: %v", err)
 	}
 }
 
@@ -1304,6 +1407,7 @@ func TestBenchSeedNotANumberSaysSo(t *testing.T) {
 
 func TestBenchRecallJSONAndIsolation(t *testing.T) {
 	outside := t.TempDir()
+	t.Chdir(t.TempDir())
 	t.Setenv("HOME", outside)
 	t.Setenv("USERPROFILE", outside)
 	t.Setenv("DEJA_EMBED_URL", "http://127.0.0.1:1")
@@ -1356,6 +1460,8 @@ func TestBenchRecallJSONAndIsolation(t *testing.T) {
 }
 
 func TestBenchRecallHumanAndInvalidArgs(t *testing.T) {
+	hermeticEnv(t)
+	t.Chdir(t.TempDir())
 	t.Setenv("DEJA_EMBED_URL", "http://127.0.0.1:1")
 	out, err := captureRun(t, "bench", "recall")
 	if err != nil || !strings.Contains(out, "recall@5") || !strings.Contains(out, "hybrid: endpoint unavailable, skipped") {
@@ -1404,11 +1510,14 @@ func TestBenchHelpers(t *testing.T) {
 }
 
 func TestBenchmarkTempDirStaysInWorkspace(t *testing.T) {
+	hermeticEnv(t)
+	work := t.TempDir()
+	t.Chdir(work)
 	dir, err := benchmarkTempDir()
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = os.RemoveAll(dir) }()
+	defer releaseBenchTempDir(dir)
 	workingDir, err := os.Getwd()
 	if err != nil {
 		t.Fatal(err)
@@ -1455,6 +1564,8 @@ func TestMeasureRecallUsesFuzzyVariants(t *testing.T) {
 }
 
 func TestBenchHybridWhenEndpointIsAvailable(t *testing.T) {
+	hermeticEnv(t)
+	t.Chdir(t.TempDir())
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var request struct {
 			Input []string `json:"input"`
@@ -1539,5 +1650,95 @@ func TestBenchCorpusCarriesToolOutput(t *testing.T) {
 	}
 	if !found {
 		t.Error("the indexed session holds no tool-output message carrying v41")
+	}
+}
+
+func TestPromptReportCacheDeduplicatesPerSeed(t *testing.T) {
+	var cache promptReportCache
+	var calls atomic.Int32
+	fn := func(seed int64) (promptReport, error) {
+		calls.Add(1)
+		if seed == 9 {
+			return promptReport{}, fmt.Errorf("synthetic prompt failure %d", seed)
+		}
+		return promptReport{Seed: seed, CorpusHash: fmt.Sprintf("hash-%d", seed)}, nil
+	}
+
+	var wg sync.WaitGroup
+	for range 6 {
+		wg.Go(func() {
+			got, err := cache.get(1, fn)
+			if err != nil || got.Seed != 1 || got.CorpusHash != "hash-1" {
+				t.Errorf("seed 1 got (%+v, %v)", got, err)
+			}
+		})
+	}
+	for range 3 {
+		wg.Go(func() {
+			got, err := cache.get(7, fn)
+			if err != nil || got.Seed != 7 || got.CorpusHash != "hash-7" {
+				t.Errorf("seed 7 got (%+v, %v)", got, err)
+			}
+		})
+	}
+	wg.Wait()
+	if got := calls.Load(); got != 2 {
+		t.Fatalf("cache invoked fn %d times for 2 seeds, want 2", got)
+	}
+
+	var errCache promptReportCache
+	beforeErr := calls.Load()
+	for range 2 {
+		if _, err := errCache.get(9, fn); err == nil {
+			t.Fatal("expected cached error")
+		}
+	}
+	if got := calls.Load() - beforeErr; got != 1 {
+		t.Fatalf("error cache invoked fn %d times, want 1", got)
+	}
+
+	orig := measurePromptFn
+	t.Cleanup(func() { measurePromptFn = orig })
+
+	var seamCache promptReportCache
+	var seamCalls atomic.Int32
+	measurePromptFn = func(seed int64) (promptReport, error) {
+		return seamCache.get(seed, func(s int64) (promptReport, error) {
+			seamCalls.Add(1)
+			return promptReport{
+				Seed:       s,
+				CorpusHash: fmt.Sprintf("seam-%d", s),
+				Real:       promptArmReport{Cases: 1, Fired: 1, Correct: 1, Precision: 1},
+			}, nil
+		})
+	}
+
+	for _, bad := range [][]string{{"--nope"}, {"--seed", "abc"}} {
+		if err := runBenchPrompt(bad); err == nil {
+			t.Fatalf("runBenchPrompt(%v) succeeded, want flag error", bad)
+		}
+	}
+	if seamCalls.Load() != 0 {
+		t.Fatalf("invalid flags invoked measurePromptFn %d times, want 0", seamCalls.Load())
+	}
+
+	jsonOut := captureStdout(t, func() {
+		if err := runBenchPrompt([]string{"--json", "--seed", "3"}); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if !strings.Contains(jsonOut, `"seam-3"`) {
+		t.Fatalf("unexpected JSON output: %s", jsonOut)
+	}
+	textOut := captureStdout(t, func() {
+		if err := runBenchPrompt([]string{"--seed", "3"}); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if !strings.Contains(textOut, "seed 3") {
+		t.Fatalf("unexpected text output: %s", textOut)
+	}
+	if seamCalls.Load() != 1 {
+		t.Fatalf("seam invoked fn %d times for repeated seed 3, want 1", seamCalls.Load())
 	}
 }

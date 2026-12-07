@@ -684,12 +684,18 @@ func countHangulChars(s string) int {
 	return n
 }
 
-// Every extension under extensions/ must carry all 11 non-English docs linked
-// both ways, reference the demo asset, repo memory, and handoff, avoid SVG
-// assets on VS Code, keep `--profile` on dsh install commands, and hold real
-// translated text in each target script.
-func TestExtensionDocsCoverAllElevenLocales(t *testing.T) {
-	locales := []string{"zh", "zh-TW", "ja", "ko", "es", "pt", "fr", "de", "ru", "tr", "hi"}
+// Every extension under extensions/ must carry only the active non-English docs
+// (zh, ja, ko, ru) linked both ways, reference the demo asset, repo memory, and
+// handoff, avoid SVG assets on VS Code, keep `--profile` on dsh install
+// commands, and hold real translated text in each target script.
+func TestExtensionDocsCoverActiveLocales(t *testing.T) {
+	locales := []string{"zh", "ja", "ko", "ru"}
+	allowedDocs := map[string]bool{
+		"zh.md": true,
+		"ja.md": true,
+		"ko.md": true,
+		"ru.md": true,
+	}
 	root := filepath.Join("..", "..")
 	entries, err := os.ReadDir(filepath.Join(root, "extensions"))
 	if err != nil {
@@ -708,6 +714,17 @@ func TestExtensionDocsCoverAllElevenLocales(t *testing.T) {
 		}
 		packages++
 		readme := string(readmeBytes)
+
+		docEntries, err := os.ReadDir(filepath.Join(root, "extensions", name, "docs"))
+		if err != nil {
+			t.Errorf("extensions/%s/docs missing: %v", name, err)
+		} else {
+			for _, de := range docEntries {
+				if de.IsDir() || !allowedDocs[de.Name()] {
+					t.Errorf("extensions/%s/docs/%s is not an active locale doc", name, de.Name())
+				}
+			}
+		}
 
 		for _, lang := range locales {
 			wantURL := "https://github.com/vshulcz/deja-vu/blob/main/extensions/" + name + "/docs/" + lang + ".md"
@@ -755,7 +772,7 @@ func TestExtensionDocsCoverAllElevenLocales(t *testing.T) {
 			}
 
 			switch lang {
-			case "zh", "zh-TW":
+			case "zh":
 				if n := countCJK(doc); n < 200 {
 					t.Errorf("extensions/%s/docs/%s.md has %d CJK chars (< 200)", name, lang, n)
 				}
@@ -770,10 +787,6 @@ func TestExtensionDocsCoverAllElevenLocales(t *testing.T) {
 			case "ru":
 				if n := countRuneRange(doc, 0x0400, 0x04FF); n < 200 {
 					t.Errorf("extensions/%s/docs/%s.md has %d Cyrillic chars (< 200)", name, lang, n)
-				}
-			case "hi":
-				if n := countRuneRange(doc, 0x0900, 0x097F); n < 150 {
-					t.Errorf("extensions/%s/docs/%s.md has %d Devanagari chars (< 150)", name, lang, n)
 				}
 			}
 		}
@@ -3589,6 +3602,85 @@ func TestHelpTakesACommand(t *testing.T) {
 	}
 }
 
+func TestDefaultHelpShowsCoreCommandsAndPointsAtAll(t *testing.T) {
+	hermeticEnv(t)
+	helpOut, err := captureRun(t, "help")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, flag := range []string{"--help", "-h"} {
+		got, err := captureRun(t, flag)
+		if err != nil {
+			t.Fatalf("%s: %v", flag, err)
+		}
+		if got != helpOut {
+			t.Fatalf("deja %s differs from deja help", flag)
+		}
+	}
+	for _, core := range []string{
+		"search", "brief", "wip", "blame", "restore",
+		"handoff", "install", "doctor", "stats", "forget",
+	} {
+		if !strings.Contains(helpOut, "  deja "+core+" ") {
+			t.Errorf("default help missing core command %q:\n%s", core, helpOut)
+		}
+	}
+	for _, hidden := range []string{groupAgents, "hook-context", "hook-prompt", "hook-tool"} {
+		if strings.Contains(helpOut, hidden) {
+			t.Errorf("default help should not include %q:\n%s", hidden, helpOut)
+		}
+	}
+	if !strings.Contains(helpOut, "deja help --all") {
+		t.Errorf("default help should point to `deja help --all`:\n%s", helpOut)
+	}
+	col := -1
+	for line := range strings.SplitSeq(helpOut, "\n") {
+		if n := len([]rune(line)); n > 80 {
+			t.Errorf("default help line is %d wide: %q", n, line)
+		}
+		if !strings.HasPrefix(line, "  deja ") || strings.Contains(line, `"`) {
+			continue
+		}
+		rest := line[len("  deja "):]
+		gap := strings.Index(rest, "  ")
+		if gap < 0 {
+			continue
+		}
+		at := len("  deja ") + gap + len(rest[gap:]) - len(strings.TrimLeft(rest[gap:], " "))
+		if col < 0 {
+			col = at
+		} else if at != col {
+			t.Errorf("default help description at column %d, want %d: %q", at, col, line)
+		}
+	}
+}
+
+func TestHelpAllPrintsFullReference(t *testing.T) {
+	hermeticEnv(t)
+	want := usageText()
+	for _, args := range [][]string{{"help", "--all"}, {"--help", "--all"}, {"-h", "--all"}} {
+		got, err := captureRun(t, args...)
+		if err != nil {
+			t.Fatalf("%v: %v", args, err)
+		}
+		if got != want {
+			t.Errorf("deja %v differs from full usageText()", args)
+		}
+		for _, section := range []string{groupAgents, "hook-context", "Search flags", "deja update"} {
+			if !strings.Contains(got, section) {
+				t.Errorf("deja %v missing %q", args, section)
+			}
+		}
+	}
+}
+
+func TestHelpAllRejectsExtraArgs(t *testing.T) {
+	hermeticEnv(t)
+	if _, err := captureRun(t, "help", "--all", "blame"); err == nil {
+		t.Fatal("expected error for extra argument after `help --all`")
+	}
+}
+
 // The footers of tests, recap and secrets point at --limit 0, so their help says
 // what it does and the default it raises (#5079).
 func TestHelpSaysWhatLimitZeroDoes(t *testing.T) {
@@ -3823,7 +3915,7 @@ func captureHelp(t *testing.T) string {
 		_, _ = io.Copy(&b, r)
 		done <- b.String()
 	}()
-	printUsage()
+	printFullUsage()
 	_ = w.Close()
 	os.Stdout = old
 	return <-done

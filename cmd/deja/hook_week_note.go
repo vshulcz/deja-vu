@@ -81,12 +81,14 @@ func humanNotesFor(dir string, private bool) string {
 	return ""
 }
 
-// pendingStar is the GitHub line for a person who has not seen it: on the
-// hook path that is a plugin or package install, which has no install proof
-// to carry it. It waits until the built note has been shown, so it follows
-// an index that found something, never an empty machine.
+// pendingStar is the GitHub line for a person who has not seen it: it waits
+// until the built note has been shown and real value has been served, and
+// stays quiet if any star prompt was already shown on this index.
 func pendingStar(dir string) string {
 	if _, err := os.Stat(dir + ".builtnote"); err != nil {
+		return ""
+	}
+	if starPromptShown(dir) || !starEarned(dir) {
 		return ""
 	}
 	return starLine(dir)

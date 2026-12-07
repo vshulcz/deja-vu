@@ -88,9 +88,17 @@ func IndexContext(ctx context.Context, dir string, client *Client, keep func(ind
 	if !client.AsyncBatch() {
 		return embedIndexSync(ctx, dir, client, keep)
 	}
+	if err := ctx.Err(); err != nil {
+		return Sidecar{}, err
+	}
+	release, err := acquireEmbedLock(dir)
+	if err != nil {
+		return Sidecar{}, err
+	}
+	defer release()
 	poll := asyncBatchMinPoll
 	for {
-		sidecar, pending, err := IndexStep(ctx, dir, client, keep)
+		sidecar, pending, err := indexStepUnlocked(ctx, dir, client, keep)
 		if err != nil || !pending {
 			return sidecar, err
 		}
@@ -112,6 +120,18 @@ func IndexStep(ctx context.Context, dir string, client *Client, keep func(index.
 	if err := ctx.Err(); err != nil {
 		return Sidecar{}, false, err
 	}
+	release, err := acquireEmbedLock(dir)
+	if err != nil {
+		return Sidecar{}, false, err
+	}
+	defer release()
+	return indexStepUnlocked(ctx, dir, client, keep)
+}
+
+func indexStepUnlocked(ctx context.Context, dir string, client *Client, keep func(index.Record) bool) (Sidecar, bool, error) {
+	if err := ctx.Err(); err != nil {
+		return Sidecar{}, false, err
+	}
 	baseURL, err := batchBaseURL(client.URL)
 	if err != nil {
 		return Sidecar{}, false, err
@@ -127,7 +147,11 @@ func IndexStep(ctx context.Context, dir string, client *Client, keep func(index.
 		return Sidecar{}, false, err
 	}
 	if hasState && (st.URL != client.URL || st.StoredModel != client.storedModel()) {
-		cleanupRemoteShards(ctx, client, st.URL, st.Shards)
+		if st.URL == client.URL {
+			cleanupRemoteShards(ctx, client, st.URL, st.Shards)
+		} else {
+			fmt.Fprintln(os.Stderr, "deja: embedding endpoint changed — removed local batch state without contacting previous host so the new API key is not sent there")
+		}
 		removeBatchState(dir)
 		hasState = false
 	}

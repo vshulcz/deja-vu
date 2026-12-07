@@ -1,6 +1,8 @@
 # deja-vu for Spec Kit
 
-[English](../README.md) | 简体中文 | [繁體中文](zh-TW.md) | [日本語](ja.md) | [한국어](ko.md) | [Español](es.md) | [Português](pt.md) | [Français](fr.md) | [Deutsch](de.md) | [Русский](ru.md) | [Türkçe](tr.md) | [हिन्दी](hi.md)
+<!-- ext-lang-switcher:start -->
+[English](../README.md) | 简体中文 | [日本語](ja.md) | [한국어](ko.md) | [Русский](ru.md)
+<!-- ext-lang-switcher:end -->
 
 [![#1 Go Repository Of The Day](https://trendshift.io/api/badge/trendshift/repositories/83640/daily?language=Go)](https://trendshift.io/repositories/83640)
 
@@ -76,3 +78,5 @@ deja files -- "<query>"    # 与该主题相关的读写文件
 MIT
 
 [deja-vu](https://github.com/vshulcz/deja-vu) 生态组件。MIT 协议。
+
+<!-- source-sha256: 56d974ae395afd4e -->

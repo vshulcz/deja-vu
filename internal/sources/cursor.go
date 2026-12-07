@@ -3,6 +3,7 @@ package sources
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -158,8 +159,45 @@ const (
 		`from cursorDiskKV where key >= 'composerData:' and key < 'composerData;' and value is not null`
 )
 
+var errNoCursorDiskKV = errors.New("no cursorDiskKV table")
+
+func isCursorWorkspaceDB(db string) bool {
+	return hasBase(db, "state.vscdb") && cursorPathHasDir(db, "workspaceStorage")
+}
+
+// CursorDBMissingDiskKV reports whether db is a readable SQLite store that
+// lacks Cursor's cursorDiskKV table (such as workspaceStorage databases that
+// carry only ItemTable state).
+func CursorDBMissingDiskKV(db string) bool {
+	out, err := sqliteOutput(db, `select count(*) from sqlite_master where type='table' and name='cursorDiskKV'`)
+	return err == nil && strings.TrimSpace(string(out)) == "0"
+}
+
+// CursorDBHasConversations reports whether state.vscdb holds any bubble row
+// that appears to contain chat content (non-blank text/rawText, or schema
+// drift where neither field exists). Returns true on SQLite errors so broken
+// stores still report rather than silently reading as empty.
+func CursorDBHasConversations(db string) bool {
+	if CursorDBMissingDiskKV(db) {
+		return false
+	}
+	out, err := sqliteOutput(db, `select count(*) from (`+
+		`select 1 from cursorDiskKV `+
+		`where key >= 'bubbleId:' and key < 'bubbleId;' and value is not null and (`+
+		`trim(coalesce(json_extract(value,'$.text'),json_extract(value,'$.rawText'),''), ' '||char(9,10,13)) != '' `+
+		`or (json_type(value,'$.text') is null and json_type(value,'$.rawText') is null and trim(value, ' '||char(9,10,13)) != '{}')`+
+		`) limit 1)`)
+	if err != nil {
+		return true
+	}
+	return strings.TrimSpace(string(out)) != "0"
+}
+
 // CaptureCursorDBCursor snapshots Cursor's cursorDiskKV rowid watermark.
 func CaptureCursorDBCursor(db string) string {
+	if isCursorWorkspaceDB(db) && CursorDBMissingDiskKV(db) {
+		return ""
+	}
 	return captureSQLiteTableCursor(db, cursorDBTables)
 }
 
@@ -169,9 +207,20 @@ func ParseCursorDBDelta(db string, t time.Time, cursor string) ([]model.Session,
 	if fi, err := os.Stat(db); err != nil || fi.Size() == 0 {
 		return nil, "", nil //nolint:nilerr // a missing or empty store holds no sessions
 	}
+	if cursor == "" && isCursorWorkspaceDB(db) && CursorDBMissingDiskKV(db) {
+		return nil, "", nil
+	}
+	ss, nextCursor, err := parseCursorDBDelta(db, t, cursor)
+	if errors.Is(err, errNoCursorDiskKV) {
+		return nil, "", nil
+	}
+	return ss, nextCursor, err
+}
+
+func parseCursorDBDelta(db string, t time.Time, cursor string) ([]model.Session, string, error) {
 	prev, nextCursor, canDelta := prepareSQLiteDelta(db, cursor, cursorDBTables)
 	if !canDelta || t.IsZero() {
-		ss, err := ParseCursorDBSince(db, t)
+		ss, err := parseCursorDBRaw(db, t)
 		return ss, nextCursor, err
 	}
 	prevMax := prev.Tables["cursorDiskKV"].MaxRowID
@@ -213,7 +262,7 @@ func ParseCursorDBDelta(db string, t time.Time, cursor string) ([]model.Session,
 		return nil, nextCursor, nil
 	}
 	if len(touched) > cursorComposerListMax {
-		ss, derr := ParseCursorDBSince(db, t)
+		ss, derr := parseCursorDBRaw(db, t)
 		return ss, nextCursor, derr
 	}
 	var cKeys []string
@@ -269,6 +318,17 @@ func ParseCursorDBNewest(db string) ([]model.Session, error) {
 	if fi, err := os.Stat(db); err != nil || fi.Size() == 0 {
 		return nil, nil //nolint:nilerr // a missing or empty store holds no sessions
 	}
+	if isCursorWorkspaceDB(db) && CursorDBMissingDiskKV(db) {
+		return nil, nil
+	}
+	ss, err := parseCursorDBNewest(db)
+	if errors.Is(err, errNoCursorDiskKV) {
+		return nil, nil
+	}
+	return ss, err
+}
+
+func parseCursorDBNewest(db string) ([]model.Session, error) {
 	const bubbleSelect = `select json_object('key',cast(key as text),` +
 		`'type',json_extract(value,'$.type'),` +
 		`'text',coalesce(json_extract(value,'$.text'), json_extract(value,'$.rawText')),` +
@@ -327,6 +387,17 @@ func parseCursorDB(db string, since time.Time) ([]model.Session, error) {
 	if fi, err := os.Stat(db); err != nil || fi.Size() == 0 {
 		return nil, nil //nolint:nilerr // a missing or empty store holds no sessions
 	}
+	if isCursorWorkspaceDB(db) && CursorDBMissingDiskKV(db) {
+		return nil, nil
+	}
+	ss, err := parseCursorDBRaw(db, since)
+	if errors.Is(err, errNoCursorDiskKV) {
+		return nil, nil
+	}
+	return ss, err
+}
+
+func parseCursorDBRaw(db string, since time.Time) ([]model.Session, error) {
 	const bubbleSelect = cursorBubbleSelect
 	const composerSelect = cursorComposerSelect
 	if since.IsZero() {
@@ -478,6 +549,9 @@ func cursorQuery(db, q string) ([]map[string]any, error) {
 	defer stopRead()
 	b, err := cmd.Output()
 	if err != nil {
+		if strings.Contains(q, "cursorDiskKV") && CursorDBMissingDiskKV(db) {
+			return nil, errNoCursorDiskKV
+		}
 		return nil, fmt.Errorf("cursor sqlite: %w", err)
 	}
 	if len(b) == 0 {

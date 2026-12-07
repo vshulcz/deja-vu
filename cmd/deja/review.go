@@ -65,6 +65,8 @@ type reviewSessionJSON struct {
 	Summary string `json:"summary,omitempty"`
 }
 
+var reviewFlags = []string{"--json", "--harness", "--project", "--limit"}
+
 func parseReview(args []string) (reviewOptions, error) {
 	o := reviewOptions{Limit: reviewDefaultLimit}
 	afterDashDash := false
@@ -114,7 +116,7 @@ func parseReview(args []string) (reviewOptions, error) {
 			}
 		default:
 			if strings.HasPrefix(a, "-") {
-				return o, fmt.Errorf("review: unknown flag %q; a revision that starts with a dash goes after `--`", a)
+				return o, fmt.Errorf("%w; a revision that starts with a dash goes after `--`", unknownFlag("review", a, reviewFlags))
 			}
 			if strings.TrimSpace(a) == "" {
 				return o, errors.New("review: revision cannot be empty")
@@ -128,40 +130,92 @@ func parseReview(args []string) (reviewOptions, error) {
 	return o, nil
 }
 
+type reviewResult struct {
+	Target  string
+	Changed []string
+	Notes   []reviewNoteJSON
+	Files   []reviewFileJSON
+	Hidden  int
+	Ignored int
+}
+
 func runReview(dir string, args []string, w io.Writer) error {
 	o, err := parseReview(args)
 	if err != nil {
 		return err
 	}
+	res, err := collectReview(dir, o, policy.ActivationSearch, func(dir, harness string) error {
+		if ierr := index.Ensure(dir, harness, false, os.Stderr); ierr != nil {
+			return ensureError(dir, ierr)
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+
+	if o.JSON {
+		changed := res.Changed
+		if changed == nil {
+			changed = []string{}
+		}
+		notes := res.Notes
+		if notes == nil {
+			notes = []reviewNoteJSON{}
+		}
+		enc := json.NewEncoder(w)
+		enc.SetIndent("", "  ")
+		enc.SetEscapeHTML(false)
+		return enc.Encode(reviewEnvelopeJSON{
+			SchemaVersion: jsonout.Version,
+			Target:        res.Target,
+			ChangedFiles:  changed,
+			Notes:         notes,
+			Files:         res.Files,
+		})
+	}
+	printReviewText(w, res.Target, res.Changed, res.Notes, res.Files)
+	return nil
+}
+
+func collectReview(dir string, o reviewOptions, activation string, ensureFn func(dir, harness string) error) (reviewResult, error) {
 	if herr := checkHarness(&o.Harness); herr != nil {
-		return herr
+		return reviewResult{}, herr
+	}
+	if o.Limit <= 0 {
+		o.Limit = reviewDefaultLimit
 	}
 	cwd := howCwd()
 	if cwd == "" {
-		return errors.New("review needs a working directory")
+		return reviewResult{}, errors.New("review needs a working directory")
 	}
 	rootOut, err := gitRun(cwd, "rev-parse", "--show-toplevel")
 	if err != nil || strings.TrimSpace(rootOut) == "" {
-		return errors.New("review needs a git repository")
+		return reviewResult{}, errors.New("review needs a git repository")
 	}
 	repoRoot := strings.TrimSpace(rootOut)
 
 	targetLabel, changed, err := gitReviewFiles(repoRoot, o.Rev)
 	if err != nil {
-		return err
+		return reviewResult{}, err
 	}
-	if ierr := index.Ensure(dir, o.Harness, false, os.Stderr); ierr != nil {
-		return ensureError(dir, ierr)
+	if ensureFn != nil {
+		if ierr := ensureFn(dir, o.Harness); ierr != nil {
+			return reviewResult{}, ierr
+		}
 	}
 
 	scope := howScope(repoRoot, o.Project, false)
-	notes := collectReviewNotes(repoRoot, scope, changed)
+	pol := policy.Load()
+	notes, notesHidden, notesIgnored := collectReviewNotes(repoRoot, scope, changed, pol, activation)
 
 	files := changed
 	if o.Limit > 0 && len(files) > o.Limit {
 		files = files[:o.Limit]
 	}
 
+	hidden := notesHidden
+	ignored := notesIgnored
 	fileEntries := make([]reviewFileJSON, 0, len(files))
 	for _, rel := range files {
 		full := filepath.Join(repoRoot, filepath.FromSlash(rel))
@@ -174,7 +228,9 @@ func runReview(dir string, args []string, w io.Writer) error {
 			Project: o.Project,
 			All:     len(scope) > 0,
 		}
-		hits, _, _, herr := findBlameHits(dir, bt, bo, policy.ActivationSearch, io.Discard)
+		hits, bh, bi, herr := findBlameHits(dir, bt, bo, activation, io.Discard)
+		hidden += bh
+		ignored += bi
 		if herr != nil {
 			continue
 		}
@@ -215,26 +271,14 @@ func runReview(dir string, args []string, w io.Writer) error {
 		})
 	}
 
-	if o.JSON {
-		if changed == nil {
-			changed = []string{}
-		}
-		if notes == nil {
-			notes = []reviewNoteJSON{}
-		}
-		enc := json.NewEncoder(w)
-		enc.SetIndent("", "  ")
-		enc.SetEscapeHTML(false)
-		return enc.Encode(reviewEnvelopeJSON{
-			SchemaVersion: jsonout.Version,
-			Target:        targetLabel,
-			ChangedFiles:  changed,
-			Notes:         notes,
-			Files:         fileEntries,
-		})
-	}
-	printReviewText(w, targetLabel, changed, notes, fileEntries)
-	return nil
+	return reviewResult{
+		Target:  targetLabel,
+		Changed: changed,
+		Notes:   notes,
+		Files:   fileEntries,
+		Hidden:  hidden,
+		Ignored: ignored,
+	}, nil
 }
 
 func gitReviewFiles(repoRoot, rev string) (string, []string, error) {
@@ -310,7 +354,7 @@ func splitNonEmptyLines(out string) []string {
 	return lines
 }
 
-func collectReviewNotes(repoRoot string, scope, changed []string) []reviewNoteJSON {
+func collectReviewNotes(repoRoot string, scope, changed []string, pol policy.Policy, activation string) ([]reviewNoteJSON, int, int) {
 	type fileToken struct {
 		rel  string
 		base string
@@ -328,7 +372,9 @@ func collectReviewNotes(repoRoot string, scope, changed []string) []reviewNoteJS
 	}
 
 	var notes []reviewNoteJSON
+	var hidden, ignored int
 	seen := map[string]bool{}
+	clientProj := activeClientForPolicy()
 	addSessions := func(ss []model.Session, defaultOrigin string) {
 		for _, s := range ss {
 			inScope := len(scope) == 0 || howProjectMatches(s.Project, scope) || defaultOrigin == "repo"
@@ -338,6 +384,10 @@ func collectReviewNotes(repoRoot string, scope, changed []string) []reviewNoteJS
 			origin := defaultOrigin
 			if s.From == "repo" || strings.HasPrefix(s.Project, model.RepoOriginPrefix) {
 				origin = "repo"
+			}
+			policyProject := s.Project
+			if origin == "repo" && !strings.HasPrefix(policyProject, model.RepoOriginPrefix) {
+				policyProject = sources.RepoMemoryProject(repoRoot)
 			}
 			for _, m := range s.Messages {
 				text := strings.TrimSpace(m.Text)
@@ -355,6 +405,14 @@ func collectReviewNotes(repoRoot string, scope, changed []string) []reviewNoteJS
 					}
 				}
 				if !matchedFile && defaultOrigin != "repo" {
+					continue
+				}
+				if origin != "repo" && pol.Ignored(s.Path, s.Project) {
+					ignored++
+					continue
+				}
+				if !pol.Allows(activation, policyProject) || !pol.AllowsClientProject(clientProj, policyProject) {
+					hidden++
 					continue
 				}
 				key := origin + "\x00" + text
@@ -393,7 +451,7 @@ func collectReviewNotes(repoRoot string, scope, changed []string) []reviewNoteJS
 	if np := sources.NotesFile(); np != "" && np != sources.RepoNotesFile(repoRoot) {
 		addFrom(np, "local")
 	}
-	return notes
+	return notes, hidden, ignored
 }
 
 func printReviewText(w io.Writer, target string, changed []string, notes []reviewNoteJSON, files []reviewFileJSON) {

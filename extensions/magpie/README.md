@@ -1,10 +1,12 @@
 # `@vshulcz/magpie-deja` — Magpie Gateway Hook for deja-vu
 
-English | [简体中文](https://github.com/vshulcz/deja-vu/blob/main/extensions/magpie/docs/zh.md) | [繁體中文](https://github.com/vshulcz/deja-vu/blob/main/extensions/magpie/docs/zh-TW.md) | [日本語](https://github.com/vshulcz/deja-vu/blob/main/extensions/magpie/docs/ja.md) | [한국어](https://github.com/vshulcz/deja-vu/blob/main/extensions/magpie/docs/ko.md) | [Español](https://github.com/vshulcz/deja-vu/blob/main/extensions/magpie/docs/es.md) | [Português](https://github.com/vshulcz/deja-vu/blob/main/extensions/magpie/docs/pt.md) | [Français](https://github.com/vshulcz/deja-vu/blob/main/extensions/magpie/docs/fr.md) | [Deutsch](https://github.com/vshulcz/deja-vu/blob/main/extensions/magpie/docs/de.md) | [Русский](https://github.com/vshulcz/deja-vu/blob/main/extensions/magpie/docs/ru.md) | [Türkçe](https://github.com/vshulcz/deja-vu/blob/main/extensions/magpie/docs/tr.md) | [हिन्दी](https://github.com/vshulcz/deja-vu/blob/main/extensions/magpie/docs/hi.md)
+<!-- ext-lang-switcher:start -->
+English | [简体中文](https://github.com/vshulcz/deja-vu/blob/main/extensions/magpie/docs/zh.md) | [日本語](https://github.com/vshulcz/deja-vu/blob/main/extensions/magpie/docs/ja.md) | [한국어](https://github.com/vshulcz/deja-vu/blob/main/extensions/magpie/docs/ko.md) | [Русский](https://github.com/vshulcz/deja-vu/blob/main/extensions/magpie/docs/ru.md)
+<!-- ext-lang-switcher:end -->
 
 [![#1 Go Repository Of The Day](https://trendshift.io/api/badge/trendshift/repositories/83640/daily?language=Go)](https://trendshift.io/repositories/83640) [![GitHub Stars](https://img.shields.io/github/stars/vshulcz/deja-vu?style=social)](https://github.com/vshulcz/deja-vu)
 
-Part of **[★ vshulcz/deja-vu](https://github.com/vshulcz/deja-vu)** (**97.2% R@5** on LongMemEval-S) · [Website & live search](https://vshulcz.github.io/deja-vu/) · [Browser demo](https://vshulcz.github.io/deja-vu/view/)
+Part of **[★ vshulcz/deja-vu](https://github.com/vshulcz/deja-vu)** (**97.2% R@5** on LongMemEval-S) · [Website & live search](https://vshulcz.github.io/deja-vu/) · [Browser demo](https://vshulcz.github.io/deja-vu/view/) · [Benchmarks](https://vshulcz.github.io/deja-vu/guide/benchmarks.html) · [Compare](https://vshulcz.github.io/deja-vu/guide/compare.html)
 
 > Cross-agent session memory for Claude Code, Codex, Cursor, Gemini CLI, OpenClaw, Hermes, and fifty-two other coding agents in total — injected at the Magpie gateway with zero LLM dependencies.
 
@@ -54,6 +56,18 @@ Configure in Magpie's plugin options for `@vshulcz/magpie-deja`:
 | Recall | Tokens | Index & lookup |
 |---|---|---|
 | **97.2% R@5** on LongMemEval-S (88.9% hit@1, 470 questions) | **58% fewer tokens** (on repeated repo tasks) | **13.6 s** to index 19,195 sessions / **0.7 ms** lookup across 53 coding agents |
+
+### How it compares
+
+| Tool | Existing history (day zero) | Needs LLM / key | MCP schema tax / turn | Build 19,195 sessions | Runtime footprint |
+| --- | --- | --- | --- | --- | --- |
+| **deja-vu** | **Yes** — 53 agents (`36/100` hit@5) | **No** (`$0`) | **477 tokens** (1 tool) | **13.6 s** (`97 ms` p50) | **18.6 MB** Go binary, no daemon |
+| [claude-mem](https://github.com/thedotmack/claude-mem) | No — starts empty (`0/100`) | Yes (model observer) | 2,307 tokens (15 tools) | — (forward-only) | Bun worker + SQLite + Chroma |
+| [MemPalace](https://github.com/MemPalace/mempalace) | Via `mine` (`20/100` hit@5) | Local embeddings | 8,183 tokens (45 tools) | ≈3 h (`2.6 s` p50) | 312 MB + 168 MB model + Chroma |
+| [agentmemory](https://github.com/rohitg00/agentmemory) | Claude JSONL import (`34/100`) | Optional (keyless BM25) | 745 tokens (7 tools) | 95 s (`145 ms` p50) | 689 MB npm + 28 MB engine, 4 ports |
+| [Mem0](https://github.com/mem0ai/mem0) | No — records forward | Yes (`gpt-5-mini` / API) | Hosted / Docker / SDK | — (forward-only) | Cloud API or Docker server |
+
+<sub>[★ vshulcz/deja-vu](https://github.com/vshulcz/deja-vu) · [day-zero benchmark](https://vshulcz.github.io/deja-vu/guide/day-zero.html) &middot; [full comparison](https://vshulcz.github.io/deja-vu/guide/compare.html) &middot; [LongMemEval &amp; LoCoMo runs](https://vshulcz.github.io/deja-vu/guide/benchmarks.html).</sub>
 
 ## Repository memory & handoff
 

@@ -776,11 +776,6 @@ func opencodeV1Path(harness string) string {
 func readOpencodeRows(harness, db, q string, by map[string]*model.Session) (int, error) {
 	cmd, stopRead := sqliteReadCmd(db, q)
 	defer stopRead()
-	// What sqlite3 says when it refuses, not merely that it did. "exit status
-	// 1" is what a person was asked to report, and it names neither a renamed
-	// column nor a locked database nor a file that is not a database (#1642).
-	var whyNot bytes.Buffer
-	cmd.Stderr = &whyNot
 	dec, err := sqliteRows(cmd)
 	if err != nil {
 		return 0, err
@@ -790,8 +785,7 @@ func readOpencodeRows(harness, db, q string, by map[string]*model.Session) (int,
 	for dec.More() {
 		var r map[string]any
 		if err := sqliteDecodeRow(dec, &r); err != nil {
-			_ = cmd.Wait()
-			return rows, fmt.Errorf("bad sqlite json: %w", err)
+			return rows, sqliteRowError(cmd, err)
 		}
 		rows++
 		id, _ := r["id"].(string)
@@ -874,8 +868,7 @@ func readOpencodeRows(harness, db, q string, by map[string]*model.Session) (int,
 		s.Messages = append(s.Messages, model.Message{Role: role, Text: txt, Time: t})
 	}
 	if _, err := dec.Token(); err != nil && err != io.EOF {
-		_ = cmd.Wait()
-		return rows, err
+		return rows, sqliteRowError(cmd, err)
 	}
 	if err := cmd.Wait(); err != nil {
 		if rows == 0 {
@@ -884,7 +877,7 @@ func readOpencodeRows(harness, db, q string, by map[string]*model.Session) (int,
 			// changed its schema. Reporting the second as "no sessions" makes
 			// a whole harness disappear from recall while doctor still calls
 			// the store healthy.
-			return 0, schemaChanged("opencode", withStderr(err, &whyNot))
+			return 0, schemaChanged("opencode", err)
 		}
 		return rows, err
 	}

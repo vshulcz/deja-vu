@@ -1,8 +1,10 @@
 package proc
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -15,9 +17,33 @@ const helperEnv = "DEJA_PROC_TEST_HELPER"
 func TestMain(m *testing.M) {
 	if os.Getenv(helperEnv) == "1" {
 		args := os.Args[1:]
-		if len(args) > 0 && args[0] == "write-file" && len(args) == 3 {
-			_ = os.WriteFile(args[1], []byte(args[2]), 0o600)
-			os.Exit(0)
+		if len(args) > 0 {
+			switch args[0] {
+			case "write-file":
+				if len(args) == 3 {
+					_ = os.WriteFile(args[1], []byte(args[2]), 0o600)
+					os.Exit(0)
+				}
+			case "exec-replace":
+				if len(args) >= 4 {
+					pidFile, dir, argv := args[1], args[2], args[3:]
+					_ = os.WriteFile(pidFile, []byte(strconv.Itoa(os.Getpid())), 0o600)
+					if err := ExecInteractive(dir, argv); err != nil {
+						fmt.Fprintln(os.Stderr, err)
+						os.Exit(2)
+					}
+					os.Exit(0)
+				}
+			case "print-pid-cwd":
+				wd, _ := os.Getwd()
+				fmt.Fprintf(os.Stdout, "%d\n%s\n%s", os.Getpid(), wd, strings.Join(args[1:], " "))
+				os.Exit(0)
+			case "exit-code":
+				if len(args) == 2 {
+					code, _ := strconv.Atoi(args[1])
+					os.Exit(code)
+				}
+			}
 		}
 		_, _ = os.Stdout.WriteString(strings.Join(args, " "))
 		os.Exit(0)
@@ -32,6 +58,15 @@ func testExe(t *testing.T) string {
 		t.Fatalf("os.Executable: %v", err)
 	}
 	return exe
+}
+
+func canonicalDir(t *testing.T, path string) string {
+	t.Helper()
+	resolved, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return filepath.Clean(path)
+	}
+	return resolved
 }
 
 func TestCommandAndCommandContext(t *testing.T) {

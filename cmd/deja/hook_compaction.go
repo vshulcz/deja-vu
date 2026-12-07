@@ -348,7 +348,10 @@ func captureCompactionFromWith(seenTx *hookengine.SeenTx, dir string, input prec
 			transcript.Session.Messages[i].Text = digest.StripHarnessBlocks(m.Text)
 		}
 	}
-	data := digest.ExtractCompactionContext(transcript.Session, digest.ExtractOptions{Workspace: workspace})
+	data := digest.ExtractCompactionContext(transcript.Session, digest.ExtractOptions{
+		Workspace:        workspace,
+		SkipHeadMessages: transcript.SkipHeadMessages,
+	})
 	withCommandOutcomes(&data, transcript.Session)
 	data.Truncated = data.Truncated || transcript.Truncated
 	data.Freshness = compactionFreshness(workspace)
@@ -367,7 +370,15 @@ func captureCompactionFromWith(seenTx *hookengine.SeenTx, dir string, input prec
 			data.Goal = last.Data.Goal
 		}
 	}
-	data.Carry = digest.ExtractCarry(transcript.Session.Messages, prev)
+	carryMsgs := transcript.Session.Messages
+	if transcript.SkipHeadMessages > 0 {
+		if transcript.SkipHeadMessages < len(carryMsgs) {
+			carryMsgs = carryMsgs[transcript.SkipHeadMessages:]
+		} else {
+			carryMsgs = nil
+		}
+	}
+	data.Carry = digest.ExtractCarry(carryMsgs, prev)
 	saved, err := index.PutCompaction(dir, index.CompactionState{
 		SessionID: input.SessionID, Harness: transcript.Harness, Workspace: workspace,
 		Project: transcript.Session.Project, TranscriptPath: transcript.Path,
@@ -506,7 +517,23 @@ func compactionRecovery(dir, sessionID, cwd string) (index.CompactionState, stri
 	case current.Head != captured.Head || current.Branch != captured.Branch || current.WorktreeState != captured.WorktreeState:
 		state.Data.Freshness.Error = "Repository changed since compaction. Revalidate conclusions and rerun relevant tests."
 	}
-	packet := digest.RenderCompactionContext(state.Data, compactionRecoveryBytes-recallFrameOverhead-1)
+	budget := compactionRecoveryBytes - recallFrameOverhead - 1
+	radar := experienceRadarBlock(dir, experienceAllowedProjects(state.Workspace, pol))
+	renderBudget := budget
+	if radar != "" {
+		if reserve := len(radar) + 2; renderBudget > reserve {
+			renderBudget -= reserve
+		}
+	}
+	packet := digest.RenderCompactionContext(state.Data, renderBudget)
+	if radar != "" {
+		switch {
+		case packet == "" && len(radar) <= budget:
+			packet = radar
+		case packet != "" && len(packet)+2+len(radar) <= budget:
+			packet += "\n\n" + radar
+		}
+	}
 	return state, frameRecall(packet)
 }
 

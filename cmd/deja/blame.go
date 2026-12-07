@@ -264,7 +264,7 @@ func blameScope(cwd string, target search.BlameTarget, project string, allProjec
 	return howScope(cwd, "", false)
 }
 
-func findBlameHits(dir string, target search.BlameTarget, o search.BlameOptions, activation string, progress io.Writer) ([]search.BlameHit, int, int, error) { //nolint:unparam // blame tests in blame_*_test.go pass it
+func findBlameHits(dir string, target search.BlameTarget, o search.BlameOptions, activation string, progress io.Writer) ([]search.BlameHit, int, int, error) {
 	hits, hidden, total, _, err := blameHits(dir, target, o, activation, progress, false)
 	return hits, hidden, total, err
 }

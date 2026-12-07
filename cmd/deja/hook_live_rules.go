@@ -10,10 +10,13 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
+	"github.com/vshulcz/deja-vu/internal/cjkfold"
 	"github.com/vshulcz/deja-vu/internal/digest"
 	"github.com/vshulcz/deja-vu/internal/index"
 	"github.com/vshulcz/deja-vu/internal/model"
+	"github.com/vshulcz/deja-vu/internal/query"
 	"github.com/vshulcz/deja-vu/internal/search"
 	"github.com/vshulcz/deja-vu/internal/sources"
 )
@@ -509,12 +512,10 @@ func turnPairContextTerms(msgs []model.Message, ruleText string) []string {
 	var out []string
 	if idx := strings.Index(ruleText, ": "); idx > 0 && strings.HasPrefix(ruleText, "Do not suggest ") {
 		target := strings.TrimSpace(strings.TrimPrefix(ruleText[:idx], "Do not suggest "))
-		if isTechnicalRuleSymbol(target) {
-			out = append(out, target)
-			if bare := strings.TrimLeft(target, "-/"); bare != "" && bare != target && isTechnicalRuleSymbol(bare) {
-				out = append(out, bare)
-			}
+		appendTarget := func(v string) {
+			out = append(out, v)
 		}
+		extractDoNotSuggestTarget(target, appendTarget, appendTarget)
 		body = strings.TrimSpace(ruleText[idx+2:])
 	}
 	prevAssistant := ""
@@ -544,6 +545,175 @@ func isTechnicalRuleSymbol(tok string) bool {
 	return strings.HasPrefix(tok, "-") ||
 		strings.ContainsAny(tok, "/._:") ||
 		hasMixedCaseOrUnderscore(tok)
+}
+
+func isEphemeralRuleTarget(files []string, text, asked string) bool {
+	isScratchPath := func(p string) bool {
+		slash := filepath.ToSlash(strings.ToLower(strings.TrimSpace(p)))
+		if slash == "" {
+			return false
+		}
+		if strings.HasPrefix(slash, "/tmp/") || strings.HasPrefix(slash, "/private/tmp/") || strings.HasPrefix(slash, "/var/folders/") {
+			return true
+		}
+		return sources.IsAgentScratchPath(p)
+	}
+	if len(files) > 0 {
+		allScratch := true
+		for _, f := range files {
+			if strings.TrimSpace(f) != "" && !isScratchPath(f) {
+				allScratch = false
+				break
+			}
+		}
+		if allScratch && !commandTouchesRepoEntryFiles(asked, files) {
+			return true
+		}
+	}
+	lowText := strings.ToLower(text)
+	lowAsked := strings.ToLower(asked)
+	if (strings.Contains(lowText, "/tmp/") || strings.Contains(lowText, "/private/tmp/")) &&
+		!strings.Contains(lowAsked, "/tmp/") && !strings.Contains(lowAsked, "/private/tmp/") {
+		return true
+	}
+	return false
+}
+
+// liveRuleDiscourseWords filters non-topical conversational acknowledgments that
+// grammar stopwords do not cover, avoiding unanchored prevAssistant misfires.
+var liveRuleDiscourseWords = map[string]bool{
+	"okay": true, "sure": true, "fine": true, "good": true, "sounds": true,
+	"keep": true, "going": true, "continue": true, "proceed": true,
+	"please": true, "thanks": true, "thank": true, "step": true, "steps": true,
+	"ahead": true,
+	"понял": true, "продолжаем": true, "хорошо": true, "понятно": true,
+	"ладно": true, "дальше": true,
+}
+
+func containsUnspacedScript(s string) bool {
+	for _, r := range s {
+		if cjkfold.Unspaced(r) {
+			return true
+		}
+	}
+	return false
+}
+
+func scriptTokenClass(r rune) int {
+	if !unicode.IsLetter(r) && !unicode.IsDigit(r) && r != '_' {
+		return 0
+	}
+	switch {
+	case unicode.In(r, unicode.Han):
+		return 1
+	case unicode.In(r, unicode.Katakana) || r == 'ー' || r == 'ｰ':
+		return 2
+	case unicode.In(r, unicode.Hiragana):
+		return 3
+	case unicode.In(r, unicode.Hangul):
+		return 4
+	case cjkfold.Unspaced(r):
+		return 5
+	default:
+		return 6
+	}
+}
+
+func ruleTopicWords(s string) []string {
+	folded := cjkfold.String(s)
+	var words []string
+	seen := map[string]bool{}
+	addTok := func(w string) {
+		if w == "" || seen[w] {
+			return
+		}
+		seen[w] = true
+		words = append(words, w)
+	}
+
+	var cur []rune
+	curClass := 0
+	flush := func() {
+		if len(cur) == 0 {
+			return
+		}
+		cls := curClass
+		raw := string(cur)
+		cur = cur[:0]
+		curClass = 0
+
+		if cls == 6 {
+			w := strings.ToLower(raw)
+			if utf8.RuneCountInString(w) >= 3 && !query.IsStopWord(w) && !liveRuleDiscourseWords[w] {
+				addTok(w)
+			}
+			return
+		}
+		if cls == 3 {
+			return
+		}
+		rc := utf8.RuneCountInString(raw)
+		if rc >= 2 && rc <= 8 && !query.CJKFunctionBigram(raw) {
+			addTok(raw)
+		}
+		if cls == 1 && rc >= 3 {
+			for _, bg := range cjkfold.Bigrams(raw) {
+				if !query.CJKFunctionBigram(bg) {
+					addTok(bg)
+				}
+			}
+		}
+	}
+
+	for _, r := range folded {
+		cls := scriptTokenClass(r)
+		if cls == 0 {
+			flush()
+			continue
+		}
+		if cls != curClass && len(cur) > 0 {
+			flush()
+		}
+		curClass = cls
+		cur = append(cur, unicode.ToLower(r))
+	}
+	flush()
+	for _, comp := range query.CJKTechnicalCompounds(folded) {
+		addTok(comp)
+	}
+	return words
+}
+
+func rulePromptSharesTopic(asked, text string, symbols, files []string) bool {
+	aWords := ruleTopicWords(asked)
+	if len(aWords) == 0 {
+		return false
+	}
+	targetWords := ruleTopicWords(text + " " + strings.Join(symbols, " ") + " " + strings.Join(files, " "))
+	if len(targetWords) == 0 {
+		return false
+	}
+	tSet := make(map[string]bool, len(targetWords))
+	for _, w := range targetWords {
+		tSet[w] = true
+	}
+	for _, aw := range aWords {
+		if tSet[aw] {
+			return true
+		}
+		if !containsUnspacedScript(aw) {
+			ar := []rune(aw)
+			if len(ar) >= 5 {
+				pfx := string(ar[:5])
+				for _, tw := range targetWords {
+					if strings.HasPrefix(tw, pfx) {
+						return true
+					}
+				}
+			}
+		}
+	}
+	return false
 }
 
 func sessionStandingRuleLine(dir, cwd, sessionID, asked string, seen map[string]bool, prevAssistant ...string) (string, string) {
@@ -579,19 +749,23 @@ func sessionStandingRuleLine(dir, cwd, sessionID, asked string, seen map[string]
 			if !isSameSession && !isProjectFile {
 				continue
 			}
+			if isEphemeralRuleTarget(e.Files, e.Text, asked) {
+				continue
+			}
 			topicMatch := repoEntryMentionsCommand(asked, e.Text) ||
 				commandTouchesRepoEntryFiles(asked, e.Files) ||
 				mentionsAnySymbol(rec.Symbols, asked)
 			if !topicMatch && len(askedPaths) == 0 && prevAsst != "" {
-				topicMatch = repoEntryMentionsCommand(prevAsst, e.Text) ||
-					mentionsAnySymbol(rec.Symbols, prevAsst)
+				// Only allow prevAssistant to bridge an unanchored follow-up when either:
+				// (a) the prompt itself shares a topic stem with the rule, or
+				// (b) it is an explicit "Do not suggest <X>" refusal whose target is mentioned in prevAssistant.
+				if rulePromptSharesTopic(asked, e.Text, rec.Symbols, e.Files) || strings.HasPrefix(e.Text, "Do not suggest ") {
+					topicMatch = repoEntryMentionsCommand(prevAsst, e.Text) ||
+						mentionsAnySymbol(rec.Symbols, prevAsst)
+				}
 			}
-			// A session-wide turn-pair refusal ("Do not suggest <X>: ...") pinned
-			// in the current session applies to any non-file-specific prompt in
-			// that session regardless of language or topic vocabulary, without
-			// firing when the user asks to edit an unrelated file.
 			if !topicMatch && isSameSession && len(e.Files) == 0 && len(askedPaths) == 0 && strings.HasPrefix(e.Text, "Do not suggest ") {
-				topicMatch = true
+				topicMatch = standingRuleTopicOverlap(e.Text, rec.Symbols, asked)
 			}
 			if !topicMatch {
 				continue
@@ -600,14 +774,149 @@ func sessionStandingRuleLine(dir, cwd, sessionID, asked string, seen map[string]
 			if seen != nil && seen[tok] {
 				continue
 			}
-			line := "User standing rule (do not violate or re-suggest): " + search.SafeText(clipDecision(e.Text, 240))
+			prov := ""
+			if from := strings.TrimSpace(e.From); from != "" && !strings.HasPrefix(from, "deja:") {
+				prov = " (deja:" + shortID(from) + ")"
+			}
+			line := "User standing rule (do not violate or re-suggest): " + search.SafeText(clipDecision(e.Text, 240)) + prov
 			return line, tok
 		}
 	}
 	return "", ""
 }
 
-// isMalformedStandingRuleText reports whether a standing rule has a punctuation-only or empty target.
+var (
+	compactTopicMarkers = []string{
+		"compact", "context", "token", "quota", "budget", "limit", "compaction",
+		"компакт", "контекст", "токен", "лимит", "квот", "эконом",
+		"上下文", "压缩", "圧縮", "额度", "トークン", "コンテキスト", "節約", "コンパクト",
+	}
+	standingTopicStopword = map[string]bool{
+		"the": true, "and": true, "for": true, "that": true, "this": true,
+		"with": true, "from": true, "not": true, "suggest": true, "have": true,
+		"will": true, "what": true, "how": true, "why": true, "going": true,
+		"down": true, "into": true, "over": true, "under": true, "back": true,
+		"just": true, "only": true, "also": true, "very": true, "even": true,
+		"more": true, "most": true, "than": true, "then": true, "when": true,
+		"where": true, "here": true, "there": true, "some": true, "such": true,
+		"each": true, "been": true, "were": true, "your": true, "they": true,
+		"them": true, "does": true,
+		"как": true, "что": true, "это": true, "для": true, "или": true,
+		"нет": true, "не": true, "надо": true, "буду": true, "нужно": true,
+		"тут": true, "там": true, "уже": true, "еще": true, "ещё": true,
+		"она": true, "они": true, "итак": true, "все": true, "всё": true,
+		"давай": true, "дальше": true, "план": true, "есть": true, "быть": true,
+	}
+)
+
+func standingRuleTopicOverlap(ruleText string, symbols []string, asked string) bool {
+	rest := strings.TrimPrefix(ruleText, "Do not suggest ")
+	subj, body, _ := strings.Cut(rest, ":")
+	askedLow := strings.ToLower(asked)
+	subjLow := strings.ToLower(strings.TrimSpace(subj))
+	if subjLow != "" {
+		if strings.Contains(askedLow, subjLow) {
+			return true
+		}
+		if bare := strings.TrimLeft(subjLow, "/-"); len([]rune(bare)) >= 4 && strings.Contains(askedLow, bare) {
+			return true
+		}
+	}
+	if subjLow == "/compact" || strings.Contains(subjLow, "compact") {
+		for _, m := range compactTopicMarkers {
+			if strings.Contains(askedLow, m) {
+				return true
+			}
+		}
+	}
+	ruleSrc := subj + " " + body + " " + strings.Join(symbols, " ")
+	for _, cjkRun := range cjkTopicRuns(ruleSrc) {
+		if strings.Contains(askedLow, cjkRun) {
+			return true
+		}
+	}
+	ruleWords := topicContentWords(ruleSrc)
+	askedWords := topicContentWords(askedLow)
+	if len(ruleWords) == 0 || len(askedWords) == 0 {
+		return false
+	}
+	askedSet := make(map[string]bool, len(askedWords))
+	for _, w := range askedWords {
+		askedSet[w] = true
+	}
+	for _, rw := range ruleWords {
+		rr := []rune(rw)
+		if len(rr) < 4 {
+			continue
+		}
+		if askedSet[rw] {
+			return true
+		}
+		if len(rr) < 6 {
+			continue
+		}
+		for _, aw := range askedWords {
+			ar := []rune(aw)
+			if len(ar) >= 6 && slices.Equal(rr[:5], ar[:5]) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func topicContentWords(s string) []string {
+	var out []string
+	var cur strings.Builder
+	flush := func() {
+		if cur.Len() == 0 {
+			return
+		}
+		w := strings.ToLower(cur.String())
+		cur.Reset()
+		if standingTopicStopword[w] {
+			return
+		}
+		for _, r := range w {
+			if unicode.IsLetter(r) {
+				out = append(out, w)
+				return
+			}
+		}
+	}
+	for _, r := range s {
+		if (unicode.IsLetter(r) && !unicode.In(r, unicode.Han, unicode.Hiragana, unicode.Katakana)) || unicode.IsDigit(r) {
+			cur.WriteRune(r)
+		} else {
+			flush()
+		}
+	}
+	flush()
+	return out
+}
+
+func cjkTopicRuns(s string) []string {
+	var out []string
+	var cur []rune
+	flush := func() {
+		if len(cur) >= 2 {
+			out = append(out, string(cur))
+		}
+		cur = cur[:0]
+	}
+	for _, r := range strings.ToLower(s) {
+		if unicode.In(r, unicode.Han, unicode.Hiragana, unicode.Katakana) {
+			cur = append(cur, r)
+		} else {
+			flush()
+		}
+	}
+	flush()
+	return out
+}
+
+// isMalformedStandingRuleText reports whether a standing rule is empty,
+// conversational refusal/hedging, or has a punctuation-only or non-actionable target.
 func isMalformedStandingRuleText(text string) bool {
 	s := strings.TrimSpace(text)
 	if s == "" {
@@ -622,22 +931,95 @@ func isMalformedStandingRuleText(text string) bool {
 		}
 		return n
 	}
+	low := strings.NewReplacer("\u2019", "'", "\u2018", "'").Replace(strings.ToLower(s))
+	if isConversationalRefusalOrFiller(low) {
+		return true
+	}
 	if rest, ok := strings.CutPrefix(s, "Do not suggest "); ok {
 		subj, body, hasColon := strings.Cut(rest, ":")
-		if hasColon && (countLetters(subj) < 2 || countLetters(body) < 2) {
+		if hasColon && (countLetters(subj) < 2 || countLetters(body) < 2 || digest.IsBareRefusalBody(body) || isNonActionableRuleTarget(subj)) {
 			return true
 		}
-		if !hasColon && countLetters(rest) < 2 {
+		if !hasColon && (countLetters(rest) < 2 || isNonActionableRuleTarget(rest)) {
 			return true
 		}
 	}
-	low := strings.ToLower(s)
 	for _, prefix := range []string{"do not suggest ", "do not use ", "do not ", "don't use ", "don't ", "never use ", "never ", "always use ", "always ", "avoid "} {
 		if rest, ok := strings.CutPrefix(low, prefix); ok {
-			return countLetters(rest) < 2
+			return countLetters(rest) < 2 || isNonActionableDeicticAction(rest)
 		}
 	}
 	return countLetters(s) < 3
+}
+
+func extractDoNotSuggestTarget(target string, addPath, addSym func(string)) {
+	if isTechnicalRuleSymbol(target) {
+		addSym(target)
+		if bare := strings.TrimLeft(target, "-/"); len(bare) >= 2 && isTechnicalRuleSymbol(bare) {
+			addSym(bare)
+		}
+		return
+	}
+	if !strings.Contains(target, " ") {
+		return
+	}
+	for i, rawTok := range strings.Fields(target) {
+		tok := strings.Trim(rawTok, "`'\".,;()[]{}")
+		if tok == "" {
+			continue
+		}
+		switch {
+		case isCodeFilePath(tok):
+			addPath(tok)
+		case strings.HasPrefix(tok, "-"):
+			if len(tok) >= 3 && isTechnicalRuleSymbol(tok) {
+				addSym(tok)
+			}
+		case isTechnicalRuleSymbol(tok):
+			addSym(tok)
+		case i <= 1 && len(tok) >= 3 && !isCommonKeyword(strings.ToLower(tok)) && latinWord(tok):
+			addSym(tok)
+		}
+	}
+}
+
+func isConversationalRefusalOrFiller(low string) bool {
+	for _, p := range []string{
+		"i can't ", "i cannot ", "i'm unable ", "i am unable ",
+		"i'm sorry", "i am sorry", "sorry,", "sorry ",
+		"apologies", "i apologize",
+		"as an ai", "as a language model",
+		"would you like ", "do you want me to ", "should i ", "let me know if ",
+		"never mind", "nevermind",
+		"no, don't", "no, do not", "no dont", "no do not",
+	} {
+		if strings.HasPrefix(low, p) {
+			return true
+		}
+	}
+	return false
+}
+
+func isNonActionableRuleTarget(subj string) bool {
+	clean := strings.Trim(strings.ToLower(strings.TrimSpace(subj)), ".,:;!?\"'`")
+	switch clean {
+	case "that", "this", "it", "them", "those", "these", "something", "anything", "nothing", "everything", "someone", "anyone", "none", "again", "anymore":
+		return true
+	}
+	return false
+}
+
+func isNonActionableDeicticAction(rest string) bool {
+	clean := strings.Trim(strings.TrimSpace(rest), ".,:;!?\"'`")
+	switch clean {
+	case "that", "this", "it", "that again", "it again",
+		"do that", "do that again", "do it", "do it again", "do this",
+		"try that", "try that again", "try it",
+		"repeat that", "say that", "write that",
+		"mind", "mind that", "mind, cancel that":
+		return true
+	}
+	return false
 }
 
 func extractLiveRulePathsAndSymbols(cwd, text string) ([]string, []string) {
@@ -660,12 +1042,7 @@ func extractLiveRulePathsAndSymbols(cwd, text string) ([]string, []string) {
 	}
 	if idx := strings.Index(text, ": "); idx > 0 && strings.HasPrefix(text, "Do not suggest ") {
 		target := strings.TrimSpace(strings.TrimPrefix(text[:idx], "Do not suggest "))
-		if isTechnicalRuleSymbol(target) {
-			addSym(target)
-			if bare := strings.TrimLeft(target, "-/"); len(bare) >= 2 && isTechnicalRuleSymbol(bare) {
-				addSym(bare)
-			}
-		}
+		extractDoNotSuggestTarget(target, addPath, addSym)
 	}
 
 	// 1. Backtick extraction
@@ -688,24 +1065,20 @@ func extractLiveRulePathsAndSymbols(cwd, text string) ([]string, []string) {
 		}
 	}
 
-	// 2. Word tokens for file names or paths
-	words := strings.FieldsFunc(text, func(r rune) bool {
-		return r == ' ' || r == '\t' || r == '\n' || r == ',' || r == ';' || r == ':' || r == '(' || r == ')'
-	})
+	// 2. Word tokens for file names or paths (splitting also on CJK script transitions).
 	root := sources.RepoRoot(cwd)
 	if root == "" {
 		root = cwd
 	}
-	for _, w := range words {
-		wClean := strings.Trim(w, "`'\".,;()[]{}")
+	checkPathCand := func(raw string) {
+		wClean := strings.Trim(raw, "`'\".,;()[]{}")
 		if wClean == "" {
-			continue
+			return
 		}
 		if isCodeFilePath(wClean) {
 			addPath(wClean)
-			continue
+			return
 		}
-		// Check if exists in cwd or root
 		for _, base := range []string{cwd, root} {
 			p := filepath.Join(base, wClean)
 			if fi, err := os.Stat(p); err == nil && !fi.IsDir() {
@@ -713,6 +1086,28 @@ func extractLiveRulePathsAndSymbols(cwd, text string) ([]string, []string) {
 				break
 			}
 		}
+	}
+	words := strings.FieldsFunc(text, func(r rune) bool {
+		return r == ' ' || r == '\t' || r == '\n' || r == ',' || r == ';' || r == ':' || r == '(' || r == ')'
+	})
+	for _, w := range words {
+		checkPathCand(w)
+	}
+	// Also split unspaced script boundaries so CJK prompts around ASCII paths
+	// (e.g. "检查pkg/auth/verifier.go里的超时") isolate the file path cleanly.
+	var seg strings.Builder
+	for _, r := range text {
+		if unicode.IsSpace(r) || cjkfold.Unspaced(r) || strings.ContainsRune(",;()[]{}\"'`<>!?，。；：、（）「」『』【】", r) {
+			if seg.Len() > 0 {
+				checkPathCand(seg.String())
+				seg.Reset()
+			}
+			continue
+		}
+		seg.WriteRune(r)
+	}
+	if seg.Len() > 0 {
+		checkPathCand(seg.String())
 	}
 	return paths, syms
 }

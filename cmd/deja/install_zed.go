@@ -3,8 +3,6 @@ package main
 import (
 	"encoding/json"
 	"fmt"
-	"os"
-	"path/filepath"
 	"strings"
 )
 
@@ -32,51 +30,7 @@ const zedLegacyServerID = "deja"
 
 // installZedMCP adds or removes deja's entry in Zed's settings.
 func installZedMCP(path, exe string, uninstall bool) (installResult, error) {
-	old, err := readConfig(path)
-	if err != nil {
-		return installResult{}, err
-	}
-	command, args := mcpCommandArgs(exe)
-	want := map[string]any{"command": command, "args": args}
-	note := ""
-	if !uninstall {
-		note = keepSwitch(zedEntryOnFile(string(old)), want)
-	}
-	entry, err := zedEntryJSON(want)
-	if err != nil {
-		return installResult{}, err
-	}
-
-	if len(strings.TrimSpace(string(old))) == 0 {
-		// Nothing to preserve. Uninstalling from a file that does not exist
-		// must not create one (#676).
-		if uninstall {
-			return installResult{Path: path, Action: "unchanged"}, nil
-		}
-		noteCreatedDirs(filepath.Dir(path))
-		if merr := os.MkdirAll(filepath.Dir(path), 0o755); merr != nil {
-			return installResult{}, merr
-		}
-		fresh := fmt.Sprintf("{\n  %q: {\n    %q: %s\n  }\n}\n", zedServerKey, zedServerID, entry)
-		a, werr := writeIfChanged(path, old, []byte(fresh))
-		return installResult{Path: path, Action: a}, werr
-	}
-
-	next, err := zedSettingsWith(string(old), entry, uninstall)
-	if err != nil {
-		return installResult{}, err
-	}
-	// deja under another name beside ours is said, not doubled in silence
-	// (#4556).
-	if !uninstall {
-		var root map[string]any
-		if json.Unmarshal([]byte(jsoncToJSON(next)), &root) == nil {
-			servers, _ := root[zedServerKey].(map[string]any)
-			note = withOtherDejaEntries(note, servers, zedServerID)
-		}
-	}
-	a, werr := writeIfChanged(path, old, []byte(next))
-	return installResult{Path: path, Action: a, Note: note}, werr
+	return runJSONSpec(zedMCPSpecAt(func() string { return path }, exe), uninstall)
 }
 
 // zedEntryOnFile is deja's entry as the settings hold it now, under the

@@ -1,6 +1,8 @@
 # deja для Kimi Code
 
-[English](../README.md) | [简体中文](zh.md) | [繁體中文](zh-TW.md) | [日本語](ja.md) | [한국어](ko.md) | [Español](es.md) | [Português](pt.md) | [Français](fr.md) | [Deutsch](de.md) | Русский | [Türkçe](tr.md) | [हिन्दी](hi.md)
+<!-- ext-lang-switcher:start -->
+[English](../README.md) | [简体中文](zh.md) | [日本語](ja.md) | [한국어](ko.md) | Русский
+<!-- ext-lang-switcher:end -->
 
 [![#1 Go Repository Of The Day](https://trendshift.io/api/badge/trendshift/repositories/83640/daily?language=Go)](https://trendshift.io/repositories/83640)
 
@@ -39,7 +41,7 @@ kimi  plugin  ~/.kimi-code/config.toml  (v0.21.2 installed, v0.22.0 ships with t
 ## Что входит в плагин
 
 - **Хуки, аналогичные `deja install kimi-auto`**: на первом промпте сессии передаются договорённости проекта (`deja hook-context --once`); на каждом промпте — поиск по вопросу (`deja hook-prompt`), Kimi добавляет его к ходу или молчит, если совпадений нет; перед компакцией считываются сворачиваемые ходы, чтобы следующий промпт сохранил контекст незаконченной работы (`deja hook-precompact`); на `SessionEnd` снимается активная метка сессии (`deja hook-session-end`).
-- **Инструменты**: объявляет `deja mcp` как MCP-сервер с одним инструментом `deja` и режимами `recall`, `context`, `blame`, `fix`, `how`, `orient`, `remember` или `handoff`.
+- **Инструменты**: объявляет `deja mcp` как MCP-сервер с одним инструментом `deja` и режимами `recall`, `context`, `blame`, `fix`, `how`, `orient`, `remember`, `handoff`, `wip`, `review` или `origin`.
 - **`/deja:recall <query>`** — для прямого обращения к истории.
 - **Скилл `deja-history`**, загружаемый при старте сессии, чтобы агент сначала проверял прошлое, прежде чем снова разбираться с проблемой.
 
@@ -74,3 +76,5 @@ CLI записывает тот же MCP-сервер в `~/.kimi-code/mcp.json`
 MIT
 
 Часть [deja-vu](https://github.com/vshulcz/deja-vu). Лицензия MIT.
+
+<!-- source-sha256: fe4cc4812a4d7f56 -->

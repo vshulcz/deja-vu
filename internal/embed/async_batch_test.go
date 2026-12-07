@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/vshulcz/deja-vu/internal/atomicfile"
 	"github.com/vshulcz/deja-vu/internal/search"
 	"github.com/vshulcz/deja-vu/internal/vault"
 )
@@ -576,6 +577,60 @@ func TestAsyncBatchConfigChangeCancelsOldBatchAndStartsFresh(t *testing.T) {
 	}
 }
 
+func TestAsyncBatchEndpointChangeDoesNotLeakAPIKeyToOldHost(t *testing.T) {
+	withFastBatchPoll(t)
+	dir, _ := embedStore(t)
+	t.Setenv("DEJA_EMBED_ASYNC_BATCH", "1")
+
+	var oldPostSwitchReqs atomic.Int64
+	var leakedNewKey atomic.Bool
+	oldSrv := newMockOpenAIBatchServer(t)
+	oldSrv.completeAt = 5
+
+	oldClient := &Client{URL: oldSrv.srv.URL + "/v1/embeddings", Model: "model-v1", apiKey: "old-key"}
+	if _, pending, err := IndexStep(context.Background(), dir, oldClient, nil); err != nil || !pending {
+		t.Fatalf("initial step = (%v, %v)", pending, err)
+	}
+
+	// Wrap a listener URL pointing at an instrumented server written into .embed-batch
+	// so any HTTP call after endpoint switch is caught with its Authorization header.
+	trapSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		oldPostSwitchReqs.Add(1)
+		if strings.Contains(r.Header.Get("Authorization"), "new-secret-key") {
+			leakedNewKey.Store(true)
+		}
+		http.Error(w, "unexpected cleanup request", http.StatusGone)
+	}))
+	t.Cleanup(trapSrv.Close)
+
+	st, ok, err := readBatchState(dir)
+	if err != nil || !ok {
+		t.Fatalf("readBatchState = (%v, %v)", ok, err)
+	}
+	st.URL = trapSrv.URL + "/v1/embeddings"
+	if err = writeBatchState(dir, st); err != nil {
+		t.Fatalf("writeBatchState: %v", err)
+	}
+
+	newSrv := newMockOpenAIBatchServer(t)
+	newSrv.wantAuth = "Bearer new-secret-key"
+	newSrv.completeAt = 1
+	newClient := &Client{URL: newSrv.srv.URL + "/v1/embeddings", Model: "model-v1", apiKey: "new-secret-key"}
+	done, err := IndexContext(context.Background(), dir, newClient, nil)
+	if err != nil {
+		t.Fatalf("IndexContext on new host = %v", err)
+	}
+	if len(done.Vectors) != 5 {
+		t.Fatalf("vectors = %d, want 5", len(done.Vectors))
+	}
+	if leakedNewKey.Load() {
+		t.Fatal("new API key was leaked to previous endpoint during batch cleanup")
+	}
+	if got := oldPostSwitchReqs.Load(); got != 0 {
+		t.Fatalf("previous endpoint received %d requests after URL change, want 0", got)
+	}
+}
+
 func TestEmbedQueryRemainsSynchronousWhenAsyncBatchEnabled(t *testing.T) {
 	srv := newMockOpenAIBatchServer(t)
 	t.Setenv("DEJA_EMBED_ASYNC_BATCH", "1")
@@ -1094,4 +1149,70 @@ func TestAsyncBatchStepBranchesAndPartialFlush(t *testing.T) {
 			t.Fatalf("flushPartialVectors Read = (Covered=%d, err=%v), want Covered=1", s.Covered, rErr)
 		}
 	})
+}
+
+func TestEmbedIndexReturnsBusyAcrossConcurrentWriters(t *testing.T) {
+	dir, _ := embedStore(t)
+
+	inEmbed := make(chan struct{})
+	releaseEmbed := make(chan struct{})
+	var once sync.Once
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		once.Do(func() {
+			close(inEmbed)
+			<-releaseEmbed
+		})
+		var req struct {
+			Input []string `json:"input"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		vecs := make([][]float32, len(req.Input))
+		for i := range vecs {
+			vecs[i] = []float32{1, 0}
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"embeddings": vecs})
+	}))
+	defer srv.Close()
+
+	client := &Client{URL: srv.URL + "/api/embed", Model: "m", HTTP: srv.Client()}
+	firstErr := make(chan error, 1)
+	go func() {
+		_, err := EmbedIndex(dir, client, nil)
+		firstErr <- err
+	}()
+
+	<-inEmbed
+	_, secondErr := EmbedIndex(dir, client, nil)
+	close(releaseEmbed)
+	if err := <-firstErr; err != nil {
+		t.Fatalf("first EmbedIndex failed: %v", err)
+	}
+	if !errors.Is(secondErr, ErrIndexBusy) {
+		t.Fatalf("concurrent EmbedIndex err = %v, want errors.Is(ErrIndexBusy)", secondErr)
+	}
+}
+
+func TestIndexStepAsyncReturnsBusyWhenLocked(t *testing.T) {
+	dir, _ := embedStore(t)
+	srv := newMockOpenAIBatchServer(t)
+	defer srv.srv.Close()
+	on := true
+	client := &Client{
+		URL:        srv.srv.URL + "/v1/embeddings",
+		Model:      "m",
+		apiKey:     "k",
+		asyncBatch: &on,
+		HTTP:       srv.srv.Client(),
+	}
+
+	release, ok, _ := atomicfile.TakeAdvisoryLock(Path(dir)+".lock", false)
+	if !ok {
+		t.Fatalf("failed to acquire embed test lock for %s", dir)
+	}
+	defer release()
+
+	_, _, err := IndexStep(context.Background(), dir, client, nil)
+	if !errors.Is(err, ErrIndexBusy) {
+		t.Fatalf("IndexStep while locked err = %v, want errors.Is(ErrIndexBusy)", err)
+	}
 }

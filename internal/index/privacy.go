@@ -359,7 +359,7 @@ func filterTombstonedSet(ss []model.Session, dead map[string]bool) []model.Sessi
 	}
 	out := make([]model.Session, 0, len(ss))
 	for _, s := range ss {
-		if dead[s.Key()] || s.FormerID != "" && dead[s.FormerKey()] {
+		if dead[s.Key()] || s.FormerID != "" && dead[s.FormerKey()] || s.OrigID != "" && dead[s.OrigKey()] {
 			continue
 		}
 		// A run kept in a forgotten session's own file goes with it (#5216).

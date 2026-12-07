@@ -217,3 +217,46 @@ func TestNothingToSendLeavesAnEarlierFailureStanding(t *testing.T) {
 		t.Errorf("a successful exchange left the old failure: %q", got)
 	}
 }
+
+func TestValidHostRejectsLeadingDashAndWhitespace(t *testing.T) {
+	valid := []string{"mini", "user@host", "203.0.113.10", "[::1]", "dev.example.org"}
+	for _, h := range valid {
+		if !ValidHost(h) {
+			t.Errorf("ValidHost(%q) = false, want true", h)
+		}
+	}
+	invalid := []string{"", "-oProxyCommand=id", "--help", "a b", "host\nfoo", "host\tbar", "host\x00"}
+	for _, h := range invalid {
+		if ValidHost(h) {
+			t.Errorf("ValidHost(%q) = true, want false", h)
+		}
+	}
+
+	t.Setenv("DEJA_PEERS_FILE", filepath.Join(t.TempDir(), "peers.json"))
+	if err := Record("", false, time.Now(), nil); err != nil {
+		t.Fatalf("Record empty host: %v, want nil", err)
+	}
+	for _, h := range []string{"-oProxyCommand=id", "bad host", "bad\nhost"} {
+		if err := Record(h, false, time.Now(), nil); err == nil {
+			t.Errorf("Record(%q) = nil, want error", h)
+		}
+	}
+
+	raw := `{"peers":[{"host":"-oProxyCommand=id"},{"host":"mini"},{"host":"bad host"}]}`
+	if err := os.WriteFile(Path(), []byte(raw), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	snap, why := Snapshot()
+	if why != "" {
+		t.Fatalf("Snapshot why = %q, want empty", why)
+	}
+	want := map[string]bool{"-oProxyCommand=id": true, "mini": true, "bad host": true}
+	if len(snap) != len(want) {
+		t.Fatalf("Snapshot() = %+v, want %d raw rows", snap, len(want))
+	}
+	for _, p := range snap {
+		if !want[p.Host] {
+			t.Fatalf("Snapshot() unexpected host %q in %+v", p.Host, snap)
+		}
+	}
+}

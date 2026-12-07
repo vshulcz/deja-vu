@@ -97,7 +97,7 @@ func runHow(dir string, args []string, stdout io.Writer) error {
 	if len(terms) == 0 {
 		return usageError("how")
 	}
-	if err := index.Ensure(dir, "", false, os.Stderr); err != nil {
+	if err := ensureForCLIRead(dir); err != nil {
 		return ensureError(dir, err)
 	}
 	resolvedScope, _ := resolveQueryScope(QueryScopeInput{

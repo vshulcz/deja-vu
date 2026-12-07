@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/vshulcz/deja-vu/internal/app"
+	"github.com/vshulcz/deja-vu/internal/atomicfile"
 	"github.com/vshulcz/deja-vu/internal/index"
 	"github.com/vshulcz/deja-vu/internal/jsonout"
 	"github.com/vshulcz/deja-vu/internal/model"
@@ -1336,6 +1337,59 @@ func TestRepoAutoSyncAndToggle(t *testing.T) {
 	}
 	if out, err := captureRun(t, "repo", "on"); err != nil || !strings.Contains(out, "are on") || sources.RepoAutoDisabled(root) {
 		t.Fatalf("repo on: %q, %v", out, err)
+	}
+}
+
+func TestAutoEvolveRepoMemoryLocksWithoutRepoDotLock(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the fixture names a Claude project folder the unix way")
+	}
+	base := repoStandBase(t)
+	repoPerson(t, base, "grace")
+	root := filepath.Join(base, "grace", "orders-lock")
+	repoGit(t, base, "init", "-q", root)
+	if err := os.WriteFile(filepath.Join(root, "main.go"), []byte("package main\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	repoGit(t, root, "add", "main.go")
+	repoGit(t, root, "commit", "-qm", "init")
+
+	if _, err := sources.AddRepoEntries(root, []sources.RepoEntry{{Kind: "decision", Text: "Initial repo decision", From: "manual"}}); err != nil {
+		t.Fatal(err)
+	}
+	dir := os.Getenv("DEJA_INDEX_DIR")
+	if err := index.Ensure(dir, "", true, &bytes.Buffer{}); err != nil {
+		t.Fatal(err)
+	}
+
+	lockPath := filepath.Join(dir, "repo-evolve.lock")
+	release, ok, _ := atomicfile.TakeAdvisoryLock(lockPath, true)
+	if !ok {
+		t.Fatalf("failed to acquire repo-evolve lock at %s", lockPath)
+	}
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		autoEvolveRepoMemory(dir, root)
+	}()
+
+	select {
+	case <-done:
+		release()
+		t.Fatal("autoEvolveRepoMemory proceeded while repo-evolve.lock was held")
+	case <-time.After(30 * time.Millisecond):
+	}
+
+	release()
+	<-done
+
+	matches, err := filepath.Glob(filepath.Join(root, ".deja", "*.lock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(matches) > 0 {
+		t.Fatalf("found lock files inside git-tracked .deja directory: %v", matches)
 	}
 }
 

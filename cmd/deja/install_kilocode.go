@@ -42,44 +42,49 @@ func kilocodeSkillPath() string {
 	return filepath.Join(sources.Home(), ".kilocode", "skills", "deja-history", "SKILL.md")
 }
 
-func installKilocode(exe string, uninstall bool) (installResult, error) {
-	paths := kilocodeMCPSettingsPaths()
-	var results []installResult
-	seen := 0
-	for _, p := range paths {
-		// Only a host Kilo has actually run in: creating the directory would
-		// leave settings behind for an editor that does not have the extension.
-		if _, err := os.Stat(filepath.Dir(filepath.Dir(p))); err != nil {
-			continue
-		}
-		seen++
-		res, err := installMCPJSON(p, exe, uninstall)
+func installKilocodeMCPParts(exe string, uninstall bool) ([]installResult, int, error) {
+	paths := kilocodeExistingMCPSettingsPaths()
+	seen := len(paths)
+	specExe := exe
+	if uninstall {
+		specExe = ""
+	}
+	specs := kilocodeMCPSpecs(specExe)
+	results := make([]installResult, 0, len(specs))
+	for _, spec := range specs {
+		res, err := runRegisteredMCPSpec("kilocode", spec, uninstall)
 		if err != nil {
-			return installResult{}, err
-		}
-		if !uninstall {
-			changed, err := rooAllowDejasTool(p)
-			if err != nil {
-				return installResult{}, err
-			}
-			if changed && res.Action == "unchanged" {
-				res.Action = "updated"
-			}
+			return nil, seen, err
 		}
 		results = append(results, res)
 	}
+	return results, seen, nil
+}
 
-	// And the CLI, which is a different config from the extension's. Kilo's CLI
-	// is OpenCode vendored and keeps `<config>/kilo/kilo.jsonc` with OpenCode's
-	// `mcp` block; deja wrote only the extension's settings, so on a CLI-only
-	// machine `kilo mcp list` said "No MCP servers configured" while the
-	// install reported success (#3672).
-	cliRes, err := installKilocodeCLI(exe, uninstall)
+func finishKilocodeResult(seen int, results []installResult) installResult {
+	out := wroteAll(results...)
+	if seen == 0 {
+		// Saying nothing here would leave the reader thinking the MCP server is
+		// wired in an editor that never had Kilo. The CLI is wired either way,
+		// which is the half the old wording denied.
+		out.Note = joinNotes(out.Note,
+			"no VS Code host has Kilo Code installed, so the extension's settings were not written — the CLI is wired")
+	}
+	return out
+}
+
+func installKilocodeMCP(exe string, uninstall bool) (installResult, error) {
+	results, seen, err := installKilocodeMCPParts(exe, uninstall)
 	if err != nil {
 		return installResult{}, err
 	}
-	if cliRes.Path != "" {
-		results = append(results, cliRes)
+	return finishKilocodeResult(seen, results), nil
+}
+
+func installKilocode(exe string, uninstall bool) (installResult, error) {
+	results, seen, err := installKilocodeMCPParts(exe, uninstall)
+	if err != nil {
+		return installResult{}, err
 	}
 
 	// The skill is a user-level file and this target was asked for by name, so
@@ -104,22 +109,7 @@ func installKilocode(exe string, uninstall bool) (installResult, error) {
 		results = append(results, cmdRes)
 	}
 
-	out := wroteAll(results...)
-	if seen == 0 {
-		// Saying nothing here would leave the reader thinking the MCP server is
-		// wired in an editor that never had Kilo. The CLI is wired either way,
-		// which is the half the old wording denied.
-		out.Note = joinNotes(out.Note,
-			"no VS Code host has Kilo Code installed, so the extension's settings were not written — the CLI is wired")
-	}
-	return out, nil
-}
-
-// installKilocodeCLI writes the server into Kilo's own CLI config. The
-// directory is `<config>/kilo`, the same one its global commands live in, which
-// is how `kilo mcp list` finds the entry.
-func installKilocodeCLI(exe string, uninstall bool) (installResult, error) {
-	return installOpencodeShaped(kilocodeCLIConfigDir(), "kilo", exe, uninstall)
+	return finishKilocodeResult(seen, results), nil
 }
 
 // kilocodeCLIConfigDir is the directory Kilo's CLI keeps its config and its

@@ -4,6 +4,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -169,6 +170,10 @@ var conversationalHistStopWords = map[string]bool{
 	"готов": true, "готово": true, "стоит": true, "получить": true, "получилось": true,
 	"объясни": true, "опиши": true, "сравни": true, "оцени": true, "добей": true, "доделай": true, "допиши": true,
 	"прогони": true, "прогнать": true, "запусти": true, "запустить": true, "разберись": true,
+	"наш": true, "наша": true, "наше": true, "наши": true, "нашего": true, "нашим": true, "нашей": true, "наших": true,
+	"твой": true, "ваш": true, "свой": true,
+	"эту": true, "этой": true, "этим": true, "эти": true,
+	"всё": true, "все": true, "всех": true, "всем": true,
 }
 
 var conversationalHistPrefixes = []string{
@@ -176,6 +181,118 @@ var conversationalHistPrefixes = []string{
 	"метрик", "замер", "цифр", "работ", "улучш", "инструм", "вопрос", "подум",
 	"продолж", "разбир", "сдела", "делае", "делат", "делал", "хотел", "хочет",
 	"нужн", "можн", "котор", "следу", "сначал", "наприм", "сесси",
+	"поним", "начал", "изуч", "умн", "магич", "активн", "развив", "тем",
+	"верн", "провер", "тест", "модул", "шаг", "подход", "будем", "будет",
+	"даль", "лучш", "обсуд", "хорош", "понял", "отличн",
+}
+
+var metaPlanningENWords = map[string]bool{
+	"let": true, "lets": true, "continue": true, "continuing": true,
+	"phase": true, "phases": true, "stage": true, "stages": true,
+	"plan": true, "planning": true, "working": true, "making": true,
+	"smart": true, "smarter": true, "better": true, "clean": true, "cleaner": true,
+	"magic": true, "magical": true, "tool": true, "tools": true,
+	"workflow": true, "workflows": true, "topic": true, "topics": true,
+	"theme": true, "themes": true, "question": true, "questions": true,
+	"discuss": true, "discussing": true, "discussion": true,
+	"explore": true, "exploring": true, "study": true, "studying": true,
+	"return": true, "returning": true, "back": true,
+	"active": true, "actively": true, "develop": true, "developing": true, "development": true,
+	"further": true, "forward": true, "ahead": true, "checking": true, "running": true,
+	"unit": true, "units": true, "show": true, "showing": true,
+	"failure": true, "failures": true, "order": true, "turn": true, "turns": true,
+	"repo": true, "repos": true, "project": true, "projects": true,
+	"module": true, "modules": true, "reviewing": true, "looking": true,
+	"think": true, "thinking": true, "help": true, "helping": true,
+	"start": true, "starting": true, "begin": true, "focus": true,
+	"improve": true, "improving": true, "improvement": true,
+	"optimize": true, "optimizing": true, "optimization": true,
+	"proceeding": true, "hello": true, "hey": true, "great": true,
+	"cool": true, "done": true, "everything": true, "something": true,
+	"anything": true, "nothing": true, "here": true, "today": true, "ready": true,
+}
+
+var cjkMetaReplacer = strings.NewReplacer(
+	// Chinese
+	"下一阶段", "", "接下来", "", "继续", "", "推进", "", "阶段", "",
+	"下一步", "", "优化", "", "模块", "", "运行", "", "测试", "",
+	"检查", "", "问题", "", "方面", "", "这个", "", "一下", "",
+	"请", "", "直接", "", "把", "", "和", "", "并", "", "的", "", "吧", "", "了", "",
+	// Japanese
+	"次のステップ", "", "ステップ", "", "テスト", "", "確認", "", "進んで", "",
+	"進めて", "", "進み", "", "順番", "", "それでは", "", "しましょう", "", "ください", "",
+	"次", "", "に", "", "を", "", "の", "", "で", "", "へ", "", "て", "",
+	// Korean
+	"차례대로", "", "단계로", "", "진행해서", "", "진행해", "", "테스트를", "", "확인해", "",
+	"주세요", "", "다음", "", "단계", "", "계속", "", "진행", "", "테스트", "", "확인", "", "네", "",
+)
+
+func isConversationalMetaCJK(t string) bool {
+	if t == "" {
+		return false
+	}
+	hasUnspaced := false
+	for _, r := range t {
+		if (r >= 0x4E00 && r <= 0x9FFF) || (r >= 0x3040 && r <= 0x30FF) || (r >= 0xAC00 && r <= 0xD7AF) {
+			hasUnspaced = true
+			break
+		}
+	}
+	if !hasUnspaced {
+		return false
+	}
+	cleaned := strings.NewReplacer(
+		" ", "", "\t", "", "\r", "", "\n", "",
+		",", "", ".", "", "?", "", "!", "", "/", "", ":", "", ";", "", "-", "",
+		"，", "", "。", "", "？", "", "！", "", "、", "", "：", "", "；", "", "—", "",
+	).Replace(t)
+	stripped := cjkMetaReplacer.Replace(cleaned)
+	return stripped != cleaned && strings.TrimSpace(stripped) == ""
+}
+
+func isConversationalMetaTerm(t string) bool {
+	low := strings.ToLower(strings.TrimSpace(t))
+	if low == "" {
+		return true
+	}
+	if localizeStopWords[low] || commonThreeLetterStopWords[low] || workflowMetaWords[low] ||
+		metaPlanningENWords[low] || isConversationalHistStop(low) {
+		return true
+	}
+	return isConversationalMetaCJK(low)
+}
+
+var rePromptSpecAnchor = regexp.MustCompile("(?:" +
+	"`[^`\\n]{2,120}`|" +
+	"(?:^|[\\s\"'(\\[])(?:--[a-zA-Z0-9][a-zA-Z0-9_-]*|#[0-9]{2,})|" +
+	"[A-Za-z0-9_.-]+/[A-Za-z0-9_./-]+|" +
+	"\\b[A-Za-z0-9_.-]+\\.(?:go|rs|ts|tsx|js|jsx|py|rb|java|kt|cs|cpp|c|h|hpp|sql|json|ya?ml|toml|sh|md|proto)\\b|" +
+	"\\b[a-z]+_[a-z0-9_]+\\b|" +
+	"\\b[a-z]{2,}[A-Z][A-Za-z0-9]*\\b|" +
+	"\\b[A-Za-z0-9_]+::[A-Za-z0-9_:]+\\b|" +
+	"\\bv?[0-9]{2,}\\b" +
+	")")
+
+// promptHasDomainSpecificity reports whether a prompt carries at least one
+// concrete file/symbol/flag/identifier anchor or non-conversational technical term.
+func promptHasDomainSpecificity(asked string, terms []string) bool {
+	if rePromptSpecAnchor.MatchString(asked) {
+		return true
+	}
+	if isConversationalMetaCJK(asked) {
+		return false
+	}
+	for _, t := range terms {
+		for _, r := range t {
+			if r == '_' || r == '.' || r == '/' || r == '-' || (r >= '0' && r <= '9') {
+				return true
+			}
+		}
+		if !isConversationalMetaTerm(t) {
+			return true
+		}
+	}
+	return false
 }
 
 func isConversationalHistStop(t string) bool {
@@ -329,11 +446,13 @@ var workflowMetaWords = map[string]bool{
 	"worktree": true, "worktrees": true, "branched": true, "commits": true,
 	"committed": true, "pushed": true, "pushing": true, "merged": true,
 	"merging": true, "deliverables": true, "contributor": true,
-	"blanket": true, "feat": true, "chore": true, "docs": true,
+	"feat": true, "chore": true, "docs": true,
 	"refactor": true, "perf": true, "style": true, "git": true,
 	"head": true, "tmp": true, "temp": true, "goal": true,
-	"real": true, "near": true, "slot": true, "approved": true,
-	"current": true, "follow": true, "hunt": true, "offline": true,
+	"approved": true, "current": true, "follow": true, "offline": true,
+	"sounds": true, "step": true, "steps": true, "okay": true,
+	"sure": true, "fine": true, "continue": true, "proceed": true,
+	"going": true, "agree": true,
 }
 
 func isAllDigitsWord(s string) bool {
@@ -840,11 +959,12 @@ func repoMemoryTargetBoost(cwd, asked string, projSelf map[string]bool) map[stri
 		return nil
 	}
 	boost := map[string]float64{}
+	pathMemo := newTouchedPathMemo("", cwd)
 	for _, e := range entries {
 		if len(e.Files) == 0 || len(e.Files) > 4 {
 			continue
 		}
-		live := resolveRepoTouchedTargets(cwd, e.Files)
+		live := resolveRepoTouchedTargetsMemo(cwd, e.Files, pathMemo)
 		if len(live) == 0 || len(live) > 4 {
 			continue
 		}
@@ -919,6 +1039,7 @@ func fixPairTargetBoost(dir, cwd, asked string, skip map[string]bool) (map[strin
 	df := map[string]int{}
 	pairFileDF := map[string]int{}
 	totalPairs := 0
+	pathMemo := newTouchedPathMemo(dir, cwd)
 	for _, p := range pairs {
 		if p.Edit == "" || p.Candidate {
 			continue
@@ -940,7 +1061,7 @@ func fixPairTargetBoost(dir, cwd, asked string, skip map[string]bool) (map[strin
 				continue
 			}
 		}
-		targets := resolveRepoTouchedTargets(cwd, []string{p.Edit})
+		targets := resolveRepoTouchedTargetsMemo(cwd, []string{p.Edit}, pathMemo)
 		if len(targets) == 0 {
 			continue
 		}
@@ -974,7 +1095,7 @@ func fixPairTargetBoost(dir, cwd, asked string, skip map[string]bool) (map[strin
 	pairVeryRareCap := max(2, totalPairs/20)
 	hubPairCap := max(6, totalPairs/10)
 	fileSessCap := max(4, totalPairs/10)
-	fileSessionDF := projectFileSessionDF(dir, cwd, skip)
+	fileSessionDF := projectFileSessionDFWithOrienter(dir, cwd, skip, pathMemo.orienter)
 	bestBoost := map[string]float64{}
 	bestHits := map[string]int{}
 	pairSess := map[string]map[string]bool{}
@@ -1073,12 +1194,12 @@ func bm25SessionTouchedBoost(dir, cwd, asked string, skip map[string]bool) (map[
 			totalProj++
 		}
 	}
-	fileSessionDF := projectFileSessionDF(dir, cwd, skip)
+	pathMemo := newTouchedPathMemo(dir, cwd)
+	fileSessionDF := projectFileSessionDFWithOrienter(dir, cwd, skip, pathMemo.orienter)
 	hubFileCap := max(6, totalProj/14)
 	qWords := extractTargetQueryWords(cwd, asked)
 	var symIdx repoSymbolMap
 	var byRel map[string]repoFileEntry
-	pathMemo := &touchedPathMemo{}
 	boost := map[string]float64{}
 	sessCount := map[string]int{}
 	for i, s := range ranked {

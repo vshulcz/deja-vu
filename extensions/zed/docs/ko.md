@@ -1,6 +1,8 @@
 # deja for Zed
 
-[English](../README.md) | [简体中文](zh.md) | [繁體中文](zh-TW.md) | [日本語](ja.md) | 한국어 | [Español](es.md) | [Português](pt.md) | [Français](fr.md) | [Deutsch](de.md) | [Русский](ru.md) | [Türkçe](tr.md) | [हिन्दी](hi.md)
+<!-- ext-lang-switcher:start -->
+[English](../README.md) | [简体中文](zh.md) | [日本語](ja.md) | 한국어 | [Русский](ru.md)
+<!-- ext-lang-switcher:end -->
 
 [![#1 Go Repository Of The Day](https://trendshift.io/api/badge/trendshift/repositories/83640/daily?language=Go)](https://trendshift.io/repositories/83640)
 
@@ -24,6 +26,9 @@
 | `orient` | 과거 세션들이 이 프로젝트에서 실행한 명령과 다룬 파일. |
 | `remember` | 나중에 다시 꺼내 쓸 수 있는 핵심 결정 사항 저장. |
 | `handoff` | 다른 세션의 진행 상태를 이어받아 중단된 지점부터 계속 작업. |
+| `wip` | 이 프로젝트의 최근 세션이 남긴 진행 중 작업 상태. |
+| `review` | 워킹 트리나 리비전 변경과 관련된 과거 세션 및 리포지토리 결정 사항. |
+| `origin` | 범위 내 파일이나 커밋을 처음 도입한 과거 에이전트 세션. |
 
 ## 설치
 
@@ -60,3 +65,5 @@ git을 통해 `.deja/memory.jsonl`에 검증된 프로젝트 결정 사항과 �
 MIT 라이선스 (deja와 동일).
 
 [deja-vu](https://github.com/vshulcz/deja-vu)의 일부입니다. MIT.
+
+<!-- source-sha256: 62736f37b6160294 -->

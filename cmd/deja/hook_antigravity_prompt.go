@@ -530,6 +530,15 @@ func stripAntigravityToolHeader(body string) string {
 	return strings.TrimSpace(sources.UnwrapMCPCommandHeader(body))
 }
 
+func extractAntigravityToolOutput(body string) string {
+	for _, marker := range []string{commandOutputMarker, toolOutputMarker} {
+		if _, after, ok := strings.Cut(body, marker); ok {
+			return strings.TrimSpace(after)
+		}
+	}
+	return stripAntigravityToolHeader(body)
+}
+
 func latestToolFailureFromSteps(steps []transcriptStep) string {
 	for _, step := range steps {
 		if step.Type == "USER_INPUT" {
@@ -542,14 +551,71 @@ func latestToolFailureFromSteps(steps []transcriptStep) string {
 		if !isAntigravityToolFailure(body) {
 			return ""
 		}
-		for _, marker := range []string{commandOutputMarker, toolOutputMarker} {
-			if _, after, ok := strings.Cut(body, marker); ok {
-				return strings.TrimSpace(after)
-			}
-		}
-		return stripAntigravityToolHeader(body)
+		return extractAntigravityToolOutput(body)
 	}
 	return ""
+}
+
+func hasAntigravitySearchCall(calls []any) bool {
+	for _, rawCall := range calls {
+		call, _ := rawCall.(map[string]any)
+		if isSearchToolName(mapString(call, "name", "tool_name", "toolName")) {
+			return true
+		}
+	}
+	return slices.ContainsFunc(sources.AntigravityCommandCalls(calls), isSearchCommand)
+}
+
+func latestSearchOutputFromSteps(steps []transcriptStep) string {
+	var outs []string
+	for _, step := range steps {
+		if step.Type == "USER_INPUT" {
+			return ""
+		}
+		if step.Type == "GENERIC" {
+			body := step.Content
+			if isAntigravityToolFailure(body) {
+				return ""
+			}
+			if extracted := extractAntigravityToolOutput(body); extracted != "" {
+				outs = append(outs, extracted)
+			}
+			continue
+		}
+		if calls, ok := step.ToolCalls.([]any); ok && len(calls) > 0 {
+			if !hasAntigravitySearchCall(calls) || len(outs) == 0 {
+				return ""
+			}
+			slices.Reverse(outs)
+			return strings.Join(outs, "\n")
+		}
+	}
+	return ""
+}
+
+// antigravitySearchWhisperBlock returns a framed experience card when the
+// newest completed search tool or command discovered a relevant repo file.
+func antigravitySearchWhisperBlock(dir string, steps []transcriptStep, convID, workspace string) string {
+	out := latestSearchOutputFromSteps(steps)
+	if strings.TrimSpace(out) == "" {
+		return ""
+	}
+	payload, err := json.Marshal(map[string]any{
+		"hook_event_name": "PostToolUse",
+		"tool_name":       "grep_search",
+		"tool_input":      map[string]string{"command": ""},
+		"tool_response":   map[string]string{"output": out},
+		"session_id":      convID,
+		"cwd":             workspace,
+	})
+	if err != nil {
+		return ""
+	}
+	var buf bytes.Buffer
+	if err := runHookToolAfterMode(dir, bytes.NewReader(payload), &buf, true); err != nil {
+		return ""
+	}
+	return strings.TrimSpace(buf.String())
 }
 
 func isAntigravityToolFailure(body string) bool {

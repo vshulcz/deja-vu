@@ -289,3 +289,62 @@ func TestWeekWindowAndEmptySkip(t *testing.T) {
 		t.Fatalf("missing log Week = %d, %d, %d", r, b, i)
 	}
 }
+
+func TestValueCounts(t *testing.T) {
+	if got := ValueCounts(filepath.Join(t.TempDir(), "missing")); got != (ValueSummary{}) {
+		t.Fatalf("missing log ValueCounts = %+v, want zero", got)
+	}
+
+	idx := filepath.Join(t.TempDir(), "index.db")
+	now := time.Now().UTC()
+	old := now.Add(-10 * 24 * time.Hour)
+	future := now.Add(48 * time.Hour)
+	events := []Event{
+		// Active + Total (9) — includes retained events older than 7 days.
+		{Time: old, Kind: KindRecall, Bytes: 40, Sessions: 1},
+		{Time: now, Kind: KindContext, Bytes: 50, Sessions: 1},
+		{Time: now, Kind: KindBlame, Bytes: 60, Sessions: 1},
+		{Time: now, Kind: KindResource, Bytes: 70, Sessions: 1},
+		{Time: now, Kind: KindFix, Bytes: 80, Sessions: 1},
+		{Time: now, Kind: KindHow, Bytes: 90, Sessions: 1},
+		{Time: now, Kind: KindOrient, Bytes: 100, Sessions: 1},
+		{Time: now, Kind: KindWip, Bytes: 102, Sessions: 1},
+		{Time: now, Kind: KindReview, Bytes: 104, Sessions: 1},
+		{Time: now, Kind: KindOrigin, Bytes: 106, Sessions: 1},
+		{Time: now, Kind: KindTool, Bytes: 110, Sessions: 1},
+		{Time: now, Kind: KindDejaVu, Bytes: 120, Sessions: 2},
+		// Passive hook with real sessions -> Total only (1).
+		{Time: old, Kind: KindHook, Bytes: 300, Sessions: 2},
+		// Excluded / empty events -> neither counter.
+		{Time: now, Kind: KindRecall, Bytes: 10, Empty: true},
+		{Time: now, Kind: KindFix, Bytes: 10, Empty: true},
+		{Time: now, Kind: KindHow, Bytes: 10, Empty: true},
+		{Time: now, Kind: KindOrient, Bytes: 10, Empty: true},
+		{Time: now, Kind: KindWip, Bytes: 10, Empty: true},
+		{Time: now, Kind: KindReview, Bytes: 10, Empty: true},
+		{Time: now, Kind: KindOrigin, Bytes: 10, Empty: true},
+		{Time: now, Kind: KindTool, Bytes: 10, Empty: true},
+		{Time: now, Kind: KindHook, Bytes: 150, Sessions: 0, Empty: false},
+		{Time: now, Kind: KindHook, Bytes: 150, Sessions: 2, Empty: true},
+		{Time: now, Kind: KindDejaVu, Bytes: 50, Sessions: 0},
+		{Time: now, Kind: KindSearch, Bytes: 99, Sessions: 3},
+		{Time: now, Kind: KindRemember, Bytes: 99, Sessions: 1},
+		{Time: now, Kind: KindHandoff, Bytes: 99, Sessions: 1},
+		{Time: now, Kind: KindCompactionCapture, Bytes: 99},
+		{Time: now, Kind: KindCompactionRecovery, Bytes: 99},
+		{Time: now, Kind: KindAccess, Bytes: 99},
+		{Time: future, Kind: KindRecall, Bytes: 99, Sessions: 1},
+	}
+	var buf []byte
+	for _, e := range events {
+		b := mustMarshal(t, e)
+		buf = append(append(buf, b...), '\n')
+	}
+	if err := os.WriteFile(Path(idx), buf, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	want := ValueSummary{Active: 12, Total: 13}
+	if got := ValueCounts(idx); got != want {
+		t.Fatalf("ValueCounts = %+v, want %+v", got, want)
+	}
+}

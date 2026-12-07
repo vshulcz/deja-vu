@@ -9,6 +9,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/vshulcz/deja-vu/internal/cjkfold"
 	"github.com/vshulcz/deja-vu/internal/digest"
 	"github.com/vshulcz/deja-vu/internal/index"
 	"github.com/vshulcz/deja-vu/internal/model"
@@ -189,6 +190,9 @@ func extractEpisodeDecisionFromTurn(turnText, path string, editSymbols, fileSymb
 
 func isEphemeralCompletionReport(s string) bool {
 	trimmed := strings.TrimSpace(s)
+	if isEphemeralStatusOrRolloutLine(trimmed) {
+		return true
+	}
 	low := strings.ToLower(trimmed)
 	for _, p := range []string{
 		"i fixed the ", "i fixed all ", "i fixed every ", "i fixed ",
@@ -210,7 +214,7 @@ func isEphemeralCompletionReport(s string) bool {
 	for _, sub := range []string{
 		"ci checks pass", "non-windows checks pass", "pr is open",
 		"in worktree `.claude/worktrees/", "in worktree .claude/worktrees/",
-		"fix/hunt-", "ci is green, not merged", "(merged)", "(closed)",
+		"ci is green, not merged", "(merged)", "(closed)",
 	} {
 		if strings.Contains(low, sub) {
 			return true
@@ -222,6 +226,7 @@ func isEphemeralCompletionReport(s string) bool {
 func lacksProseWordsOutsideCode(s string) bool {
 	var out strings.Builder
 	inTick := false
+	cjkContentRunes := 0
 	for _, r := range s {
 		if r == '`' {
 			inTick = !inTick
@@ -230,7 +235,13 @@ func lacksProseWordsOutsideCode(s string) bool {
 		}
 		if !inTick {
 			out.WriteRune(r)
+			if cjkfold.Unspaced(r) && !unicode.In(r, unicode.Hiragana) {
+				cjkContentRunes++
+			}
 		}
+	}
+	if cjkContentRunes >= 6 {
+		return false
 	}
 	proseWords := 0
 	for w := range strings.FieldsSeq(out.String()) {

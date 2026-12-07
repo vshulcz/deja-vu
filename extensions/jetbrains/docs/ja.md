@@ -1,7 +1,9 @@
 # deja-vu for JetBrains IDEs
 
 [![#1 Go Repository Of The Day](https://trendshift.io/api/badge/trendshift/repositories/83640/daily?language=Go)](https://trendshift.io/repositories/83640)
-[English](../README.md) | [简体中文](zh.md) | [繁體中文](zh-TW.md) | 日本語 | [한국어](ko.md) | [Español](es.md) | [Português](pt.md) | [Français](fr.md) | [Deutsch](de.md) | [Русский](ru.md) | [Türkçe](tr.md) | [हिन्दी](hi.md)
+<!-- ext-lang-switcher:start -->
+[English](../README.md) | [简体中文](zh.md) | 日本語 | [한국어](ko.md) | [Русский](ru.md)
+<!-- ext-lang-switcher:end -->
 
 IntelliJ IDEA、GoLand、PyCharm、WebStorm、RustRover、CLion、PhpStorm、Rider（`2024.2+`）向けのローカル横断セッション検索、AI 行単位 blame、エージェント間引き継ぎプラグインです。
 
@@ -65,3 +67,5 @@ cd extensions/jetbrains
 ## ライセンス
 
 MIT — [github.com/vshulcz/deja-vu](https://github.com/vshulcz/deja-vu)
+
+<!-- source-sha256: c9e29d391b80ecd7 -->

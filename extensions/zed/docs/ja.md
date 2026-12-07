@@ -1,6 +1,8 @@
 # deja for Zed
 
-[English](../README.md) | [简体中文](zh.md) | [繁體中文](zh-TW.md) | 日本語 | [한국어](ko.md) | [Español](es.md) | [Português](pt.md) | [Français](fr.md) | [Deutsch](de.md) | [Русский](ru.md) | [Türkçe](tr.md) | [हिन्दी](hi.md)
+<!-- ext-lang-switcher:start -->
+[English](../README.md) | [简体中文](zh.md) | 日本語 | [한국어](ko.md) | [Русский](ru.md)
+<!-- ext-lang-switcher:end -->
 
 [![#1 Go Repository Of The Day](https://trendshift.io/api/badge/trendshift/repositories/83640/daily?language=Go)](https://trendshift.io/repositories/83640)
 
@@ -24,6 +26,9 @@
 | `orient` | 過去のセッションがこのプロジェクトで実行したコマンドと触ったファイル。 |
 | `remember` | 後で引き出せるよう設計判断を 1 件保存します。 |
 | `handoff` | 別セッションの作業状態を取り出し、中断箇所から再開します。 |
+| `wip` | このプロジェクトの直近セッションが残した作業中の状態。 |
+| `review` | 作業ツリーやリビジョンの変更に関する過去セッションとリポジトリ判断。 |
+| `origin` | 対象ファイルやコミットを最初に導入した過去エージェントのセッション。 |
 
 ## インストール
 
@@ -60,3 +65,5 @@ Zed の拡張機能一覧からインストールします。初回利用時に 
 MIT ライセンス（deja 本体と同じ）。
 
 [deja-vu](https://github.com/vshulcz/deja-vu) の一部です。MIT。
+
+<!-- source-sha256: 62736f37b6160294 -->

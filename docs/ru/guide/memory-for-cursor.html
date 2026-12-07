@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="ru" class="no-js">
+<head>
+<script>document.documentElement.className=document.documentElement.className.replace("no-js","js")</script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Постоянная память для Cursor IDE и CLI — deja-vu</title>
+<meta name="description" content="Как подключить SQLite-базу Cursor state.vscdb и логи CLI к общей локальной памяти 53 агентов через ~/.cursor/mcp.json и хуки без облачных LLM.">
+<link rel="canonical" href="https://vshulcz.github.io/deja-vu/ru/guide/memory-for-cursor.html">
+<link rel="alternate" hreflang="ru" href="https://vshulcz.github.io/deja-vu/ru/guide/memory-for-cursor.html">
+<link rel="alternate" hreflang="en" href="https://vshulcz.github.io/deja-vu/guide/memory-for-cursor.html">
+<link rel="alternate" hreflang="zh-Hans" href="https://vshulcz.github.io/deja-vu/zh/guide/memory-for-cursor.html">
+<link rel="alternate" hreflang="x-default" href="https://vshulcz.github.io/deja-vu/guide/memory-for-cursor.html">
+<meta property="og:type" content="article">
+<meta property="og:locale" content="ru_RU">
+<meta property="og:title" content="Постоянная память для Cursor IDE и CLI">
+<meta property="og:description" content="Как подключить SQLite-базу Cursor state.vscdb и логи CLI к общей локальной памяти 53 агентов через ~/.cursor/mcp.json и хуки без облачных LLM.">
+<meta property="og:url" content="https://vshulcz.github.io/deja-vu/ru/guide/memory-for-cursor.html">
+<meta property="og:image" content="https://vshulcz.github.io/deja-vu/assets/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta property="og:image:alt" content="deja-vu — локальная память и поиск по истории для кодинг-агентов">
+<link rel="describedby" type="text/markdown" href="https://vshulcz.github.io/deja-vu/llms.txt">
+<meta name="twitter:title" content="Постоянная память для Cursor IDE и CLI">
+<meta name="twitter:description" content="Как подключить SQLite-базу Cursor state.vscdb и логи CLI к общей локальной памяти 53 агентов через ~/.cursor/mcp.json и хуки без облачных LLM.">
+<meta name="twitter:image" content="https://vshulcz.github.io/deja-vu/assets/og.png">
+<link rel="icon" type="image/svg+xml" sizes="16x16" href="../../assets/favicon.svg">
+<link rel="icon" type="image/svg+xml" sizes="any" href="../../assets/icon.svg">
+<link rel="stylesheet" href="../../assets/site.css">
+<meta name="author" content="vshulcz">
+<meta name="robots" content="index,follow,max-image-preview:large,max-snippet:-1">
+<meta name="theme-color" content="#0d0b16">
+<meta name="color-scheme" content="dark light">
+<meta property="og:site_name" content="deja-vu">
+<link rel="apple-touch-icon" href="../../assets/icon.svg">
+<link rel="sitemap" type="application/xml" href="https://vshulcz.github.io/deja-vu/sitemap.xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Постоянная память для Cursor IDE и CLI", "description": "Как подключить SQLite-базу Cursor state.vscdb и логи CLI к общей локальной памяти 53 агентов через ~/.cursor/mcp.json и хуки без облачных LLM.", "url": "https://vshulcz.github.io/deja-vu/ru/guide/memory-for-cursor.html", "inLanguage": "ru", "author": {"@type": "Person", "name": "vshulcz"}, "publisher": {"@type": "Person", "name": "vshulcz"}, "mainEntityOfPage": {"@type": "WebPage", "@id": "https://vshulcz.github.io/deja-vu/ru/guide/memory-for-cursor.html"}, "isPartOf": {"@type": "WebSite", "name": "deja-vu", "url": "https://vshulcz.github.io/deja-vu/"}, "datePublished": "2026-12-03", "dateModified": "2026-12-03"}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "deja-vu", "item": "https://vshulcz.github.io/deja-vu/ru/"}, {"@type": "ListItem", "position": 2, "name": "Память для Cursor", "item": "https://vshulcz.github.io/deja-vu/ru/guide/memory-for-cursor.html"}]}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "Как добавить память между сессиями в Cursor?", "acceptedAnswer": {"@type": "Answer", "text": "Выполните deja install cursor-auto: команда запишет локальный MCP-сервер в ~/.cursor/mcp.json и подключит хуки, подгружающие релевантные решения в новые чаты."}},{"@type": "Question", "name": "Где Cursor хранит чаты и можно ли в них искать из терминала?", "acceptedAnswer": {"@type": "Answer", "text": "В SQLite-базе state.vscdb (macOS: ~/Library/Application Support/Cursor/User; Linux: ~/.config/Cursor/User), а Cursor CLI — в JSONL-файлах в ~/.cursor/projects. deja читает оба источника в режиме только для чтения."}}]}</script>
+</head>
+<body>
+<div class="glow"></div>
+<nav><a class="brand" href="../../"><img src="../../assets/icon.svg" alt="" width="22" height="22">deja-vu</a><span class="spacer"></span><a class="lnk" href="../">Главная</a><a class="lnk" href="getting-started.html">Документация</a><a class="nav-cta" href="https://github.com/vshulcz/deja-vu"><span class="star-ic" aria-hidden="true">★</span>GitHub</a></nav>
+<div class="wrap"><div class="doc">
+<aside><a href="../">← Главная (RU)</a>
+<div class="grp">Руководство (RU)</div>
+<a href="getting-started.html">Быстрый старт</a>
+<a href="agents.html">MCP-сервер и агенты</a>
+<a href="does-my-agent-remember.html">Помнит ли агент прошлые сессии?</a>
+<a href="after-compaction.html">Что теряется при компакции</a>
+<a href="where-sessions-are-stored.html">Где хранятся сессии 53 агентов</a>
+<a href="recover-a-deleted-session.html">Восстановление удалённых сессий</a>
+<div class="grp">По агентам (RU)</div>
+<a href="memory-for-claude-code.html">Память для Claude Code</a>
+<a href="memory-for-codex.html">Память для Codex CLI</a>
+<a href="memory-for-cursor.html" aria-current="page">Память для Cursor</a>
+<a href="memory-for-opencode.html">Память для OpenCode</a>
+<a href="codex-history.html">История сессий Codex CLI</a>
+<a href="session-files-on-disk.html">Как удалить сессии Claude Code</a>
+<a href="cursor-state-vscdb-too-large.html">state.vscdb в Cursor слишком большой</a>
+<a href="delete-cursor-chat-history.html">Как удалить историю чатов Cursor</a>
+<div class="grp">English</div>
+<a href="../../guide/getting-started.html">Getting started</a>
+<a href="../../guide/agents.html">Agents &amp; MCP</a>
+<a href="../../guide/harnesses.html">Harnesses</a>
+<a href="../../guide/benchmarks.html">Benchmarks</a>
+<a href="../../guide/compare.html">Compare</a>
+<div class="grp">Справка</div>
+<a href="../../view/">Демо в браузере</a>
+<a href="https://github.com/vshulcz/deja-vu/blob/main/docs/readme/README.ru.md">README на русском</a>
+<a href="../../registry/README.html">Реестр форматов</a><a class="sidecat" href="../"><img src="../../assets/icon-live.svg" width="46" height="46" alt=""><span>помнит за вас</span></a></aside>
+<article>
+
+<h1>Постоянная память для Cursor IDE и CLI</h1>
+<p class="pagelede">единая история для редактора Cursor (state.vscdb) и терминальных CLI-агентов<span class="mins" data-mins></span></p>
+
+<p>Встроенные правила <code>.cursor/rules/*.mdc</code> и заметки Memories в Cursor полезны для общих инструкций, но модель сохраняет лишь короткий пересказ факта — без точной команды сборки или вывода ошибки, а сам поиск ограничен только этим редактором.</p>
+<div class="term-shot"><img src="../../assets/demo.gif" alt="Одинаковый запрос с памятью deja-vu находит точное решение из прошлой сессии" loading="lazy"><p class="cap">Поиск по истории локального редактора и терминальных агентов без вызовов LLM</p></div>
+
+<h2>Что уже лежит в state.vscdb</h2>
+<p>Cursor IDE хранит все переписки в SQLite-базе <code>state.vscdb</code> (внутри <code>~/Library/Application Support/Cursor/User</code> на macOS и <code>~/.config/Cursor/User</code> на Linux), а Cursor CLI — в JSONL-файлах в <code>~/.cursor/projects</code>. Подробности парсинга описаны в <a href="../../registry/cursor.html">формате Cursor в реестре</a>.</p>
+
+<h2>Подключение через ~/.cursor/mcp.json и хуки</h2>
+<pre>deja install cursor-auto</pre>
+<p>Эта команда прописывает локальный MCP-сервер в <code>~/.cursor/mcp.json</code> и добавляет 7 хуков. Если нужен только MCP без хуков — запустите <code>deja install cursor</code>. Для установки бинарника предварительно выполните:</p>
+<pre>brew install deja-vu
+# или
+curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh | sh</pre>
+<p>Также доступен плагин в маркетплейсе Cursor (<code>cursor-agent plugin marketplace add https://github.com/vshulcz/deja-vu</code>).</p>
+
+<h2>Редактор и терминал видят работу друг друга</h2>
+<p>Обычно рядом с Cursor открыт Claude Code, Codex CLI или OpenCode. <code>deja-vu</code> индексирует все 53 агента на машине в единый локальный индекс: вопрос в чате Cursor находит ответ из вчерашней сессии Codex, и наоборот. На каждый промпт вставляется не больше 1 536 байт и около 4 КБ на вызов инструмента, а секреты автоматически редактируются.</p>
+<p>Для обмена решениями внутри команды используется <code>.deja/memory.jsonl</code> в git (<code>deja repo candidates</code>, <code>deja repo add &lt;id&gt;</code>), а для переноса текущей задачи из Cursor в другой инструмент — <code>deja handoff --to &lt;агент&gt;</code>.</p>
+
+<h2>Сравнение с Cursor Memory Bank</h2>
+<p>Подходы вроде Cursor Memory Bank требуют вручную или через правила заставлять модель переписывать Markdown-файлы после каждой задачи. <code>deja-vu</code> читает уже записанные SQLite-базы <code>state.vscdb</code> и JSONL-логи <code>~/.cursor/projects</code> (вместе с историей Claude Code, Codex CLI и OpenCode) без ручного ведения файлов памяти. Подробнее о настройке инструментов читайте в <a href="agents.html">руководстве по MCP-серверу и агентам</a>.</p>
+
+<p><a href="cursor-state-vscdb-too-large.html">state.vscdb слишком большой — как сжать</a> · <a href="delete-cursor-chat-history.html">Как удалить чаты Cursor безопасно</a> · <a href="getting-started.html">Быстрый старт</a></p>
+<p class="star-cta">Пригодилось? <a href="https://github.com/vshulcz/deja-vu">Поставьте deja-vu звезду на GitHub</a>.</p>
+</article>
+</div>
+<footer>deja-vu распространяется под лицензией MIT и работает локально на вашей машине. <a href="https://github.com/vshulcz/deja-vu">Исходный код на GitHub</a> · <a href="../">Главная (RU)</a></footer>
+</div>
+<script src="../../assets/guide.js" defer></script>
+</body>
+</html>

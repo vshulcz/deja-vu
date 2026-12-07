@@ -161,7 +161,17 @@ func runHookPromptMode(dir string, stdin io.Reader, stdout io.Writer, plain bool
 	prevAssistant := syncLiveSessionRules(dir, cwd, input, asked)
 	seenFile := loadSeen(dir)
 	seen := seenFile.injected(input.SessionID)
-	advisories := collectPromptDirectAdvisories(dir, cwd, input.SessionID, asked, isSubagentPromptSession(dir, input), seen, nil, prevAssistant)
+	var terms []string
+	hasSpec := false
+	repeatAsked := false
+	if asked != "" && !digest.IsAgentArtifact(asked) {
+		terms = prompt.Terms(focusPromptForTaskRecall(asked))
+		hasSpec = promptHasDomainSpecificity(asked, terms)
+		repeatAsked = !isSpawnedReader(input.SessionID) &&
+			promptTermsWorthAsking(terms) && hasSpec &&
+			seenFile.asked(input.SessionID, askKey(terms), repeatAskWindow)
+	}
+	advisories := collectPromptDirectAdvisories(dir, cwd, input.SessionID, asked, isSubagentPromptSession(dir, input), repeatAsked || !hasSpec, seen, nil, prevAssistant)
 	failNudge := failureNudge(dir, asked)
 	// Nobody asked. A harness delivers its own plumbing as the next user turn —
 	// a finished background task, a system reminder, a slash command's envelope
@@ -173,8 +183,7 @@ func runHookPromptMode(dir string, stdin io.Reader, stdout io.Writer, plain bool
 	if asked == "" || digest.IsAgentArtifact(asked) {
 		return emitCommittedNudgeOnly(dir, cwd, input.SessionID, asked, advisories, failNudge, nil, nil, nil, nil, false, plain, stdout)
 	}
-	terms := prompt.Terms(focusPromptForTaskRecall(asked))
-	if !promptTermsWorthAsking(terms) {
+	if !promptTermsWorthAsking(terms) || !hasSpec {
 		return emitCommittedNudgeOnly(dir, cwd, input.SessionID, asked, advisories, failNudge, nil, nil, nil, nil, false, plain, stdout)
 	}
 	// Version, not just presence: terms hash into buckets an index from
@@ -198,8 +207,7 @@ func runHookPromptMode(dir string, stdin io.Reader, stdout io.Writer, plain bool
 	// Not for a spawned agent: a fleet is many readers behind one key, and ten
 	// agents sent out on the same work each need the answer once rather than
 	// the first one taking it for all of them (#2534).
-	if !isSpawnedReader(input.SessionID) &&
-		seenFile.asked(input.SessionID, askKey(terms), repeatAskWindow) {
+	if repeatAsked {
 		return emitCommittedNudgeOnly(dir, cwd, input.SessionID, asked, advisories, failNudge, nil, nil, nil, nil, false, plain, stdout)
 	}
 	// Rank THIS project's sessions by how well they match the prompt terms

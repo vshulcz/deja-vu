@@ -68,8 +68,20 @@ func runBench(args []string) error {
 	if len(args) > 0 && args[0] == "live" {
 		return runBenchLive(args[1:])
 	}
+	if len(args) > 0 && args[0] == "experience" {
+		return runBenchExperience(args[1:])
+	}
+	if len(args) > 0 && args[0] == "blame" {
+		return runBenchBlame(args[1:])
+	}
+	if len(args) > 0 && args[0] == "how" {
+		return runBenchHow(args[1:])
+	}
+	if len(args) > 0 && args[0] == "fix" {
+		return runBenchFix(args[1:])
+	}
 	if len(args) < 1 || args[0] != "recall" {
-		return errors.New("bench: usage: bench recall|context|prompt|block|ingest|read|live [--json] [--seed N]")
+		return errors.New("bench: usage: bench recall|context|prompt|block|ingest|read|live|experience|blame|how|fix [--json] [--seed N]")
 	}
 	jsonOutput, seed, err := parseBenchArgs("recall", args[1:])
 	if err != nil {

@@ -79,6 +79,10 @@ func runHookSpawn(dir string, input toolHookInput, raw []byte, stdout io.Writer)
 		if recallBlock != "" {
 			recallBlock = defuseHostTriggers(recallBlock)
 		}
+	} else if !hasCamel && planIndexReady(dir) {
+		if exp := spawnExperienceBlock(dir, input.SessionID, input.CWD, text); exp != "" {
+			recallBlock = frameRecall(defuseHostTriggers(exp))
+		}
 	}
 	var injected string
 	switch {

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"sort"
 	"strconv"
 	"strings"
@@ -13,6 +12,7 @@ import (
 
 	"github.com/vshulcz/deja-vu/internal/index"
 	"github.com/vshulcz/deja-vu/internal/jsonout"
+	"github.com/vshulcz/deja-vu/internal/policy"
 	"github.com/vshulcz/deja-vu/internal/search"
 	"github.com/vshulcz/deja-vu/internal/termwidth"
 )
@@ -89,10 +89,13 @@ func runRecap(dir string, args []string, stdout io.Writer) error {
 			return fmt.Errorf("recap: unknown flag %q — it takes --since 7d, --limit n and --json", args[i])
 		}
 	}
-	if err := index.Ensure(dir, "", false, os.Stderr); err != nil {
+	if err := ensureForCLIRead(dir); err != nil {
 		return ensureError(dir, err)
 	}
-	r, err := index.ScanRecap(dir, since, recapPerSession)
+	pol := policy.Load()
+	r, err := index.ScanRecapAllowed(dir, since, recapPerSession, func(meta index.SessionMeta) bool {
+		return metaVisible(pol, policy.ActivationSearch, meta)
+	})
 	if err != nil {
 		return err
 	}

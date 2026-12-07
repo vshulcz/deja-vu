@@ -65,7 +65,8 @@ func runLogTo(w io.Writer, dir string, args []string) error {
 		if err := checkCLIAccess(dir, "read", ""); err != nil {
 			return err
 		}
-		snaps := usage.Snapshots(dir, 1)
+		allSnaps := usage.Snapshots(dir, 0)
+		snaps := visibleLogSnapshots(dir, allSnaps)
 		if len(snaps) == 0 {
 			if jsonl {
 				return nil
@@ -78,7 +79,11 @@ func runLogTo(w io.Writer, dir string, args []string) error {
 				fmt.Fprintln(w, "null")
 				return nil
 			}
-			fmt.Fprintln(w, "deja: no injected digests recorded yet — they appear after a hook or MCP recall fires")
+			if len(allSnaps) > 0 {
+				fmt.Fprintln(w, "deja: most recent digest withheld by the trust policy")
+			} else {
+				fmt.Fprintln(w, "deja: no injected digests recorded yet — they appear after a hook or MCP recall fires")
+			}
 			return nil
 		}
 		s := snaps[0]

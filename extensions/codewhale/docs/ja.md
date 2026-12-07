@@ -1,6 +1,8 @@
 # deja-vu for CodeWhale
 
-[English](../README.md) | [简体中文](zh.md) | [繁體中文](zh-TW.md) | 日本語 | [한국어](ko.md) | [Español](es.md) | [Português](pt.md) | [Français](fr.md) | [Deutsch](de.md) | [Русский](ru.md) | [Türkçe](tr.md) | [हिन्दी](hi.md)
+<!-- ext-lang-switcher:start -->
+[English](../README.md) | [简体中文](zh.md) | 日本語 | [한국어](ko.md) | [Русский](ru.md)
+<!-- ext-lang-switcher:end -->
 
 CodeWhale 向けの Claude 互換プラグインバンドルです。53 種の AI コーディングツールに蓄積されたローカルセッションを横断して、`deja` MCP サーバー（`recall`、`fix`、`blame`、`how`、`orient`、`context`、`remember`、`handoff`）、`deja-history` スキル、`/deja` コマンドを提供します。
 
@@ -40,3 +42,5 @@ deja install codewhale-auto
 ## ライセンス
 
 [MIT](../LICENSE)
+
+<!-- source-sha256: b6304da11e466ca9 -->

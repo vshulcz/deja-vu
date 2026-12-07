@@ -4,14 +4,14 @@
 <script>document.documentElement.className=document.documentElement.className.replace("no-js","js")</script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Delete or Purge Codex CLI Sessions — deja-vu</title>
+<title>How to Delete or Purge Codex CLI Sessions — deja-vu</title>
 <meta name="description" content="How to delete or purge Codex CLI sessions: codex delete <id>, codex archive, wiping ~/.codex/sessions and archived_sessions, and keeping history.jsonl.">
 <link rel="canonical" href="https://vshulcz.github.io/deja-vu/guide/delete-codex-sessions.html">
 <link rel="alternate" hreflang="en" href="https://vshulcz.github.io/deja-vu/guide/delete-codex-sessions.html">
 <link rel="alternate" hreflang="zh-Hans" href="https://vshulcz.github.io/deja-vu/zh/guide/delete-codex-sessions.html">
 <link rel="alternate" hreflang="x-default" href="https://vshulcz.github.io/deja-vu/guide/delete-codex-sessions.html">
 <meta property="og:type" content="article">
-<meta property="og:title" content="Delete or Purge Codex CLI Sessions">
+<meta property="og:title" content="How to Delete or Purge Codex CLI Sessions">
 <meta property="og:description" content="How to delete or purge Codex CLI sessions: codex delete <id>, codex archive, wiping ~/.codex/sessions and archived_sessions, and keeping history.jsonl.">
 <meta property="og:url" content="https://vshulcz.github.io/deja-vu/guide/delete-codex-sessions.html">
 <meta property="og:image" content="https://vshulcz.github.io/deja-vu/assets/og.png">
@@ -20,21 +20,21 @@
 <link rel="icon" type="image/svg+xml" sizes="any" href="../assets/icon.svg">
 <link rel="stylesheet" href="../assets/site.css">
 <meta name="author" content="vshulcz">
-<meta name="robots" content="index,follow,max-image-preview:large,max-snippet:160">
+<meta name="robots" content="index,follow,max-image-preview:large,max-snippet:-1">
 <meta name="theme-color" content="#0d0b16">
 <meta name="color-scheme" content="dark light">
 <meta property="og:site_name" content="deja-vu">
 <meta property="og:image:width" content="1280">
 <meta property="og:image:height" content="640">
 <meta property="og:image:alt" content="deja-vu — searchable local memory for coding agents">
-<meta name="twitter:title" content="Delete or Purge Codex CLI Sessions">
+<meta name="twitter:title" content="How to Delete or Purge Codex CLI Sessions">
 <meta name="twitter:description" content="How to delete or purge Codex CLI sessions: codex delete <id>, codex archive, wiping ~/.codex/sessions and archived_sessions, and keeping history.jsonl.">
 <meta name="twitter:image" content="https://vshulcz.github.io/deja-vu/assets/og.png">
 <meta name="twitter:image:alt" content="deja-vu — searchable local memory for coding agents">
 <link rel="apple-touch-icon" href="../assets/icon.svg">
 <link rel="sitemap" type="application/xml" href="https://vshulcz.github.io/deja-vu/sitemap.xml">
 <link rel="describedby" type="text/markdown" href="https://vshulcz.github.io/deja-vu/llms.txt">
-<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "How to delete Codex CLI sessions, and what you lose", "description": "How to delete or purge Codex CLI sessions: codex delete <id>, codex archive, wiping ~/.codex/sessions and archived_sessions, and keeping history.jsonl.", "url": "https://vshulcz.github.io/deja-vu/guide/delete-codex-sessions.html", "inLanguage": "en", "author": {"@type": "Person", "name": "vshulcz"}, "publisher": {"@type": "Person", "name": "vshulcz"}, "mainEntityOfPage": {"@type": "WebPage", "@id": "https://vshulcz.github.io/deja-vu/guide/delete-codex-sessions.html"}, "isPartOf": {"@type": "WebSite", "name": "deja-vu", "url": "https://vshulcz.github.io/deja-vu/"}, "datePublished": "2026-09-15", "dateModified": "2026-11-18"}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "How to Delete or Purge Codex CLI Sessions", "description": "How to delete or purge Codex CLI sessions: codex delete <id>, codex archive, wiping ~/.codex/sessions and archived_sessions, and keeping history.jsonl.", "url": "https://vshulcz.github.io/deja-vu/guide/delete-codex-sessions.html", "inLanguage": "en", "author": {"@type": "Person", "name": "vshulcz"}, "publisher": {"@type": "Person", "name": "vshulcz"}, "mainEntityOfPage": {"@type": "WebPage", "@id": "https://vshulcz.github.io/deja-vu/guide/delete-codex-sessions.html"}, "isPartOf": {"@type": "WebSite", "name": "deja-vu", "url": "https://vshulcz.github.io/deja-vu/"}, "datePublished": "2026-09-15", "dateModified": "2026-12-03"}</script>
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "deja-vu", "item": "https://vshulcz.github.io/deja-vu/"}, {"@type": "ListItem", "position": 2, "name": "Delete Codex sessions", "item": "https://vshulcz.github.io/deja-vu/guide/delete-codex-sessions.html"}]}</script>
 </head>
 <body>
@@ -233,7 +233,7 @@ deja delete &lt;id&gt;</pre>
 <p>deja indexes these files along with every other agent's on the machine, so a decision made in Codex answers a question asked in Claude Code or Cursor. A session it has already indexed stays searchable after you remove the rollout files by hand. Both <code>deja forget</code> and <code>deja delete</code> drop deja's copy on purpose. In the screen bare <code>deja</code> opens, a session whose rollout you removed by hand sits under the Deleted tab, and <code>R</code> writes it back so <code>codex resume</code> reopens it, with the conversation but not the tool calls. That is a reason to index before deleting, not a reason to keep gigabytes.</p>
 
 <p><a href="codex-history.html">Reading and searching Codex history</a> · <a href="where-sessions-are-stored.html">Where every agent stores history</a> · <a href="session-files-on-disk.html">The same question for Claude Code</a> · <a href="memory-for-codex.html">Giving Codex recall over the rest</a></p>
-<nav class="related-guides" aria-label="Related guides"><p><b>Related guides:</b> <a href="memory-for-codex.html">Memory for Codex</a> · <a href="../registry/codex.html">Codex format</a> · <a href="getting-started.html">Getting started</a> · <a href="day-zero.html">Day zero</a> · <a href="switching-agents.html">Switching agents</a> · <a href="sync-across-machines.html">Sync across machines</a> · <a href="compare.html">Compare memory tools</a> · <a href="claude-mem-alternative.html">claude-mem alternative</a> · <a href="memory-for-claude-code.html">Claude Code</a> · <a href="memory-for-codex.html">Codex</a> · <a href="memory-for-cursor.html">Cursor</a> · <a href="memory-for-opencode.html">opencode</a> · <a href="memory-for-gemini.html">Gemini CLI</a> · <a href="agents.html">Agents &amp; MCP</a></p></nav>
+<nav class="related-guides" aria-label="Related guides"><p><b>Related guides:</b> <a href="memory-for-codex.html">Memory for Codex</a> · <a href="codex-memories-config.html">Codex memories &amp; config</a> · <a href="codex-resume-session.html">Codex resume</a> · <a href="../registry/codex.html">Codex format</a> · <a href="getting-started.html">Getting started</a> · <a href="after-compaction.html">After compaction</a> · <a href="export-conversations.html">Exporting sessions</a> · <a href="harnesses.html">Harnesses</a> · <a href="day-zero.html">Day zero</a> · <a href="switching-agents.html">Switching agents</a> · <a href="sync-across-machines.html">Sync across machines</a> · <a href="compare.html">Compare memory tools</a> · <a href="mem0-alternative.html">Mem0 alternative</a> · <a href="claude-mem-alternative.html">claude-mem alternative</a> · <a href="memory-for-claude-code.html">Claude Code</a> · <a href="memory-for-cursor.html">Cursor</a> · <a href="memory-for-opencode.html">opencode</a> · <a href="memory-for-gemini.html">Gemini CLI</a> · <a href="agents.html">Agents &amp; MCP</a></p></nav>
 <p class="star-cta">Found this useful? <a href="https://github.com/vshulcz/deja-vu">Star deja-vu on GitHub</a>.</p>
 </article>
 </div>

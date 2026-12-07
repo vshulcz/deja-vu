@@ -133,12 +133,15 @@
     var homeLink=document.querySelector('nav a.brand');
     var rootPrefix=homeLink?homeLink.getAttribute('href'):'../';
     if(rootPrefix.slice(-1)!=='/')rootPrefix+='/';
-    var cmdText='curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh | sh';
+    var cmdText='npx @vshulcz/deja-vu install --auto';
     var leadTxt=isRu?'Установка за 10 секунд, индекс за 10.':isZh?'十秒安装，十秒建索引。':'Ten seconds to install, ten to index.';
     var starTxt=isRu?'★ Поставить звезду на GitHub':isZh?'★ 在 GitHub 上点 Star':'★ Star deja-vu on GitHub';
+    var starShortTxt=isRu?'★ Звезда на GitHub':isZh?'★ GitHub Star':'★ Star on GitHub';
     var demoTxt=isRu?'Живое демо в браузере →':isZh?'浏览器在线演示 →':'Try live browser demo →';
+    var copyTxt=isRu?'копировать':isZh?'复制':'copy';
+    var copiedTxt=isRu?'скопировано':isZh?'已复制':'copied';
     cta.innerHTML=
-      '<div class="cta-cmd"><span class="p">$</span><code>'+cmdText+'</code><button type="button">copy</button></div>'+
+      '<div class="cta-cmd"><span class="p">$</span><code>'+cmdText+'</code><button type="button">'+copyTxt+'</button></div>'+
       '<div class="cta-row"><span>'+leadTxt+'</span>'+
       '<a class="cta-btn" href="https://github.com/vshulcz/deja-vu">'+starTxt+'</a>'+
       '<a class="cta-demo" href="'+rootPrefix+'view/">'+demoTxt+'</a></div>';
@@ -146,29 +149,56 @@
     if(btn){
       btn.addEventListener('click',function(){
         navigator.clipboard.writeText(cmdText);
-        btn.textContent='copied';
-        setTimeout(function(){btn.textContent='copy'},1200);
+        btn.textContent=copiedTxt;
+        setTimeout(function(){btn.textContent=copyTxt},1200);
       });
     }
 
     var saveFirst=art.querySelector('.save-first');
     /* a page that names its own commands writes them into the callout; the
        copy buttons there only need wiring */
+    if(saveFirst){
+      saveFirst.querySelectorAll('.save-actions .save-cmd').forEach(function(row){
+        /* wired below if present */
+        void row;
+      });
+    }else if(!art.closest('body.landing')){
+      var anchor=art.querySelector('.pagelede')||art.querySelector('h1');
+      if(anchor&&anchor.parentNode===art){
+        var qc=document.createElement('div');
+        qc.className='quick-cta';
+        qc.innerHTML=
+          '<div class="quick-cmd"><span class="p">$</span><code></code><button type="button">'+copyTxt+'</button></div>'+
+          '<a class="quick-btn" href="https://github.com/vshulcz/deja-vu">'+starShortTxt+'</a>'+
+          '<a class="quick-demo" href="'+rootPrefix+'view/">'+demoTxt+'</a>';
+        var qCode=qc.querySelector('code');
+        qCode.textContent=cmdText;
+        var qBtn=qc.querySelector('button');
+        qBtn.addEventListener('click',function(){
+          if(!navigator.clipboard)return;
+          navigator.clipboard.writeText(qCode.textContent);
+          qBtn.textContent=copiedTxt;
+          setTimeout(function(){qBtn.textContent=copyTxt},1400);
+        });
+        anchor.insertAdjacentElement('afterend',qc);
+      }
+    }
     if(saveFirst)saveFirst.querySelectorAll('.save-actions .save-cmd').forEach(function(row){
       var b=row.querySelector('button'),c=row.querySelector('code');
       if(!b||!c)return;
+      b.textContent=copyTxt;
       b.addEventListener('click',function(){
         navigator.clipboard.writeText(c.textContent);
-        b.textContent='copied';
-        setTimeout(function(){b.textContent='copy'},1200);
+        b.textContent=copiedTxt;
+        setTimeout(function(){b.textContent=copyTxt},1200);
       });
     });
     if(saveFirst&&!saveFirst.querySelector('.save-actions')){
-      var saveCmd='curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh | sh && deja index';
+      var saveCmd=cmdText;
       var bar=document.createElement('div');
       bar.className='save-actions';
       bar.innerHTML=
-        '<div class="save-cmd"><span class="p">$</span><code>'+saveCmd+'</code><button type="button">copy</button></div>'+
+        '<div class="save-cmd"><span class="p">$</span><code>'+saveCmd+'</code><button type="button">'+copyTxt+'</button></div>'+
         '<a class="save-btn" href="https://github.com/vshulcz/deja-vu">'+starTxt+'</a>'+
         '<a class="save-demo" href="'+rootPrefix+'view/">'+demoTxt+'</a>';
       saveFirst.appendChild(bar);
@@ -176,8 +206,8 @@
       if(sbtn){
         sbtn.addEventListener('click',function(){
           navigator.clipboard.writeText(saveCmd);
-          sbtn.textContent='copied';
-          setTimeout(function(){sbtn.textContent='copy'},1200);
+          sbtn.textContent=copiedTxt;
+          setTimeout(function(){sbtn.textContent=copyTxt},1200);
         });
       }
     }
@@ -234,7 +264,9 @@
     toc.setAttribute('aria-label','on this page');
     toc.innerHTML='<div class="grp">On this page</div>'+heads.map(function(h){
       return '<a href="#'+h.id+'">'+h.firstChild.textContent.trim()+'</a>';
-    }).join('');
+    }).join('')+
+    '<div class="toc-cta"><a class="toc-gh" href="https://github.com/vshulcz/deja-vu">★ Star on GitHub</a>'+
+    '<a class="toc-demo" href="'+rootPrefix+'view/">Live browser demo →</a></div>';
     document.querySelector('.doc').appendChild(toc);
 
     var links=[].slice.call(toc.querySelectorAll('a'));

@@ -21,6 +21,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -527,6 +529,99 @@ func TestHookRefreshDoesNotRecurse(t *testing.T) {
 
 	if _, err := os.Stat(sentinel); !os.IsNotExist(err) {
 		t.Errorf("a refresher asked for a refresh: %v", err)
+	}
+}
+
+func TestRequestHookRefreshConcurrentDedups(t *testing.T) {
+	if _, alive, known := processStart(os.Getpid()); !known || !alive {
+		t.Skip("this platform cannot name a process")
+	}
+	tmp := hermeticEnv(t)
+	t.Setenv("DEJA_HOOK_REFRESH", "")
+	dir := filepath.Join(tmp, "index.db")
+
+	var spawns atomic.Int32
+	saved := startRefresher
+	startRefresher = func(*exec.Cmd) (int, error) {
+		spawns.Add(1)
+		time.Sleep(10 * time.Millisecond)
+		return os.Getpid(), nil
+	}
+	t.Cleanup(func() { startRefresher = saved })
+
+	for round := range 5 {
+		spawns.Store(0)
+		cwd := filepath.Join(tmp, fmt.Sprintf("work-%d", round))
+		start := make(chan struct{})
+		var wg sync.WaitGroup
+		for range 16 {
+			wg.Go(func() {
+				<-start
+				requestHookRefresh(dir, cwd)
+			})
+		}
+		close(start)
+		wg.Wait()
+		if got := spawns.Load(); got != 1 {
+			t.Fatalf("round %d: concurrent requestHookRefresh spawned %d times, want 1", round, got)
+		}
+	}
+}
+
+func TestRunHookRefreshCleansSentinelOnEnsureFailure(t *testing.T) {
+	tmp := hermeticEnv(t)
+	badDir := filepath.Join(tmp, "not-a-dir")
+	if err := os.WriteFile(badDir, []byte("file"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cwd := filepath.Join(tmp, "work")
+	t.Setenv("CLAUDE_PROJECT_DIR", cwd)
+
+	sentinel := hookCachePath(badDir, cwd) + ".refreshing"
+	if err := os.WriteFile(sentinel, []byte("123\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	runHookRefresh(badDir)
+
+	if _, err := os.Stat(sentinel); !os.IsNotExist(err) {
+		t.Fatalf("expected sentinel %s to be removed when index.Ensure fails, stat err=%v", sentinel, err)
+	}
+}
+
+func TestClaimDetachedSentinelErrorBranches(t *testing.T) {
+	tmp := t.TempDir()
+
+	regFile := filepath.Join(tmp, "not-a-dir")
+	if err := os.WriteFile(regFile, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := claimDetachedSentinel(filepath.Join(regFile, "sub", "s"), hookRefreshClaimHeld); ok {
+		t.Fatal("claimDetachedSentinel under regular file succeeded, want false")
+	}
+
+	if _, ok := claimDetachedSentinel(tmp+string(filepath.Separator)+"bad\x00sentinel", hookRefreshClaimHeld); ok {
+		t.Fatal("claimDetachedSentinel with NUL path succeeded, want false")
+	}
+
+	dirSentinel := filepath.Join(tmp, "dir-sentinel")
+	if err := os.MkdirAll(dirSentinel, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := claimDetachedSentinel(dirSentinel, hookRefreshClaimHeld); ok {
+		t.Fatal("claimDetachedSentinel on directory succeeded, want false")
+	}
+
+	raceSentinel := filepath.Join(tmp, "race-sentinel")
+	if err := os.WriteFile(raceSentinel, []byte("old\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := claimDetachedSentinel(raceSentinel, func(time.Time, warmupClaim, bool, time.Time) bool {
+		_ = os.Remove(raceSentinel)
+		_ = os.MkdirAll(filepath.Join(raceSentinel, "sub"), 0o755)
+		return false
+	}); ok {
+		t.Fatal("claimDetachedSentinel after retry conflict succeeded, want false")
 	}
 }
 
@@ -4039,7 +4134,7 @@ func TestFileScopeDoesNotCrossProjectsOnABareName(t *testing.T) {
 		}
 	}
 	// The exact path always counts, whatever the project says.
-	touched := index.SessionMeta{Project: "acme/api", Touched: []string{"/work/api/ledger.go"}}
+	touched := index.SessionMeta{Project: "acme/api", SessionDerived: index.SessionDerived{Touched: []string{"/work/api/ledger.go"}}}
 	if !fileMetaInScope(touched, "/work/api/ledger.go", candidates) {
 		t.Errorf("a session that touched this very path is out of scope")
 	}

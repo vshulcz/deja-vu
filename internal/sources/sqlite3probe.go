@@ -91,7 +91,8 @@ func sqlite3Progress() bool {
 func probeProgress(path string) bool {
 	ctx, cancel := context.WithTimeout(context.Background(), sqlite3ProbeBudget)
 	defer cancel()
-	cmd := proc.CommandContext(ctx, path, "-readonly", ":memory:", ".timeout 5000", sqliteProgressArg, sqlite3ProbeQuery)
+	args := append([]string{"-readonly", ":memory:"}, append(sqliteSetupArgs(true), sqlite3ProbeQuery)...)
+	cmd := proc.CommandContext(ctx, path, args...)
 	cmd.WaitDelay = time.Second
 	out, err := cmd.Output()
 	if err != nil {
@@ -119,7 +120,8 @@ func ResetSQLite3Probe() {
 func probeSQLite3(path string) string {
 	ctx, cancel := context.WithTimeout(context.Background(), sqlite3ProbeBudget)
 	defer cancel()
-	cmd := proc.CommandContext(ctx, path, "-readonly", ":memory:", ".timeout 5000", sqlite3ProbeQuery)
+	args := append([]string{"-readonly", ":memory:"}, append(sqliteSetupArgs(false), sqlite3ProbeQuery)...)
+	cmd := proc.CommandContext(ctx, path, args...)
 	cmd.WaitDelay = time.Second
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr

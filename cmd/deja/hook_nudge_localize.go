@@ -2,6 +2,7 @@ package main
 
 import (
 	"math"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -10,6 +11,7 @@ import (
 	"github.com/vshulcz/deja-vu/internal/digest"
 	"github.com/vshulcz/deja-vu/internal/index"
 	"github.com/vshulcz/deja-vu/internal/policy"
+	"github.com/vshulcz/deja-vu/internal/prompt"
 )
 
 func symbolBriefAlreadyCoversTarget(sbLine, locLine string) bool {
@@ -259,10 +261,11 @@ func promptTaskTargetsLine(dir, cwd, asked string, seen, skip map[string]bool) (
 		return "", nil
 	}
 	asked = strings.TrimSpace(digest.StripHarnessBlocks(asked))
-	if asked == "" {
+	if asked == "" || !promptHasDomainSpecificity(asked, prompt.Terms(focusPromptForTaskRecall(asked))) {
 		return "", nil
 	}
-	focused, codeSpans, quotedPhrases := focusTaskPrompt(asked)
+	targetAsked := stripExistingExplicitFileRefs(cwd, asked)
+	focused, codeSpans, quotedPhrases := focusTaskPrompt(targetAsked)
 	words := append(extractPromptASCIIWords(focused), extractPromptCrossScriptASCIIWords(focused)...)
 	if len(words) == 0 && len(codeSpans) == 0 && len(quotedPhrases) == 0 {
 		return "", nil
@@ -279,7 +282,7 @@ func promptTaskTargetsLine(dir, cwd, asked string, seen, skip map[string]bool) (
 	// literal diagnostic strings, NPMI co-occurrence neighbors, confirmed FixPairs,
 	// and historical Title/Settled->Touched consensus.
 	if len(matchedFiles) == 0 {
-		matchedFiles = scoreTaskTargetCandidates(dir, cwd, asked, focused, codeSpans, quotedPhrases, &idx, skip)
+		matchedFiles = scoreTaskTargetCandidates(dir, cwd, targetAsked, focused, codeSpans, quotedPhrases, &idx, skip, explicitFileRefBasenames(asked))
 	}
 
 	if len(matchedFiles) == 0 {
@@ -994,7 +997,7 @@ func scoreBodyQueryWordMatch(
 
 func explicitFileRefBasenames(asked string) map[string]bool {
 	out := map[string]bool{}
-	for tok := range strings.FieldsSeq(asked) {
+	for _, tok := range promptPathTokens(asked) {
 		tok = strings.Trim(tok, "\"'`(),:;!?[]{}<>")
 		if idx := strings.IndexByte(tok, ':'); idx > 0 {
 			tok = tok[:idx]
@@ -1015,7 +1018,7 @@ func extractExplicitRepoDirScopes(asked string, idx *repoSymbolMap) map[string]i
 		return nil
 	}
 	var out map[string]int
-	for tok := range strings.FieldsSeq(asked) {
+	for _, tok := range promptPathTokens(asked) {
 		cand := strings.Trim(tok, "\"'`()[]{}.,:;!?<>")
 		if colon := strings.IndexByte(cand, ':'); colon > 0 {
 			cand = cand[:colon]
@@ -1069,7 +1072,35 @@ func addPromptIdentifierTaskWords(
 	}
 }
 
-func scoreTaskTargetCandidates(dir, cwd, asked, focused string, codeSpans, quotedPhrases []string, idx *repoSymbolMap, skip map[string]bool) []string {
+func stripExistingExplicitFileRefs(cwd, asked string) string {
+	if cwd == "" || asked == "" {
+		return asked
+	}
+	out := asked
+	for _, raw := range promptPathTokens(asked) {
+		cand := strings.Trim(raw, "\"'`(),:;!?[]{}<>")
+		withLine := cand
+		if idx := strings.IndexByte(cand, ':'); idx > 0 {
+			cand = cand[:idx]
+		}
+		cand = strings.TrimPrefix(cand, "./")
+		if cand == "" || filepath.IsAbs(cand) || strings.Contains(cand, "..") || !looksLikePromptFileRef(cand) {
+			continue
+		}
+		fi, err := os.Stat(filepath.Join(cwd, filepath.FromSlash(cand)))
+		if err != nil || fi.IsDir() {
+			continue
+		}
+		if withLine != "" && strings.Contains(out, withLine) {
+			out = strings.ReplaceAll(out, withLine, " ")
+		} else {
+			out = strings.ReplaceAll(out, cand, " ")
+		}
+	}
+	return strings.TrimSpace(out)
+}
+
+func scoreTaskTargetCandidates(dir, cwd, asked, focused string, codeSpans, quotedPhrases []string, idx *repoSymbolMap, skip map[string]bool, namedBases map[string]bool) []string {
 	structRareCap := max(10, idx.numFiles/30)
 	structVeryRareCap := max(5, idx.numFiles/55)
 	bodyRareCap := max(6, idx.numFiles/42)
@@ -1089,7 +1120,9 @@ func scoreTaskTargetCandidates(dir, cwd, asked, focused string, codeSpans, quote
 	if dir != "" {
 		bm25Boost, bm25Sessions = bm25SessionTouchedBoost(dir, cwd, asked, skip)
 	}
-	namedBases := explicitFileRefBasenames(asked)
+	if namedBases == nil {
+		namedBases = explicitFileRefBasenames(asked)
+	}
 	params := taskScoreParams{
 		idx:               idx,
 		qWords:            qWords,

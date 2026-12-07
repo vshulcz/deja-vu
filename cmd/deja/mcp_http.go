@@ -42,6 +42,9 @@ func parseMCPOptions(args []string) (mcpOptions, error) {
 				return opts, errors.New("mcp: --http requires a listen address (for example 127.0.0.1:8788)")
 			}
 			opts.httpAddr = strings.TrimSpace(args[0])
+			if opts.httpAddr == "" {
+				return opts, errors.New("mcp: --http requires a listen address (for example 127.0.0.1:8788)")
+			}
 			args = args[1:]
 		case strings.HasPrefix(a, "--http="), strings.HasPrefix(a, "-http="):
 			_, v, _ := strings.Cut(a, "=")
@@ -54,6 +57,9 @@ func parseMCPOptions(args []string) (mcpOptions, error) {
 				return opts, errors.New("mcp: --unix-socket requires a socket path (for example ~/.deja/mcp.sock)")
 			}
 			opts.unixSocket = strings.TrimSpace(args[0])
+			if opts.unixSocket == "" {
+				return opts, errors.New("mcp: --unix-socket requires a socket path (for example ~/.deja/mcp.sock)")
+			}
 			args = args[1:]
 		case strings.HasPrefix(a, "--unix-socket="), strings.HasPrefix(a, "-unix-socket="):
 			_, v, _ := strings.Cut(a, "=")
@@ -193,15 +199,14 @@ func newMCPHTTPSessionStore() *mcpHTTPSessionStore {
 	return &mcpHTTPSessionStore{sessions: make(map[string]*mcpClientSession)}
 }
 
-func (s *mcpHTTPSessionStore) getOrCreate(id string) *mcpClientSession {
+func (s *mcpHTTPSessionStore) get(id string) (*mcpClientSession, bool) {
+	if id == "" {
+		return nil, false
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if sess, ok := s.sessions[id]; ok {
-		return sess
-	}
-	sess := newMCPClientSession(id)
-	s.insertLocked(id, sess)
-	return sess
+	sess, ok := s.sessions[id]
+	return sess, ok
 }
 
 func (s *mcpHTTPSessionStore) set(sess *mcpClientSession) {
@@ -234,13 +239,28 @@ func (s *mcpHTTPSessionStore) insertLocked(id string, sess *mcpClientSession) {
 	s.order = append(s.order, id)
 }
 
-func (s *mcpHTTPSessionStore) delete(id string) {
+func (s *mcpHTTPSessionStore) delete(id string) bool {
 	if id == "" {
-		return
+		return false
 	}
 	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.sessions[id]; !ok {
+		return false
+	}
 	delete(s.sessions, id)
-	s.mu.Unlock()
+	for i, existing := range s.order {
+		if existing == id {
+			copy(s.order[i:], s.order[i+1:])
+			s.order[len(s.order)-1] = ""
+			s.order = s.order[:len(s.order)-1]
+			break
+		}
+	}
+	if len(s.sessions) == 0 {
+		s.order = nil
+	}
+	return true
 }
 
 func newMCPHTTPHandler(dir string, contextOnly bool, token string) http.Handler {
@@ -262,7 +282,20 @@ func newMCPHTTPHandlerWithOpts(dir string, contextOnly bool, token string, unixS
 		}
 		switch r.Method {
 		case http.MethodDelete:
-			store.delete(cleanMCPSessionID(r.Header.Get("Mcp-Session-Id")))
+			rawSessID := strings.TrimSpace(r.Header.Get("Mcp-Session-Id"))
+			if rawSessID == "" {
+				w.WriteHeader(http.StatusNoContent)
+				return
+			}
+			sessID := cleanMCPSessionID(rawSessID)
+			if sessID == "" {
+				http.Error(w, "invalid session id", http.StatusBadRequest)
+				return
+			}
+			if !store.delete(sessID) {
+				http.Error(w, "session not found", http.StatusNotFound)
+				return
+			}
 			w.WriteHeader(http.StatusNoContent)
 		case http.MethodGet:
 			// Streamable HTTP allows 405 when the server does not offer a
@@ -355,13 +388,62 @@ func cleanMCPHeaderText(raw string, maxLen int) string {
 }
 
 func serveMCPHTTPPost(w http.ResponseWriter, r *http.Request, srv *mcpServer, store *mcpHTTPSessionStore) {
-	sessID := cleanMCPSessionID(r.Header.Get("Mcp-Session-Id"))
-	var sess *mcpClientSession
-	if sessID != "" {
-		sess = store.getOrCreate(sessID)
+	rawSessID := strings.TrimSpace(r.Header.Get("Mcp-Session-Id"))
+	var (
+		sess            *mcpClientSession
+		existingSession bool
+		sessID          string
+	)
+	if rawSessID != "" {
+		sessID = cleanMCPSessionID(rawSessID)
+		if sessID == "" {
+			http.Error(w, "invalid session id", http.StatusBadRequest)
+			return
+		}
+		existing, ok := store.get(sessID)
+		if !ok {
+			http.Error(w, "session not found", http.StatusNotFound)
+			return
+		}
+		sess = existing
+		existingSession = true
+	} else {
+		sess = newMCPClientSession("")
+	}
+
+	rawClient := strings.TrimSpace(r.Header.Get("X-Deja-Client"))
+	headerClient := cleanMCPHeaderText(rawClient, 128)
+	if rawClient != "" && headerClient == "" {
+		http.Error(w, "invalid client header", http.StatusBadRequest)
+		return
+	}
+	rawToken := strings.TrimSpace(r.Header.Get("X-Deja-Client-Token"))
+	headerToken := cleanMCPHeaderText(rawToken, 512)
+	if rawToken != "" && headerToken == "" {
+		http.Error(w, "invalid client token header", http.StatusBadRequest)
+		return
+	}
+	if existingSession {
+		if headerClient != "" && headerClient != sess.clientName() {
+			http.Error(w, "client header does not match session", http.StatusForbidden)
+			return
+		}
+		if headerToken != "" {
+			if prevTok := sess.tokenValue(); prevTok != "" && subtle.ConstantTimeCompare([]byte(headerToken), []byte(prevTok)) != 1 {
+				http.Error(w, "client token does not match session", http.StatusForbidden)
+				return
+			} else if prevTok == "" {
+				sess.setClientToken(headerToken)
+			}
+		}
 		w.Header().Set("Mcp-Session-Id", sessID)
 	} else {
-		sess = newMCPClientSession(newMCPConn())
+		if headerClient != "" {
+			sess.setClientName(headerClient)
+		}
+		if headerToken != "" {
+			sess.setClientToken(headerToken)
+		}
 	}
 
 	rawBody, err := io.ReadAll(io.LimitReader(r.Body, mcpMaxFrame+1))
@@ -414,20 +496,6 @@ func serveMCPHTTPPost(w http.ResponseWriter, r *http.Request, srv *mcpServer, st
 		writeMCPHTTPRefusal(w, r, req.ID, -32600, "request has no method")
 		return
 	}
-	if req.Method == "initialize" && sessID == "" {
-		sessID = newMCPConn()
-		if sessID != "" {
-			sess.setConnID(sessID)
-			store.set(sess)
-			w.Header().Set("Mcp-Session-Id", sessID)
-		}
-	}
-	if headerClient := cleanMCPHeaderText(r.Header.Get("X-Deja-Client"), 128); headerClient != "" && (sess.clientName() == "" || req.Method == "initialize") {
-		sess.setClientName(headerClient)
-	}
-	if headerToken := cleanMCPHeaderText(r.Header.Get("X-Deja-Client-Token"), 512); headerToken != "" {
-		sess.setClientToken(headerToken)
-	}
 	req.session = sess
 
 	ch := make(chan mcpHTTPReply, 1)
@@ -440,6 +508,16 @@ func serveMCPHTTPPost(w http.ResponseWriter, r *http.Request, srv *mcpServer, st
 
 	select {
 	case rep := <-ch:
+		if r.Context().Err() != nil {
+			srv.cancelPending(p)
+			return
+		}
+		if !existingSession && req.Method == "initialize" && rep.code == 0 {
+			if newID := sess.connIDValue(); newID != "" {
+				store.set(sess)
+				w.Header().Set("Mcp-Session-Id", newID)
+			}
+		}
 		writeMCPHTTPReply(w, r, rep)
 	case <-r.Context().Done():
 		srv.cancelPending(p)

@@ -1321,11 +1321,21 @@ func TestTheFirstSessionAfterTheBuildHearsWhatWasIndexed(t *testing.T) {
 	if strings.Contains(second, "deja indexed") {
 		t.Fatalf("the built note repeated: %q", second)
 	}
-	if !strings.Contains(second, starText) {
-		t.Fatalf("a marketplace install never heard the one line deja says about itself: %q", second)
+	// Value threshold waits for 5 real session starts when no active recall ran yet.
+	if strings.Contains(second, starText) {
+		t.Fatalf("session 2 fired star line too early (only 2 hooks): %q", second)
 	}
-	if third := read(); strings.Contains(third, starText) {
-		t.Fatalf("the star line repeated: %q", third)
+	for i := 3; i <= 4; i++ {
+		if msg := read(); strings.Contains(msg, starText) {
+			t.Fatalf("session %d fired star line before 5 real hooks: %q", i, msg)
+		}
+	}
+	fifth := read()
+	if !strings.Contains(fifth, starText) {
+		t.Fatalf("session 5 (5 real hooks) did not carry the GitHub line: %q", fifth)
+	}
+	if sixth := read(); strings.Contains(sixth, starText) {
+		t.Fatalf("the star line repeated on session 6: %q", sixth)
 	}
 }
 
@@ -2475,9 +2485,16 @@ func TestCompactionFreshnessBudgetIsSizedForTheSlowPlatform(t *testing.T) {
 		t.Errorf("one dirty file cost %.2f times what %d bare git processes cost just before it in each of %d batches (%.2f); the check makes %d calls and may cost %.1f times",
 			ratio, gitCalls, len(batches), batches, gitCalls, maxRatio)
 	}
-	if win, unix := compactionBudgetFor("windows"), compactionBudgetFor("linux"); win <= unix {
-		t.Errorf("windows budget = %v against %v elsewhere: the platform where a process is expensive needs more, not the same",
-			win, unix)
+	win := compactionBudgetFor("windows")
+	mac := compactionBudgetFor("darwin")
+	lin := compactionBudgetFor("linux")
+	if mac < 2*time.Second || lin < 1500*time.Millisecond {
+		t.Errorf("non-windows budgets (%v darwin, %v linux) leave too little headroom for 7 sequential git processes on loaded CI",
+			mac, lin)
+	}
+	if win <= mac || mac <= lin {
+		t.Errorf("budget ordering = windows %v, darwin %v, linux %v: want windows > darwin > linux",
+			win, mac, lin)
 	}
 	if compactionBudgetFor(runtime.GOOS) != compactionGitBudget {
 		t.Errorf("the budget in use (%v) is not the one this platform gets (%v)",

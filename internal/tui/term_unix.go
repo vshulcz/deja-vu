@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 	"time"
 	"unsafe"
@@ -15,6 +16,8 @@ func ioctl(f *os.File, req uintptr, arg unsafe.Pointer) syscall.Errno {
 	_, _, e := syscall.Syscall(syscall.SYS_IOCTL, f.Fd(), req, uintptr(arg))
 	return e
 }
+
+var ioctlFn = ioctl
 
 // makeRaw is cfmakeraw, plus VMIN=0 VTIME=1: a read returns after a tenth of
 // a second with nothing, which is what lets the reader stop (see readLoop).
@@ -70,4 +73,27 @@ func (t *Term) watchSize() {
 			t.send(Event{Kind: EvResize, W: w, H: h})
 		}
 	}
+}
+
+// DisableEcho turns off terminal input echo on f and returns an idempotent
+// restore callback; non-TTY files return a no-op callback and false.
+func DisableEcho(f *os.File) (func(), bool) {
+	if f == nil {
+		return func() {}, false
+	}
+	var old syscall.Termios
+	if e := ioctlFn(f, ioctlGetTermios, unsafe.Pointer(&old)); e != 0 { //nolint:gosec // ioctl takes the struct's address
+		return func() {}, false
+	}
+	noEcho := old
+	noEcho.Lflag &^= syscall.ECHO
+	if e := ioctlFn(f, ioctlSetTermios, unsafe.Pointer(&noEcho)); e != 0 { //nolint:gosec // ioctl takes the struct's address
+		return func() {}, false
+	}
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			_ = ioctlFn(f, ioctlSetTermios, unsafe.Pointer(&old)) //nolint:gosec // ioctl takes the struct's address
+		})
+	}, true
 }

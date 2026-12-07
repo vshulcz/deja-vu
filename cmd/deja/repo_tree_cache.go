@@ -35,6 +35,7 @@ type repoFileTree struct {
 
 var orientTreeCache sync.Map
 var orientRepoTreeWalks atomic.Int64
+var repoTreeMtimeChecks atomic.Int64
 
 func populateRepoFileTreeMaps(t *repoFileTree) {
 	t.rel = make(map[string]bool, len(t.files))
@@ -59,6 +60,7 @@ func repoTreeDiskPath(dir, scanRoot string) string {
 }
 
 func repoTreeDirMtimesMatch(dirMtimes map[string]int64) bool {
+	repoTreeMtimeChecks.Add(1)
 	if len(dirMtimes) == 0 {
 		return false
 	}
@@ -152,11 +154,15 @@ func decodeRepoFileTreeSnapshot(data []byte, allowExpired bool) (repoFileTree, b
 	return t, true, expired
 }
 
-func orientRepoTreeCached(dir, cwd string, allowExpired bool) (repoFileTree, bool, bool) {
+func orientRepoTreeCached(dir, cwd string) (repoFileTree, bool, bool) {
 	cwd = safeScanRoot(cwd)
 	if cwd == "" {
 		return repoFileTree{}, true, false
 	}
+	return orientRepoTreeCachedForRoot(dir, cwd, true)
+}
+
+func orientRepoTreeCachedForRoot(dir, cwd string, allowExpired bool) (repoFileTree, bool, bool) {
 	if v, ok := orientTreeCache.Load(cwd); ok {
 		if cached, ok := v.(repoFileTree); ok {
 			if cached.truncated {
@@ -198,7 +204,7 @@ func orientRepoTreeTo(dir, cwd string) repoFileTree {
 	if cwd == "" {
 		return repoFileTree{}
 	}
-	if cached, hit, expired := orientRepoTreeCached(dir, cwd, false); hit && !expired {
+	if cached, hit, expired := orientRepoTreeCachedForRoot(dir, cwd, false); hit && !expired {
 		return cached
 	}
 

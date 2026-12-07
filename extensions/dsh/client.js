@@ -59,6 +59,8 @@ window.__ModuleLoader__.load({
     const LINK_PART = /^([A-Za-z][\w ]{0,20}):\s+(\S+)$/;
     // A sentence that ends on its address: " — github.com/…".
     const TRAILING_LINK = /^(.*\S)\s+—\s+(\S+)$/;
+    // A sentence with an explicit http(s) URL after a colon, optionally followed by a CLI command.
+    const COLON_LINK = /^(.*\S):\s+(https?:\/\/\S+)(?:\s+·\s+.+)?$/;
 
     // parseNotes sorts the board's lines into what the card draws: the
     // receipt, plain notes, a row of links and a sentence that is a link.
@@ -90,6 +92,12 @@ window.__ModuleLoader__.load({
         const href = t && safeHref(t[2]);
         if (href) {
           out.linked.push({ text: t[1], href });
+          continue;
+        }
+        const c = COLON_LINK.exec(rest);
+        const chref = c && safeHref(c[2]);
+        if (chref) {
+          out.linked.push({ text: c[1], href: chref });
           continue;
         }
         out.notes.push(stripName(rest));

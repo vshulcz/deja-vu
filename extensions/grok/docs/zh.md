@@ -1,6 +1,8 @@
 # Grok Build 中的 deja
 
-[English](../README.md) | 简体中文 | [繁體中文](zh-TW.md) | [日本語](ja.md) | [한국어](ko.md) | [Español](es.md) | [Português](pt.md) | [Français](fr.md) | [Deutsch](de.md) | [Русский](ru.md) | [Türkçe](tr.md) | [हिन्दी](hi.md)
+<!-- ext-lang-switcher:start -->
+[English](../README.md) | 简体中文 | [日本語](ja.md) | [한국어](ko.md) | [Русский](ru.md)
+<!-- ext-lang-switcher:end -->
 
 [![#1 Go Repository Of The Day](https://trendshift.io/api/badge/trendshift/repositories/83640/daily?language=Go)](https://trendshift.io/repositories/83640)
 
@@ -35,7 +37,7 @@ deja install --auto
 
 ## 安装后包含的能力
 
-- **`deja` MCP 工具**（8 种模式：`recall`、`fix`、`blame`、`how`、`orient`、`context`、`remember`、`handoff`）
+- **`deja` MCP 工具**（11 种模式：`recall`、`fix`、`blame`、`how`、`orient`、`context`、`remember`、`handoff`、`wip`、`review`、`origin`）
 - **`deja-history` 技能（skill）**与斜杠命令 **`/deja:recall <query>`**
 - **5 个生命周期钩子（`hooks/recall.mjs`）**：`SessionStart`、`UserPromptSubmit`、`PreToolUse`（通过 `updatedInput` 补充上下文）、`PostToolUse`（在 Grok 1.0.41 上于 `Bash` 后返回排障记忆）、`PreCompact` 与 `SessionEnd`
 
@@ -63,6 +65,8 @@ deja install --auto
 
 开发到一半需要切换工具？运行 `deja handoff --to <agent>`（或通过 MCP 调用 `handoff`），即可将当前会话的目标、已定决策、修改过的文件、通过的检查与待办工作直接交给另一个编程智能体。
 
-## ## 许可证
+## 许可证
 
 MIT
+
+<!-- source-sha256: ec8464740b4ebf24 -->

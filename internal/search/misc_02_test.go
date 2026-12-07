@@ -2288,10 +2288,11 @@ func TestOnlyTheCallLinesAreRemoved(t *testing.T) {
 	text := "looked at the release\n" +
 		`⚙ deja_recall {"query":"release discussion permission"}` + "\n" +
 		`⚙ mcp__deja__deja {"mode":"recall","q":"release discussion permission"}` + "\n" +
+		`⚙ mcp__plugin-deja_deja__deja {"mode":"recall","q":"release discussion permission"}` + "\n" +
 		`⚙ deja_session {"id":"ses_123"}` + "\n" +
 		"the missing permission was discussions: write"
 	got := withoutOwnCallLog(text)
-	for _, call := range []string{"deja_recall {", "mcp__deja__deja {", "deja_session {"} {
+	for _, call := range []string{"deja_recall {", "mcp__deja__deja {", "mcp__plugin-deja_deja__deja {", "deja_session {"} {
 		if strings.Contains(got, call) {
 			t.Errorf("the call line survived (%s): %q", call, got)
 		}

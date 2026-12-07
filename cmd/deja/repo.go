@@ -421,6 +421,11 @@ func autoEvolveRepoMemory(dir, cwd string) {
 			break
 		}
 	}
+	lockPath := filepath.Join(dir, "repo-evolve.lock")
+	_ = atomicfile.MkdirSharedAll(filepath.Dir(lockPath))
+	release, _, _ := atomicfile.TakeAdvisoryLock(lockPath, true)
+	defer release()
+
 	_, _, _, _ = sources.EvolveRepoEntries(root, incoming, 50)
 	_ = pruneFilteredRepoEntries(root, cands...)
 }
@@ -1137,7 +1142,10 @@ func mcpRememberRepo(kind, text string) (string, error) {
 // fresh clone has them before deja has indexed anything there. Dropped
 // approaches and traps lead, since they are what an agent repeats.
 func repoMemoryBlock(cwd string, pol policy.Policy, taskFiles ...string) string {
-	const maxRows, budget = 8, 900
+	maxRows, budget := 8, 900
+	if len(taskFiles) == 0 {
+		maxRows, budget = 3, 640
+	}
 	root := sources.RepoRoot(cwd)
 	if root == "" {
 		return ""

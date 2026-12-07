@@ -78,7 +78,7 @@ func (a *tuiApp) handleModal(ev tui.Event) {
 		n = len(a.shownTargets())
 	}
 	switch ev.Key { //nolint:exhaustive // other keys do nothing here
-	case tui.KeyLeft:
+	case tui.KeyLeft, tui.KeyBackTab:
 		a.m.sel--
 	case tui.KeyRight, tui.KeyTab:
 		a.m.sel++
@@ -94,7 +94,22 @@ func (a *tuiApp) handleModal(ev tui.Event) {
 			a.m.filter = a.m.filter[:k-1]
 			a.m.sel = 0
 		}
+	case tui.KeyCtrl:
+		if a.modal != modalContinue {
+			return
+		}
+		switch ev.Rune {
+		case 'u':
+			a.m.filter = nil
+			a.m.sel = 0
+		case 'w':
+			a.m.filter = dropWord(a.m.filter)
+			a.m.sel = 0
+		}
 	case tui.KeyRune:
+		if ev.Alt {
+			return
+		}
 		if a.modal == modalAgents {
 			if ev.Rune == ' ' && a.m.sel < n {
 				h := a.m.ids[a.m.sel]
@@ -155,10 +170,11 @@ func (a *tuiApp) continueIn(t continueTarget) {
 		a.copySession(s, "paste it into "+agentName(t.id))
 		return
 	}
+	dir := a.dir
 	a.after = func() error {
 		fmt.Fprintf(os.Stderr, "deja: continuing in %s\n", agentName(t.id))
 		pickedOnScreen = &s
-		return runHandoff(a.dir, []string{"--to", t.id, s.ID, "--exec"}, os.Stdout)
+		return runHandoff(dir, []string{"--to", t.id, s.ID, "--exec"}, os.Stdout)
 	}
 	a.leaving = "Continuing in " + agentName(t.id) + "…"
 	a.quit = true
@@ -268,11 +284,13 @@ func (a *tuiApp) drawAgents() {
 	for _, ac := range a.agentsAll {
 		counts[ac.h] = ac.n
 	}
+	drawn := 0
 	for i, h := range a.m.ids {
 		r, c := i/3, i%3
 		if y+r >= p.H-4 {
 			break
 		}
+		drawn = r + 1
 		box := "□ "
 		if a.m.picked[h] {
 			box = "■ "
@@ -286,7 +304,7 @@ func (a *tuiApp) drawAgents() {
 		bx := p.Put(ex+1, y+r, box, on(cGrn, bg), ex+colW)
 		a.gridEntry(bx-1, y+r, colW-(bx-1-ex), h, i == a.m.sel, false, grouped(counts[h]))
 	}
-	y += rows + 1
+	y += drawn + 1
 	bx := p.button(x, y, "↵", "Apply", true, right)
 	bx = p.button(bx+2, y, "space", "Pick", false, right)
 	bx = p.button(bx+2, y, "x", "Clear", false, right)

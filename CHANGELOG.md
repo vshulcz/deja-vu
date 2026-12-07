@@ -7,6 +7,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.25.4] - 2026-12-05
+
+Batch session deletion with `--defer-rebuild` and `--json`, multilingual
+session experience memory across English, Russian, and CJK transcripts,
+faster synchronous hooks via request-scoped repo tree caching, declarative
+`HarnessSpec` registration for the remaining MCP harnesses, and fixes across
+Cursor, Antigravity, Kimi, SQLite readers, `blame`, `recall`, and `doctor`.
+
+### Added
+
+- Batch session removal in `deja forget` and `deja delete` via repeatable `--session`, multiple positional IDs, and `--sessions-from <file|->`, with opt-in `--defer-rebuild` query-time tombstone filtering and `--json` per-session status output. Reported by @tiezbro, fixed by @gomitrah (#6253, #6256).
+- Multilingual session experience memory extracting abandoned attempts, domain concepts, adoptions, and belief revisions across EN, RU, and CJK sessions with structural gates and script prefilters (1.89 ms/op extraction, 3.60 ms median hook latency), surfacing cross-repo experience, cold-repo radar warnings, and pre-action file, plan, and spawn guards (#6289).
+- Russian documentation hub (`/ru/`) and seven localized guides, synced 12-language README comparison tables with `scripts/gendocs` parity checks, and a refreshed 128 KB `demo.gif` walkthrough (#6280, #6282, #6283, #6297).
+
+### Changed
+
+- Request-scoped `pathOrienter` and `hookRepoTree` reuse, cached `safeScanRoot` and `evalTempDir` lookups, skipped repeat-prompt localization, and short-circuited `fileReadGuardLine` checks cut local hook benchmark p50 latency from 3,229.5 ms to 597.9 ms on `hook-prompt-hit`, from 1,766.4 ms to 208.5 ms on `hook-plan`, and to 36.7 ms on unguarded `hook-tool-read` (#6301).
+- Registered the remaining 17 MCP harnesses on declarative `HarnessSpec` definitions and drove `doctorMCPConfigs` directly from the harness registry (#6264, #6281).
+
+### Fixed
+
+- Treated Cursor `state.vscdb` stores without `cursorDiskKV` (such as empty `workspaceStorage` databases) as empty in `LoadCursor` and skipped `ItemTable`-only stores in `deja doctor` while preserving corrupt-database errors. Reported by @isCopyman, fixed by @gomitrah (#6285, #6287).
+- Hydrated truncated Antigravity `content`, `thinking`, and `tool_calls` fields lazily from `transcript_full.jsonl` across full, incremental offset, and compaction parses. Reported by @audgh10-boop, fixed by @gomitrah (#6261, #6265).
+- Populated `deja blame <path>:<line> --attribution` (`user turn before edit:` and JSON `prompt` / `turn_gap`) from the nearest substantive user turn before the edit instead of the session's opening prompt. Reported by @audgh10-boop, fixed by @aloneangel45 (#6262, #6263).
+- Filtered trailing `sqlite3` `Progress` lines at EOF, passed setup dot-commands before `.sqliterc`, surfaced child crash stderr, and separated unexpected shell output from malformed row JSON in `bad sqlite json` errors. Reported by @j2h4u, fixed by @gomitrah (#6269, #6272).
+- Matched plugin-namespaced `mcp__plugin-deja_deja__deja` tool calls in Kimi `PreToolUse` hooks (`^mcp__(deja|plugin-deja_deja)__`) and cleaned up legacy unmarked entries during `deja install kimi-auto`. Reported by @fanhualuori, fixed by @gomitrah (#6270, #6274).
+- Narrowed standing-rule extraction to reject bare conversational refusals and require topic overlap, scoped MCP `blame` to the current project by default (`all_projects` override), and suppressed noisy stemmer expansions and snippetless rows on `recall` miss pages (#6299).
+- Checked actual Roo Code MCP config in `deja doctor`, folded absent harnesses in piped `doctor` output unless `--all` is passed, replaced the plaintext local-index warning with a vault-off hint, and compacted default `deja --help` to 10 core commands (`deja help --all` for full reference) (#6300).
+- Gated GitHub star prompts on earned non-empty memory deliveries (`usage.ValueCounts`), deduplicated CLI and hook state across `.starnote` and `star-tip-shown`, and fixed colon-delimited URL linking in `dsh` (#6286).
+- Ran `KeepFresh` `onStale` callbacks before publishing check completion (#6267), and ran `pinmanifests` before packing release bundles with archive version checks and Orca/CodeWhale manifest targets (#6278).
+
 ## [0.25.3] - 2026-12-02
 
 Pre-execution plan checks against recorded project decisions, subject-scoped
@@ -2954,7 +2985,8 @@ See the release notes: Antigravity harness, share redaction hardening.
 - Stdio MCP memory server with `recall` and `recall_context` tools.
 - Idempotent installers for claude-code, codex, and opencode MCP config.
 
-[Unreleased]: https://github.com/vshulcz/deja-vu/compare/v0.25.3...HEAD
+[Unreleased]: https://github.com/vshulcz/deja-vu/compare/v0.25.4...HEAD
+[0.25.4]: https://github.com/vshulcz/deja-vu/compare/v0.25.3...v0.25.4
 [0.25.3]: https://github.com/vshulcz/deja-vu/compare/v0.25.2...v0.25.3
 [0.25.2]: https://github.com/vshulcz/deja-vu/compare/v0.25.1...v0.25.2
 [0.25.1]: https://github.com/vshulcz/deja-vu/compare/v0.25.0...v0.25.1

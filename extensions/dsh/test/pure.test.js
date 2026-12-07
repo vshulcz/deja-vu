@@ -6,13 +6,13 @@
 // rule that was wrong once, not to prove the file is correct.
 
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { test } from "node:test";
 
 import apply from "../index.js";
-import { argv, contributions, exitStatus, guarded, recallArgv, recallSilence, resultText } from "../lib.js";
+import { argv, contributions, exitStatus, guarded, recallArgv, recallSilence, resolveDeja, resultText, wellKnown } from "../lib.js";
 
 const source = readFileSync(new URL("../index.js", import.meta.url), "utf8");
 
@@ -368,4 +368,33 @@ test("silence past the first page is an old deja, not an empty history", () => {
   assert.equal(recallSilence(recallArgv({ query: "x" })), "Nothing in this machine's history matches that.");
   // An offset JavaScript would print as 1e+21 is one deja cannot parse.
   assert.deepEqual(recallArgv({ query: "x", offset: 1e21 }), ["recall", "--limit", "5", "--offset", "1000000000", "x"]);
+});
+
+test("resolveDeja searches PATH then wellKnown then bundled without short-circuiting to bare exe", () => {
+  const dir = mkdtempSync(join(tmpdir(), "dsh-resolve-"));
+  try {
+    const exe = process.platform === "win32" ? "deja.exe" : "deja";
+    const dirNamedDeja = join(dir, "path-dir");
+    mkdirSync(join(dirNamedDeja, exe), { recursive: true });
+
+    const pathHitDir = join(dir, "path-bin");
+    mkdirSync(pathHitDir, { recursive: true });
+    const pathBin = join(pathHitDir, exe);
+    writeFileSync(pathBin, "#!/bin/sh\nexit 0\n");
+    if (process.platform !== "win32") chmodSync(pathBin, 0o755);
+
+    const emptyHome = join(dir, "empty-home");
+    const fakeBundled = join(dir, "bundled", exe);
+    mkdirSync(join(dir, "bundled"), { recursive: true });
+    writeFileSync(fakeBundled, "#!/bin/sh\nexit 0\n");
+    if (process.platform !== "win32") chmodSync(fakeBundled, 0o755);
+
+    assert.equal(resolveDeja("deja-nonexistent-test-bin-9999", { env: { PATH: pathHitDir }, home: emptyHome, bundledResolve: () => fakeBundled }), "deja-nonexistent-test-bin-9999");
+    assert.equal(resolveDeja(undefined, { env: { DEJA_BIN: join(dir, "missing-bin", exe), PATH: `${dirNamedDeja}${delimiter}${pathHitDir}` }, home: emptyHome, bundledResolve: () => fakeBundled }), pathBin);
+    assert.equal(resolveDeja(undefined, { env: { PATH: dirNamedDeja }, home: emptyHome, bundledResolve: () => fakeBundled }), fakeBundled);
+    const winWellKnown = wellKnown("C:\\Users\\alex", "win32", { LOCALAPPDATA: "C:\\Users\\alex\\AppData\\Local" });
+    assert.ok(winWellKnown.some((p) => p.endsWith("deja\\bin\\deja.exe") || p.endsWith("deja/bin/deja.exe")));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

@@ -243,6 +243,7 @@ var commandSpecs = []CommandSpec{
 		Flags: []FlagSpec{
 			{Name: "--rebuild"},
 			{Name: "--quiet"},
+			{Name: "--allow-partial"},
 		},
 	},
 	{
@@ -717,6 +718,25 @@ type mcpHandoffArgs struct {
 	Project string `json:"project"`
 }
 
+type mcpWipArgs struct {
+	Project string `json:"project"`
+	Harness string `json:"harness"`
+}
+
+type mcpReviewArgs struct {
+	Rev     string    `json:"rev"`
+	Harness string    `json:"harness"`
+	Project string    `json:"project"`
+	Limit   mcpNumber `json:"limit"`
+}
+
+type mcpOriginArgs struct {
+	Rev     string    `json:"rev"`
+	Harness string    `json:"harness"`
+	Project string    `json:"project"`
+	Limit   mcpNumber `json:"limit"`
+}
+
 // mcpModeSpec is the single metadata record for each mode exposed on the MCP `deja` tool.
 type mcpModeSpec struct {
 	Mode           string
@@ -804,6 +824,34 @@ var mcpModeSpecs = []mcpModeSpec{
 		AcceptsProject: true,
 		AcceptsHarness: true,
 		ArgsType:       reflect.TypeFor[mcpHandoffArgs](),
+	},
+	{
+		Mode:           "wip",
+		Target:         "wip",
+		Summary:        "resume active project work.",
+		AcceptsProject: true,
+		AcceptsHarness: true,
+		ArgsType:       reflect.TypeFor[mcpWipArgs](),
+	},
+	{
+		Mode:           "review",
+		Target:         "review",
+		Summary:        "notes/sessions for changed files (q: rev/range).",
+		QField:         "rev",
+		AcceptsProject: true,
+		AcceptsHarness: true,
+		AcceptsLimit:   true,
+		ArgsType:       reflect.TypeFor[mcpReviewArgs](),
+	},
+	{
+		Mode:           "origin",
+		Target:         "origin",
+		Summary:        "session that wrote a commit (q: rev/range).",
+		QField:         "rev",
+		AcceptsProject: true,
+		AcceptsHarness: true,
+		AcceptsLimit:   true,
+		ArgsType:       reflect.TypeFor[mcpOriginArgs](),
 	},
 }
 

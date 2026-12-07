@@ -1,7 +1,9 @@
 # deja-vu for Neovim
 
 [![#1 Go Repository Of The Day](https://trendshift.io/api/badge/trendshift/repositories/83640/daily?language=Go)](https://trendshift.io/repositories/83640)
-[English](../README.md) | [简体中文](zh.md) | [繁體中文](zh-TW.md) | 日本語 | [한국어](ko.md) | [Español](es.md) | [Português](pt.md) | [Français](fr.md) | [Deutsch](de.md) | [Русский](ru.md) | [Türkçe](tr.md) | [हिन्दी](hi.md)
+<!-- ext-lang-switcher:start -->
+[English](../README.md) | [简体中文](zh.md) | 日本語 | [한국어](ko.md) | [Русский](ru.md)
+<!-- ext-lang-switcher:end -->
 
 **[deja-vu](https://github.com/vshulcz/deja-vu)** の一部（**< 1 ms** SQLite FTS5 検索 · インデックスサイズ **~4%** · 取込時 LLM トークン **0**）· [ドキュメント](https://vshulcz.github.io/deja-vu/) · [ブラウザデモ](https://vshulcz.github.io/deja-vu/view/) · [ベンチマーク](https://vshulcz.github.io/deja-vu/guide/benchmarks.html)
 
@@ -87,3 +89,5 @@ Neovim 内で `:checkhealth deja` を実行すると、バイナリの検出状�
 作業の途中でツールを切り替えるときは、`deja handoff --to <agent>`（または MCP 経由で `handoff`）を実行するだけで、目標・決定事項・変更ファイル・通過したテスト・残作業を別エージェントへ引き継げます。
 
 [deja-vu](https://github.com/vshulcz/deja-vu) の一部です。MIT。
+
+<!-- source-sha256: e78c0ee350d248f2 -->

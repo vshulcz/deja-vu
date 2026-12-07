@@ -358,6 +358,7 @@ func planFindingsIn(dir, cwd, plan, sessionID string) []string {
 		extraFindings = append(extraFindings, planLifecycleDecisionFindings(dir, proseSteps, pol, projects, sessionID, extraFindings, seen)...)
 		extraFindings = append(extraFindings, planFileGuardrailFindings(dir, cwd, plan, pol, projects, sessionID, extraFindings, seen)...)
 		extraFindings = append(extraFindings, planCoupledFileFindings(dir, cwd, plan, pol, projects, sessionID, extraFindings, seen)...)
+		extraFindings = append(extraFindings, planExperienceFindings(dir, cwd, plan, pol, projects, sessionID, extraFindings, seen)...)
 	}
 
 	matches := planFrictionLookup(dir, steps, keep, planFindingLimit)
@@ -1101,7 +1102,7 @@ func planCoupledFileFindings(
 	if len(names) == 0 {
 		return out
 	}
-	pairs := orientCoChangePairs(dir, names, cwd, orientFiles(dir, names, cwd), policy.ActivationAuto)
+	pairs := orientCoChangePairs(dir, names, cwd, orientFilesWithTree(dir, names, cwd, true), policy.ActivationAuto)
 	for _, pair := range pairs {
 		parts := strings.SplitN(pair, " (", 2)
 		if len(parts) != 2 {

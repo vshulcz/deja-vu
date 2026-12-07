@@ -55,6 +55,9 @@ const (
 	// questions, and one journal line for both would make it impossible to see
 	// whether the map is ever asked for.
 	KindOrient = "orient"
+	KindWip    = "wip"
+	KindReview = "review"
+	KindOrigin = "origin"
 	// KindTool is the PreToolUse hook injection — one line about a command or
 	// file the agent is acting on. It is deduped per session, so it counts a
 	// distinct fact served, not every action. Leaving it out made deja's most
@@ -534,6 +537,47 @@ func Totals(indexDir string) Summary {
 		out.EmptyResultRate = float64(empty) / float64(out.Recalls)
 	}
 	out.Compaction = CompactionRecoverySummary(indexDir)
+	return out
+}
+
+// ValueSummary counts retained non-empty memory deliveries from the usage log.
+type ValueSummary struct {
+	// Active counts targeted deliveries where deja answered a specific query,
+	// prompt, error, command, or tool action.
+	Active int
+	// Total is Active plus session-start hook injections that carried at least
+	// one prior project session.
+	Total int
+}
+
+// ValueCounts counts retained deliveries where deja handed an agent real
+// memory (excluding empty results, env-only hook blocks, human CLI searches,
+// write/measurement rows, and future-dated records).
+func ValueCounts(indexDir string) ValueSummary {
+	var out ValueSummary
+	now := time.Now()
+	for _, e := range read(Path(indexDir)) {
+		if ahead(e.Time, now) {
+			continue
+		}
+		switch {
+		case servedKind(e.Kind), e.Kind == KindFix, e.Kind == KindHow, e.Kind == KindOrient,
+			e.Kind == KindWip, e.Kind == KindReview, e.Kind == KindOrigin, e.Kind == KindTool:
+			if !e.Empty {
+				out.Active++
+				out.Total++
+			}
+		case e.Kind == KindDejaVu:
+			if e.Sessions > 0 {
+				out.Active++
+				out.Total++
+			}
+		case e.Kind == KindHook:
+			if !e.Empty && e.Sessions > 0 {
+				out.Total++
+			}
+		}
+	}
 	return out
 }
 

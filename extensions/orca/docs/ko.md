@@ -1,6 +1,8 @@
 # deja-vu for Orca
 
-[English](../README.md) | [简体中文](zh.md) | [繁體中文](zh-TW.md) | [日本語](ja.md) | 한국어 | [Español](es.md) | [Português](pt.md) | [Français](fr.md) | [Deutsch](de.md) | [Русский](ru.md) | [Türkçe](tr.md) | [हिन्दी](hi.md)
+<!-- ext-lang-switcher:start -->
+[English](../README.md) | [简体中文](zh.md) | [日本語](ja.md) | 한국어 | [Русский](ru.md)
+<!-- ext-lang-switcher:end -->
 
 `deja`용 Orca v2 `trusted-worker` 플러그인입니다. `deja`를 설치하기 전의 세션을 포함해 53개 AI 코딩 도구(Claude Code, Codex, Cursor, opencode, Gemini CLI, Orca 등)의 세션 메모리를 Orca에서 바로 불러옵니다.
 
@@ -47,3 +49,5 @@ git을 통해 `.deja/memory.jsonl`에 검증된 프로젝트 결정 사항과 �
 ## 라이선스
 
 [MIT](../LICENSE)
+
+<!-- source-sha256: 6960ace58fef15e8 -->

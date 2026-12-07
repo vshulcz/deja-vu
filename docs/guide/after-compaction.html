@@ -4,11 +4,14 @@
 <script>document.documentElement.className=document.documentElement.className.replace("no-js","js")</script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>What compaction drops, and how to get it back — deja-vu</title>
+<title>Recover Context After Claude Code Compaction — deja-vu</title>
 <meta name="description" content="What a compaction keeps and what it drops, measured over 43 real ones, and how to recover the commands, errors and edits the summary left out.">
 <link rel="canonical" href="https://vshulcz.github.io/deja-vu/guide/after-compaction.html">
+<link rel="alternate" hreflang="en" href="https://vshulcz.github.io/deja-vu/guide/after-compaction.html">
+<link rel="alternate" hreflang="ru" href="https://vshulcz.github.io/deja-vu/ru/guide/after-compaction.html">
+<link rel="alternate" hreflang="x-default" href="https://vshulcz.github.io/deja-vu/guide/after-compaction.html">
 <meta property="og:type" content="article">
-<meta property="og:title" content="What compaction drops, and how to get it back">
+<meta property="og:title" content="Recover Context After Claude Code Compaction">
 <meta property="og:description" content="What a compaction keeps and what it drops, measured over 43 real ones, and how to recover the commands, errors and edits the summary left out.">
 <meta property="og:url" content="https://vshulcz.github.io/deja-vu/guide/after-compaction.html">
 <meta property="og:image" content="https://vshulcz.github.io/deja-vu/assets/og-after-compaction.png">
@@ -25,14 +28,14 @@
 <meta property="og:image:width" content="1280">
 <meta property="og:image:height" content="640">
 <meta property="og:image:alt" content="What compaction drops: 77% of prose decisions survive vs 0.2% of shell commands across 43 real compactions">
-<meta name="twitter:title" content="What compaction drops, and how to get it back">
+<meta name="twitter:title" content="Recover Context After Claude Code Compaction">
 <meta name="twitter:description" content="What a compaction keeps and what it drops, measured over 43 real ones, and how to recover the commands, errors and edits the summary left out.">
 <meta name="twitter:image" content="https://vshulcz.github.io/deja-vu/assets/og-after-compaction.png">
 <meta name="twitter:image:alt" content="What compaction drops: 77% of prose decisions survive vs 0.2% of shell commands across 43 real compactions">
 <link rel="apple-touch-icon" href="../assets/icon.svg">
 <link rel="sitemap" type="application/xml" href="https://vshulcz.github.io/deja-vu/sitemap.xml">
 <link rel="describedby" type="text/markdown" href="https://vshulcz.github.io/deja-vu/llms.txt">
-<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "What compaction drops, and how to get it back", "description": "What a context compaction keeps and what it silently drops — measured over 43 real compactions — and how to recover the commands, errors and edits the summary left out.", "url": "https://vshulcz.github.io/deja-vu/guide/after-compaction.html", "inLanguage": "en", "author": {"@type": "Person", "name": "vshulcz"}, "publisher": {"@type": "Person", "name": "vshulcz"}, "mainEntityOfPage": {"@type": "WebPage", "@id": "https://vshulcz.github.io/deja-vu/guide/after-compaction.html"}, "isPartOf": {"@type": "WebSite", "name": "deja-vu", "url": "https://vshulcz.github.io/deja-vu/"}, "datePublished": "2026-08-24", "dateModified": "2026-11-24"}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Recover Context After Claude Code Compaction", "description": "What a context compaction keeps and what it silently drops — measured over 43 real compactions — and how to recover the commands, errors and edits the summary left out.", "url": "https://vshulcz.github.io/deja-vu/guide/after-compaction.html", "inLanguage": "en", "author": {"@type": "Person", "name": "vshulcz"}, "publisher": {"@type": "Person", "name": "vshulcz"}, "mainEntityOfPage": {"@type": "WebPage", "@id": "https://vshulcz.github.io/deja-vu/guide/after-compaction.html"}, "isPartOf": {"@type": "WebSite", "name": "deja-vu", "url": "https://vshulcz.github.io/deja-vu/"}, "datePublished": "2026-08-24", "dateModified": "2026-11-24"}</script>
 <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"deja-vu","item":"https://vshulcz.github.io/deja-vu/"},{"@type":"ListItem","position":2,"name":"After compaction","item":"https://vshulcz.github.io/deja-vu/guide/after-compaction.html"}]}</script>
 <script type="application/ld+json">{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"What does context compaction actually keep?","acceptedAnswer":{"@type":"Answer","text":"Measured over 43 real compactions: 77% of the decisions survived the summary and 0.2% of the commands that had been run. Reasoning is summarised; the exact invocations, error text and edited spans are dropped."}},{"@type":"Question","name":"Can I recover what a compaction dropped?","acceptedAnswer":{"@type":"Answer","text":"Yes, if the full transcript is still on disk. Harnesses write the whole session to a log file; the compaction only shortens what is in the model context, not what was written."}},{"@type":"Question","name":"How do I stop losing work to compaction?","acceptedAnswer":{"@type":"Answer","text":"Index the transcripts and let the agent search them, so the summary stops being the only copy. Indexing before compaction runs keeps the session searchable even after the window collapses."}}]}</script>
 <style>

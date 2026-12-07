@@ -83,6 +83,138 @@ func TestStarTipSharedGroupMode(t *testing.T) {
 	}
 }
 
+func TestCLIStarTipRespectsStarnoteAndValueCounts(t *testing.T) {
+	t.Run("starnote suppresses CLI tip", func(t *testing.T) {
+		dir := filepath.Join(t.TempDir(), "index")
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(dir+".starnote", []byte("1\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if got := cliStarTipLine(dir, 20, starTipLine); got != "" {
+			t.Fatalf("cliStarTipLine with .starnote = %q, want empty", got)
+		}
+		if _, err := os.Stat(filepath.Join(dir, "star-tip-shown")); err == nil {
+			t.Fatal("star-tip-shown written when .starnote already existed")
+		}
+	})
+
+	t.Run("retained event count replaces bytes from StatusCounters", func(t *testing.T) {
+		dir := filepath.Join(t.TempDir(), "index")
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		// One large injection carries 2400 bytes, not 2400 recalls.
+		usage.RecordResult(dir, usage.KindHook, 2400, 2, false)
+		if got := cliStarTipLine(dir, usage.ValueCounts(dir).Total, starTipLine); got != "" {
+			t.Fatalf("1 real hook (2400 B) triggered CLI tip unexpectedly: %q", got)
+		}
+		if _, err := os.Stat(filepath.Join(dir, "star-tip-shown")); err == nil {
+			t.Fatal("star-tip-shown written after only 1 hook event")
+		}
+		for range 14 {
+			usage.RecordResult(dir, usage.KindRecall, 300, 1, false)
+		}
+		if got := cliStarTipLine(dir, usage.ValueCounts(dir).Total, starTipLine); !strings.Contains(got, "gh repo star vshulcz/deja-vu") {
+			t.Fatalf("at 15 retained events got %q, want star tip", got)
+		}
+		if got := cliStarTipLine(dir, usage.ValueCounts(dir).Total, starTipLine); got != "" {
+			t.Fatalf("second CLI tip call = %q, want empty", got)
+		}
+	})
+}
+
+func TestCLIStarTipCallersAndWriteError(t *testing.T) {
+	prevAsk := cliStarTipAsk
+	cliStarTipAsk = starTipLine
+	t.Cleanup(func() { cliStarTipAsk = prevAsk })
+
+	seedCLIStarEnv := func(t *testing.T, recalls int) string {
+		t.Helper()
+		tmp := writeEditFixture(t)
+		t.Setenv("DEJA_CLAUDE_ROOT", filepath.Join(tmp, "claude"))
+		dir := index.DefaultDir()
+		if err := index.Ensure(dir, "", true, nil); err != nil {
+			t.Fatal(err)
+		}
+		for range recalls {
+			usage.RecordResult(dir, usage.KindRecall, 300, 1, false)
+		}
+		return tmp
+	}
+
+	t.Run("starLine returns empty when starnote write fails", func(t *testing.T) {
+		missingDir := filepath.Join(t.TempDir(), "missing", "idx")
+		if got := starLine(missingDir); got != "" {
+			t.Fatalf("starLine with unwritable parent = %q, want empty", got)
+		}
+	})
+
+	t.Run("install prints CLI star tip once", func(t *testing.T) {
+		seedCLIStarEnv(t, 15)
+		_, stderr, err := captureRunBoth(t, "install", "cherrystudio", "--no-index")
+		if err != nil {
+			t.Fatalf("install: %v", err)
+		}
+		if !strings.Contains(stderr, "deja has answered 15 recalls on this machine") {
+			t.Fatalf("install stderr = %q, want 15-recall star prompt", stderr)
+		}
+		_, stderr, err = captureRunBoth(t, "install", "cherrystudio", "--no-index")
+		if err != nil {
+			t.Fatalf("second install: %v", err)
+		}
+		if strings.Contains(stderr, "gh repo star vshulcz/deja-vu") {
+			t.Fatalf("second install stderr = %q, want no repeated star prompt", stderr)
+		}
+	})
+
+	t.Run("brief prints CLI star tip", func(t *testing.T) {
+		seedCLIStarEnv(t, 15)
+		stdout, _, err := captureRunBoth(t, "brief")
+		if err != nil {
+			t.Fatalf("brief: %v", err)
+		}
+		if !strings.Contains(stdout, "star       ") || !strings.Contains(stdout, "gh repo star vshulcz/deja-vu") {
+			t.Fatalf("brief stdout = %q, want star line", stdout)
+		}
+	})
+
+	t.Run("handoff prints CLI star tip on stderr", func(t *testing.T) {
+		seedCLIStarEnv(t, 0)
+		_, stderr, err := captureRunBoth(t, "handoff", "--to", "codex", "claude-edit")
+		if err != nil {
+			t.Fatalf("handoff: %v", err)
+		}
+		if !strings.Contains(stderr, "gh repo star vshulcz/deja-vu") {
+			t.Fatalf("handoff stderr = %q, want star tip", stderr)
+		}
+	})
+
+	t.Run("restore prints CLI star tip on stderr", func(t *testing.T) {
+		tmp := seedCLIStarEnv(t, 0)
+		outPath := filepath.Join(tmp, "recovered.txt")
+		_, stderr, err := captureRunBoth(t, "restore", "retry.go", "--span", "3", "-o", outPath)
+		if err != nil {
+			t.Fatalf("restore: %v", err)
+		}
+		if !strings.Contains(stderr, "gh repo star vshulcz/deja-vu") {
+			t.Fatalf("restore stderr = %q, want star tip", stderr)
+		}
+	})
+
+	t.Run("stats prints CLI star tip on stdout", func(t *testing.T) {
+		seedCLIStarEnv(t, 15)
+		stdout, _, err := captureRunBoth(t, "stats")
+		if err != nil {
+			t.Fatalf("stats: %v", err)
+		}
+		if !strings.Contains(stdout, "gh repo star vshulcz/deja-vu") {
+			t.Fatalf("stats stdout = %q, want star tip", stdout)
+		}
+	})
+}
+
 func TestDoctorSharedIndexClientSuppressesDeniedExternalStoreWarning(t *testing.T) {
 	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
 		t.Skip("permission refusal requires non-root POSIX permissions")
@@ -915,7 +1047,10 @@ func TestEveryStoreListingCountsTheRestOfTheHarnesses(t *testing.T) {
 		{file: "kimi.plugin.json", named: 4, shape: "Claude Code, Codex, Cursor, opencode and %s more"},
 		{file: "gemini-extension.json", named: 4, shape: "Gemini CLI, Claude Code, Codex, Cursor and %s more"},
 		{file: ".claude-plugin/marketplace.json", named: 4, shape: "Claude Code, Codex, Cursor, opencode and %s more agents"},
+		{file: ".codex-plugin/plugin.json", named: 4, shape: "Claude Code, Codex, Cursor, opencode and %s more agents"},
 		{file: "codex-plugin/.codex-plugin/plugin.json", named: 4, shape: "Claude Code, Codex, Cursor, opencode and %s more agents"},
+		{file: ".cursor-plugin/marketplace.json", named: 3, shape: "Cursor, Claude Code, Codex and %s more agents"},
+		{file: "qwen-extension.json", named: 4, shape: "Qwen Code, Claude Code, Codex, Cursor and %s more"},
 		{file: "extensions/kimi/kimi.plugin.json", named: 4, shape: "Claude Code, Codex, Cursor, opencode and %s more"},
 		{file: ".grok-plugin/marketplace.json", named: 4, shape: "Claude Code, Codex, Cursor, opencode and %s more"},
 		{file: "extensions/grok/.grok-plugin/plugin.json", named: 4, shape: "Claude Code, Codex, Cursor, opencode and %s more"},
@@ -951,8 +1086,9 @@ func TestNoStoreListingUndercountsWithADozen(t *testing.T) {
 	root := filepath.Join("..", "..")
 	for _, f := range []string{
 		"plugin.json", ".antigravity-plugin/plugin.json", "antigravity-plugin/plugin.json",
-		"kimi.plugin.json", "gemini-extension.json",
-		".claude-plugin/marketplace.json", "codex-plugin/.codex-plugin/plugin.json",
+		"kimi.plugin.json", "gemini-extension.json", "qwen-extension.json",
+		".claude-plugin/marketplace.json", ".codex-plugin/plugin.json", "codex-plugin/.codex-plugin/plugin.json",
+		".cursor-plugin/marketplace.json",
 		"docs/guide/forgetting.html",
 	} {
 		b, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(f)))
@@ -3123,47 +3259,54 @@ func switcherLine(text string) string {
 	return ""
 }
 
-// rosterHead is where the list starts. It is the same three names in every
-// language because they are product names, which is what makes this checkable
-// at all.
-const rosterHead = "Claude Code · Claw Code · Cline · Codex CLI"
-
-// rosterTail closes it: "Zed" and the sentence-ending mark, which is a full
-// stop in the Latin-script pages and an ideographic one in the Chinese pages.
-var rosterTail = regexp.MustCompile(`Zed\s*[.。]`)
+// matrixRosterLine extracts the first non-empty line inside the generated
+// <!-- matrix:start --> ... <!-- matrix:end --> block.
+func matrixRosterLine(text string) (string, bool) {
+	const startMarker = "<!-- matrix:start -->"
+	const endMarker = "<!-- matrix:end -->"
+	_, afterStart, ok := strings.Cut(text, startMarker)
+	if !ok {
+		return "", false
+	}
+	block, _, ok := strings.Cut(afterStart, endMarker)
+	if !ok {
+		return "", false
+	}
+	for line := range strings.SplitSeq(block, "\n") {
+		if trimmed := strings.TrimSpace(line); trimmed != "" {
+			return trimmed, true
+		}
+	}
+	return "", false
+}
 
 func TestTheTranslatedReadmesListEveryHarnessTheRegistryHas(t *testing.T) {
 	root := filepath.Join("..", "..")
 	n := registryHarnessCount(t, root)
 
-	// English and Japanese carry the capability matrix instead of a prose
-	// roster, and the two English tests already count that. Every file that
-	// does spell the list out has to spell all of it.
 	listed := 0
 	for _, l := range readmeLanguages {
 		b, err := os.ReadFile(filepath.Join(root, l.file))
 		if err != nil {
 			continue // the test above reports a missing file
 		}
-		text := string(b)
-		start := strings.Index(text, rosterHead)
-		if start < 0 {
+		line, ok := matrixRosterLine(string(b))
+		if !ok {
+			t.Errorf("%s is missing <!-- matrix:start -->...<!-- matrix:end --> roster", l.file)
 			continue
 		}
-		end := rosterTail.FindStringIndex(text[start:])
-		if end == nil {
-			t.Errorf("%s starts the harness roster and never closes it on Zed", l.file)
+		if !strings.HasSuffix(line, ".") {
+			t.Errorf("%s matrix roster does not close with '.': %q", l.file, line)
 			continue
 		}
-		block := strings.ReplaceAll(text[start:start+end[1]], "\n", " ")
-		got := len(strings.Split(block, "·"))
+		got := len(strings.Split(strings.TrimSuffix(line, "."), " &middot; "))
 		if got != n {
 			t.Errorf("%s lists %d harnesses; the registry has %d", l.file, got, n)
 		}
 		listed++
 	}
-	if listed < 8 {
-		t.Fatalf("only %d READMEs spell out the roster — the phrasing changed and this test stopped seeing it", listed)
+	if listed != len(readmeLanguages) {
+		t.Fatalf("only %d/%d READMEs expose the matrix roster — the marker format changed", listed, len(readmeLanguages))
 	}
 }
 

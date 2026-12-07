@@ -19,9 +19,15 @@ import (
 	"github.com/vshulcz/deja-vu/internal/sources"
 )
 
+// execInteractive hands the terminal over to a resumed or handed-off harness.
+// Overridden in tests so --exec cases never replace the test binary.
+var execInteractive = proc.ExecInteractive
+
+var resumeFlags = []string{"--exec", "--write-back", "--app"}
+
 // runResume turns a found session into the command that reopens it in its
-// native harness. Prints the command by default; --exec runs it with the
-// terminal attached.
+// native harness. Prints the command by default; --exec hands the terminal over
+// to it, replacing this process via execve on Unix.
 func runResume(dir string, args []string, stdout io.Writer) error {
 	if len(args) < 1 {
 		return idPrefixNeeded(dir, "resume needs an id prefix", "resume needs an id prefix (see `deja last`)")
@@ -45,7 +51,7 @@ func runResume(dir string, args []string, stdout io.Writer) error {
 		// stray word, silently replaced the id and the refusal named it as the
 		// session that was missing (#2251).
 		if strings.HasPrefix(a, "-") && a != "-" {
-			return fmt.Errorf("resume: unknown flag %q — it takes an id-prefix, --write-back, --exec and --app", a)
+			return unknownFlag("resume", a, resumeFlags)
 		}
 		sel, serr := cliarg.ParseSelector(a)
 		if serr != nil {
@@ -132,12 +138,7 @@ func runResume(dir string, args []string, stdout io.Writer) error {
 	if err != nil {
 		return err
 	}
-	c := proc.InteractiveCommandContext(context.Background(), parts[0], parts[1:]...)
-	if dir != "" {
-		c.Dir = dir
-	}
-	c.Stdin, c.Stdout, c.Stderr = os.Stdin, os.Stdout, os.Stderr
-	return c.Run()
+	return execInteractive(dir, parts)
 }
 
 // openInCodexApp opens a Codex session in the ChatGPT desktop app, which
