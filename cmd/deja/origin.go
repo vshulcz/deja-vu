@@ -117,6 +117,10 @@ var originFlags = []string{"--json", "--harness", "--project", "--limit"}
 func parseOrigin(args []string) (originOptions, error) {
 	o := originOptions{Limit: originDefaultLimit}
 	afterDashDash := false
+	// Only the flags that take a value split on `=`: splitting `--json=false`
+	// injected `false` as a stray revision, and an unknown `--key=value` lost
+	// its suffix before the error could quote it (#6416).
+	args = splitKnownValueFlags(args, "--harness", "--project", "--limit")
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		if afterDashDash {
@@ -132,10 +136,6 @@ func parseOrigin(args []string) (originOptions, error) {
 		if a == "--" {
 			afterDashDash = true
 			continue
-		}
-		if name, val, ok := strings.Cut(a, "="); ok && strings.HasPrefix(name, "-") {
-			args = append(args[:i+1], append([]string{val}, args[i+1:]...)...)
-			a = name
 		}
 		switch a {
 		case "--json":
