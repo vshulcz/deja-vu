@@ -238,6 +238,21 @@ func resetAllSnapshots() {
 	snapshots.mu.Unlock()
 }
 
+// ReleaseCaches rests the freshness keeper until the next query and drops
+// this process's snapshot store: manifests, session tables and views, token
+// catalogs, bucket directories, co-occurrence, fix pairs and file counts.
+// Reads after release start from disk as on the first call. Running readers
+// keep the references they hold, but a load publishing against a dropped
+// snapshot's epoch cannot cache its result.
+func ReleaseCaches() {
+	if k := keeper.Load(); k != nil {
+		k.checkMu.Lock()
+		defer k.checkMu.Unlock()
+		k.queried.Store(keepReleased)
+	}
+	resetAllSnapshots()
+}
+
 func resetAllSnapshotsForTest() {
 	resetAllSnapshots()
 }

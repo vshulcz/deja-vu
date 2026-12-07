@@ -73,6 +73,16 @@ under common client limits (opencode gives up at 30 seconds, Codex at 60). Set
 Go duration (`1m`, `40s`), or `0` to turn the deadline off. A value that does
 not parse, or a negative one, keeps the 20 second default.
 
+A server keeps what it read to answer quickly — the token catalog above all,
+about 100 MB on a store of four million words — while calls keep coming. Five
+minutes after the last call that reads the index finishes (or after startup
+if there are none), the server releases those caches and returns memory to
+the system; `ping`, `tools/list`, `prompts/list` and `resources/templates/list`
+do not reset the wait. The next call that needs the index reads it from disk
+again. Set `DEJA_MCP_IDLE_RELEASE` to change the wait, in seconds (`45`, `2.5`)
+or as a Go duration (`10m`), or set it to `0` to disable this release and keep
+the index caches. A negative or invalid value keeps the five-minute default.
+
 ## The JSON surfaces
 
 `deja search`, `blame`, `fix`, `how`, `files`, `wip`, `last`, `show`, `stats`,

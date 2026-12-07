@@ -603,7 +603,7 @@ func TestMCPConcurrentMultiClientACLIsolation(t *testing.T) {
 	sockPath := shortUnixSockPath(t, "acl.sock")
 	stopUDS := startTestUnixSocketServer(t, dir, sockPath, false)
 
-	handler := newMCPHTTPHandler(dir, false, "http-bearer")
+	handler := newMCPHTTPHandler(dir, false, "http-bearer", false, nil)
 	var wg sync.WaitGroup
 	errs := make(chan string, 64)
 	failf := func(format string, args ...any) {
@@ -1146,23 +1146,23 @@ func TestMCPUnixSocketEdgeCases(t *testing.T) {
 	)
 	var outBuf bytes.Buffer
 	firstHdr, rest, _ := strings.Cut(clStream, "\n")
-	serveMCPContentLength(dir, false, "", sess, []byte(firstHdr+"\n"), bufio.NewReader(strings.NewReader(rest)), &outBuf)
+	serveMCPContentLength(dir, false, "", sess, []byte(firstHdr+"\n"), bufio.NewReader(strings.NewReader(rest)), &outBuf, nil)
 	if !bytes.Contains(outBuf.Bytes(), []byte("Content-Length:")) {
 		t.Fatalf("serveMCPContentLength multi-frame wrote no framed output: %q", outBuf.String())
 	}
 
 	// Two frames written to failWriter forces srv.writeErr() != nil check on loop re-entry.
-	serveMCPContentLength(dir, false, "", sess, []byte(firstHdr+"\n"), bufio.NewReader(strings.NewReader(rest)), failWriter{})
+	serveMCPContentLength(dir, false, "", sess, []byte(firstHdr+"\n"), bufio.NewReader(strings.NewReader(rest)), failWriter{}, nil)
 
 	// Oversized header line (>64KiB) hits bufio.ErrBufferFull both initially and inside header loop.
 	bigHdr := bytes.Repeat([]byte("X"), 70*1024)
 	var bigOut bytes.Buffer
-	serveMCPContentLength(dir, false, "", sess, []byte("X-Ok: 1\r\n"), bufio.NewReaderSize(bytes.NewReader(bigHdr), 64*1024), &bigOut)
+	serveMCPContentLength(dir, false, "", sess, []byte("X-Ok: 1\r\n"), bufio.NewReaderSize(bytes.NewReader(bigHdr), 64*1024), &bigOut, nil)
 	if !bytes.Contains(bigOut.Bytes(), []byte("-32700")) {
 		t.Fatalf("serveMCPContentLength oversized secondary header = %q, want -32700", bigOut.String())
 	}
 	var bigOut2 bytes.Buffer
-	serveMCPContentLength(dir, false, "", sess, nil, bufio.NewReaderSize(bytes.NewReader(bigHdr), 64*1024), &bigOut2)
+	serveMCPContentLength(dir, false, "", sess, nil, bufio.NewReaderSize(bytes.NewReader(bigHdr), 64*1024), &bigOut2, nil)
 	if !bytes.Contains(bigOut2.Bytes(), []byte("-32700")) {
 		t.Fatalf("serveMCPContentLength oversized initial header = %q, want -32700", bigOut2.String())
 	}
@@ -1173,7 +1173,7 @@ func TestMCPUnixSocketEdgeCases(t *testing.T) {
 		_, _ = io.WriteString(p2, "POST /mcp HTTP/1.1\r\n")
 		_ = p2.Close()
 	}()
-	if serveMCPUnixConn(dir, false, "", p1, cl2, closedStop) {
+	if serveMCPUnixConn(dir, false, "", p1, cl2, closedStop, nil) {
 		t.Fatal("serveMCPUnixConn with closed stop unexpectedly forwarded HTTP conn")
 	}
 	_ = p1.Close()
@@ -1183,7 +1183,7 @@ func TestMCPUnixSocketEdgeCases(t *testing.T) {
 		_, _ = io.WriteString(q2, "X")
 		_ = q2.Close()
 	}()
-	if serveMCPUnixConn(dir, false, "", q1, cl2, t.Context().Done()) {
+	if serveMCPUnixConn(dir, false, "", q1, cl2, t.Context().Done(), nil) {
 		t.Fatal("serveMCPUnixConn short EOF unexpectedly forwarded HTTP conn")
 	}
 	_ = q1.Close()
@@ -1411,7 +1411,7 @@ func TestMCPUnixSocketCoverageEdges(t *testing.T) {
 	// mcp.go serveMCPBuffered nil session, blank lines, unauthed batch, and empty auth token.
 	var mcpBuf bytes.Buffer
 	batchIn := "\n[{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}]\n{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"ping\"}\n"
-	if sErr := serveMCPBuffered(dir, bufio.NewReader(strings.NewReader(batchIn)), &mcpBuf, false, nil, "secret-tok"); sErr != nil {
+	if sErr := serveMCPBuffered(dir, bufio.NewReader(strings.NewReader(batchIn)), &mcpBuf, false, nil, "secret-tok", nil); sErr != nil {
 		t.Fatalf("serveMCPBuffered: %v", sErr)
 	}
 	if !strings.Contains(mcpBuf.String(), "-32001") {
@@ -1647,7 +1647,7 @@ func TestHandleAcceptedMCPUnixConnDrainsBeforeClose(t *testing.T) {
 			done := make(chan struct{})
 			go func() {
 				defer close(done)
-				handleAcceptedMCPUnixConn(dir, false, "", srvConn, httpLn, stop)
+				handleAcceptedMCPUnixConn(dir, false, "", srvConn, httpLn, stop, nil)
 			}()
 
 			if _, wErr := cliConn.Write(tc.payload); wErr != nil {

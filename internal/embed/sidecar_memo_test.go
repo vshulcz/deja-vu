@@ -275,6 +275,53 @@ func TestReadCoalescesConcurrentMisses(t *testing.T) {
 	}
 }
 
+func TestReleaseMemoDropsVectorsAndRejectsAnInFlightLoad(t *testing.T) {
+	dir, records := threeSessionStore(t)
+	if err := write(dir, memoSidecar(records, 1, 3)); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(ReleaseMemo)
+	readVector := func() *Vector {
+		t.Helper()
+		car, err := Read(dir)
+		if err != nil || len(car.Vectors) != 1 {
+			t.Fatalf("Read = (%d vectors, %v), want 1 vector", len(car.Vectors), err)
+		}
+		return &car.Vectors[0]
+	}
+	first := readVector()
+	ReleaseMemo()
+	if next := readVector(); next == first {
+		t.Fatal("read after release returned the old cached vector")
+	}
+
+	ReleaseMemo()
+	loading, resume := make(chan struct{}), make(chan struct{})
+	saved := readFileHook
+	readFileHook = func(path string) (Sidecar, error) {
+		close(loading)
+		<-resume
+		return saved(path)
+	}
+	t.Cleanup(func() { readFileHook = saved })
+	loaded := make(chan Sidecar, 1)
+	go func() {
+		car, _ := Read(dir)
+		loaded <- car
+	}()
+	<-loading
+	ReleaseMemo()
+	close(resume)
+	car := <-loaded
+	readFileHook = saved
+	if len(car.Vectors) != 1 || car.Vectors[0].Values[0] != 3 {
+		t.Fatalf("the started read lost its vector: %+v", car.Vectors)
+	}
+	if next := readVector(); next == &car.Vectors[0] {
+		t.Fatal("read after release reused the load that started before it")
+	}
+}
+
 func TestMadeNoteConcurrentOnce(t *testing.T) {
 	saidModelMismatch.Store(false)
 	t.Cleanup(func() { saidModelMismatch.Store(false) })

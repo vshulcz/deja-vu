@@ -14,7 +14,7 @@ import (
 
 func TestMCPHTTPSessionEnforcesServerIssuedIDsAnd128BitEntropy(t *testing.T) {
 	dir := t.TempDir()
-	h := newMCPHTTPHandler(dir, false, "")
+	h := newMCPHTTPHandler(dir, false, "", false, nil)
 
 	post := func(body string, hdrs map[string]string) *httptest.ResponseRecorder {
 		t.Helper()
@@ -100,7 +100,7 @@ func TestMCPHTTPSessionEnforcesServerIssuedIDsAnd128BitEntropy(t *testing.T) {
 
 func TestMCPHTTPClientBindingAndFailedInitialize(t *testing.T) {
 	dir := t.TempDir()
-	h := newMCPHTTPHandler(dir, false, "")
+	h := newMCPHTTPHandler(dir, false, "", false, nil)
 
 	post := func(body string, hdrs map[string]string) (*httptest.ResponseRecorder, map[string]any) {
 		t.Helper()
