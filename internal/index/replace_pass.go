@@ -54,6 +54,7 @@ type replacePass struct {
 	rederive, unread    map[string]bool
 	compactedKeys       map[string]bool
 	unreadMsgs          map[string][]model.Message
+	cursorOwnerMsgs     map[string][]model.Message
 	keptOwner, keptCopy map[string]string
 	reprojected         map[string]bool
 }
@@ -704,6 +705,12 @@ func (rp *replacePass) carry(oldOff int64, payload []byte) error {
 		kill()
 		return nil
 	}
+	if rp.rederive[r.Key] && meta.Harness == "cursor" && r.SourcePath == meta.Path && isCursorStore(r.SourcePath) {
+		if rp.cursorOwnerMsgs == nil {
+			rp.cursorOwnerMsgs = map[string][]model.Message{}
+		}
+		rp.cursorOwnerMsgs[r.Key] = append(rp.cursorOwnerMsgs[r.Key], model.Message{Role: r.Role, Text: carriedText("cursor", r.Role, r.Text), Time: r.Time})
+	}
 	if rp.appending {
 		rp.offsets.add(r.Key, oldOff)
 		if _, exists := rp.m.Sessions[r.Key]; !exists {
@@ -807,7 +814,21 @@ func (rp *replacePass) writeReplacements() (map[string]bool, error) {
 		}
 		if owns {
 			row := ownerRow(held, s, texts[i].row(s), ord, collided)
-			fillCursorProject(&row, s.Harness, held.Project, collided)
+			if s.Harness == "cursor" && isCursorStore(s.Path) {
+				if rp.cursorOwnerMsgs == nil {
+					rp.cursorOwnerMsgs = map[string][]model.Message{}
+				}
+				rp.cursorOwnerMsgs[key] = s.Messages
+			}
+			mergeCursorMirrorMeta(&row, held, s.Messages, collided)
+			if !collided && s.Harness == "cursor" && held.Path == s.Path && (row.Project == "" || row.Project == "-") && held.Project != "" && held.Project != "-" {
+				for _, q := range held.Copies {
+					if !rp.removed[q] {
+						row.Project = held.Project
+						break
+					}
+				}
+			}
 			rp.m.Sessions[key] = row
 		} else {
 			if _, present := rp.m.Sessions[key]; !present {
@@ -815,7 +836,7 @@ func (rp *replacePass) writeReplacements() (map[string]bool, error) {
 			}
 			widenSpan(rp.m.Sessions, key, s)
 			if row, ok := rp.m.Sessions[key]; ok {
-				fillCursorProject(&row, s.Harness, s.Project, collided)
+				mergeCursorMirrorMeta(&row, texts[i].row(s), rp.cursorOwnerMsgs[key], collided)
 				rp.m.Sessions[key] = row
 			}
 		}
@@ -870,12 +891,12 @@ func (rp *replacePass) settleRows(readKeys map[string]bool) {
 			if q == rp.keptOwner[key] {
 				next = withKeptRow(next, rp.old.Sessions[key], true)
 			}
-			fillCursorProject(&next, cp.Harness, row.Project, collided)
+			mergeCursorMirrorMeta(&next, row, cp.Messages, collided)
 			rp.m.Sessions[key] = next
 		} else {
 			widenSpan(rp.m.Sessions, key, cp)
 			if cur, ok := rp.m.Sessions[key]; ok {
-				fillCursorProject(&cur, cp.Harness, cp.Project, collided)
+				mergeCursorMirrorMeta(&cur, metaForSession(cp), rp.cursorOwnerMsgs[key], collided)
 				rp.m.Sessions[key] = cur
 			}
 		}

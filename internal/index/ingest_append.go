@@ -89,6 +89,7 @@ func appendPrepared(dir, harness, scope string, old Manifest, files, changed map
 	// Every session this pass read, for the sidecars at the end.
 	var appended []model.Session
 	var rowMoved map[string]bool
+	var cursorOwnerMsgs map[string][]model.Message
 	// Only what this pass adds: it goes into an overlay beside each bucket
 	// rather than into the bucket written whole again (#5387).
 	loadBucket := func(tok string) map[string][]posting {
@@ -172,7 +173,19 @@ func appendPrepared(dir, harness, scope string, old Manifest, files, changed map
 		filesTouched++
 		for _, s := range ss {
 			key := s.Key()
-			meta, moved := appendedRow(&m, key, s, p, of, changed[p], known && !wholeFromPreamble, emptyBefore)
+			if s.Harness == "cursor" && isCursorStore(s.Path) {
+				if cursorOwnerMsgs == nil {
+					cursorOwnerMsgs = map[string][]model.Message{}
+				}
+				cursorOwnerMsgs[key] = s.Messages
+			}
+			var ownerMsgs func() []model.Message
+			if s.Harness == "cursor" && !isCursorStore(s.Path) {
+				ownerMsgs = func() []model.Message {
+					return cursorOwnerMessages(dir, tbl, key, cursorOwnerMsgs)
+				}
+			}
+			meta, moved := appendedRow(&m, key, s, p, of, changed[p], known && !wholeFromPreamble, emptyBefore, ownerMsgs)
 			// Which copy's commands the tables count follows the row's file
 			// (foreignPath): one that moved has its runs mined again.
 			if moved {
@@ -339,10 +352,31 @@ func readAppended(harness, p string, of FileState, known, wholeFromPreamble bool
 	return ss, true
 }
 
+// cursorOwnerMessages returns the assistant messages belonging to a Cursor
+// state.vscdb row, preferring messages read in the current pass and falling
+// back to the tail of stored assistant records on disk.
+func cursorOwnerMessages(dir string, tbl *recordTables, key string, inMemory map[string][]model.Message) []model.Message {
+	if msgs := inMemory[key]; len(msgs) > 0 {
+		return msgs
+	}
+	if err := tbl.ensureCipher(dir); err != nil {
+		return nil
+	}
+	recs, err := recordsForKeyInRolesTail(filepath.Join(dir, "records.bin"), tbl, key, map[string]bool{"assistant": true}, 150)
+	if err != nil || len(recs) == 0 {
+		return nil
+	}
+	msgs := make([]model.Message, 0, len(recs))
+	for _, r := range recs {
+		msgs = append(msgs, model.Message{Role: r.Role, Text: carriedText("cursor", r.Role, r.Text), Time: r.Time})
+	}
+	return msgs
+}
+
 // appendedRow is the row key holds once s, read from p, is folded in, and
 // whether the row moved to another copy's file. of is p's state before the
 // pass, now its state as walked.
-func appendedRow(m *Manifest, key string, s model.Session, p string, of, now FileState, known bool, emptyBefore map[string]bool) (SessionMeta, bool) {
+func appendedRow(m *Manifest, key string, s model.Session, p string, of, now FileState, known bool, emptyBefore map[string]bool, ownerMsgs func() []model.Message) (SessionMeta, bool) {
 	meta, listed := m.Sessions[key]
 	if row, ok := m.Empty[key]; ok && !listed {
 		meta = metaWithOrd(row, nextSessionOrd(m.Sessions))
@@ -387,9 +421,13 @@ func appendedRow(m *Manifest, key string, s model.Session, p string, of, now Fil
 	// Only for a file read whole: a known file hands over its tail,
 	// which is not the session. The span stays what both files cover,
 	// as the full build keeps it.
-	// A new file that sorts ahead of the one holding the row takes it
-	// the same way: a rebuild derives the row from its owner alone.
-	if owns && (meta.NoText || collided) && meta.Path != s.Path && !known {
+	// A new file that takes ownership from the one holding the row — whether
+	// by sort order (collided), by replacing an empty stub (meta.NoText), or
+	// by dual-store precedence (e.g. state.vscdb taking over from a JSONL
+	// mirror) — starts the row over from the new owner alone, as a rebuild
+	// does, rather than folding s on top of the superseded copy's Counted and
+	// Words.
+	if owns && (meta.NoText || collided || meta.Path != "") && meta.Path != s.Path && !known {
 		// The span the row had before s widened it: s's own span is
 		// not one the files beside it cover.
 		prev := meta
@@ -397,6 +435,7 @@ func appendedRow(m *Manifest, key string, s model.Session, p string, of, now Fil
 			prev.Started, prev.Updated = before.Started, before.Updated
 		}
 		meta = ownerRow(prev, s, metaForSession(s), prev.Ord, collided)
+		mergeCursorMirrorMeta(&meta, prev, s.Messages, collided)
 		fresh = true
 		if !prev.Started.IsZero() && (meta.Started.IsZero() || prev.Started.Before(meta.Started)) {
 			meta.Started = prev.Started
@@ -407,7 +446,7 @@ func appendedRow(m *Manifest, key string, s model.Session, p string, of, now Fil
 	}
 	if !owns {
 		meta.SharedStarted, meta.SharedUpdated = widerSpan(meta.SharedStarted, meta.SharedUpdated, s.Started, s.Updated)
-		fillCursorProject(&meta, s.Harness, s.Project, collided)
+		mergeCursorMirrorTail(&meta, s, p, known, collided, ownerMsgs)
 	}
 	if collided {
 		collisions.Add(key)

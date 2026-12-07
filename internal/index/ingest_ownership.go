@@ -70,7 +70,7 @@ func keptTurnsOf(ss []model.Session, orphans orphanState) map[seenK]string {
 }
 
 // rebuildRow folds s into the row the rebuild holds for its key.
-func rebuildRow(sessions map[string]SessionMeta, s model.Session, text sessionText, orphans orphanState) {
+func rebuildRow(sessions map[string]SessionMeta, s model.Session, text sessionText, orphans orphanState, cursorOwnerMsgs *map[string][]model.Message) {
 	key := s.Key()
 	ord := uint32(0)
 	own := s
@@ -105,12 +105,22 @@ func rebuildRow(sessions map[string]SessionMeta, s model.Session, text sessionTe
 		if kept, ok := orphans.rows[orphanKey(key, s.Path)]; ok {
 			row = withKeptRow(row, kept, orphans.current)
 		}
-		fillCursorProject(&row, s.Harness, prev.Project, collided)
+		if s.Harness == "cursor" && isCursorStore(s.Path) && cursorOwnerMsgs != nil {
+			if *cursorOwnerMsgs == nil {
+				*cursorOwnerMsgs = map[string][]model.Message{}
+			}
+			(*cursorOwnerMsgs)[key] = s.Messages
+		}
+		mergeCursorMirrorMeta(&row, prev, s.Messages, collided)
 		sessions[key] = row
 	} else {
 		widenSpan(sessions, key, own)
 		if row, ok := sessions[key]; ok {
-			fillCursorProject(&row, s.Harness, own.Project, collided)
+			var ownerMsgs []model.Message
+			if cursorOwnerMsgs != nil {
+				ownerMsgs = (*cursorOwnerMsgs)[key]
+			}
+			mergeCursorMirrorMeta(&row, text.row(own), ownerMsgs, collided)
 			sessions[key] = row
 		}
 	}

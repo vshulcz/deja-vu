@@ -358,8 +358,9 @@ func rebuildWithTombstones(dir string, harness string, scope string, files map[s
 	// What each session's row reads off its text, all at once: in the loop it
 	// was one core's work for most of the phase.
 	texts := sessionTexts(ss)
+	var cursorOwnerMsgs map[string][]model.Message
 	for i, s := range ss {
-		rebuildRow(m.Sessions, s, texts[i], orphans)
+		rebuildRow(m.Sessions, s, texts[i], orphans, &cursorOwnerMsgs)
 	}
 	// The rows above take the files in the order the sources hand them; the
 	// records, and what is mined from them, keep the order the log had.
@@ -689,6 +690,7 @@ func writeSessionsWithSync(tmp, dir string, ss []model.Session, files map[string
 	// What each session's row reads off its text, all at once: in the loop it
 	// was one core's work for most of the phase.
 	texts := sessionTexts(ss)
+	var cursorOwnerMsgs map[string][]model.Message
 	err = sp.run(func(push func(tokenJob)) error {
 		for i, s := range ss {
 			key := s.Key()
@@ -722,12 +724,18 @@ func writeSessionsWithSync(tmp, dir string, ss []model.Session, files map[string
 			}
 			if owns {
 				row := ownerRow(prev, s, texts[i].row(s), ord, collided)
-				fillCursorProject(&row, s.Harness, prev.Project, collided)
+				if s.Harness == "cursor" && isCursorStore(s.Path) {
+					if cursorOwnerMsgs == nil {
+						cursorOwnerMsgs = map[string][]model.Message{}
+					}
+					cursorOwnerMsgs[key] = s.Messages
+				}
+				mergeCursorMirrorMeta(&row, prev, s.Messages, collided)
 				m.Sessions[key] = row
 			} else {
 				widenSpan(m.Sessions, key, own)
 				if row, ok := m.Sessions[key]; ok {
-					fillCursorProject(&row, s.Harness, own.Project, collided)
+					mergeCursorMirrorMeta(&row, texts[i].row(own), cursorOwnerMsgs[key], collided)
 					m.Sessions[key] = row
 				}
 			}
