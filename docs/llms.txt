@@ -125,6 +125,7 @@
 - [pi](https://vshulcz.github.io/deja-vu/guide/memory-for-pi.html)
 - [omp (Oh My Pi)](https://vshulcz.github.io/deja-vu/guide/memory-for-omp.html)
 - [Amp](https://vshulcz.github.io/deja-vu/guide/memory-for-amp.html): plugin API modelled on pi's, plus MCP
+- [Ante](https://vshulcz.github.io/deja-vu/guide/memory-for-ante.html): MCP in `~/.ante/settings.json`, shared skill in `~/.agents/skills/deja-history/SKILL.md`, and `AGENTS.md` rules
 - [Hermes](https://vshulcz.github.io/deja-vu/guide/memory-for-hermes.html)
 - [aider](https://vshulcz.github.io/deja-vu/guide/memory-for-aider.html): no MCP and no hooks, recall through the read-only context file
 - [Antigravity](https://vshulcz.github.io/deja-vu/guide/memory-for-antigravity.html)

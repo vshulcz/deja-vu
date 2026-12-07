@@ -121,6 +121,7 @@ var groups = []group{
 	{title: "Per-agent guides", fold: true, links: []link{
 		{"memory-for-aider.html", "aider"},
 		{"memory-for-amp.html", "Amp"},
+		{"memory-for-ante.html", "Ante"},
 		{"memory-for-antigravity.html", "Antigravity"},
 		{"memory-for-cherrystudio.html", "Cherry Studio"},
 		{"memory-for-claude-code.html", "Claude Code"},
