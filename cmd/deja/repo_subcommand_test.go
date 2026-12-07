@@ -59,3 +59,29 @@ func TestRepoDispatchesTheFirstWordOnly(t *testing.T) {
 		t.Fatalf("runRepo([add canidates]) = %v, want add's own refusal", err)
 	}
 }
+
+// A subcommand behind a flag used to reach runRepoList as a stray word and be
+// refused as an unknown subcommand naming the very subcommand deja has. It is
+// an order mistake, and the refusal now says so (#6395 review).
+func TestRepoRefusesAMisplacedSubcommandCleanly(t *testing.T) {
+	for _, tc := range []struct {
+		args []string
+	}{
+		{[]string{"--json", "candidates"}},
+		{[]string{"--json", "sync"}},
+		{[]string{"--json", "add"}},
+	} {
+		t.Run(strings.Join(tc.args, " "), func(t *testing.T) {
+			err := runRepo(t.TempDir(), tc.args)
+			if err == nil {
+				t.Fatalf("runRepo(%q) = nil, want a refusal", tc.args)
+			}
+			if !strings.Contains(err.Error(), "comes first") {
+				t.Fatalf("runRepo(%q) = %v, want the order refusal", tc.args, err)
+			}
+			if strings.Contains(err.Error(), "did you mean") {
+				t.Fatalf("runRepo(%q) = %v, must not suggest the word itself", tc.args, err)
+			}
+		})
+	}
+}

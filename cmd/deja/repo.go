@@ -90,6 +90,16 @@ func runRepo(dir string, args []string) error {
 		case "rm", "remove", "delete":
 			return runRepoRemove(os.Stdout, args[1:])
 		}
+		// A subcommand behind a flag (`repo --json candidates`) used to reach
+		// runRepoList as a stray word and get an unknown-subcommand refusal
+		// naming the very subcommand deja has — point at the order instead.
+		if strings.HasPrefix(args[0], "-") {
+			for _, a := range args[1:] {
+				if !strings.HasPrefix(a, "-") && slices.Contains(repoSubcommands, a) {
+					return fmt.Errorf("repo: %s comes first — `deja repo %s %s` is the spelling (flags never lead here)", a, a, args[0])
+				}
+			}
+		}
 	}
 	return runRepoList(dir, os.Stdout, args)
 }
