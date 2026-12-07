@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -76,23 +77,33 @@ func connectMCPUnixSocket(ctx context.Context, socket string, r io.Reader, w io.
 	if err != nil {
 		return err
 	}
-	conn, err := (&net.Dialer{Timeout: 2 * time.Second}).DialContext(ctx, "unix", socket)
-	if err != nil {
-		return fmt.Errorf("mcp: connect shared service: %w", err)
-	}
-	defer func() { result = errors.Join(result, conn.Close()) }()
 	reader := bufio.NewReader(r)
-	first, overlong, err := readMCPLine(reader, mcpMaxFrame)
-	if overlong {
-		return errors.New("mcp: initialize exceeds frame limit")
-	}
-	if err != nil && !errors.Is(err, io.EOF) {
-		return err
+	var first []byte
+	for {
+		line, overlong, readErr := readMCPLine(reader, mcpMaxFrame)
+		if overlong {
+			return errors.New("mcp: initialize exceeds frame limit")
+		}
+		if readErr != nil && !errors.Is(readErr, io.EOF) {
+			return readErr
+		}
+		if len(bytes.TrimSpace(line)) > 0 {
+			first = line
+			break
+		}
+		if errors.Is(readErr, io.EOF) {
+			return nil
+		}
 	}
 	first, err = mcpClientInitialize(first, cwd, strings.TrimSpace(os.Getenv("DEJA_MCP_TOKEN")))
 	if err != nil {
 		return err
 	}
+	conn, err := (&net.Dialer{Timeout: 2 * time.Second}).DialContext(ctx, "unix", socket)
+	if err != nil {
+		return fmt.Errorf("mcp: connect shared service: %w", err)
+	}
+	defer func() { result = errors.Join(result, conn.Close()) }()
 	if _, err := fmt.Fprintln(conn, string(first)); err != nil {
 		return err
 	}
