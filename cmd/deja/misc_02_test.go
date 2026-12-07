@@ -2920,6 +2920,12 @@ func TestSyncCompletionDispatch(t *testing.T) {
 		{[]string{"deja", "sync", "ssh", "--"}, []string{"--pull", "--full", "--both"}, []string{"--include-imported", "--peer"}},
 		{[]string{"deja", "sync", "forget", "--"}, []string{}, []string{"--list", "--pull", "--full", "--both", "--peer"}},
 		{[]string{"deja", "sync", "import", "--"}, []string{}, []string{"--include-imported", "--peer", "--both"}},
+		// A mistyped sub-action is not a directory: the bash fallback used to
+		// run compgen -d for it (#6402 review), so `deja sync --ful ""` listed
+		// directory names as though deja accepted the word.
+		{[]string{"deja", "sync", "expor", "--"}, []string{}, []string{"--pull", "--both"}},
+		{[]string{"deja", "sync", "--ful", ""}, []string{}, []string{"--pull", "--both", "--peer"}},
+		{[]string{"deja", "sync", "expot", "--"}, []string{}, []string{"--pull", "--both", "--peer"}},
 		// sync --full takes no directory or further argument (#6402): bare sync
 		// with --full as the action completes nothing, not ssh flags. zsh offered
 		// --pull/--full/--both and a host word there; the dispatch harness runs in

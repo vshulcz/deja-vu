@@ -303,7 +303,10 @@ _deja_completion() {
             elif [[ "$action" == "forget" || "$action" == "--full" ]]; then
                 COMPREPLY=()
             else
-                COMPREPLY=( $(compgen -d -- "$cur") )
+                # Every valid sub-action has its branch above; whatever lands
+                # here is a typo, and offering directory names for it reads as
+                # deja accepting the word.
+                COMPREPLY=()
             fi
             ;;
         show)
@@ -610,8 +613,6 @@ _deja() {
         _arguments '1:host:'
       elif [[ "$words[3]" == "ssh" ]]; then
         _arguments '--pull[pull from the remote]' '--full[transfer all records]' '--both[transfer in both directions]' '1:host:'
-      else
-        _arguments
       fi
       ;;
     show)
