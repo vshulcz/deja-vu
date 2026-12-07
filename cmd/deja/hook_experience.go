@@ -1,12 +1,17 @@
 package main
 
 import (
+	"encoding/json"
+	"fmt"
+	"hash/fnv"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
+	"github.com/vshulcz/deja-vu/internal/atomicfile"
 	"github.com/vshulcz/deja-vu/internal/cjkfold"
 	"github.com/vshulcz/deja-vu/internal/digest"
 	"github.com/vshulcz/deja-vu/internal/hookengine"
@@ -16,12 +21,86 @@ import (
 	"github.com/vshulcz/deja-vu/internal/sources"
 )
 
-const experienceRadarMaxBytes = 360
+const (
+	experienceRadarMaxBytes        = 360
+	hookExperienceMaxDirtySessions = 24
+)
+
+func hookExperienceMaxDirty(_ bool) int {
+	if os.Getenv("DEJA_HOOK_REFRESH") != "" {
+		return 0
+	}
+	return hookExperienceMaxDirtySessions
+}
+
+type hookExpCacheEntry struct {
+	Stamp    string                 `json:"stamp"`
+	Policy   string                 `json:"policy"`
+	Projects []string               `json:"projects"`
+	Capped   bool                   `json:"capped,omitempty"`
+	Items    []index.ExperienceItem `json:"items,omitempty"`
+}
+
+func hookExpCachePath(dir string, allowedProjects []string) string {
+	norm := make([]string, 0, len(allowedProjects))
+	seen := make(map[string]bool, len(allowedProjects))
+	for _, p := range allowedProjects {
+		low := strings.ToLower(strings.TrimSpace(p))
+		if low != "" && !seen[low] {
+			seen[low] = true
+			norm = append(norm, low)
+		}
+	}
+	slices.Sort(norm)
+	h := fnv.New32a()
+	_, _ = h.Write([]byte(strings.Join(norm, "\x00")))
+	return fmt.Sprintf("%s.hookcache-exp-%08x", dir, h.Sum32())
+}
+
+func loadBoundedHookExperience(dir, cwd string, pol policy.Policy, allowedProjects []string, persist bool) []index.ExperienceItem {
+	if dir == "" || len(allowedProjects) == 0 || !planIndexReady(dir) {
+		return nil
+	}
+	stamp := index.ExperienceHookStamp(dir)
+	polGate := pol.Describe(policy.ActivationAuto)
+	cachePath := hookExpCachePath(dir, allowedProjects)
+	if stamp != "" && os.Getenv("DEJA_HOOK_REFRESH") == "" {
+		if b, readErr := os.ReadFile(cachePath); readErr == nil {
+			var entry hookExpCacheEntry
+			if json.Unmarshal(b, &entry) == nil && entry.Stamp == stamp && entry.Policy == polGate {
+				if entry.Capped && persist && cwd != "" && repoCheckoutRefreshAllowed(dir) {
+					requestHookRefresh(dir, cwd)
+				}
+				return entry.Items
+			}
+		}
+	}
+	items, capped, err := index.ProjectExperienceBounded(dir, allowedProjects, persist, hookExperienceMaxDirty(persist))
+	if capped && cwd != "" && repoCheckoutRefreshAllowed(dir) {
+		requestHookRefresh(dir, cwd)
+	}
+	if err != nil {
+		return nil
+	}
+	newStamp := index.ExperienceHookStamp(dir)
+	if (persist || os.Getenv("DEJA_HOOK_REFRESH") != "") && newStamp != "" {
+		entry := hookExpCacheEntry{
+			Stamp:    newStamp,
+			Policy:   polGate,
+			Projects: allowedProjects,
+			Capped:   capped,
+			Items:    items,
+		}
+		if b, marshalErr := json.Marshal(entry); marshalErr == nil {
+			_ = atomicfile.Write(cachePath, b, 0o600)
+		}
+	}
+	return items
+}
 
 var (
 	reExpPkgInstallSegment = regexp.MustCompile(`(?i)(?:^|\s)(?:npm\s+(?:install|i|add)|pnpm\s+(?:add|install|i)|yarn\s+add|bun\s+(?:add|install|i)|pip3?\s+install|uv\s+(?:add|pip\s+install)|poetry\s+add|cargo\s+add|go\s+get|gem\s+install|bundle\s+add|composer\s+require|brew\s+install|apt(?:-get)?\s+install|apk\s+add|dotnet\s+add\s+package)(?:\s|$)`)
 	reExpPkgRejectSegment  = regexp.MustCompile(`(?i)(?:^|\s)(?:uninstall|remove|rm|del|delete|purge|why|list|ls|outdated|audit|search|info|show)(?:\s|$)`)
-	reExpShellSep          = regexp.MustCompile(`(?:\s*&&\s*|\s*\|\|\s*|;|\||\n)`)
 )
 
 func experienceAllowedProjects(cwd string, pol policy.Policy) []string {
@@ -52,21 +131,23 @@ func experienceItemsForCWD(dir, cwd string, pol policy.Policy, persist bool) []i
 	if len(projs) == 0 {
 		return nil
 	}
-	items, err := index.ProjectExperienceMode(dir, projs, persist)
-	if err != nil || len(items) == 0 {
+	items := loadBoundedHookExperience(dir, cwd, pol, projs, persist)
+	if len(items) == 0 {
 		return nil
 	}
 	return items
 }
 
-// experienceRadarBlock formats a compact (<=360B) peripheral memory radar of
-// settled project lessons and concepts for SessionStart.
-func experienceRadarBlock(dir string, allowedProjects []string) string {
-	if dir == "" || len(allowedProjects) == 0 || !planIndexReady(dir) {
-		return ""
+func experienceRadarItems(dir, cwd string, allowedProjects []string) []index.ExperienceItem {
+	items := loadBoundedHookExperience(dir, cwd, policy.Load(), allowedProjects, true)
+	if len(items) == 0 {
+		return nil
 	}
-	items, err := index.ProjectExperience(dir, allowedProjects)
-	if err != nil || len(items) == 0 {
+	return items
+}
+
+func formatExperienceRadarBlock(items []index.ExperienceItem, excludeIDs ...string) string {
+	if len(items) == 0 {
 		return ""
 	}
 	const header = "recall radar:"
@@ -74,6 +155,9 @@ func experienceRadarBlock(dir string, allowedProjects []string) string {
 	b.WriteString(header)
 	added := 0
 	for _, it := range items {
+		if experienceItemExcluded(it, excludeIDs) {
+			continue
+		}
 		card := index.FormatExperienceCard(it)
 		if card == "" {
 			continue
@@ -101,6 +185,12 @@ func experienceRadarBlock(dir string, allowedProjects []string) string {
 		return ""
 	}
 	return b.String()
+}
+
+// experienceRadarBlock formats a compact (<=360B) peripheral memory radar of
+// settled project lessons and concepts.
+func experienceRadarBlock(dir string, allowedProjects []string) string {
+	return formatExperienceRadarBlock(experienceRadarItems(dir, "", allowedProjects))
 }
 
 func clipExperienceCardPreserveProv(card string, maxBytes int) string {
@@ -196,8 +286,8 @@ func planExperienceFindings(dir, cwd, plan string, pol policy.Policy, projects [
 	if len(allowed) == 0 {
 		return nil
 	}
-	items, err := index.ProjectExperience(dir, allowed)
-	if err != nil || len(items) == 0 {
+	items := loadBoundedHookExperience(dir, cwd, pol, allowed, true)
+	if len(items) == 0 {
 		return nil
 	}
 	queryFiles, _ := extractLiveRulePathsAndSymbols(cwd, plan)
@@ -322,20 +412,44 @@ func commandExperienceLookup(dir, cwd, cmd, self string, used func(string) bool)
 	return claimActionableExperienceCardStatus(dir, self, matches, used, false)
 }
 
+func experienceItemExcluded(it index.ExperienceItem, excludeIDs []string) bool {
+	for _, ex := range excludeIDs {
+		if ex == "" {
+			continue
+		}
+		if it.SessionID != "" && (it.SessionID == ex || strings.HasPrefix(it.SessionID, ex) || strings.HasPrefix(ex, it.SessionID)) {
+			return true
+		}
+		if it.ShortID != "" && (it.ShortID == ex || strings.HasPrefix(ex, it.ShortID) || strings.HasPrefix(it.ShortID, ex)) {
+			return true
+		}
+	}
+	return false
+}
+
 func extractActionableCommandText(cmd string) string {
 	if installText := extractPackageInstallSegments(cmd); installText != "" {
-		return strings.Join(nonFlagCommandTokens(strings.Fields(installText)), " ")
+		return strings.Join(nonFlagCommandTokens(dropCommandFilterArgs(splitShellTokens(installText))), " ")
 	}
-	if strings.TrimSpace(cmd) == "" {
+	clean := stripCommandHeredocs(cmd)
+	if strings.TrimSpace(clean) == "" {
 		return ""
 	}
 	var kept []string
-	for _, seg := range reExpShellSep.Split(cmd, -1) {
+	for _, seg := range splitCommandSegments(clean) {
 		seg = strings.TrimSpace(seg)
 		if seg == "" || reExpPkgRejectSegment.MatchString(seg) || isReadOnlyShellCommand(seg) || isSearchCommand(seg) {
 			continue
 		}
-		rest := stripShellSegmentPrefixes(strings.Fields(seg))
+		unwrapped := unwrapReadOnlyShellSegment(seg)
+		if unwrapped == "" || reExpPkgRejectSegment.MatchString(unwrapped) || isReadOnlyShellCommand(unwrapped) || isSearchCommand(unwrapped) {
+			continue
+		}
+		stripped := stripSegmentInlinePayload(unwrapped)
+		if stripped == "" {
+			continue
+		}
+		rest := stripShellSegmentPrefixes(dropCommandFilterArgs(splitShellTokens(stripped)))
 		if len(rest) == 0 {
 			continue
 		}
@@ -344,21 +458,68 @@ func extractActionableCommandText(cmd string) string {
 	return strings.Join(kept, " ")
 }
 
+// dropCommandFilterArgs removes structured format/query/field flag values
+// (such as `--json name,conclusion` or `--jq '.[] | ...'`) so jq selectors and
+// field schemas are not matched as technical package or symbol names.
+func dropCommandFilterArgs(tokens []string) []string {
+	if len(tokens) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(tokens))
+	skipNext := false
+	for _, tok := range tokens {
+		if skipNext {
+			skipNext = false
+			continue
+		}
+		low := strings.ToLower(tok)
+		if eq := strings.IndexByte(low, '='); eq > 0 {
+			flag := low[:eq]
+			if isStructuredFilterValueFlag(flag) {
+				continue
+			}
+		}
+		if isStructuredFilterValueFlag(low) {
+			skipNext = true
+			continue
+		}
+		// Skip bare jq segment args (`jq '.[] | ...'`) if a segment reached here.
+		if len(out) > 0 && strings.EqualFold(filepath.Base(out[len(out)-1]), "jq") && strings.HasPrefix(tok, ".") {
+			continue
+		}
+		out = append(out, tok)
+	}
+	return out
+}
+
+var structuredFilterValueFlags = map[string]bool{
+	"--jq": true, "-q": true, "--json": true, "--format": true, "--template": true, "--go-template": true,
+	"--query": true, "--filter": true, "--jsonpath": true, "--columns": true, "--fields": true,
+}
+
+func isStructuredFilterValueFlag(flag string) bool {
+	return structuredFilterValueFlags[flag]
+}
+
 func extractPackageInstallSegments(cmd string) string {
-	if strings.TrimSpace(cmd) == "" {
+	clean := stripCommandHeredocs(cmd)
+	if strings.TrimSpace(clean) == "" {
 		return ""
 	}
-	segs := reExpShellSep.Split(cmd, -1)
+	segs := splitCommandSegments(clean)
 	var kept []string
 	for _, seg := range segs {
 		seg = strings.TrimSpace(seg)
 		if seg == "" {
 			continue
 		}
-		if reExpPkgRejectSegment.MatchString(seg) {
+		// Inspect outside inline filter/quoted payloads so strings like
+		// `echo "pip install pkg"` do not falsely register as package installs.
+		outer := stripSegmentInlinePayload(unwrapReadOnlyShellSegment(seg))
+		if reExpPkgRejectSegment.MatchString(outer) {
 			continue
 		}
-		if reExpPkgInstallSegment.MatchString(seg) {
+		if reExpPkgInstallSegment.MatchString(outer) {
 			kept = append(kept, seg)
 		}
 	}
@@ -654,10 +815,11 @@ func searchSegmentArgs(seg string) ([]string, bool) {
 // isSearchCommand reports whether cmd invokes a code-search or file-finding
 // utility (rg, grep, ag, ack, fd, find, or git grep / git ls-files).
 func isSearchCommand(cmd string) bool {
-	if strings.TrimSpace(cmd) == "" {
+	clean := stripCommandHeredocs(cmd)
+	if strings.TrimSpace(clean) == "" {
 		return false
 	}
-	for _, seg := range reExpShellSep.Split(cmd, -1) {
+	for _, seg := range splitCommandSegments(clean) {
 		if _, ok := searchSegmentArgs(seg); ok {
 			return true
 		}
@@ -666,11 +828,12 @@ func isSearchCommand(cmd string) bool {
 }
 
 func searchCommandQueryText(cmd string) string {
-	if strings.TrimSpace(cmd) == "" {
+	clean := stripCommandHeredocs(cmd)
+	if strings.TrimSpace(clean) == "" {
 		return ""
 	}
 	var kept []string
-	for _, seg := range reExpShellSep.Split(cmd, -1) {
+	for _, seg := range splitCommandSegments(clean) {
 		args, ok := searchSegmentArgs(seg)
 		if !ok {
 			continue

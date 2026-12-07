@@ -32,6 +32,13 @@
     <summary>Give Ante recall over every coding agent&#39;s sessions on this machine — MCP server in ~/.ante/settings.json, shared skill, and AGENTS.md rules.</summary>
   </entry>
   <entry>
+    <title>Add memory to Ante: every agent&#39;s sessions — deja-vu</title>
+    <id>https://vshulcz.github.io/deja-vu/guide/memory-for-ante.html</id>
+    <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/memory-for-ante.html"></link>
+    <updated>2026-12-07T00:00:00Z</updated>
+    <summary>Give Ante recall over every coding agent&#39;s sessions on this machine — MCP server in ~/.ante/settings.json, shared skill, and AGENTS.md rules.</summary>
+  </entry>
+  <entry>
     <title>Add memory to Claw Code: search past sessions — deja-vu</title>
     <id>https://vshulcz.github.io/deja-vu/guide/memory-for-clawcode.html</id>
     <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/memory-for-clawcode.html"></link>
@@ -282,12 +289,5 @@
     <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/getting-started.html"></link>
     <updated>2026-11-21T00:00:00Z</updated>
     <summary>Install deja and index your coding-agent history in one command, then search it and wire it into your agents over MCP.</summary>
-  </entry>
-  <entry>
-    <title>TeleAgent 星辰超级智能体 history — deja-vu</title>
-    <id>https://vshulcz.github.io/deja-vu/guide/memory-for-teleagent.html</id>
-    <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/memory-for-teleagent.html"></link>
-    <updated>2026-11-21T00:00:00Z</updated>
-    <summary>Where TeleAgent keeps its conversation history, and how deja indexes it — one OpenCode-schema SQLite store per account, no install surface.</summary>
   </entry>
 </feed>

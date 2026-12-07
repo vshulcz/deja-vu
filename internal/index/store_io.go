@@ -400,13 +400,17 @@ func eachRecordForKeysInRolesWindowed(path string, t *recordTables, want, roles 
 }
 
 func eachRecordForKeysInRolesWindowedTail(path string, t *recordTables, want, roles map[string]bool, matchedByKey map[string][]int64, tail int, fn func(Record)) error {
+	return eachRecordForKeysInRolesWindowedHeadTail(path, t, want, roles, matchedByKey, 0, tail, fn)
+}
+
+func eachRecordForKeysInRolesWindowedHeadTail(path string, t *recordTables, want, roles map[string]bool, matchedByKey map[string][]int64, head, tail int, fn func(Record)) error {
 	atomic.AddInt64(&recordLogScans, 1)
 	f, err := openRecordFile(path, t)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = f.Close() }()
-	if ok, err := eachRecordForKeysByOffsetsWindowedTail(f, filepath.Dir(path), t, want, roles, matchedByKey, tail, fn); ok || err != nil {
+	if ok, err := eachRecordForKeysByOffsetsHeadTail(f, filepath.Dir(path), t, want, roles, matchedByKey, head, tail, fn); ok || err != nil {
 		return err
 	}
 	return walkRecordsForKeys(bufio.NewReaderSize(f, 1024*1024), 0, t, want, roles, fn)

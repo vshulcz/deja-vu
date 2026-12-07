@@ -161,6 +161,11 @@ func TestFrictionLineDropsGrepContextAndLongPathSource(t *testing.T) {
 		`{Role: "a\"b", Text: "psql: connection refused on port 5432"},`,
 		`{Text: "connection \"refused\" on port 5432"},`,
 		`Text: "psql: connection refused on port 5432",`,
+		`except ModuleNotFoundError as exc:`,
+		`except (KeyError, ValueError):`,
+		`raise RuntimeError("connection refused")`,
+		`catch (Exception err) {`,
+		`} catch (err) {`,
 	}
 	for _, line := range dropped {
 		if got, ok := FrictionLine(line); ok {

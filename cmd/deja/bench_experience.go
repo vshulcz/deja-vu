@@ -257,10 +257,27 @@ func initColdRepoDir(workspaceRoot, name string, files []string) (string, error)
 	return repoRoot, nil
 }
 
+func encodeClaudeFolderBase(repoRoot string) string {
+	var b strings.Builder
+	for _, r := range repoRoot {
+		switch {
+		case r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9':
+			b.WriteRune(r)
+		case r > 0xFFFF:
+			b.WriteString("--")
+		default:
+			b.WriteByte('-')
+		}
+	}
+	enc := b.String()
+	if len(enc) > 200 {
+		return enc[:200] + "-bench"
+	}
+	return enc
+}
+
 func benchClaudeFolder(claudeRoot, repoRoot string) string {
-	slash := strings.TrimPrefix(filepath.ToSlash(repoRoot), "/")
-	sanitized := strings.ReplaceAll(strings.ReplaceAll(slash, ":", ""), "/", "-")
-	return filepath.Join(claudeRoot, "-"+sanitized)
+	return filepath.Join(claudeRoot, encodeClaudeFolderBase(repoRoot))
 }
 
 func writeExpClaudeSession(h io.Writer, canonRootPattern, claudeRoot, repoRoot, sid string, msgs []expFixtureMsg) error {
@@ -1048,6 +1065,31 @@ func seedBenchExpMultilingualSettledSessions(repos map[string]string, t0 time.Ti
 		return err
 	}
 
+	// Precision v6 noise session in go-api: reads a Go file with prose nouns
+	// (`records`, `conclusion`, `nothing`, `full`, `status`, `summary`) and runs a
+	// non-error grep before settling an unrelated symbol (`worker_retry_v2`).
+	t22 := t0.Add(262 * time.Hour)
+	goWorkerNoise := filepath.Join(repos["go-api"], "internal", "worker", "v6_noise_check.go")
+	expPathNoise := filepath.Join(repos["go-api"], "internal", "index", "experience.go")
+	if err := addSession("go-api", "exp-v6-noise-1", []expFixtureMsg{
+		{Role: "user", Timestamp: t22, Text: "inspect worker retry handling in " + goWorkerNoise},
+		{Role: "assistant", Timestamp: t22.Add(time.Minute), ToolUses: []expFixtureToolUse{
+			{ID: "vn1", Name: "Read", Input: map[string]any{"file_path": expPathNoise}},
+		}},
+		{Role: "user", Timestamp: t22.Add(2 * time.Minute), Results: []expFixtureToolResult{
+			{ToolUseID: "vn1", Content: "package index\n// records conclusion nothing full status summary across snapshots.\nfunc helper() {}\n"},
+		}},
+		{Role: "assistant", Timestamp: t22.Add(3 * time.Minute), ToolUses: []expFixtureToolUse{
+			{ID: "vn2", Name: "Bash", Input: map[string]any{"command": "rg -n panic internal/index/"}},
+		}},
+		{Role: "user", Timestamp: t22.Add(4 * time.Minute), Results: []expFixtureToolResult{
+			{ToolUseID: "vn2", Content: "internal/index/experience.go:42:// panic: comment about panics\n"},
+		}},
+		{Role: "assistant", Timestamp: t22.Add(5 * time.Minute), Text: "Checked internal/index/experience.go records and conclusion summary; nothing failed in full status. Settled on `worker_retry_v2` for backoff recovery."},
+	}); err != nil {
+		return err
+	}
+
 	return nil
 }
 
@@ -1654,6 +1696,16 @@ func evaluateNegativeCases(r *experienceReport, indexDir string, repos map[strin
 		}},
 		{"neg-26", func() string {
 			return invokeBenchToolAfter(indexDir, repos["zh-gateway"], "bx-neg-26", "Bash", "rg -n Check pkg/proxy/", "pkg/proxy/health.go:5:func Check() {}\n", record)
+		}},
+		{"neg-27", func() string {
+			return invokeBenchTool(indexDir, repos["go-api"], "bx-neg-27", "Bash", map[string]any{"command": "gh pr checks 42 --json name,conclusion --jq '.[] | select(.conclusion != \"SUCCESS\")'"}, record)
+		}},
+		{"neg-28", func() string {
+			return invokeBenchTool(indexDir, repos["go-api"], "bx-neg-28", "Read", map[string]any{"file_path": filepath.Join(repos["go-api"], "internal", "index", "experience.go")}, record)
+		}},
+		{"neg-29", func() string {
+			// Cross-repo query matching only generic prose tokens from exp-v6-noise-1 must stay silent.
+			return invokeBenchPrompt(indexDir, repos["py-analytics"], "bx-neg-29", "check index records conclusion status summary in experience", record)
 		}},
 	}
 	for _, tc := range cases {

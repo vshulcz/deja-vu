@@ -81,6 +81,40 @@ type hookDigestVariant struct {
 	Projects    []string `json:"projects,omitempty"`
 }
 
+func variantCitesExcluded(v hookDigestVariant, exclude []string) bool {
+	if len(exclude) == 0 {
+		return false
+	}
+	if slices.ContainsFunc(exclude, func(id string) bool { return id != "" && slices.Contains(v.IDs, id) }) {
+		return true
+	}
+	// Recall radar or inline provenance can cite a session excluded by the
+	// caller even when v.IDs does not list it; reject cached variants that
+	// echo caller or ancestor provenance (#4199).
+	rest := v.Digest
+	for rest != "" {
+		idx := strings.Index(rest, "(deja:")
+		if idx < 0 {
+			break
+		}
+		rest = rest[idx+len("(deja:"):]
+		end := strings.IndexByte(rest, ')')
+		if end <= 0 {
+			break
+		}
+		short := rest[:end]
+		if len(short) >= 6 {
+			for _, id := range exclude {
+				if id != "" && (id == short || digest.Short(id) == short || strings.HasPrefix(id, short) || strings.HasPrefix(short, id)) {
+					return true
+				}
+			}
+		}
+		rest = rest[end+1:]
+	}
+	return false
+}
+
 // servedWithout is what the entry serves to a session that must not see
 // itself, and whether it has that at all. The entry holds a variant for one
 // session left out; a caller leaving out two that are both in it builds.
@@ -93,13 +127,17 @@ func (e hookCacheEntry) servedWithout(exclude ...string) (hookDigestVariant, boo
 	}
 	switch len(in) {
 	case 0:
-		return hookDigestVariant{Digest: e.Digest, Sessions: e.Sessions, Raw: e.Raw, TaskMatched: e.TaskMatched, IDs: e.IDs, Projects: e.Projects}, true
+		v := hookDigestVariant{Digest: e.Digest, Sessions: e.Sessions, Raw: e.Raw, TaskMatched: e.TaskMatched, IDs: e.IDs, Projects: e.Projects}
+		if variantCitesExcluded(v, exclude) {
+			return hookDigestVariant{}, false
+		}
+		return v, true
 	case 1:
 		v, ok := e.Without[in[0]]
 		// The variant backfills from the sessions behind the digest, and a
 		// fork leaves out its sources too, which the full digest may not hold
 		// (#5138).
-		if !ok || slices.ContainsFunc(exclude, func(id string) bool { return id != "" && slices.Contains(v.IDs, id) }) {
+		if !ok || variantCitesExcluded(v, exclude) {
 			return hookDigestVariant{}, false
 		}
 		return v, true
@@ -190,7 +228,7 @@ func cachedHookDigestFor(dir, fromPayload string, exclude ...string) (string, in
 	if !index.HasManifest(dir) || !index.IsCurrentVersion(dir) || index.HookDamaged(dir) {
 		requestWarmupIfIdle(dir)
 	}
-	gate := hookGate() + repoMemoryStamp(cwd)
+	gate := hookGateFor(cwd)
 	p := hookCachePath(dir, cwd)
 	if b, err := os.ReadFile(p); err == nil {
 		var e hookCacheEntry
@@ -233,7 +271,7 @@ func writeHookCacheEntry(dir, cwd string, e hookCacheEntry) {
 	if e.Digest == "" {
 		return
 	}
-	e.At, e.CWD, e.Gate = time.Now(), cwd, hookGate()+repoMemoryStamp(cwd)
+	e.At, e.CWD, e.Gate = time.Now(), cwd, hookGateFor(cwd)
 	// Renamed into place: a hook reading while the refresh writes would
 	// otherwise see a torn entry and rebuild.
 	if b, err := json.Marshal(e); err == nil {
@@ -408,6 +446,46 @@ func withProjectsOf(names []string, ss []model.Session) []string {
 // cache hit from a rebuild.
 var hookDigestRenders atomic.Int64
 
+// forkCutTailLimit bounds RecentProjectsUnderTail when fork lineage cuts are
+// active, supplying enough recent records to trim down to 150 post-cut
+// messages without walking hundreds of megabytes of records.bin.
+const forkCutTailLimit = 600
+
+func newMemoBlock[T any](label string, mark func(string), load func() T, format func(T, ...string) string) func(omit ...string) string {
+	done := false
+	var loaded T
+	cache := map[string]string{}
+	return func(omit ...string) string {
+		key := strings.Join(omit, "\x00")
+		if cached, ok := cache[key]; ok {
+			return cached
+		}
+		if !done {
+			done = true
+			loaded = load()
+			mark(label)
+		}
+		out := format(loaded, omit...)
+		cache[key] = out
+		return out
+	}
+}
+
+func newHookBranchBlockMemo(dir, cwd string, mark func(string)) func(omit ...string) string {
+	branch := currentFeatureBranch(cwd)
+	if branch == "" {
+		return func(...string) string { return "" }
+	}
+	return newMemoBlock(
+		"branch",
+		mark,
+		func() []model.Session { return loadBranchContinuityCandidates(dir, cwd) },
+		func(candidates []model.Session, omit ...string) string {
+			return formatBranchContinuityBlock(cwd, branch, candidates, omit...)
+		},
+	)
+}
+
 // cut leaves out each session's records at or before its time, the turns a
 // fork asking already holds as its copy of a source that went on (#5335).
 func hookDigestBuild(dir, fromPayload string, exclude []string, variants bool, cut map[string]time.Time) (entry hookCacheEntry) {
@@ -495,7 +573,7 @@ func hookDigestBuild(dir, fromPayload string, exclude []string, variants bool, c
 	// down to it (#2040).
 	tailLimit := 150
 	if len(cut) > 0 {
-		tailLimit = 0
+		tailLimit = forkCutTailLimit
 	}
 	if got, err := index.RecentProjectsUnderTail(dir, lookupNames, cwd, perName, tailLimit); err == nil {
 		for _, s := range got {
@@ -551,16 +629,13 @@ func hookDigestBuild(dir, fromPayload string, exclude []string, variants bool, c
 		}
 		return orient
 	}
-	radarDone := false
-	var radar string
-	radarBlock := func() string {
-		if !radarDone {
-			radarDone = true
-			radar = experienceRadarBlock(dir, allowedNames)
-			mark("radar")
-		}
-		return radar
-	}
+	radarBlock := newMemoBlock(
+		"radar",
+		mark,
+		func() []index.ExperienceItem { return experienceRadarItems(dir, cwd, allowedNames) },
+		formatExperienceRadarBlock,
+	)
+	branchBlock := newHookBranchBlockMemo(dir, cwd, mark)
 	// Each variant works on its own copy: the steps below sort and trim in
 	// place, and the next variant has to start from the order the store gave.
 	render := func(exclude []string) hookCacheEntry {
@@ -589,7 +664,7 @@ func hookDigestBuild(dir, fromPayload string, exclude []string, variants bool, c
 			// going out empty.
 			combined := conventions
 			if withheld == 0 {
-				combined = joinBlocks(combined, radarBlock())
+				combined = joinBranchAndRadar(combined, branchBlock(exclude...), radarBlock(exclude...))
 			}
 			if combined != "" {
 				return hookCacheEntry{Digest: combined, Withheld: withheld, Projects: allowedNames}
@@ -651,9 +726,7 @@ func hookDigestBuild(dir, fromPayload string, exclude []string, variants bool, c
 			text += "\n" + om
 		}
 		if withheld == 0 {
-			if rb := radarBlock(); rb != "" {
-				text = joinBlocks(text, rb)
-			}
+			text = joinBranchAndRadar(text, branchBlock(exclude...), radarBlock(exclude...))
 		}
 		// The project's standing decisions lead the block: they are the user's own
 		// settled choices, and an agent should read them before the session digest,
