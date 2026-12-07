@@ -411,7 +411,9 @@ func runDeleteIn(dir string, args []string, in io.Reader, w io.Writer) error {
 				return errors.New("delete: --sessions-from specified twice")
 			}
 			sessionsFromSeen = true
-			if i+1 >= len(args) {
+			// A blank value must be refused like `deja forget` refuses its own, not passed to
+			// os.Open as a path (#6397)
+			if i+1 >= len(args) || strings.TrimSpace(args[i+1]) == "" {
 				return errors.New("delete: --sessions-from needs a value")
 			}
 			i++
