@@ -32,6 +32,13 @@
     <summary>Give Ante recall over every coding agent&#39;s sessions on this machine — MCP server in ~/.ante/settings.json, shared skill, and AGENTS.md rules.</summary>
   </entry>
   <entry>
+    <title>Add memory to GigaCode CLI: every agent&#39;s sessions — deja-vu</title>
+    <id>https://vshulcz.github.io/deja-vu/guide/memory-for-gigacode.html</id>
+    <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/memory-for-gigacode.html"></link>
+    <updated>2026-12-07T00:00:00Z</updated>
+    <summary>Give GigaCode CLI recall over every coding agent&#39;s sessions on this machine — MCP server, hooks, and status line in ~/.gigacode/settings.json.</summary>
+  </entry>
+  <entry>
     <title>How to Delete Claude Code Sessions (CLI, VS Code) — deja-vu</title>
     <id>https://vshulcz.github.io/deja-vu/guide/session-files-on-disk.html</id>
     <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/session-files-on-disk.html"></link>
@@ -282,12 +289,5 @@
     <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/memory-for-teleagent.html"></link>
     <updated>2026-11-21T00:00:00Z</updated>
     <summary>Where TeleAgent keeps its conversation history, and how deja indexes it — one OpenCode-schema SQLite store per account, no install surface.</summary>
-  </entry>
-  <entry>
-    <title>Resume yesterday&#39;s Claude Code or Codex session — deja-vu</title>
-    <id>https://vshulcz.github.io/deja-vu/guide/resume-a-session.html</id>
-    <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/resume-a-session.html"></link>
-    <updated>2026-11-21T00:00:00Z</updated>
-    <summary>Find the session across every agent on the machine, then reopen it in the tool that owns it — or take the digest instead of the whole conversation.</summary>
   </entry>
 </feed>
