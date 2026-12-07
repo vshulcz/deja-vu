@@ -54,6 +54,7 @@ func runSecrets(dir string, args []string, stdout io.Writer) error {
 	asJSON := false
 	scrub, dryRun := false, false
 	limit := secretsDefaultLimit
+	limitSet := false
 	args = splitKnownValueFlags(args, "--limit")
 	for i := 0; i < len(args); i++ {
 		switch args[i] {
@@ -73,6 +74,7 @@ func runSecrets(dir string, args []string, stdout io.Writer) error {
 				return fmt.Errorf("secrets: --limit wants a number from 0 up, got %q", args[i])
 			}
 			limit = n
+			limitSet = true
 		default:
 			if strings.HasPrefix(args[i], "-") {
 				return unknownFlag("secrets", args[i], secretsFlags)
@@ -81,6 +83,12 @@ func runSecrets(dir string, args []string, stdout io.Writer) error {
 		}
 	}
 	if scrub {
+		// The scrub rewrites every file with a finding; a --limit beside it
+		// looked like it bounded the rewrite and was silently dropped
+		// (#6420). Say so instead of accepting it.
+		if limitSet {
+			return errors.New("secrets: --scrub does not support --limit; it scrubs every finding")
+		}
 		if asJSON {
 			return errors.New("secrets: --scrub rewrites files and reports what it did; it has no --json form")
 		}
