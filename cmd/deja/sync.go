@@ -107,6 +107,8 @@ func runSync(dir string, args []string) error {
 	}
 }
 
+var syncExportFlags = []string{"--full", "--include-imported", "--peer", "--defer-watermark"}
+
 // runSyncExport writes this machine's records into a directory for another one.
 func runSyncExport(dir string, args []string) error {
 	full := false
@@ -153,7 +155,7 @@ func runSyncExport(dir string, args []string) error {
 		// records into an empty directory while the reader believed they
 		// had carried their whole memory to another machine (#745).
 		if strings.HasPrefix(a, "-") {
-			return fmt.Errorf("sync export: unknown flag %q — only --full, --include-imported, --peer and --defer-watermark are accepted", a)
+			return unknownFlag("sync export", a, syncExportFlags)
 		}
 		if strings.TrimSpace(a) == "" {
 			return errors.New("sync export needs a directory: deja sync export <dir>")
