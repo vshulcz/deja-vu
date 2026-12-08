@@ -13,18 +13,13 @@ func TestOriginReviewSuggestTheNearMissFlag(t *testing.T) {
 		{"origin", func(args []string) error { _, err := parseOrigin(args); return err }},
 		{"review", func(args []string) error { _, err := parseReview(args); return err }},
 	} {
-		// origin quotes the whole unknown `--key=value` now that only the
-		// value-taking flags split on `=` (#6416); review still splits the
-		// value off and quotes only the name.
-		limt := `unknown flag "--limt=3" — did you mean --limit?`
-		if cmd.name == "review" {
-			limt = `unknown flag "--limt" — did you mean --limit?`
-		}
+		// origin and review quote the whole unknown `--key=value` now that only
+		// the value-taking flags split on `=` (#6416, #6417).
 		for _, tc := range []struct {
 			arg, want string
 		}{
 			{"--jsno", `unknown flag "--jsno" — did you mean --json?`},
-			{"--limt=3", limt},
+			{"--limt=3", `unknown flag "--limt=3" — did you mean --limit?`},
 			{"--harnes", `unknown flag "--harnes" — did you mean --harness?`},
 			{"--projct", `unknown flag "--projct" — did you mean --project?`},
 			{"--nope", "unknown flag \"--nope\" — `deja " + cmd.name + " --help` lists its flags"},
@@ -51,6 +46,21 @@ func TestOriginQuotesTheWholeUnknownEqFlag(t *testing.T) {
 	} {
 		if _, err := parseOrigin([]string{tc.arg, "HEAD"}); err == nil || err.Error() != tc.want+hint {
 			t.Errorf("parseOrigin(%q) = %v, want %q", tc.arg, err, tc.want+hint)
+		}
+	}
+}
+
+// `--json=false` and `--bogus=1` are refused whole: splitting every `=`-flag
+// used to turn the first into a stray `false` revision and strip the suffix
+// off the second before the error could quote it (#6417).
+func TestReviewQuotesTheWholeUnknownEqFlag(t *testing.T) {
+	const hint = "; a revision that starts with a dash goes after `--`"
+	for _, tc := range []struct{ arg, want string }{
+		{"--json=false", `review: unknown flag "--json=false" — did you mean --json?`},
+		{"--bogus=1", `review: unknown flag "--bogus=1" — ` + "`deja review --help` lists its flags"},
+	} {
+		if _, err := parseReview([]string{tc.arg, "HEAD"}); err == nil || err.Error() != tc.want+hint {
+			t.Errorf("parseReview(%q) = %v, want %q", tc.arg, err, tc.want+hint)
 		}
 	}
 }
