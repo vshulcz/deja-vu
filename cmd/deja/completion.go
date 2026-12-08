@@ -558,10 +558,10 @@ _deja() {
       _arguments '--rebuild[force a full rebuild]' '-rebuild[force a full rebuild]' '--quiet[say nothing when it worked]' '-quiet[say nothing when it worked]' '--allow-partial[exit 0 after partial reads]' '-allow-partial[exit 0 after partial reads]'
       ;;
     install)
-      _arguments '--no-guidance[skip guidance files]' '--no-index[skip indexing]' '--no-mcp[skip MCP server entry]' '--force[replace edited guidance files]' "1:target:($install_targets)"
+      _arguments '--no-guidance[skip guidance files]' '--no-index[skip indexing]' '--no-mcp[skip MCP server entry]' '--force[replace edited guidance files]' '(1)--auto[wire every detected agent]' '(1)--all[wire every supported agent]' "1:target:($install_targets)"
       ;;
     uninstall)
-      _arguments '--no-guidance[skip guidance files]' "1:target:($install_targets)"
+      _arguments '--no-guidance[skip guidance files]' '(1)--auto[unwire every detected agent]' '(1)--all[unwire every agent]' "1:target:($install_targets)"
       ;;
     last)
       _arguments '--json[print JSON]' '--from=[which machine]:origin:(machine local)' '--harness=[filter by harness]:harness:($harnesses)' '--project=[filter by project]:project:' '--since=[filter by age]:duration:' '--role=[filter by role]:role:(%ROLES%)' '1:count:'
