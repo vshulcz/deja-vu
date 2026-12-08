@@ -2812,3 +2812,14 @@ func TestRecallFilePathPrependsCausalHistoryInCLIAndMCP(t *testing.T) {
 		t.Errorf("CLI and MCP recall disagree.\ncli:\n%s\nmcp:\n%s", cliOut.String(), mcpOut)
 	}
 }
+
+// An unknown `--key=value` is refused whole: cutting every `=`-flag used to
+// strip the suffix before the error could quote it (#6418), while the flags
+// that take a value keep working in `=` form.
+func TestRecallQuotesTheWholeUnknownEqFlag(t *testing.T) {
+	err := runRecall(index.DefaultDir(), []string{"--bogus=1", "testquery"}, discardWriter{})
+	want := `recall: unknown flag "--bogus=1" — ` + "`deja recall --help` lists its flags"
+	if err == nil || err.Error() != want {
+		t.Errorf("runRecall(--bogus=1) = %v, want %q", err, want)
+	}
+}

@@ -33,21 +33,11 @@ func runRecall(dir string, args []string, stdout io.Writer) error {
 		}
 		return args[i+1], nil
 	}
-	// --flag=value splits into the two-argument form, and after -- every
-	// word is the query, so a query may start with a dash.
-	var norm []string
-	for i, a := range args {
-		if a == "--" {
-			norm = append(norm, args[i:]...)
-			break
-		}
-		if k, v, ok := strings.Cut(a, "="); ok && strings.HasPrefix(k, "--") {
-			norm = append(norm, k, v)
-			continue
-		}
-		norm = append(norm, a)
-	}
-	args = norm
+	// --flag=value splits into the two-argument form for the flags that take
+	// a value, and after -- every word is the query, so a query may start
+	// with a dash. Splitting every `=`-flag used to strip the suffix off an
+	// unknown one before the error could quote it (#6418).
+	args = splitKnownValueFlags(args, "--project", "--harness", "--limit", "--offset")
 	for i := 0; i < len(args); i++ {
 		switch a := args[i]; a {
 		case "--limit":
