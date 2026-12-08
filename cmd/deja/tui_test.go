@@ -2656,3 +2656,43 @@ func TestTUIWelcomeIgnoresAltKeys(t *testing.T) {
 		t.Error("plain Enter stopped entering the list")
 	}
 }
+
+// Moving the selection into the clipped rows used to take it off-screen: the
+// grid stopped drawing at the pane's edge and the buttons shifted up under
+// the cut (#6393). The grid now scrolls so the selected row stays visible.
+func TestTUIAgentsModalScrollsOnShortTerminal(t *testing.T) {
+	dir, _ := tuiStore(t)
+	a := newTestTUI(t, dir)
+	a.agentsAll = nil
+	for _, h := range []string{"claude", "codex", "cursor", "gemini", "opencode", "aider", "amp", "cline", "goose", "kimi", "qwen", "roo"} {
+		for _, suffix := range []string{"", "-a", "-b"} {
+			a.agentsAll = append(a.agentsAll, agentCount{h: h + suffix, n: 1})
+		}
+	}
+	a.openModal(modalAgents)
+	// Six Downs move the selection six grid rows in, to "amp" — a row a
+	// 14-line pane cannot show without scrolling (six rows fit).
+	if a.m.ids[18] != "amp" {
+		t.Fatalf("test expects ids[18] = amp, got %q", a.m.ids[18])
+	}
+	for range 6 {
+		a.handle(tui.Event{Kind: tui.EvKey, Key: tui.KeyDown})
+	}
+	if a.m.sel != 18 {
+		t.Fatalf("sel = %d, want 18", a.m.sel)
+	}
+	for _, height := range []int{12, 14, 16, 24} {
+		c := a.frame(100, height)
+		s := screen(c)
+		if !strings.Contains(s, "amp") {
+			t.Errorf("height %d: the selected agent is off-screen:\n%s", height, s)
+		}
+		// The buttons follow the drawn rows and stay above the bottom border
+		// wherever the pane clips the box.
+		if height < 24 {
+			if row := c.Text(height - 3); !strings.Contains(row, "Apply") {
+				t.Errorf("height %d: buttons are not on row %d:\n%s", height, height-3, s)
+			}
+		}
+	}
+}
