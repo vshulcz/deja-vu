@@ -1748,3 +1748,101 @@ func TestMidTurnExperienceDeliveryPrecision(t *testing.T) {
 		}
 	}
 }
+
+func TestExtractActionableCommandQuoteAwareAndJQFilter(t *testing.T) {
+	// Quoted pipes inside --jq / rg / heredocs must not split into fake shell segments.
+	ghCmd := `gh pr checks 42 --json name,conclusion --jq '.[] | select(.conclusion == "failure") | .name'`
+	if got := strings.ToLower(extractActionableCommandText(ghCmd)); strings.Contains(got, "conclusion") || strings.Contains(got, "select") || strings.Contains(got, "name") {
+		t.Fatalf("extractActionableCommandText leaked quoted --jq filter tokens: %q", got)
+	}
+
+	rgQuotedPipe := `rg -n 'alpha | bullmq' src/`
+	if !isSearchCommand(rgQuotedPipe) {
+		t.Fatalf("isSearchCommand missed quoted alternation rg command: %q", rgQuotedPipe)
+	}
+	if got := searchCommandQueryText(rgQuotedPipe); !strings.Contains(got, "bullmq") {
+		t.Fatalf("searchCommandQueryText truncated quoted alternation query: %q", got)
+	}
+	if got := extractActionableCommandText(rgQuotedPipe); got != "" {
+		t.Fatalf("extractActionableCommandText leaked post-pipe search fragment %q from %q", got, rgQuotedPipe)
+	}
+
+	heredocCmd := "cat <<'EOF'\n| npm install bullmq\nEOF"
+	if got := extractPackageInstallSegments(heredocCmd); got != "" {
+		t.Fatalf("extractPackageInstallSegments parsed inside heredoc: %q", got)
+	}
+	if got := extractActionableCommandText(heredocCmd); strings.Contains(got, "bullmq") {
+		t.Fatalf("extractActionableCommandText leaked heredoc body: %q", got)
+	}
+
+	jqPipe := `cat out.json | jq '.[] | .bullmq'`
+	if got := extractActionableCommandText(jqPipe); strings.Contains(got, "bullmq") {
+		t.Fatalf("extractActionableCommandText leaked quoted jq path: %q", got)
+	}
+
+	if got := extractPackageInstallSegments("npm install bullmq && pytest tests/"); !strings.Contains(got, "npm install bullmq") {
+		t.Fatalf("extractPackageInstallSegments lost real install segment: %q", got)
+	}
+}
+
+func TestExperienceRadarExcludesCallerLineageAndCacheServesCleanly(t *testing.T) {
+	tmp := hermeticEnv(t)
+	claudeRoot := filepath.Join(tmp, "claude")
+	t.Setenv("DEJA_CLAUDE_ROOT", claudeRoot)
+	t.Setenv("DEJA_CODEX_DIR", filepath.Join(tmp, "codex"))
+	t.Setenv("DEJA_CURSOR_DIR", filepath.Join(tmp, "cursor"))
+
+	repoRoot := filepath.Join(tmp, "radar-echo-proj")
+	if err := os.MkdirAll(repoRoot, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cwdJSON := testJSONQuote(t, repoRoot)
+
+	writeClaudeFixture(t, filepath.Join(benchClaudeFolder(claudeRoot, repoRoot), "oldrad01-1111.jsonl"), "oldrad01-1111", []string{
+		`{"type":"user","sessionId":"oldrad01-1111","cwd":` + cwdJSON + `,"timestamp":"2026-10-08T09:00:00Z","message":{"role":"user","content":"pick queue engine"}}`,
+		`{"type":"assistant","sessionId":"oldrad01-1111","cwd":` + cwdJSON + `,"timestamp":"2026-10-08T09:01:00Z","message":{"role":"assistant","content":[{"type":"text","text":"Abandoned ` + "`legacy_queue_one`" + ` and switched to ` + "`modern_queue_two`" + ` because backlog stalled under burst load."}]}}`,
+	})
+	writeClaudeFixture(t, filepath.Join(benchClaudeFolder(claudeRoot, repoRoot), "selfrad2-2222.jsonl"), "selfrad2-2222", []string{
+		`{"type":"user","sessionId":"selfrad2-2222","cwd":` + cwdJSON + `,"timestamp":"2026-10-08T10:00:00Z","message":{"role":"user","content":"pick retry driver"}}`,
+		`{"type":"assistant","sessionId":"selfrad2-2222","cwd":` + cwdJSON + `,"timestamp":"2026-10-08T10:01:00Z","message":{"role":"assistant","content":[{"type":"text","text":"Abandoned ` + "`self_echo_pkg`" + ` and switched to ` + "`clean_driver_v2`" + ` because duplicate leases locked workers."}]}}`,
+	})
+
+	idxDir := filepath.Join(tmp, "index.db")
+	t.Setenv("DEJA_INDEX_DIR", idxDir)
+	if err := index.Ensure(idxDir, "", true, &bytes.Buffer{}); err != nil {
+		t.Fatalf("index.Ensure: %v", err)
+	}
+
+	runStart := func(sessionID string) string {
+		withHookStdin(t, `{"session_id":`+testJSONQuote(t, sessionID)+`,"cwd":`+cwdJSON+`}`)
+		return captureStdout(t, func() {
+			if err := runHookContext(idxDir, true); err != nil {
+				t.Errorf("runHookContext(%s): %v", sessionID, err)
+			}
+		})
+	}
+
+	// 1. Other session warms the shared project cache and receives both lessons.
+	viewerOut := runStart("other-viewer-99")
+	if !strings.Contains(viewerOut, "self_echo_pkg") || !strings.Contains(viewerOut, "legacy_queue_one") {
+		t.Fatalf("viewer SessionStart did not receive expected radar items:\n%s", viewerOut)
+	}
+
+	// 2. Self session calling SessionStart after cache warm must NOT echo itself in recall radar.
+	selfOut := runStart("selfrad2-2222")
+	if strings.Contains(selfOut, "self_echo_pkg") || strings.Contains(selfOut, "deja:selfrad2") {
+		t.Fatalf("SessionStart echoed caller's own experience item back via radar/cache:\n%s", selfOut)
+	}
+	if !strings.Contains(selfOut, "legacy_queue_one") {
+		t.Fatalf("excluding caller hid other project experience items:\n%s", selfOut)
+	}
+
+	// 3. Direct servedWithout defense when a cached digest cites self provenance in radar without listing it in IDs.
+	e := hookCacheEntry{
+		Digest: "older summary\n\nrecall radar:\n- [experience] abandoned self_echo_pkg -> clean_driver_v2 (deja:selfrad2)",
+		IDs:    []string{"oldrad01-1111"},
+	}
+	if _, ok := e.servedWithout("selfrad2-2222"); ok {
+		t.Fatalf("servedWithout served a cached entry whose digest cites the caller in recall radar")
+	}
+}

@@ -368,11 +368,11 @@ func substringPostingsFrom(dirs []bucketDir, bare []string, dead []int64) (_ []p
 		perTok[i] = map[int64]posting{}
 	}
 	for _, bd := range dirs {
-		entries := bd.entries
+		d := bd.dir
 		var f *indexBlobFile
-		if entries == nil {
+		if d == nil {
 			var err error
-			entries, f, err = openBucketDir(bd.path)
+			d, f, err = openDirOf(bd.path)
 			if err != nil {
 				// The directory listing named this bucket, so a miss now means
 				// a concurrent rebuild swapped it out — tolerate that. Anything
@@ -385,8 +385,8 @@ func substringPostingsFrom(dirs []bucketDir, bare []string, dead []int64) (_ []p
 				return nil, nil, false, err
 			}
 		}
-		for _, e := range entries {
-			tok := strings.TrimPrefix(e.tok, "t")
+		for e := range d.entries {
+			tok := e.tok
 			for i, b := range bare {
 				if !strings.Contains(tok, b) {
 					continue
@@ -394,18 +394,18 @@ func substringPostingsFrom(dirs []bucketDir, bare []string, dead []int64) (_ []p
 				if f == nil {
 					var oErr error
 					if f, oErr = openIndexBlobFile(bd.path); oErr != nil {
-						return nil, nil, false, nil //nolint:nilerr // not ok: the caller reads the slow way
+						return nil, nil, false, nil // not ok: the caller reads the slow way
 					}
 					// The same file, not one of the same size: a rebuild renames a
 					// new bucket in, and a coarse clock can give it the old time.
-					if fi, stErr := f.Stat(); stErr != nil || !os.SameFile(fi, bd.stat) || fi.Size() != bd.stat.Size() || !fi.ModTime().Equal(bd.stat.ModTime()) {
+					if fi, stErr := f.Stat(); stErr != nil || !sameFileVersion(fi, d.stat) {
 						_ = f.Close()
-						return nil, nil, false, nil //nolint:nilerr // not ok: the caller reads the slow way
+						return nil, nil, false, nil // not ok: the caller reads the slow way
 					}
 				}
 				// Once, though an overlay can hold the token beside its bucket.
 				if !slices.Contains(variants[b], tok) {
-					variants[b] = append(variants[b], tok)
+					variants[b] = append(variants[b], strings.Clone(tok)) // a result outlives the catalog it came from
 				}
 				buf := make([]byte, e.n)
 				if _, err := f.ReadAt(buf, int64(e.off)); err != nil { //nolint:gosec // offsets are checked against the bucket size on open

@@ -2,10 +2,13 @@ package index
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -534,5 +537,406 @@ func TestExperienceCacheStreamsDirtySessionsAndSkipsDeadAndEmpty(t *testing.T) {
 	}
 	if _, ok := disk.Sessions[sDeadOnly.Key()]; !ok {
 		t.Fatalf("expected zero-live-record session %q in cached sessions", sDeadOnly.Key())
+	}
+}
+
+func TestProjectExperienceBoundedCapsColdDirtyMiningWithoutClobberingSidecar(t *testing.T) {
+	t.Setenv("DEJA_POLICY_FILE", filepath.Join(t.TempDir(), "policy.json"))
+	dir := t.TempDir()
+	t0 := time.Date(2026, 10, 6, 14, 0, 0, 0, time.UTC)
+
+	sessions := make([]model.Session, 6)
+	for i := range sessions {
+		ts := t0.Add(time.Duration(i) * time.Minute)
+		sessions[i] = model.Session{
+			Harness: "claude",
+			ID:      fmt.Sprintf("bounded-sess-%d", i),
+			Project: "proj-bounded",
+			Path:    fmt.Sprintf("/Users/alex/proj-bounded/s%d.jsonl", i),
+			Started: ts,
+			Updated: ts,
+			Messages: []model.Message{
+				{
+					Role: "assistant",
+					Text: fmt.Sprintf("Abandoned `pkg_bounded_%d` in favor of stdlib.", i),
+					Time: ts,
+				},
+			},
+		}
+	}
+	writeTestStore(t, dir, sessions...)
+
+	sidecarPath := filepath.Join(dir, experienceSidecarFile)
+	_ = os.Remove(sidecarPath)
+	invalidateExperienceMemo(dir)
+
+	var mu sync.Mutex
+	var mined []string
+	resetHook := setExperienceMineHook(func(key string) {
+		mu.Lock()
+		mined = append(mined, key)
+		mu.Unlock()
+	})
+	defer resetHook()
+
+	resetMined := func() {
+		mu.Lock()
+		mined = nil
+		mu.Unlock()
+	}
+	snapshotMined := func() []string {
+		mu.Lock()
+		defer mu.Unlock()
+		return slices.Clone(mined)
+	}
+	subjectSet := func(items []ExperienceItem) map[string]bool {
+		out := make(map[string]bool, len(items))
+		for _, it := range items {
+			out[it.Subject] = true
+		}
+		return out
+	}
+
+	// Cold bounded call (maxDirty=2) should mine only the 2 newest sessions and skip writing experience.gob.
+	items, capped, err := ProjectExperienceBounded(dir, []string{"proj-bounded"}, true, 2)
+	if err != nil {
+		t.Fatalf("ProjectExperienceBounded cold capped: %v", err)
+	}
+	if !capped {
+		t.Fatalf("expected capped=true when 6 dirty sessions exceed maxDirty=2")
+	}
+	gotMined := snapshotMined()
+	if len(gotMined) != 2 {
+		t.Fatalf("expected 2 mined sessions, got %d (%v)", len(gotMined), gotMined)
+	}
+	wantMined := map[string]bool{sessions[4].Key(): true, sessions[5].Key(): true}
+	for _, k := range gotMined {
+		if !wantMined[k] {
+			t.Fatalf("expected only newest sessions %v to be mined, got %v", wantMined, gotMined)
+		}
+	}
+	subs := subjectSet(items)
+	if !subs["pkg_bounded_5"] || !subs["pkg_bounded_4"] {
+		t.Fatalf("expected items from newest 2 sessions, got %+v", items)
+	}
+	for i := range 4 {
+		if subs[fmt.Sprintf("pkg_bounded_%d", i)] {
+			t.Fatalf("did not expect older session %d to be mined under maxDirty=2: %+v", i, items)
+		}
+	}
+	if _, statErr := os.Stat(sidecarPath); !os.IsNotExist(statErr) {
+		t.Fatalf("expected capped run not to write %s, stat err=%v", experienceSidecarFile, statErr)
+	}
+
+	// Unbounded run mines all 6 sessions and persists experience.gob.
+	resetMined()
+	fullItems, fullCapped, err := ProjectExperienceBounded(dir, []string{"proj-bounded"}, true, 0)
+	if err != nil {
+		t.Fatalf("ProjectExperienceBounded full: %v", err)
+	}
+	if fullCapped {
+		t.Fatalf("expected full run capped=false")
+	}
+	fullSubs := subjectSet(fullItems)
+	for i := range sessions {
+		want := fmt.Sprintf("pkg_bounded_%d", i)
+		if !fullSubs[want] {
+			t.Fatalf("expected %q in full items, got %+v", want, fullItems)
+		}
+	}
+	if _, statErr := os.Stat(sidecarPath); statErr != nil {
+		t.Fatalf("expected %s to exist after unbounded run: %v", experienceSidecarFile, statErr)
+	}
+
+	// Subsequent bounded call against warm sidecar serves all 6 sessions with 0 mining.
+	resetMined()
+	warmItems, warmCapped, err := ProjectExperienceBounded(dir, []string{"proj-bounded"}, true, 2)
+	if err != nil {
+		t.Fatalf("ProjectExperienceBounded warm: %v", err)
+	}
+	if warmCapped {
+		t.Fatalf("expected warm run capped=false")
+	}
+	if gotWarmMined := snapshotMined(); len(gotWarmMined) != 0 {
+		t.Fatalf("expected 0 mined sessions on warm sidecar, got %v", gotWarmMined)
+	}
+	warmSubs := subjectSet(warmItems)
+	for i := range sessions {
+		want := fmt.Sprintf("pkg_bounded_%d", i)
+		if !warmSubs[want] {
+			t.Fatalf("expected %q from warm sidecar, got %+v", want, warmItems)
+		}
+	}
+
+	// When len(dirty) <= maxDirty, bounded persist writes the sidecar.
+	_ = os.Remove(sidecarPath)
+	invalidateExperienceMemo(dir)
+	resetMined()
+	itemsAll, cappedAll, err := ProjectExperienceBounded(dir, []string{"proj-bounded"}, true, 6)
+	if err != nil {
+		t.Fatalf("ProjectExperienceBounded len(dirty)==maxDirty: %v", err)
+	}
+	if cappedAll {
+		t.Fatalf("expected capped=false when len(dirty)==maxDirty")
+	}
+	if len(itemsAll) != 6 {
+		t.Fatalf("expected 6 items when len(dirty)==maxDirty, got %d (%+v)", len(itemsAll), itemsAll)
+	}
+	if _, statErr := os.Stat(sidecarPath); statErr != nil {
+		t.Fatalf("expected %s to be written when len(dirty)<=maxDirty: %v", experienceSidecarFile, statErr)
+	}
+}
+
+func TestMarathonSessionExperienceWindowBoundsRecordsAndLatency(t *testing.T) {
+	t.Setenv("DEJA_POLICY_FILE", filepath.Join(t.TempDir(), "policy.json"))
+	dir := t.TempDir()
+	t0 := time.Date(2026, 10, 10, 9, 0, 0, 0, time.UTC)
+
+	const totalMsgs = 4000
+	msgs := make([]model.Message, 0, totalMsgs)
+	bigBlob := strings.Repeat("{\"k\":\"val\",\"extra\":\"noise\"}\n", 260) // ~7.8 KB JSON/quoted noise per middle turn
+	for i := range totalMsgs {
+		ts := t0.Add(time.Duration(i) * time.Second)
+		switch i {
+		case 4:
+			msgs = append(msgs, model.Message{
+				Role: roleEdit,
+				Text: "/Users/alex/payments/router/shard.go\nfunc shardKey(id string) uint64",
+				Time: ts,
+			})
+		case 5:
+			msgs = append(msgs, model.Message{
+				Role: "assistant",
+				Text: "Decided on SipHash-2-4 for shard routing keys because Murmur3 collisions spiked.",
+				Time: ts,
+			})
+		case 6:
+			msgs = append(msgs, model.Message{
+				Role: roleToolOutput,
+				Text: "ok  \tpayments/router\t0.04s",
+				Time: ts,
+			})
+		case totalMsgs - 15:
+			msgs = append(msgs, model.Message{
+				Role: roleCommand,
+				Text: "npm install moment",
+				Time: ts,
+			})
+		case totalMsgs - 14:
+			msgs = append(msgs, model.Message{
+				Role: roleToolOutput,
+				Text: "added moment@2.30.1 in 1.2s",
+				Time: ts,
+			})
+		case totalMsgs - 10:
+			msgs = append(msgs, model.Message{
+				Role: "assistant",
+				Text: "We dropped `moment` for `dayjs` because bundle size exploded.",
+				Time: ts,
+			})
+		case totalMsgs - 8:
+			msgs = append(msgs, model.Message{
+				Role: roleCommand,
+				Text: "npm uninstall moment && npm install dayjs",
+				Time: ts,
+			})
+		case totalMsgs - 7:
+			msgs = append(msgs, model.Message{
+				Role: roleToolOutput,
+				Text: "10 passed, 0 failed",
+				Time: ts,
+			})
+		default:
+			if i%2 == 0 {
+				msgs = append(msgs, model.Message{
+					Role: roleCommand,
+					Text: fmt.Sprintf("inspect batch %d", i),
+					Time: ts,
+				})
+			} else {
+				msgs = append(msgs, model.Message{
+					Role: roleToolOutput,
+					Text: bigBlob,
+					Time: ts,
+				})
+			}
+		}
+	}
+
+	sMarathon := model.Session{
+		Harness:  "claude",
+		ID:       "marathon-sess-4000",
+		Project:  "payments",
+		Path:     "/Users/alex/payments/marathon.jsonl",
+		Started:  t0,
+		Updated:  t0.Add(totalMsgs * time.Second),
+		Touched:  []string{"router/shard.go"},
+		Messages: msgs,
+	}
+	writeTestStore(t, dir, sMarathon)
+
+	sidecarPath := filepath.Join(dir, experienceSidecarFile)
+	_ = os.Remove(sidecarPath)
+	invalidateExperienceMemo(dir)
+
+	stampBefore := ExperienceHookStamp(dir)
+	if stampBefore == "" {
+		t.Fatalf("expected non-empty ExperienceHookStamp before mining")
+	}
+
+	if windowed := windowExpOffsets(make([]int64, totalMsgs)); len(windowed) != expHeadMessages+expTailMessages {
+		t.Fatalf("windowExpOffsets(%d) len = %d, want %d", totalMsgs, len(windowed), expHeadMessages+expTailMessages)
+	}
+	start := time.Now()
+	items, capped, err := ProjectExperienceBounded(dir, []string{"payments"}, true, 24)
+	elapsed := time.Since(start)
+	if err != nil {
+		t.Fatalf("ProjectExperienceBounded(marathon): %v", err)
+	}
+	if capped {
+		t.Fatalf("expected single dirty session not to hit session-count cap")
+	}
+	if elapsed > 5*time.Second {
+		t.Fatalf("marathon session mining took %v, want < 5s", elapsed)
+	}
+
+	var gotHeadSettled, gotTailAbandoned bool
+	for _, it := range items {
+		if it.Kind == ExperienceSettled && it.Subject == "siphash-2-4" {
+			gotHeadSettled = true
+		}
+		if it.Kind == ExperienceAbandoned && it.Subject == "moment" && it.Replacement == "dayjs" {
+			gotTailAbandoned = true
+		}
+	}
+	if !gotHeadSettled {
+		t.Fatalf("expected head settled decision siphash-2-4 to survive windowing, got %+v", items)
+	}
+	if !gotTailAbandoned {
+		t.Fatalf("expected tail abandonment moment -> dayjs to survive windowing, got %+v", items)
+	}
+
+	stampAfter := ExperienceHookStamp(dir)
+	if stampAfter == "" || stampAfter == stampBefore {
+		t.Fatalf("expected ExperienceHookStamp to change after persisting sidecar: before=%q after=%q", stampBefore, stampAfter)
+	}
+}
+
+func TestFindHeadTailByIdentityBoundsMarathonAndKeepsShortWhole(t *testing.T) {
+	dir := t.TempDir()
+	t0 := time.Date(2026, 10, 6, 12, 0, 0, 0, time.UTC)
+
+	shortMsgs := make([]model.Message, 10)
+	for i := range shortMsgs {
+		role := "assistant"
+		if i%2 == 0 {
+			role = "user"
+		}
+		shortMsgs[i] = model.Message{Role: role, Text: fmt.Sprintf("short msg %d", i), Time: t0.Add(time.Duration(i) * time.Second)}
+	}
+	shortSess := model.Session{
+		Harness:  "claude",
+		ID:       "short-1",
+		Project:  "proj-ht",
+		Started:  t0,
+		Updated:  t0.Add(10 * time.Second),
+		Messages: shortMsgs,
+	}
+
+	noteMsgs := make([]model.Message, 20)
+	for i := range noteMsgs {
+		role := "assistant"
+		if i%2 == 0 {
+			role = "user"
+		}
+		noteMsgs[i] = model.Message{Role: role, Text: fmt.Sprintf("note body %d", i), Time: t0.Add(time.Duration(i) * time.Second)}
+	}
+	noteSess := model.Session{
+		Harness:  "deja",
+		ID:       "deja-note-proj-ht",
+		Project:  "proj-ht",
+		Started:  t0,
+		Updated:  t0.Add(20 * time.Second),
+		Messages: noteMsgs,
+	}
+
+	maraMsgs := make([]model.Message, 1200)
+	for i := range maraMsgs {
+		role := "assistant"
+		if i%2 == 0 {
+			role = "user"
+		}
+		text := fmt.Sprintf("marathon filler turn %d", i)
+		switch i {
+		case 0:
+			text = "Opening goal: build bounded handoff loader"
+		case 350:
+			text = "MIDDLE_MARATHON_NOISE_350"
+		case 1199:
+			text = "Closing state: recoffsets head+tail verified"
+		}
+		maraMsgs[i] = model.Message{Role: role, Text: text, Time: t0.Add(time.Duration(i) * time.Second)}
+	}
+	maraSess := model.Session{
+		Harness:  "claude",
+		ID:       "mara-ht-1",
+		Project:  "proj-ht",
+		Started:  t0,
+		Updated:  t0.Add(1200 * time.Second),
+		Messages: maraMsgs,
+	}
+
+	writeTestStore(t, dir, shortSess, noteSess, maraSess)
+	if _, statErr := os.Stat(filepath.Join(dir, recordOffsetsFile)); statErr != nil {
+		m, err := readVisibleManifest(dir)
+		if err != nil {
+			t.Fatalf("readVisibleManifest: %v", err)
+		}
+		fi, err := os.Stat(filepath.Join(dir, "records.bin"))
+		if err != nil {
+			t.Fatalf("stat records.bin: %v", err)
+		}
+		if err := writeRecordOffsets(dir, tablesFromManifest(m), fi.Size()); err != nil {
+			t.Fatalf("writeRecordOffsets: %v", err)
+		}
+	}
+
+	atomic.StoreInt64(&recordOffsetReads, 0)
+
+	meta, ok, err := FindMetaByPrefixIn(dir, "short-", "claude")
+	if err != nil || !ok || meta.ID != "short-1" {
+		t.Fatalf("FindMetaByPrefixIn = (%+v, %v, %v), want short-1", meta, ok, err)
+	}
+
+	shortGot, ok, err := FindHeadTailByIdentity(dir, "claude", "short-1", 64, 512)
+	if err != nil || !ok || len(shortGot.Messages) != 10 {
+		t.Fatalf("short FindHeadTailByIdentity = (%d msgs, %v, %v), want 10", len(shortGot.Messages), ok, err)
+	}
+
+	noteGot, ok, err := FindHeadTailByIdentity(dir, "deja", "deja-note-proj-ht", 4, 4)
+	if err != nil || !ok || len(noteGot.Messages) != 20 {
+		t.Fatalf("deja note FindHeadTailByIdentity = (%d msgs, %v, %v), want 20", len(noteGot.Messages), ok, err)
+	}
+
+	maraGot, ok, err := FindHeadTailByIdentity(dir, "claude", "mara-ht-1", 64, 512)
+	if err != nil || !ok {
+		t.Fatalf("mara FindHeadTailByIdentity = (%v, %v), want ok", ok, err)
+	}
+	if len(maraGot.Messages) != 576 {
+		t.Fatalf("mara len(Messages) = %d, want 576", len(maraGot.Messages))
+	}
+	if reads := atomic.LoadInt64(&recordOffsetReads); reads < 1 {
+		t.Fatalf("expected recordOffsetReads >= 1, got %d", reads)
+	}
+	if !strings.Contains(maraGot.Messages[0].Text, "Opening goal: build bounded handoff loader") {
+		t.Fatalf("expected opening goal in head, got %q", maraGot.Messages[0].Text)
+	}
+	if last := maraGot.Messages[len(maraGot.Messages)-1].Text; !strings.Contains(last, "Closing state: recoffsets head+tail verified") {
+		t.Fatalf("expected closing state in tail, got %q", last)
+	}
+	for i, msg := range maraGot.Messages {
+		if strings.Contains(msg.Text, "MIDDLE_MARATHON_NOISE_350") {
+			t.Fatalf("unexpected middle marathon noise at bounded message %d: %q", i, msg.Text)
+		}
 	}
 }

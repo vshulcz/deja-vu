@@ -354,8 +354,9 @@ func TestPerformUpdateForcedOnADevBuild(t *testing.T) {
 func TestRunUpdateRejectsUnknownFlags(t *testing.T) {
 	var out bytes.Buffer
 	err := runUpdate([]string{"--nosuchflag"}, &out)
-	if err == nil || !strings.Contains(err.Error(), "except --force") {
-		t.Errorf("err = %v", err)
+	want := "update: unknown flag \"--nosuchflag\" — `deja update --help` lists its flags"
+	if err == nil || err.Error() != want {
+		t.Errorf("err = %v, want %q", err, want)
 	}
 }
 
@@ -803,10 +804,10 @@ func TestPerformUpdateDownloadFailurePreservesBinary(t *testing.T) {
 }
 
 func TestUpdateCommandShapeAndPlatforms(t *testing.T) {
-	if err := runUpdate([]string{"unexpected"}, io.Discard); err == nil || !strings.Contains(err.Error(), "takes no arguments") {
+	if err := runUpdate([]string{"unexpected"}, io.Discard); err == nil || !strings.Contains(err.Error(), "takes no positional arguments") {
 		t.Fatalf("runUpdate error = %v", err)
 	}
-	if err := run([]string{"update", "unexpected"}); err == nil || !strings.Contains(err.Error(), "takes no arguments") {
+	if err := run([]string{"update", "unexpected"}); err == nil || !strings.Contains(err.Error(), "takes no positional arguments") {
 		t.Fatalf("dispatcher error = %v", err)
 	}
 	out, err := captureRun(t, "help", "--all")

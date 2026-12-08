@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 	"sync/atomic"
@@ -203,6 +204,16 @@ func openBucketDir(p string) ([]bucketEntry, *indexBlobFile, error) {
 // readBucketDir parses the directory of the bucket file f, just opened, which
 // fi describes. f is left open.
 func readBucketDir(f *indexBlobFile, fi os.FileInfo) ([]bucketEntry, error) {
+	r, size, err := bucketDirReader(f, fi)
+	if err != nil {
+		return nil, err
+	}
+	return parseBucketDir(r, size)
+}
+
+// bucketDirReader reads the bucket file f from its start, and says how large
+// it is: what a directory read is bounded by.
+func bucketDirReader(f *indexBlobFile, fi os.FileInfo) (*bufio.Reader, uint64, error) {
 	bucketDirReads.Add(1)
 	var plainSize int64
 	switch {
@@ -214,66 +225,36 @@ func readBucketDir(f *indexBlobFile, fi os.FileInfo) ([]bucketEntry, error) {
 		var err error
 		plainSize, err = f.PlainSize()
 		if err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 	}
-	r := bufio.NewReader(io.NewSectionReader(f, 0, plainSize))
-	return parseBucketDir(r, uint64(plainSize))
+	return bufio.NewReader(io.NewSectionReader(f, 0, plainSize)), uint64(plainSize), nil
 }
 
 func parseBucketDir(r *bufio.Reader, fileSize uint64) ([]bucketEntry, error) {
-	magic := make([]byte, len(bucketMagic))
-	if _, err := io.ReadFull(r, magic); err != nil {
-		return nil, fmt.Errorf("%w: %w", errCorruptIndex, err)
-	}
-	if !bytes.Equal(magic, bucketMagic) {
-		// Named for what it is. The magic moves when the posting format
-		// changes, and every reader of an index written by another version
-		// lands here — telling them the index is damaged sends them looking
-		// for a disk fault they do not have (#492).
-		return nil, fmt.Errorf("%w: %s", errCorruptIndex, wrongBucketFormat(magic))
-	}
-	count, err := binary.ReadUvarint(r)
+	var entries []bucketEntry
+	// The file's tokens, back to back. Until they are one string, an entry's
+	// off holds where its token starts here.
+	var names []byte
+	dirLen, err := scanBucketDir(r, fileSize, func(count uint64) {
+		entries = make([]bucketEntry, 0, count)
+	}, func(tok []byte, n uint32) {
+		entries = append(entries, bucketEntry{off: uint64(len(names)), n: n})
+		names = append(names, tok...)
+	})
 	if err != nil {
-		return nil, fmt.Errorf("%w: %w", errCorruptIndex, err)
+		return nil, err
 	}
-	// count and the token lengths below come straight off disk. A truncated
-	// file, or one written by a different index layout, can name a size no
-	// allocation could satisfy — and make() panics on that rather than
-	// failing. Every other corruption here is recoverable, so bound both
-	// against the file: no entry occupies fewer than two bytes.
-	if count > fileSize/2 {
-		return nil, fmt.Errorf("%w: bucket directory claims %d entries in %d bytes", errCorruptIndex, count, fileSize)
-	}
-	entries := make([]bucketEntry, 0, count)
-	// Offsets are not stored; they are the running sum of the lengths, taken
-	// from where the directory ends.
-	dirLen := uint64(len(bucketMagic)) + uint64(uvarintLen(count)) //nolint:gosec // lengths are non-negative
-	for range count {
-		ln, err := binary.ReadUvarint(r)
-		if err != nil {
-			return nil, fmt.Errorf("%w: %w", errCorruptIndex, err)
+	// One string for the file's tokens rather than one each: a real store has
+	// four million of them, each a small allocation rounded up to its size
+	// class.
+	all := string(names)
+	for i := range entries {
+		end := uint64(len(all))
+		if i+1 < len(entries) {
+			end = entries[i+1].off
 		}
-		if ln > fileSize {
-			return nil, fmt.Errorf("%w: token length %d exceeds bucket size %d", errCorruptIndex, ln, fileSize)
-		}
-		tb := make([]byte, ln)
-		if _, err = io.ReadFull(r, tb); err != nil {
-			return nil, fmt.Errorf("%w: %w", errCorruptIndex, err)
-		}
-		size, err := binary.ReadUvarint(r)
-		if err != nil {
-			return nil, fmt.Errorf("%w: %w", errCorruptIndex, err)
-		}
-		// MaxUint32 alone is not a bound: a bucket claiming four gigabytes for
-		// one token is an out-of-memory kill rather than a corrupt-index
-		// error, and the caller can recover from the latter. Postings live in
-		// this same file, so the file's own size is the real ceiling.
-		if size > math.MaxUint32 || size > fileSize {
-			return nil, fmt.Errorf("%w: posting block of %d bytes in a %d byte bucket", errCorruptIndex, size, fileSize)
-		}
-		dirLen += uint64(uvarintLen(ln)) + ln + uint64(uvarintLen(size)) //nolint:gosec // lengths are non-negative
-		entries = append(entries, bucketEntry{tok: string(tb), n: uint32(size)})
+		entries[i].tok = all[entries[i].off:end]
 	}
 	pos := dirLen
 	live := entries[:0]
@@ -287,6 +268,69 @@ func parseBucketDir(r *bufio.Reader, fileSize uint64) ([]bucketEntry, error) {
 		live = append(live, entries[i])
 	}
 	return live, nil
+}
+
+// scanBucketDir reads a bucket's directory, calling sized with the number of
+// entries it claims and then entry with each one in file order: its token,
+// whose bytes are only good until the call returns, and the length of its
+// postings block. It returns where the first block starts; each block follows
+// the one before.
+func scanBucketDir(r *bufio.Reader, fileSize uint64, sized func(count uint64), entry func(tok []byte, n uint32)) (uint64, error) {
+	magic := make([]byte, len(bucketMagic))
+	if _, err := io.ReadFull(r, magic); err != nil {
+		return 0, fmt.Errorf("%w: %w", errCorruptIndex, err)
+	}
+	if !bytes.Equal(magic, bucketMagic) {
+		// Named for what it is. The magic moves when the posting format
+		// changes, and every reader of an index written by another version
+		// lands here — telling them the index is damaged sends them looking
+		// for a disk fault they do not have (#492).
+		return 0, fmt.Errorf("%w: %s", errCorruptIndex, wrongBucketFormat(magic))
+	}
+	count, err := binary.ReadUvarint(r)
+	if err != nil {
+		return 0, fmt.Errorf("%w: %w", errCorruptIndex, err)
+	}
+	// count and the token lengths below come straight off disk. A truncated
+	// file, or one written by a different index layout, can name a size no
+	// allocation could satisfy — and make() panics on that rather than
+	// failing. Every other corruption here is recoverable, so bound both
+	// against the file: no entry occupies fewer than two bytes.
+	if count > fileSize/2 {
+		return 0, fmt.Errorf("%w: bucket directory claims %d entries in %d bytes", errCorruptIndex, count, fileSize)
+	}
+	sized(count)
+	var tok []byte
+	// Offsets are not stored; they are the running sum of the lengths, taken
+	// from where the directory ends.
+	dirLen := uint64(len(bucketMagic)) + uint64(uvarintLen(count)) //nolint:gosec // lengths are non-negative
+	for range count {
+		ln, err := binary.ReadUvarint(r)
+		if err != nil {
+			return 0, fmt.Errorf("%w: %w", errCorruptIndex, err)
+		}
+		if ln > fileSize {
+			return 0, fmt.Errorf("%w: token length %d exceeds bucket size %d", errCorruptIndex, ln, fileSize)
+		}
+		tok = slices.Grow(tok[:0], int(ln))[:ln] //nolint:gosec // ln <= fileSize
+		if _, err = io.ReadFull(r, tok); err != nil {
+			return 0, fmt.Errorf("%w: %w", errCorruptIndex, err)
+		}
+		size, err := binary.ReadUvarint(r)
+		if err != nil {
+			return 0, fmt.Errorf("%w: %w", errCorruptIndex, err)
+		}
+		// MaxUint32 alone is not a bound: a bucket claiming four gigabytes for
+		// one token is an out-of-memory kill rather than a corrupt-index
+		// error, and the caller can recover from the latter. Postings live in
+		// this same file, so the file's own size is the real ceiling.
+		if size > math.MaxUint32 || size > fileSize {
+			return 0, fmt.Errorf("%w: posting block of %d bytes in a %d byte bucket", errCorruptIndex, size, fileSize)
+		}
+		dirLen += uint64(uvarintLen(ln)) + ln + uint64(uvarintLen(size)) //nolint:gosec // lengths are non-negative
+		entry(tok, uint32(size))
+	}
+	return dirLen, nil
 }
 
 // damagedOrOutdated names the two reasons an index cannot be read. A format

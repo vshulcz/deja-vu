@@ -21,12 +21,13 @@ import (
 	"github.com/vshulcz/deja-vu/internal/index"
 )
 
-var mcpFlags = []string{"--context-search", "--http", "--unix-socket"}
+var mcpFlags = []string{"--context-search", "--http", "--unix-socket", "--connect"}
 
 type mcpOptions struct {
 	contextOnly bool
 	httpAddr    string
 	unixSocket  string
+	connect     string
 }
 
 func parseMCPOptions(args []string) (mcpOptions, error) {
@@ -67,6 +68,18 @@ func parseMCPOptions(args []string) (mcpOptions, error) {
 			if opts.unixSocket == "" {
 				return opts, errors.New("mcp: --unix-socket requires a socket path (for example ~/.deja/mcp.sock)")
 			}
+		case a == "--connect":
+			if len(args) == 0 || strings.HasPrefix(args[0], "-") || strings.TrimSpace(args[0]) == "" {
+				return opts, errors.New("mcp: --connect requires a socket path")
+			}
+			opts.connect = strings.TrimSpace(args[0])
+			args = args[1:]
+		case strings.HasPrefix(a, "--connect="):
+			_, opts.connect, _ = strings.Cut(a, "=")
+			opts.connect = strings.TrimSpace(opts.connect)
+			if opts.connect == "" {
+				return opts, errors.New("mcp: --connect requires a socket path")
+			}
 		case strings.HasPrefix(a, "-"):
 			return opts, unknownFlag("mcp", a, mcpFlags)
 		default:
@@ -75,6 +88,9 @@ func parseMCPOptions(args []string) (mcpOptions, error) {
 	}
 	if opts.httpAddr != "" && opts.unixSocket != "" {
 		return opts, errors.New("mcp: --http and --unix-socket are mutually exclusive — pick one listener")
+	}
+	if opts.connect != "" && (opts.httpAddr != "" || opts.unixSocket != "" || opts.contextOnly) {
+		return opts, errors.New("mcp: --connect cannot be combined with listener or --context-search flags")
 	}
 	return opts, nil
 }
@@ -93,6 +109,9 @@ func runMCP(dir string, args []string, r io.Reader, w io.Writer) error {
 	opts, err := parseMCPOptions(args)
 	if err != nil {
 		return err
+	}
+	if opts.connect != "" {
+		return connectMCPUnixSocket(context.Background(), opts.connect, r, w)
 	}
 	if opts.httpAddr != "" {
 		return serveMCPHTTPProcess(dir, opts.httpAddr, opts.contextOnly)
@@ -155,9 +174,11 @@ func serveMCPHTTPUntil(dir, addr string, contextOnly bool, stop <-chan struct{})
 		return err
 	}
 	defer func() { _ = ln.Close() }()
+	idle := startMCPIdle()
+	defer idle.stop()
 
 	httpSrv := &http.Server{
-		Handler:           newMCPHTTPHandler(dir, contextOnly, token),
+		Handler:           newMCPHTTPHandler(dir, contextOnly, token, false, idle),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 
@@ -263,14 +284,11 @@ func (s *mcpHTTPSessionStore) delete(id string) bool {
 	return true
 }
 
-func newMCPHTTPHandler(dir string, contextOnly bool, token string) http.Handler {
-	return newMCPHTTPHandlerWithOpts(dir, contextOnly, token, false)
-}
-
-func newMCPHTTPHandlerWithOpts(dir string, contextOnly bool, token string, unixSocket bool) http.Handler {
+func newMCPHTTPHandler(dir string, contextOnly bool, token string, unixSocket bool, idle *idleRelease) http.Handler {
 	store := newMCPHTTPSessionStore()
 	srv := newMCPServer(dir, json.NewEncoder(io.Discard))
 	srv.contextOnly = contextOnly
+	srv.idle = idle
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/" && r.URL.Path != "/mcp" {

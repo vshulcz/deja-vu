@@ -98,9 +98,10 @@ func BenchmarkStemTokenEnumeration(b *testing.B) {
 	for i := range 50000 {
 		catalog[fmt.Sprintf("synthetic-token-%05d", i)] = true
 	}
+	idx := newTokenIndex(catalog)
 	b.ResetTimer()
 	for range b.N {
-		_ = stemMatches("synthetic-token-12345", catalog)
+		_ = stemMatches("synthetic-token-12345", idx)
 	}
 }
 
@@ -143,16 +144,16 @@ func TestSuffixForms(t *testing.T) {
 
 func TestStemMatchCapsAndShortTerms(t *testing.T) {
 	catalog := map[string]bool{"token": true}
-	if got := stemMatches("to", catalog); len(got) != 0 {
+	if got := stemMatches("to", newTokenIndex(catalog)); len(got) != 0 {
 		t.Fatalf("short unmatched stem=%v", got)
 	}
-	if got := stemMatches("token", catalog); len(got) != 1 || got[0] != "token" {
+	if got := stemMatches("token", newTokenIndex(catalog)); len(got) != 1 || got[0] != "token" {
 		t.Fatalf("short exact stem=%v", got)
 	}
 	for i := range 12 {
 		catalog[fmt.Sprintf("rotate-form-%02d", i)] = true
 	}
-	if got := stemMatches("rotate", catalog); len(got) > 8 {
+	if got := stemMatches("rotate", newTokenIndex(catalog)); len(got) > 8 {
 		t.Fatalf("stem cap=%v", got)
 	}
 	if posts, variants, err := stemPostings(t.TempDir(), []string{"tiny"}, nil); err != nil || posts != nil || variants != nil {

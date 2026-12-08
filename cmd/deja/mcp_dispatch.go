@@ -41,14 +41,18 @@ const mcpLateTTL = 10 * time.Minute
 // note. Clients give up at 30s (opencode) or 60s (Codex); the reply has to land
 // before the first of them. DEJA_MCP_DEADLINE overrides it, in seconds or as a
 // Go duration; 0 turns it off.
-var mcpDeadline = mcpDeadlineFrom(os.Getenv("DEJA_MCP_DEADLINE"))
+var mcpDeadline = mcpDurationFrom(os.Getenv("DEJA_MCP_DEADLINE"), 20*time.Second)
 
-func mcpDeadlineFrom(v string) time.Duration {
-	const def = 20 * time.Second
-	if v == "" {
+// mcpDurationFrom reads one of the server's timing variables: seconds, or a
+// Go duration, with 0 for off. A value that does not parse, or a negative
+// one, keeps def.
+func mcpDurationFrom(v string, def time.Duration) time.Duration {
+	// A minus sign is refused before parsing: -0 and -0.5ns would parse as
+	// zero and turn the timer off.
+	if v == "" || strings.HasPrefix(v, "-") {
 		return def
 	}
-	if n, err := strconv.ParseFloat(v, 64); err == nil && n >= 0 {
+	if n, err := strconv.ParseFloat(v, 64); err == nil && n >= 0 && n*float64(time.Second) < 1<<63 {
 		return time.Duration(n * float64(time.Second))
 	}
 	if d, err := time.ParseDuration(v); err == nil && d >= 0 {
@@ -60,8 +64,8 @@ func mcpDeadlineFrom(v string) time.Duration {
 // mcpHandler answers one request. A variable so tests can make one slow.
 var mcpHandler = handleMCP
 
-// mcpInline are the methods answered on the read loop: they read no index and
-// must not wait behind one that does.
+// mcpInline are the methods answered on the read loop. They must not wait
+// behind a tool call, though initialize reads the index for its instructions.
 var mcpInline = map[string]bool{
 	"initialize": true, "ping": true, "tools/list": true,
 	"prompts/list": true, "resources/templates/list": true,
@@ -75,6 +79,8 @@ type mcpServer struct {
 	// contextOnly serves the External Context profile instead of deja's tool.
 	contextOnly bool
 	handler     func(string, rpcRequest) (any, int, string)
+	// idle is told of every call that reads the index (mcp_idle.go).
+	idle *idleRelease
 
 	mu      sync.Mutex
 	werr    error
@@ -285,6 +291,10 @@ func (s *mcpServer) overdue(p *mcpPending) {
 
 // handle answers one request on whichever surface this server serves.
 func (s *mcpServer) handle(req rpcRequest) (any, int, string) {
+	if req.Method == "initialize" || !mcpInline[req.Method] {
+		s.idle.begin()
+		defer s.idle.end()
+	}
 	var res any
 	var code int
 	var msg string
@@ -415,6 +425,8 @@ func mcpCallKey(req rpcRequest) string {
 		b.WriteString(hex.EncodeToString(sum[:]))
 	}
 	b.WriteByte(0)
+	b.WriteString(sanitizeMCPKeyPart(mcpWorkingDirFor(req.session)))
+	b.WriteByte(0)
 	b.WriteString(req.Method)
 	b.WriteByte(0)
 	if json.Compact(&b, req.Params) != nil {
@@ -430,7 +442,7 @@ func mcpSplitCallKey(key string) (scope, rest string, ok bool) {
 	for i := range len(key) {
 		if key[i] == 0 {
 			n++
-			if n == 3 {
+			if n == 4 {
 				return key[:i+1], key[i+1:], true
 			}
 		}

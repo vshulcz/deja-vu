@@ -130,21 +130,16 @@ func hasFuzzyToken(terms []string, idx *tokenIndex) bool {
 	return false
 }
 
-func tokenCatalog(dir string) (map[string]bool, error) {
-	catalog, _, err := tokenCatalogDirs(dir)
-	return catalog, err
-}
-
 // bucketDir is one bucket file's directory as the catalog read it, with the
 // file as stat saw it then, so a reader can tell the file it opens later is
-// still that one.
+// still that one. dir is nil for a directory that was not read: the
+// part-of-word step reads it off disk.
 type bucketDir struct {
-	path    string
-	stat    os.FileInfo
-	entries []bucketEntry
+	path string
+	dir  *cachedBucketDir
 }
 
-// tokenCatalogDirs is tokenCatalog that also keeps each bucket's directory.
+// tokenCatalogDirs reads the catalog, keeping each bucket's directory.
 //
 // An append commits its manifest and then retires the overlays it folded in.
 // A reader that listed the directory before the retirement then opens an
@@ -153,68 +148,64 @@ type bucketDir struct {
 // (#6168). Sequential retirements across distinct overlays are retried boundedly,
 // while the same path staying unopenable on two consecutive listings stops at
 // once as a lost overlay.
-func tokenCatalogDirs(dir string) (map[string]bool, []bucketDir, error) {
+func tokenCatalogDirs(dir string) (*tokenIndex, error) {
 	const maxAttempts = 8
 	prevMissing := ""
 	for range maxAttempts {
-		catalog, dirs, missing, err := readTokenCatalogDirsMissing(dir)
+		idx, missing, err := readTokenCatalogDirsMissing(dir)
 		if !errors.Is(err, fs.ErrNotExist) || missing == "" || missing == prevMissing {
-			return catalog, dirs, err
+			return idx, err
 		}
 		prevMissing = missing
 	}
-	catalog, dirs, _, err := readTokenCatalogDirsMissing(dir)
-	return catalog, dirs, err
+	idx, _, err := readTokenCatalogDirsMissing(dir)
+	return idx, err
 }
 
 // catalogListed, when set by a test, runs between the listing of the buckets
 // directory and the open of its entries: where an append's cleanup lands.
 var catalogListed func()
 
-func readTokenCatalogDirsMissing(dir string) (map[string]bool, []bucketDir, string, error) {
+func readTokenCatalogDirsMissing(dir string) (*tokenIndex, string, error) {
 	entries, err := readIndexDir(filepath.Join(dir, "buckets"))
 	if err != nil {
 		if os.IsNotExist(err) {
-			return map[string]bool{}, nil, "", nil
+			idx, cerr := newCatalogIndex(nil)
+			return idx, "", cerr
 		}
-		return nil, nil, "", err
+		return nil, "", err
 	}
 	if catalogListed != nil {
 		catalogListed()
 	}
-	var dirs []bucketDir
-	tokens := 0
+	var files []bucketDir
 	for _, de := range entries {
 		// An overlay holds tokens too, some of them in no bucket yet.
 		if de.IsDir() || !isPostingsFile(de.Name()) {
 			continue
 		}
 		path := filepath.Join(dir, "buckets", de.Name())
-		header, f, err := openBucketDir(path)
+		d, err := readBucketDirAt(path)
 		if err != nil {
-			return nil, nil, path, err
+			return nil, path, err
 		}
-		fi, serr := f.Stat()
-		_ = f.Close()
-		if serr != nil {
-			return nil, nil, path, serr
-		}
-		tokens += len(header)
-		dirs = append(dirs, bucketDir{path: path, stat: fi, entries: header})
+		files = append(files, d)
 	}
-	// Sized before it is filled: grown one token at a time, the map was
-	// rehashed its way up to every token in the store, a third of what a
-	// command-line search that reaches the catalog spent on it (#5386).
-	catalog := make(map[string]bool, tokens)
-	for _, d := range dirs {
-		for _, entry := range d.entries {
-			catalog[strings.TrimPrefix(entry.tok, "t")] = true
-		}
-	}
-	return catalog, dirs, "", nil
+	idx, cerr := newCatalogIndex(files)
+	return idx, "", cerr
 }
 
 func closeTokens(query string, idx *tokenIndex) []string {
+	// A number, a hash or a generated ID (isIdentifier) is no misspelling of
+	// its neighbours, and the walk below holds none of them: the term is
+	// itself or nothing. A query that pairs one with a typo, deploz 6168,
+	// still finds the number.
+	if isIdentifier(query) {
+		if idx.has(query) {
+			return []string{query}
+		}
+		return nil
+	}
 	type match struct {
 		token    string
 		distance int
@@ -228,6 +219,11 @@ func closeTokens(query string, idx *tokenIndex) []string {
 	seen := make(map[string]bool)
 	consider := func(token string, d int) {
 		if seen[token] || d > limit {
+			return
+		}
+		// The lookups below can land on an identifier (äbc12345 spelled
+		// aebc12345); no spelling leads to one.
+		if isIdentifier(token) {
 			return
 		}
 		seen[token] = true
@@ -277,7 +273,7 @@ func closeTokens(query string, idx *tokenIndex) []string {
 	}
 	out := make([]string, len(matches))
 	for i, m := range matches {
-		out[i] = m.token
+		out[i] = strings.Clone(m.token) // a result outlives the catalog it came from
 	}
 	return out
 }

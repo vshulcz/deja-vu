@@ -216,25 +216,28 @@ func invalidateManifestCache(dir string) {
 	invalidateExperienceMemo(dir)
 }
 
-// The token catalog is every distinct token in the corpus — 180k strings on a
+// The token catalog is every distinct token in the corpus — 4M strings on a
 // real store. The stem and fuzzy tiers each build it, so a single query that
 // falls through the ladder built it twice, ~63 ms of pure duplication.
 //
 // Keyed on the bucket files themselves, not the manifest: a bucket can be
-// corrupted without the manifest changing, and tokenCatalog reporting that
+// corrupted without the manifest changing, and tokenCatalogDirs reporting that
 // corruption is what makes the search ladder rebuild. A manifest-keyed cache
 // would have hidden it.
 //
-// Contract: the returned map is shared and must not be mutated.
+// Contract: the returned index is shared and must not be mutated.
 // catalogCache replaced by per-directory snapshots in snapshot.go.
 
-// tokenIndex is the catalog plus the same tokens bucketed by rune length.
+// tokenIndex is the catalog: every distinct token, grouped by rune length.
 // Fuzzy matching only ever considers tokens within its edit limit of the
-// query's length, so bucketing turns a scan of every token in the corpus into
-// a walk of a few short slices.
+// query's length, so grouping turns a scan of every token in the corpus into
+// a walk of a few short stretches.
+//
+// Its strings are substrings of one vocabulary string, so a token kept past a
+// query keeps the whole vocabulary alive: what leaves the catalog for a
+// result is cloned on the way out.
 type tokenIndex struct {
-	set   map[string]bool
-	byLen [][]string
+	vocab
 	// The tokens that carry a combining mark. The close tier treats a mark as
 	// free, and a marked token is as many runes longer than its unmarked form
 	// as it has marks, so the ordinary length window never reaches it
@@ -255,8 +258,10 @@ type tokenIndex struct {
 	byDigraph   map[string][]string
 	digraphOnce sync.Once
 	// dirs is every bucket's directory, read with the catalog, for the
-	// part-of-word step to walk without opening every bucket again.
-	dirs []bucketDir
+	// part-of-word step to walk without opening every bucket again, and for
+	// a lookup to find without reading it a second time (dirOf, by path).
+	dirs  []bucketDir
+	dirOf map[string]*cachedBucketDir
 	// glued keys the non-ASCII tokens by their first and last runes, for the
 	// step that finds a Russian word glued to something else (#5386).
 	glued     gluedIndex
@@ -278,14 +283,14 @@ type gluedIndex struct {
 func (t *tokenIndex) gluedKeys() gluedIndex {
 	t.gluedOnce.Do(func() {
 		t.glued = gluedIndex{head: map[string][]string{}, tail: map[string][]string{}}
-		for tok := range t.set {
+		t.each(func(tok string) {
 			if isASCIIString(tok) || utf8.RuneCountInString(tok) <= gluedKeyRunes {
-				continue
+				return
 			}
 			h, tl := runeHead(tok, gluedKeyRunes), runeTail(tok, gluedKeyRunes)
 			t.glued.head[h] = append(t.glued.head[h], tok)
 			t.glued.tail[tl] = append(t.glued.tail[tl], tok)
-		}
+		})
 	})
 	return t.glued
 }
@@ -312,28 +317,6 @@ func runeTail(s string, n int) string {
 
 const maxIndexedTokenLen = 64
 
-func newTokenIndex(set map[string]bool) *tokenIndex {
-	idx := &tokenIndex{set: set, byLen: make([][]string, maxIndexedTokenLen+2)}
-	for tok := range set {
-		n := len(tok)
-		ascii := isASCIIString(tok)
-		if !ascii {
-			n = utf8.RuneCountInString(tok)
-		}
-		idx.byLen[bucketFor(n)] = append(idx.byLen[bucketFor(n)], tok)
-		if ascii {
-			continue // no ASCII byte is a combining mark
-		}
-		if hasMark(tok) {
-			idx.marked = append(idx.marked, tok)
-		}
-		if strings.ContainsAny(tok, "äöüß") {
-			idx.umlauted = append(idx.umlauted, tok)
-		}
-	}
-	return idx
-}
-
 // umlautDigraphs writes ä, ö, ü and ß the way German does without them.
 var umlautDigraphs = strings.NewReplacer("ä", "ae", "ö", "oe", "ü", "ue", "ß", "ss")
 
@@ -342,7 +325,7 @@ var umlautDigraphs = strings.NewReplacer("ä", "ae", "ö", "oe", "ü", "ue", "ß
 // spelling when the corpus holds it.
 func (t *tokenIndex) digraphFormsOf(word string) []string {
 	if strings.ContainsAny(word, "äöüß") {
-		if d := umlautDigraphs.Replace(word); t.set[d] {
+		if d := umlautDigraphs.Replace(word); t.has(d) {
 			return []string{d}
 		}
 		return nil
@@ -403,14 +386,8 @@ func (t *tokenIndex) candidates(n, limit int, fn func(string)) {
 	if hi > maxIndexedTokenLen {
 		hi = maxIndexedTokenLen
 	}
-	for l := lo; l <= hi && l < len(t.byLen); l++ {
-		for _, tok := range t.byLen[l] {
-			fn(tok)
-		}
-	}
-	for _, tok := range t.byLen[maxIndexedTokenLen+1] {
-		fn(tok)
-	}
+	t.eachIn(lo, hi, fn)
+	t.eachIn(maxIndexedTokenLen+1, maxIndexedTokenLen+1, fn)
 }
 
 // markedFormsOf is the tokens that are word with combining marks on it, or —
@@ -429,7 +406,7 @@ func (t *tokenIndex) markedFormsOf(word string) []string {
 	// A marked query reaches the bare word as well as its other spellings,
 	// and never itself.
 	out := make([]string, 0, len(forms)+1)
-	if t.set[bare] {
+	if t.has(bare) {
 		out = append(out, bare)
 	}
 	for _, f := range forms {
@@ -476,14 +453,6 @@ func bucketsSignature(dir string) (string, error) {
 	return "", lastErr
 }
 
-func tokenCatalogCached(dir string) (map[string]bool, error) {
-	idx, err := tokenIndexCached(dir)
-	if err != nil {
-		return nil, err
-	}
-	return idx.set, nil
-}
-
 // catalogReads counts how often the token catalog was consulted, for the test
 // that pins the fuzzy tier's early exit (#2898). Reading it is the only way to
 // tell "answered no without looking" from "looked, then answered no".
@@ -493,13 +462,7 @@ func tokenIndexCached(dir string) (*tokenIndex, error) {
 	catalogReads.Add(1)
 	sig, err := bucketsSignature(dir)
 	if err != nil {
-		c, dirs, cerr := tokenCatalogDirs(dir)
-		if cerr != nil {
-			return nil, cerr
-		}
-		i := newTokenIndex(c)
-		i.dirs = dirs
-		return i, nil
+		return tokenCatalogDirs(dir)
 	}
 	norm := normSnapshotDir(dir)
 	snapshots.mu.Lock()
@@ -512,12 +475,10 @@ func tokenIndexCached(dir string) (*tokenIndex, error) {
 	}
 	wantEpoch := snap.epoch
 	snapshots.mu.Unlock()
-	c, dirs, err := tokenCatalogDirs(dir)
+	i, err := tokenCatalogDirs(dir)
 	if err != nil {
 		return nil, err
 	}
-	i := newTokenIndex(c)
-	i.dirs = dirs
 	if afterSig, afterErr := bucketsSignature(dir); afterErr == nil && afterSig == sig {
 		storeCatalogAtEpoch(dir, wantEpoch, sig, i)
 	}

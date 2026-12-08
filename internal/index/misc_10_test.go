@@ -1507,7 +1507,7 @@ func TestAFullRussianParadigmFitsUnderTheFormCap(t *testing.T) {
 		for _, w := range tc.forms {
 			catalog[w] = true
 		}
-		got := stemMatches(tc.term, catalog)
+		got := stemMatches(tc.term, newTokenIndex(catalog))
 		if len(got) != len(tc.forms) {
 			t.Errorf("stemMatches(%q) kept %d of %d forms: %q", tc.term, len(got), len(tc.forms), got)
 		}
@@ -1686,7 +1686,7 @@ func TestSuffixFormsUndoTheDoubledConsonant(t *testing.T) {
 	// A short word goes through the plural-only branch; the doubled forms
 	// are the inflections it has.
 	catalog := map[string]bool{"logging": true, "logged": true, "logs": true}
-	if got := stemMatches("log", catalog); !slices.Contains(got, "logging") || !slices.Contains(got, "logged") {
+	if got := stemMatches("log", newTokenIndex(catalog)); !slices.Contains(got, "logging") || !slices.Contains(got, "logged") {
 		t.Errorf("log did not reach logging and logged: %v", got)
 	}
 }

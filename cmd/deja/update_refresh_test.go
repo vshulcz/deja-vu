@@ -49,6 +49,34 @@ func TestRunUpdateRefreshPluginsFlag(t *testing.T) {
 	}
 }
 
+func TestRunUpdateRejectsInvalidArguments(t *testing.T) {
+	hermeticEnv(t)
+	cases := []struct {
+		name string
+		args []string
+		want string
+	}{
+		{"force typo", []string{"--forc"}, `update: unknown flag "--forc" — did you mean --force?`},
+		{"refresh-plugins typo", []string{"--refresh-plugin"}, `update: unknown flag "--refresh-plugin" — did you mean --refresh-plugins?`},
+		{"typo with value", []string{"--forc=true"}, `update: unknown flag "--forc=true" — did you mean --force?`},
+		{"known flag with value", []string{"--force=true"}, `update: unknown flag "--force=true" — did you mean --force?`},
+		{"unrelated long flag", []string{"--nosuchflag"}, "update: unknown flag \"--nosuchflag\" — `deja update --help` lists its flags"},
+		{"short flag", []string{"-f"}, "update: unknown flag \"-f\" — `deja update --help` lists its flags"},
+		{"single dash", []string{"-"}, "update: unknown flag \"-\" — `deja update --help` lists its flags"},
+		{"positional argument", []string{"unexpected"}, `update takes no positional arguments — got "unexpected"`},
+		{"positional after flag", []string{"--force", "unexpected"}, `update takes no positional arguments — got "unexpected"`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var out bytes.Buffer
+			err := runUpdate(tc.args, &out)
+			if err == nil || err.Error() != tc.want {
+				t.Errorf("runUpdate(%q) error = %v, want %q", tc.args, err, tc.want)
+			}
+		})
+	}
+}
+
 func TestPerformUpdateExecsNewBinaryForPluginRefresh(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("uses POSIX shell stub")

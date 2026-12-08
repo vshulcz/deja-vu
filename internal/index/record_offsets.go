@@ -404,25 +404,23 @@ const (
 	maxWindowedTailWalkBytes  = 16 << 20
 )
 
-// eachRecordForKeysByOffsetsWindowedTail is eachRecordForKeysInRoles answered from the
-// table: the wanted keys' records inside the covered span by offset, then a
-// walk of the tail past it. ok is false when the table cannot answer, before
-// fn has been called.
-func eachRecordForKeysByOffsetsWindowedTail(f *os.File, dir string, t *recordTables, want, roles map[string]bool, matchedByKey map[string][]int64, tail int, fn func(Record)) (bool, error) {
+// eachRecordForKeysByOffsetsHeadTail reads wanted keys' records using recoffsets.bin,
+// bounding non-note keys to head+tail offsets when configured. ok is false when
+// the table cannot answer, before fn has been called.
+func eachRecordForKeysByOffsetsHeadTail(f *os.File, dir string, t *recordTables, want, roles map[string]bool, matchedByKey map[string][]int64, head, tail int, fn func(Record)) (bool, error) {
 	ro, err := readRecordOffsetsFor(dir, f, want)
 	if err != nil {
 		return false, nil //nolint:nilerr // no table: the caller walks the log
 	}
+	limit := max(head, 0) + max(tail, 0)
 	var offs []int64
 	for k := range want {
 		keyOffs := ro.byKey[k]
 		if matchedByKey != nil {
 			keyOffs = windowedKeyOffsets(keyOffs, matchedByKey[k])
-		} else if tail > 0 && len(keyOffs) > tail && !strings.HasPrefix(k, "deja:") {
+		} else if limit > 0 && len(keyOffs) > limit && !strings.HasPrefix(k, "deja:") {
 			keyOffs = slices.DeleteFunc(slices.Clone(keyOffs), t.isDead)
-			if len(keyOffs) > tail {
-				keyOffs = keyOffs[len(keyOffs)-tail:]
-			}
+			keyOffs = sliceHeadTail(keyOffs, head, tail)
 		}
 		offs = append(offs, keyOffs...)
 	}
@@ -433,7 +431,7 @@ func eachRecordForKeysByOffsetsWindowedTail(f *os.File, dir string, t *recordTab
 	// When the caller has already windowed each session (or total offsets fit
 	// comfortably in maxAddressedOffsets), always use addressed reads rather
 	// than walking an 855 MiB log (#5901).
-	if matchedByKey == nil && tail <= 0 && len(want) > 1 && len(offs) > maxAddressedOffsets && ro.records > 0 && int64(len(offs)) > ro.records/offsetsWalkShare {
+	if matchedByKey == nil && head <= 0 && tail <= 0 && len(want) > 1 && len(offs) > maxAddressedOffsets && ro.records > 0 && int64(len(offs)) > ro.records/offsetsWalkShare {
 		return false, nil
 	}
 	atomic.AddInt64(&recordOffsetReads, 1)

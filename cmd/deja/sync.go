@@ -51,6 +51,17 @@ func runSync(dir string, args []string) error {
 	if len(args) == 0 || (len(args) == 1 && args[0] == "--full") {
 		return runSyncAll(dir, len(args) == 1)
 	}
+	// A flag typed where the sync form goes is named as the flag it is:
+	// `--ful` got "sync needs export <dir>…" and `--json` got "unknown sync
+	// command", neither of which said the flag was the problem (#6398).
+	if strings.HasPrefix(args[0], "-") && args[0] != "--full" {
+		return unknownFlag("sync", args[0], []string{"--full"})
+	}
+	if args[0] == "--full" {
+		// Bare `deja sync --full` takes no further arguments, so whatever
+		// follows is reported the same way as a stray flag.
+		return unknownFlag("sync", args[1], []string{"--full"})
+	}
 	if len(args) < 2 {
 		// The word the reader typed is the part they got right; what is
 		// missing is the thing after it.
@@ -107,6 +118,8 @@ func runSync(dir string, args []string) error {
 	}
 }
 
+var syncExportFlags = []string{"--full", "--include-imported", "--peer", "--defer-watermark"}
+
 // runSyncExport writes this machine's records into a directory for another one.
 func runSyncExport(dir string, args []string) error {
 	full := false
@@ -153,7 +166,7 @@ func runSyncExport(dir string, args []string) error {
 		// records into an empty directory while the reader believed they
 		// had carried their whole memory to another machine (#745).
 		if strings.HasPrefix(a, "-") {
-			return fmt.Errorf("sync export: unknown flag %q — only --full, --include-imported, --peer and --defer-watermark are accepted", a)
+			return unknownFlag("sync export", a, syncExportFlags)
 		}
 		if strings.TrimSpace(a) == "" {
 			return errors.New("sync export needs a directory: deja sync export <dir>")

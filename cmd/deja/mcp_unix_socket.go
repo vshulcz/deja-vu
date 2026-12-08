@@ -137,11 +137,13 @@ func serveMCPUnixSocketUntil(dir, rawPath string, contextOnly bool, stop <-chan 
 			requestWarmup(dir)
 		}
 	}, mcpProgress())()
+	idle := startMCPIdle()
+	defer idle.stop()
 
 	token := strings.TrimSpace(os.Getenv("DEJA_MCP_TOKEN"))
 	httpLn := newChannelListener(ln.Addr())
 	httpSrv := &http.Server{
-		Handler:           newMCPHTTPHandlerWithOpts(dir, contextOnly, token, true),
+		Handler:           newMCPHTTPHandler(dir, contextOnly, token, true, idle),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 
@@ -205,7 +207,7 @@ func serveMCPUnixSocketUntil(dir, rawPath string, contextOnly bool, stop <-chan 
 			go func(c net.Conn) {
 				defer wg.Done()
 				defer untrackConn(c)
-				handleAcceptedMCPUnixConn(dir, contextOnly, token, c, httpLn, stop)
+				handleAcceptedMCPUnixConn(dir, contextOnly, token, c, httpLn, stop, idle)
 			}(conn)
 		}
 	}()
@@ -242,8 +244,8 @@ func serveMCPUnixSocketUntil(dir, rawPath string, contextOnly bool, stop <-chan 
 
 const mcpUnixCloseDrainTimeout = 500 * time.Millisecond
 
-func handleAcceptedMCPUnixConn(dir string, contextOnly bool, token string, c net.Conn, httpLn *channelListener, stop <-chan struct{}) {
-	if !serveMCPUnixConn(dir, contextOnly, token, c, httpLn, stop) {
+func handleAcceptedMCPUnixConn(dir string, contextOnly bool, token string, c net.Conn, httpLn *channelListener, stop <-chan struct{}, idle *idleRelease) {
+	if !serveMCPUnixConn(dir, contextOnly, token, c, httpLn, stop, idle) {
 		closeMCPUnixConn(c)
 	}
 }
@@ -260,7 +262,7 @@ func closeMCPUnixConn(c net.Conn) {
 // serveMCPUnixConn inspects the first byte/line on conn to dispatch Streamable
 // HTTP, LSP Content-Length framing, or raw newline JSON-RPC over the Unix
 // socket. Returns true when HTTP takes ownership of closing conn.
-func serveMCPUnixConn(dir string, contextOnly bool, token string, conn net.Conn, httpLn *channelListener, stop <-chan struct{}) bool {
+func serveMCPUnixConn(dir string, contextOnly bool, token string, conn net.Conn, httpLn *channelListener, stop <-chan struct{}, idle *idleRelease) bool {
 	br := bufio.NewReaderSize(conn, 64*1024)
 	first, err := br.Peek(1)
 	if err != nil {
@@ -269,7 +271,7 @@ func serveMCPUnixConn(dir string, contextOnly bool, token string, conn net.Conn,
 	b := first[0]
 	sess := newMCPClientSession(newMCPConn())
 	if b == '{' || b == '[' || b == ' ' || b == '\t' || b == '\r' || b == '\n' {
-		_ = serveMCPBuffered(dir, br, conn, contextOnly, sess, token)
+		_ = serveMCPBuffered(dir, br, conn, contextOnly, sess, token, idle)
 		return false
 	}
 	firstLine, err := br.ReadSlice('\n')
@@ -285,11 +287,11 @@ func serveMCPUnixConn(dir string, contextOnly bool, token string, conn net.Conn,
 		return httpLn.enqueue(pconn, stop)
 	}
 	if looksLikeContentLengthHeader(firstLine) {
-		serveMCPContentLength(dir, contextOnly, token, sess, append([]byte(nil), firstLine...), br, conn)
+		serveMCPContentLength(dir, contextOnly, token, sess, append([]byte(nil), firstLine...), br, conn, idle)
 		return false
 	}
 	combined := bufio.NewReaderSize(io.MultiReader(bytes.NewReader(append([]byte(nil), firstLine...)), br), 64*1024)
-	_ = serveMCPBuffered(dir, combined, conn, contextOnly, sess, token)
+	_ = serveMCPBuffered(dir, combined, conn, contextOnly, sess, token, idle)
 	return false
 }
 
@@ -333,11 +335,12 @@ func (w *contentLengthWriter) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-func serveMCPContentLength(dir string, contextOnly bool, token string, sess *mcpClientSession, firstHeader []byte, br *bufio.Reader, w io.Writer) {
+func serveMCPContentLength(dir string, contextOnly bool, token string, sess *mcpClientSession, firstHeader []byte, br *bufio.Reader, w io.Writer, idle *idleRelease) {
 	cw := &contentLengthWriter{dst: w}
 	enc := json.NewEncoder(cw)
 	srv := newMCPServer(dir, enc)
 	srv.contextOnly = contextOnly
+	srv.idle = idle
 
 	pendingHeader := firstHeader
 	for {

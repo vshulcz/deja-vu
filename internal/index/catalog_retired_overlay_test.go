@@ -71,17 +71,17 @@ func TestTokenCatalogRereadsWhenAnAppendRetiresAnOverlay(t *testing.T) {
 		}
 	}
 	t.Cleanup(func() { catalogListed = nil })
-	catalog, dirs, err := tokenCatalogDirs(dir)
+	catalog, err := tokenCatalogDirs(dir)
 	if err != nil {
 		t.Fatalf("tokenCatalogDirs with an overlay retired mid-read: %v", err)
 	}
 	if listings != 2 {
 		t.Fatalf("listings = %d, want 2: one read, and one from a fresh listing", listings)
 	}
-	if !catalog["amberwolf"] {
-		t.Fatalf("catalog lacks a token of the index after the reread: %d tokens", len(catalog))
+	if !catalog.has("amberwolf") {
+		t.Fatalf("catalog lacks a token of the index after the reread: %d tokens", catalog.n)
 	}
-	for _, d := range dirs {
+	for _, d := range catalog.dirs {
 		if d.path == overlay {
 			t.Fatalf("the reread kept the retired overlay %s", overlay)
 		}
@@ -103,7 +103,7 @@ func TestTokenCatalogStillReportsAnOverlayThatStaysMissing(t *testing.T) {
 	listings := 0
 	catalogListed = func() { listings++ }
 	t.Cleanup(func() { catalogListed = nil })
-	if _, _, err := tokenCatalogDirs(dir); !errors.Is(err, fs.ErrNotExist) {
+	if _, err := tokenCatalogDirs(dir); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("tokenCatalogDirs with a lost overlay: err = %v, want ENOENT", err)
 	}
 	if listings != 2 {
@@ -119,7 +119,7 @@ func TestTokenCatalogDoesNotRetryADamagedOverlay(t *testing.T) {
 	listings := 0
 	catalogListed = func() { listings++ }
 	t.Cleanup(func() { catalogListed = nil })
-	if _, _, err := tokenCatalogDirs(dir); err == nil || errors.Is(err, fs.ErrNotExist) {
+	if _, err := tokenCatalogDirs(dir); err == nil || errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("tokenCatalogDirs with a damaged overlay: err = %v, want a read error", err)
 	}
 	if listings != 1 {

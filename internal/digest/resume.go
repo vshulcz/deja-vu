@@ -425,7 +425,7 @@ func throwawayPath(p string) bool {
 		return true
 	}
 	for _, seg := range []string{
-		"/tmp/", "/var/folders/", "/node_modules/", "/.git/",
+		"/tmp/", "/var/folders/", "/node_modules/", "/.git/", "/.local/", "/agent-jobs/",
 	} {
 		if strings.Contains(p, seg) {
 			return true

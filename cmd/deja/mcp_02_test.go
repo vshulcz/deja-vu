@@ -621,7 +621,7 @@ func TestValidateMCPHTTPBindRequiresTokenOffLoopback(t *testing.T) {
 
 func TestMCPStreamableHTTPRoundTripAndSecurityGuards(t *testing.T) {
 	dir := t.TempDir()
-	h := newMCPHTTPHandler(dir, false, "")
+	h := newMCPHTTPHandler(dir, false, "", false, nil)
 
 	postRPC := func(body string, headers map[string]string) *httptest.ResponseRecorder {
 		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "http://127.0.0.1:8788/mcp", strings.NewReader(body))
@@ -744,7 +744,7 @@ func TestMCPStreamableHTTPRoundTripAndSecurityGuards(t *testing.T) {
 	}
 
 	// 7. Bearer token authentication when DEJA_MCP_TOKEN is configured.
-	authed := newMCPHTTPHandler(dir, false, "top-secret")
+	authed := newMCPHTTPHandler(dir, false, "top-secret", false, nil)
 	unauthReq := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "http://10.0.0.5:8788/mcp", bytes.NewBufferString(`{"jsonrpc":"2.0","id":5,"method":"ping"}`))
 	unauthRec := httptest.NewRecorder()
 	authed.ServeHTTP(unauthRec, unauthReq)
@@ -792,7 +792,7 @@ func TestRunMCPAndHTTPContextCancel(t *testing.T) {
 
 	reqCtx, reqCancel := context.WithCancel(t.Context())
 	reqCancel()
-	h := newMCPHTTPHandler(dir, false, "")
+	h := newMCPHTTPHandler(dir, false, "", false, nil)
 	req := httptest.NewRequestWithContext(reqCtx, http.MethodPost, "http://127.0.0.1:8788/mcp",
 		strings.NewReader(`{"jsonrpc":"2.0","id":77,"method":"tools/call","params":{"name":"deja","arguments":{"mode":"orient"}}}`))
 	rec := httptest.NewRecorder()

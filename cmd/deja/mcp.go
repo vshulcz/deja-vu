@@ -106,25 +106,26 @@ func batchReply(elems []json.RawMessage) (json.RawMessage, bool) {
 const mcpMaxFrame = 10 * 1024 * 1024
 
 func serveMCP(dir string, r io.Reader, w io.Writer) error {
-	return serveMCPAs(dir, r, w, false)
+	return serveMCPAs(dir, r, w, false, nil)
 }
 
 // serveMCPAs serves either deja's own tool or, with contextOnly, the single
 // context_search tool of Qwen Code's External Context MCP Profile v1.
-func serveMCPAs(dir string, r io.Reader, w io.Writer, contextOnly bool) error {
+func serveMCPAs(dir string, r io.Reader, w io.Writer, contextOnly bool, idle *idleRelease) error {
 	sess := newMCPClientSession(newMCPConn())
 	mcpConn.Store(sess.connIDValue())
 	br := bufio.NewReaderSize(r, 64*1024)
-	return serveMCPBuffered(dir, br, w, contextOnly, sess, "")
+	return serveMCPBuffered(dir, br, w, contextOnly, sess, "", idle)
 }
 
-func serveMCPBuffered(dir string, br *bufio.Reader, w io.Writer, contextOnly bool, sess *mcpClientSession, authToken string) error {
+func serveMCPBuffered(dir string, br *bufio.Reader, w io.Writer, contextOnly bool, sess *mcpClientSession, authToken string, idle *idleRelease) error {
 	if sess == nil {
 		sess = newMCPClientSession(newMCPConn())
 	}
 	enc := json.NewEncoder(w)
 	srv := newMCPServer(dir, enc)
 	srv.contextOnly = contextOnly
+	srv.idle = idle
 	for {
 		if werr := srv.writeErr(); werr != nil {
 			srv.wait()
@@ -258,11 +259,13 @@ func applyMCPInitializeClient(params json.RawMessage) {
 		Meta        struct {
 			ClientToken     string `json:"clientToken"`
 			DejaClientToken string `json:"dejaClientToken"`
+			CWD             string `json:"dejaCwd"`
 		} `json:"_meta"`
 	}
 	// A malformed or missing clientInfo only loses the client-specific
 	// sentence; initialize itself must still succeed.
 	_ = json.Unmarshal(params, &p)
+	setMCPWorkingDir(p.Meta.CWD)
 	name := strings.TrimSpace(p.ClientInfo.Name)
 	if name != "" || currentMCPClientSession() == nil {
 		setMCPClient(name)
@@ -913,7 +916,7 @@ func callMCPToolRaw(dir, name string, raw json.RawMessage, served *int) (string,
 		targetProject := strings.TrimSpace(a.Project)
 		if _, repo, _ := repoRememberKind(targetProject); repo || targetProject == "" {
 			targetProject = "notes"
-			if cwd, err := os.Getwd(); err == nil {
+			if cwd, err := mcpWorkingDir(); err == nil {
 				if p := sources.ClaudeProjectName(cwd); p != "" {
 					targetProject = p
 				}
@@ -943,7 +946,7 @@ func callMCPToolRaw(dir, name string, raw json.RawMessage, served *int) (string,
 			// Filed where `deja remember` files it, under the project the
 			// server runs in, so the hooks there serve it back.
 			a.Project = "notes"
-			if cwd, err := os.Getwd(); err == nil {
+			if cwd, err := mcpWorkingDir(); err == nil {
 				if p := sources.ClaudeProjectName(cwd); p != "" {
 					a.Project = p
 				}

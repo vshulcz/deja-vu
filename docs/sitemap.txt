@@ -29,6 +29,7 @@ https://vshulcz.github.io/deja-vu/guide/memory-for-devin.html
 https://vshulcz.github.io/deja-vu/guide/memory-for-zed.html
 https://vshulcz.github.io/deja-vu/guide/memory-for-grok.html
 https://vshulcz.github.io/deja-vu/guide/memory-for-gemini.html
+https://vshulcz.github.io/deja-vu/guide/memory-for-qoder.html
 https://vshulcz.github.io/deja-vu/guide/memory-for-qwen.html
 https://vshulcz.github.io/deja-vu/guide/memory-for-roo.html
 https://vshulcz.github.io/deja-vu/guide/memory-for-prime.html
@@ -65,6 +66,8 @@ https://vshulcz.github.io/deja-vu/guide/memory-for-junie.html
 https://vshulcz.github.io/deja-vu/guide/memory-for-jetbrains.html
 https://vshulcz.github.io/deja-vu/guide/memory-for-mcode.html
 https://vshulcz.github.io/deja-vu/guide/memory-for-muse.html
+https://vshulcz.github.io/deja-vu/guide/memory-for-ante.html
+https://vshulcz.github.io/deja-vu/guide/memory-for-gigacode.html
 https://vshulcz.github.io/deja-vu/guide/lost-context.html
 https://vshulcz.github.io/deja-vu/guide/context-window-full.html
 https://vshulcz.github.io/deja-vu/guide/resume-a-session.html

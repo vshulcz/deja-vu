@@ -1747,3 +1747,98 @@ func TestACommandThatCannotBeARemedyIsNotStoredAsOne(t *testing.T) {
 		t.Errorf("stored %q", pairs[0].Command)
 	}
 }
+
+func TestFixPairEnvWithoutFailedCmdSameSessionRepeatsAndAbandonment(t *testing.T) {
+	now := time.Now()
+
+	// 1. Environment error without preceding failed command must skip
+	// unrelated build/verify or VCS workflow commands.
+	envNoCmd := []model.Message{
+		{Role: roleToolOutput, Text: "sh: golangci-lint: command not found", Time: now},
+		{Role: roleCommand, Text: "go build ./...", Time: now.Add(time.Minute)},
+		{Role: roleToolOutput, Text: "ok", Time: now.Add(2 * time.Minute)},
+	}
+	if pairs := fixPairsIn(envNoCmd, "claude:env1", "p"); len(pairs) != 0 {
+		t.Fatalf("unrelated command paired with env error lacking failedCmd: %+v", pairs)
+	}
+	envInstall := []model.Message{
+		{Role: roleToolOutput, Text: "sh: golangci-lint: command not found", Time: now},
+		{Role: roleCommand, Text: "brew install golangci-lint", Time: now.Add(time.Minute)},
+		{Role: roleToolOutput, Text: "==> Installing golangci-lint", Time: now.Add(2 * time.Minute)},
+	}
+	if pairs := fixPairsIn(envInstall, "claude:env2", "p"); len(pairs) != 1 || !strings.Contains(pairs[0].Command, "brew install golangci-lint") {
+		t.Fatalf("expected brew install remedy for env error, got %+v", pairs)
+	}
+	envTaskRunner1 := []model.Message{
+		{Role: roleToolOutput, Text: "zsh:1: command not found: quibtool", Time: now},
+		{Role: roleCommand, Text: "$ make check-alpha", Time: now.Add(time.Minute)},
+		{Role: roleToolOutput, Text: "ok", Time: now.Add(2 * time.Minute)},
+	}
+	taskPairs1 := fixPairsIn(envTaskRunner1, "claude:tr1", "p")
+	if len(taskPairs1) != 1 || !strings.Contains(taskPairs1[0].Command, "make check-alpha") {
+		t.Fatalf("expected task-runner target remedy for env error lacking failedCmd, got %+v", taskPairs1)
+	}
+	if judged1 := judgeFixes(taskPairs1); len(judged1) != 1 || !judged1[0].Candidate {
+		t.Fatalf("single-session task-runner remedy must stay Candidate=true, got %+v", judged1)
+	}
+	taskPairs2 := fixPairsIn(envTaskRunner1, "claude:tr2", "p")
+	if judged2 := judgeFixes(append(taskPairs1, taskPairs2...)); len(judged2) != 1 || judged2[0].Candidate {
+		t.Fatalf("corroborated two-session task-runner remedy failed to confirm: %+v", judged2)
+	}
+
+	// 2. Repeated occurrences inside the SAME session must not confirm a pair.
+	sameSessionPairs := []FixPair{
+		{Sig: 0xbeef01, Error: "psql: connection refused on port 5432", Command: "brew services start postgresql", Key: "claude:same-sess"},
+		{Sig: 0xbeef01, Error: "psql: connection refused on port 5432", Command: "brew services start postgresql", Key: "claude:same-sess"},
+	}
+	judgedSame := judgeFixes(sameSessionPairs)
+	if len(judgedSame) != 1 || !judgedSame[0].Candidate {
+		t.Fatalf("same-session repeat must stay Candidate=true, got %+v", judgedSame)
+	}
+	diffSessionPairs := []FixPair{
+		{Sig: 0xbeef01, Error: "psql: connection refused on port 5432", Command: "brew services start postgresql", Key: "claude:sess-a"},
+		{Sig: 0xbeef01, Error: "psql: connection refused on port 5432", Command: "brew services start postgresql", Key: "claude:sess-b"},
+	}
+	judgedDiff := judgeFixes(diffSessionPairs)
+	if len(judgedDiff) != 1 || judgedDiff[0].Candidate {
+		t.Fatalf("cross-session repeat should confirm Candidate=false, got %+v", judgedDiff)
+	}
+
+	// 3. VCS abandonment, branch/PR workflow, and bare verify commands stay Candidate=true
+	// even when sharing file paths or seen across two sessions, and FixesFor never serves abandonment.
+	for _, cmd := range []string{
+		"git checkout -- internal/billing/round.go",
+		"$ git checkout -- internal/billing/round.go",
+		"git restore internal/billing/round.go",
+		"git reset --hard HEAD",
+		"git stash",
+		"git checkout -b fix-billing-round",
+		"gh pr create --fill",
+		"go test ./...",
+	} {
+		errLine := "internal/billing/round.go:12:5: undefined: roundHalfUp"
+		pair1 := FixPair{Sig: 0xbeef02, Error: errLine, Command: cmd, Key: "claude:ab-1"}
+		pair2 := FixPair{Sig: 0xbeef02, Error: errLine, Command: cmd, Key: "claude:ab-2"}
+		judged := judgeFixes([]FixPair{pair1, pair2})
+		if len(judged) == 1 && !judged[0].Candidate {
+			t.Errorf("command %q after error unexpectedly confirmed as remedy: %+v", cmd, judged[0])
+		}
+	}
+
+	dir := t.TempDir()
+	// Corroborated multi-session build remedies like `make clean && make CGO_ENABLED=0` confirm.
+	mk1 := FixPair{Sig: 0xbeef03, Error: "panic: sql: database is closed", Command: "make clean && make CGO_ENABLED=0", Key: "claude:mk-1"}
+	mk2 := FixPair{Sig: 0xbeef03, Error: "panic: sql: database is closed", Command: "make clean && make CGO_ENABLED=0", Key: "claude:mk-2"}
+	judgedMk := judgeFixes([]FixPair{mk1, mk2})
+	if len(judgedMk) != 1 || judgedMk[0].Candidate {
+		t.Fatalf("multi-session build remedy failed to confirm: %+v", judgedMk)
+	}
+	const abErr = "internal/billing/round.go:12:5: undefined: roundHalfUp"
+	abSig := frictionHash(mustFriction(t, abErr))
+	writeFixesForTest(t, dir, []FixPair{
+		{Sig: abSig, Error: abErr, Command: "$ git checkout -- internal/billing/round.go", Candidate: true, Project: "p"},
+	})
+	if got := FixesFor(dir, abErr, 5, nil); len(got) != 0 {
+		t.Fatalf("FixesFor served abandonment command as candidate remedy: %+v", got)
+	}
+}

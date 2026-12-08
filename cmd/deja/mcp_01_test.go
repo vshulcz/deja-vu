@@ -1740,7 +1740,7 @@ func driveMCPAs(t *testing.T, contextOnly bool, requests ...string) []map[string
 	outR, outW := io.Pipe()
 	done := make(chan error, 1)
 	go func() {
-		err := serveMCPAs(index.DefaultDir(), pr, outW, contextOnly)
+		err := serveMCPAs(index.DefaultDir(), pr, outW, contextOnly, nil)
 		_ = outW.Close()
 		done <- err
 	}()
@@ -2805,8 +2805,8 @@ func TestMCPDeadlineFromEnv(t *testing.T) {
 		"junk": 20 * time.Second,
 		"-3":   20 * time.Second,
 	} {
-		if got := mcpDeadlineFrom(in); got != want {
-			t.Errorf("mcpDeadlineFrom(%q) = %v, want %v", in, got, want)
+		if got := mcpDurationFrom(in, 20*time.Second); got != want {
+			t.Errorf("mcpDurationFrom(%q, 20s) = %v, want %v", in, got, want)
 		}
 	}
 }
