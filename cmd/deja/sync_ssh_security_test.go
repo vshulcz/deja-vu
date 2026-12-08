@@ -343,3 +343,26 @@ func TestRunSyncAllRejectsInvalidStoredPeerHost(t *testing.T) {
 		t.Fatal("sshRunner must not be called for invalid stored peer host")
 	}
 }
+
+// --pull beside --both read like a pull but ran a push first (#6419); the
+// conflicting direction flags are refused before any SSH is attempted.
+func TestSyncSSHRefusesPullBesideBoth(t *testing.T) {
+	setupLocalIndex(t)
+	old := sshRunner
+	defer func() { sshRunner = old }()
+	called := false
+	sshRunner = func(_ string, _ ...string) (string, error) {
+		called = true
+		return "", nil
+	}
+	err := runSyncSSH(os.Getenv("DEJA_INDEX_DIR"), []string{"host.invalid", "--pull", "--both"})
+	if err == nil {
+		t.Fatal("expected a conflicting-flags error for --pull with --both")
+	}
+	if !strings.Contains(err.Error(), "--pull cannot be combined with --both") {
+		t.Errorf("err = %v, want a conflicting-direction message", err)
+	}
+	if called {
+		t.Fatal("sshRunner must not run when the direction flags conflict")
+	}
+}

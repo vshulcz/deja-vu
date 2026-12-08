@@ -85,6 +85,12 @@ func runSyncSSH(dir string, args []string) error {
 	if host == "" {
 		return errors.New("sync ssh needs a host (an ssh alias or user@host)")
 	}
+	// --both means push and pull; passing --pull beside it left the direction
+	// reading as both anyway while looking like a pull (#6419). Refuse the
+	// combination before anything is indexed or any SSH is attempted.
+	if pull && both {
+		return errors.New("sync ssh: --pull cannot be combined with --both")
+	}
 	return syncSSHHost(dir, host, pull, full, both)
 }
 
