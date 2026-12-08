@@ -91,11 +91,11 @@ func newTmuxSandbox(t *testing.T, formatter string, withFzf bool) *tmuxSandbox {
 		tools = append(tools, formatter)
 	}
 	for _, tool := range tools {
-		real, err := exec.LookPath(tool)
+		path, err := exec.LookPath(tool)
 		if err != nil {
 			t.Skipf("%s not installed", tool)
 		}
-		write(tool, "#!/bin/sh\nexec '"+real+"' \"$@\"\n")
+		write(tool, "#!/bin/sh\nexec '"+path+"' \"$@\"\n")
 	}
 	write("deja", stubDeja)
 	write("tmux", stubTmux)
@@ -125,7 +125,7 @@ func (s *tmuxSandbox) run(t *testing.T, script string, extra []string, args ...s
 	if err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.Command(filepath.Join(s.dir, "bin", "bash"), append([]string{abs}, args...)...)
+	cmd := exec.CommandContext(t.Context(), filepath.Join(s.dir, "bin", "bash"), append([]string{abs}, args...)...)
 	cmd.Dir = s.dir
 	cmd.Env = append(append([]string{}, s.env...), extra...)
 	out, err := cmd.CombinedOutput()
