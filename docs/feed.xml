@@ -23,6 +23,11 @@
     <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/commands.html"></link>
     <updated>2026-12-07T00:00:00Z</updated>
     <summary>Every deja subcommand: search, ctx, blame, fix, how, secrets, remember, forget, stats, last, sources, install, embed, sync, doctor, bench and update.</summary>
+    <title>Add memory to CodeArts Desktop: every agent&#39;s sessions — deja-vu</title>
+    <id>https://vshulcz.github.io/deja-vu/guide/memory-for-codearts.html</id>
+    <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/memory-for-codearts.html"></link>
+    <updated>2026-12-08T00:00:00Z</updated>
+    <summary>Index CodeArts Desktop sessions into deja-vu&#39;s local search, blame, digest, and cross-agent handoff across all coding agents on this machine.</summary>
   </entry>
   <entry>
     <title>Delete Cursor Archived Chats &amp; Chat History — deja-vu</title>
