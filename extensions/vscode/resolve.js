@@ -53,6 +53,9 @@ function wellKnown(home = os.homedir(), platform = process.platform, env = proce
     return [
       path.win32.join(local, "deja", "bin", "deja.exe"),
       path.win32.join(local, "Programs", "deja", "deja.exe"),
+      path.win32.join(local, "Microsoft", "WinGet", "Links", "deja.exe"),
+      ...(env?.SCOOP ? [path.win32.join(env.SCOOP, "shims", "deja.exe")] : []),
+      path.win32.join(home, "scoop", "shims", "deja.exe"),
       path.win32.join(home, ".local", "bin", "deja.exe"),
       path.win32.join(home, "go", "bin", "deja.exe"),
     ];
