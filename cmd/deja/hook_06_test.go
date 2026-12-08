@@ -3997,3 +3997,18 @@ func TestOrderForInjection(t *testing.T) {
 		}
 	}
 }
+
+// A bare token is usually the wall id: `deja friction abc123` now points at
+// the --settle / --unsettle flags instead of calling it a flag (#6426), while
+// dash tokens keep the unknown-flag refusal with its near miss.
+func TestFrictionGuidesAPositionalWallIDToTheFlags(t *testing.T) {
+	for _, tc := range []struct{ arg, want string }{
+		{"abc123", `friction: unexpected argument "abc123" — settle or unsettle a wall with --settle <id> or --unsettle <id>`},
+		{"--bogus", `friction: unknown flag "--bogus" — ` + "`deja friction --help` lists its flags"},
+	} {
+		err := runFriction(t.TempDir(), []string{tc.arg}, io.Discard)
+		if err == nil || err.Error() != tc.want {
+			t.Errorf("runFriction(%q) = %v, want %q", tc.arg, err, tc.want)
+		}
+	}
+}
