@@ -129,6 +129,7 @@ var groups = []group{
 		{"memory-for-claw-code.html", "Claw Code"},
 		{"memory-for-cline.html", "Cline"},
 		{"memory-for-cmux.html", "cmux"},
+		{"memory-for-codearts.html", "CodeArts Desktop"},
 		{"memory-for-codebuddy.html", "CodeBuddy Code"},
 		{"memory-for-codewhale.html", "CodeWhale"},
 		{"memory-for-codex.html", "Codex"},
