@@ -1376,8 +1376,12 @@ func mcpHow(dir, name string, raw json.RawMessage) (string, int, error) {
 	// The project of the working directory unless the caller named one: the
 	// agent asking is standing in the repository it means, and a machine-wide
 	// answer put another project's wrapper at the top (#3705).
+	cwd := howCwd()
+	if cwd != "" && !orientClientAllowsCWD(policy.Load(), cwd) {
+		cwd = ""
+	}
 	resolvedScope, _ := resolveQueryScope(QueryScopeInput{
-		CWD:        howCwd(),
+		CWD:        cwd,
 		Project:    a.Project,
 		Activation: policy.ActivationMCP,
 	})
