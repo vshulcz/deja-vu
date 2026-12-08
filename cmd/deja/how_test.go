@@ -1258,3 +1258,16 @@ func TestHowPrefersDirectWorkingInvocationsOverCompoundOrFailedOnes(t *testing.T
 		t.Fatalf("direct working invocation should rank first, got:\n%s", out)
 	}
 }
+
+// --all-projects answers for the whole machine and silently swallowed a
+// --project beside it (#6422); the two scopes are refused together.
+func TestHowRefusesProjectBesideAllProjects(t *testing.T) {
+	dir := manySessionStore(t, 3)
+	err := runHow(dir, []string{"--project", "alpha", "--all-projects", "build"}, io.Discard)
+	if err == nil {
+		t.Fatal("runHow accepted --project with --all-projects")
+	}
+	if want := "how: --project cannot be combined with --all-projects"; err.Error() != want {
+		t.Errorf("err = %v, want %q", err, want)
+	}
+}
