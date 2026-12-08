@@ -289,9 +289,7 @@ func (a *tuiApp) drawAgents() {
 	// selection with them, keep a window of rows on screen and scroll the
 	// selected row into it (#6393).
 	visible := p.H - 4 - y
-	if visible < 1 {
-		visible = 1
-	}
+	visible = max(visible, 1)
 	selRow := a.m.sel / 3
 	firstRow := max(0, min(selRow-visible+1, rows-visible))
 	if rows <= visible {
