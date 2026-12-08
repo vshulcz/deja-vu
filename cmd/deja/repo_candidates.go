@@ -81,6 +81,11 @@ func runRepoCandidates(dir string, w io.Writer, args []string) error {
 			}
 			since = d
 		default:
+			// repo candidates takes no positional words; a bare token is a
+			// typo, not a flag (#6427).
+			if !strings.HasPrefix(args[i], "-") {
+				return fmt.Errorf("repo candidates: unexpected argument %q — `deja repo candidates --help` lists its flags", args[i])
+			}
 			return unknownFlag("repo candidates", args[i], repoCandidateFlags)
 		}
 	}
