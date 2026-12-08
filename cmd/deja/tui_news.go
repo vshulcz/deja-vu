@@ -64,17 +64,43 @@ func (a *tuiApp) drawNews() {
 		h += len(l) + 1
 	}
 	x, y, iw := a.modalBox(w, max(h, 14))
+	// modalBox cut the box to the pane, so recompute the height it kept: the
+	// sprite and the lines have to stay between the borders (#6429). x and y
+	// are the inner top-left, so the inner rows are y+1 to y+bh-2.
+	bh := min(max(h, 14), p.H-2)
 	right := x + iw
 	tx := x
-	if p.W >= 70 {
+	// The cat is ten cells tall; on a short pane it would run out under the
+	// border, so the text takes the full width instead.
+	if p.W >= 70 && bh >= 14 {
 		a.drawCat(x, y+1, wagFrame(a.now))
 		tx = x + 26
 	}
-	cx := p.Put(tx, y+1, "New in deja "+a.newsVer, bold(cText), right)
-	p.Put(cx+2, y+1, "✦", fgs(cAcc), right)
+	// The title needs an inner row of its own and the footer the last row
+	// below it. A box too short for both keeps the title: the footer used to
+	// overwrite it when the box kept four rows, and land above it at fewer
+	// (#6429).
+	last := y + bh - 2
+	footer := y + bh - 3
+	if footer <= y+1 {
+		footer = -1
+	}
+	if bh >= 3 {
+		cx := p.Put(tx, y+1, "New in deja "+a.newsVer, bold(cText), right)
+		p.Put(cx+2, y+1, "✦", fgs(cAcc), right)
+	}
+	// The lines stop above the footer, or at the last inner row without one.
+	stop := last
+	if footer >= 0 {
+		stop = footer - 1
+	}
 	ly := y + 3
+lines:
 	for _, l := range lines {
 		for i, s := range l {
+			if ly > stop {
+				break lines
+			}
 			if i == 0 {
 				p.Put(tx, ly, "•", fgs(cAcc), right)
 			}
@@ -83,5 +109,7 @@ func (a *tuiApp) drawNews() {
 		}
 		ly++
 	}
-	p.Put(tx, ly, "any key to go on", fgs(cMuted), right)
+	if footer >= 0 {
+		p.Put(tx, footer, "any key to go on", fgs(cMuted), right)
+	}
 }
