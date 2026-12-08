@@ -50,12 +50,17 @@ function findOnPath(env = process.env, platform = process.platform, exists = isE
 function wellKnown(home = os.homedir(), platform = process.platform, env = process.env) {
   if (platform === "win32") {
     const local = (env && env.LOCALAPPDATA) || path.win32.join(home, "AppData", "Local");
-    return [
+    const scoop = env && typeof env.SCOOP === "string" ? env.SCOOP.trim() : "";
+    const candidates = [
       path.win32.join(local, "deja", "bin", "deja.exe"),
       path.win32.join(local, "Programs", "deja", "deja.exe"),
+      path.win32.join(local, "Microsoft", "WinGet", "Links", "deja.exe"),
+      ...(scoop ? [path.win32.join(scoop, "shims", "deja.exe")] : []),
+      path.win32.join(home, "scoop", "shims", "deja.exe"),
       path.win32.join(home, ".local", "bin", "deja.exe"),
       path.win32.join(home, "go", "bin", "deja.exe"),
     ];
+    return [...new Set(candidates)];
   }
   return [
     path.join(home, ".local", "bin", "deja"),
