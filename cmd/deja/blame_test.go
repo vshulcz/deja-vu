@@ -2478,3 +2478,17 @@ func TestBlameLineUsesEditTurnInMultiTurnSession(t *testing.T) {
 		t.Errorf("JSON session.asked = %+v, want opening prompt", got.Session)
 	}
 }
+
+// `deja embed extra` used to be refused as unknown flag "extra"; a bare word
+// is now named an argument, and dash tokens keep the unknown-flag refusal
+// (#6425).
+func TestEmbedNamesAPositionalArgumentAnArgument(t *testing.T) {
+	err := runEmbed(index.DefaultDir(), []string{"extra"})
+	if err == nil || err.Error() != `embed: unexpected argument "extra" — it takes no flags and no arguments` {
+		t.Errorf("runEmbed(extra) = %v, want an unexpected-argument error", err)
+	}
+	err = runEmbed(index.DefaultDir(), []string{"--bogus"})
+	if err == nil || !strings.Contains(err.Error(), `unknown flag "--bogus"`) {
+		t.Errorf("runEmbed(--bogus) = %v, want an unknown-flag error", err)
+	}
+}
