@@ -17,6 +17,24 @@ import (
 	"unicode/utf8"
 )
 
+func TestViewRejectsUnexpectedArguments(t *testing.T) {
+	hermeticEnv(t)
+	for _, tc := range []struct {
+		arg  string
+		want string
+	}{
+		{"report.html", "view: unexpected argument \"report.html\" — use `deja view --out <path>` to set the output path"},
+		{"--otu", `view: unknown flag "--otu" — did you mean --out?`},
+	} {
+		t.Run(tc.arg, func(t *testing.T) {
+			err := runView(t.TempDir(), []string{"--no-open", tc.arg})
+			if err == nil || err.Error() != tc.want {
+				t.Fatalf("runView with %q returned %v, want %q", tc.arg, err, tc.want)
+			}
+		})
+	}
+}
+
 // A page a rule emptied read as a machine with no history: no sessions, a bare
 // arrow for the date range, and a note counting zero "most recent sessions".
 // The reason was on stderr, and the file is the thing people look at (#2321).
