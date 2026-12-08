@@ -87,6 +87,11 @@ func runFriction(dir string, args []string, stdout io.Writer) error {
 		// had been understood (#2253). --json is answered now rather than
 		// refused (#1932); anything else still refuses.
 		if args[i] != "--limit" {
+			if !strings.HasPrefix(args[i], "-") {
+				// A wall id passed bare is the mistake, and the flag that takes it
+				// is the fix; "unknown flag" sent the reader hunting for a flag.
+				return fmt.Errorf("friction: unexpected argument %q — pass the id with --settle %s or --unsettle %s", args[i], args[i], args[i])
+			}
 			return unknownFlag("friction", args[i], frictionFlags)
 		}
 		if i+1 >= len(args) || strings.TrimSpace(args[i+1]) == "" {
