@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"io"
 	"os"
 	"path/filepath"
 	"testing"
@@ -122,5 +123,20 @@ func TestEnrichRepoCandidateDoesNotInflateSessionCountFromHubFile(t *testing.T) 
 	enrichRepoCandidateFilesAndCommits(dir, root, cands)
 	if cands[0].Sessions != 1 {
 		t.Fatalf("cands[0].Sessions inflated from 1 to %d via hubFile fileSessions", cands[0].Sessions)
+	}
+}
+
+// A bare word is not a flag: `repo candidates extra` used to be refused as
+// unknown flag "extra" (#6427); the flag refusal with its near miss is kept
+// for tokens starting with a dash.
+func TestRepoCandidatesNamesAPositionalArgumentAnArgument(t *testing.T) {
+	for _, tc := range []struct{ arg, want string }{
+		{"extra", `repo candidates: unexpected argument "extra" — ` + "`deja repo candidates --help` lists its flags"},
+		{"--bogus", `repo candidates: unknown flag "--bogus" — ` + "`deja repo --help` lists its flags"},
+	} {
+		err := runRepoCandidates(t.TempDir(), io.Discard, []string{tc.arg})
+		if err == nil || err.Error() != tc.want {
+			t.Errorf("runRepoCandidates(%q) = %v, want %q", tc.arg, err, tc.want)
+		}
 	}
 }
