@@ -3424,3 +3424,17 @@ func TestZedRowSaysWhenNothingCanStart(t *testing.T) {
 		t.Errorf("an entry with its own command was reported as needing an extension: %q", note)
 	}
 }
+
+// `deja doctor extra` used to be refused as unknown flag "extra"; a bare word
+// is now named an argument, and dash tokens keep the unknown-flag refusal
+// (#6424).
+func TestDoctorNamesAPositionalArgumentAnArgument(t *testing.T) {
+	err := runDoctor(io.Discard, []string{"extra"}, stubLookup("1.0.0", true), index.DefaultDir())
+	if err == nil || err.Error() != `doctor: unexpected argument "extra" — a doctor flag goes after `+"`deja doctor`"+`: --json, --offline, --deep, --all` {
+		t.Errorf("runDoctor(extra) = %v, want an unexpected-argument error", err)
+	}
+	err = runDoctor(io.Discard, []string{"--bogus"}, stubLookup("1.0.0", true), index.DefaultDir())
+	if err == nil || !strings.Contains(err.Error(), `unknown flag "--bogus"`) {
+		t.Errorf("runDoctor(--bogus) = %v, want an unknown-flag error", err)
+	}
+}
