@@ -2605,3 +2605,54 @@ func TestTUIContinueModalOnShortTerminal(t *testing.T) {
 		}
 	}
 }
+
+// An Alt chord belongs to the pane switcher, not to the welcome screen:
+// Alt+q used to quit, and any Alt+<key> dismissed the welcome (or claimed the
+// build was still reading) (#6430).
+func TestTUIWelcomeIgnoresAltKeys(t *testing.T) {
+	dir, _ := tuiStore(t)
+	a := newTestTUI(t, dir)
+	a.view = viewWelcome
+
+	// With the store already searchable (earlyReady): an Alt+<key> neither
+	// enters the list nor quits.
+	a.welcome = welcomeState{}
+	a.handle(tui.Event{Kind: tui.EvKey, Key: tui.KeyEnter, Alt: true})
+	if a.view != viewWelcome || a.welcome.early {
+		t.Error("Alt+Enter dismissed the welcome after it was ready")
+	}
+	a.handle(tui.Event{Kind: tui.EvKey, Key: tui.KeyRune, Rune: 'q', Alt: true})
+	if a.quit {
+		t.Error("Alt+q quit the welcome")
+	}
+
+	// Without a manifest (the build still reading): an Alt+<key> gets no
+	// "Still reading" answer, because it was not a key to answer.
+	b := newTestTUI(t, dir)
+	b.dir = filepath.Join(t.TempDir(), "not-an-index.db")
+	b.view = viewWelcome
+	b.handle(tui.Event{Kind: tui.EvKey, Key: tui.KeyRune, Rune: 'x', Alt: true})
+	if b.view != viewWelcome || strings.Contains(b.toast, "Still reading") {
+		t.Errorf("Alt+x was answered as though it were a plain key: view=%v toast=%q", b.view, b.toast)
+	}
+	if b.toastUntil.After(time.Now()) {
+		t.Errorf("Alt+x raised a toast: %q", b.toast)
+	}
+
+	// The plain keys still work: q quits, a plain key into a still-reading
+	// build is answered, and Enter enters once ready.
+	b.handle(tui.Event{Kind: tui.EvKey, Key: tui.KeyRune, Rune: 'x'})
+	if !strings.Contains(b.toast, "Still reading") {
+		t.Errorf("plain x lost its still-reading answer: %q", b.toast)
+	}
+	a.handle(tui.Event{Kind: tui.EvKey, Key: tui.KeyRune, Rune: 'q'})
+	if !a.quit {
+		t.Error("plain q stopped quitting the welcome")
+	}
+	a.quit = false
+	a.welcome = welcomeState{}
+	a.handle(tui.Event{Kind: tui.EvKey, Key: tui.KeyEnter})
+	if a.view != viewList {
+		t.Error("plain Enter stopped entering the list")
+	}
+}
