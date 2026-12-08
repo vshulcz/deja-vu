@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"strings"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -31,6 +32,11 @@ func runEmbedContext(ctx context.Context, dir string, args []string, errOut io.W
 		errOut = io.Discard
 	}
 	if len(args) != 0 {
+		// embed takes no flags and no positional words; a dash token gets the
+		// flag refusal, a bare word is refused as what it is (#6425).
+		if !strings.HasPrefix(args[0], "-") {
+			return fmt.Errorf("embed: unexpected argument %q — it takes no flags and no arguments", args[0])
+		}
 		return unknownFlag("embed", args[0], embedFlags)
 	}
 	if err := index.Ensure(dir, "", false, errOut); err != nil {
