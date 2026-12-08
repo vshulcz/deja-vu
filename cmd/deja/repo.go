@@ -257,15 +257,22 @@ func repoPolicyLine(project string) string {
 
 func runRepoAdd(dir string, w io.Writer, args []string) error {
 	kind := ""
-	var words []string
-	for i := 0; i < len(args); i++ {
-		switch a := args[i]; {
-		case a == "--kind":
-			if i+1 >= len(args) || strings.TrimSpace(args[i+1]) == "" {
+	wantKind := false
+	afterDashDash := false
+	words := make([]string, 0, len(args))
+	for _, a := range args {
+		switch {
+		case afterDashDash:
+			words = append(words, a)
+		case wantKind:
+			val := strings.TrimSpace(a)
+			if val == "" {
 				return errors.New("repo add: --kind needs decision, rejected or gotcha")
 			}
-			i++
-			kind = strings.ToLower(strings.TrimSpace(args[i]))
+			kind = strings.ToLower(val)
+			wantKind = false
+		case a == "--kind":
+			wantKind = true
 		case strings.HasPrefix(a, "--kind="):
 			val := strings.TrimSpace(strings.TrimPrefix(a, "--kind="))
 			if val == "" {
@@ -273,13 +280,15 @@ func runRepoAdd(dir string, w io.Writer, args []string) error {
 			}
 			kind = strings.ToLower(val)
 		case a == "--":
-			words = append(words, args[i+1:]...)
-			i = len(args)
+			afterDashDash = true
 		case strings.HasPrefix(a, "-"):
 			return unknownFlag("repo add", a, repoAddFlags)
 		default:
 			words = append(words, a)
 		}
+	}
+	if wantKind {
+		return errors.New("repo add: --kind needs decision, rejected or gotcha")
 	}
 	if kind != "" && !sources.RepoKinds[kind] {
 		return fmt.Errorf("repo add: --kind is decision, rejected or gotcha, got %q", kind)
