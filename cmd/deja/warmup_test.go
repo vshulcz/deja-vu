@@ -645,8 +645,20 @@ func TestStartDetachedWarmupNamesItsChild(t *testing.T) {
 	release()
 	released = true
 	waitFor(t, "the child to clear its claim", func() bool {
+		if _, err := os.Stat(sentinel); !os.IsNotExist(err) {
+			return false
+		}
+		if _, err := os.Stat(dir); err != nil {
+			return false
+		}
 		_, err := os.Stat(sentinel)
 		return os.IsNotExist(err)
+	})
+	if _, err := os.Stat(filepath.Join(dir, warmupDoneFile)); err != nil {
+		t.Fatalf("claim cleared before warmup completed marker: %v", err)
+	}
+	waitFor(t, "the detached warmup child to exit", func() bool {
+		return c.state() == ownerGone
 	})
 }
 
