@@ -291,15 +291,22 @@ _deja_completion() {
             elif [[ "$action" == "export" ]]; then
                 if [[ "$prev" == "--peer" ]]; then
                     COMPREPLY=()
-                else
+                elif [[ "$cur" == -* ]]; then
                     COMPREPLY=( $(compgen -W "--full --include-imported --peer --defer-watermark" -- "$cur") )
+                else
+                    COMPREPLY=( $(compgen -d -- "$cur") )
                 fi
             elif [[ "$action" == "ssh" ]]; then
                 COMPREPLY=( $(compgen -W "--pull --full --both" -- "$cur") )
-            elif [[ "$action" == "forget" ]]; then
+            elif [[ "$action" == "import" || "$action" == "ack" ]]; then
+                COMPREPLY=( $(compgen -d -- "$cur") )
+            elif [[ "$action" == "forget" || "$action" == "--full" ]]; then
                 COMPREPLY=()
             else
-                COMPREPLY=( $(compgen -d -- "$cur") )
+                # Every valid sub-action has its branch above; whatever lands
+                # here is a typo, and offering directory names for it reads as
+                # deja accepting the word.
+                COMPREPLY=()
             fi
             ;;
         show)
@@ -604,7 +611,7 @@ _deja() {
         _arguments '1:directory:_files -/'
       elif [[ "$words[3]" == "forget" ]]; then
         _arguments '1:host:'
-      else
+      elif [[ "$words[3]" == "ssh" ]]; then
         _arguments '--pull[pull from the remote]' '--full[transfer all records]' '--both[transfer in both directions]' '1:host:'
       fi
       ;;

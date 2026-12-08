@@ -2920,7 +2920,41 @@ func TestSyncCompletionDispatch(t *testing.T) {
 		{[]string{"deja", "sync", "ssh", "--"}, []string{"--pull", "--full", "--both"}, []string{"--include-imported", "--peer"}},
 		{[]string{"deja", "sync", "forget", "--"}, []string{}, []string{"--list", "--pull", "--full", "--both", "--peer"}},
 		{[]string{"deja", "sync", "import", "--"}, []string{}, []string{"--include-imported", "--peer", "--both"}},
+		// A mistyped sub-action is not a directory: the bash fallback used to
+		// run compgen -d for it (#6402 review), so `deja sync --ful ""` listed
+		// directory names as though deja accepted the word.
+		{[]string{"deja", "sync", "expor", "--"}, []string{}, []string{"--pull", "--both"}},
+		{[]string{"deja", "sync", "--ful", ""}, []string{}, []string{"--pull", "--both", "--peer"}},
+		{[]string{"deja", "sync", "expot", "--"}, []string{}, []string{"--pull", "--both", "--peer"}},
+		// sync --full takes no directory or further argument (#6402): bare sync
+		// with --full as the action completes nothing, not ssh flags. zsh offered
+		// --pull/--full/--both and a host word there; the dispatch harness runs in
+		// an empty directory, so the bash directory leg of the same bug is checked
+		// structurally in TestSyncCompletionScopesFlagsAndPaths below.
+		{[]string{"deja", "sync", "--full", "--"}, []string{}, []string{"--pull", "--both", "--peer"}},
+		{[]string{"deja", "sync", "--full", ""}, []string{}, []string{"--pull", "--both"}},
 	})
+}
+
+// The bash and zsh sync blocks after the sub-action (#6402): export completes
+// flags AND a directory, import and ack complete a directory, and --full as the
+// action completes neither directories (bash ran `compgen -d` for it) nor the
+// ssh flags (zsh offered them for any unknown word).
+func TestSyncCompletionScopesFlagsAndPaths(t *testing.T) {
+	bash := shellCommandBlock("bash", emittedCompletion(t, "bash"), "sync")
+	if !strings.Contains(bash, `compgen -d`) {
+		t.Errorf("bash sync block completes no directories:\n%s", bash)
+	}
+	if !strings.Contains(bash, `"$action" == "--full"`) {
+		t.Errorf("bash sync block does not stop completion after sync --full:\n%s", bash)
+	}
+	zsh := shellCommandBlock("zsh", emittedCompletion(t, "zsh"), "sync")
+	if _, _, ok := strings.Cut(zsh, `"$words[3]" == "ssh"`); !ok {
+		t.Fatalf("zsh sync block does not scope the ssh flags:\n%s", zsh)
+	}
+	if after, _, _ := strings.Cut(zsh, `"ssh" ]]`); strings.Contains(after, "--pull") {
+		t.Errorf("zsh sync block offers ssh flags outside sync ssh:\n%s", zsh)
+	}
 }
 
 // update sat in the no-argument list in every script, so Tab offered nothing
