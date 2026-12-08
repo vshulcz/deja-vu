@@ -117,6 +117,7 @@ var groups = []group{
 		{"delete-teleagent-session-history.html", "TeleAgent"},
 		{"delete-omnigent-session-history.html", "Omnigent"},
 		{"delete-orca-session-history.html", "Orca"},
+		{"delete-qoder-session-history.html", "Qoder"},
 	}},
 	{title: "Per-agent guides", fold: true, links: []link{
 		{"memory-for-aider.html", "aider"},
