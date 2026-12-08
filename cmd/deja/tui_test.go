@@ -2696,3 +2696,65 @@ func TestTUIAgentsModalScrollsOnShortTerminal(t *testing.T) {
 		}
 	}
 }
+
+// On a short wide pane the news box is cut to the screen: the cat sprite is
+// skipped and the lines stop above the footer, and nothing runs over the
+// border (#6429). When the pane is too short even for that, the title wins:
+// the footer used to overwrite it at four rows and land above it at fewer.
+func TestTUINewsModalOnShortPane(t *testing.T) {
+	dir, _ := tuiStore(t)
+	a := newTestTUI(t, dir)
+	a.news = []string{
+		"The palette remembers the last five filters you typed.",
+		"Search --explain now shows every ranking signal by name.",
+		"Sessions deleted by mistake can be restored for seven days.",
+	}
+	a.newsVer = "0.36.3"
+	a.modal = modalNews
+	for _, sz := range [][2]int{
+		{80, 10}, {80, 12}, {100, 14}, {100, 24},
+		{80, 4}, {80, 5}, {80, 6}, {80, 7}, {80, 8}, {100, 4}, {100, 5}, {100, 6},
+	} {
+		c := a.frame(sz[0], sz[1])
+		titleY, footerY := -1, -1
+		for y := range c.H {
+			line := c.Text(y)
+			if titleY == -1 && strings.Contains(line, "New in deja") {
+				titleY = y
+			}
+			if strings.Contains(line, "any key to go on") {
+				footerY = y
+			}
+		}
+		// Two rows are all border: there is nowhere to draw a title.
+		if sz[1] >= 5 && titleY == -1 {
+			t.Fatalf("%dx%d: the title is gone", sz[0], sz[1])
+		}
+		// Five inner rows are the first that fit the footer under the title.
+		if sz[1] <= 6 {
+			if footerY != -1 {
+				t.Fatalf("%dx%d: the footer (%d) was drawn in a box too short for it", sz[0], sz[1], footerY)
+			}
+			continue
+		}
+		if footerY == -1 {
+			t.Fatalf("%dx%d: the footer is gone", sz[0], sz[1])
+		}
+		if titleY != -1 && footerY <= titleY {
+			t.Fatalf("%dx%d: the footer (%d) is not below the title (%d)", sz[0], sz[1], footerY, titleY)
+		}
+		// The footer keeps a row inside the box: it must not sit on a border
+		// row, and every drawn news line must stop above it.
+		if line := c.Text(footerY); strings.ContainsAny(line, "╭╮╰╯") {
+			t.Fatalf("%dx%d: the footer landed on the border: %q", sz[0], sz[1], line)
+		}
+		for _, news := range a.news {
+			head := news[:12]
+			for y := footerY; y < c.H; y++ {
+				if strings.Contains(c.Text(y), head) {
+					t.Fatalf("%dx%d: news text %q runs into or below the footer row %d", sz[0], sz[1], head, footerY)
+				}
+			}
+		}
+	}
+}
