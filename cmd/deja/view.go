@@ -120,7 +120,10 @@ func runView(dir string, args []string) error {
 		case "--no-open":
 			openBrowser = false
 		default:
-			return unknownFlag("view", args[i], viewFlags)
+			if strings.HasPrefix(args[i], "-") {
+				return unknownFlag("view", args[i], viewFlags)
+			}
+			return fmt.Errorf("view: unexpected argument %q — use `deja view --out <path>` to set the output path", args[i])
 		}
 	}
 	if err := index.EnsureForSearch(dir, query.Options{All: true}, false, os.Stderr); err != nil {
