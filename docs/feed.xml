@@ -18,6 +18,13 @@
     <summary>Qoder CLI keeps one JSONL transcript per session inside the project directory. Find the files, remove one session or all, and let deja delete the whole record.</summary>
   </entry>
   <entry>
+    <title>deja CLI reference: search, recall, blame, stats — deja-vu</title>
+    <id>https://vshulcz.github.io/deja-vu/guide/commands.html</id>
+    <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/commands.html"></link>
+    <updated>2026-12-07T00:00:00Z</updated>
+    <summary>Every deja subcommand: search, ctx, blame, fix, how, secrets, remember, forget, stats, last, sources, install, embed, sync, doctor, bench and update.</summary>
+  </entry>
+  <entry>
     <title>Delete Cursor Archived Chats &amp; Chat History — deja-vu</title>
     <id>https://vshulcz.github.io/deja-vu/guide/delete-cursor-chat-history.html</id>
     <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/delete-cursor-chat-history.html"></link>
@@ -72,13 +79,6 @@
     <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/agents.html"></link>
     <updated>2026-12-05T00:00:00Z</updated>
     <summary>How deja gives coding agents searchable memory over MCP: one tool with recall, context, blame, fix, how, orient, remember, handoff, wip, review and origin.</summary>
-  </entry>
-  <entry>
-    <title>deja CLI reference: search, recall, blame, stats — deja-vu</title>
-    <id>https://vshulcz.github.io/deja-vu/guide/commands.html</id>
-    <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/commands.html"></link>
-    <updated>2026-12-05T00:00:00Z</updated>
-    <summary>Every deja subcommand: search, ctx, blame, fix, how, secrets, remember, forget, stats, last, sources, install, embed, sync, doctor, bench and update.</summary>
   </entry>
   <entry>
     <title>deja-vu — локальная память для Claude Code, Codex и Cursor</title>
