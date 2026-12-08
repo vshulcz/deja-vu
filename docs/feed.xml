@@ -67,6 +67,13 @@
     <summary>Where Gemini CLI keeps chats under ~/.gemini/tmp, how to map a project id back to a directory, what to delete and what the prompt log keeps.</summary>
   </entry>
   <entry>
+    <title>Delete GigaCode CLI session history — deja-vu</title>
+    <id>https://vshulcz.github.io/deja-vu/guide/delete-gigacode-session-history.html</id>
+    <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/delete-gigacode-session-history.html"></link>
+    <updated>2026-12-08T00:00:00Z</updated>
+    <summary>GigaCode CLI keeps one JSONL transcript per chat, with sub-agent logs beside them. Remove one session or all, and let deja delete the whole record.</summary>
+  </entry>
+  <entry>
     <title>How to Delete Kiro Session History — deja-vu</title>
     <id>https://vshulcz.github.io/deja-vu/guide/delete-kiro-session-history.html</id>
     <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/delete-kiro-session-history.html"></link>
@@ -282,12 +289,5 @@
     <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/claude-mem-alternative.html"></link>
     <updated>2026-11-25T00:00:00Z</updated>
     <summary>No API key or daemon: deja-vu (97.2% R@5 LongMemEval-S) indexes Claude Code, Codex, Cursor, opencode and 49 other agents via hooks and MCP.</summary>
-  </entry>
-  <entry>
-    <title>Recover files overwritten by an AI agent — deja-vu</title>
-    <id>https://vshulcz.github.io/deja-vu/guide/recover-overwritten-files.html</id>
-    <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/recover-overwritten-files.html"></link>
-    <updated>2026-11-25T00:00:00Z</updated>
-    <summary>When Claude Code, Cursor, or Codex overwrites an uncommitted file before git commit, recover the replaced edit spans from local session transcripts on disk.</summary>
   </entry>
 </feed>
