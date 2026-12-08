@@ -5,12 +5,10 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"strings"
 	"time"
 
 	"github.com/vshulcz/deja-vu/internal/model"
-	"github.com/vshulcz/deja-vu/internal/ospaths"
 )
 
 // Roo Code (github.com/RooCodeInc/Roo-Code) is a Cline fork whose VS Code
@@ -47,34 +45,14 @@ func RooDefaultRoot() string {
 
 // RooRoots lists the VS Code globalStorage dirs of the Roo and Zoo Code extensions.
 func RooRoots() []string {
-	if list := os.Getenv("DEJA_ROO_ROOTS"); list != "" {
-		var out []string
-		for _, p := range filepath.SplitList(list) {
-			if p != "" {
-				out = append(out, p)
-			}
-		}
+	if out, ok := envRootOverride("DEJA_ROO_ROOTS"); ok {
 		return out
 	}
-	var app string
-	switch runtime.GOOS {
-	case "darwin":
-		app = filepath.Join(Home(), "Library", "Application Support")
-	case "windows":
-		app = os.Getenv("APPDATA")
-		if app == "" {
-			app = filepath.Join(Home(), "AppData", "Roaming")
-		}
-	default:
-		app = ospaths.XDGConfigHome()
-		if app == "" {
-			app = filepath.Join(Home(), ".config")
-		}
-	}
-	var bases []string
-	for _, host := range []string{"Code", "Code - Insiders", "VSCodium", "Cursor", "Windsurf"} {
+	userDirs := vsCodeUserDirs(vsCodeHosts())
+	bases := make([]string, 0, len(userDirs)*len(rooExtensionIDs)+2)
+	for _, userDir := range userDirs {
 		for _, ext := range rooExtensionIDs {
-			bases = append(bases, filepath.Join(app, host, "User", "globalStorage", ext))
+			bases = append(bases, filepath.Join(userDir, "globalStorage", ext))
 		}
 	}
 	// The roo CLI runs the same extension against a VS Code shim, so its
@@ -82,19 +60,7 @@ func RooRoots() []string {
 	// layout, so the parser needs nothing new — only the path.
 	bases = append(bases, RooCLIRoot())
 	bases = append(bases, rooCustomStorageRoots()...)
-	seen := make(map[string]bool, len(bases))
-	var out []string
-	for _, b := range bases {
-		clean := filepath.Clean(b)
-		if seen[clean] {
-			continue
-		}
-		if fi, err := os.Stat(b); err == nil && fi.IsDir() {
-			seen[clean] = true
-			out = append(out, b)
-		}
-	}
-	return out
+	return existingDirs(bases)
 }
 
 // rooCustomStorageRoots reads the `roo-cline.customStoragePath` and
@@ -127,30 +93,10 @@ func rooCustomStorageRoots() []string {
 // vsCodeUserSettingsPaths is the settings file for each host Roo runs in, in
 // the same order as the storage roots above.
 func vsCodeUserSettingsPaths() []string {
-	hosts := []string{"Code", "Code - Insiders", "VSCodium", "Cursor", "Windsurf"}
-	var out []string
-	switch runtime.GOOS {
-	case "darwin":
-		app := filepath.Join(Home(), "Library", "Application Support")
-		for _, host := range hosts {
-			out = append(out, filepath.Join(app, host, "User", "settings.json"))
-		}
-	case "windows":
-		app := os.Getenv("APPDATA")
-		if app == "" {
-			app = filepath.Join(Home(), "AppData", "Roaming")
-		}
-		for _, host := range hosts {
-			out = append(out, filepath.Join(app, host, "User", "settings.json"))
-		}
-	default:
-		cfg := ospaths.XDGConfigHome()
-		if cfg == "" {
-			cfg = filepath.Join(Home(), ".config")
-		}
-		for _, host := range hosts {
-			out = append(out, filepath.Join(cfg, host, "User", "settings.json"))
-		}
+	userDirs := vsCodeUserDirs(vsCodeHosts())
+	out := make([]string, 0, len(userDirs))
+	for _, userDir := range userDirs {
+		out = append(out, filepath.Join(userDir, "settings.json"))
 	}
 	return out
 }

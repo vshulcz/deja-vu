@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/vshulcz/deja-vu/internal/model"
-	"github.com/vshulcz/deja-vu/internal/ospaths"
 )
 
 // VS Code Copilot Chat keeps one session per file under the editor's User
@@ -28,47 +27,10 @@ import (
 
 // CopilotChatRoots lists the VS Code user dirs that may hold Copilot Chat sessions.
 func CopilotChatRoots() []string {
-	if list := os.Getenv("DEJA_COPILOT_CHAT_ROOTS"); list != "" {
-		var out []string
-		for _, p := range filepath.SplitList(list) {
-			if p != "" {
-				out = append(out, p)
-			}
-		}
+	if out, ok := envRootOverride("DEJA_COPILOT_CHAT_ROOTS"); ok {
 		return out
 	}
-	hosts := []string{"Code", "Code - Insiders", "VSCodium"}
-	var bases []string
-	switch runtime.GOOS {
-	case "darwin":
-		app := filepath.Join(Home(), "Library", "Application Support")
-		for _, host := range hosts {
-			bases = append(bases, filepath.Join(app, host, "User"))
-		}
-	case "windows":
-		app := os.Getenv("APPDATA")
-		if app == "" {
-			app = filepath.Join(Home(), "AppData", "Roaming")
-		}
-		for _, host := range hosts {
-			bases = append(bases, filepath.Join(app, host, "User"))
-		}
-	default:
-		cfg := ospaths.XDGConfigHome()
-		if cfg == "" {
-			cfg = filepath.Join(Home(), ".config")
-		}
-		for _, host := range hosts {
-			bases = append(bases, filepath.Join(cfg, host, "User"))
-		}
-	}
-	var out []string
-	for _, b := range bases {
-		if fi, err := os.Stat(b); err == nil && fi.IsDir() {
-			out = append(out, b)
-		}
-	}
-	return out
+	return existingDirs(vsCodeUserDirs(copilotChatHosts()))
 }
 
 // CopilotChatDefaultRoot is VS Code's User directory, where Copilot Chat keeps

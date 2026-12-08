@@ -6,13 +6,11 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/vshulcz/deja-vu/internal/model"
-	"github.com/vshulcz/deja-vu/internal/ospaths"
 )
 
 // Cline (github.com/cline/cline) has two session-store generations, both
@@ -71,47 +69,16 @@ func ClineMCPSettingsPath() string {
 // global-storage directories. The extension has no native relocation
 // variable, so DEJA_CLINE_ROOTS (a path list) is the read override.
 func ClineLegacyRoots() []string {
-	if list := os.Getenv("DEJA_CLINE_ROOTS"); list != "" {
-		var out []string
-		for _, p := range filepath.SplitList(list) {
-			if p != "" {
-				out = append(out, p)
-			}
-		}
+	if out, ok := envRootOverride("DEJA_CLINE_ROOTS"); ok {
 		return out
 	}
 	const ext = "saoudrizwan.claude-dev"
-	var bases []string
-	switch runtime.GOOS {
-	case "darwin":
-		app := filepath.Join(Home(), "Library", "Application Support")
-		for _, host := range []string{"Code", "Code - Insiders", "VSCodium", "Cursor", "Windsurf"} {
-			bases = append(bases, filepath.Join(app, host, "User", "globalStorage", ext))
-		}
-	case "windows":
-		app := os.Getenv("APPDATA")
-		if app == "" {
-			app = filepath.Join(Home(), "AppData", "Roaming")
-		}
-		for _, host := range []string{"Code", "Code - Insiders", "VSCodium", "Cursor", "Windsurf"} {
-			bases = append(bases, filepath.Join(app, host, "User", "globalStorage", ext))
-		}
-	default:
-		cfg := ospaths.XDGConfigHome()
-		if cfg == "" {
-			cfg = filepath.Join(Home(), ".config")
-		}
-		for _, host := range []string{"Code", "Code - Insiders", "VSCodium", "Cursor", "Windsurf"} {
-			bases = append(bases, filepath.Join(cfg, host, "User", "globalStorage", ext))
-		}
+	userDirs := vsCodeUserDirs(vsCodeHosts())
+	bases := make([]string, 0, len(userDirs))
+	for _, userDir := range userDirs {
+		bases = append(bases, filepath.Join(userDir, "globalStorage", ext))
 	}
-	var out []string
-	for _, b := range bases {
-		if fi, err := os.Stat(b); err == nil && fi.IsDir() {
-			out = append(out, b)
-		}
-	}
-	return out
+	return existingDirs(bases)
 }
 
 // ClineStoreRoots names every directory the transcript walk covers: the
