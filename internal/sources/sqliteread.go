@@ -46,6 +46,7 @@ type sqliteRead struct {
 	waited      atomic.Bool
 	quit        chan struct{}
 	once        sync.Once
+	watchDone   chan struct{}
 	pipeOnce    sync.Once
 	pipe        io.ReadCloser
 	filter      *progressFilter
@@ -132,6 +133,7 @@ func (r *sqliteRead) Start() error {
 	r.started.Store(true)
 	r.moved()
 	if r.budget > 0 {
+		r.watchDone = make(chan struct{})
 		go r.watch()
 	}
 	return nil
@@ -194,7 +196,7 @@ func (r *sqliteRead) Wait() error {
 		}
 	}
 	r.waited.Store(true)
-	r.once.Do(func() { close(r.quit) })
+	r.stopWatch()
 	if r.stalled.Load() {
 		return r.stallError()
 	}
@@ -238,7 +240,7 @@ func (r *sqliteRead) abortWait() (error, bool) {
 		}
 	}
 	r.waited.Store(true)
-	r.once.Do(func() { close(r.quit) })
+	r.stopWatch()
 	if r.stalled.Load() {
 		return r.stallError(), false
 	}
@@ -256,7 +258,7 @@ func (r *sqliteRead) abortWait() (error, bool) {
 }
 
 func (r *sqliteRead) release() {
-	r.once.Do(func() { close(r.quit) })
+	r.stopWatch()
 	if r.started.Load() && !r.waited.Load() && r.Process != nil {
 		_ = r.Process.Kill()
 		r.closePipe()
@@ -291,7 +293,15 @@ func (r *sqliteRead) moved() {
 	}
 }
 
+func (r *sqliteRead) stopWatch() {
+	r.once.Do(func() { close(r.quit) })
+	if r.watchDone != nil {
+		<-r.watchDone
+	}
+}
+
 func (r *sqliteRead) watch() {
+	defer close(r.watchDone)
 	t := time.NewTicker(min(max(r.budget/10, 10*time.Millisecond), 5*time.Second))
 	defer t.Stop()
 	for {
