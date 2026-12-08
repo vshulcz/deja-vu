@@ -1,6 +1,6 @@
 {
   "name": "deja",
-  "version": "0.25.4",
+  "version": "0.25.5",
   "description": "deja-vu memory for Qwen Code: the coding sessions already on your disk — Qwen Code, Claude Code, Codex, Cursor and forty-nine more — searchable and recalled, including work from before it was installed.",
   "contextFileName": "QWEN.md",
   "mcpServers": {
