@@ -130,6 +130,20 @@
     <summary>Delete a Claude Code session by removing its .jsonl in ~/.claude/projects, or run claude project purge (CLI and VS Code). /clear leaves transcripts on disk.</summary>
   </entry>
   <entry>
+    <title>deja-vu — локальная память для Claude Code, Codex и Cursor</title>
+    <id>https://vshulcz.github.io/deja-vu/ru/</id>
+    <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/ru/"></link>
+    <updated>2026-12-08T00:00:00Z</updated>
+    <summary>Общая локальная память, поиск по истории сессий и передача контекста между 53 кодинг-агентами (Claude Code, Codex CLI, Cursor, OpenCode, Gemini CLI, OpenClaw и ещё 47). Один Go-бинарник, ноль вызовов LLM.</summary>
+  </entry>
+  <entry>
+    <title>deja-vu — 为 Claude Code、Codex 与 Cursor 打造的本地记忆</title>
+    <id>https://vshulcz.github.io/deja-vu/zh/</id>
+    <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/zh/"></link>
+    <updated>2026-12-08T00:00:00Z</updated>
+    <summary>覆盖 53 个编程智能体（Claude Code、Codex CLI、Cursor、OpenCode、Gemini CLI、OpenClaw 等）的共享本地记忆、历史会话检索与跨智能体交接。单一 Go 二进制，零 LLM 调用。</summary>
+  </entry>
+  <entry>
     <title>deja CLI reference: search, recall, blame, stats — deja-vu</title>
     <id>https://vshulcz.github.io/deja-vu/guide/commands.html</id>
     <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/commands.html"></link>
@@ -165,25 +179,11 @@
     <summary>How deja gives coding agents searchable memory over MCP: one tool with recall, context, blame, fix, how, orient, remember, handoff, wip, review and origin.</summary>
   </entry>
   <entry>
-    <title>deja-vu — локальная память для Claude Code, Codex и Cursor</title>
-    <id>https://vshulcz.github.io/deja-vu/ru/</id>
-    <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/ru/"></link>
-    <updated>2026-12-05T00:00:00Z</updated>
-    <summary>Общая локальная память, поиск по истории сессий и передача контекста между 53 кодинг-агентами (Claude Code, Codex CLI, Cursor, OpenCode, Gemini CLI, OpenClaw и ещё 47). Один Go-бинарник, ноль вызовов LLM.</summary>
-  </entry>
-  <entry>
     <title>MCP-сервер памяти для Claude Code, Cursor и Codex — deja-vu</title>
     <id>https://vshulcz.github.io/deja-vu/ru/guide/agents.html</id>
     <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/ru/guide/agents.html"></link>
     <updated>2026-12-05T00:00:00Z</updated>
     <summary>Как добавить локальный MCP-сервер памяти deja в Claude Code, Cursor, Codex CLI и OpenCode: 11 режимов одного инструмента, 7 хуков и 477 токенов схемы.</summary>
-  </entry>
-  <entry>
-    <title>deja-vu — 为 Claude Code、Codex 与 Cursor 打造的本地记忆</title>
-    <id>https://vshulcz.github.io/deja-vu/zh/</id>
-    <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/zh/"></link>
-    <updated>2026-12-05T00:00:00Z</updated>
-    <summary>覆盖 53 个编程智能体（Claude Code、Codex CLI、Cursor、OpenCode、Gemini CLI、OpenClaw 等）的共享本地记忆、历史会话检索与跨智能体交接。单一 Go 二进制，零 LLM 调用。</summary>
   </entry>
   <entry>
     <title>Codex CLI History: List, View, Search — deja-vu</title>
