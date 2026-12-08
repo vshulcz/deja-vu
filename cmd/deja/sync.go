@@ -85,7 +85,9 @@ func runSync(dir string, args []string) error {
 		// the unknown flag rather than "unexpected argument".
 		for _, a := range args[1:] {
 			if strings.HasPrefix(a, "-") {
-				return unknownFlag("sync forget", a, nil)
+				// No flags at all to name here, so the list is the empty slice literal
+				// itself — sync forget takes none.
+				return unknownFlag("sync forget", a, []string{})
 			}
 		}
 		if len(args) > 2 {
@@ -119,7 +121,9 @@ func runSync(dir string, args []string) error {
 		// the unknown flag rather than "unexpected argument".
 		for _, a := range args[1:] {
 			if strings.HasPrefix(a, "-") {
-				return unknownFlag("sync ack", a, nil)
+				// No flags at all to name here, so the list is the empty slice literal
+				// itself — sync ack takes none.
+				return unknownFlag("sync ack", a, []string{})
 			}
 		}
 		if len(args) > 2 {
