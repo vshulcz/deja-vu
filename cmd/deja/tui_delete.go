@@ -34,6 +34,11 @@ func (a *tuiApp) askDelete() {
 // handleDelete takes y for the erase. Enter keeps the session: it cannot be
 // undone, so a reflexive Enter must not be the yes.
 func (a *tuiApp) handleDelete(ev tui.Event) {
+	// An Alt chord belongs to the pane switcher: Alt+y erased the session, and
+	// Alt+Enter / Alt+Esc / Alt+q / Alt+n closed the prompt (#6392).
+	if ev.Alt {
+		return
+	}
 	switch ev.Key { //nolint:exhaustive // other keys leave the prompt open
 	case tui.KeyEnter, tui.KeyEsc:
 		a.modal = modalNone

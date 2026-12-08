@@ -2696,3 +2696,83 @@ func TestTUIAgentsModalScrollsOnShortTerminal(t *testing.T) {
 		}
 	}
 }
+
+// An Alt chord belongs to the pane switcher, not to the screen underneath it.
+// The rune chords were ignored but the non-rune ones still dispatched, so
+// Alt+Enter forgot a session, Alt+Esc and Alt+Backspace left the reader, and
+// Alt+Down / Alt+Up scrolled it (#6392).
+func TestTUIAltChordsDoNotDriveReaderOrPrompts(t *testing.T) {
+	dir, _ := tuiStore(t)
+	a := newTestTUI(t, dir)
+	runeKey := func(r rune) tui.Event {
+		return tui.Event{Kind: tui.EvKey, Key: tui.KeyRune, Rune: r, Alt: true}
+	}
+	altKey := func(k tui.Key) tui.Event { return tui.Event{Kind: tui.EvKey, Key: k, Alt: true} }
+
+	// The reader keeps its place and stays open through every chord the issue
+	// lists, rune or not.
+	a.frame(100, 30)
+	a.view = viewReader
+	a.reader = readerState{s: a.rows[0].s, d: a.details[sessionKey(a.rows[0].s)]}
+	a.reader.top = 2
+	readerChords := []tui.Event{
+		altKey(tui.KeyDown), altKey(tui.KeyUp), altKey(tui.KeyPgDn), altKey(tui.KeyPgUp),
+		altKey(tui.KeyEnter), altKey(tui.KeyBackspace), altKey(tui.KeyEsc),
+		runeKey('q'), runeKey('r'), runeKey('o'), runeKey('F'), runeKey('/'),
+		runeKey('c'), runeKey('i'), runeKey('p'), runeKey('t'), runeKey('?'),
+	}
+	for _, ev := range readerChords {
+		a.handle(ev)
+		if a.view != viewReader || a.modal != modalNone || a.reader.finding || a.reader.top != 2 {
+			t.Fatalf("key %+v drove the reader (view=%v modal=%v finding=%v top=%d)",
+				ev, a.view, a.modal, a.reader.finding, a.reader.top)
+		}
+	}
+
+	// The delete prompt survives every chord, then answers the plain keys.
+	a.openModal(modalDelete)
+	for _, ev := range []tui.Event{
+		runeKey('y'), altKey(tui.KeyEnter), altKey(tui.KeyEsc), runeKey('q'), runeKey('n'),
+	} {
+		a.handle(ev)
+		if a.modal != modalDelete {
+			t.Fatalf("key %+v closed the delete prompt", ev)
+		}
+	}
+	a.handle(tui.Event{Kind: tui.EvKey, Key: tui.KeyRune, Rune: 'q'})
+	if a.modal != modalNone {
+		t.Error("plain q stopped closing the delete prompt")
+	}
+
+	// Alt+Enter on the forget prompt used to forget the session outright.
+	forgot := ""
+	a.forget = func(id string) error { forgot = id; return nil }
+	a.openModal(modalForget)
+	for _, ev := range []tui.Event{
+		altKey(tui.KeyEnter), altKey(tui.KeyEsc), runeKey('q'), runeKey('n'),
+	} {
+		a.handle(ev)
+		if a.modal != modalForget {
+			t.Fatalf("key %+v closed the forget prompt", ev)
+		}
+	}
+	if forgot != "" {
+		t.Fatalf("Alt+Enter forgot %s", forgot)
+	}
+	a.handle(tui.Event{Kind: tui.EvKey, Key: tui.KeyRune, Rune: 'n'})
+	if a.modal != modalNone {
+		t.Error("plain n stopped closing the forget prompt")
+	}
+
+	// The plain keys the reader answers still work: Down scrolls, q leaves.
+	a.view = viewReader
+	a.reader = readerState{s: a.rows[0].s, d: a.details[sessionKey(a.rows[0].s)]}
+	a.handle(tui.Event{Kind: tui.EvKey, Key: tui.KeyDown})
+	if a.reader.top != 1 {
+		t.Errorf("plain Down stopped scrolling the reader: top=%d", a.reader.top)
+	}
+	a.handle(tui.Event{Kind: tui.EvKey, Key: tui.KeyRune, Rune: 'q'})
+	if a.view != viewList {
+		t.Errorf("plain q stopped leaving the reader: view=%v", a.view)
+	}
+}
