@@ -883,3 +883,22 @@ func TestReadersWaitOutWindowsSharingViolation(t *testing.T) {
 		t.Fatalf("waited %d times after ErrNotExist with no swap in flight", waits)
 	}
 }
+
+func TestRebuildPreservesWarmupSentinel(t *testing.T) {
+	dir, _ := swapFixture(t)
+	sentinel := filepath.Join(dir, "warmup.sentinel")
+	const want = "12345\nowner 42 99 host\n"
+	if err := os.WriteFile(sentinel, []byte(want), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := Ensure(dir, "", true, nil); err != nil {
+		t.Fatalf("rebuild: %v", err)
+	}
+	got, err := os.ReadFile(sentinel)
+	if err != nil {
+		t.Fatalf("read warmup.sentinel after rebuild: %v", err)
+	}
+	if string(got) != want {
+		t.Fatalf("warmup.sentinel after rebuild = %q, want %q", got, want)
+	}
+}

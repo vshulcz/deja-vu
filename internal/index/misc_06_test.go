@@ -22,6 +22,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -2531,12 +2532,16 @@ func keepFreshStore(t *testing.T) (dir, path string) {
 	return dir, path
 }
 
-// indexedBytes is how much of the transcripts the manifest says it has read.
-func indexedBytes(t *testing.T, dir string) int64 {
+// tryIndexedBytes is indexedBytes without failing the test if another pass holds
+// the index lock.
+func tryIndexedBytes(t *testing.T, dir string) (int64, bool) {
 	t.Helper()
-	unlock, ok, err := tryLockDirFor(dir, keepLockPatience)
-	if err != nil || !ok {
-		t.Fatalf("lock index: ok=%v err=%v", ok, err)
+	unlock, ok, err := tryLockDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !ok {
+		return 0, false
 	}
 	defer unlock()
 	m, err := readManifest(dir)
@@ -2547,7 +2552,25 @@ func indexedBytes(t *testing.T, dir string) int64 {
 	for _, f := range m.Files {
 		n += f.Size
 	}
-	return n
+	return n, true
+}
+
+// indexedBytes is how much of the transcripts the manifest says it has read.
+func indexedBytes(t *testing.T, dir string) int64 {
+	t.Helper()
+	var n int64
+	deadline := time.Now().Add(20 * time.Second)
+	for {
+		var ok bool
+		n, ok = tryIndexedBytes(t, dir)
+		if ok {
+			return n
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("lock index: timed out waiting for index lock")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 }
 
 func waitUntil(t *testing.T, what string, cond func() bool) {
@@ -2687,7 +2710,71 @@ func TestKeepFreshOldVerdictWakesTheKeeper(t *testing.T) {
 	if _, err := EnsureForSearchStale(dir, query.Options{All: true}, io.Discard); err != nil {
 		t.Fatal(err)
 	}
-	waitUntil(t, "the woken keeper", func() bool { return indexedBytes(t, dir) > before })
+	waitUntil(t, "the woken keeper", func() bool {
+		n, ok := tryIndexedBytes(t, dir)
+		return ok && n > before
+	})
+}
+
+// A check that runs longer than the keeper interval must wait a full interval
+// before starting the next check so lock waiters are not starved between runs.
+func TestKeepFreshSlowCheckDoesNotStarveLockTakers(t *testing.T) {
+	dir, _ := keepFreshStore(t)
+	synctest.Test(t, func(t *testing.T) {
+		const every = time.Second
+		stop := KeepFresh(dir, every, nil, io.Discard)
+		defer stop()
+		k := keptFresh(dir)
+		synctest.Wait()
+		if !k.checkedOnce() {
+			t.Fatal("keeper did not check on startup")
+		}
+		if _, err := EnsureForSearchStale(dir, query.Options{All: true}, io.Discard); err != nil {
+			t.Fatal(err)
+		}
+
+		// Hold the index lock across a periodic tick so the check completes
+		// past the interval.
+		time.Sleep(every / 2)
+		synctest.Wait()
+		unlock, ok, err := tryLockDir(dir)
+		if err != nil || !ok {
+			t.Fatalf("lock index: ok=%v err=%v", ok, err)
+		}
+		go func() {
+			time.Sleep(2 * every)
+			unlock()
+		}()
+		time.Sleep(2*every + 100*time.Millisecond)
+		synctest.Wait()
+
+		k.mu.Lock()
+		runsAfterSlow := k.runs
+		k.mu.Unlock()
+		if runsAfterSlow != 2 {
+			t.Fatalf("runs after slow check = %d, want 2", runsAfterSlow)
+		}
+
+		// No second check may start until a full interval after the slow one
+		// finished (around 2.5*every + every = 3.5*every).
+		time.Sleep(every / 2)
+		synctest.Wait()
+		k.mu.Lock()
+		runsBeforeInterval := k.runs
+		k.mu.Unlock()
+		if runsBeforeInterval != 2 {
+			t.Fatalf("next check ran before a full interval rested: runs=%d, want 2", runsBeforeInterval)
+		}
+
+		time.Sleep(every)
+		synctest.Wait()
+		k.mu.Lock()
+		runsAfterInterval := k.runs
+		k.mu.Unlock()
+		if runsAfterInterval < 3 {
+			t.Fatalf("next check did not run after a full interval: runs=%d, want >= 3", runsAfterInterval)
+		}
+	})
 }
 
 // A search in the same process holds the lock while it reads. The keeper

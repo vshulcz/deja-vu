@@ -66,7 +66,9 @@ func KeepFresh(dir string, every time.Duration, onStale func(), progress io.Writ
 	go func() {
 		defer close(done)
 		k.check(onStale, progress, false)
-		t := time.NewTicker(every)
+		// Schedule the next check after the current one finishes so a slow
+		// walk never immediately re-locks the directory with zero gap.
+		t := time.NewTimer(every)
 		defer t.Stop()
 		for {
 			select {
@@ -74,8 +76,16 @@ func KeepFresh(dir string, every time.Duration, onStale func(), progress io.Writ
 				return
 			case <-t.C:
 				k.check(onStale, progress, true)
+				t.Reset(every)
 			case <-k.kick:
+				if !t.Stop() {
+					select {
+					case <-t.C:
+					default:
+					}
+				}
 				k.check(onStale, progress, false)
+				t.Reset(every)
 			}
 		}
 	}()
