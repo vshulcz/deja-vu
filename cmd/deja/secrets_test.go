@@ -28,3 +28,23 @@ func TestSecretsRefusesWhatItDoesNotTake(t *testing.T) {
 		})
 	}
 }
+
+// A --limit beside --scrub looked like it bounded the rewrite and was
+// silently dropped (#6420); both with and without --dry-run the combination
+// is refused instead.
+func TestSecretsScrubRefusesLimit(t *testing.T) {
+	withTempStores(t)
+	for _, args := range [][]string{
+		{"--scrub", "--limit", "1"},
+		{"--scrub", "--dry-run", "--limit", "1"},
+	} {
+		err := runSecrets(t.TempDir(), args, io.Discard)
+		if err == nil {
+			t.Errorf("runSecrets(%v) unexpectedly succeeded", args)
+			continue
+		}
+		if want := "secrets: --scrub does not support --limit; it scrubs every finding"; err.Error() != want {
+			t.Errorf("runSecrets(%v) = %v, want %q", args, err, want)
+		}
+	}
+}
