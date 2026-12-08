@@ -2941,6 +2941,11 @@ func TestLastAndStatsCompletionValueDispatch(t *testing.T) {
 		{"deja last --from <Tab>", nil},
 		{"deja stats --project <Tab>", nil},
 		{"deja stats --since <Tab>", nil},
+		// --html and --card take a file path, not another stats flag (#6401):
+		// bash completes files (an empty directory offers none) and PowerShell
+		// offers nothing, so in both shells the stats flags must be absent.
+		{"deja stats --html <Tab>", nil},
+		{"deja stats --card <Tab>", nil},
 
 		// Once the value is complete, the next word may be another flag.
 		{"deja last --project sample-project <Tab>", lastFlags},
@@ -3380,7 +3385,9 @@ func TestCompletionLastAndStatsLeaveValuesAlone(t *testing.T) {
 		{"bash", "stats", `elif [[ "$prev" == "--project" || "$prev" == "--since" ]]; then
                 COMPREPLY=()`},
 		{"powershell", "last", `elseif ($previous -in @('--project', '--since', '--from')) { @() }`},
-		{"powershell", "stats", `elseif ($previous -in @('--project', '--since')) { @() }`},
+		// --html and --card take a file path too (#6401), so they join the
+		// value flags whose completion offers nothing.
+		{"powershell", "stats", `elseif ($previous -in @('--project', '--since', '--html', '--card')) { @() }`},
 	} {
 		t.Run(tc.shell+"/"+tc.command, func(t *testing.T) {
 			block := shellCommandBlock(tc.shell, emittedCompletion(t, tc.shell), tc.command)
