@@ -3,6 +3,7 @@ package tui
 import (
 	"strconv"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -113,28 +114,40 @@ func key(k Key) *Event { return &Event{Kind: EvKey, Key: k} }
 
 func decodeOne(b []byte) (*Event, int, bool) {
 	c := b[0]
-	switch {
-	case c == 0x1b:
+	if c == 0x1b {
 		return decodeEsc(b)
-	case c == '\r' || c == '\n':
-		return key(KeyEnter), 1, true
-	case c == '\t':
-		return key(KeyTab), 1, true
-	case c == 0x7f || c == 0x08:
-		return key(KeyBackspace), 1, true
-	case c == 0:
-		return &Event{Kind: EvKey, Key: KeyCtrl, Rune: ' '}, 1, true
-	case c < 0x1b:
-		return &Event{Kind: EvKey, Key: KeyCtrl, Rune: rune('a' + c - 1)}, 1, true
-	case c < 0x20:
-		// ctrl-\ ] ^ _
-		return &Event{Kind: EvKey, Key: KeyCtrl, Rune: rune(c + 0x40)}, 1, true
+	}
+	if ev := controlKey(c); ev != nil {
+		return ev, 1, true
 	}
 	if !utf8.FullRune(b) {
 		return nil, 0, false
 	}
 	r, n := utf8.DecodeRune(b)
 	return &Event{Kind: EvKey, Key: KeyRune, Rune: r}, n, true
+}
+
+// controlKey is the key a lone control byte stands for, or nil for a byte
+// that is not one.
+func controlKey(c byte) *Event {
+	switch {
+	case c == 0x1b:
+		return key(KeyEsc)
+	case c == '\r' || c == '\n':
+		return key(KeyEnter)
+	case c == '\t':
+		return key(KeyTab)
+	case c == 0x7f || c == 0x08:
+		return key(KeyBackspace)
+	case c == 0:
+		return &Event{Kind: EvKey, Key: KeyCtrl, Rune: ' '}
+	case c < 0x1b:
+		return &Event{Kind: EvKey, Key: KeyCtrl, Rune: rune('a' + c - 1)}
+	case c < 0x20:
+		// ctrl-\ ] ^ _
+		return &Event{Kind: EvKey, Key: KeyCtrl, Rune: rune(c + 0x40)}
+	}
+	return nil
 }
 
 func decodeEsc(b []byte) (*Event, int, bool) {
@@ -213,10 +226,16 @@ func decodeCSI(b []byte) (*Event, int, bool) {
 		}
 		return &Event{Kind: EvPaste, Text: string(b[n : n+end])}, n + end + len(pasteEnd), true
 	}
+	fields := strings.Split(params, ";")
+	if final == 'u' {
+		return decodeKittyKey(fields), n, true
+	}
+	if final == '~' && len(fields) == 3 && fields[0] == "27" {
+		return decodeOtherKey(fields), n, true
+	}
 	var ev *Event
 	if final == '~' {
-		first, _, _ := strings.Cut(params, ";")
-		switch first {
+		switch fields[0] {
 		case "1", "7":
 			ev = key(KeyHome)
 		case "4", "8":
@@ -237,15 +256,181 @@ func decodeCSI(b []byte) (*Event, int, bool) {
 		}
 		ev = key(k)
 	}
-	// 1;5A is ctrl-up, 1;3A alt-up, 3;5~ ctrl-delete.
-	if _, mod, found := strings.Cut(params, ";"); found {
-		if m, err := strconv.Atoi(mod); err == nil {
-			m--
-			ev.Alt = m&2 != 0
-			ev.Ctrl = m&4 != 0
+	// 1;5A is ctrl-up, 1;3A alt-up, 3;5~ ctrl-delete. Under the kitty
+	// protocol the modifiers can carry an event type: 1;5:3A is ctrl-up let go.
+	if len(fields) > 1 {
+		mods, release := parseMods(fields[1])
+		if release {
+			return nil, n, true
 		}
+		ev.Alt = mods&modAlt != 0
+		ev.Ctrl = mods&modCtrl != 0
 	}
 	return ev, n, true
+}
+
+// Modifier bits of a CSI parameter, once one is taken off its value.
+const (
+	modShift = 1 << iota
+	modAlt
+	modCtrl
+	modSuper
+	modHyper
+	modMeta
+	modCapsLock
+	modNumLock
+)
+
+// parseMods reads a "modifiers[:event]" parameter: the modifier bits, and
+// whether the event is a key release (3) rather than a press (1) or repeat (2).
+// A missing or unreadable value is no modifiers.
+func parseMods(field string) (mods int, release bool) {
+	m, event, _ := strings.Cut(field, ":")
+	if v, ok := csiNum(m); ok && v > 0 {
+		mods = v - 1
+	}
+	return mods, event == "3"
+}
+
+// csiNum reads a parameter made of digits only: strconv.Atoi would also take
+// a sign, and a value past the last code point is never a key.
+func csiNum(s string) (int, bool) {
+	if s == "" || len(s) > 7 {
+		return 0, false
+	}
+	v := 0
+	for i := range len(s) {
+		if s[i] < '0' || s[i] > '9' {
+			return 0, false
+		}
+		v = v*10 + int(s[i]-'0')
+	}
+	return v, true
+}
+
+// csiRune reads a parameter that names a key by its code point.
+func csiRune(s string) (rune, bool) {
+	v, ok := csiNum(s)
+	if !ok || v < 0 || v > unicode.MaxRune {
+		return 0, false
+	}
+	return rune(v), true
+}
+
+// decodeKittyKey reads the kitty keyboard protocol's CSI code[:shifted[:base]]
+// [;modifiers[:event][;text]] u.
+func decodeKittyKey(fields []string) *Event {
+	if len(fields) > 3 {
+		return nil
+	}
+	codes := strings.Split(fields[0], ":")
+	code, ok := csiRune(codes[0])
+	if !ok {
+		return nil
+	}
+	var shifted rune
+	if len(codes) > 1 && codes[1] != "" {
+		if shifted, ok = csiRune(codes[1]); !ok {
+			return nil
+		}
+	}
+	mods, release := 0, false
+	if len(fields) > 1 {
+		mods, release = parseMods(fields[1])
+	}
+	if release {
+		return nil
+	}
+	return extendedKey(code, shifted, mods)
+}
+
+// decodeOtherKey reads xterm's modifyOtherKeys form, CSI 27 ; modifiers ; code ~.
+func decodeOtherKey(fields []string) *Event {
+	code, ok := csiRune(fields[2])
+	if !ok {
+		return nil
+	}
+	mods, release := parseMods(fields[1])
+	if release {
+		return nil
+	}
+	return extendedKey(code, 0, mods)
+}
+
+// extendedKey turns a key code and its modifiers, as the kitty protocol and
+// modifyOtherKeys report them, into the event the same keystroke makes on a
+// terminal that sends plain bytes: ctrl-a is {KeyCtrl, 'a'}, ctrl-i is Tab,
+// shift-tab is BackTab, shift-enter is Enter. The screens then act the same
+// whichever way the terminal encodes keys. shifted is the shifted key when the
+// terminal reports one, or 0.
+func extendedKey(code, shifted rune, mods int) *Event {
+	// Super, hyper and meta have no plain-byte form, so no screen binds them:
+	// super-q must not quit as q would.
+	if code <= 0 || mods&(modSuper|modHyper|modMeta) != 0 {
+		return nil
+	}
+	shift, alt, ctrl := mods&modShift != 0, mods&modAlt != 0, mods&modCtrl != 0
+	var ev *Event
+	switch {
+	case code == '\t' && shift:
+		ev = key(KeyBackTab)
+	case code == 0x7f:
+		ev = key(KeyBackspace)
+	case code < 0x20:
+		// Enter, Tab, Esc and Backspace stay themselves under shift and ctrl,
+		// as they do on a plain terminal.
+		ev = controlKey(byte(code))
+	case !unicode.IsGraphic(code):
+		// The kitty protocol's private-use codes: keypad keys, F13 and up,
+		// and modifier keys pressed on their own.
+		return nil
+	case ctrl:
+		c, ok := ctrlByte(unicode.ToLower(code))
+		if !ok {
+			return nil
+		}
+		ev = controlKey(c)
+	default:
+		r := code
+		if shift && shifted > 0 && unicode.IsGraphic(shifted) {
+			r = shifted
+		} else if shift {
+			r = unicode.ToUpper(r)
+		}
+		if mods&modCapsLock != 0 {
+			r = swapCase(r)
+		}
+		ev = &Event{Kind: EvKey, Key: KeyRune, Rune: r}
+	}
+	ev.Alt = alt
+	return ev
+}
+
+// ctrlByte is the control byte a terminal sends for ctrl and r, as a VT220
+// keyboard maps it: ctrl-a is 0x01, ctrl-[ is Esc, ctrl-? is Backspace.
+func ctrlByte(r rune) (byte, bool) {
+	switch {
+	case r >= 'a' && r <= 'z':
+		return byte(r-'a') + 1, true
+	case r == ' ' || r == '@' || r == '2':
+		return 0, true
+	case r >= '[' && r <= '_':
+		return byte(r) - 0x40, true
+	case r >= '3' && r <= '7':
+		return byte(r-'3') + 0x1b, true
+	case r == '/':
+		return 0x1f, true
+	case r == '8' || r == '?':
+		return 0x7f, true
+	}
+	return 0, false
+}
+
+func swapCase(r rune) rune {
+	if unicode.IsUpper(r) {
+		return unicode.ToLower(r)
+	}
+	return unicode.ToUpper(r)
 }
 
 func decodeMouse(p string, press bool) *Event {
