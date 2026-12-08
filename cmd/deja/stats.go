@@ -142,7 +142,12 @@ func parseStatsArgs(args []string) (statsArgs, error) {
 				sinceRaw = v
 			}
 		default:
-			return statsArgs{}, unknownFlag("stats", args[i], statsFlags)
+			if strings.HasPrefix(args[i], "-") {
+				return statsArgs{}, unknownFlag("stats", args[i], statsFlags)
+			}
+			// stats takes no positional words: a bare token is usually a
+			// scope the reader meant to put in a flag (#6428).
+			return statsArgs{}, fmt.Errorf("stats: unexpected argument %q — a scope goes in --harness, --project, or --since", args[i])
 		}
 	}
 	return statsArgs{jsonOut: jsonOut, impact: impact, year: year, card: card, html: html, redaction: redaction, noIndex: noIndex,
