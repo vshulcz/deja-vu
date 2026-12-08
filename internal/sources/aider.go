@@ -342,7 +342,7 @@ func ParseAiderFile(path string) ([]model.Session, error) {
 			// aider writes its local wall clock with no zone, so it is read in
 			// this machine's zone. After a zone change the index reads them
 			// again, so a kept index matches a rebuild (#5053).
-			ts, _ := time.ParseInLocation("2006-01-02 15:04:05", strings.TrimSpace(strings.TrimPrefix(line, aiderSessionMark)), time.Local)
+			ts, _ := time.ParseInLocation("2006-01-02 15:04:05", strings.TrimSpace(strings.TrimPrefix(line, aiderSessionMark)), localZone())
 			id := aiderSessionID(path, ts, idx, starts)
 			cur = &model.Session{Harness: "aider", ID: id, Project: project, Path: path, Started: ts, Updated: ts}
 			seenFiles = map[string]bool{}

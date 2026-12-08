@@ -186,7 +186,7 @@ func doubaoTime(v any) (int64, bool) {
 			return t.UnixMilli(), true
 		}
 		for _, layout := range []string{"2006-01-02 15:04:05", "2006-01-02"} {
-			if t, err := time.ParseInLocation(layout, trimmed, time.Local); err == nil {
+			if t, err := time.ParseInLocation(layout, trimmed, localZone()); err == nil {
 				return t.UnixMilli(), true
 			}
 		}

@@ -688,20 +688,20 @@ func TestAiderHeaderReadsAsLocalWallTime(t *testing.T) {
 	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	saved := time.Local
-	t.Cleanup(func() { time.Local = saved })
 	for _, zone := range []*time.Location{time.FixedZone("pago", -11*3600), time.FixedZone("kiritimati", 14*3600)} {
-		time.Local = zone
-		ss, err := ParseAiderFile(path)
-		if err != nil || len(ss) != 1 {
-			t.Fatalf("parse: %d sessions, %v", len(ss), err)
-		}
-		got := ss[0].Started
-		if want := time.Date(2026, 7, 20, 23, 45, 0, 0, zone); !got.Equal(want) {
-			t.Errorf("%s: started %v, want the wall clock in this zone, %v", zone, got, want)
-		}
-		if wall := got.In(time.Local).Format("2006-01-02 15:04:05"); wall != "2026-07-20 23:45:00" {
-			t.Errorf("%s: shows as %s, want 2026-07-20 23:45:00", zone, wall)
-		}
+		t.Run(zone.String(), func(t *testing.T) {
+			setLocalZone(t, zone)
+			ss, err := ParseAiderFile(path)
+			if err != nil || len(ss) != 1 {
+				t.Fatalf("parse: %d sessions, %v", len(ss), err)
+			}
+			got := ss[0].Started
+			if want := time.Date(2026, 7, 20, 23, 45, 0, 0, zone); !got.Equal(want) {
+				t.Errorf("%s: started %v, want the wall clock in this zone, %v", zone, got, want)
+			}
+			if wall := got.In(localZone()).Format("2006-01-02 15:04:05"); wall != "2026-07-20 23:45:00" {
+				t.Errorf("%s: shows as %s, want 2026-07-20 23:45:00", zone, wall)
+			}
+		})
 	}
 }
