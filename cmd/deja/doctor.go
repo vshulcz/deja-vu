@@ -81,6 +81,11 @@ func runDoctor(w io.Writer, args []string, lookup doctorVersionLookup, dir strin
 		case "--all":
 			all = true
 		default:
+			// doctor takes no positional words; a bare token is a typo, not a
+			// flag (#6424).
+			if !strings.HasPrefix(arg, "-") {
+				return fmt.Errorf("doctor: unexpected argument %q — a doctor flag goes after `deja doctor`: --json, --offline, --deep, --all", arg)
+			}
 			return unknownFlag("doctor", arg, doctorFlags)
 		}
 	}
