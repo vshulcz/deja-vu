@@ -1393,3 +1393,22 @@ func TestFilesEmptyAnswerNamesTheProjectFilter(t *testing.T) {
 		t.Errorf("unfiltered answer mentions a project: %q", buf.String())
 	}
 }
+
+// --all-projects silently swallowed a --project beside it while the miss
+// output still claimed the project (#6421); the two scopes are refused
+// together.
+func TestFilesRefuseProjectBesideAllProjects(t *testing.T) {
+	for _, args := range [][]string{
+		{"--project", "alpha", "--all-projects", "main.go"},
+		{"--json", "--project", "alpha", "--all-projects", "main.go"},
+	} {
+		err := runFiles(t.TempDir(), args, io.Discard)
+		if err == nil {
+			t.Errorf("runFiles(%v) accepted conflicting scope flags", args)
+			continue
+		}
+		if want := "files: --project cannot be combined with --all-projects"; err.Error() != want {
+			t.Errorf("runFiles(%v) = %v, want %q", args, err, want)
+		}
+	}
+}
