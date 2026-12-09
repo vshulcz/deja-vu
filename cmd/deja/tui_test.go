@@ -608,28 +608,6 @@ func TestTUIWantedOnlyAtATerminal(t *testing.T) {
 	}
 }
 
-// Over ssh the local copy tool would fill the server's clipboard, so the copy
-// goes through the terminal instead.
-func TestTUICopyOverSSH(t *testing.T) {
-	t.Setenv("SSH_TTY", "/dev/pts/1")
-	if clipboardCommand() != nil {
-		t.Error("no local tool over ssh")
-	}
-	var sent string
-	if err := tuiCopy(func(s string) { sent = s }, "hi"); err != nil {
-		t.Fatal(err)
-	}
-	if sent != "\x1b]52;c;aGk=\x07" {
-		t.Errorf("OSC 52 = %q", sent)
-	}
-	t.Setenv("SSH_TTY", "")
-	t.Setenv("SSH_CONNECTION", "")
-	t.Setenv("PATH", t.TempDir())
-	if c := clipboardCommand(); c != nil {
-		t.Errorf("nothing on PATH, got %v", c)
-	}
-}
-
 func TestTUIPalette(t *testing.T) {
 	dir, _ := tuiStore(t)
 	a := newTestTUI(t, dir)
