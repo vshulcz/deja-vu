@@ -505,7 +505,7 @@ func isTopLevelShellFlag(args []string) bool {
 	if len(args) == 0 {
 		return false
 	}
-	return args[0] == "-c" || args[0] == "-lc" || (args[0] == "-l" && len(args) > 1 && args[1] == "-c")
+	return args[0] == "-c" || args[0] == "-lc" || (args[0] == "-l" && len(args) > 1 && args[1] == "-c") //nolint:gosec // len(args) == 0 returned above
 }
 
 func cmdVersion(_ string, rest []string) error {
