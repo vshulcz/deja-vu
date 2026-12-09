@@ -3,7 +3,6 @@ package sources
 import (
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"time"
 
@@ -43,26 +42,15 @@ func KiloDefaultRoot() string {
 // KiloRoots are the globalStorage directories the extension may write to, in
 // the same host order as RooRoots. DEJA_KILO_ROOTS replaces the list.
 func KiloRoots() []string {
-	if list := os.Getenv("DEJA_KILO_ROOTS"); list != "" {
-		var out []string
-		for _, p := range filepath.SplitList(list) {
-			if p != "" {
-				out = append(out, p)
-			}
-		}
+	if out, ok := envRootOverride("DEJA_KILO_ROOTS"); ok {
 		return out
 	}
-	var bases []string
-	for _, host := range vsCodeHosts() {
-		bases = append(bases, filepath.Join(vsCodeUserDir(host), "globalStorage", KiloExtensionID))
+	userDirs := vsCodeUserDirs(vsCodeHosts())
+	bases := make([]string, 0, len(userDirs))
+	for _, userDir := range userDirs {
+		bases = append(bases, filepath.Join(userDir, "globalStorage", KiloExtensionID))
 	}
-	var out []string
-	for _, b := range bases {
-		if fi, err := os.Stat(b); err == nil && fi.IsDir() {
-			out = append(out, b)
-		}
-	}
-	return out
+	return existingDirs(bases)
 }
 
 // KiloTaskFiles lists the transcripts of the extension store.
@@ -129,32 +117,6 @@ func LoadKilo() []model.Session {
 	ss := parseFiles(KiloTaskFiles(), ParseKiloTask)
 	dbSS, err := ParseKiloDB(KiloDB())
 	return append(ss, dbRead(KiloDB(), dbSS, err)...)
-}
-
-// vsCodeHosts are the editors that load a VS Code extension, in the order the
-// Roo reader has used since it was written.
-func vsCodeHosts() []string {
-	return []string{"Code", "Code - Insiders", "VSCodium", "Cursor", "Windsurf"}
-}
-
-// vsCodeUserDir is a host's User directory on this platform.
-func vsCodeUserDir(host string) string {
-	switch runtime.GOOS {
-	case "darwin":
-		return filepath.Join(Home(), "Library", "Application Support", host, "User")
-	case "windows":
-		app := os.Getenv("APPDATA")
-		if app == "" {
-			app = filepath.Join(Home(), "AppData", "Roaming")
-		}
-		return filepath.Join(app, host, "User")
-	default:
-		cfg := ospaths.XDGConfigHome()
-		if cfg == "" {
-			cfg = filepath.Join(Home(), ".config")
-		}
-		return filepath.Join(cfg, host, "User")
-	}
 }
 
 // KiloTaskPath reports whether a path is an extension task rather than a CLI
