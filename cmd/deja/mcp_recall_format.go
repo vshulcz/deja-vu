@@ -31,7 +31,10 @@ func decorateRecallHits(dir string, hits []search.Hit) {
 
 // markRecallHits is decorateRecallHits without the answer lookup.
 func markRecallHits(dir string, hits []search.Hit) {
-	scope := howScope(howCwd(), "", false)
+	var scope []string
+	if cwd := howCwd(); cwd != "" && orientClientAllowsCWD(policy.Load(), cwd) {
+		scope = howScope(cwd, "", false)
+	}
 	for i := range hits {
 		index.MarkUserRules(dir, &hits[i].Session, scope)
 		hits[i].Snippets = search.EvidenceRewrite(hits[i].Session, dir, hits[i].Snippets)

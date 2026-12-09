@@ -639,12 +639,17 @@ func rankRecall(dir, q, harness, project string, window int) (rankedRecall, erro
 	// worktree no recorded session carries in its path. A directory on this
 	// machine scopes the way the cwd does: every worktree of the repo, matched
 	// by the rule the hooks use.
+	cwd := howCwd()
+	if cwd != "" && !orientClientAllowsCWD(policy.Load(), cwd) {
+		cwd = ""
+	}
+
 	var pathScope []string
 	var explicitScope QueryScope
 	if strings.TrimSpace(project) != "" {
 		explicitScope, _ = resolveQueryScope(QueryScopeInput{
 			IndexDir:           dir,
-			CWD:                howCwd(),
+			CWD:                cwd,
 			Project:            project,
 			IncludeLiveLineage: true,
 			Activation:         policy.ActivationMCP,
@@ -674,7 +679,7 @@ func rankRecall(dir, q, harness, project string, window int) (rankedRecall, erro
 		// candidates altogether. The rest of the machine follows.
 		poolScope, _ := resolveQueryScope(QueryScopeInput{
 			IndexDir:           dir,
-			CWD:                howCwd(),
+			CWD:                cwd,
 			RespectGlobalEnv:   true,
 			IncludeLiveLineage: true,
 			Activation:         policy.ActivationMCP,
