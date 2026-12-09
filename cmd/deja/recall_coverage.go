@@ -209,7 +209,7 @@ func diversifyUncoveredTerms(hits []search.Hit, q string, idf map[string]float64
 	if bestIdx < 0 {
 		return hits
 	}
-	promoted := hits[bestIdx]
+	promoted := hits[bestIdx] //nolint:gosec // bestIdx is -1 (returned above) or a valid index in hits
 	out := make([]search.Hit, 0, len(hits))
 	out = append(out, hits[:slot]...)
 	out = append(out, promoted)

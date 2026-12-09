@@ -125,6 +125,7 @@ linters:
       # fixture, not logic to split.
       - path: _test\.go
         linters:
+          - errchkjson
           - funlen
           - gocognit
           - gocyclo
