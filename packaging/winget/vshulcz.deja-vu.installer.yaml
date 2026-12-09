@@ -1,7 +1,7 @@
 # yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.12.0.schema.json
 
 PackageIdentifier: vshulcz.deja-vu
-PackageVersion: 0.25.4
+PackageVersion: 0.25.5
 InstallerType: zip
 NestedInstallerType: portable
 NestedInstallerFiles:
@@ -10,10 +10,10 @@ NestedInstallerFiles:
 UpgradeBehavior: install
 Installers:
 - Architecture: x64
-  InstallerUrl: https://github.com/vshulcz/deja-vu/releases/download/v0.25.4/deja-vu_0.25.4_windows_amd64.zip
-  InstallerSha256: EA348AE1C581DADA6E1A29C8185DA032B8859B1D423F3FB2F2877B333DB492D8
+  InstallerUrl: https://github.com/vshulcz/deja-vu/releases/download/v0.25.5/deja-vu_0.25.5_windows_amd64.zip
+  InstallerSha256: 7AAC2F5D9B70BD5DA9987FCED78CD6DB48A06C51EC8BA74D1C56803EC84E0230
 - Architecture: arm64
-  InstallerUrl: https://github.com/vshulcz/deja-vu/releases/download/v0.25.4/deja-vu_0.25.4_windows_arm64.zip
-  InstallerSha256: 3E42E40C0EB59112A8A39326E129B207F12A497F94E412D631F7C1CB80D5566B
+  InstallerUrl: https://github.com/vshulcz/deja-vu/releases/download/v0.25.5/deja-vu_0.25.5_windows_arm64.zip
+  InstallerSha256: 02D50E2867450C8EE91A2C42E66FE8E17CB3A61F048C362E59DDA3B928EEDDB7
 ManifestType: installer
 ManifestVersion: 1.12.0

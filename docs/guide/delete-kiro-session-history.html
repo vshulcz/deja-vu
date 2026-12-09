@@ -4,35 +4,36 @@
 <script>document.documentElement.className=document.documentElement.className.replace("no-js","js")</script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Delete Kiro session history — deja-vu</title>
+<title>How to Delete Kiro Session History — deja-vu</title>
 <meta name="description" content="Kiro keeps CLI and IDE sessions in two different trees under ~/.kiro/sessions. Where each one is, how to remove one session or all, and what else Kiro keeps.">
-<link rel="canonical" href="https://vshulcz.github.io/deja-vu/guide/session-files-on-disk.html">
+<link rel="canonical" href="https://vshulcz.github.io/deja-vu/guide/delete-kiro-session-history.html">
 <meta property="og:type" content="article">
-<meta property="og:title" content="Delete Kiro session history">
+<meta property="og:title" content="How to Delete Kiro Session History">
 <meta property="og:description" content="Kiro keeps CLI and IDE sessions in two different trees under ~/.kiro/sessions. Where each one is, how to remove one session or all, and what else Kiro keeps.">
-<meta property="og:url" content="https://vshulcz.github.io/deja-vu/guide/session-files-on-disk.html">
+<meta property="og:url" content="https://vshulcz.github.io/deja-vu/guide/delete-kiro-session-history.html">
 <meta property="og:image" content="https://vshulcz.github.io/deja-vu/assets/og.png">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" type="image/svg+xml" sizes="16x16" href="../assets/favicon.svg">
 <link rel="icon" type="image/svg+xml" sizes="any" href="../assets/icon.svg">
 <link rel="stylesheet" href="../assets/site.css">
 <meta name="author" content="vshulcz">
-<meta name="robots" content="index,follow,max-image-preview:large,max-snippet:160">
+<meta name="robots" content="index,follow,max-image-preview:large,max-snippet:-1">
 <meta name="theme-color" content="#0d0b16">
 <meta name="color-scheme" content="dark light">
 <meta property="og:site_name" content="deja-vu">
 <meta property="og:image:width" content="1280">
 <meta property="og:image:height" content="640">
 <meta property="og:image:alt" content="deja-vu — searchable local memory for coding agents">
-<meta name="twitter:title" content="Delete Kiro session history">
+<meta name="twitter:title" content="How to Delete Kiro Session History">
 <meta name="twitter:description" content="Kiro keeps CLI and IDE sessions in two different trees under ~/.kiro/sessions. Where each one is, how to remove one session or all, and what else Kiro keeps.">
 <meta name="twitter:image" content="https://vshulcz.github.io/deja-vu/assets/og.png">
 <meta name="twitter:image:alt" content="deja-vu — searchable local memory for coding agents">
 <link rel="apple-touch-icon" href="../assets/icon.svg">
 <link rel="sitemap" type="application/xml" href="https://vshulcz.github.io/deja-vu/sitemap.xml">
 <link rel="describedby" type="text/markdown" href="https://vshulcz.github.io/deja-vu/llms.txt">
-<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Delete Kiro session history", "description": "Kiro keeps CLI and IDE sessions in two different trees under ~/.kiro/sessions. Where each one is, how to remove one session or all, and what else Kiro keeps.", "url": "https://vshulcz.github.io/deja-vu/guide/delete-kiro-session-history.html", "inLanguage": "en", "author": {"@type": "Person", "name": "vshulcz"}, "publisher": {"@type": "Person", "name": "vshulcz"}, "mainEntityOfPage": {"@type": "WebPage", "@id": "https://vshulcz.github.io/deja-vu/guide/delete-kiro-session-history.html"}, "isPartOf": {"@type": "WebSite", "name": "deja-vu", "url": "https://vshulcz.github.io/deja-vu/"}, "datePublished": "2026-09-26", "dateModified": "2026-11-18"}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "How to Delete Kiro Session History", "description": "Kiro keeps CLI and IDE sessions in two different trees under ~/.kiro/sessions. Where each one is, how to remove one session or all, and what else Kiro keeps.", "url": "https://vshulcz.github.io/deja-vu/guide/delete-kiro-session-history.html", "inLanguage": "en", "author": {"@type": "Person", "name": "vshulcz"}, "publisher": {"@type": "Person", "name": "vshulcz"}, "mainEntityOfPage": {"@type": "WebPage", "@id": "https://vshulcz.github.io/deja-vu/guide/delete-kiro-session-history.html"}, "isPartOf": {"@type": "WebSite", "name": "deja-vu", "url": "https://vshulcz.github.io/deja-vu/"}, "datePublished": "2026-09-26", "dateModified": "2026-12-08"}</script>
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "deja-vu", "item": "https://vshulcz.github.io/deja-vu/"}, {"@type": "ListItem", "position": 2, "name": "Delete Kiro session history", "item": "https://vshulcz.github.io/deja-vu/guide/delete-kiro-session-history.html"}]}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "Where does Kiro store its sessions?", "acceptedAnswer": {"@type": "Answer", "text": "Under ~/.kiro/sessions, in two trees. The CLI writes a pair of files per session to ~/.kiro/sessions/cli: <sessionId>.jsonl holds the transcript and <sessionId>.json the header. The IDE writes one directory per session, ~/.kiro/sessions/<workspace>/sess_<uuid>, holding messages.jsonl and session.json."}}, {"@type": "Question", "name": "How do I delete one Kiro session?", "acceptedAnswer": {"@type": "Answer", "text": "Close Kiro first. For a CLI session, remove both files named after the session id. For an IDE session, remove its sess_ directory. Each session is its own file or directory, so removing one does not touch the others."}}, {"@type": "Question", "name": "Does deleting ~/.kiro/sessions remove everything Kiro kept?", "acceptedAnswer": {"@type": "Answer", "text": "Not necessarily. The IDE also mirrors chats into its globalStorage, and the CLI's TUI keeps conversations in a data.sqlite3 database. Neither lives under ~/.kiro/sessions, so check them too if the goal is that nothing is left."}}]}</script>
 </head>
 <body>
 <div class="glow"></div>
@@ -81,7 +82,7 @@
 <a href="recover-overwritten-files.html">Recover overwritten files</a>
 <a href="no-conversation-found-claude-code.html">No conversation found</a>
 </details>
-<details class="grpfold" open><summary>Deleting sessions <span class="n">41</span></summary>
+<details class="grpfold" open><summary>Deleting sessions <span class="n">42</span></summary>
 <a href="session-files-on-disk.html">Claude Code</a>
 <a href="delete-old-claude-sessions.html">Old sessions</a>
 <a href="delete-codex-sessions.html">Codex</a>
@@ -123,8 +124,9 @@
 <a href="delete-omnigent-session-history.html">Omnigent</a>
 <a href="delete-orca-session-history.html">Orca</a>
 <a href="delete-qoder-session-history.html">Qoder</a>
+<a href="delete-gigacode-session-history.html">GigaCode CLI</a>
 </details>
-<details class="grpfold"><summary>Per-agent guides <span class="n">54</span></summary>
+<details class="grpfold"><summary>Per-agent guides <span class="n">55</span></summary>
 <a href="memory-for-aider.html">aider</a>
 <a href="memory-for-amp.html">Amp</a>
 <a href="memory-for-ante.html">Ante</a>
@@ -134,6 +136,7 @@
 <a href="memory-for-claw-code.html">Claw Code</a>
 <a href="memory-for-cline.html">Cline</a>
 <a href="memory-for-cmux.html">cmux</a>
+<a href="memory-for-codearts.html">CodeArts Desktop</a>
 <a href="memory-for-codebuddy.html">CodeBuddy Code</a>
 <a href="memory-for-codewhale.html">CodeWhale</a>
 <a href="memory-for-codex.html">Codex</a>
@@ -197,6 +200,8 @@
 <h1>How to delete Kiro session history, and what you lose</h1>
 <p class="pagelede">the CLI and the IDE write different trees, so check which one a session came from<span class="mins" data-mins></span></p>
 <p>Kiro ships a CLI and an IDE, and they do not write the same files. Both keep their sessions under <code>~/.kiro/sessions</code>, but the CLI writes a pair of files per session and the IDE, like <code>kiro-cli --v3</code>, writes a directory per session. Deleting one conversation is easy once you know which tree it is in.</p>
+
+<div class="save-first"><b>Before you delete files under <code>~/.kiro/sessions</code>:</b> Kiro has no archive, and a deleted CLI session cannot be reopened with <code>kiro-cli chat --resume-id</code>. Run <code>deja audit</code> and index both CLI and IDE trees locally with <a href="https://github.com/vshulcz/deja-vu">deja-vu</a> first; pressing <code>R</code> in the Deleted tab writes deleted CLI sessions back for <code>kiro-cli</code> (not Kiro IDE).<div class="save-actions"><div class="save-cmd"><span class="p">$</span><code>npx @vshulcz/deja-vu audit</code><button type="button">copy</button></div><div class="save-cmd"><span class="p">$</span><code>npx @vshulcz/deja-vu install --auto</code><button type="button">copy</button></div><a class="save-btn" href="https://github.com/vshulcz/deja-vu">★ Star on GitHub</a><a class="save-demo" href="getting-started.html">Other ways to install &rarr;</a></div></div>
 
 <h2>Where the sessions are</h2>
 <p>The CLI writes two files per session, side by side:</p>

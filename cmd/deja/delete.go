@@ -380,57 +380,76 @@ func runDelete(dir string, args []string, w io.Writer) error {
 	return runDeleteIn(dir, args, os.Stdin, w)
 }
 
-func runDeleteIn(dir string, args []string, in io.Reader, w io.Writer) error {
-	dry, yes, deferRebuild, jsonOut := false, false, false, false
-	var prefixes []string
+type deleteArgs struct {
+	dry          bool
+	yes          bool
+	deferRebuild bool
+	jsonOut      bool
+	prefixes     []string
+}
+
+func parseDeleteArgsIn(dir string, args []string, in io.Reader) (deleteArgs, error) {
+	var o deleteArgs
 	sessionsFromSeen := false
 	args = splitKnownValueFlags(args, "--session", "--sessions-from")
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		switch a {
 		case "--dry-run":
-			dry = true
+			o.dry = true
 		case "--yes":
-			yes = true
+			o.yes = true
 		case "--defer-rebuild":
-			deferRebuild = true
+			o.deferRebuild = true
 		case "--json":
-			jsonOut = true
+			o.jsonOut = true
 		case "--session":
 			if i+1 >= len(args) {
-				return errors.New("delete: --session needs a value")
+				return o, errors.New("delete: --session needs a value")
 			}
 			i++
 			sel, serr := parseSessionSelector(args[i])
 			if serr != nil {
-				return idPrefixNeeded(dir, "delete needs a session id prefix", "delete needs a session id prefix (see `deja last`)")
+				return o, idPrefixNeeded(dir, "delete needs a session id prefix", "delete needs a session id prefix (see `deja last`)")
 			}
-			prefixes = append(prefixes, sel.Clean)
+			o.prefixes = append(o.prefixes, sel.Clean)
 		case "--sessions-from":
 			if sessionsFromSeen {
-				return errors.New("delete: --sessions-from specified twice")
+				return o, errors.New("delete: --sessions-from specified twice")
 			}
 			sessionsFromSeen = true
-			if i+1 >= len(args) {
-				return errors.New("delete: --sessions-from needs a value")
+			// A blank value must be refused like `deja forget` refuses its own, not passed to
+			// os.Open as a path (#6397)
+			if i+1 >= len(args) || strings.TrimSpace(args[i+1]) == "" {
+				return o, errors.New("delete: --sessions-from needs a value")
 			}
 			i++
 			sels, err := readSelectorsFrom("delete", args[i], in)
 			if err != nil {
-				return err
+				return o, err
 			}
-			prefixes = append(prefixes, sels...)
+			o.prefixes = append(o.prefixes, sels...)
 		default:
 			if strings.HasPrefix(a, "-") {
-				return unknownFlag("delete", a, deleteFlags)
+				return o, unknownFlag("delete", a, deleteFlags)
 			}
 			sel, serr := parseSessionSelector(a)
 			if serr != nil {
-				return idPrefixNeeded(dir, "delete needs a session id prefix", "delete needs a session id prefix (see `deja last`)")
+				return o, idPrefixNeeded(dir, "delete needs a session id prefix", "delete needs a session id prefix (see `deja last`)")
 			}
-			prefixes = append(prefixes, sel.Clean)
+			o.prefixes = append(o.prefixes, sel.Clean)
 		}
 	}
+	return o, nil
+}
+
+func runDeleteIn(dir string, args []string, in io.Reader, w io.Writer) error {
+	o, perr := parseDeleteArgsIn(dir, args, in)
+	if perr != nil {
+		return perr
+	}
+	dry, yes, deferRebuild, jsonOut := o.dry, o.yes, o.deferRebuild, o.jsonOut
+	prefixes := o.prefixes
 	if len(prefixes) == 0 {
 		return idPrefixNeeded(dir, "delete needs a session id prefix", "delete needs a session id prefix (see `deja last`)")
 	}

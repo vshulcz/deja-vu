@@ -4,35 +4,36 @@
 <script>document.documentElement.className=document.documentElement.className.replace("no-js","js")</script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Delete VS Code Copilot Chat history — deja-vu</title>
+<title>How to Delete VS Code Copilot Chat History — deja-vu</title>
 <meta name="description" content="Where VS Code Copilot Chat keeps conversations, how to remove one or all of them, and what goes with them.">
-<link rel="canonical" href="https://vshulcz.github.io/deja-vu/guide/session-files-on-disk.html">
+<link rel="canonical" href="https://vshulcz.github.io/deja-vu/guide/delete-copilot-chat-history.html">
 <meta property="og:type" content="article">
-<meta property="og:title" content="Delete VS Code Copilot Chat history">
+<meta property="og:title" content="How to Delete VS Code Copilot Chat History">
 <meta property="og:description" content="Where VS Code Copilot Chat keeps conversations, how to remove one or all of them, and what goes with them.">
-<meta property="og:url" content="https://vshulcz.github.io/deja-vu/guide/session-files-on-disk.html">
+<meta property="og:url" content="https://vshulcz.github.io/deja-vu/guide/delete-copilot-chat-history.html">
 <meta property="og:image" content="https://vshulcz.github.io/deja-vu/assets/og.png">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" type="image/svg+xml" sizes="16x16" href="../assets/favicon.svg">
 <link rel="icon" type="image/svg+xml" sizes="any" href="../assets/icon.svg">
 <link rel="stylesheet" href="../assets/site.css">
 <meta name="author" content="vshulcz">
-<meta name="robots" content="index,follow,max-image-preview:large,max-snippet:160">
+<meta name="robots" content="index,follow,max-image-preview:large,max-snippet:-1">
 <meta name="theme-color" content="#0d0b16">
 <meta name="color-scheme" content="dark light">
 <meta property="og:site_name" content="deja-vu">
 <meta property="og:image:width" content="1280">
 <meta property="og:image:height" content="640">
 <meta property="og:image:alt" content="deja-vu — searchable local memory for coding agents">
-<meta name="twitter:title" content="Delete VS Code Copilot Chat history">
+<meta name="twitter:title" content="How to Delete VS Code Copilot Chat History">
 <meta name="twitter:description" content="Where VS Code Copilot Chat keeps conversations, how to remove one or all of them, and what goes with them.">
 <meta name="twitter:image" content="https://vshulcz.github.io/deja-vu/assets/og.png">
 <meta name="twitter:image:alt" content="deja-vu — searchable local memory for coding agents">
 <link rel="apple-touch-icon" href="../assets/icon.svg">
 <link rel="sitemap" type="application/xml" href="https://vshulcz.github.io/deja-vu/sitemap.xml">
 <link rel="describedby" type="text/markdown" href="https://vshulcz.github.io/deja-vu/llms.txt">
-<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Delete VS Code Copilot Chat history", "description": "Where VS Code Copilot Chat keeps conversations, how to remove one or all of them, and what goes with them.", "url": "https://vshulcz.github.io/deja-vu/guide/delete-copilot-chat-history.html", "inLanguage": "en", "author": {"@type": "Person", "name": "vshulcz"}, "publisher": {"@type": "Person", "name": "vshulcz"}, "mainEntityOfPage": {"@type": "WebPage", "@id": "https://vshulcz.github.io/deja-vu/guide/delete-copilot-chat-history.html"}, "isPartOf": {"@type": "WebSite", "name": "deja-vu", "url": "https://vshulcz.github.io/deja-vu/"}, "datePublished": "2026-09-19", "dateModified": "2026-11-18"}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "How to Delete VS Code Copilot Chat History", "description": "Where VS Code Copilot Chat keeps conversations, how to remove one or all of them, and what goes with them.", "url": "https://vshulcz.github.io/deja-vu/guide/delete-copilot-chat-history.html", "inLanguage": "en", "author": {"@type": "Person", "name": "vshulcz"}, "publisher": {"@type": "Person", "name": "vshulcz"}, "mainEntityOfPage": {"@type": "WebPage", "@id": "https://vshulcz.github.io/deja-vu/guide/delete-copilot-chat-history.html"}, "isPartOf": {"@type": "WebSite", "name": "deja-vu", "url": "https://vshulcz.github.io/deja-vu/"}, "datePublished": "2026-09-19", "dateModified": "2026-12-08"}</script>
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "deja-vu", "item": "https://vshulcz.github.io/deja-vu/"}, {"@type": "ListItem", "position": 2, "name": "Delete Copilot Chat history", "item": "https://vshulcz.github.io/deja-vu/guide/delete-copilot-chat-history.html"}]}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "Where does VS Code Copilot Chat store conversations?", "acceptedAnswer": {"@type": "Answer", "text": "Under the VS Code user directory, per workspace: workspaceStorage/<hash>/chatSessions/ holds one file per chat, and newer builds also write workspaceStorage/<hash>/GitHub.copilot-chat/transcripts/*.jsonl. Chats from a window with no folder open live in globalStorage/emptyWindowChatSessions/."}}, {"@type": "Question", "name": "How do I delete one conversation rather than all of them?", "acceptedAnswer": {"@type": "Answer", "text": "From the Chat view: Show Chats, then delete the one you mean. On disk a conversation is one file, so removing that file with VS Code closed does the same thing — but removing the whole workspaceStorage/<hash> directory takes that workspace's other state with it."}}, {"@type": "Question", "name": "Why are there two folders of chats?", "acceptedAnswer": {"@type": "Answer", "text": "The extension changed where it writes. Older builds keep chatSessions; newer ones keep GitHub.copilot-chat/transcripts, and a machine that has been through an upgrade has both. On VS Code Server 1.137 there is no chatSessions directory at all."}}]}</script>
 </head>
 <body>
 <div class="glow"></div>
@@ -81,7 +82,7 @@
 <a href="recover-overwritten-files.html">Recover overwritten files</a>
 <a href="no-conversation-found-claude-code.html">No conversation found</a>
 </details>
-<details class="grpfold" open><summary>Deleting sessions <span class="n">41</span></summary>
+<details class="grpfold" open><summary>Deleting sessions <span class="n">42</span></summary>
 <a href="session-files-on-disk.html">Claude Code</a>
 <a href="delete-old-claude-sessions.html">Old sessions</a>
 <a href="delete-codex-sessions.html">Codex</a>
@@ -123,8 +124,9 @@
 <a href="delete-omnigent-session-history.html">Omnigent</a>
 <a href="delete-orca-session-history.html">Orca</a>
 <a href="delete-qoder-session-history.html">Qoder</a>
+<a href="delete-gigacode-session-history.html">GigaCode CLI</a>
 </details>
-<details class="grpfold"><summary>Per-agent guides <span class="n">54</span></summary>
+<details class="grpfold"><summary>Per-agent guides <span class="n">55</span></summary>
 <a href="memory-for-aider.html">aider</a>
 <a href="memory-for-amp.html">Amp</a>
 <a href="memory-for-ante.html">Ante</a>
@@ -134,6 +136,7 @@
 <a href="memory-for-claw-code.html">Claw Code</a>
 <a href="memory-for-cline.html">Cline</a>
 <a href="memory-for-cmux.html">cmux</a>
+<a href="memory-for-codearts.html">CodeArts Desktop</a>
 <a href="memory-for-codebuddy.html">CodeBuddy Code</a>
 <a href="memory-for-codewhale.html">CodeWhale</a>
 <a href="memory-for-codex.html">Codex</a>
@@ -198,6 +201,8 @@
 <p class="pagelede">two stores, one newer than the other, and a machine that has upgraded has both<span class="mins" data-mins></span></p>
 
 <p>Copilot Chat keeps your conversations per workspace, inside VS Code's own user directory — and it has changed where it writes them. An older build keeps <code>chatSessions</code>; a newer one keeps <code>GitHub.copilot-chat/transcripts</code>; a machine that has been through that upgrade has both, with different chats in each. Which one you are looking at decides what deleting actually removes.</p>
+
+<div class="save-first"><b>Before you clear VS Code <code>workspaceStorage</code> chats:</b> permanent deletion removes chat transcripts with no cross-session search afterwards. Run <code>deja audit</code> and index both <code>chatSessions</code> and <code>GitHub.copilot-chat/transcripts</code> locally with <a href="https://github.com/vshulcz/deja-vu">deja-vu</a> before deleting files in VS Code or closing the editor to remove them on disk.<div class="save-actions"><div class="save-cmd"><span class="p">$</span><code>npx @vshulcz/deja-vu audit</code><button type="button">copy</button></div><div class="save-cmd"><span class="p">$</span><code>npx @vshulcz/deja-vu install --auto</code><button type="button">copy</button></div><a class="save-btn" href="https://github.com/vshulcz/deja-vu">★ Star on GitHub</a><a class="save-demo" href="getting-started.html">Other ways to install &rarr;</a></div></div>
 
 <h2>Where the chats are</h2>
 <p>The user directory is <code>~/Library/Application Support/Code/User</code> on macOS, <code>~/.config/Code/User</code> on Linux and <code>%APPDATA%\Code\User</code> on Windows — with <code>Code - Insiders</code> or <code>VSCodium</code> in place of <code>Code</code> for those builds. Under it:</p>

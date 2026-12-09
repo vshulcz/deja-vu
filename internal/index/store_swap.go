@@ -165,10 +165,11 @@ func newestParked(dir string) string {
 }
 
 // indexState holds index state that is not rebuilt from transcripts (deferred
-// hook text in cmd/deja's deferred/) or lives out-of-band so ordinary rebuilds
-// and metadata rewrites avoid decoding and rewriting it (imported.gob). Every
-// swap moves it into the replacement directory in one rename (#5052).
-var indexState = []string{"deferred", importedFile}
+// hook text in cmd/deja's deferred/, or an active detached warmup claim in
+// warmup.sentinel) or lives out-of-band so ordinary rebuilds and metadata
+// rewrites avoid decoding and rewriting it (imported.gob). Every swap moves it
+// into the replacement directory in one rename (#5052).
+var indexState = []string{"deferred", importedFile, "warmup.sentinel"}
 
 // carryIndexState moves indexState from the parked index into the new one and
 // returns the names it moved, so a failed swap can put them back. A rename,

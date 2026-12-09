@@ -7,6 +7,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.25.5] - 2026-12-08
+
+Workspace-aware `deja mcp --connect` sharing for stdio clients, lower `deja mcp`
+heap and idle RSS, mid-turn settled-experience whispers and feature-branch
+handover continuity, in-place `execve` session handoffs, read-only `wip`,
+`review`, and `origin` MCP modes, a Simplified Chinese landing page (`/zh/`),
+and fixes across index lock pacing, Cursor dual stores, TUI modals, CLI flag
+diagnostics, and shell completions.
+
+### Added
+
+- Workspace-aware `deja mcp --connect <socket>` stdio connector that forwards JSON-RPC requests to a running `deja mcp --unix-socket` service without loading a second index, preserving request IDs, `DEJA_MCP_TOKEN`, and per-connection project working directories via `initialize.params._meta.dejaCwd`. From @Drswith (#6307).
+- Settled-experience (`ExperienceSettled`) extraction with bidirectional belief revision, single-card mid-turn whispers with shared `.seen` dedupe across edit, patch, search, and compaction hooks (including OpenCode `grep`/`glob` plugins and Antigravity `PreInvocation`), feature-branch handover continuity on bare first prompts when switching harnesses, and bounded head/tail decoding for marathon transcripts (#6374, #6377, #6378).
+- Read-only `wip`, `review`, and `origin` modes on the `deja` MCP tool with policy enforcement and usage accounting, `deja index --allow-partial` to exit 0 while keeping unreadable-input warnings on stderr, and seeded `deja bench blame|how|fix` surface benchmarks with distractor ranking and negative controls (#6325, #6333).
+- Simplified Chinese documentation landing page (`/zh/`) with symmetric `hreflang` checks in `scripts/gendocs`, upgraded top-10 agent session-deletion guides with FAQ schema and static anchors, live Codecov and Go Report Card README badges, and new guides for Ante (`memory-for-ante.html`, from @gomitrah), GigaCode (`memory-for-gigacode.html`, from @Ryuto-dev), Qoder (`memory-for-qoder.html`, from @gomitrah, and `delete-qoder-session-history.html`, from @Ryuto-dev), CodeArts Desktop (`memory-for-codearts.html`, from @Ryuto-dev), and the `DeepSeek Harness (dsh)` sidebar label (from @Ryuto-dev) (#6322, #6333, #6372, #6376, #6381, #6383, #6384, #6452, #6453, #6455).
+
+### Changed
+
+- Single-string token catalog storage, separate length buckets keeping numbers, hex hashes, and generated IDs out of typo and stem walks (13-31% fewer close-tier comparisons, cutting warm typo recall from 0.51 s to 0.46 s), and automatic 5-minute idle index cache release (`DEJA_MCP_IDLE_RELEASE`) cut live heap after six recalls from 628 MB to 197 MB, anonymous RSS after 30 mixed recalls from 1,635 MiB to 589 MiB, and idle `deja mcp` RSS from 484 MiB to 26 MiB (18 MB live heap). From @Samyazz (#6415).
+- Unix `deja resume` and `deja handoff --exec` now replace the `deja` process in place via `syscall.Exec` (`proc.ExecInteractive`, from @perdakovich) while clearing retained TUI closures on Windows, `internal/index` extracts `SessionWatermark` and `SessionDerived`, and the remaining JSON/JSONC MCP installers move onto declarative `HarnessSpec` definitions (#6302, #6323, #6324).
+
+### Fixed
+
+- Paced `KeepFresh` directory checks via `time.NewTimer` after check completion so slow scans cannot starve concurrent lock takers, preserved `warmup.sentinel` across `swapIndexDir`, stopped CLI read commands and detached `deja hook-refresh` runs (`index.EnsureNoWait`, from @andrewr303) from blocking behind held warmup or writer locks, serialized `experience.gob` builds, detached hook/embed sentinels, candidate/repo sidecar locks, and read-only Windows lock probes, hardened extension binary discovery, Orca hook stdin piping, OpenClaw spawn working directories, and transient `dsh` hook recovery, and failed closed on tombstoned records in `ReadRecords` and `embed` (#6331, #6333, #6341, #6342, #6377, #6468).
+- Attributed Cursor IDE dual-store session pairs (`globalStorage/state.vscdb` and mirrored `~/.cursor/projects/*/agent-transcripts/<id>/<id>.jsonl`) to `state.vscdb` instead of counting mirrored transcripts as ID collisions, and skipped excluded or narrowed-out harnesses (`~/.config/deja/exclude`, `DEJA_EXCLUDE_HARNESSES`, `DEJA_STORES`) during Claude, Gemini, and Hermes retention cleanup warnings in `deja index` and `deja doctor`. From @perdakovich (#6388, #6389).
+- Kept the selected command row, agent picker buttons, Continue modal, and scrollable Agents modal grid visible on short terminals, added `Shift-Tab` backward navigation in the palette and pickers, handled `Ctrl-U` and `Ctrl-W` in the reader find line, command palette, Continue modal filter, and main results list, and ignored `Alt` key chords on the welcome screen and inside modals. From @jseiden12, @lschiaffino, @Kiddo4993, @jay23606, @Ryuto-dev, and @0xmyst3ry (#6332, #6335, #6336, #6339, #6362, #6363, #6382, #6431, #6442, #6443).
+- Hardened CLI flag parsing, mutual-exclusion checks, positional-argument diagnostics, near-miss flag suggestions, and bash/zsh/fish/PowerShell completions across `bench`, `blame`, `delete`, `doctor`, `embed`, `files`, `friction`, `how`, `install`, `mcp`, `origin`, `recall`, `recap`, `repo`, `resume`, `review`, `rules`, `secrets`, `shell`, `stats`, `sync`, `trail`, `uninstall`, `update`, `view`, and `wip`. From @Ryuto-dev, @mir-ashiq, @jseiden12, @hunkyukang, @helmipradita, @jay23606, @Autumn-Whisper, @isyanpcr, @lschiaffino, @mukulkatewa, @Daronely, and @imshah-id (#6327, #6328, #6333, #6334, #6337, #6340, #6343, #6344, #6345, #6361, #6365, #6366, #6367, #6368, #6369, #6370, #6371, #6375, #6406, #6407, #6408, #6409, #6410, #6411, #6412, #6432, #6433, #6434, #6435, #6436, #6437, #6438, #6439, #6440, #6447, #6448, #6449, #6450, #6454).
+
 ## [0.25.4] - 2026-12-05
 
 Batch session deletion with `--defer-rebuild` and `--json`, multilingual
@@ -2985,7 +3013,8 @@ See the release notes: Antigravity harness, share redaction hardening.
 - Stdio MCP memory server with `recall` and `recall_context` tools.
 - Idempotent installers for claude-code, codex, and opencode MCP config.
 
-[Unreleased]: https://github.com/vshulcz/deja-vu/compare/v0.25.4...HEAD
+[Unreleased]: https://github.com/vshulcz/deja-vu/compare/v0.25.5...HEAD
+[0.25.5]: https://github.com/vshulcz/deja-vu/compare/v0.25.4...v0.25.5
 [0.25.4]: https://github.com/vshulcz/deja-vu/compare/v0.25.3...v0.25.4
 [0.25.3]: https://github.com/vshulcz/deja-vu/compare/v0.25.2...v0.25.3
 [0.25.2]: https://github.com/vshulcz/deja-vu/compare/v0.25.1...v0.25.2

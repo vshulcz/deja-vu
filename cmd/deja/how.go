@@ -250,8 +250,8 @@ func howEntriesWithFallback(dir string, terms []string, projects []string, widen
 		if st := metaStatus[k]; st != metaUnseen {
 			return k, st
 		}
-		if !pol.Allows(activation, meta.Project) {
-			metaStatus[k] = metaAllowed + 1
+		if !policyAllowsProject(pol, activation, meta.Project) {
+			metaStatus[k] = metaHidden
 			return k, metaHidden
 		}
 		if pol.Ignored(meta.Path, meta.Project) {

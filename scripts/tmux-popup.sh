@@ -34,6 +34,19 @@ copy_clipboard() {
   fi
 }
 
+# run_pager pipes stdin through $PAGER, or `less -R` when it is unset or blank.
+# PAGER is split into words the way a shell would split an unquoted value, so
+# "less -R" runs less with -R rather than a program named "less -R". It is never
+# passed through eval or sh -c, so nothing in it is expanded or run as code.
+run_pager() {
+  local -a pager=()
+  read -r -a pager <<<"${PAGER:-}" || true
+  if [ "${#pager[@]}" -eq 0 ]; then
+    pager=(less -R)
+  fi
+  "${pager[@]}"
+}
+
 BIN="$(resolve_deja || true)"
 if [ -z "$BIN" ]; then
   printf 'deja binary not found in PATH.\nInstall: brew install deja-vu && deja install --auto\n'
@@ -97,7 +110,7 @@ case "${1:-}" in
 esac
 
 if ! command -v fzf >/dev/null 2>&1; then
-  "$BIN" last 30 | "${PAGER:-less -R}"
+  "$BIN" last 30 | run_pager
   exit 0
 fi
 
@@ -128,5 +141,5 @@ if [ "$KEY" = "ctrl-r" ]; then
     tmux split-window -v -c "#{pane_current_path}" "$RESUME_CMD"
   fi
 else
-  "$BIN" show "$SID" --harness "$HARNESS" | "${PAGER:-less -R}"
+  "$BIN" show "$SID" --harness "$HARNESS" | run_pager
 fi

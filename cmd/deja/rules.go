@@ -525,18 +525,31 @@ func runRules(dir string, args []string) error {
 }
 
 func runRulesTo(w io.Writer, args []string) error {
-	sync := false
+	subcommand := ""
 	for _, a := range args {
 		switch a {
-		case "sync":
-			sync = true
-		case "status":
 		case "candidates":
 			return errors.New("rules: candidates goes first and takes no other subcommand — `deja rules candidates [--json] [--limit n] [--since 90d]`")
+		case "sync", "status":
+			if subcommand != "" {
+				return fmt.Errorf("rules: one subcommand at a time — got %q and %q", subcommand, a)
+			}
+			subcommand = a
 		default:
-			return unknownFlag("rules", a, []string{"sync", "status", "candidates"})
+			// A token that starts with a dash is a flag this command does not take; a
+			// bare word was meant to be a subcommand, and saying "unknown flag" about
+			// it hid the near miss (#6394).
+			if strings.HasPrefix(a, "-") {
+				// `deja rules` takes no flag of its own: the flags its help documents
+				// belong to `candidates`, which runRules dispatches before this parser
+				// sees anything. An empty list says exactly that, so the refusal names
+				// the flag without guessing at one.
+				return unknownFlag("rules", a, []string{})
+			}
+			return unknownSubcommand("rules", a, []string{"sync", "status", "candidates"})
 		}
 	}
+	sync := subcommand == "sync"
 	body, exists, err := readRules()
 	if err != nil {
 		return err

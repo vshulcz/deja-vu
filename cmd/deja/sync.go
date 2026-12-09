@@ -60,7 +60,7 @@ func runSync(dir string, args []string) error {
 	if args[0] == "--full" {
 		// Bare `deja sync --full` takes no further arguments, so whatever
 		// follows is reported the same way as a stray flag.
-		return unknownFlag("sync", args[1], []string{"--full"})
+		return unknownFlag("sync", args[1], []string{"--full"}) //nolint:gosec // len(args) <= 1 returned at line 51 when args[0] == "--full"
 	}
 	if len(args) < 2 {
 		// The word the reader typed is the part they got right; what is

@@ -4,30 +4,31 @@
 <script>document.documentElement.className=document.documentElement.className.replace("no-js","js")</script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Delete Roo Code task history</title>
+<title>How to Delete Roo Code Task History — deja-vu</title>
 <meta name="description" content="Find Roo Code history across editor hosts and custom storage. Delete one task or all tasks, understand what is lost, or keep the history searchable.">
-<link rel="canonical" href="https://vshulcz.github.io/deja-vu/guide/session-files-on-disk.html">
+<link rel="canonical" href="https://vshulcz.github.io/deja-vu/guide/delete-roo-task-history.html">
 <meta property="og:type" content="article">
-<meta property="og:title" content="Delete Roo Code task history">
+<meta property="og:title" content="How to Delete Roo Code Task History">
 <meta property="og:description" content="Find Roo Code history across editor hosts and custom storage. Delete one task or all tasks, understand what is lost, or keep the history searchable.">
-<meta property="og:url" content="https://vshulcz.github.io/deja-vu/guide/session-files-on-disk.html">
+<meta property="og:url" content="https://vshulcz.github.io/deja-vu/guide/delete-roo-task-history.html">
 <meta property="og:image" content="https://vshulcz.github.io/deja-vu/assets/og.png">
 <link rel="icon" type="image/svg+xml" sizes="16x16" href="../assets/favicon.svg">
 <link rel="icon" type="image/svg+xml" sizes="any" href="../assets/icon.svg">
 <link rel="stylesheet" href="../assets/site.css">
 <meta name="author" content="vshulcz">
-<meta name="robots" content="index,follow,max-image-preview:large,max-snippet:160">
+<meta name="robots" content="index,follow,max-image-preview:large,max-snippet:-1">
 <meta name="theme-color" content="#0d0b16">
 <meta name="color-scheme" content="dark light">
 <meta property="og:site_name" content="deja-vu">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="Delete Roo Code task history">
+<meta name="twitter:title" content="How to Delete Roo Code Task History">
 <meta name="twitter:description" content="Find Roo Code history across editor hosts and custom storage. Delete one task or all tasks, understand what is lost, or keep the history searchable.">
 <meta name="twitter:image" content="https://vshulcz.github.io/deja-vu/assets/og.png">
 <link rel="apple-touch-icon" href="../assets/icon.svg">
 <link rel="sitemap" type="application/xml" href="https://vshulcz.github.io/deja-vu/sitemap.xml">
 <link rel="describedby" type="text/markdown" href="https://vshulcz.github.io/deja-vu/llms.txt">
-<script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Delete Roo Code task history","description":"Find Roo Code history across editor hosts and custom storage. Delete one task or all tasks, understand what is lost, or keep the history searchable.","url":"https://vshulcz.github.io/deja-vu/guide/delete-roo-task-history.html","inLanguage":"en","author":{"@type":"Person","name":"vshulcz"},"publisher":{"@type":"Person","name":"vshulcz"},"datePublished":"2026-09-29","dateModified": "2026-11-03","isPartOf":{"@type":"WebSite","name":"deja-vu","url":"https://vshulcz.github.io/deja-vu/"}}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"How to Delete Roo Code Task History","description":"Find Roo Code history across editor hosts and custom storage. Delete one task or all tasks, understand what is lost, or keep the history searchable.","url":"https://vshulcz.github.io/deja-vu/guide/delete-roo-task-history.html","inLanguage":"en","author":{"@type":"Person","name":"vshulcz"},"publisher":{"@type":"Person","name":"vshulcz"},"datePublished":"2026-09-29","dateModified": "2026-12-08","isPartOf":{"@type":"WebSite","name":"deja-vu","url":"https://vshulcz.github.io/deja-vu/"}}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "Where does Roo Code store task history on disk?", "acceptedAnswer": {"@type": "Answer", "text": "Each task gets a <taskId> directory containing api_conversation_history.json, history_item.json, and tasks/_index.json under the editor host's User/globalStorage/rooveterinaryinc.roo-cline/tasks/ (or roo-cline.customStoragePath if set). Roo CLI stores tasks under ~/.vscode-mock/global-storage/tasks/."}}, {"@type": "Question", "name": "How should I delete one Roo Code task cleanly?", "acceptedAnswer": {"@type": "Answer", "text": "Delete the task from Roo Code's History view in the editor that owns it so Roo removes child tasks, checkpoints, and the tasks/_index.json entry together, instead of deleting api_conversation_history.json alone."}}, {"@type": "Question", "name": "How do I reset all Roo Code task history offline?", "acceptedAnswer": {"@type": "Answer", "text": "Close the editor and stop any Roo CLI process using the store, back up the resolved tasks/ directory, then remove that tasks/ directory (including _index.json) while leaving extension storage settings intact."}}]}</script>
 </head>
 <body>
 <div class="glow"></div>
@@ -75,7 +76,7 @@
 <a href="recover-overwritten-files.html">Recover overwritten files</a>
 <a href="no-conversation-found-claude-code.html">No conversation found</a>
 </details>
-<details class="grpfold" open><summary>Deleting sessions <span class="n">41</span></summary>
+<details class="grpfold" open><summary>Deleting sessions <span class="n">42</span></summary>
 <a href="session-files-on-disk.html">Claude Code</a>
 <a href="delete-old-claude-sessions.html">Old sessions</a>
 <a href="delete-codex-sessions.html">Codex</a>
@@ -117,8 +118,9 @@
 <a href="delete-omnigent-session-history.html">Omnigent</a>
 <a href="delete-orca-session-history.html">Orca</a>
 <a href="delete-qoder-session-history.html">Qoder</a>
+<a href="delete-gigacode-session-history.html">GigaCode CLI</a>
 </details>
-<details class="grpfold"><summary>Per-agent guides <span class="n">54</span></summary>
+<details class="grpfold"><summary>Per-agent guides <span class="n">55</span></summary>
 <a href="memory-for-aider.html">aider</a>
 <a href="memory-for-amp.html">Amp</a>
 <a href="memory-for-ante.html">Ante</a>
@@ -128,6 +130,7 @@
 <a href="memory-for-claw-code.html">Claw Code</a>
 <a href="memory-for-cline.html">Cline</a>
 <a href="memory-for-cmux.html">cmux</a>
+<a href="memory-for-codearts.html">CodeArts Desktop</a>
 <a href="memory-for-codebuddy.html">CodeBuddy Code</a>
 <a href="memory-for-codewhale.html">CodeWhale</a>
 <a href="memory-for-codex.html">Codex</a>
@@ -189,6 +192,9 @@
 <h1>How to delete Roo Code task history, and what you lose</h1>
 <p class="pagelede">Start with the editor that ran the task; each host can have its own history<span class="mins" data-mins></span></p>
 <p>Roo Code keeps a directory for each task. Deleting a task in its history view also updates the history index; removing a conversation JSON file alone is not the same operation.</p>
+
+<div class="save-first"><b>Before you clear Roo Code task history:</b> deleting a task removes its local conversation and checkpoints, and removing raw JSON alone can leave <code>_index.json</code> out of sync. Run <code>deja audit</code> and index locally with <a href="https://github.com/vshulcz/deja-vu">deja-vu</a> before deleting tasks in Roo's History view or resetting <code>tasks/</code> offline.<div class="save-actions"><div class="save-cmd"><span class="p">$</span><code>npx @vshulcz/deja-vu audit</code><button type="button">copy</button></div><div class="save-cmd"><span class="p">$</span><code>npx @vshulcz/deja-vu install --auto</code><button type="button">copy</button></div><a class="save-btn" href="https://github.com/vshulcz/deja-vu">★ Star on GitHub</a><a class="save-demo" href="getting-started.html">Other ways to install &rarr;</a></div></div>
+
 <h2>Where the tasks are</h2>
 <p>For the VS Code extension, look under the host's <code>User/globalStorage/rooveterinaryinc.roo-cline/tasks/</code> directory:</p>
 <table><thead><tr><th>VS Code host</th><th>Default task directory</th></tr></thead><tbody>

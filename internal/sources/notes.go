@@ -633,7 +633,7 @@ func ParseNotesFileFromOffset(path string, offset int64) ([]model.Session, error
 		// the reader's zone (#849), so east of UTC a note written a quarter of
 		// an hour after a session was dated the day before it and `deja last`
 		// printed its dates out of order (#911).
-		day := t.Local().Format("2006-01-02")
+		day := t.In(localZone()).Format("2006-01-02")
 		key := project + "\x00" + day
 		s := byDay[key]
 		if s == nil {

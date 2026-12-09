@@ -2151,8 +2151,8 @@ func TestGuidePagesCarryDemoAndRepoMemory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(enGuides) != 54 {
-		t.Fatalf("expected 54 EN memory-for-* guides, got %d", len(enGuides))
+	if len(enGuides) != 55 {
+		t.Fatalf("expected 55 EN memory-for-* guides, got %d", len(enGuides))
 	}
 	zhGuides, err := filepath.Glob(filepath.Join(root, "docs", "zh", "guide", "memory-for-*.html"))
 	if err != nil {
@@ -4084,7 +4084,7 @@ func TestReleaseNoticeLooksOnceADayAndPrintsWhatTheLookFound(t *testing.T) {
 	stamp := dir + ".release"
 	now := time.Unix(1_800_000_000, 0)
 	var spawned []string
-	spawn := func(s string) error { spawned = append(spawned, s); return nil } //nolint:unparam // matches startReleaseNotice's spawn
+	spawn := func(s string) error { spawned = append(spawned, s); return nil }
 	exe := "/usr/local/bin/deja"
 	runAt := func(at time.Time) string {
 		var out bytes.Buffer

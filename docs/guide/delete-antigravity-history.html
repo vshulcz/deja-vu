@@ -4,30 +4,31 @@
 <script>document.documentElement.className=document.documentElement.className.replace("no-js","js")</script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Delete Antigravity conversation history — deja-vu</title>
+<title>How to Delete Antigravity Conversation History — deja-vu</title>
 <meta name="description" content="Antigravity keeps a conversation in six places under ~/.gemini/antigravity. Delete it in the app, then VACUUM the summaries database so the text is gone too.">
-<link rel="canonical" href="https://vshulcz.github.io/deja-vu/guide/session-files-on-disk.html">
+<link rel="canonical" href="https://vshulcz.github.io/deja-vu/guide/delete-antigravity-history.html">
 <meta property="og:type" content="article">
-<meta property="og:title" content="Delete Antigravity conversation history">
+<meta property="og:title" content="How to Delete Antigravity Conversation History">
 <meta property="og:description" content="Antigravity keeps a conversation in six places under ~/.gemini/antigravity. Delete it in the app, then VACUUM the summaries database so the text is gone too.">
-<meta property="og:url" content="https://vshulcz.github.io/deja-vu/guide/session-files-on-disk.html">
+<meta property="og:url" content="https://vshulcz.github.io/deja-vu/guide/delete-antigravity-history.html">
 <meta property="og:image" content="https://vshulcz.github.io/deja-vu/assets/og.png">
 <link rel="icon" type="image/svg+xml" sizes="16x16" href="../assets/favicon.svg">
 <link rel="icon" type="image/svg+xml" sizes="any" href="../assets/icon.svg">
 <link rel="stylesheet" href="../assets/site.css">
 <meta name="author" content="vshulcz">
-<meta name="robots" content="index,follow,max-image-preview:large,max-snippet:160">
+<meta name="robots" content="index,follow,max-image-preview:large,max-snippet:-1">
 <meta name="theme-color" content="#0d0b16">
 <meta name="color-scheme" content="dark light">
 <meta property="og:site_name" content="deja-vu">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="Delete Antigravity conversation history">
+<meta name="twitter:title" content="How to Delete Antigravity Conversation History">
 <meta name="twitter:description" content="Antigravity keeps a conversation in six places under ~/.gemini/antigravity. Delete it in the app, then VACUUM the summaries database so the text is gone too.">
 <meta name="twitter:image" content="https://vshulcz.github.io/deja-vu/assets/og.png">
 <link rel="apple-touch-icon" href="../assets/icon.svg">
 <link rel="sitemap" type="application/xml" href="https://vshulcz.github.io/deja-vu/sitemap.xml">
 <link rel="describedby" type="text/markdown" href="https://vshulcz.github.io/deja-vu/llms.txt">
-<script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Delete Antigravity conversation history","description":"Antigravity keeps a conversation in six places under ~/.gemini/antigravity. Delete it in the app, then VACUUM the summaries database so the text is gone too.","url":"https://vshulcz.github.io/deja-vu/guide/delete-antigravity-history.html","inLanguage":"en","author":{"@type":"Person","name":"vshulcz"},"publisher":{"@type":"Person","name":"vshulcz"},"datePublished":"2026-10-23","dateModified": "2026-11-18","isPartOf":{"@type":"WebSite","name":"deja-vu","url":"https://vshulcz.github.io/deja-vu/"}}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"How to Delete Antigravity Conversation History","description":"Antigravity keeps a conversation in six places under ~/.gemini/antigravity. Delete it in the app, then VACUUM the summaries database so the text is gone too.","url":"https://vshulcz.github.io/deja-vu/guide/delete-antigravity-history.html","inLanguage":"en","author":{"@type":"Person","name":"vshulcz"},"publisher":{"@type":"Person","name":"vshulcz"},"datePublished":"2026-10-23","dateModified": "2026-12-08","isPartOf":{"@type":"WebSite","name":"deja-vu","url":"https://vshulcz.github.io/deja-vu/"}}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "Where does Antigravity store conversation history?", "acceptedAnswer": {"@type": "Answer", "text": "Under ~/.gemini/antigravity across six places: brain/<id>/, conversations/<id>.db (with -wal/-shm), annotations/<id>.pbtxt, presence/<id>.lock, conversation_summaries.db, and agyhub_summaries_proto.pb."}}, {"@type": "Question", "name": "How do I delete one Antigravity conversation completely?", "acceptedAnswer": {"@type": "Answer", "text": "Use Delete in Antigravity (right-click or ... menu) to remove all six pieces, then quit Antigravity and run sqlite3 ~/.gemini/antigravity/conversation_summaries.db 'VACUUM;' so freed SQLite pages no longer keep the conversation's title and prompt as raw text. deja delete <id> removes brain/<id>, conversations/<id>.db, and annotations without updating conversation_summaries.db."}}, {"@type": "Question", "name": "What happens when deleting all Antigravity conversation stores?", "acceptedAnswer": {"@type": "Answer", "text": "Quit Antigravity and remove brain/, conversations/, annotations/, presence/, conversation_summaries.db* and agyhub_summaries_proto.pb inside ~/.gemini/antigravity while keeping ~/.gemini/antigravity settings and built-in skills intact."}}]}</script>
 </head>
 <body>
 <div class="glow"></div>
@@ -75,7 +76,7 @@
 <a href="recover-overwritten-files.html">Recover overwritten files</a>
 <a href="no-conversation-found-claude-code.html">No conversation found</a>
 </details>
-<details class="grpfold" open><summary>Deleting sessions <span class="n">41</span></summary>
+<details class="grpfold" open><summary>Deleting sessions <span class="n">42</span></summary>
 <a href="session-files-on-disk.html">Claude Code</a>
 <a href="delete-old-claude-sessions.html">Old sessions</a>
 <a href="delete-codex-sessions.html">Codex</a>
@@ -117,8 +118,9 @@
 <a href="delete-omnigent-session-history.html">Omnigent</a>
 <a href="delete-orca-session-history.html">Orca</a>
 <a href="delete-qoder-session-history.html">Qoder</a>
+<a href="delete-gigacode-session-history.html">GigaCode CLI</a>
 </details>
-<details class="grpfold"><summary>Per-agent guides <span class="n">54</span></summary>
+<details class="grpfold"><summary>Per-agent guides <span class="n">55</span></summary>
 <a href="memory-for-aider.html">aider</a>
 <a href="memory-for-amp.html">Amp</a>
 <a href="memory-for-ante.html">Ante</a>
@@ -128,6 +130,7 @@
 <a href="memory-for-claw-code.html">Claw Code</a>
 <a href="memory-for-cline.html">Cline</a>
 <a href="memory-for-cmux.html">cmux</a>
+<a href="memory-for-codearts.html">CodeArts Desktop</a>
 <a href="memory-for-codebuddy.html">CodeBuddy Code</a>
 <a href="memory-for-codewhale.html">CodeWhale</a>
 <a href="memory-for-codex.html">Codex</a>
@@ -189,6 +192,8 @@
 <h1>How to delete Antigravity conversation history, and what is left behind</h1>
 <p class="pagelede">use the app's Delete: a conversation is six things on disk, and even that Delete leaves its words in a database until it is vacuumed<span class="mins" data-mins></span></p>
 <p>Antigravity keeps its conversations under <code>~/.gemini/antigravity</code>, beside Gemini CLI's <code>~/.gemini/tmp</code> but separate from it. The transcript most tools read is only one of six things a conversation writes there, and the one Antigravity reopens is a different file. Everything below was checked on Antigravity 2.25.0, in October 2026; on Windows <code>~</code> is <code>%USERPROFILE%</code>.</p>
+
+<div class="save-first"><b>Before you delete an Antigravity conversation:</b> deleted conversations cannot be reopened or written back, and transcripts live separately from workspace code. Run <code>deja audit</code> and index locally with <a href="https://github.com/vshulcz/deja-vu">deja-vu</a> first; <code>deja delete &lt;id&gt;</code> removes <code>brain/&lt;id&gt;</code>, conversation <code>.db</code> and annotations, while Antigravity's own Delete plus <code>VACUUM</code> clears shared summary databases too.<div class="save-actions"><div class="save-cmd"><span class="p">$</span><code>npx @vshulcz/deja-vu audit</code><button type="button">copy</button></div><div class="save-cmd"><span class="p">$</span><code>npx @vshulcz/deja-vu install --auto</code><button type="button">copy</button></div><a class="save-btn" href="https://github.com/vshulcz/deja-vu">★ Star on GitHub</a><a class="save-demo" href="getting-started.html">Other ways to install &rarr;</a></div></div>
 
 <h2>Where a conversation is</h2>
 <p>Each conversation has an id, and four of the six places are named after it:</p>

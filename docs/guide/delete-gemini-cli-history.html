@@ -4,35 +4,36 @@
 <script>document.documentElement.className=document.documentElement.className.replace("no-js","js")</script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Delete Gemini CLI chat history — deja-vu</title>
+<title>How to Delete Gemini CLI Chat History — deja-vu</title>
 <meta name="description" content="Where Gemini CLI keeps chats under ~/.gemini/tmp, how to map a project id back to a directory, what to delete and what the prompt log keeps.">
-<link rel="canonical" href="https://vshulcz.github.io/deja-vu/guide/session-files-on-disk.html">
+<link rel="canonical" href="https://vshulcz.github.io/deja-vu/guide/delete-gemini-cli-history.html">
 <meta property="og:type" content="article">
-<meta property="og:title" content="Delete Gemini CLI chat history">
+<meta property="og:title" content="How to Delete Gemini CLI Chat History">
 <meta property="og:description" content="Where Gemini CLI keeps chats under ~/.gemini/tmp, how to map a project id back to a directory, what to delete and what the prompt log keeps.">
-<meta property="og:url" content="https://vshulcz.github.io/deja-vu/guide/session-files-on-disk.html">
+<meta property="og:url" content="https://vshulcz.github.io/deja-vu/guide/delete-gemini-cli-history.html">
 <meta property="og:image" content="https://vshulcz.github.io/deja-vu/assets/og.png">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" type="image/svg+xml" sizes="16x16" href="../assets/favicon.svg">
 <link rel="icon" type="image/svg+xml" sizes="any" href="../assets/icon.svg">
 <link rel="stylesheet" href="../assets/site.css">
 <meta name="author" content="vshulcz">
-<meta name="robots" content="index,follow,max-image-preview:large,max-snippet:160">
+<meta name="robots" content="index,follow,max-image-preview:large,max-snippet:-1">
 <meta name="theme-color" content="#0d0b16">
 <meta name="color-scheme" content="dark light">
 <meta property="og:site_name" content="deja-vu">
 <meta property="og:image:width" content="1280">
 <meta property="og:image:height" content="640">
 <meta property="og:image:alt" content="deja-vu — searchable local memory for coding agents">
-<meta name="twitter:title" content="Delete Gemini CLI chat history">
+<meta name="twitter:title" content="How to Delete Gemini CLI Chat History">
 <meta name="twitter:description" content="Where Gemini CLI keeps chats under ~/.gemini/tmp, how to map a project id back to a directory, what to delete and what the prompt log keeps.">
 <meta name="twitter:image" content="https://vshulcz.github.io/deja-vu/assets/og.png">
 <meta name="twitter:image:alt" content="deja-vu — searchable local memory for coding agents">
 <link rel="apple-touch-icon" href="../assets/icon.svg">
 <link rel="sitemap" type="application/xml" href="https://vshulcz.github.io/deja-vu/sitemap.xml">
 <link rel="describedby" type="text/markdown" href="https://vshulcz.github.io/deja-vu/llms.txt">
-<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Delete Gemini CLI chat history", "description": "Where Gemini CLI keeps chats under ~/.gemini/tmp, how to map a project id back to a directory, what to delete and what the prompt log keeps.", "url": "https://vshulcz.github.io/deja-vu/guide/delete-gemini-cli-history.html", "inLanguage": "en", "author": {"@type": "Person", "name": "vshulcz"}, "publisher": {"@type": "Person", "name": "vshulcz"}, "mainEntityOfPage": {"@type": "WebPage", "@id": "https://vshulcz.github.io/deja-vu/guide/delete-gemini-cli-history.html"}, "isPartOf": {"@type": "WebSite", "name": "deja-vu", "url": "https://vshulcz.github.io/deja-vu/"}, "datePublished": "2026-09-19", "dateModified": "2026-11-18"}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "How to Delete Gemini CLI Chat History", "description": "Where Gemini CLI keeps chats under ~/.gemini/tmp, how to map a project id back to a directory, what to delete and what the prompt log keeps.", "url": "https://vshulcz.github.io/deja-vu/guide/delete-gemini-cli-history.html", "inLanguage": "en", "author": {"@type": "Person", "name": "vshulcz"}, "publisher": {"@type": "Person", "name": "vshulcz"}, "mainEntityOfPage": {"@type": "WebPage", "@id": "https://vshulcz.github.io/deja-vu/guide/delete-gemini-cli-history.html"}, "isPartOf": {"@type": "WebSite", "name": "deja-vu", "url": "https://vshulcz.github.io/deja-vu/"}, "datePublished": "2026-09-19", "dateModified": "2026-12-08"}</script>
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "deja-vu", "item": "https://vshulcz.github.io/deja-vu/"}, {"@type": "ListItem", "position": 2, "name": "Delete Gemini CLI chat history", "item": "https://vshulcz.github.io/deja-vu/guide/delete-gemini-cli-history.html"}]}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "Where does Gemini CLI store chat history?", "acceptedAnswer": {"@type": "Answer", "text": "Under ~/.gemini/tmp/<project-id>/chats/, as .json or .jsonl files — one per chat, with a sub-agent's run nested one directory deeper. GEMINI_CLI_HOME moves the whole tree."}}, {"@type": "Question", "name": "Which directory belongs to which project?", "acceptedAnswer": {"@type": "Answer", "text": "The directory name is a project id, not a path. ~/.gemini/projects.json maps ids back to directories, and a .project_root file inside the id directory names it as well."}}, {"@type": "Question", "name": "Does deleting a chat delete the prompt log?", "acceptedAnswer": {"@type": "Answer", "text": "No. logs.json sits beside the chats in the same id directory and keeps what you typed; it survives deleting the chats and has to be removed separately."}}]}</script>
 </head>
 <body>
 <div class="glow"></div>
@@ -81,7 +82,7 @@
 <a href="recover-overwritten-files.html">Recover overwritten files</a>
 <a href="no-conversation-found-claude-code.html">No conversation found</a>
 </details>
-<details class="grpfold" open><summary>Deleting sessions <span class="n">41</span></summary>
+<details class="grpfold" open><summary>Deleting sessions <span class="n">42</span></summary>
 <a href="session-files-on-disk.html">Claude Code</a>
 <a href="delete-old-claude-sessions.html">Old sessions</a>
 <a href="delete-codex-sessions.html">Codex</a>
@@ -123,8 +124,9 @@
 <a href="delete-omnigent-session-history.html">Omnigent</a>
 <a href="delete-orca-session-history.html">Orca</a>
 <a href="delete-qoder-session-history.html">Qoder</a>
+<a href="delete-gigacode-session-history.html">GigaCode CLI</a>
 </details>
-<details class="grpfold"><summary>Per-agent guides <span class="n">54</span></summary>
+<details class="grpfold"><summary>Per-agent guides <span class="n">55</span></summary>
 <a href="memory-for-aider.html">aider</a>
 <a href="memory-for-amp.html">Amp</a>
 <a href="memory-for-ante.html">Ante</a>
@@ -134,6 +136,7 @@
 <a href="memory-for-claw-code.html">Claw Code</a>
 <a href="memory-for-cline.html">Cline</a>
 <a href="memory-for-cmux.html">cmux</a>
+<a href="memory-for-codearts.html">CodeArts Desktop</a>
 <a href="memory-for-codebuddy.html">CodeBuddy Code</a>
 <a href="memory-for-codewhale.html">CodeWhale</a>
 <a href="memory-for-codex.html">Codex</a>
@@ -198,6 +201,8 @@
 <p class="pagelede">under <code>~/.gemini/tmp</code>, in a directory named after a project id rather than a path<span class="mins" data-mins></span></p>
 
 <p>Gemini CLI writes each chat to disk as it happens, in a tree whose directory names are project ids. That is the part that makes it hard to clean up by hand: the path tells you nothing about which repository it came from, and the prompt log lives beside the chats rather than inside them.</p>
+
+<div class="save-first"><b>Before you run <code>rm</code> in <code>~/.gemini/tmp</code>:</b> run <code>deja audit</code> to see session sizes, then index locally with <a href="https://github.com/vshulcz/deja-vu">deja-vu</a> so deleted chats stay searchable across agents. Use <code>D</code> in the TUI or <code>deja delete &lt;id&gt;</code> to remove one chat safely (note <code>logs.json</code> prompt history is left untouched); never wipe <code>~/.gemini</code> as a whole since Antigravity lives beside <code>tmp</code>.<div class="save-actions"><div class="save-cmd"><span class="p">$</span><code>npx @vshulcz/deja-vu audit</code><button type="button">copy</button></div><div class="save-cmd"><span class="p">$</span><code>npx @vshulcz/deja-vu install --auto</code><button type="button">copy</button></div><a class="save-btn" href="https://github.com/vshulcz/deja-vu">★ Star on GitHub</a><a class="save-demo" href="getting-started.html">Other ways to install &rarr;</a></div></div>
 
 <h2>Where the chats are</h2>
 <pre>~/.gemini/tmp/&lt;project-id&gt;/chats/*.json        # one file per chat

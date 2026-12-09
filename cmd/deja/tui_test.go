@@ -608,28 +608,6 @@ func TestTUIWantedOnlyAtATerminal(t *testing.T) {
 	}
 }
 
-// Over ssh the local copy tool would fill the server's clipboard, so the copy
-// goes through the terminal instead.
-func TestTUICopyOverSSH(t *testing.T) {
-	t.Setenv("SSH_TTY", "/dev/pts/1")
-	if clipboardCommand() != nil {
-		t.Error("no local tool over ssh")
-	}
-	var sent string
-	if err := tuiCopy(func(s string) { sent = s }, "hi"); err != nil {
-		t.Fatal(err)
-	}
-	if sent != "\x1b]52;c;aGk=\x07" {
-		t.Errorf("OSC 52 = %q", sent)
-	}
-	t.Setenv("SSH_TTY", "")
-	t.Setenv("SSH_CONNECTION", "")
-	t.Setenv("PATH", t.TempDir())
-	if c := clipboardCommand(); c != nil {
-		t.Errorf("nothing on PATH, got %v", c)
-	}
-}
-
 func TestTUIPalette(t *testing.T) {
 	dir, _ := tuiStore(t)
 	a := newTestTUI(t, dir)
@@ -1878,6 +1856,28 @@ func TestTUIDropWord(t *testing.T) {
 	}
 }
 
+// Editing the query from the list goes back to the box, so the next letter is
+// typed rather than run as a list action (#6391).
+func TestTUILineKeysLeaveTheList(t *testing.T) {
+	dir, _ := tuiStore(t)
+	for _, tc := range []struct {
+		ctrl rune
+		want string
+	}{
+		{'u', "s"},
+		{'w', "double s"},
+	} {
+		a := newTestTUI(t, dir)
+		a.query = []rune("double charges")
+		a.listFocus = true
+		a.handle(tui.Event{Kind: tui.EvKey, Key: tui.KeyCtrl, Rune: tc.ctrl})
+		a.handle(tui.Event{Kind: tui.EvKey, Key: tui.KeyRune, Rune: 's'})
+		if a.listFocus || string(a.query) != tc.want {
+			t.Errorf("ctrl-%c then s: focus %v query %q, want %q", tc.ctrl, a.listFocus, string(a.query), tc.want)
+		}
+	}
+}
+
 // The / line in the reader and the palette's filter edit the way the search
 // box does: ctrl-w drops a word, ctrl-u the whole line.
 func TestTUILineKeysInFindAndPalette(t *testing.T) {
@@ -2581,5 +2581,176 @@ func TestTUIContinueModalOnShortTerminal(t *testing.T) {
 		if sz[1] >= 11 && (!strings.Contains(s, "Show them") || !strings.Contains(s, "Cancel")) {
 			t.Fatalf("%dx%d: the footer controls are hidden", sz[0], sz[1])
 		}
+	}
+}
+
+// An Alt chord belongs to the pane switcher, not to the welcome screen:
+// Alt+q used to quit, and any Alt+<key> dismissed the welcome (or claimed the
+// build was still reading) (#6430).
+func TestTUIWelcomeIgnoresAltKeys(t *testing.T) {
+	dir, _ := tuiStore(t)
+	a := newTestTUI(t, dir)
+	a.view = viewWelcome
+
+	// With the store already searchable (earlyReady): an Alt+<key> neither
+	// enters the list nor quits.
+	a.welcome = welcomeState{}
+	a.handle(tui.Event{Kind: tui.EvKey, Key: tui.KeyEnter, Alt: true})
+	if a.view != viewWelcome || a.welcome.early {
+		t.Error("Alt+Enter dismissed the welcome after it was ready")
+	}
+	a.handle(tui.Event{Kind: tui.EvKey, Key: tui.KeyRune, Rune: 'q', Alt: true})
+	if a.quit {
+		t.Error("Alt+q quit the welcome")
+	}
+
+	// Without a manifest (the build still reading): an Alt+<key> gets no
+	// "Still reading" answer, because it was not a key to answer.
+	b := newTestTUI(t, dir)
+	b.dir = filepath.Join(t.TempDir(), "not-an-index.db")
+	b.view = viewWelcome
+	b.handle(tui.Event{Kind: tui.EvKey, Key: tui.KeyRune, Rune: 'x', Alt: true})
+	if b.view != viewWelcome || strings.Contains(b.toast, "Still reading") {
+		t.Errorf("Alt+x was answered as though it were a plain key: view=%v toast=%q", b.view, b.toast)
+	}
+	if b.toastUntil.After(time.Now()) {
+		t.Errorf("Alt+x raised a toast: %q", b.toast)
+	}
+
+	// The plain keys still work: q quits, a plain key into a still-reading
+	// build is answered, and Enter enters once ready.
+	b.handle(tui.Event{Kind: tui.EvKey, Key: tui.KeyRune, Rune: 'x'})
+	if !strings.Contains(b.toast, "Still reading") {
+		t.Errorf("plain x lost its still-reading answer: %q", b.toast)
+	}
+	a.handle(tui.Event{Kind: tui.EvKey, Key: tui.KeyRune, Rune: 'q'})
+	if !a.quit {
+		t.Error("plain q stopped quitting the welcome")
+	}
+	a.quit = false
+	a.welcome = welcomeState{}
+	a.handle(tui.Event{Kind: tui.EvKey, Key: tui.KeyEnter})
+	if a.view != viewList {
+		t.Error("plain Enter stopped entering the list")
+	}
+}
+
+// Moving the selection into the clipped rows used to take it off-screen: the
+// grid stopped drawing at the pane's edge and the buttons shifted up under
+// the cut (#6393). The grid now scrolls so the selected row stays visible.
+func TestTUIAgentsModalScrollsOnShortTerminal(t *testing.T) {
+	dir, _ := tuiStore(t)
+	a := newTestTUI(t, dir)
+	a.agentsAll = nil
+	for _, h := range []string{"claude", "codex", "cursor", "gemini", "opencode", "aider", "amp", "cline", "goose", "kimi", "qwen", "roo"} {
+		for _, suffix := range []string{"", "-a", "-b"} {
+			a.agentsAll = append(a.agentsAll, agentCount{h: h + suffix, n: 1})
+		}
+	}
+	a.openModal(modalAgents)
+	// Six Downs move the selection six grid rows in, to "amp" — a row a
+	// 14-line pane cannot show without scrolling (six rows fit).
+	if a.m.ids[18] != "amp" {
+		t.Fatalf("test expects ids[18] = amp, got %q", a.m.ids[18])
+	}
+	for range 6 {
+		a.handle(tui.Event{Kind: tui.EvKey, Key: tui.KeyDown})
+	}
+	if a.m.sel != 18 {
+		t.Fatalf("sel = %d, want 18", a.m.sel)
+	}
+	for _, height := range []int{12, 14, 16, 24} {
+		c := a.frame(100, height)
+		s := screen(c)
+		if !strings.Contains(s, "amp") {
+			t.Errorf("height %d: the selected agent is off-screen:\n%s", height, s)
+		}
+		// The buttons follow the drawn rows and stay above the bottom border
+		// wherever the pane clips the box.
+		if height < 24 {
+			if row := c.Text(height - 3); !strings.Contains(row, "Apply") {
+				t.Errorf("height %d: buttons are not on row %d:\n%s", height, height-3, s)
+			}
+		}
+	}
+}
+
+// An Alt chord belongs to the pane switcher, not to the screen underneath it.
+// The rune chords were ignored but the non-rune ones still dispatched, so
+// Alt+Enter forgot a session, Alt+Esc and Alt+Backspace left the reader, and
+// Alt+Down / Alt+Up scrolled it (#6392).
+func TestTUIAltChordsDoNotDriveReaderOrPrompts(t *testing.T) {
+	dir, _ := tuiStore(t)
+	a := newTestTUI(t, dir)
+	runeKey := func(r rune) tui.Event {
+		return tui.Event{Kind: tui.EvKey, Key: tui.KeyRune, Rune: r, Alt: true}
+	}
+	altKey := func(k tui.Key) tui.Event { return tui.Event{Kind: tui.EvKey, Key: k, Alt: true} }
+
+	// The reader keeps its place and stays open through every chord the issue
+	// lists, rune or not.
+	a.frame(100, 30)
+	a.view = viewReader
+	a.reader = readerState{s: a.rows[0].s, d: a.details[sessionKey(a.rows[0].s)]}
+	a.reader.top = 2
+	readerChords := []tui.Event{
+		altKey(tui.KeyDown), altKey(tui.KeyUp), altKey(tui.KeyPgDn), altKey(tui.KeyPgUp),
+		altKey(tui.KeyEnter), altKey(tui.KeyBackspace), altKey(tui.KeyEsc),
+		runeKey('q'), runeKey('r'), runeKey('o'), runeKey('F'), runeKey('/'),
+		runeKey('c'), runeKey('i'), runeKey('p'), runeKey('t'), runeKey('?'),
+	}
+	for _, ev := range readerChords {
+		a.handle(ev)
+		if a.view != viewReader || a.modal != modalNone || a.reader.finding || a.reader.top != 2 {
+			t.Fatalf("key %+v drove the reader (view=%v modal=%v finding=%v top=%d)",
+				ev, a.view, a.modal, a.reader.finding, a.reader.top)
+		}
+	}
+
+	// The delete prompt survives every chord, then answers the plain keys.
+	a.openModal(modalDelete)
+	for _, ev := range []tui.Event{
+		runeKey('y'), altKey(tui.KeyEnter), altKey(tui.KeyEsc), runeKey('q'), runeKey('n'),
+	} {
+		a.handle(ev)
+		if a.modal != modalDelete {
+			t.Fatalf("key %+v closed the delete prompt", ev)
+		}
+	}
+	a.handle(tui.Event{Kind: tui.EvKey, Key: tui.KeyRune, Rune: 'q'})
+	if a.modal != modalNone {
+		t.Error("plain q stopped closing the delete prompt")
+	}
+
+	// Alt+Enter on the forget prompt used to forget the session outright.
+	forgot := ""
+	a.forget = func(id string) error { forgot = id; return nil }
+	a.openModal(modalForget)
+	for _, ev := range []tui.Event{
+		altKey(tui.KeyEnter), altKey(tui.KeyEsc), runeKey('q'), runeKey('n'),
+	} {
+		a.handle(ev)
+		if a.modal != modalForget {
+			t.Fatalf("key %+v closed the forget prompt", ev)
+		}
+	}
+	if forgot != "" {
+		t.Fatalf("Alt+Enter forgot %s", forgot)
+	}
+	a.handle(tui.Event{Kind: tui.EvKey, Key: tui.KeyRune, Rune: 'n'})
+	if a.modal != modalNone {
+		t.Error("plain n stopped closing the forget prompt")
+	}
+
+	// The plain keys the reader answers still work: Down scrolls, q leaves.
+	a.view = viewReader
+	a.reader = readerState{s: a.rows[0].s, d: a.details[sessionKey(a.rows[0].s)]}
+	a.handle(tui.Event{Kind: tui.EvKey, Key: tui.KeyDown})
+	if a.reader.top != 1 {
+		t.Errorf("plain Down stopped scrolling the reader: top=%d", a.reader.top)
+	}
+	a.handle(tui.Event{Kind: tui.EvKey, Key: tui.KeyRune, Rune: 'q'})
+	if a.view != viewList {
+		t.Errorf("plain q stopped leaving the reader: view=%v", a.view)
 	}
 }

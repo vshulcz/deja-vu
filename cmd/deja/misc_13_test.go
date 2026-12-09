@@ -1956,6 +1956,23 @@ func TestTrailParsingOrderingAndErrors(t *testing.T) {
 		}
 	}
 
+	// --project and --all-projects name two different scopes; accepting both
+	// let runTrail silently keep only --project (#6423), so parsing rejects
+	// the combination in either order.
+	for _, conflict := range [][]string{
+		{"--project", "alpha", "--all-projects", "main.go"},
+		{"--all-projects", "--project", "alpha", "main.go"},
+	} {
+		_, perr := parseTrailArgs(conflict)
+		if perr == nil {
+			t.Errorf("parseTrailArgs(%v) unexpectedly accepted conflicting scope flags", conflict)
+			continue
+		}
+		if !strings.Contains(perr.Error(), "--project cannot be combined with --all-projects") {
+			t.Errorf("parseTrailArgs(%v) = %q, want a conflicting-scope error", conflict, perr)
+		}
+	}
+
 	if terr := runTrail(index.DefaultDir(), []string{"pkg/auth/token.go", "--harness", "bogus-harness"}, discardWriter{}); terr == nil {
 		t.Fatal("runTrail with bogus --harness unexpectedly succeeded")
 	}

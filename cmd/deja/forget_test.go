@@ -1728,6 +1728,20 @@ func TestDeleteBatchSessionFlagsAndDeferText(t *testing.T) {
 		}
 	}
 
+	// A blank value is refused as a missing value, not passed to os.Open as a path (#6397)
+	for _, blank := range [][]string{
+		{"--sessions-from", ""},
+		{"--sessions-from", "   "},
+		{"--sessions-from="},
+	} {
+		var out strings.Builder
+		if err := runDeleteIn(dir, blank, strings.NewReader(""), &out); err == nil {
+			t.Errorf("runDeleteIn(%v) succeeded, want error", blank)
+		} else if err.Error() != "delete: --sessions-from needs a value" {
+			t.Errorf("runDeleteIn(%v) = %q, want the needs-a-value refusal", blank, err.Error())
+		}
+	}
+
 	var missingJSON strings.Builder
 	if err := runDeleteIn(dir, []string{"--session", "no-such-id", "--json"}, nil, &missingJSON); err != nil {
 		t.Fatalf("delete missing --json: %v", err)

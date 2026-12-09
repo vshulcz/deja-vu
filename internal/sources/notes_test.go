@@ -337,9 +337,7 @@ func TestArchitectureNamesTheZoneNotesAreGroupedIn(t *testing.T) {
 	if err != nil {
 		t.Skipf("zone unavailable: %v", err)
 	}
-	saved := time.Local
-	time.Local = zone
-	t.Cleanup(func() { time.Local = saved })
+	setLocalZone(t, zone)
 
 	ss := LoadNotes()
 	if len(ss) != 1 {
@@ -615,9 +613,7 @@ func TestNoteBucketFollowsTheReadersDay(t *testing.T) {
 	if err != nil {
 		t.Skipf("zone unavailable: %v", err)
 	}
-	saved := time.Local
-	time.Local = zone
-	t.Cleanup(func() { time.Local = saved })
+	setLocalZone(t, zone)
 
 	ss := LoadNotes()
 	if len(ss) != 1 {

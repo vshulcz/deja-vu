@@ -4,30 +4,31 @@
 <script>document.documentElement.className=document.documentElement.className.replace("no-js","js")</script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Delete Copilot CLI session history — deja-vu</title>
+<title>How to Delete Copilot CLI Session History — deja-vu</title>
 <meta name="description" content="Copilot CLI keeps each session in its own directory under session-state. Find it, delete one session or all of them, and know what goes with them.">
-<link rel="canonical" href="https://vshulcz.github.io/deja-vu/guide/session-files-on-disk.html">
+<link rel="canonical" href="https://vshulcz.github.io/deja-vu/guide/delete-copilot-cli-session-history.html">
 <meta property="og:type" content="article">
-<meta property="og:title" content="Delete Copilot CLI session history">
+<meta property="og:title" content="How to Delete Copilot CLI Session History">
 <meta property="og:description" content="Copilot CLI keeps each session in its own directory under session-state. Find it, delete one session or all of them, and know what goes with them.">
-<meta property="og:url" content="https://vshulcz.github.io/deja-vu/guide/session-files-on-disk.html">
+<meta property="og:url" content="https://vshulcz.github.io/deja-vu/guide/delete-copilot-cli-session-history.html">
 <meta property="og:image" content="https://vshulcz.github.io/deja-vu/assets/og.png">
 <link rel="icon" type="image/svg+xml" sizes="16x16" href="../assets/favicon.svg">
 <link rel="icon" type="image/svg+xml" sizes="any" href="../assets/icon.svg">
 <link rel="stylesheet" href="../assets/site.css">
 <meta name="author" content="vshulcz">
-<meta name="robots" content="index,follow,max-image-preview:large,max-snippet:160">
+<meta name="robots" content="index,follow,max-image-preview:large,max-snippet:-1">
 <meta name="theme-color" content="#0d0b16">
 <meta name="color-scheme" content="dark light">
 <meta property="og:site_name" content="deja-vu">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="Delete Copilot CLI session history">
+<meta name="twitter:title" content="How to Delete Copilot CLI Session History">
 <meta name="twitter:description" content="Copilot CLI keeps each session in its own directory under session-state. Find it, delete one session or all of them, and know what goes with them.">
 <meta name="twitter:image" content="https://vshulcz.github.io/deja-vu/assets/og.png">
 <link rel="apple-touch-icon" href="../assets/icon.svg">
 <link rel="sitemap" type="application/xml" href="https://vshulcz.github.io/deja-vu/sitemap.xml">
 <link rel="describedby" type="text/markdown" href="https://vshulcz.github.io/deja-vu/llms.txt">
-<script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Delete Copilot CLI session history","description":"Copilot CLI keeps each session in its own directory under session-state. Find it, delete one session or all of them, and know what goes with them.","url":"https://vshulcz.github.io/deja-vu/guide/delete-copilot-cli-session-history.html","inLanguage":"en","author":{"@type":"Person","name":"vshulcz"},"publisher":{"@type":"Person","name":"vshulcz"},"datePublished":"2026-10-15","dateModified": "2026-11-18","isPartOf":{"@type":"WebSite","name":"deja-vu","url":"https://vshulcz.github.io/deja-vu/"}}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"How to Delete Copilot CLI Session History","description":"Copilot CLI keeps each session in its own directory under session-state. Find it, delete one session or all of them, and know what goes with them.","url":"https://vshulcz.github.io/deja-vu/guide/delete-copilot-cli-session-history.html","inLanguage":"en","author":{"@type":"Person","name":"vshulcz"},"publisher":{"@type":"Person","name":"vshulcz"},"datePublished":"2026-10-15","dateModified": "2026-12-08","isPartOf":{"@type":"WebSite","name":"deja-vu","url":"https://vshulcz.github.io/deja-vu/"}}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "Where does Copilot CLI store session history?", "acceptedAnswer": {"@type": "Answer", "text": "In one directory per session under ${COPILOT_HOME:-~/.copilot}/session-state/<sessionId>/ containing events.jsonl and workspace.yaml. Copilot CLI also keeps a session-store.db index next to session-state."}}, {"@type": "Question", "name": "How do I find and delete one Copilot CLI session?", "acceptedAnswer": {"@type": "Answer", "text": "Quit Copilot first, match the sessionId via the session.start event in events.jsonl, then delete that single <dir> under session-state/ (or run deja delete <id> --dry-run followed by deja delete <id> for directories named by UUID)."}}, {"@type": "Question", "name": "What happens to session-store.db and config when deleting Copilot CLI sessions?", "acceptedAnswer": {"@type": "Answer", "text": "Deleting a directory under session-state/ removes it from copilot --resume=<sessionId>, leaves the session-store.db row intact, and leaves mcp-config.json, settings.json, skills and hooks untouched unless you delete all of ~/.copilot."}}]}</script>
 </head>
 <body>
 <div class="glow"></div>
@@ -75,7 +76,7 @@
 <a href="recover-overwritten-files.html">Recover overwritten files</a>
 <a href="no-conversation-found-claude-code.html">No conversation found</a>
 </details>
-<details class="grpfold" open><summary>Deleting sessions <span class="n">41</span></summary>
+<details class="grpfold" open><summary>Deleting sessions <span class="n">42</span></summary>
 <a href="session-files-on-disk.html">Claude Code</a>
 <a href="delete-old-claude-sessions.html">Old sessions</a>
 <a href="delete-codex-sessions.html">Codex</a>
@@ -117,8 +118,9 @@
 <a href="delete-omnigent-session-history.html">Omnigent</a>
 <a href="delete-orca-session-history.html">Orca</a>
 <a href="delete-qoder-session-history.html">Qoder</a>
+<a href="delete-gigacode-session-history.html">GigaCode CLI</a>
 </details>
-<details class="grpfold"><summary>Per-agent guides <span class="n">54</span></summary>
+<details class="grpfold"><summary>Per-agent guides <span class="n">55</span></summary>
 <a href="memory-for-aider.html">aider</a>
 <a href="memory-for-amp.html">Amp</a>
 <a href="memory-for-ante.html">Ante</a>
@@ -128,6 +130,7 @@
 <a href="memory-for-claw-code.html">Claw Code</a>
 <a href="memory-for-cline.html">Cline</a>
 <a href="memory-for-cmux.html">cmux</a>
+<a href="memory-for-codearts.html">CodeArts Desktop</a>
 <a href="memory-for-codebuddy.html">CodeBuddy Code</a>
 <a href="memory-for-codewhale.html">CodeWhale</a>
 <a href="memory-for-codex.html">Codex</a>
@@ -189,6 +192,8 @@
 <h1>How to delete Copilot CLI session history, and what you lose</h1>
 <p class="pagelede">One directory per session; find the right one by the id inside, not by its name<span class="mins" data-mins></span></p>
 <p>GitHub Copilot CLI writes every session to its own directory. Deleting a session means deleting that directory, and the one thing to get right is which directory belongs to which session.</p>
+
+<div class="save-first"><b>Before you delete <code>~/.copilot/session-state</code>:</b> run <code>deja audit</code> to check session sizes and index locally with <a href="https://github.com/vshulcz/deja-vu">deja-vu</a> so removed sessions stay searchable after disappearing from <code>copilot --resume</code>. Use <code>D</code> in the TUI or <code>deja delete &lt;id&gt;</code> for single-session removal without touching <code>mcp-config.json</code>, hooks, or skills.<div class="save-actions"><div class="save-cmd"><span class="p">$</span><code>npx @vshulcz/deja-vu audit</code><button type="button">copy</button></div><div class="save-cmd"><span class="p">$</span><code>npx @vshulcz/deja-vu install --auto</code><button type="button">copy</button></div><a class="save-btn" href="https://github.com/vshulcz/deja-vu">★ Star on GitHub</a><a class="save-demo" href="getting-started.html">Other ways to install &rarr;</a></div></div>
 
 <h2>Where the sessions are</h2>
 <pre>${COPILOT_HOME:-~/.copilot}/session-state/&lt;sessionId&gt;/

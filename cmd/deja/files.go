@@ -112,6 +112,12 @@ func parseFilesArgs(args []string) (filesOptions, error) {
 			}
 		}
 	}
+	// howScope turns --all-projects into a global scope, which silently
+	// swallowed a --project beside it while the miss output still claimed the
+	// project (#6421). Refuse the two scopes together.
+	if allProjects && strings.TrimSpace(project) != "" {
+		return filesOptions{}, errors.New("files: --project cannot be combined with --all-projects")
+	}
 	return filesOptions{terms: terms, limit: limit, project: project, allProjects: allProjects, asJSON: asJSON}, nil
 }
 

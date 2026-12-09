@@ -30,6 +30,7 @@ https://vshulcz.github.io/deja-vu/guide/memory-for-zed.html
 https://vshulcz.github.io/deja-vu/guide/memory-for-grok.html
 https://vshulcz.github.io/deja-vu/guide/memory-for-gemini.html
 https://vshulcz.github.io/deja-vu/guide/memory-for-qoder.html
+https://vshulcz.github.io/deja-vu/guide/memory-for-codearts.html
 https://vshulcz.github.io/deja-vu/guide/memory-for-qwen.html
 https://vshulcz.github.io/deja-vu/guide/memory-for-roo.html
 https://vshulcz.github.io/deja-vu/guide/memory-for-prime.html
@@ -149,3 +150,14 @@ https://vshulcz.github.io/deja-vu/ru/guide/memory-for-codex.html
 https://vshulcz.github.io/deja-vu/ru/guide/memory-for-opencode.html
 https://vshulcz.github.io/deja-vu/ru/guide/recover-a-deleted-session.html
 https://vshulcz.github.io/deja-vu/ru/guide/agents.html
+https://vshulcz.github.io/deja-vu/guide/delete-gemini-cli-history.html
+https://vshulcz.github.io/deja-vu/guide/delete-copilot-chat-history.html
+https://vshulcz.github.io/deja-vu/guide/delete-copilot-cli-session-history.html
+https://vshulcz.github.io/deja-vu/guide/delete-opencode-session-history.html
+https://vshulcz.github.io/deja-vu/guide/delete-windsurf-cascade-history.html
+https://vshulcz.github.io/deja-vu/guide/delete-cline-task-history.html
+https://vshulcz.github.io/deja-vu/guide/delete-roo-task-history.html
+https://vshulcz.github.io/deja-vu/guide/delete-zed-thread-history.html
+https://vshulcz.github.io/deja-vu/guide/delete-antigravity-history.html
+https://vshulcz.github.io/deja-vu/guide/delete-kiro-session-history.html
+https://vshulcz.github.io/deja-vu/guide/delete-gigacode-session-history.html

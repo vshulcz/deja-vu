@@ -25,6 +25,9 @@ var accessExemptCommands = map[string]bool{
 }
 
 func activeClientForPolicy() string {
+	if sess := currentMCPClientSession(); sess != nil {
+		return mcpActiveClientNameFor(sess)
+	}
 	if c := mcpClientName(); c != "" {
 		return c
 	}

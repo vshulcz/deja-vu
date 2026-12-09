@@ -4,30 +4,31 @@
 <script>document.documentElement.className=document.documentElement.className.replace("no-js","js")</script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Delete Zed agent thread history</title>
+<title>How to Delete Zed Agent Thread History — deja-vu</title>
 <meta name="description" content="Find Zed agent threads in threads.db, delete one through the history view, or remove the built-in agent database with Zed closed. Know what is lost.">
-<link rel="canonical" href="https://vshulcz.github.io/deja-vu/guide/session-files-on-disk.html">
+<link rel="canonical" href="https://vshulcz.github.io/deja-vu/guide/delete-zed-thread-history.html">
 <meta property="og:type" content="article">
-<meta property="og:title" content="Delete Zed agent thread history">
+<meta property="og:title" content="How to Delete Zed Agent Thread History">
 <meta property="og:description" content="Find Zed agent threads in threads.db, delete one through the history view, or remove the built-in agent database with Zed closed. Know what is lost.">
-<meta property="og:url" content="https://vshulcz.github.io/deja-vu/guide/session-files-on-disk.html">
+<meta property="og:url" content="https://vshulcz.github.io/deja-vu/guide/delete-zed-thread-history.html">
 <meta property="og:image" content="https://vshulcz.github.io/deja-vu/assets/og.png">
 <link rel="icon" type="image/svg+xml" sizes="16x16" href="../assets/favicon.svg">
 <link rel="icon" type="image/svg+xml" sizes="any" href="../assets/icon.svg">
 <link rel="stylesheet" href="../assets/site.css">
 <meta name="author" content="vshulcz">
-<meta name="robots" content="index,follow,max-image-preview:large,max-snippet:160">
+<meta name="robots" content="index,follow,max-image-preview:large,max-snippet:-1">
 <meta name="theme-color" content="#0d0b16">
 <meta name="color-scheme" content="dark light">
 <meta property="og:site_name" content="deja-vu">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="Delete Zed agent thread history">
+<meta name="twitter:title" content="How to Delete Zed Agent Thread History">
 <meta name="twitter:description" content="Find Zed agent threads in threads.db, delete one through the history view, or remove the built-in agent database with Zed closed. Know what is lost.">
 <meta name="twitter:image" content="https://vshulcz.github.io/deja-vu/assets/og.png">
 <link rel="apple-touch-icon" href="../assets/icon.svg">
 <link rel="sitemap" type="application/xml" href="https://vshulcz.github.io/deja-vu/sitemap.xml">
 <link rel="describedby" type="text/markdown" href="https://vshulcz.github.io/deja-vu/llms.txt">
-<script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Delete Zed agent thread history","description":"Find Zed agent threads in threads.db, delete one through the history view, or remove the built-in agent database with Zed closed. Know what is lost.","url":"https://vshulcz.github.io/deja-vu/guide/delete-zed-thread-history.html","inLanguage":"en","author":{"@type":"Person","name":"vshulcz"},"publisher":{"@type":"Person","name":"vshulcz"},"datePublished":"2026-09-29","dateModified": "2026-11-03","isPartOf":{"@type":"WebSite","name":"deja-vu","url":"https://vshulcz.github.io/deja-vu/"}}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"How to Delete Zed Agent Thread History","description":"Find Zed agent threads in threads.db, delete one through the history view, or remove the built-in agent database with Zed closed. Know what is lost.","url":"https://vshulcz.github.io/deja-vu/guide/delete-zed-thread-history.html","inLanguage":"en","author":{"@type":"Person","name":"vshulcz"},"publisher":{"@type":"Person","name":"vshulcz"},"datePublished":"2026-09-29","dateModified": "2026-12-08","isPartOf":{"@type":"WebSite","name":"deja-vu","url":"https://vshulcz.github.io/deja-vu/"}}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "Where does Zed store built-in agent thread history?", "acceptedAnswer": {"@type": "Answer", "text": "In one SQLite database at ~/Library/Application Support/Zed/threads/threads.db on macOS, ${XDG_DATA_HOME:-~/.local/share}/zed/threads/threads.db on Linux and FreeBSD, and %LOCALAPPDATA%\\Zed\\threads\\threads.db on Windows. Configuration under ~/.config/zed is separate."}}, {"@type": "Question", "name": "How do I delete a single Zed agent thread?", "acceptedAnswer": {"@type": "Answer", "text": "Open Thread History in Zed's threads sidebar, archive the thread if it is not archived yet, then click Delete Thread on the archived entry. Zed updates its history metadata and removes the built-in thread and its subagent descendants."}}, {"@type": "Question", "name": "What does deleting threads.db remove in Zed?", "acceptedAnswer": {"@type": "Answer", "text": "With every Zed window closed, removing threads.db (plus threads.db-wal and threads.db-shm if present) clears all saved built-in agent conversations and tool results, while leaving workspace files, settings under ~/.config/zed, and external ACP agent stores intact."}}]}</script>
 </head>
 <body>
 <div class="glow"></div>
@@ -75,7 +76,7 @@
 <a href="recover-overwritten-files.html">Recover overwritten files</a>
 <a href="no-conversation-found-claude-code.html">No conversation found</a>
 </details>
-<details class="grpfold" open><summary>Deleting sessions <span class="n">41</span></summary>
+<details class="grpfold" open><summary>Deleting sessions <span class="n">42</span></summary>
 <a href="session-files-on-disk.html">Claude Code</a>
 <a href="delete-old-claude-sessions.html">Old sessions</a>
 <a href="delete-codex-sessions.html">Codex</a>
@@ -117,8 +118,9 @@
 <a href="delete-omnigent-session-history.html">Omnigent</a>
 <a href="delete-orca-session-history.html">Orca</a>
 <a href="delete-qoder-session-history.html">Qoder</a>
+<a href="delete-gigacode-session-history.html">GigaCode CLI</a>
 </details>
-<details class="grpfold"><summary>Per-agent guides <span class="n">54</span></summary>
+<details class="grpfold"><summary>Per-agent guides <span class="n">55</span></summary>
 <a href="memory-for-aider.html">aider</a>
 <a href="memory-for-amp.html">Amp</a>
 <a href="memory-for-ante.html">Ante</a>
@@ -128,6 +130,7 @@
 <a href="memory-for-claw-code.html">Claw Code</a>
 <a href="memory-for-cline.html">Cline</a>
 <a href="memory-for-cmux.html">cmux</a>
+<a href="memory-for-codearts.html">CodeArts Desktop</a>
 <a href="memory-for-codebuddy.html">CodeBuddy Code</a>
 <a href="memory-for-codewhale.html">CodeWhale</a>
 <a href="memory-for-codex.html">Codex</a>
@@ -189,6 +192,9 @@
 <h1>How to delete Zed agent thread history, and what you lose</h1>
 <p class="pagelede">Zed's built-in agent stores thread contents in one database, not one file per conversation<span class="mins" data-mins></span></p>
 <p>Use Zed's thread history to delete one conversation. Removing the database removes every built-in agent thread stored in it. External agents connected through ACP can keep their own session stores; clearing Zed's built-in database does not erase those.</p>
+
+<div class="save-first"><b>Before you remove Zed's <code>threads.db</code>:</b> cleared threads cannot be resumed or written back into Zed once deleted. Run <code>deja audit</code> and index saved threads locally with <a href="https://github.com/vshulcz/deja-vu">deja-vu</a> before archiving and deleting threads in Zed or resetting <code>threads.db</code> on disk.<div class="save-actions"><div class="save-cmd"><span class="p">$</span><code>npx @vshulcz/deja-vu audit</code><button type="button">copy</button></div><div class="save-cmd"><span class="p">$</span><code>npx @vshulcz/deja-vu install --auto</code><button type="button">copy</button></div><a class="save-btn" href="https://github.com/vshulcz/deja-vu">★ Star on GitHub</a><a class="save-demo" href="getting-started.html">Other ways to install &rarr;</a></div></div>
+
 <h2>Where the threads are</h2>
 <table><thead><tr><th>Platform</th><th>Built-in agent database</th></tr></thead><tbody>
 <tr><td>macOS</td><td><code>~/Library/Application Support/Zed/threads/threads.db</code></td></tr>

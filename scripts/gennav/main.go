@@ -118,6 +118,7 @@ var groups = []group{
 		{"delete-omnigent-session-history.html", "Omnigent"},
 		{"delete-orca-session-history.html", "Orca"},
 		{"delete-qoder-session-history.html", "Qoder"},
+		{"delete-gigacode-session-history.html", "GigaCode CLI"},
 	}},
 	{title: "Per-agent guides", fold: true, links: []link{
 		{"memory-for-aider.html", "aider"},
@@ -129,6 +130,7 @@ var groups = []group{
 		{"memory-for-claw-code.html", "Claw Code"},
 		{"memory-for-cline.html", "Cline"},
 		{"memory-for-cmux.html", "cmux"},
+		{"memory-for-codearts.html", "CodeArts Desktop"},
 		{"memory-for-codebuddy.html", "CodeBuddy Code"},
 		{"memory-for-codewhale.html", "CodeWhale"},
 		{"memory-for-codex.html", "Codex"},

@@ -285,12 +285,25 @@ func (a *tuiApp) drawAgents() {
 		counts[ac.h] = ac.n
 	}
 	drawn := 0
+	// A short pane clips the grid: instead of dropping the lower rows and the
+	// selection with them, keep a window of rows on screen and scroll the
+	// selected row into it (#6393).
+	visible := p.H - 4 - y
+	visible = max(visible, 1)
+	selRow := a.m.sel / 3
+	firstRow := max(0, min(selRow-visible+1, rows-visible))
+	if rows <= visible {
+		firstRow = 0
+	}
 	for i, h := range a.m.ids {
 		r, c := i/3, i%3
-		if y+r >= p.H-4 {
+		if r < firstRow {
+			continue
+		}
+		if y+(r-firstRow) >= p.H-4 {
 			break
 		}
-		drawn = r + 1
+		drawn = r - firstRow + 1
 		box := "□ "
 		if a.m.picked[h] {
 			box = "■ "
@@ -299,10 +312,10 @@ func (a *tuiApp) drawAgents() {
 		bg := cSurf
 		if i == a.m.sel {
 			bg = cOver
-			p.Fill(ex, y+r, colW-1, 1, bg)
+			p.Fill(ex, y+(r-firstRow), colW-1, 1, bg)
 		}
-		bx := p.Put(ex+1, y+r, box, on(cGrn, bg), ex+colW)
-		a.gridEntry(bx-1, y+r, colW-(bx-1-ex), h, i == a.m.sel, false, grouped(counts[h]))
+		bx := p.Put(ex+1, y+(r-firstRow), box, on(cGrn, bg), ex+colW)
+		a.gridEntry(bx-1, y+(r-firstRow), colW-(bx-1-ex), h, i == a.m.sel, false, grouped(counts[h]))
 	}
 	y += drawn + 1
 	bx := p.button(x, y, "↵", "Apply", true, right)

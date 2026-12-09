@@ -106,13 +106,17 @@ _deja_completion() {
             fi
             ;;
         bench)
-            if (( COMP_CWORD == 2 )); then
-                COMPREPLY=( $(compgen -W "recall context prompt block ingest read live experience blame how fix" -- "$cur") )
-            elif [[ "$prev" == "--seed" ]]; then
+            if [[ "$prev" == "--seed" ]]; then
                 COMPREPLY=()
             elif [[ "$action" == "live" ]]; then
                 COMPREPLY=( $(compgen -W "--delivery --json" -- "$cur") )
-            elif [[ "$action" == "recall" || "$action" == "context" || "$action" == "prompt"|| "$action" == "block" || "$action" == "ingest" || "$action" == "read" || "$action" == "experience" || "$action" == "blame" || "$action" == "how" || "$action" == "fix" ]]; then
+            elif (( COMP_CWORD == 2 )) && [[ "$cur" != -* ]]; then
+                COMPREPLY=( $(compgen -W "recall context prompt block ingest read live experience blame how fix" -- "$cur") )
+            else
+                # Bare bench, and a flag that led it: either way no mode word
+                # sits in COMP_WORDS[2], so --json and --seed stay on offer
+                # until one appears (a leading flag used to dead-end every
+                # branch once COMP_CWORD passed 2).
                 COMPREPLY=( $(compgen -W "--json --seed" -- "$cur") )
             fi
             ;;
@@ -273,6 +277,8 @@ _deja_completion() {
                 COMPREPLY=( $(compgen -W "$harnesses" -- "$cur") )
             elif [[ "$prev" == "--role" ]]; then
                 COMPREPLY=( $(compgen -W "%ROLES%" -- "$cur") )
+            elif [[ "$prev" == "--html" || "$prev" == "--card" ]]; then
+                COMPREPLY=( $(compgen -f -- "$cur") )
             elif [[ "$prev" == "--project" || "$prev" == "--since" ]]; then
                 COMPREPLY=()
             else
@@ -285,15 +291,22 @@ _deja_completion() {
             elif [[ "$action" == "export" ]]; then
                 if [[ "$prev" == "--peer" ]]; then
                     COMPREPLY=()
-                else
+                elif [[ "$cur" == -* ]]; then
                     COMPREPLY=( $(compgen -W "--full --include-imported --peer --defer-watermark" -- "$cur") )
+                else
+                    COMPREPLY=( $(compgen -d -- "$cur") )
                 fi
             elif [[ "$action" == "ssh" ]]; then
                 COMPREPLY=( $(compgen -W "--pull --full --both" -- "$cur") )
-            elif [[ "$action" == "forget" ]]; then
+            elif [[ "$action" == "import" || "$action" == "ack" ]]; then
+                COMPREPLY=( $(compgen -d -- "$cur") )
+            elif [[ "$action" == "forget" || "$action" == "--full" ]]; then
                 COMPREPLY=()
             else
-                COMPREPLY=( $(compgen -d -- "$cur") )
+                # Every valid sub-action has its branch above; whatever lands
+                # here is a typo, and offering directory names for it reads as
+                # deja accepting the word.
+                COMPREPLY=()
             fi
             ;;
         show)
@@ -489,7 +502,9 @@ _deja() {
       _arguments '--json[print JSON]' '--harness=[filter by harness]:harness:($harnesses)' '--project=[filter by project]:project:' '--limit=[maximum items]:count:' '1:revision:'
       ;;
     bench)
-      if (( CURRENT == 3 )); then
+      if [[ "$words[CURRENT-1]" == "--seed" ]]; then
+        :
+      elif (( CURRENT == 3 )) && [[ "$words[CURRENT]" != -* ]]; then
         _values 'benchmark' recall context prompt block ingest read live experience blame how fix
       elif [[ "$words[3]" == "live" ]]; then
         _arguments '--delivery[audit harness delivery wiring and push/pull efficiency]' '--json[print JSON]'
@@ -596,7 +611,7 @@ _deja() {
         _arguments '1:directory:_files -/'
       elif [[ "$words[3]" == "forget" ]]; then
         _arguments '1:host:'
-      else
+      elif [[ "$words[3]" == "ssh" ]]; then
         _arguments '--pull[pull from the remote]' '--full[transfer all records]' '--both[transfer in both directions]' '1:host:'
       fi
       ;;
@@ -717,6 +732,8 @@ complete -c deja -n '__fish_seen_subcommand_from origin review' -l harness -r -a
 complete -c deja -n '__fish_seen_subcommand_from origin review' -l project -r
 complete -c deja -n '__fish_seen_subcommand_from origin review' -l limit -r
 complete -c deja -n '__fish_seen_subcommand_from bench; and not __fish_seen_subcommand_from recall context prompt block ingest read live experience blame how fix' -a 'recall context prompt block ingest read live experience blame how fix'
+complete -c deja -n '__fish_seen_subcommand_from bench; and not __fish_seen_subcommand_from recall context prompt block ingest read live experience blame how fix' -l json
+complete -c deja -n '__fish_seen_subcommand_from bench; and not __fish_seen_subcommand_from recall context prompt block ingest read live experience blame how fix' -l seed -r
 complete -c deja -n '__fish_seen_subcommand_from bench; and __fish_seen_subcommand_from recall context prompt block ingest read live experience blame how fix' -l json
 complete -c deja -n '__fish_seen_subcommand_from bench; and __fish_seen_subcommand_from live' -l delivery -d 'Audit harness delivery wiring and push/pull efficiency'
 complete -c deja -n '__fish_seen_subcommand_from bench; and __fish_seen_subcommand_from recall context prompt block ingest read experience blame how fix' -l seed -r
@@ -935,8 +952,8 @@ Register-ArgumentCompleter -Native -CommandName deja -ScriptBlock {
                 else { @('--json', '--harness', '--project', '--limit') }
             }
             'bench' {
-                if ($argumentPosition -eq 1) { @('recall', 'context', 'prompt', 'block', 'ingest', 'read', 'live', 'experience', 'blame', 'how', 'fix') }
-                elseif ($previous -eq '--seed') { @() }
+                if ($previous -eq '--seed') { @() }
+                elseif ($argumentPosition -eq 1 -and $wordToComplete -notlike '-*') { @('recall', 'context', 'prompt', 'block', 'ingest', 'read', 'live', 'experience', 'blame', 'how', 'fix') }
                 elseif ($action -eq 'live') { @('--delivery', '--json') }
                 else { @('--json', '--seed') }
             }
@@ -1018,7 +1035,7 @@ Register-ArgumentCompleter -Native -CommandName deja -ScriptBlock {
             'stats' {
                 if ($previous -eq '--harness') { $harnesses }
                 elseif ($previous -eq '--role') { $roles }
-                elseif ($previous -in @('--project', '--since')) { @() }
+                elseif ($previous -in @('--project', '--since', '--html', '--card')) { @() }
                 else { @('--json', '--impact', '--year', '--html', '--redaction', '--card', '--no-index', '--harness', '--project', '--since', '--role') }
             }
             'sync' {

@@ -2713,6 +2713,18 @@ func checkCompletionDispatch(t *testing.T, cases []completionDispatchCase) {
 func TestBenchCompletionDispatch(t *testing.T) {
 	checkCompletionDispatch(t, []completionDispatchCase{
 		{[]string{"deja", "bench", ""}, []string{"recall", "context", "prompt", "block", "ingest", "read", "live", "experience", "blame", "how", "fix"}, []string{}},
+		// Bare `deja bench` accepts --json and --seed without naming a benchmark
+		// (#6400): the flags are offered at the first position too, and the
+		// token right after --seed completes nothing.
+		{[]string{"deja", "bench", "--"}, []string{"--json", "--seed"}, []string{}},
+		{[]string{"deja", "bench", "--seed", ""}, []string{}, []string{"--json", "--seed"}},
+		// A leading flag must not dead-end the dispatch once COMP_CWORD
+		// passes 2: the flags stay on offer until a mode word appears (#6400
+		// review), with or without a value in between.
+		{[]string{"deja", "bench", "--json", "--"}, []string{"--json", "--seed"}, []string{}},
+		{[]string{"deja", "bench", "--seed", "42", "--"}, []string{"--json", "--seed"}, []string{}},
+		{[]string{"deja", "bench", "--json", ""}, []string{"--json", "--seed"}, []string{"--delivery"}},
+		{[]string{"deja", "bench", "--seed", "42", ""}, []string{"--json", "--seed"}, []string{"--delivery"}},
 		{[]string{"deja", "bench", "context", "--"}, []string{"--json", "--seed"}, []string{}},
 		{[]string{"deja", "bench", "prompt", "--"}, []string{"--json", "--seed"}, []string{}},
 		{[]string{"deja", "bench", "block", "--"}, []string{"--json", "--seed"}, []string{}},
@@ -2908,7 +2920,41 @@ func TestSyncCompletionDispatch(t *testing.T) {
 		{[]string{"deja", "sync", "ssh", "--"}, []string{"--pull", "--full", "--both"}, []string{"--include-imported", "--peer"}},
 		{[]string{"deja", "sync", "forget", "--"}, []string{}, []string{"--list", "--pull", "--full", "--both", "--peer"}},
 		{[]string{"deja", "sync", "import", "--"}, []string{}, []string{"--include-imported", "--peer", "--both"}},
+		// A mistyped sub-action is not a directory: the bash fallback used to
+		// run compgen -d for it (#6402 review), so `deja sync --ful ""` listed
+		// directory names as though deja accepted the word.
+		{[]string{"deja", "sync", "expor", "--"}, []string{}, []string{"--pull", "--both"}},
+		{[]string{"deja", "sync", "--ful", ""}, []string{}, []string{"--pull", "--both", "--peer"}},
+		{[]string{"deja", "sync", "expot", "--"}, []string{}, []string{"--pull", "--both", "--peer"}},
+		// sync --full takes no directory or further argument (#6402): bare sync
+		// with --full as the action completes nothing, not ssh flags. zsh offered
+		// --pull/--full/--both and a host word there; the dispatch harness runs in
+		// an empty directory, so the bash directory leg of the same bug is checked
+		// structurally in TestSyncCompletionScopesFlagsAndPaths below.
+		{[]string{"deja", "sync", "--full", "--"}, []string{}, []string{"--pull", "--both", "--peer"}},
+		{[]string{"deja", "sync", "--full", ""}, []string{}, []string{"--pull", "--both"}},
 	})
+}
+
+// The bash and zsh sync blocks after the sub-action (#6402): export completes
+// flags AND a directory, import and ack complete a directory, and --full as the
+// action completes neither directories (bash ran `compgen -d` for it) nor the
+// ssh flags (zsh offered them for any unknown word).
+func TestSyncCompletionScopesFlagsAndPaths(t *testing.T) {
+	bash := shellCommandBlock("bash", emittedCompletion(t, "bash"), "sync")
+	if !strings.Contains(bash, `compgen -d`) {
+		t.Errorf("bash sync block completes no directories:\n%s", bash)
+	}
+	if !strings.Contains(bash, `"$action" == "--full"`) {
+		t.Errorf("bash sync block does not stop completion after sync --full:\n%s", bash)
+	}
+	zsh := shellCommandBlock("zsh", emittedCompletion(t, "zsh"), "sync")
+	if _, _, ok := strings.Cut(zsh, `"$words[3]" == "ssh"`); !ok {
+		t.Fatalf("zsh sync block does not scope the ssh flags:\n%s", zsh)
+	}
+	if after, _, _ := strings.Cut(zsh, `"ssh" ]]`); strings.Contains(after, "--pull") {
+		t.Errorf("zsh sync block offers ssh flags outside sync ssh:\n%s", zsh)
+	}
 }
 
 // update sat in the no-argument list in every script, so Tab offered nothing
@@ -2941,6 +2987,11 @@ func TestLastAndStatsCompletionValueDispatch(t *testing.T) {
 		{"deja last --from <Tab>", nil},
 		{"deja stats --project <Tab>", nil},
 		{"deja stats --since <Tab>", nil},
+		// --html and --card take a file path, not another stats flag (#6401):
+		// bash completes files (an empty directory offers none) and PowerShell
+		// offers nothing, so in both shells the stats flags must be absent.
+		{"deja stats --html <Tab>", nil},
+		{"deja stats --card <Tab>", nil},
 
 		// Once the value is complete, the next word may be another flag.
 		{"deja last --project sample-project <Tab>", lastFlags},
@@ -3380,7 +3431,9 @@ func TestCompletionLastAndStatsLeaveValuesAlone(t *testing.T) {
 		{"bash", "stats", `elif [[ "$prev" == "--project" || "$prev" == "--since" ]]; then
                 COMPREPLY=()`},
 		{"powershell", "last", `elseif ($previous -in @('--project', '--since', '--from')) { @() }`},
-		{"powershell", "stats", `elseif ($previous -in @('--project', '--since')) { @() }`},
+		// --html and --card take a file path too (#6401), so they join the
+		// value flags whose completion offers nothing.
+		{"powershell", "stats", `elseif ($previous -in @('--project', '--since', '--html', '--card')) { @() }`},
 	} {
 		t.Run(tc.shell+"/"+tc.command, func(t *testing.T) {
 			block := shellCommandBlock(tc.shell, emittedCompletion(t, tc.shell), tc.command)

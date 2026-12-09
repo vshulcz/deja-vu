@@ -499,7 +499,7 @@ func compactionRecovery(dir, sessionID, cwd string) (index.CompactionState, stri
 		return index.CompactionState{}, ""
 	}
 	pol := policy.Load()
-	if !pol.Allows(policy.ActivationAuto, state.Project) || pol.Ignored(state.TranscriptPath, state.Workspace) {
+	if !policyAllowsProject(pol, policy.ActivationAuto, state.Project) || pol.Ignored(state.TranscriptPath, state.Workspace) {
 		return index.CompactionState{}, ""
 	}
 	ledger := loadSeen(dir)
