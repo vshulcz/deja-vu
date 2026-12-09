@@ -109,6 +109,29 @@ func TestShellLayerAndSyncCLIEdgeBranches(t *testing.T) {
 	if serr := runSync(dir, []string{"ack", "   "}); serr == nil || !strings.Contains(serr.Error(), "needs a directory") {
 		t.Errorf("sync ack blank dir err = %v", serr)
 	}
+	// A directory never starts with a flag character; before #6399, "--full" was
+	// passed to CommitExportReceipt as a path and the command exited 0 silently
+	if serr := runSync(dir, []string{"ack", "--full"}); serr == nil || !strings.Contains(serr.Error(), `unknown flag "--full"`) {
+		t.Errorf("sync ack flag arg err = %v", serr)
+	}
+	// Same for a host: before #6399 it surfaced as "deja does not know a machine called --full"
+	if serr := runSync(dir, []string{"forget", "--full"}); serr == nil || !strings.Contains(serr.Error(), `unknown flag "--full"`) {
+		t.Errorf("sync forget flag arg err = %v", serr)
+	}
+	// A flag combined with a target hits the length check first without the
+	// scan-before-count order: both orders must report the unknown flag (#6399 review)
+	if serr := runSync(dir, []string{"ack", "--full", dir}); serr == nil || !strings.Contains(serr.Error(), `unknown flag "--full"`) {
+		t.Errorf("sync ack flag-before-dir err = %v", serr)
+	}
+	if serr := runSync(dir, []string{"ack", dir, "--full"}); serr == nil || !strings.Contains(serr.Error(), `unknown flag "--full"`) {
+		t.Errorf("sync ack flag-after-dir err = %v", serr)
+	}
+	if serr := runSync(dir, []string{"forget", "--full", "host"}); serr == nil || !strings.Contains(serr.Error(), `unknown flag "--full"`) {
+		t.Errorf("sync forget flag-before-host err = %v", serr)
+	}
+	if serr := runSync(dir, []string{"forget", "host", "--full"}); serr == nil || !strings.Contains(serr.Error(), `unknown flag "--full"`) {
+		t.Errorf("sync forget flag-after-host err = %v", serr)
+	}
 	if serr := runSync(dir, []string{"ack", t.TempDir()}); serr != nil {
 		t.Errorf("sync ack clean dir err = %v", serr)
 	}
