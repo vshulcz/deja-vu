@@ -70,8 +70,8 @@ func startMockReleaseServer(t *testing.T, cfg mockReleaseConfig) *mockReleaseSer
 			w.WriteHeader(http.StatusNotFound)
 			return
 		}
-		version := strings.TrimPrefix(tag, "v")
-		wantArchive := fmt.Sprintf("deja-vu_%s_%s_%s.tar.gz", version, archiveOS, archiveArch)
+		releaseVer := strings.TrimPrefix(tag, "v")
+		wantArchive := fmt.Sprintf("deja-vu_%s_%s_%s.tar.gz", releaseVer, archiveOS, archiveArch)
 		switch file {
 		case wantArchive:
 			w.Header().Set("Content-Type", "application/gzip")
@@ -85,7 +85,7 @@ func startMockReleaseServer(t *testing.T, cfg mockReleaseConfig) *mockReleaseSer
 				digest = strings.Repeat("0", 64)
 			}
 			w.Header().Set("Content-Type", "text/plain")
-			fmt.Fprintf(w, "%s  %s\n", digest, wantArchive)
+			fmt.Fprintf(w, "%s  %s\n", digest, wantArchive) //nolint:gosec // test server returns plain text checksums
 		default:
 			w.WriteHeader(http.StatusNotFound)
 		}
