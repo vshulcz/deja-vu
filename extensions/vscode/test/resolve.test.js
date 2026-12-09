@@ -74,6 +74,35 @@ test("wellKnown uses the default home Scoop path when SCOOP is not set", () => {
   assert.ok(!candidates.some((candidate) => candidate.includes("\\Scoop\\shims\\deja.exe")));
 });
 
+test("wellKnown ignores a blank SCOOP environment variable", () => {
+  const home = "C:\\Users\\alex";
+  const defaultScoopBin = path.win32.join(home, "scoop", "shims", "deja.exe");
+  const candidates = wellKnown(home, "win32", {
+    LOCALAPPDATA: path.win32.join(home, "AppData", "Local"),
+    SCOOP: "   ",
+  });
+
+  assert.ok(candidates.includes(defaultScoopBin));
+  assert.equal(
+    candidates.filter((candidate) => candidate.toLowerCase().includes("\\shims\\deja.exe")).length,
+    1,
+  );
+});
+
+test("wellKnown deduplicates Scoop paths when SCOOP matches the default home", () => {
+  const home = "C:\\Users\\alex";
+  const scoopBin = path.win32.join(home, "scoop", "shims", "deja.exe");
+  const candidates = wellKnown(home, "win32", {
+    LOCALAPPDATA: path.win32.join(home, "AppData", "Local"),
+    SCOOP: path.win32.join(home, "scoop"),
+  });
+
+  assert.equal(
+    candidates.filter((candidate) => candidate.toLowerCase() === scoopBin.toLowerCase()).length,
+    1,
+  );
+});
+
 test("resolveDejaBinary resolves a WinGet installation on Windows", () => {
   const home = "C:\\Users\\alex";
   const local = "C:\\Users\\alex\\AppData\\Local";
