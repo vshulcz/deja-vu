@@ -13,13 +13,41 @@ need() {
   command -v "$1" >/dev/null 2>&1 || fail "missing required command: $1"
 }
 
-yes=0
-for arg in "$@"; do
-  if [ "$arg" = "--yes" ]; then
-    yes=1
-  else
-    fail "unknown option: $arg"
+append_path_line() {
+  rc_file=$1
+  rc_line=$2
+  rc_dir=$(dirname "$rc_file")
+  mkdir -p "$rc_dir"
+  if [ -f "$rc_file" ] && grep -Fqx "$rc_line" "$rc_file"; then
+    printf '%s already configured in %s\n' "$dest_dir" "$rc_file"
+    return 0
   fi
+  printf '%s\n' "$rc_line" >> "$rc_file"
+  printf 'updated %s\n' "$rc_file"
+}
+
+yes=0
+requested_version=${DEJA_INSTALL_VERSION:-}
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --yes)
+      yes=1
+      ;;
+    --version)
+      [ "$#" -ge 2 ] || fail "missing value for --version"
+      shift
+      [ -n "$1" ] || fail "missing value for --version"
+      requested_version=$1
+      ;;
+    --version=*)
+      requested_version=${1#--version=}
+      [ -n "$requested_version" ] || fail "missing value for --version"
+      ;;
+    *)
+      fail "unknown option: $1"
+      ;;
+  esac
+  shift
 done
 
 need curl
@@ -37,25 +65,39 @@ case "$arch" in
   *) fail "unsupported arch: $arch" ;;
 esac
 
-latest_url="https://github.com/$repo/releases/latest"
+base_url=${DEJA_INSTALL_BASE_URL:-https://github.com}
+base_url=${base_url%/}
+
 tag=""
-effective=$(curl -fsSLI -o /dev/null -w '%{url_effective}' "$latest_url" 2>/dev/null || true)
-case "$effective" in
-  */releases/tag/*)
-    tag=${effective##*/releases/tag/}
-    tag=${tag%%[?#]*}
-    tag=${tag%/}
-    ;;
-esac
-if [ -z "$tag" ]; then
-  api="https://api.github.com/repos/$repo/releases/latest"
-  tag=$(curl -fsSL "$api" | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | sed -n '1p')
+if [ -n "$requested_version" ]; then
+  case "$requested_version" in
+    v*) tag=$requested_version ;;
+    *) tag="v$requested_version" ;;
+  esac
+else
+  latest_url="$base_url/$repo/releases/latest"
+  effective=$(curl -fsSLI -o /dev/null -w '%{url_effective}' "$latest_url" 2>/dev/null || true)
+  case "$effective" in
+    */releases/tag/*)
+      tag=${effective##*/releases/tag/}
+      tag=${tag%%[?#]*}
+      tag=${tag%/}
+      ;;
+  esac
+  if [ -z "$tag" ]; then
+    if [ -n "${DEJA_INSTALL_API_BASE_URL:-}" ]; then
+      api="${DEJA_INSTALL_API_BASE_URL%/}/repos/$repo/releases/latest"
+    else
+      api="https://api.github.com/repos/$repo/releases/latest"
+    fi
+    tag=$(curl -fsSL "$api" | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | sed -n '1p')
+  fi
 fi
 [ -n "$tag" ] || fail "could not detect latest release tag"
 version=${tag#v}
 
 archive="deja-vu_${version}_${os}_${arch}.tar.gz"
-base="https://github.com/$repo/releases/download/$tag"
+base="$base_url/$repo/releases/download/$tag"
 if [ -n "${DEJA_INSTALL_TMPDIR:-}" ]; then
   tmp=$DEJA_INSTALL_TMPDIR
 else
@@ -110,23 +152,38 @@ case ":$PATH:" in
   *)
     shell=$(basename "${SHELL:-}")
     case "$shell" in
-      zsh) rc="$HOME/.zshrc" ;;
-      bash) rc="$HOME/.bashrc" ;;
-      *) rc="$HOME/.profile" ;;
+      zsh)
+        rc="$HOME/.zshrc"
+        line="export PATH=\"$dest_dir:\$PATH\""
+        ;;
+      bash)
+        rc="$HOME/.bashrc"
+        line="export PATH=\"$dest_dir:\$PATH\""
+        ;;
+      fish)
+        rc="${XDG_CONFIG_HOME:-$HOME/.config}/fish/config.fish"
+        line="fish_add_path \"$dest_dir\""
+        ;;
+      *)
+        rc="$HOME/.profile"
+        line="export PATH=\"$dest_dir:\$PATH\""
+        ;;
     esac
-    line="export PATH=\"$dest_dir:\$PATH\""
     # stdin is the script itself under the documented `curl … | sh`, so a
     # guard on stdin being a terminal can never be true for anyone following
     # the README. The controlling terminal is still there, and reading the
     # answer from it is what makes the offer reachable at all. No terminal
     # (CI, a Dockerfile) falls through to the message and never blocks.
-    if [ "$yes" -eq 0 ] && [ -t 1 ] && [ -r /dev/tty ]; then
+    if [ -f "$rc" ] && grep -Fqx "$line" "$rc"; then
+      printf '%s already configured in %s\n' "$dest_dir" "$rc"
+    elif [ "$yes" -eq 1 ]; then
+      append_path_line "$rc" "$line"
+    elif [ -t 1 ] && [ -r /dev/tty ]; then
       printf 'deja install: append %s to %s? [y/N] ' "$line" "$rc"
       read -r answer < /dev/tty
       case "$answer" in
         y|Y|yes|YES)
-          printf '%s\n' "$line" >> "$rc"
-          printf 'updated %s\n' "$rc"
+          append_path_line "$rc" "$line"
           ;;
         *) printf 'PATH unchanged. Add this line to %s:\n  %s\n' "$rc" "$line" ;;
       esac
