@@ -66,6 +66,11 @@ func (a *tuiApp) askForget() {
 }
 
 func (a *tuiApp) handleForget(ev tui.Event) {
+	// An Alt chord belongs to the pane switcher, not to this prompt: Alt+Enter
+	// forgot the session, and Alt+q / Alt+n / Alt+Esc closed the prompt (#6392).
+	if ev.Alt {
+		return
+	}
 	switch ev.Key { //nolint:exhaustive // other keys leave the prompt open
 	case tui.KeyEnter:
 		a.modal = modalNone

@@ -505,7 +505,7 @@ func isTopLevelShellFlag(args []string) bool {
 	if len(args) == 0 {
 		return false
 	}
-	return args[0] == "-c" || args[0] == "-lc" || (args[0] == "-l" && len(args) > 1 && args[1] == "-c")
+	return args[0] == "-c" || args[0] == "-lc" || (args[0] == "-l" && len(args) > 1 && args[1] == "-c") //nolint:gosec // len(args) == 0 returned above
 }
 
 func cmdVersion(_ string, rest []string) error {
@@ -664,7 +664,6 @@ func cmdIndex(dir string, rest []string) error {
 		// suppressed until the retry window, and readWarmupStatus tells the
 		// agent memory is on its way (#839).
 		recordWarmupCompleted(dir)
-		clearWarmupSentinel()
 		fmt.Fprintf(said, "deja: index is up to date (%d session%s)\n", n, pluralS(n))
 		printRetentionDue(said, time.Now())
 		// Up to date with what it could read: a path it may not read is
@@ -678,6 +677,7 @@ func cmdIndex(dir string, rest []string) error {
 			fmt.Fprintln(os.Stderr, "deja: the exclude list changed since this index was built — `deja index --rebuild` applies it to sessions already indexed")
 		}
 		sayAliasesChanged(dir)
+		clearWarmupSentinel()
 		if allowPartial {
 			return nil
 		}
@@ -724,7 +724,6 @@ func cmdIndex(dir string, rest []string) error {
 		return ensureError(dir, err)
 	}
 	recordWarmupCompleted(dir)
-	clearWarmupSentinel()
 	// Inside the branch, not in its initializer: Go runs an `if` initializer
 	// before it tests the condition, so the freshness walk — every registered
 	// store, every candidate statted, the longest part of this command on a slow
@@ -807,6 +806,7 @@ func cmdIndex(dir string, rest []string) error {
 	if b := index.LastBuild; !b.Initial && b.Messages > 0 && logoWanted(os.Stdout) && os.Getenv("DEJA_WARMUP_SENTINEL") == "" {
 		fmt.Fprintf(said, "deja: indexed %d session%s, %d message%s%s\n", b.Sessions, pluralS(b.Sessions), b.Messages, pluralS(b.Messages), tookSuffix(b.Took))
 	}
+	clearWarmupSentinel()
 	if allowPartial {
 		return nil
 	}

@@ -118,6 +118,7 @@ var groups = []group{
 		{"delete-omnigent-session-history.html", "Omnigent"},
 		{"delete-orca-session-history.html", "Orca"},
 		{"delete-qoder-session-history.html", "Qoder"},
+		{"delete-gigacode-session-history.html", "GigaCode CLI"},
 	}},
 	{title: "Per-agent guides", fold: true, links: []link{
 		{"memory-for-aider.html", "aider"},

@@ -44,7 +44,7 @@ func AiderSessionAt(path string, offset int64, launch time.Time) string {
 		line := strings.TrimRight(strings.TrimPrefix(raw, "\ufeff"), " \t\r\n")
 		if !inFence && strings.HasPrefix(line, aiderSessionMark) {
 			idx++
-			ts, _ := time.ParseInLocation("2006-01-02 15:04:05", strings.TrimSpace(strings.TrimPrefix(line, aiderSessionMark)), time.Local)
+			ts, _ := time.ParseInLocation("2006-01-02 15:04:05", strings.TrimSpace(strings.TrimPrefix(line, aiderSessionMark)), localZone())
 			id := aiderSessionID(path, ts, idx, starts)
 			if offset >= 0 && at >= offset && !ts.Before(from) && !ts.After(until) {
 				if found != "" {

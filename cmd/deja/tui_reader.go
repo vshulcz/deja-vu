@@ -310,6 +310,11 @@ func (a *tuiApp) handleReader(ev tui.Event) {
 	if ev.Kind != tui.EvKey {
 		return
 	}
+	// An Alt chord belongs to the pane switcher here too: Alt+Down and Alt+Up
+	// scrolled the session, and Alt+Backspace / Alt+Esc / Alt+q left it (#6392).
+	if ev.Alt {
+		return
+	}
 	switch ev.Key { //nolint:exhaustive // other keys do nothing here
 	case tui.KeyUp:
 		r.top--
