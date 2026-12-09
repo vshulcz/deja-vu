@@ -111,6 +111,40 @@ func TestReadPayloadAndReadBounded(t *testing.T) {
 			t.Fatalf("drained = %q, want %q", drained, two)
 		}
 	})
+
+	t.Run("strips_leading_bom_once_across_split_chunks", func(t *testing.T) {
+		stop := make(chan struct{})
+		defer close(stop)
+		// Two BOMs at stream start: only the first leading BOM should be stripped,
+		// even when 1-byte/2-byte reads split the prefix and payload boundary.
+		parts := [][]byte{
+			{0xEF},
+			{0xBB, 0xBF},
+			{0xEF, 0xBB},
+			{0xBF},
+			[]byte(`{"ok":true}`),
+		}
+		got := ReadBounded(&splitChunkReader{parts: parts, stop: stop}, time.Second, false)
+		want := append([]byte{0xEF, 0xBB, 0xBF}, []byte(`{"ok":true}`)...)
+		if !bytes.Equal(got, want) {
+			t.Fatalf("got %q, want %q", got, want)
+		}
+
+		// Valid JSON preceded by a 1-byte-split BOM should still stop early and keep interior BOM bytes.
+		stopEarly := make(chan struct{})
+		defer close(stopEarly)
+		bomJSON := append([]byte(`{"bom":"`), 0xEF, 0xBB, 0xBF, '"', '}')
+		partsValid := [][]byte{
+			{0xEF},
+			{0xBB},
+			{0xBF},
+			bomJSON,
+		}
+		gotEarly := ReadPayload(&splitChunkReader{parts: partsValid, stop: stopEarly}, 2*time.Second)
+		if !bytes.Equal(gotEarly, bomJSON) {
+			t.Fatalf("gotEarly = %q, want %q", gotEarly, bomJSON)
+		}
+	})
 }
 
 func TestDecodePromptTextAndNormalizePromptEvent(t *testing.T) {

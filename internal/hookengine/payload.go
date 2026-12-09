@@ -30,13 +30,19 @@ func ReadBounded(r io.Reader, wait time.Duration, stopAtValue bool) []byte {
 		defer close(done)
 		lr := io.LimitReader(r, 1<<20)
 		chunk := make([]byte, 32<<10)
+		bomChecked := false
 		for {
 			n, err := lr.Read(chunk)
 			if n > 0 {
 				mu.Lock()
 				buf = append(buf, chunk[:n]...)
-				if len(buf) >= len(utf8BOM) {
-					buf = bytes.TrimPrefix(buf, utf8BOM)
+				if !bomChecked {
+					if len(buf) >= len(utf8BOM) {
+						buf = bytes.TrimPrefix(buf, utf8BOM)
+						bomChecked = true
+					} else if !bytes.HasPrefix(utf8BOM, buf) {
+						bomChecked = true
+					}
 				}
 				whole := stopAtValue && endsAValue(buf) && json.Valid(buf)
 				mu.Unlock()
