@@ -35,12 +35,7 @@ func TestDisableEchoWindowsNilAndNonConsole(t *testing.T) {
 	restoreFile()
 	restoreFile()
 
-	r, w, err := os.Pipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer r.Close()
-	defer w.Close()
+	r, _ := newTestPipe(t)
 
 	restorePipe, ok := DisableEcho(r)
 	if ok {
@@ -274,6 +269,19 @@ func TestDecodeUTF16Key(t *testing.T) {
 	}
 }
 
+func newTestPipe(t *testing.T) (*os.File, *os.File) {
+	t.Helper()
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = r.Close()
+		_ = w.Close()
+	})
+	return r, w
+}
+
 func TestPipeFallbackDetectionAndMakeRaw(t *testing.T) {
 	pipeCases := []struct {
 		name string
@@ -292,12 +300,7 @@ func TestPipeFallbackDetectionAndMakeRaw(t *testing.T) {
 		}
 	}
 
-	r, w, err := os.Pipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer r.Close()
-	defer w.Close()
+	r, w := newTestPipe(t)
 
 	if !isPipe(r) {
 		t.Error("isPipe(os.Pipe()) = false, want true")
