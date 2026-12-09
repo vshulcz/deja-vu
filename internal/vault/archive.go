@@ -930,7 +930,7 @@ func (cw *chunkWriter) flushChunk(final bool) error {
 		flag = 1
 	}
 	aad := [5]byte{'D', 'J', 'V', '1', flag}
-	sealed := cw.aead.Seal(nil, nonce[:], cw.buf, aad[:])
+	sealed := cw.aead.Seal(nil, nonce[:], cw.buf, aad[:]) //nolint:gosec // nonce combines random streamID and monotonic chunk sequence
 	cw.buf = cw.buf[:0]
 
 	var hdr [5]byte

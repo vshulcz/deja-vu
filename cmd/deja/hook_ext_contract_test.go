@@ -236,7 +236,7 @@ func TestHookExtLiveMultiRuntimeRoundTrip(t *testing.T) {
 	// ENOENT rather than probing EXE/wellKnown paths where a user install may live.
 	missingCmd := "deja-nonexistent-test-bin-9999"
 
-	runNodeModule := func(t *testing.T, script string, extraEnv map[string]string) string {
+	runNodeModule := func(t *testing.T, script string, extraEnv map[string]string) {
 		t.Helper()
 		nodeBin, lerr := exec.LookPath("node")
 		if lerr != nil {
@@ -266,7 +266,6 @@ func TestHookExtLiveMultiRuntimeRoundTrip(t *testing.T) {
 		if cerr != nil {
 			t.Fatalf("node round-trip failed: %v\n%s", cerr, out)
 		}
-		return string(out)
 	}
 
 	t.Run("node_opencode", func(t *testing.T) {
