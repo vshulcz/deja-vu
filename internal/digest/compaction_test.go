@@ -2115,3 +2115,251 @@ func TestCompactionContinuityPrecision(t *testing.T) {
 		}
 	})
 }
+
+func TestStandingRulesProposalTargetAndPolarityPrecision(t *testing.T) {
+	t.Run("multi-paragraph status before prose question does not misattribute entity", func(t *testing.T) {
+		cases := []struct {
+			name      string
+			assistant string
+			user      string
+			forbid    string
+		}{
+			{
+				name:      "flag in status paragraph before prose PR comment question",
+				assistant: "All tests with `-race` passed.\n\nWant me to post a PR comment?",
+				user:      "no, don't leave a comment on external PRs",
+				forbid:    "Do not suggest -race:",
+			},
+			{
+				name:      "declarative refusal after status flag and prose question",
+				assistant: "All tests with `-race` and `pkg/app/main.go` passed.\n\nWant me to post a PR comment?",
+				user:      "No, we review those manually before posting",
+				forbid:    "Do not suggest -race:",
+			},
+			{
+				name:      "single file in status paragraph before prose question",
+				assistant: "Updated `internal/store/wal.go` cleanly.\n\nWant me to open a draft PR?",
+				user:      "No, keep this local until the freeze lifts",
+				forbid:    "Do not suggest internal/store/wal.go:",
+			},
+			{
+				name:      "single slash command in status paragraph before prose question",
+				assistant: "Ran `/lint` with zero warnings.\n\nShould I push the branch?",
+				user:      "No, wait for the release tag first",
+				forbid:    "Do not suggest /lint:",
+			},
+			{
+				name:      "flag in first sentence before multi-entity question",
+				assistant: "I checked `pkg/ledger/entry.go` with `--fast-flush`. Should we also prune `pkg/ledger/archive.go` and `pkg/ledger/old.go`?",
+				user:      "No, legacy migrations still reference them",
+				forbid:    "Do not suggest --fast-flush:",
+			},
+			{
+				name:      "same-line exclamation before prose question",
+				assistant: "All `-race` tests passed! Want me to post a PR comment?",
+				user:      "no, don't leave a comment on external PRs",
+				forbid:    "Do not suggest -race:",
+			},
+			{
+				name:      "same-line semicolon and earlier question before prose question",
+				assistant: "Did `-race` pass? Yes; all checks are green! Want me to post a PR comment?",
+				user:      "No, we review external PR comments manually",
+				forbid:    "Do not suggest -race:",
+			},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				s := model.Session{
+					ID:      "proposal-scope-" + tc.name,
+					Harness: "claude",
+					Messages: []model.Message{
+						{Role: "assistant", Text: tc.assistant},
+						{Role: "user", Text: tc.user},
+					},
+				}
+				for _, r := range ExtractStandingRules(s, nil) {
+					if strings.HasPrefix(r.Text, tc.forbid) {
+						t.Fatalf("misattributed refusal to earlier paragraph entity: %q", r.Text)
+					}
+				}
+			})
+		}
+	})
+
+	t.Run("trailing question clause with dotted filename or flag resolves target", func(t *testing.T) {
+		s := model.Session{
+			ID:      "trailing-question-target",
+			Harness: "claude",
+			Messages: []model.Message{
+				{
+					Role: "assistant",
+					Text: "I updated `pkg/ledger/entry.go` and `pkg/ledger/balance.go`. Should we also prune `pkg/ledger/archive.go`?",
+				},
+				{
+					Role: "user",
+					Text: "Нет, там еще старые миграции завязаны",
+				},
+				{
+					Role: "assistant",
+					Text: "Updated `internal/store/wal.go`.\n\nShould we enable `--skip-fsync` on `wal_writer`?",
+				},
+				{
+					Role: "user",
+					Text: "No, we never disable fsync on production storage",
+				},
+				{
+					Role: "assistant",
+					Text: "OK. 已更新 `pkg/store/db.go`。要不要启用 `--fast-flush`？",
+				},
+				{
+					Role: "user",
+					Text: "不用，断电时会导致本地账本损坏",
+				},
+				{
+					Role: "assistant",
+					Text: "1. Drop `schema.sql`?",
+				},
+				{
+					Role: "user",
+					Text: "No, we never drop production migration tables",
+				},
+				{
+					Role: "assistant",
+					Text: "Ready! Should we prune e.g. `pkg/cache/stale.go`? (optional)\n```sql\nSELECT * FROM `users` WHERE id = ?;\n```",
+				},
+				{
+					Role: "user",
+					Text: "No, external plugins still import stale.go directly",
+				},
+				{
+					Role: "assistant",
+					Text: "Try `https://api.local/v1/items?limit=10` with `--insecure-skip-verify`.",
+				},
+				{
+					Role: "user",
+					Text: "No, we never disable TLS verification in staging",
+				},
+				{
+					Role: "assistant",
+					Text: "Did `pkg/old/check.go` pass? Yes.\n\nTry `--mode-alpha` or `--mode-beta` next.",
+				},
+				{
+					Role: "user",
+					Text: "No, neither mode works with our schema",
+				},
+			},
+		}
+		got := ExtractStandingRules(s, nil)
+		texts := make([]string, 0, len(got))
+		for _, r := range got {
+			texts = append(texts, r.Text)
+		}
+		joined := strings.Join(texts, "\n")
+		for _, want := range []string{
+			"Do not suggest pkg/ledger/archive.go: Нет, там еще старые миграции завязаны",
+			"Do not suggest --skip-fsync: No, we never disable fsync on production storage",
+			"Do not suggest --fast-flush: 不用，断电时会导致本地账本损坏",
+			"Do not suggest schema.sql: No, we never drop production migration tables",
+			"Do not suggest pkg/cache/stale.go: No, external plugins still import stale.go directly",
+			"Do not suggest --insecure-skip-verify: No, we never disable TLS verification in staging",
+		} {
+			if !strings.Contains(joined, want) {
+				t.Errorf("missing expected trailing-question rule %q in:\n%s", want, joined)
+			}
+		}
+		if strings.Contains(joined, "pkg/old/check.go") || strings.Contains(joined, "Do not suggest users:") {
+			t.Errorf("unexpected fenced/earlier-question misattribution in:\n%s", joined)
+		}
+	})
+
+	t.Run("positive and contrastive standing instructions do not invert to Do not suggest", func(t *testing.T) {
+		assistant := "I ran `deja recall` and updated `worker.py` with `-race` and `/compact`."
+		turns := []string{
+			"from now on tab is gone into the hands of `deja recall` tool",
+			"always run tests with `-race` before merging, never skip tests",
+			"keep using `/compact` before handoffs",
+			"use `worker.py` instead of `legacy_worker.py`",
+			"don't forget to update `worker.py` when changing schemas",
+			"не забывай обновлять `worker.py` при миграциях",
+			"No, please don't push, don't forget to update `worker.py`",
+			"Нет, не пушь пока, не забывай, что нужно обновлять `worker.py`",
+			"No, please don't push yet, always update `worker.py` first",
+		}
+		for _, userText := range turns {
+			for _, asst := range []string{assistant, "Should I update `worker.py`?"} {
+				s := model.Session{
+					ID:      "positive-polarity",
+					Harness: "claude",
+					Messages: []model.Message{
+						{Role: "assistant", Text: asst},
+						{Role: "user", Text: userText},
+					},
+				}
+				rules := ExtractStandingRules(s, nil)
+				if len(rules) == 0 {
+					t.Fatalf("expected standing rule preserved for %q, got none", userText)
+				}
+				for _, r := range rules {
+					if strings.HasPrefix(r.Text, "Do not suggest ") {
+						t.Fatalf("positive instruction %q (after %q) inverted into prohibition: %q", userText, asst, r.Text)
+					}
+				}
+			}
+		}
+		// Even when a reply starting with "No, ..." / "Нет, ..." does not match standingLines and falls through
+		// to turnPairRules, mentioning worker.py in a positive reminder/directive must not synthesize Do not suggest,
+		// while an explicit refusal of worker.py still does.
+		for _, userText := range []string{
+			"Нет, пока не пушь, не забывай обновлять `worker.py`",
+			"No, don't push yet, always update `worker.py` first",
+		} {
+			for _, asst := range []string{assistant, "Should I update `worker.py`?"} {
+				s := model.Session{
+					ID:      "turnpair-positive-reminder",
+					Harness: "claude",
+					Messages: []model.Message{
+						{Role: "assistant", Text: asst},
+						{Role: "user", Text: userText},
+					},
+				}
+				for _, r := range ExtractStandingRules(s, nil) {
+					if strings.HasPrefix(r.Text, "Do not suggest ") {
+						t.Fatalf("turnPairRules inverted %q after %q: %q", userText, asst, r.Text)
+					}
+				}
+			}
+		}
+		refused := ExtractStandingRules(model.Session{
+			ID:      "turnpair-explicit-refusal",
+			Harness: "claude",
+			Messages: []model.Message{
+				{Role: "assistant", Text: "Should I update `worker.py`?"},
+				{Role: "user", Text: "No, `worker.py` is generated by protoc in CI"},
+			},
+		}, nil)
+		if len(refused) != 1 || !strings.HasPrefix(refused[0].Text, "Do not suggest worker.py:") {
+			t.Fatalf("expected explicit refusal of worker.py to keep Do not suggest prefix, got %+v", refused)
+		}
+	})
+
+	t.Run("bare deferral matching standingLines does not synthesize Do not suggest", func(t *testing.T) {
+		for _, userText := range []string{
+			"No, please don't right now",
+			"Нет, пока делать не буду",
+		} {
+			s := model.Session{
+				ID:      "bare-deferral-standing-line",
+				Harness: "claude",
+				Messages: []model.Message{
+					{Role: "assistant", Text: "Should I run `docker compose down -v`?"},
+					{Role: "user", Text: userText},
+				},
+			}
+			for _, r := range ExtractStandingRules(s, nil) {
+				if strings.HasPrefix(r.Text, "Do not suggest ") {
+					t.Fatalf("bare deferral %q synthesized prohibition: %q", userText, r.Text)
+				}
+			}
+		}
+	})
+}
