@@ -1820,7 +1820,7 @@ func TestShippedSpawnsHideTheirWindow(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		if d.IsDir() && (d.Name() == "test" || d.Name() == "node_modules") {
+		if d.IsDir() && (d.Name() == "test" || d.Name() == "tests" || d.Name() == "node_modules") {
 			return filepath.SkipDir
 		}
 		switch filepath.Ext(path) {
