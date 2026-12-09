@@ -7,7 +7,6 @@ import (
 	"errors"
 	"io"
 	"os"
-	"os/exec"
 	"strconv"
 	"strings"
 	"sync"
@@ -16,6 +15,8 @@ import (
 	"unicode/utf16"
 	"unicode/utf8"
 	"unsafe"
+
+	"github.com/vshulcz/deja-vu/internal/proc"
 )
 
 var (
@@ -125,11 +126,11 @@ func IsTerminal(f *os.File) bool {
 }
 
 func runStty(f *os.File, args ...string) (string, error) {
-	sttyPath, err := exec.LookPath("stty")
+	sttyPath, err := proc.LookPath("stty")
 	if err != nil {
 		return "", err
 	}
-	cmd := exec.Command(sttyPath, args...) //nolint:gosec // sttyPath is resolved via LookPath for MSYS/Git Bash PTYs
+	cmd := proc.Command(sttyPath, args...) //nolint:gosec // sttyPath is resolved via LookPath for MSYS/Git Bash PTYs
 	cmd.Stdin = f
 	var out bytes.Buffer
 	cmd.Stdout = &out
