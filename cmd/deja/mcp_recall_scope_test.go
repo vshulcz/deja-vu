@@ -63,6 +63,7 @@ func TestMCPRecallClientCWDScope(t *testing.T) {
 
 	var alphaHits []search.Hit
 
+	// The authorized alpha client can use its working directory scope.
 	withClient("client-alpha", "token-alpha", func() {
 		got, err := rankRecall(dir, "alpha_recall_scope_canary_6491", "", "", 5)
 		if err != nil {
@@ -86,7 +87,9 @@ func TestMCPRecallClientCWDScope(t *testing.T) {
 		}
 	})
 
+	// The beta client must not inherit alpha's server working directory.
 	withClient("client-beta", "token-beta", func() {
+		// Empty project: the server CWD must not scope recall to alpha.
 		got, err := rankRecall(dir, "alpha_recall_scope_canary_6491", "", "", 5)
 		if err != nil {
 			t.Fatalf("rankRecall for beta client: %v", err)
@@ -95,13 +98,30 @@ func TestMCPRecallClientCWDScope(t *testing.T) {
 			t.Errorf("beta client received unauthorized alpha recall hits: %d", len(got.hits))
 		}
 
-		// Verify user-rule decoration independently using alpha's known hit.
+		// Explicit project: the disallowed server CWD must not influence resolution.
+		explicit, err := rankRecall(dir, "alpha_recall_scope_canary_6491", "", alphaWork, 5)
+		if err != nil {
+			t.Fatalf("rankRecall with explicit project for beta client: %v", err)
+		}
+		if len(explicit.hits) != 0 {
+			t.Errorf("beta client received unauthorized explicit-project hits: %d", len(explicit.hits))
+		}
+
+		// markRecallHits must not attach alpha's user rules to beta's hits.
 		betaHits := append([]search.Hit(nil), alphaHits...)
 		markRecallHits(dir, betaHits)
-
 		for _, hit := range betaHits {
 			if len(hit.Session.UserRules) != 0 {
-				t.Errorf("beta client received alpha user rules: %q", hit.Session.UserRules)
+				t.Errorf("beta client received alpha user rules through markRecallHits: %q", hit.Session.UserRules)
+			}
+		}
+
+		// Exercise the actual decorateRecallHits entry point too.
+		decoratedHits := append([]search.Hit(nil), alphaHits...)
+		decorateRecallHits(dir, decoratedHits)
+		for _, hit := range decoratedHits {
+			if len(hit.Session.UserRules) != 0 {
+				t.Errorf("beta client received alpha user rules through decorateRecallHits: %q", hit.Session.UserRules)
 			}
 		}
 	})
