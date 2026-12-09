@@ -160,3 +160,4 @@ https://vshulcz.github.io/deja-vu/guide/delete-roo-task-history.html
 https://vshulcz.github.io/deja-vu/guide/delete-zed-thread-history.html
 https://vshulcz.github.io/deja-vu/guide/delete-antigravity-history.html
 https://vshulcz.github.io/deja-vu/guide/delete-kiro-session-history.html
+https://vshulcz.github.io/deja-vu/guide/delete-gigacode-session-history.html
