@@ -35,16 +35,118 @@ test("resolveDejaBinary searches PATH then wellKnown and skips directories", () 
 
     assert.equal(resolveDejaBinary({ env: { DEJA_BIN: envOverride, PATH: pathDir }, home }), envOverride);
     assert.equal(
-      resolveDejaBinary({ env: { DEJA_BIN: path.join(root, "missing", exe), PATH: `${dirNamedDeja}${path.delimiter}${pathDir}` }, home }),
+      resolveDejaBinary({
+        env: {
+          DEJA_BIN: path.join(root, "missing", exe),
+          PATH: `${dirNamedDeja}${path.delimiter}${pathDir}`,
+        },
+        home,
+      }),
       pathBin,
     );
     assert.equal(resolveDejaBinary({ env: { PATH: dirNamedDeja }, home }), wkBin);
-
-    const winCandidates = wellKnown("C:\\Users\\alex", "win32", { LOCALAPPDATA: "C:\\Users\\alex\\AppData\\Local" });
-    assert.ok(winCandidates.some((p) => p === "C:\\Users\\alex\\AppData\\Local\\deja\\bin\\deja.exe"));
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
+});
+
+test("wellKnown includes the Windows WinGet and Scoop paths", () => {
+  const home = "C:\\Users\\alex";
+  const local = "C:\\Users\\alex\\AppData\\Local";
+  const scoop = "C:\\Scoop";
+  const candidates = wellKnown(home, "win32", {
+    LOCALAPPDATA: local,
+    SCOOP: scoop,
+  });
+
+  assert.ok(candidates.includes(path.win32.join(local, "Microsoft", "WinGet", "Links", "deja.exe")));
+  assert.ok(candidates.includes(path.win32.join(scoop, "shims", "deja.exe")));
+  assert.ok(candidates.includes(path.win32.join(home, "scoop", "shims", "deja.exe")));
+});
+
+test("wellKnown uses the default home Scoop path when SCOOP is not set", () => {
+  const home = "C:\\Users\\alex";
+  const candidates = wellKnown(home, "win32", {
+    LOCALAPPDATA: "C:\\Users\\alex\\AppData\\Local",
+  });
+
+  assert.ok(candidates.includes(path.win32.join(home, "scoop", "shims", "deja.exe")));
+  assert.ok(!candidates.some((candidate) => candidate.includes("\\Scoop\\shims\\deja.exe")));
+});
+
+test("wellKnown ignores a blank SCOOP environment variable", () => {
+  const home = "C:\\Users\\alex";
+  const defaultScoopBin = path.win32.join(home, "scoop", "shims", "deja.exe");
+  const candidates = wellKnown(home, "win32", {
+    LOCALAPPDATA: path.win32.join(home, "AppData", "Local"),
+    SCOOP: "   ",
+  });
+
+  assert.ok(candidates.includes(defaultScoopBin));
+  assert.equal(
+    candidates.filter((candidate) => candidate.toLowerCase().includes("\\shims\\deja.exe")).length,
+    1,
+  );
+});
+
+test("wellKnown deduplicates Scoop paths when SCOOP matches the default home", () => {
+  const home = "C:\\Users\\alex";
+  const scoopBin = path.win32.join(home, "scoop", "shims", "deja.exe");
+  const candidates = wellKnown(home, "win32", {
+    LOCALAPPDATA: path.win32.join(home, "AppData", "Local"),
+    SCOOP: path.win32.join(home, "scoop"),
+  });
+
+  assert.equal(
+    candidates.filter((candidate) => candidate.toLowerCase() === scoopBin.toLowerCase()).length,
+    1,
+  );
+});
+
+test("resolveDejaBinary resolves a WinGet installation on Windows", () => {
+  const home = "C:\\Users\\alex";
+  const local = "C:\\Users\\alex\\AppData\\Local";
+  const winGetBin = path.win32.join(local, "Microsoft", "WinGet", "Links", "deja.exe");
+
+  const result = resolveDejaBinary({
+    home,
+    platform: "win32",
+    env: { LOCALAPPDATA: local },
+    exists: (candidate) => candidate === winGetBin,
+  });
+
+  assert.equal(result, winGetBin);
+});
+
+test("resolveDejaBinary resolves a Scoop installation from SCOOP on Windows", () => {
+  const home = "C:\\Users\\alex";
+  const scoopBin = "C:\\Scoop\\shims\\deja.exe";
+
+  const result = resolveDejaBinary({
+    home,
+    platform: "win32",
+    env: {
+      LOCALAPPDATA: "C:\\Users\\alex\\AppData\\Local",
+      SCOOP: "C:\\Scoop",
+    },
+    exists: (candidate) => candidate === scoopBin,
+  });
+
+  assert.equal(result, scoopBin);
+});
+
+test("resolveDejaBinary resolves the default home Scoop installation on Windows", () => {
+  const home = "C:\\Users\\alex";
+  const scoopBin = path.win32.join(home, "scoop", "shims", "deja.exe");
+
+  const result = resolveDejaBinary({
+    home,
+    platform: "win32",
+    env: { LOCALAPPDATA: "C:\\Users\\alex\\AppData\\Local" },
+    exists: (candidate) => candidate === scoopBin,
+  });
+
+  assert.equal(result, scoopBin);
 });
 
 test("formatStatsCommand quotes paths with spaces on POSIX and Windows", () => {
