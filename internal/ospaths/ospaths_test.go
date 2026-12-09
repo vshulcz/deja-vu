@@ -27,6 +27,23 @@ func TestIsAbsEnvPath(t *testing.T) {
 		{name: "windows_drive_backslash", goos: "windows", path: `C:\Users\alex\cfg`, want: true},
 		{name: "windows_drive_slash", goos: "windows", path: `C:/Users/alex/cfg`, want: true},
 		{name: "windows_unc", goos: "windows", path: `\\server\share\cfg`, want: true},
+		{name: "windows_unc_root_only", goos: "windows", path: `\\server\share`, want: true},
+		{name: "windows_unc_root_slash", goos: "windows", path: `\\server\share\`, want: true},
+		{name: "windows_unc_forward_slash", goos: "windows", path: `//server/share`, want: true},
+		{name: "windows_unc_forward_slash_sub", goos: "windows", path: `//server/share/cfg`, want: true},
+		{name: "windows_unc_mixed_slash", goos: "windows", path: `\\server/share/cfg`, want: true},
+		{name: "windows_unc_missing_share", goos: "windows", path: `\\server`, want: false},
+		{name: "windows_unc_trailing_sep_no_share", goos: "windows", path: `\\server\`, want: false},
+		{name: "windows_unc_forward_missing_share", goos: "windows", path: `//server`, want: false},
+		{name: "windows_unc_forward_trailing_sep_no_share", goos: "windows", path: `//server/`, want: false},
+		{name: "windows_unc_empty_server", goos: "windows", path: `\\\server\share`, want: false},
+		{name: "windows_unc_forward_empty_server", goos: "windows", path: `///server/share`, want: false},
+		{name: "windows_unc_empty_share", goos: "windows", path: `\\server\\share`, want: false},
+		{name: "windows_unc_forward_empty_share", goos: "windows", path: `//server//share`, want: false},
+		{name: "windows_unc_double_backslash_only", goos: "windows", path: `\\`, want: false},
+		{name: "windows_unc_double_slash_only", goos: "windows", path: `//`, want: false},
+		{name: "windows_unc_dot_server", goos: "windows", path: `\\.\share`, want: false},
+		{name: "windows_unc_dotdot_share", goos: "windows", path: `\\server\..`, want: false},
 		{name: "windows_drive_relative", goos: "windows", path: `C:rel`, want: false},
 		{name: "windows_drive_colon_only", goos: "windows", path: `C:`, want: false},
 		{name: "windows_root_relative", goos: "windows", path: `\rel`, want: false},
@@ -194,6 +211,19 @@ func TestHostCrossOSPathsAndWrappers(t *testing.T) {
 		if IsAbsEnvPath("linux", `\\server\share`) {
 			t.Fatalf("expected UNC path rejected for linux")
 		}
+		for _, badUNC := range []string{`\\server`, `\\server\`, `//server`, `//server/`, `//`, `///server/share`} {
+			if IsAbsEnvPath("windows", badUNC) {
+				t.Fatalf("expected incomplete UNC %q rejected for windows on Unix host", badUNC)
+			}
+		}
+		for _, goodUNC := range []string{`\\server\share`, `//server/share`, `//server/share/cfg`} {
+			if !IsAbsEnvPath("windows", goodUNC) {
+				t.Fatalf("expected valid UNC %q accepted for windows on Unix host", goodUNC)
+			}
+		}
+		if !IsAbsEnvPath("windows", "/tmp/posix-temp") {
+			t.Fatalf("expected single-slash host POSIX temp dir accepted for windows on Unix host")
+		}
 	})
 
 	t.Run("join_and_fallbacks_edge_cases", func(t *testing.T) {
@@ -206,6 +236,41 @@ func TestHostCrossOSPathsAndWrappers(t *testing.T) {
 		}
 		if got := win.Join(`C:`, `a`, `\`, `b`); got != `C:\a\b` {
 			t.Fatalf("Join C: = %q", got)
+		}
+		uncCases := []struct {
+			elem []string
+			want string
+		}{
+			{elem: []string{`\\server\share`}, want: `\\server\share`},
+			{elem: []string{`\\server\share\`}, want: `\\server\share\`},
+			{elem: []string{`//server/share`}, want: `\\server\share`},
+			{elem: []string{`//server/share/`}, want: `\\server\share\`},
+			{elem: []string{`//server/share`, `.config`, `deja`}, want: `\\server\share\.config\deja`},
+			{elem: []string{`//server/share/`, `.config`, `deja`}, want: `\\server\share\.config\deja`},
+			{elem: []string{`\\server\share\`, `.config`, `deja`}, want: `\\server\share\.config\deja`},
+			{elem: []string{`//server/share/sub/`, `a/b`, `c`}, want: `\\server\share\sub\a\b\c`},
+			{elem: []string{`\\server\share`, `..`, `x`}, want: `\\server\share\x`},
+			{elem: []string{`//server/share/sub`, `..`, `..`}, want: `\\server\share\`},
+			{elem: []string{`\\`, `server`, `share`}, want: `\\server\share`},
+			{elem: []string{`//`, `server`, `share`}, want: `\\server\share`},
+			{elem: []string{`//server`, `share`}, want: `\\server\share`},
+			{elem: []string{`\`, `\server`, `share`}, want: `\server\share`},
+		}
+		for _, tc := range uncCases {
+			if got := win.Join(tc.elem...); got != tc.want {
+				t.Fatalf("win.Join(%q) = %q, want %q", tc.elem, got, tc.want)
+			}
+		}
+		if got := (Env{GOOS: "windows", Home: `//server/share/`}).AppData(); got != `\\server\share\AppData\Roaming` {
+			t.Fatalf("windows UNC Home AppData = %q", got)
+		}
+		if got := (Env{GOOS: "windows", Home: `//server/share`, Getenv: func(k string) string {
+			if k == "APPDATA" {
+				return `//server/share/Roaming`
+			}
+			return ""
+		}}).AppConfigDir("deja"); got != `\\server\share\Roaming\deja` {
+			t.Fatalf("windows UNC APPDATA AppConfigDir = %q", got)
 		}
 		if got := win.AppData(); got != "" {
 			t.Fatalf("homeless win AppData = %q", got)
