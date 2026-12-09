@@ -34,8 +34,14 @@ type openclawSection struct {
 // launcher, and for auto the plugin and hook pack — so every path the refusal
 // names is there; openclaw.json and the files it includes stay untouched.
 func openclawIncludeRefuse(exe string, auto bool) error {
+	if !auto && skippingMCP {
+		return nil
+	}
 	sections := func(hookExe string) []openclawSection {
-		s := []openclawSection{openclawMCPSection(hookExe)}
+		var s []openclawSection
+		if !skippingMCP {
+			s = append(s, openclawMCPSection(hookExe))
+		}
 		if auto {
 			s = append(s, openclawAutoSections()...)
 		}

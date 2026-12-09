@@ -266,8 +266,11 @@ func (ir *installRun) target(t string) {
 			aside = n
 		}
 	}
+	if !uninstall && skippingMCP && r.Path == "" && r.Action == "" {
+		r.Action = "skipped MCP (--no-mcp)"
+	}
 	ir.written++
-	if r.Action != "unchanged" || guidanceMoved {
+	if (r.Action != "" && r.Action != "unchanged" && r.Action != "skipped MCP (--no-mcp)") || guidanceMoved {
 		ir.changed++
 	}
 	ir.touchedPaths = append(ir.touchedPaths, r.touched()...)
@@ -276,7 +279,7 @@ func (ir *installRun) target(t string) {
 	} else {
 		printInstallTargetLine(t, r, aside, uninstall, guidanceMoved)
 	}
-	if !uninstall && t != "statusline" && (!skippingMCP || t != "codex-auto") {
+	if !uninstall && t != "statusline" && !skippingMCP {
 		ir.mcpCount++
 	}
 	if !uninstall && strings.HasSuffix(t, "-auto") {

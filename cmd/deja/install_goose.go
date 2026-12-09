@@ -485,10 +485,14 @@ func installGooseAuto(exe string, uninstall bool) (installResult, error) {
 	// and reporting the config alone hid the hook — which is the only thing
 	// -auto adds, so `deja install goose` followed by `goose-auto` said
 	// "unchanged" three times while switching session-start recall on.
-	if action != "unchanged" {
-		wrote := []installResult{{Path: gooseHookPath(), Action: action}, hints()}
+	if action != "unchanged" || res.Path != "" || skippingMCP {
+		var wrote []installResult
+		if res.Path != "" {
+			wrote = append(wrote, res)
+		}
+		wrote = append(wrote, installResult{Path: gooseHookPath(), Action: action}, hints())
 		// --no-guidance writes no recipe, so there is none to name (#5589).
-		if !skippingGuidance {
+		if action != "unchanged" && !skippingGuidance {
 			wrote = append(wrote, installResult{Path: gooseRecipePath(), Action: action})
 		}
 		return wroteAll(wrote...), nil

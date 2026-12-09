@@ -231,10 +231,13 @@ func runJSONSpec(spec *harness.JSONMCPSpec, uninstall bool) (installResult, erro
 	if cp.EntryKey == "" {
 		cp.EntryKey = "deja"
 	}
-	if uninstall {
+	if uninstall || skippingMCP {
 		ures, err := cp.Unwire()
 		if err != nil {
 			return installResult{}, err
+		}
+		if !uninstall && skippingMCP && ures.Action == harness.ActionUnchanged {
+			return installResult{}, nil
 		}
 		path := ures.Path
 		if path == "" {
@@ -296,10 +299,13 @@ func runTOMLSpec(spec *harness.TOMLMCPSpec, uninstall bool) (installResult, erro
 		ops, _, _ := newCmdHarnessOps(false)
 		cp.Ops = ops
 	}
-	if uninstall {
+	if uninstall || skippingMCP {
 		ures, err := cp.Unwire()
 		if err != nil {
 			return installResult{}, err
+		}
+		if !uninstall && skippingMCP && ures.Action == harness.ActionUnchanged {
+			return installResult{}, nil
 		}
 		left := make([]string, len(ures.LeftKeys))
 		for i, k := range ures.LeftKeys {
@@ -511,10 +517,13 @@ func runYAMLSectionSpec(spec *harness.YAMLSectionSpec, uninstall bool) (installR
 		ops, _, _ := newCmdHarnessOps(false)
 		spec.Ops = ops
 	}
-	if uninstall {
+	if uninstall || skippingMCP {
 		ures, err := spec.Unwire()
 		if err != nil {
 			return installResult{}, err
+		}
+		if !uninstall && skippingMCP && ures.Action == harness.ActionUnchanged {
+			return installResult{}, nil
 		}
 		return installResult{Path: spec.Path, Action: ures.Action, Note: ures.Note}, nil
 	}
@@ -553,13 +562,19 @@ func runFileAssetSpec(spec *harness.FileAssetSpec, uninstall bool) (installResul
 		ops, _, _ := newCmdHarnessOps(false)
 		cp.Ops = ops
 	}
-	if uninstall {
+	if uninstall || skippingMCP {
+		if !uninstall && skippingMCP && !fileExists(cp.Path) {
+			return installResult{}, nil
+		}
 		if _, err := readConfig(cp.Path); err != nil {
 			return installResult{}, err
 		}
 		ures, err := cp.Unwire()
 		if err != nil {
 			return installResult{}, err
+		}
+		if !uninstall && skippingMCP && ures.Action == harness.ActionUnchanged {
+			return installResult{}, nil
 		}
 		return installResult{Path: cp.Path, Action: ures.Action, Note: ures.Note}, nil
 	}

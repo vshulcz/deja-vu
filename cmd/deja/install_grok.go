@@ -27,6 +27,9 @@ func installGrokUserSettings(exe string, uninstall bool) (installResult, error) 
 		return installResult{}, err
 	}
 	if next == nil {
+		if !uninstall && skippingMCP {
+			return installResult{}, nil
+		}
 		return installResult{Path: path, Action: "unchanged"}, nil
 	}
 	noteCreatedDirs(filepath.Dir(path))
@@ -61,11 +64,14 @@ func grokUserSettingsUpdate(exe string, uninstall bool) (path string, old, next 
 	// grok-dev's MCP modal switches a server off with "enabled": false, and
 	// its runtime skips the entry. The rebuilt entry said true (#5196).
 	// The entry grok-dev keys by id "deja" decides, then one labelled deja.
+	removing := uninstall || skippingMCP
+	foundDeja := false
 	off, byID := false, false
 	if servers, ok := mcp["servers"].([]any); ok {
 		for _, s := range servers {
 			if m, ok := s.(map[string]any); ok {
 				if m["id"] == "deja" || m["label"] == "deja" {
+					foundDeja = true
 					if id := m["id"] == "deja"; id || !byID {
 						off = m["enabled"] == false
 						byID = byID || id
@@ -77,7 +83,7 @@ func grokUserSettingsUpdate(exe string, uninstall bool) (path string, old, next 
 		}
 	}
 	// Another entry that runs deja is said, not doubled in silence (#4556).
-	if !uninstall {
+	if !removing {
 		var others []string
 		for _, s := range kept {
 			if m, ok := s.(map[string]any); ok && entryIsDejaServer(m) {
@@ -91,7 +97,7 @@ func grokUserSettingsUpdate(exe string, uninstall bool) (path string, old, next 
 		}
 		note = withOtherDejaNames(note, others)
 	}
-	if !uninstall {
+	if !removing {
 		cmd, args := mcpCommandArgs(exe)
 		anyArgs := make([]any, 0, len(args))
 		for _, a := range args {
@@ -116,7 +122,7 @@ func grokUserSettingsUpdate(exe string, uninstall bool) (path string, old, next 
 	} else {
 		root["mcp"] = mcp
 	}
-	if uninstall && len(old) == 0 {
+	if removing && (len(old) == 0 || (skippingMCP && !uninstall && !foundDeja)) {
 		return path, old, nil, "", nil
 	}
 	next, err = marshalConfigLike(old, root)

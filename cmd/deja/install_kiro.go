@@ -121,7 +121,7 @@ func installKiro(exe string, uninstall bool) (installResult, error) {
 	if err != nil {
 		return res, err
 	}
-	if !uninstall {
+	if !uninstall && !skippingMCP {
 		var changed bool
 		changed, err = kiroApproveDejasTool(kiroMCPSettingsPath())
 		if err != nil {

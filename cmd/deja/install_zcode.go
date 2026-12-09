@@ -94,14 +94,14 @@ func readZCodeSetting(path string, uninstall bool) ([]byte, map[string]any, erro
 // zcodeAlsoLegacy runs an uninstall on the old file beside the one on the
 // current file, and reports the old one only when it changed.
 func zcodeAlsoLegacy(res installResult, uninstall bool, edit func(string, bool) (installResult, error)) (installResult, error) {
-	if !uninstall {
+	if !uninstall && !skippingMCP {
 		return res, nil
 	}
 	old, err := edit(zcodeLegacyConfigPath(), true)
 	if err != nil {
 		return installResult{}, err
 	}
-	if old.Action == "unchanged" {
+	if old.Action == "unchanged" || old.Path == "" {
 		return res, nil
 	}
 	return wroteAll(res, old), nil
@@ -181,8 +181,9 @@ func configureZCodeSeedOps(path string, ops *harness.Ops, ioErr *error, lastOld 
 
 func zcodeServerAt(path, exe string, uninstall bool) (installResult, error) {
 	ops, ioErr, lastOld := newCmdHarnessOps(false)
+	removing := uninstall || skippingMCP
 	var entry map[string]any
-	if !uninstall {
+	if !removing {
 		entry = mcpServerEntry(exe)
 		if path == zcodeConfigPath() && !fileExists(path) &&
 			!fileExists(filepath.Join(filepath.Dir(path), "migrations", "settings-v1.json")) {
@@ -199,10 +200,13 @@ func zcodeServerAt(path, exe string, uninstall bool) (installResult, error) {
 		Entry:       entry,
 		Ops:         ops,
 	}
-	if uninstall {
+	if removing {
 		ures, err := spec.Unwire()
 		if err != nil {
 			return installResult{}, err
+		}
+		if !uninstall && skippingMCP && ures.Action == harness.ActionUnchanged {
+			return installResult{}, nil
 		}
 		return installResult{
 			Path:   path,
