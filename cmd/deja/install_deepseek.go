@@ -879,15 +879,19 @@ func dshPatchBlock(exe string, withAuto bool) string {
 	// `insert`, not a bare row: a patch entry addresses a row that already
 	// exists ("entry \"mcp-deja\" not found" when it does not), and adding a
 	// plugin is an insert list — the shape dsh's own bundles use.
+	var mcpRow string
+	if !skippingMCP {
+		mcpRow = "    - id: mcp-deja\n" +
+			"      name: '@deepseek-ai/dsh-mcp-client'\n" +
+			"      config:\n" +
+			"        serverName: deja\n" +
+			"        transport: stdio\n" +
+			"        command: " + yamlQuote(exe) + "\n" +
+			"        args: ['mcp']\n"
+	}
 	return dshBlockStart + "\n" +
 		"- insert:\n" +
-		"    - id: mcp-deja\n" +
-		"      name: '@deepseek-ai/dsh-mcp-client'\n" +
-		"      config:\n" +
-		"        serverName: deja\n" +
-		"        transport: stdio\n" +
-		"        command: " + yamlQuote(exe) + "\n" +
-		"        args: ['mcp']\n" +
+		mcpRow +
 		"    - id: deja-command\n" +
 		"      name: " + yamlQuote(dshCommandPath()) + "\n" +
 		autoRow(withAuto) +

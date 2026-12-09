@@ -89,9 +89,11 @@ func reasonixManifest(exe string, auto bool) []byte {
 		"homepage":    "https://github.com/vshulcz/deja-vu",
 		"skills":      []string{"skills"},
 		"commands":    []string{"commands"},
-		"mcpServers": map[string]any{
+	}
+	if !skippingMCP {
+		m["mcpServers"] = map[string]any{
 			"deja": map[string]any{"type": "stdio", "command": exe, "args": []string{"mcp"}},
-		},
+		}
 	}
 	if auto {
 		m["runtime"] = map[string]any{

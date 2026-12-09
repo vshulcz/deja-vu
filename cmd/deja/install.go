@@ -590,6 +590,16 @@ func installTarget(target, exe string, uninstall bool) (installResult, error) {
 // earlier one has something to say. Kiro's switched-off MCP entry read as an
 // unchanged steering file, with the note gone (#4302).
 func wroteAll(rs ...installResult) installResult {
+	nonEmpty := make([]installResult, 0, len(rs))
+	for _, r := range rs {
+		if r.Path != "" || r.Action != "" || r.Note != "" || len(r.also) > 0 {
+			nonEmpty = append(nonEmpty, r)
+		}
+	}
+	if len(nonEmpty) == 0 {
+		return installResult{}
+	}
+	rs = nonEmpty
 	out := rs[len(rs)-1]
 	if out.Note == "" {
 		for _, r := range slices.Backward(rs) {
@@ -664,7 +674,17 @@ func installClaudeAuto(exe string, uninstall bool) (installResult, error) {
 	// by a run that then refused on the directory, .bak and all (#4560). The
 	// halves that can fail on ~/.claude go first, and the MCP file is asked
 	// whether it can be written before either of them.
-	if err := configWritable(sources.ClaudeJSONPath()); err != nil {
+	if skippingMCP && !uninstall {
+		old, err := readConfig(sources.ClaudeJSONPath())
+		if err != nil {
+			return installResult{}, err
+		}
+		if mentionsDeja(old) {
+			if werr := configWritable(sources.ClaudeJSONPath()); werr != nil {
+				return installResult{}, werr
+			}
+		}
+	} else if err := configWritable(sources.ClaudeJSONPath()); err != nil {
 		return installResult{}, err
 	}
 	hook, err := installClaudeHook(exe, uninstall)
@@ -831,13 +851,9 @@ func installCursorAuto(exe string, uninstall bool) (installResult, error) {
 var skippingMCP bool
 
 func installCodexAuto(exe string, uninstall bool) (installResult, error) {
-	var mcp installResult
-	var err error
-	if !skippingMCP || uninstall {
-		mcp, err = installCodex(exe, uninstall)
-		if err != nil {
-			return installResult{}, err
-		}
+	mcp, err := installCodex(exe, uninstall)
+	if err != nil {
+		return installResult{}, err
 	}
 	res, err := installCodexHooks(exe, uninstall)
 	if err == nil && mcp.Path != "" {

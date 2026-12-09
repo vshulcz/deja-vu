@@ -52,20 +52,23 @@ func installContinue(exe string, uninstall bool) (installResult, error) {
 	next = dropEmptyYAMLKey(next, "prompts:")
 
 	if !uninstall {
-		cmd, args := mcpCommandArgs(exe)
-		var server strings.Builder
-		fmt.Fprintf(&server, "  - name: deja\n    command: %s\n    args:\n", yamlQuote(cmd))
-		for _, a := range args {
-			fmt.Fprintf(&server, "      - %s\n", yamlQuote(a))
+		type yamlAdd struct{ key, item string }
+		var adds []yamlAdd
+		if !skippingMCP {
+			cmd, args := mcpCommandArgs(exe)
+			var server strings.Builder
+			fmt.Fprintf(&server, "  - name: deja\n    command: %s\n    args:\n", yamlQuote(cmd))
+			for _, a := range args {
+				fmt.Fprintf(&server, "      - %s\n", yamlQuote(a))
+			}
+			adds = append(adds, yamlAdd{"mcpServers", server.String()})
 		}
 		var prompt strings.Builder
 		fmt.Fprintf(&prompt, "  - name: deja\n    description: Search this machine's past coding sessions\n")
 		fmt.Fprintf(&prompt, "    prompt: %s\n", yamlQuote(continuePromptBody))
+		adds = append(adds, yamlAdd{"prompts", prompt.String()})
 
-		for _, add := range []struct{ key, item string }{
-			{"mcpServers", server.String()},
-			{"prompts", prompt.String()},
-		} {
+		for _, add := range adds {
 			// An inline value — `prompts: []` — is not a block, and appending
 			// under it would leave the key twice, of which a parser takes one.
 			// The goose writer refuses the same shape for the same reason.
@@ -87,7 +90,7 @@ func installContinue(exe string, uninstall bool) (installResult, error) {
 		next = strings.ReplaceAll(next, "\n", "\r\n")
 	}
 	var note string
-	if !uninstall {
+	if !uninstall && !skippingMCP {
 		note = withOtherDejaNames("", yamlDejaEntryNames(next, "mcpServers:"))
 	}
 	a, err := writeIfChanged(path, old, []byte(next))

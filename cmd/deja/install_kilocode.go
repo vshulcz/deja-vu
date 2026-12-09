@@ -63,7 +63,7 @@ func installKilocodeMCPParts(exe string, uninstall bool) ([]installResult, int, 
 
 func finishKilocodeResult(seen int, results []installResult) installResult {
 	out := wroteAll(results...)
-	if seen == 0 {
+	if seen == 0 && !skippingMCP {
 		// Saying nothing here would leave the reader thinking the MCP server is
 		// wired in an editor that never had Kilo. The CLI is wired either way,
 		// which is the half the old wording denied.

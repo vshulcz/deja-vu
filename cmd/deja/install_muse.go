@@ -138,7 +138,7 @@ func installMuseHooks(exe string, uninstall bool) (installResult, error) {
 func installMuseAuto(exe string, uninstall bool) (installResult, error) {
 	// The MCP block's refusal comes before any hook is written, for the same
 	// reason.
-	if !uninstall {
+	if !uninstall && !skippingMCP {
 		if _, err := museMCPKey(museSettingsPath()); err != nil {
 			return installResult{}, err
 		}

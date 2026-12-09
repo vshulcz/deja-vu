@@ -58,7 +58,8 @@ func installRoo(exe string, uninstall bool) (installResult, error) {
 		if !dirWritable(dir) {
 			writeErr = fmt.Errorf("%s: deja cannot write in that directory — check its permissions", shortHome(dir))
 		}
-		if uninstall && writeErr != nil {
+		removing := uninstall || skippingMCP
+		if removing && writeErr != nil {
 			// Only a host there is something to take out of. A settings file
 			// with no deja in it is not written on the way out either, so a
 			// directory that refuses the write changes nothing there and
@@ -68,7 +69,7 @@ func installRoo(exe string, uninstall bool) (installResult, error) {
 				writeErr = nil
 			}
 		}
-		if !uninstall {
+		if !removing {
 			// One settings file per host, written in turn: a refusal on the
 			// second host used to leave the first one wired with a .bak beside
 			// it while the run reported the target refused (#2750). Every host
@@ -107,8 +108,10 @@ func installRoo(exe string, uninstall bool) (installResult, error) {
 		if err != nil {
 			return installResult{}, err
 		}
-		results = append(results, res)
-		if res.Action != "unchanged" {
+		if res.Path != "" {
+			results = append(results, res)
+		}
+		if res.Action != "" && res.Action != "unchanged" {
 			wrote = true
 		}
 	}
@@ -126,6 +129,9 @@ func installRoo(exe string, uninstall bool) (installResult, error) {
 		}
 		last.Note = joinNotes(last.Note, note)
 		return last, nil
+	}
+	if skippingMCP && !uninstall && last.Path == "" {
+		return installResult{}, nil
 	}
 	if !wrote && last.Path == "" && seen == 0 {
 		// No host has ever run Roo here, so there is no settings file to write

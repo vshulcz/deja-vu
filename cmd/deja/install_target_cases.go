@@ -174,7 +174,13 @@ func installTargetGeminiAuto(exe string, uninstall bool) (installResult, error) 
 // installTargetGrokAuto wires every grok-auto half: config, status line,
 // user settings and hooks.
 func installTargetGrokAuto(exe string, uninstall bool) (installResult, error) {
-	probe := []string{filepath.Join(sources.GrokHome(), "user-settings.json")}
+	var probe []string
+	userSettings := filepath.Join(sources.GrokHome(), "user-settings.json")
+	if !skippingMCP || uninstall {
+		probe = append(probe, userSettings)
+	} else if old, err := readConfig(userSettings); err == nil && mentionsDeja(old) {
+		probe = append(probe, userSettings)
+	}
 	if !uninstall {
 		// Uninstall removes the hook file rather than reading it, so a
 		// file it can still take is not one to refuse over.
@@ -280,7 +286,7 @@ func installTargetKimiAuto(exe string, uninstall bool) (installResult, error) {
 func installClineMCP(exe string, uninstall bool) (installResult, error) {
 	path := sources.ClineMCPSettingsPath()
 	res, err := wireRegisteredMCP("cline", exe, uninstall)
-	if err != nil || uninstall {
+	if err != nil || uninstall || skippingMCP {
 		return res, err
 	}
 	changed, err := rooAllowDejasTool(path)

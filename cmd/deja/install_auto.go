@@ -480,7 +480,7 @@ func kimiTableIsDejas(body []string, exe string) bool {
 // entry, so a "disabled": true kept from the reader is not called off.
 func installKimiMCP(exe string, uninstall bool) (installResult, error) {
 	res, err := wireRegisteredJSONMCP("kimi", exe, uninstall)
-	if err == nil && !uninstall && !dejaEntrySwitchedOff("kimi", res.Path) {
+	if err == nil && !uninstall && !skippingMCP && res.Path != "" && !dejaEntrySwitchedOff("kimi", res.Path) {
 		res.Note = dropNotePart(res.Note, switchedOffNote)
 	}
 	return res, err
