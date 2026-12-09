@@ -758,7 +758,7 @@ func TestMCPConcurrentMultiClientACLIsolation(t *testing.T) {
 	vault.ClearCache()
 	t.Setenv(vault.EnvVaultPassphrase, "")
 
-	if trailer := activeProjectInstructionTrailer(dir); trailer != "" {
+	if trailer := activeProjectInstructionTrailer(dir, ""); trailer != "" {
 		t.Fatalf("activeProjectInstructionTrailer leaked while locked: %q", trailer)
 	}
 	lockedCS := shortUnixSockPath(t, "locked-cs.sock")

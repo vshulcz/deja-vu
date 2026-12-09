@@ -10,6 +10,7 @@ import (
 	"github.com/vshulcz/deja-vu/internal/hookengine"
 	"github.com/vshulcz/deja-vu/internal/index"
 	"github.com/vshulcz/deja-vu/internal/policy"
+	"github.com/vshulcz/deja-vu/internal/sources"
 	"github.com/vshulcz/deja-vu/internal/vault"
 )
 
@@ -52,14 +53,14 @@ func mcpInstructions(dir, client string) string {
 		// instructions and an index this build cannot read (#879).
 		b.WriteString(" The index is being rebuilt right now; recall covers more history once it finishes.")
 	} else {
-		b.WriteString(activeProjectInstructionTrailer(dir))
+		b.WriteString(activeProjectInstructionTrailer(dir, client))
 	}
 	return b.String()
 }
 
 // activeProjectInstructionTrailer appends a compact live project summary when
 // the index is ready and holds sessions for the caller's working directory.
-func activeProjectInstructionTrailer(dir string) string {
+func activeProjectInstructionTrailer(dir, client string) string {
 	if dir == "" || !index.HasManifest(dir) || readWarmupStatus(dir) != nil || warmupJustRequested(dir) {
 		return ""
 	}
@@ -79,11 +80,19 @@ func activeProjectInstructionTrailer(dir string) string {
 		return ""
 	}
 	pol := policy.Load()
+	effectiveClient := strings.TrimSpace(client)
+	if effectiveClient == "" {
+		effectiveClient = mcpActiveClientName()
+	}
+	token := mcpActiveClientTokenFor(currentMCPClientSession())
 	var count int
 	var latest time.Time
 	bestIdx := len(cands)
 	for _, meta := range metas {
-		if meta.ID == "" || !policyAllowsProject(pol, policy.ActivationMCP, meta.Project) {
+		if meta.ID == "" || sources.HarnessExcluded(meta.Harness) || pol.Ignored(meta.Path, meta.Project) || !pol.Allows(policy.ActivationMCP, meta.Project) {
+			continue
+		}
+		if ok, _ := pol.AllowsClientRead("mcp", effectiveClient, token, meta.Project); !ok {
 			continue
 		}
 		idx := slices.Index(cands, meta.Project)

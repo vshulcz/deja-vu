@@ -11,7 +11,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/vshulcz/deja-vu/internal/digest"
 	"github.com/vshulcz/deja-vu/internal/index"
+	"github.com/vshulcz/deja-vu/internal/model"
 	"github.com/vshulcz/deja-vu/internal/policy"
 	"github.com/vshulcz/deja-vu/internal/search"
 	"github.com/vshulcz/deja-vu/internal/sources"
@@ -63,12 +65,20 @@ func mcpOrient(dir, name string, raw json.RawMessage) (string, int, error) {
 	if limit <= 0 {
 		limit = orientCommandsShown
 	}
+	pol := policy.Load()
 	cwd := strings.TrimSpace(a.CWD)
 	if cwd == "" {
 		cwd = howCwd()
 	}
+	if cwd != "" && !orientClientAllowsCWD(pol, cwd) {
+		cwd = ""
+	}
 	sid := strings.TrimSpace(a.SessionID)
-	if sid == "" {
+	if sid != "" {
+		if !orientClientAllowsSession(dir, pol, sid) {
+			sid = ""
+		}
+	} else if pol.AllowsClientProject(activeClientForPolicy(), "*") {
 		sid = os.Getenv("DEJA_SESSION_ID")
 		if sid == "" {
 			sid = os.Getenv("SESSION_ID")
@@ -226,6 +236,30 @@ func renderOrientSections(where, recoveryText, deferredText string, repoEntries 
 	return frameRecall(strings.TrimSpace(b.String())), len(repoEntries) + len(cmds) + len(files) + len(coupled) + len(fixes) + len(corrections)
 }
 
+func orientClientAllowsCWD(pol policy.Policy, cwd string) bool {
+	client := activeClientForPolicy()
+	for _, cand := range digest.ProjectNameCandidates(cwd) {
+		if pol.AllowsClientProject(client, cand) || pol.AllowsClientProject(client, model.RepoOriginPrefix+cand) {
+			return true
+		}
+	}
+	return false
+}
+
+func orientClientAllowsSession(dir string, pol policy.Policy, sid string) bool {
+	if pol.AllowsClientProject(activeClientForPolicy(), "*") {
+		return true
+	}
+	s, ok, _ := index.FindByID(dir, sid)
+	if !ok {
+		s, ok, _ = index.FindByPrefix(dir, sid)
+	}
+	if !ok || sources.HarnessExcluded(s.Harness) || pol.Ignored(s.Path, s.Project) {
+		return false
+	}
+	return policyAllowsProject(pol, policy.ActivationMCP, s.Project)
+}
+
 func orientRepoMemory(cwd, act string) []sources.RepoEntry {
 	if cwd == "" {
 		return nil
@@ -234,7 +268,8 @@ func orientRepoMemory(cwd, act string) []sources.RepoEntry {
 	if root == "" {
 		root = cwd
 	}
-	if !policy.Load().Allows(act, sources.RepoMemoryProject(root)) {
+	pol := policy.Load()
+	if !pol.Allows(act, sources.RepoMemoryProject(root)) || !orientClientAllowsCWD(pol, root) {
 		return nil
 	}
 	entries, _, err := readRepoMemoryAndNotes(root)
@@ -705,11 +740,15 @@ func orientFilesWithTree(dir string, projects []string, cwd string, useHookTree 
 // Empty when the project has nothing recurring, because a map of one session's
 // keystrokes is noise sitting in every prompt of every session after it.
 func orientDigestBlock(dir, cwd string, projects []string, activation string) string { //nolint:unparam // forwarded to orientRecurringCommands
+	pol := policy.Load()
 	if cwd == "" || (!filepath.IsAbs(cwd) && howProjectMatches(cwd, howScope(howCwd(), "", false))) {
 		// The hook is handed the project by the harness and not always the
 		// directory; without one every path stays absolute and the list fills
 		// with files from outside the project.
 		cwd = howCwd()
+	}
+	if cwd != "" && !orientClientAllowsCWD(pol, cwd) {
+		cwd = ""
 	}
 	recurring := orientRecurringCommands(dir, projects, activation)
 	files := orientFiles(dir, projects, cwd)
@@ -893,6 +932,9 @@ func orientCoChangePairs(dir string, projects []string, cwd string, files []orie
 	pol := policy.Load()
 	if cwd == "" {
 		cwd = howCwd()
+	}
+	if cwd != "" && !orientClientAllowsCWD(pol, cwd) {
+		cwd = ""
 	}
 	if len(projects) > 0 && !howProjectMatches(projects[0], howScope(cwd, "", false)) && orientMainRepoRoot(cwd) == "" {
 		cwd = ""
