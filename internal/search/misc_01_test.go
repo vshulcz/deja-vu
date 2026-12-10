@@ -313,6 +313,108 @@ func TestAShortSessionIsNotReportedAsCapped(t *testing.T) {
 	}
 }
 
+func TestSearchJSONBoundsHugeMessageText(t *testing.T) {
+	huge := "billing exporter retry: " + strings.Repeat("я", 102400)
+	s := model.Session{
+		Harness: "claude", ID: "s-huge", Project: "work/app",
+		Messages: []model.Message{
+			{Role: "user", Text: huge},
+			{Role: "assistant", Text: "short reply"},
+		},
+	}
+	origText := s.Messages[0].Text
+
+	hits := RelevanceHitsWeighted([]model.Session{s}, []string{"billing", "exporter", "retry"}, nil)
+	if len(hits) != 1 {
+		t.Fatalf("got %d hits, want 1", len(hits))
+	}
+	var out strings.Builder
+	Print(&out, hits, Options{JSON: true})
+
+	var env struct {
+		Hits []struct {
+			Session struct {
+				Messages []model.Message `json:"messages"`
+			} `json:"session"`
+			MessagesTotal  int  `json:"messages_total"`
+			MessagesCapped bool `json:"messages_capped"`
+		} `json:"hits"`
+	}
+	if err := json.Unmarshal([]byte(out.String()), &env); err != nil {
+		t.Fatalf("%v: %s", err, out.String())
+	}
+	if len(env.Hits) != 1 {
+		t.Fatalf("envelope holds %d hits", len(env.Hits))
+	}
+	h := env.Hits[0]
+	if !h.MessagesCapped {
+		t.Error("oversized message hit came back without messages_capped=true")
+	}
+	if h.MessagesTotal != 2 {
+		t.Errorf("messages_total = %d, want 2", h.MessagesTotal)
+	}
+	for i, m := range h.Session.Messages {
+		if len(m.Text) > 2048 {
+			t.Errorf("message %d len = %d, want <= 2048", i, len(m.Text))
+		}
+		if !utf8.ValidString(m.Text) {
+			t.Errorf("message %d has invalid UTF-8 after cap", i)
+		}
+	}
+	if s.Messages[0].Text != origText {
+		t.Error("Print mutated the caller's session message slice")
+	}
+}
+
+func TestBlameJSONBoundsHugeMessageText(t *testing.T) {
+	huge := "touched config.go: " + strings.Repeat("я", 102400)
+	hits := []BlameHit{{
+		Session: model.Session{
+			Harness: "claude", ID: "b-huge", Project: "work/app",
+			Messages: []model.Message{
+				{Role: "assistant", Text: huge},
+				{Role: "user", Text: "done"},
+			},
+		},
+		matched: []int{0},
+	}}
+	origText := hits[0].Session.Messages[0].Text
+
+	var out strings.Builder
+	PrintBlame(&out, hits, true)
+
+	var got []struct {
+		Session struct {
+			Messages []model.Message `json:"messages"`
+		} `json:"session"`
+		MessagesTotal  int  `json:"messages_total"`
+		MessagesCapped bool `json:"messages_capped"`
+	}
+	if err := json.Unmarshal([]byte(out.String()), &got); err != nil {
+		t.Fatalf("%v: %s", err, out.String())
+	}
+	if len(got) != 1 {
+		t.Fatalf("got %d hits, want 1", len(got))
+	}
+	if !got[0].MessagesCapped {
+		t.Error("oversized message blame hit came back without messages_capped=true")
+	}
+	if got[0].MessagesTotal != 2 {
+		t.Errorf("messages_total = %d, want 2", got[0].MessagesTotal)
+	}
+	for i, m := range got[0].Session.Messages {
+		if len(m.Text) > 2048 {
+			t.Errorf("message %d len = %d, want <= 2048", i, len(m.Text))
+		}
+		if !utf8.ValidString(m.Text) {
+			t.Errorf("message %d has invalid UTF-8 after cap", i)
+		}
+	}
+	if hits[0].Session.Messages[0].Text != origText {
+		t.Error("PrintBlame mutated the caller's session message slice")
+	}
+}
+
 // The cap lives in RunDetailed, which only the exact path goes through, so the
 // two tiers that build their own hits printed the whole retrieval window: 50
 // sessions for `--limit 3`, and 50 again for a query with no flag, where the

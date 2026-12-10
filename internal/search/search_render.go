@@ -19,6 +19,7 @@ import (
 	"github.com/vshulcz/deja-vu/internal/model"
 	"github.com/vshulcz/deja-vu/internal/query"
 	"github.com/vshulcz/deja-vu/internal/termwidth"
+	"github.com/vshulcz/deja-vu/internal/utf8cut"
 )
 
 func mergeSessions(in []model.Session) []model.Session {
@@ -52,6 +53,10 @@ func mergeSessions(in []model.Session) []model.Session {
 // and still bounds an answer a script has to hold in memory.
 const jsonHitMessages = 20
 
+// jsonHitMessageBytes caps individual message text in search/blame JSON hits
+// so a single large paste cannot bloat the response without affecting `show --json`.
+const jsonHitMessageBytes = 2048
+
 // boundedHit is one hit with its session's message list reduced to the
 // passages that matched.
 //
@@ -81,10 +86,32 @@ func boundedSelection(s model.Session, matched []int) ([]model.Message, int) {
 	}
 	whole := max(len(s.Messages), s.Held)
 	kept, _ := boundedMessages(s.Messages, matched)
-	if len(kept) < whole {
+	kept, textCapped := boundMessageText(kept)
+	if len(kept) < whole || textCapped {
 		return kept, whole
 	}
 	return kept, 0
+}
+
+func boundMessageText(ms []model.Message) ([]model.Message, bool) {
+	needCap := false
+	for _, m := range ms {
+		if len(m.Text) > jsonHitMessageBytes {
+			needCap = true
+			break
+		}
+	}
+	if !needCap {
+		return ms, false
+	}
+	out := make([]model.Message, len(ms))
+	copy(out, ms)
+	for i := range out {
+		if len(out[i].Text) > jsonHitMessageBytes {
+			out[i].Text = utf8cut.BytesEllipsis(out[i].Text, jsonHitMessageBytes, "…")
+		}
+	}
+	return out, true
 }
 
 // boundedMessages keeps the messages at the given indices, in message order,
