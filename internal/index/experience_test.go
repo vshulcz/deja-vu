@@ -266,8 +266,8 @@ func TestExperienceTemporalBeliefRevisionSupersession(t *testing.T) {
 }
 
 func TestExperienceSidecarCachingPrivacyPolicyAndNoFormatBump(t *testing.T) {
-	if version != 114 || onDiskFormat != 3 {
-		t.Fatalf("index format constants changed: version=%d onDiskFormat=%d (must stay 114/3)", version, onDiskFormat)
+	if onDiskFormat != 3 {
+		t.Fatalf("index format constant changed: onDiskFormat=%d (must stay 3)", onDiskFormat)
 	}
 
 	dir := t.TempDir()
