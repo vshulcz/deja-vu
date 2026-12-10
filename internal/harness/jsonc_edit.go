@@ -1,10 +1,12 @@
 package harness
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
+	"unicode/utf8"
 )
 
 func detectIndentUnit(s string) string {
@@ -46,6 +48,10 @@ func formatValueAtIndent(v any, indent, unit string) (string, error) {
 }
 
 func setJSONCEntry(raw []byte, blockPath, entryKey string, entry map[string]any, recordAdded func(string)) ([]byte, error) {
+	if err := validateJSONCPath(blockPath, entryKey); err != nil {
+		return nil, err
+	}
+	restoreBOM := bomRestorer(raw)
 	s := string(normalizeLF(raw))
 	unit := detectIndentUnit(s)
 	objStart, objEnd, err := findRootObjectBounds(s)
@@ -78,7 +84,7 @@ func setJSONCEntry(raw []byte, blockPath, entryKey string, entry map[string]any,
 				}
 			}
 			out, iErr := insertObjectEntry(s, curStart, curEnd, entries, part, nested, unit)
-			return []byte(out), iErr
+			return restoreBOM([]byte(out)), iErr
 		}
 		if s[found.valStart] != '{' {
 			return nil, fmt.Errorf("%s is not an object", joinDotPath(walked))
@@ -97,11 +103,38 @@ func setJSONCEntry(raw []byte, blockPath, entryKey string, entry map[string]any,
 			if fErr != nil {
 				return nil, fErr
 			}
-			return []byte(s[:e.valStart] + rendered + s[e.valEnd:]), nil
+			return restoreBOM([]byte(s[:e.valStart] + rendered + s[e.valEnd:])), nil
 		}
 	}
 	out, iErr := insertObjectEntry(s, curStart, curEnd, entries, entryKey, entry, unit)
-	return []byte(out), iErr
+	return restoreBOM([]byte(out)), iErr
+}
+
+// validateJSONCPath rejects a block path or entry key that is not valid UTF-8.
+// json.Marshal replaces invalid bytes with U+FFFD, so such a key would be
+// written under a name the lookup can never match again and every edit would
+// append a duplicate block instead of updating the existing one.
+func validateJSONCPath(blockPath string, entryKeys ...string) error {
+	if !utf8.ValidString(blockPath) {
+		return fmt.Errorf("block path %q is not valid UTF-8", blockPath)
+	}
+	for _, key := range entryKeys {
+		if !utf8.ValidString(key) {
+			return fmt.Errorf("entry key %q is not valid UTF-8", key)
+		}
+	}
+	return nil
+}
+
+// bomRestorer returns a function that puts a leading UTF-8 BOM back on an
+// edited document when the input carried one. normalizeLF drops the BOM so the
+// scanners see a plain object, and editors that wrote the BOM expect it to
+// survive the edit.
+func bomRestorer(raw []byte) func([]byte) []byte {
+	if !bytes.HasPrefix(raw, utf8BOM) {
+		return func(out []byte) []byte { return out }
+	}
+	return withBOM
 }
 
 func buildNestedEntry(rem []string, entryKey string, entry map[string]any) map[string]any {
@@ -129,7 +162,11 @@ func insertObjectEntry(s string, objStart, objEnd int, entries []jsoncEntry, key
 	pair := memberIndent + string(keyJSON) + ": " + rendered
 
 	if len(entries) == 0 {
-		inner := "\n" + pair + "\n" + containerIndent
+		// Keep any comments that sit inside the empty container. Only the
+		// trailing whitespace is rewritten, so a comment that explains the
+		// block survives the first entry written into it.
+		interior := strings.TrimRight(s[objStart+1:objEnd-1], " \t\r\n")
+		inner := interior + "\n" + pair + "\n" + containerIndent
 		return s[:objStart+1] + inner + s[objEnd-1:], nil
 	}
 	last := entries[len(entries)-1]
@@ -147,6 +184,10 @@ func removeJSONCKeys(
 	wasAdded func(string) bool,
 	forgetAdded func(string),
 ) ([]byte, []string, error) {
+	if err := validateJSONCPath(blockPath, keysToRemove...); err != nil {
+		return nil, nil, err
+	}
+	restoreBOM := bomRestorer(raw)
 	s := string(normalizeLF(raw))
 	objStart, objEnd, err := findRootObjectBounds(s)
 	if err != nil {
@@ -207,7 +248,7 @@ func removeJSONCKeys(
 	}
 
 	s = collapseEmptyJSONCParents(s, parts, chain, wasAdded, forgetAdded)
-	return []byte(s), removed, nil
+	return restoreBOM([]byte(s)), removed, nil
 }
 
 type jsoncParentFrame struct {

@@ -6,33 +6,95 @@ M.config = {
   picker = "auto",
   project_scoped = false,
   keymaps = false,
+  statusline_ttl_ms = 5000,
 }
 
 local cached_bin = nil
+local statusline_cache = {}
 
-local function fallback_bins()
-  local home = vim.env.HOME or vim.fn.expand("~")
-  return {
-    "/opt/homebrew/bin/deja",
-    "/usr/local/bin/deja",
-    home .. "/.local/bin/deja",
-    home .. "/go/bin/deja",
-  }
+local function now_ms()
+  local uv = vim.uv or vim.loop
+  if uv and uv.now then
+    return uv.now()
+  end
+  return math.floor(vim.fn.reltimefloat(vim.fn.reltime()) * 1000)
+end
+
+local function is_windows()
+  return vim.fn.has("win32") == 1 or vim.fn.has("win64") == 1
+end
+
+function M._reset_cache()
+  cached_bin = nil
+  statusline_cache = {}
+end
+
+function M.fallback_bins(opts)
+  opts = opts or {}
+  local win = opts.is_windows
+  if win == nil then
+    win = is_windows()
+  end
+  local env = opts.env or vim.env
+  local home = opts.home or env.HOME or vim.fn.expand("~") or ""
+  local bins = {}
+  if win then
+    if home ~= "" then
+      table.insert(bins, home .. "/.local/bin/deja.exe")
+      table.insert(bins, home .. "/go/bin/deja.exe")
+      table.insert(bins, home .. "/.cargo/bin/deja.exe")
+    end
+    local local_app_data = env.LOCALAPPDATA
+    if local_app_data and local_app_data ~= "" then
+      table.insert(bins, local_app_data .. "/Programs/deja/deja.exe")
+      table.insert(bins, local_app_data .. "/Microsoft/WinGet/Links/deja.exe")
+    end
+    local scoop = env.SCOOP
+    if scoop and scoop ~= "" then
+      table.insert(bins, scoop .. "/shims/deja.exe")
+    end
+    local user_profile = (env.USERPROFILE and env.USERPROFILE ~= "") and env.USERPROFILE or home
+    if user_profile ~= "" then
+      table.insert(bins, user_profile .. "/scoop/shims/deja.exe")
+    end
+  else
+    table.insert(bins, "/opt/homebrew/bin/deja")
+    table.insert(bins, "/usr/local/bin/deja")
+    table.insert(bins, "/home/linuxbrew/.linuxbrew/bin/deja")
+    table.insert(bins, "/usr/bin/deja")
+    if home ~= "" then
+      table.insert(bins, home .. "/.local/bin/deja")
+      table.insert(bins, home .. "/go/bin/deja")
+      table.insert(bins, home .. "/.cargo/bin/deja")
+    end
+  end
+  return bins
 end
 
 function M.resolve_bin()
   if M.config.bin and M.config.bin ~= "" then
     return M.config.bin
   end
+  local env_bin = vim.env.DEJA_BIN
+  if env_bin and vim.trim(env_bin) ~= "" then
+    local trimmed = vim.trim(env_bin)
+    if vim.fn.executable(trimmed) == 1 then
+      return trimmed
+    end
+  end
   if cached_bin and vim.fn.executable(cached_bin) == 1 then
     return cached_bin
   end
-  local exepath = vim.fn.exepath("deja")
+  local exe_name = is_windows() and "deja.exe" or "deja"
+  local exepath = vim.fn.exepath(exe_name)
+  if (not exepath or exepath == "") and is_windows() then
+    exepath = vim.fn.exepath("deja")
+  end
   if exepath and exepath ~= "" then
     cached_bin = exepath
     return cached_bin
   end
-  for _, p in ipairs(fallback_bins()) do
+  for _, p in ipairs(M.fallback_bins()) do
     if vim.fn.executable(p) == 1 then
       cached_bin = p
       return cached_bin
@@ -216,14 +278,16 @@ function M.open_float(lines, opts)
   vim.api.nvim_buf_set_lines(buf, 0, -1, false, lines)
   vim.bo[buf].modifiable = false
 
-  local width = math.min(120, math.max(60, math.floor(vim.o.columns * 0.82)))
-  local height = math.min(40, math.max(14, math.floor(vim.o.lines * 0.78)))
+  local max_w = math.max(1, vim.o.columns - 2)
+  local max_h = math.max(1, vim.o.lines - 2)
+  local width = math.min(max_w, math.min(120, math.max(math.min(60, max_w), math.floor(vim.o.columns * 0.82))))
+  local height = math.min(max_h, math.min(40, math.max(math.min(14, max_h), math.floor(vim.o.lines * 0.78))))
   local win = vim.api.nvim_open_win(buf, true, {
     relative = "editor",
     width = width,
     height = height,
-    row = math.floor((vim.o.lines - height) / 2),
-    col = math.floor((vim.o.columns - width) / 2),
+    row = math.max(0, math.floor((vim.o.lines - height) / 2)),
+    col = math.max(0, math.floor((vim.o.columns - width) / 2)),
     style = "minimal",
     border = "rounded",
     title = opts.title and (" " .. opts.title .. " ") or " deja-vu ",
@@ -280,28 +344,149 @@ function M.show(id, harness)
   })
 end
 
-function M.resume(id, harness)
-  local args = { "resume", id }
-  if harness and harness ~= "" then
-    vim.list_extend(args, { "--harness", harness })
+local function parse_shell_cd_line(line)
+  local rest_after_cd = line:match("^cd%s+(.+)$")
+  if not rest_after_cd then
+    return nil, nil
   end
-  local out, err = M.run(args)
+  local buf = {}
+  local i = 1
+  local n = #rest_after_cd
+  local closed = true
+  while i <= n do
+    local ch = rest_after_cd:sub(i, i)
+    if ch:match("%s") then
+      break
+    elseif ch == "'" then
+      closed = false
+      i = i + 1
+      while i <= n do
+        local c = rest_after_cd:sub(i, i)
+        if c == "'" then
+          closed = true
+          i = i + 1
+          break
+        end
+        table.insert(buf, c)
+        i = i + 1
+      end
+      if not closed then
+        return nil, nil
+      end
+    elseif ch == '"' then
+      closed = false
+      i = i + 1
+      while i <= n do
+        local c = rest_after_cd:sub(i, i)
+        if c == "\\" and i < n then
+          table.insert(buf, rest_after_cd:sub(i + 1, i + 1))
+          i = i + 2
+        elseif c == '"' then
+          closed = true
+          i = i + 1
+          break
+        else
+          table.insert(buf, c)
+          i = i + 1
+        end
+      end
+      if not closed then
+        return nil, nil
+      end
+    elseif ch == "\\" and i < n then
+      table.insert(buf, rest_after_cd:sub(i + 1, i + 1))
+      i = i + 2
+    else
+      table.insert(buf, ch)
+      i = i + 1
+    end
+  end
+  if #buf == 0 or i > n then
+    return nil, nil
+  end
+  local cmd = rest_after_cd:sub(i):match("^%s*&&%s*(.+)$")
+  if cmd then
+    return table.concat(buf), vim.trim(cmd)
+  end
+  return nil, nil
+end
+
+local ps_curly_single_quotes = {
+  "\226\128\152", -- U+2018
+  "\226\128\153", -- U+2019
+  "\226\128\154", -- U+201A
+  "\226\128\155", -- U+201B
+}
+
+local function parse_powershell_resume_line(line)
+  local inner = line:match('^powershell%.exe%s+%-NoProfile%s+%-Command%s+"Set%-Location%s+%-LiteralPath%s+(.+)"$')
+  if not inner or inner:sub(1, 1) ~= "'" then
+    return nil, nil
+  end
+  local buf = {}
+  local i = 2
+  local n = #inner
+  while i <= n do
+    if inner:sub(i, i + 1) == "''" then
+      table.insert(buf, "'")
+      i = i + 2
+    elseif inner:sub(i, i) == "'" then
+      local cmd = inner:sub(i + 1):match("^%s+%-ErrorAction%s+Stop;%s*(.+)$")
+      if cmd then
+        local dir = table.concat(buf)
+        for _, q in ipairs(ps_curly_single_quotes) do
+          dir = dir:gsub(q .. q, q)
+        end
+        return dir, vim.trim(cmd)
+      end
+      return nil, nil
+    else
+      table.insert(buf, inner:sub(i, i))
+      i = i + 1
+    end
+  end
+  return nil, nil
+end
+
+function M.parse_resume_output(out)
+  if type(out) ~= "string" then
+    return nil, nil
+  end
+  local cmd_line = nil
+  local cwd = nil
+  for _, raw_line in ipairs(vim.split(out, "\n", { plain = true })) do
+    local line = vim.trim(raw_line)
+    if line ~= "" and not line:match("^#") then
+      local dir_part, rest = parse_shell_cd_line(line)
+      if not dir_part then
+        dir_part, rest = parse_powershell_resume_line(line)
+      end
+      if dir_part and rest and rest ~= "" then
+        return rest, dir_part
+      end
+      cmd_line = line
+    end
+  end
+  return cmd_line, cwd
+end
+
+function M.resume(id, harness)
+  if not id or vim.trim(id) == "" then
+    vim.notify("deja: session ID required", vim.log.levels.WARN)
+    return
+  end
+  local target = vim.trim(id)
+  local h = harness and vim.trim(harness) or ""
+  local prefix = h .. ":"
+  if h ~= "" and target:sub(1, #prefix) ~= prefix then
+    target = prefix .. target
+  end
+  local out, err = M.run({ "resume", target })
   if not out then
     vim.notify("deja resume: " .. err, vim.log.levels.ERROR)
     return
   end
-  local cmd_line = nil
-  local cwd = nil
-  for _, line in ipairs(vim.split(out, "\n", { plain = true })) do
-    local dir_part, rest = line:match("^cd%s+['\"]?(.-)['\"]?%s*&&%s*(.+)$")
-    if dir_part and rest then
-      cwd = dir_part
-      cmd_line = rest
-      break
-    elseif vim.trim(line) ~= "" and not line:match("^#") then
-      cmd_line = vim.trim(line)
-    end
-  end
+  local cmd_line, cwd = M.parse_resume_output(out)
   if not cmd_line then
     vim.notify("deja resume: nothing to run", vim.log.levels.WARN)
     return
@@ -527,14 +712,14 @@ function M.blame(opts)
   end
   local rel = vim.fn.fnamemodify(file, ":.")
   local target = opts.file_only and rel or string.format("%s:%d", rel, vim.api.nvim_win_get_cursor(0)[1])
-  local decoded, err = M.run_json({ "blame", target, "--json" }, { cwd = vim.fn.getcwd() })
+  local decoded, err = M.run_json({ "blame", "--json", "--", target }, { cwd = vim.fn.getcwd() })
   if not decoded then
     vim.notify("deja blame: " .. err, vim.log.levels.ERROR)
     return
   end
   local items = M.parse_blame(decoded)
   if #items == 0 and not opts.file_only then
-    decoded, err = M.run_json({ "blame", rel, "--json" }, { cwd = vim.fn.getcwd() })
+    decoded, err = M.run_json({ "blame", "--json", "--", rel }, { cwd = vim.fn.getcwd() })
     if decoded then
       items = M.parse_blame(decoded)
       target = rel
@@ -569,7 +754,7 @@ function M.fix(err_query)
     if not q or vim.trim(q) == "" then
       return
     end
-    local out, err = M.run({ "fix", vim.trim(q) }, { cwd = vim.fn.getcwd() })
+    local out, err = M.run({ "fix", "--", vim.trim(q) }, { cwd = vim.fn.getcwd() })
     if not out then
       vim.notify("deja fix: " .. err, vim.log.levels.ERROR)
       return
@@ -592,16 +777,69 @@ function M.fix(err_query)
   end)
 end
 
-function M.statusline()
+function M.statusline(opts)
+  opts = opts or {}
   local bin = M.resolve_bin()
   if not bin then
     return ""
   end
-  local out, _ = M.run({ "statusline" })
-  if not out then
-    return ""
+  local cwd = opts.cwd or vim.fn.getcwd()
+  local ttl_ms = opts.ttl_ms or M.config.statusline_ttl_ms or 5000
+  local now = now_ms()
+  local entry = statusline_cache[cwd]
+  if entry and now < entry.expires_at then
+    return entry.text
   end
-  return vim.trim(out:gsub("\n.*", ""))
+
+  if not entry then
+    entry = { text = "", expires_at = 0, in_flight = false }
+    statusline_cache[cwd] = entry
+  end
+
+  if not entry.in_flight then
+    entry.in_flight = true
+    local finish = function(code, stdout)
+      vim.schedule(function()
+        local cur = statusline_cache[cwd]
+        if not cur then
+          return
+        end
+        cur.in_flight = false
+        cur.expires_at = now_ms() + ttl_ms
+        local next_text = ""
+        if code == 0 and stdout then
+          next_text = vim.trim((stdout:gsub("\n.*", "")))
+        end
+        local changed = cur.text ~= next_text
+        cur.text = next_text
+        if changed then
+          pcall(vim.cmd.redrawstatus)
+        end
+      end)
+    end
+
+    if vim.system then
+      vim.system({ bin, "statusline" }, { text = true, cwd = cwd }, function(res)
+        finish(res.code, res.stdout)
+      end)
+    else
+      local stdout_chunks = {}
+      vim.fn.jobstart({ bin, "statusline" }, {
+        cwd = cwd,
+        stdout_buffered = true,
+        on_stdout = function(_, data)
+          if type(data) == "table" then
+            table.insert(stdout_chunks, table.concat(data, "\n"))
+          end
+        end,
+        on_exit = function(_, code)
+          finish(code, table.concat(stdout_chunks, "\n"))
+        end,
+      })
+    end
+  end
+
+  return entry.text
 end
 
 function M.setup(opts)

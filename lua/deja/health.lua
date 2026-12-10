@@ -21,7 +21,9 @@ function M.check()
   else
     vim.health.error("`deja` executable not found", {
       "Install via Homebrew: `brew install deja-vu`",
+      "Or on Windows via WinGet/Scoop: `winget install vshulcz.deja-vu` or `scoop install deja-vu`",
       "Or via curl: `curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh | sh`",
+      "Or set `DEJA_BIN` / `require('deja').setup({ bin = '/path/to/deja' })`",
     })
   end
 
