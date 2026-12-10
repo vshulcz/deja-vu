@@ -127,6 +127,11 @@ func isLoopbackHost(host string) bool {
 	if strings.EqualFold(h, "localhost") {
 		return true
 	}
+	// Strip IPv6 zone ID (e.g. "::1%lo0" or "fe80::1%eth0") before parsing,
+	// since net.ParseIP returns nil when a zone identifier is present.
+	if idx := strings.IndexByte(h, '%'); idx != -1 {
+		h = h[:idx]
+	}
 	ip := net.ParseIP(h)
 	return ip != nil && ip.IsLoopback()
 }
@@ -331,8 +336,13 @@ func newMCPHTTPHandler(dir string, contextOnly bool, token string, unixSocket bo
 
 func mcpHTTPAllowedRequestWithOpts(w http.ResponseWriter, r *http.Request, token string, unixSocket bool) bool {
 	if token != "" {
-		got, ok := strings.CutPrefix(strings.TrimSpace(r.Header.Get("Authorization")), "Bearer ")
-		got = strings.TrimSpace(got)
+		auth := strings.TrimSpace(r.Header.Get("Authorization"))
+		// RFC 9110 §11.1 — authentication scheme names are case-insensitive.
+		_, ok := strings.CutPrefix(strings.ToLower(auth), "bearer ")
+		got := ""
+		if ok {
+			got = strings.TrimSpace(auth[len("bearer "):])
+		}
 		if !ok || subtle.ConstantTimeCompare([]byte(got), []byte(token)) != 1 {
 			w.Header().Set("WWW-Authenticate", "Bearer")
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
