@@ -1,6 +1,6 @@
-import { Action, ActionPanel, getPreferenceValues, List, openExtensionPreferences } from "@raycast/api";
+import { Action, ActionPanel, getPreferenceValues, List, openExtensionPreferences, showToast, Toast } from "@raycast/api";
 import React, { useEffect, useState } from "react";
-import { DejaSessionHit, parseLastJSON, runDeja } from "./lib/deja";
+import { DejaSessionHit, formatDejaError, loadRecentSessions } from "./lib/deja";
 import { locateDeja } from "./lib/locate";
 import { SessionActions } from "./search-sessions";
 
@@ -15,10 +15,28 @@ export default function RecentSessionsCommand() {
       setLoading(false);
       return;
     }
-    runDeja(bin, ["last", "100", "--json"])
-      .then((out) => setHits(parseLastJSON(out)))
-      .catch(() => {})
-      .finally(() => setLoading(false));
+    let cancelled = false;
+    setLoading(true);
+    loadRecentSessions(bin, 100)
+      .then((items) => {
+        if (!cancelled) setHits(items);
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setHits([]);
+          void showToast({
+            style: Toast.Style.Failure,
+            title: "Failed to load recent sessions",
+            message: formatDejaError(err),
+          });
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [bin]);
 
   if (!bin) {
