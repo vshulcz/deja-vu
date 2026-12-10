@@ -76,7 +76,7 @@ $ deja blame internal/auth/jwt.go:42   # 追蹤是哪個代理工作階段撰寫
 
 | 工具 | 既有歷史（第零天） | 需要 LLM / 金鑰 | MCP schema 開銷 / 輪 | 索引 19,195 個工作階段 | 執行環境佔用 |
 | --- | --- | --- | --- | --- | --- |
-| **deja-vu** | **支援** — 53 個代理（`36/100` hit@5） | **不需要**（`$0`） | **477 tokens**（1 個工具） | **13.6 s**（`97 ms` p50） | **18.6 MB** Go 單一執行檔，無背景常駐 |
+| **deja-vu** | **支援** — 54 個代理（`36/100` hit@5） | **不需要**（`$0`） | **477 tokens**（1 個工具） | **13.6 s**（`97 ms` p50） | **18.6 MB** Go 單一執行檔，無背景常駐 |
 | [claude-mem](https://github.com/thedotmack/claude-mem) | 不支援 — 從零開始（`0/100`） | 需要（模型觀察器） | 2,307 tokens（15 個工具） | —（僅向後記錄） | Bun 背景程式 + SQLite + Chroma |
 | [MemPalace](https://github.com/MemPalace/mempalace) | 需執行 `mine`（`20/100` hit@5） | 本機嵌入模型 | 8,183 tokens（45 個工具） | 約 3 h（`2.6 s` p50） | 312 MB + 168 MB 模型 + Chroma |
 | [agentmemory](https://github.com/rohitg00/agentmemory) | 匯入 Claude JSONL（`34/100`） | 選配（無金鑰 BM25） | 745 tokens（7 個工具） | 95 s（`145 ms` p50） | 689 MB npm + 28 MB 引擎，4 連接埠 |
@@ -248,7 +248,7 @@ $ deja "jwt refresh token"
 全部五十三款程式設計代理共用同一份索引、CLI 與 MCP 伺服器（支援 `DEJA_*_ROOT` 與上游路徑環境變數；[工作階段格式登錄表](https://vshulcz.github.io/deja-vu/registry/README.html)）。TRAE IDE 的紀錄儲存於加密資料庫，因此 `deja install trae-ide` 僅接線 MCP 與 skill（於 IDE 設定啟用後可透過 `trae-ide-auto` 掛載 hooks）而不解析對話庫。
 
 <!-- matrix:start -->
-Claude Code &middot; Codex CLI &middot; Cursor &middot; opencode &middot; Gemini CLI &middot; Antigravity &middot; OpenClaw &middot; Hermes &middot; Zed &middot; aider &middot; Amp &middot; Ante &middot; Cherry Studio &middot; Claw Code &middot; Cline &middot; CodeArts Desktop &middot; CodeBuddy Code &middot; CodeWhale &middot; Command Code &middot; Continue &middot; Copilot CLI &middot; VS Code Copilot Chat &middot; Crush &middot; DeepSeek Harness &middot; Devin CLI &middot; Doubao &middot; gajae-code &middot; Goose &middot; Grok Build &middot; JetBrains AI Assistant &middot; Junie &middot; Kilo Code &middot; Kimchi Coding &middot; Kimi Code &middot; Kiro &middot; MiniMax Code &middot; MiMo-Code &middot; Muse Code &middot; TeleAgent &middot; Omnigent &middot; omp (Oh My Pi) &middot; Orca &middot; pi &middot; prime-agent (PrimeIntellect) &middot; Qoder &middot; Qwen Code &middot; GigaCode CLI &middot; Reasonix &middot; Roo Code &middot; Senpi &middot; TRAE CLI &middot; Windsurf / Devin Desktop &middot; ZCode.
+Claude Code &middot; Codex CLI &middot; Cursor &middot; opencode &middot; Gemini CLI &middot; Antigravity &middot; OpenClaw &middot; Hermes &middot; Zed &middot; aider &middot; Amp &middot; Ante &middot; FreeHand &middot; Cherry Studio &middot; Claw Code &middot; Cline &middot; CodeArts Desktop &middot; CodeBuddy Code &middot; CodeWhale &middot; Command Code &middot; Continue &middot; Copilot CLI &middot; VS Code Copilot Chat &middot; Crush &middot; DeepSeek Harness &middot; Devin CLI &middot; Doubao &middot; gajae-code &middot; Goose &middot; Grok Build &middot; JetBrains AI Assistant &middot; Junie &middot; Kilo Code &middot; Kimchi Coding &middot; Kimi Code &middot; Kiro &middot; MiniMax Code &middot; MiMo-Code &middot; Muse Code &middot; TeleAgent &middot; Omnigent &middot; omp (Oh My Pi) &middot; Orca &middot; pi &middot; prime-agent (PrimeIntellect) &middot; Qoder &middot; Qwen Code &middot; GigaCode CLI &middot; Reasonix &middot; Roo Code &middot; Senpi &middot; TRAE CLI &middot; Windsurf / Devin Desktop &middot; ZCode.
 
 <details>
 <summary>各代理支援一覽</summary>
@@ -258,6 +258,7 @@ Claude Code &middot; Codex CLI &middot; Cursor &middot; opencode &middot; Gemini
 | aider | ⚠ | ✅ | ✕ | ⚠ | ✕ | ✅ | deja aider |
 | Amp | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | threads from 0.0.1774963753 on live on ampcode.com; deja reads those its plugin has written out, and older local ones |
 | Ante | ✅ | ✕ | ✅ | ✅ | ✅ | ✅ | — |
+| FreeHand | ✅ | ✅ | ✅ | ? | ? | — | — |
 | Antigravity | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — |
 | Cherry Studio | ✅ | ✅ | ✅ | ✕ | ✕ | 貼上 | import the server once in Settings -> MCP; enable the skill for the agent |
 | Claude Code | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — |

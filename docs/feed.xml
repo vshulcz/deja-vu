@@ -6,10 +6,24 @@
   <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/"></link>
   <link rel="self" type="application/atom+xml" href="https://vshulcz.github.io/deja-vu/feed.xml"></link>
   <link rel="hub" href="https://pubsubhubbub.appspot.com/"></link>
-  <updated>2026-12-08T00:00:00Z</updated>
+  <updated>2026-12-10T00:00:00Z</updated>
   <author>
     <name>vshulcz</name>
   </author>
+  <entry>
+    <title>Claude Code, Codex, Cursor and 50 more agents — deja-vu</title>
+    <id>https://vshulcz.github.io/deja-vu/guide/harnesses.html</id>
+    <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/harnesses.html"></link>
+    <updated>2026-12-10T00:00:00Z</updated>
+    <summary>The fifty-three coding agents deja indexes today, where each stores its history, and how to add a new one.</summary>
+  </entry>
+  <entry>
+    <title>Delete GigaCode CLI session history — deja-vu</title>
+    <id>https://vshulcz.github.io/deja-vu/guide/delete-gigacode-session-history.html</id>
+    <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/delete-gigacode-session-history.html"></link>
+    <updated>2026-12-09T00:00:00Z</updated>
+    <summary>GigaCode CLI keeps one JSONL transcript per chat, with sub-agent logs beside them. Remove one session or all, and let deja delete the whole record.</summary>
+  </entry>
   <entry>
     <title>deja-vu — Local Memory for Claude Code, Codex &amp; Cursor</title>
     <id>https://vshulcz.github.io/deja-vu/</id>
@@ -65,13 +79,6 @@
     <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/delete-gemini-cli-history.html"></link>
     <updated>2026-12-08T00:00:00Z</updated>
     <summary>Where Gemini CLI keeps chats under ~/.gemini/tmp, how to map a project id back to a directory, what to delete and what the prompt log keeps.</summary>
-  </entry>
-  <entry>
-    <title>Delete GigaCode CLI session history — deja-vu</title>
-    <id>https://vshulcz.github.io/deja-vu/guide/delete-gigacode-session-history.html</id>
-    <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/delete-gigacode-session-history.html"></link>
-    <updated>2026-12-08T00:00:00Z</updated>
-    <summary>GigaCode CLI keeps one JSONL transcript per chat, with sub-agent logs beside them. Remove one session or all, and let deja delete the whole record.</summary>
   </entry>
   <entry>
     <title>How to Delete Kiro Session History — deja-vu</title>
@@ -268,13 +275,6 @@
     <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/configuration.html"></link>
     <updated>2026-12-01T00:00:00Z</updated>
     <summary>Configure deja with ~/.config/deja/config.toml: precedence over wrappers, embed endpoints, periodic background embedding, chmod 600 checks, and doctor.</summary>
-  </entry>
-  <entry>
-    <title>Claude Code, Codex, Cursor and 50 more agents — deja-vu</title>
-    <id>https://vshulcz.github.io/deja-vu/guide/harnesses.html</id>
-    <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/harnesses.html"></link>
-    <updated>2026-11-28T00:00:00Z</updated>
-    <summary>The fifty-three coding agents deja indexes today, where each stores its history, and how to add a new one.</summary>
   </entry>
   <entry>
     <title>Compare Claude Code, Codex and Cursor memory — deja-vu</title>

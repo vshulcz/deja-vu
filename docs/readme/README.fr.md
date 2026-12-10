@@ -76,7 +76,7 @@ Les agents de programmation écrivent déjà leurs transcriptions localement en 
 
 | Outil | Historique existant (jour zéro) | LLM / clé requis | Taxe schéma MCP / tour | Indexer 19,195 sessions | Empreinte d’exécution |
 | --- | --- | --- | --- | --- | --- |
-| **deja-vu** | **Oui** — 53 agents (`36/100` hit@5) | **Non** (`$0`) | **477 tokens** (1 outil) | **13.6 s** (`97 ms` p50) | **18.6 MB** binaire Go, sans démon |
+| **deja-vu** | **Oui** — 54 agents (`36/100` hit@5) | **Non** (`$0`) | **477 tokens** (1 outil) | **13.6 s** (`97 ms` p50) | **18.6 MB** binaire Go, sans démon |
 | [claude-mem](https://github.com/thedotmack/claude-mem) | Non — part de zéro (`0/100`) | Oui (modèle observateur) | 2,307 tokens (15 outils) | — (enregistrement futur uniquement) | Worker Bun + SQLite + Chroma |
 | [MemPalace](https://github.com/MemPalace/mempalace) | Via `mine` (`20/100` hit@5) | Embeddings locaux | 8,183 tokens (45 outils) | ≈3 h (`2.6 s` p50) | 312 MB + modèle 168 MB + Chroma |
 | [agentmemory](https://github.com/rohitg00/agentmemory) | Import JSONL Claude (`34/100`) | Optionnel (BM25 sans clé) | 745 tokens (7 outils) | 95 s (`145 ms` p50) | 689 MB npm + moteur 28 MB, 4 ports |
@@ -248,7 +248,7 @@ Référence : [commandes CLI](https://vshulcz.github.io/deja-vu/guide/commands.h
 Les 53 agents de programmation pris en charge partagent le même index, le même CLI et le même serveur MCP (`DEJA_*_ROOT` et variables d'environnement natives sont respectées ; [registre des formats de session](https://vshulcz.github.io/deja-vu/registry/README.html)). TRAE IDE chiffre sa base de discussions ; `deja install trae-ide` configure MCP et les skills (et les hooks via `trae-ide-auto` une fois activés dans l'IDE) sans lire les transcriptions.
 
 <!-- matrix:start -->
-Claude Code &middot; Codex CLI &middot; Cursor &middot; opencode &middot; Gemini CLI &middot; Antigravity &middot; OpenClaw &middot; Hermes &middot; Zed &middot; aider &middot; Amp &middot; Ante &middot; Cherry Studio &middot; Claw Code &middot; Cline &middot; CodeArts Desktop &middot; CodeBuddy Code &middot; CodeWhale &middot; Command Code &middot; Continue &middot; Copilot CLI &middot; VS Code Copilot Chat &middot; Crush &middot; DeepSeek Harness &middot; Devin CLI &middot; Doubao &middot; gajae-code &middot; Goose &middot; Grok Build &middot; JetBrains AI Assistant &middot; Junie &middot; Kilo Code &middot; Kimchi Coding &middot; Kimi Code &middot; Kiro &middot; MiniMax Code &middot; MiMo-Code &middot; Muse Code &middot; TeleAgent &middot; Omnigent &middot; omp (Oh My Pi) &middot; Orca &middot; pi &middot; prime-agent (PrimeIntellect) &middot; Qoder &middot; Qwen Code &middot; GigaCode CLI &middot; Reasonix &middot; Roo Code &middot; Senpi &middot; TRAE CLI &middot; Windsurf / Devin Desktop &middot; ZCode.
+Claude Code &middot; Codex CLI &middot; Cursor &middot; opencode &middot; Gemini CLI &middot; Antigravity &middot; OpenClaw &middot; Hermes &middot; Zed &middot; aider &middot; Amp &middot; Ante &middot; FreeHand &middot; Cherry Studio &middot; Claw Code &middot; Cline &middot; CodeArts Desktop &middot; CodeBuddy Code &middot; CodeWhale &middot; Command Code &middot; Continue &middot; Copilot CLI &middot; VS Code Copilot Chat &middot; Crush &middot; DeepSeek Harness &middot; Devin CLI &middot; Doubao &middot; gajae-code &middot; Goose &middot; Grok Build &middot; JetBrains AI Assistant &middot; Junie &middot; Kilo Code &middot; Kimchi Coding &middot; Kimi Code &middot; Kiro &middot; MiniMax Code &middot; MiMo-Code &middot; Muse Code &middot; TeleAgent &middot; Omnigent &middot; omp (Oh My Pi) &middot; Orca &middot; pi &middot; prime-agent (PrimeIntellect) &middot; Qoder &middot; Qwen Code &middot; GigaCode CLI &middot; Reasonix &middot; Roo Code &middot; Senpi &middot; TRAE CLI &middot; Windsurf / Devin Desktop &middot; ZCode.
 
 <details>
 <summary>Fonctionnalités par agent</summary>
@@ -258,6 +258,7 @@ Claude Code &middot; Codex CLI &middot; Cursor &middot; opencode &middot; Gemini
 | aider | ⚠ | ✅ | ✕ | ⚠ | ✕ | ✅ | deja aider |
 | Amp | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | threads from 0.0.1774963753 on live on ampcode.com; deja reads those its plugin has written out, and older local ones |
 | Ante | ✅ | ✕ | ✅ | ✅ | ✅ | ✅ | — |
+| FreeHand | ✅ | ✅ | ✅ | ? | ? | — | — |
 | Antigravity | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — |
 | Cherry Studio | ✅ | ✅ | ✅ | ✕ | ✕ | coller | import the server once in Settings -> MCP; enable the skill for the agent |
 | Claude Code | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — |
