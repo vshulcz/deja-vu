@@ -76,6 +76,9 @@ func checkTOMLHeadersClosed(s string) error {
 		}
 		inStr, triple = advanceTOMLStringState(line, inStr, triple)
 	}
+	if inStr != 0 {
+		return fmt.Errorf("unclosed multi-line string in TOML file")
+	}
 	return nil
 }
 
@@ -170,6 +173,7 @@ func parseTOMLDottedKey(raw string) []string {
 	var cur strings.Builder
 	inQuote := byte(0)
 	escaped := false
+	afterSeg := false // true once a segment (bare or quoted) has just been completed
 	for i := range len(raw) {
 		c := raw[i]
 		if inQuote != 0 {
@@ -181,13 +185,16 @@ func parseTOMLDottedKey(raw string) []string {
 			if c == inQuote && !escaped {
 				s := cur.String()
 				if c == '"' {
-					if uq, err := strconv.Unquote(`"` + s + `"`); err == nil {
-						s = uq
+					uq, ok := unescapeTOMLBasicString(s)
+					if !ok {
+						return nil // invalid escape sequence in quoted key
 					}
+					s = uq
 				}
 				inQuote = 0
 				segs = append(segs, s)
 				cur.Reset()
+				afterSeg = true
 				continue
 			}
 			escaped = false
@@ -196,22 +203,103 @@ func parseTOMLDottedKey(raw string) []string {
 		}
 		if c == '"' || c == '\'' {
 			inQuote = c
+			afterSeg = false
 			cur.Reset()
 			continue
 		}
 		if c == '.' {
-			if p := strings.TrimSpace(cur.String()); p != "" {
+			p := strings.TrimSpace(cur.String())
+			if p == "" && !afterSeg {
+				return nil // empty segment (leading or consecutive dot)
+			}
+			if p != "" {
 				segs = append(segs, p)
 			}
 			cur.Reset()
+			afterSeg = false
 			continue
+		}
+		if c != ' ' && c != '\t' {
+			afterSeg = false
 		}
 		cur.WriteByte(c)
 	}
+	if inQuote != 0 {
+		return nil // unterminated quoted key
+	}
 	if p := strings.TrimSpace(cur.String()); p != "" {
 		segs = append(segs, p)
+		return segs
+	}
+	if len(segs) > 0 && !afterSeg {
+		return nil // trailing dot
 	}
 	return segs
+}
+
+// unescapeTOMLBasicString processes TOML escape sequences in the raw content of
+// a double-quoted basic string (the caller strips the surrounding quotes first).
+// Returns ("", false) for any unrecognised or malformed escape sequence.
+func unescapeTOMLBasicString(s string) (string, bool) {
+	if !strings.ContainsRune(s, '\\') {
+		return s, true
+	}
+	var b strings.Builder
+	i := 0
+	for i < len(s) {
+		c := s[i]
+		if c != '\\' {
+			b.WriteByte(c)
+			i++
+			continue
+		}
+		if i+1 >= len(s) {
+			return "", false
+		}
+		i++
+		switch s[i] {
+		case 'b':
+			b.WriteByte('\b')
+		case 't':
+			b.WriteByte('\t')
+		case 'n':
+			b.WriteByte('\n')
+		case 'f':
+			b.WriteByte('\f')
+		case 'r':
+			b.WriteByte('\r')
+		case '"':
+			b.WriteByte('"')
+		case '\\':
+			b.WriteByte('\\')
+		case 'e': // TOML 1.1 escape character (U+001B)
+			b.WriteByte(0x1B)
+		case 'u':
+			if i+4 >= len(s) {
+				return "", false
+			}
+			r, err := strconv.ParseUint(s[i+1:i+5], 16, 32)
+			if err != nil {
+				return "", false
+			}
+			b.WriteRune(rune(r))
+			i += 4
+		case 'U':
+			if i+8 >= len(s) {
+				return "", false
+			}
+			r, err := strconv.ParseUint(s[i+1:i+9], 16, 32)
+			if err != nil {
+				return "", false
+			}
+			b.WriteRune(rune(r))
+			i += 8
+		default:
+			return "", false // unknown escape sequence
+		}
+		i++
+	}
+	return b.String(), true
 }
 
 func tomlPathEquals(a, b []string) bool {
