@@ -12,6 +12,9 @@ import (
 	"strings"
 
 	"github.com/vshulcz/deja-vu/internal/hookengine"
+	"github.com/vshulcz/deja-vu/internal/policy"
+	"github.com/vshulcz/deja-vu/internal/search"
+	"github.com/vshulcz/deja-vu/internal/usage"
 )
 
 func cmdHookExt(dir string, rest []string) error {
@@ -374,6 +377,34 @@ func runHookExtTool(dir, host string, req hookengine.ExtRequest) hookengine.ExtR
 			output = hookengine.NeutralizeHostTemplates(output)
 		}
 		return hookengine.ExtResponse{Ok: true, Kind: "success", Output: output}
+	case "deja_blame", "blame":
+		if !strings.EqualFold(req.Mode, "json") {
+			q := strings.TrimSpace(arg)
+			if q == "" {
+				return hookengine.ExtResponse{Ok: false, Kind: "error", Error: "blame: missing query"}
+			}
+			if line := buildingNowForAgent(dir); line != "" {
+				output := strings.TrimSpace(line)
+				if host == "dsh" || req.Neutralize {
+					output = hookengine.NeutralizeHostTemplates(output)
+				}
+				return hookengine.ExtResponse{Ok: true, Kind: "success", Output: output}
+			}
+			cwd := strings.TrimSpace(req.Cwd)
+			if cwd == "" {
+				cwd = howCwd()
+			}
+			out, hits, ids, projects, err := blameTextResultServedIn(dir, cwd, search.BlameOptions{Project: req.Project}, q, req.Limit)
+			if err != nil {
+				return hookengine.ExtResponse{Ok: false, Kind: "error", Error: err.Error()}
+			}
+			usage.RecordServedQueryFromInto(dir, usage.KindBlame, q, out, "", hits, 0, ids, projects, policy.Load().Describe(policy.ActivationMCP))
+			output := strings.TrimSpace(out)
+			if host == "dsh" || req.Neutralize {
+				output = hookengine.NeutralizeHostTemplates(output)
+			}
+			return hookengine.ExtResponse{Ok: true, Kind: "success", Output: output}
+		}
 	}
 
 	var flags []string
