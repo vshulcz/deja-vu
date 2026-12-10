@@ -282,7 +282,8 @@ func ParseAiderFile(path string) ([]model.Session, error) {
 	var cur *model.Session
 	var role string
 	var buf []string
-	inFence := false
+	var fenceChar byte
+	var fenceLen int
 	idx := 0
 	// How many sessions so far started in each second, for the rare two
 	// launches that share one.
@@ -335,8 +336,8 @@ func ParseAiderFile(path string) ([]model.Session, error) {
 		if raw == "" && readErr != nil {
 			break
 		}
-		line := strings.TrimRight(strings.TrimPrefix(raw, "\ufeff"), " \t\r\n")
-		if !inFence && strings.HasPrefix(line, aiderSessionMark) {
+		line := strings.ToValidUTF8(strings.TrimRight(strings.TrimPrefix(raw, "\ufeff"), " \t\r\n"), "\uFFFD")
+		if fenceLen == 0 && strings.HasPrefix(line, aiderSessionMark) {
 			endSession()
 			idx++
 			// aider writes its local wall clock with no zone, so it is read in
@@ -351,23 +352,28 @@ func ParseAiderFile(path string) ([]model.Session, error) {
 			if former := aiderSessionID(path, time.Time{}, idx, nil); former != id {
 				cur.FormerID = former
 			}
-			inFence = false
+			fenceChar, fenceLen = 0, 0
 			afterOutput, seenUser = false, false
 			continue
 		}
 		if cur == nil {
 			continue
 		}
-		if strings.HasPrefix(line, "```") {
-			inFence = !inFence
-			afterOutput = false
-			if role == "" {
-				role = "assistant"
+		if fenceLen > 0 {
+			if isAiderClosingFence(line, fenceChar, fenceLen) {
+				fenceChar, fenceLen = 0, 0
+				afterOutput = false
 			}
 			buf = append(buf, line)
 			continue
 		}
-		if inFence {
+		if ch, n, ok := parseAiderOpeningFence(line); ok {
+			fenceChar, fenceLen = ch, n
+			afterOutput = false
+			if role != "assistant" {
+				flush()
+				role = "assistant"
+			}
 			buf = append(buf, line)
 			continue
 		}
@@ -485,4 +491,54 @@ func itoa(n int) string {
 		n /= 10
 	}
 	return string(b[i:])
+}
+
+// aiderFenceRun parses up to 3 leading spaces followed by a run of ch ('`' or
+// '~') of length >= 3, returning the run length and the remainder of the line.
+func aiderFenceRun(line string, ch byte) (int, string, bool) {
+	i := 0
+	for i < 3 && i < len(line) && line[i] == ' ' {
+		i++
+	}
+	if i >= len(line) || line[i] != ch {
+		return 0, "", false
+	}
+	start := i
+	for i < len(line) && line[i] == ch {
+		i++
+	}
+	if i-start < 3 {
+		return 0, "", false
+	}
+	return i - start, line[i:], true
+}
+
+// parseAiderOpeningFence reports whether line opens a CommonMark fenced code
+// block, returning the fence character ('`' or '~') and run length.
+func parseAiderOpeningFence(line string) (byte, int, bool) {
+	if n, rest, ok := aiderFenceRun(line, '`'); ok {
+		if strings.IndexByte(rest, '`') >= 0 {
+			return 0, 0, false
+		}
+		return '`', n, true
+	}
+	if n, _, ok := aiderFenceRun(line, '~'); ok {
+		return '~', n, true
+	}
+	return 0, 0, false
+}
+
+// isAiderClosingFence reports whether line closes an open CommonMark fenced code
+// block of fence character ch and opening run length minLen.
+func isAiderClosingFence(line string, ch byte, minLen int) bool {
+	n, rest, ok := aiderFenceRun(line, ch)
+	if !ok || n < minLen {
+		return false
+	}
+	for i := range len(rest) {
+		if rest[i] != ' ' && rest[i] != '\t' {
+			return false
+		}
+	}
+	return true
 }
