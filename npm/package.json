@@ -52,6 +52,9 @@
   "engines": {
     "node": ">=18"
   },
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
   "bin": {
     "deja": "bin/deja",
     "deja-vu": "bin/deja"

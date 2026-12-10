@@ -9,13 +9,25 @@ const platform = process.platform === 'win32' ? 'windows' : process.platform;
 const pkg = `@vshulcz/deja-vu-${platform}-${arch}`;
 const exe = platform === 'windows' ? 'deja.exe' : 'deja';
 
-let bin;
-try {
-  bin = require.resolve(path.join(pkg, 'bin', exe));
-} catch (err) {
-  console.error(`deja: missing optional binary package ${pkg}`);
-  console.error('deja: install via: go install github.com/vshulcz/deja-vu/cmd/deja@latest');
-  process.exit(1);
+let bin = process.env.DEJA_BIN && process.env.DEJA_BIN.trim();
+if (!bin) {
+  try {
+    bin = require.resolve(path.join(pkg, 'bin', exe));
+  } catch (err) {
+    console.error(`deja: missing optional binary package ${pkg} (platform=${process.platform}, arch=${process.arch})`);
+    if (process.platform === 'linux') {
+      const glibc = process.report && typeof process.report.getReport === 'function'
+        ? process.report.getReport()?.header?.glibcVersionRuntime
+        : undefined;
+      if (!glibc) {
+        console.error('deja: non-glibc Linux (e.g. Alpine/musl) detected; prebuilt binaries target glibc');
+      }
+    }
+    console.error('deja: ensure optional dependencies are installed (avoid --omit=optional / --no-optional)');
+    console.error('deja: or install via: go install github.com/vshulcz/deja-vu/cmd/deja@latest');
+    console.error('deja: or set DEJA_BIN=/path/to/deja');
+    process.exit(1);
+  }
 }
 
 const result = spawnSync(bin, process.argv.slice(2), { windowsHide: true, stdio: 'inherit' });
