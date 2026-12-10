@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -495,4 +496,110 @@ func TestHookExtToolsRememberSlashSettle(t *testing.T) {
 	if !settleHermesFlush.Ok || settleHermesFlush.Note == "" || len(settleHermesFlush.HeldNotes) != 0 || !strings.Contains(settleHermesFlush.IndicatorLabel, "deja") {
 		t.Fatalf("settle hermes flush resp = %+v", settleHermesFlush)
 	}
+}
+
+func TestHookExtBlameTextAndBudget(t *testing.T) {
+	dir, repo, _ := seedHookExtCorpus(t)
+
+	// Text deja_blame should resolve relative paths against req.Cwd, use the
+	// framed MCP renderer once without double-framing, and neutralize DSH templates.
+	relResp := runHookExtForTest(t, dir, []string{"--host", "dsh", "--op", "tool"}, hookengine.ExtRequest{
+		Tool:  "deja_blame",
+		Query: "worker.go",
+		Cwd:   repo,
+	})
+	if !relResp.Ok || relResp.Kind != "success" {
+		t.Fatalf("relative blame resp = %+v", relResp)
+	}
+	if !strings.Contains(relResp.Output, `deja blame for "worker.go"`) {
+		t.Fatalf("expected MCP blame header in %q", relResp.Output)
+	}
+	if strings.Count(relResp.Output, "<deja-recall>") != 1 {
+		t.Fatalf("expected single <deja-recall> frame, got %d in %q", strings.Count(relResp.Output, "<deja-recall>"), relResp.Output)
+	}
+	if strings.Contains(relResp.Output, "{{") {
+		t.Fatalf("dsh blame kept double braces: %q", relResp.Output)
+	}
+	trimmed := strings.TrimSpace(relResp.Output)
+	if strings.HasPrefix(trimmed, "[") || strings.HasPrefix(trimmed, "{") {
+		t.Fatalf("expected text blame output, got JSON-like prefix in %q", trimmed)
+	}
+
+	// An unmentioned file should still return a clear sentence instead of empty stdout.
+	missResp := runHookExtForTest(t, dir, []string{"--host", "openclaw", "--op", "tool"}, hookengine.ExtRequest{
+		Tool:  "deja_blame",
+		Query: "never_touched_file.go",
+		Cwd:   repo,
+	})
+	if !missResp.Ok || missResp.Kind != "success" || !strings.Contains(missResp.Output, "never_touched_file.go") {
+		t.Fatalf("unmentioned file blame resp = %+v", missResp)
+	}
+
+	// Many sessions mentioning one file must stay bounded by blameMCPBudget even when limit is large.
+	t.Run("bounded_large_result", func(t *testing.T) {
+		hermeticEnv(t)
+		bdir := os.Getenv("DEJA_INDEX_DIR")
+		claudeRoot := os.Getenv("DEJA_CLAUDE_ROOT")
+		t.Setenv("DEJA_POLICY_FILE", filepath.Join(filepath.Dir(bdir), "missing-policy.json"))
+
+		brepo := filepath.Join(filepath.Dir(claudeRoot), "work", "heavyapp")
+		if err := os.MkdirAll(brepo, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		heavyPath := filepath.Join(brepo, "heavy.go")
+		if err := os.WriteFile(heavyPath, []byte("package heavyapp\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		projDir := filepath.Join(claudeRoot, "heavyapp")
+		if err := os.MkdirAll(projDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		now := time.Now().UTC()
+		detail := strings.Repeat("checkpoint retry queue backpressure ", 12)
+		for i := range 35 {
+			sid := fmt.Sprintf("22222222-3333-4444-8555-%012d", i+1)
+			mk := func(role string, content any, d int) string {
+				return string(mustMarshal(t, map[string]any{
+					"type":      role,
+					"sessionId": sid,
+					"cwd":       brepo,
+					"timestamp": now.Add(-time.Duration(i*10+d) * time.Minute).Format(time.RFC3339),
+					"message":   map[string]any{"role": role, "content": content},
+				}))
+			}
+			lines := []string{
+				mk("user", fmt.Sprintf("Session %d: update heavy.go %s", i, detail), 2),
+				mk("assistant", []any{
+					map[string]any{"type": "tool_use", "id": "e1", "name": "Edit", "input": map[string]any{
+						"file_path": heavyPath, "old_string": "x", "new_string": "y",
+					}},
+					map[string]any{"type": "text", "text": fmt.Sprintf("Adjusted heavy.go in session %d: %s", i, detail)},
+				}, 1),
+			}
+			if err := os.WriteFile(filepath.Join(projDir, sid+".jsonl"), []byte(strings.Join(lines, "\n")+"\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := run([]string{"index"}); err != nil {
+			t.Fatalf("index build: %v", err)
+		}
+		resp := runHookExtForTest(t, bdir, []string{"--host", "opencode", "--op", "tool"}, hookengine.ExtRequest{
+			Tool:  "deja_blame",
+			Query: "heavy.go",
+			Cwd:   brepo,
+			Limit: 100,
+		})
+		if !resp.Ok || resp.Kind != "success" {
+			t.Fatalf("bounded blame resp = %+v", resp)
+		}
+		if !strings.Contains(resp.Output, `deja blame for "heavy.go"`) {
+			t.Fatalf("expected MCP blame header in %q", resp.Output)
+		}
+		if !strings.Contains(resp.Output, "more session") {
+			t.Fatalf("expected omission notice when trimmed to budget: %q", resp.Output)
+		}
+		if len(resp.Output) > blameMCPBudget+1024 {
+			t.Fatalf("output exceeded budget: got %d bytes, want <= %d", len(resp.Output), blameMCPBudget+1024)
+		}
+	})
 }

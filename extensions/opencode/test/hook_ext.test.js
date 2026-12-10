@@ -64,6 +64,7 @@ if (args[0] === "hook-ext") {
 }
 if (args[0] === "hook-context") process.stdout.write(JSON.stringify({ hookSpecificOutput: { additionalContext: "LEGACY-CTX" } }) + "\\n");
 if (args[0] === "recall") process.stdout.write("LEGACY-RECALL\\n");
+if (args[0] === "--framed" && args[1] === "blame") process.stdout.write("LEGACY-BLAME:" + args.join(" ") + "\\n");
 `,
     { mode: 0o755 },
   )
@@ -120,7 +121,7 @@ test("routes hooks and tools through hook-ext without calling legacy subcommands
       const recallOut = await hooks[TOOL_SPECS].deja_recall.execute({ query: "q", limit: 3.9, offset: 6.2 })
       assert.equal(recallOut, "EXT-TOOL:deja_recall::3:6")
       const blameOut = await hooks[TOOL_SPECS].deja_blame.execute({ path: "a.go" })
-      assert.equal(blameOut, "EXT-TOOL:deja_blame:json::")
+      assert.equal(blameOut, "EXT-TOOL:deja_blame:::")
 
       const cmds = s.logged().map((c) => c.args[0])
       assert.ok(cmds.every((c) => c === "hook-ext"), cmds.join(","))
@@ -155,6 +156,10 @@ test("legacy binary without hook-ext falls back cleanly", async () => {
       const hooks = await DejaPlugin({ client: {}, directory: s.dir }, { bin: s.bin })
       const out = await hooks[TOOL_SPECS].deja_recall.execute({ query: "term" })
       assert.equal(out, "LEGACY-RECALL")
+      const blameOut = await hooks[TOOL_SPECS].deja_blame.execute({ path: "a.go" })
+      assert.match(blameOut, /^LEGACY-BLAME:/)
+      const blameCall = s.logged().find((c) => c.args[0] === "--framed" && c.args[1] === "blame")
+      assert.ok(blameCall && !blameCall.args.includes("--json"), JSON.stringify(blameCall))
       const sys = { system: ["Base"] }
       await hooks["experimental.chat.system.transform"]({ sessionID: "ses_l" }, sys)
       assert.equal(sys.system[0], "Base\n\nLEGACY-CTX")

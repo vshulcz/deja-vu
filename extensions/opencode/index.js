@@ -285,10 +285,9 @@ export const DejaPlugin = async ({ client, directory }, options = {}) => {
       async execute(args) {
         const ext = await extTool("deja_blame", { path: String(args?.path || "") }, {
           query: String(args?.path || ""),
-          mode: "json",
         })
         if (ext) return ext.ok ? ext.text || NOTHING : ext.text
-        return answer(await ask(["--framed", ...argv("blame", ["--json"], args.path)]))
+        return answer(await ask(["--framed", ...argv("blame", [], args.path)]))
       },
     },
     deja_fix: {

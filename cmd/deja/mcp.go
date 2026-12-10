@@ -1095,7 +1095,14 @@ func blameTextResult(dir string, o search.BlameOptions, path string, limit int) 
 // blameTextResultServed returns blameTextResult plus the served session IDs
 // and deduplicated projects for usage accounting.
 func blameTextResultServed(dir string, o search.BlameOptions, path string, limit int) (string, int, []string, []string, error) {
-	checkCWD := howCwd()
+	return blameTextResultServedIn(dir, howCwd(), o, path, limit)
+}
+
+func blameTextResultServedIn(dir, cwd string, o search.BlameOptions, path string, limit int) (string, int, []string, []string, error) {
+	checkCWD := strings.TrimSpace(cwd)
+	if checkCWD == "" {
+		checkCWD = howCwd()
+	}
 	ps, scopeErr := resolveQueryScope(QueryScopeInput{
 		IndexDir:           dir,
 		CWD:                checkCWD,
