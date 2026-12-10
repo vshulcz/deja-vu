@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"regexp"
+	"runtime"
 	"time"
 
 	"github.com/vshulcz/deja-vu/internal/atomicfile"
@@ -45,7 +46,10 @@ func briefWanted(f *os.File) bool {
 		return false
 	}
 	if fi.Mode()&os.ModeCharDevice == 0 {
-		return tui.IsTerminal(f)
+		if runtime.GOOS == "windows" {
+			return tui.IsTerminal(f)
+		}
+		return false
 	}
 	// Same exclusion as the drawing predicate, and for the same reason: the
 	// null device is a character device, so `deja >/dev/null` would otherwise
@@ -68,7 +72,10 @@ func defaultLogoWanted(f *os.File) bool {
 		return false
 	}
 	if fi.Mode()&os.ModeCharDevice == 0 {
-		return tui.IsTerminal(f)
+		if runtime.GOOS == "windows" {
+			return tui.IsTerminal(f)
+		}
+		return false
 	}
 	// The null device is a character device too, so it passed this test and
 	// `deja index >/dev/null` took the interactive branch: the live display

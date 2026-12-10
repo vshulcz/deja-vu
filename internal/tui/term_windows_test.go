@@ -216,59 +216,6 @@ func TestFirstKeyEventFiltering(t *testing.T) {
 	}
 }
 
-func TestDecodeUTF16Key(t *testing.T) {
-	tests := []struct {
-		name         string
-		recs         []inputRecord
-		wantConsumed int
-		wantStr      string
-	}{
-		{
-			name:         "Ctrl+Z",
-			recs:         []inputRecord{{eventType: keyEvent, keyDown: 1, char: 0x1a}},
-			wantConsumed: 1,
-			wantStr:      "\x1a",
-		},
-		{
-			name:         "BMP multi-byte rune",
-			recs:         []inputRecord{{eventType: keyEvent, keyDown: 1, char: '中'}},
-			wantConsumed: 1,
-			wantStr:      "中",
-		},
-		{
-			name: "UTF-16 surrogate pair",
-			recs: []inputRecord{
-				{eventType: keyEvent, keyDown: 1, char: 0xD83D},
-				{eventType: keyEvent, keyDown: 1, char: 0xDE80},
-			},
-			wantConsumed: 2,
-			wantStr:      "🚀",
-		},
-		{
-			name: "lone high surrogate",
-			recs: []inputRecord{
-				{eventType: keyEvent, keyDown: 1, char: 0xD83D},
-				{eventType: keyEvent, keyDown: 0, char: 0xDE80},
-			},
-			wantConsumed: 1,
-			wantStr:      "\ufffd",
-		},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			var buf [16]byte
-			consumed, n := decodeUTF16Key(tc.recs, buf[:])
-			if consumed != tc.wantConsumed {
-				t.Errorf("consumed = %d, want %d", consumed, tc.wantConsumed)
-			}
-			if got := string(buf[:n]); got != tc.wantStr {
-				t.Errorf("decoded = %q, want %q", got, tc.wantStr)
-			}
-		})
-	}
-}
-
 func newTestPipe(t *testing.T) (*os.File, *os.File) {
 	t.Helper()
 	r, w, err := os.Pipe()
@@ -386,6 +333,11 @@ func TestReadPipeTimeoutAndSttySize(t *testing.T) {
 		t.Fatalf("closed pipe readTimeout = (%d, %v), want (0, io.EOF)", n, err)
 	}
 
+	_ = r.Close()
+	if n, err := readPipeTimeout(r, buf[:], 30*time.Millisecond); !errors.Is(err, io.EOF) || n != 0 {
+		t.Fatalf("closed reader handle readPipeTimeout = (%d, %v), want (0, io.EOF)", n, err)
+	}
+
 	if cols, rows, ok := parseSttySize(" 30 120 \n"); !ok || cols != 120 || rows != 30 {
 		t.Errorf("parseSttySize(\"30 120\") = (%d, %d, %v), want (120, 30, true)", cols, rows, ok)
 	}
@@ -394,5 +346,40 @@ func TestReadPipeTimeoutAndSttySize(t *testing.T) {
 	}
 	if _, _, ok := parseSttySize("bad"); ok {
 		t.Error("parseSttySize(\"bad\") ok = true, want false")
+	}
+}
+
+func TestWatchSizeMinttyStopsOnSttyError(t *testing.T) {
+	inR, outW := newTestPipe(t)
+
+	origGet := consoleModeFn
+	origMintty := isMinttyPTYFn
+	origStty := sttyFn
+	t.Cleanup(func() {
+		consoleModeFn = origGet
+		isMinttyPTYFn = origMintty
+		sttyFn = origStty
+	})
+
+	consoleModeFn = func(*os.File) (uint32, bool) { return 0, false }
+	isMinttyPTYFn = func(f *os.File) bool { return f == inR || f == outW }
+	var gotFile *os.File
+	sttyFn = func(f *os.File, args ...string) (string, error) {
+		gotFile = f
+		return "", errors.New("stty failed")
+	}
+
+	term := &Term{
+		in:     inR,
+		out:    outW,
+		events: make(chan Event, 4),
+		stop:   make(chan struct{}),
+	}
+	term.wg.Add(1)
+	go term.watchSize()
+	term.wg.Wait()
+
+	if gotFile != inR {
+		t.Errorf("watchSize queried stty with %v, want input PTY %v", gotFile, inR)
 	}
 }

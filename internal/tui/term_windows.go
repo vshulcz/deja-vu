@@ -12,8 +12,6 @@ import (
 	"sync"
 	"syscall"
 	"time"
-	"unicode/utf16"
-	"unicode/utf8"
 	"unsafe"
 
 	"github.com/vshulcz/deja-vu/internal/proc"
@@ -218,7 +216,11 @@ func size(f *os.File) (int, int, bool) {
 		}
 	}
 	if isMinttyPTYFn(f) {
-		if out, err := sttyFn(f, "size"); err == nil {
+		in := f
+		if f == os.Stdout && os.Stdin != nil && isMinttyPTYFn(os.Stdin) {
+			in = os.Stdin
+		}
+		if out, err := sttyFn(in, "size"); err == nil {
 			return parseSttySize(out)
 		}
 	}
@@ -250,32 +252,6 @@ func firstKeyEvent(recs []inputRecord) int {
 	return -1
 }
 
-// decodeUTF16Key decodes one key event (or a UTF-16 surrogate pair across two
-// consecutive key-down events) from recs[0] into buf as UTF-8, returning the
-// number of records consumed and bytes written.
-func decodeUTF16Key(recs []inputRecord, buf []byte) (consumed, n int) {
-	if len(recs) == 0 || len(buf) == 0 {
-		return 0, 0
-	}
-	r1 := rune(recs[0].char)
-	if utf16.IsSurrogate(r1) {
-		if len(recs) > 1 && recs[1].eventType == keyEvent && recs[1].keyDown != 0 && utf16.IsSurrogate(rune(recs[1].char)) {
-			r := utf16.DecodeRune(r1, rune(recs[1].char))
-			if r != utf8.RuneError && len(buf) >= utf8.RuneLen(r) {
-				return 2, utf8.EncodeRune(buf, r)
-			}
-		}
-		if len(buf) >= utf8.RuneLen(utf8.RuneError) {
-			return 1, utf8.EncodeRune(buf, utf8.RuneError)
-		}
-		return 1, 0
-	}
-	if len(buf) < utf8.RuneLen(r1) {
-		return 0, 0
-	}
-	return 1, utf8.EncodeRune(buf, r1)
-}
-
 func readPipeTimeout(f *os.File, buf []byte, d time.Duration) (int, error) {
 	deadline := time.Now().Add(d)
 	for {
@@ -289,10 +265,18 @@ func readPipeTimeout(f *os.File, buf []byte, d time.Duration) (int, error) {
 			0,
 		)
 		if r == 0 {
-			if errors.Is(err, syscall.ERROR_BROKEN_PIPE) {
+			const (
+				errInvalidHandle    = syscall.Errno(6)
+				errNoData           = syscall.Errno(232)
+				errPipeNotConnected = syscall.Errno(233)
+			)
+			if errors.Is(err, syscall.ERROR_BROKEN_PIPE) ||
+				errors.Is(err, errInvalidHandle) ||
+				errors.Is(err, errNoData) ||
+				errors.Is(err, errPipeNotConnected) {
 				return 0, io.EOF
 			}
-			return f.Read(buf)
+			return 0, err
 		}
 		if avail > 0 {
 			return f.Read(buf)
@@ -341,9 +325,12 @@ func readTimeout(f *os.File, buf []byte, d time.Duration) (int, error) {
 	// The runtime's console read takes ctrl-z for end of input and returns
 	// nothing, so the key is read here.
 	if recs[first].char == 0x1a { //nolint:gosec // first is an index the loop above found in recs
-		consumed, wrote := decodeUTF16Key(recs[first:int(n)], buf)
-		drop(consumed)
-		return wrote, nil
+		if len(buf) == 0 {
+			return 0, nil
+		}
+		buf[0] = 0x1a
+		drop(1)
+		return 1, nil
 	}
 	return f.Read(buf)
 }
@@ -352,12 +339,42 @@ func readTimeout(f *os.File, buf []byte, d time.Duration) (int, error) {
 // input, so the size is polled.
 func (t *Term) watchSize() {
 	defer t.wg.Done()
-	w, h := t.Size()
-	interval := 200 * time.Millisecond
-	if _, ok := consoleModeFn(t.out); !ok && isMinttyPTYFn(t.out) {
-		interval = time.Second
+	if _, ok := consoleModeFn(t.out); !ok {
+		if !isMinttyPTYFn(t.in) && !isMinttyPTYFn(t.out) {
+			return
+		}
+		pty := t.in
+		if pty == nil || !isMinttyPTYFn(pty) {
+			pty = t.out
+		}
+		out, err := sttyFn(pty, "size")
+		if err != nil {
+			return
+		}
+		w, h, ok := parseSttySize(out)
+		if !ok {
+			return
+		}
+		tick := time.NewTicker(time.Second)
+		defer tick.Stop()
+		for {
+			select {
+			case <-t.stop:
+				return
+			case <-tick.C:
+				out, err := sttyFn(pty, "size")
+				if err != nil {
+					return
+				}
+				if nw, nh, ok := parseSttySize(out); ok && (nw != w || nh != h) {
+					w, h = nw, nh
+					t.send(Event{Kind: EvResize, W: w, H: h})
+				}
+			}
+		}
 	}
-	tick := time.NewTicker(interval)
+	w, h := t.Size()
+	tick := time.NewTicker(200 * time.Millisecond)
 	defer tick.Stop()
 	for {
 		select {
