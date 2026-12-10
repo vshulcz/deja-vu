@@ -320,20 +320,22 @@ func TestAutoWiringsMultiHookDoctorAndUpgradeRefresh(t *testing.T) {
 		})
 	}
 
-	resolvedRunningExe := func() string {
-		exe, _ := runningExe()
-		exe, _ = filepath.Abs(exe)
+	resolvedRunningExe := func() (string, string) {
+		invoked, _ := runningExe()
+		invoked, _ = filepath.Abs(invoked)
+		exe := invoked
 		if resolved, err := filepath.EvalSymlinks(exe); err == nil {
 			exe = resolved
 		}
-		return exe
+		return exe, stableExe(invoked, exe)
 	}
 
 	t.Run("missing-files-do-not-trigger-refresh", func(t *testing.T) {
 		hermeticEnv(t)
+		exe, _ := resolvedRunningExe()
 		writeWiringFixture(t, wiringState{
 			Version: version,
-			Exe:     resolvedRunningExe(),
+			Exe:     exe,
 			Targets: []string{"cursor-auto", "claude-auto", "codex-auto"},
 		})
 		if readWiringState().targetsNeedRefresh() {
@@ -348,9 +350,10 @@ func TestAutoWiringsMultiHookDoctorAndUpgradeRefresh(t *testing.T) {
 		if got := claudeHookWiringState().state; got != "out of date" {
 			t.Fatalf("claudeHookWiringState = %q, want out of date", got)
 		}
+		exe, _ := resolvedRunningExe()
 		writeWiringFixture(t, wiringState{
 			Version: version,
-			Exe:     resolvedRunningExe(),
+			Exe:     exe,
 			Targets: []string{"claude-auto"},
 		})
 		if !readWiringState().targetsNeedRefresh() {
@@ -368,14 +371,14 @@ func TestAutoWiringsMultiHookDoctorAndUpgradeRefresh(t *testing.T) {
 	t.Run("codex-out-of-date-triggers-refresh", func(t *testing.T) {
 		hermeticEnv(t)
 		withStatsStores(t)
-		exe := resolvedRunningExe()
+		exe, write := resolvedRunningExe()
 		home := sources.CodexHome()
 		if err := os.MkdirAll(home, 0o755); err != nil {
 			t.Fatal(err)
 		}
 		hooksPath := filepath.Join(home, "hooks.json")
 		cfgPath := filepath.Join(home, "config.toml")
-		if _, err := installCodexHooksAt(exe, hooksPath, cfgPath, codexHookWiring[:1], false); err != nil {
+		if _, err := installCodexHooksAt(write, hooksPath, cfgPath, codexHookWiring[:1], false); err != nil {
 			t.Fatal(err)
 		}
 		pin := "[hooks.state." + strconv.Quote(hooksPath+":session_start:0:0") + "]\ntrusted_hash = \"sha256:abc\"\n"
