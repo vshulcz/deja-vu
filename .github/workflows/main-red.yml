@@ -28,20 +28,66 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       issues: write
+      actions: write
     steps:
       # One issue, reopened and commented rather than a new one per run: a red
       # main that stays red for three merges is one problem, and three issues
       # about it are three places to look.
+      #
+      # When every failure on attempt 1 is a hosted-runner starvation (zero
+      # user steps started on the failing leaf job and no unrelated gate failed),
+      # rerun the failed jobs once before waking up maintainers.
       - name: File or update the alarm
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           SHA: ${{ github.event.workflow_run.head_sha }}
           RUN_URL: ${{ github.event.workflow_run.html_url }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
           TITLE: ${{ github.event.workflow_run.display_title }}
         run: |
           set -euo pipefail
-          body="main CI failed on \`${SHA}\` — [the run](${RUN_URL})."$'\n\n'"Merged: ${TITLE}"$'\n\n'"Two pull requests that are each green can still fail together (#3433). Whatever this is, main is the branch everything else branches from, so it comes before the next merge."
+          summary=$(gh api --paginate "repos/$REPO/actions/runs/$RUN_ID/attempts/$ATTEMPT/jobs?per_page=100" --jq '.jobs[]' | jq -s '
+            def is_bad: (.conclusion // "") as $c | ($c != "success" and $c != "skipped" and $c != "neutral");
+            def is_starved:
+              ((.steps // []) | length == 0)
+              or (([(.steps // [])[] | select(.name != "Set up job" and .name != "Complete job")] | length) == 0);
+            . as $jobs
+            | [$jobs[] | select(is_bad)] as $bad
+            | [$bad[] | select(is_starved)] as $starved_jobs
+            | ([$starved_jobs[] | .name | capture("^test [0-9]+/[0-9]+ / (?<os>.+)$") | .os] | unique) as $starved_oses
+            | [$bad[] | select((is_starved | not) and (.name | test("^test / ") | not))] as $real_leaf
+            | [ $bad[]
+              | select((is_starved | not) and (.name | test("^test / ")))
+              | . as $g
+              | ($g.name | sub("^test / "; "")) as $os
+              | ([$g.steps[]? | (.conclusion // "skipped") as $sc | select($sc != "success" and $sc != "skipped" and $sc != "neutral" and .name != "Every shard passed")] | length) as $other_fail_steps
+              | select((($starved_oses | index($os)) != null and $other_fail_steps == 0) | not)
+              ] as $unexplained_gates
+            | {
+                starved: ($starved_jobs | length),
+                real_leaf_bad: ($real_leaf | length),
+                unexplained_gates: ($unexplained_gates | length),
+                pure_starvation: (($starved_jobs | length) > 0 and ($real_leaf | length) == 0 and ($unexplained_gates | length) == 0),
+                failing: [$bad[] | "- `\(.name)`: \(.conclusion // "unknown")\(if is_starved then " (starved)" else "" end)"]
+              }
+          ')
+          pure_starvation=$(jq -r '.pure_starvation' <<<"$summary")
+          if [ "$pure_starvation" = "true" ] && [ "$ATTEMPT" = "1" ]; then
+            if gh api --method POST "repos/$REPO/actions/runs/$RUN_ID/rerun-failed-jobs"; then
+              echo "reran failed jobs on pure runner starvation (attempt $ATTEMPT)"
+              exit 0
+            fi
+            echo "failed to trigger rerun on pure runner starvation; falling through to issue report" >&2
+          fi
+          failing=$(jq -r '.failing | join("\n")' <<<"$summary")
+          body="main CI failed on \`${SHA}\` (attempt ${ATTEMPT}) — [the run](${RUN_URL})."$'\n\n'"Merged: ${TITLE}"
+          if [ -n "$failing" ]; then
+            body+=$'\n\n'"Failing jobs:"$'\n'"${failing}"
+          fi
+          body+=$'\n\n'"Two pull requests that are each green can still fail together (#3433). Whatever this is, main is the branch everything else branches from, so it comes before the next merge."
           existing=$(gh issue list --repo "$REPO" --state open --label main-red \
             --json number --jq '.[0].number // empty')
           if [ -n "$existing" ]; then
