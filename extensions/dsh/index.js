@@ -246,9 +246,9 @@ function tools(ctx) {
     async execute(args, exec) {
       const cwd = sessionCwd(exec && exec.agent);
       const p = String((args && args.path) || "");
-      const ext = await runExtAsync("tool", { tool: "deja_blame", mode: "json", query: p, tool_input: { path: p }, cwd }, cwd);
+      const ext = await runExtAsync("tool", { tool: "deja_blame", query: p, tool_input: { path: p }, cwd }, cwd);
       if (ext !== null) return ext.ok ? (ext.output || NOTHING) : (ext.error || NOTHING);
-      return answer(await runAsync(["--framed", ...argv("blame", ["--json"], args.path)], undefined, cwd));
+      return answer(await runAsync(["--framed", ...argv("blame", [], args.path)], undefined, cwd));
     },
   })));
 

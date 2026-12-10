@@ -371,9 +371,13 @@ test("passes session workspace cwd from all agent tools through hook-ext and leg
     for (let i = 0; i < calls.length; i++) {
       const entry = okEntries[i];
       const [name] = calls[i];
+      const payload = JSON.parse(entry.input);
       assert.equal(entry.args[0], "hook-ext", `${name}: expected hook-ext`);
       assert.equal(entry.cwd, workspace, `${name}: hook-ext child cwd mismatch`);
-      assert.equal(JSON.parse(entry.input).cwd, workspace, `${name}: hook-ext payload cwd mismatch`);
+      assert.equal(payload.cwd, workspace, `${name}: hook-ext payload cwd mismatch`);
+      if (name === "deja_blame") {
+        assert.equal(payload.mode, undefined, "deja_blame must not request raw json mode");
+      }
     }
 
     await withDSHEnv(stubLegacy, "ext-tools-cwd-legacy", async (h) => {
@@ -392,6 +396,9 @@ test("passes session workspace cwd from all agent tools through hook-ext and leg
     for (let i = 0; i < calls.length; i++) {
       const [name] = calls[i];
       assert.equal(legacy[i].cwd, workspace, `${name}: legacy child cwd mismatch`);
+      if (name === "deja_blame") {
+        assert.ok(!legacy[i].args.includes("--json"), `legacy deja_blame must not pass --json: ${JSON.stringify(legacy[i].args)}`);
+      }
     }
   } finally {
     stubOk.cleanup();
