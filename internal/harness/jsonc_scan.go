@@ -9,6 +9,11 @@ import (
 	"strings"
 )
 
+// jsoncBOM is the UTF-8 byte order mark that editors such as Notepad prepend
+// to JSONC config files. It is the same sequence as utf8BOM in spec.go, kept as
+// a string here so the scanners can skip it without allocating.
+const jsoncBOM = "\xef\xbb\xbf"
+
 type jsoncEntry struct {
 	key      string
 	keyStart int
@@ -21,7 +26,7 @@ type jsoncEntry struct {
 // isJSONC reports whether raw contains JSON comments (// or /* */) or
 // trailing commas before closing delimiters outside string literals.
 func isJSONC(raw []byte) bool {
-	s := string(raw)
+	s := strings.TrimPrefix(string(raw), jsoncBOM)
 	n := len(s)
 	inStr := false
 	escaped := false
@@ -61,7 +66,7 @@ func isJSONC(raw []byte) bool {
 // toStrictJSON strips line comments, block comments, and trailing commas
 // outside string literals so standard encoding/json can parse JSONC documents.
 func toStrictJSON(raw []byte) ([]byte, error) {
-	s := string(raw)
+	s := strings.TrimPrefix(string(raw), jsoncBOM)
 	var withoutComments strings.Builder
 	withoutComments.Grow(len(s))
 	n := len(s)
@@ -113,7 +118,7 @@ func toStrictJSON(raw []byte) ([]byte, error) {
 }
 
 func stripTrailingCommas(raw []byte) []byte {
-	s := string(raw)
+	s := strings.TrimPrefix(string(raw), jsoncBOM)
 	var out strings.Builder
 	out.Grow(len(s))
 	n := len(s)
@@ -161,6 +166,7 @@ func parseStrictJSONObject(raw []byte) (map[string]any, error) {
 }
 
 func decodeJSONObject(raw []byte, allowJSONC bool) (map[string]any, error) {
+	raw = bytes.TrimPrefix(raw, utf8BOM)
 	trimmed := bytes.TrimSpace(raw)
 	if len(trimmed) == 0 {
 		return map[string]any{}, nil
@@ -191,6 +197,9 @@ func skipWS(s string, i int) int {
 }
 
 func skipWSAndComments(s string, i int) (int, error) {
+	if i == 0 && strings.HasPrefix(s, jsoncBOM) {
+		i = len(jsoncBOM)
+	}
 	for i < len(s) {
 		i = skipWS(s, i)
 		if i+1 >= len(s) || s[i] != '/' {
