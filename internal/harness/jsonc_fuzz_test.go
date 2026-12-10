@@ -8,22 +8,6 @@ import (
 	"unicode/utf8"
 )
 
-func mustStrictJSON(t *testing.T, raw []byte) map[string]any {
-	t.Helper()
-	strict, err := toStrictJSON(raw)
-	if err != nil {
-		t.Fatalf("toStrictJSON(%q): %v", raw, err)
-	}
-	if !json.Valid(strict) {
-		t.Fatalf("toStrictJSON(%q) = %q, not valid JSON", raw, strict)
-	}
-	var root map[string]any
-	if err := json.Unmarshal(strict, &root); err != nil {
-		t.Fatalf("json.Unmarshal(toStrictJSON(%q)): %v", raw, err)
-	}
-	return root
-}
-
 func TestJSONCLeadingBOMScanAndEdit(t *testing.T) {
 	raw := []byte(jsoncBOM + `{
   // keep me
@@ -34,7 +18,7 @@ func TestJSONCLeadingBOMScanAndEdit(t *testing.T) {
   }
 }
 `)
-	if isJSONC(raw) != true {
+	if !isJSONC(raw) {
 		t.Fatal("isJSONC(BOM + comments) = false, want true")
 	}
 	if isJSONC([]byte(jsoncBOM + `{"theme": "dark"}`)) {
@@ -47,11 +31,11 @@ func TestJSONCLeadingBOMScanAndEdit(t *testing.T) {
 	if root["theme"] != "dark" {
 		t.Fatalf("decodeJSONObject(BOM + JSONC) theme = %v, want dark", root["theme"])
 	}
-	if _, err := decodeJSONObject([]byte(jsoncBOM+`{"theme": "dark"}`), false); err != nil {
-		t.Fatalf("decodeJSONObject(BOM + strict JSON): %v", err)
+	if _, strictErr := decodeJSONObject([]byte(jsoncBOM+`{"theme": "dark"}`), false); strictErr != nil {
+		t.Fatalf("decodeJSONObject(BOM + strict JSON): %v", strictErr)
 	}
-	if _, err := decodeJSONObject([]byte(jsoncBOM+"  \n"), true); err != nil {
-		t.Fatalf("decodeJSONObject(BOM + blank): %v", err)
+	if _, blankErr := decodeJSONObject([]byte(jsoncBOM+"  \n"), true); blankErr != nil {
+		t.Fatalf("decodeJSONObject(BOM + blank): %v", blankErr)
 	}
 
 	strict, err := toStrictJSON(raw)
@@ -101,8 +85,8 @@ func TestJSONCLeadingBOMScanAndEdit(t *testing.T) {
 	if !bytes.HasPrefix(pruned, utf8BOM) {
 		t.Fatalf("removeJSONCKeys dropped the BOM: %q", pruned)
 	}
-	if _, err := decodeJSONObject(pruned, true); err != nil {
-		t.Fatalf("decodeJSONObject after removeJSONCKeys: %v", err)
+	if _, pruneErr := decodeJSONObject(pruned, true); pruneErr != nil {
+		t.Fatalf("decodeJSONObject after removeJSONCKeys: %v", pruneErr)
 	}
 }
 
@@ -222,7 +206,7 @@ func TestJSONCInvalidUTF8PathRejected(t *testing.T) {
 	if err != nil {
 		t.Fatalf("second setJSONCEntry(replacement character path): %v", err)
 	}
-	if string(first) != string(second) {
+	if !bytes.Equal(first, second) {
 		t.Fatalf("setJSONCEntry(replacement character path) not idempotent:\nfirst  %q\nsecond %q", first, second)
 	}
 }
