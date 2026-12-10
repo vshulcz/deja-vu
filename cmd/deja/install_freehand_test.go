@@ -65,7 +65,7 @@ func TestFreeHandInstallAutoAndUninstall(t *testing.T) {
 		}
 	}
 
-	if serr := os.Stat(freeHandSkillPath()); serr != nil {
+	if _, serr := os.Stat(freeHandSkillPath()); serr != nil {
 		t.Fatalf("missing skill file %s: %v", freeHandSkillPath(), serr)
 	}
 	ab, err := os.ReadFile(agentsPath)
@@ -95,7 +95,7 @@ func TestFreeHandInstallAutoAndUninstall(t *testing.T) {
 	}
 
 	// Uninstall removes deja MCP, hooks, skill, and guidance block while preserving user config/rules.
-	if uerr := installFreeHandAuto(exe, true); uerr != nil {
+	if _, uerr := installFreeHandAuto(exe, true); uerr != nil {
 		t.Fatalf("uninstall installFreeHandAuto: %v", uerr)
 	}
 	bAfter, err := os.ReadFile(cfgPath)
