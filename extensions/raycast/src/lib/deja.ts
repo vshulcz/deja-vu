@@ -271,7 +271,8 @@ export type PbcopySpawner = (
 
 export function copyWithPbcopy(
   text: string,
-  spawner: PbcopySpawner = (file, args, options, callback) => execFile(file, args, options, callback),
+  spawner: PbcopySpawner = (file, args, options, callback) =>
+    execFile(file, args, { ...options, windowsHide: true }, callback),
 ): Promise<void> {
   return new Promise((resolve, reject) => {
     let settled = false;
