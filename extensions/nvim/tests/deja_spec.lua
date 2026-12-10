@@ -70,11 +70,11 @@ test("M.resume passes <harness>:<id> instead of --harness", function()
   local orig_run = deja.run
   local orig_termopen = vim.fn.termopen
   local orig_cmd = vim.cmd
-  local captured_args = nil
+  local all_args = {}
   local captured_term = nil
 
   deja.run = function(args)
-    captured_args = args
+    table.insert(all_args, args)
     return "cd '/tmp/my proj' && claude --resume abc123\n", nil
   end
   vim.fn.termopen = function(cmd_line, opts)
@@ -85,6 +85,8 @@ test("M.resume passes <harness>:<id> instead of --harness", function()
 
   local ok, err = pcall(function()
     deja.resume("abc123", "claude")
+    deja.resume("agent:main:work", "openclaw")
+    deja.resume("openclaw:agent:main:work", "openclaw")
   end)
 
   deja.run = orig_run
@@ -92,7 +94,9 @@ test("M.resume passes <harness>:<id> instead of --harness", function()
   vim.cmd = orig_cmd
 
   assert_true(ok, err)
-  assert_eq(captured_args, { "resume", "claude:abc123" }, "resume args")
+  assert_eq(all_args[1], { "resume", "claude:abc123" }, "resume args")
+  assert_eq(all_args[2], { "resume", "openclaw:agent:main:work" }, "colon-bearing session id gets harness prefix")
+  assert_eq(all_args[3], { "resume", "openclaw:agent:main:work" }, "already prefixed session id is not doubled")
   assert_eq(captured_term, { cmd = "claude --resume abc123", cwd = "/tmp/my proj" }, "termopen args")
 end)
 

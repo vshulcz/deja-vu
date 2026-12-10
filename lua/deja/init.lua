@@ -476,8 +476,10 @@ function M.resume(id, harness)
     return
   end
   local target = vim.trim(id)
-  if harness and vim.trim(harness) ~= "" and not target:find(":", 1, true) then
-    target = vim.trim(harness) .. ":" .. target
+  local h = harness and vim.trim(harness) or ""
+  local prefix = h .. ":"
+  if h ~= "" and target:sub(1, #prefix) ~= prefix then
+    target = prefix .. target
   end
   local out, err = M.run({ "resume", target })
   if not out then
