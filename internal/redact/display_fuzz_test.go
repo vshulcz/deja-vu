@@ -89,8 +89,8 @@ var displayFuzzSeeds = []string{
 	"a\x1bP",
 	"realtext\rSPOOFED",
 	"one\r\ntwo",
-	"safe ‮gnp.exe‬ tail",
-	"family ‍ emoji",
+	"safe \u202egnp.exe\u202c tail",
+	"family \u200d emoji",
 	"\xff\xfe\x1b[0m",
 }
 
