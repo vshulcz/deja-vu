@@ -6,6 +6,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"unicode/utf8"
 )
 
 // The remote half of a sync narrates its own work, and all of it used to arrive
@@ -91,10 +92,43 @@ func (w *lineWriter) Write(p []byte) (int, error) {
 	// A line the remote never terminated is held rather than dropped: the last
 	// thing an interrupted import printed is the line worth reading.
 	if w.buf.Len() > remoteStreamHoldMax {
-		w.on(w.buf.String())
-		w.buf.Reset()
+		if n := utf8SafeCut(w.buf.Bytes()); n > 0 {
+			w.on(string(w.buf.Next(n)))
+		}
 	}
 	return len(p), nil
+}
+
+// Flush emits any remaining buffered bytes at EOF (such as an unterminated
+// final line or trailing incomplete UTF-8 sequence).
+func (w *lineWriter) Flush() error {
+	if w.buf.Len() == 0 {
+		return nil
+	}
+	line := strings.TrimRight(w.buf.String(), "\r\n")
+	w.buf.Reset()
+	w.on(line)
+	return nil
+}
+
+// Close flushes any remaining buffered data.
+func (w *lineWriter) Close() error {
+	return w.Flush()
+}
+
+// utf8SafeCut returns the largest prefix length of b that does not split an
+// incomplete trailing UTF-8 rune sequence (holding at most 3 trailing bytes).
+func utf8SafeCut(b []byte) int {
+	limit := max(len(b)-(utf8.UTFMax-1), 0)
+	for i := len(b) - 1; i >= limit; i-- {
+		if utf8.RuneStart(b[i]) {
+			if !utf8.FullRune(b[i:]) {
+				return i
+			}
+			break
+		}
+	}
+	return len(b)
 }
 
 // remoteStreamHoldMax bounds what is held waiting for a newline, so a remote
