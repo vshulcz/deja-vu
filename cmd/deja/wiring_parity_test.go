@@ -66,7 +66,7 @@ func TestNoGuidanceSkipsStandaloneSkillSteeringAndCommandInstallers(t *testing.T
 
 	t.Run("trae-ide", func(t *testing.T) {
 		home := filepath.Join(hermeticEnv(t), "home")
-		var skills []string
+		skills := make([]string, 0, len(traeIDEEditions))
 		for _, e := range traeIDEEditions {
 			if err := os.MkdirAll(filepath.Join(traeIDEAppDir(e.app), "User"), 0o755); err != nil {
 				t.Fatal(err)
