@@ -153,8 +153,8 @@ func TestDoctorMCPRowsMatchRegisteredSpecs(t *testing.T) {
 	slices.Sort(registrySpecs)
 	slices.Sort(withoutMCP)
 
-	if len(registrySpecs) != 50 {
-		t.Fatalf("registered MCPSpec count = %d, want 50: %v", len(registrySpecs), registrySpecs)
+	if len(registrySpecs) != 51 {
+		t.Fatalf("registered MCPSpec count = %d, want 51: %v", len(registrySpecs), registrySpecs)
 	}
 	if !slices.Equal(doctorRows, registrySpecs) {
 		t.Fatalf("doctorMCPOrder %v != registered MCPSpec names %v", doctorRows, registrySpecs)

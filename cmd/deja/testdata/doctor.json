@@ -335,6 +335,16 @@
       "indexed_sessions": 0
     },
     {
+      "name": "freehand",
+      "state": "missing",
+      "paths": [
+        "<tmp>/home/.freehand/sessions",
+        "<tmp>/home/.freehand/workspaces"
+      ],
+      "files": 0,
+      "indexed_sessions": 0
+    },
+    {
       "name": "zcode",
       "state": "missing",
       "paths": [
@@ -732,6 +742,11 @@
       "name": "ante",
       "state": "config-missing",
       "path": "<tmp>/home/.ante/settings.json"
+    },
+    {
+      "name": "freehand",
+      "state": "config-missing",
+      "path": "<tmp>/home/.freehand/config.json"
     },
     {
       "name": "cherrystudio",
