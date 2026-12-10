@@ -32,6 +32,10 @@ type tomlEntry struct {
 }
 
 func parseTOML(path, src string) ([]tomlEntry, error) {
+	src = strings.TrimPrefix(src, "\ufeff")
+	if !utf8.ValidString(src) {
+		return nil, fmt.Errorf("%s: invalid UTF-8 input", path)
+	}
 	p := &tomlParser{path: path, src: src, line: 1}
 	return p.parse()
 }
@@ -123,7 +127,19 @@ func (p *tomlParser) parseTableHeader() (string, error) {
 	if err != nil {
 		return "", err
 	}
+	parts := []string{name}
 	p.skipSpaces()
+	for p.pos < len(p.src) && p.src[p.pos] == '.' {
+		p.pos++
+		p.skipSpaces()
+		part, err := p.parseKey()
+		if err != nil {
+			return "", err
+		}
+		parts = append(parts, part)
+		p.skipSpaces()
+	}
+	name = strings.Join(parts, ".")
 	if p.pos >= len(p.src) || p.src[p.pos] != ']' {
 		return "", p.errAt(line, "expected ']' to close table [%s]", name)
 	}
@@ -251,6 +267,9 @@ func (p *tomlParser) parseBasicString() (string, error) {
 		if ch == '\n' || ch == '\r' {
 			return "", p.errAt(openLine, "unterminated string literal")
 		}
+		if ch < 0x20 && ch != '\t' || ch == 0x7f {
+			return "", p.errAt(p.line, "unescaped control character in string")
+		}
 		if ch != '\\' {
 			r, w := utf8.DecodeRuneInString(p.src[p.pos:])
 			b.WriteRune(r)
@@ -315,6 +334,9 @@ func (p *tomlParser) parseLiteralString() (string, error) {
 		}
 		if ch == '\n' || ch == '\r' {
 			return "", p.errAt(openLine, "unterminated literal string")
+		}
+		if ch < 0x20 && ch != '\t' || ch == 0x7f {
+			return "", p.errAt(p.line, "control character in literal string")
 		}
 		p.pos++
 	}
