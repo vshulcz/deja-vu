@@ -24,10 +24,7 @@ func TestSyncStreamLineWriterChunkBoundaries(t *testing.T) {
 		w := newLineWriter(func(s string) { got = append(got, s) })
 		data := []byte(input)
 		for off := 0; off < len(data); off += chunkSize {
-			end := off + chunkSize
-			if end > len(data) {
-				end = len(data)
-			}
+			end := min(off+chunkSize, len(data))
 			if _, err := w.Write(data[off:end]); err != nil {
 				t.Fatalf("chunk=%d write: %v", chunkSize, err)
 			}
@@ -125,10 +122,7 @@ func FuzzLineWriter(f *testing.F) {
 		var chunkOut []string
 		wChunk := newLineWriter(func(s string) { chunkOut = append(chunkOut, s) })
 		for off := 0; off < len(data); off += chunkSize {
-			end := off + chunkSize
-			if end > len(data) {
-				end = len(data)
-			}
+			end := min(off+chunkSize, len(data))
 			_, _ = wChunk.Write(data[off:end])
 		}
 		_ = wChunk.Close()
@@ -154,10 +148,8 @@ func FuzzLineWriter(f *testing.F) {
 					t.Fatalf("line %d mismatch: got %q want %q", i, chunkOut[i], wholeOut[i])
 				}
 			}
-		} else {
-			if strings.Join(chunkOut, "") != strings.Join(wholeOut, "") {
-				t.Fatalf("oversized reassembly mismatch (chunkSize=%d)", chunkSize)
-			}
+		} else if strings.Join(chunkOut, "") != strings.Join(wholeOut, "") {
+			t.Fatalf("oversized reassembly mismatch (chunkSize=%d)", chunkSize)
 		}
 	})
 }

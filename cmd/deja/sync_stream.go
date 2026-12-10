@@ -119,10 +119,7 @@ func (w *lineWriter) Close() error {
 // utf8SafeCut returns the largest prefix length of b that does not split an
 // incomplete trailing UTF-8 rune sequence (holding at most 3 trailing bytes).
 func utf8SafeCut(b []byte) int {
-	limit := len(b) - (utf8.UTFMax - 1)
-	if limit < 0 {
-		limit = 0
-	}
+	limit := max(len(b)-(utf8.UTFMax-1), 0)
 	for i := len(b) - 1; i >= limit; i-- {
 		if utf8.RuneStart(b[i]) {
 			if !utf8.FullRune(b[i:]) {
