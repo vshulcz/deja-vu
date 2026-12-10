@@ -363,9 +363,6 @@ func ParseAiderFile(path string) ([]model.Session, error) {
 			if isAiderClosingFence(line, fenceChar, fenceLen) {
 				fenceChar, fenceLen = 0, 0
 				afterOutput = false
-				if role == "" {
-					role = "assistant"
-				}
 			}
 			buf = append(buf, line)
 			continue

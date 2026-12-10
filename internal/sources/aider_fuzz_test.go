@@ -180,6 +180,7 @@ func FuzzAiderParser(f *testing.F) {
 	))
 	f.Add([]byte("Applied edit to \xff\xfe/bad.go\nAdded 3 lines of output to the chat.\n/git status\n"))
 	f.Add([]byte("\ufeff# aider chat started at 2026-08-01 10:00:00\r\n#### !git statu\xecs\r\n~~~~\r\n~~~\r\n#### fake\r\n~~~~\r\n"))
+	f.Add([]byte("``\x00``"))
 
 	f.Fuzz(func(t *testing.T, raw []byte) {
 		if len(raw) > 128<<10 {
@@ -222,8 +223,8 @@ func FuzzAiderParser(f *testing.F) {
 
 		// Verify turn-splitting integrity inside a 4-backtick block even when
 		// arbitrary fuzz bytes (with 4+ backtick runs neutralized) appear inside.
-		safe := strings.ReplaceAll(s, "````", "` ` ` `")
-		safe = strings.ReplaceAll(safe, "\x00", "")
+		safe := strings.ReplaceAll(s, "\x00", "")
+		safe = strings.ReplaceAll(safe, "``", "` `")
 		wrapped := "# aider chat started at 2026-08-01 10:00:00\n\n" +
 			"#### before-fence\n\n" +
 			"````markdown\n" +
