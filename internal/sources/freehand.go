@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -48,12 +49,7 @@ func FreeHandRoots() []string {
 
 func freehandInTrash(p string) bool {
 	clean := filepath.Clean(p)
-	for _, seg := range strings.Split(clean, string(filepath.Separator)) {
-		if seg == "trash" {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(strings.Split(clean, string(filepath.Separator)), "trash")
 }
 
 func freehandWantFile(p string) bool {

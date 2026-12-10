@@ -47,8 +47,8 @@ func TestFreeHandInstallAutoAndUninstall(t *testing.T) {
 		MCPServers map[string]map[string]any `json:"mcp_servers"`
 		Hooks      map[string]any            `json:"hooks"`
 	}
-	if err := json.Unmarshal(b, &cfg); err != nil {
-		t.Fatal(err)
+	if uerr := json.Unmarshal(b, &cfg); uerr != nil {
+		t.Fatal(uerr)
 	}
 	if cfg.Model != "gpt-5" {
 		t.Fatalf("existing model lost: %q", cfg.Model)
@@ -65,8 +65,8 @@ func TestFreeHandInstallAutoAndUninstall(t *testing.T) {
 		}
 	}
 
-	if _, err := os.Stat(freeHandSkillPath()); err != nil {
-		t.Fatalf("missing skill file %s: %v", freeHandSkillPath(), err)
+	if serr := os.Stat(freeHandSkillPath()); serr != nil {
+		t.Fatalf("missing skill file %s: %v", freeHandSkillPath(), serr)
 	}
 	ab, err := os.ReadFile(agentsPath)
 	if err != nil {
@@ -95,8 +95,8 @@ func TestFreeHandInstallAutoAndUninstall(t *testing.T) {
 	}
 
 	// Uninstall removes deja MCP, hooks, skill, and guidance block while preserving user config/rules.
-	if _, err := installFreeHandAuto(exe, true); err != nil {
-		t.Fatalf("uninstall installFreeHandAuto: %v", err)
+	if uerr := installFreeHandAuto(exe, true); uerr != nil {
+		t.Fatalf("uninstall installFreeHandAuto: %v", uerr)
 	}
 	bAfter, err := os.ReadFile(cfgPath)
 	if err != nil {
