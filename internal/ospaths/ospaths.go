@@ -61,23 +61,79 @@ func isASCIIAlpha(b byte) bool {
 	return (b >= 'A' && b <= 'Z') || (b >= 'a' && b <= 'z')
 }
 
+func isWindowsSep(b byte) bool {
+	return b == '\\' || b == '/'
+}
+
 func hasWindowsDrivePrefix(p string) bool {
 	return len(p) >= 2 && isASCIIAlpha(p[0]) && p[1] == ':'
 }
 
+func hasUNCPrefix(p string) bool {
+	return len(p) >= 2 && isWindowsSep(p[0]) && isWindowsSep(p[1])
+}
+
+// splitPlainUNCSegments reports whether afterLead starts with <server>\<share>
+// (or / with either slash), requiring non-empty server and share segments that
+// are not dot traversal segments.
+func splitPlainUNCSegments(afterLead string) bool {
+	sep1 := strings.IndexAny(afterLead, `\/`)
+	if sep1 <= 0 {
+		return false
+	}
+	server := afterLead[:sep1]
+	afterServer := afterLead[sep1+1:]
+	if afterServer == "" {
+		return false
+	}
+	sep2 := strings.IndexAny(afterServer, `\/`)
+	if sep2 == 0 {
+		return false
+	}
+	share := afterServer
+	if sep2 > 0 {
+		share = afterServer[:sep2]
+	}
+	if strings.TrimSpace(server) == "" || server == "." || server == ".." {
+		return false
+	}
+	if strings.TrimSpace(share) == "" || share == "." || share == ".." {
+		return false
+	}
+	return true
+}
+
+// splitWindowsUNCRoot reports whether p has a valid Windows UNC or device root
+// (such as \\<server>\<share>, \\?\<drive>:\, or \\?\UNC\<server>\<share>).
+func splitWindowsUNCRoot(p string) bool {
+	if !hasUNCPrefix(p) {
+		return false
+	}
+	afterLead := p[2:]
+	if len(afterLead) >= 2 && (afterLead[0] == '?' || afterLead[0] == '.') && isWindowsSep(afterLead[1]) {
+		rest := afterLead[2:]
+		if len(rest) >= 3 && strings.EqualFold(rest[:3], "UNC") {
+			return len(rest) >= 4 && isWindowsSep(rest[3]) && splitPlainUNCSegments(rest[4:])
+		}
+		if hasWindowsDrivePrefix(rest) {
+			return len(rest) >= 3 && isWindowsSep(rest[2])
+		}
+		return splitPlainUNCSegments(rest)
+	}
+	return splitPlainUNCSegments(afterLead)
+}
+
 func isWindowsAbsPath(p string) bool {
 	if hasWindowsDrivePrefix(p) {
-		return len(p) >= 3 && (p[2] == '\\' || p[2] == '/')
+		return len(p) >= 3 && isWindowsSep(p[2])
 	}
-	if strings.HasPrefix(p, `\\`) && len(p) > 2 && p[2] != '\\' && p[2] != '/' {
-		return true
-	}
-	return false
+	return splitWindowsUNCRoot(p)
 }
 
 // IsAbsEnvPath reports whether p is an absolute environment override for goos.
-// Relative paths, dot segments, bare drive-relative paths ("C:rel"), and
-// root-relative single backslashes ("\rel") return false.
+// Relative paths, dot segments, bare drive-relative paths ("C:rel"),
+// root-relative single backslashes ("\rel"), and incomplete UNC paths
+// ("\\server", "\\server\", "//server", "//server/") return false.
 func IsAbsEnvPath(goos, p string) bool {
 	trimmed := strings.TrimSpace(p)
 	if trimmed == "" || strings.HasPrefix(trimmed, ".") {
@@ -87,8 +143,9 @@ func IsAbsEnvPath(goos, p string) bool {
 		if isWindowsAbsPath(trimmed) {
 			return true
 		}
-		// Allow host POSIX temp directories when simulating Windows on Unix CI runners.
-		return hostGOOS != "windows" && strings.HasPrefix(trimmed, "/")
+		// Allow host POSIX temp directories when simulating Windows on Unix CI runners,
+		// without treating incomplete UNC-prefixed paths ("//server") as POSIX paths.
+		return hostGOOS != "windows" && strings.HasPrefix(trimmed, "/") && !hasUNCPrefix(trimmed)
 	}
 	if hasWindowsDrivePrefix(trimmed) {
 		// Allow host Windows temp directories (drive paths) when simulating Unix on Windows CI runners.
@@ -112,11 +169,74 @@ func (e Env) validEnvPath(keys ...string) string {
 	return ""
 }
 
+func windowsUNCLen(p string, prefixLen int) int {
+	count := 0
+	for i := prefixLen; i < len(p); i++ {
+		if p[i] == '\\' {
+			count++
+			if count == 2 {
+				return i
+			}
+		}
+	}
+	return len(p)
+}
+
+func windowsVolumeLen(p string) int {
+	switch {
+	case hasWindowsDrivePrefix(p):
+		return 2
+	case len(p) < 2 || p[0] != '\\' || p[1] != '\\':
+		return 0
+	case len(p) >= 8 && (strings.EqualFold(p[:8], `\\?\UNC\`) || strings.EqualFold(p[:8], `\\.\UNC\`)):
+		return windowsUNCLen(p, 8)
+	default:
+		return windowsUNCLen(p, 2)
+	}
+}
+
+func cleanWindowsPath(p string) string {
+	volLen := windowsVolumeLen(p)
+	vol := p[:volLen]
+	rest := p[volLen:]
+	if rest == "" {
+		if volLen >= 2 && vol[0] == '\\' && vol[1] == '\\' {
+			return vol
+		}
+		return vol + "."
+	}
+	rooted := rest[0] == '\\'
+	var segs []string
+	for part := range strings.SplitSeq(rest, `\`) {
+		switch part {
+		case "", ".":
+		case "..":
+			if len(segs) > 0 && segs[len(segs)-1] != ".." {
+				segs = segs[:len(segs)-1]
+			} else if !rooted {
+				segs = append(segs, "..")
+			}
+		default:
+			segs = append(segs, part)
+		}
+	}
+	if rooted {
+		return vol + `\` + strings.Join(segs, `\`)
+	}
+	if len(segs) == 0 {
+		return vol + "."
+	}
+	if vol == "" && strings.ContainsRune(segs[0], ':') {
+		return `.\` + strings.Join(segs, `\`)
+	}
+	return vol + strings.Join(segs, `\`)
+}
+
 // Join joins path elements using Windows separators when e models a Windows
 // native root (drive letter or UNC) or runs natively on Windows, and host
 // separators otherwise so Unix CI tests using t.TempDir() work unchanged.
 func (e Env) Join(elem ...string) string {
-	var parts []string
+	parts := make([]string, 0, len(elem))
 	for _, s := range elem {
 		if s != "" {
 			parts = append(parts, s)
@@ -127,33 +247,34 @@ func (e Env) Join(elem ...string) string {
 	}
 	first := parts[0]
 	useBackslash := isWindowsAbsPath(first) || strings.ContainsRune(first, '\\') ||
-		(e.goos() == "windows" && !strings.HasPrefix(first, "/"))
+		(e.goos() == "windows" && (hasUNCPrefix(first) || !strings.HasPrefix(first, "/")))
 	if !useBackslash {
 		return path.Join(parts...)
 	}
-	var cleaned []string
-	for i, p := range parts {
-		norm := strings.ReplaceAll(p, "/", `\`)
+	var b strings.Builder
+	var lastChar byte
+	for i, raw := range parts {
+		p := strings.ReplaceAll(raw, "/", `\`)
 		if i == 0 {
-			norm = strings.TrimRight(norm, `\`)
-			if hasWindowsDrivePrefix(norm) && len(norm) == 2 {
-				norm += `\`
+			if hasWindowsDrivePrefix(p) && len(p) == 2 {
+				p += `\`
 			}
-			cleaned = append(cleaned, norm)
+			b.WriteString(p)
+			lastChar = p[len(p)-1]
 			continue
 		}
-		trimmed := strings.Trim(norm, `\`)
-		if trimmed != "" {
-			cleaned = append(cleaned, trimmed)
+		if lastChar == '\\' {
+			p = strings.TrimLeft(p, `\`)
+			if p == "" {
+				continue
+			}
+		} else {
+			b.WriteByte('\\')
 		}
+		b.WriteString(p)
+		lastChar = p[len(p)-1]
 	}
-	if strings.HasSuffix(cleaned[0], `\`) {
-		if len(cleaned) == 1 {
-			return cleaned[0]
-		}
-		return cleaned[0] + strings.Join(cleaned[1:], `\`)
-	}
-	return strings.Join(cleaned, `\`)
+	return cleanWindowsPath(b.String())
 }
 
 // XDGConfigHome returns the trimmed XDG_CONFIG_HOME override when absolute for
