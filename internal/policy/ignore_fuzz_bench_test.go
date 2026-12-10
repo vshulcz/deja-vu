@@ -2,6 +2,7 @@ package policy
 
 import (
 	"path"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -230,12 +231,7 @@ func legacyDecodeCWDSegments(s string) string {
 // noDriveDecoding reports that decodeCWDSegments leaves s to the legacy rules:
 // no segment is a drive slug, so the oracle applies.
 func noDriveDecoding(s string) bool {
-	for _, seg := range strings.Split(s, "/") {
-		if isDriveSlug(seg) {
-			return false
-		}
-	}
-	return true
+	return !slices.ContainsFunc(strings.Split(s, "/"), isDriveSlug)
 }
 
 // FuzzPolicyIgnored checks that no pattern or path panics, that spelling

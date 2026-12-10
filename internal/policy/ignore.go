@@ -140,7 +140,7 @@ func parseGlobstar(pattern string) ([]string, globstarKind) {
 func splitOutsideClasses(pattern string) []string {
 	var out []string
 	start, inClass := 0, false
-	for i := 0; i < len(pattern); i++ {
+	for i := range len(pattern) {
 		switch c := pattern[i]; {
 		case c == '[':
 			inClass = true
