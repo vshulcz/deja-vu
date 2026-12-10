@@ -91,15 +91,20 @@ func (s *MarkedBlockSpec) CheckMarkers(doc string) error {
 		return nil
 	}
 	start, end := -1, -1
+	dupStart, dupEnd := false, false
 	for i, line := range strings.Split(doc, "\n") {
 		switch t := strings.TrimSpace(line); {
 		case strings.HasPrefix(t, s.StartMarker):
 			if start < 0 {
 				start = i
+			} else {
+				dupStart = true
 			}
 		case t == s.EndMarker:
 			if end < 0 {
 				end = i
+			} else {
+				dupEnd = true
 			}
 		}
 	}
@@ -107,12 +112,16 @@ func (s *MarkedBlockSpec) CheckMarkers(doc string) error {
 	switch {
 	case start < 0 && end < 0:
 		return nil
+	case dupStart:
+		return fmt.Errorf("%s has duplicate start markers: remove the extra one, or delete the block entirely", subj)
+	case dupEnd:
+		return fmt.Errorf("%s has duplicate end markers: remove the extra one, or delete the block entirely", subj)
 	case start < 0:
-		return fmt.Errorf("%s has no start marker — put it back, or delete the block entirely", subj)
+		return fmt.Errorf("%s has no start marker: put it back, or delete the block entirely", subj)
 	case end < 0:
-		return fmt.Errorf("%s has no end marker — put it back, or delete the block entirely", subj)
+		return fmt.Errorf("%s has no end marker: put it back, or delete the block entirely", subj)
 	case end < start:
-		return fmt.Errorf("%s has its end marker above its start marker — put them in order, or delete the block entirely", subj)
+		return fmt.Errorf("%s has its end marker above its start marker: put them in order, or delete the block entirely", subj)
 	}
 	return nil
 }
@@ -322,8 +331,14 @@ func (s *MarkedBlockSpec) Patch(doc, block string) (string, error) {
 	if s.RespectDocEnd {
 		end = s.docEndIndex(out)
 	}
-	if at >= 0 && (end < 0 || at <= end) {
-		out = append(out[:at], append([]string{block}, out[at:]...)...)
+	if at >= 0 {
+		// When RespectDocEnd is active and the original block sat after the
+		// doc-end marker, clamp the insertion point to just before that marker.
+		ins := at
+		if end >= 0 && at > end {
+			ins = end
+		}
+		out = append(out[:ins], append([]string{block}, out[ins:]...)...)
 		return strings.TrimRight(strings.Join(out, "\n"), "\n") + "\n", nil
 	}
 	trimmed := strings.TrimRight(strings.Join(out, "\n"), "\n")
@@ -364,7 +379,11 @@ func (s *MarkedBlockSpec) StripLines(doc string) string {
 		}
 		i--
 	}
-	return strings.TrimRight(strings.Join(out, "\n"), "\n") + "\n"
+	trimmed := strings.TrimRight(strings.Join(out, "\n"), "\n")
+	if trimmed == "" {
+		return ""
+	}
+	return trimmed + "\n"
 }
 
 func (s *MarkedBlockSpec) stripPaired(doc string) string {
