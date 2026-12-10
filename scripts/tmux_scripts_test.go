@@ -1,13 +1,20 @@
 package scripts_test
 
 import (
+	"bytes"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 )
+
+// tmuxScriptExecMu guards stub script writes against concurrent cmd.Start forks
+// across parallel tests so Linux children do not inherit writable fds and fail
+// with ETXTBSY when executing stubs.
+var tmuxScriptExecMu sync.RWMutex
 
 // The tmux plugin (deja.tmux) runs scripts/tmux-popup.sh in a popup and
 // scripts/tmux-status.sh in the status line. These tests run both against stub
@@ -82,6 +89,8 @@ func newTmuxSandbox(t *testing.T, formatter string, withFzf bool) *tmuxSandbox {
 	}
 	write := func(name, body string) {
 		t.Helper()
+		tmuxScriptExecMu.Lock()
+		defer tmuxScriptExecMu.Unlock()
 		if err := os.WriteFile(filepath.Join(bin, name), []byte(body), 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -95,7 +104,9 @@ func newTmuxSandbox(t *testing.T, formatter string, withFzf bool) *tmuxSandbox {
 		if err != nil {
 			t.Skipf("%s not installed", tool)
 		}
-		write(tool, "#!/bin/sh\nexec '"+path+"' \"$@\"\n")
+		if err := os.Symlink(path, filepath.Join(bin, tool)); err != nil {
+			t.Fatal(err)
+		}
 	}
 	write("deja", stubDeja)
 	write("tmux", stubTmux)
@@ -128,8 +139,17 @@ func (s *tmuxSandbox) run(t *testing.T, script string, extra []string, args ...s
 	cmd := exec.CommandContext(t.Context(), filepath.Join(s.dir, "bin", "bash"), append([]string{abs}, args...)...)
 	cmd.Dir = s.dir
 	cmd.Env = append(append([]string{}, s.env...), extra...)
-	out, err := cmd.CombinedOutput()
-	return string(out), err
+	var out bytes.Buffer
+	cmd.Stdout = &out
+	cmd.Stderr = &out
+	tmuxScriptExecMu.RLock()
+	err = cmd.Start()
+	tmuxScriptExecMu.RUnlock()
+	if err != nil {
+		return "", err
+	}
+	err = cmd.Wait()
+	return out.String(), err
 }
 
 // calls is the stub log with a newline in front, so "\n<call>\n" matches a

@@ -617,6 +617,14 @@ func TestStartDetachedWarmupNamesItsChild(t *testing.T) {
 		t.Skip("no start time on this OS")
 	}
 	dir, _ := ownerTestEnv(t)
+	// Windows can hold index.db briefly after the child exits, so retry
+	// RemoveAll before t.TempDir's own LIFO cleanup fails on the locked file.
+	t.Cleanup(func() {
+		deadline := time.Now().Add(5 * time.Second)
+		for os.RemoveAll(dir) != nil && time.Now().Before(deadline) {
+			time.Sleep(100 * time.Millisecond)
+		}
+	})
 	sentinel := filepath.Join(dir, "warmup.sentinel")
 	stamp := writeClaim(t, sentinel, time.Second, "")
 	release := holdIndexLock(t, dir)
