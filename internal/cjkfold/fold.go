@@ -49,19 +49,37 @@ func Rune(r rune) rune {
 	return r
 }
 
+// isASCII reports whether s contains only single-byte ASCII characters.
+func isASCII(s string) bool {
+	for i := range len(s) {
+		if s[i] >= utf8.RuneSelf {
+			return false
+		}
+	}
+	return true
+}
+
 // foldCJK folds every Traditional rune in s to its Simplified form and leaves
 // everything else — Latin, Cyrillic, Hiragana, Katakana, Hangul — untouched.
 func String(s string) string {
-	var changed bool
+	if isASCII(s) {
+		return s
+	}
+	hasFoldable := false
+	for _, r := range s {
+		if r >= utf8.RuneSelf && Rune(r) != r {
+			hasFoldable = true
+			break
+		}
+	}
+	if !hasFoldable {
+		return s
+	}
 	runes := []rune(s)
 	for i, r := range runes {
 		if f := Rune(r); f != r {
 			runes[i] = f
-			changed = true
 		}
-	}
-	if !changed {
-		return s
 	}
 	return string(runes)
 }
@@ -122,6 +140,9 @@ func isKanaMark(r rune) bool {
 // HasCJK reports whether s contains any Han, Hiragana, Katakana or Hangul
 // rune, i.e. whether folding could make any difference to it.
 func HasCJK(s string) bool {
+	if isASCII(s) {
+		return false
+	}
 	for _, r := range s {
 		if IsCJK(r) {
 			return true
@@ -138,6 +159,9 @@ func HasCJK(s string) bool {
 // a rule drawn with dashes, and counting it as four Japanese runes made the
 // digest read a table border as prose.
 func CountCJK(s string) int {
+	if isASCII(s) {
+		return 0
+	}
 	n, words := 0, 0
 	for _, r := range s {
 		if !IsCJK(r) {
@@ -166,14 +190,7 @@ func Bigrams(s string) []string {
 	// it would otherwise decode every rune and run all four unicode.Is searches
 	// to build nothing. A CJK rune is never a single UTF-8 byte, so one byte scan
 	// answers the question before any decoding starts.
-	ascii := true
-	for i := range len(s) {
-		if s[i] >= utf8.RuneSelf {
-			ascii = false
-			break
-		}
-	}
-	if ascii {
+	if isASCII(s) {
 		return nil
 	}
 
