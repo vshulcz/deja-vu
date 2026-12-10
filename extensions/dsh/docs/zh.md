@@ -6,7 +6,7 @@
 [English](../README.md) | 简体中文 | [日本語](ja.md) | [한국어](ko.md) | [Русский](ru.md)
 <!-- ext-lang-switcher:end -->
 
-**[★ vshulcz/deja-vu](https://github.com/vshulcz/deja-vu)** 扩展（LongMemEval-S **97.2% R@5**）· [文档](https://vshulcz.github.io/deja-vu/zh/) · [在线演示](https://vshulcz.github.io/deja-vu/view/) · [评测](https://vshulcz.github.io/deja-vu/guide/benchmarks.html) · [与同类对比](https://vshulcz.github.io/deja-vu/guide/compare.html)
+**[★ vshulcz/deja-vu](https://github.com/vshulcz/deja-vu)** 扩展 · [中文主文档](../../../docs/readme/README.zh.md) · [在线文档](https://vshulcz.github.io/deja-vu/zh/) · [在线演示](https://vshulcz.github.io/deja-vu/view/) · [评测](https://vshulcz.github.io/deja-vu/guide/benchmarks.html) · [与同类对比](https://vshulcz.github.io/deja-vu/guide/compare.html)
 
 面向 DeepSeek Harness（`dsh`）与 DSH Desktop（`anywhere-labs/dsh-desktop`）的 `session-query` 插件。除了 DSH 自身的对话历史，deja 还索引 Claude Code、Codex、Cursor、opencode、Antigravity、Grok Build、Kimi、Cline、Zed 等其他五十二个智能体本来就写在磁盘上的会话文件。不需要提前录制：历史已经在那里，包括安装 deja 之前的那些月份。如果你上周才转到 dsh，上周之前做过的事仍然可以在 dsh 里查到（全部由本地单文件 Go 二进制 `deja` 与 BM25 索引完成，无 LLM，可用 `DEJA_OFFLINE=1` 关闭每日检查）。
 
@@ -25,9 +25,20 @@ dsh plugin --profile web add github:vshulcz/deja-vu#path:extensions/dsh
 若系统未预先安装 `deja`，请配置 `DEJA_BIN`，或使用安装脚本 / Homebrew 一并完成全机 53 款智能体与 `$DSH_HOME/plugins/deja/` 的配置：
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh | sh
+NPM_CONFIG_REGISTRY=https://registry.npmmirror.com npx @vshulcz/deja-vu install --auto
 brew install deja-vu && deja install --auto
+winget install vshulcz.deja-vu
+curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh | sh && deja install --auto
 npx @vshulcz/deja-vu sources
+```
+
+常用终端命令：
+
+```sh
+deja "jwt refresh token"             # 检索过往跨智能体会话历史
+deja handoff --to codex              # 在智能体之间交接目标、决策与待办
+deja sync ssh devbox                 # 通过 SSH 在多台机器间同步加密会话与记忆
+deja blame internal/auth/jwt.go:42   # 追踪代码行来源会话
 ```
 
 ## 插件内容
@@ -80,6 +91,16 @@ node --test extensions/dsh/test/*.test.js
 | LongMemEval-S **97.2% R@5**（470 题清洗后测得 88.9% hit@1） | **token 减少 58%**（同一仓储重复任务） | **13.6 秒**索引 19,195 个历史会话 / 跨越 53 个编程智能体的检索仅 **0.7 ms** |
 
 ### 与同类对比
+
+<p align="center">
+  <a href="https://vshulcz.github.io/deja-vu/guide/day-zero.html">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/vshulcz/deja-vu/main/assets/benchmark-comparison-dark.png">
+      <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/vshulcz/deja-vu/main/assets/benchmark-comparison.png">
+      <img src="https://raw.githubusercontent.com/vshulcz/deja-vu/main/assets/benchmark-comparison.png" alt="第零天召回率、冷启动索引耗时、MCP schema 开销与重复任务 token 消耗对比" width="100%">
+    </picture>
+  </a>
+</p>
 
 | 工具 | 已有历史（第零天） | 需要 LLM / 密钥 | MCP 工具定义开销 / 轮 | 索引 19,195 个会话 | 运行体积 |
 | --- | --- | --- | --- | --- | --- |

@@ -6,7 +6,7 @@
 </p>
 
 <p align="center"><b>53개 코딩 에이전트를 위한 즉각적인 로컬 메모리 — 디스크에 이미 남아 있는 세션 로그를 바로 읽습니다.</b><br>
-LongMemEval-S <b>97.2% R@5</b> &middot; <b>토큰 58% 절감</b> &middot; LLM 호출 <b>0</b>회, API 비용 <b>$0</b>, <b>0.7 ms</b> 조회 &middot; 단일 Go 바이너리.</p>
+에이전트 간 작업 인계 &middot; 암호화된 머신 간 SSH 동기화 &middot; LLM 호출 <b>0</b>회, API 비용 <b>$0</b> &middot; SQLite FTS5 &middot; 단일 Go 바이너리.</p>
 
 <!-- lang-switcher:start -->
 <p align="center"><a href="../../README.md">English</a> | <a href="README.zh.md">简体中文</a> | <a href="README.zh-TW.md">繁體中文</a> | <a href="README.ja.md">日本語</a> | 한국어 | <a href="README.es.md">Español</a> | <a href="README.pt.md">Português</a> | <a href="README.fr.md">Français</a> | <a href="README.de.md">Deutsch</a> | <a href="README.ru.md">Русский</a> | <a href="README.tr.md">Türkçe</a> | <a href="README.hi.md">हिन्दी</a></p>
@@ -32,6 +32,7 @@ LongMemEval-S <b>97.2% R@5</b> &middot; <b>토큰 58% 절감</b> &middot; LLM �
 
 <!-- install-hero:start -->
 ```sh
+brew install deja-vu && deja install --auto
 npx @vshulcz/deja-vu install --auto                # 감지된 에이전트 설치 및 자동 연결 (약 10초)
 curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh | sh && deja install --auto
 ```
@@ -39,18 +40,39 @@ curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh | s
 <sub>Homebrew, Scoop / winget 및 Claude Code, Codex, Gemini CLI, opencode 네이티브 플러그인도 지원 — <a href="#install">설치</a> 참고.</sub>
 <!-- install-hero:end -->
 
-<!-- metrics:start -->
-<table align="center">
-<tr>
-<td align="center" width="33%">재현율 (Recall)<br><b>97.2% R@5</b> (LongMemEval-S)<br><sub>전체 500문항</sub></td>
-<td align="center" width="33%">토큰 비용<br>반복 작업 <b>토큰 58% 절감</b><br><sub>53,558 vs 126,222 · 턴당 477 스키마 토큰 · LLM 호출 0회</sub></td>
-<td align="center" width="33%">속도<br>19,195개 세션 <b>13.6 s</b> 색인<br><sub>인프로세스 0.7–0.8 ms · 첫 응답 26 ms · 97 ms p50</sub></td>
-</tr>
-</table>
-<!-- metrics:end -->
+```sh
+$ deja "jwt refresh token"             # 53개 코딩 에이전트 통합 어휘·구조 검색
+$ deja handoff --to codex              # 목표·결정 사항·남은 작업을 다른 에이전트로 인계
+$ deja sync ssh devbox                 # SSH로 머신 간 암호화된 세션 및 메모리 동기화
+$ deja restore internal/auth/jwt.go    # git commit 전에 덮어쓴 편집 스팬 복원
+$ deja blame internal/auth/jwt.go:42   # 해당 줄을 작성·수정한 에이전트 세션 추적
+```
+
+## 개요
+
+코딩 에이전트는 이미 대화 내역을 로컬 JSONL 및 SQLite(`~/.claude`, `~/.codex`, Cursor `state.vscdb`, OpenCode, Gemini CLI, Hermes 및 나머지 지원 하네스)에 기록합니다. `deja`는 이 기록을 제자리에서 인덱싱해 `~/.cache/deja` 아래의 추가 전용(append-only) 역인덱스로 저장하고 터미널 TUI, CLI, MCP 서버, 수명주기 훅으로 제공합니다.
+
+- **첫날부터 과거 기록까지 소급 검색.** 백그라운드 캡처 데몬이나 API 키 없이도 전체 [53개 에이전트](#supported-harnesses)의 기존 세션을 즉시 검색할 수 있습니다.
+- **`/compact` 및 컨텍스트 초기화 이후에도 맥락 유지.** 압축 시작 시 진행 작업, 확정 결정, 수정 파일, 검증 명령을 추출해 다음 턴에 크기 제한이 있는 복구 패킷으로 다시 주입합니다([세부 정보](../compaction.md)).
+- **에이전트 간 작업 인계(`deja handoff`).** 목표, 상시 규칙, 수정 파일, 통과한 검증, 미완료 작업을 다른 에이전트로 넘깁니다.
+- **머신 간 암호화 SSH 동기화(`deja sync ssh`).** SSH 명령 하나로 로컬 워크스테이션과 원격 개발 서버 사이에 암호화된 세션 델타, 고정 메모리, 삭제 마커를 동기화합니다.
+- **코드 복구 및 추적(`deja restore`, `deja blame`, `deja origin`).** 편집 스팬, 열었던 파일, 종료 코드가 기록된 셸 명령을 인덱싱해 커밋 전 덮어쓴 변경을 복구하고 커밋이나 특정 줄을 원본 세션과 연결합니다.
+- **결정 수명주기 및 노후 경고.** `deja promote <id> --state rejected`는 철회된 접근법을 이후 검색 결과에 경고로 표시하며(`--state accepted`로 되돌림), 세션 이후 워크스페이스 파일이 바뀌면 검색 시 알려줍니다.
+- **팀 저장소 공유 메모리.** `deja repo add`로 마스킹된 핵심 노트를 `.deja/memory.jsonl`로 내보내고 git `merge=union` 병합으로 충돌 없이 공유합니다([세부 정보](#memory-in-the-repository)).
+- **증분 인덱싱과 자격 증명 마스킹.** 추가 전용 `records.bin`, 토큰 버킷 오버레이, 워터마크 `manifest.gob` 덕분에 반복 신선도 검사는 ~50 ms, 다중 GB 저장소 대비 인덱스 크기는 ~4% 수준을 유지하며 알려진 시크릿은 인덱싱 시 마스킹됩니다([아키텍처](../ARCHITECTURE.md), [개인정보 보호](#privacy)).
 
 <!-- compare:start -->
 ### 타 도구 비교
+
+<p align="center">
+  <a href="https://vshulcz.github.io/deja-vu/guide/day-zero.html">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/vshulcz/deja-vu/main/assets/benchmark-comparison-dark.png">
+      <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/vshulcz/deja-vu/main/assets/benchmark-comparison.png">
+      <img src="https://raw.githubusercontent.com/vshulcz/deja-vu/main/assets/benchmark-comparison.png" alt="Day-zero recall, cold index build time, MCP schema overhead, and repeat-task token spend across coding-agent memory tools" width="100%">
+    </picture>
+  </a>
+</p>
 
 | 도구 | 기존 기록 (첫날부터) | LLM / 키 필요 여부 | MCP 스키마 부담 / 턴 | 19,195개 세션 색인 | 런타임 구성 |
 | --- | --- | --- | --- | --- | --- |
@@ -62,26 +84,6 @@ curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh | s
 
 <sub>모든 드라이버, 코퍼스, `tools/list` 토큰 카운터(`tiktoken o200k_base`)가 저장소에 포함되어 있습니다 — [첫날 벤치마크](https://vshulcz.github.io/deja-vu/guide/day-zero.html) &middot; [전체 비교](https://vshulcz.github.io/deja-vu/guide/compare.html) &middot; [LongMemEval &amp; LoCoMo 결과](https://vshulcz.github.io/deja-vu/guide/benchmarks.html).</sub>
 <!-- compare:end -->
-
-```sh
-$ deja "jwt refresh token"             # 53개 코딩 에이전트 통합 어휘·구조 검색
-$ deja handoff --to codex              # 목표·결정 사항·남은 작업을 다른 에이전트로 인계
-$ deja restore internal/auth/jwt.go    # git commit 전에 덮어쓴 편집 스팬 복원
-$ deja blame internal/auth/jwt.go:42   # 해당 줄을 작성·수정한 에이전트 세션 추적
-$ deja audit --secrets                 # 저장 경로·정리 위험·유출 비밀 점검
-```
-
-## 개요
-
-코딩 에이전트는 이미 대화 내역을 로컬 JSONL 및 SQLite(`~/.claude`, `~/.codex`, Cursor `state.vscdb`, OpenCode, Gemini CLI, Hermes 및 나머지 지원 하네스)에 기록합니다. `deja`는 이 기록을 제자리에서 인덱싱해 `~/.cache/deja` 아래의 추가 전용(append-only) 역인덱스로 저장하고 터미널 TUI, CLI, MCP 서버, 수명주기 훅으로 제공합니다.
-
-- **첫날부터 과거 기록까지 소급 검색.** 백그라운드 캡처 데몬이나 API 키 없이도 전체 [53개 에이전트](#supported-harnesses)의 기존 세션을 즉시 검색할 수 있습니다.
-- **`/compact` 및 컨텍스트 초기화 이후에도 맥락 유지.** 압축 시작 시 진행 작업, 확정 결정, 수정 파일, 검증 명령을 추출해 다음 턴에 크기 제한이 있는 복구 패킷으로 다시 주입합니다([세부 정보](../compaction.md)).
-- **에이전트 간 작업 인계(`deja handoff`).** 목표, 상시 규칙, 수정 파일, 통과한 검증, 미완료 작업을 다른 에이전트로 넘깁니다.
-- **코드 복구 및 추적(`deja restore`, `deja blame`, `deja origin`).** 편집 스팬, 열었던 파일, 종료 코드가 기록된 셸 명령을 인덱싱해 커밋 전 덮어쓴 변경을 복구하고 커밋이나 특정 줄을 원본 세션과 연결합니다.
-- **결정 수명주기 및 노후 경고.** `deja promote <id> --state rejected`는 철회된 접근법을 이후 검색 결과에 경고로 표시하며(`--state accepted`로 되돌림), 세션 이후 워크스페이스 파일이 바뀌면 검색 시 알려줍니다.
-- **팀 저장소 공유 메모리.** `deja repo add`로 마스킹된 핵심 노트를 `.deja/memory.jsonl`로 내보내고 git `merge=union` 병합으로 충돌 없이 공유합니다([세부 정보](#memory-in-the-repository)).
-- **증분 인덱싱과 자격 증명 마스킹.** 추가 전용 `records.bin`, 토큰 버킷 오버레이, 워터마크 `manifest.gob` 덕분에 반복 신선도 검사는 ~50 ms, 다중 GB 저장소 대비 인덱스 크기는 ~4% 수준을 유지하며 알려진 시크릿은 인덱싱 시 마스킹됩니다([아키텍처](../ARCHITECTURE.md), [개인정보 보호](#privacy)).
 
 ## 대화형 검색
 
@@ -371,6 +373,16 @@ deja embed
 
 470문항 LongMemEval-S 정제 세트에서 88.9% hit@1(전체 500문항 기준 `88.2% hit@1`, `97.2% R@5`), LoCoMo `71.9% hit@1`, 반복 저장소 작업 토큰 `58%` 절감, 인프로세스 조회 `0.7–0.8 ms`(`deja bench recall`). 재현 가능한 드라이버가 저장소에 포함되어 있습니다([벤치마크 가이드](https://vshulcz.github.io/deja-vu/guide/benchmarks.html)).
 
+<!-- metrics:start -->
+<table align="center">
+<tr>
+<td align="center" width="33%">재현율 (Recall)<br><b>97.2% R@5</b> (LongMemEval-S)<br><sub>전체 500문항</sub></td>
+<td align="center" width="33%">토큰 비용<br>반복 작업 <b>토큰 58% 절감</b><br><sub>53,558 vs 126,222 · 턴당 477 스키마 토큰 · LLM 호출 0회</sub></td>
+<td align="center" width="33%">속도<br>19,195개 세션 <b>13.6 s</b> 색인<br><sub>인프로세스 0.7–0.8 ms · 첫 응답 26 ms · 97 ms p50</sub></td>
+</tr>
+</table>
+<!-- metrics:end -->
+
 ```sh
 deja bench recall     # 100개 이중 언어 순위 회귀 게이트
 deja bench context    # 30개 작업 체인 + 부정 대조군
@@ -436,4 +448,4 @@ PR을 열기 전에 `make build test lint`를 실행하세요. 자세한 내용�
 
 MIT © [Vladislav Shulcz](https://github.com/vshulcz)
 
-<!-- source-sha256: 7f8106fcb64aec25 -->
+<!-- source-sha256: a9c74f339cc13fce -->

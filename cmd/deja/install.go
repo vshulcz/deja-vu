@@ -328,6 +328,7 @@ func installIndexWarmup(dir string, mcp, hooks, guidance int, summary bool) {
 		fmt.Fprintln(os.Stderr, "try: deja \"something you fixed weeks ago\"")
 	}
 	printInstallProof(dir)
+	fmt.Fprintln(os.Stderr, "more: `deja` (search) · `deja handoff --to <agent>` · `deja sync ssh <host>` · github.com/vshulcz/deja-vu")
 }
 
 // printInstallProof shows the "starts full" moment right in the install: a

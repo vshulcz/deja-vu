@@ -6,7 +6,7 @@
 </p>
 
 <p align="center"><b>53 kodlama aracı için anında yerel bellek — diskinizde zaten duran oturum kayıtlarını okur.</b><br>
-LongMemEval-S <b>97.2% R@5</b> &middot; <b>58% daha az token</b> &middot; <b>0</b> LLM çağrısı, <b>$0</b> API maliyeti, <b>0.7 ms</b> arama &middot; tek Go ikilisi.</p>
+Araçlar arası devir &middot; makineler arası şifreli SSH eşitleme &middot; <b>0</b> LLM çağrısı, <b>$0</b> API maliyeti &middot; SQLite FTS5 &middot; tek Go ikilisi.</p>
 
 <!-- lang-switcher:start -->
 <p align="center"><a href="../../README.md">English</a> | <a href="README.zh.md">简体中文</a> | <a href="README.zh-TW.md">繁體中文</a> | <a href="README.ja.md">日本語</a> | <a href="README.ko.md">한국어</a> | <a href="README.es.md">Español</a> | <a href="README.pt.md">Português</a> | <a href="README.fr.md">Français</a> | <a href="README.de.md">Deutsch</a> | <a href="README.ru.md">Русский</a> | Türkçe | <a href="README.hi.md">हिन्दी</a></p>
@@ -32,6 +32,7 @@ LongMemEval-S <b>97.2% R@5</b> &middot; <b>58% daha az token</b> &middot; <b>0</
 
 <!-- install-hero:start -->
 ```sh
+brew install deja-vu && deja install --auto
 npx @vshulcz/deja-vu install --auto                # kur ve algılanan ajanları bağla (~10 sn)
 curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh | sh && deja install --auto
 ```
@@ -39,18 +40,39 @@ curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh | s
 <sub>Homebrew, Scoop/winget ve Claude Code, Codex, Gemini CLI ile opencode için yerel eklentilerle de kurulabilir — bkz. <a href="#install">Kurulum</a>.</sub>
 <!-- install-hero:end -->
 
-<!-- metrics:start -->
-<table align="center">
-<tr>
-<td align="center" width="33%">Geri çağırma<br><b>97.2% R@5</b> (LongMemEval-S)<br><sub>500 sorunun tamamı</sub></td>
-<td align="center" width="33%">Token maliyeti<br>Tekrarlanan görevlerde <b>58% daha az token</b><br><sub>53,558 vs 126,222 · tur başına 477 şema tokenı · 0 LLM çağrısı</sub></td>
-<td align="center" width="33%">Hız<br>19,195 oturumu <b>13.6 s</b> içinde indeksler<br><sub>işlem içi 0.7–0.8 ms · 26 ms ilk yanıt · 97 ms p50</sub></td>
-</tr>
-</table>
-<!-- metrics:end -->
+```sh
+$ deja "jwt refresh token"             # 53 kodlama aracı arasında sözcüksel ve yapısal arama
+$ deja handoff --to codex              # hedefi, kararları ve açık işi araçlar arasında devret
+$ deja sync ssh devbox                 # şifreli oturumları ve belleği makineler arasında SSH ile eşitle
+$ deja restore internal/auth/jwt.go    # git commit öncesi üzerine yazılan düzenlemeleri kurtar
+$ deja blame internal/auth/jwt.go:42   # bir satırı hangi ajan oturumunun yazdığını bul
+```
+
+## Genel bakış
+
+Kodlama ajanları oturum kayıtlarını zaten yerel JSONL ve SQLite depolarında saklar (`~/.claude`, `~/.codex`, Cursor `state.vscdb`, OpenCode, Gemini CLI, Hermes ve diğer tüm desteklenen araçlar). `deja` bu kayıtları yerinde tarayarak `~/.cache/deja` altında yalnızca eklemeli bir ters dizine yazar ve terminal TUI, CLI, MCP sunucusu ile yaşam döngüsü hook'ları üzerinden sunar.
+
+- **İlk günden geriye dönük çalışır.** Arka plan yakalama servisi veya API anahtarı olmadan tüm [53 aracın](#supported-harnesses) mevcut kayıtlarında anında arama yapın.
+- **`/compact` ve bağlam sıfırlamalarını atlatır.** Sıkıştırma başlamadan önce aktif işi, alınan kararları, değiştirilen dosyaları ve doğrulama komutlarını çıkarır; sonraki turda sınırlı bir kurtarma paketi enjekte eder ([ayrıntılar](../compaction.md)).
+- **Araçlar arası devir (`deja handoff`).** Hedefi, kalıcı kısıtları, dokunulan dosyaları, geçen kontrolleri ve açık işleri bir araçtan diğerine aktarır.
+- **Makineler arası şifreli SSH eşitleme (`deja sync ssh`).** Şifreli oturum farklarını, sabitlenmiş bellekleri ve silme kayıtlarını yerel makine ile uzak devbox arasında SSH üzerinden eşitler.
+- **Kod kurtarma ve kaynak takibi (`deja restore`, `deja blame`, `deja origin`).** Kaydedilen düzenleme aralıklarını, açılan dosyaları ve çıkış kodlu komutları dizinler; commit edilmeden ezilen değişiklikleri geri getirir ve satırları ya da commit'leri kaynak oturumlarla eşleştirir.
+- **Karar yaşam döngüsü ve eskime uyarısı.** `deja promote <id> --state rejected` sonraki aramalarda vazgeçilen yaklaşımları işaretler (`--state accepted` işareti kaldırır); arama, başvurulan çalışma alanı dosyaları oturumdan sonra değiştiyse uyarı verir.
+- **Paylaşılan depo belleği.** `deja repo add` maskelenmiş ve seçilmiş notları `.deja/memory.jsonl` dosyasına yazar; `.deja/.gitattributes` içindeki `merge=union` çakışmasız Git birleştirmesi sağlar ([ayrıntılar](#memory-in-the-repository)).
+- **Artımlı dizinleme ve gizli veri maskeleme.** Yalnızca eklemeli `records.bin`, token kovası katmanları ve filigranlı `manifest.gob` tekrar kontrollerini ~50 ms düzeyinde ve dizin boyutunu çoklu-GB depolarda ~4% civarında tutar; bilinen gizli bilgiler dizinleme sırasında maskelenir ([mimari](../ARCHITECTURE.md), [gizlilik](#privacy)).
 
 <!-- compare:start -->
 ### Karşılaştırma
+
+<p align="center">
+  <a href="https://vshulcz.github.io/deja-vu/guide/day-zero.html">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/vshulcz/deja-vu/main/assets/benchmark-comparison-dark.png">
+      <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/vshulcz/deja-vu/main/assets/benchmark-comparison.png">
+      <img src="https://raw.githubusercontent.com/vshulcz/deja-vu/main/assets/benchmark-comparison.png" alt="Day-zero recall, cold index build time, MCP schema overhead, and repeat-task token spend across coding-agent memory tools" width="100%">
+    </picture>
+  </a>
+</p>
 
 | Araç | Mevcut geçmiş (ilk gün) | LLM / anahtar gerekli mi | MCP şema maliyeti / tur | 19,195 oturum indeksleme | Çalışma boyutu |
 | --- | --- | --- | --- | --- | --- |
@@ -62,26 +84,6 @@ curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh | s
 
 <sub>Tüm sürücüler, derlem ve `tools/list` token sayacı (`tiktoken o200k_base`) bu depodadır — [ilk gün testi](https://vshulcz.github.io/deja-vu/guide/day-zero.html) &middot; [tam karşılaştırma](https://vshulcz.github.io/deja-vu/guide/compare.html) &middot; [LongMemEval &amp; LoCoMo](https://vshulcz.github.io/deja-vu/guide/benchmarks.html).</sub>
 <!-- compare:end -->
-
-```sh
-$ deja "jwt refresh token"             # 53 kodlama aracı arasında sözcüksel ve yapısal arama
-$ deja handoff --to codex              # hedefi, kararları ve açık işi araçlar arasında devret
-$ deja restore internal/auth/jwt.go    # git commit öncesi üzerine yazılan düzenlemeleri kurtar
-$ deja blame internal/auth/jwt.go:42   # bir satırı hangi ajan oturumunun yazdığını bul
-$ deja audit --secrets                 # depolama yollarını, silinme riskini ve gizli anahtarları denetle
-```
-
-## Genel bakış
-
-Kodlama ajanları oturum kayıtlarını zaten yerel JSONL ve SQLite depolarında saklar (`~/.claude`, `~/.codex`, Cursor `state.vscdb`, OpenCode, Gemini CLI, Hermes ve diğer tüm desteklenen araçlar). `deja` bu kayıtları yerinde tarayarak `~/.cache/deja` altında yalnızca eklemeli bir ters dizine yazar ve terminal TUI, CLI, MCP sunucusu ile yaşam döngüsü hook'ları üzerinden sunar.
-
-- **İlk günden geriye dönük çalışır.** Arka plan yakalama servisi veya API anahtarı olmadan tüm [53 aracın](#supported-harnesses) mevcut kayıtlarında anında arama yapın.
-- **`/compact` ve bağlam sıfırlamalarını atlatır.** Sıkıştırma başlamadan önce aktif işi, alınan kararları, değiştirilen dosyaları ve doğrulama komutlarını çıkarır; sonraki turda sınırlı bir kurtarma paketi enjekte eder ([ayrıntılar](../compaction.md)).
-- **Araçlar arası devir (`deja handoff`).** Hedefi, kalıcı kısıtları, dokunulan dosyaları, geçen kontrolleri ve açık işleri bir araçtan diğerine aktarır.
-- **Kod kurtarma ve kaynak takibi (`deja restore`, `deja blame`, `deja origin`).** Kaydedilen düzenleme aralıklarını, açılan dosyaları ve çıkış kodlu komutları dizinler; commit edilmeden ezilen değişiklikleri geri getirir ve satırları ya da commit'leri kaynak oturumlarla eşleştirir.
-- **Karar yaşam döngüsü ve eskime uyarısı.** `deja promote <id> --state rejected` sonraki aramalarda vazgeçilen yaklaşımları işaretler (`--state accepted` işareti kaldırır); arama, başvurulan çalışma alanı dosyaları oturumdan sonra değiştiyse uyarı verir.
-- **Paylaşılan depo belleği.** `deja repo add` maskelenmiş ve seçilmiş notları `.deja/memory.jsonl` dosyasına yazar; `.deja/.gitattributes` içindeki `merge=union` çakışmasız Git birleştirmesi sağlar ([ayrıntılar](#memory-in-the-repository)).
-- **Artımlı dizinleme ve gizli veri maskeleme.** Yalnızca eklemeli `records.bin`, token kovası katmanları ve filigranlı `manifest.gob` tekrar kontrollerini ~50 ms düzeyinde ve dizin boyutunu çoklu-GB depolarda ~4% civarında tutar; bilinen gizli bilgiler dizinleme sırasında maskelenir ([mimari](../ARCHITECTURE.md), [gizlilik](#privacy)).
 
 ## Etkileşimli arama
 
@@ -371,6 +373,16 @@ Vektörler `index.db` yanında `.vectors.bin` dosyasında tutulur. 1,024 boyutlu
 
 88.9% hit@1 (LongMemEval-S temizlenmiş 470 soru), `88.2% hit@1` ve `97.2% R@5` (500 sorunun tamamı), LoCoMo üzerinde `71.9% hit@1`, tekrarlanan depo görevlerinde `58%` daha az token ve süreç içi `0.7–0.8 ms` arama (`deja bench recall`). Yinelenebilir ölçüm sürücüleri depoda yer alır ([ölçüm kılavuzu](https://vshulcz.github.io/deja-vu/guide/benchmarks.html)).
 
+<!-- metrics:start -->
+<table align="center">
+<tr>
+<td align="center" width="33%">Geri çağırma<br><b>97.2% R@5</b> (LongMemEval-S)<br><sub>500 sorunun tamamı</sub></td>
+<td align="center" width="33%">Token maliyeti<br>Tekrarlanan görevlerde <b>58% daha az token</b><br><sub>53,558 vs 126,222 · tur başına 477 şema tokenı · 0 LLM çağrısı</sub></td>
+<td align="center" width="33%">Hız<br>19,195 oturumu <b>13.6 s</b> içinde indeksler<br><sub>işlem içi 0.7–0.8 ms · 26 ms ilk yanıt · 97 ms p50</sub></td>
+</tr>
+</table>
+<!-- metrics:end -->
+
 ```sh
 deja bench recall     # 100 sorguluk çift dilli sıralama gerileme eşiği
 deja bench context    # 30 sabit görev zinciri ve negatif kontrol
@@ -436,4 +448,4 @@ Hata bildirimlerini [GitHub Issues](https://github.com/vshulcz/deja-vu/issues) �
 
 MIT © [Vladislav Shulcz](https://github.com/vshulcz)
 
-<!-- source-sha256: 7f8106fcb64aec25 -->
+<!-- source-sha256: a9c74f339cc13fce -->

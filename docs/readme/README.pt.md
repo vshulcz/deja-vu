@@ -6,7 +6,7 @@
 </p>
 
 <p align="center"><b>Memória local instantânea para 53 agentes de programação — lê os logs de sessão que já estão no seu disco.</b><br>
-<b>97.2% R@5</b> no LongMemEval-S &middot; <b>58% menos tokens</b> &middot; <b>0</b> chamadas de LLM, <b>$0</b> custo de API, <b>0.7 ms</b> busca &middot; binário Go único.</p>
+Transição entre agentes &middot; sincronização SSH criptografada entre máquinas &middot; <b>0</b> chamadas de LLM, <b>$0</b> custo de API &middot; SQLite FTS5 &middot; binário Go único.</p>
 
 <!-- lang-switcher:start -->
 <p align="center"><a href="../../README.md">English</a> | <a href="README.zh.md">简体中文</a> | <a href="README.zh-TW.md">繁體中文</a> | <a href="README.ja.md">日本語</a> | <a href="README.ko.md">한국어</a> | <a href="README.es.md">Español</a> | Português | <a href="README.fr.md">Français</a> | <a href="README.de.md">Deutsch</a> | <a href="README.ru.md">Русский</a> | <a href="README.tr.md">Türkçe</a> | <a href="README.hi.md">हिन्दी</a></p>
@@ -32,6 +32,7 @@
 
 <!-- install-hero:start -->
 ```sh
+brew install deja-vu && deja install --auto
 npx @vshulcz/deja-vu install --auto                # instalar e conectar agentes detectados (~10 s)
 curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh | sh && deja install --auto
 ```
@@ -39,18 +40,39 @@ curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh | s
 <sub>Também via Homebrew, Scoop/winget e plugins nativos para Claude Code, Codex, Gemini CLI e opencode — veja <a href="#install">Instalação</a>.</sub>
 <!-- install-hero:end -->
 
-<!-- metrics:start -->
-<table align="center">
-<tr>
-<td align="center" width="33%">Recall<br><b>97.2% R@5</b> (LongMemEval-S)<br><sub>todas as 500 perguntas</sub></td>
-<td align="center" width="33%">Custo de tokens<br><b>58% menos tokens</b> em tarefas repetidas<br><sub>53,558 vs 126,222 · 477 tokens de esquema/turno · 0 chamadas LLM</sub></td>
-<td align="center" width="33%">Velocidade<br><b>13.6 s</b> para indexar 19,195 sessões<br><sub>0.7–0.8 ms no processo · 26 ms 1ª resposta · 97 ms p50</sub></td>
-</tr>
-</table>
-<!-- metrics:end -->
+```sh
+$ deja "jwt refresh token"             # busca lexical e estrutural em 53 agentes de programação
+$ deja handoff --to codex              # transferir objetivo, decisões e trabalho pendente entre agentes
+$ deja sync ssh devbox                 # sincroniza sessões e memórias criptografadas via SSH
+$ deja restore internal/auth/jwt.go    # recuperar edições sobrescritas antes de git commit
+$ deja blame internal/auth/jwt.go:42   # rastrear qual sessão de agente escreveu ou substituiu uma linha
+```
+
+## Visão geral
+
+Agentes de programação já gravam transcrições localmente em JSONL e SQLite (`~/.claude`, `~/.codex`, Cursor `state.vscdb`, OpenCode, Gemini CLI, Hermes e todos os demais clientes suportados). O `deja` indexa essas transcrições no local em um índice invertido append-only em `~/.cache/deja` e expõe a memória via TUI no terminal, CLI, servidor MCP e hooks de ciclo de vida.
+
+- **Retroativo desde o primeiro dia.** Transcrições anteriores de todos os [53 agentes](#supported-harnesses) ficam pesquisáveis imediatamente, sem daemon de captura em segundo plano nem chaves de API.
+- **Sobrevive ao `/compact` e a reinícios de contexto.** Extrai trabalho ativo, decisões tomadas, arquivos alterados e comandos de verificação antes da compactação e injeta um pacote limitado de recuperação no próximo turno ([detalhes](../compaction.md)).
+- **Transição entre agentes (`deja handoff`).** Transfere objetivo, regras duráveis, arquivos modificados, validações aprovadas e trabalho em aberto de um agente para outro.
+- **Sincronização SSH criptografada entre máquinas (`deja sync ssh`).** Troca deltas de sessões criptografados, memórias fixadas e tombstones entre máquinas locais e devboxes remotos.
+- **Recuperação de código e atribuição (`deja restore`, `deja blame`, `deja origin`).** Indexa blocos de edição registrados, arquivos abertos e comandos com código de saída para restaurar edições não commitadas sobrescritas e associar commits ou linhas às sessões de origem.
+- **Ciclo de vida de decisões e aviso de defasagem.** `deja promote <id> --state rejected` sinaliza abordagens descartadas em buscas futuras (`--state accepted` remove a marca); a busca alerta quando arquivos referenciados mudaram após a sessão.
+- **Memória compartilhada no repositório.** `deja repo add` exporta notas curadas e redigidas para `.deja/memory.jsonl` com `merge=union` para merge Git sem conflitos ([detalhes](#memory-in-the-repository)).
+- **Indexação incremental e redação.** `records.bin` append-only, camadas de buckets de tokens e `manifest.gob` com marca d'água mantêm verificações repetidas em ~50 ms e o índice em ~4% de armazenamentos multi-GB; segredos conhecidos são mascarados ao indexar ([arquitetura](../ARCHITECTURE.md), [privacidade](#privacy)).
 
 <!-- compare:start -->
 ### Como se compara
+
+<p align="center">
+  <a href="https://vshulcz.github.io/deja-vu/guide/day-zero.html">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/vshulcz/deja-vu/main/assets/benchmark-comparison-dark.png">
+      <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/vshulcz/deja-vu/main/assets/benchmark-comparison.png">
+      <img src="https://raw.githubusercontent.com/vshulcz/deja-vu/main/assets/benchmark-comparison.png" alt="Day-zero recall, cold index build time, MCP schema overhead, and repeat-task token spend across coding-agent memory tools" width="100%">
+    </picture>
+  </a>
+</p>
 
 | Ferramenta | Histórico existente (dia zero) | Requer LLM / chave | Custo MCP / turno | Indexar 19,195 sessões | Pegada em execução |
 | --- | --- | --- | --- | --- | --- |
@@ -62,26 +84,6 @@ curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh | s
 
 <sub>Cada driver, corpus e contador de tokens de `tools/list` (`tiktoken o200k_base`) está neste repo — [benchmark dia zero](https://vshulcz.github.io/deja-vu/guide/day-zero.html) &middot; [comparação completa](https://vshulcz.github.io/deja-vu/guide/compare.html) &middot; [LongMemEval e LoCoMo](https://vshulcz.github.io/deja-vu/guide/benchmarks.html).</sub>
 <!-- compare:end -->
-
-```sh
-$ deja "jwt refresh token"             # busca lexical e estrutural em 53 agentes de programação
-$ deja handoff --to codex              # transferir objetivo, decisões e trabalho pendente entre agentes
-$ deja restore internal/auth/jwt.go    # recuperar edições sobrescritas antes de git commit
-$ deja blame internal/auth/jwt.go:42   # rastrear qual sessão de agente escreveu ou substituiu uma linha
-$ deja audit --secrets                 # auditar caminhos de armazenamento, risco de limpeza e chaves vazadas
-```
-
-## Visão geral
-
-Agentes de programação já gravam transcrições localmente em JSONL e SQLite (`~/.claude`, `~/.codex`, Cursor `state.vscdb`, OpenCode, Gemini CLI, Hermes e todos os demais clientes suportados). O `deja` indexa essas transcrições no local em um índice invertido append-only em `~/.cache/deja` e expõe a memória via TUI no terminal, CLI, servidor MCP e hooks de ciclo de vida.
-
-- **Retroativo desde o primeiro dia.** Transcrições anteriores de todos os [53 agentes](#supported-harnesses) ficam pesquisáveis imediatamente, sem daemon de captura em segundo plano nem chaves de API.
-- **Sobrevive ao `/compact` e a reinícios de contexto.** Extrai trabalho ativo, decisões tomadas, arquivos alterados e comandos de verificação antes da compactação e injeta um pacote limitado de recuperação no próximo turno ([detalhes](../compaction.md)).
-- **Transição entre agentes (`deja handoff`).** Transfere objetivo, regras duráveis, arquivos modificados, validações aprovadas e trabalho em aberto de um agente para outro.
-- **Recuperação de código e atribuição (`deja restore`, `deja blame`, `deja origin`).** Indexa blocos de edição registrados, arquivos abertos e comandos com código de saída para restaurar edições não commitadas sobrescritas e associar commits ou linhas às sessões de origem.
-- **Ciclo de vida de decisões e aviso de defasagem.** `deja promote <id> --state rejected` sinaliza abordagens descartadas em buscas futuras (`--state accepted` remove a marca); a busca alerta quando arquivos referenciados mudaram após a sessão.
-- **Memória compartilhada no repositório.** `deja repo add` exporta notas curadas e redigidas para `.deja/memory.jsonl` com `merge=union` para merge Git sem conflitos ([detalhes](#memory-in-the-repository)).
-- **Indexação incremental e redação.** `records.bin` append-only, camadas de buckets de tokens e `manifest.gob` com marca d'água mantêm verificações repetidas em ~50 ms e o índice em ~4% de armazenamentos multi-GB; segredos conhecidos são mascarados ao indexar ([arquitetura](../ARCHITECTURE.md), [privacidade](#privacy)).
 
 ## Busca interativa
 
@@ -371,6 +373,16 @@ Os vetores ficam em `.vectors.bin` ao lado de `index.db`. Embeddings float32 de 
 
 88.9% hit@1 (470 questões limpas no LongMemEval-S), `88.2% hit@1` e `97.2% R@5` (500 questões completas), `71.9% hit@1` no LoCoMo, `58%` menos tokens em tarefas repetidas no repositório e consultas em processo de `0.7–0.8 ms` (`deja bench recall`). Scripts reproduzíveis estão incluídos no repositório ([guia de benchmarks](https://vshulcz.github.io/deja-vu/guide/benchmarks.html)).
 
+<!-- metrics:start -->
+<table align="center">
+<tr>
+<td align="center" width="33%">Recall<br><b>97.2% R@5</b> (LongMemEval-S)<br><sub>todas as 500 perguntas</sub></td>
+<td align="center" width="33%">Custo de tokens<br><b>58% menos tokens</b> em tarefas repetidas<br><sub>53,558 vs 126,222 · 477 tokens de esquema/turno · 0 chamadas LLM</sub></td>
+<td align="center" width="33%">Velocidade<br><b>13.6 s</b> para indexar 19,195 sessões<br><sub>0.7–0.8 ms no processo · 26 ms 1ª resposta · 97 ms p50</sub></td>
+</tr>
+</table>
+<!-- metrics:end -->
+
 ```sh
 deja bench recall     # regressão bilíngue de ranqueamento (100 consultas)
 deja bench context    # 30 cadeias fixas de tarefas + controles negativos
@@ -436,4 +448,4 @@ Abra bugs em [GitHub Issues](https://github.com/vshulcz/deja-vu/issues) e relate
 
 MIT © [Vladislav Shulcz](https://github.com/vshulcz)
 
-<!-- source-sha256: 7f8106fcb64aec25 -->
+<!-- source-sha256: a9c74f339cc13fce -->

@@ -6,7 +6,7 @@
 </p>
 
 <p align="center"><b>53 कोडिंग एजेंट के लिए तुरंत उपलब्ध लोकल मेमोरी — आपके डिस्क पर पहले से मौजूद सेशन लॉग पढ़ता है।</b><br>
-LongMemEval-S <b>97.2% R@5</b> &middot; <b>58% कम टोकन</b> &middot; <b>0</b> LLM कॉल, <b>$0</b> API लागत, <b>0.7 ms</b> खोज &middot; एक Go बाइनरी।</p>
+एजेंट-से-एजेंट हैंडऑफ &middot; मशीनों के बीच एन्क्रिप्टेड SSH सिंक &middot; <b>0</b> LLM कॉल, <b>$0</b> API लागत &middot; SQLite FTS5 &middot; एक Go बाइनरी।</p>
 
 <!-- lang-switcher:start -->
 <p align="center"><a href="../../README.md">English</a> | <a href="README.zh.md">简体中文</a> | <a href="README.zh-TW.md">繁體中文</a> | <a href="README.ja.md">日本語</a> | <a href="README.ko.md">한국어</a> | <a href="README.es.md">Español</a> | <a href="README.pt.md">Português</a> | <a href="README.fr.md">Français</a> | <a href="README.de.md">Deutsch</a> | <a href="README.ru.md">Русский</a> | <a href="README.tr.md">Türkçe</a> | हिन्दी</p>
@@ -32,6 +32,7 @@ LongMemEval-S <b>97.2% R@5</b> &middot; <b>58% कम टोकन</b> &middot; 
 
 <!-- install-hero:start -->
 ```sh
+brew install deja-vu && deja install --auto
 npx @vshulcz/deja-vu install --auto                # इंस्टॉल करें और पहचाने गए एजेंट ऑटो-वायर करें (~10 s)
 curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh | sh && deja install --auto
 ```
@@ -39,18 +40,39 @@ curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh | s
 <sub>Homebrew, Scoop/winget तथा Claude Code, Codex, Gemini CLI और opencode के नेटिव प्लगइन से भी उपलब्ध — देखें <a href="#install">इंस्टॉल</a>।</sub>
 <!-- install-hero:end -->
 
-<!-- metrics:start -->
-<table align="center">
-<tr>
-<td align="center" width="33%">रीकॉल<br><b>97.2% R@5</b> (LongMemEval-S)<br><sub>सभी 500 प्रश्न</sub></td>
-<td align="center" width="33%">टोकन लागत<br>दोहराए गए कार्यों पर <b>58% कम टोकन</b><br><sub>53,558 बनाम 126,222 · 477 स्कीमा टोकन/टर्न · 0 LLM कॉल</sub></td>
-<td align="center" width="33%">गति<br>19,195 सत्रों को इंडेक्स करने में <b>13.6 s</b><br><sub>इन-प्रोसेस 0.7–0.8 ms · 26 ms पहला उत्तर · 97 ms p50</sub></td>
-</tr>
-</table>
-<!-- metrics:end -->
+```sh
+$ deja "jwt refresh token"             # 53 कोडिंग एजेंट में शब्द और संरचनात्मक खोज
+$ deja handoff --to codex              # लक्ष्य, निर्णय और बाकी काम एजेंटों के बीच सौंपें
+$ deja sync ssh devbox                 # SSH के ज़रिए मशीनों के बीच एन्क्रिप्टेड सेशन और मेमोरी सिंक
+$ deja restore internal/auth/jwt.go    # git commit से पहले ओवरराइट हुए बदलाव वापस पाएं
+$ deja blame internal/auth/jwt.go:42   # जानें किस एजेंट सेशन ने कौन सी लाइन लिखी या बदली
+```
+
+## अवलोकन
+
+कोडिंग एजेंट अपने ट्रांसक्रिप्ट पहले से लोकल JSONL और SQLite स्टोर (`~/.claude`, `~/.codex`, Cursor `state.vscdb`, OpenCode, Gemini CLI, Hermes और बाकी समर्थित क्लाइंट्स) में सहेजते हैं। `deja` इन ट्रांसक्रिप्ट्स को बिना कॉपी किए `~/.cache/deja` में append-only इनवर्टेड इंडेक्स बनाता है और टर्मिनल TUI, CLI, MCP सर्वर तथा लाइफसाइकल hooks के जरिए उपलब्ध कराता है।
+
+- **पहले दिन से पुराने इतिहास पर काम करता है।** किसी बैकग्राउंड कैप्चर डेमन या API कुंजी के बिना सभी [53 एजेंट्स](#supported-harnesses) के मौजूदा सेशंस में तुरंत खोजें।
+- **`/compact` और कॉन्टेक्स्ट रीसेट के पार बना रहता है।** कॉम्पैक्शन शुरू होने से पहले सक्रिय काम, तय निर्णय, बदली फाइलें और जांच कमांड निकालकर अगले टर्न में सीमित रिकवरी पैकेट जोड़ता है ([विवरण](../compaction.md))।
+- **क्रॉस-एजेंट हैंडऑफ (`deja handoff`)।** एक एजेंट से दूसरे एजेंट तक लक्ष्य, नियम, बदली फाइलें, पास टेस्ट और बाकी काम पहुंचाता है।
+- **मशीनों के बीच एन्क्रिप्टेड SSH सिंक (`deja sync ssh`)।** एक SSH कमांड से लोकल मशीन और रिमोट डेवबॉक्स के बीच एन्क्रिप्टेड सेशन डेल्टा, पिन की गई मेमोरी और डिलीट मार्कर सिंक करता है।
+- **कोड रिकवरी और स्रोत पहचान (`deja restore`, `deja blame`, `deja origin`)।** दर्ज एडिट स्पैन, खुली फाइलें और एग्ज़िट-कोड सहित कमांड इंडेक्स करता है ताकि बिना कमिट ओवरराइट हुए बदलाव वापस मिल सकें और कमिट या लाइन को उसके मूल सेशन से जोड़ा जा सके।
+- **निर्णय लाइफसाइकल और पुराना बदलाव चेतावनी।** `deja promote <id> --state rejected` आगे के परिणामों में खारिज तरीकों को चिह्नित करता है (`--state accepted` चिह्न हटाता है); सेशन के बाद संबंधित फाइल बदल जाने पर खोज चेतावनी देती है।
+- **टीम रिपॉज़िटरी मेमोरी।** `deja repo add` रेडैक्ट की गई चयनित टिप्पणियां `.deja/memory.jsonl` में लिखता है, जो बिना मर्ज टकराव के लिए `.deja/.gitattributes` में `merge=union` उपयोग करती है ([विवरण](#memory-in-the-repository))।
+- **इंक्रीमेंटल इंडेक्सिंग और सीक्रेट मास्किंग।** append-only `records.bin`, टोकन-बकेट ओवरले और वॉटरमार्क वाला `manifest.gob` दोहराई जांच को ~50 ms और मल्टी-GB स्टोर पर इंडेक्स आकार ~4% रखते हैं; ज्ञात सीक्रेट्स इंडेक्स करते समय छिपा दिए जाते हैं ([आर्किटेक्चर](../ARCHITECTURE.md), [गोपनीयता](#privacy))।
 
 <!-- compare:start -->
 ### तुलना
+
+<p align="center">
+  <a href="https://vshulcz.github.io/deja-vu/guide/day-zero.html">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/vshulcz/deja-vu/main/assets/benchmark-comparison-dark.png">
+      <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/vshulcz/deja-vu/main/assets/benchmark-comparison.png">
+      <img src="https://raw.githubusercontent.com/vshulcz/deja-vu/main/assets/benchmark-comparison.png" alt="Day-zero recall, cold index build time, MCP schema overhead, and repeat-task token spend across coding-agent memory tools" width="100%">
+    </picture>
+  </a>
+</p>
 
 | टूल | मौजूदा इतिहास (पहले दिन) | LLM / कुंजी आवश्यक | MCP स्कीमा लागत / टर्न | 19,195 सत्र बिल्ड | रनटाइम फ़ुटप्रिंट |
 | --- | --- | --- | --- | --- | --- |
@@ -62,26 +84,6 @@ curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh | s
 
 <sub>हर ड्राइवर, कॉर्पस और `tools/list` टोकन काउंटर (`tiktoken o200k_base`) इसी रेपो में है — [डे-ज़ीरो बेंचमार्क](https://vshulcz.github.io/deja-vu/guide/day-zero.html) &middot; [पूरी तुलना](https://vshulcz.github.io/deja-vu/guide/compare.html) &middot; [LongMemEval व LoCoMo परिणाम](https://vshulcz.github.io/deja-vu/guide/benchmarks.html)।</sub>
 <!-- compare:end -->
-
-```sh
-$ deja "jwt refresh token"             # 53 कोडिंग एजेंट में शब्द और संरचनात्मक खोज
-$ deja handoff --to codex              # लक्ष्य, निर्णय और बाकी काम एजेंटों के बीच सौंपें
-$ deja restore internal/auth/jwt.go    # git commit से पहले ओवरराइट हुए बदलाव वापस पाएं
-$ deja blame internal/auth/jwt.go:42   # जानें किस एजेंट सेशन ने कौन सी लाइन लिखी या बदली
-$ deja audit --secrets                 # स्टोरेज पथ, हटने का जोखिम और लीक हुए कीज़ जांचें
-```
-
-## अवलोकन
-
-कोडिंग एजेंट अपने ट्रांसक्रिप्ट पहले से लोकल JSONL और SQLite स्टोर (`~/.claude`, `~/.codex`, Cursor `state.vscdb`, OpenCode, Gemini CLI, Hermes और बाकी समर्थित क्लाइंट्स) में सहेजते हैं। `deja` इन ट्रांसक्रिप्ट्स को बिना कॉपी किए `~/.cache/deja` में append-only इनवर्टेड इंडेक्स बनाता है और टर्मिनल TUI, CLI, MCP सर्वर तथा लाइफसाइकल hooks के जरिए उपलब्ध कराता है।
-
-- **पहले दिन से पुराने इतिहास पर काम करता है।** किसी बैकग्राउंड कैप्चर डेमन या API कुंजी के बिना सभी [53 एजेंट्स](#supported-harnesses) के मौजूदा सेशंस में तुरंत खोजें।
-- **`/compact` और कॉन्टेक्स्ट रीसेट के पार बना रहता है।** कॉम्पैक्शन शुरू होने से पहले सक्रिय काम, तय निर्णय, बदली फाइलें और जांच कमांड निकालकर अगले टर्न में सीमित रिकवरी पैकेट जोड़ता है ([विवरण](../compaction.md))।
-- **क्रॉस-एजेंट हैंडऑफ (`deja handoff`)।** एक एजेंट से दूसरे एजेंट तक लक्ष्य, नियम, बदली फाइलें, पास टेस्ट और बाकी काम पहुंचाता है।
-- **कोड रिकवरी और स्रोत पहचान (`deja restore`, `deja blame`, `deja origin`)।** दर्ज एडिट स्पैन, खुली फाइलें और एग्ज़िट-कोड सहित कमांड इंडेक्स करता है ताकि बिना कमिट ओवरराइट हुए बदलाव वापस मिल सकें और कमिट या लाइन को उसके मूल सेशन से जोड़ा जा सके।
-- **निर्णय लाइफसाइकल और पुराना बदलाव चेतावनी।** `deja promote <id> --state rejected` आगे के परिणामों में खारिज तरीकों को चिह्नित करता है (`--state accepted` चिह्न हटाता है); सेशन के बाद संबंधित फाइल बदल जाने पर खोज चेतावनी देती है।
-- **टीम रिपॉज़िटरी मेमोरी।** `deja repo add` रेडैक्ट की गई चयनित टिप्पणियां `.deja/memory.jsonl` में लिखता है, जो बिना मर्ज टकराव के लिए `.deja/.gitattributes` में `merge=union` उपयोग करती है ([विवरण](#memory-in-the-repository))।
-- **इंक्रीमेंटल इंडेक्सिंग और सीक्रेट मास्किंग।** append-only `records.bin`, टोकन-बकेट ओवरले और वॉटरमार्क वाला `manifest.gob` दोहराई जांच को ~50 ms और मल्टी-GB स्टोर पर इंडेक्स आकार ~4% रखते हैं; ज्ञात सीक्रेट्स इंडेक्स करते समय छिपा दिए जाते हैं ([आर्किटेक्चर](../ARCHITECTURE.md), [गोपनीयता](#privacy))।
 
 ## इंटरैक्टिव खोज
 
@@ -371,6 +373,16 @@ deja embed
 
 88.9% hit@1 (470 साफ किए LongMemEval-S प्रश्न), `88.2% hit@1` और `97.2% R@5` (500 पूर्ण प्रश्न), LoCoMo पर `71.9% hit@1`, दोहराए जाने वाले रिपॉज़िटरी कार्यों में `58%` कम टोकन और `0.7–0.8 ms` इन-प्रोसेस खोज (`deja bench recall`)। दोहराने योग्य स्क्रिप्ट रिपॉज़िटरी में शामिल हैं ([बेंचमार्क गाइड](https://vshulcz.github.io/deja-vu/guide/benchmarks.html))।
 
+<!-- metrics:start -->
+<table align="center">
+<tr>
+<td align="center" width="33%">रीकॉल<br><b>97.2% R@5</b> (LongMemEval-S)<br><sub>सभी 500 प्रश्न</sub></td>
+<td align="center" width="33%">टोकन लागत<br>दोहराए गए कार्यों पर <b>58% कम टोकन</b><br><sub>53,558 बनाम 126,222 · 477 स्कीमा टोकन/टर्न · 0 LLM कॉल</sub></td>
+<td align="center" width="33%">गति<br>19,195 सत्रों को इंडेक्स करने में <b>13.6 s</b><br><sub>इन-प्रोसेस 0.7–0.8 ms · 26 ms पहला उत्तर · 97 ms p50</sub></td>
+</tr>
+</table>
+<!-- metrics:end -->
+
 ```sh
 deja bench recall     # 100-क्वेरी द्विभाषी रैंकिंग रिग्रेशन गेट
 deja bench context    # 30 निश्चित टास्क चेन और नकारात्मक नियंत्रण
@@ -436,4 +448,4 @@ PR से पहले `make build test lint` चलाएं; देखें [
 
 MIT © [Vladislav Shulcz](https://github.com/vshulcz)
 
-<!-- source-sha256: 7f8106fcb64aec25 -->
+<!-- source-sha256: a9c74f339cc13fce -->

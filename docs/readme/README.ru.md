@@ -6,7 +6,7 @@
 </p>
 
 <p align="center"><b>Мгновенная локальная память для 53 кодинг-агентов — индексирует журналы сессий, которые уже лежат на диске.</b><br>
-<b>97.2% R@5</b> на LongMemEval-S &middot; <b>на 58% меньше токенов</b> &middot; <b>0</b> вызовов LLM, <b>$0</b> на API, <b>0.7 ms</b> поиск &middot; один Go-бинарник.</p>
+Передача контекста между агентами &middot; шифрованный SSH-синк между машинами &middot; <b>0</b> вызовов LLM, <b>$0</b> на API &middot; SQLite FTS5 &middot; один Go-бинарник.</p>
 
 <!-- lang-switcher:start -->
 <p align="center"><a href="../../README.md">English</a> | <a href="README.zh.md">简体中文</a> | <a href="README.zh-TW.md">繁體中文</a> | <a href="README.ja.md">日本語</a> | <a href="README.ko.md">한국어</a> | <a href="README.es.md">Español</a> | <a href="README.pt.md">Português</a> | <a href="README.fr.md">Français</a> | <a href="README.de.md">Deutsch</a> | Русский | <a href="README.tr.md">Türkçe</a> | <a href="README.hi.md">हिन्दी</a></p>
@@ -32,6 +32,7 @@
 
 <!-- install-hero:start -->
 ```sh
+brew install deja-vu && deja install --auto
 npx @vshulcz/deja-vu install --auto                # установить и подключить найденных агентов (~10 с)
 curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh | sh && deja install --auto
 ```
@@ -39,18 +40,39 @@ curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh | s
 <sub>Также доступно через Homebrew, Scoop/winget и нативные плагины для Claude Code, Codex, Gemini CLI и opencode — см. <a href="#install">Установка</a>.</sub>
 <!-- install-hero:end -->
 
-<!-- metrics:start -->
-<table align="center">
-<tr>
-<td align="center" width="33%">Полнота<br><b>97.2% R@5</b> (LongMemEval-S)<br><sub>все 500 вопросов</sub></td>
-<td align="center" width="33%">Расход токенов<br><b>на 58% меньше токенов</b> на повторных задачах<br><sub>53,558 vs 126,222 · 477 токенов схемы/ход · 0 вызовов LLM</sub></td>
-<td align="center" width="33%">Скорость<br><b>13.6 с</b> на индексацию 19,195 сессий<br><sub>0.7–0.8 мс в процессе · 26 мс первый ответ · 97 мс p50</sub></td>
-</tr>
-</table>
-<!-- metrics:end -->
+```sh
+$ deja "jwt refresh token"             # лексический и структурный поиск по 53 кодинг-агентам
+$ deja handoff --to codex              # передача цели, решений и открытых задач между агентами
+$ deja sync ssh devbox                 # шифрованный обмен сессиями и памятью по SSH
+$ deja restore internal/auth/jwt.go    # восстановление правки, перезаписанной до git commit
+$ deja blame internal/auth/jwt.go:42   # поиск сессии агента, написавшей или изменившей строку
+```
+
+## Обзор
+
+Кодинг-агенты уже сохраняют транскрипты в локальные файлы JSONL и SQLite (`~/.claude`, `~/.codex`, Cursor `state.vscdb`, OpenCode, Gemini CLI, Hermes и остальные поддерживаемые инструменты). `deja` индексирует их на месте в append-only инвертированный индекс в `~/.cache/deja` и отдаёт память через терминальный TUI, CLI, MCP-сервер и хуки жизненного цикла.
+
+- **Работает ретроактивно с первого дня.** Вся существующая история по всем [53 агентам](#supported-harnesses) доступна для поиска сразу — без фоновых демонов и API-ключей.
+- **Переживает `/compact` и сброс контекста.** До сжатия фиксирует текущую задачу, принятые решения, файлы и команды проверки и вбрасывает компактный пакет восстановления на следующем ходе ([подробнее](../compaction.md)).
+- **Межагентная передача (`deja handoff`).** Переносит цель, действующие правила, изменённые файлы, пройденные проверки и незавершённую работу в другой агент.
+- **Шифрованный SSH-синк между машинами (`deja sync ssh`).** Синхронизирует зашифрованные дельты сессий, закреплённые заметки и метки удаления между локальной машиной и удалённым сервером по SSH.
+- **Восстановление и атрибуция кода (`deja restore`, `deja blame`, `deja origin`).** Индексирует фрагменты правок, открытые файлы и команды с кодами возврата, чтобы вернуть затёртые незакоммиченные изменения и привязать коммиты и строки к сессиям.
+- **Жизненный цикл решений и контроль актуальности.** `deja promote <id> --state rejected` помечает отклонённые подходы на будущих выдачах (`--state accepted` снимает отметку); поиск предупреждает, если затронутые файлы изменились после сессии.
+- **Командная память в репозитории.** `deja repo add` экспортирует обезличенные заметки в `.deja/memory.jsonl` с `merge=union` в git ([подробнее](#memory-in-the-repository)).
+- **Инкрементальное индексирование и редактирование секретов.** Append-only `records.bin`, оверлеи токен-корзин и `manifest.gob` с водяными знаками держат повторную проверку свежести около ~50 ms при размере индекса ~4% на многогигабайтных хранилищах; ключи вырезаются при индексации ([архитектура](../ARCHITECTURE.md), [приватность](#privacy)).
 
 <!-- compare:start -->
 ### Сравнение
+
+<p align="center">
+  <a href="https://vshulcz.github.io/deja-vu/guide/day-zero.html">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/vshulcz/deja-vu/main/assets/benchmark-comparison-dark.png">
+      <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/vshulcz/deja-vu/main/assets/benchmark-comparison.png">
+      <img src="https://raw.githubusercontent.com/vshulcz/deja-vu/main/assets/benchmark-comparison.png" alt="Day-zero recall, cold index build time, MCP schema overhead, and repeat-task token spend across coding-agent memory tools" width="100%">
+    </picture>
+  </a>
+</p>
 
 | Инструмент | Прошлая история (сразу) | Нужен LLM / ключ | Налог схемы MCP / ход | Индекс 19,195 сессий | Размер в рантайме |
 | --- | --- | --- | --- | --- | --- |
@@ -62,26 +84,6 @@ curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh | s
 
 <sub>97.2% R@5 — LongMemEval-S (все 500 вопросов); 36/100 hit@5 — более жёсткий day-zero прогон по 100 сырым запросам без предподготовки. Все драйверы, корпуса и счётчик токенов `tools/list` (`tiktoken o200k_base`) лежат в этом репозитории — [day-zero бенчмарк](https://vshulcz.github.io/deja-vu/guide/day-zero.html) &middot; [полное сравнение](https://vshulcz.github.io/deja-vu/guide/compare.html) &middot; [прогоны LongMemEval и LoCoMo](https://vshulcz.github.io/deja-vu/guide/benchmarks.html).</sub>
 <!-- compare:end -->
-
-```sh
-$ deja "jwt refresh token"             # лексический и структурный поиск по 53 кодинг-агентам
-$ deja handoff --to codex              # передача цели, решений и открытых задач между агентами
-$ deja restore internal/auth/jwt.go    # восстановление правки, перезаписанной до git commit
-$ deja blame internal/auth/jwt.go:42   # поиск сессии агента, написавшей или изменившей строку
-$ deja audit --secrets                 # проверка путей хранения, рисков очистки и утечек ключей
-```
-
-## Обзор
-
-Кодинг-агенты уже сохраняют транскрипты в локальные файлы JSONL и SQLite (`~/.claude`, `~/.codex`, Cursor `state.vscdb`, OpenCode, Gemini CLI, Hermes и остальные поддерживаемые инструменты). `deja` индексирует их на месте в append-only инвертированный индекс в `~/.cache/deja` и отдаёт память через терминальный TUI, CLI, MCP-сервер и хуки жизненного цикла.
-
-- **Работает ретроактивно с первого дня.** Вся существующая история по всем [53 агентам](#supported-harnesses) доступна для поиска сразу — без фоновых демонов и API-ключей.
-- **Переживает `/compact` и сброс контекста.** До сжатия фиксирует текущую задачу, принятые решения, файлы и команды проверки и вбрасывает компактный пакет восстановления на следующем ходе ([подробнее](../compaction.md)).
-- **Межагентная передача (`deja handoff`).** Переносит цель, действующие правила, изменённые файлы, пройденные проверки и незавершённую работу в другой агент.
-- **Восстановление и атрибуция кода (`deja restore`, `deja blame`, `deja origin`).** Индексирует фрагменты правок, открытые файлы и команды с кодами возврата, чтобы вернуть затёртые незакоммиченные изменения и привязать коммиты и строки к сессиям.
-- **Жизненный цикл решений и контроль актуальности.** `deja promote <id> --state rejected` помечает отклонённые подходы на будущих выдачах (`--state accepted` снимает отметку); поиск предупреждает, если затронутые файлы изменились после сессии.
-- **Командная память в репозитории.** `deja repo add` экспортирует обезличенные заметки в `.deja/memory.jsonl` с `merge=union` в git ([подробнее](#memory-in-the-repository)).
-- **Инкрементальное индексирование и редактирование секретов.** Append-only `records.bin`, оверлеи токен-корзин и `manifest.gob` с водяными знаками держат повторную проверку свежести около ~50 ms при размере индекса ~4% на многогигабайтных хранилищах; ключи вырезаются при индексации ([архитектура](../ARCHITECTURE.md), [приватность](#privacy)).
 
 ## Интерактивный поиск
 
@@ -371,6 +373,16 @@ deja embed
 
 88.9% hit@1 на очищенном наборе LongMemEval-S из 470 вопросов (`88.2% hit@1`, `97.2% R@5` на всех 500 вопросах), `71.9% hit@1` на LoCoMo, экономия `58%` токенов на повторных задачах и `0.7–0.8 ms` поиск в процессе (`deja bench recall`). Воспроизводимые драйверы включены в репозиторий ([руководство по бенчмаркам](https://vshulcz.github.io/deja-vu/guide/benchmarks.html)).
 
+<!-- metrics:start -->
+<table align="center">
+<tr>
+<td align="center" width="33%">Полнота<br><b>97.2% R@5</b> (LongMemEval-S)<br><sub>все 500 вопросов</sub></td>
+<td align="center" width="33%">Расход токенов<br><b>на 58% меньше токенов</b> на повторных задачах<br><sub>53,558 vs 126,222 · 477 токенов схемы/ход · 0 вызовов LLM</sub></td>
+<td align="center" width="33%">Скорость<br><b>13.6 с</b> на индексацию 19,195 сессий<br><sub>0.7–0.8 мс в процессе · 26 мс первый ответ · 97 мс p50</sub></td>
+</tr>
+</table>
+<!-- metrics:end -->
+
 ```sh
 deja bench recall     # 100-запросный двуязычный регрессионный прогон ранжирования
 deja bench context    # 30 цепочек задач и негативные контроли
@@ -436,4 +448,4 @@ rm -rf ~/.cache/deja ~/.local/share/deja ~/.config/deja
 
 MIT © [Vladislav Shulcz](https://github.com/vshulcz)
 
-<!-- source-sha256: 7f8106fcb64aec25 -->
+<!-- source-sha256: a9c74f339cc13fce -->
