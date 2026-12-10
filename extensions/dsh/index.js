@@ -223,10 +223,11 @@ function tools(ctx) {
       },
     },
     output: TEXT_OUTPUT,
-    async execute(args) {
-      const ext = await runExtAsync("tool", { tool: "deja_session", query: String((args && args.query) || "") });
+    async execute(args, exec) {
+      const cwd = sessionCwd(exec && exec.agent);
+      const ext = await runExtAsync("tool", { tool: "deja_session", query: String((args && args.query) || ""), cwd }, cwd);
       if (ext !== null) return ext.ok ? (ext.output || NOTHING) : (ext.error || NOTHING);
-      return answer(await runAsync(["--framed", ...argv("ctx", [], args.query)]));
+      return answer(await runAsync(["--framed", ...argv("ctx", [], args.query)], undefined, cwd));
     },
   })));
 
@@ -242,11 +243,12 @@ function tools(ctx) {
       },
     },
     output: TEXT_OUTPUT,
-    async execute(args) {
+    async execute(args, exec) {
+      const cwd = sessionCwd(exec && exec.agent);
       const p = String((args && args.path) || "");
-      const ext = await runExtAsync("tool", { tool: "deja_blame", mode: "json", query: p, tool_input: { path: p } });
+      const ext = await runExtAsync("tool", { tool: "deja_blame", mode: "json", query: p, tool_input: { path: p }, cwd }, cwd);
       if (ext !== null) return ext.ok ? (ext.output || NOTHING) : (ext.error || NOTHING);
-      return answer(await runAsync(["--framed", ...argv("blame", ["--json"], args.path)]));
+      return answer(await runAsync(["--framed", ...argv("blame", ["--json"], args.path)], undefined, cwd));
     },
   })));
 
@@ -262,11 +264,12 @@ function tools(ctx) {
       },
     },
     output: TEXT_OUTPUT,
-    async execute(args) {
+    async execute(args, exec) {
+      const cwd = sessionCwd(exec && exec.agent);
       const e = String((args && args.error) || "");
-      const ext = await runExtAsync("tool", { tool: "deja_fix", query: e, tool_input: { error: e } });
+      const ext = await runExtAsync("tool", { tool: "deja_fix", query: e, tool_input: { error: e }, cwd }, cwd);
       if (ext !== null) return ext.ok ? (ext.output || NOTHING) : (ext.error || NOTHING);
-      return answer(await runAsync(["--framed", ...argv("fix", [], args.error)]));
+      return answer(await runAsync(["--framed", ...argv("fix", [], args.error)], undefined, cwd));
     },
   })));
 
@@ -282,10 +285,11 @@ function tools(ctx) {
       },
     },
     output: TEXT_OUTPUT,
-    async execute(args) {
-      const ext = await runExtAsync("tool", { tool: "deja_how", query: String((args && args.what) || "") });
+    async execute(args, exec) {
+      const cwd = sessionCwd(exec && exec.agent);
+      const ext = await runExtAsync("tool", { tool: "deja_how", query: String((args && args.what) || ""), cwd }, cwd);
       if (ext !== null) return ext.ok ? (ext.output || NOTHING) : (ext.error || NOTHING);
-      return answer(await runAsync(["--framed", ...argv("how", [], args.what)]));
+      return answer(await runAsync(["--framed", ...argv("how", [], args.what)], undefined, cwd));
     },
   })));
 
@@ -301,11 +305,12 @@ function tools(ctx) {
       },
     },
     output: TEXT_OUTPUT,
-    async execute(args) {
+    async execute(args, exec) {
+      const cwd = sessionCwd(exec && exec.agent);
       const text = String((args && args.text) || "");
-      const ext = await runExtAsync("remember", { content: text });
+      const ext = await runExtAsync("remember", { content: text, cwd }, cwd);
       if (ext !== null) return ext.ok ? (ext.output || "Recorded.") : (ext.error || "deja did not record that.");
-      const written = await runAsync(argv("remember", [], args.text));
+      const written = await runAsync(argv("remember", [], args.text), undefined, cwd);
       if (!INSTALLED) return MISSING;
       return written || "deja did not record that.";
     },

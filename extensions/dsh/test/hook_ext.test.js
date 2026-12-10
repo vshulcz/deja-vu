@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { register } from "node:module";
+
+let dshToolsRegistered = false;
 
 const skip = process.platform === "win32";
 
@@ -21,7 +24,7 @@ let input = "";
 if (needsStdin) {
   try { input = fs.readFileSync(0, "utf8"); } catch {}
 }
-fs.appendFileSync(${JSON.stringify(calls)}, JSON.stringify({ args, input }) + "\\n");
+fs.appendFileSync(${JSON.stringify(calls)}, JSON.stringify({ args, input, cwd: process.cwd() }) + "\\n");
 if (args[0] === "hook-ext") {
   const op = args[args.indexOf("--op") + 1] || "";
   const req = input ? JSON.parse(input) : {};
@@ -96,7 +99,7 @@ process.exit(0);
 }
 
 function makeHost(cwd) {
-  const seen = { contexts: new Map(), route: null, command: null, handlers: new Map() };
+  const seen = { contexts: new Map(), tools: new Map(), route: null, command: null, handlers: new Map() };
   const all = {
     connection: { fetch: { register: (r) => (seen.route = r) } },
     webServer: {},
@@ -107,7 +110,7 @@ function makeHost(cwd) {
     },
   };
   seen.ctx = {
-    tools: { register() {} },
+    tools: { register: (t) => seen.tools.set(t.name, t) },
     commands: { register: (c) => (seen.command = c) },
     systemPrompt: { context: (c) => seen.contexts.set(c.name, c.text) },
     inject(deps, cb) {
@@ -330,5 +333,69 @@ test("transient hook-ext exit 1 falls back once without disabling future hook-ex
     assert.equal(extOps.filter((op) => op === "tool-before").length, 2);
   } finally {
     stub.cleanup();
+  }
+});
+
+test("passes session workspace cwd from all agent tools through hook-ext and legacy fallback", { skip }, async () => {
+  if (!dshToolsRegistered) {
+    register(
+      "data:text/javascript," +
+        encodeURIComponent(
+          'export async function resolve(specifier, ctx, next) { if (specifier === "@deepseek-ai/dsh-tools") return { shortCircuit: true, url: "data:text/javascript,export const defineTool = (d) => d;" }; return next(specifier, ctx); }',
+        ),
+    );
+    dshToolsRegistered = true;
+  }
+  const workspace = realpathSync(mkdtempSync(join(tmpdir(), "deja-dsh-ws-")));
+  const stubOk = makeExtStub("ok");
+  const stubLegacy = makeExtStub("legacy");
+  const exec = { agent: { session: { header: { cwd: workspace } } } };
+  const calls = [
+    ["deja_recall", { query: "retry budget" }],
+    ["deja_session", { query: "retry budget" }],
+    ["deja_blame", { path: "cmd/deja/main.go" }],
+    ["deja_fix", { error: "exit status 1" }],
+    ["deja_how", { what: "go test" }],
+    ["deja_remember", { text: "use plain go test locally" }],
+  ];
+  try {
+    await withDSHEnv(stubOk, "ext-tools-cwd-ok", async (h) => {
+      for (const [name, args] of calls) {
+        const tool = h.tools.get(name);
+        assert.ok(tool, `expected tool ${name} to be registered`);
+        await tool.execute(args, exec);
+      }
+    });
+    const okEntries = stubOk.logged();
+    assert.equal(okEntries.length, calls.length, JSON.stringify(okEntries));
+    for (let i = 0; i < calls.length; i++) {
+      const entry = okEntries[i];
+      const [name] = calls[i];
+      assert.equal(entry.args[0], "hook-ext", `${name}: expected hook-ext`);
+      assert.equal(entry.cwd, workspace, `${name}: hook-ext child cwd mismatch`);
+      assert.equal(JSON.parse(entry.input).cwd, workspace, `${name}: hook-ext payload cwd mismatch`);
+    }
+
+    await withDSHEnv(stubLegacy, "ext-tools-cwd-legacy", async (h) => {
+      for (const [name, args] of calls) {
+        const tool = h.tools.get(name);
+        assert.ok(tool, `expected tool ${name} to be registered`);
+        await tool.execute(args, exec);
+      }
+    });
+    const legacyEntries = stubLegacy.logged();
+    const probed = legacyEntries.filter((e) => e.args[0] === "hook-ext");
+    assert.equal(probed.length, 1, JSON.stringify(legacyEntries));
+    assert.equal(probed[0].cwd, workspace);
+    const legacy = legacyEntries.filter((e) => e.args[0] !== "hook-ext");
+    assert.equal(legacy.length, calls.length, JSON.stringify(legacyEntries));
+    for (let i = 0; i < calls.length; i++) {
+      const [name] = calls[i];
+      assert.equal(legacy[i].cwd, workspace, `${name}: legacy child cwd mismatch`);
+    }
+  } finally {
+    stubOk.cleanup();
+    stubLegacy.cleanup();
+    rmSync(workspace, { recursive: true, force: true });
   }
 });
