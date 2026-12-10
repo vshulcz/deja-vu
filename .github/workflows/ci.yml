@@ -114,7 +114,8 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
         shell: bash
       # The shard matrix for the test legs, and the one place the shard count
-      # is set. A windows leg that only builds is one job, not three.
+      # is set. macOS runs a single unsharded leg without -race to avoid runner
+      # queue starvation, and a windows leg that only builds is one job, not three.
       - name: Shards
         id: shards
         env:
@@ -124,9 +125,10 @@ jobs:
           of=3
           matrix=$(jq -cn --argjson of "$of" --arg full "$FULL" '{include: [
             ("ubuntu-latest", "macos-latest", "windows-latest") as $os
-            | range(1; $of + 1) as $i
+            | (if $os == "macos-latest" then 1 else $of end) as $n
+            | range(1; $n + 1) as $i
             | select($os != "windows-latest" or $full == "true" or $i == 1)
-            | {os: $os, shard: $i, of: $of}]}')
+            | {os: $os, shard: $i, of: $n}]}')
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
           echo "$matrix"
         shell: bash
@@ -210,7 +212,7 @@ jobs:
       # scanner missed. Every test lands in exactly one shard.
       - name: Pick this shard's tests
         id: pick
-        if: env.FULL == 'true'
+        if: env.FULL == 'true' && matrix.of > 1
         run: go run ./scripts/testshard -shard ${{ matrix.shard }} -of ${{ matrix.of }} >> "$GITHUB_OUTPUT"
         shell: bash
       # -timeout below the job's own patience: a hung test then dies with every
@@ -241,12 +243,11 @@ jobs:
         env:
           RUN: ${{ steps.pick.outputs.run }}
           SKIP: ${{ steps.pick.outputs.skip }}
-      - run: go test -race -count=1 -timeout 20m -run "$RUN" -skip "$SKIP" ./...
+      # macOS runs the whole suite unsharded without -race so one runner finishes
+      # the suite instead of queuing three runners for -race compiles.
+      - run: go test -count=1 -timeout 20m ./...
         if: runner.os == 'macOS'
         shell: bash
-        env:
-          RUN: ${{ steps.pick.outputs.run }}
-          SKIP: ${{ steps.pick.outputs.skip }}
       # Windows runs the suite without -race. Of that leg's 26m17s, the tests
       # themselves were 5m16s and the other twenty minutes were compiling
       # race-instrumented objects — measured, not assumed (#1229). Two things
@@ -254,10 +255,10 @@ jobs:
       # slower, and excluding the build from Defender bought about a minute,
       # which is noise. The runner is simply that slow at this.
       #
-      # Nothing is lost by dropping it here. Go's race detector finds races in
-      # the scheduler's memory model, not in the operating system, so the same
-      # race is caught on the linux and macOS legs above. Windows is in this
-      # matrix for paths, file locking and case rules, and plain `go test`
+      # Nothing is lost by dropping it here or on macOS. Go's race detector
+      # finds races in the scheduler's memory model, not in the operating
+      # system, so the same race is caught on the linux leg above. Windows is
+      # in this matrix for paths, file locking and case rules, and plain `go test`
       # exercises every one of those.
       #
       # The windows timeout is 25m rather than 12m because 12m stopped being a
