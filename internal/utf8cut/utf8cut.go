@@ -20,6 +20,7 @@ func isExtend(r rune) bool {
 		r >= 0xFE00 && r <= 0xFE0F || // variation selectors
 		r >= 0x1F1E6 && r <= 0x1F1FF // regional indicators
 }
+
 // backOffGrapheme moves cut back while the rune starting at cut extends the
 // last kept grapheme, dropping the now-incomplete base rune too.
 func backOffGrapheme(s string, cut int) int {
