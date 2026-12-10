@@ -458,7 +458,7 @@ func renderBadgesBlock(filePath string, b badgesBundle) string {
 }
 
 func renderInstallHero(h installHeroBundle) string {
-	return fmt.Sprintf("```sh\nnpx @vshulcz/deja-vu install --auto                # %s\ncurl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh | sh && deja install --auto\n```\n\n<sub>%s</sub>\n",
+	return fmt.Sprintf("```sh\nbrew install deja-vu && deja install --auto\nnpx @vshulcz/deja-vu install --auto                # %s\ncurl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh | sh && deja install --auto\n```\n\n<sub>%s</sub>\n",
 		h.Comment, h.Caption)
 }
 
@@ -483,6 +483,15 @@ func renderCompareBlock(c compareBundle, harnessCount int) string {
 	}
 	var b strings.Builder
 	b.WriteString("### " + c.Heading + "\n\n")
+	b.WriteString("<p align=\"center\">\n")
+	b.WriteString("  <a href=\"https://vshulcz.github.io/deja-vu/guide/day-zero.html\">\n")
+	b.WriteString("    <picture>\n")
+	b.WriteString("      <source media=\"(prefers-color-scheme: dark)\" srcset=\"https://raw.githubusercontent.com/vshulcz/deja-vu/main/assets/benchmark-comparison-dark.png\">\n")
+	b.WriteString("      <source media=\"(prefers-color-scheme: light)\" srcset=\"https://raw.githubusercontent.com/vshulcz/deja-vu/main/assets/benchmark-comparison.png\">\n")
+	b.WriteString("      <img src=\"https://raw.githubusercontent.com/vshulcz/deja-vu/main/assets/benchmark-comparison.png\" alt=\"Day-zero recall, cold index build time, MCP schema overhead, and repeat-task token spend across coding-agent memory tools\" width=\"100%\">\n")
+	b.WriteString("    </picture>\n")
+	b.WriteString("  </a>\n")
+	b.WriteString("</p>\n\n")
 	b.WriteString("| " + strings.Join(c.Headers, " | ") + " |\n")
 	b.WriteString("| --- | --- | --- | --- | --- | --- |\n")
 	rows := []struct {

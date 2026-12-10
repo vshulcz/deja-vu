@@ -6,7 +6,7 @@
 </p>
 
 <p align="center"><b>為 53 款程式設計代理提供即裝即用的本機記憶 — 直接讀取磁碟上既有的工作階段紀錄。</b><br>
-LongMemEval-S <b>97.2% R@5</b> &middot; <b>節省 58% token</b> &middot; <b>0</b> 次 LLM 呼叫、<b>$0</b> API 成本、<b>0.7 ms</b> 檢索 &middot; 單一 Go 執行檔。</p>
+跨代理工作階段交接 &middot; 跨機器加密 SSH 同步 &middot; <b>0</b> 次 LLM 呼叫、<b>$0</b> API 成本 &middot; SQLite FTS5 &middot; 單一 Go 執行檔。</p>
 
 <!-- lang-switcher:start -->
 <p align="center"><a href="../../README.md">English</a> | <a href="README.zh.md">简体中文</a> | 繁體中文 | <a href="README.ja.md">日本語</a> | <a href="README.ko.md">한국어</a> | <a href="README.es.md">Español</a> | <a href="README.pt.md">Português</a> | <a href="README.fr.md">Français</a> | <a href="README.de.md">Deutsch</a> | <a href="README.ru.md">Русский</a> | <a href="README.tr.md">Türkçe</a> | <a href="README.hi.md">हिन्दी</a></p>
@@ -32,6 +32,7 @@ LongMemEval-S <b>97.2% R@5</b> &middot; <b>節省 58% token</b> &middot; <b>0</b
 
 <!-- install-hero:start -->
 ```sh
+brew install deja-vu && deja install --auto
 npx @vshulcz/deja-vu install --auto                # 安裝並自動接上已偵測的代理（約 10 秒）
 curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh | sh && deja install --auto
 ```
@@ -39,18 +40,39 @@ curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh | s
 <sub>亦支援 Homebrew、Scoop / winget，以及 Claude Code、Codex、Gemini CLI、opencode 原生外掛 — 詳見 <a href="#install">安裝</a>。</sub>
 <!-- install-hero:end -->
 
-<!-- metrics:start -->
-<table align="center">
-<tr>
-<td align="center" width="33%">召回率<br><b>97.2% R@5</b>（LongMemEval-S）<br><sub>全部 500 題</sub></td>
-<td align="center" width="33%">Token 成本<br>重複任務 <b>節省 58% token</b><br><sub>53,558 vs 126,222 · 每輪 477 schema tokens · 0 LLM 呼叫</sub></td>
-<td align="center" width="33%">速度<br><b>13.6 s</b> 索引 19,195 個工作階段<br><sub>同程序 0.7–0.8 ms · 首答 26 ms · 97 ms p50</sub></td>
-</tr>
-</table>
-<!-- metrics:end -->
+```sh
+$ deja "jwt refresh token"             # 跨 53 款程式設計代理的詞法與結構化搜尋
+$ deja handoff --to codex              # 在代理之間交接目標、決策與待辦工作
+$ deja sync ssh devbox                 # 透過 SSH 在多台機器間同步加密工作階段與記憶
+$ deja restore internal/auth/jwt.go    # 救回在 git commit 前被覆寫的編輯片段
+$ deja blame internal/auth/jwt.go:42   # 追蹤是哪個代理工作階段撰寫或取代了這一行
+```
+
+## 總覽
+
+程式設計代理早已將對話紀錄寫入本機 JSONL 與 SQLite（`~/.claude`、`~/.codex`、Cursor `state.vscdb`、OpenCode、Gemini CLI、Hermes 與其餘已支援的代理）。`deja` 直接原地索引這些既有檔案並存入 `~/.cache/deja` 下的僅附加倒排索引，透過終端機 TUI、CLI、MCP 伺服器與生命週期 hooks 提供檢索與交接能力。
+
+- **第一天起即支援回溯查詢。** 無需背景錄製常駐程式或 API 金鑰，安裝完成即可搜尋全部[五十三個代理](#supported-harnesses)的既有紀錄。
+- **跨越 `/compact` 與上下文重置。** 在壓縮開始時擷取進行中任務、已定案決策、相關檔案與驗證指令，並於下一輪注入有界限的恢復摘要（[詳情](../compaction.md)）。
+- **跨代理工作交接（`deja handoff`）。** 在不同代理之間傳遞目標、常駐規範、異動檔案、通過的檢查與未完成工作。
+- **跨機器加密 SSH 同步（`deja sync ssh`）。** 透過單一 SSH 指令在本機工作站與遠端開發機之間雙向同步加密工作階段差異、釘選記憶與刪除標記。
+- **程式碼救回與歸因（`deja restore`、`deja blame`、`deja origin`）。** 索引編輯片段、開啟過的檔案與附退出碼的命令紀錄，救回未提交卻被覆蓋的修改並將提交或程式行對應回來源工作階段。
+- **決策生命週期與過期警示。** `deja promote <id> --state rejected` 會在後續命中時標記曾被推翻的方案（`--state accepted` 可撤銷標記）；若參照的工作區檔案在工作階段之後有所異動，搜尋會自動提示。
+- **團隊儲存庫記憶。** 透過 `deja repo add` 將去識別與脫敏後的結論匯出至 `.deja/memory.jsonl`，搭配 git `merge=union` 自動合併（[詳情](#memory-in-the-repository)）。
+- **增量索引與憑證遮罩。** 僅附加 `records.bin`、token 分桶覆蓋層與帶水位線的 `manifest.gob` 讓重複新鮮度檢查維持在約 50 ms，對數 GB 原始紀錄的索引體積約佔 ~4%；已知金鑰於建立索引時即完成遮罩（[架構](../ARCHITECTURE.md)、[隱私](#privacy)）。
 
 <!-- compare:start -->
 ### 與主流方案比較
+
+<p align="center">
+  <a href="https://vshulcz.github.io/deja-vu/guide/day-zero.html">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/vshulcz/deja-vu/main/assets/benchmark-comparison-dark.png">
+      <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/vshulcz/deja-vu/main/assets/benchmark-comparison.png">
+      <img src="https://raw.githubusercontent.com/vshulcz/deja-vu/main/assets/benchmark-comparison.png" alt="Day-zero recall, cold index build time, MCP schema overhead, and repeat-task token spend across coding-agent memory tools" width="100%">
+    </picture>
+  </a>
+</p>
 
 | 工具 | 既有歷史（第零天） | 需要 LLM / 金鑰 | MCP schema 開銷 / 輪 | 索引 19,195 個工作階段 | 執行環境佔用 |
 | --- | --- | --- | --- | --- | --- |
@@ -62,26 +84,6 @@ curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh | s
 
 <sub>所有測試驅動程式、語料與 `tools/list` token 計數器（`tiktoken o200k_base`）均附於本儲存庫 — [第零天評測](https://vshulcz.github.io/deja-vu/guide/day-zero.html) &middot; [完整比較](https://vshulcz.github.io/deja-vu/guide/compare.html) &middot; [LongMemEval 與 LoCoMo 結果](https://vshulcz.github.io/deja-vu/guide/benchmarks.html)。</sub>
 <!-- compare:end -->
-
-```sh
-$ deja "jwt refresh token"             # 跨 53 款程式設計代理的詞法與結構化搜尋
-$ deja handoff --to codex              # 在代理之間交接目標、決策與待辦工作
-$ deja restore internal/auth/jwt.go    # 救回在 git commit 前被覆寫的編輯片段
-$ deja blame internal/auth/jwt.go:42   # 追蹤是哪個代理工作階段撰寫或取代了這一行
-$ deja audit --secrets                 # 檢查儲存路徑、清理風險與疑似金鑰外洩
-```
-
-## 總覽
-
-程式設計代理早已將對話紀錄寫入本機 JSONL 與 SQLite（`~/.claude`、`~/.codex`、Cursor `state.vscdb`、OpenCode、Gemini CLI、Hermes 與其餘已支援的代理）。`deja` 直接原地索引這些既有檔案並存入 `~/.cache/deja` 下的僅附加倒排索引，透過終端機 TUI、CLI、MCP 伺服器與生命週期 hooks 提供檢索與交接能力。
-
-- **第一天起即支援回溯查詢。** 無需背景錄製常駐程式或 API 金鑰，安裝完成即可搜尋全部[五十三個代理](#supported-harnesses)的既有紀錄。
-- **跨越 `/compact` 與上下文重置。** 在壓縮開始時擷取進行中任務、已定案決策、相關檔案與驗證指令，並於下一輪注入有界限的恢復摘要（[詳情](../compaction.md)）。
-- **跨代理工作交接（`deja handoff`）。** 在不同代理之間傳遞目標、常駐規範、異動檔案、通過的檢查與未完成工作。
-- **程式碼救回與歸因（`deja restore`、`deja blame`、`deja origin`）。** 索引編輯片段、開啟過的檔案與附退出碼的命令紀錄，救回未提交卻被覆蓋的修改並將提交或程式行對應回來源工作階段。
-- **決策生命週期與過期警示。** `deja promote <id> --state rejected` 會在後續命中時標記曾被推翻的方案（`--state accepted` 可撤銷標記）；若參照的工作區檔案在工作階段之後有所異動，搜尋會自動提示。
-- **團隊儲存庫記憶。** 透過 `deja repo add` 將去識別與脫敏後的結論匯出至 `.deja/memory.jsonl`，搭配 git `merge=union` 自動合併（[詳情](#memory-in-the-repository)）。
-- **增量索引與憑證遮罩。** 僅附加 `records.bin`、token 分桶覆蓋層與帶水位線的 `manifest.gob` 讓重複新鮮度檢查維持在約 50 ms，對數 GB 原始紀錄的索引體積約佔 ~4%；已知金鑰於建立索引時即完成遮罩（[架構](../ARCHITECTURE.md)、[隱私](#privacy)）。
 
 ## 互動式搜尋
 
@@ -371,6 +373,16 @@ deja embed
 
 於 470 題 LongMemEval-S 清理資料集達到 88.9% hit@1（全部 500 題為 `88.2% hit@1`、`97.2% R@5`），LoCoMo 達到 `71.9% hit@1`，重複儲存庫任務節省 `58%` token，程序內檢索延遲為 `0.7–0.8 ms`（`deja bench recall`）。可重現的測試驅動皆附於本儲存庫中（[基準評測指南](https://vshulcz.github.io/deja-vu/guide/benchmarks.html)）。
 
+<!-- metrics:start -->
+<table align="center">
+<tr>
+<td align="center" width="33%">召回率<br><b>97.2% R@5</b>（LongMemEval-S）<br><sub>全部 500 題</sub></td>
+<td align="center" width="33%">Token 成本<br>重複任務 <b>節省 58% token</b><br><sub>53,558 vs 126,222 · 每輪 477 schema tokens · 0 LLM 呼叫</sub></td>
+<td align="center" width="33%">速度<br><b>13.6 s</b> 索引 19,195 個工作階段<br><sub>同程序 0.7–0.8 ms · 首答 26 ms · 97 ms p50</sub></td>
+</tr>
+</table>
+<!-- metrics:end -->
+
 ```sh
 deja bench recall     # 100 題雙語排序回歸檢查
 deja bench context    # 30 條預置任務鏈與負向對照
@@ -436,4 +448,4 @@ rm -rf ~/.cache/deja ~/.local/share/deja ~/.config/deja
 
 MIT © [Vladislav Shulcz](https://github.com/vshulcz)
 
-<!-- source-sha256: 7f8106fcb64aec25 -->
+<!-- source-sha256: a9c74f339cc13fce -->

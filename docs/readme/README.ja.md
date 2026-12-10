@@ -6,7 +6,7 @@
 </p>
 
 <p align="center"><b>53 のコーディングエージェントのためのローカル永続メモリ — ディスク上の既存セッション履歴をそのまま参照。</b><br>
-LongMemEval-S で <b>97.2% R@5</b> &middot; <b>トークン 58% 削減</b> &middot; LLM 呼び出し <b>0</b> 回、API コスト <b>$0</b>、<b>0.7 ms</b> 検索 &middot; 単一 Go バイナリ。</p>
+エージェント間引き継ぎ &middot; 暗号化 SSH マシン間同期 &middot; LLM 呼び出し <b>0</b> 回、API コスト <b>$0</b> &middot; SQLite FTS5 &middot; 単一 Go バイナリ。</p>
 
 <!-- lang-switcher:start -->
 <p align="center"><a href="../../README.md">English</a> | <a href="README.zh.md">简体中文</a> | <a href="README.zh-TW.md">繁體中文</a> | 日本語 | <a href="README.ko.md">한국어</a> | <a href="README.es.md">Español</a> | <a href="README.pt.md">Português</a> | <a href="README.fr.md">Français</a> | <a href="README.de.md">Deutsch</a> | <a href="README.ru.md">Русский</a> | <a href="README.tr.md">Türkçe</a> | <a href="README.hi.md">हिन्दी</a></p>
@@ -32,6 +32,7 @@ LongMemEval-S で <b>97.2% R@5</b> &middot; <b>トークン 58% 削減</b> &midd
 
 <!-- install-hero:start -->
 ```sh
+brew install deja-vu && deja install --auto
 npx @vshulcz/deja-vu install --auto                # 検出されたエージェントをインストールして自動接続（約 10 秒）
 curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh | sh && deja install --auto
 ```
@@ -39,18 +40,39 @@ curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh | s
 <sub>Homebrew、Scoop / winget、および Claude Code・Codex・Gemini CLI・opencode のネイティブプラグインにも対応 — 詳細は <a href="#install">インストール</a>。</sub>
 <!-- install-hero:end -->
 
-<!-- metrics:start -->
-<table align="center">
-<tr>
-<td align="center" width="33%">再現率 (Recall)<br><b>97.2% R@5</b> (LongMemEval-S)<br><sub>全 500 問</sub></td>
-<td align="center" width="33%">トークンコスト<br>反復タスクで <b>58% トークン削減</b><br><sub>53,558 vs 126,222 · 477 schema tokens/turn · LLM 呼び出し 0 回</sub></td>
-<td align="center" width="33%">速度<br>19,195 セッションを <b>13.6 s</b> で索引化<br><sub>プロセス内 0.7–0.8 ms · 初回応答 26 ms · 97 ms p50</sub></td>
-</tr>
-</table>
-<!-- metrics:end -->
+```sh
+$ deja "jwt refresh token"             # 53 のコーディングエージェントを横断する語彙＋構造検索
+$ deja handoff --to codex              # 目標・合意事項・残タスクを別エージェントへ引き継ぎ
+$ deja sync ssh devbox                 # 暗号化されたセッション履歴と記憶を SSH でマシン間同期
+$ deja restore internal/auth/jwt.go    # git commit 前に上書きされた編集スパンを復元
+$ deja blame internal/auth/jwt.go:42   # 該当行を記述・変更したセッションを特定
+```
+
+## 概要
+
+コーディングエージェントはすでにローカルの JSONL や SQLite（`~/.claude`、`~/.codex`、Cursor `state.vscdb`、OpenCode、Gemini CLI、Hermes ほか対応エージェント）へ会話ログを書き出しています。`deja` はそれらをそのまま索引化して `~/.cache/deja` 配下の追記型転置インデックスへ格納し、ターミナル TUI、CLI、MCP サーバー、ライフサイクルフックから瞬時に引き出せるようにします。
+
+- **初日から過去履歴を遡及検索。** 常駐キャプチャデーモンも API キーも不要で、全 [53 のコーディングエージェント](#supported-harnesses) の既存セッションを即座に検索できます。
+- **`/compact` やコンテキスト初期化後も文脈を維持。** コンパクション開始時にタスク・決定事項・変更ファイル・検証コマンドを記録し、次のターンで境界付きの復旧パケットを再注入します（[詳細](../compaction.md)）。
+- **エージェント間ハンドオフ（`deja handoff`）。** 目標・制約・変更ファイル・通過済みチェック・未完了作業を別ツールへ引き継ぎます。
+- **マシン間暗号化 SSH 同期（`deja sync ssh`）。** 1 つの SSH コマンドで手元の開発環境とリモート機の間で暗号化セッション差分・固定メモリ・削除マーカーを同期します。
+- **変更の復元と帰属追跡（`deja restore`・`deja blame`・`deja origin`）。** 記録済みの編集スパン、開いたファイル、終了コード付きコマンドを索引化し、未コミットの上書きを復元してコミットや行を元セッションへ紐付けます。
+- **意思決定のライフサイクルと鮮度検知。** `deja promote <id> --state rejected` で撤回済みの試行を後続ヒットに警告表示し（`--state accepted` で取り消し可）、参照ファイルがセッション後に更新された場合も通知します。
+- **リポジトリ共有メモリ。** `deja repo add` でマスク済みの知見を `.deja/memory.jsonl` へ書き出し、`merge=union` でブランチ間の衝突なく共有できます（[詳細](#memory-in-the-repository)）。
+- **増分インデックスと認証情報のマスク。** 追記型 `records.bin`・トークンバケット・ウォーターマーク付き `manifest.gob` により再検査は ~50 ms、複数 GB ストアに対してインデックス容量は約 ~4% に抑えられ、既知の秘密情報はインデックス時にマスクされます（[アーキテクチャ](../ARCHITECTURE.md)、[プライバシー](#privacy)）。
 
 <!-- compare:start -->
 ### 他ツールとの比較
+
+<p align="center">
+  <a href="https://vshulcz.github.io/deja-vu/guide/day-zero.html">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/vshulcz/deja-vu/main/assets/benchmark-comparison-dark.png">
+      <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/vshulcz/deja-vu/main/assets/benchmark-comparison.png">
+      <img src="https://raw.githubusercontent.com/vshulcz/deja-vu/main/assets/benchmark-comparison.png" alt="Day-zero recall, cold index build time, MCP schema overhead, and repeat-task token spend across coding-agent memory tools" width="100%">
+    </picture>
+  </a>
+</p>
 
 | ツール | 既存履歴（初日から） | LLM / API キー | MCP スキーマ負荷 / ターン | 19,195 セッション構築 | ランタイム構成 |
 | --- | --- | --- | --- | --- | --- |
@@ -62,26 +84,6 @@ curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh | s
 
 <sub>計測ドライバ、コーパス、`tools/list` トークン計算 (`tiktoken o200k_base`) は本リポジトリに含まれています — [初日ベンチマーク](https://vshulcz.github.io/deja-vu/guide/day-zero.html) &middot; [詳細比較](https://vshulcz.github.io/deja-vu/guide/compare.html) &middot; [LongMemEval &amp; LoCoMo 計測結果](https://vshulcz.github.io/deja-vu/guide/benchmarks.html)。</sub>
 <!-- compare:end -->
-
-```sh
-$ deja "jwt refresh token"             # 53 のコーディングエージェントを横断する語彙＋構造検索
-$ deja handoff --to codex              # 目標・合意事項・残タスクを別エージェントへ引き継ぎ
-$ deja restore internal/auth/jwt.go    # git commit 前に上書きされた編集スパンを復元
-$ deja blame internal/auth/jwt.go:42   # 該当行を記述・変更したセッションを特定
-$ deja audit --secrets                 # 保存先パス・削除影響範囲・秘密情報漏洩を監査
-```
-
-## 概要
-
-コーディングエージェントはすでにローカルの JSONL や SQLite（`~/.claude`、`~/.codex`、Cursor `state.vscdb`、OpenCode、Gemini CLI、Hermes ほか対応エージェント）へ会話ログを書き出しています。`deja` はそれらをそのまま索引化して `~/.cache/deja` 配下の追記型転置インデックスへ格納し、ターミナル TUI、CLI、MCP サーバー、ライフサイクルフックから瞬時に引き出せるようにします。
-
-- **初日から過去履歴を遡及検索。** 常駐キャプチャデーモンも API キーも不要で、全 [53 のコーディングエージェント](#supported-harnesses) の既存セッションを即座に検索できます。
-- **`/compact` やコンテキスト初期化後も文脈を維持。** コンパクション開始時にタスク・決定事項・変更ファイル・検証コマンドを記録し、次のターンで境界付きの復旧パケットを再注入します（[詳細](../compaction.md)）。
-- **エージェント間ハンドオフ（`deja handoff`）。** 目標・制約・変更ファイル・通過済みチェック・未完了作業を別ツールへ引き継ぎます。
-- **変更の復元と帰属追跡（`deja restore`・`deja blame`・`deja origin`）。** 記録済みの編集スパン、開いたファイル、終了コード付きコマンドを索引化し、未コミットの上書きを復元してコミットや行を元セッションへ紐付けます。
-- **意思決定のライフサイクルと鮮度検知。** `deja promote <id> --state rejected` で撤回済みの試行を後続ヒットに警告表示し（`--state accepted` で取り消し可）、参照ファイルがセッション後に更新された場合も通知します。
-- **リポジトリ共有メモリ。** `deja repo add` でマスク済みの知見を `.deja/memory.jsonl` へ書き出し、`merge=union` でブランチ間の衝突なく共有できます（[詳細](#memory-in-the-repository)）。
-- **増分インデックスと認証情報のマスク。** 追記型 `records.bin`・トークンバケット・ウォーターマーク付き `manifest.gob` により再検査は ~50 ms、複数 GB ストアに対してインデックス容量は約 ~4% に抑えられ、既知の秘密情報はインデックス時にマスクされます（[アーキテクチャ](../ARCHITECTURE.md)、[プライバシー](#privacy)）。
 
 ## 対話検索
 
@@ -371,6 +373,16 @@ deja embed
 
 470 問の LongMemEval-S クリーンセットで 88.9% hit@1（全 500 問で `88.2% hit@1`、`97.2% R@5`）、LoCoMo で `71.9% hit@1`、反復タスクでトークン `58%` 削減、プロセス内検索 `0.7–0.8 ms`（`deja bench recall`）。再現ドライバはリポジトリに含まれます（[ベンチマークガイド](https://vshulcz.github.io/deja-vu/guide/benchmarks.html)）。
 
+<!-- metrics:start -->
+<table align="center">
+<tr>
+<td align="center" width="33%">再現率 (Recall)<br><b>97.2% R@5</b> (LongMemEval-S)<br><sub>全 500 問</sub></td>
+<td align="center" width="33%">トークンコスト<br>反復タスクで <b>58% トークン削減</b><br><sub>53,558 vs 126,222 · 477 schema tokens/turn · LLM 呼び出し 0 回</sub></td>
+<td align="center" width="33%">速度<br>19,195 セッションを <b>13.6 s</b> で索引化<br><sub>プロセス内 0.7–0.8 ms · 初回応答 26 ms · 97 ms p50</sub></td>
+</tr>
+</table>
+<!-- metrics:end -->
+
 ```sh
 deja bench recall     # 100 クエリバイリンガル順位回帰テスト
 deja bench context    # 30 タスクチェーン＋負例対照
@@ -436,4 +448,4 @@ PR 作成前に `make build test lint` を実行してください。詳細は [
 
 MIT © [Vladislav Shulcz](https://github.com/vshulcz)
 
-<!-- source-sha256: 7f8106fcb64aec25 -->
+<!-- source-sha256: a9c74f339cc13fce -->

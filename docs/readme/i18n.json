@@ -45,7 +45,7 @@
       },
       "install_hero": {
         "comment": "install and wire detected agents (~10 s)",
-        "caption": "Also via Homebrew, Scoop/winget, and native plugins for Claude Code, Codex, Gemini CLI, and opencode — see <a href=\"#install\">Install</a>."
+        "caption": "Also via Scoop/winget on Windows and native plugins for Claude Code, Codex, Gemini CLI, and opencode — see <a href=\"#install\">Install</a>."
       },
       "metrics": {
         "recall_title": "Recall",

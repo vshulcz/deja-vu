@@ -382,3 +382,41 @@ func TestCheckNpmHarnessCountAndLandingHreflang(t *testing.T) {
 		}
 	}
 }
+
+func TestRenderInstallHeroAndCompareBlock(t *testing.T) {
+	hero := renderInstallHero(installHeroBundle{
+		Comment: "install and wire detected agents (~10 s)",
+		Caption: "See Install.",
+	})
+	for _, want := range []string{
+		"brew install deja-vu && deja install --auto",
+		"npx @vshulcz/deja-vu install --auto",
+		"curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh | sh && deja install --auto",
+		"<sub>See Install.</sub>",
+	} {
+		if !strings.Contains(hero, want) {
+			t.Fatalf("renderInstallHero() missing %q:\n%s", want, hero)
+		}
+	}
+
+	cmp := renderCompareBlock(compareBundle{
+		Heading:     "How it compares",
+		Headers:     []string{"Tool", "A", "B", "C", "D", "E"},
+		Deja:        []string{"{{harnesses}}", "b", "c", "d", "e"},
+		ClaudeMem:   []string{"a", "b", "c", "d", "e"},
+		MemPalace:   []string{"a", "b", "c", "d", "e"},
+		AgentMemory: []string{"a", "b", "c", "d", "e"},
+		Mem0:        []string{"a", "b", "c", "d", "e"},
+		Footnote:    "footnote",
+	}, 53)
+	for _, want := range []string{
+		"### How it compares",
+		"https://raw.githubusercontent.com/vshulcz/deja-vu/main/assets/benchmark-comparison-dark.png",
+		"https://raw.githubusercontent.com/vshulcz/deja-vu/main/assets/benchmark-comparison.png",
+		"| **deja-vu** | 53 | b | c | d | e |",
+	} {
+		if !strings.Contains(cmp, want) {
+			t.Fatalf("renderCompareBlock() missing %q:\n%s", want, cmp)
+		}
+	}
+}
