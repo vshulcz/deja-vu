@@ -31,6 +31,17 @@ func TestWindowsFilepathCrossCheck(t *testing.T) {
 		}
 	}
 
+	for _, p := range []string{`\\?\C:\`, `\\?\C:\dir`, `\\?\UNC\server\share`, `\\.\C:\dir`} {
+		if !IsAbsEnvPath("windows", p) {
+			t.Fatalf("IsAbsEnvPath(windows, %q) = false, want true", p)
+		}
+	}
+	for _, p := range []string{`\\?\C:`, `\\?\UNC`, `\\?\UNC\server`, `\\?\UNC\server\`, `\\.\share`} {
+		if IsAbsEnvPath("windows", p) {
+			t.Fatalf("IsAbsEnvPath(windows, %q) = true, want false", p)
+		}
+	}
+
 	win := Env{GOOS: "windows"}
 	joinCases := [][]string{
 		{`\\server\share`},
@@ -66,7 +77,7 @@ func sanitizeUNCSegment(s string) string {
 		return r
 	}, s)
 	cleaned = strings.TrimSpace(cleaned)
-	if cleaned == "" || cleaned == "." || cleaned == ".." {
+	if cleaned == "" || cleaned == "." || cleaned == ".." || cleaned == "?" {
 		return ""
 	}
 	return cleaned
@@ -97,6 +108,11 @@ func FuzzOSPathsWindowsAndXDG(f *testing.F) {
 		{`\\server\\share`, `a`, `b`, `windows`, `deja`},
 		{`//server//share`, `a`, `b`, `windows`, `deja`},
 		{`\\.\share`, `a`, `b`, `windows`, `deja`},
+		{`\\?\C:`, `a`, `b`, `windows`, `deja`},
+		{`\\?\C:\`, `a`, `b`, `windows`, `deja`},
+		{`\\?\UNC`, `a`, `b`, `windows`, `deja`},
+		{`\\?\UNC\server`, `a`, `b`, `windows`, `deja`},
+		{`\\?\UNC\server\share`, `a`, `b`, `windows`, `deja`},
 		{`\\server\..`, `a`, `b`, `windows`, `deja`},
 		{`C:\Users\alex`, `.config`, `deja`, `windows`, `deja`},
 		{`C:/Users/alex/`, `a/b`, `c`, `windows`, `deja`},
@@ -125,8 +141,19 @@ func FuzzOSPathsWindowsAndXDG(f *testing.F) {
 		trimmed := strings.TrimSpace(rawPath)
 		winAbs := IsAbsEnvPath("windows", rawPath)
 		if winAbs && !strings.HasPrefix(trimmed, ".") && hasUNCPrefix(trimmed) {
-			if _, _, _, ok := splitWindowsUNCRoot(trimmed); !ok {
+			if !splitWindowsUNCRoot(trimmed) {
 				t.Fatalf("IsAbsEnvPath(windows, %q) returned true for invalid UNC root", rawPath)
+			}
+		}
+		if runtime.GOOS == "windows" && trimmed != "" {
+			// IsAbsEnvPath is strictly at least as conservative as filepath.IsAbs
+			// (it rejects incomplete UNC, \\?\, and non-letter drive roots that
+			// filepath.IsAbs accepts), and must match filepath.IsAbs on ASCII drive paths.
+			if winAbs && !filepath.IsAbs(trimmed) {
+				t.Fatalf("IsAbsEnvPath(windows, %q) = true, but filepath.IsAbs(%q) = false", rawPath, trimmed)
+			}
+			if hasWindowsDrivePrefix(trimmed) && winAbs != filepath.IsAbs(trimmed) {
+				t.Fatalf("IsAbsEnvPath(windows, %q) = %v, filepath.IsAbs(%q) = %v", rawPath, winAbs, trimmed, filepath.IsAbs(trimmed))
 			}
 		}
 

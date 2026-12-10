@@ -73,48 +73,61 @@ func hasUNCPrefix(p string) bool {
 	return len(p) >= 2 && isWindowsSep(p[0]) && isWindowsSep(p[1])
 }
 
-// splitWindowsUNCRoot parses a Windows UNC root of the form \\<server>\<share>
-// (or //<server>/<share> with either slash), requiring non-empty server and
-// share segments that are not dot traversal segments.
-func splitWindowsUNCRoot(p string) (server, share, rest string, ok bool) {
-	if !hasUNCPrefix(p) {
-		return "", "", "", false
-	}
-	afterLead := p[2:]
+// splitPlainUNCSegments reports whether afterLead starts with <server>\<share>
+// (or / with either slash), requiring non-empty server and share segments that
+// are not dot traversal segments.
+func splitPlainUNCSegments(afterLead string) bool {
 	sep1 := strings.IndexAny(afterLead, `\/`)
 	if sep1 <= 0 {
-		return "", "", "", false
+		return false
 	}
-	server = afterLead[:sep1]
+	server := afterLead[:sep1]
 	afterServer := afterLead[sep1+1:]
 	if afterServer == "" {
-		return "", "", "", false
+		return false
 	}
 	sep2 := strings.IndexAny(afterServer, `\/`)
 	if sep2 == 0 {
-		return "", "", "", false
+		return false
 	}
-	if sep2 < 0 {
-		share = afterServer
-	} else {
+	share := afterServer
+	if sep2 > 0 {
 		share = afterServer[:sep2]
-		rest = afterServer[sep2:]
 	}
 	if strings.TrimSpace(server) == "" || server == "." || server == ".." {
-		return "", "", "", false
+		return false
 	}
 	if strings.TrimSpace(share) == "" || share == "." || share == ".." {
-		return "", "", "", false
+		return false
 	}
-	return server, share, rest, true
+	return true
+}
+
+// splitWindowsUNCRoot reports whether p has a valid Windows UNC or device root
+// (such as \\<server>\<share>, \\?\<drive>:\, or \\?\UNC\<server>\<share>).
+func splitWindowsUNCRoot(p string) bool {
+	if !hasUNCPrefix(p) {
+		return false
+	}
+	afterLead := p[2:]
+	if len(afterLead) >= 2 && (afterLead[0] == '?' || afterLead[0] == '.') && isWindowsSep(afterLead[1]) {
+		rest := afterLead[2:]
+		if len(rest) >= 3 && strings.EqualFold(rest[:3], "UNC") {
+			return len(rest) >= 4 && isWindowsSep(rest[3]) && splitPlainUNCSegments(rest[4:])
+		}
+		if hasWindowsDrivePrefix(rest) {
+			return len(rest) >= 3 && isWindowsSep(rest[2])
+		}
+		return splitPlainUNCSegments(rest)
+	}
+	return splitPlainUNCSegments(afterLead)
 }
 
 func isWindowsAbsPath(p string) bool {
 	if hasWindowsDrivePrefix(p) {
 		return len(p) >= 3 && isWindowsSep(p[2])
 	}
-	_, _, _, ok := splitWindowsUNCRoot(p)
-	return ok
+	return splitWindowsUNCRoot(p)
 }
 
 // IsAbsEnvPath reports whether p is an absolute environment override for goos.
