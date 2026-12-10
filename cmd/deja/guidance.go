@@ -165,6 +165,8 @@ func guidancePath(harness string) string {
 		// skill in Hermes is opt-in, absent from skills_list and never in the
 		// system prompt, so the agent would never find it on its own.
 		return filepath.Join(sources.HermesHome(), "skills", "deja-history", "SKILL.md")
+	case "freehand":
+		return freeHandSkillPath()
 	case "grok":
 		// This file is for @vibe-kit/grok-cli, which reads <cwd>/.grok/GROK.md
 		// first and only falls back to the home copy, so it never shadows a
@@ -676,7 +678,7 @@ func guidanceOwnsWholeFile(harness string) bool {
 		return true
 	}
 	switch harness {
-	case "claude-code", "claude", "antigravity", "copilot", "opencode", "hermes", "vscode", "continue", "codebuddy", "workbuddy", "trae-ide":
+	case "claude-code", "claude", "antigravity", "copilot", "opencode", "hermes", "freehand", "vscode", "continue", "codebuddy", "workbuddy", "trae-ide":
 		return true
 	}
 	return false

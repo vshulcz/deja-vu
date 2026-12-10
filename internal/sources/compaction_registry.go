@@ -686,6 +686,7 @@ var compactionPlanBuilders = map[string]func(id string, safeID bool) compactionS
 	"omnigent":     compactionPlanOmnigent,
 	"orca":         compactionPlanOrca,
 	"ante":         compactionPlanAnte,
+	"freehand":     compactionPlanFreeHand,
 	"deja":         compactionPlanDeja,
 }
 
@@ -1296,6 +1297,17 @@ func compactionPlanAnte(id string, safeID bool) compactionSearchPlan {
 		if !SubagentsOff() {
 			p.walks = append(p.walks, compactionDatedSpec{dir: r, maxDepth: 3})
 		}
+	}
+	return p
+}
+
+func compactionPlanFreeHand(id string, safeID bool) compactionSearchPlan {
+	var p compactionSearchPlan
+	for _, r := range FreeHandRoots() {
+		if safeID {
+			p.direct = append(p.direct, filepath.Join(r, id, "transcript.json"), filepath.Join(r, id, "messages.json"))
+		}
+		p.walks = append(p.walks, compactionDatedSpec{dir: r, maxDepth: 2})
 	}
 	return p
 }

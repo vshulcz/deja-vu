@@ -1,0 +1,19 @@
+{
+  "items": [
+    {
+      "role": "user",
+      "timestamp": "2026-12-10T12:00:01Z",
+      "content": "<context>\ncwd: /work/freehand-demo\n</context>\n\nHow do I configure FreeHand hooks?"
+    },
+    {
+      "role": "assistant",
+      "timestamp": "2026-12-10T12:00:05Z",
+      "content": [
+        {
+          "type": "text",
+          "text": "Register on_session_start, pre_bash, post_bash, and post_turn in ~/.freehand/config.json."
+        }
+      ]
+    }
+  ]
+}
