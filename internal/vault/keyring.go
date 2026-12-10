@@ -130,9 +130,14 @@ func keyringCommand(goos, op, keyID, secret string) (bin string, args []string, 
 			return "powershell", []string{"-NoProfile", "-NonInteractive", "-Command", script}, secret + "\n", []string{"DEJA_DPAPI_PATH=" + path}, nil
 		}
 		if op == "get" {
+			// The BSTR holds the plaintext DEK in unmanaged memory; free and zero
+			// it on every path, including a failing PtrToStringAuto.
 			script := `$enc = [IO.File]::ReadAllText($env:DEJA_DPAPI_PATH); ` +
 				`$sec = ConvertTo-SecureString $enc; ` +
-				`[Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($sec))`
+				`$bstr = [IntPtr]::Zero; ` +
+				`try { $bstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($sec); ` +
+				`[Runtime.InteropServices.Marshal]::PtrToStringAuto($bstr) } ` +
+				`finally { if ($bstr -ne [IntPtr]::Zero) { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr) } }`
 			return "powershell", []string{"-NoProfile", "-NonInteractive", "-Command", script}, "", []string{"DEJA_DPAPI_PATH=" + path}, nil
 		}
 		return "", nil, "", []string{"DEJA_DPAPI_PATH=" + path}, nil
@@ -200,9 +205,25 @@ func (osKeyring) Set(keyID string, dek []byte) error {
 		return err
 	}
 	if out, err := execKeyringFn(bin, args, stdin, env); err != nil {
-		return fmt.Errorf("%s set: %w (%s)", activeKeyring.Name(), err, strings.TrimSpace(string(out)))
+		return keyringExecError("set", out, err)
 	}
 	return nil
+}
+
+// keyringExecError wraps a failed keyring command so the caller sees both the
+// exit status and what the tool printed. CombinedOutput already merges stderr
+// into out, so a non-zero powershell/security/secret-tool exit keeps its
+// diagnostic instead of surfacing as a bare "exit status 1".
+func keyringExecError(op string, out []byte, err error) error {
+	const maxDiag = 512
+	diag := strings.TrimSpace(string(out))
+	if len(diag) > maxDiag {
+		diag = diag[:maxDiag] + "..."
+	}
+	if diag == "" {
+		return fmt.Errorf("%s %s: %w", keyringBackendName(runtime.GOOS), op, err)
+	}
+	return fmt.Errorf("%s %s: %w (%s)", keyringBackendName(runtime.GOOS), op, err, diag)
 }
 
 func (osKeyring) Get(keyID string) ([]byte, error) {
@@ -218,7 +239,7 @@ func (osKeyring) Get(keyID string) ([]byte, error) {
 	}
 	out, err := execKeyringFn(bin, args, stdin, env)
 	if err != nil {
-		return nil, err
+		return nil, keyringExecError("get", out, err)
 	}
 	dek, err := hex.DecodeString(strings.TrimSpace(string(bytes.TrimSpace(out))))
 	if err != nil || len(dek) != 32 {
