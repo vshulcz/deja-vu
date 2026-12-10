@@ -227,3 +227,46 @@ func TestDisableEchoSetFailure(t *testing.T) {
 		t.Errorf("setCalls after no-op restore = %d, want 1", setCalls)
 	}
 }
+
+func TestIsTerminalUnix(t *testing.T) {
+	if IsTerminal(nil) {
+		t.Error("IsTerminal(nil) = true, want false")
+	}
+
+	reg, err := os.CreateTemp(t.TempDir(), "regular")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reg.Close()
+	if IsTerminal(reg) {
+		t.Error("IsTerminal(regular file) = true, want false")
+	}
+
+	devNull, err := os.Open(os.DevNull)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer devNull.Close()
+
+	orig := ioctlFn
+	t.Cleanup(func() { ioctlFn = orig })
+
+	var errno syscall.Errno
+	ioctlFn = func(got *os.File, req uintptr, _ unsafe.Pointer) syscall.Errno {
+		if got != devNull {
+			t.Errorf("ioctl file = %v, want %v", got, devNull)
+		}
+		if req != ioctlGetTermios {
+			t.Errorf("ioctl req = %#x, want %#x", req, ioctlGetTermios)
+		}
+		return errno
+	}
+
+	if !IsTerminal(devNull) {
+		t.Error("IsTerminal(/dev/null with errno 0) = false, want true")
+	}
+	errno = syscall.ENOTTY
+	if IsTerminal(devNull) {
+		t.Error("IsTerminal(/dev/null with ENOTTY) = true, want false")
+	}
+}
