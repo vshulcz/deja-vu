@@ -97,6 +97,10 @@ test("M.resume passes <harness>:<id> instead of --harness", function()
 end)
 
 test("parse_resume_output handles escaped quotes and Windows PowerShell Set-Location", function()
+  local cmd0, cwd0 = deja.parse_resume_output("cd '/tmp/bob'\"'\"'s dir' && claude --resume abc\n")
+  assert_eq(cwd0, "/tmp/bob's dir", "POSIX shellQuote apostrophe cwd")
+  assert_eq(cmd0, "claude --resume abc", "POSIX shellQuote command")
+
   local cmd1, cwd1 = deja.parse_resume_output("cd '/Users/o'\\''brien/proj' && claude --resume abc\n")
   assert_eq(cwd1, "/Users/o'brien/proj", "POSIX escaped single-quote cwd")
   assert_eq(cmd1, "claude --resume abc", "POSIX command")
@@ -109,6 +113,15 @@ test("parse_resume_output handles escaped quotes and Windows PowerShell Set-Loca
   local cmd3, cwd3 = deja.parse_resume_output(ps_line)
   assert_eq(cwd3, [[C:\Users\O'Brien\proj]], "PowerShell escaped single-quote cwd")
   assert_eq(cmd3, "claude --resume xyz", "PowerShell command")
+
+  local curly = "\226\128\152\226\128\153\226\128\154\226\128\155"
+  local ps_curly = string.format(
+    [[powershell.exe -NoProfile -Command "Set-Location -LiteralPath 'C:\Users\a%sb' -ErrorAction Stop; codex resume q1"]],
+    "\226\128\152\226\128\152\226\128\153\226\128\153\226\128\154\226\128\154\226\128\155\226\128\155"
+  )
+  local cmd_curly, cwd_curly = deja.parse_resume_output(ps_curly)
+  assert_eq(cwd_curly, "C:\\Users\\a" .. curly .. "b", "PowerShell doubled curly single quotes")
+  assert_eq(cmd_curly, "codex resume q1", "PowerShell curly command")
 
   local cmd4, cwd4 = deja.parse_resume_output("# comment\ncodex resume bare\n")
   assert_eq(cwd4, nil, "bare command has nil cwd")
@@ -153,19 +166,41 @@ test("M.blame and M.fix separate user arguments with --", function()
 end)
 
 test("M.statusline caches per-cwd asynchronously without blocking", function()
-  deja._reset_cache()
-  deja.setup({ bin = vim.env.DEJA_BIN, statusline_ttl_ms = 5000 })
-  local cwd = vim.fn.getcwd()
-  local first = deja.statusline({ cwd = cwd })
-  assert_eq(type(first), "string", "statusline must return string immediately")
+  local orig_system = vim.system
+  local orig_jobstart = vim.fn.jobstart
+  local spawn_count = 0
+  local tmp_cwd = vim.fn.tempname()
 
-  local done = vim.wait(3000, function()
-    -- Let scheduled async callback populate cache
-    return false
-  end, 50)
-  local _ = done
-  local second = deja.statusline({ cwd = cwd })
-  assert_eq(type(second), "string", "cached statusline must return string")
+  vim.system = function(cmd, opts, on_exit)
+    spawn_count = spawn_count + 1
+    assert_eq(cmd[2], "statusline", "expected statusline subcommand")
+    vim.defer_fn(function()
+      on_exit({ code = 0, stdout = "deja: 3 sessions\n", stderr = "" })
+    end, 20)
+  end
+
+  local ok, err = pcall(function()
+    deja._reset_cache()
+    deja.setup({ bin = vim.env.DEJA_BIN, statusline_ttl_ms = 60000 })
+
+    local first = deja.statusline({ cwd = tmp_cwd })
+    assert_eq(first, "", "initial statusline call should be non-blocking")
+    assert_eq(spawn_count, 1, "first call should spawn once")
+
+    local populated = vim.wait(2000, function()
+      return deja.statusline({ cwd = tmp_cwd }) == "deja: 3 sessions"
+    end, 20)
+    assert_true(populated, "statusline cache should populate asynchronously")
+
+    local second = deja.statusline({ cwd = tmp_cwd })
+    assert_eq(second, "deja: 3 sessions", "second call should return cached text")
+    assert_eq(spawn_count, 1, "second call within TTL must not spawn a new process")
+  end)
+
+  vim.system = orig_system
+  vim.fn.jobstart = orig_jobstart
+  deja._reset_cache()
+  assert_true(ok, err)
 end)
 
 test("open_float clamps dimensions within vim.o.columns and vim.o.lines", function()

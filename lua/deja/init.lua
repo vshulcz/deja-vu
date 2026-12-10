@@ -349,55 +349,74 @@ local function parse_shell_cd_line(line)
   if not rest_after_cd then
     return nil, nil
   end
-  local first = rest_after_cd:sub(1, 1)
-  if first == "'" then
-    local buf = {}
-    local i = 2
-    local n = #rest_after_cd
-    while i <= n do
-      if rest_after_cd:sub(i, i + 3) == "'\\''" then
-        table.insert(buf, "'")
-        i = i + 4
-      elseif rest_after_cd:sub(i, i) == "'" then
-        local cmd = rest_after_cd:sub(i + 1):match("^%s*&&%s*(.+)$")
-        if cmd then
-          return table.concat(buf), vim.trim(cmd)
+  local buf = {}
+  local i = 1
+  local n = #rest_after_cd
+  local closed = true
+  while i <= n do
+    local ch = rest_after_cd:sub(i, i)
+    if ch:match("%s") then
+      break
+    elseif ch == "'" then
+      closed = false
+      i = i + 1
+      while i <= n do
+        local c = rest_after_cd:sub(i, i)
+        if c == "'" then
+          closed = true
+          i = i + 1
+          break
         end
-        return nil, nil
-      else
-        table.insert(buf, rest_after_cd:sub(i, i))
+        table.insert(buf, c)
         i = i + 1
       end
-    end
-    return nil, nil
-  elseif first == '"' then
-    local buf = {}
-    local i = 2
-    local n = #rest_after_cd
-    while i <= n do
-      local ch = rest_after_cd:sub(i, i)
-      if ch == "\\" and i < n then
-        table.insert(buf, rest_after_cd:sub(i + 1, i + 1))
-        i = i + 2
-      elseif ch == '"' then
-        local cmd = rest_after_cd:sub(i + 1):match("^%s*&&%s*(.+)$")
-        if cmd then
-          return table.concat(buf), vim.trim(cmd)
-        end
+      if not closed then
         return nil, nil
-      else
-        table.insert(buf, ch)
-        i = i + 1
       end
+    elseif ch == '"' then
+      closed = false
+      i = i + 1
+      while i <= n do
+        local c = rest_after_cd:sub(i, i)
+        if c == "\\" and i < n then
+          table.insert(buf, rest_after_cd:sub(i + 1, i + 1))
+          i = i + 2
+        elseif c == '"' then
+          closed = true
+          i = i + 1
+          break
+        else
+          table.insert(buf, c)
+          i = i + 1
+        end
+      end
+      if not closed then
+        return nil, nil
+      end
+    elseif ch == "\\" and i < n then
+      table.insert(buf, rest_after_cd:sub(i + 1, i + 1))
+      i = i + 2
+    else
+      table.insert(buf, ch)
+      i = i + 1
     end
+  end
+  if #buf == 0 or i > n then
     return nil, nil
   end
-  local dir_part, cmd = rest_after_cd:match("^(.-)%s*&&%s*(.+)$")
-  if dir_part and cmd then
-    return dir_part, vim.trim(cmd)
+  local cmd = rest_after_cd:sub(i):match("^%s*&&%s*(.+)$")
+  if cmd then
+    return table.concat(buf), vim.trim(cmd)
   end
   return nil, nil
 end
+
+local ps_curly_single_quotes = {
+  "\226\128\152", -- U+2018
+  "\226\128\153", -- U+2019
+  "\226\128\154", -- U+201A
+  "\226\128\155", -- U+201B
+}
 
 local function parse_powershell_resume_line(line)
   local inner = line:match('^powershell%.exe%s+%-NoProfile%s+%-Command%s+"Set%-Location%s+%-LiteralPath%s+(.+)"$')
@@ -414,7 +433,11 @@ local function parse_powershell_resume_line(line)
     elseif inner:sub(i, i) == "'" then
       local cmd = inner:sub(i + 1):match("^%s+%-ErrorAction%s+Stop;%s*(.+)$")
       if cmd then
-        return table.concat(buf), vim.trim(cmd)
+        local dir = table.concat(buf)
+        for _, q in ipairs(ps_curly_single_quotes) do
+          dir = dir:gsub(q .. q, q)
+        end
+        return dir, vim.trim(cmd)
       end
       return nil, nil
     else
