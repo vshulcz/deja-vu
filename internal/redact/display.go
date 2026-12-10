@@ -67,6 +67,15 @@ func SafeForDisplay(s string) string {
 			i = skipEscape(runes, i)
 			continue
 		}
+		if isC1StringStart(r) {
+			// An 8-bit introducer only swallows a body that is terminated: a
+			// lone C1 rune in text may be a mis-decoded byte rather than a
+			// sequence, and the words after it must survive.
+			if end, ok := skipString(runes, i+1); ok {
+				i = end
+				continue
+			}
+		}
 		if r == '\n' || r == '\t' {
 			b.WriteRune(r)
 			continue
@@ -117,19 +126,37 @@ func skipEscape(runes []rune, i int) int {
 			}
 		}
 		return len(runes)
-	case ']': // OSC: runs to a BEL or to ST (ESC \)
-		for j := i + 2; j < len(runes); j++ {
-			if runes[j] == 0x07 {
-				return j
-			}
-			if runes[j] == 0x1b && j+1 < len(runes) && runes[j+1] == '\\' {
-				return j + 1
-			}
-		}
-		return len(runes)
+	case ']', 'P', 'X', '^', '_': // OSC, DCS, SOS, PM, APC: strings
+		end, _ := skipString(runes, i+2)
+		return end
 	}
 	// Anything else is a two-rune escape.
 	return i + 1
+}
+
+// isC1StringStart reports the 8-bit introducers of the string sequences:
+// DCS, SOS, OSC, PM and APC.
+func isC1StringStart(r rune) bool {
+	switch r {
+	case 0x90, 0x98, 0x9d, 0x9e, 0x9f:
+		return true
+	}
+	return false
+}
+
+// skipString finds the end of a string sequence whose body starts at i: the
+// index of its terminator, a BEL, ST (ESC \) or the C1 ST, and true. A body
+// with no terminator runs to the end of the text, and ok is false.
+func skipString(runes []rune, i int) (end int, ok bool) {
+	for j := i; j < len(runes); j++ {
+		switch {
+		case runes[j] == 0x07, runes[j] == 0x9c:
+			return j, true
+		case runes[j] == 0x1b && j+1 < len(runes) && runes[j+1] == '\\':
+			return j + 1, true
+		}
+	}
+	return len(runes), false
 }
 
 // needsDisplaySafety keeps the common path allocation-free: almost every line
