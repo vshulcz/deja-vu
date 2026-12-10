@@ -79,6 +79,23 @@ var cubeLevels = [6]int{0, 95, 135, 175, 215, 255}
 // To256 is the xterm-256 entry a colour lands on without truecolor.
 func To256(c Color) int { return to256(c) }
 
+func nearCubeLevel(v int) int {
+	switch {
+	case v < 48:
+		return 0
+	case v <= 115:
+		return 1
+	case v <= 155:
+		return 2
+	case v <= 195:
+		return 3
+	case v <= 235:
+		return 4
+	default:
+		return 5
+	}
+}
+
 // to256 picks the nearest xterm-256 entry: the 6x6x6 cube or the grey ramp,
 // whichever lands closer.
 func to256(c Color) int {
@@ -86,16 +103,7 @@ func to256(c Color) int {
 		return int(c>>32) & 0xff
 	}
 	r, g, b := c.rgb()
-	near := func(v int) int {
-		best, bi := 1<<30, 0
-		for i, l := range cubeLevels {
-			if d := (v - l) * (v - l); d < best {
-				best, bi = d, i
-			}
-		}
-		return bi
-	}
-	ri, gi, bi := near(r), near(g), near(b)
+	ri, gi, bi := nearCubeLevel(r), nearCubeLevel(g), nearCubeLevel(b)
 	cube := 16 + 36*ri + 6*gi + bi
 	cr, cg, cb := cubeLevels[ri], cubeLevels[gi], cubeLevels[bi]
 	avg := (r + g + b) / 3
@@ -127,18 +135,24 @@ func Index256(n int) Color {
 	return Color(r<<16|g<<8|b) | colorSet //nolint:gosec // cube levels are bytes
 }
 
-func sgrColor(b *strings.Builder, c Color, bg bool, m Mode) {
+func appendSGRColor(buf []byte, c Color, bg bool, m Mode) []byte {
 	if c == 0 || m == ModeMono {
-		return
+		return buf
 	}
-	base := "38"
 	if bg {
-		base = "48"
+		buf = append(buf, ';', '4', '8')
+	} else {
+		buf = append(buf, ';', '3', '8')
 	}
 	if m == ModeTrue {
 		r, g, bl := c.rgb()
-		b.WriteString(";" + base + ";2;" + strconv.Itoa(r) + ";" + strconv.Itoa(g) + ";" + strconv.Itoa(bl))
-		return
+		buf = append(buf, ';', '2', ';')
+		buf = strconv.AppendInt(buf, int64(r), 10)
+		buf = append(buf, ';')
+		buf = strconv.AppendInt(buf, int64(g), 10)
+		buf = append(buf, ';')
+		return strconv.AppendInt(buf, int64(bl), 10)
 	}
-	b.WriteString(";" + base + ";5;" + strconv.Itoa(to256(c)))
+	buf = append(buf, ';', '5', ';')
+	return strconv.AppendInt(buf, int64(to256(c)), 10)
 }
