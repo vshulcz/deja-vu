@@ -75,6 +75,19 @@ func (t *Term) watchSize() {
 	}
 }
 
+// IsTerminal reports whether f is a terminal character device.
+func IsTerminal(f *os.File) bool {
+	if f == nil {
+		return false
+	}
+	fi, err := f.Stat()
+	if err != nil || fi.Mode()&os.ModeCharDevice == 0 {
+		return false
+	}
+	var old syscall.Termios
+	return ioctlFn(f, ioctlGetTermios, unsafe.Pointer(&old)) == 0 //nolint:gosec // ioctl takes the struct's address
+}
+
 // DisableEcho turns off terminal input echo on f and returns an idempotent
 // restore callback; non-TTY files return a no-op callback and false.
 func DisableEcho(f *os.File) (func(), bool) {

@@ -16,6 +16,9 @@ func readTimeout(f *os.File, buf []byte, d time.Duration) (int, error) { return 
 
 func (t *Term) watchSize() { t.wg.Done() }
 
+// IsTerminal reports whether f is a terminal.
+func IsTerminal(*os.File) bool { return false }
+
 // DisableEcho disables terminal input echo on f and returns an idempotent
 // restore callback; non-TTY files return a no-op callback and false.
 func DisableEcho(*os.File) (func(), bool) { return func() {}, false }

@@ -5,10 +5,12 @@ import (
 	"io"
 	"os"
 	"regexp"
+	"runtime"
 	"time"
 
 	"github.com/vshulcz/deja-vu/internal/atomicfile"
 	"github.com/vshulcz/deja-vu/internal/index"
+	"github.com/vshulcz/deja-vu/internal/tui"
 )
 
 // The mark prints on exactly two occasions: the end of a successful install
@@ -36,11 +38,17 @@ var logoWanted = defaultLogoWanted
 // NO_COLOR and TERM=dumb got the usage screen instead of their own history,
 // which is not what either variable asks for (#1596).
 func briefWanted(f *os.File) bool {
+	if f == nil {
+		return false
+	}
 	fi, err := f.Stat()
 	if err != nil {
 		return false
 	}
 	if fi.Mode()&os.ModeCharDevice == 0 {
+		if runtime.GOOS == "windows" {
+			return tui.IsTerminal(f)
+		}
 		return false
 	}
 	// Same exclusion as the drawing predicate, and for the same reason: the
@@ -56,11 +64,17 @@ func defaultLogoWanted(f *os.File) bool {
 	if os.Getenv("NO_COLOR") != "" || os.Getenv("TERM") == "dumb" {
 		return false
 	}
+	if f == nil {
+		return false
+	}
 	fi, err := f.Stat()
 	if err != nil {
 		return false
 	}
 	if fi.Mode()&os.ModeCharDevice == 0 {
+		if runtime.GOOS == "windows" {
+			return tui.IsTerminal(f)
+		}
 		return false
 	}
 	// The null device is a character device too, so it passed this test and
