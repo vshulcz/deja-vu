@@ -83,6 +83,9 @@ func installWindsurf(exe string, uninstall bool) (installResult, error) {
 // off half-way, or one that pushes the user's own rules past the cut, is worse
 // than none, and the skill still carries the guidance.
 func installWindsurfRules(uninstall bool) (installResult, error) {
+	if !uninstall && skippingGuidance {
+		return installResult{}, nil
+	}
 	path := windsurfRulesPath()
 	old, err := readConfig(path)
 	if err != nil {

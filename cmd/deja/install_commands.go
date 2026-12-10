@@ -12,6 +12,9 @@ import (
 // something directly — and, more importantly, makes deja discoverable: it
 // shows up when they type "/".
 func installClaudeCommands(exe string, uninstall bool) (installResult, error) {
+	if !uninstall && skippingGuidance {
+		return installResult{}, nil
+	}
 	dir := filepath.Join(sources.ClaudeConfigDir(), "commands")
 	path := filepath.Join(dir, "deja.md")
 	if uninstall {

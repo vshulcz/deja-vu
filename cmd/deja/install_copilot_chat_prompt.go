@@ -58,6 +58,9 @@ result is a fact about their history, not a failure.
 }
 
 func installCopilotChatPrompt(exe string, uninstall bool) (installResult, error) {
+	if !uninstall && skippingGuidance {
+		return installResult{}, nil
+	}
 	paths := copilotChatPromptPaths()
 	if len(paths) == 0 {
 		// No VS Code host on this machine: nothing to write, and creating one

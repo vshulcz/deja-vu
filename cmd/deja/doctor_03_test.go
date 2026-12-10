@@ -1069,7 +1069,7 @@ func TestDoctorNamesPluginHooksRunningABinaryThatIsGone(t *testing.T) {
 		{"hermes", filepath.Join(sources.HermesHome(), "plugins", "deja", "__init__.py"),
 			"DEJA = \"" + gone + "\"\nsubprocess.run([DEJA, \"hook-context\"])\n"},
 		{"goose", gooseHookPath(),
-			"{\"hooks\":{\"session_start\":[{\"command\":\"'" + gone + "' hook-goose\"}]}}\n"},
+			`{"hooks":{"session_start":[{"command":"'` + gone + `' hook-goose"}],"user_prompt":[{"command":"'` + gone + `' hook-goose-prompt"}],"session_end":[{"command":"'` + gone + `' hook-session-end"}],"stop":[{"command":"'` + gone + `' hook-stop"}]}}` + "\n"},
 	}
 	for _, c := range cases {
 		if err := os.MkdirAll(filepath.Dir(c.path), 0o755); err != nil {

@@ -154,6 +154,9 @@ func literalJSONKey(key string) string {
 }
 
 func runSkillFileSpec(path string, uninstall bool) (installResult, error) {
+	if !uninstall && skippingGuidance {
+		return installResult{}, nil
+	}
 	old, err := readConfig(path)
 	if err != nil {
 		return installResult{}, err

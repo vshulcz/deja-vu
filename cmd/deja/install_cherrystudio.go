@@ -87,7 +87,9 @@ func installCherryStudio(exe string, uninstall bool) (installResult, error) {
 	} else {
 		out = cherryStudioResult(res, skill)
 	}
-	out.Note = joinNotes(out.Note, "the skill is listed under Settings -> Skills once discovered; enable it for the agent")
+	if skill.Path != "" {
+		out.Note = joinNotes(out.Note, "the skill is listed under Settings -> Skills once discovered; enable it for the agent")
+	}
 	return out, nil
 }
 
@@ -133,6 +135,9 @@ func installCherryStudioAuto(exe string, uninstall bool) (installResult, error) 
 // wroteAll falls back to the last result when nothing changed, so a second
 // install named SKILL.md as the thing to import (#4343).
 func cherryStudioResult(res, skill installResult) installResult {
+	if skill.Path == "" {
+		return res
+	}
 	res.also = append(res.also, skill.Path)
 	if skill.Action != "unchanged" {
 		res.Note = joinNotes(res.Note, "also "+skill.Action+" "+shortHome(skill.Path))

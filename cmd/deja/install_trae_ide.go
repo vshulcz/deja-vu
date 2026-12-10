@@ -151,6 +151,9 @@ func installTraeIDE(exe string, uninstall bool) (installResult, error) {
 // traeIDESkill writes or removes the skill for an edition past the first,
 // taking out only a copy that is deja's.
 func traeIDESkill(path string, uninstall bool) (installResult, error) {
+	if !uninstall && skippingGuidance {
+		return installResult{}, nil
+	}
 	old, err := os.ReadFile(path)
 	if err != nil && !os.IsNotExist(err) {
 		return installResult{}, err
