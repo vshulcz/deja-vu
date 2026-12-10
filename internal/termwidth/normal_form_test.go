@@ -25,6 +25,9 @@ func TestTheSameNameMeasuresTheSameInEitherNormalForm(t *testing.T) {
 			t.Errorf("the precomposed spelling itself measures %d for %d runes", p, len([]rune(pair.precomposed)))
 		}
 	}
+	if d, p := Columns("\u304b\u3099"), Columns("\u304c"); d != p || p != 2 {
+		t.Errorf("kana voiced mark measured %d vs %d, want 2", d, p)
+	}
 }
 
 // What stays over-counted, on purpose: a lone combining mark that composes with
@@ -34,7 +37,7 @@ func TestOverCountingStaysWhereItWasDeliberate(t *testing.T) {
 	if got := Columns("a\u200bb"); got != 3 {
 		t.Errorf("a zero-width space now measures differently: %d", got)
 	}
-	if got := Columns("が"); got != 4 {
+	if got := Columns("\u3042\u3099"); got != 4 {
 		t.Errorf("the CJK combining mark now measures differently: %d", got)
 	}
 	if got := Columns("́"); got != 1 {
