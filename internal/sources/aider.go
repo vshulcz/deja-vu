@@ -538,7 +538,7 @@ func isAiderClosingFence(line string, ch byte, minLen int) bool {
 	if !ok || n < minLen {
 		return false
 	}
-	for i := 0; i < len(rest); i++ {
+	for i := range len(rest) {
 		if rest[i] != ' ' && rest[i] != '\t' {
 			return false
 		}

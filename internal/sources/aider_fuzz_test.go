@@ -198,7 +198,7 @@ func FuzzAiderParser(f *testing.F) {
 		}
 
 		s := string(raw)
-		for _, line := range strings.Split(s, "\n") {
+		for line := range strings.SplitSeq(s, "\n") {
 			outFile := aiderOutputFile(line)
 			if utf8.ValidString(line) && !utf8.ValidString(outFile) {
 				t.Fatalf("aiderOutputFile returned invalid UTF-8 for valid input")
