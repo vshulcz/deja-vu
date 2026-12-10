@@ -406,3 +406,39 @@ test("passes session workspace cwd from all agent tools through hook-ext and leg
     rmSync(workspace, { recursive: true, force: true });
   }
 });
+
+test("passes session workspace cwd from /deja slash command through hook-ext and legacy fallback", { skip }, async () => {
+  const workspace = realpathSync(mkdtempSync(join(tmpdir(), "deja-dsh-slash-ws-")));
+  const stubOk = makeExtStub("ok");
+  const stubLegacy = makeExtStub("legacy");
+  const invocation = { rawInput: "retry budget", agent: { sessionId: "s-slash", session: { header: { cwd: workspace } } } };
+  try {
+    await withDSHEnv(stubOk, "ext-slash-cwd-ok", async (h) => {
+      const res = await h.command.handler(invocation);
+      assert.equal(res.kind, "success");
+    });
+    const okEntries = stubOk.logged();
+    assert.equal(okEntries.length, 2, JSON.stringify(okEntries));
+    for (const entry of okEntries) {
+      assert.equal(entry.args[0], "hook-ext");
+      assert.equal(entry.cwd, workspace);
+      assert.equal(JSON.parse(entry.input).cwd, workspace);
+    }
+
+    await withDSHEnv(stubLegacy, "ext-slash-cwd-legacy", async (h) => {
+      const res = await h.command.handler(invocation);
+      assert.equal(res.kind, "success");
+    });
+    const legacyEntries = stubLegacy.logged();
+    const slashCall = legacyEntries.find((e) => e.args[0] === "search");
+    const notesCall = legacyEntries.find((e) => e.args[0] === "hook-context" && e.args.includes("--notes"));
+    assert.ok(slashCall, JSON.stringify(legacyEntries));
+    assert.ok(notesCall, JSON.stringify(legacyEntries));
+    assert.equal(slashCall.cwd, workspace);
+    assert.equal(notesCall.cwd, workspace);
+  } finally {
+    stubOk.cleanup();
+    stubLegacy.cleanup();
+    rmSync(workspace, { recursive: true, force: true });
+  }
+});

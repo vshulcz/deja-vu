@@ -191,7 +191,7 @@ test(
     const blame = await p.tools.get("deja_blame")({ workspaceDir: p.work }).execute("3", { path: "a.go" })
     assert.equal(blame.content[0].text, "ext-tool:deja_blame:0:0")
 
-    const slashRes = await p.slashCmd.handler({ args: "zorbit" })
+    const slashRes = await p.slashCmd.handler({ args: "zorbit", workspaceDir: p.work })
     assert.equal(slashRes.text, "ext-slash:zorbit\n\nnote line")
 
     const calls = p.readCalls().filter((c) => c.args[0] !== "--version" && c.args[0] !== "version")
@@ -202,6 +202,14 @@ test(
     }
     const ctxCall = calls.find((c) => c.args[4] === "context" && !JSON.parse(c.raw).notes_only)
     assert.equal(ctxCall.cwd, realpathSync(p.work))
+    const slashCall = calls.find((c) => c.args[4] === "slash")
+    assert.ok(slashCall)
+    assert.equal(slashCall.cwd, realpathSync(p.work))
+    assert.equal(JSON.parse(slashCall.raw).cwd, p.work)
+    const slashNotesCall = calls.find((c) => c.args[4] === "context" && JSON.parse(c.raw).notes_only)
+    assert.ok(slashNotesCall)
+    assert.equal(slashNotesCall.cwd, realpathSync(p.work))
+    assert.equal(JSON.parse(slashNotesCall.raw).cwd, p.work)
   },
 )
 
@@ -293,6 +301,9 @@ test(
       { sessionId: "s-cwd-1" },
     )
 
+    const slashOut = await p.slashCmd.handler({ args: "zorbit", workspaceDir: p.work })
+    assert.equal(slashOut.text, "legacy:search zorbit\n\nlegacy note")
+
     const fallbacks = p.readCalls().filter(
       (c) =>
         (c.args[0] === "hook-context" && !c.args.includes("--notes")) ||
@@ -304,6 +315,13 @@ test(
     assert.equal(fallbacks.length, 6, `expected 6 fallback calls, got ${JSON.stringify(fallbacks)}`)
     for (const c of fallbacks) {
       assert.equal(c.cwd, wantCwd, `fallback ${JSON.stringify(c.args)} ran in ${c.cwd}, want ${wantCwd}`)
+    }
+    const slashFallbacks = p.readCalls().filter(
+      (c) => c.args[0] === "search" || (c.args[0] === "hook-context" && c.args.includes("--notes")),
+    )
+    assert.equal(slashFallbacks.length, 2, `expected 2 slash fallback calls, got ${JSON.stringify(slashFallbacks)}`)
+    for (const c of slashFallbacks) {
+      assert.equal(c.cwd, wantCwd, `slash fallback ${JSON.stringify(c.args)} ran in ${c.cwd}, want ${wantCwd}`)
     }
   },
 )

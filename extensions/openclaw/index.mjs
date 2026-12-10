@@ -496,19 +496,20 @@ export default {
           async handler(ctx) {
             const query = String((ctx && ctx.args) || "").trim()
             if (!query) return { text: "Say what to look for: /deja <error, file, or decision>" }
+            const dir = workspace(ctx)
             let out
-            const extSearch = await askExt("slash", { args: query }, 120000)
+            const extSearch = await askExt("slash", { args: query, cwd: dir }, 120000, dir)
             if (extSearch !== null) {
               if (!extSearch.ok) return { text: extSearch.error || NOTHING }
               out = extSearch.output || ""
             } else {
-              out = await ask(argv("search", [], query), undefined, 120000)
+              out = await ask(argv("search", [], query), undefined, 120000, dir)
               // Asked here rather than read from installed: the startup check may
               // not have answered yet, and an empty search reads as no history.
               if (!out && !(await run(bin, ["--version"]))) return { text: MISSING }
             }
-            const extNotes = await askExt("context", { notes_only: true }, 10000)
-            const rawNotes = extNotes !== null ? (extNotes.ok ? extNotes.note || extNotes.output || "" : "") : await ask(["hook-context", "--notes"], undefined, 10000)
+            const extNotes = await askExt("context", { notes_only: true, cwd: dir }, 10000, dir)
+            const rawNotes = extNotes !== null ? (extNotes.ok ? extNotes.note || extNotes.output || "" : "") : await ask(["hook-context", "--notes"], undefined, 10000, dir)
             const notes = [rawNotes, access].filter(Boolean).join("\n")
             return { text: notes ? (out || NOTHING) + "\n\n" + notes : out || NOTHING }
           },
