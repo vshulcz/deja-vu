@@ -50,10 +50,14 @@ func isQuotePair(first, last rune) bool {
 
 // SplitSelector splits a cleaned "harness:id" selector into its harness and
 // ID parts when both halves are non-empty and the harness contains only
-// ASCII identifier runes.
+// ASCII identifier runes. Windows drive-rooted paths stay unprefixed on every OS.
 func SplitSelector(clean string) (harness, id string) {
 	i := strings.IndexByte(clean, ':')
 	if i <= 0 || i == len(clean)-1 {
+		return "", clean
+	}
+	if i == 1 && ((clean[0] >= 'A' && clean[0] <= 'Z') || (clean[0] >= 'a' && clean[0] <= 'z')) &&
+		(clean[2] == '\\' || clean[2] == '/') {
 		return "", clean
 	}
 	for _, r := range clean[:i] {
