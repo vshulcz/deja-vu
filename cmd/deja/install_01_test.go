@@ -2244,7 +2244,11 @@ func TestDoctorZCodeHooksThatDoNotRunAreStale(t *testing.T) {
 		}
 	}
 	// The control: the shape the runtime runs.
-	if err := os.WriteFile(setting, []byte(`{"hooks":{"enabled":true,"events":{"SessionStart":`+hook+`}}}`), 0o600); err != nil {
+	allZCodeHooks := `{"hooks":{"enabled":true,"events":{"SessionStart":` + hook +
+		`,"UserPromptSubmit":[{"hooks":[{"type":"command","command":"/usr/local/bin/deja hook-prompt --strict","timeout":30}]}]` +
+		`,"PreToolUse":[{"hooks":[{"type":"command","command":"/usr/local/bin/deja hook-tool","timeout":30}]}]` +
+		`,"PostToolUse":[{"hooks":[{"type":"command","command":"/usr/local/bin/deja hook-tool-after","timeout":30}]}]}}}`
+	if err := os.WriteFile(setting, []byte(allZCodeHooks), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if state, _ := autoWiringState(row); state != "wired" {

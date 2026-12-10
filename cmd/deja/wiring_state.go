@@ -75,6 +75,9 @@ type wiringState struct {
 	// NoMCP is set when `deja install` ran with `--no-mcp`, so an upgrade
 	// repair does not add an MCP server entry the install omitted (#5929).
 	NoMCP bool `json:"no_mcp,omitempty"`
+	// NoGuidance is set when `deja install` ran with `--no-guidance`, so an
+	// upgrade repair does not install skills, rules, or commands the user skipped.
+	NoGuidance bool `json:"no_guidance,omitempty"`
 }
 
 // writtenStillResolves reports whether the path the configs name still leads
@@ -123,6 +126,36 @@ func (st wiringState) opencodeNeedsRefresh() bool {
 	}
 	if os.Getenv("DEJA_OPENCODE_MAJOR") != "" {
 		return opencodePluginShapeStale(js)
+	}
+	return false
+}
+
+// targetsNeedRefresh reports whether any recorded auto-wiring has drifted into
+// a partial, stale, or out-of-date state that an upgrade repair fixes.
+func (st wiringState) targetsNeedRefresh() bool {
+	if st.opencodeNeedsRefresh() {
+		return true
+	}
+	recorded := make(map[string]bool, len(st.Targets))
+	for _, t := range st.Targets {
+		if canonical, ok := installTargetAliases[t]; ok {
+			t = canonical
+		}
+		recorded[t] = true
+	}
+	if recorded["claude-auto"] && claudeHookWiringState().state == "out of date" {
+		return true
+	}
+	if recorded["codex-auto"] && codexHookWiringState().state == "out of date" {
+		return true
+	}
+	for _, a := range autoWirings() {
+		if a.name == "opencode" || !recorded[a.name+"-auto"] {
+			continue
+		}
+		if state, _ := autoWiringState(a); state == "stale" || state == "out of date" {
+			return true
+		}
 	}
 	return false
 }
@@ -346,13 +379,16 @@ func recordWiring(targets []string, uninstall bool) {
 	sort.Strings(blocks)
 	exes := append([]string(nil), st.Exes...)
 	noMCP := st.NoMCP
+	noGuidance := st.NoGuidance
 	if !uninstall {
 		noMCP = skippingMCP
+		noGuidance = skippingGuidance
 	} else if len(kept) == 0 {
 		noMCP = false
+		noGuidance = false
 	}
 	next := wiringState{Version: version, Targets: kept, Created: created, Dirs: dirs, Snapshots: snapshots,
-		Blocks: blocks, Exe: exe, Exes: exes, Home: homeDir(), Written: written, NoMCP: noMCP}
+		Blocks: blocks, Exe: exe, Exes: exes, Home: homeDir(), Written: written, NoMCP: noMCP, NoGuidance: noGuidance}
 	rememberWrittenExe(&next, exe)
 	rememberWrittenExe(&next, written)
 	st = next
@@ -492,7 +528,7 @@ func refreshWiringAfterUpgrade() []string {
 	}
 	// Either the version or the path: a binary that moved writes the same
 	// version into configs that now name a file which is not there (#773).
-	if st.Version == version && (st.Exe == "" || st.Exe == exe) && st.writtenStillResolves(exe) && !st.opencodeNeedsRefresh() {
+	if st.Version == version && (st.Exe == "" || st.Exe == exe) && st.writtenStillResolves(exe) && !st.targetsNeedRefresh() {
 		return nil
 	}
 	// But not a binary that will be gone tomorrow. The repair exists because
@@ -541,6 +577,9 @@ func refreshWiringAfterUpgrade() []string {
 	prevSkippingMCP := skippingMCP
 	skippingMCP = st.NoMCP
 	defer func() { skippingMCP = prevSkippingMCP }()
+	prevSkippingGuidance := skippingGuidance
+	skippingGuidance = st.NoGuidance
+	defer func() { skippingGuidance = prevSkippingGuidance }()
 	for _, target := range st.Targets {
 		res, err := installTarget(target, write, false)
 		if err != nil {
@@ -659,6 +698,9 @@ func wiringCreated(path string) bool {
 // Only a file that is already there: a machine installed with --no-guidance
 // has none, and the repair is not the place to hand it text it declined.
 func refreshCommandFile(target, exe string) (installResult, error) {
+	if skippingGuidance {
+		return installResult{}, nil
+	}
 	harness := guidanceHarness(target)
 	if !commandFileWritten(harness) {
 		return installResult{}, nil

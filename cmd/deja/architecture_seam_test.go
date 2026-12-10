@@ -176,17 +176,26 @@ func TestRegisteredMCPSpecsRoundTrip(t *testing.T) {
 	}
 	t.Setenv("CRUSH_GLOBAL_CONFIG", filepath.Join(t.TempDir(), "crush"))
 
-	targets := []string{
-		"crush", "kiro", "windsurf", "openclaw", "cherrystudio",
-		"opencode", "muse", "vscode", "continue", "zed",
-		"deepseek", "roo", "kilocode", "mimo", "zcode",
-		"reasonix", "trae-ide",
-	}
-	for _, name := range targets {
+	var withoutMCP []string
+	tested := 0
+	for _, d := range harnessRegistry().Descriptors() {
+		name := d.Name
+		if len(d.AllMCPSpecs(exe)) == 0 {
+			withoutMCP = append(withoutMCP, name)
+			continue
+		}
+		tested++
 		t.Run(name, func(t *testing.T) {
-			row := doctorMCPRow(name)
-			if row.wired(row.path) {
-				t.Fatalf("%s unexpectedly wired before install at %s", name, row.path)
+			hermeticEnv(t)
+			t.Setenv("CRUSH_GLOBAL_CONFIG", filepath.Join(t.TempDir(), "crush"))
+			rows := doctorMCPRows(name)
+			if len(rows) == 0 {
+				t.Fatalf("%s returned zero doctor MCP rows", name)
+			}
+			for _, row := range rows {
+				if row.wired(row.path) {
+					t.Fatalf("%s unexpectedly wired before install at %s", name, row.path)
+				}
 			}
 			res, err := wireRegisteredMCP(name, exe, false)
 			if err != nil {
@@ -195,9 +204,10 @@ func TestRegisteredMCPSpecsRoundTrip(t *testing.T) {
 			if res.Action != "created" {
 				t.Fatalf("wire %s Action = %q, want created", name, res.Action)
 			}
-			row = doctorMCPRow(name)
-			if !row.wired(row.path) {
-				t.Fatalf("%s not reported wired after install at %s", name, row.path)
+			for _, row := range doctorMCPRows(name) {
+				if !row.wired(row.path) {
+					t.Fatalf("%s not reported wired after install at %s", name, row.path)
+				}
 			}
 			res, err = wireRegisteredMCP(name, exe, false)
 			if err != nil {
@@ -218,10 +228,18 @@ func TestRegisteredMCPSpecsRoundTrip(t *testing.T) {
 			if res.Action != "removed" && (name != "muse" || res.Action != "updated") {
 				t.Fatalf("unwire %s Action = %q, want removed", name, res.Action)
 			}
-			row = doctorMCPRow(name)
-			if row.wired(row.path) {
-				t.Fatalf("%s still reported wired after uninstall at %s", name, row.path)
+			for _, row := range doctorMCPRows(name) {
+				if row.wired(row.path) {
+					t.Fatalf("%s still reported wired after uninstall at %s", name, row.path)
+				}
 			}
 		})
+	}
+	slices.Sort(withoutMCP)
+	if !slices.Equal(withoutMCP, []string{"aider"}) {
+		t.Fatalf("descriptors without MCP = %v, want [aider]", withoutMCP)
+	}
+	if tested != 50 {
+		t.Fatalf("tested %d MCP descriptors, want 50", tested)
 	}
 }

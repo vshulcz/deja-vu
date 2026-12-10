@@ -68,6 +68,9 @@ Outside a session: %s search -- "<query>".
 }
 
 func installKiroSteering(exe string, uninstall bool) (installResult, error) {
+	if !uninstall && skippingGuidance {
+		return installResult{}, nil
+	}
 	path := kiroSteeringPath()
 	if uninstall {
 		if _, err := os.Stat(path); err == nil {

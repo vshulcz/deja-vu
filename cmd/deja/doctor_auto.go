@@ -300,6 +300,64 @@ func rooMCPWired() bool {
 	return doctorJSONWired("mcpServers")(rooDoctorMCPPath())
 }
 
+// autoExpectedHooks lists every hook subcommand an up-to-date `-auto` install
+// writes into a multi-hook harness config, so doctor catches older or partial
+// configs that still contain a single primary marker.
+var autoExpectedHooks = map[string][]string{
+	"amp":         {"hook-precompact", "hook-context", "hook-prompt", "hook-tool", "hook-tool-after", "hook-session-end"},
+	"antigravity": {"hook-antigravity", "hook-session-end --json"},
+	"clawcode":    {"hook-tool", "hook-tool-after"},
+	"codebuddy":   {"hook-context", "hook-prompt", "hook-tool-after", "hook-tool", "hook-precompact", "hook-session-end"},
+	"commandcode": {"hook-context", "hook-tool", "hook-tool-after"},
+	"copilot":     {"hook-context --copilot", "hook-prompt --copilot", "hook-tool --copilot", "hook-tool-after --copilot", "hook-precompact", "hook-mcp-call", "hook-session-end"},
+	"cursor":      {"hook-context", "hook-prompt", "hook-tool", "hook-tool-after", "hook-precompact", "hook-session-end"},
+	"devin":       {"hook-context", "hook-prompt", "hook-tool", "hook-tool-after", "hook-session-end"},
+	"gemini":      {"hook-context", "hook-prompt", "hook-tool-after", "hook-session-end"},
+	"gigacode":    {"hook-context", "hook-prompt", "hook-tool", "hook-tool-after", "hook-precompact", "hook-session-end"},
+	"goose":       {"hook-goose", "hook-goose-prompt", "hook-session-end", "hook-stop"},
+	"grok":        {"hook-context", "hook-precompact", "hook-prompt", "hook-tool", "hook-tool-after", "hook-session-end"},
+	"junie":       {"hook-context --plain --once --junie", "hook-prompt --plain --junie", "hook-tool --plain --junie", "hook-session-end"},
+	"kimi":        {"hook-context --kimi", "hook-context --plain --once", "hook-prompt --plain", "hook-precompact --harness kimi", "hook-session-end", "hook-mcp-call", "hook-tool-after --kimi", "hook-tool --defer"},
+	"kiro":        {"hook-context", "hook-prompt", "hook-session-end"},
+	"muse":        {"hook-context", "hook-prompt", "hook-tool", "hook-tool-after", "hook-precompact", "hook-session-end"},
+	"omnigent":    {"hook-context", "hook-prompt", "hook-tool", "hook-tool-after", "hook-precompact", "hook-session-end"},
+	"orca":        {"hook-context", "hook-prompt", "hook-tool", "hook-tool-after", "hook-precompact", "hook-session-end"},
+	"qwen":        {"hook-context", "hook-prompt", "hook-tool", "hook-tool-after", "hook-precompact", "hook-session-end"},
+	"trae":        {"hook-context", "hook-prompt", "hook-tool", "hook-tool-after", "hook-precompact", "hook-session-end"},
+	"trae-ide":    {"hook-context", "hook-prompt", "hook-tool", "hook-tool-after", "hook-precompact"},
+	"vscode":      {"hook-context --copilot", "hook-prompt --copilot", "hook-tool --copilot", "hook-tool-after --copilot", "hook-precompact", "hook-mcp-call", "hook-session-end"},
+	"workbuddy":   {"hook-context", "hook-prompt", "hook-tool-after", "hook-tool", "hook-precompact", "hook-session-end"},
+	"zcode":       {"hook-tool", "hook-tool-after", "hook-context --strict", "hook-prompt --strict"},
+}
+
+func autoMissingHook(name, text string) string {
+	for _, hook := range autoExpectedHooks[name] {
+		if !hasHookCall(text, hook) {
+			return hook
+		}
+	}
+	return ""
+}
+
+func hasHookCall(text, hook string) bool {
+	for i := 0; i < len(text); {
+		idx := strings.Index(text[i:], hook)
+		if idx < 0 {
+			return false
+		}
+		after := i + idx + len(hook)
+		if after == len(text) || !isHookIdentByte(text[after]) {
+			return true
+		}
+		i = after
+	}
+	return false
+}
+
+func isHookIdentByte(b byte) bool {
+	return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '-' || b == '_'
+}
+
 // autoWiringState is the state one auto-recall row is in, decided once for the
 // report and the JSON both: two surfaces reading one file and disagreeing is
 // the shape this repository keeps paying for. binaryMissing is the state an
@@ -343,6 +401,8 @@ func autoWiringState(a autoWiring) (state string, binaryMissing bool) {
 	case a.name == "openclaw" && openclawPluginOutdated():
 		state = "stale"
 	case a.name == "openclaw" && openclawIncludedWiringMissing() != "":
+		state = "stale"
+	case autoMissingHook(a.name, string(b)) != "":
 		state = "stale"
 	// Written, and the CLI's default V2 engine does not start it: that runs
 	// kiro_default unless the default agent is deja's or a chat names it
@@ -504,6 +564,8 @@ func doctorAutoRecall(w io.Writer) {
 			fmt.Fprintf(w, "  %-12s %-11s %s  (outdated plugin script — run `deja install openclaw-auto` to update)\n", a.name, "stale", reportPath(path))
 		case a.name == "openclaw" && openclawIncludedWiringMissing() != "":
 			fmt.Fprintf(w, "  %-12s %-11s %s  (openclaw.json keeps a section deja writes in an $include, and %s is not in it or the file it includes yet — `deja install openclaw-auto` says what to add where)\n", a.name, "stale", reportPath(path), openclawIncludedWiringMissing())
+		case autoMissingHook(a.name, string(b)) != "":
+			fmt.Fprintf(w, "  %-12s %-11s %s  (no %s call — `deja install %s-auto`)\n", a.name, "stale", reportPath(path), autoMissingHook(a.name, string(b)), a.name)
 		case a.name == "kiro" && !kiroV2RunsDeja():
 			fmt.Fprintf(w, "  %-12s %-11s %s  (%s)\n", a.name, "installed", reportPath(path), kiroV2Note())
 		default:
