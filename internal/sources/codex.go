@@ -1710,6 +1710,13 @@ func codexLineage(payload map[string]any) (kind, parent string) {
 	if p, _ := spawn["parent_thread_id"].(string); p != "" {
 		return "subagent", p
 	}
+	// Guardian reviews use source.subagent.other and put the parent on
+	// session_meta itself. Treat every subagent variant as a child even when
+	// its parent is absent, so the subagent indexing switch still applies.
+	if sub != nil {
+		p, _ := payload["parent_thread_id"].(string)
+		return "subagent", p
+	}
 	if p, _ := payload["forked_from_id"].(string); p != "" {
 		return "fork", p
 	}

@@ -255,8 +255,8 @@ func TestCanvasLinesByteExactAndConcurrent(t *testing.T) {
 	c.Put(0, 1, "消费者重平衡 · 日本語 · 한국어", Style{FG: pal.grn, BG: pal.mantle, Italic: true}, 40)
 	c.Put(3, 1, "!", Style{FG: pal.peach, Reverse: true}, 40)
 	// Consecutive combining marks + combining marks split by a control rune.
-	c.Put(0, 2, "x\u0301\u0323 q\u0301\x01\u0323 か\u3099 cafe\u0301", Style{FG: pal.text.With256(12), BG: pal.base.With256(0)}, 40)
-	if got := c.Text(2); !strings.HasPrefix(got, "x\u0301\u0323 q\u0301\u0323 か\u3099 café") {
+	c.Put(0, 2, "x\u0301\u0323 q\u0301\x01\u0323 \u3042\u3099 か\u3099 cafe\u0301", Style{FG: pal.text.With256(12), BG: pal.base.With256(0)}, 40)
+	if got := c.Text(2); !strings.HasPrefix(got, "x\u0301\u0323 q\u0301\u0323 \u3042\u3099 \u304c café") {
 		t.Fatalf("combining row = %q", got)
 	}
 	// Overwriting a cell with combining marks clears the old marks.

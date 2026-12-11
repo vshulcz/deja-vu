@@ -222,6 +222,16 @@ func Cut(s string, width int) string {
 // way Cut composes. A path is identified by its tail — "…/消费者重平衡" says which project this is, where
 // the first characters of a long prefix rarely do.
 func CutRight(s string, width int) string {
+	// Each ASCII byte occupies one column, so its tail needs no rune copy.
+	if allASCII(s) {
+		if width <= 0 {
+			return ""
+		}
+		if len(s) > width {
+			return s[len(s)-width:]
+		}
+		return s
+	}
 	s = nfcfold.Compose(s)
 	n := 0
 	runes := []rune(s)
@@ -233,4 +243,13 @@ func CutRight(s string, width int) string {
 		n += w
 	}
 	return s
+}
+
+func allASCII(s string) bool {
+	for i := range len(s) {
+		if s[i] >= 0x80 {
+			return false
+		}
+	}
+	return true
 }

@@ -23,14 +23,17 @@ func Indent(s string, width int, first, rest string) string {
 		return first + s
 	}
 	lines := wrap(s, floor(width-Columns(first)), floor(width-Columns(rest)))
-	for i := range lines {
+	var out strings.Builder
+	for i, line := range lines {
 		if i == 0 {
-			lines[i] = first + lines[i]
+			out.WriteString(first)
 		} else {
-			lines[i] = rest + lines[i]
+			out.WriteByte('\n')
+			out.WriteString(rest)
 		}
+		out.WriteString(line)
 	}
-	return strings.Join(lines, "\n")
+	return out.String()
 }
 
 // WrapText wraps every line of a multi-line text to width, each under its own
@@ -82,6 +85,7 @@ func floor(n int) int {
 
 func wrap(s string, first, rest int) []string {
 	var out []string
+	var joined strings.Builder
 	cur, curW, limit := "", 0, first
 	for word := range strings.FieldsSeq(s) {
 		w := Columns(word)
@@ -89,14 +93,26 @@ func wrap(s string, first, rest int) []string {
 		case cur == "":
 			cur, curW = word, w
 		case curW+1+w <= limit:
-			cur += " " + word
+			// A single-word line can still refer to the input without a copy.
+			if joined.Len() == 0 {
+				joined.WriteString(cur)
+			}
+			joined.WriteByte(' ')
+			joined.WriteString(word)
 			curW += 1 + w
 		default:
+			if joined.Len() != 0 {
+				cur = joined.String()
+			}
 			out = append(out, cur)
+			joined.Reset()
 			cur, curW, limit = word, w, rest
 		}
 	}
 	if cur != "" {
+		if joined.Len() != 0 {
+			cur = joined.String()
+		}
 		out = append(out, cur)
 	}
 	if len(out) == 0 {

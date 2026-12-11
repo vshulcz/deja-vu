@@ -76,7 +76,10 @@ func TestOutboundReadsTheIPv6SpellingsThatCannotBeSomethingElse(t *testing.T) {
 		gone   string
 		intact bool
 	}{
-		{in: "the peer answered from 2001:db8:85a3::8a2e:370:7334", gone: "2001:db8"},
+		{in: "the peer answered from 2001:db8:85a3::8a2e:370:7334", intact: true},
+		{in: "connect 2001:db8::1", intact: true},
+		{in: "connect ::ffff:203.0.113.5", intact: true},
+		{in: "connect ::ffff:10.14.3.7", gone: "10.14.3.7"},
 		{in: "listening on fe80::1c2d:5aff:fe12:3456 only", gone: "fe80::1c2d"},
 		{in: "bound to 0:0:0:0:0:0:0:9 for the test", gone: "0:0:0:0"},
 		{in: "loopback ::1 answered", intact: true},
@@ -123,5 +126,50 @@ func TestOutboundShortensAWindowsHomePath(t *testing.T) {
 	}
 	if counts[OutboundHome] != 1 {
 		t.Errorf("want one home path, got %v", counts)
+	}
+}
+
+func TestOutboundPreservesDelimitersAndCLIFlagsAroundRoot(t *testing.T) {
+	cases := []struct {
+		in   string
+		want string
+		home int
+	}{
+		{in: `{"cwd":"-root"}`, want: `{"cwd":"~"}`, home: 1},
+		{in: "dir -root/app", want: "dir ~/app", home: 1},
+		{in: "path -root-app/src", want: "path ~-app/src", home: 1},
+		{in: "path --root-app/src", want: "path ~-app/src", home: 1},
+		{in: "bare -root", want: "bare ~", home: 1},
+		{in: "-root -root", want: "~ ~", home: 2},
+		{in: "-root -Users-alice-app", want: "~ ~-app", home: 2},
+		{in: "-root\ffoo", want: "~\ffoo", home: 1},
+		{in: "chroot --root /mnt", want: "chroot --root /mnt", home: 0},
+		{in: "cmd --root=/mnt", want: "cmd --root=/mnt", home: 0},
+	}
+	for _, c := range cases {
+		got, counts := Outbound(c.in)
+		if got != c.want {
+			t.Errorf("Outbound(%q) = %q, want %q", c.in, got, c.want)
+		}
+		if counts[OutboundHome] != c.home {
+			t.Errorf("Outbound(%q) home count = %d, want %d", c.in, counts[OutboundHome], c.home)
+		}
+	}
+}
+
+func TestOutboundIdempotentWithIPv6UnderHomePath(t *testing.T) {
+	for _, in := range []string{
+		"/home/::2",
+		"/Users/::ffff:10.0.0.1",
+		`C:\Users\::2`,
+	} {
+		once, _ := Outbound(in)
+		twice, counts := Outbound(once)
+		if twice != once {
+			t.Errorf("Outbound not idempotent for %q: pass1=%q, pass2=%q", in, once, twice)
+		}
+		if counts.Total() != 0 {
+			t.Errorf("pass 2 masked again for %q: %v", in, counts)
+		}
 	}
 }

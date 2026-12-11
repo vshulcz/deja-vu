@@ -37,42 +37,68 @@ object DejaCli {
     private val ansiRegex = Regex("\u001B\\[[0-9;]*[A-Za-z]")
     private val isWindows = System.getProperty("os.name", "").lowercase().contains("win")
 
-    fun findBinary(): String? {
-        val envBin = System.getenv("DEJA_BIN")?.trim()
-        if (!envBin.isNullOrEmpty() && File(envBin).canExecute()) {
-            return envBin
-        }
+    fun findBinary(): String? = findBinary(isWindows = isWindows)
 
-        val home = System.getProperty("user.home") ?: ""
+    internal fun candidatePaths(
+        isWindows: Boolean,
+        homeDir: String?,
+        env: (String) -> String?,
+    ): List<File> {
+        val home = homeDir?.trim().orEmpty()
         val ext = if (isWindows) ".exe" else ""
-        val candidates = buildList {
+        return buildList {
             if (home.isNotEmpty()) {
                 add(File(home, ".config/deja/bin/deja-hook$ext"))
                 add(File(home, ".local/bin/deja$ext"))
                 add(File(home, "go/bin/deja$ext"))
                 add(File(home, ".cargo/bin/deja$ext"))
-                if (isWindows) {
-                    val localAppData = System.getenv("LOCALAPPDATA")
-                    if (!localAppData.isNullOrEmpty()) {
-                        add(File(localAppData, "Programs/deja/deja.exe"))
-                    }
-                }
             }
-            if (!isWindows) {
+            if (isWindows) {
+                val localAppData = env("LOCALAPPDATA")?.trim().orEmpty()
+                if (localAppData.isNotEmpty()) {
+                    add(File(localAppData, "Programs/deja/deja.exe"))
+                    add(File(localAppData, "Microsoft/WinGet/Links/deja.exe"))
+                }
+                val scoop = env("SCOOP")?.trim().orEmpty()
+                if (scoop.isNotEmpty()) {
+                    add(File(scoop, "shims/deja.exe"))
+                }
+                val userProfile = env("USERPROFILE")?.trim()?.ifEmpty { null } ?: home.ifEmpty { null }
+                if (!userProfile.isNullOrEmpty()) {
+                    add(File(userProfile, "scoop/shims/deja.exe"))
+                }
+            } else {
                 add(File("/opt/homebrew/bin/deja"))
                 add(File("/usr/local/bin/deja"))
                 add(File("/home/linuxbrew/.linuxbrew/bin/deja"))
                 add(File("/usr/bin/deja"))
             }
         }
-        for (file in candidates) {
+    }
+
+    internal fun findBinary(
+        isWindows: Boolean = this.isWindows,
+        homeDir: String? = System.getProperty("user.home"),
+        env: (String) -> String? = System::getenv,
+        findInPath: (String) -> File? = PathEnvironmentVariableUtil::findInPath,
+    ): String? {
+        val envBin = env("DEJA_BIN")?.trim()
+        if (!envBin.isNullOrEmpty()) {
+            val envFile = File(envBin)
+            if (envFile.isFile && envFile.canExecute()) {
+                return envBin
+            }
+        }
+
+        for (file in candidatePaths(isWindows = isWindows, homeDir = homeDir, env = env)) {
             if (file.isFile && file.canExecute()) {
                 return file.absolutePath
             }
         }
 
-        val fromPath = PathEnvironmentVariableUtil.findInPath("deja$ext")
-        return fromPath?.takeIf { it.canExecute() }?.absolutePath
+        val ext = if (isWindows) ".exe" else ""
+        val fromPath = findInPath("deja$ext")
+        return fromPath?.takeIf { it.isFile && it.canExecute() }?.absolutePath
     }
 
     fun stripAnsi(text: String): String = ansiRegex.replace(text, "").trim()
