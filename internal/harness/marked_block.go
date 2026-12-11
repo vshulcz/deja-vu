@@ -117,11 +117,11 @@ func (s *MarkedBlockSpec) CheckMarkers(doc string) error {
 	case dupEnd:
 		return fmt.Errorf("%s has duplicate end markers: remove the extra one, or delete the block entirely", subj)
 	case start < 0:
-		return fmt.Errorf("%s has no start marker â put it back, or delete the block entirely", subj)
+		return fmt.Errorf("%s has no start marker — put it back, or delete the block entirely", subj)
 	case end < 0:
-		return fmt.Errorf("%s has no end marker â put it back, or delete the block entirely", subj)
+		return fmt.Errorf("%s has no end marker — put it back, or delete the block entirely", subj)
 	case end < start:
-		return fmt.Errorf("%s has its end marker above its start marker â put them in order, or delete the block entirely", subj)
+		return fmt.Errorf("%s has its end marker above its start marker — put them in order, or delete the block entirely", subj)
 	}
 	return nil
 }

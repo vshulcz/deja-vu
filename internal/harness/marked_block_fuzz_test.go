@@ -1,6 +1,7 @@
 package harness_test
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"strings"
@@ -15,8 +16,8 @@ const (
 	mbFuzzEnd   = "# deja:end"
 )
 
-func newFuzzSpec(t testing.TB, path string) *harness.MarkedBlockSpec {
-	t.Helper()
+func newFuzzSpec(tb testing.TB, path string) *harness.MarkedBlockSpec {
+	tb.Helper()
 	return &harness.MarkedBlockSpec{
 		HarnessName: "fuzz",
 		Path:        path,
@@ -111,8 +112,8 @@ func TestRespectDocEndPlacement(t *testing.T) {
 		t.Fatalf("Wire(block after ...) = %v", err)
 	}
 	wired, _ := os.ReadFile(path)
-	startIdx := strings.Index(string(wired), start)
-	docEndIdx := strings.Index(string(wired), "...")
+	startIdx := bytes.Index(wired, []byte(start))
+	docEndIdx := bytes.Index(wired, []byte("..."))
 	if startIdx < 0 || docEndIdx < 0 || startIdx >= docEndIdx {
 		t.Fatalf("block not placed before ...: startIdx=%d docEndIdx=%d\n%s", startIdx, docEndIdx, wired)
 	}
@@ -126,8 +127,8 @@ func TestRespectDocEndPlacement(t *testing.T) {
 		t.Fatalf("Wire(no block, has ...) = %v", err)
 	}
 	wired2, _ := os.ReadFile(path)
-	startIdx2 := strings.Index(string(wired2), start)
-	docEndIdx2 := strings.Index(string(wired2), "...")
+	startIdx2 := bytes.Index(wired2, []byte(start))
+	docEndIdx2 := bytes.Index(wired2, []byte("..."))
 	if startIdx2 < 0 || docEndIdx2 < 0 || startIdx2 >= docEndIdx2 {
 		t.Fatalf("new block not placed before ...: startIdx=%d docEndIdx=%d\n%s", startIdx2, docEndIdx2, wired2)
 	}
@@ -241,17 +242,17 @@ func TestPatchUnmatchedMarkers(t *testing.T) {
 		{
 			name:    "only end marker",
 			doc:     mbFuzzEnd + "\n",
-			wantMsg: "has no start marker",
+			wantMsg: "has no start marker —",
 		},
 		{
 			name:    "only start marker",
 			doc:     mbFuzzStart + "\ncontent\n",
-			wantMsg: "has no end marker",
+			wantMsg: "has no end marker —",
 		},
 		{
 			name:    "end above start",
 			doc:     mbFuzzEnd + "\n" + mbFuzzStart + "\n",
-			wantMsg: "end marker above its start marker",
+			wantMsg: "end marker above its start marker —",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -291,15 +292,15 @@ func TestPlanWireAndPlanUnwire(t *testing.T) {
 	}
 
 	// Now actually wire, then test PlanUnwire.
-	if _, err := spec.Wire(); err != nil {
-		t.Fatal(err)
+	if _, werr := spec.Wire(); werr != nil {
+		t.Fatal(werr)
 	}
 	wiredBytes, _ := os.ReadFile(path)
 	old2, next2, changed, err := spec.PlanUnwire()
 	if err != nil {
 		t.Fatalf("PlanUnwire: %v", err)
 	}
-	if string(old2) != string(wiredBytes) {
+	if !bytes.Equal(old2, wiredBytes) {
 		t.Fatalf("PlanUnwire old mismatch")
 	}
 	if !changed {
@@ -376,7 +377,7 @@ func FuzzMarkedBlock(f *testing.F) {
 			// After a successful Wire the output must contain a proper start
 			// marker line (not just a substring inside another token).
 			startLinePresent := false
-			for _, ln := range strings.Split(wiredDoc, "\n") {
+			for ln := range strings.SplitSeq(wiredDoc, "\n") {
 				if strings.TrimSpace(ln) == mbFuzzStart ||
 					strings.HasPrefix(strings.TrimSpace(ln), mbFuzzStart) {
 					startLinePresent = true
@@ -391,7 +392,7 @@ func FuzzMarkedBlock(f *testing.F) {
 				// After Unwire, no proper start-marker line must remain.
 				after, _ := os.ReadFile(path)
 				afterDoc := string(after)
-				for _, ln := range strings.Split(afterDoc, "\n") {
+				for ln := range strings.SplitSeq(afterDoc, "\n") {
 					tl := strings.TrimSpace(ln)
 					if tl == mbFuzzStart || strings.HasPrefix(tl, mbFuzzStart) {
 						t.Errorf("Unwire left start-marker line in doc:\n%s", afterDoc)
