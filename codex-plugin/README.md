@@ -17,7 +17,7 @@ starts so what the summary drops is served back once, and a marker when the
 session ends.
 
 [deja](https://github.com/vshulcz/deja-vu) indexes the session transcripts
-fifty-three coding agents already write to disk, including sessions from before it
+fifty-four coding agents already write to disk, including sessions from before it
 was installed, and answers from them locally: BM25 over the transcripts, no
 model and no embeddings, credentials redacted as the index is built.
 

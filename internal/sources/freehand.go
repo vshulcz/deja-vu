@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/vshulcz/deja-vu/internal/model"
+	"github.com/vshulcz/deja-vu/internal/utf8cut"
 )
 
 // FreeHandHome returns FreeHand's configuration/state root ($FREEHAND_HOME or ~/.freehand).
@@ -304,9 +305,7 @@ func ParseFreeHandSession(path string) ([]model.Session, error) {
 		if title == "" {
 			title = msgs[0].Text
 		}
-		if len(title) > 120 {
-			title = title[:120]
-		}
+		title = utf8cut.Bytes(title, 120)
 	}
 
 	return []model.Session{{

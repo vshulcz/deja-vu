@@ -239,7 +239,7 @@ func TestRegisteredMCPSpecsRoundTrip(t *testing.T) {
 	if !slices.Equal(withoutMCP, []string{"aider"}) {
 		t.Fatalf("descriptors without MCP = %v, want [aider]", withoutMCP)
 	}
-	if tested != 50 {
-		t.Fatalf("tested %d MCP descriptors, want 50", tested)
+	if tested != 51 {
+		t.Fatalf("tested %d MCP descriptors, want 51", tested)
 	}
 }

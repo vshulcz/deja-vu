@@ -8,7 +8,7 @@ English | [简体中文](https://github.com/vshulcz/deja-vu/blob/main/extensions
 
 Part of **[deja-vu](https://github.com/vshulcz/deja-vu)** (**97.2% R@5** on LongMemEval-S) · [Website & live search](https://vshulcz.github.io/deja-vu/) · [Browser demo](https://vshulcz.github.io/deja-vu/view/)
 
-pi remembers its own sessions. When you switch between coding tools or return to a project weeks later, this extension answers the other question: what was done in the fifty-two other coding agents on this machine — Claude Code, Codex, Cursor, Gemini, OpenClaw and Hermes among them — including the months before pi was installed.
+pi remembers its own sessions. When you switch between coding tools or return to a project weeks later, this extension answers the other question: what was done in the fifty-three other coding agents on this machine — Claude Code, Codex, Cursor, Gemini, OpenClaw and Hermes among them — including the months before pi was installed.
 
 It runs [deja](https://github.com/vshulcz/deja-vu), a single local Go binary with a local BM25 index over transcripts already on disk: no LLM, no embeddings required, and no network path besides a daily release check that `DEJA_OFFLINE=1` turns off.
 

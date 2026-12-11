@@ -27,7 +27,7 @@ var freeHandHookEvents = []struct {
 	{"on_session_start", "hook-context"},
 	{"pre_bash", "hook-tool"},
 	{"post_bash", "hook-tool-after"},
-	{"post_turn", "hook-prompt"},
+	{"post_turn", "hook-session-end"},
 }
 
 func installFreeHandAgents(path string, uninstall bool) (installResult, error) {
