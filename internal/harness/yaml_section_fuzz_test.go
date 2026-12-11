@@ -301,9 +301,9 @@ func FuzzYAMLSection(f *testing.F) {
 			t.Fatalf("second Wire() failed: %v", err)
 		}
 		if w2.Action != ActionUnchanged {
-			w3, err := spec.Wire()
-			if err != nil {
-				t.Fatalf("third Wire() failed: %v", err)
+			w3, werr := spec.Wire()
+			if werr != nil {
+				t.Fatalf("third Wire() failed: %v", werr)
 			}
 			if w3.Action != ActionUnchanged {
 				t.Fatalf("third Wire().Action = %q, want %q (w2=%q)", w3.Action, ActionUnchanged, w2.Action)
@@ -323,8 +323,8 @@ func FuzzYAMLSection(f *testing.F) {
 		}
 
 		// Unwire must succeed after Wire, and a second Unwire must be a no-op.
-		if _, err := spec.Unwire(); err != nil {
-			t.Fatalf("Unwire() after Wire() failed: %v", err)
+		if _, uerr := spec.Unwire(); uerr != nil {
+			t.Fatalf("Unwire() after Wire() failed: %v", uerr)
 		}
 		u2, err := spec.Unwire()
 		if err != nil {

@@ -351,7 +351,7 @@ func findYAMLDocEndOffset(doc string) int {
 
 // advanceYAMLQuote advances one step within or into a YAML quoted scalar.
 // Double-quoted scalars skip backslash-escaped bytes (e.g. \", \\) and
-// single-quoted scalars skip doubled single quotes ('') so embedded colons
+// single-quoted scalars skip doubled single quotes so embedded colons
 // or '#' characters do not prematurely close the quote.
 func advanceYAMLQuote(s string, i int, quote byte) (int, byte) {
 	c := s[i]
