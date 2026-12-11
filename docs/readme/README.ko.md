@@ -449,4 +449,4 @@ PR을 열기 전에 `make build test lint`를 실행하세요. 자세한 내용�
 
 MIT © [Vladislav Shulcz](https://github.com/vshulcz)
 
-<!-- source-sha256: e2f34dd7d250a3fe -->
+<!-- source-sha256: 5b960b7947aeea75 -->

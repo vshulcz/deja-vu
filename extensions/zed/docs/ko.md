@@ -66,4 +66,4 @@ MIT 라이선스 (deja와 동일).
 
 [deja-vu](https://github.com/vshulcz/deja-vu)의 일부입니다. MIT.
 
-<!-- source-sha256: 62736f37b6160294 -->
+<!-- source-sha256: 7b9cdb5d639dc10d -->

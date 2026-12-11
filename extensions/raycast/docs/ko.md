@@ -51,4 +51,4 @@ cd extensions/raycast && npm install && npx ray develop
 
 [deja-vu](https://github.com/vshulcz/deja-vu)의 일부입니다. MIT.
 
-<!-- source-sha256: 14920b6215996d3e -->
+<!-- source-sha256: 5c246cc557d4eb7a -->

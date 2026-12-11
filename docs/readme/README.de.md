@@ -449,4 +449,4 @@ Fehler bitte in [GitHub Issues](https://github.com/vshulcz/deja-vu/issues) melde
 
 MIT © [Vladislav Shulcz](https://github.com/vshulcz)
 
-<!-- source-sha256: e2f34dd7d250a3fe -->
+<!-- source-sha256: 5b960b7947aeea75 -->
