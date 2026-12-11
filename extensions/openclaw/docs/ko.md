@@ -10,7 +10,7 @@
 
 ![deja-vu 데모](https://raw.githubusercontent.com/vshulcz/deja-vu/main/assets/demo.gif)
 
-같은 머신에 기록된 다른 52개 코딩 에이전트(Claude Code, Codex, Cursor, Gemini, Zed 등)의 세션 기록을 [OpenClaw](https://openclaw.ai)에 연결합니다. 단일 Go 바이너리 `deja`와 로컬 BM25 색인으로 동작하며 LLM 없이 실행됩니다(`DEJA_OFFLINE=1`로 일일 확인 비활성화 가능).
+같은 머신에 기록된 다른 53개 코딩 에이전트(Claude Code, Codex, Cursor, Gemini, Zed 등)의 세션 기록을 [OpenClaw](https://openclaw.ai)에 연결합니다. 단일 Go 바이너리 `deja`와 로컬 BM25 색인으로 동작하며 LLM 없이 실행됩니다(`DEJA_OFFLINE=1`로 일일 확인 비활성화 가능).
 
 ## 설치
 
@@ -102,4 +102,4 @@ git을 통해 `.deja/memory.jsonl`에 검증된 프로젝트 결정 사항과 �
 
 [deja-vu](https://github.com/vshulcz/deja-vu)의 일부입니다. MIT.
 
-<!-- source-sha256: a4d70de422882a00 -->
+<!-- source-sha256: 0e7ac63f52c8457c -->

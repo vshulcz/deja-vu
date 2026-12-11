@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en" class="no-js">
+<head>
+<script>document.documentElement.className=document.documentElement.className.replace("no-js","js")</script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Where FreeHand stores its history — session format</title>
+<meta name="description" content="Where FreeHand writes its conversation history on disk, what the files contain, the quirks deja found in them, and when the format was last verified against a real store.">
+<link rel="canonical" href="https://vshulcz.github.io/deja-vu/registry/freehand.html">
+<meta property="og:type" content="article">
+<meta property="og:title" content="Where FreeHand stores its history — session format">
+<meta property="og:description" content="Where FreeHand writes its conversation history on disk, what the files contain, the quirks deja found in them, and when the format was last verified against a real store.">
+<meta property="og:url" content="https://vshulcz.github.io/deja-vu/registry/freehand.html">
+<meta property="og:image" content="https://vshulcz.github.io/deja-vu/assets/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" type="image/svg+xml" sizes="16x16" href="../assets/favicon.svg">
+<link rel="icon" type="image/svg+xml" sizes="any" href="../assets/icon.svg">
+<link rel="stylesheet" href="../assets/site.css">
+<meta name="author" content="vshulcz">
+<meta name="robots" content="noindex,follow">
+<meta name="theme-color" content="#0d0b16">
+<meta name="color-scheme" content="dark light">
+<meta property="og:site_name" content="deja-vu">
+<meta name="twitter:title" content="Where FreeHand stores its history — session format">
+<meta name="twitter:description" content="Where FreeHand writes its conversation history on disk, what the files contain, the quirks deja found in them, and when the format was last verified against a real store.">
+<meta name="twitter:image" content="https://vshulcz.github.io/deja-vu/assets/og.png">
+<link rel="apple-touch-icon" href="../assets/icon.svg">
+<link rel="sitemap" type="application/xml" href="https://vshulcz.github.io/deja-vu/sitemap.xml">
+<link rel="describedby" type="text/markdown" href="https://vshulcz.github.io/deja-vu/llms.txt">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","author":{"@type":"Person","name":"vshulcz"},"description":"Where FreeHand writes its conversation history on disk, what the files contain, the quirks deja found in them, and when the format was last verified against a real store.","headline":"FreeHand session format","inLanguage":"en","isPartOf":{"@type":"WebSite","name":"deja-vu","url":"https://vshulcz.github.io/deja-vu/"},"publisher":{"@type":"Person","name":"vshulcz"},"url":"https://vshulcz.github.io/deja-vu/registry/freehand.html"}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","item":"https://vshulcz.github.io/deja-vu/","name":"deja-vu","position":1},{"@type":"ListItem","item":"https://vshulcz.github.io/deja-vu/guide/harnesses.html","name":"Harnesses","position":2},{"@type":"ListItem","item":"https://vshulcz.github.io/deja-vu/registry/freehand.html","name":"FreeHand session format","position":3}]}</script>
+</head>
+<body>
+<div class="glow"></div>
+<nav><a class="brand" href="../"><img src="../assets/icon.svg" alt="" width="22" height="22">deja-vu</a><span class="spacer"></span><a class="lnk" href="../">Home</a><a class="lnk" href="../guide/getting-started.html">Docs</a><a class="nav-cta" href="https://github.com/vshulcz/deja-vu"><span class="star-ic" aria-hidden="true">★</span>GitHub</a></nav>
+<div class="wrap"><div class="doc">
+<aside><a href="../">&larr; deja-vu</a><div class="grp">Guide</div><a href="../guide/getting-started.html">Getting started</a><a href="../guide/harnesses.html">Harnesses</a><div class="grp">Session formats</div><a href="README.html">All formats</a><a href="aider.html">aider</a><a href="amp.html">Amp</a><a href="ante.html">Ante</a><a href="antigravity.html">Antigravity</a><a href="cherrystudio.html">Cherry Studio</a><a href="claude-code.html">Claude Code</a><a href="clawcode.html">Claw Code</a><a href="cline.html">Cline</a><a href="codearts.html">CodeArts Desktop</a><a href="codebuddy.html">CodeBuddy Code</a><a href="codewhale.html">CodeWhale</a><a href="codex.html">Codex CLI</a><a href="commandcode.html">Command Code</a><a href="continue.html">Continue</a><a href="copilot.html">Copilot CLI</a><a href="crush.html">Crush</a><a href="cursor.html">Cursor</a><a href="deepseek.html">DeepSeek Harness</a><a href="devin.html">Devin CLI</a><a href="doubao.html">Doubao</a><a href="freehand.html" aria-current="page">FreeHand</a><a href="gjc.html">gajae-code</a><a href="gemini.html">Gemini CLI</a><a href="gigacode.html">GigaCode CLI</a><a href="goose.html">Goose</a><a href="grok.html">Grok Build</a><a href="hermes.html">Hermes</a><a href="jetbrains.html">JetBrains AI Assistant</a><a href="junie.html">Junie</a><a href="kilocode.html">Kilo Code</a><a href="kimchi.html">Kimchi Coding</a><a href="kimi.html">Kimi Code</a><a href="kiro.html">Kiro</a><a href="mimo.html">MiMo-Code</a><a href="mcode.html">MiniMax Code</a><a href="muse.html">Muse Code</a><a href="omnigent.html">Omnigent</a><a href="omp.html">omp (Oh My Pi)</a><a href="openclaw.html">OpenClaw</a><a href="opencode.html">opencode</a><a href="orca.html">Orca</a><a href="pi.html">pi</a><a href="prime.html">prime-agent (PrimeIntellect)</a><a href="qoder.html">Qoder</a><a href="qwen.html">Qwen Code</a><a href="reasonix.html">Reasonix</a><a href="roo.html">Roo Code</a><a href="senpi.html">Senpi</a><a href="teleagent.html">TeleAgent</a><a href="trae.html">TRAE CLI</a><a href="copilot-chat.html">VS Code Copilot Chat</a><a href="windsurf.html">Windsurf / Devin Desktop</a><a href="zcode.html">ZCode</a><a href="zed.html">Zed</a></aside>
+<article>
+<h1>FreeHand session format</h1>
+<ul>
+<li><strong>Last verified:</strong> 2026-12-10</li>
+</ul>
+<h2 id="store-and-files">Store and files</h2>
+<p>FreeHand (<code>microsoft/FreeHand</code>) stores sessions under <code>${FREEHAND_HOME:-~/.freehand}/sessions/&lt;session-id&gt;/</code></p>
+<p>and <code>${FREEHAND_HOME:-~/.freehand}/workspaces/&lt;workspace-id&gt;/</code> (excluding <code>trash/</code>). <code>DEJA_FREEHAND_ROOT</code></p>
+<p>replaces the scanned root directory directly. Each session directory contains:</p>
+<ul>
+<li><code>transcript.json</code>: conversation transcript stored as <code>{&#34;items&#34;: [...]}</code> or a bare JSON array <code>[...]</code>.</li>
+<li><code>session.json</code>: session metadata (<code>id</code>, <code>title</code>, <code>project</code>, <code>cwd</code>, <code>created_at</code>, <code>updated_at</code>).</li>
+<li><code>.state/meta.json</code>: optional runtime state metadata sidecar (<code>cwd</code>, <code>project</code>, <code>title</code>, timestamps).</li>
+</ul>
+<h2 id="records">Records</h2>
+<p>Items in <code>transcript.json</code> carry <code>role</code> (<code>user</code>, <code>assistant</code>, <code>tool</code>), <code>content</code> (string or array of</p>
+<p><code>{text}</code> blocks), optional tool call/result fields, and timestamps. Leading <code>&lt;context&gt;...&lt;/context&gt;</code></p>
+<p>prefixes on <code>user</code> turns are stripped; the first <code>user</code> turn seeds the session title (truncated on a</p>
+<p>UTF-8 rune boundary to 120 bytes) when metadata omits it.</p>
+<h2 id="wiring">Wiring</h2>
+<ul>
+<li><strong>MCP, skills, &amp; rules (<code>deja install freehand</code>)</strong>: merges <code>mcp_servers.deja</code> into</li>
+</ul>
+<p><code>${FREEHAND_HOME:-~/.freehand}/config.json</code>, writes <code>${FREEHAND_HOME:-~/.freehand}/skills/deja-history/SKILL.md</code>,</p>
+<p>and updates <code>${FREEHAND_HOME:-~/.freehand}/AGENTS.md</code> (also synced by <code>deja rules sync</code>).</p>
+<ul>
+<li><strong>Hooks (<code>deja install freehand-auto</code>)</strong>: wires <code>on_session_start</code> (<code>hook-context</code>),</li>
+</ul>
+<p><code>pre_bash</code> (<code>hook-tool</code>), <code>post_bash</code> (<code>hook-tool-after</code>), and <code>post_turn</code> (<code>hook-session-end</code>)</p>
+<p>into <code>${FREEHAND_HOME:-~/.freehand}/config.json</code>.</p>
+<h2 id="synthetic-fixture">Synthetic fixture</h2>
+<p><a href="../../fixtures/registry/freehand/sessions/ses_freehand_01/transcript.json"><code>fixtures/registry/freehand/sessions/ses_freehand_01/transcript.json</code></a></p>
+<p>and sibling <code>session.json</code> form the synthetic conformance sample with deterministic IDs and timestamps.</p>
+
+<hr>
+<p>deja reads this format and 53 others, and turns what it finds into memory your
+agents can search. See the <a href="../guide/harnesses.html">harness matrix</a> for what is
+wired where, or <a href="../guide/getting-started.html">install it</a> and search your own
+history.</p>
+<p class="star-cta">Found this useful? <a href="https://github.com/vshulcz/deja-vu">Star deja-vu on GitHub</a>.</p>
+</article>
+</div>
+</div>
+<footer>deja-vu is MIT-licensed and runs on your machine. <a href="https://github.com/vshulcz/deja-vu">Source on GitHub</a> · <a href="../">Home</a></footer>
+<script src="../assets/guide.js" defer></script>
+</body>
+</html>

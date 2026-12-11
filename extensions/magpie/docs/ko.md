@@ -64,4 +64,4 @@ git을 통해 `.deja/memory.jsonl`에 검증된 프로젝트 결정 사항과 �
 
 [deja-vu](https://github.com/vshulcz/deja-vu)의 일부입니다. MIT.
 
-<!-- source-sha256: 7a7ace7deb7a7950 -->
+<!-- source-sha256: b8486a5aa2f7fa94 -->

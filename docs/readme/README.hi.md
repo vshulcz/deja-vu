@@ -5,7 +5,7 @@
   </picture>
 </p>
 
-<p align="center"><b>53 कोडिंग एजेंट के लिए तुरंत उपलब्ध लोकल मेमोरी — आपके डिस्क पर पहले से मौजूद सेशन लॉग पढ़ता है।</b><br>
+<p align="center"><b>54 कोडिंग एजेंट के लिए तुरंत उपलब्ध लोकल मेमोरी — आपके डिस्क पर पहले से मौजूद सेशन लॉग पढ़ता है।</b><br>
 एजेंट-से-एजेंट हैंडऑफ &middot; मशीनों के बीच एन्क्रिप्टेड SSH सिंक &middot; <b>0</b> LLM कॉल, <b>$0</b> API लागत &middot; SQLite FTS5 &middot; एक Go बाइनरी।</p>
 
 <!-- lang-switcher:start -->
@@ -41,7 +41,7 @@ curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh | s
 <!-- install-hero:end -->
 
 ```sh
-$ deja "jwt refresh token"             # 53 कोडिंग एजेंट में शब्द और संरचनात्मक खोज
+$ deja "jwt refresh token"             # 54 कोडिंग एजेंट में शब्द और संरचनात्मक खोज
 $ deja handoff --to codex              # लक्ष्य, निर्णय और बाकी काम एजेंटों के बीच सौंपें
 $ deja sync ssh devbox                 # SSH के ज़रिए मशीनों के बीच एन्क्रिप्टेड सेशन और मेमोरी सिंक
 $ deja restore internal/auth/jwt.go    # git commit से पहले ओवरराइट हुए बदलाव वापस पाएं
@@ -52,7 +52,7 @@ $ deja blame internal/auth/jwt.go:42   # जानें किस एजें�
 
 कोडिंग एजेंट अपने ट्रांसक्रिप्ट पहले से लोकल JSONL और SQLite स्टोर (`~/.claude`, `~/.codex`, Cursor `state.vscdb`, OpenCode, Gemini CLI, Hermes और बाकी समर्थित क्लाइंट्स) में सहेजते हैं। `deja` इन ट्रांसक्रिप्ट्स को बिना कॉपी किए `~/.cache/deja` में append-only इनवर्टेड इंडेक्स बनाता है और टर्मिनल TUI, CLI, MCP सर्वर तथा लाइफसाइकल hooks के जरिए उपलब्ध कराता है।
 
-- **पहले दिन से पुराने इतिहास पर काम करता है।** किसी बैकग्राउंड कैप्चर डेमन या API कुंजी के बिना सभी [53 एजेंट्स](#supported-harnesses) के मौजूदा सेशंस में तुरंत खोजें।
+- **पहले दिन से पुराने इतिहास पर काम करता है।** किसी बैकग्राउंड कैप्चर डेमन या API कुंजी के बिना सभी [54 एजेंट्स](#supported-harnesses) के मौजूदा सेशंस में तुरंत खोजें।
 - **`/compact` और कॉन्टेक्स्ट रीसेट के पार बना रहता है।** कॉम्पैक्शन शुरू होने से पहले सक्रिय काम, तय निर्णय, बदली फाइलें और जांच कमांड निकालकर अगले टर्न में सीमित रिकवरी पैकेट जोड़ता है ([विवरण](../compaction.md))।
 - **क्रॉस-एजेंट हैंडऑफ (`deja handoff`)।** एक एजेंट से दूसरे एजेंट तक लक्ष्य, नियम, बदली फाइलें, पास टेस्ट और बाकी काम पहुंचाता है।
 - **मशीनों के बीच एन्क्रिप्टेड SSH सिंक (`deja sync ssh`)।** एक SSH कमांड से लोकल मशीन और रिमोट डेवबॉक्स के बीच एन्क्रिप्टेड सेशन डेल्टा, पिन की गई मेमोरी और डिलीट मार्कर सिंक करता है।
@@ -76,7 +76,7 @@ $ deja blame internal/auth/jwt.go:42   # जानें किस एजें�
 
 | टूल | मौजूदा इतिहास (पहले दिन) | LLM / कुंजी आवश्यक | MCP स्कीमा लागत / टर्न | 19,195 सत्र बिल्ड | रनटाइम फ़ुटप्रिंट |
 | --- | --- | --- | --- | --- | --- |
-| **deja-vu** | **हाँ** — 53 एजेंट (`36/100` hit@5) | **नहीं** (`$0`) | **477 टोकन** (1 टूल) | **13.6 s** (`97 ms` p50) | **18.6 MB** Go बाइनरी, कोई डेमन नहीं |
+| **deja-vu** | **हाँ** — 54 एजेंट (`36/100` hit@5) | **नहीं** (`$0`) | **477 टोकन** (1 टूल) | **13.6 s** (`97 ms` p50) | **18.6 MB** Go बाइनरी, कोई डेमन नहीं |
 | [claude-mem](https://github.com/thedotmack/claude-mem) | नहीं — खाली शुरू होता है (`0/100`) | हाँ (मॉडल ऑब्ज़र्वर) | 2,307 टोकन (15 टूल) | — (केवल आगे की रिकॉर्डिंग) | Bun वर्कर + SQLite + Chroma |
 | [MemPalace](https://github.com/MemPalace/mempalace) | `mine` द्वारा (`20/100` hit@5) | लोकल एम्बेडिंग्स | 8,183 टोकन (45 टूल) | ≈3 h (`2.6 s` p50) | 312 MB + 168 MB मॉडल + Chroma |
 | [agentmemory](https://github.com/rohitg00/agentmemory) | Claude JSONL आयात (`34/100`) | वैकल्पिक (कुंजी-रहित BM25) | 745 टोकन (7 टूल) | 95 s (`145 ms` p50) | 689 MB npm + 28 MB इंजन, 4 पोर्ट |
@@ -245,10 +245,10 @@ $ deja "jwt refresh token"
 
 ## समर्थित एजेंट्स
 
-सभी 53 समर्थित कोडिंग एजेंट्स एक ही इंडेक्स, CLI और MCP सर्वर साझा करते हैं (`DEJA_*_ROOT` और अपस्ट्रीम एनवायरनमेंट वेरिएबल्स माने जाते हैं; [सेशन फॉर्मेट रजिस्ट्री](https://vshulcz.github.io/deja-vu/registry/README.html))। TRAE IDE अपने चैट डेटाबेस को एन्क्रिप्ट करता है, इसलिए `deja install trae-ide` बिना ट्रांसक्रिप्ट पढ़े MCP और skills सेटअप करता है (IDE में चालू करने पर `trae-ide-auto` hooks भी जोड़ता है)।
+सभी 54 समर्थित कोडिंग एजेंट्स एक ही इंडेक्स, CLI और MCP सर्वर साझा करते हैं (`DEJA_*_ROOT` और अपस्ट्रीम एनवायरनमेंट वेरिएबल्स माने जाते हैं; [सेशन फॉर्मेट रजिस्ट्री](https://vshulcz.github.io/deja-vu/registry/README.html))। TRAE IDE अपने चैट डेटाबेस को एन्क्रिप्ट करता है, इसलिए `deja install trae-ide` बिना ट्रांसक्रिप्ट पढ़े MCP और skills सेटअप करता है (IDE में चालू करने पर `trae-ide-auto` hooks भी जोड़ता है)।
 
 <!-- matrix:start -->
-Claude Code &middot; Codex CLI &middot; Cursor &middot; opencode &middot; Gemini CLI &middot; Antigravity &middot; OpenClaw &middot; Hermes &middot; Zed &middot; aider &middot; Amp &middot; Ante &middot; Cherry Studio &middot; Claw Code &middot; Cline &middot; CodeArts Desktop &middot; CodeBuddy Code &middot; CodeWhale &middot; Command Code &middot; Continue &middot; Copilot CLI &middot; VS Code Copilot Chat &middot; Crush &middot; DeepSeek Harness &middot; Devin CLI &middot; Doubao &middot; gajae-code &middot; Goose &middot; Grok Build &middot; JetBrains AI Assistant &middot; Junie &middot; Kilo Code &middot; Kimchi Coding &middot; Kimi Code &middot; Kiro &middot; MiniMax Code &middot; MiMo-Code &middot; Muse Code &middot; TeleAgent &middot; Omnigent &middot; omp (Oh My Pi) &middot; Orca &middot; pi &middot; prime-agent (PrimeIntellect) &middot; Qoder &middot; Qwen Code &middot; GigaCode CLI &middot; Reasonix &middot; Roo Code &middot; Senpi &middot; TRAE CLI &middot; Windsurf / Devin Desktop &middot; ZCode.
+Claude Code &middot; Codex CLI &middot; Cursor &middot; opencode &middot; Gemini CLI &middot; Antigravity &middot; OpenClaw &middot; Hermes &middot; Zed &middot; aider &middot; Amp &middot; Ante &middot; FreeHand &middot; Cherry Studio &middot; Claw Code &middot; Cline &middot; CodeArts Desktop &middot; CodeBuddy Code &middot; CodeWhale &middot; Command Code &middot; Continue &middot; Copilot CLI &middot; VS Code Copilot Chat &middot; Crush &middot; DeepSeek Harness &middot; Devin CLI &middot; Doubao &middot; gajae-code &middot; Goose &middot; Grok Build &middot; JetBrains AI Assistant &middot; Junie &middot; Kilo Code &middot; Kimchi Coding &middot; Kimi Code &middot; Kiro &middot; MiniMax Code &middot; MiMo-Code &middot; Muse Code &middot; TeleAgent &middot; Omnigent &middot; omp (Oh My Pi) &middot; Orca &middot; pi &middot; prime-agent (PrimeIntellect) &middot; Qoder &middot; Qwen Code &middot; GigaCode CLI &middot; Reasonix &middot; Roo Code &middot; Senpi &middot; TRAE CLI &middot; Windsurf / Devin Desktop &middot; ZCode.
 
 <details>
 <summary>हर एजेंट क्या सपोर्ट करता है</summary>
@@ -258,6 +258,7 @@ Claude Code &middot; Codex CLI &middot; Cursor &middot; opencode &middot; Gemini
 | aider | ⚠ | ✅ | ✕ | ⚠ | ✕ | ✅ | deja aider |
 | Amp | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | threads from 0.0.1774963753 on live on ampcode.com; deja reads those its plugin has written out, and older local ones |
 | Ante | ✅ | ✕ | ✅ | ✅ | ✅ | ✅ | — |
+| FreeHand | ✅ | ✅ | ✅ | ✕ | ✕ | पेस्ट | — |
 | Antigravity | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — |
 | Cherry Studio | ✅ | ✅ | ✅ | ✕ | ✕ | पेस्ट | import the server once in Settings -> MCP; enable the skill for the agent |
 | Claude Code | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — |
@@ -401,7 +402,7 @@ deja bench read       # SQLite रीडर स्केलिंग बें�
 
 | मॉडल | इंस्टॉल से पहले का इतिहास | कैप्चर चरण | रनटाइम निर्भरता | फाइल रिकवरी |
 | --- | --- | --- | --- | --- |
-| **deja-vu** (ट्रांसक्रिप्ट इंडेक्स) | 53 एजेंट्स के पूर्ण स्टोर | कोई नहीं | एक Go बाइनरी | `deja restore <path>` |
+| **deja-vu** (ट्रांसक्रिप्ट इंडेक्स) | 54 एजेंट्स के पूर्ण स्टोर | कोई नहीं | एक Go बाइनरी | `deja restore <path>` |
 | फॉरवर्ड-रिकॉर्डिंग MCP सर्वर | खाली शुरू होते हैं | स्पष्ट लेखन / ऑब्जर्वर hooks | बैकग्राउंड वर्कर / LLM कॉल | नहीं |
 | कच्चा ट्रांसक्रिप्ट grep | पूर्ण लॉग | कोई नहीं | मैन्युअल खोज, अधिक शोर | नहीं |
 
@@ -448,4 +449,4 @@ PR से पहले `make build test lint` चलाएं; देखें [
 
 MIT © [Vladislav Shulcz](https://github.com/vshulcz)
 
-<!-- source-sha256: a9c74f339cc13fce -->
+<!-- source-sha256: 5b960b7947aeea75 -->

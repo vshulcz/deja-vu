@@ -525,6 +525,7 @@ func harnessDescriptors() []harness.Descriptor {
 		jsonMCPDescriptor("commandcode", "mcpServers", commandCodeFirstRoot, commandCodeMCPPath),
 		jsonMCPDescriptor("clawcode", "mcpServers", sources.ClawCodeRoot, clawCodeSettings),
 		jsonMCPDescriptor("ante", "mcp_servers", sources.AnteRoot, anteSettingsPath),
+		jsonMCPDescriptor("freehand", "mcp_servers", sources.FreeHandHome, freeHandConfigPath),
 		jsonMCPDescriptor("codebuddy", "mcpServers", sources.CodeBuddyRoot, codeBuddyMCPPath),
 		{
 			Name:         "workbuddy",

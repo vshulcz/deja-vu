@@ -1059,6 +1059,17 @@ func harnessTable() []Harness { //nolint:funlen // one entry per supported harne
 			}},
 		},
 		{
+			// microsoft/FreeHand: sessions/<id>/ and workspaces/<id>/ holding
+			// session.json, transcript.json (object or array), and .state/meta.json.
+			Name: "freehand", Load: LoadFreeHand, Files: FreeHandSessionFiles,
+			Kinds: []FileKind{{
+				Name:    "freehand",
+				Match:   FreeHandUnderRoot,
+				Parse:   fullParse(ParseFreeHandSession),
+				Sidecar: besideSidecar("session.json"),
+			}},
+		},
+		{
 			// deja's own notes, and the entries committed in the .deja/ of
 			// the repositories deja has been run in. A repo file is read
 			// whole: a merge or a deleted line rewrites it.

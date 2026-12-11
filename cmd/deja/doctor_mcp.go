@@ -652,6 +652,7 @@ var doctorMCPOrder = []string{
 	"commandcode",
 	"clawcode",
 	"ante",
+	"freehand",
 	"cherrystudio",
 	"reasonix",
 	"trae-ide",

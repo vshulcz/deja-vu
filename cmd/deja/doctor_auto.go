@@ -138,6 +138,7 @@ func autoWirings() []autoWiring {
 		// permissions, and its timeout unit is seconds.
 		{"commandcode", commandCodeSettings, "hook-context", ""},
 		{"clawcode", clawCodeSettings, "hook-tool", ""},
+		{"freehand", freeHandConfigPath, "hook-context", ""},
 		// Reasonix hands the model nothing from a hook but SessionStart, so
 		// recall there is the code extension in deja's plugin package.
 		{"reasonix", reasonixInstalledManifest, "reasonix-ext", ""},

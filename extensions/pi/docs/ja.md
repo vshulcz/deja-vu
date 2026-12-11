@@ -10,7 +10,7 @@
 
 ![deja-vu デモ](https://raw.githubusercontent.com/vshulcz/deja-vu/main/assets/demo.gif)
 
-[pi](https://github.com/badlogic/pi-mono) 向けに、同じマシン上の他 52 種類のコーディングエージェント（Claude Code、Codex、Cursor、Gemini、OpenClaw、Hermes など）のセッション履歴を共有記憶として接続する拡張機能です。単一 Go バイナリの `deja` がローカルで BM25 インデックスを構築するため、LLM や埋め込みモデル、API キーは不要です。明示的に実行する更新・同期コマンドおよび `DEJA_OFFLINE=1` で無効化できる日次リリース確認を除き、通信は発生しません。
+[pi](https://github.com/badlogic/pi-mono) 向けに、同じマシン上の他 53 種類のコーディングエージェント（Claude Code、Codex、Cursor、Gemini、OpenClaw、Hermes など）のセッション履歴を共有記憶として接続する拡張機能です。単一 Go バイナリの `deja` がローカルで BM25 インデックスを構築するため、LLM や埋め込みモデル、API キーは不要です。明示的に実行する更新・同期コマンドおよび `DEJA_OFFLINE=1` で無効化できる日次リリース確認を除き、通信は発生しません。
 
 ## インストール
 
@@ -65,4 +65,4 @@ brew install deja-vu
 
 [deja-vu](https://github.com/vshulcz/deja-vu) の一部です。MIT。
 
-<!-- source-sha256: 61e3955057930cb9 -->
+<!-- source-sha256: 1b33d03a659133ee -->

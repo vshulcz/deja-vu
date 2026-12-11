@@ -76,7 +76,7 @@ $ deja blame internal/auth/jwt.go:42   # 해당 줄을 작성·수정한 에이�
 
 | 도구 | 기존 기록 (첫날부터) | LLM / 키 필요 여부 | MCP 스키마 부담 / 턴 | 19,195개 세션 색인 | 런타임 구성 |
 | --- | --- | --- | --- | --- | --- |
-| **deja-vu** | **지원** — 53개 에이전트 (`36/100` hit@5) | **불필요** (`$0`) | **477 tokens** (도구 1개) | **13.6 s** (`97 ms` p50) | **18.6 MB** Go 단일 바이너리, 데몬 없음 |
+| **deja-vu** | **지원** — 54개 에이전트 (`36/100` hit@5) | **불필요** (`$0`) | **477 tokens** (도구 1개) | **13.6 s** (`97 ms` p50) | **18.6 MB** Go 단일 바이너리, 데몬 없음 |
 | [claude-mem](https://github.com/thedotmack/claude-mem) | 미지원 — 빈 상태에서 시작 (`0/100`) | 필요 (모델 옵저버) | 2,307 tokens (도구 15개) | — (앞으로만 기록) | Bun 워커 + SQLite + Chroma |
 | [MemPalace](https://github.com/MemPalace/mempalace) | `mine` 실행 필요 (`20/100` hit@5) | 로컬 임베딩 | 8,183 tokens (도구 45개) | ≈3 h (`2.6 s` p50) | 312 MB + 168 MB 모델 + Chroma |
 | [agentmemory](https://github.com/rohitg00/agentmemory) | Claude JSONL 가져오기 (`34/100`) | 선택 (키 없는 BM25) | 745 tokens (도구 7개) | 95 s (`145 ms` p50) | 689 MB npm + 28 MB 엔진, 포트 4개 |
@@ -248,7 +248,7 @@ $ deja "jwt refresh token"
 지원하는 53개 코딩 에이전트가 모두 하나의 인덱스, CLI, MCP 서버를 공유합니다(`DEJA_*_ROOT` 및 업스트림 경로 환경 변수 지원, [세션 형식 레지스트리](https://vshulcz.github.io/deja-vu/registry/README.html)). TRAE IDE 로그는 암호화된 DB에 저장되므로 `deja install trae-ide`는 로그 수집 없이 MCP와 스킬(`trae-ide-auto`로 훅 추가 가능)을 연결합니다.
 
 <!-- matrix:start -->
-Claude Code &middot; Codex CLI &middot; Cursor &middot; opencode &middot; Gemini CLI &middot; Antigravity &middot; OpenClaw &middot; Hermes &middot; Zed &middot; aider &middot; Amp &middot; Ante &middot; Cherry Studio &middot; Claw Code &middot; Cline &middot; CodeArts Desktop &middot; CodeBuddy Code &middot; CodeWhale &middot; Command Code &middot; Continue &middot; Copilot CLI &middot; VS Code Copilot Chat &middot; Crush &middot; DeepSeek Harness &middot; Devin CLI &middot; Doubao &middot; gajae-code &middot; Goose &middot; Grok Build &middot; JetBrains AI Assistant &middot; Junie &middot; Kilo Code &middot; Kimchi Coding &middot; Kimi Code &middot; Kiro &middot; MiniMax Code &middot; MiMo-Code &middot; Muse Code &middot; TeleAgent &middot; Omnigent &middot; omp (Oh My Pi) &middot; Orca &middot; pi &middot; prime-agent (PrimeIntellect) &middot; Qoder &middot; Qwen Code &middot; GigaCode CLI &middot; Reasonix &middot; Roo Code &middot; Senpi &middot; TRAE CLI &middot; Windsurf / Devin Desktop &middot; ZCode.
+Claude Code &middot; Codex CLI &middot; Cursor &middot; opencode &middot; Gemini CLI &middot; Antigravity &middot; OpenClaw &middot; Hermes &middot; Zed &middot; aider &middot; Amp &middot; Ante &middot; FreeHand &middot; Cherry Studio &middot; Claw Code &middot; Cline &middot; CodeArts Desktop &middot; CodeBuddy Code &middot; CodeWhale &middot; Command Code &middot; Continue &middot; Copilot CLI &middot; VS Code Copilot Chat &middot; Crush &middot; DeepSeek Harness &middot; Devin CLI &middot; Doubao &middot; gajae-code &middot; Goose &middot; Grok Build &middot; JetBrains AI Assistant &middot; Junie &middot; Kilo Code &middot; Kimchi Coding &middot; Kimi Code &middot; Kiro &middot; MiniMax Code &middot; MiMo-Code &middot; Muse Code &middot; TeleAgent &middot; Omnigent &middot; omp (Oh My Pi) &middot; Orca &middot; pi &middot; prime-agent (PrimeIntellect) &middot; Qoder &middot; Qwen Code &middot; GigaCode CLI &middot; Reasonix &middot; Roo Code &middot; Senpi &middot; TRAE CLI &middot; Windsurf / Devin Desktop &middot; ZCode.
 
 <details>
 <summary>에이전트별 지원 기능</summary>
@@ -258,6 +258,7 @@ Claude Code &middot; Codex CLI &middot; Cursor &middot; opencode &middot; Gemini
 | aider | ⚠ | ✅ | ✕ | ⚠ | ✕ | ✅ | deja aider |
 | Amp | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | threads from 0.0.1774963753 on live on ampcode.com; deja reads those its plugin has written out, and older local ones |
 | Ante | ✅ | ✕ | ✅ | ✅ | ✅ | ✅ | — |
+| FreeHand | ✅ | ✅ | ✅ | ✕ | ✕ | 붙여넣기 | — |
 | Antigravity | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — |
 | Cherry Studio | ✅ | ✅ | ✅ | ✕ | ✕ | 붙여넣기 | import the server once in Settings -> MCP; enable the skill for the agent |
 | Claude Code | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — |
@@ -448,4 +449,4 @@ PR을 열기 전에 `make build test lint`를 실행하세요. 자세한 내용�
 
 MIT © [Vladislav Shulcz](https://github.com/vshulcz)
 
-<!-- source-sha256: a9c74f339cc13fce -->
+<!-- source-sha256: 5b960b7947aeea75 -->

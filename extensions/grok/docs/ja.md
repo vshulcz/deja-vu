@@ -10,7 +10,7 @@
 
 ![deja-vu デモ](https://raw.githubusercontent.com/vshulcz/deja-vu/main/assets/demo.gif)
 
-同じマシン上の Claude Code・Codex・Cursor・opencode・Zed ほか 48 種類のコーディングエージェントのセッション履歴を共有記憶として Grok Build へ接続します。単一 Go バイナリの `deja` がローカルだけで動作し、`DEJA_OFFLINE=1` で日次更新確認も停止できます。
+同じマシン上の Claude Code・Codex・Cursor・opencode・Zed ほか 49 種類のコーディングエージェントのセッション履歴を共有記憶として Grok Build へ接続します。単一 Go バイナリの `deja` がローカルだけで動作し、`DEJA_OFFLINE=1` で日次更新確認も停止できます。
 
 ## インストール
 
@@ -65,4 +65,4 @@ grok plugin install deja
 
 MIT
 
-<!-- source-sha256: ec8464740b4ebf24 -->
+<!-- source-sha256: 8fbcf58bc18df7e4 -->

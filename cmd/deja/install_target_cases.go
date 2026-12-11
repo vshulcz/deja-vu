@@ -82,6 +82,8 @@ func installTargetCase(target string) (installTargetFunc, bool) {
 		"clawcode":          installClawCode,
 		"clawcode-auto":     installClawCodeAuto,
 		"ante":              installAnte,
+		"freehand":          installFreeHand,
+		"freehand-auto":     installFreeHandAuto,
 		"zcode-auto":        installZCodeAuto,
 		"cline-auto":        installTargetClineAuto,
 		"continue":          installContinue,

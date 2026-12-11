@@ -5,7 +5,7 @@
   </picture>
 </p>
 
-<p align="center"><b>53 kodlama aracı için anında yerel bellek — diskinizde zaten duran oturum kayıtlarını okur.</b><br>
+<p align="center"><b>54 kodlama aracı için anında yerel bellek — diskinizde zaten duran oturum kayıtlarını okur.</b><br>
 Araçlar arası devir &middot; makineler arası şifreli SSH eşitleme &middot; <b>0</b> LLM çağrısı, <b>$0</b> API maliyeti &middot; SQLite FTS5 &middot; tek Go ikilisi.</p>
 
 <!-- lang-switcher:start -->
@@ -41,7 +41,7 @@ curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh | s
 <!-- install-hero:end -->
 
 ```sh
-$ deja "jwt refresh token"             # 53 kodlama aracı arasında sözcüksel ve yapısal arama
+$ deja "jwt refresh token"             # 54 kodlama aracı arasında sözcüksel ve yapısal arama
 $ deja handoff --to codex              # hedefi, kararları ve açık işi araçlar arasında devret
 $ deja sync ssh devbox                 # şifreli oturumları ve belleği makineler arasında SSH ile eşitle
 $ deja restore internal/auth/jwt.go    # git commit öncesi üzerine yazılan düzenlemeleri kurtar
@@ -52,7 +52,7 @@ $ deja blame internal/auth/jwt.go:42   # bir satırı hangi ajan oturumunun yazd
 
 Kodlama ajanları oturum kayıtlarını zaten yerel JSONL ve SQLite depolarında saklar (`~/.claude`, `~/.codex`, Cursor `state.vscdb`, OpenCode, Gemini CLI, Hermes ve diğer tüm desteklenen araçlar). `deja` bu kayıtları yerinde tarayarak `~/.cache/deja` altında yalnızca eklemeli bir ters dizine yazar ve terminal TUI, CLI, MCP sunucusu ile yaşam döngüsü hook'ları üzerinden sunar.
 
-- **İlk günden geriye dönük çalışır.** Arka plan yakalama servisi veya API anahtarı olmadan tüm [53 aracın](#supported-harnesses) mevcut kayıtlarında anında arama yapın.
+- **İlk günden geriye dönük çalışır.** Arka plan yakalama servisi veya API anahtarı olmadan tüm [54 aracın](#supported-harnesses) mevcut kayıtlarında anında arama yapın.
 - **`/compact` ve bağlam sıfırlamalarını atlatır.** Sıkıştırma başlamadan önce aktif işi, alınan kararları, değiştirilen dosyaları ve doğrulama komutlarını çıkarır; sonraki turda sınırlı bir kurtarma paketi enjekte eder ([ayrıntılar](../compaction.md)).
 - **Araçlar arası devir (`deja handoff`).** Hedefi, kalıcı kısıtları, dokunulan dosyaları, geçen kontrolleri ve açık işleri bir araçtan diğerine aktarır.
 - **Makineler arası şifreli SSH eşitleme (`deja sync ssh`).** Şifreli oturum farklarını, sabitlenmiş bellekleri ve silme kayıtlarını yerel makine ile uzak devbox arasında SSH üzerinden eşitler.
@@ -76,7 +76,7 @@ Kodlama ajanları oturum kayıtlarını zaten yerel JSONL ve SQLite depolarında
 
 | Araç | Mevcut geçmiş (ilk gün) | LLM / anahtar gerekli mi | MCP şema maliyeti / tur | 19,195 oturum indeksleme | Çalışma boyutu |
 | --- | --- | --- | --- | --- | --- |
-| **deja-vu** | **Evet** — 53 ajan (`36/100` hit@5) | **Hayır** (`$0`) | **477 token** (1 araç) | **13.6 s** (`97 ms` p50) | **18.6 MB** Go ikili dosyası, daemon yok |
+| **deja-vu** | **Evet** — 54 ajan (`36/100` hit@5) | **Hayır** (`$0`) | **477 token** (1 araç) | **13.6 s** (`97 ms` p50) | **18.6 MB** Go ikili dosyası, daemon yok |
 | [claude-mem](https://github.com/thedotmack/claude-mem) | Hayır — boş başlar (`0/100`) | Evet (model gözlemcisi) | 2,307 token (15 araç) | — (yalnızca ileriye dönük) | Bun worker + SQLite + Chroma |
 | [MemPalace](https://github.com/MemPalace/mempalace) | `mine` ile (`20/100` hit@5) | Yerel gömme modeli | 8,183 token (45 araç) | ≈3 saat (`2.6 s` p50) | 312 MB + 168 MB model + Chroma |
 | [agentmemory](https://github.com/rohitg00/agentmemory) | Claude JSONL içe aktarma (`34/100`) | İsteğe bağlı (anahtarsız BM25) | 745 token (7 araç) | 95 s (`145 ms` p50) | 689 MB npm + 28 MB motor, 4 port |
@@ -245,10 +245,10 @@ Başvuru: [CLI komutları](https://vshulcz.github.io/deja-vu/guide/commands.html
 
 ## Desteklenen araçlar
 
-Desteklenen 53 kodlama aracının tamamı tek bir dizini, CLI'ı ve MCP sunucusunu paylaşır (`DEJA_*_ROOT` ve üst akım ortam değişkenleri dikkate alınır; [oturum biçimi kayıt defteri](https://vshulcz.github.io/deja-vu/registry/README.html)). TRAE IDE sohbet veritabanını şifrelediği için `deja install trae-ide` kayıtları okumadan MCP ve skill kurar (IDE ayarlarında açıldığında `trae-ide-auto` hook'ları da bağlar).
+Desteklenen 54 kodlama aracının tamamı tek bir dizini, CLI'ı ve MCP sunucusunu paylaşır (`DEJA_*_ROOT` ve üst akım ortam değişkenleri dikkate alınır; [oturum biçimi kayıt defteri](https://vshulcz.github.io/deja-vu/registry/README.html)). TRAE IDE sohbet veritabanını şifrelediği için `deja install trae-ide` kayıtları okumadan MCP ve skill kurar (IDE ayarlarında açıldığında `trae-ide-auto` hook'ları da bağlar).
 
 <!-- matrix:start -->
-Claude Code &middot; Codex CLI &middot; Cursor &middot; opencode &middot; Gemini CLI &middot; Antigravity &middot; OpenClaw &middot; Hermes &middot; Zed &middot; aider &middot; Amp &middot; Ante &middot; Cherry Studio &middot; Claw Code &middot; Cline &middot; CodeArts Desktop &middot; CodeBuddy Code &middot; CodeWhale &middot; Command Code &middot; Continue &middot; Copilot CLI &middot; VS Code Copilot Chat &middot; Crush &middot; DeepSeek Harness &middot; Devin CLI &middot; Doubao &middot; gajae-code &middot; Goose &middot; Grok Build &middot; JetBrains AI Assistant &middot; Junie &middot; Kilo Code &middot; Kimchi Coding &middot; Kimi Code &middot; Kiro &middot; MiniMax Code &middot; MiMo-Code &middot; Muse Code &middot; TeleAgent &middot; Omnigent &middot; omp (Oh My Pi) &middot; Orca &middot; pi &middot; prime-agent (PrimeIntellect) &middot; Qoder &middot; Qwen Code &middot; GigaCode CLI &middot; Reasonix &middot; Roo Code &middot; Senpi &middot; TRAE CLI &middot; Windsurf / Devin Desktop &middot; ZCode.
+Claude Code &middot; Codex CLI &middot; Cursor &middot; opencode &middot; Gemini CLI &middot; Antigravity &middot; OpenClaw &middot; Hermes &middot; Zed &middot; aider &middot; Amp &middot; Ante &middot; FreeHand &middot; Cherry Studio &middot; Claw Code &middot; Cline &middot; CodeArts Desktop &middot; CodeBuddy Code &middot; CodeWhale &middot; Command Code &middot; Continue &middot; Copilot CLI &middot; VS Code Copilot Chat &middot; Crush &middot; DeepSeek Harness &middot; Devin CLI &middot; Doubao &middot; gajae-code &middot; Goose &middot; Grok Build &middot; JetBrains AI Assistant &middot; Junie &middot; Kilo Code &middot; Kimchi Coding &middot; Kimi Code &middot; Kiro &middot; MiniMax Code &middot; MiMo-Code &middot; Muse Code &middot; TeleAgent &middot; Omnigent &middot; omp (Oh My Pi) &middot; Orca &middot; pi &middot; prime-agent (PrimeIntellect) &middot; Qoder &middot; Qwen Code &middot; GigaCode CLI &middot; Reasonix &middot; Roo Code &middot; Senpi &middot; TRAE CLI &middot; Windsurf / Devin Desktop &middot; ZCode.
 
 <details>
 <summary>Her birinin destekledikleri</summary>
@@ -258,6 +258,7 @@ Claude Code &middot; Codex CLI &middot; Cursor &middot; opencode &middot; Gemini
 | aider | ⚠ | ✅ | ✕ | ⚠ | ✕ | ✅ | deja aider |
 | Amp | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | threads from 0.0.1774963753 on live on ampcode.com; deja reads those its plugin has written out, and older local ones |
 | Ante | ✅ | ✕ | ✅ | ✅ | ✅ | ✅ | — |
+| FreeHand | ✅ | ✅ | ✅ | ✕ | ✕ | yapıştır | — |
 | Antigravity | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — |
 | Cherry Studio | ✅ | ✅ | ✅ | ✕ | ✕ | yapıştır | import the server once in Settings -> MCP; enable the skill for the agent |
 | Claude Code | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — |
@@ -401,7 +402,7 @@ deja bench read       # SQLite okuyucu ölçekleme testi
 
 | Model | Kurulum öncesi geçmiş | Yakalama adımı | Çalışma zamanı bağımlılığı | Dosya kurtarma |
 | --- | --- | --- | --- | --- |
-| **deja-vu** (kayıt dizini) | 53 araçtaki tüm kayıtlar | Yok | Tek Go ikilisi | `deja restore <path>` |
+| **deja-vu** (kayıt dizini) | 54 araçtaki tüm kayıtlar | Yok | Tek Go ikilisi | `deja restore <path>` |
 | İleri kayıt MCP sunucuları | Boş başlar | Açık yazma / gözlemci hook'ları | Arka plan işçisi / LLM çağrıları | Hayır |
 | Ham kayıt grep'i | Tam metin kayıtlar | Yok | Elle arama, yüksek gürültü | Hayır |
 
@@ -448,4 +449,4 @@ Hata bildirimlerini [GitHub Issues](https://github.com/vshulcz/deja-vu/issues) �
 
 MIT © [Vladislav Shulcz](https://github.com/vshulcz)
 
-<!-- source-sha256: a9c74f339cc13fce -->
+<!-- source-sha256: 5b960b7947aeea75 -->

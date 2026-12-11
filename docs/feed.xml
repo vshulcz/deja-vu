@@ -6,10 +6,38 @@
   <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/"></link>
   <link rel="self" type="application/atom+xml" href="https://vshulcz.github.io/deja-vu/feed.xml"></link>
   <link rel="hub" href="https://pubsubhubbub.appspot.com/"></link>
-  <updated>2026-12-10T00:00:00Z</updated>
+  <updated>2026-12-11T00:00:00Z</updated>
   <author>
     <name>vshulcz</name>
   </author>
+  <entry>
+    <title>deja-vu — Local Memory for Claude Code, Codex &amp; Cursor</title>
+    <id>https://vshulcz.github.io/deja-vu/</id>
+    <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/"></link>
+    <updated>2026-12-11T00:00:00Z</updated>
+    <summary>Shared local memory, session history search, cross-agent handoff, and uncommitted code recovery across 54 coding agents (Claude Code, Codex, Cursor, OpenCode, Gemini CLI, OpenClaw and 48 more agents). One Go binary, zero LLM calls.</summary>
+  </entry>
+  <entry>
+    <title>Compare Claude Code, Codex and Cursor memory — deja-vu</title>
+    <id>https://vshulcz.github.io/deja-vu/guide/compare.html</id>
+    <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/compare.html"></link>
+    <updated>2026-12-11T00:00:00Z</updated>
+    <summary>Compare deja-vu (97.2% R@5 LongMemEval-S, 54 agents) against claude-mem, MemPalace, agentmemory, Mem0, Letta, MCP Memory, CASS, ctx, and agentsview.</summary>
+  </entry>
+  <entry>
+    <title>Claude Code, Codex, Cursor and 51 more agents — deja-vu</title>
+    <id>https://vshulcz.github.io/deja-vu/guide/harnesses.html</id>
+    <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/harnesses.html"></link>
+    <updated>2026-12-11T00:00:00Z</updated>
+    <summary>The fifty-four coding agents deja indexes today, where each stores its history, and how to add a new one.</summary>
+  </entry>
+  <entry>
+    <title>Where coding agents store their history — session format registry</title>
+    <id>https://vshulcz.github.io/deja-vu/registry/README.html</id>
+    <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/registry/README.html"></link>
+    <updated>2026-12-11T00:00:00Z</updated>
+    <summary>Where Claude Code, Codex, Cursor, opencode and forty-nine more coding agents keep their conversation history on disk, what is inside those files, and how each format drifts.</summary>
+  </entry>
   <entry>
     <title>deja view — interactive session browser demo — deja-vu</title>
     <id>https://vshulcz.github.io/deja-vu/view/</id>
@@ -18,11 +46,11 @@
     <summary>Interactive demo of deja view: browse and filter coding-agent sessions across Claude Code, Codex, Cursor, OpenClaw and Gemini CLI, inspect the recall audit trail, and view promoted notes.</summary>
   </entry>
   <entry>
-    <title>deja-vu — Local Memory for Claude Code, Codex &amp; Cursor</title>
-    <id>https://vshulcz.github.io/deja-vu/</id>
-    <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/"></link>
-    <updated>2026-12-08T00:00:00Z</updated>
-    <summary>Shared local memory, session history search, cross-agent handoff, and uncommitted code recovery across 53 coding agents (Claude Code, Codex, Cursor, OpenCode, Gemini CLI, OpenClaw and 47 more agents). One Go binary, zero LLM calls.</summary>
+    <title>Delete GigaCode CLI session history — deja-vu</title>
+    <id>https://vshulcz.github.io/deja-vu/guide/delete-gigacode-session-history.html</id>
+    <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/delete-gigacode-session-history.html"></link>
+    <updated>2026-12-09T00:00:00Z</updated>
+    <summary>GigaCode CLI keeps one JSONL transcript per chat, with sub-agent logs beside them. Remove one session or all, and let deja delete the whole record.</summary>
   </entry>
   <entry>
     <title>How to Delete Antigravity Conversation History — deja-vu</title>
@@ -72,13 +100,6 @@
     <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/delete-gemini-cli-history.html"></link>
     <updated>2026-12-08T00:00:00Z</updated>
     <summary>Where Gemini CLI keeps chats under ~/.gemini/tmp, how to map a project id back to a directory, what to delete and what the prompt log keeps.</summary>
-  </entry>
-  <entry>
-    <title>Delete GigaCode CLI session history — deja-vu</title>
-    <id>https://vshulcz.github.io/deja-vu/guide/delete-gigacode-session-history.html</id>
-    <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/delete-gigacode-session-history.html"></link>
-    <updated>2026-12-08T00:00:00Z</updated>
-    <summary>GigaCode CLI keeps one JSONL transcript per chat, with sub-agent logs beside them. Remove one session or all, and let deja delete the whole record.</summary>
   </entry>
   <entry>
     <title>How to Delete Kiro Session History — deja-vu</title>
@@ -268,26 +289,5 @@
     <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/ru/guide/where-sessions-are-stored.html"></link>
     <updated>2026-12-03T00:00:00Z</updated>
     <summary>Точные пути к файлам и базам SQLite/zstd для Claude Code, Codex CLI, Cursor, OpenCode, Gemini CLI, Zed, Windsurf и других агентов на macOS, Linux и Windows.</summary>
-  </entry>
-  <entry>
-    <title>Configuration: config.toml &amp; embed — deja-vu</title>
-    <id>https://vshulcz.github.io/deja-vu/guide/configuration.html</id>
-    <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/configuration.html"></link>
-    <updated>2026-12-01T00:00:00Z</updated>
-    <summary>Configure deja with ~/.config/deja/config.toml: precedence over wrappers, embed endpoints, periodic background embedding, chmod 600 checks, and doctor.</summary>
-  </entry>
-  <entry>
-    <title>Claude Code, Codex, Cursor and 50 more agents — deja-vu</title>
-    <id>https://vshulcz.github.io/deja-vu/guide/harnesses.html</id>
-    <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/harnesses.html"></link>
-    <updated>2026-11-28T00:00:00Z</updated>
-    <summary>The fifty-three coding agents deja indexes today, where each stores its history, and how to add a new one.</summary>
-  </entry>
-  <entry>
-    <title>Compare Claude Code, Codex and Cursor memory — deja-vu</title>
-    <id>https://vshulcz.github.io/deja-vu/guide/compare.html</id>
-    <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/compare.html"></link>
-    <updated>2026-11-27T00:00:00Z</updated>
-    <summary>Compare deja-vu (97.2% R@5 LongMemEval-S, 53 agents) against claude-mem, MemPalace, agentmemory, Mem0, Letta, MCP Memory, CASS, ctx, and agentsview.</summary>
   </entry>
 </feed>

@@ -10,7 +10,7 @@
 
 ![Демонстрация deja-vu](https://raw.githubusercontent.com/vshulcz/deja-vu/main/assets/demo.gif)
 
-Подключает к [OpenClaw](https://openclaw.ai) историю сессий 52 другого кодинг-агента (Claude Code, Codex, Cursor, Gemini, Zed и др.). Использует единый Go-бинарник `deja` и локальный BM25-индекс без LLM (`DEJA_OFFLINE=1` отключает ежедневную проверку обновлений).
+Подключает к [OpenClaw](https://openclaw.ai) историю сессий 53 другого кодинг-агента (Claude Code, Codex, Cursor, Gemini, Zed и др.). Использует единый Go-бинарник `deja` и локальный BM25-индекс без LLM (`DEJA_OFFLINE=1` отключает ежедневную проверку обновлений).
 
 ## Установка
 
@@ -102,4 +102,4 @@ openclaw config set plugins.entries.deja-vu.hooks.allowConversationAccess true
 
 Часть [deja-vu](https://github.com/vshulcz/deja-vu). Лицензия MIT.
 
-<!-- source-sha256: a4d70de422882a00 -->
+<!-- source-sha256: 0e7ac63f52c8457c -->
