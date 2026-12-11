@@ -1,6 +1,7 @@
 package redact
 
 import (
+	"net/netip"
 	"regexp"
 	"strconv"
 	"strings"
@@ -42,8 +43,9 @@ const (
 var (
 	outIPv4RE = regexp.MustCompile(`\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b`)
 	// Only the spellings that cannot be a clock or a MAC address: a run
-	// containing `::`, or all eight groups written out.
-	outIPv6RE = regexp.MustCompile(`(?i)\b(?:[0-9a-f]{1,4}:){7}[0-9a-f]{1,4}\b|(?:[0-9a-f]{1,4}:)+:(?:[0-9a-f]{1,4}(?::[0-9a-f]{1,4})*)?`)
+	// containing `::` (including IPv4-mapped forms), or all eight groups
+	// written out, with an optional RFC 4007 zone identifier.
+	outIPv6RE = regexp.MustCompile(`(?i)(?:\b(?:[0-9a-f]{1,4}:){7}[0-9a-f]{1,4}\b|(?:[0-9a-f]{1,4}:)+:(?:(?:[0-9a-f]{1,4}:)*\d{1,3}(?:\.\d{1,3}){3}\b|[0-9a-f]{1,4}(?::[0-9a-f]{1,4})*)?|::(?:(?:[0-9a-f]{1,4}:)*\d{1,3}(?:\.\d{1,3}){3}\b|[0-9a-f]{1,4}(?::[0-9a-f]{1,4})*)?)(?:%[0-9a-z._-]+)?`)
 	outHostRE = regexp.MustCompile(`(?i)\b[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*\.(local|internal|lan|corp|home|svc|intranet|localdomain)\b\.?`)
 	// A user@host pair, which is how an email and an ssh target are both
 	// written. Both are worth masking in outbound text.
@@ -53,10 +55,12 @@ var (
 	// path goes on after it so prose after a bare home directory stays. The
 	// Windows form may be JSON-escaped, `C:\\Users\\name`.
 	outHomeRE = regexp.MustCompile(`(/Users/|/home/|(?i:[A-Z]:\\+Users\\+))(` + homeName + `(?: \p{Lu}[^/\\\s"'<>:]*){1,2}/|` + homeName + `)`)
-	// Claude Code names a project folder after the path, slashes as dashes:
-	// ~/.claude/projects/-Users-name-src-app. Only the name is taken; one that
-	// holds a dash of its own keeps the part after it, there is no telling.
-	outEncodedHomeRE = regexp.MustCompile(`(^|[/\s"'=])(?:-Users-|-home-|(?i:[A-Z]--Users-))([^-/\\\s"']+)`)
+	// Coding agents name a project folder after the path, slashes as dashes:
+	// ~/.claude/projects/-Users-name-src-app, --home-name-src-app, or -root-app.
+	// Only the account segment is taken; one that holds a dash of its own keeps
+	// the part after it, there is no telling.
+	outEncodedHomeRE = regexp.MustCompile(`(^|[/\s"'=:])(?:(?:--?(?:Users|home)|(?i:[A-Z]--Users))-[^-/\\\s"']+|(?i:--root)-|(?i:-root)\b)`)
+	outIPv6DocPrefix = netip.MustParsePrefix("2001:db8::/32")
 )
 
 // Outbound masks what identifies a machine or a network and reports what it
@@ -70,6 +74,11 @@ func Outbound(s string) (string, Counts) {
 	// the host rule would otherwise read `/Users/me/src/api.internal` as a
 	// hostname inside a path deja is about to shorten anyway.
 	s = outHomeRE.ReplaceAllStringFunc(s, func(m string) string {
+		sub := outHomeRE.FindStringSubmatch(m)
+		seg := strings.TrimPrefix(m, sub[1])
+		if strings.HasPrefix(seg, "~") || strings.HasPrefix(seg, strings.TrimSuffix(Marker, ":")) {
+			return m
+		}
 		c.Add(OutboundHome, 1)
 		// A full name with spaces was taken with the slash after it.
 		if strings.HasSuffix(m, "/") {
@@ -80,6 +89,9 @@ func Outbound(s string) (string, Counts) {
 	s = outEncodedHomeRE.ReplaceAllStringFunc(s, func(m string) string {
 		c.Add(OutboundHome, 1)
 		lead := outEncodedHomeRE.FindStringSubmatch(m)[1]
+		if strings.HasSuffix(m, "-") {
+			return lead + "~-"
+		}
 		return lead + "~"
 	})
 	s = outEmailRE.ReplaceAllStringFunc(s, func(_ string) string {
@@ -140,13 +152,29 @@ func maskableIPv4(s string) bool {
 	return true
 }
 
-// maskableIPv6 keeps ::1 and the unspecified address readable, and refuses
-// anything with no hex group at all — `::` on its own is punctuation in prose
-// far more often than an address.
+// maskableIPv6 keeps ::1, the unspecified address, and IPv4-mapped loopback
+// literals readable, and refuses anything invalid or with no hex group at all —
+// `::` on its own is punctuation in prose far more often than an address.
 func maskableIPv6(s string) bool {
+	if i := strings.IndexByte(s, '%'); i >= 0 {
+		s = s[:i]
+	}
 	trimmed := strings.Trim(s, ":")
 	if trimmed == "" || trimmed == "1" {
 		return false
 	}
-	return strings.Contains(s, ":")
+	addr, err := netip.ParseAddr(s)
+	if err != nil || !addr.Is6() {
+		return false
+	}
+	if addr.IsLoopback() || addr.IsUnspecified() {
+		return false
+	}
+	if addr.Is4In6() {
+		return maskableIPv4(addr.Unmap().String())
+	}
+	if outIPv6DocPrefix.Contains(addr) {
+		return false
+	}
+	return true
 }
