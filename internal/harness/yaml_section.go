@@ -174,7 +174,7 @@ func (s *YAMLSectionSpec) Wire() (WireResult, error) {
 	disabled := preInfo.Disabled
 	next := s.removeFromDoc(lfOld)
 	if s.DropEmptySection {
-		next = dropEmptyYAMLKey(next, secKey)
+		next, _ = s.dropEmptySection(next, secKey)
 	}
 
 	pad := yamlBlockIndent(yamlKeyBlock(next, secKey))
@@ -237,9 +237,9 @@ func (s *YAMLSectionSpec) Unwire() (UnwireResult, error) {
 	info := s.inspectDoc(lfOld)
 	next := s.removeFromDoc(lfOld)
 	if s.DropEmptySection {
-		next = dropEmptyYAMLKey(next, secKey)
+		next, _ = s.dropEmptySection(next, secKey)
 	} else if ops.wasBlockAdded(s.Path, s.sectionName()) {
-		if trimmed := dropEmptyYAMLKey(next, secKey); trimmed != next {
+		if trimmed, dropped := s.dropEmptySection(next, secKey); dropped {
 			next = trimmed
 			ops.forgetBlockAdded(s.Path, s.sectionName())
 		}
@@ -267,6 +267,17 @@ func (s *YAMLSectionSpec) wireResult(action string, disabled bool, disFor []stri
 		DisabledFor:       disFor,
 		Note:              note,
 	}
+}
+
+func (s *YAMLSectionSpec) dropEmptySection(doc, key string) (string, bool) {
+	trimmed := dropEmptyYAMLKey(doc, key)
+	if trimmed == doc {
+		return doc, false
+	}
+	if s.PadAppendedSection && strings.TrimSpace(trimmed) != "" && strings.HasSuffix(trimmed, "\n\n") {
+		trimmed = strings.TrimSuffix(trimmed, "\n")
+	}
+	return trimmed, true
 }
 
 func (s *YAMLSectionSpec) appendNewSection(next, secKey, entry string, ops resolvedOps) string {
