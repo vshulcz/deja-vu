@@ -1504,6 +1504,7 @@ var readmeGuidanceNames = map[string]string{
 	"codewhale":   "CodeWhale",
 	"zcode":       "ZCode",
 	"junie":       "Junie",
+	"freehand":    "FreeHand",
 	// Grok is named in its own sentence in the same paragraph, because the
 	// home copy only applies when a project has no .grok/GROK.md.
 	"grok": "Grok",
@@ -1855,7 +1856,7 @@ func TestNpmReadmeLeadsWithWhatTheMainOneLeadsWith(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, line := range []string{
-		"Instant local memory for 53 coding agents — reads the session logs already on your disk.",
+		"Instant local memory for 54 coding agents — reads the session logs already on your disk.",
 	} {
 		if !strings.Contains(string(main), line) {
 			t.Fatalf("the main README no longer says %q — update this test with it", line)

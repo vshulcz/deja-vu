@@ -199,13 +199,13 @@
 <article>
 
 <h1>Adding memory to Hermes</h1>
-<p class="pagelede">Hermes remembers Hermes; this is about the other fifty-two<span class="mins" data-mins></span></p>
+<p class="pagelede">Hermes remembers Hermes; this is about the other fifty-three<span class="mins" data-mins></span></p>
 
 <p>Hermes is one of the few agents that already has memory of its own: sessions live in a SQLite store per profile, an FTS5 index searches them and an LLM summarises them for cross-session recall, and <code>MEMORY.md</code> and <code>USER.md</code> carry what it has learned about the project and about you. This page is not about replacing any of that. It is about the question Hermes cannot answer: what you did in Claude Code, Codex, Cursor or opencode on the same machine, last week or last spring.</p>
 <div class="term-shot"><img src="../assets/demo.gif" alt="The same question put to the same agent twice: without memory it has no record of it, with deja it answers with the decision from eight months earlier" loading="lazy"><p class="cap">same prompt before and after deja — local BM25 recall across past sessions on disk, zero LLM calls</p></div>
 
 <h2>What Hermes already has</h2>
-<p>Its own sessions, searchable; its own notes, persistent; a skills system compatible with the <a href="https://agentskills.io">agentskills.io</a> standard. All of it is scoped to Hermes. The fifty-two other agents deja reads each keep their own log in their own format, and none of them are in Hermes's index.</p>
+<p>Its own sessions, searchable; its own notes, persistent; a skills system compatible with the <a href="https://agentskills.io">agentskills.io</a> standard. All of it is scoped to Hermes. The fifty-three other agents deja reads each keep their own log in their own format, and none of them are in Hermes's index.</p>
 
 <h2>Adding recall</h2>
 <pre>deja install hermes-auto</pre>

@@ -22,7 +22,7 @@ UTF-8 rune boundary to 120 bytes) when metadata omits it.
 ## Wiring
 
 - **MCP, skills, & rules (`deja install freehand`)**: merges `mcp_servers.deja` into
-  `${FREEHAND_HOME:-~/.freehand}/config.json`, writes `${FREEHAND_HOME:-~/.freehand}/skills/deja-history/SKILL.md`,
+  `${FREEHAND_HOME:-~/.freehand}/config.json`, writes `~/.freehand/skills/deja-history/SKILL.md`,
   and updates `${FREEHAND_HOME:-~/.freehand}/AGENTS.md` (also synced by `deja rules sync`).
 - **Hooks (`deja install freehand-auto`)**: wires `on_session_start` (`hook-context`),
   `pre_bash` (`hook-tool`), `post_bash` (`hook-tool-after`), and `post_turn` (`hook-session-end`)

@@ -971,6 +971,11 @@
       "path": "<tmp>/home/.claw/settings.json"
     },
     {
+      "name": "freehand",
+      "state": "missing",
+      "path": "<tmp>/home/.freehand/config.json"
+    },
+    {
       "name": "reasonix",
       "state": "missing",
       "path": "<tmp>/home/.reasonix/plugins/deja/reasonix-plugin.json"
