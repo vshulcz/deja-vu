@@ -1,6 +1,7 @@
 package harness
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"strings"
@@ -49,13 +50,6 @@ func TestYAMLSectionQuotingCommentBOMAndDropEmptyRegressions(t *testing.T) {
 				line:   `  "a\`,
 				wantOK: false,
 			},
-			{
-				name:     "leading UTF-8 BOM before key",
-				line:     "\xef\xbb\xbfdeja: true",
-				wantKey:  "deja",
-				wantRest: " true",
-				wantOK:   true,
-			},
 		}
 
 		for _, tc := range cases {
@@ -83,8 +77,8 @@ func TestYAMLSectionQuotingCommentBOMAndDropEmptyRegressions(t *testing.T) {
 		if !yamlExactKeyLine(`'ext '' #1': # real comment`, `'ext '' #1':`) {
 			t.Fatal("yamlExactKeyLine failed on single-quoted '' and # inside key")
 		}
-		if !yamlExactKeyLine("\xef\xbb\xbfextensions: # bom + comment\r\n", "extensions:") {
-			t.Fatal("yamlExactKeyLine failed on leading UTF-8 BOM with CRLF and comment")
+		if !yamlExactKeyLine("extensions: # comment\r\n", "extensions:") {
+			t.Fatal("yamlExactKeyLine failed on CRLF and comment")
 		}
 		if yamlExactKeyLine("# extensions:", "extensions:") {
 			t.Fatal("yamlExactKeyLine matched commented-out key")
@@ -127,7 +121,7 @@ func TestYAMLSectionQuotingCommentBOMAndDropEmptyRegressions(t *testing.T) {
 			{
 				name: "BOM on empty section",
 				in:   "\xef\xbb\xbfextensions: # comment\r\nother: 1\r\n",
-				want: "other: 1\r\n",
+				want: "\xef\xbb\xbfother: 1\r\n",
 			},
 			{
 				name: "non-empty section with comment before child is kept",
@@ -221,6 +215,163 @@ func TestYAMLSectionQuotingCommentBOMAndDropEmptyRegressions(t *testing.T) {
 			t.Fatalf("Unwire() lost sibling comment:\n%s", string(afterUnwire))
 		}
 	})
+
+	t.Run("yamlKeyName unwraps single quote pair and unescapes", func(t *testing.T) {
+		cases := []struct {
+			in, want string
+		}{
+			{`deja`, `deja`},
+			{`"deja"`, `deja`},
+			{`'deja'`, `deja`},
+			{`'deja'''`, `deja'`},
+			{`"'deja'"`, `'deja'`},
+			{`"de\"ja"`, `de"ja`},
+			{`"de\\ja"`, `de\ja`},
+		}
+		for _, tc := range cases {
+			if got := yamlKeyName(tc.in); got != tc.want {
+				t.Fatalf("yamlKeyName(%q) = %q, want %q", tc.in, got, tc.want)
+			}
+		}
+
+		p := filepath.Join(t.TempDir(), "quotes.yaml")
+		orig := "mcp_servers:\n  'deja''':\n    enabled: true\n  \"'deja'\":\n    enabled: true\n"
+		if err := os.WriteFile(p, []byte(orig), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		spec := &YAMLSectionSpec{
+			HarnessName: "hermes",
+			Path:        p,
+			SectionKey:  "mcp_servers:",
+		}
+		pr, err := spec.Probe()
+		if err != nil || pr.Wired {
+			t.Fatalf("Probe() on quoted non-deja keys = (%+v, %v), want unwired", pr, err)
+		}
+		if _, err := spec.Unwire(); err != nil {
+			t.Fatalf("Unwire() failed: %v", err)
+		}
+		got, err := os.ReadFile(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(got) != orig {
+			t.Fatalf("Unwire() modified unrelated quoted keys:\ngot:\n%s\nwant:\n%s", got, orig)
+		}
+	})
+
+	t.Run("PadAppendedSection preserves trailing blank lines and unrelated EOF lines", func(t *testing.T) {
+		for _, tc := range []struct {
+			name string
+			orig string
+		}{
+			{name: "single trailing LF", orig: "profile: default\n"},
+			{name: "double trailing LF", orig: "profile: default\n\n"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				p := filepath.Join(t.TempDir(), "config.yaml")
+				if err := os.WriteFile(p, []byte(tc.orig), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				spec := &YAMLSectionSpec{
+					HarnessName:        "hermes",
+					Path:               p,
+					SectionKey:         "mcp_servers:",
+					PadAppendedSection: true,
+				}
+				if _, err := spec.Wire(); err != nil {
+					t.Fatalf("Wire() failed: %v", err)
+				}
+				if _, err := spec.Unwire(); err != nil {
+					t.Fatalf("Unwire() failed: %v", err)
+				}
+				got, err := os.ReadFile(p)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if string(got) != tc.orig {
+					t.Fatalf("round-trip mismatch:\ngot:  %q\nwant: %q", string(got), tc.orig)
+				}
+			})
+		}
+
+		p := filepath.Join(t.TempDir(), "top.yaml")
+		orig := "mcp_servers:\n  deja:\n    enabled: true\nother: 1\n\n"
+		if err := os.WriteFile(p, []byte(orig), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		spec := &YAMLSectionSpec{
+			HarnessName:        "hermes",
+			Path:               p,
+			SectionKey:         "mcp_servers:",
+			DropEmptySection:   true,
+			PadAppendedSection: true,
+		}
+		if _, err := spec.Unwire(); err != nil {
+			t.Fatalf("Unwire() failed: %v", err)
+		}
+		got, err := os.ReadFile(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := "other: 1\n\n"
+		if string(got) != want {
+			t.Fatalf("Unwire() stripped unrelated EOF newline:\ngot:  %q\nwant: %q", string(got), want)
+		}
+	})
+
+	t.Run("BOM doc-end, custom Ops BOM preservation, and yamlInlineValue commented header", func(t *testing.T) {
+		if off := findYAMLDocEndOffset("\xef\xbb\xbf...\n"); off != len(utf8BOM) {
+			t.Fatalf("findYAMLDocEndOffset with BOM = %d, want %d", off, len(utf8BOM))
+		}
+		if got := yamlInlineValue("extensions: # comment\nextensions: {}\n", "extensions:"); got != "{}" {
+			t.Fatalf("yamlInlineValue = %q, want %q", got, "{}")
+		}
+
+		const customPath = "mem.yaml"
+		files := map[string][]byte{
+			customPath: []byte("\xef\xbb\xbfother: 1\n"),
+		}
+		added := map[string]bool{}
+		spec := &YAMLSectionSpec{
+			HarnessName: "custom-ops",
+			Path:        customPath,
+			SectionKey:  "extensions:",
+			Ops: &Ops{
+				ReadFile: func(path string) ([]byte, error) {
+					return files[path], nil
+				},
+				WriteFile: func(path string, old, next []byte) (string, error) {
+					if bytes.Equal(old, next) {
+						return ActionUnchanged, nil
+					}
+					files[path] = append([]byte(nil), next...)
+					return ActionUpdated, nil
+				},
+				RecordBlockAdded: func(path, bp string) {
+					added[path+"\x00"+bp] = true
+				},
+				WasBlockAdded: func(path, bp string) bool {
+					return added[path+"\x00"+bp]
+				},
+				ForgetBlockAdded: func(path, bp string) {
+					delete(added, path+"\x00"+bp)
+				},
+			},
+		}
+		if _, err := spec.Wire(); err != nil {
+			t.Fatalf("Wire() with custom Ops failed: %v", err)
+		}
+		if !bytes.HasPrefix(files[customPath], utf8BOM) {
+			t.Fatalf("Wire() with custom Ops dropped leading BOM: %q", files[customPath])
+		}
+		if _, err := spec.Unwire(); err != nil {
+			t.Fatalf("Unwire() with custom Ops failed: %v", err)
+		}
+		if string(files[customPath]) != "\xef\xbb\xbfother: 1\n" {
+			t.Fatalf("Unwire() with custom Ops = %q, want %q", files[customPath], "\xef\xbb\xbfother: 1\n")
+		}
+	})
 }
 
 func FuzzYAMLSection(f *testing.F) {
@@ -274,6 +425,10 @@ func FuzzYAMLSection(f *testing.F) {
 			PadAppendedSection: mode&8 != 0,
 			CheckInlineValue:   mode&16 != 0,
 		}
+
+		// Capture whether secKey was absent before Wire() so we can verify full round-trip.
+		lfOrig := string(normalizeLF(raw))
+		atBefore, errBefore := yamlTopKeyEnd(ensureTrailingLF(lfOrig), secKey)
 
 		// Probe must never panic.
 		_, _ = spec.Probe()
@@ -339,6 +494,23 @@ func FuzzYAMLSection(f *testing.F) {
 		}
 		if prAfter.Wired {
 			t.Fatalf("Probe().Wired = true after Unwire()")
+		}
+		if errBefore == nil && atBefore < 0 {
+			afterUnwire, rerr := os.ReadFile(p)
+			if rerr != nil {
+				t.Fatal(rerr)
+			}
+			wantLF := ""
+			if lfOrig != "" {
+				wantLF = string(normalizeLF([]byte(ensureTrailingLF(lfOrig))))
+			}
+			if gotLF := string(normalizeLF(afterUnwire)); gotLF != wantLF {
+				t.Fatalf("Wire()+Unwire() round-trip mismatch:\ngot:  %q\nwant: %q", gotLF, wantLF)
+			}
+			wantBOM := bytes.HasPrefix(raw, utf8BOM) && len(afterUnwire) > 0
+			if bytes.HasPrefix(afterUnwire, utf8BOM) != wantBOM {
+				t.Fatalf("Wire()+Unwire() BOM mismatch: got=%v want=%v", bytes.HasPrefix(afterUnwire, utf8BOM), wantBOM)
+			}
 		}
 	})
 }

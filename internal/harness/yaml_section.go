@@ -142,6 +142,7 @@ func (s *YAMLSectionSpec) Wire() (WireResult, error) {
 	if err != nil {
 		return WireResult{}, ops.formatErr(s.Path, err)
 	}
+	restoreBOM := bomRestorer(old)
 	lfOld := string(normalizeLF(old))
 	secKey := s.sectionKey()
 
@@ -156,7 +157,7 @@ func (s *YAMLSectionSpec) Wire() (WireResult, error) {
 		if handled {
 			next := keepTrailingNewline(lfOld, updated)
 			note := s.computeNote(baseNote, disabled, next)
-			out := matchLineEndings(old, []byte(next))
+			out := restoreBOM(matchLineEndings(old, []byte(next)))
 			action, werr := ops.writeConfig(s.Path, old, out)
 			if werr != nil {
 				return WireResult{}, ops.formatErr(s.Path, werr)
@@ -209,7 +210,7 @@ func (s *YAMLSectionSpec) Wire() (WireResult, error) {
 	ops.noteCreatedDirs(filepath.Dir(s.Path))
 	next = keepTrailingNewline(lfOld, next)
 	note := s.computeNote("", disabled, next)
-	out := matchLineEndings(old, []byte(next))
+	out := restoreBOM(matchLineEndings(old, []byte(next)))
 	action, err := ops.writeConfig(s.Path, old, out)
 	if err != nil {
 		return WireResult{}, ops.formatErr(s.Path, err)
@@ -227,6 +228,7 @@ func (s *YAMLSectionSpec) Unwire() (UnwireResult, error) {
 	if len(bytes.TrimSpace(old)) == 0 {
 		return UnwireResult{Path: s.Path, Action: ActionUnchanged}, nil
 	}
+	restoreBOM := bomRestorer(old)
 	lfOld := string(normalizeLF(old))
 	if s.CheckRemovable != nil {
 		if rerr := s.CheckRemovable(lfOld); rerr != nil {
@@ -245,7 +247,7 @@ func (s *YAMLSectionSpec) Unwire() (UnwireResult, error) {
 		}
 	}
 	next = keepTrailingNewline(lfOld, next)
-	out := matchLineEndings(old, []byte(next))
+	out := restoreBOM(matchLineEndings(old, []byte(next)))
 	action, err := ops.writeConfig(s.Path, old, out)
 	if err != nil {
 		return UnwireResult{}, ops.formatErr(s.Path, err)
@@ -270,12 +272,10 @@ func (s *YAMLSectionSpec) wireResult(action string, disabled bool, disFor []stri
 }
 
 func (s *YAMLSectionSpec) dropEmptySection(doc, key string) (string, bool) {
-	trimmed := dropEmptyYAMLKey(doc, key)
+	padBefore := s.PadAppendedSection && (!s.RespectDocEnd || findYAMLDocEndOffset(doc) < 0)
+	trimmed := dropEmptyYAMLKeyWithPad(doc, key, padBefore)
 	if trimmed == doc {
 		return doc, false
-	}
-	if s.PadAppendedSection && strings.TrimSpace(trimmed) != "" && strings.HasSuffix(trimmed, "\n\n") {
-		trimmed = strings.TrimSuffix(trimmed, "\n")
 	}
 	return trimmed, true
 }
@@ -291,7 +291,7 @@ func (s *YAMLSectionSpec) appendNewSection(next, secKey, entry string, ops resol
 			return out
 		}
 	}
-	if s.PadAppendedSection && next != "" && !strings.HasSuffix(next, "\n\n") {
+	if s.PadAppendedSection && next != "" {
 		section = "\n" + section
 	}
 	if !s.DropEmptySection {
@@ -350,10 +350,15 @@ func disabledFor(disabled bool) []string {
 }
 
 func findYAMLDocEndOffset(doc string) int {
+	bomOffset := 0
+	if strings.HasPrefix(doc, string(utf8BOM)) {
+		doc = strings.TrimPrefix(doc, string(utf8BOM))
+		bomOffset = len(utf8BOM)
+	}
 	end, at := -1, 0
 	for _, line := range strings.SplitAfter(doc, "\n") {
 		if yamlDocumentEnd(line) {
-			end = at
+			end = at + bomOffset
 		}
 		at += len(line)
 	}
@@ -385,9 +390,8 @@ func advanceYAMLQuote(s string, i int, quote byte) (int, byte) {
 }
 
 // yamlKeyLine splits a "key: value" line at the mapping colon outside quotes.
-// A leading UTF-8 BOM is stripped before checking indentation/key boundaries.
 func yamlKeyLine(line string) (key, rest string, ok bool) {
-	t := strings.TrimLeft(strings.TrimPrefix(line, string(utf8BOM)), " \t")
+	t := strings.TrimLeft(line, " \t")
 	if t == "" || t[0] == '-' || t[0] == '#' || t[0] == '\r' || t[0] == '\n' {
 		return "", "", false
 	}
@@ -406,7 +410,51 @@ func yamlKeyLine(line string) (key, rest string, ok bool) {
 }
 
 func yamlKeyName(key string) string {
-	return strings.Trim(strings.TrimSpace(key), `"'`)
+	k := strings.TrimSpace(key)
+	if len(k) < 2 {
+		return k
+	}
+	if k[0] == '\'' && k[len(k)-1] == '\'' {
+		return strings.ReplaceAll(k[1:len(k)-1], "''", "'")
+	}
+	if k[0] == '"' && k[len(k)-1] == '"' {
+		return unescapeYAMLDoubleQuoted(k[1 : len(k)-1])
+	}
+	return k
+}
+
+func unescapeYAMLDoubleQuoted(s string) string {
+	if !strings.ContainsRune(s, '\\') {
+		return s
+	}
+	var b strings.Builder
+	b.Grow(len(s))
+	for i := 0; i < len(s); i++ {
+		if s[i] != '\\' || i+1 >= len(s) {
+			b.WriteByte(s[i])
+			continue
+		}
+		i++
+		switch s[i] {
+		case '\\', '"', '/', ' ':
+			b.WriteByte(s[i])
+		case 'n':
+			b.WriteByte('\n')
+		case 'r':
+			b.WriteByte('\r')
+		case 't':
+			b.WriteByte('\t')
+		case '0':
+			b.WriteByte(0)
+		case 'b':
+			b.WriteByte('\b')
+		case 'f':
+			b.WriteByte('\f')
+		default:
+			b.WriteByte(s[i])
+		}
+	}
+	return b.String()
 }
 
 // stripYAMLComment removes an unquoted '#' comment (at start or after space/tab).
@@ -429,9 +477,8 @@ func yamlDocumentEnd(line string) bool {
 	return strings.TrimRight(stripYAMLComment(strings.TrimRight(line, "\r\n")), " \t") == "..."
 }
 
-// yamlIndentWidth returns the number of leading spaces/tabs after any UTF-8 BOM.
+// yamlIndentWidth returns the number of leading spaces/tabs on line.
 func yamlIndentWidth(line string) int {
-	line = strings.TrimPrefix(line, string(utf8BOM))
 	trimmed := strings.TrimLeft(line, " \t")
 	if strings.TrimRight(trimmed, "\r\n") == "" {
 		return len(line)
@@ -444,34 +491,35 @@ func yamlLineBelongsTo(line, parent string) bool {
 }
 
 // yamlExactKeyLine reports whether line is an exact key-only line (such as "extensions:"),
-// tolerating a leading UTF-8 BOM, trailing CRLF/whitespace, and unquoted trailing comments.
+// tolerating trailing CRLF/whitespace and unquoted trailing comments.
 func yamlExactKeyLine(line, key string) bool {
-	line = strings.TrimPrefix(line, string(utf8BOM))
 	line = strings.TrimRight(line, "\r\n")
 	line = stripYAMLComment(line)
 	return strings.TrimSpace(line) == key
 }
 
 func yamlTopKeyEnd(doc, key string) (int, error) {
+	bomOffset := 0
+	if strings.HasPrefix(doc, string(utf8BOM)) {
+		doc = strings.TrimPrefix(doc, string(utf8BOM))
+		bomOffset = len(utf8BOM)
+	}
 	name := strings.TrimSuffix(key, ":")
 	at, found := 0, -1
 	for _, line := range strings.SplitAfter(doc, "\n") {
 		start := at
 		at += len(line)
-		// Strip any leading UTF-8 BOM on a per-line view so column-0 lookup works
-		// even when callers pass un-normalized text, while preserving byte offsets in doc.
-		trimmedLine := strings.TrimPrefix(line, string(utf8BOM))
-		if yamlIndentWidth(trimmedLine) != 0 || strings.HasPrefix(strings.TrimSpace(trimmedLine), "#") {
+		if yamlIndentWidth(line) != 0 || strings.HasPrefix(strings.TrimSpace(line), "#") {
 			continue
 		}
-		if yamlExactKeyLine(trimmedLine, key) {
+		if yamlExactKeyLine(line, key) {
 			if found >= 0 {
 				return -1, fmt.Errorf("%s is written twice at the top level, and only the last one is read — keep one and run this again", key)
 			}
 			found = start + len(line)
 			continue
 		}
-		head, rest, ok := yamlKeyLine(trimmedLine)
+		head, rest, ok := yamlKeyLine(line)
 		if !ok || yamlKeyName(head) != name {
 			continue
 		}
@@ -503,7 +551,7 @@ func yamlTopKeyEnd(doc, key string) (int, error) {
 			found = scan
 		}
 	}
-	return found, nil
+	return found + bomOffset, nil
 }
 
 func yamlKeyBlock(s, key string) string {
@@ -534,13 +582,12 @@ func yamlBlockIndent(block string) string {
 
 func yamlInlineValue(doc, key string) string {
 	for line := range strings.SplitSeq(doc, "\n") {
-		line = strings.TrimPrefix(line, string(utf8BOM))
 		if !strings.HasPrefix(line, key) {
 			continue
 		}
 		rest := strings.TrimSpace(strings.TrimPrefix(line, key))
 		if rest == "" || strings.HasPrefix(rest, "#") {
-			return ""
+			continue
 		}
 		return rest
 	}
@@ -562,11 +609,19 @@ func yamlBlockIsSequence(block string) bool {
 }
 
 func dropEmptyYAMLKey(s, key string) string {
+	return dropEmptyYAMLKeyWithPad(s, key, false)
+}
+
+func dropEmptyYAMLKeyWithPad(s, key string, padBefore bool) string {
+	hasBOM := strings.HasPrefix(s, string(utf8BOM))
+	if hasBOM {
+		s = strings.TrimPrefix(s, string(utf8BOM))
+	}
 	lines := strings.Split(s, "\n")
 	out := make([]string, 0, len(lines))
 	for i := 0; i < len(lines); i++ {
 		// Match top-level empty keys via yamlIndentWidth + yamlExactKeyLine so
-		// trailing tabs, \r, BOM, and inline # comments are handled uniformly.
+		// trailing tabs, \r, and inline # comments are handled uniformly.
 		if yamlIndentWidth(lines[i]) != 0 || !yamlExactKeyLine(lines[i], key) {
 			out = append(out, lines[i])
 			continue
@@ -593,9 +648,18 @@ func dropEmptyYAMLKey(s, key string) string {
 		if j == len(lines) && len(out) > 0 && lines[len(lines)-1] == "" {
 			j--
 		}
+		// When PadAppendedSection inserted a blank line immediately before the dropped
+		// section, remove that single separator line at the drop site rather than at EOF.
+		if padBefore && len(out) > 0 && out[len(out)-1] == "" {
+			out = out[:len(out)-1]
+		}
 		i = j - 1
 	}
-	return strings.Join(out, "\n")
+	res := strings.Join(out, "\n")
+	if hasBOM && res != "" {
+		res = string(utf8BOM) + res
+	}
+	return res
 }
 
 func keepTrailingNewline(old, next string) string {
@@ -611,7 +675,7 @@ func inspectYAMLSection(doc, secKey, entryKey string) YAMLProbeInfo {
 	inSec, childW, inEntry, fieldW := false, -1, false, -1
 	curKey := ""
 	for _, line := range lines {
-		t := strings.TrimSpace(strings.TrimPrefix(line, string(utf8BOM)))
+		t := strings.TrimSpace(line)
 		if t == "" || strings.HasPrefix(t, "#") {
 			continue
 		}
@@ -661,7 +725,7 @@ func removeYAMLSectionEntry(doc, secKey, entryKey string) string {
 	childW := -1
 	for i := 0; i < len(lines); i++ {
 		line := lines[i]
-		t := strings.TrimSpace(strings.TrimPrefix(line, string(utf8BOM)))
+		t := strings.TrimSpace(line)
 		if t != "" && !strings.HasPrefix(t, "#") {
 			w := yamlIndentWidth(line)
 			if w == 0 {
