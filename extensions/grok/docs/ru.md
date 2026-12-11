@@ -10,7 +10,7 @@
 
 ![Демонстрация deja-vu](https://raw.githubusercontent.com/vshulcz/deja-vu/main/assets/demo.gif)
 
-Долговременная локальная память из вашей истории в Claude Code, Codex, Cursor, opencode, Zed и ещё 48 кодинг-агентах. Вся работа идёт через единый Go-бинарник `deja` на локальном диске (`DEJA_OFFLINE=1` отключает ежедневную проверку обновлений).
+Долговременная локальная память из вашей истории в Claude Code, Codex, Cursor, opencode, Zed и ещё 49 кодинг-агентах. Вся работа идёт через единый Go-бинарник `deja` на локальном диске (`DEJA_OFFLINE=1` отключает ежедневную проверку обновлений).
 
 ## Установка
 
@@ -65,4 +65,4 @@ grok plugin install deja
 
 MIT
 
-<!-- source-sha256: ec8464740b4ebf24 -->
+<!-- source-sha256: 8fbcf58bc18df7e4 -->

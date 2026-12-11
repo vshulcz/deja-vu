@@ -10,7 +10,7 @@
 
 ![deja-vu 데모](https://raw.githubusercontent.com/vshulcz/deja-vu/main/assets/demo.gif)
 
-[opencode](https://opencode.ai)에서 같은 머신의 다른 52개 코딩 에이전트(Claude Code, Codex, Cursor, Gemini, Hermes, Zed 등) 기록을 함께 활용할 수 있게 해 주는 플러그인입니다. 단일 Go 바이너리 `deja`와 로컬 BM25 색인을 사용하며 LLM 없이 작동합니다(`DEJA_OFFLINE=1`로 일일 업데이트 확인 비활성화 가능).
+[opencode](https://opencode.ai)에서 같은 머신의 다른 53개 코딩 에이전트(Claude Code, Codex, Cursor, Gemini, Hermes, Zed 등) 기록을 함께 활용할 수 있게 해 주는 플러그인입니다. 단일 Go 바이너리 `deja`와 로컬 BM25 색인을 사용하며 LLM 없이 작동합니다(`DEJA_OFFLINE=1`로 일일 업데이트 확인 비활성화 가능).
 
 ## 설치
 
@@ -82,4 +82,4 @@ git을 통해 `.deja/memory.jsonl`에 검증된 프로젝트 결정 사항과 �
 
 MIT
 
-<!-- source-sha256: 7b70bb33b698db6a -->
+<!-- source-sha256: 00d414c81b37d252 -->

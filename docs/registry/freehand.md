@@ -1,5 +1,7 @@
 # FreeHand session format
 
+- **Last verified:** 2026-12-10
+
 ## Store and files
 
 FreeHand (`microsoft/FreeHand`) stores sessions under `${FREEHAND_HOME:-~/.freehand}/sessions/<session-id>/`

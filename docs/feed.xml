@@ -18,6 +18,13 @@
     <summary>Shared local memory, session history search, cross-agent handoff, and uncommitted code recovery across 54 coding agents (Claude Code, Codex, Cursor, OpenCode, Gemini CLI, OpenClaw and 48 more agents). One Go binary, zero LLM calls.</summary>
   </entry>
   <entry>
+    <title>Compare Claude Code, Codex and Cursor memory — deja-vu</title>
+    <id>https://vshulcz.github.io/deja-vu/guide/compare.html</id>
+    <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/compare.html"></link>
+    <updated>2026-12-11T00:00:00Z</updated>
+    <summary>Compare deja-vu (97.2% R@5 LongMemEval-S, 54 agents) against claude-mem, MemPalace, agentmemory, Mem0, Letta, MCP Memory, CASS, ctx, and agentsview.</summary>
+  </entry>
+  <entry>
     <title>Claude Code, Codex, Cursor and 51 more agents — deja-vu</title>
     <id>https://vshulcz.github.io/deja-vu/guide/harnesses.html</id>
     <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/harnesses.html"></link>
@@ -35,7 +42,7 @@
     <title>deja view — interactive session browser demo — deja-vu</title>
     <id>https://vshulcz.github.io/deja-vu/view/</id>
     <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/view/"></link>
-    <updated>2026-12-11T00:00:00Z</updated>
+    <updated>2026-12-10T00:00:00Z</updated>
     <summary>Interactive demo of deja view: browse and filter coding-agent sessions across Claude Code, Codex, Cursor, OpenClaw and Gemini CLI, inspect the recall audit trail, and view promoted notes.</summary>
   </entry>
   <entry>
@@ -282,12 +289,5 @@
     <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/ru/guide/where-sessions-are-stored.html"></link>
     <updated>2026-12-03T00:00:00Z</updated>
     <summary>Точные пути к файлам и базам SQLite/zstd для Claude Code, Codex CLI, Cursor, OpenCode, Gemini CLI, Zed, Windsurf и других агентов на macOS, Linux и Windows.</summary>
-  </entry>
-  <entry>
-    <title>Configuration: config.toml &amp; embed — deja-vu</title>
-    <id>https://vshulcz.github.io/deja-vu/guide/configuration.html</id>
-    <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/configuration.html"></link>
-    <updated>2026-12-01T00:00:00Z</updated>
-    <summary>Configure deja with ~/.config/deja/config.toml: precedence over wrappers, embed endpoints, periodic background embedding, chmod 600 checks, and doctor.</summary>
   </entry>
 </feed>

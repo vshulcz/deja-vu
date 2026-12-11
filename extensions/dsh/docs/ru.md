@@ -10,7 +10,7 @@
 
 ![Демонстрация deja-vu](https://raw.githubusercontent.com/vshulcz/deja-vu/main/assets/demo.gif)
 
-Плагин `session-query` для DeepSeek Harness (`dsh`) и DSH Desktop (`anywhere-labs/dsh-desktop`). Помимо диалогов самого DSH, индексирует на диске историю ещё 52 кодинг-агента (Claude Code, Codex, Cursor, Gemini, Hermes и др.) через единый Go-бинарник `deja` и локальный BM25 (`DEJA_OFFLINE=1` отключает ежедневную проверку релизов).
+Плагин `session-query` для DeepSeek Harness (`dsh`) и DSH Desktop (`anywhere-labs/dsh-desktop`). Помимо диалогов самого DSH, индексирует на диске историю ещё 53 кодинг-агента (Claude Code, Codex, Cursor, Gemini, Hermes и др.) через единый Go-бинарник `deja` и локальный BM25 (`DEJA_OFFLINE=1` отключает ежедневную проверку релизов).
 
 ## Установка
 
@@ -93,4 +93,4 @@ node --test extensions/dsh/test/*.test.js
 
 Часть [deja-vu](https://github.com/vshulcz/deja-vu). Лицензия MIT.
 
-<!-- source-sha256: 4fff1f36c070fc26 -->
+<!-- source-sha256: ad032216237f1052 -->

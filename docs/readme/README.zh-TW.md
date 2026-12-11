@@ -5,7 +5,7 @@
   </picture>
 </p>
 
-<p align="center"><b>為 53 款程式設計代理提供即裝即用的本機記憶 — 直接讀取磁碟上既有的工作階段紀錄。</b><br>
+<p align="center"><b>為 54 款程式設計代理提供即裝即用的本機記憶 — 直接讀取磁碟上既有的工作階段紀錄。</b><br>
 跨代理工作階段交接 &middot; 跨機器加密 SSH 同步 &middot; <b>0</b> 次 LLM 呼叫、<b>$0</b> API 成本 &middot; SQLite FTS5 &middot; 單一 Go 執行檔。</p>
 
 <!-- lang-switcher:start -->
@@ -41,7 +41,7 @@ curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh | s
 <!-- install-hero:end -->
 
 ```sh
-$ deja "jwt refresh token"             # 跨 53 款程式設計代理的詞法與結構化搜尋
+$ deja "jwt refresh token"             # 跨 54 款程式設計代理的詞法與結構化搜尋
 $ deja handoff --to codex              # 在代理之間交接目標、決策與待辦工作
 $ deja sync ssh devbox                 # 透過 SSH 在多台機器間同步加密工作階段與記憶
 $ deja restore internal/auth/jwt.go    # 救回在 git commit 前被覆寫的編輯片段
@@ -52,7 +52,7 @@ $ deja blame internal/auth/jwt.go:42   # 追蹤是哪個代理工作階段撰寫
 
 程式設計代理早已將對話紀錄寫入本機 JSONL 與 SQLite（`~/.claude`、`~/.codex`、Cursor `state.vscdb`、OpenCode、Gemini CLI、Hermes 與其餘已支援的代理）。`deja` 直接原地索引這些既有檔案並存入 `~/.cache/deja` 下的僅附加倒排索引，透過終端機 TUI、CLI、MCP 伺服器與生命週期 hooks 提供檢索與交接能力。
 
-- **第一天起即支援回溯查詢。** 無需背景錄製常駐程式或 API 金鑰，安裝完成即可搜尋全部[五十三個代理](#supported-harnesses)的既有紀錄。
+- **第一天起即支援回溯查詢。** 無需背景錄製常駐程式或 API 金鑰，安裝完成即可搜尋全部[五十四個代理](#supported-harnesses)的既有紀錄。
 - **跨越 `/compact` 與上下文重置。** 在壓縮開始時擷取進行中任務、已定案決策、相關檔案與驗證指令，並於下一輪注入有界限的恢復摘要（[詳情](../compaction.md)）。
 - **跨代理工作交接（`deja handoff`）。** 在不同代理之間傳遞目標、常駐規範、異動檔案、通過的檢查與未完成工作。
 - **跨機器加密 SSH 同步（`deja sync ssh`）。** 透過單一 SSH 指令在本機工作站與遠端開發機之間雙向同步加密工作階段差異、釘選記憶與刪除標記。
@@ -245,7 +245,7 @@ $ deja "jwt refresh token"
 
 ## 支援的代理
 
-全部五十三款程式設計代理共用同一份索引、CLI 與 MCP 伺服器（支援 `DEJA_*_ROOT` 與上游路徑環境變數；[工作階段格式登錄表](https://vshulcz.github.io/deja-vu/registry/README.html)）。TRAE IDE 的紀錄儲存於加密資料庫，因此 `deja install trae-ide` 僅接線 MCP 與 skill（於 IDE 設定啟用後可透過 `trae-ide-auto` 掛載 hooks）而不解析對話庫。
+全部五十四款程式設計代理共用同一份索引、CLI 與 MCP 伺服器（支援 `DEJA_*_ROOT` 與上游路徑環境變數；[工作階段格式登錄表](https://vshulcz.github.io/deja-vu/registry/README.html)）。TRAE IDE 的紀錄儲存於加密資料庫，因此 `deja install trae-ide` 僅接線 MCP 與 skill（於 IDE 設定啟用後可透過 `trae-ide-auto` 掛載 hooks）而不解析對話庫。
 
 <!-- matrix:start -->
 Claude Code &middot; Codex CLI &middot; Cursor &middot; opencode &middot; Gemini CLI &middot; Antigravity &middot; OpenClaw &middot; Hermes &middot; Zed &middot; aider &middot; Amp &middot; Ante &middot; FreeHand &middot; Cherry Studio &middot; Claw Code &middot; Cline &middot; CodeArts Desktop &middot; CodeBuddy Code &middot; CodeWhale &middot; Command Code &middot; Continue &middot; Copilot CLI &middot; VS Code Copilot Chat &middot; Crush &middot; DeepSeek Harness &middot; Devin CLI &middot; Doubao &middot; gajae-code &middot; Goose &middot; Grok Build &middot; JetBrains AI Assistant &middot; Junie &middot; Kilo Code &middot; Kimchi Coding &middot; Kimi Code &middot; Kiro &middot; MiniMax Code &middot; MiMo-Code &middot; Muse Code &middot; TeleAgent &middot; Omnigent &middot; omp (Oh My Pi) &middot; Orca &middot; pi &middot; prime-agent (PrimeIntellect) &middot; Qoder &middot; Qwen Code &middot; GigaCode CLI &middot; Reasonix &middot; Roo Code &middot; Senpi &middot; TRAE CLI &middot; Windsurf / Devin Desktop &middot; ZCode.
@@ -402,7 +402,7 @@ deja bench read       # SQLite 儲存庫解析擴展性基準
 
 | 模型架構 | 安裝前既有紀錄 | 擷取步驟 | 執行期相依 | 檔案恢復 |
 | --- | --- | --- | --- | --- |
-| **deja-vu**（對話紀錄索引） | 完整涵蓋 53 個代理既有機史 | 無須 | 單一 Go 執行檔 | `deja restore <path>` |
+| **deja-vu**（對話紀錄索引） | 完整涵蓋 54 個代理既有機史 | 無須 | 單一 Go 執行檔 | `deja restore <path>` |
 | 向後紀錄型 MCP 伺服器 | 安裝後從空開始 | 明確寫入或觀察者 hook | 背景行程 / LLM 呼叫 | 無 |
 | 原始紀錄 grep | 完整文字檔 | 無須 | 人工比對，雜訊高 | 無 |
 
@@ -449,4 +449,4 @@ rm -rf ~/.cache/deja ~/.local/share/deja ~/.config/deja
 
 MIT © [Vladislav Shulcz](https://github.com/vshulcz)
 
-<!-- source-sha256: a9c74f339cc13fce -->
+<!-- source-sha256: e2f34dd7d250a3fe -->

@@ -52,7 +52,7 @@
 - [Codex CLI memories & config](https://vshulcz.github.io/deja-vu/guide/codex-memories-config.html): `~/.codex/config.toml` `[features]`, `AGENTS.md` 32 KiB limit, `/hooks` trust approval, and `[mcp_servers.deja]`
 - [Cursor MCP memory setup](https://vshulcz.github.io/deja-vu/guide/cursor-mcp-memory.html): configuring `~/.cursor/mcp.json` and hooks alongside `.cursor/rules/*.mdc` and `state.vscdb`
 - [Project memory in the repository](https://vshulcz.github.io/deja-vu/guide/repo-memory.html): commit picked decisions, rejected approaches, and gotchas into `.deja/memory.jsonl` for teammates
-- [Where history lives](https://vshulcz.github.io/deja-vu/guide/where-sessions-are-stored.html): the conversation history file each of the fifty-three agents writes, and its format
+- [Where history lives](https://vshulcz.github.io/deja-vu/guide/where-sessions-are-stored.html): the conversation history file each of the fifty-four agents writes, and its format
 - [Recover overwritten files](https://vshulcz.github.io/deja-vu/guide/recover-overwritten-files.html): restore uncommitted code an agent replaced before git commit via `deja restore`
 - [Recover a deleted Claude Code session](https://vshulcz.github.io/deja-vu/guide/recover-a-deleted-session.html): reopen or keep searchable a session Claude Code purged under `cleanupPeriodDays`
 - [Claude Code: No conversation found with session ID](https://vshulcz.github.io/deja-vu/guide/no-conversation-found-claude-code.html): why `--resume` fails across directories or after 30-day cleanup, and how to recover the transcript

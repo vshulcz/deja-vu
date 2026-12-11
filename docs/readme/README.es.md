@@ -5,7 +5,7 @@
   </picture>
 </p>
 
-<p align="center"><b>Memoria local instantánea para 53 agentes de programación — lee los registros de sesión que ya tienes en disco.</b><br>
+<p align="center"><b>Memoria local instantánea para 54 agentes de programación — lee los registros de sesión que ya tienes en disco.</b><br>
 Traspaso entre agentes &middot; sincronización SSH cifrada entre equipos &middot; <b>0</b> llamadas a LLM, <b>$0</b> costo de API &middot; SQLite FTS5 &middot; binario Go único.</p>
 
 <!-- lang-switcher:start -->
@@ -41,7 +41,7 @@ curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh | s
 <!-- install-hero:end -->
 
 ```sh
-$ deja "jwt refresh token"             # búsqueda léxica y estructural en 53 agentes de programación
+$ deja "jwt refresh token"             # búsqueda léxica y estructural en 54 agentes de programación
 $ deja handoff --to codex              # transferir objetivo, decisiones y trabajo pendiente entre agentes
 $ deja sync ssh devbox                 # sincroniza sesiones y memoria cifradas entre equipos por SSH
 $ deja restore internal/auth/jwt.go    # recuperar ediciones sobrescritas antes de git commit
@@ -52,7 +52,7 @@ $ deja blame internal/auth/jwt.go:42   # rastrear qué sesión de agente escribi
 
 Los agentes de programación ya guardan sus transcripciones localmente en almacenes JSONL y SQLite (`~/.claude`, `~/.codex`, Cursor `state.vscdb`, OpenCode, Gemini CLI, Hermes y el resto de los clientes compatibles). `deja` indexa esas transcripciones directamente en un índice invertido append-only bajo `~/.cache/deja` y expone la memoria mediante TUI en terminal, CLI, servidor MCP y hooks de ciclo de vida.
 
-- **Funciona desde el primer día sobre el historial existente.** Busca en transcripciones ya guardadas de los [53 agentes](#supported-harnesses) sin daemon de captura en segundo plano ni claves API.
+- **Funciona desde el primer día sobre el historial existente.** Busca en transcripciones ya guardadas de los [54 agentes](#supported-harnesses) sin daemon de captura en segundo plano ni claves API.
 - **Sobrevive a `/compact` y reinicios de contexto.** Extrae trabajo pendiente, decisiones tomadas, archivos tocados y comandos de verificación antes de compactar, e inyecta un paquete de recuperación acotado en el siguiente turno ([detalles](../compaction.md)).
 - **Traspaso entre agentes (`deja handoff`).** Transfiere objetivo, reglas persistentes, archivos tocados, validaciones aprobadas y trabajo abierto de un cliente a otro.
 - **Sincronización SSH cifrada entre máquinas (`deja sync ssh`).** Intercambia deltas de sesiones cifradas, memorias fijadas y registros eliminados entre estaciones de trabajo y devboxes remotos.
@@ -245,7 +245,7 @@ Referencia: [comandos CLI](https://vshulcz.github.io/deja-vu/guide/commands.html
 
 ## Agentes compatibles
 
-Los 53 agentes de programación compatibles comparten un único índice, CLI y servidor MCP (`DEJA_*_ROOT` y las variables de entorno originales se respetan; [registro de formatos de sesión](https://vshulcz.github.io/deja-vu/registry/README.html)). TRAE IDE cifra su base de chat, por lo que `deja install trae-ide` configura MCP y skills (además de hooks con `trae-ide-auto` si los activas en el IDE) sin leer las transcripciones.
+Los 54 agentes de programación compatibles comparten un único índice, CLI y servidor MCP (`DEJA_*_ROOT` y las variables de entorno originales se respetan; [registro de formatos de sesión](https://vshulcz.github.io/deja-vu/registry/README.html)). TRAE IDE cifra su base de chat, por lo que `deja install trae-ide` configura MCP y skills (además de hooks con `trae-ide-auto` si los activas en el IDE) sin leer las transcripciones.
 
 <!-- matrix:start -->
 Claude Code &middot; Codex CLI &middot; Cursor &middot; opencode &middot; Gemini CLI &middot; Antigravity &middot; OpenClaw &middot; Hermes &middot; Zed &middot; aider &middot; Amp &middot; Ante &middot; FreeHand &middot; Cherry Studio &middot; Claw Code &middot; Cline &middot; CodeArts Desktop &middot; CodeBuddy Code &middot; CodeWhale &middot; Command Code &middot; Continue &middot; Copilot CLI &middot; VS Code Copilot Chat &middot; Crush &middot; DeepSeek Harness &middot; Devin CLI &middot; Doubao &middot; gajae-code &middot; Goose &middot; Grok Build &middot; JetBrains AI Assistant &middot; Junie &middot; Kilo Code &middot; Kimchi Coding &middot; Kimi Code &middot; Kiro &middot; MiniMax Code &middot; MiMo-Code &middot; Muse Code &middot; TeleAgent &middot; Omnigent &middot; omp (Oh My Pi) &middot; Orca &middot; pi &middot; prime-agent (PrimeIntellect) &middot; Qoder &middot; Qwen Code &middot; GigaCode CLI &middot; Reasonix &middot; Roo Code &middot; Senpi &middot; TRAE CLI &middot; Windsurf / Devin Desktop &middot; ZCode.
@@ -402,7 +402,7 @@ deja bench read       # benchmark de escala para lectores SQLite
 
 | Modelo | Historial previo a instalar | Paso de captura | Dependencia en tiempo de ejecución | Recuperación de archivos |
 | --- | --- | --- | --- | --- |
-| **deja-vu** (índice de transcripciones) | Almacenes completos en 53 clientes | Ninguno | Binario Go único | `deja restore <path>` |
+| **deja-vu** (índice de transcripciones) | Almacenes completos en 54 clientes | Ninguno | Binario Go único | `deja restore <path>` |
 | Servidores MCP de registro futuro | Empiezan vacíos | Escrituras explícitas / hooks observadores | Trabajador en segundo plano / llamadas LLM | No |
 | Grep directo sobre transcripciones | Logs completos | Ninguno | Búsqueda manual, mucho ruido | No |
 
@@ -449,4 +449,4 @@ Reporta fallos en [GitHub Issues](https://github.com/vshulcz/deja-vu/issues) y p
 
 MIT © [Vladislav Shulcz](https://github.com/vshulcz)
 
-<!-- source-sha256: a9c74f339cc13fce -->
+<!-- source-sha256: e2f34dd7d250a3fe -->

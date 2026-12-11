@@ -10,7 +10,7 @@
 
 ![deja-vu デモ](https://raw.githubusercontent.com/vshulcz/deja-vu/main/assets/demo.gif)
 
-DeepSeek Harness（`dsh`）および DSH Desktop（`anywhere-labs/dsh-desktop`）向けの `session-query` プラグインです。DSH 自身の会話履歴に加えて、同じマシン上の他 52 種類のコーディングエージェント（Claude Code・Codex・Cursor・Gemini・Hermes など）が保存した履歴を単一 Go バイナリ `deja` とローカル BM25 検索で横断参照します（`DEJA_OFFLINE=1` で日次チェック停止）。
+DeepSeek Harness（`dsh`）および DSH Desktop（`anywhere-labs/dsh-desktop`）向けの `session-query` プラグインです。DSH 自身の会話履歴に加えて、同じマシン上の他 53 種類のコーディングエージェント（Claude Code・Codex・Cursor・Gemini・Hermes など）が保存した履歴を単一 Go バイナリ `deja` とローカル BM25 検索で横断参照します（`DEJA_OFFLINE=1` で日次チェック停止）。
 
 ## インストール
 
@@ -93,4 +93,4 @@ node --test extensions/dsh/test/*.test.js
 
 [deja-vu](https://github.com/vshulcz/deja-vu) の一部です。MIT。
 
-<!-- source-sha256: 4fff1f36c070fc26 -->
+<!-- source-sha256: ad032216237f1052 -->
