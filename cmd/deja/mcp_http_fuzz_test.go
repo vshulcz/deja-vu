@@ -67,6 +67,10 @@ func TestIsLoopbackHostIPv6Zone(t *testing.T) {
 		{"192.168.1.1", false},
 		{"evil.com", false},
 		{"", false},
+		// Percent-encoded zone-like suffix on an IPv4 address must be rejected.
+		// url.Parse("http://127.0.0.1%25evil.com:8788").Hostname() == "127.0.0.1%evil.com"
+		{"127.0.0.1%evil.com", false},
+		{"127.0.0.1%25evil.com", false},
 	} {
 		got := isLoopbackHost(h.host)
 		if got != h.want {
@@ -124,7 +128,7 @@ func FuzzMCPHTTPSessionAndHeader(f *testing.F) {
 	f.Fuzz(func(t *testing.T, raw string) {
 		sessID := cleanMCPSessionID(raw)
 		if sessID != "" {
-			for i := 0; i < len(sessID); i++ {
+			for i := range len(sessID) {
 				b := sessID[i]
 				if b < 0x21 || b > 0x7e {
 					t.Fatalf("cleanMCPSessionID(%q) = %q contains non-printable byte 0x%02x at pos %d", raw, sessID, b, i)
@@ -137,7 +141,7 @@ func FuzzMCPHTTPSessionAndHeader(f *testing.F) {
 
 		headerVal := cleanMCPHeaderText(raw, 512)
 		if headerVal != "" {
-			for i := 0; i < len(headerVal); i++ {
+			for i := range len(headerVal) {
 				b := headerVal[i]
 				if b < 0x20 || b > 0x7e {
 					t.Fatalf("cleanMCPHeaderText(%q) = %q contains non-printable byte 0x%02x at pos %d", raw, headerVal, b, i)
@@ -150,8 +154,8 @@ func FuzzMCPHTTPSessionAndHeader(f *testing.F) {
 	})
 }
 
-// FuzzMCPHTTPPost fuzzes serveMCPHTTPPost with adversarial JSON bodies and
-// headers to ensure it never panics and always writes a valid HTTP response.
+// FuzzMCPHTTPPostHandler fuzzes serveMCPHTTPPost with adversarial JSON bodies
+// and headers to ensure it never panics and always writes a valid HTTP response.
 func FuzzMCPHTTPPostHandler(f *testing.F) {
 	f.Add(`{"jsonrpc":"2.0","id":1,"method":"ping"}`, "", "")
 	f.Add(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`, "", "")

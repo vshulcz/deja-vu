@@ -127,10 +127,18 @@ func isLoopbackHost(host string) bool {
 	if strings.EqualFold(h, "localhost") {
 		return true
 	}
-	// Strip IPv6 zone ID (e.g. "::1%lo0" or "fe80::1%eth0") before parsing,
-	// since net.ParseIP returns nil when a zone identifier is present.
-	if idx := strings.IndexByte(h, '%'); idx != -1 {
-		h = h[:idx]
+	// url.Hostname() percent-decodes %25 -> % before passing the hostname here,
+	// so a crafted Origin like "http://127.0.0.1%25evil.com" arrives as
+	// "127.0.0.1%evil.com".  Zone IDs (e.g. "::1%lo0") are only valid for IPv6
+	// addresses (which contain ":").  Any "%" in an address without a leading ":"
+	// means the value is not a bare IP, so we reject it rather than silently
+	// stripping the suffix and treating it as a loopback.
+	if idx := strings.IndexByte(h, '%'); idx >= 0 {
+		base := h[:idx]
+		if !strings.ContainsRune(base, ':') {
+			return false
+		}
+		h = base
 	}
 	ip := net.ParseIP(h)
 	return ip != nil && ip.IsLoopback()
