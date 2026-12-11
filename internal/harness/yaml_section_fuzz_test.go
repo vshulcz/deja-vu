@@ -248,8 +248,8 @@ func TestYAMLSectionQuotingCommentBOMAndDropEmptyRegressions(t *testing.T) {
 		if err != nil || pr.Wired {
 			t.Fatalf("Probe() on quoted non-deja keys = (%+v, %v), want unwired", pr, err)
 		}
-		if _, err := spec.Unwire(); err != nil {
-			t.Fatalf("Unwire() failed: %v", err)
+		if _, uerr := spec.Unwire(); uerr != nil {
+			t.Fatalf("Unwire() failed: %v", uerr)
 		}
 		got, err := os.ReadFile(p)
 		if err != nil {
@@ -307,8 +307,8 @@ func TestYAMLSectionQuotingCommentBOMAndDropEmptyRegressions(t *testing.T) {
 			DropEmptySection:   true,
 			PadAppendedSection: true,
 		}
-		if _, err := spec.Unwire(); err != nil {
-			t.Fatalf("Unwire() failed: %v", err)
+		if _, uerr := spec.Unwire(); uerr != nil {
+			t.Fatalf("Unwire() failed: %v", uerr)
 		}
 		got, err := os.ReadFile(p)
 		if err != nil {

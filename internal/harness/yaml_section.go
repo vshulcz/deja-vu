@@ -349,12 +349,15 @@ func disabledFor(disabled bool) []string {
 	return nil
 }
 
-func findYAMLDocEndOffset(doc string) int {
-	bomOffset := 0
-	if strings.HasPrefix(doc, string(utf8BOM)) {
-		doc = strings.TrimPrefix(doc, string(utf8BOM))
-		bomOffset = len(utf8BOM)
+func stripLeadingBOM(doc string) (string, int) {
+	if after, ok := strings.CutPrefix(doc, string(utf8BOM)); ok {
+		return after, len(utf8BOM)
 	}
+	return doc, 0
+}
+
+func findYAMLDocEndOffset(doc string) int {
+	doc, bomOffset := stripLeadingBOM(doc)
 	end, at := -1, 0
 	for _, line := range strings.SplitAfter(doc, "\n") {
 		if yamlDocumentEnd(line) {
@@ -499,11 +502,7 @@ func yamlExactKeyLine(line, key string) bool {
 }
 
 func yamlTopKeyEnd(doc, key string) (int, error) {
-	bomOffset := 0
-	if strings.HasPrefix(doc, string(utf8BOM)) {
-		doc = strings.TrimPrefix(doc, string(utf8BOM))
-		bomOffset = len(utf8BOM)
-	}
+	doc, bomOffset := stripLeadingBOM(doc)
 	name := strings.TrimSuffix(key, ":")
 	at, found := 0, -1
 	for _, line := range strings.SplitAfter(doc, "\n") {
