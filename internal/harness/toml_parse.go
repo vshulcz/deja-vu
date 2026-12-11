@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
 type tomlBlock struct {
@@ -44,7 +46,7 @@ func validateTOMLSyntaxAndArrayConflict(s string, targetSegs []string) error {
 	for _, b := range blocks {
 		if b.arrayTable && tomlPathHasPrefix(targetSegs, b.headerPath) {
 			return fmt.Errorf(
-				"line %d declares %s as an array of tables, and the %s table deja adds would define it twice — write it as %s tables or add deja by hand",
+				"line %d declares %s as an array of tables, and the %s table deja adds would define it twice - write it as %s tables or add deja by hand",
 				b.startLine, strings.Join(b.headerPath, "."), hdr, hdr,
 			)
 		}
@@ -105,7 +107,7 @@ func checkTOMLInlineConflict(s string, targetSegs []string) error {
 					fullSegs := append(append([]string(nil), curTable...), keySegs...)
 					if tomlPathHasPrefix(targetSegs, fullSegs) || tomlPathHasPrefix(fullSegs, targetSegs) {
 						return fmt.Errorf(
-							"line %d sets %s inline, and the %s table deja adds would define it twice — write it as %s tables or add deja by hand",
+							"line %d sets %s inline, and the %s table deja adds would define it twice - write it as %s tables or add deja by hand",
 							idx+1, strings.Join(fullSegs, "."), hdr, hdr,
 						)
 					}
@@ -168,18 +170,34 @@ func parseTOMLHeaderLine(trimmed string) ([]string, bool, bool) {
 	return segs, false, len(segs) > 0
 }
 
+// isTOMLBareKeyChar reports whether c is a valid TOML bare-key character
+// (ASCII letter, digit, underscore, or hyphen per the TOML spec).
+func isTOMLBareKeyChar(c byte) bool {
+	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-'
+}
+
+// parseTOMLDottedKey parses a TOML dotted key and returns its segments.
+// Returns nil on any syntax error.
+//
+// Validation enforced:
+//   - Bare key characters are restricted to [a-zA-Z0-9_-].
+//   - After a quoted segment closes, the next non-whitespace character must be
+//     '.' (another segment follows) or end-of-string; e.g. "a""b" and "a"b are
+//     both rejected.
 func parseTOMLDottedKey(raw string) []string {
 	var segs []string
 	var cur strings.Builder
 	inQuote := byte(0)
 	escaped := false
-	afterSeg := false // true once a segment (bare or quoted) has just been completed
-	for i := range len(raw) {
+	afterSeg := false // true once a quoted segment has just been completed
+	i := 0
+	for i < len(raw) {
 		c := raw[i]
 		if inQuote != 0 {
 			if inQuote == '"' && !escaped && c == '\\' {
 				escaped = true
 				cur.WriteByte(c)
+				i++
 				continue
 			}
 			if c == inQuote && !escaped {
@@ -195,16 +213,40 @@ func parseTOMLDottedKey(raw string) []string {
 				segs = append(segs, s)
 				cur.Reset()
 				afterSeg = true
-				continue
+				i++
+				// After a quoted segment, the next non-whitespace must be '.' or end.
+				j := i
+				for j < len(raw) && (raw[j] == ' ' || raw[j] == '\t') {
+					j++
+				}
+				if j >= len(raw) {
+					return segs
+				}
+				if raw[j] == '.' {
+					i = j + 1
+					afterSeg = false
+					// Guard against trailing dot.
+					k := i
+					for k < len(raw) && (raw[k] == ' ' || raw[k] == '\t') {
+						k++
+					}
+					if k >= len(raw) {
+						return nil // trailing dot
+					}
+					continue
+				}
+				return nil // invalid character after quoted segment (e.g. "a""b" or "a"b)
 			}
 			escaped = false
 			cur.WriteByte(c)
+			i++
 			continue
 		}
 		if c == '"' || c == '\'' {
 			inQuote = c
 			afterSeg = false
 			cur.Reset()
+			i++
 			continue
 		}
 		if c == '.' {
@@ -217,17 +259,45 @@ func parseTOMLDottedKey(raw string) []string {
 			}
 			cur.Reset()
 			afterSeg = false
+			i++
 			continue
 		}
-		if c != ' ' && c != '\t' {
-			afterSeg = false
+		// Whitespace is allowed around dots between segments.
+		if c == ' ' || c == '\t' {
+			if cur.Len() > 0 {
+				// Whitespace after a bare segment: peek ahead for '.' or end.
+				j := i
+				for j < len(raw) && (raw[j] == ' ' || raw[j] == '\t') {
+					j++
+				}
+				if j >= len(raw) {
+					segs = append(segs, cur.String())
+					return segs
+				}
+				if raw[j] == '.' {
+					segs = append(segs, cur.String())
+					cur.Reset()
+					afterSeg = false
+					i = j + 1
+					continue
+				}
+				return nil // invalid character after bare segment
+			}
+			// Leading whitespace or whitespace after a dot - skip.
+			i++
+			continue
 		}
+		if !isTOMLBareKeyChar(c) {
+			return nil // invalid bare key character
+		}
+		afterSeg = false
 		cur.WriteByte(c)
+		i++
 	}
 	if inQuote != 0 {
 		return nil // unterminated quoted key
 	}
-	if p := strings.TrimSpace(cur.String()); p != "" {
+	if p := cur.String(); p != "" {
 		segs = append(segs, p)
 		return segs
 	}
@@ -239,7 +309,8 @@ func parseTOMLDottedKey(raw string) []string {
 
 // unescapeTOMLBasicString processes TOML escape sequences in the raw content of
 // a double-quoted basic string (the caller strips the surrounding quotes first).
-// Returns ("", false) for any unrecognised or malformed escape sequence.
+// Returns ("", false) for any unrecognised or malformed escape sequence, and
+// also for Unicode code points that are surrogates or above MaxRune.
 func unescapeTOMLBasicString(s string) (string, bool) {
 	if !strings.ContainsRune(s, '\\') {
 		return s, true
@@ -282,6 +353,9 @@ func unescapeTOMLBasicString(s string) (string, bool) {
 			if err != nil {
 				return "", false
 			}
+			if r > uint64(unicode.MaxRune) || !utf8.ValidRune(rune(r)) {
+				return "", false
+			}
 			b.WriteRune(rune(r))
 			i += 4
 		case 'U':
@@ -290,6 +364,9 @@ func unescapeTOMLBasicString(s string) (string, bool) {
 			}
 			r, err := strconv.ParseUint(s[i+1:i+9], 16, 32)
 			if err != nil {
+				return "", false
+			}
+			if r > uint64(unicode.MaxRune) || !utf8.ValidRune(rune(r)) {
 				return "", false
 			}
 			b.WriteRune(rune(r))

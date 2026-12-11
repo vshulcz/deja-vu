@@ -131,6 +131,9 @@ func FuzzTOMLParseAndWire(f *testing.F) {
 		"[[mcp_servers.deja]]\ncommand = \"/deja\"\n",
 		"not toml at all",
 		"[mcp_servers.deja]\ncommand = \"/deja\"\nenabled = false\n\n[mcp_servers.deja.env]\nFOO = \"bar\"\n",
+		// Seed from removed fuzz corpus (42cac7236511167f).
+		`0"""`,
+
 	}
 	for _, s := range seeds {
 		f.Add(s)
