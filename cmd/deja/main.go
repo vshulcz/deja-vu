@@ -700,6 +700,7 @@ func cmdIndex(dir string, rest []string) error {
 	// publishes its phases to the status file.
 	phases := !quiet && !logoWanted(os.Stdout) && os.Getenv("DEJA_WARMUP_SENTINEL") == ""
 	skippedBefore := index.SkippedThisRun()
+	skippedHarnessesBefore := index.SkippedByHarnessThisRun()
 	build := func() error {
 		if phases {
 			index.SetPhaseLines(said)
@@ -745,6 +746,10 @@ func cmdIndex(dir string, rest []string) error {
 	// run is where someone is looking at the counts — doctor knowing about it
 	// is not the same as saying it here (#818).
 	unread := sayUnreadable(dir)
+	skipped := index.SkippedThisRun() - skippedBefore
+	if quiet && skipped > 0 {
+		saySkipped(skippedHarnessesBefore, index.SkippedByHarnessThisRun(), skipped)
+	}
 	// An exclusion applies at ingest, so it covers nothing already indexed —
 	// and the sequence someone actually performs is to set the pattern, run
 	// this command, and sync. That used to return silently having applied
@@ -810,7 +815,7 @@ func cmdIndex(dir string, rest []string) error {
 	if allowPartial {
 		return nil
 	}
-	return partialIndex(unread, index.SkippedThisRun()-skippedBefore)
+	return partialIndex(unread, skipped)
 }
 
 // exitPartial is the status of a `deja index` that wrote the index but left
@@ -867,6 +872,34 @@ func sayUnreadable(dir string) int {
 			name, e.FailedFiles, pluralS(e.FailedFiles), pluralWhich(e.FailedFiles))
 	}
 	return total
+}
+
+func saySkipped(before, after map[string]int, total int) {
+	delta := map[string]int{}
+	for h, n := range after {
+		if d := n - before[h]; d > 0 {
+			delta[h] = d
+		}
+	}
+	if len(delta) == 0 {
+		fmt.Fprintf(os.Stderr, "deja: %d line%s skipped, deja could not read %s — `deja doctor` names the file\n",
+			total, pluralS(total), pluralThem(total))
+		return
+	}
+	harnesses := make([]string, 0, len(delta))
+	for h := range delta {
+		harnesses = append(harnesses, h)
+	}
+	slices.Sort(harnesses)
+	for _, h := range harnesses {
+		n := delta[h]
+		name := h
+		if h == "deja" {
+			name = "your notes"
+		}
+		fmt.Fprintf(os.Stderr, "deja: %s: %d %s%s skipped, deja could not read %s — `deja doctor` names the file\n",
+			name, n, sources.SkippedNoun(h), pluralS(n), pluralThem(n))
+	}
 }
 
 func cmdHookContext(dir string, rest []string) error {
