@@ -13,6 +13,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/vshulcz/deja-vu/internal/cjkfold"
 	"github.com/vshulcz/deja-vu/internal/query"
 )
 
@@ -279,11 +280,18 @@ func isPastePathToken(w string) bool {
 // termsFrom runs the three passes — identifiers, CJK bigrams, Cyrillic words —
 // over one part of the prompt until add reports the budget filled.
 func termsFrom(prompt string, seen map[string]bool, add func(string) bool) {
-	fields := strings.FieldsFunc(strings.ToLower(prompt), func(r rune) bool {
+	// Fullwidth forms fold first, so ＡＰＩ is api. Above U+0400 only letters
+	// and digits are wordy: "，" and "？" are punctuation in any width, and
+	// counting them as word runes glued a Chinese question into one field.
+	fields := strings.FieldsFunc(strings.ToLower(cjkfold.WidthString(prompt)), func(r rune) bool {
 		wordy := (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') ||
-			r == '-' || r == '_' || r == '.' || r == '/' || r >= 0x400
+			r == '-' || r == '_' || r == '.' || r == '/' ||
+			(r >= 0x400 && (unicode.IsLetter(r) || unicode.IsDigit(r) || unicode.Is(unicode.Mn, r)))
 		return !wordy
 	})
+	// A field is cut where the script changes: "上次redis超时" holds the
+	// identifier redis, which techTerm below can only see on its own.
+	fields = splitUnspacedBoundaries(fields)
 	for _, f := range fields {
 		// A word at the end of a sentence arrives with its full stop attached,
 		// and the dot then does two things at once: it marks the token as an
@@ -727,3 +735,24 @@ var cyrPromptStop = map[string]bool{
 // ranking already scored every session in the project, and this only takes more
 // of what it produced.
 const Candidates = 32
+
+// splitUnspacedBoundaries cuts every field where it passes between an unspaced
+// script (Han, kana, Hangul, Thai) and anything else, the way the index cuts a
+// word. Edge punctuation left on a Latin piece is trimmed by the caller.
+func splitUnspacedBoundaries(fields []string) []string {
+	out := fields[:0:0]
+	for _, f := range fields {
+		start := 0
+		prev := false
+		for i, r := range f {
+			u := cjkfold.Unspaced(r)
+			if i > 0 && u != prev {
+				out = append(out, f[start:i])
+				start = i
+			}
+			prev = u
+		}
+		out = append(out, f[start:])
+	}
+	return out
+}

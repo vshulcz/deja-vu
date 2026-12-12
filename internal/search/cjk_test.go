@@ -194,3 +194,36 @@ func TestACrossScriptMatchScoresLikeAnyOther(t *testing.T) {
 		}
 	}
 }
+
+// The postings key fullwidth forms as ASCII, so a query typed with a Chinese
+// input method reaches plain-ASCII records and the other way round. The scorer
+// retried the fold only when the query was CJK or the record held fullwidth
+// forms, so ５０２ against "returned 502" found the session and scored it zero.
+func TestFullwidthQueryScoresAnASCIIRecord(t *testing.T) {
+	now := time.Now()
+	ascii := model.Session{
+		Harness: "claude", Project: "app", ID: "ascii", Updated: now,
+		Messages: []model.Message{{Role: "user", Text: "the api gateway returned 502"}},
+	}
+	wide := model.Session{
+		Harness: "claude", Project: "app", ID: "wide", Updated: now,
+		Messages: []model.Message{{Role: "user", Text: "登录接口返回４０４，ＡＰＩ路由是不是写错了"}},
+	}
+	for _, tc := range []struct{ query, want string }{
+		{"５０２", "ascii"},
+		{"ＡＰＩ ｇａｔｅｗａｙ", "ascii"},
+		{`"ａｐｉ ｇａｔｅｗａｙ"`, "ascii"},
+		{"404", "wide"},
+	} {
+		hits, err := runScored([]model.Session{ascii, wide}, Options{Query: tc.query, All: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(hits) != 1 || hits[0].Session.ID != tc.want {
+			t.Fatalf("%s: got %d hits, want only %s", tc.query, len(hits), tc.want)
+		}
+		if hits[0].Count == 0 || hits[0].Score == 0 {
+			t.Errorf("%s: %s counted %d and scored %v", tc.query, tc.want, hits[0].Count, hits[0].Score)
+		}
+	}
+}

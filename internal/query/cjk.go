@@ -1,6 +1,7 @@
 package query
 
 import (
+	"strings"
 	"unicode/utf8"
 
 	"github.com/vshulcz/deja-vu/internal/cjkfold"
@@ -37,15 +38,22 @@ func ExpandCJKTokens(toks []string) []string {
 			out = append(out, t)
 			continue
 		}
-		if !allCJK {
-			// A glued CJK+latin token keeps its whole form as a key: that is
-			// exactly what the index emits for such text.
-			out = append(out, t)
-		}
 		i := 0
 		for i < len(runes) {
 			if !cjkfold.Unspaced(runes[i]) {
-				i++
+				// A glued CJK+latin token is cut where the script changes, as
+				// the index cuts it: "redis超时" asks for redis and 超时, and
+				// the whole glued form is a key no text is stored under.
+				j := i
+				for j < len(runes) && !cjkfold.Unspaced(runes[j]) {
+					j++
+				}
+				if !allCJK {
+					if seg := strings.Trim(string(runes[i:j]), "._-/"); len(seg) >= 2 {
+						out = append(out, seg)
+					}
+				}
+				i = j
 				continue
 			}
 			j := i
