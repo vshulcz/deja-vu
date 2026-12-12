@@ -99,20 +99,9 @@ func TestIndexQuietCleanRunStaysSilent(t *testing.T) {
 }
 
 func TestSaySkippedFallbackWithoutHarnessMap(t *testing.T) {
-	r, w, err := os.Pipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	orig := os.Stderr
-	os.Stderr = w
-	saySkipped(nil, nil, 1)
-	os.Stderr = orig
-	_ = w.Close()
-
-	buf := make([]byte, 256)
-	n, _ := r.Read(buf)
-	_ = r.Close()
-	got := string(buf[:n])
+	got := captureStderr(t, func() {
+		saySkipped(nil, nil, 1)
+	})
 	want := "deja: 1 line skipped, deja could not read it — `deja doctor` names the file\n"
 	if got != want {
 		t.Fatalf("stderr = %q, want %q", got, want)
