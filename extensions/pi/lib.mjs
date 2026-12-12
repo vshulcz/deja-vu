@@ -1,4 +1,4 @@
-import { accessSync, chmodSync, constants, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs"
+import { accessSync, chmodSync, constants, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { createRequire } from "node:module"
 import { homedir, tmpdir } from "node:os"
 import { dirname, isAbsolute, join, win32 } from "node:path"
@@ -320,15 +320,75 @@ export function findOnPath(env = process.env, platform = process.platform, exist
   return null
 }
 
-export function wellKnown(home = homedir(), platform = process.platform, env = process.env) {
+function winGetPackageBinaries(local, platform = process.platform, readdir = readdirSync) {
+  if (platform !== "win32") return []
+  const root = win32.join(local, "Microsoft", "WinGet", "Packages")
+  let entries
+  try {
+    entries = readdir(root, { withFileTypes: true })
+  } catch {
+    return []
+  }
+
+  const out = []
+  const seen = new Set()
+  const push = (p) => {
+    const key = p.toLowerCase()
+    if (seen.has(key)) return
+    seen.add(key)
+    out.push(p)
+  }
+
+  const dirs = entries
+    .filter((e) => e && typeof e.isDirectory === "function" && e.isDirectory())
+    .map((e) => e.name)
+    .sort()
+    .slice(0, 200)
+
+  for (const dir of dirs) {
+    const base = win32.join(root, dir)
+    push(win32.join(base, "deja.exe"))
+    let children
+    try {
+      children = readdir(base, { withFileTypes: true })
+    } catch {
+      continue
+    }
+    for (const child of children
+      .filter((e) => e && typeof e.isDirectory === "function" && e.isDirectory())
+      .map((e) => e.name)
+      .sort()
+      .slice(0, 50)) {
+      push(win32.join(base, child, "deja.exe"))
+    }
+  }
+  return out
+}
+
+export function wellKnown(home = homedir(), platform = process.platform, env = process.env, deps = {}) {
   if (platform === "win32") {
     const local = (env && env.LOCALAPPDATA) || win32.join(home, "AppData", "Local")
-    return [
+    const scoop = typeof env?.SCOOP === "string" ? env.SCOOP.trim() : ""
+    const userProfile = typeof env?.USERPROFILE === "string" ? env.USERPROFILE.trim() : ""
+    const scoopHome = userProfile || home
+    const candidates = [
       win32.join(local, "deja", "bin", "deja.exe"),
       win32.join(local, "Programs", "deja", "deja.exe"),
+      win32.join(local, "Microsoft", "WinGet", "Links", "deja.exe"),
+      ...winGetPackageBinaries(local, platform, deps.readdir ?? readdirSync),
+      ...(scoop ? [win32.join(scoop, "shims", "deja.exe")] : []),
+      ...(scoopHome ? [win32.join(scoopHome, "scoop", "shims", "deja.exe")] : []),
       win32.join(home, ".local", "bin", "deja.exe"),
       win32.join(home, "go", "bin", "deja.exe"),
     ]
+
+    const seen = new Set()
+    return candidates.filter((candidate) => {
+      const normalized = win32.normalize(candidate).toLowerCase()
+      if (seen.has(normalized)) return false
+      seen.add(normalized)
+      return true
+    })
   }
   return [
     join(home, ".local", "bin", "deja"),
@@ -345,6 +405,7 @@ export function resolveDeja(setting, opts = {}) {
   const platform = opts.platform ?? process.platform
   const arch = opts.arch ?? process.arch
   const exists = opts.exists ?? isExecutableFile
+  const readdir = opts.readdir ?? readdirSync
   const bundledResolve = opts.bundledResolve ?? ((pkg) => require.resolve(pkg))
   const exe = platform === "win32" ? "deja.exe" : "deja"
   const explicit = typeof setting === "string" ? setting.trim() : ""
@@ -362,7 +423,7 @@ export function resolveDeja(setting, opts = {}) {
   const fromPath = findOnPath(env, platform, exists)
   if (fromPath) return fromPath
 
-  for (const candidate of wellKnown(home, platform, env)) {
+  for (const candidate of wellKnown(home, platform, env, { readdir })) {
     if (exists(candidate, platform)) return candidate
   }
 
