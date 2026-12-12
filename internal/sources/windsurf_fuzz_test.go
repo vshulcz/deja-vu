@@ -88,8 +88,8 @@ func TestWindsurfURIAndTimestamp(t *testing.T) {
 func TestWindsurfPBTimestampValidation(t *testing.T) {
 	tests := []struct {
 		name    string
-		sec     int64
-		nsec    int64
+		sec     uint64
+		nsec    uint32
 		wantErr bool
 		want    time.Time
 	}{
@@ -108,7 +108,7 @@ func TestWindsurfPBTimestampValidation(t *testing.T) {
 		{
 			name:    "negative nsec rejected",
 			sec:     1700000000,
-			nsec:    -1,
+			nsec:    ^uint32(0),
 			wantErr: true,
 		},
 		{
@@ -120,7 +120,7 @@ func TestWindsurfPBTimestampValidation(t *testing.T) {
 		{
 			name:    "nsec above 1e9 rejected",
 			sec:     1700000000,
-			nsec:    2_500_000_000,
+			nsec:    2_100_000_000,
 			wantErr: true,
 		},
 	}
@@ -129,10 +129,10 @@ func TestWindsurfPBTimestampValidation(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			var msg pbMsg
 			if tc.sec != 0 {
-				msg = msg.varint(1, uint64(tc.sec))
+				msg = msg.varint(1, tc.sec)
 			}
 			if tc.nsec != 0 {
-				msg = msg.varint(2, uint64(int32(tc.nsec)))
+				msg = msg.varint(2, uint64(tc.nsec))
 			}
 			got, err := pbTimestamp(msg)
 			if tc.wantErr {
@@ -160,7 +160,7 @@ func FuzzWindsurfMetadata(f *testing.F) {
 	f.Add([]byte(pbMsg(nil).bytes(2, pbMsg(nil).varint(1, 1700000000).varint(2, ^uint64(0)))))
 	f.Add([]byte{})
 
-	f.Fuzz(func(t *testing.T, data []byte) {
+	f.Fuzz(func(_ *testing.T, data []byte) {
 		var tr windsurfTrajectory
 		err := decodeWindsurfMetadata(data, &tr)
 		if err != nil {
