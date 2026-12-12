@@ -3,7 +3,9 @@ package sources
 import (
 	"encoding/json"
 	"maps"
+	"math"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/vshulcz/deja-vu/internal/model"
@@ -165,6 +167,9 @@ func flatRoleResultExitCode(result map[string]any) (int, bool) {
 	if bad, _ := result["is_error"].(bool); bad {
 		return 1, true
 	}
+	if strings.HasPrefix(strings.TrimSpace(body), "<tool_use_error>") {
+		return 1, true
+	}
 	if id, _ := result["tool_use_id"].(string); id != "" {
 		return 0, true
 	}
@@ -191,12 +196,13 @@ func parseExitStatusLine(body string) (int, bool) {
 			}
 		}
 	}
-	colonLine := first
-	if at := strings.Index(colonLine, " ("); at > 0 && strings.HasSuffix(colonLine, ")") {
-		colonLine = colonLine[:at]
-	}
-	if n, ok := statusCode(colonLine, "Exit code: ", ""); ok {
-		return n, true
+	for _, line := range []string{first, last} {
+		if at := strings.Index(line, " ("); at > 0 && strings.HasSuffix(line, ")") {
+			line = line[:at]
+		}
+		if n, ok := statusCode(line, "Exit code: ", ""); ok {
+			return n, true
+		}
 	}
 	return 0, false
 }
@@ -215,12 +221,28 @@ func anyInt(v any) (int, bool) {
 	case int:
 		return n, true
 	case int64:
+		if int64(int(n)) != n {
+			return 0, false
+		}
 		return int(n), true
 	case float64:
-		return int(n), n == float64(int(n))
+		if math.IsNaN(n) || math.IsInf(n, 0) || n != math.Trunc(n) {
+			return 0, false
+		}
+		if n < math.MinInt64 || n >= math.MaxInt64 {
+			return 0, false
+		}
+		i := int64(n)
+		if float64(i) != n || int64(int(i)) != i {
+			return 0, false
+		}
+		return int(i), true
 	case json.Number:
-		i, err := n.Int64()
-		return int(i), err == nil
+		i, err := strconv.ParseInt(n.String(), 10, 64)
+		if err != nil || int64(int(i)) != i {
+			return 0, false
+		}
+		return int(i), true
 	}
 	return 0, false
 }
