@@ -10,7 +10,7 @@ import (
 func writeManifestJSON(t *testing.T, dir string, cwd, workspaceRoot string) string {
 	t.Helper()
 	manifest := clineManifest{
-		CWD:         cwd,
+		CWD:           cwd,
 		WorkspaceRoot: workspaceRoot,
 	}
 	b, err := json.Marshal(manifest)
@@ -24,77 +24,66 @@ func writeManifestJSON(t *testing.T, dir string, cwd, workspaceRoot string) stri
 	return p
 }
 
-func setupClineSessionDirTest(t *testing.T, manifestPath string) string {
-	t.Helper()
-	dir := filepath.Dir(manifestPath)
-	base := filepath.Base(dir)
-	manifestDir := filepath.Join(dir, base+".json")
-	if err := os.WriteFile(manifestDir, []byte(""), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	return manifestPath
-}
-
 func TestClineSessionDirWindowsPath(t *testing.T) {
 	tests := []struct {
-		name     string
-		cwd      string
-		root     string
-		want     string // expected result from ClineSessionDir, "" if not absolute
+		name string
+		cwd  string
+		root string
+		want string // expected result from ClineSessionDir, "" if not absolute
 	}{
 		{
-			name:    "windows drive backslash path recognized as absolute on POSIX",
-			cwd:     "C:\\Users\\alex\\repo",
-			root:    "",
-			want:    "C:\\Users\\alex\\repo",
+			name: "windows drive backslash path recognized as absolute on POSIX",
+			cwd:  "C:\\Users\\alex\\repo",
+			root: "",
+			want: "C:\\Users\\alex\\repo",
 		},
 		{
-			name:    "windows drive forward slash path recognized as absolute on POSIX",
-			cwd:     "C:/Users/alex/repo",
-			root:    "",
-			want:    "C:/Users/alex/repo",
+			name: "windows drive forward slash path recognized as absolute on POSIX",
+			cwd:  "C:/Users/alex/repo",
+			root: "",
+			want: "C:/Users/alex/repo",
 		},
 		{
-			name:    "UNC path with double backslash recognized as absolute on POSIX",
-			cwd:     "",
-			root:    "\\\\server\\share\\repo",
-			want:    "\\\\server\\share\\repo",
+			name: "UNC path with double backslash recognized as absolute on POSIX",
+			cwd:  "",
+			root: "\\\\server\\share\\repo",
+			want: "\\\\server\\share\\repo",
 		},
 		{
-			name:    "UNC path with double forward slash recognized as absolute on POSIX",
-			cwd:     "",
-			root:    "//server/share/repo",
-			want:    "//server/share/repo",
+			name: "UNC path with double forward slash recognized as absolute on POSIX",
+			cwd:  "",
+			root: "//server/share/repo",
+			want: "//server/share/repo",
 		},
 		{
-			name:    "POSIX absolute path still works",
-			cwd:     "/home/alice/repo",
-			root:    "",
-			want:    "/home/alice/repo",
+			name: "POSIX absolute path still works",
+			cwd:  "/home/alice/repo",
+			root: "",
+			want: "/home/alice/repo",
 		},
 		{
-			name:    "relative path returns empty",
-			cwd:     "src",
-			root:    "",
-			want:    "",
+			name: "relative path returns empty",
+			cwd:  "src",
+			root: "",
+			want: "",
 		},
 		{
-			name:    "empty CWD and WorkspaceRoot returns empty",
-			cwd:     "",
-			root:    "",
-			want:    "",
+			name: "empty CWD and WorkspaceRoot returns empty",
+			cwd:  "",
+			root: "",
+			want: "",
 		},
 		{
-			name:    "empty CWD with Windows drive root",
-			cwd:     "",
-			root:    "D:/work/app",
-			want:    "D:/work/app",
+			name: "empty CWD with Windows drive root",
+			cwd:  "",
+			root: "D:/work/app",
+			want: "D:/work/app",
 		},
 		{
-			name:    "empty CWD with UNC path",
-			cwd:     "",
-			root:    "\\\\server\\share\\repo",
-			want:    "\\\\server\\share\\repo",
+			name: "empty CWD with UNC path",
+			cwd:  "",
+			root: "\\\\server\\share\\repo",
+			want: "\\\\server\\share\\repo",
 		},
 	}
 
@@ -106,19 +95,19 @@ func TestClineSessionDirWindowsPath(t *testing.T) {
 			// Set up the expected directory structure for ClineSessionDir
 			// ClineSessionDir(path) where path = manifestPath:
 			//   sessionDir = filepath.Dir(path)
-		 //   reads filepath.Join(sessionDir, filepath.Base(sessionDir)+".json")
-		 //
-		 // To make this work, we need the manifest at the right location.
+			//   reads filepath.Join(sessionDir, filepath.Base(sessionDir)+".json")
+			//
+			// To make this work, we need the manifest at the right location.
 			// If path = /tmp/xxx/manifest.json, then:
-		 //   sessionDir = /tmp/xxx
-		 //   filepath.Base(sessionDir) = "xxx"
-		 //   reads /tmp/xxx/manifest.json only if Base(sessionDir) == "manifest"
-		 //
-		// Actually, let me just call ClineSessionDir with the path to the manifest,
-		// and it will read the manifest from beside it using the sessionDir/Base pattern.
-		// The convention is: if path is sessions/<id>/<id>.json, it reads <id>.json beside <id>.
-		//
-		// For testing, let me just test the core condition logic directly.
+			//   sessionDir = /tmp/xxx
+			//   filepath.Base(sessionDir) = "xxx"
+			//   reads /tmp/xxx/manifest.json only if Base(sessionDir) == "manifest"
+			//
+			// Actually, let me just call ClineSessionDir with the path to the manifest,
+			// and it will read the manifest from beside it using the sessionDir/Base pattern.
+			// The convention is: if path is sessions/<id>/<id>.json, it reads <id>.json beside <id>.
+			//
+			// For testing, let me just test the core condition logic directly.
 			_ = manifestPath
 			checkCondition(t, tt.name, tt.cwd, tt.root, tt.want)
 		})
@@ -126,6 +115,7 @@ func TestClineSessionDirWindowsPath(t *testing.T) {
 }
 
 func checkCondition(t *testing.T, name, cwd, root, want string) {
+	t.Helper()
 	c := firstNonEmpty(cwd, root)
 	abs := windowsAbsolutePath(c) || filepath.IsAbs(c)
 	if want == "" {
@@ -143,10 +133,10 @@ func checkCondition(t *testing.T, name, cwd, root, want string) {
 
 func TestClineSessionDirDirectCondition(t *testing.T) {
 	tests := []struct {
-		name   string
-		cwd    string
-		root   string
-		isAbs  bool
+		name  string
+		cwd   string
+		root  string
+		isAbs bool
 	}{
 		{"win drive backslash", "C:\\\\Users\\\\alice\\\\repo", "", true},
 		{"win drive forward", "C:/Users/alice/repo", "", true},

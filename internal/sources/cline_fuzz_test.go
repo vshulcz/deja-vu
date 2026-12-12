@@ -2,19 +2,9 @@ package sources
 
 import (
 	"encoding/json"
-	"os"
 	"path/filepath"
 	"testing"
 )
-
-func writeFuzzJSON(t *testing.T, dir string, data []byte) string {
-	t.Helper()
-	p := filepath.Join(dir, "data.json")
-	if err := os.WriteFile(p, data, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	return p
-}
 
 // FuzzParseClineTask fuzzes ParseClineFile with various JSON inputs,
 // including Windows and UNC workspace paths on POSIX hosts.
@@ -32,7 +22,7 @@ func FuzzParseClineTask(f *testing.F) {
 	for _, data := range testData {
 		f.Add(data)
 	}
-	f.Fuzz(func(t *testing.T, data []byte) {
+	f.Fuzz(func(_ *testing.T, data []byte) {
 		var man clineManifest
 		if err := json.Unmarshal(data, &man); err != nil {
 			return
