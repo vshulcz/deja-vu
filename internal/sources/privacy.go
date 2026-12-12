@@ -68,8 +68,8 @@ const harnessExcludePrefix = "harness:"
 //
 // The prefix is what keeps the two namespaces apart, in both directions: a
 // plain `opencode` line is a project pattern and does not exclude the store of
-// that name, and a `harness:opencode` line carries its prefix into the project
-// matcher below, where it matches no project anyone has.
+// that name, and a `harness:opencode` line never reaches the project matcher
+// (NewExcluder leaves it out).
 func ExcludedHarnesses() map[string]bool {
 	out := map[string]bool{}
 	for _, pattern := range ExclusionPatterns() {
@@ -95,8 +95,21 @@ func HarnessExcluded(name string) bool { return ExcludedHarnesses()[strings.ToLo
 // on a large batch.
 type Excluder struct{ patterns []string }
 
-// NewExcluder builds an Excluder from the current exclusion patterns.
-func NewExcluder() Excluder { return Excluder{patterns: ExclusionPatterns()} }
+// NewExcluder builds an Excluder from the current project patterns. A
+// `harness:` line names a store, not a project, so it is left out here and
+// read by ExcludedHarnesses instead.
+func NewExcluder() Excluder { return Excluder{patterns: projectPatterns()} }
+
+// projectPatterns is ExclusionPatterns less its `harness:` lines.
+func projectPatterns() []string {
+	var out []string
+	for _, pattern := range ExclusionPatterns() {
+		if !strings.HasPrefix(pattern, harnessExcludePrefix) {
+			out = append(out, pattern)
+		}
+	}
+	return out
+}
 
 // Empty reports whether no pattern is set.
 func (e Excluder) Empty() bool { return len(e.patterns) == 0 }
@@ -108,10 +121,9 @@ func (e Excluder) Match(project string) bool {
 	project = strings.ToLower(project)
 	bare := model.BareProject(project)
 	for _, pattern := range e.patterns {
-		// A `harness:` line names a store, not a project. Left in the pattern
-		// list it would exclude any project whose name contains the harness's —
-		// `harness:continue` would take out a project called "continue-deploy".
-		if strings.Contains(project, pattern) {
+		// The substring test reads the bare name: against "imported:payments"
+		// a pattern such as "import" would exclude every imported session.
+		if strings.Contains(bare, pattern) {
 			return true
 		}
 		// path.Match, not filepath.Match: a project name is a "/"-separated
@@ -139,19 +151,25 @@ func ExcludedProject(project string) bool { return NewExcluder().Match(project) 
 // the project stayed searchable and kept going out over sync (#1307). Order and
 // case do not matter — the same set written differently is the same set, and a
 // reshuffled exclude file is not a reason to tell someone to rebuild.
+//
+// An excluded store counts however it was named: a `harness:` line and
+// DEJA_EXCLUDE_HARNESSES both keep it out of the next rebuild, so both are
+// written here as the same `harness:<name>` rule.
 func ExclusionFingerprint() string {
-	patterns := ExclusionPatterns()
+	rules := projectPatterns()
+	for name := range ExcludedHarnesses() {
+		rules = append(rules, harnessExcludePrefix+name)
+	}
 	// "none" rather than an empty string: an index built with no exclusions has
 	// recorded that fact, and a manifest written before this existed has not.
 	// Collapsing the two would have kept the note silent in the ordinary case —
 	// index first, decide a project is private afterwards.
-	if len(patterns) == 0 {
+	if len(rules) == 0 {
 		return "none"
 	}
-	sorted := append([]string(nil), patterns...)
-	sort.Strings(sorted)
+	sort.Strings(rules)
 	h := fnv.New64a()
-	for _, p := range sorted {
+	for _, p := range rules {
 		_, _ = h.Write([]byte(p))
 		_, _ = h.Write([]byte{0})
 	}
