@@ -89,6 +89,64 @@ func TestSplitInlineBlocksEdgeCases(t *testing.T) {
 		if !strings.HasPrefix(speech, "[tool_use Huge]") {
 			t.Fatalf("expected oversized unclosed payload to fall back to speech, got %q", speech[:min(len(speech), 40)])
 		}
+
+		singleLineHuge := "[tool_use Huge1] {" + strings.Repeat("a", maxInlineToolJSONBytes+16)
+		blks, speech = splitInlineBlocks(singleLineHuge)
+		if len(blks) != 0 || speech != singleLineHuge {
+			t.Fatalf("single-line oversized fallback failed: blks=%d", len(blks))
+		}
+	})
+
+	t.Run("malformed tool_use headers and invalid JSON shapes fall back to speech", func(t *testing.T) {
+		cases := []struct {
+			name  string
+			input string
+		}{
+			{
+				name:  "unclosed bracket in header",
+				input: "[tool_use Read\n{\"a\": 1}",
+			},
+			{
+				name:  "empty tool name",
+				input: "[tool_use ]\n{\"a\": 1}",
+			},
+			{
+				name:  "tool name with space",
+				input: "[tool_use Bad Name]\n{\"a\": 1}",
+			},
+			{
+				name:  "header at EOF with no body",
+				input: "[tool_use Read]\n   ",
+			},
+			{
+				name:  "header followed by non-JSON text",
+				input: "[tool_use Read]\nnot a json object",
+			},
+			{
+				name:  "trailing non-whitespace after closing brace",
+				input: "[tool_use Read] {\n  \"a\": 1\n} trailing",
+			},
+			{
+				name:  "balanced braces but invalid JSON syntax",
+				input: "[tool_use Read] {\n  unquoted_key: 1\n}",
+			},
+			{
+				name:  "unclosed quote on a line inside JSON",
+				input: "[tool_use Read] {\n  \"a\": \"unterminated\n}",
+			},
+		}
+
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				blks, speech := splitInlineBlocks(tc.input)
+				if len(blks) != 0 {
+					t.Fatalf("got %d blocks, want 0: %#v", len(blks), blks)
+				}
+				if speech != strings.TrimSpace(tc.input) {
+					t.Fatalf("speech = %q, want %q", speech, strings.TrimSpace(tc.input))
+				}
+			})
+		}
 	})
 }
 
