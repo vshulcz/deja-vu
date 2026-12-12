@@ -163,6 +163,9 @@ func Grid(m Mood) [][]byte {
 	}
 	if ears := Ears[m.EarSet]; ears != nil {
 		for i, row := range ears {
+			if i >= len(g) {
+				break
+			}
 			g[i] = []byte(row)
 		}
 	}
@@ -184,9 +187,6 @@ type Path struct {
 	Fill string
 	D    string
 }
-
-// run is one horizontal stretch of cells of a single colour within a row.
-type run struct{ c0, c1 int }
 
 // cellsPath writes cells as path data as few rectangles as it can: adjacent
 // cells merge across a row, and a row's stretch merges downwards for as long as

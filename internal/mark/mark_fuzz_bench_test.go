@@ -61,15 +61,41 @@ func FuzzMarkCellsPath(f *testing.F) {
 
 func BenchmarkCellsPath(b *testing.B) {
 	var cells []Cell
-	for r := 0; r < 16; r++ {
-		for c := 0; c < 16; c++ {
+	for r := range 16 {
+		for c := range 16 {
 			if (r/2+c/3)%2 == 0 {
 				cells = append(cells, Cell{Row: r, Col: c})
 			}
 		}
 	}
 	b.ReportAllocs()
-	for i := 0; i < b.N; i++ {
+	for range b.N {
 		cellsPath(cells, 0, 0, 10)
+	}
+}
+
+func TestGridOutOfRange(t *testing.T) {
+	m := Mood{}
+	origEars, origTails, origEyes := Ears[m.EarSet], Tails[m.TailSet], Eyes[m.EyeSet]
+	t.Cleanup(func() {
+		Ears[m.EarSet], Tails[m.TailSet], Eyes[m.EyeSet] = origEars, origTails, origEyes
+	})
+	ears := make([]string, len(Body)+3)
+	for i := range ears {
+		ears[i] = "ab"
+	}
+	Ears[m.EarSet] = ears
+	bad := []Cell{
+		{Row: -1, Col: 0},
+		{Row: 0, Col: -1},
+		{Row: len(Body), Col: 0},
+		{Row: 0, Col: 1 << 20},
+		{Row: 1 << 20, Col: 1 << 20},
+	}
+	Tails[m.TailSet] = bad
+	Eyes[m.EyeSet] = bad
+	g := Grid(m)
+	if len(g) != len(Body) {
+		t.Errorf("len(Grid) = %d, want %d", len(g), len(Body))
 	}
 }
