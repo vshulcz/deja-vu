@@ -136,7 +136,7 @@ export async function onRequest(body, ctx = {}) {
   const query = (ctx.query ?? "").trim() || turn.text.trim();
   if (!query || query.length < 4) {
     ctx.report?.("skipped");
-    return changed ? cloned : undefined;
+    return changed && fits(cloned) ? cloned : undefined;
   }
 
   const bin = getBin();
