@@ -50,6 +50,7 @@ const antigravityRulesFooter = "\n\n" +
 var antigravityPluginRules = "# deja\n\n" + tier1Guidance("`<plan>`/`invoke_subagent`") + "\n"
 
 var retiredAntigravityPluginRules = []string{
+	"# deja\n\n" + retiredTier1Guidance0256("`<plan>`/`invoke_subagent`") + "\n",
 	antigravityRulesHeader +
 		"Before your first edit in a task — and mid-task whenever a concrete name\n" +
 		"appears (repo, service, file, flag, error, or prior claim), batching a recall\n" +

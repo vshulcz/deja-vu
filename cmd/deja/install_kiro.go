@@ -67,6 +67,15 @@ Outside a session: %s search -- "<query>".
 `, exe)
 }
 
+func retiredKiroSteering0256(exe string) string {
+	return "---\ninclusion: always\n---\n\n" + retiredTier1Guidance0256("plans/subagents") + fmt.Sprintf("\nOutside a session: %s search -- \"<query>\".\n", exe)
+}
+
+func isRetiredKiroSteering(exe, other string) bool {
+	return sameTextExceptExe(retiredKiroSteering(exe), other, exe) ||
+		sameTextExceptExe(retiredKiroSteering0256(exe), other, exe)
+}
+
 func installKiroSteering(exe string, uninstall bool) (installResult, error) {
 	if !uninstall && skippingGuidance {
 		return installResult{}, nil
@@ -74,7 +83,7 @@ func installKiroSteering(exe string, uninstall bool) (installResult, error) {
 	path := kiroSteeringPath()
 	if uninstall {
 		if _, err := os.Stat(path); err == nil {
-			if b, rerr := os.ReadFile(path + ".bak"); rerr == nil && sameTextExceptExe(retiredKiroSteering(exe), string(b), exe) {
+			if b, rerr := os.ReadFile(path + ".bak"); rerr == nil && isRetiredKiroSteering(exe, string(b)) {
 				if rerr := os.Remove(path + ".bak"); rerr != nil {
 					return installResult{}, rerr
 				}

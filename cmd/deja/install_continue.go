@@ -94,7 +94,14 @@ func installContinue(exe string, uninstall bool) (installResult, error) {
 		note = withOtherDejaNames("", yamlDejaEntryNames(next, "mcpServers:"))
 	}
 	a, err := writeIfChanged(path, old, []byte(next))
-	return installResult{Path: path, Action: a, Note: note}, err
+	if err != nil {
+		return installResult{}, err
+	}
+	dropRes, err := installTier1DropIn(filepath.Join(sources.ContinueRoot(), "rules", "deja.md"), tier1DropInMarkdown(), retiredTier1DropIns(), false, uninstall)
+	if err != nil {
+		return installResult{}, err
+	}
+	return wroteAll(installResult{Path: path, Action: a, Note: note}, dropRes), nil
 }
 
 // appendYAMLListItem puts item at the end of key's block, or writes the key

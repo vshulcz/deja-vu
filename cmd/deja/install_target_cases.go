@@ -46,7 +46,15 @@ func installTargetCase(target string) (installTargetFunc, bool) {
 		"kimi":             installKimiMCP,
 		"kimi-auto":        installTargetKimiAuto,
 		"zed": func(exe string, uninstall bool) (installResult, error) {
-			return installZedMCP(sources.ZedSettingsPath(), exe, uninstall)
+			mcp, err := installZedMCP(sources.ZedSettingsPath(), exe, uninstall)
+			if err != nil {
+				return installResult{}, err
+			}
+			fg, err := installMCPFencedGuidance(filepath.Join(filepath.Dir(sources.ZedSettingsPath()), "AGENTS.md"), 0, nil, uninstall)
+			if err != nil {
+				return installResult{}, err
+			}
+			return wroteAll(mcp, fg), nil
 		},
 		"devin":             installDevinMCP,
 		"devin-auto":        installDevinAuto,
@@ -286,17 +294,23 @@ func installTargetKimiAuto(exe string, uninstall bool) (installResult, error) {
 func installClineMCP(exe string, uninstall bool) (installResult, error) {
 	path := sources.ClineMCPSettingsPath()
 	res, err := wireRegisteredMCP("cline", exe, uninstall)
-	if err != nil || uninstall || skippingMCP {
-		return res, err
-	}
-	changed, err := rooAllowDejasTool(path)
 	if err != nil {
 		return installResult{}, err
 	}
-	if changed && res.Action == "unchanged" {
-		res.Action = "updated"
+	if !uninstall && !skippingMCP {
+		changed, err := rooAllowDejasTool(path)
+		if err != nil {
+			return installResult{}, err
+		}
+		if changed && res.Action == "unchanged" {
+			res.Action = "updated"
+		}
 	}
-	return res, nil
+	dropRes, err := installMCPTier1DropIn(filepath.Join(sources.ClinePluginsDir(), "rules", "deja.md"), tier1DropInMarkdown(), retiredTier1DropIns(), false, uninstall)
+	if err != nil {
+		return installResult{}, err
+	}
+	return wroteAll(res, dropRes), nil
 }
 
 // installTargetClineAuto wires cline's MCP entry and its plugin.

@@ -747,14 +747,13 @@ func repoRulesDriftNote(cwd string) string {
 	}
 	var names []string
 	var fingerprints []string
-	for _, rel := range []string{
-		"CLAUDE.md",
-		"AGENTS.md",
-		".cursorrules",
-		".windsurfrules",
-		filepath.Join(".github", "copilot-instructions.md"),
-	} {
-		b, err := os.ReadFile(filepath.Join(cwd, rel))
+	for _, rel := range repoConventionHubFiles {
+		full := filepath.Join(cwd, filepath.FromSlash(rel))
+		fi, err := os.Stat(full)
+		if err != nil || !fi.Mode().IsRegular() {
+			continue
+		}
+		b, err := os.ReadFile(full)
 		if err != nil {
 			continue
 		}

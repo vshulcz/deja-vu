@@ -83,10 +83,13 @@ func installWindsurf(exe string, uninstall bool) (installResult, error) {
 // off half-way, or one that pushes the user's own rules past the cut, is worse
 // than none, and the skill still carries the guidance.
 func installWindsurfRules(uninstall bool) (installResult, error) {
+	return installFencedGuidanceFile(windsurfRulesPath(), windsurfRulesCap, windsurfRulesOverNote, uninstall)
+}
+
+func installFencedGuidanceFile(path string, capRunes int, overNote func(int) string, uninstall bool) (installResult, error) {
 	if !uninstall && skippingGuidance {
 		return installResult{}, nil
 	}
-	path := windsurfRulesPath()
 	old, err := readConfig(path)
 	if err != nil {
 		return installResult{}, err
@@ -109,11 +112,31 @@ func installWindsurfRules(uninstall bool) (installResult, error) {
 		a, werr := writeIfChanged(path, old, []byte(next))
 		return installResult{Path: path, Action: a}, werr
 	}
-	if n := utf8.RuneCountInString(next); n > windsurfRulesCap {
-		return installResult{Path: path, Action: "unchanged", Note: windsurfRulesOverNote(n)}, nil
+	if capRunes > 0 {
+		if n := utf8.RuneCountInString(next); n > capRunes {
+			return installResult{Path: path, Action: "unchanged", Note: overNote(n)}, nil
+		}
+	}
+	noteCreatedDirs(filepath.Dir(path))
+	if merr := os.MkdirAll(filepath.Dir(path), 0o755); merr != nil {
+		return installResult{}, merr
 	}
 	a, err := writeIfChanged(path, old, []byte(next))
 	return installResult{Path: path, Action: a}, err
+}
+
+func installMCPFencedGuidance(path string, capRunes int, overNote func(int) string, uninstall bool) (installResult, error) {
+	if !uninstall && skippingMCP {
+		if !fileExists(path) {
+			return installResult{}, nil
+		}
+		res, err := installFencedGuidanceFile(path, capRunes, overNote, true)
+		if err != nil || res.Action == "unchanged" {
+			return installResult{}, err
+		}
+		return res, nil
+	}
+	return installFencedGuidanceFile(path, capRunes, overNote, uninstall)
 }
 
 func windsurfRulesOverNote(n int) string {

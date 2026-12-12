@@ -908,11 +908,11 @@ func resolveContextSubagentBrief(dir, source, sessionID, parentSessionID, transc
 }
 
 func emitParentBriefWithoutDigest(dir string, stdout io.Writer, parentBrief, eventName string, plain bool) {
-	combined := parentBrief
-	if env, _ := environmentBlockFrom(dir, policy.ActivationAuto); env != "" {
-		combined += "\n\n" + env
+	env, _ := environmentBlockFrom(dir, policy.ActivationAuto)
+	out := frameCoalescedRecall(parentBrief, env)
+	if out == "" {
+		return
 	}
-	out := frameRecall(combined)
 	if plain {
 		fmt.Fprintln(stdout, out)
 		return

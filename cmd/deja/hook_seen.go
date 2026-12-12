@@ -112,7 +112,7 @@ func askKey(terms []string) string {
 // spawned rather than for someone typing. spawnRecall builds the id, and the
 // prefix is the only thing that separates the two readers here.
 func isSpawnedReader(sid string) bool {
-	return strings.HasPrefix(sid, hookengine.SpawnReaderPrefix)
+	return hookengine.IsSpawnedReaderSessionID(sid)
 }
 
 // injectionCooldown is how many later injections a session sits out after
