@@ -136,6 +136,21 @@ func ParseClineFile(path string) ([]model.Session, error) {
 
 // --- modern CLI/SDK store ---
 
+// windowsAbsolutePath reports whether s is an absolute Windows path
+// (drive letter + ":" or UNC prefix), regardless of the host OS.
+func windowsAbsolutePath(s string) bool {
+	if len(s) >= 2 && s[1] == ':' && ((s[0] >= 'A' && s[0] <= 'Z') || (s[0] >= 'a' && s[0] <= 'z')) {
+		return true
+	}
+	if len(s) >= 2 && s[0] == '\\' && s[1] == '\\' {
+		return true
+	}
+	if len(s) >= 2 && s[0] == '/' && s[1] == '/' {
+		return true
+	}
+	return false
+}
+
 // ClineSessionDir is the directory a Cline CLI session ran in, from the
 // <id>.json manifest beside its transcript: cwd, else workspace_root. "" when
 // neither names an absolute path; a relative one would be read against
@@ -150,7 +165,7 @@ func ClineSessionDir(path string) string {
 	if json.Unmarshal(b, &man) != nil {
 		return ""
 	}
-	if d := firstNonEmpty(man.CWD, man.WorkspaceRoot); filepath.IsAbs(d) {
+	if d := firstNonEmpty(man.CWD, man.WorkspaceRoot); windowsAbsolutePath(d) || filepath.IsAbs(d) {
 		return d
 	}
 	return ""
