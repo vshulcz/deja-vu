@@ -135,8 +135,23 @@ func TestInstallSyncTimerWindowsIsIdempotent(t *testing.T) {
 	if second.Action != "unchanged" {
 		t.Errorf("second Action = %q, want unchanged", second.Action)
 	}
-	if calls != 2 {
-		t.Errorf("schtasks called %d times, want 2", calls)
+	if calls != 1 {
+		t.Errorf("schtasks called %d times, want 1", calls)
+	}
+}
+
+func TestSyncAutoWindowsXMLIsDeterministic(t *testing.T) {
+	exe := `C:\deja\deja.exe`
+
+	first := syncAutoWindowsXML(exe)
+	second := syncAutoWindowsXML(exe)
+
+	if first != second {
+		t.Fatal("syncAutoWindowsXML produced different output for the same input")
+	}
+
+	if !strings.Contains(first, "<StartBoundary>2000-01-01T00:00:00</StartBoundary>") {
+		t.Error("task XML has an unexpected StartBoundary")
 	}
 }
 
@@ -203,6 +218,35 @@ func TestUninstallSyncTimerWindowsReportsSchtasksError(t *testing.T) {
 
 	if _, err := os.Stat(path); err != nil {
 		t.Errorf("task XML should remain after failed deletion: %v", err)
+	}
+}
+
+func TestUninstallSyncTimerWindowsWhenTaskIsMissing(t *testing.T) {
+	useWindowsSyncConfig(t)
+
+	path := syncAutoWindowsTaskPath()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, windowsTaskXMLBytes(`C:\deja.exe`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	useFakeSchtasks(t, func(args ...string) (string, error) {
+		return "ERROR: The system cannot find the file specified.", fmt.Errorf("exit status 1")
+	})
+
+	result, err := installSyncTimerWindows("", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if result.Action != "removed" {
+		t.Errorf("Action = %q, want removed", result.Action)
+	}
+
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Errorf("task XML still exists, stat error = %v", err)
 	}
 }
 
