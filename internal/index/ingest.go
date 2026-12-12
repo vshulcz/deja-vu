@@ -82,8 +82,17 @@ func mergeIngestDiag(m *Manifest) {
 	records := sources.DiagUnusableRecords()
 	foldDeferred(m, sources.DiagNoZstdPaths())
 	malformed, failed := sources.DiagSnapshot()
-	for _, n := range malformed {
-		skippedThisRun.Add(int64(n))
+	if len(malformed) > 0 {
+		skippedMu.Lock()
+		for p, n := range malformed {
+			skippedThisRun.Add(int64(n))
+			if n > 0 {
+				if h := sources.HarnessForKind(harnessForPath(p)); h != "" {
+					skippedByHarness[h] += n
+				}
+			}
+		}
+		skippedMu.Unlock()
 	}
 	if m.IngestFiles == nil {
 		m.IngestFiles = map[string]FileIngest{}
@@ -200,11 +209,32 @@ func mergeIngestDiag(m *Manifest) {
 // skippedThisRun counts the lines this process skipped in what it read, over
 // every pass it ran. Lines skipped by an earlier run are in the manifest, not
 // here: a run that read nothing new skipped nothing.
-var skippedThisRun atomic.Int64
+var (
+	skippedThisRun   atomic.Int64
+	skippedMu        sync.Mutex
+	skippedByHarness = map[string]int{}
+)
 
 // SkippedThisRun returns how many lines or records this process's passes read
 // and could not use.
 func SkippedThisRun() int { return int(skippedThisRun.Load()) }
+
+// SkippedByHarnessThisRun returns the per-harness count of lines or records
+// this process's passes skipped.
+func SkippedByHarnessThisRun() map[string]int {
+	skippedMu.Lock()
+	defer skippedMu.Unlock()
+	return maps.Clone(skippedByHarness)
+}
+
+func restoreSkippedByHarness(saved map[string]int) {
+	skippedMu.Lock()
+	skippedByHarness = maps.Clone(saved)
+	if skippedByHarness == nil {
+		skippedByHarness = map[string]int{}
+	}
+	skippedMu.Unlock()
+}
 
 // healthFromFiles sums the per-file counts per harness.
 //
@@ -577,10 +607,11 @@ func publishNewestFirst(dir string, ss []model.Session, progress io.Writer) {
 	// The same goes for what the parsers reported: the manifest write folds
 	// and drains it, and the full build has to fold it again — malformed
 	// lines, failed reads, the rollouts waiting for zstd (#5110).
-	diag, skipped := sources.DiagSave(), skippedThisRun.Load()
+	diag, skipped, skippedMap := sources.DiagSave(), skippedThisRun.Load(), SkippedByHarnessThisRun()
 	err := writeSessionsWithSync(tmp, dir, newest, nil, "", importedState{compactions: compactionsForRebuild(dir, readTombstones()), partialOf: distinctSessions(ss)})
 	sources.DiagRestore(diag)
 	skippedThisRun.Store(skipped)
+	restoreSkippedByHarness(skippedMap)
 	emptied.Store(wasEmptied)
 	collisions.Store(wasCollisions)
 	merged.Store(wasMerged)
