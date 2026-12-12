@@ -130,10 +130,7 @@ func splitInlineBlocks(s string) ([]inlineBlock, string) {
 // JSON string/escape state so embedded markers inside strings do not abort it.
 func collectMultilineToolUse(lines []string, startIdx int) (inlineBlock, int, bool) {
 	header := strings.TrimSpace(lines[startIdx])
-	rest, ok := strings.CutPrefix(header, "[tool_use ")
-	if !ok {
-		return inlineBlock{}, startIdx, false
-	}
+	rest := strings.TrimPrefix(header, "[tool_use ")
 	closeIdx := strings.IndexByte(rest, ']')
 	if closeIdx <= 0 {
 		return inlineBlock{}, startIdx, false
@@ -216,9 +213,6 @@ func collectMultilineToolUse(lines []string, startIdx int) (inlineBlock, int, bo
 						name:  name,
 						input: json.RawMessage(raw),
 					}, j, true
-				}
-				if depth < 0 {
-					return inlineBlock{}, startIdx, false
 				}
 			}
 		}
