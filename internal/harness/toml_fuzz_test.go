@@ -133,7 +133,6 @@ func FuzzTOMLParseAndWire(f *testing.F) {
 		"[mcp_servers.deja]\ncommand = \"/deja\"\nenabled = false\n\n[mcp_servers.deja.env]\nFOO = \"bar\"\n",
 		// Seed from removed fuzz corpus (42cac7236511167f).
 		`0"""`,
-
 	}
 	for _, s := range seeds {
 		f.Add(s)
@@ -162,8 +161,8 @@ func FuzzTOMLParseAndWire(f *testing.F) {
 
 		// A second Wire must be idempotent when the first actually changed the file.
 		if w1.Action != harness.ActionUnchanged {
-			w2, err := spec.Wire()
-			if err != nil {
+			w2, err2 := spec.Wire()
+			if err2 != nil {
 				return
 			}
 			if w2.Action != harness.ActionUnchanged {
@@ -172,8 +171,8 @@ func FuzzTOMLParseAndWire(f *testing.F) {
 		}
 
 		// After Wire, Probe must report Wired.
-		probe, err := spec.Probe()
-		if err == nil && !probe.Wired {
+		probe, err2 := spec.Probe()
+		if err2 == nil && !probe.Wired {
 			t.Errorf("Probe after Wire reported Wired=false")
 		}
 

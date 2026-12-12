@@ -1,6 +1,7 @@
 package harness
 
 import (
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -46,7 +47,7 @@ func validateTOMLSyntaxAndArrayConflict(s string, targetSegs []string) error {
 	for _, b := range blocks {
 		if b.arrayTable && tomlPathHasPrefix(targetSegs, b.headerPath) {
 			return fmt.Errorf(
-				"line %d declares %s as an array of tables, and the %s table deja adds would define it twice - write it as %s tables or add deja by hand",
+				"line %d declares %s as an array of tables, and the %s table deja adds would define it twice — write it as %s tables or add deja by hand",
 				b.startLine, strings.Join(b.headerPath, "."), hdr, hdr,
 			)
 		}
@@ -79,7 +80,7 @@ func checkTOMLHeadersClosed(s string) error {
 		inStr, triple = advanceTOMLStringState(line, inStr, triple)
 	}
 	if inStr != 0 {
-		return fmt.Errorf("unclosed multi-line string in TOML file")
+		return errors.New("unclosed multi-line string in TOML file")
 	}
 	return nil
 }
@@ -104,10 +105,13 @@ func checkTOMLInlineConflict(s string, targetSegs []string) error {
 			} else if !tomlPathHasPrefix(curTable, targetSegs) {
 				if key, _, ok := splitTOMLKeyVal(clean); ok {
 					keySegs := parseTOMLDottedKey(key)
+					if len(keySegs) == 0 {
+						continue
+					}
 					fullSegs := append(append([]string(nil), curTable...), keySegs...)
 					if tomlPathHasPrefix(targetSegs, fullSegs) || tomlPathHasPrefix(fullSegs, targetSegs) {
 						return fmt.Errorf(
-							"line %d sets %s inline, and the %s table deja adds would define it twice - write it as %s tables or add deja by hand",
+							"line %d sets %s inline, and the %s table deja adds would define it twice — write it as %s tables or add deja by hand",
 							idx+1, strings.Join(fullSegs, "."), hdr, hdr,
 						)
 					}
@@ -243,8 +247,10 @@ func parseTOMLDottedKey(raw string) []string {
 			continue
 		}
 		if c == '"' || c == '\'' {
+			if cur.Len() > 0 {
+				return nil // bare prefix before opening quote (e.g. a"b" is invalid)
+			}
 			inQuote = c
-			afterSeg = false
 			cur.Reset()
 			i++
 			continue
