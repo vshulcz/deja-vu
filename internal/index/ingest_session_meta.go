@@ -133,22 +133,21 @@ func signalLines(text string) string {
 		return text
 	}
 	var b strings.Builder
-	b.Grow(len(text) / 8)
-	lines := strings.Split(text, "\n")
-	for i, line := range lines {
-		if !signalLine(line) {
-			continue
-		}
-		b.WriteString(line)
-		b.WriteByte('\n')
+	prevMatched := false
+	for line := range strings.SplitSeq(text, "\n") {
+		matched := signalLine(line)
 		// The line after a verdict is usually what the verdict was about — the
 		// assertion, the missing symbol, the path. Keeping the marker and
 		// dropping the explanation made a test name unfindable while its
 		// "--- FAIL" line was indexed.
-		if i+1 < len(lines) && !signalLine(lines[i+1]) {
-			b.WriteString(lines[i+1])
+		if matched || prevMatched {
+			if b.Len() == 0 {
+				b.Grow(len(text) / 8)
+			}
+			b.WriteString(line)
 			b.WriteByte('\n')
 		}
+		prevMatched = matched
 	}
 	if b.Len() == 0 {
 		// Nothing matched, which is the common case rather than the safety net:
