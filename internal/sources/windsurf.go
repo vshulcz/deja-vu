@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -264,23 +265,23 @@ func decodeWindsurfMetadata(b []byte, tr *windsurfTrajectory) error {
 		}
 		switch num {
 		case 1:
-			// The first workspace that names a folder; a git root beside it
-			// wins.
-			if tr.workspace != "" {
+			// The first workspace that names a folder or git root; a git root
+			// beside it wins.
+			if tr.workspace != "" || tr.gitDir != "" {
 				return nil
 			}
 			var folder, git string
 			if err := pbWalk(data, func(num uint64, wire int, _ uint64, data []byte) error {
 				if wire == pbBytes && num == 1 {
-					folder = pbString(data)
+					folder = decodeWindsurfURI(pbString(data))
 				} else if wire == pbBytes && num == 2 {
-					git = pbString(data)
+					git = decodeWindsurfURI(pbString(data))
 				}
 				return nil
 			}); err != nil {
 				return err
 			}
-			if folder != "" {
+			if folder != "" || git != "" {
 				tr.workspace, tr.gitDir = folder, git
 			}
 		case 2:
@@ -290,6 +291,25 @@ func decodeWindsurfMetadata(b []byte, tr *windsurfTrajectory) error {
 		}
 		return nil
 	})
+}
+
+func decodeWindsurfURI(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return ""
+	}
+	if p, ok := fileURIPath(raw); ok {
+		if len(p) >= 3 && p[0] == '/' && p[2] == ':' && ((p[1]|0x20) >= 'a' && (p[1]|0x20) <= 'z') {
+			p = p[1:]
+		}
+		return filepath.FromSlash(p)
+	}
+	if strings.Contains(raw, "%") {
+		if decoded, err := url.PathUnescape(raw); err == nil {
+			raw = decoded
+		}
+	}
+	return raw
 }
 
 func decodeWindsurfStep(b []byte) (windsurfStep, error) {
@@ -415,8 +435,14 @@ func pbTimestamp(b []byte) (time.Time, error) {
 		}
 		return nil
 	})
-	if err != nil || (sec == 0 && nsec == 0) {
+	if err != nil {
 		return time.Time{}, err
+	}
+	if nsec < 0 || nsec >= 1e9 {
+		return time.Time{}, fmt.Errorf("invalid protobuf timestamp nsec: %d", nsec)
+	}
+	if sec == 0 && nsec == 0 {
+		return time.Time{}, nil
 	}
 	return time.Unix(sec, nsec), nil
 }
