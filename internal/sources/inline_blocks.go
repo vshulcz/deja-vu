@@ -5,7 +5,10 @@ import (
 	"strings"
 )
 
-const inlineToolID = "inline"
+const (
+	inlineToolID           = "inline"
+	maxInlineToolJSONBytes = 1 << 20 // 1 MiB cap to prevent unbounded growth on unclosed JSON
+)
 
 type inlineBlock struct {
 	typ   string
@@ -68,7 +71,8 @@ func splitInlineBlocks(s string) ([]inlineBlock, string) {
 	if !strings.Contains(s, "[thinking]") && !strings.Contains(s, "[tool_use ") && !strings.Contains(s, "[tool_result]") {
 		return nil, s
 	}
-	lines := strings.Split(s, "\n")
+	normalized := strings.ReplaceAll(s, "\r\n", "\n")
+	lines := strings.Split(normalized, "\n")
 	var blocks []inlineBlock
 	var speechLines []string
 	curKind := ""
@@ -92,32 +96,11 @@ func splitInlineBlocks(s string) ([]inlineBlock, string) {
 				blocks = append(blocks, blk)
 				continue
 			}
-			// Handle pretty-printed multi-line JSON payloads under [tool_use Name].
-			if closeIdx := strings.IndexByte(trimmed[len("[tool_use "):], ']'); closeIdx > 0 {
-				after := strings.TrimSpace(trimmed[len("[tool_use ")+closeIdx+1:])
-				if strings.HasPrefix(after, "{") {
-					var joined strings.Builder
-					joined.WriteString(trimmed)
-					matched := false
-					maxJ := min(len(lines), i+40)
-					for j := i + 1; j < maxJ; j++ {
-						nt := strings.TrimSpace(lines[j])
-						if isThinkingOrResultHeader(nt) || strings.HasPrefix(nt, "[tool_use ") {
-							break
-						}
-						joined.WriteString("\n" + lines[j])
-						if blk, ok := parseInlineBlock(joined.String()); ok && blk.typ == "tool_use" {
-							flush()
-							blocks = append(blocks, blk)
-							i = j
-							matched = true
-							break
-						}
-					}
-					if matched {
-						continue
-					}
-				}
+			if blk, endLine, ok := collectMultilineToolUse(lines, i); ok {
+				flush()
+				blocks = append(blocks, blk)
+				i = endLine
+				continue
 			}
 		}
 		if rest, ok := strings.CutPrefix(trimmed, "[thinking]"); ok && hasInlineBoundary(rest) {
@@ -142,14 +125,102 @@ func splitInlineBlocks(s string) ([]inlineBlock, string) {
 	return blocks, strings.TrimSpace(strings.Join(speechLines, "\n"))
 }
 
-func isThinkingOrResultHeader(trimmed string) bool {
-	if rest, ok := strings.CutPrefix(trimmed, "[thinking]"); ok && hasInlineBoundary(rest) {
-		return true
+// collectMultilineToolUse scans a [tool_use Name] header whose JSON object spans
+// multiple lines or starts on the following line, tracking balanced braces and
+// JSON string/escape state so embedded markers inside strings do not abort it.
+func collectMultilineToolUse(lines []string, startIdx int) (inlineBlock, int, bool) {
+	header := strings.TrimSpace(lines[startIdx])
+	rest := strings.TrimPrefix(header, "[tool_use ")
+	closeIdx := strings.IndexByte(rest, ']')
+	if closeIdx <= 0 {
+		return inlineBlock{}, startIdx, false
 	}
-	if rest, ok := strings.CutPrefix(trimmed, "[tool_result]"); ok && hasInlineBoundary(rest) {
-		return true
+	name := strings.TrimSpace(rest[:closeIdx])
+	if name == "" || strings.ContainsAny(name, " \t\r\n") {
+		return inlineBlock{}, startIdx, false
 	}
-	return false
+
+	after := strings.TrimSpace(rest[closeIdx+1:])
+	curIdx := startIdx
+	if after == "" {
+		// Allow '{' to start on a subsequent line (skipping blank lines).
+		for curIdx+1 < len(lines) && strings.TrimSpace(lines[curIdx+1]) == "" {
+			curIdx++
+		}
+		if curIdx+1 >= len(lines) {
+			return inlineBlock{}, startIdx, false
+		}
+		curIdx++
+		after = strings.TrimSpace(lines[curIdx])
+	}
+	if !strings.HasPrefix(after, "{") {
+		return inlineBlock{}, startIdx, false
+	}
+
+	var payload strings.Builder
+	depth := 0
+	inString := false
+	escaped := false
+
+	for j := curIdx; j < len(lines); j++ {
+		segment := lines[j]
+		if j == curIdx {
+			segment = after
+		} else {
+			if payload.Len()+1+len(segment) > maxInlineToolJSONBytes {
+				return inlineBlock{}, startIdx, false
+			}
+			payload.WriteByte('\n')
+		}
+		if payload.Len()+len(segment) > maxInlineToolJSONBytes {
+			return inlineBlock{}, startIdx, false
+		}
+		payload.WriteString(segment)
+
+		for k := range len(segment) {
+			ch := segment[k]
+			if inString {
+				if escaped {
+					escaped = false
+					continue
+				}
+				if ch == '\\' {
+					escaped = true
+					continue
+				}
+				if ch == '"' {
+					inString = false
+				}
+				continue
+			}
+			switch ch {
+			case '"':
+				inString = true
+			case '{':
+				depth++
+			case '}':
+				depth--
+				if depth == 0 {
+					if strings.TrimSpace(segment[k+1:]) != "" {
+						return inlineBlock{}, startIdx, false
+					}
+					raw := payload.String()
+					if !json.Valid([]byte(raw)) {
+						return inlineBlock{}, startIdx, false
+					}
+					return inlineBlock{
+						typ:   "tool_use",
+						name:  name,
+						input: json.RawMessage(raw),
+					}, j, true
+				}
+			}
+		}
+		if inString {
+			return inlineBlock{}, startIdx, false
+		}
+	}
+	return inlineBlock{}, startIdx, false
 }
 
 // normalizeInlineClaudeText unpacks exported text markers ([thinking],
