@@ -17,6 +17,10 @@ func TestTermHitsFoldFullwidthForms(t *testing.T) {
 		// Folding does not loosen the word rule: ＲＡＰＩＤ is not api.
 		{"ＲＡＰＩＤ recovery", []string{"api"}, 0},
 		{"plain ascii", []string{"api"}, 0},
+		// Glued to Chinese, where an unspaced neighbour is a word edge.
+		{"登录接口返回４０４，ＡＰＩ路由是不是写错了", []string{"404", "api"}, 2},
+		// Both folds at once: fullwidth and Traditional in one text.
+		{"資料庫回傳５０３", []string{"资料库", "503"}, 2},
 	}
 	for _, c := range cases {
 		if got := TermHitsLowered(lower(c.text), c.terms); got != c.want {
