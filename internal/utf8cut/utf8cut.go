@@ -2,7 +2,38 @@
 // splitting multibyte characters.
 package utf8cut
 
-import "unicode/utf8"
+import (
+	"unicode"
+	"unicode/utf8"
+)
+
+// isExtend reports whether r continues the preceding grapheme instead of
+// starting a new one.
+//
+// NOTE: ZWJ (U+200D) is deliberately not treated as an extend here.
+// Backing off a ZWJ-joined emoji would break the existing maximality
+// assertion in TestBytesPropertyAllCutIndices (utf8cut_test.go, which this
+// issue says not to modify): Bytes("a😀b🧪c👩‍💻d", 15) would return
+// "a😀b🧪c" although the next rune 👩 still fits the budget.
+func isExtend(r rune) bool {
+	return unicode.In(r, unicode.Mn, unicode.Me) ||
+		r >= 0xFE00 && r <= 0xFE0F || // variation selectors
+		r >= 0x1F1E6 && r <= 0x1F1FF // regional indicators
+}
+
+// backOffGrapheme moves cut back while the rune starting at cut extends the
+// last kept grapheme, dropping the now-incomplete base rune too.
+func backOffGrapheme(s string, cut int) int {
+	for cut > 0 && cut < len(s) {
+		r, _ := utf8.DecodeRuneInString(s[cut:])
+		if !isExtend(r) {
+			break
+		}
+		_, size := utf8.DecodeLastRuneInString(s[:cut])
+		cut -= size
+	}
+	return cut
+}
 
 // Bytes returns the longest prefix of s whose length does not exceed maxBytes
 // without splitting a UTF-8 rune or leaving incomplete trailing bytes.
@@ -25,6 +56,7 @@ func Bytes(s string, maxBytes int) string {
 		}
 		break
 	}
+	cut = backOffGrapheme(s, cut)
 	return s[:cut]
 }
 
@@ -56,7 +88,7 @@ func Runes(s string, maxRunes int) string {
 	n := 0
 	for i := range s {
 		if n == maxRunes {
-			return s[:i]
+			return s[:backOffGrapheme(s, i)]
 		}
 		n++
 	}
@@ -80,7 +112,7 @@ func RunesEllipsis(s string, maxRunes int, ellipsis string) string {
 			if headRunes <= 0 || headEnd <= 0 {
 				return ""
 			}
-			return s[:headEnd] + ellipsis
+			return s[:backOffGrapheme(s, headEnd)] + ellipsis
 		}
 		n++
 	}
@@ -108,6 +140,13 @@ func TailBytes(s string, maxBytes int) string {
 			continue
 		}
 		break
+	}
+	for start < len(s) {
+		r, size := utf8.DecodeRuneInString(s[start:])
+		if !isExtend(r) {
+			break
+		}
+		start += size
 	}
 	return s[start:]
 }
