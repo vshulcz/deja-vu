@@ -67,15 +67,16 @@
 <p>events such as <code>SessionStart</code>) carry no message and are skipped like their</p>
 <p>Claude counterparts.</p>
 <h2 id="wiring">Wiring</h2>
-<p>Nothing is wired yet: no MCP install target, no auto-recall hooks, no skill</p>
-<p>or command install, and no resume support. This entry covers the reader —</p>
-<p>search, recall, blame and digest over indexed Qoder history work because the</p>
-<p>sessions are ordinary transcripts once parsed. The Qoder CLI&#39;s hook and MCP</p>
-<p>surface has not been verified; wiring is follow-up work.</p>
+<p>Verified on <code>@qoder-ai/qodercli</code> <code>1.1.110</code> (deja has not wired an install target yet, so all surfaces remain unconfigured by <code>deja install</code>):</p>
+<ul>
+<li><strong>MCP (<code>mcp</code>):</strong> <code>qodercli mcp add -s user &lt;name&gt; &lt;command&gt; [args...]</code> registers a <code>stdio</code> server (or <code>http</code> / <code>sse</code> / <code>ws</code> via <code>-t</code>) under <code>&#34;mcpServers&#34;</code> in <code>~/.qoder/settings.json</code>; <code>-s project</code> writes <code>&lt;project&gt;/.mcp.json</code> and <code>-s local</code> writes <code>&lt;project&gt;/.qoder/settings.local.json</code>. <code>qodercli mcp list</code> and <code>qodercli mcp get deja</code> verified a live <code>stdio</code> connection to <code>deja mcp</code>. <code>--mcp-config &lt;config&gt;</code> and <code>--strict-mcp-config</code> are also available.</li>
+<li><strong>Hooks (<code>auto</code>):</strong> <code>qodercli hooks migrate --from-claude</code> migrates <code>SessionStart</code>, <code>UserPromptSubmit</code>, <code>PreToolUse</code>, and <code>PostToolUse</code> verbatim from <code>.claude/settings.json</code> into <code>.qoder/settings.json</code> under <code>&#34;hooks&#34;</code> (<code>matcher</code> + <code>hooks: [{&#34;type&#34;: &#34;command&#34;, &#34;command&#34;: &#34;...&#34;}]</code>); <code>Stop</code>, <code>SubagentStop</code>, <code>Notification</code>, and <code>PreCompact</code> are also present in the CLI, and <code>--settings &lt;json&gt;</code> accepts hook configs. Live hook firing during a model turn requires authentication (<code>Not logged in · Please run /login</code>).</li>
+<li><strong>Skills (<code>skill</code>):</strong> <code>qodercli skills list</code> discovers <code>SKILL.md</code> files under <code>~/.qoder/skills/&lt;name&gt;/SKILL.md</code> (user scope), <code>&lt;project&gt;/.qoder/skills/&lt;name&gt;/SKILL.md</code> (project/workspace scope), and <code>~/.agents/skills/&lt;name&gt;/SKILL.md</code>.</li>
+<li><strong>Commands (<code>command</code>):</strong> <code>qodercli skills list</code> also discovers custom slash-command markdown files under <code>~/.qoder/commands/&lt;name&gt;.md</code> and <code>&lt;project&gt;/.qoder/commands/&lt;name&gt;.md</code>.</li>
+</ul>
 <h2 id="resume">Resume</h2>
-<p>Not supported. deja does not know a Qoder command that reopens a session by</p>
-<p>id, so handoff falls back to paste.</p>
-<p><strong>Last verified:</strong> 2026-11-10</p>
+<p><code>qodercli --help</code> exposes <code>-r, --resume [id]</code>, <code>-c, --continue</code>, <code>--fork-session</code>, <code>--list-sessions</code>, and <code>-p, --print</code> for non-interactive output (<code>qodercli -r &lt;uuid&gt; -p</code> accepts the flags and reaches the auth check). <code>deja handoff</code> does not wire Qoder yet, so handoff currently falls back to paste.</p>
+<p><strong>Last verified:</strong> 2026-12-11</p>
 
 <hr>
 <p>deja reads this format and 52 others, and turns what it finds into memory your
