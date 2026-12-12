@@ -10,6 +10,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"os/signal"
@@ -123,25 +124,35 @@ func runMCP(dir string, args []string, r io.Reader, w io.Writer) error {
 }
 
 func isLoopbackHost(host string) bool {
-	h := strings.TrimSpace(strings.Trim(host, "[]"))
+	h := strings.TrimSpace(host)
+	// Strip surrounding brackets from an IPv6 literal in a URL host (e.g. [::1]).
+	if len(h) >= 2 && h[0] == '[' && h[len(h)-1] == ']' {
+		h = h[1 : len(h)-1]
+	}
 	if strings.EqualFold(h, "localhost") {
 		return true
 	}
-	// url.Hostname() percent-decodes %25 -> % before passing the hostname here,
-	// so a crafted Origin like "http://127.0.0.1%25evil.com" arrives as
-	// "127.0.0.1%evil.com".  Zone IDs (e.g. "::1%lo0") are only valid for IPv6
-	// addresses (which contain ":").  Any "%" in an address without a leading ":"
-	// means the value is not a bare IP, so we reject it rather than silently
-	// stripping the suffix and treating it as a loopback.
-	if idx := strings.IndexByte(h, '%'); idx >= 0 {
-		base := h[:idx]
-		if !strings.ContainsRune(base, ':') {
+	addr, err := netip.ParseAddr(h)
+	if err != nil {
+		return false
+	}
+	// Validate the zone suffix when present: reject empty zone, and any zone
+	// that contains '%', '/', whitespace, or control bytes.
+	if zone := addr.Zone(); zone != "" {
+		for i := range len(zone) {
+			b := zone[i]
+			if b == '%' || b == '/' || b <= 0x20 || b == 0x7f {
+				return false
+			}
+		}
+	} else {
+		// netip.ParseAddr accepts "::1%" (empty zone); reject it by detecting
+		// a trailing '%' in the raw host string.
+		if strings.Contains(h, "%") {
 			return false
 		}
-		h = base
 	}
-	ip := net.ParseIP(h)
-	return ip != nil && ip.IsLoopback()
+	return addr.Unmap().IsLoopback()
 }
 
 func hostFromHostPort(hostport string) string {
@@ -344,13 +355,8 @@ func newMCPHTTPHandler(dir string, contextOnly bool, token string, unixSocket bo
 
 func mcpHTTPAllowedRequestWithOpts(w http.ResponseWriter, r *http.Request, token string, unixSocket bool) bool {
 	if token != "" {
-		auth := strings.TrimSpace(r.Header.Get("Authorization"))
-		// RFC 9110 §11.1 — authentication scheme names are case-insensitive.
-		_, ok := strings.CutPrefix(strings.ToLower(auth), "bearer ")
-		got := ""
-		if ok {
-			got = strings.TrimSpace(auth[len("bearer "):])
-		}
+		got, ok := strings.CutPrefix(strings.TrimSpace(r.Header.Get("Authorization")), "Bearer ")
+		got = strings.TrimSpace(got)
 		if !ok || subtle.ConstantTimeCompare([]byte(got), []byte(token)) != 1 {
 			w.Header().Set("WWW-Authenticate", "Bearer")
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
