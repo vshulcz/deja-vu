@@ -16,6 +16,7 @@ import (
 
 	"github.com/vshulcz/deja-vu/internal/ospaths"
 	"github.com/vshulcz/deja-vu/internal/proc"
+	"github.com/vshulcz/deja-vu/internal/utf8cut"
 )
 
 // Keyring stores and retrieves raw 32-byte DEKs in an OS credential store.
@@ -205,7 +206,7 @@ func (osKeyring) Set(keyID string, dek []byte) error {
 		return err
 	}
 	if out, err := execKeyringFn(bin, args, stdin, env); err != nil {
-		return keyringExecError("set", out, err)
+		return keyringExecError(runtime.GOOS, "set", out, err)
 	}
 	return nil
 }
@@ -214,16 +215,18 @@ func (osKeyring) Set(keyID string, dek []byte) error {
 // exit status and what the tool printed. CombinedOutput already merges stderr
 // into out, so a non-zero powershell/security/secret-tool exit keeps its
 // diagnostic instead of surfacing as a bare "exit status 1".
-func keyringExecError(op string, out []byte, err error) error {
+func keyringExecError(goos, op string, out []byte, err error) error {
 	const maxDiag = 512
 	diag := strings.TrimSpace(string(out))
 	if len(diag) > maxDiag {
-		diag = diag[:maxDiag] + "..."
+		// Cut on a rune boundary so a chatty tool printing multi-byte text
+		// does not leave an invalid UTF-8 tail in the error message.
+		diag = utf8cut.Bytes(diag, maxDiag) + "..."
 	}
 	if diag == "" {
-		return fmt.Errorf("%s %s: %w", keyringBackendName(runtime.GOOS), op, err)
+		return fmt.Errorf("%s %s: %w", keyringBackendName(goos), op, err)
 	}
-	return fmt.Errorf("%s %s: %w (%s)", keyringBackendName(runtime.GOOS), op, err, diag)
+	return fmt.Errorf("%s %s: %w (%s)", keyringBackendName(goos), op, err, diag)
 }
 
 func (osKeyring) Get(keyID string) ([]byte, error) {
@@ -239,7 +242,7 @@ func (osKeyring) Get(keyID string) ([]byte, error) {
 	}
 	out, err := execKeyringFn(bin, args, stdin, env)
 	if err != nil {
-		return nil, keyringExecError("get", out, err)
+		return nil, keyringExecError(runtime.GOOS, "get", out, err)
 	}
 	dek, err := hex.DecodeString(strings.TrimSpace(string(bytes.TrimSpace(out))))
 	if err != nil || len(dek) != 32 {
@@ -269,8 +272,10 @@ func deleteOSKeyring(goos, keyID string) error {
 	if err != nil {
 		return err
 	}
-	_, err = execKeyringFn(bin, args, stdin, env)
-	return err
+	if out, err := execKeyringFn(bin, args, stdin, env); err != nil {
+		return keyringExecError(goos, "delete", out, err)
+	}
+	return nil
 }
 
 func (osKeyring) Delete(keyID string) error {

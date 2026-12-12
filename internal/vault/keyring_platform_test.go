@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 const platformKeyID = "0123456789abcdef"
@@ -308,6 +309,57 @@ func TestOSKeyringGetReportsCommandDiagnostics(t *testing.T) {
 	_, err = osKeyring{}.Get(platformKeyID)
 	if err == nil || len(err.Error()) > 700 || !strings.Contains(err.Error(), "...") {
 		t.Fatalf("Get error with a chatty tool is not truncated: len=%d", len(err.Error()))
+	}
+
+	// Multi-byte stderr: the 512-byte cut must land on a rune boundary.
+	execKeyringFn = func(_ string, _ []string, _ string, _ []string) ([]byte, error) {
+		return []byte("a" + strings.Repeat("\u0436", 300)), failure
+	}
+	_, err = osKeyring{}.Get(platformKeyID)
+	if err == nil {
+		t.Fatal("Get with multi-byte diagnostics succeeded")
+	}
+	if !utf8.ValidString(err.Error()) {
+		t.Fatalf("Get error truncated inside a rune: %q", err.Error())
+	}
+	if !strings.Contains(err.Error(), "...") || strings.Count(err.Error(), "\u0436") != 255 {
+		t.Fatalf("Get error = %q, want 255 whole runes before the ellipsis", err.Error())
+	}
+}
+
+func TestDeleteOSKeyringReportsCommandDiagnostics(t *testing.T) {
+	isolateKeyringEnv(t)
+	orig := execKeyringFn
+	t.Cleanup(func() { execKeyringFn = orig })
+
+	failure := errors.New("exit status 44")
+	execKeyringFn = func(_ string, _ []string, _ string, _ []string) ([]byte, error) {
+		return []byte("security: SecKeychainSearchCopyNext: The specified item could not be found in the keychain.\n"), failure
+	}
+	for _, goos := range []string{"darwin", "linux"} {
+		err := deleteOSKeyring(goos, platformKeyID)
+		if err == nil {
+			t.Fatalf("deleteOSKeyring(%s) with a failing command succeeded", goos)
+		}
+		if !errors.Is(err, failure) {
+			t.Fatalf("deleteOSKeyring(%s) error %v does not wrap the exec error", goos, err)
+		}
+		for _, want := range []string{keyringBackendName(goos), "delete", "could not be found in the keychain."} {
+			if !strings.Contains(err.Error(), want) {
+				t.Fatalf("deleteOSKeyring(%s) error %q lacks %q", goos, err.Error(), want)
+			}
+		}
+		if strings.HasSuffix(err.Error(), "\n)") {
+			t.Fatalf("deleteOSKeyring(%s) error keeps trailing whitespace: %q", goos, err.Error())
+		}
+	}
+
+	execKeyringFn = func(_ string, _ []string, _ string, _ []string) ([]byte, error) {
+		return nil, failure
+	}
+	err := deleteOSKeyring("linux", platformKeyID)
+	if err == nil || strings.Contains(err.Error(), "(") {
+		t.Fatalf("deleteOSKeyring error with silent tool = %v, want no empty parenthesis", err)
 	}
 }
 
