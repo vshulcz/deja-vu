@@ -215,3 +215,45 @@ func CJKTechnicalCompounds(s string) []string {
 	flush()
 	return out
 }
+
+// cjkParticleEdge are runes that only ever close or open grammar at the edge of
+// a bigram: a sentence-final or structural particle (的 了 吗 呢 吧 啊), the
+// copula 是 and 之 as a second rune, 么 as a first. A bigram the slide made
+// across a word boundary carries one at its edge — 修的, 时是, 锁之, 么修 —
+// and it was those that filled the hook's six-term budget ahead of the words
+// a question is about. Unlike the both-runes rule above, an edge rule is safe
+// here: 目的 or 了解 are lost, and they are ordinary words a recall should not
+// ride on anyway.
+var (
+	cjkParticleSecond = map[rune]bool{
+		'的': true, '了': true, '吗': true, '呢': true, '吧': true, '啊': true,
+		'是': true, '之': true, '么': true, '嘛': true, '呀': true, '哦': true,
+		'嗎': true, '麼': true, '係': true, '嘅': true, '咗': true,
+	}
+	cjkParticleFirst = map[rune]bool{
+		'的': true, '了': true, '吗': true, '呢': true, '吧': true, '啊': true,
+		'么': true, '之': true, '嘛': true, '呀': true, '哦': true,
+		'嗎': true, '麼': true, '嘅': true, '咗': true,
+	}
+	// cjkFillerBigrams are the words a question is framed with rather than
+	// about: when it happened (上次, 之前, 刚才) and the request around it
+	// (帮我, 看下, 一下). They are content runes, so the edge rule keeps them.
+	cjkFillerBigrams = map[string]bool{
+		"上次": true, "上回": true, "之前": true, "以前": true, "刚才": true,
+		"刚刚": true, "先前": true, "帮我": true, "我看": true, "看下": true,
+		"看看": true, "一下": true, "请问": true, "麻烦": true, "我想": true,
+		"想问": true, "问一": true, "我们": true, "咱们": true,
+	}
+)
+
+// CJKNoiseBigram reports whether a two-rune CJK term is grammar or framing
+// rather than a subject: an edge particle, or one of the filler words above.
+// It folds Traditional first, so 這個 and 这个 answer the same.
+func CJKNoiseBigram(tok string) bool {
+	runes := []rune(cjkfold.String(tok))
+	if len(runes) != 2 || !cjkfold.Unspaced(runes[0]) || !cjkfold.Unspaced(runes[1]) {
+		return false
+	}
+	return cjkParticleFirst[runes[0]] || cjkParticleSecond[runes[1]] ||
+		cjkFillerBigrams[string(runes)] || CJKFunctionBigram(tok)
+}
