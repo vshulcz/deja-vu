@@ -44,6 +44,18 @@ func TestWindsurfURIAndTimestamp(t *testing.T) {
 			wantProject: "work/my service",
 			wantGit:     filepath.FromSlash("C:/work/my service"),
 		},
+		{
+			name:        "plain percent encoded path without file scheme",
+			workspace:   "/Users/alex/My%20Plain%20App",
+			wantProject: "alex/My Plain App",
+			wantWork:    "/Users/alex/My Plain App",
+		},
+		{
+			name:        "plain path without percent encoding",
+			workspace:   "/Users/alex/plain",
+			wantProject: "alex/plain",
+			wantWork:    "/Users/alex/plain",
+		},
 	}
 
 	for _, tc := range tests {
@@ -82,6 +94,20 @@ func TestWindsurfURIAndTimestamp(t *testing.T) {
 				t.Errorf("Project = %q, want %q", ss[0].Project, tc.wantProject)
 			}
 		})
+	}
+}
+
+func TestWindsurfDuplicateWorkspaceIgnored(t *testing.T) {
+	ws1 := pbMsg(nil).str(2, "file:///Users/alex/first-repo")
+	ws2 := pbMsg(nil).str(1, "file:///Users/alex/second-app")
+	meta := pbMsg(nil).bytes(1, ws1).bytes(1, ws2)
+
+	var tr windsurfTrajectory
+	if err := decodeWindsurfMetadata([]byte(meta), &tr); err != nil {
+		t.Fatalf("decodeWindsurfMetadata: %v", err)
+	}
+	if tr.gitDir != filepath.FromSlash("/Users/alex/first-repo") || tr.workspace != "" {
+		t.Fatalf("got workspace=%q gitDir=%q, want first workspace preserved", tr.workspace, tr.gitDir)
 	}
 }
 
@@ -149,6 +175,12 @@ func TestWindsurfPBTimestampValidation(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("truncated varint rejected", func(t *testing.T) {
+		if _, err := pbTimestamp([]byte{0x08, 0x80}); err == nil {
+			t.Fatal("pbTimestamp accepted truncated varint, want error")
+		}
+	})
 }
 
 func FuzzWindsurfMetadata(f *testing.F) {
