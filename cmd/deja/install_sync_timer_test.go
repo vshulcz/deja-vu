@@ -2,7 +2,7 @@ package main
 
 import (
 	"encoding/binary"
-	"fmt"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -21,15 +21,13 @@ func useFakeSchtasks(t *testing.T, fn func(...string) (string, error)) {
 	})
 }
 
-func useWindowsSyncConfig(t *testing.T) string {
+func useWindowsSyncConfig(t *testing.T) {
 	t.Helper()
 
 	config := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", config)
 	t.Setenv("HOME", config)
 	t.Setenv("USERPROFILE", config)
-
-	return config
 }
 
 func windowsTaskXMLBytes(exe string) []byte {
@@ -115,7 +113,7 @@ func TestInstallSyncTimerWindowsIsIdempotent(t *testing.T) {
 	exe := `C:\Program Files\deja\deja.exe`
 	calls := 0
 
-	useFakeSchtasks(t, func(args ...string) (string, error) {
+	useFakeSchtasks(t, func(_ ...string) (string, error) {
 		calls++
 		return "", nil
 	})
@@ -204,8 +202,8 @@ func TestUninstallSyncTimerWindowsReportsSchtasksError(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	useFakeSchtasks(t, func(args ...string) (string, error) {
-		return "Access is denied", fmt.Errorf("exit status 1")
+	useFakeSchtasks(t, func(_ ...string) (string, error) {
+		return "Access is denied", errors.New("exit status 1")
 	})
 
 	_, err := installSyncTimerWindows("", true)
@@ -232,8 +230,8 @@ func TestUninstallSyncTimerWindowsWhenTaskIsMissing(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	useFakeSchtasks(t, func(args ...string) (string, error) {
-		return "ERROR: The system cannot find the file specified.", fmt.Errorf("exit status 1")
+	useFakeSchtasks(t, func(_ ...string) (string, error) {
+		return "ERROR: The system cannot find the file specified.", errors.New("exit status 1")
 	})
 
 	result, err := installSyncTimerWindows("", true)
@@ -253,8 +251,8 @@ func TestUninstallSyncTimerWindowsWhenTaskIsMissing(t *testing.T) {
 func TestInstallSyncTimerWindowsReportsSchtasksError(t *testing.T) {
 	useWindowsSyncConfig(t)
 
-	useFakeSchtasks(t, func(args ...string) (string, error) {
-		return "Access is denied", fmt.Errorf("exit status 1")
+	useFakeSchtasks(t, func(_ ...string) (string, error) {
+		return "Access is denied", errors.New("exit status 1")
 	})
 
 	_, err := installSyncTimerWindows(`C:\deja.exe`, false)

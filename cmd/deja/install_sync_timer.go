@@ -268,8 +268,8 @@ func installSyncTimerWindows(exe string, uninstall bool) (installResult, error) 
 	}
 
 	noteCreatedDirs(filepath.Dir(path))
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return installResult{}, err
+	if mkdirErr := os.MkdirAll(filepath.Dir(path), 0o755); mkdirErr != nil {
+		return installResult{}, mkdirErr
 	}
 
 	units := utf16.Encode([]rune(syncAutoWindowsXML(exe)))
@@ -406,11 +406,11 @@ func removeOurUnit(path string) string {
 
 func decodeWindowsTaskXML(b []byte) ([]byte, error) {
 	if len(b) < 2 || b[0] != 0xFF || b[1] != 0xFE {
-		return nil, errors.New("Windows task XML is missing UTF-16 LE BOM")
+		return nil, errors.New("windows task XML is missing UTF-16 LE BOM")
 	}
 
 	if (len(b)-2)%2 != 0 {
-		return nil, errors.New("Windows task XML has invalid UTF-16 length")
+		return nil, errors.New("windows task XML has invalid UTF-16 length")
 	}
 
 	units := make([]uint16, (len(b)-2)/2)
