@@ -26,10 +26,11 @@ func writeManifestJSON(t *testing.T, dir string, cwd, workspaceRoot string) stri
 
 func TestClineSessionDirWindowsPath(t *testing.T) {
 	tests := []struct {
-		name string
-		cwd  string
-		root string
-		want string // expected result from ClineSessionDir, "" if not absolute
+		name  string
+		cwd   string
+		root  string
+		want  string // expected result from ClineSessionDir, "" if not absolute
+		posix bool   // case depends on filepath.IsAbs treating /... as absolute
 	}{
 		{
 			name: "windows drive backslash path recognized as absolute on POSIX",
@@ -56,10 +57,11 @@ func TestClineSessionDirWindowsPath(t *testing.T) {
 			want: "//server/share/repo",
 		},
 		{
-			name: "POSIX absolute path still works",
-			cwd:  "/home/alice/repo",
-			root: "",
-			want: "/home/alice/repo",
+			name:  "POSIX absolute path still works",
+			cwd:   "/home/alice/repo",
+			root:  "",
+			want:  "/home/alice/repo",
+			posix: true,
 		},
 		{
 			name: "relative path returns empty",
@@ -89,6 +91,9 @@ func TestClineSessionDirWindowsPath(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			if tt.posix && !filepath.IsAbs("/home/alice/repo") {
+				t.Skip("POSIX-absolute path is not absolute on this OS")
+			}
 			dir := t.TempDir()
 			manifestPath := writeManifestJSON(t, dir, tt.cwd, tt.root)
 
@@ -137,20 +142,24 @@ func TestClineSessionDirDirectCondition(t *testing.T) {
 		cwd   string
 		root  string
 		isAbs bool
+		posix bool
 	}{
-		{"win drive backslash", "C:\\\\Users\\\\alice\\\\repo", "", true},
-		{"win drive forward", "C:/Users/alice/repo", "", true},
-		{"UNC backslash", "", "\\\\server\\\\share\\\\repo", true},
-		{"UNC forward slash", "", "//server/share/repo", true},
-		{"posix absolute", "/home/alice/repo", "", true},
-		{"relative", "src", "", false},
-		{"empty", "", "", false},
-		{"empty win drive", "", "D:/work/app", true},
-		{"empty UNC", "", "\\\\server\\\\share\\\\repo", true},
+		{"win drive backslash", "C:\\\\Users\\\\alice\\\\repo", "", true, false},
+		{"win drive forward", "C:/Users/alice/repo", "", true, false},
+		{"UNC backslash", "", "\\\\server\\\\share\\\\repo", true, false},
+		{"UNC forward slash", "", "//server/share/repo", true, false},
+		{"posix absolute", "/home/alice/repo", "", true, true},
+		{"relative", "src", "", false, false},
+		{"empty", "", "", false, false},
+		{"empty win drive", "", "D:/work/app", true, false},
+		{"empty UNC", "", "\\\\server\\\\share\\\\repo", true, false},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			if tt.posix && !filepath.IsAbs("/home/alice/repo") {
+				t.Skip("POSIX-absolute path is not absolute on this OS")
+			}
 			d := firstNonEmpty(tt.cwd, tt.root)
 			got := windowsAbsolutePath(d) || filepath.IsAbs(d)
 			if got != tt.isAbs {
