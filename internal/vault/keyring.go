@@ -16,6 +16,7 @@ import (
 
 	"github.com/vshulcz/deja-vu/internal/ospaths"
 	"github.com/vshulcz/deja-vu/internal/proc"
+	"github.com/vshulcz/deja-vu/internal/utf8cut"
 )
 
 // Keyring stores and retrieves raw 32-byte DEKs in an OS credential store.
@@ -130,9 +131,14 @@ func keyringCommand(goos, op, keyID, secret string) (bin string, args []string, 
 			return "powershell", []string{"-NoProfile", "-NonInteractive", "-Command", script}, secret + "\n", []string{"DEJA_DPAPI_PATH=" + path}, nil
 		}
 		if op == "get" {
+			// The BSTR holds the plaintext DEK in unmanaged memory; free and zero
+			// it on every path, including a failing PtrToStringAuto.
 			script := `$enc = [IO.File]::ReadAllText($env:DEJA_DPAPI_PATH); ` +
 				`$sec = ConvertTo-SecureString $enc; ` +
-				`[Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($sec))`
+				`$bstr = [IntPtr]::Zero; ` +
+				`try { $bstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($sec); ` +
+				`[Runtime.InteropServices.Marshal]::PtrToStringAuto($bstr) } ` +
+				`finally { if ($bstr -ne [IntPtr]::Zero) { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr) } }`
 			return "powershell", []string{"-NoProfile", "-NonInteractive", "-Command", script}, "", []string{"DEJA_DPAPI_PATH=" + path}, nil
 		}
 		return "", nil, "", []string{"DEJA_DPAPI_PATH=" + path}, nil
@@ -200,9 +206,27 @@ func (osKeyring) Set(keyID string, dek []byte) error {
 		return err
 	}
 	if out, err := execKeyringFn(bin, args, stdin, env); err != nil {
-		return fmt.Errorf("%s set: %w (%s)", activeKeyring.Name(), err, strings.TrimSpace(string(out)))
+		return keyringExecError(runtime.GOOS, "set", out, err)
 	}
 	return nil
+}
+
+// keyringExecError wraps a failed keyring command so the caller sees both the
+// exit status and what the tool printed. CombinedOutput already merges stderr
+// into out, so a non-zero powershell/security/secret-tool exit keeps its
+// diagnostic instead of surfacing as a bare "exit status 1".
+func keyringExecError(goos, op string, out []byte, err error) error {
+	const maxDiag = 512
+	diag := strings.TrimSpace(string(out))
+	if len(diag) > maxDiag {
+		// Cut on a rune boundary so a chatty tool printing multi-byte text
+		// does not leave an invalid UTF-8 tail in the error message.
+		diag = utf8cut.Bytes(diag, maxDiag) + "..."
+	}
+	if diag == "" {
+		return fmt.Errorf("%s %s: %w", keyringBackendName(goos), op, err)
+	}
+	return fmt.Errorf("%s %s: %w (%s)", keyringBackendName(goos), op, err, diag)
 }
 
 func (osKeyring) Get(keyID string) ([]byte, error) {
@@ -218,7 +242,7 @@ func (osKeyring) Get(keyID string) ([]byte, error) {
 	}
 	out, err := execKeyringFn(bin, args, stdin, env)
 	if err != nil {
-		return nil, err
+		return nil, keyringExecError(runtime.GOOS, "get", out, err)
 	}
 	dek, err := hex.DecodeString(strings.TrimSpace(string(bytes.TrimSpace(out))))
 	if err != nil || len(dek) != 32 {
@@ -248,8 +272,10 @@ func deleteOSKeyring(goos, keyID string) error {
 	if err != nil {
 		return err
 	}
-	_, err = execKeyringFn(bin, args, stdin, env)
-	return err
+	if out, err := execKeyringFn(bin, args, stdin, env); err != nil {
+		return keyringExecError(goos, "delete", out, err)
+	}
+	return nil
 }
 
 func (osKeyring) Delete(keyID string) error {
