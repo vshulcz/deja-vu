@@ -240,7 +240,12 @@ const (
 
 // QueryParts separates ordinary terms from quoted phrases without changing
 // the query syntax used by callers.
+//
+// Fullwidth forms fold to ASCII here, as the index keys them: a query typed
+// as ５０２ or "ＡＰＩ ｇａｔｅｗａｙ" is the same query as 502 or "api gateway"
+// to every caller, the ones that never score included.
 func QueryParts(q string) (terms []string, phrases []string) { //nolint:revive // exported name used from cmd/deja and internal/index
+	q = cjkfold.WidthString(q)
 	start := -1
 	var plain strings.Builder
 	flushPlain := func() {
@@ -339,7 +344,12 @@ func MatchesParts(text string, terms, phrases []string, variants map[string][]st
 
 // MatchesLowered is MatchesParts for text the caller already put through
 // Lower, which is most of what the check costs on a long record.
+//
+// The text is width-folded to meet terms QueryParts folded the same way, so a
+// record that says ４０４ matches a query for 404. WidthString returns its
+// input when nothing folds, so ASCII text pays one scan.
 func MatchesLowered(low string, terms, phrases []string, variants map[string][]string) bool {
+	low = cjkfold.WidthString(low)
 	for _, term := range terms {
 		matched := strings.Contains(low, term)
 		for _, variant := range variants[term] {

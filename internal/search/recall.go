@@ -630,22 +630,40 @@ func TermHitsLowered(low string, terms []string) int {
 		return 0
 	}
 	n := 0
+	folded, foldDone := "", false
 	for _, t := range terms {
 		if t == "" {
 			continue
 		}
-		if containsWord(low, t) {
+		if termIn(low, t) {
 			n++
 			continue
 		}
-		// The stem is checked the same way: it may run on to the right, that
-		// being the ending it exists for, but it still has to start a word.
-		// Without that "индексация" matched inside "переиндексацию".
-		if stem := termStem(t); stem != "" && containsWord(low, stem) {
+		// The postings key fullwidth forms as ASCII, so a prompt naming 404
+		// ranks a session that says ４０４. Checking the surface text unfolded
+		// then rejected the session the ranking chose; fold both sides here
+		// too. WidthString returns its input when nothing folds, so text
+		// without fullwidth forms pays one scan, once per call.
+		if !foldDone {
+			folded, foldDone = cjkfold.WidthString(low), true
+		}
+		if ft := cjkfold.WidthString(t); (ft != t || folded != low) && termIn(folded, ft) {
 			n++
 		}
 	}
 	return n
+}
+
+// termIn reports whether low carries term t as a word, or its stem. The stem
+// is checked the same way: it may run on to the right, that being the ending
+// it exists for, but it still has to start a word. Without that "индексация"
+// matched inside "переиндексацию".
+func termIn(low, t string) bool {
+	if containsWord(low, t) {
+		return true
+	}
+	stem := termStem(t)
+	return stem != "" && containsWord(low, stem)
 }
 
 // wholeWordMax is how short a term has to be before it must be a whole word.
