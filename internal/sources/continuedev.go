@@ -3,7 +3,6 @@ package sources
 import (
 	"encoding/json"
 	"fmt"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -110,21 +109,17 @@ func ContinueSessionDir(path string) string {
 }
 
 // continueWorkspaceDir is the directory a workspaceDirectory names, or "" when
-// it names no absolute path.
+// it names no absolute path. The IDE writes a file URI and the CLI a path, on
+// whichever OS wrote the session, so both are read by the cross-OS rules.
 func continueWorkspaceDir(ws string) string {
-	if strings.HasPrefix(ws, "file://") {
-		u, err := url.Parse(ws)
-		if err != nil || (u.Host != "" && u.Host != "localhost") {
-			return ""
-		}
-		ws = u.Path
+	if p, ok := fileURIPath(ws); ok {
+		ws = p
 		// A file:///C:/proj URI is /C:/proj once parsed.
 		if len(ws) > 2 && ws[0] == '/' && ws[2] == ':' {
 			ws = ws[1:]
 		}
-		ws = filepath.FromSlash(ws)
 	}
-	if !filepath.IsAbs(ws) {
+	if !isAbsolutePath(ws) {
 		return ""
 	}
 	return ws

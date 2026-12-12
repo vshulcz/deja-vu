@@ -168,3 +168,22 @@ func FuzzParseContinueFile(f *testing.F) {
 		}
 	})
 }
+
+// A session is read on whichever OS indexes it, not the one that wrote it, so
+// the workspace is judged by the cross-OS rules on every host.
+func TestContinueWorkspaceDirAcrossOperatingSystems(t *testing.T) {
+	for ws, want := range map[string]string{
+		"/w/api":                       "/w/api",
+		"file:///Users/alex/My%20Repo": "/Users/alex/My Repo",
+		"FILE:///tmp/proj":             "/tmp/proj",
+		"file:///C:/work/app":          "C:/work/app",
+		`C:\work\app`:                  `C:\work\app`,
+		"file://server/share/proj":     "//server/share/proj",
+		"relative/dir":                 "",
+		"":                             "",
+	} {
+		if got := continueWorkspaceDir(ws); got != want {
+			t.Errorf("continueWorkspaceDir(%q) = %q, want %q", ws, got, want)
+		}
+	}
+}
