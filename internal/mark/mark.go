@@ -7,8 +7,9 @@
 package mark
 
 import (
+	"cmp"
 	"fmt"
-	"sort"
+	"slices"
 	"strings"
 )
 
@@ -166,10 +167,14 @@ func Grid(m Mood) [][]byte {
 		}
 	}
 	for _, c := range Tails[m.TailSet] {
-		g[c.Row][c.Col] = '#'
+		if c.Row >= 0 && c.Row < len(g) && c.Col >= 0 && c.Col < len(g[c.Row]) {
+			g[c.Row][c.Col] = '#'
+		}
 	}
 	for _, c := range Eyes[m.EyeSet] {
-		g[c.Row][c.Col] = 'o'
+		if c.Row >= 0 && c.Row < len(g) && c.Col >= 0 && c.Col < len(g[c.Row]) {
+			g[c.Row][c.Col] = 'o'
+		}
 	}
 	return g
 }
@@ -194,57 +199,43 @@ type run struct{ c0, c1 int }
 // spends most of its time at a fractional size and every seam it has is visible
 // as a bright line across the animal.
 func cellsPath(cells []Cell, x0, y0, size int) string {
-	byRow := map[int][]int{}
-	rows := []int{}
-	for _, c := range cells {
-		if _, seen := byRow[c.Row]; !seen {
-			rows = append(rows, c.Row)
-		}
-		byRow[c.Row] = append(byRow[c.Row], c.Col)
+	if size <= 0 {
+		return ""
 	}
-	sort.Ints(rows)
+	sorted := slices.Clone(cells)
+	slices.SortFunc(sorted, func(a, b Cell) int {
+		return cmp.Or(cmp.Compare(a.Row, b.Row), cmp.Compare(a.Col, b.Col))
+	})
+	sorted = slices.Compact(sorted)
 
-	runs := map[int][]run{}
-	for _, r := range rows {
-		cols := byRow[r]
-		sort.Ints(cols)
-		for i := 0; i < len(cols); {
-			j := i
-			for j+1 < len(cols) && cols[j+1] == cols[j]+1 {
-				j++
-			}
-			runs[r] = append(runs[r], run{cols[i], cols[j]})
-			i = j + 1
-		}
+	type span struct {
+		row, c0, c1 int
+		taken       bool
 	}
-
-	taken := map[int]map[run]bool{}
-	has := func(r int, want run) bool {
-		for _, got := range runs[r] {
-			if got == want && !taken[r][got] {
-				return true
-			}
+	spans := make([]span, 0, len(sorted))
+	for i := 0; i < len(sorted); {
+		j := i
+		for j+1 < len(sorted) && sorted[j+1].Row == sorted[i].Row && sorted[j+1].Col == sorted[j].Col+1 {
+			j++
 		}
-		return false
+		spans = append(spans, span{row: sorted[i].Row, c0: sorted[i].Col, c1: sorted[j].Col})
+		i = j + 1
 	}
 
 	var b strings.Builder
-	for _, r := range rows {
-		for _, rn := range runs[r] {
-			if taken[r][rn] {
-				continue
-			}
-			h := 1
-			for has(r+h, rn) {
-				if taken[r+h] == nil {
-					taken[r+h] = map[run]bool{}
-				}
-				taken[r+h][rn] = true
+	for i, s := range spans {
+		if s.taken {
+			continue
+		}
+		h := 1
+		for k := i + 1; k < len(spans) && spans[k].row <= s.row+h; k++ {
+			if spans[k].row == s.row+h && spans[k].c0 == s.c0 && spans[k].c1 == s.c1 {
+				spans[k].taken = true
 				h++
 			}
-			w := (rn.c1 - rn.c0 + 1) * size
-			fmt.Fprintf(&b, "M%d %dh%dv%dh-%dZ", x0+rn.c0*size, y0+r*size, w, h*size, w)
 		}
+		w := (s.c1 - s.c0 + 1) * size
+		fmt.Fprintf(&b, "M%d %dh%dv%dh-%dZ", x0+s.c0*size, y0+s.row*size, w, h*size, w)
 	}
 	return b.String()
 }
