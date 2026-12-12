@@ -1912,13 +1912,19 @@ func TestInstallRooSkipsHostsWithoutStorage(t *testing.T) {
 
 // Roo has no hook that could refresh a digest, so what goes into the global
 // rules is guidance — text that stays true — not recalled sessions.
-// Roo reads ~/.roo/skills, which costs its frontmatter until something looks
-// relevant. The rules file it used before is read verbatim into the system
-// prompt for every mode and every task, so install takes that one away.
+// Roo reads both ~/.roo/skills (loaded on demand) and ~/.roo/rules/deja.md
+// (written by installRoo when a Roo host exists, upgraded if a legacy fenced
+// rules block is present, and removed on uninstall).
 func TestRooGuidanceIsASkillAndDropsTheRulesFile(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
+	rooHost := filepath.Join(t.TempDir(), "roo-host")
+	if err := os.MkdirAll(rooHost, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("DEJA_ROO_ROOTS", rooHost)
+
 	rules := rooRulesPath()
 	if err := os.MkdirAll(filepath.Dir(rules), 0o755); err != nil {
 		t.Fatal(err)
@@ -1942,18 +1948,35 @@ func TestRooGuidanceIsASkillAndDropsTheRulesFile(t *testing.T) {
 	if strings.Contains(p, "skills-") {
 		t.Fatalf("guidance landed in a mode-specific directory: %s", p)
 	}
-	if _, err := os.Stat(rules); !os.IsNotExist(err) {
-		left, _ := os.ReadFile(rules)
-		t.Fatalf("always-on rules file survived: %q err=%v", left, err)
+	if _, statErr := os.Stat(rules); statErr != nil {
+		t.Fatalf("installGuidance unexpectedly deleted %s: %v", rules, statErr)
+	}
+	anotherRun()
+	if _, instErr := installRoo("/bin/deja", false); instErr != nil {
+		t.Fatalf("installRoo: %v", instErr)
+	}
+	rb, err := os.ReadFile(rules)
+	if err != nil {
+		t.Fatalf("rules missing after installRoo: %v", err)
+	}
+	if !strings.Contains(string(rb), guidanceBody) {
+		t.Fatalf("legacy fenced rules file not upgraded:\n%s", rb)
 	}
 	// The skill is shared, so it only goes when the last harness reading it
-	// does. Record roo as the only one, then take it away.
+	// does. Record roo as the only one, then take both down.
 	recordWiring([]string{"roo"}, false)
 	if _, err := installGuidance("roo", true); err != nil {
 		t.Fatalf("uninstall: %v", err)
 	}
 	if _, err := os.Stat(p); !os.IsNotExist(err) {
 		t.Fatal("uninstall left the skill")
+	}
+	anotherRun()
+	if _, err := installRoo("/bin/deja", true); err != nil {
+		t.Fatalf("installRoo uninstall: %v", err)
+	}
+	if _, err := os.Stat(rules); !os.IsNotExist(err) {
+		t.Fatal("installRoo uninstall left rules file")
 	}
 }
 

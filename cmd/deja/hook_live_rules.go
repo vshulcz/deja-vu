@@ -14,6 +14,7 @@ import (
 
 	"github.com/vshulcz/deja-vu/internal/cjkfold"
 	"github.com/vshulcz/deja-vu/internal/digest"
+	"github.com/vshulcz/deja-vu/internal/hookengine"
 	"github.com/vshulcz/deja-vu/internal/index"
 	"github.com/vshulcz/deja-vu/internal/model"
 	"github.com/vshulcz/deja-vu/internal/query"
@@ -22,99 +23,20 @@ import (
 )
 
 func isSubagentTranscriptPath(path string) bool {
-	raw := strings.TrimSpace(path)
-	if raw == "" {
-		return false
-	}
-	if sources.IsSubagentPath(raw) ||
-		sources.IsPrimeChildPath(raw) ||
-		sources.KimiSubagentRun(raw) ||
-		sources.MuseSubagentFile(raw) ||
-		sources.AntigravitySubagentFile(raw) {
-		return true
-	}
-	p := strings.ToLower(filepath.ToSlash(raw))
-	if strings.Contains(p, "/subagents/") {
-		return true
-	}
-	base := filepath.Base(p)
-	return strings.HasPrefix(base, "agent-") && strings.HasSuffix(base, ".jsonl")
+	return hookengine.IsSubagentTranscriptPath(path)
 }
 
 func isSubagentPromptSession(dir string, input promptHookInput) bool {
-	if input.ParentSessionID != "" || isSpawnedReader(input.SessionID) {
-		return true
-	}
-	if isSubagentTranscriptPath(input.TranscriptPath) {
-		return true
-	}
-	sid := strings.TrimSpace(input.SessionID)
-	if sid == "" {
-		return false
-	}
-	hName := strings.ToLower(strings.TrimSpace(input.Harness))
-	resolvedPath := strings.TrimSpace(input.TranscriptPath)
-	if resolvedPath == "" && dir != "" && hName != "" {
-		resolvedPath = indexedTranscriptPath(dir, hName, sid)
-		if isSubagentTranscriptPath(resolvedPath) {
-			return true
-		}
-	}
-	if dir != "" && hName != "" {
-		if meta, ok := index.MetaForKey(dir, model.SessionKey(hName, sid)); ok && (meta.IsSpawned() || isSubagentTranscriptPath(meta.Path)) {
-			return true
-		}
-	}
-	if dir != "" {
-		st := loadCoordState(dir)
-		if sess := st.Sessions[sid]; sess != nil && sess.ParentID != "" {
-			return true
-		}
-	}
-	if resolvedPath != "" {
-		if s, err := sources.TranscriptHead(resolvedPath, sid); err == nil && s.IsSpawned() {
-			return true
-		}
-	}
-	return false
+	return hookengine.IsSubagentPromptSession(dir, hookengine.SubagentSessionQuery{
+		SessionID:       input.SessionID,
+		ParentSessionID: input.ParentSessionID,
+		TranscriptPath:  input.TranscriptPath,
+		Harness:         input.Harness,
+	})
 }
 
 func isSubagentOrProbePrompt(text string) bool {
-	t := strings.TrimSpace(text)
-	if t == "" {
-		return true
-	}
-	low := strings.ToLower(t)
-	for _, tag := range []string{
-		"<system_message>", "<system-message>", "<system-reminder>",
-		"<local-command-caveat>", "<task-notification>", "<task_notification>",
-		"<deja-recall>", "<additional_metadata>", "<command-name>",
-		"[plan review due]", "[cron:",
-	} {
-		if strings.Contains(low, tag) {
-			return true
-		}
-	}
-	for _, prefix := range []string{
-		"you are a ", "you are an ", "act as a ", "acting as a ",
-		"your role is", "your task is", "task prompt:", "subagent brief:",
-		"probe:", "eval:",
-	} {
-		if strings.HasPrefix(low, prefix) {
-			return true
-		}
-	}
-	for _, marker := range []string{
-		"as a subagent", "subagent task", "return only json", "output only json",
-		"respond only with", "reply only with", "do not edit any files",
-		"do not modify any files", "never modify any files", "without editing any files",
-		"read-only audit", "read-only verification",
-	} {
-		if strings.Contains(low, marker) {
-			return true
-		}
-	}
-	return false
+	return hookengine.IsSubagentOrProbePrompt(text)
 }
 
 // liveRulesDisabled reports whether live rule extraction and pinning are turned
@@ -716,21 +638,79 @@ func rulePromptSharesTopic(asked, text string, symbols, files []string) bool {
 	return false
 }
 
-func sessionStandingRuleLine(dir, cwd, sessionID, asked string, seen map[string]bool, prevAssistant ...string) (string, string) {
-	if liveRulesDisabled() {
-		return "", ""
-	}
-	effDir := dir
+func liveRuleStorePaths(dir, cwd string) (effDir string, paths []string) {
+	effDir = dir
 	if effDir == "" {
 		effDir = index.DefaultDir()
 	}
-	var paths []string
 	if root := repoMemoryAutoRoot(cwd); root != "" {
 		paths = append(paths, filepath.Join(root, ".deja", "live_rules.jsonl"))
 	}
 	if effDir != "" {
 		paths = append(paths, filepath.Join(effDir, "live_rules.jsonl"))
 	}
+	return effDir, paths
+}
+
+func formatStandingRuleLine(e sources.RepoEntry) string {
+	prov := ""
+	if from := strings.TrimSpace(e.From); from != "" && !strings.HasPrefix(from, "deja:") {
+		prov = " (deja:" + shortID(from) + ")"
+	}
+	return "User standing rule (do not violate or re-suggest): " + search.SafeText(clipDecision(e.Text, 240)) + prov
+}
+
+func spawnFileMatchedLiveRulesBlock(dir, cwd, sessionID, text string) string {
+	if liveRulesDisabled() || strings.TrimSpace(cwd) == "" || strings.TrimSpace(text) == "" {
+		return ""
+	}
+	askedPaths, _ := extractLiveRulePathsAndSymbols(cwd, text)
+	if len(askedPaths) == 0 {
+		return ""
+	}
+	effDir, paths := liveRuleStorePaths(dir, cwd)
+	seenID := map[string]bool{}
+	seenLine := map[string]bool{}
+	var lines []string
+	for _, p := range paths {
+		for _, rec := range slices.Backward(readLiveRuleRecords(p)) {
+			e := rec.RepoEntry
+			if e.Text == "" || (e.ID != "" && seenID[e.ID]) || isMalformedStandingRuleText(e.Text) {
+				continue
+			}
+			if e.ID != "" {
+				seenID[e.ID] = true
+			}
+			isSameSession := sessionID != "" && e.From == sessionID
+			isProjectFile := effDir == "" || p != filepath.Join(effDir, "live_rules.jsonl")
+			if !isSameSession && !isProjectFile {
+				continue
+			}
+			if isEphemeralRuleTarget(e.Files, e.Text, text) {
+				continue
+			}
+			if len(e.Files) == 0 || !commandTouchesRepoEntryFiles(text, e.Files) {
+				continue
+			}
+			line := formatStandingRuleLine(e)
+			if seenLine[line] {
+				continue
+			}
+			seenLine[line] = true
+			lines = append(lines, line)
+			if len(lines) >= 2 {
+				return strings.Join(lines, "\n")
+			}
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
+func sessionStandingRuleLine(dir, cwd, sessionID, asked string, seen map[string]bool, prevAssistant ...string) (string, string) {
+	if liveRulesDisabled() {
+		return "", ""
+	}
+	effDir, paths := liveRuleStorePaths(dir, cwd)
 	askedPaths, _ := extractLiveRulePathsAndSymbols(cwd, asked)
 	prevAsst := ""
 	if len(prevAssistant) > 0 {
@@ -774,12 +754,7 @@ func sessionStandingRuleLine(dir, cwd, sessionID, asked string, seen map[string]
 			if seen != nil && seen[tok] {
 				continue
 			}
-			prov := ""
-			if from := strings.TrimSpace(e.From); from != "" && !strings.HasPrefix(from, "deja:") {
-				prov = " (deja:" + shortID(from) + ")"
-			}
-			line := "User standing rule (do not violate or re-suggest): " + search.SafeText(clipDecision(e.Text, 240)) + prov
-			return line, tok
+			return formatStandingRuleLine(e), tok
 		}
 	}
 	return "", ""

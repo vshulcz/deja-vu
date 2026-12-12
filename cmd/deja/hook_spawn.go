@@ -69,30 +69,29 @@ func runHookSpawn(dir string, input toolHookInput, raw []byte, stdout io.Writer)
 	if field == "" || strings.TrimSpace(text) == "" {
 		return nil
 	}
+	cwd := hookCWD(hookProjectPath(input.CWD, input.WorkspaceRoots))
 	brief := coordSubagentBriefForSpawn(dir, input, raw)
+	ruleBlock := defuseHostTriggers(spawnFileMatchedLiveRulesBlock(dir, cwd, input.SessionID, text))
+	var expBlock string
+	if planIndexReady(dir) {
+		if exp := spawnExperienceBlock(dir, input.SessionID, cwd, text); exp != "" {
+			expBlock = defuseHostTriggers(exp)
+		}
+	}
 	var recallBlock string
 	if hasCamel && planIndexReady(dir) {
 		// Only grok runs historical prompt recall at spawn: elsewhere the parent
-		// already has session-start and per-prompt recall. Live working-set briefs
-		// still reach all harnesses whenever the parent has active work.
-		recallBlock = spawnRecall(dir, input.SessionID, input.CWD, text)
+		// already has session-start and per-prompt recall. Live working-set briefs,
+		// file-matched standing rules, and experience warnings reach all harnesses.
+		recallBlock = spawnRecall(dir, input.SessionID, cwd, text)
 		if recallBlock != "" {
 			recallBlock = defuseHostTriggers(recallBlock)
-		}
-	} else if !hasCamel && planIndexReady(dir) {
-		if exp := spawnExperienceBlock(dir, input.SessionID, input.CWD, text); exp != "" {
-			recallBlock = frameRecall(defuseHostTriggers(exp))
+			ruleBlock = filterLinesNotIn(ruleBlock, recallBlock)
+			expBlock = filterLinesNotIn(expBlock, recallBlock)
 		}
 	}
-	var injected string
-	switch {
-	case brief != "" && recallBlock != "":
-		injected = frameRecall(brief) + "\n\n" + recallBlock
-	case brief != "":
-		injected = frameRecall(brief)
-	case recallBlock != "":
-		injected = recallBlock
-	default:
+	injected := frameCoalescedRecall(brief, ruleBlock, expBlock, recallBlock)
+	if injected == "" {
 		return nil
 	}
 	extended, err := json.Marshal(text + "\n\n" + injected)
@@ -140,6 +139,23 @@ func spawnPrompt(in map[string]json.RawMessage) (string, string) {
 // per-quote dedupe reads it: a spawned agent starts with nothing, so what the
 // parent has already been shown is exactly what it needs.
 const spawnReaderPrefix = "task:"
+
+func filterLinesNotIn(block, haystack string) string {
+	if strings.TrimSpace(block) == "" {
+		return ""
+	}
+	if haystack == "" {
+		return block
+	}
+	var kept []string
+	for ln := range strings.SplitSeq(block, "\n") {
+		if strings.TrimSpace(ln) == "" || strings.Contains(haystack, ln) {
+			continue
+		}
+		kept = append(kept, ln)
+	}
+	return strings.Join(kept, "\n")
+}
 
 // spawnRecall runs the per-prompt hook over the spawned agent's instructions and
 // returns the block it would have injected, or "" for the silence that is the

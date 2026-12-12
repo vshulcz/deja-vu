@@ -33,31 +33,7 @@ func installGeminiExtension(exe string, uninstall bool) (installResult, error) {
 		return removeGeminiHooksFromManaged(dir)
 	}
 	if uninstall {
-		// hooksConfig stays: other extensions may rely on it, and turning it
-		// off would silently disable them. Said aloud, because the rest of
-		// this uninstall names what it keeps — "guidance kept …" — so silence
-		// here reads as "nothing of deja's is left in settings.json", and a
-		// switch deja turned on is (#2487).
-		_, statErr := os.Stat(dir)
-		if statErr == nil {
-			if err := os.RemoveAll(dir); err != nil {
-				return installResult{}, err
-			}
-			// And the directories deja made above it, while each is empty
-			// and the record says it is deja's (#3698).
-			pruneCreatedDir(filepath.Dir(dir))
-		}
-		// Unless deja added the switch itself and no extension left has
-		// hooks to run on it: then it goes too, and the file comes back as
-		// it was (#4216).
-		note, err := geminiSwitchOnUninstall()
-		if err != nil {
-			return installResult{}, err
-		}
-		if statErr != nil {
-			return installResult{Path: dir, Action: "unchanged", Note: note}, nil //nolint:nilerr // nothing to remove
-		}
-		return installResult{Path: dir, Action: "removed", Note: note}, nil
+		return uninstallGeminiExtension(dir)
 	}
 	noteCreatedDirs(filepath.Join(dir, "hooks"))
 	if err := os.MkdirAll(filepath.Join(dir, "hooks"), 0o755); err != nil {
@@ -66,17 +42,27 @@ func installGeminiExtension(exe string, uninstall bool) (installResult, error) {
 	// The manifest of an extension gemini installed is the one it shipped
 	// with — deja's own from the gallery, with its version, MCP server and
 	// context file. Rewriting it took all three away (0.64.0).
+	var dropNote string
 	if managed {
 		if err := restoreGeminiGalleryManifest(dir); err != nil {
 			return installResult{}, err
 		}
 	} else {
+		dropRes, derr := installTier1DropIn(filepath.Join(dir, "GEMINI.md"), tier1DropInMarkdown(), retiredTier1DropIns(), false, false)
+		if derr != nil {
+			return installResult{}, derr
+		}
+		dropNote = dropRes.Note
 		manifestPath := filepath.Join(dir, "gemini-extension.json")
 		oldManifest, err := readConfig(manifestPath)
 		if err != nil {
 			return installResult{}, err
 		}
-		if _, err := writeIfChanged(manifestPath, oldManifest, geminiManifest()); err != nil {
+		wantManifest := geminiManifest()
+		if fileExists(filepath.Join(dir, "GEMINI.md")) {
+			wantManifest = geminiContextManifest()
+		}
+		if _, err := writeIfChanged(manifestPath, oldManifest, wantManifest); err != nil {
 			return installResult{}, err
 		}
 	}
@@ -170,7 +156,59 @@ func installGeminiExtension(exe string, uninstall bool) (installResult, error) {
 	if managed {
 		path = hooksPath
 	}
-	return installResult{Path: path, Action: a, Note: note}, nil
+	return installResult{Path: path, Action: a, Note: joinNotes(dropNote, note)}, nil
+}
+
+func uninstallGeminiExtension(dir string) (installResult, error) {
+	// hooksConfig stays: other extensions may rely on it, and turning it
+	// off would silently disable them. Said aloud, because the rest of
+	// this uninstall names what it keeps — "guidance kept …" — so silence
+	// here reads as "nothing of deja's is left in settings.json", and a
+	// switch deja turned on is (#2487).
+	action := "unchanged"
+	var dropNote string
+	if _, statErr := os.Stat(dir); statErr == nil {
+		var rmErr error
+		dropNote, rmErr = removeGeminiExtensionDir(dir)
+		if rmErr != nil {
+			return installResult{}, rmErr
+		}
+		action = "removed"
+	}
+	// Unless deja added the switch itself and no extension left has
+	// hooks to run on it: then it goes too, and the file comes back as
+	// it was (#4216).
+	note, err := geminiSwitchOnUninstall()
+	if err != nil {
+		return installResult{}, err
+	}
+	return installResult{Path: dir, Action: action, Note: joinNotes(dropNote, note)}, nil
+}
+
+func removeGeminiExtensionDir(dir string) (string, error) {
+	dropRes, err := installTier1DropIn(filepath.Join(dir, "GEMINI.md"), tier1DropInMarkdown(), retiredTier1DropIns(), false, true)
+	if err != nil {
+		return "", err
+	}
+	if fileExists(filepath.Join(dir, "GEMINI.md")) {
+		for _, p := range []string{
+			filepath.Join(dir, "hooks"),
+			filepath.Join(dir, "gemini-extension.json"),
+			filepath.Join(dir, "gemini-extension.json.bak"),
+		} {
+			if rmErr := os.RemoveAll(p); rmErr != nil {
+				return "", rmErr
+			}
+		}
+		return dropRes.Note, nil
+	}
+	if rmErr := os.RemoveAll(dir); rmErr != nil {
+		return "", rmErr
+	}
+	// And the directories deja made above it, while each is empty
+	// and the record says it is deja's (#3698).
+	pruneCreatedDir(filepath.Dir(dir))
+	return "", nil
 }
 
 func geminiManifest() []byte {
@@ -180,6 +218,22 @@ func geminiManifest() []byte {
 		"description": "Recall your own past coding sessions before you ask.",
 	}, "", "  ")
 	return append(b, '\n')
+}
+
+func geminiContextManifest() []byte {
+	b, _ := json.MarshalIndent(map[string]any{ //nolint:errchkjson // a map of strings always marshals
+		"name":            geminiExtensionName,
+		"version":         "0.1.0",
+		"description":     "Recall your own past coding sessions before you ask.",
+		"contextFileName": "GEMINI.md",
+	}, "", "  ")
+	return append(b, '\n')
+}
+
+func isOurGeminiManifest(b []byte) bool {
+	trimmed := bytes.TrimSpace(b)
+	return bytes.Equal(trimmed, bytes.TrimSpace(geminiManifest())) ||
+		bytes.Equal(trimmed, bytes.TrimSpace(geminiContextManifest()))
 }
 
 // geminiExtensionInstall reads the record gemini keeps beside an extension it
@@ -236,7 +290,7 @@ func geminiLinkedExtension(dir, source string, uninstall bool) (installResult, e
 		a, path = "removed", hooks
 	}
 	manifest := filepath.Join(dir, "gemini-extension.json")
-	if b, err := os.ReadFile(manifest); err == nil && bytes.Equal(bytes.TrimSpace(b), bytes.TrimSpace(geminiManifest())) {
+	if b, err := os.ReadFile(manifest); err == nil && isOurGeminiManifest(b) {
 		if err := os.Remove(manifest); err != nil {
 			return installResult{}, err
 		}
@@ -272,7 +326,7 @@ func restoreGeminiGalleryManifest(dir string) error {
 	manifest := filepath.Join(dir, "gemini-extension.json")
 	bak := manifest + ".bak"
 	b, err := os.ReadFile(manifest)
-	if err != nil || !bytes.Equal(bytes.TrimSpace(b), bytes.TrimSpace(geminiManifest())) {
+	if err != nil || !isOurGeminiManifest(b) {
 		return nil //nolint:nilerr // no gallery manifest of deja's to restore
 	}
 	kept, err := os.ReadFile(bak)

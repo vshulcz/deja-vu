@@ -3590,7 +3590,7 @@ func TestCursorPluginManifest(t *testing.T) {
 	if m["version"] != claude.Version {
 		t.Errorf("version %v, the Claude plugin is at %s", m["version"], claude.Version)
 	}
-	for _, k := range []string{"logo", "skills", "commands", "hooks", "mcpServers"} {
+	for _, k := range []string{"logo", "skills", "rules", "commands", "hooks", "mcpServers"} {
 		p, _ := m[k].(string)
 		if p == "" || strings.Contains(p, "..") {
 			t.Errorf("%s = %q", k, p)

@@ -589,6 +589,9 @@ func experienceActionableItems(items []index.ExperienceItem) []index.ExperienceI
 // isHubManifestPath reports whether p is a dependency/build/doc hub manifest
 // that generates noisy incidental file links across unrelated sessions.
 func isHubManifestPath(p string) bool {
+	if isRepoConventionPath(p) {
+		return true
+	}
 	base := strings.ToLower(filepath.Base(filepath.ToSlash(strings.TrimSpace(p))))
 	switch base {
 	case "go.mod", "go.sum", "go.work", "go.work.sum",
