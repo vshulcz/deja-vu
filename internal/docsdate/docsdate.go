@@ -157,18 +157,66 @@ func Content(page []byte) []byte {
 }
 
 func body(page []byte) []byte {
-	if i := bytes.Index(page, []byte("<article")); i >= 0 {
+	if i := indexTag(page, "<article", 0); i >= 0 {
 		if j := bytes.LastIndex(page, []byte("</article>")); j > i {
-			return page[i:j]
+			return stripAsides(page[i:j])
 		}
 	}
-	if i := bytes.Index(page, []byte("<aside")); i >= 0 {
-		if j := bytes.Index(page[i:], []byte("</aside>")); j >= 0 {
-			out := append([]byte{}, page[:i]...)
-			return append(out, page[i+j+len("</aside>"):]...)
+	return stripAsides(page)
+}
+
+// indexTag finds the first occurrence of tag (such as "<article") that is
+// followed by a valid tag delimiter, so "<article-note>" is not an article.
+// It returns -1 when there is none.
+func indexTag(page []byte, tag string, from int) int {
+	needle := []byte(tag)
+	for from < len(page) {
+		i := bytes.Index(page[from:], needle)
+		if i < 0 {
+			return -1
 		}
+		pos := from + i
+		if after := pos + len(needle); after < len(page) && isTagDelimiter(page[after]) {
+			return pos
+		}
+		from = pos + 1
 	}
-	return page
+	return -1
+}
+
+func isTagDelimiter(c byte) bool {
+	switch c {
+	case '>', ' ', '\t', '\n', '\r', '\f', '/':
+		return true
+	}
+	return false
+}
+
+// stripAsides removes every complete <aside>...</aside> block. An unclosed
+// <aside> is left as it is, and the scan always advances past a removed
+// block, so malformed input cannot loop forever.
+func stripAsides(page []byte) []byte {
+	first := indexTag(page, "<aside", 0)
+	if first < 0 {
+		return page
+	}
+	out := make([]byte, 0, len(page))
+	out = append(out, page[:first]...)
+	for i := first; i < len(page); {
+		next := indexTag(page, "<aside", i)
+		if next < 0 {
+			out = append(out, page[i:]...)
+			break
+		}
+		j := bytes.Index(page[next:], []byte("</aside>"))
+		if j < 0 {
+			out = append(out, page[i:]...)
+			break
+		}
+		out = append(out, page[i:next]...)
+		i = next + j + len("</aside>")
+	}
+	return out
 }
 
 // The harness count is written into about a hundred page bodies ("forty-three
@@ -177,8 +225,9 @@ func body(page []byte) []byte {
 // new page. Spelled-out numbers count in any position, digits only before a
 // word that says they count agents.
 var (
-	numberWord = regexp.MustCompile(`(?i)\b(?:(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:-(?:one|two|three|four|five|six|seven|eight|nine))?|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|zero|one|two|three|four|five|six|seven|eight|nine)\b`)
-	zhCount    = regexp.MustCompile(`[零一二两三四五六七八九十百]+个`)
+	numberWord = regexp.MustCompile(`(?i)\b(?:(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:-(?:one|two|three|four|five|six|seven|eight|nine))?|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|hundred|zero|one|two|three|four|five|six|seven|eight|nine)\b`)
+	zhCount    = regexp.MustCompile(`(?:[零一二两三四五六七八九十百]+|\d+\s*)个`)
+	ruCount    = regexp.MustCompile(`\b\d+(\s+(?:кодинг-)?агент[А-Яа-яЁё]*)`)
 	digitCount = regexp.MustCompile(`\b\d+((?: more| other)? (?:(?:coding |agent )?(?:agents|harnesses|others|tools|stores))\b| (?:more|other)\b)`)
 	figCount   = regexp.MustCompile(`(<span class="fig">)\d+(</span>)`)
 )
@@ -187,7 +236,8 @@ func counts(b []byte) []byte {
 	b = numberWord.ReplaceAll(b, []byte("#"))
 	b = zhCount.ReplaceAll(b, []byte("#个"))
 	b = figCount.ReplaceAll(b, []byte("${1}#${2}"))
-	return digitCount.ReplaceAll(b, []byte("#$1"))
+	b = digitCount.ReplaceAll(b, []byte("#$1"))
+	return ruCount.ReplaceAll(b, []byte("#$1"))
 }
 
 func day(unix int64) string { return time.Unix(unix, 0).UTC().Format("2006-01-02") }
