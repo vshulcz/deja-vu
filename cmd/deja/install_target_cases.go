@@ -298,9 +298,9 @@ func installClineMCP(exe string, uninstall bool) (installResult, error) {
 		return installResult{}, err
 	}
 	if !uninstall && !skippingMCP {
-		changed, err := rooAllowDejasTool(path)
-		if err != nil {
-			return installResult{}, err
+		changed, allowErr := rooAllowDejasTool(path)
+		if allowErr != nil {
+			return installResult{}, allowErr
 		}
 		if changed && res.Action == "unchanged" {
 			res.Action = "updated"

@@ -148,7 +148,7 @@ func filterLinesNotIn(block, haystack string) string {
 		return block
 	}
 	var kept []string
-	for _, ln := range strings.Split(block, "\n") {
+	for ln := range strings.SplitSeq(block, "\n") {
 		if strings.TrimSpace(ln) == "" || strings.Contains(haystack, ln) {
 			continue
 		}

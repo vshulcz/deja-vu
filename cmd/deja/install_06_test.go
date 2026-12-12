@@ -1948,12 +1948,12 @@ func TestRooGuidanceIsASkillAndDropsTheRulesFile(t *testing.T) {
 	if strings.Contains(p, "skills-") {
 		t.Fatalf("guidance landed in a mode-specific directory: %s", p)
 	}
-	if _, err := os.Stat(rules); err != nil {
-		t.Fatalf("installGuidance unexpectedly deleted %s: %v", rules, err)
+	if _, statErr := os.Stat(rules); statErr != nil {
+		t.Fatalf("installGuidance unexpectedly deleted %s: %v", rules, statErr)
 	}
 	anotherRun()
-	if _, err := installRoo("/bin/deja", false); err != nil {
-		t.Fatalf("installRoo: %v", err)
+	if _, instErr := installRoo("/bin/deja", false); instErr != nil {
+		t.Fatalf("installRoo: %v", instErr)
 	}
 	rb, err := os.ReadFile(rules)
 	if err != nil {

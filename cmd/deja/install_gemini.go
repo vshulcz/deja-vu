@@ -33,51 +33,7 @@ func installGeminiExtension(exe string, uninstall bool) (installResult, error) {
 		return removeGeminiHooksFromManaged(dir)
 	}
 	if uninstall {
-		// hooksConfig stays: other extensions may rely on it, and turning it
-		// off would silently disable them. Said aloud, because the rest of
-		// this uninstall names what it keeps — "guidance kept …" — so silence
-		// here reads as "nothing of deja's is left in settings.json", and a
-		// switch deja turned on is (#2487).
-		_, statErr := os.Stat(dir)
-		if statErr == nil {
-			dropRes, derr := installTier1DropIn(filepath.Join(dir, "GEMINI.md"), tier1DropInMarkdown(), retiredTier1DropIns(), false, true)
-			if derr != nil {
-				return installResult{}, derr
-			}
-			if fileExists(filepath.Join(dir, "GEMINI.md")) {
-				for _, p := range []string{
-					filepath.Join(dir, "hooks"),
-					filepath.Join(dir, "gemini-extension.json"),
-					filepath.Join(dir, "gemini-extension.json.bak"),
-				} {
-					if rerr := os.RemoveAll(p); rerr != nil {
-						return installResult{}, rerr
-					}
-				}
-				note, err := geminiSwitchOnUninstall()
-				if err != nil {
-					return installResult{}, err
-				}
-				return installResult{Path: dir, Action: "removed", Note: joinNotes(dropRes.Note, note)}, nil
-			}
-			if err := os.RemoveAll(dir); err != nil {
-				return installResult{}, err
-			}
-			// And the directories deja made above it, while each is empty
-			// and the record says it is deja's (#3698).
-			pruneCreatedDir(filepath.Dir(dir))
-		}
-		// Unless deja added the switch itself and no extension left has
-		// hooks to run on it: then it goes too, and the file comes back as
-		// it was (#4216).
-		note, err := geminiSwitchOnUninstall()
-		if err != nil {
-			return installResult{}, err
-		}
-		if statErr != nil {
-			return installResult{Path: dir, Action: "unchanged", Note: note}, nil //nolint:nilerr // nothing to remove
-		}
-		return installResult{Path: dir, Action: "removed", Note: note}, nil
+		return uninstallGeminiExtension(dir)
 	}
 	noteCreatedDirs(filepath.Join(dir, "hooks"))
 	if err := os.MkdirAll(filepath.Join(dir, "hooks"), 0o755); err != nil {
@@ -201,6 +157,58 @@ func installGeminiExtension(exe string, uninstall bool) (installResult, error) {
 		path = hooksPath
 	}
 	return installResult{Path: path, Action: a, Note: joinNotes(dropNote, note)}, nil
+}
+
+func uninstallGeminiExtension(dir string) (installResult, error) {
+	// hooksConfig stays: other extensions may rely on it, and turning it
+	// off would silently disable them. Said aloud, because the rest of
+	// this uninstall names what it keeps — "guidance kept …" — so silence
+	// here reads as "nothing of deja's is left in settings.json", and a
+	// switch deja turned on is (#2487).
+	action := "unchanged"
+	var dropNote string
+	if _, statErr := os.Stat(dir); statErr == nil {
+		var rmErr error
+		dropNote, rmErr = removeGeminiExtensionDir(dir)
+		if rmErr != nil {
+			return installResult{}, rmErr
+		}
+		action = "removed"
+	}
+	// Unless deja added the switch itself and no extension left has
+	// hooks to run on it: then it goes too, and the file comes back as
+	// it was (#4216).
+	note, err := geminiSwitchOnUninstall()
+	if err != nil {
+		return installResult{}, err
+	}
+	return installResult{Path: dir, Action: action, Note: joinNotes(dropNote, note)}, nil
+}
+
+func removeGeminiExtensionDir(dir string) (string, error) {
+	dropRes, err := installTier1DropIn(filepath.Join(dir, "GEMINI.md"), tier1DropInMarkdown(), retiredTier1DropIns(), false, true)
+	if err != nil {
+		return "", err
+	}
+	if fileExists(filepath.Join(dir, "GEMINI.md")) {
+		for _, p := range []string{
+			filepath.Join(dir, "hooks"),
+			filepath.Join(dir, "gemini-extension.json"),
+			filepath.Join(dir, "gemini-extension.json.bak"),
+		} {
+			if rmErr := os.RemoveAll(p); rmErr != nil {
+				return "", rmErr
+			}
+		}
+		return dropRes.Note, nil
+	}
+	if rmErr := os.RemoveAll(dir); rmErr != nil {
+		return "", rmErr
+	}
+	// And the directories deja made above it, while each is empty
+	// and the record says it is deja's (#3698).
+	pruneCreatedDir(filepath.Dir(dir))
+	return "", nil
 }
 
 func geminiManifest() []byte {

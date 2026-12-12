@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -53,21 +54,21 @@ func TestGuidance0260OwnedDropIns(t *testing.T) {
 		if res.Path != "" {
 			t.Fatalf("installRoo without host returned Path = %q, want empty", res.Path)
 		}
-		if _, err := os.Stat(rules); !os.IsNotExist(err) {
+		if _, statErr := os.Stat(rules); !os.IsNotExist(statErr) {
 			t.Fatalf("installRoo without host created %s", rules)
 		}
 
 		// Point DEJA_ROO_ROOTS at a real host directory so seen > 0.
 		rooHost := filepath.Join(t.TempDir(), "roo-host")
-		if err := os.MkdirAll(rooHost, 0o755); err != nil {
-			t.Fatal(err)
+		if mkErr := os.MkdirAll(rooHost, 0o755); mkErr != nil {
+			t.Fatal(mkErr)
 		}
 		t.Setenv("DEJA_ROO_ROOTS", rooHost)
 
 		// Install skill alongside; skill installation must NOT delete ~/.roo/rules/deja.md.
 		anotherRun()
-		if _, err := installRoo("/bin/deja", false); err != nil {
-			t.Fatal(err)
+		if _, instErr := installRoo("/bin/deja", false); instErr != nil {
+			t.Fatal(instErr)
 		}
 		got, err := os.ReadFile(rules)
 		if err != nil {
@@ -78,21 +79,21 @@ func TestGuidance0260OwnedDropIns(t *testing.T) {
 		}
 
 		anotherRun()
-		if _, err := installGuidance("roo", false); err != nil {
-			t.Fatal(err)
+		if _, guidErr := installGuidance("roo", false); guidErr != nil {
+			t.Fatal(guidErr)
 		}
-		if _, err := os.Stat(rules); err != nil {
-			t.Fatalf("installGuidance deleted %s: %v", rules, err)
+		if _, statErr := os.Stat(rules); statErr != nil {
+			t.Fatalf("installGuidance deleted %s: %v", rules, statErr)
 		}
 
 		// Legacy pure fenced guidance block is upgraded in place.
 		legacyFenced := guidanceStart + "\nlegacy roo guidance\n" + guidanceEnd + "\n"
-		if err := os.WriteFile(rules, []byte(legacyFenced), 0o644); err != nil {
-			t.Fatal(err)
+		if writeErr := os.WriteFile(rules, []byte(legacyFenced), 0o644); writeErr != nil {
+			t.Fatal(writeErr)
 		}
 		anotherRun()
-		if _, err := installRoo("/bin/deja", false); err != nil {
-			t.Fatal(err)
+		if _, instErr := installRoo("/bin/deja", false); instErr != nil {
+			t.Fatal(instErr)
 		}
 		upgraded, err := os.ReadFile(rules)
 		if err != nil {
@@ -317,7 +318,7 @@ func TestGuidance0260OwnedDropIns(t *testing.T) {
 			t.Fatalf("cursor .mdc exceeds 1200 bytes (%d)", len(got))
 		}
 		bundled := repoFile(t, "cursor-plugin/rules/deja.mdc")
-		if string(got) != string(bundled) {
+		if !bytes.Equal(got, bundled) {
 			t.Fatalf("cursor .mdc drifted from cursor-plugin/rules/deja.mdc:\n--- installer ---\n%s\n--- bundle ---\n%s", got, bundled)
 		}
 
@@ -378,8 +379,8 @@ func TestGuidance0260OwnedDropIns(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := json.Unmarshal(mb, &m); err != nil {
-			t.Fatal(err)
+		if uerr := json.Unmarshal(mb, &m); uerr != nil {
+			t.Fatal(uerr)
 		}
 		if _, has := m["contextFileName"]; has {
 			t.Fatalf("3-field --no-guidance manifest unexpectedly set contextFileName: %s", mb)
@@ -388,8 +389,8 @@ func TestGuidance0260OwnedDropIns(t *testing.T) {
 		// Regular install writes GEMINI.md and sets contextFileName: GEMINI.md.
 		skippingGuidance = false
 		anotherRun()
-		if _, err := installGeminiExtension("/bin/deja", false); err != nil {
-			t.Fatal(err)
+		if _, instErr := installGeminiExtension("/bin/deja", false); instErr != nil {
+			t.Fatal(instErr)
 		}
 		cb, err := os.ReadFile(ctxFile)
 		if err != nil {
@@ -400,8 +401,8 @@ func TestGuidance0260OwnedDropIns(t *testing.T) {
 		}
 		mb, _ = os.ReadFile(manifestFile)
 		m = nil
-		if err := json.Unmarshal(mb, &m); err != nil {
-			t.Fatal(err)
+		if uerr := json.Unmarshal(mb, &m); uerr != nil {
+			t.Fatal(uerr)
 		}
 		if m["contextFileName"] != "GEMINI.md" {
 			t.Fatalf("contextFileName = %v, want GEMINI.md", m["contextFileName"])
@@ -409,8 +410,8 @@ func TestGuidance0260OwnedDropIns(t *testing.T) {
 
 		// User-edited GEMINI.md survives uninstall while hooks & manifest are removed.
 		const custom = "# my custom gemini context\n"
-		if err := os.WriteFile(ctxFile, []byte(custom), 0o644); err != nil {
-			t.Fatal(err)
+		if writeErr := os.WriteFile(ctxFile, []byte(custom), 0o644); writeErr != nil {
+			t.Fatal(writeErr)
 		}
 		anotherRun()
 		res, err := installGeminiExtension("/bin/deja", true)
@@ -470,12 +471,12 @@ func TestGuidance0260GuardedFencedFallbacks(t *testing.T) {
 
 		// Preserve user content outside the fence on install and uninstall.
 		const userHeader = "# User Zed Rules\n- Keep my rules.\n"
-		if err := os.WriteFile(agentsPath, []byte(userHeader+"\n"+string(b)), 0o644); err != nil {
-			t.Fatal(err)
+		if writeErr := os.WriteFile(agentsPath, []byte(userHeader+"\n"+string(b)), 0o644); writeErr != nil {
+			t.Fatal(writeErr)
 		}
 		anotherRun()
-		if _, err := fn("/bin/deja", false); err != nil {
-			t.Fatal(err)
+		if _, instErr := fn("/bin/deja", false); instErr != nil {
+			t.Fatal(instErr)
 		}
 		afterInstall, _ := os.ReadFile(agentsPath)
 		if !strings.Contains(string(afterInstall), userHeader) || !strings.Contains(string(afterInstall), guidanceStart) {
@@ -483,8 +484,8 @@ func TestGuidance0260GuardedFencedFallbacks(t *testing.T) {
 		}
 
 		anotherRun()
-		if _, err := fn("/bin/deja", true); err != nil {
-			t.Fatal(err)
+		if _, instErr := fn("/bin/deja", true); instErr != nil {
+			t.Fatal(instErr)
 		}
 		afterUninstall, err := os.ReadFile(agentsPath)
 		if err != nil {

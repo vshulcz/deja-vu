@@ -884,9 +884,8 @@ func cursorRulesFile() string {
 	return "---\ndescription: Past AI coding sessions on this machine.\nalwaysApply: true\n---\n\n" + guidanceBody + "\n"
 }
 
-func retiredTier1DropIns(extra ...string) []string {
-	out := []string{"# deja\n\n" + retiredTier1Guidance0256("plans/subagents") + "\n"}
-	return append(out, extra...)
+func retiredTier1DropIns() []string {
+	return []string{"# deja\n\n" + retiredTier1Guidance0256("plans/subagents") + "\n"}
 }
 
 func retiredCursorDropIns() []string {
