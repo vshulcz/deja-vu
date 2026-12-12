@@ -198,6 +198,15 @@ func looksLikeProse(line string) bool {
 	if spaceless >= 8 && spaceless*100/total >= 50 {
 		return true
 	}
+	// Technical Chinese glues its English terms and paths to the sentence:
+	// "已经修改了internal/cache/redis.go，把KEYS换成了SCAN。" is a third
+	// Han and has three space-separated fields, so it met neither bar and the
+	// last thing a session said vanished from its handoff. Han beside Latin is
+	// still prose when letters of either script carry most of the line; a JSON
+	// blob with Chinese values is mostly quotes, braces and colons.
+	if spaceless >= 8 && spaceless*100/total >= 20 && letters*100/total >= 65 {
+		return true
+	}
 	return wordish >= 4 && letters*100/total >= 45
 }
 
@@ -455,7 +464,11 @@ func looksLikeDataDump(t string) bool {
 	longestRun := 0
 	run := 0
 	for _, r := range t {
-		if r == ' ' || r == '\n' || r == '\t' {
+		// Chinese and Japanese prose has no spaces to reset the run, so a
+		// paragraph of two hundred characters read as one unbroken token —
+		// a pasted blob — and was dropped whole. Their runes end a run the
+		// way a space does; a hash or a base64 wall still counts in full.
+		if r == ' ' || r == '\n' || r == '\t' || cjkfold.Unspaced(r) {
 			run = 0
 			continue
 		}
