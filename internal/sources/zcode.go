@@ -105,7 +105,7 @@ func ParseZCodeFile(path string) ([]model.Session, error) {
 
 // ParseZCodeFileFromOffset is the incremental read.
 func ParseZCodeFileFromOffset(path string, offset int64) ([]model.Session, error) {
-	return parseFlatRoleJSONL(path, offset, "zcode", zcodeProject(path))
+	return parseFlatRoleJSONL(path, offset, zcodeProject(path))
 }
 
 func zcodeProject(path string) string {

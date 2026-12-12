@@ -25,6 +25,12 @@ func TestFlatRoleExitStatusOnLastLine(t *testing.T) {
 		{"empty", "", 0, false},
 		{"negative not a status", "output\nExit code: -1", 0, false},
 		{"not a whole line", "output\nExit code: 2 trailing words", 0, false},
+		{"single line", "Exit code: 9", 9, true},
+		{"last line no colon", "output\nExit code 3", 3, true},
+		{"last line command exited", "output\nCommand exited with code 4", 4, true},
+		{"last line command failed", "output\nCommand failed with exit code 5.", 5, true},
+		{"first line command failed", "Command failed with exit code 6.\noutput", 6, true},
+		{"first line command exited", "Command exited with code 7\noutput", 7, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			code, ok := parseExitStatusLine(tc.body)
@@ -103,6 +109,10 @@ func TestFlatRoleResultExitCodeToolUseError(t *testing.T) {
 func TestAnyIntBounds(t *testing.T) {
 	maxInt := int64(math.MaxInt)
 	minInt := int64(math.MinInt)
+	minIntFloatWant, minIntFloatOK := 0, minInt == math.MinInt64
+	if minIntFloatOK {
+		minIntFloatWant = int(minInt)
+	}
 	for _, tc := range []struct {
 		name string
 		in   any
@@ -121,7 +131,7 @@ func TestAnyIntBounds(t *testing.T) {
 		{"float +inf", math.Inf(1), 0, false},
 		{"float -inf", math.Inf(-1), 0, false},
 		{"float 2^63 overflows", float64(1 << 63), 0, false},
-		{"float -2^63 boundary", float64(-1 << 63), int(minInt), int64(minInt) == minInt},
+		{"float -2^63 boundary", float64(-1 << 63), minIntFloatWant, minIntFloatOK},
 		{"float huge", 1e300, 0, false},
 		{"float tiny", 1e-300, 0, false},
 		{"json number", json.Number("17"), 17, true},
@@ -156,7 +166,7 @@ func TestFlatRoleJSONLCountsTrailingExitAndToolUseError(t *testing.T) {
 	if err := os.WriteFile(path, []byte(lines), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	ss, err := parseFlatRoleJSONL(path, 0, "zcode", "proj")
+	ss, err := parseFlatRoleJSONL(path, 0, "proj")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -186,7 +196,7 @@ func FuzzFlatRole(f *testing.F) {
 			return
 		}
 
-		for _, line := range strings.Split(raw, "\n") {
+		for line := range strings.SplitSeq(raw, "\n") {
 			_, _ = parseExitStatusLine(line)
 		}
 
@@ -194,10 +204,11 @@ func FuzzFlatRole(f *testing.F) {
 		if json.Unmarshal([]byte(raw), &num) == nil {
 			got, ok := anyInt(num)
 			i, err := num.Int64()
-			if ok && (err != nil || int64(int(i)) != i || int(i) != got) {
+			inRange := err == nil && i >= math.MinInt && i <= math.MaxInt
+			if ok && (!inRange || int(i) != got) {
 				t.Fatalf("anyInt(%q) = %d, want the in-range value %d", num.String(), got, i)
 			}
-			if !ok && err == nil && int64(int(i)) == i {
+			if !ok && inRange {
 				t.Fatalf("anyInt(%q) rejected the in-range value %d", num.String(), i)
 			}
 		}
@@ -207,12 +218,12 @@ func FuzzFlatRole(f *testing.F) {
 		if err := os.WriteFile(path, []byte(raw), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		ss, _ := parseFlatRoleJSONL(path, 0, "zcode", "proj")
+		ss, _ := parseFlatRoleJSONL(path, 0, "proj")
 		for i, s := range ss {
 			assertValidSessionUTF8(t, "flatrole["+strconv.Itoa(i)+"]", s)
 		}
 		if off := int64(len(raw)); off > 0 {
-			if _, err := parseFlatRoleJSONL(path, off, "zcode", "proj"); err != nil {
+			if _, err := parseFlatRoleJSONL(path, off, "proj"); err != nil {
 				t.Fatalf("parse at end offset: %v", err)
 			}
 		}

@@ -51,9 +51,9 @@ var flatRoleDialect = toolDialect{
 // around it. Command Code and ZCode both write that shape under a
 // Claude-Code-style `projects/<encoded-cwd>/<session>.jsonl` layout, which is
 // what the two have in common and all they have in common (#3647).
-func parseFlatRoleJSONL(path string, offset int64, harness, project string) ([]model.Session, error) {
+func parseFlatRoleJSONL(path string, offset int64, project string) ([]model.Session, error) {
 	s := model.Session{
-		Harness: harness,
+		Harness: "zcode",
 		ID:      strings.TrimSuffix(filepath.Base(path), ".jsonl"),
 		Project: project,
 		Path:    path,
@@ -221,25 +221,22 @@ func anyInt(v any) (int, bool) {
 	case int:
 		return n, true
 	case int64:
-		if int64(int(n)) != n {
+		if n < math.MinInt || n > math.MaxInt {
 			return 0, false
 		}
 		return int(n), true
 	case float64:
-		if math.IsNaN(n) || math.IsInf(n, 0) || n != math.Trunc(n) {
-			return 0, false
-		}
-		if n < math.MinInt64 || n >= math.MaxInt64 {
+		if math.IsNaN(n) || math.IsInf(n, 0) || n != math.Trunc(n) || n < math.MinInt64 || n >= math.MaxInt64 {
 			return 0, false
 		}
 		i := int64(n)
-		if float64(i) != n || int64(int(i)) != i {
+		if i < math.MinInt || i > math.MaxInt {
 			return 0, false
 		}
 		return int(i), true
 	case json.Number:
 		i, err := strconv.ParseInt(n.String(), 10, 64)
-		if err != nil || int64(int(i)) != i {
+		if err != nil || i < math.MinInt || i > math.MaxInt {
 			return 0, false
 		}
 		return int(i), true
