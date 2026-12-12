@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -29,7 +30,7 @@ import (
 
 const (
 	experienceSidecarFile    = "experience.gob"
-	experienceSidecarVersion = 7
+	experienceSidecarVersion = 8
 	experienceWhyMaxRunes    = 140
 	experienceCardMaxBytes   = 220
 	maxExpSessionMessages    = 1600
@@ -363,7 +364,7 @@ func mergeProjectExperience(recs []sessionExpRecord) []ExperienceItem {
 				agg = &conceptAgg{sessions: map[string]bool{}}
 				conceptsBySub[con.Subject] = agg
 			}
-			agg.sessions[rec.meta.Key()] = true
+			agg.sessions[conceptSessionKey(rec.meta)] = true
 			if con.Definitional {
 				agg.definitional = true
 			}
@@ -430,6 +431,19 @@ func mergeProjectExperience(recs []sessionExpRecord) []ExperienceItem {
 		})
 	}
 	return out
+}
+
+// conceptSessionKey is what one session counts as when a concept is asked to
+// recur. A rewind or a fork copies its source's turns, the opening one with its
+// time, so the two share an opening fingerprint: counted by their keys, every
+// phrase the conversation said once passed the two-session bar in its copy,
+// and "对话记录" cut to 话记录 became a concept that way. Sessions without a
+// timed opening keep their own key.
+func conceptSessionKey(meta SessionMeta) string {
+	if meta.Opening != 0 {
+		return "o" + strconv.FormatUint(meta.Opening, 16)
+	}
+	return meta.Key()
 }
 
 func experienceKindRank(kind ExperienceKind) int {
@@ -3493,6 +3507,23 @@ func extractConceptCandidatesFromSentence(es *expSentence) []string {
 	return out
 }
 
+// zhRunBoundary are the Han runes a content run is cut at: particles and
+// pronouns that never sit inside a term. The run used to be cut at every rune
+// of the function class, and half of that class is the inside of a word as
+// often as not — 对 in 对话, 会 in 会话, 由 in 路由, 并 in 并发, 则 in 规则 — so
+// 对话记录 came out as 话记录 and was kept as a concept. 在 and 就 stay out for
+// the same reason: 在线, 存在, 就绪.
+var zhRunBoundary = map[rune]bool{
+	'的': true, '了': true, '吗': true, '呢': true, '吧': true, '啊': true,
+	'呀': true, '嘛': true, '是': true, '我': true, '你': true, '他': true,
+	'她': true, '它': true, '们': true, '这': true, '那': true, '么': true,
+	'什': true, '哪': true, '怎': true, '把': true, '被': true, '让': true,
+	'和': true, '与': true, '或': true, '也': true, '都': true, '很': true,
+	// 个 and 些 sit inside 个人 and 有些, but in speech they are the tail of
+	// 这个, 那个, 一些: left in, 那个问题 came out as 个问题.
+	'个': true, '些': true,
+}
+
 func extractUnspacedCJKContentRuns(sent string) []string {
 	var out []string
 	var buf []rune
@@ -3500,7 +3531,7 @@ func extractUnspacedCJKContentRuns(sent string) []string {
 		n := len(buf)
 		if n >= 3 && n <= 8 {
 			s := string(buf)
-			if !query.CJKFunctionBigram(cjkfold.String(s)) {
+			if folded := cjkfold.String(s); !query.CJKFunctionBigram(folded) && !zhFramingSubject(folded) {
 				out = append(out, s)
 			}
 		}
@@ -3508,7 +3539,7 @@ func extractUnspacedCJKContentRuns(sent string) []string {
 	}
 	for _, r := range sent {
 		if unicode.In(r, unicode.Han, unicode.Katakana) || r == 'ー' || r == 'ｰ' {
-			if unicode.Is(unicode.Han, r) && query.CJKFunctionRune(cjkfold.Rune(r)) {
+			if unicode.Is(unicode.Han, r) && zhRunBoundary[cjkfold.Rune(r)] {
 				flush()
 				continue
 			}
@@ -3626,6 +3657,12 @@ func isCompoundConceptToken(tok string, quoted bool) bool {
 		}
 		if quoted {
 			return runes >= 2
+		}
+		// An unquoted Han token that opens on a particle or a measure word was
+		// cut out of a phrase, whichever path cut it: "5 个问题里" splits on
+		// its space into 个问题里, which no content-run rule ever saw.
+		if first, _ := utf8.DecodeRuneInString(folded); zhRunBoundary[first] || zhFramingSubject(folded) {
+			return false
 		}
 		// Allow unquoted recurring Han/Katakana compounds >= 3 runes (not bare Hangul prose words).
 		hasHanOrKata := false
@@ -4402,7 +4439,45 @@ func trimZHParticle(raw string) string {
 	case "这个", "那个", "这样", "那样", "这种", "那种", "它们", "他们", "这些", "那些":
 		return ""
 	}
+	if zhFramingSubject(cjkfold.String(s)) {
+		return ""
+	}
 	return s
+}
+
+// zhSubjectOpeners are what a clause opens with when it has no subject of its
+// own: a pronoun, a modal, a hedge or a connective. The definition pattern takes
+// the two to eight Han runes before 就是 / 是一个 / 用来 / 负责, and in speech
+// those runes are as often 我们可以, 这其实, 你应该 or 不需要 as a term — and
+// each was promoted to a concept and matched, by substring, every later prompt
+// that said the same everyday words. Single runes stand only for the pronouns;
+// 过, 还, 再 and 只 open real terms (过滤器, 还原, 再平衡, 只读).
+var zhSubjectOpeners = []string{
+	"我们", "你们", "他们", "她们", "咱们", "我", "你", "他", "她", "它", "这", "那",
+	"其实", "应该", "可以", "可能", "需要", "不需要", "不用", "不要", "想要", "想知道",
+	"就是", "所以", "但是", "如果", "因为", "然后", "而且", "一个", "一些", "有些",
+	"什么", "怎么", "为什么", "是否", "已经", "现在", "刚才", "之前", "具体",
+}
+
+// zhSubjectClosers end a run that the pattern cut in the middle of an adverb
+// phrase: 这其实就 is 这其实 plus the 就 of 就是.
+var zhSubjectClosers = []string{"就", "也", "都", "还", "才", "又"}
+
+// zhFramingSubject reports whether a Han subject is framing rather than a term:
+// it opens with one of the openers, closes with one of the closers, or says
+// how often (过一遍, 看一下).
+func zhFramingSubject(s string) bool {
+	for _, p := range zhSubjectOpeners {
+		if strings.HasPrefix(s, p) {
+			return true
+		}
+	}
+	for _, c := range zhSubjectClosers {
+		if strings.HasSuffix(s, c) {
+			return true
+		}
+	}
+	return strings.Contains(s, "一遍") || strings.Contains(s, "一下") || strings.Contains(s, "一次")
 }
 
 func trimJapaneseParticle(raw string) string {
