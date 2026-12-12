@@ -2,12 +2,16 @@ package main
 
 import (
 	"context"
+	"encoding/binary"
+	"encoding/xml"
 	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
 	"unicode"
+	"unicode/utf16"
 
 	"github.com/vshulcz/deja-vu/internal/proc"
 )
@@ -18,14 +22,16 @@ import (
 //
 // So this installs a timer. Not a hook: hooks fire only while someone is
 // working, which is exactly when the server is not. The unit runs `deja sync`,
-// which exchanges with every machine deja already knows and does nothing at
-// all when there are none.
+// which exchanges with every machine deja already knows and does nothing
+// at all when there are none.
 const syncAutoLabel = "com.deja-vu.sync"
 
 // syncAutoInterval is how often the timer fires. Half an hour is chosen
 // against what a sync costs when there is nothing to send: watermarks make
 // that case a manifest read and one ssh round trip.
 const syncAutoInterval = 1800
+
+const syncAutoWindowsTaskName = `\deja-sync`
 
 func installSyncTimer(exe string, uninstall bool) (installResult, error) {
 	return installSyncTimerFor(runtime.GOOS, exe, uninstall)
@@ -40,9 +46,9 @@ func installSyncTimerFor(goos, exe string, uninstall bool) (installResult, error
 		return installSyncTimerLaunchd(exe, uninstall)
 	case "linux":
 		return installSyncTimerSystemd(exe, uninstall)
+	case "windows":
+		return installSyncTimerWindows(exe, uninstall)
 	default:
-		// Saying "installed" on a platform where nothing runs it is the
-		// failure this whole feature exists to prevent.
 		return installResult{}, fmt.Errorf("sync-timer has no timer for %s yet — run `deja sync` from whatever this machine already uses to schedule work", goos)
 	}
 }
@@ -61,6 +67,7 @@ func installSyncTimerLaunchd(exe string, uninstall bool) (installResult, error) 
 		if _, err := os.Stat(path); err == nil {
 			_, _ = runLaunchctl("unload", path)
 		}
+
 		return installResult{Path: path, Action: removeOurUnit(path)}, nil
 	}
 	old, err := readConfig(path)
@@ -77,9 +84,6 @@ func installSyncTimerLaunchd(exe string, uninstall bool) (installResult, error) 
 		return installResult{}, err
 	}
 	if action != "unchanged" {
-		// Reloaded rather than loaded: launchd keeps the old copy running
-		// until it is told otherwise, so an edited plist would sit on disk
-		// looking installed while the previous one is what actually runs.
 		if len(old) > 0 {
 			_, _ = runLaunchctl("unload", path)
 		}
@@ -125,8 +129,6 @@ func syncTimerEnv() [][2]string {
 	return out
 }
 
-// notEnvNameRune is a rune a portable variable name does not hold. A name is
-// written bare into an Environment= line, where a space or quote would split it.
 func notEnvNameRune(r rune) bool {
 	return r != '_' && (r < 'A' || r > 'Z') && (r < 'a' || r > 'z') && (r < '0' || r > '9')
 }
@@ -158,9 +160,6 @@ func syncAutoServiceEnv() string {
 }
 
 func syncAutoUnitDir() string {
-	// deja's own unit file, so the spec's rule applies: a relative
-	// XDG_CONFIG_HOME is ignored rather than followed into the working
-	// directory, where systemd would never look for it (#1693).
 	return filepath.Join(xdgConfigHome(), "systemd", "user")
 }
 
@@ -169,8 +168,6 @@ func installSyncTimerSystemd(exe string, uninstall bool) (installResult, error) 
 	service := filepath.Join(dir, "deja-sync.service")
 	timer := filepath.Join(dir, "deja-sync.timer")
 	if uninstall {
-		// As above: the units come out by path, so an unreadable one is no
-		// reason to leave a timer running (#2751).
 		if _, err := os.Stat(timer); err == nil {
 			_, _ = runSystemctl("--user", "disable", "--now", "deja-sync.timer")
 		}
@@ -229,9 +226,107 @@ WantedBy=timers.target
 `, syncAutoInterval/60, syncAutoInterval/60)
 }
 
-// runLaunchctl and runSystemctl are variables so tests can drive install
-// without a service manager. A missing one is not an error on its own: the
-// file is written either way, and the report says where it went.
+func syncAutoWindowsTaskPath() string {
+	return filepath.Join(xdgConfigHome(), "deja", "deja-sync.xml")
+}
+
+var runSchtasks = func(args ...string) (string, error) {
+	return runServiceManager("schtasks.exe", args...)
+}
+
+func installSyncTimerWindows(exe string, uninstall bool) (installResult, error) {
+	path := syncAutoWindowsTaskPath()
+
+	if uninstall {
+		if _, err := os.Stat(path); err == nil {
+			out, err := runSchtasks("/Delete", "/TN", syncAutoWindowsTaskName, "/F")
+			if err != nil {
+				return installResult{}, fmt.Errorf(
+					"could not delete scheduled task: %w: %s", err, out,
+				)
+			}
+		} else if !os.IsNotExist(err) {
+			return installResult{}, err
+		}
+
+		return installResult{Path: path, Action: removeOurUnit(path)}, nil
+	}
+
+	old, err := readConfig(path)
+	if err != nil {
+		return installResult{}, err
+	}
+
+	noteCreatedDirs(filepath.Dir(path))
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return installResult{}, err
+	}
+
+	units := utf16.Encode([]rune(syncAutoWindowsXML(exe)))
+	nextBytes := make([]byte, 2+len(units)*2)
+	nextBytes[0] = 0xFF
+	nextBytes[1] = 0xFE
+
+	for i, unit := range units {
+		binary.LittleEndian.PutUint16(nextBytes[2+i*2:], unit)
+	}
+
+	action, err := writeIfChanged(path, old, nextBytes)
+	if err != nil {
+		return installResult{}, err
+	}
+
+	if out, err := runSchtasks("/Create", "/TN", syncAutoWindowsTaskName, "/XML", path, "/F"); err != nil {
+		return installResult{}, fmt.Errorf("wrote %s but schtasks refused it: %w: %s", path, err, out)
+	}
+
+	return installResult{Path: path, Action: action}, nil
+}
+
+func syncAutoWindowsXML(exe string) string {
+	start := time.Now().Format("2006-01-02T00:00:00")
+
+	return fmt.Sprintf(`<?xml version="1.0" encoding="UTF-16"?>
+<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+  <RegistrationInfo>
+    <Description>deja sync every %d minutes</Description>
+  </RegistrationInfo>
+  <Triggers>
+    <CalendarTrigger>
+      <Repetition>
+        <Interval>PT%dM</Interval>
+        <Duration>P1D</Duration>
+        <StopAtDurationEnd>false</StopAtDurationEnd>
+      </Repetition>
+      <StartBoundary>%s</StartBoundary>
+      <Enabled>true</Enabled>
+      <ScheduleByDay>
+        <DaysInterval>1</DaysInterval>
+      </ScheduleByDay>
+    </CalendarTrigger>
+  </Triggers>
+  <Principals>
+    <Principal id="Author">
+      <LogonType>InteractiveToken</LogonType>
+      <RunLevel>LeastPrivilege</RunLevel>
+    </Principal>
+  </Principals>
+  <Settings>
+    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
+    <StartWhenAvailable>true</StartWhenAvailable>
+    <Enabled>true</Enabled>
+    <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>
+  </Settings>
+  <Actions Context="Author">
+    <Exec>
+      <Command>%s</Command>
+      <Arguments>sync</Arguments>
+    </Exec>
+  </Actions>
+</Task>
+`, syncAutoInterval/60, syncAutoInterval/60, start, xmlEscape(exe))
+}
+
 var runLaunchctl = func(args ...string) (string, error) {
 	return runServiceManager("launchctl", args...)
 }
@@ -240,14 +335,6 @@ var runSystemctl = func(args ...string) (string, error) {
 	return runServiceManager("systemctl", args...)
 }
 
-// runServiceManager registers or drops the unit — unless this is a test.
-//
-// Every install target is driven by the suite's own invariants (every target
-// writes readable files, every target quotes a path with a space in it), and
-// those run installTarget for real against a temp home. Without this guard
-// that loaded a live launch agent into the developer's own launchd, pointing
-// at a plist in a directory the test then deleted. Measured, not imagined:
-// `launchctl list` showed com.deja-vu.sync after one run of the suite.
 func runServiceManager(name string, args ...string) (string, error) {
 	if underTestBinary() {
 		return "", nil
@@ -257,8 +344,6 @@ func runServiceManager(name string, args ...string) (string, error) {
 	return strings.TrimSpace(string(out)), err
 }
 
-// underTestBinary reports whether this process is a `go test` binary, the same
-// check the hook refresher uses before spawning itself.
 func underTestBinary() bool {
 	exe, err := os.Executable()
 	if err != nil {
@@ -267,11 +352,6 @@ func underTestBinary() bool {
 	return strings.HasSuffix(strings.TrimSuffix(exe, ".exe"), ".test")
 }
 
-// removeOurUnit deletes a unit file. Unlike every other install target, these
-// files are deja's alone — nothing else writes to them and there is no block
-// inside someone else's config to cut out — so uninstall removes them rather
-// than rewriting them empty. A machine that never installed keeps its answer:
-// nothing was there, nothing changed.
 func removeOurUnit(path string) string {
 	if _, err := os.Stat(path); os.IsNotExist(err) {
 		return "unchanged"
@@ -282,14 +362,28 @@ func removeOurUnit(path string) string {
 	return "removed"
 }
 
+func decodeWindowsTaskXML(b []byte) ([]byte, error) {
+	if len(b) < 2 || b[0] != 0xFF || b[1] != 0xFE {
+		return nil, fmt.Errorf("Windows task XML is missing UTF-16 LE BOM")
+	}
+
+	if (len(b)-2)%2 != 0 {
+		return nil, fmt.Errorf("Windows task XML has invalid UTF-16 length")
+	}
+
+	units := make([]uint16, (len(b)-2)/2)
+	for i := range units {
+		units[i] = binary.LittleEndian.Uint16(b[2+i*2:])
+	}
+
+	decoded := string(utf16.Decode(units))
+	decoded = strings.Replace(decoded, `encoding="UTF-16"`, `encoding="UTF-8"`, 1)
+
+	return []byte(decoded), nil
+}
+
 // syncTimerBinary returns the binary the scheduled timer names, and whether a
 // timer is scheduled at all.
-//
-// Read back out of the file rather than remembered: the file is what the
-// service manager runs, and the failure worth catching is that it disagrees
-// with where deja is now — an upgrade or a move leaves the old path behind and
-// the hourly sync stops without a word (#2636). The same staleness
-// refreshWiringAfterUpgrade handles on the harness side.
 func syncTimerBinary(goos string) (exe string, scheduled bool) {
 	switch goos {
 	case "darwin":
@@ -297,10 +391,6 @@ func syncTimerBinary(goos string) (exe string, scheduled bool) {
 		if err != nil {
 			return "", false
 		}
-		// Anchored on the key, not on the first <array>: a hand-edited plist
-		// can carry another array above this one, and reading the wrong
-		// element would have doctor call a healthy timer broken. install
-		// writes the path XML-escaped, so it comes back unescaped here.
 		body := string(b)
 		k := strings.Index(body, "<key>ProgramArguments</key>")
 		if k < 0 {
@@ -338,12 +428,34 @@ func syncTimerBinary(goos string) (exe string, scheduled bool) {
 			return systemdUnescape(v), true
 		}
 		return "", true
+	case "windows":
+		b, err := os.ReadFile(syncAutoWindowsTaskPath())
+		if err != nil {
+			return "", false
+		}
+
+		decoded, err := decodeWindowsTaskXML(b)
+		if err != nil {
+			return "", true
+		}
+
+		var task struct {
+			Actions struct {
+				Exec struct {
+					Command string `xml:"Command"`
+				} `xml:"Exec"`
+			} `xml:"Actions"`
+		}
+
+		if err := xml.Unmarshal(decoded, &task); err != nil {
+			return "", true
+		}
+
+		return task.Actions.Exec.Command, true
 	}
 	return "", false
 }
 
-// xmlUnescape and systemdUnescape undo what the two writers escape, so the path
-// read back out of a file is the path that was put in.
 func xmlUnescape(s string) string {
 	return strings.NewReplacer("&lt;", "<", "&gt;", ">", "&quot;", `"`, "&apos;", "'", "&amp;", "&").Replace(s)
 }
@@ -352,18 +464,11 @@ func systemdUnescape(s string) string {
 	return strings.NewReplacer(`\"`, `"`, "$$", "$", "%%", "%", `\\`, `\`).Replace(s)
 }
 
-// systemdEscape keeps a path from being read as anything but a path. The same
-// reason as xmlEscape below, for the other format: a unit file resolves %-
-// specifiers, substitutes $variables and reads C escapes in its values, so
-// /Users/50%off/bin/deja ran /Users/50<os-id>ff/bin/deja and a path holding a
-// quote did not parse at all (#2621).
 func systemdEscape(s string) string {
 	r := strings.NewReplacer("\\", "\\\\", "%", "%%", "$", "$$", `"`, `\"`)
 	return r.Replace(s)
 }
 
-// xmlEscape keeps a path with an ampersand or a quote in it from producing a
-// plist launchd refuses to parse. A home directory is a user-chosen string.
 func xmlEscape(s string) string {
 	r := strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;", `"`, "&quot;", "'", "&apos;")
 	return r.Replace(s)

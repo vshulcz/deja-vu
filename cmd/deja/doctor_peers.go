@@ -299,8 +299,12 @@ func doctorSyncTimer(w io.Writer) {
 
 // syncTimerPath names the file the reader would open to check for themselves.
 func syncTimerPath(goos string) string {
-	if goos == "linux" {
+	switch goos {
+	case "linux":
 		return filepath.Join(syncAutoUnitDir(), "deja-sync.timer")
+	case "windows":
+		return syncAutoWindowsTaskPath()
+	default:
+		return syncAutoPlistPath()
 	}
-	return syncAutoPlistPath()
 }
