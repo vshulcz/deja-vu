@@ -10,6 +10,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"os/signal"
@@ -123,12 +124,35 @@ func runMCP(dir string, args []string, r io.Reader, w io.Writer) error {
 }
 
 func isLoopbackHost(host string) bool {
-	h := strings.TrimSpace(strings.Trim(host, "[]"))
+	h := strings.TrimSpace(host)
+	// Strip surrounding brackets from an IPv6 literal in a URL host (e.g. [::1]).
+	if len(h) >= 2 && h[0] == '[' && h[len(h)-1] == ']' {
+		h = h[1 : len(h)-1]
+	}
 	if strings.EqualFold(h, "localhost") {
 		return true
 	}
-	ip := net.ParseIP(h)
-	return ip != nil && ip.IsLoopback()
+	addr, err := netip.ParseAddr(h)
+	if err != nil {
+		return false
+	}
+	// Validate the zone suffix when present: reject empty zone, and any zone
+	// that contains '%', '/', whitespace, or control bytes.
+	if zone := addr.Zone(); zone != "" {
+		for i := range len(zone) {
+			b := zone[i]
+			if b == '%' || b == '/' || b <= 0x20 || b == 0x7f {
+				return false
+			}
+		}
+	} else {
+		// netip.ParseAddr accepts "::1%" (empty zone); reject it by detecting
+		// a trailing '%' in the raw host string.
+		if strings.Contains(h, "%") {
+			return false
+		}
+	}
+	return addr.Unmap().IsLoopback()
 }
 
 func hostFromHostPort(hostport string) string {
