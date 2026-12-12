@@ -1,9 +1,12 @@
 package harness
 
 import (
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
 type tomlBlock struct {
@@ -76,6 +79,9 @@ func checkTOMLHeadersClosed(s string) error {
 		}
 		inStr, triple = advanceTOMLStringState(line, inStr, triple)
 	}
+	if inStr != 0 {
+		return errors.New("unclosed multi-line string in TOML file")
+	}
 	return nil
 }
 
@@ -99,6 +105,9 @@ func checkTOMLInlineConflict(s string, targetSegs []string) error {
 			} else if !tomlPathHasPrefix(curTable, targetSegs) {
 				if key, _, ok := splitTOMLKeyVal(clean); ok {
 					keySegs := parseTOMLDottedKey(key)
+					if len(keySegs) == 0 {
+						continue
+					}
 					fullSegs := append(append([]string(nil), curTable...), keySegs...)
 					if tomlPathHasPrefix(targetSegs, fullSegs) || tomlPathHasPrefix(fullSegs, targetSegs) {
 						return fmt.Errorf(
@@ -165,53 +174,215 @@ func parseTOMLHeaderLine(trimmed string) ([]string, bool, bool) {
 	return segs, false, len(segs) > 0
 }
 
+// isTOMLBareKeyChar reports whether c is a valid TOML bare-key character
+// (ASCII letter, digit, underscore, or hyphen per the TOML spec).
+func isTOMLBareKeyChar(c byte) bool {
+	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-'
+}
+
+// parseTOMLDottedKey parses a TOML dotted key and returns its segments.
+// Returns nil on any syntax error.
+//
+// Validation enforced:
+//   - Bare key characters are restricted to [a-zA-Z0-9_-].
+//   - After a quoted segment closes, the next non-whitespace character must be
+//     '.' (another segment follows) or end-of-string; e.g. "a""b" and "a"b are
+//     both rejected.
 func parseTOMLDottedKey(raw string) []string {
 	var segs []string
 	var cur strings.Builder
 	inQuote := byte(0)
 	escaped := false
-	for i := range len(raw) {
+	afterSeg := false // true once a quoted segment has just been completed
+	i := 0
+	for i < len(raw) {
 		c := raw[i]
 		if inQuote != 0 {
 			if inQuote == '"' && !escaped && c == '\\' {
 				escaped = true
 				cur.WriteByte(c)
+				i++
 				continue
 			}
 			if c == inQuote && !escaped {
 				s := cur.String()
 				if c == '"' {
-					if uq, err := strconv.Unquote(`"` + s + `"`); err == nil {
-						s = uq
+					uq, ok := unescapeTOMLBasicString(s)
+					if !ok {
+						return nil // invalid escape sequence in quoted key
 					}
+					s = uq
 				}
 				inQuote = 0
 				segs = append(segs, s)
 				cur.Reset()
-				continue
+				afterSeg = true
+				i++
+				// After a quoted segment, the next non-whitespace must be '.' or end.
+				j := i
+				for j < len(raw) && (raw[j] == ' ' || raw[j] == '\t') {
+					j++
+				}
+				if j >= len(raw) {
+					return segs
+				}
+				if raw[j] == '.' {
+					i = j + 1
+					afterSeg = false
+					// Guard against trailing dot.
+					k := i
+					for k < len(raw) && (raw[k] == ' ' || raw[k] == '\t') {
+						k++
+					}
+					if k >= len(raw) {
+						return nil // trailing dot
+					}
+					continue
+				}
+				return nil // invalid character after quoted segment (e.g. "a""b" or "a"b)
 			}
 			escaped = false
 			cur.WriteByte(c)
+			i++
 			continue
 		}
 		if c == '"' || c == '\'' {
+			if cur.Len() > 0 {
+				return nil // bare prefix before opening quote (e.g. a"b" is invalid)
+			}
 			inQuote = c
 			cur.Reset()
+			i++
 			continue
 		}
 		if c == '.' {
-			if p := strings.TrimSpace(cur.String()); p != "" {
+			p := strings.TrimSpace(cur.String())
+			if p == "" && !afterSeg {
+				return nil // empty segment (leading or consecutive dot)
+			}
+			if p != "" {
 				segs = append(segs, p)
 			}
 			cur.Reset()
+			afterSeg = false
+			i++
 			continue
 		}
+		// Whitespace is allowed around dots between segments.
+		if c == ' ' || c == '\t' {
+			if cur.Len() > 0 {
+				// Whitespace after a bare segment: peek ahead for '.' or end.
+				j := i
+				for j < len(raw) && (raw[j] == ' ' || raw[j] == '\t') {
+					j++
+				}
+				if j >= len(raw) {
+					segs = append(segs, cur.String())
+					return segs
+				}
+				if raw[j] == '.' {
+					segs = append(segs, cur.String())
+					cur.Reset()
+					afterSeg = false
+					i = j + 1
+					continue
+				}
+				return nil // invalid character after bare segment
+			}
+			// Leading whitespace or whitespace after a dot - skip.
+			i++
+			continue
+		}
+		if !isTOMLBareKeyChar(c) {
+			return nil // invalid bare key character
+		}
+		afterSeg = false
 		cur.WriteByte(c)
+		i++
 	}
-	if p := strings.TrimSpace(cur.String()); p != "" {
+	if inQuote != 0 {
+		return nil // unterminated quoted key
+	}
+	if p := cur.String(); p != "" {
 		segs = append(segs, p)
+		return segs
+	}
+	if len(segs) > 0 && !afterSeg {
+		return nil // trailing dot
 	}
 	return segs
+}
+
+// unescapeTOMLBasicString processes TOML escape sequences in the raw content of
+// a double-quoted basic string (the caller strips the surrounding quotes first).
+// Returns ("", false) for any unrecognised or malformed escape sequence, and
+// also for Unicode code points that are surrogates or above MaxRune.
+func unescapeTOMLBasicString(s string) (string, bool) {
+	if !strings.ContainsRune(s, '\\') {
+		return s, true
+	}
+	var b strings.Builder
+	i := 0
+	for i < len(s) {
+		c := s[i]
+		if c != '\\' {
+			b.WriteByte(c)
+			i++
+			continue
+		}
+		if i+1 >= len(s) {
+			return "", false
+		}
+		i++
+		switch s[i] {
+		case 'b':
+			b.WriteByte('\b')
+		case 't':
+			b.WriteByte('\t')
+		case 'n':
+			b.WriteByte('\n')
+		case 'f':
+			b.WriteByte('\f')
+		case 'r':
+			b.WriteByte('\r')
+		case '"':
+			b.WriteByte('"')
+		case '\\':
+			b.WriteByte('\\')
+		case 'e': // TOML 1.1 escape character (U+001B)
+			b.WriteByte(0x1B)
+		case 'u':
+			if i+4 >= len(s) {
+				return "", false
+			}
+			r, err := strconv.ParseUint(s[i+1:i+5], 16, 32)
+			if err != nil {
+				return "", false
+			}
+			if r > uint64(unicode.MaxRune) || !utf8.ValidRune(rune(r)) {
+				return "", false
+			}
+			b.WriteRune(rune(r))
+			i += 4
+		case 'U':
+			if i+8 >= len(s) {
+				return "", false
+			}
+			r, err := strconv.ParseUint(s[i+1:i+9], 16, 32)
+			if err != nil {
+				return "", false
+			}
+			if r > uint64(unicode.MaxRune) || !utf8.ValidRune(rune(r)) {
+				return "", false
+			}
+			b.WriteRune(rune(r))
+			i += 8
+		default:
+			return "", false // unknown escape sequence
+		}
+		i++
+	}
+	return b.String(), true
 }
 
 func tomlPathEquals(a, b []string) bool {
