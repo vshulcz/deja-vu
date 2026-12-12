@@ -19,6 +19,8 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -134,14 +136,11 @@ func ParseOpencodeDiff(path string) ([]model.Session, error) {
 // adds, in order, for hashing under the file they went into.
 func addedLinesOfUnifiedDiff(patch string) string {
 	var added []string
-	for line := range strings.SplitSeq(patch, "\n") {
-		switch {
-		case strings.HasPrefix(line, "+++"):
-			// A file header, not content.
-		case strings.HasPrefix(line, "+"):
+	unifiedDiffHunkLines(patch, func(line string, _ bool) {
+		if strings.HasPrefix(line, "+") {
 			added = append(added, line[1:])
 		}
-	}
+	})
 	return strings.Join(added, "\n")
 }
 
@@ -160,18 +159,73 @@ func unifiedDiffSpans(file, patch string) []string {
 		out = append(out, file+"\n"+span)
 		removed = nil
 	}
-	for line := range strings.SplitSeq(patch, "\n") {
+	unifiedDiffHunkLines(patch, func(line string, hunkStart bool) {
 		switch {
-		case strings.HasPrefix(line, "@@"):
+		case hunkStart:
 			flush()
-		case strings.HasPrefix(line, "---"), strings.HasPrefix(line, "+++"):
-			// File headers, not content.
 		case strings.HasPrefix(line, "-"):
 			removed = append(removed, line[1:])
 		}
-	}
+	})
 	flush()
 	return out
+}
+
+// unifiedDiffHunk reads the line counts of a "@@ -l,s +l,s @@" header. A count
+// left out is 1.
+var unifiedDiffHunk = regexp.MustCompile(`^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@`)
+
+// unifiedDiffHunkLines calls fn with each "@@" header (hunkStart true) and each
+// line of the hunk after it. A hunk holds the number of lines its header
+// counts, so a line after the last of them is a file header, and one inside is
+// content even when it reads like a header: a removed "-- comment" is
+// "--- comment", an added "++i;" is "+++i;". A header whose counts do not
+// parse leaves the old rule: every "--- " or "+++ " line is a file header.
+func unifiedDiffHunkLines(patch string, fn func(line string, hunkStart bool)) {
+	oldLeft, newLeft, counted, inHunk := 0, 0, false, false
+	for line := range strings.SplitSeq(patch, "\n") {
+		if strings.HasPrefix(line, "@@") {
+			m := unifiedDiffHunk.FindStringSubmatch(line)
+			counted, inHunk = m != nil, true
+			if counted {
+				oldLeft, newLeft = hunkCount(m[1]), hunkCount(m[2])
+			}
+			fn(line, true)
+			continue
+		}
+		if !inHunk {
+			continue
+		}
+		if counted {
+			if oldLeft <= 0 && newLeft <= 0 {
+				inHunk = false
+				continue
+			}
+			switch {
+			case strings.HasPrefix(line, "-"):
+				oldLeft--
+			case strings.HasPrefix(line, "+"):
+				newLeft--
+			case strings.HasPrefix(line, " "), line == "":
+				oldLeft--
+				newLeft--
+			}
+		} else if strings.HasPrefix(line, "--- ") || strings.HasPrefix(line, "+++ ") {
+			continue
+		}
+		fn(line, false)
+	}
+}
+
+func hunkCount(s string) int {
+	if s == "" {
+		return 1
+	}
+	n, err := strconv.Atoi(s)
+	if err != nil {
+		return 0
+	}
+	return n
 }
 
 // withOpencodeDiffsFor is withOpencodeDiffs for sessions a pass read on their
