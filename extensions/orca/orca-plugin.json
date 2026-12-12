@@ -3,7 +3,7 @@
   "execution": "trusted-worker",
   "id": "deja",
   "name": "deja-vu",
-  "version": "0.25.5",
+  "version": "0.25.6",
   "description": "Cross-agent session memory across fifty-three AI coding tools, injected into Orca prompts and command actions.",
   "author": {
     "name": "Vladislav Shulcz",
