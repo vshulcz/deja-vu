@@ -833,7 +833,10 @@ import (
 // 114: Codex AGENTS.md preamble with directory heading stripped from index and cached titles (#6224).
 // 115: Codex Guardian reviews retain their subagent identity and parent link,
 // so the shared subagent filter also applies to previously indexed reviews.
-const version = 115
+// 116: a word ends where the script changes between CJK (or another unspaced
+// script) and Latin, so "redis连接超时" keys redis on its own, and fullwidth
+// ASCII forms key as ASCII (ＡＰＩ is api).
+const version = 116
 
 // onDiskFormat is how the store is laid out on disk — the record encoding, the
 // bucket encoding, the manifest's own shape. It moves only when a reader of an

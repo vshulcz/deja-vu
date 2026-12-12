@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 	"unicode"
+
+	"github.com/vshulcz/deja-vu/internal/cjkfold"
 )
 
 var stopWords = map[string]bool{
@@ -392,15 +394,44 @@ func Tokens(s string) []string {
 	})
 	seen := map[string]bool{}
 	var out []string
-	for _, tok := range broken {
-		tok = strings.Trim(tok, asciiTrim)
-		if len(tok) < 2 || seen[tok] {
-			continue
+	for _, field := range broken {
+		// A field is cut where it passes between an unspaced script and any
+		// other, as the index cuts its words: "redis超时" asks for redis and
+		// for 超时, and no text holds the glued form.
+		for _, tok := range splitUnspacedRuns(strings.Trim(field, asciiTrim)) {
+			tok = strings.Trim(tok, asciiTrim)
+			if len(tok) < 2 || seen[tok] {
+				continue
+			}
+			seen[tok] = true
+			out = append(out, tok)
 		}
-		seen[tok] = true
-		out = append(out, tok)
 	}
 	return out
+}
+
+// splitUnspacedRuns cuts s where it passes between a rune of an unspaced
+// script (Han, kana, Hangul, Thai) and a letter or digit of any other. A mark
+// or a joiner stays with the run it follows. s comes back alone, uncopied,
+// when it holds no such boundary — the common case on every Latin query.
+func splitUnspacedRuns(s string) []string {
+	var out []string
+	start, prev, started := 0, false, false
+	for i, r := range s {
+		if !unicode.IsLetter(r) && !unicode.IsDigit(r) {
+			continue
+		}
+		u := cjkfold.Unspaced(r)
+		if started && u != prev {
+			out = append(out, s[start:i])
+			start = i
+		}
+		prev, started = u, true
+	}
+	if out == nil {
+		return []string{s}
+	}
+	return append(out, s[start:])
 }
 
 // CutRecord reports whether a record of session id at t is one ExcludeUpTo

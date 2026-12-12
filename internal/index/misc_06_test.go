@@ -3337,7 +3337,16 @@ func legacyTokens(s string) []string {
 		}
 		b.Reset()
 	}
-	for _, r := range query.Lower(s) {
+	// A word ends where the script changes between an unspaced script and
+	// anything else, and fullwidth ASCII forms fold to ASCII first.
+	unspaced := false
+	for _, r := range query.Lower(cjkfold.WidthString(s)) {
+		if b.Len() > 0 && !isMark(r) && (unicode.IsLetter(r) || unicode.IsDigit(r)) && cjkfold.Unspaced(r) != unspaced {
+			flush()
+		}
+		if b.Len() == 0 {
+			unspaced = cjkfold.Unspaced(r)
+		}
 		// A combining mark continues the word it sits on. Latin NFD is already
 		// composed away above, but Arabic harakat, Hebrew niqqud, Thai vowel
 		// signs and the Indic matras have no precomposed form, so the mark
@@ -3370,6 +3379,10 @@ func legacyIdentifierParts(s string) []string {
 		word = word[:0]
 	}
 	for _, r := range s {
+		if len(word) > 0 && (unicode.IsLetter(r) || unicode.IsDigit(r)) &&
+			cjkfold.Unspaced(r) != cjkfold.Unspaced(word[len(word)-1]) {
+			flushWord()
+		}
 		if unicode.IsLetter(r) || unicode.IsDigit(r) || r == '_' || r == '-' {
 			word = append(word, r)
 			if len(word) > 64 {

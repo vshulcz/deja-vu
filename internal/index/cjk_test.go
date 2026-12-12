@@ -620,3 +620,48 @@ func TestCJKFunctionBigramParityAcrossScripts(t *testing.T) {
 		t.Errorf("Traditional grammar bigrams leaked where Simplified's did not: %d", trad)
 	}
 }
+
+// A Chinese writer glues the English term to the sentence. The term has to be
+// a key of its own, or "redis超时" and "zustand迁移" find nothing while the
+// session plainly says both — and a term deep in a long sentence was cut by
+// the 64-byte word limit and found by nothing at all.
+func TestCJKGluedLatinTermIsAKeyOfItsOwn(t *testing.T) {
+	dir := cjkIndex(t, map[string]string{
+		"redis": "订单服务的Redis连接经常超时，帮我排查一下",
+		"long":  "我们今天主要讨论的是如何把整个前端项目从webpack迁移到vite并且保证热更新正常工作",
+		"state": "状态管理从redux迁移到zustand并且保证所有页面都正常工作",
+		"other": "构建缓存在变基之后失效了",
+	})
+	cases := map[string]string{
+		"redis":      "redis",
+		"redis超时":    "redis",
+		"解决redis超时":  "redis",
+		"webpack":    "long",
+		"webpack迁移":  "long",
+		"zustand迁移":  "state",
+		"zustand":    "state",
+		"redis 连接超时": "redis",
+	}
+	for q, want := range cases {
+		if got := cjkFirstID(t, dir, q); got != want {
+			t.Errorf("%q: got %q, want %q", q, got, want)
+		}
+	}
+	if posts, err := postingsFor(dir, "twebpack"); err != nil || len(posts) == 0 {
+		t.Fatalf("webpack glued inside a long Chinese sentence has no posting of its own (err %v)", err)
+	}
+}
+
+// Chinese and Japanese input methods type fullwidth ASCII as readily as ASCII.
+// Both sides fold it, so either spelling finds the other.
+func TestFullwidthASCIIFoldsToASCII(t *testing.T) {
+	dir := cjkIndex(t, map[string]string{
+		"full":  "登录接口返回４０４，ＡＰＩ路由是不是写错了",
+		"plain": "the api gateway returned 502 for the health check",
+	})
+	for q, want := range map[string]string{"404": "full", "ＡＰＩ 路由": "full", "502": "plain", "５０２": "plain"} {
+		if got := cjkFirstID(t, dir, q); got != want {
+			t.Errorf("%q: got %q, want %q", q, got, want)
+		}
+	}
+}

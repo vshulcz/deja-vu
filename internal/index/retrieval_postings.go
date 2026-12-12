@@ -629,7 +629,7 @@ func newRecordMatcher(o query.Options, variants map[string][]string) recordMatch
 	m.nfc = nfcfold.Compose(o.Query)
 	m.nfcDiffers = m.nfc != o.Query
 	m.nfcTerms, m.nfcPhrases = query.QueryParts(m.nfc)
-	m.cjk = cjkfold.String(o.Query)
+	m.cjk = cjkfold.String(cjkfold.WidthString(o.Query))
 	m.cjkDiffers = m.cjk != o.Query
 	m.cjkTerms, m.cjkPhrases = query.QueryParts(m.cjk)
 	return m
@@ -655,7 +655,8 @@ func (m recordMatcher) matches(r Record) bool {
 	// can legitimately reach a Traditional record (and the reverse). This
 	// verification step compares surface text, which would then reject the
 	// very record the postings pointed at — retry it on both sides folded.
-	folded := cjkfold.String(r.Text)
+	// Fullwidth forms fold the same way: the keys are ASCII for ＡＰＩ too.
+	folded := cjkfold.String(cjkfold.WidthString(r.Text))
 	if folded == r.Text && !m.cjkDiffers {
 		return false
 	}
