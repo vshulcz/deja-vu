@@ -1,6 +1,8 @@
 package sources
 
 import (
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -56,10 +58,15 @@ func FuzzOpencodeDiff(f *testing.F) {
 	f.Add("@@ -1 +1 @@\n-a\n+b\n--- a/next\n+++ b/next\n@@ -0,0 +1,2 @@\n+x\n+y\n")
 	f.Add("@@ -1,99999999999999999999 +1,-3 @@\n-a\n+b\n")
 	f.Add("@@\n\\ No newline at end of file\n")
+	f.Add("--- a/q.sql\r\n+++ b/q.sql\r\n@@ -1 +1 @@\r\n-old\r\n+new\r\n")
+	f.Add("\xef\xbb\xbf@@ -1 +1 @@\n-a\n+b\n")
 	f.Add("")
 
 	f.Fuzz(func(t *testing.T, patch string) {
 		lines := strings.Split(patch, "\n")
+		for i, l := range lines {
+			lines[i] = strings.TrimSuffix(l, "\r")
+		}
 		for _, span := range unifiedDiffSpans("f", patch) {
 			if !strings.HasPrefix(span, "f\n") {
 				t.Fatalf("span %q does not start with its file", span)
@@ -74,4 +81,34 @@ func FuzzOpencodeDiff(f *testing.F) {
 			}
 		}
 	})
+}
+
+func TestOpencodeDiffReadsACRLFPatchLikeLF(t *testing.T) {
+	lf := "--- a/q.sql\n+++ b/q.sql\n@@ -1,2 +1,2 @@\n--- drop the old view first\n" +
+		"-DROP VIEW legacy_orders;\n+++retries_for_cleanup_job;\n+DROP VIEW IF EXISTS legacy_orders;\n"
+	crlf := strings.ReplaceAll(lf, "\n", "\r\n")
+
+	if got, want := unifiedDiffSpans("q.sql", crlf), unifiedDiffSpans("q.sql", lf); !slices.Equal(got, want) {
+		t.Errorf("CRLF spans = %q, want the LF spans %q", got, want)
+	}
+	lfAdded, crlfAdded := addedLinesOfUnifiedDiff(lf), addedLinesOfUnifiedDiff(crlf)
+	if crlfAdded != lfAdded {
+		t.Errorf("CRLF added = %q, want the LF lines %q", crlfAdded, lfAdded)
+	}
+	if got, want := WroteRecord("q.sql", crlfAdded), WroteRecord("q.sql", lfAdded); got == "" || got != want {
+		t.Errorf("CRLF wrote record = %q, want the LF one %q", got, want)
+	}
+}
+
+func TestOpencodeDiffFileWithABOM(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "ses_bom0000000000000000000001.json")
+	body := append([]byte{0xEF, 0xBB, 0xBF}, opencodeDiffFixture...)
+	if err := os.WriteFile(path, body, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ss, err := ParseOpencodeDiff(path)
+	if err != nil || len(ss) != 1 {
+		t.Fatalf("parsed %d sessions, err %v: a leading BOM hid the diff", len(ss), err)
+	}
 }

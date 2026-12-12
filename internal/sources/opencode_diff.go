@@ -82,7 +82,7 @@ func ParseOpencodeDiff(path string) ([]model.Session, error) {
 		return nil, err
 	}
 	var entries []opencodeDiffEntry
-	if err := json.Unmarshal(b, &entries); err != nil {
+	if err := json.Unmarshal(trimBOM(b), &entries); err != nil {
 		// A file being written while deja reads it, or a shape this build does
 		// not know: not fatal for a store whose sessions come from elsewhere.
 		return nil, nil //nolint:nilerr // a diff file being written is skipped
@@ -184,6 +184,8 @@ var unifiedDiffHunk = regexp.MustCompile(`^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @
 func unifiedDiffHunkLines(patch string, fn func(line string, hunkStart bool)) {
 	oldLeft, newLeft, counted, inHunk := 0, 0, false, false
 	for line := range strings.SplitSeq(patch, "\n") {
+		// A CRLF diff reads like the same diff in LF.
+		line = strings.TrimSuffix(line, "\r")
 		if strings.HasPrefix(line, "@@") {
 			m := unifiedDiffHunk.FindStringSubmatch(line)
 			counted, inHunk = m != nil, true
