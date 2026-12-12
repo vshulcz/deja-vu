@@ -113,3 +113,28 @@ func TestZHTokenOpeningOnAMeasureWordIsNotAConcept(t *testing.T) {
 		t.Error("a quoted token lost its exemption")
 	}
 }
+
+// Each way a Han subject reads as framing, and the terms that only look like it.
+func TestZHFramingSubject(t *testing.T) {
+	for s, want := range map[string]bool{
+		"我们可以": true, // opens on a pronoun
+		"其实这个": true, // opens on a hedge
+		"这其实就": true, // closes on the 就 of 就是
+		"配置也":  true, // closes on an adverb
+		"过一遍":  true, // says how often
+		"看一下":  true,
+		"调度器":  false,
+		"过滤器":  false, // 过 opens real terms
+		"还原点":  false,
+		"只读副本": false,
+	} {
+		if got := zhFramingSubject(s); got != want {
+			t.Errorf("zhFramingSubject(%q) = %v, want %v", s, got, want)
+		}
+	}
+	// A content run is held to the same rule: no particle cuts 其实应该重启,
+	// so only the framing check keeps it out.
+	if got := extractUnspacedCJKContentRuns("其实应该重启"); len(got) != 0 {
+		t.Errorf("a framing run became a content run: %q", got)
+	}
+}
