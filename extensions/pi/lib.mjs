@@ -1,4 +1,4 @@
-import { accessSync, chmodSync, constants, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs"
+import { accessSync, chmodSync, constants, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { createRequire } from "node:module"
 import { homedir, tmpdir } from "node:os"
 import { dirname, isAbsolute, join, win32 } from "node:path"
@@ -305,11 +305,11 @@ export function findOnPath(env = process.env, platform = process.platform, exist
     const clean = dir.trim().replace(/^"(.*)"$/, "$1")
     if (!clean) continue
     if (platform === "win32") {
-      const exact = join(clean, exe)
+      const exact = win32.join(clean, exe)
       if (exists(exact, platform)) return exact
       for (const ext of exts) {
         if (ext === ".exe") continue
-        const candidate = join(clean, `deja${ext}`)
+        const candidate = win32.join(clean, `deja${ext}`)
         if (exists(candidate, platform)) return candidate
       }
     } else {
@@ -320,14 +320,34 @@ export function findOnPath(env = process.env, platform = process.platform, exist
   return null
 }
 
-export function wellKnown(home = homedir(), platform = process.platform, env = process.env) {
+function wingetPackageBins(local, readdir) {
+  const root = win32.join(local, "Microsoft", "WinGet", "Packages")
+  try {
+    return readdir(root)
+      .map(String)
+      .filter((name) => name.toLowerCase().includes("deja"))
+      .sort()
+      .slice(0, 20)
+      .map((name) => win32.join(root, name, "deja.exe"))
+  } catch {
+    return []
+  }
+}
+
+export function wellKnown(home = homedir(), platform = process.platform, env = process.env, readdir = readdirSync) {
   if (platform === "win32") {
     const local = (env && env.LOCALAPPDATA) || win32.join(home, "AppData", "Local")
+    const scoop = (env && env.SCOOP) || ""
+    const userProfile = (env && env.USERPROFILE) || home
     return [
       win32.join(local, "deja", "bin", "deja.exe"),
       win32.join(local, "Programs", "deja", "deja.exe"),
       win32.join(home, ".local", "bin", "deja.exe"),
       win32.join(home, "go", "bin", "deja.exe"),
+      ...(scoop ? [win32.join(scoop, "shims", "deja.exe")] : []),
+      win32.join(userProfile, "scoop", "shims", "deja.exe"),
+      win32.join(local, "Microsoft", "WinGet", "Links", "deja.exe"),
+      ...wingetPackageBins(local, readdir),
     ]
   }
   return [
