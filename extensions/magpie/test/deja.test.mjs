@@ -9,6 +9,8 @@ import {
   maskSecrets,
   reset,
   resolveDeja,
+  sha256,
+  sticky,
   wellKnown,
 } from "../deja.lib.mjs";
 
@@ -475,6 +477,41 @@ process.stdout.write("[deja — 2026-10-30] PROMPT-" + n);
         else process.env[k] = v;
       }
       rmSync(dir, { recursive: true, force: true });
+    }
+  });
+  it("skips recall that would push the reply over the host limit", async () => {
+    reset();
+    const stub = makeStubDeja(`process.stdin.resume();process.stdin.on("end",()=>console.log("fresh recall"));`);
+    try {
+      const ctx = { agent: "test", origin: "local", protocol: "responses", session: "big", cwd: "fixture", options: { bin: stub.bin } };
+      const input = "test question";
+      const size = (v) => Buffer.byteLength(JSON.stringify(v));
+      const body = { input, instructions: "" };
+      body.instructions = "a".repeat(32 * 1024 ** 2 - 256 - size(body));
+      const key = sha256(ctx.agent, ctx.origin, ctx.protocol, ctx.session, ctx.cwd);
+      const turn = sha256("0", input);
+
+      sticky.set(key, new Map([[turn, { text: "r".repeat(512), bytes: 512 }]]));
+      assert.equal(await onRequest(body, ctx), undefined);
+
+      const shortBody = {
+        input: [
+          { role: "user", content: input },
+          { role: "user", content: "ok" },
+        ],
+        instructions: "",
+      };
+      shortBody.instructions = "a".repeat(32 * 1024 ** 2 - 256 - size(shortBody));
+      assert.equal(await onRequest(shortBody, ctx), undefined);
+
+      sticky.set(key, new Map());
+      assert.equal(await onRequest(body, ctx), undefined);
+      assert.equal(sticky.get(key).size, 0);
+
+      const small = await onRequest({ input }, ctx);
+      assert.match(small.input, /fresh recall/);
+    } finally {
+      stub.cleanup();
     }
   });
 });
