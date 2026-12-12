@@ -135,8 +135,27 @@ func projectFromCommandCD(ms []model.Message) string {
 			continue
 		}
 		cmd := strings.TrimSpace(strings.TrimPrefix(m.Text, "$ "))
-		rest, ok := strings.CutPrefix(cmd, "cd ")
-		if !ok {
+		rest := cmd
+		switch {
+		case strings.HasPrefix(rest, "cd "):
+			rest = rest[3:]
+		case rest == "cd":
+			continue
+		case strings.HasPrefix(rest, "cd\t"):
+			rest = rest[3:]
+		case strings.HasPrefix(rest, "cd --"):
+			rest = rest[5:]
+		case strings.HasPrefix(rest, "cd -P "):
+			rest = rest[6:]
+		case strings.HasPrefix(rest, "cd -L "):
+			rest = rest[6:]
+		case strings.HasPrefix(rest, "cd /d "):
+			rest = rest[6:]
+		case strings.HasPrefix(rest, "pushd "):
+			rest = rest[6:]
+		case strings.HasPrefix(rest, "pushd\t"):
+			rest = rest[6:]
+		default:
 			continue
 		}
 		dir := parseCommandArgToken(rest)
@@ -166,11 +185,40 @@ func parseCommandArgToken(s string) string {
 		return ""
 	}
 	if q := s[0]; q == '\'' || q == '"' {
-		if end := strings.IndexByte(s[1:], q); end >= 0 {
-			return s[1 : 1+end]
+		// Find the closing quote, respecting backslash escapes.
+		closeQ := -1
+		for i := 1; i < len(s); i++ {
+			if s[i] == '\\' && i+1 < len(s) && s[i+1] == q {
+				i++ // skip escaped quote
+				continue
+			}
+			if s[i] == q {
+				closeQ = i
+				break
+			}
+		}
+		if closeQ >= 0 {
+			return s[1:closeQ]
 		}
 		return ""
 	}
+	// Handle backslash-escaped space in unquoted tokens.
+	s = strings.ReplaceAll(s, `\ `, " ")
+	// Handle escaped backslashes: \\" -> " and \\\\ -> \\
+	// Only unescape outside of any remaining quote context.
+	// Scan for \\ pairs and replace with single \.
+	var buf strings.Builder
+	i := 0
+	for i < len(s) {
+		if s[i] == '\\' && i+1 < len(s) && s[i+1] == '\\' {
+			buf.WriteByte('\\')
+			i += 2
+			continue
+		}
+		buf.WriteByte(s[i])
+		i++
+	}
+	s = buf.String()
 	end := strings.IndexAny(s, " \t\r\n;&|")
 	if end < 0 {
 		return s
@@ -184,11 +232,29 @@ func parseCommandArgToken(s string) string {
 // worktree prefix stripped before matching harness dot-directories.
 func IsAgentScratchPath(p string) bool {
 	s := stripWorktreeSegmentsForScratch(slashed(p))
+	s = strings.ToLower(s)
+	// Match /claude-<digits>/ scratch directories case-insensitively.
+	// (e.g. /tmp/claude-1000/, /home/username/.claude/claude-501/).
+	// Check for /claude- followed by one or more digits and then / or end-of-string.
+	if strings.Contains(s, "/claude-") {
+		idx := strings.Index(s, "/claude-")
+		rest := s[idx+8:] // after "/claude-"
+		// consume digits
+		i := 0
+		for i < len(rest) && rest[i] >= '0' && rest[i] <= '9' {
+			i++
+		}
+		if i > 0 && (i == len(rest) || rest[i] == '/') {
+			return true
+		}
+	}
 	for _, seg := range []string{
 		"/.claude/", "/.gemini/", "/.agents/", "/.codex/",
 		"/.qoder/", "/.cursor/", "/.windsurf/", "/.kiro/",
 		"/.roo/", "/.cline/", "/.zcode/", "/.codebuddy/", "/.trae/",
-		"/scratchpad/", "/tasks/", "/.cache/", "/claude-501/",
+		"/scratchpad/", "/tasks/", "/.cache/",
+		"/.opencode/", "/.openclaw/", "/.hermes/", "/.goose/",
+		"/.kimi/", "/.grok/", "/.devin/", "/.crush/",
 	} {
 		if strings.Contains(s, seg) {
 			return true
@@ -236,7 +302,7 @@ func IsHomeOrEmptyProject(p string) bool {
 }
 
 func isHomeOrEmptyProject(p string) bool {
-	if p == "" || p == "-" {
+	if p == "" || p == "-" || p == "root" || p == "/root" {
 		return true
 	}
 	parts := strings.Split(p, "/")
