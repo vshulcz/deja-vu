@@ -934,7 +934,7 @@ func installTargetNames() []string {
 // timer knows how to write for. Taking the platform as an argument keeps the
 // answer checkable from any machine.
 func syncTimerSchedulable(goos string) bool {
-	return goos == "darwin" || goos == "linux"
+	return goos == "darwin" || goos == "linux" || goos == "windows"
 }
 
 // removeAdoptedDejaEntries removes only renamed entries an install claimed;

@@ -6,11 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/vshulcz/deja-vu/internal/embed"
-	"github.com/vshulcz/deja-vu/internal/index"
-	"github.com/vshulcz/deja-vu/internal/model"
-	"github.com/vshulcz/deja-vu/internal/sources"
-	"github.com/vshulcz/deja-vu/internal/termwidth"
 	"io"
 	"os"
 	"path/filepath"
@@ -20,6 +15,13 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf16"
+
+	"github.com/vshulcz/deja-vu/internal/embed"
+	"github.com/vshulcz/deja-vu/internal/index"
+	"github.com/vshulcz/deja-vu/internal/model"
+	"github.com/vshulcz/deja-vu/internal/sources"
+	"github.com/vshulcz/deja-vu/internal/termwidth"
 )
 
 // doctor prints the rule's text, and the text is not its effect: `search
@@ -1607,11 +1609,30 @@ func writeSyncUnit(t *testing.T, exe string) {
 
 func writeSyncTimerFor(t *testing.T, exe string) {
 	t.Helper()
+
 	switch runtime.GOOS {
 	case "darwin":
 		writeSyncPlist(t, exe)
 	case "linux":
 		writeSyncUnit(t, exe)
+	case "windows":
+		path := syncAutoWindowsTaskPath()
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+
+		units := utf16.Encode([]rune(syncAutoWindowsXML(exe)))
+		data := make([]byte, 2+len(units)*2)
+		data[0] = 0xFF
+		data[1] = 0xFE
+
+		for i, unit := range units {
+			binary.LittleEndian.PutUint16(data[2+i*2:], unit)
+		}
+
+		if err := os.WriteFile(path, data, 0o644); err != nil {
+			t.Fatal(err)
+		}
 	default:
 		t.Skip("no timer on this platform")
 	}
