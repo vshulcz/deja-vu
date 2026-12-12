@@ -7,6 +7,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.25.6] - 2026-12-12
+
+Accessible and keyboard-navigable HTML exports in `deja view`, Kitty CSI u and
+xterm `modifyOtherKeys` TUI key decoding, WinGet, Scoop, and Flatpak editor
+binary/store discovery, zero-alloc ASCII fast paths in CJK/NFC folding and TUI
+rendering, MCP client-policy enforcement on `initialize`, `orient`, `how`, and
+`recall`, and bug fixes with new fuzz targets across config parsers, redaction,
+sync flushes, and installer flags.
+
+### Added
+
+- Accessible static exports in `deja view --out` with keyboard tab navigation, ARIA tab semantics, light and reduced-motion themes, mobile layout, and an accessible copy button. From @gomitrah and @Prasen2 (#6543, #6556).
+- TUI support for Kitty CSI u and xterm `modifyOtherKeys` key sequences (#6470 from @benhaooo), plus Windows WinGet and Scoop binary discovery in VS Code and JetBrains integrations (#6474 from @zeyadbadawyy, #6538 from @gomitrah with JUnit 5 tests) and VS Code extension store discovery under Linux Flatpak and remote servers (#6466 from @gomitrah).
+- `DEJA_BIN` executable override, clearer missing-binary errors, and a `node:test` wrapper test suite in `npm/bin/deja` (#6533 from @gomitrah), `fish` PATH setup and Go `httptest` coverage for `install.sh` (#6502 from @1yuxiangJ), and a stdlib Python unit and real-binary E2E suite for Hermes (#6503 from @1yuxiangJ).
+- Go fuzz targets across `hookengine.ReadBounded`, `ospaths`, `sync_stream`, `aider_edits`, `yaml_section`, `nfcfold`, and `query` (`QueryParts`, `MatchesParts`, and CJK tokenization) (#6498, #6500, #6532, #6540, #6557 from @gomitrah, #6550 from @ken3ypa, #6554 from @flaviomartil), plus `Canvas` and `Frame` allocation benchmarks (#6507 from @Forest-Isle).
+- Updated README hero, benchmark charts, and install guide (#6545), GigaCode CLI session-deletion guide page (`delete-gigacode-session-history.html`, #6451 from @Ryuto-dev), and Qoder CLI 1.1.110 registry verification (#6560 from @gomitrah).
+
+### Changed
+
+- Zero-allocation ASCII fast paths in `cjkfold` (`String`, `HasCJK`, `CountCJK`) and `nfcfold` (with Kana voiced-mark and Hangul Jamo composition), lower-allocation text wrapping in `termwidth`, and reduced `Canvas` and `Frame` allocations in the TUI. From @gomitrah, @ken3ypa, @Erfouni, and @Forest-Isle (#6507, #6534, #6550, #6551).
+- Pinned `golangci-lint` v2.16.0 with lint cleanups (#6504) and bounded `blame` and search test runs for stable main CI (#6537).
+
+### Fixed
+
+- Enforced client read and project policies across MCP `initialize` instructions, `orient`, `how`, and `recall` working-directory lookups (#6472 from @perdakovich, #6497 from @zeyadbadawyy), and scoped `digest` proposal targets to trailing questions with required refusal polarity (#6471 from @perdakovich).
+- Masked Unix and macOS home slugs and handled IPv6 zones and loopback addresses in `redact` (#6541 from @Prasen2), stripped DCS, SOS, PM, APC, and C1 string bodies (#6548 from @aksbhaskar), matched `**` globstar policy rules and Windows drive slugs (#6552 from @JuanMCanchala), preserved Windows drive paths in CLI selectors (#6539 from @Erfouni), and rejected unknown flags in `sync ack` and `sync forget` (#6413 from @Daronely).
+- Avoided mutating `time.Local` and joined SQLite watch directories in `sources` (#6480), reported skipped index lines to stderr even under `--quiet` (#6561 from @ken3ypa), honored `--no-mcp` across all harnesses (#6505), and aligned `--no-guidance`, `doctor` hook checks, and upgrade repair (#6509).
+- Fixed UTF-8 BOM handling, comment, table, marker, and encoding edge cases across `userconfig` TOML dotted tables (#6546 from @Erfouni), JSONC scan/edit paths (#6535 from @h55n), YAML section keys/comments/BOM (#6557 from @gomitrah), `hookengine.ReadBounded` (#6498 from @gomitrah), duplicate markers, `RespectDocEnd` clamping, and empty `StripLines` (#6529 from @Christian-Sidak), CommonMark `>=4`-backtick fences in `aider` (#6540 from @gomitrah), Codex Guardian review thread subagent detection (#6549 from @fanis), semver ordering for cached `zed` binaries (#6555 from @JuanMCanchala), rune-safe emergency flushes in `sync_stream` (#6532 from @gomitrah), and Windows UNC `<server>/<share>` validation and `Env.Join` in `ospaths` (#6500 from @gomitrah).
+- Fixed cross-platform TUI clipboard copy on Windows, WSL2, headless Linux, `tmux`, and `screen` (#6469 from @benhaooo), Windows Git Bash mintty PTY handling (#6496 from @gomitrah), `Alt` key chords in TUI prompts (#6444 from @Ryuto-dev), multi-word `PAGER` execution in `tmux` popups (#6467 from @benhaooo), Neovim `M.resume` selection, async statusline cache, and `--` guards with headless tests (#6508 from @gomitrah), and Raycast `<harness>:<id>` selectors, awaited `pbcopy`, and error surfacing (#6499 from @gomitrah).
+
 ## [0.25.5] - 2026-12-08
 
 Workspace-aware `deja mcp --connect` sharing for stdio clients, lower `deja mcp`
@@ -3013,7 +3043,8 @@ See the release notes: Antigravity harness, share redaction hardening.
 - Stdio MCP memory server with `recall` and `recall_context` tools.
 - Idempotent installers for claude-code, codex, and opencode MCP config.
 
-[Unreleased]: https://github.com/vshulcz/deja-vu/compare/v0.25.5...HEAD
+[Unreleased]: https://github.com/vshulcz/deja-vu/compare/v0.25.6...HEAD
+[0.25.6]: https://github.com/vshulcz/deja-vu/compare/v0.25.5...v0.25.6
 [0.25.5]: https://github.com/vshulcz/deja-vu/compare/v0.25.4...v0.25.5
 [0.25.4]: https://github.com/vshulcz/deja-vu/compare/v0.25.3...v0.25.4
 [0.25.3]: https://github.com/vshulcz/deja-vu/compare/v0.25.2...v0.25.3
