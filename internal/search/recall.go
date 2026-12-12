@@ -849,12 +849,13 @@ func autoRecallSessionForAskedWithLimit(s model.Session, now time.Time, provenan
 	}
 	fallbackStart := -1
 	fallbackEnd := len(s.Messages)
-	if len(terms) > 0 && !matched && problem != "" {
+	if len(terms) > 0 && !matched && (problem != "" || len(matchedAt) > 0) {
 		fallbackStart = earliestMatchIndex(len(s.Messages), matchedAt)
 		if fallbackStart >= 0 {
 			fallbackEnd = nextStandaloneUserTurn(s.Messages, matchedAt, fallbackStart)
 		}
 	}
+	var echoProblem string
 	for i, m := range s.Messages {
 		if i < fallbackStart {
 			continue
@@ -897,7 +898,14 @@ func autoRecallSessionForAskedWithLimit(s model.Session, now time.Time, provenan
 			// (#3412). prompt.Terms is what the recall side already searches
 			// on: no terms means there is nothing in the line to search for.
 			if problem == "" && !noiseMessage(m.Text) && len(prompt.Terms(text)) > 0 {
-				problem = firstLine(text, 160)
+				cand := firstLine(text, 160)
+				if len(terms) > 0 && nearCopy(cand, asked) {
+					if echoProblem == "" {
+						echoProblem = cand
+					}
+				} else {
+					problem = cand
+				}
 			}
 		case "assistant":
 			// The fallback is held to the same bar as the conclusions it
@@ -907,6 +915,9 @@ func autoRecallSessionForAskedWithLimit(s model.Session, now time.Time, provenan
 				conclusions = append(conclusions, firstLine(text, 220))
 			}
 		}
+	}
+	if problem == "" && len(conclusions) == 0 {
+		problem = echoProblem
 	}
 	if problem == "" && len(conclusions) == 0 {
 		return ""

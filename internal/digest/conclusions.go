@@ -57,7 +57,7 @@ var decisionMarkers = []string{
 	// fired once or twice each: the store is Russian-dominant, so the gap read
 	// as rare rather than as a hole (#2340). It is a hole for a reader working
 	// in English, and these are the same shapes as the entries above them.
-	"settled on", "settled at", "settled that", "agreed to", "agreed on", "went with", "ended up", "in the end", "opted for", "we picked",
+	"settled:", "settled on", "settled at", "settled that", "agreed to", "agreed on", "went with", "ended up", "in the end", "opted for", "we picked",
 	// Chinese decision, root-cause and outcome markers, in Simplified form
 	// (Traditional is folded before matching).
 	"决定：", "决定:", "结论：", "结论:", "原因：", "原因:", "根因：", "根因:",

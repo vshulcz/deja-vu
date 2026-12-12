@@ -236,6 +236,9 @@ type promptReport struct {
 	// split on, so the lead-in spends the budget unless the clause holding the
 	// question is read first (#4751).
 	LeadIn promptArmReport `json:"inline_lead_in"`
+	// Verbatim and minor-suffix follow-ups to the hook-e2e question without
+	// clearing .hookseen must not re-inject the same recall block.
+	ReplayDedup promptArmReport `json:"replay_dedup"`
 }
 
 // pastedPreambles are what sits above a question in a real prompt: a repo
@@ -316,6 +319,8 @@ func runBenchPrompt(args []string) error {
 		report.Negative.Fired, report.Negative.Cases, report.Negative.FalseFires)
 	fmt.Printf("cross-paired       %2d/%-2d  —        false fires: %d\n",
 		report.CrossPaired.Fired, report.CrossPaired.Cases, report.CrossPaired.FalseFires)
+	fmt.Printf("replay dedup       %2d/%-2d  —        false fires: %d\n",
+		report.ReplayDedup.Fired, report.ReplayDedup.Cases, report.ReplayDedup.FalseFires)
 	fmt.Printf("reworded           %2d/%-2d  %2d       %.2f\n",
 		report.Paraphrase.Fired, report.Paraphrase.Cases, report.Paraphrase.Correct, report.Paraphrase.Precision)
 	fmt.Printf("reworded, tied     %2d/%-2d  %2d       %.2f\n",
@@ -416,6 +421,7 @@ func measurePrompt(seed int64) (promptReport, error) {
 	finishPromptArm(&report.EndToEnd, nil)
 	finishPromptArm(&report.ToolOnly, nil)
 	finishPromptArm(&report.AbsentSubject, nil)
+	finishPromptArm(&report.ReplayDedup, nil)
 	return report, nil
 }
 
@@ -613,6 +619,13 @@ func measurePromptOwnArm(report *promptReport, indexDir, scope string, terms []s
 			arm.Fired++
 			if carries {
 				arm.Correct++
+				report.ReplayDedup.Cases++
+				if hookReplayFollowup(indexDir, scope, chain.Question) {
+					report.ReplayDedup.Fired++
+					report.ReplayDedup.FalseFires++
+				} else {
+					report.ReplayDedup.Correct++
+				}
 			} else {
 				arm.FalseFires++
 			}
@@ -717,9 +730,10 @@ func shownLineCarriesATerm(dir, project string, terms []string) bool {
 	if err != nil {
 		return false
 	}
+	topIDF := index.TopIDF(dir)
 	var keep []model.Session
 	for i, s := range ranked {
-		if !search.RecallWorthShowingNaming(terms, matched[i], strong[i], namingAt(naming, i), idfOf) {
+		if !search.RecallWorthShowingNamingTop(terms, matched[i], strong[i], namingAt(naming, i), idfOf, topIDF) {
 			continue
 		}
 		keep = append(keep, s)
@@ -755,12 +769,13 @@ func firstShownLineCarries(dir, project string, terms []string, topic string) bo
 	if err != nil || len(ranked) == 0 {
 		return false
 	}
+	topIDF := index.TopIDF(dir)
 	// Ordered the way the hook orders them, so the arm scores the block the
 	// product builds rather than one built from the raw query.
 	terms = byIdentifying(terms, idfOf)
 	var keep []model.Session
 	for i := range ranked {
-		if !search.RecallWorthShowingNaming(terms, matched[i], strong[i], namingAt(naming, i), idfOf) {
+		if !search.RecallWorthShowingNamingTop(terms, matched[i], strong[i], namingAt(naming, i), idfOf, topIDF) {
 			continue
 		}
 		keep = append(keep, ranked[i])
@@ -786,10 +801,11 @@ func blockCarries(dir, project string, terms []string, fact, topic string) bool 
 	if err != nil || len(ranked) == 0 {
 		return false
 	}
+	topIDF := index.TopIDF(dir)
 	terms = byIdentifying(terms, idfOf)
 	var keep []model.Session
 	for i := range ranked {
-		if !search.RecallWorthShowingNaming(terms, matched[i], strong[i], namingAt(naming, i), idfOf) {
+		if !search.RecallWorthShowingNamingTop(terms, matched[i], strong[i], namingAt(naming, i), idfOf, topIDF) {
 			continue
 		}
 		keep = append(keep, ranked[i])
@@ -839,14 +855,15 @@ func promptBenchProbeBlock(dir, project, chainID string, terms []string) (fired,
 	if err != nil {
 		return false, false
 	}
+	topIDF := index.TopIDF(dir)
 	shown := 0
 	var chosen []model.Session
 	for i, s := range ranked {
-		if !search.RecallWorthShowingNaming(terms, matched[i], strong[i], namingAt(naming, i), idfOf) {
+		if !search.RecallWorthShowingNamingTop(terms, matched[i], strong[i], namingAt(naming, i), idfOf, topIDF) {
 			continue
 		}
 		if len(s.Messages) > dejaVuMaxMessages || s.Held > dejaVuMaxMessages {
-			if s = focusSession(s, terms); len(s.Messages) == 0 {
+			if s = focusSession(s, byIdentifying(terms, idfOf)); len(s.Messages) == 0 {
 				continue
 			}
 		}
@@ -880,15 +897,16 @@ func promptBenchProbe(dir, project, chainID string, terms []string) (fired, corr
 	if err != nil {
 		return false, false
 	}
+	topIDF := index.TopIDF(dir)
 	for i, s := range ranked {
 		// The same bar the hook applies, from the same function — kept in one
 		// place because the two drifted: this one asked whether the query held
 		// an identifier, the hook asked whether the session did.
-		if !search.RecallWorthShowingNaming(terms, matched[i], strong[i], namingAt(naming, i), idfOf) {
+		if !search.RecallWorthShowingNamingTop(terms, matched[i], strong[i], namingAt(naming, i), idfOf, topIDF) {
 			continue
 		}
 		if len(s.Messages) > dejaVuMaxMessages || s.Held > dejaVuMaxMessages {
-			if s = focusSession(s, terms); len(s.Messages) == 0 {
+			if s = focusSession(s, byIdentifying(terms, idfOf)); len(s.Messages) == 0 {
 				continue
 			}
 		}
@@ -920,9 +938,10 @@ func blockOpensOnEcho(dir, project string, terms []string, question string) bool
 	if err != nil {
 		return false
 	}
+	topIDF := index.TopIDF(dir)
 	var keep []model.Session
 	for i, s := range ranked {
-		if !search.RecallWorthShowingNaming(terms, matched[i], strong[i], namingAt(naming, i), idfOf) {
+		if !search.RecallWorthShowingNamingTop(terms, matched[i], strong[i], namingAt(naming, i), idfOf, topIDF) {
 			continue
 		}
 		keep = append(keep, s)
@@ -984,6 +1003,29 @@ func hookEndToEndAs(dir, project, question, fact, topic, sid string) (fired, car
 		}
 	}
 	return true, false
+}
+
+// hookReplayFollowup replays the same question verbatim and with a minor suffix
+// under the same session without clearing .hookseen; emitting <deja-recall> on
+// either follow-up counts as a replay false fire.
+func hookReplayFollowup(dir, project, question string) bool {
+	old := os.Getenv("CLAUDE_PROJECT_DIR")
+	if err := os.Setenv("CLAUDE_PROJECT_DIR", "/"+project); err != nil {
+		return true
+	}
+	defer func() { _ = os.Setenv("CLAUDE_PROJECT_DIR", old) }()
+
+	for _, followup := range []string{question, question + " status"} {
+		var out bytes.Buffer
+		payload := fmt.Sprintf(`{"prompt":%q,"session_id":%q}`, followup, "benche2e")
+		if err := runHookPromptMode(dir, strings.NewReader(payload), &out, true); err != nil {
+			return true
+		}
+		if strings.Contains(out.String(), "deja-recall") {
+			return true
+		}
+	}
+	return false
 }
 
 // namingAt is the naming count for one ranked session, or -1 when the ranking
