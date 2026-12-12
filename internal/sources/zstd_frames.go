@@ -218,16 +218,21 @@ func zstdFrameLen(raw []byte) int {
 		case 3: // reserved: not a frame
 			return 0
 		}
+		// Each step is checked against what is left, not added first: in a
+		// 32-bit int, pos+size near 2 GiB wraps negative.
+		if size > len(raw)-pos {
+			return 0
+		}
 		pos += size
 		if last {
 			break
 		}
 	}
 	if fhd&0x04 != 0 {
+		if len(raw)-pos < 4 {
+			return 0
+		}
 		pos += 4 // content checksum
-	}
-	if pos > len(raw) {
-		return 0
 	}
 	return pos
 }
