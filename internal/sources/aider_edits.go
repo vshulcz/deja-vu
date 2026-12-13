@@ -55,6 +55,9 @@ func (e *aiderEdits) reply(text string, t time.Time) {
 		return
 	}
 	lines := strings.Split(text, "\n")
+	for i := range lines {
+		lines[i] = strings.TrimSuffix(lines[i], "\r")
+	}
 	file := ""
 	for i := 0; i < len(lines); i++ {
 		line := lines[i]
