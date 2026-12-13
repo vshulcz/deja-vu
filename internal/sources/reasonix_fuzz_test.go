@@ -131,7 +131,7 @@ func TestReasonixSessionLoads(t *testing.T) {
 	if len(ss) != 1 || ss[0].ID != "s1" || ss[0].Harness != "reasonix" {
 		t.Fatalf("sessions = %+v", ss)
 	}
-	var texts []string
+	texts := make([]string, 0, len(ss[0].Messages))
 	for _, m := range ss[0].Messages {
 		texts = append(texts, m.Role+":"+m.Text)
 	}
