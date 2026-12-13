@@ -2,7 +2,7 @@
 // anything a plugin module exports as part of the plugin — opencode does
 // exactly that with its own — and this is a helper, not a second plugin.
 
-import { accessSync, chmodSync, constants, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { accessSync, chmodSync, constants, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { homedir, tmpdir } from "node:os";
 import { dirname, isAbsolute, join, win32 } from "node:path";
@@ -435,14 +435,44 @@ export function findOnPath(env = process.env, platform = process.platform, exist
   return null;
 }
 
-export function wellKnown(home = homedir(), platform = process.platform, env = process.env) {
+function isDejaPackage(name) {
+  const n = name.toLowerCase();
+  return n.includes("deja") && !n.includes("deja-dup");
+}
+
+export function listDirs(dir) {
+  try {
+    return readdirSync(dir, { withFileTypes: true })
+      .filter((e) => e.isDirectory())
+      .map((e) => e.name)
+      .filter(isDejaPackage)
+      .slice(0, 200);
+  } catch {
+    return [];
+  }
+}
+
+export function wellKnown(home = homedir(), platform = process.platform, env = process.env, readDirs = listDirs) {
   if (platform === "win32") {
     const local = (env && env.LOCALAPPDATA) || win32.join(home, "AppData", "Local");
+    const profile = (env && env.USERPROFILE) || home;
+    const packages = win32.join(local, "Microsoft", "WinGet", "Packages");
+    const wingetPackages = [];
+    for (const pkg of readDirs(packages)) {
+      wingetPackages.push(win32.join(packages, pkg, "deja.exe"), win32.join(packages, pkg, "bin", "deja.exe"));
+    }
+    const scoop = [];
+    if (env && env.SCOOP) scoop.push(win32.join(env.SCOOP, "shims", "deja.exe"));
+    scoop.push(win32.join(profile, "scoop", "shims", "deja.exe"));
     return [
       win32.join(local, "deja", "bin", "deja.exe"),
       win32.join(local, "Programs", "deja", "deja.exe"),
       win32.join(home, ".local", "bin", "deja.exe"),
       win32.join(home, "go", "bin", "deja.exe"),
+      win32.join(local, "Microsoft", "WinGet", "Links", "deja.exe"),
+      ...wingetPackages,
+      ...scoop,
+      win32.join(profile, ".cargo", "bin", "deja.exe"),
     ];
   }
   return [
@@ -451,6 +481,8 @@ export function wellKnown(home = homedir(), platform = process.platform, env = p
     "/usr/local/bin/deja",
     "/usr/bin/deja",
     join(home, "go", "bin", "deja"),
+    join(home, ".cargo", "bin", "deja"),
+    "/home/linuxbrew/.linuxbrew/bin/deja",
   ];
 }
 
@@ -477,7 +509,7 @@ export function resolveDeja(setting, opts = {}) {
   const fromPath = findOnPath(env, platform, exists);
   if (fromPath) return fromPath;
 
-  for (const candidate of wellKnown(home, platform, env)) {
+  for (const candidate of wellKnown(home, platform, env, opts.readDirs)) {
     if (exists(candidate, platform)) return candidate;
   }
 
