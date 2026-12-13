@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/vshulcz/deja-vu/internal/model"
@@ -198,7 +199,9 @@ func reasonixTOMLString(val string) (string, bool) {
 					return reasonixRawBasic(val)
 				}
 				r, err := strconv.ParseUint(val[i+1:i+1+n], 16, 32)
-				if err != nil || !utf8.ValidRune(rune(r)) {
+				// Check the range before converting: a uint64 above
+				// unicode.MaxRune would wrap in the rune cast (gosec G115).
+				if err != nil || r > uint64(unicode.MaxRune) || !utf8.ValidRune(rune(r)) {
 					return reasonixRawBasic(val)
 				}
 				out.WriteRune(rune(r))
