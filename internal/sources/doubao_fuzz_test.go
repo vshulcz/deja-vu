@@ -214,12 +214,20 @@ func FuzzDoubaoLevelDBBlock(f *testing.F) {
 		if out, err := snappyUncompress(buf); err == nil && len(out) > snappyMaxOutputSize {
 			t.Fatalf("snappy produced %d bytes past the %d cap", len(out), snappyMaxOutputSize)
 		}
-		if len(buf) > 0 {
-			block := leveldbBlock(buf, 0, len(buf)-1)
-			sstBlockEntries(block)
+		// Whatever leveldbBlock hands back is what the entry reader gets: a
+		// plain block as it stands, a Snappy block once it has been expanded,
+		// and nothing at all for a block it will not decode.
+		for _, size := range []int{len(buf) - 1, len(buf) / 2} {
+			if size < 0 {
+				continue
+			}
+			if block := leveldbBlock(buf, 0, size); block != nil {
+				sstBlockEntries(block)
+			}
 		}
 		sstEntries(buf)
-		records := leveldbLogRecords(buf, nil)
+		var stats leveldbFrameStats
+		records := leveldbLogRecords(buf, &stats)
 		for _, record := range records {
 			if len(record) > len(buf) {
 				t.Fatalf("record of %d bytes out of a %d byte log", len(record), len(buf))
