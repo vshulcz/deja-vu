@@ -30,7 +30,7 @@ import (
 
 const (
 	experienceSidecarFile    = "experience.gob"
-	experienceSidecarVersion = 8
+	experienceSidecarVersion = 9
 	experienceWhyMaxRunes    = 140
 	experienceCardMaxBytes   = 220
 	maxExpSessionMessages    = 1600
@@ -3610,7 +3610,7 @@ func isPivotCandidateToken(tok string, quoted bool) bool {
 		return false
 	}
 	// Reject pure integers, versions, or hex hashes.
-	if isDigitsOrHex(tok) || isNumericOrVersionToken(tok) {
+	if isDigitsOrHex(tok) || isNumericOrVersionToken(tok) || reMeasurementToken.MatchString(tok) {
 		return false
 	}
 	low := strings.ToLower(tok)
@@ -4529,9 +4529,15 @@ func isPureHangul(s string) bool {
 	return true
 }
 
+// reMeasurementToken matches number+unit tokens such as 120ms or 2.5gb.
+var reMeasurementToken = regexp.MustCompile(`(?i)^\d+(?:\.\d+)?(?:%|ms|us|ns|s|sec|secs|min|mins|h|hr|hrs|kb|mb|gb|tb|kib|mib|gib|fps|rpm|hz|khz|mhz|ghz)$`)
+
 // expSyntaxStopwords holds language-syntax and ultra-generic noise words
 // excluded regardless of script/domain (no domain-specific noun blacklists).
 var expSyntaxStopwords = map[string]bool{
+	"byte": true, "bytes": true, "token": true, "tokens": true, "second": true, "seconds": true,
+	"millisecond": true, "milliseconds": true, "minute": true, "minutes": true, "hour": true, "hours": true,
+	"limit": true, "limits": true, "chunk": true, "chunks": true,
 	"the": true, "and": true, "for": true, "with": true, "this": true, "that": true,
 	"from": true, "into": true, "over": true, "under": true, "use": true, "using": true,
 	"used": true, "instead": true, "when": true, "where": true, "what": true, "which": true,
