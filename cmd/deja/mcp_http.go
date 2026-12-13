@@ -145,12 +145,6 @@ func isLoopbackHost(host string) bool {
 				return false
 			}
 		}
-	} else {
-		// netip.ParseAddr accepts "::1%" (empty zone); reject it by detecting
-		// a trailing '%' in the raw host string.
-		if strings.Contains(h, "%") {
-			return false
-		}
 	}
 	return addr.Unmap().IsLoopback()
 }
@@ -355,8 +349,12 @@ func newMCPHTTPHandler(dir string, contextOnly bool, token string, unixSocket bo
 
 func mcpHTTPAllowedRequestWithOpts(w http.ResponseWriter, r *http.Request, token string, unixSocket bool) bool {
 	if token != "" {
-		got, ok := strings.CutPrefix(strings.TrimSpace(r.Header.Get("Authorization")), "Bearer ")
-		got = strings.TrimSpace(got)
+		authHeader := strings.TrimSpace(r.Header.Get("Authorization"))
+		ok := len(authHeader) >= 7 && strings.EqualFold(authHeader[:7], "Bearer ")
+		got := ""
+		if ok {
+			got = strings.TrimSpace(authHeader[7:])
+		}
 		if !ok || subtle.ConstantTimeCompare([]byte(got), []byte(token)) != 1 {
 			w.Header().Set("WWW-Authenticate", "Bearer")
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
