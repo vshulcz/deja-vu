@@ -787,6 +787,10 @@ func WornSessions(indexDir string) map[string]int {
 // WornSessionsSince is WornSessions for the recalls after since.
 func WornSessionsSince(indexDir string, since time.Time) map[string]int {
 	out := map[string]int{}
+	// A consumer session that asks for the same past session twice is one
+	// re-use, not two (#6629). Untagged events have no consumer, so they keep
+	// counting every time.
+	counted := map[[2]string]bool{}
 	for _, e := range read(Path(indexDir)) {
 		if !since.IsZero() && !e.Time.After(since) {
 			continue
@@ -802,6 +806,13 @@ func WornSessionsSince(indexDir string, since time.Time) map[string]int {
 			continue
 		}
 		for _, id := range e.SessionIDs {
+			if e.Into != "" {
+				key := [2]string{id, e.Into}
+				if counted[key] {
+					continue
+				}
+				counted[key] = true
+			}
 			out[id]++
 		}
 	}
