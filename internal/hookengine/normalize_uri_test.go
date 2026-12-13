@@ -20,6 +20,10 @@ var cleanFilePathURICases = []struct {
 	{"localhost authority", "file://localhost/Users/alex/repo/a.go", "/Users/alex/repo/a.go"},
 	{"uppercase localhost", "file://LOCALHOST/tmp/a.go", "/tmp/a.go"},
 	{"localhost with no path", "file://localhost", ""},
+	{"localhost root", "file://localhost/", "/"},
+	{"scheme alone", "file://", ""},
+	{"scheme alone in quotes", `"file://"`, ""},
+	{"root", "file:///", "/"},
 	{"windows drive", "file:///C:/Users/alex/repo/a.go", "C:/Users/alex/repo/a.go"},
 	{"lowercase drive", "file:///c:/x/a.go", "c:/x/a.go"},
 	{"bare drive", "file:///C:", "C:"},
@@ -54,6 +58,11 @@ func TestCleanFilePathURIReachesFirstNonScratchPath(t *testing.T) {
 	got := FirstNonScratchPath("", "file:///C:/Users/alex/repo/a.go")
 	if got != "C:/Users/alex/repo/a.go" {
 		t.Fatalf("FirstNonScratchPath = %q", got)
+	}
+	// An empty URI is skipped, so the next candidate is used.
+	got = FirstNonScratchPath("file://", "file://localhost", "/srv/repo/a.go")
+	if got != "/srv/repo/a.go" {
+		t.Fatalf("FirstNonScratchPath with empty URIs = %q", got)
 	}
 }
 

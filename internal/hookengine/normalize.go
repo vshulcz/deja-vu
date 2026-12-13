@@ -553,14 +553,21 @@ const fileURIScheme = "file://"
 // stray "%" stays as written, so one literal percent sign in a folder name
 // does not stop "%20" elsewhere from decoding.
 func fileURIToPath(rest string) string {
+	if rest == "" {
+		// "file://" alone names nothing.
+		return ""
+	}
 	if !strings.HasPrefix(rest, "/") {
-		host, path, _ := strings.Cut(rest, "/")
+		host, _, _ := strings.Cut(rest, "/")
 		switch {
 		case strings.EqualFold(host, "localhost"):
-			if path == "" {
+			// Keep the path exactly as written after the host, so
+			// "file://localhost/" gives "/" like "file:///" does, and
+			// "file://localhost" gives nothing.
+			rest = rest[len(host):]
+			if rest == "" {
 				return ""
 			}
-			rest = "/" + path
 		case hasDriveAfterSlash("/" + host):
 			// "file://C:/x" is not valid RFC 8089, but some tools write
 			// it; the "host" is a drive letter, not a server.
