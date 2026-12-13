@@ -1400,25 +1400,14 @@ func TestProjectMatchesAny(t *testing.T) {
 		})
 	}
 
-	if home, err := os.UserHomeDir(); err == nil && home != "" && filepath.Base(home) != "" {
-		t.Run("bare current user home d=1 rejected", func(t *testing.T) {
-			base := filepath.Base(home)
-			child := filepath.Join(home, "repo")
-			if projectMatchesAny(base, home, []string{child}) {
-				t.Errorf("projectMatchesAny(%q, %q, [%q]) = true, want false", base, home, child)
-			}
-		})
-	}
-
-	if home, err := os.UserHomeDir(); err == nil && home != "" && filepath.Base(home) != "" {
-		t.Run("bare current user home d=1 rejected", func(t *testing.T) {
-			base := filepath.Base(home)
-			child := filepath.Join(home, "repo")
-			if projectMatchesAny(base, home, []string{child}) {
-				t.Errorf("projectMatchesAny(%q, %q, [%q]) = true, want false", base, home, child)
-			}
-		})
-	}
+	t.Run("bare current user home d=1 rejected", func(t *testing.T) {
+		fakeHome := filepath.Join(t.TempDir(), "rivera")
+		setHome(t, fakeHome)
+		child := filepath.Join(fakeHome, "repo")
+		if projectMatchesAny("rivera", fakeHome, []string{child}) {
+			t.Errorf("projectMatchesAny(%q, %q, [%q]) = true, want false", "rivera", fakeHome, child)
+		}
+	})
 }
 
 func TestExperienceCacheConcurrentContentionAndReadOnlyFallback(t *testing.T) {

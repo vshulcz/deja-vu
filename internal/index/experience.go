@@ -4161,9 +4161,6 @@ func projectMatchesAny(metaProject, metaPath string, want []string) bool {
 
 func isHomeOrContainerProject(metaProject string) bool {
 	p := strings.TrimSpace(filepath.ToSlash(metaProject))
-	if p == "" {
-		return false
-	}
 	p = strings.TrimPrefix(p, model.ImportedPrefix)
 	p = strings.TrimPrefix(p, model.RepoOriginPrefix)
 	p = strings.Trim(p, "/")
