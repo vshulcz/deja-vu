@@ -216,7 +216,6 @@ func parseTOMLDottedKey(raw string) []string {
 				inQuote = 0
 				segs = append(segs, s)
 				cur.Reset()
-				afterSeg = true
 				i++
 				// After a quoted segment, the next non-whitespace must be '.' or end.
 				j := i

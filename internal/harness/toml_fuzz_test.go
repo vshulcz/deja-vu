@@ -104,7 +104,7 @@ func TestTOMLDottedKeyEdgeCases(t *testing.T) {
 		if err != nil || !probe.Wired {
 			t.Fatalf("Probe after Wire = (%+v, %v), want Wired=true", probe, err)
 		}
-		if _, err := spec.Unwire(); err != nil {
+		if _, err = spec.Unwire(); err != nil {
 			t.Fatalf("Unwire: %v", err)
 		}
 		probe2, err := spec.Probe()
