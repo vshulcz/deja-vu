@@ -135,7 +135,11 @@ func projectFromCommandCD(ms []model.Message) string {
 			continue
 		}
 		cmd := strings.TrimSpace(strings.TrimPrefix(m.Text, "$ "))
-		rest, ok := strings.CutPrefix(cmd, "cd ")
+		word, rest := firstField(cmd)
+		if !strings.EqualFold(word, "cd") && !strings.EqualFold(word, "pushd") {
+			continue
+		}
+		rest, ok := consumeCommandFlags(rest)
 		if !ok {
 			continue
 		}
@@ -144,7 +148,7 @@ func projectFromCommandCD(ms []model.Message) string {
 			continue
 		}
 		dir = CollapseWorktreePath(dir)
-		if !filepath.IsAbs(dir) || agentScratch(dir+string(filepath.Separator)) {
+		if !isAbsolutePath(dir) || agentScratch(dir+string(filepath.Separator)) {
 			continue
 		}
 		root := repoRoot(dir)
@@ -160,22 +164,143 @@ func projectFromCommandCD(ms []model.Message) string {
 	return majorityProject(counts, total)
 }
 
+// firstField trims leading blanks and splits off the first space/tab
+// delimited field. Tokenizing the command word and any leading flags this
+// way avoids brittle prefix matches: "cd --help" is one field, not the
+// "--" flag followed by a directory named "help".
+func firstField(s string) (string, string) {
+	s = strings.TrimLeft(s, " \t")
+	if s == "" {
+		return "", ""
+	}
+	if i := strings.IndexAny(s, " \t"); i >= 0 {
+		return s[:i], s[i:]
+	}
+	return s, ""
+}
+
+// consumeCommandFlags drops leading cd/pushd options and returns the rest
+// of the command, starting at the directory argument. The second result is
+// false when there is no directory argument: a bare "cd", "cd -" (previous
+// directory), or a lone "--" suffix. Known flags are "--", combined
+// single-dash -L/-P style options (e.g. "-LP"), and the Windows "/d" flag
+// in either case — but "/d" only when an argument follows it, so a POSIX
+// directory literally named "/d" still parses as itself. Any other leading
+// field, including an unknown option like "--help", is left in place as
+// the would-be directory; a following path is then not mistaken for it.
+func consumeCommandFlags(rest string) (string, bool) {
+	for {
+		rest = strings.TrimLeft(rest, " \t")
+		if rest == "" {
+			return "", false
+		}
+		tok, after := firstField(rest)
+		switch {
+		case tok == "--":
+			after = strings.TrimLeft(after, " \t")
+			if after == "" {
+				return "", false
+			}
+			return after, true
+		case tok == "-":
+			return "", false
+		case isDashCDOption(tok):
+			rest = after
+		case strings.EqualFold(tok, "/d") && strings.TrimLeft(after, " \t") != "":
+			rest = after
+		default:
+			return rest, true
+		}
+	}
+}
+
+// isDashCDOption reports whether tok is a combined single-dash cd option
+// made only of the -L/-P letters (plus bash's -e and -@), such as "-P" or
+// "-LP". Long "--" options are not consumed here.
+func isDashCDOption(tok string) bool {
+	if len(tok) < 2 || tok[0] != '-' || tok[1] == '-' {
+		return false
+	}
+	for i := 1; i < len(tok); i++ {
+		switch tok[i] {
+		case 'L', 'P', 'e', '@':
+		default:
+			return false
+		}
+	}
+	return true
+}
+
 func parseCommandArgToken(s string) string {
 	s = strings.TrimLeft(s, " \t")
 	if s == "" {
 		return ""
 	}
-	if q := s[0]; q == '\'' || q == '"' {
-		if end := strings.IndexByte(s[1:], q); end >= 0 {
-			return s[1 : 1+end]
+	if s[0] == '\'' {
+		// POSIX single quotes have no backslash escapes: a backslash is
+		// literal, so 'C:\repo\' ends at the final quote and yields
+		// C:\repo\ rather than an unterminated string.
+		if i := strings.IndexByte(s[1:], '\''); i >= 0 {
+			return s[1 : 1+i]
 		}
 		return ""
 	}
-	end := strings.IndexAny(s, " \t\r\n;&|")
-	if end < 0 {
-		return s
+	if s[0] == '"' {
+		// Inside double quotes a backslash escapes only ", \, $ and `.
+		// Unescaping \" matters: "hello\"world" is hello"world, not
+		// the literal hello\"world. Other backslashes stay literal,
+		// so a Windows path in double quotes keeps its separators.
+		var buf strings.Builder
+		for i := 1; i < len(s); i++ {
+			c := s[i]
+			if c == '"' {
+				return buf.String()
+			}
+			if c == '\\' && i+1 < len(s) {
+				switch s[i+1] {
+				case '"', '\\', '$', '`':
+					buf.WriteByte(s[i+1])
+					i++
+					continue
+				}
+			}
+			buf.WriteByte(c)
+		}
+		return ""
 	}
-	return s[:end]
+	// Unquoted token: scan character by character so an escaped space
+	// stays inside the token while an unescaped delimiter ends it.
+	// Replacing "\ " with " " up front would move the boundary and
+	// truncate "/work/my\ repo" to "/work/my". A backslash escapes
+	// only blanks, quotes, shell separators and itself; before any
+	// other byte it is literal, preserving Windows separators in
+	// paths like C:\Users\name. A leading "\\" is a UNC prefix, not
+	// an escaped backslash, and is kept intact.
+	var buf strings.Builder
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c == '\\' && i+1 < len(s) {
+			if i == 0 && s[i+1] == '\\' {
+				buf.WriteString(`\\`)
+				i++
+				continue
+			}
+			switch s[i+1] {
+			case ' ', '\t', '\\', '\'', '"', ';', '&', '|', '$':
+				buf.WriteByte(s[i+1])
+				i++
+				continue
+			}
+			buf.WriteByte(c)
+			continue
+		}
+		switch c {
+		case ' ', '\t', '\r', '\n', ';', '&', '|':
+			return buf.String()
+		}
+		buf.WriteByte(c)
+	}
+	return buf.String()
 }
 
 // IsAgentScratchPath reports whether p points into agent scratch, memory,
@@ -184,11 +309,36 @@ func parseCommandArgToken(s string) string {
 // worktree prefix stripped before matching harness dot-directories.
 func IsAgentScratchPath(p string) bool {
 	s := stripWorktreeSegmentsForScratch(slashed(p))
+	s = strings.ToLower(s)
+	// Match /claude-<digits>/ scratch directories case-insensitively.
+	// (e.g. /tmp/claude-1000/, /home/username/.claude/claude-501/).
+	// Check for /claude- followed by one or more digits and then / or
+	// end-of-string. Scan every occurrence: in
+	// /Users/claude-dev/tmp/claude-1000/a.jsonl the first "/claude-" is
+	// followed by non-digits, but a later one is a real scratch dir.
+	for offset := 0; offset < len(s); {
+		idx := strings.Index(s[offset:], "/claude-")
+		if idx < 0 {
+			break
+		}
+		idx += offset
+		rest := s[idx+8:] // after "/claude-"
+		i := 0
+		for i < len(rest) && rest[i] >= '0' && rest[i] <= '9' {
+			i++
+		}
+		if i > 0 && (i == len(rest) || rest[i] == '/') {
+			return true
+		}
+		offset = idx + 1
+	}
 	for _, seg := range []string{
 		"/.claude/", "/.gemini/", "/.agents/", "/.codex/",
 		"/.qoder/", "/.cursor/", "/.windsurf/", "/.kiro/",
 		"/.roo/", "/.cline/", "/.zcode/", "/.codebuddy/", "/.trae/",
-		"/scratchpad/", "/tasks/", "/.cache/", "/claude-501/",
+		"/scratchpad/", "/tasks/", "/.cache/",
+		"/.opencode/", "/.openclaw/", "/.hermes/", "/.goose/",
+		"/.kimi/", "/.grok/", "/.devin/", "/.crush/",
 	} {
 		if strings.Contains(s, seg) {
 			return true
@@ -236,7 +386,7 @@ func IsHomeOrEmptyProject(p string) bool {
 }
 
 func isHomeOrEmptyProject(p string) bool {
-	if p == "" || p == "-" {
+	if p == "" || p == "-" || p == "root" || p == "/root" {
 		return true
 	}
 	parts := strings.Split(p, "/")
