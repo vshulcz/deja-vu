@@ -1311,6 +1311,116 @@ func TestExperienceChronologySupersessionIncrementalCacheAndHelpers(t *testing.T
 	}
 }
 
+func TestProjectMatchesAny(t *testing.T) {
+	cases := []struct {
+		name        string
+		metaProject string
+		metaPath    string
+		want        []string
+		expected    bool
+	}{
+		{
+			name:        "exact match d=0",
+			metaProject: "alex/repo",
+			metaPath:    "/Users/alex/repo",
+			want:        []string{"/Users/alex/repo"},
+			expected:    true,
+		},
+		{
+			name:        "real repo subdirectory d=1",
+			metaProject: "alex/repo",
+			metaPath:    "/Users/alex/repo",
+			want:        []string{"/Users/alex/repo/sub"},
+			expected:    true,
+		},
+		{
+			name:        "deep nested subdirectory d=2 rejected",
+			metaProject: "alex/repo",
+			metaPath:    "/Users/alex/repo",
+			want:        []string{"/Users/alex/repo/sub/deep"},
+			expected:    false,
+		},
+		{
+			name:        "home directory d=1 rejected",
+			metaProject: "Users/alex",
+			metaPath:    "/Users/alex",
+			want:        []string{"/Users/alex/repo"},
+			expected:    false,
+		},
+		{
+			name:        "home directory d=2 rejected",
+			metaProject: "Users/alex",
+			metaPath:    "/Users/alex",
+			want:        []string{"/Users/alex/projects/repo"},
+			expected:    false,
+		},
+		{
+			name:        "linux home directory d=1 rejected",
+			metaProject: "home/alex",
+			metaPath:    "/home/alex",
+			want:        []string{"/home/alex/repo"},
+			expected:    false,
+		},
+		{
+			name:        "projects container d=1 rejected",
+			metaProject: "alex/projects",
+			metaPath:    "/Users/alex/projects",
+			want:        []string{"/Users/alex/projects/repo"},
+			expected:    false,
+		},
+		{
+			name:        "goprojects container d=1 rejected",
+			metaProject: "coding/goprojects",
+			metaPath:    "/Users/alex/coding/goprojects",
+			want:        []string{"/Users/alex/coding/goprojects/repo"},
+			expected:    false,
+		},
+		{
+			name:        "workspace container d=1 rejected",
+			metaProject: "alex/workspace",
+			metaPath:    "/Users/alex/workspace",
+			want:        []string{"/Users/alex/workspace/repo"},
+			expected:    false,
+		},
+		{
+			name:        "container exact match d=0 allowed",
+			metaProject: "alex/projects",
+			metaPath:    "/Users/alex/projects",
+			want:        []string{"/Users/alex/projects"},
+			expected:    true,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := projectMatchesAny(tc.metaProject, tc.metaPath, tc.want); got != tc.expected {
+				t.Errorf("projectMatchesAny(%q, %q, %v) = %v, want %v",
+					tc.metaProject, tc.metaPath, tc.want, got, tc.expected)
+			}
+		})
+	}
+
+	if home, err := os.UserHomeDir(); err == nil && home != "" && filepath.Base(home) != "" {
+		t.Run("bare current user home d=1 rejected", func(t *testing.T) {
+			base := filepath.Base(home)
+			child := filepath.Join(home, "repo")
+			if projectMatchesAny(base, home, []string{child}) {
+				t.Errorf("projectMatchesAny(%q, %q, [%q]) = true, want false", base, home, child)
+			}
+		})
+	}
+
+	if home, err := os.UserHomeDir(); err == nil && home != "" && filepath.Base(home) != "" {
+		t.Run("bare current user home d=1 rejected", func(t *testing.T) {
+			base := filepath.Base(home)
+			child := filepath.Join(home, "repo")
+			if projectMatchesAny(base, home, []string{child}) {
+				t.Errorf("projectMatchesAny(%q, %q, [%q]) = true, want false", base, home, child)
+			}
+		})
+	}
+}
+
 func TestExperienceCacheConcurrentContentionAndReadOnlyFallback(t *testing.T) {
 	hasSubject := func(items []ExperienceItem, sub string) bool {
 		for _, it := range items {

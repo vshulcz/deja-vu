@@ -4149,9 +4149,40 @@ func projectMatchesAny(metaProject, metaPath string, want []string) bool {
 		if strings.EqualFold(metaProject, w) || strings.EqualFold(filepath.Base(metaProject), filepath.Base(w)) {
 			return true
 		}
-		if metaPath != "" && projectDistance(metaProject, w) >= 0 {
-			return true
+		if metaPath != "" {
+			d := projectDistance(metaProject, w)
+			if d == 0 || (d == 1 && !isHomeOrContainerProject(metaProject)) {
+				return true
+			}
 		}
+	}
+	return false
+}
+
+func isHomeOrContainerProject(metaProject string) bool {
+	p := strings.TrimSpace(filepath.ToSlash(metaProject))
+	if p == "" {
+		return false
+	}
+	p = strings.TrimPrefix(p, model.ImportedPrefix)
+	p = strings.TrimPrefix(p, model.RepoOriginPrefix)
+	p = strings.Trim(p, "/")
+	if p == "" || RecapProjectIsHome(p) {
+		return true
+	}
+
+	base := strings.ToLower(filepath.Base(p))
+	switch base {
+	case "users", "home", "root",
+		"projects", "project",
+		"goprojects", "go-projects",
+		"repos", "repositories",
+		"workspace", "workspaces",
+		"work", "dev", "development",
+		"code", "coding", "src", "source", "sources",
+		"git", "github", "gitlab", "bitbucket",
+		"desktop", "documents", "downloads", "tmp", "temp":
+		return true
 	}
 	return false
 }
