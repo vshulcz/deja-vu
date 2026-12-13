@@ -16,6 +16,7 @@ import { spawn } from "node:child_process"
 import { hookArgs, installerOwns, resolveDeja } from "../lib.mjs"
 
 const TIMEOUT_MS = 20000
+const MAX_BYTES = 32 * 1024 * 1024
 
 async function main() {
   // `deja install kimi-auto` writes the same hook into config.toml. Kimi runs
@@ -31,47 +32,82 @@ async function main() {
 
 function readStdin() {
   return new Promise((resolve) => {
-    let data = ""
-    const done = () => resolve(data)
-    if (process.stdin.isTTY) return resolve("")
-    process.stdin.setEncoding("utf8")
-    process.stdin.on("data", (chunk) => (data += chunk))
-    process.stdin.on("end", done)
-    process.stdin.on("error", done)
+    let chunks = []
+    let bytes = 0
+    let settled = false
+    const done = (value) => {
+      if (settled) return
+      settled = true
+      chunks = []
+      resolve(value)
+    }
+    if (process.stdin.isTTY) {
+      done("")
+      return
+    }
+    process.stdin.on("data", (chunk) => {
+      if (settled) return
+      bytes += chunk.length
+      if (bytes > MAX_BYTES) {
+        done("")
+        process.stdin.destroy()
+        return
+      }
+      chunks.push(chunk)
+    })
+    process.stdin.on("end", () => {
+      if (!settled) done(Buffer.concat(chunks, bytes).toString("utf8"))
+    })
+    process.stdin.on("error", () => done(""))
   })
 }
 
 function run(bin, args, input) {
   return new Promise((resolve) => {
+    let chunks = []
+    let bytes = 0
+    let settled = false
+    let timer
     let child
+    const done = (value) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      chunks = []
+      resolve(value)
+    }
+    const abort = () => {
+      if (settled) return
+      done("")
+      child.kill("SIGKILL")
+      child.stdin.destroy()
+      child.stdout.destroy()
+    }
     try {
       child = spawn(bin, args, { windowsHide: true, stdio: ["pipe", "pipe", "ignore"] })
     } catch {
-      return resolve("")
+      done("")
+      return
     }
-    let out = ""
-    const timer = setTimeout(() => {
-      child.kill()
-      resolve("")
-    }, TIMEOUT_MS)
-    child.stdout.setEncoding("utf8")
-    child.stdout.on("data", (chunk) => (out += chunk))
-    child.on("error", () => {
-      clearTimeout(timer)
-      resolve("")
+    timer = setTimeout(abort, TIMEOUT_MS)
+    child.stdout.on("data", (chunk) => {
+      if (settled) return
+      bytes += chunk.length
+      if (bytes > MAX_BYTES) {
+        abort()
+        return
+      }
+      chunks.push(chunk)
     })
+    child.stdout.on("error", abort)
+    child.on("error", () => done(""))
     child.on("close", (code) => {
-      clearTimeout(timer)
-      resolve(code === 0 ? out : "")
+      if (!settled) done(code === 0 ? Buffer.concat(chunks, bytes).toString("utf8") : "")
     })
     child.stdin.on("error", () => {})
     child.stdin.end(input)
   })
 }
 
-main().then(
-  () => process.exit(0),
-  // Recall is optional everywhere. A plugin that throws here would be a plugin
-  // that costs the user their turn.
-  () => process.exit(0),
-)
+// Let child handles close after termination before the hook exits.
+main().catch(() => {})
