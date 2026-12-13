@@ -16,6 +16,7 @@ import { spawn } from "node:child_process"
 import { hookArgs, installerOwns, resolveDeja } from "../lib.mjs"
 
 const TIMEOUT_MS = 20000
+const MAX_BYTES = 32 * 1024 * 1024
 
 async function main() {
   // `deja install kimi-auto` writes the same hook into config.toml. Kimi runs
@@ -32,10 +33,15 @@ async function main() {
 function readStdin() {
   return new Promise((resolve) => {
     let data = ""
+    let size = 0
     const done = () => resolve(data)
     if (process.stdin.isTTY) return resolve("")
     process.stdin.setEncoding("utf8")
-    process.stdin.on("data", (chunk) => (data += chunk))
+    process.stdin.on("data", (chunk) => {
+      size += Buffer.byteLength(chunk)
+      if (size > MAX_BYTES) process.exit(0)
+      data += chunk
+    })
     process.stdin.on("end", done)
     process.stdin.on("error", done)
   })
@@ -50,12 +56,21 @@ function run(bin, args, input) {
       return resolve("")
     }
     let out = ""
+    let size = 0
     const timer = setTimeout(() => {
       child.kill()
       resolve("")
     }, TIMEOUT_MS)
     child.stdout.setEncoding("utf8")
-    child.stdout.on("data", (chunk) => (out += chunk))
+    child.stdout.on("data", (chunk) => {
+      size += Buffer.byteLength(chunk)
+      if (size > MAX_BYTES) {
+        clearTimeout(timer)
+        child.kill()
+        process.exit(0)
+      }
+      out += chunk
+    })
     child.on("error", () => {
       clearTimeout(timer)
       resolve("")
