@@ -3,7 +3,6 @@ package sources
 import (
 	"encoding/json"
 	"fmt"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -106,19 +105,21 @@ func ContinueSessionDir(path string) string {
 		}
 		ws = continueList(filepath.Dir(path))[id].WorkspaceDirectory
 	}
-	if strings.HasPrefix(ws, "file://") {
-		u, err := url.Parse(ws)
-		if err != nil || (u.Host != "" && u.Host != "localhost") {
-			return ""
-		}
-		ws = u.Path
+	return continueWorkspaceDir(ws)
+}
+
+// continueWorkspaceDir is the directory a workspaceDirectory names, or "" when
+// it names no absolute path. The IDE writes a file URI and the CLI a path, on
+// whichever OS wrote the session, so both are read by the cross-OS rules.
+func continueWorkspaceDir(ws string) string {
+	if p, ok := fileURIPath(ws); ok {
+		ws = p
 		// A file:///C:/proj URI is /C:/proj once parsed.
 		if len(ws) > 2 && ws[0] == '/' && ws[2] == ':' {
 			ws = ws[1:]
 		}
-		ws = filepath.FromSlash(ws)
 	}
-	if !filepath.IsAbs(ws) {
+	if !isAbsolutePath(ws) {
 		return ""
 	}
 	return ws
@@ -182,7 +183,7 @@ func ParseContinueFile(path string) ([]model.Session, error) {
 	}
 	s := model.Session{Harness: "continue", ID: id, Path: path, Title: firstLineTrim(doc.Title)}
 
-	entry := continueList(filepath.Dir(path))[doc.SessionID]
+	entry := continueList(filepath.Dir(path))[id]
 	workspace := doc.WorkspaceDirectory
 	if workspace == "" {
 		workspace = entry.WorkspaceDirectory
@@ -195,6 +196,7 @@ func ParseContinueFile(path string) ([]model.Session, error) {
 	if s.Title == "" {
 		s.Title = firstLineTrim(entry.Title)
 	}
+	dir := continueWorkspaceDir(workspace)
 
 	var mtime time.Time
 	if fi, err := os.Stat(path); err == nil {
@@ -246,7 +248,7 @@ func ParseContinueFile(path string) ([]model.Session, error) {
 			s.Touch(at)
 			s.Messages = append(s.Messages, model.Message{Role: role, Text: text, Time: at})
 		}
-		if work := continueToolWork(it.ToolCallStates, at); len(work) > 0 {
+		if work := continueToolWork(it.ToolCallStates, at, dir); len(work) > 0 {
 			s.Touch(at)
 			s.Messages = append(s.Messages, work...)
 		}
@@ -269,7 +271,8 @@ func ParseContinueFile(path string) ([]model.Session, error) {
 // multi_edit, edit_existing_file); the CLI's Edit takes file_path and the rest
 // filepath. A call Continue marked errored or canceled changed nothing, so it
 // leaves its path and its output — the failure — but no edit or written lines.
-func continueToolWork(states []continueToolCallSt, at time.Time) []model.Message {
+// A relative path is put onto the session's workspace dir.
+func continueToolWork(states []continueToolCallSt, at time.Time, dir string) []model.Message {
 	var out, outputs []model.Message
 	var paths []string
 	for _, st := range states {
@@ -282,6 +285,7 @@ func continueToolWork(states []continueToolCallSt, at time.Time) []model.Message
 		if path == "" {
 			path = strings.TrimSpace(str(args["file_path"]))
 		}
+		path = resolveToolPath(path, dir)
 		switch name {
 		case "Bash", "run_terminal_command":
 			if cmd := strings.TrimSpace(str(args["command"])); IndexCommands() && cmd != "" && worthIndexing(cmd) {

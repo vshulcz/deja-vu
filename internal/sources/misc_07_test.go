@@ -2455,12 +2455,12 @@ func TestContinueEditExistingFileWrote(t *testing.T) {
 		st("c4", "calling", map[string]any{"filepath": "pending.go", "content": pending}) + `]}]}`
 	p := vocabWrite(t, filepath.Join(t.TempDir(), "sessions", "s1.json"), body)
 	vocabCheck(t, vocabParse(t, ParseContinueFile, p), []string{
-		vocabFiles("retry.go\nother.go\npending.go"),
-		vocabWrote("retry.go", newLoop),
+		vocabFiles("/tmp/proj/retry.go\n/tmp/proj/other.go\n/tmp/proj/pending.go"),
+		vocabWrote("/tmp/proj/retry.go", newLoop),
 	}, []string{
-		vocabWrote("retry.go", changes),
-		vocabWrote("other.go", canceled),
-		vocabWrote("pending.go", pending),
+		vocabWrote("/tmp/proj/retry.go", changes),
+		vocabWrote("/tmp/proj/other.go", canceled),
+		vocabWrote("/tmp/proj/pending.go", pending),
 	})
 }
 
