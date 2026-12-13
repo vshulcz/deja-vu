@@ -1,7 +1,8 @@
 package sources
 
 import (
-	"strings"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/vshulcz/deja-vu/internal/model"
@@ -15,7 +16,12 @@ func TestIsAgentScratchPath(t *testing.T) {
 		}{
 			{"/tmp/claude-1000/session.jsonl", true},
 			{"/tmp/claude-0/session.jsonl", true},
+			{"/tmp/claude-1000", true},
 			{"/home/user/.claude/claude-501/output.jsonl", true},
+			// The first "/claude-" is not followed by digits; a later one is.
+			{"/Users/claude-dev/tmp/claude-1000/a.jsonl", true},
+			{"/Users/claude-dev/tmp/claude-x/a.jsonl", false},
+			{"/tmp/claude-/a.jsonl", false},
 			{"/tmp/foo/bar.txt", false},
 		}
 		for _, tc := range tests {
@@ -94,71 +100,66 @@ func TestIsAgentScratchPath(t *testing.T) {
 }
 
 func TestProjectFromCommandCD(t *testing.T) {
-	t.Run("cd with space", func(t *testing.T) {
-		ms := []model.Message{
-			{Role: model.RoleCommand, Text: "$ cd /home/user/project"},
+	// A real repository so a parsed directory yields a known project name:
+	// cwdProjectName names the last two segments, "parent/myrepo".
+	repo := filepath.Join(t.TempDir(), "parent", "myrepo")
+	if err := os.MkdirAll(filepath.Join(repo, ".git"), 0o755); err != nil {
+		t.Fatalf("create test repo: %v", err)
+	}
+	// repoRoot walks the host filesystem, so a synced Windows or UNC path
+	// has no .git to find on a POSIX host. Seed the cache with those roots
+	// to prove the command parsing and absolute-path check accept them.
+	seeded := []string{"C:/project", `C:\repo\`, `\\server\share\proj`}
+	for _, dir := range seeded {
+		repoRootCache.Store(dir, dir)
+	}
+	t.Cleanup(func() {
+		for _, dir := range seeded {
+			repoRootCache.Delete(dir)
 		}
-		got := projectFromCommandCD(ms)
-		t.Logf("projectFromCommandCD with cd space = %q", got)
 	})
 
-	t.Run("cd with tab", func(t *testing.T) {
-		ms := []model.Message{
-			{Role: model.RoleCommand, Text: "$ cd\t/home/user/project"},
-		}
-		got := projectFromCommandCD(ms)
-		t.Logf("projectFromCommandCD with tab = %q", got)
-	})
-
-	t.Run("cd --", func(t *testing.T) {
-		ms := []model.Message{
-			{Role: model.RoleCommand, Text: "$ cd -- /home/user/project"},
-		}
-		got := projectFromCommandCD(ms)
-		t.Logf("projectFromCommandCD with cd -- = %q", got)
-	})
-
-	t.Run("cd -P", func(t *testing.T) {
-		ms := []model.Message{
-			{Role: model.RoleCommand, Text: "$ cd -P /home/user/project"},
-		}
-		got := projectFromCommandCD(ms)
-		t.Logf("projectFromCommandCD with cd -P = %q", got)
-	})
-
-	t.Run("cd -L", func(t *testing.T) {
-		ms := []model.Message{
-			{Role: model.RoleCommand, Text: "$ cd -L /home/user/project"},
-		}
-		got := projectFromCommandCD(ms)
-		t.Logf("projectFromCommandCD with cd -L = %q", got)
-	})
-
-	t.Run("cd /d", func(t *testing.T) {
-		ms := []model.Message{
-			{Role: model.RoleCommand, Text: "$ cd /d C:/project"},
-		}
-		got := projectFromCommandCD(ms)
-		t.Logf("projectFromCommandCD with cd /d = %q", got)
-	})
-
-	t.Run("pushd", func(t *testing.T) {
-		ms := []model.Message{
-			{Role: model.RoleCommand, Text: "$ pushd /home/user/project"},
-		}
-		got := projectFromCommandCD(ms)
-		t.Logf("projectFromCommandCD with pushd = %q", got)
-	})
-
-	t.Run("cd without argument", func(t *testing.T) {
-		ms := []model.Message{
-			{Role: model.RoleCommand, Text: "$ cd"},
-		}
-		got := projectFromCommandCD(ms)
-		if got != "" {
-			t.Errorf("projectFromCommandCD with no arg = %q, want empty", got)
-		}
-	})
+	tests := []struct {
+		name string
+		cmd  string
+		want string
+	}{
+		{"cd with space", "$ cd " + repo, "parent/myrepo"},
+		{"cd with tab", "$ cd\t" + repo, "parent/myrepo"},
+		{"cd --", "$ cd -- " + repo, "parent/myrepo"},
+		{"cd -P", "$ cd -P " + repo, "parent/myrepo"},
+		{"cd -L", "$ cd -L " + repo, "parent/myrepo"},
+		{"cd -LP combined", "$ cd -LP " + repo, "parent/myrepo"},
+		{"cd -P -- combined", "$ cd -P -- " + repo, "parent/myrepo"},
+		{"cd /d", "$ cd /d C:/project", "project"},
+		{"cd /D uppercase", "$ cd /D C:/project", "project"},
+		{"CD /D uppercase", "$ CD /D C:/project", "project"},
+		{"pushd", "$ pushd " + repo, "parent/myrepo"},
+		{"pushd with tab", "$ pushd\t" + repo, "parent/myrepo"},
+		{"cd single-quoted windows", `$ cd 'C:\repo\'`, "repo"},
+		{"cd UNC", `$ cd \\server\share\proj`, "share/proj"},
+		{"cd --help", "$ cd --help " + repo, ""},
+		{"cd unknown dash flag", "$ cd -x " + repo, ""},
+		{"empty command", "$ ", ""},
+		{"cd without argument", "$ cd", ""},
+		{"cd - without argument", "$ cd -", ""},
+		{"cd -P without argument", "$ cd -P", ""},
+		{"cd -- without argument", "$ cd --", ""},
+		{"cd relative", "$ cd relative/path", ""},
+		{"cd scratch", "$ cd /tmp/claude-1000", ""},
+		{"not a cd command", "$ ls " + repo, ""},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			ms := []model.Message{
+				{Role: model.RoleCommand, Text: tc.cmd},
+			}
+			got := projectFromCommandCD(ms)
+			if got != tc.want {
+				t.Errorf("projectFromCommandCD(%q) = %q, want %q", tc.cmd, got, tc.want)
+			}
+		})
+	}
 }
 
 func TestParseCommandArgToken(t *testing.T) {
@@ -172,9 +173,53 @@ func TestParseCommandArgToken(t *testing.T) {
 
 	t.Run("quoted string with escaped quote", func(t *testing.T) {
 		got := parseCommandArgToken(`"hello\"world"`)
-		want := `hello\"world`
+		want := `hello"world`
 		if got != want {
 			t.Errorf("parseCommandArgToken(%q) = %q, want %q", `"hello\"world"`, got, want)
+		}
+	})
+
+	t.Run("single-quoted windows path with trailing backslash", func(t *testing.T) {
+		got := parseCommandArgToken(`'C:\repo\'`)
+		want := `C:\repo\`
+		if got != want {
+			t.Errorf("parseCommandArgToken(%q) = %q, want %q", `'C:\repo\'`, got, want)
+		}
+	})
+
+	t.Run("single-quoted string with space", func(t *testing.T) {
+		got := parseCommandArgToken(`'hello world'`)
+		want := "hello world"
+		if got != want {
+			t.Errorf("parseCommandArgToken(%q) = %q, want %q", `'hello world'`, got, want)
+		}
+	})
+
+	t.Run("double-quoted windows path keeps backslashes", func(t *testing.T) {
+		got := parseCommandArgToken(`"C:\Users\name"`)
+		want := `C:\Users\name`
+		if got != want {
+			t.Errorf("parseCommandArgToken(%q) = %q, want %q", `"C:\Users\name"`, got, want)
+		}
+	})
+
+	t.Run("double-quoted escaped backslash", func(t *testing.T) {
+		got := parseCommandArgToken(`"C:\\Users"`)
+		want := `C:\Users`
+		if got != want {
+			t.Errorf("parseCommandArgToken(%q) = %q, want %q", `"C:\\Users"`, got, want)
+		}
+	})
+
+	t.Run("unterminated double quote", func(t *testing.T) {
+		if got := parseCommandArgToken(`"hello`); got != "" {
+			t.Errorf("parseCommandArgToken(%q) = %q, want empty", `"hello`, got)
+		}
+	})
+
+	t.Run("unterminated single quote", func(t *testing.T) {
+		if got := parseCommandArgToken(`'hello`); got != "" {
+			t.Errorf("parseCommandArgToken(%q) = %q, want empty", `'hello`, got)
 		}
 	})
 
@@ -195,8 +240,52 @@ func TestParseCommandArgToken(t *testing.T) {
 	})
 
 	t.Run("backslash-space in unquoted", func(t *testing.T) {
+		got := parseCommandArgToken(`/work/my\ repo`)
+		want := "/work/my repo"
+		if got != want {
+			t.Errorf("parseCommandArgToken(%q) = %q, want %q", `/work/my\ repo`, got, want)
+		}
+	})
+
+	t.Run("backslash-space then unescaped delimiter", func(t *testing.T) {
+		got := parseCommandArgToken(`/work/my\ repo && ls`)
+		want := "/work/my repo"
+		if got != want {
+			t.Errorf("parseCommandArgToken(%q) = %q, want %q", `/work/my\ repo && ls`, got, want)
+		}
+	})
+
+	t.Run("unquoted windows path keeps backslashes", func(t *testing.T) {
 		got := parseCommandArgToken(`C:\Users\name\path`)
-		t.Logf("parseCommandArgToken unquoted = %q", got)
+		want := `C:\Users\name\path`
+		if got != want {
+			t.Errorf("parseCommandArgToken(%q) = %q, want %q", `C:\Users\name\path`, got, want)
+		}
+	})
+
+	t.Run("unquoted UNC path", func(t *testing.T) {
+		got := parseCommandArgToken(`\\server\share\proj`)
+		want := `\\server\share\proj`
+		if got != want {
+			t.Errorf("parseCommandArgToken(%q) = %q, want %q", `\\server\share\proj`, got, want)
+		}
+	})
+
+	t.Run("unquoted stops at semicolon", func(t *testing.T) {
+		got := parseCommandArgToken("/path/to/dir; rm -rf /")
+		want := "/path/to/dir"
+		if got != want {
+			t.Errorf("parseCommandArgToken(%q) = %q, want %q", "/path/to/dir; rm -rf /", got, want)
+		}
+	})
+
+	t.Run("empty token", func(t *testing.T) {
+		if got := parseCommandArgToken(""); got != "" {
+			t.Errorf("parseCommandArgToken(%q) = %q, want empty", "", got)
+		}
+		if got := parseCommandArgToken("  \t"); got != "" {
+			t.Errorf("parseCommandArgToken(%q) = %q, want empty", "  \t", got)
+		}
 	})
 }
 
@@ -272,24 +361,23 @@ func FuzzProjectPaths(f *testing.F) {
 	f.Add("$ cd /tmp/claude-1000")
 	f.Add("$ cd /Users/alice/.codex/sessions/2026/11/rollout.jsonl")
 	f.Add("coding/other")
+	f.Add("/Users/claude-dev/tmp/claude-1000/a.jsonl")
+	f.Add("$ cd /D C:/project")
+	f.Add("$ cd -P -- /home/user/project")
+	f.Add("$ cd -LP /home/user/project")
+	f.Add("$ cd --help")
+	f.Add(`$ cd 'C:\repo\'`)
+	f.Add(`/work/my\ repo`)
+	f.Add(`"hello\"world"`)
+	f.Add(`\\server\share\proj`)
 
 	f.Fuzz(func(_ *testing.T, data string) {
-		switch {
-		case strings.HasPrefix(data, "$ "):
-			ms := []model.Message{
-				{Role: model.RoleCommand, Text: data},
-			}
-			projectFromCommandCD(ms)
-		case strings.Contains(data, "/claude-"):
-			_ = IsAgentScratchPath(data)
-		case strings.HasPrefix(data, "/"):
-			_ = IsAgentScratchPath(data)
-		case data == "Users/alice" || data == "home/alice" || data == "root":
-			_ = isHomeOrEmptyProject(data)
-		case data == "coding/other":
-			_ = isHomeOrEmptyProject(data)
-		default:
-			_ = parseCommandArgToken(data)
+		_ = IsAgentScratchPath(data)
+		_ = IsHomeOrEmptyProject(data)
+		_ = parseCommandArgToken(data)
+		ms := []model.Message{
+			{Role: model.RoleCommand, Text: data},
 		}
+		_ = projectFromCommandCD(ms)
 	})
 }
