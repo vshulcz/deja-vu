@@ -34,7 +34,7 @@ var (
 	tscFailRE = regexp.MustCompile(`(?m)^\S+\.(ts|tsx|mts|cts|js|jsx)\(\d+,\d+\): error TS\d+: `)
 	// A run captured from a terminal keeps its colors, and a color code in
 	// front of a verdict line hides it from every `^` above.
-	ansiRE = regexp.MustCompile(`\x1b\[[0-9;?]*[ -/]*[@-~]`)
+	ansiRE = regexp.MustCompile(`\x1b\[[0-9;?]*[\x20-\x2f]*[\x40-\x7e]`)
 )
 
 // RunOutputVerdict reads a runner's own verdict out of the output a run left
