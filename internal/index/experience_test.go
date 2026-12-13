@@ -2739,3 +2739,37 @@ func TestLiveSignalHygieneRegressions(t *testing.T) {
 		t.Fatalf("expected real npm install pivot bullmq -> pg-boss, got %+v", proseItems)
 	}
 }
+
+func TestIsPivotCandidateTokenRejectsMeasurementsAndUnitNouns(t *testing.T) {
+	tests := []struct {
+		tok  string
+		want bool
+	}{
+		{"120ms", false},
+		{"2.5gb", false},
+		{"512kb", false},
+		{"100%", false},
+		{"60fps", false},
+		{"24h", false},
+		{"bytes", false},
+		{"tokens", false},
+		{"seconds", false},
+		{"limit", false},
+		{"chunk", false},
+		{"k8s", true},
+		{"RateLimiter", true},
+	}
+	for _, tc := range tests {
+		if got := isPivotCandidateToken(tc.tok, false); got != tc.want {
+			t.Errorf("isPivotCandidateToken(%q, false) = %v, want %v", tc.tok, got, tc.want)
+		}
+	}
+}
+
+func TestIsPivotCandidateTokenKeepsTechIdentifiers(t *testing.T) {
+	for _, tok := range []string{"3d", "s3", "v8", "k8s", "ec2", "h264"} {
+		if reMeasurementToken.MatchString(tok) {
+			t.Errorf("reMeasurementToken matched %q", tok)
+		}
+	}
+}
