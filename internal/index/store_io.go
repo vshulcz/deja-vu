@@ -825,25 +825,20 @@ const RoleEdit = roleEdit
 // they belong to over the sessions keep accepts, for a report narrowed to a
 // project, a harness or a window. A nil keep takes all.
 func SpanInventoryWhere(dir string, keep func(SessionMeta) bool) (spans, files int, err error) {
-	if dir == "" {
-		dir = DefaultDir()
-	}
-	m, err := readVisibleManifest(dir)
-	if err != nil {
-		return 0, 0, err
-	}
 	seen := map[string]bool{}
 	pol := policy.Load()
 	excluded := excludedHarnesses()
-	err = eachRecordInRoles(filepath.Join(dir, "records.bin"), tablesFromManifest(m), map[string]bool{roleEdit: true}, func(r Record) {
+	keepSession := func(meta SessionMeta) bool {
 		// What this machine could hand back, not what the log happens to hold:
 		// `restore` refuses a span from a tree the ignore rule covers (#2630),
 		// so counting it here promised something the command would decline
 		// (#2650).
-		meta, ok := m.Sessions[r.Key]
-		if !ok || metaIgnoredOrExcluded(pol, excluded, meta) || (keep != nil && !keep(meta)) {
-			return
+		if metaIgnoredOrExcluded(pol, excluded, meta) {
+			return false
 		}
+		return keep == nil || keep(meta)
+	}
+	err = EachRecordOfRoleWhere(dir, roleEdit, keepSession, func(_ SessionMeta, r Record) {
 		spans++
 		// The path is the first line of a span; one without a path still
 		// counts as something recoverable.
@@ -855,4 +850,57 @@ func SpanInventoryWhere(dir string, keep func(SessionMeta) bool) (spans, files i
 		return 0, 0, err
 	}
 	return spans, len(seen), nil
+}
+
+// SessionSpans holds the edit-span count and deduplicated file paths for one session.
+type SessionSpans struct {
+	Spans int
+	Files []string
+}
+
+// SpanInventoryForKeys returns per-session edit-span counts and deduplicated file paths
+// for the requested session keys without applying live ignore or exclusion policy.
+func SpanInventoryForKeys(dir string, keys []string) (map[string]SessionSpans, error) {
+	out := make(map[string]SessionSpans, len(keys))
+	if len(keys) == 0 {
+		return out, nil
+	}
+	want := make(map[string]bool, len(keys))
+	for _, k := range keys {
+		want[k] = true
+	}
+	type acc struct {
+		spans int
+		files map[string]bool
+	}
+	byKey := make(map[string]*acc)
+	err := EachRecordOfRoleWhere(dir, roleEdit, func(m SessionMeta) bool {
+		return want[m.Key()]
+	}, func(m SessionMeta, r Record) {
+		k := m.Key()
+		a := byKey[k]
+		if a == nil {
+			a = &acc{files: map[string]bool{}}
+			byKey[k] = a
+		}
+		a.spans++
+		if i := strings.IndexByte(r.Text, '\n'); i > 0 {
+			a.files[r.Text[:i]] = true
+		}
+	})
+	if err != nil {
+		return nil, err
+	}
+	for k, a := range byKey {
+		files := make([]string, 0, len(a.files))
+		for f := range a.files {
+			files = append(files, f)
+		}
+		slices.Sort(files)
+		out[k] = SessionSpans{
+			Spans: a.spans,
+			Files: files,
+		}
+	}
+	return out, nil
 }
