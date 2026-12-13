@@ -533,10 +533,17 @@ func mcpCommandArgs(exe string) (string, []string) {
 // mcpServers shape in their own files.
 func installCursor(exe string, uninstall bool) (installResult, error) {
 	res, err := wireRegisteredJSONMCP("cursor", exe, uninstall)
+	if err != nil {
+		return installResult{}, err
+	}
 	if !entrySwitchHonored("cursor") {
 		res.Note = dropNotePart(res.Note, switchedOffNote)
 	}
-	return res, err
+	dropRes, err := installMCPTier1DropIn(filepath.Join(sources.CursorCLIHome(), "rules", "deja.mdc"), cursorRulesFile(), retiredCursorDropIns(), false, uninstall)
+	if err != nil {
+		return installResult{}, err
+	}
+	return wroteAll(res, dropRes), nil
 }
 
 // copilotMCPConfigPath is where Copilot CLI reads its MCP servers. Doctor reads

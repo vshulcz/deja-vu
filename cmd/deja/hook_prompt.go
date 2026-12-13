@@ -382,7 +382,7 @@ func runHookPromptMode(dir string, stdin io.Reader, stdout io.Writer, plain bool
 	recordSeenSessionsFor(seenTx, input.SessionID, seenProject, shown)
 	showLine := confident && notesHaveReader() && dejaVuLineDue(dir, input.SessionID)
 	releaseSeenLock()
-	out := frameRecall(body)
+	out := frameCoalescedRecall(body)
 	return emitPromptBlock(stdout, dir, input.SessionID, out, shown, terms, unreadable, plain, showLine)
 }
 
