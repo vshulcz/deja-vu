@@ -44,14 +44,6 @@ const frictionRowBytes = 79
 // building the signature map a second time over records the reader may not see.
 // So the note counts sessions holding a failure, not sessions holding a
 // recurring one, which is the bar `how` uses for the same sentence.
-func hasFrictionLine(text string) bool {
-	for line := range strings.SplitSeq(text, "\n") {
-		if _, ok := index.FrictionLine(line); ok {
-			return true
-		}
-	}
-	return false
-}
 
 var frictionFlags = []string{"--limit", "--json", "--settle", "--unsettle"}
 
@@ -307,11 +299,14 @@ func scanFriction(dir string, pol policy.Policy) (*frictionScan, error) {
 	// One pass over the record log rather than a load per session: loading by
 	// identity walks the whole log each time, which put this command at 2m46s
 	// on a 1150-session store.
-	if err := index.EachToolOutput(dir, func(meta index.SessionMeta, r index.Record) {
-		if sources.HarnessExcluded(meta.Harness) {
+	// Read cached per-session friction summaries so repeat runs do not walk
+	// the entire record log; ignore/policy/harness rules still apply here at
+	// read time.
+	if err := index.ScanFrictionSessions(dir, func(meta index.SessionMeta, entry index.FrictionSessionCache) {
+		if !entry.HasToolOutput || sources.HarnessExcluded(meta.Harness) {
 			return
 		}
-		// Whether the record is withheld is decided here; whether friction
+		// Whether the session is withheld is decided here; whether friction
 		// would have said anything about it is decided below, and that is where
 		// the counts are taken. Counted here, they were about tool output
 		// rather than about failures: a machine whose hidden sessions only ever
@@ -326,16 +321,15 @@ func scanFriction(dir string, pol policy.Policy) (*frictionScan, error) {
 			// sessions that *recorded tool output* are the ones a rule took
 			// away. A session whose output is all green belongs to the second
 			// and not the first.
-			hit := hasFrictionLine(r.Text)
 			key := meta.Key()
 			if denied {
 				withheldOutput[key] = true
-				if hit {
+				if entry.HasFriction {
 					withheldSessions[key] = true
 				}
 			} else {
 				ignoredOutput[key] = true
-				if hit {
+				if entry.HasFriction {
 					ignoredSessions[key] = true
 				}
 			}
@@ -343,24 +337,20 @@ func scanFriction(dir string, pol policy.Policy) (*frictionScan, error) {
 		}
 		key := meta.Key()
 		sessions[key] = true
-		for raw := range strings.SplitSeq(r.Text, "\n") {
-			line, sig, ok := index.FrictionSignature(raw)
-			if !ok {
-				continue
-			}
-			s := found[sig]
+		for _, hit := range entry.Hits {
+			s := found[hit.Sig]
 			if s == nil {
-				s = &seen{sessions: map[string]bool{}, harness: map[string]bool{}, text: line}
-				found[sig] = s
+				s = &seen{sessions: map[string]bool{}, harness: map[string]bool{}, text: hit.Line}
+				found[hit.Sig] = s
 			}
 			s.sessions[key] = true
 			s.harness[meta.Harness] = true
 			if t := index.NewestStart([]index.SessionMeta{meta}); t.After(s.started) {
 				s.started = t
 			}
-			if r.Time.After(s.last) || s.text == "" {
-				s.last = r.Time
-				s.text = line
+			if hit.Last.After(s.last) || s.text == "" {
+				s.last = hit.Last
+				s.text = hit.Line
 			}
 		}
 	}); err != nil {
