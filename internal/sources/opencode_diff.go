@@ -16,6 +16,7 @@ package sources
 // into the session deja holds rather than arriving as a second copy of it.
 
 import (
+	"bytes"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -79,6 +80,9 @@ func ParseOpencodeDiff(path string) ([]model.Session, error) {
 	if err != nil {
 		return nil, err
 	}
+	// A diff saved through a Windows editor carries a UTF-8 BOM, and
+	// encoding/json refuses it. The JSON is the same without it.
+	b = bytes.TrimPrefix(b, []byte("\xEF\xBB\xBF"))
 	var entries []opencodeDiffEntry
 	if err := json.Unmarshal(b, &entries); err != nil {
 		// A file being written while deja reads it, or a shape this build does
@@ -135,6 +139,8 @@ func ParseOpencodeDiff(path string) ([]model.Session, error) {
 func addedLinesOfUnifiedDiff(patch string) string {
 	var added []string
 	for line := range strings.SplitSeq(patch, "\n") {
+		// A CRLF patch is the same diff; the carriage return is not content.
+		line = strings.TrimSuffix(line, "\r")
 		switch {
 		case strings.HasPrefix(line, "+++"):
 			// A file header, not content.
@@ -161,6 +167,8 @@ func unifiedDiffSpans(file, patch string) []string {
 		removed = nil
 	}
 	for line := range strings.SplitSeq(patch, "\n") {
+		// A CRLF patch is the same diff; the carriage return is not content.
+		line = strings.TrimSuffix(line, "\r")
 		switch {
 		case strings.HasPrefix(line, "@@"):
 			flush()
