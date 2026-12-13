@@ -183,3 +183,90 @@ func TestParallelSubagentsReceiveCompactRecallWithoutProjectCooldownStarvation(t
 		t.Fatalf("parent-main starved or missed full digest:\n%s", parentOut)
 	}
 }
+
+func TestDensestMessagesEdgeCasesAndReplayBenchHelper(t *testing.T) {
+	if got := densestMessages(nil, nil, nil, 3); got != nil {
+		t.Fatalf("expected nil for empty messages, got %+v", got)
+	}
+	sample := []model.Message{
+		{Role: "user", Text: "alpha beta gamma"},
+		{Role: "user", Text: "alpha beta gamma"},
+		{Role: "user", Text: "alpha"},
+	}
+	low := []string{"alpha beta gamma", "alpha beta gamma", "alpha"}
+	if got := densestMessages(sample, low, []string{"alpha", "beta"}, 0); got != nil {
+		t.Fatalf("expected nil for limit<=0, got %+v", got)
+	}
+	if got := densestMessages(sample, low, []string{"absent"}, 2); len(got) != 0 {
+		t.Fatalf("expected empty slice when no term hits, got %+v", got)
+	}
+	// Non-selective fallback trims sharp score drop (1*3 < 3*2) and enforces limit.
+	dropped := densestMessages(sample, low, []string{"alpha", "beta", "gamma"}, 5)
+	if len(dropped) != 2 {
+		t.Fatalf("expected 2 dense messages before drop-off, got %d", len(dropped))
+	}
+	capped := densestMessages(sample, low, []string{"alpha", "beta", "gamma"}, 1)
+	if len(capped) != 1 {
+		t.Fatalf("expected limit=1 cap, got %d", len(capped))
+	}
+
+	// hookReplayFollowup reports true unprimed and false once .hookseen is primed.
+	hermeticEnv(t)
+	scope := "replay-repo"
+	store := filepath.Join(os.Getenv("DEJA_CLAUDE_ROOT"), scope)
+	now := time.Now().Add(-48 * time.Hour).UTC()
+	writeClaudeFixture(t, filepath.Join(store, "p1.jsonl"), "p1", []string{
+		fmt.Sprintf(`{"type":"user","sessionId":"p1","cwd":%q,"timestamp":%q,"message":{"role":"user","content":"wire backpressure_throttle into worker_pool"}}`, "/"+scope, now.Format(time.RFC3339)),
+		fmt.Sprintf(`{"type":"assistant","sessionId":"p1","cwd":%q,"timestamp":%q,"message":{"role":"assistant","content":"decision: backpressure_throttle caps worker_pool queue at 64 items"}}`, "/"+scope, now.Add(time.Minute).Format(time.RFC3339)),
+	})
+	for i := range 3 {
+		sid := fmt.Sprintf("replay-noise-%d", i)
+		at := now.Add(time.Duration(i+2) * time.Hour)
+		writeClaudeFixture(t, filepath.Join(store, sid+".jsonl"), sid, []string{
+			fmt.Sprintf(`{"type":"user","sessionId":%q,"cwd":%q,"timestamp":%q,"message":{"role":"user","content":"tune metric_flush interval batch %d"}}`, sid, "/"+scope, at.Format(time.RFC3339), i),
+			fmt.Sprintf(`{"type":"assistant","sessionId":%q,"cwd":%q,"timestamp":%q,"message":{"role":"assistant","content":"settled: metric_flush interval set to 30 seconds"}}`, sid, "/"+scope, at.Add(time.Minute).Format(time.RFC3339)),
+		})
+	}
+	dir := index.DefaultDir()
+	if err := index.Ensure(dir, "", true, nil); err != nil {
+		t.Fatal(err)
+	}
+	const replayQ = "check backpressure_throttle limit in worker_pool"
+	if !hookReplayFollowup(dir, scope, replayQ) {
+		t.Fatal("expected unprimed hookReplayFollowup to detect emitted <deja-recall>")
+	}
+	if hookReplayFollowup(dir, scope, replayQ) {
+		t.Fatal("expected primed hookReplayFollowup to deduplicate replay follow-ups")
+	}
+
+	// runBenchPrompt text output renders the replay dedup summary row.
+	prevMeasure := measurePromptFn
+	measurePromptFn = func(seed int64) (promptReport, error) {
+		return promptReport{
+			Seed:        seed,
+			ReplayDedup: promptArmReport{Cases: 2},
+		}, nil
+	}
+	defer func() { measurePromptFn = prevMeasure }()
+
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	origStdout := os.Stdout
+	os.Stdout = w
+	runErr := runBenchPrompt([]string{"--seed=42"})
+	_ = w.Close()
+	os.Stdout = origStdout
+	if runErr != nil {
+		t.Fatalf("runBenchPrompt: %v", runErr)
+	}
+	var buf bytes.Buffer
+	if _, err := buf.ReadFrom(r); err != nil {
+		t.Fatal(err)
+	}
+	_ = r.Close()
+	if !strings.Contains(buf.String(), "replay dedup") {
+		t.Fatalf("expected replay dedup row in output:\n%s", buf.String())
+	}
+}

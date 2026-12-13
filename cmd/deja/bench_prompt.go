@@ -1009,19 +1009,20 @@ func hookEndToEndAs(dir, project, question, fact, topic, sid string) (fired, car
 // under the same session without clearing .hookseen; emitting <deja-recall> on
 // either follow-up counts as a replay false fire.
 func hookReplayFollowup(dir, project, question string) bool {
-	old := os.Getenv("CLAUDE_PROJECT_DIR")
-	if err := os.Setenv("CLAUDE_PROJECT_DIR", "/"+project); err != nil {
-		return true
-	}
-	defer func() { _ = os.Setenv("CLAUDE_PROJECT_DIR", old) }()
+	old, had := os.LookupEnv("CLAUDE_PROJECT_DIR")
+	_ = os.Setenv("CLAUDE_PROJECT_DIR", "/"+project)
+	defer func() {
+		if had {
+			_ = os.Setenv("CLAUDE_PROJECT_DIR", old)
+		} else {
+			_ = os.Unsetenv("CLAUDE_PROJECT_DIR")
+		}
+	}()
 
 	for _, followup := range []string{question, question + " status"} {
 		var out bytes.Buffer
 		payload := fmt.Sprintf(`{"prompt":%q,"session_id":%q}`, followup, "benche2e")
-		if err := runHookPromptMode(dir, strings.NewReader(payload), &out, true); err != nil {
-			return true
-		}
-		if strings.Contains(out.String(), "deja-recall") {
+		if err := runHookPromptMode(dir, strings.NewReader(payload), &out, true); err != nil || strings.Contains(out.String(), "deja-recall") {
 			return true
 		}
 	}

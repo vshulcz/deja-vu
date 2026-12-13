@@ -1,6 +1,12 @@
 package search
 
-import "testing"
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/vshulcz/deja-vu/internal/model"
+)
 
 func TestRecallWorthShowingStrongVetoOnUnseenSubject(t *testing.T) {
 	commonOnly := map[string]float64{
@@ -89,5 +95,54 @@ func TestRecallWorthShowingStrongVetoOnUnseenSubject(t *testing.T) {
 	}
 	if RecallWorthShowingNamingTop(singleKnownTerms, 2, 0, 1, singleKnown, 4.5) {
 		t.Fatal("RecallWorthShowingNamingTop fired on large store with only one informative known identifier and unseen subject")
+	}
+
+	// Duplicate strong corpus term must deduplicate in seen[t] and pass the idf >= 3.0 bar.
+	dupTerms := []string{"pgbouncer", "pgbouncer", "build", "tests"}
+	dupKnown := map[string]float64{
+		"pgbouncer": 3.4,
+		"build":     0.5,
+		"tests":     0.5,
+	}
+	if !RecallWorthShowingNamingTop(dupTerms, 2, 0, 1, dupKnown, 4.5) {
+		t.Fatal("RecallWorthShowingNamingTop rejected duplicate strong corpus term at idf >= 3.0")
+	}
+}
+
+func TestAutoRecallSessionSuppressesNearCopyEchoWhenConclusionsExist(t *testing.T) {
+	now := time.Now()
+	asked := "check worker pool retry limit"
+	terms := []string{"unmatchedterm"}
+
+	withConclusion := model.Session{
+		ID:      "sess-echo-suppressed",
+		Harness: "claude",
+		Project: "/repo",
+		Updated: now.Add(-time.Hour),
+		Messages: []model.Message{
+			{Role: "user", Text: "check worker pool retry limit"},
+			{Role: "assistant", Text: "decision: cap retry budget at three attempts"},
+		},
+	}
+	gotWithConclusion := autoRecallSessionForAsked(withConclusion, now, false, terms, asked)
+	if !strings.Contains(gotWithConclusion, "cap retry budget") {
+		t.Fatalf("missing assistant conclusion:\n%s", gotWithConclusion)
+	}
+	if strings.Contains(gotWithConclusion, "check worker pool retry limit") {
+		t.Fatalf("near-copy user question should stay suppressed when conclusion exists:\n%s", gotWithConclusion)
+	}
+
+	userOnly := model.Session{
+		ID:      "sess-echo-fallback",
+		Harness: "claude",
+		Project: "/repo",
+		Updated: now.Add(-time.Hour),
+		Messages: []model.Message{
+			{Role: "user", Text: "check worker pool retry limit"},
+		},
+	}
+	gotUserOnly := autoRecallSessionForAsked(userOnly, now, false, terms, asked)
+	if !strings.Contains(gotUserOnly, "check worker pool retry limit") {
+		t.Fatalf("1-message user-only fallback dropped near-copy question:\n%s", gotUserOnly)
 	}
 }
