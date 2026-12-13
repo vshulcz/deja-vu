@@ -7,8 +7,10 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/vshulcz/deja-vu/internal/model"
 	"github.com/vshulcz/deja-vu/internal/ospaths"
@@ -77,39 +79,141 @@ func ReasonixRoot() string {
 // reasonixConfiguredState reads `state = "<dir>"` from the [storage] table,
 // which is how a user relocates the state root from the app. Only that key is
 // read; a config that does not parse this way leaves the default in place.
+//
+// The value is a TOML basic string ("...", escapes decoded, so a Windows path
+// written "C:\\Users\\..." comes back with single backslashes) or a literal
+// string ('...', taken as written). A UTF-8 byte order mark before the first
+// line, spaces inside the brackets of a table header and lines longer than
+// bufio's default 64 KiB are tolerated.
 func reasonixConfiguredState(path string) string {
 	f, err := os.Open(path)
 	if err != nil {
 		return ""
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	sc := bufio.NewScanner(f)
+	sc.Buffer(make([]byte, 0, 64*1024), reasonixConfigMaxLine)
 	inStorage := false
+	first := true
 	for sc.Scan() {
-		line := strings.TrimSpace(sc.Text())
+		raw := sc.Text()
+		if first {
+			raw = strings.TrimPrefix(raw, "\ufeff")
+			first = false
+		}
+		line := strings.TrimSpace(raw)
 		if strings.HasPrefix(line, "[") {
-			inStorage = line == "[storage]"
+			inStorage = reasonixTableName(line) == "storage"
 			continue
 		}
 		key, val, ok := strings.Cut(line, "=")
 		if !inStorage || !ok || strings.TrimSpace(key) != "state" {
 			continue
 		}
-		val = strings.TrimSpace(val)
-		if len(val) < 2 || (val[0] != '"' && val[0] != '\'') {
+		dir, ok := reasonixTOMLString(strings.TrimSpace(val))
+		if !ok || dir == "" {
 			return ""
 		}
-		// The value ends at its closing quote; a comment may follow it.
-		end := strings.IndexByte(val[1:], val[0]) + 1
-		if end == 0 {
-			return ""
-		}
-		if rest := strings.TrimSpace(val[end+1:]); rest != "" && rest[0] != '#' {
-			return ""
-		}
-		return expandReasonixDir(val[1:end])
+		return expandReasonixDir(dir)
 	}
 	return ""
+}
+
+// reasonixConfigMaxLine bounds one config line. A longer line ends the scan
+// and leaves the default root in place, as any unreadable config does.
+const reasonixConfigMaxLine = 1 << 20
+
+// reasonixTableName is the name in a `[ name ]` header, with the spaces TOML
+// allows around it, or "" for an array of tables (`[[name]]`) or a header
+// followed by anything but a comment.
+func reasonixTableName(line string) string {
+	if strings.HasPrefix(line, "[[") {
+		return ""
+	}
+	end := strings.IndexByte(line, ']')
+	if end < 0 {
+		return ""
+	}
+	if rest := strings.TrimSpace(line[end+1:]); rest != "" && rest[0] != '#' {
+		return ""
+	}
+	return strings.Trim(line[1:end], " \t")
+}
+
+// reasonixTOMLString decodes the one-line TOML string at the start of val and
+// reports whether it is well formed, with nothing after it but a comment.
+// Basic strings decode the escapes TOML defines (\b \t \n \f \r \" \\ \e
+// \xHH \uXXXX \UXXXXXXXX); a literal string is taken as written. Multi-line
+// strings are not a path anyone writes and read as unset.
+func reasonixTOMLString(val string) (string, bool) {
+	if len(val) < 2 || strings.HasPrefix(val, `"""`) || strings.HasPrefix(val, "'''") {
+		return "", false
+	}
+	var out strings.Builder
+	end := -1
+	switch val[0] {
+	case '\'':
+		i := strings.IndexByte(val[1:], '\'')
+		if i < 0 {
+			return "", false
+		}
+		out.WriteString(val[1 : i+1])
+		end = i + 2
+	case '"':
+		for i := 1; i < len(val); i++ {
+			c := val[i]
+			if c == '"' {
+				end = i + 1
+				break
+			}
+			if c != '\\' {
+				out.WriteByte(c)
+				continue
+			}
+			if i+1 >= len(val) {
+				return "", false
+			}
+			i++
+			switch val[i] {
+			case 'b':
+				out.WriteByte('\b')
+			case 't':
+				out.WriteByte('\t')
+			case 'n':
+				out.WriteByte('\n')
+			case 'f':
+				out.WriteByte('\f')
+			case 'r':
+				out.WriteByte('\r')
+			case 'e':
+				out.WriteByte(0x1b)
+			case '"', '\\', '/':
+				out.WriteByte(val[i])
+			case 'x', 'u', 'U':
+				n := map[byte]int{'x': 2, 'u': 4, 'U': 8}[val[i]]
+				if i+n >= len(val) {
+					return "", false
+				}
+				r, err := strconv.ParseUint(val[i+1:i+1+n], 16, 32)
+				if err != nil || !utf8.ValidRune(rune(r)) {
+					return "", false
+				}
+				out.WriteRune(rune(r))
+				i += n
+			default:
+				return "", false
+			}
+		}
+		if end < 0 {
+			return "", false
+		}
+	default:
+		return "", false
+	}
+	if rest := strings.TrimSpace(val[end:]); rest != "" && rest[0] != '#' {
+		return "", false
+	}
+	return out.String(), true
 }
 
 func expandReasonixDir(dir string) string {
