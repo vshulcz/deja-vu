@@ -1311,6 +1311,105 @@ func TestExperienceChronologySupersessionIncrementalCacheAndHelpers(t *testing.T
 	}
 }
 
+func TestProjectMatchesAny(t *testing.T) {
+	cases := []struct {
+		name        string
+		metaProject string
+		metaPath    string
+		want        []string
+		expected    bool
+	}{
+		{
+			name:        "exact match d=0",
+			metaProject: "alex/repo",
+			metaPath:    "/Users/alex/repo",
+			want:        []string{"/Users/alex/repo"},
+			expected:    true,
+		},
+		{
+			name:        "real repo subdirectory d=1",
+			metaProject: "alex/repo",
+			metaPath:    "/Users/alex/repo",
+			want:        []string{"/Users/alex/repo/sub"},
+			expected:    true,
+		},
+		{
+			name:        "deep nested subdirectory d=2 rejected",
+			metaProject: "alex/repo",
+			metaPath:    "/Users/alex/repo",
+			want:        []string{"/Users/alex/repo/sub/deep"},
+			expected:    false,
+		},
+		{
+			name:        "home directory d=1 rejected",
+			metaProject: "Users/alex",
+			metaPath:    "/Users/alex",
+			want:        []string{"/Users/alex/repo"},
+			expected:    false,
+		},
+		{
+			name:        "home directory d=2 rejected",
+			metaProject: "Users/alex",
+			metaPath:    "/Users/alex",
+			want:        []string{"/Users/alex/projects/repo"},
+			expected:    false,
+		},
+		{
+			name:        "linux home directory d=1 rejected",
+			metaProject: "home/alex",
+			metaPath:    "/home/alex",
+			want:        []string{"/home/alex/repo"},
+			expected:    false,
+		},
+		{
+			name:        "projects container d=1 rejected",
+			metaProject: "alex/projects",
+			metaPath:    "/Users/alex/projects",
+			want:        []string{"/Users/alex/projects/repo"},
+			expected:    false,
+		},
+		{
+			name:        "goprojects container d=1 rejected",
+			metaProject: "coding/goprojects",
+			metaPath:    "/Users/alex/coding/goprojects",
+			want:        []string{"/Users/alex/coding/goprojects/repo"},
+			expected:    false,
+		},
+		{
+			name:        "workspace container d=1 rejected",
+			metaProject: "alex/workspace",
+			metaPath:    "/Users/alex/workspace",
+			want:        []string{"/Users/alex/workspace/repo"},
+			expected:    false,
+		},
+		{
+			name:        "container exact match d=0 allowed",
+			metaProject: "alex/projects",
+			metaPath:    "/Users/alex/projects",
+			want:        []string{"/Users/alex/projects"},
+			expected:    true,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := projectMatchesAny(tc.metaProject, tc.metaPath, tc.want); got != tc.expected {
+				t.Errorf("projectMatchesAny(%q, %q, %v) = %v, want %v",
+					tc.metaProject, tc.metaPath, tc.want, got, tc.expected)
+			}
+		})
+	}
+
+	t.Run("bare current user home d=1 rejected", func(t *testing.T) {
+		fakeHome := filepath.Join(t.TempDir(), "rivera")
+		setHome(t, fakeHome)
+		child := filepath.Join(fakeHome, "repo")
+		if projectMatchesAny("rivera", fakeHome, []string{child}) {
+			t.Errorf("projectMatchesAny(%q, %q, [%q]) = true, want false", "rivera", fakeHome, child)
+		}
+	})
+}
+
 func TestExperienceCacheConcurrentContentionAndReadOnlyFallback(t *testing.T) {
 	hasSubject := func(items []ExperienceItem, sub string) bool {
 		for _, it := range items {
@@ -2737,5 +2836,39 @@ func TestLiveSignalHygieneRegressions(t *testing.T) {
 	}
 	if !sawBullMQ {
 		t.Fatalf("expected real npm install pivot bullmq -> pg-boss, got %+v", proseItems)
+	}
+}
+
+func TestIsPivotCandidateTokenRejectsMeasurementsAndUnitNouns(t *testing.T) {
+	tests := []struct {
+		tok  string
+		want bool
+	}{
+		{"120ms", false},
+		{"2.5gb", false},
+		{"512kb", false},
+		{"100%", false},
+		{"60fps", false},
+		{"24h", false},
+		{"bytes", false},
+		{"tokens", false},
+		{"seconds", false},
+		{"limit", false},
+		{"chunk", false},
+		{"k8s", true},
+		{"RateLimiter", true},
+	}
+	for _, tc := range tests {
+		if got := isPivotCandidateToken(tc.tok, false); got != tc.want {
+			t.Errorf("isPivotCandidateToken(%q, false) = %v, want %v", tc.tok, got, tc.want)
+		}
+	}
+}
+
+func TestIsPivotCandidateTokenKeepsTechIdentifiers(t *testing.T) {
+	for _, tok := range []string{"3d", "s3", "v8", "k8s", "ec2", "h264"} {
+		if reMeasurementToken.MatchString(tok) {
+			t.Errorf("reMeasurementToken matched %q", tok)
+		}
 	}
 }

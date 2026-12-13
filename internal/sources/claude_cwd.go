@@ -3,7 +3,6 @@ package sources
 import (
 	"bytes"
 	"encoding/json"
-	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
@@ -235,21 +234,91 @@ func isDriveSegment(s string) bool {
 	return len(s) == 2 && s[1] == ':'
 }
 
-// fileURIPath is the path a file:// URI names, percent-escapes decoded. A UNC
-// share keeps its host, //server/share/proj, which on windows is
-// \\server\share\proj (#4462). ok is false for anything that is not a file URI.
+// fileURIPath is the path a file:// URI names (RFC 8089), percent-escapes
+// decoded. The scheme is matched in any case and a localhost authority is
+// dropped. A Windows drive loses the slash the URI puts before it, so
+// file:///C:/Users/alex/repo is C:/Users/alex/repo. A UNC share keeps its
+// host, //server/share/proj, which on windows is \\server\share\proj (#4462).
+// A % that does not start a valid escape is kept as written rather than
+// rejecting the URI. ok is false for anything that is not a file URI.
 func fileURIPath(uri string) (string, bool) {
-	if !strings.HasPrefix(strings.ToLower(uri), "file:") {
+	if len(uri) < len("file:") || !strings.EqualFold(uri[:len("file:")], "file:") {
 		return "", false
 	}
-	u, err := url.Parse(uri)
-	if err != nil || !strings.EqualFold(u.Scheme, "file") || u.Path == "" {
+	rest := uri[len("file:"):]
+	if i := strings.IndexAny(rest, "?#"); i >= 0 {
+		rest = rest[:i]
+	}
+	host := ""
+	if strings.HasPrefix(rest, "//") {
+		rest = rest[2:]
+		i := strings.IndexByte(rest, '/')
+		if i < 0 {
+			i = len(rest)
+		}
+		host, rest = rest[:i], rest[i:]
+	}
+	if !strings.HasPrefix(rest, "/") && (host == "" || rest != "") {
 		return "", false
 	}
-	if u.Host != "" && !strings.EqualFold(u.Host, "localhost") {
-		return "//" + u.Host + u.Path, true
+	host = decodeFileURIEscapes(host)
+	p := decodeFileURIEscapes(rest)
+	switch {
+	case isDriveSegment(host):
+		// The drive was written where the host goes, as in file://C:/proj.
+		p = host + p
+	case host != "" && !strings.EqualFold(host, "localhost"):
+		return "//" + host + p, true
+	case len(p) >= 3 && p[0] == '/' && isDriveSegment(p[1:3]) && (len(p) == 3 || p[3] == '/'):
+		p = p[1:]
 	}
-	return u.Path, true
+	if p == "" {
+		return "", false
+	}
+	return p, true
+}
+
+// antigravityArgPath is the path a tool argument names: a file:// URI read
+// through fileURIPath, anything else with its escapes decoded (decodeURIPath).
+func antigravityArgPath(arg string) string {
+	if p, ok := fileURIPath(arg); ok {
+		return p
+	}
+	return decodeURIPath(arg)
+}
+
+// decodeFileURIEscapes decodes the valid %XX escapes in s and keeps any other
+// % as a literal character, so a folder named "100% done" survives.
+func decodeFileURIEscapes(s string) string {
+	if !strings.Contains(s, "%") {
+		return s
+	}
+	var b strings.Builder
+	b.Grow(len(s))
+	for i := 0; i < len(s); i++ {
+		if s[i] == '%' && i+2 < len(s) && isHexDigit(s[i+1]) && isHexDigit(s[i+2]) {
+			b.WriteByte(unhexDigit(s[i+1])<<4 | unhexDigit(s[i+2]))
+			i += 2
+			continue
+		}
+		b.WriteByte(s[i])
+	}
+	return b.String()
+}
+
+func isHexDigit(c byte) bool {
+	return '0' <= c && c <= '9' || 'a' <= c && c <= 'f' || 'A' <= c && c <= 'F'
+}
+
+func unhexDigit(c byte) byte {
+	switch {
+	case '0' <= c && c <= '9':
+		return c - '0'
+	case 'a' <= c && c <= 'f':
+		return c - 'a' + 10
+	default:
+		return c - 'A' + 10
+	}
 }
 
 // claudeFolderScanFiles bounds how many transcripts are opened to name one

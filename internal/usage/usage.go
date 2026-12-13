@@ -787,6 +787,10 @@ func WornSessions(indexDir string) map[string]int {
 // WornSessionsSince is WornSessions for the recalls after since.
 func WornSessionsSince(indexDir string, since time.Time) map[string]int {
 	out := map[string]int{}
+	// One agent session looking the same past session up again is one re-use,
+	// not several (#6629). Untagged events cannot be told apart, so each counts.
+	type servedInto struct{ id, into string }
+	counted := map[servedInto]bool{}
 	for _, e := range read(Path(indexDir)) {
 		if !since.IsZero() && !e.Time.After(since) {
 			continue
@@ -802,6 +806,13 @@ func WornSessionsSince(indexDir string, since time.Time) map[string]int {
 			continue
 		}
 		for _, id := range e.SessionIDs {
+			if e.Into != "" {
+				key := servedInto{id, e.Into}
+				if counted[key] {
+					continue
+				}
+				counted[key] = true
+			}
 			out[id]++
 		}
 	}
