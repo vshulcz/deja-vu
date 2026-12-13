@@ -22,33 +22,33 @@ func TestWindsurfURIAndTimestamp(t *testing.T) {
 			name:        "percent encoded workspace URI",
 			workspace:   "file:///Users/alex/My%20App",
 			wantProject: "alex/My App",
-			wantWork:    filepath.FromSlash("/Users/alex/My App"),
+			wantWork:    "/Users/alex/My App",
 		},
 		{
 			name:        "windows drive workspace URI",
 			workspace:   "file:///C:/dev/proj",
 			wantProject: "dev/proj",
-			wantWork:    filepath.FromSlash("C:/dev/proj"),
+			wantWork:    "/C:/dev/proj",
 		},
 		{
 			name:        "empty workspace falls back to git root URI",
 			workspace:   "",
 			gitRoot:     "file:///Users/alex/My%20Repo",
 			wantProject: "alex/My Repo",
-			wantGit:     filepath.FromSlash("/Users/alex/My Repo"),
+			wantGit:     "/Users/alex/My Repo",
 		},
 		{
 			name:        "empty workspace falls back to windows git root URI",
 			workspace:   "",
 			gitRoot:     "file:///C:/work/my%20service",
 			wantProject: "work/my service",
-			wantGit:     filepath.FromSlash("C:/work/my service"),
+			wantGit:     "/C:/work/my service",
 		},
 		{
-			name:        "plain percent encoded path without file scheme",
+			name:        "plain path with literal percent kept untouched",
 			workspace:   "/Users/alex/My%20Plain%20App",
-			wantProject: "alex/My Plain App",
-			wantWork:    "/Users/alex/My Plain App",
+			wantProject: "alex/My%20Plain%20App",
+			wantWork:    "/Users/alex/My%20Plain%20App",
 		},
 		{
 			name:        "plain path without percent encoding",
@@ -106,7 +106,7 @@ func TestWindsurfDuplicateWorkspaceIgnored(t *testing.T) {
 	if err := decodeWindsurfMetadata([]byte(meta), &tr); err != nil {
 		t.Fatalf("decodeWindsurfMetadata: %v", err)
 	}
-	if tr.gitDir != filepath.FromSlash("/Users/alex/first-repo") || tr.workspace != "" {
+	if tr.gitDir != "/Users/alex/first-repo" || tr.workspace != "" {
 		t.Fatalf("got workspace=%q gitDir=%q, want first workspace preserved", tr.workspace, tr.gitDir)
 	}
 }

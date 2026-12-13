@@ -6,7 +6,6 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -299,15 +298,7 @@ func decodeWindsurfURI(raw string) string {
 		return ""
 	}
 	if p, ok := fileURIPath(raw); ok {
-		if len(p) >= 3 && p[0] == '/' && p[2] == ':' && ((p[1]|0x20) >= 'a' && (p[1]|0x20) <= 'z') {
-			p = p[1:]
-		}
-		return filepath.FromSlash(p)
-	}
-	if strings.Contains(raw, "%") {
-		if decoded, err := url.PathUnescape(raw); err == nil {
-			raw = decoded
-		}
+		return p
 	}
 	return raw
 }
