@@ -2,10 +2,12 @@ package index
 
 import (
 	"bytes"
+
 	"cmp"
 	"crypto/sha256"
 	"encoding/gob"
 	"errors"
+	"github.com/vshulcz/deja-vu/internal/atomicfile"
 	"io"
 	"os"
 	"path/filepath"
@@ -383,31 +385,5 @@ func writeFrictionSidecarAtomic(path string, sc frictionSidecar) error {
 	if err := gob.NewEncoder(&buf).Encode(sc); err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".friction-*.tmp")
-	if err != nil {
-		return err
-	}
-	tmpName := tmp.Name()
-	cleanup := true
-	defer func() {
-		if cleanup {
-			_ = os.Remove(tmpName)
-		}
-	}()
-	if _, err := tmp.Write(buf.Bytes()); err != nil {
-		_ = tmp.Close()
-		return err
-	}
-	if err := tmp.Chmod(0o600); err != nil {
-		_ = tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	if err := os.Rename(tmpName, path); err != nil {
-		return err
-	}
-	cleanup = false
-	return nil
+	return atomicfile.Write(path, buf.Bytes(), 0o600)
 }
