@@ -35,6 +35,16 @@ describe("resolveDeja well-known install paths", () => {
     assert.equal(resolveDeja("", winOpts([p], {}, readdir)), p);
   });
 
+  it("filters WinGet Packages before slicing", () => {
+    const pkgs = win32.join(local, "Microsoft", "WinGet", "Packages");
+    const p = win32.join(pkgs, "vshulcz.deja_x", "deja.exe");
+    const noise = Array.from({ length: 70 }, (_, i) => dirent(`a.pkg${i}`));
+    const readdir = (dir) => (dir === pkgs ? [...noise, dirent("deja-dup.x"), dirent("vshulcz.deja_x")] : []);
+    assert.equal(resolveDeja("", winOpts([p], {}, readdir)), p);
+    const dup = win32.join(pkgs, "deja-dup.x", "deja.exe");
+    assert.notEqual(resolveDeja("", winOpts([dup], {}, readdir)), dup);
+  });
+
   it("honours SCOOP", () => {
     const p = "D:\\scoop\\shims\\deja.exe";
     assert.equal(resolveDeja("", winOpts([p], { SCOOP: "D:\\scoop" })), p);

@@ -192,21 +192,27 @@ export function findOnPath(env = process.env, platform = process.platform, exist
   return null;
 }
 
-function listDirs(dir, readdir) {
+function listDirs(dir, readdir, keep = () => true) {
   try {
     return readdir(dir, { withFileTypes: true })
       .filter((e) => e.isDirectory())
-      .map((e) => e.name)
+      .map((e) => String(e.name))
+      .filter(keep)
       .slice(0, 64);
   } catch {
     return [];
   }
 }
 
+function isDejaPackage(name) {
+  const n = name.toLowerCase();
+  return n.includes("deja") && !n.includes("deja-dup");
+}
+
 function wingetPackages(local, readdir) {
   const root = win32.join(local, "Microsoft", "WinGet", "Packages");
   const out = [];
-  for (const pkg of listDirs(root, readdir)) {
+  for (const pkg of listDirs(root, readdir, isDejaPackage)) {
     const dir = win32.join(root, pkg);
     out.push(win32.join(dir, "deja.exe"));
     for (const sub of listDirs(dir, readdir)) out.push(win32.join(dir, sub, "deja.exe"));
