@@ -1,6 +1,7 @@
 package search
 
 import (
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -76,9 +77,10 @@ func TestRunAndPoolKeepMultiTopicMarathonLiftScopedToQuery(t *testing.T) {
 		t.Fatalf("baseline PG ranking = %v, want s-pg-focused first", hitIDs(basePG))
 	}
 
-	// Record repeated recalls of s-marathon specifically on the JWT topic.
-	for range 8 {
-		usage.RecordServedQueryFromInto(dir, usage.KindRecall, jwtQ, "digest-jwt", "agent-1", 1, 1000, []string{"s-marathon"}, []string{"app"}, "local-only")
+	// Record recalls of s-marathon specifically on the JWT topic, from eight
+	// agent sessions: global WornSessions counts each receiving session once.
+	for i := range 8 {
+		usage.RecordServedQueryFromInto(dir, usage.KindRecall, jwtQ, "digest-jwt", fmt.Sprintf("agent-%d", i+1), 1, 1000, []string{"s-marathon"}, []string{"app"}, "local-only")
 	}
 
 	// Control check: global WornSessions would wrongly lift s-marathon on PG too.
