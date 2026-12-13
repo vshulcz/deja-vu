@@ -133,8 +133,16 @@ func readRepoMemory(r io.Reader) ([]RepoEntry, int, error) {
 	bad := 0
 	sc := bufio.NewScanner(r)
 	sc.Buffer(make([]byte, 64*1024), repoFileMax)
+	first := true
 	for sc.Scan() {
 		line := bytes.TrimSpace(sc.Bytes())
+		if first {
+			// A file edited on Windows can start with a UTF-8 BOM, which
+			// json.Unmarshal refuses. Strip it from the first line only, so
+			// a BOM anywhere else is still a malformed line.
+			line = bytes.TrimPrefix(line, utf8BOM)
+			first = false
+		}
 		if len(line) == 0 {
 			continue
 		}
@@ -311,7 +319,12 @@ func AddRepoEntries(root string, entries []RepoEntry) ([]RepoEntry, error) {
 	all := existing
 	updatedExisting := false
 	for _, e := range entries {
-		if !RepoKinds[e.Kind] || strings.TrimSpace(e.Text) == "" {
+		// Fold the entry before it is hashed, the way the read path folds it:
+		// an id computed from the raw text misses the same entry added again
+		// once a control or format character has been cleaned out of it.
+		e.Kind = strings.ToLower(strings.TrimSpace(e.Kind))
+		e.Text = CleanRepoText(e.Text)
+		if !RepoKinds[e.Kind] || e.Text == "" {
 			return nil, errors.New("an entry needs a kind (decision, rejected or gotcha) and text")
 		}
 		if e.ID == "" {
@@ -589,7 +602,7 @@ func RepoAutoDisabled(root string) bool {
 	if canon == "" {
 		return false
 	}
-	b, err := os.ReadFile(repoOffListPath())
+	b, err := readRepoConfig(repoOffListPath())
 	if err != nil {
 		return false
 	}
@@ -698,6 +711,28 @@ With deja installed, your coding agent gets these entries at session start and i
 https://github.com/vshulcz/deja-vu
 `
 
+// utf8BOM is what a file edited on Windows can start with. json.Unmarshal
+// refuses it, so the first line is read past it.
+var utf8BOM = []byte("\xef\xbb\xbf")
+
+// repoConfigMax bounds the small list files beside the memory file. They hold
+// paths, not documents, so the memory file's own cap is generous for them; the
+// point is that a file that grew by accident is read up to a cap rather than
+// whole.
+const repoConfigMax = repoFileMax
+
+// readRepoConfig reads one of those list files through the cap. A file at the
+// cap is parsed as far as it goes: the worst case is a path at the end of an
+// oversized list is ignored, not that the process reads a gigabyte.
+func readRepoConfig(path string) ([]byte, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = f.Close() }()
+	return io.ReadAll(io.LimitReader(f, repoConfigMax))
+}
+
 // repoListPath is where deja keeps the repo memory files it has seen, beside
 // the notes file. The index reads every one of them, whatever directory a
 // pass runs from; a file set that changed with the cwd would drop the entries
@@ -707,7 +742,7 @@ func repoListPath() string {
 }
 
 func readRepoList() []string {
-	b, err := os.ReadFile(repoListPath())
+	b, err := readRepoConfig(repoListPath())
 	if err != nil {
 		return nil
 	}
