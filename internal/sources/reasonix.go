@@ -143,8 +143,11 @@ func reasonixTableName(line string) string {
 // reasonixTOMLString decodes the one-line TOML string at the start of val and
 // reports whether it is well formed, with nothing after it but a comment.
 // Basic strings decode the escapes TOML defines (\b \t \n \f \r \" \\ \e
-// \xHH \uXXXX \UXXXXXXXX); a literal string is taken as written. Multi-line
-// strings are not a path anyone writes and read as unset.
+// \xHH \uXXXX \UXXXXXXXX); a literal string is taken as written. A basic
+// string whose escapes do not decode is read as written up to the next quote,
+// as before: a Windows path typed with single backslashes ("C:\Users\a") is
+// not valid TOML, but it is what users write and what this has always read.
+// Multi-line strings are not a path anyone writes and read as unset.
 func reasonixTOMLString(val string) (string, bool) {
 	if len(val) < 2 || strings.HasPrefix(val, `"""`) || strings.HasPrefix(val, "'''") {
 		return "", false
@@ -192,16 +195,16 @@ func reasonixTOMLString(val string) (string, bool) {
 			case 'x', 'u', 'U':
 				n := map[byte]int{'x': 2, 'u': 4, 'U': 8}[val[i]]
 				if i+n >= len(val) {
-					return "", false
+					return reasonixRawBasic(val)
 				}
 				r, err := strconv.ParseUint(val[i+1:i+1+n], 16, 32)
 				if err != nil || !utf8.ValidRune(rune(r)) {
-					return "", false
+					return reasonixRawBasic(val)
 				}
 				out.WriteRune(rune(r))
 				i += n
 			default:
-				return "", false
+				return reasonixRawBasic(val)
 			}
 		}
 		if end < 0 {
@@ -214,6 +217,19 @@ func reasonixTOMLString(val string) (string, bool) {
 		return "", false
 	}
 	return out.String(), true
+}
+
+// reasonixRawBasic reads a basic string that is not valid TOML as written, up
+// to its next quote, with only a comment allowed after it.
+func reasonixRawBasic(val string) (string, bool) {
+	end := strings.IndexByte(val[1:], '"') + 1
+	if end == 0 {
+		return "", false
+	}
+	if rest := strings.TrimSpace(val[end+1:]); rest != "" && rest[0] != '#' {
+		return "", false
+	}
+	return val[1:end], true
 }
 
 func expandReasonixDir(dir string) string {
