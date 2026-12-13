@@ -154,10 +154,7 @@ func HasBetweenCue(ask string) bool {
 // are non-empty.
 func PairedClauseSplit(ask string) (left, right string, isTemporal, ok bool) {
 	low := strings.ToLower(ask)
-	src := ask
-	if len(low) != len(ask) {
-		src = low
-	}
+
 	bestIdx := -1
 	bestSep := 0
 	for _, sep := range []string{" when ", " когда "} {
@@ -176,10 +173,40 @@ func PairedClauseSplit(ask string) (left, right string, isTemporal, ok bool) {
 			}
 		}
 	}
-	if bestIdx <= 0 || bestIdx+bestSep >= len(src) {
+	if bestIdx <= 0 || bestIdx+bestSep > len(low) {
 		return "", "", false, false
 	}
-	return src[:bestIdx], src[bestIdx+bestSep:], isTemporal, true
+
+	// Map bestIdx and bestIdx+bestSep back to byte offsets in ask without
+	// allocating an offset table.
+	origStart, origEnd := -1, -1
+	lowPos := 0
+	lowEnd := bestIdx + bestSep
+	for i := 0; i < len(ask); {
+		if lowPos == bestIdx {
+			origStart = i
+		}
+		if lowPos == lowEnd {
+			origEnd = i
+			break
+		}
+		r, size := utf8.DecodeRuneInString(ask[i:])
+		if r < utf8.RuneSelf {
+			lowPos++
+		} else if r == utf8.RuneError && size == 1 {
+			lowPos += len("\uFFFD")
+		} else {
+			lowPos += len(strings.ToLower(ask[i : i+size]))
+		}
+		i += size
+	}
+	if origEnd == -1 && lowPos == lowEnd {
+		origEnd = len(ask)
+	}
+	if origStart <= 0 || origEnd >= len(ask) || origStart >= origEnd {
+		return "", "", false, false
+	}
+	return ask[:origStart], ask[origEnd:], isTemporal, true
 }
 
 // IsDisjunctiveQuery reports whether asked coordinates alternative subjects
