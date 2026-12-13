@@ -23,7 +23,8 @@ test("WinGet Links is probed", () => {
 
 test("WinGet packages are searched one level deep, only deja-named, bounded", () => {
   const names = ["Other.Tool_x", ...Array.from({ length: 30 }, (_, i) => `vshulcz.deja-vu_${i}`)]
-  const got = wellKnown(home, "win32", { LOCALAPPDATA: local }, () => names)
+  const root = `${local}\\Microsoft\\WinGet\\Packages`
+  const got = wellKnown(home, "win32", { LOCALAPPDATA: local }, (directory) => directory === root ? names : [])
   const pkgs = got.filter((p) => p.includes("\\Packages\\"))
   assert.equal(pkgs.length, 20)
   assert.ok(pkgs.every((p) => p.endsWith("\\deja.exe") && !p.includes("Other.Tool")))
@@ -103,4 +104,39 @@ test("the hook exits 0, prints nothing and kills the child when its stdout excee
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
+})
+
+
+test("Kimi WinGet follow-up finds nested binaries without unbounded recursion", () => {
+  const root = `${local}\\Microsoft\\WinGet\\Packages`
+  const pkg = `${root}\\vshulcz.deja-vu_source`
+  const nested = `${pkg}\\deja-vu_windows_amd64\\deja.exe`
+  const outsideLimit = `${pkg}\\release-29\\deja.exe`
+  const readdir = (directory) => {
+    if (directory === root) return [...Array.from({ length: 80 }, (_, i) => `Other.Tool_${i}`), "vshulcz.deja-vu_source"]
+    if (directory === pkg) return ["deja-vu_windows_amd64", ...Array.from({ length: 30 }, (_, i) => `release-${String(i).padStart(2, "0")}`)]
+    throw new Error("must not descend beyond extraction directories")
+  }
+  const env = { LOCALAPPDATA: local }
+  assert.equal(resolveDeja(env, home, (p) => p === nested, "win32", readdir), nested)
+  assert.equal(resolveDeja(env, home, (p) => p === outsideLimit, "win32", readdir), process.platform === "win32" ? "deja.exe" : "deja")
+})
+
+test("Kimi WinGet follow-up excludes deja-dup packages before the candidate cap", () => {
+  const root = `${local}\\Microsoft\\WinGet\\Packages`
+  const expected = `${root}\\vshulcz.deja-vu_source\\deja.exe`
+  const unrelated = `${root}\\Other.deja-dup_00\\deja.exe`
+  const names = [...Array.from({ length: 30 }, (_, i) => `Other.deja-dup_${String(i).padStart(2, "0")}`), "vshulcz.deja-vu_source"]
+  const readdir = (directory) => directory === root ? names : []
+  assert.equal(resolveDeja({ LOCALAPPDATA: local }, home, (p) => p === expected || p === unrelated, "win32", readdir), expected)
+})
+
+test("Kimi WinGet follow-up keeps a flat binary when package listing is unreadable", () => {
+  const root = `${local}\\Microsoft\\WinGet\\Packages`
+  const flat = `${root}\\vshulcz.deja-vu_source\\deja.exe`
+  const readdir = (directory) => {
+    if (directory === root) return ["vshulcz.deja-vu_source"]
+    throw new Error("EACCES")
+  }
+  assert.equal(resolveDeja({ LOCALAPPDATA: local }, home, (p) => p === flat, "win32", readdir), flat)
 })
