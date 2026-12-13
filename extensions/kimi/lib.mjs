@@ -47,19 +47,35 @@ export function wellKnown(home = homedir(), platform = process.platform, env = p
   ]
 }
 
-// A bounded, deja-named listing: the Packages folder holds every WinGet app.
+// Bound both directory levels and filter package names before applying the cap.
 function wingetPackageBins(local, readdir) {
   const root = win32.join(local, "Microsoft", "WinGet", "Packages")
+  let packages
   try {
-    return readdir(root)
+    packages = readdir(root)
       .map(String)
-      .filter((name) => name.toLowerCase().includes("deja"))
+      .filter((name) => {
+        const lower = name.toLowerCase()
+        return lower.includes("deja") && !lower.includes("deja-dup")
+      })
       .sort()
       .slice(0, 20)
-      .map((name) => win32.join(root, name, "deja.exe"))
   } catch {
     return []
   }
+  const candidates = []
+  for (const name of packages) {
+    const directory = win32.join(root, name)
+    candidates.push(win32.join(directory, "deja.exe"))
+    try {
+      for (const sub of readdir(directory).map(String).sort().slice(0, 20)) {
+        candidates.push(win32.join(directory, sub, "deja.exe"))
+      }
+    } catch {
+      // A flat package remains usable when directory enumeration fails.
+    }
+  }
+  return candidates
 }
 
 // resolveDeja picks the binary in the order a user would expect: what they
