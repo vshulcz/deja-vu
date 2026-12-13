@@ -232,9 +232,14 @@ func TestDensestMessagesEdgeCasesAndReplayBenchHelper(t *testing.T) {
 		t.Fatal(err)
 	}
 	const replayQ = "check backpressure_throttle limit in worker_pool"
+	t.Setenv("CLAUDE_PROJECT_DIR", "/preset")
 	if !hookReplayFollowup(dir, scope, replayQ) {
 		t.Fatal("expected unprimed hookReplayFollowup to detect emitted <deja-recall>")
 	}
+	if got := os.Getenv("CLAUDE_PROJECT_DIR"); got != "/preset" {
+		t.Fatalf("CLAUDE_PROJECT_DIR = %q, want /preset", got)
+	}
+	_ = os.Unsetenv("CLAUDE_PROJECT_DIR")
 	if hookReplayFollowup(dir, scope, replayQ) {
 		t.Fatal("expected primed hookReplayFollowup to deduplicate replay follow-ups")
 	}
@@ -249,24 +254,14 @@ func TestDensestMessagesEdgeCasesAndReplayBenchHelper(t *testing.T) {
 	}
 	defer func() { measurePromptFn = prevMeasure }()
 
-	r, w, err := os.Pipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	origStdout := os.Stdout
-	os.Stdout = w
-	runErr := runBenchPrompt([]string{"--seed=42"})
-	_ = w.Close()
-	os.Stdout = origStdout
+	var runErr error
+	out := captureStdout(t, func() {
+		runErr = runBenchPrompt([]string{"--seed=42"})
+	})
 	if runErr != nil {
 		t.Fatalf("runBenchPrompt: %v", runErr)
 	}
-	var buf bytes.Buffer
-	if _, err := buf.ReadFrom(r); err != nil {
-		t.Fatal(err)
-	}
-	_ = r.Close()
-	if !strings.Contains(buf.String(), "replay dedup") {
-		t.Fatalf("expected replay dedup row in output:\n%s", buf.String())
+	if !strings.Contains(out, "replay dedup") {
+		t.Fatalf("expected replay dedup row in output:\n%s", out)
 	}
 }
