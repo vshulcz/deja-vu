@@ -808,53 +808,16 @@ func termStem(t string) string {
 	return string(r[:len(r)-2])
 }
 
-func autoRecallSessionForAsked(s model.Session, now time.Time, provenance bool, terms []string, asked string) string {
-	return autoRecallSessionForAskedWithLimit(s, now, provenance, terms, asked, 400, 2)
-}
-
-func autoRecallSessionForAskedWithLimit(s model.Session, now time.Time, provenance bool, terms []string, asked string, conclusionBudget, conclusionLimit int) string {
-	// A harness check has nothing to recall: it exists to prove the wiring
-	// works, and quoting it hands the reader a test fixture.
-	if isHarnessCheck(s) {
-		return ""
-	}
-	if conclusionBudget <= 0 {
-		conclusionBudget = 400
-	}
-	if conclusionLimit <= 0 {
-		conclusionLimit = 2
-	}
-	var problem string
-	var problems []string
-	var conclusions []string
-	var matched bool
-	var matchedAt map[int]bool
-	if len(terms) > 0 {
-		problems, conclusions, matchedAt = matchedLinesWithMatchesAskedUsers(s, terms, asked)
-		problem = strings.Join(problems, "\n")
-		matched = len(conclusions) > 0
-	} else {
-		// No question yet — this is the block handed over at session start.
-		// Nothing can be matched, and walking the transcript from the top takes
-		// the first two things the agent said, which are "let me look" and "I
-		// have found the file". What the session decided is at the end of it.
-		//
-		// digest.SubstantialConclusions picks the decision-carrying lines, newest
-		// first, and is what `deja share` prints under the same heading.
-		conclusions = digest.SubstantialConclusions(s, conclusionBudget, conclusionLimit)
-		matched = len(conclusions) > 0
-		if matched {
-			problem = sessionStartProblemForConclusions(s, conclusions)
-		}
-	}
+func fillFallbackProblemAndConclusions(s model.Session, terms []string, asked string, matched bool, matchedAt map[int]bool, problem string, conclusions []string, conclusionLimit int) (string, []string) {
 	fallbackStart := -1
 	fallbackEnd := len(s.Messages)
-	if len(terms) > 0 && !matched && problem != "" {
+	if len(terms) > 0 && !matched && (problem != "" || len(matchedAt) > 0) {
 		fallbackStart = earliestMatchIndex(len(s.Messages), matchedAt)
 		if fallbackStart >= 0 {
 			fallbackEnd = nextStandaloneUserTurn(s.Messages, matchedAt, fallbackStart)
 		}
 	}
+	var echoProblem string
 	for i, m := range s.Messages {
 		if i < fallbackStart {
 			continue
@@ -897,7 +860,14 @@ func autoRecallSessionForAskedWithLimit(s model.Session, now time.Time, provenan
 			// (#3412). prompt.Terms is what the recall side already searches
 			// on: no terms means there is nothing in the line to search for.
 			if problem == "" && !noiseMessage(m.Text) && len(prompt.Terms(text)) > 0 {
-				problem = firstLine(text, 160)
+				cand := firstLine(text, 160)
+				if len(terms) > 0 && nearCopy(cand, asked) {
+					if echoProblem == "" {
+						echoProblem = cand
+					}
+				} else {
+					problem = cand
+				}
 			}
 		case "assistant":
 			// The fallback is held to the same bar as the conclusions it
@@ -908,6 +878,52 @@ func autoRecallSessionForAskedWithLimit(s model.Session, now time.Time, provenan
 			}
 		}
 	}
+	if problem == "" && len(conclusions) == 0 {
+		problem = echoProblem
+	}
+	return problem, conclusions
+}
+
+func autoRecallSessionForAsked(s model.Session, now time.Time, provenance bool, terms []string, asked string) string {
+	return autoRecallSessionForAskedWithLimit(s, now, provenance, terms, asked, 400, 2)
+}
+
+func autoRecallSessionForAskedWithLimit(s model.Session, now time.Time, provenance bool, terms []string, asked string, conclusionBudget, conclusionLimit int) string {
+	// A harness check has nothing to recall: it exists to prove the wiring
+	// works, and quoting it hands the reader a test fixture.
+	if isHarnessCheck(s) {
+		return ""
+	}
+	if conclusionBudget <= 0 {
+		conclusionBudget = 400
+	}
+	if conclusionLimit <= 0 {
+		conclusionLimit = 2
+	}
+	var problem string
+	var problems []string
+	var conclusions []string
+	var matched bool
+	var matchedAt map[int]bool
+	if len(terms) > 0 {
+		problems, conclusions, matchedAt = matchedLinesWithMatchesAskedUsers(s, terms, asked)
+		problem = strings.Join(problems, "\n")
+		matched = len(conclusions) > 0
+	} else {
+		// No question yet — this is the block handed over at session start.
+		// Nothing can be matched, and walking the transcript from the top takes
+		// the first two things the agent said, which are "let me look" and "I
+		// have found the file". What the session decided is at the end of it.
+		//
+		// digest.SubstantialConclusions picks the decision-carrying lines, newest
+		// first, and is what `deja share` prints under the same heading.
+		conclusions = digest.SubstantialConclusions(s, conclusionBudget, conclusionLimit)
+		matched = len(conclusions) > 0
+		if matched {
+			problem = sessionStartProblemForConclusions(s, conclusions)
+		}
+	}
+	problem, conclusions = fillFallbackProblemAndConclusions(s, terms, asked, matched, matchedAt, problem, conclusions, conclusionLimit)
 	if problem == "" && len(conclusions) == 0 {
 		return ""
 	}

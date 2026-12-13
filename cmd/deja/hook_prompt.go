@@ -162,7 +162,9 @@ func runHookPromptMode(dir string, stdin io.Reader, stdout io.Writer, plain bool
 	seenFile := loadSeen(dir)
 	seen := seenFile.injected(input.SessionID)
 	terms, hasSpec, repeatAsked := classifyPromptAsk(seenFile, input.SessionID, asked)
-	advisories := collectPromptDirectAdvisories(dir, cwd, input.SessionID, asked, isSubagentPromptSession(dir, input), repeatAsked || !hasSpec, seen, nil, prevAssistant)
+	isSubagent := isSubagentPromptSession(dir, input)
+	subReader := isSubagent || isSpawnedReader(input.SessionID)
+	advisories := collectPromptDirectAdvisories(dir, cwd, input.SessionID, asked, isSubagent, repeatAsked || !hasSpec, seen, nil, prevAssistant)
 	failNudge := failureNudge(dir, asked)
 	// Nobody asked. A harness delivers its own plumbing as the next user turn —
 	// a finished background task, a system reminder, a slash command's envelope
@@ -245,7 +247,7 @@ func runHookPromptMode(dir string, stdin io.Reader, stdout io.Writer, plain bool
 	// nothing (#2534). Their own per-reader key and the block fingerprint still
 	// stop the same agent being handed the same thing twice.
 	var inProject map[string]bool
-	if !isSpawnedReader(input.SessionID) {
+	if !subReader {
 		inProject = seenFile.recentInProject(projectKey, injectionCooldown)
 	}
 	skip := promptHookSkipSet(recent, inProject)
@@ -306,7 +308,7 @@ func runHookPromptMode(dir string, stdin io.Reader, stdout io.Writer, plain bool
 	// this machine's transcripts 582 such blocks in a month were followed by a
 	// recall 0 times and by a file action the instructions did not already name
 	// 5 times: 18% of every token deja injected, at 53k tokens an action.
-	localWorth := effectiveDigestWorth(worthDigest, seen, input.SessionID, ss, terms)
+	localWorth := effectiveDigestWorth(worthDigest, seen, input.SessionID, isSubagent, ss, terms)
 	body, shown, fullDigest, built := buildPromptBlockCandidate(dir, cwd, input.SessionID, asked, nudge, rejectedWarning, ss, ranked, matched, strong, idfOf, terms, confident, localWorth, seen, skip, extraMatches)
 	if !built {
 		return emitCommittedNudgeOnly(dir, cwd, input.SessionID, asked, advisories, failNudge, ranked, matched, strong, skip, true, plain, stdout)
@@ -320,7 +322,7 @@ func runHookPromptMode(dir string, stdin io.Reader, stdout io.Writer, plain bool
 	latestSeen := latestFile.Injected(input.SessionID)
 	keptAdv, freshAdvToks := filterFreshPromptAdvisories(advisories, latestSeen)
 	latestNudge := joinPromptAdvisories(joinAdvisoryItems(keptAdv), failNudge)
-	latestWorth := effectiveDigestWorth(worthDigest, latestSeen, input.SessionID, ss, terms)
+	latestWorth := effectiveDigestWorth(worthDigest, latestSeen, input.SessionID, isSubagent, ss, terms)
 	if len(keptAdv) != len(advisories) || latestWorth != localWorth {
 		body, shown, fullDigest, built = buildPromptBlockCandidate(dir, cwd, input.SessionID, asked, latestNudge, rejectedWarning, ss, ranked, matched, strong, idfOf, terms, confident, latestWorth, latestSeen, skip, extraMatches)
 		if !built {
@@ -373,7 +375,11 @@ func runHookPromptMode(dir string, stdin io.Reader, stdout io.Writer, plain bool
 	// Stamped, because the question is answered again once the window passes,
 	// where a block fingerprint holds for the life of the session.
 	seenTx.RecordForProject(input.SessionID, "", askKey(terms))
-	recordSeenSessionsFor(seenTx, input.SessionID, projectKey, shown)
+	seenProject := projectKey
+	if subReader {
+		seenProject = ""
+	}
+	recordSeenSessionsFor(seenTx, input.SessionID, seenProject, shown)
 	showLine := confident && notesHaveReader() && dejaVuLineDue(dir, input.SessionID)
 	releaseSeenLock()
 	out := frameRecall(body)
@@ -417,11 +423,11 @@ func tryTurn0PromptHandoff(dir string, input promptHookInput, asked, cwd string,
 	return false, true, true, nil
 }
 
-func effectiveDigestWorth(worthDigest bool, seen map[string]bool, sessionID string, ss []model.Session, terms []string) bool {
+func effectiveDigestWorth(worthDigest bool, seen map[string]bool, sessionID string, isSubagent bool, ss []model.Session, terms []string) bool {
 	if !worthDigest {
 		return false
 	}
-	if !isSpawnedReader(sessionID) && !digestBudgetSpent(seen, sessionID) {
+	if !isSubagent && !isSpawnedReader(sessionID) && !digestBudgetSpent(seen, sessionID) {
 		return true
 	}
 	return search.AskedBefore(ss[0], terms) != ""

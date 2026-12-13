@@ -431,33 +431,90 @@ func parallelChunks(n int, fn func(i int)) {
 	wg.Wait()
 }
 
-// densestMessages keeps the cap best messages by how many distinct terms each
-// one carries, in original order so the exchange still reads as a conversation.
+// densestMessages keeps the cap best messages weighted by inverse session
+// frequency and term order, retaining any immediate assistant reply so a
+// matched prompt keeps its conclusion.
 func densestMessages(msgs []model.Message, low, terms []string, limit int) []model.Message {
-	type scored struct {
-		i, hits int
+	if len(terms) == 0 || limit <= 0 {
+		return nil
 	}
-	hitsAt := make([]int, len(msgs))
+	type scored struct {
+		i, score int
+	}
+	hitsAt := make([][]bool, len(msgs))
 	parallelChunks(len(msgs), func(i int) {
-		for _, t := range terms {
-			if strings.Contains(low[i], t) {
-				hitsAt[i]++
+		var row []bool
+		for j := range terms {
+			if search.TermHitsLowered(low[i], terms[j:j+1]) > 0 {
+				if row == nil {
+					row = make([]bool, len(terms))
+				}
+				row[j] = true
 			}
 		}
+		hitsAt[i] = row
 	})
-	var ranked []scored
-	for i, hits := range hitsAt {
-		if hits > 0 {
-			ranked = append(ranked, scored{i, hits})
+	termDF := make([]int, len(terms))
+	for _, row := range hitsAt {
+		for j, matched := range row {
+			if matched {
+				termDF[j]++
+			}
 		}
 	}
-	sort.SliceStable(ranked, func(a, b int) bool { return ranked[a].hits > ranked[b].hits })
-	if len(ranked) > limit {
-		ranked = ranked[:limit]
+	selective := make([]bool, len(terms))
+	hasSelective := false
+	for j, df := range termDF {
+		if df > 0 && df*4 < len(msgs) {
+			selective[j] = true
+			hasSelective = true
+		}
 	}
-	keep := make(map[int]bool, len(ranked))
+	var ranked []scored
+	for i, row := range hitsAt {
+		if row == nil {
+			continue
+		}
+		if hasSelective {
+			matchedSelective := false
+			for j, matched := range row {
+				if matched && selective[j] {
+					matchedSelective = true
+					break
+				}
+			}
+			if !matchedSelective {
+				continue
+			}
+		}
+		score := 0
+		for j, matched := range row {
+			if !matched {
+				continue
+			}
+			df := max(1, termDF[j])
+			score += (1000*len(msgs))/df + (len(terms)-j)*8
+		}
+		if score > 0 {
+			ranked = append(ranked, scored{i, score})
+		}
+	}
+	sort.SliceStable(ranked, func(a, b int) bool { return ranked[a].score > ranked[b].score })
+	keep := make(map[int]bool, min(limit, len(msgs)))
 	for _, r := range ranked {
+		if !hasSelective && len(keep) > 0 && r.score*3 < ranked[0].score*2 {
+			break
+		}
+		if len(keep) >= limit {
+			break
+		}
 		keep[r.i] = true
+		for k := r.i + 1; k < len(msgs) && k <= r.i+4 && len(keep) < limit; k++ {
+			if msgs[k].Role == "user" {
+				break
+			}
+			keep[k] = true
+		}
 	}
 	out := make([]model.Message, 0, len(keep))
 	for i, m := range msgs {

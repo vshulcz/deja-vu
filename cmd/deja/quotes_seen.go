@@ -2,6 +2,8 @@ package main
 
 import (
 	"strings"
+
+	"github.com/vshulcz/deja-vu/internal/evidence"
 )
 
 // A quote is not news because it arrived under a different session id.
@@ -21,30 +23,45 @@ func quoteKey(text string) string {
 	return quoteSeenPrefix + shortHash(strings.Join(strings.Fields(text), " "))
 }
 
+// recallQuotePrefixes lists every author/provenance label emitted before a
+// recalled line so the same sentence under a legacy and modern label shares a
+// quoteKey. Keep "Ran: " out so command receipts remain distinct from prose.
+var recallQuotePrefixes = []string{
+	evidence.LabelUserRule,
+	evidence.LabelTakenBack,
+	evidence.LabelUnmarked,
+	evidence.LabelOutputOrder,
+	evidence.LabelModel,
+	evidence.LabelModelSaid,
+	evidence.LabelParent,
+	evidence.LabelNote,
+	evidence.LabelRepo,
+	evidence.LabelAgent,
+	evidence.LabelUser,
+	"Assistant: ",
+}
+
 // isRecallQuote reports whether the line is one of the quoted excerpts, and
 // returns what it quotes.
 func isRecallQuote(line string) (string, bool) {
 	t := strings.TrimSpace(line)
-	for _, p := range []string{"- User: ", "- Assistant: "} {
-		if rest, ok := strings.CutPrefix(t, p); ok {
-			return rest, true
+	rest, ok := strings.CutPrefix(t, "- ")
+	if !ok || strings.HasPrefix(rest, "Session: ") || strings.HasPrefix(rest, "**") {
+		return "", false
+	}
+	for _, p := range recallQuotePrefixes {
+		if body, matched := strings.CutPrefix(rest, p); matched {
+			return body, true
 		}
 	}
-	// Every other line under a session is a quote too, under its author's
-	// label ("Ran: ", "User said (this project): "). Counted only by the two
-	// labels above, a session whose lines all carried another one was dropped
-	// as if it had said nothing, while the line crediting it stayed.
-	if rest, ok := strings.CutPrefix(t, "- "); ok && !strings.HasPrefix(rest, "Session: ") && !strings.HasPrefix(rest, "**") {
-		return rest, true
-	}
-	return "", false
+	return rest, true
 }
 
 // isRecallHeader reports whether the line opens a session's entry.
 func isRecallHeader(line string) bool {
 	t := strings.TrimSpace(line)
 	return strings.HasPrefix(t, "✓ recalled from ") ||
-		(strings.HasPrefix(t, "- **") && strings.Contains(t, "` "))
+		(strings.HasPrefix(t, "- **") && (strings.Contains(t, "` ") || strings.HasSuffix(t, "`:") || strings.Contains(t, "`: ")))
 }
 
 // withoutSeenQuotes drops the quoted lines this agent session has already been
