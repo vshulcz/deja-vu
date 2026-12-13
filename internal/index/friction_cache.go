@@ -1,15 +1,10 @@
 package index
 
 import (
-	"bytes"
-
 	"cmp"
 	"crypto/sha256"
-	"encoding/gob"
 	"errors"
-	"github.com/vshulcz/deja-vu/internal/atomicfile"
 	"io"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -136,11 +131,14 @@ func loadOrUpdateFrictionCache(dir string, m Manifest) (frictionSidecar, error) 
 	recordsPath := filepath.Join(dir, "records.bin")
 	var baseSessions map[string]FrictionSessionCache
 	if scExists {
-		if disk, err := readFrictionSidecar(sidecarPath); err == nil &&
+		var disk frictionSidecar
+		if readGob(sidecarPath, &disk) == nil &&
 			disk.Version == frictionSidecarVersion &&
-			disk.RecordsSize == m.RecordsSize &&
-			frictionLogPrefixIs(recordsPath, m.RecordsSize, disk.LogFP) {
-			if disk.Generation == m.Generation && frictionCacheComplete(disk, m) {
+			disk.Sessions != nil &&
+			disk.Generation == m.Generation &&
+			m.RecordsSize >= disk.RecordsSize &&
+			(disk.RecordsSize == 0 || frictionLogPrefixIs(recordsPath, disk.RecordsSize, disk.LogFP)) {
+			if disk.RecordsSize == m.RecordsSize && frictionCacheComplete(disk, m) {
 				storeFrictionMemo(dir, m, scExists, scSize, scMod, disk)
 				return disk, nil
 			}
@@ -148,7 +146,7 @@ func loadOrUpdateFrictionCache(dir string, m Manifest) (frictionSidecar, error) 
 		}
 	}
 	if baseSessions == nil {
-		baseSessions = reusableFrictionMemoSessions(dir, m, scExists, scSize, scMod)
+		baseSessions = reusableFrictionMemoSessions(recordsPath, dir, m, scExists, scSize, scMod)
 	}
 
 	nextSessions := make(map[string]FrictionSessionCache, len(m.Sessions))
@@ -179,7 +177,9 @@ func loadOrUpdateFrictionCache(dir string, m Manifest) (frictionSidecar, error) 
 		LogFP:       fp,
 		Sessions:    nextSessions,
 	}
-	_ = writeFrictionSidecarAtomic(sidecarPath, built)
+	if err := writeGobAtomic(sidecarPath, built); err != nil {
+		return frictionSidecar{}, err
+	}
 	scExists, scSize, scMod = statSidecar(sidecarPath)
 	storeFrictionMemo(dir, m, scExists, scSize, scMod, built)
 	return built, nil
@@ -334,16 +334,29 @@ func lookupFrictionMemo(dir string, m Manifest, scExists bool, scSize, scMod int
 	return frictionCacheMemo.cache, true
 }
 
-func reusableFrictionMemoSessions(dir string, m Manifest, scExists bool, scSize, scMod int64) map[string]FrictionSessionCache {
+func reusableFrictionMemoSessions(recordsPath, dir string, m Manifest, scExists bool, scSize, scMod int64) map[string]FrictionSessionCache {
 	frictionCacheMemo.mu.Lock()
 	defer frictionCacheMemo.mu.Unlock()
 	if frictionCacheMemo.dir != dir ||
-		frictionCacheMemo.recordsSize != m.RecordsSize ||
+		frictionCacheMemo.generation != m.Generation ||
+		m.RecordsSize < frictionCacheMemo.recordsSize ||
 		frictionCacheMemo.sidecarExists != scExists ||
 		(scExists && (frictionCacheMemo.sidecarSize != scSize || frictionCacheMemo.sidecarModNano != scMod)) {
 		return nil
 	}
+	if frictionCacheMemo.recordsSize > 0 && !frictionLogPrefixIs(recordsPath, frictionCacheMemo.recordsSize, frictionCacheMemo.cache.LogFP) {
+		return nil
+	}
 	return frictionCacheMemo.cache.Sessions
+}
+
+func invalidateFrictionMemo(dir string) {
+	frictionCacheMemo.mu.Lock()
+	if frictionCacheMemo.dir == dir {
+		frictionCacheMemo.dir = ""
+		frictionCacheMemo.cache = frictionSidecar{}
+	}
+	frictionCacheMemo.mu.Unlock()
 }
 
 func storeFrictionMemo(dir string, m Manifest, scExists bool, scSize, scMod int64, cache frictionSidecar) {
@@ -366,24 +379,4 @@ func frictionLogPrefixIs(recordsPath string, size int64, fp []byte) bool {
 	var want [sha256.Size]byte
 	copy(want[:], fp)
 	return logPrefixIs(recordsPath, size, want)
-}
-
-func readFrictionSidecar(path string) (frictionSidecar, error) {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return frictionSidecar{}, err
-	}
-	var out frictionSidecar
-	if err := gob.NewDecoder(bytes.NewReader(data)).Decode(&out); err != nil {
-		return frictionSidecar{}, err
-	}
-	return out, nil
-}
-
-func writeFrictionSidecarAtomic(path string, sc frictionSidecar) error {
-	var buf bytes.Buffer
-	if err := gob.NewEncoder(&buf).Encode(sc); err != nil {
-		return err
-	}
-	return atomicfile.Write(path, buf.Bytes(), 0o600)
 }

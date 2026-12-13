@@ -214,6 +214,7 @@ func Stamp(dir string) string {
 func invalidateManifestCache(dir string) {
 	invalidateSnapshot(dir)
 	invalidateExperienceMemo(dir)
+	invalidateFrictionMemo(dir)
 }
 
 // The token catalog is every distinct token in the corpus — 4M strings on a
