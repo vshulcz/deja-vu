@@ -1,7 +1,7 @@
 // Pure path, binary resolution, stand-down, and prompt/input helpers for the
 // Orca v2 trusted-worker plugin.
 
-import { accessSync, constants, readFileSync, statSync } from "node:fs"
+import { accessSync, constants, readdirSync, readFileSync, statSync } from "node:fs"
 import { homedir } from "node:os"
 import { delimiter, join } from "node:path"
 
@@ -19,10 +19,10 @@ export function orcaRoots(env = process.env, home = homedir(), platform = proces
   return [join(base, "orca"), join(base, "Orca")]
 }
 
-function isExecutableFile(p) {
+function isExecutableFile(p, platform = process.platform) {
   try {
     if (!statSync(p).isFile()) return false
-    accessSync(p, constants.X_OK)
+    if (platform !== "win32") accessSync(p, constants.X_OK)
     return true
   } catch {
     return false
@@ -30,14 +30,32 @@ function isExecutableFile(p) {
 }
 
 function findOnPath(exe, env = process.env, exists = isExecutableFile, platform = process.platform) {
-  const pathVal = env.PATH || (platform === "win32" ? env.Path : "") || ""
+  let pathVal = env.PATH || ""
+  if (!pathVal && platform === "win32") {
+    const key = Object.keys(env).find((k) => k.toUpperCase() === "PATH")
+    pathVal = key ? env[key] || "" : ""
+  }
   if (!pathVal) return ""
+  const names = [exe]
+  if (platform === "win32") {
+    const base = exe.replace(/\.exe$/i, "")
+    const extKey = Object.keys(env).find((k) => k.toUpperCase() === "PATHEXT")
+    const exts = (extKey ? env[extKey] : "") || ".COM;.EXE;.BAT;.CMD"
+    for (const e of exts.split(";")) {
+      // execFile cannot spawn .cmd/.bat shims without a shell, so only resolve .exe/.com.
+      if (!/^\.(exe|com)$/i.test(e.trim())) continue
+      const n = base + e.trim().toLowerCase()
+      if (!names.includes(n)) names.push(n)
+    }
+  }
   const sep = platform === "win32" ? ";" : delimiter
   for (const rawDir of pathVal.split(sep)) {
     const dir = rawDir.trim().replace(/^"(.*)"$/, "$1")
     if (!dir) continue
-    const candidate = join(dir, exe)
-    if (exists(candidate)) return candidate
+    for (const name of names) {
+      const candidate = join(dir, name)
+      if (exists(candidate)) return candidate
+    }
   }
   return ""
 }
@@ -45,12 +63,25 @@ function findOnPath(exe, env = process.env, exists = isExecutableFile, platform 
 export function wellKnown(home = homedir(), platform = process.platform, env = process.env) {
   if (platform === "win32") {
     const local = env?.LOCALAPPDATA || join(home, "AppData", "Local")
+    const user = env?.USERPROFILE || home
+    const winget = join(local, "Microsoft", "WinGet")
+    const packages = []
+    try {
+      const dirs = readdirSync(join(winget, "Packages")).filter((d) => /^vshulcz\.deja(_|$)/i.test(d))
+      for (const d of dirs.slice(0, 8)) packages.push(join(winget, "Packages", d, "deja.exe"))
+    } catch {}
+    const scoop = [join(user, "scoop", "shims", "deja.exe")]
+    if (env?.SCOOP) scoop.unshift(join(env.SCOOP, "shims", "deja.exe"))
     return [
       join(local, "deja", "bin", "deja.exe"),
       join(local, "Programs", "deja", "deja.exe"),
-      join(home, "go", "bin", "deja.exe"),
+      join(user, "go", "bin", "deja.exe"),
       join(home, ".local", "bin", "deja.exe"),
       join(home, "bin", "deja.exe"),
+      join(user, ".cargo", "bin", "deja.exe"),
+      join(winget, "Links", "deja.exe"),
+      ...packages,
+      ...scoop,
     ]
   }
   return [
@@ -58,6 +89,8 @@ export function wellKnown(home = homedir(), platform = process.platform, env = p
     "/usr/local/bin/deja",
     join(home, ".local", "bin", "deja"),
     join(home, "bin", "deja"),
+    join(home, ".cargo", "bin", "deja"),
+    "/home/linuxbrew/.linuxbrew/bin/deja",
   ]
 }
 
