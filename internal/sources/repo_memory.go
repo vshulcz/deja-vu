@@ -329,6 +329,11 @@ func AddRepoEntries(root string, entries []RepoEntry) ([]RepoEntry, error) {
 		}
 		if e.ID == "" {
 			e.ID = RepoEntryID(e.Kind, e.Text)
+		} else {
+			// Fold a supplied id the way the read path folds it, or an id
+			// that came in with whitespace around it never matches the entry
+			// it names and is added again on every call.
+			e.ID = CleanRepoText(strings.TrimSpace(e.ID))
 		}
 		e.Files = CleanRepoFiles(e.Files)
 		e.Commit = CleanRepoCommit(e.Commit)
@@ -724,13 +729,28 @@ const repoConfigMax = repoFileMax
 // readRepoConfig reads one of those list files through the cap. A file at the
 // cap is parsed as far as it goes: the worst case is a path at the end of an
 // oversized list is ignored, not that the process reads a gigabyte.
+//
+// One byte past the cap tells us the file went on, and the line that byte
+// lands in is cut in half. A partial path is a prefix of a longer one -
+// "/srv/repo" is how "/srv/repo-staging" starts - so the incomplete tail is
+// dropped rather than read as a path of its own.
 func readRepoConfig(path string) ([]byte, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = f.Close() }()
-	return io.ReadAll(io.LimitReader(f, repoConfigMax))
+	b, err := io.ReadAll(io.LimitReader(f, repoConfigMax+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(b) > repoConfigMax {
+		if i := bytes.LastIndexByte(b, '\n'); i >= 0 {
+			return b[:i+1], nil
+		}
+		return nil, nil
+	}
+	return b, nil
 }
 
 // repoListPath is where deja keeps the repo memory files it has seen, beside
