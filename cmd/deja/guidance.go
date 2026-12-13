@@ -706,6 +706,13 @@ func guidanceStatus(harness string) string {
 	}
 	b, err := os.ReadFile(path)
 	if err != nil {
+		// The primary path is where deja writes; it is not the only place the
+		// harness reads. Check the others before calling the guidance missing.
+		for _, alt := range guidanceReadPaths(harness) {
+			if ab, aerr := os.ReadFile(alt); aerr == nil && len(strings.TrimSpace(string(ab))) > 0 {
+				return "written"
+			}
+		}
 		return "missing"
 	}
 	// An empty file is an interrupted write, not guidance — the one shape
@@ -720,6 +727,24 @@ func guidanceStatus(harness string) string {
 		return "written"
 	}
 	return "absent"
+}
+
+// guidanceReadPaths are files, besides guidancePath, that count as the
+// harness's guidance when doctor looks. They are read-only: guidancePath stays
+// the one place install and uninstall write. Antigravity loads the plugin's
+// rules/AGENTS.md, which `install antigravity-auto` writes, and the shared
+// ~/.agents/skills skill, so a machine with either was reported "missing"
+// because the plugin's own skills/ copy only exists after a plain
+// `install antigravity` (#6663). guidanceStatus runs no marker check on these,
+// so list only files deja owns whole; a shared user file must never be added.
+func guidanceReadPaths(harness string) []string {
+	if harness == "antigravity" {
+		return []string{
+			antigravityRulesPath(),
+			sharedSkillPath(),
+		}
+	}
+	return nil
 }
 
 // ownGuidanceFile names the manual a harness's own install target writes,
