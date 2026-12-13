@@ -765,7 +765,7 @@ func antigravityCompactionToolCalls(line []byte, start, end int64) ([]Transcript
 		}
 		if declared == "" && tc.Args != nil {
 			for _, k := range []string{"TargetFile", "AbsolutePath", "Path", "cwd", "Cwd", "where"} {
-				p := decodeURIPath(strings.TrimPrefix(antigravityArg(tc.Args, k), "file://"))
+				p := antigravityArgPath(antigravityArg(tc.Args, k))
 				if p == "" {
 					continue
 				}
