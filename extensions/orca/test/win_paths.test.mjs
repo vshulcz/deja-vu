@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { join, win32 } from "node:path"
 import test from "node:test"
 
 import { resolveDeja, wellKnown } from "../lib.mjs"
@@ -10,16 +10,16 @@ const home = "C:\\Users\\u"
 const only = (...paths) => (p) => paths.includes(p)
 
 test("resolveDeja reads Windows Path case-insensitively and strips quotes", () => {
-  const want = join("C:\\tools", "deja.exe")
+  const want = win32.join("C:\\tools", "deja.exe")
   const got = resolveDeja({ Path: '"C:\\tools";C:\\other' }, home, only(want), "win32")
   assert.equal(got, want)
 })
 
 test("resolveDeja resolves spawnable PATHEXT entries but not .cmd shims on win32", () => {
-  const com = join("C:\\shim", "deja.com")
+  const com = win32.join("C:\\shim", "deja.com")
   const env = { PATH: "C:\\shim", PATHEXT: ".CMD;.COM" }
   assert.equal(resolveDeja(env, home, only(com), "win32"), com)
-  assert.equal(resolveDeja(env, home, only(join("C:\\shim", "deja.cmd")), "win32"), "deja.exe")
+  assert.equal(resolveDeja(env, home, only(win32.join("C:\\shim", "deja.cmd")), "win32"), "deja.exe")
 })
 
 test("wellKnown lists Scoop, Cargo, WinGet Links on win32", () => {
@@ -55,7 +55,7 @@ test("wellKnown lists Cargo and Linuxbrew on posix", () => {
 
 test("precedence: DEJA_BIN, then PATH, then well-known", () => {
   const explicit = "C:\\x\\deja.exe"
-  const onPath = join("C:\\p", "deja.exe")
+  const onPath = win32.join("C:\\p", "deja.exe")
   const known = join(home, "scoop", "shims", "deja.exe")
   const all = only(explicit, onPath, known)
   const env = { DEJA_BIN: explicit, PATH: "C:\\p", USERPROFILE: home, LOCALAPPDATA: "C:\\L" }

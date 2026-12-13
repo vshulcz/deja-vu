@@ -3,7 +3,7 @@
 
 import { accessSync, constants, readdirSync, readFileSync, statSync } from "node:fs"
 import { homedir } from "node:os"
-import { delimiter, join } from "node:path"
+import { delimiter, join, win32 } from "node:path"
 
 export function orcaRoots(env = process.env, home = homedir(), platform = process.platform) {
   const override = env.DEJA_ORCA_ROOT?.trim()
@@ -53,8 +53,8 @@ function findOnPath(exe, env = process.env, exists = isExecutableFile, platform 
     const dir = rawDir.trim().replace(/^"(.*)"$/, "$1")
     if (!dir) continue
     for (const name of names) {
-      const candidate = join(dir, name)
-      if (exists(candidate)) return candidate
+      const candidate = (platform === "win32" ? win32.join : join)(dir, name)
+      if (exists(candidate, platform)) return candidate
     }
   }
   return ""
@@ -104,12 +104,12 @@ export function resolveDeja(
   const fromEnv = env.DEJA_BIN?.trim()
   if (fromEnv) {
     if (!fromEnv.includes("/") && !fromEnv.includes("\\")) return fromEnv
-    if (exists(fromEnv)) return fromEnv
+    if (exists(fromEnv, platform)) return fromEnv
   }
   const onPath = findOnPath(exe, env, exists, platform)
   if (onPath) return onPath
   for (const candidate of wellKnown(home, platform, env)) {
-    if (exists(candidate)) return candidate
+    if (exists(candidate, platform)) return candidate
   }
   return exe
 }

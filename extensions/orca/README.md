@@ -10,7 +10,7 @@ Orca v2 `trusted-worker` plugin for `deja` — brings session memory across fift
 
 ## Install
 
-Requirements: [`deja`](https://github.com/vshulcz/deja-vu#install) on `PATH` (or installed under `~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin`, `~/bin`, or `%LOCALAPPDATA%\Programs\deja`, `~/.cargo/bin`, Linuxbrew, WinGet, or Scoop; on Windows only `.exe`/`.com` binaries are resolved from `PATH`).
+Requirements: [`deja`](https://github.com/vshulcz/deja-vu#install) on `PATH` (or installed under `~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin`, `~/bin`, or `%LOCALAPPDATA%\Programs\deja`).
 
 Install the plugin directory `extensions/orca` in Orca (`>=1.4.248`).
 
