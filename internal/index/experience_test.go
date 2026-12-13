@@ -2739,3 +2739,30 @@ func TestLiveSignalHygieneRegressions(t *testing.T) {
 		t.Fatalf("expected real npm install pivot bullmq -> pg-boss, got %+v", proseItems)
 	}
 }
+
+func TestExperienceMeasurementTokensAreNotPivotCandidates(t *testing.T) {
+	for _, tok := range []string{"120ms", "2.5gb", "512kb", "60fps", "24h", "16px", "3.2gb", "100%"} {
+		if !isMeasurementToken(tok) {
+			t.Errorf("isMeasurementToken(%q) = false, want true", tok)
+		}
+		if isPivotCandidateToken(tok, false) {
+			t.Errorf("isPivotCandidateToken(%q) = true, want false for a measurement", tok)
+		}
+	}
+	// Identifiers that merely start with a digit, or carry one, are not
+	// measurements and stay eligible.
+	for _, tok := range []string{"k8s", "grpc2", "utf8", "sha256", "h264"} {
+		if isMeasurementToken(tok) {
+			t.Errorf("isMeasurementToken(%q) = true, want false", tok)
+		}
+		if !isPivotCandidateToken(tok, false) {
+			t.Errorf("isPivotCandidateToken(%q) = false, want true for a tech identifier", tok)
+		}
+	}
+	// Unit nouns carry no pivot on their own.
+	for _, tok := range []string{"bytes", "tokens", "seconds", "limit", "chunk", "batches"} {
+		if isPivotCandidateToken(tok, false) {
+			t.Errorf("isPivotCandidateToken(%q) = true, want false for a unit noun", tok)
+		}
+	}
+}

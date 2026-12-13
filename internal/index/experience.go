@@ -30,7 +30,7 @@ import (
 
 const (
 	experienceSidecarFile    = "experience.gob"
-	experienceSidecarVersion = 8
+	experienceSidecarVersion = 9
 	experienceWhyMaxRunes    = 140
 	experienceCardMaxBytes   = 220
 	maxExpSessionMessages    = 1600
@@ -3609,8 +3609,9 @@ func isPivotCandidateToken(tok string, quoted bool) bool {
 	if runes < 3 || runes > 48 {
 		return false
 	}
-	// Reject pure integers, versions, or hex hashes.
-	if isDigitsOrHex(tok) || isNumericOrVersionToken(tok) {
+	// Reject pure integers, versions, hex hashes, and measurements such as
+	// 120ms or 2.5gb: they name a quantity, not a tool or an approach.
+	if isDigitsOrHex(tok) || isNumericOrVersionToken(tok) || isMeasurementToken(tok) {
 		return false
 	}
 	low := strings.ToLower(tok)
@@ -3817,6 +3818,33 @@ func isNumericOrVersionToken(s string) bool {
 		}
 	}
 	return hasDigit
+}
+
+// expMeasurementUnits are the suffixes that turn a number into a measurement.
+// A bare "d" is deliberately absent so 3d survives as a tech identifier.
+var expMeasurementUnits = map[string]bool{
+	"%": true, "x": true,
+	"b": true, "kb": true, "mb": true, "gb": true, "tb": true, "pb": true,
+	"kib": true, "mib": true, "gib": true, "tib": true,
+	"ns": true, "us": true, "ms": true, "s": true, "sec": true, "secs": true,
+	"m": true, "min": true, "mins": true, "h": true, "hr": true, "hrs": true,
+	"hz": true, "khz": true, "mhz": true, "ghz": true,
+	"fps": true, "kbps": true, "mbps": true, "gbps": true, "rpm": true,
+	"px": true, "pt": true, "em": true, "rem": true,
+}
+
+// isMeasurementToken reports whether tok is a number with a unit suffix, such
+// as 120ms, 2.5gb, 512kb, 100% or 60fps. Identifiers that merely start with a
+// digit, like 3d, are not measurements.
+func isMeasurementToken(tok string) bool {
+	i := 0
+	for i < len(tok) && ((tok[i] >= '0' && tok[i] <= '9') || tok[i] == '.' || tok[i] == '_') {
+		i++
+	}
+	if i == 0 || i == len(tok) {
+		return false
+	}
+	return expMeasurementUnits[strings.ToLower(tok[i:])]
 }
 
 func isProjectSelfSubject(project, sub string) bool {
@@ -4567,7 +4595,13 @@ var expSyntaxStopwords = map[string]bool{
 	"type": true, "types": true, "list": true, "lists": true,
 	"next": true, "previous": true, "other": true, "same": true, "different": true,
 	"internal": true,
-	"давай":    true, "хорошо": true, "ладно": true, "тест": true, "тесты": true,
+	"byte":     true, "bytes": true, "token": true, "tokens": true, "second": true,
+	"seconds": true, "millisecond": true, "milliseconds": true, "minute": true,
+	"minutes": true, "hour": true, "hours": true, "limit": true, "limits": true,
+	"chunk": true, "chunks": true, "batch": true, "batches": true, "row": true,
+	"rows": true, "percent": true, "percentage": true, "ms": true, "kb": true,
+	"mb": true, "gb": true, "fps": true,
+	"давай": true, "хорошо": true, "ладно": true, "тест": true, "тесты": true,
 	"файл": true, "файлы": true, "ошибка": true, "ошибки": true, "результат": true,
 	"код": true, "метод": true, "класс": true, "строка": true, "значение": true,
 	"далее": true, "дальше": true, "проверим": true, "сделаем": true, "можно": true,
