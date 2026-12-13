@@ -28,7 +28,7 @@ func TestWindsurfURIAndTimestamp(t *testing.T) {
 			name:        "windows drive workspace URI",
 			workspace:   "file:///C:/dev/proj",
 			wantProject: "dev/proj",
-			wantWork:    "/C:/dev/proj",
+			wantWork:    "C:/dev/proj",
 		},
 		{
 			name:        "empty workspace falls back to git root URI",
@@ -42,7 +42,7 @@ func TestWindsurfURIAndTimestamp(t *testing.T) {
 			workspace:   "",
 			gitRoot:     "file:///C:/work/my%20service",
 			wantProject: "work/my service",
-			wantGit:     "/C:/work/my service",
+			wantGit:     "C:/work/my service",
 		},
 		{
 			name:        "plain path with literal percent kept untouched",
