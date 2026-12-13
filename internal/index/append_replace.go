@@ -424,7 +424,7 @@ func deadWordsOf(path string, t *recordTables, offs []int64, unindexed bool) (bu
 }
 
 // logStampedFiles are the sidecars that carry the record log's fingerprint.
-var logStampedFiles = []string{recordOffsetsFile, frictionTextsFile, experienceSidecarFile}
+var logStampedFiles = []string{recordOffsetsFile, frictionTextsFile, experienceSidecarFile, frictionSidecarFile}
 
 // restamp replaces the fingerprint before with after in the file at p, if it
 // carries it.
@@ -441,6 +441,9 @@ func restamp(p string, before, after [sha256.Size]byte) {
 	_ = writeFileAtomic(p, b)
 	if filepath.Base(p) == experienceSidecarFile {
 		invalidateExperienceMemo(filepath.Dir(p))
+	}
+	if filepath.Base(p) == frictionSidecarFile {
+		invalidateFrictionMemo(filepath.Dir(p))
 	}
 }
 
