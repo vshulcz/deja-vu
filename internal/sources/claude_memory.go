@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/vshulcz/deja-vu/internal/model"
 	"github.com/vshulcz/deja-vu/internal/redact"
@@ -38,7 +39,7 @@ func (e ClaudeMemoryEntry) Summary() string {
 	var out string
 	switch {
 	case desc != "" && body != "":
-		if len(desc) >= 120 || strings.Contains(strings.ToLower(desc), strings.ToLower(body)) {
+		if utf8.RuneCountInString(desc) >= 120 || strings.Contains(strings.ToLower(desc), strings.ToLower(body)) {
 			out = desc
 		} else {
 			out = desc + " — " + body
@@ -273,7 +274,7 @@ func parseClaudeMemoryIndexFile(full, memDir string, de os.DirEntry, loadedFiles
 		if cleaned == "" {
 			continue
 		}
-		if target != "" && loadedFiles[strings.ToLower(filepath.Base(target))] {
+		if target != "" && loadedFiles[strings.ToLower(claudeMemoryLinkBase(target))] {
 			continue
 		}
 		out = append(out, ClaudeMemoryEntry{
@@ -328,11 +329,14 @@ func readClaudeMemoryFile(full string) (string, time.Time, bool) {
 
 func splitClaudeFrontmatter(text string) (map[string]string, string) {
 	fm := map[string]string{}
-	trimmed := strings.TrimLeft(text, " \t\n")
-	if !strings.HasPrefix(trimmed, "---\n") {
+	trimmed := strings.TrimLeft(strings.TrimPrefix(strings.TrimLeft(text, " \t\n"), "\uFEFF"), " \t\n")
+	if !strings.HasPrefix(trimmed, "---") {
 		return fm, text
 	}
-	rest := trimmed[len("---\n"):]
+	openLine, rest, hasNL := strings.Cut(trimmed, "\n")
+	if !hasNL || strings.Trim(openLine[len("---"):], " \t\r") != "" {
+		return fm, text
+	}
 	header, after, ok := strings.Cut(rest, "\n---")
 	if !ok {
 		return fm, text
@@ -413,7 +417,7 @@ func cleanClaudeMemoryIndexLine(line string) (text, linkTarget string) {
 				if tail != "" {
 					return strings.Join(strings.Fields(tail), " "), target
 				}
-				if title != "" && !strings.HasSuffix(strings.ToLower(target), ".md") {
+				if title != "" && !claudeMemoryLinkIsMarkdown(target) {
 					return strings.Join(strings.Fields(title), " "), target
 				}
 				return "", target
@@ -421,6 +425,24 @@ func cleanClaudeMemoryIndexLine(line string) (text, linkTarget string) {
 		}
 	}
 	return strings.Join(strings.Fields(s), " "), ""
+}
+
+// claudeMemoryLinkPath drops any #fragment or ?query suffix from an index link
+// target and normalizes Windows backslashes to forward slashes.
+func claudeMemoryLinkPath(target string) string {
+	if i := strings.IndexAny(target, "#?"); i >= 0 {
+		target = target[:i]
+	}
+	return strings.ReplaceAll(strings.TrimSpace(target), "\\", "/")
+}
+
+func claudeMemoryLinkIsMarkdown(target string) bool {
+	return strings.HasSuffix(strings.ToLower(claudeMemoryLinkPath(target)), ".md")
+}
+
+// claudeMemoryLinkBase returns the file name an index link points at.
+func claudeMemoryLinkBase(target string) string {
+	return filepath.Base(filepath.FromSlash(claudeMemoryLinkPath(target)))
 }
 
 func trimMarkdownBullet(s string) string {
@@ -610,8 +632,8 @@ func claudeMemoryIndexBody(memDir, body string) (string, bool) {
 			continue
 		}
 		cleaned, target := cleanClaudeMemoryIndexLine(line)
-		if target != "" && strings.HasSuffix(strings.ToLower(target), ".md") {
-			if _, err := os.Stat(filepath.Join(memDir, filepath.Base(target))); err == nil {
+		if target != "" && claudeMemoryLinkIsMarkdown(target) {
+			if _, err := os.Stat(filepath.Join(memDir, claudeMemoryLinkBase(target))); err == nil {
 				continue
 			}
 			if cleaned == "" {
