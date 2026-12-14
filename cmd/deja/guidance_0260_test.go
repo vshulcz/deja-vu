@@ -579,6 +579,64 @@ func TestGuidance0260GuardedFencedFallbacks(t *testing.T) {
 			t.Fatalf("empty %s survived ante uninstall", anteAgents)
 		}
 	})
+
+	t.Run("freehand AGENTS.md fenced block preserves user content and prunes empty", func(t *testing.T) {
+		freeHome := filepath.Join(t.TempDir(), "freehand-home")
+		t.Setenv("FREEHAND_HOME", freeHome)
+		freeAgents := freeHandAgentsPath()
+		freeSkill := freeHandSkillPath()
+		if err := os.MkdirAll(filepath.Dir(freeAgents), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(freeAgents, []byte("# FreeHand Notes\nKeep me.\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		anotherRun()
+		if _, err := installFreeHand("/bin/deja", false); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := os.ReadFile(freeAgents); err != nil {
+			t.Fatal(err)
+		} else if !strings.Contains(string(got), "Keep me.") || !strings.Contains(string(got), guidanceBody) {
+			t.Fatalf("installFreeHand clobbered or omitted guidance in %s:\n%s", freeAgents, got)
+		}
+		anotherRun()
+		if _, err := installFreeHand("/bin/deja", true); err != nil {
+			t.Fatal(err)
+		}
+		if after, err := os.ReadFile(freeAgents); err != nil {
+			t.Fatal(err)
+		} else if strings.Contains(string(after), guidanceStart) || !strings.Contains(string(after), "Keep me.") {
+			t.Fatalf("installFreeHand uninstall corrupted %s:\n%s", freeAgents, after)
+		}
+
+		// Missing AGENTS.md -> created on install, deleted when empty on uninstall.
+		_ = os.Remove(freeAgents)
+		anotherRun()
+		if _, err := installFreeHand("/bin/deja", false); err != nil {
+			t.Fatal(err)
+		}
+		if b, err := os.ReadFile(freeAgents); err != nil || !strings.Contains(string(b), guidanceBody) {
+			t.Fatalf("installFreeHand did not create %s (err=%v)", freeAgents, err)
+		}
+		anotherRun()
+		if _, err := installFreeHand("/bin/deja", true); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(freeAgents); !os.IsNotExist(err) {
+			t.Fatalf("empty %s survived freehand uninstall", freeAgents)
+		}
+
+		// --no-guidance writes neither freehand AGENTS.md nor SKILL.md.
+		if out, err := captureRun(t, "install", "--no-index", "--no-guidance", "freehand"); err != nil {
+			t.Fatalf("install --no-guidance freehand failed: %v\n%s", err, out)
+		}
+		for _, p := range []string{freeAgents, freeSkill} {
+			if _, err := os.Stat(p); !os.IsNotExist(err) {
+				t.Fatalf("--no-guidance unexpectedly wrote %s", p)
+			}
+		}
+	})
 }
 
 func TestGuidance0260NegativeIsolation(t *testing.T) {
@@ -592,6 +650,8 @@ func TestGuidance0260NegativeIsolation(t *testing.T) {
 		filepath.Join(sources.CursorCLIHome(), "rules", "deja.mdc"),
 		filepath.Join(filepath.Dir(sources.ZedSettingsPath()), "AGENTS.md"),
 		filepath.Join(sources.AnteConfigDir(), "AGENTS.md"),
+		freeHandAgentsPath(),
+		freeHandSkillPath(),
 		filepath.Join(sources.GeminiHome(), "extensions", geminiExtensionName, "GEMINI.md"),
 		filepath.Join(sources.ClaudeConfigDir(), "CLAUDE.md"),
 		filepath.Join(home, ".codex", "AGENTS.md"),
@@ -631,8 +691,9 @@ func TestGuidance0260NoMCPSkipsMCPBoundDropInsAndFallbacks(t *testing.T) {
 
 	zedCfg := filepath.Join(t.TempDir(), "zed", "settings.json")
 	t.Setenv("DEJA_ZED_CONFIG", zedCfg)
+	t.Setenv("FREEHAND_HOME", filepath.Join(t.TempDir(), "freehand-home"))
 
-	out, err := captureRun(t, "install", "--no-index", "--no-mcp", "cursor", "roo", "cline", "trae-ide", "zed", "ante")
+	out, err := captureRun(t, "install", "--no-index", "--no-mcp", "cursor", "roo", "cline", "trae-ide", "zed", "ante", "freehand")
 	if err != nil {
 		t.Fatalf("install --no-mcp failed: %v\n%s", err, out)
 	}
@@ -650,11 +711,15 @@ func TestGuidance0260NoMCPSkipsMCPBoundDropInsAndFallbacks(t *testing.T) {
 		filepath.Join(home, ".trae", "user_rules", "deja.md"),
 		filepath.Join(filepath.Dir(zedCfg), "AGENTS.md"),
 		filepath.Join(sources.AnteConfigDir(), "AGENTS.md"),
+		freeHandAgentsPath(),
 	}
 	for _, p := range skippedPaths {
 		if _, err := os.Stat(p); !os.IsNotExist(err) {
 			t.Errorf("--no-mcp unexpectedly wrote MCP-bound rule file %s", p)
 		}
+	}
+	if _, err := os.Stat(freeHandSkillPath()); err != nil {
+		t.Errorf("--no-mcp unexpectedly omitted CLI/MCP-independent skill file %s: %v", freeHandSkillPath(), err)
 	}
 }
 
@@ -666,7 +731,7 @@ func TestGuidance0260EdgePathsAndMCPPruning(t *testing.T) {
 		t.Fatal("isOurDropIn unexpectedly accepted whitespace payload")
 	}
 
-	// Install roo and zed normally first, then verify --no-mcp prunes existing owned drop-ins.
+	// Install roo, zed, and freehand normally first, then verify --no-mcp prunes existing owned drop-ins.
 	rooHost := filepath.Join(t.TempDir(), "roo-host")
 	if err := os.MkdirAll(rooHost, 0o755); err != nil {
 		t.Fatal(err)
@@ -674,21 +739,23 @@ func TestGuidance0260EdgePathsAndMCPPruning(t *testing.T) {
 	t.Setenv("DEJA_ROO_ROOTS", rooHost)
 	zedCfg := filepath.Join(t.TempDir(), "zed", "settings.json")
 	t.Setenv("DEJA_ZED_CONFIG", zedCfg)
+	t.Setenv("FREEHAND_HOME", filepath.Join(t.TempDir(), "freehand-home"))
 
-	if out, err := captureRun(t, "install", "--no-index", "roo", "zed"); err != nil {
-		t.Fatalf("install roo zed failed: %v\n%s", err, out)
+	if out, err := captureRun(t, "install", "--no-index", "roo", "zed", "freehand"); err != nil {
+		t.Fatalf("install roo zed freehand failed: %v\n%s", err, out)
 	}
 	rooPath := rooRulesPath()
 	zedRules := filepath.Join(filepath.Dir(zedCfg), "AGENTS.md")
-	for _, p := range []string{rooPath, zedRules} {
+	freeAgents := freeHandAgentsPath()
+	for _, p := range []string{rooPath, zedRules, freeAgents} {
 		if _, err := os.Stat(p); err != nil {
 			t.Fatalf("expected %s to exist after install: %v", p, err)
 		}
 	}
-	if out, err := captureRun(t, "install", "--no-index", "--no-mcp", "roo", "zed"); err != nil {
+	if out, err := captureRun(t, "install", "--no-index", "--no-mcp", "roo", "zed", "freehand"); err != nil {
 		t.Fatalf("install --no-mcp prune failed: %v\n%s", err, out)
 	}
-	for _, p := range []string{rooPath, zedRules} {
+	for _, p := range []string{rooPath, zedRules, freeAgents} {
 		if _, err := os.Stat(p); !os.IsNotExist(err) {
 			t.Fatalf("--no-mcp left owned drop-in %s behind", p)
 		}

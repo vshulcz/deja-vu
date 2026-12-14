@@ -1,9 +1,7 @@
 package main
 
 import (
-	"os"
 	"path/filepath"
-	"strings"
 
 	"github.com/vshulcz/deja-vu/internal/sources"
 )
@@ -31,25 +29,7 @@ var freeHandHookEvents = []struct {
 }
 
 func installFreeHandAgents(path string, uninstall bool) (installResult, error) {
-	old, err := os.ReadFile(path)
-	if err != nil && !os.IsNotExist(err) {
-		return installResult{}, err
-	}
-	if uninstall && os.IsNotExist(err) {
-		return installResult{Path: path, Action: "unchanged"}, nil
-	}
-	next, err := updateGuidanceBlock(string(old), uninstall)
-	if err != nil {
-		return installResult{}, err
-	}
-	if uninstall && strings.TrimSpace(next) == "" {
-		if rerr := os.Remove(path); rerr != nil && !os.IsNotExist(rerr) {
-			return installResult{}, rerr
-		}
-		return installResult{Path: path, Action: "removed"}, nil
-	}
-	act, err := writeIfChanged(path, old, []byte(next))
-	return installResult{Path: path, Action: act}, err
+	return installMCPFencedGuidance(path, 0, nil, uninstall)
 }
 
 func installFreeHand(exe string, uninstall bool) (installResult, error) {
