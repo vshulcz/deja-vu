@@ -71,6 +71,14 @@ func TestIsLoopbackHostIPv6Zone(t *testing.T) {
 		// url.Parse("http://127.0.0.1%25evil.com:8788").Hostname() == "127.0.0.1%evil.com"
 		{"127.0.0.1%evil.com", false},
 		{"127.0.0.1%25evil.com", false},
+		// Empty zone suffix: netip.ParseAddr accepts "::1%" but returns zone == "";
+		// we must still reject it because an empty zone is not a valid identifier.
+		{"::1%", false},
+		{"[::1%]", false},
+		// Malformed zone contents.
+		{"::1%%", false},         // '%' in zone
+		{"::1%lo0/evil", false},  // '/' in zone
+		{"::1%lo0 x", false},    // space in zone
 	} {
 		got := isLoopbackHost(h.host)
 		if got != h.want {

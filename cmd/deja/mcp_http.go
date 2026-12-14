@@ -136,8 +136,10 @@ func isLoopbackHost(host string) bool {
 	if err != nil {
 		return false
 	}
-	// Validate the zone suffix when present: reject empty zone, and any zone
-	// that contains '%', '/', whitespace, or control bytes.
+	// Validate the zone suffix when present.  netip.ParseAddr accepts "::1%"
+	// (empty zone) and returns zone == ""; catch that case by checking whether
+	// the stripped host still contains '%' even when no zone was parsed.
+	// Also reject any zone that contains '%', '/', whitespace, or control bytes.
 	if zone := addr.Zone(); zone != "" {
 		for i := range len(zone) {
 			b := zone[i]
@@ -145,6 +147,8 @@ func isLoopbackHost(host string) bool {
 				return false
 			}
 		}
+	} else if strings.Contains(h, "%") {
+		return false // empty zone suffix (e.g. "::1%") is invalid
 	}
 	return addr.Unmap().IsLoopback()
 }
