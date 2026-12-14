@@ -117,6 +117,16 @@ func installRoo(exe string, uninstall bool) (installResult, error) {
 	}
 	// Every host's result, folded: the last host's alone was the answer and
 	// the others were written in silence (#3233).
+	if uninstall || seen > 0 {
+		rulesPath := rooRulesPath()
+		dropRes, err := installMCPTier1DropIn(rulesPath, tier1DropInMarkdown(), retiredTier1DropIns(), true, uninstall)
+		if err != nil {
+			return installResult{}, err
+		}
+		if dropRes.Path != "" && (!uninstall || fileExists(rulesPath) || dropRes.Action == "removed" || dropRes.Action == "restored" || dropRes.Note != "") {
+			results = append(results, dropRes)
+		}
+	}
 	if len(results) > 0 {
 		last = wroteAll(results...)
 	}

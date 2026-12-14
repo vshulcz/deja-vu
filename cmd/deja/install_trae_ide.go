@@ -128,6 +128,16 @@ func installTraeIDE(exe string, uninstall bool) (installResult, error) {
 				rs = append(rs, r)
 			}
 		}
+		rulePath := filepath.Join(homeDir(), e.dataFolder, "user_rules", "deja.md")
+		if !uninstall || fileExists(rulePath) {
+			dr, err := installMCPTier1DropIn(rulePath, tier1DropInMarkdown(), retiredTier1DropIns(), false, uninstall)
+			if err != nil {
+				return installResult{}, err
+			}
+			if dr.Path != "" {
+				rs = append(rs, dr)
+			}
+		}
 		if (i == 0 && !uninstall) || e.skillPath() == guidancePath("trae-ide") {
 			continue
 		}
