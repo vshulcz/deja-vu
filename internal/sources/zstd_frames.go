@@ -168,13 +168,13 @@ func zstdFrameLen(raw []byte) int {
 	magic := binary.LittleEndian.Uint32(raw)
 	if magic&0xFFFFFFF0 == zstdSkippableMagic {
 		// A skippable frame: magic, a 4-byte size, then that many bytes. The
-		// sum is taken in 64 bits: in a 32-bit int, a size from 0x80000000
-		// up wraps around.
-		n := 8 + uint64(binary.LittleEndian.Uint32(raw[4:]))
-		if n > uint64(len(raw)) {
+		// size is checked against what is left before it becomes an int: in a
+		// 32-bit int, a size from 0x80000000 up wraps around.
+		size := binary.LittleEndian.Uint32(raw[4:])
+		if int64(size) > int64(len(raw))-8 {
 			return 0
 		}
-		return int(n)
+		return 8 + int(size)
 	}
 	if magic != zstdMagic {
 		return 0
@@ -205,7 +205,7 @@ func zstdFrameLen(raw []byte) int {
 		pos += 8
 	}
 	for {
-		if pos+3 > len(raw) {
+		if len(raw)-pos < 3 {
 			return 0
 		}
 		h := uint32(raw[pos]) | uint32(raw[pos+1])<<8 | uint32(raw[pos+2])<<16
