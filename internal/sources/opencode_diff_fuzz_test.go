@@ -74,7 +74,7 @@ func FuzzOpencodeDiff(f *testing.F) {
 		}
 		// Each added line is one of the patch's "+" lines, header or not.
 		if added := addedLinesOfUnifiedDiff(patch); added != "" {
-			for _, l := range strings.Split(added, "\n") {
+			for l := range strings.SplitSeq(added, "\n") {
 				if !slices.Contains(lines, "+"+l) {
 					t.Fatalf("added line %q is not an added line of the patch", l)
 				}
