@@ -10,7 +10,7 @@
 
 ![deja-vu デモ](https://raw.githubusercontent.com/vshulcz/deja-vu/main/assets/demo.gif)
 
-同じマシン上の他 52 種類のコーディングエージェント（Claude Code・Codex・Cursor・Gemini・Zed など）の履歴を [OpenClaw](https://openclaw.ai) へ接続するプラグインです。単一 Go バイナリ `deja` とローカル BM25 検索で完結し、LLM やクラウド API は使いません（`DEJA_OFFLINE=1` で日次リリースチェックも無効化できます）。
+同じマシン上の他 53 種類のコーディングエージェント（Claude Code・Codex・Cursor・Gemini・Zed など）の履歴を [OpenClaw](https://openclaw.ai) へ接続するプラグインです。単一 Go バイナリ `deja` とローカル BM25 検索で完結し、LLM やクラウド API は使いません（`DEJA_OFFLINE=1` で日次リリースチェックも無効化できます）。
 
 ## インストール
 
@@ -102,4 +102,4 @@ openclaw config set plugins.entries.deja-vu.hooks.allowConversationAccess true
 
 [deja-vu](https://github.com/vshulcz/deja-vu) の一部です。MIT。
 
-<!-- source-sha256: a4d70de422882a00 -->
+<!-- source-sha256: 0e7ac63f52c8457c -->

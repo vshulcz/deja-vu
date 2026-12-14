@@ -916,6 +916,7 @@ func installTargetNames() []string {
 		// Devin CLI reads Claude-shaped hooks from its own config.json and
 		// MCP servers from mcp_config.json — the pair exists.
 		"devin", "devin-auto",
+		"freehand", "freehand-auto",
 		"statusline",
 	}
 	// Not a harness, and deliberately not "-auto": that suffix means a

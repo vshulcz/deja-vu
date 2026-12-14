@@ -5,7 +5,7 @@ This document is for people changing `deja` internals.
 ## Source parsers
 
 Parsers live in `internal/sources` and return `[]model.Session`. The table is
-what the loader registers: the fifty-three coding agents plus deja's own notes,
+what the loader registers: the fifty-four coding agents plus deja's own notes,
 which is what `deja sources` prints. `docs/registry/` describes each store's
 layout in detail, and `internal/sources/registry_test.go` checks that index
 against the loader list.
@@ -23,6 +23,7 @@ keeping real links inside a store out of the walk.
 | aider | `aider.go` | `.aider.chat.history.md` files under configured project roots |
 | Amp | `amp.go` | one JSON thread object per `~/.local/share/amp/threads/*.json` |
 | Ante | `ante.go` | JSONL event stream (`events.jsonl`), `meta.json` and `dialog.json` under `~/.ante/sessions` |
+| FreeHand | `freehand.go` | `session.json`, `.state/meta.json` and `transcript.json` under `~/.freehand/sessions` and `~/.freehand/workspaces` |
 | Gemini CLI | `gemini.go` | JSON and JSONL chats under `~/.gemini/tmp` |
 | Cursor | `cursor.go` | SQLite state stores plus CLI agent transcripts |
 | Antigravity | `antigravity.go` | JSONL transcripts under `~/.gemini/antigravity*` |

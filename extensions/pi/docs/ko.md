@@ -10,7 +10,7 @@
 
 ![deja-vu 데모](https://raw.githubusercontent.com/vshulcz/deja-vu/main/assets/demo.gif)
 
-[pi](https://github.com/badlogic/pi-mono)에 같은 머신의 다른 52개 코딩 에이전트(Claude Code, Codex, Cursor, Gemini, OpenClaw, Hermes 등) 세션 기록을 로컬 공유 메모리로 연결해 주는 확장입니다. 단일 Go 바이너리 `deja`가 로컬에서 직접 BM25 인덱스를 만들므로 별도 LLM, 임베딩 모델, API 키가 필요하지 않으며, 사용자가 직접 실행하는 업데이트·동기화 명령과 `DEJA_OFFLINE=1`로 끌 수 있는 일일 버전 확인 외에는 네트워크를 사용하지 않습니다.
+[pi](https://github.com/badlogic/pi-mono)에 같은 머신의 다른 53개 코딩 에이전트(Claude Code, Codex, Cursor, Gemini, OpenClaw, Hermes 등) 세션 기록을 로컬 공유 메모리로 연결해 주는 확장입니다. 단일 Go 바이너리 `deja`가 로컬에서 직접 BM25 인덱스를 만들므로 별도 LLM, 임베딩 모델, API 키가 필요하지 않으며, 사용자가 직접 실행하는 업데이트·동기화 명령과 `DEJA_OFFLINE=1`로 끌 수 있는 일일 버전 확인 외에는 네트워크를 사용하지 않습니다.
 
 ## 설치
 
@@ -65,4 +65,4 @@ git을 통해 `.deja/memory.jsonl`에 검증된 프로젝트 결정 사항과 �
 
 [deja-vu](https://github.com/vshulcz/deja-vu)의 일부입니다. MIT.
 
-<!-- source-sha256: 61e3955057930cb9 -->
+<!-- source-sha256: 1b33d03a659133ee -->

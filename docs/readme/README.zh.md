@@ -5,7 +5,7 @@
   </picture>
 </p>
 
-<p align="center"><b>为 53 款编程智能体提供即用型本地记忆 — 直接读取磁盘上已有的会话日志。</b><br>
+<p align="center"><b>为 54 款编程智能体提供即用型本地记忆 — 直接读取磁盘上已有的会话日志。</b><br>
 跨智能体会话交接 &middot; 跨机器加密 SSH 同步 &middot; <b>0</b> 次 LLM 调用，<b>$0</b> API 费用 &middot; SQLite FTS5 &middot; 单文件 Go 二进制。</p>
 
 <!-- lang-switcher:start -->
@@ -41,7 +41,7 @@ curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh | s
 <!-- install-hero:end -->
 
 ```sh
-$ deja "jwt refresh token"             # 跨越 53 款编程智能体的词法与结构化搜索
+$ deja "jwt refresh token"             # 跨越 54 款编程智能体的词法与结构化搜索
 $ deja handoff --to codex              # 在智能体之间移交目标、决策与待办工作
 $ deja sync ssh devbox                 # 通过 SSH 在多台机器间同步加密会话与记忆
 $ deja restore internal/auth/jwt.go    # 找回在 git commit 前被覆盖的编辑片段
@@ -52,7 +52,7 @@ $ deja blame internal/auth/jwt.go:42   # 追踪是哪次智能体会话编写或
 
 编程智能体已经把对话记录保存在本地 JSONL 和 SQLite 存储中（`~/.claude`、`~/.codex`、Cursor `state.vscdb`、OpenCode、Gemini CLI、Hermes 以及其余已接入的客户端）。`deja` 直接原地索引这些历史记录，写入 `~/.cache/deja` 下的只追加倒排索引，并通过终端 TUI、CLI、MCP 服务器和生命周期 hooks 对外提供统一记忆。
 
-- **安装即用，追溯已有历史。** 无需后台捕获守护进程或 API 密钥，安装后即可立刻检索全部 [五十三个编程智能体](#supported-harnesses) 的存量会话。
+- **安装即用，追溯已有历史。** 无需后台捕获守护进程或 API 密钥，安装后即可立刻检索全部 [五十四个编程智能体](#supported-harnesses) 的存量会话。
 - **跨 `/compact` 与上下文重置留存记忆。** 在压缩开始前提取待办任务、已敲定决策、相关文件与验证命令，并在下一轮触发时注入有界恢复包（[详情](../compaction.md)）。
 - **跨智能体无缝交接（`deja handoff`）。** 把目标、持久约束、改动文件、已通过校验及未完成事项在智能体之间交接。
 - **跨机器加密 SSH 同步（`deja sync ssh`）。** 通过一条 SSH 命令在本地工作站与远程开发机之间同步加密会话增量、固定记忆与删除标记。
@@ -76,7 +76,7 @@ $ deja blame internal/auth/jwt.go:42   # 追踪是哪次智能体会话编写或
 
 | 工具 | 已有历史（第零天） | 需要 LLM / 密钥 | MCP schema 开销 / 轮 | 索引 19,195 个会话 | 运行时体积 |
 | --- | --- | --- | --- | --- | --- |
-| **deja-vu** | **支持** — 53 款智能体（`36/100` hit@5） | **不需要**（`$0`） | **477 tokens**（1 个工具） | **13.6 s**（`97 ms` p50） | **18.6 MB** 单文件 Go 二进制，无常驻进程 |
+| **deja-vu** | **支持** — 54 款智能体（`36/100` hit@5） | **不需要**（`$0`） | **477 tokens**（1 个工具） | **13.6 s**（`97 ms` p50） | **18.6 MB** 单文件 Go 二进制，无常驻进程 |
 | [claude-mem](https://github.com/thedotmack/claude-mem) | 不支持 — 从空开始（`0/100`） | 需要（模型观察器） | 2,307 tokens（15 个工具） | —（仅向后记录） | Bun 进程 + SQLite + Chroma |
 | [MemPalace](https://github.com/MemPalace/mempalace) | 需执行 `mine`（`20/100` hit@5） | 本地嵌入模型 | 8,183 tokens（45 个工具） | 约 3 h（`2.6 s` p50） | 312 MB + 168 MB 模型 + Chroma |
 | [agentmemory](https://github.com/rohitg00/agentmemory) | 导入 Claude JSONL（`34/100`） | 可选（无密钥 BM25） | 745 tokens（7 个工具） | 95 s（`145 ms` p50） | 689 MB npm + 28 MB 引擎，4 端口 |
@@ -251,10 +251,10 @@ $ deja "jwt refresh token"
 
 ## 支持的智能体
 
-全部五十三个编程智能体共用同一份本地索引、CLI 与 MCP 服务（支持 `DEJA_*_ROOT` 与上游目录环境变量；详见[会话格式注册表](https://vshulcz.github.io/deja-vu/registry/README.html)）。TRAE IDE 的聊天库采用加密存储，因此 `deja install trae-ide` 负责接入 MCP 与 skill（在 IDE 设置启用后可通过 `trae-ide-auto` 挂载 hooks），不做库文件解析。
+全部五十四个编程智能体共用同一份本地索引、CLI 与 MCP 服务（支持 `DEJA_*_ROOT` 与上游目录环境变量；详见[会话格式注册表](https://vshulcz.github.io/deja-vu/registry/README.html)）。TRAE IDE 的聊天库采用加密存储，因此 `deja install trae-ide` 负责接入 MCP 与 skill（在 IDE 设置启用后可通过 `trae-ide-auto` 挂载 hooks），不做库文件解析。
 
 <!-- matrix:start -->
-Claude Code &middot; Codex CLI &middot; Cursor &middot; opencode &middot; Gemini CLI &middot; Antigravity &middot; OpenClaw &middot; Hermes &middot; Zed &middot; aider &middot; Amp &middot; Ante &middot; Cherry Studio &middot; Claw Code &middot; Cline &middot; CodeArts Desktop &middot; CodeBuddy Code &middot; CodeWhale &middot; Command Code &middot; Continue &middot; Copilot CLI &middot; VS Code Copilot Chat &middot; Crush &middot; DeepSeek Harness &middot; Devin CLI &middot; Doubao &middot; gajae-code &middot; Goose &middot; Grok Build &middot; JetBrains AI Assistant &middot; Junie &middot; Kilo Code &middot; Kimchi Coding &middot; Kimi Code &middot; Kiro &middot; MiniMax Code &middot; MiMo-Code &middot; Muse Code &middot; TeleAgent &middot; Omnigent &middot; omp (Oh My Pi) &middot; Orca &middot; pi &middot; prime-agent (PrimeIntellect) &middot; Qoder &middot; Qwen Code &middot; GigaCode CLI &middot; Reasonix &middot; Roo Code &middot; Senpi &middot; TRAE CLI &middot; Windsurf / Devin Desktop &middot; ZCode.
+Claude Code &middot; Codex CLI &middot; Cursor &middot; opencode &middot; Gemini CLI &middot; Antigravity &middot; OpenClaw &middot; Hermes &middot; Zed &middot; aider &middot; Amp &middot; Ante &middot; FreeHand &middot; Cherry Studio &middot; Claw Code &middot; Cline &middot; CodeArts Desktop &middot; CodeBuddy Code &middot; CodeWhale &middot; Command Code &middot; Continue &middot; Copilot CLI &middot; VS Code Copilot Chat &middot; Crush &middot; DeepSeek Harness &middot; Devin CLI &middot; Doubao &middot; gajae-code &middot; Goose &middot; Grok Build &middot; JetBrains AI Assistant &middot; Junie &middot; Kilo Code &middot; Kimchi Coding &middot; Kimi Code &middot; Kiro &middot; MiniMax Code &middot; MiMo-Code &middot; Muse Code &middot; TeleAgent &middot; Omnigent &middot; omp (Oh My Pi) &middot; Orca &middot; pi &middot; prime-agent (PrimeIntellect) &middot; Qoder &middot; Qwen Code &middot; GigaCode CLI &middot; Reasonix &middot; Roo Code &middot; Senpi &middot; TRAE CLI &middot; Windsurf / Devin Desktop &middot; ZCode.
 
 <details>
 <summary>各智能体支持矩阵</summary>
@@ -264,6 +264,7 @@ Claude Code &middot; Codex CLI &middot; Cursor &middot; opencode &middot; Gemini
 | aider | ⚠ | ✅ | ✕ | ⚠ | ✕ | ✅ | deja aider |
 | Amp | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | threads from 0.0.1774963753 on live on ampcode.com; deja reads those its plugin has written out, and older local ones |
 | Ante | ✅ | ✕ | ✅ | ✅ | ✅ | ✅ | — |
+| FreeHand | ✅ | ✅ | ✅ | ✕ | ✕ | 粘贴 | — |
 | Antigravity | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — |
 | Cherry Studio | ✅ | ✅ | ✅ | ✕ | ✕ | 粘贴 | import the server once in Settings -> MCP; enable the skill for the agent |
 | Claude Code | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — |
@@ -407,7 +408,7 @@ deja bench read       # SQLite 会话解析吞吐基准
 
 | 方案形态 | 安装前已有历史 | 捕获步骤 | 运行依赖 | 文件恢复 |
 | --- | --- | --- | --- | --- |
-| **deja-vu**（日志原地索引） | 覆盖 53 款客户端的全部历史 | 无需 | 单文件 Go 二进制 | `deja restore <path>` |
+| **deja-vu**（日志原地索引） | 覆盖 54 款客户端的全部历史 | 无需 | 单文件 Go 二进制 | `deja restore <path>` |
 | 向前记录型 MCP 服务 | 安装后从空开始 | 显式写入或模型观察 hook | 后台守护进程 / LLM 调用 | 不支持 |
 | 原始记录 grep | 完整文本日志 | 无需 | 人工排查，噪声高 | 不支持 |
 
@@ -454,4 +455,4 @@ rm -rf ~/.cache/deja ~/.local/share/deja ~/.config/deja
 
 MIT © [Vladislav Shulcz](https://github.com/vshulcz)
 
-<!-- source-sha256: a9c74f339cc13fce -->
+<!-- source-sha256: 5b960b7947aeea75 -->

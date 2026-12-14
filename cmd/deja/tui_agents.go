@@ -21,7 +21,7 @@ var agentNames = map[string]string{
 	"devin": "Devin CLI", "codewhale": "CodeWhale", "junie": "Junie", "jetbrains": "JetBrains AI Assistant",
 	"windsurf": "Windsurf / Devin Desktop", "codebuddy": "CodeBuddy Code", "reasonix": "Reasonix", "trae": "TRAE CLI", "muse": "Muse Code",
 	"mcode": "MiniMax Code", "mimo": "MiMo-Code", "omnigent": "Omnigent", "orca": "Orca",
-	"teleagent": "TeleAgent", "ante": "Ante",
+	"teleagent": "TeleAgent", "ante": "Ante", "freehand": "FreeHand",
 }
 
 // agentName is the short form for a chip or a card: the parenthesised gloss

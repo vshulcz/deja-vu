@@ -11,8 +11,8 @@ Engineering direction rather than release commitments; shipped work moves to `CH
 
 ## Next
 
-- **Compaction recovery across remaining hosts.** Recovery reaches 39 of the 53 harnesses (capture/reset in 40) via `PreCompact`/`PostCompaction` hooks or catch-up parsers; remaining hosts depend on upstream hook support (`#308`).
-- **Point-of-action coverage.** File-history hints and failure remediation reach 42 of the 53 harnesses; remaining targets are wired as upstream hosts expose tool middleware.
+- **Compaction recovery across remaining hosts.** Recovery reaches 39 of the 54 harnesses (capture/reset in 40) via `PreCompact`/`PostCompaction` hooks or catch-up parsers; remaining hosts depend on upstream hook support (`#308`).
+- **Point-of-action coverage.** File-history hints and failure remediation reach 42 of the 54 harnesses; remaining targets are wired as upstream hosts expose tool middleware.
 
 ## Later
 
