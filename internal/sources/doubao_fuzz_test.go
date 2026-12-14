@@ -21,7 +21,7 @@ func doubaoV8Seeds() [][]byte {
 	refStr := append([]byte{v8TagObjectRef}, uvarint(1)...)
 	refBig := append([]byte{v8TagObjectRef}, uvarint(2)...)
 
-	errStream := []byte{v8TagError, v8TagErrorMessage}
+	errStream := []byte{v8TagError, v8TagErrorMessage} //nolint:prealloc // seed bytes written out in place
 	errStream = append(errStream, encodeV8OneByteString("boom")...)
 	errStream = append(errStream, v8TagErrorStack)
 	errStream = append(errStream, encodeV8OneByteString("trace")...)
@@ -29,7 +29,7 @@ func doubaoV8Seeds() [][]byte {
 	errStream = append(errStream, encodeV8OneByteString("root")...)
 	errStream = append(errStream, 0x01, v8TagErrorEnd)
 
-	sparse := []byte{v8TagBeginSparse, 0x04, v8TagUint32, 0x02}
+	sparse := []byte{v8TagBeginSparse, 0x04, v8TagUint32, 0x02} //nolint:prealloc // seed bytes written out in place
 	sparse = append(sparse, encodeV8OneByteString("two")...)
 	sparse = append(sparse, v8TagEndSparse, 0x01, 0x04)
 
@@ -43,7 +43,7 @@ func doubaoV8Seeds() [][]byte {
 	reStream := append([]byte{v8TagRegExp}, encodeV8OneByteString("foo.*")...)
 	reStream = append(reStream, uvarint(1)...)
 
-	dense := []byte{v8TagBeginDense, 0x03, v8TagNull, v8TagTrue}
+	dense := []byte{v8TagBeginDense, 0x03, v8TagNull, v8TagTrue} //nolint:prealloc // seed bytes written out in place
 	dense = append(dense, encodeV8OneByteString("end")...)
 	dense = append(dense, v8TagEndDense, 0x03)
 
@@ -53,7 +53,7 @@ func doubaoV8Seeds() [][]byte {
 	padded := make([]byte, 10000+len(suffix))
 	copy(padded[10000:], suffix)
 
-	record := []byte{v8TagVersion, 15, v8TagVerifyCount, 1}
+	record := []byte{v8TagVersion, 15, v8TagVerifyCount, 1} //nolint:prealloc // seed bytes written out in place
 	record = append(record, vobj(
 		vk("wrap", strObj),
 		vk("big", bigObj),
@@ -107,7 +107,7 @@ func FuzzDoubaoDeserializeV8(f *testing.F) {
 	for _, seed := range doubaoV8Seeds() {
 		f.Add(seed, uint8(0))
 	}
-	f.Fuzz(func(t *testing.T, stream []byte, start uint8) {
+	f.Fuzz(func(_ *testing.T, stream []byte, start uint8) {
 		if len(stream) == 0 {
 			return
 		}
@@ -130,7 +130,7 @@ func FuzzDoubaoIDBKey(f *testing.F) {
 	strElem := []byte{1, 2, 0, 'h', 0, 'i'}
 	numElem := append([]byte{2}, leBytesFloat(7)...)
 	binElem := []byte{6, 2, 0xca, 0xfe}
-	arrKey := []byte{4, 3}
+	arrKey := []byte{4, 3} //nolint:prealloc // seed bytes written out in place
 	arrKey = append(arrKey, strElem...)
 	arrKey = append(arrKey, numElem...)
 	arrKey = append(arrKey, binElem...)
