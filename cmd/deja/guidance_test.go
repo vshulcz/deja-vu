@@ -1061,3 +1061,95 @@ func TestGuidanceStatusAcceptsAliases(t *testing.T) {
 		}
 	}
 }
+
+// `install antigravity-auto` writes the plugin's rules/AGENTS.md and no skill
+// under the plugin, and Antigravity also loads the shared skill, so doctor
+// must not call the guidance missing when either is there (#6663).
+func TestGuidanceStatusAntigravityAcceptsPluginRulesOrSharedSkill(t *testing.T) {
+	bin := func(t *testing.T) string {
+		t.Helper()
+		p := filepath.Join(os.Getenv("HOME"), "bin", "deja")
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte("#!/bin/sh\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	t.Run("nothing installed", func(t *testing.T) {
+		hermeticEnv(t)
+		if got := guidanceStatus("antigravity"); got != "missing" {
+			t.Fatalf("status = %q, want missing", got)
+		}
+	})
+	t.Run("plugin rules from antigravity-auto", func(t *testing.T) {
+		hermeticEnv(t)
+		if _, err := installAntigravityAuto(bin(t), false); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(guidancePath("antigravity")); err == nil {
+			t.Fatal("antigravity-auto now writes the plugin skill; this test needs another way to isolate the rules file")
+		}
+		if got := guidanceStatus("antigravity"); got != "written" {
+			t.Fatalf("status = %q, want written", got)
+		}
+	})
+	t.Run("shared skill only", func(t *testing.T) {
+		hermeticEnv(t)
+		p := sharedSkillPath()
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte("---\nname: deja-history\n---\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if got := guidanceStatus("antigravity"); got != "written" {
+			t.Fatalf("status = %q, want written", got)
+		}
+	})
+	t.Run("empty plugin skill with plugin rules", func(t *testing.T) {
+		hermeticEnv(t)
+		for p, body := range map[string]string{
+			guidancePath("antigravity"): "",
+			antigravityRulesPath():      "deja guidance\n",
+		} {
+			if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if got := guidanceStatus("antigravity"); got != "written" {
+			t.Fatalf("status = %q, want written", got)
+		}
+	})
+	t.Run("empty plugin skill alone", func(t *testing.T) {
+		hermeticEnv(t)
+		p := guidancePath("antigravity")
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if got := guidanceStatus("antigravity"); got != "absent" {
+			t.Fatalf("status = %q, want absent", got)
+		}
+	})
+	t.Run("empty plugin rules and shared skill", func(t *testing.T) {
+		hermeticEnv(t)
+		for _, p := range []string{antigravityRulesPath(), sharedSkillPath()} {
+			if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(p, []byte(" \n\t\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if got := guidanceStatus("antigravity"); got != "missing" {
+			t.Fatalf("status = %q, want missing", got)
+		}
+	})
+}

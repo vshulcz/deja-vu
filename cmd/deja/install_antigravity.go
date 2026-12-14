@@ -138,13 +138,25 @@ func installAntigravityMCP(exe string, uninstall bool) (installResult, error) {
 	return res, nil
 }
 
+// antigravityPluginDir is the plugin directory deja owns under Antigravity's
+// config home.
+func antigravityPluginDir() string {
+	return filepath.Join(antigravityConfigHome(), "plugins", antigravityPluginName)
+}
+
+// antigravityRulesPath is the plugin's rules file, the one the installer
+// writes and doctor reads.
+func antigravityRulesPath() string {
+	return filepath.Join(antigravityPluginDir(), "rules", "AGENTS.md")
+}
+
 func installAntigravityPlugin(exe string, uninstall bool) (installResult, error) {
 	// The launcher, not this binary: a generated plugin is as much a
 	// config as a hooks.json, and one that names the build it was
 	// installed from stops working the day that build moves (#3682).
 	exe = hookExeFor(exe, uninstall)
-	dir := filepath.Join(antigravityConfigHome(), "plugins", antigravityPluginName)
-	rulesPath := filepath.Join(dir, "rules", "AGENTS.md")
+	dir := antigravityPluginDir()
+	rulesPath := antigravityRulesPath()
 	if uninstall {
 		if _, err := os.Stat(dir); err != nil {
 			return installResult{Path: dir, Action: "unchanged"}, nil //nolint:nilerr // nothing to remove
@@ -246,7 +258,7 @@ func installAntigravityPlugin(exe string, uninstall bool) (installResult, error)
 // so a skill installed on its own lands in a directory antigravity recognises.
 // It never rewrites an existing marker: `antigravity-auto` owns that file.
 func ensureAntigravityPluginMarker() error {
-	dir := filepath.Join(antigravityConfigHome(), "plugins", antigravityPluginName)
+	dir := antigravityPluginDir()
 	path := filepath.Join(dir, "plugin.json")
 	if _, err := os.Stat(path); err == nil {
 		return nil
