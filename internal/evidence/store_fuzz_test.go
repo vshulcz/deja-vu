@@ -22,13 +22,13 @@ func receiptsFile(count uint32, entries [][3]uint64, blob string) []byte {
 	return append(b, blob...)
 }
 
-func storeDir(t testing.TB, data []byte) string {
-	t.Helper()
-	dir := t.TempDir()
+func storeDir(tb testing.TB, data []byte) string {
+	tb.Helper()
+	dir := tb.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, fileName), data, 0o600); err != nil {
-		t.Fatal(err)
+		tb.Fatal(err)
 	}
-	t.Cleanup(func() {
+	tb.Cleanup(func() {
 		readersMu.Lock()
 		delete(readers, dir)
 		readersMu.Unlock()
@@ -43,6 +43,18 @@ func TestCorruptHeaderCountIsRejected(t *testing.T) {
 	}
 	if r := Open(dir); r != nil {
 		t.Fatalf("Open accepted a count the file cannot hold: n=%d", r.n)
+	}
+}
+
+func TestTableLenRejectsShortFiles(t *testing.T) {
+	h := []byte{0, 0, 0, 0}
+	for size := range int64(len(magic) + 4) {
+		if n, ok := tableLen(h, size); ok {
+			t.Fatalf("size %d: tableLen = %d, true; want false", size, n)
+		}
+	}
+	if n, ok := tableLen(h, int64(len(magic)+4)); !ok || n != 0 {
+		t.Fatalf("empty table: tableLen = %d, %v; want 0, true", n, ok)
 	}
 }
 
@@ -121,7 +133,7 @@ func FuzzReceiptsStore(f *testing.F) {
 		if size := len(strings.Join(got, "\n")); size > len(data) {
 			t.Fatalf("Lookup returned %d bytes from a %d-byte file", size, len(data))
 		}
-		if got != nil && len(got) == 1 && got[0] == "" {
+		if len(got) == 1 && got[0] == "" {
 			t.Fatal("Lookup returned [\"\"] for an empty receipt")
 		}
 	})
