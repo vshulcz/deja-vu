@@ -37,6 +37,8 @@ func installTargetCase(target string) (installTargetFunc, bool) {
 		"trae-ide-auto":    installTraeIDEAuto,
 		"codebuddy":        wireRegisteredTarget("codebuddy"),
 		"codebuddy-auto":   installCodeBuddyAuto,
+		"qoder":            wireRegisteredTarget("qoder"),
+		"qoder-auto":       installQoderAuto,
 		"workbuddy":        wireRegisteredTarget("workbuddy"),
 		"workbuddy-auto":   installWorkBuddyAuto,
 		"muse":             installMuseMCP,
