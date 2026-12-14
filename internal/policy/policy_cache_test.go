@@ -119,7 +119,7 @@ func TestLoadCacheInvalidationAndIsolation(t *testing.T) {
 	}
 
 	// 8. Exceed policyMemoMaxEntries so clear(policyMemo) eviction triggers deterministically.
-	for i := 0; i < policyMemoMaxEntries+2; i++ {
+	for i := range policyMemoMaxEntries + 2 {
 		writeSameStamp(rawA, agedStamp.Add(-time.Duration(i+1)*time.Minute))
 		pEvict := Load()
 		if len(pEvict.Ignore) != 1 || pEvict.Ignore[0] != "alpha" {
