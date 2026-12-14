@@ -24,6 +24,14 @@ func postingsFor(dir, tok string) ([]posting, error) {
 }
 
 func postingsForDead(dir, tok string, dead []int64) ([]posting, error) {
+	if bucketBaseRead == nil && inReadOnlyBatch() {
+		if cached, ok := batchTokenPostings(dir, tok, len(dead)); ok {
+			return cached, nil
+		}
+		br := newBucketReaderFor(dir, dead)
+		defer br.close()
+		return br.postings(tok)
+	}
 	p, ok := bucketPath(dir, tok)
 	if !ok {
 		return nil, nil
@@ -35,12 +43,31 @@ func postingsForDead(dir, tok string, dead []int64) ([]posting, error) {
 // through it, and saying so here is what lets a path checker see that.
 var bucketName = regexp.MustCompile(`^(x[0-9a-f]{2}|[a-z0-9_]{2})$`)
 
+var canonicalBucketFiles = func() map[string]string {
+	const chars = "abcdefghijklmnopqrstuvwxyz0123456789_"
+	const hex = "0123456789abcdef"
+	m := make(map[string]string, len(chars)*len(chars)+len(hex)*len(hex))
+	for i := range len(chars) {
+		for j := range len(chars) {
+			name := string([]byte{chars[i], chars[j]})
+			m[name] = name + ".bin"
+		}
+	}
+	for i := range len(hex) {
+		for j := range len(hex) {
+			name := string([]byte{'x', hex[i], hex[j]})
+			m[name] = name + ".bin"
+		}
+	}
+	return m
+}()
+
 func bucketPath(dir, tok string) (string, bool) {
-	b := bucket(tok)
-	if !bucketName.MatchString(b) {
+	file, ok := canonicalBucketFiles[bucket(tok)]
+	if !ok {
 		return "", false
 	}
-	return filepath.Join(dir, "buckets", b+".bin"), true
+	return filepath.Join(dir, "buckets", file), true
 }
 
 // OtherWordForms lists, per query term, the other forms of that word the

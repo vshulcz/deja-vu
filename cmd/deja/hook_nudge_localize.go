@@ -423,7 +423,53 @@ func lookupStemVariants(idx *repoSymbolMap, stem string, minLen int) []string {
 }
 
 func lookupStemSuffixVariants(idx *repoSymbolMap, suffix string) []string {
-	if len(suffix) < 10 {
+	if idx == nil || len(suffix) < 10 {
+		return nil
+	}
+	if idx.byStemSuffix == nil {
+		return lookupStemSuffixVariantsLinear(idx, suffix)
+	}
+	var cand [3]int
+	n := 0
+	addBucket := func(key string) bool {
+		for _, fi := range idx.byStemSuffix[key] {
+			if slices.Contains(cand[:n], fi) {
+				continue
+			}
+			if n == 2 {
+				return false
+			}
+			cand[n] = fi
+			n++
+		}
+		return true
+	}
+	if !addBucket(suffix) {
+		return nil
+	}
+	if !addBucket(suffix + "s") {
+		return nil
+	}
+	if trim := strings.TrimSuffix(suffix, "s"); trim != suffix && len(trim) >= 10 {
+		if !addBucket(trim) {
+			return nil
+		}
+	}
+	if n == 0 {
+		return nil
+	}
+	if n == 2 && cand[0] > cand[1] {
+		cand[0], cand[1] = cand[1], cand[0]
+	}
+	hits := make([]string, n)
+	for i := range n {
+		hits[i] = idx.files[cand[i]].rel
+	}
+	return hits
+}
+
+func lookupStemSuffixVariantsLinear(idx *repoSymbolMap, suffix string) []string {
+	if idx == nil || len(suffix) < 10 {
 		return nil
 	}
 	sufA := "_" + suffix

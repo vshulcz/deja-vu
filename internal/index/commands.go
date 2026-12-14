@@ -1,7 +1,10 @@
 package index
 
 import (
+	"maps"
+	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -212,8 +215,41 @@ func cappedProjects(byProject map[string]*projAcc) map[string]ProjectUse {
 // ReadCommands loads the recurring-command table. An index built before it
 // existed simply has none.
 func ReadCommands(dir string) []CommandUse {
+	return cloneCommands(readCommandsShared(dir))
+}
+
+// ReadCommandsShared returns the cached command table without copying. Callers
+// must not mutate the returned slice or its ByProject maps.
+func ReadCommandsShared(dir string) []CommandUse {
+	return readCommandsShared(dir)
+}
+
+func readCommandsShared(dir string) []CommandUse {
+	if dir == "" {
+		dir = DefaultDir()
+	}
+	if err := ensureVaultUnlocked(dir); err != nil {
+		return nil
+	}
+	p := commandsPath(dir)
+	fi, err := os.Stat(p)
+	if err != nil {
+		return nil
+	}
+	norm := normSnapshotDir(dir)
+	warmFileIdentity(fi)
+	snapshots.mu.Lock()
+	snap := snapshots.getOrCreateLocked(norm)
+	if snap.commandsOK && sameGeneration(snap.commandsFI, fi) {
+		snapshots.touchLocked(norm)
+		cached := snap.commands
+		snapshots.mu.Unlock()
+		return cached
+	}
+	wantEpoch := snap.epoch
+	snapshots.mu.Unlock()
 	var out []CommandUse
-	if err := readGob(commandsPath(dir), &out); err != nil {
+	if err := readGob(p, &out); err != nil {
 		return nil
 	}
 	// In local time whichever path wrote the table: a pass takes the times
@@ -224,6 +260,20 @@ func ReadCommands(dir string) []CommandUse {
 		for p, pu := range out[i].ByProject {
 			pu.Last = pu.Last.Local()
 			out[i].ByProject[p] = pu
+		}
+	}
+	storeCommandsAtEpoch(dir, wantEpoch, fi, out)
+	return out
+}
+
+func cloneCommands(in []CommandUse) []CommandUse {
+	if in == nil {
+		return nil
+	}
+	out := slices.Clone(in)
+	for i := range out {
+		if out[i].ByProject != nil {
+			out[i].ByProject = maps.Clone(out[i].ByProject)
 		}
 	}
 	return out
@@ -296,7 +346,7 @@ func CommandHistory(dir, cmd string) (CommandUse, bool) {
 	if want == "" {
 		return CommandUse{}, false
 	}
-	for _, u := range ReadCommands(dir) {
+	for _, u := range readCommandsShared(dir) {
 		if normalizeCommand(u.Command) == want {
 			return u, true
 		}
@@ -425,11 +475,15 @@ func FileSessions(dir, path string) []SessionMeta {
 	if err != nil {
 		return nil
 	}
+	cands := viewsFor(m).metasByFileBase()[base]
+	if len(cands) == 0 {
+		return nil
+	}
 	var out []SessionMeta
-	for _, meta := range m.Sessions {
+	for _, meta := range cands {
 		for _, t := range meta.Touched {
 			if SameFile(t, path) {
-				out = append(out, meta)
+				out = append(out, *meta)
 				break
 			}
 		}

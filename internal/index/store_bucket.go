@@ -620,7 +620,18 @@ func (b *bucketReader) bucketFiles(tok string) ([]string, bool) {
 	}
 	layers, cached := b.layers[p]
 	if !cached {
-		layers = bucketLayers(p)
+		if bucketBaseRead == nil && inReadOnlyBatch() {
+			if batchLayers, hit := batchBucketLayers(b.dir, p); hit {
+				layers = batchLayers
+				cached = true
+			}
+		}
+		if !cached {
+			layers = bucketLayers(p)
+			if bucketBaseRead == nil && inReadOnlyBatch() {
+				storeBatchBucketLayers(b.dir, p, layers)
+			}
+		}
 		b.layers[p] = layers
 	}
 	if len(layers) == 0 {
@@ -633,6 +644,12 @@ func (b *bucketReader) postings(tok string) ([]posting, error) {
 	if bucketBaseRead == nil {
 		if cached, ok := b.posts[tok]; ok {
 			return cached, nil
+		}
+		if inReadOnlyBatch() {
+			if cached, ok := batchTokenPostings(b.dir, tok, len(b.dead)); ok {
+				b.posts[tok] = cached
+				return cached, nil
+			}
 		}
 	}
 	files, ok := b.bucketFiles(tok)
@@ -650,6 +667,9 @@ func (b *bucketReader) postings(tok string) ([]posting, error) {
 				if i == 0 {
 					if bucketBaseRead == nil {
 						b.posts[tok] = nil
+						if inReadOnlyBatch() {
+							storeBatchTokenPostings(b.dir, tok, len(b.dead), nil)
+						}
 					}
 					return nil, nil
 				}
@@ -665,6 +685,9 @@ func (b *bucketReader) postings(tok string) ([]posting, error) {
 	res := liveOnly(out, b.dead)
 	if bucketBaseRead == nil {
 		b.posts[tok] = res
+		if inReadOnlyBatch() {
+			storeBatchTokenPostings(b.dir, tok, len(b.dead), res)
+		}
 	}
 	return res, nil
 }
@@ -673,6 +696,12 @@ func (b *bucketReader) hasToken(tok string) (bool, error) {
 	if bucketBaseRead == nil {
 		if cached, ok := b.posts[tok]; ok {
 			return len(cached) > 0, nil
+		}
+		if inReadOnlyBatch() {
+			if cached, ok := batchTokenPostings(b.dir, tok, len(b.dead)); ok {
+				b.posts[tok] = cached
+				return len(cached) > 0, nil
+			}
 		}
 	}
 	files, ok := b.bucketFiles(tok)
@@ -703,10 +732,23 @@ func (b *bucketReader) fileDir(p string) (*cachedBucketDir, *indexBlobFile, bool
 	closeFile := false
 	switch {
 	case !seen:
+		if bucketBaseRead == nil && inReadOnlyBatch() {
+			if batchMissingBucket(b.dir, p) {
+				b.dirs[p] = nil
+				return nil, nil, false, os.ErrNotExist
+			}
+			if cached := snapshotBucketDir(b.dir, p); cached != nil {
+				b.dirs[p] = cached
+				return cached, nil, false, nil
+			}
+		}
 		var err error
 		if f, err = openIndexBlobFile(p); err != nil {
 			if os.IsNotExist(err) {
 				b.dirs[p] = nil
+				if bucketBaseRead == nil && inReadOnlyBatch() {
+					storeBatchMissingBucket(b.dir, p)
+				}
 			}
 			return nil, nil, false, err
 		}
@@ -745,11 +787,16 @@ func (b *bucketReader) filePostings(p, tok string) ([]posting, error) {
 		if f, oErr = openIndexBlobFile(p); oErr != nil {
 			return nil, oErr
 		}
-		defer func() { _ = f.Close() }()
 		// The directory for the file open now, which a swap since the first
 		// look may have replaced.
 		if d, oErr = bucketDirOf(p, f); oErr != nil {
+			_ = f.Close()
 			return nil, oErr
+		}
+		if bucketBaseRead == nil && runtime.GOOS != "windows" {
+			b.files[p] = f
+		} else {
+			defer func() { _ = f.Close() }()
 		}
 		b.dirs[p] = d
 	}

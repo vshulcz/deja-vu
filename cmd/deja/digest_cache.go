@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -267,8 +268,57 @@ func writeHookCache(dir, cwd, digest string, sessions int, raw int64, taskMatche
 	writeHookCacheEntry(dir, cwd, hookCacheEntry{Digest: digest, Sessions: sessions, Raw: raw, TaskMatched: taskMatched, Withheld: withheld, IDs: ids, Projects: projects})
 }
 
+// readOnlyEvalDepth tracks nested read-only evaluation scopes (e.g. bench live)
+// where disk sidecar writes and detached refresher/warmup spawns are suppressed.
+var (
+	readOnlyEvalDepth       atomic.Int32
+	readOnlyEvalMu          sync.Mutex
+	readOnlyEvalSeq         atomic.Uint64
+	activeReadOnlyEvalEpoch atomic.Uint64
+	leaveReadOnlyIndexBatch func()
+)
+
+// enterReadOnlyEval enters a read-only evaluation scope and returns an
+// idempotent cleanup callback that exits the scope once.
+func enterReadOnlyEval() func() {
+	readOnlyEvalMu.Lock()
+	if readOnlyEvalDepth.Add(1) == 1 {
+		activeReadOnlyEvalEpoch.Store(readOnlyEvalSeq.Add(1))
+		leaveReadOnlyIndexBatch = index.EnterReadOnlyBatch()
+	}
+	readOnlyEvalMu.Unlock()
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			readOnlyEvalMu.Lock()
+			var leave func()
+			if readOnlyEvalDepth.Add(-1) == 0 {
+				activeReadOnlyEvalEpoch.Store(0)
+				leave = leaveReadOnlyIndexBatch
+				leaveReadOnlyIndexBatch = nil
+			}
+			readOnlyEvalMu.Unlock()
+			if leave != nil {
+				leave()
+			}
+		})
+	}
+}
+
+// currentReadOnlyEvalEpoch returns the active read-only evaluation epoch, or 0
+// when no read-only evaluation scope is active.
+func currentReadOnlyEvalEpoch() uint64 {
+	return activeReadOnlyEvalEpoch.Load()
+}
+
+// inReadOnlyEval reports whether the current process is inside a read-only
+// evaluation scope where hook cache writes and background spawns are disabled.
+func inReadOnlyEval() bool {
+	return readOnlyEvalDepth.Load() > 0
+}
+
 func writeHookCacheEntry(dir, cwd string, e hookCacheEntry) {
-	if e.Digest == "" {
+	if e.Digest == "" || inReadOnlyEval() {
 		return
 	}
 	e.At, e.CWD, e.Gate = time.Now(), cwd, hookGateFor(cwd)
@@ -328,7 +378,7 @@ func hookRefreshClaimHeld(now time.Time, claim warmupClaim, parsed bool, modTime
 // requestHookRefresh spawns a detached `deja hook-refresh` for cwd; a
 // same-named sentinel prevents stampedes. Best effort by design.
 func requestHookRefresh(dir, cwd string) {
-	if os.Getenv("DEJA_HOOK_REFRESH") != "" {
+	if os.Getenv("DEJA_HOOK_REFRESH") != "" || inReadOnlyEval() {
 		return
 	}
 	sentinel := hookCachePath(dir, cwd) + ".refreshing"
@@ -875,7 +925,7 @@ func warmupCompletedRecently(dir string, now time.Time) bool {
 }
 
 func requestWarmup(dir string) {
-	if os.Getenv("DEJA_WARMUP_SENTINEL") != "" || installBuildsIndex || index.Manual() {
+	if os.Getenv("DEJA_WARMUP_SENTINEL") != "" || installBuildsIndex || index.Manual() || inReadOnlyEval() {
 		return
 	}
 	if err := atomicfile.MkdirSharedAll(dir); err != nil {

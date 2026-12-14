@@ -2,10 +2,12 @@ package main
 
 import (
 	"fmt"
+	"os"
 	stdpath "path"
 	"path/filepath"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -153,38 +155,77 @@ func fileHookLineOutsideWithMode(dir, cwd, path, editText string, readOnly bool,
 	return assembleFileHookLine(head, dec, co, ran)
 }
 
+const maxFileHookMemoEntries = 512
+
+type repoMemMemoEntry struct {
+	stamp   string
+	entries []sources.RepoEntry
+	bad     int
+}
+
+var (
+	fileHookProjMemoMu sync.Mutex
+	fileHookProjMemo   = map[string][]string{}
+
+	repoMemMemoMu sync.Mutex
+	repoMemMemo   = map[string]repoMemMemoEntry{}
+)
+
+func fileStatStamp(path string) string {
+	if path == "" {
+		return ""
+	}
+	fi, err := os.Stat(path)
+	if err != nil {
+		return "missing"
+	}
+	return strconv.FormatInt(fi.Size(), 10) + ":" + strconv.FormatInt(fi.ModTime().UnixNano(), 10)
+}
+
 func resolveFileHookProjectNames(dir, cwd, path string) []string {
+	if !filepath.IsAbs(path) || cwd == "" {
+		names, _ := computeFileHookProjectNames(dir, cwd, path)
+		return names
+	}
+	cleanPath := filepath.Clean(path)
+	cleanCwd := filepath.Clean(cwd)
+	if cleanPath == cleanCwd {
+		names, _ := computeFileHookProjectNames(dir, cwd, path)
+		return names
+	}
+	key := sources.Home() + "\x00" + cwd + "\x00" + filepath.Dir(cleanPath) + "\x00" + fileStatStamp(filepath.Join(cwd, ".git"))
+	fileHookProjMemoMu.Lock()
+	if cached, ok := fileHookProjMemo[key]; ok {
+		out := slices.Clone(cached)
+		fileHookProjMemoMu.Unlock()
+		return out
+	}
+	fileHookProjMemoMu.Unlock()
+
+	names, cacheable := computeFileHookProjectNames(dir, cwd, path)
+	if cacheable {
+		fileHookProjMemoMu.Lock()
+		if len(fileHookProjMemo) >= maxFileHookMemoEntries {
+			clear(fileHookProjMemo)
+		}
+		fileHookProjMemo[key] = slices.Clone(names)
+		fileHookProjMemoMu.Unlock()
+	}
+	return names
+}
+
+func computeFileHookProjectNames(dir, cwd, path string) ([]string, bool) {
 	var fileRepoRoot string
 	if filepath.IsAbs(path) {
 		fileRepoRoot = sources.RepoRoot(filepath.Dir(filepath.Clean(path)))
 	}
 	if fileRepoRoot != "" && safeScanRoot(cwd) == "" {
-		return digest.ProjectNameCandidates(fileRepoRoot)
+		names := digest.ProjectNameCandidates(fileRepoRoot)
+		return names, len(names) > 0
 	}
 	names := digest.ProjectNameCandidates(cwd)
 	if filepath.IsAbs(path) && cwd != "" && safeScanRoot(cwd) != "" {
-		cleanCwd := filepath.Clean(cwd)
-		cleanPath := filepath.Clean(path)
-		if strings.HasPrefix(cleanPath, cleanCwd+string(filepath.Separator)) {
-			dirPath := filepath.Dir(cleanPath)
-			for _, cand := range digest.ProjectNameCandidates(dirPath) {
-				if !slices.Contains(names, cand) {
-					names = append(names, cand)
-				}
-			}
-			for cur := dirPath; strings.HasPrefix(cur, cleanCwd+string(filepath.Separator)); cur = filepath.Dir(cur) {
-				if fileRepoRoot != "" && !strings.HasPrefix(cur, fileRepoRoot+string(filepath.Separator)) && cur != fileRepoRoot {
-					break
-				}
-				base := filepath.Base(cur)
-				parent := filepath.Base(filepath.Dir(cur))
-				for _, cand := range []string{parent + "/" + base, base} {
-					if cand != "" && !slices.Contains(names, cand) {
-						names = append(names, cand)
-					}
-				}
-			}
-		}
+		names = appendSubdirProjectCandidates(names, filepath.Clean(cwd), filepath.Clean(path), fileRepoRoot)
 	}
 	if len(names) == 0 {
 		if plain := sources.PlainProjectName(cwd); plain != "" {
@@ -195,6 +236,33 @@ func resolveFileHookProjectNames(dir, cwd, path string) []string {
 				if !slices.Contains(names, cand) {
 					names = append(names, cand)
 				}
+			}
+			return names, false
+		}
+		return names, len(names) > 0
+	}
+	return names, true
+}
+
+func appendSubdirProjectCandidates(names []string, cleanCwd, cleanPath, fileRepoRoot string) []string {
+	if !strings.HasPrefix(cleanPath, cleanCwd+string(filepath.Separator)) {
+		return names
+	}
+	dirPath := filepath.Dir(cleanPath)
+	for _, cand := range digest.ProjectNameCandidates(dirPath) {
+		if !slices.Contains(names, cand) {
+			names = append(names, cand)
+		}
+	}
+	for cur := dirPath; strings.HasPrefix(cur, cleanCwd+string(filepath.Separator)); cur = filepath.Dir(cur) {
+		if fileRepoRoot != "" && !strings.HasPrefix(cur, fileRepoRoot+string(filepath.Separator)) && cur != fileRepoRoot {
+			break
+		}
+		base := filepath.Base(cur)
+		parent := filepath.Base(filepath.Dir(cur))
+		for _, cand := range []string{parent + "/" + base, base} {
+			if cand != "" && !slices.Contains(names, cand) {
+				names = append(names, cand)
 			}
 		}
 	}
@@ -209,7 +277,7 @@ func selectFileHookDecisionClause(
 	pol policy.Policy,
 	self func(index.SessionMeta, string) bool,
 ) string {
-	d, decAt := fileDecisionLineWithSymbolsAndTime(dir, path, editSymbols, fileSymbols, inScope)
+	d, decAt := fileDecisionLineWithPromotedAndTime(dir, path, editSymbols, fileSymbols, inScope, promoted, true)
 	if d != "" && (!digest.CarriesDecision(d) || (!mentionsFile(path, d) && !mentionsAnySymbol(allSymbols, d))) {
 		d = ""
 	}
@@ -275,7 +343,7 @@ func turn0FileGuardrail(dir, cwd, path string, inScope []index.SessionMeta, skip
 	if isTestFilePath(path) {
 		return ""
 	}
-	d, decAt := fileDecisionLineWithSymbolsAndTime(dir, path, nil, fileSymbols, inScope)
+	d, decAt := fileDecisionLineWithPromotedAndTime(dir, path, nil, fileSymbols, inScope, promoted, true)
 	if d != "" && (!digest.CarriesDecision(d) || (!mentionsFile(path, d) && !mentionsAnySymbol(fileSymbols, d))) {
 		d = ""
 	}
@@ -532,6 +600,76 @@ func isGenericDirPart(w string) bool {
 const standingLabel = " — standing decision in this project: "
 const repoDecisionLabel = " — in " + repoFileShown + ": "
 
+// repoMemCacheStamp returns a stat-based cache key for repo memory and live-rules inputs under root.
+func repoMemCacheStamp(root string) string {
+	var b strings.Builder
+	b.WriteString(root)
+	b.WriteByte(0)
+	memPath := sources.RepoMemoryPath(root)
+	b.WriteString(memPath)
+	b.WriteByte('=')
+	b.WriteString(fileStatStamp(memPath))
+	if np := sources.RepoNotesFile(root); np != "" && np != sources.NotesFile() {
+		b.WriteByte(0)
+		b.WriteString(np)
+		b.WriteByte('=')
+		b.WriteString(fileStatStamp(np))
+	}
+	b.WriteByte(0)
+	if liveRulesDisabled() {
+		b.WriteString("live=off")
+		return b.String()
+	}
+	b.WriteString("live=on")
+	if root != "" {
+		for _, lp := range []string{
+			filepath.Join(root, ".deja", "live_rules.jsonl"),
+			filepath.Join(root, "live_rules.jsonl"),
+		} {
+			b.WriteByte(0)
+			b.WriteString(lp)
+			b.WriteByte('=')
+			b.WriteString(fileStatStamp(lp))
+		}
+	}
+	if activeDir := getActiveDejaDir(); activeDir != "" {
+		lp := filepath.Join(activeDir, "live_rules.jsonl")
+		b.WriteByte(0)
+		b.WriteString(lp)
+		b.WriteByte('=')
+		b.WriteString(fileStatStamp(lp))
+	}
+	return b.String()
+}
+
+func cachedRepoMemoryAndNotes(root string) ([]sources.RepoEntry, int, error) {
+	stamp := repoMemCacheStamp(root)
+	repoMemMemoMu.Lock()
+	if e, ok := repoMemMemo[root]; ok && e.stamp == stamp {
+		entries := slices.Clone(e.entries)
+		bad := e.bad
+		repoMemMemoMu.Unlock()
+		return entries, bad, nil
+	}
+	repoMemMemoMu.Unlock()
+
+	entries, bad, err := readRepoMemoryAndNotes(root)
+	if err != nil {
+		return entries, bad, err
+	}
+	repoMemMemoMu.Lock()
+	if len(repoMemMemo) >= maxFileHookMemoEntries {
+		clear(repoMemMemo)
+	}
+	repoMemMemo[root] = repoMemMemoEntry{
+		stamp:   stamp,
+		entries: slices.Clone(entries),
+		bad:     bad,
+	}
+	repoMemMemoMu.Unlock()
+	return entries, bad, nil
+}
+
 // repoMemoryDecisionForFile returns the highest-priority entry from the
 // checkout's .deja/memory.jsonl that names this file or one of its symbols.
 // Because repo memory is not linked to file-touch records in the index, matching
@@ -551,7 +689,7 @@ func repoMemoryDecisionForFile(cwd, path string, allSymbols []string, pol policy
 	if root == "" || !pol.Allows(policy.ActivationAuto, sources.RepoMemoryProject(root)) {
 		return ""
 	}
-	entries, _, err := readRepoMemoryAndNotes(root)
+	entries, _, err := cachedRepoMemoryAndNotes(root)
 	if err != nil || len(entries) == 0 {
 		return ""
 	}
@@ -695,7 +833,7 @@ func promotedDecisionForFileIn(dir, path string, metas []index.SessionMeta) stri
 		}
 		found = append(found, note)
 	}
-	for _, note := range sources.LoadPromotedNotes() {
+	for _, note := range cachedPromotedNotes() {
 		if !want[note.Session] {
 			continue
 		}

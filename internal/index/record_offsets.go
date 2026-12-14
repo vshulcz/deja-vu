@@ -307,11 +307,29 @@ func recordOffsetsCover(dir string, f *os.File) (int64, bool) {
 // log f. With keys it decodes only those keys' entries; with nil keys, all of
 // them.
 func readRecordOffsetsFor(dir string, f *os.File, keys map[string]bool) (recordOffsets, error) {
-	b, err := readIndexBytes(filepath.Join(dir, recordOffsetsFile))
+	fi, err := f.Stat()
 	if err != nil {
 		return recordOffsets{}, errNoRecordOffsets
 	}
+	if inReadOnlyBatch() {
+		if bo, ok := batchRecOffsets(dir, f.Name(), fi.Size()); ok {
+			if bo.missing {
+				return recordOffsets{}, errNoRecordOffsets
+			}
+			return decodeRecordOffsetsKeys(bo.bytes, bo.covered, bo.logSize, bo.records, bo.nkeys, bo.dirStart, bo.dataStart, keys)
+		}
+	}
+	b, err := readIndexBytes(filepath.Join(dir, recordOffsetsFile))
+	if err != nil {
+		if inReadOnlyBatch() {
+			storeBatchRecOffsets(dir, &batchRecordOffsets{missing: true, logPath: f.Name(), logSize: fi.Size()})
+		}
+		return recordOffsets{}, errNoRecordOffsets
+	}
 	if len(b) < recordOffsetsHeaderSize || !bytes.Equal(b[:8], recordOffsetsMagic[:]) {
+		if inReadOnlyBatch() {
+			storeBatchRecOffsets(dir, &batchRecordOffsets{missing: true, logPath: f.Name(), logSize: fi.Size()})
+		}
 		return recordOffsets{}, errNoRecordOffsets
 	}
 	covered := int64(binary.LittleEndian.Uint64(b[8:]))  //nolint:gosec // written from a non-negative size
@@ -319,17 +337,35 @@ func readRecordOffsetsFor(dir string, f *os.File, keys map[string]bool) (recordO
 	var fp [sha256.Size]byte
 	copy(fp[:], b[24:24+sha256.Size])
 	nkeys, dirStart, dataStart, ok := recordOffsetsDataStart(b)
-	if !ok {
-		return recordOffsets{}, errNoRecordOffsets
-	}
-	fi, err := f.Stat()
-	if err != nil || fi.Size() < covered {
+	if !ok || fi.Size() < covered {
+		if inReadOnlyBatch() {
+			storeBatchRecOffsets(dir, &batchRecordOffsets{missing: true, logPath: f.Name(), logSize: fi.Size()})
+		}
 		return recordOffsets{}, errNoRecordOffsets
 	}
 	if got, err := recordLogFingerprint(f, covered); err != nil || got != fp {
+		if inReadOnlyBatch() {
+			storeBatchRecOffsets(dir, &batchRecordOffsets{missing: true, logPath: f.Name(), logSize: fi.Size()})
+		}
 		return recordOffsets{}, errNoRecordOffsets
 	}
-	out := recordOffsets{covered: covered, logSize: fi.Size(), records: records, byKey: map[string][]int64{}}
+	if inReadOnlyBatch() {
+		storeBatchRecOffsets(dir, &batchRecordOffsets{
+			logPath:   f.Name(),
+			logSize:   fi.Size(),
+			covered:   covered,
+			records:   records,
+			bytes:     b,
+			nkeys:     nkeys,
+			dirStart:  dirStart,
+			dataStart: dataStart,
+		})
+	}
+	return decodeRecordOffsetsKeys(b, covered, fi.Size(), records, nkeys, dirStart, dataStart, keys)
+}
+
+func decodeRecordOffsetsKeys(b []byte, covered, logSize, records int64, nkeys, dirStart, dataStart int, keys map[string]bool) (recordOffsets, error) {
+	out := recordOffsets{covered: covered, logSize: logSize, records: records, byKey: map[string][]int64{}}
 	entryAt := func(i int) (uint64, int) {
 		return recordOffsetEntryAt(b, dirStart, dataStart, i)
 	}

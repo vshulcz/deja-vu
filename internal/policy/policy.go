@@ -12,10 +12,15 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
+	"strconv"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/vshulcz/deja-vu/internal/model"
 	"github.com/vshulcz/deja-vu/internal/sources"
@@ -125,15 +130,98 @@ func Path() string {
 	return filepath.Join(base, "deja", "policy.json")
 }
 
-// Load reads the policy file and folds in the env alias. Any read or parse
-// failure means the default policy — recall must not break because a config
-// file is malformed; doctor is the place to complain.
-func Load() Policy {
-	var p Policy
-	if b, err := os.ReadFile(Path()); err == nil {
-		_ = json.Unmarshal(b, &p)
+const policyMemoMaxEntries = 16
+
+type policyMemoKey struct {
+	path      string
+	stamp     string
+	localOnly string
+}
+
+var (
+	policyMemoMu sync.Mutex
+	policyMemo   = map[policyMemoKey]Policy{}
+)
+
+func cloneBoolPtr(p *bool) *bool {
+	if p == nil {
+		return nil
 	}
-	if os.Getenv("DEJA_AUTORECALL_LOCAL_ONLY") == "1" {
+	v := *p
+	return &v
+}
+
+func clonePolicy(p Policy) Policy {
+	out := p
+	if p.Activations != nil {
+		out.Activations = make(map[string]map[string]bool, len(p.Activations))
+		for k, v := range p.Activations {
+			out.Activations[k] = maps.Clone(v)
+		}
+	}
+	out.Ignore = slices.Clone(p.Ignore)
+	out.AutoIndex = cloneBoolPtr(p.AutoIndex)
+	out.SourceHints = cloneBoolPtr(p.SourceHints)
+	out.Write = maps.Clone(p.Write)
+	if p.Clients != nil {
+		out.Clients = make(map[string]ClientRule, len(p.Clients))
+		for name, rule := range p.Clients {
+			ruleCopy := ClientRule{
+				Read:     cloneBoolPtr(rule.Read),
+				Write:    cloneBoolPtr(rule.Write),
+				Projects: slices.Clone(rule.Projects),
+			}
+			out.Clients[name] = ruleCopy
+		}
+	}
+	out.ClientTokens = maps.Clone(p.ClientTokens)
+	return out
+}
+
+func policyFileStamp(path string) (string, []byte, bool) {
+	fi, err := os.Stat(path)
+	if err != nil {
+		return "missing", nil, false
+	}
+	stamp := strconv.FormatInt(fi.Size(), 10) + ":" + strconv.FormatInt(fi.ModTime().UnixNano(), 10)
+	if d := time.Since(fi.ModTime()); d >= -10*time.Second && d <= 10*time.Second && fi.Size() <= 1<<20 {
+		if raw, readErr := os.ReadFile(path); readErr == nil {
+			sum := sha256.Sum256(raw)
+			return stamp + ":" + hex.EncodeToString(sum[:]), raw, true
+		}
+	}
+	return stamp, nil, false
+}
+
+// Load reads the policy file, folds in the env alias, caches per file stamp,
+// and returns an isolated deep copy. Any read or parse failure means the
+// default policy — recall must not break because a config file is malformed;
+// doctor is the place to complain.
+func Load() Policy {
+	path := Path()
+	stamp, raw, hasRaw := policyFileStamp(path)
+	localOnly := os.Getenv("DEJA_AUTORECALL_LOCAL_ONLY")
+	key := policyMemoKey{path: path, stamp: stamp, localOnly: localOnly}
+
+	policyMemoMu.Lock()
+	if cached, ok := policyMemo[key]; ok {
+		out := clonePolicy(cached)
+		policyMemoMu.Unlock()
+		return out
+	}
+	policyMemoMu.Unlock()
+
+	var p Policy
+	if !hasRaw && stamp != "missing" {
+		if b, err := os.ReadFile(path); err == nil {
+			raw = b
+			hasRaw = true
+		}
+	}
+	if hasRaw {
+		_ = json.Unmarshal(raw, &p)
+	}
+	if localOnly == "1" {
 		if p.Activations == nil {
 			p.Activations = map[string]map[string]bool{}
 		}
@@ -142,7 +230,14 @@ func Load() Policy {
 		}
 		p.Activations[ActivationAuto]["imported"] = false
 	}
-	return p
+
+	policyMemoMu.Lock()
+	if len(policyMemo) >= policyMemoMaxEntries {
+		clear(policyMemo)
+	}
+	policyMemo[key] = clonePolicy(p)
+	policyMemoMu.Unlock()
+	return clonePolicy(p)
 }
 
 // Origin classifies a session's project name. Everything local is "local";
