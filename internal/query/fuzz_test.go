@@ -6,6 +6,8 @@ import (
 	"testing"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/vshulcz/deja-vu/internal/cjkfold"
 )
 
 // queryPartsSeeds is the edge-case vocabulary the quote, CJK-compound,
@@ -80,8 +82,8 @@ var queryPartsSeeds = []string{
 
 // FuzzQueryParts holds every QueryParts promise the issue asks for: no panic
 // on arbitrary bytes, determinism, and that each emitted term and phrase is
-// usable — valid UTF-8, already lowered, deduped, a substring of Lower(q), and
-// therefore something a record lowercased the same way can be searched for.
+// usable — valid UTF-8, already lowered, deduped, a substring of the query
+// width-folded and lowered, and therefore something a record lowercased the same way can be searched for.
 //
 // The last check is the one with teeth: a query that no longer matches its own
 // text is the #2117 class of bug, where typographic punctuation stayed glued
@@ -98,7 +100,9 @@ func FuzzQueryParts(f *testing.F) {
 				q, terms, termsAgain, phrases, phrasesAgain)
 		}
 
-		low := Lower(q)
+		// QueryParts folds fullwidth forms to ASCII as the index keys them,
+		// so a part is a substring of the folded query, not the raw one.
+		low := Lower(cjkfold.WidthString(q))
 		for _, kind := range []struct {
 			name  string
 			parts []string
@@ -119,7 +123,7 @@ func FuzzQueryParts(f *testing.F) {
 					t.Fatalf("QueryParts(%q) emitted a %s that is not lowered: %q -> %q", q, kind.name, part, got)
 				}
 				if !strings.Contains(low, part) {
-					t.Fatalf("QueryParts(%q) emitted %s %q not found in Lower(q) %q", q, kind.name, part, low)
+					t.Fatalf("QueryParts(%q) emitted %s %q not found in Lower(WidthString(q)) %q", q, kind.name, part, low)
 				}
 			}
 		}
@@ -140,7 +144,8 @@ func FuzzQueryParts(f *testing.F) {
 		}
 
 		// Every query matches its own text: all parts are substrings of
-		// Lower(q). Empty output must still match nothing.
+		// the folded, lowered query, and MatchesParts folds the text the same
+		// way. Empty output must still match nothing.
 		got := MatchesParts(q, terms, phrases, nil)
 		want := len(terms) > 0 || len(phrases) > 0
 		if got != want {

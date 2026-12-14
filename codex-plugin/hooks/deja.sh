@@ -8,7 +8,7 @@
 set -u
 
 find_deja() {
-	if [ -n "${DEJA_BIN:-}" ] && [ -x "${DEJA_BIN}" ]; then
+	if [ -n "${DEJA_BIN:-}" ] && [ -f "$DEJA_BIN" ] && [ -x "$DEJA_BIN" ]; then
 		printf '%s' "$DEJA_BIN"
 		return
 	fi
@@ -16,12 +16,20 @@ find_deja() {
 		command -v deja
 		return
 	fi
+	# Windows locations are only probed when Git Bash or MSYS2 exports the
+	# variable; an empty one would otherwise turn into a path under /.
 	for candidate in \
 		"$HOME/.local/bin/deja" \
 		"/opt/homebrew/bin/deja" \
 		"/usr/local/bin/deja" \
-		"$HOME/go/bin/deja"; do
-		if [ -x "$candidate" ]; then
+		"$HOME/go/bin/deja" \
+		"$HOME/.cargo/bin/deja" \
+		"/home/linuxbrew/.linuxbrew/bin/deja" \
+		${LOCALAPPDATA:+"$LOCALAPPDATA/Programs/deja/deja.exe"} \
+		${LOCALAPPDATA:+"$LOCALAPPDATA/Microsoft/WinGet/Links/deja.exe"} \
+		${SCOOP:+"$SCOOP/shims/deja.exe"} \
+		"$HOME/scoop/shims/deja.exe"; do
+		if [ -f "$candidate" ] && [ -x "$candidate" ]; then
 			printf '%s' "$candidate"
 			return
 		fi

@@ -1121,10 +1121,14 @@ func TestPromptBenchScoresAndReports(t *testing.T) {
 		{"off_topic", report.OffTopic, 0},
 		{"cross_paired", report.CrossPaired, 0},
 		{"bucket_scope", report.Bucket, 1},
+		{"replay_dedup", report.ReplayDedup, 0},
 	} {
 		if k.arm.FalseFires > k.max {
 			t.Fatalf("%s false fires rose to %d of %d, was %d", k.name, k.arm.FalseFires, k.arm.Cases, k.max)
 		}
+	}
+	if report.ReplayDedup.Cases == 0 || report.ReplayDedup.Correct < report.ReplayDedup.Cases {
+		t.Fatalf("replay_dedup %d/%d, want 100%%", report.ReplayDedup.Correct, report.ReplayDedup.Cases)
 	}
 	if report.Pasted.Correct < report.Pasted.Cases {
 		t.Fatalf("pasted_preamble %d/%d, want 100%%", report.Pasted.Correct, report.Pasted.Cases)

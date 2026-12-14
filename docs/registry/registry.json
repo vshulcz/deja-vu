@@ -3888,7 +3888,7 @@
         "fixtures/registry/qoder/projects/-workspace-registry-demo/registry-qoder.jsonl"
       ],
       "parser_source": "internal/sources/qoder.go",
-      "last_verified": "2026-11-10",
+      "last_verified": "2026-12-11",
       "display_name": "Qoder",
       "capabilities": {
         "mcp": false,
@@ -3901,28 +3901,28 @@
       },
       "gaps": {
         "mcp": {
-          "state": "unknown",
-          "why": "The Qoder CLI ships an MCP client but deja has no install target for it yet, so recall reaches Qoder only once history has been indexed by this reader; the settings file and its server key have not been verified.",
+          "state": "todo",
+          "why": "Verified on qodercli 1.1.110: `qodercli mcp add -s user` writes `mcpServers` (stdio `command`/`args`, plus `http`/`sse`/`ws`) to `~/.qoder/settings.json` (`-s project` writes `.mcp.json`, `-s local` writes `.qoder/settings.local.json`), and `qodercli mcp list` connected to `deja mcp` (`✓ Connected`). deja has no install target for Qoder yet.",
           "source": "https://docs.qoder.com/"
         },
         "auto": {
-          "state": "unknown",
-          "why": "Qoder CLI hook events (session start, prompt submit, tool use) have not been verified, so deja installs no auto-recall wiring and the reader alone is what reaches Qoder today.",
+          "state": "todo",
+          "why": "Verified on qodercli 1.1.110: `qodercli hooks migrate --from-claude` migrates `SessionStart`, `UserPromptSubmit`, `PreToolUse`, and `PostToolUse` verbatim into `.qoder/settings.json` under `hooks` (`matcher` + `hooks: [{type: \"command\", command: ...}]`), and `--settings` accepts hook JSON; live hook execution during a turn requires login. deja installs no auto-recall wiring for Qoder yet.",
           "source": "https://docs.qoder.com/"
         },
         "skill": {
-          "state": "unknown",
-          "why": "Whether the Qoder CLI loads named skills from a directory has not been verified, so deja does not write its history skill there; nothing is installed and no command is claimed.",
+          "state": "todo",
+          "why": "Verified on qodercli 1.1.110: `qodercli skills list` discovers `SKILL.md` in `~/.qoder/skills/<name>/`, `<project>/.qoder/skills/<name>/`, and `~/.agents/skills/<name>/`. deja does not install its history skill to Qoder yet.",
           "source": "https://docs.qoder.com/"
         },
         "command": {
-          "state": "unknown",
-          "why": "The Qoder CLI slash-command surface has not been verified, so deja installs no /deja command for it and recall is reachable only through the indexed reader.",
+          "state": "todo",
+          "why": "Verified on qodercli 1.1.110: `qodercli skills list` discovers custom slash-command markdown files in `~/.qoder/commands/<name>.md` and `<project>/.qoder/commands/<name>.md`. deja does not install a `/deja` command for Qoder yet.",
           "source": "https://docs.qoder.com/"
         },
         "resume": {
-          "state": "unknown",
-          "why": "No Qoder CLI command that reopens a session by id has been verified, so deja cannot hand a session back and handoff falls back to paste.",
+          "state": "todo",
+          "why": "Verified on qodercli 1.1.110: `qodercli --help` exposes `-r, --resume [id]`, `-c, --continue`, `--fork-session`, `--list-sessions`, and `-p, --print` for non-interactive output (`qodercli -r <uuid> -p` accepted the flags before failing on login). deja has not wired Qoder into `deja handoff` yet, so handoff still falls back to paste.",
           "source": "https://docs.qoder.com/"
         }
       },

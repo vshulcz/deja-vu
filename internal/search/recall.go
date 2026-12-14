@@ -630,22 +630,41 @@ func TermHitsLowered(low string, terms []string) int {
 		return 0
 	}
 	n := 0
+	folded, foldDone := "", false
 	for _, t := range terms {
 		if t == "" {
 			continue
 		}
-		if containsWord(low, t) {
+		if termIn(low, t) {
 			n++
 			continue
 		}
-		// The stem is checked the same way: it may run on to the right, that
-		// being the ending it exists for, but it still has to start a word.
-		// Without that "индексация" matched inside "переиндексацию".
-		if stem := termStem(t); stem != "" && containsWord(low, stem) {
+		// The postings fold fullwidth forms to ASCII and Traditional to
+		// Simplified, so a prompt naming 404 ranks a session that says ４０４
+		// and 資料庫 one that says 资料库. Checking the surface text unfolded
+		// then rejected the session the ranking chose; fold both sides here
+		// too. Both folds return their input when nothing folds, so text
+		// without either pays a scan, once per call.
+		if !foldDone {
+			folded, foldDone = cjkfold.String(cjkfold.WidthString(low)), true
+		}
+		if ft := cjkfold.String(cjkfold.WidthString(t)); (ft != t || folded != low) && termIn(folded, ft) {
 			n++
 		}
 	}
 	return n
+}
+
+// termIn reports whether low carries term t as a word, or its stem. The stem
+// is checked the same way: it may run on to the right, that being the ending
+// it exists for, but it still has to start a word. Without that "индексация"
+// matched inside "переиндексацию".
+func termIn(low, t string) bool {
+	if containsWord(low, t) {
+		return true
+	}
+	stem := termStem(t)
+	return stem != "" && containsWord(low, stem)
 }
 
 // wholeWordMax is how short a term has to be before it must be a whole word.
@@ -680,16 +699,25 @@ func containsWord(text, term string) bool {
 }
 
 func containsWordMatch(text, term string, whole, allowS, allowD bool) bool {
+	// Han, kana, Hangul and Thai are written without spaces, so a term in them
+	// has no word edge to find: 死锁 in 数据库出现死锁 sits between two letters
+	// and the whole-word rule read every Chinese term as absent from every
+	// Chinese message. The bigram index matches them as substrings, and so
+	// does this. For a term in a spaced script, an unspaced neighbour is a
+	// boundary: redis in 订单的redis连接 is a word of its own.
+	first, _ := utf8.DecodeRuneInString(term)
+	last, _ := utf8.DecodeLastRuneInString(term)
+	firstUnspaced, lastUnspaced := cjkfold.Unspaced(first), cjkfold.Unspaced(last)
 	for at := 0; ; {
 		i := strings.Index(text[at:], term)
 		if i < 0 {
 			return false
 		}
 		i += at
-		startsWord := !wordRuneBefore(text, i)
+		startsWord := firstUnspaced || !spacedWordRuneBefore(text, i)
 		after := i + len(term)
-		endsWord := !whole || !wordRuneAt(text, after) ||
-			(after < len(text) && ((allowS && text[after] == 's') || (allowD && text[after] == 'd')) && !wordRuneAt(text, after+1))
+		endsWord := !whole || lastUnspaced || !spacedWordRuneAt(text, after) ||
+			(after < len(text) && ((allowS && text[after] == 's') || (allowD && text[after] == 'd')) && !spacedWordRuneAt(text, after+1))
 		if startsWord && endsWord {
 			return true
 		}
@@ -723,22 +751,24 @@ func regularSingular(term string) (string, bool) {
 	return term[:n-1], true
 }
 
-// wordRuneBefore and wordRuneAt decode whole runes: indexing a byte lands in
-// the middle of a Cyrillic letter and reads it as punctuation.
-func wordRuneBefore(text string, i int) bool {
+// spacedWordRuneBefore and spacedWordRuneAt report whether the rune beside a
+// term's edge continues its word. They decode whole runes: indexing a byte
+// lands in the middle of a Cyrillic letter and reads it as punctuation. A rune
+// of an unspaced script is a boundary for a term in a spaced one.
+func spacedWordRuneBefore(text string, i int) bool {
 	if i <= 0 {
 		return false
 	}
 	r, _ := utf8.DecodeLastRuneInString(text[:i])
-	return isWordRune(r)
+	return isWordRune(r) && !cjkfold.Unspaced(r)
 }
 
-func wordRuneAt(text string, i int) bool {
+func spacedWordRuneAt(text string, i int) bool {
 	if i >= len(text) {
 		return false
 	}
 	r, _ := utf8.DecodeRuneInString(text[i:])
-	return isWordRune(r)
+	return isWordRune(r) && !cjkfold.Unspaced(r)
 }
 
 func isWordRune(r rune) bool {
@@ -778,53 +808,16 @@ func termStem(t string) string {
 	return string(r[:len(r)-2])
 }
 
-func autoRecallSessionForAsked(s model.Session, now time.Time, provenance bool, terms []string, asked string) string {
-	return autoRecallSessionForAskedWithLimit(s, now, provenance, terms, asked, 400, 2)
-}
-
-func autoRecallSessionForAskedWithLimit(s model.Session, now time.Time, provenance bool, terms []string, asked string, conclusionBudget, conclusionLimit int) string {
-	// A harness check has nothing to recall: it exists to prove the wiring
-	// works, and quoting it hands the reader a test fixture.
-	if isHarnessCheck(s) {
-		return ""
-	}
-	if conclusionBudget <= 0 {
-		conclusionBudget = 400
-	}
-	if conclusionLimit <= 0 {
-		conclusionLimit = 2
-	}
-	var problem string
-	var problems []string
-	var conclusions []string
-	var matched bool
-	var matchedAt map[int]bool
-	if len(terms) > 0 {
-		problems, conclusions, matchedAt = matchedLinesWithMatchesAskedUsers(s, terms, asked)
-		problem = strings.Join(problems, "\n")
-		matched = len(conclusions) > 0
-	} else {
-		// No question yet — this is the block handed over at session start.
-		// Nothing can be matched, and walking the transcript from the top takes
-		// the first two things the agent said, which are "let me look" and "I
-		// have found the file". What the session decided is at the end of it.
-		//
-		// digest.SubstantialConclusions picks the decision-carrying lines, newest
-		// first, and is what `deja share` prints under the same heading.
-		conclusions = digest.SubstantialConclusions(s, conclusionBudget, conclusionLimit)
-		matched = len(conclusions) > 0
-		if matched {
-			problem = sessionStartProblemForConclusions(s, conclusions)
-		}
-	}
+func fillFallbackProblemAndConclusions(s model.Session, terms []string, asked string, matched bool, matchedAt map[int]bool, problem string, conclusions []string, conclusionLimit int) (string, []string) {
 	fallbackStart := -1
 	fallbackEnd := len(s.Messages)
-	if len(terms) > 0 && !matched && problem != "" {
+	if len(terms) > 0 && !matched && (problem != "" || len(matchedAt) > 0) {
 		fallbackStart = earliestMatchIndex(len(s.Messages), matchedAt)
 		if fallbackStart >= 0 {
 			fallbackEnd = nextStandaloneUserTurn(s.Messages, matchedAt, fallbackStart)
 		}
 	}
+	var echoProblem string
 	for i, m := range s.Messages {
 		if i < fallbackStart {
 			continue
@@ -867,7 +860,14 @@ func autoRecallSessionForAskedWithLimit(s model.Session, now time.Time, provenan
 			// (#3412). prompt.Terms is what the recall side already searches
 			// on: no terms means there is nothing in the line to search for.
 			if problem == "" && !noiseMessage(m.Text) && len(prompt.Terms(text)) > 0 {
-				problem = firstLine(text, 160)
+				cand := firstLine(text, 160)
+				if len(terms) > 0 && nearCopy(cand, asked) {
+					if echoProblem == "" {
+						echoProblem = cand
+					}
+				} else {
+					problem = cand
+				}
 			}
 		case "assistant":
 			// The fallback is held to the same bar as the conclusions it
@@ -878,6 +878,52 @@ func autoRecallSessionForAskedWithLimit(s model.Session, now time.Time, provenan
 			}
 		}
 	}
+	if problem == "" && len(conclusions) == 0 {
+		problem = echoProblem
+	}
+	return problem, conclusions
+}
+
+func autoRecallSessionForAsked(s model.Session, now time.Time, provenance bool, terms []string, asked string) string {
+	return autoRecallSessionForAskedWithLimit(s, now, provenance, terms, asked, 400, 2)
+}
+
+func autoRecallSessionForAskedWithLimit(s model.Session, now time.Time, provenance bool, terms []string, asked string, conclusionBudget, conclusionLimit int) string {
+	// A harness check has nothing to recall: it exists to prove the wiring
+	// works, and quoting it hands the reader a test fixture.
+	if isHarnessCheck(s) {
+		return ""
+	}
+	if conclusionBudget <= 0 {
+		conclusionBudget = 400
+	}
+	if conclusionLimit <= 0 {
+		conclusionLimit = 2
+	}
+	var problem string
+	var problems []string
+	var conclusions []string
+	var matched bool
+	var matchedAt map[int]bool
+	if len(terms) > 0 {
+		problems, conclusions, matchedAt = matchedLinesWithMatchesAskedUsers(s, terms, asked)
+		problem = strings.Join(problems, "\n")
+		matched = len(conclusions) > 0
+	} else {
+		// No question yet — this is the block handed over at session start.
+		// Nothing can be matched, and walking the transcript from the top takes
+		// the first two things the agent said, which are "let me look" and "I
+		// have found the file". What the session decided is at the end of it.
+		//
+		// digest.SubstantialConclusions picks the decision-carrying lines, newest
+		// first, and is what `deja share` prints under the same heading.
+		conclusions = digest.SubstantialConclusions(s, conclusionBudget, conclusionLimit)
+		matched = len(conclusions) > 0
+		if matched {
+			problem = sessionStartProblemForConclusions(s, conclusions)
+		}
+	}
+	problem, conclusions = fillFallbackProblemAndConclusions(s, terms, asked, matched, matchedAt, problem, conclusions, conclusionLimit)
 	if problem == "" && len(conclusions) == 0 {
 		return ""
 	}

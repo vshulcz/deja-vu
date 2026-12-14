@@ -267,27 +267,68 @@ func runStats(dir string, args []string) error {
 	if redaction {
 		return printRedactionReport(dir, jsonOut)
 	}
-	// Role travels with the query rather than being applied only afterwards:
-	// the index withholds command, files and edit records from a caller that
-	// did not ask for them, so `deja stats --role command` filtered a set those
-	// records had already been dropped from and reported an empty store (#3592).
-	ss, err := index.SearchWithRecovery(dir, search.Options{All: true, Role: options.Role, StubToolOutput: options.Role == ""}, progress)
-	if err != nil {
-		// `mkdir …/idx.tmp: permission denied` names a path nobody chose and a
-		// syscall nobody can act on. index and search have worded this since
-		// #798; stats was the one screen still handing it back raw (#1004).
-		return ensureError(dir, err)
+	var report stats.Report
+	var keptKeys map[string]bool
+	var keptSessions []model.Session
+	var cachedSpans map[string]statsSpanEntry
+	var sshTip string
+	filtered := options.Harness != "" || options.Project != "" || options.Since > 0 || options.Role != ""
+
+	usedCache := false
+	if options.Role == "" && a.htmlPath == "" {
+		summaries, spanMap, sumErr := loadStatsCached(dir)
+		if sumErr == nil {
+			usedCache = true
+			cachedSpans = spanMap
+			var keptSummaries []stats.SessionSummary
+			report, keptSummaries = buildStatsReportFromSummaries(summaries, a)
+			if filtered {
+				keptKeys = make(map[string]bool)
+				for _, s := range stats.FilterSummaries(keptSummaries, options) {
+					keptKeys[s.Key] = true
+				}
+			}
+			sshTip = sshSyncTipSummaries(dir, keptSummaries)
+		} else if !index.IsCorrupt(sumErr) {
+			return ensureError(dir, sumErr)
+		}
 	}
-	// stats is the one screen deja calls "wrapped for sharing", and it was
-	// naming projects the trust policy keeps off every other surface — the
-	// other machine's project, in an artifact meant to be shown to someone
-	// (#966). Browsing your own store is the search activation, as in `last`
-	// (#937).
-	// Counted over what the screen would have shown: the note says a rule hides
-	// *matching* sessions, and taken over the whole store `deja stats --project
-	// alpha` reported the ones hidden in beta (#2816, the class #2795 and #2814
-	// closed for how and friction).
-	report, ss := buildStatsReport(ss, a, true)
+	if !usedCache {
+		// Role travels with the query rather than being applied only afterwards:
+		// the index withholds command, files and edit records from a caller that
+		// did not ask for them, so `deja stats --role command` filtered a set those
+		// records had already been dropped from and reported an empty store (#3592).
+		ss, searchErr := index.SearchWithRecovery(dir, search.Options{
+			All:            true,
+			Role:           options.Role,
+			Harness:        options.Harness,
+			Since:          options.Since,
+			StubToolOutput: options.Role == "",
+		}, progress)
+		if searchErr != nil {
+			// `mkdir …/idx.tmp: permission denied` names a path nobody chose and a
+			// syscall nobody can act on. index and search have worded this since
+			// #798; stats was the one screen still handing it back raw (#1004).
+			return ensureError(dir, searchErr)
+		}
+		// stats is the one screen deja calls "wrapped for sharing", and it was
+		// naming projects the trust policy keeps off every other surface — the
+		// other machine's project, in an artifact meant to be shown to someone
+		// (#966). Browsing your own store is the search activation, as in `last`
+		// (#937).
+		// Counted over what the screen would have shown: the note says a rule hides
+		// *matching* sessions, and taken over the whole store `deja stats --project
+		// alpha` reported the ones hidden in beta (#2816, the class #2795 and #2814
+		// closed for how and friction).
+		report, keptSessions = buildStatsReport(ss, a, true)
+		if filtered {
+			keptKeys = make(map[string]bool)
+			for _, s := range stats.Filter(keptSessions, options) {
+				keptKeys[s.Key()] = true
+			}
+		}
+		sshTip = sshSyncTip(dir, keptSessions)
+	}
 	if report.TotalSessions == 0 {
 		// A filter emptied a store that has sessions in it. "run `deja index`"
 		// is then advice for a state deja is not in — indexing changes nothing
@@ -297,7 +338,7 @@ func runStats(dir string, args []string) error {
 		// Counted off the manifest rather than off `ss`: --role travels with the
 		// query, so a role the store holds none of empties the retrieval itself
 		// and the corpus size is the only thing left that knows better.
-		if n, err := index.SessionCount(dir); err == nil && n > 0 {
+		if n, countErr := index.SessionCount(dir); countErr == nil && n > 0 {
 			report.NarrowedBy = activeFilters(options, sinceRaw, harnessRaw)
 			report.OlderThanWindow = olderThanWindow(dir, options.Since)
 			report.NoSuchRole = emptyRoleNote(dir, options.Role)
@@ -308,26 +349,28 @@ func runStats(dir string, args []string) error {
 	// the sessions above and take a pass of their own.
 	// Under a filter, the spans of the sessions the report kept: `--project
 	// payments` printed the machine's 29 spans beside payments' 53 sessions.
-	var keep func(index.SessionMeta) bool
-	filtered := options.Harness != "" || options.Project != "" || options.Since > 0 || options.Role != ""
-	if filtered {
-		kept := map[string]bool{}
-		for _, s := range stats.Filter(ss, options) {
-			kept[s.Key()] = true
+	if usedCache {
+		if filtered {
+			report.Spans, report.SpanFiles = aggregateCachedSpans(cachedSpans, keptKeys)
+		} else {
+			report.Spans, report.SpanFiles = aggregateCachedSpans(cachedSpans, nil)
 		}
-		keep = func(m index.SessionMeta) bool { return kept[m.Key()] }
+	} else {
+		var keep func(index.SessionMeta) bool
+		if filtered {
+			keep = func(m index.SessionMeta) bool { return keptKeys[m.Key()] }
+		}
+		if spans, files, spanErr := index.SpanInventoryWhere(dir, keep); spanErr == nil {
+			report.Spans, report.SpanFiles = spans, files
+		}
 	}
-	if spans, files, err := index.SpanInventoryWhere(dir, keep); err == nil {
-		report.Spans, report.SpanFiles = spans, files
-	}
-	sshTip := sshSyncTip(dir, ss)
 	report.Recall = usage.Totals(dir)
 	report.RecallMachineWide = filtered
 	report.WeekRecalls, report.WeekBytes, report.WeekInjected, _ = usage.Week(dir)
 	if fi, e := os.Stat(embed.Path(dir)); e == nil {
 		report.SidecarSize = fi.Size()
 	}
-	return writeStatsReport(dir, report, ss, a, sshTip)
+	return writeStatsReport(dir, report, keptSessions, a, sshTip)
 }
 
 func buildStatsReport(ss []model.Session, a statsArgs, checkPreserved bool) (stats.Report, []model.Session) {

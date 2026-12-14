@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"encoding/json"
 	"fmt"
-	"net/url"
 	"os"
 	"path"
 	"path/filepath"
@@ -597,10 +596,13 @@ func codeBuddyIDE4Mention(m, meta map[string]any) (string, bool) {
 			display = "/" + display
 		}
 		return display, true
-	case strings.HasPrefix(uri, "file://"):
-		p := strings.TrimPrefix(uri, "file://")
-		if u, err := url.PathUnescape(p); err == nil {
-			p = u
+	case len(uri) >= len("file://") && strings.EqualFold(uri[:len("file://")], "file://"):
+		// CodeBuddy also writes a relative path as file://src/main.go, which
+		// RFC 8089 would read as a share on host "src": only a URI that names
+		// a local path goes through fileURIPath.
+		p, ok := fileURIPath(uri)
+		if !ok || strings.HasPrefix(p, "//") {
+			p = decodeFileURIEscapes(uri[len("file://"):])
 		}
 		if !codeBuddyIDE4Absolute(p) {
 			p = firstNonEmpty(str(meta["relativePath"]), name, p)

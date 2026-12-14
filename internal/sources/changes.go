@@ -93,7 +93,7 @@ func antigravityChanges(file string) []Change {
 					cwd = c
 				}
 			}
-			p := decodeURIPath(strings.TrimPrefix(firstNonEmpty(antigravityArg(args, "TargetFile"), antigravityArg(args, "Path")), "file://"))
+			p := antigravityArgPath(firstNonEmpty(antigravityArg(args, "TargetFile"), antigravityArg(args, "Path")))
 			if p == "" || strings.ContainsAny(p, "\n\r") {
 				continue
 			}

@@ -157,7 +157,7 @@ func (s *auiStep) terminalRecords() []model.Message {
 	cmd, _ := s.body["command"].(string)
 	if IndexCommands() && worthIndexing(cmd) {
 		text := "$ " + cmd
-		if code, ok := auiExitCode(s.body["exitCode"]); ok && code >= 0 {
+		if code, ok := auiExitCode(s.body["exitCode"]); ok {
 			text += "  → exit " + strconv.Itoa(code)
 		}
 		out = append(out, model.Message{Role: RoleCommand, Text: text, Time: s.at})

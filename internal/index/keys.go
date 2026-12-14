@@ -59,8 +59,26 @@ func eachWord(s string, buf *[1 + tokenHitCap]byte, emit func([]byte)) {
 	s = nfcfold.Compose(s)
 	buf[0] = 't'
 	n := 1
+	// unspaced is the script class of the word being built. Han and the other
+	// unspaced scripts are letters, so "从webpack迁移到vite" walked as one word
+	// and "webpack" was never a key of its own: a Chinese writer glues the
+	// English term to the sentence, and the term was findable only by the
+	// substring tier, and not at all once the 64-byte cut landed inside it.
+	// A word now ends where the script changes; the CJK side still gets its
+	// bigrams from cjkKeys.
+	unspaced := false
 	for _, r := range s {
-		r = query.LowerRune(r)
+		r = query.LowerRune(cjkfold.Width(r))
+		mark := n > 1 && isMark(r)
+		if !mark && n > 1 && (unicode.IsLetter(r) || unicode.IsDigit(r)) && cjkfold.Unspaced(r) != unspaced {
+			if n >= 1+2 {
+				emit(buf[:n])
+			}
+			n = 1
+		}
+		if n == 1 {
+			unspaced = cjkfold.Unspaced(r)
+		}
 		// A combining mark continues the word it sits on. Latin NFD is already
 		// composed away above, but Arabic harakat, Hebrew niqqud, Thai vowel
 		// signs and the Indic matras have no precomposed form, so the mark
@@ -94,6 +112,16 @@ func eachWord(s string, buf *[1 + tokenHitCap]byte, emit func([]byte)) {
 func (k *keyer) identifierParts(s string, emit func([]byte)) {
 	word := k.runes[:0]
 	for _, r := range s {
+		// The script boundary ends an identifier too, as it ends a word in
+		// eachWord: "useEffect依赖" is the identifier useEffect beside Chinese,
+		// and its last part is "effect", not "effect依赖".
+		if len(word) > 0 && cjkfold.Unspaced(r) != cjkfold.Unspaced(word[len(word)-1]) &&
+			(unicode.IsLetter(r) || unicode.IsDigit(r)) {
+			if len(word) >= 6 {
+				k.splitCompound(word, emit)
+			}
+			word = word[:0]
+		}
 		if unicode.IsLetter(r) || unicode.IsDigit(r) || r == '_' || r == '-' {
 			word = append(word, r)
 			if len(word) <= 64 {

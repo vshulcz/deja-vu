@@ -4,8 +4,8 @@
 // entry points are hooks/recall.mjs and bin/deja-mcp.mjs.
 
 import { homedir } from "node:os"
-import { join } from "node:path"
-import { accessSync, constants, readFileSync } from "node:fs"
+import { join, win32 } from "node:path"
+import { accessSync, constants, readdirSync, readFileSync } from "node:fs"
 
 const WINDOWS = process.platform === "win32"
 export const EXE = WINDOWS ? "deja.exe" : "deja"
@@ -20,25 +20,76 @@ export function kimiHome(env = process.env, home = homedir()) {
 // wellKnown is where a user's own install lands. PATH answers first in the
 // normal case; these cover a Kimi started from a launcher whose PATH never
 // sourced a shell profile.
-export function wellKnown(home = homedir(), platform = process.platform) {
+export function wellKnown(home = homedir(), platform = process.platform, env = process.env, readdir = readdirSync) {
   if (platform === "win32") {
-    const local = process.env.LOCALAPPDATA || join(home, "AppData", "Local")
-    return [join(local, "deja", "bin", "deja.exe"), join(home, ".local", "bin", "deja.exe")]
+    const local = env?.LOCALAPPDATA || win32.join(home, "AppData", "Local")
+    const userProfile = env?.USERPROFILE || home
+    return [
+      win32.join(local, "deja", "bin", "deja.exe"),
+      win32.join(home, ".local", "bin", "deja.exe"),
+      win32.join(local, "Programs", "deja", "deja.exe"),
+      win32.join(userProfile, "go", "bin", "deja.exe"),
+      win32.join(home, ".cargo", "bin", "deja.exe"),
+      win32.join(userProfile, ".cargo", "bin", "deja.exe"),
+      ...(env?.SCOOP ? [win32.join(env.SCOOP, "shims", "deja.exe")] : []),
+      win32.join(userProfile, "scoop", "shims", "deja.exe"),
+      win32.join(local, "Microsoft", "WinGet", "Links", "deja.exe"),
+      ...wingetPackageBins(local, readdir),
+    ]
   }
   return [
     join(home, ".local", "bin", "deja"),
     "/usr/local/bin/deja",
     "/opt/homebrew/bin/deja",
     "/usr/bin/deja",
+    join(home, ".cargo", "bin", "deja"),
+    "/home/linuxbrew/.linuxbrew/bin/deja",
   ]
+}
+
+// Bound both directory levels and filter package names before applying the cap.
+function wingetPackageBins(local, readdir) {
+  const root = win32.join(local, "Microsoft", "WinGet", "Packages")
+  let packages
+  try {
+    packages = readdir(root)
+      .map(String)
+      .filter((name) => {
+        const lower = name.toLowerCase()
+        return lower.includes("deja") && !lower.includes("deja-dup")
+      })
+      .sort()
+      .slice(0, 20)
+  } catch {
+    return []
+  }
+  const candidates = []
+  for (const name of packages) {
+    const directory = win32.join(root, name)
+    candidates.push(win32.join(directory, "deja.exe"))
+    try {
+      for (const sub of readdir(directory).map(String).sort().slice(0, 20)) {
+        candidates.push(win32.join(directory, sub, "deja.exe"))
+      }
+    } catch {
+      // A flat package remains usable when directory enumeration fails.
+    }
+  }
+  return candidates
 }
 
 // resolveDeja picks the binary in the order a user would expect: what they
 // pointed at, then the deja they installed themselves and keep current with
 // `deja update` or brew, and only then a copy shipped alongside. Their own
 // update has to win over whatever a plugin release froze.
-export function resolveDeja(env = process.env, home = homedir(), exists = executable) {
-  const candidates = [env.DEJA_BIN, ...wellKnown(home)]
+export function resolveDeja(
+  env = process.env,
+  home = homedir(),
+  exists = executable,
+  platform = process.platform,
+  readdir = readdirSync,
+) {
+  const candidates = [env.DEJA_BIN, ...wellKnown(home, platform, env, readdir)]
   for (const candidate of candidates) {
     if (candidate && exists(candidate)) return candidate
   }

@@ -316,13 +316,16 @@ func jetBrainsTaskEvents(path string, start time.Time) []auiEvent {
 	sc.Buffer(make([]byte, 64<<10), 64<<20)
 	n := 0
 	for sc.Scan() {
-		line := bytes.TrimSpace(sc.Bytes())
+		line := bytes.TrimSpace(trimBOM(bytes.TrimSpace(sc.Bytes())))
 		if len(line) == 0 || string(line) == "AUI_EVENTS_V1" {
 			continue
 		}
 		raw, err := base64.StdEncoding.DecodeString(string(line))
 		if err != nil {
-			continue
+			raw, err = base64.RawStdEncoding.DecodeString(string(line))
+			if err != nil {
+				continue
+			}
 		}
 		var rec map[string]any
 		if json.Unmarshal(raw, &rec) != nil {

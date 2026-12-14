@@ -51,8 +51,10 @@ func TestExpandCJKTokens(t *testing.T) {
 		{"no cjk passes through", []string{"retry", "137"}, []string{"retry", "137"}},
 		{"pure run becomes bigrams", []string{"装订计数"}, []string{"装订", "订计", "计数"}},
 		{"single rune keeps its unigram", []string{"车"}, []string{"车"}},
-		{"mixed token keeps its whole form too", []string{"v2装订"}, []string{"v2装订", "装订"}},
-		{"a run never crosses a latin boundary", []string{"装订v2计数"}, []string{"装订v2计数", "装订", "计数"}},
+		{"mixed token splits at the script boundary", []string{"v2装订"}, []string{"v2", "装订"}},
+		{"a run never crosses a latin boundary", []string{"装订v2计数"}, []string{"装订", "v2", "计数"}},
+		{"glued latin term stands alone", []string{"redis超时"}, []string{"redis", "超时"}},
+		{"edge punctuation trimmed from the latin side", []string{"config.yaml里"}, []string{"config.yaml", "里"}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

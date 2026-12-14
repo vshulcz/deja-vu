@@ -547,27 +547,82 @@ func RecentProjectsUnderTail(dir string, projects []string, root string, perName
 
 // RecentProjectMetasUnder is RecentProjectsUnder without the records, and
 // only for sessions updated since the given time: the manifest rows alone,
-// for a caller that picks one before it reads any text. The time cut comes
-// first, so the scope rules run over a handful of rows rather than the store.
+// for a caller that picks one before it reads any text. When since is zero,
+// all visible sessions qualify without copying the manifest map.
 func RecentProjectMetasUnder(dir string, projects []string, root string, since time.Time, perName int) ([]SessionMeta, error) {
 	if dir == "" {
 		dir = DefaultDir()
+	}
+	unlock, ok, err := tryLockDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	if ok {
+		defer unlock()
 	}
 	m, err := readVisibleManifest(dir)
 	if err != nil {
 		return nil, err
 	}
-	fresh := make(map[string]SessionMeta)
-	for k, meta := range m.Sessions {
-		if !meta.Updated.Before(since) {
-			fresh[k] = meta
+	if !since.IsZero() {
+		fresh := make(map[string]SessionMeta)
+		for k, meta := range m.Sessions {
+			if !meta.Updated.Before(since) {
+				fresh[k] = meta
+			}
+		}
+		if len(fresh) == 0 {
+			return nil, nil
+		}
+		m.Sessions = fresh
+	}
+	return recentProjectMetas(m, projects, root, perName), nil
+}
+
+// LoadSessionsByMetas loads full sessions (all roles) for the given manifest entries.
+func LoadSessionsByMetas(dir string, metas []SessionMeta) ([]model.Session, error) {
+	return LoadSessionsByMetasTail(dir, metas, 0)
+}
+
+// LoadSessionsByMetasTail loads sessions for the given manifest entries, keeping
+// up to tail trailing records per session when tail > 0.
+func LoadSessionsByMetasTail(dir string, metas []SessionMeta, tail int) ([]model.Session, error) {
+	return loadSessionsByMetasFiltered(dir, metas, nil, tail)
+}
+
+// LoadSessionsByMetasRoles loads all records matching roles (all roles if empty)
+// for the given manifest entries.
+func LoadSessionsByMetasRoles(dir string, metas []SessionMeta, roles []string) ([]model.Session, error) {
+	var roleSet map[string]bool
+	if len(roles) > 0 {
+		roleSet = make(map[string]bool, len(roles))
+		for _, r := range roles {
+			if r != "" {
+				roleSet[r] = true
+			}
+		}
+		if len(roleSet) == 0 {
+			roleSet = nil
 		}
 	}
-	if len(fresh) == 0 {
+	return loadSessionsByMetasFiltered(dir, metas, roleSet, 0)
+}
+
+func loadSessionsByMetasFiltered(dir string, metas []SessionMeta, roles map[string]bool, tail int) ([]model.Session, error) {
+	if len(metas) == 0 {
 		return nil, nil
 	}
-	m.Sessions = fresh
-	return recentProjectMetas(m, projects, root, perName), nil
+	if dir == "" {
+		dir = DefaultDir()
+	}
+	unlock, ok, err := tryLockDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	if ok {
+		defer unlock()
+	}
+	return sessionsForMetasInRolesWindowedTail(dir, metas, roles, nil, tail)
 }
 
 func recentProjectMetas(m Manifest, projects []string, root string, perName int) []SessionMeta {

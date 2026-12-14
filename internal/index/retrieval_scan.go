@@ -179,45 +179,14 @@ func scanRecordsTextMisses(dir string, m Manifest, o query.Options, offsets []in
 		}); err != nil {
 			return nil, 0, err
 		}
-	} else {
-		pol := policy.Load()
-		excluded := excludedHarnesses()
-		keepKey := func(k string) bool {
-			meta, ok := m.Sessions[k]
-			if !ok || metaIgnoredOrExcluded(pol, excluded, meta) || o.ExcludeSessions[meta.ID] {
-				return false
-			}
-			if o.Harness != "" && !harnessMatches(meta.Harness, o.Harness) {
-				return false
-			}
-			if !query.ProjectAnyMatches(meta.Project, meta.From, o.ProjectWants()) {
-				return false
-			}
-			if !fromMatches(meta.From, o.From) {
-				return false
-			}
-			if o.Since > 0 && meta.Updated.Before(o.Clock().Add(-o.Since)) {
-				return false
-			}
-			return true
+	} else if err := scanUnaddressedRecords(dir, m, o, func(r Record) {
+		if matcher.matches(r) {
+			add(r)
+		} else {
+			misses++
 		}
-		roles := servableRoles(o)
-		if wholeLogScanned != nil {
-			roles = nil
-			keepKey = nil
-		}
-		if err := eachRecordInRolesWhere(filepath.Join(dir, "records.bin"), tablesFromManifest(m), roles, keepKey, func(r Record) {
-			if wholeLogScanned != nil {
-				wholeLogScanned()
-			}
-			if matcher.matches(r) {
-				add(r)
-			} else {
-				misses++
-			}
-		}); err != nil {
-			return nil, 0, err
-		}
+	}); err != nil {
+		return nil, 0, err
 	}
 	out := make([]model.Session, 0, len(by))
 	for _, k := range order {
@@ -228,6 +197,43 @@ func scanRecordsTextMisses(dir string, m Manifest, o query.Options, offsets []in
 	// The scoring and relevance tiers build their sessions here rather than
 	// through sessionsForMetas, so the ignore rule has to hold at both.
 	return ignoredByPolicy(out), misses, nil
+}
+
+func scanUnaddressedRecords(dir string, m Manifest, o query.Options, onRecord func(Record)) error {
+	if wholeLogScanned != nil {
+		return eachRecordInRolesWhere(filepath.Join(dir, "records.bin"), tablesFromManifest(m), nil, nil, func(r Record) {
+			wholeLogScanned()
+			onRecord(r)
+		})
+	}
+	pol := policy.Load()
+	excluded := excludedHarnesses()
+	keep := make(map[string]bool)
+	for k, meta := range m.Sessions {
+		if metaIgnoredOrExcluded(pol, excluded, meta) || o.ExcludeSessions[meta.ID] {
+			continue
+		}
+		if o.Harness != "" && !harnessMatches(meta.Harness, o.Harness) {
+			continue
+		}
+		if !query.ProjectAnyMatches(meta.Project, meta.From, o.ProjectWants()) {
+			continue
+		}
+		if !fromMatches(meta.From, o.From) {
+			continue
+		}
+		if o.Since > 0 && meta.Updated.Before(o.Clock().Add(-o.Since)) {
+			continue
+		}
+		keep[k] = true
+	}
+	roles := servableRoles(o)
+	if len(keep) > 0 && int64(len(keep))*offsetsWalkShare <= int64(len(m.Sessions)) {
+		return eachRecordForKeysInRoles(filepath.Join(dir, "records.bin"), tablesFromManifest(m), keep, roles, onRecord)
+	}
+	return eachRecordInRolesWhere(filepath.Join(dir, "records.bin"), tablesFromManifest(m), roles, func(k string) bool {
+		return keep[k]
+	}, onRecord)
 }
 
 func cutPostingsBySession(posts []posting, m Manifest, o query.Options) []posting {
