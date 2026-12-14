@@ -61,13 +61,9 @@ location. The directory contains:
   summaries by project; sessions matching `policy.json` `ignore` or store
   exclusions are skipped before mining so their text is never written there.
 
-Experience mining skips injected déjà vu recall blocks and structured approval
-verdicts rather than treating their text as human engineering decisions. Generic
-field names such as `status` and `状态` are not abandoned approaches. Bare words
-in edit reversals need an explicit mention in nearby failure or pivot text;
-an unrelated test failure alone does not establish that an imported module was
-abandoned. Extraction changes invalidate the derived experience and hook caches;
-they do not delete source transcripts or require rebuilding the search index.
+Experience mining ignores structured approval verdicts and injected recall.
+Chinese field assignments with 改为 need a reason to count as a change of
+approach. A nearby failure alone cannot implicate an unnamed identifier without an explicit switch to a replacement.
 
 When text or a command is removed from a transcript, the next `deja index` pass removes it across all index structures:
 
