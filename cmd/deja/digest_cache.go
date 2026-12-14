@@ -422,6 +422,7 @@ var startRefresher = func(cmd *exec.Cmd) (int, error) {
 // runHookRefresh recomputes the session-start digest for the cwd in the
 // environment and rewrites its cache entry.
 func runHookRefresh(dir string) {
+	defer index.TightenGCForBuild()()
 	cwd := os.Getenv("CLAUDE_PROJECT_DIR")
 	if cwd == "" {
 		cwd, _ = os.Getwd()
@@ -449,8 +450,7 @@ func runHookRefresh(dir string) {
 		busy = b
 		return
 	}
-	captureSessionEndCandidates(dir, cwd)
-	autoEvolveRepoMemory(dir, cwd)
+	captureAndAutoEvolveRepoMemory(dir, cwd)
 	orientRepoTreeTo(dir, cwd)
 	if root := safeScanRoot(cwd); root != "" && root != filepath.Clean(cwd) {
 		orientRepoTreeTo(dir, root)

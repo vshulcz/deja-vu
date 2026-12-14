@@ -19,9 +19,14 @@ var (
 	buildGCWas  int
 )
 
-// tightenGCForBuild sets buildGCPercent until the returned func is called,
+// TightenGCForBuild sets buildGCPercent until the returned func is called,
 // unless the user tuned the collector themselves. Builds that overlap in one
 // process share it, and the last one out puts the old value back.
+func TightenGCForBuild() func() {
+	return tightenGCForBuild()
+}
+
+// tightenGCForBuild is the package-internal entry point for TightenGCForBuild.
 func tightenGCForBuild() func() {
 	if os.Getenv("GOGC") != "" || os.Getenv("GOMEMLIMIT") != "" {
 		return func() {}

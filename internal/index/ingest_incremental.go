@@ -167,7 +167,7 @@ func updateIndexPass(dir, harness, scope string, files map[string]FileState, for
 	}
 	rp := &replacePass{dir: dir, harness: harness, scope: scope, progress: progress, old: old, files: files, changed: changed,
 		removed: removed, kept: kept, unseen: unseen, newlyKept: newlyKept, sharedBy: sharedBy, readAhead: readAhead,
-		reprojected: rename.reprojected}
+		reprojected: rename.reprojected, releasePostings: true}
 	err = rp.run(takenFrom)
 	if err == nil {
 		sayRenamed(progress, rename.pairs)

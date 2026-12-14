@@ -181,7 +181,6 @@ func runRulesCandidates(dir string, w io.Writer, args []string) error {
 // newest.
 func collectRuleCandidates(dir string, since time.Duration, limit int, scope []string) ([]ruleCandidate, int, error) {
 	type state struct {
-		skip                bool
 		seenUser, afterTurn bool
 		lastAgent           string
 	}
@@ -193,21 +192,25 @@ func collectRuleCandidates(dir string, since time.Duration, limit int, scope []s
 	}
 	var out []ruleCandidate
 	stands := 0
-	err := index.EachRecordInRoles(dir, []string{"user", "assistant", "command", index.RoleEdit}, func(meta index.SessionMeta, r index.Record) {
-		st := states[r.Key]
-		if st == nil {
-			keep := candidateSession(meta, pol)
-			if keep && len(scope) > 0 && !howProjectMatches(meta.Project, scope) {
-				keep = false
-			}
-			st = &state{skip: !keep}
-			states[r.Key] = st
-			if !candidateSession(meta, pol) && (throwawayPath(meta.Path) || throwawayPath(meta.Project)) {
+	standKeys := map[string]bool{}
+	err := index.EachRecordInRolesWhere(dir, []string{"user", "assistant", "command", index.RoleEdit}, func(meta index.SessionMeta) bool {
+		cand := candidateSession(meta, pol)
+		if !cand && (throwawayPath(meta.Path) || throwawayPath(meta.Project)) {
+			key := meta.Key()
+			if !standKeys[key] {
+				standKeys[key] = true
 				stands++
 			}
 		}
-		if st.skip {
-			return
+		if !cand {
+			return false
+		}
+		return len(scope) == 0 || howProjectMatches(meta.Project, scope)
+	}, func(meta index.SessionMeta, r index.Record) {
+		st := states[r.Key]
+		if st == nil {
+			st = &state{}
+			states[r.Key] = st
 		}
 		if r.Role != "user" {
 			st.afterTurn = true
