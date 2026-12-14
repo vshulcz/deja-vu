@@ -128,6 +128,75 @@ func TestFreeHandParserAndDiscovery(t *testing.T) {
 	}
 }
 
+func TestFreeHandEdgeCasesAndEnvOverrides(t *testing.T) {
+	base := t.TempDir()
+	t.Setenv("FREEHAND_HOME", "")
+	if got := FreeHandHome(); got != filepath.Join(Home(), ".freehand") {
+		t.Fatalf("FreeHandHome() = %q, want %q", got, filepath.Join(Home(), ".freehand"))
+	}
+
+	extra := filepath.Join(base, "extra-sessions")
+	t.Setenv("DEJA_FREEHAND_ROOTS", extra+string(os.PathListSeparator)+extra)
+	roots := FreeHandRoots()
+	if len(roots) != 3 {
+		t.Fatalf("FreeHandRoots() with DEJA_FREEHAND_ROOTS = %v, want 3 entries", roots)
+	}
+
+	// messages.json fallback when transcript.json is absent, plus .state/meta.json fallback.
+	msgDir := filepath.Join(extra, "msg-only-01")
+	if err := os.MkdirAll(filepath.Join(msgDir, ".state"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(msgDir, ".state", "meta.json"), []byte(`{
+		"id": "msg-only-01",
+		"cwd": "/work/msg-proj",
+		"project": "msg-proj",
+		"created": "2026-12-10 12:00:00"
+	}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	msgPath := filepath.Join(msgDir, "messages.json")
+	if err := os.WriteFile(msgPath, []byte(`{
+		"messages": [
+			{"role": "user", "timestamp": "bad-ts", "content": "<context>unclosed prompt"},
+			{"role": "assistant", "content": "ok"}
+		]
+	}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if !FreeHandUnderRoot(msgPath) {
+		t.Fatalf("FreeHandUnderRoot(%q) = false, want true", msgPath)
+	}
+	if FreeHandUnderRoot(filepath.Join(extra, "trash", "dead", "transcript.json")) {
+		t.Fatal("FreeHandUnderRoot accepted trash path")
+	}
+	if FreeHandUnderRoot(filepath.Join(base, "outside", "transcript.json")) {
+		t.Fatal("FreeHandUnderRoot accepted outside path")
+	}
+
+	ss, err := ParseFreeHandSession(msgPath)
+	if err != nil {
+		t.Fatalf("ParseFreeHandSession(messages.json): %v", err)
+	}
+	if len(ss) != 1 || ss[0].ID != "msg-only-01" || ss[0].Project != "msg-proj" {
+		t.Fatalf("unexpected parsed session: %+v", ss)
+	}
+
+	// Empty and non-JSON files return nil without panicking.
+	emptyPath := filepath.Join(msgDir, "empty.json")
+	if werr := os.WriteFile(emptyPath, []byte("   "), 0o600); werr != nil {
+		t.Fatal(werr)
+	}
+	if got, perr := ParseFreeHandSession(emptyPath); perr != nil || len(got) != 0 {
+		t.Fatalf("empty ParseFreeHandSession = (%v, %v), want (nil, nil)", got, perr)
+	}
+
+	t.Setenv("DEJA_FREEHAND_ROOT", extra)
+	if single := FreeHandRoots(); len(single) != 1 || single[0] != extra {
+		t.Fatalf("DEJA_FREEHAND_ROOT override = %v, want [%q]", single, extra)
+	}
+}
+
 func TestParseFreeHandSessionTruncatesTitleOnRuneBoundary(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "sessions", "ses_utf8")
 	if err := os.MkdirAll(dir, 0o755); err != nil {

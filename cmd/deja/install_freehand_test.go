@@ -115,4 +115,27 @@ func TestFreeHandInstallAutoAndUninstall(t *testing.T) {
 	if strings.Contains(string(abAfter), guidanceStart) || !strings.Contains(string(abAfter), "# My FreeHand Rules") {
 		t.Fatalf("AGENTS.md after uninstall = %q", abAfter)
 	}
+
+	// Uninstalling AGENTS.md created solely by deja removes the empty file;
+	// uninstalling when absent is a no-op; malformed config.json surfaces an error.
+	soloAgents := filepath.Join(t.TempDir(), "AGENTS.md")
+	if r, rerr := installFreeHandAgents(soloAgents, true); rerr != nil || r.Action != "unchanged" {
+		t.Fatalf("absent AGENTS.md uninstall = (%+v, %v)", r, rerr)
+	}
+	if r, rerr := installFreeHandAgents(soloAgents, false); rerr != nil || r.Action != "created" {
+		t.Fatalf("solo AGENTS.md install = (%+v, %v)", r, rerr)
+	}
+	if r, rerr := installFreeHandAgents(soloAgents, true); rerr != nil || r.Action != "removed" {
+		t.Fatalf("solo AGENTS.md uninstall = (%+v, %v)", r, rerr)
+	}
+	if _, serr := os.Stat(soloAgents); !os.IsNotExist(serr) {
+		t.Fatalf("expected solo AGENTS.md removed, got err=%v", serr)
+	}
+
+	if werr := os.WriteFile(cfgPath, []byte("{broken"), 0o600); werr != nil {
+		t.Fatal(werr)
+	}
+	if _, cerr := installFreeHandAuto(exe, false); cerr == nil {
+		t.Fatal("expected error from installFreeHandAuto on malformed config.json")
+	}
 }
