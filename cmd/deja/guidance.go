@@ -705,20 +705,20 @@ func guidanceStatus(harness string) string {
 		return "unsupported"
 	}
 	b, err := os.ReadFile(path)
-	if err != nil {
+	empty := err == nil && len(strings.TrimSpace(string(b))) == 0
+	if err != nil || empty {
 		// The primary path is where deja writes; it is not the only place the
-		// harness reads. Check the others before calling the guidance missing.
-		for _, alt := range guidanceReadPaths(harness) {
-			if ab, aerr := os.ReadFile(alt); aerr == nil && len(strings.TrimSpace(string(ab))) > 0 {
-				return "written"
-			}
+		// harness reads. Check the others before calling the guidance missing,
+		// including when the primary file is empty after an interrupted write.
+		if guidanceReadPathWritten(harness) {
+			return "written"
 		}
-		return "missing"
-	}
-	// An empty file is an interrupted write, not guidance — the one shape
-	// where "the file exists" still fails to mean "we wrote it" even in a
-	// directory deja owns.
-	if len(strings.TrimSpace(string(b))) == 0 {
+		if err != nil {
+			return "missing"
+		}
+		// An empty file is an interrupted write, not guidance — the one shape
+		// where "the file exists" still fails to mean "we wrote it" even in a
+		// directory deja owns.
 		return "absent"
 	}
 	// A file in a directory of deja's own carries no marker either, and the
@@ -727,6 +727,17 @@ func guidanceStatus(harness string) string {
 		return "written"
 	}
 	return "absent"
+}
+
+// guidanceReadPathWritten reports whether any of guidanceReadPaths holds
+// non-empty content.
+func guidanceReadPathWritten(harness string) bool {
+	for _, alt := range guidanceReadPaths(harness) {
+		if b, err := os.ReadFile(alt); err == nil && len(strings.TrimSpace(string(b))) > 0 {
+			return true
+		}
+	}
+	return false
 }
 
 // guidanceReadPaths are files, besides guidancePath, that count as the
