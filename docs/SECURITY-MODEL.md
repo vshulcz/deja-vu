@@ -61,6 +61,10 @@ location. The directory contains:
   summaries by project; sessions matching `policy.json` `ignore` or store
   exclusions are skipped before mining so their text is never written there.
 
+Experience mining ignores structured approval verdicts and injected recall.
+Chinese field assignments with 改为 need a reason to count as a change of
+approach. A nearby failure alone cannot implicate an unnamed identifier without an explicit switch to a replacement.
+
 When text or a command is removed from a transcript, the next `deja index` pass removes it across all index structures:
 
 - **Record log & postings:** replaced records in `records.bin` are zeroed in place, and `buckets/` blanks every word that no remaining record holds (a word filed under two leading letters keeps those two letters, which name the bucket file; a hashed CJK word is overwritten whole). Words still present in another session remain under that session.

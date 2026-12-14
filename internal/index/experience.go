@@ -3,6 +3,7 @@ package index
 import (
 	"cmp"
 	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -30,7 +31,7 @@ import (
 
 const (
 	experienceSidecarFile    = "experience.gob"
-	experienceSidecarVersion = 9
+	experienceSidecarVersion = 10
 	experienceWhyMaxRunes    = 140
 	experienceCardMaxBytes   = 220
 	maxExpSessionMessages    = 1600
@@ -1415,7 +1416,6 @@ func extractSessionSettled(project string, gaveUp bool, touched []string, abando
 type editSpanEntry struct {
 	msgIdx int
 	path   string
-	old    string
 	tokens []string
 }
 
@@ -1481,7 +1481,6 @@ func extractSessionAbandonedAndAdopted(project string, touched []string, ms []mo
 		edits = append(edits, editSpanEntry{
 			msgIdx: idx,
 			path:   cleanExpFilePath(project, p),
-			old:    body,
 			tokens: extractEditCodeIdentifiers(body),
 		})
 	}
@@ -1548,7 +1547,7 @@ func extractSessionAbandonedAndAdopted(project string, touched []string, ms []mo
 func extractEditReversalAbandonments(edits []editSpanEntry, ms []model.Message, ctx *expSessionCtx, addConfirmedAbandoned func(disp, repl, why string, files, syms []string)) {
 	for eIdx, ed := range edits {
 		// Find closest prior edit on the same normalized file path to compute
-		// which identifier was introduced and then ripped out in ed.old.
+		// which identifiers changed between edits.
 		var prevOldSet map[string]bool
 		for prevIdx := eIdx - 1; prevIdx >= 0; prevIdx-- {
 			if edits[prevIdx].path == ed.path {
@@ -1599,7 +1598,7 @@ func extractEditReversalAbandonments(edits []editSpanEntry, ms []model.Message, 
 				}
 			}
 		}
-		bestDisp, bestRepl, bestWhy := pickRemovedIdentifierFromEdit(candidates, prevOldSet != nil, ed.old, failLine, pivotText)
+		bestDisp, bestRepl, bestWhy := pickRemovedIdentifierFromEdit(candidates, prevOldSet != nil, failLine, pivotText)
 		if bestDisp == "" {
 			continue
 		}
@@ -1617,9 +1616,26 @@ func IsNonHumanArtifact(text string) bool {
 		return true
 	}
 	trimmed := strings.TrimSpace(text)
-	return strings.HasPrefix(trimmed, "<system-reminder>") ||
+	if strings.HasPrefix(trimmed, "<system-reminder>") ||
 		strings.HasPrefix(trimmed, "<SYSTEM_MESSAGE>") ||
-		strings.HasPrefix(trimmed, "[deja]")
+		strings.HasPrefix(trimmed, "[deja]") ||
+		strings.HasPrefix(trimmed, "<deja-recall>") ||
+		strings.HasPrefix(trimmed, "deja: [experience]") {
+		return true
+	}
+	// Approval rationales describe permission, not engineering decisions.
+	if strings.HasPrefix(trimmed, "{") && strings.Contains(trimmed, `"risk_level"`) {
+		var verdict struct {
+			RiskLevel         string `json:"risk_level"`
+			UserAuthorization string `json:"user_authorization"`
+			Outcome           string `json:"outcome"`
+			Rationale         string `json:"rationale"`
+		}
+		return json.Unmarshal([]byte(trimmed), &verdict) == nil &&
+			verdict.RiskLevel != "" && verdict.UserAuthorization != "" &&
+			(verdict.Outcome == "allow" || verdict.Outcome == "deny") && verdict.Rationale != ""
+	}
+	return false
 }
 
 const (
@@ -1943,6 +1959,10 @@ func matchExpPivots(sent, folded, low string, scripts uint8, fn func(forward boo
 				continue
 			}
 			disp, repl = m[1], optSubmatch(m, 2)
+		}
+		// A bare 把/将 X 改为 Y can just assign a field. Require a reason for Chinese labels.
+		if sp.re == reExpPivotZHReplace && strings.Contains(m[0], "改为") && hasUnspacedScript(disp) && !reExpWhyClause.MatchString(folded) {
+			continue
 		}
 		if sp.trim != nil {
 			disp = sp.trim(disp)
@@ -2733,7 +2753,7 @@ func collectPivotReplacements(pivotText string) map[string]bool {
 	return out
 }
 
-func pickRemovedIdentifierFromEdit(candidates []string, hasPriorEdit bool, editOld, failLine, pivotText string) (disp, repl, why string) {
+func pickRemovedIdentifierFromEdit(candidates []string, hasPriorEdit bool, failLine, pivotText string) (disp, repl, why string) {
 	failFoldLow := strings.ToLower(cjkfold.String(failLine))
 	pivotFoldLow := strings.ToLower(cjkfold.String(pivotText))
 	failTokens := extractWholeExpTokens(failFoldLow)
@@ -2757,9 +2777,9 @@ func pickRemovedIdentifierFromEdit(candidates []string, hasPriorEdit bool, editO
 			disp = c
 		}
 	}
-	if disp == "" && hasPriorEdit && len(candidates) == 1 && (failLine != "" || pivotText != "") {
-		lowC := strings.ToLower(cjkfold.String(candidates[0]))
-		if !replTargets[lowC] || failTokens[lowC] {
+	// A switch can name only the replacement after a failed edit.
+	if disp == "" && hasPriorEdit && len(candidates) == 1 && failLine != "" && len(replTargets) == 1 {
+		if !replTargets[strings.ToLower(cjkfold.String(candidates[0]))] {
 			disp = candidates[0]
 		}
 	}
@@ -2810,7 +2830,6 @@ func pickRemovedIdentifierFromEdit(candidates []string, hasPriorEdit bool, editO
 	if why == "" {
 		why = failLine
 	}
-	_ = editOld
 	return disp, repl, why
 }
 
