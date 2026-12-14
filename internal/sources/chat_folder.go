@@ -2,7 +2,7 @@ package sources
 
 import (
 	"os"
-	"path/filepath"
+	"path"
 	"regexp"
 	"strings"
 )
@@ -21,19 +21,32 @@ var chatFolderName = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}-\d{2}-\d{2}-\d{2}$`)
 // session under it is one project rather than one project each (#4735). ok is
 // false for any other directory.
 func ChatWorkspaceRoot(cwd string) (string, bool) {
-	clean := strings.TrimRight(cwd, `/\`)
-	if w, dp := filepath.Dir(clean), filepath.Dir(filepath.Dir(clean)); filepath.Base(w) == "worktrees" && isWorktreeDotDir(filepath.Base(dp)) {
-		root := filepath.Dir(dp)
-		if root != "." && root != clean && filepath.Dir(root) != root && !isHomeRootPath(root) {
-			return root, true
-		}
+	// A recorded cwd can be from another OS. Use slash semantics for both
+	// styles, keeping the drive outside path.Dir's handling of "..".
+	clean := strings.ReplaceAll(strings.TrimRight(cwd, `/\`), `\`, "/")
+	drive := ""
+	if len(clean) >= 3 && isDriveSegment(clean[:2]) && clean[2] == '/' {
+		drive, clean = clean[:2], clean[2:]
 	}
-	if !chatFolderName.MatchString(filepath.Base(clean)) {
+	root := path.Dir(clean)
+	if path.Base(root) == "worktrees" && isWorktreeDotDir(path.Base(path.Dir(root))) {
+		root = path.Dir(path.Dir(root))
+	} else if !chatFolderName.MatchString(path.Base(clean)) {
 		return "", false
 	}
-	root := filepath.Dir(clean)
-	if root == "." || root == clean || filepath.Dir(root) == root {
+	if root == "." || root == "/" || isDriveSegment(root) {
 		return "", false
+	}
+	// path.Dir reduces a UNC prefix to a single slash.
+	if drive == "" && strings.HasPrefix(clean, "//") && !strings.HasPrefix(clean, "///") {
+		root = "/" + root
+	}
+	root = drive + root
+	if isHomeRootPath(root) {
+		return "", false
+	}
+	if strings.Contains(cwd, `\`) {
+		root = strings.ReplaceAll(root, "/", `\`)
 	}
 	return root, true
 }
@@ -43,7 +56,7 @@ func dropChatFolder(segs []string) []string {
 	if n := len(segs); n >= 4 && isWorktreeDotDir(segs[n-3]) && segs[n-2] == "worktrees" && !isDriveSegment(segs[n-4]) && !isHomeRootSegs(segs[:n-3]) {
 		return segs[:n-3]
 	}
-	if n := len(segs); n >= 2 && chatFolderName.MatchString(segs[n-1]) && !isDriveSegment(segs[n-2]) {
+	if n := len(segs); n >= 2 && chatFolderName.MatchString(segs[n-1]) && !isDriveSegment(segs[n-2]) && !isHomeRootSegs(segs[:n-1]) {
 		return segs[:n-1]
 	}
 	return segs
