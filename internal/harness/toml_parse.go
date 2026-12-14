@@ -193,7 +193,6 @@ func parseTOMLDottedKey(raw string) []string {
 	var cur strings.Builder
 	inQuote := byte(0)
 	escaped := false
-	afterSeg := false // true once a quoted segment has just been completed
 	i := 0
 	for i < len(raw) {
 		c := raw[i]
@@ -227,7 +226,6 @@ func parseTOMLDottedKey(raw string) []string {
 				}
 				if raw[j] == '.' {
 					i = j + 1
-					afterSeg = false
 					// Guard against trailing dot.
 					k := i
 					for k < len(raw) && (raw[k] == ' ' || raw[k] == '\t') {
@@ -256,14 +254,11 @@ func parseTOMLDottedKey(raw string) []string {
 		}
 		if c == '.' {
 			p := strings.TrimSpace(cur.String())
-			if p == "" && !afterSeg {
+			if p == "" {
 				return nil // empty segment (leading or consecutive dot)
 			}
-			if p != "" {
-				segs = append(segs, p)
-			}
+			segs = append(segs, p)
 			cur.Reset()
-			afterSeg = false
 			i++
 			continue
 		}
@@ -282,7 +277,6 @@ func parseTOMLDottedKey(raw string) []string {
 				if raw[j] == '.' {
 					segs = append(segs, cur.String())
 					cur.Reset()
-					afterSeg = false
 					i = j + 1
 					continue
 				}
@@ -295,7 +289,6 @@ func parseTOMLDottedKey(raw string) []string {
 		if !isTOMLBareKeyChar(c) {
 			return nil // invalid bare key character
 		}
-		afterSeg = false
 		cur.WriteByte(c)
 		i++
 	}
@@ -306,7 +299,7 @@ func parseTOMLDottedKey(raw string) []string {
 		segs = append(segs, p)
 		return segs
 	}
-	if len(segs) > 0 && !afterSeg {
+	if len(segs) > 0 {
 		return nil // trailing dot
 	}
 	return segs
