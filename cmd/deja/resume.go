@@ -407,6 +407,11 @@ func resumeCommand(s model.Session) (string, string, error) {
 	if s.Kind == "subagent" && subagentNotReopened[s.Harness] && s.Parent != "" {
 		return "", "", fmt.Errorf("session %s is a sub-agent run, which %s does not reopen on its own — `deja resume %s` reopens the session that spawned it", digest.Short(s.ID), s.Harness, s.Parent)
 	}
+	// A Qoder sub-agent turn is a sidechain of its parent's transcript, and
+	// `qodercli -r` takes the session's own id, not a sub-agent's.
+	if s.Harness == "qoder" && model.SpawnedKind(s.Kind) && s.Parent != "" {
+		return "", "", fmt.Errorf("session %s is a sub-agent run, which qoder does not reopen on its own — `deja resume %s` reopens the session that spawned it", digest.Short(s.ID), s.Parent)
+	}
 	// A Copilot CLI sub-agent runs inside its parent's log and Copilot marks it
 	// resumable: false; --resume=<agentId> names no session it has (#5216).
 	if s.InParentFile() {
@@ -746,6 +751,10 @@ func resumeHarnessCommand(s model.Session) (string, string, error) {
 		return "", "reasonix --resume " + s.Path, nil
 	case "codebuddy":
 		return resumeCodeBuddySession(s)
+	case "qoder":
+		// `qodercli -r <uuid>` (docs/registry/qoder.md), from the directory the
+		// transcript records when it is still there.
+		return existingDir(sources.QoderSessionDir(s.Path)), "qodercli -r " + s.ID, nil
 	case "qwen":
 		return resumeQwenFamilySession(s, "qwen", sources.QwenSessionDir)
 	case "gigacode":

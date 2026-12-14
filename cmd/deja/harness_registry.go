@@ -560,6 +560,10 @@ func harnessDescriptors() []harness.Descriptor {
 		jsonMCPDescriptor("ante", "mcp_servers", sources.AnteRoot, anteSettingsPath),
 		jsonMCPDescriptor("freehand", "mcp_servers", sources.FreeHandHome, freeHandConfigPath),
 		jsonMCPDescriptor("codebuddy", "mcpServers", sources.CodeBuddyRoot, codeBuddyMCPPath),
+		// The session store, not the config directory: deja writes
+		// settings.json there itself, which would make every machine a Qoder
+		// machine after one install.
+		jsonMCPDescriptor("qoder", "mcpServers", func() string { return filepath.Join(sources.QoderConfigDir(), "projects") }, qoderSettingsPath),
 		{
 			Name:         "workbuddy",
 			AppSentinels: func() []string { return []string{filepath.Join(sources.WorkBuddyConfigDir(), "projects")} },

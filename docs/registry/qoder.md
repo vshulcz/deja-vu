@@ -41,15 +41,16 @@ Claude counterparts.
 
 ## Wiring
 
-Verified on `@qoder-ai/qodercli` `1.1.110` (deja has not wired an install target yet, so all surfaces remain unconfigured by `deja install`):
+Verified on `@qoder-ai/qodercli` `1.1.110` (`deja install qoder` writes the MCP entry, `deja install qoder-auto` adds the hooks; `deja rules` and the history skill use the paths below; the config directory is always `~/.qoder`, with no environment override):
 
 - **MCP (`mcp`):** `qodercli mcp add -s user <name> <command> [args...]` registers a `stdio` server (or `http` / `sse` / `ws` via `-t`) under `"mcpServers"` in `~/.qoder/settings.json`; `-s project` writes `<project>/.mcp.json` and `-s local` writes `<project>/.qoder/settings.local.json`. `qodercli mcp list` and `qodercli mcp get deja` verified a live `stdio` connection to `deja mcp`. `--mcp-config <config>` and `--strict-mcp-config` are also available.
-- **Hooks (`auto`):** `qodercli hooks migrate --from-claude` migrates `SessionStart`, `UserPromptSubmit`, `PreToolUse`, and `PostToolUse` verbatim from `.claude/settings.json` into `.qoder/settings.json` under `"hooks"` (`matcher` + `hooks: [{"type": "command", "command": "..."}]`); `Stop`, `SubagentStop`, `Notification`, and `PreCompact` are also present in the CLI, and `--settings <json>` accepts hook configs. Live hook firing during a model turn requires authentication (`Not logged in · Please run /login`).
+- **Hooks (`auto`):** `qodercli hooks migrate --from-claude` migrates `SessionStart`, `UserPromptSubmit`, `PreToolUse`, and `PostToolUse` verbatim from `.claude/settings.json` into `.qoder/settings.json` under `"hooks"` (`matcher` + `hooks: [{"type": "command", "command": "..."}]`); `Stop`, `SubagentStop`, `Notification`, and `PreCompact` are also present in the CLI, and `--settings <json>` accepts hook configs. `deja install qoder-auto` writes `SessionStart`, `UserPromptSubmit`, `PostToolUse` (`Bash`), `PreCompact` and `Stop` into `~/.qoder/settings.json` next to the MCP entry; `PreToolUse` is not wired because what Qoder does with its output is not checked. Live hook firing during a model turn requires authentication (`Not logged in · Please run /login`).
+- **Rules:** global rules load from `~/.qoder/AGENTS.md`, where `deja rules` keeps a marked block.
 - **Skills (`skill`):** `qodercli skills list` discovers `SKILL.md` files under `~/.qoder/skills/<name>/SKILL.md` (user scope), `<project>/.qoder/skills/<name>/SKILL.md` (project/workspace scope), and `~/.agents/skills/<name>/SKILL.md`.
 - **Commands (`command`):** `qodercli skills list` also discovers custom slash-command markdown files under `~/.qoder/commands/<name>.md` and `<project>/.qoder/commands/<name>.md`.
 
 ## Resume
 
-`qodercli --help` exposes `-r, --resume [id]`, `-c, --continue`, `--fork-session`, `--list-sessions`, and `-p, --print` for non-interactive output (`qodercli -r <uuid> -p` accepts the flags and reaches the auth check). `deja handoff` does not wire Qoder yet, so handoff currently falls back to paste.
+`qodercli --help` exposes `-r, --resume [id]`, `-c, --continue`, `--fork-session`, `--list-sessions`, and `-p, --print` for non-interactive output (`qodercli -r <uuid> -p` accepts the flags and reaches the auth check). `deja resume` prints `qodercli -r <uuid>`, run from the directory the transcript records when it still exists; a sub-agent turn (a sidechain with a parent) is refused and points at the parent session. No `qodercli` entry that starts a session from a first prompt is verified, so `deja handoff` still falls back to paste.
 
 **Last verified:** 2026-12-11

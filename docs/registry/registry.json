@@ -3986,101 +3986,79 @@
       "last_verified": "2026-12-11",
       "display_name": "Qoder",
       "capabilities": {
-        "mcp": false,
-        "auto": false,
-        "skill": false,
+        "mcp": true,
+        "auto": true,
+        "skill": true,
         "command": false,
-        "resume": false,
+        "resume": true,
         "handoff": "paste",
         "prereq": "none"
       },
       "gaps": {
-        "mcp": {
-          "state": "todo",
-          "why": "Verified on qodercli 1.1.110: `qodercli mcp add -s user` writes `mcpServers` (stdio `command`/`args`, plus `http`/`sse`/`ws`) to `~/.qoder/settings.json` (`-s project` writes `.mcp.json`, `-s local` writes `.qoder/settings.local.json`), and `qodercli mcp list` connected to `deja mcp` (`✓ Connected`). deja has no install target for Qoder yet.",
-          "source": "https://docs.qoder.com/"
-        },
-        "auto": {
-          "state": "todo",
-          "why": "Verified on qodercli 1.1.110: `qodercli hooks migrate --from-claude` migrates `SessionStart`, `UserPromptSubmit`, `PreToolUse`, and `PostToolUse` verbatim into `.qoder/settings.json` under `hooks` (`matcher` + `hooks: [{type: \"command\", command: ...}]`), and `--settings` accepts hook JSON; live hook execution during a turn requires login. deja installs no auto-recall wiring for Qoder yet.",
-          "source": "https://docs.qoder.com/"
-        },
-        "skill": {
-          "state": "todo",
-          "why": "Verified on qodercli 1.1.110: `qodercli skills list` discovers `SKILL.md` in `~/.qoder/skills/<name>/`, `<project>/.qoder/skills/<name>/`, and `~/.agents/skills/<name>/`. deja does not install its history skill to Qoder yet.",
-          "source": "https://docs.qoder.com/"
-        },
         "command": {
           "state": "todo",
-          "why": "Verified on qodercli 1.1.110: `qodercli skills list` discovers custom slash-command markdown files in `~/.qoder/commands/<name>.md` and `<project>/.qoder/commands/<name>.md`. deja does not install a `/deja` command for Qoder yet.",
+          "why": "Verified on qodercli 1.1.110: `qodercli skills list` discovers custom slash-command markdown files in `~/.qoder/commands/<name>.md` and `<project>/.qoder/commands/<name>.md`. `deja install qoder` does not write a `/deja` command; the history skill covers recall (#6669).",
           "source": "https://docs.qoder.com/"
         },
-        "resume": {
+        "handoff": {
           "state": "todo",
-          "why": "Verified on qodercli 1.1.110: `qodercli --help` exposes `-r, --resume [id]`, `-c, --continue`, `--fork-session`, `--list-sessions`, and `-p, --print` for non-interactive output (`qodercli -r <uuid> -p` accepted the flags before failing on login). deja has not wired Qoder into `deja handoff` yet, so handoff still falls back to paste.",
+          "why": "`qodercli -r <uuid>` reopens a saved session and deja resume prints it, but no `qodercli` entry that starts a session from a first prompt is verified, so `deja handoff` still lands as text to paste (#6669).",
           "source": "https://docs.qoder.com/"
         }
       },
       "surfaces": {
         "digest": {
-          "status": "no",
-          "proof": "blocked",
-          "note": "reader-only in this change; no deja hook/MCP wiring for Qoder verified yet"
+          "status": "yes",
+          "proof": "fixture"
         },
         "prompt": {
-          "status": "no",
-          "proof": "blocked",
-          "note": "reader-only in this change; no deja hook/MCP wiring for Qoder verified yet"
+          "status": "yes",
+          "proof": "fixture"
         },
         "pre_tool": {
           "status": "no",
           "proof": "blocked",
-          "note": "reader-only in this change; no deja hook/MCP wiring for Qoder verified yet"
+          "note": "PreToolUse is present in Qoder, but what it does with a hook's context is not checked, so deja does not wire it"
         },
         "failure": {
-          "status": "no",
-          "proof": "blocked",
-          "note": "reader-only in this change; no deja hook/MCP wiring for Qoder verified yet"
+          "status": "yes",
+          "proof": "fixture"
         },
         "compaction_reset": {
-          "status": "no",
-          "proof": "blocked",
-          "note": "reader-only in this change; no deja hook/MCP wiring for Qoder verified yet"
+          "status": "yes",
+          "proof": "fixture"
         },
         "compaction_capture": {
-          "status": "no",
-          "proof": "blocked",
-          "note": "reader-only in this change; no deja hook/MCP wiring for Qoder verified yet"
+          "status": "yes",
+          "proof": "fixture"
         },
         "compaction_packet": {
-          "status": "no",
-          "proof": "blocked",
-          "note": "reader-only in this change; no deja hook/MCP wiring for Qoder verified yet"
+          "status": "yes",
+          "proof": "fixture"
         },
         "mcp": {
-          "status": "no",
-          "proof": "blocked",
-          "note": "reader-only in this change; no deja hook/MCP wiring for Qoder verified yet"
+          "status": "yes",
+          "proof": "fixture"
         },
         "handoff": {
           "status": "partial",
           "proof": "stand",
-          "note": "paste-only: no Qoder command reopens a session by id, so a handoff lands as text the user pastes in"
+          "note": "paste-only: no Qoder entry that starts a session from a prompt is verified; `deja resume` reopens a session with `qodercli -r <uuid>`"
         },
         "session_end": {
-          "status": "no",
-          "proof": "blocked",
-          "note": "reader-only in this change; no deja hook/MCP wiring for Qoder verified yet"
+          "status": "yes",
+          "proof": "fixture",
+          "note": "wired on Stop, the nearest end-of-session event; Qoder is not verified to have SessionEnd"
         },
         "rules": {
-          "status": "no",
-          "proof": "blocked",
-          "note": "reader-only in this change; no deja hook/MCP wiring for Qoder verified yet"
+          "status": "yes",
+          "proof": "fixture",
+          "note": "`deja rules` writes a marked block into ~/.qoder/AGENTS.md"
         },
         "statusline": {
           "status": "no",
           "proof": "blocked",
-          "note": "reader-only in this change; no deja hook/MCP wiring for Qoder verified yet"
+          "note": "qodercli 1.1.110 exposes no status line setting in `qodercli --help` or the settings.json keys verified here, so none is written"
         },
         "reader": {
           "status": "yes",

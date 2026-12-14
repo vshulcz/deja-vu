@@ -644,6 +644,7 @@ var doctorMCPOrder = []string{
 	"qwen",
 	"gigacode",
 	"codebuddy",
+	"qoder",
 	"workbuddy",
 	"trae",
 	"muse",
