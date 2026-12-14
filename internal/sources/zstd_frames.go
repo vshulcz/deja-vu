@@ -121,27 +121,42 @@ func zstdScan(path, harness string, scan func(io.Reader) error) error {
 	return scan(bytes.NewReader(plain))
 }
 
+const (
+	zstdMagic = 0xFD2FB528
+	// A skippable frame's magic is any of 0x184D2A50 through 0x184D2A5F.
+	zstdSkippableMagic = 0x184D2A50
+)
+
 // zstdSplitFrames cuts a stream at its frame boundaries by reading the frame
 // and block headers (RFC 8878 §3.1), without decoding anything. Where the
 // headers do not add up to a whole frame, the cut moves to the next frame
-// magic, so a corrupt header loses its own frame, not the rest of the file.
-// rest is what follows when no frame magic does: a torn frame, or bytes that
-// are not a frame at all.
+// magic, standard or skippable, so a corrupt header loses its own frame, not
+// the rest of the file. rest is what follows when no frame magic does: a torn
+// frame, or bytes that are not a frame at all.
 func zstdSplitFrames(raw []byte) (frames [][]byte, rest []byte) {
-	magic := []byte{0x28, 0xB5, 0x2F, 0xFD}
 	for len(raw) > 0 {
 		n := zstdFrameLen(raw)
 		if n <= 0 {
-			next := bytes.Index(raw[1:], magic)
-			if next < 0 {
+			n = zstdNextMagic(raw)
+			if n < 0 {
 				return frames, raw
 			}
-			n = next + 1
 		}
 		frames = append(frames, raw[:n])
 		raw = raw[n:]
 	}
 	return frames, nil
+}
+
+// zstdNextMagic is the offset of the first frame magic after raw's first byte,
+// or -1 when there is none.
+func zstdNextMagic(raw []byte) int {
+	for i := 1; i+4 <= len(raw); i++ {
+		if m := binary.LittleEndian.Uint32(raw[i:]); m == zstdMagic || m&0xFFFFFFF0 == zstdSkippableMagic {
+			return i
+		}
+	}
+	return -1
 }
 
 // zstdFrameLen is the length of the frame raw starts with, or 0 when raw does
@@ -151,18 +166,26 @@ func zstdFrameLen(raw []byte) int {
 		return 0
 	}
 	magic := binary.LittleEndian.Uint32(raw)
-	if magic&0xFFFFFFF0 == 0x184D2A50 {
-		// A skippable frame: magic, a 4-byte size, then that many bytes.
-		n := 8 + int(binary.LittleEndian.Uint32(raw[4:]))
-		if n > len(raw) {
+	if magic&0xFFFFFFF0 == zstdSkippableMagic {
+		// A skippable frame: magic, a 4-byte size, then that many bytes. The
+		// size is checked against what is left before it becomes an int: in a
+		// 32-bit int, a size from 0x80000000 up wraps around.
+		size := binary.LittleEndian.Uint32(raw[4:])
+		if int64(size) > int64(len(raw))-8 {
 			return 0
 		}
-		return n
+		return 8 + int(size)
 	}
-	if magic != 0xFD2FB528 {
+	if magic != zstdMagic {
 		return 0
 	}
 	fhd := raw[4]
+	if fhd&0x08 != 0 {
+		// The reserved bit is never set in a valid frame (RFC 8878
+		// §3.1.1.1.1.4): the header is corrupt, and so is every offset read
+		// from it, which could reach into the frame after.
+		return 0
+	}
 	single := fhd&0x20 != 0
 	pos := 5
 	if !single {
@@ -182,7 +205,7 @@ func zstdFrameLen(raw []byte) int {
 		pos += 8
 	}
 	for {
-		if pos+3 > len(raw) {
+		if len(raw)-pos < 3 {
 			return 0
 		}
 		h := uint32(raw[pos]) | uint32(raw[pos+1])<<8 | uint32(raw[pos+2])<<16
@@ -195,16 +218,21 @@ func zstdFrameLen(raw []byte) int {
 		case 3: // reserved: not a frame
 			return 0
 		}
+		// Each step is checked against what is left, not added first: in a
+		// 32-bit int, pos+size near 2 GiB wraps negative.
+		if size > len(raw)-pos {
+			return 0
+		}
 		pos += size
 		if last {
 			break
 		}
 	}
 	if fhd&0x04 != 0 {
+		if len(raw)-pos < 4 {
+			return 0
+		}
 		pos += 4 // content checksum
-	}
-	if pos > len(raw) {
-		return 0
 	}
 	return pos
 }
