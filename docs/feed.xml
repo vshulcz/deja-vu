@@ -18,11 +18,11 @@
     <summary>Shared local memory, session history search, cross-agent handoff, and uncommitted code recovery across 54 coding agents (Claude Code, Codex, Cursor, OpenCode, Gemini CLI, OpenClaw and 48 more agents). One Go binary, zero LLM calls.</summary>
   </entry>
   <entry>
-    <title>Claude Code, Codex, Cursor and 50 more agents — deja-vu</title>
+    <title>Claude Code, Codex, Cursor and 51 more agents — deja-vu</title>
     <id>https://vshulcz.github.io/deja-vu/guide/harnesses.html</id>
     <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/harnesses.html"></link>
     <updated>2026-12-14T00:00:00Z</updated>
-    <summary>The fifty-three coding agents deja indexes today, where each stores its history, and how to add a new one.</summary>
+    <summary>The fifty-four coding agents deja indexes today, where each stores its history, and how to add a new one.</summary>
   </entry>
   <entry>
     <title>deja-vu — локальная память для Claude Code, Codex и Cursor</title>
