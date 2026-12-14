@@ -293,7 +293,7 @@ func fileDecisionLineWithPromotedAndTime(
 	r := newLifecycleResolver(dir)
 	var tailStamp string
 	if path != "" {
-		tailStamp = fileStatStamp(filepath.Join(dir, "manifest.gob")) + "|" + fileStatStamp(filepath.Join(dir, "records.gob"))
+		tailStamp = fileStatStamp(filepath.Join(dir, "manifest.gob")) + "|" + fileStatStamp(filepath.Join(dir, "records.bin"))
 	}
 	var fallback string
 	var fallbackAt time.Time
@@ -375,6 +375,14 @@ func fileEpisodeDecisionLine(dir, path string, editSymbols, fileSymbols []string
 			if len(lookupTerms) >= 5 {
 				break
 			}
+		}
+	}
+	for _, sym := range fileSymbols {
+		if len(lookupTerms) >= 8 {
+			break
+		}
+		if len(sym) >= 6 && hasMixedCaseOrUnderscore(sym) {
+			addTerm(sym)
 		}
 	}
 	if len(lookupTerms) == 0 {

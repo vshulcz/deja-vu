@@ -267,7 +267,8 @@ func promptTaskTargetsLine(dir, cwd, asked string, seen, skip map[string]bool) (
 	targetAsked := stripExistingExplicitFileRefs(cwd, asked)
 	focused, codeSpans, quotedPhrases := focusTaskPrompt(targetAsked)
 	words := append(extractPromptASCIIWords(focused), extractPromptCrossScriptASCIIWords(focused)...)
-	if len(words) == 0 && len(codeSpans) == 0 && len(quotedPhrases) == 0 {
+	if len(words) == 0 && len(codeSpans) == 0 && len(quotedPhrases) == 0 &&
+		(dir == "" || !hasNonASCIIHistoricalTerms(cwd, targetAsked)) {
 		return "", nil
 	}
 	idx := hookRepoSymbolMap(dir, cwd)
@@ -1157,14 +1158,14 @@ func scoreTaskTargetCandidates(dir, cwd, asked, focused string, codeSpans, quote
 	diagBoost := matchDiagnosticPhraseFiles(cwd, idx, quotedPhrases, projSelf)
 	memBoost := repoMemoryTargetBoost(cwd, asked, projSelf)
 	fixBoost, fixHits := fixPairTargetBoost(dir, cwd, asked, skip)
-	if len(qWords) == 0 && len(dirScopes) == 0 && len(diagBoost) == 0 && len(memBoost) == 0 && len(fixBoost) == 0 {
-		return nil
-	}
 	histBoost, histSessions := historicalTitleTouchedBoost(dir, cwd, asked, skip)
 	var bm25Boost map[string]float64
 	var bm25Sessions map[string]int
 	if dir != "" {
 		bm25Boost, bm25Sessions = bm25SessionTouchedBoost(dir, cwd, asked, skip)
+	}
+	if len(qWords) == 0 && len(dirScopes) == 0 && len(diagBoost) == 0 && len(memBoost) == 0 && len(fixBoost) == 0 && len(histBoost) == 0 && len(bm25Boost) == 0 {
+		return nil
 	}
 	if namedBases == nil {
 		namedBases = explicitFileRefBasenames(asked)
