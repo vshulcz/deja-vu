@@ -1420,6 +1420,7 @@ func mcpHow(dir, name string, raw json.RawMessage) (string, int, error) {
 	if limit <= 0 {
 		limit = 8
 	}
+	entries = app.CollapseHowScreenEntries(entries)
 	var hb strings.Builder
 	// The same lines the CLI prints, from the same writer: this tool used
 	// to keep its own copy of the loop, so a note the CLI learned never

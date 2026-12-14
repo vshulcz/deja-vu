@@ -230,3 +230,71 @@ func TestHowWriteEntriesAndCapNote(t *testing.T) {
 		t.Fatalf("HowCapNote(5, 2) = %q", got)
 	}
 }
+
+func TestCollapseHowScreenEntries(t *testing.T) {
+	sharedPrefix := "go test -race ./internal/index -run ^(TestEachRecordInRolesWhereAndForKeysInRoles|TestReplace"
+	cmdA := sharedPrefix + "|TestAlpha)$"
+	cmdB := sharedPrefix + "|TestBeta)$"
+	t1 := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	t2 := t1.Add(3 * time.Hour)
+	tShort := t1.Add(time.Hour)
+
+	s1 := map[string]bool{"sess-a": true, "sess-shared": true}
+	s2 := map[string]bool{"sess-b": true, "sess-shared": true}
+	entries := []HowEntry{
+		{
+			Command:  cmdA,
+			Runs:     2,
+			Sessions: s1,
+			Last:     t1,
+			Outcomes: 2,
+			Failures: 1,
+			ExitCode: 1,
+		},
+		{
+			Command:  "go vet ./...",
+			Runs:     1,
+			Sessions: map[string]bool{"sess-c": true},
+			Last:     tShort,
+			Outcomes: 1,
+		},
+		{
+			Command:  cmdB,
+			Runs:     3,
+			Sessions: s2,
+			Last:     t2,
+			Outcomes: 3,
+			Failures: 2,
+			ExitCode: 2,
+		},
+	}
+
+	got := CollapseHowScreenEntries(entries)
+	if len(got) != 2 {
+		t.Fatalf("len(CollapseHowScreenEntries) = %d, want 2 (%+v)", len(got), got)
+	}
+	if len(s1) != 2 || s1["sess-b"] || len(s2) != 2 || s2["sess-a"] {
+		t.Fatalf("CollapseHowScreenEntries mutated caller session maps: s1=%v s2=%v", s1, s2)
+	}
+	merged := got[0]
+	if merged.Runs != 5 || len(merged.Sessions) != 3 || !merged.Last.Equal(t2) {
+		t.Fatalf("unexpected merged counts/sessions/last: %+v", merged)
+	}
+	if merged.Outcomes != 5 || merged.Failures != 3 || !merged.MixedExit {
+		t.Fatalf("unexpected merged failure stats: %+v", merged)
+	}
+	if got[1].Command != "go vet ./..." {
+		t.Fatalf("got[1].Command = %q, want go vet ./...", got[1].Command)
+	}
+
+	var buf bytes.Buffer
+	WriteHowEntries(&buf, entries, 8, ", last ", HowRenderOptions{})
+	out := buf.String()
+	truncated := HowScreenCommand(cmdA)
+	if n := strings.Count(out, truncated); n != 1 {
+		t.Fatalf("expected truncated screen command %q once, counted %d in:\n%s", truncated, n, out)
+	}
+	if !strings.Contains(out, "ran 5 times in 3 sessions") {
+		t.Fatalf("expected merged run/session summary in rendered output:\n%s", out)
+	}
+}

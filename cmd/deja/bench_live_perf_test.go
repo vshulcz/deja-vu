@@ -213,10 +213,12 @@ func TestHasDuplicateDigestLinesIgnoresRecurringFramingLines(t *testing.T) {
 			"  [this session abandoned one approach partway — check the excerpts for which, the rest may still hold]",
 			"  [stamped later than this machine's clock — its date cannot place it against the others]",
 			"  ran once in make test-fast before merging",
+			"  ran 3 times in 2 sessions, last 2026-12-01",
 			"  verified here: go test -race ./internal/worker passes",
 			"  worker config — verified here: 60s timeout prevented starvation",
 			"- ran once in pytest -q tests/worker_queue_test.py",
 			"- verified here: cargo test --locked worker_queue",
+			"- also worked on: internal/index/store_io.go",
 			"  " + quoteLine,
 		}
 		return strings.Join(lines, "\n")
