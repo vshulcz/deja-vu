@@ -153,22 +153,42 @@ func load(dir string) (map[uint64]string, bool) {
 	if len(b) < len(magic)+4 || string(b[:len(magic)]) != magic {
 		return nil, false
 	}
-	n := int(binary.LittleEndian.Uint32(b[len(magic):]))
-	base := len(magic) + 4
-	blob := base + n*entrySize
-	if blob > len(b) {
+	n, ok := tableLen(b[len(magic):], int64(len(b)))
+	if !ok {
 		return nil, false
 	}
+	base := int64(len(magic) + 4)
+	blob := base + int64(n)*entrySize
 	all := make(map[uint64]string, n)
-	for i := range n {
+	for i := range int64(n) {
 		e := b[base+i*entrySize:]
-		off, size := int(binary.LittleEndian.Uint32(e[8:])), int(binary.LittleEndian.Uint32(e[12:]))
-		if blob+off+size > len(b) {
+		lo, hi, ok := span(e, blob, int64(len(b)))
+		if !ok {
 			return nil, false
 		}
-		all[binary.LittleEndian.Uint64(e)] = string(b[blob+off : blob+off+size])
+		all[binary.LittleEndian.Uint64(e)] = string(b[lo:hi])
 	}
 	return all, true
+}
+
+// tableLen reads the receipt count from the 4 bytes after the magic and
+// reports whether a table that long fits in a file of size bytes.
+func tableLen(h []byte, size int64) (int, bool) {
+	n := int64(binary.LittleEndian.Uint32(h))
+	if n > (size-int64(len(magic)+4))/entrySize {
+		return 0, false
+	}
+	return int(n), true
+}
+
+// span returns where the receipt of table entry e lies, blob being where the
+// text starts, and whether it lies within a file of size bytes.
+func span(e []byte, blob, size int64) (int64, int64, bool) {
+	off, n := int64(binary.LittleEndian.Uint32(e[8:])), int64(binary.LittleEndian.Uint32(e[12:]))
+	if off > size-blob || n > size-blob-off {
+		return 0, 0, false
+	}
+	return blob + off, blob + off + n, true
 }
 
 func write(dir string, all map[uint64]string) error {
@@ -216,6 +236,7 @@ type Reader struct {
 	canonDir string
 	plain    []byte
 	n        int
+	size     int64
 	built    time.Time
 }
 
@@ -255,14 +276,18 @@ func Open(dir string) *Reader {
 		if useEnc {
 			if raw, err := os.ReadFile(path); err == nil {
 				if plain, err := vault.OpenBytes(dek, vault.DomainIndexFile, raw); err == nil && len(plain) >= len(magic)+4 && string(plain[:len(magic)]) == magic {
-					r = &Reader{path: path, canonDir: canon, plain: plain, n: int(binary.LittleEndian.Uint32(plain[len(magic):])), built: fi.ModTime()}
+					if n, ok := tableLen(plain[len(magic):], int64(len(plain))); ok {
+						r = &Reader{path: path, canonDir: canon, plain: plain, n: n, size: int64(len(plain)), built: fi.ModTime()}
+					}
 				}
 			}
 		} else {
 			if f, err := os.Open(path); err == nil {
 				h := make([]byte, len(magic)+4)
 				if _, err := f.ReadAt(h, 0); err == nil && string(h[:len(magic)]) == magic {
-					r = &Reader{path: path, n: int(binary.LittleEndian.Uint32(h[len(magic):])), built: fi.ModTime()}
+					if n, ok := tableLen(h[len(magic):], fi.Size()); ok {
+						r = &Reader{path: path, n: n, size: fi.Size(), built: fi.ModTime()}
+					}
 				}
 				_ = f.Close()
 			}
@@ -305,15 +330,18 @@ func (r *Reader) Lookup(harness, id, text string) []string {
 	base := int64(len(magic) + 4)
 	lo, hi := 0, r.n
 	for lo < hi {
-		mid := (lo + hi) / 2
+		mid := lo + (hi-lo)/2
 		if _, err := ra.ReadAt(e, base+int64(mid)*entrySize); err != nil {
 			return nil
 		}
 		v := binary.LittleEndian.Uint64(e)
 		if v == k {
-			off, n := binary.LittleEndian.Uint32(e[8:]), binary.LittleEndian.Uint32(e[12:])
-			b := make([]byte, n)
-			if _, err := ra.ReadAt(b, base+int64(r.n)*entrySize+int64(off)); err != nil {
+			at, end, ok := span(e, base+int64(r.n)*entrySize, r.size)
+			if !ok || at == end {
+				return nil
+			}
+			b := make([]byte, end-at)
+			if _, err := ra.ReadAt(b, at); err != nil {
 				return nil
 			}
 			return strings.Split(string(b), "\n")
