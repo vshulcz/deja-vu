@@ -3,6 +3,7 @@ package index
 import (
 	"cmp"
 	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -30,7 +31,7 @@ import (
 
 const (
 	experienceSidecarFile    = "experience.gob"
-	experienceSidecarVersion = 9
+	experienceSidecarVersion = 10
 	experienceWhyMaxRunes    = 140
 	experienceCardMaxBytes   = 220
 	maxExpSessionMessages    = 1600
@@ -1617,9 +1618,27 @@ func IsNonHumanArtifact(text string) bool {
 		return true
 	}
 	trimmed := strings.TrimSpace(text)
-	return strings.HasPrefix(trimmed, "<system-reminder>") ||
+	if strings.HasPrefix(trimmed, "<system-reminder>") ||
 		strings.HasPrefix(trimmed, "<SYSTEM_MESSAGE>") ||
-		strings.HasPrefix(trimmed, "[deja]")
+		strings.HasPrefix(trimmed, "[deja]") ||
+		strings.HasPrefix(trimmed, "<deja-recall>") ||
+		strings.HasPrefix(trimmed, "deja: [experience]") {
+		return true
+	}
+	// Approval rationales describe permission, not engineering decisions.
+	if strings.HasPrefix(trimmed, "{") && strings.Contains(trimmed, `"risk_level"`) {
+		var verdict struct {
+			RiskLevel         string `json:"risk_level"`
+			UserAuthorization string `json:"user_authorization"`
+			Outcome           string `json:"outcome"`
+			Rationale         string `json:"rationale"`
+		}
+		if json.Unmarshal([]byte(trimmed), &verdict) == nil {
+			return verdict.RiskLevel != "" && verdict.UserAuthorization != "" &&
+				(verdict.Outcome == "allow" || verdict.Outcome == "deny") && verdict.Rationale != ""
+		}
+	}
+	return false
 }
 
 const (
@@ -2757,7 +2776,9 @@ func pickRemovedIdentifierFromEdit(candidates []string, hasPriorEdit bool, editO
 			disp = c
 		}
 	}
-	if disp == "" && hasPriorEdit && len(candidates) == 1 && (failLine != "" || pivotText != "") {
+	// Bare words need explicit causal evidence; an unrelated failure can precede an import.
+	if disp == "" && hasPriorEdit && len(candidates) == 1 &&
+		!isUnquotedPlainProseWord(candidates[0], false) && (failLine != "" || pivotText != "") {
 		lowC := strings.ToLower(cjkfold.String(candidates[0]))
 		if !replTargets[lowC] || failTokens[lowC] {
 			disp = candidates[0]
@@ -3601,7 +3622,7 @@ func isPivotCandidateToken(tok string, quoted bool) bool {
 			return false
 		}
 		folded := cjkfold.String(tok)
-		if query.CJKFunctionBigram(folded) || isAllHiragana(folded) {
+		if expSyntaxStopwords[folded] || query.CJKFunctionBigram(folded) || isAllHiragana(folded) {
 			return false
 		}
 		return true
@@ -4601,7 +4622,8 @@ var expSyntaxStopwords = map[string]bool{
 	"type": true, "types": true, "list": true, "lists": true,
 	"next": true, "previous": true, "other": true, "same": true, "different": true,
 	"internal": true,
-	"давай":    true, "хорошо": true, "ладно": true, "тест": true, "тесты": true,
+	"状态":       true, "名称": true, "标题": true, "字段": true, "列名": true,
+	"давай": true, "хорошо": true, "ладно": true, "тест": true, "тесты": true,
 	"файл": true, "файлы": true, "ошибка": true, "ошибки": true, "результат": true,
 	"код": true, "метод": true, "класс": true, "строка": true, "значение": true,
 	"далее": true, "дальше": true, "проверим": true, "сделаем": true, "можно": true,

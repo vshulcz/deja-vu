@@ -61,6 +61,14 @@ location. The directory contains:
   summaries by project; sessions matching `policy.json` `ignore` or store
   exclusions are skipped before mining so their text is never written there.
 
+Experience mining skips injected déjà vu recall blocks and structured approval
+verdicts rather than treating their text as human engineering decisions. Generic
+field names such as `status` and `状态` are not abandoned approaches. Bare words
+in edit reversals need an explicit mention in nearby failure or pivot text;
+an unrelated test failure alone does not establish that an imported module was
+abandoned. Extraction changes invalidate the derived experience and hook caches;
+they do not delete source transcripts or require rebuilding the search index.
+
 When text or a command is removed from a transcript, the next `deja index` pass removes it across all index structures:
 
 - **Record log & postings:** replaced records in `records.bin` are zeroed in place, and `buckets/` blanks every word that no remaining record holds (a word filed under two leading letters keeps those two letters, which name the bucket file; a hashed CJK word is overwritten whole). Words still present in another session remain under that session.
