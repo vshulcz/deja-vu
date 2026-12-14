@@ -79,7 +79,7 @@ func readRememberCandidates(dir string) []storedRememberCandidate {
 // writeRememberCandidates seals up to maxRememberCandidates newest-first rows
 // into dir/remember_candidates.jsonl.
 func writeRememberCandidates(dir string, rows []storedRememberCandidate) {
-	if dir == "" {
+	if dir == "" || inReadOnlyEval() {
 		return
 	}
 	if _, err := vault.CheckUnlocked(dir); err != nil {
@@ -112,7 +112,7 @@ func writeRememberCandidates(dir string, rows []storedRememberCandidate) {
 // and episode reversals for cwd during detached session-end refresh and stores
 // them in the sealed sidecar without creating repo files or global notes.
 func captureSessionEndCandidates(dir, cwd string) {
-	if dir == "" || strings.TrimSpace(cwd) == "" || redact.Disabled() {
+	if dir == "" || inReadOnlyEval() || strings.TrimSpace(cwd) == "" || redact.Disabled() {
 		return
 	}
 	root := sources.RepoRoot(cwd)

@@ -30,19 +30,23 @@ import (
 type metaViews struct {
 	sessions map[string]SessionMeta
 
-	allOnce     sync.Once
-	all         []SessionMeta
-	maxOrd      int
-	ordOnce     sync.Once
-	byOrd       map[uint32]*SessionMeta
-	idOnce      sync.Once
-	byID        map[string][]*SessionMeta
-	openingOnce sync.Once
-	byOpening   map[uint64][]*SessionMeta
-	edgesOnce   sync.Once
-	edges       spawnEdges
-	countedOnce sync.Once
-	counted     int
+	allOnce      sync.Once
+	all          []SessionMeta
+	maxOrd       int
+	ordOnce      sync.Once
+	byOrd        map[uint32]*SessionMeta
+	idOnce       sync.Once
+	byID         map[string][]*SessionMeta
+	openingOnce  sync.Once
+	byOpening    map[uint64][]*SessionMeta
+	edgesOnce    sync.Once
+	edges        spawnEdges
+	countedOnce  sync.Once
+	counted      int
+	promotedOnce sync.Once
+	promoted     []SessionMeta
+	fileBaseOnce sync.Once
+	byFileBase   map[string][]*SessionMeta
 
 	lineageMu    sync.Mutex
 	lineageCache map[string]cachedLineage
@@ -106,6 +110,18 @@ func (v *metaViews) countedDocs() int {
 	return v.counted
 }
 
+func (v *metaViews) promotedMetas() []SessionMeta {
+	v.promotedOnce.Do(func() {
+		all := v.allMeta()
+		for i := range all {
+			if all[i].Lifecycle != "" {
+				v.promoted = append(v.promoted, all[i])
+			}
+		}
+	})
+	return v.promoted
+}
+
 func (v *metaViews) metaByOrd() map[uint32]*SessionMeta {
 	v.ordOnce.Do(func() {
 		all := v.allMeta()
@@ -139,6 +155,30 @@ func (v *metaViews) metasByOpening() map[uint64][]*SessionMeta {
 		}
 	})
 	return v.byOpening
+}
+
+func (v *metaViews) metasByFileBase() map[string][]*SessionMeta {
+	v.fileBaseOnce.Do(func() {
+		all := v.allMeta()
+		v.byFileBase = make(map[string][]*SessionMeta, len(all))
+		for i := range all {
+			var seen map[string]struct{}
+			for _, t := range all[i].Touched {
+				b := CrossBase(t)
+				if b == "" || b == "." || b == string(filepath.Separator) {
+					continue
+				}
+				if seen == nil {
+					seen = make(map[string]struct{}, len(all[i].Touched))
+				} else if _, dup := seen[b]; dup {
+					continue
+				}
+				seen[b] = struct{}{}
+				v.byFileBase[b] = append(v.byFileBase[b], &all[i])
+			}
+		}
+	})
+	return v.byFileBase
 }
 
 func (v *metaViews) spawnEdges() spawnEdges {

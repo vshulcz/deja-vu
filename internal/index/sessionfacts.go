@@ -1,6 +1,8 @@
 package index
 
 import (
+	"maps"
+	"os"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -159,18 +161,67 @@ func sessionFactOf(msgs []model.Message) (SessionFact, bool) {
 }
 
 // ReadSessionFacts reads the table, or nil when this index was built before it
-// existed — every caller treats a missing entry as "nothing to add".
+// existed — every caller treats a missing entry as "nothing to add". Callers
+// receive an isolated copy safe to mutate.
 func ReadSessionFacts(dir string) map[string]SessionFact {
-	var out map[string]SessionFact
-	if err := readGob(sessionFactsPath(dir), &out); err != nil {
+	return cloneSessionFacts(readSessionFactsShared(dir))
+}
+
+// ReadSessionFactsShared returns the cached table without copying. Callers must
+// not mutate the returned map or its nested Command slices.
+func ReadSessionFactsShared(dir string) map[string]SessionFact {
+	return readSessionFactsShared(dir)
+}
+
+func readSessionFactsShared(dir string) map[string]SessionFact {
+	if dir == "" {
+		dir = DefaultDir()
+	}
+	if err := ensureVaultUnlocked(dir); err != nil {
 		return nil
+	}
+	p := sessionFactsPath(dir)
+	fi, err := os.Stat(p)
+	if err != nil {
+		return nil
+	}
+	norm := normSnapshotDir(dir)
+	warmFileIdentity(fi)
+	snapshots.mu.Lock()
+	snap := snapshots.getOrCreateLocked(norm)
+	if snap.sessionFactsOK && sameGeneration(snap.sessionFactsFI, fi) {
+		snapshots.touchLocked(norm)
+		cached := snap.sessionFacts
+		snapshots.mu.Unlock()
+		return cached
+	}
+	wantEpoch := snap.epoch
+	snapshots.mu.Unlock()
+	var out map[string]SessionFact
+	if err := readGob(p, &out); err != nil {
+		return nil
+	}
+	storeSessionFactsAtEpoch(dir, wantEpoch, fi, out)
+	return out
+}
+
+func cloneSessionFacts(in map[string]SessionFact) map[string]SessionFact {
+	if in == nil {
+		return nil
+	}
+	out := maps.Clone(in)
+	for k, f := range out {
+		if f.Commands != nil {
+			f.Commands = slices.Clone(f.Commands)
+			out[k] = f
+		}
 	}
 	return out
 }
 
 // SessionFactOf is the entry for one session, if the table has one.
 func SessionFactOf(dir, harness, id string) (SessionFact, bool) {
-	facts := ReadSessionFacts(dir)
+	facts := readSessionFactsShared(dir)
 	if facts == nil {
 		return SessionFact{}, false
 	}

@@ -30,6 +30,7 @@ type repoFileTree struct {
 	byBase    map[string]string
 	dirMtimes map[string]int64
 	at        time.Time
+	evalEpoch uint64
 	truncated bool
 }
 
@@ -162,20 +163,42 @@ func orientRepoTreeCached(dir, cwd string) (repoFileTree, bool, bool) {
 	return orientRepoTreeCachedForRoot(dir, cwd, true)
 }
 
-func orientRepoTreeCachedForRoot(dir, cwd string, allowExpired bool) (repoFileTree, bool, bool) {
-	if v, ok := orientTreeCache.Load(cwd); ok {
-		if cached, ok := v.(repoFileTree); ok {
-			if cached.truncated {
-				if time.Since(cached.at) < repoTreeWalkBudget {
-					return cached, true, false
-				}
-			} else if repoTreeDirMtimesMatch(cached.dirMtimes) {
-				expired := time.Since(cached.at) >= repoTreeDiskTTL
-				if !expired || allowExpired {
-					return cached, true, expired
-				}
-			}
+func lookupCachedRepoTree(cwd string, allowExpired bool, ep uint64) (repoFileTree, bool, bool) {
+	v, ok := orientTreeCache.Load(cwd)
+	if !ok {
+		return repoFileTree{}, false, false
+	}
+	cached, ok := v.(repoFileTree)
+	if !ok {
+		return repoFileTree{}, false, false
+	}
+	switch {
+	case cached.truncated:
+		if time.Since(cached.at) < repoTreeWalkBudget {
+			return cached, true, false
 		}
+	case ep != 0 && cached.evalEpoch == ep:
+		return cached, true, false
+	case repoTreeDirMtimesMatch(cached.dirMtimes):
+		expired := time.Since(cached.at) >= repoTreeDiskTTL
+		if expired && !allowExpired {
+			return repoFileTree{}, false, false
+		}
+		if ep != 0 {
+			cached.evalEpoch = ep
+			cached.at = time.Now()
+			expired = false
+			orientTreeCache.Store(cwd, cached)
+		}
+		return cached, true, expired
+	}
+	return repoFileTree{}, false, false
+}
+
+func orientRepoTreeCachedForRoot(dir, cwd string, allowExpired bool) (repoFileTree, bool, bool) {
+	ep := currentReadOnlyEvalEpoch()
+	if cached, hit, expired := lookupCachedRepoTree(cwd, allowExpired, ep); hit {
+		return cached, true, expired
 	}
 
 	diskDir, diskOK := repoSymbolDiskCacheAllowedFor(dir)
@@ -184,6 +207,13 @@ func orientRepoTreeCachedForRoot(dir, cwd string, allowExpired bool) (repoFileTr
 			if disk, hit, expired := decodeRepoFileTreeSnapshot(data, allowExpired); hit && repoTreeDirMtimesMatch(disk.dirMtimes) {
 				if !expired {
 					disk.at = time.Now()
+					if ep != 0 {
+						disk.evalEpoch = ep
+					}
+				} else if ep != 0 && allowExpired {
+					disk.at = time.Now()
+					disk.evalEpoch = ep
+					expired = false
 				}
 				orientTreeCache.Store(cwd, disk)
 				return disk, true, expired
@@ -259,11 +289,14 @@ func orientRepoTreeTo(dir, cwd string) repoFileTree {
 	populateRepoFileTreeMaps(&t)
 	t.dirMtimes = dirMtimes
 	t.at = time.Now()
+	t.evalEpoch = currentReadOnlyEvalEpoch()
 	orientTreeCache.Store(cwd, t)
 
-	if diskDir, diskOK := repoSymbolDiskCacheAllowedFor(dir); diskOK && !t.truncated && len(t.dirMtimes) > 0 {
-		if data, ok := encodeRepoFileTree(t); ok {
-			_ = atomicfile.Write(repoTreeDiskPath(diskDir, cwd), data, 0o600)
+	if !inReadOnlyEval() {
+		if diskDir, diskOK := repoSymbolDiskCacheAllowedFor(dir); diskOK && !t.truncated && len(t.dirMtimes) > 0 {
+			if data, ok := encodeRepoFileTree(t); ok {
+				_ = atomicfile.Write(repoTreeDiskPath(diskDir, cwd), data, 0o600)
+			}
 		}
 	}
 	return t

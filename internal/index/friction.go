@@ -133,13 +133,14 @@ func PromotedNoteMetas(dir string, allow func(project string) bool) []SessionMet
 	if err != nil {
 		return nil
 	}
+	cands := viewsFor(m).promotedMetas()
+	if len(cands) == 0 {
+		return nil
+	}
 	pol := policy.Load()
 	excluded := sources.ExcludedHarnesses()
 	var out []SessionMeta
-	for _, meta := range m.Sessions {
-		if meta.Lifecycle == "" {
-			continue
-		}
+	for _, meta := range cands {
 		if allow != nil && !allow(meta.Project) {
 			continue
 		}

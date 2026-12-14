@@ -1,11 +1,14 @@
 package main
 
 import (
+	"crypto/sha256"
 	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 
@@ -19,44 +22,218 @@ import (
 	"github.com/vshulcz/deja-vu/internal/utf8cut"
 )
 
-// fileDecisionLineWithSymbols returns the single most relevant prior decision recorded
-// about this file, or "" if none can be extracted. It reads the newest in-scope
-// sessions (bounded, newest first) and takes the first that yields a conclusion
-// and was not later taken back — the same decision-carrying line the SessionStart
-// digest surfaces, but delivered at the moment the file is about to change.
-func fileDecisionLineWithSymbolsAndTime(dir, path string, editSymbols, fileSymbols []string, metas []index.SessionMeta) (string, time.Time) {
-	sort.Slice(metas, func(i, j int) bool { return metas[i].Updated.After(metas[j].Updated) })
-	// A promoted note first. It is the user's own statement about this work,
-	// which is why the session-start block leads with it and calls it standing;
-	// scanning for a conclusion instead handed back whatever the newest session
-	// happened to end with — "looked at retry.go again (5)" in front of "the
-	// retry budget stays at 5" (#2495).
-	if line := promotedDecisionForFileIn(dir, path, metas); line != "" {
-		return line, time.Now()
+const (
+	untouchedGaveUpMemoMax = 16
+	reversalCandMemoMax    = 4096
+	tailDecisionMemoMax    = 2048
+)
+
+type reversalCandidate struct {
+	clean   string
+	low     string
+	clipped string
+}
+
+type untouchedGiveUpTurnEntry struct {
+	meta       index.SessionMeta
+	key        string
+	at         time.Time
+	candidates []reversalCandidate
+}
+
+type tailDecisionEntry struct {
+	ok      bool
+	session model.Session
+	lines   []string
+}
+
+var (
+	untouchedGaveUpMemoMu sync.Mutex
+	untouchedGaveUpMemo   = map[string][]index.SessionMeta{}
+
+	untouchedGiveUpTurnsMemoMu sync.Mutex
+	untouchedGiveUpTurnsMemo   = map[string][]untouchedGiveUpTurnEntry{}
+
+	reversalCandMemoMu sync.Mutex
+	reversalCandMemo   = map[[32]byte][]reversalCandidate{}
+
+	tailDecisionMemoMu sync.Mutex
+	tailDecisionMemo   = map[string]tailDecisionEntry{}
+)
+
+func untouchedGaveUpMetas(dir string) []index.SessionMeta {
+	if dir == "" {
+		return nil
 	}
+	key := dir + "\x00" + fileStatStamp(filepath.Join(dir, "manifest.gob"))
+	untouchedGaveUpMemoMu.Lock()
+	if cached, ok := untouchedGaveUpMemo[key]; ok {
+		untouchedGaveUpMemoMu.Unlock()
+		return cached
+	}
+	untouchedGaveUpMemoMu.Unlock()
+
+	allMetas, err := index.AllMetaShared(dir)
+	if err != nil {
+		return nil
+	}
+	var untouched []index.SessionMeta
+	for _, meta := range allMetas {
+		if meta.GaveUp && len(meta.Touched) == 0 {
+			untouched = append(untouched, meta)
+		}
+	}
+
+	untouchedGaveUpMemoMu.Lock()
+	if len(untouchedGaveUpMemo) >= untouchedGaveUpMemoMax {
+		clear(untouchedGaveUpMemo)
+	}
+	untouchedGaveUpMemo[key] = untouched
+	untouchedGaveUpMemoMu.Unlock()
+	return untouched
+}
+
+func reversalCandidatesForText(text string) []reversalCandidate {
+	sum := sha256.Sum256([]byte(text))
+	reversalCandMemoMu.Lock()
+	if cached, ok := reversalCandMemo[sum]; ok {
+		reversalCandMemoMu.Unlock()
+		return cached
+	}
+	reversalCandMemoMu.Unlock()
+
+	var cands []reversalCandidate
+	for _, l := range index.GiveUpExcerpts(text) {
+		clean := cleanRepoCandidateLine(l)
+		if clean == "" || len([]rune(clean)) < 35 || !usableReversalLine(clean) || isEphemeralCompletionReport(clean) || !hasReversalRationale(clean) {
+			continue
+		}
+		clipped := clipReversalDecision(clean, toolHookDecisionBudget)
+		if clipped == "" {
+			continue
+		}
+		cands = append(cands, reversalCandidate{clean: clean, low: strings.ToLower(clean), clipped: clipped})
+	}
+
+	reversalCandMemoMu.Lock()
+	if len(reversalCandMemo) >= reversalCandMemoMax {
+		clear(reversalCandMemo)
+	}
+	reversalCandMemo[sum] = cands
+	reversalCandMemoMu.Unlock()
+	return cands
+}
+
+func untouchedGiveUpTurns(dir string) []untouchedGiveUpTurnEntry {
+	if dir == "" {
+		return nil
+	}
+	policyPath := policy.Path()
+	key := dir + "\x00" +
+		fileStatStamp(filepath.Join(dir, "manifest.gob")) + "\x00" +
+		fileStatStamp(filepath.Join(dir, "records.bin")) + "\x00" +
+		notesCacheStamp() + "\x00" +
+		policyPath + "\x00" +
+		fileStatStamp(policyPath) + "\x00" +
+		os.Getenv("DEJA_AUTORECALL_LOCAL_ONLY") + "\x00" +
+		os.Getenv("DEJA_CLIENT_TOKEN") + "\x00" +
+		activeClientForPolicy()
+
+	untouchedGiveUpTurnsMemoMu.Lock()
+	if cached, ok := untouchedGiveUpTurnsMemo[key]; ok {
+		untouchedGiveUpTurnsMemoMu.Unlock()
+		return cached
+	}
+	untouchedGiveUpTurnsMemoMu.Unlock()
+
+	untouched := untouchedGaveUpMetas(dir)
+	if len(untouched) == 0 {
+		untouchedGiveUpTurnsMemoMu.Lock()
+		if len(untouchedGiveUpTurnsMemo) >= untouchedGaveUpMemoMax {
+			clear(untouchedGiveUpTurnsMemo)
+		}
+		untouchedGiveUpTurnsMemo[key] = nil
+		untouchedGiveUpTurnsMemoMu.Unlock()
+		return nil
+	}
+
 	r := newLifecycleResolver(dir)
-	var fallback string
-	var fallbackAt time.Time
-	for i, meta := range metas {
-		if i >= toolHookDecisionScan {
-			break
-		}
-		if !decisionUsable(metaSession(meta), r) {
+	gaveKeys := make(map[string]bool, len(untouched))
+	metaByKey := make(map[string]index.SessionMeta, len(untouched))
+	metaAt := make(map[string]time.Time, len(untouched))
+	for _, meta := range untouched {
+		if state, _, _, _, ok := r.resolve(metaSession(meta)); ok && state == model.LifecycleAccepted {
 			continue
 		}
-		// Bound the work inside a hook the agent is blocked on: a marathon
-		// session's whole history is not worth scanning for one line, and a
-		// decision states itself near the end anyway.
-		s, ok, err := index.FindTailByIdentity(dir, meta.Harness, meta.ID, toolHookMsgTail)
-		if err != nil || !ok || !decisionUsable(s, r) {
-			continue
+		k := meta.Key()
+		if !gaveKeys[k] {
+			gaveKeys[k] = true
+			metaByKey[k] = meta
+			metaAt[k] = meta.Updated
 		}
-		if path == "" {
-			if cs := digest.Conclusions(s, toolHookDecisionBudget, 1); len(cs) > 0 {
-				return trimTrailingFragment(search.SafeText(strings.TrimSpace(cs[0]))), meta.Updated
+	}
+
+	var entries []untouchedGiveUpTurnEntry
+	if len(gaveKeys) > 0 {
+		if turns, err := index.GiveUpRecordsForKeys(dir, gaveKeys); err == nil && len(turns) > 0 {
+			// Order records newest-session-first, and within a session newest-turn-first.
+			slices.SortStableFunc(turns, func(a, b index.Record) int {
+				at, bt := a.Time, b.Time
+				if at.IsZero() {
+					at = metaAt[a.Key]
+				}
+				if bt.IsZero() {
+					bt = metaAt[b.Key]
+				}
+				return bt.Compare(at)
+			})
+			entries = make([]untouchedGiveUpTurnEntry, 0, len(turns))
+			for _, turn := range turns {
+				cands := reversalCandidatesForText(turn.Text)
+				if len(cands) == 0 {
+					continue
+				}
+				at := turn.Time
+				if at.IsZero() {
+					at = metaAt[turn.Key]
+				}
+				entries = append(entries, untouchedGiveUpTurnEntry{
+					meta:       metaByKey[turn.Key],
+					key:        turn.Key,
+					at:         at,
+					candidates: cands,
+				})
 			}
-			continue
 		}
+	}
+
+	untouchedGiveUpTurnsMemoMu.Lock()
+	if len(untouchedGiveUpTurnsMemo) >= untouchedGaveUpMemoMax {
+		clear(untouchedGiveUpTurnsMemo)
+	}
+	untouchedGiveUpTurnsMemo[key] = entries
+	untouchedGiveUpTurnsMemoMu.Unlock()
+	return entries
+}
+
+func loadTailDecisionEntry(dir, tailStamp string, meta index.SessionMeta) (tailDecisionEntry, bool) {
+	key := dir + "\x00" + tailStamp + "\x00" + meta.Key()
+	tailDecisionMemoMu.Lock()
+	if cached, ok := tailDecisionMemo[key]; ok {
+		tailDecisionMemoMu.Unlock()
+		return cached, true
+	}
+	tailDecisionMemoMu.Unlock()
+
+	// Bound the work inside a hook the agent is blocked on: a marathon
+	// session's whole history is not worth scanning for one line, and a
+	// decision states itself near the end anyway.
+	s, ok, err := index.FindTailByIdentity(dir, meta.Harness, meta.ID, toolHookMsgTail)
+	if err != nil {
+		return tailDecisionEntry{}, false
+	}
+	entry := tailDecisionEntry{ok: ok}
+	if ok {
 		for _, c := range digest.Conclusions(s, toolHookDecisionBudget*4, 6) {
 			line := trimTrailingFragment(search.SafeText(strings.TrimSpace(c)))
 			if line == "" || !digest.CarriesDecision(line) {
@@ -68,6 +245,80 @@ func fileDecisionLineWithSymbolsAndTime(dir, path string, editSymbols, fileSymbo
 			if isEphemeralCompletionReport(line) {
 				continue
 			}
+			entry.lines = append(entry.lines, line)
+		}
+		s.Messages = nil
+		s.Touched = nil
+		entry.session = s
+	}
+
+	tailDecisionMemoMu.Lock()
+	if len(tailDecisionMemo) >= tailDecisionMemoMax {
+		clear(tailDecisionMemo)
+	}
+	tailDecisionMemo[key] = entry
+	tailDecisionMemoMu.Unlock()
+	return entry, true
+}
+
+// fileDecisionLineWithSymbols returns the single most relevant prior decision recorded
+// about this file, or "" if none can be extracted. It reads the newest in-scope
+// sessions (bounded, newest first) and takes the first that yields a conclusion
+// and was not later taken back — the same decision-carrying line the SessionStart
+// digest surfaces, but delivered at the moment the file is about to change.
+func fileDecisionLineWithSymbolsAndTime(dir, path string, editSymbols, fileSymbols []string, metas []index.SessionMeta) (string, time.Time) {
+	return fileDecisionLineWithPromotedAndTime(dir, path, editSymbols, fileSymbols, metas, "", false)
+}
+
+func fileDecisionLineWithPromotedAndTime(
+	dir, path string,
+	editSymbols, fileSymbols []string,
+	metas []index.SessionMeta,
+	promoted string,
+	promotedChecked bool,
+) (string, time.Time) {
+	sort.Slice(metas, func(i, j int) bool { return metas[i].Updated.After(metas[j].Updated) })
+	// A promoted note first. It is the user's own statement about this work,
+	// which is why the session-start block leads with it and calls it standing;
+	// scanning for a conclusion instead handed back whatever the newest session
+	// happened to end with — "looked at retry.go again (5)" in front of "the
+	// retry budget stays at 5" (#2495).
+	if promotedChecked {
+		if promoted != "" {
+			return promoted, time.Now()
+		}
+	} else if line := promotedDecisionForFileIn(dir, path, metas); line != "" {
+		return line, time.Now()
+	}
+	r := newLifecycleResolver(dir)
+	var tailStamp string
+	if path != "" {
+		tailStamp = fileStatStamp(filepath.Join(dir, "manifest.gob")) + "|" + fileStatStamp(filepath.Join(dir, "records.gob"))
+	}
+	var fallback string
+	var fallbackAt time.Time
+	for i, meta := range metas {
+		if i >= toolHookDecisionScan {
+			break
+		}
+		if !decisionUsable(metaSession(meta), r) {
+			continue
+		}
+		if path == "" {
+			s, ok, err := index.FindTailByIdentity(dir, meta.Harness, meta.ID, toolHookMsgTail)
+			if err != nil || !ok || !decisionUsable(s, r) {
+				continue
+			}
+			if cs := digest.Conclusions(s, toolHookDecisionBudget, 1); len(cs) > 0 {
+				return trimTrailingFragment(search.SafeText(strings.TrimSpace(cs[0]))), meta.Updated
+			}
+			continue
+		}
+		entry, ok := loadTailDecisionEntry(dir, tailStamp, meta)
+		if !ok || !entry.ok || !decisionUsable(entry.session, r) {
+			continue
+		}
+		for _, line := range entry.lines {
 			if len(editSymbols) > 0 && mentionsAnySymbol(editSymbols, line) {
 				return line, meta.Updated
 			}
@@ -268,6 +519,67 @@ func lacksProseWordsOutsideCode(s string) bool {
 // standing), a line that explicitly names this file or one of its specific
 // symbols and states why an approach was backed out warns the agent against
 // repeating the dead end.
+func hasGaveUpMeta(metas []index.SessionMeta) bool {
+	for _, meta := range metas {
+		if meta.GaveUp {
+			return true
+		}
+	}
+	return false
+}
+
+type explicitFilePathMatcher struct {
+	lowRel      string
+	hasSlash    bool
+	fullBase    string
+	hasFullBase bool
+}
+
+func newExplicitFilePathMatcher(cwd, path string) explicitFilePathMatcher {
+	slashPath := strings.TrimPrefix(filepath.ToSlash(path), "./")
+	if cwd != "" && filepath.IsAbs(path) {
+		if rel, err := filepath.Rel(cwd, path); err == nil && !strings.HasPrefix(rel, "..") {
+			slashPath = filepath.ToSlash(rel)
+		}
+	}
+	lowRel := strings.ToLower(slashPath)
+	fullBase := strings.ToLower(filepath.Base(slashPath))
+	return explicitFilePathMatcher{
+		lowRel:      lowRel,
+		hasSlash:    strings.ContainsRune(lowRel, '/'),
+		fullBase:    fullBase,
+		hasFullBase: len(fullBase) >= 10 && strings.ContainsRune(fullBase, '.') && !strings.HasSuffix(fullBase, "_test.go"),
+	}
+}
+
+func (m explicitFilePathMatcher) canMatch() bool {
+	return m.hasSlash || m.hasFullBase
+}
+
+func (m explicitFilePathMatcher) matchesLow(low string) bool {
+	if m.hasSlash && strings.Contains(low, m.lowRel) {
+		return true
+	}
+	if m.hasFullBase && strings.Contains(low, m.fullBase) && !strings.Contains(low, m.fullBase+":") {
+		return true
+	}
+	return false
+}
+
+func distinctiveReversalSymbols(symbols []string) []string {
+	if len(symbols) == 0 {
+		return nil
+	}
+	var distinctive []string
+	for _, sym := range symbols {
+		s := strings.TrimSpace(sym)
+		if len(s) >= 16 && hasMixedCaseOrUnderscore(s) {
+			distinctive = append(distinctive, s)
+		}
+	}
+	return distinctive
+}
+
 func fileReversalLineForWithTime(
 	dir, cwd, path string,
 	editSymbols, fileSymbols []string,
@@ -278,6 +590,55 @@ func fileReversalLineForWithTime(
 ) (string, time.Time) {
 	if path == "" {
 		return "", time.Time{}
+	}
+	if !hasGaveUpMeta(metas) {
+		if projects == nil {
+			return "", time.Time{}
+		}
+		names := projects()
+		if len(names) == 0 {
+			return "", time.Time{}
+		}
+		pathMatch := newExplicitFilePathMatcher(cwd, path)
+		distinctiveFileSyms := distinctiveReversalSymbols(fileSymbols)
+		distinctiveEditSyms := distinctiveReversalSymbols(editSymbols)
+		if !pathMatch.canMatch() && len(distinctiveFileSyms) == 0 && len(distinctiveEditSyms) == 0 {
+			return "", time.Time{}
+		}
+		entries := untouchedGiveUpTurns(dir)
+		if len(entries) == 0 {
+			return "", time.Time{}
+		}
+		sessionAllowed := map[string]bool{}
+		var fallback string
+		var fallbackAt time.Time
+		for _, entry := range entries {
+			allowed, seen := sessionAllowed[entry.key]
+			if !seen {
+				allowed = pol.Allows(policy.ActivationAuto, entry.meta.Project) &&
+					fileMetaInScope(entry.meta, path, names) &&
+					(self == nil || !self(entry.meta, path))
+				sessionAllowed[entry.key] = allowed
+			}
+			if !allowed {
+				continue
+			}
+			for _, cand := range entry.candidates {
+				if !pathMatch.matchesLow(cand.low) &&
+					!mentionsAnySymbol(distinctiveFileSyms, cand.clean) &&
+					!mentionsAnySymbol(distinctiveEditSyms, cand.clean) {
+					continue
+				}
+				if len(editSymbols) > 0 && mentionsAnySymbol(editSymbols, cand.clean) {
+					return cand.clipped, entry.at
+				}
+				if fallback == "" {
+					fallback = cand.clipped
+					fallbackAt = entry.at
+				}
+			}
+		}
+		return fallback, fallbackAt
 	}
 	sorted := slices.Clone(metas)
 	sort.Slice(sorted, func(i, j int) bool { return sorted[i].Updated.After(sorted[j].Updated) })
@@ -325,31 +686,24 @@ func fileReversalLineForWithTime(
 	var fallback string
 	var fallbackAt time.Time
 	for _, turn := range turns {
-		for _, l := range index.GiveUpExcerpts(turn.Text) {
-			clean := cleanRepoCandidateLine(l)
-			if clean == "" || len([]rune(clean)) < 35 || !usableReversalLine(clean) || isEphemeralCompletionReport(clean) || !hasReversalRationale(clean) {
-				continue
-			}
-			if touchedKey[turn.Key] {
-				if !mentionsFileStrictForReversal(path, clean) && !mentionsSpecificSymbol(fileSymbols, clean) && !mentionsSpecificSymbol(editSymbols, clean) {
+		isTouched := touchedKey[turn.Key]
+		for _, cand := range reversalCandidatesForText(turn.Text) {
+			if isTouched {
+				if !mentionsFileStrictForReversal(path, cand.clean) && !mentionsSpecificSymbol(fileSymbols, cand.clean) && !mentionsSpecificSymbol(editSymbols, cand.clean) {
 					continue
 				}
-			} else if !mentionsExplicitFilePathForReversal(cwd, path, clean) && !mentionsDistinctiveSymbolForReversal(fileSymbols, clean) && !mentionsDistinctiveSymbolForReversal(editSymbols, clean) {
-				continue
-			}
-			clipped := clipReversalDecision(clean, toolHookDecisionBudget)
-			if clipped == "" {
+			} else if !mentionsExplicitFilePathForReversal(cwd, path, cand.clean) && !mentionsDistinctiveSymbolForReversal(fileSymbols, cand.clean) && !mentionsDistinctiveSymbolForReversal(editSymbols, cand.clean) {
 				continue
 			}
 			at := turn.Time
 			if at.IsZero() {
 				at = metaAt[turn.Key]
 			}
-			if len(editSymbols) > 0 && mentionsAnySymbol(editSymbols, clean) {
-				return clipped, at
+			if len(editSymbols) > 0 && mentionsAnySymbol(editSymbols, cand.clean) {
+				return cand.clipped, at
 			}
 			if fallback == "" {
-				fallback = clipped
+				fallback = cand.clipped
 				fallbackAt = at
 			}
 		}
@@ -358,24 +712,7 @@ func fileReversalLineForWithTime(
 }
 
 func mentionsExplicitFilePathForReversal(cwd, path, text string) bool {
-	low := strings.ToLower(text)
-	slashPath := strings.TrimPrefix(filepath.ToSlash(path), "./")
-	if cwd != "" && filepath.IsAbs(path) {
-		if rel, err := filepath.Rel(cwd, path); err == nil && !strings.HasPrefix(rel, "..") {
-			slashPath = filepath.ToSlash(rel)
-		}
-	}
-	lowRel := strings.ToLower(slashPath)
-	if strings.ContainsRune(lowRel, '/') && strings.Contains(low, lowRel) {
-		return true
-	}
-	fullBase := strings.ToLower(filepath.Base(slashPath))
-	if len(fullBase) >= 10 && strings.ContainsRune(fullBase, '.') && !strings.HasSuffix(fullBase, "_test.go") {
-		if strings.Contains(low, fullBase) && !strings.Contains(low, fullBase+":") {
-			return true
-		}
-	}
-	return false
+	return newExplicitFilePathMatcher(cwd, path).matchesLow(strings.ToLower(text))
 }
 
 func collectUntouchedProjectGiveUpKeys(
@@ -394,14 +731,7 @@ func collectUntouchedProjectGiveUpKeys(
 	if len(names) == 0 {
 		return
 	}
-	allMetas, err := index.AllMeta(dir)
-	if err != nil {
-		return
-	}
-	for _, meta := range allMetas {
-		if !meta.GaveUp || len(meta.Touched) > 0 {
-			continue
-		}
+	for _, meta := range untouchedGaveUpMetas(dir) {
 		if !pol.Allows(policy.ActivationAuto, meta.Project) || !fileMetaInScope(meta, path, names) {
 			continue
 		}
@@ -423,14 +753,7 @@ func mentionsDistinctiveSymbolForReversal(symbols []string, text string) bool {
 	if len(symbols) == 0 || text == "" {
 		return false
 	}
-	var distinctive []string
-	for _, sym := range symbols {
-		s := strings.TrimSpace(sym)
-		if len(s) >= 16 && hasMixedCaseOrUnderscore(s) {
-			distinctive = append(distinctive, s)
-		}
-	}
-	return mentionsAnySymbol(distinctive, text)
+	return mentionsAnySymbol(distinctiveReversalSymbols(symbols), text)
 }
 
 func clipReversalDecision(clean string, budget int) string {
