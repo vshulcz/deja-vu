@@ -299,7 +299,7 @@ Claude Code &middot; Codex CLI &middot; Cursor &middot; opencode &middot; Gemini
 | Orca | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | sqlite3 |
 | pi | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — |
 | prime-agent (PrimeIntellect) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — |
-| Qoder | ? | ? | ? | ? | ? | yapıştır | none |
+| Qoder | — | — | — | — | — | yapıştır | none |
 | Qwen Code | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — |
 | GigaCode CLI | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — |
 | Reasonix | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | zstd for 1.x sessions |

@@ -1,6 +1,7 @@
 package search
 
 import (
+	"math"
 	"strings"
 	"unicode/utf8"
 
@@ -48,9 +49,25 @@ func RecallWorthShowing(terms []string, matched, strong int, known map[string]fl
 // neighbouring terms, so counting the question's own words there would be a
 // claim about a query that was not asked — and the old rule stands.
 func RecallWorthShowingNaming(terms []string, matched, strong, naming int, known map[string]float64) bool {
-	_ = strong // see the note above: taken so the instruments cannot drift
+	return RecallWorthShowingNamingTop(terms, matched, strong, naming, known, math.Inf(1))
+}
+
+// RecallWorthShowingNamingTop applies RecallWorthShowingNaming using the
+// store's single-session IDF ceiling (top) so small stores can validate known
+// domain subjects below fixed large-store IDF thresholds.
+func RecallWorthShowingNamingTop(terms []string, matched, strong, naming int, known map[string]float64, top float64) bool {
 	if matched < 1 {
 		return false
+	}
+	if known != nil && len(terms) > identifierKnownFrom && strong == 0 {
+		// Longer queries with no rare matched term must not coast on common
+		// words when the named subject was never seen in the store.
+		if matched < 2 && naming <= 0 {
+			return false
+		}
+		if hasUnseenIdentifierTerm(terms, known) && !hasSupportedKnownSubject(terms, known, top) {
+			return false
+		}
 	}
 	// Either the session's match rested on a rare word, or the question itself
 	// named something identifiable. The second is what the benchmark has been
@@ -67,6 +84,64 @@ func RecallWorthShowingNaming(terms []string, matched, strong, naming int, known
 		return false
 	}
 	return matched >= 2
+}
+
+const (
+	smallStoreTopIDFCeiling = 2.0
+	tinyStoreTopIDFCeiling  = 0.75
+	knownStrongIDFFloor     = 3.0
+	knownInformativeFloor   = 2.0
+)
+
+func hasSupportedKnownSubject(terms []string, known map[string]float64, top float64) bool {
+	if top >= 0 && top < smallStoreTopIDFCeiling {
+		// In a tiny corpus (<=3 sessions), a shared domain term can collapse
+		// to idf == 0 in the IDF map while still identifying the store.
+		floor := 0.05
+		if top < tinyStoreTopIDFCeiling {
+			floor = 0
+		}
+		for _, t := range terms {
+			if v, ok := known[t]; ok && v >= floor && HasIdentifierTerm([]string{t}) {
+				return true
+			}
+		}
+		return false
+	}
+	informative := 0
+	seen := make(map[string]struct{}, len(terms))
+	for _, t := range terms {
+		if _, dup := seen[t]; dup {
+			continue
+		}
+		seen[t] = struct{}{}
+		v, ok := known[t]
+		if !ok || !HasIdentifierTerm([]string{t}) {
+			continue
+		}
+		if v >= knownStrongIDFFloor {
+			return true
+		}
+		if v >= knownInformativeFloor {
+			informative++
+			if informative >= 2 {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func hasUnseenIdentifierTerm(terms []string, known map[string]float64) bool {
+	for _, t := range terms {
+		if _, ok := known[t]; ok {
+			continue
+		}
+		if HasIdentifierTerm([]string{t}) {
+			return true
+		}
+	}
+	return false
 }
 
 // identifierKnownFrom is how many words a question needs before its subject is

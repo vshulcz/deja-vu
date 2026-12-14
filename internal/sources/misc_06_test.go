@@ -2739,6 +2739,54 @@ func TestRepoMemoryWritesSortedLinesWithFixedKeys(t *testing.T) {
 	}
 }
 
+// A list file longer than the cap used to be parsed as far as it went, the
+// partial last line included: "/srv/repo-staging" cut at the cap became
+// "/srv/repo" and turned automatic memory off for a repository nobody turned
+// off.
+func TestRepoOffListDropsTheLineTheCapCutsInHalf(t *testing.T) {
+	root := repoMemFixture(t)
+	off := repoOffListPath()
+	if err := os.MkdirAll(filepath.Dir(off), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	// The filler line puts the cap inside root+"-staging", so what fits of
+	// that line is exactly root.
+	pad := strings.Repeat("x", repoConfigMax-len(root)-1)
+	if err := os.WriteFile(off, []byte(pad+"\n"+root+"-staging\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if RepoAutoDisabled(root) {
+		t.Errorf("a path cut in half at the cap disabled %q", root)
+	}
+	// The same path, written whole and inside the cap, is still honoured.
+	if err := os.WriteFile(off, []byte(root+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if !RepoAutoDisabled(root) {
+		t.Errorf("a path written whole did not disable %q", root)
+	}
+}
+
+// An id handed in with whitespace around it was compared raw while the read
+// path folds it, so the same entry was reported as added on every call.
+func TestAddRepoEntriesFoldsASuppliedID(t *testing.T) {
+	root := repoMemFixture(t)
+	text := "the outbox table owns retries"
+	e := RepoEntry{
+		ID:   "  " + RepoEntryID("decision", text) + "  ",
+		Kind: "decision",
+		Text: text,
+		Date: "2026-10-01",
+	}
+	added, err := AddRepoEntries(root, []RepoEntry{e})
+	if err != nil || len(added) != 1 {
+		t.Fatalf("first add: %d, %v", len(added), err)
+	}
+	if added, err := AddRepoEntries(root, []RepoEntry{e}); err != nil || len(added) != 0 {
+		t.Fatalf("second add: %d added, %v", len(added), err)
+	}
+}
+
 func TestRepoMemoryReadmeIsWrittenOnce(t *testing.T) {
 	root := repoMemFixture(t)
 	if _, err := AddRepoEntries(root, []RepoEntry{{Kind: "decision", Text: "one", Date: "2026-10-01"}}); err != nil {

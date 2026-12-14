@@ -13,6 +13,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/vshulcz/deja-vu/internal/cjkfold"
 	"github.com/vshulcz/deja-vu/internal/query"
 )
 
@@ -232,7 +233,7 @@ func isTraceFrame(line string) bool {
 }
 
 func isContextPaste(ask, rest string, askTerms int) bool {
-	if !strings.HasSuffix(strings.TrimRight(ask, " \t"), "?") && isTraceFrame(ask) {
+	if !endsWithQuestionMark(ask) && isTraceFrame(ask) {
 		return false
 	}
 	low := strings.ToLower(rest)
@@ -279,11 +280,18 @@ func isPastePathToken(w string) bool {
 // termsFrom runs the three passes — identifiers, CJK bigrams, Cyrillic words —
 // over one part of the prompt until add reports the budget filled.
 func termsFrom(prompt string, seen map[string]bool, add func(string) bool) {
-	fields := strings.FieldsFunc(strings.ToLower(prompt), func(r rune) bool {
+	// Fullwidth forms fold first, so ＡＰＩ is api. Above U+0400 only letters
+	// and digits are wordy: "，" and "？" are punctuation in any width, and
+	// counting them as word runes glued a Chinese question into one field.
+	fields := strings.FieldsFunc(strings.ToLower(cjkfold.WidthString(prompt)), func(r rune) bool {
 		wordy := (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') ||
-			r == '-' || r == '_' || r == '.' || r == '/' || r >= 0x400
+			r == '-' || r == '_' || r == '.' || r == '/' ||
+			(r >= 0x400 && (unicode.IsLetter(r) || unicode.IsDigit(r) || unicode.Is(unicode.Mn, r)))
 		return !wordy
 	})
+	// A field is cut where the script changes: "上次redis超时" holds the
+	// identifier redis, which techTerm below can only see on its own.
+	fields = splitUnspacedBoundaries(fields)
 	for _, f := range fields {
 		// A word at the end of a sentence arrives with its full stop attached,
 		// and the dot then does two things at once: it marks the token as an
@@ -316,7 +324,7 @@ func termsFrom(prompt string, seen map[string]bool, add func(string) bool) {
 	// demands two of them overlap before claiming a déjà vu.
 	if hasCJKRune(prompt) {
 		for _, t := range relevanceTerms(prompt) {
-			if !hasCJKRune(t) || hasHiragana(t) {
+			if !hasCJKRune(t) || hasHiragana(t) || query.CJKNoiseBigram(t) {
 				continue
 			}
 			if add(t) {
@@ -392,7 +400,7 @@ func split(prompt string, byClause bool) (ask, rest string) {
 func askLine(lines []string) int {
 	q := -1
 	for i, l := range lines {
-		if strings.HasSuffix(strings.TrimRight(l, " \t"), "?") && hasWordRune(l) {
+		if endsWithQuestionMark(l) && hasWordRune(l) {
 			q = i
 		}
 	}
@@ -454,9 +462,20 @@ func clauses(line string) []string {
 			quote = r
 			continue
 		}
+		// Chinese and Japanese quotes hold one thing being asked about too.
+		if closing, ok := cjkQuoteClose[r]; ok {
+			quote = closing
+			continue
+		}
 		spaceAfter := i+1 == len(rs) || unicode.IsSpace(rs[i+1])
 		switch {
 		case (r == '?' || r == '!' || r == '.' || r == ':' || r == ';') && spaceAfter:
+			cut(i+1, i+1)
+		// Fullwidth punctuation ends a clause with nothing after it: Chinese
+		// puts no space there, so "背景：…；问题：…，怎么排查？" was one clause
+		// and the background spent the six terms before the question did.
+		// None of these is ever part of a word, so no space is required.
+		case r == '？' || r == '！' || r == '。' || r == '；' || r == '：':
 			cut(i+1, i+1)
 		case (r == '—' || r == '–') && i > 0 && unicode.IsSpace(rs[i-1]) && spaceAfter:
 			cut(i, i+1)
@@ -727,3 +746,36 @@ var cyrPromptStop = map[string]bool{
 // ranking already scored every session in the project, and this only takes more
 // of what it produced.
 const Candidates = 32
+
+// splitUnspacedBoundaries cuts every field where it passes between an unspaced
+// script (Han, kana, Hangul, Thai) and anything else, the way the index cuts a
+// word. Edge punctuation left on a Latin piece is trimmed by the caller.
+func splitUnspacedBoundaries(fields []string) []string {
+	out := fields[:0:0]
+	for _, f := range fields {
+		start := 0
+		prev := false
+		for i, r := range f {
+			u := cjkfold.Unspaced(r)
+			if i > 0 && u != prev {
+				out = append(out, f[start:i])
+				start = i
+			}
+			prev = u
+		}
+		out = append(out, f[start:])
+	}
+	return out
+}
+
+// cjkQuoteClose maps the opening Chinese and Japanese quote marks to their
+// closing ones. A clause boundary inside them is part of what is quoted.
+var cjkQuoteClose = map[rune]rune{'「': '」', '『': '』', '“': '”', '‘': '’'}
+
+// endsWithQuestionMark reports whether a line ends in a question mark, ASCII
+// or fullwidth: a Chinese question ends in ？, and the ask was otherwise taken
+// to be whatever line came last.
+func endsWithQuestionMark(l string) bool {
+	t := strings.TrimRight(l, " \t")
+	return strings.HasSuffix(t, "?") || strings.HasSuffix(t, "？")
+}

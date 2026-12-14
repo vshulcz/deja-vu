@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/vshulcz/deja-vu/internal/model"
+	"github.com/vshulcz/deja-vu/internal/query"
 )
 
 func TestEachRecordOfRoleWhereUsesOffsetsWhenScoped(t *testing.T) {
@@ -123,5 +124,62 @@ func TestRoleFilteredWalkShareFallsBackOverCutoff(t *testing.T) {
 	// role-filtered queries must also obey the sequential walk cutoff.
 	if atomic.LoadInt64(&recordOffsetReads) != before {
 		t.Fatalf("expected role-filtered >25%% cutoff read to walk sequentially, but recordOffsetReads incremented")
+	}
+}
+
+func TestScanRecordsTextMissesUsesOffsetsWhenScoped(t *testing.T) {
+	tmp := hermeticIndexEnv(t)
+	dir := filepath.Join(tmp, "idx")
+	if err := os.MkdirAll(filepath.Join(dir+".tmp", "buckets"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	base := time.Date(2026, 8, 6, 10, 0, 0, 0, time.UTC)
+	sessions := make([]model.Session, 0, 7)
+	sessions = append(sessions, model.Session{
+		Harness: "claude",
+		ID:      "miss-target",
+		Project: "proj-alpha",
+		Path:    "/work/proj-alpha/a.jsonl",
+		Started: base,
+		Updated: base.Add(time.Minute),
+		Messages: []model.Message{
+			{Role: "user", Time: base, Text: "needle phrase in alpha"},
+			{Role: "assistant", Time: base.Add(time.Minute), Text: "acknowledged"},
+		},
+	})
+	for i := range 6 {
+		sessions = append(sessions, model.Session{
+			Harness: "claude",
+			ID:      fmt.Sprintf("miss-other-%d", i),
+			Project: fmt.Sprintf("proj-beta-%d", i),
+			Path:    fmt.Sprintf("/work/proj-beta-%d/b.jsonl", i),
+			Started: base.Add(time.Duration(i+1) * time.Minute),
+			Updated: base.Add(time.Duration(i+1)*time.Minute + time.Second),
+			Messages: []model.Message{
+				{Role: "user", Time: base, Text: "needle phrase in other project"},
+			},
+		})
+	}
+	if err := writeSessions(dir+".tmp", dir, sessions, nil, ""); err != nil {
+		t.Fatal(err)
+	}
+
+	m, err := readVisibleManifest(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := atomic.LoadInt64(&recordOffsetReads)
+	got, _, err := scanRecordsTextMisses(dir, m, query.Options{
+		Query:   "needle phrase",
+		Project: "proj-alpha",
+	}, nil, nil)
+	if err != nil {
+		t.Fatalf("scanRecordsTextMisses: %v", err)
+	}
+	if atomic.LoadInt64(&recordOffsetReads) == before {
+		t.Fatal("scoped scanRecordsTextMisses without postings walked the log instead of reading recordoffsets.bin")
+	}
+	if len(got) != 1 || got[0].ID != "miss-target" {
+		t.Fatalf("got = %+v, want [miss-target]", got)
 	}
 }

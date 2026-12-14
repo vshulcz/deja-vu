@@ -155,7 +155,7 @@ func (p *PromptPicker) digestBudget() int {
 
 func (p *PromptPicker) focusSession(s model.Session) model.Session {
 	if p.Focus != nil {
-		return p.Focus(s, p.Terms)
+		return p.Focus(s, p.ordered())
 	}
 	return s
 }
@@ -207,7 +207,7 @@ func (p *PromptPicker) Pick(ranked []model.Session, matched, strong, naming []in
 		}
 		whenRescued := p.whenClauseMatched(s)
 		medRescued := p.mediumStoreWorth(s, matched[i]) || p.rareSubjectUpdateWorth(s, matched[i])
-		if !RecallWorthShowingNaming(p.Terms, matched[i], strong[i], named, p.IDFOf) && !whenRescued && !medRescued {
+		if !RecallWorthShowingNamingTop(p.Terms, matched[i], strong[i], named, p.IDFOf, p.TopIDF) && !whenRescued && !medRescued {
 			continue
 		}
 		p.markDigestWorth(s, matched[i], strong[i], named, whenRescued, medRescued, strongNative)

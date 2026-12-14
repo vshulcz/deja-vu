@@ -57,12 +57,16 @@ var decisionMarkers = []string{
 	// fired once or twice each: the store is Russian-dominant, so the gap read
 	// as rare rather than as a hole (#2340). It is a hole for a reader working
 	// in English, and these are the same shapes as the entries above them.
-	"settled on", "settled at", "settled that", "agreed to", "agreed on", "went with", "ended up", "in the end", "opted for", "we picked",
+	"settled:", "settled on", "settled at", "settled that", "agreed to", "agreed on", "went with", "ended up", "in the end", "opted for", "we picked",
 	// Chinese decision, root-cause and outcome markers, in Simplified form
 	// (Traditional is folded before matching).
 	"决定：", "决定:", "结论：", "结论:", "原因：", "原因:", "根因：", "根因:",
 	"原因是", "根因是", "最终决定", "决定采用", "改为", "改用", "修复了", "已修复",
 	"修好了", "解决了", "已解决", "已合并", "已发布", "默认使用",
+	// The decision as Chinese reports it in passing rather than under a
+	// heading: 我们决定把…, 最终方案：…, 根本原因是…, X换成了Y.
+	"我们决定", "决定把", "决定用", "决定将", "决定改", "最终方案",
+	"根本原因", "问题出在", "换成了", "改成了", "改用了", "选择了", "采用了",
 	// Japanese decision, root-cause and outcome markers.
 	"結論：", "結論:", "原因：", "原因:", "原因は", "修正しました", "解決しました",
 	"変更しました", "切り替えました", "採用しました", "マージしました", "デフォルトで",

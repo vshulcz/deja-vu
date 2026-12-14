@@ -6,8 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/vshulcz/deja-vu/internal/index"
-	"github.com/vshulcz/deja-vu/internal/sources"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -23,6 +21,9 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/vshulcz/deja-vu/internal/index"
+	"github.com/vshulcz/deja-vu/internal/sources"
 )
 
 // Claude Code rewrites ~/.claude.json while it runs, and `deja install` is
@@ -3043,7 +3044,7 @@ func sameArgs(got, want []string) bool {
 func TestSyncTimerIsOfferedOnlyWhereItCanRun(t *testing.T) {
 	for goos, want := range map[string]bool{
 		"darwin": true, "linux": true,
-		"windows": false, "plan9": false, "freebsd": false,
+		"windows": true, "plan9": false, "freebsd": false,
 	} {
 		if got := syncTimerSchedulable(goos); got != want {
 			t.Errorf("syncTimerSchedulable(%q) = %v, want %v", goos, got, want)

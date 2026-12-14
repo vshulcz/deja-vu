@@ -91,15 +91,20 @@ func (s *MarkedBlockSpec) CheckMarkers(doc string) error {
 		return nil
 	}
 	start, end := -1, -1
+	dupStart, dupEnd := false, false
 	for i, line := range strings.Split(doc, "\n") {
 		switch t := strings.TrimSpace(line); {
-		case strings.HasPrefix(t, s.StartMarker):
-			if start < 0 {
-				start = i
-			}
 		case t == s.EndMarker:
 			if end < 0 {
 				end = i
+			} else {
+				dupEnd = true
+			}
+		case strings.HasPrefix(t, s.StartMarker):
+			if start < 0 {
+				start = i
+			} else {
+				dupStart = true
 			}
 		}
 	}
@@ -107,6 +112,10 @@ func (s *MarkedBlockSpec) CheckMarkers(doc string) error {
 	switch {
 	case start < 0 && end < 0:
 		return nil
+	case dupStart:
+		return fmt.Errorf("%s has duplicate start markers: remove the extra one, or delete the block entirely", subj)
+	case dupEnd:
+		return fmt.Errorf("%s has duplicate end markers: remove the extra one, or delete the block entirely", subj)
 	case start < 0:
 		return fmt.Errorf("%s has no start marker — put it back, or delete the block entirely", subj)
 	case end < 0:
@@ -224,7 +233,12 @@ func (s *MarkedBlockSpec) PlanUnwire() (old, next []byte, changed bool, err erro
 		}
 		rest := s.stripPaired(lfOld)
 		rest = s.maybeRestorePlaceholder(lfOld, rest)
-		nextStr := rest + "\n"
+		var nextStr string
+		if rest == "" {
+			nextStr = ""
+		} else {
+			nextStr = rest + "\n"
+		}
 		return old, []byte(nextStr), !bytes.Equal(old, matchLineEndings(old, []byte(nextStr))), nil
 	}
 	cleaned := lfOld
@@ -305,13 +319,13 @@ func (s *MarkedBlockSpec) Patch(doc, block string) (string, error) {
 	at, skipping := -1, false
 	for line := range strings.SplitSeq(doc, "\n") {
 		switch t := strings.TrimSpace(line); {
+		case t == s.EndMarker:
+			skipping = false
 		case strings.HasPrefix(t, s.StartMarker):
 			if at < 0 {
 				at = len(out)
 			}
 			skipping = true
-		case t == s.EndMarker:
-			skipping = false
 		case skipping:
 		case s.EmptyPlaceholder != "" && t == s.EmptyPlaceholder:
 		default:
@@ -322,12 +336,25 @@ func (s *MarkedBlockSpec) Patch(doc, block string) (string, error) {
 	if s.RespectDocEnd {
 		end = s.docEndIndex(out)
 	}
-	if at >= 0 && (end < 0 || at <= end) {
-		out = append(out[:at], append([]string{block}, out[at:]...)...)
-		return strings.TrimRight(strings.Join(out, "\n"), "\n") + "\n", nil
+	if at >= 0 {
+		// When RespectDocEnd is active and the original block sat after the
+		// doc-end marker, clamp the insertion point to just before that marker.
+		ins := at
+		if end >= 0 && at > end {
+			ins = end
+		}
+		out = append(out[:ins], append([]string{block}, out[ins:]...)...)
+		result := strings.TrimRight(strings.Join(out, "\n"), "\n") + "\n"
+		if result == "\n" {
+			return "", nil
+		}
+		return result, nil
 	}
 	trimmed := strings.TrimRight(strings.Join(out, "\n"), "\n")
 	if trimmed == "" {
+		if block == "" {
+			return "", nil
+		}
 		return block + "\n", nil
 	}
 	if end >= 0 {
@@ -364,7 +391,11 @@ func (s *MarkedBlockSpec) StripLines(doc string) string {
 		}
 		i--
 	}
-	return strings.TrimRight(strings.Join(out, "\n"), "\n") + "\n"
+	trimmed := strings.TrimRight(strings.Join(out, "\n"), "\n")
+	if trimmed == "" {
+		return ""
+	}
+	return trimmed + "\n"
 }
 
 func (s *MarkedBlockSpec) stripPaired(doc string) string {
@@ -373,10 +404,10 @@ func (s *MarkedBlockSpec) stripPaired(doc string) string {
 	for line := range strings.SplitSeq(doc, "\n") {
 		t := strings.TrimSpace(line)
 		switch {
-		case strings.HasPrefix(t, s.StartMarker):
-			skipping = true
 		case t == s.EndMarker:
 			skipping = false
+		case strings.HasPrefix(t, s.StartMarker):
+			skipping = true
 		case skipping:
 		case s.EmptyPlaceholder != "" && t == s.EmptyPlaceholder:
 		default:

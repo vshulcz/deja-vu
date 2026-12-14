@@ -3,7 +3,9 @@ package sources
 import (
 	"encoding/json"
 	"maps"
+	"math"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/vshulcz/deja-vu/internal/model"
@@ -49,9 +51,9 @@ var flatRoleDialect = toolDialect{
 // around it. Command Code and ZCode both write that shape under a
 // Claude-Code-style `projects/<encoded-cwd>/<session>.jsonl` layout, which is
 // what the two have in common and all they have in common (#3647).
-func parseFlatRoleJSONL(path string, offset int64, harness, project string) ([]model.Session, error) {
+func parseFlatRoleJSONL(path string, offset int64, project string) ([]model.Session, error) {
 	s := model.Session{
-		Harness: harness,
+		Harness: "zcode",
 		ID:      strings.TrimSuffix(filepath.Base(path), ".jsonl"),
 		Project: project,
 		Path:    path,
@@ -165,6 +167,9 @@ func flatRoleResultExitCode(result map[string]any) (int, bool) {
 	if bad, _ := result["is_error"].(bool); bad {
 		return 1, true
 	}
+	if strings.HasPrefix(strings.TrimSpace(body), "<tool_use_error>") {
+		return 1, true
+	}
 	if id, _ := result["tool_use_id"].(string); id != "" {
 		return 0, true
 	}
@@ -191,12 +196,13 @@ func parseExitStatusLine(body string) (int, bool) {
 			}
 		}
 	}
-	colonLine := first
-	if at := strings.Index(colonLine, " ("); at > 0 && strings.HasSuffix(colonLine, ")") {
-		colonLine = colonLine[:at]
-	}
-	if n, ok := statusCode(colonLine, "Exit code: ", ""); ok {
-		return n, true
+	for _, line := range []string{first, last} {
+		if at := strings.Index(line, " ("); at > 0 && strings.HasSuffix(line, ")") {
+			line = line[:at]
+		}
+		if n, ok := statusCode(line, "Exit code: ", ""); ok {
+			return n, true
+		}
 	}
 	return 0, false
 }
@@ -215,12 +221,25 @@ func anyInt(v any) (int, bool) {
 	case int:
 		return n, true
 	case int64:
+		if n < math.MinInt || n > math.MaxInt {
+			return 0, false
+		}
 		return int(n), true
 	case float64:
-		return int(n), n == float64(int(n))
+		if math.IsNaN(n) || math.IsInf(n, 0) || n != math.Trunc(n) || n < math.MinInt64 || n >= math.MaxInt64 {
+			return 0, false
+		}
+		i := int64(n)
+		if i < math.MinInt || i > math.MaxInt {
+			return 0, false
+		}
+		return int(i), true
 	case json.Number:
-		i, err := n.Int64()
-		return int(i), err == nil
+		i, err := strconv.ParseInt(n.String(), 10, 64)
+		if err != nil || i < math.MinInt || i > math.MaxInt {
+			return 0, false
+		}
+		return int(i), true
 	}
 	return 0, false
 }

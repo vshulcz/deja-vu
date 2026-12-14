@@ -435,12 +435,23 @@ func gooseTextEditorDiff(callPath, diff string) (files, spans, wrote []string) {
 	if !strings.Contains(callPath, "/") && strings.Contains(callPath, `\`) {
 		sep = `\`
 	}
-	base := strings.Split(slashed(callPath), "/")
+	// A directory written with a trailing separator ("src/", `C:\repo\src\`)
+	// would split into a trailing empty element, which joins as "src//app.go"
+	// and never lines up with a header's repeated directories (#6624). The
+	// root stays a lone empty element so "/" still joins as "/app.go".
+	full := slashed(callPath)
+	trimmed := strings.TrimRight(full, "/")
+	base := strings.Split(trimmed, "/")
 	last := base[len(base)-1]
-	isFile := path.Ext(last) != ""
-	for line := range strings.SplitSeq(diff, "\n") {
-		if h, ok := strings.CutPrefix(line, "+++ "); ok && path.Base(slashed(unifiedDiffPath(h))) == last {
-			isFile = true
+	// The separator says it is a directory whatever the name looks like.
+	dir := trimmed != full
+	isFile := !dir && path.Ext(last) != ""
+	if !dir {
+		for line := range strings.SplitSeq(diff, "\n") {
+			if h, ok := strings.CutPrefix(line, "+++ "); ok && path.Base(slashed(unifiedDiffPath(h))) == last {
+				isFile = true
+				break
+			}
 		}
 	}
 	// A bare relative file name is under goose's working directory, which the

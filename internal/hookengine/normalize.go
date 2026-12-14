@@ -3,7 +3,6 @@ package hookengine
 import (
 	"bytes"
 	"encoding/json"
-	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -524,19 +523,111 @@ func StripReadPathSelectors(cwd, p string) string {
 	return p
 }
 
-// CleanFilePath strips surrounding quotes and file:// prefixes.
+// CleanFilePath strips surrounding quotes and turns a file:// URI into a
+// path.
 func CleanFilePath(p string) string {
 	p = strings.TrimSpace(p)
 	if len(p) >= 2 && ((p[0] == '"' && p[len(p)-1] == '"') || (p[0] == '\'' && p[len(p)-1] == '\'')) {
 		p = strings.TrimSpace(p[1 : len(p)-1])
 	}
-	if after, ok := strings.CutPrefix(p, "file://"); ok {
-		p = after
-		if dec, err := url.PathUnescape(p); err == nil {
-			p = dec
-		}
+	if len(p) >= len(fileURIScheme) && strings.EqualFold(p[:len(fileURIScheme)], fileURIScheme) {
+		p = fileURIToPath(p[len(fileURIScheme):])
 	}
 	return strings.TrimSpace(p)
+}
+
+const fileURIScheme = "file://"
+
+// fileURIToPath converts the part of a file URI after "file://" into a
+// path, following RFC 8089:
+//
+//   - an empty authority ("file:///tmp/a") or "localhost" names the local
+//     machine, so only the path is kept;
+//   - any other authority is a remote host, kept as a UNC-style
+//     "//server/share/..." prefix so the result is not mistaken for a path
+//     relative to the working directory;
+//   - "/C:/x" (a Windows drive after the root slash) becomes "C:/x", and
+//     so does the common non-standard form "file://C:/x".
+//
+// Percent escapes are decoded one by one: a valid %XX becomes its byte and a
+// stray "%" stays as written, so one literal percent sign in a folder name
+// does not stop "%20" elsewhere from decoding.
+func fileURIToPath(rest string) string {
+	if rest == "" {
+		// "file://" alone names nothing.
+		return ""
+	}
+	if !strings.HasPrefix(rest, "/") {
+		host, _, _ := strings.Cut(rest, "/")
+		switch {
+		case strings.EqualFold(host, "localhost"):
+			// Keep the path exactly as written after the host, so
+			// "file://localhost/" gives "/" like "file:///" does, and
+			// "file://localhost" gives nothing.
+			rest = rest[len(host):]
+			if rest == "" {
+				return ""
+			}
+		case hasDriveAfterSlash("/" + host):
+			// "file://C:/x" is not valid RFC 8089, but some tools write
+			// it; the "host" is a drive letter, not a server.
+			rest = "/" + rest
+		default:
+			rest = "//" + rest
+		}
+	}
+	rest = decodePercentEscapes(rest)
+	if hasDriveAfterSlash(rest) {
+		rest = rest[1:]
+	}
+	return rest
+}
+
+// hasDriveAfterSlash reports whether p is "/X:" for an ASCII drive letter X,
+// alone or followed by a slash or a backslash.
+func hasDriveAfterSlash(p string) bool {
+	if len(p) < 3 || p[0] != '/' || p[2] != ':' {
+		return false
+	}
+	c := p[1]
+	if (c < 'a' || c > 'z') && (c < 'A' || c > 'Z') {
+		return false
+	}
+	return len(p) == 3 || p[3] == '/' || p[3] == '\\'
+}
+
+// decodePercentEscapes decodes each valid %XX sequence and keeps any other
+// "%" as a literal character.
+func decodePercentEscapes(s string) string {
+	if !strings.Contains(s, "%") {
+		return s
+	}
+	var b strings.Builder
+	b.Grow(len(s))
+	for i := 0; i < len(s); i++ {
+		if s[i] == '%' && i+2 < len(s) && isHexDigit(s[i+1]) && isHexDigit(s[i+2]) {
+			b.WriteByte(unhexDigit(s[i+1])<<4 | unhexDigit(s[i+2]))
+			i += 2
+			continue
+		}
+		b.WriteByte(s[i])
+	}
+	return b.String()
+}
+
+func isHexDigit(c byte) bool {
+	return '0' <= c && c <= '9' || 'a' <= c && c <= 'f' || 'A' <= c && c <= 'F'
+}
+
+func unhexDigit(c byte) byte {
+	switch {
+	case '0' <= c && c <= '9':
+		return c - '0'
+	case 'a' <= c && c <= 'f':
+		return c - 'a' + 10
+	default:
+		return c - 'A' + 10
+	}
 }
 
 // FirstNonScratchPath returns the first cleaned path not pointing at an agent

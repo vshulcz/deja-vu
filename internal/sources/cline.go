@@ -150,10 +150,20 @@ func ClineSessionDir(path string) string {
 	if json.Unmarshal(b, &man) != nil {
 		return ""
 	}
-	if d := firstNonEmpty(man.CWD, man.WorkspaceRoot); filepath.IsAbs(d) {
+	if d := firstNonEmpty(man.CWD, man.WorkspaceRoot); isAbsAnyOS(d) {
 		return d
 	}
 	return ""
+}
+
+// isAbsAnyOS reports whether p is absolute on any OS: POSIX, Windows drive
+// (C:\ or C:/) or UNC, so a synced Windows store keeps its workspace root.
+func isAbsAnyOS(p string) bool {
+	if strings.HasPrefix(p, "/") || strings.HasPrefix(p, `\\`) {
+		return true
+	}
+	return len(p) >= 3 && (p[1] == ':') && (p[2] == '\\' || p[2] == '/') &&
+		(p[0]|0x20 >= 'a' && p[0]|0x20 <= 'z')
 }
 
 type clineManifest struct {

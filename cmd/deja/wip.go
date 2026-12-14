@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"time"
 
 	"github.com/vshulcz/deja-vu/internal/digest"
 	"github.com/vshulcz/deja-vu/internal/index"
@@ -165,8 +166,8 @@ func wipSessionFor(dir, project, harness, activation string) (wipResult, error) 
 	// stored project is the tail of a worktree path.
 	cwd := hookCWD("")
 	var (
-		ss  []model.Session
-		err error
+		metas []index.SessionMeta
+		err   error
 	)
 	if strings.TrimSpace(project) != "" {
 		resolved, rerr := resolveQueryScope(QueryScopeInput{
@@ -178,9 +179,9 @@ func wipSessionFor(dir, project, harness, activation string) (wipResult, error) 
 		if rerr != nil {
 			return wipResult{}, rerr
 		}
-		ss, err = index.RecentProjectsUnder(dir, resolved.Projects, "", wipScan)
+		metas, err = index.RecentProjectMetasUnder(dir, resolved.Projects, "", time.Time{}, wipScan)
 	} else {
-		ss, err = index.RecentProjectsUnder(dir, digest.ProjectNameCandidates(cwd), cwd, wipScan)
+		metas, err = index.RecentProjectMetasUnder(dir, digest.ProjectNameCandidates(cwd), cwd, time.Time{}, wipScan)
 	}
 	if err != nil {
 		return wipResult{}, err
@@ -189,22 +190,28 @@ func wipSessionFor(dir, project, harness, activation string) (wipResult, error) 
 	var res wipResult
 	var fallback model.Session
 	var fallbackResume digest.Resume
-	for _, s := range ss {
-		if !isHandoverSession(s) || len(s.Messages) == 0 {
+	for _, meta := range metas {
+		if !isHandoverMeta(meta) {
 			continue
 		}
-		if harness != "" && !strings.EqualFold(s.Harness, harness) {
+		if harness != "" && !strings.EqualFold(meta.Harness, harness) {
 			continue
 		}
-		if pol.Ignored(s.Path, s.Project) {
+		if pol.Ignored(meta.Path, meta.Project) {
 			res.Ignored++
 			continue
 		}
-		if !pol.Allows(activation, s.Project) || !pol.AllowsClientProject(activeClientForPolicy(), s.Project) {
+		if !pol.Allows(activation, meta.Project) || !pol.AllowsClientProject(activeClientForPolicy(), meta.Project) {
 			res.Hidden++
 			continue
 		}
-		r := digest.ResumeFrom(s, index.LooksLikeError)
+		s, r, ok, lerr := wipResumeForMeta(dir, meta)
+		if lerr != nil {
+			return wipResult{}, lerr
+		}
+		if !ok {
+			continue
+		}
 		// The newest session is not always the one worth picking up: a probe, a
 		// one-line question or an aborted run is newer than the work. Two facts
 		// out of the four is the bar for calling something a handover; anything
@@ -227,6 +234,68 @@ func wipSessionFor(dir, project, harness, activation string) (wipResult, error) 
 		return res, nil
 	}
 	return res, nil
+}
+
+const (
+	wipTailInitial  = 500
+	wipTailExpanded = 2500
+)
+
+func wipResumeForMeta(dir string, meta index.SessionMeta) (model.Session, digest.Resume, bool, error) {
+	target := []index.SessionMeta{meta}
+	loaded, err := index.LoadSessionsByMetasTail(dir, target, wipTailInitial)
+	if err != nil {
+		return model.Session{}, digest.Resume{}, false, err
+	}
+	if len(loaded) == 0 {
+		return model.Session{}, digest.Resume{}, false, nil
+	}
+	s := loaded[0]
+	if !isHandoverSession(s) || len(s.Messages) == 0 {
+		return model.Session{}, digest.Resume{}, false, nil
+	}
+	r := digest.ResumeFrom(s, index.LooksLikeError)
+	if len(s.Messages) < wipTailInitial || (r.Asked != "" && r.Decision != "" && r.Command != "" && len(r.Files) >= 5) {
+		return s, r, true, nil
+	}
+	if r.Asked == "" && r.Decision != "" && r.Command != "" && len(r.Files) >= 5 {
+		wipBackfillAsked(dir, meta, &r)
+		return s, r, true, nil
+	}
+
+	expanded, err := index.LoadSessionsByMetasTail(dir, target, wipTailExpanded)
+	if err != nil {
+		return model.Session{}, digest.Resume{}, false, err
+	}
+	if len(expanded) > 0 && len(expanded[0].Messages) > 0 {
+		s = expanded[0]
+		r = digest.ResumeFrom(s, index.LooksLikeError)
+	}
+	wipBackfillAsked(dir, meta, &r)
+	if len(s.Messages) < wipTailExpanded || wipFacts(r) >= 2 {
+		return s, r, true, nil
+	}
+
+	full, err := index.LoadSessionsByMetas(dir, target)
+	if err != nil {
+		return model.Session{}, digest.Resume{}, false, err
+	}
+	if len(full) == 0 || len(full[0].Messages) == 0 {
+		return s, r, true, nil
+	}
+	s = full[0]
+	r = digest.ResumeFrom(s, index.LooksLikeError)
+	return s, r, true, nil
+}
+
+func wipBackfillAsked(dir string, meta index.SessionMeta, r *digest.Resume) {
+	if r.Asked != "" {
+		return
+	}
+	userOnly, err := index.LoadSessionsByMetasRoles(dir, []index.SessionMeta{meta}, []string{"user"})
+	if err == nil && len(userOnly) > 0 {
+		r.Asked = digest.ResumeFrom(userOnly[0], nil).Asked
+	}
 }
 
 // isHandoverSession reports whether s is a root human/agent session eligible to

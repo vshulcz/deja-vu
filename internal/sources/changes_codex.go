@@ -3,6 +3,8 @@ package sources
 import (
 	"bytes"
 	"encoding/json"
+	"path"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -151,8 +153,8 @@ func codexShellCommand(p map[string]any) string {
 				}
 				if len(parts) > 0 {
 					// If wrapped like ["bash", "-lc", "cmd"], inspect the inner script too.
-					if len(parts) >= 3 && (parts[0] == "bash" || parts[0] == "sh" || strings.HasSuffix(parts[0], "/bash") || strings.HasSuffix(parts[0], "/sh")) && strings.HasPrefix(parts[1], "-") {
-						return parts[2]
+					if inner, ok := unwrapShellArgv(parts); ok {
+						return inner
 					}
 					return strings.Join(parts, " ")
 				}
@@ -174,6 +176,44 @@ func codexShellCommand(p map[string]any) string {
 		}
 	}
 	return extractCmd(p)
+}
+
+// unwrapShellArgv returns the script of a shell invocation such as
+// ["/bin/zsh", "-lc", "cmd"] or ["pwsh", "-NoProfile", "-Command", "cmd"]. For
+// bash, sh and zsh the script is the argument after the -c flag (alone or
+// combined, as in -lc); for pwsh and powershell it is everything after
+// -c/-Command. Anything else, such as ["bash", "-x", "script.sh"], is not a
+// wrapper.
+func unwrapShellArgv(parts []string) (string, bool) {
+	if len(parts) < 3 {
+		return "", false
+	}
+	bin := strings.ToLower(path.Base(strings.ReplaceAll(parts[0], `\`, "/")))
+	bin = strings.TrimSuffix(bin, ".exe")
+	switch bin {
+	case "bash", "sh", "zsh":
+		for i := 1; i < len(parts)-1; i++ {
+			a := parts[i]
+			if !strings.HasPrefix(a, "-") || a == "-" || a == "--" {
+				return "", false
+			}
+			if !strings.HasPrefix(a, "--") && strings.Contains(a, "c") {
+				return parts[i+1], true
+			}
+		}
+	case "pwsh", "powershell":
+		for i := 1; i < len(parts)-1; i++ {
+			a := strings.ToLower(parts[i])
+			if a == "-f" || a == "-file" {
+				// Everything after -File belongs to the script.
+				return "", false
+			}
+			if a == "-c" || a == "-command" {
+				return strings.Join(parts[i+1:], " "), true
+			}
+		}
+	}
+	return "", false
 }
 
 // codexCallFailed reads a tool call's output for a failure: a nonzero exit
@@ -265,15 +305,27 @@ func parseApplyPatch(patch string) []Change {
 	var path string
 	var adding, updating bool
 	var add, old, fresh []string
-	hunk := false
+	var from string
+	moved, wrote, hunk := false, false, false
+	// blanks counts bare empty lines not yet known to belong to the hunk: a
+	// real blank context line carries a space, so an empty line is a split
+	// artifact unless more of the hunk follows it.
+	blanks := 0
 	flushHunk := func() {
-		if updating && hunk && (len(old) > 0 || len(fresh) > 0) {
+		if updating && hunk && (len(old) > 0 || len(fresh) > 0) && !slices.Equal(old, fresh) {
 			out = append(out, Change{Path: path, Old: strings.Join(old, "\n"), New: strings.Join(fresh, "\n")})
+			wrote = true
 		}
-		old, fresh, hunk = nil, nil, false
+		old, fresh, hunk, blanks = nil, nil, false, 0
 	}
 	flushFile := func() {
 		flushHunk()
+		// A rename with no content hunks still moves the file: keep it as a
+		// change at the new path, with no text, as a renamed file elsewhere.
+		if updating && moved && !wrote && path != from {
+			out = append(out, Change{Path: path})
+		}
+		moved, wrote, from = false, false, ""
 		if adding {
 			out = append(out, Change{Path: path, New: strings.Join(add, "\n"), Created: true})
 		}
@@ -287,10 +339,15 @@ func parseApplyPatch(patch string) []Change {
 		case strings.HasPrefix(l, "*** Update File: "):
 			flushFile()
 			path, updating = strings.TrimSpace(strings.TrimPrefix(l, "*** Update File: ")), true
+			from = path
 		case strings.HasPrefix(l, "*** Delete File: "):
 			flushFile()
 		case strings.HasPrefix(l, "*** Move to: ") && updating:
-			path = strings.TrimSpace(strings.TrimPrefix(l, "*** Move to: "))
+			if to := strings.TrimSpace(strings.TrimPrefix(l, "*** Move to: ")); to != "" {
+				path, moved = to, true
+			}
+		case l == "*** End Patch":
+			flushFile()
 		case strings.HasPrefix(l, "*** "):
 			// *** Begin Patch, *** End of File and the like carry no text.
 		case adding:
@@ -300,8 +357,15 @@ func parseApplyPatch(patch string) []Change {
 		case updating && strings.HasPrefix(l, "@@"):
 			flushHunk()
 			hunk = true
-		case updating:
+		case updating && l == "":
+			if hunk {
+				blanks++
+			}
+		case updating && (strings.HasPrefix(l, "-") || strings.HasPrefix(l, "+") || strings.HasPrefix(l, " ")):
 			hunk = true
+			for ; blanks > 0; blanks-- {
+				old, fresh = append(old, ""), append(fresh, "")
+			}
 			switch {
 			case strings.HasPrefix(l, "-"):
 				old = append(old, l[1:])
@@ -309,15 +373,9 @@ func parseApplyPatch(patch string) []Change {
 				fresh = append(fresh, l[1:])
 			case strings.HasPrefix(l, " "):
 				old, fresh = append(old, l[1:]), append(fresh, l[1:])
-			case l == "":
-				old, fresh = append(old, ""), append(fresh, "")
 			}
 		}
 	}
 	flushFile()
-	for i := range out {
-		out[i].Old = strings.TrimRight(out[i].Old, "\n")
-		out[i].New = strings.TrimRight(out[i].New, "\n")
-	}
 	return out
 }

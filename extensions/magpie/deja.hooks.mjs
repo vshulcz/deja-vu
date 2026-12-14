@@ -125,6 +125,10 @@ export async function onRequest(body, ctx = {}) {
     if (kept.text) {
       turn.append("\n\n" + kept.text);
     }
+    if (!fits(cloned)) {
+      ctx.report?.("skipped");
+      return undefined;
+    }
     ctx.report?.(kept.bytes ? "ready" : "empty", kept.bytes);
     return kept.text || changed ? cloned : undefined;
   }
@@ -132,7 +136,7 @@ export async function onRequest(body, ctx = {}) {
   const query = (ctx.query ?? "").trim() || turn.text.trim();
   if (!query || query.length < 4) {
     ctx.report?.("skipped");
-    return changed ? cloned : undefined;
+    return changed && fits(cloned) ? cloned : undefined;
   }
 
   const bin = getBin();
@@ -149,17 +153,27 @@ export async function onRequest(body, ctx = {}) {
   }
 
   const formatted = formatBlock(raw, opts.maxBytes);
+  if (formatted.text) {
+    turn.append("\n\n" + formatted.text);
+  }
+  // Do not save a block that will not be sent.
+  if (!fits(cloned)) {
+    ctx.report?.("skipped");
+    return undefined;
+  }
   const tKey = turnKey(turn);
   lru(conversation, tKey, () => formatted, maxTurns);
   saveTurn(convKey, tKey, formatted, bin);
   ctx.report?.(formatted.bytes ? "ready" : "empty", formatted.bytes);
 
-  if (!formatted.text) {
-    return changed ? cloned : undefined;
-  }
+  return formatted.text || changed ? cloned : undefined;
+}
 
-  turn.append("\n\n" + formatted.text);
-  return cloned;
+// The host rejects replies over 32 MiB including its envelope; leave headroom.
+const maxReplyBytes = 32 * 1024 * 1024 - 4096;
+
+function fits(body) {
+  return Buffer.byteLength(JSON.stringify(body), "utf8") <= maxReplyBytes;
 }
 
 function runHookPrompt(bin, stdinPayload, timeoutMs, signal) {

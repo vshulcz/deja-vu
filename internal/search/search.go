@@ -212,16 +212,18 @@ type snipCand struct {
 type scoredQuery struct {
 	re                         *regexp.Regexp
 	qtoks, phrases             []string
-	queryCJK                   bool
+	queryFolds                 bool
 	qtoksFolded, phrasesFolded []string
 }
 
 func runScored(ss []model.Session, o Options) ([]Hit, error) {
 	var re *regexp.Regexp
 	qtoks, phrases := QueryParts(o.Query)
-	// Cross-script CJK: prepared once, used only when a raw match scores zero.
-	queryCJK := cjkfold.HasCJK(o.Query)
-	qtoksFolded, phrasesFolded := QueryParts(cjkfold.String(o.Query))
+	// Cross-script CJK and fullwidth forms: prepared once, used only when a
+	// raw match scores zero. A query typed in fullwidth (５０２) folds too,
+	// or it never meets a record that says 502 in plain ASCII.
+	queryFolds := cjkfold.HasCJK(o.Query) || cjkfold.WidthString(o.Query) != o.Query
+	qtoksFolded, phrasesFolded := QueryParts(cjkfold.String(cjkfold.WidthString(o.Query)))
 	if o.Regex {
 		var err error
 		re, err = compileQueryRegex(o.Query)
@@ -236,7 +238,7 @@ func runScored(ss []model.Session, o Options) ([]Hit, error) {
 			return nil, err
 		}
 	}
-	sq := scoredQuery{re: re, qtoks: qtoks, phrases: phrases, queryCJK: queryCJK, qtoksFolded: qtoksFolded, phrasesFolded: phrasesFolded}
+	sq := scoredQuery{re: re, qtoks: qtoks, phrases: phrases, queryFolds: queryFolds, qtoksFolded: qtoksFolded, phrasesFolded: phrasesFolded}
 	now := o.Clock()
 	cut := time.Time{}
 	if o.Since > 0 {
@@ -364,7 +366,7 @@ func runScored(ss []model.Session, o Options) ([]Hit, error) {
 // messages that matched, refilling snipCands.
 func (sq scoredQuery) scanMessages(doc *bm25Document, s model.Session, o Options, snipCands []snipCand) []snipCand {
 	re, qtoks, phrases := sq.re, sq.qtoks, sq.phrases
-	queryCJK, qtoksFolded, phrasesFolded := sq.queryCJK, sq.qtoksFolded, sq.phrasesFolded
+	queryFolds, qtoksFolded, phrasesFolded := sq.queryFolds, sq.qtoksFolded, sq.phrasesFolded
 	snipCands = snipCands[:0]
 	for mi, m := range s.Messages {
 		if m.Role == "wrote" {
@@ -405,9 +407,13 @@ func (sq scoredQuery) scanMessages(doc *bm25Document, s model.Session, o Options
 			// counting pass works on surface text and would score that
 			// record zero, dropping it from the results the postings
 			// already found — retry with both sides folded.
-			if c == 0 && queryCJK {
-				foldedLow := cjkfold.String(low)
-				c = countIn(cjkfold.String(text), foldedLow, qtoksFolded,
+			// Fullwidth forms fold the same way, on either side: the
+			// postings key ＡＰＩ as api, so a query for 404 reaches a record
+			// that says ４０４, and a query for ５０２ one that says 502.
+			widthLow := cjkfold.WidthString(low)
+			if c == 0 && (queryFolds || widthLow != low) {
+				foldedLow := cjkfold.String(widthLow)
+				c = countIn(cjkfold.String(cjkfold.WidthString(text)), foldedLow, qtoksFolded,
 					phrasesFolded, o.FuzzyVariants)
 				if c > 0 {
 					windowText, windowToks = foldedLow, qtoksFolded

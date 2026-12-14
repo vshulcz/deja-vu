@@ -208,3 +208,21 @@ func TestWornSessionsCountsOnlyRecalls(t *testing.T) {
 		t.Fatal("a session-start injection counted as agent-initiated re-use")
 	}
 }
+
+// One agent session reaching for the same past session again is one re-use:
+// counting each lookup let a single long session inflate wornBoost (#6629).
+// Events with no receiving session cannot be told apart and still each count.
+func TestWornSessionsCountsEachReceivingSessionOnce(t *testing.T) {
+	dir := usageDir(t)
+	RecordServedQueryFromInto(dir, KindRecall, "jwt refresh", "d1", "agent-1", 1, 100, []string{"a"}, nil, "")
+	RecordServedQueryFromInto(dir, KindContext, "", "d2", "agent-1", 1, 100, []string{"a"}, nil, "")
+	RecordServedQueryFromInto(dir, KindBlame, "", "d3", "agent-1", 2, 100, []string{"a", "b"}, nil, "")
+	RecordServedQueryFromInto(dir, KindRecall, "jwt refresh", "d4", "agent-2", 1, 100, []string{"a"}, nil, "")
+	RecordServedSessions(dir, KindRecall, 10, 1, false, 0, []string{"b"})
+	RecordServedSessions(dir, KindRecall, 10, 1, false, 0, []string{"b"})
+
+	got := WornSessions(dir)
+	if got["a"] != 2 || got["b"] != 3 {
+		t.Fatalf("worn = %v, want a=2 (agent-1 once, agent-2 once) and b=3 (agent-1 once, two untagged)", got)
+	}
+}

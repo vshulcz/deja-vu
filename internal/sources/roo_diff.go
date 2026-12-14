@@ -1,6 +1,7 @@
 package sources
 
 import (
+	"path"
 	"regexp"
 	"strings"
 )
@@ -21,13 +22,23 @@ import (
 // is code. Roo's apply_diff takes exactly seven; Cline takes a run of three
 // or more (src/core/assistant-message/diff.ts), which in Roo's would cut a
 // block at a `===` heading rule.
-type diffMarkers struct{ search, middle, replace *regexp.Regexp }
+//
+// The two also split a payload differently. Roo splits it on /\r?\n/
+// (multi-search-replace.ts), so a CRLF's \r ends a line and a diff sent with
+// CRLF endings is the same edit as with LF. Cline splits on \n alone and
+// searches the file for the \r too (assistant-message/diff.ts), so there it
+// stays part of the line.
+type diffMarkers struct {
+	search, middle, replace *regexp.Regexp
+	dropCR                  bool
+}
 
 var (
 	rooMarkers = diffMarkers{
 		search:  regexp.MustCompile(`^<{7} SEARCH>?$`),
 		middle:  regexp.MustCompile(`^={7}$`),
 		replace: regexp.MustCompile(`^>{7} REPLACE$`),
+		dropCR:  true,
 	}
 	clineMarkers = diffMarkers{
 		search:  regexp.MustCompile(`^(?:-{3,}|<{3,}) SEARCH>?$`),
@@ -69,11 +80,11 @@ func rooDiffSides(diff string, m diffMarkers) (replaced, written []string) {
 		}
 		i++
 		i = rooSkipBlockHeader(lines, i)
-		before, next, ok := rooCollect(lines, i, m.middle)
+		before, next, ok := rooCollect(lines, i, m.middle, m.dropCR)
 		if !ok {
 			return replaced, written
 		}
-		after, next, ok := rooCollect(lines, next+1, m.replace)
+		after, next, ok := rooCollect(lines, next+1, m.replace, m.dropCR)
 		if !ok {
 			return replaced, written
 		}
@@ -112,12 +123,18 @@ func rooMarker(line string, marker *regexp.Regexp) bool {
 }
 
 // rooCollect reads lines until a marker, and reports whether it found one.
-func rooCollect(lines []string, i int, markers *regexp.Regexp) (body []string, at int, ok bool) {
+// dropCR takes a CRLF's \r off each line, for an extension that splits a
+// payload on /\r?\n/.
+func rooCollect(lines []string, i int, markers *regexp.Regexp, dropCR bool) (body []string, at int, ok bool) {
 	for ; i < len(lines); i++ {
 		if rooMarker(lines[i], markers) {
 			return body, i, true
 		}
-		body = append(body, lines[i])
+		line := lines[i]
+		if dropCR {
+			line = strings.TrimSuffix(line, "\r")
+		}
+		body = append(body, line)
 	}
 	return nil, i, false
 }
@@ -129,12 +146,30 @@ func rooCollect(lines []string, i int, markers *regexp.Regexp) (body []string, a
 // never have. The workspace comes from the task's own metadata
 // (`history_item.json`, `cwdOnTaskInitialization`); without it the path stays
 // as it was recorded rather than being resolved against the wrong root.
+//
+// Roo and Kilo open the file at path.resolve(cwd, path), which drops `.` and
+// `..` segments, so the record drops them too: kept, `src/../retry.go` ended
+// in `../retry.go`, two segments no file has.
 func rooAbsPath(p, workspace string) string {
 	if p == "" || workspace == "" || isAbsolutePath(p) {
 		return p
 	}
-	rel := strings.TrimPrefix(slashed(p), "./")
-	return strings.TrimSuffix(slashed(workspace), "/") + "/" + rel
+	ws := slashed(workspace)
+	vol := rooVolume(ws)
+	return vol + path.Clean(ws[len(vol):]+"/"+slashed(p))
+}
+
+// rooVolume is the front of a slashed workspace that path.Clean must not see:
+// the drive of C:/src, which a `..` cannot climb past, or the first slash of a
+// //host/share path, which Clean would fold into the second.
+func rooVolume(ws string) string {
+	switch {
+	case len(ws) > 2 && ws[1] == ':' && ws[2] == '/':
+		return ws[:2]
+	case strings.HasPrefix(ws, "//"):
+		return "/"
+	}
+	return ""
 }
 
 // rooResolvePaths is rooAbsPath over a files record, which is one path per
@@ -240,10 +275,15 @@ func rooCallSides(name string, in map[string]any) (replaced, written []string) {
 			return nil, nil
 		}
 		// Kilo Code's takes a list of literal pairs under operations
-		// (#4535).
+		// (#4535). Roo Code's own took the same list with use_regex on each
+		// operation (search-and-replace.ts at v3.8.0), and a regex operation
+		// is left out for the reason above.
 		if ops, ok := in["operations"].([]any); ok {
 			for _, op := range ops {
 				m, _ := op.(map[string]any)
+				if rooTruthy(m["use_regex"]) {
+					continue
+				}
 				search, _ := m["search"].(string)
 				replace, _ := m["replace"].(string)
 				replaced = append(replaced, search)

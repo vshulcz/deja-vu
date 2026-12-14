@@ -41,15 +41,15 @@ Claude counterparts.
 
 ## Wiring
 
-Nothing is wired yet: no MCP install target, no auto-recall hooks, no skill
-or command install, and no resume support. This entry covers the reader —
-search, recall, blame and digest over indexed Qoder history work because the
-sessions are ordinary transcripts once parsed. The Qoder CLI's hook and MCP
-surface has not been verified; wiring is follow-up work.
+Verified on `@qoder-ai/qodercli` `1.1.110` (deja has not wired an install target yet, so all surfaces remain unconfigured by `deja install`):
+
+- **MCP (`mcp`):** `qodercli mcp add -s user <name> <command> [args...]` registers a `stdio` server (or `http` / `sse` / `ws` via `-t`) under `"mcpServers"` in `~/.qoder/settings.json`; `-s project` writes `<project>/.mcp.json` and `-s local` writes `<project>/.qoder/settings.local.json`. `qodercli mcp list` and `qodercli mcp get deja` verified a live `stdio` connection to `deja mcp`. `--mcp-config <config>` and `--strict-mcp-config` are also available.
+- **Hooks (`auto`):** `qodercli hooks migrate --from-claude` migrates `SessionStart`, `UserPromptSubmit`, `PreToolUse`, and `PostToolUse` verbatim from `.claude/settings.json` into `.qoder/settings.json` under `"hooks"` (`matcher` + `hooks: [{"type": "command", "command": "..."}]`); `Stop`, `SubagentStop`, `Notification`, and `PreCompact` are also present in the CLI, and `--settings <json>` accepts hook configs. Live hook firing during a model turn requires authentication (`Not logged in · Please run /login`).
+- **Skills (`skill`):** `qodercli skills list` discovers `SKILL.md` files under `~/.qoder/skills/<name>/SKILL.md` (user scope), `<project>/.qoder/skills/<name>/SKILL.md` (project/workspace scope), and `~/.agents/skills/<name>/SKILL.md`.
+- **Commands (`command`):** `qodercli skills list` also discovers custom slash-command markdown files under `~/.qoder/commands/<name>.md` and `<project>/.qoder/commands/<name>.md`.
 
 ## Resume
 
-Not supported. deja does not know a Qoder command that reopens a session by
-id, so handoff falls back to paste.
+`qodercli --help` exposes `-r, --resume [id]`, `-c, --continue`, `--fork-session`, `--list-sessions`, and `-p, --print` for non-interactive output (`qodercli -r <uuid> -p` accepts the flags and reaches the auth check). `deja handoff` does not wire Qoder yet, so handoff currently falls back to paste.
 
-**Last verified:** 2026-11-10
+**Last verified:** 2026-12-11

@@ -3,17 +3,24 @@ package sources
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 
 	"github.com/vshulcz/deja-vu/internal/model"
+	"github.com/vshulcz/deja-vu/internal/utf8cut"
 )
 
 // int64Of reads an integer off a decoded JSON value (float64, json.Number, or string).
 func int64Of(v any) int64 {
 	switch n := v.(type) {
 	case float64:
+		// float64 rounds MaxInt64 up to 2^63, so the upper bound is exclusive.
+		if math.IsNaN(n) || math.IsInf(n, 0) || n < math.MinInt64 || n >= 0x1p63 {
+			return 0
+		}
 		return int64(n)
 	case int64:
 		return n
@@ -22,13 +29,16 @@ func int64Of(v any) int64 {
 	case json.Number:
 		if i, err := n.Int64(); err == nil {
 			return i
+		} else if errors.Is(err, strconv.ErrRange) && !strings.ContainsAny(string(n), ".eE") {
+			// Do not round an overflowing integer back into range via float64.
+			return 0
 		}
 		if f, err := n.Float64(); err == nil {
-			return int64(f)
+			return int64Of(f)
 		}
 	case string:
-		if i, err := strconv.Atoi(strings.TrimSpace(n)); err == nil {
-			return int64(i)
+		if i, err := strconv.ParseInt(strings.TrimSpace(n), 10, 64); err == nil {
+			return i
 		}
 	}
 	return 0
@@ -107,7 +117,7 @@ func applyUsageMap(s *model.Session, m map[string]any) {
 	s.AddTokens(in, out, reasoning, cacheRead)
 }
 
-// sqliteStderrMax bounds what a failing sqlite3 is quoted saying. Its first
+// sqliteStderrMax bounds the runes a failing sqlite3 is quoted saying. Its first
 // line names the cause; the rest is the query it was handed, which is a
 // screenful and says nothing a reader does not already have.
 const sqliteStderrMax = 200
@@ -125,7 +135,9 @@ func withStderr(err error, buf *bytes.Buffer) error {
 		msg = strings.TrimSpace(msg[:i])
 	}
 	if len(msg) > sqliteStderrMax {
-		msg = strings.TrimSpace(truncateRunes(msg, sqliteStderrMax)) + "…"
+		if head := utf8cut.Runes(msg, sqliteStderrMax); head != msg {
+			msg = strings.TrimSpace(head) + "…"
+		}
 	}
 	return fmt.Errorf("%s (%w)", msg, err)
 }
