@@ -108,4 +108,22 @@ func TestLoadCacheInvalidationAndIsolation(t *testing.T) {
 	if len(pDeleted.Ignore) != 0 || len(pDeleted.ClientTokens) != 0 || len(pDeleted.Clients) != 0 {
 		t.Fatalf("expected empty policy after file deletion, got %+v", pDeleted)
 	}
+
+	// 7. Aged policy file (>10s mtime) uses metadata-only stamp path in Load().
+	agedStamp := time.Now().Add(-1 * time.Minute)
+	writeSameStamp(`{"ignore":["aged"]}`, agedStamp)
+	pAged1 := Load()
+	pAged2 := Load()
+	if len(pAged1.Ignore) != 1 || pAged1.Ignore[0] != "aged" || len(pAged2.Ignore) != 1 || pAged2.Ignore[0] != "aged" {
+		t.Fatalf("expected aged Ignore=[aged] on initial and cached loads, got %+v / %+v", pAged1.Ignore, pAged2.Ignore)
+	}
+
+	// 8. Exceed policyMemoMaxEntries so clear(policyMemo) eviction triggers deterministically.
+	for i := 0; i < policyMemoMaxEntries+2; i++ {
+		writeSameStamp(rawA, agedStamp.Add(-time.Duration(i+1)*time.Minute))
+		pEvict := Load()
+		if len(pEvict.Ignore) != 1 || pEvict.Ignore[0] != "alpha" {
+			t.Fatalf("iter %d: expected Ignore=[alpha], got %+v", i, pEvict.Ignore)
+		}
+	}
 }
