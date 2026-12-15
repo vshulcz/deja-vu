@@ -21,6 +21,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/vshulcz/deja-vu/internal/cjkfold"
+	"github.com/vshulcz/deja-vu/internal/evidence"
 	"github.com/vshulcz/deja-vu/internal/model"
 	"github.com/vshulcz/deja-vu/internal/policy"
 	"github.com/vshulcz/deja-vu/internal/query"
@@ -31,7 +32,7 @@ import (
 
 const (
 	experienceSidecarFile    = "experience.gob"
-	experienceSidecarVersion = 10
+	experienceSidecarVersion = 11
 	experienceWhyMaxRunes    = 140
 	experienceCardMaxBytes   = 220
 	maxExpSessionMessages    = 1600
@@ -832,7 +833,6 @@ func loadOrUpdateExperienceCacheMode(dir string, m Manifest, projects []string, 
 		}
 	}
 
-	locked := false
 	if persist {
 		unlockSidecar, sidecarLocked, lockErr := tryLockWriteFile(sidecarPath + ".lock")
 		switch {
@@ -856,13 +856,6 @@ func loadOrUpdateExperienceCacheMode(dir string, m Manifest, projects []string, 
 			scExists, scSize, scMod = statSidecar(sidecarPath)
 			if memo, ok := lookupExperienceMemo(dir, m, projects, pol, excluded, true, scExists, scSize, scMod); ok {
 				return memo, false
-			}
-			if unlockDir, dirOK, dirErr := tryLockDir(dir); dirErr == nil && dirOK {
-				defer unlockDir()
-				locked = true
-				scExists, scSize, scMod = statSidecar(sidecarPath)
-			} else {
-				persist = false
 			}
 			disk, diskReusable, diskFresh = readExperienceSidecarState(sidecarPath, recordsPath, m, recSize)
 			if diskFresh && cacheSatisfiesExperienceQuery(disk, m, projects, pol, excluded) {
@@ -931,9 +924,15 @@ func loadOrUpdateExperienceCacheMode(dir string, m Manifest, projects []string, 
 			_ = fpFile.Close()
 		}
 	}
-	if persist && locked && !capped {
-		if writeGobAtomic(sidecarPath, out) == nil {
-			scExists, scSize, scMod = statSidecar(sidecarPath)
+	if persist && !capped {
+		// Acquire the main index lock only for the atomic write so mining never stalls reads.
+		if unlockDir, dirOK, dirErr := tryLockDir(dir); dirErr == nil && dirOK {
+			if curM, mErr := readVisibleManifest(dir); mErr == nil && curM.Generation == m.Generation && curM.RecordsSize == m.RecordsSize {
+				if writeGobAtomic(sidecarPath, out) == nil {
+					scExists, scSize, scMod = statSidecar(sidecarPath)
+				}
+			}
+			unlockDir()
 		}
 	}
 	if !capped {
@@ -1974,7 +1973,39 @@ func matchExpPivots(sent, folded, low string, scripts uint8, fn func(forward boo
 	}
 }
 
+var calloutEmojiPrefixes = []string{
+	"✅", "❌", "⚠", "☑", "✔", "✘", "🔥", "💡", "🚀", "🎯", "✨", "⭐",
+}
+
+func isCalloutOrTestimonialSentence(sent, lowFold string) bool {
+	s := strings.TrimSpace(sent)
+	low := strings.TrimSpace(lowFold)
+	for {
+		trimmed := false
+		for _, pfx := range []string{"- ", "* ", "+ ", "> "} {
+			if rest, ok := strings.CutPrefix(s, pfx); ok {
+				s = strings.TrimSpace(rest)
+				low = strings.TrimSpace(strings.TrimPrefix(low, pfx))
+				trimmed = true
+				break
+			}
+		}
+		if !trimmed {
+			break
+		}
+	}
+	for _, em := range calloutEmojiPrefixes {
+		if strings.HasPrefix(s, em) {
+			return true
+		}
+	}
+	return strings.HasPrefix(low, "i switched from ") && strings.Contains(low, "lost all context")
+}
+
 func extractPivotsFromSentence(sent, folded, lowFold string, scripts uint8, ms []model.Message, msgIdx int, touched []string, add func(disp, repl, why string, files, syms []string)) bool {
+	if isCalloutOrTestimonialSentence(sent, lowFold) {
+		return false
+	}
 	matchedForward := false
 	matchExpPivots(sent, folded, lowFold, scripts, func(forward bool, disp, repl string) bool {
 		if forward {
@@ -4027,41 +4058,8 @@ func isConceptFillerExpSentence(es *expSentence) bool {
 	return false
 }
 
-func isToolTelemetryBannerLine(trimmed string) bool {
-	if !strings.HasPrefix(trimmed, "[") {
-		return false
-	}
-	end := strings.IndexByte(trimmed, ']')
-	if end <= 1 || end != len(trimmed)-1 {
-		return false
-	}
-	hdr := trimmed[1:end]
-	if strings.Count(hdr, "|") < 2 {
-		return false
-	}
-	return strings.Contains(hdr, "exit=") ||
-		strings.Contains(hdr, "INCOMPLETE:") ||
-		strings.Contains(hdr, "->") ||
-		reTelemetryBannerMetric.MatchString(hdr)
-}
-
 func stripToolTelemetryLines(text string) string {
-	if !strings.Contains(text, "[") || !strings.Contains(text, "|") {
-		return text
-	}
-	var kept []string
-	changed := false
-	for line := range strings.SplitSeq(text, "\n") {
-		if isToolTelemetryBannerLine(strings.TrimSpace(line)) {
-			changed = true
-			continue
-		}
-		kept = append(kept, line)
-	}
-	if !changed {
-		return text
-	}
-	return strings.Join(kept, "\n")
+	return evidence.StripTelemetryFromText(text)
 }
 
 func nonCodeLines(text string) []string {
@@ -4073,10 +4071,14 @@ func nonCodeLines(text string) []string {
 			inFence = !inFence
 			continue
 		}
-		if inFence || tr == "" || strings.HasPrefix(tr, "|") || isToolTelemetryBannerLine(tr) {
+		if inFence || tr == "" || strings.HasPrefix(tr, "|") {
 			continue
 		}
-		out = append(out, tr)
+		cleaned := strings.TrimSpace(evidence.StripTelemetryFromLine(tr))
+		if cleaned == "" {
+			continue
+		}
+		out = append(out, cleaned)
 	}
 	return out
 }
@@ -4664,9 +4666,6 @@ func isPureHangul(s string) bool {
 // reMeasurementToken matches number+unit tokens such as 120ms, 402k, or 1600B.
 var reMeasurementToken = regexp.MustCompile(`(?i)^\d+(?:\.\d+)?(?:%|b|k|x|px|pt|em|rem|ms|us|ns|s|sec|secs|min|mins|h|hr|hrs|kb|mb|gb|tb|kib|mib|gib|fps|rpm|ops|qps|rps|hz|khz|mhz|ghz)$`)
 
-// reTelemetryBannerMetric matches timing or byte metrics inside bracketed tool telemetry banners.
-var reTelemetryBannerMetric = regexp.MustCompile(`(?i)\b\d+(?:\.\d+)?(?:ms|us|s|b|kb|mb)\b`)
-
 // expSyntaxStopwords holds language-syntax and ultra-generic noise words
 // excluded regardless of script/domain (no domain-specific noun blacklists).
 var expSyntaxStopwords = map[string]bool{
@@ -4707,6 +4706,12 @@ var expSyntaxStopwords = map[string]bool{
 	"count": true, "size": true, "version": true, "mode": true, "kind": true,
 	"type": true, "types": true, "list": true, "lists": true,
 	"next": true, "previous": true, "other": true, "same": true, "different": true,
+	"every": true, "each": true, "either": true, "neither": true, "both": true,
+	"all": true, "any": true, "some": true, "most": true, "many": true,
+	"few": true, "more": true, "less": true, "only": true, "first": true, "last": true,
+	"another": true, "several": true, "various": true, "certain": true, "entire": true,
+	"whole": true, "single": true, "multiple": true, "earlier": true, "older": true,
+	"newer": true, "stale": true, "unused": true, "extra": true, "redundant": true, "duplicate": true,
 	"internal": true,
 	"давай":    true, "хорошо": true, "ладно": true, "тест": true, "тесты": true,
 	"файл": true, "файлы": true, "ошибка": true, "ошибки": true, "результат": true,

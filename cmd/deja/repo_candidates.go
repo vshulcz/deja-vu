@@ -448,16 +448,14 @@ func sessionRepoCandidatesDual(
 			if len(touchedInRepo) <= 4 {
 				metaFiles[key] = touchedInRepo
 			}
-			hasSignal := m.GaveUp || len(m.Rules) > 0 || (strings.TrimSpace(m.Settled) != "" && signalBudget > 0)
-			if hasSignal || recentBudget > 0 {
+			rawSignal := m.GaveUp || len(m.Rules) > 0 || strings.TrimSpace(m.Settled) != ""
+			switch {
+			case rawSignal && signalBudget > 0:
 				pick[key] = m
-				if !m.GaveUp && len(m.Rules) == 0 {
-					if strings.TrimSpace(m.Settled) != "" && signalBudget > 0 {
-						signalBudget--
-					} else {
-						recentBudget--
-					}
-				}
+				signalBudget--
+			case recentBudget > 0:
+				pick[key] = m
+				recentBudget--
 			}
 		}
 		return pick, revoked, metaFiles
@@ -482,53 +480,67 @@ func sessionRepoCandidatesDual(
 	if len(unionPick) == 0 {
 		return nil
 	}
-	states := map[string]*repoEpState{}
-	err = index.EachRecordForKeysInRoles(dir, unionPick, []string{"user", "assistant", "edit"}, func(meta index.SessionMeta, r index.Record) {
-		key := meta.Key()
-		if !unionPick[key] {
-			return
+	const repoCandidateSessionBatch = 32
+	pickedMetas := make([]index.SessionMeta, 0, len(unionPick))
+	for _, m := range metas {
+		if unionPick[m.Key()] {
+			pickedMetas = append(pickedMetas, m)
 		}
-		st := states[key]
-		if st == nil {
-			st = &repoEpState{}
-			states[key] = st
+	}
+	for start := 0; start < len(pickedMetas); start += repoCandidateSessionBatch {
+		batch := pickedMetas[start:min(start+repoCandidateSessionBatch, len(pickedMetas))]
+		batchSet := make(map[string]bool, len(batch))
+		for _, m := range batch {
+			batchSet[m.Key()] = true
 		}
-		if !r.Time.IsZero() {
-			st.lastTime = r.Time
-		}
-		switch r.Role {
-		case "edit":
-			if rel := cleanRepoRelFile(root, r.Text); rel != "" {
-				at := r.Time
-				if at.IsZero() {
-					at = st.lastTime
-				}
-				st.edits = append(st.edits, repoEditEvent{at: at, file: rel})
+		states := make(map[string]*repoEpState, len(batch))
+		err = index.EachRecordForKeysInRoles(dir, batchSet, []string{"user", "assistant", "edit"}, func(meta index.SessionMeta, r index.Record) {
+			key := meta.Key()
+			if !batchSet[key] {
+				return
 			}
-			return
-		case "user", "assistant":
-			st.msgs = append(st.msgs, model.Message{Role: r.Role, Text: r.Text, Time: r.Time})
-			st.editEnds = append(st.editEnds, len(st.edits))
+			st := states[key]
+			if st == nil {
+				st = &repoEpState{}
+				states[key] = st
+			}
+			if !r.Time.IsZero() {
+				st.lastTime = r.Time
+			}
+			switch r.Role {
+			case "edit":
+				if rel := cleanRepoRelFile(root, r.Text); rel != "" {
+					at := r.Time
+					if at.IsZero() {
+						at = st.lastTime
+					}
+					st.edits = append(st.edits, repoEditEvent{at: at, file: rel})
+				}
+				return
+			case "user", "assistant":
+				st.msgs = append(st.msgs, model.Message{Role: r.Role, Text: r.Text, Time: r.Time})
+				st.editEnds = append(st.editEnds, len(st.edits))
+			}
+			if meta.GaveUp {
+				if _, ok := pickAuto[key]; ok {
+					emitGiveUpLines(meta, r, episodeFilesNear(st.edits, r.Time, metaFilesAuto[key]), addAuto)
+				}
+				if _, ok := pickSearch[key]; ok {
+					emitGiveUpLines(meta, r, episodeFilesNear(st.edits, r.Time, metaFilesSearch[key]), addSearch)
+				}
+			}
+		})
+		if err != nil {
+			return err
 		}
-		if meta.GaveUp {
+		for _, m := range batch {
+			key := m.Key()
 			if _, ok := pickAuto[key]; ok {
-				emitGiveUpLines(meta, r, episodeFilesNear(st.edits, r.Time, metaFilesAuto[key]), addAuto)
+				emitSessionConclusions(m, states[key], metaFilesAuto[key], revokedAuto, addAuto)
 			}
 			if _, ok := pickSearch[key]; ok {
-				emitGiveUpLines(meta, r, episodeFilesNear(st.edits, r.Time, metaFilesSearch[key]), addSearch)
+				emitSessionConclusions(m, states[key], metaFilesSearch[key], revokedSearch, addSearch)
 			}
-		}
-	})
-	if err != nil {
-		return err
-	}
-	for _, m := range metas {
-		key := m.Key()
-		if _, ok := pickAuto[key]; ok {
-			emitSessionConclusions(m, states[key], metaFilesAuto[key], revokedAuto, addAuto)
-		}
-		if _, ok := pickSearch[key]; ok {
-			emitSessionConclusions(m, states[key], metaFilesSearch[key], revokedSearch, addSearch)
 		}
 	}
 	return nil

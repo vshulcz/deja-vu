@@ -262,6 +262,7 @@ func resetAllSnapshots() {
 	snapshots.byDir = map[string]*indexSnapshot{}
 	snapshots.mu.Unlock()
 	clearReadOnlyBatch()
+	invalidateExperienceMemo("")
 }
 
 // ReleaseCaches rests the freshness keeper until the next query and drops

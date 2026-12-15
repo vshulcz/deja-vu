@@ -47,6 +47,7 @@ func updateIndexPass(dir, harness, scope string, files map[string]FileState, for
 	defer readTo(files)()
 	defer sources.PinZstd()()
 	defer walkedThisPass(files)()
+	defer tightenGCForBuild()()
 	// Cleared here rather than beside the other two: this build counts what
 	// went away further down, before the incremental paths reset theirs, so a
 	// reset down there would zero the number this build is about to report
