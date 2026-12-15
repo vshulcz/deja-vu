@@ -70,13 +70,29 @@ func workspaceStyle(clean, original string) string {
 
 // dropChatFolder is segs without a trailing per-chat folder or `.<dir>/worktrees/<name>`.
 func dropChatFolder(segs []string) []string {
-	if n := len(segs); n >= 4 && isWorktreeDotDir(segs[n-3]) && segs[n-2] == "worktrees" && !isDriveSegment(segs[n-4]) && !isHomeRootSegs(segs[:n-3]) {
-		return segs[:n-3]
+	n := len(segs)
+	var root []string
+	switch {
+	case n >= 4 && isWorktreeDotDir(segs[n-3]) && segs[n-2] == "worktrees":
+		root = segs[:n-3]
+	case n >= 2 && chatFolderName.MatchString(segs[n-1]):
+		root = segs[:n-1]
+	default:
+		return segs
 	}
-	if n := len(segs); n >= 2 && chatFolderName.MatchString(segs[n-1]) && !isDriveSegment(segs[n-2]) && !isHomeRootSegs(segs[:n-1]) {
-		return segs[:n-1]
+	if isDriveSegment(root[len(root)-1]) || isHomeRootSegs(root) {
+		return segs
 	}
-	return segs
+	// The project-name caller has already stripped leading separators, so
+	// use the configured home to tell whether these are Windows segments.
+	if home, windows := configuredHome(); home != "" {
+		candidate := path.Clean(strings.Join(root, "/"))
+		home = strings.TrimPrefix(home, "/")
+		if candidate == home || (windows && strings.EqualFold(candidate, home)) {
+			return segs
+		}
+	}
+	return root
 }
 
 // CollapseWorktreePath maps a harness checkout or file back to its repository.
@@ -138,14 +154,20 @@ func isWorkspaceHome(volume, tail string) bool {
 	// Compare redundant leading slashes alike, but fold case only for Windows
 	// paths. A POSIX directory can differ from HOME by case alone.
 	s := path.Clean(volume + tail)
-	if home, err := os.UserHomeDir(); err == nil && home != "" {
-		homeVolume, homeTail := splitWorkspacePath(home)
-		h := path.Clean(homeVolume + homeTail)
-		if s == h || (volume != "" && strings.EqualFold(s, h)) {
-			return true
-		}
+	home, _ := configuredHome()
+	if s == home || (volume != "" && strings.EqualFold(s, home)) {
+		return true
 	}
 	return isHomeRootSegs(strings.Split(strings.TrimPrefix(s, "/"), "/"))
+}
+
+func configuredHome() (clean string, windows bool) {
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return "", false
+	}
+	volume, tail := splitWorkspacePath(home)
+	return path.Clean(volume + tail), volume != ""
 }
 
 func isHomeRootSegs(segs []string) bool {

@@ -82,6 +82,27 @@ func TestChatWorkspaceRootAndCollapseWorktreePathCustomHomes(t *testing.T) {
 	}
 }
 
+func TestChatFolderProjectNamesAtCustomHome(t *testing.T) {
+	for _, tc := range []struct{ home, cwd, leaf string }{
+		{"/tmp//old/../customhome/.", "/tmp//customhome", "customhome"},
+		{`C:\Work\AgentHome`, `c:\work\agenthome`, "agenthome"},
+		{`\\Server\Share\Team\AgentHome`, "//server/share/team/agenthome", "agenthome"},
+	} {
+		setChatFolderHome(t, tc.home)
+		for _, stamp := range []string{"2026-10-05-15-06-37", "2026-10-05-15-06-38"} {
+			if got := plainCWDProjectName(tc.cwd + "/" + stamp); got != tc.leaf+"/"+stamp {
+				t.Errorf("chat under %q named %q, want %s/%s", tc.cwd, got, tc.leaf, stamp)
+			}
+		}
+		if got := plainCWDProjectName(tc.cwd + "/.claude/worktrees/feat"); got != "worktrees/feat" {
+			t.Errorf("worktree under %q named %q, want worktrees/feat", tc.cwd, got)
+		}
+		if got := plainCWDProjectName(tc.cwd + "/repo/2026-10-05-15-06-37"); got != tc.leaf+"/repo" {
+			t.Errorf("chat in repo under %q named %q, want %s/repo", tc.cwd, got, tc.leaf)
+		}
+	}
+}
+
 func TestDropChatFolderHomeRoots(t *testing.T) {
 	setChatFolderHome(t, t.TempDir())
 	const stamp = "2026-10-05-15-06-37"
