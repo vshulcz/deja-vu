@@ -34,17 +34,17 @@ func TestAiderEditsCRLFMatchesLF(t *testing.T) {
 		{
 			name:   "diff",
 			format: "diff",
-			reply: "Updating.\n\n**src/app.go:**\n```go\n<<<<<<< SEARCH\nfunc computeValue() int {\n\treturn 100000001\n}\n=======\nfunc computeValue() int {\n\treturn 200000002 // updated retry limit\n}\n>>>>>>> REPLACE\n```\n",
+			reply:  "Updating.\n\n**src/app.go:**\n```go\n<<<<<<< SEARCH\nfunc computeValue() int {\n\treturn 100000001\n}\n=======\nfunc computeValue() int {\n\treturn 200000002 // updated retry limit\n}\n>>>>>>> REPLACE\n```\n",
 		},
 		{
 			name:   "udiff",
 			format: "udiff",
-			reply: "Patching.\n\n~~~diff\n--- src/app.go\n+++ src/app.go\n@@ -1,3 +1,3 @@\n func computeValue() int {\n-\treturn 100000001\n+\treturn 200000002 // updated retry limit\n }\n~~~\n",
+			reply:  "Patching.\n\n~~~diff\n--- src/app.go\n+++ src/app.go\n@@ -1,3 +1,3 @@\n func computeValue() int {\n-\treturn 100000001\n+\treturn 200000002 // updated retry limit\n }\n~~~\n",
 		},
 		{
 			name:   "whole",
 			format: "whole",
-			reply: "Rewriting.\n\n`src/app.go:`\n~~~~go\npackage app\n\nfunc computeValue() int {\n\treturn 420000042 // rewritten value\n}\n~~~~\n",
+			reply:  "Rewriting.\n\n`src/app.go:`\n~~~~go\npackage app\n\nfunc computeValue() int {\n\treturn 420000042 // rewritten value\n}\n~~~~\n",
 		},
 	}
 
