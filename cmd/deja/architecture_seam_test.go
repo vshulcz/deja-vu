@@ -153,8 +153,8 @@ func TestDoctorMCPRowsMatchRegisteredSpecs(t *testing.T) {
 	slices.Sort(registrySpecs)
 	slices.Sort(withoutMCP)
 
-	if len(registrySpecs) != 51 {
-		t.Fatalf("registered MCPSpec count = %d, want 51: %v", len(registrySpecs), registrySpecs)
+	if len(registrySpecs) != 52 {
+		t.Fatalf("registered MCPSpec count = %d, want 52: %v", len(registrySpecs), registrySpecs)
 	}
 	if !slices.Equal(doctorRows, registrySpecs) {
 		t.Fatalf("doctorMCPOrder %v != registered MCPSpec names %v", doctorRows, registrySpecs)
@@ -239,7 +239,7 @@ func TestRegisteredMCPSpecsRoundTrip(t *testing.T) {
 	if !slices.Equal(withoutMCP, []string{"aider"}) {
 		t.Fatalf("descriptors without MCP = %v, want [aider]", withoutMCP)
 	}
-	if tested != 51 {
-		t.Fatalf("tested %d MCP descriptors, want 51", tested)
+	if tested != 52 {
+		t.Fatalf("tested %d MCP descriptors, want 52", tested)
 	}
 }
