@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -20,6 +21,7 @@ import (
 	"github.com/vshulcz/deja-vu/internal/index"
 	"github.com/vshulcz/deja-vu/internal/model"
 	"github.com/vshulcz/deja-vu/internal/policy"
+	"github.com/vshulcz/deja-vu/internal/query"
 	"github.com/vshulcz/deja-vu/internal/search"
 	"github.com/vshulcz/deja-vu/internal/sources"
 	"github.com/vshulcz/deja-vu/internal/usage"
@@ -1003,6 +1005,198 @@ func callMCPToolRaw(dir, name string, raw json.RawMessage, served *int) (string,
 
 const mcpRecallBlameBudget = 480
 
+// projectDirAncestorsOutermost returns parent directories of path from outermost
+// down to the immediate parent, skipping the filesystem root.
+func projectDirAncestorsOutermost(path string) []string {
+	cleaned := filepath.Clean(path)
+	var parents []string
+	cur := filepath.Dir(cleaned)
+	for cur != "" {
+		next := filepath.Dir(cur)
+		if cur == next {
+			break
+		}
+		parents = append(parents, cur)
+		cur = next
+	}
+	for i, j := 0, len(parents)-1; i < j; i, j = i+1, j-1 {
+		parents[i], parents[j] = parents[j], parents[i]
+	}
+	return parents
+}
+
+// inferProjectDirFromIndex finds the repository directory for ps when
+// ResolveQueryScope had no path-resolved ProjectDir, using indexed Touched paths.
+func inferProjectDirFromIndex(dir string, ps QueryScope, pol policy.Policy) string {
+	if dir == "" || ps.ProjectDir != "" || ps.Global || len(ps.Projects) == 0 {
+		return ""
+	}
+	metas, err := index.AllMeta(dir)
+	if err != nil || len(metas) == 0 {
+		return ""
+	}
+	home := strings.TrimSpace(os.Getenv("HOME"))
+	if home != "" {
+		home = filepath.Clean(home)
+	}
+	type rootScore struct {
+		count   int
+		updated time.Time
+	}
+	scores := map[string]rootScore{}
+	for _, m := range metas {
+		if len(m.Touched) == 0 || !metaVisible(pol, policy.ActivationMCP, m) {
+			continue
+		}
+		if !query.ProjectAnyMatches(m.Project, m.From, ps.Projects) {
+			continue
+		}
+		seenInSession := map[string]bool{}
+		for _, tp := range m.Touched {
+			if !filepath.IsAbs(tp) {
+				continue
+			}
+			for _, anc := range projectDirAncestorsOutermost(tp) {
+				if home != "" && anc == home {
+					continue
+				}
+				matched := false
+				for _, name := range app.ProjectNamesForDir(anc) {
+					if query.ProjectAnyMatches(name, "", ps.Projects) {
+						matched = true
+						break
+					}
+				}
+				if !matched {
+					continue
+				}
+				fi, err := os.Stat(anc)
+				if err != nil || !fi.IsDir() || !orientClientAllowsCWD(pol, anc) {
+					continue
+				}
+				if !seenInSession[anc] {
+					seenInSession[anc] = true
+					sc := scores[anc]
+					sc.count++
+					if m.Updated.After(sc.updated) {
+						sc.updated = m.Updated
+					}
+					scores[anc] = sc
+				}
+				break
+			}
+		}
+	}
+	best := ""
+	var bestScore rootScore
+	for root, sc := range scores {
+		if best == "" || sc.count > bestScore.count ||
+			(sc.count == bestScore.count && sc.updated.After(bestScore.updated)) ||
+			(sc.count == bestScore.count && sc.updated.Equal(bestScore.updated) && root < best) {
+			best = root
+			bestScore = sc
+		}
+	}
+	return best
+}
+
+func splitTokenLineSuffix(tok string) (string, string) {
+	trimmed := strings.TrimSpace(tok)
+	trimmed = strings.Trim(trimmed, "\"'`(),;[]<>")
+	if trimmed == "" || strings.HasPrefix(trimmed, "-") || strings.Contains(trimmed, "://") {
+		return "", ""
+	}
+	base := candidatePathWithoutLine(trimmed)
+	if base == "" {
+		return "", ""
+	}
+	return base, strings.TrimPrefix(trimmed, base)
+}
+
+func resolveUniqueRepoSubpath(cwd, wantRel, suffix string) string {
+	fi, err := os.Stat(cwd)
+	if err != nil || !fi.IsDir() || filepath.Clean(cwd) == string(filepath.Separator) {
+		return ""
+	}
+	wantSlash := strings.TrimPrefix(filepath.ToSlash(filepath.Clean(wantRel)), "./")
+	if wantSlash == "" || wantSlash == "." {
+		return ""
+	}
+	const maxEntries = 4000
+	visited := 0
+	var matches []string
+	errStop := errors.New("stop walk")
+	_ = filepath.WalkDir(cwd, func(p string, d fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return nil //nolint:nilerr // unreadable entries skipped during best-effort walk
+		}
+		name := d.Name()
+		if d.IsDir() {
+			if p != cwd && (strings.HasPrefix(name, ".") || name == "node_modules" || name == "vendor" || name == "dist" || name == "build" || name == "target") {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		visited++
+		if visited > maxEntries {
+			return errStop
+		}
+		if rel, relErr := filepath.Rel(cwd, p); relErr == nil {
+			relSlash := filepath.ToSlash(rel)
+			if relSlash == wantSlash || strings.HasSuffix(relSlash, "/"+wantSlash) {
+				matches = append(matches, rel)
+				if len(matches) > 1 {
+					return errStop
+				}
+			}
+		}
+		return nil
+	})
+	if len(matches) == 1 {
+		return matches[0] + suffix
+	}
+	return ""
+}
+
+// extractRecallFileBlameTarget finds a single existing file target (including
+// unambiguous unique subpaths or basenames inside cwd) in a short recall query.
+func extractRecallFileBlameTarget(cwd, q string) string {
+	if looksLikeExistingFileForBlameIn(cwd, q) {
+		return strings.TrimSpace(q)
+	}
+	fields := strings.Fields(q)
+	if len(fields) == 0 || len(fields) > 6 {
+		return ""
+	}
+	type relCandidate struct {
+		base   string
+		suffix string
+	}
+	var candidates []relCandidate
+	for _, tok := range fields {
+		base, suffix := splitTokenLineSuffix(tok)
+		if base == "" {
+			continue
+		}
+		cleanTok := base + suffix
+		if looksLikeExistingFileForBlameIn(cwd, cleanTok) {
+			return cleanTok
+		}
+		if !filepath.IsAbs(base) && filepath.Ext(base) != "" {
+			candidates = append(candidates, relCandidate{base: base, suffix: suffix})
+		}
+	}
+	if cwd == "" {
+		return ""
+	}
+	for _, c := range candidates {
+		if resolved := resolveUniqueRepoSubpath(cwd, c.base, c.suffix); resolved != "" {
+			return resolved
+		}
+	}
+	return ""
+}
+
 // recallHeaderBlocks computes the optional live repository brief and causal file
 // blame header shared by CLI and MCP recall on the first page.
 func recallHeaderBlocks(dir, harness, project string, offset int, query string) (string, string) {
@@ -1018,9 +1212,13 @@ func recallHeaderBlocks(dir, harness, project string, offset int, query string) 
 		})
 		if ps.ProjectDir != "" {
 			checkCWD = ps.ProjectDir
+		} else if ps.ExplicitProject != "" || checkCWD == "" {
+			if inferred := inferProjectDirFromIndex(dir, ps, policy.Load()); inferred != "" {
+				checkCWD = inferred
+			}
 		}
-		if looksLikeExistingFileForBlameIn(checkCWD, query) {
-			blameHead = recallFileBlameSummary(dir, harness, project, ps, checkCWD, query)
+		if blameTarget := extractRecallFileBlameTarget(checkCWD, query); blameTarget != "" {
+			blameHead = recallFileBlameSummary(dir, harness, project, ps, checkCWD, blameTarget)
 		}
 	}
 	brief := liveRecallBriefScoped(dir, checkCWD, project, offset, query)
