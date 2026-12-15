@@ -26,7 +26,11 @@ import (
 // which is where `cursor-agent --resume` looks. "" when there is no meta.json
 // naming one.
 func CursorChatCWD(transcript string) (cwd string, verified bool) {
-	id := strings.TrimSuffix(filepath.Base(transcript), ".jsonl")
+	base := filepath.Base(transcript)
+	id := base
+	if strings.HasSuffix(strings.ToLower(base), ".jsonl") {
+		id = base[:len(base)-len(".jsonl")]
+	}
 	if id == "" || id == "." || id == ".." || strings.ContainsAny(id, `/\`) {
 		return "", false
 	}
@@ -39,14 +43,18 @@ func CursorChatCWD(transcript string) (cwd string, verified bool) {
 		var meta struct {
 			CWD string `json:"cwd"`
 		}
-		if json.Unmarshal(b, &meta) != nil || meta.CWD == "" {
+		if json.Unmarshal(trimBOM(b), &meta) != nil || meta.CWD == "" {
 			continue
 		}
-		if strings.EqualFold(CursorChatBucket(meta.CWD), bucket) {
-			return meta.CWD, true
+		dir := meta.CWD
+		if decoded, ok := fileURIPath(dir); ok {
+			dir = decoded
+		}
+		if strings.EqualFold(CursorChatBucket(dir), bucket) {
+			return dir, true
 		}
 		if cwd == "" {
-			cwd = meta.CWD
+			cwd = dir
 		}
 	}
 	return cwd, false
