@@ -65,4 +65,4 @@ git을 통해 `.deja/memory.jsonl`에 검증된 프로젝트 결정 사항과 �
 
 MIT
 
-<!-- source-sha256: 8fbcf58bc18df7e4 -->
+<!-- source-sha256: e31eb77242cf3c3d -->

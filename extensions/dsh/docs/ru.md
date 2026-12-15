@@ -93,4 +93,4 @@ node --test extensions/dsh/test/*.test.js
 
 Часть [deja-vu](https://github.com/vshulcz/deja-vu). Лицензия MIT.
 
-<!-- source-sha256: ad032216237f1052 -->
+<!-- source-sha256: c62e362820060fb7 -->

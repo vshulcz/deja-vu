@@ -1046,6 +1046,18 @@ func harnessTable() []Harness { //nolint:funlen // one entry per supported harne
 			}},
 		},
 		{
+			// Zenflow (Zencoder): desktop orchestrator keeping chats and
+			// streamed JsonPatch normalized logs in db.sqlite.
+			Name: "zenflow", Load: LoadZenflow, Files: ZenflowFiles,
+			Kinds: []FileKind{{
+				Name:      "zenflow",
+				dbBacked:  true,
+				Match:     func(p string) bool { return p == ZenflowDB() },
+				Parse:     dbParse(ParseZenflowDB, ParseZenflowDBSince),
+				ParseFrom: dbParseFrom(ParseZenflowDB, ParseZenflowDBSince),
+			}},
+		},
+		{
 			// Ante (AntigmaLabs/ante): per-session directory holding events.jsonl,
 			// meta.json and an optional dialog.json snapshot.
 			Name: "ante", Load: LoadAnte, Files: AnteSessionFiles,

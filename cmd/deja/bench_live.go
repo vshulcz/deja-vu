@@ -642,6 +642,7 @@ func detectLocalHarnessRoots(sig *benchHarnessSignals) {
 		{"codearts", sources.CodeArtsRoot()},
 		{"doubao", sources.DoubaoRoot()},
 		{"teleagent", sources.TeleAgentDataDir()},
+		{"zenflow", sources.ZenflowDB()},
 		{"qoder", sources.QoderRoot()},
 	} {
 		if statExists(pair.path) {

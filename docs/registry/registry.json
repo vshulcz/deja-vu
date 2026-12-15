@@ -4886,6 +4886,137 @@
           "proof": "fixture"
         }
       }
+    },
+    {
+      "id": "zenflow",
+      "store_paths": [
+        "~/.local/share/zenflow/db.sqlite",
+        "~/Library/Application Support/zenflow/db.sqlite",
+        "%LOCALAPPDATA%\\zenflow\\db.sqlite",
+        "${DEJA_ZENFLOW_DB}"
+      ],
+      "format_kind": "sqlite",
+      "fixture_paths": [
+        "fixtures/registry/zenflow/zenflow.sql"
+      ],
+      "parser_source": "internal/sources/zenflow.go",
+      "last_verified": "2026-12-15",
+      "display_name": "Zenflow",
+      "capabilities": {
+        "mcp": false,
+        "auto": false,
+        "skill": false,
+        "command": false,
+        "resume": false,
+        "handoff": "paste",
+        "prereq": "sqlite3"
+      },
+      "gaps": {
+        "mcp": {
+          "state": "blocked",
+          "why": "Zenflow is a desktop orchestrator whose underlying coding agents run in managed worktrees; its chat history in db.sqlite is indexed and searchable from every other agent deja serves",
+          "source": "https://github.com/vshulcz/deja-vu/issues/6667"
+        },
+        "auto": {
+          "state": "blocked",
+          "why": "Zenflow exposes no hook surface to install into, so recall cannot be wired into its turns directly; sessions still answer through the index",
+          "source": "https://github.com/vshulcz/deja-vu/issues/6667"
+        },
+        "skill": {
+          "state": "blocked",
+          "why": "Zenflow has no shared skill catalogue of its own; deja reads its db.sqlite store read-only",
+          "source": "https://github.com/vshulcz/deja-vu/issues/6667"
+        },
+        "command": {
+          "state": "blocked",
+          "why": "Zenflow has no user-definable slash commands to register /deja into",
+          "source": "https://github.com/vshulcz/deja-vu/issues/6667"
+        },
+        "resume": {
+          "state": "impossible",
+          "why": "Zenflow has no CLI that reopens a chat by id, so there is no command to hand back for resuming a session",
+          "source": "https://github.com/vshulcz/deja-vu/issues/6667"
+        }
+      },
+      "surfaces": {
+        "digest": {
+          "status": "no",
+          "proof": "blocked",
+          "note": "Zenflow has no hook or status surface a digest could be served into",
+          "source": "https://github.com/vshulcz/deja-vu/issues/6667"
+        },
+        "prompt": {
+          "status": "no",
+          "proof": "blocked",
+          "note": "no UserPromptSubmit hook exists to serve recall on",
+          "source": "https://github.com/vshulcz/deja-vu/issues/6667"
+        },
+        "pre_tool": {
+          "status": "no",
+          "proof": "blocked",
+          "note": "the desktop client exposes no PreToolUse hook surface, so a file or command decision cannot reach the model before it acts",
+          "source": "https://github.com/vshulcz/deja-vu/issues/6667"
+        },
+        "failure": {
+          "status": "no",
+          "proof": "blocked",
+          "note": "the desktop client exposes no PostToolUse hook surface, so a failed command cannot be answered from past runs",
+          "source": "https://github.com/vshulcz/deja-vu/issues/6667"
+        },
+        "compaction_reset": {
+          "status": "no",
+          "proof": "blocked",
+          "note": "no compaction hook exists; db.sqlite keeps every completed turn",
+          "source": "https://github.com/vshulcz/deja-vu/issues/6667"
+        },
+        "compaction_capture": {
+          "status": "no",
+          "proof": "blocked",
+          "note": "no hook surface to capture a compaction event from",
+          "source": "https://github.com/vshulcz/deja-vu/issues/6667"
+        },
+        "compaction_packet": {
+          "status": "no",
+          "proof": "blocked",
+          "note": "no hook surface to deliver a compaction packet through",
+          "source": "https://github.com/vshulcz/deja-vu/issues/6667"
+        },
+        "mcp": {
+          "status": "no",
+          "proof": "blocked",
+          "note": "Zenflow's chat history is indexed read-only and searchable from every MCP-capable agent deja serves",
+          "source": "https://github.com/vshulcz/deja-vu/issues/6667"
+        },
+        "handoff": {
+          "status": "partial",
+          "proof": "stand",
+          "note": "paste only: Zenflow has no CLI to reopen a chat by id, so deja prints the packet to paste",
+          "source": "https://github.com/vshulcz/deja-vu/issues/6667"
+        },
+        "session_end": {
+          "status": "no",
+          "proof": "blocked",
+          "note": "the desktop client exposes no SessionEnd hook surface to deliver a handoff or digest at",
+          "source": "https://github.com/vshulcz/deja-vu/issues/6667"
+        },
+        "rules": {
+          "status": "no",
+          "proof": "blocked",
+          "note": "the desktop client reads no rules file a third party can write; the runtime's own scope is the only instructions file",
+          "source": "https://github.com/vshulcz/deja-vu/issues/6667"
+        },
+        "statusline": {
+          "status": "no",
+          "proof": "blocked",
+          "note": "the desktop client has no status line, footer or toast a third party can write to",
+          "source": "https://github.com/vshulcz/deja-vu/issues/6667"
+        },
+        "reader": {
+          "status": "yes",
+          "proof": "fixture",
+          "note": "internal/sources/zenflow.go reads db.sqlite read-only, folds JsonPatch normalized logs, and deduplicates Claude Code executor sessions"
+        }
+      }
     }
   ]
 }

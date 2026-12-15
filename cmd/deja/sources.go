@@ -256,6 +256,7 @@ func printSourcesTo(w io.Writer, dir string) {
 		{"teleagent", sources.TeleAgentDataDir(), sources.TeleAgentDBs(), sources.TeleAgentSessionFiles, sources.LoadTeleAgent},
 		{"omnigent", sources.OmnigentDB(), []string{sources.OmnigentDB()}, func() []string { return presentFiles(sources.OmnigentDB()) }, sources.LoadOmnigent},
 		{"orca", sources.OrcaDB(), []string{sources.OrcaDB()}, func() []string { return presentFiles(sources.OrcaDB()) }, sources.LoadOrca},
+		{"zenflow", sources.ZenflowDB(), []string{sources.ZenflowDB()}, func() []string { return presentFiles(sources.ZenflowDB()) }, sources.LoadZenflow},
 		// The location is the registry, not a store: Crush keeps one store per
 		// project, under the project, and the registry is the only thing that
 		// says where they are.

@@ -492,6 +492,15 @@
       "indexed_sessions": 0
     },
     {
+      "name": "zenflow",
+      "state": "missing",
+      "paths": [
+        "<tmp>/home/.local/share/zenflow/db.sqlite"
+      ],
+      "files": 0,
+      "indexed_sessions": 0
+    },
+    {
       "name": "deja",
       "state": "missing",
       "paths": [

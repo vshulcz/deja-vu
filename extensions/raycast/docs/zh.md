@@ -51,4 +51,4 @@ cd extensions/raycast && npm install && npx ray develop
 
 [deja-vu](https://github.com/vshulcz/deja-vu) 生态组件。MIT 协议。
 
-<!-- source-sha256: 5c246cc557d4eb7a -->
+<!-- source-sha256: 55a05349284c53dc -->
