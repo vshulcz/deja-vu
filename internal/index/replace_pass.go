@@ -57,10 +57,12 @@ type replacePass struct {
 	cursorOwnerMsgs     map[string][]model.Message
 	keptOwner, keptCopy map[string]string
 	reprojected         map[string]bool
+	releasePostings     bool
 }
 
 // run reads the changed files and the copies beside them, then writes the index.
 func (rp *replacePass) run(takenFrom map[string]bool) error {
+	defer tightenGCForBuild()()
 	rereadSharedCopies(rp.removed, rp.changed, rp.files, rp.old.Sessions)
 	takenRead := 0
 	for p := range takenFrom {
@@ -942,6 +944,10 @@ func (rp *replacePass) commit() error {
 			return err
 		}
 	}
+	if rp.releasePostings {
+		rp.buckets = nil
+		rp.carried = nil
+	}
 	settleCopies(&rp.m, rp.old.Sessions, rp.changed, rp.replacements)
 	carryDatabaseStoreCursors(rp.m.Files, rp.old.Files, rp.changed)
 	setDatabaseStoreWatermarks(rp.m.Files, rp.m.Sessions)
@@ -974,6 +980,12 @@ func (rp *replacePass) commit() error {
 	// the state the last one left, and an empty one removes the carried file,
 	// as a full build would not write it (#4441).
 	fixSessions, fixKeys := fixSessionsForPass(rp.tmp, rp.old, rp.m, rp.replacements, rp.replaceKeys)
+	rp.replacements = nil
+	rp.readAhead = nil
+	rp.seenMsgs = nil
+	rp.readAgain = nil
+	rp.unreadMsgs = nil
+	rp.cursorOwnerMsgs = nil
 	mergeFixes(rp.dir, rp.tmp, sessionKeys(rp.m), fixSessions, fixKeys)
 	if len(rp.reprojected) > 0 && !rp.m.SearchOnly {
 		reprojectFixes(rp.tmp, rp.m.Sessions, rp.reprojected)

@@ -2496,7 +2496,10 @@ func findNearestPivotProse(ms []model.Message, editIdx, back, fwd int, allowReas
 	end := min(len(ms)-1, editIdx+fwd)
 	for j := start; j <= end; j++ {
 		if (ms[j].Role == "assistant" || ms[j].Role == "user") && !IsNonHumanArtifact(ms[j].Text) {
-			txt := ms[j].Text
+			txt := stripToolTelemetryLines(ms[j].Text)
+			if strings.TrimSpace(txt) == "" {
+				continue
+			}
 			scripts := expScriptMask(txt)
 			folded := foldIfHan(txt, scripts)
 			low := folded
@@ -3628,8 +3631,11 @@ func isPivotCandidateToken(tok string, quoted bool) bool {
 	if runes < 3 || runes > 48 {
 		return false
 	}
-	// Reject pure integers, versions, or hex hashes.
+	// Reject pure integers, versions, measurements, or hex hashes.
 	if isDigitsOrHex(tok) || isNumericOrVersionToken(tok) || reMeasurementToken.MatchString(tok) {
+		return false
+	}
+	if isUnquotedHyphenatedGerund(tok, quoted) {
 		return false
 	}
 	low := strings.ToLower(tok)
@@ -3637,6 +3643,48 @@ func isPivotCandidateToken(tok string, quoted bool) bool {
 		return false
 	}
 	if !quoted && !strings.ContainsAny(tok, "_-.@:") && !hasMixedOrUpper(tok) && !hasAnyDigit(tok) && runes < 4 {
+		return false
+	}
+	return true
+}
+
+func isUnquotedHyphenatedGerund(tok string, quoted bool) bool {
+	if quoted || !strings.Contains(tok, "-") {
+		return false
+	}
+	parts := strings.Split(tok, "-")
+	if len(parts) < 2 {
+		return false
+	}
+	for pi, p := range parts {
+		if p == "" {
+			return false
+		}
+		for ci := range len(p) {
+			b := p[ci]
+			if b >= 'a' && b <= 'z' {
+				continue
+			}
+			if pi == 0 && ci == 0 && b >= 'A' && b <= 'Z' {
+				continue
+			}
+			return false
+		}
+	}
+	last := strings.ToLower(parts[len(parts)-1])
+	if len(last) < 6 || !strings.HasSuffix(last, "ing") {
+		return false
+	}
+	switch last {
+	case "string", "spring", "keyring":
+		return false
+	}
+	first := strings.ToLower(parts[0])
+	switch first {
+	case "go", "py", "python", "js", "ts", "rs", "rust", "rb", "ruby",
+		"java", "commons", "apache", "spring", "aws", "gcp", "azure",
+		"otel", "opentelemetry", "eslint", "babel", "vite", "rollup",
+		"webpack", "postcss", "remark", "rehype", "shadcn", "radix":
 		return false
 	}
 	return true
@@ -3979,6 +4027,43 @@ func isConceptFillerExpSentence(es *expSentence) bool {
 	return false
 }
 
+func isToolTelemetryBannerLine(trimmed string) bool {
+	if !strings.HasPrefix(trimmed, "[") {
+		return false
+	}
+	end := strings.IndexByte(trimmed, ']')
+	if end <= 1 || end != len(trimmed)-1 {
+		return false
+	}
+	hdr := trimmed[1:end]
+	if strings.Count(hdr, "|") < 2 {
+		return false
+	}
+	return strings.Contains(hdr, "exit=") ||
+		strings.Contains(hdr, "INCOMPLETE:") ||
+		strings.Contains(hdr, "->") ||
+		reTelemetryBannerMetric.MatchString(hdr)
+}
+
+func stripToolTelemetryLines(text string) string {
+	if !strings.Contains(text, "[") || !strings.Contains(text, "|") {
+		return text
+	}
+	var kept []string
+	changed := false
+	for line := range strings.SplitSeq(text, "\n") {
+		if isToolTelemetryBannerLine(strings.TrimSpace(line)) {
+			changed = true
+			continue
+		}
+		kept = append(kept, line)
+	}
+	if !changed {
+		return text
+	}
+	return strings.Join(kept, "\n")
+}
+
 func nonCodeLines(text string) []string {
 	var out []string
 	inFence := false
@@ -3988,7 +4073,7 @@ func nonCodeLines(text string) []string {
 			inFence = !inFence
 			continue
 		}
-		if inFence || tr == "" || strings.HasPrefix(tr, "|") {
+		if inFence || tr == "" || strings.HasPrefix(tr, "|") || isToolTelemetryBannerLine(tr) {
 			continue
 		}
 		out = append(out, tr)
@@ -4576,8 +4661,11 @@ func isPureHangul(s string) bool {
 	return true
 }
 
-// reMeasurementToken matches number+unit tokens such as 120ms or 2.5gb.
-var reMeasurementToken = regexp.MustCompile(`(?i)^\d+(?:\.\d+)?(?:%|ms|us|ns|s|sec|secs|min|mins|h|hr|hrs|kb|mb|gb|tb|kib|mib|gib|fps|rpm|hz|khz|mhz|ghz)$`)
+// reMeasurementToken matches number+unit tokens such as 120ms, 402k, or 1600B.
+var reMeasurementToken = regexp.MustCompile(`(?i)^\d+(?:\.\d+)?(?:%|b|k|x|px|pt|em|rem|ms|us|ns|s|sec|secs|min|mins|h|hr|hrs|kb|mb|gb|tb|kib|mib|gib|fps|rpm|ops|qps|rps|hz|khz|mhz|ghz)$`)
+
+// reTelemetryBannerMetric matches timing or byte metrics inside bracketed tool telemetry banners.
+var reTelemetryBannerMetric = regexp.MustCompile(`(?i)\b\d+(?:\.\d+)?(?:ms|us|s|b|kb|mb)\b`)
 
 // expSyntaxStopwords holds language-syntax and ultra-generic noise words
 // excluded regardless of script/domain (no domain-specific noun blacklists).

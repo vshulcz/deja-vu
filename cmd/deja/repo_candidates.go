@@ -148,11 +148,10 @@ func runRepoCandidates(dir string, w io.Writer, args []string) error {
 	return nil
 }
 
-// collectRepoCandidates gathers candidates for the project root is, best tier
-// then newest first, with limit keeping the top; since and limit of zero mean all.
-func collectRepoCandidates(dir, root string, since time.Duration, limit int) ([]repoCandidate, error) {
+// repoCandidateScope returns the matching project name candidates and scope predicate for root.
+func repoCandidateScope(root string) ([]string, func(string) bool) {
 	names := digest.ProjectNameCandidates(root)
-	inScope := func(project string) bool {
+	return names, func(project string) bool {
 		if strings.HasPrefix(project, "repo:") {
 			return false
 		}
@@ -163,10 +162,27 @@ func collectRepoCandidates(dir, root string, since time.Duration, limit int) ([]
 		}
 		return false
 	}
-	pol := policy.Load()
-	allowed := func(path, project string) bool {
-		return pol.Allows(policy.ActivationSearch, project) && !pol.Ignored(path, project) && !sources.ExcludedProject(project)
+}
+
+// repoCandidateAllowed returns the policy filter for repo candidate extraction under act.
+func repoCandidateAllowed(pol policy.Policy, act string) func(string, string) bool {
+	return func(path, project string) bool {
+		return pol.Allows(act, project) && !pol.Ignored(path, project) && !sources.ExcludedProject(project)
 	}
+}
+
+// collectRepoCandidates gathers candidates for the project root is, best tier
+// then newest first, with limit keeping the top; since and limit of zero mean all.
+func collectRepoCandidates(dir, root string, since time.Duration, limit int) ([]repoCandidate, error) {
+	return collectRepoCandidatesWithSession(dir, root, since, limit, nil, false)
+}
+
+// collectRepoCandidatesWithSession gathers candidates for root, reusing preSession
+// candidates when hasPreSession is true to avoid rescanning session records.
+func collectRepoCandidatesWithSession(dir, root string, since time.Duration, limit int, preSession []repoCandidate, hasPreSession bool) ([]repoCandidate, error) {
+	names, inScope := repoCandidateScope(root)
+	pol := policy.Load()
+	allowed := repoCandidateAllowed(pol, policy.ActivationSearch)
 	var out []repoCandidate
 	add := func(c repoCandidate) {
 		text, _, err := repoSafeText(c.Text)
@@ -210,7 +226,11 @@ func collectRepoCandidates(dir, root string, since time.Duration, limit int) ([]
 			add(repoCandidate{Kind: inferRepoKind(m.Text), Text: m.Text, From: repoFrom("deja", m.Time), Source: "your note", tier: 0, at: m.Time})
 		}
 	}
-	if err := sessionRepoCandidates(dir, root, inScope, allowed, add); err != nil {
+	if hasPreSession {
+		for _, c := range preSession {
+			add(c)
+		}
+	} else if err := sessionRepoCandidates(dir, root, inScope, allowed, add); err != nil {
 		return nil, err
 	}
 	haveCand := make(map[string]bool, len(out)*2)
@@ -372,62 +392,100 @@ func mergeRepoCandidateInto(dst *repoCandidate, src repoCandidate) {
 // and episode conclusions, binding each to the repository files edited in that
 // episode window.
 func sessionRepoCandidates(dir, root string, inScope func(string) bool, allowed func(string, string) bool, add func(repoCandidate)) error {
+	return sessionRepoCandidatesDual(dir, root, inScope, nil, allowed, nil, add)
+}
+
+// sessionRepoCandidatesDual runs one selective record scan across sessions
+// eligible for either allowAuto or allowSearch so hook-refresh shares the I/O.
+func sessionRepoCandidatesDual(
+	dir, root string,
+	inScope func(string) bool,
+	allowAuto, allowSearch func(string, string) bool,
+	addAuto, addSearch func(repoCandidate),
+) error {
+	if addAuto == nil && addSearch == nil {
+		return nil
+	}
 	metas, err := index.AllMeta(dir)
 	if err != nil {
 		return err
 	}
 	sort.Slice(metas, func(i, j int) bool { return metas[i].Updated.After(metas[j].Updated) })
-	pick := map[string]index.SessionMeta{}
-	revoked := map[string]bool{}
-	metaFiles := map[string][]string{}
-	for _, m := range metas {
-		if m.Harness == "deja" || !inScope(m.Project) || !allowed(m.Path, m.Project) {
-			continue
+
+	selectPolicy := func(allowed func(string, string) bool) (map[string]index.SessionMeta, map[string]bool, map[string][]string) {
+		if allowed == nil {
+			return nil, nil, nil
 		}
-		for _, r := range m.Revokes {
-			revoked[strings.ToLower(strings.TrimSpace(r))] = true
-		}
-	}
-	recentBudget := 25
-	signalBudget := 150
-	for _, m := range metas {
-		if m.Harness == "deja" || !inScope(m.Project) || !allowed(m.Path, m.Project) {
-			continue
-		}
-		isSub := m.IsSpawned() || sources.IsSubagentPath(m.Path)
-		var touchedInRepo []string
-		for _, raw := range m.Touched {
-			if rel := cleanRepoRelFile(root, raw); rel != "" {
-				touchedInRepo = append(touchedInRepo, rel)
+		pick := map[string]index.SessionMeta{}
+		revoked := map[string]bool{}
+		metaFiles := map[string][]string{}
+		for _, m := range metas {
+			if m.Harness == "deja" || !inScope(m.Project) || !allowed(m.Path, m.Project) {
+				continue
+			}
+			for _, r := range m.Revokes {
+				revoked[strings.ToLower(strings.TrimSpace(r))] = true
 			}
 		}
-		touchedInRepo = sources.CleanRepoFiles(touchedInRepo)
-		if isSub && len(touchedInRepo) == 0 {
-			continue
-		}
-		key := m.Key()
-		if len(touchedInRepo) <= 4 {
-			metaFiles[key] = touchedInRepo
-		}
-		hasSignal := m.GaveUp || len(m.Rules) > 0 || (strings.TrimSpace(m.Settled) != "" && signalBudget > 0)
-		if hasSignal || recentBudget > 0 {
-			pick[key] = m
-			if !m.GaveUp && len(m.Rules) == 0 {
-				if strings.TrimSpace(m.Settled) != "" && signalBudget > 0 {
-					signalBudget--
-				} else {
-					recentBudget--
+		recentBudget := 25
+		signalBudget := 150
+		for _, m := range metas {
+			if m.Harness == "deja" || !inScope(m.Project) || !allowed(m.Path, m.Project) {
+				continue
+			}
+			isSub := m.IsSpawned() || sources.IsSubagentPath(m.Path)
+			var touchedInRepo []string
+			for _, raw := range m.Touched {
+				if rel := cleanRepoRelFile(root, raw); rel != "" {
+					touchedInRepo = append(touchedInRepo, rel)
+				}
+			}
+			touchedInRepo = sources.CleanRepoFiles(touchedInRepo)
+			if isSub && len(touchedInRepo) == 0 {
+				continue
+			}
+			key := m.Key()
+			if len(touchedInRepo) <= 4 {
+				metaFiles[key] = touchedInRepo
+			}
+			hasSignal := m.GaveUp || len(m.Rules) > 0 || (strings.TrimSpace(m.Settled) != "" && signalBudget > 0)
+			if hasSignal || recentBudget > 0 {
+				pick[key] = m
+				if !m.GaveUp && len(m.Rules) == 0 {
+					if strings.TrimSpace(m.Settled) != "" && signalBudget > 0 {
+						signalBudget--
+					} else {
+						recentBudget--
+					}
 				}
 			}
 		}
+		return pick, revoked, metaFiles
 	}
-	if len(pick) == 0 {
+
+	var pickAuto, pickSearch map[string]index.SessionMeta
+	var revokedAuto, revokedSearch map[string]bool
+	var metaFilesAuto, metaFilesSearch map[string][]string
+	if addAuto != nil {
+		pickAuto, revokedAuto, metaFilesAuto = selectPolicy(allowAuto)
+	}
+	if addSearch != nil {
+		pickSearch, revokedSearch, metaFilesSearch = selectPolicy(allowSearch)
+	}
+	unionPick := make(map[string]bool, len(pickAuto)+len(pickSearch))
+	for k := range pickAuto {
+		unionPick[k] = true
+	}
+	for k := range pickSearch {
+		unionPick[k] = true
+	}
+	if len(unionPick) == 0 {
 		return nil
 	}
 	states := map[string]*repoEpState{}
-	err = index.EachRecordInRoles(dir, []string{"user", "assistant", "edit"}, func(meta index.SessionMeta, r index.Record) {
+	err = index.EachRecordForKeysInRoles(dir, unionPick, []string{"user", "assistant", "edit"}, func(meta index.SessionMeta, r index.Record) {
 		key := meta.Key()
-		if _, ok := pick[key]; !ok {
+		if !unionPick[key] {
 			return
 		}
 		st := states[key]
@@ -453,7 +511,12 @@ func sessionRepoCandidates(dir, root string, inScope func(string) bool, allowed 
 			st.editEnds = append(st.editEnds, len(st.edits))
 		}
 		if meta.GaveUp {
-			emitGiveUpLines(meta, r, episodeFilesNear(st.edits, r.Time, metaFiles[key]), add)
+			if _, ok := pickAuto[key]; ok {
+				emitGiveUpLines(meta, r, episodeFilesNear(st.edits, r.Time, metaFilesAuto[key]), addAuto)
+			}
+			if _, ok := pickSearch[key]; ok {
+				emitGiveUpLines(meta, r, episodeFilesNear(st.edits, r.Time, metaFilesSearch[key]), addSearch)
+			}
 		}
 	})
 	if err != nil {
@@ -461,10 +524,12 @@ func sessionRepoCandidates(dir, root string, inScope func(string) bool, allowed 
 	}
 	for _, m := range metas {
 		key := m.Key()
-		if _, ok := pick[key]; !ok {
-			continue
+		if _, ok := pickAuto[key]; ok {
+			emitSessionConclusions(m, states[key], metaFilesAuto[key], revokedAuto, addAuto)
 		}
-		emitSessionConclusions(m, states[key], metaFiles[key], revoked, add)
+		if _, ok := pickSearch[key]; ok {
+			emitSessionConclusions(m, states[key], metaFilesSearch[key], revokedSearch, addSearch)
+		}
 	}
 	return nil
 }

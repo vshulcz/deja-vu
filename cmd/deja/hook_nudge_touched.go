@@ -40,6 +40,25 @@ func extractTargetQueryWords(cwd, asked string) map[string]bool {
 	return qWords
 }
 
+func hasNonASCIIHistoricalTerms(cwd, asked string) bool {
+	if strings.TrimSpace(asked) == "" {
+		return false
+	}
+	count := 0
+	for _, t := range extractHistoricalQueryTerms(asked, selfProjectWordSet(cwd)) {
+		for i := range len(t) {
+			if t[i] >= 128 {
+				count++
+				break
+			}
+		}
+		if count >= 2 {
+			return true
+		}
+	}
+	return false
+}
+
 func buildRepoFileByRel(idx repoSymbolMap) map[string]repoFileEntry {
 	if idx.numFiles == 0 {
 		return nil
@@ -607,7 +626,7 @@ func rankedTouchedConsensusLineForPrompt(dir, cwd, asked string, ranked []model.
 	pol := policy.Load()
 	projNames := cachedProjectNameCandidates(cwd)
 	qWords := extractTargetQueryWords(cwd, asked)
-	if asked != "" && len(qWords) == 0 {
+	if asked != "" && len(qWords) == 0 && !hasNonASCIIHistoricalTerms(cwd, asked) {
 		return "", ""
 	}
 	pathMemo := newTouchedPathMemo(dir, cwd)
@@ -742,7 +761,7 @@ func allowTwoTermLeafMatch(qWords map[string]bool, touched []string, fileSession
 func singleStrongSessionTouchedLineWithDF(dir, cwd, asked string, ranked []model.Session, matched, strong []int, seen, skip map[string]bool, pol policy.Policy, fileSessionDF map[string]int, hubFileCap int) (string, string) {
 	projNames := cachedProjectNameCandidates(cwd)
 	qWords := extractTargetQueryWords(cwd, asked)
-	if asked != "" && len(qWords) == 0 {
+	if asked != "" && len(qWords) == 0 && !hasNonASCIIHistoricalTerms(cwd, asked) {
 		return "", ""
 	}
 	var symIdx repoSymbolMap
@@ -763,6 +782,9 @@ func singleStrongSessionTouchedLineWithDF(dir, cwd, asked string, ranked []model
 		}
 		if i < len(strong) {
 			s0Count = strong[i]
+		}
+		if asked != "" && len(qWords) == 0 && (i >= 2 || (s0Count < 2 && m0 < 3)) {
+			continue
 		}
 		allowTwoTermLeaf := i == 0 && m0 >= 2 && s0Count == 0 && len(qWords) > 0
 		if m0 < 2 || (!allowTwoTermLeaf && s0Count < 1 && m0 < 3) {

@@ -439,7 +439,13 @@ func autoEvolveRepoMemory(dir, cwd string) {
 	if !index.HasManifest(dir) || !index.IsCurrentVersion(dir) || index.Damaged(dir) {
 		return
 	}
-	cands, err := collectRepoCandidates(dir, root, 0, 20)
+	autoEvolveRepoMemoryWithSession(dir, root, nil, false)
+}
+
+// autoEvolveRepoMemoryWithSession updates an opted-in .deja/memory.jsonl under
+// root, reusing preSession candidates when hasPreSession is true.
+func autoEvolveRepoMemoryWithSession(dir, root string, preSession []repoCandidate, hasPreSession bool) {
+	cands, err := collectRepoCandidatesWithSession(dir, root, 0, 20, preSession, hasPreSession)
 	if err != nil {
 		return
 	}

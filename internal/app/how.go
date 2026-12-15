@@ -190,8 +190,56 @@ func SortHowEntries(entries []HowEntry, terms []string) {
 	})
 }
 
+// CollapseHowScreenEntries merges entries that render to the same truncated
+// screen command line, preserving first-seen order without mutating input maps.
+func CollapseHowScreenEntries(entries []HowEntry) []HowEntry {
+	if len(entries) <= 1 {
+		return entries
+	}
+	out := make([]HowEntry, 0, len(entries))
+	byScreen := make(map[string]int, len(entries))
+	for _, e := range entries {
+		key := search.SafeCommand(HowScreenCommand(e.Command))
+		if idx, ok := byScreen[key]; ok {
+			dst := &out[idx]
+			dst.Runs += e.Runs
+			for sid, v := range e.Sessions {
+				if v {
+					dst.Sessions[sid] = true
+				}
+			}
+			if e.Last.After(dst.Last) {
+				dst.Last = e.Last
+			}
+			prevFailures := dst.Failures
+			dst.Outcomes += e.Outcomes
+			dst.Failures += e.Failures
+			switch {
+			case e.MixedExit:
+				dst.MixedExit = true
+			case e.Failures > 0 && prevFailures == 0:
+				dst.ExitCode = e.ExitCode
+			case e.Failures > 0 && prevFailures > 0 && e.ExitCode != dst.ExitCode:
+				dst.MixedExit = true
+			}
+			continue
+		}
+		cloned := e
+		cloned.Sessions = make(map[string]bool, len(e.Sessions))
+		for sid, v := range e.Sessions {
+			if v {
+				cloned.Sessions[sid] = true
+			}
+		}
+		byScreen[key] = len(out)
+		out = append(out, cloned)
+	}
+	return out
+}
+
 // WriteHowEntries renders up to limit formatted entries to w.
 func WriteHowEntries(w io.Writer, entries []HowEntry, limit int, lastSep string, opts HowRenderOptions) {
+	entries = CollapseHowScreenEntries(entries)
 	for i, e := range entries {
 		if i >= limit {
 			break

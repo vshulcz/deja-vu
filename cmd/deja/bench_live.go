@@ -837,6 +837,7 @@ var recurringDigestFramingPrefixes = []string{
 	"[this session abandoned",
 	"[stamped later",
 	"ran once in ",
+	"also worked on: ",
 	"verified here:",
 }
 
@@ -846,6 +847,9 @@ func isRecurringDigestFramingLine(trimmed string) bool {
 		if strings.HasPrefix(s, pfx) {
 			return true
 		}
+	}
+	if strings.HasPrefix(s, "ran ") && strings.Contains(s, " times in ") {
+		return true
 	}
 	return strings.Contains(s, " — verified here: ")
 }
