@@ -685,6 +685,7 @@ var compactionPlanBuilders = map[string]func(id string, safeID bool) compactionS
 	"teleagent":    compactionPlanTeleAgent,
 	"omnigent":     compactionPlanOmnigent,
 	"orca":         compactionPlanOrca,
+	"zenflow":      compactionPlanZenflow,
 	"ante":         compactionPlanAnte,
 	"deja":         compactionPlanDeja,
 }
@@ -1287,6 +1288,10 @@ func compactionPlanOrca(_ string, _ bool) compactionSearchPlan {
 	return compactionSearchPlan{dbs: []string{OrcaDB()}}
 }
 
+func compactionPlanZenflow(_ string, _ bool) compactionSearchPlan {
+	return compactionSearchPlan{dbs: []string{ZenflowDB()}}
+}
+
 func compactionPlanAnte(id string, safeID bool) compactionSearchPlan {
 	var p compactionSearchPlan
 	for _, r := range AnteRoots() {
@@ -1396,6 +1401,8 @@ func compactionDBContainsID(harness, path, id string) (checked, found bool) {
 		queries = []string{`select 1 from conversations where id='` + esc + `' limit 1`}
 	case "orca":
 		queries = []string{`select 1 from agent_session_records where session_id='` + esc + `' limit 1`}
+	case "zenflow":
+		queries = []string{`select 1 from chats where cast(id as text)='` + esc + `' limit 1`}
 	case "zed":
 		queries = []string{`select 1 from threads where id='` + esc + `' limit 1`}
 	case "kiro":

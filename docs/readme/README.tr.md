@@ -76,7 +76,7 @@ Kodlama ajanları oturum kayıtlarını zaten yerel JSONL ve SQLite depolarında
 
 | Araç | Mevcut geçmiş (ilk gün) | LLM / anahtar gerekli mi | MCP şema maliyeti / tur | 19,195 oturum indeksleme | Çalışma boyutu |
 | --- | --- | --- | --- | --- | --- |
-| **deja-vu** | **Evet** — 53 ajan (`36/100` hit@5) | **Hayır** (`$0`) | **477 token** (1 araç) | **13.6 s** (`97 ms` p50) | **18.6 MB** Go ikili dosyası, daemon yok |
+| **deja-vu** | **Evet** — 54 ajan (`36/100` hit@5) | **Hayır** (`$0`) | **477 token** (1 araç) | **13.6 s** (`97 ms` p50) | **18.6 MB** Go ikili dosyası, daemon yok |
 | [claude-mem](https://github.com/thedotmack/claude-mem) | Hayır — boş başlar (`0/100`) | Evet (model gözlemcisi) | 2,307 token (15 araç) | — (yalnızca ileriye dönük) | Bun worker + SQLite + Chroma |
 | [MemPalace](https://github.com/MemPalace/mempalace) | `mine` ile (`20/100` hit@5) | Yerel gömme modeli | 8,183 token (45 araç) | ≈3 saat (`2.6 s` p50) | 312 MB + 168 MB model + Chroma |
 | [agentmemory](https://github.com/rohitg00/agentmemory) | Claude JSONL içe aktarma (`34/100`) | İsteğe bağlı (anahtarsız BM25) | 745 token (7 araç) | 95 s (`145 ms` p50) | 689 MB npm + 28 MB motor, 4 port |
@@ -248,7 +248,7 @@ Başvuru: [CLI komutları](https://vshulcz.github.io/deja-vu/guide/commands.html
 Desteklenen 53 kodlama aracının tamamı tek bir dizini, CLI'ı ve MCP sunucusunu paylaşır (`DEJA_*_ROOT` ve üst akım ortam değişkenleri dikkate alınır; [oturum biçimi kayıt defteri](https://vshulcz.github.io/deja-vu/registry/README.html)). TRAE IDE sohbet veritabanını şifrelediği için `deja install trae-ide` kayıtları okumadan MCP ve skill kurar (IDE ayarlarında açıldığında `trae-ide-auto` hook'ları da bağlar).
 
 <!-- matrix:start -->
-Claude Code &middot; Codex CLI &middot; Cursor &middot; opencode &middot; Gemini CLI &middot; Antigravity &middot; OpenClaw &middot; Hermes &middot; Zed &middot; aider &middot; Amp &middot; Ante &middot; Cherry Studio &middot; Claw Code &middot; Cline &middot; CodeArts Desktop &middot; CodeBuddy Code &middot; CodeWhale &middot; Command Code &middot; Continue &middot; Copilot CLI &middot; VS Code Copilot Chat &middot; Crush &middot; DeepSeek Harness &middot; Devin CLI &middot; Doubao &middot; gajae-code &middot; Goose &middot; Grok Build &middot; JetBrains AI Assistant &middot; Junie &middot; Kilo Code &middot; Kimchi Coding &middot; Kimi Code &middot; Kiro &middot; MiniMax Code &middot; MiMo-Code &middot; Muse Code &middot; TeleAgent &middot; Omnigent &middot; omp (Oh My Pi) &middot; Orca &middot; pi &middot; prime-agent (PrimeIntellect) &middot; Qoder &middot; Qwen Code &middot; GigaCode CLI &middot; Reasonix &middot; Roo Code &middot; Senpi &middot; TRAE CLI &middot; Windsurf / Devin Desktop &middot; ZCode.
+Claude Code &middot; Codex CLI &middot; Cursor &middot; opencode &middot; Gemini CLI &middot; Antigravity &middot; OpenClaw &middot; Hermes &middot; Zed &middot; aider &middot; Amp &middot; Ante &middot; Cherry Studio &middot; Claw Code &middot; Cline &middot; CodeArts Desktop &middot; CodeBuddy Code &middot; CodeWhale &middot; Command Code &middot; Continue &middot; Copilot CLI &middot; VS Code Copilot Chat &middot; Crush &middot; DeepSeek Harness &middot; Devin CLI &middot; Doubao &middot; gajae-code &middot; Goose &middot; Grok Build &middot; JetBrains AI Assistant &middot; Junie &middot; Kilo Code &middot; Kimchi Coding &middot; Kimi Code &middot; Kiro &middot; MiniMax Code &middot; MiMo-Code &middot; Muse Code &middot; TeleAgent &middot; Omnigent &middot; omp (Oh My Pi) &middot; Orca &middot; pi &middot; prime-agent (PrimeIntellect) &middot; Qoder &middot; Qwen Code &middot; GigaCode CLI &middot; Reasonix &middot; Roo Code &middot; Senpi &middot; TRAE CLI &middot; Windsurf / Devin Desktop &middot; ZCode &middot; Zenflow.
 
 <details>
 <summary>Her birinin destekledikleri</summary>
@@ -308,6 +308,7 @@ Claude Code &middot; Codex CLI &middot; Cursor &middot; opencode &middot; Gemini
 | Windsurf / Devin Desktop | ✅ | ⚠ | ✅ | ✅ | ✕ | yapıştır | none |
 | ZCode | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | sqlite3 for the CLI database |
 | Zed | ✅ | ✕ | ✅ | ✅ | ✕ | yapıştır | sqlite3 + zstd |
+| Zenflow | ⚠ | ⚠ | ⚠ | ⚠ | ✕ | yapıştır | sqlite3 |
 
 ✅ çalışır &middot; — mümkün, henüz yapılmadı &middot; ✕ ajanda mekanizma yok &middot; ⚠ ajan desteği bekleniyor &middot; ? incelenmedi
 
@@ -448,4 +449,4 @@ Hata bildirimlerini [GitHub Issues](https://github.com/vshulcz/deja-vu/issues) �
 
 MIT © [Vladislav Shulcz](https://github.com/vshulcz)
 
-<!-- source-sha256: a9c74f339cc13fce -->
+<!-- source-sha256: a6f8b3b215a05ba8 -->

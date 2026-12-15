@@ -1911,6 +1911,9 @@ func TestDoctorJSONGolden(t *testing.T) {
 	// Orca's userData directory on macOS and Windows normalises to ~/.config/orca.
 	got = strings.ReplaceAll(got, "<tmp>/home/Library/Application Support/orca", "<tmp>/home/.config/orca")
 	got = strings.ReplaceAll(got, "<tmp>/home/AppData/Roaming/orca", "<tmp>/home/.config/orca")
+	// Zenflow's app data directory on macOS and Windows normalises to ~/.local/share/zenflow.
+	got = strings.ReplaceAll(got, "<tmp>/home/Library/Application Support/zenflow", "<tmp>/home/.local/share/zenflow")
+	got = strings.ReplaceAll(got, "<tmp>/home/AppData/Local/zenflow", "<tmp>/home/.local/share/zenflow")
 	// Doubao Desktop's user data directory normalises across macOS and Windows to ~/.config/Doubao.
 	got = strings.ReplaceAll(got, "<tmp>/home/Library/Application Support/Doubao", "<tmp>/home/.config/Doubao")
 	got = strings.ReplaceAll(got, "<tmp>/home/AppData/Local/Doubao/User Data", "<tmp>/home/.config/Doubao")

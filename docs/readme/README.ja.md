@@ -76,7 +76,7 @@ $ deja blame internal/auth/jwt.go:42   # 該当行を記述・変更したセッ
 
 | ツール | 既存履歴（初日から） | LLM / API キー | MCP スキーマ負荷 / ターン | 19,195 セッション構築 | ランタイム構成 |
 | --- | --- | --- | --- | --- | --- |
-| **deja-vu** | **対応** — 53 エージェント (`36/100` hit@5) | **不要** (`$0`) | **477 tokens** (1 ツール) | **13.6 s** (`97 ms` p50) | **18.6 MB** Go 単一バイナリ、デーモン不要 |
+| **deja-vu** | **対応** — 54 エージェント (`36/100` hit@5) | **不要** (`$0`) | **477 tokens** (1 ツール) | **13.6 s** (`97 ms` p50) | **18.6 MB** Go 単一バイナリ、デーモン不要 |
 | [claude-mem](https://github.com/thedotmack/claude-mem) | 非対応 — 空から記録 (`0/100`) | 必須 (モデルオブザーバ) | 2,307 tokens (15 ツール) | — (追記のみ) | Bun ワーカー + SQLite + Chroma |
 | [MemPalace](https://github.com/MemPalace/mempalace) | `mine` 経由 (`20/100` hit@5) | ローカル埋め込み | 8,183 tokens (45 ツール) | 約 3 h (`2.6 s` p50) | 312 MB + 168 MB モデル + Chroma |
 | [agentmemory](https://github.com/rohitg00/agentmemory) | Claude JSONL 取込 (`34/100`) | 任意 (キー不要 BM25) | 745 tokens (7 ツール) | 95 s (`145 ms` p50) | 689 MB npm + 28 MB エンジン, 4 ポート |
@@ -248,7 +248,7 @@ $ deja "jwt refresh token"
 全 53 のコーディングエージェントが同一のインデックス・CLI・MCP サーバーを共有します（`DEJA_*_ROOT` や各ツール独自の環境変数を尊重、[セッション形式レジストリ](https://vshulcz.github.io/deja-vu/registry/README.html)）。TRAE IDE のログは暗号化 DB にあるため、`deja install trae-ide` は会話ログを読み込まず MCP とスキル（IDE 設定後に `trae-ide-auto` でフック）を配線します。
 
 <!-- matrix:start -->
-Claude Code &middot; Codex CLI &middot; Cursor &middot; opencode &middot; Gemini CLI &middot; Antigravity &middot; OpenClaw &middot; Hermes &middot; Zed &middot; aider &middot; Amp &middot; Ante &middot; Cherry Studio &middot; Claw Code &middot; Cline &middot; CodeArts Desktop &middot; CodeBuddy Code &middot; CodeWhale &middot; Command Code &middot; Continue &middot; Copilot CLI &middot; VS Code Copilot Chat &middot; Crush &middot; DeepSeek Harness &middot; Devin CLI &middot; Doubao &middot; gajae-code &middot; Goose &middot; Grok Build &middot; JetBrains AI Assistant &middot; Junie &middot; Kilo Code &middot; Kimchi Coding &middot; Kimi Code &middot; Kiro &middot; MiniMax Code &middot; MiMo-Code &middot; Muse Code &middot; TeleAgent &middot; Omnigent &middot; omp (Oh My Pi) &middot; Orca &middot; pi &middot; prime-agent (PrimeIntellect) &middot; Qoder &middot; Qwen Code &middot; GigaCode CLI &middot; Reasonix &middot; Roo Code &middot; Senpi &middot; TRAE CLI &middot; Windsurf / Devin Desktop &middot; ZCode.
+Claude Code &middot; Codex CLI &middot; Cursor &middot; opencode &middot; Gemini CLI &middot; Antigravity &middot; OpenClaw &middot; Hermes &middot; Zed &middot; aider &middot; Amp &middot; Ante &middot; Cherry Studio &middot; Claw Code &middot; Cline &middot; CodeArts Desktop &middot; CodeBuddy Code &middot; CodeWhale &middot; Command Code &middot; Continue &middot; Copilot CLI &middot; VS Code Copilot Chat &middot; Crush &middot; DeepSeek Harness &middot; Devin CLI &middot; Doubao &middot; gajae-code &middot; Goose &middot; Grok Build &middot; JetBrains AI Assistant &middot; Junie &middot; Kilo Code &middot; Kimchi Coding &middot; Kimi Code &middot; Kiro &middot; MiniMax Code &middot; MiMo-Code &middot; Muse Code &middot; TeleAgent &middot; Omnigent &middot; omp (Oh My Pi) &middot; Orca &middot; pi &middot; prime-agent (PrimeIntellect) &middot; Qoder &middot; Qwen Code &middot; GigaCode CLI &middot; Reasonix &middot; Roo Code &middot; Senpi &middot; TRAE CLI &middot; Windsurf / Devin Desktop &middot; ZCode &middot; Zenflow.
 
 <details>
 <summary>各エージェントの対応機能</summary>
@@ -308,6 +308,7 @@ Claude Code &middot; Codex CLI &middot; Cursor &middot; opencode &middot; Gemini
 | Windsurf / Devin Desktop | ✅ | ⚠ | ✅ | ✅ | ✕ | 貼り付け | none |
 | ZCode | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | sqlite3 for the CLI database |
 | Zed | ✅ | ✕ | ✅ | ✅ | ✕ | 貼り付け | sqlite3 + zstd |
+| Zenflow | ⚠ | ⚠ | ⚠ | ⚠ | ✕ | 貼り付け | sqlite3 |
 
 ✅ 動作 &middot; — 対応可能（未実装） &middot; ✕ 仕組みなし &middot; ⚠ 上流対応待ち &middot; ? 未調査
 
@@ -448,4 +449,4 @@ PR 作成前に `make build test lint` を実行してください。詳細は [
 
 MIT © [Vladislav Shulcz](https://github.com/vshulcz)
 
-<!-- source-sha256: a9c74f339cc13fce -->
+<!-- source-sha256: a6f8b3b215a05ba8 -->

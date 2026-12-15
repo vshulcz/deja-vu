@@ -2076,6 +2076,7 @@ func TestFormatRegistryConformance(t *testing.T) {
 		"DEJA_MIMO_DB", "DEJA_MIMO_CONFIG_DIR", "MIMOCODE_HOME", "MIMOCODE_CONFIG_DIR", "MIMOCODE_DB",
 		"DEJA_OMNIGENT_ROOT", "DEJA_OMNIGENT_DB", "OMNIGENT_DATA_DIR",
 		"DEJA_ORCA_ROOT", "DEJA_ORCA_DB",
+		"DEJA_ZENFLOW_ROOT", "DEJA_ZENFLOW_DB", "DEJA_ZENFLOW_INCLUDE_REVIEWER",
 		"DEJA_CLAWCODE_ROOT", "DEJA_CLAWCODE_ROOTS", "CLAW_CONFIG_HOME",
 		"DEJA_ANTE_ROOT", "DEJA_ANTE_ROOTS", "ANTE_HOME",
 	} {
@@ -2506,6 +2507,21 @@ func parseRegistryFixtureIn(t *testing.T, id, path, work string) []model.Session
 			t.Fatalf("create sqlite fixture: %v: %s", runErr, out)
 		}
 		sessions, err = ParseOrcaDB(db)
+	case "zenflow":
+		if !SQLite3Available() {
+			t.Skip("sqlite3 not installed")
+		}
+		sql, readErr := os.ReadFile(path)
+		if readErr != nil {
+			t.Fatal(readErr)
+		}
+		db := filepath.Join(work, "db.sqlite")
+		build := exec.CommandContext(t.Context(), "sqlite3", db)
+		build.Stdin = strings.NewReader(string(sql))
+		if out, runErr := build.CombinedOutput(); runErr != nil {
+			t.Fatalf("create sqlite fixture: %v: %s", runErr, out)
+		}
+		sessions, err = ParseZenflowDB(db)
 	case "deepseek":
 		// The fixture is stored raw: the harness writes zstd frames by default,
 		// and a registry fixture that needs an external tool to read cannot be
@@ -2524,7 +2540,7 @@ func parseRegistryFixtureIn(t *testing.T, id, path, work string) []model.Session
 
 // registryFixturesWithCalls are the registry fixtures whose tool calls are
 // read into work records.
-var registryFixturesWithCalls = map[string]bool{"clawcode": true, "deepseek": true, "continue": true, "trae": true, "muse": true, "codebuddy": true, "devin": true, "junie": true, "jetbrains": true, "kimi": true, "mcode": true, "gemini": true, "omnigent": true, "orca": true, "ante": true}
+var registryFixturesWithCalls = map[string]bool{"clawcode": true, "deepseek": true, "continue": true, "trae": true, "muse": true, "codebuddy": true, "devin": true, "junie": true, "jetbrains": true, "kimi": true, "mcode": true, "gemini": true, "omnigent": true, "orca": true, "ante": true, "zenflow": true}
 
 func validateRegistrySessions(t *testing.T, id string, sessions []model.Session) {
 	t.Helper()

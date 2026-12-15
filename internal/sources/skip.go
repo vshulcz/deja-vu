@@ -104,6 +104,8 @@ func SkipReason(harness string) string {
 		present = fileExists(OmnigentDB())
 	case "orca":
 		present = fileExists(OrcaDB())
+	case "zenflow":
+		present = fileExists(ZenflowDB())
 	}
 	// Checked after the store: a harness with no database on this machine has
 	// nothing to explain, and asking sqlite3 would cost a process for nothing.

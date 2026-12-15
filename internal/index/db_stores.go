@@ -91,6 +91,7 @@ func stampDatabaseStores(files map[string]FileState, sessions map[string]Session
 	setStoreLastUpdated(files, sessions, "devin", sources.DevinLegacySessionsDB())
 	setStoreLastUpdated(files, sessions, "omnigent", sources.OmnigentDB())
 	setStoreLastUpdated(files, sessions, "orca", sources.OrcaDB())
+	setStoreLastUpdated(files, sessions, "zenflow", sources.ZenflowDB())
 }
 
 // captureDatabaseStoreCursors snapshots rowid cursors for readable database
