@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -162,6 +163,25 @@ func zenflowClaudeSessionIDs() map[string]bool {
 	return ids
 }
 
+func zenflowMatchedClaudeIDsSQL(db string) string {
+	claudeIDs := zenflowClaudeSessionIDs()
+	if len(claudeIDs) == 0 {
+		return ""
+	}
+	out, err := sqliteOutput(db, "select distinct session_id from executor_sessions where session_id is not null and session_id <> ''")
+	if err != nil {
+		return ""
+	}
+	var matched []string
+	for line := range strings.SplitSeq(string(out), "\n") {
+		id := strings.TrimSpace(line)
+		if id != "" && claudeIDs[id] {
+			matched = append(matched, "'"+sqlEscape(id)+"'")
+		}
+	}
+	return strings.Join(matched, ",")
+}
+
 func parseZenflowDBWhere(db, extraWhere string) ([]model.Session, error) {
 	if fi, err := os.Stat(db); err != nil || fi.Size() == 0 {
 		return nil, nil
@@ -191,18 +211,16 @@ func parseZenflowDBWhere(db, extraWhere string) ([]model.Session, error) {
 		logsOrder = ", l.rowid"
 	}
 
-	execSessExpr := "''"
-	var claudeIDs map[string]bool
+	dedupFilter := ""
 	switch zenflowDetectExecutorSessions(db) {
+	case zenflowExecNone:
 	case zenflowExecByProcess:
-		claudeIDs = zenflowClaudeSessionIDs()
-		if len(claudeIDs) > 0 {
-			execSessExpr = "coalesce((select es.session_id from executor_sessions es where es.execution_process_id = ep.id and es.session_id is not null and es.session_id <> '' limit 1), '')"
+		if inList := zenflowMatchedClaudeIDsSQL(db); inList != "" {
+			dedupFilter = " and coalesce((select es.session_id from executor_sessions es where es.execution_process_id = ep.id and es.session_id is not null and es.session_id <> '' limit 1), '') not in (" + inList + ")"
 		}
 	case zenflowExecByChat:
-		claudeIDs = zenflowClaudeSessionIDs()
-		if len(claudeIDs) > 0 {
-			execSessExpr = "coalesce((select es.session_id from executor_sessions es where es.chat_id = c.id and es.session_id is not null and es.session_id <> '' limit 1), '')"
+		if inList := zenflowMatchedClaudeIDsSQL(db); inList != "" {
+			dedupFilter = " and coalesce((select es.session_id from executor_sessions es where es.chat_id = c.id and es.session_id is not null and es.session_id <> '' limit 1), '') not in (" + inList + ")"
 		}
 	}
 
@@ -221,7 +239,6 @@ func parseZenflowDBWhere(db, extraWhere string) ([]model.Session, error) {
 		`'exec_completed',coalesce(cast(ep.completed_at as text),''),` +
 		`'prompt',coalesce(json_extract(ep.executor_action,'$.typ.prompt'),''),` +
 		`'action_type',coalesce(json_extract(ep.executor_action,'$.typ.type'),''),` +
-		`'exec_session_id',` + execSessExpr + `,` +
 		`'logs',` + logsExpr + `)` +
 		` from execution_processes ep` +
 		` join chats c on c.id = ep.chat_id` +
@@ -229,6 +246,7 @@ func parseZenflowDBWhere(db, extraWhere string) ([]model.Session, error) {
 		` where ep.run_reason = 'codingagent'` +
 		` and ep.completed_at is not null and ep.completed_at <> ''` +
 		roleFilter +
+		dedupFilter +
 		extraWhere +
 		` order by c.created_at, c.id, ep.created_at, ep.rowid` + logsOrder
 
@@ -247,26 +265,22 @@ func parseZenflowDBWhere(db, extraWhere string) ([]model.Session, error) {
 	var curExecCompleted time.Time
 	var curPrompt string
 	var curActionType string
-	var curExecSkipped bool
 
 	flushExec := func() {
 		if cur == nil || curExecID == "" {
 			return
 		}
-		if !curExecSkipped {
-			if !curExecCreated.IsZero() {
-				cur.Touch(curExecCreated)
-			}
-			if !curExecCompleted.IsZero() {
-				cur.Touch(curExecCompleted)
-			}
-			emitZenflowTurn(cur, curPrompt, curActionType, curExecCreated, curExecCompleted, curPatch)
+		if !curExecCreated.IsZero() {
+			cur.Touch(curExecCreated)
 		}
+		if !curExecCompleted.IsZero() {
+			cur.Touch(curExecCompleted)
+		}
+		emitZenflowTurn(cur, curPrompt, curActionType, curExecCreated, curExecCompleted, curPatch)
 		curExecID = ""
 		curPatch = nil
 		curPrompt = ""
 		curActionType = ""
-		curExecSkipped = false
 	}
 
 	flushChat := func() {
@@ -300,7 +314,6 @@ func parseZenflowDBWhere(db, extraWhere string) ([]model.Session, error) {
 			ExecCompleted string `json:"exec_completed"`
 			Prompt        string `json:"prompt"`
 			ActionType    string `json:"action_type"`
-			ExecSessionID string `json:"exec_session_id"`
 			Logs          string `json:"logs"`
 		}
 		if err := dec.Decode(&r); err != nil {
@@ -336,13 +349,10 @@ func parseZenflowDBWhere(db, extraWhere string) ([]model.Session, error) {
 			curExecCompleted = parseZenflowTime(r.ExecCompleted)
 			curPrompt = r.Prompt
 			curActionType = r.ActionType
-			curExecSkipped = r.ExecSessionID != "" && claudeIDs[r.ExecSessionID]
-			if !curExecSkipped {
-				curPatch = &zenflowPatchState{}
-			}
+			curPatch = &zenflowPatchState{}
 		}
 
-		if !curExecSkipped && r.Logs != "" {
+		if r.Logs != "" {
 			curPatch.FoldLogs(r.Logs)
 		}
 	}
@@ -611,7 +621,7 @@ func (s *zenflowPatchState) applyOp(op zenflowPatchOp) {
 
 	if op.Op == "remove" {
 		if idx < len(s.entries) {
-			s.entries[idx] = zenflowEntry{dropped: true}
+			s.entries = slices.Delete(s.entries, idx, idx+1)
 		}
 		return
 	}
@@ -620,13 +630,19 @@ func (s *zenflowPatchState) applyOp(op zenflowPatchOp) {
 	}
 
 	entry := parseZenflowNormalizedEntry(op.Value)
-	if idx < len(s.entries) {
-		s.entries[idx] = entry
-	} else {
+	if op.Op == "add" {
+		if idx < len(s.entries) {
+			s.entries = slices.Insert(s.entries, idx, entry)
+			return
+		}
 		for len(s.entries) < idx {
 			s.entries = append(s.entries, zenflowEntry{dropped: true})
 		}
 		s.entries = append(s.entries, entry)
+		return
+	}
+	if idx < len(s.entries) {
+		s.entries[idx] = entry
 	}
 }
 

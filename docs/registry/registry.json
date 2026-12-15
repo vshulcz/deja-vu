@@ -4954,13 +4954,13 @@
         "pre_tool": {
           "status": "no",
           "proof": "blocked",
-          "note": "no PreToolUse hook exists",
+          "note": "the desktop client exposes no PreToolUse hook surface, so a file or command decision cannot reach the model before it acts",
           "source": "https://github.com/vshulcz/deja-vu/issues/6667"
         },
         "failure": {
           "status": "no",
           "proof": "blocked",
-          "note": "no PostToolUse hook exists",
+          "note": "the desktop client exposes no PostToolUse hook surface, so a failed command cannot be answered from past runs",
           "source": "https://github.com/vshulcz/deja-vu/issues/6667"
         },
         "compaction_reset": {
@@ -4996,19 +4996,19 @@
         "session_end": {
           "status": "no",
           "proof": "blocked",
-          "note": "no SessionEnd hook exists",
+          "note": "the desktop client exposes no SessionEnd hook surface to deliver a handoff or digest at",
           "source": "https://github.com/vshulcz/deja-vu/issues/6667"
         },
         "rules": {
           "status": "no",
           "proof": "blocked",
-          "note": "Zenflow reads no standalone rules file",
+          "note": "the desktop client reads no rules file a third party can write; the runtime's own scope is the only instructions file",
           "source": "https://github.com/vshulcz/deja-vu/issues/6667"
         },
         "statusline": {
           "status": "no",
           "proof": "blocked",
-          "note": "no status line surface to write to",
+          "note": "the desktop client has no status line, footer or toast a third party can write to",
           "source": "https://github.com/vshulcz/deja-vu/issues/6667"
         },
         "reader": {

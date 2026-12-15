@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -205,5 +206,78 @@ func TestZenflowEmptyAndUnrelatedDB(t *testing.T) {
 	}
 	if len(ss) != 0 {
 		t.Fatalf("sessions = %d, want 0", len(ss))
+	}
+}
+
+func TestZenflowJsonPatchRFC6902ArrayShift(t *testing.T) {
+	logs := strings.Join([]string{
+		`[{"op":"add","path":"/entries/0","value":{"type":"NORMALIZED_ENTRY","content":{"entry_type":{"type":"assistant_message"},"content":"entry-A"}}}]`,
+		`[{"op":"add","path":"/entries/1","value":{"type":"NORMALIZED_ENTRY","content":{"entry_type":{"type":"assistant_message"},"content":"entry-B"}}}]`,
+		`[{"op":"remove","path":"/entries/0"}]`,
+		`[{"op":"replace","path":"/entries/0","value":{"type":"NORMALIZED_ENTRY","content":{"entry_type":{"type":"assistant_message"},"content":"entry-B-replaced"}}}]`,
+		`[{"op":"add","path":"/entries/0","value":{"type":"NORMALIZED_ENTRY","content":{"entry_type":{"type":"assistant_message"},"content":"entry-C-inserted"}}}]`,
+	}, "\n")
+
+	var st zenflowPatchState
+	st.FoldLogs(logs)
+	if len(st.entries) != 2 {
+		t.Fatalf("entries len = %d, want 2: %#v", len(st.entries), st.entries)
+	}
+	if st.entries[0].text != "entry-C-inserted" || st.entries[1].text != "entry-B-replaced" {
+		t.Fatalf("entries = [%q, %q], want [\"entry-C-inserted\", \"entry-B-replaced\"]", st.entries[0].text, st.entries[1].text)
+	}
+}
+
+func TestZenflowSkippedClaudeSessionDoesNotMaterializeLogs(t *testing.T) {
+	if !SQLite3Available() {
+		t.Skip("sqlite3 not installed")
+	}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("DEJA_CLAUDE_ROOT", "")
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
+
+	claudeSessID := "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+	claudeProj := filepath.Join(home, ".claude", "projects", "-tmp-big")
+	if err := os.MkdirAll(claudeProj, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(claudeProj, claudeSessID+".jsonl"), []byte("{}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	dir := t.TempDir()
+	db := filepath.Join(dir, "db.sqlite")
+	bigPadding := strings.Repeat("x", 2<<20)
+	sql := `
+CREATE TABLE chats (id TEXT PRIMARY KEY, task_id TEXT, chat_role TEXT, container_ref TEXT, created_at TEXT);
+CREATE TABLE execution_processes (id TEXT PRIMARY KEY, chat_id TEXT, run_reason TEXT, executor_action TEXT, created_at TEXT, completed_at TEXT, status TEXT);
+CREATE TABLE execution_process_normalized_logs (execution_id TEXT, logs TEXT);
+CREATE TABLE executor_sessions (id TEXT PRIMARY KEY, execution_process_id TEXT, session_id TEXT);
+INSERT INTO chats VALUES ('c-dup', NULL, 'main', '/tmp/big', '2026-09-16T08:00:00Z');
+INSERT INTO execution_processes VALUES ('e-dup', 'c-dup', 'codingagent', '{"typ":{"type":"CodingAgentInitialRequest","prompt":"Skipped"}}', '2026-09-16T08:00:01Z', '2026-09-16T08:00:10Z', 'completed');
+INSERT INTO execution_process_normalized_logs VALUES ('e-dup', '` + bigPadding + `');
+INSERT INTO executor_sessions VALUES ('es-dup', 'e-dup', '` + claudeSessID + `');
+`
+	seed := exec.CommandContext(t.Context(), "sqlite3", db)
+	seed.Stdin = strings.NewReader(sql)
+	if out, err := seed.CombinedOutput(); err != nil {
+		t.Fatalf("seed db: %v: %s", err, out)
+	}
+
+	runtime.GC()
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	ss, err := ParseZenflowDB(db)
+	runtime.ReadMemStats(&after)
+	if err != nil {
+		t.Fatalf("ParseZenflowDB: %v", err)
+	}
+	if len(ss) != 0 {
+		t.Fatalf("sessions = %d, want 0", len(ss))
+	}
+	if alloc := after.TotalAlloc - before.TotalAlloc; alloc >= 2<<20 {
+		t.Fatalf("TotalAlloc = %d bytes (>= 2 MiB), skipped logs blob was materialized", alloc)
 	}
 }
