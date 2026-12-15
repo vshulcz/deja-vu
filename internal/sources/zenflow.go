@@ -125,7 +125,7 @@ func zenflowDetectExecutorSessions(db string) zenflowExecSessionCol {
 		return zenflowExecNone
 	}
 	var hasProc, hasChat, hasSess bool
-	for _, line := range strings.Split(string(out), "\n") {
+	for line := range strings.SplitSeq(string(out), "\n") {
 		switch strings.TrimSpace(line) {
 		case "execution_process_id":
 			hasProc = true
