@@ -188,12 +188,10 @@ func TestCrushTurnUnregisteredParentDBWalk(t *testing.T) {
 		t.Errorf("Failure/ID = (%q, %q), want (%q, %q)", got.Failure, got.FailureID, "test err\nExit code 1", "call_walk")
 	}
 
-	orphan := filepath.Join(t.TempDir(), "orphan", "dir")
-	if err := os.MkdirAll(orphan, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if empty := CrushTurn(orphan, "s-walk"); empty != (CrushTurnState{}) {
-		t.Errorf("expected empty CrushTurnState for orphan dir, got %+v", empty)
+	// Non-existent path exercises canonicalCrushPath fallback and root walk termination.
+	missing := filepath.Join(t.TempDir(), "does-not-exist", "nested")
+	if empty := CrushTurn(missing, "s-walk"); empty != (CrushTurnState{}) {
+		t.Errorf("expected empty CrushTurnState for missing dir, got %+v", empty)
 	}
 }
 
@@ -204,6 +202,7 @@ func TestCrushTurnSymlinkAndUncleanedProjectRoots(t *testing.T) {
 		base := t.TempDir()
 		outerProj := filepath.Join(base, "workspace")
 		innerProj := filepath.Join(outerProj, "app")
+		unrelatedProj := filepath.Join(base, "other")
 		nestedCWD := filepath.Join(innerProj, "pkg")
 		if err := os.MkdirAll(nestedCWD, 0o755); err != nil {
 			t.Fatal(err)
@@ -221,6 +220,8 @@ func TestCrushTurnSymlinkAndUncleanedProjectRoots(t *testing.T) {
 		uncleanedOuter := outerProj + sep + "." + sep + "." + sep + "." + sep + "." + sep
 		doc := map[string]any{
 			"projects": []any{
+				map[string]any{"path": ""},
+				map[string]any{"path": unrelatedProj},
 				map[string]any{"path": uncleanedOuter},
 				map[string]any{"path": innerProj + sep},
 			},
