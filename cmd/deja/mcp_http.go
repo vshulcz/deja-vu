@@ -136,19 +136,20 @@ func isLoopbackHost(host string) bool {
 	if err != nil {
 		return false
 	}
-	// Validate the zone suffix when present.  netip.ParseAddr accepts "::1%"
-	// (empty zone) and returns zone == ""; catch that case by checking whether
-	// the stripped host still contains '%' even when no zone was parsed.
-	// Also reject any zone that contains '%', '/', whitespace, or control bytes.
+	// Validate the zone suffix when present.
+	// RFC 4007 zone IDs are only valid on IPv6 scoped addresses; reject
+	// IPv4-mapped IPv6 literals with a zone (e.g. "::ffff:127.0.0.1%lo0").
+	// Also reject zones containing '%', '/', whitespace, or control bytes.
 	if zone := addr.Zone(); zone != "" {
+		if addr.Is4In6() {
+			return false
+		}
 		for i := range len(zone) {
 			b := zone[i]
 			if b == '%' || b == '/' || b <= 0x20 || b == 0x7f {
 				return false
 			}
 		}
-	} else if strings.Contains(h, "%") {
-		return false // empty zone suffix (e.g. "::1%") is invalid
 	}
 	return addr.Unmap().IsLoopback()
 }

@@ -76,9 +76,13 @@ func TestIsLoopbackHostIPv6Zone(t *testing.T) {
 		{"::1%", false},
 		{"[::1%]", false},
 		// Malformed zone contents.
-		{"::1%%", false},         // '%' in zone
-		{"::1%lo0/evil", false},  // '/' in zone
+		{"::1%%", false},        // '%' in zone
+		{"::1%lo0/evil", false}, // '/' in zone
 		{"::1%lo0 x", false},    // space in zone
+		// IPv4-mapped IPv6 with a zone must be rejected (RFC 4007 zones are for
+		// scoped IPv6 addresses only).
+		{"::ffff:127.0.0.1%lo0", false},
+		{"[::ffff:127.0.0.1%lo0]", false},
 	} {
 		got := isLoopbackHost(h.host)
 		if got != h.want {
