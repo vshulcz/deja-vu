@@ -52,7 +52,7 @@ $ deja blame internal/auth/jwt.go:42   # 追踪是哪次智能体会话编写或
 
 编程智能体已经把对话记录保存在本地 JSONL 和 SQLite 存储中（`~/.claude`、`~/.codex`、Cursor `state.vscdb`、OpenCode、Gemini CLI、Hermes 以及其余已接入的客户端）。`deja` 直接原地索引这些历史记录，写入 `~/.cache/deja` 下的只追加倒排索引，并通过终端 TUI、CLI、MCP 服务器和生命周期 hooks 对外提供统一记忆。
 
-- **安装即用，追溯已有历史。** 无需后台捕获守护进程或 API 密钥，安装后即可立刻检索全部 [五十四个编程智能体](#supported-harnesses) 的存量会话。
+- **安装即用，追溯已有历史。** 无需后台捕获守护进程或 API 密钥，安装后即可立刻检索全部 [五十五个编程智能体](#supported-harnesses) 的存量会话。
 - **跨 `/compact` 与上下文重置留存记忆。** 在压缩开始前提取待办任务、已敲定决策、相关文件与验证命令，并在下一轮触发时注入有界恢复包（[详情](../compaction.md)）。
 - **跨智能体无缝交接（`deja handoff`）。** 把目标、持久约束、改动文件、已通过校验及未完成事项在智能体之间交接。
 - **跨机器加密 SSH 同步（`deja sync ssh`）。** 通过一条 SSH 命令在本地工作站与远程开发机之间同步加密会话增量、固定记忆与删除标记。
@@ -251,7 +251,7 @@ $ deja "jwt refresh token"
 
 ## 支持的智能体
 
-全部五十四个编程智能体共用同一份本地索引、CLI 与 MCP 服务（支持 `DEJA_*_ROOT` 与上游目录环境变量；详见[会话格式注册表](https://vshulcz.github.io/deja-vu/registry/README.html)）。TRAE IDE 的聊天库采用加密存储，因此 `deja install trae-ide` 负责接入 MCP 与 skill（在 IDE 设置启用后可通过 `trae-ide-auto` 挂载 hooks），不做库文件解析。
+全部五十五个编程智能体共用同一份本地索引、CLI 与 MCP 服务（支持 `DEJA_*_ROOT` 与上游目录环境变量；详见[会话格式注册表](https://vshulcz.github.io/deja-vu/registry/README.html)）。TRAE IDE 的聊天库采用加密存储，因此 `deja install trae-ide` 负责接入 MCP 与 skill（在 IDE 设置启用后可通过 `trae-ide-auto` 挂载 hooks），不做库文件解析。
 
 <!-- matrix:start -->
 Claude Code &middot; Codex CLI &middot; Cursor &middot; opencode &middot; Gemini CLI &middot; Antigravity &middot; OpenClaw &middot; Hermes &middot; Zed &middot; aider &middot; Amp &middot; Ante &middot; FreeHand &middot; Cherry Studio &middot; Claw Code &middot; Cline &middot; CodeArts Desktop &middot; CodeBuddy Code &middot; CodeWhale &middot; Command Code &middot; Continue &middot; Copilot CLI &middot; VS Code Copilot Chat &middot; Crush &middot; DeepSeek Harness &middot; Devin CLI &middot; Doubao &middot; gajae-code &middot; Goose &middot; Grok Build &middot; JetBrains AI Assistant &middot; Junie &middot; Kilo Code &middot; Kimchi Coding &middot; Kimi Code &middot; Kiro &middot; MiniMax Code &middot; MiMo-Code &middot; Muse Code &middot; TeleAgent &middot; Omnigent &middot; omp (Oh My Pi) &middot; Orca &middot; pi &middot; prime-agent (PrimeIntellect) &middot; Qoder &middot; Qwen Code &middot; GigaCode CLI &middot; Reasonix &middot; Roo Code &middot; Senpi &middot; TRAE CLI &middot; Windsurf / Devin Desktop &middot; ZCode &middot; Zenflow.
@@ -456,4 +456,4 @@ rm -rf ~/.cache/deja ~/.local/share/deja ~/.config/deja
 
 MIT © [Vladislav Shulcz](https://github.com/vshulcz)
 
-<!-- source-sha256: bf8ba09ab9e72b2a -->
+<!-- source-sha256: cf703d39ec0cc16e -->

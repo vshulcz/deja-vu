@@ -102,4 +102,4 @@ openclaw config set plugins.entries.deja-vu.hooks.allowConversationAccess true
 
 [deja-vu](https://github.com/vshulcz/deja-vu) の一部です。MIT。
 
-<!-- source-sha256: 0e7ac63f52c8457c -->
+<!-- source-sha256: f26e1a8dc08bca09 -->

@@ -77,4 +77,4 @@ MIT
 
 [deja-vu](https://github.com/vshulcz/deja-vu)의 일부입니다. MIT.
 
-<!-- source-sha256: 08980ad80b58a742 -->
+<!-- source-sha256: e71d2eec1a2edfe5 -->

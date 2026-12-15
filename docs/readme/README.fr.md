@@ -450,4 +450,4 @@ Signalez les bugs dans [GitHub Issues](https://github.com/vshulcz/deja-vu/issues
 
 MIT © [Vladislav Shulcz](https://github.com/vshulcz)
 
-<!-- source-sha256: bf8ba09ab9e72b2a -->
+<!-- source-sha256: cf703d39ec0cc16e -->

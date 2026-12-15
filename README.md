@@ -5,7 +5,7 @@
   </picture>
 </p>
 
-<p align="center"><b>Instant local memory for 54 coding agents — reads the session logs already on your disk.</b><br>
+<p align="center"><b>Instant local memory for 55 coding agents — reads the session logs already on your disk.</b><br>
 Cross-agent handoff &middot; encrypted SSH sync across machines &middot; <b>0</b> LLM calls, <b>$0</b> API cost &middot; SQLite FTS5 &middot; one Go binary.</p>
 
 <!-- lang-switcher:start -->
@@ -41,7 +41,7 @@ curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh | s
 <!-- install-hero:end -->
 
 ```sh
-$ deja "jwt refresh token"             # lexical + structural search across 54 coding agents
+$ deja "jwt refresh token"             # lexical + structural search across 55 coding agents
 $ deja handoff --to codex              # transfer goal, decisions & open work across agents
 $ deja sync ssh devbox                 # encrypted session & memory sync across machines
 $ deja restore internal/auth/jwt.go    # recover an edit span replaced before git commit
@@ -397,7 +397,7 @@ deja bench read       # SQLite store parser scaling benchmark
 
 | Model | History before install | Capture step | Runtime dependency | File recovery |
 | --- | --- | --- | --- | --- |
-| **deja-vu** (transcript index) | Full existing stores across 54 harnesses | None | Single Go binary | `deja restore <path>` |
+| **deja-vu** (transcript index) | Full existing stores across 55 harnesses | None | Single Go binary | `deja restore <path>` |
 | Record-forward MCP servers | Starts empty from install | Explicit writes / observer hooks | Background worker / LLM calls | No |
 | Raw transcript grep | Full logs | None | Manual search, high noise | No |
 
