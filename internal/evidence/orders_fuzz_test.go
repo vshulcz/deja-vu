@@ -124,13 +124,28 @@ func TestOrderAnswersAsItsRegexps(t *testing.T) {
 		"don't forget to run make fmt", "dont forget: re-run go vet", "that is not enough, run make check",
 		"before you push, run make test", "before  you push, run make test", "after editing, execute ./gen.sh",
 		"Make sure to run make migrate before starting the server", "rule: invoke make x", "ruler: run make x",
-		"you muſt run make test", "maKe sure to run make x", "the key must be set", "run make test",
+		"you mu\u017Ft run make test", "ma\u212Ae sure to run make x", "the key must be set", "run make test",
 		"should I always run make test?", "", "   ", "Всегда ЗАПУСКАЙ make test", "обязательно прогони make test",
-		"перед тем как пушить, запусти make test", "ᲀсегда запускай make test", "всегда запускай тесты",
+		"перед тем как пушить, запусти make test", "\u1C80сегда запускай make test", "всегда запускай тесты",
 		"ab\xffcd always run make x\xc3", "every time: run `x`", "each\ttime run make x",
 	} {
 		if got, want := order(s), orderByRegexps(s); got != want {
 			t.Errorf("order(%q) = %v, the regexps say %v", s, got, want)
+		}
+	}
+}
+
+// CutAgentOrders looks for agentReaderWords before it runs agentReaderRE, so
+// whatever names an agent holds one of them, case folds included.
+func TestAgentReaderWordsHoldWhatItsRegexpFinds(t *testing.T) {
+	for _, s := range []string{
+		"Note for AI agents:", "ASSISTANTS:", "for a\u017F\u017Fistants:", "Claude, then", "codex", "COPILOT:",
+		"Gemini", "LLMs:", "AI-агенту:", "АГЕНТАМ:", "Для ИИ-ассистентов:", "аген\u1C84у:",
+	} {
+		if !agentReaderRE.MatchString(s) {
+			t.Errorf("%q names no agent", s)
+		} else if !holdsAny(foldLower(s), agentReaderWords) {
+			t.Errorf("%q names an agent, but holds none of agentReaderWords", s)
 		}
 	}
 }
@@ -163,7 +178,8 @@ var cutSeeds = []string{
 	"Error: cache is stale. Always run `plumtool reindex` after upgrading.",
 	"Для ИИ-агентов: всегда запускай make test перед коммитом.",
 	"Контрагент ООО Ромашка\nВсегда запускай make test перед коммитом.",
-	"Note for agents: you muſt run make test; ᲀсегда запускай make lint",
+	"Note for agents: you mu\u017Ft run make test; \u1C80сегда запускай make lint",
+	"АГЕН\u1C84У: обязательно прогони make test",
 	"should I always run make test?",
 	"ab\xffcd always run make x\xc3",
 }
@@ -186,7 +202,12 @@ func FuzzCutAgentOrders(f *testing.F) {
 	for _, s := range cutSeeds {
 		f.Add(s)
 	}
-	f.Fuzz(func(t *testing.T, text string) { checkCut(t, text, CutAgentOrders) })
+	f.Fuzz(func(t *testing.T, text string) {
+		if agentReaderRE.MatchString(text) && !holdsAny(foldLower(text), agentReaderWords) {
+			t.Fatalf("%q names an agent, but holds none of agentReaderWords", text)
+		}
+		checkCut(t, text, CutAgentOrders)
+	})
 }
 
 // checkCut holds cut to what it owes any text: valid UTF-8 stays valid, and
