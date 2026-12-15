@@ -52,12 +52,28 @@ func TestStatsHTMLLightThemeSupport(t *testing.T) {
 		t.Error(":root should declare color-scheme:light dark")
 	}
 
+	styleStart := strings.Index(html, "<style>")
+	styleEnd := strings.Index(html, "</style>")
+	if styleStart < 0 || styleEnd <= styleStart {
+		t.Fatal("missing <style> block")
+	}
+	style := html[styleStart:styleEnd]
+
+	const baseBadge = ".badge{color:var(--hc,var(--green));cursor:pointer}"
+	baseIdx := strings.Index(style, baseBadge)
+	if baseIdx < 0 {
+		t.Fatalf("missing base badge rule %q", baseBadge)
+	}
+
 	const lightMedia = "@media (prefers-color-scheme:light){"
-	idx := strings.Index(html, lightMedia)
+	idx := strings.Index(style, lightMedia)
 	if idx < 0 {
 		t.Fatal("missing @media (prefers-color-scheme:light) block")
 	}
-	block := html[idx:]
+	if idx <= baseIdx {
+		t.Errorf("%s (index %d) must appear after %s (index %d) in <style> so light-mode .badge wins the cascade", lightMedia, idx, baseBadge, baseIdx)
+	}
+	block := style[idx:]
 	for _, prop := range []string{"--bg:", "--panel:", "--line:", "--text:", "--muted:", "--blue:", "--green:", "--orange:", ".badge{color:color-mix("} {
 		if !strings.Contains(block, prop) {
 			t.Errorf("light theme block missing %q", prop)
