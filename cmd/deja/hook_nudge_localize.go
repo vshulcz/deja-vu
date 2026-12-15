@@ -267,7 +267,8 @@ func promptTaskTargetsLine(dir, cwd, asked string, seen, skip map[string]bool) (
 	targetAsked := stripExistingExplicitFileRefs(cwd, asked)
 	focused, codeSpans, quotedPhrases := focusTaskPrompt(targetAsked)
 	words := append(extractPromptASCIIWords(focused), extractPromptCrossScriptASCIIWords(focused)...)
-	if len(words) == 0 && len(codeSpans) == 0 && len(quotedPhrases) == 0 {
+	if len(words) == 0 && len(codeSpans) == 0 && len(quotedPhrases) == 0 &&
+		(dir == "" || !hasNonASCIIHistoricalTerms(cwd, targetAsked)) {
 		return "", nil
 	}
 	idx := hookRepoSymbolMap(dir, cwd)
@@ -423,7 +424,53 @@ func lookupStemVariants(idx *repoSymbolMap, stem string, minLen int) []string {
 }
 
 func lookupStemSuffixVariants(idx *repoSymbolMap, suffix string) []string {
-	if len(suffix) < 10 {
+	if idx == nil || len(suffix) < 10 {
+		return nil
+	}
+	if idx.byStemSuffix == nil {
+		return lookupStemSuffixVariantsLinear(idx, suffix)
+	}
+	var cand [3]int
+	n := 0
+	addBucket := func(key string) bool {
+		for _, fi := range idx.byStemSuffix[key] {
+			if slices.Contains(cand[:n], fi) {
+				continue
+			}
+			if n == 2 {
+				return false
+			}
+			cand[n] = fi
+			n++
+		}
+		return true
+	}
+	if !addBucket(suffix) {
+		return nil
+	}
+	if !addBucket(suffix + "s") {
+		return nil
+	}
+	if trim := strings.TrimSuffix(suffix, "s"); trim != suffix && len(trim) >= 10 {
+		if !addBucket(trim) {
+			return nil
+		}
+	}
+	if n == 0 {
+		return nil
+	}
+	if n == 2 && cand[0] > cand[1] {
+		cand[0], cand[1] = cand[1], cand[0]
+	}
+	hits := make([]string, n)
+	for i := range n {
+		hits[i] = idx.files[cand[i]].rel
+	}
+	return hits
+}
+
+func lookupStemSuffixVariantsLinear(idx *repoSymbolMap, suffix string) []string {
+	if idx == nil || len(suffix) < 10 {
 		return nil
 	}
 	sufA := "_" + suffix
@@ -1111,14 +1158,14 @@ func scoreTaskTargetCandidates(dir, cwd, asked, focused string, codeSpans, quote
 	diagBoost := matchDiagnosticPhraseFiles(cwd, idx, quotedPhrases, projSelf)
 	memBoost := repoMemoryTargetBoost(cwd, asked, projSelf)
 	fixBoost, fixHits := fixPairTargetBoost(dir, cwd, asked, skip)
-	if len(qWords) == 0 && len(dirScopes) == 0 && len(diagBoost) == 0 && len(memBoost) == 0 && len(fixBoost) == 0 {
-		return nil
-	}
 	histBoost, histSessions := historicalTitleTouchedBoost(dir, cwd, asked, skip)
 	var bm25Boost map[string]float64
 	var bm25Sessions map[string]int
 	if dir != "" {
 		bm25Boost, bm25Sessions = bm25SessionTouchedBoost(dir, cwd, asked, skip)
+	}
+	if len(qWords) == 0 && len(dirScopes) == 0 && len(diagBoost) == 0 && len(memBoost) == 0 && len(fixBoost) == 0 && len(histBoost) == 0 && len(bm25Boost) == 0 {
+		return nil
 	}
 	if namedBases == nil {
 		namedBases = explicitFileRefBasenames(asked)

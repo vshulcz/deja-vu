@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/vshulcz/deja-vu/internal/atomicfile"
-	"github.com/vshulcz/deja-vu/internal/digest"
 	"github.com/vshulcz/deja-vu/internal/index"
 	"github.com/vshulcz/deja-vu/internal/policy"
 	"github.com/vshulcz/deja-vu/internal/redact"
@@ -79,7 +78,7 @@ func readRememberCandidates(dir string) []storedRememberCandidate {
 // writeRememberCandidates seals up to maxRememberCandidates newest-first rows
 // into dir/remember_candidates.jsonl.
 func writeRememberCandidates(dir string, rows []storedRememberCandidate) {
-	if dir == "" {
+	if dir == "" || inReadOnlyEval() {
 		return
 	}
 	if _, err := vault.CheckUnlocked(dir); err != nil {
@@ -108,11 +107,57 @@ func writeRememberCandidates(dir string, rows []storedRememberCandidate) {
 	_ = vault.WriteSealedFile(dir, rememberCandidatesPath(dir), vault.DomainSidecar, buf.Bytes(), 0o600)
 }
 
+// captureAndAutoEvolveRepoMemory refreshes sealed session-end candidates and
+// auto-evolves an opted-in .deja/memory.jsonl in a single selective record scan.
+func captureAndAutoEvolveRepoMemory(dir, cwd string) {
+	canCapture := dir != "" && !inReadOnlyEval() && strings.TrimSpace(cwd) != "" && !redact.Disabled()
+	var captureRoot, proj string
+	pol := policy.Load()
+	wantCapture := false
+	if canCapture {
+		captureRoot = sources.RepoRoot(cwd)
+		if captureRoot == "" {
+			captureRoot = filepath.Clean(cwd)
+		}
+		proj = sources.ClaudeProjectName(captureRoot)
+		wantCapture = proj != "" && !sources.ExcludedProject(proj) && pol.Allows(policy.ActivationAuto, proj)
+	}
+	evolveRoot := repoMemoryAutoRoot(cwd)
+	wantEvolve := evolveRoot != "" && dir != "" && index.HasManifest(dir) && index.IsCurrentVersion(dir) && !index.Damaged(dir)
+
+	switch {
+	case !wantCapture && !wantEvolve:
+		return
+	case !wantCapture:
+		autoEvolveRepoMemory(dir, cwd)
+		return
+	case !wantEvolve:
+		captureSessionEndCandidates(dir, cwd)
+		return
+	}
+
+	_, inScope := repoCandidateScope(evolveRoot)
+	allowAuto := repoCandidateAllowed(pol, policy.ActivationAuto)
+	allowSearch := repoCandidateAllowed(pol, policy.ActivationSearch)
+	var autoRaw, searchRaw []repoCandidate
+	addAuto := func(c repoCandidate) {
+		if c.Source == "user rule" || c.Source == "user correction" || c.Kind == "rejected" {
+			autoRaw = append(autoRaw, c)
+		}
+	}
+	addSearch := func(c repoCandidate) {
+		searchRaw = append(searchRaw, c)
+	}
+	_ = sessionRepoCandidatesDual(dir, evolveRoot, inScope, allowAuto, allowSearch, addAuto, addSearch)
+	captureSessionEndCandidatesWrite(dir, evolveRoot, proj, inScope, allowAuto, autoRaw)
+	autoEvolveRepoMemoryWithSession(dir, evolveRoot, searchRaw, true)
+}
+
 // captureSessionEndCandidates extracts confirmed fix pairs, standing user rules,
 // and episode reversals for cwd during detached session-end refresh and stores
 // them in the sealed sidecar without creating repo files or global notes.
 func captureSessionEndCandidates(dir, cwd string) {
-	if dir == "" || strings.TrimSpace(cwd) == "" || redact.Disabled() {
+	if dir == "" || inReadOnlyEval() || strings.TrimSpace(cwd) == "" || redact.Disabled() {
 		return
 	}
 	root := sources.RepoRoot(cwd)
@@ -127,35 +172,38 @@ func captureSessionEndCandidates(dir, cwd string) {
 	if !pol.Allows(policy.ActivationAuto, proj) {
 		return
 	}
-	names := digest.ProjectNameCandidates(root)
-	inScope := func(project string) bool {
-		if strings.HasPrefix(project, "repo:") {
-			return false
+	_, inScope := repoCandidateScope(root)
+	allowed := repoCandidateAllowed(pol, policy.ActivationAuto)
+	var autoRaw []repoCandidate
+	_ = sessionRepoCandidates(dir, root, inScope, allowed, func(c repoCandidate) {
+		if c.Source == "user rule" || c.Source == "user correction" || c.Kind == "rejected" {
+			autoRaw = append(autoRaw, c)
 		}
-		for _, n := range names {
-			if n != "" && index.ProjectInScope(project, n) {
-				return true
-			}
-		}
-		return false
-	}
-	allowed := func(path, project string) bool {
-		return pol.Allows(policy.ActivationAuto, project) && !pol.Ignored(path, project) && !sources.ExcludedProject(project)
-	}
+	})
+	captureSessionEndCandidatesWrite(dir, root, proj, inScope, allowed, autoRaw)
+}
 
+// captureSessionEndCandidatesWrite combines confirmed fix pairs with autoRaw
+// session candidates and persists them to the sealed sidecar.
+func captureSessionEndCandidatesWrite(
+	dir, root, proj string,
+	inScope func(string) bool,
+	allowed func(string, string) bool,
+	autoRaw []repoCandidate,
+) {
 	var incoming []storedRememberCandidate
 	for _, p := range index.ReadFixes(dir) {
 		if cand, ok := confirmedFixCandidate(root, proj, p, inScope, allowed); ok {
 			incoming = append(incoming, cand)
 		}
 	}
-	_ = sessionRepoCandidates(dir, root, inScope, allowed, func(c repoCandidate) {
+	for _, c := range autoRaw {
 		if c.Source != "user rule" && c.Source != "user correction" && c.Kind != "rejected" {
-			return
+			continue
 		}
 		safe, _, serr := repoSafeText(c.Text)
 		if serr != nil {
-			return
+			continue
 		}
 		sessions := max(c.Sessions, 1)
 		at := c.at
@@ -174,7 +222,7 @@ func captureSessionEndCandidates(dir, cwd string) {
 			Session:  c.Session,
 			At:       at,
 		})
-	})
+	}
 
 	sessByID := map[string]map[string]bool{}
 	for _, r := range incoming {

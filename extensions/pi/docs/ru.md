@@ -10,7 +10,7 @@
 
 ![Демонстрация deja-vu](https://raw.githubusercontent.com/vshulcz/deja-vu/main/assets/demo.gif)
 
-Локальная память для [pi](https://github.com/badlogic/pi-mono) на основе истории сессий 52 другого кодинг-агента (Claude Code, Codex, Cursor, Gemini, OpenClaw, Hermes и других). Работает через единый Go-бинарник `deja` с локальным BM25-индексом без LLM и эмбеддингов; сеть используется только в явных командах обновления и синхронизации и при ежедневной проверке релизов (отключается через `DEJA_OFFLINE=1`).
+Локальная память для [pi](https://github.com/badlogic/pi-mono) на основе истории сессий 53 другого кодинг-агента (Claude Code, Codex, Cursor, Gemini, OpenClaw, Hermes и других). Работает через единый Go-бинарник `deja` с локальным BM25-индексом без LLM и эмбеддингов; сеть используется только в явных командах обновления и синхронизации и при ежедневной проверке релизов (отключается через `DEJA_OFFLINE=1`).
 
 ## Установка
 
@@ -65,4 +65,4 @@ brew install deja-vu
 
 Часть [deja-vu](https://github.com/vshulcz/deja-vu). Лицензия MIT.
 
-<!-- source-sha256: 61e3955057930cb9 -->
+<!-- source-sha256: 1b33d03a659133ee -->

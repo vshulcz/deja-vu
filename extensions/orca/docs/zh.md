@@ -4,7 +4,7 @@
 [English](../README.md) | 简体中文 | [日本語](ja.md) | [한국어](ko.md) | [Русский](ru.md)
 <!-- ext-lang-switcher:end -->
 
-`deja` 的 Orca v2 `trusted-worker` 插件——为 Orca 提供跨五十三个编程工具（Claude Code、Codex CLI、Cursor、opencode、Gemini CLI、Orca 及其他五十二个智能体）的本地会话记忆，涵盖安装 `deja` 之前已经记录的历史会话。
+`deja` 的 Orca v2 `trusted-worker` 插件——为 Orca 提供跨五十四个编程工具（Claude Code、Codex CLI、Cursor、opencode、Gemini CLI、Orca 及其他五十三个智能体）的本地会话记忆，涵盖安装 `deja` 之前已经记录的历史会话。
 
 ![deja-vu 演示](https://raw.githubusercontent.com/vshulcz/deja-vu/main/assets/demo.gif)
 

@@ -291,6 +291,101 @@
       }
     },
     {
+      "id": "freehand",
+      "store_paths": [
+        "~/.freehand/sessions/*/transcript.json",
+        "~/.freehand/workspaces/*/transcript.json",
+        "${FREEHAND_HOME}/sessions/*/transcript.json",
+        "${FREEHAND_HOME}/workspaces/*/transcript.json"
+      ],
+      "format_kind": "json",
+      "fixture_paths": [
+        "fixtures/registry/freehand/sessions/ses_freehand_01/transcript.json"
+      ],
+      "parser_source": "internal/sources/freehand.go",
+      "last_verified": "2026-12-10",
+      "display_name": "FreeHand",
+      "capabilities": {
+        "mcp": true,
+        "auto": true,
+        "skill": true,
+        "command": false,
+        "resume": false,
+        "handoff": "paste",
+        "prereq": ""
+      },
+      "gaps": {
+        "command": {
+          "state": "impossible",
+          "why": "FreeHand does not expose a custom slash-command directory or plugin command registry for third-party tools (#6544)."
+        },
+        "resume": {
+          "state": "impossible",
+          "why": "FreeHand has no CLI flag to reopen a past session by ID from outside, so deja hands one over as a paste (#6544)."
+        }
+      },
+      "surfaces": {
+        "digest": {
+          "status": "yes",
+          "proof": "fixture"
+        },
+        "prompt": {
+          "status": "no",
+          "proof": "blocked",
+          "note": "FreeHand exposes on_session_start, pre_bash, post_bash, and post_turn (post-response) hooks with no pre-prompt hook"
+        },
+        "pre_tool": {
+          "status": "yes",
+          "proof": "fixture"
+        },
+        "failure": {
+          "status": "yes",
+          "proof": "fixture"
+        },
+        "compaction_reset": {
+          "status": "no",
+          "proof": "blocked",
+          "note": "FreeHand exposes on_session_start, pre_bash, post_bash, and post_turn hooks with no compaction event"
+        },
+        "compaction_capture": {
+          "status": "no",
+          "proof": "blocked",
+          "note": "FreeHand exposes on_session_start, pre_bash, post_bash, and post_turn hooks with no compaction event"
+        },
+        "compaction_packet": {
+          "status": "no",
+          "proof": "blocked",
+          "note": "FreeHand exposes on_session_start, pre_bash, post_bash, and post_turn hooks with no compaction event"
+        },
+        "mcp": {
+          "status": "yes",
+          "proof": "fixture"
+        },
+        "handoff": {
+          "status": "partial",
+          "proof": "fixture",
+          "note": "paste only: deja prints the prompt to paste, no command to run it with"
+        },
+        "session_end": {
+          "status": "yes",
+          "proof": "fixture"
+        },
+        "rules": {
+          "status": "yes",
+          "proof": "fixture"
+        },
+        "statusline": {
+          "status": "no",
+          "proof": "blocked",
+          "note": "FreeHand does not expose a custom statusline command"
+        },
+        "reader": {
+          "status": "yes",
+          "proof": "fixture"
+        }
+      }
+    },
+    {
       "id": "antigravity",
       "store_paths": [
         "~/.gemini/antigravity*/brain/*/.system_generated/logs/transcript.jsonl",

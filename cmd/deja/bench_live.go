@@ -10,8 +10,11 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -175,8 +178,23 @@ func parseBenchLiveArgs(args []string) (liveBenchOptions, error) {
 	return opts, nil
 }
 
+// withBenchActiveDejaDir temporarily sets activeDejaDir to indexDir when unset
+// so read-only evaluation resolves caches against the inspected store.
+func withBenchActiveDejaDir(indexDir string) func() {
+	prev := getActiveDejaDir()
+	if indexDir == "" || prev != "" {
+		return func() {}
+	}
+	setActiveDejaDir(indexDir)
+	return func() {
+		setActiveDejaDir(prev)
+	}
+}
+
 // measureLiveRepo runs read-only hook-tool evaluation across non-test source files in cwd.
 func measureLiveRepo(indexDir, cwd string) (liveBenchReport, error) {
+	defer enterReadOnlyEval()()
+	defer withBenchActiveDejaDir(indexDir)()
 	start := time.Now()
 	root := sources.RepoRoot(cwd)
 	if root == "" {
@@ -200,8 +218,23 @@ func measureLiveRepo(indexDir, cwd string) (liveBenchReport, error) {
 		return report, nil
 	}
 
-	durations := make([]float64, 0, len(files))
-	for _, path := range files {
+	type liveRepoFileResult struct {
+		worked   bool
+		line     string
+		duration float64
+	}
+	if ready {
+		_ = index.FileSessions(indexDir, files[0])
+		_ = index.ReadSessionFacts(indexDir)
+		_ = index.ReadCommands(indexDir)
+		_ = loadBoundedHookExperience(indexDir, root, pol, projNames, false)
+	}
+	_ = hookRepoTree(indexDir, root)
+	_ = hookRepoSymbolMap(indexDir, root)
+
+	results := make([]liveRepoFileResult, len(files))
+	runLiveBenchIndexed(len(files), func(i int) {
+		path := files[i]
 		sessions := 0
 		if ready {
 			for _, meta := range index.FileSessions(indexDir, path) {
@@ -217,15 +250,22 @@ func measureLiveRepo(indexDir, cwd string) (liveBenchReport, error) {
 				sessions++
 			}
 		}
-		if sessions >= toolHookMinFileSessionsWithDecision {
-			report.WorkedFiles++
-		}
-
 		t0 := time.Now()
 		line := fileHookLineOutsideWithEdit(indexDir, root, path, "", nil)
-		durations = append(durations, float64(time.Since(t0).Microseconds())/1000.0)
+		results[i] = liveRepoFileResult{
+			worked:   sessions >= toolHookMinFileSessionsWithDecision,
+			line:     line,
+			duration: float64(time.Since(t0).Microseconds()) / 1000.0,
+		}
+	})
 
-		classifyLiveHookLine(&report, line)
+	durations := make([]float64, 0, len(files))
+	for _, r := range results {
+		if r.worked {
+			report.WorkedFiles++
+		}
+		durations = append(durations, r.duration)
+		classifyLiveHookLine(&report, r.line)
 	}
 
 	if report.WorkedFiles > 0 {
@@ -452,6 +492,8 @@ func printLiveBenchReport(w io.Writer, r liveBenchReport) {
 
 // measureLiveDelivery collects read-only wiring and delivery telemetry metrics without mutating indexDir.
 func measureLiveDelivery(indexDir, cwd string) liveDeliveryReport {
+	defer enterReadOnlyEval()()
+	defer withBenchActiveDejaDir(indexDir)()
 	start := time.Now()
 	root := sources.RepoRoot(cwd)
 	if root == "" {
@@ -771,12 +813,46 @@ func hasDuplicateDigestLines(digestText string) bool {
 		if strings.Trim(trimmed, "-= ") == "" {
 			continue
 		}
+		if isRecurringDigestFramingLine(trimmed) {
+			continue
+		}
 		if seen[trimmed] {
 			return true
 		}
 		seen[trimmed] = true
 	}
 	return false
+}
+
+var recurringDigestFramingPrefixes = []string{
+	"✓ recalled from ",
+	"[holds every word",
+	"[superseded",
+	"[rejected",
+	"[a later decision replaced this",
+	"[this was tried and rejected",
+	"[marked stale",
+	"[earlier attempt",
+	"[another machine's copy",
+	"[this machine's copy",
+	"[this session abandoned",
+	"[stamped later",
+	"ran once in ",
+	"also worked on: ",
+	"verified here:",
+}
+
+func isRecurringDigestFramingLine(trimmed string) bool {
+	s := strings.TrimPrefix(trimmed, "- ")
+	for _, pfx := range recurringDigestFramingPrefixes {
+		if strings.HasPrefix(s, pfx) {
+			return true
+		}
+	}
+	if strings.HasPrefix(s, "ran ") && strings.Contains(s, " times in ") {
+		return true
+	}
+	return strings.Contains(s, " — verified here: ")
 }
 
 // printLiveDeliveryReport formats liveDeliveryReport for terminal output.
@@ -828,20 +904,71 @@ func printLiveDeliveryReport(w io.Writer, r liveDeliveryReport) {
 		r.Snapshots.MedianBytes, r.Snapshots.ToolNoise, r.DuplicateDigestSnapshots)
 }
 
+const liveOpeningHeadRecords = 32
+
+func liveBenchWorkers(n int) int {
+	if n <= 1 {
+		return 1
+	}
+	return min(n, min(4, max(1, runtime.GOMAXPROCS(0))))
+}
+
+func runLiveBenchIndexed(n int, fn func(i int)) {
+	workers := liveBenchWorkers(n)
+	if workers <= 1 {
+		for i := range n {
+			fn(i)
+		}
+		return
+	}
+	var next atomic.Int64
+	var wg sync.WaitGroup
+	wg.Add(workers)
+	for range workers {
+		go func() {
+			defer wg.Done()
+			for {
+				i := int(next.Add(1) - 1)
+				if i >= n {
+					return
+				}
+				fn(i)
+			}
+		}()
+	}
+	wg.Wait()
+}
+
 // measureLiveLocalization replays real opening user task prompts from past
 // repository sessions against strictly-older index state and checks whether
 // Turn-0 prompt context names at least one file the session ended up editing.
 func measureLiveLocalization(indexDir, root string, projNames []string, pol policy.Policy) liveLocalizationAudit {
-	metas, err := index.AllMeta(indexDir)
-	if err != nil || len(metas) == 0 {
+	defer enterReadOnlyEval()()
+	defer withBenchActiveDejaDir(indexDir)()
+	shared, err := index.AllMetaShared(indexDir)
+	if err != nil || len(shared) == 0 {
 		return liveLocalizationAudit{}
 	}
+	metas := slices.Clone(shared)
 	slices.SortFunc(metas, func(a, b index.SessionMeta) int {
 		return b.Updated.Compare(a.Updated)
 	})
+	tree := hookRepoTree(indexDir, root)
+	orienter := newPathOrienter(root, &tree, nil)
+
+	type liveLocalizationTask struct {
+		asked    string
+		targets  []string
+		skip     map[string]bool
+		implicit bool
+	}
+	type liveLocalizationResult struct {
+		out      string
+		duration float64
+	}
+
 	var audit liveLocalizationAudit
-	var durations []float64
-	var byteSizes []int
+	tasks := make([]liveLocalizationTask, 0, liveBenchMaxTasks)
 	seenTitle := map[string]bool{}
 	seenAsked := map[string]bool{}
 	for _, meta := range metas {
@@ -858,7 +985,7 @@ func measureLiveLocalization(indexDir, root string, projNames []string, pol poli
 		if titleNorm != "" && seenTitle[titleNorm] {
 			continue
 		}
-		targets := liveExistingEditedTargets(root, meta.Touched)
+		targets := liveExistingEditedTargetsWithTree(root, meta.Touched, orienter, &tree)
 		if len(targets) == 0 || len(targets) > 8 {
 			continue
 		}
@@ -886,21 +1013,46 @@ func measureLiveLocalization(indexDir, root string, projNames []string, pol poli
 		if implicit {
 			audit.ImplicitTasks++
 		}
+		tasks = append(tasks, liveLocalizationTask{
+			asked:    asked,
+			targets:  targets,
+			skip:     skip,
+			implicit: implicit,
+		})
+	}
+
+	if len(tasks) > 0 {
+		_ = hookRepoSymbolMap(indexDir, root)
+		_ = loadBoundedHookExperience(indexDir, root, pol, projNames, false)
+	}
+	results := make([]liveLocalizationResult, len(tasks))
+	runLiveBenchIndexed(len(tasks), func(i int) {
+		task := tasks[i]
 		t0 := time.Now()
-		out := evalPromptTurn0ReadOnly(indexDir, root, asked, projNames, skip)
-		durations = append(durations, float64(time.Since(t0).Microseconds())/1000.0)
-		if strings.TrimSpace(out) != "" {
-			byteSizes = append(byteSizes, len(out))
+		out := evalPromptTurn0ReadOnly(indexDir, root, task.asked, projNames, task.skip)
+		results[i] = liveLocalizationResult{
+			out:      out,
+			duration: float64(time.Since(t0).Microseconds()) / 1000.0,
 		}
-		if liveOutputNamesAnyTarget(out, targets) {
+	})
+
+	durations := make([]float64, 0, len(tasks))
+	var byteSizes []int
+	for i, task := range tasks {
+		res := results[i]
+		durations = append(durations, res.duration)
+		if strings.TrimSpace(res.out) != "" {
+			byteSizes = append(byteSizes, len(res.out))
+		}
+		if liveOutputNamesAnyTarget(res.out, task.targets) {
 			audit.Localized++
-			if implicit {
+			if task.implicit {
 				audit.ImplicitLocalized++
 			}
-			if liveOutputHasGuardrail(out) {
+			if liveOutputHasGuardrail(res.out) {
 				audit.WithGuardrail++
 			}
-			if liveOutputHasTestRecipe(out) {
+			if liveOutputHasTestRecipe(res.out) {
 				audit.WithTestCmd++
 			}
 		}
@@ -921,14 +1073,32 @@ func measureLiveLocalization(indexDir, root string, projNames []string, pol poli
 	return audit
 }
 
+func firstQualifyingOpeningPrompt(msgs []model.Message) (string, bool) {
+	for _, m := range msgs {
+		if m.Role != model.RoleUser {
+			continue
+		}
+		txt := strings.TrimSpace(prompt.Unwrap(digest.StripHarnessBlocks(m.Text)))
+		if utf8.RuneCountInString(txt) < 12 || index.TitleIsBorrowed(txt) || digest.IsAgentArtifact(txt) {
+			continue
+		}
+		return clipLiveOpeningPrompt(txt), true
+	}
+	return "", false
+}
+
 func liveOpeningPrompt(indexDir string, meta index.SessionMeta) string {
+	if sess, ok, err := index.FindHeadTailByIdentity(indexDir, meta.Harness, meta.ID, liveOpeningHeadRecords, 0); err == nil && ok {
+		if txt, hit := firstQualifyingOpeningPrompt(sess.Messages); hit {
+			return txt
+		}
+		if len(sess.Messages) < liveOpeningHeadRecords {
+			return clipLiveOpeningPrompt(strings.TrimSpace(meta.Title))
+		}
+	}
 	if sess, ok, err := index.FindByIdentityInRoles(indexDir, meta.Harness, meta.ID, map[string]bool{model.RoleUser: true}); err == nil && ok {
-		for _, m := range sess.Messages {
-			txt := strings.TrimSpace(prompt.Unwrap(digest.StripHarnessBlocks(m.Text)))
-			if utf8.RuneCountInString(txt) < 12 || index.TitleIsBorrowed(txt) || digest.IsAgentArtifact(txt) {
-				continue
-			}
-			return clipLiveOpeningPrompt(txt)
+		if txt, hit := firstQualifyingOpeningPrompt(sess.Messages); hit {
+			return txt
 		}
 	}
 	return clipLiveOpeningPrompt(strings.TrimSpace(meta.Title))
@@ -943,18 +1113,35 @@ func clipLiveOpeningPrompt(s string) string {
 }
 
 func liveExistingEditedTargets(root string, touched []string) []string {
+	return liveExistingEditedTargetsWithTree(root, touched, nil, nil)
+}
+
+func liveExistingEditedTargetsWithTree(root string, touched []string, orienter *pathOrienter, tree *repoFileTree) []string {
 	seen := map[string]bool{}
 	var out []string
+	useTree := tree != nil && !tree.truncated && len(tree.rel) > 0
 	for _, raw := range touched {
-		rel := orientPath(raw, root)
+		var rel string
+		if orienter != nil {
+			rel = orienter.orient(raw)
+		} else {
+			rel = orientPath(raw, root)
+		}
 		if rel == "" || filepath.IsAbs(rel) || strings.HasPrefix(rel, "..") {
 			continue
 		}
 		abs := filepath.Join(root, rel)
-		if !isLiveBenchSourceFile(abs, filepath.Base(abs)) || !fileThere(abs) {
+		slashRel := filepath.ToSlash(rel)
+		if !isLiveBenchSourceFile(abs, filepath.Base(abs)) {
 			continue
 		}
-		slashRel := filepath.ToSlash(rel)
+		if useTree {
+			if !tree.rel[slashRel] {
+				continue
+			}
+		} else if !fileThere(abs) {
+			continue
+		}
 		if !seen[slashRel] {
 			seen[slashRel] = true
 			out = append(out, slashRel)
@@ -1013,6 +1200,8 @@ func liveOutputHasTestRecipe(out string) bool {
 // evalPromptTurn0ReadOnly executes the Turn-0 prompt recall pipeline without
 // writing to .seen, .injections.jsonl, or .deja/memory.jsonl.
 func evalPromptTurn0ReadOnly(dir, cwd, asked string, names []string, skip map[string]bool) string {
+	defer enterReadOnlyEval()()
+	defer withBenchActiveDejaDir(dir)()
 	asked = prompt.Unwrap(digest.StripHarnessBlocks(asked))
 	nudge := promptDirectContextIn(dir, cwd, "", asked, true, skip)
 	terms := prompt.Terms(focusPromptForTaskRecall(asked))

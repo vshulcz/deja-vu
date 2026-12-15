@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/vshulcz/deja-vu/internal/index"
@@ -90,7 +91,7 @@ func fileHookRanLineFor(dir, path string, metas []index.SessionMeta) string {
 	if len(metas) < toolHookMinRanSessions {
 		return ""
 	}
-	facts := index.ReadSessionFacts(dir)
+	facts := index.ReadSessionFactsShared(dir)
 	if len(facts) == 0 {
 		return ""
 	}
@@ -380,8 +381,115 @@ func siblingTestLineFor(cwd, path string, editSymbols []string) string {
 	return ""
 }
 
+const goSiblingTestMemoMaxDirs = 64
+
+type goTestFuncBlock struct {
+	name string
+	body string
+}
+
+type goTestFileCacheEntry struct {
+	modNano int64
+	size    int64
+	skip    bool
+	content string
+	funcs   []goTestFuncBlock
+}
+
+var (
+	goSiblingTestMemoMu sync.Mutex
+	goSiblingTestMemo   = map[string]map[string]goTestFileCacheEntry{}
+)
+
+func parseGoTestFileBlocks(raw []byte) goTestFileCacheEntry {
+	if len(raw) > 512<<10 {
+		return goTestFileCacheEntry{skip: true}
+	}
+	content := string(raw)
+	var funcs []goTestFuncBlock
+	curName := ""
+	var curBody strings.Builder
+	flush := func() {
+		if curName != "" {
+			funcs = append(funcs, goTestFuncBlock{
+				name: curName,
+				body: curBody.String(),
+			})
+			curName = ""
+			curBody.Reset()
+		}
+	}
+	for line := range strings.SplitSeq(content, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, "func Test") {
+			rest := strings.TrimPrefix(trimmed, "func ")
+			if id := leadingIdent(rest); strings.HasPrefix(id, "Test") && len(id) > 4 {
+				flush()
+				curName = id
+				if bodyIdx := strings.IndexByte(trimmed, '{'); bodyIdx >= 0 {
+					curBody.WriteString(trimmed[bodyIdx:])
+				}
+			}
+			continue
+		}
+		if curName != "" {
+			if curBody.Len() > 0 {
+				curBody.WriteByte('\n')
+			}
+			curBody.WriteString(trimmed)
+		}
+	}
+	flush()
+	return goTestFileCacheEntry{
+		content: content,
+		funcs:   funcs,
+	}
+}
+
+func loadGoSiblingTestEntry(pkgDir, tf string, modNano, size int64) (goTestFileCacheEntry, bool) {
+	goSiblingTestMemoMu.Lock()
+	dirCache := goSiblingTestMemo[pkgDir]
+	if dirCache != nil {
+		if entry, ok := dirCache[tf]; ok && entry.modNano == modNano && entry.size == size {
+			goSiblingTestMemoMu.Unlock()
+			return entry, true
+		}
+	}
+	goSiblingTestMemoMu.Unlock()
+
+	raw, err := os.ReadFile(filepath.Join(pkgDir, tf))
+	if err != nil {
+		return goTestFileCacheEntry{}, false
+	}
+	entry := parseGoTestFileBlocks(raw)
+	entry.modNano = modNano
+	entry.size = size
+
+	goSiblingTestMemoMu.Lock()
+	if goSiblingTestMemo[pkgDir] == nil {
+		if len(goSiblingTestMemo) >= goSiblingTestMemoMaxDirs {
+			clear(goSiblingTestMemo)
+		}
+		goSiblingTestMemo[pkgDir] = map[string]goTestFileCacheEntry{}
+	}
+	goSiblingTestMemo[pkgDir][tf] = entry
+	goSiblingTestMemoMu.Unlock()
+	return entry, true
+}
+
+func pruneGoSiblingTestDir(pkgDir string, present map[string]bool) {
+	goSiblingTestMemoMu.Lock()
+	defer goSiblingTestMemoMu.Unlock()
+	dirCache := goSiblingTestMemo[pkgDir]
+	for tf := range dirCache {
+		if !present[tf] {
+			delete(dirCache, tf)
+		}
+	}
+}
+
 func goSiblingTestCmd(cwd, diskPath, pkgDir string, editSymbols []string) string {
-	if strings.HasSuffix(diskPath, "_test.go") {
+	if strings.HasSuffix(diskPath, "_test.go") || len(editSymbols) == 0 {
 		return ""
 	}
 	entries, err := os.ReadDir(pkgDir)
@@ -390,54 +498,52 @@ func goSiblingTestCmd(cwd, diskPath, pkgDir string, editSymbols []string) string
 	}
 	stem := strings.TrimSuffix(filepath.Base(diskPath), ".go")
 	preferred := stem + "_test.go"
-	var testFiles []string
+	type testFileStat struct {
+		name    string
+		modNano int64
+		size    int64
+	}
+	var testFiles []testFileStat
+	present := make(map[string]bool)
 	for _, e := range entries {
 		if e.IsDir() || !strings.HasSuffix(e.Name(), "_test.go") {
 			continue
 		}
-		if e.Name() == preferred {
-			testFiles = append([]string{e.Name()}, testFiles...)
+		info, infoErr := e.Info()
+		if infoErr != nil {
+			continue
+		}
+		st := testFileStat{
+			name:    e.Name(),
+			modNano: info.ModTime().UnixNano(),
+			size:    info.Size(),
+		}
+		present[st.name] = true
+		if st.name == preferred {
+			testFiles = append([]testFileStat{st}, testFiles...)
 		} else {
-			testFiles = append(testFiles, e.Name())
+			testFiles = append(testFiles, st)
 		}
 	}
+	pruneGoSiblingTestDir(pkgDir, present)
 	if len(testFiles) > 2500 {
 		testFiles = testFiles[:2500]
 	}
 	var matched []string
 	seen := map[string]bool{}
 	for _, tf := range testFiles {
-		raw, err := os.ReadFile(filepath.Join(pkgDir, tf))
-		if err != nil || len(raw) > 512<<10 {
+		cached, ok := loadGoSiblingTestEntry(pkgDir, tf.name, tf.modNano, tf.size)
+		if !ok || cached.skip || !mentionsAnySymbol(editSymbols, cached.content) {
 			continue
 		}
-		content := string(raw)
-		if !mentionsAnySymbol(editSymbols, content) {
-			continue
-		}
-		curTest := ""
-		for line := range strings.SplitSeq(content, "\n") {
-			trimmed := strings.TrimSpace(line)
-			if strings.HasPrefix(trimmed, "func Test") {
-				rest := strings.TrimPrefix(trimmed, "func ")
-				if id := leadingIdent(rest); strings.HasPrefix(id, "Test") && len(id) > 4 {
-					curTest = id
-					if bodyIdx := strings.IndexByte(trimmed, '{'); bodyIdx >= 0 && !seen[curTest] && mentionsAnySymbol(editSymbols, trimmed[bodyIdx:]) {
-						seen[curTest] = true
-						matched = append(matched, curTest)
-						if len(matched) >= 3 {
-							break
-						}
-					}
-				}
+		for _, fn := range cached.funcs {
+			if seen[fn.name] || fn.body == "" || !mentionsAnySymbol(editSymbols, fn.body) {
 				continue
 			}
-			if curTest != "" && !seen[curTest] && mentionsAnySymbol(editSymbols, trimmed) {
-				seen[curTest] = true
-				matched = append(matched, curTest)
-				if len(matched) >= 3 {
-					break
-				}
+			seen[fn.name] = true
+			matched = append(matched, fn.name)
+			if len(matched) >= 3 {
+				break
 			}
 		}
 		if len(matched) >= 3 {

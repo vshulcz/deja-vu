@@ -2529,6 +2529,8 @@ func parseRegistryFixtureIn(t *testing.T, id, path, work string) []model.Session
 		sessions, err = ParseDeepSeekFile(path)
 	case "ante":
 		sessions, err = ParseAnteFile(path)
+	case "freehand":
+		sessions, err = ParseFreeHandSession(path)
 	default:
 		t.Fatalf("no conformance parser for %q", id)
 	}

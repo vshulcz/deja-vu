@@ -4,13 +4,28 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 
 	"github.com/vshulcz/deja-vu/internal/policy"
 	"github.com/vshulcz/deja-vu/internal/search"
 	"github.com/vshulcz/deja-vu/internal/sources"
+)
+
+type fileHookSymbolsCacheKey struct {
+	path  string
+	mtime int64
+	size  int64
+}
+
+const fileHookSymbolsMemoMax = 2048
+
+var (
+	fileHookSymbolsMemoMu sync.Mutex
+	fileHookSymbolsMemo   = map[fileHookSymbolsCacheKey][]string{}
 )
 
 // fileHookSymbols extracts candidate symbol names from the edit text and from
@@ -39,25 +54,49 @@ func fileHookSymbols(cwd, path, editText string) ([]string, []string) {
 	if diskPath != "" && !filepath.IsAbs(diskPath) && cwd != "" {
 		diskPath = filepath.Join(cwd, diskPath)
 	}
+	if diskPath == "" || policy.SourceHintsOff() {
+		return editSyms, nil
+	}
+	info, err := os.Stat(diskPath)
+	if err != nil || info.IsDir() || info.Size() > 2<<20 {
+		return editSyms, nil
+	}
+	key := fileHookSymbolsCacheKey{
+		path:  filepath.Clean(diskPath),
+		mtime: info.ModTime().UnixNano(),
+		size:  info.Size(),
+	}
+	if editText == "" {
+		fileHookSymbolsMemoMu.Lock()
+		cached, hit := fileHookSymbolsMemo[key]
+		fileHookSymbolsMemoMu.Unlock()
+		if hit {
+			return editSyms, slices.Clone(cached)
+		}
+	}
+	raw, err := os.ReadFile(diskPath)
+	if err != nil {
+		return editSyms, nil
+	}
+	content := string(raw)
 	var fileSyms []string
 	seenFile := map[string]bool{}
-	if diskPath != "" && !policy.SourceHintsOff() {
-		if info, err := os.Stat(diskPath); err == nil && !info.IsDir() && info.Size() <= 2<<20 {
-			if raw, err := os.ReadFile(diskPath); err == nil {
-				content := string(raw)
-				for _, sym := range declaredSymbolsInText(content) {
-					low := strings.ToLower(sym)
-					if len(low) >= 4 && !seenFile[low] && !isCommonKeyword(low) {
-						seenFile[low] = true
-						fileSyms = append(fileSyms, sym)
-					}
-				}
-				if editText != "" {
-					if enc := enclosingSymbolForSnippet(content, editText); enc != "" {
-						addEdit(enc)
-					}
-				}
-			}
+	for _, sym := range declaredSymbolsInText(content) {
+		low := strings.ToLower(sym)
+		if len(low) >= 4 && !seenFile[low] && !isCommonKeyword(low) {
+			seenFile[low] = true
+			fileSyms = append(fileSyms, sym)
+		}
+	}
+	fileHookSymbolsMemoMu.Lock()
+	if len(fileHookSymbolsMemo) >= fileHookSymbolsMemoMax {
+		clear(fileHookSymbolsMemo)
+	}
+	fileHookSymbolsMemo[key] = slices.Clone(fileSyms)
+	fileHookSymbolsMemoMu.Unlock()
+	if editText != "" {
+		if enc := enclosingSymbolForSnippet(content, editText); enc != "" {
+			addEdit(enc)
 		}
 	}
 	return editSyms, fileSyms
@@ -213,12 +252,16 @@ func collapseParenWindow(lines []string, startIdx int, requireKeyword, stripDiff
 	if stripDiff {
 		rawFirst = stripSingleDiffPrefix(rawFirst)
 	}
-	first := stripInlineDeclComment(strings.TrimSpace(rawFirst))
+	trimmed := strings.TrimSpace(rawFirst)
+	if trimmed == "" || (requireKeyword && !startsWithDeclKeyword(trimmed)) {
+		return "", startIdx
+	}
+	first := stripInlineDeclComment(trimmed)
 	if first == "" {
 		return "", startIdx
 	}
 	balance := parenDelta(first)
-	if (requireKeyword && !startsWithDeclKeyword(first)) || balance <= 0 {
+	if balance <= 0 {
 		return first, startIdx
 	}
 	var b strings.Builder
@@ -288,6 +331,9 @@ func collectDeclaredSigs(text string) ([]string, map[string]string, map[string]s
 	lines := strings.Split(text, "\n")
 	for i := 0; i < len(lines); i++ {
 		collapsed, endIdx := collapseDeclarationWindow(lines, i)
+		if collapsed == "" {
+			continue
+		}
 		if id, sig := parseDeclarationLine(collapsed); id != "" && sig != "" {
 			if _, exists := lastSigs[id]; !exists {
 				order = append(order, id)
@@ -337,6 +383,9 @@ func declaredSymbolsInText(text string) []string {
 	lines := strings.Split(text, "\n")
 	for i := 0; i < len(lines); i++ {
 		collapsed, endIdx := collapseDeclarationWindow(lines, i)
+		if collapsed == "" {
+			continue
+		}
 		if id, _ := parseDeclarationLine(collapsed); id != "" {
 			out = append(out, id)
 			i = endIdx
@@ -680,6 +729,9 @@ func findSymbolDeclarationInRepo(cwd, sym string) (string, int, string) {
 		lines := strings.Split(content, "\n")
 		for i := 0; i < len(lines); i++ {
 			collapsed, endIdx := collapseDeclarationWindow(lines, i)
+			if collapsed == "" {
+				continue
+			}
 			if id, sig := parseDeclarationLine(collapsed); strings.EqualFold(id, sym) && sig != "" {
 				rel := filepath.Base(cand)
 				if r, err := filepath.Rel(scanRoot, cand); err == nil && !strings.HasPrefix(r, "..") {

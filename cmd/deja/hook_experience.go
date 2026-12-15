@@ -8,7 +8,9 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
+	"sync"
 	"unicode/utf8"
 
 	"github.com/vshulcz/deja-vu/internal/atomicfile"
@@ -57,33 +59,85 @@ func hookExpCachePath(dir string, allowedProjects []string) string {
 	return fmt.Sprintf("%s.hookcache-exp-%08x", dir, h.Sum32())
 }
 
+const hookExpMemoMax = 32
+
+type hookExpMemoEntry struct {
+	items  []index.ExperienceItem
+	capped bool
+}
+
+var (
+	hookExpMemoMu sync.Mutex
+	hookExpMemo   = map[string]hookExpMemoEntry{}
+)
+
+func storeHookExpMemo(key string, items []index.ExperienceItem, capped bool) {
+	if key == "" {
+		return
+	}
+	hookExpMemoMu.Lock()
+	defer hookExpMemoMu.Unlock()
+	if len(hookExpMemo) >= hookExpMemoMax {
+		clear(hookExpMemo)
+	}
+	hookExpMemo[key] = hookExpMemoEntry{
+		items:  slices.Clone(items),
+		capped: capped,
+	}
+}
+
 func loadBoundedHookExperience(dir, cwd string, pol policy.Policy, allowedProjects []string, persist bool) []index.ExperienceItem {
 	if dir == "" || len(allowedProjects) == 0 || !planIndexReady(dir) {
 		return nil
 	}
+	if inReadOnlyEval() {
+		persist = false
+	}
 	stamp := index.ExperienceHookStamp(dir)
 	polGate := pol.Describe(policy.ActivationAuto)
 	cachePath := hookExpCachePath(dir, allowedProjects)
+	maxDirty := hookExperienceMaxDirty(persist)
+	expMemoKey := ""
 	if stamp != "" && os.Getenv("DEJA_HOOK_REFRESH") == "" {
+		expMemoKey = cachePath + "\x00" + stamp + "\x00" + polGate + "\x00" + strconv.Itoa(maxDirty)
+		hookExpMemoMu.Lock()
+		cached, ok := hookExpMemo[expMemoKey]
+		hookExpMemoMu.Unlock()
+		if ok {
+			if cached.capped && persist && !inReadOnlyEval() && cwd != "" && repoCheckoutRefreshAllowed(dir) {
+				requestHookRefresh(dir, cwd)
+			}
+			return slices.Clone(cached.items)
+		}
 		if b, readErr := os.ReadFile(cachePath); readErr == nil {
 			var entry hookExpCacheEntry
 			if json.Unmarshal(b, &entry) == nil && entry.Stamp == stamp && entry.Policy == polGate {
-				if entry.Capped && persist && cwd != "" && repoCheckoutRefreshAllowed(dir) {
+				storeHookExpMemo(expMemoKey, entry.Items, entry.Capped)
+				if entry.Capped && persist && !inReadOnlyEval() && cwd != "" && repoCheckoutRefreshAllowed(dir) {
 					requestHookRefresh(dir, cwd)
 				}
-				return entry.Items
+				return slices.Clone(entry.Items)
 			}
 		}
 	}
-	items, capped, err := index.ProjectExperienceBounded(dir, allowedProjects, persist, hookExperienceMaxDirty(persist))
-	if capped && cwd != "" && repoCheckoutRefreshAllowed(dir) {
+	items, capped, err := index.ProjectExperienceBounded(dir, allowedProjects, persist, maxDirty)
+	if persist && !inReadOnlyEval() && capped && cwd != "" && repoCheckoutRefreshAllowed(dir) {
 		requestHookRefresh(dir, cwd)
 	}
 	if err != nil {
 		return nil
 	}
 	newStamp := index.ExperienceHookStamp(dir)
-	if (persist || os.Getenv("DEJA_HOOK_REFRESH") != "") && newStamp != "" {
+	if os.Getenv("DEJA_HOOK_REFRESH") == "" {
+		if expMemoKey != "" {
+			storeHookExpMemo(expMemoKey, items, capped)
+		}
+		if newStamp != "" && newStamp != stamp {
+			newKey := cachePath + "\x00" + newStamp + "\x00" + polGate + "\x00" + strconv.Itoa(maxDirty)
+			storeHookExpMemo(newKey, items, capped)
+		}
+	}
+	if !inReadOnlyEval() && (persist || os.Getenv("DEJA_HOOK_REFRESH") != "") && newStamp != "" {
 		entry := hookExpCacheEntry{
 			Stamp:    newStamp,
 			Policy:   polGate,
@@ -589,6 +643,9 @@ func experienceActionableItems(items []index.ExperienceItem) []index.ExperienceI
 // isHubManifestPath reports whether p is a dependency/build/doc hub manifest
 // that generates noisy incidental file links across unrelated sessions.
 func isHubManifestPath(p string) bool {
+	if isRepoConventionPath(p) {
+		return true
+	}
 	base := strings.ToLower(filepath.Base(filepath.ToSlash(strings.TrimSpace(p))))
 	switch base {
 	case "go.mod", "go.sum", "go.work", "go.work.sum",

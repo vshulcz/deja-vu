@@ -2558,6 +2558,7 @@ func TestAlwaysOnTier1SurfacesStayCompact(t *testing.T) {
 		"vscode instructions": guidanceText("vscode"),
 		"antigravity rules":   antigravityPluginRules,
 		"kiro steering":       kiroSteering("deja"),
+		"cursor rules":        cursorRulesFile(),
 		"gemini extension":    string(repoFile(t, "GEMINI.md")),
 		"qwen extension":      string(repoFile(t, "QWEN.md")),
 	} {
@@ -2585,6 +2586,7 @@ func TestBundledTier1RulesMatchInstaller(t *testing.T) {
 		want string
 	}{
 		{"antigravity-plugin/rules/AGENTS.md", antigravityPluginRules},
+		{"cursor-plugin/rules/deja.mdc", cursorRulesFile()},
 		{"GEMINI.md", "# deja\n\n" + guidanceBody + "\n"},
 		{"QWEN.md", "# deja\n\n" + guidanceBody + "\n"},
 	} {

@@ -302,6 +302,9 @@ func (r *doctorStoreRows) laterStores(sqlite bool) {
 	anteRoots := sources.AnteRoots()
 	r.filesSkippingIn("ante", sources.AnteRoot(), anteRoots, doctorAnyExists(anteRoots),
 		sources.AnteSessionFiles(), sources.AnteSubagentFile, sources.AnteSidecarFiles()...)
+	freeHandRoots := sources.FreeHandRoots()
+	r.files("freehand", sources.FreeHandHome(), doctorAnyExists(freeHandRoots),
+		sources.FreeHandSessionFiles())
 	// ZCode has two stores, the way Kilo does: the project transcripts and the
 	// CLI's SQLite database. The count is the transcripts and the database is
 	// named beside them, or the newest "file" is a database the transcript

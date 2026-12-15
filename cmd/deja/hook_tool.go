@@ -329,16 +329,10 @@ func runHookToolMode(dir string, stdin io.Reader, stdout io.Writer, shape hookTo
 	if line != "" {
 		line = truncateToolLine(line, toolHookMaxBytes)
 	}
-	switch {
-	case line != "" && coordLine != "":
-		line = line + "\n" + coordLine
-	case coordLine != "":
-		line = coordLine
-	}
-	if line == "" {
+	out := frameCoalescedRecallSep("\n", line, coordLine)
+	if out == "" {
 		return nil
 	}
-	out := frameRecall(line)
 	// Record the injection so deja's most frequent surface is not invisible to
 	// stats and the receipt. Deduped above, so this counts a distinct fact
 	// served, not every action.

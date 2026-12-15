@@ -34,7 +34,7 @@ const (
 
 // rulesHarnesses are the harnesses whose global rules file deja knows, in the
 // order `deja rules` lists them.
-var rulesHarnesses = []string{"claude-code", "codex", "opencode", "gemini", "qwen", "gigacode", "kimi", "grok", "goose", "copilot", "vscode", "cline", "kilocode", "mimo", "omnigent", "orca", "zed", "antigravity", "cherrystudio", "hermes", "aider", "continue", "trae", "trae-ide", "pi", "omp", "senpi", "gjc", "prime", "kimchi", "codewhale", "junie", "crush", "codebuddy", "workbuddy", "commandcode", "kiro", "roo", "zcode", "amp", "cursor", "windsurf", "deepseek", "openclaw", "reasonix", "muse", "devin", "ante"}
+var rulesHarnesses = []string{"claude-code", "codex", "opencode", "gemini", "qwen", "gigacode", "kimi", "grok", "goose", "copilot", "vscode", "cline", "kilocode", "mimo", "omnigent", "orca", "zed", "antigravity", "cherrystudio", "hermes", "aider", "continue", "trae", "trae-ide", "pi", "omp", "senpi", "gjc", "prime", "kimchi", "codewhale", "junie", "crush", "codebuddy", "workbuddy", "commandcode", "kiro", "roo", "zcode", "amp", "cursor", "windsurf", "deepseek", "openclaw", "reasonix", "muse", "devin", "ante", "freehand"}
 
 // rulesPath is the file a harness reads its global rules from, or "" when deja
 // does not know one. Only paths something already showed reach the model —
@@ -156,6 +156,8 @@ func rulesFileFor(harness string) rulesFile {
 		return firstClaudeFallbackRules(sources.OrcaRoot())
 	case "ante":
 		return firstClaudeFallbackRules(sources.AnteConfigDir())
+	case "freehand":
+		return sharedRules(freeHandAgentsPath())
 	case "zed":
 		// <config dir>/AGENTS.md, the "Personal AGENTS.md" in every request
 		// of Zed's own agent (crates/agent_settings/src/user_agents_md.rs on
@@ -747,14 +749,13 @@ func repoRulesDriftNote(cwd string) string {
 	}
 	var names []string
 	var fingerprints []string
-	for _, rel := range []string{
-		"CLAUDE.md",
-		"AGENTS.md",
-		".cursorrules",
-		".windsurfrules",
-		filepath.Join(".github", "copilot-instructions.md"),
-	} {
-		b, err := os.ReadFile(filepath.Join(cwd, rel))
+	for _, rel := range repoConventionHubFiles {
+		full := filepath.Join(cwd, filepath.FromSlash(rel))
+		fi, err := os.Stat(full)
+		if err != nil || !fi.Mode().IsRegular() {
+			continue
+		}
+		b, err := os.ReadFile(full)
 		if err != nil {
 			continue
 		}
