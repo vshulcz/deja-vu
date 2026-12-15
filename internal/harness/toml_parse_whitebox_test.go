@@ -67,24 +67,24 @@ func TestParseTOMLDottedKey(t *testing.T) {
 
 func TestParseTOMLDottedKeyErrors(t *testing.T) {
 	for _, bad := range []string{
-		".",              // leading dot
-		".a",             // leading dot
-		"a.",             // trailing dot
-		"a..b",           // consecutive dots
-		`"a""b"`,         // missing dot between quoted segments
-		`"a"b`,           // bare character after quoted segment
-		"a@b",            // invalid bare key character
-		"a b",            // space between bare chars without a dot
-		`"bad\qesc"`,     // unknown escape sequence
-		`"\uD800"`,       // surrogate
-		`"\uD8FF"`,       // surrogate
-		`"\u004"`,        // \u with only 3 hex digits
-		`"\U0000004"`,    // \U with only 7 hex digits
-		`"\uGHIJ"`,       // \u with invalid hex
-		`"\UGGGGGGGG"`,   // \U with invalid hex
-		"\"unclosed",     // unterminated double-quoted key
-		"'unclosed",      // unterminated single-quoted key
-		"a\"b\"",         // bare prefix before opening quote
+		".",            // leading dot
+		".a",           // leading dot
+		"a.",           // trailing dot
+		"a..b",         // consecutive dots
+		`"a""b"`,       // missing dot between quoted segments
+		`"a"b`,         // bare character after quoted segment
+		"a@b",          // invalid bare key character
+		"a b",          // space between bare chars without a dot
+		`"bad\qesc"`,   // unknown escape sequence
+		`"\uD800"`,     // surrogate
+		`"\uD8FF"`,     // surrogate
+		`"\u004"`,      // \u with only 3 hex digits
+		`"\U0000004"`,  // \U with only 7 hex digits
+		`"\uGHIJ"`,     // \u with invalid hex
+		`"\UGGGGGGGG"`, // \U with invalid hex
+		"\"unclosed",   // unterminated double-quoted key
+		"'unclosed",    // unterminated single-quoted key
+		"a\"b\"",       // bare prefix before opening quote
 	} {
 		if got := parseTOMLDottedKey(bad); got != nil {
 			t.Errorf("parseTOMLDottedKey(%q) = %v; want nil", bad, got)

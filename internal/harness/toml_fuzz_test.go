@@ -46,19 +46,18 @@ func TestTOMLDottedKeyEdgeCases(t *testing.T) {
 
 	t.Run("quoted key with TOML escape sequences", func(t *testing.T) {
 		cases := []struct {
-			escape  string
-			wantSeg string
+			escape string
 		}{
-			{`\n`, "\n"},
-			{`\t`, "\t"},
-			{`\r`, "\r"},
-			{`\f`, "\f"},
-			{`\b`, "\b"},
-			{`\\`, "\\"},
-			{`\"`, "\""},
-			{`\e`, "\x1b"},
-			{`/`, "/"},
-			{`\U0000002F`, "/"},
+			{`\n`},
+			{`\t`},
+			{`\r`},
+			{`\f`},
+			{`\b`},
+			{`\\`},
+			{`\"`},
+			{`\e`},
+			{`/`},
+			{`\U0000002F`},
 		}
 		for _, tc := range cases {
 			t.Run(tc.escape, func(t *testing.T) {
@@ -91,11 +90,12 @@ func TestTOMLDottedKeyEdgeCases(t *testing.T) {
 		if err := os.WriteFile(path, []byte(raw), 0o600); err != nil {
 			t.Fatal(err)
 		}
+		// Use a quoted segment so Wire/Probe/Unwire exercise the quoted-key path.
 		spec := &harness.TOMLMCPSpec{
 			HarnessName: "test",
 			Path:        path,
-			BlockHeader: "[mcp_servers.deja]",
-			Block:       "[mcp_servers.deja]\ncommand = \"/deja\"\nargs = [\"mcp\"]\n",
+			BlockHeader: `[mcp_servers."deja"]`,
+			Block:       "[mcp_servers.\"deja\"]\ncommand = \"/deja\"\nargs = [\"mcp\"]\n",
 		}
 		if _, err := spec.Wire(); err != nil {
 			t.Fatalf("Wire: %v", err)
