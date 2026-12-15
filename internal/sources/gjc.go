@@ -1,6 +1,7 @@
 package sources
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 
@@ -27,15 +28,18 @@ import (
 
 // GjcConfigDir is the agent directory; GJC_CODING_AGENT_DIR moves it.
 func GjcConfigDir() string {
-	if p := EnvPath("GJC_CODING_AGENT_DIR", ""); p != "" {
-		return expandTilde(p)
+	if p := strings.TrimSpace(os.Getenv("GJC_CODING_AGENT_DIR")); p != "" {
+		return filepath.Clean(expandTilde(p))
 	}
 	return filepath.Join(Home(), ".gjc", "agent")
 }
 
 // GjcRoot is the session store root. DEJA_GJC_ROOT wins.
 func GjcRoot() string {
-	return EnvPath("DEJA_GJC_ROOT", filepath.Join(GjcConfigDir(), "sessions"))
+	if p := strings.TrimSpace(os.Getenv("DEJA_GJC_ROOT")); p != "" {
+		return filepath.Clean(expandTilde(p))
+	}
+	return filepath.Join(GjcConfigDir(), "sessions")
 }
 
 // GjcSessionFiles lists the transcripts, sub-agent passes excluded unless they
@@ -45,7 +49,7 @@ func GjcSessionFiles() []string {
 }
 
 func gjcWanted(p string) bool {
-	if !strings.HasSuffix(p, ".jsonl") {
+	if !strings.EqualFold(filepath.Ext(p), ".jsonl") {
 		return false
 	}
 	if gjcSubagentPath(p) && !SubagentsWhole() {
@@ -58,17 +62,21 @@ func gjcWanted(p string) bool {
 // one directory deeper than a session, under a directory named for the session
 // they belong to.
 func gjcSubagentPath(p string) bool {
-	rel, err := filepath.Rel(GjcRoot(), p)
+	rel, err := filepath.Rel(filepath.Clean(GjcRoot()), filepath.Clean(p))
 	if err != nil {
 		return false
 	}
-	return len(strings.Split(filepath.ToSlash(rel), "/")) > 2
+	slashed := filepath.ToSlash(rel)
+	if slashed == "." || slashed == ".." || strings.HasPrefix(slashed, "../") {
+		return false
+	}
+	return len(strings.Split(slashed, "/")) > 2
 }
 
 // GjcSubagentPath is gjcSubagentPath for doctor, which names the passes as a
 // skip rather than as files it could not read (#4393).
 func GjcSubagentPath(p string) bool {
-	return strings.HasSuffix(p, ".jsonl") && gjcSubagentPath(p)
+	return strings.EqualFold(filepath.Ext(p), ".jsonl") && gjcSubagentPath(p)
 }
 
 // GjcScopeFiles lists the scope file gjc 0.18 keeps in each project directory.
@@ -82,7 +90,13 @@ func GjcScopeFiles() []string {
 
 // GjcUnderRoot lets the registry claim a path for incremental ingest.
 func GjcUnderRoot(p string) bool {
-	return strings.HasPrefix(p, GjcRoot()) && gjcWanted(p)
+	root := filepath.Clean(GjcRoot())
+	cleanP := filepath.Clean(p)
+	prefix := root
+	if !strings.HasSuffix(prefix, string(filepath.Separator)) {
+		prefix += string(filepath.Separator)
+	}
+	return strings.HasPrefix(cleanP, prefix) && gjcWanted(cleanP)
 }
 
 // LoadGjc reads every gjc session on this machine.
