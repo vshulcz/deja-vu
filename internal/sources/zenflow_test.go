@@ -281,3 +281,105 @@ INSERT INTO executor_sessions VALUES ('es-dup', 'e-dup', '` + claudeSessID + `')
 		t.Fatalf("TotalAlloc = %d bytes (>= 2 MiB), skipped logs blob was materialized", alloc)
 	}
 }
+
+func TestZenflowCoverageAndEdgePaths(t *testing.T) {
+	if !SQLite3Available() {
+		t.Skip("sqlite3 not installed")
+	}
+
+	// 1. ZenflowFiles / LoadZenflow when DB is missing vs present, and ParseZenflowDBSince(zero).
+	missing := filepath.Join(t.TempDir(), "missing.sqlite")
+	t.Setenv("DEJA_ZENFLOW_DB", missing)
+	if files := ZenflowFiles(); len(files) != 0 {
+		t.Fatalf("ZenflowFiles(missing) = %v, want nil", files)
+	}
+	if ss := LoadZenflow(); len(ss) != 0 {
+		t.Fatalf("LoadZenflow(missing) = %v, want nil", ss)
+	}
+	if got := ZenflowSessionDir(missing, "any"); got != "" {
+		t.Fatalf("ZenflowSessionDir(missing) = %q, want empty", got)
+	}
+
+	dir := t.TempDir()
+	db := filepath.Join(dir, "db.sqlite")
+	buildSQLiteFixture(t, filepath.Join("..", "..", "fixtures", "registry", "zenflow", "zenflow.sql"), db)
+	t.Setenv("DEJA_ZENFLOW_DB", db)
+	t.Setenv("DEJA_ZENFLOW_INCLUDE_REVIEWER", "")
+
+	if files := ZenflowFiles(); len(files) != 1 || files[0] != db {
+		t.Fatalf("ZenflowFiles() = %v, want [%s]", files, db)
+	}
+	if ss := LoadZenflow(); len(ss) != 1 {
+		t.Fatalf("LoadZenflow() = %d, want 1", len(ss))
+	}
+	if ss, err := ParseZenflowDBSince(db, time.Time{}); err != nil || len(ss) != 1 {
+		t.Fatalf("ParseZenflowDBSince(zero) = (%d, %v), want (1, nil)", len(ss), err)
+	}
+
+	// 2. executor_sessions keyed by chat_id (without execution_process_id) deduplicates Claude Code sessions.
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("DEJA_CLAUDE_ROOT", "")
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	claudeID := "chat-claude-sid-1"
+	claudeProj := filepath.Join(home, ".claude", "projects", "-tmp-chat")
+	if err := os.MkdirAll(claudeProj, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(claudeProj, claudeID+".jsonl"), []byte("{}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	chatDB := filepath.Join(dir, "chat_exec.sqlite")
+	chatSQL := `
+CREATE TABLE chats (id TEXT PRIMARY KEY, task_id TEXT, chat_role TEXT, container_ref TEXT, created_at TEXT);
+CREATE TABLE execution_processes (id TEXT PRIMARY KEY, chat_id TEXT, run_reason TEXT, executor_action TEXT, created_at TEXT, completed_at TEXT, status TEXT);
+CREATE TABLE execution_process_normalized_logs (execution_id TEXT, logs TEXT);
+CREATE TABLE executor_sessions (id TEXT PRIMARY KEY, chat_id TEXT, session_id TEXT);
+INSERT INTO chats VALUES ('c-chat-dup', NULL, 'main', '/tmp/chat', '1752915600');
+INSERT INTO execution_processes VALUES ('e-chat-dup', 'c-chat-dup', 'codingagent', '{"typ":{"type":"CodingAgentInitialRequest","prompt":"Dup"}}', '1752915601', '1752915610', 'completed');
+INSERT INTO executor_sessions VALUES ('es-chat', 'c-chat-dup', '` + claudeID + `');
+`
+	seed := exec.CommandContext(t.Context(), "sqlite3", chatDB)
+	seed.Stdin = strings.NewReader(chatSQL)
+	if out, err := seed.CombinedOutput(); err != nil {
+		t.Fatalf("seed chatDB: %v: %s", err, out)
+	}
+	if got := zenflowDetectExecutorSessions(chatDB); got != zenflowExecByChat {
+		t.Fatalf("zenflowDetectExecutorSessions(chatDB) = %v, want zenflowExecByChat", got)
+	}
+	if ss, err := ParseZenflowDB(chatDB); err != nil || len(ss) != 0 {
+		t.Fatalf("ParseZenflowDB(chatDB) = (%d, %v), want (0, nil)", len(ss), err)
+	}
+
+	// 3. Patch folding edge paths: single-object line, /entries/-, sparse index, sub-path patches, invalid lines.
+	logs := strings.Join([]string{
+		`{"op":"add","path":"/entries/-","value":{"type":"NORMALIZED_ENTRY","content":{"timestamp":"1752915600","entry_type":{"type":"assistant_message"},"content":"initial"}}}`,
+		`[{"op":"replace","path":"/entries/0/content/content","value":"updated-text"}]`,
+		`[{"op":"replace","path":"/entries/0/content/timestamp","value":"2026-09-15 10:00:05"}]`,
+		`[{"op":"add","path":"/entries/2","value":{"type":"NORMALIZED_ENTRY","content":{"timestamp":"1752915600000","entry_type":{"type":"tool_use","action_type":{"action":"write_file","file_path":"/tmp/out.go"}}}}}]`,
+		`[{"op":"remove","path":"/entries/99"}]`,
+		`[{"op":"replace","path":"/other/0","value":{}}]`,
+		`{not-valid-json`,
+	}, "\n")
+	var st zenflowPatchState
+	st.FoldLogs(logs)
+	if len(st.entries) != 3 || st.entries[0].text != "updated-text" || !st.entries[1].dropped {
+		t.Fatalf("unexpected folded entries: %#v", st.entries)
+	}
+	if work := zenflowWorkRecords([]any{st.entries[2].toToolCallMap()}, time.Now()); len(work) == 0 {
+		t.Fatalf("expected work records for write_file tool_use")
+	}
+
+	// 4. parseZenflowTime variants.
+	if parseZenflowTime("") != (time.Time{}) || parseZenflowTime("not-a-time") != (time.Time{}) {
+		t.Fatalf("invalid time did not return zero")
+	}
+	if parseZenflowTime("1752915600").Unix() != 1752915600 {
+		t.Fatalf("unix sec parse failed")
+	}
+	if parseZenflowTime("1752915600000").Unix() != 1752915600 {
+		t.Fatalf("unix milli parse failed")
+	}
+}
