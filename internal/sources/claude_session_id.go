@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -14,6 +15,8 @@ import (
 // sessionId. ok is false for a record the parser skips; a record it reads that
 // carries no id gives "" and ok, and leaves the identity as it was.
 func claudeSessionKey(line []byte) (key string, ok bool) {
+	// trimJSONSpace drops the BOM an editor may leave on the first record, so
+	// a BOM-prefixed opening record still names the session (#6696).
 	line = trimJSONSpace(line)
 	if !bytes.Contains(line, []byte(`"type"`)) {
 		return "", false
@@ -92,11 +95,14 @@ func lastClaudeKeyBefore(path string, end int64) (key string, found bool) {
 		found = found || ok
 		return false
 	}
-	// The pieces of a line that runs on past the chunk being read, in file
-	// order. Joined once when its start is found, so a line of many megabytes
-	// is copied once rather than once per chunk. A line past the buffer is not
-	// held at all: once its start is found it is streamed from the file, as the
-	// parse streams it (#5414). lineEnd is where the carried line ends.
+	// The pieces of a line that runs on past the chunk being read, latest chunk
+	// first: each chunk appends to the list rather than prepending to it, so a
+	// file read back in many chunks does not copy the list per chunk. Reversed
+	// once, when the line's start is found, and joined there, so a line of many
+	// megabytes is copied once rather than once per chunk. A line past the
+	// buffer is not held at all: once its start is found it is streamed from
+	// the file, as the parse streams it (#5414). lineEnd is where the carried
+	// line ends.
 	var carry [][]byte
 	carried, lineEnd, long := 0, int64(0), false
 	held := func(start int64, piece []byte) []byte {
@@ -105,7 +111,9 @@ func lastClaudeKeyBefore(path string, end int64) (key string, found bool) {
 			return streamedLineAt(f, start, lineEnd)
 		}
 		if len(carry) > 0 {
-			piece = bytes.Join(append([][]byte{piece}, carry...), nil)
+			carry = append(carry, piece)
+			slices.Reverse(carry)
+			piece = bytes.Join(carry, nil)
 			carry, carried = nil, 0
 		}
 		return piece
@@ -139,8 +147,8 @@ func lastClaudeKeyBefore(path string, end int64) (key string, found bool) {
 		if len(carry) == 0 && !long {
 			lineEnd = pos + int64(stop)
 		}
-		if !long {
-			carry = append([][]byte{buf[:stop]}, carry...)
+		if !long && stop > 0 {
+			carry = append(carry, buf[:stop])
 			if carried += stop; carried > jsonlBuffer {
 				long, carry = true, nil
 			}
