@@ -980,6 +980,7 @@ func rankRecallWithOptions(dir, q, harness, project string, window int, loneWord
 	// A fork quoting the turns its source holds said everything twice, the
 	// same as on the search screen (#5320, #5335).
 	hits = dropCopiedHits(dir, hits)
+	hits = collapseRedundantAgentHits(dir, hits)
 	hits = diversifyUncoveredTerms(hits, quoteLoosenedQuery(q, result.Tier), result.TermIDF, added)
 	return rankedRecall{result: result, o: o, hits: hits, policyHidden: policyHidden, unread: unread, about: about, cov: cov, added: added}, nil
 }
