@@ -51,11 +51,15 @@ func copilotChatCallChange(name string, args map[string]any) copilotChatChange {
 		return c
 	}
 	if name == "insert_edit_into_file" {
+		// An insert whose code is empty, or only "...existing code..."
+		// markers, wrote nothing, so it names no file either. One that wrote
+		// only lines too short to hash (a lone "}") still names its file.
 		p, _ := args["filePath"].(string)
 		code, _ := args["code"].(string)
-		if p = chatResourcePath(p); p != "" && !strings.ContainsAny(p, "\n\r") {
+		code = withoutElisions(code)
+		if p = chatResourcePath(p); p != "" && !strings.ContainsAny(p, "\n\r") && strings.TrimSpace(code) != "" {
 			c.files = []string{p}
-			if rec := WroteRecord(p, withoutElisions(code)); rec != "" {
+			if rec := WroteRecord(p, code); rec != "" {
 				c.wrote = []string{rec}
 			}
 		}
@@ -116,16 +120,12 @@ func copilotChatRoundEdits(req map[string]any, t time.Time) []model.Message {
 		for _, c := range copilotChatSlice(round["toolCalls"]) {
 			call, _ := c.(map[string]any)
 			name, _ := call["name"].(string)
-			raw, _ := call["arguments"].(string)
-			if name == "" || raw == "" {
+			args := copilotChatCallArgs(call["arguments"])
+			if name == "" || args == nil {
 				continue
 			}
 			id, _ := call["id"].(string)
 			if copilotChatCallFailed(results[id]) {
-				continue
-			}
-			var args map[string]any
-			if json.Unmarshal([]byte(raw), &args) != nil {
 				continue
 			}
 			for _, span := range copilotChatCallChange(name, args).spans {
@@ -136,20 +136,47 @@ func copilotChatRoundEdits(req map[string]any, t time.Time) []model.Message {
 	return out
 }
 
+// copilotChatCallArgs is a stored call's arguments: a JSON string, as VS Code
+// writes them, or an object already decoded. nil when there are none.
+func copilotChatCallArgs(v any) map[string]any {
+	switch a := v.(type) {
+	case map[string]any:
+		return a
+	case string:
+		var args map[string]any
+		if a == "" || json.Unmarshal([]byte(a), &args) != nil {
+			return nil
+		}
+		return args
+	}
+	return nil
+}
+
 // copilotChatCallFailed reports whether a stored tool result is the extension
 // refusing the call: "ERROR: Your input to the tool was invalid", "ERROR while
-// calling tool: File already exists", "Applying patch failed with error".
+// calling tool: File already exists", "Applying patch failed with error", in
+// any case, or a result flagged isError or hasError.
 func copilotChatCallFailed(res any) bool {
 	m, _ := res.(map[string]any)
+	if b, _ := m["isError"].(bool); b {
+		return true
+	}
+	if b, _ := m["hasError"].(bool); b {
+		return true
+	}
 	for _, p := range copilotChatSlice(m["content"]) {
 		part, _ := p.(map[string]any)
 		v, _ := part["value"].(string)
 		v = strings.TrimSpace(v)
-		if strings.HasPrefix(v, "ERROR") || strings.HasPrefix(v, "Applying patch failed") {
+		if hasPrefixFold(v, "error") || hasPrefixFold(v, "applying patch failed") {
 			return true
 		}
 	}
 	return false
+}
+
+func hasPrefixFold(s, prefix string) bool {
+	return len(s) >= len(prefix) && strings.EqualFold(s[:len(prefix)], prefix)
 }
 
 // copilotChatChangeRecords turns one call's change into the edit and wrote
