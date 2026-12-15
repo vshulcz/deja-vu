@@ -61,6 +61,7 @@ func (e *aiderEdits) reply(text string, t time.Time) {
 	file := ""
 	for i := 0; i < len(lines); i++ {
 		line := lines[i]
+		fence := aiderFenceMarker(line)
 		switch {
 		case aiderSearchHead.MatchString(line):
 			if f := aiderBlockFile(lines[:i]); f != "" {
@@ -82,7 +83,7 @@ func (e *aiderEdits) reply(text string, t time.Time) {
 			if file != "" {
 				e.hold(e.resolve(file), strings.Join(old, "\n"), strings.Join(written, "\n"), t)
 			}
-		case strings.HasPrefix(line, "```diff"):
+		case fence != "" && strings.HasPrefix(line[len(fence):], "diff"):
 			body, end := aiderFence(lines, i)
 			i = end
 			_, spans, wrote := unifiedPatch(body, "", e.resolve)
@@ -95,7 +96,7 @@ func (e *aiderEdits) reply(text string, t time.Time) {
 			_, spans, wrote := applyPatch(strings.Join(lines[i:min(end+1, len(lines))], "\n"), e.resolve)
 			e.holdRecords(spans, wrote, t)
 			i = end
-		case strings.HasPrefix(line, "```") && (e.format == "whole" || e.format == "editor-whole"):
+		case fence != "" && (e.format == "whole" || e.format == "editor-whole"):
 			body, end := aiderFence(lines, i)
 			f := aiderBlockFile(lines[:i])
 			i = end
@@ -161,13 +162,13 @@ func (e *aiderEdits) drop() {
 func aiderBlockFile(above []string) string {
 	for n, i := 0, len(above)-1; i >= 0 && n < 3; i, n = i-1, n+1 {
 		l := strings.TrimSpace(above[i])
-		if strings.HasPrefix(l, "```") {
+		if aiderFenceMarker(l) != "" {
 			continue
 		}
 		l = strings.TrimSuffix(l, ":")
 		l = strings.TrimLeft(l, "#")
 		l = strings.TrimSpace(l)
-		l = strings.Trim(l, "`*")
+		l = strings.TrimSuffix(strings.Trim(l, "`*"), ":")
 		if l == "" || strings.ContainsAny(l, " \t") {
 			return ""
 		}
@@ -176,11 +177,30 @@ func aiderBlockFile(above []string) string {
 	return ""
 }
 
+func aiderFenceMarker(line string) string {
+	if len(line) < 3 || (line[0] != '`' && line[0] != '~') {
+		return ""
+	}
+	n := 1
+	for n < len(line) && line[n] == line[0] {
+		n++
+	}
+	if n < 3 {
+		return ""
+	}
+	return line[:n]
+}
+
 // aiderFence returns the body of the fence opened at lines[start] and the
 // index of its closing line.
 func aiderFence(lines []string, start int) (string, int) {
+	marker := aiderFenceMarker(lines[start])
 	end := start + 1
-	for end < len(lines) && !strings.HasPrefix(lines[end], "```") {
+	for end < len(lines) {
+		line := strings.TrimRight(lines[end], " \t")
+		if marker != "" && strings.HasPrefix(line, marker) && aiderFenceMarker(line) == line {
+			break
+		}
 		end++
 	}
 	return strings.Join(lines[start+1:min(end, len(lines))], "\n"), end
