@@ -205,3 +205,32 @@ func Receipts(s model.Session, clean func(string) string) map[uint64]string {
 	out, _ := receipts(s, clean)
 	return out
 }
+
+func TestExcerptSkipsToolTelemetryAndTimestampEnvelopes(t *testing.T) {
+	raw := strings.Join([]string{
+		"Created At: 2026-12-15T14:15:31+03:00",
+		"Completed At: 2026-12-15T14:15:32+03:00",
+		"[tool exec (mode=direct, no LLM) | exit=0 | 594ms | raw 2917B -> 1437B | INCOMPLETE: bounded to 1600B]",
+		"- [cmd direct | exit=0 | 872ms | raw 4322B -> 1437B]",
+		"`[tool grep | exit=0 | 12ms]`",
+		"...[middle 1516 bytes omitted]...",
+		"12: retry_limit = 5 // payments_client",
+	}, "\n")
+
+	for _, toks := range [][]string{{"exit", "created"}, {"unmatched_tok"}, nil} {
+		got := excerpt(raw, toks)
+		if got != "12: retry_limit = 5 // payments_client" {
+			t.Fatalf("excerpt(raw, %v) = %q, want real payload line", toks, got)
+		}
+	}
+
+	onlyEnvelope := strings.Join([]string{
+		"Created At: 2026-12-15T14:15:31+03:00",
+		"Completed At: 2026-12-15T14:15:32+03:00",
+		"[tool exec (mode=direct, no LLM) | exit=0 | 594ms]",
+		"...[middle 1516 bytes omitted]...",
+	}, "\n")
+	if got := excerpt(onlyEnvelope, []string{"exit"}); got != "" {
+		t.Fatalf("excerpt(onlyEnvelope) = %q, want empty fallback when no real payload lines exist", got)
+	}
+}

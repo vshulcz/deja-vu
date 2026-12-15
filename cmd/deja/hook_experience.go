@@ -86,6 +86,12 @@ func storeHookExpMemo(key string, items []index.ExperienceItem, capped bool) {
 	}
 }
 
+func clearHookExpMemo() {
+	hookExpMemoMu.Lock()
+	clear(hookExpMemo)
+	hookExpMemoMu.Unlock()
+}
+
 func loadBoundedHookExperience(dir, cwd string, pol policy.Policy, allowedProjects []string, persist bool) []index.ExperienceItem {
 	if dir == "" || len(allowedProjects) == 0 || !planIndexReady(dir) {
 		return nil

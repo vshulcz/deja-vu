@@ -255,7 +255,9 @@ func oneLine(s string, limit int) string {
 // receipt. The whole output is still one recall_context away.
 func excerpt(text string, toks []string) string {
 	ls := strings.Split(strings.TrimSpace(text), "\n")
-	ok := func(i int) bool { return strings.TrimSpace(ls[i]) != "" && !AddressesAgent(ls[i]) }
+	ok := func(i int) bool {
+		return strings.TrimSpace(ls[i]) != "" && !AddressesAgent(ls[i]) && !IsToolTelemetryOrEnvelopeLine(ls[i])
+	}
 	var keep []int
 	for i, l := range ls {
 		low := strings.ToLower(l)
@@ -306,6 +308,176 @@ func splitCommand(s string) (cmd, code string) {
 		return strings.TrimPrefix(strings.TrimSpace(first[:i]), "$ "), strings.TrimSpace(first[i+len(exitMarker):])
 	}
 	return strings.TrimPrefix(strings.TrimSpace(first), "$ "), ""
+}
+
+var reTelemetryBannerMetric = regexp.MustCompile(`(?i)\b\d+(?:\.\d+)?(?:ms|us|s|b|kb|mb)\b`)
+
+func unwrapTelemetryPrefixTicks(s string) string {
+	s = strings.TrimSpace(s)
+	for {
+		trimmed := false
+		for _, pfx := range []string{"- ", "* ", "+ ", "> "} {
+			if rest, ok := strings.CutPrefix(s, pfx); ok {
+				s = strings.TrimSpace(rest)
+				trimmed = true
+				break
+			}
+		}
+		if !trimmed {
+			break
+		}
+	}
+	if len(s) >= 2 && s[0] == '`' && s[len(s)-1] == '`' {
+		s = strings.TrimSpace(s[1 : len(s)-1])
+	}
+	return s
+}
+
+func isEnvelopeTimestampLine(s string) bool {
+	for _, pfx := range []string{"Created At:", "Completed At:"} {
+		if rest, ok := strings.CutPrefix(s, pfx); ok {
+			rest = strings.TrimSpace(rest)
+			return rest != "" && rest[0] >= '0' && rest[0] <= '9'
+		}
+	}
+	return false
+}
+
+func isMiddleOmittedMarker(s string) bool {
+	if !strings.HasPrefix(s, "...[middle ") || !strings.HasSuffix(s, " omitted]...") {
+		return false
+	}
+	mid := s[len("...[middle ") : len(s)-len(" omitted]...")]
+	return mid != "" && !strings.ContainsAny(mid, "\n[]")
+}
+
+func isBracketedTelemetryBlock(s string) bool {
+	if !strings.HasPrefix(s, "[") || !strings.HasSuffix(s, "]") {
+		return false
+	}
+	if idx := strings.IndexByte(s[1:], ']'); idx != len(s)-2 {
+		return false
+	}
+	hdr := s[1 : len(s)-1]
+	bars := strings.Count(hdr, "|")
+	if bars == 0 {
+		return false
+	}
+	if strings.Contains(hdr, "exit=") || strings.Contains(hdr, "INCOMPLETE:") {
+		return true
+	}
+	if bars >= 2 && strings.Contains(hdr, "->") {
+		return true
+	}
+	return reTelemetryBannerMetric.MatchString(hdr)
+}
+
+// IsToolTelemetryOrEnvelopeLine reports whether line is a harness timestamp
+// header, middle-omission marker, or bracketed tool telemetry banner.
+func IsToolTelemetryOrEnvelopeLine(line string) bool {
+	s := strings.TrimSpace(line)
+	if s == "" {
+		return false
+	}
+	if isEnvelopeTimestampLine(s) {
+		return true
+	}
+	inner := unwrapTelemetryPrefixTicks(s)
+	return isMiddleOmittedMarker(inner) || isBracketedTelemetryBlock(inner)
+}
+
+// StripTelemetryFromLine removes inline tool telemetry banners and omission
+// markers from a single line, returning empty when the whole line is envelope
+// or telemetry noise.
+func StripTelemetryFromLine(line string) string {
+	if IsToolTelemetryOrEnvelopeLine(line) {
+		return ""
+	}
+	if !strings.Contains(line, "[") || (!strings.Contains(line, "|") && !strings.Contains(line, "...[middle ")) {
+		return line
+	}
+	out := line
+	for {
+		start, end, found := findInlineTelemetrySpan(out)
+		if !found {
+			break
+		}
+		left := strings.TrimRight(out[:start], " \t")
+		right := strings.TrimLeft(out[end:], " \t")
+		switch {
+		case left == "":
+			out = right
+		case right == "":
+			out = left
+		default:
+			out = left + " " + right
+		}
+	}
+	return out
+}
+
+func findInlineTelemetrySpan(s string) (start, end int, ok bool) {
+	if idx := strings.Index(s, "...[middle "); idx >= 0 {
+		const suf = " omitted]..."
+		if rel := strings.Index(s[idx:], suf); rel > len("...[middle ") {
+			cand := s[idx : idx+rel+len(suf)]
+			if isMiddleOmittedMarker(cand) {
+				return idx, idx + rel + len(suf), true
+			}
+		}
+	}
+	searchFrom := 0
+	for searchFrom < len(s) {
+		rel := strings.IndexByte(s[searchFrom:], '[')
+		if rel < 0 {
+			break
+		}
+		i := searchFrom + rel
+		closeRel := strings.IndexByte(s[i+1:], ']')
+		if closeRel < 0 {
+			break
+		}
+		closeIdx := i + 1 + closeRel
+		block := s[i : closeIdx+1]
+		if strings.IndexByte(block[1:len(block)-1], '[') < 0 && isBracketedTelemetryBlock(block) {
+			spanStart, spanEnd := i, closeIdx+1
+			if spanStart > 0 && s[spanStart-1] == '`' && spanEnd < len(s) && s[spanEnd] == '`' {
+				spanStart--
+				spanEnd++
+			}
+			return spanStart, spanEnd, true
+		}
+		searchFrom = i + 1
+	}
+	return 0, 0, false
+}
+
+// StripTelemetryFromText removes full-line and inline tool telemetry banners,
+// omission markers, and harness timestamp headers from multi-line text.
+func StripTelemetryFromText(text string) string {
+	if !strings.Contains(text, "[") && !strings.Contains(text, "Created At:") && !strings.Contains(text, "Completed At:") {
+		return text
+	}
+	var kept []string
+	changed := false
+	for line := range strings.SplitSeq(text, "\n") {
+		if IsToolTelemetryOrEnvelopeLine(line) {
+			changed = true
+			continue
+		}
+		cleaned := StripTelemetryFromLine(line)
+		if cleaned != line {
+			changed = true
+			if strings.TrimSpace(cleaned) == "" {
+				continue
+			}
+		}
+		kept = append(kept, cleaned)
+	}
+	if !changed {
+		return text
+	}
+	return strings.Join(kept, "\n")
 }
 
 type rec struct {

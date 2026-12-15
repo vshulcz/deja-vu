@@ -3,6 +3,7 @@ package search
 import (
 	"math"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/vshulcz/deja-vu/internal/cjkfold"
@@ -246,13 +247,22 @@ func HasIdentifierTerm(terms []string) bool {
 		// ExpandCJKTokens, so a two-rune unspaced bigram is a full word.
 		n := utf8.RuneCountInString(t)
 		first, _ := utf8.DecodeRuneInString(t)
-		if (n >= 3 || (n >= 2 && cjkfold.Unspaced(first))) && !soleWorkingWord[t] && !soleWorkingWord[cjkfold.String(t)] {
+		if (n >= 3 || (n >= 2 && cjkfold.Unspaced(first))) && (n != 2 || !containsHiragana(t)) && !soleWorkingWord[t] && !soleWorkingWord[cjkfold.String(t)] {
 			return true
 		}
 		for _, r := range t {
 			if r == '_' || r == '.' || r == '/' || r == '-' || (r >= '0' && r <= '9') {
 				return true
 			}
+		}
+	}
+	return false
+}
+
+func containsHiragana(s string) bool {
+	for _, r := range s {
+		if unicode.Is(unicode.Hiragana, r) {
+			return true
 		}
 	}
 	return false
@@ -333,4 +343,40 @@ var soleWorkingWord = map[string]bool{
 	"应该": true, "现在": true, "刚才": true, "之前": true, "以前": true,
 	"已经": true, "一下": true, "一个": true, "这个": true, "那个": true,
 	"看下": true, "看看": true, "继续": true, "好的": true,
+	// Russian ordinary conversational and working vocabulary (excluding domain nouns like сеть, порт, дедлок).
+	"продолжай": true, "продолжать": true, "продолжим": true, "продолжаем": true,
+	"подтверждаю": true, "подтвердить": true, "подтверди": true,
+	"хорошо": true, "ладно": true, "давай": true, "согласен": true, "понял": true,
+	"принято": true, "готово": true, "спасибо": true, "пожалуйста": true,
+	"дальше": true, "далее": true, "теперь": true, "сейчас": true, "потом": true,
+	"снова": true, "опять": true, "просто": true, "нужно": true, "надо": true, "можно": true,
+	"делаем": true, "делать": true, "сделаем": true, "сделать": true, "сделай": true,
+	"проверим": true, "проверить": true, "проверь": true, "проверка": true, "проверки": true,
+	"тест": true, "тесты": true, "тестов": true, "тестах": true,
+	"исправь": true, "исправить": true, "исправим": true, "почини": true, "починить": true,
+	"поправь": true, "поправить": true,
+	"ошибка": true, "ошибки": true, "ошибку": true, "ошибок": true,
+	"файл": true, "файла": true, "файле": true, "файлы": true, "файлов": true,
+	"код": true, "кода": true, "коде": true, "строка": true, "строки": true, "строку": true,
+	"сборка": true, "сборки": true, "сборку": true, "ветка": true, "ветки": true, "ветку": true,
+	"коммит": true, "коммиты": true, "задача": true, "задачи": true, "задачу": true,
+	"шаг": true, "шаги": true, "лог": true, "логи": true, "логов": true, "вывод": true,
+	"команда": true, "команды": true, "команду": true, "запусти": true, "запустить": true,
+	"посмотри": true, "покажи": true, "статус": true, "план": true, "дела": true,
+	// Japanese Katakana/Kanji ordinary working bigrams.
+	"ファ": true, "ァイ": true, "イル": true, "テス": true, "スト": true,
+	"コー": true, "ード": true, "ビル": true, "ルド": true, "エラ": true,
+	"ラー": true, "ログ": true, "タス": true, "スク": true, "コミ": true,
+	"ミッ": true, "ット": true, "チェ": true, "ェッ": true, "ック": true,
+	"確認": true, "実行": true, "修正": true, "変更": true, "出力": true,
+	"結果": true, "問題": true, "作業": true, "続行": true, "継続": true,
+	// Korean Hangul ordinary working words and bigrams.
+	"파일": true, "코드": true, "테스": true, "스트": true, "빌드": true,
+	"오류": true, "에러": true, "수정": true, "확인": true, "검토": true,
+	"실행": true, "계속": true, "진행": true, "작업": true, "단계": true,
+	"로그": true, "커밋": true, "브랜": true, "랜치": true, "함수": true,
+	"메서": true, "서드": true, "문제": true, "체크": true, "패치": true,
+	"출력": true, "명령": true, "배포": true, "다시": true, "지금": true,
+	"방금": true, "이전": true, "이미": true, "그냥": true, "다음": true,
+	"좋아": true, "알겠": true, "겠어": true,
 }

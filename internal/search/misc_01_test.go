@@ -875,6 +875,12 @@ func TestIsBoilerplateToolOutputAndAutoRecallTruncation(t *testing.T) {
 		want bool
 	}{
 		{"Output: [read direct | 5ms]", true},
+		{"Output: - [tool exec (mode=direct, no LLM) | exit=0 | 594ms | raw 2917B -> 1437B]", true},
+		{"Output: `[tool exec (mode=direct) | exit=0 | 594ms]`", true},
+		{"Output: `[tool exec | INCOMPLETE: bounded to 1600B]`", true},
+		{"Output: Created At: 2026-12-15T14:15:31+03:00", true},
+		{"Output: Completed At: 2026-12-15T14:15:32+03:00", true},
+		{"Output: ...[middle 1516 bytes omitted]...", true},
 		{"Output: Showing lines 1-50 of 100", true},
 		{"Output: Created file.", true},
 		{"Output: Made 1 replacement in foo.go", true},

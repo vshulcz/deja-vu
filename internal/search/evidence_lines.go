@@ -355,7 +355,7 @@ func isBoilerplateToolOutput(line string) bool {
 		return false
 	}
 	rest = strings.TrimSpace(rest)
-	if strings.HasPrefix(rest, "[") && strings.Contains(rest, " | ") && strings.Contains(rest, "ms") {
+	if evidence.IsToolTelemetryOrEnvelopeLine(rest) {
 		return true
 	}
 	for _, pfx := range []string{
