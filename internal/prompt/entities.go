@@ -191,11 +191,12 @@ func PairedClauseSplit(ask string) (left, right string, isTemporal, ok bool) {
 			break
 		}
 		r, size := utf8.DecodeRuneInString(ask[i:])
-		if r < utf8.RuneSelf {
+		switch {
+		case r < utf8.RuneSelf:
 			lowPos++
-		} else if r == utf8.RuneError && size == 1 {
+		case r == utf8.RuneError && size == 1:
 			lowPos += len("\uFFFD")
-		} else {
+		default:
 			lowPos += len(strings.ToLower(ask[i : i+size]))
 		}
 		i += size
