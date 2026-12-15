@@ -38,13 +38,30 @@ func OmpConfigDir() string { return filepath.Join(Home(), ".omp", "agent") }
 // OmpRoot returns the default profile's session root, overridable via
 // DEJA_OMP_ROOT. When the override is set it is the only root read: a test or a
 // relocated install means that directory and not this machine's profiles.
-func OmpRoot() string { return EnvPath("DEJA_OMP_ROOT", filepath.Join(OmpConfigDir(), "sessions")) }
+func OmpRoot() string {
+	if p := ompRootOverride(); p != "" {
+		return p
+	}
+	return filepath.Join(OmpConfigDir(), "sessions")
+}
+
+// ompRootOverride is DEJA_OMP_ROOT trimmed, with a leading ~ expanded and the
+// result cleaned, or "" when the variable is unset or blank. Cleaning matters
+// because underOmpRoot appends a separator to the root: a value written with a
+// trailing slash would otherwise turn into a "//" prefix no file carries.
+func ompRootOverride() string {
+	v := strings.TrimSpace(os.Getenv("DEJA_OMP_ROOT"))
+	if v == "" {
+		return ""
+	}
+	return filepath.Clean(expandTilde(v))
+}
 
 // OmpSessionRoots is every session root omp may write to on this machine: the
 // default profile, each named profile, and their XDG counterparts when the user
 // has moved omp's data there.
 func OmpSessionRoots() []string {
-	if p := os.Getenv("DEJA_OMP_ROOT"); p != "" {
+	if p := ompRootOverride(); p != "" {
 		return []string{p}
 	}
 	home := filepath.Join(Home(), ".omp")
@@ -89,11 +106,16 @@ func ompProfileRoots(dir, middle string) []string {
 // listed for a path that names omp at all, since every file the index sees
 // passes through here.
 func underOmpRoot(p string) bool {
-	if os.Getenv("DEJA_OMP_ROOT") == "" && !strings.Contains(p, "omp") {
+	p = filepath.Clean(p)
+	if ompRootOverride() == "" && !strings.Contains(strings.ToLower(p), "omp") {
 		return false
 	}
 	for _, root := range OmpSessionRoots() {
-		if strings.HasPrefix(p, root+string(filepath.Separator)) {
+		prefix := filepath.Clean(root)
+		if !strings.HasSuffix(prefix, string(filepath.Separator)) {
+			prefix += string(filepath.Separator)
+		}
+		if strings.HasPrefix(p, prefix) {
 			return true
 		}
 	}
@@ -105,7 +127,7 @@ func OmpSessionFiles() []string {
 	var files []string //nolint:prealloc // each root adds an unknown number of files
 	for _, root := range OmpSessionRoots() {
 		files = append(files, walkFiles(root, func(p string) bool {
-			return strings.HasSuffix(p, ".jsonl")
+			return strings.EqualFold(filepath.Ext(p), ".jsonl")
 		})...)
 	}
 	return files
