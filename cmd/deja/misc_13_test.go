@@ -1606,12 +1606,16 @@ func TestHandoffSkillFilesAndFrontmatter(t *testing.T) {
 			"deja last",
 			"deja status",
 			"deja install --auto",
-			"npx -y @vshulcz/deja-vu handoff",
+			"brew install deja-vu",
+			"npm install -g @vshulcz/deja-vu",
 			"User said (this project)",
 		} {
 			if !strings.Contains(text, want) {
 				t.Errorf("%s missing %q", p, want)
 			}
+		}
+		if strings.Contains(text, "npx -y") {
+			t.Errorf("%s must not instruct running unprompted npx -y", p)
 		}
 		if strings.HasSuffix(filepath.ToSlash(p), "skills/deja-handoff/SKILL.md") &&
 			!strings.Contains(filepath.ToSlash(p), "claude-plugin/") {
@@ -1642,9 +1646,37 @@ func TestSearchSkillStandaloneScopingAndTrail(t *testing.T) {
 		"deja --framed trail",
 		"deja status",
 		"deja install --auto",
+		"brew install deja-vu",
+		"npm install -g @vshulcz/deja-vu",
 	} {
 		if !strings.Contains(generated, want) {
 			t.Errorf("deja-search skill missing %q", want)
+		}
+	}
+	if strings.Contains(generated, "npx -y") {
+		t.Error("deja-search skill must not instruct running unprompted npx -y")
+	}
+}
+
+func TestBundledSkillsNeverRunUnpromptedNPX(t *testing.T) {
+	for _, p := range []string{
+		"SKILL.md",
+		filepath.Join("skills", "deja-search", "SKILL.md"),
+		filepath.Join("skills", "deja-handoff", "SKILL.md"),
+		filepath.Join("claude-plugin", "skills", "deja-handoff", "SKILL.md"),
+		filepath.Join("skills", "deja-reflect", "SKILL.md"),
+		filepath.Join("claude-plugin", "skills", "deja-reflect", "SKILL.md"),
+	} {
+		if strings.Contains(string(repoFile(t, p)), "npx -y") {
+			t.Errorf("%s must not instruct running unprompted npx -y", p)
+		}
+	}
+	for name, body := range map[string]string{
+		"cliSkillFile":         cliSkillFile(),
+		"cliSkillRegistryFile": cliSkillRegistryFile(),
+	} {
+		if strings.Contains(body, "npx -y") {
+			t.Errorf("%s must not instruct running unprompted npx -y", name)
 		}
 	}
 }
