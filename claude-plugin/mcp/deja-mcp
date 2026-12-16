@@ -4,6 +4,8 @@
 # Unlike the hook bridge this does not stand down when deja is also installed
 # locally: clients key MCP servers by name, so the plugin entry and a local one
 # collapse into a single "deja" rather than running twice.
+#
+# mcp/deja-mcp.cmd searches the same places in the same order on Windows.
 set -u
 
 find_deja() {
