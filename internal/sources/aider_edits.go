@@ -55,6 +55,9 @@ func (e *aiderEdits) reply(text string, t time.Time) {
 		return
 	}
 	lines := strings.Split(text, "\n")
+	for i := range lines {
+		lines[i] = strings.TrimSuffix(lines[i], "\r")
+	}
 	file := ""
 	for i := 0; i < len(lines); i++ {
 		line := lines[i]
@@ -79,7 +82,7 @@ func (e *aiderEdits) reply(text string, t time.Time) {
 			if file != "" {
 				e.hold(e.resolve(file), strings.Join(old, "\n"), strings.Join(written, "\n"), t)
 			}
-		case strings.HasPrefix(line, "```diff"):
+		case hasAiderFencePrefix(line, "diff"):
 			body, end := aiderFence(lines, i)
 			i = end
 			_, spans, wrote := unifiedPatch(body, "", e.resolve)
@@ -92,7 +95,7 @@ func (e *aiderEdits) reply(text string, t time.Time) {
 			_, spans, wrote := applyPatch(strings.Join(lines[i:min(end+1, len(lines))], "\n"), e.resolve)
 			e.holdRecords(spans, wrote, t)
 			i = end
-		case strings.HasPrefix(line, "```") && (e.format == "whole" || e.format == "editor-whole"):
+		case hasAiderFencePrefix(line, "") && (e.format == "whole" || e.format == "editor-whole"):
 			body, end := aiderFence(lines, i)
 			f := aiderBlockFile(lines[:i])
 			i = end
@@ -158,13 +161,19 @@ func (e *aiderEdits) drop() {
 func aiderBlockFile(above []string) string {
 	for n, i := 0, len(above)-1; i >= 0 && n < 3; i, n = i-1, n+1 {
 		l := strings.TrimSpace(above[i])
-		if strings.HasPrefix(l, "```") {
+		if strings.HasPrefix(l, "```") || strings.HasPrefix(l, "~~~") {
 			continue
 		}
-		l = strings.TrimSuffix(l, ":")
-		l = strings.TrimLeft(l, "#")
-		l = strings.TrimSpace(l)
-		l = strings.Trim(l, "`*")
+		for {
+			prev := l
+			l = strings.TrimSpace(l)
+			l = strings.TrimLeft(l, "#")
+			l = strings.TrimSuffix(l, ":")
+			l = strings.Trim(l, "`*")
+			if l == prev {
+				break
+			}
+		}
 		if l == "" || strings.ContainsAny(l, " \t") {
 			return ""
 		}
@@ -173,11 +182,66 @@ func aiderBlockFile(above []string) string {
 	return ""
 }
 
+// aiderFenceOpen parses a CommonMark opening code fence (3+ backticks or
+// tildes, with up to 3 leading spaces). Per CommonMark, a backtick fence's info
+// string may not contain backticks.
+func aiderFenceOpen(line string) (ch byte, length int, info string, ok bool) {
+	s := line
+	for spaces := 0; spaces < 3 && strings.HasPrefix(s, " "); spaces++ {
+		s = s[1:]
+	}
+	if len(s) < 3 || (s[0] != '`' && s[0] != '~') {
+		return 0, 0, "", false
+	}
+	ch = s[0]
+	for length < len(s) && s[length] == ch {
+		length++
+	}
+	if length < 3 {
+		return 0, 0, "", false
+	}
+	info = s[length:]
+	if ch == '`' && strings.ContainsRune(info, '`') {
+		return 0, 0, "", false
+	}
+	return ch, length, info, true
+}
+
+func hasAiderFencePrefix(line, infoPrefix string) bool {
+	_, _, info, ok := aiderFenceOpen(line)
+	if !ok {
+		return false
+	}
+	if infoPrefix == "" {
+		return true
+	}
+	return strings.HasPrefix(strings.TrimSpace(info), infoPrefix)
+}
+
+func isAiderFenceClose(line string, ch byte, minLen int) bool {
+	s := line
+	for spaces := 0; spaces < 3 && strings.HasPrefix(s, " "); spaces++ {
+		s = s[1:]
+	}
+	n := 0
+	for n < len(s) && s[n] == ch {
+		n++
+	}
+	if n < minLen {
+		return false
+	}
+	return strings.TrimSpace(s[n:]) == ""
+}
+
 // aiderFence returns the body of the fence opened at lines[start] and the
 // index of its closing line.
 func aiderFence(lines []string, start int) (string, int) {
+	ch, minLen, _, ok := aiderFenceOpen(lines[start])
+	if !ok {
+		ch, minLen = '`', 3
+	}
 	end := start + 1
-	for end < len(lines) && !strings.HasPrefix(lines[end], "```") {
+	for end < len(lines) && !isAiderFenceClose(lines[end], ch, minLen) {
 		end++
 	}
 	return strings.Join(lines[start+1:min(end, len(lines))], "\n"), end
