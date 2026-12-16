@@ -101,9 +101,7 @@ func runRecall(dir string, args []string, stdout io.Writer) error {
 		_, err := fmt.Fprintln(stdout, frameRecall(line))
 		return err
 	}
-	brief, blameHead := recallHeaderBlocks(dir, harness, project, offset, q)
-	budget := app.RecallBodyBudget(recallMCPBudget, recallFrameOverhead, brief, blameHead, "", "")
-	text, sessions, raw, ids, projects, err := recallTextResultIn(dir, q, harness, project, limit, offset, budget)
+	text, brief, blameHead, sessions, raw, ids, projects, err := recallWithHeadersIn(dir, q, harness, project, limit, offset, "", "")
 	if err != nil {
 		return err
 	}

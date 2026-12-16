@@ -125,12 +125,12 @@ func decodeRecordStubRole(b []byte, t *recordTables) (Record, error) {
 	var ts [8]byte
 	switch flag {
 	case recordDeflated:
-		if err := inflateRecordTimestamp(b[:min(len(b), stubDeflatePrefix)], &ts); err != nil {
+		if terr := inflateRecordTimestamp(b[:min(len(b), stubDeflatePrefix)], &ts); terr != nil {
 			if len(b) <= stubDeflatePrefix {
-				return rec, err
+				return rec, terr
 			}
-			if err := inflateRecordTimestamp(b, &ts); err != nil {
-				return rec, err
+			if terr2 := inflateRecordTimestamp(b, &ts); terr2 != nil {
+				return rec, terr2
 			}
 		}
 	case recordRaw:
@@ -432,28 +432,47 @@ func appendField(b []byte, s string) []byte {
 // the file, so a hole mid-log silently ended the walk there.
 var errShortRecord = fmt.Errorf("%w: a record ends before its fields do", errCorruptIndex)
 
+var inflateBuffers = sync.Pool{New: func() any {
+	b := new(bytes.Buffer)
+	b.Grow(4096)
+	return b
+}}
+
+func putInflateBuffer(buf *bytes.Buffer) {
+	if buf != nil && buf.Cap() <= 1<<20 {
+		buf.Reset()
+		inflateBuffers.Put(buf)
+	}
+}
+
 func decodeRecord(b []byte, t *recordTables) (Record, error) {
 	rec, flag, b, err := decodeRecordHeader(b, t)
 	if err != nil {
 		return rec, err
 	}
 	var ok bool
+	var pooled *bytes.Buffer
 	if flag == recordDeflated {
-		zr := inflateReaders.Get().(io.ReadCloser)                                 //nolint:forcetypeassert // the pool holds only flate readers
-		if err := zr.(flate.Resetter).Reset(bytes.NewReader(b), nil); err != nil { //nolint:forcetypeassert // a flate reader is a Resetter
+		zr := inflateReaders.Get().(io.ReadCloser)                                   //nolint:forcetypeassert // the pool holds only flate readers
+		if rerr := zr.(flate.Resetter).Reset(bytes.NewReader(b), nil); rerr != nil { //nolint:forcetypeassert // a flate reader is a Resetter
 			inflateReaders.Put(zr)
-			return rec, err
+			return rec, rerr
 		}
-		body, err := io.ReadAll(zr)
+		buf := inflateBuffers.Get().(*bytes.Buffer) //nolint:forcetypeassert // the pool holds only buffers
+		buf.Reset()
+		_, rerr := buf.ReadFrom(zr)
 		inflateReaders.Put(zr)
-		if err != nil {
-			return rec, err
+		if rerr != nil {
+			putInflateBuffer(buf)
+			return rec, rerr
 		}
-		b = body
+		pooled = buf
+		b = buf.Bytes()
 	} else if flag != recordRaw {
 		return rec, fmt.Errorf("%w: unknown record encoding %d", errCorruptIndex, flag)
 	}
 	if len(b) < 8 {
+		putInflateBuffer(pooled)
 		return rec, errShortRecord
 	}
 	// time.Time{}.UnixNano() is a large negative number that time.Unix turns
@@ -467,8 +486,10 @@ func decodeRecord(b []byte, t *recordTables) (Record, error) {
 	}
 	b = b[8:]
 	if rec.Text, ok = consumeField(b); !ok {
+		putInflateBuffer(pooled)
 		return rec, errShortRecord
 	}
+	putInflateBuffer(pooled)
 	return rec, nil
 }
 

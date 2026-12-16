@@ -1,10 +1,16 @@
 package main
 
 import (
+	"crypto/sha256"
+	"encoding/binary"
+	"hash"
 	"slices"
-	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/vshulcz/deja-vu/internal/index"
 	"github.com/vshulcz/deja-vu/internal/model"
@@ -18,8 +24,11 @@ import (
 // hold every src maybe(src, c, _) can hold for; a negative bucket asks none,
 // and nil buckets ask every position.
 func copySourcesAmong(dir string, ss []model.Session, maybe func(src, c int, sameShape bool) bool, buckets [][]int, bucketOf func(c int) int) map[int]int {
+	return copySourcesAmongWithShapes(dir, ss, copyMessageShapes(ss), maybe, buckets, bucketOf)
+}
+
+func copySourcesAmongWithShapes(dir string, ss []model.Session, shapes []int, maybe func(src, c int, sameShape bool) bool, buckets [][]int, bucketOf func(c int) int) map[int]int {
 	out := map[int]int{}
-	shapes := copyMessageShapes(ss)
 	peers, classOf, identities := forkPeerClasses(ss, shapes)
 	eligible := func(i, j int) bool {
 		return i != j && ss[i].Harness == ss[j].Harness && maybe(j, i, shapes[i] == shapes[j])
@@ -277,28 +286,57 @@ func forkAssignSource(candidates, srcs []int, fixed []bool, out map[int]int, eli
 // copyOf is search.CopyOf; a test counts the comparisons through it.
 var copyOf = search.CopyOf
 
+func hashWriteString(h hash.Hash, buf *[4096]byte, s string) {
+	n := binary.PutVarint(buf[:], int64(len(s)))
+	_, _ = h.Write(buf[:n])
+	for off := 0; off < len(s); {
+		m := copy(buf[:], s[off:])
+		_, _ = h.Write(buf[:m])
+		off += m
+	}
+}
+
+func hashWriteTupleField(h hash.Hash, buf *[4096]byte, role string, unixNano int64, isZero bool, text string) {
+	hashWriteString(h, buf, role)
+	n := binary.PutVarint(buf[:], unixNano)
+	buf[n] = 0
+	if isZero {
+		buf[n] = 1
+	}
+	_, _ = h.Write(buf[:n+1])
+	hashWriteString(h, buf, text)
+}
+
+func messageDigest(h hash.Hash, buf *[4096]byte, sum *[sha256.Size]byte, harness string, includeHarness bool, m model.Message) [sha256.Size]byte {
+	h.Reset()
+	if includeHarness {
+		hashWriteString(h, buf, harness)
+	}
+	hashWriteTupleField(h, buf, m.Role, m.Time.UnixNano(), m.Time.IsZero(), m.Text)
+	h.Sum(sum[:0])
+	return *sum
+}
+
 // copyMessageShapes preserves every field used by CopyOf, including zero-time eligibility.
 func copyMessageShapes(ss []model.Session) []int {
+	if len(ss) == 0 {
+		return nil
+	}
 	shapes := make([]int, len(ss))
-	classes := map[string]int{}
-	var key []byte
+	classes := make(map[[sha256.Size]byte]int, len(ss))
+	h := sha256.New()
+	var buf [4096]byte
+	var sum [sha256.Size]byte
 	for i, s := range ss {
-		key = key[:0]
+		h.Reset()
 		for _, m := range s.Messages {
-			key = strconv.AppendQuote(key, m.Role)
-			key = append(key, ':')
-			key = strconv.AppendInt(key, m.Time.UnixNano(), 10)
-			key = append(key, ':')
-			key = strconv.AppendBool(key, m.Time.IsZero())
-			key = append(key, ':')
-			key = strconv.AppendQuote(key, m.Text)
-			key = append(key, '\n')
+			hashWriteTupleField(h, &buf, m.Role, m.Time.UnixNano(), m.Time.IsZero(), m.Text)
 		}
-		shape := string(key)
-		if _, ok := classes[shape]; !ok {
-			classes[shape] = len(classes) + 1
+		h.Sum(sum[:0])
+		if _, ok := classes[sum]; !ok {
+			classes[sum] = len(classes) + 1
 		}
-		shapes[i] = classes[shape]
+		shapes[i] = classes[sum]
 	}
 	return shapes
 }
@@ -314,11 +352,14 @@ func dropCopiedHits(dir string, hits []search.Hit) []search.Hit {
 	// A copy's matched turns are a subset of its source's, so both hold the
 	// copy's first matched turn: only hits that open alike are compared, which
 	// keeps a broad answer of many hits from comparing every pair.
-	groups := map[string][]int{}
+	groups := make(map[[sha256.Size]byte][]int, len(hits))
+	hasher := sha256.New()
+	var buf [4096]byte
+	var sum [sha256.Size]byte
 	for i, h := range hits {
 		for _, m := range h.Session.Messages {
 			if !m.Time.IsZero() {
-				k := h.Session.Harness + "\x00" + m.Role + "\x00" + strconv.FormatInt(m.Time.UnixNano(), 10) + "\x00" + m.Text
+				k := messageDigest(hasher, &buf, &sum, h.Session.Harness, true, m)
 				groups[k] = append(groups[k], i)
 				break
 			}
@@ -326,24 +367,40 @@ func dropCopiedHits(dir string, hits []search.Hit) []search.Hit {
 	}
 	drop := map[int]bool{}
 	dropIdenticalImportedTwins(hits, drop)
+	var shapeHasher hash.Hash
+	var shapeSum [sha256.Size]byte
 	for _, at := range groups {
 		if len(at) < 2 {
 			continue
 		}
+		if shapeHasher == nil {
+			shapeHasher = sha256.New()
+		}
 		ss := make([]model.Session, len(at))
+		shapes := make([]int, len(at))
+		classes := make(map[[sha256.Size]byte]int, len(at))
 		turns := make([]map[string]bool, len(at))
 		for j, i := range at {
 			ss[j] = hits[i].Session
 			turns[j] = make(map[string]bool, len(ss[j].Messages))
+			shapeHasher.Reset()
 			for _, m := range ss[j].Messages {
+				d := messageDigest(hasher, &buf, &sum, "", false, m)
+				_, _ = shapeHasher.Write(d[:])
 				if !m.Time.IsZero() {
-					k := m.Role + "\x00" + strconv.FormatInt(m.Time.UnixNano(), 10) + "\x00" + m.Text
-					turns[j][k] = true
+					turns[j][string(d[:])] = true
 				}
 			}
+			shapeHasher.Sum(shapeSum[:0])
+			cls, ok := classes[shapeSum]
+			if !ok {
+				cls = len(classes) + 1
+				classes[shapeSum] = cls
+			}
+			shapes[j] = cls
 		}
 		buckets, rarest := holdersOfRarest(turns)
-		for j := range copySourcesAmong(dir, ss, func(src, c int, sameShape bool) bool {
+		for j := range copySourcesAmongWithShapes(dir, ss, shapes, func(src, c int, sameShape bool) bool {
 			return (sameShape && len(turns[c]) > 0) || heldTurnsOf(turns[src], turns[c])
 		}, buckets, rarest) {
 			drop[at[j]] = true
@@ -370,20 +427,130 @@ var truncationSuffixes = []string{
 	"[truncated]",
 }
 
+func hasASCIIFoldSuffix(s, lowerSuffix string) bool {
+	if len(s) < len(lowerSuffix) {
+		return false
+	}
+	tail := s[len(s)-len(lowerSuffix):]
+	for i := range len(lowerSuffix) {
+		c := tail[i]
+		if 'A' <= c && c <= 'Z' {
+			c += 'a' - 'A'
+		}
+		if c != lowerSuffix[i] {
+			return false
+		}
+	}
+	return true
+}
+
 func cutTruncationSuffix(s string) (string, bool) {
 	trimmed := strings.TrimSpace(s)
-	lower := strings.ToLower(trimmed)
 	for _, suf := range truncationSuffixes {
-		if strings.HasSuffix(lower, suf) {
+		if hasASCIIFoldSuffix(trimmed, suf) {
 			return strings.TrimSpace(trimmed[:len(trimmed)-len(suf)]), true
 		}
 	}
 	return trimmed, false
 }
 
-func normDedupText(s string) (string, bool) {
+func collapseNormDedupRunes(raw string, i int, prevSpace bool, runes int) (string, int) {
+	flushEnd := i
+	if prevSpace && flushEnd > 0 {
+		flushEnd--
+		runes--
+	}
+	var b strings.Builder
+	b.Grow(len(raw))
+	b.WriteString(raw[:flushEnd])
+	wroteWord := flushEnd > 0
+	inWord := false
+	segStart := 0
+	wordRunes := 0
+	for i < len(raw) {
+		var isSpace bool
+		var w int
+		if c := raw[i]; c < utf8.RuneSelf {
+			w = 1
+			isSpace = c == ' ' || ('\t' <= c && c <= '\r')
+		} else {
+			var r rune
+			r, w = utf8.DecodeRuneInString(raw[i:])
+			isSpace = unicode.IsSpace(r)
+		}
+		if isSpace {
+			if inWord {
+				if wroteWord {
+					b.WriteByte(' ')
+					runes++
+				}
+				b.WriteString(raw[segStart:i])
+				runes += wordRunes
+				wroteWord = true
+				inWord = false
+				wordRunes = 0
+			}
+		} else if !inWord {
+			segStart = i
+			inWord = true
+			wordRunes = 1
+		} else {
+			wordRunes++
+		}
+		i += w
+	}
+	if inWord {
+		if wroteWord {
+			b.WriteByte(' ')
+			runes++
+		}
+		b.WriteString(raw[segStart:])
+		runes += wordRunes
+	}
+	return b.String(), runes
+}
+
+func normDedupTextRunes(s string) (string, int, bool) {
 	raw, truncated := cutTruncationSuffix(s)
-	return strings.Join(strings.Fields(raw), " "), truncated
+	if raw == "" {
+		return "", 0, truncated
+	}
+	prevSpace := false
+	runes := 0
+	for i := 0; i < len(raw); {
+		b := raw[i]
+		if b < utf8.RuneSelf {
+			if b == ' ' {
+				if prevSpace {
+					norm, n := collapseNormDedupRunes(raw, i, true, runes)
+					return norm, n, truncated
+				}
+				prevSpace = true
+			} else if '\t' <= b && b <= '\r' {
+				norm, n := collapseNormDedupRunes(raw, i, prevSpace, runes)
+				return norm, n, truncated
+			} else {
+				prevSpace = false
+			}
+			i++
+			runes++
+			continue
+		}
+		r, w := utf8.DecodeRuneInString(raw[i:])
+		if unicode.IsSpace(r) {
+			norm, n := collapseNormDedupRunes(raw, i, prevSpace, runes)
+			return norm, n, truncated
+		}
+		prevSpace = false
+		i += w
+		runes++
+	}
+	return raw, runes, truncated
+}
+
+func normDedupText(s string) (string, bool) {
+	norm, _, truncated := normDedupTextRunes(s)
+	return norm, truncated
 }
 
 func migratedIDMatches(a, b model.Session) bool {
@@ -604,7 +771,7 @@ func preferLineageSource(cand, cur model.Session, resolvePair func(a, b model.Se
 	return substantiveCopyOf(curFull, candFull)
 }
 
-func collapseLineageHits[T any](dir string, hits []T, sessionOf func(T) model.Session, msgSetOf func(idx int) *prepMsgSet, subsumedBy func(candIdx, srcIdx int) bool) []T {
+func collapseLineageHits[T any](dir string, hits []T, sessionOf func(T) model.Session, getLineage func(idx int) *prepLineageSession, prewarm func([]int), msgSetOf func(idx int) *prepMsgSet, subsumedBy func(candIdx, srcIdx int) bool) []T {
 	if len(hits) < 2 {
 		return hits
 	}
@@ -616,36 +783,71 @@ func collapseLineageHits[T any](dir string, hits []T, sessionOf func(T) model.Se
 	if len(comps) == len(hits) {
 		return hits
 	}
-	resolvePair := newLineagePairResolver(dir)
-	dominates := func(winIdx, loseIdx int, winIfTied bool) bool {
-		if !subsumedBy(loseIdx, winIdx) {
-			return false
-		}
-		if !subsumedBy(winIdx, loseIdx) {
-			return true
-		}
-		if winIfTied {
-			return !preferLineageSource(ss[loseIdx], ss[winIdx], resolvePair)
-		}
-		return preferLineageSource(ss[winIdx], ss[loseIdx], resolvePair)
-	}
 	outSlot := make([]int, len(hits))
 	for i := range outSlot {
 		outSlot[i] = -1
 	}
-	active := make([]bool, len(hits))
+	var workComps [][]int
+	var toWarm []int
 	for _, comp := range comps {
 		if len(comp) == 1 {
 			outSlot[comp[0]] = comp[0]
 			continue
 		}
-		tracker := newCompKeptTracker(len(comp), active)
-		for _, idx := range comp {
-			tracker.insert(idx, msgSetOf(idx), dominates)
+		hasPeer := make([]bool, len(comp))
+		for a := range len(comp) {
+			lu := getLineage(comp[a])
+			for b := a + 1; b < len(comp); b++ {
+				if hasPeer[a] && hasPeer[b] {
+					continue
+				}
+				lv := getLineage(comp[b])
+				if prepSameSessionLineage(lu, lv, prepExplicitLineageLink(lu, lv)) {
+					hasPeer[a] = true
+					hasPeer[b] = true
+				}
+			}
 		}
-		for _, k := range tracker.kept {
-			outSlot[k.slot] = k.idx
-			active[k.idx] = false
+		interacting := make([]int, 0, len(comp))
+		for k, u := range comp {
+			if hasPeer[k] {
+				interacting = append(interacting, u)
+			} else {
+				outSlot[u] = u
+			}
+		}
+		if len(interacting) >= 2 {
+			workComps = append(workComps, interacting)
+			toWarm = append(toWarm, interacting...)
+		}
+	}
+	if len(workComps) > 0 {
+		if prewarm != nil && len(toWarm) >= 2 {
+			prewarm(toWarm)
+		}
+		resolvePair := newLineagePairResolver(dir)
+		dominates := func(winIdx, loseIdx int, winIfTied bool) bool {
+			if !subsumedBy(loseIdx, winIdx) {
+				return false
+			}
+			if !subsumedBy(winIdx, loseIdx) {
+				return true
+			}
+			if winIfTied {
+				return !preferLineageSource(ss[loseIdx], ss[winIdx], resolvePair)
+			}
+			return preferLineageSource(ss[winIdx], ss[loseIdx], resolvePair)
+		}
+		active := make([]bool, len(hits))
+		for _, comp := range workComps {
+			tracker := newCompKeptTracker(len(comp), active)
+			for pos, idx := range comp {
+				tracker.insert(idx, msgSetOf(idx), dominates, pos+1 < len(comp))
+			}
+			for _, k := range tracker.kept {
+				outSlot[k.slot] = k.idx
+				active[k.idx] = false
+			}
 		}
 	}
 	kept := make([]T, 0, len(hits))
@@ -660,15 +862,71 @@ func collapseLineageHits[T any](dir string, hits []T, sessionOf func(T) model.Se
 // collapseRedundantAgentHits collapses diverged sibling forks and cross-harness
 // migration copies whose matched turns are wholly subsumed by another hit.
 func collapseRedundantAgentHits(dir string, hits []search.Hit) []search.Hit {
+	var lineage []*prepLineageSession
 	var prep []*prepAgentHit
 	var cache normCache
+	getLineage := func(i int) *prepLineageSession {
+		if lineage == nil {
+			lineage = make([]*prepLineageSession, len(hits))
+		}
+		if lineage[i] == nil {
+			lineage[i] = prepareLineageSession(hits[i].Session)
+		}
+		return lineage[i]
+	}
+	prewarm := func(indices []int) {
+		if len(indices) == 0 {
+			return
+		}
+		if prep == nil {
+			prep = make([]*prepAgentHit, len(hits))
+		}
+		totalMsgs := 0
+		for _, idx := range indices {
+			totalMsgs += len(hits[idx].Session.Messages)
+		}
+		if len(indices) < 2 || totalMsgs < 64 {
+			if cache == nil {
+				cache = make(normCache, min(max(totalMsgs*2, 16), 4096))
+			}
+			for _, idx := range indices {
+				if prep[idx] == nil {
+					prep[idx] = newPrepAgentHitWithSession(getLineage(idx), cache)
+				}
+			}
+			return
+		}
+		workers := min(len(indices), 6)
+		var next atomic.Int64
+		var wg sync.WaitGroup
+		wg.Add(workers)
+		for range workers {
+			go func() {
+				defer wg.Done()
+				wCache := make(normCache, min(max(totalMsgs/workers*2, 16), 4096))
+				for {
+					p := int(next.Add(1) - 1)
+					if p >= len(indices) {
+						return
+					}
+					idx := indices[p]
+					if prep[idx] == nil {
+						prep[idx] = newPrepAgentHitWithSession(lineage[idx], wCache)
+					}
+				}
+			}()
+		}
+		wg.Wait()
+	}
 	getPrep := func(i int) *prepAgentHit {
 		if prep == nil {
 			prep = make([]*prepAgentHit, len(hits))
-			cache = make(normCache, len(hits)*4)
 		}
 		if prep[i] == nil {
-			prep[i] = newPrepAgentHit(hits[i].Session, cache)
+			if cache == nil {
+				cache = make(normCache, min(len(hits)*4, 4096))
+			}
+			prep[i] = newPrepAgentHitWithSession(getLineage(i), cache)
 		}
 		return prep[i]
 	}
@@ -676,6 +934,8 @@ func collapseRedundantAgentHits(dir string, hits []search.Hit) []search.Hit {
 		dir,
 		hits,
 		func(h search.Hit) model.Session { return h.Session },
+		getLineage,
+		prewarm,
 		func(idx int) *prepMsgSet { return getPrep(idx).msgs },
 		func(candIdx, srcIdx int) bool {
 			return prepAgentHitSubsumedBy(getPrep(candIdx), getPrep(srcIdx))
@@ -706,15 +966,27 @@ func targetRelatedMessages(s model.Session, target search.BlameTarget) []model.M
 // collapseRedundantBlameHits collapses diverged sibling forks and cross-harness
 // migration copies whose file-related turns are subsumed by another blame hit.
 func collapseRedundantBlameHits(dir string, hits []search.BlameHit, target search.BlameTarget) []search.BlameHit {
+	var lineage []*prepLineageSession
 	var prep []*prepBlameHit
 	var cache normCache
+	getLineage := func(i int) *prepLineageSession {
+		if lineage == nil {
+			lineage = make([]*prepLineageSession, len(hits))
+		}
+		if lineage[i] == nil {
+			lineage[i] = prepareLineageSession(hits[i].Session)
+		}
+		return lineage[i]
+	}
 	getPrep := func(i int) *prepBlameHit {
 		if prep == nil {
 			prep = make([]*prepBlameHit, len(hits))
-			cache = make(normCache, len(hits)*4)
 		}
 		if prep[i] == nil {
-			prep[i] = newPrepBlameHit(hits[i].Session, target, cache)
+			if cache == nil {
+				cache = make(normCache, min(len(hits)*4, 4096))
+			}
+			prep[i] = newPrepBlameHitWithSession(getLineage(i), target, cache)
 		}
 		return prep[i]
 	}
@@ -722,6 +994,8 @@ func collapseRedundantBlameHits(dir string, hits []search.BlameHit, target searc
 		dir,
 		hits,
 		func(h search.BlameHit) model.Session { return h.Session },
+		getLineage,
+		nil,
 		func(idx int) *prepMsgSet { return getPrep(idx).relSet },
 		func(candIdx, srcIdx int) bool {
 			return prepBlameHitSubsumedBy(getPrep(candIdx), getPrep(srcIdx))

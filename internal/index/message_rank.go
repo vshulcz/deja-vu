@@ -1,6 +1,7 @@
 package index
 
 import (
+	"math/bits"
 	"runtime"
 	"sort"
 	"sync"
@@ -188,19 +189,38 @@ func defaultRerankWorkers() int { return runtime.NumCPU() }
 // messageTerms is each term with the forms a message may hold it in, every
 // one of those forms, and the term each form stands for.
 type messageTerms struct {
-	terms    []string
-	forms    [][]string
-	wanted   map[string]bool
-	of       map[string]int
-	idf      map[string]float64
-	unspaced bool
+	terms        []string
+	forms        [][]string
+	wanted       map[string]bool
+	of           map[string]int
+	idf          map[string]float64
+	weights      []float64
+	formMask     map[string]uint64
+	firstLenMask *[256]uint64
+	unspaced     bool
 }
 
 // newMessageTerms takes each term in its word forms, or with exact as asked.
 func newMessageTerms(terms []string, idf map[string]float64, exact bool) messageTerms {
-	mt := messageTerms{terms: terms, forms: make([][]string, len(terms)), wanted: map[string]bool{}, of: map[string]int{}, idf: idf}
+	mt := messageTerms{
+		terms:   terms,
+		forms:   make([][]string, len(terms)),
+		wanted:  map[string]bool{},
+		of:      map[string]int{},
+		idf:     idf,
+		weights: make([]float64, len(terms)),
+	}
+	if len(terms) <= 64 {
+		mt.formMask = make(map[string]uint64, len(terms)*2)
+		mt.firstLenMask = new([256]uint64)
+	}
 	for i, t := range terms {
 		t = query.Lower(t)
+		w := idf[t]
+		if w <= 0 {
+			w = 1
+		}
+		mt.weights[i] = w
 		for _, r := range t {
 			if cjkfold.Unspaced(r) {
 				mt.unspaced = true
@@ -216,12 +236,74 @@ func newMessageTerms(terms []string, idf map[string]float64, exact bool) message
 		}
 		for _, f := range mt.forms[i] {
 			mt.wanted[f] = true
+			if mt.formMask != nil {
+				mt.formMask[f] |= uint64(1) << i
+				if len(f) >= 2 {
+					mt.firstLenMask[f[0]] |= uint64(1) << min(len(f), 63)
+				}
+			}
 			if _, ok := mt.of[f]; !ok {
 				mt.of[f] = i
 			}
 		}
 	}
 	return mt
+}
+
+func (mt messageTerms) hitMask(s string) uint64 {
+	if len(mt.formMask) == 0 {
+		return 0
+	}
+	var mask uint64
+	var buf [tokenHitCap]byte
+	n := 0
+	firstLen := mt.firstLenMask
+	flush := func() {
+		if n >= 2 {
+			if firstLen == nil || (firstLen[buf[0]]&(uint64(1)<<min(n, 63))) != 0 {
+				if m := mt.formMask[string(buf[:n])]; m != 0 {
+					mask |= m
+				}
+			}
+		}
+		n = 0
+	}
+	if isASCIIString(s) {
+		for i := range len(s) {
+			c := s[i]
+			if 'A' <= c && c <= 'Z' {
+				c += 'a' - 'A'
+			}
+			if ('a' <= c && c <= 'z') || ('0' <= c && c <= '9') || c == '_' || c == '-' {
+				buf[n] = c
+				n++
+				if n > 64 {
+					flush()
+				}
+			} else {
+				flush()
+			}
+		}
+		flush()
+		return mask
+	}
+	s = nfcfold.Compose(s)
+	for i := 0; i < len(s); {
+		r, w := utf8.DecodeRuneInString(s[i:])
+		i += w
+		r = query.LowerRune(r)
+		if unicode.IsLetter(r) || unicode.IsDigit(r) || r == '_' || r == '-' ||
+			(n > 0 && isMark(r)) {
+			n += utf8.EncodeRune(buf[n:], r)
+			if n > 64 {
+				flush()
+			}
+		} else {
+			flush()
+		}
+	}
+	flush()
+	return mask
 }
 
 // unspacedTokenHits adds any wanted CJK/Thai bigrams (raw or Traditional-folded)
@@ -317,29 +399,40 @@ func (mt messageTerms) best(s model.Session) float64 {
 	}
 	best := 0.0
 	for _, msg := range msgs {
-		toks := tokenHits(msg.Text, mt.wanted)
-		if mt.unspaced {
-			toks = unspacedTokenHits(msg.Text, mt.wanted, toks)
-		}
 		score := 0.0
 		held := 0
-		for ti, t := range mt.terms {
-			hit := false
-			for _, f := range mt.forms[ti] {
-				if toks[f] {
-					hit = true
-					break
-				}
-			}
-			if hit {
-				held++
-				w := mt.idf[query.Lower(t)]
-				if w <= 0 {
-					w = 1
-				}
+		if mt.formMask != nil && !mt.unspaced {
+			mask := mt.hitMask(msg.Text)
+			held = bits.OnesCount64(mask)
+			for rem := mask; rem != 0; {
+				ti := bits.TrailingZeros64(rem)
+				rem &= rem - 1
+				w := mt.weights[ti]
 				score += w
 				if msg.Role == "user" {
 					score += 0.5 * w
+				}
+			}
+		} else {
+			toks := tokenHits(msg.Text, mt.wanted)
+			if mt.unspaced {
+				toks = unspacedTokenHits(msg.Text, mt.wanted, toks)
+			}
+			for ti := range mt.terms {
+				hit := false
+				for _, f := range mt.forms[ti] {
+					if toks[f] {
+						hit = true
+						break
+					}
+				}
+				if hit {
+					held++
+					w := mt.weights[ti]
+					score += w
+					if msg.Role == "user" {
+						score += 0.5 * w
+					}
 				}
 			}
 		}
@@ -427,41 +520,64 @@ func (mt messageTerms) windowFor(text string, want int) int {
 		}
 		unspacedRun = 0
 	}
-	for _, r := range query.Lower(nfcfold.Compose(text)) {
-		if mt.unspaced && cjkfold.Unspaced(r) {
-			flush()
-			unspacedRing[0], unspacedRing[1], unspacedRing[2], unspacedRing[3] = unspacedRing[1], unspacedRing[2], unspacedRing[3], r
-			if unspacedRun == 0 {
-				unspacedRun = 1
-			} else {
-				unspacedRun++
-				idx := lookupSpan(unspacedRing[2], unspacedRing[3])
-				if unspacedRun >= 4 {
-					if c4 := lookupSpan(unspacedRing[0], unspacedRing[1], unspacedRing[2], unspacedRing[3]); c4 >= 0 {
-						at = append(at, c4)
-					}
-				}
-				if unspacedRun >= 3 {
-					if c3 := lookupSpan(unspacedRing[1], unspacedRing[2], unspacedRing[3]); c3 >= 0 {
-						at = append(at, c3)
-					}
-				}
-				at = append(at, idx)
+	if isASCIIString(text) {
+		for i := range len(text) {
+			c := text[i]
+			if 'A' <= c && c <= 'Z' {
+				c += 'a' - 'A'
 			}
-			continue
-		}
-		flushUnspaced()
-		if unicode.IsLetter(r) || unicode.IsDigit(r) || r == '_' || r == '-' || (n > 0 && isMark(r)) {
-			n += utf8.EncodeRune(buf[n:], r)
-			if n > 64 {
+			if ('a' <= c && c <= 'z') || ('0' <= c && c <= '9') || c == '_' || c == '-' {
+				buf[n] = c
+				n++
+				if n > 64 {
+					flush()
+				}
+			} else {
 				flush()
 			}
-		} else {
-			flush()
 		}
+		flush()
+	} else {
+		text = nfcfold.Compose(text)
+		for i := 0; i < len(text); {
+			r, w := utf8.DecodeRuneInString(text[i:])
+			i += w
+			r = query.LowerRune(r)
+			if mt.unspaced && cjkfold.Unspaced(r) {
+				flush()
+				unspacedRing[0], unspacedRing[1], unspacedRing[2], unspacedRing[3] = unspacedRing[1], unspacedRing[2], unspacedRing[3], r
+				if unspacedRun == 0 {
+					unspacedRun = 1
+				} else {
+					unspacedRun++
+					idx := lookupSpan(unspacedRing[2], unspacedRing[3])
+					if unspacedRun >= 4 {
+						if c4 := lookupSpan(unspacedRing[0], unspacedRing[1], unspacedRing[2], unspacedRing[3]); c4 >= 0 {
+							at = append(at, c4)
+						}
+					}
+					if unspacedRun >= 3 {
+						if c3 := lookupSpan(unspacedRing[1], unspacedRing[2], unspacedRing[3]); c3 >= 0 {
+							at = append(at, c3)
+						}
+					}
+					at = append(at, idx)
+				}
+				continue
+			}
+			flushUnspaced()
+			if unicode.IsLetter(r) || unicode.IsDigit(r) || r == '_' || r == '-' || (n > 0 && isMark(r)) {
+				n += utf8.EncodeRune(buf[n:], r)
+				if n > 64 {
+					flush()
+				}
+			} else {
+				flush()
+			}
+		}
+		flushUnspaced()
+		flush()
 	}
-	flushUnspaced()
-	flush()
 	count := make([]int, len(mt.forms))
 	have, best, lo := 0, 0, 0
 	for hi, t := range at {

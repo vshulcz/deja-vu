@@ -31,6 +31,25 @@ func attachAnswers(dir string, hits []search.Hit) {
 		hitIdx      int
 		matchedUser string
 	}
+	roles := map[string]bool{
+		"user":               true,
+		"assistant":          true,
+		"edit":               true,
+		"wrote":              true,
+		"command":            true,
+		index.RoleStubOthers: true,
+	}
+	attachFrom := func(h *search.Hit, full model.Session, matchedUser string) {
+		for mi, m := range full.Messages {
+			if m.Role != "user" || m.Text != matchedUser {
+				continue
+			}
+			if a := search.AnswerAfter(full.Messages, mi); a != "" {
+				h.Snippets = append(h.Snippets, "→ "+a)
+			}
+			break
+		}
+	}
 	var want []index.Identity
 	var pend []pending
 	seen := map[string]bool{}
@@ -49,6 +68,13 @@ func attachAnswers(dir string, hits []search.Hit) {
 		if matchedUser == "" {
 			continue
 		}
+		if h.Session.Held == 0 || h.Session.Held > 256 || len(h.Session.Messages) > 256 {
+			ep, ok, err := index.FindForRecallConclusions(dir, h.Session, []string{matchedUser}, 1, false, roles)
+			if err == nil && ok {
+				attachFrom(h, ep, matchedUser)
+				continue
+			}
+		}
 		id := index.Identity{Harness: h.Session.Harness, ID: h.Session.ID}
 		if !seen[id.Key()] {
 			seen[id.Key()] = true
@@ -59,14 +85,7 @@ func attachAnswers(dir string, hits []search.Hit) {
 	if len(want) == 0 {
 		return
 	}
-	sessions, err := index.FindManyByIdentityInRoles(dir, want, map[string]bool{
-		"user":               true,
-		"assistant":          true,
-		"edit":               true,
-		"wrote":              true,
-		"command":            true,
-		index.RoleStubOthers: true,
-	})
+	sessions, err := index.FindManyByIdentityInRoles(dir, want, roles)
 	if err != nil {
 		return
 	}
@@ -80,15 +99,7 @@ func attachAnswers(dir string, hits []search.Hit) {
 		if !ok {
 			continue
 		}
-		for mi, m := range full.Messages {
-			if m.Role != "user" || m.Text != p.matchedUser {
-				continue
-			}
-			if a := search.AnswerAfter(full.Messages, mi); a != "" {
-				h.Snippets = append(h.Snippets, "→ "+a)
-			}
-			break
-		}
+		attachFrom(h, full, p.matchedUser)
 	}
 }
 
@@ -460,10 +471,31 @@ func twinSessionsFor(dir string) map[string][]string {
 	if err != nil {
 		return nil
 	}
-	pol := policy.Load()
-	visible := make([]index.SessionMeta, 0, len(metas))
+	var originNeeded map[string]bool
 	for _, m := range metas {
-		if metaVisible(pol, policy.ActivationMCP, m) {
+		if m.OrigID != "" {
+			if originNeeded == nil {
+				originNeeded = make(map[string]bool)
+			}
+			originNeeded[m.OrigKey()] = true
+		}
+	}
+	if len(originNeeded) == 0 {
+		return nil
+	}
+	pol := policy.Load()
+	visible := make([]index.SessionMeta, 0, len(originNeeded)*2)
+	if len(originNeeded) <= 4 {
+		for _, m := range metas {
+			if (m.OrigID != "" || originNeeded[m.Key()]) && metaVisible(pol, policy.ActivationMCP, m) {
+				visible = append(visible, m)
+			}
+		}
+		return index.TwinSessions(visible)
+	}
+	filter := newMetaFilter(pol, policy.ActivationMCP)
+	for _, m := range metas {
+		if (m.OrigID != "" || originNeeded[m.Key()]) && filter.allow(m) {
 			visible = append(visible, m)
 		}
 	}
@@ -508,10 +540,40 @@ func recallTextResultIn(dir, q, harness, project string, limit, offset, budget i
 			return text, 1, id.size, []string{id.session}, nil, nil
 		}
 	}
-	r, err := rankRecall(dir, q, harness, project, offset+limit)
+	r, stopBatch, err := rankRecallBatch(dir, q, harness, project, offset+limit)
 	if err != nil {
 		return "", 0, 0, nil, nil, err
 	}
+	defer stopBatch()
+	return recallFinishRankedIn(dir, q, limit, offset, budget, r)
+}
+
+func recallWithHeadersIn(dir, q, harness, project string, limit, offset int, env, dated string) (string, string, string, int, int64, []string, []string, error) {
+	if limit <= 0 {
+		limit = 5
+	}
+	if looksLikeSessionID(q) {
+		brief, blameHead := recallHeaderBlocks(dir, harness, project, offset, q)
+		budget := app.RecallBodyBudget(recallMCPBudget, recallFrameOverhead, brief, blameHead, env, dated)
+		text, sessions, raw, ids, projects, err := recallTextResultIn(dir, q, harness, project, limit, offset, budget)
+		return text, brief, blameHead, sessions, raw, ids, projects, err
+	}
+	r, stopBatch, err := rankRecallBatch(dir, q, harness, project, offset+limit)
+	if err != nil {
+		return "", "", "", 0, 0, nil, nil, err
+	}
+	defer stopBatch()
+	var preScope *QueryScope
+	if r.hasExplicitScope {
+		preScope = &r.explicitScope
+	}
+	brief, blameHead := recallHeaderBlocksWithScope(dir, harness, project, offset, q, preScope, r.explicitScopeCWD)
+	budget := app.RecallBodyBudget(recallMCPBudget, recallFrameOverhead, brief, blameHead, env, dated)
+	text, sessions, raw, ids, projects, err := recallFinishRankedIn(dir, q, limit, offset, budget, r)
+	return text, brief, blameHead, sessions, raw, ids, projects, err
+}
+
+func recallFinishRankedIn(dir, q string, limit, offset, budget int, r rankedRecall) (string, int, int64, []string, []string, error) {
 	var fixHead string
 	var fixCount int
 	if offset == 0 {
@@ -608,13 +670,16 @@ func recallErrorFixesBlock(dir, q string) (string, int) {
 // rankedRecall is a recall's ranking before it is cut into a page: what the
 // search found, scoped to the project the agent works in first.
 type rankedRecall struct {
-	result       index.SearchResult
-	o            search.Options
-	hits         []search.Hit
-	policyHidden int
-	unread       int
-	about        bool
-	cov          index.Coverage
+	result           index.SearchResult
+	o                search.Options
+	hits             []search.Hit
+	policyHidden     int
+	unread           int
+	about            bool
+	cov              index.Coverage
+	explicitScope    QueryScope
+	explicitScopeCWD string
+	hasExplicitScope bool
 	// added is the machine's best answer withMachineBest put on a
 	// project-first page, by harness:id; empty when it put none there.
 	added string
@@ -623,22 +688,30 @@ type rankedRecall struct {
 // rankRecall runs the search recall serves from. context_search reads the
 // same ranking, so the two surfaces cannot disagree about what is relevant.
 func rankRecall(dir, q, harness, project string, window int) (rankedRecall, error) {
-	ranked, err := rankRecallWithOptions(dir, q, harness, project, window, true)
+	ranked, stopBatch, err := rankRecallBatch(dir, q, harness, project, window)
+	defer stopBatch()
+	return ranked, err
+}
+
+func rankRecallBatch(dir, q, harness, project string, window int) (rankedRecall, func(), error) {
+	ranked, stopBatch, err := rankRecallWithOptionsBatch(dir, q, harness, project, window, true)
 	if err != nil || len(ranked.hits) > 0 || ranked.policyHidden > 0 {
-		return ranked, err
+		return ranked, stopBatch, err
 	}
 	if shouldSkipCompoundRecall(dir, q, harness) {
-		return ranked, nil
+		return ranked, stopBatch, nil
 	}
 	subQuery := decomposeCompoundRecallQuery(q)
 	if subQuery == "" {
-		return ranked, nil
+		return ranked, stopBatch, nil
 	}
-	fallback, ferr := rankRecallWithOptions(dir, subQuery, harness, project, window, false)
+	stopBatch()
+	fallback, fbStop, ferr := rankRecallWithOptionsBatch(dir, subQuery, harness, project, window, false)
 	if ferr == nil && len(fallback.hits) > 0 {
-		return fallback, nil
+		return fallback, fbStop, nil
 	}
-	return ranked, nil
+	fbStop()
+	return ranked, index.EnterReadOnlyBatch(), nil
 }
 
 func shouldSkipCompoundRecall(dir, q, harness string) bool {
@@ -837,12 +910,13 @@ func isAlnumToken(s string) bool {
 	return s != ""
 }
 
-func rankRecallWithOptions(dir, q, harness, project string, window int, loneWord bool) (rankedRecall, error) {
+func rankRecallWithOptionsBatch(dir, q, harness, project string, window int, loneWord bool) (rankedRecall, func(), error) {
 	o := search.Options{Query: nfcfold.Compose(q), Harness: harness, All: true, RecallWorn: usage.WornSessionsForQuery(dir, q), Window: window, Activation: policy.ActivationMCP, LoneWord: loneWord}
 	cov, err := index.EnsureForSearchCoverage(dir, o, mcpProgress())
 	if err != nil {
-		return rankedRecall{}, err
+		return rankedRecall{}, func() {}, err
 	}
+	stopBatch := index.EnterReadOnlyBatch()
 	if cov.Stale && !warmupRunning(dir) {
 		// A store rewrote itself (cline, cursor); rebuilding inline would
 		// blow the client's tool timeout, so refresh detached and serve the
@@ -862,6 +936,8 @@ func rankRecallWithOptions(dir, q, harness, project string, window int, loneWord
 
 	var pathScope []string
 	var explicitScope QueryScope
+	var explicitScopeCWD string
+	hasExplicitScope := false
 	if strings.TrimSpace(project) != "" {
 		explicitScope, _ = resolveQueryScope(QueryScopeInput{
 			IndexDir:           dir,
@@ -870,6 +946,8 @@ func rankRecallWithOptions(dir, q, harness, project string, window int, loneWord
 			IncludeLiveLineage: true,
 			Activation:         policy.ActivationMCP,
 		})
+		hasExplicitScope = true
+		explicitScopeCWD = cwd
 		if explicitScope.ProjectDir != "" {
 			pathScope = explicitScope.Projects
 		}
@@ -907,7 +985,8 @@ func rankRecallWithOptions(dir, q, harness, project string, window int, loneWord
 	}
 	result, o2, hits, policyHidden, err := recallRankWithLive(dir, q, o, live, true)
 	if err != nil {
-		return rankedRecall{}, err
+		stopBatch()
+		return rankedRecall{}, func() {}, err
 	}
 	// Matching sessions ranking never read count toward the total all the
 	// same (#5467).
@@ -982,7 +1061,19 @@ func rankRecallWithOptions(dir, q, harness, project string, window int, loneWord
 	hits = dropCopiedHits(dir, hits)
 	hits = collapseRedundantAgentHits(dir, hits)
 	hits = diversifyUncoveredTerms(hits, quoteLoosenedQuery(q, result.Tier), result.TermIDF, added)
-	return rankedRecall{result: result, o: o, hits: hits, policyHidden: policyHidden, unread: unread, about: about, cov: cov, added: added}, nil
+	return rankedRecall{
+		result:           result,
+		o:                o,
+		hits:             hits,
+		policyHidden:     policyHidden,
+		unread:           unread,
+		about:            about,
+		cov:              cov,
+		explicitScope:    explicitScope,
+		explicitScopeCWD: explicitScopeCWD,
+		hasExplicitScope: hasExplicitScope,
+		added:            added,
+	}, stopBatch, nil
 }
 
 // recallPage writes one page of ranked hits, already cut to the page.
@@ -1028,14 +1119,28 @@ func recallPage(dir, q string, budget, offset, limit, total, demoted int, about 
 	// most of a long query is an answer in part even when a word was dropped
 	// or the query's rarest word is one nothing holds.
 	lead, skipped := leadHits(hits, added)
-	cover := bestCoverage(lead, qRel, result.TermIDF)
-	if skipped >= 0 && cover.at >= skipped {
-		cover.at++
+	var cover recallCoverage
+	coverDone := false
+	ensureCover := func() {
+		if coverDone {
+			return
+		}
+		coverDone = true
+		cover = bestCoverage(lead, qRel, result.TermIDF)
+		if skipped >= 0 && cover.at >= skipped {
+			cover.at++
+		}
+	}
+	if absent || (result.Tier == search.TierRelevance && strictShown == 0 && result.Directory == "" && !namesTheAsked) {
+		ensureCover()
 	}
 	covered := result.Tier == search.TierRelevance && strictShown == 0 && result.Directory == "" &&
 		!namesTheAsked && cover.aboutIt()
 	var lb strings.Builder
 	namesTheAsked, nothing := writeRecallLead(&lb, result, lead, qRel, strictShown, absent, namesTheAsked, cover, covered)
+	if nothing {
+		ensureCover()
+	}
 	b.WriteString(lb.String())
 	if !nothing {
 		decorateRecallHits(dir, hits)

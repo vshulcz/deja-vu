@@ -16,6 +16,53 @@ var dejaCallNames = []string{
 	"mcp__deja__deja", "mcp_deja_deja",
 }
 
+func containsASCIIFold(s, lowerSub string) bool {
+	if len(lowerSub) == 0 {
+		return true
+	}
+	if len(s) < len(lowerSub) {
+		return false
+	}
+	b0 := lowerSub[0]
+	u0 := b0
+	if 'a' <= b0 && b0 <= 'z' {
+		u0 -= 'a' - 'A'
+	}
+	limit := len(s) - len(lowerSub) + 1
+	for i := 0; i < limit; {
+		p := strings.IndexByte(s[i:limit], b0)
+		if u0 != b0 {
+			search := s[i:limit]
+			if p >= 0 {
+				search = s[i : i+p]
+			}
+			if pu := strings.IndexByte(search, u0); pu >= 0 {
+				p = pu
+			}
+		}
+		if p < 0 {
+			return false
+		}
+		i += p
+		j := 1
+		for j < len(lowerSub) {
+			c := s[i+j]
+			if 'A' <= c && c <= 'Z' {
+				c += 'a' - 'A'
+			}
+			if c != lowerSub[j] {
+				break
+			}
+			j++
+		}
+		if j == len(lowerSub) {
+			return true
+		}
+		i++
+	}
+	return false
+}
+
 // withoutOwnCallLog removes the lines where a transcript recorded a call to
 // deja, so a question does not match the log of that same question being asked.
 //
@@ -36,23 +83,60 @@ func withoutOwnCallLog(text string) string {
 	if !strings.Contains(text, `{"`) {
 		return text
 	}
-	lines := strings.Split(text, "\n")
-	kept := lines[:0:0]
-	for _, line := range lines {
-		if isOwnCallLine(line) {
-			continue
-		}
-		kept = append(kept, line)
-	}
-	if len(kept) == len(lines) {
+	if !containsASCIIFold(text, "deja") && !containsASCIIFold(text, "context") {
 		return text
 	}
-	return strings.Join(kept, "\n")
+	var b strings.Builder
+	dropped := false
+	wroteFirst := false
+	start := 0
+	for start <= len(text) {
+		nl := strings.IndexByte(text[start:], '\n')
+		var line string
+		var next int
+		if nl < 0 {
+			line = text[start:]
+			next = len(text) + 1
+		} else {
+			line = text[start : start+nl]
+			next = start + nl + 1
+		}
+		if isOwnCallLine(line) {
+			if !dropped {
+				b.Grow(len(text))
+				if start > 0 {
+					b.WriteString(text[:start-1])
+					wroteFirst = true
+				}
+				dropped = true
+			}
+			start = next
+			continue
+		}
+		if dropped {
+			if wroteFirst {
+				b.WriteByte('\n')
+			}
+			b.WriteString(line)
+			wroteFirst = true
+		}
+		start = next
+	}
+	if !dropped {
+		return text
+	}
+	return b.String()
 }
 
 // isOwnCallLine reports whether a line records a call to deja: one of its tool
 // names, and a JSON argument object after it.
 func isOwnCallLine(line string) bool {
+	if !strings.Contains(line, `{"`) {
+		return false
+	}
+	if !containsASCIIFold(line, "deja") && !containsASCIIFold(line, "context") {
+		return false
+	}
 	low := strings.ToLower(line)
 	for _, name := range dejaCallNames {
 		_, after, ok := strings.Cut(low, name)

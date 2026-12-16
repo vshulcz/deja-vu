@@ -97,39 +97,65 @@ func scanRecordOffsets(f *os.File, t *recordTables, start, end int64, into map[s
 		return 0, err
 	}
 	r := bufio.NewReaderSize(io.LimitReader(f, end-start), 1024*1024)
+	n, scanned, err := scanRecordOffsetsRange(r, t, start, end, nil, into)
+	if err != nil {
+		return 0, err
+	}
+	atomic.AddInt64(&recordOffsetsScanned, scanned)
+	return n, nil
+}
+
+const maxCopyCheckTailWalkBytes int64 = 256 << 20
+
+// scanRecordOffsetsTail scans headers in [start, end) without mutating f's
+// cursor or recordOffsetsScanned, appending live offsets whose key is in want
+// (or all live keys when want is nil).
+func scanRecordOffsetsTail(f *os.File, t *recordTables, start, end int64, want map[string]bool, into map[string][]int64) (int64, error) {
+	if start >= end {
+		return 0, nil
+	}
+	sr := io.NewSectionReader(f, start, end-start)
+	bufSize := int(min(max(end-start, 4096), 1024*1024))
+	r := bufio.NewReaderSize(sr, bufSize)
+	n, _, err := scanRecordOffsetsRange(r, t, start, end, want, into)
+	return n, err
+}
+
+func scanRecordOffsetsRange(r *bufio.Reader, t *recordTables, start, end int64, want map[string]bool, into map[string][]int64) (int64, int64, error) {
 	off := start
 	dead := t.deadFrom(start)
 	var n, scanned int64
 	var hdr [4]byte
 	for off < end {
 		if _, err := io.ReadFull(r, hdr[:]); err != nil {
-			return 0, err
+			return 0, 0, err
 		}
 		size := int64(binary.LittleEndian.Uint32(hdr[:]))
 		if size > maxRecordSize {
-			return 0, fmt.Errorf("%w: record length %d exceeds cap", errCorruptIndex, size)
+			return 0, 0, fmt.Errorf("%w: record length %d exceeds cap", errCorruptIndex, size)
 		}
 		head, err := r.Peek(int(min(size, binary.MaxVarintLen64)))
 		if err != nil && len(head) == 0 {
-			return 0, err
+			return 0, 0, err
 		}
 		kid, un := binary.Uvarint(head)
 		if un <= 0 {
-			return 0, errShortRecord
+			return 0, 0, errShortRecord
 		}
 		if !dead.at(off) {
 			key := t.lookup(kid)
-			into[key] = append(into[key], off)
-			n++
+			if want == nil || want[key] {
+				into[key] = append(into[key], off)
+				n++
+			}
 		}
 		if _, err := r.Discard(int(size)); err != nil {
-			return 0, err
+			return 0, 0, err
 		}
 		off += 4 + size
 		scanned++
 	}
-	atomic.AddInt64(&recordOffsetsScanned, scanned)
-	return n, nil
+	return n, scanned, nil
 }
 
 // recordOffsetsScanned counts the records walked to build offset tables; a
@@ -362,6 +388,52 @@ func readRecordOffsetsFor(dir string, f *os.File, keys map[string]bool) (recordO
 		})
 	}
 	return decodeRecordOffsetsKeys(b, covered, fi.Size(), records, nkeys, dirStart, dataStart, keys)
+}
+
+// readRecordOffsetsWithTailFor reads recoffsets.bin for keys and, when a
+// bounded uncovered tail exists in records.bin, extends ro.byKey up to
+// ro.logSize by scanning only record headers in [ro.covered, ro.logSize).
+func readRecordOffsetsWithTailFor(dir string, f *os.File, t *recordTables, keys map[string]bool) (recordOffsets, error) {
+	ro, err := readRecordOffsetsFor(dir, f, keys)
+	if err != nil || ro.covered >= ro.logSize {
+		return ro, err
+	}
+	if ro.logSize-ro.covered > maxCopyCheckTailWalkBytes {
+		return recordOffsets{}, errNoRecordOffsets
+	}
+	if inReadOnlyBatch() {
+		tail, tailN, ok := batchRecOffsetsTail(dir, f.Name(), ro.logSize, ro.covered)
+		if !ok {
+			tail = map[string][]int64{}
+			var terr error
+			tailN, terr = scanRecordOffsetsTail(f, t, ro.covered, ro.logSize, nil, tail)
+			if terr != nil {
+				return recordOffsets{}, errNoRecordOffsets //nolint:nilerr // unreadable tail falls back cleanly to non-table path
+			}
+			storeBatchRecOffsetsTail(dir, f.Name(), ro.logSize, ro.covered, tailN, tail)
+		}
+		if keys == nil {
+			for k, offs := range tail {
+				ro.byKey[k] = append(ro.byKey[k], offs...)
+			}
+		} else {
+			for k := range keys {
+				if offs := tail[k]; len(offs) > 0 {
+					ro.byKey[k] = append(ro.byKey[k], offs...)
+				}
+			}
+		}
+		ro.records += tailN
+		ro.covered = ro.logSize
+		return ro, nil
+	}
+	tailN, terr := scanRecordOffsetsTail(f, t, ro.covered, ro.logSize, keys, ro.byKey)
+	if terr != nil {
+		return recordOffsets{}, errNoRecordOffsets //nolint:nilerr // unreadable tail falls back cleanly to non-table path
+	}
+	ro.records += tailN
+	ro.covered = ro.logSize
+	return ro, nil
 }
 
 func decodeRecordOffsetsKeys(b []byte, covered, logSize, records int64, nkeys, dirStart, dataStart int, keys map[string]bool) (recordOffsets, error) {
