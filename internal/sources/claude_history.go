@@ -59,7 +59,7 @@ func PromptLogSessionIDs(path string, from, to int64) (map[string]bool, error) {
 		return nil, err
 	}
 	defer f.Close()
-	if _, err := f.Seek(from, io.SeekStart); err != nil {
+	if _, err = f.Seek(from, io.SeekStart); err != nil {
 		return nil, err
 	}
 	ids := map[string]bool{}

@@ -50,7 +50,7 @@ func TestClaudeHistoryBOMStrippedAtOffsetZero(t *testing.T) {
 	longDisplay := strings.Repeat("a", jsonlBuffer+4096)
 	longLine := bom + `{"display":"` + longDisplay + `","sessionId":"s-long-bom","project":"/tmp/p1","timestamp":1700000003000}` + "\n"
 	longPath := filepath.Join(dir, "long_bom.jsonl")
-	if err := os.WriteFile(longPath, []byte(longLine), 0o600); err != nil {
+	if err = os.WriteFile(longPath, []byte(longLine), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	longIDs, err := PromptLogSessionIDs(longPath, 0, int64(len(longLine)))
@@ -106,7 +106,7 @@ func TestClaudeHistoryBoundedLineReads(t *testing.T) {
 
 	// Unterminated malformed range > jsonlBuffer without any newline.
 	noNewlinePath := filepath.Join(dir, "unterminated.jsonl")
-	if err := os.WriteFile(noNewlinePath, []byte(malformed), 0o600); err != nil {
+	if err = os.WriteFile(noNewlinePath, []byte(malformed), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	emptyIDs, err := PromptLogSessionIDs(noNewlinePath, 0, int64(len(malformed)))
