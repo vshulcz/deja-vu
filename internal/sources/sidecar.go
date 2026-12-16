@@ -39,7 +39,11 @@ func clineSDKSidecar(p string) (int64, int64) {
 }
 
 func reasonixSidecar(p string) (int64, int64) {
-	return sidecarStat(p+".meta", strings.TrimSuffix(p, ".jsonl")+".meta.json")
+	stem := p
+	if strings.EqualFold(filepath.Ext(p), ".jsonl") {
+		stem = p[:len(p)-len(".jsonl")]
+	}
+	return sidecarStat(p+".meta", stem+".meta.json")
 }
 
 func kimiSidecar(p string) (int64, int64) {
@@ -64,7 +68,7 @@ func clineVSCodeSidecar(p string) (int64, int64) {
 		c = clineHistoryStamp{size: fi.Size(), mtime: fi.ModTime().UnixNano(), entries: map[string]int64{}}
 		if b, err := os.ReadFile(history); err == nil {
 			var metas []clineTaskMeta
-			if json.Unmarshal(b, &metas) == nil {
+			if json.Unmarshal(trimBOM(b), &metas) == nil {
 				for _, m := range metas {
 					// The reader takes the first entry under an id.
 					if _, seen := c.entries[m.ID]; seen {
