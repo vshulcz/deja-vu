@@ -276,6 +276,7 @@ func TestSQLiteStoreReadersDecodeTrailingAndSubqueryErrors(t *testing.T) {
 	}{
 		{"omnigent", func(db string) error { _, err := ParseOmnigentDB(db); return err }},
 		{"orca", func(db string) error { _, err := ParseOrcaDB(db); return err }},
+		{"zenflow", func(db string) error { _, err := ParseZenflowDB(db); return err }},
 		{"openclaw", func(db string) error { _, err := parseOpenClawDBWhere(db, ""); return err }},
 		{"grok", func(db string) error { _, err := ParseGrokDBSince(db, time.Time{}); return err }},
 		{"kiro", func(db string) error { _, err := ParseKiroDB(db); return err }},

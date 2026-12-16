@@ -1,10 +1,13 @@
 package sources
 
-import "strings"
+import (
+	"slices"
+	"strings"
+)
 
 // GooseTurnState is what goose's store says about the session's current
-// turn: the output of the newest shell command that failed, and the files the
-// agent's editor calls changed, newest first.
+// turn: the output of the newest shell command that failed, and the files it touched, newest first.
+// Edits includes read paths for fallback; EditCalls holds only mutations.
 type GooseTurnState struct {
 	Failure   string
 	Edits     []string
@@ -42,7 +45,8 @@ func gooseTurnIn(db, q string) (GooseTurnState, bool) {
 	}
 	defer func() { _, _ = cmd.abortWait() }()
 	found := false
-	seen := map[string]bool{}
+	seenPath := map[string]bool{}
+	seenEdit := map[string]bool{}
 	for dec.More() {
 		var r map[string]any
 		if dec.Decode(&r) != nil {
@@ -54,7 +58,8 @@ func gooseTurnIn(db, q string) (GooseTurnState, bool) {
 			continue
 		}
 		person := false
-		for _, it := range items {
+		// Rows arrive newest first, but each row stores its calls oldest first.
+		for _, it := range slices.Backward(items) {
 			m, ok := it.(map[string]any)
 			if !ok {
 				continue
@@ -68,10 +73,17 @@ func gooseTurnIn(db, q string) (GooseTurnState, bool) {
 					st.Failure = gooseToolResult(m)
 				}
 			case "toolRequest":
-				if ec := gooseEditCall(m); ec.FilePath != "" && !seen[ec.FilePath] {
-					seen[ec.FilePath] = true
+				ec := gooseEditCall(m)
+				if ec.FilePath == "" {
+					continue
+				}
+				if !seenPath[ec.FilePath] {
+					seenPath[ec.FilePath] = true
 					st.Edits = append(st.Edits, ec.FilePath)
-					st.EditCalls = append(st.EditCalls, ec)
+				}
+				if ec.mutates && !seenEdit[ec.FilePath] {
+					seenEdit[ec.FilePath] = true
+					st.EditCalls = append(st.EditCalls, ec.EditCall)
 				}
 			case "text":
 				if str(r["role"]) == "user" && withoutGooseTurnContext(str(m["text"])) != "" {
@@ -86,27 +98,37 @@ func gooseTurnIn(db, q string) (GooseTurnState, bool) {
 	return st, found
 }
 
+type gooseFileCall struct {
+	EditCall
+	mutates bool
+}
+
 // gooseEditCall is the file and old/new snippet an editor or reader call
 // touches: the developer extension's edit, write and read, or text_editor's
 // str_replace, insert, write and view.
-func gooseEditCall(m map[string]any) EditCall {
+func gooseEditCall(m map[string]any) gooseFileCall {
+	var mutates bool
 	name, args := gooseToolCall(m)
 	switch strings.TrimPrefix(name, "developer__") {
-	case "edit", "write", "read", "read_file", "view_file":
+	case "edit", "write":
+		mutates = true
+	case "read", "read_file", "view_file":
 	case "text_editor":
 		switch str(args["command"]) {
-		case "str_replace", "insert", "write", "view":
+		case "str_replace", "insert", "write":
+			mutates = true
+		case "view":
 		default:
-			return EditCall{}
+			return gooseFileCall{}
 		}
 	default:
-		return EditCall{}
+		return gooseFileCall{}
 	}
 	p := firstNonEmpty(str(args["path"]), str(args["file_path"]))
 	if p == "" {
-		return EditCall{}
+		return gooseFileCall{}
 	}
 	oldS := firstNonEmpty(str(args["old_text"]), str(args["old_str"]), str(args["old_string"]), str(args["before"]))
 	newS := firstNonEmpty(str(args["new_text"]), str(args["new_str"]), str(args["new_string"]), str(args["file_text"]), str(args["content"]), str(args["diff"]))
-	return EditCall{ToolName: strings.TrimPrefix(name, "developer__"), FilePath: p, OldString: oldS, NewString: newS}
+	return gooseFileCall{mutates: mutates, EditCall: EditCall{ToolName: strings.TrimPrefix(name, "developer__"), FilePath: p, OldString: oldS, NewString: newS}}
 }

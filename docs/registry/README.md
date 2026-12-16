@@ -16,6 +16,7 @@ This registry records observed on-disk session formats for the harnesses that de
 | [aider](aider.md) | append-only Markdown |
 | [Amp](amp.md) | one JSON object per thread |
 | [Ante](ante.md) | JSONL event stream (`events.jsonl`), `meta.json` and `dialog.json` |
+| [FreeHand](freehand.md) | `session.json`, `.state/meta.json` and `transcript.json` under `~/.freehand` |
 | [Antigravity](antigravity.md) | JSONL transcript |
 | [Grok Build](grok.md) | ACP update JSONL with JSON metadata |
 | [Goose](goose.md) | legacy JSONL and SQLite session store |
@@ -58,6 +59,7 @@ This registry records observed on-disk session formats for the harnesses that de
 | [TeleAgent](teleagent.md) | OpenCode-schema SQLite store per account |
 | [Omnigent](omnigent.md) | SQLite session, message, and typed item store |
 | [Orca](orca.md) | SQLite journal entry and JSON block store |
+| [Zenflow](zenflow.md) | SQLite tasks, chats, and JsonPatch normalized logs |
 | [Claw Code](clawcode.md) | JSONL transcripts and legacy JSON snapshots under `~/.claw/sessions` |
 | [CodeArts Desktop](codearts.md) | JSONL transcript in a two-level session directory |
 | [Doubao](doubao.md) | Chromium IndexedDB in a LevelDB directory; the streaming history keeps the bodies |

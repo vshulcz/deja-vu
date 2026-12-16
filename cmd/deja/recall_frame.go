@@ -38,6 +38,29 @@ func frameRecall(text string) string {
 	return hookengine.SealRecall(text)
 }
 
+// frameCoalescedRecall unwraps any pre-framed recall blocks in parts, drops
+// duplicates, joins unique blocks with blank-line paragraphs, and wraps once.
+func frameCoalescedRecall(parts ...string) string {
+	return frameCoalescedRecallSep("\n\n", parts...)
+}
+
+// frameCoalescedRecallSep unwraps any pre-framed recall blocks in parts, drops
+// duplicates, joins unique blocks with sep, and wraps the combined body once.
+func frameCoalescedRecallSep(sep string, parts ...string) string {
+	seen := map[string]bool{}
+	var unwrapped []string
+	for _, p := range parts {
+		if strings.TrimSpace(p) == "" {
+			continue
+		}
+		unwrapped = hookengine.AppendUnwrappedRecallParts(unwrapped, p, seen)
+	}
+	if len(unwrapped) == 0 {
+		return ""
+	}
+	return frameRecall(strings.Join(unwrapped, sep))
+}
+
 // fitFramed joins blocks with sep and keeps the result within limit bytes
 // without cutting through a frame.
 func fitFramed(parts []string, sep string, limit int) string {

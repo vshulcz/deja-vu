@@ -101,6 +101,9 @@ func tryLockDir(dir string) (func(), bool, error) {
 	if err := checkIndexPath(dir); err != nil {
 		return nil, false, err
 	}
+	if inReadOnlyBatch() {
+		return nil, false, nil
+	}
 	chmodIndexDir(dir)
 	unlock, ok, err := tryLockFile(dir + ".lock")
 	if !ok || err != nil {

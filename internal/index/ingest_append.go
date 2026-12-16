@@ -2,6 +2,7 @@ package index
 
 import (
 	"encoding/binary"
+	"errors"
 	"hash/fnv"
 	"io"
 	"maps"
@@ -307,13 +308,14 @@ func refreshAppendedSidecars(dir string, m Manifest, appended []model.Session, r
 // file it cannot take this pass is set back in m.Files to what the index held,
 // and ok is false.
 func readAppended(harness, p string, of FileState, known, wholeFromPreamble bool, m *Manifest, changed map[string]FileState, ready map[string]splitRead) (ss []model.Session, ok bool) {
+	beforePath := sources.DiagSavePath(p)
 	var parseErr error
 	if known {
 		// Appended to from where the last pass stopped, or re-read whole
 		// when an earlier pass consumed only preamble lines without creating
 		// an indexed row.
 		if r, read := ready[p]; read {
-			ss, parseErr = r.sessions, r.err
+			ss, parseErr, beforePath = r.sessions, r.err, r.beforeDiag
 		} else if wholeFromPreamble {
 			ss, parseErr = parseAppendedFile(harness, p, FileState{}, true)
 		} else {
@@ -330,6 +332,9 @@ func readAppended(harness, p string, of FileState, known, wholeFromPreamble bool
 		}
 	}
 	if parseErr != nil {
+		if errors.Is(parseErr, errChangedWhileRead) {
+			sources.DiagRestorePath(beforePath)
+		}
 		if known {
 			m.Files[p] = of // retry this file on the next pass
 		} else {
@@ -342,6 +347,7 @@ func readAppended(harness, p string, of FileState, known, wholeFromPreamble bool
 	// from the same offset, rather than indexed from the log now and taken
 	// over by a full rewrite when the transcript arrives.
 	if isCodexHistory(p) && waitsForTranscript(ss, m.Sessions, time.Now()) {
+		sources.DiagRestorePath(beforePath)
 		if known {
 			m.Files[p] = of
 		} else {

@@ -43,7 +43,11 @@ func KiloDefaultRoot() string {
 // the same host order as RooRoots. DEJA_KILO_ROOTS replaces the list.
 func KiloRoots() []string {
 	if out, ok := envRootOverride("DEJA_KILO_ROOTS"); ok {
-		return out
+		normalized := make([]string, 0, len(out))
+		for _, r := range out {
+			normalized = append(normalized, filepath.Clean(expandTilde(r)))
+		}
+		return normalized
 	}
 	userDirs := vsCodeUserDirs(vsCodeHosts())
 	bases := make([]string, 0, len(userDirs))
@@ -72,8 +76,8 @@ func ParseKiloTask(path string) ([]model.Session, error) {
 // KiloDB is the CLI's SQLite store. XDG_DATA_HOME moves it the way it moves
 // OpenCode's; DEJA_KILO_DB overrides the path outright.
 func KiloDB() string {
-	if p := os.Getenv("DEJA_KILO_DB"); p != "" {
-		return p
+	if p := strings.TrimSpace(os.Getenv("DEJA_KILO_DB")); p != "" {
+		return filepath.Clean(expandTilde(p))
 	}
 	base := filepath.Join(Home(), ".local", "share")
 	if v := ospaths.XDGDataHome(); v != "" {
@@ -106,8 +110,9 @@ func ParseKiloDBDelta(db string, t time.Time, cursor string) ([]model.Session, s
 // and the database when it holds anything.
 func KiloSessionFiles() []string {
 	out := KiloTaskFiles()
-	if fi, err := os.Stat(KiloDB()); err == nil && fi.Size() > 0 {
-		out = append(out, KiloDB())
+	db := KiloDB()
+	if fi, err := os.Stat(db); err == nil && fi.Size() > 0 {
+		out = append(out, db)
 	}
 	return out
 }
@@ -115,8 +120,9 @@ func KiloSessionFiles() []string {
 // LoadKilo reads every Kilo Code session on this machine, tasks and database.
 func LoadKilo() []model.Session {
 	ss := parseFiles(KiloTaskFiles(), ParseKiloTask)
-	dbSS, err := ParseKiloDB(KiloDB())
-	return append(ss, dbRead(KiloDB(), dbSS, err)...)
+	db := KiloDB()
+	dbSS, err := ParseKiloDB(db)
+	return append(ss, dbRead(db, dbSS, err)...)
 }
 
 // KiloTaskPath reports whether a path is an extension task rather than a CLI
@@ -128,8 +134,10 @@ func KiloTaskPath(p string) bool { return kiloUnderTasks(p) }
 // kiloUnderTasks reports whether a path is inside one of the extension roots,
 // so the registry can claim it for incremental ingest.
 func kiloUnderTasks(p string) bool {
+	cleanP := filepath.Clean(p)
 	for _, root := range KiloRoots() {
-		if strings.HasPrefix(p, filepath.Join(root, "tasks")) {
+		prefix := filepath.Join(filepath.Clean(root), "tasks") + string(filepath.Separator)
+		if strings.HasPrefix(cleanP, prefix) {
 			return true
 		}
 	}

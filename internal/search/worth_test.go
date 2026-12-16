@@ -2,6 +2,8 @@ package search
 
 import (
 	"testing"
+
+	"github.com/vshulcz/deja-vu/internal/query"
 )
 
 // A question can name something specific this store has never seen — work from
@@ -131,6 +133,44 @@ func TestHasIdentifierTerm(t *testing.T) {
 	for _, term := range []string{"build", "tests", "line", "of", "", "文件", "代码", "测试", "问题", "代碼"} {
 		if HasIdentifierTerm([]string{term}) {
 			t.Errorf("%q is ordinary vocabulary", term)
+		}
+	}
+}
+
+func TestHasIdentifierTermMultilingualOrdinaryAndDomainPrompts(t *testing.T) {
+	ordinaryPrompts := []string{
+		"продолжай",
+		"подтверждаю",
+		"что дальше делаем?",
+		"давай проверим тесты",
+		"исправь ошибку в файле",
+		"ファイルを確認",
+		"テストを実行",
+		"파일 확인",
+		"테스트 실행",
+		"계속 진행",
+	}
+	for _, prompt := range ordinaryPrompts {
+		terms := query.RelevanceTerms(prompt)
+		if HasIdentifierTerm(terms) {
+			t.Errorf("ordinary prompt %q (%q) wrongly cleared HasIdentifierTerm", prompt, terms)
+		}
+	}
+
+	domainPrompts := []string{
+		"как там pr, смержился?",
+		"проверь порт и сеть",
+		"исправь дедлок в sqlite",
+		"死锁",
+		"缓存",
+		"数据库",
+		"數據庫",
+		"キャッシュを確認",
+	}
+	for _, prompt := range domainPrompts {
+		terms := query.RelevanceTerms(prompt)
+		if !HasIdentifierTerm(terms) {
+			t.Errorf("domain prompt %q (%q) lost identifier signal", prompt, terms)
 		}
 	}
 }

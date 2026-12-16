@@ -305,13 +305,15 @@ func blameHits(dir string, target search.BlameTarget, o search.BlameOptions, act
 		return nil, 0, 0, false, err
 	}
 	all := search.Blame(withFileTouchers(dir, result.Sessions, target), target, o)
-	visible := policyFilterBlame(activation, all)
+	policyVisible := policyFilterBlame(activation, all)
+	policyHidden := len(all) - len(policyVisible)
+	visible := collapseRedundantBlameHits(dir, policyVisible, target)
 	// Cap after the trust filter, not before: cutting first meant a withheld
 	// session ate one of the ten slots, so a reader could get eight hits with
 	// forty sessions still waiting behind --all.
 	hits := search.CapBlame(visible, o)
 	attachBlameLifecycles(dir, hits, target)
-	return hits, len(all) - len(visible), len(visible), refreshing, nil
+	return hits, policyHidden, len(visible), refreshing, nil
 }
 
 // blameToucherCap bounds how many extra sessions a blame reads from the

@@ -487,7 +487,54 @@ func Blame(ss []model.Session, target BlameTarget, o BlameOptions) []BlameHit {
 		}
 	}
 	dropRepeatedSnippets(hits)
+	hits = dropEmptyMirrorClones(hits)
 	return hits
+}
+
+func dropEmptyMirrorClones(hits []BlameHit) []BlameHit {
+	out := make([]BlameHit, 0, len(hits))
+	seenHarnesses := make(map[string]map[string]bool, len(hits))
+	for _, h := range hits {
+		normTitle := normBlameCloneTitle(h.Title)
+		crossHarnessDup := normTitle != "" && hasOtherHarness(seenHarnesses[normTitle], h.Session.Harness)
+		if len(out) > 0 && isDroppableMirrorClone(h, crossHarnessDup) {
+			continue
+		}
+		if normTitle != "" {
+			harnesses := seenHarnesses[normTitle]
+			if harnesses == nil {
+				harnesses = make(map[string]bool, 2)
+				seenHarnesses[normTitle] = harnesses
+			}
+			harnesses[h.Session.Harness] = true
+		}
+		out = append(out, h)
+	}
+	return out
+}
+
+func hasOtherHarness(harnesses map[string]bool, cur string) bool {
+	for h := range harnesses {
+		if h != cur {
+			return true
+		}
+	}
+	return false
+}
+
+func normBlameCloneTitle(title string) string {
+	norm := strings.Join(strings.Fields(strings.ToLower(title)), " ")
+	if utf8.RuneCountInString(norm) < 12 {
+		return ""
+	}
+	return norm
+}
+
+func isDroppableMirrorClone(h BlameHit, crossHarnessDupTitle bool) bool {
+	if len(h.Snippets) > 0 || h.wrote || h.Lifecycle != "" || h.Session.Lifecycle != "" {
+		return false
+	}
+	return strings.Contains(h.Session.ID, "_mig_") || crossHarnessDupTitle
 }
 
 // markWriters sets wrote on every hit holding a write or edit record of the

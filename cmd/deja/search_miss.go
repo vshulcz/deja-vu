@@ -427,7 +427,7 @@ func roleServedHint(dir, q string) string {
 func commandsMatchingWords(dir string, terms []string) int {
 	pol := policy.Load()
 	n := 0
-	for _, u := range index.ReadCommands(dir) {
+	for _, u := range index.ReadCommandsShared(dir) {
 		low := strings.ToLower(u.Command)
 		matched := true
 		for _, t := range terms {

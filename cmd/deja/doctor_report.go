@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -527,6 +528,11 @@ func firstDeniedDir(paths []string) (string, bool) {
 	visited := 0
 	whole := true
 	home := sources.Home()
+	gemRoot := filepath.Clean(sources.GeminiRoot())
+	agyRoots := sources.AntigravityRoots()
+	for i, ar := range agyRoots {
+		agyRoots[i] = filepath.Clean(ar)
+	}
 	for _, root := range paths {
 		// aider's root is the home directory itself: any locked directory
 		// anywhere under $HOME would be blamed on aider, and the walk would
@@ -534,6 +540,9 @@ func firstDeniedDir(paths []string) (string, bool) {
 		if root == "" || root == home {
 			continue
 		}
+		cleanRoot := filepath.Clean(root)
+		isGem := gemRoot != "" && cleanRoot == gemRoot
+		isAgy := slices.Contains(agyRoots, cleanRoot)
 		denied := ""
 		_ = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 			if err != nil {
@@ -545,6 +554,14 @@ func firstDeniedDir(paths []string) (string, bool) {
 			}
 			if !d.IsDir() {
 				return nil
+			}
+			if p != root {
+				if isGem && filepath.Dir(p) == cleanRoot && d.Name() != "tmp" {
+					return filepath.SkipDir
+				}
+				if isAgy && sources.AntigravitySkipUnplacedDir(root, p) {
+					return filepath.SkipDir
+				}
 			}
 			if visited++; visited > budget {
 				whole = false
@@ -575,7 +592,7 @@ func doctorSQLite3() doctorComponent {
 // storeNeedsSQLite3 names the harnesses deja reads through the sqlite3 CLI.
 func storeNeedsSQLite3(name string) bool {
 	switch name {
-	case "opencode", "cursor", "grok", "hermes", "goose", "zed", "kilocode", "zcode", "mimo", "teleagent", "omnigent", "orca":
+	case "opencode", "cursor", "grok", "hermes", "goose", "zed", "kilocode", "zcode", "mimo", "teleagent", "omnigent", "orca", "zenflow":
 		return true
 	}
 	return false
@@ -680,6 +697,7 @@ func doctorStoreChecks() []doctorStoreCheck {
 		{"commandcode", []string{sources.CommandCodeRoot()}, sources.CommandCodeSessionFiles, sources.ParseCommandCodeFile},
 		{"clawcode", sources.ClawCodeRoots(), sources.ClawCodeSessionFiles, sources.ParseClawCodeFile},
 		{"ante", sources.AnteRoots(), sources.AnteSessionFiles, sources.ParseAnteFile},
+		{"freehand", sources.FreeHandRoots(), sources.FreeHandSessionFiles, sources.ParseFreeHandSession},
 		// The transcripts and the database, each probed with its own reader:
 		// the transcript reader answers zero for the database, which made the
 		// row read `parsed-zero` (#3675), and leaving the database out made it
@@ -704,6 +722,7 @@ func doctorStoreChecks() []doctorStoreCheck {
 		{"teleagent", []string{sources.TeleAgentDataDir()}, sources.TeleAgentSessionFiles, doctorProbeTeleagent},
 		{"omnigent", []string{sources.OmnigentDB()}, func() []string { return presentDoctorFile(sources.OmnigentDB()) }, sources.ParseOmnigentDB},
 		{"orca", []string{sources.OrcaDB()}, func() []string { return presentDoctorFile(sources.OrcaDB()) }, sources.ParseOrcaDB},
+		{"zenflow", []string{sources.ZenflowDB()}, func() []string { return presentDoctorFile(sources.ZenflowDB()) }, sources.ParseZenflowDB},
 		{"deja", []string{sources.NotesFile()}, func() []string { return presentDoctorFile(sources.NotesFile()) }, sources.ParseNotesFile},
 	}
 	// A store DEJA_STORES silences has no row: it is not missing, not empty and

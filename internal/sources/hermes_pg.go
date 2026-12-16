@@ -58,6 +58,25 @@ func HermesPGStorePath(dsn string) string {
 // IsHermesPGStore reports whether a path is the Postgres store token.
 func IsHermesPGStore(p string) bool { return strings.HasPrefix(p, "hermes-pg:") }
 
+// hermesPGColumnsOf is the information_schema.columns filter for the table an
+// unqualified name reads: another schema may hold one of the same name.
+func hermesPGColumnsOf(table string) string {
+	return `table_name = '` + table + `' and table_schema = (select n.nspname from pg_class c ` +
+		`join pg_namespace n on n.oid = c.relnamespace where c.oid = to_regclass('` + table + `'))`
+}
+
+// hermesPGEpoch is messages.timestamp as epoch seconds: the column itself, or
+// its epoch when it is a timestamp type, which no number compares with. A
+// failed lookup reads as a number, what Hermes writes.
+func hermesPGEpoch(dsn string) string {
+	out, err := HermesPGRunner(dsn, `select data_type from information_schema.columns where `+
+		hermesPGColumnsOf("messages")+` and column_name = 'timestamp'`)
+	if err == nil && strings.HasPrefix(strings.TrimSpace(string(out)), "timestamp") {
+		return "extract(epoch from timestamp)"
+	}
+	return "timestamp"
+}
+
 // HermesPGFingerprint returns (rows, newest-timestamp-nanos) for the Postgres
 // store, the two numbers the index diffs to decide the store changed. A DSN has
 // no mtime; max(timestamp) is the mtime and count(*) is the size.
@@ -66,7 +85,7 @@ func HermesPGFingerprint(dsn string) (rows int64, newestNano int64, err error) {
 	// timestamp is epoch seconds like its SQLite store, but casting to text
 	// would tear apart any value that carried a space.
 	out, err := HermesPGRunner(dsn,
-		`select count(*), coalesce(max(timestamp)::text, '0') from messages where `+hermesPGWhere)
+		`select count(*), coalesce(max(`+hermesPGEpoch(dsn)+`)::text, '0') from messages where `+hermesPGWhere)
 	if err != nil {
 		return 0, 0, err
 	}
@@ -103,10 +122,12 @@ func pgNumber(s string) any {
 func ParseHermesPG(dsn string, sinceNano int64) ([]model.Session, error) {
 	where := hermesPGWhere
 	if sinceNano > 0 {
-		// By session, for the reason ParseHermesDBSince gives.
+		// By session, and from a second earlier, for the reasons
+		// ParseHermesDBSince gives.
+		since := time.Unix(0, sinceNano)
 		where += fmt.Sprintf(
-			" and session_id in (select session_id from messages where timestamp > %d)",
-			time.Unix(0, sinceNano).Unix())
+			" and session_id in (select session_id from messages where %s > %d.%06d - 1)",
+			hermesPGEpoch(dsn), since.Unix(), since.Nanosecond()/1000)
 	}
 	sql := `select coalesce(json_agg(m),'[]') from (` +
 		`select session_id,role,content,timestamp from messages where ` + where +
@@ -135,7 +156,7 @@ func ParseHermesPG(dsn string, sinceNano int64) ([]model.Session, error) {
 // hermesPGSessionMeta is hermesSessionMeta for the Postgres store: the same
 // sessions table, read with the columns it has. Best effort, as there.
 func hermesPGSessionMeta(dsn string) map[string]hermesMeta {
-	out, err := HermesPGRunner(dsn, `select coalesce(json_agg(column_name),'[]') from information_schema.columns where table_name = 'sessions'`)
+	out, err := HermesPGRunner(dsn, `select coalesce(json_agg(column_name),'[]') from information_schema.columns where `+hermesPGColumnsOf("sessions"))
 	if err != nil {
 		return nil
 	}

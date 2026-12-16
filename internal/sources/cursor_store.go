@@ -61,8 +61,12 @@ func (rs *cursorToolResults) take(name string, args map[string]any) (string, boo
 
 // cursorCallKey is a call's name and arguments as one comparable string. Both
 // sides decode numbers as json.Number, so `1e21` marshals back as written on
-// each, and map keys marshal sorted.
+// each, and map keys marshal sorted. A call with no arguments has one key
+// whether its args were absent (nil, which marshals as null) or `{}`.
 func cursorCallKey(name string, args map[string]any) string {
+	if len(args) == 0 {
+		return name + "\x00{}"
+	}
 	b, _ := json.Marshal(args) //nolint:errchkjson // args were decoded from JSON, so they encode
 	return name + "\x00" + string(b)
 }
@@ -243,9 +247,15 @@ func protoChildIDs(b []byte) []string {
 	return out
 }
 
+// protoVarint reads a base-128 varint. The tenth byte holds bit 63 alone, so a
+// larger one would overflow uint64; it is malformed, as is a varint longer
+// than ten bytes, and reads as nothing (n == 0).
 func protoVarint(b []byte) (uint64, int) {
 	var v uint64
 	for i := 0; i < len(b) && i < 10; i++ {
+		if i == 9 && b[i] > 1 {
+			return 0, 0
+		}
 		v |= uint64(b[i]&0x7f) << (7 * i)
 		if b[i] < 0x80 {
 			return v, i + 1
@@ -267,6 +277,10 @@ func cursorResultText(raw json.RawMessage) string {
 // cursorShellExit reads the status Cursor writes at the top of a Shell
 // result: "Exit code: 1".
 var cursorShellExit = regexp.MustCompile(`^Exit code: (\d+)`)
+
+// cursorShellTrailer is one of the lines Cursor writes after a Shell result's
+// output, when it is the last line of the text.
+var cursorShellTrailer = regexp.MustCompile(`(?:^|\n)[ \t]*(?:Command completed in \d+(?:\.\d+)? ?(?:ms|s)\.|Shell state \(cwd, env vars\) persists for subsequent calls\.)$`)
 
 func cursorExitCode(text string) (int, bool) {
 	m := cursorShellExit.FindStringSubmatch(strings.TrimSpace(text))
@@ -293,13 +307,21 @@ func cursorExitCode(text string) (int, bool) {
 //	Shell state (cwd, env vars) persists for subsequent calls.
 //
 // The fence is cut at its own length, from the end, so a fence the command
-// printed itself stays in.
+// printed itself stays in. The two trailer lines are cut from the end first,
+// so an empty or unfenced output loses them too.
 func cursorShellOutput(text string) string {
 	t := strings.TrimSpace(text)
 	if i := strings.Index(t, "Command output:"); i >= 0 {
 		t = strings.TrimSpace(t[i+len("Command output:"):])
 	} else if loc := cursorShellExit.FindStringIndex(t); loc != nil {
 		t = strings.TrimSpace(t[loc[1]:])
+	}
+	for {
+		loc := cursorShellTrailer.FindStringIndex(t)
+		if loc == nil {
+			break
+		}
+		t = strings.TrimSpace(t[:loc[0]])
 	}
 	if n := len(t) - len(strings.TrimLeft(t, "`")); n >= 3 {
 		fence := t[:n]

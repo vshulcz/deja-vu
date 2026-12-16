@@ -719,10 +719,10 @@ func nudgeDue(dir string) bool {
 // emitNudgeOnly writes the nudge when there is no recall to carry it. It
 // returns nil either way: this hook's miss contract is silence.
 func emitNudgeOnly(stdout io.Writer, plain bool, nudge string) error {
-	if nudge == "" {
+	if strings.TrimSpace(nudge) == "" {
 		return nil
 	}
-	out := frameRecall(nudge)
+	out := frameCoalescedRecall(nudge)
 	if plain {
 		fmt.Fprintln(stdout, out)
 		return nil

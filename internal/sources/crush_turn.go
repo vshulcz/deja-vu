@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -38,7 +39,7 @@ func CrushTurn(cwd, sessionID string) CrushTurnState {
 		}
 		switch r.Role {
 		case "tool":
-			for _, p := range parts {
+			for _, p := range slices.Backward(parts) {
 				if p.Type != "tool_result" || sawResult {
 					continue
 				}
@@ -65,29 +66,54 @@ func CrushTurn(cwd, sessionID string) CrushTurnState {
 }
 
 // crushDBFor is the store of the registered project that holds cwd, the
-// deepest one when they nest, or the default place beside cwd.
+// deepest one when they nest, or the nearest unregistered .crush/crush.db at
+// or above cwd.
 func crushDBFor(cwd string) string {
 	if cwd == "" {
 		return ""
 	}
+	resolvedCWD := canonicalCrushPath(cwd)
 	best, bestLen := "", -1
 	for _, p := range crushProjects() {
-		if p.Path == "" || !pathWithin(cwd, p.Path) || len(p.Path) <= bestLen {
+		if p.Path == "" {
+			continue
+		}
+		projPath := canonicalCrushPath(p.Path)
+		if !pathWithin(resolvedCWD, projPath) || len(projPath) <= bestLen {
 			continue
 		}
 		dir := p.DataDir
 		if dir == "" {
-			dir = filepath.Join(p.Path, ".crush")
+			dir = filepath.Join(projPath, ".crush")
 		}
-		best, bestLen = filepath.Join(dir, "crush.db"), len(p.Path)
+		best, bestLen = filepath.Join(dir, "crush.db"), len(projPath)
 	}
 	if best == "" {
-		best = filepath.Join(cwd, ".crush", "crush.db")
+		for dir := resolvedCWD; ; {
+			cand := filepath.Join(dir, ".crush", "crush.db")
+			if fi, err := os.Stat(cand); err == nil && fi.Size() > 0 {
+				return cand
+			}
+			parent := filepath.Dir(dir)
+			if parent == dir {
+				break
+			}
+			dir = parent
+		}
+		return ""
 	}
 	if fi, err := os.Stat(best); err != nil || fi.Size() == 0 {
 		return ""
 	}
 	return best
+}
+
+func canonicalCrushPath(p string) string {
+	cleaned := filepath.Clean(p)
+	if resolved, err := filepath.EvalSymlinks(cleaned); err == nil {
+		return filepath.Clean(resolved)
+	}
+	return cleaned
 }
 
 func pathWithin(p, root string) bool {

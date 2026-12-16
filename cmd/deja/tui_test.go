@@ -920,11 +920,11 @@ func TestTUIContinueRecentAndFold(t *testing.T) {
 	a := newTestTUI(t, dir)
 	a.openContinue()
 	ts := a.shownTargets()
-	if len(ts) != 4 || ts[0].id != "codex" || ts[1].id != "gemini" || ts[2].id != "claude" || ts[3].more != 50 {
+	if len(ts) != 4 || ts[0].id != "codex" || ts[1].id != "gemini" || ts[2].id != "claude" || ts[3].more != 52 {
 		t.Fatalf("shown = %+v", ts)
 	}
 	s := screen(a.frame(80, 24))
-	wantOnScreen(t, s, "Codex CLI  last used", "+50 not installed here", "Copy for Codex CLI")
+	wantOnScreen(t, s, "Codex CLI  last used", "+52 not installed here", "Copy for Codex CLI")
 	if strings.Contains(s, "RECENT") || strings.Contains(s, "ON THIS MACHINE") {
 		t.Error("the picker draws no section labels")
 	}
@@ -2040,7 +2040,7 @@ func TestTUIContinueIn(t *testing.T) {
 		t.Fatal("ctrl-o opens continue-in")
 	}
 	s := screen(a.frame(120, 40))
-	wantOnScreen(t, s, "Continue this session in…", "+53 not installed here", "Show them")
+	wantOnScreen(t, s, "Continue this session in…", "+55 not installed here", "Show them")
 	a.handle(tui.Event{Kind: tui.EvKey, Key: tui.KeyEnter})
 	wantOnScreen(t, screen(a.frame(120, 40)), "Copy for")
 	for _, k := range []tui.Key{tui.KeyDown, tui.KeyRight, tui.KeyLeft, tui.KeyUp, tui.KeyTab} {
@@ -2099,7 +2099,7 @@ func TestTUIAgentsFilter(t *testing.T) {
 	a := newTestTUI(t, dir)
 	a.listFocus = true
 	a.handle(tui.Event{Kind: tui.EvKey, Key: tui.KeyRune, Rune: 'a'})
-	wantOnScreen(t, screen(a.frame(120, 36)), "Agents", "53 supported")
+	wantOnScreen(t, screen(a.frame(120, 36)), "Agents", "55 supported")
 	a.handle(tui.Event{Kind: tui.EvKey, Key: tui.KeyRune, Rune: ' '})
 	a.handle(tui.Event{Kind: tui.EvKey, Key: tui.KeyRune, Rune: ' '})
 	a.handle(tui.Event{Kind: tui.EvKey, Key: tui.KeyRune, Rune: 'x'})
@@ -2357,6 +2357,151 @@ func TestTUIBuildProgressAndNews(t *testing.T) {
 
 	a.leaving = "Continuing in Codex CLI…"
 	wantOnScreen(t, screen(a.frame(120, 30)), "Continuing in Codex CLI", "Claude Code")
+}
+
+// boxBottom finds the box's bottom border: the row holding a run of a corner,
+// dashes and a corner with nothing else between them. It reports false when
+// what it found has something else inside, which is what an overwritten border
+// looks like.
+func boxBottom(c *tui.Canvas) (int, bool) {
+	for y := range c.H {
+		line := c.Text(y)
+		left := strings.IndexRune(line, '╰')
+		if left < 0 {
+			continue
+		}
+		dashes := line[left+len("╰"):]
+		right := strings.IndexRune(dashes, '╯')
+		if right < 0 {
+			continue
+		}
+		return y, strings.Trim(dashes[:right], "─") == ""
+	}
+	return -1, false
+}
+
+// modalBox hands back the first inner row, so the title belongs on it and the
+// row under the last inner one is the bottom border. On a short wide pane the
+// box is cut to the screen, the cat sprite is skipped, and the lines stop
+// above the footer; when the pane is too short even for that the title wins
+// and the footer is dropped (#6429). Nothing may take a border's cells: at
+// 80x5 the box keeps three rows and the title used to land on the bottom
+// border, which this test missed while it skipped panes six rows tall and
+// less before checking a single glyph.
+func TestTUINewsModalOnShortPane(t *testing.T) {
+	dir, _ := tuiStore(t)
+	a := newTestTUI(t, dir)
+	a.news = []string{
+		"The palette remembers the last five filters you typed.",
+		"Search --explain now shows every ranking signal by name.",
+		"Sessions deleted by mistake can be restored for seven days.",
+	}
+	a.newsVer = "0.36.3"
+	a.modal = modalNews
+	for _, sz := range [][2]int{
+		{80, 4}, {80, 5}, {80, 6}, {80, 7}, {80, 8}, {80, 10}, {80, 12},
+		{100, 4}, {100, 5}, {100, 6}, {100, 14}, {100, 24},
+	} {
+		c := a.frame(sz[0], sz[1])
+		s := screen(c)
+		titleY, footerY := -1, -1
+		for y := range c.H {
+			line := c.Text(y)
+			if titleY == -1 && strings.Contains(line, "New in deja") {
+				titleY = y
+			}
+			if strings.Contains(line, "any key to go on") {
+				footerY = y
+			}
+		}
+		bottom, intact := boxBottom(c)
+		if !intact {
+			t.Fatalf("%dx%d: the box lost its bottom border (row %d):\n%s", sz[0], sz[1], bottom, s)
+		}
+		// Two rows are all border: there is nowhere to draw a title, and
+		// drawing one anywhere would take a border's cells.
+		if sz[1] <= 4 {
+			if titleY != -1 || footerY != -1 {
+				t.Fatalf("%dx%d: text was drawn into a box that is all border (title %d, footer %d):\n%s",
+					sz[0], sz[1], titleY, footerY, s)
+			}
+			continue
+		}
+		if titleY == -1 {
+			t.Fatalf("%dx%d: the title is gone:\n%s", sz[0], sz[1], s)
+		}
+		if titleY >= bottom {
+			t.Fatalf("%dx%d: the title (%d) is not above the bottom border (%d):\n%s", sz[0], sz[1], titleY, bottom, s)
+		}
+		// Four inner rows are the first that fit the footer under the title
+		// (the pane keeps p.H-2 rows: five rows keep one inner row, six keep
+		// two).
+		switch {
+		case footerY == -1 && sz[1] <= 5:
+			// No row is left under the title, so no footer is drawn.
+		case footerY == -1:
+			t.Fatalf("%dx%d: the footer is gone:\n%s", sz[0], sz[1], s)
+		case footerY <= titleY || footerY >= bottom:
+			t.Fatalf("%dx%d: the footer (%d) is not between the title (%d) and the bottom border (%d):\n%s",
+				sz[0], sz[1], footerY, titleY, bottom, s)
+		case sz[1] <= 5:
+			t.Fatalf("%dx%d: the footer (%d) was drawn in a box too short for it:\n%s", sz[0], sz[1], footerY, s)
+		}
+		// Neither the title nor the footer sits on a border row.
+		for _, at := range []struct {
+			name string
+			y    int
+		}{{"title", titleY}, {"footer", footerY}} {
+			if at.y == -1 {
+				continue
+			}
+			if line := c.Text(at.y); strings.ContainsAny(line, "╭╮╰╯─") {
+				t.Fatalf("%dx%d: the %s landed on a border row %d: %q", sz[0], sz[1], at.name, at.y, line)
+			}
+		}
+		// Every drawn news line stops above the footer, or above the bottom
+		// border when the box had no room for one.
+		first := footerY
+		if first == -1 {
+			first = bottom
+		}
+		for _, news := range a.news {
+			head := news[:12]
+			for y := first; y < c.H; y++ {
+				if strings.Contains(c.Text(y), head) {
+					t.Fatalf("%dx%d: news text %q runs into or below row %d:\n%s", sz[0], sz[1], head, first, s)
+				}
+			}
+		}
+	}
+}
+
+// A wide pane too short for the sprite still wraps to the pane: drawNews used
+// to narrow the lines to leave the cat's columns free even where it skipped
+// the cat, so 80x10 wrapped at 44 columns inside a 76-cell box (#6429).
+func TestTUINewsWrapsToTheWholePaneWhenTheCatIsSkipped(t *testing.T) {
+	dir, _ := tuiStore(t)
+	a := newTestTUI(t, dir)
+	a.news = []string{
+		"Search --explain now shows every ranking signal by name, and the palette remembers the last five filters you typed.",
+	}
+	a.newsVer = "0.36.3"
+	a.modal = modalNews
+	c := a.frame(80, 10)
+	row := ""
+	for y := range c.H {
+		if line := c.Text(y); strings.Contains(line, "Search --explain") {
+			row = line
+		}
+	}
+	if row == "" {
+		t.Fatalf("the news line is not on screen:\n%s", screen(c))
+	}
+	// The sprite's columns end a full-width line at column 50; a line that
+	// uses the pane runs on to column 76.
+	if got := termwidth.Columns(strings.TrimRight(row, " ")); got <= 60 {
+		t.Fatalf("the line stops at column %d, so it still wraps around the sprite:\n%s", got, screen(c))
+	}
 }
 
 func TestTUIAfterClosuresCaptureDirByValue(t *testing.T) {

@@ -10,6 +10,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"os/signal"
@@ -123,12 +124,34 @@ func runMCP(dir string, args []string, r io.Reader, w io.Writer) error {
 }
 
 func isLoopbackHost(host string) bool {
-	h := strings.TrimSpace(strings.Trim(host, "[]"))
+	h := strings.TrimSpace(host)
+	// Strip surrounding brackets from an IPv6 literal in a URL host (e.g. [::1]).
+	if len(h) >= 2 && h[0] == '[' && h[len(h)-1] == ']' {
+		h = h[1 : len(h)-1]
+	}
 	if strings.EqualFold(h, "localhost") {
 		return true
 	}
-	ip := net.ParseIP(h)
-	return ip != nil && ip.IsLoopback()
+	addr, err := netip.ParseAddr(h)
+	if err != nil {
+		return false
+	}
+	// Validate the zone suffix when present.
+	// RFC 4007 zone IDs are only valid on IPv6 scoped addresses; reject
+	// IPv4-mapped IPv6 literals with a zone (e.g. "::ffff:127.0.0.1%lo0").
+	// Also reject zones containing '%', '/', whitespace, or control bytes.
+	if zone := addr.Zone(); zone != "" {
+		if addr.Is4In6() {
+			return false
+		}
+		for i := range len(zone) {
+			b := zone[i]
+			if b == '%' || b == '/' || b <= 0x20 || b == 0x7f {
+				return false
+			}
+		}
+	}
+	return addr.Unmap().IsLoopback()
 }
 
 func hostFromHostPort(hostport string) string {
@@ -331,8 +354,12 @@ func newMCPHTTPHandler(dir string, contextOnly bool, token string, unixSocket bo
 
 func mcpHTTPAllowedRequestWithOpts(w http.ResponseWriter, r *http.Request, token string, unixSocket bool) bool {
 	if token != "" {
-		got, ok := strings.CutPrefix(strings.TrimSpace(r.Header.Get("Authorization")), "Bearer ")
-		got = strings.TrimSpace(got)
+		authHeader := strings.TrimSpace(r.Header.Get("Authorization"))
+		ok := len(authHeader) >= 7 && strings.EqualFold(authHeader[:7], "Bearer ")
+		got := ""
+		if ok {
+			got = strings.TrimSpace(authHeader[7:])
+		}
 		if !ok || subtle.ConstantTimeCompare([]byte(got), []byte(token)) != 1 {
 			w.Header().Set("WWW-Authenticate", "Bearer")
 			http.Error(w, "unauthorized", http.StatusUnauthorized)

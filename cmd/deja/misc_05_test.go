@@ -3315,7 +3315,7 @@ func TestTheIntroductionsCountEveryHarness(t *testing.T) {
 	root := filepath.Join("..", "..")
 	n := registryHarnessCount(t, root)
 	// "and <count> more", with the agents it names in the words just before it.
-	phrase := regexp.MustCompile(`and\s+([a-z-]+)\s+more`)
+	phrase := regexp.MustCompile(`and\s+([a-z0-9-]+)\s+more`)
 	names := regexp.MustCompile(`Claude Code|Codex|Cursor|opencode|Gemini|Qwen Code|Copilot|Zed`)
 	files := []string{
 		"extensions/zed/README.md",

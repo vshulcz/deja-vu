@@ -1,9 +1,17 @@
 package main
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
+	"maps"
+	"os"
+	"path/filepath"
+	"slices"
 	"sort"
+	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/vshulcz/deja-vu/internal/index"
@@ -26,16 +34,142 @@ func promotedNoteID(s model.Session) string {
 	return s.PromotedNoteID()
 }
 
+const notesLifecycleMemoMax = 16
+
+var (
+	repoNotesPathMemoMu sync.Mutex
+	repoNotesPathMemo   = map[string]string{}
+
+	promotedNotesMemoMu    sync.Mutex
+	promotedNotesMemoStamp string
+	promotedNotesMemo      []sources.PromotedNote
+
+	promotedLifecyclesMemoMu    sync.Mutex
+	promotedLifecyclesMemoStamp string
+	promotedLifecyclesMemo      map[string]sources.Lifecycle
+
+	importedLifecyclesMemoMu sync.Mutex
+	importedLifecyclesMemo   = map[string]map[string]sources.Lifecycle{}
+)
+
+func notesFileStamp(path string) string {
+	if path == "" {
+		return ""
+	}
+	fi, err := os.Stat(path)
+	if err != nil {
+		return "missing"
+	}
+	stamp := strconv.FormatInt(fi.Size(), 10) + ":" + strconv.FormatInt(fi.ModTime().UnixNano(), 10)
+	if d := time.Since(fi.ModTime()); d >= -10*time.Second && d <= 10*time.Second && fi.Size() <= 1<<20 {
+		if raw, readErr := os.ReadFile(path); readErr == nil {
+			sum := sha256.Sum256(raw)
+			stamp += ":" + hex.EncodeToString(sum[:])
+		}
+	}
+	return stamp
+}
+
+func cachedRepoNotesFile() string {
+	repoEnv := os.Getenv("DEJA_REPO_DIR")
+	cwd, err := os.Getwd()
+	if err != nil {
+		cwd = ""
+	}
+	key := repoEnv + "\x00" + cwd + "\x00" + sources.Home()
+	repoNotesPathMemoMu.Lock()
+	if rp, ok := repoNotesPathMemo[key]; ok {
+		repoNotesPathMemoMu.Unlock()
+		return rp
+	}
+	repoNotesPathMemoMu.Unlock()
+
+	rp := sources.RepoNotesFile("")
+	repoNotesPathMemoMu.Lock()
+	if len(repoNotesPathMemo) >= notesLifecycleMemoMax {
+		clear(repoNotesPathMemo)
+	}
+	repoNotesPathMemo[key] = rp
+	repoNotesPathMemoMu.Unlock()
+	return rp
+}
+
+func notesCacheStamp() string {
+	personal := sources.NotesFile()
+	repo := cachedRepoNotesFile()
+	return personal + ":" + notesFileStamp(personal) + "|" + repo + ":" + notesFileStamp(repo)
+}
+
+func cachedPromotedNotes() []sources.PromotedNote {
+	stamp := notesCacheStamp()
+	promotedNotesMemoMu.Lock()
+	if promotedNotesMemoStamp == stamp && promotedNotesMemo != nil {
+		out := slices.Clone(promotedNotesMemo)
+		promotedNotesMemoMu.Unlock()
+		return out
+	}
+	promotedNotesMemoMu.Unlock()
+
+	notes := sources.LoadPromotedNotes()
+	promotedNotesMemoMu.Lock()
+	promotedNotesMemoStamp = stamp
+	promotedNotesMemo = slices.Clone(notes)
+	if promotedNotesMemo == nil {
+		promotedNotesMemo = []sources.PromotedNote{}
+	}
+	promotedNotesMemoMu.Unlock()
+	return slices.Clone(notes)
+}
+
+func cachedPromotedLifecycles() map[string]sources.Lifecycle {
+	stamp := notesCacheStamp()
+	promotedLifecyclesMemoMu.Lock()
+	if promotedLifecyclesMemoStamp == stamp && promotedLifecyclesMemo != nil {
+		out := maps.Clone(promotedLifecyclesMemo)
+		promotedLifecyclesMemoMu.Unlock()
+		return out
+	}
+	promotedLifecyclesMemoMu.Unlock()
+
+	states := sources.PromotedLifecycles()
+	promotedLifecyclesMemoMu.Lock()
+	promotedLifecyclesMemoStamp = stamp
+	promotedLifecyclesMemo = maps.Clone(states)
+	if promotedLifecyclesMemo == nil {
+		promotedLifecyclesMemo = map[string]sources.Lifecycle{}
+	}
+	promotedLifecyclesMemoMu.Unlock()
+	return maps.Clone(states)
+}
+
 // importedLifecycles maps a source session key ("claude:src1") to the state of
 // a promoted note about it that arrived by sync. The note travels and keeps
 // its original id; the notes.jsonl holding the states does not travel at all,
 // so on the receiving machine the index is the only place the link survives.
 func importedLifecycles(dir string) map[string]sources.Lifecycle {
+	pol := policy.Load()
+	polPath := policy.Path()
+	key := strings.Join([]string{
+		dir,
+		fileStatStamp(filepath.Join(dir, "manifest.gob")),
+		polPath,
+		notesFileStamp(polPath),
+		os.Getenv("DEJA_AUTORECALL_LOCAL_ONLY"),
+		os.Getenv("DEJA_EXCLUDE_HARNESSES"),
+		activeClientForPolicy(),
+	}, "\x00")
+	importedLifecyclesMemoMu.Lock()
+	if cached, ok := importedLifecyclesMemo[key]; ok {
+		out := maps.Clone(cached)
+		importedLifecyclesMemoMu.Unlock()
+		return out
+	}
+	importedLifecyclesMemoMu.Unlock()
+
 	metas, err := index.AllMetaShared(dir)
 	if err != nil {
 		return nil
 	}
-	pol := policy.Load()
 	out := map[string]sources.Lifecycle{}
 	for _, m := range metas {
 		if m.Lifecycle == "" || !metaVisible(pol, "", m) {
@@ -53,6 +187,13 @@ func importedLifecycles(dir string) map[string]sources.Lifecycle {
 			State: m.Lifecycle, Note: m.LifecycleNote, At: at,
 		}
 	}
+
+	importedLifecyclesMemoMu.Lock()
+	if len(importedLifecyclesMemo) >= notesLifecycleMemoMax {
+		clear(importedLifecyclesMemo)
+	}
+	importedLifecyclesMemo[key] = maps.Clone(out)
+	importedLifecyclesMemoMu.Unlock()
 	return out
 }
 
@@ -69,7 +210,7 @@ type lifecycleResolver struct {
 func newLifecycleResolver(dir string) *lifecycleResolver {
 	return &lifecycleResolver{
 		dir:    dir,
-		states: sources.PromotedLifecycles(),
+		states: cachedPromotedLifecycles(),
 	}
 }
 

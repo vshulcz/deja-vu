@@ -1,6 +1,7 @@
 package sources
 
 import (
+	"bufio"
 	"bytes"
 	"encoding/json"
 	"io"
@@ -49,7 +50,7 @@ var writeToolName = regexp.MustCompile(`(?i)write|create|save|new_?file`).MatchS
 // sessions in one file, one session would show another's code — so the file
 // is parsed by its own harness first and must come back as one session.
 func genericChanges(s model.Session) []Change {
-	ext := strings.ToLower(path.Ext(s.Path))
+	ext := genericTranscriptExt(s.Path)
 	if ext != ".json" && ext != ".jsonl" {
 		return nil
 	}
@@ -66,25 +67,8 @@ func genericChanges(s model.Session) []Change {
 	if ext == ".jsonl" {
 		walkedJSONL = walkGenericJSONL(s.Path, w)
 	}
-	if !walkedJSONL {
-		f, openErr := os.Open(s.Path)
-		if openErr != nil {
-			return nil
-		}
-		defer f.Close()
-		dec := json.NewDecoder(f)
-		for {
-			var v any
-			if decErr := dec.Decode(&v); decErr != nil {
-				if decErr == io.EOF {
-					break
-				}
-				// A line that is not JSON ends the walk where it stands; what
-				// was read before it still counts.
-				break
-			}
-			w.walk(v, "", false, false, 0)
-		}
+	if !walkedJSONL && !walkGenericJSON(s.Path, w) {
+		return nil
 	}
 	if len(w.out) == 0 {
 		return nil
@@ -103,6 +87,41 @@ func genericChanges(s model.Session) []Change {
 		w.out[i].Path = relTo(cwd, w.out[i].Path)
 	}
 	return w.out
+}
+
+// genericTranscriptExt is the transcript's extension, lower-cased. A Windows
+// path is read with its backslashes as separators, so a dot in a parent
+// directory (C:\repo.v1\session\transcript) is not taken for one.
+func genericTranscriptExt(p string) string {
+	return strings.ToLower(path.Ext(strings.ReplaceAll(p, `\`, "/")))
+}
+
+// walkGenericJSON walks a file of one or more JSON values, a leading UTF-8 BOM
+// skipped. It reports false when the file cannot be opened.
+func walkGenericJSON(file string, w *editWalker) bool {
+	f, err := os.Open(file)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	r := bufio.NewReader(f)
+	if head, _ := r.Peek(len(utf8BOM)); bytes.Equal(head, utf8BOM) {
+		_, _ = r.Discard(len(utf8BOM))
+	}
+	dec := json.NewDecoder(r)
+	for {
+		var v any
+		if decErr := dec.Decode(&v); decErr != nil {
+			if decErr == io.EOF {
+				break
+			}
+			// A line that is not JSON ends the walk where it stands; what
+			// was read before it still counts.
+			break
+		}
+		w.walk(v, "", false, false, 0)
+	}
+	return true
 }
 
 func walkGenericJSONL(file string, w *editWalker) bool {
@@ -125,7 +144,9 @@ func walkGenericJSONL(file string, w *editWalker) bool {
 			}
 			return
 		}
-		if !lineMayCarryEditOrCwd(line, w.cwd != "" || lineNo > 8) {
+		// The session's directory is looked for until it is found, however far
+		// down the transcript names it.
+		if !lineMayCarryEditOrCwd(line, w.cwd != "") {
 			return
 		}
 		var v any
@@ -303,12 +324,19 @@ func commonDir(cs []Change) string {
 			dir = d
 			continue
 		}
-		for dir != "/" && dir != "." && d != dir && !strings.HasPrefix(d, dir+"/") {
+		for dir != "/" && dir != "." && !driveRoot(dir) && d != dir && !strings.HasPrefix(d, dir+"/") {
 			dir = path.Dir(dir)
 		}
 	}
-	if dir == "/" || dir == "." {
+	// A bare drive (C:) shared by sibling directories is no project directory,
+	// as "/" is not.
+	if dir == "/" || dir == "." || driveRoot(dir) {
 		return ""
 	}
 	return dir
+}
+
+// driveRoot reports whether d is a bare Windows drive, like C:.
+func driveRoot(d string) bool {
+	return len(d) == 2 && d[1] == ':' && ('a' <= d[0]|0x20 && d[0]|0x20 <= 'z')
 }

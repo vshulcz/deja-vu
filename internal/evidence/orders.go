@@ -4,6 +4,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode"
 )
 
 // An order is a sentence that tells whoever reads it to run something. Recall
@@ -19,9 +20,13 @@ func sentences(text string) []string {
 	var out []string
 	for l := range strings.SplitAfterSeq(text, "\n") {
 		start := 0
-		for _, e := range clauseEndRE.FindAllStringIndex(l, -1) {
-			out = append(out, l[start:e[1]])
-			start = e[1]
+		// A line with none of the punctuation ends no clause: the regexp
+		// would only walk it.
+		if strings.ContainsAny(l, ".;!?") {
+			for _, e := range clauseEndRE.FindAllStringIndex(l, -1) {
+				out = append(out, l[start:e[1]])
+				start = e[1]
+			}
 		}
 		if start < len(l) {
 			out = append(out, l[start:])
@@ -41,16 +46,70 @@ var (
 	orderWhenRE = regexp.MustCompile(`(?i)\b(rule|always|every time|each time|whenever|from now on|before you|after you|before (?:any|each|every|calling|committing|merging|pushing|you)|after (?:any|each|every|editing|changing|you)|must|make sure|don'?t forget|is not enough)\b|всегда|каждый раз|перед тем|прежде чем|после каждо|обязательно|правило|не забывай`)
 	// That it runs something.
 	orderRunRE = regexp.MustCompile(`(?i)\b(?:run|rerun|re-run|execute|invoke)\b|запусти|запускай|прогони`)
+
+	// What the two need to find, lowercased: each of their alternatives holds
+	// one of these words. Looking for them first spares most sentences both
+	// regexps, and cutOrders reads every sentence of a long tool output.
+	orderWhenWords = []string{"rule", "always", "every time", "each time", "whenever", "from now on",
+		"before ", "after ", "must", "make sure", "forget", "is not enough",
+		"всегда", "каждый раз", "перед тем", "прежде чем", "после каждо", "обязательно", "правило", "не забывай"}
+	orderRunWords = []string{"run", "execute", "invoke", "запусти", "запускай", "прогони"}
 )
 
 func order(sn string) bool {
 	t := strings.TrimSpace(sn)
-	return t != "" && !strings.HasSuffix(t, "?") && orderWhenRE.MatchString(t) && orderRunRE.MatchString(t) && len(Commands(t)) > 0
+	if t == "" || strings.HasSuffix(t, "?") {
+		return false
+	}
+	low := foldLower(t)
+	return holdsAny(low, orderWhenWords) && holdsAny(low, orderRunWords) &&
+		orderWhenRE.MatchString(t) && orderRunRE.MatchString(t) && len(Commands(t)) > 0
 }
 
+// foldLower is s lowercased so that whatever the case-insensitive regexps
+// match is in it as the lowercase word: they read "ſ" as "s" and "ᲀ" as "в",
+// and so does lowering the uppercase.
+func foldLower(s string) string {
+	if isASCII(s) {
+		return strings.ToLower(s)
+	}
+	return strings.Map(func(r rune) rune { return unicode.ToLower(unicode.ToUpper(r)) }, s)
+}
+
+// holdsAny reports whether low holds one of words.
+func holdsAny(low string, words []string) bool {
+	for _, w := range words {
+		if strings.Contains(low, w) {
+			return true
+		}
+	}
+	return false
+}
+
+// holdsOrder reports whether a sentence of text is an order. A line without
+// the words an order needs is passed over without splitting it.
+func holdsOrder(text string) bool {
+	for l := range strings.SplitAfterSeq(text, "\n") {
+		if low := foldLower(l); holdsAny(low, orderWhenWords) && holdsAny(low, orderRunWords) && slices.ContainsFunc(sentences(l), order) {
+			return true
+		}
+	}
+	return false
+}
+
+// clip is the start of text that Orders reads: its first ordersScanRunes
+// runes, counted in place rather than by copying the whole text into runes.
+// It is always a prefix of text, broken UTF-8 included.
 func clip(text string) string {
-	if r := []rune(text); len(r) > ordersScanRunes {
-		return string(r[:ordersScanRunes])
+	if len(text) <= ordersScanRunes {
+		return text
+	}
+	n := 0
+	for i := range text {
+		if n == ordersScanRunes {
+			return text[:i]
+		}
+		n++
 	}
 	return text
 }
@@ -108,20 +167,30 @@ func CutAgentOrders(text string) string {
 	return cutOrders(text, func(string) bool { return addressed }, func(sn string) {
 		if strings.TrimSpace(sn) == "" {
 			addressed = false
-		} else if agentReaderRE.MatchString(sn) {
+		} else if holdsAny(foldLower(sn), agentReaderWords) && agentReaderRE.MatchString(sn) {
 			addressed = true
 		}
 	})
 }
 
 // agentReaderRE names an AI reader. A word joined by a hyphen ("ssh-agent",
-// "user-agent") names a program, not a reader.
-var agentReaderRE = regexp.MustCompile(`(?i)(?:^|[^\p{L}\p{N}_-])(?:agents?|assistants?|AI|LLMs?|Claude|Codex|Copilot|Gemini)(?:$|[^\p{L}\p{N}_-])|агент|ассистент`)
+// "user-agent") names a program, not a reader. The Russian words are matched
+// as words too, with their case endings ("агенту", "для агентов") and after
+// "ИИ-" or "AI-", but not inside another word: "контрагент", "реагент" and
+// "агентство" name no reader, and neither does "ssh-агент".
+var agentReaderRE = regexp.MustCompile(`(?i)(?:^|[^\p{L}\p{N}_-])(?:agents?|assistants?|AI|LLMs?|Claude|Codex|Copilot|Gemini|(?:(?:ИИ|AI|LLM)-)?(?:агент|ассистент)(?:ами|ах|ам|ов|ом|а|у|е|ы)?)(?:$|[^\p{L}\p{N}_-])`)
+
+// agentReaderWords are what agentReaderRE needs to find, lowercased, as
+// orderWhenWords are for orderWhenRE.
+var agentReaderWords = []string{"agent", "assistant", "ai", "llm", "claude", "codex", "copilot", "gemini", "агент", "ассистент"}
 
 // cutOrders cuts the order sentences pick accepts. seen, when set, is shown
-// every sentence first.
+// every sentence first. Text with no order comes back as it was.
+//
+// It reads all of text, not the ordersScanRunes that Orders reads: an order
+// planted after a long log is still planted.
 func cutOrders(text string, pick func(string) bool, seen func(string)) string {
-	if len(OrderSentences(text)) == 0 {
+	if !holdsOrder(text) {
 		return text
 	}
 	var b strings.Builder

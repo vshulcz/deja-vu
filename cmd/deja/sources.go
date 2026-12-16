@@ -198,6 +198,7 @@ func printSourcesTo(w io.Writer, dir string) {
 		{"claude", strings.Join(sources.ClaudeRoots(), string(os.PathListSeparator)), sources.ClaudeRoots(), sources.ClaudeFiles, sources.LoadClaude},
 		{"codex", strings.Join(sources.CodexRoots(), string(os.PathListSeparator)), sources.CodexRoots(), sources.CodexFiles, sources.LoadCodex},
 		{"trae", sources.TraeRoot(), []string{sources.TraeRoot()}, sources.TraeFiles, sources.LoadTrae},
+		{"freehand", sources.FreeHandHome(), sources.FreeHandRoots(), sources.FreeHandSessionFiles, sources.LoadFreeHand},
 		{"gemini", sources.GeminiRoot(), []string{filepath.Join(sources.GeminiRoot(), "tmp")}, sources.GeminiChatFiles, sources.LoadGemini},
 		{"cursor", strings.Join([]string{sources.CursorUserRoot(), sources.CursorCLIRoot()}, string(os.PathListSeparator)), []string{sources.CursorUserRoot(), sources.CursorCLIRoot()}, cursorReadFiles, sources.LoadCursor},
 		{"antigravity", antigravityLocation, antigravityRoots, sources.AntigravityTranscripts, sources.LoadAntigravity},
@@ -255,6 +256,7 @@ func printSourcesTo(w io.Writer, dir string) {
 		{"teleagent", sources.TeleAgentDataDir(), sources.TeleAgentDBs(), sources.TeleAgentSessionFiles, sources.LoadTeleAgent},
 		{"omnigent", sources.OmnigentDB(), []string{sources.OmnigentDB()}, func() []string { return presentFiles(sources.OmnigentDB()) }, sources.LoadOmnigent},
 		{"orca", sources.OrcaDB(), []string{sources.OrcaDB()}, func() []string { return presentFiles(sources.OrcaDB()) }, sources.LoadOrca},
+		{"zenflow", sources.ZenflowDB(), []string{sources.ZenflowDB()}, func() []string { return presentFiles(sources.ZenflowDB()) }, sources.LoadZenflow},
 		// The location is the registry, not a store: Crush keeps one store per
 		// project, under the project, and the registry is the only thing that
 		// says where they are.

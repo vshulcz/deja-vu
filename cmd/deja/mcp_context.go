@@ -148,6 +148,7 @@ func recallContextResultServed(dir, q, harness string) (string, int, int64, []st
 		hits, _ = policyFilterHitsCounted(policy.ActivationMCP, hits)
 	}
 	hits = dropCopiedHits(dir, hits)
+	hits = collapseRedundantAgentHits(dir, hits)
 	if len(hits) == 0 {
 		// The words found nothing, so try the string as an id. Every line deja
 		// prints carries one, and `deja ctx <id>` opens the session it names —

@@ -18,6 +18,8 @@ func Unwrap(p string) string {
 		return p
 	}
 	inner := t[1 : len(t)-1]
+	var b strings.Builder
+	b.Grow(len(inner))
 	for i := 0; i < len(inner); i++ {
 		switch inner[i] {
 		case '\\':
@@ -25,14 +27,23 @@ func Unwrap(p string) string {
 				// The last quote is escaped, so it closes nothing.
 				return p
 			}
+			next := inner[i+1]
+			if next == '"' {
+				b.WriteByte('"')
+			} else {
+				b.WriteByte('\\')
+				b.WriteByte(next)
+			}
 			i++
 		case '"':
 			return p
+		default:
+			b.WriteByte(inner[i])
 		}
 	}
-	inner = strings.ReplaceAll(inner, `\"`, `"`)
-	if strings.TrimSpace(inner) == "" {
+	res := b.String()
+	if strings.TrimSpace(res) == "" {
 		return p
 	}
-	return inner
+	return res
 }

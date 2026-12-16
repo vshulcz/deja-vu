@@ -19,8 +19,8 @@ func TestHarnessRegistryCoversAllInstallPresenceAndDoctorRows(t *testing.T) {
 
 	reg := harnessRegistry()
 	descs := reg.Descriptors()
-	if len(descs) != 51 {
-		t.Fatalf("len(harnessRegistry().Descriptors()) = %d, want 51", len(descs))
+	if len(descs) != 52 {
+		t.Fatalf("len(harnessRegistry().Descriptors()) = %d, want 52", len(descs))
 	}
 
 	checks := existingTargetChecks()
@@ -124,8 +124,8 @@ func TestHarnessRegistryCoversAllInstallPresenceAndDoctorRows(t *testing.T) {
 			}
 		}
 	}
-	if mcpCount != 50 {
-		t.Fatalf("registered MCPSpec count = %d, want 50", mcpCount)
+	if mcpCount != 51 {
+		t.Fatalf("registered MCPSpec count = %d, want 51", mcpCount)
 	}
 	slices.Sort(withoutMCP)
 	if !slices.Equal(withoutMCP, []string{"aider"}) {

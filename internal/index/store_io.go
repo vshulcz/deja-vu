@@ -761,6 +761,19 @@ func EachRecordOfRole(dir, role string, fn func(SessionMeta, Record)) error {
 // EachRecordOfRoleWhere is EachRecordOfRole filtered to sessions matching
 // keepSession before record bodies are read or inflated.
 func EachRecordOfRoleWhere(dir, role string, keepSession func(SessionMeta) bool, fn func(SessionMeta, Record)) error {
+	return EachRecordInRolesWhere(dir, []string{role}, keepSession, fn)
+}
+
+// EachRecordInRolesWhere is EachRecordInRoles filtered to sessions matching
+// keepSession before record bodies are read or inflated.
+func EachRecordInRolesWhere(dir string, roles []string, keepSession func(SessionMeta) bool, fn func(SessionMeta, Record)) error {
+	if len(roles) == 0 {
+		return nil
+	}
+	wantRoles := make(map[string]bool, len(roles))
+	for _, r := range roles {
+		wantRoles[r] = true
+	}
 	if dir == "" {
 		dir = DefaultDir()
 	}
@@ -786,7 +799,7 @@ func EachRecordOfRoleWhere(dir, role string, keepSession func(SessionMeta) bool,
 				for k := range keep {
 					want[k] = true
 				}
-				return eachRecordForKeysInRoles(filepath.Join(dir, "records.bin"), tablesFromManifest(m), want, map[string]bool{role: true}, func(r Record) {
+				return eachRecordForKeysInRoles(filepath.Join(dir, "records.bin"), tablesFromManifest(m), want, wantRoles, func(r Record) {
 					if meta, ok := keep[r.Key]; ok {
 						fn(meta, r)
 					}
@@ -794,7 +807,7 @@ func EachRecordOfRoleWhere(dir, role string, keepSession func(SessionMeta) bool,
 			}
 		}
 		return eachRecordInRolesWhere(filepath.Join(dir, "records.bin"), tablesFromManifest(m),
-			map[string]bool{role: true}, keepKey, func(r Record) {
+			wantRoles, keepKey, func(r Record) {
 				if keep != nil {
 					if meta, ok := keep[r.Key]; ok {
 						fn(meta, r)
@@ -808,14 +821,20 @@ func EachRecordOfRoleWhere(dir, role string, keepSession func(SessionMeta) bool,
 	})
 }
 
-// EachRecordInRoles is eachRecordOfRoles for callers outside the package: a
+// EachRecordForKeysInRoles iterates records in roles whose session matches keys.
+func EachRecordForKeysInRoles(dir string, keys map[string]bool, roles []string, fn func(SessionMeta, Record)) error {
+	if len(keys) == 0 || len(roles) == 0 {
+		return nil
+	}
+	return EachRecordInRolesWhere(dir, roles, func(meta SessionMeta) bool {
+		return keys[meta.Key()]
+	}, fn)
+}
+
+// EachRecordInRoles is EachRecordInRolesWhere without session filtering: a
 // session's turns of several kinds, in the order they alternated.
 func EachRecordInRoles(dir string, roles []string, fn func(SessionMeta, Record)) error {
-	want := make(map[string]bool, len(roles))
-	for _, r := range roles {
-		want[r] = true
-	}
-	return eachRecordOfRoles(dir, want, fn)
+	return EachRecordInRolesWhere(dir, roles, nil, fn)
 }
 
 // RoleEdit is the record kind holding the exact bytes an agent replaced.

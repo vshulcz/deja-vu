@@ -3,6 +3,7 @@ package index
 import (
 	"cmp"
 	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -20,6 +21,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/vshulcz/deja-vu/internal/cjkfold"
+	"github.com/vshulcz/deja-vu/internal/evidence"
 	"github.com/vshulcz/deja-vu/internal/model"
 	"github.com/vshulcz/deja-vu/internal/policy"
 	"github.com/vshulcz/deja-vu/internal/query"
@@ -30,7 +32,7 @@ import (
 
 const (
 	experienceSidecarFile    = "experience.gob"
-	experienceSidecarVersion = 9
+	experienceSidecarVersion = 11
 	experienceWhyMaxRunes    = 140
 	experienceCardMaxBytes   = 220
 	maxExpSessionMessages    = 1600
@@ -831,7 +833,6 @@ func loadOrUpdateExperienceCacheMode(dir string, m Manifest, projects []string, 
 		}
 	}
 
-	locked := false
 	if persist {
 		unlockSidecar, sidecarLocked, lockErr := tryLockWriteFile(sidecarPath + ".lock")
 		switch {
@@ -855,13 +856,6 @@ func loadOrUpdateExperienceCacheMode(dir string, m Manifest, projects []string, 
 			scExists, scSize, scMod = statSidecar(sidecarPath)
 			if memo, ok := lookupExperienceMemo(dir, m, projects, pol, excluded, true, scExists, scSize, scMod); ok {
 				return memo, false
-			}
-			if unlockDir, dirOK, dirErr := tryLockDir(dir); dirErr == nil && dirOK {
-				defer unlockDir()
-				locked = true
-				scExists, scSize, scMod = statSidecar(sidecarPath)
-			} else {
-				persist = false
 			}
 			disk, diskReusable, diskFresh = readExperienceSidecarState(sidecarPath, recordsPath, m, recSize)
 			if diskFresh && cacheSatisfiesExperienceQuery(disk, m, projects, pol, excluded) {
@@ -930,9 +924,15 @@ func loadOrUpdateExperienceCacheMode(dir string, m Manifest, projects []string, 
 			_ = fpFile.Close()
 		}
 	}
-	if persist && locked && !capped {
-		if writeGobAtomic(sidecarPath, out) == nil {
-			scExists, scSize, scMod = statSidecar(sidecarPath)
+	if persist && !capped {
+		// Acquire the main index lock only for the atomic write so mining never stalls reads.
+		if unlockDir, dirOK, dirErr := tryLockDir(dir); dirErr == nil && dirOK {
+			if curM, mErr := readVisibleManifest(dir); mErr == nil && curM.Generation == m.Generation && curM.RecordsSize == m.RecordsSize {
+				if writeGobAtomic(sidecarPath, out) == nil {
+					scExists, scSize, scMod = statSidecar(sidecarPath)
+				}
+			}
+			unlockDir()
 		}
 	}
 	if !capped {
@@ -1415,7 +1415,6 @@ func extractSessionSettled(project string, gaveUp bool, touched []string, abando
 type editSpanEntry struct {
 	msgIdx int
 	path   string
-	old    string
 	tokens []string
 }
 
@@ -1481,7 +1480,6 @@ func extractSessionAbandonedAndAdopted(project string, touched []string, ms []mo
 		edits = append(edits, editSpanEntry{
 			msgIdx: idx,
 			path:   cleanExpFilePath(project, p),
-			old:    body,
 			tokens: extractEditCodeIdentifiers(body),
 		})
 	}
@@ -1548,7 +1546,7 @@ func extractSessionAbandonedAndAdopted(project string, touched []string, ms []mo
 func extractEditReversalAbandonments(edits []editSpanEntry, ms []model.Message, ctx *expSessionCtx, addConfirmedAbandoned func(disp, repl, why string, files, syms []string)) {
 	for eIdx, ed := range edits {
 		// Find closest prior edit on the same normalized file path to compute
-		// which identifier was introduced and then ripped out in ed.old.
+		// which identifiers changed between edits.
 		var prevOldSet map[string]bool
 		for prevIdx := eIdx - 1; prevIdx >= 0; prevIdx-- {
 			if edits[prevIdx].path == ed.path {
@@ -1599,7 +1597,7 @@ func extractEditReversalAbandonments(edits []editSpanEntry, ms []model.Message, 
 				}
 			}
 		}
-		bestDisp, bestRepl, bestWhy := pickRemovedIdentifierFromEdit(candidates, prevOldSet != nil, ed.old, failLine, pivotText)
+		bestDisp, bestRepl, bestWhy := pickRemovedIdentifierFromEdit(candidates, prevOldSet != nil, failLine, pivotText)
 		if bestDisp == "" {
 			continue
 		}
@@ -1617,9 +1615,26 @@ func IsNonHumanArtifact(text string) bool {
 		return true
 	}
 	trimmed := strings.TrimSpace(text)
-	return strings.HasPrefix(trimmed, "<system-reminder>") ||
+	if strings.HasPrefix(trimmed, "<system-reminder>") ||
 		strings.HasPrefix(trimmed, "<SYSTEM_MESSAGE>") ||
-		strings.HasPrefix(trimmed, "[deja]")
+		strings.HasPrefix(trimmed, "[deja]") ||
+		strings.HasPrefix(trimmed, "<deja-recall>") ||
+		strings.HasPrefix(trimmed, "deja: [experience]") {
+		return true
+	}
+	// Approval rationales describe permission, not engineering decisions.
+	if strings.HasPrefix(trimmed, "{") && strings.Contains(trimmed, `"risk_level"`) {
+		var verdict struct {
+			RiskLevel         string `json:"risk_level"`
+			UserAuthorization string `json:"user_authorization"`
+			Outcome           string `json:"outcome"`
+			Rationale         string `json:"rationale"`
+		}
+		return json.Unmarshal([]byte(trimmed), &verdict) == nil &&
+			verdict.RiskLevel != "" && verdict.UserAuthorization != "" &&
+			(verdict.Outcome == "allow" || verdict.Outcome == "deny") && verdict.Rationale != ""
+	}
+	return false
 }
 
 const (
@@ -1944,6 +1959,10 @@ func matchExpPivots(sent, folded, low string, scripts uint8, fn func(forward boo
 			}
 			disp, repl = m[1], optSubmatch(m, 2)
 		}
+		// A bare 把/将 X 改为 Y can just assign a field. Require a reason for Chinese labels.
+		if sp.re == reExpPivotZHReplace && strings.Contains(m[0], "改为") && hasUnspacedScript(disp) && !reExpWhyClause.MatchString(folded) {
+			continue
+		}
 		if sp.trim != nil {
 			disp = sp.trim(disp)
 			repl = sp.trim(repl)
@@ -1954,7 +1973,39 @@ func matchExpPivots(sent, folded, low string, scripts uint8, fn func(forward boo
 	}
 }
 
+var calloutEmojiPrefixes = []string{
+	"✅", "❌", "⚠", "☑", "✔", "✘", "🔥", "💡", "🚀", "🎯", "✨", "⭐",
+}
+
+func isCalloutOrTestimonialSentence(sent, lowFold string) bool {
+	s := strings.TrimSpace(sent)
+	low := strings.TrimSpace(lowFold)
+	for {
+		trimmed := false
+		for _, pfx := range []string{"- ", "* ", "+ ", "> "} {
+			if rest, ok := strings.CutPrefix(s, pfx); ok {
+				s = strings.TrimSpace(rest)
+				low = strings.TrimSpace(strings.TrimPrefix(low, pfx))
+				trimmed = true
+				break
+			}
+		}
+		if !trimmed {
+			break
+		}
+	}
+	for _, em := range calloutEmojiPrefixes {
+		if strings.HasPrefix(s, em) {
+			return true
+		}
+	}
+	return strings.HasPrefix(low, "i switched from ") && strings.Contains(low, "lost all context")
+}
+
 func extractPivotsFromSentence(sent, folded, lowFold string, scripts uint8, ms []model.Message, msgIdx int, touched []string, add func(disp, repl, why string, files, syms []string)) bool {
+	if isCalloutOrTestimonialSentence(sent, lowFold) {
+		return false
+	}
 	matchedForward := false
 	matchExpPivots(sent, folded, lowFold, scripts, func(forward bool, disp, repl string) bool {
 		if forward {
@@ -2476,7 +2527,10 @@ func findNearestPivotProse(ms []model.Message, editIdx, back, fwd int, allowReas
 	end := min(len(ms)-1, editIdx+fwd)
 	for j := start; j <= end; j++ {
 		if (ms[j].Role == "assistant" || ms[j].Role == "user") && !IsNonHumanArtifact(ms[j].Text) {
-			txt := ms[j].Text
+			txt := stripToolTelemetryLines(ms[j].Text)
+			if strings.TrimSpace(txt) == "" {
+				continue
+			}
 			scripts := expScriptMask(txt)
 			folded := foldIfHan(txt, scripts)
 			low := folded
@@ -2733,7 +2787,7 @@ func collectPivotReplacements(pivotText string) map[string]bool {
 	return out
 }
 
-func pickRemovedIdentifierFromEdit(candidates []string, hasPriorEdit bool, editOld, failLine, pivotText string) (disp, repl, why string) {
+func pickRemovedIdentifierFromEdit(candidates []string, hasPriorEdit bool, failLine, pivotText string) (disp, repl, why string) {
 	failFoldLow := strings.ToLower(cjkfold.String(failLine))
 	pivotFoldLow := strings.ToLower(cjkfold.String(pivotText))
 	failTokens := extractWholeExpTokens(failFoldLow)
@@ -2757,9 +2811,9 @@ func pickRemovedIdentifierFromEdit(candidates []string, hasPriorEdit bool, editO
 			disp = c
 		}
 	}
-	if disp == "" && hasPriorEdit && len(candidates) == 1 && (failLine != "" || pivotText != "") {
-		lowC := strings.ToLower(cjkfold.String(candidates[0]))
-		if !replTargets[lowC] || failTokens[lowC] {
+	// A switch can name only the replacement after a failed edit.
+	if disp == "" && hasPriorEdit && len(candidates) == 1 && failLine != "" && len(replTargets) == 1 {
+		if !replTargets[strings.ToLower(cjkfold.String(candidates[0]))] {
 			disp = candidates[0]
 		}
 	}
@@ -2810,7 +2864,6 @@ func pickRemovedIdentifierFromEdit(candidates []string, hasPriorEdit bool, editO
 	if why == "" {
 		why = failLine
 	}
-	_ = editOld
 	return disp, repl, why
 }
 
@@ -3609,8 +3662,11 @@ func isPivotCandidateToken(tok string, quoted bool) bool {
 	if runes < 3 || runes > 48 {
 		return false
 	}
-	// Reject pure integers, versions, or hex hashes.
+	// Reject pure integers, versions, measurements, or hex hashes.
 	if isDigitsOrHex(tok) || isNumericOrVersionToken(tok) || reMeasurementToken.MatchString(tok) {
+		return false
+	}
+	if isUnquotedHyphenatedGerund(tok, quoted) {
 		return false
 	}
 	low := strings.ToLower(tok)
@@ -3618,6 +3674,48 @@ func isPivotCandidateToken(tok string, quoted bool) bool {
 		return false
 	}
 	if !quoted && !strings.ContainsAny(tok, "_-.@:") && !hasMixedOrUpper(tok) && !hasAnyDigit(tok) && runes < 4 {
+		return false
+	}
+	return true
+}
+
+func isUnquotedHyphenatedGerund(tok string, quoted bool) bool {
+	if quoted || !strings.Contains(tok, "-") {
+		return false
+	}
+	parts := strings.Split(tok, "-")
+	if len(parts) < 2 {
+		return false
+	}
+	for pi, p := range parts {
+		if p == "" {
+			return false
+		}
+		for ci := range len(p) {
+			b := p[ci]
+			if b >= 'a' && b <= 'z' {
+				continue
+			}
+			if pi == 0 && ci == 0 && b >= 'A' && b <= 'Z' {
+				continue
+			}
+			return false
+		}
+	}
+	last := strings.ToLower(parts[len(parts)-1])
+	if len(last) < 6 || !strings.HasSuffix(last, "ing") {
+		return false
+	}
+	switch last {
+	case "string", "spring", "keyring":
+		return false
+	}
+	first := strings.ToLower(parts[0])
+	switch first {
+	case "go", "py", "python", "js", "ts", "rs", "rust", "rb", "ruby",
+		"java", "commons", "apache", "spring", "aws", "gcp", "azure",
+		"otel", "opentelemetry", "eslint", "babel", "vite", "rollup",
+		"webpack", "postcss", "remark", "rehype", "shadcn", "radix":
 		return false
 	}
 	return true
@@ -3960,6 +4058,10 @@ func isConceptFillerExpSentence(es *expSentence) bool {
 	return false
 }
 
+func stripToolTelemetryLines(text string) string {
+	return evidence.StripTelemetryFromText(text)
+}
+
 func nonCodeLines(text string) []string {
 	var out []string
 	inFence := false
@@ -3972,7 +4074,11 @@ func nonCodeLines(text string) []string {
 		if inFence || tr == "" || strings.HasPrefix(tr, "|") {
 			continue
 		}
-		out = append(out, tr)
+		cleaned := strings.TrimSpace(evidence.StripTelemetryFromLine(tr))
+		if cleaned == "" {
+			continue
+		}
+		out = append(out, cleaned)
 	}
 	return out
 }
@@ -4557,8 +4663,8 @@ func isPureHangul(s string) bool {
 	return true
 }
 
-// reMeasurementToken matches number+unit tokens such as 120ms or 2.5gb.
-var reMeasurementToken = regexp.MustCompile(`(?i)^\d+(?:\.\d+)?(?:%|ms|us|ns|s|sec|secs|min|mins|h|hr|hrs|kb|mb|gb|tb|kib|mib|gib|fps|rpm|hz|khz|mhz|ghz)$`)
+// reMeasurementToken matches number+unit tokens such as 120ms, 402k, or 1600B.
+var reMeasurementToken = regexp.MustCompile(`(?i)^\d+(?:\.\d+)?(?:%|b|k|x|px|pt|em|rem|ms|us|ns|s|sec|secs|min|mins|h|hr|hrs|kb|mb|gb|tb|kib|mib|gib|fps|rpm|ops|qps|rps|hz|khz|mhz|ghz)$`)
 
 // expSyntaxStopwords holds language-syntax and ultra-generic noise words
 // excluded regardless of script/domain (no domain-specific noun blacklists).
@@ -4600,6 +4706,12 @@ var expSyntaxStopwords = map[string]bool{
 	"count": true, "size": true, "version": true, "mode": true, "kind": true,
 	"type": true, "types": true, "list": true, "lists": true,
 	"next": true, "previous": true, "other": true, "same": true, "different": true,
+	"every": true, "each": true, "either": true, "neither": true, "both": true,
+	"all": true, "any": true, "some": true, "most": true, "many": true,
+	"few": true, "more": true, "less": true, "only": true, "first": true, "last": true,
+	"another": true, "several": true, "various": true, "certain": true, "entire": true,
+	"whole": true, "single": true, "multiple": true, "earlier": true, "older": true,
+	"newer": true, "stale": true, "unused": true, "extra": true, "redundant": true, "duplicate": true,
 	"internal": true,
 	"давай":    true, "хорошо": true, "ладно": true, "тест": true, "тесты": true,
 	"файл": true, "файлы": true, "ошибка": true, "ошибки": true, "результат": true,

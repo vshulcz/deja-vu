@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -132,7 +131,8 @@ func ParseAmpFile(path string) ([]model.Session, error) {
 		return nil, err
 	}
 	var thread ampThread
-	dec := json.NewDecoder(strings.NewReader(string(body)))
+	// readJSONFile has already dropped a leading UTF-8 BOM.
+	dec := json.NewDecoder(bytes.NewReader(body))
 	dec.UseNumber()
 	if err := dec.Decode(&thread); err != nil {
 		return nil, fmt.Errorf("decode Amp thread %s: %w", path, err)
@@ -181,18 +181,7 @@ func ParseAmpFile(path string) ([]model.Session, error) {
 		} else if t := parseTimeAny(item.Usage.Timestamp); !t.IsZero() {
 			ts = t
 		}
-		var blocks []struct {
-			Type string `json:"type"`
-			Text string `json:"text"`
-		}
-		_ = json.Unmarshal(item.Content, &blocks)
-		var texts []string
-		for _, block := range blocks {
-			if block.Type == "text" && block.Text != "" {
-				texts = append(texts, block.Text)
-			}
-		}
-		if len(texts) > 0 {
+		if texts := ampContentTexts(item.Content); len(texts) > 0 {
 			session.Touch(ts)
 			session.Messages = append(session.Messages, model.Message{
 				Role: item.Role,
@@ -376,14 +365,41 @@ func ampJoinExits(msgs []model.Message, from int, raw json.RawMessage, exits com
 	}
 }
 
+// ampContentTexts is the text of one turn's content: the text blocks of a
+// block array, or the content itself when it is a plain JSON string.
+func ampContentTexts(raw json.RawMessage) []string {
+	var plain string
+	if json.Unmarshal(raw, &plain) == nil {
+		if plain == "" {
+			return nil
+		}
+		return []string{plain}
+	}
+	var blocks []struct {
+		Type string `json:"type"`
+		Text string `json:"text"`
+	}
+	_ = json.Unmarshal(raw, &blocks)
+	var texts []string
+	for _, block := range blocks {
+		if block.Type == "text" && block.Text != "" {
+			texts = append(texts, block.Text)
+		}
+	}
+	return texts
+}
+
+// ampProject is the folder a workspace file:// URI names, read through
+// fileURIPath: file:///C:/work is C:\work and a UNC share,
+// file://server/share/repo, keeps its host as \\server\share\repo (both
+// with forward slashes off Windows). Anything else is fallback.
 func ampProject(uri, fallback string) string {
-	u, err := url.Parse(uri)
-	if err != nil || u.Scheme != "file" || u.Path == "" {
+	p, ok := fileURIPath(uri)
+	if !ok {
 		return fallback
 	}
-	// A file:///C:/work URI parses to /C:/work; the folder is C:\work.
-	if p := u.Path; len(p) >= 3 && p[0] == '/' && p[2] == ':' && (p[1]|0x20) >= 'a' && (p[1]|0x20) <= 'z' {
-		return filepath.FromSlash(p[1:])
+	if strings.HasPrefix(p, "//") || (len(p) >= 2 && isDriveSegment(p[:2])) {
+		return filepath.FromSlash(p)
 	}
-	return u.Path
+	return p
 }
