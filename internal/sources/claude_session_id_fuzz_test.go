@@ -44,7 +44,7 @@ func TestClaudeSessionKeyStripsBOM(t *testing.T) {
 // forwardClaudeKey is the identity the bytes before end leave the file with,
 // read from its first byte: the last record naming the session wins.
 func forwardClaudeKey(body []byte, end int64) (key string, found bool) {
-	for _, line := range bytes.Split(body[:end], []byte("\n")) {
+	for line := range bytes.SplitSeq(body[:end], []byte("\n")) {
 		if k, ok := claudeSessionKey(trimJSONSpace(line)); ok {
 			found = true
 			if k != "" {
@@ -64,7 +64,7 @@ func forwardClaudeSameSession(body []byte, stem string, offset int64) bool {
 		return true
 	}
 	tail, seen := "", false
-	for _, line := range bytes.Split(body[offset:], []byte("\n")) {
+	for line := range bytes.SplitSeq(body[offset:], []byte("\n")) {
 		if k, ok := claudeSessionKey(trimJSONSpace(line)); ok {
 			seen = true
 			if k != "" {
@@ -137,20 +137,25 @@ func checkClaudeBackward(t *testing.T, name string, body []byte) {
 func TestLastClaudeKeyBeforeMatchesForwardScan(t *testing.T) {
 	long := strings.Repeat("z", jsonlBuffer+70<<10)
 	cases := map[string]string{
-		"empty":               "",
-		"one record":          claudeKeyA,
-		"one record, BOM":     claudeBOMKey,
-		"newline":             "\n",
-		"blank lines":         "\n\n" + claudeKeyA + "\n\n" + claudeKeyB + "\n\n",
-		"two ids":             claudeKeyA + "\n" + claudeKeyB + "\n",
-		"id then nothing":     claudeKeyA + "\n" + claudeKeyNo + "\n" + claudeKeySum + "\n",
-		"bom then new id":     claudeBOMKey + "\n" + claudeKeyB + "\n",
-		"bom then no id":      claudeBOMKey + "\n" + claudeKeyNo + "\n",
-		"crlf lines":          strings.ReplaceAll(claudeKeyA+"\n"+claudeKeyB+"\n", "\n", "\r\n"),
-		"long line":           claudeKeyA + "\n" + `{"type":"user","sessionId":"s-c","message":{"role":"user","content":"` + long + `"}}` + "\n" + claudeKeyB + "\n",
-		"newline on a chunk":  claudeKeyA + "\n" + strings.Repeat(strings.Repeat("q", 63<<10)+"\n", 3),
-		"unreadable tail":     claudeKeyA + "\n" + `{"type":"user","sessionId":"s-b","message":"str"}`,
-		"sidechain after key": claudeKeyA + "\n" + `{"type":"assistant","isSidechain":true,"agentId":"ag1","sessionId":"s-a"}` + "\n",
+		"empty":           "",
+		"one record":      claudeKeyA,
+		"one record, BOM": claudeBOMKey,
+		"newline":         "\n",
+		"blank lines":     "\n\n" + claudeKeyA + "\n\n" + claudeKeyB + "\n\n",
+		"two ids":         claudeKeyA + "\n" + claudeKeyB + "\n",
+		"id then nothing": claudeKeyA + "\n" + claudeKeyNo + "\n" + claudeKeySum + "\n",
+		// A line is trimmed once, as the parser trims it: a second mark, or a
+		// mark behind a space, is not a record either way (#6696).
+		"two marks in the tail": claudeKeyA + "\n" + "\ufeff\ufeff" + claudeKeyB + "\n",
+		"space then mark":       claudeKeyA + "\n" + " \ufeff" + claudeKeyB + "\n",
+		"two marks, then an id": claudeKeyA + "\n" + "\ufeff\ufeff" + claudeKeyB + "\n" + claudeKeyA + "\n",
+		"bom then new id":       claudeBOMKey + "\n" + claudeKeyB + "\n",
+		"bom then no id":        claudeBOMKey + "\n" + claudeKeyNo + "\n",
+		"crlf lines":            strings.ReplaceAll(claudeKeyA+"\n"+claudeKeyB+"\n", "\n", "\r\n"),
+		"long line":             claudeKeyA + "\n" + `{"type":"user","sessionId":"s-c","message":{"role":"user","content":"` + long + `"}}` + "\n" + claudeKeyB + "\n",
+		"newline on a chunk":    claudeKeyA + "\n" + strings.Repeat(strings.Repeat("q", 63<<10)+"\n", 3),
+		"unreadable tail":       claudeKeyA + "\n" + `{"type":"user","sessionId":"s-b","message":"str"}`,
+		"sidechain after key":   claudeKeyA + "\n" + `{"type":"assistant","isSidechain":true,"agentId":"ag1","sessionId":"s-a"}` + "\n",
 	}
 	for name, body := range cases {
 		checkClaudeBackward(t, name, []byte(body))
@@ -162,6 +167,10 @@ func FuzzLastClaudeKeyBefore(f *testing.F) {
 	f.Add(claudeKeyA+"\n"+claudeKeyB, false)
 	f.Add("\n"+claudeKeyNo+"\n"+claudeKeySum, true)
 	f.Add(claudeKeyB+"\n"+claudeKeyA+"\n"+claudeKeyNo, true)
+	// A tail line the parser skips and one it reads as a new session.
+	f.Add(claudeKeyA+"\n"+"\ufeff\ufeff"+claudeKeyB, true)
+	// A prefix naming the stem's own id, then a record that names nothing.
+	f.Add(`{"type":"user","sessionId":"f"}`+"\n"+claudeKeyNo, false)
 	f.Fuzz(func(t *testing.T, lines string, bom bool) {
 		split := strings.Split(lines, "\n")
 		if len(split) > 8 {
@@ -183,7 +192,15 @@ func FuzzLastClaudeKeyBefore(f *testing.F) {
 		if err := os.WriteFile(p, body, 0o600); err != nil {
 			t.Fatal(err)
 		}
-		for _, end := range []int64{0, 1, int64(len(body)) / 2, int64(len(body)) - 1, int64(len(body))} {
+		// Every line boundary, so a tail that starts on a record the read-back
+		// skips is compared too, plus the ends either side of the file.
+		ends := []int64{0, 1, int64(len(body)) - 1, int64(len(body))}
+		for i, c := range body {
+			if c == '\n' {
+				ends = append(ends, int64(i), int64(i)+1)
+			}
+		}
+		for _, end := range ends {
 			if end < 0 || end > int64(len(body)) {
 				continue
 			}
