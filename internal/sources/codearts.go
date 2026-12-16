@@ -86,10 +86,11 @@ type codeartsContent struct {
 }
 
 type codeartsLine struct {
-	ID        string          `json:"id"`
-	Role      string          `json:"role"`
-	Content   codeartsContent `json:"content"`
-	Timestamp string          `json:"timestamp"`
+	ID               string          `json:"id"`
+	Role             string          `json:"role"`
+	Content          codeartsContent `json:"content"`
+	ReasoningContent string          `json:"reasoning_content"`
+	Timestamp        string          `json:"timestamp"`
 }
 
 func codeartsParts(c codeartsContent) []codeartsPart {
@@ -150,21 +151,32 @@ func parseCodeArtsFileFromOffset(path string, offset int64) ([]model.Session, er
 			}
 		}
 	}
-	if s.Started.IsZero() {
-		if fi, err := os.Stat(path); err == nil {
-			s.Started = fi.ModTime()
-		}
-	}
+	hasExplicitStart := !s.Started.IsZero()
+	var earliestMsgTime time.Time
 
 	exits := commandExits{}
 	err := scanJSONLFromOffset(path, offset, func(m map[string]any) {
-		codeartsLineInto(&s, m, exits)
+		if ts := codeartsLineInto(&s, m, exits); !ts.IsZero() {
+			if earliestMsgTime.IsZero() || ts.Before(earliestMsgTime) {
+				earliestMsgTime = ts
+			}
+		}
 	})
 	if len(s.Messages) == 0 {
 		return nil, err
 	}
-	if s.Updated.IsZero() && len(s.Messages) > 0 {
+	if !hasExplicitStart {
+		if !earliestMsgTime.IsZero() {
+			s.Started = earliestMsgTime
+		} else if fi, statErr := os.Stat(path); statErr == nil {
+			s.Started = fi.ModTime()
+		}
+	}
+	if s.Updated.IsZero() {
 		s.Updated = s.Messages[len(s.Messages)-1].Time
+	}
+	if s.Updated.Before(s.Started) {
+		s.Updated = s.Started
 	}
 	return []model.Session{s}, err
 }
@@ -172,10 +184,10 @@ func parseCodeArtsFileFromOffset(path string, offset int64) ([]model.Session, er
 // codeartsLineInto folds one JSONL record into s. The map form is what
 // scanJSONLFromOffset hands over; re-marshalling keeps the variant unpacking
 // in one place instead of hand-walking nested maps.
-func codeartsLineInto(s *model.Session, m map[string]any, exits commandExits) {
+func codeartsLineInto(s *model.Session, m map[string]any, exits commandExits) time.Time {
 	role, blocks, results, speeches, t := codeartsDecodeParts(m)
 	if len(speeches) == 0 && len(blocks) == 0 && len(results) == 0 {
-		return
+		return time.Time{}
 	}
 	if role == "assistant" {
 		if id := str(m["model"]); id != "" {
@@ -217,6 +229,7 @@ func codeartsLineInto(s *model.Session, m map[string]any, exits commandExits) {
 	if exits != nil {
 		joinResultExits(s.Messages, from, blocks, flatRoleDialect, exits, flatRoleResultExitCode)
 	}
+	return t
 }
 
 func codeartsDecodeParts(m map[string]any) (role string, blocks []any, results []string, speeches []string, t time.Time) {
@@ -252,6 +265,11 @@ func codeartsDecodeParts(m map[string]any) (role string, blocks []any, results [
 			if body != "" {
 				results = append(results, body)
 			}
+		}
+	}
+	if role == "assistant" && len(speeches) == 0 {
+		if rc := strings.TrimSpace(line.ReasoningContent); rc != "" {
+			speeches = append(speeches, rc)
 		}
 	}
 	return role, blocks, results, speeches, t
