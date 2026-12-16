@@ -7,6 +7,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.26.0] - 2026-12-16
+
+Cross-harness memory activation across MCP, instruction files, and `--no-mcp`
+CLI setups, new FreeHand and Zenflow harness support, streaming recall and
+lineage-dedup optimizations, daemon memory bounds, Windows Task Scheduler sync
+timers, and parser, privacy, and installer fixes across 36 contributors.
+
+### Added
+
+- Unified cross-harness memory activation: aligned MCP instructions, managed instruction files, and `skills/deja-search/SKILL.md` on the 11-mode action table, added `--no-mcp` CLI fallback support across `deja` and `freehand`, widened convention drift warnings to the full shared repo convention list (`CONVENTIONS.md`, `.cursorrules`, `.clinerules/*.md`), and isolated subagent hook recall across Claude Code, Gemini CLI, Qwen Code, Copilot, Cursor, Cline, Windsurf, Factory Droid, and OpenCode (#6590).
+- `microsoft/FreeHand` session indexing (`$FREEHAND_HOME` / `~/.freehand`) and `deja install` / `deja install --auto` integration wiring MCP, user-scope hooks, `AGENTS.md`, and `SKILL.md`. From @gomitrah (#6547).
+- Read-only Zenflow (Zencoder) SQLite session support (`db.sqlite`) with streaming `JsonPatch` log reduction, `DEJA_ZENFLOW_ROOT`, `DEJA_ZENFLOW_DB`, and `DEJA_ZENFLOW_INCLUDE_REVIEWER` overrides, native Claude Code deduplication, and `FuzzZenflowJsonPatch`. From @gomitrah (#6689).
+- Windows Task Scheduler (`schtasks`) install and uninstall support for `deja install --sync-timer` (from @zeyadbadawyy, #6588), plus live shell verification running emitted bash, zsh, fish, and PowerShell completion scripts (from @GodYtteria, #6479) and new fuzz targets for TOML wiring (`FuzzTOMLParseAndWire`, from @Christian-Sidak, #6530), prompt parsing (from @Mugunth007, #6643), Doubao V8 / IndexedDB / LevelDB readers (from @h55n, #6666), `reasonix` TOML transcripts (Yash Gupta), and `mark.Grid` (from @fiqryx, #6586).
+
+### Changed
+
+- Streamed term matching, shared read-only index batching, pooled lowercasing and span buffers, and pre-normalization copy/lineage candidate filtering in `recall` (#6747), bucketed connected-component lineage deduplication retaining `_mig_` batch-migrated sessions and memoized turn sets (#6730), read-only batch caches (`bench live` and turn-0 eval without disk writes), mirror blame deduplication, and zero-hit compound identifier decomposition (#6668).
+- Selectively streamed `records.bin` lookups during `hook-refresh` and `replacePass` with freed posting maps and non-ASCII Turn-0 fallback (#6687), cached `stats-cache.gob` session summaries and lazy `wip` tail loading (#6605), streamed `signalLines` via `strings.SplitSeq` (from @ken3ypa, #6601), and cached friction metadata with scoped offset scans (from @Prasen2, #6652).
+- Replaced unprompted `npx -y @vshulcz/deja-vu` fallback commands in `SKILL.md` files with explicit install instructions (#6746), and honored `DEJA_BIN` and `PATH` ahead of fallback binary locations across plugins (from @xgbtxy, #6660).
+
+### Fixed
+
+- Bounded daemon memory with idle experience-memo eviction, capped candidate scans, out-of-lock sidecar mining, and filtering for tool telemetry headers, non-failing hook outputs, and ordinary RU/JA/KO prose (#6692). Tightened recall subject gates, marathon focus ranking, and parallel subagent cooldown isolation (#6628), collapsed sibling forks and migrated copies in MCP hits while widening recall blame headers (#6717), pruned sidecar walks in `doctor` and `install` while skipping sealed notes when vault is off and rolling back retry diagnostics (#6724), and deduplicated identical 80-column `how` rows (#6687).
+- Counted each recalled session once per receiving session in `WornSessionsSince` (from @codemaster844, #6636), stopped field updates and injected prose from creating false abandoned approaches (from @Drswith, #6665), rejected measurement tokens as pivot candidates (from @beiryu, #6637), bounded over-limit `evidence` scans and matched Russian agent keywords on word boundaries (from @aksbhaskar, #6688), checked `receipts.bin` bounds before allocation (from @lumpen-mya, #6678), and kept Chinese queries, glued Latin/fullwidth ASCII terms, and Chinese technical lines intact in `prompt` and `index` (from @benhaooo, #6585, #6594, #6595).
+- Freed Windows DPAPI BSTR handles and preserved keyring failure diagnostics (from @qwist1233-cpu, #6536), matched case-insensitive Bearer tokens and IPv6 zone-ID loopbacks in `mcp_http` (from @Christian-Sidak, #6528), kept the TUI news modal within short panes (from @Ryuto-dev, #6441), kept combining marks attached in `utf8cut` (from @Dani-Google, #6542), preserved initials in `PairedClauseSplit` and flattened `Unwrap` (from @Mugunth007, #6643), fixed `docsdate` article/aside boundaries (from @flaviomartil, #6583), and accepted Antigravity plugin rules or shared skills in `deja doctor` (from @JuanMCanchala, #6664).
+- Discovered WinGet, Scoop, Cargo, Linuxbrew, and Windows `PATHEXT` `deja` installs and capped hook stdio buffers across `pi`, `orca`, `magpie`, `openclaw`, `kimi`, `grok`, `dsh`, `opencode`, and `antigravity`. From @beiryu (#6589, #6593, #6635, #6644, #6648, #6656), @Erfouni (#6591, #6654, #6661), @pma1999 (#6641), @zuhairkhalid229 (#6655), @JuanMCanchala (#6659), and @ktwu1997 (#6651).
+- Unified RFC 8089 `file://` URI decoding across `sources`, `windsurf`, and `CleanFilePath` (from @ZYZ666-RGB, #6646, @Prasen2, #6600, #6653, and Yash Gupta), matched privacy project patterns on bare names and fingerprinted all excluded stores (from @arturbordignon, #6592), resolved cross-platform chat folders without collapsing home roots (from @khoipn21, #6684), prevented ancestor container directories from matching child repos (from @Prasen2, #6645), and matched Linux `claude-<uid>` scratch dirs (from @flaviomartil, #6627).
+- Handled UTF-8 BOMs, strict directory boundaries, timestamps, multiline tool payloads, and diff edge cases across `aider` and `aider_edits` (from @Lulahei, #6683, and @gomitrah, #6690), `amp`, `continue`, `commandcode`, `copilot`, `cursor`, `opencode`, `zstd`, and generic change readers (from @arturbordignon, #6596, #6597, #6598, #6685, #6703, #6704, #6705, #6706, and @isOxygen, #6725), `claude_history`, `commandcode`, and `senpi`/`kimchi` (from @gomitrah, #6731, #6743, #6745), `codewhale` (from @qwist1233-cpu, #6739), `codex` and `goose` (from @JuanMCanchala, #6604, #6625, and @KumarPriyam123, #6682), `crush_turn` and `inline_blocks` (from @Prasen2, #6602, #6681), `freehand` (from @quatrecentdouze, #6727), `gjc`, `kilo`, and `mimo` (from @ProstoAndriuha, #6718, #6719, #6720), `grokdb` and `repo_memory` (from @h55n, #6649, #6726), `hermes_pg` (from @botted1, #6707), `jetbrains`/`aui` (from @ken3ypa, #6599), `junie` (from @iglm, #6723), `omp` (from @lumpen-mya, #6721), `reasonix` (Yash Gupta), `roo` (from @aksbhaskar, #6603), `flatrole` (from @flaviomartil, #6584), and test-runner verdicts (from @codemaster844, #6639).
+
 ## [0.25.6] - 2026-12-12
 
 Accessible and keyboard-navigable HTML exports in `deja view`, Kitty CSI u and
@@ -3043,7 +3072,8 @@ See the release notes: Antigravity harness, share redaction hardening.
 - Stdio MCP memory server with `recall` and `recall_context` tools.
 - Idempotent installers for claude-code, codex, and opencode MCP config.
 
-[Unreleased]: https://github.com/vshulcz/deja-vu/compare/v0.25.6...HEAD
+[Unreleased]: https://github.com/vshulcz/deja-vu/compare/v0.26.0...HEAD
+[0.26.0]: https://github.com/vshulcz/deja-vu/compare/v0.25.6...v0.26.0
 [0.25.6]: https://github.com/vshulcz/deja-vu/compare/v0.25.5...v0.25.6
 [0.25.5]: https://github.com/vshulcz/deja-vu/compare/v0.25.4...v0.25.5
 [0.25.4]: https://github.com/vshulcz/deja-vu/compare/v0.25.3...v0.25.4
