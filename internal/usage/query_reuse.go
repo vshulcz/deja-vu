@@ -103,6 +103,8 @@ func eachWornCandidateEvent(p string, fn func(Event)) {
 	}
 }
 
+// WornSessionsForQuerySince returns the count of worn recall, context, and blame
+// events matching q's query tags per session ID after since (or all events if since is zero).
 func WornSessionsForQuerySince(indexDir, q string, since time.Time) map[string]int {
 	want := queryTags(indexDir, q)
 	if len(want) == 0 {

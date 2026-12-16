@@ -687,8 +687,8 @@ type rankedRecall struct {
 
 // rankRecall runs the search recall serves from. context_search reads the
 // same ranking, so the two surfaces cannot disagree about what is relevant.
-func rankRecall(dir, q, harness, project string, window int) (rankedRecall, error) {
-	ranked, stopBatch, err := rankRecallBatch(dir, q, harness, project, window)
+func rankRecall(dir, q, project string, window int) (rankedRecall, error) {
+	ranked, stopBatch, err := rankRecallBatch(dir, q, "", project, window)
 	defer stopBatch()
 	return ranked, err
 }

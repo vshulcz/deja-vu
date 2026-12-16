@@ -478,7 +478,8 @@ func collapseNormDedupRunes(raw string, i int, prevSpace bool, runes int) (strin
 			r, w = utf8.DecodeRuneInString(raw[i:])
 			isSpace = unicode.IsSpace(r)
 		}
-		if isSpace {
+		switch {
+		case isSpace:
 			if inWord {
 				if wroteWord {
 					b.WriteByte(' ')
@@ -490,11 +491,11 @@ func collapseNormDedupRunes(raw string, i int, prevSpace bool, runes int) (strin
 				inWord = false
 				wordRunes = 0
 			}
-		} else if !inWord {
+		case !inWord:
 			segStart = i
 			inWord = true
 			wordRunes = 1
-		} else {
+		default:
 			wordRunes++
 		}
 		i += w
@@ -520,16 +521,17 @@ func normDedupTextRunes(s string) (string, int, bool) {
 	for i := 0; i < len(raw); {
 		b := raw[i]
 		if b < utf8.RuneSelf {
-			if b == ' ' {
+			switch {
+			case b == ' ':
 				if prevSpace {
 					norm, n := collapseNormDedupRunes(raw, i, true, runes)
 					return norm, n, truncated
 				}
 				prevSpace = true
-			} else if '\t' <= b && b <= '\r' {
+			case '\t' <= b && b <= '\r':
 				norm, n := collapseNormDedupRunes(raw, i, prevSpace, runes)
 				return norm, n, truncated
-			} else {
+			default:
 				prevSpace = false
 			}
 			i++
@@ -795,7 +797,7 @@ func collapseLineageHits[T any](dir string, hits []T, sessionOf func(T) model.Se
 			continue
 		}
 		hasPeer := make([]bool, len(comp))
-		for a := range len(comp) {
+		for a := range comp {
 			lu := getLineage(comp[a])
 			for b := a + 1; b < len(comp); b++ {
 				if hasPeer[a] && hasPeer[b] {

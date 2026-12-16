@@ -468,116 +468,147 @@ func (mt messageTerms) windowFor(text string, want int) int {
 	if want <= 0 || want > len(mt.forms) {
 		return 0
 	}
-	var at []int // the term each word is a form of, -1 for any other word
+	if isASCIIString(text) {
+		return mt.minTermSlotWindow(mt.windowTokenSlotsASCII(text), want)
+	}
+	return mt.minTermSlotWindow(mt.windowTokenSlotsUnicode(text), want)
+}
+
+func isWindowWordByte(c byte) bool {
+	return ('a' <= c && c <= 'z') || ('0' <= c && c <= '9') || c == '_' || c == '-'
+}
+
+func isWindowWordRune(r rune, allowMark bool) bool {
+	return unicode.IsLetter(r) || unicode.IsDigit(r) || r == '_' || r == '-' || (allowMark && isMark(r))
+}
+
+func (mt messageTerms) appendWindowTokenSlot(at []int, tok []byte) []int {
+	if len(tok) < 2 {
+		return at
+	}
+	i, ok := mt.of[string(tok)]
+	if !ok {
+		i = -1
+	}
+	return append(at, i)
+}
+
+func (mt messageTerms) windowTokenSlotsASCII(text string) []int {
+	var at []int
 	var buf [tokenHitCap]byte
-	var spanBuf [4 * utf8.UTFMax]byte
 	n := 0
-	flush := func() {
-		if n >= 2 {
-			i, ok := mt.of[string(buf[:n])]
-			if !ok {
-				i = -1
-			}
-			at = append(at, i)
+	for i := range len(text) {
+		c := text[i]
+		if 'A' <= c && c <= 'Z' {
+			c += 'a' - 'A'
 		}
-		n = 0
+		if !isWindowWordByte(c) {
+			at = mt.appendWindowTokenSlot(at, buf[:n])
+			n = 0
+			continue
+		}
+		buf[n] = c
+		n++
+		if n > 64 {
+			at = mt.appendWindowTokenSlot(at, buf[:n])
+			n = 0
+		}
 	}
-	lookupSpan := func(rs ...rune) int {
-		m := 0
-		for _, r := range rs {
-			if r != 0 {
-				m += utf8.EncodeRune(spanBuf[m:], r)
-			}
+	return mt.appendWindowTokenSlot(at, buf[:n])
+}
+
+func (mt messageTerms) lookupWindowSpan(rs ...rune) int {
+	var spanBuf [4 * utf8.UTFMax]byte
+	m := 0
+	for _, r := range rs {
+		if r != 0 {
+			m += utf8.EncodeRune(spanBuf[m:], r)
 		}
-		if m > 0 {
-			if i, ok := mt.of[string(spanBuf[:m])]; ok {
-				return i
-			}
-		}
-		m = 0
-		changed := false
-		for _, r := range rs {
-			if r != 0 {
-				f := cjkfold.Rune(r)
-				if f != r {
-					changed = true
-				}
-				m += utf8.EncodeRune(spanBuf[m:], f)
-			}
-		}
-		if changed && m > 0 {
-			if i, ok := mt.of[string(spanBuf[:m])]; ok {
-				return i
-			}
-		}
-		return -1
 	}
+	if m > 0 {
+		if i, ok := mt.of[string(spanBuf[:m])]; ok {
+			return i
+		}
+	}
+	m = 0
+	changed := false
+	for _, r := range rs {
+		if r == 0 {
+			continue
+		}
+		f := cjkfold.Rune(r)
+		if f != r {
+			changed = true
+		}
+		m += utf8.EncodeRune(spanBuf[m:], f)
+	}
+	if changed && m > 0 {
+		if i, ok := mt.of[string(spanBuf[:m])]; ok {
+			return i
+		}
+	}
+	return -1
+}
+
+func (mt messageTerms) appendUnspacedRunSlots(at []int, ring [4]rune, run int) []int {
+	if run <= 1 {
+		return at
+	}
+	idx := mt.lookupWindowSpan(ring[2], ring[3])
+	if run >= 4 {
+		if c4 := mt.lookupWindowSpan(ring[0], ring[1], ring[2], ring[3]); c4 >= 0 {
+			at = append(at, c4)
+		}
+	}
+	if run >= 3 {
+		if c3 := mt.lookupWindowSpan(ring[1], ring[2], ring[3]); c3 >= 0 {
+			at = append(at, c3)
+		}
+	}
+	return append(at, idx)
+}
+
+func (mt messageTerms) windowTokenSlotsUnicode(text string) []int {
+	text = nfcfold.Compose(text)
+	var at []int
+	var buf [tokenHitCap]byte
 	var unspacedRing [4]rune
-	unspacedRun := 0
+	n, unspacedRun := 0, 0
 	flushUnspaced := func() {
 		if unspacedRun == 1 {
-			at = append(at, lookupSpan(unspacedRing[3]))
+			at = append(at, mt.lookupWindowSpan(unspacedRing[3]))
 		}
 		unspacedRun = 0
 	}
-	if isASCIIString(text) {
-		for i := range len(text) {
-			c := text[i]
-			if 'A' <= c && c <= 'Z' {
-				c += 'a' - 'A'
-			}
-			if ('a' <= c && c <= 'z') || ('0' <= c && c <= '9') || c == '_' || c == '-' {
-				buf[n] = c
-				n++
-				if n > 64 {
-					flush()
-				}
-			} else {
-				flush()
-			}
-		}
-		flush()
-	} else {
-		text = nfcfold.Compose(text)
-		for i := 0; i < len(text); {
-			r, w := utf8.DecodeRuneInString(text[i:])
-			i += w
-			r = query.LowerRune(r)
-			if mt.unspaced && cjkfold.Unspaced(r) {
-				flush()
-				unspacedRing[0], unspacedRing[1], unspacedRing[2], unspacedRing[3] = unspacedRing[1], unspacedRing[2], unspacedRing[3], r
-				if unspacedRun == 0 {
-					unspacedRun = 1
-				} else {
-					unspacedRun++
-					idx := lookupSpan(unspacedRing[2], unspacedRing[3])
-					if unspacedRun >= 4 {
-						if c4 := lookupSpan(unspacedRing[0], unspacedRing[1], unspacedRing[2], unspacedRing[3]); c4 >= 0 {
-							at = append(at, c4)
-						}
-					}
-					if unspacedRun >= 3 {
-						if c3 := lookupSpan(unspacedRing[1], unspacedRing[2], unspacedRing[3]); c3 >= 0 {
-							at = append(at, c3)
-						}
-					}
-					at = append(at, idx)
-				}
-				continue
-			}
-			flushUnspaced()
-			if unicode.IsLetter(r) || unicode.IsDigit(r) || r == '_' || r == '-' || (n > 0 && isMark(r)) {
-				n += utf8.EncodeRune(buf[n:], r)
-				if n > 64 {
-					flush()
-				}
-			} else {
-				flush()
-			}
+	for i := 0; i < len(text); {
+		r, w := utf8.DecodeRuneInString(text[i:])
+		i += w
+		r = query.LowerRune(r)
+		if mt.unspaced && cjkfold.Unspaced(r) {
+			at = mt.appendWindowTokenSlot(at, buf[:n])
+			n = 0
+			unspacedRing[0], unspacedRing[1], unspacedRing[2], unspacedRing[3] = unspacedRing[1], unspacedRing[2], unspacedRing[3], r
+			unspacedRun++
+			at = mt.appendUnspacedRunSlots(at, unspacedRing, unspacedRun)
+			continue
 		}
 		flushUnspaced()
-		flush()
+		if !isWindowWordRune(r, n > 0) {
+			at = mt.appendWindowTokenSlot(at, buf[:n])
+			n = 0
+			continue
+		}
+		n += utf8.EncodeRune(buf[n:], r)
+		if n > 64 {
+			at = mt.appendWindowTokenSlot(at, buf[:n])
+			n = 0
+		}
 	}
+	flushUnspaced()
+	return mt.appendWindowTokenSlot(at, buf[:n])
+}
+
+func (mt messageTerms) minTermSlotWindow(at []int, want int) int {
 	count := make([]int, len(mt.forms))
 	have, best, lo := 0, 0, 0
 	for hi, t := range at {

@@ -328,6 +328,104 @@ func buildMarathonCopyCheckMessages(f *os.File, tbl *recordTables, k string, liv
 	return msgs, true, nil
 }
 
+func findMarathonLastTurn(f *os.File, tbl *recordTables, k string, live []int64) (copyCheckLastCandidate, bool, error) {
+	for idx, off := range slices.Backward(live) {
+		payload, perr := readRecordPayloadAt(f, off)
+		if perr != nil {
+			if errors.Is(perr, errOffsetsMismatch) {
+				return copyCheckLastCandidate{}, false, nil
+			}
+			return copyCheckLastCandidate{}, false, perr
+		}
+		rkey, role, ok := recordRoleIn(payload, tbl)
+		if !ok || rkey != k {
+			return copyCheckLastCandidate{}, false, nil
+		}
+		if role == "summary" {
+			continue
+		}
+		rec, derr := decodeRecord(payload, tbl)
+		if derr != nil {
+			return copyCheckLastCandidate{}, false, wrapCorruptDecodeErr(derr)
+		}
+		if rec.Key != k {
+			return copyCheckLastCandidate{}, false, nil
+		}
+		if isCopyLastTurn(rec.Role, rec.Text, rec.Time) {
+			msg := model.Message{Role: rec.Role, Text: rec.Text, Time: rec.Time}
+			return copyCheckLastCandidate{idx: idx, msg: msg, ok: true}, true, nil
+		}
+	}
+	return copyCheckLastCandidate{}, true, nil
+}
+
+func populateMarathonCopyCheckMessages(f *os.File, tbl *recordTables, liveByKey map[string][]int64, isMarathon map[string]bool, lastByKey map[string]copyCheckLastCandidate, wantRoles map[string]bool, wantTimes map[int64]bool, fullByKey map[string][]model.Message) (bool, error) {
+	marathonKeys := make([]string, 0, len(liveByKey))
+	for k := range liveByKey {
+		if isMarathon[k] {
+			marathonKeys = append(marathonKeys, k)
+		}
+	}
+	if len(marathonKeys) == 0 {
+		return true, nil
+	}
+	if len(marathonKeys) == 1 {
+		k := marathonKeys[0]
+		msgs, ok, merr := buildMarathonCopyCheckMessages(f, tbl, k, liveByKey[k], lastByKey[k], wantRoles, wantTimes)
+		if merr != nil || !ok {
+			return false, merr
+		}
+		fullByKey[k] = msgs
+		return true, nil
+	}
+	marathonMsgs := make([][]model.Message, len(marathonKeys))
+	workers := min(len(marathonKeys), 6)
+	var nextIdx atomic.Int64
+	var mismatch atomic.Bool
+	var errMu sync.Mutex
+	var firstErr error
+	var wg sync.WaitGroup
+	wg.Add(workers)
+	for range workers {
+		go func() {
+			defer wg.Done()
+			for !mismatch.Load() {
+				i := int(nextIdx.Add(1) - 1)
+				if i >= len(marathonKeys) {
+					return
+				}
+				k := marathonKeys[i]
+				msgs, ok, merr := buildMarathonCopyCheckMessages(f, tbl, k, liveByKey[k], lastByKey[k], wantRoles, wantTimes)
+				if merr != nil {
+					errMu.Lock()
+					if firstErr == nil {
+						firstErr = merr
+					}
+					errMu.Unlock()
+					mismatch.Store(true)
+					return
+				}
+				if !ok {
+					mismatch.Store(true)
+					return
+				}
+				marathonMsgs[i] = msgs
+			}
+		}()
+	}
+	wg.Wait()
+	if firstErr != nil {
+		return false, firstErr
+	}
+	if mismatch.Load() {
+		return false, nil
+	}
+	for i, k := range marathonKeys {
+		fullByKey[k] = marathonMsgs[i]
+	}
+	return true, nil
+}
+
 func copyCheckSessionsIn(dir string, m Manifest, metas []SessionMeta) ([]model.Session, bool, error) {
 	tbl := tablesFromManifest(m)
 	f, err := openIndexFile(filepath.Join(dir, "records.bin"))
@@ -413,104 +511,27 @@ func copyCheckSessionsIn(dir string, m Manifest, metas []SessionMeta) ([]model.S
 		if !isMarathon[k] {
 			continue
 		}
-		for idx, off := range slices.Backward(live) {
-			payload, perr := readRecordPayloadAt(f, off)
-			if perr != nil {
-				if errors.Is(perr, errOffsetsMismatch) {
-					return nil, false, nil
-				}
-				return nil, false, perr
-			}
-			rkey, role, ok := recordRoleIn(payload, tbl)
-			if !ok || rkey != k {
-				return nil, false, nil
-			}
-			if role == "summary" {
-				continue
-			}
-			rec, derr := decodeRecord(payload, tbl)
-			if derr != nil {
-				return nil, false, wrapCorruptDecodeErr(derr)
-			}
-			if rec.Key != k {
-				return nil, false, nil
-			}
-			if isCopyLastTurn(rec.Role, rec.Text, rec.Time) {
-				msg := model.Message{Role: rec.Role, Text: rec.Text, Time: rec.Time}
-				lastByKey[k] = copyCheckLastCandidate{idx: idx, msg: msg, ok: true}
-				wantRoles[rec.Role] = true
-				wantTimes[rec.Time.UnixNano()] = true
-				break
-			}
-		}
-	}
-
-	marathonKeys := make([]string, 0, len(liveByKey))
-	for k := range liveByKey {
-		if isMarathon[k] {
-			marathonKeys = append(marathonKeys, k)
-		}
-	}
-	// Build copy-shape digests and decode only LastTurn and matching-timestamp records.
-	if len(marathonKeys) == 1 {
-		k := marathonKeys[0]
-		msgs, ok, merr := buildMarathonCopyCheckMessages(f, tbl, k, liveByKey[k], lastByKey[k], wantRoles, wantTimes)
-		if merr != nil {
-			return nil, false, merr
+		last, ok, lerr := findMarathonLastTurn(f, tbl, k, live)
+		if lerr != nil {
+			return nil, false, lerr
 		}
 		if !ok {
 			return nil, false, nil
 		}
-		fullByKey[k] = msgs
-	} else if len(marathonKeys) >= 2 {
-		marathonMsgs := make([][]model.Message, len(marathonKeys))
-		workers := min(len(marathonKeys), 6)
-		var nextIdx atomic.Int64
-		var mismatch atomic.Bool
-		var errMu sync.Mutex
-		var firstErr error
-		var wg sync.WaitGroup
-		wg.Add(workers)
-		for range workers {
-			go func() {
-				defer wg.Done()
-				for {
-					if mismatch.Load() {
-						return
-					}
-					i := int(nextIdx.Add(1) - 1)
-					if i >= len(marathonKeys) {
-						return
-					}
-					k := marathonKeys[i]
-					msgs, ok, merr := buildMarathonCopyCheckMessages(f, tbl, k, liveByKey[k], lastByKey[k], wantRoles, wantTimes)
-					if merr != nil {
-						errMu.Lock()
-						if firstErr == nil {
-							firstErr = merr
-						}
-						errMu.Unlock()
-						mismatch.Store(true)
-						return
-					}
-					if !ok {
-						mismatch.Store(true)
-						return
-					}
-					marathonMsgs[i] = msgs
-				}
-			}()
+		if last.ok {
+			lastByKey[k] = last
+			wantRoles[last.msg.Role] = true
+			wantTimes[last.msg.Time.UnixNano()] = true
 		}
-		wg.Wait()
-		if firstErr != nil {
-			return nil, false, firstErr
-		}
-		if mismatch.Load() {
-			return nil, false, nil
-		}
-		for i, k := range marathonKeys {
-			fullByKey[k] = marathonMsgs[i]
-		}
+	}
+
+	// Build copy-shape digests and decode only LastTurn and matching-timestamp records.
+	ok, merr := populateMarathonCopyCheckMessages(f, tbl, liveByKey, isMarathon, lastByKey, wantRoles, wantTimes, fullByKey)
+	if merr != nil {
+		return nil, false, merr
+	}
+	if !ok {
+		return nil, false, nil
 	}
 
 	out := make([]model.Session, len(metas))

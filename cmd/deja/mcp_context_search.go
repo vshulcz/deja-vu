@@ -214,7 +214,7 @@ type contextItem struct {
 // contextSearchItems ranks the store the way recall does and turns the first
 // five sessions into items.
 func contextSearchItems(dir, query string) ([]contextItem, []search.Hit, error) {
-	r, err := rankRecall(dir, query, "", "", contextSearchMaxItems)
+	r, err := rankRecall(dir, query, "", contextSearchMaxItems)
 	if err != nil {
 		return nil, nil, err
 	}

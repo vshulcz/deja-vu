@@ -408,7 +408,7 @@ func readRecordOffsetsWithTailFor(dir string, f *os.File, t *recordTables, keys 
 			var terr error
 			tailN, terr = scanRecordOffsetsTail(f, t, ro.covered, ro.logSize, nil, tail)
 			if terr != nil {
-				return recordOffsets{}, errNoRecordOffsets //nolint:nilerr // unreadable tail falls back cleanly to non-table path
+				return recordOffsets{}, errNoRecordOffsets
 			}
 			storeBatchRecOffsetsTail(dir, f.Name(), ro.logSize, ro.covered, tailN, tail)
 		}
@@ -429,7 +429,7 @@ func readRecordOffsetsWithTailFor(dir string, f *os.File, t *recordTables, keys 
 	}
 	tailN, terr := scanRecordOffsetsTail(f, t, ro.covered, ro.logSize, keys, ro.byKey)
 	if terr != nil {
-		return recordOffsets{}, errNoRecordOffsets //nolint:nilerr // unreadable tail falls back cleanly to non-table path
+		return recordOffsets{}, errNoRecordOffsets
 	}
 	ro.records += tailN
 	ro.covered = ro.logSize

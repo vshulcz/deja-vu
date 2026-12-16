@@ -52,7 +52,7 @@ func TestRankRecallAndContextResolveLiveLineageOnce(t *testing.T) {
 
 	const q = "golden test internal/store never runs"
 	liveLineageCutCalls.Store(0)
-	ranked, err := rankRecall(dir, q, "", "", 5)
+	ranked, err := rankRecall(dir, q, "", 5)
 	if err != nil {
 		t.Fatalf("rankRecall: %v", err)
 	}

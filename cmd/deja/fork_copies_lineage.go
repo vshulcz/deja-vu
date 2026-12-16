@@ -502,10 +502,6 @@ type prepAgentHit struct {
 	msgs *prepMsgSet
 }
 
-func newPrepAgentHit(s model.Session, cache normCache) *prepAgentHit {
-	return newPrepAgentHitWithSession(prepareLineageSession(s), cache)
-}
-
 func newPrepAgentHitWithSession(ls *prepLineageSession, cache normCache) *prepAgentHit {
 	return &prepAgentHit{
 		sess: ls,
@@ -530,10 +526,6 @@ type prepBlameHit struct {
 	firstTurn    prepMsg
 	hasFirstTurn bool
 	relSet       *prepMsgSet
-}
-
-func newPrepBlameHit(s model.Session, target search.BlameTarget, cache normCache) *prepBlameHit {
-	return newPrepBlameHitWithSession(prepareLineageSession(s), target, cache)
 }
 
 func newPrepBlameHitWithSession(ls *prepLineageSession, target search.BlameTarget, cache normCache) *prepBlameHit {

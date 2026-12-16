@@ -92,7 +92,11 @@ func TestCopyMessageShapesAndDropCopiedHitsAlloc(t *testing.T) {
 	sharedFirst := model.Message{Role: "user", Time: t0, Text: "shared-first-" + pad}
 	hits := make([]search.Hit, numSessions)
 	for i := range hits {
-		msgs := make([]model.Message, numMessages)
+		n := numMessages
+		if i == 0 {
+			n++
+		}
+		msgs := make([]model.Message, n)
 		msgs[0] = sharedFirst
 		for j := 1; j < numMessages; j++ {
 			if i == 0 || i == 1 {
@@ -111,13 +115,13 @@ func TestCopyMessageShapesAndDropCopiedHitsAlloc(t *testing.T) {
 		}
 		started := t0
 		if i == 0 {
-			last := msgs[len(msgs)-1]
-			msgs[len(msgs)-1] = model.Message{
+			last := msgs[numMessages-1]
+			msgs[numMessages-1] = model.Message{
 				Role: "assistant",
 				Time: t0.Add(500 * time.Millisecond),
 				Text: "source-extra-" + pad,
 			}
-			msgs = append(msgs, last)
+			msgs[numMessages] = last
 		}
 		if i == 1 {
 			started = t0.Add(time.Second)

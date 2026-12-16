@@ -65,7 +65,7 @@ func TestMCPRecallClientCWDScope(t *testing.T) {
 
 	// The authorized alpha client can use its working directory scope.
 	withClient("client-alpha", "token-alpha", func() {
-		got, err := rankRecall(dir, "alpha_recall_scope_canary_6491", "", "", 5)
+		got, err := rankRecall(dir, "alpha_recall_scope_canary_6491", "", 5)
 		if err != nil {
 			t.Fatalf("rankRecall for alpha client: %v", err)
 		}
@@ -90,7 +90,7 @@ func TestMCPRecallClientCWDScope(t *testing.T) {
 	// The beta client must not inherit alpha's server working directory.
 	withClient("client-beta", "token-beta", func() {
 		// Empty project: the server CWD must not scope recall to alpha.
-		got, err := rankRecall(dir, "alpha_recall_scope_canary_6491", "", "", 5)
+		got, err := rankRecall(dir, "alpha_recall_scope_canary_6491", "", 5)
 		if err != nil {
 			t.Fatalf("rankRecall for beta client: %v", err)
 		}
@@ -99,7 +99,7 @@ func TestMCPRecallClientCWDScope(t *testing.T) {
 		}
 
 		// Explicit project: the disallowed server CWD must not influence resolution.
-		explicit, err := rankRecall(dir, "alpha_recall_scope_canary_6491", "", alphaWork, 5)
+		explicit, err := rankRecall(dir, "alpha_recall_scope_canary_6491", alphaWork, 5)
 		if err != nil {
 			t.Fatalf("rankRecall with explicit project for beta client: %v", err)
 		}
