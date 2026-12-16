@@ -329,16 +329,10 @@ func runHookToolMode(dir string, stdin io.Reader, stdout io.Writer, shape hookTo
 	if line != "" {
 		line = truncateToolLine(line, toolHookMaxBytes)
 	}
-	switch {
-	case line != "" && coordLine != "":
-		line = line + "\n" + coordLine
-	case coordLine != "":
-		line = coordLine
-	}
-	if line == "" {
+	out := frameCoalescedRecallSep("\n", line, coordLine)
+	if out == "" {
 		return nil
 	}
-	out := frameRecall(line)
 	// Record the injection so deja's most frequent surface is not invisible to
 	// stats and the receipt. Deduped above, so this counts a distinct fact
 	// served, not every action.
@@ -1536,6 +1530,101 @@ func commandTouchesRepoEntryFiles(cmd string, files []string) bool {
 	return false
 }
 
+var (
+	// shellKeywordsAndBuiltins are shell syntax tokens, builtins, and single-word
+	// POSIX utilities that appear routinely in English prose and must not trigger
+	// standalone command-memory matches.
+	shellKeywordsAndBuiltins = map[string]bool{
+		"for": true, "done": true, "then": true, "else": true, "elif": true,
+		"esac": true, "case": true, "while": true, "until": true, "select": true,
+		"function": true, "time": true, "coproc": true, "break": true, "continue": true,
+		"which": true, "echo": true, "printf": true, "read": true, "test": true,
+		"true": true, "false": true, "head": true, "tail": true, "wait": true,
+		"exit": true, "return": true, "export": true, "unset": true, "local": true,
+		"shift": true, "eval": true, "exec": true, "source": true, "type": true,
+		"hash": true, "help": true, "date": true, "stat": true, "file": true,
+		"sleep": true, "command": true, "builtin": true, "alias": true,
+		"set": true, "let": true,
+	}
+
+	// genericMultiplexerSubcommands are read-only or ubiquitous subcommands whose
+	// bare `prog sub` phrase appears in historical notes and requires at least
+	// one specific non-boilerplate argument or target to match.
+	genericMultiplexerSubcommands = map[string]bool{
+		"git status": true, "git log": true, "git diff": true, "git show": true,
+		"git branch": true, "git rev-parse": true, "git worktree": true,
+		"go test": true, "go build": true, "go vet": true, "go list": true, "go env": true,
+		"cargo test": true, "cargo check": true, "cargo build": true,
+		"npm test": true, "npm run": true, "pnpm test": true, "pnpm run": true,
+		"yarn test": true,
+	}
+
+	genericMultiplexerNoiseArgs = map[string]bool{
+		"...": true, "./...": true, "head": true, "main": true, "master": true,
+		"origin": true, "-race": true, "-count=1": true, "-short": true, "-json": true,
+		"-all": true, "--all": true, "--oneline": true, "--stat": true, "--short": true,
+		"--porcelain": true, "--cached": true, "--staged": true, "--name-only": true,
+		"--no-pager": true, "--quiet": true, "-run": true, "run": true,
+	}
+)
+
+func isCommandWordByte(b byte) bool {
+	return (b >= 'a' && b <= 'z') || (b >= '0' && b <= '9') || b == '_' || b == '-'
+}
+
+func containsCommandToken(lowText, lowTok string) bool {
+	if lowTok == "" {
+		return false
+	}
+	start := 0
+	for {
+		idx := strings.Index(lowText[start:], lowTok)
+		if idx < 0 {
+			return false
+		}
+		pos := start + idx
+		end := pos + len(lowTok)
+		leftOK := pos == 0 || !isCommandWordByte(lowText[pos-1])
+		rightOK := end == len(lowText) || !isCommandWordByte(lowText[end])
+		if leftOK && rightOK {
+			return true
+		}
+		start = pos + 1
+	}
+}
+
+func genericSubcommandMatchesArg(lowText string, args []string) bool {
+	for _, raw := range args {
+		tok := strings.ToLower(strings.Trim(raw, "\"'`(),"))
+		tok = filepath.ToSlash(strings.TrimPrefix(tok, "./"))
+		tok = strings.TrimSuffix(tok, "/")
+		if len(tok) < 3 || genericMultiplexerNoiseArgs[tok] || shellKeywordsAndBuiltins[tok] {
+			continue
+		}
+		if containsCommandToken(lowText, tok) {
+			return true
+		}
+	}
+	return false
+}
+
+func unwrapCommandSegmentFields(seg string) []string {
+	fields := strings.Fields(seg)
+	for len(fields) > 0 {
+		head := strings.ToLower(strings.Trim(fields[0], "\"'`"))
+		if strings.Contains(fields[0], "=") || shellControlLeadWords[head] || shellPreWrappers[filepath.Base(head)] {
+			if filepath.Base(head) == "timeout" && len(fields) > 1 && !strings.HasPrefix(fields[1], "-") {
+				fields = fields[2:]
+				continue
+			}
+			fields = fields[1:]
+			continue
+		}
+		break
+	}
+	return fields
+}
+
 func repoEntryMentionsCommand(cmd, text string) bool {
 	low := strings.ToLower(text)
 	stripped := stripCommandInlineBodies(cmd)
@@ -1544,14 +1633,14 @@ func repoEntryMentionsCommand(cmd, text string) bool {
 		return true
 	}
 	for _, seg := range splitCommandSegments(stripped) {
-		fields := strings.Fields(seg)
-		for len(fields) > 0 && strings.Contains(fields[0], "=") {
-			fields = fields[1:]
-		}
+		fields := unwrapCommandSegmentFields(seg)
 		if len(fields) == 0 {
 			continue
 		}
 		prog := strings.ToLower(filepath.Base(strings.Trim(fields[0], "\"'`")))
+		if shellKeywordsAndBuiltins[prog] {
+			continue
+		}
 		if len(prog) >= 4 && latinWord(prog) && !genericCommandMultiplexers[prog] && containsIdentifierWord(low, prog) {
 			return true
 		}
@@ -1562,15 +1651,18 @@ func repoEntryMentionsCommand(cmd, text string) bool {
 			}
 			sub := strings.ToLower(strings.Trim(fields[1], "-"))
 			if len(prog) >= 2 && len(sub) >= 3 && latinWord(prog) && latinWord(sub) && !strings.ContainsAny(sub, "/$\"'`(){}<>=") {
-				if strings.Contains(low, prog+" "+sub) {
-					return true
+				phrase := prog + " " + sub
+				if containsCommandToken(low, phrase) {
+					if !genericMultiplexerSubcommands[phrase] || genericSubcommandMatchesArg(low, fields[2:]) {
+						return true
+					}
 				}
 			}
 		}
 	}
 	for _, prog := range commandPrograms(stripped) {
 		prog = strings.ToLower(prog)
-		if len(prog) < 4 || !latinWord(prog) || genericCommandMultiplexers[prog] {
+		if len(prog) < 4 || !latinWord(prog) || genericCommandMultiplexers[prog] || shellKeywordsAndBuiltins[prog] {
 			continue
 		}
 		if containsIdentifierWord(low, prog) {
@@ -2017,26 +2109,58 @@ func isEditOnlyRepoMemoryRule(text string) bool {
 // -g`, and one that shares the word "the" with it is not.
 func mentionsCommand(cmd, text string) bool {
 	low := strings.ToLower(text)
-	for _, prog := range commandPrograms(cmd) {
+	noHeredoc := stripCommandHeredocs(cmd)
+	for _, prog := range commandPrograms(noHeredoc) {
 		prog = strings.ToLower(prog)
-		if len(prog) < 3 {
+		if len(prog) < 3 || shellKeywordsAndBuiltins[prog] {
 			continue
 		}
-		if strings.Contains(low, prog) {
+		if containsCommandToken(low, prog) {
 			return true
 		}
 	}
-	// The subcommand carries the meaning for a multiplexer — `git rebase`,
-	// `deja index`, `npm run build` — so a note naming it is about this command
-	// even when it never spells the program out.
-	fields := strings.Fields(cmd)
-	for i := 1; i < len(fields) && i < 4; i++ {
-		w := strings.ToLower(strings.Trim(fields[i], "-"))
-		if len(w) < 4 || strings.ContainsAny(w, "/$\"'`(){}<>=") {
+	// The subcommand or flag carries the meaning for a multiplexer — `go test`,
+	// `git rebase`, `deja index`, `npm run build` — so a note naming `prog sub`
+	// or a distinctive subcommand/flag is about this command even when the
+	// program is two letters (`go`, `uv`, `gh`) or omitted.
+	for _, seg := range splitCommandSegments(noHeredoc) {
+		fields := unwrapCommandSegmentFields(trimShellGroupDelims(seg))
+		if len(fields) == 0 {
 			continue
 		}
-		if strings.Contains(low, w) {
+		prog := strings.ToLower(filepath.Base(strings.Trim(fields[0], "\"'`")))
+		if shellKeywordsAndBuiltins[prog] {
+			continue
+		}
+		if len(prog) >= 3 && !strings.ContainsAny(prog, "/$\"'`(){}<>=") && containsCommandToken(low, prog) {
 			return true
+		}
+		if len(fields) >= 2 && !strings.HasPrefix(fields[1], "-") {
+			sub := strings.ToLower(fields[1])
+			if len(prog) >= 2 && len(sub) >= 2 && !strings.ContainsAny(prog, "/$\"'`(){}<>=") && !strings.ContainsAny(sub, "/$\"'`(){}<>=") {
+				if containsCommandToken(low, prog+" "+sub) {
+					return true
+				}
+			}
+		}
+		for i := 1; i < len(fields) && i < 4; i++ {
+			raw, _, _ := strings.Cut(strings.ToLower(fields[i]), "=")
+			if strings.HasPrefix(raw, "-") {
+				w := strings.TrimLeft(raw, "-")
+				if len(w) < 4 || shellKeywordsAndBuiltins[w] || strings.ContainsAny(w, "/$\"'`(){}<>") {
+					continue
+				}
+				if containsCommandToken(low, raw) || containsCommandToken(low, w) {
+					return true
+				}
+				continue
+			}
+			if len(raw) < 4 || shellKeywordsAndBuiltins[raw] || strings.ContainsAny(raw, "/$\"'`(){}<>") {
+				continue
+			}
+			if containsCommandToken(low, raw) {
+				return true
+			}
 		}
 	}
 	return false

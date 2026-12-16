@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -72,22 +73,24 @@ type symbolDeclLoc struct {
 }
 
 type repoSymbolMap struct {
-	at         time.Time
-	cwd        string
-	files      []repoFileEntry
-	byStem     map[string][]string
-	byDir      map[string]int
-	stemDF     map[string]int
-	declDF     map[string]int
-	structDF   map[string]int
-	bodyDF     map[string]int
-	firstDecl  map[string]symbolDeclLoc
-	dirMtimes  map[string]int64
-	fileMtimes map[string]int64
-	fileSizes  map[string]int64
-	numFiles   int
-	capped     bool
-	timedOut   bool
+	at           time.Time
+	evalEpoch    uint64
+	cwd          string
+	files        []repoFileEntry
+	byStem       map[string][]string
+	byStemSuffix map[string][]int
+	byDir        map[string]int
+	stemDF       map[string]int
+	declDF       map[string]int
+	structDF     map[string]int
+	bodyDF       map[string]int
+	firstDecl    map[string]symbolDeclLoc
+	dirMtimes    map[string]int64
+	fileMtimes   map[string]int64
+	fileSizes    map[string]int64
+	numFiles     int
+	capped       bool
+	timedOut     bool
 }
 
 const (
@@ -627,7 +630,7 @@ func decodeRepoSymbolMapSnapshot(data []byte, cwd string, allowExpired bool) (re
 	if cwd != "" {
 		cleanCWD = filepath.Clean(cwd)
 	}
-	return repoSymbolMap{
+	idx := repoSymbolMap{
 		at:         at,
 		cwd:        cleanCWD,
 		files:      files,
@@ -643,7 +646,32 @@ func decodeRepoSymbolMapSnapshot(data []byte, cwd string, allowExpired bool) (re
 		fileSizes:  fileSizes,
 		numFiles:   numFiles,
 		capped:     data[12] == 1,
-	}, true, expired
+	}
+	populateStemSuffixIndex(&idx)
+	return idx, true, expired
+}
+
+func populateStemSuffixIndex(idx *repoSymbolMap) {
+	if idx == nil || len(idx.files) == 0 {
+		return
+	}
+	m := make(map[string][]int, len(idx.files))
+	for fi, f := range idx.files {
+		stem := f.stem
+		for pos := 0; pos < len(stem); {
+			us := strings.IndexByte(stem[pos:], '_')
+			if us < 0 {
+				break
+			}
+			start := pos + us + 1
+			sub := stem[start:]
+			if len(sub) >= 10 && !slices.Contains(m[sub], fi) {
+				m[sub] = append(m[sub], fi)
+			}
+			pos = start
+		}
+	}
+	idx.byStemSuffix = m
 }
 
 func loadRepoSymbolMapFromDisk(dir, scanRoot, cwd string) (repoSymbolMap, bool) {
@@ -683,11 +711,21 @@ func repoSymbolMapCached(dir, cwd string) (repoSymbolMap, bool, bool) {
 }
 
 func repoSymbolMapCachedForRoot(dir, scanRoot, cwd string, allowExpired bool) (repoSymbolMap, bool, bool) {
+	ep := currentReadOnlyEvalEpoch()
 	cleanCWD := filepath.Clean(cwd)
 	if v, ok := repoSymbolMapCache.Load(scanRoot); ok {
 		if cached, ok := v.(repoSymbolMap); ok && cached.cwd == cleanCWD && !cached.at.IsZero() {
+			if ep != 0 && cached.evalEpoch == ep {
+				return cached, true, false
+			}
 			expired := time.Since(cached.at) >= 5*time.Second
 			if (!expired || allowExpired) && repoSymbolMapMtimesMatch(cached) {
+				if ep != 0 {
+					cached.evalEpoch = ep
+					cached.at = time.Now()
+					expired = false
+					repoSymbolMapCache.Store(scanRoot, cached)
+				}
 				return cached, true, expired
 			}
 		}
@@ -696,6 +734,13 @@ func repoSymbolMapCachedForRoot(dir, scanRoot, cwd string, allowExpired bool) (r
 		if disk, hit, expired := loadRepoSymbolMapDiskSnapshot(diskDir, scanRoot, cwd, allowExpired); hit {
 			if !expired {
 				disk.at = time.Now()
+				if ep != 0 {
+					disk.evalEpoch = ep
+				}
+			} else if ep != 0 && allowExpired {
+				disk.at = time.Now()
+				disk.evalEpoch = ep
+				expired = false
 			}
 			repoSymbolMapCache.Store(scanRoot, disk)
 			return disk, true, expired
@@ -776,14 +821,18 @@ func loadRepoSymbolMapTo(dir, cwd string) repoSymbolMap {
 		return nil
 	})
 	idx.numFiles = len(idx.files)
+	populateStemSuffixIndex(&idx)
 	if idx.numFiles > 64 {
 		idx.fileMtimes = nil
 		idx.fileSizes = nil
 	}
 	idx.at = time.Now()
+	idx.evalEpoch = currentReadOnlyEvalEpoch()
 	repoSymbolMapCache.Store(scanRoot, idx)
-	if diskDir, ok := repoSymbolDiskCacheAllowedFor(dir); ok && len(idx.dirMtimes) > 0 && !idx.timedOut {
-		saveRepoSymbolMapToDisk(diskDir, scanRoot, cwd, idx)
+	if !inReadOnlyEval() {
+		if diskDir, ok := repoSymbolDiskCacheAllowedFor(dir); ok && len(idx.dirMtimes) > 0 && !idx.timedOut {
+			saveRepoSymbolMapToDisk(diskDir, scanRoot, cwd, idx)
+		}
 	}
 	return idx
 }
@@ -916,6 +965,9 @@ func indexRepoFileDecls(rel, content string, entry *repoFileEntry, seenStruct ma
 	lines := strings.Split(content, "\n")
 	for i := 0; i < len(lines); i++ {
 		collapsed, endIdx := collapseDeclarationWindow(lines, i)
+		if collapsed == "" {
+			continue
+		}
 		if id, sig := parseDeclarationLine(collapsed); id != "" && sig != "" {
 			lowID := strings.ToLower(id)
 			entry.declExact[lowID] = true

@@ -59,8 +59,15 @@ func CommandCodeCheckpointFiles() []string {
 }
 
 // CommandCodeUnderRoot lets the registry claim a path for incremental ingest.
+// The path must sit inside the root, on cleaned paths: a sibling such as
+// projects-old shares the root's prefix but is not under it.
 func CommandCodeUnderRoot(p string) bool {
-	return strings.HasPrefix(p, CommandCodeRoot()) && commandCodeIsTranscript(p)
+	root := CommandCodeRoot()
+	if root == "" {
+		return false
+	}
+	root = filepath.Clean(root)
+	return strings.HasPrefix(filepath.Clean(p), root+string(filepath.Separator)) && commandCodeIsTranscript(p)
 }
 
 // LoadCommandCode reads every Command Code session on this machine.
@@ -272,6 +279,9 @@ func commandCodeProject(path string) string {
 // CommandCodeSessionDir is the directory a session ran in: the cwd on the v3
 // header line, or on any of the first records that carries one. The folder
 // name is a lossy slug of it. "" when none names an absolute path (#4372).
+// A leading UTF-8 BOM on the first line is skipped, and a Windows drive or UNC
+// cwd counts as absolute on any host, since a synced store keeps the paths of
+// the machine that wrote it (isAbsolutePath).
 func CommandCodeSessionDir(path string) string {
 	f, err := os.Open(path)
 	if err != nil {
@@ -281,13 +291,16 @@ func CommandCodeSessionDir(path string) string {
 	r := jsonlReader()
 	defer func() { r.Reset(nil); jsonlReaders.Put(r) }()
 	r.Reset(f)
-	for range claudeCWDScanLines {
+	for i := range claudeCWDScanLines {
 		line, _, err := readLineBytes(r)
+		if i == 0 {
+			line = trimBOM(line)
+		}
 		if bytes.Contains(line, []byte(`"cwd"`)) {
 			var v struct {
 				CWD string `json:"cwd"`
 			}
-			if json.Unmarshal(line, &v) == nil && filepath.IsAbs(v.CWD) {
+			if json.Unmarshal(line, &v) == nil && isAbsolutePath(v.CWD) {
 				return v.CWD
 			}
 		}

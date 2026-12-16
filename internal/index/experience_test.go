@@ -1167,25 +1167,83 @@ func TestExperienceAdoptionsCommandHistoryAndCacheModes(t *testing.T) {
 	}
 }
 
+func TestExperienceDecisionProse(t *testing.T) {
+	for _, tc := range []struct{ text, want string }{
+		{"我会重新定位第 5 项，只把状态改为「待验证」，然后回读确认。", ""},
+		{"把「状态」改为「待验证」，然后回读确认。", ""},
+		{"把列名改为「问题状态」。", ""},
+		{"把名称改为「测试记录」。", ""},
+		{"把优先级改为「高优先级」。", ""},
+		{"把订单状态改为「待验证」。", ""},
+		{"把负责人改为「张三」。", ""},
+		{`{"risk_level":"low","user_authorization":"high","outcome":"allow","rationale":"不要使用旧连接，改用新连接。"}`, ""},
+		{"<deja-recall>\n不要使用旧连接，改用新连接。\n</deja-recall>", ""},
+		{"deja: [experience] abandoned 旧连接: 不要使用旧连接，改用新连接。", ""},
+		{"把状态改为「失败」。", ""},
+		{"把状态改为事件，因为状态不可追溯。", "状态"},
+		{"把全局锁替换为分片锁。", "全局锁"},
+		{"把全局锁改为分片锁，因为全局锁导致死锁。", "全局锁"},
+		{"把状态机改为事件溯源，因为状态机导致并发冲突。", "状态机"},
+		{"Switched from `JSON` to `CBOR` because JSON serialization exhausted the hot-path budget.", "json"},
+	} {
+		ms := []model.Message{{Role: "assistant", Text: tc.text}}
+		got, _ := extractSessionAbandonedAndAdopted("demo", nil, ms, newExpSessionCtx(ms))
+		if tc.want == "" && len(got) == 0 {
+			continue
+		}
+		if len(got) != 1 || got[0].Subject != tc.want {
+			t.Errorf("%q: got %+v, want abandoned subject %q", tc.text, got, tc.want)
+		}
+	}
+}
+
+func TestExperienceUnrelatedTestFailureDoesNotAbandonImportedModule(t *testing.T) {
+	for _, name := range []string{"json", "JSON", "yaml_parser", "YamlParser"} {
+		t.Run(name, func(t *testing.T) {
+			ms := []model.Message{
+				{Role: "user", Text: "The helper uses the standard library `" + name + "` module."},
+				{Role: roleEdit, Text: "tools/check.py\nprint('ready')"},
+				{Role: roleCommand, Text: "python3 -m unittest"},
+				{Role: roleToolOutput, Text: "ERROR: test_guard_scenarios (__main__.GuardTests.test_guard_scenarios)\nFAILED (errors=1)"},
+				{Role: roleEdit, Text: "tools/check.py\nimport " + name + "\nprint('ready')"},
+			}
+			got, _ := extractSessionAbandonedAndAdopted("synthetic-project", nil, ms, newExpSessionCtx(ms))
+			for _, item := range got {
+				if strings.EqualFold(item.Subject, name) {
+					t.Fatalf("an unrelated failure was attributed to an imported module: %+v", item)
+				}
+			}
+		})
+	}
+}
+
+func TestExperienceOrdinaryJSONIsNotApprovalArtifact(t *testing.T) {
+	for _, text := range []string{
+		`{"decision":"Switched from JSON to CBOR because JSON was too slow."}`,
+		`{"risk_level":"low","decision":"Use a per-request risk_level field."}`,
+		`{"risk_level":"low","user_authorization":"high","outcome":"allow"}`,
+		`{"risk_level":"low", malformed}`,
+	} {
+		if IsNonHumanArtifact(text) {
+			t.Errorf("ordinary JSON was classified as an approval artifact: %s", text)
+		}
+	}
+}
+
 func TestEditReversalAndPickRemovedIdentifier(t *testing.T) {
 	disp, repl, why := pickRemovedIdentifierFromEdit(
 		[]string{"new_limiter", "old_limiter"},
 		true,
-		"func f() { old_limiter() }",
 		"error: old_limiter panicked on empty bucket",
 		"Switched to `new_limiter` instead of `old_limiter` because empty bucket panicked.",
 	)
 	if disp != "old_limiter" || repl == "" || why == "" {
 		t.Fatalf("unexpected pickRemovedIdentifierFromEdit result: disp=%q repl=%q why=%q", disp, repl, why)
 	}
-	dispSingle, _, _ := pickRemovedIdentifierFromEdit([]string{"solo_buggy"}, true, "", "failed", "")
-	if dispSingle != "solo_buggy" {
-		t.Fatalf("expected single candidate fallback solo_buggy with prior edit, got %q", dispSingle)
+	if d, _, _ := pickRemovedIdentifierFromEdit([]string{"solo_buggy"}, true, "failed", ""); d != "" {
+		t.Fatalf("unrelated failure implicated %q", d)
 	}
-	if d, _, _ := pickRemovedIdentifierFromEdit([]string{"solo_buggy"}, false, "", "failed", ""); d != "" {
-		t.Fatalf("expected empty single candidate fallback without prior edit, got %q", d)
-	}
-	if d, _, _ := pickRemovedIdentifierFromEdit(nil, false, "", "", ""); d != "" {
+	if d, _, _ := pickRemovedIdentifierFromEdit(nil, false, "failed", ""); d != "" {
 		t.Fatalf("expected empty on no candidates, got %q", d)
 	}
 

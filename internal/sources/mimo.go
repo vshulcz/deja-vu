@@ -52,16 +52,17 @@ func mimoDataDir() string {
 // already absolute.
 func MimoDB() string {
 	if p := strings.TrimSpace(os.Getenv("DEJA_MIMO_DB")); p != "" {
-		return p
+		return filepath.Clean(expandTilde(p))
 	}
 	if v := strings.TrimSpace(os.Getenv("MIMOCODE_DB")); v != "" && v != ":memory:" {
-		if filepath.IsAbs(v) {
-			return v
+		cleaned := filepath.Clean(expandTilde(v))
+		if filepath.IsAbs(cleaned) {
+			return cleaned
 		}
-		return filepath.Join(mimoDataDir(), v)
+		return filepath.Join(mimoDataDir(), cleaned)
 	}
 	def := filepath.Join(Home(), ".local", "share", "mimocode", "mimocode.db")
-	if os.Getenv("MIMOCODE_HOME") == "" && ospaths.XDGDataHome() != "" {
+	if strings.TrimSpace(os.Getenv("MIMOCODE_HOME")) == "" && ospaths.XDGDataHome() != "" {
 		xdg := filepath.Join(mimoDataDir(), "mimocode.db")
 		if _, err := os.Stat(xdg); err == nil {
 			return xdg
@@ -94,8 +95,9 @@ func ParseMimoDBDelta(db string, t time.Time, cursor string) ([]model.Session, s
 
 // MimoSessionFiles lists the MiMo-Code database when it exists and is non-empty.
 func MimoSessionFiles() []string {
-	if fi, err := os.Stat(MimoDB()); err == nil && fi.Size() > 0 {
-		return []string{MimoDB()}
+	db := MimoDB()
+	if fi, err := os.Stat(db); err == nil && fi.Size() > 0 {
+		return []string{db}
 	}
 	return nil
 }

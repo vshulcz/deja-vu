@@ -143,6 +143,7 @@ func runHow(dir string, args []string, stdout io.Writer) error {
 		fmt.Fprintf(stdout, "no command on this machine mentions %q\n", strings.Join(terms, " "))
 		return nil
 	}
+	entries = app.CollapseHowScreenEntries(entries)
 	writeHowEntriesFor(stdout, entries, limit, " · last ", true)
 	// Which project answered. An agent that reads the rows and not this line
 	// still gets the right commands; one that reads both knows whether the

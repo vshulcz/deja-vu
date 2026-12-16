@@ -831,7 +831,7 @@ func orientRecurringCommands(dir string, projects []string, activation string) [
 		last     time.Time
 	}
 	merged := map[string]*orientCmdAcc{}
-	for _, cu := range index.ReadCommands(dir) {
+	for _, cu := range index.ReadCommandsShared(dir) {
 		n := 0
 		outcomes := 0
 		failures := 0

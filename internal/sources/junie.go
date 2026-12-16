@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -26,14 +27,23 @@ import (
 // the task's words are only in state.json, as the issue description.
 // Measured on Junie CLI 3110.7 (26.9.7).
 
+// junieEnvPath is an env override cleaned the way the other sources clean
+// theirs: surrounding space dropped, ~ expanded, redundant separators folded.
+func junieEnvPath(k, def string) string {
+	if v := strings.TrimSpace(os.Getenv(k)); v != "" {
+		return filepath.Clean(expandTilde(v))
+	}
+	return def
+}
+
 // JunieHome is $JUNIE_HOME, else ~/.junie.
 func JunieHome() string {
-	return EnvPath("JUNIE_HOME", filepath.Join(Home(), ".junie"))
+	return junieEnvPath("JUNIE_HOME", filepath.Join(Home(), ".junie"))
 }
 
 // JunieRoot is the sessions directory. DEJA_JUNIE_ROOT replaces it.
 func JunieRoot() string {
-	return EnvPath("DEJA_JUNIE_ROOT", filepath.Join(JunieHome(), "sessions"))
+	return junieEnvPath("DEJA_JUNIE_ROOT", filepath.Join(JunieHome(), "sessions"))
 }
 
 // JunieSessionFiles lists every session's events.jsonl.
@@ -70,7 +80,7 @@ func JunieSidecarFiles() []string {
 }
 
 func isJunieSession(p string) bool {
-	return hasBase(p, "events.jsonl") && filepath.Dir(filepath.Dir(p)) == filepath.Clean(JunieRoot())
+	return hasBase(p, "events.jsonl") && filepath.Dir(filepath.Dir(filepath.Clean(p))) == filepath.Clean(JunieRoot())
 }
 
 // JunieSessionEvents is the event log of a session id, "" when there is none.
@@ -120,7 +130,7 @@ func junieIndexFor(sessionDir string) junieIndexEntry {
 	sc.Buffer(make([]byte, 64<<10), 4<<20)
 	for sc.Scan() {
 		var e junieIndexEntry
-		if json.Unmarshal(sc.Bytes(), &e) == nil && e.SessionID == id {
+		if json.Unmarshal(trimBOM(sc.Bytes()), &e) == nil && e.SessionID == id {
 			found = e
 		}
 	}
@@ -210,7 +220,7 @@ func junieHeadlessTask(path string) string {
 			} `json:"agentEvent"`
 		} `json:"event"`
 	}
-	if json.Unmarshal(b, &doc) != nil || doc.Event.AgentEvent.Blob == "" {
+	if json.Unmarshal(trimBOM(b), &doc) != nil || doc.Event.AgentEvent.Blob == "" {
 		return ""
 	}
 	var blob struct {
@@ -252,6 +262,14 @@ func junieTime(v any) time.Time {
 		ms = int64(n)
 	case int64:
 		ms = n
+	case string:
+		// A stringified epoch is still milliseconds here; anything else
+		// (an RFC3339 stamp) goes through the shared reader.
+		if parsed, err := strconv.ParseInt(strings.TrimSpace(n), 10, 64); err == nil {
+			ms = parsed
+		} else {
+			return parseTimeAny(strings.TrimSpace(n))
+		}
 	}
 	if ms <= 0 {
 		return time.Time{}

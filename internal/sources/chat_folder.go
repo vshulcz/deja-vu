@@ -2,7 +2,7 @@ package sources
 
 import (
 	"os"
-	"path/filepath"
+	"path"
 	"regexp"
 	"strings"
 )
@@ -21,80 +21,110 @@ var chatFolderName = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}-\d{2}-\d{2}-\d{2}$`)
 // session under it is one project rather than one project each (#4735). ok is
 // false for any other directory.
 func ChatWorkspaceRoot(cwd string) (string, bool) {
-	clean := strings.TrimRight(cwd, `/\`)
-	if w, dp := filepath.Dir(clean), filepath.Dir(filepath.Dir(clean)); filepath.Base(w) == "worktrees" && isWorktreeDotDir(filepath.Base(dp)) {
-		root := filepath.Dir(dp)
-		if root != "." && root != clean && filepath.Dir(root) != root && !isHomeRootPath(root) {
-			return root, true
-		}
-	}
-	if !chatFolderName.MatchString(filepath.Base(clean)) {
+	volume, clean := splitWorkspacePath(cwd)
+	root := path.Dir(clean)
+	if path.Base(root) == "worktrees" && isWorktreeDotDir(path.Base(path.Dir(root))) {
+		root = path.Dir(path.Dir(root))
+	} else if !chatFolderName.MatchString(path.Base(clean)) {
 		return "", false
 	}
-	root := filepath.Dir(clean)
-	if root == "." || root == clean || filepath.Dir(root) == root {
+	if !validWorkspaceRoot(volume, root) {
 		return "", false
 	}
-	return root, true
+	return workspaceStyle(volume+root, cwd), true
+}
+
+// Keep the volume out of path.Clean and path.Dir: ".." cannot walk above a
+// drive or UNC share, even when the recorded path comes from another OS.
+func splitWorkspacePath(p string) (volume, tail string) {
+	s := slashed(p)
+	if len(s) >= 3 && isDriveSegment(s[:2]) && s[2] == '/' {
+		return s[:2], path.Clean(s[2:])
+	}
+	if !strings.HasPrefix(s, "//") || strings.HasPrefix(s, "///") {
+		return "", path.Clean(s)
+	}
+	host, rest, _ := strings.Cut(s[2:], "/")
+	rest = strings.TrimLeft(rest, "/")
+	share, _, _ := strings.Cut(rest, "/")
+	if host == "." || host == ".." || share == "" || share == "." || share == ".." {
+		return "", "/" // incomplete UNC paths have no workspace
+	}
+	volume = "//" + host + "/" + share
+	if len(rest) == len(share) {
+		return volume, "/"
+	}
+	return volume, path.Clean(rest[len(share):])
+}
+
+func validWorkspaceRoot(volume, root string) bool {
+	return root != "." && root != ".." && root != "/" && !isDriveSegment(root) && !isWorkspaceHome(volume, root)
+}
+
+func workspaceStyle(clean, original string) string {
+	if strings.Contains(original, `\`) {
+		return strings.ReplaceAll(clean, "/", `\`)
+	}
+	return clean
 }
 
 // dropChatFolder is segs without a trailing per-chat folder or `.<dir>/worktrees/<name>`.
 func dropChatFolder(segs []string) []string {
-	if n := len(segs); n >= 4 && isWorktreeDotDir(segs[n-3]) && segs[n-2] == "worktrees" && !isDriveSegment(segs[n-4]) && !isHomeRootSegs(segs[:n-3]) {
-		return segs[:n-3]
+	n := len(segs)
+	var root []string
+	switch {
+	case n >= 4 && isWorktreeDotDir(segs[n-3]) && segs[n-2] == "worktrees":
+		root = segs[:n-3]
+	case n >= 2 && chatFolderName.MatchString(segs[n-1]):
+		root = segs[:n-1]
+	default:
+		return segs
 	}
-	if n := len(segs); n >= 2 && chatFolderName.MatchString(segs[n-1]) && !isDriveSegment(segs[n-2]) {
-		return segs[:n-1]
+	if isDriveSegment(root[len(root)-1]) || isHomeRootSegs(root) {
+		return segs
 	}
-	return segs
+	// The project-name caller has already stripped leading separators, so
+	// use the configured home to tell whether these are Windows segments.
+	if home, windows := configuredHome(); home != "" {
+		candidate := path.Clean(strings.Join(root, "/"))
+		home = strings.TrimPrefix(home, "/")
+		if candidate == home || (windows && strings.EqualFold(candidate, home)) {
+			return segs
+		}
+	}
+	return root
 }
 
-// CollapseWorktreePath strips a Claude Code `.claude/worktrees/<name>` segment
-// from a checkout or file path so work done in a worktree maps back to the
-// repository path it belongs to.
-// CollapseWorktreePath rewrites `<root>/.<dir>/worktrees/<name>[/<rel>]`
-// (for non-git dot-dirs when `<root>` is not a home root) to `<root>[/<rel>]`
-// so worktree files stay tied to their repository across harnesses.
+// CollapseWorktreePath maps a harness checkout or file back to its repository.
+// It leaves paths under a home, drive or share root and .git metadata alone.
 func CollapseWorktreePath(p string) string {
-	start := 0
-	for start < len(p) {
-		rel := strings.Index(p[start:], "worktrees")
-		if rel < 0 {
-			return p
+	if !strings.Contains(p, "worktrees") {
+		return p
+	}
+	volume, clean := splitWorkspacePath(p)
+	const marker = "/worktrees/"
+	changed := false
+	for start := 0; ; {
+		i := strings.Index(clean[start:], marker)
+		if i < 0 {
+			break
 		}
-		w := start + rel
-		start = w + len("worktrees")
-		if w < 3 || start >= len(p) {
+		i += start
+		start = i + len(marker)
+		dot := strings.LastIndexByte(clean[:i], '/')
+		if dot <= 0 || !isWorktreeDotDir(clean[dot+1:i]) || !validWorkspaceRoot(volume, clean[:dot]) {
 			continue
 		}
-		if (p[w-1] != '/' && p[w-1] != '\\') || (p[start] != '/' && p[start] != '\\') {
-			continue
+		changed = true
+		end := strings.IndexByte(clean[start:], '/')
+		if end < 0 {
+			return workspaceStyle(volume+clean[:dot], p)
 		}
-		dotStart := strings.LastIndexAny(p[:w-1], `/\`)
-		if dotStart <= 0 {
-			continue
-		}
-		dotDir := p[dotStart+1 : w-1]
-		if !isWorktreeDotDir(dotDir) {
-			continue
-		}
-		prefix := p[:dotStart]
-		if prefix == "/" || prefix == `\` || isDriveSegment(prefix) || isHomeRootPath(prefix) {
-			continue
-		}
-		rest := p[start+1:]
-		if rest == "" {
-			continue
-		}
-		sep := strings.IndexAny(rest, `/\`)
-		if sep < 0 {
-			return prefix
-		}
-		if sep == 0 {
-			continue
-		}
-		p = prefix + rest[sep:]
-		start = len(prefix)
+		clean = clean[:dot] + clean[start+end:]
+		start = dot
+	}
+	if changed {
+		return workspaceStyle(volume+clean, p)
 	}
 	return p
 }
@@ -114,23 +144,30 @@ func isWorktreeDotDir(seg string) bool {
 }
 
 func isHomeRootPath(p string) bool {
-	s := strings.TrimRight(strings.ReplaceAll(p, `\`, `/`), "/")
-	if s == "" {
+	if p == "" {
 		return false
 	}
-	if home, err := os.UserHomeDir(); err == nil && home != "" {
-		if h := strings.TrimRight(strings.ReplaceAll(home, `\`, `/`), "/"); h != "" && s == h {
-			return true
-		}
+	return isWorkspaceHome(splitWorkspacePath(p))
+}
+
+func isWorkspaceHome(volume, tail string) bool {
+	// Compare redundant leading slashes alike, but fold case only for Windows
+	// paths. A POSIX directory can differ from HOME by case alone.
+	s := path.Clean(volume + tail)
+	home, _ := configuredHome()
+	if s == home || (volume != "" && strings.EqualFold(s, home)) {
+		return true
 	}
-	parts := strings.Split(strings.TrimPrefix(s, "/"), "/")
-	var segs []string
-	for _, part := range parts {
-		if part != "" {
-			segs = append(segs, part)
-		}
+	return isHomeRootSegs(strings.Split(strings.TrimPrefix(s, "/"), "/"))
+}
+
+func configuredHome() (clean string, windows bool) {
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return "", false
 	}
-	return isHomeRootSegs(segs)
+	volume, tail := splitWorkspacePath(home)
+	return path.Clean(volume + tail), volume != ""
 }
 
 func isHomeRootSegs(segs []string) bool {

@@ -60,52 +60,100 @@ func AntigravitySidecarFiles() []string {
 	var out []string //nolint:prealloc // each root adds an unknown number of files
 	for _, root := range AntigravityRoots() {
 		out = append(out, walkFiles(root, func(p string) bool {
-			rel, err := filepath.Rel(root, p)
-			if err != nil {
-				return false
-			}
-			parts := strings.Split(filepath.ToSlash(rel), "/")
-			// Outside a conversation: the settings, the caches, the update
-			// marker, the MCP and plugin files deja itself installs. Named one
-			// by one — exempting everything outside brain/ swallowed a
-			// transcript restored beside it, which is what this row exists to
-			// find (review of #3377).
-			if parts[0] != "brain" {
-				switch parts[0] {
-				case "cache", "mcp", "plugins", "updater", "tmp":
-					return true
-				}
-				switch filepath.Base(p) {
-				case "settings.json", "history.jsonl", "import_manifest.json":
-					return true
-				}
-				return false
-			}
-			base := filepath.Base(p)
-			dir := filepath.ToSlash(filepath.Dir(p))
-			switch {
-			case base == "read.json", base == "remember.json":
-				return true
-			case strings.HasSuffix(base, ".metadata.json"):
-				return true
-			case base == "transcript_full.jsonl":
-				// Only when it is the second copy of a log deja does read: a
-				// session whose only artefact is the full transcript has its
-				// content nowhere else, and the row must say so.
-				return fileExists(filepath.Join(filepath.Dir(p), "transcript.jsonl"))
-			}
-			// A conversation's scratch/ directory and the parent's
-			// .system_generated/subagents/<child>.json descriptors are not
-			// transcripts deja failed to read (#5765).
-			if len(parts) >= 3 && parts[2] == "scratch" {
-				return true
-			}
-			return strings.Contains(dir, "/.system_generated/messages") ||
-				strings.Contains(dir, "/.system_generated/subagents") ||
-				strings.Contains(dir, "/logs/chunks/")
+			return IsAntigravitySidecar(root, p)
 		})...)
 	}
 	return out
+}
+
+func antigravityTopSidecarDir(dir string) bool {
+	switch dir {
+	case "annotations", "bin", "browser_recordings", "builtin", "cache",
+		"code_tracker", "conversations", "crashes", "daemon", "implicit",
+		"knowledge", "log", "mcp", "persistent_terminals", "plugin_data",
+		"plugins", "presence", "scratch", "skills", "tmp", "updater":
+		return true
+	}
+	return false
+}
+
+// AntigravitySkipUnplacedDir reports whether dir under an Antigravity root
+// holds only bookkeeping or scratch files rather than unplaced transcripts.
+func AntigravitySkipUnplacedDir(root, dir string) bool {
+	rel, err := filepath.Rel(root, dir)
+	if err != nil {
+		return false
+	}
+	rel = filepath.ToSlash(rel)
+	if rel == "." || strings.HasPrefix(rel, "..") {
+		return false
+	}
+	parts := strings.Split(rel, "/")
+	if parts[0] != "brain" {
+		return strings.HasPrefix(parts[0], ".") || antigravityTopSidecarDir(parts[0])
+	}
+	if len(parts) >= 3 {
+		if parts[2] == "scratch" || (strings.HasPrefix(parts[2], ".") && parts[2] != ".system_generated") {
+			return true
+		}
+	}
+	if len(parts) >= 4 && parts[2] == ".system_generated" {
+		switch parts[3] {
+		case "messages", "subagents", "swarm":
+			return true
+		case "logs":
+			return len(parts) >= 5 && parts[4] == "chunks"
+		}
+	}
+	return false
+}
+
+// IsAntigravitySidecar reports whether p under an Antigravity root is known
+// store bookkeeping rather than an unreadable or missed transcript.
+func IsAntigravitySidecar(root, p string) bool {
+	rel, err := filepath.Rel(root, p)
+	if err != nil {
+		return false
+	}
+	rel = filepath.ToSlash(rel)
+	if rel == "." || strings.HasPrefix(rel, "..") {
+		return false
+	}
+	parts := strings.Split(rel, "/")
+	// Outside a conversation: the settings, the caches, the update
+	// marker, the MCP and plugin files deja itself installs. Named one
+	// by one — exempting everything outside brain/ swallowed a
+	// transcript restored beside it, which is what this row exists to
+	// find (review of #3377).
+	if parts[0] != "brain" {
+		if len(parts) > 1 && (strings.HasPrefix(parts[0], ".") || antigravityTopSidecarDir(parts[0])) {
+			return true
+		}
+		switch filepath.Base(p) {
+		case "settings.json", "history.jsonl", "import_manifest.json":
+			return true
+		}
+		return false
+	}
+	// A conversation's scratch/ directory and the parent's
+	// .system_generated/{messages,subagents,swarm} and logs/chunks are not
+	// transcripts deja failed to read (#5765).
+	if AntigravitySkipUnplacedDir(root, filepath.Dir(p)) {
+		return true
+	}
+	base := filepath.Base(p)
+	switch {
+	case base == "read.json", base == "remember.json":
+		return true
+	case strings.HasSuffix(base, ".metadata.json"):
+		return true
+	case base == "transcript_full.jsonl":
+		// Only when it is the second copy of a log deja does read: a
+		// session whose only artefact is the full transcript has its
+		// content nowhere else, and the row must say so.
+		return fileExists(filepath.Join(filepath.Dir(p), "transcript.jsonl"))
+	}
+	return false
 }
 
 // AntigravitySubagentFile reports whether p is a spawned sub-agent's
@@ -452,6 +500,8 @@ func antigravityResumes(path string, offset int64) bool {
 	if offset <= 0 {
 		return true
 	}
+	savedDiag := DiagSavePath(path)
+	defer DiagRestorePath(savedDiag)
 	if !SubagentsWhole() {
 		if parent, _, _ := antigravitySubagentInfo(path); parent != "" {
 			return false

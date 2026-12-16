@@ -2,6 +2,7 @@ package index
 
 import (
 	"io"
+	"runtime/debug"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -120,14 +121,24 @@ func (k *freshKeeper) check(onStale func(), progress io.Writer, periodic bool) {
 	if err != nil || !ok {
 		return
 	}
+	beforeStamp := Stamp(k.dir)
 	stale, pending, found, err := staleLocked(k.dir, query.Options{}, progress, func(string) {})
 	stamp := ""
+	updated := false
 	if err != nil {
 		stale, pending, found = false, 0, 0
-	} else if stale {
-		stamp = Stamp(k.dir)
+	} else {
+		afterStamp := Stamp(k.dir)
+		updated = afterStamp != "" && afterStamp != beforeStamp
+		if stale {
+			stamp = afterStamp
+		}
 	}
 	unlock()
+	if updated {
+		invalidateExperienceMemo("")
+		debug.FreeOSMemory()
+	}
 	if stale && onStale != nil {
 		onStale()
 	}

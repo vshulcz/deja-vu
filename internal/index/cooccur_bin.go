@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"hash/fnv"
 	"io"
+	"maps"
 	"math"
 	"os"
 	"path/filepath"
@@ -170,6 +171,9 @@ func lookupCooccurMany(dir string, terms []string) (map[string][]string, bool) {
 	if dir == "" {
 		return nil, false
 	}
+	if inReadOnlyBatch() {
+		return lookupCooccurManyBatch(dir, terms)
+	}
 	gobSize, stamp, err := cooccurGobStamp(dir)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -181,6 +185,45 @@ func lookupCooccurMany(dir string, terms []string) (map[string][]string, bool) {
 		return out, true
 	}
 	return lookupCooccurFallback(dir, terms)
+}
+
+func lookupCooccurManyBatch(dir string, terms []string) (map[string][]string, bool) {
+	cached, missing, size, stamp, mode := batchCooccurBegin(dir, terms)
+	switch mode {
+	case cooccurBatchMissingGob:
+		return nil, false
+	case cooccurBatchFallback:
+		return lookupCooccurFallback(dir, terms)
+	case cooccurBatchStamp:
+		if len(missing) == 0 {
+			return cached, true
+		}
+		out, ok := lookupCooccurFromBin(dir, size, stamp, missing)
+		if !ok {
+			storeBatchCooccurMode(dir, cooccurBatchFallback)
+			return lookupCooccurFallback(dir, terms)
+		}
+		storeBatchCooccurTerms(dir, missing, out)
+		maps.Copy(cached, out)
+		return cached, true
+	}
+	gobSize, newStamp, err := cooccurGobStamp(dir)
+	if err != nil {
+		if os.IsNotExist(err) {
+			storeBatchCooccurMode(dir, cooccurBatchMissingGob)
+			return nil, false
+		}
+		storeBatchCooccurMode(dir, cooccurBatchFallback)
+		return lookupCooccurFallback(dir, terms)
+	}
+	storeBatchCooccurStamp(dir, gobSize, newStamp)
+	out, ok := lookupCooccurFromBin(dir, gobSize, newStamp, terms)
+	if !ok {
+		storeBatchCooccurMode(dir, cooccurBatchFallback)
+		return lookupCooccurFallback(dir, terms)
+	}
+	storeBatchCooccurTerms(dir, terms, out)
+	return out, true
 }
 
 func lookupCooccurFallback(dir string, terms []string) (map[string][]string, bool) {

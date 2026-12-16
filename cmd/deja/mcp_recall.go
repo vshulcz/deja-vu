@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/vshulcz/deja-vu/internal/app"
@@ -622,7 +623,222 @@ type rankedRecall struct {
 // rankRecall runs the search recall serves from. context_search reads the
 // same ranking, so the two surfaces cannot disagree about what is relevant.
 func rankRecall(dir, q, harness, project string, window int) (rankedRecall, error) {
-	o := search.Options{Query: nfcfold.Compose(q), Harness: harness, All: true, RecallWorn: usage.WornSessionsForQuery(dir, q), Window: window, Activation: policy.ActivationMCP, LoneWord: true}
+	ranked, err := rankRecallWithOptions(dir, q, harness, project, window, true)
+	if err != nil || len(ranked.hits) > 0 || ranked.policyHidden > 0 {
+		return ranked, err
+	}
+	if shouldSkipCompoundRecall(dir, q, harness) {
+		return ranked, nil
+	}
+	subQuery := decomposeCompoundRecallQuery(q)
+	if subQuery == "" {
+		return ranked, nil
+	}
+	fallback, ferr := rankRecallWithOptions(dir, subQuery, harness, project, window, false)
+	if ferr == nil && len(fallback.hits) > 0 {
+		return fallback, nil
+	}
+	return ranked, nil
+}
+
+func shouldSkipCompoundRecall(dir, q, harness string) bool {
+	if strings.Contains(q, "\"") {
+		return true
+	}
+	trimmed := strings.TrimSpace(q)
+	if looksLikeSessionID(trimmed) {
+		if _, ok, err := index.FindByPrefixIn(dir, trimmed, harness); err == nil && ok {
+			return true
+		}
+		if isOpaqueSessionIDQuery(trimmed) {
+			return true
+		}
+	}
+	if colon := strings.IndexByte(trimmed, ':'); colon > 0 && !strings.ContainsAny(trimmed, " \t\n/\\") && isOpaqueSessionIDQuery(trimmed[colon+1:]) {
+		return true
+	}
+	return false
+}
+
+func isOpaqueSessionIDQuery(s string) bool {
+	if len(s) < 8 || strings.ContainsAny(s, " \t\n") {
+		return false
+	}
+	return isHexSegmentedID(s) || hasLeadingDigitsPrefix(s) || isPrefixedOpaqueID(s)
+}
+
+func isHexSegmentedID(s string) bool {
+	hasDigit := false
+	prevSep := false
+	for i := range len(s) {
+		c := s[i]
+		if c == '-' || c == '_' {
+			if i == 0 || i == len(s)-1 || prevSep {
+				return false
+			}
+			prevSep = true
+			continue
+		}
+		prevSep = false
+		if c >= '0' && c <= '9' {
+			hasDigit = true
+			continue
+		}
+		if (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F') {
+			continue
+		}
+		return false
+	}
+	return hasDigit
+}
+
+func hasLeadingDigitsPrefix(s string) bool {
+	n := 0
+	for n < len(s) && s[n] >= '0' && s[n] <= '9' {
+		n++
+	}
+	return n >= 6 && n < len(s) && (s[n] == '_' || s[n] == '-')
+}
+
+func isPrefixedOpaqueID(s string) bool {
+	low := strings.ToLower(s)
+	for _, prefix := range []string{"ses_", "conv_", "chat_", "thread_"} {
+		rest, ok := strings.CutPrefix(low, prefix)
+		if !ok {
+			continue
+		}
+		if len(rest) < 6 {
+			return false
+		}
+		for i := range len(rest) {
+			if rest[i] >= '0' && rest[i] <= '9' {
+				return true
+			}
+		}
+		return false
+	}
+	return false
+}
+
+var compoundRecallKnownExts = map[string]bool{
+	"go": true, "mod": true, "sum": true,
+	"py": true, "pyi": true,
+	"ts": true, "tsx": true, "js": true, "jsx": true, "mjs": true, "cjs": true,
+	"rs": true, "c": true, "h": true, "cc": true, "cpp": true, "hpp": true,
+	"java": true, "kt": true, "kts": true, "rb": true, "php": true, "cs": true,
+	"swift": true, "scala": true, "sh": true, "bash": true, "zsh": true, "fish": true,
+	"sql": true, "md": true, "mdx": true, "txt": true,
+	"json": true, "jsonc": true, "yaml": true, "yml": true, "toml": true,
+	"xml": true, "html": true, "css": true, "scss": true, "proto": true,
+	"lock": true, "cfg": true, "ini": true, "conf": true, "tf": true, "hcl": true,
+}
+
+// decomposeCompoundRecallQuery breaks a compound identifier or path into
+// lowercase sub-tokens for zero-hit recall fallback, returning "" when no
+// compound split occurred or the token count falls outside [2, 6].
+func decomposeCompoundRecallQuery(q string) string {
+	fields := strings.Fields(strings.TrimSpace(q))
+	if len(fields) == 0 {
+		return ""
+	}
+	var tokens []string
+	seen := make(map[string]bool, 6)
+	didSplit := false
+	for _, f := range fields {
+		parts := splitCompoundRecallToken(f)
+		if len(parts) > 1 {
+			didSplit = true
+		}
+		for _, p := range parts {
+			low := strings.ToLower(p)
+			if len(low) < 3 || query.IsStopWord(low) || !isAlnumToken(low) || seen[low] {
+				continue
+			}
+			seen[low] = true
+			tokens = append(tokens, low)
+		}
+	}
+	if !didSplit || len(tokens) < 2 || len(tokens) > 6 {
+		return ""
+	}
+	out := strings.Join(tokens, " ")
+	norm := strings.ToLower(strings.Join(fields, " "))
+	if out == norm {
+		return ""
+	}
+	return out
+}
+
+func splitCompoundRecallToken(raw string) []string {
+	trimmed := stripKnownFileExtension(raw)
+	pieces := strings.FieldsFunc(trimmed, isCompoundRecallSeparator)
+	out := make([]string, 0, len(pieces))
+	for _, piece := range pieces {
+		out = append(out, splitASCIIIdentifierWords(piece)...)
+	}
+	return out
+}
+
+func stripKnownFileExtension(raw string) string {
+	dot := strings.LastIndexByte(raw, '.')
+	if dot <= 0 || dot == len(raw)-1 {
+		return raw
+	}
+	if slash := strings.LastIndexAny(raw, "/\\"); slash >= dot-1 {
+		return raw
+	}
+	if compoundRecallKnownExts[raw[dot+1:]] {
+		return raw[:dot]
+	}
+	return raw
+}
+
+func isCompoundRecallSeparator(r rune) bool {
+	switch r {
+	case '_', '-', '/', '\\', '.', ':':
+		return true
+	}
+	return false
+}
+
+func splitASCIIIdentifierWords(s string) []string {
+	if s == "" {
+		return nil
+	}
+	var out []string
+	start := 0
+	for i := 1; i < len(s); i++ {
+		if isCamelSplitAt(s, i) {
+			out = append(out, s[start:i])
+			start = i
+		}
+	}
+	return append(out, s[start:])
+}
+
+func isCamelSplitAt(s string, i int) bool {
+	cur := s[i]
+	if cur < 'A' || cur > 'Z' {
+		return false
+	}
+	prev := s[i-1]
+	if prev >= 'a' && prev <= 'z' {
+		return true
+	}
+	return prev >= 'A' && prev <= 'Z' && i+1 < len(s) && s[i+1] >= 'a' && s[i+1] <= 'z'
+}
+
+func isAlnumToken(s string) bool {
+	for _, r := range s {
+		if !unicode.IsLetter(r) && !unicode.IsDigit(r) {
+			return false
+		}
+	}
+	return s != ""
+}
+
+func rankRecallWithOptions(dir, q, harness, project string, window int, loneWord bool) (rankedRecall, error) {
+	o := search.Options{Query: nfcfold.Compose(q), Harness: harness, All: true, RecallWorn: usage.WornSessionsForQuery(dir, q), Window: window, Activation: policy.ActivationMCP, LoneWord: loneWord}
 	cov, err := index.EnsureForSearchCoverage(dir, o, mcpProgress())
 	if err != nil {
 		return rankedRecall{}, err
@@ -764,6 +980,7 @@ func rankRecall(dir, q, harness, project string, window int) (rankedRecall, erro
 	// A fork quoting the turns its source holds said everything twice, the
 	// same as on the search screen (#5320, #5335).
 	hits = dropCopiedHits(dir, hits)
+	hits = collapseRedundantAgentHits(dir, hits)
 	hits = diversifyUncoveredTerms(hits, quoteLoosenedQuery(q, result.Tier), result.TermIDF, added)
 	return rankedRecall{result: result, o: o, hits: hits, policyHidden: policyHidden, unread: unread, about: about, cov: cov, added: added}, nil
 }

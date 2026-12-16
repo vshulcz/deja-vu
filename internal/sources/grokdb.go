@@ -99,8 +99,8 @@ func ParseGrokDBSince(db string, t time.Time) ([]model.Session, error) {
 			text = grokMessageText(r.Body)
 		}
 		at := grokDBTime(r.At)
-		work := grokDBWork(r.Body, r.CWD, at)
-		if strings.TrimSpace(text) == "" && len(work) == 0 {
+		work, calls := grokDBWork(r.Body, r.CWD, at)
+		if strings.TrimSpace(text) == "" && len(work) == 0 && len(calls) == 0 {
 			continue
 		}
 		s := by[r.ID]
@@ -121,6 +121,9 @@ func ParseGrokDBSince(db string, t time.Time) ([]model.Session, error) {
 		}
 		if at.After(s.Updated) {
 			s.Updated = at
+		}
+		for _, c := range calls {
+			s.AddToolCall(c.name, c.failed)
 		}
 		if strings.TrimSpace(text) != "" {
 			s.Messages = append(s.Messages, model.Message{Role: r.Role, Text: text, Time: at})
@@ -191,17 +194,26 @@ var grokDevDialect = toolDialect{
 	editTools: map[string]bool{"write_file": true, "edit_file": true},
 }
 
+// grokDBCall is one tool invocation a stored message records: the name a
+// tool-call part named, or a failure a tool-result part reported. The session
+// counts them through AddToolCall, so a grok-dev session's tool calls and tool
+// errors stop reading zero (#6701).
+type grokDBCall struct {
+	name   string
+	failed bool
+}
+
 // grokDBWork reads the work in one stored message. grok-dev keeps each turn as
 // an AI SDK message: the assistant's calls are tool-call parts and each
 // result a tool-result part on a row of its own. The reader kept text parts
 // only, so a grok-dev session was its prompts and prose and nothing it did
 // (#4498). Paths are relative to the session's cwd or absolute.
-func grokDBWork(body, cwd string, at time.Time) []model.Message {
+func grokDBWork(body, cwd string, at time.Time) ([]model.Message, []grokDBCall) {
 	var doc struct {
 		Content json.RawMessage `json:"content"`
 	}
 	if json.Unmarshal([]byte(body), &doc) != nil {
-		return nil
+		return nil, nil
 	}
 	var blocks []struct {
 		Type     string `json:"type"`
@@ -212,22 +224,30 @@ func grokDBWork(body, cwd string, at time.Time) []model.Message {
 		Output any             `json:"output"`
 	}
 	if json.Unmarshal(doc.Content, &blocks) != nil {
-		return nil
+		return nil, nil
 	}
-	var calls []any
+	var uses []any
+	var calls []grokDBCall
 	var outs []string
 	for _, b := range blocks {
 		switch b.Type {
 		case "tool-call":
+			if b.ToolName == "" {
+				continue
+			}
+			calls = append(calls, grokDBCall{name: b.ToolName})
 			var in map[string]any
-			if b.ToolName == "" || json.Unmarshal(b.Input, &in) != nil || in == nil {
+			if json.Unmarshal(b.Input, &in) != nil || in == nil {
 				continue
 			}
 			if p, _ := in["path"].(string); p != "" {
 				in["path"] = resolveToolPath(p, cwd)
 			}
-			calls = append(calls, map[string]any{"type": "tool_use", "name": b.ToolName, "input": in})
+			uses = append(uses, map[string]any{"type": "tool_use", "name": b.ToolName, "input": in})
 		case "tool-result":
+			if grokDBResultFailed(b.Output) {
+				calls = append(calls, grokDBCall{failed: true})
+			}
 			if out := strings.TrimSpace(grokDBResultText(b.Output)); out != "" {
 				outs = append(outs, out)
 			}
@@ -235,22 +255,22 @@ func grokDBWork(body, cwd string, at time.Time) []model.Message {
 	}
 	var out []model.Message
 	if IndexToolPaths() {
-		if p := toolPathsIn(calls, grokDevDialect); p != "" {
+		if p := toolPathsIn(uses, grokDevDialect); p != "" {
 			out = append(out, model.Message{Role: RoleFiles, Text: p, Time: at})
 		}
 	}
 	if IndexEdits() {
-		for _, span := range editSpansIn(calls, grokDevDialect) {
+		for _, span := range editSpansIn(uses, grokDevDialect) {
 			out = append(out, model.Message{Role: RoleEdit, Text: span, Time: at})
 		}
 	}
 	if IndexWrites() {
-		for _, w := range wroteRecordsIn(calls, grokDevDialect) {
+		for _, w := range wroteRecordsIn(uses, grokDevDialect) {
 			out = append(out, model.Message{Role: RoleWrote, Text: w, Time: at})
 		}
 	}
 	if IndexCommands() {
-		for _, cmd := range commandsIn(calls, grokDevDialect) {
+		for _, cmd := range commandsIn(uses, grokDevDialect) {
 			out = append(out, model.Message{Role: RoleCommand, Text: cmd, Time: at})
 		}
 	}
@@ -259,24 +279,76 @@ func grokDBWork(body, cwd string, at time.Time) []model.Message {
 			out = append(out, model.Message{Role: RoleToolOutput, Text: capParsedMessage(o), Time: at})
 		}
 	}
-	return out
+	return out, calls
 }
 
 // grokDBResultText is what a tool printed: an AI SDK output is {type, value},
-// where a json value is grok-dev's {success, output | error}.
+// where a json value is grok-dev's {success, output | error}. A result that
+// carries both keeps both, output first and the error under it, because the
+// printed text and the reason it failed are different facts (#6701).
 func grokDBResultText(v any) string {
 	o, _ := v.(map[string]any)
-	switch val := o["value"].(type) {
-	case string:
-		return val
-	case map[string]any:
-		for _, k := range []string{"error", "output", "content"} {
-			if s, _ := val[k].(string); strings.TrimSpace(s) != "" {
-				return s
-			}
+	if s, ok := o["value"].(string); ok {
+		return s
+	}
+	val := grokDBResultValue(v)
+	if val == nil {
+		return ""
+	}
+	out, _ := val["output"].(string)
+	out = strings.TrimSpace(out)
+	errText, _ := val["error"].(string)
+	errText = strings.TrimSpace(errText)
+	switch {
+	case out != "" && errText != "":
+		return out + "\n" + errText
+	case out != "":
+		return out
+	case errText != "":
+		return errText
+	}
+	content, _ := val["content"].(string)
+	return strings.TrimSpace(content)
+}
+
+// grokDBResultValue is the {success, output, error} map a tool-result part
+// carries: under value when the AI SDK wrapped it, or the part itself when it
+// did not.
+func grokDBResultValue(v any) map[string]any {
+	o, _ := v.(map[string]any)
+	if o == nil {
+		return nil
+	}
+	if inner, ok := o["value"].(map[string]any); ok {
+		return inner
+	}
+	for _, k := range []string{"success", "output", "error", "content", "exit_code", "exitCode"} {
+		if _, has := o[k]; has {
+			return o
 		}
 	}
-	return ""
+	return nil
+}
+
+// grokDBResultFailed reports whether a tool-result part records a failure: an
+// explicit success false, a non-zero exit code, or an error string.
+func grokDBResultFailed(v any) bool {
+	val := grokDBResultValue(v)
+	if val == nil {
+		return false
+	}
+	if ok, isBool := val["success"].(bool); isBool && !ok {
+		return true
+	}
+	for _, key := range []string{"exit_code", "exitCode"} {
+		if code, ok := anyExitCode(val[key]); ok && code != 0 {
+			return true
+		}
+	}
+	if s, _ := val["error"].(string); strings.TrimSpace(s) != "" {
+		return true
+	}
+	return false
 }
 
 func grokDBTime(s string) time.Time {

@@ -100,10 +100,11 @@ func TestSQLiteRegistryDBBacked(t *testing.T) {
 		{"teleagent", "teleagent", filepath.Join(sources.TeleAgentUsersDir(), "acct1", "teleagent.db")},
 		{"omnigent", "omnigent", sources.OmnigentDB()},
 		{"orca", "orca", sources.OrcaDB()},
+		{"zenflow", "zenflow", sources.ZenflowDB()},
 	}
 
-	if len(dbStores) != 17 {
-		t.Fatalf("expected 17 SQLite stores, got %d", len(dbStores))
+	if len(dbStores) != 18 {
+		t.Fatalf("expected 18 SQLite stores, got %d", len(dbStores))
 	}
 
 	for _, tc := range dbStores {
@@ -153,8 +154,8 @@ func TestSQLiteRegistryDBBacked(t *testing.T) {
 			}
 		}
 	}
-	if dbCount != 17 {
-		t.Fatalf("total IsDBBacked() kinds in Registry() = %d, want 17", dbCount)
+	if dbCount != 18 {
+		t.Fatalf("total IsDBBacked() kinds in Registry() = %d, want 18", dbCount)
 	}
 }
 

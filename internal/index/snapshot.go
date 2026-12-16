@@ -40,6 +40,14 @@ type indexSnapshot struct {
 	fixesPairs []FixPair
 	fixesOK    bool
 
+	sessionFactsFI os.FileInfo
+	sessionFacts   map[string]SessionFact
+	sessionFactsOK bool
+
+	commandsFI os.FileInfo
+	commands   []CommandUse
+	commandsOK bool
+
 	fileCountTarget string
 	fileCountMtime  int64
 	fileCount       int
@@ -51,6 +59,8 @@ func (s *indexSnapshot) clearDerived() {
 	s.byPath = nil
 	s.cooccurStat, s.cooccurMap = nil, nil
 	s.fixesFI, s.fixesPairs, s.fixesOK = nil, nil, false
+	s.sessionFactsFI, s.sessionFacts, s.sessionFactsOK = nil, nil, false
+	s.commandsFI, s.commands, s.commandsOK = nil, nil, false
 	s.fileCountTarget, s.fileCountMtime, s.fileCount, s.fileCountOK = "", 0, 0, false
 	s.tombGlobalFI, s.tombMirrorFI = nil, nil
 	s.visibleM, s.visibleOK, s.visibleViews = Manifest{}, false, nil
@@ -67,6 +77,8 @@ func (s *indexSnapshot) hasDerived() bool {
 		s.cooccurStat != nil ||
 		s.cooccurMap != nil ||
 		s.fixesOK ||
+		s.sessionFactsOK ||
+		s.commandsOK ||
 		s.fileCountOK ||
 		s.visibleOK
 }
@@ -154,6 +166,16 @@ func snapshotEpoch(dir string) uint64 {
 	return snap.epoch
 }
 
+func ensureSnapshotEpoch(dir string) uint64 {
+	norm := normSnapshotDir(dir)
+	if norm == "" {
+		return 0
+	}
+	snapshots.mu.Lock()
+	defer snapshots.mu.Unlock()
+	return snapshots.getOrCreateLocked(norm).epoch
+}
+
 func invalidateSnapshot(dir string) {
 	norm := normSnapshotDir(dir)
 	if norm == "" {
@@ -165,6 +187,7 @@ func invalidateSnapshot(dir string) {
 	snap.epoch = snapshots.nextEpochLocked()
 	snapshots.touchLocked(norm)
 	snapshots.mu.Unlock()
+	clearReadOnlyBatch()
 }
 
 func invalidateDerivedSnapshot(dir string) {
@@ -178,9 +201,11 @@ func invalidateDerivedSnapshot(dir string) {
 	snap.epoch = snapshots.nextEpochLocked()
 	snapshots.touchLocked(norm)
 	snapshots.mu.Unlock()
+	clearReadOnlyBatch()
 }
 
 func moveSnapshot(tmp, dir string) {
+	defer clearReadOnlyBatch()
 	src := normSnapshotDir(tmp)
 	dst := normSnapshotDir(dir)
 	snapshots.mu.Lock()
@@ -236,6 +261,8 @@ func resetAllSnapshots() {
 	snapshots.order = nil
 	snapshots.byDir = map[string]*indexSnapshot{}
 	snapshots.mu.Unlock()
+	clearReadOnlyBatch()
+	invalidateExperienceMemo("")
 }
 
 // ReleaseCaches rests the freshness keeper until the next query and drops
@@ -316,6 +343,26 @@ func cachedBucketDirs(dir string) map[string]*cachedBucketDir {
 		maps.Copy(out, snap.byPath)
 	}
 	return out
+}
+
+func snapshotBucketDir(dir, p string) *cachedBucketDir {
+	norm := normSnapshotDir(dir)
+	if norm == "" {
+		return nil
+	}
+	snapshots.mu.Lock()
+	defer snapshots.mu.Unlock()
+	snap := snapshots.byDir[norm]
+	if snap == nil {
+		return nil
+	}
+	if d := snap.byPath[p]; d != nil {
+		return d
+	}
+	if snap.catalogOK && snap.catalogIdx != nil {
+		return snap.catalogIdx.dirOf[p]
+	}
+	return nil
 }
 
 // warmFileIdentity resolves lazy OS file identity outside snapshots.mu so
@@ -431,6 +478,40 @@ func storeFixesAtEpoch(dir string, wantEpoch uint64, fi os.FileInfo, pairs []Fix
 		return false
 	}
 	snap.fixesFI, snap.fixesPairs, snap.fixesOK = fi, pairs, true
+	snapshots.touchLocked(norm)
+	return true
+}
+
+func storeSessionFactsAtEpoch(dir string, wantEpoch uint64, fi os.FileInfo, facts map[string]SessionFact) bool {
+	norm := normSnapshotDir(dir)
+	if norm == "" {
+		return false
+	}
+	warmFileIdentity(fi)
+	snapshots.mu.Lock()
+	defer snapshots.mu.Unlock()
+	snap := snapshots.byDir[norm]
+	if snap == nil || snap.epoch != wantEpoch {
+		return false
+	}
+	snap.sessionFactsFI, snap.sessionFacts, snap.sessionFactsOK = fi, facts, true
+	snapshots.touchLocked(norm)
+	return true
+}
+
+func storeCommandsAtEpoch(dir string, wantEpoch uint64, fi os.FileInfo, cmds []CommandUse) bool {
+	norm := normSnapshotDir(dir)
+	if norm == "" {
+		return false
+	}
+	warmFileIdentity(fi)
+	snapshots.mu.Lock()
+	defer snapshots.mu.Unlock()
+	snap := snapshots.byDir[norm]
+	if snap == nil || snap.epoch != wantEpoch {
+		return false
+	}
+	snap.commandsFI, snap.commands, snap.commandsOK = fi, cmds, true
 	snapshots.touchLocked(norm)
 	return true
 }

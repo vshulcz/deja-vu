@@ -97,11 +97,12 @@ func splitAppendable(changed, old map[string]FileState, sessions map[string]Sess
 // splitRead keeps the unfiltered parser result and the state it describes.
 // Replacement still applies its usual filtering, accounting and skip rules.
 type splitRead struct {
-	sessions []model.Session
-	at       FileState
-	again    bool
-	deferred bool
-	err      error
+	sessions   []model.Session
+	at         FileState
+	again      bool
+	deferred   bool
+	err        error
+	beforeDiag sources.DiagPathState
 }
 
 type splitReads struct {
@@ -127,6 +128,7 @@ func prepareSplit(harness string, old Manifest, appendable, rest map[string]File
 	ready.appendFiles = make(map[string]splitRead, len(appendable))
 	held := heldSessionPaths(old)
 	for p, f := range appendable {
+		beforePath := sources.DiagSavePath(p)
 		var (
 			ss  []model.Session
 			err error
@@ -138,8 +140,9 @@ func prepareSplit(harness string, old Manifest, appendable, rest map[string]File
 		}
 		if err == nil && !readAsWalked(p, f) {
 			err = errChangedWhileRead
+			sources.DiagRestorePath(beforePath)
 		}
-		ready.appendFiles[p] = splitRead{sessions: ss, err: err}
+		ready.appendFiles[p] = splitRead{sessions: ss, err: err, beforeDiag: beforePath}
 	}
 	overlap := splitOverlaps(old, appendable, rest, ready)
 	if overlap {

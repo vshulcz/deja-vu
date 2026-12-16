@@ -25,6 +25,7 @@ func startMCPIdle() *idleRelease {
 }
 
 func releaseCaches() {
+	clearHookExpMemo()
 	index.ReleaseCaches()
 	embed.ReleaseMemo()
 	debug.FreeOSMemory()
