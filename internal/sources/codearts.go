@@ -244,6 +244,11 @@ func codeartsDecodeParts(m map[string]any) (role string, blocks []any, results [
 	role = strings.ToLower(line.Role)
 	t = codeartsTime(line.Timestamp)
 	isSpeechRole := role == "user" || role == "assistant"
+	if role == "assistant" {
+		if rc := strings.TrimSpace(line.ReasoningContent); rc != "" {
+			speeches = append(speeches, rc)
+		}
+	}
 	for _, p := range codeartsParts(line.Content) {
 		if p.Text != nil && p.Text.Text != "" {
 			if isSpeechRole {
@@ -265,11 +270,6 @@ func codeartsDecodeParts(m map[string]any) (role string, blocks []any, results [
 			if body != "" {
 				results = append(results, body)
 			}
-		}
-	}
-	if role == "assistant" && len(speeches) == 0 {
-		if rc := strings.TrimSpace(line.ReasoningContent); rc != "" {
-			speeches = append(speeches, rc)
 		}
 	}
 	return role, blocks, results, speeches, t

@@ -2395,13 +2395,14 @@ func TestCodeArtsParse(t *testing.T) {
 	if s.Started.IsZero() || !s.Started.Equal(time.Date(2026, 10, 29, 21, 47, 28, 195777600, time.UTC)) {
 		t.Fatalf("started = %v", s.Started)
 	}
-	// 3 spoken messages plus m3's ToolResult body as RoleToolOutput; m4's empty
+	// 4 spoken/reasoning messages plus m3's ToolResult body as RoleToolOutput; m4's empty
 	// ToolCall without input emits no spurious work record; malformed line skipped.
-	if len(s.Messages) != 4 {
-		t.Fatalf("got %d messages, want 4: %+v", len(s.Messages), s.Messages)
+	if len(s.Messages) != 5 {
+		t.Fatalf("got %d messages, want 5: %+v", len(s.Messages), s.Messages)
 	}
 	want := []struct{ role, text string }{
 		{"user", "把 onetab 拉到本地"},
+		{"assistant", "先确认路径"},
 		{"assistant", "好的，开始拉取"},
 		{RoleToolOutput, "done"},
 		{"assistant", "拉取完成"},

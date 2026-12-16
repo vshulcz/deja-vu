@@ -82,6 +82,20 @@ func TestCodeArtsReasoningAndStartedBounds(t *testing.T) {
 				{role: "user", text: "ping"},
 			},
 		},
+		{
+			name: "assistant turn with both reasoning_content and Text indexes both in order",
+			meta: `{"session_id":"sess-both","created_at":"2026-10-29T09:55:00Z"}`,
+			history: strings.Join([]string{
+				`{"id":"m1","role":"User","content":{"SinglePart":{"Text":{"text":"explain the bug"}}},"timestamp":"2026-10-29T10:00:00Z"}`,
+				`{"id":"m2","role":"Assistant","reasoning_content":"  first analyze root cause  ","content":{"SinglePart":{"Text":{"text":"here is the fix"}}},"timestamp":"2026-10-29T10:05:00Z"}`,
+			}, "\n") + "\n",
+			wantStarted: metaCreatedTime,
+			wantMsgs: []struct{ role, text string }{
+				{role: "user", text: "explain the bug"},
+				{role: "assistant", text: "first analyze root cause"},
+				{role: "assistant", text: "here is the fix"},
+			},
+		},
 	}
 
 	for _, tt := range tests {
