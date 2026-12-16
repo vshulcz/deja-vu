@@ -56,12 +56,16 @@ func ReadCodeWhaleCompactionIfNew(workspace string, since time.Time, seen func(s
 	checkpoint := strings.TrimSuffix(strings.TrimPrefix(filepath.Base(best), "context-transfer-"), ".md")
 	session := filepath.Join(bestRoot, bestID+".json")
 	var doc codeWhaleSession
+	// Both files may start with a UTF-8 BOM, which encoding/json rejects:
+	// readJSONFile strips it when CodeWhaleWorkspace matches the session,
+	// so the same session must decode here too (#6736).
 	if meta, err := os.ReadFile(session); err == nil {
 		var head codeWhaleSession
-		if json.Unmarshal(meta, &head) == nil {
+		if json.Unmarshal(trimBOM(meta), &head) == nil {
 			doc.Metadata = head.Metadata
 		}
 	}
+	doc.Metadata.ID = strings.TrimSpace(doc.Metadata.ID)
 	if doc.Metadata.ID == "" {
 		doc.Metadata.ID = bestID
 	}
@@ -78,7 +82,7 @@ func ReadCodeWhaleCompactionIfNew(workspace string, since time.Time, seen func(s
 	if err != nil {
 		return CompactionTranscript{}, false, err
 	}
-	if err := json.Unmarshal(b, &doc.Messages); err != nil {
+	if err := json.Unmarshal(trimBOM(b), &doc.Messages); err != nil {
 		return CompactionTranscript{}, false, fmt.Errorf("%w: %w", ErrUnsupportedCompactionTranscript, err)
 	}
 	ss := parseCodeWhaleDoc(session, doc)
@@ -95,11 +99,17 @@ func ReadCodeWhaleCompactionIfNew(workspace string, since time.Time, seen func(s
 
 // sameDirKey is a directory spelled so two spellings of it compare equal:
 // absolute, cleaned and with symlinks resolved (/tmp and /private/tmp on
-// macOS).
+// macOS). A file:// URI and a ~/ path, which a saved workspace may be, are
+// first brought to the local path they name (#6736).
 func sameDirKey(dir string) string {
-	if strings.TrimSpace(dir) == "" {
+	dir = strings.TrimSpace(dir)
+	if dir == "" {
 		return ""
 	}
+	if p, ok := fileURIPath(dir); ok {
+		dir = p
+	}
+	dir = expandTilde(dir)
 	abs, err := filepath.Abs(dir)
 	if err != nil {
 		return ""
