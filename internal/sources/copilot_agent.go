@@ -44,14 +44,15 @@ const (
 // repository already reads for another harness (Claude Code keeps one), and a
 // reader that matched on it alone would take those too — the trap #3637 names.
 func copilotAgentTranscript(p string) bool {
+	p = filepath.Clean(p)
 	if !strings.EqualFold(filepath.Ext(p), ".jsonl") {
 		return false
 	}
 	dir := filepath.Dir(p)
-	if filepath.Base(dir) != copilotAgentDirName {
+	if !strings.EqualFold(filepath.Base(dir), copilotAgentDirName) {
 		return false
 	}
-	return filepath.Base(filepath.Dir(dir)) == copilotAgentParentDir
+	return strings.EqualFold(filepath.Base(filepath.Dir(dir)), copilotAgentParentDir)
 }
 
 // copilotAgentEvent is one line of the log. `data` is read per type.
@@ -63,6 +64,7 @@ type copilotAgentEvent struct {
 
 // parseCopilotAgentTranscript reads one transcript into a session.
 func parseCopilotAgentTranscript(path string, data []byte) ([]model.Session, error) {
+	data = trimBOM(data)
 	id := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
 	s := model.Session{Harness: "copilot-chat", ID: id, Path: path}
 	var (
