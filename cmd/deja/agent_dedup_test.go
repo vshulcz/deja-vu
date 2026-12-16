@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	"github.com/vshulcz/deja-vu/internal/index"
+	"github.com/vshulcz/deja-vu/internal/model"
 	"github.com/vshulcz/deja-vu/internal/search"
 )
 
@@ -257,5 +259,236 @@ insert into messages (session_id,role,content,timestamp) values
 	}
 	if strings.Contains(out, "withheld") || strings.Contains(out, "hidden") {
 		t.Fatalf("collapsed blame copies must not be reported as policy-hidden:\n%s", out)
+	}
+}
+
+func TestRecallKeepsDistinctSameSecondBatchMigratedSessions(t *testing.T) {
+	base := time.Date(2026, 10, 31, 22, 57, 39, 0, time.UTC)
+	shared := "shared migration boilerplate message long enough for implicit dedup check"
+	turnTime := base.Add(time.Minute)
+
+	s1 := model.Session{
+		ID:      "20261031_225739_mig_cl_11111111",
+		Harness: "codex",
+		Project: "/work/app",
+		Started: base,
+		Messages: []model.Message{
+			{Role: "user", Text: shared, Time: turnTime},
+		},
+	}
+	s2 := model.Session{
+		ID:      "20261031_225739_mig_cl_22222222",
+		Harness: "codex",
+		Project: "/work/app",
+		Started: base,
+		Messages: []model.Message{
+			{Role: "user", Text: shared, Time: turnTime.Add(200 * time.Millisecond)},
+			{Role: "assistant", Text: "distinct second response for the second migrated origin session", Time: turnTime.Add(time.Second)},
+		},
+	}
+
+	if sameSessionLineage(s1, s2) {
+		t.Fatalf("sameSessionLineage(%q, %q) = true, want false for distinct _mig_ origins", s1.ID, s2.ID)
+	}
+	kept := collapseRedundantAgentHits("", []search.Hit{{Session: s1}, {Session: s2}})
+	if len(kept) != 2 {
+		t.Fatalf("collapseRedundantAgentHits collapsed distinct same-second _mig_ sessions to %d, want 2", len(kept))
+	}
+
+	sameOriginA := model.Session{
+		ID:      "20261031_225739_mig_cl_deadbeef",
+		Harness: "codex",
+		Project: "/work/app",
+		Started: base,
+		Messages: []model.Message{
+			{Role: "user", Text: shared, Time: turnTime},
+		},
+	}
+	sameOriginB := model.Session{
+		ID:      "20261031_225739_mig_cl_deadbeefcafe",
+		Harness: "gemini",
+		Project: "/work/app",
+		Started: base,
+		Messages: []model.Message{
+			{Role: "user", Text: shared, Time: turnTime},
+			{Role: "assistant", Text: "fuller cross-harness migration copy for deadbeef", Time: turnTime.Add(time.Second)},
+		},
+	}
+	keptSame := collapseRedundantAgentHits("", []search.Hit{{Session: sameOriginA}, {Session: sameOriginB}})
+	if len(keptSame) != 1 || keptSame[0].Session.ID != sameOriginB.ID {
+		t.Fatalf("same-origin _mig_ copies collapsed to %+v, want [%s]", keptSame, sameOriginB.ID)
+	}
+}
+
+func TestCollapseRedundantAgentHitsLargeBatchLatency(t *testing.T) {
+	base1 := time.Date(2026, 10, 31, 22, 57, 39, 0, time.UTC)
+	base2 := time.Date(2026, 10, 29, 9, 7, 25, 0, time.UTC)
+	hits := make([]search.Hit, 0, 600)
+
+	makeTurn := func(k int, tag string) model.Message {
+		role := "user"
+		if k%2 == 1 {
+			role = "assistant"
+		}
+		return model.Message{
+			Role: role,
+			Text: fmt.Sprintf("turn %02d for %s discussing connection pool retry budget and migration checkpoint state", k, tag),
+			Time: base2.Add(time.Duration(k) * time.Second),
+		}
+	}
+
+	for i := range 300 {
+		msgs := make([]model.Message, 20)
+		msgs[0] = makeTurn(0, "shared-mig-boilerplate")
+		for k := 1; k < 20; k++ {
+			msgs[k] = makeTurn(k, fmt.Sprintf("mig-%03d", i))
+		}
+		hits = append(hits, search.Hit{
+			Session: model.Session{
+				ID:       fmt.Sprintf("20261031_225739_mig_cl_%08x", i+1),
+				Harness:  "codex",
+				Project:  "/work/app",
+				Started:  base1,
+				Messages: msgs,
+			},
+		})
+	}
+
+	prefixMsgs := make([]model.Message, 10)
+	for k := range 10 {
+		prefixMsgs[k] = makeTurn(k, "shared-fork")
+	}
+	hits = append(hits, search.Hit{
+		Session: model.Session{
+			ID:       "fork-checkpoint",
+			Harness:  "antigravity",
+			Project:  "/work/app",
+			Started:  base2,
+			Messages: prefixMsgs,
+		},
+	})
+	superMsgs := make([]model.Message, 20)
+	copy(superMsgs, prefixMsgs)
+	for k := 10; k < 20; k++ {
+		superMsgs[k] = makeTurn(k, "shared-fork-head")
+	}
+	hits = append(hits, search.Hit{
+		Session: model.Session{
+			ID:       "fork-head",
+			Harness:  "antigravity",
+			Project:  "/work/app",
+			Started:  base2,
+			Messages: superMsgs,
+		},
+	})
+	for i := 2; i < 300; i++ {
+		msgs := make([]model.Message, 20)
+		copy(msgs, prefixMsgs)
+		for k := 10; k < 20; k++ {
+			msgs[k] = makeTurn(k, fmt.Sprintf("sibling-%03d", i))
+		}
+		hits = append(hits, search.Hit{
+			Session: model.Session{
+				ID:       fmt.Sprintf("fork-sibling-%03d", i),
+				Harness:  "antigravity",
+				Project:  "/work/app",
+				Started:  base2,
+				Messages: msgs,
+			},
+		})
+	}
+
+	start := time.Now()
+	kept := collapseRedundantAgentHits("", hits)
+	elapsed := time.Since(start)
+	t.Logf("collapseRedundantAgentHits on 600 multi-turn hits took %s", elapsed)
+	if len(kept) != 599 {
+		t.Fatalf("len(kept) = %d, want 599 (300 distinct _mig_ + 299 shared-component survivors)", len(kept))
+	}
+	if elapsed > time.Second {
+		t.Fatalf("collapseRedundantAgentHits on 600 multi-turn hits took %s, want < 1s", elapsed)
+	}
+}
+
+func TestCollapseRedundantAgentHitsTruncatedAndMultiVictimOrder(t *testing.T) {
+	base := time.Date(2026, 10, 29, 9, 7, 25, 0, time.UTC)
+	turn0 := model.Message{Role: "user", Text: "shared root turn discussing schema migration plan", Time: base}
+	turn1 := model.Message{Role: "assistant", Text: "first partial reply detailing schema migration plan [truncated]", Time: base.Add(time.Second)}
+	turn1Full := model.Message{Role: "assistant", Text: "first partial reply detailing schema migration plan and rollback steps", Time: base.Add(time.Second)}
+	turnAlt := model.Message{Role: "assistant", Text: "alternative sibling branch exploring cache warmup instead", Time: base.Add(2 * time.Second)}
+	turn2 := model.Message{Role: "user", Text: "second checkpoint user instruction on verifying migration state", Time: base.Add(3 * time.Second)}
+	turn3 := model.Message{Role: "assistant", Text: "final verification passed after updating migration state", Time: base.Add(4 * time.Second)}
+
+	truncOnly := search.Hit{
+		Session: model.Session{
+			ID:       "trunc-only",
+			Harness:  "antigravity",
+			Project:  "/work/app",
+			Started:  base,
+			Messages: []model.Message{turn1},
+		},
+	}
+	full := search.Hit{
+		Session: model.Session{
+			ID:       "full-session",
+			Harness:  "antigravity",
+			Project:  "/work/app",
+			Started:  base,
+			Messages: []model.Message{turn0, turn1Full, turn3},
+		},
+	}
+	for name, in := range map[string][]search.Hit{
+		"trunc-then-full": {truncOnly, full},
+		"full-then-trunc": {full, truncOnly},
+	} {
+		got := collapseRedundantAgentHits("", in)
+		if len(got) != 1 || got[0].Session.ID != "full-session" {
+			t.Fatalf("%s: kept = %+v, want [full-session]", name, got)
+		}
+	}
+
+	p1 := search.Hit{
+		Session: model.Session{
+			ID:       "partial-1",
+			Harness:  "antigravity",
+			Project:  "/work/app",
+			Started:  base,
+			Messages: []model.Message{turn0, turn1Full},
+		},
+	}
+	unrelated := search.Hit{
+		Session: model.Session{
+			ID:       "sibling-unrelated",
+			Harness:  "antigravity",
+			Project:  "/work/app",
+			Started:  base,
+			Messages: []model.Message{turn0, turnAlt},
+		},
+	}
+	p2 := search.Hit{
+		Session: model.Session{
+			ID:       "partial-2",
+			Harness:  "antigravity",
+			Project:  "/work/app",
+			Started:  base,
+			Messages: []model.Message{turn0, turn2},
+		},
+	}
+	superset := search.Hit{
+		Session: model.Session{
+			ID:       "superset",
+			Harness:  "antigravity",
+			Project:  "/work/app",
+			Started:  base,
+			Messages: []model.Message{turn0, turn1Full, turn2, turn3},
+		},
+	}
+	gotOrder := collapseRedundantAgentHits("", []search.Hit{p1, unrelated, p2, superset})
+	if len(gotOrder) != 2 || gotOrder[0].Session.ID != "superset" || gotOrder[1].Session.ID != "sibling-unrelated" {
+		ids := make([]string, len(gotOrder))
+		for i, h := range gotOrder {
+			ids[i] = h.Session.ID
+		}
+		t.Fatalf("multi-victim slot order = %v, want [superset sibling-unrelated]", ids)
 	}
 }

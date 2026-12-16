@@ -5,7 +5,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/vshulcz/deja-vu/internal/index"
 	"github.com/vshulcz/deja-vu/internal/model"
@@ -387,34 +386,39 @@ func normDedupText(s string) (string, bool) {
 	return strings.Join(strings.Fields(raw), " "), truncated
 }
 
-func messageSubsumed(cand, src string) bool {
-	cNorm, cTrunc := normDedupText(cand)
-	sNorm, sTrunc := normDedupText(src)
-	if !cTrunc {
-		if sTrunc {
-			return cNorm == sNorm
-		}
-		return cNorm == sNorm
-	}
-	return utf8.RuneCountInString(cNorm) >= minImplicitDedupRunes && strings.HasPrefix(sNorm, cNorm)
-}
-
 func migratedIDMatches(a, b model.Session) bool {
 	return matchMigratedIDPair(a.ID, b.ID) || matchMigratedIDPair(b.ID, a.ID)
 }
 
-func matchMigratedIDPair(migID, origID string) bool {
-	ml := strings.ToLower(strings.TrimSpace(migID))
-	ol := strings.ToLower(strings.TrimSpace(origID))
-	if ml == "" || ol == "" || !strings.Contains(ml, "_mig_") {
-		return false
+func migratedOriginSeg(id string) string {
+	ml := strings.ToLower(strings.TrimSpace(id))
+	if ml == "" || !strings.Contains(ml, "_mig_") {
+		return ""
 	}
 	idx := strings.LastIndexByte(ml, '_')
 	if idx < 0 || idx+1 >= len(ml) {
-		return false
+		return ""
 	}
 	seg := ml[idx+1:]
-	return len(seg) >= 8 && strings.HasPrefix(ol, seg)
+	if len(seg) < 8 {
+		return ""
+	}
+	return seg
+}
+
+func matchMigratedIDPair(migID, origID string) bool {
+	seg := migratedOriginSeg(migID)
+	ol := strings.ToLower(strings.TrimSpace(origID))
+	return seg != "" && ol != "" && strings.HasPrefix(ol, seg)
+}
+
+func distinctMigratedOrigins(aID, bID string) bool {
+	segA := migratedOriginSeg(aID)
+	segB := migratedOriginSeg(bID)
+	if segA == "" || segB == "" {
+		return false
+	}
+	return !strings.HasPrefix(segA, segB) && !strings.HasPrefix(segB, segA)
 }
 
 func hasExplicitLineageLink(a, b model.Session) bool {
@@ -443,43 +447,14 @@ func sameSessionLineage(a, b model.Session) bool {
 	if hasExplicitLineageLink(a, b) || search.CopyOf(a, b) || search.CopyOf(b, a) {
 		return true
 	}
+	if distinctMigratedOrigins(a.ID, b.ID) {
+		return false
+	}
 	sameProject := a.Project == b.Project ||
 		query.ProjectMatches(a.Project, a.From, b.Project) ||
 		query.ProjectMatches(b.Project, b.From, a.Project)
 	return sameProject && !a.Started.IsZero() && !b.Started.IsZero() &&
 		a.Started.Truncate(time.Second).Equal(b.Started.Truncate(time.Second))
-}
-
-func agentHitSubsumedBy(cand, src search.Hit) bool {
-	if len(cand.Session.Messages) == 0 || len(src.Session.Messages) == 0 {
-		return false
-	}
-	if !sameSessionLineage(cand.Session, src.Session) {
-		return false
-	}
-	explicitLink := hasExplicitLineageLink(cand.Session, src.Session)
-	maxRunes := 0
-	for _, mc := range cand.Session.Messages {
-		matched := false
-		for _, ms := range src.Session.Messages {
-			if mc.Role != ms.Role || !messageSubsumed(mc.Text, ms.Text) {
-				continue
-			}
-			if !explicitLink && (mc.Time.IsZero() || ms.Time.IsZero() || !mc.Time.Truncate(time.Second).Equal(ms.Time.Truncate(time.Second))) {
-				continue
-			}
-			matched = true
-			break
-		}
-		if !matched {
-			return false
-		}
-		norm, _ := normDedupText(mc.Text)
-		if n := utf8.RuneCountInString(norm); n > maxRunes {
-			maxRunes = n
-		}
-	}
-	return explicitLink || maxRunes >= minImplicitDedupRunes
 }
 
 const maxLineageFullReads = 32
@@ -629,51 +604,55 @@ func preferLineageSource(cand, cur model.Session, resolvePair func(a, b model.Se
 	return substantiveCopyOf(curFull, candFull)
 }
 
-func collapseLineageHits[T any](dir string, hits []T, sessionOf func(T) model.Session, subsumedBy func(cand, src T) bool) []T {
+func collapseLineageHits[T any](dir string, hits []T, sessionOf func(T) model.Session, msgSetOf func(idx int) *prepMsgSet, subsumedBy func(candIdx, srcIdx int) bool) []T {
 	if len(hits) < 2 {
 		return hits
 	}
+	ss := make([]model.Session, len(hits))
+	for i, h := range hits {
+		ss[i] = sessionOf(h)
+	}
+	comps := lineageComponents(ss)
+	if len(comps) == len(hits) {
+		return hits
+	}
 	resolvePair := newLineagePairResolver(dir)
-	dominates := func(winner, loser T, winIfTied bool) bool {
-		if !subsumedBy(loser, winner) {
+	dominates := func(winIdx, loseIdx int, winIfTied bool) bool {
+		if !subsumedBy(loseIdx, winIdx) {
 			return false
 		}
-		if !subsumedBy(winner, loser) {
+		if !subsumedBy(winIdx, loseIdx) {
 			return true
 		}
 		if winIfTied {
-			return !preferLineageSource(sessionOf(loser), sessionOf(winner), resolvePair)
+			return !preferLineageSource(ss[loseIdx], ss[winIdx], resolvePair)
 		}
-		return preferLineageSource(sessionOf(winner), sessionOf(loser), resolvePair)
+		return preferLineageSource(ss[winIdx], ss[loseIdx], resolvePair)
 	}
-	kept := make([]T, 0, len(hits))
-	for _, h := range hits {
-		subsumed := false
-		for _, k := range kept {
-			if dominates(k, h, true) {
-				subsumed = true
-				break
-			}
-		}
-		if subsumed {
+	outSlot := make([]int, len(hits))
+	for i := range outSlot {
+		outSlot[i] = -1
+	}
+	active := make([]bool, len(hits))
+	for _, comp := range comps {
+		if len(comp) == 1 {
+			outSlot[comp[0]] = comp[0]
 			continue
 		}
-		replaced := false
-		out := kept[:0]
-		for _, k := range kept {
-			if dominates(h, k, false) {
-				if !replaced {
-					out = append(out, h)
-					replaced = true
-				}
-				continue
-			}
-			out = append(out, k)
+		tracker := newCompKeptTracker(len(comp), active)
+		for _, idx := range comp {
+			tracker.insert(idx, msgSetOf(idx), dominates)
 		}
-		if !replaced {
-			out = append(out, h)
+		for _, k := range tracker.kept {
+			outSlot[k.slot] = k.idx
+			active[k.idx] = false
 		}
-		kept = out
+	}
+	kept := make([]T, 0, len(hits))
+	for _, idx := range outSlot {
+		if idx >= 0 {
+			kept = append(kept, hits[idx])
+		}
 	}
 	return kept
 }
@@ -681,7 +660,27 @@ func collapseLineageHits[T any](dir string, hits []T, sessionOf func(T) model.Se
 // collapseRedundantAgentHits collapses diverged sibling forks and cross-harness
 // migration copies whose matched turns are wholly subsumed by another hit.
 func collapseRedundantAgentHits(dir string, hits []search.Hit) []search.Hit {
-	return collapseLineageHits(dir, hits, func(h search.Hit) model.Session { return h.Session }, agentHitSubsumedBy)
+	var prep []*prepAgentHit
+	var cache normCache
+	getPrep := func(i int) *prepAgentHit {
+		if prep == nil {
+			prep = make([]*prepAgentHit, len(hits))
+			cache = make(normCache, len(hits)*4)
+		}
+		if prep[i] == nil {
+			prep[i] = newPrepAgentHit(hits[i].Session, cache)
+		}
+		return prep[i]
+	}
+	return collapseLineageHits(
+		dir,
+		hits,
+		func(h search.Hit) model.Session { return h.Session },
+		func(idx int) *prepMsgSet { return getPrep(idx).msgs },
+		func(candIdx, srcIdx int) bool {
+			return prepAgentHitSubsumedBy(getPrep(candIdx), getPrep(srcIdx))
+		},
+	)
 }
 
 func sessionWroteBlameTarget(s model.Session, target search.BlameTarget) bool {
@@ -704,69 +703,30 @@ func targetRelatedMessages(s model.Session, target search.BlameTarget) []model.M
 	return rel
 }
 
-func firstSubstantiveTurn(s model.Session) (string, bool) {
-	for _, m := range s.Messages {
-		if m.Role != "user" && m.Role != "assistant" {
-			continue
-		}
-		norm, _ := normDedupText(m.Text)
-		if utf8.RuneCountInString(norm) >= minImplicitDedupRunes {
-			return m.Text, true
-		}
-	}
-	return "", false
-}
-
-func blameHitSubsumedBy(cand, src search.BlameHit, target search.BlameTarget) bool {
-	if !sameSessionLineage(cand.Session, src.Session) {
-		return false
-	}
-	if sessionWroteBlameTarget(cand.Session, target) && !sessionWroteBlameTarget(src.Session, target) {
-		return false
-	}
-	explicitLink := hasExplicitLineageLink(cand.Session, src.Session)
-	if !explicitLink {
-		firstC, okC := firstSubstantiveTurn(cand.Session)
-		firstS, okS := firstSubstantiveTurn(src.Session)
-		if !okC || !okS || (!messageSubsumed(firstC, firstS) && !messageSubsumed(firstS, firstC)) {
-			return false
-		}
-	}
-	candMsgs := targetRelatedMessages(cand.Session, target)
-	srcMsgs := targetRelatedMessages(src.Session, target)
-	if len(candMsgs) == 0 || len(srcMsgs) == 0 {
-		return false
-	}
-	maxRunes := 0
-	for _, mc := range candMsgs {
-		matched := false
-		for _, ms := range srcMsgs {
-			if mc.Role != ms.Role || !messageSubsumed(mc.Text, ms.Text) {
-				continue
-			}
-			if !explicitLink && !mc.Time.IsZero() && !ms.Time.IsZero() && !mc.Time.Truncate(time.Second).Equal(ms.Time.Truncate(time.Second)) {
-				continue
-			}
-			matched = true
-			break
-		}
-		if !matched {
-			return false
-		}
-		norm, _ := normDedupText(mc.Text)
-		if n := utf8.RuneCountInString(norm); n > maxRunes {
-			maxRunes = n
-		}
-	}
-	return explicitLink || maxRunes >= minImplicitDedupRunes
-}
-
 // collapseRedundantBlameHits collapses diverged sibling forks and cross-harness
 // migration copies whose file-related turns are subsumed by another blame hit.
 func collapseRedundantBlameHits(dir string, hits []search.BlameHit, target search.BlameTarget) []search.BlameHit {
-	return collapseLineageHits(dir, hits, func(h search.BlameHit) model.Session { return h.Session }, func(cand, src search.BlameHit) bool {
-		return blameHitSubsumedBy(cand, src, target)
-	})
+	var prep []*prepBlameHit
+	var cache normCache
+	getPrep := func(i int) *prepBlameHit {
+		if prep == nil {
+			prep = make([]*prepBlameHit, len(hits))
+			cache = make(normCache, len(hits)*4)
+		}
+		if prep[i] == nil {
+			prep[i] = newPrepBlameHit(hits[i].Session, target, cache)
+		}
+		return prep[i]
+	}
+	return collapseLineageHits(
+		dir,
+		hits,
+		func(h search.BlameHit) model.Session { return h.Session },
+		func(idx int) *prepMsgSet { return getPrep(idx).relSet },
+		func(candIdx, srcIdx int) bool {
+			return prepBlameHitSubsumedBy(getPrep(candIdx), getPrep(srcIdx))
+		},
+	)
 }
 
 // dropIdenticalImportedTwins removes an imported sync copy (OrigID != "") when
