@@ -27,7 +27,7 @@ func TestClaudeSessionKeyStripsBOM(t *testing.T) {
 		"a second mark": "\ufeff\ufeff" + claudeKeyA,
 	}
 	for name, line := range cases {
-		key, ok := claudeSessionKey([]byte(line))
+		key, ok := claudeSessionKey(trimJSONSpace([]byte(line)))
 		if name == "a second mark" {
 			// One mark is what an editor writes; a second makes the JSON invalid.
 			if ok {
@@ -45,7 +45,7 @@ func TestClaudeSessionKeyStripsBOM(t *testing.T) {
 // read from its first byte: the last record naming the session wins.
 func forwardClaudeKey(body []byte, end int64) (key string, found bool) {
 	for _, line := range bytes.Split(body[:end], []byte("\n")) {
-		if k, ok := claudeSessionKey(line); ok {
+		if k, ok := claudeSessionKey(trimJSONSpace(line)); ok {
 			found = true
 			if k != "" {
 				key = k
@@ -56,15 +56,16 @@ func forwardClaudeKey(body []byte, end int64) (key string, found bool) {
 }
 
 // forwardClaudeSameSession is claudeSameSession read forwards, over the bytes
-// rather than through the chunked backward scan.
-func forwardClaudeSameSession(body []byte, offset int64) bool {
+// rather than through the chunked backward scan. stem is the file's name
+// without .jsonl, as claudeSameSession takes it: a hardcoded stem here made the
+// oracle disagree with the real path for any file not named that.
+func forwardClaudeSameSession(body []byte, stem string, offset int64) bool {
 	if offset <= 0 {
 		return true
 	}
-	stem := strings.TrimSuffix(filepath.Base("c.jsonl"), ".jsonl")
 	tail, seen := "", false
 	for _, line := range bytes.Split(body[offset:], []byte("\n")) {
-		if k, ok := claudeSessionKey(line); ok {
+		if k, ok := claudeSessionKey(trimJSONSpace(line)); ok {
 			seen = true
 			if k != "" {
 				tail = k
@@ -124,7 +125,7 @@ func checkClaudeBackward(t *testing.T, name string, body []byte) {
 		if key, found := lastClaudeKeyBefore(p, end); key != wantKey || found != wantFound {
 			t.Fatalf("%s at %d: lastClaudeKeyBefore = %q %v, want %q %v", name, end, key, found, wantKey, wantFound)
 		}
-		if got, want := claudeSameSession(p, end), forwardClaudeSameSession(body, end); got != want {
+		if got, want := claudeSameSession(p, end), forwardClaudeSameSession(body, strings.TrimSuffix(filepath.Base(p), ".jsonl"), end); got != want {
 			t.Fatalf("%s at %d: claudeSameSession = %v, want %v", name, end, got, want)
 		}
 	}
@@ -190,9 +191,48 @@ func FuzzLastClaudeKeyBefore(f *testing.F) {
 			if key, found := lastClaudeKeyBefore(p, end); key != wantKey || found != wantFound {
 				t.Fatalf("end %d: lastClaudeKeyBefore = %q %v, want %q %v", end, key, found, wantKey, wantFound)
 			}
-			if got, want := claudeSameSession(p, end), forwardClaudeSameSession(body, end); got != want {
+			if got, want := claudeSameSession(p, end), forwardClaudeSameSession(body, strings.TrimSuffix(filepath.Base(p), ".jsonl"), end); got != want {
 				t.Fatalf("end %d: claudeSameSession = %v, want %v", end, got, want)
 			}
 		}
 	})
+}
+
+// A tail line that starts with a second BOM is unreadable to the parser, and
+// must stay unreadable here: scanJSONLBytes already trimmed it once, so
+// trimming again read it as a different session and claudeSameSession said
+// false where every other path skips the record.
+func TestClaudeSameSessionTrimsTheTailLineOnce(t *testing.T) {
+	head := claudeKeyA + "\n"
+	body := []byte(head + "\ufeff\ufeff" + claudeKeyB + "\n")
+	p := filepath.Join(t.TempDir(), "f.jsonl")
+	if err := os.WriteFile(p, body, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	offset := int64(len(head))
+	if got := claudeSameSession(p, offset); !got {
+		t.Errorf("claudeSameSession = false, want true: the double-BOM line is unreadable, not a session change")
+	}
+	if got, want := claudeSameSession(p, offset), forwardClaudeSameSession(body, "f", offset); got != want {
+		t.Errorf("claudeSameSession = %v, forward scan = %v", got, want)
+	}
+}
+
+// A tail record that carries no id falls back to the file's own stem on both
+// paths. The oracle used to hardcode "c.jsonl", so a file named anything else
+// reported a session change the real path does not see.
+func TestClaudeSameSessionStemMatchesForwardScan(t *testing.T) {
+	head := `{"type":"user","sessionId":"f"}` + "\n"
+	body := []byte(head + claudeKeyNo + "\n")
+	p := filepath.Join(t.TempDir(), "f.jsonl")
+	if err := os.WriteFile(p, body, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	offset := int64(len(head))
+	if got := claudeSameSession(p, offset); !got {
+		t.Errorf("claudeSameSession = false, want true: the tail names no id, so both sides use the stem")
+	}
+	if got, want := claudeSameSession(p, offset), forwardClaudeSameSession(body, "f", offset); got != want {
+		t.Errorf("claudeSameSession = %v, forward scan = %v", got, want)
+	}
 }

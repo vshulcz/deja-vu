@@ -14,10 +14,12 @@ import (
 // the parser reads it: a sidechain's agent and the parent it names, or the
 // sessionId. ok is false for a record the parser skips; a record it reads that
 // carries no id gives "" and ok, and leaves the identity as it was.
+//
+// line must already be trimmed of outer space and a leading BOM (trimJSONSpace).
+// Every caller trims once, at the bytes it reads; trimming again here read a
+// "\ufeff\ufeff…" line as valid JSON where the parser skips it, so the two
+// paths disagreed about the session.
 func claudeSessionKey(line []byte) (key string, ok bool) {
-	// trimJSONSpace drops the BOM an editor may leave on the first record, so
-	// a BOM-prefixed opening record still names the session (#6696).
-	line = trimJSONSpace(line)
 	if !bytes.Contains(line, []byte(`"type"`)) {
 		return "", false
 	}
@@ -86,8 +88,9 @@ func lastClaudeKeyBefore(path string, end int64) (key string, found bool) {
 	}
 	defer func() { _ = f.Close() }()
 	// check reports whether line names the session, noting one that takes part.
+	// The bytes here are raw chunks, so this is where the line is trimmed.
 	check := func(line []byte) bool {
-		k, ok := claudeSessionKey(line)
+		k, ok := claudeSessionKey(trimJSONSpace(line))
 		if ok && k != "" {
 			key = k
 			return true
