@@ -142,13 +142,20 @@ func decodeFreeHandContent(raw json.RawMessage) string {
 		return ""
 	}
 	if trimmed[0] == '[' {
-		var blocks []struct {
-			Text string `json:"text"`
-		}
+		var blocks []json.RawMessage
 		if err := json.Unmarshal(trimmed, &blocks); err == nil {
 			parts := make([]string, 0, len(blocks))
 			for _, b := range blocks {
-				if t := strings.TrimSpace(b.Text); t != "" {
+				var text string
+				if json.Unmarshal(b, &text) != nil {
+					var block struct {
+						Text string `json:"text"`
+					}
+					if json.Unmarshal(b, &block) == nil {
+						text = block.Text
+					}
+				}
+				if t := strings.TrimSpace(text); t != "" {
 					parts = append(parts, t)
 				}
 			}
@@ -161,11 +168,11 @@ func decodeFreeHandContent(raw json.RawMessage) string {
 func readFreeHandMeta(dir string) freehandSessionMeta {
 	var meta freehandSessionMeta
 	if b, err := os.ReadFile(filepath.Join(dir, "session.json")); err == nil {
-		_ = json.Unmarshal(b, &meta)
+		_ = json.Unmarshal(trimBOM(b), &meta)
 	}
 	if b, err := os.ReadFile(filepath.Join(dir, ".state", "meta.json")); err == nil {
 		var state freehandSessionMeta
-		if json.Unmarshal(b, &state) == nil {
+		if json.Unmarshal(trimBOM(b), &state) == nil {
 			if meta.ID == "" {
 				meta.ID = state.ID
 			}
@@ -206,7 +213,7 @@ func ParseFreeHandSession(path string) ([]model.Session, error) {
 	if err != nil {
 		return nil, err
 	}
-	trimmed := bytes.TrimSpace(raw)
+	trimmed := bytes.TrimSpace(trimBOM(raw))
 	if len(trimmed) == 0 {
 		return nil, nil
 	}
@@ -244,7 +251,7 @@ func ParseFreeHandSession(path string) ([]model.Session, error) {
 	}
 
 	started := parseFreeHandTimestamp(meta.Created)
-	var updated time.Time
+	var earliest, updated time.Time
 	var msgs []model.Message
 	for _, item := range items {
 		role := strings.ToLower(strings.TrimSpace(item.Role))
@@ -262,10 +269,12 @@ func ParseFreeHandSession(path string) ([]model.Session, error) {
 		}
 		ts := parseFreeHandTimestamp(firstNonEmpty(item.Timestamp, item.Time, item.Created))
 		if !ts.IsZero() {
-			if started.IsZero() {
-				started = ts
+			if earliest.IsZero() || ts.Before(earliest) {
+				earliest = ts
 			}
-			updated = ts
+			if updated.IsZero() || ts.After(updated) {
+				updated = ts
+			}
 		}
 		msgs = append(msgs, model.Message{
 			Role: role,
@@ -275,6 +284,9 @@ func ParseFreeHandSession(path string) ([]model.Session, error) {
 	}
 	if len(msgs) == 0 {
 		return nil, nil
+	}
+	if started.IsZero() {
+		started = earliest
 	}
 
 	if fi, err := os.Stat(path); err == nil {
