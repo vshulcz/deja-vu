@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -527,6 +528,11 @@ func firstDeniedDir(paths []string) (string, bool) {
 	visited := 0
 	whole := true
 	home := sources.Home()
+	gemRoot := filepath.Clean(sources.GeminiRoot())
+	agyRoots := sources.AntigravityRoots()
+	for i, ar := range agyRoots {
+		agyRoots[i] = filepath.Clean(ar)
+	}
 	for _, root := range paths {
 		// aider's root is the home directory itself: any locked directory
 		// anywhere under $HOME would be blamed on aider, and the walk would
@@ -534,6 +540,9 @@ func firstDeniedDir(paths []string) (string, bool) {
 		if root == "" || root == home {
 			continue
 		}
+		cleanRoot := filepath.Clean(root)
+		isGem := gemRoot != "" && cleanRoot == gemRoot
+		isAgy := slices.Contains(agyRoots, cleanRoot)
 		denied := ""
 		_ = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 			if err != nil {
@@ -545,6 +554,14 @@ func firstDeniedDir(paths []string) (string, bool) {
 			}
 			if !d.IsDir() {
 				return nil
+			}
+			if p != root {
+				if isGem && filepath.Dir(p) == cleanRoot && d.Name() != "tmp" {
+					return filepath.SkipDir
+				}
+				if isAgy && sources.AntigravitySkipUnplacedDir(root, p) {
+					return filepath.SkipDir
+				}
 			}
 			if visited++; visited > budget {
 				whole = false

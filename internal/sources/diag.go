@@ -218,6 +218,60 @@ func DiagRestore(s DiagState) {
 	maps.Copy(diagStalled, s.stalled)
 }
 
+// DiagPathState is a saved snapshot of per-path diagnostics held aside by DiagSavePath.
+type DiagPathState struct {
+	path         string
+	malformed    int
+	hadMalformed bool
+	failed       string
+	hadFailed    bool
+	reason       string
+	hadReason    bool
+	records      map[string]string
+	hadRecords   bool
+	noZstd       bool
+	hadNoZstd    bool
+	stalled      time.Duration
+	hadStalled   bool
+}
+
+// DiagSavePath copies the diagnostics recorded so far for path so a retried or aborted read can roll them back.
+func DiagSavePath(path string) DiagPathState {
+	diagMu.Lock()
+	defer diagMu.Unlock()
+	s := DiagPathState{path: path}
+	s.malformed, s.hadMalformed = diagMalformed[path]
+	s.failed, s.hadFailed = diagFailed[path]
+	s.reason, s.hadReason = diagReasons[path]
+	if recs, ok := diagRecords[path]; ok {
+		s.records = maps.Clone(recs)
+		s.hadRecords = true
+	}
+	s.noZstd, s.hadNoZstd = diagZstdMissing[path]
+	s.stalled, s.hadStalled = diagStalled[path]
+	return s
+}
+
+func restoreDiagEntry[V any](m map[string]V, path string, val V, had bool) {
+	if had {
+		m[path] = val
+	} else {
+		delete(m, path)
+	}
+}
+
+// DiagRestorePath puts back the per-path diagnostics saved by DiagSavePath.
+func DiagRestorePath(s DiagPathState) {
+	diagMu.Lock()
+	defer diagMu.Unlock()
+	restoreDiagEntry(diagMalformed, s.path, s.malformed, s.hadMalformed)
+	restoreDiagEntry(diagFailed, s.path, s.failed, s.hadFailed)
+	restoreDiagEntry(diagReasons, s.path, s.reason, s.hadReason)
+	restoreDiagEntry(diagRecords, s.path, maps.Clone(s.records), s.hadRecords)
+	restoreDiagEntry(diagZstdMissing, s.path, s.noZstd, s.hadNoZstd)
+	restoreDiagEntry(diagStalled, s.path, s.stalled, s.hadStalled)
+}
+
 // DiagMalformedCounts returns the malformed-line counts accumulated so far
 // without clearing them. The index narrates each store as it lands, which is
 // before the manifest fold that drains these counters (#1993).

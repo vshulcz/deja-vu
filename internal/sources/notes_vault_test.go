@@ -55,12 +55,16 @@ func TestPersonalNotesEncryptTransparentlyWithVault(t *testing.T) {
 	if writeErr := os.WriteFile(NotesFile(), append(raw, []byte(vault.NoteLinePrefix+"!badb64!\n")...), 0o600); writeErr != nil {
 		t.Fatal(writeErr)
 	}
+	DiagBeginPass()
 	ss, parseErr := ParseNotesFile(NotesFile())
 	if parseErr != nil {
 		t.Fatalf("ParseNotesFile: %v", parseErr)
 	}
 	if len(ss) != 2 {
 		t.Fatalf("parsed %d sessions, want 2: %+v", len(ss), ss)
+	}
+	if got := DiagMalformedCounts()[NotesFile()]; got != 1 {
+		t.Fatalf("DiagMalformedCounts()[NotesFile()] = %d, want 1 for corrupt sealed line with unlocked vault", got)
 	}
 	if got := LoadNotes(); len(got) != 2 {
 		t.Fatalf("LoadNotes = %d sessions, want 2", len(got))
@@ -93,5 +97,52 @@ func TestPersonalNotesEncryptTransparentlyWithVault(t *testing.T) {
 	}
 	if _, err := ForgetPromotedNotes(func(string) bool { return true }); !errors.Is(err, vault.ErrLocked) {
 		t.Fatalf("locked ForgetPromotedNotes = %v, want ErrLocked", err)
+	}
+}
+
+func TestPersonalNotesSkipsSealedLinesWithoutMalformedDiagWhenVaultDisabled(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("HOME", tmp)
+	t.Setenv("USERPROFILE", tmp)
+	t.Setenv("DEJA_VAULT_FILE", filepath.Join(tmp, "vault.json"))
+	t.Setenv("DEJA_VAULT_PASSPHRASE", "")
+	t.Setenv("DEJA_INDEX_DIR", "")
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(tmp, "cache"))
+	t.Setenv("DEJA_NOTES_FILE", filepath.Join(tmp, "notes.jsonl"))
+	t.Setenv("DEJA_REPO_DIR", filepath.Join(tmp, "no-repo"))
+
+	if err := AppendNoteTagged("alpha", "plain visible note", nil, time.Now().UTC()); err != nil {
+		t.Fatalf("AppendNoteTagged: %v", err)
+	}
+	plainRaw, err := os.ReadFile(NotesFile())
+	if err != nil {
+		t.Fatal(err)
+	}
+	withSealed := vault.NoteLinePrefix + "dGVzdA==\n" + "  " + vault.NoteLinePrefix + "dGVzdDI=\n" + string(plainRaw)
+	if writeErr := os.WriteFile(NotesFile(), []byte(withSealed), 0o600); writeErr != nil {
+		t.Fatal(writeErr)
+	}
+
+	DiagBeginPass()
+	ss, parseErr := ParseNotesFile(NotesFile())
+	if parseErr != nil {
+		t.Fatalf("ParseNotesFile: %v", parseErr)
+	}
+	if len(ss) != 1 {
+		t.Fatalf("parsed %d sessions, want 1: %+v", len(ss), ss)
+	}
+	if got := DiagMalformedCounts()[NotesFile()]; got != 0 {
+		t.Fatalf("DiagMalformedCounts()[NotesFile()] = %d, want 0 when vault disabled", got)
+	}
+
+	if writeErr := os.WriteFile(NotesFile(), []byte(withSealed+"not-json\n"), 0o600); writeErr != nil {
+		t.Fatal(writeErr)
+	}
+	DiagBeginPass()
+	if _, parseErr = ParseNotesFile(NotesFile()); parseErr != nil {
+		t.Fatalf("ParseNotesFile with malformed plain line: %v", parseErr)
+	}
+	if got := DiagMalformedCounts()[NotesFile()]; got != 1 {
+		t.Fatalf("DiagMalformedCounts()[NotesFile()] = %d, want 1 for genuine malformed line", got)
 	}
 }

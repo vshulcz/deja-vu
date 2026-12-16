@@ -701,8 +701,13 @@ func canAppendIncremental(changed map[string]FileState, old map[string]FileState
 		// The kind can resume, but this tail may rewrite a record already
 		// stored: a Cherry Studio reply still streaming when the last pass ran
 		// (#4346).
-		if k, ok := kindForPath(p); ok && k.Resumes != nil && !k.Resumes(p, resumeOffset(of)) {
-			return false
+		if k, ok := kindForPath(p); ok && k.Resumes != nil {
+			savedDiag := sources.DiagSavePath(p)
+			resumes := k.Resumes(p, resumeOffset(of))
+			sources.DiagRestorePath(savedDiag)
+			if !resumes {
+				return false
+			}
 		}
 	}
 	return true
@@ -752,11 +757,13 @@ func readAsWalked(p string, f FileState) bool {
 // stated and read again, twice at most, and then left for the next pass.
 // again reports a read at a state other than f.
 func readSettled(p string, f FileState, parse func() ([]model.Session, error)) (ss []model.Session, at FileState, again bool, err error) {
+	savedDiag := sources.DiagSavePath(p)
 	for try := 0; ; try++ {
 		ss, err = parse()
 		if err != nil || readAsWalked(p, f) {
 			return ss, f, try > 0, err
 		}
+		sources.DiagRestorePath(savedDiag)
 		fi, serr := os.Lstat(p)
 		if try == 2 || serr != nil || !fi.Mode().IsRegular() {
 			return nil, f, false, errChangedWhileRead
