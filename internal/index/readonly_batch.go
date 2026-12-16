@@ -33,15 +33,18 @@ type cooccurBatchState struct {
 }
 
 type batchRecordOffsets struct {
-	missing   bool
-	logPath   string
-	logSize   int64
-	covered   int64
-	records   int64
-	bytes     []byte
-	nkeys     int
-	dirStart  int
-	dataStart int
+	missing     bool
+	logPath     string
+	logSize     int64
+	covered     int64
+	records     int64
+	bytes       []byte
+	nkeys       int
+	dirStart    int
+	dataStart   int
+	tailReady   bool
+	tailRecords int64
+	tailByKey   map[string][]int64
 }
 
 type dirBatchCache struct {
@@ -366,4 +369,45 @@ func storeBatchRecOffsets(dir string, ro *batchRecordOffsets) {
 	}
 	dc := batchDirCacheLocked(norm, ep)
 	dc.recOffsets = ro
+}
+
+func batchRecOffsetsTail(dir, logPath string, logSize, covered int64) (map[string][]int64, int64, bool) {
+	norm, ep, ok := batchNormAndEpoch(dir, false)
+	if !ok {
+		return nil, 0, false
+	}
+	readOnlyBatchMu.Lock()
+	defer readOnlyBatchMu.Unlock()
+	dc := getBatchDirLocked(norm, ep)
+	if dc == nil || dc.recOffsets == nil || dc.recOffsets.missing {
+		return nil, 0, false
+	}
+	ro := dc.recOffsets
+	if ro.logPath != logPath || ro.logSize != logSize || ro.covered != covered || !ro.tailReady {
+		return nil, 0, false
+	}
+	return ro.tailByKey, ro.tailRecords, true
+}
+
+func storeBatchRecOffsetsTail(dir, logPath string, logSize, covered, tailRecords int64, tail map[string][]int64) {
+	norm, ep, ok := batchNormAndEpoch(dir, true)
+	if !ok {
+		return
+	}
+	readOnlyBatchMu.Lock()
+	defer readOnlyBatchMu.Unlock()
+	if !inReadOnlyBatch() {
+		return
+	}
+	dc := batchDirCacheLocked(norm, ep)
+	if dc.recOffsets == nil || dc.recOffsets.missing {
+		return
+	}
+	ro := dc.recOffsets
+	if ro.logPath != logPath || ro.logSize != logSize || ro.covered != covered {
+		return
+	}
+	ro.tailReady = true
+	ro.tailRecords = tailRecords
+	ro.tailByKey = tail
 }

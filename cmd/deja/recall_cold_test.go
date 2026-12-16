@@ -281,3 +281,99 @@ func TestRecallConclusionLinesMarathonSessionBoundsDecode(t *testing.T) {
 	}
 	_ = full
 }
+
+func TestAttachAnswersMarathonSkipsMiddleInflation(t *testing.T) {
+	hermeticEnv(t)
+	claudeRoot := os.Getenv("DEJA_CLAUDE_ROOT")
+	slugDir := filepath.Join(claudeRoot, "-work-marathon-attach")
+	if err := os.MkdirAll(slugDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cwd := "/work/marathon-attach"
+	t0 := time.Date(2026, 9, 21, 10, 0, 0, 0, time.UTC)
+	pad := strings.Repeat("socket-retry-padding-", 35)
+
+	var sb strings.Builder
+	for i := range 150 {
+		ts := t0.Add(time.Duration(i*5) * time.Second)
+		switch i {
+		case 5:
+			appendClaudeTurnJSONL(&sb, "m-ans", cwd,
+				"investigate quokkaring buffer starvation",
+				"Resolved quokkaring buffer starvation by preallocating the ring.",
+				ts)
+		case 40:
+			appendClaudeTurnJSONL(&sb, "m-ans", cwd,
+				"adjust unrelated background socket interval",
+				"UNRELATED_TURN_MARKER background check "+pad,
+				ts)
+		default:
+			var varPad strings.Builder
+			for j := range 28 {
+				fmt.Fprintf(&varPad, "step%d-%d ", i*37+j, (i*97+j*53)%991)
+			}
+			appendClaudeTurnJSONL(&sb, "m-ans", cwd,
+				fmt.Sprintf("unrelated housekeeping task %d %s", i, varPad.String()),
+				fmt.Sprintf("Completed housekeeping step %d %s", i, varPad.String()),
+				ts)
+		}
+	}
+	ansPath := filepath.Join(slugDir, "m-ans.jsonl")
+	if err := os.WriteFile(ansPath, []byte(sb.String()), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	dir := index.DefaultDir()
+	if err := index.Ensure(dir, "", true, nil); err != nil {
+		t.Fatalf("index.Ensure 1: %v", err)
+	}
+
+	// Append a small turn + tail session so records.bin holds an uncovered tail (< 4 MiB).
+	var tailSB strings.Builder
+	appendClaudeTurnJSONL(&tailSB, "m-ans", cwd,
+		"follow up after preallocating",
+		"Ring remained steady under load.",
+		t0.Add(150*5*time.Second))
+	f, err := os.OpenFile(ansPath, os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, werr := f.WriteString(tailSB.String()); werr != nil {
+		_ = f.Close()
+		t.Fatal(werr)
+	}
+	if cerr := f.Close(); cerr != nil {
+		t.Fatal(cerr)
+	}
+	var otherSB strings.Builder
+	appendClaudeTurnJSONL(&otherSB, "m-tail", cwd, "ping tail session", "pong tail", t0.Add(151*5*time.Second))
+	if werr := os.WriteFile(filepath.Join(slugDir, "m-tail.jsonl"), []byte(otherSB.String()), 0o600); werr != nil {
+		t.Fatal(werr)
+	}
+	if eerr := index.Ensure(dir, "", true, nil); eerr != nil {
+		t.Fatalf("index.Ensure 2: %v", eerr)
+	}
+
+	// Corrupt turn 40's deflated assistant record; attachAnswers must not inflate unrelated middle turns.
+	corruptRecordsContaining(t, filepath.Join(dir, "records.bin"), []byte("UNRELATED_TURN_MARKER"))
+
+	for _, held := range []int{0, 302} {
+		hits := []search.Hit{{
+			Session: model.Session{
+				Harness: "claude",
+				ID:      "m-ans",
+				Held:    held,
+				Messages: []model.Message{
+					{Role: "user", Text: "investigate quokkaring buffer starvation", Time: t0.Add(5 * 5 * time.Second)},
+				},
+			},
+			Snippets: []string{"investigate quokkaring buffer starvation"},
+		}}
+		attachAnswers(dir, hits)
+		if len(hits[0].Snippets) != 2 ||
+			!strings.Contains(hits[0].Snippets[1], "→ ") ||
+			!strings.Contains(hits[0].Snippets[1], "preallocating the ring") {
+			t.Fatalf("held=%d: attachAnswers failed on marathon with corrupted middle turn: snippets=%v", held, hits[0].Snippets)
+		}
+	}
+}

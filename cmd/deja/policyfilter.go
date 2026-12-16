@@ -25,13 +25,33 @@ func policyAllowsProject(pol policy.Policy, activation, project string) bool {
 // so any caller that hand-rolls only one or two of these gates leaks excluded
 // or ignored sessions onto status bars, blame hints, orient counts, or recap notes.
 func metaVisible(pol policy.Policy, activation string, m index.SessionMeta) bool {
-	if sources.HarnessExcluded(m.Harness) || pol.Ignored(m.Path, m.Project) {
+	return newMetaFilter(pol, activation).allow(m)
+}
+
+type metaFilter struct {
+	pol        policy.Policy
+	activation string
+	excluded   map[string]bool
+	client     string
+}
+
+func newMetaFilter(pol policy.Policy, activation string) metaFilter {
+	return metaFilter{
+		pol:        pol,
+		activation: activation,
+		excluded:   sources.ExcludedHarnesses(),
+		client:     activeClientForPolicy(),
+	}
+}
+
+func (f metaFilter) allow(m index.SessionMeta) bool {
+	if sources.HarnessExcludedIn(f.excluded, m.Harness) || f.pol.Ignored(m.Path, m.Project) {
 		return false
 	}
-	if !pol.AllowsClientProject(activeClientForPolicy(), m.Project) {
+	if !f.pol.AllowsClientProject(f.client, m.Project) {
 		return false
 	}
-	return activation == "" || pol.Allows(activation, m.Project)
+	return f.activation == "" || f.pol.Allows(f.activation, m.Project)
 }
 
 // metaVisibleAllow is metaVisible when the caller supplies a custom project

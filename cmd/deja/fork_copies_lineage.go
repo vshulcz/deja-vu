@@ -4,7 +4,6 @@ import (
 	"slices"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/vshulcz/deja-vu/internal/model"
 	"github.com/vshulcz/deja-vu/internal/query"
@@ -224,13 +223,21 @@ type normEntry struct {
 type normCache map[string]normEntry
 
 func (c normCache) lookup(raw string) normEntry {
+	if len(raw) > 4096 {
+		norm, runeLen, trunc := normDedupTextRunes(raw)
+		return normEntry{
+			norm:      norm,
+			runeLen:   runeLen,
+			truncated: trunc,
+		}
+	}
 	if e, ok := c[raw]; ok {
 		return e
 	}
-	norm, trunc := normDedupText(raw)
+	norm, runeLen, trunc := normDedupTextRunes(raw)
 	e := normEntry{
 		norm:      norm,
-		runeLen:   utf8.RuneCountInString(norm),
+		runeLen:   runeLen,
 		truncated: trunc,
 	}
 	c[raw] = e
@@ -495,10 +502,10 @@ type prepAgentHit struct {
 	msgs *prepMsgSet
 }
 
-func newPrepAgentHit(s model.Session, cache normCache) *prepAgentHit {
+func newPrepAgentHitWithSession(ls *prepLineageSession, cache normCache) *prepAgentHit {
 	return &prepAgentHit{
-		sess: prepareLineageSession(s),
-		msgs: newPrepMsgSet(s.Messages, cache),
+		sess: ls,
+		msgs: newPrepMsgSet(ls.s.Messages, cache),
 	}
 }
 
@@ -521,14 +528,14 @@ type prepBlameHit struct {
 	relSet       *prepMsgSet
 }
 
-func newPrepBlameHit(s model.Session, target search.BlameTarget, cache normCache) *prepBlameHit {
-	ft, ok := prepFirstSubstantiveTurn(s, cache)
+func newPrepBlameHitWithSession(ls *prepLineageSession, target search.BlameTarget, cache normCache) *prepBlameHit {
+	ft, ok := prepFirstSubstantiveTurn(ls.s, cache)
 	return &prepBlameHit{
-		sess:         prepareLineageSession(s),
-		wroteTarget:  sessionWroteBlameTarget(s, target),
+		sess:         ls,
+		wroteTarget:  sessionWroteBlameTarget(ls.s, target),
 		firstTurn:    ft,
 		hasFirstTurn: ok,
-		relSet:       newPrepMsgSet(targetRelatedMessages(s, target), cache),
+		relSet:       newPrepMsgSet(targetRelatedMessages(ls.s, target), cache),
 	}
 }
 
@@ -636,7 +643,7 @@ func (t *compKeptTracker) evictAndReplace(idx int, victims []int) {
 	t.kept = out
 }
 
-func (t *compKeptTracker) insert(idx int, set *prepMsgSet, dominates func(winIdx, loseIdx int, winIfTied bool) bool) {
+func (t *compKeptTracker) insert(idx int, set *prepMsgSet, dominates func(winIdx, loseIdx int, winIfTied bool) bool, registerForMore bool) {
 	if len(set.msgs) == 0 {
 		t.active[idx] = true
 		t.kept = append(t.kept, lineageSlot{slot: idx, idx: idx})
@@ -651,5 +658,9 @@ func (t *compKeptTracker) insert(idx int, set *prepMsgSet, dominates func(winIdx
 	} else {
 		t.evictAndReplace(idx, victims)
 	}
-	t.register(idx, set)
+	if registerForMore {
+		t.register(idx, set)
+	} else {
+		t.active[idx] = true
+	}
 }

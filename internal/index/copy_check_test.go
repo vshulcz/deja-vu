@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -419,4 +420,145 @@ func TestCopyCheckEdgeAndFallbackCases(t *testing.T) {
 	if _, _, derr := copyCheckSessionsIn(shortDir, m, []SessionMeta{m.Sessions["claude:short-1"]}); derr == nil {
 		t.Fatal("expected open error when records.bin is missing")
 	}
+}
+
+func TestFindManyForCopyCheckAndConclusionsWithUncoveredTail(t *testing.T) {
+	h := newTwoWayEnv(t)
+	t0 := time.Date(2026, 9, 22, 8, 0, 0, 0, time.UTC)
+
+	writeClaudeTurn := func(sb *strings.Builder, sid, uText, aText string, ts time.Time) {
+		fmt.Fprintf(sb, `{"type":"user","sessionId":%q,"cwd":"/w/proj","timestamp":%q,"message":{"role":"user","content":%q}}`+"\n",
+			sid, ts.Format(time.RFC3339Nano), uText)
+		fmt.Fprintf(sb, `{"type":"assistant","sessionId":%q,"cwd":"/w/proj","timestamp":%q,"message":{"role":"assistant","content":%q}}`+"\n",
+			sid, ts.Add(time.Second).Format(time.RFC3339Nano), aText)
+	}
+
+	buildMarathonJSONL := func(sid string, turns int) string {
+		var sb strings.Builder
+		pad := strings.Repeat("descriptor-table-padding-", 6)
+		for i := range turns {
+			ts := t0.Add(time.Duration(i*5) * time.Second)
+			uText := fmt.Sprintf("user task %d %s", i, pad)
+			aText := fmt.Sprintf("completed step %d %s", i, pad)
+			if i == 5 {
+				uText = "investigate quokkaring buffer starvation"
+				aText = "Decided to precompute the descriptor sidecar table so cold buffer starvation stops during startup."
+			}
+			writeClaudeTurn(&sb, sid, uText, aText, ts)
+		}
+		return sb.String()
+	}
+
+	// Build initial index with recoffsets.bin covering src-1 and twin-1.
+	srcBody := buildMarathonJSONL("src-1", 135)
+	h.put("proj", "src-1", srcBody)
+	h.put("proj", "twin-1", buildMarathonJSONL("twin-1", 135))
+	dir := filepath.Join(h.tmp, "tail-copy.db")
+	if err := Ensure(dir, "claude", false, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	// Append a tail session and one extra turn to twin-1 below recordOffsetsRefreshFloor
+	// so records.bin extends past recoffsets.bin covered bytes.
+	tailLastTS := t0.Add(135 * 5 * time.Second)
+	var tailCopy strings.Builder
+	writeClaudeTurn(&tailCopy, "tail-copy", "tail copy prompt", "tail copy answer", tailLastTS)
+	h.put("proj", "tail-copy", tailCopy.String())
+
+	var twinUpdated strings.Builder
+	twinUpdated.WriteString(buildMarathonJSONL("twin-1", 135))
+	writeClaudeTurn(&twinUpdated, "twin-1", "follow-up in uncovered tail", "Decided tail-phase optimization holds.", tailLastTS)
+	h.put("proj", "twin-1", twinUpdated.String())
+
+	if err := Ensure(dir, "claude", false, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	rf, err := openIndexFile(filepath.Join(dir, "records.bin"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	roRaw, err := readRecordOffsetsFor(dir, rf, nil)
+	_ = rf.Close()
+	if err != nil {
+		t.Fatalf("readRecordOffsetsFor: %v", err)
+	}
+	if roRaw.covered >= roRaw.logSize {
+		t.Fatalf("expected uncovered tail (covered=%d < logSize=%d)", roRaw.covered, roRaw.logSize)
+	}
+
+	checkCase := func(label string) {
+		t.Helper()
+		scannedBefore := atomic.LoadInt64(&recordOffsetsScanned)
+
+		got, cerr := FindManyForCopyCheck(dir, []Identity{
+			{Harness: "claude", ID: "src-1"},
+			{Harness: "claude", ID: "twin-1"},
+			{Harness: "claude", ID: "tail-copy"},
+		})
+		if cerr != nil || len(got) != 3 {
+			t.Fatalf("%s: FindManyForCopyCheck len=%d err=%v", label, len(got), cerr)
+		}
+		if got[0].Messages[0].Role != "summary" || !strings.HasPrefix(got[0].Messages[0].Text, "copy-shape:") {
+			t.Fatalf("%s: src-1 expected copy-shape summary under uncovered tail, got len=%d first=%+v",
+				label, len(got[0].Messages), got[0].Messages[0])
+		}
+		if got[1].Messages[0].Role != "summary" || !strings.HasPrefix(got[1].Messages[0].Text, "copy-shape:") {
+			t.Fatalf("%s: twin-1 expected copy-shape summary under uncovered tail, got len=%d first=%+v",
+				label, len(got[1].Messages), got[1].Messages[0])
+		}
+		if got[0].Messages[0].Text == got[1].Messages[0].Text {
+			t.Fatalf("%s: twin-1 appended tail turn should diverge copy-shape digest from src-1: %q",
+				label, got[0].Messages[0].Text)
+		}
+		if len(got[2].Messages) != 2 {
+			t.Fatalf("%s: tail-copy len=%d, want 2", label, len(got[2].Messages))
+		}
+		// Confirm twin-1 decoded its LastTurn from the uncovered tail.
+		sawTailTurn := false
+		for _, m := range got[1].Messages {
+			if m.Role == "assistant" && m.Text == "Decided tail-phase optimization holds." {
+				sawTailTurn = true
+			}
+		}
+		if !sawTailTurn {
+			t.Fatalf("%s: expected twin-1 LastTurn from uncovered tail, got %+v", label, got[1].Messages)
+		}
+
+		hitTail := model.Session{
+			Harness:  "claude",
+			ID:       "twin-1",
+			Messages: []model.Message{{Role: "user", Text: "follow-up in uncovered tail", Time: tailLastTS}},
+		}
+		roles := map[string]bool{
+			"user":         true,
+			"assistant":    true,
+			RoleStubOthers: true,
+		}
+		ep, ok, rerr := FindForRecallConclusions(dir, hitTail, []string{"follow-up in uncovered tail"}, 20, false, roles)
+		if rerr != nil || !ok {
+			t.Fatalf("%s: FindForRecallConclusions ok=%v err=%v", label, ok, rerr)
+		}
+		if len(ep.Messages) >= 272 {
+			t.Fatalf("%s: FindForRecallConclusions decoded %d messages instead of bounded episode", label, len(ep.Messages))
+		}
+		sawEpReply := false
+		for _, m := range ep.Messages {
+			if m.Role == "assistant" && m.Text == "Decided tail-phase optimization holds." {
+				sawEpReply = true
+			}
+		}
+		if !sawEpReply {
+			t.Fatalf("%s: missing tail episode assistant reply in %+v", label, ep.Messages)
+		}
+		if atomic.LoadInt64(&recordOffsetsScanned) != scannedBefore {
+			t.Fatalf("%s: reader tail scan mutated recordOffsetsScanned", label)
+		}
+	}
+
+	checkCase("uncached")
+	leave := EnterReadOnlyBatch()
+	defer leave()
+	checkCase("batch-first")
+	checkCase("batch-second")
 }

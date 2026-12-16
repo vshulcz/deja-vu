@@ -1,9 +1,13 @@
 package usage
 
 import (
+	"bufio"
+	"bytes"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
+	"os"
 	"path"
 	"strings"
 	"time"
@@ -70,6 +74,37 @@ func WornSessionsForQuery(indexDir, q string) map[string]int {
 }
 
 // WornSessionsForQuerySince is WornSessionsForQuery for events after since.
+var (
+	kindRecallBytes = []byte(KindRecall)
+	kindBlameBytes  = []byte(KindBlame)
+	jsonEscapeBytes = []byte(`\u`)
+)
+
+func eachWornCandidateEvent(p string, fn func(Event)) {
+	f, err := os.Open(p)
+	if err != nil {
+		return
+	}
+	defer func() { _ = f.Close() }()
+	s := bufio.NewScanner(f)
+	s.Buffer(make([]byte, 4096), 1<<20)
+	for s.Scan() {
+		b := s.Bytes()
+		if !bytes.Contains(b, jsonEscapeBytes) &&
+			!bytes.Contains(b, kindRecallBytes) &&
+			!bytes.Contains(b, kindBlameBytes) {
+			continue
+		}
+		var e Event
+		if json.Unmarshal(b, &e) == nil && e.usable() &&
+			(e.Kind == KindRecall || e.Kind == KindContext || e.Kind == KindBlame) {
+			fn(e)
+		}
+	}
+}
+
+// WornSessionsForQuerySince returns the count of worn recall, context, and blame
+// events matching q's query tags per session ID after since (or all events if since is zero).
 func WornSessionsForQuerySince(indexDir, q string, since time.Time) map[string]int {
 	want := queryTags(indexDir, q)
 	if len(want) == 0 {
@@ -82,17 +117,14 @@ func WornSessionsForQuerySince(indexDir, q string, since time.Time) map[string]i
 
 	out := map[string]int{}
 	lastTags := map[string][]string{}
-	for _, e := range read(Path(indexDir)) {
-		if e.Kind != KindRecall && e.Kind != KindContext && e.Kind != KindBlame {
-			continue
-		}
+	eachWornCandidateEvent(Path(indexDir), func(e Event) {
 		if len(e.QueryTags) > 0 {
 			for _, id := range e.SessionIDs {
 				lastTags[id] = e.QueryTags
 			}
 		}
 		if !since.IsZero() && !e.Time.After(since) {
-			continue
+			return
 		}
 		if len(e.QueryTags) > 0 {
 			if tagsOverlap(e.QueryTags, wantSet) {
@@ -100,7 +132,7 @@ func WornSessionsForQuerySince(indexDir, q string, since time.Time) map[string]i
 					out[id]++
 				}
 			}
-			continue
+			return
 		}
 		if e.Kind == KindContext {
 			for _, id := range e.SessionIDs {
@@ -109,7 +141,7 @@ func WornSessionsForQuerySince(indexDir, q string, since time.Time) map[string]i
 				}
 			}
 		}
-	}
+	})
 	if len(out) == 0 {
 		return nil
 	}

@@ -523,7 +523,6 @@ func tokenHits(s string, want map[string]bool) map[string]bool {
 	if len(want) == 0 {
 		return nil
 	}
-	s = nfcfold.Compose(s)
 	var hit map[string]bool
 	var buf [tokenHitCap]byte
 	n := 0
@@ -540,7 +539,30 @@ func tokenHits(s string, want map[string]bool) map[string]bool {
 		}
 		n = 0
 	}
-	for _, r := range query.Lower(s) {
+	if isASCIIString(s) {
+		for i := range len(s) {
+			c := s[i]
+			if 'A' <= c && c <= 'Z' {
+				c += 'a' - 'A'
+			}
+			if ('a' <= c && c <= 'z') || ('0' <= c && c <= '9') || c == '_' || c == '-' {
+				buf[n] = c
+				n++
+				if n > 64 {
+					flush()
+				}
+			} else {
+				flush()
+			}
+		}
+		flush()
+		return hit
+	}
+	s = nfcfold.Compose(s)
+	for i := 0; i < len(s); {
+		r, w := utf8.DecodeRuneInString(s[i:])
+		i += w
+		r = query.LowerRune(r)
 		if unicode.IsLetter(r) || unicode.IsDigit(r) || r == '_' || r == '-' ||
 			(n > 0 && isMark(r)) {
 			n += utf8.EncodeRune(buf[n:], r)
