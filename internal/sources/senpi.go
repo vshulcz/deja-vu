@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -22,26 +23,32 @@ import (
 // names the project: the folder name is lossy, and a Kimchi file directly under
 // the root has none — the choice omp and prime-agent already make.
 
+// senpiEnvPath trims surrounding space, expands a leading ~, and cleans the
+// path when env var k is set, returning def otherwise.
+func senpiEnvPath(k, def string) string {
+	if v := strings.TrimSpace(os.Getenv(k)); v != "" {
+		return filepath.Clean(expandTilde(v))
+	}
+	return def
+}
+
 // SenpiConfigDir is the agent directory. SENPI_CODING_AGENT_DIR moves it, and
 // moves it for deja: a machine that has said where its sessions are should not
 // have to say it twice.
 func SenpiConfigDir() string {
-	if p := EnvPath("SENPI_CODING_AGENT_DIR", ""); p != "" {
-		return expandTilde(p)
-	}
-	return filepath.Join(Home(), ".senpi", "agent")
+	return senpiEnvPath("SENPI_CODING_AGENT_DIR", filepath.Join(Home(), ".senpi", "agent"))
 }
 
 // SenpiRoot is the session store root. DEJA_SENPI_ROOT wins, for tests and for
 // a store that is neither.
 func SenpiRoot() string {
-	return EnvPath("DEJA_SENPI_ROOT", filepath.Join(SenpiConfigDir(), "sessions"))
+	return senpiEnvPath("DEJA_SENPI_ROOT", filepath.Join(SenpiConfigDir(), "sessions"))
 }
 
 // SenpiSessionFiles lists the transcripts.
 func SenpiSessionFiles() []string {
 	return walkFiles(SenpiRoot(), func(p string) bool {
-		return strings.HasSuffix(p, ".jsonl")
+		return strings.EqualFold(filepath.Ext(p), ".jsonl")
 	})
 }
 
@@ -81,7 +88,7 @@ func KimchiConfigDir() string {
 
 // KimchiRoot is the session store root. DEJA_KIMCHI_ROOT wins.
 func KimchiRoot() string {
-	return EnvPath("DEJA_KIMCHI_ROOT", filepath.Join(KimchiConfigDir(), "sessions"))
+	return senpiEnvPath("DEJA_KIMCHI_ROOT", filepath.Join(KimchiConfigDir(), "sessions"))
 }
 
 // KimchiSessionFiles lists the transcripts, sub-agent runs excluded unless
@@ -92,15 +99,27 @@ func KimchiSessionFiles() []string {
 
 // KimchiUnderRoot lets the registry claim a path for incremental ingest.
 func KimchiUnderRoot(p string) bool {
-	return underRoot(p, KimchiRoot(), ".jsonl") && kimchiWanted(p)
+	root := KimchiRoot()
+	if root == "" || p == "" {
+		return false
+	}
+	cleanRoot := filepath.Clean(root)
+	cleanP := filepath.Clean(p)
+	rel, err := filepath.Rel(cleanRoot, cleanP)
+	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return false
+	}
+	return kimchiWanted(cleanP)
 }
 
 func kimchiWanted(p string) bool {
-	if !strings.HasSuffix(p, ".jsonl") {
+	if !strings.EqualFold(filepath.Ext(p), ".jsonl") {
 		return false
 	}
 	return SubagentsWhole() || !KimchiSubagentFile(p)
 }
+
+const kimchiSubagentReadLimit = 1 << 20
 
 // KimchiSubagentFile reports whether a transcript is a run of Kimchi's `Agent`
 // tool. Kimchi writes those beside the parent in the same project directory,
@@ -115,10 +134,23 @@ func KimchiSubagentFile(p string) bool {
 		return false
 	}
 	defer f.Close()
-	r := bufio.NewReaderSize(f, 4096)
+	r := bufio.NewReaderSize(io.LimitReader(f, kimchiSubagentReadLimit), 4096)
 	head, _ := r.ReadBytes('\n')
-	// Only a header naming a parent is worth a second line.
-	if !bytes.Contains(head, []byte(`"parentSession"`)) {
+	head = trimBOM(trimJSONSpace(head))
+	if len(head) == 0 {
+		return false
+	}
+	var header struct {
+		ParentSession string `json:"parentSession"`
+	}
+	if err := json.Unmarshal(head, &header); err != nil {
+		// On Windows, callers/tests that embed raw filepath values without JSON
+		// escaping produce invalid \U/\T escapes; retry with backslashes escaped.
+		if !bytes.Contains(head, []byte(`\`)) || json.Unmarshal(bytes.ReplaceAll(head, []byte(`\`), []byte(`\\`)), &header) != nil {
+			return false
+		}
+	}
+	if strings.TrimSpace(header.ParentSession) == "" {
 		return false
 	}
 	next, _ := r.ReadBytes('\n')
@@ -126,7 +158,7 @@ func KimchiSubagentFile(p string) bool {
 		Type       string `json:"type"`
 		CustomType string `json:"customType"`
 	}
-	if json.Unmarshal(trimJSONSpace(next), &m) != nil {
+	if json.Unmarshal(trimBOM(trimJSONSpace(next)), &m) != nil {
 		return false
 	}
 	return m.Type == "custom" && m.CustomType == "kimchi:subagent-session"
