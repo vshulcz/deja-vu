@@ -63,7 +63,7 @@ func TestReasonixSidecarMatchesJSONLCaseInsensitively(t *testing.T) {
 			}
 
 			meta := transcript + ".meta"
-			if err := os.WriteFile(meta, []byte(`{"name":"extra"}`), 0o644); err != nil {
+			if err = os.WriteFile(meta, []byte(`{"name":"extra"}`), 0o644); err != nil {
 				t.Fatal(err)
 			}
 			fiMeta, err := os.Lstat(meta)
