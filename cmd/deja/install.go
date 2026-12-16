@@ -301,33 +301,47 @@ func installIndexWarmup(dir string, mcp, hooks, guidance int, summary bool) {
 		}
 		return
 	}
+	hasManifest := index.HasManifest(dir)
+	alreadyBuilt := !built && hasManifest
 	fmt.Fprintf(os.Stderr, "installed: %d MCP, %d hooks, %d guidance files\n", mcp, hooks, guidance)
-	if built {
+	switch {
+	case built:
 		fmt.Fprint(os.Stderr, installBuiltLine(dir))
-	} else if !index.HasManifest(dir) && detected > 0 {
+	case !hasManifest && detected > 0:
 		fmt.Fprintln(os.Stderr, "next: run `deja index` to finish building memory")
-	} else if n := deniedStoreCount(); !pol.SuppressStoreDenied() && !index.HasManifest(dir) && n > 0 {
-		// "no agent history detected" is a claim about the machine, and the
-		// install said it over a store deja is not allowed to open — the very
-		// first step told the newcomer they had nothing, and only doctor, three
-		// commands later, named the permission wall. Same reading as #1020.
-		fmt.Fprintf(os.Stderr, "index: %d agent store%s could not be read (permission denied) — `deja doctor` names %s\n",
-			n, pluralS(n), pluralWhich(n))
-	} else if !index.HasManifest(dir) {
-		fmt.Fprintln(os.Stderr, "index: no agent history detected")
-	} else {
+	case !hasManifest:
+		n := 0
+		if !pol.SuppressStoreDenied() {
+			n = deniedStoreCount()
+		}
+		if n > 0 {
+			// "no agent history detected" is a claim about the machine, and the
+			// install said it over a store deja is not allowed to open — the very
+			// first step told the newcomer they had nothing, and only doctor, three
+			// commands later, named the permission wall. Same reading as #1020.
+			fmt.Fprintf(os.Stderr, "index: %d agent store%s could not be read (permission denied) — `deja doctor` names %s\n",
+				n, pluralS(n), pluralWhich(n))
+		} else {
+			fmt.Fprintln(os.Stderr, "index: no agent history detected")
+		}
+	default:
 		fmt.Fprintln(os.Stderr, "index: already built")
 	}
-	// A question from their own history, already run, beats the placeholder:
-	// the placeholder is the reader's problem to solve at the moment they are
-	// least able to (#575). The placeholder stays for a machine with too little
-	// history to build one from.
-	if p, ok := buildTryPrompt(dir); ok {
-		printTryPrompt(os.Stderr, p)
-	} else {
+	if alreadyBuilt {
 		fmt.Fprintln(os.Stderr, "try: deja \"something you fixed weeks ago\"")
+		printMemoryProofOf(dir, "deja already knows this machine:", nil, "")
+	} else {
+		// A question from their own history, already run, beats the placeholder:
+		// the placeholder is the reader's problem to solve at the moment they are
+		// least able to (#575). The placeholder stays for a machine with too little
+		// history to build one from.
+		if p, ok := buildTryPrompt(dir); ok {
+			printTryPrompt(os.Stderr, p)
+		} else {
+			fmt.Fprintln(os.Stderr, "try: deja \"something you fixed weeks ago\"")
+		}
+		printInstallProof(dir)
 	}
-	printInstallProof(dir)
 	fmt.Fprintln(os.Stderr, "more: `deja` (search) · `deja handoff --to <agent>` · `deja sync ssh <host>` · github.com/vshulcz/deja-vu")
 }
 

@@ -41,19 +41,20 @@ func openPersonalNoteLine(dek, line []byte) ([]byte, bool) {
 	return plain, true
 }
 
-// vaultLineReader decrypts NoteLinePrefix lines incrementally without extra goroutines.
+// vaultLineReader decrypts or skips NoteLinePrefix lines incrementally without extra goroutines.
 type vaultLineReader struct {
-	br  *bufio.Reader
-	dek []byte
-	buf []byte
-	eof bool
+	br         *bufio.Reader
+	dek        []byte
+	skipSealed bool
+	buf        []byte
+	eof        bool
 }
 
-func newVaultLineReader(r io.Reader, dek []byte) io.Reader {
-	if len(dek) == 0 {
+func newVaultLineReader(r io.Reader, dek []byte, skipSealed bool) io.Reader {
+	if len(dek) == 0 && !skipSealed {
 		return r
 	}
-	return &vaultLineReader{br: bufio.NewReaderSize(r, 64*1024), dek: dek}
+	return &vaultLineReader{br: bufio.NewReaderSize(r, 64*1024), dek: dek, skipSealed: skipSealed}
 }
 
 func (vr *vaultLineReader) Read(p []byte) (int, error) {
@@ -64,8 +65,10 @@ func (vr *vaultLineReader) Read(p []byte) (int, error) {
 		line, err := vr.br.ReadBytes('\n')
 		if len(line) > 0 {
 			trimmed := bytes.TrimRight(line, "\r\n")
-			if bytes.HasPrefix(trimmed, []byte(vault.NoteLinePrefix)) {
-				if plain, ok := openPersonalNoteLine(vr.dek, trimmed); ok {
+			if bytes.HasPrefix(bytes.TrimSpace(trimmed), []byte(vault.NoteLinePrefix)) {
+				if vr.skipSealed {
+					vr.buf = []byte("\n")
+				} else if plain, ok := openPersonalNoteLine(vr.dek, trimmed); ok {
 					plain = append(plain, '\n')
 					vr.buf = plain
 				} else {

@@ -3462,3 +3462,91 @@ func TestDoctorNamesAPositionalArgumentAnArgument(t *testing.T) {
 		t.Errorf("runDoctor(--bogus) = %v, want an unknown-flag error", err)
 	}
 }
+
+func TestDoctorAntigravityAndGeminiPruning(t *testing.T) {
+	tmp := hermeticEnv(t)
+	agy := filepath.Join(tmp, "antigravity")
+	gem := filepath.Join(tmp, "gemini")
+	t.Setenv("DEJA_ANTIGRAVITY_ROOT", agy)
+	t.Setenv("DEJA_GEMINI_ROOT", gem)
+
+	writeFile := func(path, content string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	writeFile(filepath.Join(agy, "brain", "conv-1", ".system_generated", "swarm", "state.json"), `{"ok":true}`)
+	writeFile(filepath.Join(agy, "brain", "conv-1", ".system_generated", "messages", "msg.json"), `{}`)
+	writeFile(filepath.Join(agy, "brain", "conv-1", ".system_generated", "logs", "chunks", "c1.json"), `{}`)
+	writeFile(filepath.Join(agy, "brain", "conv-1", "scratch", "note.json"), `{}`)
+	writeFile(filepath.Join(agy, "builtin", ".pnpm-store", "v3", "pkg.json"), `{}`)
+
+	var buf bytes.Buffer
+	doctorHarnesses(&buf, t.TempDir())
+	for line := range strings.SplitSeq(buf.String(), "\n") {
+		if strings.Contains(line, "antigravity") && strings.Contains(line, "not recognised") {
+			t.Errorf("antigravity row reported skipped sidecars as unplaced: %q", line)
+		}
+	}
+
+	writeFile(filepath.Join(agy, "restored_backup", "transcript.jsonl"), "{\"a\":1}\n")
+	buf.Reset()
+	doctorHarnesses(&buf, t.TempDir())
+	foundUnplaced := false
+	for line := range strings.SplitSeq(buf.String(), "\n") {
+		if strings.Contains(line, "antigravity") && strings.Contains(line, "1 not recognised here") {
+			foundUnplaced = true
+		}
+	}
+	if !foundUnplaced {
+		t.Errorf("restored_backup/transcript.jsonl not reported as unplaced:\n%s", buf.String())
+	}
+
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		return
+	}
+
+	// firstDeniedDir must prune gemini non-tmp siblings and Antigravity sidecar
+	// subtrees, while still catching a denied transcript logs directory.
+	writeFile(filepath.Join(gem, "tmp", "proj", "chats", "chat.json"), `{}`)
+	gemSecret := filepath.Join(gem, "antigravity", "secret")
+	if err := os.MkdirAll(gemSecret, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(gemSecret, 0o000); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(gemSecret, 0o755) })
+
+	if denied, whole := firstDeniedDir([]string{gem}); denied != "" || !whole {
+		t.Errorf("firstDeniedDir(gemini) = (%q, %v), want (\"\", true)", denied, whole)
+	}
+
+	agyLockedSidecar := filepath.Join(agy, "builtin", "locked")
+	if err := os.MkdirAll(agyLockedSidecar, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(agyLockedSidecar, 0o000); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(agyLockedSidecar, 0o755) })
+
+	if denied, whole := firstDeniedDir([]string{agy}); denied != "" || !whole {
+		t.Errorf("firstDeniedDir(antigravity sidecar) = (%q, %v), want (\"\", true)", denied, whole)
+	}
+
+	agyLockedLogs := filepath.Join(agy, "brain", "conv-1", ".system_generated", "logs")
+	if err := os.Chmod(agyLockedLogs, 0o000); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(agyLockedLogs, 0o755) })
+
+	if denied, whole := firstDeniedDir([]string{agy}); denied == "" || !whole {
+		t.Errorf("firstDeniedDir(antigravity locked logs) = (%q, %v), want non-empty denied, true", denied, whole)
+	}
+}

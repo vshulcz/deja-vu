@@ -528,7 +528,7 @@ func scanJSONLFromOffset(path string, offset int64, fn func(map[string]any)) err
 			return err
 		}
 	}
-	return scanJSONLReader(path, newVaultLineReader(boundedFrom(path, f, offset), dek), fn)
+	return scanJSONLReader(path, newVaultLineReader(boundedFrom(path, f, offset), dek, len(dek) == 0 && path == NotesFile()), fn)
 }
 
 // scanJSONLReader is the line loop of scanJSONLFromOffset over any reader;

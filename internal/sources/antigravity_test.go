@@ -1723,3 +1723,110 @@ func TestAntigravityFullLogSeekRewindLongAndSkip(t *testing.T) {
 		}
 	}
 }
+
+func TestAntigravitySidecarAndSkipDir(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "antigravity")
+	t.Setenv("DEJA_ANTIGRAVITY_ROOT", root)
+	writeFile := func(rel string) string {
+		p := filepath.Join(root, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte("{}\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+
+	sidecars := []string{
+		writeFile("brain/c1/.system_generated/swarm/agent.json"),
+		writeFile("builtin/plugins/swarm/plugin.json"),
+		writeFile("brain/c1/.pnpm-store/v3/meta.json"),
+		writeFile("brain/c1/scratch/notes.json"),
+		writeFile("cache/last_conversations.json"),
+		writeFile("plugin_data/ext/state.json"),
+	}
+	notSidecars := []string{
+		writeFile("brain/c1/.system_generated/logs/transcript.jsonl"),
+		writeFile("restored_backup/transcript.jsonl"),
+		writeFile("brain/c1/sessB/transcript_full.jsonl"),
+	}
+
+	for _, p := range sidecars {
+		if !IsAntigravitySidecar(root, p) {
+			t.Errorf("IsAntigravitySidecar(%q) = false, want true", p)
+		}
+	}
+	for _, p := range notSidecars {
+		if IsAntigravitySidecar(root, p) {
+			t.Errorf("IsAntigravitySidecar(%q) = true, want false", p)
+		}
+	}
+
+	got := AntigravitySidecarFiles()
+	for _, p := range sidecars {
+		if !slices.Contains(got, p) {
+			t.Errorf("AntigravitySidecarFiles() missing %q", p)
+		}
+	}
+	for _, p := range notSidecars {
+		if slices.Contains(got, p) {
+			t.Errorf("AntigravitySidecarFiles() unexpectedly claimed %q", p)
+		}
+	}
+
+	skipDirs := []string{
+		"builtin",
+		"cache",
+		".tmp",
+		"brain/c1/scratch",
+		"brain/c1/.pnpm-store",
+		"brain/c1/.system_generated/messages",
+		"brain/c1/.system_generated/subagents",
+		"brain/c1/.system_generated/swarm",
+		"brain/c1/.system_generated/logs/chunks",
+	}
+	for _, rel := range skipDirs {
+		d := filepath.Join(root, filepath.FromSlash(rel))
+		if !AntigravitySkipUnplacedDir(root, d) {
+			t.Errorf("AntigravitySkipUnplacedDir(%q) = false, want true", rel)
+		}
+	}
+	keepDirs := []string{
+		"",
+		"brain",
+		"brain/c1",
+		"brain/c1/.system_generated",
+		"brain/c1/.system_generated/logs",
+		"restored_backup",
+	}
+	for _, rel := range keepDirs {
+		d := root
+		if rel != "" {
+			d = filepath.Join(root, filepath.FromSlash(rel))
+		}
+		if AntigravitySkipUnplacedDir(root, d) {
+			t.Errorf("AntigravitySkipUnplacedDir(%q) = true, want false", rel)
+		}
+	}
+}
+
+func TestAntigravityResumesDoesNotRecordMalformedDiagnostics(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "brain", "conv-1", ".system_generated", "logs", "transcript.jsonl")
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	prefix := "{\"type\":\"USER_INPUT\",\"source\":\"USER_EXPLICIT\",\"content\":\"hi\",\"created_at\":\"2026-07-01T10:00:00Z\"}\n"
+	tail := "not-json\n{\"type\":\"PLANNER_RESPONSE\",\"source\":\"MODEL\",\"content\":\"ok\",\"created_at\":\"2026-07-01T10:00:01Z\"}\n"
+	if err := os.WriteFile(p, []byte(prefix+tail), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	DiagBeginPass()
+	if !antigravityResumes(p, int64(len(prefix))) {
+		t.Fatalf("antigravityResumes = false, want true")
+	}
+	if got := DiagMalformedCounts()[p]; got != 0 {
+		t.Fatalf("DiagMalformedCounts()[%q] = %d, want 0 after antigravityResumes", p, got)
+	}
+}

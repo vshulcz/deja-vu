@@ -451,8 +451,19 @@ func unplacedFilesIn(root string, seen []string, skipped func(string) bool, dotD
 		have[filepath.Clean(p)] = true
 	}
 	_ = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() {
+		if err != nil {
 			return nil //nolint:nilerr // unreadable entries are skipped
+		}
+		if d.IsDir() {
+			if p != root {
+				if !dotDirsAreTheStore && strings.HasPrefix(d.Name(), ".") {
+					return filepath.SkipDir
+				}
+				if dotDirsAreTheStore && sources.AntigravitySkipUnplacedDir(root, p) {
+					return filepath.SkipDir
+				}
+			}
+			return nil
 		}
 		switch strings.ToLower(filepath.Ext(p)) {
 		case ".jsonl", ".json":
@@ -460,6 +471,9 @@ func unplacedFilesIn(root string, seen []string, skipped func(string) bool, dotD
 			return nil
 		}
 		if have[filepath.Clean(p)] {
+			return nil
+		}
+		if dotDirsAreTheStore && sources.IsAntigravitySidecar(root, p) {
 			return nil
 		}
 		// A store's own scratch is not a transcript deja failed to read: 452
