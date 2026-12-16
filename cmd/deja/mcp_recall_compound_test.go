@@ -44,7 +44,7 @@ func TestRecallCompoundFallbackRecoversZeroHitQueries(t *testing.T) {
 
 	hasSession := func(q, wantID string) {
 		t.Helper()
-		got, err := rankRecall(dir, q, "", 5)
+		got, err := rankRecall(dir, q, "")
 		if err != nil {
 			t.Fatalf("rankRecall(%q): %v", q, err)
 		}
@@ -69,7 +69,7 @@ func TestRecallCompoundFallbackRecoversZeroHitQueries(t *testing.T) {
 		"orphan_zzzzuniquetoken99",
 	}
 	for _, q := range wantZero {
-		got, err := rankRecall(dir, q, "", 5)
+		got, err := rankRecall(dir, q, "")
 		if err != nil {
 			t.Fatalf("rankRecall(%q): %v", q, err)
 		}
@@ -127,7 +127,7 @@ func TestRecallCompoundDoesNotBypassPolicyHidden(t *testing.T) {
 	sess.setClientName("client-beta")
 	sess.setClientToken("token-beta")
 	withMCPClientSession(sess, func() {
-		got, err := rankRecall(dir, "secret_alpha_canary", "", 5)
+		got, err := rankRecall(dir, "secret_alpha_canary", "")
 		if err != nil {
 			t.Fatalf("rankRecall: %v", err)
 		}
