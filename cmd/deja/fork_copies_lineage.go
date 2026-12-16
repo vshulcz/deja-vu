@@ -215,6 +215,28 @@ func lineageComponents(ss []model.Session) [][]int {
 	return comps
 }
 
+type normEntry struct {
+	norm      string
+	runeLen   int
+	truncated bool
+}
+
+type normCache map[string]normEntry
+
+func (c normCache) lookup(raw string) normEntry {
+	if e, ok := c[raw]; ok {
+		return e
+	}
+	norm, trunc := normDedupText(raw)
+	e := normEntry{
+		norm:      norm,
+		runeLen:   utf8.RuneCountInString(norm),
+		truncated: trunc,
+	}
+	c[raw] = e
+	return e
+}
+
 type prepLineageSession struct {
 	s          model.Session
 	lowerID    string
@@ -223,6 +245,7 @@ type prepLineageSession struct {
 	hasStarted bool
 	lastTurn   exactTurnKey
 	hasLast    bool
+	turnsBuilt bool
 	exactTurns map[exactTurnKey]struct{}
 }
 
@@ -240,20 +263,21 @@ func prepareLineageSession(s model.Session) *prepLineageSession {
 		p.lastTurn = exactTurnKey{role: lt.Role, unixNano: lt.Time.UnixNano(), text: lt.Text}
 		p.hasLast = true
 	}
-	if len(s.Messages) > 0 {
-		p.exactTurns = make(map[exactTurnKey]struct{}, len(s.Messages))
-		for _, m := range s.Messages {
-			if !m.Time.IsZero() {
-				p.exactTurns[exactTurnKey{role: m.Role, unixNano: m.Time.UnixNano(), text: m.Text}] = struct{}{}
-			}
-		}
-	}
 	return p
 }
 
 func (p *prepLineageSession) holdsExact(k exactTurnKey) bool {
-	if len(p.exactTurns) == 0 {
+	if len(p.s.Messages) == 0 {
 		return false
+	}
+	if !p.turnsBuilt {
+		p.turnsBuilt = true
+		p.exactTurns = make(map[exactTurnKey]struct{}, len(p.s.Messages))
+		for _, m := range p.s.Messages {
+			if !m.Time.IsZero() {
+				p.exactTurns[exactTurnKey{role: m.Role, unixNano: m.Time.UnixNano(), text: m.Text}] = struct{}{}
+			}
+		}
 	}
 	_, ok := p.exactTurns[k]
 	return ok
@@ -292,13 +316,7 @@ func prepDistinctMigratedOrigins(segA, segB string) bool {
 	return !strings.HasPrefix(segA, segB) && !strings.HasPrefix(segB, segA)
 }
 
-func prepSameSessionLineage(a, b *prepLineageSession, explicitLink bool) bool {
-	if a.s.Harness == b.s.Harness && a.s.ID == b.s.ID {
-		return false
-	}
-	if explicitLink || prepCopyOf(a, b) || prepCopyOf(b, a) {
-		return true
-	}
+func prepSameStartedProject(a, b *prepLineageSession) bool {
 	if prepDistinctMigratedOrigins(a.migSeg, b.migSeg) {
 		return false
 	}
@@ -308,6 +326,16 @@ func prepSameSessionLineage(a, b *prepLineageSession, explicitLink bool) bool {
 	return a.s.Project == b.s.Project ||
 		query.ProjectMatches(a.s.Project, a.s.From, b.s.Project) ||
 		query.ProjectMatches(b.s.Project, b.s.From, a.s.Project)
+}
+
+func prepSameSessionLineage(a, b *prepLineageSession, explicitLink bool) bool {
+	if a.s.Harness == b.s.Harness && a.s.ID == b.s.ID {
+		return false
+	}
+	if explicitLink || prepSameStartedProject(a, b) {
+		return true
+	}
+	return prepCopyOf(a, b) || prepCopyOf(b, a)
 }
 
 type prepMsg struct {
@@ -322,43 +350,54 @@ type prepMsg struct {
 type prepMsgSet struct {
 	msgs        []prepMsg
 	maxRunes    int
+	uniqueKeys  []roleNormKey
+	anchor      roleNormKey
+	hasAnchor   bool
 	anyRole     map[roleNormKey]struct{}
 	timedRole   map[roleSecNormKey]struct{}
 	untimedRole map[roleNormKey]struct{}
 	byRole      map[string][]prepMsg
 }
 
-func newPrepMsgSet(raw []model.Message) *prepMsgSet {
+func newPrepMsgSet(raw []model.Message, cache normCache) *prepMsgSet {
 	set := &prepMsgSet{
 		msgs: make([]prepMsg, len(raw)),
 	}
 	if len(raw) == 0 {
 		return set
 	}
+	set.uniqueKeys = make([]roleNormKey, 0, len(raw))
 	set.anyRole = make(map[roleNormKey]struct{}, len(raw))
 	set.timedRole = make(map[roleSecNormKey]struct{}, len(raw))
 	set.untimedRole = make(map[roleNormKey]struct{})
 	set.byRole = make(map[string][]prepMsg)
 	for i, m := range raw {
-		norm, trunc := normDedupText(m.Text)
-		n := utf8.RuneCountInString(norm)
-		if n > set.maxRunes {
-			set.maxRunes = n
+		e := cache.lookup(m.Text)
+		if e.runeLen > set.maxRunes {
+			set.maxRunes = e.runeLen
 		}
 		pm := prepMsg{
 			role:      m.Role,
-			norm:      norm,
-			runeLen:   n,
-			truncated: trunc,
+			norm:      e.norm,
+			runeLen:   e.runeLen,
+			truncated: e.truncated,
 		}
 		if !m.Time.IsZero() {
 			pm.sec = m.Time.Truncate(time.Second).UTC()
 			pm.hasTime = true
-			set.timedRole[roleSecNormKey{role: m.Role, sec: pm.sec, norm: norm}] = struct{}{}
+			set.timedRole[roleSecNormKey{role: m.Role, sec: pm.sec, norm: e.norm}] = struct{}{}
 		} else {
-			set.untimedRole[roleNormKey{role: m.Role, norm: norm}] = struct{}{}
+			set.untimedRole[roleNormKey{role: m.Role, norm: e.norm}] = struct{}{}
 		}
-		set.anyRole[roleNormKey{role: m.Role, norm: norm}] = struct{}{}
+		rk := roleNormKey{role: m.Role, norm: e.norm}
+		if _, seen := set.anyRole[rk]; !seen {
+			set.anyRole[rk] = struct{}{}
+			set.uniqueKeys = append(set.uniqueKeys, rk)
+		}
+		if !e.truncated {
+			set.anchor = rk
+			set.hasAnchor = true
+		}
 		set.byRole[m.Role] = append(set.byRole[m.Role], pm)
 		set.msgs[i] = pm
 	}
@@ -438,15 +477,14 @@ func prepMsgSubsumed(cand, src prepMsg) bool {
 	return cand.runeLen >= minImplicitDedupRunes && strings.HasPrefix(src.norm, cand.norm)
 }
 
-func prepFirstSubstantiveTurn(s model.Session) (prepMsg, bool) {
+func prepFirstSubstantiveTurn(s model.Session, cache normCache) (prepMsg, bool) {
 	for _, m := range s.Messages {
 		if m.Role != "user" && m.Role != "assistant" {
 			continue
 		}
-		norm, trunc := normDedupText(m.Text)
-		n := utf8.RuneCountInString(norm)
-		if n >= minImplicitDedupRunes {
-			return prepMsg{role: m.Role, norm: norm, runeLen: n, truncated: trunc}, true
+		e := cache.lookup(m.Text)
+		if e.runeLen >= minImplicitDedupRunes {
+			return prepMsg{role: m.Role, norm: e.norm, runeLen: e.runeLen, truncated: e.truncated}, true
 		}
 	}
 	return prepMsg{}, false
@@ -457,10 +495,10 @@ type prepAgentHit struct {
 	msgs *prepMsgSet
 }
 
-func newPrepAgentHit(s model.Session) *prepAgentHit {
+func newPrepAgentHit(s model.Session, cache normCache) *prepAgentHit {
 	return &prepAgentHit{
 		sess: prepareLineageSession(s),
-		msgs: newPrepMsgSet(s.Messages),
+		msgs: newPrepMsgSet(s.Messages, cache),
 	}
 }
 
@@ -483,14 +521,14 @@ type prepBlameHit struct {
 	relSet       *prepMsgSet
 }
 
-func newPrepBlameHit(s model.Session, target search.BlameTarget) *prepBlameHit {
-	ft, ok := prepFirstSubstantiveTurn(s)
+func newPrepBlameHit(s model.Session, target search.BlameTarget, cache normCache) *prepBlameHit {
+	ft, ok := prepFirstSubstantiveTurn(s, cache)
 	return &prepBlameHit{
 		sess:         prepareLineageSession(s),
 		wroteTarget:  sessionWroteBlameTarget(s, target),
 		firstTurn:    ft,
 		hasFirstTurn: ok,
-		relSet:       newPrepMsgSet(targetRelatedMessages(s, target)),
+		relSet:       newPrepMsgSet(targetRelatedMessages(s, target), cache),
 	}
 }
 
@@ -516,16 +554,77 @@ func prepBlameHitSubsumedBy(cand, src *prepBlameHit) bool {
 	return prepSetSubsumedBy(cand.relSet, src.relSet, explicitLink, false)
 }
 
-func insertIntoComponentKept(compKept []lineageSlot, idx int, dominates func(winIdx, loseIdx int, winIfTied bool) bool) []lineageSlot {
-	for _, k := range compKept {
+type compKeptTracker struct {
+	kept     []lineageSlot
+	active   []bool
+	holders  map[roleNormKey][]int
+	byAnchor map[roleNormKey][]int
+	noAnchor []int
+}
+
+func newCompKeptTracker(compLen int, active []bool) *compKeptTracker {
+	return &compKeptTracker{
+		kept:     make([]lineageSlot, 0, compLen),
+		active:   active,
+		holders:  make(map[roleNormKey][]int, compLen*4),
+		byAnchor: make(map[roleNormKey][]int, compLen),
+	}
+}
+
+func (t *compKeptTracker) isDominated(idx int, set *prepMsgSet, dominates func(winIdx, loseIdx int, winIfTied bool) bool) bool {
+	if set.hasAnchor {
+		for _, kIdx := range t.holders[set.anchor] {
+			if t.active[kIdx] && dominates(kIdx, idx, true) {
+				return true
+			}
+		}
+		return false
+	}
+	for _, k := range t.kept {
 		if dominates(k.idx, idx, true) {
-			return compKept
+			return true
 		}
 	}
+	return false
+}
+
+func (t *compKeptTracker) findVictims(idx int, set *prepMsgSet, dominates func(winIdx, loseIdx int, winIfTied bool) bool) []int {
+	var victims []int
+	for _, kIdx := range t.noAnchor {
+		if t.active[kIdx] && dominates(idx, kIdx, false) {
+			victims = append(victims, kIdx)
+		}
+	}
+	for _, rk := range set.uniqueKeys {
+		for _, kIdx := range t.byAnchor[rk] {
+			if t.active[kIdx] && dominates(idx, kIdx, false) {
+				victims = append(victims, kIdx)
+			}
+		}
+	}
+	return victims
+}
+
+func (t *compKeptTracker) register(idx int, set *prepMsgSet) {
+	t.active[idx] = true
+	for _, rk := range set.uniqueKeys {
+		t.holders[rk] = append(t.holders[rk], idx)
+	}
+	if set.hasAnchor {
+		t.byAnchor[set.anchor] = append(t.byAnchor[set.anchor], idx)
+	} else {
+		t.noAnchor = append(t.noAnchor, idx)
+	}
+}
+
+func (t *compKeptTracker) evictAndReplace(idx int, victims []int) {
+	for _, v := range victims {
+		t.active[v] = false
+	}
 	replaced := false
-	out := compKept[:0]
-	for _, k := range compKept {
-		if dominates(idx, k.idx, false) {
+	out := t.kept[:0]
+	for _, k := range t.kept {
+		if !t.active[k.idx] {
 			if !replaced {
 				out = append(out, lineageSlot{slot: k.slot, idx: idx})
 				replaced = true
@@ -534,8 +633,23 @@ func insertIntoComponentKept(compKept []lineageSlot, idx int, dominates func(win
 		}
 		out = append(out, k)
 	}
-	if !replaced {
-		out = append(out, lineageSlot{slot: idx, idx: idx})
+	t.kept = out
+}
+
+func (t *compKeptTracker) insert(idx int, set *prepMsgSet, dominates func(winIdx, loseIdx int, winIfTied bool) bool) {
+	if len(set.msgs) == 0 {
+		t.active[idx] = true
+		t.kept = append(t.kept, lineageSlot{slot: idx, idx: idx})
+		return
 	}
-	return out
+	if t.isDominated(idx, set, dominates) {
+		return
+	}
+	victims := t.findVictims(idx, set, dominates)
+	if len(victims) == 0 {
+		t.kept = append(t.kept, lineageSlot{slot: idx, idx: idx})
+	} else {
+		t.evictAndReplace(idx, victims)
+	}
+	t.register(idx, set)
 }

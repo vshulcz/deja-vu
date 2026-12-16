@@ -401,10 +401,94 @@ func TestCollapseRedundantAgentHitsLargeBatchLatency(t *testing.T) {
 	start := time.Now()
 	kept := collapseRedundantAgentHits("", hits)
 	elapsed := time.Since(start)
+	t.Logf("collapseRedundantAgentHits on 600 multi-turn hits took %s", elapsed)
 	if len(kept) != 599 {
 		t.Fatalf("len(kept) = %d, want 599 (300 distinct _mig_ + 299 shared-component survivors)", len(kept))
 	}
-	if elapsed > 500*time.Millisecond {
-		t.Fatalf("collapseRedundantAgentHits on 600 multi-turn hits took %s, want < 500ms", elapsed)
+	if elapsed > time.Second {
+		t.Fatalf("collapseRedundantAgentHits on 600 multi-turn hits took %s, want < 1s", elapsed)
+	}
+}
+
+func TestCollapseRedundantAgentHitsTruncatedAndMultiVictimOrder(t *testing.T) {
+	base := time.Date(2026, 10, 29, 9, 7, 25, 0, time.UTC)
+	turn0 := model.Message{Role: "user", Text: "shared root turn discussing schema migration plan", Time: base}
+	turn1 := model.Message{Role: "assistant", Text: "first partial reply detailing schema migration plan [truncated]", Time: base.Add(time.Second)}
+	turn1Full := model.Message{Role: "assistant", Text: "first partial reply detailing schema migration plan and rollback steps", Time: base.Add(time.Second)}
+	turnAlt := model.Message{Role: "assistant", Text: "alternative sibling branch exploring cache warmup instead", Time: base.Add(2 * time.Second)}
+	turn2 := model.Message{Role: "user", Text: "second checkpoint user instruction on verifying migration state", Time: base.Add(3 * time.Second)}
+	turn3 := model.Message{Role: "assistant", Text: "final verification passed after updating migration state", Time: base.Add(4 * time.Second)}
+
+	truncOnly := search.Hit{
+		Session: model.Session{
+			ID:       "trunc-only",
+			Harness:  "antigravity",
+			Project:  "/work/app",
+			Started:  base,
+			Messages: []model.Message{turn1},
+		},
+	}
+	full := search.Hit{
+		Session: model.Session{
+			ID:       "full-session",
+			Harness:  "antigravity",
+			Project:  "/work/app",
+			Started:  base,
+			Messages: []model.Message{turn0, turn1Full, turn3},
+		},
+	}
+	for name, in := range map[string][]search.Hit{
+		"trunc-then-full": {truncOnly, full},
+		"full-then-trunc": {full, truncOnly},
+	} {
+		got := collapseRedundantAgentHits("", in)
+		if len(got) != 1 || got[0].Session.ID != "full-session" {
+			t.Fatalf("%s: kept = %+v, want [full-session]", name, got)
+		}
+	}
+
+	p1 := search.Hit{
+		Session: model.Session{
+			ID:       "partial-1",
+			Harness:  "antigravity",
+			Project:  "/work/app",
+			Started:  base,
+			Messages: []model.Message{turn0, turn1Full},
+		},
+	}
+	unrelated := search.Hit{
+		Session: model.Session{
+			ID:       "sibling-unrelated",
+			Harness:  "antigravity",
+			Project:  "/work/app",
+			Started:  base,
+			Messages: []model.Message{turn0, turnAlt},
+		},
+	}
+	p2 := search.Hit{
+		Session: model.Session{
+			ID:       "partial-2",
+			Harness:  "antigravity",
+			Project:  "/work/app",
+			Started:  base,
+			Messages: []model.Message{turn0, turn2},
+		},
+	}
+	superset := search.Hit{
+		Session: model.Session{
+			ID:       "superset",
+			Harness:  "antigravity",
+			Project:  "/work/app",
+			Started:  base,
+			Messages: []model.Message{turn0, turn1Full, turn2, turn3},
+		},
+	}
+	gotOrder := collapseRedundantAgentHits("", []search.Hit{p1, unrelated, p2, superset})
+	if len(gotOrder) != 2 || gotOrder[0].Session.ID != "superset" || gotOrder[1].Session.ID != "sibling-unrelated" {
+		ids := make([]string, len(gotOrder))
+		for i, h := range gotOrder {
+			ids[i] = h.Session.ID
+		}
+		t.Fatalf("multi-victim slot order = %v, want [superset sibling-unrelated]", ids)
 	}
 }

@@ -604,7 +604,7 @@ func preferLineageSource(cand, cur model.Session, resolvePair func(a, b model.Se
 	return substantiveCopyOf(curFull, candFull)
 }
 
-func collapseLineageHits[T any](dir string, hits []T, sessionOf func(T) model.Session, subsumedBy func(candIdx, srcIdx int) bool) []T {
+func collapseLineageHits[T any](dir string, hits []T, sessionOf func(T) model.Session, msgSetOf func(idx int) *prepMsgSet, subsumedBy func(candIdx, srcIdx int) bool) []T {
 	if len(hits) < 2 {
 		return hits
 	}
@@ -633,18 +633,19 @@ func collapseLineageHits[T any](dir string, hits []T, sessionOf func(T) model.Se
 	for i := range outSlot {
 		outSlot[i] = -1
 	}
-	var compKept []lineageSlot
+	active := make([]bool, len(hits))
 	for _, comp := range comps {
 		if len(comp) == 1 {
 			outSlot[comp[0]] = comp[0]
 			continue
 		}
-		compKept = compKept[:0]
+		tracker := newCompKeptTracker(len(comp), active)
 		for _, idx := range comp {
-			compKept = insertIntoComponentKept(compKept, idx, dominates)
+			tracker.insert(idx, msgSetOf(idx), dominates)
 		}
-		for _, k := range compKept {
+		for _, k := range tracker.kept {
 			outSlot[k.slot] = k.idx
+			active[k.idx] = false
 		}
 	}
 	kept := make([]T, 0, len(hits))
@@ -660,18 +661,26 @@ func collapseLineageHits[T any](dir string, hits []T, sessionOf func(T) model.Se
 // migration copies whose matched turns are wholly subsumed by another hit.
 func collapseRedundantAgentHits(dir string, hits []search.Hit) []search.Hit {
 	var prep []*prepAgentHit
+	var cache normCache
 	getPrep := func(i int) *prepAgentHit {
 		if prep == nil {
 			prep = make([]*prepAgentHit, len(hits))
+			cache = make(normCache, len(hits)*4)
 		}
 		if prep[i] == nil {
-			prep[i] = newPrepAgentHit(hits[i].Session)
+			prep[i] = newPrepAgentHit(hits[i].Session, cache)
 		}
 		return prep[i]
 	}
-	return collapseLineageHits(dir, hits, func(h search.Hit) model.Session { return h.Session }, func(candIdx, srcIdx int) bool {
-		return prepAgentHitSubsumedBy(getPrep(candIdx), getPrep(srcIdx))
-	})
+	return collapseLineageHits(
+		dir,
+		hits,
+		func(h search.Hit) model.Session { return h.Session },
+		func(idx int) *prepMsgSet { return getPrep(idx).msgs },
+		func(candIdx, srcIdx int) bool {
+			return prepAgentHitSubsumedBy(getPrep(candIdx), getPrep(srcIdx))
+		},
+	)
 }
 
 func sessionWroteBlameTarget(s model.Session, target search.BlameTarget) bool {
@@ -698,18 +707,26 @@ func targetRelatedMessages(s model.Session, target search.BlameTarget) []model.M
 // migration copies whose file-related turns are subsumed by another blame hit.
 func collapseRedundantBlameHits(dir string, hits []search.BlameHit, target search.BlameTarget) []search.BlameHit {
 	var prep []*prepBlameHit
+	var cache normCache
 	getPrep := func(i int) *prepBlameHit {
 		if prep == nil {
 			prep = make([]*prepBlameHit, len(hits))
+			cache = make(normCache, len(hits)*4)
 		}
 		if prep[i] == nil {
-			prep[i] = newPrepBlameHit(hits[i].Session, target)
+			prep[i] = newPrepBlameHit(hits[i].Session, target, cache)
 		}
 		return prep[i]
 	}
-	return collapseLineageHits(dir, hits, func(h search.BlameHit) model.Session { return h.Session }, func(candIdx, srcIdx int) bool {
-		return prepBlameHitSubsumedBy(getPrep(candIdx), getPrep(srcIdx))
-	})
+	return collapseLineageHits(
+		dir,
+		hits,
+		func(h search.BlameHit) model.Session { return h.Session },
+		func(idx int) *prepMsgSet { return getPrep(idx).relSet },
+		func(candIdx, srcIdx int) bool {
+			return prepBlameHitSubsumedBy(getPrep(candIdx), getPrep(srcIdx))
+		},
+	)
 }
 
 // dropIdenticalImportedTwins removes an imported sync copy (OrigID != "") when
