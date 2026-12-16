@@ -166,11 +166,11 @@ func TestGjcScopeFilesAndParseFromOffset(t *testing.T) {
 	if err != nil {
 		t.Fatalf("open for append: %v", err)
 	}
-	if _, err := f.WriteString(line3); err != nil {
+	if _, err = f.WriteString(line3); err != nil {
 		_ = f.Close()
 		t.Fatalf("append: %v", err)
 	}
-	if err := f.Close(); err != nil {
+	if err = f.Close(); err != nil {
 		t.Fatalf("close: %v", err)
 	}
 
