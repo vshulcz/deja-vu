@@ -318,16 +318,19 @@ func portablePathCommand(entry map[string]any) bool {
 	if isPortableDejaToken(cmd) {
 		return true
 	}
-	if strings.EqualFold(cmd, "cmd") || strings.EqualFold(cmd, "cmd.exe") {
-		if args, ok := entry["args"].([]any); ok && len(args) >= 2 {
-			if flag, ok := args[0].(string); ok && strings.EqualFold(flag, "/c") {
-				if bin, ok := args[1].(string); ok && isPortableDejaToken(bin) {
-					return true
-				}
-			}
-		}
+	if !strings.EqualFold(cmd, "cmd") && !strings.EqualFold(cmd, "cmd.exe") {
+		return false
 	}
-	return false
+	args, ok := entry["args"].([]any)
+	if !ok || len(args) < 2 {
+		return false
+	}
+	flag, ok := args[0].(string)
+	if !ok || !strings.EqualFold(flag, "/c") {
+		return false
+	}
+	bin, ok := args[1].(string)
+	return ok && isPortableDejaToken(bin)
 }
 
 // mergeDejaEntry writes deja's wiring onto the entry that was already there.

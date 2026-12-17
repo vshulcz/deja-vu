@@ -145,3 +145,22 @@ func TestInstallCommandFileStillUpdatesAbsolutePath(t *testing.T) {
 		t.Fatalf("expected absolute path to be updated, got:\n%s", got)
 	}
 }
+
+func TestPortablePathCommandCmdWrapper(t *testing.T) {
+	if !portablePathCommand(map[string]any{"command": "cmd", "args": []any{"/c", "deja", "mcp"}}) {
+		t.Error("expected cmd /c deja to be portable")
+	}
+	if !portablePathCommand(map[string]any{"command": "cmd.exe", "args": []any{"/C", "deja.exe", "mcp"}}) {
+		t.Error("expected cmd.exe /C deja.exe to be portable")
+	}
+	for _, entry := range []map[string]any{
+		{"command": "cmd", "args": []any{"/c"}},
+		{"command": "cmd", "args": []any{"/k", "deja", "mcp"}},
+		{"command": "cmd", "args": []any{"/c", "/opt/bin/deja", "mcp"}},
+		{"command": "/opt/bin/deja", "args": []any{"mcp"}},
+	} {
+		if portablePathCommand(entry) {
+			t.Errorf("portablePathCommand(%v) = true, want false", entry)
+		}
+	}
+}
