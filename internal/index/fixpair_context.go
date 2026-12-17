@@ -3,6 +3,7 @@ package index
 import (
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -157,7 +158,12 @@ func isPlausibleBacktickSymbol(cand string) bool {
 }
 
 func isTestSymbolName(name string) bool {
-	return strings.HasPrefix(name, "Test") || strings.HasPrefix(name, "Benchmark") || strings.HasPrefix(name, "test_")
+	for _, prefix := range []string{"Test", "Benchmark", "Fuzz", "Example", "test_"} {
+		if strings.HasPrefix(name, prefix) {
+			return true
+		}
+	}
+	return false
 }
 
 // isMultiWordIdent accepts snake_case, camelCase, or multi-hump PascalCase
@@ -188,7 +194,9 @@ func isMultiWordIdent(s string) bool {
 // extractEditWhy scans nearby assistant speech around editIdx for a single
 // sentence explaining the root cause or invariant behind the fix.
 func extractEditWhy(ms []model.Message, errIdx, editIdx int, editedPath, symbol, errLine string) string {
-	base := strings.ToLower(filepath.Base(editedPath))
+	// A path recorded on Windows still names the same file when the mining host is Linux or
+	// macOS, where filepath.Base only splits on "/".
+	base := strings.ToLower(filepath.Base(strings.ReplaceAll(editedPath, `\`, "/")))
 	stem := strings.TrimSuffix(base, filepath.Ext(base))
 	symLow := strings.ToLower(symbol)
 	symShort := symLow
@@ -241,14 +249,21 @@ func extractEditWhy(ms []model.Message, errIdx, editIdx int, editedPath, symbol,
 
 func splitCausalCandidates(text string) []string {
 	var out []string
-	inFence := false
+	var fenceChar byte
+	fenceLen := 0
 	for rawLine := range strings.SplitSeq(text, "\n") {
 		trimmed := strings.TrimSpace(rawLine)
-		if strings.HasPrefix(trimmed, "```") {
-			inFence = !inFence
+		if fenceChar != 0 {
+			if closesFence(trimmed, fenceChar, fenceLen) {
+				fenceChar, fenceLen = 0, 0
+			}
 			continue
 		}
-		if inFence || trimmed == "" {
+		if ch, n, ok := opensFence(trimmed); ok {
+			fenceChar, fenceLen = ch, n
+			continue
+		}
+		if trimmed == "" {
 			continue
 		}
 		inTick := false
@@ -280,7 +295,7 @@ func significantErrorTerms(errLine string) []string {
 	var out []string
 	for _, t := range fixTermRE.FindAllString(strings.ToLower(errLine), -1) {
 		t = trimTermEdges(t)
-		if len(t) >= 5 && !fixCommonTerms[t] {
+		if utf8.RuneCountInString(t) >= 5 && !fixCommonTerms[t] {
 			out = append(out, t)
 		}
 	}
@@ -366,10 +381,61 @@ func clipCausalSentence(s string, maxRunes int) string {
 	if utf8.RuneCountInString(s) <= maxRunes {
 		return s
 	}
-	runes := []rune(s)
-	cut := string(runes[:maxRunes])
-	if sp := strings.LastIndexByte(cut, ' '); sp > maxRunes/2 {
+	// Cut in runes throughout: a byte index would split a multi-byte character and would compare
+	// a byte offset against a rune count when deciding whether the word break is far enough in.
+	cut := []rune(s)[:maxRunes]
+	if sp := lastIndexRune(cut, ' '); sp > maxRunes/2 {
 		cut = cut[:sp]
 	}
-	return strings.TrimRight(cut, " ,;:-") + "…"
+	// A cut inside an inline code span would leave the backtick it opened unclosed.
+	if countRune(cut, '`')%2 == 1 {
+		if i := lastIndexRune(cut, '`'); i >= 0 {
+			cut = cut[:i]
+		}
+	}
+	return strings.TrimRight(string(cut), " ,;:-") + "…"
+}
+
+// opensFence reports the CommonMark code fence a line opens: three or more backticks, or three or
+// more tildes, with any info string after them.
+func opensFence(line string) (byte, int, bool) {
+	for _, ch := range []byte{'`', '~'} {
+		n := 0
+		for n < len(line) && line[n] == ch {
+			n++
+		}
+		if n >= 3 {
+			return ch, n, true
+		}
+	}
+	return 0, 0, false
+}
+
+// closesFence reports whether a line closes the fence opened by “ch“ repeated “n“ times: the
+// same character, at least as many of them, and nothing after them.
+func closesFence(line string, ch byte, n int) bool {
+	m := 0
+	for m < len(line) && line[m] == ch {
+		m++
+	}
+	return m >= n && strings.TrimSpace(line[m:]) == ""
+}
+
+func lastIndexRune(runes []rune, r rune) int {
+	for i, c := range slices.Backward(runes) {
+		if c == r {
+			return i
+		}
+	}
+	return -1
+}
+
+func countRune(runes []rune, r rune) int {
+	n := 0
+	for _, c := range runes {
+		if c == r {
+			n++
+		}
+	}
+	return n
 }
