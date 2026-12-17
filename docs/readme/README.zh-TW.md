@@ -5,7 +5,7 @@
   </picture>
 </p>
 
-<p align="center"><b>為 54 款程式設計代理提供即裝即用的本機記憶 — 直接讀取磁碟上既有的工作階段紀錄。</b><br>
+<p align="center"><b>為 Claude Code、Codex、Cursor、OpenCode、Gemini CLI（+50 款）提供即裝即用的本機記憶 — 直接讀取磁碟上既有的工作階段紀錄。</b><br>
 跨代理工作階段交接 &middot; 跨機器加密 SSH 同步 &middot; <b>0</b> 次 LLM 呼叫、<b>$0</b> API 成本 &middot; SQLite FTS5 &middot; 單一 Go 執行檔。</p>
 
 <!-- lang-switcher:start -->
@@ -450,4 +450,4 @@ rm -rf ~/.cache/deja ~/.local/share/deja ~/.config/deja
 
 MIT © [Vladislav Shulcz](https://github.com/vshulcz)
 
-<!-- source-sha256: cf703d39ec0cc16e -->
+<!-- source-sha256: 0eccf8bb6dec2ee6 -->

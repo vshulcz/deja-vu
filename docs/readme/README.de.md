@@ -5,7 +5,7 @@
   </picture>
 </p>
 
-<p align="center"><b>Sofortiger lokaler Speicher für 54 Coding-Agenten — liest die Session-Logs, die bereits auf deiner Platte liegen.</b><br>
+<p align="center"><b>Sofortiger lokaler Speicher für Claude Code, Codex, Cursor, OpenCode, Gemini CLI (+50 weitere) — liest die Session-Logs, die bereits auf deiner Platte liegen.</b><br>
 Agent-übergreifender Handoff &middot; verschlüsselter SSH-Sync zwischen Rechnern &middot; <b>0</b> LLM-Aufrufe, <b>$0</b> API-Kosten &middot; SQLite FTS5 &middot; eine Go-Binary.</p>
 
 <!-- lang-switcher:start -->
@@ -450,4 +450,4 @@ Fehler bitte in [GitHub Issues](https://github.com/vshulcz/deja-vu/issues) melde
 
 MIT © [Vladislav Shulcz](https://github.com/vshulcz)
 
-<!-- source-sha256: cf703d39ec0cc16e -->
+<!-- source-sha256: 0eccf8bb6dec2ee6 -->

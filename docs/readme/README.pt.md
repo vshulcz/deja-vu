@@ -5,7 +5,7 @@
   </picture>
 </p>
 
-<p align="center"><b>Memória local instantânea para 54 agentes de programação — lê os logs de sessão que já estão no seu disco.</b><br>
+<p align="center"><b>Memória local instantânea para Claude Code, Codex, Cursor, OpenCode, Gemini CLI (+50 outros) — lê os logs de sessão que já estão no seu disco.</b><br>
 Transição entre agentes &middot; sincronização SSH criptografada entre máquinas &middot; <b>0</b> chamadas de LLM, <b>$0</b> custo de API &middot; SQLite FTS5 &middot; binário Go único.</p>
 
 <!-- lang-switcher:start -->
@@ -450,4 +450,4 @@ Abra bugs em [GitHub Issues](https://github.com/vshulcz/deja-vu/issues) e relate
 
 MIT © [Vladislav Shulcz](https://github.com/vshulcz)
 
-<!-- source-sha256: cf703d39ec0cc16e -->
+<!-- source-sha256: 0eccf8bb6dec2ee6 -->
