@@ -96,7 +96,7 @@ func TestProjectAliasForFileURIAndTilde(t *testing.T) {
 	if name, ok := aliasFor(root + "/sub"); !ok || name != "app" {
 		t.Fatalf("aliasFor(abs) = %q,%v, want app,true", name, ok)
 	}
-	// file:// URI must be decoded before matching.
+	// A file URI is decoded before it is matched against the alias root.
 	uri := "file://" + root
 	if name, ok := aliasFor(uri); !ok || name != "app" {
 		t.Fatalf("aliasFor(file URI %q) = %q,%v, want app,true", uri, name, ok)
@@ -137,5 +137,96 @@ func TestProjectAliasForTildeHome(t *testing.T) {
 	dir := filepath.Join(home, "proj", "sub")
 	if name, ok := aliasFor(dir); !ok || name != "homeproj" {
 		t.Fatalf("aliasFor(%q under ~/proj) = %q,%v, want homeproj,true", dir, name, ok)
+	}
+	// A literal tilde query must also be expanded before matching (#6742 review).
+	if name, ok := aliasFor("~/proj/sub"); !ok || name != "homeproj" {
+		t.Fatalf("aliasFor(literal ~/proj/sub) = %q,%v, want homeproj,true", name, ok)
+	}
+	if name, ok := aliasFor("  ~/proj/sub  "); !ok || name != "homeproj" {
+		t.Fatalf("aliasFor(padded ~/proj/sub) = %q,%v, want homeproj,true", name, ok)
+	}
+}
+
+// aliasExcludeHome points the exclude file at a temp config dir and returns a
+// helper that writes patterns into it, forcing the excluder cache to refresh.
+func aliasExcludeHome(t *testing.T, home string) func(pattern string) {
+	t.Helper()
+	path := filepath.Join(home, "config", "deja", "exclude")
+	return func(pattern string) {
+		t.Helper()
+		if pattern == "" {
+			_ = os.Remove(path)
+		} else {
+			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+				t.Fatalf("mkdir: %v", err)
+			}
+			if err := os.WriteFile(path, []byte(pattern+"\n"), 0o644); err != nil {
+				t.Fatalf("write exclude: %v", err)
+			}
+		}
+		aliasExclude.Store(nil)
+	}
+}
+
+// TestProjectAliasForLongestPrefix pins Task 3's "longest matching path wins":
+// a subtree alias must beat its parent, and a bare parent query still resolves.
+func TestProjectAliasForLongestPrefix(t *testing.T) {
+	useAliasHome(t)
+	parent := absRoot("work", "mono")
+	child := absRoot("work", "mono", "service")
+	writeAliasFile(t, parent+" = mono\n"+child+" = svc\n")
+
+	if name, ok := aliasFor(child); !ok || name != "svc" {
+		t.Fatalf("aliasFor(child) = %q,%v, want svc,true", name, ok)
+	}
+	if name, ok := aliasFor(parent); !ok || name != "mono" {
+		t.Fatalf("aliasFor(parent) = %q,%v, want mono,true", name, ok)
+	}
+}
+
+// TestProjectAliasExcludeOverride reproduces the #6742 review: the exclude file
+// wins over an alias. Crucially the exclusion check must use the SAME normalized
+// directory the alias lookup used, otherwise a literal "~/secret", file:// URI
+// or whitespace-padded query names a different project and slips past the rule.
+func TestProjectAliasExcludeOverride(t *testing.T) {
+	home := useAliasHome(t)
+	setExclude := aliasExcludeHome(t, home)
+	defer setExclude("")
+
+	secret := absRoot("work", "secret")
+	writeAliasFile(t, secret+" = aliased\n")
+	// Exclude the plain project name of that directory (last two segments).
+	setExclude("work/secret")
+
+	// Plain absolute query: baseline, must be excluded.
+	if name, ok := ProjectAliasFor(secret); ok {
+		t.Fatalf("ProjectAliasFor(abs) = %q,%v, want excluded", name, ok)
+	}
+	// The same directory via a file:// URI or padded path must be excluded too.
+	if name, ok := ProjectAliasFor("file://" + filepath.ToSlash(secret)); ok {
+		t.Fatalf("ProjectAliasFor(file URI) = %q,%v, want excluded (bypass)", name, ok)
+	}
+	if name, ok := ProjectAliasFor("  " + secret + "  "); ok {
+		t.Fatalf("ProjectAliasFor(padded) = %q,%v, want excluded (bypass)", name, ok)
+	}
+}
+
+// TestProjectAliasExcludeOverrideTilde is the #6742 regression: a literal tilde
+// query normalizes to <home>/secret for the alias lookup, but the exclusion
+// check used the RAW "~/secret", whose plain name is "~/secret" and never
+// matches the real project's exclusion -> the excluded project slips through.
+func TestProjectAliasExcludeOverrideTilde(t *testing.T) {
+	home := useAliasHome(t)
+	setExclude := aliasExcludeHome(t, home)
+	defer setExclude("")
+
+	writeAliasFile(t, "~/secret = tildealiased\n")
+	// Exclude the real plain project name of ~/secret (home basename + secret).
+	setExclude(filepath.Base(home) + "/secret")
+
+	// The excluded check must be driven by the normalized directory, not the
+	// raw "~/secret" query that ProjectAliasFor used to pass to plainCWDProjectName.
+	if name, ok := ProjectAliasFor("~/secret"); ok {
+		t.Fatalf("ProjectAliasFor(~/secret) = %q,%v, want excluded (tilde bypass)", name, ok)
 	}
 }
