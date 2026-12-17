@@ -25,7 +25,9 @@ func sidecarStat(paths ...string) (size, stamp int64) {
 }
 
 func besideSidecar(name string) func(string) (int64, int64) {
-	return func(p string) (int64, int64) { return sidecarStat(filepath.Join(filepath.Dir(p), name)) }
+	return func(p string) (int64, int64) {
+		return sidecarStat(filepath.Join(filepath.Dir(filepath.Clean(p)), name))
+	}
 }
 
 // clineSDKSidecar is the <id>.json manifest a Cline CLI rename rewrites alone
@@ -33,12 +35,13 @@ func besideSidecar(name string) func(string) (int64, int64) {
 // every transcript in it, not after the transcript. The compaction file beside
 // it holds the summary the reader takes (#4795).
 func clineSDKSidecar(p string) (int64, int64) {
-	dir := filepath.Dir(p)
+	dir := filepath.Dir(filepath.Clean(p))
 	id := filepath.Base(dir)
 	return sidecarStat(filepath.Join(dir, id+".json"), filepath.Join(dir, id+".compaction.json"))
 }
 
 func reasonixSidecar(p string) (int64, int64) {
+	p = filepath.Clean(p)
 	stem := p
 	if strings.EqualFold(filepath.Ext(p), ".jsonl") {
 		stem = p[:len(p)-len(".jsonl")]
@@ -47,7 +50,7 @@ func reasonixSidecar(p string) (int64, int64) {
 }
 
 func kimiSidecar(p string) (int64, int64) {
-	return sidecarStat(filepath.Join(filepath.Dir(filepath.Dir(filepath.Dir(p))), "state.json"))
+	return sidecarStat(filepath.Join(filepath.Dir(filepath.Dir(filepath.Dir(filepath.Clean(p)))), "state.json"))
 }
 
 // clineVSCodeSidecar fingerprints the task's own entry in state/taskHistory.json.
@@ -55,7 +58,7 @@ func kimiSidecar(p string) (int64, int64) {
 // so its size and mtime would re-read every task the extension ever ran; the
 // fields the reader takes from the entry change only when the task does.
 func clineVSCodeSidecar(p string) (int64, int64) {
-	taskDir := filepath.Dir(p)
+	taskDir := filepath.Dir(filepath.Clean(p))
 	history := filepath.Join(filepath.Dir(filepath.Dir(taskDir)), "state", "taskHistory.json")
 	fi, err := os.Lstat(history)
 	if err != nil || !fi.Mode().IsRegular() {
