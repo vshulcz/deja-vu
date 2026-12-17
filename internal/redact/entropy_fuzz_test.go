@@ -63,6 +63,7 @@ func TestRedactEntropyPreservesRelativeAndWindowsPaths(t *testing.T) {
 		`C:\Users\alex\repo\file.go`,
 		`C:\Users\Alex\Projects\MyApp\Internal\Config.go`,
 		`\\fileserver\share\Projects\MyApp\Config.go`,
+		`src\Components\UserProfileCard\Index.tsx`,
 	}
 	for _, p := range paths {
 		if !looksLikePath(p) {
@@ -81,6 +82,7 @@ func TestRedactEntropyPreservesRelativeAndWindowsPaths(t *testing.T) {
 		"/etc/key=aB3dEf9hIjKlMnOpQrStUvWxYz012345",
 		`C:\single`,
 		`\\server\share`,
+		`a\b+c\d`,
 	}
 	for _, tok := range nonPaths {
 		if looksLikePath(tok) {
@@ -119,6 +121,17 @@ func TestRedactEntropyPreservesSRIDigestsAndIntegrityLabels(t *testing.T) {
 		got, counts := TextKinds(in, map[string]bool{"entropy": true})
 		if !strings.Contains(got, "[redacted:entropy]") || counts["entropy"] == 0 {
 			t.Errorf("secret %q was not redacted: %q (counts=%v)", in, got, counts)
+		}
+	}
+
+	nonSRI := []string{
+		"sha256-short",
+		"sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3h===",
+		"sha256-47DEQpj8HBSa+/TImW+5JCeu$eRkm5NMpJWZG3h",
+	}
+	for _, tok := range nonSRI {
+		if looksLikeSRIDigest(tok) {
+			t.Errorf("looksLikeSRIDigest(%q) = true, want false", tok)
 		}
 	}
 }
