@@ -122,7 +122,7 @@ func (h *hermesSession) done() model.Session {
 			h.result(r.text, r.tool, r.callID, r.t)
 			continue
 		}
-		if r.text != "" {
+		if r.text != "" && (r.role == "user" || r.role == "assistant") {
 			h.s.Touch(r.t)
 			h.s.Messages = append(h.s.Messages, model.Message{Role: r.role, Text: capParsedMessage(r.text), Time: r.t})
 		}
@@ -236,6 +236,7 @@ func (h *hermesSession) calls(raw string, t time.Time) {
 // as a run that happened, and `→ exit -1` is not a status the index reads.
 // Why it did not run stays in the tool output.
 func (h *hermesSession) result(txt, tool, callID string, t time.Time) {
+	txt = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(txt), "\ufeff"))
 	if txt == "" || hermesCompressorStub(txt, tool) {
 		return
 	}
@@ -246,7 +247,7 @@ func (h *hermesSession) result(txt, tool, callID string, t time.Time) {
 			if hasExit {
 				h.exit(callID, code)
 			}
-			if (hasExit && code > 0) || (!hasExit && strings.TrimSpace(str(res["error"])) != "") {
+			if (hasExit && (code > 0 || code < -1)) || (!hasExit && strings.TrimSpace(str(res["error"])) != "") {
 				h.s.ToolErrors++
 			}
 			txt = hermesResultText(res)
@@ -383,7 +384,9 @@ func hermesPatchRecords(block any, t time.Time) []model.Message {
 	// passes over every line up to the next header, so those lines belong
 	// to no file here either.
 	orphan := false
-	for i, line := range lines {
+	for i := range lines {
+		line := strings.TrimSuffix(lines[i], "\r")
+		lines[i] = line
 		switch {
 		case hermesPatchHeader.MatchString(line):
 			m := hermesPatchHeader.FindStringSubmatch(line)
