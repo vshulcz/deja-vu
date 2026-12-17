@@ -10,6 +10,7 @@
 package evidence
 
 import (
+	"bytes"
 	"hash/fnv"
 	"regexp"
 	"runtime"
@@ -53,16 +54,289 @@ var stop = map[string]bool{"that": true, "this": true, "with": true, "from": tru
 	"does": true, "done": true, "also": true, "still": true, "keep": true, "keeping": true, "fixed": true, "now": true,
 	"measured": true, "root": true, "cause": true, "the": true, "and": true, "first": true, "file": true, "files": true}
 
-// Norm is the form two copies of one line are compared in.
-func Norm(s string) string {
+func trimNormAffixes(s string) string {
 	s = strings.TrimSpace(s)
 	s = strings.TrimPrefix(s, "→ ")
 	s = strings.TrimPrefix(s, "- ")
 	s = strings.TrimPrefix(s, "…")
-	s = strings.TrimSuffix(s, "…")
-	s = strings.ReplaceAll(s, "*", "")
-	s = strings.ReplaceAll(s, "`", "")
-	return strings.ToLower(strings.Join(strings.Fields(s), " "))
+	return strings.TrimSuffix(s, "…")
+}
+
+func nextNormToken(s string, i int) (r rune, ascii byte, isASCII bool, next int, isSpace, skip bool) {
+	c := s[i]
+	if c < utf8.RuneSelf {
+		next = i + 1
+		if c == '*' || c == '`' {
+			return 0, 0, true, next, false, true
+		}
+		if c == ' ' || ('\t' <= c && c <= '\r') {
+			return 0, 0, true, next, true, false
+		}
+		if 'A' <= c && c <= 'Z' {
+			c += 'a' - 'A'
+		}
+		return 0, c, true, next, false, false
+	}
+	r, width := utf8.DecodeRuneInString(s[i:])
+	next = i + width
+	if unicode.IsSpace(r) {
+		return 0, 0, false, next, true, false
+	}
+	return unicode.ToLower(r), 0, false, next, false, false
+}
+
+// Norm is the form two copies of one line are compared in.
+func Norm(s string) string {
+	s = trimNormAffixes(s)
+	var b strings.Builder
+	emitted := false
+	pendingSpace := false
+	for i := 0; i < len(s); {
+		r, c, isASCII, next, isSpace, skip := nextNormToken(s, i)
+		i = next
+		if skip {
+			continue
+		}
+		if isSpace {
+			pendingSpace = true
+			continue
+		}
+		if !emitted {
+			b.Grow(len(s))
+			emitted = true
+		} else if pendingSpace {
+			b.WriteByte(' ')
+		}
+		pendingSpace = false
+		if isASCII {
+			b.WriteByte(c)
+		} else {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
+func extraLowerPreimage(l rune) rune {
+	switch l {
+	case 'i':
+		return '\u0130' // İ
+	case 'k':
+		return '\u212a' // K
+	case '\u00df': // ß
+		return '\u1e9e' // ẞ
+	case '\u00e5': // å
+		return '\u212b' // Å
+	case '\u01c6': // ǆ
+		return '\u01c5' // ǅ
+	case '\u01c9': // ǉ
+		return '\u01c8' // ǈ
+	case '\u01cc': // ǌ
+		return '\u01cb' // ǋ
+	case '\u01f3': // ǳ
+		return '\u01f2' // ǲ
+	case '\u03b8': // θ
+		return '\u03f4' // ϴ
+	case '\u03c9': // ω
+		return '\u2126' // Ω
+	default:
+		return 0
+	}
+}
+
+func longestNormAnchor(sub string) (string, int) {
+	bestStart, bestEnd, bestRunes := 0, 0, 0
+	start, runes := -1, 0
+	for i := 0; i < len(sub); {
+		r, w := utf8.DecodeRuneInString(sub[i:])
+		if r != utf8.RuneError && !unicode.IsSpace(r) && r != '*' && r != '`' && unicode.ToLower(r) == r {
+			if start < 0 {
+				start = i
+				runes = 0
+			}
+			runes++
+			i += w
+			continue
+		}
+		if start >= 0 && (runes > bestRunes || (runes == bestRunes && i-start > bestEnd-bestStart)) {
+			bestStart, bestEnd, bestRunes = start, i, runes
+		}
+		start = -1
+		runes = 0
+		i += w
+	}
+	if start >= 0 && (runes > bestRunes || (runes == bestRunes && len(sub)-start > bestEnd-bestStart)) {
+		bestStart, bestEnd, bestRunes = start, len(sub), runes
+	}
+	if bestRunes < 3 {
+		return "", 0
+	}
+	return sub[bestStart:bestEnd], bestRunes
+}
+
+func indexRuneBytes(s string, b []byte) int {
+	if len(b) == 1 {
+		return strings.IndexByte(s, b[0])
+	}
+	b0 := b[0]
+	for off := 0; off <= len(s)-len(b); {
+		idx := strings.IndexByte(s[off:len(s)-len(b)+1], b0)
+		if idx < 0 {
+			return -1
+		}
+		off += idx
+		matched := true
+		for j := 1; j < len(b); j++ {
+			if s[off+j] != b[j] {
+				matched = false
+				break
+			}
+		}
+		if matched {
+			return off
+		}
+		off++
+	}
+	return -1
+}
+
+func matchNormAnchorTail(s, anchor string) bool {
+	k, j := 0, 0
+	for j < len(anchor) {
+		if k >= len(s) {
+			return false
+		}
+		c := s[k]
+		if c == '*' || c == '`' {
+			k++
+			continue
+		}
+		ar, aw := utf8.DecodeRuneInString(anchor[j:])
+		if c < utf8.RuneSelf {
+			if 'A' <= c && c <= 'Z' {
+				c += 'a' - 'A'
+			}
+			if rune(c) != ar {
+				return false
+			}
+			k++
+			j += aw
+			continue
+		}
+		sr, sw := utf8.DecodeRuneInString(s[k:])
+		if sr == utf8.RuneError && sw == 1 {
+			return false
+		}
+		if unicode.ToLower(sr) != ar {
+			return false
+		}
+		k += sw
+		j += aw
+	}
+	return true
+}
+
+func hasNormAnchor(s, anchor string) bool {
+	w0, w0Width := utf8.DecodeRuneInString(anchor)
+	if w0 == utf8.RuneError && w0Width <= 1 {
+		return true
+	}
+	var pats [3][utf8.UTFMax]byte
+	var patLens [3]int
+	nPats := 0
+	addPat := func(r rune) {
+		patLens[nPats] = utf8.EncodeRune(pats[nPats][:], r)
+		nPats++
+	}
+	addPat(w0)
+	if u0 := unicode.ToUpper(w0); u0 != w0 {
+		addPat(u0)
+	}
+	if e0 := extraLowerPreimage(w0); e0 != 0 {
+		addPat(e0)
+	}
+	tail := anchor[w0Width:]
+	for i := 0; i < len(s); {
+		p := indexRuneBytes(s[i:], pats[0][:patLens[0]])
+		matchLen := patLens[0]
+		for k := 1; k < nPats; k++ {
+			end := len(s)
+			if p >= 0 {
+				end = min(len(s), i+p+patLens[k]-1)
+			}
+			if pk := indexRuneBytes(s[i:end], pats[k][:patLens[k]]); pk >= 0 && (p < 0 || pk < p) {
+				p = pk
+				matchLen = patLens[k]
+			}
+		}
+		if p < 0 {
+			return false
+		}
+		i += p
+		if matchNormAnchorTail(s[i+matchLen:], tail) {
+			return true
+		}
+		i += matchLen
+	}
+	return false
+}
+
+// NormContains reports whether Norm(s) contains sub without allocating for
+// substrings up to 256 bytes, matching strings.Contains(Norm(s), sub).
+func NormContains(s, sub string) bool {
+	if sub == "" {
+		return true
+	}
+	if len(sub) > 256 {
+		return strings.Contains(Norm(s), sub)
+	}
+	s = trimNormAffixes(s)
+	if len(s) >= 256 {
+		if anchor, _ := longestNormAnchor(sub); anchor != "" && !hasNormAnchor(s, anchor) {
+			return false
+		}
+	}
+	var needleBuf [256]byte
+	needle := needleBuf[:copy(needleBuf[:], sub)]
+	var win [4096]byte
+	n := 0
+	emitted := false
+	pendingSpace := false
+	keep := len(needle) - 1
+	for i := 0; i < len(s); {
+		r, c, isASCII, next, isSpace, skip := nextNormToken(s, i)
+		i = next
+		if skip {
+			continue
+		}
+		if isSpace {
+			pendingSpace = true
+			continue
+		}
+		if n >= len(win)-8 {
+			if bytes.Contains(win[:n], needle) {
+				return true
+			}
+			if keep > 0 {
+				copy(win[:keep], win[n-keep:n])
+			}
+			n = keep
+		}
+		if !emitted {
+			emitted = true
+		} else if pendingSpace {
+			win[n] = ' '
+			n++
+		}
+		pendingSpace = false
+		if isASCII {
+			win[n] = c
+			n++
+		} else {
+			n += utf8.EncodeRune(win[n:], r)
+		}
+	}
+	return n >= len(needle) && bytes.Contains(win[:n], needle)
 }
 
 const keyRunes = 48

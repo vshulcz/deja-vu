@@ -47,12 +47,18 @@ func evFind(s model.Session, line string, onlyModel bool, norms map[int]string) 
 		if onlyModel && m.Role != "assistant" {
 			continue
 		}
-		n, ok := norms[i]
-		if !ok {
-			n = evidence.Norm(m.Text)
-			norms[i] = n
+		if len(m.Text) <= 2048 {
+			n, ok := norms[i]
+			if !ok {
+				n = evidence.Norm(m.Text)
+				norms[i] = n
+			}
+			if strings.Contains(n, k) {
+				return m, true
+			}
+			continue
 		}
-		if strings.Contains(n, k) {
+		if evidence.NormContains(m.Text, k) {
 			return m, true
 		}
 	}

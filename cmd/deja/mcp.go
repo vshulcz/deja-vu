@@ -758,9 +758,7 @@ func callMCPRecall(dir string, raw json.RawMessage, served *int) (string, error)
 	if line := manualIndexLine(dir); line != "" {
 		dated = line + "\n\n"
 	}
-	brief, blameHead := recallHeaderBlocks(dir, a.Harness, a.Project, int(a.Offset), a.Query)
-	budget := app.RecallBodyBudget(recallMCPBudget, recallFrameOverhead, brief, blameHead, env, dated)
-	text, sessions, rawBytes, ids, projects, err := recallTextResultIn(dir, a.Query, a.Harness, a.Project, int(a.Limit), int(a.Offset), budget)
+	text, brief, blameHead, sessions, rawBytes, ids, projects, err := recallWithHeadersIn(dir, a.Query, a.Harness, a.Project, int(a.Limit), int(a.Offset), env, dated)
 	if err == nil {
 		text = dated + frameRecall(app.AssembleRecallBody(text, brief, blameHead, env))
 		deliverEnv()
@@ -1031,7 +1029,7 @@ func inferProjectDirFromIndex(dir string, ps QueryScope, pol policy.Policy) stri
 	if dir == "" || ps.ProjectDir != "" || ps.Global || len(ps.Projects) == 0 {
 		return ""
 	}
-	metas, err := index.AllMeta(dir)
+	metas, err := index.AllMetaShared(dir)
 	if err != nil || len(metas) == 0 {
 		return ""
 	}
@@ -1043,9 +1041,12 @@ func inferProjectDirFromIndex(dir string, ps QueryScope, pol policy.Policy) stri
 		count   int
 		updated time.Time
 	}
+	filter := newMetaFilter(pol, policy.ActivationMCP)
 	scores := map[string]rootScore{}
+	ancValid := map[string]bool{}
+	ancMissing := map[string]bool{}
 	for _, m := range metas {
-		if len(m.Touched) == 0 || !metaVisible(pol, policy.ActivationMCP, m) {
+		if len(m.Touched) == 0 || !filter.allow(m) {
 			continue
 		}
 		if !query.ProjectAnyMatches(m.Project, m.From, ps.Projects) {
@@ -1060,18 +1061,34 @@ func inferProjectDirFromIndex(dir string, ps QueryScope, pol policy.Policy) stri
 				if home != "" && anc == home {
 					continue
 				}
-				matched := false
-				for _, name := range app.ProjectNamesForDir(anc) {
-					if query.ProjectAnyMatches(name, "", ps.Projects) {
-						matched = true
-						break
+				if ancMissing[anc] {
+					break
+				}
+				valid, ok := ancValid[anc]
+				if !ok {
+					fi, serr := os.Stat(anc)
+					if serr != nil {
+						if os.IsNotExist(serr) {
+							ancMissing[anc] = true
+							ancValid[anc] = false
+							break
+						}
+						ancValid[anc] = false
+						continue
 					}
+					if !fi.IsDir() || !orientClientAllowsCWD(pol, anc) {
+						ancValid[anc] = false
+						continue
+					}
+					for _, name := range app.ProjectNamesForDir(anc) {
+						if query.ProjectAnyMatches(name, "", ps.Projects) {
+							valid = true
+							break
+						}
+					}
+					ancValid[anc] = valid
 				}
-				if !matched {
-					continue
-				}
-				fi, err := os.Stat(anc)
-				if err != nil || !fi.IsDir() || !orientClientAllowsCWD(pol, anc) {
+				if !valid {
 					continue
 				}
 				if !seenInSession[anc] {
@@ -1200,28 +1217,45 @@ func extractRecallFileBlameTarget(cwd, q string) string {
 // recallHeaderBlocks computes the optional live repository brief and causal file
 // blame header shared by CLI and MCP recall on the first page.
 func recallHeaderBlocks(dir, harness, project string, offset int, query string) (string, string) {
+	return recallHeaderBlocksWithScope(dir, harness, project, offset, query, nil, "")
+}
+
+func recallHeaderBlocksWithScope(dir, harness, project string, offset int, query string, preScope *QueryScope, preScopeCWD string) (string, string) {
 	checkCWD := howCwd()
 	var blameHead string
+	var briefScope *QueryScope
 	if offset == 0 {
-		ps, _ := resolveQueryScope(QueryScopeInput{
-			IndexDir:           dir,
-			CWD:                checkCWD,
-			Project:            project,
-			IncludeLiveLineage: true,
-			Activation:         policy.ActivationMCP,
-		})
+		var ps QueryScope
+		if preScope != nil && preScopeCWD == checkCWD && strings.TrimSpace(project) != "" {
+			ps = *preScope
+		} else {
+			ps, _ = resolveQueryScope(QueryScopeInput{
+				IndexDir:           dir,
+				CWD:                checkCWD,
+				Project:            project,
+				IncludeLiveLineage: true,
+				Activation:         policy.ActivationMCP,
+			})
+		}
+		inferredChanged := false
 		if ps.ProjectDir != "" {
 			checkCWD = ps.ProjectDir
 		} else if ps.ExplicitProject != "" || checkCWD == "" {
 			if inferred := inferProjectDirFromIndex(dir, ps, policy.Load()); inferred != "" {
+				inferredChanged = inferred != checkCWD
 				checkCWD = inferred
 			}
+		}
+		if !inferredChanged {
+			briefScope = &ps
 		}
 		if blameTarget := extractRecallFileBlameTarget(checkCWD, query); blameTarget != "" {
 			blameHead = recallFileBlameSummary(dir, harness, project, ps, checkCWD, blameTarget)
 		}
 	}
-	brief := liveRecallBriefScoped(dir, checkCWD, project, offset, query)
+	stopBatch := index.EnterReadOnlyBatch()
+	defer stopBatch()
+	brief := liveRecallBriefWithScope(dir, checkCWD, project, offset, query, briefScope)
 	return brief, blameHead
 }
 

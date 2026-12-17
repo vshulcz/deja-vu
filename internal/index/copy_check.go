@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/vshulcz/deja-vu/internal/model"
@@ -56,10 +58,74 @@ func readRecordPayloadAt(f *os.File, off int64) ([]byte, error) {
 	return payload, nil
 }
 
+const maxPooledSpanCap = spanSizeMax + 2*readAheadSize
+
+var spanReadPool = sync.Pool{
+	New: func() any {
+		b := make([]byte, 0)
+		return &b
+	},
+}
+
+func getSpanBuf(size int) *[]byte {
+	bp := spanReadPool.Get().(*[]byte) //nolint:forcetypeassert // the pool holds only *[]byte
+	if cap(*bp) < size {
+		*bp = make([]byte, size)
+	}
+	return bp
+}
+
+func putSpanBuf(bp *[]byte) {
+	if cap(*bp) > maxPooledSpanCap {
+		return
+	}
+	spanReadPool.Put(bp)
+}
+
+func readRecordPayloadInto(f *os.File, off int64, dst []byte) ([]byte, []byte, error) {
+	buf := readAheadPool.Get().(*[]byte) //nolint:forcetypeassert // the pool holds only *[]byte
+	defer readAheadPool.Put(buf)
+	b := *buf
+
+	n, err := f.ReadAt(b, off)
+	if err != nil && !errors.Is(err, io.EOF) {
+		return nil, dst, err
+	}
+	if n < 4 {
+		return nil, dst, errOffsetsMismatch
+	}
+	size := binary.LittleEndian.Uint32(b[:4])
+	if size > maxRecordSize {
+		return nil, dst, errOffsetsMismatch
+	}
+	need := int(size)
+	if cap(dst) < need {
+		dst = make([]byte, need)
+	}
+	payload := dst[:need]
+	if 4+need <= n {
+		copy(payload, b[4:4+need])
+		return payload, dst, nil
+	}
+	m, err := f.ReadAt(payload, off+4)
+	if err != nil && !errors.Is(err, io.EOF) {
+		return nil, dst, err
+	}
+	if m < need {
+		return nil, dst, errOffsetsMismatch
+	}
+	return payload, dst, nil
+}
+
 // walkLiveOffsetsSpans reads ascending log offsets in coalesced pread spans
 // and invokes fn with each record's raw payload slice.
 func walkLiveOffsetsSpans(f *os.File, offs []int64, fn func(idx int, payload []byte) error) error {
-	var buf []byte
+	if len(offs) == 0 {
+		return nil
+	}
+	bp := getSpanBuf(0)
+	defer putSpanBuf(bp)
+	var singleBuf []byte
 	for i := 0; i < len(offs); {
 		j := i + 1
 		for j < len(offs) && offs[j]-offs[j-1] <= spanGapMax && offs[j]-offs[i] < spanSizeMax {
@@ -67,10 +133,10 @@ func walkLiveOffsetsSpans(f *os.File, offs []int64, fn func(idx int, payload []b
 		}
 		start := offs[i]
 		size := int(offs[j-1]-start) + readAheadSize
-		if cap(buf) < size {
-			buf = make([]byte, size)
+		if cap(*bp) < size {
+			*bp = make([]byte, size)
 		}
-		b := buf[:size]
+		b := (*bp)[:size]
 		n, err := f.ReadAt(b, start)
 		if err != nil && !errors.Is(err, io.EOF) {
 			return err
@@ -90,7 +156,7 @@ func walkLiveOffsetsSpans(f *os.File, offs []int64, fn func(idx int, payload []b
 			}
 			if payload == nil {
 				var perr error
-				payload, perr = readRecordPayloadAt(f, offs[k])
+				payload, singleBuf, perr = readRecordPayloadInto(f, offs[k], singleBuf)
 				if perr != nil {
 					return perr
 				}
@@ -203,6 +269,163 @@ func copyCheckSessionsWithFallback(dir string, m Manifest, metas []SessionMeta) 
 	return sessionsForMetasInWindowedTail(dir, m, metas, nil, nil, 0)
 }
 
+type copyCheckLastCandidate struct {
+	idx int
+	msg model.Message
+	ok  bool
+}
+
+func buildMarathonCopyCheckMessages(f *os.File, tbl *recordTables, k string, live []int64, last copyCheckLastCandidate, wantRoles map[string]bool, wantTimes map[int64]bool) ([]model.Message, bool, error) {
+	h := sha256.New()
+	matched := make([]model.Message, 0, 8)
+	err := walkLiveOffsetsSpans(f, live, func(idx int, payload []byte) error {
+		hdr, flag, rest, herr := decodeRecordHeader(payload, tbl)
+		if herr != nil {
+			if errors.Is(herr, vault.ErrKeyUnavailable) {
+				return herr
+			}
+			return errOffsetsMismatch
+		}
+		if hdr.Key != k {
+			return errOffsetsMismatch
+		}
+		hashCopyFrame(h, hdr.Role, flag, rest)
+		if last.ok && idx == last.idx {
+			matched = append(matched, last.msg)
+			return nil
+		}
+		if !wantRoles[hdr.Role] {
+			return nil
+		}
+		stub, serr := decodeRecordStubRole(payload, tbl)
+		if serr != nil {
+			return wrapCorruptDecodeErr(serr)
+		}
+		if stub.Time.IsZero() || !wantTimes[stub.Time.UnixNano()] {
+			return nil
+		}
+		rec, derr := decodeRecord(payload, tbl)
+		if derr != nil {
+			return wrapCorruptDecodeErr(derr)
+		}
+		matched = append(matched, model.Message{Role: rec.Role, Text: rec.Text, Time: rec.Time})
+		return nil
+	})
+	if err != nil {
+		if errors.Is(err, errOffsetsMismatch) {
+			return nil, false, nil
+		}
+		return nil, false, err
+	}
+	var sum [sha256.Size]byte
+	copy(sum[:], h.Sum(nil))
+	msgs := make([]model.Message, 0, 1+len(matched))
+	msgs = append(msgs, model.Message{
+		Role: "summary",
+		Text: fmt.Sprintf("copy-shape:%x:%d", sum[:16], len(live)),
+	})
+	msgs = append(msgs, matched...)
+	return msgs, true, nil
+}
+
+func findMarathonLastTurn(f *os.File, tbl *recordTables, k string, live []int64) (copyCheckLastCandidate, bool, error) {
+	for idx, off := range slices.Backward(live) {
+		payload, perr := readRecordPayloadAt(f, off)
+		if perr != nil {
+			if errors.Is(perr, errOffsetsMismatch) {
+				return copyCheckLastCandidate{}, false, nil
+			}
+			return copyCheckLastCandidate{}, false, perr
+		}
+		rkey, role, ok := recordRoleIn(payload, tbl)
+		if !ok || rkey != k {
+			return copyCheckLastCandidate{}, false, nil
+		}
+		if role == "summary" {
+			continue
+		}
+		rec, derr := decodeRecord(payload, tbl)
+		if derr != nil {
+			return copyCheckLastCandidate{}, false, wrapCorruptDecodeErr(derr)
+		}
+		if rec.Key != k {
+			return copyCheckLastCandidate{}, false, nil
+		}
+		if isCopyLastTurn(rec.Role, rec.Text, rec.Time) {
+			msg := model.Message{Role: rec.Role, Text: rec.Text, Time: rec.Time}
+			return copyCheckLastCandidate{idx: idx, msg: msg, ok: true}, true, nil
+		}
+	}
+	return copyCheckLastCandidate{}, true, nil
+}
+
+func populateMarathonCopyCheckMessages(f *os.File, tbl *recordTables, liveByKey map[string][]int64, isMarathon map[string]bool, lastByKey map[string]copyCheckLastCandidate, wantRoles map[string]bool, wantTimes map[int64]bool, fullByKey map[string][]model.Message) (bool, error) {
+	marathonKeys := make([]string, 0, len(liveByKey))
+	for k := range liveByKey {
+		if isMarathon[k] {
+			marathonKeys = append(marathonKeys, k)
+		}
+	}
+	if len(marathonKeys) == 0 {
+		return true, nil
+	}
+	if len(marathonKeys) == 1 {
+		k := marathonKeys[0]
+		msgs, ok, merr := buildMarathonCopyCheckMessages(f, tbl, k, liveByKey[k], lastByKey[k], wantRoles, wantTimes)
+		if merr != nil || !ok {
+			return false, merr
+		}
+		fullByKey[k] = msgs
+		return true, nil
+	}
+	marathonMsgs := make([][]model.Message, len(marathonKeys))
+	workers := min(len(marathonKeys), 6)
+	var nextIdx atomic.Int64
+	var mismatch atomic.Bool
+	var errMu sync.Mutex
+	var firstErr error
+	var wg sync.WaitGroup
+	wg.Add(workers)
+	for range workers {
+		go func() {
+			defer wg.Done()
+			for !mismatch.Load() {
+				i := int(nextIdx.Add(1) - 1)
+				if i >= len(marathonKeys) {
+					return
+				}
+				k := marathonKeys[i]
+				msgs, ok, merr := buildMarathonCopyCheckMessages(f, tbl, k, liveByKey[k], lastByKey[k], wantRoles, wantTimes)
+				if merr != nil {
+					errMu.Lock()
+					if firstErr == nil {
+						firstErr = merr
+					}
+					errMu.Unlock()
+					mismatch.Store(true)
+					return
+				}
+				if !ok {
+					mismatch.Store(true)
+					return
+				}
+				marathonMsgs[i] = msgs
+			}
+		}()
+	}
+	wg.Wait()
+	if firstErr != nil {
+		return false, firstErr
+	}
+	if mismatch.Load() {
+		return false, nil
+	}
+	for i, k := range marathonKeys {
+		fullByKey[k] = marathonMsgs[i]
+	}
+	return true, nil
+}
+
 func copyCheckSessionsIn(dir string, m Manifest, metas []SessionMeta) ([]model.Session, bool, error) {
 	tbl := tablesFromManifest(m)
 	f, err := openIndexFile(filepath.Join(dir, "records.bin"))
@@ -210,6 +433,9 @@ func copyCheckSessionsIn(dir string, m Manifest, metas []SessionMeta) ([]model.S
 		return nil, false, err
 	}
 	defer func() { _ = f.Close() }()
+	if cerr := tbl.ensureCipherForFile(f.Name()); cerr != nil {
+		return nil, false, cerr
+	}
 
 	wantKeys := make(map[string]bool, len(metas))
 	noteKey := make(map[string]bool, len(metas))
@@ -221,7 +447,7 @@ func copyCheckSessionsIn(dir string, m Manifest, metas []SessionMeta) ([]model.S
 		}
 	}
 
-	ro, rerr := readRecordOffsetsFor(dir, f, wantKeys)
+	ro, rerr := readRecordOffsetsWithTailFor(dir, f, tbl, wantKeys)
 	if rerr != nil || ro.covered < ro.logSize {
 		return nil, false, nil
 	}
@@ -251,7 +477,7 @@ func copyCheckSessionsIn(dir string, m Manifest, metas []SessionMeta) ([]model.S
 			continue
 		}
 		msgs := make([]model.Message, 0, len(live))
-		err := walkLiveOffsetsSpans(f, live, func(_ int, payload []byte) error {
+		werr := walkLiveOffsetsSpans(f, live, func(_ int, payload []byte) error {
 			rec, derr := decodeRecord(payload, tbl)
 			if derr != nil {
 				return wrapCorruptDecodeErr(derr)
@@ -262,11 +488,11 @@ func copyCheckSessionsIn(dir string, m Manifest, metas []SessionMeta) ([]model.S
 			msgs = append(msgs, model.Message{Role: rec.Role, Text: rec.Text, Time: rec.Time})
 			return nil
 		})
-		if err != nil {
-			if errors.Is(err, errOffsetsMismatch) {
+		if werr != nil {
+			if errors.Is(werr, errOffsetsMismatch) {
 				return nil, false, nil
 			}
-			return nil, false, err
+			return nil, false, werr
 		}
 		fullByKey[k] = msgs
 		for _, msg := range slices.Backward(msgs) {
@@ -278,106 +504,34 @@ func copyCheckSessionsIn(dir string, m Manifest, metas []SessionMeta) ([]model.S
 		}
 	}
 
-	type lastCandidate struct {
-		idx int
-		msg model.Message
-		ok  bool
-	}
-	lastByKey := make(map[string]lastCandidate, len(wantKeys))
+	lastByKey := make(map[string]copyCheckLastCandidate, len(wantKeys))
 
 	// Find each marathon session's LastTurn by walking its offsets backward.
 	for k, live := range liveByKey {
 		if !isMarathon[k] {
 			continue
 		}
-		for idx, off := range slices.Backward(live) {
-			payload, perr := readRecordPayloadAt(f, off)
-			if perr != nil {
-				if errors.Is(perr, errOffsetsMismatch) {
-					return nil, false, nil
-				}
-				return nil, false, perr
-			}
-			rkey, role, ok := recordRoleIn(payload, tbl)
-			if !ok || rkey != k {
-				return nil, false, nil
-			}
-			if role == "summary" {
-				continue
-			}
-			rec, derr := decodeRecord(payload, tbl)
-			if derr != nil {
-				return nil, false, wrapCorruptDecodeErr(derr)
-			}
-			if rec.Key != k {
-				return nil, false, nil
-			}
-			if isCopyLastTurn(rec.Role, rec.Text, rec.Time) {
-				msg := model.Message{Role: rec.Role, Text: rec.Text, Time: rec.Time}
-				lastByKey[k] = lastCandidate{idx: idx, msg: msg, ok: true}
-				wantRoles[rec.Role] = true
-				wantTimes[rec.Time.UnixNano()] = true
-				break
-			}
+		last, ok, lerr := findMarathonLastTurn(f, tbl, k, live)
+		if lerr != nil {
+			return nil, false, lerr
+		}
+		if !ok {
+			return nil, false, nil
+		}
+		if last.ok {
+			lastByKey[k] = last
+			wantRoles[last.msg.Role] = true
+			wantTimes[last.msg.Time.UnixNano()] = true
 		}
 	}
 
 	// Build copy-shape digests and decode only LastTurn and matching-timestamp records.
-	for k, live := range liveByKey {
-		if !isMarathon[k] {
-			continue
-		}
-		last := lastByKey[k]
-		h := sha256.New()
-		matched := make([]model.Message, 0, 8)
-		err := walkLiveOffsetsSpans(f, live, func(idx int, payload []byte) error {
-			hdr, flag, rest, herr := decodeRecordHeader(payload, tbl)
-			if herr != nil {
-				if errors.Is(herr, vault.ErrKeyUnavailable) {
-					return herr
-				}
-				return errOffsetsMismatch
-			}
-			if hdr.Key != k {
-				return errOffsetsMismatch
-			}
-			hashCopyFrame(h, hdr.Role, flag, rest)
-			if last.ok && idx == last.idx {
-				matched = append(matched, last.msg)
-				return nil
-			}
-			if !wantRoles[hdr.Role] {
-				return nil
-			}
-			stub, serr := decodeRecordStubRole(payload, tbl)
-			if serr != nil {
-				return wrapCorruptDecodeErr(serr)
-			}
-			if stub.Time.IsZero() || !wantTimes[stub.Time.UnixNano()] {
-				return nil
-			}
-			rec, derr := decodeRecord(payload, tbl)
-			if derr != nil {
-				return wrapCorruptDecodeErr(derr)
-			}
-			matched = append(matched, model.Message{Role: rec.Role, Text: rec.Text, Time: rec.Time})
-			return nil
-		})
-		if err != nil {
-			if errors.Is(err, errOffsetsMismatch) {
-				return nil, false, nil
-			}
-			return nil, false, err
-		}
-		var sum [sha256.Size]byte
-		copy(sum[:], h.Sum(nil))
-		msgs := make([]model.Message, 0, 1+len(matched))
-		msgs = append(msgs, model.Message{
-			Role: "summary",
-			Text: fmt.Sprintf("copy-shape:%x:%d", sum[:16], len(live)),
-		})
-		msgs = append(msgs, matched...)
-		fullByKey[k] = msgs
+	ok, merr := populateMarathonCopyCheckMessages(f, tbl, liveByKey, isMarathon, lastByKey, wantRoles, wantTimes, fullByKey)
+	if merr != nil {
+		return nil, false, merr
+	}
+	if !ok {
+		return nil, false, nil
 	}
 
 	out := make([]model.Session, len(metas))
@@ -668,9 +822,12 @@ func loadRecallEpisodes(
 		return model.Session{}, false, err
 	}
 	defer func() { _ = f.Close() }()
+	if cerr := tbl.ensureCipherForFile(f.Name()); cerr != nil {
+		return model.Session{}, false, cerr
+	}
 
 	metaKey := meta.Key()
-	ro, rerr := readRecordOffsetsFor(dir, f, map[string]bool{metaKey: true})
+	ro, rerr := readRecordOffsetsWithTailFor(dir, f, tbl, map[string]bool{metaKey: true})
 	if rerr != nil || ro.covered < ro.logSize {
 		return model.Session{}, false, nil
 	}

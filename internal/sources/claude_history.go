@@ -1,7 +1,6 @@
 package sources
 
 import (
-	"bufio"
 	"encoding/json"
 	"errors"
 	"io"
@@ -60,20 +59,31 @@ func PromptLogSessionIDs(path string, from, to int64) (map[string]bool, error) {
 		return nil, err
 	}
 	defer f.Close()
-	if _, err := f.Seek(from, io.SeekStart); err != nil {
+	if _, err = f.Seek(from, io.SeekStart); err != nil {
 		return nil, err
 	}
 	ids := map[string]bool{}
-	r := bufio.NewReader(io.LimitReader(f, max(to-from, 0)))
+	r := jsonlReader()
+	defer func() { r.Reset(nil); jsonlReaders.Put(r) }()
+	r.Reset(io.LimitReader(f, max(to-from, 0)))
 	for {
-		line, err := r.ReadBytes('\n')
-		if line = trimJSONSpace(line); len(line) > 0 {
-			var l struct {
+		var l jsonLine
+		l, err = readJSONLine(r)
+		if l.long {
+			if l.ok {
+				for _, key := range []string{"session_id", "sessionId"} {
+					if id, _ := l.m[key].(string); id != "" {
+						ids[id] = true
+					}
+				}
+			}
+		} else if line := trimJSONSpace(l.raw); len(line) > 0 {
+			var rec struct {
 				Codex  string `json:"session_id"`
 				Claude string `json:"sessionId"`
 			}
-			if json.Unmarshal(line, &l) == nil {
-				for _, id := range []string{l.Codex, l.Claude} {
+			if json.Unmarshal(line, &rec) == nil {
+				for _, id := range []string{rec.Codex, rec.Claude} {
 					if id != "" {
 						ids[id] = true
 					}
@@ -173,7 +183,10 @@ func claudeHistoryText(m map[string]any) string {
 	sort.Slice(keys, func(i, j int) bool {
 		a, _ := strconv.Atoi(keys[i])
 		b, _ := strconv.Atoi(keys[j])
-		return a < b
+		if a != b {
+			return a < b
+		}
+		return keys[i] < keys[j]
 	})
 	var textSb177 strings.Builder
 	for _, k := range keys {
