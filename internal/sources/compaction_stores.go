@@ -68,9 +68,11 @@ func ReadCompactionStore(harness, nativeSessionID string) (CompactionTranscript,
 // Reasonix hands its extension the messages being folded at
 // compaction.prepare, in the shape its JSONL store keeps.
 func ReadCompactionMessages(harness, nativeSessionID, workspace string, raw json.RawMessage) (CompactionTranscript, error) {
-	if strings.TrimSpace(nativeSessionID) == "" {
+	nativeSessionID = strings.TrimSpace(nativeSessionID)
+	if nativeSessionID == "" {
 		return CompactionTranscript{}, fmt.Errorf("%w: missing session id", ErrTranscriptIdentity)
 	}
+	raw = trimBOM(raw)
 	if harness == "reasonix" {
 		var lines []json.RawMessage
 		if err := json.Unmarshal(raw, &lines); err != nil || len(lines) == 0 {
@@ -116,22 +118,37 @@ func ReadCompactionMessages(harness, nativeSessionID, workspace string, raw json
 // hermesMessageRow puts an in-memory message into the row shape state.db
 // stores: content as text, tool_calls as the JSON Hermes would have written.
 func hermesMessageRow(m map[string]any, t time.Time) map[string]any {
-	r := map[string]any{"role": m["role"], "tool_call_id": m["tool_call_id"], "timestamp": float64(t.Unix())}
+	r := map[string]any{"role": m["role"], "tool_call_id": m["tool_call_id"], "timestamp": hermesMessageTimestamp(m, t)}
 	switch c := m["content"].(type) {
 	case string:
 		r["content"] = c
 	case []any:
 		var parts []string
 		for _, p := range c {
-			if pm, ok := p.(map[string]any); ok {
-				if txt, _ := pm["text"].(string); txt != "" {
+			switch pv := p.(type) {
+			case string:
+				if pv != "" {
+					parts = append(parts, pv)
+				}
+			case map[string]any:
+				if txt, _ := pv["text"].(string); txt != "" {
 					parts = append(parts, txt)
 				}
 			}
 		}
 		r["content"] = strings.Join(parts, "\n")
 	}
-	if calls, ok := m["tool_calls"]; ok && calls != nil {
+	switch calls := m["tool_calls"].(type) {
+	case nil:
+	case string:
+		// A string that is already JSON is the form Hermes writes; keep it as is
+		// rather than encoding it twice. Anything else is encoded as before.
+		if json.Valid([]byte(calls)) {
+			r["tool_calls"] = calls
+		} else if b, err := json.Marshal(calls); err == nil {
+			r["tool_calls"] = string(b)
+		}
+	default:
 		if b, err := json.Marshal(calls); err == nil {
 			r["tool_calls"] = string(b)
 		}
@@ -142,6 +159,32 @@ func hermesMessageRow(m map[string]any, t time.Time) map[string]any {
 		r["tool_name"] = name
 	}
 	return r
+}
+
+// hermesMessageTimestamp is the numeric timestamp the host sent with the
+// message, timestamp first and created_at after, or t when it sent neither.
+func hermesMessageTimestamp(m map[string]any, t time.Time) float64 {
+	for _, k := range []string{"timestamp", "created_at"} {
+		switch n := m[k].(type) {
+		case float64:
+			if n > 0 {
+				return n
+			}
+		case int:
+			if n > 0 {
+				return float64(n)
+			}
+		case int64:
+			if n > 0 {
+				return float64(n)
+			}
+		case json.Number:
+			if f, err := n.Float64(); err == nil && f > 0 {
+				return f
+			}
+		}
+	}
+	return float64(t.Unix())
 }
 
 // sessionFingerprint identifies what a store-backed capture read, so the same
