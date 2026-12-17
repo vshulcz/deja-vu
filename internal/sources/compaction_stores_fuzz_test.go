@@ -2,6 +2,7 @@ package sources
 
 import (
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -108,6 +109,42 @@ func TestCompactionStoreMessages(t *testing.T) {
 			t.Fatalf("string tool_calls lost the command:\n%s", strText)
 		}
 	})
+}
+
+// TestHermesMessageTimestamp covers the numeric kinds an in-process caller can
+// put in a message map. JSON decoding only yields float64, so these cases are
+// reached by calling the helper directly.
+func TestHermesMessageTimestamp(t *testing.T) {
+	now := time.Unix(1785000500, 0).UTC()
+	cases := []struct {
+		name string
+		m    map[string]any
+		want float64
+	}{
+		{"int timestamp", map[string]any{"timestamp": 1785000000}, 1785000000},
+		{"int64 created_at", map[string]any{"created_at": int64(1785000100)}, 1785000100},
+		{"json.Number timestamp", map[string]any{"timestamp": json.Number("1785000200")}, 1785000200},
+		{"non-positive values fall back to now", map[string]any{"timestamp": 0, "created_at": int64(-1)}, float64(now.Unix())},
+		{"unparsable json.Number falls back to now", map[string]any{"timestamp": json.Number("x")}, float64(now.Unix())},
+		{"nothing sent uses now", map[string]any{}, float64(now.Unix())},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if got := hermesMessageTimestamp(c.m, now); got != c.want {
+				t.Fatalf("hermesMessageTimestamp() = %v; want %v", got, c.want)
+			}
+		})
+	}
+}
+
+// TestCompactionStoreMessagesRejectsBlankSession checks that a session id that
+// is only whitespace is refused with the identity error.
+func TestCompactionStoreMessagesRejectsBlankSession(t *testing.T) {
+	raw := json.RawMessage(`[{"role":"user","content":"hi"}]`)
+	_, err := ReadCompactionMessages("hermes", " \t ", "/w/proj", raw)
+	if !errors.Is(err, ErrTranscriptIdentity) {
+		t.Fatalf("blank session id error = %v; want ErrTranscriptIdentity", err)
+	}
 }
 
 // FuzzReadCompactionMessages feeds arbitrary payloads to the in-process
