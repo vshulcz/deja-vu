@@ -157,7 +157,8 @@ func isPlausibleBacktickSymbol(cand string) bool {
 }
 
 func isTestSymbolName(name string) bool {
-	return strings.HasPrefix(name, "Test") || strings.HasPrefix(name, "Benchmark") || strings.HasPrefix(name, "test_")
+	return strings.HasPrefix(name, "Test") || strings.HasPrefix(name, "Benchmark") ||
+		strings.HasPrefix(name, "Fuzz") || strings.HasPrefix(name, "Example") || strings.HasPrefix(name, "test_")
 }
 
 // isMultiWordIdent accepts snake_case, camelCase, or multi-hump PascalCase
@@ -188,7 +189,7 @@ func isMultiWordIdent(s string) bool {
 // extractEditWhy scans nearby assistant speech around editIdx for a single
 // sentence explaining the root cause or invariant behind the fix.
 func extractEditWhy(ms []model.Message, errIdx, editIdx int, editedPath, symbol, errLine string) string {
-	base := strings.ToLower(filepath.Base(editedPath))
+	base := strings.ToLower(filepath.Base(strings.ReplaceAll(editedPath, `\`, "/")))
 	stem := strings.TrimSuffix(base, filepath.Ext(base))
 	symLow := strings.ToLower(symbol)
 	symShort := symLow
@@ -241,15 +242,25 @@ func extractEditWhy(ms []model.Message, errIdx, editIdx int, editedPath, symbol,
 
 func splitCausalCandidates(text string) []string {
 	var out []string
-	inFence := false
+	var fence string
 	for rawLine := range strings.SplitSeq(text, "\n") {
 		trimmed := strings.TrimSpace(rawLine)
-		if strings.HasPrefix(trimmed, "```") {
-			inFence = !inFence
+		if trimmed == "" {
 			continue
 		}
-		if inFence || trimmed == "" {
+		if fence != "" {
+			// A closer must use the same marker, be at least as long and stand alone.
+			if strings.HasPrefix(trimmed, fence) && strings.TrimLeft(trimmed, fence[:1]) == "" {
+				fence = ""
+			}
 			continue
+		}
+		if strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~") {
+			info := strings.TrimLeft(trimmed, trimmed[:1])
+			if trimmed[0] == '~' || !strings.Contains(info, "`") {
+				fence = trimmed[:len(trimmed)-len(info)]
+				continue
+			}
 		}
 		inTick := false
 		start := 0
@@ -280,7 +291,7 @@ func significantErrorTerms(errLine string) []string {
 	var out []string
 	for _, t := range fixTermRE.FindAllString(strings.ToLower(errLine), -1) {
 		t = trimTermEdges(t)
-		if len(t) >= 5 && !fixCommonTerms[t] {
+		if utf8.RuneCountInString(t) >= 5 && !fixCommonTerms[t] {
 			out = append(out, t)
 		}
 	}
@@ -363,13 +374,23 @@ func isNoisyStatusSentence(s string) bool {
 }
 
 func clipCausalSentence(s string, maxRunes int) string {
-	if utf8.RuneCountInString(s) <= maxRunes {
-		return s
+	if maxRunes <= 0 {
+		return ""
 	}
-	runes := []rune(s)
-	cut := string(runes[:maxRunes])
-	if sp := strings.LastIndexByte(cut, ' '); sp > maxRunes/2 {
-		cut = cut[:sp]
+	if utf8.RuneCountInString(s) <= maxRunes {
+		return strings.ToValidUTF8(s, "�")
+	}
+	// Reserve a rune for the ellipsis and prefer a word boundary in the second half.
+	head := []rune(s)[:maxRunes-1]
+	for i := len(head) - 1; i > maxRunes/2; i-- {
+		if head[i] == ' ' {
+			head = head[:i]
+			break
+		}
+	}
+	cut := string(head)
+	if strings.Count(cut, "`")%2 != 0 {
+		cut = cut[:strings.LastIndexByte(cut, '`')]
 	}
 	return strings.TrimRight(cut, " ,;:-") + "…"
 }
