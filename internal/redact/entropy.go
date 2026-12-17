@@ -62,21 +62,33 @@ func isHexish(s string) bool {
 }
 
 // looksLikePath reports whether a token is a filesystem path rather than
-// something that merely contains slashes. Rooted, more than one separator, and
-// carrying none of the punctuation a credential or a URL brings with it — a
-// base64 blob has no leading slash, and `https://…` and `key:value` both fail
-// on the characters they are named for.
+// something that merely contains slashes. Rooted, relative multi-segment, or
+// Windows backslash paths carrying none of the punctuation a credential or a
+// URL brings with it — a base64 blob has no leading slash and fails on `=` or
+// `+` when unrooted, and `https://…` and `key:value` both fail on `:`.
 func looksLikePath(tok string) bool {
-	if !strings.HasPrefix(tok, "/") && !strings.HasPrefix(tok, "~/") &&
-		!strings.HasPrefix(tok, "./") && !strings.HasPrefix(tok, "../") {
+	if strings.ContainsAny(tok, "=?#@ \t\r\n") {
 		return false
 	}
-	if strings.Count(tok, "/") < 2 {
+	if strings.ContainsRune(tok, '\\') {
+		if strings.HasPrefix(tok, `\\`) {
+			return strings.Count(tok, `\`) >= 4 && !strings.ContainsRune(tok, ':')
+		}
+		if len(tok) >= 3 && (tok[0] >= 'A' && tok[0] <= 'Z' || tok[0] >= 'a' && tok[0] <= 'z') && tok[1] == ':' && tok[2] == '\\' {
+			return strings.Count(tok, `\`) >= 2 && !strings.ContainsRune(tok[2:], ':')
+		}
+		return strings.Count(tok, `\`) >= 2 && !strings.ContainsAny(tok, ":+")
+	}
+	if strings.ContainsRune(tok, ':') || strings.Count(tok, "/") < 2 || strings.Contains(tok, "//") {
 		return false
 	}
-	// '=' is base64 padding and the assignment a secret arrives in; ':' is a
-	// scheme or a key. Either one means this is not a bare path.
-	return !strings.ContainsAny(tok, "=:")
+	if strings.HasPrefix(tok, "/") || strings.HasPrefix(tok, "~/") ||
+		strings.HasPrefix(tok, "./") || strings.HasPrefix(tok, "../") {
+		return true
+	}
+	// Unrooted relative path (e.g. internal/redact/entropy.go): require no '+'
+	// so base64 blobs with slashes are not mistaken for paths.
+	return !strings.ContainsRune(tok, '+')
 }
 
 func entropyCandidate(tok string) bool {
@@ -96,10 +108,35 @@ func entropyCandidate(tok string) bool {
 	// output of a `pwd` — the whole message became `[redacted:entropy]`, which
 	// destroys the content rather than masking it, and says a key was removed
 	// when none was there.
-	if looksLikePath(tok) || looksLikeGoTest(tok) {
+	if looksLikePath(tok) || looksLikeGoTest(tok) || looksLikeSRIDigest(tok) {
 		return false
 	}
 	return shannonBits(tok) >= entropyMinBits
+}
+
+// looksLikeSRIDigest reports whether tok is a Subresource Integrity digest
+// (`sha256-…`, `sha384-…`, `sha512-…`) with a base64/base64url payload.
+func looksLikeSRIDigest(tok string) bool {
+	var rest string
+	for _, p := range []string{"sha256-", "sha384-", "sha512-"} {
+		if r, ok := strings.CutPrefix(tok, p); ok {
+			rest = r
+			break
+		}
+	}
+	if len(rest) < 16 {
+		return false
+	}
+	trimmed := strings.TrimRight(rest, "=")
+	if len(rest)-len(trimmed) > 2 {
+		return false
+	}
+	for i := range len(trimmed) {
+		if !isEntropyByte(trimmed[i]) {
+			return false
+		}
+	}
+	return true
 }
 
 // looksLikeGoTest reports whether tok is a Go test/subtest identifier
@@ -178,7 +215,8 @@ func assignmentValue(s string, start int) bool {
 // key block is caught by its own rule whatever the line around it says.
 func labelSaysPublic(s string, keyStart int, key string) bool {
 	switch strings.ToLower(key) {
-	case "pubkey", "publickey", "public_key", "public-key", "fail", "skip":
+	case "pubkey", "publickey", "public_key", "public-key", "fail", "skip",
+		"integrity", "checksum", "sri", "digest", "sha256", "sha384", "sha512":
 		return true
 	case "pass":
 		i := keyStart - 1
@@ -279,6 +317,14 @@ func redactEntropy(s string, p *kindPass) string {
 	var b strings.Builder
 	last := 0
 	for _, span := range spans {
+		// Restrict trailing '=' to true base64 padding at a token boundary;
+		// do not swallow '=' when it separates a >=20-char Key=Value assignment.
+		if span[1] < len(s) && s[span[1]-1] == '=' &&
+			(isEntropyByte(s[span[1]]) || isWordByte(s[span[1]]) || s[span[1]] == '=' || strings.HasPrefix(s[span[1]:], "[redacted:")) {
+			for span[1] > span[0] && s[span[1]-1] == '=' {
+				span[1]--
+			}
+		}
 		tok := s[span[0]:span[1]]
 		if strings.Contains(tok, "[redacted:") {
 			continue
