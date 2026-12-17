@@ -5,7 +5,7 @@
   </picture>
 </p>
 
-<p align="center"><b>54 कोडिंग एजेंट के लिए तुरंत उपलब्ध लोकल मेमोरी — आपके डिस्क पर पहले से मौजूद सेशन लॉग पढ़ता है।</b><br>
+<p align="center"><b>Claude Code, Codex, Cursor, OpenCode, Gemini CLI (+50 और) के लिए तुरंत उपलब्ध लोकल मेमोरी — आपके डिस्क पर पहले से मौजूद सेशन लॉग पढ़ता है।</b><br>
 एजेंट-से-एजेंट हैंडऑफ &middot; मशीनों के बीच एन्क्रिप्टेड SSH सिंक &middot; <b>0</b> LLM कॉल, <b>$0</b> API लागत &middot; SQLite FTS5 &middot; एक Go बाइनरी।</p>
 
 <!-- lang-switcher:start -->
@@ -450,4 +450,4 @@ PR से पहले `make build test lint` चलाएं; देखें [
 
 MIT © [Vladislav Shulcz](https://github.com/vshulcz)
 
-<!-- source-sha256: cf703d39ec0cc16e -->
+<!-- source-sha256: 0eccf8bb6dec2ee6 -->

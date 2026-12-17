@@ -5,7 +5,7 @@
   </picture>
 </p>
 
-<p align="center"><b>Мгновенная локальная память для 54 кодинг-агентов — индексирует журналы сессий, которые уже лежат на диске.</b><br>
+<p align="center"><b>Мгновенная локальная память для Claude Code, Codex, Cursor, OpenCode, Gemini CLI (+50 других) — индексирует журналы сессий, которые уже лежат на диске.</b><br>
 Передача контекста между агентами &middot; шифрованный SSH-синк между машинами &middot; <b>0</b> вызовов LLM, <b>$0</b> на API &middot; SQLite FTS5 &middot; один Go-бинарник.</p>
 
 <!-- lang-switcher:start -->
@@ -450,4 +450,4 @@ rm -rf ~/.cache/deja ~/.local/share/deja ~/.config/deja
 
 MIT © [Vladislav Shulcz](https://github.com/vshulcz)
 
-<!-- source-sha256: cf703d39ec0cc16e -->
+<!-- source-sha256: 0eccf8bb6dec2ee6 -->

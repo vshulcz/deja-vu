@@ -5,7 +5,7 @@
   </picture>
 </p>
 
-<p align="center"><b>Mémoire locale immédiate pour 54 agents de programmation — lit les journaux de session déjà présents sur votre disque.</b><br>
+<p align="center"><b>Mémoire locale immédiate pour Claude Code, Codex, Cursor, OpenCode, Gemini CLI (+50 autres) — lit les journaux de session déjà présents sur votre disque.</b><br>
 Relais entre agents &middot; synchronisation SSH chiffrée entre machines &middot; <b>0</b> appel LLM, <b>$0</b> coût API &middot; SQLite FTS5 &middot; binaire Go unique.</p>
 
 <!-- lang-switcher:start -->
@@ -450,4 +450,4 @@ Signalez les bugs dans [GitHub Issues](https://github.com/vshulcz/deja-vu/issues
 
 MIT © [Vladislav Shulcz](https://github.com/vshulcz)
 
-<!-- source-sha256: cf703d39ec0cc16e -->
+<!-- source-sha256: 0eccf8bb6dec2ee6 -->

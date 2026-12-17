@@ -5,7 +5,7 @@
   </picture>
 </p>
 
-<p align="center"><b>54 kodlama aracı için anında yerel bellek — diskinizde zaten duran oturum kayıtlarını okur.</b><br>
+<p align="center"><b>Claude Code, Codex, Cursor, OpenCode, Gemini CLI (+50 araç daha) için anında yerel bellek — diskinizde zaten duran oturum kayıtlarını okur.</b><br>
 Araçlar arası devir &middot; makineler arası şifreli SSH eşitleme &middot; <b>0</b> LLM çağrısı, <b>$0</b> API maliyeti &middot; SQLite FTS5 &middot; tek Go ikilisi.</p>
 
 <!-- lang-switcher:start -->
@@ -450,4 +450,4 @@ Hata bildirimlerini [GitHub Issues](https://github.com/vshulcz/deja-vu/issues) �
 
 MIT © [Vladislav Shulcz](https://github.com/vshulcz)
 
-<!-- source-sha256: cf703d39ec0cc16e -->
+<!-- source-sha256: 0eccf8bb6dec2ee6 -->

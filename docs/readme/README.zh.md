@@ -5,7 +5,7 @@
   </picture>
 </p>
 
-<p align="center"><b>为 54 款编程智能体提供即用型本地记忆 — 直接读取磁盘上已有的会话日志。</b><br>
+<p align="center"><b>为 Claude Code、Codex、Cursor、OpenCode、Gemini CLI（+50 款）提供即用型本地记忆 — 直接读取磁盘上已有的会话日志。</b><br>
 跨智能体会话交接 &middot; 跨机器加密 SSH 同步 &middot; <b>0</b> 次 LLM 调用，<b>$0</b> API 费用 &middot; SQLite FTS5 &middot; 单文件 Go 二进制。</p>
 
 <!-- lang-switcher:start -->
@@ -456,4 +456,4 @@ rm -rf ~/.cache/deja ~/.local/share/deja ~/.config/deja
 
 MIT © [Vladislav Shulcz](https://github.com/vshulcz)
 
-<!-- source-sha256: cf703d39ec0cc16e -->
+<!-- source-sha256: 0eccf8bb6dec2ee6 -->

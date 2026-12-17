@@ -1855,8 +1855,9 @@ func TestNpmReadmeLeadsWithWhatTheMainOneLeadsWith(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	more := registryHarnessCount(t, root) - 5
 	for _, line := range []string{
-		"Instant local memory for 55 coding agents — reads the session logs already on your disk.",
+		fmt.Sprintf("Instant local memory for Claude Code, Codex, Cursor, OpenCode, Gemini CLI (+%d more) — reads the session logs already on your disk.", more),
 	} {
 		if !strings.Contains(string(main), line) {
 			t.Fatalf("the main README no longer says %q — update this test with it", line)

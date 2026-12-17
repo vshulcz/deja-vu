@@ -5,7 +5,7 @@
   </picture>
 </p>
 
-<p align="center"><b>55 のコーディングエージェントのためのローカル永続メモリ — ディスク上の既存セッション履歴をそのまま参照。</b><br>
+<p align="center"><b>Claude Code、Codex、Cursor、OpenCode、Gemini CLI（他 50 種）のためのローカル永続メモリ — ディスク上の既存セッション履歴をそのまま参照。</b><br>
 エージェント間引き継ぎ &middot; 暗号化 SSH マシン間同期 &middot; LLM 呼び出し <b>0</b> 回、API コスト <b>$0</b> &middot; SQLite FTS5 &middot; 単一 Go バイナリ。</p>
 
 <!-- lang-switcher:start -->
@@ -450,4 +450,4 @@ PR 作成前に `make build test lint` を実行してください。詳細は [
 
 MIT © [Vladislav Shulcz](https://github.com/vshulcz)
 
-<!-- source-sha256: cf703d39ec0cc16e -->
+<!-- source-sha256: 0eccf8bb6dec2ee6 -->
