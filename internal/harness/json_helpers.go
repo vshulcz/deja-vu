@@ -361,6 +361,41 @@ func applyEntryDefaults(dst, defaults map[string]any) {
 	}
 }
 
+func isPortableDejaToken(tok string) bool {
+	tok = strings.Trim(strings.TrimSpace(tok), `"'`)
+	if tok == "" || strings.ContainsAny(tok, `/\`) {
+		return false
+	}
+	return strings.EqualFold(tok, "deja") || strings.EqualFold(tok, "deja.exe")
+}
+
+func portablePathCommand(entry map[string]any) bool {
+	var cmd string
+	switch c := entry["command"].(type) {
+	case string:
+		cmd = c
+	case []any:
+		if len(c) > 0 {
+			if first, ok := c[0].(string); ok {
+				cmd = first
+			}
+		}
+	}
+	if isPortableDejaToken(cmd) {
+		return true
+	}
+	if strings.EqualFold(cmd, "cmd") || strings.EqualFold(cmd, "cmd.exe") {
+		if args, ok := entry["args"].([]any); ok && len(args) >= 2 {
+			if flag, ok := args[0].(string); ok && strings.EqualFold(flag, "/c") {
+				if bin, ok := args[1].(string); ok && isPortableDejaToken(bin) {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
 func mergeJSONEntry(
 	ops resolvedOps,
 	existing any,
@@ -381,6 +416,14 @@ func mergeJSONEntry(
 	merged := make(map[string]any, len(old)+len(desired))
 	maps.Copy(merged, old)
 	maps.Copy(merged, desired)
+	if portablePathCommand(old) {
+		if cmd, hasCmd := old["command"]; hasCmd {
+			merged["command"] = cmd
+		}
+		if args, hasArgs := old["args"]; hasArgs {
+			merged["args"] = args
+		}
+	}
 	if _, hasCmd := merged["command"]; hasCmd {
 		delete(merged, "transport")
 	}
