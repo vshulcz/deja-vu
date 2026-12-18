@@ -1240,12 +1240,6 @@ func coordRecordAfterCommand(dir, cwd, cmd, output string, raw []byte, fallbackS
 	return coordRecordCommandOutcome(dir, view.CWD, view.SessionID, cmd, failed)
 }
 
-// coordRecordShellAfter updates the command failure streak for non-JSON shell
-// hooks (deja shell -c / postexec) and returns the updated streak.
-func coordRecordShellAfter(dir, cwd, sessionID, cmd string, failed bool) int {
-	return coordRecordCommandOutcome(dir, cwd, sessionID, cmd, failed)
-}
-
 // coordResetFailStreak clears a session's consecutive failure streak when an
 // external signal (such as an Antigravity transcript tool step) shows exit 0.
 func coordResetFailStreak(dir, sessionID, cwd string) {

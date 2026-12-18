@@ -3141,10 +3141,7 @@ func TestTheCommandLineCarriesThePromotedDecision(t *testing.T) {
 	if err := index.Ensure(dir, "", true, nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := captureRunStderr(t, "promote", "dec", "--state", "accepted",
-		"--note", "run the orders migration against the replica first; production needs the pool drained"); err != nil {
-		t.Fatal(err)
-	}
+	seedPromotedNote(t, dir, "dec", "accepted", "run the orders migration against the replica first; production needs the pool drained")
 
 	line := commandHookLine(dir, "/work/app", "make migrate-orders")
 	if line == "" {
@@ -3297,10 +3294,8 @@ func TestACommandDoesNotOwnANoteAboutSomethingElse(t *testing.T) {
 	if err := index.Ensure(dir, "", true, nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := captureRunStderr(t, "promote", "dec", "--state", "accepted",
-		"--note", "the repository description leads with the task rather than the category"); err != nil {
-		t.Fatal(err)
-	}
+	seedPromotedNote(t, "", "dec", "accepted",
+		"the repository description leads with the task rather than the category")
 
 	line := commandHookLine(dir, "/work/app", "npm root -g")
 	if line == "" {
@@ -3357,10 +3352,8 @@ func TestACommandKeepsANoteThatNamesIt(t *testing.T) {
 	if err := index.Ensure(dir, "", true, nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := captureRunStderr(t, "promote", "dec", "--state", "accepted",
-		"--note", "make migrate-orders runs against the replica first; production needs the pool drained"); err != nil {
-		t.Fatal(err)
-	}
+	seedPromotedNote(t, "", "dec", "accepted",
+		"make migrate-orders runs against the replica first; production needs the pool drained")
 
 	line := commandHookLine(dir, "/work/app", "make migrate-orders")
 	if !strings.Contains(line, "last time:") {

@@ -18,7 +18,6 @@ import (
 	"regexp"
 	"runtime"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 	"testing"
@@ -315,7 +314,7 @@ func TestEveryCLICommandAcceptsFlagEqualsValueAndRejectsEmptyEquals(t *testing.T
 		{"--harnses=codex", "retry"},
 		{"--harnses=gemini", "retry"},
 		{"--before=30d", "retry"},
-		{"--settle=3f9a01c2", "retry"},
+		{"--to=codex", "retry"},
 		{"goroutines", "--bogus=1"},
 	} {
 		if got, perr := parseSearch(bad); perr == nil {
@@ -343,10 +342,6 @@ func TestEveryCLICommandAcceptsFlagEqualsValueAndRejectsEmptyEquals(t *testing.T
 			t.Fatalf("parseStatsArgs(--harness=%s) = (%#v, %v)", h, st, perr)
 		}
 	}
-	fo, err := parseFilesArgs([]string{"--project=app", "--limit=4", "auth"})
-	if err != nil || fo.project != "app" || fo.limit != 4 || len(fo.terms) != 1 || fo.terms[0] != "auth" {
-		t.Fatalf("parseFilesArgs(--flag=value) = (%#v, %v)", fo, err)
-	}
 	fg, err := parseForgetArgs([]string{"--session='019fa282'", "--project=app"})
 	if err != nil || fg.o.Session != "019fa282" || fg.o.Project != "app" {
 		t.Fatalf("parseForgetArgs(--flag=value) = (%#v, %v)", fg, err)
@@ -364,35 +359,19 @@ func TestEveryCLICommandAcceptsFlagEqualsValueAndRejectsEmptyEquals(t *testing.T
 		{"how", "--limit=", "test"},
 		{"how", "--project=", "test"},
 		{"fix", "--limit=", "panic"},
-		{"files", "--limit=", "auth"},
-		{"files", "--project=", "auth"},
 		{"restore", "--span=", "main.go"},
 		{"restore", "-o=", "main.go"},
 		{"restore", "--out=", "main.go"},
-		{"friction", "--limit="},
-		{"friction", "--settle="},
-		{"promote", "--state=", "019fa282"},
-		{"promote", "--note=", "019fa282"},
-		{"promote", "--to=", "019fa282"},
-		{"promote", "--tag=", "019fa282"},
 		{"handoff", "--to="},
 		{"remember", "--project=", "note"},
 		{"remember", "--tag=", "note"},
 		{"stats", "--project="},
 		{"forget", "--session="},
 		{"forget", "--project="},
-		{"view", "--out="},
 		{"rules", "candidates", "--limit="},
 		{"rules", "candidates", "--project="},
 		{"rules", "candidates", "--since="},
-		{"repo", "candidates", "--limit="},
-		{"repo", "candidates", "--since="},
-		{"repo", "init", "--limit="},
-		{"repo", "sync", "--limit="},
 		{"sync", "export", "--peer=", "out"},
-		{"recap", "--limit="},
-		{"recap", "--since="},
-		{"tests", "--limit="},
 		{"secrets", "--limit="},
 	}
 	for _, args := range emptyFlagCases {
@@ -410,7 +389,7 @@ func TestEveryCLICommandAcceptsFlagEqualsValueAndRejectsEmptyEquals(t *testing.T
 }
 
 // TestEverySessionSelectorCommandUnwrapsPastedQuotes verifies that every
-// session-selector CLI command (`show`, `ctx`, `share`, `promote`, `handoff`)
+// session-selector CLI command (`show`, `ctx`, `handoff`)
 // unwraps single quotes, double quotes, and backticks around session IDs.
 func TestEverySessionSelectorCommandUnwrapsPastedQuotes(t *testing.T) {
 	withStatsStores(t)
@@ -424,48 +403,15 @@ func TestEverySessionSelectorCommandUnwrapsPastedQuotes(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	tmp := t.TempDir()
 	for _, wrapped := range []string{`'019fa282'`, `"019fa282"`, "`019fa282`", `'claude:019fa282'`} {
 		var buf bytes.Buffer
-		if err := runShare(idxDir, []string{wrapped}, &buf); err != nil {
-			t.Fatalf("runShare(%s) error: %v", wrapped, err)
-		}
-		buf.Reset()
 		if err := runHandoff(idxDir, []string{"--to=claude", wrapped}, &buf); err != nil {
 			t.Fatalf("runHandoff(%s) error: %v", wrapped, err)
 		}
-		outPath := filepath.Join(tmp, "promoted.md")
 		buf.Reset()
-		if err := runPromote(idxDir, []string{"--to=" + outPath, wrapped}, &buf); err != nil {
-			t.Fatalf("runPromote(%s) error: %v", wrapped, err)
+		if _, err := captureRun(t, "ctx", wrapped); err != nil {
+			t.Fatalf("ctx(%s) error: %v", wrapped, err)
 		}
-	}
-}
-
-// TestTestsJSONAndTextRespectLimitParity verifies that `deja tests --json --limit N`
-// applies the same `--limit` cap to `repeats` as text output.
-func TestTestsJSONAndTextRespectLimitParity(t *testing.T) {
-	withStatsStores(t)
-	claudeRoot := os.Getenv("DEJA_CLAUDE_ROOT")
-	writeClaudeFixture(t, filepath.Join(claudeRoot, "-work-app", "s1.jsonl"), "s1",
-		testRunLines("s1", "2026-03-01", "c1", "go test ./...", "--- FAIL: TestAlpha (0.01s)\n--- FAIL: TestBeta (0.01s)\nFAIL\tapp\t0.02s\nFAIL"))
-	writeClaudeFixture(t, filepath.Join(claudeRoot, "-work-app", "s2.jsonl"), "s2",
-		testRunLines("s2", "2026-03-02", "c2", "go test ./...", "--- FAIL: TestAlpha (0.01s)\n--- FAIL: TestBeta (0.01s)\nFAIL\tapp\t0.02s\nFAIL"))
-	idxDir := index.DefaultDir()
-	if err := index.Ensure(idxDir, "", true, nil); err != nil {
-		t.Fatal(err)
-	}
-
-	var buf bytes.Buffer
-	if err := runTests(idxDir, []string{"--json", "--limit=1"}, &buf); err != nil {
-		t.Fatalf("runTests(--json --limit=1) error: %v", err)
-	}
-	var parsed testsJSON
-	if err := json.Unmarshal(buf.Bytes(), &parsed); err != nil {
-		t.Fatalf("unmarshal testsJSON: %v", err)
-	}
-	if len(parsed.Repeats) != 1 {
-		t.Fatalf("len(parsed.Repeats) = %d with --limit=1, want 1", len(parsed.Repeats))
 	}
 }
 
@@ -570,14 +516,6 @@ func TestEmptyFlagValuesRefused(t *testing.T) {
 	}{
 		{"remember --tag empty", func() error { return runRemember(tmp, []string{"--tag", "", "some note"}) }, "remember: --tag needs value"},
 		{"remember --tag spaces", func() error { return runRemember(tmp, []string{"--tag", "   ", "some note"}) }, "remember: --tag needs value"},
-		{"promote --tag empty", func() error { return runPromote(tmp, []string{"--tag", "", "abc"}, &bytes.Buffer{}) }, "promote: --tag needs a value"},
-		{"promote --tag spaces", func() error { return runPromote(tmp, []string{"--tag", "  ", "abc"}, &bytes.Buffer{}) }, "promote: --tag needs a value"},
-		{"promote --note empty", func() error { return runPromote(tmp, []string{"--note", "", "abc"}, &bytes.Buffer{}) }, "promote: --note needs text"},
-		{"promote --note spaces", func() error { return runPromote(tmp, []string{"--note", "  ", "abc"}, &bytes.Buffer{}) }, "promote: --note needs text"},
-		{"promote --to empty", func() error { return runPromote(tmp, []string{"--to", "", "abc"}, &bytes.Buffer{}) }, "promote: --to needs a path"},
-		{"promote --to spaces", func() error { return runPromote(tmp, []string{"--to", "  ", "abc"}, &bytes.Buffer{}) }, "promote: --to needs a path"},
-		{"view --out empty", func() error { return runView(tmp, []string{"--out", ""}) }, "view: --out needs a path"},
-		{"view --out spaces", func() error { return runView(tmp, []string{"--out", "  "}) }, "view: --out needs a path"},
 		{"restore -o empty", func() error { return runRestore(tmp, []string{"-o", "", "file.go"}, &bytes.Buffer{}) }, "restore: -o needs value"},
 		{"restore --out spaces", func() error { return runRestore(tmp, []string{"--out", "  ", "file.go"}, &bytes.Buffer{}) }, "restore: -o needs value"},
 	} {
@@ -592,7 +530,7 @@ func TestDashDashTreatsRemainingWordsAsPositional(t *testing.T) {
 	tmp := t.TempDir()
 	for _, args := range [][]string{
 		{"--", "-first", "--bogus"},
-		{"--", "first", "--repo"},
+		{"--", "first", "--tag"},
 	} {
 		err := runRemember(tmp, args)
 		if err == nil || !strings.Contains(err.Error(), "expected one text argument") {
@@ -617,54 +555,12 @@ func TestNegativeLimitErrorMessageNamesZeroFloor(t *testing.T) {
 		run  func() error
 		want string
 	}{
-		{"recap", func() error { return runRecap(tmp, []string{"--limit", "-1"}, &bytes.Buffer{}) }, `recap: --limit wants a number from 0 up, got "-1"`},
-		{"tests", func() error { return runTests(tmp, []string{"--limit", "-1"}, &bytes.Buffer{}) }, `tests: --limit wants a number from 0 up, got "-1"`},
 		{"secrets", func() error { return runSecrets(tmp, []string{"--limit", "-1"}, &bytes.Buffer{}) }, `secrets: --limit wants a number from 0 up, got "-1"`},
 	} {
 		err := tc.run()
 		if err == nil || err.Error() != tc.want {
 			t.Errorf("%s: got %v, want %q", tc.name, err, tc.want)
 		}
-	}
-}
-
-func TestRecapJSONHonorsLimit(t *testing.T) {
-	tmp := hermeticEnv(t)
-	indexDir := filepath.Join(tmp, "index.db")
-	t.Setenv("DEJA_INDEX_DIR", indexDir)
-
-	proj := filepath.Join(os.Getenv("DEJA_CLAUDE_ROOT"), "-recap-proj")
-	if err := os.MkdirAll(proj, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	now := time.Now().UTC()
-	for i, id := range []string{"r1", "r2", "r3"} {
-		ts := now.Add(-time.Duration(i+1) * time.Hour).Format(time.RFC3339)
-		lines := []string{
-			`{"type":"user","sessionId":"` + id + `","cwd":"/work/recap-proj","timestamp":"` + ts + `","message":{"role":"user","content":"investigate recap session ` + id + `"}}`,
-			`{"type":"assistant","sessionId":"` + id + `","cwd":"/work/recap-proj","timestamp":"` + ts + `","message":{"role":"assistant","content":"Decision: keep recap session ` + id + ` deterministic."}}`,
-		}
-		if err := os.WriteFile(filepath.Join(proj, id+".jsonl"), []byte(strings.Join(lines, "\n")+"\n"), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := index.Ensure(indexDir, "", false, nil); err != nil {
-		t.Fatal(err)
-	}
-
-	var buf bytes.Buffer
-	if err := runRecap(indexDir, []string{"--since", "7d", "--limit", "1", "--json"}, &buf); err != nil {
-		t.Fatalf("runRecap: %v", err)
-	}
-	var out recapJSON
-	if err := json.Unmarshal(buf.Bytes(), &out); err != nil {
-		t.Fatalf("unmarshal recapJSON: %v", err)
-	}
-	if out.Considered != 3 {
-		t.Errorf("sessions_in_window = %d, want 3", out.Considered)
-	}
-	if len(out.Sessions) != 1 {
-		t.Errorf("len(sessions) = %d, want 1", len(out.Sessions))
 	}
 }
 
@@ -1898,7 +1794,7 @@ func TestTheHintStillAnswersTheGuessesItAlreadyKnew(t *testing.T) {
 		query, want string
 	}{
 		{"serch pool", "deja search"},
-		{"unpromote", "promote <id> --state rejected"},
+		{"unpromote", "forget --session deja-note-"},
 		{"unforget", "forget --unforget"},
 		{"upgrade", "deja update"},
 	} {
@@ -1920,10 +1816,10 @@ func TestTheHintStillAnswersTheGuessesItAlreadyKnew(t *testing.T) {
 }
 
 // A first word one edit from a command gets the hint before the search, and
-// the search still runs (#4628): lost, fixes and logs are also words people
+// the search still runs (#4628): lost, shows and logs are also words people
 // look for, and refusing them hid the answer.
 func TestOneEditCommandTypoHintsThenSearches(t *testing.T) {
-	const content = "serch pool statsx statz lost connection fixes for redis logs rotation"
+	const content = "serch pool statsx statz lost connection shows for redis logs rotation"
 	for _, indexed := range []bool{false, true} {
 		for _, tc := range []struct {
 			name string
@@ -1935,7 +1831,7 @@ func TestOneEditCommandTypoHintsThenSearches(t *testing.T) {
 			{"substitution", []string{"statz"}, "stats"},
 			{"case insensitive", []string{"SERCH", "pool"}, "search"},
 			{"real word lost", []string{"lost", "connection"}, "last"},
-			{"real word fixes", []string{"fixes", "for", "redis"}, "files"},
+			{"real word shows", []string{"shows", "for", "redis"}, "show"},
 			{"real word logs", []string{"logs", "rotation"}, "log"},
 		} {
 			name := tc.name + "/fresh"
@@ -2197,7 +2093,7 @@ func TestTheCommandsPageNamesEveryCommand(t *testing.T) {
 		t.Fatalf("the page names %d commands, so this checks nothing", len(named))
 	}
 
-	spelledOtherwise := map[string]bool{"brief": true, "search": true}
+	spelledOtherwise := map[string]bool{"search": true}
 	var missing []string
 	for line := range strings.SplitSeq(usageText(), "\n") {
 		// A name, not a flag: the usage lists `deja --harness name` under the
@@ -2582,8 +2478,8 @@ func TestCompletionsListEveryUserFacingCommand(t *testing.T) {
 		"hook-context": true, "hook-ext": true, "hook-prompt": true, "hook-precompact": true,
 		"hook-antigravity": true, "hook-goose": true, "hook-goose-prompt": true,
 		"hook-refresh": true, "hook-embed": true, "hook-session-end": true, "hook-mcp-call": true,
-		"hook-stop": true, "hook-plan": true, "hook-tool": true, "hook-tool-after": true, "hook-codewhale": true,
-		"warmup-status": true, "mcp": true, "reasonix-ext": true,
+		"hook-stop": true, "hook-team-sync": true, "hook-plan": true, "hook-tool": true, "hook-tool-after": true, "hook-codewhale": true,
+		"warmup-status": true, "mcp": true, "reasonix-ext": true, "sync-timer": true,
 	}
 	// The emitted script, not the template: the command list is substituted at
 	// run time now, the way the harnesses and the roles already were.
@@ -2614,7 +2510,7 @@ func TestCompletionsListEveryUserFacingCommand(t *testing.T) {
 	}
 	// And the reverse: a completion offering something that no longer exists
 	// teaches a wrong command.
-	for _, name := range []string{"files", "restore", "view"} {
+	for _, name := range []string{"blame", "orient", "restore", "review"} {
 		if _, ok := commands[name]; !ok {
 			t.Errorf("%q is completed but not dispatched", name)
 		}
@@ -2771,17 +2667,14 @@ func TestBenchCompletionOffersEveryDocumentedMode(t *testing.T) {
 
 func TestBlameCompletionDispatch(t *testing.T) {
 	checkCompletionDispatch(t, []completionDispatchCase{
-		{[]string{"deja", "blame", "--"}, []string{"--attribution", "--git-note", "--json"}, []string{}},
+		{[]string{"deja", "blame", "--"}, []string{"--attribution", "--json"}, []string{"--git-note"}},
 		{[]string{"deja", "last", "--"}, []string{"--json"}, []string{"--attribution", "--git-note"}},
 	})
 }
 
-// files and how take the same four flags, but neither had a case, so Tab
-// offered the search flags: two by accident, the rest refused, and never
-// --all-projects, the one each help page points at (#5067).
-func TestFilesHowCompletionDispatch(t *testing.T) {
+// how takes four shared flags, and --all-projects is the one its help page points at (#5067).
+func TestHowCompletionDispatch(t *testing.T) {
 	checkCompletionDispatch(t, []completionDispatchCase{
-		{[]string{"deja", "files", "x", "--"}, []string{"--all-projects", "--limit", "--project", "--json"}, []string{"--harness", "--re"}},
 		{[]string{"deja", "how", "x", "--"}, []string{"--all-projects", "--limit", "--project", "--json"}, []string{"--harness", "--re"}},
 	})
 }
@@ -2835,44 +2728,17 @@ func TestInstallCompletionDispatch(t *testing.T) {
 func TestLimitJSONCompletionDispatch(t *testing.T) {
 	checkCompletionDispatch(t, []completionDispatchCase{
 		{[]string{"deja", "fix", "--"}, []string{"--limit", "--json"}, []string{"--since", "--re", "--settle", "--unsettle"}},
-		{[]string{"deja", "friction", "--"}, []string{"--limit", "--json", "--settle", "--unsettle"}, []string{"--since", "--re"}},
-		{[]string{"deja", "tests", "--"}, []string{"--limit", "--json"}, []string{"--since", "--re", "--settle", "--unsettle"}},
+		{[]string{"deja", "orient", "--"}, []string{"--project", "--limit", "--json"}, []string{"--since", "--re"}},
+		{[]string{"deja", "review", "--"}, []string{"--json", "--harness", "--project", "--limit"}, []string{"--since", "--re"}},
 	})
 }
 
-// log and view had no case in any script, so Tab offered the search flags,
-// which both refuse, and never their own (#5070).
+// log and how have dedicated flag cases so Tab offers only the flags each accepts.
 func TestLogViewCompletionDispatch(t *testing.T) {
 	checkCompletionDispatch(t, []completionDispatchCase{
 		{[]string{"deja", "log", "--"}, []string{"--last", "--json"}, []string{"--re", "--harness"}},
-		{[]string{"deja", "view", "--"}, []string{"--no-open", "--out"}, []string{"--re", "--json"}},
+		{[]string{"deja", "how", "--"}, []string{"--project", "--all-projects", "--limit", "--json"}, []string{"--re", "--harness"}},
 	})
-}
-
-// promote had no case in any script, so bash, zsh and PowerShell offered the
-// search flags, every one refused, and fish offered nothing — not even the four
-// states --state accepts (#5066).
-func TestPromoteCompletionDispatch(t *testing.T) {
-	checkCompletionDispatch(t, []completionDispatchCase{
-		{[]string{"deja", "promote", "01a0", "--"}, []string{"--state", "--note", "--tag", "--to"}, []string{"--re", "--json"}},
-		{[]string{"deja", "promote", "01a0", "--state", ""}, []string{"accepted", "rejected", "superseded", "stale"}, []string{"--re", "--note"}},
-	})
-}
-
-// The states are substituted from the map promote checks against, like the
-// roles, so a fifth state cannot leave the scripts behind.
-func TestCompletionOffersEveryNoteState(t *testing.T) {
-	states := make([]string, 0, len(sources.NoteStates))
-	for s := range sources.NoteStates {
-		states = append(states, s)
-	}
-	sort.Strings(states)
-	want := strings.Join(states, " ")
-	for _, shell := range completionTestShells {
-		if script := emittedCompletion(t, shell); !strings.Contains(script, want) {
-			t.Errorf("%s completion does not offer every promote state", shell)
-		}
-	}
 }
 
 func TestRecallCompletionDispatch(t *testing.T) {
@@ -2882,11 +2748,9 @@ func TestRecallCompletionDispatch(t *testing.T) {
 	})
 }
 
-// recap had no case in any script, so Tab offered the search flags: --since
-// only because search has it too, and --project, which recap refuses (#5069).
-func TestRecapCompletionDispatch(t *testing.T) {
+func TestHandoffCompletionDispatch(t *testing.T) {
 	checkCompletionDispatch(t, []completionDispatchCase{
-		{[]string{"deja", "recap", "--"}, []string{"--since", "--limit", "--json"}, []string{"--project", "--re", "--harness"}},
+		{[]string{"deja", "handoff", "--"}, []string{"--to", "--project", "--harness", "--exec", "--json"}, []string{"--re", "--limit"}},
 	})
 }
 
@@ -2965,15 +2829,6 @@ func TestUpdateCompletionDispatch(t *testing.T) {
 	})
 }
 
-// wip takes --json alone and brief takes nothing, but both fell through to the
-// search flags in every script but fish, and refused each one (#5071).
-func TestWipBriefCompletionDispatch(t *testing.T) {
-	checkCompletionDispatch(t, []completionDispatchCase{
-		{[]string{"deja", "wip", "--"}, []string{"--json"}, []string{"--re", "--harness", "--limit"}},
-		{[]string{"deja", "brief", "--"}, nil, []string{"--json", "--re", "--harness", "--limit"}},
-	})
-}
-
 func TestLastAndStatsCompletionValueDispatch(t *testing.T) {
 	withTempStores(t)
 	t.Setenv("BASH_ENV", "")
@@ -2987,11 +2842,6 @@ func TestLastAndStatsCompletionValueDispatch(t *testing.T) {
 		{"deja last --from <Tab>", nil},
 		{"deja stats --project <Tab>", nil},
 		{"deja stats --since <Tab>", nil},
-		// --html and --card take a file path, not another stats flag (#6401):
-		// bash completes files (an empty directory offers none) and PowerShell
-		// offers nothing, so in both shells the stats flags must be absent.
-		{"deja stats --html <Tab>", nil},
-		{"deja stats --card <Tab>", nil},
 
 		// Once the value is complete, the next word may be another flag.
 		{"deja last --project sample-project <Tab>", lastFlags},
@@ -3190,8 +3040,7 @@ func TestCompletionOffersEveryHandoffTarget(t *testing.T) {
 func TestCompletionSubstitutesEveryPlaceholder(t *testing.T) {
 	for _, shell := range completionTestShells {
 		if script := emittedCompletion(t, shell); strings.Contains(script, "%HARNESSES%") ||
-			strings.Contains(script, "%HANDOFF_TARGETS%") || strings.Contains(script, "%INSTALL_TARGETS%") ||
-			strings.Contains(script, "%NOTE_STATES%") {
+			strings.Contains(script, "%HANDOFF_TARGETS%") || strings.Contains(script, "%INSTALL_TARGETS%") {
 			t.Errorf("%s completion still carries a placeholder", shell)
 		}
 	}
@@ -3306,12 +3155,12 @@ func TestNoShellCarriesTheCommandListTwice(t *testing.T) {
 	if n := strings.Count(ps, "$commands = @("); n != 1 {
 		t.Errorf("the powershell script declares $commands %d times", n)
 	}
-	// Counted in the array alone: recap has a case of its own now, which names
-	// it once more further down (#5069).
+	// Counted in the array alone: orient has a case of its own, which names
+	// it once more further down.
 	_, decl, _ := strings.Cut(ps, "$commands = @(")
 	decl, _, _ = strings.Cut(decl, "\n")
-	if n := strings.Count(decl, "'recap'"); n != 1 {
-		t.Errorf("'recap' appears %d times in the powershell command list", n)
+	if n := strings.Count(decl, "'orient'"); n != 1 {
+		t.Errorf("'orient' appears %d times in the powershell command list", n)
 	}
 }
 
@@ -3431,9 +3280,8 @@ func TestCompletionLastAndStatsLeaveValuesAlone(t *testing.T) {
 		{"bash", "stats", `elif [[ "$prev" == "--project" || "$prev" == "--since" ]]; then
                 COMPREPLY=()`},
 		{"powershell", "last", `elseif ($previous -in @('--project', '--since', '--from')) { @() }`},
-		// --html and --card take a file path too (#6401), so they join the
-		// value flags whose completion offers nothing.
-		{"powershell", "stats", `elseif ($previous -in @('--project', '--since', '--html', '--card')) { @() }`},
+		// --project and --since take a value, so completion offers nothing.
+		{"powershell", "stats", `elseif ($previous -in @('--project', '--since')) { @() }`},
 	} {
 		t.Run(tc.shell+"/"+tc.command, func(t *testing.T) {
 			block := shellCommandBlock(tc.shell, emittedCompletion(t, tc.shell), tc.command)
@@ -3444,60 +3292,47 @@ func TestCompletionLastAndStatsLeaveValuesAlone(t *testing.T) {
 	}
 }
 
-// friction shared one case with fix and tests in every shell, so Tab never
-// offered --settle or --unsettle, which `deja help friction` documents. Its
-// case is its own now; fix keeps the two flags it takes, and the wall id after
-// --settle or --unsettle is not completed (#5640).
-func TestCompletionHasAFrictionBlock(t *testing.T) {
+// fix keeps the two flags it takes (--limit and --json), and the count after
+// --limit is not completed.
+func TestCompletionHasAFixBlock(t *testing.T) {
 	for _, tc := range []struct {
-		shell, friction, fix, end string
-		// takesValue is how the shell says the flag's value is not completed.
-		takesValue []string
+		shell, fix, end, takesValue string
 	}{
-		{"bash", "\n        friction)\n", "\n        fix|tests)\n", "\n            ;;\n",
-			[]string{`"$prev" == "--settle" || "$prev" == "--unsettle" ]]; then` + "\n                COMPREPLY=()"}},
-		{"zsh", "\n    friction)\n", "\n    fix|tests)\n", "\n      ;;\n",
-			[]string{"'--settle=[mark a wall fixed by the id its row prints]:wall id:'", "'--unsettle=[take a --settle back]:wall id:'"}},
-		{"fish", "", "", "",
-			[]string{"-l settle -x", "-l unsettle -x"}},
-		{"powershell", "\n            'friction' {\n", "\n            { $_ -in @('fix', 'tests') } {\n", "\n            }\n",
-			[]string{"if ($previous -in @('--limit', '--settle', '--unsettle')) { @() }"}},
+		{"bash", "\n        fix)\n", "\n            ;;\n",
+			`if [[ "$prev" == "--limit" ]]; then` + "\n                COMPREPLY=()"},
+		{"zsh", "\n    fix)\n", "\n      ;;\n",
+			`'--limit=[max results]:count:'`},
+		{"fish", "", "",
+			`-l limit -x`},
+		{"powershell", "\n            'fix' {\n", "\n            }\n",
+			`if ($previous -eq '--limit') { @() }`},
 	} {
 		script := emittedCompletion(t, tc.shell)
-		block := func(start, name string) string {
-			if tc.shell == "fish" {
-				return fishLinesFor(script, name)
-			}
-			_, b, ok := strings.Cut(script, start)
+		var fix string
+		if tc.shell == "fish" {
+			fix = fishLinesFor(script, "fix")
+		} else {
+			_, b, ok := strings.Cut(script, tc.fix)
 			if !ok {
-				t.Errorf("%s completion has no %s block", tc.shell, name)
-				return ""
+				t.Errorf("%s completion has no fix block", tc.shell)
+				continue
 			}
-			b, _, _ = strings.Cut(b, tc.end)
-			return b
+			fix, _, _ = strings.Cut(b, tc.end)
 		}
-		friction, fix := block(tc.friction, "friction"), block(tc.fix, "fix")
-		// fish names a long flag "-l settle" where the others spell "--settle".
-		flags := func(b string) string { return strings.ReplaceAll(b, "-l ", "--") }
-		for _, flag := range []string{"--limit", "--json", "--settle", "--unsettle"} {
-			if !strings.Contains(flags(friction), flag) {
-				t.Errorf("%s friction block does not offer %s:\n%s", tc.shell, flag, friction)
-			}
-		}
+		// fish names a long flag "-l limit" where the others spell "--limit".
+		flags := strings.ReplaceAll(fix, "-l ", "--")
 		for _, flag := range []string{"--limit", "--json"} {
-			if !strings.Contains(flags(fix), flag) {
-				t.Errorf("%s fix block no longer offers %s:\n%s", tc.shell, flag, fix)
+			if !strings.Contains(flags, flag) {
+				t.Errorf("%s fix block does not offer %s:\n%s", tc.shell, flag, fix)
 			}
 		}
-		for _, flag := range []string{"--settle", "--unsettle"} {
-			if strings.Contains(flags(fix), flag) {
-				t.Errorf("%s fix block offers %s, which only friction takes:\n%s", tc.shell, flag, fix)
+		for _, retired := range []string{"--settle", "--unsettle"} {
+			if strings.Contains(flags, retired) {
+				t.Errorf("%s fix block still offers retired flag %s:\n%s", tc.shell, retired, fix)
 			}
 		}
-		for _, want := range tc.takesValue {
-			if !strings.Contains(friction, want) {
-				t.Errorf("%s friction block completes the wall id after --settle; want %q in:\n%s", tc.shell, want, friction)
-			}
+		if !strings.Contains(fix, tc.takesValue) {
+			t.Errorf("%s fix block does not guard --limit value; want %q in:\n%s", tc.shell, tc.takesValue, fix)
 		}
 	}
 }
@@ -3726,10 +3561,10 @@ func TestEveryValueFlagIsGuardedInEveryShell(t *testing.T) {
 	}
 
 	for _, shell := range completionTestShells {
-		block := shellCommandBlock(shell, scripts[shell], "repo")
-		for _, sub := range []string{"candidates", "add", "rm", "init", "sync", "on", "off"} {
+		block := shellCommandBlock(shell, scripts[shell], "rules")
+		for _, sub := range []string{"sync", "status", "candidates"} {
 			if !strings.Contains(block, sub) {
-				t.Errorf("%s repo block does not offer subcommand %q:\n%s", shell, sub, block)
+				t.Errorf("%s rules block does not offer subcommand %q:\n%s", shell, sub, block)
 			}
 		}
 	}

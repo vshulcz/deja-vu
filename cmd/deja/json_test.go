@@ -43,93 +43,11 @@ func TestJSONDocCoversSessionFields(t *testing.T) {
 	}
 }
 
-// `deja fix --json` was refused and `deja friction --json` was accepted, ignored
-// and answered in prose (#1932). The second is the worse of the two: a script
-// reading it gets no error and no JSON either.
-//
-// friction's silent-ignore was closed separately by its unknown-flag guard, which
-// turned it into a refusal. These pin the answer both commands now give.
-
-func TestFrictionJSONIsAVersionedEnvelope(t *testing.T) {
-	root := frictionEnv(t)
-	writeFrictionCorpus(t, root, index.FrictionMinSessions)
-	var buf bytes.Buffer
-	if err := runFriction(index.DefaultDir(), []string{"--json"}, &buf); err != nil {
-		t.Fatal(err)
-	}
-	var got frictionJSON
-	if err := json.Unmarshal(buf.Bytes(), &got); err != nil {
-		t.Fatalf("not JSON: %v\n%s", err, buf.String())
-	}
-	if got.SchemaVersion != jsonout.Version {
-		t.Fatalf("schema_version = %d, want %d", got.SchemaVersion, jsonout.Version)
-	}
-	if len(got.Rows) == 0 {
-		t.Fatalf("no rows:\n%s", buf.String())
-	}
-	if got.Rows[0].Sessions != index.FrictionMinSessions {
-		t.Fatalf("sessions = %d, want %d", got.Rows[0].Sessions, index.FrictionMinSessions)
-	}
-	// The threshold a row had to clear. Without it a consumer cannot tell an
-	// empty result meaning "nothing recurs" from one meaning "nothing twice".
-	if got.MinSessions != index.FrictionMinSessions {
-		t.Fatalf("min_sessions = %d, want %d", got.MinSessions, index.FrictionMinSessions)
-	}
-}
-
-// The empty case must be the SAME shape, not a different one. The prose path
-// answers "nothing recurring" five different ways depending on what the store
-// holds and which rule emptied it; a script cannot branch on prose.
-func TestFrictionJSONKeepsItsShapeWhenEmpty(t *testing.T) {
-	root := frictionEnv(t)
-	writeFrictionCorpus(t, root, index.FrictionMinSessions-1)
-	var buf bytes.Buffer
-	if err := runFriction(index.DefaultDir(), []string{"--json"}, &buf); err != nil {
-		t.Fatal(err)
-	}
-	_ = root
-	var got frictionJSON
-	if err := json.Unmarshal(buf.Bytes(), &got); err != nil {
-		t.Fatalf("not JSON: %v\n%s", err, buf.String())
-	}
-	if got.Rows == nil {
-		t.Fatal("rows is null; an empty result must still be an array")
-	}
-	if len(got.Rows) != 0 || got.Total != 0 {
-		t.Fatalf("want an empty result, got %+v", got)
-	}
-}
-
-// `--limit` caps the rows; `total` and `truncated` are how a caller learns the
-// cap hid something. Reading len(rows) answers neither.
-func TestFrictionJSONReportsWhatTheLimitHid(t *testing.T) {
-	root := frictionEnv(t)
-	writeFrictionCorpus(t, root, index.FrictionMinSessions)
-	_ = root
-	var buf bytes.Buffer
-	if err := runFriction(index.DefaultDir(), []string{"--json", "--limit", "1"}, &buf); err != nil {
-		t.Fatal(err)
-	}
-	var got frictionJSON
-	if err := json.Unmarshal(buf.Bytes(), &got); err != nil {
-		t.Fatalf("not JSON: %v\n%s", err, buf.String())
-	}
-	if len(got.Rows) > 1 {
-		t.Fatalf("--limit 1 returned %d rows", len(got.Rows))
-	}
-	if got.Total < len(got.Rows) {
-		t.Fatalf("total %d is below the rows returned %d", got.Total, len(got.Rows))
-	}
-	if got.Truncated != (got.Total > len(got.Rows)) {
-		t.Fatalf("truncated=%v disagrees with total=%d rows=%d", got.Truncated, got.Total, len(got.Rows))
-	}
-}
-
 // The flag was rejected outright, and the comment in fix.go records an earlier
 // bug where it was swallowed into the searched text instead.
 func TestFixAcceptsJSON(t *testing.T) {
 	root := frictionEnv(t)
-	writeFrictionCorpus(t, root, index.FrictionMinSessions)
+	writeFrictionCorpus(t, root)
 	var buf bytes.Buffer
 	if err := runFix(index.DefaultDir(), []string{"some error text", "--json"}, &buf); err != nil {
 		t.Fatalf("fix --json refused: %v", err)
@@ -150,7 +68,7 @@ func TestFixAcceptsJSON(t *testing.T) {
 // describes, and the reason the flag was refused rather than parsed.
 func TestFixJSONIsNotSearchedFor(t *testing.T) {
 	root := frictionEnv(t)
-	writeFrictionCorpus(t, root, index.FrictionMinSessions)
+	writeFrictionCorpus(t, root)
 	_ = root
 	var buf bytes.Buffer
 	if err := runFix(index.DefaultDir(), []string{"--json"}, &buf); err == nil {
@@ -160,14 +78,11 @@ func TestFixJSONIsNotSearchedFor(t *testing.T) {
 
 // Everything else still refuses. Answering one flag must not reopen the
 // dropped-on-the-floor behaviour the unknown-flag guard closed.
-func TestBothStillRefuseAnUnknownFlag(t *testing.T) {
+func TestFixStillRefusesAnUnknownFlag(t *testing.T) {
 	root := frictionEnv(t)
-	writeFrictionCorpus(t, root, index.FrictionMinSessions)
+	writeFrictionCorpus(t, root)
 	_ = root
 	var buf bytes.Buffer
-	if err := runFriction(index.DefaultDir(), []string{"--jsonn"}, &buf); err == nil {
-		t.Fatal("friction accepted --jsonn")
-	}
 	if err := runFix(index.DefaultDir(), []string{"err", "--jsonn"}, &buf); err == nil {
 		t.Fatal("fix accepted --jsonn")
 	}
@@ -987,22 +902,16 @@ func jsonSurfaces(sessionID string) []jsonSurface {
 		{heading: "## `deja show <exact-id> --harness <name> --json`", args: []string{"show", sessionID, "--harness", "claude", "--json"}, shared: sessionSections, data: []string{"tool_calls"}},
 		{heading: "## `deja stats --json`", args: []string{"stats", "--json"}, dynamic: []string{"harnesses", "roles", "projects", "by_harness", "records"}},
 		{heading: "## `deja doctor --json`", args: []string{"doctor", "--json", "--offline"}, dynamic: []string{"ingest_health", "ingest_files", "activations", "commands"}},
-		{heading: "## `deja friction --json`", args: []string{"friction", "--json"}},
+		{heading: "## `deja orient --json`", args: []string{"orient", "--json"}},
 		{heading: "## `deja secrets --json`", args: []string{"secrets", "--json"}, dynamic: []string{"counted"}},
-		{heading: "## `deja tests --json`", args: []string{"tests", "--json"}, dynamic: []string{"tools"}},
-		{heading: "## `deja recap --json`", args: []string{"recap", "--since", "3650d", "--json"}, dynamic: []string{"masked"}},
 		{heading: "## `deja fix <error> --json`", args: []string{"fix", "command not found: shellcheck", "--json"}},
 		{heading: "## `deja how <what> --json`", args: []string{"how", "shellcheck", "--json"}},
-		{heading: "## `deja files <topic> --json`", args: []string{"files", "pool", "--json"}},
-		{heading: "## `deja stats --impact --json`", args: []string{"stats", "--impact", "--json"}},
 		{heading: "## `deja stats --redaction --json`", args: []string{"stats", "--redaction", "--json"}, data: []string{"by_harness", "by_kind", "kinds"}},
-		{heading: "## `deja stats --year --json`", args: []string{"stats", "--year", "--json"}, dynamic: []string{"harnesses"}},
 		{heading: "## `deja log --json`", args: []string{"log", "--json"}},
 		{heading: "## `deja blame <path> --json`", args: []string{"blame", "internal/pool/pool.go", "--json", "--all-projects"}, shared: sessionSections, data: []string{"tool_calls"}},
 		{heading: "## `deja blame <path>:<line> --attribution --json`", args: []string{"blame", "internal/pool/pool.go:3", "--attribution", "--json"}},
-		{heading: "## `deja wip --json`", args: []string{"wip", "--json"}},
+		{heading: "## `deja handoff --json`", args: []string{"handoff", "--json"}},
 		{heading: "## `deja rules candidates --json`", args: []string{"rules", "candidates", "--json"}},
-		{heading: "## `deja audit --json`", args: []string{"audit", "--json"}},
 		{heading: "## `deja forget --json`", args: []string{"forget", "--session", sessionID, "--dry-run", "--json"}},
 		{heading: "## `deja delete --json`", args: []string{"delete", sessionID, "--dry-run", "--json"}},
 	}
@@ -1421,7 +1330,7 @@ func TestHowJSONCommandIsRunnable(t *testing.T) {
 	}
 }
 
-// docs: wip --json `command` is "the last one it ran" and
+// docs: handoff --json `command` is "the last one it ran" and
 // `command_failed` says whether it failed (`"command": "go test
 // ./internal/worker/..."`). The field is the record text: "$ " in front and
 // "  → exit 0" behind, the outcome duplicated into the command string
@@ -1435,9 +1344,9 @@ func TestWipJSONCommandIsTheCommand(t *testing.T) {
 		fixtureRow("wip01", "assistant", "2026-09-01T10:02:00Z", cwd, "root cause: the pool closed before draining. Fixed by draining first."),
 	}})
 	t.Chdir(cwd)
-	m := runJSONObject(t, "wip", "--json")
+	m := runJSONObject(t, "handoff", "--json")
 	if got, _ := m["command"].(string); got != "go test ./internal/pool/..." {
-		t.Errorf("wip command = %q, want %q", got, "go test ./internal/pool/...")
+		t.Errorf("handoff --json command = %q, want %q", got, "go test ./internal/pool/...")
 	}
 }
 
@@ -1456,7 +1365,7 @@ func TestWipAndRecapJSONFilterBidiAndTags(t *testing.T) {
 	}})
 	t.Chdir(cwd)
 	bad := regexp.MustCompile("[\u202a-\u202e\u2066-\u2069\U000E0000-\U000E007F]") //nolint:gocritic // the ranges are the bidi and tag controls
-	for _, args := range [][]string{{"wip", "--json"}, {"recap", "--json"}, {"search", "importer", "--json"}} {
+	for _, args := range [][]string{{"handoff", "--json"}, {"search", "importer", "--json"}} {
 		out := runJSONOut(t, args...)
 		if bad.MatchString(out) {
 			t.Errorf("deja %v --json carries bidi/tag characters from the transcript", args[:len(args)-1])

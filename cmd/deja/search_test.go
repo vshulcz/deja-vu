@@ -88,8 +88,8 @@ func TestASearchDoesNotWaitBehindAPassWhereTheOtherDoorsDo(t *testing.T) {
 
 	// The blocking doors: they come back only once the pass is over.
 	for _, args := range [][]string{
-		{"files", "migration"},
-		{"view", "--no-open", "--out", filepath.Join(t.TempDir(), "v.html")},
+		{"stats"},
+		{"handoff", "s001"},
 	} {
 		_, _, started, returned := behind(args...)
 		switch {

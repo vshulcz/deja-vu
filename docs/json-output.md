@@ -18,9 +18,8 @@ a `schema_version` field so consumers can detect breaking changes.
 - **`deja rules candidates --json`** returns a top-level array too, on the
   same terms as blame and log: it shipped that way, and wrapping it now would
   break whoever reads it.
-- **`deja stats --impact --json`** and **`deja stats --redaction --json`**
-  return one flat object of counters and carry no `schema_version` either, on
-  the same terms.
+- **`deja stats --redaction --json`** returns one flat object of counters and
+  carries no `schema_version` either, on the same terms.
 - **`deja log --last --json`** carries no `schema_version` for two reasons of
   its own. The object it prints is the record deja stores in
   `.injections.jsonl`, marshalled from the same struct, so a version field on it
@@ -156,7 +155,9 @@ terms. `moved` (optional) is a
 sentence saying how many of the files the session touched have commits since
 it ended; only the first three hits are checked, and `DEJA_MOVED=0` turns it
 off. `lifecycle`, `lifecycle_note` and `lifecycle_at` (optional) on the hit
-carry the state of a promoted decision, as they do on a `blame` row.
+carry the state of a promoted decision, as they do on a `blame` row. `team_cards`
+(optional) lists matching shared team knowledge cards under `--scope all` or
+`--scope team`.
 
 `hits` come in ranked order, `--all` included. `--sort date` puts them newest
 `updated` first, and on the `exact`, `close` and `stemmed` tiers the page is
@@ -517,6 +518,20 @@ appears only after `deja embed` has built a semantic sidecar. The heatmap grid u
       {"machine": "desktop", "sessions": 5}
     ]
   },
+  "teams": [
+    {
+      "id": "backend-core",
+      "name": "Backend Core",
+      "member_id": "alex-7f31a2",
+      "mode": "autopilot",
+      "remote": "git@git.example.com:team/deja-memory.git",
+      "cards_active": 18,
+      "queue_pending": 2,
+      "pending_push": true,
+      "last_sync_ts": "2026-12-18T10:15:00Z",
+      "last_error": "fetch timed out"
+    }
+  ],
   "vault": {
     "enabled": true,
     "locked": false,
@@ -727,49 +742,25 @@ from a machine a moment ahead — or an NTP step landing between the write and t
 read — is not a clock worth reporting, while a session's stamp comes from a
 transcript deja did not write.
 
-## `deja friction --json`
+`teams` lists configured team memory stores and is omitted when no team is joined. Each entry reports its `id`, optional `name`, shard identity `member_id`, sync `mode` (`autopilot` or `manual`), optional `remote` URL, counts of `cards_active` and `queue_pending` items, optional `pending_push` flag when local commits await push, and optional `last_sync_ts` and `last_error` strings from the most recent sync attempt.
 
-What this machine keeps tripping over, machine-readable:
+## `deja orient --json`
+
+Project orientation brief — recent commands and touched files for the current
+(or `--project`) workspace:
 
 ```json
 {
   "schema_version": 2,
-  "sessions_read": 506,
-  "min_sessions": 3,
-  "total": 8,
-  "truncated": true,
-  "rows": [
-    {
-      "error": "command not found: shellcheck",
-      "sessions": 11,
-      "harnesses": ["claude", "codex"],
-      "last": "2026-08-30T09:14:02Z",
-      "id": "3f9a01c2"
-    }
-  ]
+  "project": "goprojects/net",
+  "count": 12,
+  "text": "commands in goprojects/net:\n  go test ./...\n"
 }
 ```
 
-`id` is what `deja friction --settle` takes. `settled` carries the time a wall
-was settled, and only while the settle holds: a wall hit again by a session
-started after it has no `settled` field.
-
-`sessions_read` is the denominator the prose header states — sessions that
-recorded tool output, after the trust policy and ignore rules have taken theirs.
-`min_sessions` is the threshold a row had to clear: without it a consumer cannot
-tell an empty result meaning "nothing recurs here" from one meaning "nothing
-recurred *twice*", which are different facts about the same store.
-
-`total` counts the recurring errors found before `--limit` was applied and
-`truncated` says whether the cap hid any, on the same reasoning as the version 2
-search envelope: reading `rows.length` answers neither question once a limit is
-in play.
-
-The empty result is the same shape with an empty `rows` array, never a different
-one. The prose path answers "nothing recurring" five ways depending on which
-rule emptied the store, and a script cannot branch on prose.
-
-`last` is omitted rather than zero-valued when a row carries no recorded time.
+`project` is the resolved project name (or workspace label when no project
+matched), `count` is the total number of entries included in the orientation, and
+`text` holds the rendered brief ready to display or inject.
 
 ## `deja secrets --json`
 
@@ -816,100 +807,7 @@ database-backed store, where one file holds every session in it. `sessions` is
 how many sessions the findings come from. `withheld` is
 present when the ignore rule kept sessions out of the scan. `findings` is an
 empty array, never null, on a clean machine.
-## `deja tests --json`
-
-The build and test runs in the transcripts, as a weekly series plus the tests
-that failed on more than one day:
-
-```json
-{
-  "kind": "deja.tests",
-  "schema_version": 2,
-  "runs": 18645,
-  "failed": 4974,
-  "passed": 8155,
-  "no_verdict": 5516,
-  "days": 107,
-  "first": "2025-11-21",
-  "last": "2026-09-21",
-  "tools": { "go test": 8398, "go build": 3065, "go vet": 1005 },
-  "weeks": [
-    { "start": "2026-09-14T00:00:00+03:00", "runs": 2856, "failed": 763, "passed": 1364, "no_verdict": 729 }
-  ],
-  "repeat_failures": [
-    {
-      "name": "TestDocCommentsNameWhatTheyDocument",
-      "project": "deja-vu",
-      "failures": 150,
-      "days": 33,
-      "last_failure": "2026-09-21T14:02:11+03:00"
-    }
-  ]
-}
-```
-
-Three bands, not two. `failed` and `passed` count only the runs whose output
-carried the runner's own verdict line — `--- FAIL:`, `FAIL\tpkg\t0.4s`,
-`ok\tpkg\t1.2s`, pytest's summary, a compiler error. `no_verdict` is the rest,
-and it is large because an agent usually pipes its own run through a filter
-(`grep -E '^FAIL'`) and prints a sentinel of its own, so nothing the runner said
-reached the transcript. A consumer computing a failure rate should divide by
-`failed + passed`; dividing by `runs` answers a different question and reads a
-third lower.
-
-`weeks` holds every week in the series, oldest first, and the screen shows the
-last eight of them. `repeat_failures` is cut on days rather than on failures: a
-test that failed twelve times in one afternoon was being fixed, and one that
-failed on twelve separate days is the one worth knowing about. `withheld` is
-present when the ignore rule kept sessions out of the scan.
-
-Nothing here needs a hook or a wrapper — it is read out of the command and
-output records deja already extracts.
-## `deja recap --json`
-
-What the window settled, one entry per session, newest first:
-
-```json
-{
-  "kind": "deja.recap",
-  "schema_version": 2,
-  "since": "7d",
-  "sessions_in_window": 28,
-  "sessions_with_lines": 15,
-  "projects": ["goprojects/api", "goprojects/net"],
-  "sessions": [
-    {
-      "harness": "claude",
-      "id": "8a41c2f0-1d2e-4c3b-9f77-0a1b2c3d4e5f",
-      "project": "goprojects/net",
-      "when": "2026-09-20T21:14:03Z",
-      "lines": [
-        "root cause: the default route moved to a new gateway while the source address stayed on the old subnet"
-      ]
-    }
-  ],
-  "masked": { "ip": 2, "home-path": 2 }
-}
-```
-
-A session entry also carries `title` when the session has one. Every line is a
-sentence from the session, trimmed but never rewritten, and
-`sessions_in_window` against `sessions_with_lines` is the honest part: a week of
-28 sessions where 15 concluded something is not a week of 15.
-
-`masked` is the second redaction pass, and it is not optional. The index masks
-what looks like a credential, which is the right bar for a local store and the
-wrong one for text going into a PR description — so a recap also removes IP
-addresses (except loopback and the RFC 5737 documentation ranges), internal
-hostnames (`.local`, `.internal`, `.svc` and friends), email addresses, and the
-account name in a home path, which becomes `~`. Public hostnames, ports,
-repository and branch names are left alone: a rule that fired on every dotted
-name would mask half the import paths in a week's work.
-
-`withheld` is present when the ignore rule kept sessions out of the window, and
-`sessions_read` when the window held more sessions than one command reads — it
-is how many of the newest were, and its absence means all of them.
-
+`deja`'s history holds the answer, and the output reports what matched.
 ## `deja fix <error> --json`
 
 The commands sessions on this machine ran after that error:
@@ -1033,110 +931,6 @@ says in a sentence.
 `last` is omitted rather than zero-valued when a command carries no recorded
 time. An empty result keeps the envelope and returns `commands: []`.
 
-## `deja files <topic> --json`
-
-Which files a piece of work touched:
-
-```json
-{
-  "schema_version": 2,
-  "query": "envoy",
-  "project": "app",
-  "sessions_scanned": 34,
-  "matched": 34,
-  "read_capped": false,
-  "truncated": true,
-  "filtered": 2,
-  "withheld": 0,
-  "ignored": 0,
-  "files": [
-    {
-      "path": "/srv/app/internal/envoy/render.go",
-      "near": 18,
-      "sessions": 6,
-      "total": 21
-    }
-  ]
-}
-```
-
-`near` is touches close to the topic, `sessions` how many separate sessions
-those came from, and `total` touches anywhere in the sessions read. The ranking
-is built from those three, so a caller can re-rank or threshold without
-re-deriving them — `total` is the denominator that makes a file specific to the
-topic rather than merely busy.
-
-Two different cuts, kept apart because a consumer that folded them together
-would report the wrong one:
-
-- `truncated` — the caller's `--limit` bit on the file list. The note naming it
-  goes to **stderr**, so stdout alone could not otherwise tell ten files from
-  ninety.
-- `read_capped` — the read budget bit on the sessions behind the list.
-  `sessions_scanned` is what deja got to and `matched` how many mentioned the
-  topic at all; on a store where 301 sessions matched, reporting only the first
-  would present 250 as though it were the number.
-
-`filtered` counts recorded paths dropped because they are not under a
-repository on this disk today — moved, archived, or an unmounted volume. It
-separates "recorded nothing" from "recorded files this build will not show".
-
-`project` is the scope that answered: the project of the working directory
-unless `--project` or `--all-projects` said otherwise, and omitted for the
-machine. Reading the paths cannot tell one from the other — they look plausible
-from any project — which is why the answer names it (#3713).
-
-`withheld` and `ignored` are what the policy rules took out before any of this
-was counted, on the same terms as `how`: an empty `files` otherwise reads as
-"nothing matched" when it can mean every matching session was withheld.
-
-## `deja stats --impact --json`
-
-What deja has actually served on this machine, measured from the usage log:
-
-```json
-{
-  "recalls": 30,
-  "injections": 4,
-  "served_bytes": 15000,
-  "raw_bytes": 150000,
-  "reused_twice": 2,
-  "dejavu_moments": 1,
-  "tool_lines": 12,
-  "since": "2026-07-27T14:33:13Z",
-  "credited_aloud": 3
-}
-```
-
-No envelope and no `schema_version`, for the same reason as `blame` and `log`:
-the shape is one flat object of counters, and a consumer reads the keys it knows.
-Additive fields are permitted; a rename is a breaking change and would be called
-one.
-
-`recalls` counts agent-initiated recalls that returned matches, `injections`
-session starts that began with project memory. `served_bytes` is what the
-digests actually returned and `raw_bytes` the source transcripts they were
-distilled from, so the ratio is how much reading deja saved. Both cover every
-door that carried a digest — the session start, the per-prompt recall, the
-tool-time line — while `injections` stays the count of session starts. What is
-in neither is a session start that carried only the environment block, because
-that block is a summary of what the machine keeps hitting rather than a digest
-of transcripts. `deja stats` counts its bytes, which is the number for
-everything deja handed over. `reused_twice` is
-sessions agents recalled two or more times, `dejavu_moments` prompts matched to
-prior work, `tool_lines` the PreToolUse injections — one line about the command
-or file an agent was about to touch — and `credited_aloud` the recalls an agent
-said out loud.
-
-`since` is the oldest event still in the usage log, so no count above covers
-more than the period from then to now. On a quiet machine that is every event
-there has ever been; once the log grows past 1MB it is rewritten keeping the
-last 14 days, and from then on the figures are a window whose start moves. Read
-`since` rather than assuming either — it can also be older than 14 days, since a
-rewrite that would leave nothing keeps the newest few hundred events instead of
-emptying the file. It is absent only when the log holds nothing at all, which is
-the one case where the counts are all zero anyway.
-
 ## `deja stats --redaction --json`
 
 What the ingest-time redaction masked in this index:
@@ -1156,66 +950,9 @@ What the ingest-time redaction masked in this index:
 `total` is every value masked while the index was built, `by_harness` the same
 count split by store and rule, `tombstones` how many sessions `deja forget` has
 removed from this machine, and `sidecar_size` the semantic sidecar's size in
-bytes, omitted when there is none. No envelope and no `schema_version`, on the
-same terms as `--impact`.
-
-## `deja stats --year --json`
-
-The last twelve months of one person's work with agents, which is the same
-material the screen prints:
-
-```json
-{
-  "kind": "deja.stats.year",
-  "schema_version": 2,
-  "from": "2025-09-21",
-  "to": "2026-09-21",
-  "sessions": 2437,
-  "messages": 215690,
-  "harnesses": [{ "harness": "opencode", "sessions": 1176 }],
-  "projects": [{ "project": "acme/api", "sessions": 753 }],
-  "work": {
-    "records": { "files": 48053, "command": 51296, "edit": 17120 },
-    "files": 20989,
-    "commands": 42031,
-    "spans": 17120,
-    "span_files": 1899,
-    "undated": 0
-  },
-  "questions": { "distinct": 838, "repeated": 28 },
-  "friction": [{ "line": "command not found: timeout", "sessions": 32 }],
-  "busiest_day": "2026-09-17",
-  "busiest_day_turns": 7409,
-  "longest_session": "the payout retries fire twice",
-  "longest_session_messages": 4102,
-  "masked": { "home-path": 3 },
-  "sessions_outside_window": 289
-}
-```
-
-Every count has its arithmetic in the shape rather than in prose. `work.records`
-is how many records of each kind fall inside the window, keyed by role: `files`,
-`command`, `edit`, and `wrote` for the hashed written side of an edit; `work.files` and
-`work.commands` are the distinct paths and command lines those records name, so
-forty records naming one file are one file. `questions.repeated` is how many
-distinct questions were asked in more than one session, and
-`questions.distinct` is the population it is a fraction of — a repeat count
-without its denominator is not a figure about anything. `work.undated` is the
-work records that carry no timestamp, which some stores do not write: they are
-in none of the other counts rather than assumed recent.
-
-`masked` is what the outbound redaction pass removed on the way out, by class.
-This output is meant to be shown to other people, so quoted material — project
-names, the session title, the error lines — takes that pass whatever the index
-holds, the same rule `deja recap --json` follows; `masked` is omitted when
-nothing was masked. `sessions_outside_window` counts indexed sessions older
-than `from`, or carrying no date at all, so a small report over a large index
-says why. It is omitted when there are none: `sessions_outside_window` absent
-means every indexed session is inside the window.
-
-The window is the last twelve months ending now, not a calendar year, and the
-report takes no filters: `--harness`, `--project`, `--since` and `--role` are
-refused rather than narrowing the sessions and leaving the record counts whole.
+bytes, omitted when there is none. The shape is one flat object of counters, and
+a consumer reads the keys it knows. Additive fields are permitted; a rename is a
+breaking change and would be called one.
 
 ## `deja log --json`
 
@@ -1401,7 +1138,7 @@ quoting it back. One line is one thing to recognise.
 `--git-note` records it on the commit in `refs/notes/deja`, which is opt-in
 because a note is a public claim.
 
-## `deja origin [rev|range] --json`
+## `deja blame <rev|range> --json`
 
 Commit-level provenance for a single revision or a range (`main~20..main`),
 matched per changed file against recorded edit spans (`replaced`) and written
@@ -1447,7 +1184,7 @@ indexed session matched the commit's changes, `status` is `unknown` and
 `write_gap`, `uncertain`, and `candidates` are omitted. `turn_gap` and
 `write_gap` are omitted when timestamps are equal or absent.
 
-## `deja wip --json`
+## `deja handoff --json`
 
 What the last session in this directory was doing, derived from that session's
 own transcript:
@@ -1477,8 +1214,8 @@ the text output, one line per fact, in the order the human-readable form prints
 them — a caller that wants to inject the block verbatim reads `lines` and does
 not have to re-assemble it.
 
-Nothing is stored and nothing is asked of the agent; `deja wip` reads the
-transcript each time it runs.
+Nothing is stored and nothing is asked of the agent; `deja handoff --json` reads
+the transcript each time it runs.
 
 ## `deja rules candidates --json`
 
@@ -1506,39 +1243,6 @@ the whole one; `project` is omitted when the session has none. `correction` is
 the user's turn and `agent_before` what the agent said or did just before it,
 both on one line and cut to a bounded length. Text from the transcript is
 filtered the way every other surface filters it.
-
-## `deja audit --json`
-
-Read-only inventory of local agent stores, Claude Code transcript retention
-risk, indexed recoverable edits, and wiring state:
-
-```json
-{
-  "schema_version": 2,
-  "stores": [
-    {"name": "claude", "files": 14, "bytes": 482910}
-  ],
-  "total_files": 14,
-  "total_bytes": 482910,
-  "claude_retention": {
-    "cleanup_period_days": 30,
-    "explicit": false,
-    "total_files": 14,
-    "expiring_in_7_days": 2,
-    "past_period": 1,
-    "preserved_deleted": 0
-  },
-  "claude_mem_db_present": false,
-  "indexed_sessions": 14,
-  "recoverable_files": 9,
-  "wired_targets": ["claude-code"]
-}
-```
-
-`claude_mem_db_bytes` is omitted unless `~/.claude-mem/claude-mem.db` is present
-and non-empty. `next_command` is omitted when at least one agent target is
-wired; when none are wired, it holds the `install --auto` command to wire
-recall.
 
 ## `deja forget --json`
 

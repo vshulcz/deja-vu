@@ -55,7 +55,7 @@ func TestScrubKeepsHelperSignalsAndPins(t *testing.T) {
 }
 
 func TestMainScrubsRedirectsAndPinsBlankXDG(t *testing.T) {
-	for _, k := range []string{"HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA"} {
+	for _, k := range []string{"HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "USER", "USERNAME"} {
 		t.Setenv(k, os.Getenv(k))
 	}
 	t.Setenv("HERMES_HOME", "/real/hermes")
@@ -90,7 +90,7 @@ func TestMainScrubsRedirectsAndPinsBlankXDG(t *testing.T) {
 	if got := os.Getenv("LOCALAPPDATA"); got != filepath.Join(root, "AppData", "Local") {
 		t.Errorf("LOCALAPPDATA = %q, want Local under root", got)
 	}
-	for _, blankKey := range []string{"XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME", "DEJA_NOTES_FILE"} {
+	for _, blankKey := range []string{"XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME", "DEJA_NOTES_FILE", "USER", "USERNAME"} {
 		if v, ok := os.LookupEnv(blankKey); !ok || v != "" {
 			t.Errorf("%s = (%q, %v), want pinned empty string", blankKey, v, ok)
 		}

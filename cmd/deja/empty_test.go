@@ -28,7 +28,7 @@ func TestEmptyIndexHintPointsAtTheRightNextStep(t *testing.T) {
 	if strings.Contains(got, "run `deja index`") {
 		t.Fatalf("advising a rebuild after a rebuild sends the reader in a circle: %q", got)
 	}
-	if !strings.Contains(got, "deja sources") {
+	if !strings.Contains(got, "deja doctor --sources") {
 		t.Fatalf("the reader needs somewhere to go: %q", got)
 	}
 }
@@ -334,21 +334,14 @@ func TestAnEmptyNotesFileIsNotAgentHistory(t *testing.T) {
 func TestOutputPathFlagsRejectEmptyValue(t *testing.T) {
 	dir := t.TempDir()
 	for _, val := range []string{"", "   "} {
-		if err := runPromote(dir, []string{"sess1234", "--to", val}, &bytes.Buffer{}); err == nil || !strings.Contains(err.Error(), "promote: --to needs a path") {
-			t.Fatalf("runPromote([sess1234 --to %q]) = %v; want 'promote: --to needs a path'", val, err)
-		}
-		if err := runView(dir, []string{"--out", val}); err == nil || !strings.Contains(err.Error(), "view: --out needs a path") {
-			t.Fatalf("runView([--out %q]) = %v; want 'view: --out needs a path'", val, err)
-		}
 		if err := runRestore(dir, []string{"sess1234", "-o", val}, &bytes.Buffer{}); err == nil || !strings.Contains(err.Error(), "restore: -o needs value") {
 			t.Fatalf("runRestore([sess1234 -o %q]) = %v; want 'restore: -o needs value'", val, err)
 		}
 	}
 }
 
-// An unset shell variable arrives as an empty argument. Every other selector
-// command refuses one; share printed a shareable digest of whichever session
-// deja reached first, and ctx printed its transcript (#2259).
+// An unset shell variable arrives as an empty argument. Every selector
+// command refuses one; ctx used to print the first transcript (#2259).
 func TestAnEmptySelectorIsNotASession(t *testing.T) {
 	tmp := t.TempDir()
 	home := filepath.Join(tmp, "home")
@@ -379,33 +372,16 @@ func TestAnEmptySelectorIsNotASession(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	var out bytes.Buffer
-	// The premise: both commands work when they are given a real selector.
-	if err := runShare(dir, []string{"sess1"}, &out); err != nil || !strings.Contains(out.String(), "sess1") {
-		t.Fatalf("share of a real id: %v %q", err, out.String())
-	}
-	out.Reset()
 	if err := cmdCtx(dir, []string{"sess1"}); err != nil {
 		t.Fatalf("ctx of a real id: %v", err)
 	}
-
-	out.Reset()
-	err := runShare(dir, []string{""}, &out)
-	if err == nil {
-		t.Errorf("share of an empty selector printed: %q", out.String())
-	} else if !strings.Contains(err.Error(), "id prefix") {
-		t.Errorf("share of an empty selector said %v", err)
-	}
-
 	if err := cmdCtx(dir, []string{""}); err == nil {
 		t.Error("ctx of an empty selector was answered")
 	} else if !strings.Contains(err.Error(), "id-prefix") {
 		t.Errorf("ctx of an empty selector said %v", err)
 	}
-	// Space is the same nothing.
-	out.Reset()
-	if err := runShare(dir, []string{"  "}, &out); err == nil {
-		t.Errorf("share of a blank selector printed: %q", out.String())
+	if err := cmdCtx(dir, []string{"  "}); err == nil {
+		t.Error("ctx of a blank selector was answered")
 	}
 }
 
@@ -467,7 +443,7 @@ func TestStatsSaysWhatIsMissingWhenNothingIsIndexed(t *testing.T) {
 	// Which next step depends on why it is empty — a rebuild when stores exist,
 	// `deja sources` when there is no agent history at all — so assert that one
 	// is offered rather than pinning the wording.
-	if !strings.Contains(got, "deja index") && !strings.Contains(got, "deja sources") {
+	if !strings.Contains(got, "deja index") && !strings.Contains(got, "deja doctor --sources") {
 		t.Fatalf("no next step offered:\n%s", got)
 	}
 }
@@ -502,35 +478,17 @@ func TestEmptyIndexHintNamesTheNextCommand(t *testing.T) {
 	}
 }
 
-// An empty window names the newest session and the --since that reaches it:
-// "nothing in the last 1d" alone read like a machine with no history.
-func TestAnEmptyRecapWindowNamesTheNewestSession(t *testing.T) {
-	withStatsStores(t)
-	dir := index.DefaultDir()
-	if err := index.Ensure(dir, "", true, nil); err != nil {
-		t.Fatal(err)
-	}
-	var out bytes.Buffer
-	if err := runRecap(dir, []string{"--since", "1d"}, &out); err != nil {
-		t.Fatal(err)
-	}
-	got := out.String()
-	if !strings.Contains(got, "the newest session is from") || !strings.Contains(got, "`deja recap --since ") {
-		t.Fatalf("the empty window does not say where the history is:\n%s", got)
-	}
-}
-
-// On a machine with no history, tests, secrets, recap and rules candidates
-// answer in the words every other command uses, and point at `deja sources`.
+// On a machine with no history, secrets and rules candidates
+// answer in the words every other command uses, and point at `deja doctor --sources`.
 // "no provider keys … in your agent history" read as an all-clear.
 func TestEmptyStatesShareOnePhrasing(t *testing.T) {
 	hermeticEnv(t)
-	for _, args := range [][]string{{"tests"}, {"secrets"}, {"recap"}, {"rules", "candidates"}} {
+	for _, args := range [][]string{{"secrets"}, {"rules", "candidates"}} {
 		out, err := captureRun(t, args...)
 		if err != nil {
 			t.Fatalf("%v: %v", args, err)
 		}
-		if !strings.Contains(out, "`deja sources` shows where deja looked") {
+		if !strings.Contains(out, "`deja doctor --sources` shows where deja looked") {
 			t.Errorf("%v on an empty machine: %q", args, out)
 		}
 	}
@@ -636,7 +594,6 @@ func TestEmptyStoreAnswersPointAtTheStores(t *testing.T) {
 		name string
 		args []string
 	}{
-		{"files", []string{"files", "anything"}},
 		{"restore", []string{"restore", "some/file.go"}},
 		{"ctx", []string{"ctx", "anything"}},
 	} {
@@ -669,7 +626,6 @@ func TestEmptyStoreAnswersPointAtTheStores(t *testing.T) {
 		name string
 		args []string
 	}{
-		{"files", []string{"files", "zzzqqq"}},
 		{"restore", []string{"restore", "some/file.go"}},
 		{"ctx", []string{"ctx", "zzzqqqwww"}},
 	} {

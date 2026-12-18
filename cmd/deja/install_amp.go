@@ -210,7 +210,11 @@ export default function (amp: any) {
   amp.on("session.start", async (event: any, ctx: any) => {
     try {
       threadID(event)
-      const status = run(["warmup-status"], "")
+      let status = ""
+      try {
+        const ext = JSON.parse(run(["hook-ext", "--host", "amp", "--op", "warmup-status"], "{}"))
+        if (ext && ext.ok) status = ext.output || ""
+      } catch {}
       if (status) await ctx.ui.notify(status)
     } catch {}
   })

@@ -71,7 +71,6 @@ func fileHookLineOutsideWithMode(dir, cwd, path, editText string, readOnly bool,
 	name := search.SafePath(baseName(path))
 	editSymbols, fileSymbols := fileHookSymbols(cwd, path, editText)
 	allSymbols := append(slices.Clone(editSymbols), fileSymbols...)
-	repoDec := repoMemoryDecisionForFile(cwd, path, allSymbols, pol)
 	changedSyms := changedDeclarationSymbols(cwd, path, editText)
 	sigCallers := crossFileCallersLine(cwd, path, changedSyms)
 	testSyms := append(slices.Clone(editSymbols), changedSyms...)
@@ -81,9 +80,7 @@ func fileHookLineOutsideWithMode(dir, cwd, path, editText string, readOnly bool,
 	siblingRan := siblingTestLineFor(cwd, path, testSyms)
 	if sessions < toolHookMinFileSessionsWithDecision {
 		var cold string
-		if repoDec != "" {
-			cold = name + repoDecisionLabel + repoDec
-		} else if !isTestFilePath(path) && planIndexReady(dir) {
+		if !isTestFilePath(path) && planIndexReady(dir) {
 			var promoted string
 			if sessions > 0 {
 				promoted = promotedDecisionForFileIn(dir, path, inScope)
@@ -94,7 +91,7 @@ func fileHookLineOutsideWithMode(dir, cwd, path, editText string, readOnly bool,
 				cold = name + revertedLabel + rev
 			}
 		}
-		tails := []string{sigCallers}
+		tails := []string{teamFileHookTail(dir, cwd, path), sigCallers}
 		if !readOnly || cold != "" || sigCallers != "" {
 			tails = append(tails, siblingRan)
 		}
@@ -103,7 +100,7 @@ func fileHookLineOutsideWithMode(dir, cwd, path, editText string, readOnly bool,
 				continue
 			}
 			if cold == "" {
-				cold = name + tail
+				cold = truncateToolLine(name+tail, toolHookMaxBytes)
 			} else if len(cold)+len(tail) <= toolHookMaxBytes {
 				cold += tail
 			}
@@ -135,8 +132,6 @@ func fileHookLineOutsideWithMode(dir, cwd, path, editText string, readOnly bool,
 	switch {
 	case promoted != "" && (mentionsFile(path, promoted) || mentionsAnySymbol(allSymbols, promoted)):
 		dec = standingLabel + promoted
-	case repoDec != "":
-		dec = repoDecisionLabel + repoDec
 	default:
 		dec = selectFileHookDecisionClause(dir, cwd, path, promoted, editSymbols, fileSymbols, allSymbols, inScope, projects, pol, self)
 	}
@@ -152,23 +147,22 @@ func fileHookLineOutsideWithMode(dir, cwd, path, editText string, readOnly bool,
 	if ran == "" && (!readOnly || dec != "" || co != "") {
 		ran = siblingRan
 	}
-	return assembleFileHookLine(head, dec, co, ran)
+	out := assembleFileHookLine(head, dec, co, ran)
+	if teamTail := teamFileHookTail(dir, cwd, path); teamTail != "" {
+		if out == "" {
+			out = truncateToolLine(name+teamTail, toolHookMaxBytes)
+		} else if len(out)+len(teamTail) <= toolHookMaxBytes {
+			out += teamTail
+		}
+	}
+	return out
 }
 
 const maxFileHookMemoEntries = 512
 
-type repoMemMemoEntry struct {
-	stamp   string
-	entries []sources.RepoEntry
-	bad     int
-}
-
 var (
 	fileHookProjMemoMu sync.Mutex
 	fileHookProjMemo   = map[string][]string{}
-
-	repoMemMemoMu sync.Mutex
-	repoMemMemo   = map[string]repoMemMemoEntry{}
 )
 
 func fileStatStamp(path string) string {
@@ -308,24 +302,20 @@ func selectFileHookDecisionClause(
 }
 
 // turn0FileGuardrail returns the highest-priority verified guardrail clause for
-// path (standing rule, repo memory decision, dead-end reversal, prior file
-// decision, or verified test breakage) so Turn-0 localization and file briefs
-// surface architectural constraints before planning begins.
+// path (standing rule, dead-end reversal, prior file decision, or verified test
+// breakage) so Turn-0 localization and file briefs surface architectural
+// constraints before planning begins.
 func turn0FileGuardrail(dir, cwd, path string, inScope []index.SessionMeta, skip map[string]bool) string {
 	if path == "" {
 		return ""
 	}
 	pol := policy.Load()
 	_, fileSymbols := fileHookSymbols(cwd, path, "")
-	repoDec := repoMemoryDecisionForFile(cwd, path, fileSymbols, pol)
 	projects := func() []string { return digest.ProjectNameCandidates(cwd) }
 	self := func(m index.SessionMeta, _ string) bool {
 		return skip != nil && skip[m.ID]
 	}
 	if len(inScope) < toolHookMinFileSessionsWithDecision {
-		if repoDec != "" {
-			return repoDecisionLabel + repoDec
-		}
 		if !isTestFilePath(path) {
 			if rev, _ := fileReversalLineForWithTime(dir, cwd, path, nil, fileSymbols, inScope, projects, pol, self); rev != "" {
 				return revertedLabel + rev
@@ -336,9 +326,6 @@ func turn0FileGuardrail(dir, cwd, path string, inScope []index.SessionMeta, skip
 	promoted := promotedDecisionForFileIn(dir, path, inScope)
 	if promoted != "" && (mentionsFile(path, promoted) || mentionsAnySymbol(fileSymbols, promoted)) {
 		return standingLabel + promoted
-	}
-	if repoDec != "" {
-		return repoDecisionLabel + repoDec
 	}
 	if isTestFilePath(path) {
 		return ""
@@ -371,7 +358,7 @@ func assembleFileHookLine(head, dec, co, ran string) string {
 		co = ""
 	}
 	if dec != "" && ran != "" && len(head)+len(dec)+len(co)+len(ran) > toolHookMaxBytes {
-		for _, label := range []string{standingLabel, repoDecisionLabel, decisionLabel, modelOrderLabel, revertedLabel, breakageLabel} {
+		for _, label := range []string{standingLabel, decisionLabel, modelOrderLabel, revertedLabel, breakageLabel} {
 			if strings.HasPrefix(dec, label) {
 				avail := toolHookMaxBytes - len(head) - len(co) - len(ran) - len(label)
 				if avail < 90 && strings.HasPrefix(ran, " — test target: ") {
@@ -390,7 +377,7 @@ func assembleFileHookLine(head, dec, co, ran string) string {
 	}
 	var body string
 	switch {
-	case dec != "" && (strings.HasPrefix(dec, standingLabel) || strings.HasPrefix(dec, repoDecisionLabel)):
+	case dec != "" && strings.HasPrefix(dec, standingLabel):
 		body = dec
 		if co != "" && len(head)+len(body)+len(co) <= toolHookMaxBytes {
 			body += co
@@ -598,129 +585,6 @@ func isGenericDirPart(w string) bool {
 // worth carrying and the ordering behind it was measured (#2495); what it must
 // not do is claim to be about the file the agent is holding.
 const standingLabel = " — standing decision in this project: "
-const repoDecisionLabel = " — in " + repoFileShown + ": "
-
-// repoMemCacheStamp returns a stat-based cache key for repo memory and live-rules inputs under root.
-func repoMemCacheStamp(root string) string {
-	var b strings.Builder
-	b.WriteString(root)
-	b.WriteByte(0)
-	memPath := sources.RepoMemoryPath(root)
-	b.WriteString(memPath)
-	b.WriteByte('=')
-	b.WriteString(fileStatStamp(memPath))
-	if np := sources.RepoNotesFile(root); np != "" && np != sources.NotesFile() {
-		b.WriteByte(0)
-		b.WriteString(np)
-		b.WriteByte('=')
-		b.WriteString(fileStatStamp(np))
-	}
-	b.WriteByte(0)
-	if liveRulesDisabled() {
-		b.WriteString("live=off")
-		return b.String()
-	}
-	b.WriteString("live=on")
-	if root != "" {
-		for _, lp := range []string{
-			filepath.Join(root, ".deja", "live_rules.jsonl"),
-			filepath.Join(root, "live_rules.jsonl"),
-		} {
-			b.WriteByte(0)
-			b.WriteString(lp)
-			b.WriteByte('=')
-			b.WriteString(fileStatStamp(lp))
-		}
-	}
-	if activeDir := getActiveDejaDir(); activeDir != "" {
-		lp := filepath.Join(activeDir, "live_rules.jsonl")
-		b.WriteByte(0)
-		b.WriteString(lp)
-		b.WriteByte('=')
-		b.WriteString(fileStatStamp(lp))
-	}
-	return b.String()
-}
-
-func cachedRepoMemoryAndNotes(root string) ([]sources.RepoEntry, int, error) {
-	stamp := repoMemCacheStamp(root)
-	repoMemMemoMu.Lock()
-	if e, ok := repoMemMemo[root]; ok && e.stamp == stamp {
-		entries := slices.Clone(e.entries)
-		bad := e.bad
-		repoMemMemoMu.Unlock()
-		return entries, bad, nil
-	}
-	repoMemMemoMu.Unlock()
-
-	entries, bad, err := readRepoMemoryAndNotes(root)
-	if err != nil {
-		return entries, bad, err
-	}
-	repoMemMemoMu.Lock()
-	if len(repoMemMemo) >= maxFileHookMemoEntries {
-		clear(repoMemMemo)
-	}
-	repoMemMemo[root] = repoMemMemoEntry{
-		stamp:   stamp,
-		entries: slices.Clone(entries),
-		bad:     bad,
-	}
-	repoMemMemoMu.Unlock()
-	return entries, bad, nil
-}
-
-// repoMemoryDecisionForFile returns the highest-priority entry from the
-// checkout's .deja/memory.jsonl that names this file or one of its symbols.
-// Because repo memory is not linked to file-touch records in the index, matching
-// requires the file's basename, its multi-segment directory path, or a declared
-// symbol rather than a single parent folder name like "cmd" or "deja".
-func repoMemoryDecisionForFile(cwd, path string, allSymbols []string, pol policy.Policy) string {
-	probe := cwd
-	if probe == "" && path != "" {
-		if filepath.IsAbs(path) {
-			probe = filepath.Dir(path)
-		}
-	}
-	root := sources.RepoRoot(probe)
-	if root == "" && filepath.IsAbs(path) {
-		root = sources.RepoRoot(filepath.Dir(path))
-	}
-	if root == "" || !pol.Allows(policy.ActivationAuto, sources.RepoMemoryProject(root)) {
-		return ""
-	}
-	entries, _, err := cachedRepoMemoryAndNotes(root)
-	if err != nil || len(entries) == 0 {
-		return ""
-	}
-	rank := map[string]int{"rule": 0, "rejected": 1, "gotcha": 2, "decision": 3}
-	sort.SliceStable(entries, func(i, j int) bool {
-		fi := repoEntryHasFile(root, path, entries[i].Files)
-		fj := repoEntryHasFile(root, path, entries[j].Files)
-		if fi != fj {
-			return fi
-		}
-		if rank[entries[i].Kind] != rank[entries[j].Kind] {
-			return rank[entries[i].Kind] < rank[entries[j].Kind]
-		}
-		if entries[i].Sessions != entries[j].Sessions {
-			return entries[i].Sessions > entries[j].Sessions
-		}
-		return entries[i].Date > entries[j].Date
-	})
-	for _, e := range entries {
-		matched := repoEntryHasFile(root, path, e.Files) ||
-			(len(e.Files) == 0 && repoEntryMentionsFile(root, path, e.Text))
-		if !matched && len(e.Files) == 0 {
-			matched = mentionsSpecificSymbol(allSymbols, e.Text)
-		}
-		if matched {
-			body := "[" + e.Kind + "] " + e.Text
-			return trimTrailingFragment(search.SafeText(clipDecision(body, toolHookDecisionBudget)))
-		}
-	}
-	return ""
-}
 
 func mentionsSpecificSymbol(symbols []string, text string) bool {
 	if len(symbols) == 0 || text == "" {

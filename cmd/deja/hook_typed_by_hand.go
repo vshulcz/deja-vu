@@ -32,6 +32,7 @@ import (
 //	detached, off every blocking path
 //	  hook-refresh       0.42 to 0.74 s, by design (see runHookRefresh)
 //	  hook-embed         network-bound, detached from session-end (see runHookEmbed)
+//	  hook-team-sync     network-bound, detached team git sync (see runHookTeamSync)
 //
 // The shape matters more than the numbers. A change that adds a read to a
 // per-action hook has to keep it behind the checks that decide there is nothing
@@ -54,7 +55,7 @@ var hookAdvice = map[string]string{
 	"hook-prompt":     `deja "<what you want to remember>"`,
 	"hook-tool":       `deja how "<the command>" · deja blame <file>`,
 	"hook-tool-after": `deja fix "<the error>"`,
-	"hook-plan":       "deja check - (the same lookup, reading a plan from stdin)",
+	"hook-plan":       "deja review (review pending changes against past sessions and notes)",
 }
 
 // hookTypedByHandNote is the line a hook prints when it was typed at a terminal

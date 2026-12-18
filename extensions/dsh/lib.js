@@ -122,10 +122,16 @@ export function inert(text) {
 export function contributions(wiring, config) {
   const wired = wiring || {};
   const settings = config || {};
+  const autoBase = !wired.auto;
+  const recall = autoBase && settings.autoRecall !== false;
+  const fileNotes = autoBase && (settings.autoFileNotes !== undefined ? settings.autoFileNotes !== false : recall);
+  const failureNotes = autoBase && (settings.autoFailureNotes !== undefined ? settings.autoFailureNotes !== false : recall);
   return {
     tools: !wired.command,
     command: !wired.command,
-    recall: settings.autoRecall !== false && !wired.auto,
+    recall,
+    fileNotes,
+    failureNotes,
   };
 }
 

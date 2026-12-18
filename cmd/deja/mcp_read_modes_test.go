@@ -18,13 +18,15 @@ func TestMCPReadModesDeclaredAndRestoreExcluded(t *testing.T) {
 	hermeticEnv(t)
 
 	declared := declaredModes()
-	for _, want := range []string{"wip", "review", "origin"} {
+	for _, want := range []string{"handoff", "review", "blame"} {
 		if !slices.Contains(declared, want) {
 			t.Errorf("declaredModes() = %v, missing %q", declared, want)
 		}
 	}
-	if slices.Contains(declared, "restore") {
-		t.Errorf("declaredModes() unexpectedly exposes restore: %v", declared)
+	for _, retired := range []string{"restore", "wip", "origin"} {
+		if slices.Contains(declared, retired) {
+			t.Errorf("declaredModes() unexpectedly exposes %q: %v", retired, declared)
+		}
 	}
 
 	resp := driveMCP(t, `{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}`)
@@ -44,18 +46,26 @@ func TestMCPReadModesDeclaredAndRestoreExcluded(t *testing.T) {
 			enum = append(enum, s)
 		}
 	}
-	for _, want := range []string{"wip", "review", "origin"} {
+	for _, want := range []string{"handoff", "review", "blame"} {
 		if !slices.Contains(enum, want) {
 			t.Errorf("tools/list mode enum = %v, missing %q", enum, want)
 		}
 	}
-	if slices.Contains(enum, "restore") {
-		t.Errorf("tools/list mode enum unexpectedly exposes restore: %v", enum)
+	for _, retired := range []string{"restore", "wip", "origin"} {
+		if slices.Contains(enum, retired) {
+			t.Errorf("tools/list mode enum unexpectedly exposes %q: %v", retired, enum)
+		}
 	}
 
 	dir := index.DefaultDir()
 	if _, err := callMCPTool(dir, "deja", json.RawMessage(`{"mode":"restore"}`)); err == nil || !strings.Contains(err.Error(), "restore") {
 		t.Errorf("mode=restore err = %v, want error naming restore", err)
+	}
+	if _, err := callMCPTool(dir, "deja", json.RawMessage(`{"mode":"origin"}`)); err == nil || !strings.Contains(err.Error(), "blame") {
+		t.Errorf("mode=origin err = %v, want error naming blame", err)
+	}
+	if _, err := callMCPTool(dir, "deja", json.RawMessage(`{"mode":"wip"}`)); err == nil || !strings.Contains(err.Error(), "handoff") {
+		t.Errorf("mode=wip err = %v, want error naming handoff", err)
 	}
 }
 
@@ -98,37 +108,37 @@ func TestMCPReadModesWipPolicyAndUsage(t *testing.T) {
 	}
 
 	writePolicy(false)
-	deniedOut, err := callMCPTool(dir, "deja", json.RawMessage(`{"mode":"wip"}`))
+	deniedOut, err := callMCPTool(dir, "deja", json.RawMessage(`{"mode":"handoff"}`))
 	if err != nil {
-		t.Fatalf("wip while policy denies: %v", err)
+		t.Fatalf("handoff while policy denies: %v", err)
 	}
 	if strings.Contains(deniedOut, "backoff") || strings.Contains(deniedOut, "worker.go") {
-		t.Fatalf("wip leaked local session despite mcp policy deny:\n%s", deniedOut)
+		t.Fatalf("handoff leaked local session despite mcp policy deny:\n%s", deniedOut)
 	}
 	if strings.Contains(deniedOut, "no session") {
-		t.Fatalf("wip returned false negative while policy hid history:\n%s", deniedOut)
+		t.Fatalf("handoff returned false negative while policy hid history:\n%s", deniedOut)
 	}
 
 	writePolicy(true)
-	allowedOut, err := callMCPTool(dir, "deja", json.RawMessage(`{"mode":"wip"}`))
+	allowedOut, err := callMCPTool(dir, "deja", json.RawMessage(`{"mode":"handoff"}`))
 	if err != nil {
-		t.Fatalf("wip while policy allows: %v", err)
+		t.Fatalf("handoff while policy allows: %v", err)
 	}
 	for _, want := range []string{"<deja-recall>", "</deja-recall>", "backoff", "worker.go"} {
 		if !strings.Contains(allowedOut, want) {
-			t.Errorf("wip output missing %q:\n%s", want, allowedOut)
+			t.Errorf("handoff output missing %q:\n%s", want, allowedOut)
 		}
 	}
 
-	var sawWip bool
+	var sawHandoff bool
 	for _, ev := range usage.Events(dir, 0) {
-		if ev.Kind == usage.KindWip && !ev.Empty && ev.Bytes > 0 {
-			sawWip = true
+		if ev.Kind == usage.KindHandoff && !ev.Empty && ev.Bytes > 0 {
+			sawHandoff = true
 			break
 		}
 	}
-	if !sawWip {
-		t.Errorf("usage log missing non-empty %q event", usage.KindWip)
+	if !sawHandoff {
+		t.Errorf("usage log missing non-empty %q event", usage.KindHandoff)
 	}
 }
 
@@ -139,7 +149,7 @@ func TestMCPReadModesReviewPolicyAndUsage(t *testing.T) {
 	t.Chdir(repo)
 
 	now := time.Date(2026, 3, 15, 10, 0, 0, 0, time.UTC)
-	if _, err := sources.AppendRepoNoteTagged(repo, "proj", "pool.go connections must close before retry", []string{"pool"}, now); err != nil {
+	if err := sources.AppendNoteTagged("proj", "pool.go connections must close before retry", []string{"pool"}, now); err != nil {
 		t.Fatal(err)
 	}
 	claudeFile := filepath.Join(os.Getenv("DEJA_CLAUDE_ROOT"), "-home-u-proj", "sess-pool-review.jsonl")
@@ -240,25 +250,25 @@ func TestMCPReadModesOriginPolicyAndUsage(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	out, err := callMCPTool(dir, "deja", json.RawMessage(`{"mode":"origin","q":"`+sha+`","harness":"claude","limit":1}`))
+	out, err := callMCPTool(dir, "deja", json.RawMessage(`{"mode":"blame","q":"`+sha+`","harness":"claude","limit":1}`))
 	if err != nil {
-		t.Fatalf("origin with q: %v", err)
+		t.Fatalf("blame with commit q: %v", err)
 	}
 	for _, want := range []string{"<deja-recall>", "</deja-recall>", "drain requests before close", "sess-ori"} {
 		if !strings.Contains(out, want) {
-			t.Errorf("origin output missing %q:\n%s", want, out)
+			t.Errorf("blame commit output missing %q:\n%s", want, out)
 		}
 	}
 
-	var sawOrigin bool
+	var sawBlame bool
 	for _, ev := range usage.Events(dir, 0) {
-		if ev.Kind == usage.KindOrigin && !ev.Empty && ev.Bytes > 0 {
-			sawOrigin = true
+		if ev.Kind == usage.KindBlame && !ev.Empty && ev.Bytes > 0 {
+			sawBlame = true
 			break
 		}
 	}
-	if !sawOrigin {
-		t.Errorf("usage log missing non-empty %q event", usage.KindOrigin)
+	if !sawBlame {
+		t.Errorf("usage log missing non-empty %q event", usage.KindBlame)
 	}
 
 	cfg := filepath.Join(tmp, "config", "deja")
@@ -270,14 +280,14 @@ func TestMCPReadModesOriginPolicyAndUsage(t *testing.T) {
 		[]byte(`{"activations":{"mcp":{"local":false},"search":{"local":true}}}`), 0o600); wErr != nil {
 		t.Fatal(wErr)
 	}
-	deniedOut, err := callMCPTool(dir, "deja", json.RawMessage(`{"mode":"origin"}`))
+	deniedOut, err := callMCPTool(dir, "deja", json.RawMessage(`{"mode":"blame","q":"`+sha+`"}`))
 	if err != nil {
-		t.Fatalf("origin while policy denies: %v", err)
+		t.Fatalf("blame commit while policy denies: %v", err)
 	}
 	if strings.Contains(deniedOut, "sess-ori") || strings.Contains(deniedOut, "drain requests before close") {
-		t.Fatalf("origin leaked session despite mcp policy deny:\n%s", deniedOut)
+		t.Fatalf("blame commit leaked session despite mcp policy deny:\n%s", deniedOut)
 	}
 	if strings.Contains(deniedOut, "no indexed session wrote the lines") {
-		t.Fatalf("origin gave false negative while policy hid history:\n%s", deniedOut)
+		t.Fatalf("blame commit gave false negative while policy hid history:\n%s", deniedOut)
 	}
 }

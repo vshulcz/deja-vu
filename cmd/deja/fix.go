@@ -14,6 +14,7 @@ import (
 	"github.com/vshulcz/deja-vu/internal/index"
 	"github.com/vshulcz/deja-vu/internal/jsonout"
 	"github.com/vshulcz/deja-vu/internal/policy"
+	"github.com/vshulcz/deja-vu/internal/query"
 	"github.com/vshulcz/deja-vu/internal/search"
 )
 
@@ -25,7 +26,7 @@ import (
 // It matches on the error rather than on words: the text can be a whole pasted
 // stack trace, and every line of it is checked against the mined pairs.
 
-var fixFlags = []string{"--limit", "--json"}
+var fixFlags = []string{"--limit", "--json", "--scope"}
 
 // appendNonBlank keeps arguments that contain something other than whitespace.
 // A blank word is not part of the error. `deja fix ""` and `deja fix -- "   "`
@@ -42,8 +43,9 @@ func appendNonBlank(parts []string, args ...string) []string {
 func runFix(dir string, args []string, stdout io.Writer) error {
 	limit := 3
 	asJSON := false
+	readScope := query.ScopeAll
 	var parts []string
-	args = splitKnownValueFlags(args, "--limit")
+	args = splitKnownValueFlags(args, "--limit", "--scope")
 	for i := 0; i < len(args); i++ {
 		switch args[i] {
 		case "--json":
@@ -61,6 +63,16 @@ func runFix(dir string, args []string, stdout io.Writer) error {
 				return fmt.Errorf("fix: --limit wants a positive number, got %q", args[i])
 			}
 			limit = n
+		case "--scope":
+			if i+1 >= len(args) || strings.TrimSpace(args[i+1]) == "" {
+				return errors.New("fix: --scope needs value")
+			}
+			i++
+			parsed, err := parseReadScope(args[i])
+			if err != nil {
+				return err
+			}
+			readScope = parsed
 		case "--":
 			// An error line can start with a dash, and Go's own test output is
 			// the commonest one a reader pastes: `deja fix -- '--- FAIL: …'`
@@ -97,6 +109,25 @@ func runFix(dir string, args []string, stdout io.Writer) error {
 	if text == "" {
 		return errors.New("fix: give the error text as an argument, or pipe the failing output in")
 	}
+	var teamHits []index.TeamHit
+	if readScope != query.ScopePersonal {
+		var tErr error
+		teamHits, _, tErr = queryTeamForMode(dir, text, "", readScope, "fix", "", howCwd(), nil, limit)
+		if tErr != nil {
+			return tErr
+		}
+	}
+	if readScope == query.ScopeTeam {
+		if asJSON {
+			return writeFixJSONWithTeam(stdout, nil, teamHits)
+		}
+		if len(teamHits) == 0 {
+			fmt.Fprintln(stdout, "deja: no team fix recorded for that error")
+			return nil
+		}
+		fmt.Fprintln(stdout, formatTeamHitsSection("Team knowledge:", teamHits))
+		return nil
+	}
 	if err := ensureForCLIRead(dir); err != nil {
 		return ensureError(dir, err)
 	}
@@ -109,9 +140,13 @@ func runFix(dir string, args []string, stdout io.Writer) error {
 		return pol.Allows(policy.ActivationSearch, project)
 	})
 	if asJSON {
-		return writeFixJSON(stdout, pairs)
+		return writeFixJSONWithTeam(stdout, pairs, teamHits)
 	}
 	if len(pairs) == 0 {
+		if len(teamHits) > 0 {
+			fmt.Fprintln(stdout, formatTeamHitsSection("Team knowledge:", teamHits))
+			return nil
+		}
 		if note := fixDataNote(dir); note != "" {
 			fmt.Fprintln(stdout, "deja: "+note)
 			return nil
@@ -159,7 +194,13 @@ func runFix(dir string, args []string, stdout io.Writer) error {
 		fmt.Fprintln(stdout, "deja: no session on this machine ran a command after that error")
 		return nil
 	}
-	return printFixPairsFrom(dir, stdout, pairs)
+	if err := printFixPairsFrom(dir, stdout, pairs); err != nil {
+		return err
+	}
+	if len(teamHits) > 0 {
+		fmt.Fprintf(stdout, "\n%s\n", formatTeamHitsSection("Team knowledge:", teamHits))
+	}
+	return nil
 }
 
 // fixWithheldLine is the empty answer when a remedy exists and was held back
@@ -233,8 +274,9 @@ func nearestRecordedError(dir, text string, allow func(string) bool) string {
 // the prose path answers "nothing recorded" three different ways depending on
 // what the store holds, and a script cannot branch on prose.
 type fixJSON struct {
-	SchemaVersion int          `json:"schema_version"`
-	Fixes         []fixRowJSON `json:"fixes"`
+	SchemaVersion int             `json:"schema_version"`
+	Fixes         []fixRowJSON    `json:"fixes"`
+	TeamCards     []index.TeamHit `json:"team_cards,omitempty"`
 }
 
 type fixRowJSON struct {
@@ -263,6 +305,10 @@ type fixRowJSON struct {
 }
 
 func writeFixJSON(stdout io.Writer, pairs []index.FixPair) error {
+	return writeFixJSONWithTeam(stdout, pairs, nil)
+}
+
+func writeFixJSONWithTeam(stdout io.Writer, pairs []index.FixPair, teamHits []index.TeamHit) error {
 	rows := make([]fixRowJSON, 0, len(pairs))
 	for _, p := range pairs {
 		row := fixRowJSON{
@@ -281,7 +327,7 @@ func writeFixJSON(stdout io.Writer, pairs []index.FixPair) error {
 	}
 	enc := json.NewEncoder(stdout)
 	enc.SetIndent("", "  ")
-	return enc.Encode(fixJSON{SchemaVersion: jsonout.Version, Fixes: rows})
+	return enc.Encode(fixJSON{SchemaVersion: jsonout.Version, Fixes: rows, TeamCards: teamHits})
 }
 
 // fixHintCommand is the command deja prints for the reader to paste, escaped so

@@ -15,6 +15,7 @@ import (
 	"github.com/vshulcz/deja-vu/internal/jsonout"
 	"github.com/vshulcz/deja-vu/internal/model"
 	"github.com/vshulcz/deja-vu/internal/policy"
+	"github.com/vshulcz/deja-vu/internal/query"
 	"github.com/vshulcz/deja-vu/internal/search"
 	"github.com/vshulcz/deja-vu/internal/sources"
 )
@@ -25,6 +26,7 @@ type reviewOptions struct {
 	Rev     string
 	Harness string
 	Project string
+	Scope   string
 	Limit   int
 	JSON    bool
 }
@@ -41,6 +43,7 @@ type reviewEnvelopeJSON struct {
 	ChangedFiles  []string         `json:"changed_files"`
 	Notes         []reviewNoteJSON `json:"notes"`
 	Files         []reviewFileJSON `json:"files"`
+	TeamCards     []index.TeamHit  `json:"team_cards,omitempty"`
 }
 
 type reviewNoteJSON struct {
@@ -65,7 +68,7 @@ type reviewSessionJSON struct {
 	Summary string `json:"summary,omitempty"`
 }
 
-var reviewFlags = []string{"--json", "--harness", "--project", "--limit"}
+var reviewFlags = []string{"--json", "--harness", "--project", "--limit", "--scope"}
 
 func parseReview(args []string) (reviewOptions, error) {
 	o := reviewOptions{Limit: reviewDefaultLimit}
@@ -73,7 +76,7 @@ func parseReview(args []string) (reviewOptions, error) {
 	// Only the flags that take a value split on `=`: splitting `--json=false`
 	// injected `false` as a stray revision, and an unknown `--key=value` lost
 	// its suffix before the error could quote it (#6417).
-	args = splitKnownValueFlags(args, "--harness", "--project", "--limit")
+	args = splitKnownValueFlags(args, "--harness", "--project", "--limit", "--scope")
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		if afterDashDash {
@@ -93,7 +96,7 @@ func parseReview(args []string) (reviewOptions, error) {
 		switch a {
 		case "--json":
 			o.JSON = true
-		case "--harness", "--project", "--limit":
+		case "--harness", "--project", "--limit", "--scope":
 			if i+1 >= len(args) {
 				return o, fmt.Errorf("%s needs value", a)
 			}
@@ -107,6 +110,12 @@ func parseReview(args []string) (reviewOptions, error) {
 				o.Harness = val
 			case "--project":
 				o.Project = val
+			case "--scope":
+				parsed, perr := parseReadScope(val)
+				if perr != nil {
+					return o, perr
+				}
+				o.Scope = parsed
 			case "--limit":
 				n, perr := strconv.Atoi(val)
 				if perr != nil || n < 1 || n > reviewMaxLimit {
@@ -131,12 +140,14 @@ func parseReview(args []string) (reviewOptions, error) {
 }
 
 type reviewResult struct {
-	Target  string
-	Changed []string
-	Notes   []reviewNoteJSON
-	Files   []reviewFileJSON
-	Hidden  int
-	Ignored int
+	Target    string
+	Changed   []string
+	Notes     []reviewNoteJSON
+	TeamCards []index.TeamHit
+	TeamIDs   []string
+	Files     []reviewFileJSON
+	Hidden    int
+	Ignored   int
 }
 
 func runReview(dir string, args []string, w io.Writer) error {
@@ -172,15 +183,20 @@ func runReview(dir string, args []string, w io.Writer) error {
 			ChangedFiles:  changed,
 			Notes:         notes,
 			Files:         res.Files,
+			TeamCards:     res.TeamCards,
 		})
 	}
-	printReviewText(w, res.Target, res.Changed, res.Notes, res.Files)
+	printReviewTextWithTeam(w, res.Target, res.Changed, res.Notes, res.TeamCards, res.Files)
 	return nil
 }
 
 func collectReview(dir string, o reviewOptions, activation string, ensureFn func(dir, harness string) error) (reviewResult, error) {
 	if herr := checkHarness(&o.Harness); herr != nil {
 		return reviewResult{}, herr
+	}
+	readScope, rErr := parseReadScope(o.Scope)
+	if rErr != nil {
+		return reviewResult{}, rErr
 	}
 	if o.Limit <= 0 {
 		o.Limit = reviewDefaultLimit
@@ -199,6 +215,23 @@ func collectReview(dir string, o reviewOptions, activation string, ensureFn func
 	if err != nil {
 		return reviewResult{}, err
 	}
+	var teamCards []index.TeamHit
+	var teamIDs []string
+	if readScope != query.ScopePersonal && len(changed) > 0 {
+		var tErr error
+		teamCards, teamIDs, tErr = queryTeamForMode(dir, "", "", readScope, "review", o.Project, repoRoot, changed, o.Limit)
+		if tErr != nil {
+			return reviewResult{}, tErr
+		}
+	}
+	if readScope == query.ScopeTeam {
+		return reviewResult{
+			Target:    targetLabel,
+			Changed:   changed,
+			TeamCards: teamCards,
+			TeamIDs:   teamIDs,
+		}, nil
+	}
 	if ensureFn != nil {
 		if ierr := ensureFn(dir, o.Harness); ierr != nil {
 			return reviewResult{}, ierr
@@ -207,7 +240,7 @@ func collectReview(dir string, o reviewOptions, activation string, ensureFn func
 
 	scope := howScope(repoRoot, o.Project, false)
 	pol := policy.Load()
-	notes, notesHidden, notesIgnored := collectReviewNotes(repoRoot, scope, changed, pol, activation)
+	notes, notesHidden, notesIgnored := collectReviewNotes(scope, changed, pol, activation)
 
 	files := changed
 	if o.Limit > 0 && len(files) > o.Limit {
@@ -272,12 +305,14 @@ func collectReview(dir string, o reviewOptions, activation string, ensureFn func
 	}
 
 	return reviewResult{
-		Target:  targetLabel,
-		Changed: changed,
-		Notes:   notes,
-		Files:   fileEntries,
-		Hidden:  hidden,
-		Ignored: ignored,
+		Target:    targetLabel,
+		Changed:   changed,
+		Notes:     notes,
+		TeamCards: teamCards,
+		TeamIDs:   teamIDs,
+		Files:     fileEntries,
+		Hidden:    hidden,
+		Ignored:   ignored,
 	}, nil
 }
 
@@ -294,7 +329,7 @@ func gitReviewFiles(repoRoot, rev string) (string, []string, error) {
 		rev = "HEAD"
 	}
 	if strings.Contains(rev, "..") {
-		out, err := gitRun(repoRoot, "diff", "--name-only", rev, "--")
+		out, err := gitRun(repoRoot, "diff", "--name-only", "--end-of-options", rev, "--")
 		if err != nil {
 			if msg := gitStderrLine(err); msg != "" {
 				return "", nil, fmt.Errorf("review %s: %s", rev, msg)
@@ -303,7 +338,7 @@ func gitReviewFiles(repoRoot, rev string) (string, []string, error) {
 		}
 		return rev, splitNonEmptyLines(out), nil
 	}
-	shaOut, err := gitRun(repoRoot, "rev-parse", "--verify", rev+"^{commit}")
+	shaOut, err := gitRun(repoRoot, "rev-parse", "--verify", "--end-of-options", rev+"^{commit}")
 	if err != nil || strings.TrimSpace(shaOut) == "" {
 		if msg := gitStderrLine(err); msg != "" {
 			return "", nil, fmt.Errorf("review %s: %s", rev, msg)
@@ -354,7 +389,7 @@ func splitNonEmptyLines(out string) []string {
 	return lines
 }
 
-func collectReviewNotes(repoRoot string, scope, changed []string, pol policy.Policy, activation string) ([]reviewNoteJSON, int, int) {
+func collectReviewNotes(scope, changed []string, pol policy.Policy, activation string) ([]reviewNoteJSON, int, int) {
 	type fileToken struct {
 		rel  string
 		base string
@@ -382,13 +417,7 @@ func collectReviewNotes(repoRoot string, scope, changed []string, pol policy.Pol
 				continue
 			}
 			origin := defaultOrigin
-			if s.From == "repo" || strings.HasPrefix(s.Project, model.RepoOriginPrefix) {
-				origin = "repo"
-			}
 			policyProject := s.Project
-			if origin == "repo" && !strings.HasPrefix(policyProject, model.RepoOriginPrefix) {
-				policyProject = sources.RepoMemoryProject(repoRoot)
-			}
 			for _, m := range s.Messages {
 				text := strings.TrimSpace(m.Text)
 				if text == "" {
@@ -440,21 +469,13 @@ func collectReviewNotes(repoRoot string, scope, changed []string, pol policy.Pol
 		addSessions(ss, defaultOrigin)
 	}
 
-	if repoRoot != "" {
-		if ss, err := sources.ParseRepoMemoryFile(sources.RepoMemoryPath(repoRoot)); err == nil {
-			addSessions(ss, "repo")
-		}
-	}
-	if rp := sources.RepoNotesFile(repoRoot); rp != "" {
-		addFrom(rp, "repo")
-	}
-	if np := sources.NotesFile(); np != "" && np != sources.RepoNotesFile(repoRoot) {
+	if np := sources.NotesFile(); np != "" {
 		addFrom(np, "local")
 	}
 	return notes, hidden, ignored
 }
 
-func printReviewText(w io.Writer, target string, changed []string, notes []reviewNoteJSON, files []reviewFileJSON) {
+func printReviewTextWithTeam(w io.Writer, target string, changed []string, notes []reviewNoteJSON, teamCards []index.TeamHit, files []reviewFileJSON) {
 	if len(changed) == 0 {
 		fmt.Fprintf(w, "review %s: no changed files\n", target)
 		return
@@ -469,6 +490,9 @@ func printReviewText(w io.Writer, target string, changed []string, notes []revie
 			}
 			fmt.Fprintf(w, "  [%s] %s\n", tag, n.Text)
 		}
+	}
+	if len(teamCards) > 0 {
+		fmt.Fprintf(w, "\n%s\n", formatTeamHitsSection("Team knowledge:", teamCards))
 	}
 	printedFiles := 0
 	for _, f := range files {
@@ -496,7 +520,7 @@ func printReviewText(w io.Writer, target string, changed []string, notes []revie
 			}
 		}
 	}
-	if len(notes) == 0 && printedFiles == 0 {
+	if len(notes) == 0 && len(teamCards) == 0 && printedFiles == 0 {
 		fmt.Fprintln(w, "  no prior sessions or settled notes matched these files")
 	}
 }
