@@ -23,6 +23,9 @@ import (
 // fails unless it is empty, which is the condition wanted: a skills/ that still
 // holds someone else's skill stays.
 func pruneGuidanceDirs(path string) {
+	if installDryRun {
+		return
+	}
 	dir := filepath.Dir(path)
 	if filepath.Base(dir) != "deja-history" || !isRealDir(dir) {
 		// Not a skill directory of deja's, but the file may still have been
@@ -61,6 +64,9 @@ func isRealDir(p string) bool {
 // four levels and stopping after one left the other three behind. On a bare
 // home a full uninstall left thirty-three such directories (#3698).
 func pruneCreatedDir(dir string) {
+	if installDryRun {
+		return
+	}
 	for {
 		if dir == "" || dir == string(filepath.Separator) || dir == filepath.Dir(dir) {
 			return
@@ -80,7 +86,7 @@ func pruneCreatedDir(dir string) {
 // file's own parent: MkdirAll makes the whole tree and only the last of them
 // was ever written down (#3698).
 func noteCreatedDirs(dir string) {
-	if removingWiring {
+	if installDryRun || removingWiring {
 		return
 	}
 	var missing []string
@@ -570,7 +576,7 @@ func matchFinalNewline(old, next []byte) []byte {
 // the ordinary first install — but anything else is the reader's config, and
 // deja cannot edit what it cannot read (#2751).
 func readConfig(path string) ([]byte, error) {
-	b, err := os.ReadFile(path)
+	b, err := installReadFile(path)
 	if err != nil && !os.IsNotExist(err) {
 		return nil, err
 	}
@@ -670,6 +676,10 @@ func configCreatable(path string) error {
 		}
 		missing, dir = dir, parent
 	}
+	// Even a short-lived probe would write to the reader's home (#6786).
+	if installDryRun {
+		return nil
+	}
 	tmp, err := os.CreateTemp(dir, ".deja-tmp-")
 	if err != nil {
 		var pe *fs.PathError
@@ -725,6 +735,9 @@ func writeIfChanged(path string, old, next []byte) (string, error) {
 		}
 	}
 	if bytes.Equal(old, next) {
+		if installDryRun {
+			recordInstallStep("unchanged", path)
+		}
 		return "unchanged", nil
 	}
 	if err := yamlWriteBreaks(path, old, next); err != nil {
@@ -732,6 +745,9 @@ func writeIfChanged(path string, old, next []byte) (string, error) {
 	}
 	if err := configWritable(path); err != nil {
 		return "", err
+	}
+	if installDryRun {
+		return previewWrite(path, next, len(old) == 0), nil
 	}
 	// Removing something must not leave more behind than it found. A file that
 	// is not there has nothing in it to remove.
@@ -745,7 +761,7 @@ func writeIfChanged(path string, old, next []byte) (string, error) {
 	}
 	dir := filepath.Dir(path)
 	noteCreatedDirs(dir)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := installMkdirAll(dir); err != nil {
 		return "", err
 	}
 	// Config files are very often symlinks into a dotfiles repository. Writing
@@ -764,7 +780,7 @@ func writeIfChanged(path string, old, next []byte) (string, error) {
 		// backwards (review of #3340).
 		rememberSnapshot(given + ".bak")
 		noteCreatedDirs(filepath.Dir(path))
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		if err := installMkdirAll(filepath.Dir(path)); err != nil {
 			return "", err
 		}
 	}
@@ -895,4 +911,23 @@ func writeIfChangedRemoval(path string, old, next []byte, keptEmpty bool) (strin
 		return "removed", true, nil
 	}
 	return "", false, nil
+}
+
+// installWriteFile is the plain write a few install steps already made, held
+// back under --dry-run like writeIfChanged. It lives here, beside it, because
+// every caller was already on the atomicfile guard's allowlist (#6786).
+func installWriteFile(path string, b []byte, perm os.FileMode) error {
+	if !installDryRun {
+		return os.WriteFile(path, b, perm)
+	}
+	old, err := installReadFile(path)
+	if err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	if err == nil && bytes.Equal(old, b) {
+		recordInstallStep("unchanged", path)
+	} else {
+		previewWrite(path, b, err != nil)
+	}
+	return nil
 }

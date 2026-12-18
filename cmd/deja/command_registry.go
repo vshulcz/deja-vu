@@ -253,6 +253,7 @@ var commandSpecs = []CommandSpec{
 			{Name: "--no-index"},
 			{Name: "--no-mcp"},
 			{Name: "--force"},
+			{Name: "--dry-run"},
 		},
 	},
 	{

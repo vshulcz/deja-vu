@@ -40,7 +40,7 @@ func installHermesPlugin(exe string, uninstall bool) (installResult, error) {
 		return installResult{Path: dir, Action: "removed"}, nil
 	}
 	noteCreatedDirs(dir)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := installMkdirAll(dir); err != nil {
 		return installResult{}, err
 	}
 	manifestPath := filepath.Join(dir, "plugin.yaml")

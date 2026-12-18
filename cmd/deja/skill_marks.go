@@ -3,7 +3,6 @@ package main
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"os"
 	"sort"
 	"strings"
 
@@ -25,7 +24,7 @@ func skillMarksPath() string { return index.DefaultDir() + ".skills" }
 
 func skillMarks() map[string]string {
 	out := map[string]string{}
-	b, err := os.ReadFile(skillMarksPath())
+	b, err := installReadFile(skillMarksPath())
 	if err != nil {
 		return out
 	}
@@ -53,6 +52,12 @@ func rememberSkill(path string, content []byte) {
 		b.WriteByte(' ')
 		b.WriteString(p)
 		b.WriteByte('\n')
+	}
+	if installDryRun {
+		// deja's own state, like wiring.json, not an agent's config: later
+		// steps of the preview read it, but it is not a change to list (#6786).
+		dryRunFiles[skillMarksPath()] = []byte(b.String())
+		return
 	}
 	_ = atomicfile.Write(skillMarksPath(), []byte(b.String()), 0o600)
 }

@@ -467,7 +467,7 @@ func aiderContextBody(dir string) string {
 func writeAiderContext(body string) error {
 	path := aiderContextPath()
 	noteCreatedDirs(filepath.Dir(path))
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+	if err := installMkdirAll(filepath.Dir(path)); err != nil {
 		return err
 	}
 	old, err := readConfig(path)

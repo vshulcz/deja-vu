@@ -36,7 +36,7 @@ func installGeminiExtension(exe string, uninstall bool) (installResult, error) {
 		return uninstallGeminiExtension(dir)
 	}
 	noteCreatedDirs(filepath.Join(dir, "hooks"))
-	if err := os.MkdirAll(filepath.Join(dir, "hooks"), 0o755); err != nil {
+	if err := installMkdirAll(filepath.Join(dir, "hooks")); err != nil {
 		return installResult{}, err
 	}
 	// The manifest of an extension gemini installed is the one it shipped

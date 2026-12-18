@@ -123,13 +123,13 @@ func writeDejaLauncher(exe string) (string, error) {
 	// creates: the prune walks what the record names, and a directory missing
 	// from it stands empty after a full uninstall (#3698, #3725).
 	noteCreatedDirs(filepath.Dir(path))
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+	if err := installMkdirAll(filepath.Dir(path)); err != nil {
 		return "", err
 	}
-	old, err := os.ReadFile(path)
+	old, err := installReadFile(path)
 	next := []byte(dejaLauncherScript(exe))
 	if err != nil || !bytes.Equal(old, next) {
-		if err := os.WriteFile(path, next, 0o755); err != nil {
+		if err := installWriteFile(path, next, 0o755); err != nil {
 			return "", err
 		}
 	}
@@ -138,6 +138,10 @@ func writeDejaLauncher(exe string) (string, error) {
 	// that way through the reinstall doctor recommends, and every hook exited
 	// 126.
 	if fi, err := os.Stat(path); err == nil && fi.Mode()&0o111 == 0 {
+		if installDryRun {
+			recordInstallStep("updated", path)
+			return path, nil
+		}
 		if err := os.Chmod(path, 0o755); err != nil {
 			return "", err
 		}
@@ -250,11 +254,15 @@ func stageEphemeralExe(exe string) (string, error) {
 	if fi, statErr := os.Stat(dst); statErr == nil && !fi.IsDir() {
 		return dst, nil
 	}
+	if installDryRun {
+		recordInstallStep("created", dst)
+		return dst, nil
+	}
 	data, err := os.ReadFile(exe)
 	if err != nil {
 		return "", err
 	}
-	if mkErr := os.MkdirAll(binDir, 0o755); mkErr != nil {
+	if mkErr := installMkdirAll(binDir); mkErr != nil {
 		return "", mkErr
 	}
 	f, err := os.CreateTemp(binDir, ".deja-stage-*")

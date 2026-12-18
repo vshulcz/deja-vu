@@ -459,7 +459,7 @@ func zcodeHooksAt(path, exe string, uninstall bool) (installResult, error) {
 	}
 	next = append(next, '\n')
 	noteCreatedDirs(filepath.Dir(path))
-	if merr := os.MkdirAll(filepath.Dir(path), 0o755); merr != nil {
+	if merr := installMkdirAll(filepath.Dir(path)); merr != nil {
 		return installResult{}, merr
 	}
 	action, err := writeIfChanged(path, old, next)

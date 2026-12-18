@@ -73,7 +73,7 @@ func installTraeAuto(exe string, uninstall bool) (installResult, error) {
 	if err != nil {
 		return installResult{}, err
 	}
-	if !uninstall && hooks.Action != "unchanged" {
+	if !uninstall && !installDryRun && hooks.Action != "unchanged" {
 		fmt.Println("trae: open traex once and trust the hooks it shows — until then it runs none of them")
 	}
 	return wroteAll(hooks, mcp, status), nil

@@ -569,7 +569,7 @@ func writeGooseHook(exe string) (string, error) {
 	body = append(body, '\n')
 	path := gooseHookPath()
 	noteCreatedDirs(filepath.Dir(path))
-	if merr := os.MkdirAll(filepath.Dir(path), 0o755); merr != nil {
+	if merr := installMkdirAll(filepath.Dir(path)); merr != nil {
 		return "", merr
 	}
 	old, err := readConfig(path)
@@ -752,7 +752,7 @@ func clearGooseRecall() error {
 		if _, err := os.Stat(path); err != nil {
 			return nil //nolint:nilerr // nothing to clear
 		}
-		return os.Remove(path)
+		return installRemove(path)
 	}
 	return dropGooseRecallBlock(path)
 }
@@ -764,7 +764,7 @@ func clearGooseRecall() error {
 func writeGooseRecall(body string) error {
 	path := gooseRecallPath()
 	noteCreatedDirs(filepath.Dir(path))
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+	if err := installMkdirAll(filepath.Dir(path)); err != nil {
 		return err
 	}
 	old, err := readConfig(path)
@@ -778,7 +778,7 @@ func writeGooseRecall(body string) error {
 		if bytes.Equal(old, next) {
 			return nil
 		}
-		return os.WriteFile(path, next, 0o600)
+		return installWriteFile(path, next, 0o600)
 	}
 	next = []byte(gooseRecallBlock(string(old), body))
 	if _, err := writeIfChanged(path, old, next); err != nil {
@@ -833,7 +833,7 @@ func refreshGooseHintsFor(cwd, session string) error {
 	}
 	path := gooseRecallPath()
 	noteCreatedDirs(filepath.Dir(path))
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+	if err := installMkdirAll(filepath.Dir(path)); err != nil {
 		return err
 	}
 	return writeGooseRecall(body)
@@ -866,7 +866,7 @@ func dropGooseRecallBlock(path string) error {
 	}
 	next := before + after
 	if strings.TrimSpace(next) == "" {
-		return os.Remove(path)
+		return installRemove(path)
 	}
 	if before == "" {
 		next = strings.TrimLeft(next, "\n")
@@ -897,7 +897,7 @@ func dropRetiredGooseHints() error {
 	// placeholder it used when there was nothing to recall. Anything else in
 	// the file is the reader's.
 	if isRetiredGooseRecall(string(old)) {
-		return os.Remove(path)
+		return installRemove(path)
 	}
 	return nil
 }
