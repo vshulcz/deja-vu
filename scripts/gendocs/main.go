@@ -458,7 +458,7 @@ func renderBadgesBlock(filePath string, b badgesBundle) string {
 }
 
 func renderInstallHero(h installHeroBundle) string {
-	return fmt.Sprintf("```sh\nbrew install deja-vu && deja install --auto\nnpx @vshulcz/deja-vu install --auto                # %s\ncurl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh | sh && deja install --auto\n```\n\n<sub>%s</sub>\n",
+	return fmt.Sprintf("```sh\nbrew install deja-vu && deja install --auto\nnpx @vshulcz/deja-vu install --auto                # %s\nsh -c 'installer=$(curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh) && sh -c \"$installer\" install.sh --install-auto'\n```\n\n<sub>%s</sub>\n",
 		h.Comment, h.Caption)
 }
 

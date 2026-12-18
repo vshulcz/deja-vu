@@ -34,7 +34,7 @@
 ```sh
 brew install deja-vu && deja install --auto
 npx @vshulcz/deja-vu install --auto                # इंस्टॉल करें और पहचाने गए एजेंट ऑटो-वायर करें (~10 s)
-curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh | sh && deja install --auto
+sh -c 'installer=$(curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh) && sh -c "$installer" install.sh --install-auto'
 ```
 
 <sub>Homebrew, Scoop/winget तथा Claude Code, Codex, Gemini CLI और opencode के नेटिव प्लगइन से भी उपलब्ध — देखें <a href="#install">इंस्टॉल</a>।</sub>

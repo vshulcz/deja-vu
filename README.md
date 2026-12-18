@@ -34,7 +34,7 @@ Cross-agent handoff &middot; encrypted SSH sync across machines &middot; <b>0</b
 ```sh
 brew install deja-vu && deja install --auto
 npx @vshulcz/deja-vu install --auto                # install and wire detected agents (~10 s)
-curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh | sh && deja install --auto
+sh -c 'installer=$(curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh) && sh -c "$installer" install.sh --install-auto'
 ```
 
 <sub>Also via Scoop/winget on Windows and native plugins for Claude Code, Codex, Gemini CLI, and opencode — see <a href="#install">Install</a>.</sub>

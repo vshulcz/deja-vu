@@ -34,7 +34,7 @@ Araçlar arası devir &middot; makineler arası şifreli SSH eşitleme &middot; 
 ```sh
 brew install deja-vu && deja install --auto
 npx @vshulcz/deja-vu install --auto                # kur ve algılanan ajanları bağla (~10 sn)
-curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh | sh && deja install --auto
+sh -c 'installer=$(curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh) && sh -c "$installer" install.sh --install-auto'
 ```
 
 <sub>Homebrew, Scoop/winget ve Claude Code, Codex, Gemini CLI ile opencode için yerel eklentilerle de kurulabilir — bkz. <a href="#install">Kurulum</a>.</sub>

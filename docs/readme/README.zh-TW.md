@@ -34,7 +34,7 @@
 ```sh
 brew install deja-vu && deja install --auto
 npx @vshulcz/deja-vu install --auto                # 安裝並自動接上已偵測的代理（約 10 秒）
-curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh | sh && deja install --auto
+sh -c 'installer=$(curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh) && sh -c "$installer" install.sh --install-auto'
 ```
 
 <sub>亦支援 Homebrew、Scoop / winget，以及 Claude Code、Codex、Gemini CLI、opencode 原生外掛 — 詳見 <a href="#install">安裝</a>。</sub>

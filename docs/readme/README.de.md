@@ -34,7 +34,7 @@ Agent-übergreifender Handoff &middot; verschlüsselter SSH-Sync zwischen Rechne
 ```sh
 brew install deja-vu && deja install --auto
 npx @vshulcz/deja-vu install --auto                # installieren und erkannte Agenten automatisch verdrahten (~10 s)
-curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh | sh && deja install --auto
+sh -c 'installer=$(curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh) && sh -c "$installer" install.sh --install-auto'
 ```
 
 <sub>Auch via Homebrew, Scoop/winget sowie native Plugins für Claude Code, Codex, Gemini CLI und opencode — siehe <a href="#install">Installation</a>.</sub>

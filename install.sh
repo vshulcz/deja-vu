@@ -27,11 +27,15 @@ append_path_line() {
 }
 
 yes=0
+install_auto=0
 requested_version=${DEJA_INSTALL_VERSION:-}
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --yes)
       yes=1
+      ;;
+    --install-auto)
+      install_auto=1
       ;;
     --version)
       [ "$#" -ge 2 ] || fail "missing value for --version"
@@ -196,5 +200,10 @@ esac
 # What actually makes memory arrive. Everything above this line puts a binary on
 # the disk; nothing has been wired into an agent yet, and a reader who stops
 # here has installed a search tool by accident.
+if [ "$install_auto" -eq 1 ]; then
+  "$dest_dir/$bin" install --auto
+  exit 0
+fi
+
 printf '\nnext: %s install --auto\n' "$dest_dir/$bin"
 printf '      wires deja into every coding agent found on this machine\n'
