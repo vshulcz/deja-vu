@@ -101,8 +101,14 @@ func recordPrefix(b []byte) (kid, pid, rid uint64, rest []byte, ok bool) {
 		if len(b) < 9 {
 			return 0, 0, 0, nil, false
 		}
-		if _, ok := consumeField(b[9:]); !ok {
+		_, rest, ok := consumeFieldRest(b[9:])
+		if !ok {
 			return 0, 0, 0, nil, false
+		}
+		if len(rest) > 0 {
+			if _, _, ok := consumeFieldRest(rest); !ok {
+				return 0, 0, 0, nil, false
+			}
 		}
 	default:
 		return 0, 0, 0, nil, false

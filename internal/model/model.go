@@ -183,9 +183,10 @@ func CandidatePromotedNoteIDs(harness, id, origID string) []string {
 
 // Message is one turn of a session.
 type Message struct {
-	Role string    `json:"role"`
-	Text string    `json:"text"`
-	Time time.Time `json:"time"`
+	Role   string    `json:"role"`
+	Text   string    `json:"text"`
+	Time   time.Time `json:"time"`
+	Branch string    `json:"branch,omitempty"`
 }
 
 // IsWorkRecord reports whether m records tool or file activity rather than

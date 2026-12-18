@@ -369,9 +369,12 @@ func encodeRecordChecked(r Record, t *recordTables) ([]byte, error) {
 	if rcErr != nil {
 		return nil, rcErr
 	}
-	body := make([]byte, 0, len(r.Text)+24)
+	body := make([]byte, 0, len(r.Text)+len(r.Branch)+28)
 	body = binary.LittleEndian.AppendUint64(body, uint64(recordNanos(r.Time))) //nolint:gosec // a signed time's bits, read back as int64
 	body = appendField(body, r.Text)
+	if r.Branch != "" {
+		body = appendField(body, r.Branch)
+	}
 
 	b := make([]byte, 0, len(body)+16)
 	b = binary.AppendUvarint(b, t.intern(r.Key))
@@ -485,22 +488,34 @@ func decodeRecord(b []byte, t *recordTables) (Record, error) {
 		rec.Time = time.Unix(0, n)
 	}
 	b = b[8:]
-	if rec.Text, ok = consumeField(b); !ok {
+	var rest []byte
+	if rec.Text, rest, ok = consumeFieldRest(b); !ok {
 		putInflateBuffer(pooled)
 		return rec, errShortRecord
+	}
+	if len(rest) > 0 {
+		if rec.Branch, _, ok = consumeFieldRest(rest); !ok {
+			putInflateBuffer(pooled)
+			return rec, errShortRecord
+		}
 	}
 	putInflateBuffer(pooled)
 	return rec, nil
 }
 
 func consumeField(b []byte) (string, bool) {
+	s, _, ok := consumeFieldRest(b)
+	return s, ok
+}
+
+func consumeFieldRest(b []byte) (string, []byte, bool) {
 	n, used := binary.Uvarint(b)
 	if used <= 0 || uint64(len(b)-used) < n { //nolint:gosec // used <= len(b)
-		return "", false
+		return "", nil, false
 	}
 	start := used
 	end := start + int(n) //nolint:gosec // n is checked against len(b) above
-	return string(b[start:end]), true
+	return string(b[start:end]), b[end:], true
 }
 
 // decodeRecordIn decodes the record at rel inside an already-read span, and

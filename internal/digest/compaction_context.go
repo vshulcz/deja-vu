@@ -80,9 +80,9 @@ func ExtractCompactionContext(s model.Session, opts ExtractOptions) model.Compac
 	c.Rules = ExtractStandingRules(s, nil)
 	c.Modified = extractModifiedFiles(tail, opts.MaxItems, opts.Workspace)
 	verdicts := runOutputVerdicts(tail.Messages)
+	afterSwitch := commandRunsAfterRefSwitch(window, opts.Workspace)
 
-	for _, m := range slices.Backward(window) {
-
+	for i, m := range slices.Backward(window) {
 		ref := contextRef(s, m)
 		switch m.Role {
 		case "assistant":
@@ -124,7 +124,9 @@ func ExtractCompactionContext(s model.Session, opts ExtractOptions) model.Compac
 				continue
 			}
 			command := contextCommand(m.Text)
-			if command == "" || hasTest(c.Tests, command) {
+			branch := strings.TrimSpace(m.Branch)
+			afterRef := branch == "" && afterSwitch[i]
+			if command == "" || hasTestRun(c.Tests, command, branch, afterRef) {
 				continue
 			}
 			if len(c.Tests) == opts.MaxItems {
@@ -132,7 +134,11 @@ func ExtractCompactionContext(s model.Session, opts ExtractOptions) model.Compac
 				continue
 			}
 			c.Tests = append(c.Tests, model.ContextTest{
-				Command: command, Outcome: outcomeWithOutput(commandOutcome(m.Text), verdicts, m), Provenance: ref,
+				Command:        command,
+				Outcome:        outcomeWithOutput(commandOutcome(m.Text), verdicts, m),
+				Branch:         branch,
+				AfterRefSwitch: afterRef,
+				Provenance:     ref,
 			})
 		}
 	}
@@ -524,6 +530,56 @@ func hasTest(tests []model.ContextTest, command string) bool {
 		}
 	}
 	return false
+}
+
+func hasTestRun(tests []model.ContextTest, command, branch string, afterRefSwitch bool) bool {
+	norm := normalizedContextText(command)
+	for _, test := range tests {
+		if normalizedContextText(test.Command) == norm &&
+			test.Branch == branch &&
+			test.AfterRefSwitch == afterRefSwitch {
+			return true
+		}
+	}
+	return false
+}
+
+func commandRunsAfterRefSwitch(window []model.Message, workspace string) []bool {
+	out := make([]bool, len(window))
+	switched := false
+	for i, m := range window {
+		if m.Role != sources.RoleCommand {
+			continue
+		}
+		if strings.TrimSpace(m.Branch) != "" {
+			switched = false
+			continue
+		}
+		switch sources.ClassifyRefSwitchInDir(rawCommandText(m.Text), workspace) {
+		case sources.RefSwitchCompound:
+			switched = true
+			continue
+		case sources.RefSwitchStandalone:
+			if commandOutcome(m.Text) != "failed" {
+				switched = true
+			}
+			continue
+		case sources.RefSwitchNone:
+		}
+		if switched {
+			out[i] = true
+		}
+	}
+	return out
+}
+
+func rawCommandText(text string) string {
+	line, _, _ := strings.Cut(strings.TrimSpace(text), "\n")
+	line = strings.TrimPrefix(line, "$ ")
+	if loc := commandExitRE.FindStringIndex(line); loc != nil {
+		line = strings.TrimSpace(line[:loc[0]])
+	}
+	return strings.TrimSpace(line)
 }
 
 func normalizedContextText(text string) string {

@@ -600,6 +600,7 @@ type Record struct {
 	Role       string
 	Text       string
 	Time       time.Time
+	Branch     string
 	LowerText  string `json:"-"`
 }
 

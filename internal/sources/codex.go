@@ -399,8 +399,10 @@ func parseCodexRolloutPath(path string, offset int64, id, project, harness strin
 	head := ""
 	headID := ""
 	var seedProvider string
+	var seedBranchState *codexBranchTracker
 	var seedLastTokens int64
 	if offset > 0 {
+		var seedBranch string
 		if id, cwd, payload, at := codexRolloutHead(path); id != "" {
 			s.ID, headID = id, id
 			// The read from the start touches the meta line's time too. A
@@ -409,6 +411,7 @@ func parseCodexRolloutPath(path string, offset int64, id, project, harness strin
 			s.Touch(at)
 			s.Kind, s.Parent = codexLineage(payload)
 			seedProvider, _ = payload["model_provider"].(string)
+			seedBranch = codexGitBranch(payload)
 			if cwd != "" {
 				s.Project = projectName(cwd)
 				// And carried into the parse: a patch names its files relative
@@ -420,12 +423,13 @@ func parseCodexRolloutPath(path string, offset int64, id, project, harness strin
 		if tc := codexLastTurnContextBefore(path, offset); tc != nil {
 			codexTurnContext(&s, tc, seedProvider)
 		}
+		seedBranchState = codexBranchStateBefore(path, offset, head, seedBranch)
 		seedLastTokens = codexLastTokenTotalBefore(path, offset)
 	}
 	// An append is parsed from an offset, so the head above already settled the
 	// identity; a parent's session_meta sitting in the new bytes must not take
 	// it over (#3933).
-	ss, err := parseCodexRolloutWithSeed(s, offset > 0, head, seedProvider, seedLastTokens, func(fn func(map[string]any)) error {
+	ss, err := parseCodexRolloutWithSeed(s, offset > 0, head, seedProvider, seedBranchState, seedLastTokens, func(fn func(map[string]any)) error {
 		return scanJSONLFromOffset(path, offset, fn)
 	}, func() bool { return offset > 0 && codexRoledBefore(path, offset) })
 	// A tail with no message carries only its time (below). Without the head's
@@ -443,15 +447,19 @@ func parseCodexRolloutPath(path string, offset int64, id, project, harness strin
 // roledBefore says whether the bytes before an appended tail already carry
 // the roled stream; nil when the scan covers the whole rollout.
 func parseCodexRolloutWithScanner(s model.Session, idSettled bool, knownCWD string, scan func(func(map[string]any)) error, roledBefore func() bool) ([]model.Session, error) {
-	return parseCodexRolloutWithSeed(s, idSettled, knownCWD, "", 0, scan, roledBefore)
+	return parseCodexRolloutWithSeed(s, idSettled, knownCWD, "", nil, 0, scan, roledBefore)
 }
 
-func parseCodexRolloutWithSeed(s model.Session, idSettled bool, knownCWD, seedProvider string, seedLastTokens int64, scan func(func(map[string]any)) error, roledBefore func() bool) ([]model.Session, error) {
+func parseCodexRolloutWithSeed(s model.Session, idSettled bool, knownCWD, seedProvider string, seedBranchState *codexBranchTracker, seedLastTokens int64, scan func(func(map[string]any)) error, roledBefore func() bool) ([]model.Session, error) {
 	// A command and its exit code arrive in separate records joined by call_id,
 	// so the command line is annotated after the fact — the same shape opencode
 	// gets for free from a column.
 	calls := map[string]int{}
 	cwd := knownCWD
+	branchState := seedBranchState
+	if branchState == nil {
+		branchState = &codexBranchTracker{}
+	}
 	// A fork copies the history it branched from, the parent's session_meta
 	// included, so a rollout can carry more than one identity. The first one is
 	// the file's own; the rest are inherited. Letting a later record win filed
@@ -468,6 +476,7 @@ func parseCodexRolloutWithSeed(s model.Session, idSettled bool, knownCWD, seedPr
 	var inheritedTokens *model.Tokens
 	var inheritedTools map[string]int
 	var inheritedToolErrs int
+	var inheritedBranch string
 	modelProvider := seedProvider
 	lastTokenTotal := seedLastTokens
 	var events []model.Message
@@ -495,11 +504,15 @@ func parseCodexRolloutWithSeed(s model.Session, idSettled bool, knownCWD, seedPr
 					inheritedTokens = s.Tokens.Clone()
 					inheritedTools = maps.Clone(s.ToolCalls)
 					inheritedToolErrs = s.ToolErrors
+					inheritedBranch = branchState.branch
 				}
 				return
 			}
 			metaSeen = true
 			codexApplySessionMeta(&s, payload, &cwd, &modelProvider)
+			if b := codexGitBranch(payload); b != "" {
+				branchState.setBranch(b)
+			}
 			return
 		}
 		if pt, _ := payload["type"].(string); pt == "thread_settings_applied" && inheritedAt >= 0 {
@@ -507,6 +520,7 @@ func parseCodexRolloutWithSeed(s model.Session, idSettled bool, knownCWD, seedPr
 			s.Tokens = inheritedTokens
 			s.ToolCalls = inheritedTools
 			s.ToolErrors = inheritedToolErrs
+			branchState.resetTo(inheritedBranch)
 			for id, i := range calls {
 				if i >= inheritedAt {
 					delete(calls, id)
@@ -517,6 +531,9 @@ func parseCodexRolloutWithSeed(s model.Session, idSettled bool, knownCWD, seedPr
 		}
 		if typ, _ := m["type"].(string); typ == "turn_context" {
 			codexTurnContext(&s, payload, modelProvider)
+			if b := codexGitBranch(payload); b != "" {
+				branchState.setBranch(b)
+			}
 			return
 		}
 		if typ, _ := m["type"].(string); typ == "event_msg" {
@@ -541,13 +558,13 @@ func parseCodexRolloutWithSeed(s model.Session, idSettled bool, knownCWD, seedPr
 		}
 		switch pt, _ := payload["type"].(string); pt {
 		case "function_call":
-			codexCall(&s, payload, calls, cwd, t)
+			codexCallWithBranch(&s, payload, calls, cwd, t, branchState)
 			return
 		case "function_call_output", "custom_tool_call_output":
-			codexCallOutput(&s, payload, calls, t)
+			codexCallOutputWithBranch(&s, payload, calls, t, branchState)
 			return
 		case "custom_tool_call":
-			codexCustomCall(&s, payload, calls, cwd, t)
+			codexCustomCallWithBranch(&s, payload, calls, cwd, t, branchState)
 			return
 		}
 		role, _ := payload["role"].(string)
@@ -603,7 +620,7 @@ func parseCodexRolloutWithSeed(s model.Session, idSettled bool, knownCWD, seedPr
 		// results become deja's tool shapes. Roled stream only — the event
 		// fallback keeps envelopes as prose rather than losing the session.
 		if role == "assistant" && txt != "" && strings.Contains(txt, "[external_agent_tool_") {
-			codexExternalAgentText(&s, txt, cwd, t)
+			codexExternalAgentTextWithBranch(&s, txt, cwd, t, branchState)
 			return
 		}
 		if role != "" && txt != "" {
@@ -917,30 +934,54 @@ func codexExternalAgentKeyValuePairs(lines []string) (map[string]string, bool) {
 // codexRecordCommand (the same gates as a native exec_command); a result
 // becomes a tool-output line, and an `error` marker bumps ToolErrors; a
 // result with no pending call keeps its raw envelope as assistant text.
-func codexExternalAgentText(s *model.Session, text, cwd string, t time.Time) {
+func codexExternalAgentShellIn(payload string) codexShellIn {
+	args, _ := codexExternalAgentArguments(payload)
+	var in codexShellIn
+	if json.Unmarshal([]byte(args), &in) == nil && in.Cmd == "" {
+		in.Cmd = in.Command
+	}
+	return in
+}
+
+func codexWalkExternalAgent(text string, onText func(string), onCall func(codexExtSegment, codexShellIn), onResult func(codexExtSegment)) {
 	segments, _ := codexSplitExternalAgentEnvelopes(text)
-	pending := 0
 	for _, seg := range segments {
 		switch seg.kind {
 		case "text":
-			s.Messages = append(s.Messages, model.Message{Role: "assistant", Text: seg.text, Time: t})
-		case "call":
-			s.AddToolCall(seg.name, false)
-			args, _ := codexExternalAgentArguments(seg.payload)
-			var in codexShellIn
-			if json.Unmarshal([]byte(args), &in) == nil && in.Cmd == "" {
-				in.Cmd = in.Command
+			if onText != nil {
+				onText(seg.text)
 			}
+		case "call":
+			if onCall != nil {
+				onCall(seg, codexExternalAgentShellIn(seg.payload))
+			}
+		case "result":
+			if onResult != nil {
+				onResult(seg)
+			}
+		}
+	}
+}
+
+func codexExternalAgentTextWithBranch(s *model.Session, text, cwd string, t time.Time, branchState *codexBranchTracker) {
+	pending := 0
+	codexWalkExternalAgent(text,
+		func(prose string) {
+			s.Messages = append(s.Messages, model.Message{Role: "assistant", Text: prose, Time: t})
+		},
+		func(seg codexExtSegment, in codexShellIn) {
+			s.AddToolCall(seg.name, false)
 			if in.Cmd != "" {
-				codexRecordCommand(s, in, "", cwd, nil, t)
+				codexRecordCommandWithBranch(s, in, "", cwd, nil, t, branchState)
 			}
 			pending++
-		case "result":
+		},
+		func(seg codexExtSegment) {
 			if pending == 0 {
 				// No call to pair with: the raw envelope stays as assistant
 				// text so no content is lost.
 				s.Messages = append(s.Messages, model.Message{Role: "assistant", Text: seg.raw, Time: t})
-				continue
+				return
 			}
 			pending--
 			if out := strings.TrimSpace(seg.text); out != "" && IndexToolOutput() {
@@ -949,8 +990,8 @@ func codexExternalAgentText(s *model.Session, text, cwd string, t time.Time) {
 			if seg.isError {
 				s.ToolErrors++
 			}
-		}
-	}
+		},
+	)
 }
 
 func codexApplySessionMeta(s *model.Session, payload map[string]any, cwd, modelProvider *string) {
@@ -1039,9 +1080,14 @@ type codexShellIn struct {
 	Cmd     string `json:"cmd"`
 	Command string `json:"command"`
 	Workdir string `json:"workdir"`
+	Cwd     string `json:"cwd"`
 }
 
 func codexCall(s *model.Session, payload map[string]any, calls map[string]int, cwd string, t time.Time) {
+	codexCallWithBranch(s, payload, calls, cwd, t, nil)
+}
+
+func codexCallWithBranch(s *model.Session, payload map[string]any, calls map[string]int, cwd string, t time.Time, branchState *codexBranchTracker) {
 	name, _ := payload["name"].(string)
 	args, _ := payload["arguments"].(string)
 	if name == "send_message" {
@@ -1067,10 +1113,34 @@ func codexCall(s *model.Session, payload map[string]any, calls map[string]int, c
 		in.Cmd = in.Command
 	}
 	id, _ := payload["call_id"].(string)
-	codexRecordCommand(s, in, id, cwd, calls, t)
+	codexRecordCommandWithBranch(s, in, id, cwd, calls, t, branchState)
 }
 
-func codexRecordCommand(s *model.Session, in codexShellIn, callID, cwd string, calls map[string]int, t time.Time) {
+func codexCommandDir(in codexShellIn, cwd string) string {
+	dir := cwd
+	if w := strings.TrimSpace(in.Workdir); w != "" {
+		dir = resolveToolPath(w, cwd)
+	} else if w := strings.TrimSpace(in.Cwd); w != "" {
+		dir = resolveToolPath(w, cwd)
+	}
+	return dir
+}
+
+func codexTrackCommandBranch(in codexShellIn, callID, cwd string, branchState *codexBranchTracker) string {
+	runDir := codexCommandDir(in, cwd)
+	repoDir := cwd
+	if repoDir == "" {
+		repoDir = runDir
+	}
+	kind := classifyRefSwitchInDirs(in.Cmd, repoDir, runDir)
+	if kind != RefSwitchNone {
+		branchState.onRefSwitch(callID, kind == RefSwitchStandalone)
+		return ""
+	}
+	return branchState.current()
+}
+
+func codexRecordCommandWithBranch(s *model.Session, in codexShellIn, callID, cwd string, calls map[string]int, t time.Time, branchState *codexBranchTracker) {
 	if in.Cmd == "" {
 		return
 	}
@@ -1079,19 +1149,16 @@ func codexRecordCommand(s *model.Session, in codexShellIn, callID, cwd string, c
 	// a command only, the edit left no files or wrote record (#5211). Codex
 	// applies it in the call's workdir, which may not be the session's.
 	if strings.Contains(in.Cmd, "apply_patch") && strings.Contains(in.Cmd, "*** Begin Patch") {
-		dir := cwd
-		if w := strings.TrimSpace(in.Workdir); w != "" {
-			dir = resolveToolPath(w, cwd)
-		}
-		dir = ShellPatchDir(in.Cmd, dir)
+		dir := ShellPatchDir(in.Cmd, codexCommandDir(in, cwd))
 		for _, body := range patchTexts(in.Cmd, 0) {
 			codexPatchText(s, body, dir, t)
 		}
 	}
+	branch := codexTrackCommandBranch(in, callID, cwd, branchState)
 	if !IndexCommands() || !worthIndexing(in.Cmd) {
 		return
 	}
-	s.Messages = append(s.Messages, model.Message{Role: RoleCommand, Text: "$ " + in.Cmd, Time: t})
+	s.Messages = append(s.Messages, model.Message{Role: RoleCommand, Text: "$ " + in.Cmd, Time: t, Branch: branch})
 	if callID != "" && calls != nil {
 		calls[callID] = len(s.Messages) - 1
 	}
@@ -1302,6 +1369,10 @@ var codexSettlingResumes = resumesUnlessSettling(`_call`, func(m map[string]any)
 var codexExit = regexp.MustCompile(`(?m)^(?:Process exited with code|Exit code:) (\d+)`)
 
 func codexCallOutput(s *model.Session, payload map[string]any, calls map[string]int, t time.Time) {
+	codexCallOutputWithBranch(s, payload, calls, t, nil)
+}
+
+func codexCallOutputWithBranch(s *model.Session, payload map[string]any, calls map[string]int, t time.Time, branchState *codexBranchTracker) {
 	out := textFromContent(payload["output"])
 	if out == "" {
 		return
@@ -1316,6 +1387,7 @@ func codexCallOutput(s *model.Session, payload map[string]any, calls map[string]
 				s.ToolErrors++
 			}
 			if id != "" {
+				branchState.onSwitchExit(id, code)
 				if i, ok := calls[id]; ok && i < len(s.Messages) && !strings.Contains(s.Messages[i].Text, "  → exit ") {
 					s.Messages[i].Text += fmt.Sprintf("  → exit %d", code)
 				}
@@ -1354,7 +1426,7 @@ func codexPatch(s *model.Session, payload map[string]any, cwd string, t time.Tim
 	codexPatchText(s, body, cwd, t)
 }
 
-func codexCustomCall(s *model.Session, payload map[string]any, calls map[string]int, cwd string, t time.Time) {
+func codexCustomCallWithBranch(s *model.Session, payload map[string]any, calls map[string]int, cwd string, t time.Time, branchState *codexBranchTracker) {
 	name, _ := payload["name"].(string)
 	if name != "" {
 		s.AddToolCall(name, false)
@@ -1373,7 +1445,7 @@ func codexCustomCall(s *model.Session, payload map[string]any, calls map[string]
 			if strings.Contains(in.Cmd, "apply_patch") && strings.Contains(in.Cmd, "*** Begin Patch") {
 				patched = true
 			}
-			codexRecordCommand(s, in, id, cwd, calls, t)
+			codexRecordCommandWithBranch(s, in, id, cwd, calls, t, branchState)
 		}
 		for _, msg := range codexExecMessages(body) {
 			s.Messages = append(s.Messages, model.Message{Role: "assistant", Text: msg, Time: t})
@@ -1398,6 +1470,7 @@ func codexExecCalls(body string) []codexShellIn {
 			out = append(out, codexShellIn{
 				Cmd:     cmd,
 				Workdir: codexJSStringField(obj, "workdir"),
+				Cwd:     codexJSStringField(obj, "cwd"),
 			})
 		}
 	}
@@ -1776,4 +1849,258 @@ func codexLastTurnContextBefore(path string, offset int64) map[string]any {
 		return true
 	})
 	return found
+}
+
+func codexGitBranch(payload map[string]any) string {
+	gitMap, _ := payload["git"].(map[string]any)
+	if gitMap == nil {
+		return ""
+	}
+	b, _ := gitMap["branch"].(string)
+	return strings.TrimSpace(b)
+}
+
+type codexPendingSwitch struct {
+	prev string
+	gen  int
+}
+
+type codexBranchTracker struct {
+	branch  string
+	gen     int
+	pending map[string]codexPendingSwitch
+}
+
+func (t *codexBranchTracker) current() string {
+	if t == nil {
+		return ""
+	}
+	return t.branch
+}
+
+func (t *codexBranchTracker) setBranch(b string) {
+	if t == nil {
+		return
+	}
+	t.branch = b
+	t.gen++
+}
+
+func (t *codexBranchTracker) resetTo(b string) {
+	if t == nil {
+		return
+	}
+	t.branch = b
+	t.gen++
+	t.pending = nil
+}
+
+func (t *codexBranchTracker) onRefSwitch(callID string, standalone bool) {
+	if t == nil {
+		return
+	}
+	prev := t.branch
+	t.branch = ""
+	t.gen++
+	if standalone && callID != "" && prev != "" {
+		if t.pending == nil {
+			t.pending = map[string]codexPendingSwitch{}
+		}
+		t.pending[callID] = codexPendingSwitch{prev: prev, gen: t.gen}
+	}
+}
+
+func (t *codexBranchTracker) onSwitchExit(callID string, code int) {
+	if t == nil || callID == "" {
+		return
+	}
+	ps, ok := t.pending[callID]
+	if !ok {
+		return
+	}
+	delete(t.pending, callID)
+	if code != 0 && ps.gen == t.gen {
+		t.branch = ps.prev
+	}
+}
+
+type codexBranchReplay struct {
+	tracker         *codexBranchTracker
+	cwd             string
+	ownID           string
+	metaSeen        bool
+	inherited       bool
+	inheritedBranch string
+}
+
+// codexBranchStateBefore replays branch-affecting records in 0..offset in
+// forward transcript order so incremental tail parses match full-file parses
+// even across call/output boundaries and fork thread_settings_applied resets.
+func codexBranchStateBefore(path string, offset int64, headCWD, headBranch string) *codexBranchTracker {
+	r := &codexBranchReplay{
+		tracker: &codexBranchTracker{branch: headBranch},
+		cwd:     headCWD,
+		ownID:   codexSessionID(path),
+	}
+	if offset <= 0 {
+		return r.tracker
+	}
+	_ = scanJSONLBeforeSilent(path, offset, r.step)
+	return r.tracker
+}
+
+func scanJSONLBeforeSilent(path string, offset int64, fn func(map[string]any)) error {
+	dek, err := personalNotesDEK(path)
+	if err != nil {
+		return err
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = f.Close() }()
+	r := jsonlReader()
+	defer func() { r.Reset(nil); jsonlReaders.Put(r) }()
+	r.Reset(newVaultLineReader(io.LimitReader(f, offset), dek, len(dek) == 0 && path == NotesFile()))
+	for {
+		l, err := readJSONLine(r)
+		m, ok := l.m, l.ok
+		if !l.long {
+			m, ok, _ = decodeJSONObjectLine(l.raw)
+		}
+		if ok {
+			fn(m)
+		}
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+	}
+}
+
+func (r *codexBranchReplay) step(m map[string]any) {
+	payload, _ := m["payload"].(map[string]any)
+	if payload == nil {
+		return
+	}
+	typ, _ := m["type"].(string)
+	if typ == "session_meta" {
+		r.stepSessionMeta(payload)
+		return
+	}
+	pt, _ := payload["type"].(string)
+	if pt == "thread_settings_applied" && r.inherited {
+		r.tracker.resetTo(r.inheritedBranch)
+		r.inherited = false
+		return
+	}
+	if typ == "turn_context" {
+		if b := codexGitBranch(payload); b != "" {
+			r.tracker.setBranch(b)
+		}
+		return
+	}
+	if typ == "event_msg" || typ == "compacted" {
+		return
+	}
+	if r.stepToolItem(pt, payload) {
+		return
+	}
+	role, _ := payload["role"].(string)
+	if HarnessAuthored(role) || role != "assistant" {
+		return
+	}
+	txt := textFromContent(payload["content"])
+	if txt == "" {
+		txt, _ = payload["message"].(string)
+	}
+	if txt == "" || !strings.Contains(txt, "[external_agent_tool_") {
+		return
+	}
+	codexWalkExternalAgent(txt, nil, func(_ codexExtSegment, in codexShellIn) {
+		if in.Cmd != "" {
+			codexTrackCommandBranch(in, "", r.cwd, r.tracker)
+		}
+	}, nil)
+}
+
+func (r *codexBranchReplay) stepSessionMeta(payload map[string]any) {
+	if r.metaSeen {
+		if r.cwd == "" {
+			r.cwd, _ = payload["cwd"].(string)
+		}
+		if id, _ := payload["id"].(string); id != "" && id != r.ownID && !r.inherited {
+			r.inherited = true
+			r.inheritedBranch = r.tracker.branch
+		}
+		return
+	}
+	r.metaSeen = true
+	if id, ok := payload["id"].(string); ok {
+		if id != "" {
+			r.ownID = id
+		}
+	} else if _, present := payload["id"]; !present {
+		if id, _ := payload["session_id"].(string); id != "" {
+			r.ownID = id
+		}
+	}
+	if c, _ := payload["cwd"].(string); c != "" {
+		r.cwd = c
+	}
+	if b := codexGitBranch(payload); b != "" {
+		r.tracker.setBranch(b)
+	}
+}
+
+func (r *codexBranchReplay) stepToolItem(pt string, payload map[string]any) bool {
+	switch pt {
+	case "function_call":
+		name, _ := payload["name"].(string)
+		if name != "exec_command" && name != "shell_command" {
+			return true
+		}
+		var in codexShellIn
+		if args, _ := payload["arguments"].(string); json.Unmarshal([]byte(args), &in) != nil {
+			return true
+		}
+		if name == "shell_command" {
+			in.Cmd = in.Command
+		}
+		if in.Cmd != "" {
+			callID, _ := payload["call_id"].(string)
+			codexTrackCommandBranch(in, callID, r.cwd, r.tracker)
+		}
+		return true
+	case "function_call_output", "custom_tool_call_output":
+		out := textFromContent(payload["output"])
+		callID, _ := payload["call_id"].(string)
+		if out != "" && callID != "" {
+			if match := codexExit.FindStringSubmatch(out); match != nil {
+				if code, err := strconv.Atoi(match[1]); err == nil && code >= 0 {
+					r.tracker.onSwitchExit(callID, code)
+				}
+			}
+		}
+		return true
+	case "custom_tool_call":
+		if str(payload["name"]) != "exec" {
+			return true
+		}
+		body, _ := payload["input"].(string)
+		if body == "" {
+			return true
+		}
+		callID, _ := payload["call_id"].(string)
+		for _, in := range codexExecCalls(body) {
+			if in.Cmd != "" {
+				codexTrackCommandBranch(in, callID, r.cwd, r.tracker)
+			}
+		}
+		return true
+	default:
+		return false
+	}
 }

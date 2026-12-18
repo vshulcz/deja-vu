@@ -564,7 +564,7 @@ func carryFromStores(dir string, m Manifest, stores map[string]bool, fresh []mod
 			s = &cp
 			by[r.Key] = s
 		}
-		s.Messages = append(s.Messages, model.Message{Role: r.Role, Text: r.Text, Time: r.Time})
+		s.Messages = append(s.Messages, model.Message{Role: r.Role, Text: r.Text, Time: r.Time, Branch: r.Branch})
 	})
 	// An aider session the file still holds under another id — the ordinal
 	// ids before #4332 — has not left it, and carrying it would index it twice.

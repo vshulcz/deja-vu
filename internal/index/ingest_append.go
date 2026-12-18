@@ -208,7 +208,7 @@ func appendPrepared(dir, harness, scope string, old Manifest, files, changed map
 				if seenMsgs.dup(key, msg.Role, msg.Time, text) {
 					continue
 				}
-				off, writeErr := rw.write(Record{Key: key, SourcePath: s.Path, Role: msg.Role, Text: text, Time: msg.Time})
+				off, writeErr := rw.write(Record{Key: key, SourcePath: s.Path, Role: msg.Role, Text: text, Time: msg.Time, Branch: msg.Branch})
 				if writeErr != nil {
 					return filesTouched, messages, 0, writeErr
 				}
@@ -768,6 +768,14 @@ func preRedactSessions(m *Manifest, ss []model.Session) {
 						mu.Unlock()
 					}
 					s.Messages[mi].Text = redacted
+					if s.Messages[mi].Branch != "" {
+						rb, _, _ := indexedText(s.Messages[mi].Branch)
+						rb = strings.TrimSpace(rb)
+						if len(rb) > 256 {
+							rb = utf8cut.Bytes(rb, 256)
+						}
+						s.Messages[mi].Branch = rb
+					}
 					if n := counts.Total(); n > 0 && m != nil {
 						mu.Lock()
 						m.Redacted += n

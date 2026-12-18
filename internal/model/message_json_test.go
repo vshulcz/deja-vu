@@ -40,3 +40,53 @@ func TestAMessageWithNoStampCarriesNoTimeField(t *testing.T) {
 		t.Errorf("the message did not survive the round trip: %#v", back)
 	}
 }
+
+func TestMessageBranchJSON(t *testing.T) {
+	when := time.Date(2026, 12, 1, 10, 0, 1, 0, time.UTC)
+	for _, tc := range []struct {
+		name      string
+		msg       Message
+		wantKey   bool
+		wantValue string
+	}{
+		{
+			name:      "stamped command with branch",
+			msg:       Message{Role: RoleCommand, Text: "$ pytest -q", Time: when, Branch: "feat/auth-refresh"},
+			wantKey:   true,
+			wantValue: `"branch":"feat/auth-refresh"`,
+		},
+		{
+			name:      "unstamped command with branch",
+			msg:       Message{Role: RoleCommand, Text: "$ pytest -q", Branch: "main"},
+			wantKey:   true,
+			wantValue: `"branch":"main"`,
+		},
+		{
+			name:    "stamped command without branch omits key",
+			msg:     Message{Role: RoleCommand, Text: "$ pytest -q", Time: when},
+			wantKey: false,
+		},
+		{
+			name:    "unstamped command without branch omits key and never emits null",
+			msg:     Message{Role: RoleCommand, Text: "$ pytest -q"},
+			wantKey: false,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			raw, err := json.Marshal(tc.msg)
+			if err != nil {
+				t.Fatalf("json.Marshal: %v", err)
+			}
+			s := string(raw)
+			if strings.Contains(s, `"branch":null`) {
+				t.Fatalf("marshaled message emitted branch:null: %s", s)
+			}
+			if tc.wantKey != strings.Contains(s, `"branch"`) {
+				t.Fatalf("marshaled branch presence mismatch (%s): got %s", tc.name, s)
+			}
+			if tc.wantValue != "" && !strings.Contains(s, tc.wantValue) {
+				t.Fatalf("marshaled message = %s, want %s", s, tc.wantValue)
+			}
+		})
+	}
+}

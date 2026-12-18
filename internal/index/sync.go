@@ -32,6 +32,7 @@ type SyncRecord struct {
 	Role      string    `json:"role"`
 	Text      string    `json:"text"`
 	Time      time.Time `json:"time"`
+	Branch    string    `json:"branch,omitempty"`
 	// Origin is the machine that exported the record. Additive: a batch
 	// written before this field existed decodes with it empty, and the
 	// receiving side then says only that the session came from elsewhere,
@@ -314,7 +315,7 @@ func refreshImportSidecars(dir string, m Manifest, recsByKey map[string][]Record
 		meta := m.Sessions[key]
 		s := model.Session{ID: meta.ID, Harness: meta.Harness, Project: meta.Project}
 		for _, r := range recsByKey[key] {
-			s.Messages = append(s.Messages, model.Message{Role: r.Role, Text: r.Text, Time: r.Time})
+			s.Messages = append(s.Messages, model.Message{Role: r.Role, Text: r.Text, Time: r.Time, Branch: r.Branch})
 		}
 		batch = append(batch, s)
 	}
@@ -556,7 +557,7 @@ func appendImportedRecords(dir string, m *Manifest, recsByKey map[string][]Recor
 	earlier := map[string][]model.Message{}
 	if len(firstRun) > 0 {
 		if err = eachRecordForKeys(filepath.Join(dir, "records.bin"), tbl, firstRun, func(r Record) {
-			earlier[r.Key] = append(earlier[r.Key], model.Message{Role: r.Role, Text: r.Text, Time: r.Time})
+			earlier[r.Key] = append(earlier[r.Key], model.Message{Role: r.Role, Text: r.Text, Time: r.Time, Branch: r.Branch})
 		}); err != nil {
 			_ = rw.Close()
 			return err
@@ -572,7 +573,7 @@ func appendImportedRecords(dir string, m *Manifest, recsByKey map[string][]Recor
 		// their lineage and how they ended.
 		ms := make([]model.Message, 0, len(recsByKey[key]))
 		for _, r := range recsByKey[key] {
-			ms = append(ms, model.Message{Role: r.Role, Text: r.Text, Time: r.Time})
+			ms = append(ms, model.Message{Role: r.Role, Text: r.Text, Time: r.Time, Branch: r.Branch})
 		}
 		batch := model.Session{Harness: meta.Harness, Messages: ms}
 		old := m.Sessions[key]

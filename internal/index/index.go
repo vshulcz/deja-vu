@@ -836,7 +836,8 @@ import (
 // 116: a word ends where the script changes between CJK (or another unspaced
 // script) and Latin, so "redis连接超时" keys redis on its own, and fullwidth
 // ASCII forms key as ASCII (ＡＰＩ is api).
-const version = 116
+// 117: command messages retain per-command git branch context where transcripts record it.
+const version = 117
 
 // onDiskFormat is how the store is laid out on disk — the record encoding, the
 // bucket encoding, the manifest's own shape. It moves only when a reader of an

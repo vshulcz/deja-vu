@@ -336,7 +336,12 @@ func exportRecordsState(dir, outDir, peer string, full, relay bool) (int, Export
 			return
 		}
 		text, _ := redact.Text(r.Text)
-		rec := SyncRecord{Harness: meta.Harness, SessionID: sessionID, Project: project, Role: r.Role, Text: text, Time: r.Time, Origin: origin}
+		branch := ""
+		if r.Branch != "" {
+			branch, _ = redact.Text(r.Branch)
+			branch = strings.TrimSpace(branch)
+		}
+		rec := SyncRecord{Harness: meta.Harness, SessionID: sessionID, Project: project, Role: r.Role, Text: text, Time: r.Time, Branch: branch, Origin: origin}
 		if !relayed && meta.InParentFile() {
 			rec.Parent = syncName(meta.Parent)
 		}

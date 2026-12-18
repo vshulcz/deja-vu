@@ -279,6 +279,14 @@ maximum 200) with `"capped": true` whenever messages remain outside the window.
 Use `--offset N --limit N` to page without parsing human output. An offset past
 the end returns a session with no `messages` key and a `returned` count of zero.
 
+Inside a `command` message, an optional `branch` string records the Git branch
+associated with that specific run when the transcript states one (`gitBranch`
+per record in Claude Code, or `session_meta.git.branch` in Codex while no
+ref-switching command has invalidated it). When unknown or cleared after a
+ref-switching command (`git switch`, `git checkout`, `--detach`), `branch` is
+omitted (`omitempty`, never `null`) rather than guessed from command arguments.
+This field is additive within `schema_version` **2**.
+
 ## `deja stats --json`
 
 ```json

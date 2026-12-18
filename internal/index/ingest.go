@@ -457,7 +457,7 @@ func rebuildWithTombstones(dir string, harness string, scope string, files map[s
 				if strings.TrimSpace(text) == "" {
 					continue
 				}
-				off, writeErr := rw.write(Record{Key: key, SourcePath: src, Role: msg.Role, Text: text, Time: msg.Time})
+				off, writeErr := rw.write(Record{Key: key, SourcePath: src, Role: msg.Role, Text: text, Time: msg.Time, Branch: msg.Branch})
 				if writeErr != nil {
 					return writeErr
 				}
@@ -786,7 +786,7 @@ func writeSessionsWithSync(tmp, dir string, ss []model.Session, files map[string
 				if strings.TrimSpace(text) == "" {
 					continue
 				}
-				off, writeErr := rw.write(Record{Key: key, SourcePath: s.Path, Role: msg.Role, Text: text, Time: msg.Time})
+				off, writeErr := rw.write(Record{Key: key, SourcePath: s.Path, Role: msg.Role, Text: text, Time: msg.Time, Branch: msg.Branch})
 				if writeErr != nil {
 					return writeErr
 				}

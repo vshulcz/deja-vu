@@ -583,7 +583,7 @@ func extractDirtyExperienceSessions(dir string, m Manifest, dirty map[string]boo
 			if r.Key != sp.key || foreignPath(r.SourcePath, meta) {
 				return
 			}
-			s.Messages = append(s.Messages, model.Message{Role: r.Role, Text: r.Text, Time: r.Time})
+			s.Messages = append(s.Messages, model.Message{Role: r.Role, Text: r.Text, Time: r.Time, Branch: r.Branch})
 		}); recErr != nil {
 			readFailed.Store(true)
 			return

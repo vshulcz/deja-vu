@@ -303,15 +303,20 @@ func seenKey(key, role string, ts time.Time, text string) seenK {
 
 // repeatKey is a message as the record dedupe sees it: role, time and text.
 type repeatKey struct {
-	role string
-	at   int64
-	text uint64
+	role   string
+	at     int64
+	text   uint64
+	branch string
 }
 
 func repeatKeyOf(role string, at time.Time, text string) repeatKey {
+	return repeatKeyOfBranch(role, at, text, "")
+}
+
+func repeatKeyOfBranch(role string, at time.Time, text, branch string) repeatKey {
 	h := fnv.New64a()
 	_, _ = h.Write([]byte(text))
-	return repeatKey{role, at.UnixNano(), h.Sum64()}
+	return repeatKey{role, at.UnixNano(), h.Sum64(), branch}
 }
 
 // dropRepeatedMessages drops a message that repeats an earlier one of the
@@ -328,7 +333,7 @@ func dropRepeatedMessages(ms []model.Message) []model.Message {
 			if seen == nil {
 				seen = make(map[repeatKey]bool, len(ms))
 			}
-			k := repeatKeyOf(m.Role, m.Time, m.Text)
+			k := repeatKeyOfBranch(m.Role, m.Time, m.Text, m.Branch)
 			if seen[k] {
 				continue
 			}

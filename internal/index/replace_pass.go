@@ -857,7 +857,7 @@ func (rp *replacePass) writeReplacements() (map[string]bool, error) {
 			if rp.seenMsgs.dup(key, msg.Role, msg.Time, text) {
 				continue
 			}
-			if err := rp.addRec(Record{Key: key, SourcePath: s.Path, Role: msg.Role, Text: text, Time: msg.Time}); err != nil {
+			if err := rp.addRec(Record{Key: key, SourcePath: s.Path, Role: msg.Role, Text: text, Time: msg.Time, Branch: msg.Branch}); err != nil {
 				_ = rp.rw.Close()
 				return nil, err
 			}

@@ -199,7 +199,7 @@ func (imp *importer) add(sr SyncRecord, file *importFile) error {
 			file.rules[sr.Harness+":"+rule] += c
 		}
 	}
-	imp.recsByKey[key] = append(imp.recsByKey[key], Record{Key: key, Role: sr.Role, Text: text, Time: sr.Time, SourcePath: syncImportPath})
+	imp.recsByKey[key] = append(imp.recsByKey[key], Record{Key: key, Role: sr.Role, Text: text, Time: sr.Time, Branch: sr.Branch, SourcePath: syncImportPath})
 	imp.metas[key] = imp.sessionMeta(sr, key, importID, origID, text)
 	imp.m.ImportedRecords[dedupe] = true
 	*file.dedupe = append(*file.dedupe, dedupe)
