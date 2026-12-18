@@ -34,7 +34,7 @@
 ```sh
 brew install deja-vu && deja install --auto
 npx @vshulcz/deja-vu install --auto                # 감지된 에이전트 설치 및 자동 연결 (약 10초)
-curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh | sh && deja install --auto
+sh -c 'installer=$(curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh) && sh -c "$installer" install.sh --install-auto'
 ```
 
 <sub>Homebrew, Scoop / winget 및 Claude Code, Codex, Gemini CLI, opencode 네이티브 플러그인도 지원 — <a href="#install">설치</a> 참고.</sub>

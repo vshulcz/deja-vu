@@ -586,7 +586,7 @@ footer a:hover{color:var(--ink)}
   <p>ten seconds to install, about ten to index — then the next session already knows</p>
   <div class="cmdline">
     <span class="p">$</span>
-    <code id="i2">curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh | sh &amp;&amp; deja install --auto</code>
+    <code id="i2">sh -c 'installer=$(curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh) &amp;&amp; sh -c "$installer" install.sh --install-auto'</code>
     <button class="copy" data-copy="i2">copy</button>
   </div>
   <div class="hero-actions" style="justify-content:center;margin-top:22px">

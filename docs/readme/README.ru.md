@@ -34,7 +34,7 @@
 ```sh
 brew install deja-vu && deja install --auto
 npx @vshulcz/deja-vu install --auto                # установить и подключить найденных агентов (~10 с)
-curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh | sh && deja install --auto
+sh -c 'installer=$(curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh) && sh -c "$installer" install.sh --install-auto'
 ```
 
 <sub>Также доступно через Homebrew, Scoop/winget и нативные плагины для Claude Code, Codex, Gemini CLI и opencode — см. <a href="#install">Установка</a>.</sub>

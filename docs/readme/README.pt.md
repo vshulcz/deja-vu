@@ -34,7 +34,7 @@ Transição entre agentes &middot; sincronização SSH criptografada entre máqu
 ```sh
 brew install deja-vu && deja install --auto
 npx @vshulcz/deja-vu install --auto                # instalar e conectar agentes detectados (~10 s)
-curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh | sh && deja install --auto
+sh -c 'installer=$(curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh) && sh -c "$installer" install.sh --install-auto'
 ```
 
 <sub>Também via Homebrew, Scoop/winget e plugins nativos para Claude Code, Codex, Gemini CLI e opencode — veja <a href="#install">Instalação</a>.</sub>
