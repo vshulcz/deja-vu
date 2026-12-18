@@ -40,8 +40,11 @@ func XcodeCodexRoot() string {
 }
 
 // CodexRoots returns the stores whose rollout files belong to the codex
-// harness. The primary root remains first so existing ordering and history
-// semantics remain stable. Equal configured roots are read once.
+// harness, the primary first when it is there. A root that is not there is
+// left out, as ClaudeRoots does: the Xcode store is a macOS path, and doctor
+// listed it as found beside ~/.codex on Linux, where it never exists. With
+// none there the primary is still the answer, so a fresh machine reports the
+// path it will use. Equal configured roots are read once.
 func CodexRoots() []string {
 	candidates := []string{CodexRoot(), XcodeCodexRoot()}
 	if os.Getenv("DEJA_CODEX_ROOT") == "" {
@@ -55,10 +58,15 @@ func CodexRoots() []string {
 	var roots []string
 	for _, root := range candidates {
 		root = filepath.Clean(root)
-		seen := slices.Contains(roots, root)
-		if !seen {
+		if slices.Contains(roots, root) {
+			continue
+		}
+		if fi, err := os.Stat(root); err == nil && fi.IsDir() {
 			roots = append(roots, root)
 		}
+	}
+	if len(roots) == 0 {
+		return []string{filepath.Clean(candidates[0])}
 	}
 	return roots
 }
