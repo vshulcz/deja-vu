@@ -12,7 +12,6 @@ import (
 
 	"github.com/vshulcz/deja-vu/internal/digest"
 	"github.com/vshulcz/deja-vu/internal/index"
-	"github.com/vshulcz/deja-vu/internal/policy"
 )
 
 func TestWIPRejectsInvalidArguments(t *testing.T) {
@@ -21,16 +20,18 @@ func TestWIPRejectsInvalidArguments(t *testing.T) {
 		args []string
 		want string
 	}{
-		{"flag typo", []string{"--jsno"}, `wip: unknown flag "--jsno" — did you mean --json?`},
-		{"flag typo with value", []string{"--jsno=synthetic-option-value"}, `wip: unknown flag "--jsno=synthetic-option-value" — did you mean --json?`},
-		{"unrelated flag with value", []string{"--unrecognized=synthetic-option-value"}, "wip: unknown flag \"--unrecognized=synthetic-option-value\" — `deja wip --help` lists its flags"},
-		{"positional argument", []string{"--json", "synthetic-positional-value"}, `wip takes no positional arguments — got "synthetic-positional-value"`},
+		{"flag typo", []string{"--jsno"}, `handoff: unknown flag "--jsno" — did you mean --json?`},
+		{"flag typo with value", []string{"--jsno=synthetic-option-value"}, `handoff: unknown flag "--jsno=synthetic-option-value" — did you mean --json?`},
+		{"unrelated flag with value", []string{"--unrecognized=synthetic-option-value"}, "handoff: unknown flag \"--unrecognized=synthetic-option-value\" — `deja handoff --help` lists its flags"},
+		{"positional argument with json", []string{"--json", "synthetic-positional-value"}, "handoff --json derives the active project stop point and takes no session id"},
+		{"to with json", []string{"--json", "--to", "claude"}, "handoff --json cannot be combined with --to"},
+		{"exec with json", []string{"--json", "--exec", "--to", "claude"}, "handoff --json cannot be combined with --to"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			err := runWIP(t.TempDir(), tc.args, io.Discard)
+			err := runHandoff(t.TempDir(), tc.args, io.Discard)
 			if err == nil || err.Error() != tc.want {
-				t.Errorf("runWIP(%q) error = %v, want %q", tc.args, err, tc.want)
+				t.Errorf("runHandoff(%q) error = %v, want %q", tc.args, err, tc.want)
 			}
 		})
 	}
@@ -122,7 +123,7 @@ func TestWipForLazyLoadMatchesFullScanAndSkipsNonHandover(t *testing.T) {
 	}
 
 	t.Setenv("CLAUDE_PROJECT_DIR", "/Users/alex/demo")
-	res, err := wipSessionFor(dir, "", "", policy.ActivationSearch)
+	res, err := wipSessionFor(dir, "", "")
 	if err != nil {
 		t.Fatalf("wipSessionFor demo: %v", err)
 	}
@@ -157,7 +158,7 @@ func TestWipForLazyLoadMatchesFullScanAndSkipsNonHandover(t *testing.T) {
 
 	// Verify fallback to 1-fact session when no 2+-fact session exists.
 	t.Setenv("CLAUDE_PROJECT_DIR", "/Users/alex/probeonly")
-	fbRes, err := wipSessionFor(dir, "", "", policy.ActivationSearch)
+	fbRes, err := wipSessionFor(dir, "", "")
 	if err != nil {
 		t.Fatalf("wipSessionFor probeonly: %v", err)
 	}
@@ -170,7 +171,7 @@ func TestWipForLazyLoadMatchesFullScanAndSkipsNonHandover(t *testing.T) {
 		t.Fatal(writeErr)
 	}
 	t.Setenv("CLAUDE_PROJECT_DIR", "/Users/alex/demo")
-	hiddenRes, err := wipSessionFor(dir, "", "", policy.ActivationSearch)
+	hiddenRes, err := wipSessionFor(dir, "", "")
 	if err != nil {
 		t.Fatalf("wipSessionFor denied policy: %v", err)
 	}
@@ -231,7 +232,7 @@ func TestWipForLargeSessionUsesTailAndBackfillsAsked(t *testing.T) {
 	}
 
 	t.Setenv("CLAUDE_PROJECT_DIR", projDir)
-	got, err := wipSessionFor(dir, "", "", policy.ActivationSearch)
+	got, err := wipSessionFor(dir, "", "")
 	if err != nil {
 		t.Fatalf("wipSessionFor: %v", err)
 	}
@@ -330,7 +331,7 @@ func TestWipBackfillAskedExpandedTailAndFilters(t *testing.T) {
 
 	// Explicit project triggers resolveQueryScope + RecentProjectMetasUnder with empty root;
 	// tail hits wipBackfillAsked to recover Asked from turn 0.
-	bfRes, err := wipSessionFor(dir, backfillProj, "", policy.ActivationSearch)
+	bfRes, err := wipSessionFor(dir, backfillProj, "")
 	if err != nil || !bfRes.Found || bfRes.Session.ID != "backfill-1" {
 		t.Fatalf("wipSessionFor(backfillproj) = (%+v, %v), want backfill-1", bfRes, err)
 	}
@@ -339,16 +340,16 @@ func TestWipBackfillAskedExpandedTailAndFilters(t *testing.T) {
 	}
 
 	// Harness mismatch skips session via harness filter branch; invalid harness fails scope check.
-	codexRes, err := wipSessionFor(dir, backfillProj, "codex", policy.ActivationSearch)
+	codexRes, err := wipSessionFor(dir, backfillProj, "codex")
 	if err != nil || codexRes.Found {
 		t.Fatalf("wipSessionFor(codex) = (%+v, %v), want Found=false", codexRes, err)
 	}
-	if _, bogusErr := wipSessionFor(dir, backfillProj, "bogus-harness", policy.ActivationSearch); bogusErr == nil {
+	if _, bogusErr := wipSessionFor(dir, backfillProj, "bogus-harness"); bogusErr == nil {
 		t.Fatal("expected error for unrecognized harness")
 	}
 
 	// >2500-message session triggers expanded tail -> full LoadSessionsByMetas fallback.
-	fullRes, err := wipSessionFor(dir, fullProj, "", policy.ActivationSearch)
+	fullRes, err := wipSessionFor(dir, fullProj, "")
 	if err != nil || !fullRes.Found || fullRes.Session.ID != "fullscan-1" {
 		t.Fatalf("wipSessionFor(fullproj) = (%+v, %v), want fullscan-1", fullRes, err)
 	}
@@ -360,7 +361,7 @@ func TestWipBackfillAskedExpandedTailAndFilters(t *testing.T) {
 	if writeErr := os.WriteFile(policyPath, []byte(`{"ignore":["*backfillproj*"]}`), 0o600); writeErr != nil {
 		t.Fatal(writeErr)
 	}
-	ignRes, err := wipSessionFor(dir, backfillProj, "", policy.ActivationSearch)
+	ignRes, err := wipSessionFor(dir, backfillProj, "")
 	if err != nil || ignRes.Found {
 		t.Fatalf("wipSessionFor(ignored) = (%+v, %v), want Found=false", ignRes, err)
 	}

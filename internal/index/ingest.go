@@ -422,6 +422,7 @@ func rebuildWithTombstones(dir string, harness string, scope string, files map[s
 	var expSessions map[string]experienceSessionCache
 	if !m.SearchOnly {
 		failAcc, expSessions = mineRebuildSidecars(tmp, ss, m, keptSource)
+		CaptureTeamAutopilot(dir, ss)
 	}
 	// Counted in messages and reported when a batch has actually been
 	// indexed, not when it was handed to the spiller: reporting per session
@@ -505,6 +506,9 @@ func rebuildWithTombstones(dir string, harness string, scope string, files map[s
 	}
 	if err := swapIndexDir(dir, tmp); err != nil {
 		return err
+	}
+	if tErr := EnsureTeamIndex(dir, true); tErr != nil && !Unwritable(tErr) {
+		return tErr
 	}
 	LastBuild = summary
 	return nil
@@ -860,6 +864,12 @@ func writeSessionsWithSync(tmp, dir string, ss []model.Session, files map[string
 	}
 	if err := swapIndexDir(dir, tmp); err != nil {
 		return err
+	}
+	if !m.SearchOnly {
+		CaptureTeamAutopilot(dir, ss)
+	}
+	if tErr := EnsureTeamIndex(dir, true); tErr != nil && !Unwritable(tErr) {
+		return tErr
 	}
 	summarizeBuild(initialBuild, len(m.Sessions), writtenMessages, ss)
 	return nil

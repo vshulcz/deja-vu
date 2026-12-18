@@ -10,7 +10,6 @@ import (
 	"github.com/vshulcz/deja-vu/internal/policy"
 	"github.com/vshulcz/deja-vu/internal/search"
 	"github.com/vshulcz/deja-vu/internal/sources"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -99,149 +98,20 @@ func TestTheLineAnswerAsJSONNamesItsRuleAndItsSession(t *testing.T) {
 	}
 }
 
-// `--attribution` and `--git-note` answer about a line. Given a path with no
-// line they used to be free to answer about the whole file, which is a
-// different question, so they refuse by name (#3726 is the same lesson).
+// `--attribution` answers about a line. Given a path with no line it used to be
+// free to answer about the whole file, which is a different question, so it
+// refuses by name (#3726 is the same lesson).
 func TestTheLineFlagsRefuseAPathWithNoLine(t *testing.T) {
-	for _, flag := range []string{"--attribution", "--git-note"} {
-		_, _, mode, err := parseBlame([]string{flag, "main.go"})
-		if err != nil {
-			t.Fatalf("parseBlame %s: %v", flag, err)
-		}
-		if flag == "--attribution" && !mode.Attribution {
-			t.Error("--attribution was dropped")
-		}
-		if flag == "--git-note" && !mode.GitNote {
-			t.Error("--git-note was dropped")
-		}
-		err = runBlame(t.TempDir(), []string{flag, "main.go"})
-		if err == nil || !strings.Contains(err.Error(), "one line") {
-			t.Errorf("blame %s main.go: err = %v, want a refusal naming the line", flag, err)
-		}
+	_, _, mode, err := parseBlame([]string{"--attribution", "main.go"})
+	if err != nil {
+		t.Fatalf("parseBlame --attribution: %v", err)
 	}
-}
-
-// The opt-in note: a teammate's clone sees the attribution through
-// `git log --notes=deja`, and running blame twice does not write it twice.
-func TestTheGitNoteRecordsTheAttributionOnceOnItsOwnRef(t *testing.T) {
-	if _, err := exec.LookPath("git"); err != nil {
-		t.Skip("git not available")
+	if !mode.Attribution {
+		t.Error("--attribution was dropped")
 	}
-	repo := t.TempDir()
-	git := func(args ...string) string {
-		t.Helper()
-		cmd := exec.CommandContext(t.Context(), "git", append([]string{"-C", repo}, args...)...)
-		cmd.Env = append(os.Environ(),
-			"GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.com",
-			"GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.com")
-		out, err := cmd.CombinedOutput()
-		if err != nil {
-			t.Fatalf("git %v: %v\n%s", args, err, out)
-		}
-		return string(out)
-	}
-	path := filepath.Join(repo, "pool.go")
-	if err := os.WriteFile(path, []byte("package pool\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	git("init", "-q")
-	// A note is a git object, so writing one needs a committer identity. A CI
-	// runner has none configured, which is how the first run of this test found
-	// out that the failure said only "exit status 128".
-	git("config", "user.name", "t")
-	git("config", "user.email", "t@example.com")
-	git("add", "pool.go")
-	git("commit", "-qm", "first")
-	sha := strings.TrimSpace(git("rev-parse", "HEAD"))
-
-	target := search.BlameTarget{Base: "pool.go", Line: 1, FullPath: path}
-	commit := lineCommit{SHA: sha, When: time.Now().Add(-time.Hour)}
-	author := lineAuthor{
-		Session: model.Session{Harness: "claude", ID: "2915986c9f79", Project: "deja-vu"},
-		Matched: "package pool",
-	}
-
-	var out bytes.Buffer
-	if err := writeGitNote(&out, target, commit, author, true); err != nil {
-		t.Fatal(err)
-	}
-	note := git("notes", "--ref=deja", "show", sha)
-	if !strings.Contains(note, "written in claude") || !strings.Contains(note, "rule: replaced") {
-		t.Errorf("note = %q, want the session and the rule", note)
-	}
-	if !strings.Contains(note, "deja ctx ") {
-		t.Errorf("note = %q, want the command that opens the session", note)
-	}
-	// Nothing lands in the ref git shows by default, which is shared with
-	// whatever else a repository keeps notes for.
-	if out := git("notes", "list"); strings.TrimSpace(out) != "" {
-		t.Errorf("refs/notes/commits was written: %q", out)
-	}
-
-	out.Reset()
-	if err := writeGitNote(&out, target, commit, author, true); err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(out.String(), "already records") {
-		t.Errorf("the second write said %q", out.String())
-	}
-	if again := git("notes", "--ref=deja", "show", sha); again != note {
-		t.Errorf("the note grew on a second run:\n%s\nwas\n%s", again, note)
-	}
-
-	// A guess is never published: with no session attributed there is nothing
-	// to record, and the refusal says so rather than writing an empty note.
-	if err := writeGitNote(&out, target, commit, lineAuthor{}, false); err == nil {
-		t.Error("a note was written for a line nothing is attributed to")
-	}
-}
-
-// "exit status 128" names nothing. A note is a git object, so a machine with no
-// committer identity configured cannot write one — which is what CI hit on the
-// first run of the test above, and what a reader has to be told to fix.
-func TestTheGitNotePassesOnGitsOwnRefusal(t *testing.T) {
-	if _, err := exec.LookPath("git"); err != nil {
-		t.Skip("git not available")
-	}
-	repo := t.TempDir()
-	run := func(env []string, args ...string) string {
-		t.Helper()
-		cmd := exec.CommandContext(t.Context(), "git", append([]string{"-C", repo}, args...)...)
-		cmd.Env = append(os.Environ(), env...)
-		out, err := cmd.CombinedOutput()
-		if err != nil {
-			t.Fatalf("git %v: %v\n%s", args, err, out)
-		}
-		return string(out)
-	}
-	ident := []string{
-		"GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.com",
-		"GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.com",
-	}
-	path := filepath.Join(repo, "pool.go")
-	if err := os.WriteFile(path, []byte("package pool\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	run(nil, "init", "-q")
-	run(ident, "add", "pool.go")
-	run(ident, "commit", "-qm", "first")
-	sha := strings.TrimSpace(run(nil, "rev-parse", "HEAD"))
-
-	// No identity anywhere this git can read: not in the repository, not in a
-	// global or system file, not in the environment.
-	for _, k := range []string{"GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL", "EMAIL"} {
-		t.Setenv(k, "")
-	}
-	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
-	t.Setenv("GIT_CONFIG_SYSTEM", os.DevNull)
-
-	err := writeGitNote(io.Discard, search.BlameTarget{Base: "pool.go", Line: 1, FullPath: path},
-		lineCommit{SHA: sha}, lineAuthor{Session: model.Session{Harness: "claude", ID: "abc123"}}, true)
-	if err == nil {
-		t.Skip("this git wrote a note with no identity configured")
-	}
-	if strings.Contains(err.Error(), "exit status") {
-		t.Errorf("the failure says only the exit code: %v", err)
+	err = runBlame(t.TempDir(), []string{"--attribution", "main.go"})
+	if err == nil || !strings.Contains(err.Error(), "one line") {
+		t.Errorf("blame --attribution main.go: err = %v, want a refusal naming the line", err)
 	}
 }
 
@@ -1028,8 +898,9 @@ func TestBlameCarriesTheDecisionThatHolds(t *testing.T) {
 	if err := index.Ensure(dir, "", false, nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := captureRun(t, "promote", "w25", "--state", "accepted", "--note", "the pool cap is 200"); err != nil {
-		t.Fatal(err)
+	seedPromotedNote(t, index.DefaultDir(), "w25", "accepted", "the pool cap is 200")
+	if ensureErr := index.Ensure(index.DefaultDir(), "", false, nil); ensureErr != nil {
+		t.Fatal(ensureErr)
 	}
 
 	// While the decision holds, blame says nothing extra.
@@ -1041,8 +912,9 @@ func TestBlameCarriesTheDecisionThatHolds(t *testing.T) {
 		t.Errorf("a decision that holds was reported as withdrawn:\n%s", out)
 	}
 
-	if _, err = captureRun(t, "promote", "w25", "--state", "rejected", "--note", "rolled back, the cap stays at 20"); err != nil {
-		t.Fatal(err)
+	seedPromotedNote(t, index.DefaultDir(), "w25", "rejected", "rolled back, the cap stays at 20")
+	if ensureErr := index.Ensure(index.DefaultDir(), "", false, nil); ensureErr != nil {
+		t.Fatal(ensureErr)
 	}
 	out, err = captureRun(t, "blame", "pool.go")
 	if err != nil {
@@ -1705,10 +1577,7 @@ func blameStore(t *testing.T) string {
 	if err := index.Ensure(dir, "", true, nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := captureRunStderr(t, "promote", "dec", "--state", "accepted",
-		"--note", "the retry budget stays at 5; the pool change is what fixed the timeouts"); err != nil {
-		t.Fatal(err)
-	}
+	seedPromotedNote(t, dir, "dec", "accepted", "the retry budget stays at 5; the pool change is what fixed the timeouts")
 	return dir
 }
 
@@ -1751,9 +1620,7 @@ func TestBlameMarksTheDecisionThatStands(t *testing.T) {
 // stands.
 func TestBlameStillWarnsAboutAWithdrawnDecision(t *testing.T) {
 	dir := blameStore(t)
-	if _, err := captureRunStderr(t, "promote", "dec", "--state", "rejected", "--note", "we went to 10 after all"); err != nil {
-		t.Fatal(err)
-	}
+	seedPromotedNote(t, "", "dec", "rejected", "we went to 10 after all")
 	target, err := search.ResolveBlamePath("retry.go")
 	if err != nil {
 		t.Fatal(err)

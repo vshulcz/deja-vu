@@ -499,3 +499,61 @@ func repoRoot(dir string) string {
 	repoRootCache.Store(dir, root)
 	return root
 }
+
+func allowImplicitRepoCwd(cwd string) bool {
+	if inTempDir(Home()) || inTempDir(NotesFile()) || inTempDir(os.Getenv("DEJA_INDEX_DIR")) {
+		return inTempDir(cwd)
+	}
+	return true
+}
+
+var evalTempDirCache sync.Map
+
+func evalTempDir(tmp string) string {
+	if v, ok := evalTempDirCache.Load(tmp); ok {
+		if resolved, okStr := v.(string); okStr {
+			return resolved
+		}
+	}
+	resolved := ""
+	if evalTmp, err := filepath.EvalSymlinks(tmp); err == nil {
+		resolved = evalTmp
+	}
+	evalTempDirCache.Store(tmp, resolved)
+	return resolved
+}
+
+func inTempDir(p string) bool {
+	if p == "" {
+		return false
+	}
+	tmp := os.TempDir()
+	if tmp == "" {
+		return false
+	}
+	if hasPathPrefix(p, tmp) {
+		return true
+	}
+	evalTmp := evalTempDir(tmp)
+	if evalTmp != "" && hasPathPrefix(p, evalTmp) {
+		return true
+	}
+	if evalP, err := filepath.EvalSymlinks(p); err == nil {
+		if hasPathPrefix(evalP, tmp) {
+			return true
+		}
+		if evalTmp != "" && hasPathPrefix(evalP, evalTmp) {
+			return true
+		}
+	}
+	return false
+}
+
+func hasPathPrefix(p, root string) bool {
+	p = filepath.Clean(p)
+	root = filepath.Clean(root)
+	if p == root {
+		return true
+	}
+	return strings.HasPrefix(p, root+string(filepath.Separator))
+}

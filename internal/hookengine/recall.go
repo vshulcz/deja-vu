@@ -83,13 +83,14 @@ func neutralizeTag(tag string) string {
 // delimiter tags. Already-sealed frames whose inner body has no frame markers
 // and matches HeaderFor(inner) are returned unchanged.
 func SealRecall(text string) string {
-	if strings.TrimSpace(text) == "" {
+	trimmed := strings.TrimSpace(text)
+	if trimmed == "" {
 		return text
 	}
-	if header, body, ok := CutFrameHeader(text); ok && strings.HasSuffix(body, FrameFooter) {
+	if header, body, ok := CutFrameHeader(trimmed); ok && strings.HasSuffix(body, FrameFooter) {
 		inner := strings.TrimSuffix(body, FrameFooter)
 		if !HasFrameMarker(inner) && HeaderFor(inner) == header {
-			return text
+			return trimmed
 		}
 	}
 	return HeaderFor(text) + NeutralizeFrameMarkers(text) + FrameFooter

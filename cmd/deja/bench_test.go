@@ -672,13 +672,12 @@ func TestBenchLiveClassificationAndAuditHelpers(t *testing.T) {
 	var rep liveBenchReport
 	classifyLiveHookLine(&rep, "")
 	classifyLiveHookLine(&rep, "relay.go"+standingLabel+"never push directly")
-	classifyLiveHookLine(&rep, "relay.go"+repoDecisionLabel+"keep monotonic cursor")
 	classifyLiveHookLine(&rep, "relay.go"+revertedLabel+"abandoned mutex retry because it deadlocked under storm — usually edited alongside store.go")
 	classifyLiveHookLine(&rep, "relay.go"+breakageLabel+"TestRelay: nil cursor — verified here: go test ./...")
 	classifyLiveHookLine(&rep, "relay.go"+decisionLabel+"I fixed all 14 tests and CI checks pass.")
 	classifyLiveHookLine(&rep, "relay.go — test target: go test ./pkg/relay")
 	classifyLiveHookLine(&rep, "relay.go — usually edited alongside store.go")
-	if rep.Silent != 1 || rep.Standing != 1 || rep.RepoMemory != 1 || rep.RevertedApproach != 1 || rep.PastBreakage != 1 || rep.VerifiedCommand != 1 || rep.EphemeralNoise != 1 || rep.TestTargetOnly != 1 {
+	if rep.Silent != 1 || rep.Standing != 1 || rep.RevertedApproach != 1 || rep.PastBreakage != 1 || rep.VerifiedCommand != 1 || rep.EphemeralNoise != 1 || rep.TestTargetOnly != 1 {
 		t.Fatalf("unexpected classification counts: %+v", rep)
 	}
 	if !liveOutputNamesAnyTarget("likely target: pkg/relay_worker.go", []string{"pkg/relay_worker.go"}) || !liveOutputNamesAnyTarget("see relay_worker.go", []string{"pkg/relay_worker.go"}) || liveOutputNamesAnyTarget("", []string{"pkg/relay_worker.go"}) {

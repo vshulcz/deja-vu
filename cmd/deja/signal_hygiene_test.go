@@ -16,7 +16,6 @@ import (
 	"github.com/vshulcz/deja-vu/internal/hookengine"
 	"github.com/vshulcz/deja-vu/internal/index"
 	"github.com/vshulcz/deja-vu/internal/model"
-	"github.com/vshulcz/deja-vu/internal/policy"
 	"github.com/vshulcz/deja-vu/internal/sources"
 )
 
@@ -24,7 +23,6 @@ func TestPromptTaskTargetsSkipsConversationalCyrillicWithoutCorroboration(t *tes
 	tmp := hermeticEnv(t)
 	idxDir := filepath.Join(tmp, "index.db")
 	t.Setenv("DEJA_INDEX_DIR", idxDir)
-	t.Setenv("DEJA_REPO", "on")
 	claudeRoot := os.Getenv("DEJA_CLAUDE_ROOT")
 
 	proj := filepath.Join(tmp, "work", "app")
@@ -145,7 +143,8 @@ func TestLiveRulesSkipSubagentTranscriptsAndProbePrompts(t *testing.T) {
 		}
 	}
 
-	if entries := readLiveRulesFile(filepath.Join(repo, ".deja", "live_rules.jsonl")); len(entries) != 0 {
+	idxLivePath := filepath.Join(idxDir, "live_rules.jsonl")
+	if entries := readLiveRulesFile(idxLivePath); len(entries) != 0 {
 		t.Fatalf("expected subagent/probe hooks to write 0 live rules, got %+v", entries)
 	}
 
@@ -153,8 +152,11 @@ func TestLiveRulesSkipSubagentTranscriptsAndProbePrompts(t *testing.T) {
 		SessionID: "main-1",
 		Harness:   "claude",
 	}, "Always run go test before editing internal/auth/service.go.")
-	if entries := readLiveRulesFile(filepath.Join(repo, ".deja", "live_rules.jsonl")); len(entries) != 1 || len(entries[0].Files) == 0 || entries[0].Files[0] != "internal/auth/service.go" {
+	if entries := readLiveRulesFile(idxLivePath); len(entries) != 1 || len(entries[0].Files) == 0 || entries[0].Files[0] != "internal/auth/service.go" {
 		t.Fatalf("expected real user standing rule to be pinned once with file scope, got %+v", entries)
+	}
+	if _, err := os.Stat(filepath.Join(repo, ".deja")); !os.IsNotExist(err) {
+		t.Fatalf("expected no .deja dir created in repo, err=%v", err)
 	}
 }
 
@@ -338,7 +340,6 @@ func TestResolveRecallCausalPathAndBriefHelpers(t *testing.T) {
 	tmp := hermeticEnv(t)
 	idxDir := filepath.Join(tmp, "index.db")
 	t.Setenv("DEJA_INDEX_DIR", idxDir)
-	t.Setenv("DEJA_REPO", "on")
 	claudeRoot := os.Getenv("DEJA_CLAUDE_ROOT")
 
 	realRepo := filepath.Join(tmp, "work", "app")
@@ -450,7 +451,6 @@ func TestLiveRulesRespectRepoAutoDisabled(t *testing.T) {
 	tmp := hermeticEnv(t)
 	idxDir := filepath.Join(tmp, "index.db")
 	t.Setenv("DEJA_INDEX_DIR", idxDir)
-	t.Setenv("DEJA_REPO", "on")
 	t.Setenv("DEJA_LIVE_RULES", "")
 
 	repo := filepath.Join(tmp, "work", "repo-off-check")
@@ -459,105 +459,52 @@ func TestLiveRulesRespectRepoAutoDisabled(t *testing.T) {
 	}
 
 	rulePrompt := "Always run go test before editing internal/auth/service.go."
-	repoLivePath := filepath.Join(repo, ".deja", "live_rules.jsonl")
 	idxLivePath := filepath.Join(idxDir, "live_rules.jsonl")
 
-	// 0. An untouched repo (no DEJA_REPO=on and no .deja/memory.jsonl) never gets
-	// <repo>/.deja/live_rules.jsonl created or read, while the index-dir copy still
-	// serves same-session rules.
-	t.Setenv("DEJA_REPO", "")
+	// Live rules never create or read <repo>/.deja/live_rules.jsonl and are scoped by session or matching index-dir repo key.
 	syncLiveSessionRules(idxDir, repo, promptHookInput{
-		SessionID: "untouched-repo",
+		SessionID: "same-session-live",
 		Harness:   "claude",
 	}, rulePrompt)
 	if _, err := os.Stat(filepath.Join(repo, ".deja")); !os.IsNotExist(err) {
-		t.Fatalf("untouched repo created %s (err=%v)", filepath.Join(repo, ".deja"), err)
+		t.Fatalf("repo unexpectedly had %s created (err=%v)", filepath.Join(repo, ".deja"), err)
 	}
-	if line, _ := sessionStandingRuleLine(idxDir, repo, "untouched-repo", "edit internal/auth/service.go", nil); !strings.Contains(line, "Always run go test") {
-		t.Fatalf("same-session standing rule missing for untouched repo: %q", line)
+	if entries := readLiveRulesFile(idxLivePath); len(entries) != 1 || entries[0].From != "same-session-live" {
+		t.Fatalf("expected index-dir live rule, got %+v", entries)
 	}
-	if line, _ := sessionStandingRuleLine(idxDir, repo, "other-session", "edit internal/auth/service.go", nil); line != "" {
-		t.Fatalf("unrelated session leaked index-dir rule for untouched repo: %q", line)
+	if line, _ := sessionStandingRuleLine(idxDir, repo, "same-session-live", "edit internal/auth/service.go", nil); !strings.Contains(line, "Always run go test") {
+		t.Fatalf("same-session standing rule missing: %q", line)
 	}
-
-	// 1. DEJA_REPO=off suppresses <repo>/.deja/live_rules.jsonl while keeping the index-dir copy.
-	t.Setenv("DEJA_REPO", "off")
-	syncLiveSessionRules(idxDir, repo, promptHookInput{
-		SessionID: "repo-env-off",
-		Harness:   "claude",
-	}, rulePrompt)
-	if _, err := os.Stat(filepath.Join(repo, ".deja")); !os.IsNotExist(err) {
-		t.Fatalf("DEJA_REPO=off created %s (err=%v)", filepath.Join(repo, ".deja"), err)
+	if line, _ := sessionStandingRuleLine(idxDir, repo, "other-session", "edit internal/auth/service.go", nil); !strings.Contains(line, "Always run go test") {
+		t.Fatalf("same-repo cross-session standing rule missing: %q", line)
 	}
-	if entries := readLiveRulesFile(idxLivePath); len(entries) != 1 || entries[0].From != "repo-env-off" {
-		t.Fatalf("expected index-dir live rule with DEJA_REPO=off, got %+v", entries)
-	}
-	if line, _ := sessionStandingRuleLine(idxDir, repo, "repo-env-off", "edit internal/auth/service.go", nil); !strings.Contains(line, "Always run go test") {
-		t.Fatalf("same-session standing rule missing under DEJA_REPO=off: %q", line)
-	}
-	if line, _ := sessionStandingRuleLine(idxDir, repo, "other-session", "edit internal/auth/service.go", nil); line != "" {
-		t.Fatalf("unrelated session leaked index-dir rule under DEJA_REPO=off: %q", line)
-	}
-
-	// Opt the repo in via .deja/memory.jsonl, then verify `deja repo off` suppresses
-	// both writes and reads of <repo>/.deja/live_rules.jsonl while `deja repo on`
-	// re-enables them.
-	if _, err := sources.AddRepoEntries(repo, []sources.RepoEntry{{
-		ID:   "opt-in-seed",
-		Kind: "decision",
-		Text: "Opt repo in for memory",
-		Date: "2026-12-01",
-	}}); err != nil {
+	otherRepo := filepath.Join(tmp, "work", "unrelated-repo")
+	if err := os.MkdirAll(filepath.Join(otherRepo, ".git"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-
-	// 2. Per-repo `deja repo off` (repo-off.txt) prevents <repo>/.deja/live_rules.jsonl writes and reads.
-	t.Setenv("DEJA_REPO", "")
-	t.Chdir(repo)
-	if out, err := captureRun(t, "repo", "off"); err != nil {
-		t.Fatalf("deja repo off failed: %v\n%s", err, out)
+	if line, _ := sessionStandingRuleLine(idxDir, otherRepo, "other-session", "edit internal/auth/service.go", nil); line != "" {
+		t.Fatalf("unrelated repo leaked index-dir rule: %q", line)
 	}
+	if line, _ := sessionStandingRuleLine(idxDir, "", "other-session", "edit internal/auth/service.go", nil); line != "" {
+		t.Fatalf("empty cwd leaked index-dir rule: %q", line)
+	}
+
 	payload, err := json.Marshal(map[string]string{
 		"prompt":     "Never bypass token checks in internal/auth/token.go.",
-		"session_id": "repo-toggle-off",
+		"session_id": "hook-live-session",
 		"cwd":        repo,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if runErr := runHookPromptWithStdin(t, payload); runErr != nil {
-		t.Fatalf("hook-prompt under repo off failed: %v", runErr)
+		t.Fatalf("hook-prompt failed: %v", runErr)
 	}
-	if entries := readLiveRulesFile(repoLivePath); len(entries) != 0 {
-		t.Fatalf("deja repo off wrote %s: %+v", repoLivePath, entries)
-	}
-	syncAntigravitySessionRules(idxDir, repo, "agy-repo-off", []transcriptStep{
+	syncAntigravitySessionRules(idxDir, repo, "agy-live-session", []transcriptStep{
 		{Type: "USER_INPUT", Content: "<USER_REQUEST>\nNever touch pkg/db/migrate.go directly.\n</USER_REQUEST>"},
 	})
-	if entries := readLiveRulesFile(repoLivePath); len(entries) != 0 {
-		t.Fatalf("syncAntigravitySessionRules wrote %s with repo off: %+v", repoLivePath, entries)
-	}
-
-	// 3. Re-enabling via `deja repo on` allows <repo>/.deja/live_rules.jsonl writes and reads again.
-	if out, err := captureRun(t, "repo", "on"); err != nil {
-		t.Fatalf("deja repo on failed: %v\n%s", err, out)
-	}
-	syncLiveSessionRules(idxDir, repo, promptHookInput{
-		SessionID: "repo-toggle-on",
-		Harness:   "claude",
-	}, rulePrompt)
-	if entries := readLiveRulesFile(repoLivePath); len(entries) != 1 || entries[0].From != "repo-toggle-on" {
-		t.Fatalf("expected repo live_rules.jsonl after repo on, got %+v", entries)
-	}
-	if line, _ := sessionStandingRuleLine(idxDir, repo, "other-session", "edit internal/auth/service.go", nil); !strings.Contains(line, "Always run go test") {
-		t.Fatalf("expected repo live_rules.jsonl read after repo on, got %q", line)
-	}
-	// Turning repo off again also gates reads of the existing <repo>/.deja/live_rules.jsonl.
-	if out, err := captureRun(t, "repo", "off"); err != nil {
-		t.Fatalf("deja repo off (read gate) failed: %v\n%s", err, out)
-	}
-	if line, _ := sessionStandingRuleLine(idxDir, repo, "other-session", "edit internal/auth/service.go", nil); line != "" {
-		t.Fatalf("expected repo off to gate <repo>/.deja/live_rules.jsonl reads, got %q", line)
+	if _, err := os.Stat(filepath.Join(repo, ".deja")); !os.IsNotExist(err) {
+		t.Fatalf("hooks unexpectedly created %s (err=%v)", filepath.Join(repo, ".deja"), err)
 	}
 }
 
@@ -565,8 +512,6 @@ func TestLiveRulesDisabledViaEnvAndUserConfig(t *testing.T) {
 	tmp := hermeticEnv(t)
 	idxDir := filepath.Join(tmp, "index.db")
 	t.Setenv("DEJA_INDEX_DIR", idxDir)
-	t.Setenv("DEJA_REPO", "on")
-	t.Setenv("DEJA_REPO", "")
 
 	repo := filepath.Join(tmp, "work", "live-off-check")
 	if err := os.MkdirAll(filepath.Join(repo, ".git"), 0o755); err != nil {
@@ -576,10 +521,9 @@ func TestLiveRulesDisabledViaEnvAndUserConfig(t *testing.T) {
 	t.Setenv("DEJA_CONFIG_FILE", cfgPath)
 
 	rulePrompt := "Never skip schema validation in pkg/api/handler.go."
-	repoLivePath := filepath.Join(repo, ".deja", "live_rules.jsonl")
 	idxLivePath := filepath.Join(idxDir, "live_rules.jsonl")
 
-	// 1. Explicit DEJA_LIVE_RULES=off/0/false disables both repo and index-dir writes.
+	// 1. Explicit DEJA_LIVE_RULES=off/0/false disables index-dir writes and never creates .deja/.
 	for _, val := range []string{"off", "0", "false", "no"} {
 		t.Setenv("DEJA_LIVE_RULES", val)
 		syncLiveSessionRules(idxDir, repo, promptHookInput{
@@ -590,8 +534,8 @@ func TestLiveRulesDisabledViaEnvAndUserConfig(t *testing.T) {
 		syncAntigravitySessionRules(idxDir, repo, "agy-"+val, []transcriptStep{
 			{Type: "USER_INPUT", Content: "<USER_REQUEST>\n" + rulePrompt + "\n</USER_REQUEST>"},
 		})
-		if _, err := os.Stat(repoLivePath); !os.IsNotExist(err) {
-			t.Fatalf("DEJA_LIVE_RULES=%s wrote %s", val, repoLivePath)
+		if _, err := os.Stat(filepath.Join(repo, ".deja")); !os.IsNotExist(err) {
+			t.Fatalf("DEJA_LIVE_RULES=%s created %s", val, filepath.Join(repo, ".deja"))
 		}
 		if _, err := os.Stat(idxLivePath); !os.IsNotExist(err) {
 			t.Fatalf("DEJA_LIVE_RULES=%s wrote %s", val, idxLivePath)
@@ -624,26 +568,16 @@ func TestLiveRulesDisabledViaEnvAndUserConfig(t *testing.T) {
 
 	// 3. Explicit DEJA_LIVE_RULES=1 overrides [hooks] live_rules = false, and disabling
 	// afterwards also suppresses reading any pre-existing live_rules.jsonl.
-	t.Setenv("DEJA_REPO", "on")
 	t.Setenv("DEJA_LIVE_RULES", "1")
 	if runErr := runHookPromptWithStdin(t, payload); runErr != nil {
 		t.Fatalf("hook-prompt with DEJA_LIVE_RULES=1 override failed: %v", runErr)
 	}
-	if entries := readLiveRulesFile(repoLivePath); len(entries) != 1 {
-		t.Fatalf("expected DEJA_LIVE_RULES=1 override to write repo live_rules.jsonl, got %+v", entries)
+	if entries := readLiveRulesFile(idxLivePath); len(entries) != 1 {
+		t.Fatalf("expected DEJA_LIVE_RULES=1 override to write index live_rules.jsonl, got %+v", entries)
 	}
 	t.Setenv("DEJA_LIVE_RULES", "off")
 	if line, _ := sessionStandingRuleLine(idxDir, repo, "cfg-off", "edit pkg/api/handler.go", nil); line != "" {
 		t.Fatalf("DEJA_LIVE_RULES=off still surfaced pre-existing rule: %q", line)
-	}
-	setActiveDejaDir(idxDir)
-	t.Cleanup(func() { setActiveDejaDir("") })
-	entries, _, readErr := readRepoMemoryAndNotes(repo)
-	if readErr != nil {
-		t.Fatalf("readRepoMemoryAndNotes failed: %v", readErr)
-	}
-	if len(entries) != 0 {
-		t.Fatalf("readRepoMemoryAndNotes surfaced live rules with DEJA_LIVE_RULES=off: %+v", entries)
 	}
 }
 
@@ -651,8 +585,6 @@ func TestLiveRulesSkipCodexAndCoordSubagents(t *testing.T) {
 	tmp := hermeticEnv(t)
 	idxDir := filepath.Join(tmp, "index.db")
 	t.Setenv("DEJA_INDEX_DIR", idxDir)
-	t.Setenv("DEJA_REPO", "on")
-	t.Setenv("DEJA_REPO", "")
 	t.Setenv("DEJA_LIVE_RULES", "")
 
 	repo := filepath.Join(tmp, "work", "subagent-guard")
@@ -663,15 +595,6 @@ func TestLiveRulesSkipCodexAndCoordSubagents(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(repo, "pkg", "store", "db.go"), []byte("package store\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	// Pre-create .deja/memory.jsonl so we also verify subagents don't trigger autoRecordPromptCorrection.
-	if _, err := sources.AddRepoEntries(repo, []sources.RepoEntry{{
-		ID:   "seed-entry",
-		Kind: "decision",
-		Text: "Keep WAL sync enabled in pkg/store/db.go",
-		Date: "2026-11-01",
-	}}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -721,23 +644,16 @@ func TestLiveRulesSkipCodexAndCoordSubagents(t *testing.T) {
 		}, "Never modify pkg/store/db.go in this child run")
 	}
 
-	repoLivePath := filepath.Join(repo, ".deja", "live_rules.jsonl")
-	if entries := readLiveRulesFile(repoLivePath); len(entries) != 0 {
-		t.Fatalf("subagent/spawned runs wrote repo live_rules.jsonl: %+v", entries)
-	}
-	if entries := readLiveRulesFile(filepath.Join(idxDir, "live_rules.jsonl")); len(entries) != 0 {
+	idxLivePath := filepath.Join(idxDir, "live_rules.jsonl")
+	if entries := readLiveRulesFile(idxLivePath); len(entries) != 0 {
 		t.Fatalf("subagent/spawned runs wrote index live_rules.jsonl: %+v", entries)
 	}
-	memEntries, _, memErr := sources.ReadRepoMemory(sources.RepoMemoryPath(repo))
-	if memErr != nil {
-		t.Fatalf("ReadRepoMemory failed: %v", memErr)
-	}
-	if len(memEntries) != 1 || memEntries[0].ID != "seed-entry" {
-		t.Fatalf("subagent prompt mutated .deja/memory.jsonl: %+v", memEntries)
+	if _, err := os.Stat(filepath.Join(repo, ".deja")); !os.IsNotExist(err) {
+		t.Fatalf("subagent/spawned runs created %s", filepath.Join(repo, ".deja"))
 	}
 
 	// 3. A user-forked Codex session (forked_from_id, Kind=="fork") is NOT a subagent
-	// and still pins an explicit standing rule.
+	// and still pins an explicit standing rule in idxDir/live_rules.jsonl.
 	codexForkID := "019d6234-fork-4000-8000-000000000002"
 	codexForkPath := filepath.Join(codexDayDir, "rollout-2026-11-30T10-05-00-"+codexForkID+".jsonl")
 	codexForkBody := fmt.Sprintf(
@@ -752,7 +668,7 @@ func TestLiveRulesSkipCodexAndCoordSubagents(t *testing.T) {
 		SessionID:      codexForkID,
 		TranscriptPath: codexForkPath,
 	}, "Never bypass fsync in pkg/store/db.go")
-	if entries := readLiveRulesFile(repoLivePath); len(entries) != 1 || entries[0].From != codexForkID {
+	if entries := readLiveRulesFile(idxLivePath); len(entries) != 1 || entries[0].From != codexForkID {
 		t.Fatalf("expected user-forked Codex session to pin live rule, got %+v", entries)
 	}
 }
@@ -993,36 +909,6 @@ func TestOrientHygieneCompactionRadarAndCleanTreeMemoryBudget(t *testing.T) {
 	if len(packet) > compactionRecoveryBytes || strings.Count(packet, "</deja-recall>") != 1 {
 		t.Fatalf("compactionRecovery broke budget/frame (len=%d):\n%s", len(packet), packet)
 	}
-
-	// 3. repoMemoryBlock tightens untargeted clean-tree injection while preserving targeted rows.
-	var entries []sources.RepoEntry
-	for i := 1; i <= 8; i++ {
-		targetNote := fmt.Sprintf("Architectural note number %d explaining general repository workflow conventions and style guidelines across packages for reviewers.", i)
-		if i == 8 {
-			targetNote = "Rule 8 applies to pkg/target.go and verifies targeted ranking still keeps matched file rules."
-		}
-		entries = append(entries, sources.RepoEntry{
-			ID:       fmt.Sprintf("e00000000%d", i),
-			Kind:     "rejected",
-			Text:     targetNote,
-			From:     "deja 2026-03-01",
-			Sessions: i,
-		})
-	}
-	if _, err := sources.AddRepoEntries(proj, entries); err != nil {
-		t.Fatal(err)
-	}
-	cleanBlock := repoMemoryBlock(proj, policy.Load())
-	if gotRows := strings.Count(cleanBlock, "  · ["); gotRows > 3 {
-		t.Fatalf("clean-tree repoMemoryBlock emitted %d rows, want <= 3:\n%s", gotRows, cleanBlock)
-	}
-	if gotRunes := utf8.RuneCountInString(cleanBlock); gotRunes > 680 {
-		t.Fatalf("clean-tree repoMemoryBlock runes = %d, want <= 680:\n%s", gotRunes, cleanBlock)
-	}
-	targetedBlock := repoMemoryBlock(proj, policy.Load(), "pkg/target.go")
-	if !strings.Contains(targetedBlock, "pkg/target.go") {
-		t.Fatalf("targeted repoMemoryBlock dropped matched pkg/target.go entry:\n%s", targetedBlock)
-	}
 }
 
 func TestConversationalMetaPromptSilenceAndSingleSessionFileGuard(t *testing.T) {
@@ -1121,54 +1007,30 @@ func TestConversationalMetaPromptSilenceAndSingleSessionFileGuard(t *testing.T) 
 	}
 }
 
-func TestReadOnlyShellCommandCompoundAndDejaGuard(t *testing.T) {
-	tmp := hermeticEnv(t)
-	repo := filepath.Join(tmp, "repo")
-	if err := os.MkdirAll(filepath.Join(repo, ".git"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(filepath.Join(repo, ".deja"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	entry := `{"kind":"rejected","text":"Never edit .deja/memory.jsonl by hand.","files":[".deja/memory.jsonl"],"date":"2026-11-01"}` + "\n"
-	if err := os.WriteFile(filepath.Join(repo, ".deja", "memory.jsonl"), []byte(entry), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	pol := policy.Load()
-
+func TestReadOnlyShellCommandCompound(t *testing.T) {
 	readOnlyCmds := []string{
-		"DEJA_NO_AUTO_INDEX=1 ls -la .deja/memory.jsonl; ps -ef",
-		"if ps -p 123 >/dev/null 2>&1; then wc -l .deja/memory.jsonl; fi",
-		"stat .deja/memory.jsonl && head -n 5 .deja/memory.jsonl",
-		"(ls -la .deja/memory.jsonl && stat .deja/memory.jsonl)",
-		"rg '$(keep)' .deja/memory.jsonl",
+		"DEJA_NO_AUTO_INDEX=1 ls -la README.md; ps -ef",
+		"if ps -p 123 >/dev/null 2>&1; then wc -l README.md; fi",
+		"stat README.md && head -n 5 README.md",
+		"(ls -la README.md && stat README.md)",
+		"rg '$(keep)' README.md",
 	}
 	for _, cmd := range readOnlyCmds {
 		if !isReadOnlyShellCommand(cmd) {
 			t.Errorf("isReadOnlyShellCommand(%q) = false, want true", cmd)
 		}
-		if got := repoMemoryDecisionForCommand(repo, cmd, pol); got != "" {
-			t.Errorf("repoMemoryDecisionForCommand(%q) = %q, want empty suppression", cmd, got)
-		}
 	}
 
-	mutatingCmds := []struct {
-		cmd       string
-		wantGuard bool
-	}{
-		{"if true; then rm .deja/memory.jsonl; fi", true},
-		{"cp a .deja/memory.jsonl", true},
-		{"echo '{}' >> .deja/memory.jsonl", true},
-		{"ls $(rm .deja/memory.jsonl)", true},
-		{"find .deja -name 'memory.jsonl' -delete", false},
+	mutatingCmds := []string{
+		"if true; then rm foo.txt; fi",
+		"cp a foo.txt",
+		"echo '{}' >> foo.txt",
+		"ls $(rm foo.txt)",
+		"find . -name 'foo.txt' -delete",
 	}
-	for _, tc := range mutatingCmds {
-		if isReadOnlyShellCommand(tc.cmd) {
-			t.Errorf("isReadOnlyShellCommand(%q) = true, want false", tc.cmd)
-		}
-		got := repoMemoryDecisionForCommand(repo, tc.cmd, pol)
-		if tc.wantGuard && !strings.Contains(got, "Never edit .deja/memory.jsonl") {
-			t.Errorf("repoMemoryDecisionForCommand(%q) = %q, want .deja guard", tc.cmd, got)
+	for _, cmd := range mutatingCmds {
+		if isReadOnlyShellCommand(cmd) {
+			t.Errorf("isReadOnlyShellCommand(%q) = true, want false", cmd)
 		}
 	}
 }
@@ -1217,9 +1079,7 @@ func TestCLIReadCommandsDoNotBlockOnHeldIndexLock(t *testing.T) {
 	}{
 		{"how", func(buf *bytes.Buffer) error { return runHow(dir, []string{"test"}, buf) }, "go test"},
 		{"fix", func(buf *bytes.Buffer) error { return runFix(dir, []string{"undefined: foo"}, buf) }, "go test ./pkg/foo"},
-		{"tests", func(buf *bytes.Buffer) error { return runTests(dir, nil, buf) }, "run"},
-		{"recap", func(buf *bytes.Buffer) error { return runRecap(dir, nil, buf) }, "table-driven"},
-		{"wip", func(buf *bytes.Buffer) error { return runWIP(dir, nil, buf) }, "go test"},
+		{"handoff", func(buf *bytes.Buffer) error { return runHandoff(dir, []string{"--json"}, buf) }, "go test"},
 	}
 
 	for _, tc := range cases {

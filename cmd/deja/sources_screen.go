@@ -81,7 +81,7 @@ func sourcesScreen(tsv string, colour bool, width int) string {
 	}
 	var b strings.Builder
 	if len(rows) == 0 {
-		fmt.Fprintf(&b, "no sessions in the %s deja reads — `deja sources | cat` lists them\n", doctorCount(total, "store"))
+		fmt.Fprintf(&b, "no sessions in the %s deja reads — `deja doctor --sources` lists them\n", doctorCount(total, "store"))
 		return b.String()
 	}
 	head := row{name: "store", sessions: "sessions", messages: "messages", size: "size", location: "location"}
@@ -111,7 +111,7 @@ func sourcesScreen(tsv string, colour bool, width int) string {
 		}
 	}
 	if empty > 0 {
-		line := doctorCount(empty, "more store") + " with no sessions — `deja sources | cat` lists every store"
+		line := doctorCount(empty, "more store") + " with no sessions — `deja doctor --sources` lists every store"
 		for _, l := range wrapHanging(line, width, 2) {
 			b.WriteString(l + "\n")
 		}

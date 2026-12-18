@@ -1086,17 +1086,13 @@ func harnessTable() []Harness { //nolint:funlen // one entry per supported harne
 			// the repositories deja has been run in. A repo file is read
 			// whole: a merge or a deleted line rewrites it.
 			Name:  "deja",
-			Load:  func() []model.Session { return append(LoadNotes(), LoadRepoMemory()...) },
-			Files: func() []string { return append(NotesFiles(), RepoMemoryFiles()...) },
+			Load:  LoadNotes,
+			Files: NotesFiles,
 			Kinds: []FileKind{{
 				Name:      "deja",
 				Match:     IsNotesFile,
 				Parse:     fullParse(ParseNotesFile),
 				ParseFrom: offsetParse(ParseNotesFileFromOffset),
-			}, {
-				Name:  "deja-repo",
-				Match: IsRepoMemoryFile,
-				Parse: fullParse(ParseRepoMemoryFile),
 			}},
 		},
 	}

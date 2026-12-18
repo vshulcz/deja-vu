@@ -16,32 +16,6 @@ import (
 	"time"
 )
 
-// warmup threw its arguments away, so `deja warmup --rebuild` ran the ordinary
-// incremental build, said nothing and exited 0; the rebuild lives on
-// `deja index --rebuild` (#4109).
-func TestWarmupRefusesArguments(t *testing.T) {
-	withTempStores(t)
-	for _, tc := range []struct {
-		arg  string
-		want string
-	}{
-		{"--rebuild", "deja index --rebuild"},
-		{"-rebuild", "deja index --rebuild"},
-		{"--rebuld", "deja index --rebuild"},
-		{"--json", "takes no arguments"},
-		{"extra", "takes no arguments"},
-	} {
-		_, err := captureRun(t, "warmup", tc.arg)
-		if err == nil {
-			t.Errorf("warmup %s was accepted", tc.arg)
-			continue
-		}
-		if !strings.Contains(err.Error(), tc.want) || !strings.Contains(err.Error(), tc.arg) {
-			t.Errorf("warmup %s said %v, want it to name %q and %q", tc.arg, err, tc.arg, tc.want)
-		}
-	}
-}
-
 // version ignored its arguments too; harmless, but it is the same trap (#4109).
 func TestVersionRefusesArguments(t *testing.T) {
 	for _, cmd := range []string{"version", "--version", "-version"} {
@@ -273,9 +247,9 @@ func TestWarmupNamesTheDirectoryWhenTheIndexCannotBeWritten(t *testing.T) {
 	t.Cleanup(func() { _ = os.Chmod(parent, 0o755) })
 	t.Setenv("DEJA_INDEX_DIR", idx)
 
-	_, err := captureRun(t, "warmup")
+	_, err := captureRun(t, "index")
 	if err == nil {
-		t.Fatal("warmup on an unwritable index directory succeeded")
+		t.Fatal("index on an unwritable index directory succeeded")
 	}
 	got := err.Error()
 	if strings.Contains(got, ".lock") || strings.Contains(got, "permission denied") {
@@ -309,7 +283,7 @@ func TestDoctorSaysTheIndexLocationIsNotWritable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(out, "not built (run `deja warmup`)") {
+	if strings.Contains(out, "not built (run `deja index`)") || strings.Contains(out, "not built (run `deja warmup`)") {
 		t.Errorf("sends the reader to a command that cannot run here:\n%s", out)
 	}
 	if !strings.Contains(out, parent+" is not writable") {
