@@ -306,6 +306,7 @@ func (s *JSONMCPSpec) Wire() (WireResult, error) {
 		PreservedDisabled: preserved,
 		DisabledFor:       disabledFor,
 		PrevEntry:         existingEntry,
+		Entry:             merged,
 	}, nil
 }
 

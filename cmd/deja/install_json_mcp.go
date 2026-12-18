@@ -301,23 +301,64 @@ func commandListRunsMCP(words []any) bool {
 	return false
 }
 
+// isPortableDejaToken reports whether tok is a bare PATH-based deja binary name
+// without a directory separator (not deja-hook or a path like /bin/deja).
+func isPortableDejaToken(tok string) bool {
+	tok = strings.Trim(strings.TrimSpace(tok), `"'`)
+	if tok == "" || strings.ContainsAny(tok, `/\`) {
+		return false
+	}
+	return strings.EqualFold(tok, "deja") || strings.EqualFold(tok, "deja.exe")
+}
+
+// portablePathCommand reports whether an existing MCP entry invokes deja via
+// PATH rather than a machine-specific absolute or relative path.
+func portablePathCommand(entry map[string]any) bool {
+	cmd := entryCommandName(entry)
+	if isPortableDejaToken(cmd) {
+		return true
+	}
+	if !strings.EqualFold(cmd, "cmd") && !strings.EqualFold(cmd, "cmd.exe") {
+		return false
+	}
+	args, ok := entry["args"].([]any)
+	if !ok || len(args) < 2 {
+		return false
+	}
+	flag, ok := args[0].(string)
+	if !ok || !strings.EqualFold(flag, "/c") {
+		return false
+	}
+	bin, ok := args[1].(string)
+	return ok && isPortableDejaToken(bin)
+}
+
 // mergeDejaEntry writes deja's wiring onto the entry that was already there.
 // deja owns the command, the args and the type; an env pointing at a store on
 // another disk, a timeout, a `disabled` the reader set — those are theirs, and
 // replacing the whole entry threw them away on every reinstall (#2479).
 func mergeDejaEntry(prev any, entry map[string]any) (map[string]any, string) {
-	note := replacedEntryNote(prev, entry)
 	old, ok := prev.(map[string]any)
 	// Only onto an entry that was deja's. Keeping the fields of somebody
 	// else's entry — a `url` of a remote server, an env built for another
 	// program — would leave a mixed shape whose client has to guess which half
 	// to believe.
 	if !ok || !entryRunsDeja(old) {
-		return entry, note
+		return entry, replacedEntryNote(prev, entry)
 	}
 	out := make(map[string]any, len(old)+len(entry))
 	maps.Copy(out, old)
 	maps.Copy(out, entry)
+	// Preserve a portable PATH-based command (`deja`) instead of overwriting it
+	// with the current machine's absolute binary path (#6769).
+	if portablePathCommand(old) {
+		if cmd, hasCmd := old["command"]; hasCmd {
+			out["command"] = cmd
+		}
+		if args, hasArgs := old["args"]; hasArgs {
+			out["args"] = args
+		}
+	}
 	// deja owns how the entry is launched, and it writes that at the top level.
 	// An entry written in the nested shape kept its `transport` beside the
 	// command deja had just written, and a client that prefers the nested one
@@ -327,6 +368,7 @@ func mergeDejaEntry(prev any, entry map[string]any) (map[string]any, string) {
 	if _, ok := out["command"]; ok {
 		delete(out, "transport")
 	}
+	note := replacedEntryNote(prev, out)
 	if entrySwitchedOff(out) {
 		// Switching it back on silently would undo a decision deja was not
 		// asked to revisit; leaving it off without a word looks like a install

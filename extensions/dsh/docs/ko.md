@@ -44,7 +44,7 @@ npx @vshulcz/deja-vu sources
 | `deja_remember` | 반복 확인을 줄이기 위한 결정 기록 |
 
 - **`/deja <...>` 명령**: 입력창에서 조건 필터와 함께 즉시 검색합니다.
-- **실행 모드 지원**: `deja install dsh-auto` 및 `dsh web`(`tui`, `headless`, `sdk` 포함)과 연동되며 YAML 설정의 `autoRecall: false`로 자동 삽입을 끌 수 있습니다.
+- **실행 모드 지원**: `deja install dsh-auto` 및 `dsh web`(`tui`, `headless`, `sdk` 포함)과 연동되며 YAML 설정의 `autoRecall: false`로 자동 삽입을 끌 수 있습니다(`autoFileNotes: true` / `autoFailureNotes: true`로 파일 및 실패 명령 메모만 유지 가능).
 
 ## 검색 단축키 및 제어
 
@@ -93,4 +93,4 @@ git을 통해 `.deja/memory.jsonl`에 검증된 프로젝트 결정 사항과 �
 
 [deja-vu](https://github.com/vshulcz/deja-vu)의 일부입니다. MIT.
 
-<!-- source-sha256: c62e362820060fb7 -->
+<!-- source-sha256: 46c3ca834635bbab -->
