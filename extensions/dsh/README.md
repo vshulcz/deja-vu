@@ -100,10 +100,12 @@ panel from these files; with both installed you get one panel.
     - id: deja
       name: dsh-deja
       config:
-        autoRecall: false   # keep tools, /deja and manual search
+        autoRecall: false       # stop turn-start prompt recall + session-start digest
+        autoFileNotes: true     # optional: keep read/edit/write file notes
+        autoFailureNotes: true  # optional: keep failed-command notes
 ```
 
-`deja_*` tools, `/deja`, tool notes, and search run asynchronously off DSH's main thread. Turn-start injection (`deja:project` and `deja:recall`) uses DSH's synchronous `systemPrompt.context` hook (capped at 3 s); set `autoRecall: false` on slow disks or multi-GB stores under heavy concurrent writes if turn assembly should never wait on disk I/O.
+`deja_*` tools, `/deja`, tool notes, and search run asynchronously off DSH's main thread. Turn-start injection (`deja:project` and `deja:recall`) uses DSH's synchronous `systemPrompt.context` hook (capped at 3 s); set `autoRecall: false` on slow disks or multi-GB stores under heavy concurrent writes if turn assembly should never wait on disk I/O (and optionally set `autoFileNotes: true` / `autoFailureNotes: true` to keep point-of-action tool notes enabled).
 
 ## Search controls
 

@@ -698,14 +698,14 @@ function watchCompaction(ctx, compacted) {
 // the file, a bash that exited non-zero gets the fix this machine found for
 // that error before. The before-seam, tools/execute, has no channel to the
 // model.
-function toolNotes(ctx) {
+function toolNotes(ctx, opts = { fileNotes: true, failureNotes: true }) {
   if (typeof ctx.on !== "function") return;
   try {
     ctx.on("tools/post-execute", async (exec, result, next) => {
       const decision = await next();
       try {
         if (!decision || decision.kind !== "accept" || !exec) return decision;
-        const note = await toolNote(exec, result);
+        const note = await toolNote(exec, result, opts);
         if (!note) return decision;
         return {
           ...decision,
@@ -752,13 +752,14 @@ function sessionEnds(ctx) {
   } catch {}
 }
 
-async function toolNote(exec, result) {
+async function toolNote(exec, result, opts = { fileNotes: true, failureNotes: true }) {
   const args = exec.arguments || {};
   const base = { session_id: sessionId(exec.agent), cwd: sessionCwd(exec.agent) };
   const editFields = {};
   if (args.old_string || args.old_str) editFields.old_string = String(args.old_string || args.old_str);
   if (args.new_string || args.new_str || args.content || args.file_text) editFields.new_string = String(args.new_string || args.new_str || args.content || args.file_text);
   if ((exec.name === "read" || exec.name === "edit" || exec.name === "write") && args.file_path) {
+    if (!opts.fileNotes) return "";
     const req = { tool_name: exec.name, tool_input: { file_path: String(args.file_path), ...editFields }, plain: true, ...base };
     const ext = await runExtAsync("tool-before", req, base.cwd);
     if (ext !== null) return ext.ok ? (ext.context || "") : "";
@@ -766,6 +767,7 @@ async function toolNote(exec, result) {
   }
   // The profile's other editor names the file "path"; view is its read.
   if (exec.name === "str_replace_editor" && args.path) {
+    if (!opts.fileNotes) return "";
     const tName = args.command === "view" ? "read" : "edit";
     const req = { tool_name: tName, tool_input: { file_path: String(args.path), ...editFields }, plain: true, ...base };
     const ext = await runExtAsync("tool-before", req, base.cwd);
@@ -774,6 +776,7 @@ async function toolNote(exec, result) {
   }
   // pwsh is the Windows shell, with the same markers.
   if (exec.name === "bash" || exec.name === "pwsh") {
+    if (!opts.failureNotes) return "";
     const status = exitStatus(resultText(result));
     if (!(result && result.isError) && !status.failed) return "";
     const shellName = exec.name === "pwsh" ? "powershell" : "bash";
@@ -869,8 +872,10 @@ function apply(ctx, config) {
     autoDigest(ctx, board);
     autoRecall(ctx, board);
     notesRoute(ctx, board);
-    toolNotes(ctx);
     sessionEnds(ctx);
+  }
+  if (adds.fileNotes || adds.failureNotes) {
+    toolNotes(ctx, adds);
   }
 }
 
