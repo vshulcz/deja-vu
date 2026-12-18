@@ -14,8 +14,7 @@
       "name": "codex",
       "state": "missing",
       "paths": [
-        "<tmp>/codex",
-        "<tmp>/xcode-codex"
+        "<tmp>/codex"
       ],
       "files": 0,
       "indexed_sessions": 0
