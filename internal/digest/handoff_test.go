@@ -1,9 +1,12 @@
 package digest
 
 import (
+	"encoding/json"
 	"fmt"
 	"github.com/vshulcz/deja-vu/internal/model"
 	"github.com/vshulcz/deja-vu/internal/sources"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -384,5 +387,70 @@ func TestAHandoffCarriesTheLatestConclusionsNotTheFirst(t *testing.T) {
 	}
 	if strings.Contains(out, "Repository freshness") {
 		t.Errorf("a handoff printed a freshness line nothing measured:\n%s", out)
+	}
+}
+
+// An Antigravity answer in Chinese markdown, read the way `deja handoff` reads
+// it: through the transcript parser. The bullets under each heading quote code
+// between Chinese clauses and the listing rule dropped them, so the handoff
+// kept "### 3. 为什么这么改" with nothing under it and lost the one fact asked
+// for, the version the dependency moved to.
+func TestAntigravityChineseAnswerSurvivesHandoff(t *testing.T) {
+	answer := strings.Join([]string{
+		"déjà vu: 上次修 `npm run type-check` 的排查记录（`vue-tsc@1.8.27` 与 `typescript@5.8.3` 不兼容，升级 `vue-tsc` 至 `^2.2.12`） — used it (deja:6f1c2a9e-0000-4000-8000-000000000001)",
+		"",
+		"### 1. 根本原因",
+		"**`vue-tsc@1.8.27` 与实际安装的 `typescript@5.8.3` 不兼容。**",
+		"",
+		"- TypeScript 5.7+ 调整了内部结构：当前项目里的 [tsc.js](file:///home/u/work/app/node_modules/typescript/lib/tsc.js#L1-L8) 变成了一个仅 8 行的 shim，真正的编译器代码移到了 `_tsc.js`。",
+		"",
+		"### 2. 当时改了哪些依赖",
+		"- **[package.json](file:///home/u/work/app/package.json#L52)**：仅改动一个直接开发依赖，将 `devDependencies.vue-tsc` 从 `^1.8.22` 升级为 `^2.2.12`（`typescript` 的版本范围 `^5.3.2` 及实际安装的 `5.8.3` 保持不变）。",
+		"- 没有修改任何业务代码或 `tsconfig` 配置。",
+		"",
+		"### 3. 为什么这么改",
+		"- 新版 `vue-tsc@2.2.12` 依赖的 `@volar/typescript@2.4.15` 在 [runTsc.js](file:///home/u/work/app/node_modules/@volar/typescript/lib/quickstart/runTsc.js#L24-L41) 中专门兼容了 TypeScript 5.7+ 的 `tsc.js` shim。",
+		"- 相比降级/锁死 TypeScript（会丢失新版 TS 的特性和修复）或手动 patch `node_modules`，升级 `vue-tsc` 是改动最小、且能保留当前 TypeScript `5.8.3` 与现有类型检查配置的方案。",
+	}, "\n")
+	var body strings.Builder
+	for _, rec := range []map[string]any{
+		{"source": "USER_EXPLICIT", "type": "USER_INPUT", "created_at": "2026-12-18T10:06:44Z",
+			"content": "<USER_REQUEST>\n前面修 npm run type-check 报错的时候，根本原因是什么？当时改了哪些依赖、为什么这么改？\n</USER_REQUEST>"},
+		{"source": "MODEL", "type": "PLANNER_RESPONSE", "created_at": "2026-12-18T10:06:50Z",
+			"tool_calls": []map[string]any{{"name": "run_command", "args": map[string]any{"CommandLine": "git diff package.json", "Cwd": "/home/u/work/app"}}}},
+		{"source": "MODEL", "type": "GENERIC", "status": "DONE", "created_at": "2026-12-18T10:06:51Z",
+			"content": "Command exited with code 0.\n\nCommand output:\n M package.json"},
+		{"source": "MODEL", "type": "PLANNER_RESPONSE", "created_at": "2026-12-18T10:07:15Z", "content": answer},
+	} {
+		line, err := json.Marshal(rec)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body.Write(line)
+		body.WriteByte('\n')
+	}
+	path := filepath.Join(t.TempDir(), "transcript.jsonl")
+	if err := os.WriteFile(path, []byte(body.String()), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	sessions, err := sources.ParseAntigravityFile(path)
+	if err != nil || len(sessions) != 1 {
+		t.Fatalf("ParseAntigravityFile: %d sessions, err %v", len(sessions), err)
+	}
+	s := sessions[0]
+
+	_, stopped, ok := strings.Cut(Handoff(s, 6*1024), "## Where it stopped")
+	if !ok {
+		t.Fatal("the handoff has no \"Where it stopped\" section")
+	}
+	for _, tt := range []struct{ name, want string }{
+		{"the version bump under the second heading", "从 `^1.8.22` 升级为 `^2.2.12`"},
+		{"the first bullet under the third heading", "`@volar/typescript@2.4.15`"},
+		{"the second bullet under the third heading", "升级 `vue-tsc` 是改动最小"},
+		{"the bullet under the first heading", "真正的编译器代码移到了 `_tsc.js`"},
+	} {
+		if !strings.Contains(stopped, tt.want) {
+			t.Errorf("Where it stopped lost %s (%q):\n%s", tt.name, tt.want, stopped)
+		}
 	}
 }
