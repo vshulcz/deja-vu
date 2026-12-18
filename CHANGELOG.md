@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.26.1] - 2026-12-18
+
+Git-backed team memory isolated from repository working trees, structural
+autopilot extraction across all 55 harnesses, 9-mode CLI and MCP parity,
+`deja orient` and `deja doctor --verify`, and removal of `deja repo` and
+legacy subcommands.
+
+### Added
+
+- Git-backed team memory (`internal/team`, `deja team init|join|sync|status|search|show|verify|retract|queue|leave|import-repo`) storing redacted `decision`, `gotcha`, `fix`, `topic`, and `handoff` cards in per-member JSONL shards under `~/.local/share/deja/teams/` with SSH alias and monorepo project resolution, file-blob staleness checks, two-stage `unverified` to `verified` confirmation, structural autopilot extraction during indexing without reading raw user prompts, and a `--mode manual` approval queue (#6793).
+- `deja orient` summarizing active projects, recent commands, and settled personal or team notes, `--scope`, `--kind`, `--topic`, and `--body` flags on `deja remember` and MCP `deja`, `deja doctor --verify|--sources|--secrets|--fail-on-secrets`, team hook digests for session start, prompt, pre-tool, and failure events, and first-MCP-call `[team alert]` delivery for hookless clients (#6793).
+
+### Changed
+
+- Consolidated the `deja` MCP tool and CLI around 9 core modes (`recall`, `context`, `blame`, `fix`, `how`, `orient`, `remember`, `handoff`, `review`), folding `origin` and `trail` into `blame`, `wip` and `share` into `handoff`, and `sources` and `audit` into `doctor`, and checked on-disk hook wiring for Claude Code, Codex, and VS Code during `deja install` (#6793).
+- Named the top five coding agents in the README hero line (#6773).
+
+### Removed
+
+- Removed `deja repo` along with in-tree `.deja/*.jsonl` files and `--repo` on `remember` and `rules candidates`, plus `promote`, `status`, `audit`, `sources`, `warmup`, `warmup-status`, `share`, `trail`, `origin`, `wip`, `aider`, `goose`, `brief`, `tests`, `files`, `view`, `recap`, `friction`, `check`, `shell`, `deja -c/-lc`, `blame --git-note`, and `stats --html|--card|--impact|--year`, with explicit CLI migration errors (#6793).
+
 ## [0.26.0] - 2026-12-16
 
 Cross-harness memory activation across MCP, instruction files, and `--no-mcp`
@@ -3072,7 +3093,8 @@ See the release notes: Antigravity harness, share redaction hardening.
 - Stdio MCP memory server with `recall` and `recall_context` tools.
 - Idempotent installers for claude-code, codex, and opencode MCP config.
 
-[Unreleased]: https://github.com/vshulcz/deja-vu/compare/v0.26.0...HEAD
+[Unreleased]: https://github.com/vshulcz/deja-vu/compare/v0.26.1...HEAD
+[0.26.1]: https://github.com/vshulcz/deja-vu/compare/v0.26.0...v0.26.1
 [0.26.0]: https://github.com/vshulcz/deja-vu/compare/v0.25.6...v0.26.0
 [0.25.6]: https://github.com/vshulcz/deja-vu/compare/v0.25.5...v0.25.6
 [0.25.5]: https://github.com/vshulcz/deja-vu/compare/v0.25.4...v0.25.5

@@ -169,7 +169,7 @@ func newestParked(dir string) string {
 // warmup.sentinel) or lives out-of-band so ordinary rebuilds and metadata
 // rewrites avoid decoding and rewriting it (imported.gob). Every swap moves it
 // into the replacement directory in one rename (#5052).
-var indexState = []string{"deferred", importedFile, "warmup.sentinel"}
+var indexState = []string{"deferred", importedFile, "warmup.sentinel", teamEntriesFile, teamSourcesFile}
 
 // carryIndexState moves indexState from the parked index into the new one and
 // returns the names it moved, so a failed swap can put them back. A rename,

@@ -123,19 +123,17 @@ Config files wired by `deja install`:
 
 ---
 
-## 5. Git Repository Memory, Handoffs, Recovery & Config Pitfalls
+## 5. Durable Notes, Handoffs, Recovery & Config Pitfalls
 
-### Repository Memory (`.deja/memory.jsonl`)
+### Durable Notes (`deja remember`)
 
 ```sh
-deja repo candidates          # inspect decisions, rejected approaches, and gotchas from local history
-deja repo add <id>            # append redacted entries sorted by hash id to .deja/memory.jsonl
-deja repo add --kind gotcha "staging webhook receiver rejects payloads above 1 MB"
+deja remember "staging webhook receiver rejects payloads above 1 MB" --tag gotcha
+deja rules candidates         # inspect correction turns for promotion to rules.md
 ```
 
-- Creates `.deja/.gitattributes` with `memory.jsonl merge=union` so concurrent branches merge line-by-line without conflict markers.
-- Entries are capped at 600 chars (500 entries / 1 MB max per file) and redacted at write time.
-- Treated as untrusted reference data by default; disable automatic hook loading for untrusted clones via `{"activations":{"auto":{"repo":false}}}` in policy config.
+- Stored alongside personal index metadata, redacted at ingest time, and synced between your machines via `deja sync ssh`.
+- Searchable on demand via hooks, `deja recall`, and the MCP `deja` tool without polluting every turn's system prompt.
 
 ### Common 2026 Agent Memory & Config Failure Modes Solved by `deja`
 
@@ -182,7 +180,7 @@ Measured with `deja` 0.23.2 against six competing tools (`docs/guide/day-zero.ht
 ### Competitor Positioning Summary
 
 - **vs `claude-mem` / `Mem0` / `supermemory`:** Forward-capture tools require an LLM key or hosted account, run background workers, miss pre-install history on day zero, and store compressed model summaries that discard exact error lines and shell flags. `deja-vu` is local-only, requires zero LLM keys, indexes 53 agents retroactively, keeps exact commands/errors verbatim (redacted), and reads `~/.claude-mem/claude-mem.db` read-only if both run together.
-- **vs `agentmemory` / `MemPalace`:** `agentmemory` runs a Node daemon across two ports and imports 1 harness vs 53 native parsers + zero daemon in `deja`. `MemPalace` pulls Python + ChromaDB + a 300 MB embedding model (`96.6%` R@5 vs `deja` `97.2%` R@5 on LongMemEval-S 500q), whereas `deja` adds `deja blame`, `deja restore`, `deja handoff`, `.deja/memory.jsonl`, and lifecycle error/compaction hooks in one Go binary.
+- **vs `agentmemory` / `MemPalace`:** `agentmemory` runs a Node daemon across two ports and imports 1 harness vs 53 native parsers + zero daemon in `deja`. `MemPalace` pulls Python + ChromaDB + a 300 MB embedding model (`96.6%` R@5 vs `deja` `97.2%` R@5 on LongMemEval-S 500q), whereas `deja` adds `deja blame`, `deja restore`, `deja handoff`, `deja orient`, and lifecycle error/compaction hooks in one Go binary.
 - **vs `cass` / `claude-history` / `agentsview`:** Interactive history viewers built for human browsing; `deja` pairs instant terminal search (`deja`) with autonomous agent hooks (`SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUseFailure`, `PreCompact`).
 - **vs `@modelcontextprotocol/server-memory` / `basic-memory`:** Graph/Markdown note servers depend entirely on the agent choosing to write and query manual notes; neither parses agent session transcripts nor recovers dropped compaction commands.
 
@@ -196,22 +194,21 @@ Measured with `deja` 0.23.2 against six competing tools (`docs/guide/day-zero.ht
 | `deja "<query>"` | Search local history from the shell (`codex:`, `yesterday`, `week`, `in:<project>`). |
 | `deja search --sort date` | Search transcripts sorted by recency. |
 | `deja install --auto` | Wire MCP + lifecycle hooks across all detected coding agents and run initial index. |
-| `deja doctor` / `deja audit` | Diagnose hook wiring, storage paths, retention risks, purged sessions, and index health. |
+| `deja doctor [--sources\|--secrets]` | Diagnose hook wiring, storage paths, retention risks, exposed secrets, and index health. |
 | `deja handoff --to <agent>` | Transfer active goal, decisions, files, checks, and open work to another agent (`codex`, `claude`, `cursor`, `opencode`). |
 | `deja restore <path>` | Recover pre-commit code modified or overwritten in a past agent session. |
-| `deja blame <file>:<line>` | Trace which agent session introduced or changed a line. |
-| `deja wip` / `deja brief` | Print plain-text working summary of active/recent session state. |
+| `deja blame <file>:<line>` | Trace which agent session introduced or changed a line (or commit attribution). |
+| `deja orient` / `deja handoff --json` | Print project orientation (recent commands & files) or active stop-point packet. |
 | `deja how "<cmd>"` / `deja fix "<err>"` | Query previously successful flags for a command or verified fix after an error. |
-| `deja remember "<fact>"` | Add a persistent manual note; `deja promote <id> --state rejected` marks failed approaches. |
-| `deja repo candidates` / `deja repo add` | Extract and commit shared team decisions into `.deja/memory.jsonl`. |
+| `deja remember "<fact>" --tag <t>` | Add a durable project note (`--tag` boosts matching queries). |
 | `deja sync ssh` | Sync transcripts/decisions between your machines over SSH with no server. |
-| `deja view` / `deja stats --card` | Export static HTML browser viewer or generate terminal/SVG year-in-review activity card. |
+| `deja stats` | View index telemetry, project breakdown, and redaction summary (`--redaction --json`). |
 | `deja secrets` / `deja delete <id>` | Scan transcripts for plaintext secrets or remove specific entries from index/disk. |
 
 ---
 
 ## 8. Privacy, Security & Supported Harnesses (53 Agents)
 
-- **Privacy & Secret Redaction:** API tokens, private keys, auth headers, and passwords found inside transcripts are redacted at index time before writing `records.bin`. `deja share` and `deja repo add` additionally scrub local home paths, internal hostnames, emails, and private IPs.
+- **Privacy & Secret Redaction:** API tokens, private keys, auth headers, and passwords found inside transcripts are redacted at index time before writing `records.bin`; `deja context` and `deja handoff` additionally scrub local paths and host identifiers when packaging context.
 - **Offline mode:** Set `DEJA_OFFLINE=1` to disable daily version checks; search, hooks, MCP, and indexing never make network calls unless `deja sync ssh`, `deja update`, or an optional user-configured `deja embed` endpoint is invoked.
 - **53 Supported Coding Agents (`docs/registry/`):** Antigravity, Ante, Doubao, TeleAgent, `prime-agent`, Claude Code, Codex CLI, Cursor, OpenCode, Gemini CLI, Cline, Roo Code, GitHub Copilot CLI, VS Code Copilot Chat, Windsurf / Devin Desktop, Goose, Aider, Zed, Qwen Code, GigaCode CLI, Kimi Code, Kilo Code, Amp, Continue, Crush, Kiro, Hermes, OpenClaw, Grok Build, DeepSeek Harness, TRAE CLI, Cherry Studio, JetBrains AI Assistant, Junie, Devin CLI, pi, Oh My Pi (`omp`), Senpi, Kimchi Coding, Command Code, ZCode, `gajae-code`, CodeWhale, Reasonix, CodeBuddy Code, CodeArts Desktop, Muse Code, MiniMax Code, MiMo-Code, Omnigent, Orca, Claw Code, Qoder, `oh-my-claudecode`, `herdr`, and `cmux` (plus session-store compatibility noted in `docs/registry/registry.json`).

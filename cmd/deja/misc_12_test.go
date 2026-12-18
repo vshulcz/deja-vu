@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"github.com/vshulcz/deja-vu/internal/bench"
 	"github.com/vshulcz/deja-vu/internal/embed"
@@ -337,23 +336,8 @@ func TestRulesCandidatesProjectAndRepoScope(t *testing.T) {
 		t.Fatalf("--project other = %+v, want p2 only", got)
 	}
 
-	repo := filepath.Join(t.TempDir(), "proj")
-	if err := os.MkdirAll(filepath.Join(repo, ".git"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("DEJA_REPO_DIR", repo)
-	got = runCandidatesJSON(t, "--repo")
-	if len(got) != 1 || got[0].SessionID != "p1" {
-		t.Fatalf("--repo = %+v, want p1 only", got)
-	}
-
 	if _, err := captureRun(t, "rules", "candidates", "--project"); err == nil {
 		t.Fatal("want error for missing --project value")
-	}
-	t.Setenv("DEJA_REPO_DIR", "")
-	t.Chdir(t.TempDir())
-	if _, err := captureRun(t, "rules", "candidates", "--repo"); err == nil {
-		t.Fatal("want error for --repo outside a git repo")
 	}
 }
 
@@ -1834,29 +1818,6 @@ func TestSecretsIgnoresTextThatOnlyLooksLikeAMarker(t *testing.T) {
 	}
 }
 
-func TestShareEndsWithBoundaryLine(t *testing.T) {
-	hermeticEnv(t)
-	writeClaudeFixture(t, filepath.Join(os.Getenv("DEJA_CLAUDE_ROOT"), "-tmp-proj", "s.jsonl"), "s1", []string{
-		`{"type":"user","sessionId":"s1","timestamp":"2026-01-02T03:04:05Z","message":{"role":"user","content":"the api broke with token sk-test1234567890abcdefghijklmnop in the header"}}`,
-	})
-	dir := index.DefaultDir()
-	if err := index.Ensure(dir, "", true, nil); err != nil {
-		t.Fatal(err)
-	}
-	stderr := captureStderr(t, func() {
-		var out bytes.Buffer
-		if err := runShare(dir, []string{"s1"}, &out); err != nil {
-			t.Fatal(err)
-		}
-		if strings.Contains(out.String(), "review before sending") {
-			t.Fatal("boundary line must go to stderr, not into the shared text")
-		}
-	})
-	if !strings.Contains(stderr, "pattern redaction is a floor") || !strings.Contains(stderr, "rotate anything that leaked") {
-		t.Fatalf("share must end with the boundary line, got:\n%s", stderr)
-	}
-}
-
 func TestSyncExportPrintsBoundaryLine(t *testing.T) {
 	hermeticEnv(t)
 	writeClaudeFixture(t, filepath.Join(os.Getenv("DEJA_CLAUDE_ROOT"), "-tmp-proj", "s.jsonl"), "s1", []string{
@@ -2012,16 +1973,6 @@ func TestStatsJSONOutputIncludesSemanticSize(t *testing.T) {
 	if !strings.Contains(out, `"sidecar_size": 7`) {
 		t.Fatalf("stats JSON=%s", out)
 	}
-	if err := runStats(index.DefaultDir(), []string{"--json", "--card"}); err == nil {
-		t.Fatal("stats output modes should be exclusive")
-	}
-	card := filepath.Join(tmp, "stats.svg")
-	if err := runStats(index.DefaultDir(), []string{"--card", card, "--harness", "claude", "--project", "none", "--since", "1h", "--role", "user"}); err != nil {
-		t.Fatal(err)
-	}
-	if b, err := os.ReadFile(card); err != nil || !strings.Contains(string(b), "<svg") {
-		t.Fatalf("stats card err=%v content=%q", err, b)
-	}
 	_ = tmp
 }
 
@@ -2054,7 +2005,7 @@ func TestDoctorEmbedAndStatsFilters(t *testing.T) {
 	if got := stats.Filter(ss, search.Options{Role: "system"}); len(got) != 0 {
 		t.Fatalf("role filter retained sessions=%#v", got)
 	}
-	for _, args := range [][]string{{"--since"}, {"--since", "bad"}, {"--card", "--card"}} {
+	for _, args := range [][]string{{"--since"}, {"--since", "bad"}} {
 		if err := runStats(index.DefaultDir(), args); err == nil {
 			t.Fatalf("runStats(index.DefaultDir(), %v) accepted invalid arguments", args)
 		}
@@ -3599,36 +3550,6 @@ func TestShareOutputCarriesNoInvisibleReordering(t *testing.T) {
 	}
 }
 
-// End to end: the escape sequences are dropped upstream in the digest, the
-// invisible reordering here. A share that has been through the whole command
-// must carry neither.
-func TestShareCommandDropsEscapesAndInvisibles(t *testing.T) {
-	withStatsStores(t)
-	claudeRoot := os.Getenv("DEJA_CLAUDE_ROOT")
-	writeClaudeFixture(t, filepath.Join(claudeRoot, "-tmp-secretproj", "sh1.jsonl"), "sh1", []string{
-		`{"type":"user","sessionId":"sh1","timestamp":"2026-05-01T10:00:00Z","message":{"role":"user","content":"AUDITK terminal test \u001b[2J\u001b[31mRED\u202ereversed\u200bzerowidth"}}`,
-		`{"type":"assistant","sessionId":"sh1","timestamp":"2026-05-01T10:01:00Z","message":{"role":"assistant","content":"AUDITK we set the staging config"}}`,
-	})
-	if err := index.Ensure(os.Getenv("DEJA_INDEX_DIR"), "", true, nil); err != nil {
-		t.Fatal(err)
-	}
-	got, err := captureRun(t, "share", "sh1")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, r := range got {
-		if r == '\n' || r == '\t' {
-			continue
-		}
-		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) {
-			t.Errorf("shared document carries %U: %q", r, got)
-		}
-	}
-	if !strings.Contains(got, "AUDITK terminal test") {
-		t.Errorf("share lost the turn entirely:\n%s", got)
-	}
-}
-
 // Joiners are load-bearing in several scripts and in emoji sequences; a share
 // that mangles them to defend against an invisible character has made the
 // wrong trade.
@@ -3662,259 +3583,6 @@ func TestShareDropsInvisibleTagAlphabet(t *testing.T) {
 	}
 	if !strings.Contains(got, "AUDITK deploy with make release.") {
 		t.Errorf("share dropped the visible half: %q", got)
-	}
-}
-
-// promote writes a file with --to; share takes no flags and dropped them, so
-// `deja share <id> --to out.md` printed to the terminal, wrote nothing, and
-// said neither (#1002). A flag in front was taken as the id and indexed
-// before the "no session matches" error (#5014).
-func TestShareRefusesFlagsItCannotHonour(t *testing.T) {
-	tmp := hermeticEnv(t)
-	store := filepath.Join(os.Getenv("DEJA_CLAUDE_ROOT"), "-proj")
-	if err := os.MkdirAll(store, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	rec := `{"type":"user","message":{"role":"user","content":"local work on the ticker window"},"timestamp":"2026-07-11T10:00:00Z","sessionId":"loc","cwd":"/proj"}` + "\n"
-	if err := os.WriteFile(filepath.Join(store, "loc.jsonl"), []byte(rec), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	dir := filepath.Join(tmp, "index.db")
-	if err := index.Ensure(dir, "", false, nil); err != nil {
-		t.Fatal(err)
-	}
-
-	out := filepath.Join(tmp, "out.md")
-	_, err := captureRun(t, "share", "loc", "--to", out)
-	if err == nil {
-		t.Fatalf("share accepted a flag it does not implement, and wrote nothing")
-	}
-	if !strings.Contains(err.Error(), "unknown flag") || !strings.Contains(err.Error(), "promote") {
-		t.Errorf("the refusal does not say what to use instead: %v", err)
-	}
-	if _, statErr := os.Stat(out); statErr == nil {
-		t.Errorf("share wrote a file after refusing")
-	}
-
-	// The flag leads: same refusal, still no file, and before any lookup.
-	_, err = captureRun(t, "share", "--to", out, "loc")
-	if err == nil {
-		t.Fatalf("share accepted a leading flag it does not implement, and wrote nothing")
-	}
-	if !strings.Contains(err.Error(), `unknown flag "--to"`) || !strings.Contains(err.Error(), "promote") {
-		t.Errorf("the refusal does not say what to use instead: %v", err)
-	}
-	if _, statErr := os.Stat(out); statErr == nil {
-		t.Errorf("share wrote a file after refusing a leading flag")
-	}
-
-	// A bare flag is not a session prefix (#5014).
-	_, err = captureRun(t, "share", "--json")
-	if err == nil || !strings.Contains(err.Error(), `unknown flag "--json"`) {
-		t.Errorf("share --json was searched as a session prefix: %v", err)
-	}
-
-	// A second id is refused and named, not dropped (#5076).
-	got, err := captureRun(t, "share", "loc", "extra")
-	if err == nil || err.Error() != `share accepts one session id, got an extra "extra"` {
-		t.Errorf("share with a second id: err=%v out=%q", err, got)
-	}
-	if got != "" {
-		t.Errorf("share printed a digest before refusing a second id:\n%s", got)
-	}
-
-	// The ordinary share is untouched.
-	got, err = captureRun(t, "share", "loc")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(got, "deja share: loc") {
-		t.Errorf("plain share stopped working:\n%s", got)
-	}
-}
-
-func TestShellLayerScripts(t *testing.T) {
-	for _, tc := range []struct {
-		shell string
-		want  string
-	}{
-		{"zsh", "add-zsh-hook preexec _deja_shell_preexec"},
-		{"bash", "trap '_deja_shell_preexec' DEBUG"},
-		{"fish", "function _deja_shell_preexec --on-event fish_preexec"},
-	} {
-		var out, errBuf bytes.Buffer
-		if err := runShell("", []string{tc.shell}, &out, &errBuf); err != nil {
-			t.Fatalf("runShell(%s): %v", tc.shell, err)
-		}
-		if !strings.Contains(out.String(), tc.want) {
-			t.Errorf("runShell(%s) missing %q in:\n%s", tc.shell, tc.want, out.String())
-		}
-		if !strings.Contains(out.String(), "deja shell preexec") || !strings.Contains(out.String(), "deja shell postexec") {
-			t.Errorf("runShell(%s) missing preexec/postexec calls in:\n%s", tc.shell, out.String())
-		}
-	}
-
-	var out, errBuf bytes.Buffer
-	if err := runShell("", nil, &out, &errBuf); err == nil {
-		t.Error("bare `deja shell` succeeded; want usage error")
-	}
-	if err := runShell("", []string{"tcsh"}, &out, &errBuf); err == nil {
-		t.Error("`deja shell tcsh` succeeded; want unsupported shell error")
-	}
-}
-
-func TestShellPreexecAndPostexec(t *testing.T) {
-	seedFallthroughStore(t)
-	dir := index.DefaultDir()
-	t.Setenv("CLAUDE_PROJECT_DIR", "/work/app")
-
-	// Before running a command that repeatedly failed on a missing program in
-	// history, `deja shell preexec` prints the pre-command warning to stderr.
-	var beforeOut, beforeErr bytes.Buffer
-	if err := runShell(dir, []string{"preexec", "sh-test-1", "quibtimer 30 make migrate-orders"}, &beforeOut, &beforeErr); err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(beforeErr.String(), "quibtimer is not on this machine") {
-		t.Errorf("shell preexec did not warn about missing binary; got %q", beforeErr.String())
-	}
-
-	// Running a `deja` command itself is skipped so shell hooks never recurse.
-	var skipOut, skipErr bytes.Buffer
-	if err := runShell(dir, []string{"preexec", "sh-test-1", "deja status"}, &skipOut, &skipErr); err != nil {
-		t.Fatal(err)
-	}
-	if skipErr.Len() != 0 {
-		t.Errorf("shell preexec should skip deja commands; got %q", skipErr.String())
-	}
-
-	// After a failed command, `deja shell postexec` prints the known fix pair.
-	seedFixPair(t, "panic: sql: database is closed", "make clean && make CGO_ENABLED=0")
-	dir = os.Getenv("DEJA_INDEX_DIR")
-	t.Setenv("CLAUDE_PROJECT_DIR", "/work/app")
-	var strike1Out, strike1Err, afterOut, afterErr bytes.Buffer
-	if err := runShell(dir, []string{
-		"postexec", "sh-test-2", "2", "make", "panic: sql: database is closed",
-	}, &strike1Out, &strike1Err); err != nil {
-		t.Fatal(err)
-	}
-	if err := runShell(dir, []string{
-		"postexec", "sh-test-2", "2", "make", "panic: sql: database is closed",
-	}, &afterOut, &afterErr); err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(afterErr.String(), "CGO_ENABLED=0") {
-		t.Errorf("shell postexec did not print fix pair; got %q", afterErr.String())
-	}
-}
-
-func TestShellCommandWrapper(t *testing.T) {
-	seedFixPair(t, "panic: sql: database is closed", "make clean && make CGO_ENABLED=0")
-	dir := os.Getenv("DEJA_INDEX_DIR")
-	t.Setenv("CLAUDE_PROJECT_DIR", "/work/app")
-	t.Setenv("DEJA_SHELL_SESSION", "sh-wrap-1")
-
-	failCmd := "echo 'panic: sql: database is closed' >&2; exit 2"
-	if runtime.GOOS == "windows" {
-		failCmd = "echo panic: sql: database is closed 1>&2 & exit /b 2"
-	}
-	var stdout1, stderr1, stdout, stderr bytes.Buffer
-	if err := runShell(dir, []string{"-c", failCmd}, &stdout1, &stderr1); err == nil {
-		t.Fatal("expected non-zero exit from failing -c command (strike 1)")
-	}
-	err := runShell(dir, []string{"-c", failCmd}, &stdout, &stderr)
-	if err == nil {
-		t.Fatal("expected non-zero exit from failing -c command")
-	}
-	if !strings.Contains(stderr.String(), "CGO_ENABLED=0") {
-		t.Errorf("expected fix-pair recall on stderr after command failure; got %q", stderr.String())
-	}
-}
-
-func TestTopLevelShellFlagsAndRecursionGuard(t *testing.T) {
-	hermeticEnv(t)
-	dir := filepath.Join(t.TempDir(), "index")
-	t.Setenv("DEJA_INDEX_DIR", dir)
-
-	for _, args := range [][]string{
-		{"-c", "echo hi-c"},
-		{"-lc", "echo hi-lc"},
-		{"-l", "-c", "echo hi-l-c"},
-	} {
-		out, err := captureRun(t, args...)
-		if err != nil {
-			t.Fatalf("run(%v) failed: %v (out=%q)", args, err, out)
-		}
-		if !strings.Contains(out, "hi-") {
-			t.Errorf("run(%v) out = %q, want echo output", args, out)
-		}
-	}
-
-	if out, err := captureRun(t, "-c", "echo --help"); err != nil {
-		t.Fatalf("run(-c, echo --help) failed: %v", err)
-	} else if !strings.Contains(out, "--help") || strings.Contains(out, "USAGE") {
-		t.Errorf("run(-c, echo --help) = %q, want literal --help echo without deja usage", out)
-	}
-
-	if runtime.GOOS != "windows" {
-		if out, err := captureRun(t, "-c", "echo $0:$1", "myname", "world"); err != nil {
-			t.Fatalf("run(-c with positional args) failed: %v", err)
-		} else if !strings.Contains(out, "myname:world") {
-			t.Errorf("run(-c positional) = %q, want myname:world", out)
-		}
-	}
-
-	_, err := captureRun(t, "-c", "exit 7")
-	var status exitStatus
-	if !errors.As(err, &status) || int(status) != 7 {
-		t.Errorf("run(-c, exit 7) err = %v, want exitStatus(7)", err)
-	}
-
-	// Self-pointing DEJA_REAL_SHELL must fall back rather than recurse.
-	selfLink := filepath.Join(t.TempDir(), "deja")
-	exe, err := os.Executable()
-	if err == nil {
-		_ = os.Symlink(exe, selfLink)
-	}
-	for _, bad := range []string{"/usr/local/bin/deja", selfLink} {
-		if bad == "" {
-			continue
-		}
-		t.Setenv("DEJA_REAL_SHELL", bad)
-		sh, shArgs := realShellCommand("echo safe", false, nil)
-		if filepath.Base(sh) == "deja" || filepath.Base(sh) == "deja.exe" || sh == selfLink {
-			t.Errorf("realShellCommand(%q) returned recursive shell %q %v", bad, sh, shArgs)
-		}
-	}
-}
-
-func TestShellVerifyCallThrough(t *testing.T) {
-	hermeticEnv(t)
-	dir := filepath.Join(t.TempDir(), "index")
-	t.Setenv("DEJA_INDEX_DIR", dir)
-
-	if _, err := captureRun(t, "install", "claude", "--no-index"); err != nil {
-		t.Fatal(err)
-	}
-
-	var out, errBuf bytes.Buffer
-	if err := runShell(dir, []string{"--verify", "--json"}, &out, &errBuf); err != nil {
-		t.Fatalf("runShell --verify --json: %v", err)
-	}
-	var rows []shellVerifyRow
-	if err := json.Unmarshal(out.Bytes(), &rows); err != nil {
-		t.Fatalf("unmarshal verify json: %v (%s)", err, out.String())
-	}
-	var found bool
-	for _, r := range rows {
-		if r.Target == "claude-code" {
-			found = true
-			if r.Status != "ok" || r.Tools == 0 {
-				t.Errorf("expected claude-code status ok with tools > 0, got %+v", r)
-			}
-		}
-	}
-	if !found {
-		t.Errorf("claude-code not found in verify output: %+v", rows)
 	}
 }
 

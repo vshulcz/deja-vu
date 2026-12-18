@@ -85,13 +85,13 @@ func TestFreeHandInstallAutoAndUninstall(t *testing.T) {
 		t.Fatalf("second install Action = %q, want unchanged", res2.Action)
 	}
 
-	// deja sources detects freehand.
-	srcOut, err := captureRun(t, "sources")
+	// deja doctor --sources detects freehand.
+	srcOut, err := captureRun(t, "doctor", "--sources")
 	if err != nil {
-		t.Fatalf("deja sources: %v", err)
+		t.Fatalf("deja doctor --sources: %v", err)
 	}
 	if !strings.Contains(srcOut, "freehand") {
-		t.Fatalf("deja sources output missing freehand:\n%s", srcOut)
+		t.Fatalf("deja doctor --sources output missing freehand:\n%s", srcOut)
 	}
 
 	// Uninstall removes deja MCP, hooks, skill, and guidance block while preserving user config/rules.

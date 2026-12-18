@@ -52,13 +52,13 @@ $ deja blame internal/auth/jwt.go:42   # identifier quelle session d'agent a éc
 
 Les agents de programmation écrivent déjà leurs transcriptions localement en JSONL et SQLite (`~/.claude`, `~/.codex`, Cursor `state.vscdb`, OpenCode, Gemini CLI, Hermes et tous les autres clients pris en charge). `deja` indexe ces transcriptions sur place dans un index inversé en ajout seul sous `~/.cache/deja` et expose cette mémoire via TUI terminal, CLI, serveur MCP et hooks de cycle de vie.
 
-- **Rétroactif dès le premier jour.** Les transcriptions existantes des [54 agents](#supported-harnesses) sont immédiatement interrogeables — sans démon de capture en arrière-plan ni clé API.
+- **Rétroactif dès le premier jour.** Les transcriptions existantes des [55 agents](#supported-harnesses) sont immédiatement interrogeables, sans démon de capture en arrière-plan ni clé API.
 - **Survit à `/compact` et aux réinitialisations de contexte.** Extrait tâches en cours, décisions prises, fichiers touchés et commandes de contrôle avant la compaction, puis injecte un paquet de reprise borné au tour suivant ([détails](../compaction.md)).
 - **Passage de relais entre agents (`deja handoff`).** Transmet objectif, règles durables, fichiers modifiés, vérifications réussies et tâches ouvertes d'un client à un autre.
 - **Synchronisation SSH chiffrée entre machines (`deja sync ssh`).** Échange les deltas de sessions chiffrés, mémoires épinglées et marqueurs de suppression entre postes et serveurs distants.
-- **Restauration de code et attribution (`deja restore`, `deja blame`, `deja origin`).** Indexe les éditions enregistrées, fichiers ouverts et commandes avec code de retour pour restaurer des modifications non committées écrasées et relier commits ou lignes aux sessions d'origine.
-- **Cycle de vie des décisions et alerte de péremption.** `deja promote <id> --state rejected` signale les pistes écartées dans les prochains résultats (`--state accepted` annule le marquage) ; la recherche avertit si des fichiers cités ont changé depuis la session.
-- **Mémoire partagée du dépôt.** `deja repo add` exporte des notes filtrées et caviardées vers `.deja/memory.jsonl` avec `merge=union` pour une fusion Git sans conflit ([détails](#memory-in-the-repository)).
+- **Restauration de code et attribution (`deja restore`, `deja blame`).** Indexe les éditions enregistrées, fichiers ouverts et commandes avec code de retour pour restaurer des modifications non committées écrasées et relier commits ou lignes aux sessions d'origine.
+- **Cycle de vie des décisions et alerte de péremption.** Les fiches d'équipe par sujet se mettent à jour via `deja remember --scope team --topic <key>` ou se retirent avec `deja team retract <id>`. La recherche avertit si des fichiers cités ont changé depuis la session.
+- **Mémoire d'équipe sur Git.** `deja remember --scope team` partage décisions et impasses caviardées dans un dépôt Git dédié à l'équipe sans ajouter de fichiers dans l'arbre du projet ([détails](#team-memory)).
 - **Indexation incrémentale et masquage.** Un `records.bin` append-only, des couches de buckets de tokens et `manifest.gob` horodaté maintiennent les re-vérifications à ~50 ms et la taille d'index à ~4% sur des dépôts multi-Go ; les secrets connus sont masqués à l'indexation ([architecture](../ARCHITECTURE.md), [confidentialité](#privacy)).
 
 <!-- compare:start -->
@@ -87,7 +87,7 @@ Les agents de programmation écrivent déjà leurs transcriptions localement en 
 
 ## Recherche interactive
 
-Lancer `deja` sans argument ouvre le sélecteur terminal en mettant d'abord les sessions liées aux modifications non committées (`deja brief` affiche un condensé texte ; `deja view` génère un explorateur HTML local autonome — [démo en ligne](https://vshulcz.github.io/deja-vu/view/)).
+Lancer `deja` sans argument ouvre le sélecteur terminal en mettant d'abord les sessions liées aux modifications non committées.
 
 <p align="center"><img src="https://raw.githubusercontent.com/vshulcz/deja-vu/main/assets/tui.gif" width="720" alt="Recherche interactive en terminal et passage de relais entre agents"></p>
 
@@ -124,7 +124,7 @@ scoop install deja-vu
 winget install vshulcz.deja-vu
 ```
 
-Le binaire autonome assure entièrement indexation, recherche, `show`, `ctx` et `blame` sans câblage ; exécuter `deja install` pour configurer MCP et les hooks est optionnel (`optional`). Avant configuration, `deja doctor` signale `config missing` ou `not-wired` pour les cibles MCP détectées. `deja warmup` écrit `~/.agents/skills/deja-search/SKILL.md` ([`skills/deja-search/SKILL.md`](../../skills/deja-search/SKILL.md)) pour les clients utilisant des skills CLI plutôt que MCP. `deja install --all` configure MCP sans hooks d'ouverture de session ; voir le [guide agents](https://vshulcz.github.io/deja-vu/guide/agents.html).
+Le binaire autonome assure entièrement indexation, recherche, `show`, `ctx` et `blame` sans câblage ; exécuter `deja install` pour configurer MCP et les hooks est optionnel (`optional`). Avant configuration, `deja doctor` signale `config missing` ou `not-wired` pour les cibles MCP détectées. `deja install` écrit `~/.agents/skills/deja-search/SKILL.md` ([`skills/deja-search/SKILL.md`](../../skills/deja-search/SKILL.md)) pour les clients utilisant des skills CLI plutôt que MCP. `deja install --all` configure MCP sans hooks d'ouverture de session ; voir le [guide agents](https://vshulcz.github.io/deja-vu/guide/agents.html).
 
 </details>
 
@@ -135,28 +135,26 @@ Le binaire autonome assure entièrement indexation, recherche, `show`, `ctx` et 
 
 </details>
 
-<a id="memory-in-the-repository"></a>
+<a id="team-memory"></a>
 
-## Mémoire dans le dépôt
+## Mémoire d'équipe
 
-Pour partager décisions validées et impasses avec l'équipe via Git, promouvez des entrées de votre historique local dans `.deja/memory.jsonl` :
+Pour partager décisions validées, impasses et passages de relais via un dépôt Git dédié à l'équipe sans ajouter de fichiers dans l'arbre du projet :
 
 ```text
-$ deja repo candidates
-4cd7e7bb9c rejected Reverted the retry with jitter: it broke idempotency because the sender re-signs each attempt with a new delivery id.  (session s1, claude 2026-08-03)
-$ deja repo add 4cd7e7bb9c
-added 1 entry to .deja/memory.jsonl
-nothing is committed: review with `git diff .deja/` and commit it like code
+$ deja team init --remote git@git.example.com:acme/team-memory.git
+$ deja remember --scope team --kind decision --topic db-pool "Keep max_conns=16 on pgbouncer transaction pooling"
+$ deja team sync
 ```
 
-Les entrées sont caviardées à l'écriture (celles contenant des secrets sont refusées), triées par empreinte de contenu et dotées de `merge=union` dans `.deja/.gitattributes` pour fusionner sans conflit entre branches parallèles. Les dépôts clonés les chargent dans un cadre non fiable (`{"activations":{"auto":{"repo":false}}}` dans `policy.json` désactive l'injection par hooks). Voir le [guide mémoire du dépôt](https://vshulcz.github.io/deja-vu/guide/repo-memory.html).
+Les coéquipiers se connectent avec `deja team join <git-url>` sur tout serveur Git ou dépôt bare. Les entrées sont nettoyées avant écriture (secrets, chemins personnels et hôtes privés sont caviardés ou bloqués), stockées par membre en JSONL et chargées avec niveaux de confiance et contrôle d'obsolescence par empreinte de blob Git. Voir le [guide des commandes](https://vshulcz.github.io/deja-vu/guide/commands.html).
 
 Dans GitHub Actions, exécutable sans étape d'installation préalable :
 
 ```yaml
 - uses: vshulcz/deja-vu@main
   with:
-    args: audit --fail-on-secrets
+    args: doctor --fail-on-secrets
 ```
 
 <a id="privacy"></a>
@@ -181,15 +179,13 @@ $ deja "jwt refresh token"
 | Commande | Rôle |
 | --- | --- |
 | `deja <query>` | Recherche ET multimots et expressions exactes sur tous les dépôts avec repli morphologique/flou (`code` retrouve `opencode`). Supporte `--sort date`, `--harness`, `--project`, `--since`, `--role`. |
-| `deja` / `deja brief` | Lance la recherche interactive TUI ou affiche un résumé texte compact. |
-| `deja wip` | Reconstruit tâche active, décisions actées, fichiers modifiés et dernière commande depuis la session la plus récente ici. |
-| `deja blame <path>[:line]` | Liste les sessions ayant modifié ou mentionné un fichier, ou attribue des lignes via Git + éditions enregistrées (`--attribution`, `--json`, `--git-note`). |
-| `deja origin [rev\|range]` | Relie commits ou plages aux sessions d'agent et prompts initiaux (`attributed`, `uncertain`, `unknown`). |
+| `deja` | Lance la recherche interactive TUI. |
+| `deja handoff [id]` | Reconstruit le point d'arrêt actif (`handoff`) ou génère un dossier de relais entre agents (`--to <harness>`, `--all`). |
+| `deja blame <path>[:line\|rev\|range]` | Liste les sessions liées à un fichier, attribue une ligne via Git + éditions enregistrées (`--attribution`, `--json`) ou trace l'origine d'un commit. |
 | `deja review [rev\|range]` | Affiche sessions passées et notes curées liées aux fichiers touchés dans le diff ou la plage. |
-| `deja files <topic>` | Recherche inversée : fichiers modifiés lors des sessions sur un sujet. |
 | `deja how <tool>` | Affiche les appels de commande et options réellement observés dans cet environnement. |
 | `deja fix <error>` | Affiche les commandes de correction ayant réussi après le même message d'erreur (jamais destructives). |
-| `deja friction` | Récapitule les erreurs survenues dans 3+ sessions par agent. |
+| `deja team <subcommand>` | Connaissance partagée d'équipe sur Git (`init`, `join`, `sync`, `status`, `search`, `show`, `verify`, `retract`, `queue`, `leave`). |
 
 <details>
 <summary>Inspection de session, curation, synchronisation et diagnostic</summary>
@@ -198,16 +194,15 @@ $ deja "jwt refresh token"
 | --- | --- |
 | `deja ctx <query>` | Digest Markdown incluant les extraits de code modifiés à injecter dans un prompt. |
 | `deja recall <words>` | Même page bornée (~4 Ko) que le mode `recall` MCP (`DEJA_RECALL_GLOBAL=1` désactive la préférence au projet courant). |
+| `deja orient` | Commandes fréquentes et fichiers récemment modifiés dans le projet courant. |
 | `deja resume <id>` | Rouvre la session dans son client natif (`--app` ouvre l'application desktop Codex). |
 | `deja restore <path>` | Récupère le texte `old_string` écrasé avant commit sans écraser automatiquement le fichier courant. |
-| `deja promote <id>` | Enregistre un enseignement de session en note curée (`--state accepted\|rejected\|superseded`, `--repo` écrit dans `.deja/notes.jsonl`). |
-| `deja share <id>` | Exporte un condensé caviardé prêt à partager. |
+| `deja remember "<fact>"` | Enregistre une note locale durable ou une fiche d'équipe (`--scope`, `--kind`, `--topic`, `--tag`, `--project`). |
 | `deja sync export\|import\|ssh` | Réplication append-only idempotente par horodatage entre machines. |
-| `deja repo candidates\|add` | Sélectionne et inscrit des notes vérifiées dans `.deja/memory.jsonl`. |
-| `deja view` / `deja stats` | Génère l'explorateur HTML local autonome (`deja view`), statistiques des dépôts ou cartes de contributions (`deja stats --card`, [convertisseur PNG](https://vshulcz.github.io/deja-vu/card/)). |
+| `deja stats` | Affiche télémétrie et statistiques de l'index. |
 | `deja secrets [--scrub]` | Signale ou purge les secrets détectés dans les transcriptions brutes. |
 | `deja rules [sync\|candidates]` | Synchronise les règles durables de `~/.config/deja/rules.md` ou inspecte les tours de correction. |
-| `deja audit [--json]` | Contrôle rétention, sessions purgées, éditions récupérables et câblage hooks/MCP. |
+| `deja doctor [--sources\|--secrets\|--json]` | Contrôle rétention, sessions purgées, éditions récupérables et câblage hooks/MCP. |
 | `deja doctor [--deep]` / `deja mcp` | Vérifie la parité de l'index et démarre le serveur MCP stdio (`--http` pour Streamable HTTP). |
 
 </details>
@@ -223,21 +218,19 @@ Référence : [commandes CLI](https://vshulcz.github.io/deja-vu/guide/commands.h
 
 | Outil | Arguments | Ce qu'il renvoie |
 | --- | --- | --- |
-| `deja` | `mode`, `q`, `harness?`, `project?`, `limit?` | Charge utile bornée selon le mode demandé. |
+| `deja` | `mode`, `q`, `scope?`, `kind?`, `topic?`, `body?`, `harness?`, `project?`, `limit?` | Charge utile bornée selon le mode demandé. |
 
 | Mode | `q` | Args optionnels | Ce qu'il renvoie |
 | --- | --- | --- | --- |
-| `recall` | 1–3 termes exacts (chemin, erreur, flag, symbole) | `harness?`, `limit?`, `offset?` | Extraits compacts jusqu'à ~4 Ko. |
+| `recall` | 1–3 termes exacts (chemin, erreur, flag, symbole) | `harness?`, `scope?`, `limit?`, `offset?` | Extraits compacts jusqu'à ~4 Ko. |
 | `context` | 1–3 termes exacts | `harness?` | Digest Markdown avec extraits de code modifiés. |
-| `blame` | Chemin de fichier (`:line` optionnel) | `harness?`, `project?`, `since?`, `limit?`, `all?` | Sessions et décisions liées au fichier. |
-| `fix` | Chaîne exacte de l'erreur | `limit?` | Commandes réussies après la même erreur. |
-| `how` | Commande ou outil (ex. `go test`) | `project?`, `limit?` | Appels et options observés sur cette machine. |
-| `orient` | Vide ou sujet du projet | `project?`, `limit?` | Commandes récurrentes et fichiers actifs. |
-| `remember` | Fait ou correction retenue | `project?`, `tags?` | Enregistre en local ou dans `.deja/memory.jsonl` via tags `repo:` / `repo:rejected` / `repo:gotcha`. |
-| `handoff` | ID de session ou nom de client | `harness?` | Dossier structuré pour poursuivre sur un autre agent. |
-| `wip` | _(vide)_ | `project?`, `harness?` | Dernier dossier de reprise du travail en cours sur ce projet. |
-| `review` | Copie de travail, diff ou révision | `harness?`, `project?`, `limit?` | Sessions passées et notes `repo:` liées aux fichiers modifiés. |
-| `origin` | Copie de travail, commit ou révision | `harness?`, `project?`, `limit?` | Sessions ayant introduit les fichiers ou commits concernés. |
+| `blame` | Chemin de fichier (`:line`), commit ou plage `rev..rev` | `harness?`, `project?`, `scope?`, `since?`, `limit?`, `all?` | Sessions, attribution de ligne ou origine d'un commit. |
+| `fix` | Chaîne exacte de l'erreur | `scope?`, `limit?` | Commandes réussies après la même erreur. |
+| `how` | Commande ou outil (ex. `go test`) | `project?`, `scope?`, `limit?` | Appels et options observés sur cette machine. |
+| `orient` | Vide ou sujet du projet | `project?`, `scope?`, `limit?` | Commandes récurrentes et fichiers actifs. |
+| `remember` | Fait ou décision | `project?`, `scope?`, `kind?`, `topic?`, `body?`, `tags?` | Enregistre une note locale durable ou une fiche d'équipe. |
+| `handoff` | ID de session, nom d'agent ou vide pour le point d'arrêt | `harness?`, `project?`, `scope?` | Dossier structuré ou point d'arrêt actif du projet. |
+| `review` | Copie de travail, diff ou révision | `harness?`, `project?`, `scope?`, `limit?` | Sessions passées et notes liées aux fichiers modifiés. |
 
 </details>
 
@@ -245,7 +238,7 @@ Référence : [commandes CLI](https://vshulcz.github.io/deja-vu/guide/commands.h
 
 ## Agents pris en charge
 
-Les 54 agents de programmation pris en charge partagent le même index, le même CLI et le même serveur MCP (`DEJA_*_ROOT` et variables d'environnement natives sont respectées ; [registre des formats de session](https://vshulcz.github.io/deja-vu/registry/README.html)). TRAE IDE chiffre sa base de discussions ; `deja install trae-ide` configure MCP et les skills (et les hooks via `trae-ide-auto` une fois activés dans l'IDE) sans lire les transcriptions.
+Les 55 agents de programmation pris en charge partagent le même index, le même CLI et le même serveur MCP (`DEJA_*_ROOT` et variables d'environnement natives sont respectées ; [registre des formats de session](https://vshulcz.github.io/deja-vu/registry/README.html)). TRAE IDE chiffre sa base de discussions ; `deja install trae-ide` configure MCP et les skills (et les hooks via `trae-ide-auto` une fois activés dans l'IDE) sans lire les transcriptions.
 
 <!-- matrix:start -->
 Claude Code &middot; Codex CLI &middot; Cursor &middot; opencode &middot; Gemini CLI &middot; Antigravity &middot; OpenClaw &middot; Hermes &middot; Zed &middot; aider &middot; Amp &middot; Ante &middot; FreeHand &middot; Cherry Studio &middot; Claw Code &middot; Cline &middot; CodeArts Desktop &middot; CodeBuddy Code &middot; CodeWhale &middot; Command Code &middot; Continue &middot; Copilot CLI &middot; VS Code Copilot Chat &middot; Crush &middot; DeepSeek Harness &middot; Devin CLI &middot; Doubao &middot; gajae-code &middot; Goose &middot; Grok Build &middot; JetBrains AI Assistant &middot; Junie &middot; Kilo Code &middot; Kimchi Coding &middot; Kimi Code &middot; Kiro &middot; MiniMax Code &middot; MiMo-Code &middot; Muse Code &middot; TeleAgent &middot; Omnigent &middot; omp (Oh My Pi) &middot; Orca &middot; pi &middot; prime-agent (PrimeIntellect) &middot; Qoder &middot; Qwen Code &middot; GigaCode CLI &middot; Reasonix &middot; Roo Code &middot; Senpi &middot; TRAE CLI &middot; Windsurf / Devin Desktop &middot; ZCode &middot; Zenflow.
@@ -255,7 +248,7 @@ Claude Code &middot; Codex CLI &middot; Cursor &middot; opencode &middot; Gemini
 
 | Agent | MCP recall | Auto-rappel | Skill | Commande | Reprise | Passation | Prérequis |
 | --- | :-: | :-: | :-: | :-: | :-: | :-: | --- |
-| aider | ⚠ | ✅ | ✕ | ⚠ | ✕ | ✅ | deja aider |
+| aider | ⚠ | ✅ | ✕ | ⚠ | ✕ | ✅ | deja install aider |
 | Amp | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | threads from 0.0.1774963753 on live on ampcode.com; deja reads those its plugin has written out, and older local ones |
 | Ante | ✅ | ✕ | ✅ | ✅ | ✅ | ✅ | — |
 | FreeHand | ✅ | ✅ | ✅ | ✕ | ✕ | coller | — |
@@ -279,7 +272,7 @@ Claude Code &middot; Codex CLI &middot; Cursor &middot; opencode &middot; Gemini
 | Doubao | ⚠ | ⚠ | ⚠ | ⚠ | ✕ | coller | — |
 | Gemini CLI | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — |
 | gajae-code | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | none |
-| Goose | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | deja goose |
+| Goose | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | deja install goose |
 | Grok Build | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | sqlite3 (grok-dev store) |
 | Hermes | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | sqlite3 |
 | JetBrains AI Assistant | ✅ | ⚠ | ⚠ | ⚠ | ✕ | coller | none |
@@ -403,7 +396,7 @@ deja bench read       # benchmark de montée en charge des lecteurs SQLite
 
 | Modèle | Historique antérieur à l'installation | Étape de capture | Dépendance d'exécution | Restauration de fichiers |
 | --- | --- | --- | --- | --- |
-| **deja-vu** (index des transcriptions) | Dépôts complets sur 54 clients | Aucune | Binaire Go unique | `deja restore <path>` |
+| **deja-vu** (index des transcriptions) | Dépôts complets sur 55 clients | Aucune | Binaire Go unique | `deja restore <path>` |
 | Serveurs MCP d'enregistrement futur | Démarrent à vide | Écritures explicites / hooks d'observation | Démon en arrière-plan / appels LLM | Non |
 | Grep brut sur les transcriptions | Journaux complets | Aucune | Recherche manuelle, beaucoup de bruit | Non |
 
@@ -416,7 +409,7 @@ Détails méthodologiques dans [méthodologie de comparaison](https://vshulcz.gi
 <details>
 <summary><b>Fichiers de configuration sous ~/.config/deja</b></summary>
 
-- `policy.json` (`DEJA_POLICY_FILE`) : règles d'activation par origine (`local`/`imported`/`repo` pour `search`/`mcp`/`auto`), motifs `ignore`, `auto_index`, `search_only`.
+- `policy.json` (`DEJA_POLICY_FILE`) : règles d'activation par origine (`local`/`imported` pour `search`/`mcp`/`auto`), motifs `ignore`, `auto_index`, `search_only`.
 - `exclude` : lignes par nom de projet, motif de chemin ou `harness:<name>` (`DEJA_EXCLUDE_PROJECTS`, `DEJA_EXCLUDE_HARNESSES`).
 - `projects` : associations `<path> = <name>` regroupant plusieurs worktrees sous un même projet.
 - `rules.md` : règles permanentes synchronisées vers les fichiers d'instructions via `deja rules sync`.
@@ -450,4 +443,4 @@ Signalez les bugs dans [GitHub Issues](https://github.com/vshulcz/deja-vu/issues
 
 MIT © [Vladislav Shulcz](https://github.com/vshulcz)
 
-<!-- source-sha256: 0eccf8bb6dec2ee6 -->
+<!-- source-sha256: 10e717fa8f40354f -->

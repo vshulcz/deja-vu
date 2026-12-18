@@ -529,7 +529,7 @@ func TestInstallAutoOnAMachineWithNoAgentSaysWhatToDo(t *testing.T) {
 		}
 		// The number is the count of targets, not a hand-written one, or it
 		// drifts the first time an agent is added.
-		if !strings.Contains(out, "deja sources") {
+		if !strings.Contains(out, "deja doctor --sources") {
 			t.Errorf("uninstall=%v: does not point at where deja looked: %q", uninstall, out)
 		}
 		if strings.Contains(out, "all 0 agents") {

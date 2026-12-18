@@ -4,8 +4,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-
-	"github.com/vshulcz/deja-vu/internal/sources"
 )
 
 // mcpWorkingDirFor returns the workspace override bound to session, if any.
@@ -48,5 +46,4 @@ func setMCPWorkingDir(cwd string) {
 	session.mu.Lock()
 	session.cwd = cleaned
 	session.mu.Unlock()
-	sources.RememberRepoCheckout(cleaned)
 }

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -548,18 +549,47 @@ func recallTextResultIn(dir, q, harness, project string, limit, offset, budget i
 	return recallFinishRankedIn(dir, q, limit, offset, budget, r)
 }
 
-func recallWithHeadersIn(dir, q, harness, project string, limit, offset int, env, dated string) (string, string, string, int, int64, []string, []string, error) {
+func recallWithHeadersScopedIn(dir, q, harness, project string, limit, offset int, env, dated, scope string) (string, string, string, int, int64, []string, []string, error) {
+	parsedScope, err := parseReadScope(scope)
+	if err != nil {
+		return "", "", "", 0, 0, nil, nil, err
+	}
 	if limit <= 0 {
 		limit = 5
 	}
+	if parsedScope == query.ScopeTeam {
+		budget := app.RecallBodyBudget(recallMCPBudget, recallFrameOverhead, "", "", env, dated)
+		text, sessions, ids, projects, terr := recallTeamOnly(dir, q, project, limit, offset, budget)
+		return text, "", "", sessions, 0, ids, projects, terr
+	}
+
+	var teamHits []index.TeamHit
+	var teamIDs []string
+	var teamBlock string
+	if parsedScope == query.ScopeAll && offset == 0 {
+		teamHits, teamIDs, _ = queryTeamForMode(dir, q, "", parsedScope, "recall", project, "", nil, 5)
+		teamBlock = formatTeamHitsSection("Team knowledge:", teamHits)
+	}
+
 	if looksLikeSessionID(q) {
 		brief, blameHead := recallHeaderBlocks(dir, harness, project, offset, q)
 		budget := app.RecallBodyBudget(recallMCPBudget, recallFrameOverhead, brief, blameHead, env, dated)
-		text, sessions, raw, ids, projects, err := recallTextResultIn(dir, q, harness, project, limit, offset, budget)
-		return text, brief, blameHead, sessions, raw, ids, projects, err
+		reserve := teamRecallReserve(teamBlock, budget)
+		text, sessions, raw, ids, projects, rerr := recallTextResultIn(dir, q, harness, project, limit, offset, budget-reserve)
+		if teamBlock != "" && isManualIndexStop(rerr) {
+			return teamBlock, brief, blameHead, len(teamHits), 0, teamIDs, teamHitProjects(teamHits), nil
+		}
+		if rerr != nil {
+			return "", "", "", 0, 0, nil, nil, rerr
+		}
+		text, brief, blameHead, sessions, raw, ids, projects = mergeRecallTeamResult(text, brief, blameHead, sessions, raw, ids, projects, teamBlock, teamHits, teamIDs)
+		return text, brief, blameHead, sessions, raw, ids, projects, nil
 	}
 	r, stopBatch, err := rankRecallBatch(dir, q, harness, project, offset+limit)
 	if err != nil {
+		if teamBlock != "" && isManualIndexStop(err) {
+			return teamBlock, "", "", len(teamHits), 0, teamIDs, teamHitProjects(teamHits), nil
+		}
 		return "", "", "", 0, 0, nil, nil, err
 	}
 	defer stopBatch()
@@ -569,8 +599,91 @@ func recallWithHeadersIn(dir, q, harness, project string, limit, offset int, env
 	}
 	brief, blameHead := recallHeaderBlocksWithScope(dir, harness, project, offset, q, preScope, r.explicitScopeCWD)
 	budget := app.RecallBodyBudget(recallMCPBudget, recallFrameOverhead, brief, blameHead, env, dated)
-	text, sessions, raw, ids, projects, err := recallFinishRankedIn(dir, q, limit, offset, budget, r)
-	return text, brief, blameHead, sessions, raw, ids, projects, err
+	reserve := teamRecallReserve(teamBlock, budget)
+	text, sessions, raw, ids, projects, rerr := recallFinishRankedIn(dir, q, limit, offset, budget-reserve, r)
+	if teamBlock != "" && isManualIndexStop(rerr) {
+		return teamBlock, brief, blameHead, len(teamHits), 0, teamIDs, teamHitProjects(teamHits), nil
+	}
+	if rerr != nil {
+		return "", "", "", 0, 0, nil, nil, rerr
+	}
+	text, brief, blameHead, sessions, raw, ids, projects = mergeRecallTeamResult(text, brief, blameHead, sessions, raw, ids, projects, teamBlock, teamHits, teamIDs)
+	return text, brief, blameHead, sessions, raw, ids, projects, nil
+}
+
+func teamRecallReserve(teamBlock string, budget int) int {
+	if teamBlock == "" {
+		return 0
+	}
+	reserve := len(teamBlock) + 2
+	if budget-reserve < 200 {
+		return 0
+	}
+	return reserve
+}
+
+func teamHitProjects(hits []index.TeamHit) []string {
+	var out []string
+	for _, h := range hits {
+		if h.ProjectKey != "" {
+			out = appendUniqueIDs(out, []string{h.ProjectKey})
+		}
+	}
+	return out
+}
+
+func recallTeamOnly(dir, q, project string, limit, offset, budget int) (string, int, []string, []string, error) {
+	hits, _, err := queryTeamForMode(dir, q, "", query.ScopeTeam, "recall", project, "", nil, offset+limit)
+	if err != nil {
+		return "", 0, nil, nil, err
+	}
+	if offset > 0 {
+		if offset >= len(hits) {
+			return fmt.Sprintf("No more team knowledge matches for %q: %d total, offset %d.", clampEcho(q), len(hits), offset), 0, nil, nil, nil
+		}
+		hits = hits[offset:]
+	}
+	if len(hits) > limit {
+		hits = hits[:limit]
+	}
+	if len(hits) == 0 {
+		return fmt.Sprintf("No team knowledge found for %q.", clampEcho(q)), 0, nil, nil, nil
+	}
+	ids := collectTeamHitIDs(hits)
+	projects := teamHitProjects(hits)
+	text := formatTeamHitsSection("Team knowledge:", hits)
+	if budget > 0 && len(text) > budget {
+		for len(hits) > 1 && len(text) > budget {
+			hits = hits[:len(hits)-1]
+			ids = collectTeamHitIDs(hits)
+			projects = teamHitProjects(hits)
+			text = formatTeamHitsSection("Team knowledge:", hits)
+		}
+	}
+	return text, len(hits), ids, projects, nil
+}
+
+func isManualIndexStop(err error) bool {
+	var manualErr *index.ManualStopError
+	return errors.As(err, &manualErr)
+}
+
+func mergeRecallTeamResult(text, brief, blameHead string, sessions int, raw int64, ids, projects []string, teamBlock string, teamHits []index.TeamHit, teamIDs []string) (string, string, string, int, int64, []string, []string) {
+	if teamBlock == "" {
+		return text, brief, blameHead, sessions, raw, ids, projects
+	}
+	teamProjects := teamHitProjects(teamHits)
+	if sessions == 0 {
+		return teamBlock, brief, blameHead, len(teamHits), 0, teamIDs, teamProjects
+	}
+	if strings.TrimSpace(text) != "" {
+		text = strings.TrimRight(text, "\n") + "\n\n" + teamBlock
+	} else {
+		text = teamBlock
+	}
+	ids = appendUniqueIDs(ids, teamIDs)
+	projects = appendUniqueIDs(projects, teamProjects)
+	return text, brief, blameHead, sessions + len(teamHits), raw, ids, projects
 }
 
 func recallFinishRankedIn(dir, q string, limit, offset, budget int, r rankedRecall) (string, int, int64, []string, []string, error) {

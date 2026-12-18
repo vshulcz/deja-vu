@@ -10,7 +10,7 @@ import (
 
 func shouldWarnConfig(cmd string) bool {
 	switch cmd {
-	case "doctor", "version", "completion", "mcp", "serve":
+	case "doctor", "version", "completion", "mcp", "serve", "sync-timer":
 		return false
 	}
 	return !strings.HasPrefix(cmd, "hook-")

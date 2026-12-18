@@ -22,7 +22,7 @@ const fs = require("node:fs");
 const args = process.argv.slice(2);
 const cmd = args[0] || "";
 if (cmd === "version") { process.stdout.write("0.0.0\\n"); process.exit(0); }
-if (cmd === "warmup-status") { process.exit(0); }
+if (cmd === "hook-ext" && args.includes("warmup-status")) { process.stdout.write('{"ok":true,"kind":"status","output":""}\\n'); process.exit(0); }
 const input = fs.readFileSync(0, "utf8");
 fs.appendFileSync(${JSON.stringify(calls)}, cmd + "\\t" + input + "\\n");
 if (cmd === "hook-context") {

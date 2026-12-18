@@ -837,7 +837,7 @@ func TestDoctorSaysWhenTheIndexIsBeingBuilt(t *testing.T) {
 	if !strings.Contains(got, "building now (reading sessions 42%)") {
 		t.Errorf("doctor does not mention the build in flight:\n%s", got)
 	}
-	if strings.Contains(got, "run `deja warmup`") {
+	if strings.Contains(got, "run `deja index`") || strings.Contains(got, "run `deja warmup`") {
 		t.Errorf("doctor still tells the reader to start what is running:\n%s", got)
 	}
 
@@ -847,7 +847,7 @@ func TestDoctorSaysWhenTheIndexIsBeingBuilt(t *testing.T) {
 	}
 	out.Reset()
 	doctorIndex(&out, doctorIndexReport{State: "missing", Path: dir}, dir)
-	if got := out.String(); !strings.Contains(got, "not built (run `deja warmup`)") {
+	if got := out.String(); !strings.Contains(got, "not built (run `deja index`)") {
 		t.Errorf("an index that is really missing lost its advice:\n%s", got)
 	}
 }
@@ -4160,7 +4160,7 @@ func TestDoctorNamesAnIndexPathThatIsAFile(t *testing.T) {
 	if !strings.Contains(got, "is a file, not a directory") {
 		t.Errorf("the text report does not say what is at the path:\n%s", got)
 	}
-	if strings.Contains(got, "deja warmup") {
+	if strings.Contains(got, "deja index") || strings.Contains(got, "deja warmup") {
 		t.Errorf("the report tells the reader to run a build that will refuse:\n%s", got)
 	}
 }

@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/vshulcz/deja-vu/internal/index"
-	"github.com/vshulcz/deja-vu/internal/sources"
 )
 
 func writeClaudeFixSession(t *testing.T, claudeRoot, projSlug, cwd, sid, failCmd, errText, fixCmd, fixOut string, offsetMin int) {
@@ -270,37 +269,6 @@ func TestSniperGateTwoStrikeAndCleanReset(t *testing.T) {
 	if got3 := runPostToolOnce(t, dir, "s-streak", "/work/app", "make build", errOut, "", false); got3 != "" {
 		t.Fatalf("strike 3 was not deduped:\n%s", got3)
 	}
-
-	// Shell hook postexec flow: Strike 1 silent -> postexec exit 0 resets -> Strike 1 silent -> Strike 2 prints.
-	t.Setenv("CLAUDE_PROJECT_DIR", "/work/app")
-	var out, errBuf bytes.Buffer
-	if err := runShell(dir, []string{"postexec", "sh-streak", "2", "make", errOut}, &out, &errBuf); err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(errBuf.String(), "CGO_ENABLED=0") {
-		t.Fatalf("shell postexec strike 1 printed fix prematurely: %q", errBuf.String())
-	}
-	out.Reset()
-	errBuf.Reset()
-	if err := runShell(dir, []string{"postexec", "sh-streak", "0", "true", "ok"}, &out, &errBuf); err != nil {
-		t.Fatal(err)
-	}
-	out.Reset()
-	errBuf.Reset()
-	if err := runShell(dir, []string{"postexec", "sh-streak", "2", "make", errOut}, &out, &errBuf); err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(errBuf.String(), "CGO_ENABLED=0") {
-		t.Fatalf("shell postexec after exit 0 reset was treated as strike 2: %q", errBuf.String())
-	}
-	out.Reset()
-	errBuf.Reset()
-	if err := runShell(dir, []string{"postexec", "sh-streak", "2", "make", errOut}, &out, &errBuf); err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(errBuf.String(), "make clean && make CGO_ENABLED=0") {
-		t.Fatalf("shell postexec strike 2 did not deliver fix pair: %q", errBuf.String())
-	}
 }
 
 // Stage 4: First-strike bypass fires immediately in the same project for
@@ -427,9 +395,9 @@ func TestSniperGateMultilineCoordHasFrictionAndVerifySuppression(t *testing.T) {
 	}
 }
 
-// Stage 4: Index-free local repository diagnostics (.deja/memory.jsonl,
-// compiler symbol signatures, and failing test assertion lines) still fire
-// immediately on Strike 1 even on an empty/cold index directory.
+// Stage 4: Index-free local repository diagnostics (compiler symbol signatures
+// and failing test assertion lines) still fire immediately on Strike 1 even on
+// an empty/cold index directory.
 func TestSniperGateIndexFreeRepoDiagnosticsFireOnFirstStrike(t *testing.T) {
 	hermeticEnv(t)
 	coldDir := filepath.Join(t.TempDir(), "cold-idx")
@@ -455,24 +423,7 @@ func TestSniperGateIndexFreeRepoDiagnosticsFireOnFirstStrike(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	entry := sources.RepoEntry{
-		ID:    sources.RepoEntryID("rejected", "never invoke deploy/prod.sh without --dry-run"),
-		Kind:  "rejected",
-		Text:  "never invoke deploy/prod.sh without --dry-run",
-		Files: []string{"deploy/prod.sh"},
-		Date:  "2026-10-15",
-	}
-	memPath := sources.RepoMemoryPath(repo)
-	if err := os.MkdirAll(filepath.Dir(memPath), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(memPath, append(mustMarshal(t, entry), '\n'), 0o644); err != nil {
-		t.Fatal(err)
-	}
 
-	if got := runPostToolOnce(t, coldDir, "s1-mem", repo, "bash deploy/prod.sh", "Error: deploy/prod.sh preflight check failed", "", true); !strings.Contains(got, "in .deja/memory.jsonl") || !strings.Contains(got, "--dry-run") {
-		t.Fatalf("cold Strike 1 missed .deja/memory.jsonl guardrail:\n%s", got)
-	}
 	if got := runPostToolOnce(t, coldDir, "s1-ast", repo, "pytest billing/test_ledger.py", "AttributeError: 'InvoiceLedger' object has no attribute 'comput_total'", "", true); !strings.Contains(got, "attribute hint for InvoiceLedger") || !strings.Contains(got, "compute_total") {
 		t.Fatalf("cold Strike 1 missed local attribute hint:\n%s", got)
 	}
