@@ -135,8 +135,18 @@ func readProjectAliases(path string) []projectAlias {
 	defer func() { _ = f.Close() }()
 	var out []projectAlias
 	s := bufio.NewScanner(f)
+	// A single alias path can be long, and an editor may prepend a UTF-8 BOM.
+	// The default 64 KiB token limit would otherwise stop at the first long
+	// line and silently drop every alias after it (#6733).
+	s.Buffer(make([]byte, 4096), 1024*1024)
+	first := true
 	for s.Scan() {
-		line := strings.TrimSpace(s.Text())
+		line := s.Text()
+		if first {
+			line = strings.TrimPrefix(line, "\ufeff")
+			first = false
+		}
+		line = strings.TrimSpace(line)
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
 		}
@@ -161,18 +171,37 @@ func readProjectAliases(path string) []projectAlias {
 // alias it would slip past a rule written before the alias was.
 func ProjectAliasFor(dir string) (string, bool) {
 	name, ok := aliasFor(dir)
-	if ok && aliasExcluder().Match(plainCWDProjectName(dir)) {
+	// The exclusion check must inspect the same normalized directory the alias
+	// lookup used. Passing the raw query here made a literal "~/secret" (or a
+	// file:// URI, or padded path) name a different project to the excluder,
+	// letting an excluded project slip past its rule (#6742 review).
+	if ok && aliasExcluder().Match(plainCWDProjectName(normalizeAliasDir(dir))) {
 		return "", false
 	}
 	return name, ok
 }
 
-func aliasFor(dir string) (string, bool) {
+// normalizeAliasDir puts a directory query into the canonical form both the
+// alias lookup and the exclusion check compare against: trim surrounding
+// space, decode a file:// URI (e.g. file:///C:/work/repo -> C:/work/repo), and
+// expand a leading ~ to the home directory. The old order inspected dir[0]
+// before trimming and never decoded URIs or tildes, so those lookups missed
+// (#6733). Sharing it keeps aliasFor and ProjectAliasFor in agreement.
+func normalizeAliasDir(dir string) string {
+	dir = strings.TrimSpace(dir)
+	if p, ok := fileURIPath(dir); ok {
+		dir = p
+	}
+	dir = expandTilde(dir)
 	// A file URI's path keeps a slash before the drive, /c:/Users/x.
 	if runtime.GOOS == "windows" && len(dir) >= 3 && (dir[0] == '/' || dir[0] == '\\') && dir[2] == ':' {
 		dir = dir[1:]
 	}
-	dir = strings.TrimSpace(dir)
+	return dir
+}
+
+func aliasFor(dir string) (string, bool) {
+	dir = normalizeAliasDir(dir)
 	if dir == "" {
 		return "", false
 	}
