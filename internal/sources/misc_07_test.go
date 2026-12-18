@@ -1816,6 +1816,8 @@ func parseClaudeGenericFromOffset(path string, offset int64) ([]model.Session, e
 	// Where each Bash call's record landed, so the result that arrives in a
 	// later record can stamp its outcome onto it.
 	commandAt := map[string][]int{}
+	editAt := map[string][]int{}
+	droppedEdits := map[int]bool{}
 	forkedFrom := ""
 	err := scanJSONLFromOffset(path, offset, func(m map[string]any) {
 		typ, _ := m["type"].(string)
@@ -1890,8 +1892,11 @@ func parseClaudeGenericFromOffset(path string, offset int64) ([]model.Session, e
 				}
 			}
 			if IndexEdits() {
-				for _, e := range editSpansFromContent(msg["content"]) {
-					s.Messages = append(s.Messages, model.Message{Role: RoleEdit, Text: e, Time: t})
+				for _, e := range editSpanItemsFromContent(msg["content"]) {
+					if e.ID != "" && e.ID != inlineToolID {
+						editAt[e.ID] = append(editAt[e.ID], len(s.Messages))
+					}
+					s.Messages = append(s.Messages, model.Message{Role: RoleEdit, Text: e.Text, Time: t})
 				}
 			}
 			if IndexWrites() {
@@ -1909,9 +1914,19 @@ func parseClaudeGenericFromOffset(path string, offset int64) ([]model.Session, e
 					}
 					s.Messages = append(s.Messages, model.Message{Role: RoleCommand, Text: cmd.Text, Time: t})
 				}
+			}
+			if IndexCommands() || IndexEdits() {
 				// The same stamp the typed parser writes, from the same
-				// fields.
+				// fields, and the same dropped span for a failed edit.
 				for _, res := range toolOutcomesFromContent(msg["content"]) {
+					if at, ok := editAt[res.ID]; ok {
+						if res.Failed {
+							for _, i := range at {
+								droppedEdits[i] = true
+							}
+						}
+						delete(editAt, res.ID)
+					}
 					if _, ok := commandAt[res.ID]; !ok || !res.Known {
 						continue
 					}
@@ -1921,6 +1936,15 @@ func parseClaudeGenericFromOffset(path string, offset int64) ([]model.Session, e
 			}
 		}
 	})
+	if len(droppedEdits) > 0 {
+		kept := s.Messages[:0]
+		for i, m := range s.Messages {
+			if !droppedEdits[i] {
+				kept = append(kept, m)
+			}
+		}
+		s.Messages = kept
+	}
 	if len(s.Messages) == 0 {
 		return nil, err
 	}
@@ -1996,6 +2020,10 @@ func toolPathsFromContent(v any) string { return toolPathsIn(v, claudeDialect) }
 
 // editSpansFromContent is claudeEditSpans for the reference parser.
 func editSpansFromContent(v any) []string { return editSpansIn(v, claudeDialect) }
+
+// editSpanItemsFromContent is claudeEditSpanItemsIn for the reference parser:
+// the same spans, with the call id a failed result will name.
+func editSpanItemsFromContent(v any) []editSpan { return editSpanItemsIn(v, claudeDialect) }
 
 // wroteRecordsFromContent is claudeWroteRecords for the reference parser: the
 // written side of the same calls editSpansIn reads the replaced side of.

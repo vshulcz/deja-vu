@@ -207,12 +207,27 @@ func toolPathStrings(in map[string]any, d toolDialect) []string {
 	return out
 }
 
+// editSpan is one replaced span and the id of the call it came from, where
+// the harness gives the call one. The id is what a later result names when it
+// settles whether the replacement happened at all.
+type editSpan struct {
+	ID, Text string
+}
+
 func editSpansIn(v any, d toolDialect) []string {
+	var out []string
+	for _, span := range editSpanItemsIn(v, d) {
+		out = append(out, span.Text)
+	}
+	return out
+}
+
+func editSpanItemsIn(v any, d toolDialect) []editSpan {
 	items, ok := v.([]any)
 	if !ok {
 		return nil
 	}
-	var out []string
+	var out []editSpan
 	for _, it := range items {
 		name, in, ok := toolPart(it, d)
 		if !ok {
@@ -233,6 +248,10 @@ func editSpansIn(v any, d toolDialect) []string {
 		if strings.ContainsAny(path, "\n\r") {
 			continue
 		}
+		id := ""
+		if m, ok := it.(map[string]any); ok {
+			id, _ = m["id"].(string)
+		}
 		old, _ := in[d.oldSpanKey()].(string)
 		spans := []string{old}
 		if edits, ok := in["edits"].([]any); ok {
@@ -250,7 +269,7 @@ func editSpansIn(v any, d toolDialect) []string {
 				continue
 			}
 			span = capEditSpan(span)
-			out = append(out, path+"\n"+span)
+			out = append(out, editSpan{ID: id, Text: path + "\n" + span})
 		}
 	}
 	return out
