@@ -262,7 +262,7 @@ func resolveFailingTargetSnippet(scanRoot string, tree repoFileTree, target fail
 }
 
 func findFailingTestSUTTarget(scanRoot string, lines []string, targetLineNo int) string {
-	rel, declLine, sig := resolveCallFromSourceWindow(scanRoot, lines, targetLineNo, true)
+	rel, declLine, sig := resolveCallFromSourceWindow(scanRoot, lines, targetLineNo, true, true)
 	if rel == "" || sig == "" {
 		return ""
 	}
@@ -460,7 +460,9 @@ type callCandidate struct {
 	name      string
 }
 
-func resolveCallFromSourceWindow(scanRoot string, lines []string, lineNo int, excludeTestFiles bool) (string, int, string) {
+// underTest is set when the window is a failing test's and the call wanted is
+// the code under test, rather than one a compiler error already pinned down.
+func resolveCallFromSourceWindow(scanRoot string, lines []string, lineNo int, excludeTestFiles, underTest bool) (string, int, string) {
 	if scanRoot == "" || lineNo < 1 || lineNo > len(lines) {
 		return "", 0, ""
 	}
@@ -474,7 +476,7 @@ func resolveCallFromSourceWindow(scanRoot string, lines []string, lineNo int, ex
 			break
 		}
 		for _, cand := range extractCallCandidates(lines[idx]) {
-			if rel, declLine, sig := resolveCallCandidateInRepo(scanRoot, cand, excludeTestFiles); rel != "" && sig != "" {
+			if rel, declLine, sig := resolveCallCandidateInRepo(scanRoot, cand, excludeTestFiles, underTest); rel != "" && sig != "" {
 				return rel, declLine, sig
 			}
 		}
@@ -482,7 +484,7 @@ func resolveCallFromSourceWindow(scanRoot string, lines []string, lineNo int, ex
 	return "", 0, ""
 }
 
-func resolveCallCandidateInRepo(cwd string, cand callCandidate, excludeTestFiles bool) (string, int, string) {
+func resolveCallCandidateInRepo(cwd string, cand callCandidate, excludeTestFiles, underTest bool) (string, int, string) {
 	if cand.qualifier != "" {
 		if rel, lineNo, sig := findQualifiedMemberSignatureInRepo(cwd, cand.qualifier, cand.name); rel != "" && sig != "" {
 			if !excludeTestFiles || !isTestFilePath(rel) {
@@ -490,8 +492,16 @@ func resolveCallCandidateInRepo(cwd string, cand callCandidate, excludeTestFiles
 			}
 		}
 	}
-	if len(cand.name) >= 4 {
-		if rel, lineNo, sig := findSymbolDeclarationInRepo(cwd, cand.name); rel != "" && sig != "" {
+	// This lookup goes by bare name, in an index that folds case and holds
+	// methods as well as functions. After a compiler error that is evidence
+	// enough: the compiler matched the call to a method of that name. Picking
+	// the code under test from a failing test's lines has no such evidence,
+	// and a receiver the lookup above could not place (`out.String()` on a
+	// bytes.Buffer) or the test's own closure (`read()`) came back as some
+	// unrelated type's String or Read. There a bare call may only resolve to
+	// a function spelled the same way.
+	if len(cand.name) >= 4 && (!underTest || cand.qualifier == "") {
+		if rel, lineNo, sig := findSymbolDeclarationInRepo(cwd, cand.name); rel != "" && sig != "" && (!underTest || declaresFunction(sig, cand.name)) {
 			if !excludeTestFiles || !isTestFilePath(rel) {
 				return rel, lineNo, sig
 			}
@@ -503,6 +513,13 @@ func resolveCallCandidateInRepo(cwd string, cand callCandidate, excludeTestFiles
 		}
 	}
 	return "", 0, ""
+}
+
+// declaresFunction reports whether sig declares name itself, as a function
+// rather than a Go method.
+func declaresFunction(sig, name string) bool {
+	id, _ := parseDeclarationLine(sig)
+	return id == name && !strings.HasPrefix(strings.TrimSpace(sig), "func (")
 }
 
 func isIdentContByte(b byte) bool {
@@ -723,7 +740,7 @@ func callErrorSourceSignatureLine(cwd, output string) string {
 			continue
 		}
 		lines := strings.Split(string(raw), "\n")
-		if rel, declLine, sig := resolveCallFromSourceWindow(scanRoot, lines, target.lineNo, true); rel != "" && sig != "" {
+		if rel, declLine, sig := resolveCallFromSourceWindow(scanRoot, lines, target.lineNo, true, false); rel != "" && sig != "" {
 			return formatSymbolSignatureLine(rel, declLine, sig)
 		}
 	}
