@@ -266,7 +266,11 @@ func runJSONSpec(spec *harness.JSONMCPSpec, uninstall bool) (installResult, erro
 	}
 	note := wres.Note
 	if note == "" {
-		note = replacedEntryNote(wres.PrevEntry, cp.Entry)
+		entry := wres.Entry
+		if entry == nil {
+			entry = cp.Entry
+		}
+		note = replacedEntryNote(wres.PrevEntry, entry)
 		if wres.PreservedDisabled {
 			if note != "" {
 				note += "; "
