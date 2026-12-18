@@ -31,7 +31,7 @@ func TestIndexOnAMachineWithNoHistorySaysSo(t *testing.T) {
 	if !strings.Contains(got, "no agent history was found on this machine") {
 		t.Errorf("index did not name why the store is empty:\n%s", got)
 	}
-	if !strings.Contains(got, "deja sources") {
+	if !strings.Contains(got, "deja doctor --sources") {
 		t.Errorf("index gave no next step:\n%s", got)
 	}
 }

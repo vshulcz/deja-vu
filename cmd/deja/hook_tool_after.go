@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -640,17 +639,17 @@ func fixPairLineForStreak(dir, cwd, command, output string, streak int) string {
 			return line
 		}
 	}
-	if line := repoMemoryLineForFailedOutput(cwd, command, output, pol); line != "" {
-		return line
-	}
 	if line := compilerSymbolSignatureLine(cwd, output, pol); line != "" {
 		return line
 	}
 	if line := failingTestSourceLine(cwd, output, pol); line != "" {
 		return line
 	}
-	if !ready || cwd == "" {
+	if cwd == "" {
 		return ""
+	}
+	if !ready {
+		return teamFixHookLine(dir, cwd, command, output)
 	}
 	for _, probe := range nearErrorProbesFromOutput(output) {
 		near := nearestRecordedError(dir, probe, allowHere)
@@ -669,7 +668,7 @@ func fixPairLineForStreak(dir, cwd, command, output string, streak int) string {
 			}
 		}
 	}
-	return ""
+	return teamFixHookLine(dir, cwd, command, output)
 }
 
 func fixPairAllowedOnFirstStrike(p index.FixPair, output string) bool {
@@ -710,65 +709,6 @@ func isDetEnvFailureOutput(output string) bool {
 		return true
 	}
 	return false
-}
-
-// repoMemoryLineForFailedOutput inspects a failed command and its output for
-// repository file references and surfaces any matching .deja/memory.jsonl
-// guardrail (rejected, gotcha, or file-bound decision) that explains the trap.
-func repoMemoryLineForFailedOutput(cwd, command, output string, pol policy.Policy) string {
-	if cwd == "" || !pol.Allows(policy.ActivationAuto, "") || !promptCarriesErrorOrTest(output) {
-		return ""
-	}
-	root := sources.RepoRoot(cwd)
-	if root == "" {
-		return ""
-	}
-	entries, _, err := readRepoMemoryAndNotes(root)
-	if err != nil || len(entries) == 0 {
-		return ""
-	}
-	tree := hookRepoTree("", root)
-	combined := command + "\n" + output
-	seen := map[string]bool{}
-	var citedFiles []string
-	for tok := range strings.FieldsSeq(combined) {
-		tok = strings.Trim(tok, "\"'`(),;!?[]{}<>")
-		if idx := strings.IndexByte(tok, ':'); idx > 0 {
-			tok = tok[:idx]
-		}
-		if tok == "" || !looksLikePromptFileRef(tok) {
-			continue
-		}
-		rel := tok
-		if resolved := tree.resolveRel(tok); resolved != "" {
-			rel = resolved
-		}
-		if !seen[rel] {
-			seen[rel] = true
-			citedFiles = append(citedFiles, rel)
-		}
-	}
-	if len(citedFiles) == 0 {
-		return ""
-	}
-	for _, e := range slices.Backward(entries) {
-		for _, cf := range citedFiles {
-			if repoEntryHasFile(root, cf, e.Files) || repoEntryMentionsFile(root, cf, e.Text) {
-				files := strings.Join(e.Files, ", ")
-				if files == "" {
-					files = cf
-				}
-				kind := e.Kind
-				if kind == "" {
-					kind = "note"
-				}
-				return fmt.Sprintf("in .deja/memory.jsonl (%s): [%s] %s",
-					search.SafePath(files), search.SafeText(kind),
-					clipDecision(search.SafeText(e.Text), toolHookDecisionBudget))
-			}
-		}
-	}
-	return ""
 }
 
 func orientSkipFixPairForHook(p index.FixPair) bool {

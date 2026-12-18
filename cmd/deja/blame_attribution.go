@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -128,27 +127,17 @@ func writeLineAnswerJSON(w io.Writer, answer lineAnswerJSON) error {
 	return json.NewEncoder(w).Encode(answer)
 }
 
-// blameLineOnly serves the two line-level flags: the answer about the line, in
-// prose or as the object, and the opt-in note on the commit that carried it.
+// blameLineOnly serves `--attribution`: the answer about one line, in prose
+// or as the JSON object.
 func blameLineOnly(w io.Writer, dir string, target search.BlameTarget, hits []search.BlameHit, mode blameMode) error {
 	c, author, found, why := lineAttribution(dir, target, hits)
-	if mode.Attribution {
-		switch {
-		case mode.JSON:
-			if err := writeLineAnswerJSON(w, buildLineAnswer(target, c, author, found, why)); err != nil {
-				return err
-			}
-		case why != "":
-			fmt.Fprintf(w, "%s:%d — %s\n", target.Base, target.Line, why)
-		default:
-			printLineAuthor(w, target, c, author, found)
-		}
-	}
-	if mode.GitNote {
-		if why != "" {
-			return fmt.Errorf("blame --git-note: %s", why)
-		}
-		return writeGitNote(w, target, c, author, found)
+	switch {
+	case mode.JSON:
+		return writeLineAnswerJSON(w, buildLineAnswer(target, c, author, found, why))
+	case why != "":
+		fmt.Fprintf(w, "%s:%d — %s\n", target.Base, target.Line, why)
+	default:
+		printLineAuthor(w, target, c, author, found)
 	}
 	return nil
 }
@@ -165,63 +154,4 @@ func gitStderrLine(err error) string {
 		}
 	}
 	return ""
-}
-
-// gitNoteRef is where an opt-in attribution is written: a ref of deja's own, so
-// `git log --notes=deja` shows it and nothing deja writes lands in the notes
-// ref git shows by default.
-const gitNoteRef = "deja"
-
-// gitNoteBody is the note as a teammate reads it in `git log --notes=deja`.
-//
-// It says which rule answered, because a note is a public claim and the two
-// rules are not equally strong, and it ends with the command that opens the
-// session — the note is a pointer to evidence, not a substitute for it.
-func gitNoteBody(target search.BlameTarget, a lineAuthor) string {
-	rule := lineRuleReplaced
-	if a.Wrote {
-		rule = lineRuleWrote
-	}
-	var b strings.Builder
-	fmt.Fprintf(&b, "deja: %s:%d written in %s · %s · %s (rule: %s)\n",
-		target.Base, target.Line, search.SafeLine(a.Session.Harness), shortID(a.Session.ID),
-		search.SafeLine(a.Session.Project), rule)
-	fmt.Fprintf(&b, "why, in full: deja ctx %s\n", shortID(a.Session.ID))
-	return b.String()
-}
-
-// writeGitNote records the attribution on the commit git named.
-//
-// Opt-in, and only where there is something to record: a note is visible to
-// everyone who fetches the ref, so a guess would be a published guess. The
-// write is idempotent — a note already holding this body is left alone rather
-// than appended to, since running blame twice on the same line is the normal
-// way to read it.
-func writeGitNote(w io.Writer, target search.BlameTarget, c lineCommit, a lineAuthor, found bool) error {
-	if c.SHA == "" {
-		return errors.New("blame --git-note: no commit to write a note on")
-	}
-	if !found {
-		return errors.New("blame --git-note: nothing is attributed to a session, so there is no attribution to record")
-	}
-	dir := filepath.Dir(target.FullPath)
-	body := gitNoteBody(target, a)
-	if existing, err := gitRun(dir, "notes", "--ref="+gitNoteRef, "show", c.SHA); err == nil {
-		if strings.Contains(existing, strings.TrimSpace(body)) {
-			fmt.Fprintf(w, "refs/notes/%s already records this line on %s\n", gitNoteRef, shortSHA(c.SHA))
-			return nil
-		}
-	}
-	if _, err := gitRun(dir, "notes", "--ref="+gitNoteRef, "append", "-m", body, c.SHA); err != nil {
-		// git's own first line, because "exit status 128" names nothing. The one
-		// this hits in practice is a machine with no committer identity
-		// configured — a note is a git object and needs one — which a reader can
-		// fix and a bare status code cannot tell them about.
-		if why := gitStderrLine(err); why != "" {
-			return fmt.Errorf("blame --git-note: git could not write the note: %s", search.SafeLine(why))
-		}
-		return fmt.Errorf("blame --git-note: git could not write the note: %w", err)
-	}
-	fmt.Fprintf(w, "wrote refs/notes/%s on %s — `git log --notes=%s` shows it\n", gitNoteRef, shortSHA(c.SHA), gitNoteRef)
-	return nil
 }

@@ -147,8 +147,8 @@ func CodexCompressedFiles() []string {
 }
 
 // CodexSidecarFiles lists what a Codex store keeps beside its transcripts: the
-// plugin and app-server caches, and the configuration and credentials at the
-// root. doctor counted all of it as transcripts it could not read — 29 of them
+// plugin and app-server caches, the packages it unpacks for itself, and the
+// configuration and credentials at the root. doctor counted all of it as transcripts it could not read — 29 of them
 // on a store with 35 (#3321). Anything else, a rollout in the wrong place
 // included, stays unaccounted for, which is what the row is for.
 func CodexSidecarFiles() []string {
@@ -175,11 +175,13 @@ func codexSidecarFiles(root string) []string {
 			return false
 		}
 		parts := strings.Split(filepath.ToSlash(rel), "/")
-		// The caches hold json the CLI wrote for itself. A .jsonl under them is
-		// not configuration, and swallowing it would hide a transcript restored
-		// into the wrong place, which is the one thing the row is for (review
-		// of #3321).
-		if len(parts) > 1 && (parts[0] == "plugins" || parts[0] == "cache") {
+		// The caches hold json the CLI wrote for itself, and so does packages/:
+		// 0.179 unpacks its app-server daemon there, manifest and voice
+		// resources included, which doctor counted as four transcripts it could
+		// not read. A .jsonl under any of them is not configuration, and
+		// swallowing it would hide a transcript restored into the wrong place,
+		// which is the one thing the row is for (review of #3321).
+		if len(parts) > 1 && (parts[0] == "plugins" || parts[0] == "cache" || parts[0] == "packages") {
 			return strings.HasSuffix(rel, ".json")
 		}
 		// The store's own settings sit at the root, and they are named rather

@@ -875,7 +875,7 @@ func legacyPluginJSFor(target, exe string) string { //nolint:funlen // the body 
         if (asks < emptyRetries) cache.delete(key)
         if (told.has(key)) return
         const extStatus = await runExt("warmup-status", {}, cwd)
-        const status = extStatus ? (extStatus.ok ? extStatus.output || "" : "") : (await $%s%q %s%s.text()).trim()
+        const status = extStatus && extStatus.ok ? extStatus.output || "" : ""
         if (!status) return
         told.add(key)
         cache.delete(key)
@@ -1117,5 +1117,5 @@ func legacyPluginJSFor(target, exe string) string { //nolint:funlen // the body 
     },
   }
 }
-`, "`", exe, "`", "`", exe, "hook-context", "`", "`", exe, "warmup-status", "`", "`", exe, "`", "`", "", exe, "`", "`", "", exe, "`", "`", "", exe, "`", "`", "", exe, "`") + opencodeRecallSettleJS + promptCacheStoreJS
+`, "`", exe, "`", "`", exe, "hook-context", "`", "`", exe, "`", "`", "", exe, "`", "`", "", exe, "`", "`", "", exe, "`", "`", "", exe, "`") + opencodeRecallSettleJS + promptCacheStoreJS
 }

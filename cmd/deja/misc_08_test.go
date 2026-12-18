@@ -104,7 +104,9 @@ func TestRunDispatcherSyntheticFixtures(t *testing.T) {
 		{"show", []string{"show", "claude"}, "# claude", ""},
 		{"ctx", []string{"ctx", "frobnicator"}, "# deja context:", ""},
 		{"last", []string{"last", "1"}, "claude", ""},
-		{"sources", []string{"sources"}, "opencode", ""},
+		{"doctor sources", []string{"doctor", "--sources"}, "claude", ""},
+		{"doctor sources all", []string{"doctor", "--sources", "--all"}, "opencode", ""},
+		{"sources retired", []string{"sources"}, "", "doctor --sources"},
 		{"stats", []string{"stats"}, "deja stats", ""},
 		{"ctx missing", []string{"ctx"}, "", "ctx needs query"},
 		{"show missing", []string{"show"}, "", "show needs an id prefix"},
@@ -415,35 +417,6 @@ func TestLastParserAndSourceFilters(t *testing.T) {
 	}
 }
 
-func TestShareOutputsRedactedMarkdown(t *testing.T) {
-	tmp := t.TempDir()
-	claudeRoot := filepath.Join(tmp, "claude")
-	t.Setenv("HOME", tmp)
-	t.Setenv("USERPROFILE", tmp)
-	t.Setenv("DEJA_CLAUDE_ROOT", claudeRoot)
-	t.Setenv("DEJA_CODEX_ROOT", filepath.Join(tmp, "codex"))
-	t.Setenv("DEJA_OPENCODE_DB", filepath.Join(tmp, "opencode.db"))
-	t.Setenv("DEJA_INDEX_DIR", filepath.Join(tmp, "index.db"))
-	t.Setenv("NO_COLOR", "1")
-	secret := "api_key=" + strings.Repeat("a", 16)
-	writeClaudeFixture(t, filepath.Join(claudeRoot, "-tmp-share", "sharefixture.jsonl"), "sharefixture", []string{
-		`{"type":"user","sessionId":"sharefixture","timestamp":"2026-01-02T10:00:00Z","message":{"role":"user","content":"please fix share redaction ` + secret + `"}}`,
-		`{"type":"assistant","sessionId":"sharefixture","timestamp":"2026-01-02T10:01:00Z","message":{"role":"assistant","content":"conclusion: sanitize every line before printing"}}`,
-	})
-	out, err := captureRun(t, "share", "sharefix")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, want := range []string{"# deja share:", "## What was asked", "## What the assistant concluded", "conclusion: sanitize"} {
-		if !strings.Contains(out, want) {
-			t.Fatalf("share output missing %q: %s", want, out)
-		}
-	}
-	if strings.Contains(out, secret) {
-		t.Fatalf("share leaked secret: %s", out)
-	}
-}
-
 func withStatsStores(t *testing.T) {
 	t.Helper()
 	tmp := t.TempDir()
@@ -604,9 +577,6 @@ func TestParseSearchAndSmallHelpers(t *testing.T) {
 	got := firstUserTitle(model.Session{ID: "id", Messages: []model.Message{{Role: "assistant", Text: "skip"}, {Role: "user", Text: "  hello   " + long}}})
 	if !strings.HasPrefix(got, "hello") || !strings.HasSuffix(got, "…") {
 		t.Fatalf("firstUserTitle=%q", got)
-	}
-	if err := runShare(index.DefaultDir(), nil, io.Discard); err == nil || !strings.Contains(err.Error(), "share needs") {
-		t.Fatalf("runShare missing args err=%v", err)
 	}
 	if err := runSync(index.DefaultDir(), []string{"export"}); err == nil || !strings.Contains(err.Error(), "sync export needs a directory") {
 		t.Fatalf("runSync missing args err=%v", err)
@@ -1250,6 +1220,8 @@ func flagArgsFor(flag string) []string {
 		return []string{"--session", "01a00feb", "q"}
 	case "--sort":
 		return []string{"--sort", "date", "q"}
+	case "--scope":
+		return []string{"--scope", "all", "q"}
 	default:
 		return []string{flag, "q"}
 	}
@@ -1641,71 +1613,6 @@ func TestAliveMarkKeepsTheBodyAndCarriesEveryFrame(t *testing.T) {
 		`class="eyes-open"`, `class="eyes-shut"`} {
 		if !strings.Contains(got, class) {
 			t.Errorf("animated mark is missing %s, so that frame never shows", class)
-		}
-	}
-}
-
-// Both pages must actually carry the mark: a placeholder that never got
-// substituted leaves a literal {{MARK_...}} in the page, and the template parses
-// happily either way.
-func TestPagesCarryTheMarkRatherThanThePlaceholder(t *testing.T) {
-	for name, src := range map[string]string{
-		"viewer":     viewSource,
-		"stats page": statsHTMLSource,
-	} {
-		if !strings.Contains(src, "{{MARK_") {
-			t.Errorf("%s source lost its mark placeholder", name)
-		}
-	}
-	var page strings.Builder
-	if err := viewTemplate.Execute(&page, viewPage{}); err != nil {
-		t.Fatalf("viewer: %v", err)
-	}
-	out := page.String()
-	if strings.Contains(out, "{{MARK_") {
-		t.Error("viewer rendered with the placeholder still in it")
-	}
-	if !strings.Contains(out, `fill="#8787af"`) {
-		t.Error("viewer rendered without the mark")
-	}
-}
-
-// The floor line is read before handing a file to someone else, so the number
-// has to be the number of masked spots in the file. Counting the markers *and*
-// adding what the pass replaced counted a fresh secret twice (#2061).
-func TestTheMaskedFloorCountsWhatIsInTheFile(t *testing.T) {
-	fresh := "sk-ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcd"
-	alreadyMasked, _ := redact.Text("sk-ZYXWVUTSRQPONMLKJIHGFEDCBA9876543210zyxw")
-	if !strings.Contains(alreadyMasked, redact.Marker) {
-		t.Fatalf("the fixture's second secret was not masked: %q", alreadyMasked)
-	}
-
-	for _, c := range []struct {
-		name, title, text string
-		want              int
-	}{
-		{"one the export catches", "pool sizing", "the key is " + fresh, 1},
-		{"one already masked at ingest", "pool sizing", "the key was " + alreadyMasked, 1},
-		{"one of each", "pool sizing", "now " + fresh + " and before " + alreadyMasked, 2},
-		{"nothing to mask", "pool sizing", "the pool size is the fix", 0},
-	} {
-		path := filepath.Join(t.TempDir(), "notes.md")
-		masked, err := exportPromoted(path, c.title, c.text, "claude:s9", "accepted", time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC))
-		if err != nil {
-			t.Fatal(err)
-		}
-		b, err := os.ReadFile(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		// The premise and the answer are the same thing: what the line claims
-		// has to be what the file holds.
-		inFile := strings.Count(string(b), redact.Marker)
-		if inFile != c.want {
-			t.Fatalf("%s: the file holds %d masked spots, so the case is wrong: %s", c.name, inFile, b)
-		}
-		if masked != c.want {
-			t.Errorf("%s: the line says %d, the file holds %d", c.name, masked, inFile)
 		}
 	}
 }
@@ -2186,7 +2093,6 @@ func TestWhereEachSurfaceSaysItFoundNothing(t *testing.T) {
 		{name: "search", args: []string{"zonkobuffer"}, stderr: true},
 		{name: "blame", args: []string{"blame", "zonko.go"}, stderr: true},
 		{name: "how", args: []string{"how", "zonkoctl"}},
-		{name: "files", args: []string{"files", "zonkobuffer"}},
 		{name: "fix", args: []string{"fix", "panic: zonkobuffer overflow"}},
 		{name: "restore", args: []string{"restore", "/w/app/zonko.go"}},
 	} {
@@ -2244,7 +2150,6 @@ func TestAMissIsNotAnError(t *testing.T) {
 		{"zonkobuffer"},
 		{"blame", "zonko.go"},
 		{"how", "zonkoctl"},
-		{"files", "zonkobuffer"},
 		{"fix", "panic: zonkobuffer overflow"},
 		{"restore", "/w/app/zonko.go"},
 	} {
@@ -2528,11 +2433,6 @@ func TestAStaleBucketIdSaysTheDaysRegrouped(t *testing.T) {
 		t.Fatal("the stale id resolved")
 	} else if !strings.Contains(err.Error(), moved) {
 		t.Errorf("show does not name the id the note moved to: %v", err)
-	}
-	if _, err := captureRun(t, "promote", stale, "--state", "stale"); err == nil {
-		t.Fatal("the stale id resolved for promote")
-	} else if !strings.Contains(err.Error(), moved) {
-		t.Errorf("promote does not name the id the note moved to: %v", err)
 	}
 	// The refusal carries the hint: a selector that named nothing is a failure
 	// since #3601, and the id it moved to is the useful half of the answer.
@@ -2871,7 +2771,7 @@ func TestWithNoHomeNothingIsWrittenWhereDejaHappensToRun(t *testing.T) {
 		{args: nil, wantCode: 1},
 		{args: []string{"help"}},
 		{args: []string{"completion", "bash"}},
-		{args: []string{"sources"}},
+		{args: []string{"doctor", "--sources"}, wantCode: 1},
 		{args: []string{"doctor"}},
 	} {
 		t.Run(strings.Join(c.args, " "), func(t *testing.T) {
@@ -3128,9 +3028,7 @@ func noteAndSourceStore(t *testing.T) {
 	if err := index.Ensure(index.DefaultDir(), "", false, nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := runPromote(index.DefaultDir(), []string{"longs"}, io.Discard); err != nil {
-		t.Fatal(err)
-	}
+	seedPromotedNote(t, index.DefaultDir(), "longs", "accepted", "we raised the goblin pool size to 32 and the deadlock went away")
 	// Again, so the note itself is in the index the search reads.
 	if err := index.Ensure(index.DefaultDir(), "", false, nil); err != nil {
 		t.Fatal(err)
@@ -3311,12 +3209,8 @@ func TestAPromotedNoteCarriesItsOwnState(t *testing.T) {
 	if err := index.Ensure(dir, "", false, nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := captureRunStderr(t, "promote", "s1"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := captureRunStderr(t, "promote", "s1", "--state", "rejected", "--note", "not after all"); err != nil {
-		t.Fatal(err)
-	}
+	seedPromotedNote(t, dir, "s1", "accepted", "")
+	seedPromotedNote(t, dir, "s1", "rejected", "not after all")
 
 	hits := []search.Hit{
 		{Session: model.Session{Harness: "deja", ID: "deja-note-claude-s1"}},
@@ -3421,23 +3315,6 @@ func TestANoteTitleStaysOnDejasOwnLine(t *testing.T) {
 		t.Fatalf("index: %v %s", err, out)
 	}
 
-	out, err := captureRun(t, "promote", "deja-note-claude-s9", "--state", "rejected")
-	if err != nil {
-		t.Fatal(err)
-	}
-	// The premise: the confirmation was printed and names the note.
-	first, rest, _ := strings.Cut(out, "\n")
-	if !strings.Contains(first, "promoted claude:s9") {
-		t.Fatalf("promote printed no confirmation:\n%s", out)
-	}
-	if !strings.Contains(first, "pool sizing") {
-		t.Errorf("the confirmation does not name the note: %q", first)
-	}
-	// The title's own lines must not become lines of deja's output.
-	if strings.Contains(rest, "- state: rejected\n") || strings.HasPrefix(rest, "- source:") {
-		t.Errorf("the title's lines print as deja's own:\n%s", out)
-	}
-
 	stats, err := captureRun(t, "stats")
 	if err != nil {
 		t.Fatal(err)
@@ -3467,22 +3344,6 @@ func TestANoteTitleStaysOnDejasOwnLine(t *testing.T) {
 		if strings.HasPrefix(strings.TrimSpace(line), "- source:") || strings.HasPrefix(strings.TrimSpace(line), "- state:") {
 			t.Errorf("a title's own line became a row of the stats screen: %q", line)
 		}
-	}
-
-	// The other confirmation: the one printed when the export could not be
-	// written, which is the moment a reader most needs deja's line to read as
-	// deja's.
-	unwritable := filepath.Join(tmp, "nowhere", "decisions.md")
-	out, err = captureRun(t, "promote", "deja-note-claude-s9", "--state", "accepted", "--to", unwritable)
-	if err == nil {
-		t.Fatalf("the export was supposed to fail, so this measures nothing:\n%s", out)
-	}
-	first, rest, _ = strings.Cut(out, "\n")
-	if !strings.Contains(first, "promoted claude:s9") {
-		t.Fatalf("the failure path printed no confirmation:\n%s", out)
-	}
-	if strings.HasPrefix(strings.TrimSpace(rest), "- state:") || strings.HasPrefix(strings.TrimSpace(rest), "- source:") {
-		t.Errorf("the title's lines print as deja's own on the failure path:\n%s", out)
 	}
 
 	// And the listing that prints a title straight to a terminal.
@@ -3551,28 +3412,6 @@ func TestANoteTitleWithNewlinesStaysOnOneLine(t *testing.T) {
 				t.Errorf("%v: a line of the title became a line of its own: %q", args, l)
 			}
 		}
-	}
-	// The page carries the title into HTML, where a raw newline is a line
-	// break in the source rather than in the rendering — the same property,
-	// checked in the JSON the page hands its script.
-	page := filepath.Join(t.TempDir(), "v.html")
-	if _, err = captureRun(t, "view", "--no-open", "--out", page); err != nil {
-		t.Fatal(err)
-	}
-	b, err := os.ReadFile(page)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(b), "pool timeout") {
-		t.Fatalf("the page does not carry the note title, so it measures nothing")
-	}
-	// Escaped, not raw: the page embeds the title through json.Marshal, so a
-	// newline that survived is written as a backslash and an n. Asserting on a
-	// raw one could never fire.
-	// The note's body keeps its own lines on the page — a note runs to
-	// paragraphs — so this asks about the title field the rows are drawn from.
-	if strings.Contains(string(b), `"title":"pool timeout\n`) {
-		t.Errorf("the page carries the title's newline, escaped into its JSON")
 	}
 }
 

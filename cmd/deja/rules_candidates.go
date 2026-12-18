@@ -88,14 +88,14 @@ func runRulesCandidates(dir string, w io.Writer, args []string) error {
 	limit := 0
 	var since time.Duration
 	var project string
-	toRepo := false
 	args = splitKnownValueFlags(args, "--project", "--limit", "--since")
 	for i := 0; i < len(args); i++ {
+		if err := retiredFlagError("rules candidates", args[i]); err != nil {
+			return err
+		}
 		switch args[i] {
 		case "--json":
 			asJSON = true
-		case "--repo":
-			toRepo = true
 		case "--project":
 			if i+1 >= len(args) || strings.TrimSpace(args[i+1]) == "" {
 				return errors.New("rules candidates: --project needs value")
@@ -123,17 +123,11 @@ func runRulesCandidates(dir string, w io.Writer, args []string) error {
 			}
 			since = d
 		default:
-			return unknownFlag("rules candidates", args[i], []string{"--json", "--limit", "--since", "--project", "--repo"})
+			return unknownFlag("rules candidates", args[i], []string{"--json", "--limit", "--since", "--project"})
 		}
 	}
 	var scope []string
-	if toRepo {
-		repoRoot := sources.NotesRepoRoot("")
-		if repoRoot == "" {
-			return errors.New("rules candidates: --repo needs a git repository or .deja directory")
-		}
-		scope = howScope(repoRoot, project, false)
-	} else if project != "" {
+	if project != "" {
 		scope = []string{project}
 	}
 	if err := index.Ensure(dir, "", false, os.Stderr); err != nil {

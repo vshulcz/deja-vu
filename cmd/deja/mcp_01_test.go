@@ -2504,9 +2504,7 @@ func TestMCPRecallDemotesBeforePaging(t *testing.T) {
 	// The nine newest are the rejected ones, so recency alone puts them on top.
 	for n := 3; n < 12; n++ {
 		id := fmt.Sprintf("gx%02d", n)
-		if err := runPromote(dir, []string{id, "--state", "rejected", "--note", "strategy " + id + " did not hold"}, io.Discard); err != nil {
-			t.Fatalf("promote %s: %v", id, err)
-		}
+		seedPromotedNote(t, dir, id, "rejected", "strategy "+id+" did not hold")
 	}
 	if err := index.Ensure(dir, "", true, nil); err != nil {
 		t.Fatal(err)
@@ -3646,9 +3644,7 @@ func TestAnAgentAskingForAForgottenSessionIsToldSo(t *testing.T) {
 	if err := index.Ensure(dir, "", false, nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := captureRunStderr(t, "promote", "s15"); err != nil {
-		t.Fatal(err)
-	}
+	seedPromotedNote(t, dir, "s15", "accepted", "")
 	if _, err := captureRunStderr(t, "forget", "--session", "s15"); err != nil {
 		t.Fatal(err)
 	}
@@ -3764,9 +3760,7 @@ func TestOnlyASelectorThatNamesTheSessionFires(t *testing.T) {
 // frame itself.
 func TestTheForgottenLineIsInsideTheBudget(t *testing.T) {
 	dir := seedContextDigestSession(t, "proj", "wobble")
-	if _, err := captureRunStderr(t, "promote", "wobble", "--note", strings.Repeat("a long note about the shard budget ", 300)); err != nil {
-		t.Fatal(err)
-	}
+	seedPromotedNote(t, "", "wobble", "", strings.Repeat("a long note about the shard budget ", 300))
 	if _, err := captureRunStderr(t, "forget", "--session", "wobble"); err != nil {
 		t.Fatal(err)
 	}

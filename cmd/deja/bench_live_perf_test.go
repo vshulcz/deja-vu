@@ -9,6 +9,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/vshulcz/deja-vu/internal/sources"
 )
 
 func TestMeasureLiveRepoIsStrictlyReadOnlyAndInvalidatesStamps(t *testing.T) {
@@ -143,12 +145,11 @@ func TestMeasureLiveRepoIsStrictlyReadOnlyAndInvalidatesStamps(t *testing.T) {
 		}
 	}
 
-	// Same-second + same-size rewrite of .deja/notes.jsonl must invalidate immediately.
-	dejaDir := filepath.Join(proj, ".deja")
-	if err = os.MkdirAll(dejaDir, 0o755); err != nil {
+	// Same-second + same-size rewrite of personal notes.jsonl must invalidate immediately.
+	notesPath := sources.NotesFile()
+	if err = os.MkdirAll(filepath.Dir(notesPath), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	repoNotesPath := filepath.Join(dejaDir, "notes.jsonl")
 	fixed := time.Now().Truncate(time.Second)
 	noteLineA := `{"kind":"promoted","session":"claude:s1","project":"payments","title":"Settlement relay","text":"Keep fence epoch alpha guard inside settlement_relay.go before batch dispatch","src":"claude","state":"accepted","ts":"2026-07-01T10:00:00Z"}` + "\n"
 	noteLineB := `{"kind":"promoted","session":"claude:s1","project":"payments","title":"Settlement relay","text":"Keep fence epoch bravo guard inside settlement_relay.go before batch dispatch","src":"claude","state":"accepted","ts":"2026-07-01T10:00:00Z"}` + "\n"
@@ -157,10 +158,10 @@ func TestMeasureLiveRepoIsStrictlyReadOnlyAndInvalidatesStamps(t *testing.T) {
 	}
 	writeNote := func(body string) {
 		t.Helper()
-		if wErr := os.WriteFile(repoNotesPath, []byte(body), 0o644); wErr != nil {
+		if wErr := os.WriteFile(notesPath, []byte(body), 0o600); wErr != nil {
 			t.Fatal(wErr)
 		}
-		if wErr := os.Chtimes(repoNotesPath, fixed, fixed); wErr != nil {
+		if wErr := os.Chtimes(notesPath, fixed, fixed); wErr != nil {
 			t.Fatal(wErr)
 		}
 	}
@@ -168,16 +169,16 @@ func TestMeasureLiveRepoIsStrictlyReadOnlyAndInvalidatesStamps(t *testing.T) {
 	writeNote(noteLineA)
 	outA := fileHookLineOutsideWithMode(idxDir, proj, relayFile, "", true, nil)
 	if !strings.Contains(outA, "fence epoch alpha guard") {
-		t.Fatalf("expected repo note A in hook output, got %q", outA)
+		t.Fatalf("expected note A in hook output, got %q", outA)
 	}
 
 	writeNote(noteLineB)
 	outB := fileHookLineOutsideWithMode(idxDir, proj, relayFile, "", true, nil)
 	if !strings.Contains(outB, "fence epoch bravo guard") {
-		t.Fatalf("same-second same-size .deja/notes.jsonl overwrite stayed stale: got %q", outB)
+		t.Fatalf("same-second same-size notes.jsonl overwrite stayed stale: got %q", outB)
 	}
 
-	if err = os.Remove(repoNotesPath); err != nil {
+	if err = os.Remove(notesPath); err != nil {
 		t.Fatal(err)
 	}
 	// DEJA_POLICY_FILE mutation must invalidate policy + hook output immediately.

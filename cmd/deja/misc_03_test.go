@@ -681,26 +681,6 @@ func halvedStore(t *testing.T) {
 	}
 }
 
-// The brief is the first screen anyone sees, and it counted the whole manifest
-// while its own `recent` rows three lines below showed only what recall serves
-// — and dated its range to a day no servable session was worked on (#2650).
-func TestBriefCountsWhatRecallCanServe(t *testing.T) {
-	halvedStore(t)
-	out, err := captureRun(t, "brief")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(out, "30 session") {
-		t.Fatalf("the brief counts sessions the ignore rule keeps out:\n%s", out)
-	}
-	if !strings.Contains(out, "10 session") {
-		t.Fatalf("the brief does not count what recall can serve:\n%s", out)
-	}
-	if strings.Contains(out, "Jul 2 2026") {
-		t.Fatalf("the range covers a day only ignored sessions were worked on:\n%s", out)
-	}
-}
-
 // The same rule for the span count, which sat on a screen already reporting the
 // filtered session count one line above.
 func TestStatsCountsSpansItCouldRestore(t *testing.T) {
@@ -822,6 +802,7 @@ func hermeticEnv(t *testing.T) string {
 	t.Setenv("DEJA_QWEN_ROOT", filepath.Join(tmp, "qwen"))
 	t.Setenv("DEJA_GIGACODE_ROOT", filepath.Join(tmp, "gigacode"))
 	t.Setenv("GIGACODE_HOME", "")
+	t.Setenv("GIGACODE_CLI_ROOT", "")
 	t.Setenv("GIGACODE_CLI", "")
 	t.Setenv("GIGACODE_PACKAGED_LAUNCH", "")
 	t.Setenv("DEJA_QODER_ROOT", filepath.Join(tmp, "qoder"))
@@ -1019,9 +1000,6 @@ func TestShareDigestBudgetNoiseAndRunErrors(t *testing.T) {
 	if !strings.HasSuffix(b.String(), "\n") {
 		t.Fatalf("printSanitized no newline = %q", b.String())
 	}
-	if err := runShare(index.DefaultDir(), []string{"missing"}, io.Discard); err == nil || !strings.Contains(err.Error(), "no session matches") {
-		t.Fatalf("runShare missing err = %v", err)
-	}
 }
 
 func TestStatsHelperBranches(t *testing.T) {
@@ -1155,14 +1133,14 @@ func TestMainHelpersFallbackAndSourcesBranches(t *testing.T) {
 		t.Fatalf("symlink pathSize = %d", got)
 	}
 	// A file where the index directory belongs is refused rather than deleted
-	// (#3610), and warmup is where someone asks for the build — so it says so
+	// (#3610), and index is where someone asks for the build — so it says so
 	// instead of exiting quietly on a path no build can use.
-	out, err := captureRun(t, "warmup")
+	out, err := captureRun(t, "index")
 	if err == nil || !strings.Contains(err.Error(), "is a file, not a directory") {
-		t.Fatalf("warmup with bad index out=%q err=%v", out, err)
+		t.Fatalf("index with bad index out=%q err=%v", out, err)
 	}
 	if out != "" {
-		t.Fatalf("warmup with bad index printed %q", out)
+		t.Fatalf("index with bad index printed %q", out)
 	}
 }
 
@@ -1188,9 +1166,6 @@ func TestMCPRecallAndProgressBranches(t *testing.T) {
 
 func TestRunDispatchAdditionalCommands(t *testing.T) {
 	withTempStores(t)
-	if out, err := captureRun(t, "warmup"); err != nil || out != "" {
-		t.Fatalf("warmup out=%q err=%v", out, err)
-	}
 	if out, err := captureRun(t, "statusline"); err != nil || !strings.Contains(out, "deja ·") {
 		t.Fatalf("statusline out=%q err=%v", out, err)
 	}
@@ -3267,9 +3242,7 @@ func TestCtxByIDSaysTheDecisionWasTakenBack(t *testing.T) {
 	if err := index.Ensure(dir, "", false, nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := captureRun(t, "promote", "aaaa0001", "--state", "rejected", "--note", "backed out, the pool was not the problem"); err != nil {
-		t.Fatal(err)
-	}
+	seedPromotedNote(t, dir, "aaaa0001", "rejected", "backed out, the pool was not the problem")
 
 	out, err := captureRun(t, "ctx", "aaaa0001")
 	if err != nil {
@@ -3355,9 +3328,7 @@ func TestCtxDoesNotServeARejectedSession(t *testing.T) {
 	if err := index.Ensure(dir, "", false, nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := captureRun(t, "promote", "newdec", "--state", "rejected", "--note", "rolled back, three stands"); err != nil {
-		t.Fatal(err)
-	}
+	seedPromotedNote(t, "", "newdec", "rejected", "rolled back, three stands")
 
 	out := captureStdout(t, func() {
 		if err := cmdCtx(dir, []string{"retry", "budget"}); err != nil {
@@ -3470,12 +3441,8 @@ func TestCtxCarriesTheWholeDecisionChain(t *testing.T) {
 	if err := index.Ensure(dir, "", false, nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := captureRun(t, "promote", "w25", "--state", "accepted", "--note", "the pool cap is 200"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := captureRun(t, "promote", "w25", "--state", "rejected", "--note", "rolled back, the cap stays at 20"); err != nil {
-		t.Fatal(err)
-	}
+	seedPromotedNote(t, "", "w25", "accepted", "the pool cap is 200")
+	seedPromotedNote(t, "", "w25", "rejected", "rolled back, the cap stays at 20")
 
 	out, err := captureRun(t, "ctx", "pool cap")
 	if err != nil {

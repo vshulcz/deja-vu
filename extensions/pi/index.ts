@@ -47,11 +47,20 @@ export default function (pi: any) {
   let session = "";
   const scopeOf = () => process.cwd() + "\0" + (session || "default");
 
+  const warmupStatus = () => {
+    try {
+      const ext = JSON.parse(run(["hook-ext", "--host", "pi", "--op", "warmup-status"], "{}"));
+      return ext && ext.ok ? ext.output || "" : "";
+    } catch {
+      return "";
+    }
+  };
+
   // pi keeps a footer status line: while the first index builds, that is
   // where the user can see it happening instead of wondering why recall is
   // quiet. Cleared as soon as the build finishes.
   const showBuild = (ctx: any) => {
-    const status = run(["warmup-status"], "");
+    const status = warmupStatus();
     if (status) {
       ctx.ui.setStatus("deja", status);
       return true;
@@ -175,7 +184,7 @@ export default function (pi: any) {
         });
         if (notifyWarmup) {
           toldBuilding = true;
-          ctx.ui.notify(run(["warmup-status"], ""), "info");
+          ctx.ui.notify(warmupStatus(), "info");
         }
       }
       const raw = run(["hook-prompt"], JSON.stringify({ prompt: event.prompt || "", session_id: session, parent_session_id: parent, cwd: process.cwd() }));

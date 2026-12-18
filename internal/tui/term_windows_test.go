@@ -181,8 +181,8 @@ func TestFirstKeyEventFiltering(t *testing.T) {
 		{
 			name: "ignores non-key, key-up, and pure modifier events",
 			recs: []inputRecord{
-				{eventType: 0x2, keyDown: 1, char: 'x'}, // mouse event
-				{eventType: keyEvent, keyDown: 0, char: 'a'}, // key-up
+				{eventType: 0x2, keyDown: 1, char: 'x'},              // mouse event
+				{eventType: keyEvent, keyDown: 0, char: 'a'},         // key-up
 				{eventType: keyEvent, keyDown: 1, vk: 0x10, char: 0}, // Shift modifier
 				{eventType: keyEvent, keyDown: 1, vk: 0x11, char: 0}, // Ctrl modifier
 				{eventType: keyEvent, keyDown: 1, vk: 'B', char: 'b'},

@@ -452,15 +452,21 @@ func TestCodexSidecarsAreRootAwareAndLeaveUnknownRolloutsVisible(t *testing.T) {
 	t.Setenv("USERPROFILE", home)
 	t.Setenv("DEJA_CODEX_ROOT", cli)
 	t.Setenv("DEJA_XCODE_CODEX_ROOT", xcode)
-	paths := []string{
+	release := filepath.Join(cli, "packages", "app-server-daemon", "releases", "0.179.0-x86_64-unknown-linux-musl")
+	known := []string{
 		filepath.Join(cli, "version.json"),
 		filepath.Join(xcode, "version.json"),
 		filepath.Join(xcode, "models_cache.json"),
 		filepath.Join(xcode, "plugins", "state.json"),
 		filepath.Join(xcode, "cache", "assistant.json"),
-		filepath.Join(xcode, "restored", "rollout-unknown.jsonl"),
+		filepath.Join(release, "codex-package.json"),
+		filepath.Join(release, "codex-resources", "voice", "manifest.json"),
 	}
-	for _, path := range paths {
+	unknown := []string{
+		filepath.Join(xcode, "restored", "rollout-unknown.jsonl"),
+		filepath.Join(release, "queue.jsonl"),
+	}
+	for _, path := range append(append([]string{}, known...), unknown...) {
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -473,13 +479,15 @@ func TestCodexSidecarsAreRootAwareAndLeaveUnknownRolloutsVisible(t *testing.T) {
 	for _, path := range got {
 		seen[path] = true
 	}
-	for _, path := range paths[:5] {
+	for _, path := range known {
 		if !seen[path] {
 			t.Errorf("known sidecar %q was not classified", path)
 		}
 	}
-	if seen[paths[5]] {
-		t.Errorf("unknown rollout %q was classified as a sidecar", paths[5])
+	for _, path := range unknown {
+		if seen[path] {
+			t.Errorf("unknown file %q was classified as a sidecar", path)
+		}
 	}
 }
 

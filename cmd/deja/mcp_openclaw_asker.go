@@ -12,12 +12,19 @@ import (
 	"github.com/vshulcz/deja-vu/internal/sources"
 )
 
+type mcpTeamAlertState struct {
+	mu   sync.Mutex
+	dir  string
+	sent bool
+}
+
 // mcpClient is the clientInfo.name the host sent in initialize: one host per
 // stdio server process. Multi-session transports (Streamable HTTP, Unix socket)
 // bind a per-connection/per-session mcpClientSession onto the worker goroutine.
 var (
 	mcpClient            atomic.Value
 	mcpGoroutineSessions sync.Map // uint64 gid -> *mcpClientSession
+	mcpDefaultTeamAlert  mcpTeamAlertState
 )
 
 // mcpClientSession isolates per-connection identity, workspace, client policy
@@ -29,6 +36,7 @@ type mcpClientSession struct {
 	clientToken string
 	cwd         string
 	authed      bool
+	teamAlert   mcpTeamAlertState
 }
 
 func newMCPClientSession(connID string) *mcpClientSession {

@@ -537,7 +537,7 @@ func TestHowCountsOnlyWhatTheQuestionAsked(t *testing.T) {
 
 func TestHowJSONIsAVersionedEnvelope(t *testing.T) {
 	root := frictionEnv(t)
-	writeFrictionCorpus(t, root, index.FrictionMinSessions)
+	writeFrictionCorpus(t, root)
 	var buf bytes.Buffer
 	if err := runHow(index.DefaultDir(), []string{"--json", "go"}, &buf); err != nil {
 		t.Fatalf("how --json refused: %v", err)
@@ -559,7 +559,7 @@ func TestHowJSONIsAVersionedEnvelope(t *testing.T) {
 // a script can branch on neither.
 func TestHowJSONKeepsItsShapeWhenNothingMatches(t *testing.T) {
 	root := frictionEnv(t)
-	writeFrictionCorpus(t, root, index.FrictionMinSessions)
+	writeFrictionCorpus(t, root)
 	_ = root
 	var buf bytes.Buffer
 	if err := runHow(index.DefaultDir(), []string{"--json", "nothing-matches-this-xyzzy"}, &buf); err != nil {
@@ -579,7 +579,7 @@ func TestHowJSONKeepsItsShapeWhenNothingMatches(t *testing.T) {
 // from thirteen.
 func TestHowJSONReportsWhatTheLimitHid(t *testing.T) {
 	root := frictionEnv(t)
-	writeFrictionCorpus(t, root, index.FrictionMinSessions)
+	writeFrictionCorpus(t, root)
 	_ = root
 	var buf bytes.Buffer
 	if err := runHow(index.DefaultDir(), []string{"--json", "--limit", "1", "go"}, &buf); err != nil {
@@ -604,7 +604,7 @@ func TestHowJSONReportsWhatTheLimitHid(t *testing.T) {
 // become the term — the shape `fix` was refused over.
 func TestHowJSONIsNotSearchedFor(t *testing.T) {
 	root := frictionEnv(t)
-	writeFrictionCorpus(t, root, index.FrictionMinSessions)
+	writeFrictionCorpus(t, root)
 	_ = root
 	var buf bytes.Buffer
 	if err := runHow(index.DefaultDir(), []string{"--json"}, &buf); err == nil {
@@ -616,7 +616,7 @@ func TestHowJSONIsNotSearchedFor(t *testing.T) {
 // unknown-flag guard closed.
 func TestHowStillRefusesAnUnknownFlag(t *testing.T) {
 	root := frictionEnv(t)
-	writeFrictionCorpus(t, root, index.FrictionMinSessions)
+	writeFrictionCorpus(t, root)
 	_ = root
 	var buf bytes.Buffer
 	if err := runHow(index.DefaultDir(), []string{"--jsonn", "go"}, &buf); err == nil {
@@ -1083,16 +1083,6 @@ func TestTheScopeLineNamesAHyphenatedProjectLikeTheRows(t *testing.T) {
 
 	if got := howScopeName(howScope(cwd, "", false)); got != "proj/my-app" {
 		t.Errorf("scope name = %q, want proj/my-app", got)
-	}
-	out, err := captureRun(t, "files", "release")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(out, "notes.txt") {
-		t.Fatalf("the fixture no longer answers, so this pins nothing:\n%s", out)
-	}
-	if !strings.Contains(out, "in proj/my-app only") {
-		t.Errorf("the footer does not name the project the rows do:\n%s", out)
 	}
 }
 

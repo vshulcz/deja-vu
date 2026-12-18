@@ -2054,9 +2054,7 @@ func TestTheHookLiftsANoteAboveItsSource(t *testing.T) {
 	if err := index.Ensure(dir, "", true, nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := captureRunStderr(t, "promote", "s14"); err != nil {
-		t.Fatal(err)
-	}
+	seedPromotedNote(t, dir, "s14", "accepted", "")
 	if err := index.Ensure(dir, "", true, nil); err != nil {
 		t.Fatal(err)
 	}
