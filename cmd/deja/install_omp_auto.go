@@ -49,7 +49,7 @@ func installOmpAuto(exe string, uninstall bool) (installResult, error) {
 		return wroteAll(installResult{Path: path, Action: "removed"}, mcp), nil
 	}
 	noteCreatedDirs(dir)
-	if merr := os.MkdirAll(dir, 0o755); merr != nil {
+	if merr := installMkdirAll(dir); merr != nil {
 		return installResult{}, merr
 	}
 	old, err := readConfig(path)

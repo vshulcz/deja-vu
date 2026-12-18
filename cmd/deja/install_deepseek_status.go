@@ -2,7 +2,6 @@ package main
 
 import (
 	"fmt"
-	"os"
 	"path/filepath"
 
 	"github.com/vshulcz/deja-vu/internal/sources"
@@ -217,7 +216,7 @@ window.__ModuleLoader__.load({
 func writeDSHStatus(exe string) (string, error) {
 	dir := dshStatusDir()
 	noteCreatedDirs(dir)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := installMkdirAll(dir); err != nil {
 		return "", err
 	}
 	action := "unchanged"

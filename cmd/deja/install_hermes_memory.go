@@ -43,7 +43,7 @@ func installHermesMemoryProvider(exe string, uninstall bool) (installResult, err
 		return installResult{Path: dir, Action: "removed", Note: hermesProviderLeftNote()}, nil
 	}
 	noteCreatedDirs(dir)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := installMkdirAll(dir); err != nil {
 		return installResult{}, err
 	}
 	manifestPath := filepath.Join(dir, "plugin.yaml")

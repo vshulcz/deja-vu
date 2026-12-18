@@ -176,7 +176,7 @@ func installGooseCommand(exe string, uninstall bool) (installResult, error) {
 	// still call it, since the recipe is refreshed even when the entry is there.
 	writeRecipe := func() error {
 		noteCreatedDirs(filepath.Dir(recipe))
-		if merr := os.MkdirAll(filepath.Dir(recipe), 0o755); merr != nil {
+		if merr := installMkdirAll(filepath.Dir(recipe)); merr != nil {
 			return merr
 		}
 		oldRecipe, rerr := readConfig(recipe)
@@ -246,7 +246,7 @@ func installGooseCommand(exe string, uninstall bool) (installResult, error) {
 		}
 	}
 	noteCreatedDirs(filepath.Dir(path))
-	if merr := os.MkdirAll(filepath.Dir(path), 0o755); merr != nil {
+	if merr := installMkdirAll(filepath.Dir(path)); merr != nil {
 		return installResult{}, merr
 	}
 	a, err := writeIfChanged(path, old, []byte(keepTrailingNewline(string(old), next)))

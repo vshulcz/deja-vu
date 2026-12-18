@@ -88,7 +88,7 @@ func installAmpPlugin(exe string, uninstall bool) (installResult, error) {
 		return installResult{}, err
 	}
 	noteCreatedDirs(filepath.Dir(path))
-	if merr := os.MkdirAll(filepath.Dir(path), 0o755); merr != nil {
+	if merr := installMkdirAll(filepath.Dir(path)); merr != nil {
 		return installResult{}, merr
 	}
 	a, err := writeIfChanged(path, old, []byte(ampPluginTS(exe)))

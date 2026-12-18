@@ -89,7 +89,7 @@ func cliSkillFile() string {
 // skill deja writes.
 func writeCLISkill() (string, error) {
 	path := cliSkillPath()
-	old, err := os.ReadFile(path)
+	old, err := installReadFile(path)
 	if err != nil && !os.IsNotExist(err) {
 		return "", err
 	}
@@ -102,7 +102,7 @@ func writeCLISkill() (string, error) {
 		return "", nil
 	}
 	noteCreatedDirs(filepath.Dir(path))
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+	if err := installMkdirAll(filepath.Dir(path)); err != nil {
 		return "", err
 	}
 	return writeGuidanceFile(path, old, []byte(cliSkillFile()))
@@ -130,7 +130,7 @@ func cliSkillStillWanted(leaving []string) bool {
 // the one deja left: a copy the user rewrote is theirs.
 func removeCLISkill() error {
 	path := cliSkillPath()
-	old, err := os.ReadFile(path)
+	old, err := installReadFile(path)
 	if os.IsNotExist(err) {
 		return nil
 	}

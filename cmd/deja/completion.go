@@ -183,7 +183,7 @@ _deja_completion() {
             COMPREPLY=( $(compgen -W "--rebuild -rebuild --quiet -quiet --allow-partial -allow-partial" -- "$cur") )
             ;;
         install)
-            COMPREPLY=( $(compgen -W "$install_targets --no-guidance --no-index --no-mcp --force" -- "$cur") )
+            COMPREPLY=( $(compgen -W "$install_targets --no-guidance --no-index --no-mcp --force --dry-run" -- "$cur") )
             ;;
         uninstall)
             COMPREPLY=( $(compgen -W "$install_targets --no-guidance" -- "$cur") )
@@ -519,7 +519,7 @@ _deja() {
       _arguments '--rebuild[force a full rebuild]' '-rebuild[force a full rebuild]' '--quiet[say nothing when it worked]' '-quiet[say nothing when it worked]' '--allow-partial[exit 0 after partial reads]' '-allow-partial[exit 0 after partial reads]'
       ;;
     install)
-      _arguments '--no-guidance[skip guidance files]' '--no-index[skip indexing]' '--no-mcp[skip MCP server entry]' '--force[replace edited guidance files]' '(1)--auto[wire every detected agent]' '(1)--all[wire every supported agent]' "1:target:($install_targets)"
+      _arguments '--no-guidance[skip guidance files]' '--no-index[skip indexing]' '--no-mcp[skip MCP server entry]' '--force[replace edited guidance files]' '--dry-run[list the changes without writing]' '(1)--auto[wire every detected agent]' '(1)--all[wire every supported agent]' "1:target:($install_targets)"
       ;;
     uninstall)
       _arguments '--no-guidance[skip guidance files]' '(1)--auto[unwire every detected agent]' '(1)--all[unwire every agent]' "1:target:($install_targets)"
@@ -764,6 +764,7 @@ complete -c deja -n '__fish_seen_subcommand_from install uninstall' -l no-guidan
 complete -c deja -n '__fish_seen_subcommand_from install' -l no-index -d 'Skip indexing'
 complete -c deja -n '__fish_seen_subcommand_from install' -l no-mcp
 complete -c deja -n '__fish_seen_subcommand_from install' -l force -d 'Replace edited guidance files'
+complete -c deja -n '__fish_seen_subcommand_from install' -l dry-run -d 'List the changes without writing'
 complete -c deja -n '__fish_seen_subcommand_from show' -l json
 complete -c deja -n '__fish_seen_subcommand_from show' -l harness -r -a '%HARNESSES%'
 complete -c deja -n '__fish_seen_subcommand_from show' -l offset -r
@@ -952,7 +953,7 @@ Register-ArgumentCompleter -Native -CommandName deja -ScriptBlock {
             }
             'hook-session-end' { @('--json') }
             'index' { @('--rebuild', '-rebuild', '--quiet', '-quiet', '--allow-partial', '-allow-partial') }
-            'install' { $installTargets + @('--no-guidance', '--no-index', '--no-mcp', '--force') }
+            'install' { $installTargets + @('--no-guidance', '--no-index', '--no-mcp', '--force', '--dry-run') }
             'uninstall' { $installTargets + @('--no-guidance') }
             'last' {
                 # This switch emits candidates; @() emits none for an option's value.

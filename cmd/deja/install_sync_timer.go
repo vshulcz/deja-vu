@@ -75,7 +75,7 @@ func installSyncTimerLaunchd(exe string, uninstall bool) (installResult, error) 
 		return installResult{}, err
 	}
 	noteCreatedDirs(filepath.Dir(path))
-	if merr := os.MkdirAll(filepath.Dir(path), 0o755); merr != nil {
+	if merr := installMkdirAll(filepath.Dir(path)); merr != nil {
 		return installResult{}, merr
 	}
 	next := []byte(syncAutoPlist(exe))
@@ -193,7 +193,7 @@ func installSyncTimerSystemd(exe string, uninstall bool) (installResult, error) 
 		return installResult{}, err
 	}
 	noteCreatedDirs(dir)
-	if merr := os.MkdirAll(dir, 0o755); merr != nil {
+	if merr := installMkdirAll(dir); merr != nil {
 		return installResult{}, merr
 	}
 	if _, werr := writeIfChanged(service, oldService, []byte(syncAutoService(exe))); werr != nil {
@@ -268,7 +268,7 @@ func installSyncTimerWindows(exe string, uninstall bool) (installResult, error) 
 	}
 
 	noteCreatedDirs(filepath.Dir(path))
-	if mkdirErr := os.MkdirAll(filepath.Dir(path), 0o755); mkdirErr != nil {
+	if mkdirErr := installMkdirAll(filepath.Dir(path)); mkdirErr != nil {
 		return installResult{}, mkdirErr
 	}
 
@@ -371,6 +371,10 @@ var runSystemctl = func(args ...string) (string, error) {
 // at a plist in a directory the test then deleted. Measured, not imagined:
 // `launchctl list` showed com.deja-vu.sync after one run of the suite.
 func runServiceManager(name string, args ...string) (string, error) {
+	if installDryRun {
+		recordInstallStep("run", strings.Join(append([]string{name}, args...), " "))
+		return "", nil
+	}
 	if underTestBinary() {
 		return "", nil
 	}

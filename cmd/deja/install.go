@@ -82,6 +82,7 @@ func runInstall(dir string, args []string, uninstall bool) error {
 		return err
 	}
 	guidance, noIndex, noMCP, targetArgs := parseInstallArgs(args)
+	defer beginInstallPreview(slices.Contains(args, "--dry-run"))()
 	skippingGuidance = !guidance
 	defer func() { skippingGuidance = false }()
 	skippingMCP = noMCP && !uninstall
@@ -91,6 +92,9 @@ func runInstall(dir string, args []string, uninstall bool) error {
 		return err
 	}
 	if nothing {
+		if installDryRun {
+			printInstallPlan()
+		}
 		return nil
 	}
 	// One install at a time. Every writer here reads a config, edits it and
@@ -106,7 +110,7 @@ func runInstall(dir string, args []string, uninstall bool) error {
 	// directory is already there. Taken once the targets are known, and only
 	// when one of them is real: `deja install frobnicate` created
 	// ~/.config/deja/install.lock for a run that wires nothing (#5052).
-	if slices.ContainsFunc(targets, knownInstallTarget) && (!uninstall || isRealDir(filepath.Dir(installLockPath()))) {
+	if needsInstallLock(targets, uninstall) {
 		if release, ok, _ := holdInstallLock(true); ok {
 			defer release()
 		}
@@ -130,12 +134,14 @@ func runInstall(dir string, args []string, uninstall bool) error {
 		}
 		defer func() { removingTargets = nil }()
 	}
-	defer recordWiring(targets, uninstall)
+	if !installDryRun {
+		defer recordWiring(targets, uninstall)
+	}
 	ir := &installRun{
 		exe:       exe,
 		uninstall: uninstall,
 		guidance:  guidance,
-		banner:    !uninstall && (targetArgs[0] == "--auto" || targetArgs[0] == "--all") && logoWanted(os.Stdout),
+		banner:    !installDryRun && !uninstall && (targetArgs[0] == "--auto" || targetArgs[0] == "--all") && logoWanted(os.Stdout),
 		saidNotes: map[string]bool{},
 	}
 	banner := ir.banner
@@ -155,6 +161,10 @@ func runInstall(dir string, args []string, uninstall bool) error {
 	// one that does not still knows the shell path (#1320).
 	if guidance {
 		ir.cliSkill(targets)
+	}
+	if installDryRun {
+		printInstallPlan()
+		return ir.refusal()
 	}
 	// Held, not returned. "finished what it could" is a summary of the run, and
 	// returning it here made it an early exit from reporting the run: the
@@ -763,7 +773,7 @@ func installOpenClawAuto(exe string, uninstall bool) (installResult, error) {
 	if err != nil {
 		return installResult{}, err
 	}
-	if !uninstall {
+	if !uninstall && !installDryRun {
 		fmt.Println("openclaw: " + openclawLocalTUINote)
 	}
 	res := wroteAll(mcp, plugin, hooks)
@@ -878,7 +888,7 @@ func installCodexAuto(exe string, uninstall bool) (installResult, error) {
 	// because this is the moment someone is watching, and because the state it
 	// warns about is invisible: everything on disk looks right and no memory
 	// arrives.
-	if err == nil && !uninstall {
+	if err == nil && !uninstall && !installDryRun {
 		if !codexHasSeenItsHook() {
 			fmt.Println("codex: open codex once and approve the hook (/hooks) — until then it runs nothing, `codex exec` included")
 		} else if st := codexHookWiringState(); st.state == "wired" && st.approved < st.pinned {
@@ -925,4 +935,8 @@ func homeDir() string {
 
 func antigravityConfigHome() string {
 	return filepath.Join(homeDir(), ".gemini", "config")
+}
+
+func needsInstallLock(targets []string, uninstall bool) bool {
+	return !installDryRun && slices.ContainsFunc(targets, knownInstallTarget) && (!uninstall || isRealDir(filepath.Dir(installLockPath())))
 }

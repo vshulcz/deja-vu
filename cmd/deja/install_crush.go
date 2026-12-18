@@ -135,7 +135,7 @@ func writeCrushRoot(path string, old []byte, root map[string]any, note string) (
 	}
 	next = append(next, '\n')
 	noteCreatedDirs(filepath.Dir(path))
-	if merr := os.MkdirAll(filepath.Dir(path), 0o755); merr != nil {
+	if merr := installMkdirAll(filepath.Dir(path)); merr != nil {
 		return installResult{}, merr
 	}
 	a, err := writeIfChanged(path, old, next)

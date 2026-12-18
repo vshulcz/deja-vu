@@ -80,7 +80,7 @@ func installOpenClawPlugin(exe string, uninstall bool) (installResult, error) {
 func writeOpenClawPluginFiles(exe string) (string, string, error) {
 	dir := openclawPluginDir()
 	noteCreatedDirs(dir)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := installMkdirAll(dir); err != nil {
 		return "", "", err
 	}
 	for _, f := range []struct{ name, body string }{

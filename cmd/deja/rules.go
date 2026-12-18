@@ -647,7 +647,7 @@ func writeRulesFile(f rulesFile, body string) (string, error) {
 		return "", markerErrorFor(path, err)
 	}
 	if body == "" && strings.TrimSpace(next) == strings.TrimSpace(f.header) {
-		if err := os.Remove(path); err != nil {
+		if err := installRemove(path); err != nil {
 			return "", err
 		}
 		return "removed", nil
@@ -657,7 +657,7 @@ func writeRulesFile(f rulesFile, body string) (string, error) {
 			return "", fmt.Errorf("%s: would be %d characters with deja's rules block, over Cascade's %d", shortHome(path), n, f.maxRunes)
 		}
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+	if err := installMkdirAll(filepath.Dir(path)); err != nil {
 		return "", err
 	}
 	return writeIfChanged(path, old, []byte(next))

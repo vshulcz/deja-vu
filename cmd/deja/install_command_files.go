@@ -286,7 +286,7 @@ func dropRetiredCommandFile(harness string) error {
 		if !isOurCommandFile(b) {
 			continue
 		}
-		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+		if err := installRemove(path); err != nil && !os.IsNotExist(err) {
 			return err
 		}
 	}

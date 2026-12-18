@@ -185,7 +185,7 @@ func installAntigravityPlugin(exe string, uninstall bool) (installResult, error)
 		return installResult{Path: dir, Action: "removed"}, nil
 	}
 	noteCreatedDirs(dir)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := installMkdirAll(dir); err != nil {
 		return installResult{}, err
 	}
 	manifest, err := json.MarshalIndent(map[string]any{"name": antigravityPluginName}, "", "  ")
@@ -240,7 +240,7 @@ func installAntigravityPlugin(exe string, uninstall bool) (installResult, error)
 	if forceGuidance || !isAntigravityRuleEdited(oldRules) {
 		rulesDir := filepath.Dir(rulesPath)
 		noteCreatedDirs(rulesDir)
-		if err := os.MkdirAll(rulesDir, 0o755); err != nil {
+		if err := installMkdirAll(rulesDir); err != nil {
 			return installResult{}, err
 		}
 		ra, err := writeIfChanged(rulesPath, oldRules, []byte(antigravityPluginRules))
@@ -264,12 +264,12 @@ func ensureAntigravityPluginMarker() error {
 		return nil
 	}
 	noteCreatedDirs(dir)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := installMkdirAll(dir); err != nil {
 		return err
 	}
 	manifest, err := json.MarshalIndent(map[string]any{"name": antigravityPluginName}, "", "  ")
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(path, append(manifest, '\n'), 0o600)
+	return installWriteFile(path, append(manifest, '\n'), 0o600)
 }

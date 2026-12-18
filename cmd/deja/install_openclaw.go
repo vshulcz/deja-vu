@@ -87,7 +87,7 @@ func openclawHookDir() string {
 func writeOpenClawHookFiles(exe string) (string, error) {
 	dir := openclawHookDir()
 	noteCreatedDirs(dir)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := installMkdirAll(dir); err != nil {
 		return "", err
 	}
 	docPath := filepath.Join(dir, "HOOK.md")

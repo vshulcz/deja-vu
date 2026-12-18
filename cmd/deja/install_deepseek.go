@@ -1052,14 +1052,14 @@ func installDeepSeek(exe string, uninstall, withAuto bool) (installResult, error
 		}
 	}
 	noteCreatedDirs(filepath.Dir(path))
-	if merr := os.MkdirAll(filepath.Dir(path), 0o755); merr != nil {
+	if merr := installMkdirAll(filepath.Dir(path)); merr != nil {
 		return installResult{}, merr
 	}
 	// The command plugin first: a profile row naming a file that is not there
 	// fails the whole profile load, so the layer is written last.
 	cmdPath := dshCommandPath()
 	noteCreatedDirs(filepath.Dir(cmdPath))
-	if merr := os.MkdirAll(filepath.Dir(cmdPath), 0o755); merr != nil {
+	if merr := installMkdirAll(filepath.Dir(cmdPath)); merr != nil {
 		return installResult{}, merr
 	}
 	// The plugins are ES modules, and Node takes a file's module type from the

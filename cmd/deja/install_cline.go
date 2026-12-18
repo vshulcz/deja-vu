@@ -37,7 +37,7 @@ func installClineAuto(exe string, uninstall bool) (installResult, error) {
 		return uninstallClinePlugin(dir)
 	}
 	noteCreatedDirs(dir)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := installMkdirAll(dir); err != nil {
 		return installResult{}, err
 	}
 	old, err := readConfig(path)
@@ -68,7 +68,7 @@ func installClineAuto(exe string, uninstall bool) (installResult, error) {
 	// uninstall path would not recognise.
 	skill := filepath.Join(dir, "skills", "deja-history")
 	noteCreatedDirs(skill)
-	if merr := os.MkdirAll(skill, 0o755); merr != nil {
+	if merr := installMkdirAll(skill); merr != nil {
 		return installResult{}, merr
 	}
 	oldSkill, err := readConfig(filepath.Join(skill, "SKILL.md"))
