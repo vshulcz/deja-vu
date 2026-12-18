@@ -142,9 +142,11 @@ func runInstall(dir string, args []string, uninstall bool) error {
 	// Install builds the index itself once the targets are written. goose-auto
 	// reads recall on the way to write its block, and that read started a
 	// detached build: install then waited on it, built nothing and printed
-	// "index: built (0 sessions, 0 messages)" over a full store (#4268).
-	installBuildsIndex = !uninstall && !noIndex && !index.Manual()
-	defer func() { installBuildsIndex = false }()
+	// "index: built (0 sessions, 0 messages)" over a full store (#4268). Held
+	// for every install, not only one that builds: under --no-index the same
+	// read started a build in the background, the one thing the flag rules out.
+	installInProgress = !uninstall
+	defer func() { installInProgress = false }()
 	for _, t := range targets {
 		ir.target(t)
 	}
@@ -268,9 +270,10 @@ func installBuiltLine(dir string) string {
 	return indexBuiltLine(index.LastBuild)
 }
 
-// installBuildsIndex is set while an install that builds the index after its
-// targets runs them, so nothing on the way asks for a build of its own.
-var installBuildsIndex bool
+// installInProgress is set while install writes its targets. Whether the index
+// gets built is install's call, made after them, so nothing on the way asks
+// for a build of its own.
+var installInProgress bool
 
 func installIndexWarmup(dir string, mcp, hooks, guidance int, summary bool) {
 	pol := app.ResolveRolePolicy(app.RoleInput{
