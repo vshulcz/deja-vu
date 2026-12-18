@@ -16,8 +16,6 @@ func TestCommandRegistryCoversEveryCommandAndHelpEntry(t *testing.T) {
 		"search": true,
 		"show":   true,
 		"last":   true,
-		"aider":  true,
-		"goose":  true,
 	}
 	for name := range commands {
 		if strings.HasPrefix(name, "-") {
@@ -182,10 +180,10 @@ func TestCompletionParityAcrossAllFourShells(t *testing.T) {
 	}
 
 	zeroOrDedicated := []string{
-		"aider", "brief", "check", "ctx", "embed", "goose", "help",
+		"context", "ctx", "embed", "help",
 		"hook-antigravity", "hook-codewhale", "hook-embed", "hook-goose", "hook-goose-prompt",
-		"hook-mcp-call", "hook-plan", "hook-precompact", "hook-refresh", "hook-stop",
-		"reasonix-ext", "share", "sources", "statusline", "version", "warmup", "warmup-status",
+		"hook-mcp-call", "hook-plan", "hook-precompact", "hook-refresh", "hook-stop", "hook-team-sync",
+		"reasonix-ext", "statusline", "sync-timer", "version",
 	}
 	for _, cmd := range zeroOrDedicated {
 		for _, sh := range shells {

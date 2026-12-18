@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/vshulcz/deja-vu/internal/index"
+	"github.com/vshulcz/deja-vu/internal/model"
+	"github.com/vshulcz/deja-vu/internal/policy"
 	"github.com/vshulcz/deja-vu/internal/search"
 	"github.com/vshulcz/deja-vu/internal/usage"
 )
@@ -375,4 +377,65 @@ func accessTail(e usage.Event) string {
 		out += " (" + e.DenyReason + ")"
 	}
 	return out
+}
+
+// hiddenProjectsForDir collects project names hidden by policy or ignore rules in dir.
+func hiddenProjectsForDir(dir string, pol policy.Policy, metas []model.Session) map[string]bool {
+	hidden := policyHiddenProjects(policy.ActivationSearch, metas)
+	all, err := index.AllMeta(dir)
+	if err != nil {
+		return hidden
+	}
+	for _, m := range all {
+		if !pol.Ignored(m.Path, m.Project) && policyAllowsProject(pol, policy.ActivationSearch, m.Project) {
+			continue
+		}
+		if hidden == nil {
+			hidden = map[string]bool{}
+		}
+		if m.Project != "" {
+			hidden[m.Project] = true
+			if trimmed := model.BareProject(m.Project); trimmed != "" {
+				hidden[trimmed] = true
+			}
+		}
+	}
+	return hidden
+}
+
+func visibleLogSnapshots(dir string, snaps []usage.Snapshot) []usage.Snapshot {
+	if len(snaps) == 0 {
+		return nil
+	}
+	pol := policy.Load()
+	hidden := hiddenProjectsForDir(dir, pol, nil)
+	out := make([]usage.Snapshot, 0, len(snaps))
+	for _, sn := range snaps {
+		if snapshotWithheld(pol, sn, hidden) {
+			continue
+		}
+		out = append(out, sn)
+	}
+	return out
+}
+
+// snapshotWithheld decides whether a stored snapshot may be surfaced under the active policy.
+func snapshotWithheld(pol policy.Policy, sn usage.Snapshot, hidden map[string]bool) bool {
+	if len(sn.Projects) > 0 {
+		for _, project := range sn.Projects {
+			if hidden[project] || !policyAllowsProject(pol, policy.ActivationSearch, project) || pol.Ignored("", project) {
+				return true
+			}
+		}
+		return false
+	}
+	if !pol.AllowsClientProject(activeClientForPolicy(), "\x00") {
+		return true
+	}
+	for project := range hidden {
+		if project != "" && strings.Contains(sn.Digest, project) {
+			return true
+		}
+	}
+	return false
 }

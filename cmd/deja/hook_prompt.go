@@ -700,7 +700,7 @@ func extractAllGuidancePaths(text string) map[string]bool {
 	for rawLine := range strings.SplitSeq(text, "\n") {
 		for adv := range strings.SplitSeq(rawLine, " | ") {
 			adv = strings.TrimSpace(adv)
-			if adv == "" || strings.HasPrefix(adv, standingLabel) || strings.HasPrefix(adv, "in .deja/memory.jsonl") {
+			if adv == "" || strings.HasPrefix(adv, standingLabel) {
 				continue
 			}
 			for _, p := range extractLeadTargetPaths(adv) {
@@ -752,7 +752,7 @@ func nudgeHasLocalizedGuidance(nudge string) bool {
 }
 
 func textHasLiveGuardrail(s string) bool {
-	for _, m := range []string{standingLabel, repoDecisionLabel, decisionLabel, modelOrderLabel, revertedLabel, breakageLabel} {
+	for _, m := range []string{standingLabel, decisionLabel, modelOrderLabel, revertedLabel, breakageLabel} {
 		if m != "" && strings.Contains(s, m) {
 			return true
 		}

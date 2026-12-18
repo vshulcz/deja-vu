@@ -23,6 +23,7 @@ import (
 	"github.com/vshulcz/deja-vu/internal/peers"
 	"github.com/vshulcz/deja-vu/internal/policy"
 	"github.com/vshulcz/deja-vu/internal/sources"
+	"github.com/vshulcz/deja-vu/internal/team"
 	"github.com/vshulcz/deja-vu/internal/userconfig"
 	"github.com/vshulcz/deja-vu/internal/utf8cut"
 	"github.com/vshulcz/deja-vu/internal/vault"
@@ -163,7 +164,21 @@ type doctorReport struct {
 	// printed, and the file to fix was never named (#2189).
 	IngestFiles map[string]index.FileIngest `json:"ingest_files,omitempty"`
 	Sync        doctorSyncReport            `json:"sync"`
+	Teams       []doctorTeamStatus          `json:"teams,omitempty"`
 	Deep        *index.DeepReport           `json:"deep,omitempty"`
+}
+
+type doctorTeamStatus struct {
+	ID           string `json:"id"`
+	Name         string `json:"name,omitempty"`
+	MemberID     string `json:"member_id"`
+	Mode         string `json:"mode"`
+	Remote       string `json:"remote,omitempty"`
+	CardsActive  int    `json:"cards_active"`
+	QueuePending int    `json:"queue_pending"`
+	PendingPush  bool   `json:"pending_push,omitempty"`
+	LastSyncTS   string `json:"last_sync_ts,omitempty"`
+	LastError    string `json:"last_error,omitempty"`
 }
 
 // doctorSyncReport is the Sync section in the machine form. The text report has
@@ -507,9 +522,37 @@ func collectDoctorReport(lookup doctorVersionLookup, dir string) doctorReport {
 	report.Vault = vault.Status(dir)
 	report.Config = collectDoctorConfig()
 	report.Sync = collectDoctorSync(dir)
+	report.Teams = collectDoctorTeams()
 	report.Version = collectDoctorVersion(lookup)
 	report.Embed = collectDoctorEmbed(dir)
 	return report
+}
+
+func collectDoctorTeams() []doctorTeamStatus {
+	cfg, err := team.LoadTeamsConfig()
+	if err != nil || len(cfg.Teams) == 0 {
+		return nil
+	}
+	now := time.Now().UTC()
+	out := make([]doctorTeamStatus, 0, len(cfg.Teams))
+	for _, entry := range cfg.Teams {
+		rep, _ := team.ReplayDir(entry.LocalDir, team.ReplayOptions{Now: now, IncludeExpired: false})
+		q, _ := team.ListQueue(entry.ID)
+		st, _ := team.LoadSyncState(entry.ID)
+		out = append(out, doctorTeamStatus{
+			ID:           entry.ID,
+			Name:         entry.Name,
+			MemberID:     entry.MemberID,
+			Mode:         entry.Mode,
+			Remote:       entry.Remote,
+			CardsActive:  len(rep.Cards),
+			QueuePending: len(q),
+			PendingPush:  st.PendingPush,
+			LastSyncTS:   st.LastSyncTS,
+			LastError:    safeForStatusline(st.LastError, 200),
+		})
+	}
+	return out
 }
 
 // firstDeniedDir walks the store roots until something refuses to be read and

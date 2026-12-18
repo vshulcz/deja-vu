@@ -143,7 +143,7 @@ func autoWirings() []autoWiring {
 		// recall there is the code extension in deja's plugin package.
 		{"reasonix", reasonixInstalledManifest, "reasonix-ext", ""},
 		{"aider", aiderContextPath, "",
-			"context file — refreshed by `deja aider`, not by aider itself"},
+			"context file — read-only context wired in .aider.conf.yml"},
 		// Roo's guidance moved out of the always-on rules file into a skill;
 		// checking the old path reported a correctly wired machine as missing.
 		{"roo", func() string { return guidancePath("roo") }, "",

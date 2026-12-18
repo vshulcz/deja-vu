@@ -361,6 +361,33 @@ func jsonMCPFileDescriptor(name string, dirFn func() string, file string) harnes
 	})
 }
 
+// gigaCodeAppSentinels names files and directories GigaCode CLI creates on
+// install or first launch, never ~/.gigacode itself (which `deja install
+// gigacode` creates to write settings.json). Standalone installers unpack to
+// $GIGACODE_CLI_ROOT, ~/.local/opt/gigacode-cli, or %LOCALAPPDATA%\gigacode-cli
+// without launching GigaCode; offline bundles unpack to ~/.gigacode/{app,bin}.
+func gigaCodeAppSentinels() []string {
+	cfgDir := sources.GigaCodeConfigDir()
+	out := []string{
+		filepath.Join(sources.GigaCodeRoot(), "projects"),
+		filepath.Join(cfgDir, "audit.log"),
+		filepath.Join(cfgDir, "oauth_creds.json"),
+		filepath.Join(cfgDir, "google_accounts.json"),
+		filepath.Join(cfgDir, "app"),
+		filepath.Join(cfgDir, "bin"),
+	}
+	if cliRoot := strings.TrimSpace(sources.EnvPath("GIGACODE_CLI_ROOT", "")); cliRoot != "" {
+		out = append(out, cliRoot)
+	}
+	if home := homeDir(); home != "" {
+		out = append(out, filepath.Join(home, ".local", "opt", "gigacode-cli"))
+	}
+	if localAppData := strings.TrimSpace(os.Getenv("LOCALAPPDATA")); localAppData != "" {
+		out = append(out, filepath.Join(localAppData, "gigacode-cli"))
+	}
+	return out
+}
+
 func openclawMCPSpec(exe string) harness.Spec {
 	cmd, args := exe, []string{"mcp"}
 	if exe != "" {
@@ -435,7 +462,13 @@ func harnessDescriptors() []harness.Descriptor {
 			MCPSpec:      launchTOMLMCPSpec("grok", sources.GrokHome),
 		},
 		jsonMCPFileDescriptor("qwen", sources.QwenConfigDir, "settings.json"),
-		jsonMCPFileDescriptor("gigacode", sources.GigaCodeConfigDir, "settings.json"),
+		{
+			Name:         "gigacode",
+			AppSentinels: gigaCodeAppSentinels,
+			MCPSpec: stdJSONMCPSpec("gigacode", "mcpServers", func() string {
+				return filepath.Join(sources.GigaCodeConfigDir(), "settings.json")
+			}),
+		},
 		jsonMCPFileDescriptor("kimi", sources.KimiConfigDir, "mcp.json"),
 		{
 			Name:         "cline",

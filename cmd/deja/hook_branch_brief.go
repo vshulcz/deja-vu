@@ -608,7 +608,7 @@ func emitBranchContinuationHandoff(dir string, input promptHookInput, asked, cwd
 }
 
 func hookGateFor(cwd string) string {
-	g := hookGate() + repoMemoryStamp(cwd)
+	g := hookGate()
 	if b := currentFeatureBranch(cwd); b != "" {
 		g += "|branch=" + b
 	}

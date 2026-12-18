@@ -24,6 +24,7 @@ import (
 	"github.com/vshulcz/deja-vu/internal/query"
 	"github.com/vshulcz/deja-vu/internal/search"
 	"github.com/vshulcz/deja-vu/internal/sources"
+	"github.com/vshulcz/deja-vu/internal/team"
 	"github.com/vshulcz/deja-vu/internal/usage"
 )
 
@@ -481,7 +482,7 @@ func harnessFilterDescription() string {
 	if len(names) <= 4 {
 		return "Optional filter: " + strings.Join(names, ", ") + "."
 	}
-	return fmt.Sprintf("Optional filter, the agent that wrote it: %s and %d more (`deja sources`).",
+	return fmt.Sprintf("Optional filter, the agent that wrote it: %s and %d more (`deja doctor --sources`).",
 		strings.Join(names[:4], ", "), len(names)-4)
 }
 
@@ -525,10 +526,14 @@ func dejaTool() map[string]any {
 			"type": "object",
 			"properties": map[string]any{
 				"mode":    map[string]any{"type": "string", "enum": declaredModeNames()},
-				"q":       map[string]any{"type": "string", "description": "Subject: terms (recall), id (context), path (blame), error (fix), fact (remember), rev/range (review, origin)."},
+				"q":       map[string]any{"type": "string", "description": "Query terms, session id, path/rev, error, or fact."},
+				"scope":   map[string]any{"type": "string", "enum": []string{"all", "personal", "team", "auto"}, "description": "Read/write store scope."},
+				"kind":    map[string]any{"type": "string", "enum": []string{"decision", "gotcha", "fix", "topic", "handoff"}, "description": "Team card kind."},
+				"topic":   map[string]any{"type": "string", "description": "Team topic key."},
+				"body":    map[string]any{"type": "string", "description": "Team Markdown body."},
 				"harness": map[string]any{"type": "string", "description": harnessFilterDescription()},
-				"project": map[string]any{"type": "string", "description": "Optional project filter; for remember, where it is filed."},
-				"limit":   map[string]any{"type": "number", "description": "Max sessions per ~4 KB page."},
+				"project": map[string]any{"type": "string", "description": "Project filter or remember target."},
+				"limit":   map[string]any{"type": "number", "description": "Max hits (~4 KB)."},
 			},
 			"required": []string{"mode"},
 		},
@@ -570,7 +575,7 @@ var qField = buildQField()
 // wastes a call when the intent is unambiguous.
 var qAliases = map[string][]string{
 	"query":   {"q", "session_id", "session", "id"},
-	"path":    {"q", "file_path", "filepath", "file", "query"},
+	"path":    {"q", "file_path", "filepath", "file", "rev", "range", "commit", "ref", "query"},
 	"error":   {"q", "output", "stderr", "query"},
 	"what":    {"q", "command", "cmd", "query"},
 	"text":    {"q", "fact", "note", "content", "query"},
@@ -736,7 +741,10 @@ func callMCPToolServed(dir, name string, raw json.RawMessage, served *int) (stri
 	if index.IsManualStop(err) {
 		return "deja: " + err.Error() + " — tell the user to run it.", nil
 	}
-	return out, err
+	if err != nil {
+		return out, err
+	}
+	return maybePrependMCPTeamAlert(dir, name, raw, out), nil
 }
 
 func callMCPRecall(dir string, raw json.RawMessage, served *int) (string, error) {
@@ -758,7 +766,11 @@ func callMCPRecall(dir string, raw json.RawMessage, served *int) (string, error)
 	if line := manualIndexLine(dir); line != "" {
 		dated = line + "\n\n"
 	}
-	text, brief, blameHead, sessions, rawBytes, ids, projects, err := recallWithHeadersIn(dir, a.Query, a.Harness, a.Project, int(a.Limit), int(a.Offset), env, dated)
+	scope, err := parseReadScope(a.Scope)
+	if err != nil {
+		return "", err
+	}
+	text, brief, blameHead, sessions, rawBytes, ids, projects, err := recallWithHeadersScopedIn(dir, a.Query, a.Harness, a.Project, int(a.Limit), int(a.Offset), env, dated, scope)
 	if err == nil {
 		text = dated + frameRecall(app.AssembleRecallBody(text, brief, blameHead, env))
 		deliverEnv()
@@ -780,6 +792,12 @@ func callMCPDejaDispatch(dir string, raw json.RawMessage, served *int) (string, 
 	mode := strings.ToLower(strings.TrimSpace(a.Mode))
 	if mode == "" || mode == "auto" {
 		mode = inferAutoMCPMode(raw)
+	}
+	switch mode {
+	case "origin":
+		return "", argErrorf("mode %q was folded into \"blame\" — pass the commit or range in q with mode: \"blame\"", a.Mode)
+	case "wip":
+		return "", argErrorf("mode %q was folded into \"handoff\" — omit q with mode: \"handoff\" to pick up active work", a.Mode)
 	}
 	target, ok := dispatcherModes[mode]
 	if !ok {
@@ -815,190 +833,245 @@ func callMCPToolRaw(dir, name string, raw json.RawMessage, served *int) (string,
 	case "recall":
 		return callMCPRecall(dir, raw, served)
 	case "recall_context":
-		var a mcpContextArgs
-		if err := decodeToolArgs(name, raw, &a); err != nil {
-			return "", err
-		}
-		if strings.TrimSpace(a.Query) == "" {
-			return "", argErrorf("query required")
-		}
-		if err := checkHarness(&a.Harness); err != nil {
-			return "", asArgError(err)
-		}
-		if line := buildingNowForAgent(dir); line != "" {
-			return frameRecall(line), nil
-		}
-		text, sessions, raw, ids, projects, note, byID, err := recallContextResultServed(dir, a.Query, a.Harness)
-		if err == nil {
-			// Above the frame, the way the resource reader puts its own note:
-			// inside it, deja's statement of fact would read as recalled text
-			// the agent has just been told not to trust. Its room comes out of
-			// the budget before the trim, not after — added afterwards it put
-			// the reply over the size this tool documents, which is what
-			// #1797 fixed for the frame itself.
-			lead := ""
-			if note != "" {
-				lead = "deja: " + note + "\n\n"
-			}
-			if line := manualIndexLine(dir); line != "" {
-				lead = line + "\n\n" + lead
-			}
-			text = frameRecall(fitContextDigest(text, a.Query, firstID(ids), contextMCPBudget-recallFrameOverhead-len(lead)))
-			text = lead + text
-			if served != nil {
-				*served = sessions
-			}
-			recordedQuery := a.Query
-			if byID {
-				recordedQuery = ""
-			}
-			usage.RecordServedQueryFromInto(dir, usage.KindContext, recordedQuery, text, mcpConnID(), sessions, raw, ids, projects, policy.Load().Describe(policy.ActivationMCP))
-		}
-		return text, err
+		return mcpRecallContextTool(dir, name, raw, served)
 	case "blame":
-		var a mcpBlameArgs
-		if err := decodeToolArgs(name, raw, &a); err != nil {
-			return "", err
-		}
-		if strings.TrimSpace(a.Path) == "" {
-			return "", argErrorf("path required")
-		}
-		if err := checkHarness(&a.Harness); err != nil {
-			return "", asArgError(err)
-		}
-		var since time.Duration
-		if a.Since != "" {
-			var err error
-			since, err = parseDur(a.Since)
-			if err != nil {
-				return "", asArgError(err)
-			}
-		}
-		// The agent-facing blame reads without waiting, the way recall does:
-		// it is the tool called before editing a file, so declining for the
-		// length of a refresh means the edit happens without the history
-		// (#1784). Only a store deja cannot answer from at all still gets the
-		// sentence (#1306).
-		if line := buildingNowForAgent(dir); line != "" {
-			return line, nil
-		}
-		text, hits, ids, projects, err := blameTextResultServed(dir, search.BlameOptions{Harness: a.Harness, Project: a.Project, Since: since, All: a.All}, a.Path, int(a.Limit))
-		if err == nil {
-			// blame answers the agent the way recall does, and hands over more
-			// than either — whole sessions rather than budgeted snippets. Not
-			// recording it left `deja log` understating what the agent was
-			// given (#682).
-			usage.RecordServedQueryFromInto(dir, usage.KindBlame, a.Path, text, mcpConnID(), hits, 0, ids, projects, policy.Load().Describe(policy.ActivationMCP))
-		}
-		return text, err
+		return mcpBlameTool(dir, name, raw)
 	case "fix":
 		// Recorded like blame and the resource reader: `deja log` is what deja
 		// put in front of an agent, and this is the surface that hands one a
 		// command to run (#2858).
-		return recordedMCPAnswer(dir, usage.KindFix, func() (string, int, error) { return mcpFix(dir, name, raw) })
+		return recordedMCPAnswerServed(dir, usage.KindFix, func() (string, int, []string, []string, error) { return mcpFixScoped(dir, name, raw) })
 	case "how":
-		return recordedMCPAnswer(dir, usage.KindHow, func() (string, int, error) { return mcpHow(dir, name, raw) })
+		return recordedMCPAnswerServed(dir, usage.KindHow, func() (string, int, []string, []string, error) { return mcpHowScoped(dir, name, raw) })
 	case "orient":
-		return recordedMCPAnswer(dir, usage.KindOrient, func() (string, int, error) { return mcpOrient(dir, name, raw) })
+		return recordedMCPAnswerServed(dir, usage.KindOrient, func() (string, int, []string, []string, error) { return mcpOrientScoped(dir, name, raw) })
 	case "handoff":
-		return recordedMCPAnswer(dir, usage.KindHandoff, func() (string, int, error) { return mcpHandoff(dir, name, raw) })
+		return recordedMCPAnswerServed(dir, usage.KindHandoff, func() (string, int, []string, []string, error) { return mcpHandoffScoped(dir, name, raw) })
 	case "wip":
-		return recordedMCPAnswer(dir, usage.KindWip, func() (string, int, error) { return mcpWip(dir, name, raw) })
+		return "", argErrorf("wip was folded into handoff — omit q to pick up active work")
 	case "review":
-		return recordedMCPAnswer(dir, usage.KindReview, func() (string, int, error) { return mcpReview(dir, name, raw) })
+		return recordedMCPAnswerServed(dir, usage.KindReview, func() (string, int, []string, []string, error) { return mcpReviewScoped(dir, name, raw) })
 	case "origin":
-		return recordedMCPAnswer(dir, usage.KindOrigin, func() (string, int, error) { return mcpOrigin(dir, name, raw) })
+		return "", argErrorf("origin was folded into blame — pass a commit or range to blame")
 	case "remember":
-		var a mcpRememberArgs
-		if err := decodeToolArgs(name, raw, &a); err != nil {
-			return "", err
-		}
-		targetProject := strings.TrimSpace(a.Project)
-		if _, repo, _ := repoRememberKind(targetProject); repo || targetProject == "" {
-			targetProject = "notes"
-			if cwd, err := mcpWorkingDir(); err == nil {
-				if p := sources.ClaudeProjectName(cwd); p != "" {
-					targetProject = p
-				}
-			}
-		} else {
-			targetProject = normalizeProjectName(targetProject, howCwd())
-		}
-		if err := checkMCPAccess(dir, "write", targetProject); err != nil {
-			return "", err
-		}
-		if strings.TrimSpace(a.Text) == "" {
-			return "", argErrorf("text required")
-		}
-		// "repo:" asks for the repository's committed memory instead of this
-		// machine's notes. Written only when named, and never committed.
-		if kind, repo, err := repoRememberKind(a.Project); repo {
-			if err != nil {
-				return "", err
-			}
-			out, err := mcpRememberRepo(kind, a.Text)
-			if err == nil {
-				usage.RecordResult(dir, usage.KindRemember, len(a.Text), 1, false)
-			}
-			return out, err
-		}
-		if strings.TrimSpace(a.Project) == "" {
-			// Filed where `deja remember` files it, under the project the
-			// server runs in, so the hooks there serve it back.
-			a.Project = "notes"
-			if cwd, err := mcpWorkingDir(); err == nil {
-				if p := sources.ClaudeProjectName(cwd); p != "" {
-					a.Project = p
-				}
-			}
-		} else {
-			a.Project = targetProject
-		}
-		switch err := sources.AppendNoteTagged(a.Project, a.Text, a.Tags, time.Now()); {
-		case errors.Is(err, sources.ErrNoteExists):
-			// Not an error to the agent: the fact it wanted stored is stored.
-			// Saying so stops it retrying, and stops one fact costing a line of
-			// every later recall (#1736).
-			return fmt.Sprintf("Already remembered under %s.", projectForEcho(a.Project)), nil
-		case err != nil:
-			return "", notesWriteError(err)
-		}
-		// Journalled here, where the write has just happened, rather than after
-		// the index work below. `deja log` is where the user sees what an agent
-		// did with their store, and the recorder sat on the one path where the
-		// index was quiet — so a note stored while a rebuild was running, which
-		// is the state this tool asks for itself, reached the disk and never
-		// the journal.
-		usage.RecordResult(dir, usage.KindRemember, len(a.Text), 1, false)
-		// The note is on disk either way; what is left is making it findable.
-		if index.Manual() {
-			return "Saved. Automatic indexing is off on this machine, so the note becomes searchable after the next `deja index`.", nil
-		}
-		// On upgrade day that meant rebuilding the whole index inside the call
-		// (#1309), so the agent is told instead — the detached warmup picks it
-		// up with everything else.
-		if line := buildingNowForBlockingTool(dir); line != "" {
-			return "Saved. " + line, nil
-		}
-		// The check above cannot cover a rebuild that starts after it: it and a
-		// blocking Ensure ask the same lock a moment apart, and what began in
-		// between was waited out inside the client's call (#1804). One attempt
-		// at the lock decides both.
-		busy, err := index.EnsureForSearchNoWait(dir, search.Options{All: true}, mcpProgress())
-		if err != nil {
-			return "", err
-		}
-		if busy {
-			requestWarmup(dir)
-			if line := buildingNowForBlockingTool(dir); line != "" {
-				return "Saved. " + line, nil
-			}
-			return "Saved. " + rememberSavedNote(dir), nil
-		}
-		return fmt.Sprintf("Remembered under %s.", projectForEcho(a.Project)), nil
+		return mcpRememberTool(dir, name, raw)
 	default:
 		return "", argErrorf("unknown tool %q", name)
 	}
+}
+
+func mcpRecallContextTool(dir, name string, raw json.RawMessage, served *int) (string, error) {
+	var a mcpContextArgs
+	if err := decodeToolArgs(name, raw, &a); err != nil {
+		return "", err
+	}
+	if strings.TrimSpace(a.Query) == "" {
+		return "", argErrorf("query required")
+	}
+	if err := checkHarness(&a.Harness); err != nil {
+		return "", asArgError(err)
+	}
+	if line := buildingNowForAgent(dir); line != "" {
+		return frameRecall(line), nil
+	}
+	scope, err := parseReadScope(a.Scope)
+	if err != nil {
+		return "", asArgError(err)
+	}
+	text, sessions, rawBytes, ids, projects, note, byID, err := recallContextResultScopedServed(dir, a.Query, a.Harness, scope)
+	if err == nil {
+		// Above the frame, the way the resource reader puts its own note:
+		// inside it, deja's statement of fact would read as recalled text
+		// the agent has just been told not to trust. Its room comes out of
+		// the budget before the trim, not after — added afterwards it put
+		// the reply over the size this tool documents, which is what
+		// #1797 fixed for the frame itself.
+		lead := ""
+		if note != "" {
+			lead = "deja: " + note + "\n\n"
+		}
+		if line := manualIndexLine(dir); line != "" {
+			lead = line + "\n\n" + lead
+		}
+		budget := contextMCPBudget - recallFrameOverhead - len(lead)
+		if !strings.HasPrefix(firstID(ids), "team:") || len(text) > budget {
+			text = fitContextDigest(text, a.Query, firstID(ids), budget)
+		}
+		text = frameRecall(text)
+		text = lead + text
+		if served != nil {
+			*served = sessions
+		}
+		recordedQuery := a.Query
+		if byID {
+			recordedQuery = ""
+		}
+		usage.RecordServedQueryFromInto(dir, usage.KindContext, recordedQuery, text, mcpConnID(), sessions, rawBytes, ids, projects, policy.Load().Describe(policy.ActivationMCP))
+	}
+	return text, err
+}
+
+func mcpBlameTool(dir, name string, raw json.RawMessage) (string, error) {
+	var a mcpBlameArgs
+	if err := decodeToolArgs(name, raw, &a); err != nil {
+		return "", err
+	}
+	readScope, err := parseReadScope(a.Scope)
+	if err != nil {
+		return "", asArgError(err)
+	}
+	if strings.TrimSpace(a.Path) == "" {
+		return "", argErrorf("path required")
+	}
+	if err = checkHarness(&a.Harness); err != nil {
+		return "", asArgError(err)
+	}
+	var since time.Duration
+	if a.Since != "" {
+		since, err = parseDur(a.Since)
+		if err != nil {
+			return "", asArgError(err)
+		}
+	}
+	// The agent-facing blame reads without waiting, the way recall does:
+	// it is the tool called before editing a file, so declining for the
+	// length of a refresh means the edit happens without the history
+	// (#1784). Only a store deja cannot answer from at all still gets the
+	// sentence (#1306).
+	if readScope != query.ScopeTeam {
+		if line := buildingNowForAgent(dir); line != "" {
+			return line, nil
+		}
+	}
+	projDir := howCwd()
+	if strings.TrimSpace(a.Project) != "" {
+		if ps, psErr := resolveQueryScope(QueryScopeInput{CWD: projDir, Project: a.Project, Activation: policy.ActivationMCP}); psErr == nil && ps.ProjectDir != "" {
+			projDir = ps.ProjectDir
+		}
+	}
+	if rev := strings.TrimSpace(a.Path); isBlameCommitOrRange(projDir, rev) {
+		return recordedMCPAnswerServed(dir, usage.KindBlame, func() (string, int, []string, []string, error) {
+			return mcpBlameOriginScoped(dir, projDir, rev, a.Harness, a.Project, since, int(a.Limit), a.All, readScope)
+		})
+	}
+	text, hits, ids, projects, err := blameTextResultServedScopedIn(dir, howCwd(), search.BlameOptions{Harness: a.Harness, Project: a.Project, Since: since, All: a.All}, a.Path, int(a.Limit), readScope)
+	if err == nil {
+		// blame answers the agent the way recall does, and hands over more
+		// than either — whole sessions rather than budgeted snippets. Not
+		// recording it left `deja log` understating what the agent was
+		// given (#682).
+		usage.RecordServedQueryFromInto(dir, usage.KindBlame, a.Path, text, mcpConnID(), hits, 0, ids, projects, policy.Load().Describe(policy.ActivationMCP))
+	}
+	return text, err
+}
+
+func mcpRememberTool(dir, name string, raw json.RawMessage) (string, error) {
+	var a mcpRememberArgs
+	if err := decodeToolArgs(name, raw, &a); err != nil {
+		return "", err
+	}
+	rawProject := strings.TrimSpace(a.Project)
+	rawText := strings.TrimSpace(a.Text)
+	if strings.EqualFold(rawProject, "repo") ||
+		strings.HasPrefix(strings.ToLower(rawProject), "repo:") ||
+		(rawProject == "" && strings.HasPrefix(strings.ToLower(rawText), "repo:")) {
+		return "", argErrorf("repo-scoped memory was removed — use `deja team` instead")
+	}
+	mcpCWD, _ := mcpWorkingDir()
+	if strings.TrimSpace(mcpCWD) == "" {
+		mcpCWD = howCwd()
+	}
+	resolvedScope, err := resolveRememberScope(mcpCWD, a.Scope, a.Team)
+	if err != nil {
+		return "", asArgError(err)
+	}
+	targetProject := rawProject
+	if targetProject == "" {
+		targetProject = "notes"
+		if p := sources.ClaudeProjectName(mcpCWD); p != "" {
+			targetProject = p
+		}
+	} else {
+		targetProject = normalizeProjectName(targetProject, mcpCWD)
+	}
+	if accessErr := checkMCPAccess(dir, "write", targetProject); accessErr != nil {
+		return "", accessErr
+	}
+	if rawText == "" {
+		return "", argErrorf("text required")
+	}
+	if resolvedScope == "team" {
+		if len(a.Tags) > 0 {
+			return "", argErrorf("tags cannot be used with team scope; use kind or topic")
+		}
+		if k := strings.ToLower(strings.TrimSpace(a.Kind)); k != "" && !team.ValidKind(k) {
+			return "", argErrorf("remember: kind must be decision, gotcha, fix, topic, or handoff (got %q)", a.Kind)
+		}
+		res, entry, rErr := rememberTeamCard(dir, mcpCWD, rawText, rawProject, a.Kind, a.Topic, a.Body, a.Team)
+		if rErr != nil {
+			return "", rErr
+		}
+		usage.RecordResult(dir, usage.KindRemember, len(a.Text)+len(a.Body), 1, false)
+		if res.Queued {
+			return fmt.Sprintf("Queued team %s card team:%s for manual approval (%s).", res.Event.Kind, res.Event.ID, entry.ID), nil
+		}
+		return fmt.Sprintf("Remembered team %s card team:%s (%s).", res.Event.Kind, res.Event.ID, entry.ID), nil
+	}
+	if strings.TrimSpace(a.Kind) != "" || strings.TrimSpace(a.Topic) != "" || strings.TrimSpace(a.Body) != "" || strings.TrimSpace(a.Team) != "" {
+		return "", argErrorf("kind, topic, body, and team require scope \"team\"")
+	}
+	if strings.TrimSpace(a.Project) == "" {
+		// Filed where `deja remember` files it, under the project the
+		// server runs in, so the hooks there serve it back.
+		a.Project = "notes"
+		if p := sources.ClaudeProjectName(mcpCWD); p != "" {
+			a.Project = p
+		}
+	} else {
+		a.Project = targetProject
+	}
+	switch rErr := sources.AppendNoteTagged(a.Project, a.Text, a.Tags, time.Now()); {
+	case errors.Is(rErr, sources.ErrNoteExists):
+		// Not an error to the agent: the fact it wanted stored is stored.
+		// Saying so stops it retrying, and stops one fact costing a line of
+		// every later recall (#1736).
+		return fmt.Sprintf("Already remembered under %s.", projectForEcho(a.Project)), nil
+	case rErr != nil:
+		return "", notesWriteError(rErr)
+	}
+	// Journalled here, where the write has just happened, rather than after
+	// the index work below. `deja log` is where the user sees what an agent
+	// did with their store, and the recorder sat on the one path where the
+	// index was quiet — so a note stored while a rebuild was running, which
+	// is the state this tool asks for itself, reached the disk and never
+	// the journal.
+	usage.RecordResult(dir, usage.KindRemember, len(a.Text), 1, false)
+	// The note is on disk either way; what is left is making it findable.
+	if index.Manual() {
+		return "Saved. Automatic indexing is off on this machine, so the note becomes searchable after the next `deja index`.", nil
+	}
+	// On upgrade day that meant rebuilding the whole index inside the call
+	// (#1309), so the agent is told instead — the detached warmup picks it
+	// up with everything else.
+	if line := buildingNowForBlockingTool(dir); line != "" {
+		return "Saved. " + line, nil
+	}
+	// The check above cannot cover a rebuild that starts after it: it and a
+	// blocking Ensure ask the same lock a moment apart, and what began in
+	// between was waited out inside the client's call (#1804). One attempt
+	// at the lock decides both.
+	busy, err := index.EnsureForSearchNoWait(dir, search.Options{All: true}, mcpProgress())
+	if err != nil {
+		return "", err
+	}
+	if busy {
+		requestWarmup(dir)
+		if line := buildingNowForBlockingTool(dir); line != "" {
+			return "Saved. " + line, nil
+		}
+		return "Saved. " + rememberSavedNote(dir), nil
+	}
+	return fmt.Sprintf("Remembered under %s.", projectForEcho(a.Project)), nil
 }
 
 const mcpRecallBlameBudget = 480
@@ -1331,6 +1404,15 @@ func blameTextResultServed(dir string, o search.BlameOptions, path string, limit
 }
 
 func blameTextResultServedIn(dir, cwd string, o search.BlameOptions, path string, limit int) (string, int, []string, []string, error) {
+	return blameTextResultServedScopedIn(dir, cwd, o, path, limit, query.ScopeAll)
+}
+
+func blameTextResultServedScopedIn(dir, cwd string, o search.BlameOptions, path string, limit int, readScope string) (string, int, []string, []string, error) {
+	var err error
+	readScope, err = parseReadScope(readScope)
+	if err != nil {
+		return "", 0, nil, nil, asArgError(err)
+	}
 	checkCWD := strings.TrimSpace(cwd)
 	if checkCWD == "" {
 		checkCWD = howCwd()
@@ -1352,6 +1434,25 @@ func blameTextResultServedIn(dir, cwd string, o search.BlameOptions, path string
 	if err != nil {
 		return "", 0, nil, nil, asArgError(err)
 	}
+	if limit <= 0 {
+		limit = 10
+	}
+	var teamHits []index.TeamHit
+	var teamIDs []string
+	if readScope != query.ScopePersonal {
+		var tErr error
+		teamHits, teamIDs, tErr = queryTeamForMode(dir, target.Base, "", readScope, "blame", o.Project, checkCWD, teamBlameFiles(checkCWD, target), limit)
+		if tErr != nil {
+			return "", 0, nil, nil, tErr
+		}
+	}
+	teamProjects := teamHitProjects(teamHits)
+	if readScope == query.ScopeTeam {
+		if len(teamHits) == 0 {
+			return fmt.Sprintf("No team knowledge mentions %s.", target.Base), 0, nil, nil, nil
+		}
+		return frameRecall(formatTeamHitsSection("Team knowledge:", teamHits)), len(teamHits), teamIDs, teamProjects, nil
+	}
 	scope := blameScope(checkCWD, target, o.Project, o.All)
 	wantAll := o.All
 	if len(scope) > 0 {
@@ -1372,9 +1473,6 @@ func blameTextResultServedIn(dir, cwd string, o search.BlameOptions, path string
 		onlyElsewhere = scoped.OnlyElsewhere
 		o.All = wantAll
 	}
-	if limit <= 0 {
-		limit = 10
-	}
 	found := len(hits)
 	if !o.All && len(hits) > limit {
 		hits = hits[:limit]
@@ -1390,6 +1488,9 @@ func blameTextResultServedIn(dir, cwd string, o search.BlameOptions, path string
 	// 300 sessions touched one file (#1071); a cap that an argument can turn
 	// off is not a cap.
 	if len(hits) == 0 {
+		if len(teamHits) > 0 {
+			return frameRecall(formatTeamHitsSection("Team knowledge:", teamHits)), len(teamHits), teamIDs, teamProjects, nil
+		}
 		// "Nobody touched this file" and "deja has nothing indexed at all" are
 		// different answers (#2862), and a store full of history where nothing
 		// touched it has to say so in a sentence rather than read as a tool
@@ -1423,6 +1524,10 @@ func blameTextResultServedIn(dir, cwd string, o search.BlameOptions, path string
 	} else if elsewhere > 0 {
 		scopeFoot = fmt.Sprintf("%d session%s in other projects mention their own %s — pass all=true or project to inspect them.", elsewhere, pluralS(elsewhere), target.Base)
 	}
+	teamSection := ""
+	if len(teamHits) > 0 {
+		teamSection = formatTeamHitsSection("Team knowledge:", teamHits)
+	}
 	// Trimmed without the notes, then rebuilt with them: a session must not
 	// be dropped to make room for a sentence about the index. The answer can
 	// end up a note's length over the budget, about a hundred bytes and worth
@@ -1432,7 +1537,7 @@ func blameTextResultServedIn(dir, cwd string, o search.BlameOptions, path string
 		hits = hits[:max(len(hits)*3/4, 1)]
 		body = renderMCPBlame(path, target.Base, hits, 0, "")
 	}
-	if omitted := found - len(hits); omitted > 0 || refreshing || scopeHead != "" || scopeFoot != "" {
+	if omitted := found - len(hits); omitted > 0 || refreshing || scopeHead != "" || scopeFoot != "" || teamSection != "" {
 		// Silently returning the top slice let an agent conclude it had seen
 		// every session that touched the file.
 		stale := ""
@@ -1441,7 +1546,7 @@ func blameTextResultServedIn(dir, cwd string, o search.BlameOptions, path string
 			c.Stale = true
 			stale = coverageLine(c)
 		}
-		body = renderMCPBlameScoped(path, target.Base, hits, omitted, stale, scopeHead, scopeFoot)
+		body = renderMCPBlameWithTeam(path, target.Base, hits, omitted, stale, scopeHead, scopeFoot, teamSection)
 	}
 	ids := make([]string, 0, len(hits))
 	var projects []string
@@ -1455,7 +1560,11 @@ func blameTextResultServedIn(dir, cwd string, o search.BlameOptions, path string
 			projects = append(projects, p)
 		}
 	}
-	return body, len(hits), ids, projects, nil
+	if len(teamHits) > 0 {
+		ids = appendUniqueIDs(ids, teamIDs)
+		projects = appendUniqueIDs(projects, teamProjects)
+	}
+	return body, len(hits) + len(teamHits), ids, projects, nil
 }
 
 // recallMCPBudget is the whole recall reply: the framed page and, on the first
@@ -1496,37 +1605,63 @@ func firstID(ids []string) string {
 // budget grew with it, or the digest lost its own end note to the trim.
 const contextMCPBudget = 8192 + 339
 
-// recordedMCPAnswer journals what a tool handed the agent, whatever it was:
+// recordedMCPAnswerServed journals what a tool handed the agent, whatever it was:
 // "no session ran a command after that error" is an answer the agent acts on
 // as much as a remedy is, and a log that held only the successful calls
 // understated what deja said (#2858).
-func recordedMCPAnswer(dir, kind string, answer func() (string, int, error)) (string, error) {
-	text, found, err := answer()
+func recordedMCPAnswerServed(dir, kind string, answer func() (string, int, []string, []string, error)) (string, error) {
+	text, found, ids, projects, err := answer()
 	if err == nil {
-		// The count, not a zero: a row recorded with none is marked as having
-		// found nothing, so the log said "(empty result)" over an answer that
-		// served a command from two sessions — the opposite of what happened,
-		// on the surface this recording exists to make honest (#2858).
-		usage.RecordServedFromInto(dir, kind, text, mcpConnID(), found, 0, nil, nil, policy.Load().Describe(policy.ActivationMCP))
+		usage.RecordServedFromInto(dir, kind, text, mcpConnID(), found, 0, ids, projects, policy.Load().Describe(policy.ActivationMCP))
 	}
 	return text, err
 }
 
 func mcpFix(dir, name string, raw json.RawMessage) (string, int, error) {
+	text, count, _, _, err := mcpFixScoped(dir, name, raw)
+	return text, count, err
+}
+
+func mcpFixScoped(dir, name string, raw json.RawMessage) (string, int, []string, []string, error) {
 	var a mcpFixArgs
 	if err := decodeToolArgs(name, raw, &a); err != nil {
-		return "", 0, err
+		return "", 0, nil, nil, err
+	}
+	readScope, err := parseReadScope(a.Scope)
+	if err != nil {
+		return "", 0, nil, nil, asArgError(err)
 	}
 	if strings.TrimSpace(a.Error) == "" {
-		return "", 0, argErrorf("error text required")
+		return "", 0, nil, nil, argErrorf("error text required")
+	}
+	cwd := howCwd()
+	teamLimit := int(a.Limit)
+	if teamLimit <= 0 {
+		teamLimit = 5
+	}
+	var teamHits []index.TeamHit
+	var teamIDs []string
+	if readScope != query.ScopePersonal {
+		var tErr error
+		teamHits, teamIDs, tErr = queryTeamForMode(dir, a.Error, "", readScope, "fix", "", cwd, nil, teamLimit)
+		if tErr != nil {
+			return "", 0, nil, nil, tErr
+		}
+	}
+	teamProjects := teamHitProjects(teamHits)
+	if readScope == query.ScopeTeam {
+		if len(teamHits) == 0 {
+			return "No team knowledge mentions a fix for that error.", 0, nil, nil, nil
+		}
+		return frameRecall(formatTeamHitsSection("Team knowledge:", teamHits)), len(teamHits), teamIDs, teamProjects, nil
 	}
 	// Before the read, not after: the rebuild used to happen first and the
 	// guard ran when there was nothing left to report (#1306, #1309).
 	if line := buildingNowForAgent(dir); line != "" {
-		return line, 0, nil
+		return line, 0, nil, nil, nil
 	}
-	if _, err := index.EnsureForSearchStale(dir, search.Options{}, mcpProgress()); err != nil {
-		return "", 0, err
+	if _, err = index.EnsureForSearchStale(dir, search.Options{}, mcpProgress()); err != nil {
+		return "", 0, nil, nil, err
 	}
 	pol := policy.Load()
 	pairs := index.FixesFor(dir, a.Error, int(a.Limit), func(project string) bool {
@@ -1542,14 +1677,17 @@ func mcpFix(dir, name string, raw json.RawMessage) (string, int, error) {
 		}
 	}
 	if len(pairs) == 0 {
+		if len(teamHits) > 0 {
+			return frameRecall(formatTeamHitsSection("Team knowledge:", teamHits)), len(teamHits), teamIDs, teamProjects, nil
+		}
 		// Nothing to look in is not nothing found (#5395). What sessions
 		// said about the error still helps.
 		if note := fixDataNote(dir); note != "" {
 			note = "deja: " + note + "."
 			if text, n := fixFallsBackToRecall(dir, a.Error); n > 0 {
-				return note + "\n\n" + text, n, nil
+				return note + "\n\n" + text, n, nil, nil, nil
 			}
-			return note, 0, nil
+			return note, 0, nil, nil, nil
 		}
 		// What the heuristic is for is mining pairs out of a transcript, where
 		// a false positive costs a bad pair. Used on the caller it accuses the
@@ -1561,16 +1699,16 @@ func mcpFix(dir, name string, raw json.RawMessage) (string, int, error) {
 		// true either way, and what to do if it really was a summary.
 		if !index.LooksLikeError(a.Error) {
 			if text, n := fixFallsBackToRecall(dir, a.Error); n > 0 {
-				return text, n, nil
+				return text, n, nil, nil, nil
 			}
-			return "No session on this machine ran a command after that error. If that was a summary rather than the failing output, pass the output itself." + emptyStoreNote(dir), 0, nil
+			return "No session on this machine ran a command after that error. If that was a summary rather than the failing output, pass the output itself." + emptyStoreNote(dir), 0, nil, nil, nil
 		}
 		// Held-but-unconfirmed is not never-seen, and the agent asking is
 		// the one that would otherwise re-derive the remedy (#2282).
 		if index.FixCandidateSeen(dir, a.Error, func(project string) bool {
 			return policyAllowsProject(pol, policy.ActivationMCP, project)
 		}) {
-			return "Something was run after that error before, and nothing has confirmed it worked - deja names no remedy until something does.", 0, nil
+			return "Something was run after that error before, and nothing has confirmed it worked - deja names no remedy until something does.", 0, nil, nil, nil
 		}
 		// A remedy exists and was held back because it cannot be taken back;
 		// saying nothing ran would be false. What sessions said still helps.
@@ -1579,38 +1717,40 @@ func mcpFix(dir, name string, raw json.RawMessage) (string, int, error) {
 		}) {
 			const withheld = "What ran after that error on this machine was a merge, a force push or a deletion - deja does not hand those over as a fix."
 			if text, n := fixFallsBackToRecall(dir, a.Error); n > 0 {
-				return withheld + "\n\n" + text, n, nil
+				return withheld + "\n\n" + text, n, nil, nil, nil
 			}
-			return withheld, 0, nil
+			return withheld, 0, nil, nil, nil
 		}
 		if text, n := fixFallsBackToRecall(dir, a.Error); n > 0 {
-			return text, n, nil
+			return text, n, nil, nil, nil
 		}
-		return "No session on this machine ran a command after that error." + emptyStoreNote(dir), 0, nil
+		return "No session on this machine ran a command after that error." + emptyStoreNote(dir), 0, nil, nil, nil
 	}
 	var fb strings.Builder
-	app.WriteFixEntries(&fb, buildFixEntries(dir, howCwd(), pairs), true)
+	app.WriteFixEntries(&fb, buildFixEntries(dir, cwd, pairs), true)
+	out := strings.TrimRight(fb.String(), "\n")
+	if len(teamHits) > 0 {
+		out += "\n\n" + formatTeamHitsSection("Team knowledge:", teamHits)
+	}
 	// Framed like `how` (#2844) and for a sharper reason: this hands an agent a
 	// command at the moment it has just hit an error, which is the moment it is
 	// most likely to run it without reading. The command came out of a
 	// transcript, which recall_frame.go names as data an attacker may have
 	// influenced.
-	return frameRecall(strings.TrimRight(fb.String(), "\n")), len(pairs), nil
+	return frameRecall(out), len(pairs) + len(teamHits), teamIDs, teamProjects, nil
 }
 
-func mcpHow(dir, name string, raw json.RawMessage) (string, int, error) {
+func mcpHowScoped(dir, name string, raw json.RawMessage) (string, int, []string, []string, error) {
 	var a mcpHowArgs
 	if err := decodeToolArgs(name, raw, &a); err != nil {
-		return "", 0, err
+		return "", 0, nil, nil, err
+	}
+	readScope, err := parseReadScope(a.Scope)
+	if err != nil {
+		return "", 0, nil, nil, asArgError(err)
 	}
 	if strings.TrimSpace(a.What) == "" {
-		return "", 0, argErrorf("what required")
-	}
-	if line := buildingNowForAgent(dir); line != "" {
-		return line, 0, nil
-	}
-	if _, err := index.EnsureForSearchStale(dir, search.Options{}, mcpProgress()); err != nil {
-		return "", 0, err
+		return "", 0, nil, nil, argErrorf("what required")
 	}
 	// The project of the working directory unless the caller named one: the
 	// agent asking is standing in the repository it means, and a machine-wide
@@ -1618,6 +1758,32 @@ func mcpHow(dir, name string, raw json.RawMessage) (string, int, error) {
 	cwd := howCwd()
 	if cwd != "" && !orientClientAllowsCWD(policy.Load(), cwd) {
 		cwd = ""
+	}
+	limit := int(a.Limit)
+	if limit <= 0 {
+		limit = 8
+	}
+	var teamHits []index.TeamHit
+	var teamIDs []string
+	if readScope != query.ScopePersonal {
+		var tErr error
+		teamHits, teamIDs, tErr = queryTeamForMode(dir, a.What, "", readScope, "how", a.Project, cwd, nil, limit)
+		if tErr != nil {
+			return "", 0, nil, nil, tErr
+		}
+	}
+	teamProjects := teamHitProjects(teamHits)
+	if readScope == query.ScopeTeam {
+		if len(teamHits) == 0 {
+			return fmt.Sprintf("No verified team knowledge mentions %q.", a.What), 0, nil, nil, nil
+		}
+		return frameRecall(formatTeamHitsSection("Team knowledge:", teamHits)), len(teamHits), teamIDs, teamProjects, nil
+	}
+	if line := buildingNowForAgent(dir); line != "" {
+		return line, 0, nil, nil, nil
+	}
+	if _, err = index.EnsureForSearchStale(dir, search.Options{}, mcpProgress()); err != nil {
+		return "", 0, nil, nil, err
 	}
 	resolvedScope, _ := resolveQueryScope(QueryScopeInput{
 		CWD:        cwd,
@@ -1627,30 +1793,29 @@ func mcpHow(dir, name string, raw json.RawMessage) (string, int, error) {
 	scope := resolvedScope.Projects
 	entries, hidden, ignored, _, err := howEntriesWithFallback(dir, strings.Fields(a.What), scope, resolvedScope.CanWidenToMachine(), policy.ActivationMCP)
 	if err != nil {
-		return "", 0, err
+		return "", 0, nil, nil, err
 	}
 	if len(entries) == 0 {
+		if len(teamHits) > 0 {
+			return frameRecall(formatTeamHitsSection("Team knowledge:", teamHits)), len(teamHits), teamIDs, teamProjects, nil
+		}
 		// The same reasoning one line down, for the other rule: an agent
 		// told nothing exists invents one, and the ignore rule is exactly
 		// the case where something does exist (#2630).
 		if note := ignoredHiddenNoteFor("answer", ignored); note != "" {
-			return strings.TrimSpace(note), 0, nil
+			return strings.TrimSpace(note), 0, nil, nil, nil
 		}
 		// Not a flat negative when the policy is what emptied the answer:
 		// an agent told nothing exists invents one, and here something does
 		// exist. The CLI has said so since the note was written; this
 		// surface was returning the negative regardless.
 		if note := policyHiddenNote(policy.ActivationMCP, hidden); note != "" {
-			return strings.TrimSpace(note), 0, nil
+			return strings.TrimSpace(note), 0, nil, nil, nil
 		}
 		if note := howDataNote(); note != "" {
-			return "deja: " + note + ".", 0, nil
+			return "deja: " + note + ".", 0, nil, nil, nil
 		}
-		return fmt.Sprintf("No command on this machine mentions %q.", a.What) + emptyStoreNote(dir), 0, nil
-	}
-	limit := int(a.Limit)
-	if limit <= 0 {
-		limit = 8
+		return fmt.Sprintf("No command on this machine mentions %q.", a.What) + emptyStoreNote(dir), 0, nil, nil, nil
 	}
 	entries = app.CollapseHowScreenEntries(entries)
 	var hb strings.Builder
@@ -1664,11 +1829,14 @@ func mcpHow(dir, name string, raw json.RawMessage) (string, int, error) {
 		// travel with the answer rather than to a terminal it never sees.
 		out += "\n\n" + note
 	}
+	if len(teamHits) > 0 {
+		out += "\n\n" + formatTeamHitsSection("Team knowledge:", teamHits)
+	}
 	// Framed like every other agent-facing recall: these are command lines
 	// lifted out of transcripts, which recall_frame.go names as data an
 	// attacker may have influenced — and they are the most directly actionable
 	// thing deja serves, since an agent may run them (#2827's sweep).
-	return frameRecall(out), len(entries), nil
+	return frameRecall(out), len(entries) + len(teamHits), teamIDs, teamProjects, nil
 }
 
 // blameMCPBudget bounds one blame answer. Higher than recall's ~4 KB because a
@@ -1699,6 +1867,10 @@ func renderMCPBlame(asked, base string, hits []search.BlameHit, omitted int, sta
 }
 
 func renderMCPBlameScoped(asked, base string, hits []search.BlameHit, omitted int, stale, scopeHead, scopeFoot string) string {
+	return renderMCPBlameWithTeam(asked, base, hits, omitted, stale, scopeHead, scopeFoot, "")
+}
+
+func renderMCPBlameWithTeam(asked, base string, hits []search.BlameHit, omitted int, stale, scopeHead, scopeFoot, teamSection string) string {
 	var b strings.Builder
 	if stale != "" {
 		fmt.Fprintln(&b, "("+stale+")")
@@ -1740,6 +1912,9 @@ func renderMCPBlameScoped(asked, base string, hits []search.BlameHit, omitted in
 	}
 	if scopeFoot != "" {
 		fmt.Fprintf(&b, "\n%s\n", scopeFoot)
+	}
+	if teamSection != "" {
+		fmt.Fprintf(&b, "\n%s\n", teamSection)
 	}
 	return frameRecall(strings.TrimRight(b.String(), "\n"))
 }

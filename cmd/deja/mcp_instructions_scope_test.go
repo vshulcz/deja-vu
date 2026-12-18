@@ -10,7 +10,6 @@ import (
 
 	"github.com/vshulcz/deja-vu/internal/index"
 	"github.com/vshulcz/deja-vu/internal/policy"
-	"github.com/vshulcz/deja-vu/internal/sources"
 )
 
 func TestMCPInstructionsAndOrientEnforceClientProjectScope(t *testing.T) {
@@ -24,16 +23,6 @@ func TestMCPInstructionsAndOrientEnforceClientProjectScope(t *testing.T) {
 		if err := os.MkdirAll(filepath.Join(w, ".git"), 0o755); err != nil {
 			t.Fatal(err)
 		}
-	}
-
-	// Commit a .deja/memory.jsonl entry in alphaWork to verify orientRepoMemory respects client project scope.
-	repoMemPath := sources.RepoMemoryPath(alphaWork)
-	if err := os.MkdirAll(filepath.Dir(repoMemPath), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	repoEntry := `{"id":"rm-alpha-1","kind":"rule","text":"alpha_repo_memory_rule_3311","date":"2026-11-17"}` + "\n"
-	if err := os.WriteFile(repoMemPath, []byte(repoEntry), 0o600); err != nil {
-		t.Fatal(err)
 	}
 
 	// Create files inside forbidden alphaWork whose basenames match beta's co-change pair;
@@ -201,7 +190,7 @@ func TestMCPInstructionsAndOrientEnforceClientProjectScope(t *testing.T) {
 		}
 	}
 
-	// Authorized client-alpha receives the active project trailer on initialize and sees its own orient commands + repo memory.
+	// Authorized client-alpha receives the active project trailer on initialize and sees its own orient commands.
 	alphaRec, alphaInit := serveHTTPHandlerPOST(t, handler,
 		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"clientInfo":{"name":"client-alpha"}}}`,
 		map[string]string{"Authorization": "Bearer http-bearer", "X-Deja-Client": "client-alpha", "X-Deja-Client-Token": "token-alpha"},
@@ -215,7 +204,7 @@ func TestMCPInstructionsAndOrientEnforceClientProjectScope(t *testing.T) {
 		map[string]string{"Authorization": "Bearer http-bearer", "Mcp-Session-Id": alphaSID, "X-Deja-Client": "client-alpha", "X-Deja-Client-Token": "token-alpha"},
 	)
 	alphaOrientTxt := vaultReplyText(alphaOrientReply)
-	if !strings.Contains(alphaOrientTxt, "alpha_recurring_cmd_7711") || !strings.Contains(alphaOrientTxt, "alpha_repo_memory_rule_3311") {
+	if !strings.Contains(alphaOrientTxt, "alpha_recurring_cmd_7711") {
 		t.Fatalf("authorized client-alpha orient omitted in-scope alpha data:\n%s", alphaOrientTxt)
 	}
 
@@ -301,9 +290,6 @@ func TestMCPInstructionsAndOrientEnforceClientProjectScope(t *testing.T) {
 		block := orientDigestBlock(dir, alphaWork, []string{alphaProj}, policy.ActivationAuto)
 		if strings.Contains(block, "alpha_recurring_cmd_7711") {
 			t.Errorf("orientDigestBlock leaked alpha recurring command to client-beta: %q", block)
-		}
-		if entries := orientRepoMemory(alphaWork, policy.ActivationMCP); len(entries) != 0 {
-			t.Errorf("orientRepoMemory leaked alpha repo memory to client-beta: %+v", entries)
 		}
 	})
 	// Anonymous MCP session (empty client name) must not inherit "cli" project scope in orientDigestBlock either.

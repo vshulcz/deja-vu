@@ -4065,44 +4065,6 @@ func TestCoverageFloorHelpersAndDoctorProbes(t *testing.T) {
 	_, _ = parseDoctorGoose(filepath.Join(dir, "session.jsonl"))
 	_, _ = parseDoctorHermes(filepath.Join(dir, "state.db"))
 
-	// printAuditReport all formatting branches (>6 stores, retention modes, claude-mem, wired/unwired).
-	buf.Reset()
-	printAuditReport(&buf, auditReport{})
-	if !strings.Contains(buf.String(), "none detected") || !strings.Contains(buf.String(), "not wired") {
-		t.Fatalf("unexpected empty audit report:\n%s", buf.String())
-	}
-	buf.Reset()
-	printAuditReport(&buf, auditReport{
-		Stores: []auditStoreRow{
-			{Name: "claude", Files: 1}, {Name: "codex", Files: 1}, {Name: "cursor", Files: 1},
-			{Name: "gemini", Files: 1}, {Name: "opencode", Files: 1}, {Name: "goose", Files: 1},
-			{Name: "kilo", Files: 2},
-		},
-		TotalFiles: 8, TotalBytes: 2048,
-		ClaudeRetention: auditClaudeRetention{
-			CleanupPeriodDays: 14, Explicit: true, TotalFiles: 5,
-			PastPeriod: 1, ExpiringIn7Days: 1, PreservedDeleted: 2,
-		},
-		ClaudeMemDBPresent: true, ClaudeMemDBBytes: 4096,
-		IndexedSessions: 5, RecoverableFiles: 3,
-		WiredTargets: []string{"claude", "codex"},
-	})
-	if !strings.Contains(buf.String(), "+1 more") || !strings.Contains(buf.String(), "claude-mem.db") {
-		t.Fatalf("unexpected populated audit report:\n%s", buf.String())
-	}
-	buf.Reset()
-	printAuditReport(&buf, auditReport{
-		TotalFiles: 3,
-		ClaudeRetention: auditClaudeRetention{
-			CleanupPeriodDays: 0, Explicit: true, TotalFiles: 3,
-		},
-		IndexedSessions: 2,
-		NextCommand:     "deja install --auto",
-	})
-	if !strings.Contains(buf.String(), "disabled") || !strings.Contains(buf.String(), "deja install --auto") {
-		t.Fatalf("unexpected disabled-retention audit report:\n%s", buf.String())
-	}
-
 	// changes_block, delete, and doctor_zed_reach pure helpers.
 	if clipToFit("abc", 10) != "abc" || !strings.HasSuffix(clipToFit(strings.Repeat("x", 30), 10), "…\n") {
 		t.Fatal("unexpected clipToFit result")

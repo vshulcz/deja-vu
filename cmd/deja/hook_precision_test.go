@@ -1,7 +1,6 @@
 package main
 
 import (
-	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -9,8 +8,6 @@ import (
 	"time"
 
 	"github.com/vshulcz/deja-vu/internal/index"
-	"github.com/vshulcz/deja-vu/internal/policy"
-	"github.com/vshulcz/deja-vu/internal/sources"
 )
 
 func TestSplitCommandSegmentsQuoteAndEscapeAware(t *testing.T) {
@@ -52,105 +49,6 @@ func TestSplitCommandSegmentsQuoteAndEscapeAware(t *testing.T) {
 				t.Fatalf("splitCommandSegments(%q) = %#v, want %#v", tc.cmd, got, tc.want)
 			}
 		})
-	}
-}
-
-func TestInlineScriptsAndHeredocsStrippedBeforeRepoMemoryMatch(t *testing.T) {
-	hermeticEnv(t)
-	repo := filepath.Join(t.TempDir(), "app-repo")
-	if err := os.MkdirAll(filepath.Join(repo, ".git"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := sources.AddRepoEntries(repo, []sources.RepoEntry{
-		{
-			ID:    "rm-ledger",
-			Kind:  "gotcha",
-			Files: []string{"internal/billing/ledger.go"},
-			Text:  "Preserve idempotency keys in internal/billing/ledger.go during schema bumps.",
-			Date:  "2026-10-01",
-		},
-		{
-			ID:   "rm-deja",
-			Kind: "gotcha",
-			Text: "Never hand-edit .deja index state.",
-			Date: "2026-10-01",
-		},
-	}); err != nil {
-		t.Fatal(err)
-	}
-	pol := policy.Load()
-
-	ignoredCmds := []string{
-		`python3 -c 'print("internal/billing/ledger.go")'`,
-		`bash -lc "echo internal/billing/ledger.go"`,
-		`node -e "console.log('internal/billing/ledger.go')"`,
-		"cat <<'EOF'\ninternal/billing/ledger.go\n.deja/memory.jsonl\nEOF",
-	}
-	for _, cmd := range ignoredCmds {
-		if got := repoMemoryDecisionForCommand(repo, cmd, pol); got != "" {
-			t.Fatalf("expected inline/heredoc payload %q not to match repo memory, got %q", cmd, got)
-		}
-	}
-
-	if got := repoMemoryDecisionForCommand(repo, "gofmt -w internal/billing/ledger.go", pol); !strings.Contains(got, "idempotency keys") {
-		t.Fatalf("expected direct file command to match repo memory, got %q", got)
-	}
-}
-
-func TestReadOnlyShellCommandsSkipEditOnlyRepoMemoryRules(t *testing.T) {
-	hermeticEnv(t)
-	repo := filepath.Join(t.TempDir(), "svc-repo")
-	if err := os.MkdirAll(filepath.Join(repo, ".git"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := sources.AddRepoEntries(repo, []sources.RepoEntry{
-		{
-			ID:    "rm-edit-server",
-			Kind:  "gotcha",
-			Files: []string{"cmd/app/server.go"},
-			Text:  "When editing cmd/app/server.go, always keep middleware ordered before auth.",
-			Date:  "2026-10-01",
-		},
-		{
-			ID:    "rm-edit-routes",
-			Kind:  "decision",
-			Files: []string{"cmd/app/routes.go"},
-			Text:  "Never modify cmd/app/routes.go without running codegen.",
-			Date:  "2026-10-01",
-		},
-		{
-			ID:   "rm-cmd-grep",
-			Kind: "gotcha",
-			Text: "Never pass -P to grep on BSD userlands.",
-			Date: "2026-10-01",
-		},
-	}); err != nil {
-		t.Fatal(err)
-	}
-	pol := policy.Load()
-
-	readOnlyCmds := []string{
-		"rg -n middleware cmd/app/server.go",
-		"head -n 20 cmd/app/server.go",
-		"cat cmd/app/server.go",
-		"ls -la cmd/app/server.go",
-		"git log -n 2 -- cmd/app/server.go",
-		"git status --short cmd/app/server.go",
-		"git diff cmd/app/server.go",
-		"sed -n '1,20p' cmd/app/routes.go",
-		"cat cmd/app/routes.go | head -n 5",
-	}
-	for _, cmd := range readOnlyCmds {
-		if got := repoMemoryDecisionForCommand(repo, cmd, pol); got != "" {
-			t.Fatalf("expected read-only command %q to skip edit-only repo memory rules, got %q", cmd, got)
-		}
-	}
-
-	if got := repoMemoryDecisionForCommand(repo, "sed -i 's/a/b/' cmd/app/server.go", pol); !strings.Contains(got, "middleware") {
-		t.Fatalf("expected mutating sed -i to still receive edit-only rule, got %q", got)
-	}
-	if got := repoMemoryDecisionForCommand(repo, "grep -rn foo cmd/app", pol); !strings.Contains(got, "-P to grep") {
-		t.Fatalf("expected command-specific grep rule to still match grep, got %q", got)
 	}
 }
 

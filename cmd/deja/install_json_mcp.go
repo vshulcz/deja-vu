@@ -702,9 +702,82 @@ func autoTargetFor(detected string) string {
 	return detected
 }
 
-// withWiredAutoTargets appends the -auto sibling of each target the record
-// says is installed, so `deja install --all` refreshes the hook layer it finds
-// rather than writing only the server one.
+// claudeHooksOnDisk reports whether Claude Code's settings.json already holds at
+// least one of deja's wired hook entries.
+func claudeHooksOnDisk() bool {
+	b, err := os.ReadFile(filepath.Join(sources.ClaudeConfigDir(), "settings.json"))
+	if err != nil {
+		return false
+	}
+	var root map[string]any
+	if json.Unmarshal(b, &root) != nil {
+		return false
+	}
+	hooks, _ := root["hooks"].(map[string]any)
+	for _, h := range claudeWiring() {
+		if hookEventWired(hooks, h.Event, h.Sub) {
+			return true
+		}
+	}
+	return false
+}
+
+// codexHooksOnDisk reports whether Codex's hooks.json holds any of deja's
+// entries, ignoring plugin-only installs and user-defined hooks.
+func codexHooksOnDisk() bool {
+	b, err := os.ReadFile(filepath.Join(sources.CodexHome(), "hooks.json"))
+	if err != nil {
+		return false
+	}
+	var root map[string]any
+	if json.Unmarshal(b, &root) != nil {
+		return false
+	}
+	hooks, _ := root["hooks"].(map[string]any)
+	return codexHooksHoldDejas(hooks)
+}
+
+// vsCodeStatusOnDisk reports whether vscode-auto's status extension directory
+// exists on disk; vscode shares its hook file with copilot-auto, so checking
+// the hook file alone would misclassify a copilot-auto install as vscode-auto.
+func vsCodeStatusOnDisk() bool {
+	prefix := vsCodeStatusID + "-"
+	for _, extDir := range vsCodeExtensionDirs() {
+		entries, err := os.ReadDir(extDir)
+		if err != nil {
+			continue
+		}
+		for _, e := range entries {
+			if e.IsDir() && strings.HasPrefix(e.Name(), prefix) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// autoHookOnDisk reports whether an auto-wiring row has deja's hook or plugin
+// present on disk. Non-hook guidance/context rows (a.kind != "") are skipped so
+// plain MCP installs cannot falsely promote to -auto.
+func autoHookOnDisk(a autoWiring) bool {
+	if a.kind != "" {
+		return false
+	}
+	if a.name == "vscode" {
+		return vsCodeStatusOnDisk()
+	}
+	b, err := os.ReadFile(a.path())
+	if err != nil {
+		return false
+	}
+	text := string(b)
+	return (a.marker != "" && strings.Contains(text, a.marker)) || dejaHookIn(text)
+}
+
+// withWiredAutoTargets appends the -auto sibling of each target that is already
+// recorded in wiring.json or still has deja hooks on disk, so `deja install --all`
+// refreshes the hook layer it finds rather than dropping unrecorded hooks or
+// writing only the server one.
 //
 // It exists for DeepSeek Harness, where both layers are entries in one patch
 // list: installing the plain target there takes the auto row out and deletes
@@ -724,15 +797,39 @@ func withWiredAutoTargets(targets []string) []string {
 	if dshGeneratedAutoOnDisk() {
 		wired["deepseek-auto"] = true
 	}
+	autoNameFor := func(t string) string {
+		// Claude's detected name is not its hook target's stem, the one case
+		// withAutoTargets also has to spell out.
+		if t == "claude-code" {
+			return "claude-auto"
+		}
+		return strings.TrimSuffix(t, "-auto") + "-auto"
+	}
+	needed := make(map[string]bool, len(targets))
+	for _, t := range targets {
+		auto := autoNameFor(t)
+		if auto != t && !wired[auto] {
+			needed[auto] = true
+		}
+	}
+	if len(needed) > 0 {
+		if needed["claude-auto"] && claudeHooksOnDisk() {
+			wired["claude-auto"] = true
+		}
+		if needed["codex-auto"] && codexHooksOnDisk() {
+			wired["codex-auto"] = true
+		}
+		for _, a := range autoWirings() {
+			auto := a.name + "-auto"
+			if needed[auto] && !wired[auto] && autoHookOnDisk(a) {
+				wired[auto] = true
+			}
+		}
+	}
 	out := make([]string, 0, len(targets))
 	for _, t := range targets {
 		out = append(out, t)
-		// Claude's detected name is not its hook target's stem, the one case
-		// withAutoTargets also has to spell out.
-		auto := strings.TrimSuffix(t, "-auto") + "-auto"
-		if t == "claude-code" {
-			auto = "claude-auto"
-		}
+		auto := autoNameFor(t)
 		if auto != t && wired[auto] && !slices.Contains(targets, auto) {
 			out = append(out, auto)
 		}
@@ -975,7 +1072,7 @@ func removeAdoptedDejaEntries(path, container string, m map[string]any) {
 // found", and stopped. It is the second command the README hands someone, so
 // that line was read as a failure with nothing after it.
 func noAgentConfigHere(uninstall bool) {
-	fmt.Printf("no agent config found on this machine — deja looked for the config of all %d agents it can wire; `deja sources` lists every store it reads\n", len(existingTargetChecks()))
+	fmt.Printf("no agent config found on this machine — deja looked for the config of all %d agents it can wire; `deja doctor --sources` lists every store it reads\n", len(existingTargetChecks()))
 	if uninstall {
 		fmt.Println("nothing to remove.")
 		return

@@ -1,0 +1,779 @@
+package index
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/vshulcz/deja-vu/internal/model"
+	"github.com/vshulcz/deja-vu/internal/proc"
+	"github.com/vshulcz/deja-vu/internal/query"
+	"github.com/vshulcz/deja-vu/internal/team"
+	"github.com/vshulcz/deja-vu/internal/vault"
+)
+
+func setupTeamIndexEnv(t *testing.T) (idxDir, teamsDir string) {
+	t.Helper()
+	root := t.TempDir()
+	idxDir = filepath.Join(root, "index")
+	teamsDir = filepath.Join(root, "teams")
+	cfgFile := filepath.Join(root, "config", "teams.json")
+	stateDir := filepath.Join(root, "teams-state")
+	if err := os.MkdirAll(idxDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	setHome(t, filepath.Join(root, "home"))
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(root, "config"))
+	t.Setenv("XDG_DATA_HOME", filepath.Join(root, "data"))
+	t.Setenv("DEJA_TEAMS_FILE", cfgFile)
+	t.Setenv("DEJA_TEAMS_DIR", teamsDir)
+	t.Setenv("DEJA_TEAM_DIR", "")
+	t.Setenv("DEJA_TEAM_STATE_DIR", stateDir)
+	t.Setenv("DEJA_OFFLINE", "1")
+	t.Setenv("DEJA_INDEX", idxDir)
+	return idxDir, teamsDir
+}
+
+func runGitForIndexTest(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	cmd := proc.CommandContext(context.Background(), "git", append([]string{"-C", dir}, args...)...)
+	cmd.Env = append(os.Environ(),
+		"GIT_TERMINAL_PROMPT=0",
+		"GIT_AUTHOR_NAME=Alice Example",
+		"GIT_AUTHOR_EMAIL=alice@example.com",
+		"GIT_COMMITTER_NAME=Alice Example",
+		"GIT_COMMITTER_EMAIL=alice@example.com",
+	)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %v in %s failed: %v\n%s", args, dir, err, string(out))
+	}
+	return strings.TrimSpace(string(out))
+}
+
+func initTestRepoWithOrigin(t *testing.T, remoteURL string) string {
+	t.Helper()
+	repo := filepath.Join(t.TempDir(), "repo")
+	if err := os.MkdirAll(filepath.Join(repo, "cmd"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	runGitForIndexTest(t, repo, "init", "-b", "main")
+	if remoteURL != "" {
+		runGitForIndexTest(t, repo, "remote", "add", "origin", remoteURL)
+	}
+	if err := os.WriteFile(filepath.Join(repo, "cmd", "worker.go"), []byte("package main\nfunc work() int { return 1 }\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runGitForIndexTest(t, repo, "add", ".")
+	runGitForIndexTest(t, repo, "commit", "-m", "initial")
+	return repo
+}
+
+func makeSignedTeamEvent(t *testing.T, teamID, projectKey, author, ts, kind, topic, summary, body, status string, files []team.FileRef, cmds []string) team.Event {
+	t.Helper()
+	ev := team.Event{
+		V:          team.SchemaVersion,
+		Op:         team.OpUpsert,
+		TeamID:     teamID,
+		ProjectKey: projectKey,
+		Author:     author,
+		TS:         ts,
+		Kind:       kind,
+		TopicKey:   topic,
+		Summary:    summary,
+		Body:       body,
+		Files:      files,
+		Commands:   cmds,
+		Status:     status,
+	}
+	if status == team.StatusVerified || status == "" {
+		ev.Status = team.StatusVerified
+		ev.Confirmations = []string{author}
+	}
+	ev.ID = team.ComputeEventID(ev)
+	return ev
+}
+
+func setupLocalTeamCheckout(t *testing.T, teamsDir, id, name string, manifest *team.Manifest, register bool) team.Entry {
+	t.Helper()
+	localDir := filepath.Join(teamsDir, id)
+	if err := os.MkdirAll(filepath.Join(localDir, "shards"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if manifest == nil {
+		manifest = &team.Manifest{V: team.SchemaVersion, TeamID: id, Name: name, Mode: team.ModeAutopilot}
+	}
+	if err := team.SaveManifest(localDir, *manifest); err != nil {
+		t.Fatal(err)
+	}
+	entry := team.Entry{
+		ID:       id,
+		Name:     name,
+		LocalDir: localDir,
+		MemberID: "alice-111111",
+		Mode:     team.ModeAutopilot,
+	}
+	if register {
+		if err := team.UpsertTeamEntry(entry, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return entry
+}
+
+func TestTeamIndexRebuildVsIncrementalEquivalence(t *testing.T) {
+	idxDir, teamsDir := setupTeamIndexEnv(t)
+	entry := setupLocalTeamCheckout(t, teamsDir, "acme", "Acme", nil, true)
+	pKey := "git.example.internal/acme/api"
+
+	ev1 := makeSignedTeamEvent(t, entry.ID, pKey, "alice-111111", "2026-10-01T10:00:00Z",
+		team.KindDecision, "db/pool", "Pool max conns is 25", "## Decision\nSet max pool conns to 25.", team.StatusVerified, nil, nil)
+	ev2 := makeSignedTeamEvent(t, entry.ID, pKey, "bob-222222", "2026-10-01T11:00:00Z",
+		team.KindGotcha, "", "Retry backoff uses jitter", "## Gotcha\nKeep jitter enabled.", team.StatusUnverified,
+		[]team.FileRef{{Path: "cmd/worker.go", Blob: "abc123"}}, nil)
+
+	if _, err := team.AppendEvent(context.Background(), &entry, ev1, team.WriteOptions{Direct: true}); err != nil {
+		t.Fatalf("append ev1: %v", err)
+	}
+	bobEntry := entry
+	bobEntry.MemberID = "bob-222222"
+	if _, err := team.AppendEvent(context.Background(), &bobEntry, ev2, team.WriteOptions{Direct: true}); err != nil {
+		t.Fatalf("append ev2: %v", err)
+	}
+
+	if err := EnsureTeamIndex(idxDir, false); err != nil {
+		t.Fatalf("initial EnsureTeamIndex: %v", err)
+	}
+	for _, name := range []string{"team_entries.json", "team_sources.json"} {
+		if _, err := os.Stat(filepath.Join(idxDir, name)); err != nil {
+			t.Fatalf("missing sidecar %s: %v", name, err)
+		}
+	}
+
+	// Mutate incrementally: revise topic key and retract ev2, then append another card.
+	ev3 := makeSignedTeamEvent(t, entry.ID, pKey, "bob-222222", "2026-10-02T09:00:00Z",
+		team.KindDecision, "db/pool", "Pool max conns raised to 40", "## Decision\nBumped to 40.", team.StatusVerified, nil, nil)
+	if _, err := team.AppendEvent(context.Background(), &bobEntry, ev3, team.WriteOptions{Direct: true}); err != nil {
+		t.Fatalf("append ev3: %v", err)
+	}
+	retractEv := team.Event{
+		V:          team.SchemaVersion,
+		Op:         team.OpRetract,
+		TeamID:     entry.ID,
+		ProjectKey: pKey,
+		Author:     entry.MemberID,
+		TS:         "2026-10-02T09:05:00Z",
+		TargetID:   ev2.ID,
+		Reason:     "superseded",
+	}
+	retractEv.ID = team.ComputeEventID(retractEv)
+	if _, err := team.AppendEvent(context.Background(), &entry, retractEv, team.WriteOptions{Direct: true}); err != nil {
+		t.Fatalf("retract ev2: %v", err)
+	}
+
+	if err := EnsureTeamIndex(idxDir, false); err != nil {
+		t.Fatalf("incremental EnsureTeamIndex: %v", err)
+	}
+	incEntries, err := LoadTeamEntries(idxDir)
+	if err != nil {
+		t.Fatalf("LoadTeamEntries(incremental): %v", err)
+	}
+
+	rebuildDir := filepath.Join(t.TempDir(), "rebuild-idx")
+	if mkErr := os.MkdirAll(rebuildDir, 0o700); mkErr != nil {
+		t.Fatal(mkErr)
+	}
+	if idxErr := EnsureTeamIndex(rebuildDir, true); idxErr != nil {
+		t.Fatalf("rebuild EnsureTeamIndex: %v", idxErr)
+	}
+	rebEntries, err := LoadTeamEntries(rebuildDir)
+	if err != nil {
+		t.Fatalf("LoadTeamEntries(rebuild): %v", err)
+	}
+
+	if !reflect.DeepEqual(incEntries, rebEntries) {
+		t.Fatalf("incremental vs rebuild mismatch:\ninc=%+v\nreb=%+v", incEntries, rebEntries)
+	}
+	if len(incEntries) != 1 || incEntries[0].ID != ev3.ID {
+		t.Fatalf("unexpected active entries after topic revision + retract: %+v", incEntries)
+	}
+}
+
+func TestTeamIndexStalenessAndRankBoosting(t *testing.T) {
+	idxDir, teamsDir := setupTeamIndexEnv(t)
+	repo := initTestRepoWithOrigin(t, "https://git.example.internal/acme/api.git")
+	oldBlob := runGitForIndexTest(t, repo, "rev-parse", "HEAD:cmd/worker.go")
+
+	if err := os.MkdirAll(filepath.Join(repo, "cmd", "fresh"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repo, "cmd", "fresh", "ok.go"), []byte("package fresh\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runGitForIndexTest(t, repo, "add", "cmd/fresh/ok.go")
+	runGitForIndexTest(t, repo, "commit", "-m", "add fresh")
+	freshBlob := runGitForIndexTest(t, repo, "rev-parse", "HEAD:cmd/fresh/ok.go")
+
+	// Update cmd/worker.go on HEAD so oldBlob becomes stale.
+	if err := os.WriteFile(filepath.Join(repo, "cmd", "worker.go"), []byte("package main\nfunc work() int { return 2 }\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runGitForIndexTest(t, repo, "add", "cmd/worker.go")
+	runGitForIndexTest(t, repo, "commit", "-m", "modify worker")
+
+	entry := setupLocalTeamCheckout(t, teamsDir, "acme", "Acme", nil, true)
+	pKey, _, err := team.ResolveProjectKey(context.Background(), repo, nil)
+	if err != nil {
+		t.Fatalf("ResolveProjectKey: %v", err)
+	}
+
+	staleCard := makeSignedTeamEvent(t, entry.ID, pKey, "alice-111111", "2026-10-01T10:00:00Z",
+		team.KindGotcha, "", "worker timeout rule (older)", "## Gotcha\nworker timeout rule details",
+		team.StatusVerified, []team.FileRef{{Path: "cmd/worker.go", Blob: oldBlob}}, nil)
+	freshCard := makeSignedTeamEvent(t, entry.ID, pKey, "alice-111111", "2026-10-01T10:05:00Z",
+		team.KindGotcha, "", "worker timeout rule (fresh)", "## Gotcha\nworker timeout rule details",
+		team.StatusVerified, []team.FileRef{{Path: "cmd/fresh/ok.go", Blob: freshBlob}}, nil)
+	unverifiedCard := makeSignedTeamEvent(t, entry.ID, pKey, "bob-222222", "2026-10-01T10:10:00Z",
+		team.KindFix, "", "worker timeout rule error", "## Fix\nworker timeout rule",
+		team.StatusUnverified, []team.FileRef{{Path: "cmd/worker.go", Blob: freshBlob}}, []string{"go test ./cmd/..."})
+
+	for _, ev := range []team.Event{staleCard, freshCard, unverifiedCard} {
+		wEntry := entry
+		wEntry.MemberID = ev.Author
+		if _, appErr := team.AppendEvent(context.Background(), &wEntry, ev, team.WriteOptions{Direct: true}); appErr != nil {
+			t.Fatalf("append: %v", appErr)
+		}
+	}
+	if idxErr := EnsureTeamIndex(idxDir, false); idxErr != nil {
+		t.Fatalf("EnsureTeamIndex: %v", idxErr)
+	}
+
+	// Verify direct EvaluateCardStaleness.
+	c := team.Card{Files: []team.FileRef{{Path: "cmd/worker.go", Blob: oldBlob}}}
+	if !EvaluateCardStaleness(context.Background(), repo, &c) || !c.Stale {
+		t.Fatal("expected old worker blob to be marked stale")
+	}
+	cf := team.Card{Files: []team.FileRef{{Path: "cmd/fresh/ok.go", Blob: freshBlob}}}
+	if EvaluateCardStaleness(context.Background(), repo, &cf) || cf.Stale {
+		t.Fatal("expected fresh blob not to be stale")
+	}
+
+	res, err := QueryTeamCards(context.Background(), idxDir, TeamQueryOptions{
+		Query:   "worker timeout rule",
+		Scope:   query.ScopeTeam,
+		Mode:    "fix",
+		RepoDir: repo,
+		Files:   []string{"cmd/worker.go"},
+	})
+	if err != nil {
+		t.Fatalf("QueryTeamCards: %v", err)
+	}
+	if len(res.Hits) != 3 {
+		t.Fatalf("got %d hits, want 3: %+v", len(res.Hits), res.Hits)
+	}
+	// Check rank multipliers and ordering: verified fresh (1.35) > unverified (0.85) > stale (0.45).
+	if res.Hits[0].ID != freshCard.ID || res.Hits[0].Stale {
+		t.Fatalf("expected fresh verified card first, got %+v", res.Hits[0])
+	}
+	if res.Hits[1].ID != unverifiedCard.ID || res.Hits[1].Status != team.StatusUnverified {
+		t.Fatalf("expected unverified card second (0.85x > 0.45x stale), got %+v", res.Hits[1])
+	}
+	if res.Hits[2].ID != staleCard.ID || !res.Hits[2].Stale {
+		t.Fatalf("expected stale verified card last with Stale=true, got %+v", res.Hits[2])
+	}
+	if got := FormatCardStatusBadge(res.Hits[2].Card); !strings.Contains(got, "[stale]") {
+		t.Fatalf("FormatCardStatusBadge(stale) = %q, want [stale]", got)
+	}
+}
+
+func TestTeamIndexUnverifiedGating(t *testing.T) {
+	idxDir, teamsDir := setupTeamIndexEnv(t)
+	repo := initTestRepoWithOrigin(t, "https://git.example.internal/acme/api.git")
+	entry := setupLocalTeamCheckout(t, teamsDir, "acme", "Acme", nil, true)
+	pKey, _, err := team.ResolveProjectKey(context.Background(), repo, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	gotcha := makeSignedTeamEvent(t, entry.ID, pKey, "alice-111111", "2026-10-01T10:00:00Z",
+		team.KindGotcha, "", "worker pool starvation under load", "## Gotcha\nCheck semaphore limit.",
+		team.StatusUnverified, []team.FileRef{{Path: "cmd/worker.go"}}, nil)
+	fixEv := makeSignedTeamEvent(t, entry.ID, pKey, "alice-111111", "2026-10-01T10:05:00Z",
+		team.KindFix, "", "connection reset by peer on migrate", "## Fix\nWait for readiness probe.",
+		team.StatusUnverified, nil, []string{"make migrate"})
+
+	for _, ev := range []team.Event{gotcha, fixEv} {
+		if _, appErr := team.AppendEvent(context.Background(), &entry, ev, team.WriteOptions{Direct: true}); appErr != nil {
+			t.Fatal(appErr)
+		}
+	}
+	if idxErr := EnsureTeamIndex(idxDir, false); idxErr != nil {
+		t.Fatal(idxErr)
+	}
+
+	// Suppressed on general orient / handoff / recall / search.
+	for _, mode := range []string{"orient", "handoff"} {
+		mRes, qErr := QueryTeamCards(context.Background(), idxDir, TeamQueryOptions{
+			Mode:    mode,
+			Scope:   query.ScopeTeam,
+			RepoDir: repo,
+		})
+		if qErr != nil {
+			t.Fatal(qErr)
+		}
+		if len(mRes.Hits) != 0 {
+			t.Fatalf("%s unexpectedly surfaced unverified cards: %+v", mode, mRes.Hits)
+		}
+	}
+	res, err := QueryTeamCards(context.Background(), idxDir, TeamQueryOptions{
+		Query:   "worker starvation",
+		Mode:    "recall",
+		Scope:   query.ScopeTeam,
+		RepoDir: repo,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Hits) != 0 {
+		t.Fatalf("general recall unexpectedly surfaced unverified gotcha: %+v", res.Hits)
+	}
+
+	// Surfaced on blame with exact file path.
+	blameRes, err := QueryTeamCards(context.Background(), idxDir, TeamQueryOptions{
+		Query:   "cmd/worker.go",
+		Files:   []string{"cmd/worker.go"},
+		Mode:    "blame",
+		Scope:   query.ScopeTeam,
+		RepoDir: repo,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(blameRes.Hits) != 1 || blameRes.Hits[0].ID != gotcha.ID {
+		t.Fatalf("blame exact file mismatch: %+v", blameRes.Hits)
+	}
+
+	// Surfaced on fix with normalized error signature.
+	fixRes, err := QueryTeamCards(context.Background(), idxDir, TeamQueryOptions{
+		Query:   "Connection Reset by Peer",
+		Mode:    "fix",
+		Scope:   query.ScopeTeam,
+		RepoDir: repo,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(fixRes.Hits) != 1 || fixRes.Hits[0].ID != fixEv.ID {
+		t.Fatalf("fix error match failed: %+v", fixRes.Hits)
+	}
+
+	// Confirm via second member => promoted to verified => visible in orient/recall.
+	bobEntry := entry
+	bobEntry.MemberID = "bob-222222"
+	if _, vErr := team.VerifyCard(context.Background(), &bobEntry, gotcha.ID, team.WriteOptions{}); vErr != nil {
+		t.Fatalf("VerifyCard: %v", vErr)
+	}
+	if idxErr := EnsureTeamIndex(idxDir, false); idxErr != nil {
+		t.Fatal(idxErr)
+	}
+	orientRes, err := QueryTeamCards(context.Background(), idxDir, TeamQueryOptions{
+		Mode:    "orient",
+		Scope:   query.ScopeTeam,
+		RepoDir: repo,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(orientRes.Hits) != 1 || orientRes.Hits[0].ID != gotcha.ID || orientRes.Hits[0].Status != team.StatusVerified {
+		t.Fatalf("expected verified card in orient, got %+v", orientRes.Hits)
+	}
+}
+
+func TestTeamIndexScopeMultiTeamAndProjectIsolation(t *testing.T) {
+	idxDir, teamsDir := setupTeamIndexEnv(t)
+	repoA := initTestRepoWithOrigin(t, "https://git.example.internal/acme/api-legacy.git")
+	repoB := initTestRepoWithOrigin(t, "https://git.example.internal/oss/cli.git")
+
+	teamA := setupLocalTeamCheckout(t, teamsDir, "team-a", "Team A", &team.Manifest{
+		V:              team.SchemaVersion,
+		TeamID:         "team-a",
+		Name:           "Team A",
+		Mode:           team.ModeAutopilot,
+		ProjectAliases: map[string]string{"git.example.internal/acme/api-legacy": "git.example.internal/acme/api"},
+	}, true)
+	teamB := setupLocalTeamCheckout(t, teamsDir, "team-b", "Team B", &team.Manifest{
+		V:      team.SchemaVersion,
+		TeamID: "team-b",
+		Name:   "Team B",
+		Mode:   team.ModeAutopilot,
+	}, false)
+	if err := team.UpsertTeamEntry(teamB, false); err != nil {
+		t.Fatal(err)
+	}
+
+	evA := makeSignedTeamEvent(t, "team-a", "git.example.internal/acme/api", "alice-111111", "2026-10-01T10:00:00Z",
+		team.KindDecision, "auth/jwt", "Shared token verification rule", "Use EdDSA keys", team.StatusVerified, nil, nil)
+	evB := makeSignedTeamEvent(t, "team-b", "git.example.internal/oss/cli", "alice-111111", "2026-10-01T10:00:00Z",
+		team.KindDecision, "cli/flags", "Shared token CLI caching", "Cache flags locally", team.StatusVerified, nil, nil)
+	if _, err := team.AppendEvent(context.Background(), &teamA, evA, team.WriteOptions{Direct: true}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := team.AppendEvent(context.Background(), &teamB, evB, team.WriteOptions{Direct: true}); err != nil {
+		t.Fatal(err)
+	}
+	if idxErr := EnsureTeamIndex(idxDir, false); idxErr != nil {
+		t.Fatal(idxErr)
+	}
+
+	// Scope=personal returns no team hits.
+	pRes, err := QueryTeamCards(context.Background(), idxDir, TeamQueryOptions{
+		Query:   "Shared token",
+		Scope:   query.ScopePersonal,
+		RepoDir: repoA,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(pRes.Hits) != 0 {
+		t.Fatalf("scope personal leaked team hits: %+v", pRes.Hits)
+	}
+
+	// Scope=all inside repoA resolves via project_aliases to team-a card only.
+	aRes, err := QueryTeamCards(context.Background(), idxDir, TeamQueryOptions{
+		Query:   "Shared token",
+		Scope:   query.ScopeAll,
+		RepoDir: repoA,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(aRes.Hits) != 1 || aRes.Hits[0].ID != evA.ID || aRes.Hits[0].TeamID != "team-a" {
+		t.Fatalf("repoA query leaked or missed aliased project: %+v", aRes.Hits)
+	}
+
+	// Inside repoB resolves strictly to team-b card only.
+	bRes, err := QueryTeamCards(context.Background(), idxDir, TeamQueryOptions{
+		Query:   "Shared token",
+		Scope:   query.ScopeTeam,
+		RepoDir: repoB,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(bRes.Hits) != 1 || bRes.Hits[0].ID != evB.ID || bRes.Hits[0].TeamID != "team-b" {
+		t.Fatalf("repoB query failed team isolation: %+v", bRes.Hits)
+	}
+
+	if _, err := QueryTeamCards(context.Background(), idxDir, TeamQueryOptions{Scope: "bogus"}); err == nil {
+		t.Fatal("expected error for invalid scope")
+	}
+}
+
+func TestTeamIndexVaultLockSuspension(t *testing.T) {
+	idxDir, teamsDir := setupTeamIndexEnv(t)
+	vault.ClearCache()
+	invalidateSnapshot(idxDir)
+	t.Cleanup(func() {
+		vault.ClearCache()
+		invalidateSnapshot(idxDir)
+	})
+	oldIter := vault.KDFIterations
+	vault.KDFIterations = 1000
+	t.Cleanup(func() { vault.KDFIterations = oldIter })
+	t.Setenv("DEJA_VAULT_FILE", filepath.Join(filepath.Dir(idxDir), "vault.json"))
+	t.Setenv("DEJA_VAULT_BACKEND", "passphrase")
+	t.Setenv("DEJA_VAULT_PASSPHRASE", "team-vault-pass")
+
+	if _, err := vault.Init(idxDir, "team-vault-pass", 0); err != nil {
+		t.Fatalf("vault.Init: %v", err)
+	}
+	entry := setupLocalTeamCheckout(t, teamsDir, "acme", "Acme", nil, true)
+	pKey := "git.example.internal/acme/api"
+
+	ev1 := makeSignedTeamEvent(t, entry.ID, pKey, "alice-111111", "2026-10-01T10:00:00Z",
+		team.KindDecision, "cache/ttl", "Initial cache note", "TTL is 5m", team.StatusVerified, nil, nil)
+	if _, err := team.AppendEvent(context.Background(), &entry, ev1, team.WriteOptions{Direct: true}); err != nil {
+		t.Fatal(err)
+	}
+	if err := EnsureTeamIndex(idxDir, false); err != nil {
+		t.Fatalf("EnsureTeamIndex unlocked: %v", err)
+	}
+
+	// Verify sidecars are sealed at rest when vault is enabled.
+	rawSidecar, err := os.ReadFile(filepath.Join(idxDir, teamEntriesFile))
+	if err != nil || !vault.IsSealedBytes(rawSidecar) {
+		t.Fatalf("expected sealed %s while vault enabled, err=%v", teamEntriesFile, err)
+	}
+	beforeSources, err := os.ReadFile(filepath.Join(idxDir, teamSourcesFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Setenv("DEJA_VAULT_PASSPHRASE", "")
+	if lErr := vault.Lock(idxDir, "team-vault-pass"); lErr != nil {
+		t.Fatalf("vault.Lock: %v", lErr)
+	}
+	ev2 := makeSignedTeamEvent(t, entry.ID, pKey, "alice-111111", "2026-10-02T10:00:00Z",
+		team.KindDecision, "cache/max", "Locked vault note", "Should not index while locked", team.StatusVerified, nil, nil)
+	if _, aErr := team.AppendEvent(context.Background(), &entry, ev2, team.WriteOptions{Direct: true}); !errors.Is(aErr, vault.ErrLocked) {
+		t.Fatalf("AppendEvent while locked = %v, want vault.ErrLocked", aErr)
+	}
+	// Simulate an already-present shard update on disk while locked; sidecar refresh and query must suspend.
+	rawEv2, err := json.Marshal(ev2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	shardFile := filepath.Join(entry.LocalDir, team.ShardRelPath(entry.MemberID))
+	if f, oErr := os.OpenFile(shardFile, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644); oErr != nil {
+		t.Fatal(oErr)
+	} else {
+		_, wErr := f.Write(append(rawEv2, '\n'))
+		_ = f.Close()
+		if wErr != nil {
+			t.Fatal(wErr)
+		}
+	}
+
+	if idxErr := EnsureTeamIndex(idxDir, false); !errors.Is(idxErr, vault.ErrLocked) {
+		t.Fatalf("EnsureTeamIndex while locked = %v, want vault.ErrLocked", idxErr)
+	}
+	if _, qErr := QueryTeamCards(context.Background(), idxDir, TeamQueryOptions{Query: "cache", Scope: query.ScopeTeam}); !errors.Is(qErr, vault.ErrLocked) {
+		t.Fatalf("QueryTeamCards while locked = %v, want vault.ErrLocked", qErr)
+	}
+	if _, statErr := os.Stat(filepath.Join(idxDir, teamSourcesFile)); !errors.Is(statErr, os.ErrNotExist) {
+		t.Fatalf("expected %s to remain sealed while vault locked, err=%v", teamSourcesFile, statErr)
+	}
+
+	t.Setenv("DEJA_VAULT_PASSPHRASE", "team-vault-pass")
+	if uErr := vault.Unlock(idxDir, "team-vault-pass"); uErr != nil {
+		t.Fatalf("vault.Unlock: %v", uErr)
+	}
+	restoredSources, err := os.ReadFile(filepath.Join(idxDir, teamSourcesFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(beforeSources, restoredSources) {
+		t.Fatal("team_sources.json changed while vault was locked")
+	}
+	if idxErr := EnsureTeamIndex(idxDir, false); idxErr != nil {
+		t.Fatalf("EnsureTeamIndex after unlock: %v", idxErr)
+	}
+	res, err := QueryTeamCards(context.Background(), idxDir, TeamQueryOptions{Query: "Locked vault note", Scope: query.ScopeTeam})
+	if err != nil {
+		t.Fatalf("QueryTeamCards after unlock: %v", err)
+	}
+	if len(res.Hits) != 1 || res.Hits[0].ID != ev2.ID {
+		t.Fatalf("expected ev2 after unlock, got %+v", res.Hits)
+	}
+}
+
+func TestUpdateIndexMaintainsTeamSidecars(t *testing.T) {
+	idxDir, teamsDir := setupTeamIndexEnv(t)
+	entry := setupLocalTeamCheckout(t, teamsDir, "acme", "Acme", nil, true)
+	ev := makeSignedTeamEvent(t, entry.ID, "git.example.internal/acme/api", "alice-111111", time.Now().UTC().Format(time.RFC3339),
+		team.KindDecision, "go/version", "Target Go 1.25", "Keep module toolchain aligned", team.StatusVerified, nil, nil)
+	if _, err := team.AppendEvent(context.Background(), &entry, ev, team.WriteOptions{Direct: true}); err != nil {
+		t.Fatal(err)
+	}
+	if err := rebuild(idxDir, "", "", map[string]FileState{}, nil); err != nil {
+		t.Fatalf("rebuild: %v", err)
+	}
+	if err := updateIndex(idxDir, "", "", map[string]FileState{}, false, nil); err != nil {
+		t.Fatalf("updateIndex: %v", err)
+	}
+	entries, err := LoadTeamEntries(idxDir)
+	if err != nil {
+		t.Fatalf("LoadTeamEntries: %v", err)
+	}
+	if len(entries) != 1 || entries[0].ID != ev.ID {
+		t.Fatalf("entries after updateIndex = %+v", entries)
+	}
+}
+
+func TestSwapIndexDirCarriesTeamSidecars(t *testing.T) {
+	idxDir, teamsDir := setupTeamIndexEnv(t)
+	entry := setupLocalTeamCheckout(t, teamsDir, "acme", "Acme", nil, true)
+	ev := makeSignedTeamEvent(t, entry.ID, "git.example.internal/acme/api", "alice-111111", "2026-10-05T10:00:00Z",
+		team.KindDecision, "swap/sidecar", "Preserve sidecars across swap", "Keep team sidecars on swap", team.StatusVerified, nil, nil)
+	if _, err := team.AppendEvent(context.Background(), &entry, ev, team.WriteOptions{Direct: true}); err != nil {
+		t.Fatal(err)
+	}
+	if idxErr := EnsureTeamIndex(idxDir, false); idxErr != nil {
+		t.Fatal(idxErr)
+	}
+
+	tmpDir := filepath.Join(filepath.Dir(idxDir), "index.tmp")
+	if err := os.MkdirAll(tmpDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(tmpDir, "marker"), []byte("new"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := swapIndexDir(idxDir, tmpDir); err != nil {
+		t.Fatalf("swapIndexDir: %v", err)
+	}
+	for _, name := range []string{teamEntriesFile, teamSourcesFile, "marker"} {
+		if _, err := os.Stat(filepath.Join(idxDir, name)); err != nil {
+			t.Fatalf("missing %s after swapIndexDir: %v", name, err)
+		}
+	}
+}
+
+func TestCaptureTeamAutopilotIgnoresDisplayNoRedactAndSkipsSymlinkedCheckout(t *testing.T) {
+	idxDir, teamsDir := setupTeamIndexEnv(t)
+	repo := initTestRepoWithOrigin(t, "https://git.example.internal/acme/api.git")
+	teamGitDir := initTestRepoWithOrigin(t, "https://git.example.internal/acme/team-memory.git")
+	if err := os.MkdirAll(filepath.Join(teamGitDir, "shards"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	entry := team.Entry{
+		ID:        "acme",
+		Name:      "Acme",
+		LocalDir:  teamGitDir,
+		MemberID:  "alice-111111",
+		Mode:      team.ModeAutopilot,
+		RepoRoots: []string{repo},
+	}
+	if err := team.UpsertTeamEntry(entry, true); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Setenv("DEJA_NO_REDACT", "1")
+	tok := "ghp_" + strings.Repeat("a1B2", 6)
+	now := time.Now().UTC()
+	workFile := filepath.Join(repo, "cmd", "worker.go")
+	workSession := model.Session{
+		ID:      "sess-work-1",
+		Harness: "claude",
+		Path:    workFile,
+		Started: now.Add(-2 * time.Minute),
+		Updated: now,
+		Touched: []string{workFile},
+		Messages: []model.Message{
+			{Role: model.RoleCommand, Text: "go test ./cmd/...", Time: now.Add(-90 * time.Second)},
+			{Role: model.RoleToolOutput, Text: "Error: connection reset using token " + tok, Time: now.Add(-80 * time.Second)},
+			{Role: model.RoleEdit, Text: workFile, Time: now.Add(-60 * time.Second)},
+			{Role: model.RoleCommand, Text: "go test ./cmd/...", Time: now.Add(-30 * time.Second)},
+			{Role: model.RoleToolOutput, Text: "ok github.com/acme/api/cmd 0.1s", Time: now.Add(-10 * time.Second)},
+		},
+	}
+
+	linkRoot := filepath.Join(filepath.Dir(teamsDir), "team-checkout-link")
+	if err := os.Symlink(teamGitDir, linkRoot); err != nil {
+		t.Skipf("symlink unsupported: %v", err)
+	}
+	selfCheckoutSession := model.Session{
+		ID:      "sess-self-1",
+		Harness: "claude",
+		Path:    filepath.Join(linkRoot, "shards", "alice.jsonl"),
+		Started: now.Add(-2 * time.Minute),
+		Updated: now,
+		Messages: []model.Message{
+			{Role: model.RoleCommand, Text: "go test ./...", Time: now.Add(-90 * time.Second)},
+			{Role: model.RoleToolOutput, Text: "FAIL: shard checksum mismatch", Time: now.Add(-80 * time.Second)},
+			{Role: model.RoleEdit, Text: filepath.Join(linkRoot, "shards", "alice.jsonl"), Time: now.Add(-60 * time.Second)},
+			{Role: model.RoleCommand, Text: "go test ./...", Time: now.Add(-30 * time.Second)},
+			{Role: model.RoleToolOutput, Text: "ok all tests passed", Time: now.Add(-10 * time.Second)},
+		},
+	}
+
+	captured := CaptureTeamAutopilot(idxDir, []model.Session{selfCheckoutSession, workSession})
+	if captured == 0 {
+		t.Fatal("expected CaptureTeamAutopilot to capture workSession despite DEJA_NO_REDACT=1")
+	}
+	rep, err := team.ReplayDir(teamGitDir, team.ReplayOptions{IncludeExpired: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range rep.Cards {
+		if strings.Contains(c.Summary+c.Body, tok) {
+			t.Fatalf("expected outbound scrub even under DEJA_NO_REDACT=1, got card %+v", c)
+		}
+		if strings.Contains(strings.ToLower(c.Summary+c.Body), "shard checksum mismatch") {
+			t.Fatalf("symlinked self-checkout session should have been skipped, got card %+v", c)
+		}
+	}
+}
+
+func TestTeamIndexFixExactErrorSignatureOutranksLexical(t *testing.T) {
+	idxDir, teamsDir := setupTeamIndexEnv(t)
+	repo := initTestRepoWithOrigin(t, "https://git.example.internal/acme/api.git")
+	entry := setupLocalTeamCheckout(t, teamsDir, "acme", "Acme", nil, true)
+	pKey, _, err := team.ResolveProjectKey(context.Background(), repo, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	lexicalOnly := makeSignedTeamEvent(t, entry.ID, pKey, "alice-111111", "2026-10-01T10:00:00Z",
+		team.KindFix, "", "dial tcp database socket retry loop",
+		"Ensure pool retries dial failures on exit.", team.StatusVerified, nil, nil)
+	exactMatch := makeSignedTeamEvent(t, entry.ID, pKey, "bob-222222", "2026-10-01T10:05:00Z",
+		team.KindFix, "", "connection reset by peer on migrate",
+		"Wait for database readiness probe before running migrations.", team.StatusVerified, nil, nil)
+
+	for _, ev := range []team.Event{lexicalOnly, exactMatch} {
+		w := entry
+		w.MemberID = ev.Author
+		if _, aErr := team.AppendEvent(context.Background(), &w, ev, team.WriteOptions{Direct: true}); aErr != nil {
+			t.Fatal(aErr)
+		}
+	}
+	if idxErr := EnsureTeamIndex(idxDir, false); idxErr != nil {
+		t.Fatal(idxErr)
+	}
+
+	traceQuery := "goroutine 1 [running]:\nconnection reset by peer on migrate\ndial exit"
+	res, err := QueryTeamCards(context.Background(), idxDir, TeamQueryOptions{
+		Query:   traceQuery,
+		Mode:    "fix",
+		Scope:   query.ScopeTeam,
+		RepoDir: repo,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Hits) < 2 {
+		t.Fatalf("expected at least 2 fix hits, got %+v", res.Hits)
+	}
+	if res.Hits[0].ID != exactMatch.ID {
+		t.Fatalf("expected exact error signature card %s first, got %s (hits=%+v)", exactMatch.ID, res.Hits[0].ID, res.Hits)
+	}
+}
+
+func TestTeamIndexManifestMissingVsCorrupt(t *testing.T) {
+	idxDir, teamsDir := setupTeamIndexEnv(t)
+	localDir := filepath.Join(teamsDir, "acme")
+	if err := os.MkdirAll(filepath.Join(localDir, "shards"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	entry := team.Entry{
+		ID:       "acme",
+		Name:     "Acme",
+		LocalDir: localDir,
+		MemberID: "alice-111111",
+		Mode:     team.ModeAutopilot,
+	}
+	if err := team.UpsertTeamEntry(entry, true); err != nil {
+		t.Fatal(err)
+	}
+
+	// Absent manifest.json succeeds cleanly.
+	if err := EnsureTeamIndex(idxDir, true); err != nil {
+		t.Fatalf("EnsureTeamIndex with missing manifest.json: %v", err)
+	}
+
+	// Corrupt manifest.json surfaces an explicit error rather than being swallowed.
+	if err := os.WriteFile(filepath.Join(localDir, "manifest.json"), []byte("{not-json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := EnsureTeamIndex(idxDir, true); err == nil {
+		t.Fatal("expected EnsureTeamIndex to fail on corrupt manifest.json")
+	}
+}

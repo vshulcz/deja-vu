@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"io"
 	"maps"
 	"os"
@@ -143,7 +144,8 @@ func runTUI(dir string) error {
 	first := !index.HasManifest(dir)
 	t, err := tui.Open()
 	if err != nil {
-		return runBrief(dir, os.Stdout)
+		fmt.Print(bareDejaPointer(dir))
+		return nil
 	}
 	a := newTUIApp(dir, t)
 	if first {

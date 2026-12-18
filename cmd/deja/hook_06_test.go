@@ -1088,9 +1088,7 @@ func TestADecisionThatCameBackDoesNotStandTwice(t *testing.T) {
 	if err := index.Ensure(index.DefaultDir(), "", true, nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := captureRunStderr(t, "promote", "dec", "--state", "accepted", "--note", "the retry budget stays at 5"); err != nil {
-		t.Fatal(err)
-	}
+	seedPromotedNote(t, index.DefaultDir(), "dec", "accepted", "the retry budget stays at 5")
 	importDecision(t, "home/app", "the retry budget stays at 5")
 
 	out := projectConventions([]string{"home/app"})
@@ -1123,15 +1121,9 @@ func TestProjectConventionsFiltersToAcceptedAndProject(t *testing.T) {
 	if err := index.Ensure(dir, "", false, nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := captureRunStderr(t, "promote", "keep"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := captureRunStderr(t, "promote", "gone", "--state", "rejected", "--note", "backed out"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := captureRunStderr(t, "promote", "elsewhere"); err != nil {
-		t.Fatal(err)
-	}
+	seedPromotedNote(t, "", "keep", "", "")
+	seedPromotedNote(t, "", "gone", "rejected", "backed out")
+	seedPromotedNote(t, "", "elsewhere", "", "")
 
 	out := projectConventions([]string{"proj"})
 	if !strings.Contains(out, "keepmarker") {
@@ -1176,9 +1168,7 @@ func TestSessionStartSurfacesADecisionTheDigestDropped(t *testing.T) {
 	if err := index.Ensure(dir, "", false, nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := captureRunStderr(t, "promote", "decision"); err != nil {
-		t.Fatal(err)
-	}
+	seedPromotedNote(t, "", "decision", "", "")
 
 	text, _, _, _, _, _, _ := hookDigestResult(dir)
 	if !strings.Contains(text, "standing decisions in this project") {
@@ -1213,9 +1203,7 @@ func TestStandingDecisionsRespectTheTrustPolicy(t *testing.T) {
 	if err := index.Ensure(dir, "", false, nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := captureRunStderr(t, "promote", "decision"); err != nil {
-		t.Fatal(err)
-	}
+	seedPromotedNote(t, "", "decision", "", "")
 	// Deny local memory for auto-activation.
 	writePolicyFile(t, `{"activations":{"auto":{"local":false}}}`)
 
@@ -1825,14 +1813,7 @@ func TestRecallFlagParsingAndDashDashOrder(t *testing.T) {
 	}
 }
 
-func TestFilesHowFrictionFlagAndDashDashValidation(t *testing.T) {
-	// #5908: deja files -- "" and deja files -- "   " must fail usage check.
-	for _, arg := range []string{"", "   "} {
-		if err := runFiles(t.TempDir(), []string{"--", arg}, io.Discard); err == nil {
-			t.Errorf("runFiles([--, %q]) succeeded, want usage error", arg)
-		}
-	}
-
+func TestHowFlagAndDashDashValidation(t *testing.T) {
 	// #5909: deja how rejects unknown flags with suggestions and rejects blank args after --.
 	if err := runHow(t.TempDir(), []string{"--limti", "5", "test"}, io.Discard); err == nil ||
 		!strings.Contains(err.Error(), `how: unknown flag "--limti" — did you mean --limit?`) {
@@ -1842,16 +1823,6 @@ func TestFilesHowFrictionFlagAndDashDashValidation(t *testing.T) {
 		if err := runHow(t.TempDir(), []string{"--", arg}, io.Discard); err == nil {
 			t.Errorf("runHow([--, %q]) succeeded, want usage error", arg)
 		}
-	}
-
-	// #5910: deja friction rejects unknown flags with suggestions.
-	if err := runFriction(t.TempDir(), []string{"--settlee", "foo"}, io.Discard); err == nil ||
-		!strings.Contains(err.Error(), `friction: unknown flag "--settlee" — did you mean --settle?`) {
-		t.Errorf("runFriction(--settlee) err = %v, want did you mean --settle", err)
-	}
-	if err := runFriction(t.TempDir(), []string{"-n", "5"}, io.Discard); err == nil ||
-		!strings.Contains(err.Error(), `friction: unknown flag "-n"`) {
-		t.Errorf("runFriction(-n 5) err = %v, want unknown flag -n", err)
 	}
 }
 
@@ -3994,21 +3965,6 @@ func TestOrderForInjection(t *testing.T) {
 		}
 		if !strings.Contains(warn, tc.want) || !strings.Contains(warn, "nitrile swelled") {
 			t.Errorf("%s: warning = %q, want %q with the note", tc.state, warn, tc.want)
-		}
-	}
-}
-
-// A bare token is usually the wall id: `deja friction abc123` now points at
-// the --settle / --unsettle flags instead of calling it a flag (#6426), while
-// dash tokens keep the unknown-flag refusal with its near miss.
-func TestFrictionGuidesAPositionalWallIDToTheFlags(t *testing.T) {
-	for _, tc := range []struct{ arg, want string }{
-		{"abc123", `friction: unexpected argument "abc123" — settle or unsettle a wall with --settle <id> or --unsettle <id>`},
-		{"--bogus", `friction: unknown flag "--bogus" — ` + "`deja friction --help` lists its flags"},
-	} {
-		err := runFriction(t.TempDir(), []string{tc.arg}, io.Discard)
-		if err == nil || err.Error() != tc.want {
-			t.Errorf("runFriction(%q) = %v, want %q", tc.arg, err, tc.want)
 		}
 	}
 }
