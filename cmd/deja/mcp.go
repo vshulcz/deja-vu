@@ -269,6 +269,11 @@ func applyMCPInitializeClient(params json.RawMessage) {
 	// sentence; initialize itself must still succeed.
 	_ = json.Unmarshal(params, &p)
 	setMCPWorkingDir(p.Meta.CWD)
+	// A repeated initialize on a multi-session transport must not rebind the
+	// identity and token the session was authorized with.
+	if sess := currentMCPClientSession(); sess != nil && sess.markInitialized() {
+		return
+	}
 	name := strings.TrimSpace(p.ClientInfo.Name)
 	if name != "" || currentMCPClientSession() == nil {
 		setMCPClient(name)

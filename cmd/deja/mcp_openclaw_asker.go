@@ -34,6 +34,12 @@ type mcpClientSession struct {
 	connID      string
 	client      string
 	clientToken string
+	// tokenViaHeader records that clientToken was bound from the
+	// X-Deja-Client-Token header, so follow-up HTTP requests must repeat it.
+	tokenViaHeader bool
+	// initialized is set once initialize has bound the client identity;
+	// later initialize calls must not rebind it.
+	initialized bool
 	cwd         string
 	authed      bool
 	teamAlert   mcpTeamAlertState
@@ -97,7 +103,41 @@ func (s *mcpClientSession) setClientToken(tok string) {
 	}
 	s.mu.Lock()
 	s.clientToken = tok
+	s.tokenViaHeader = false
 	s.mu.Unlock()
+}
+
+// setHeaderClientToken binds tok as taken from the X-Deja-Client-Token header.
+func (s *mcpClientSession) setHeaderClientToken(tok string) {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	s.clientToken = tok
+	s.tokenViaHeader = true
+	s.mu.Unlock()
+}
+
+func (s *mcpClientSession) tokenBoundViaHeader() bool {
+	if s == nil {
+		return false
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.tokenViaHeader
+}
+
+// markInitialized records a completed initialize and reports whether the
+// session had already been initialized before this call.
+func (s *mcpClientSession) markInitialized() bool {
+	if s == nil {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	was := s.initialized
+	s.initialized = true
+	return was
 }
 
 func (s *mcpClientSession) isAuthed() bool {
