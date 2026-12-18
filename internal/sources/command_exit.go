@@ -147,7 +147,62 @@ func lastLine(s string) string {
 // result says so on its own; a clean one stamps exit 0 only on a command, so
 // the call it answers is looked up before the tail, and a clean answer to any
 // other tool is let go, as it is for pi.
-var claudeExitResumes = resumesUnlessSettling(`"tool_`, func(m map[string]any) (calls, failed, clean []string) {
+func claudeExitResumes(path string, offset int64) bool {
+	if !claudeCommandExitResumes(path, offset) {
+		return false
+	}
+	if offset <= 0 || !IndexEdits() {
+		return true
+	}
+	made := map[string]bool{}
+	var failed []string
+	_ = scanJSONLHinted(path, offset, []byte(`"tool_`), func(m map[string]any) {
+		msg, _ := m["message"].(map[string]any)
+		items, _ := msg["content"].([]any)
+		for _, it := range items {
+			p, _ := it.(map[string]any)
+			switch p["type"] {
+			case "tool_use":
+				if id := str(p["id"]); id != "" {
+					made[id] = true
+				}
+			case "tool_result":
+				id := str(p["tool_use_id"])
+				if id == "" || made[id] {
+					continue
+				}
+				if bad, _ := p["is_error"].(bool); bad {
+					failed = append(failed, id)
+				}
+			}
+		}
+	})
+	return !callBefore(path, offset, failed, claudeEditIDsInLine)
+}
+
+func claudeEditIDsInLine(line []byte) []string {
+	var v struct {
+		Message struct {
+			Content json.RawMessage `json:"content"`
+		} `json:"message"`
+	}
+	if json.Unmarshal(line, &v) != nil {
+		return nil
+	}
+	items := claudeEditItemsIn(splitClaudeContent(v.Message.Content))
+	if len(items) == 0 {
+		return nil
+	}
+	ids := make([]string, 0, len(items))
+	for _, it := range items {
+		if it.ID != "" && it.ID != inlineToolID {
+			ids = append(ids, it.ID)
+		}
+	}
+	return ids
+}
+
+var claudeCommandExitResumes = resumesUnlessSettling(`"tool_`, func(m map[string]any) (calls, failed, clean []string) {
 	msg, _ := m["message"].(map[string]any)
 	items, _ := msg["content"].([]any)
 	for _, it := range items {
@@ -231,7 +286,14 @@ const callWindow = 4 << 20
 // decoded. A call not found there is taken for one that ran no command, as
 // before.
 func commandCallBefore(path string, end int64, ids []string, commands func(line []byte) []string) bool {
-	if len(ids) == 0 || !IndexCommands() {
+	if !IndexCommands() {
+		return false
+	}
+	return callBefore(path, end, ids, commands)
+}
+
+func callBefore(path string, end int64, ids []string, match func(line []byte) []string) bool {
+	if len(ids) == 0 {
 		return false
 	}
 	f, err := os.Open(path)
@@ -256,7 +318,7 @@ func commandCallBefore(path string, end int64, ids []string, commands func(line 
 			if j := bytes.IndexByte(rest[i:], '\n'); j >= 0 {
 				to = i + j
 			}
-			if slices.Contains(commands(bytes.TrimPrefix(rest[from:to], []byte("\ufeff"))), id) {
+			if slices.Contains(match(bytes.TrimPrefix(rest[from:to], []byte("\ufeff"))), id) {
 				return true
 			}
 			rest = rest[to:]
