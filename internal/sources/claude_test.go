@@ -1635,3 +1635,53 @@ func TestStripPastedContentKeepsOnlyTheTypedWords(t *testing.T) {
 		}
 	}
 }
+
+func TestClaudeFailedEditIsDroppedByToolID(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "s1.jsonl")
+	call := func(ts, id, oldStr, newStr string) string {
+		return `{"type":"assistant","sessionId":"s1","timestamp":"` + ts + `","message":{"role":"assistant","content":[{"type":"tool_use","id":"` + id + `","name":"Edit","input":{"file_path":"/w/main.go","old_string":"` + oldStr + `","new_string":"` + newStr + `"}}]}}` + "\n"
+	}
+	res := func(ts, id string, isErr bool, out string) string {
+		e := "false"
+		if isErr {
+			e = "true"
+		}
+		return `{"type":"user","sessionId":"s1","timestamp":"` + ts + `","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"` + id + `","is_error":` + e + `,"content":"` + out + `"}]}}` + "\n"
+	}
+	body := call("2026-10-01T10:00:00Z", "toolu_fail", "attempted_old", "attempted_new") +
+		res("2026-10-01T10:00:01Z", "toolu_fail", true, "String to replace not found in file.") +
+		call("2026-10-01T10:00:02Z", "toolu_ok", "confirmed_old", "confirmed_new") +
+		res("2026-10-01T10:00:03Z", "toolu_ok", false, "The file /w/main.go has been updated.") +
+		call("2026-10-01T10:00:04Z", "toolu_pending", "pending_old", "pending_new")
+	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	ss, err := ParseClaudeFile(path)
+	if err != nil || len(ss) != 1 {
+		t.Fatalf("ParseClaudeFile: %v, %d sessions", err, len(ss))
+	}
+	var edits []string
+	for _, m := range ss[0].Messages {
+		if m.Role == RoleEdit {
+			edits = append(edits, m.Text)
+		}
+	}
+	want := []string{"/w/main.go\nconfirmed_old", "/w/main.go\npending_old"}
+	if len(edits) != len(want) || edits[0] != want[0] || edits[1] != want[1] {
+		t.Fatalf("RoleEdit = %q, want %q", edits, want)
+	}
+
+	// An is_error: true tool_result arriving after an earlier offset must
+	// trigger a whole-file re-read so the failed edit is dropped.
+	head := call("2026-10-01T10:00:00Z", "toolu_fail", "attempted_old", "attempted_new")
+	tail := res("2026-10-01T10:00:01Z", "toolu_fail", true, "String to replace not found in file.")
+	p2 := filepath.Join(dir, "resume.jsonl")
+	if err := os.WriteFile(p2, []byte(head+tail), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if claudeResumes(p2, int64(len(head))) {
+		t.Errorf("claudeResumes = true when tail has is_error: true for an earlier Edit, want false")
+	}
+}
