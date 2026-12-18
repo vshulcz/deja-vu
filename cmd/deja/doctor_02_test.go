@@ -837,7 +837,7 @@ func TestDoctorSaysWhenTheIndexIsBeingBuilt(t *testing.T) {
 	if !strings.Contains(got, "building now (reading sessions 42%)") {
 		t.Errorf("doctor does not mention the build in flight:\n%s", got)
 	}
-	if strings.Contains(got, "run `deja warmup`") {
+	if strings.Contains(got, "run `deja index`") || strings.Contains(got, "run `deja warmup`") {
 		t.Errorf("doctor still tells the reader to start what is running:\n%s", got)
 	}
 
@@ -847,7 +847,7 @@ func TestDoctorSaysWhenTheIndexIsBeingBuilt(t *testing.T) {
 	}
 	out.Reset()
 	doctorIndex(&out, doctorIndexReport{State: "missing", Path: dir}, dir)
-	if got := out.String(); !strings.Contains(got, "not built (run `deja warmup`)") {
+	if got := out.String(); !strings.Contains(got, "not built (run `deja index`)") {
 		t.Errorf("an index that is really missing lost its advice:\n%s", got)
 	}
 }
@@ -2161,6 +2161,16 @@ func TestDoctorDoesNotCallCodexCachesUnrecognised(t *testing.T) {
 		write(filepath.Join(root, name), "{}")
 	}
 	write(filepath.Join(root, "plugins", "cache", "openai-templates", "manifest.json"), "{}")
+	// Codex 0.179 unpacks its app-server daemon under packages/, a manifest
+	// and voice resources included.
+	release := filepath.Join(root, "packages", "app-server-daemon", "releases", "0.179.0-x86_64-unknown-linux-musl")
+	if err := os.MkdirAll(filepath.Join(release, "codex-resources", "voice"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	write(filepath.Join(release, "codex-package.json"), "{}")
+	for _, name := range []string{"sources.json", "manifest.json", "runtime.json"} {
+		write(filepath.Join(release, "codex-resources", "voice", name), "{}")
+	}
 
 	row := func() string {
 		t.Helper()
@@ -2175,7 +2185,7 @@ func TestDoctorDoesNotCallCodexCachesUnrecognised(t *testing.T) {
 		return ""
 	}
 	if got := row(); strings.Contains(got, "not recognised") {
-		t.Errorf("row = %q, want no such note — the caches and the credentials are not transcripts", got)
+		t.Errorf("row = %q, want no such note — the caches, the packages and the credentials are not transcripts", got)
 	}
 	// The note still does what it exists for: a rollout under a name the
 	// reader does not take.
@@ -2197,6 +2207,11 @@ func TestDoctorDoesNotCallCodexCachesUnrecognised(t *testing.T) {
 	write(filepath.Join(root, "newformat-transcript.json"), "{}")
 	if got := row(); !strings.Contains(got, "4 not recognised here") {
 		t.Errorf("row = %q, want the cache jsonl and the unknown root json counted as well", got)
+	}
+	// Nor do the packages.
+	write(filepath.Join(release, "queue.jsonl"), "{}\n")
+	if got := row(); !strings.Contains(got, "5 not recognised here") {
+		t.Errorf("row = %q, want the jsonl under packages counted as well", got)
 	}
 }
 
@@ -4160,7 +4175,7 @@ func TestDoctorNamesAnIndexPathThatIsAFile(t *testing.T) {
 	if !strings.Contains(got, "is a file, not a directory") {
 		t.Errorf("the text report does not say what is at the path:\n%s", got)
 	}
-	if strings.Contains(got, "deja warmup") {
+	if strings.Contains(got, "deja index") || strings.Contains(got, "deja warmup") {
 		t.Errorf("the report tells the reader to run a build that will refuse:\n%s", got)
 	}
 }

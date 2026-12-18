@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -15,7 +14,6 @@ import (
 
 	"github.com/vshulcz/deja-vu/internal/digest"
 	"github.com/vshulcz/deja-vu/internal/evidence"
-	"github.com/vshulcz/deja-vu/internal/gitread"
 	"github.com/vshulcz/deja-vu/internal/hookengine"
 	"github.com/vshulcz/deja-vu/internal/index"
 	"github.com/vshulcz/deja-vu/internal/policy"
@@ -191,7 +189,7 @@ func runHookTool(dir string, stdin io.Reader, stdout io.Writer) error {
 // to 154 different files, which is a line on every edit saying the same thing.
 // What repeats is the decision, not the sentence built around it.
 func dedupeFact(line string) string {
-	for _, label := range []string{standingLabel, repoDecisionLabel, decisionLabel, modelOrderLabel, revertedLabel, breakageLabel, ranLabel, failLabel, "[experience] "} {
+	for _, label := range []string{standingLabel, decisionLabel, modelOrderLabel, revertedLabel, breakageLabel, ranLabel, failLabel, "[experience] ", "[team "} {
 		if i := strings.Index(line, label); i >= 0 {
 			return line[i:]
 		}
@@ -769,13 +767,10 @@ func fileReadGuardLineSkipping(dir, cwd string, input toolHookInput, used func(s
 		if fi.IsDir() {
 			return ""
 		}
-		_, fileSymbols := fileHookSymbols(cwd, path, "")
-		if repoMemoryDecisionForFile(cwd, path, fileSymbols, policy.Load()) == "" {
-			return fileReadExperienceLine(dir, cwd, path, input.SessionID, used)
-		}
+		return fileReadExperienceLine(dir, cwd, path, input.SessionID, used)
 	}
 	line := fileLineForSkipping(dir, cwd, input, used)
-	if strings.Contains(line, repoDecisionLabel) || strings.Contains(line, missingFileLocatedLabel) || strings.Contains(line, missingFileSiblingLabel) {
+	if strings.Contains(line, missingFileLocatedLabel) || strings.Contains(line, missingFileSiblingLabel) {
 		return line
 	}
 	return ""
@@ -1184,12 +1179,6 @@ func commandHookLineSkipping(dir, cwd, cmd, self string, used func(string) bool)
 	// #3001 filed, so the retry asks the table and stops rather than searching
 	// — a first pass, which is almost every call, still searches (#3603).
 	skipped := false
-	if line := coupledCommitGuardLine(cwd, cmd); line != "" {
-		if !used(line) {
-			return line
-		}
-		skipped = true
-	}
 	if planIndexReady(dir) {
 		if line := missingProgramLine(dir, cmd); line != "" {
 			if !used(line) {
@@ -1210,22 +1199,11 @@ func commandHookLineSkipping(dir, cwd, cmd, self string, used func(string) bool)
 		}
 	}
 	pol := policy.Load()
-	repoDec := repoMemoryDecisionForCommand(cwd, cmd, pol)
 	if !planIndexReady(dir) {
-		if repoDec != "" {
-			if line := "Before running that command" + repoDecisionLabel + repoDec; !used(line) {
-				return line
-			}
-		}
 		return ""
 	}
 	use, ok := index.CommandHistoryOutside(dir, cmd, self)
 	if !ok || len(use.ByProject) == 0 {
-		if repoDec != "" {
-			if line := "Before running that command" + repoDecisionLabel + repoDec; !used(line) {
-				return line
-			}
-		}
 		return ""
 	}
 	// A hook that fires unasked is the auto activation. Count only the sessions
@@ -1246,11 +1224,6 @@ func commandHookLineSkipping(dir, cwd, cmd, self string, used func(string) bool)
 		}
 	}
 	if sessions < 1 {
-		if repoDec != "" {
-			if line := "Before running that command" + repoDecisionLabel + repoDec; !used(line) {
-				return line
-			}
-		}
 		return ""
 	}
 	// And the rule that keeps a tree out of recall. `how` refuses to answer
@@ -1301,11 +1274,6 @@ func commandHookLineSkipping(dir, cwd, cmd, self string, used func(string) bool)
 			return line
 		}
 	}
-	if repoDec != "" {
-		if line := head + repoDecisionLabel + repoDec; !used(line) {
-			return line
-		}
-	}
 	if d := commandDecisionLine(dir, cwd, cmd, self, skipped); d != "" {
 		if line := head + modelLabel(" — last time: ", d) + d; !used(line) {
 			return line
@@ -1343,11 +1311,6 @@ func promotedCommandHookLine(dir, cwd, cmd, self string, used func(string) bool)
 	if index.InspectionCommand(cmd) {
 		return ""
 	}
-	if line := coupledCommitGuardLine(cwd, cmd); line != "" {
-		if !used(line) {
-			return line
-		}
-	}
 	if planIndexReady(dir) {
 		if line := missingProgramLineWithRemedy(dir, cwd, cmd); line != "" {
 			if !used(line) {
@@ -1360,33 +1323,19 @@ func promotedCommandHookLine(dir, cwd, cmd, self string, used func(string) bool)
 			}
 		}
 	}
-	pol := policy.Load()
-	repoDec := repoMemoryDecisionForCommand(cwd, cmd, pol)
-	var d string
-	if planIndexReady(dir) {
-		d = promotedCommandDecision(dir, cwd, cmd)
-		if d != "" && !mentionsCommand(cmd, d) {
-			d = ""
-		}
-	}
-	if d == "" && repoDec == "" {
+	if !planIndexReady(dir) {
 		return ""
 	}
-	if !planIndexReady(dir) {
-		line := "Before running that command" + repoDecisionLabel + repoDec
-		if used(line) {
-			return ""
-		}
-		return line
+	pol := policy.Load()
+	d := promotedCommandDecision(dir, cwd, cmd)
+	if d != "" && !mentionsCommand(cmd, d) {
+		d = ""
+	}
+	if d == "" {
+		return ""
 	}
 	use, ok := index.CommandHistoryOutside(dir, cmd, self)
 	if !ok || len(use.ByProject) == 0 {
-		if repoDec != "" {
-			line := "Before running that command" + repoDecisionLabel + repoDec
-			if !used(line) {
-				return line
-			}
-		}
 		return ""
 	}
 	sessions := 0
@@ -1401,12 +1350,6 @@ func promotedCommandHookLine(dir, cwd, cmd, self string, used func(string) bool)
 		}
 	}
 	if sessions < 1 {
-		if repoDec != "" {
-			line := "Before running that command" + repoDecisionLabel + repoDec
-			if !used(line) {
-				return line
-			}
-		}
 		return ""
 	}
 	if ignored := index.ProjectsTouchedByIgnore(dir); len(ignored) > 0 {
@@ -1430,12 +1373,7 @@ func promotedCommandHookLine(dir, cwd, cmd, self string, used func(string) bool)
 	}
 	head := fmt.Sprintf("This machine has run that command in %s%s",
 		toolSessionCount(sessions), when)
-	var line string
-	if d != "" {
-		line = head + commandDecisionLabel(cmd, d) + d
-	} else {
-		line = head + repoDecisionLabel + repoDec
-	}
+	line := head + commandDecisionLabel(cmd, d) + d
 	if used(line) {
 		return ""
 	}
@@ -1446,50 +1384,6 @@ var genericCommandMultiplexers = map[string]bool{
 	"git": true, "go": true, "npm": true, "npx": true, "yarn": true, "pnpm": true,
 	"cargo": true, "make": true, "python": true, "python3": true, "node": true,
 	"bash": true, "sh": true, "zsh": true, "env": true, "sudo": true, "deja": true,
-}
-
-func repoMemoryDecisionForCommand(cwd, cmd string, pol policy.Policy) string {
-	root := sources.RepoRoot(cwd)
-	if root == "" {
-		root = cwd
-	}
-	if root == "" || !pol.Allows(policy.ActivationAuto, sources.RepoMemoryProject(root)) {
-		return ""
-	}
-	entries, _, err := readRepoMemoryAndNotes(root)
-	if err != nil || len(entries) == 0 {
-		return ""
-	}
-	readOnly := isReadOnlyShellCommand(cmd)
-	candidates := make([]sources.RepoEntry, 0, len(entries))
-	for _, e := range entries {
-		if readOnly && isEditOnlyRepoMemoryRule(e.Text) {
-			continue
-		}
-		candidates = append(candidates, e)
-	}
-	if len(candidates) == 0 {
-		return ""
-	}
-	rank := map[string]int{"rejected": 0, "gotcha": 1, "decision": 2}
-	sort.SliceStable(candidates, func(i, j int) bool {
-		fi := commandTouchesRepoEntryFiles(cmd, candidates[i].Files)
-		fj := commandTouchesRepoEntryFiles(cmd, candidates[j].Files)
-		if fi != fj {
-			return fi
-		}
-		if rank[candidates[i].Kind] != rank[candidates[j].Kind] {
-			return rank[candidates[i].Kind] < rank[candidates[j].Kind]
-		}
-		return candidates[i].Date > candidates[j].Date
-	})
-	for _, e := range candidates {
-		if commandTouchesRepoEntryFiles(cmd, e.Files) || repoEntryMentionsCommand(cmd, e.Text) {
-			body := "[" + e.Kind + "] " + e.Text
-			return trimTrailingFragment(search.SafeText(clipDecision(body, toolHookDecisionBudget)))
-		}
-	}
-	return ""
 }
 
 func commandTouchesRepoEntryFiles(cmd string, files []string) bool {
@@ -2065,45 +1959,6 @@ func hasUnquotedFileWriteRedirect(seg string) bool {
 	return false
 }
 
-var editOnlyRepoMemoryPhrases = []string{
-	"when editing ",
-	"while editing ",
-	"before editing ",
-	"after editing ",
-	"when modifying ",
-	"while modifying ",
-	"before modifying ",
-	"when updating ",
-	"when changing ",
-	"before changing ",
-	"never edit ",
-	"never hand-edit ",
-	"never modify ",
-	"never rewrite ",
-	"do not edit ",
-	"do not hand-edit ",
-	"do not modify ",
-	"do not rewrite ",
-	"don't edit ",
-	"don't hand-edit ",
-	"don't modify ",
-	"avoid editing ",
-	"avoid modifying ",
-}
-
-func isEditOnlyRepoMemoryRule(text string) bool {
-	low := strings.ToLower(strings.TrimSpace(text))
-	if low == "" {
-		return false
-	}
-	for _, phrase := range editOnlyRepoMemoryPhrases {
-		if strings.Contains(low, phrase) {
-			return true
-		}
-	}
-	return false
-}
-
 // mentionsCommand reports whether the text names what the command invokes. The
 // programs, not every word: a note that says "npm" is plausibly about `npm root
 // -g`, and one that shares the word "the" with it is not.
@@ -2320,90 +2175,4 @@ func normalizedCommandText(cmd string) string {
 		out = append(out, f)
 	}
 	return strings.Join(out, " ")
-}
-
-func coupledCommitGuardLine(cwd, cmd string) string {
-	if cwd == "" || !strings.Contains(cmd, "git commit") {
-		return ""
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
-
-	out, err := gitread.Command(ctx, "-C", cwd, "diff", "--cached", "--name-only").Output()
-	filesText := strings.TrimSpace(string(out))
-	if err == nil && filesText == "" && (strings.Contains(cmd, " -a") || strings.Contains(cmd, " -am") || strings.Contains(cmd, " -ma") || strings.Contains(cmd, " --all")) {
-		outAll, errAll := gitread.Command(ctx, "-C", cwd, "diff", "--name-only").Output()
-		if errAll == nil {
-			filesText = strings.TrimSpace(string(outAll))
-		}
-	}
-	if filesText == "" {
-		return ""
-	}
-	var files []string
-	for line := range strings.SplitSeq(filesText, "\n") {
-		if f := strings.TrimSpace(line); f != "" {
-			files = append(files, f)
-		}
-	}
-	return coupledCommitGuardForFiles(cwd, files)
-}
-
-func coupledCommitGuardForFiles(cwd string, files []string) string {
-	if cwd == "" || len(files) == 0 {
-		return ""
-	}
-	entries := readRepoMemory(cwd)
-	for _, e := range entries {
-		if len(e.Files) < 2 {
-			continue
-		}
-		var present, missing string
-		for _, p := range e.Files {
-			if repoFileInCommitFiles(p, files) {
-				if present == "" {
-					present = p
-				}
-			} else {
-				if missing == "" {
-					missing = p
-				}
-			}
-		}
-		if present != "" && missing != "" {
-			return fmt.Sprintf("commit touches %s without coupled %s — in .deja/memory.jsonl: [%s] %s",
-				search.SafePath(present), search.SafePath(missing), search.SafeLine(e.Kind), search.SafeLine(e.Text))
-		}
-	}
-	return ""
-}
-
-func readRepoMemory(cwd string) []sources.RepoEntry {
-	root := sources.RepoRoot(cwd)
-	if root == "" {
-		root = cwd
-	}
-	pol := policy.Load()
-	if !pol.Allows(policy.ActivationAuto, sources.RepoMemoryProject(root)) {
-		return nil
-	}
-	entries, _, err := readRepoMemoryAndNotes(root)
-	if err != nil {
-		return nil
-	}
-	return entries
-}
-
-func repoFileInCommitFiles(p string, files []string) bool {
-	pNorm := filepath.ToSlash(strings.TrimPrefix(strings.TrimSpace(p), "./"))
-	pBase := filepath.Base(pNorm)
-	for _, f := range files {
-		fNorm := filepath.ToSlash(strings.TrimPrefix(strings.TrimSpace(f), "./"))
-		fBase := filepath.Base(fNorm)
-		if strings.EqualFold(fNorm, pNorm) || strings.EqualFold(fBase, pBase) ||
-			strings.HasSuffix(fNorm, "/"+pNorm) || strings.HasSuffix(pNorm, "/"+fNorm) {
-			return true
-		}
-	}
-	return false
 }

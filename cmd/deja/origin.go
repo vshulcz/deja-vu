@@ -1,7 +1,6 @@
 package main
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -16,7 +15,6 @@ import (
 	"github.com/vshulcz/deja-vu/internal/digest"
 	"github.com/vshulcz/deja-vu/internal/harnesscolor"
 	"github.com/vshulcz/deja-vu/internal/index"
-	"github.com/vshulcz/deja-vu/internal/jsonout"
 	"github.com/vshulcz/deja-vu/internal/model"
 	"github.com/vshulcz/deja-vu/internal/policy"
 	"github.com/vshulcz/deja-vu/internal/search"
@@ -24,9 +22,10 @@ import (
 	"github.com/vshulcz/deja-vu/internal/termwidth"
 )
 
-// `deja origin [rev|range]` answers which agent session produced a commit or a
-// range of commits, by matching the lines each commit removed and added against
-// the recorded edit spans and written-line hashes in the index (#534).
+// Commit and range provenance for `deja blame [rev|range]` answers which agent
+// session produced a commit or range of commits, by matching the lines each
+// commit removed and added against recorded edit spans and written-line hashes
+// in the index (#534).
 //
 // Attribution is three-valued:
 //   - "attributed": one session wrote the commit's changes (and no second
@@ -40,6 +39,7 @@ type originOptions struct {
 	Rev     string
 	Harness string
 	Project string
+	Since   time.Duration
 	Limit   int
 	JSON    bool
 }
@@ -56,6 +56,7 @@ const (
 type originEnvelopeJSON struct {
 	SchemaVersion int                `json:"schema_version"`
 	Commits       []originCommitJSON `json:"commits"`
+	TeamCards     []index.TeamHit    `json:"team_cards,omitempty"`
 }
 
 type originCommitJSON struct {
@@ -112,102 +113,7 @@ type originVote struct {
 	lastWrite time.Time
 }
 
-var originFlags = []string{"--json", "--harness", "--project", "--limit"}
-
-func parseOrigin(args []string) (originOptions, error) {
-	o := originOptions{Limit: originDefaultLimit}
-	afterDashDash := false
-	// Only the flags that take a value split on `=`: splitting `--json=false`
-	// injected `false` as a stray revision, and an unknown `--key=value` lost
-	// its suffix before the error could quote it (#6416).
-	args = splitKnownValueFlags(args, "--harness", "--project", "--limit")
-	for i := 0; i < len(args); i++ {
-		a := args[i]
-		if afterDashDash {
-			if strings.TrimSpace(a) == "" {
-				return o, errors.New("origin: revision cannot be empty")
-			}
-			if o.Rev != "" {
-				return o, errors.New("origin accepts one revision or range")
-			}
-			o.Rev = a
-			continue
-		}
-		if a == "--" {
-			afterDashDash = true
-			continue
-		}
-		switch a {
-		case "--json":
-			o.JSON = true
-		case "--harness", "--project", "--limit":
-			if i+1 >= len(args) {
-				return o, fmt.Errorf("%s needs value", a)
-			}
-			i++
-			val := strings.TrimSpace(args[i])
-			if val == "" {
-				return o, fmt.Errorf("%s needs value", a)
-			}
-			switch a {
-			case "--harness":
-				o.Harness = val
-			case "--project":
-				o.Project = val
-			case "--limit":
-				n, perr := strconv.Atoi(val)
-				if perr != nil || n < 1 || n > originMaxLimit {
-					return o, fmt.Errorf("--limit must be 1..%d", originMaxLimit)
-				}
-				o.Limit = n
-			}
-		default:
-			if strings.HasPrefix(a, "-") {
-				return o, fmt.Errorf("%w; a revision that starts with a dash goes after `--`", unknownFlag("origin", a, originFlags))
-			}
-			if strings.TrimSpace(a) == "" {
-				return o, errors.New("origin: revision cannot be empty")
-			}
-			if o.Rev != "" {
-				return o, errors.New("origin accepts one revision or range")
-			}
-			o.Rev = a
-		}
-	}
-	if o.Rev == "" {
-		o.Rev = "HEAD"
-	}
-	return o, nil
-}
-
-func runOrigin(dir string, args []string, w io.Writer) error {
-	o, err := parseOrigin(args)
-	if err != nil {
-		return err
-	}
-	results, _, _, err := collectOrigin(dir, o, policy.ActivationSearch, func(dir, harness string) error {
-		if ierr := index.Ensure(dir, harness, false, os.Stderr); ierr != nil {
-			return ensureError(dir, ierr)
-		}
-		return nil
-	})
-	if err != nil {
-		return err
-	}
-
-	if o.JSON {
-		enc := json.NewEncoder(w)
-		enc.SetIndent("", "  ")
-		return enc.Encode(originEnvelopeJSON{
-			SchemaVersion: jsonout.Version,
-			Commits:       results,
-		})
-	}
-	printOriginText(w, results)
-	return nil
-}
-
-func collectOrigin(dir string, o originOptions, activation string, ensureFn func(dir, harness string) error) ([]originCommitJSON, int, int, error) {
+func collectOriginIn(dir, cwd string, o originOptions, activation string, ensureFn func(dir, harness string) error) ([]originCommitJSON, int, int, error) {
 	if herr := checkHarness(&o.Harness); herr != nil {
 		return nil, 0, 0, herr
 	}
@@ -217,13 +123,15 @@ func collectOrigin(dir string, o originOptions, activation string, ensureFn func
 	if o.Limit <= 0 {
 		o.Limit = originDefaultLimit
 	}
-	cwd := howCwd()
+	if cwd == "" {
+		cwd = howCwd()
+	}
 	if _, lerr := exec.LookPath("git"); lerr != nil {
-		return nil, 0, 0, errors.New("origin: git is not installed")
+		return nil, 0, 0, errors.New("blame: git is not installed")
 	}
 	rootOut, err := gitRun(cwd, "rev-parse", "--show-toplevel")
 	if err != nil || strings.TrimSpace(rootOut) == "" {
-		return nil, 0, 0, errors.New("origin: not in a git repository")
+		return nil, 0, 0, errors.New("blame: not in a git repository")
 	}
 	repoRoot := strings.TrimSpace(rootOut)
 
@@ -245,6 +153,71 @@ func collectOrigin(dir string, o originOptions, activation string, ensureFn func
 	return results, hidden, ignored, nil
 }
 
+func queryOriginTeamHits(dir, project, cwd, rev, readScope string, limit int) ([]index.TeamHit, []string, error) {
+	rev = strings.TrimSpace(rev)
+	var files []string
+	q := rev
+	if cwd == "" {
+		cwd = howCwd()
+	}
+	if cwd != "" && rev != "" {
+		if rootOut, err := gitRun(cwd, "rev-parse", "--show-toplevel"); err == nil {
+			if repoRoot := strings.TrimSpace(rootOut); repoRoot != "" {
+				if _, changed, rErr := gitReviewFiles(repoRoot, rev); rErr == nil && len(changed) > 0 {
+					files = changed
+					q = ""
+				}
+			}
+		}
+	}
+	return queryTeamForMode(dir, q, "", readScope, "blame", project, cwd, files, limit)
+}
+
+func isBlameCommitOrRange(cwd, raw string) bool {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return false
+	}
+	if cwd == "" {
+		cwd = howCwd()
+	}
+	for _, cand := range []string{raw, candidatePathWithoutLine(raw)} {
+		if cand == "" {
+			continue
+		}
+		p := cand
+		if !filepath.IsAbs(p) {
+			if cwd == "" {
+				continue
+			}
+			p = filepath.Join(cwd, p)
+		}
+		if fi, err := os.Stat(p); err == nil && !fi.IsDir() {
+			return false
+		}
+	}
+	if filepath.IsAbs(raw) || strings.HasPrefix(raw, "./") || strings.HasPrefix(raw, "../") {
+		return false
+	}
+	if _, err := exec.LookPath("git"); err != nil {
+		return false
+	}
+	if cwd == "" {
+		return false
+	}
+	rootOut, err := gitRun(cwd, "rev-parse", "--show-toplevel")
+	if err != nil || strings.TrimSpace(rootOut) == "" {
+		return false
+	}
+	repoRoot := strings.TrimSpace(rootOut)
+	if strings.Contains(raw, "..") {
+		_, err = gitRun(repoRoot, "rev-list", "--max-count=1", raw, "--")
+		return err == nil
+	}
+	out, err := gitRun(repoRoot, "rev-parse", "--verify", raw+"^{commit}")
+	return err == nil && strings.TrimSpace(out) != ""
+}
+
 func gitOriginCommits(repoRoot, rev string, limit int) ([]originCommit, error) {
 	isRange := strings.Contains(rev, "..")
 	var shas []string
@@ -252,9 +225,9 @@ func gitOriginCommits(repoRoot, rev string, limit int) ([]originCommit, error) {
 		out, err := gitRun(repoRoot, "rev-list", fmt.Sprintf("--max-count=%d", limit), rev, "--")
 		if err != nil {
 			if msg := gitStderrLine(err); msg != "" {
-				return nil, fmt.Errorf("origin %s: %s", rev, msg)
+				return nil, fmt.Errorf("blame: %s: %s", rev, msg)
 			}
-			return nil, fmt.Errorf("origin: unknown revision or range %q", rev)
+			return nil, fmt.Errorf("blame: unknown revision or range %q", rev)
 		}
 		for line := range strings.SplitSeq(strings.TrimSpace(out), "\n") {
 			if s := strings.TrimSpace(line); s != "" {
@@ -265,9 +238,9 @@ func gitOriginCommits(repoRoot, rev string, limit int) ([]originCommit, error) {
 		out, err := gitRun(repoRoot, "rev-parse", "--verify", rev+"^{commit}")
 		if err != nil || strings.TrimSpace(out) == "" {
 			if msg := gitStderrLine(err); msg != "" {
-				return nil, fmt.Errorf("origin %s: %s", rev, msg)
+				return nil, fmt.Errorf("blame: %s: %s", rev, msg)
 			}
-			return nil, fmt.Errorf("origin: unknown revision %q", rev)
+			return nil, fmt.Errorf("blame: unknown revision %q", rev)
 		}
 		shas = []string{strings.TrimSpace(out)}
 	}
@@ -375,6 +348,9 @@ func loadOriginCandidateSessions(dir, repoRoot string, commits []originCommit, o
 			break
 		}
 		if o.Harness != "" && !strings.EqualFold(meta.Harness, o.Harness) {
+			continue
+		}
+		if o.Since > 0 && !meta.Updated.IsZero() && time.Since(meta.Updated) > o.Since {
 			continue
 		}
 		if len(scope) > 0 && !howProjectMatches(meta.Project, scope) {

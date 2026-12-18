@@ -595,12 +595,8 @@ func TestForgettingANoteRemovesItsLine(t *testing.T) {
 	if _, err := captureRunStderr(t, "index"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := captureRun(t, "promote", "s1", "--state", "accepted", "--note", "acme renewal agreed at 240k"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := captureRun(t, "promote", "s2", "--state", "accepted", "--note", "brake pads replaced"); err != nil {
-		t.Fatal(err)
-	}
+	seedPromotedNote(t, index.DefaultDir(), "s1", "accepted", "acme renewal agreed at 240k")
+	seedPromotedNote(t, index.DefaultDir(), "s2", "accepted", "brake pads replaced")
 
 	// Forgetting the source keeps the note — the decision is often why the raw
 	// session was safe to forget (#666) — but must say the text is still there.
@@ -680,9 +676,7 @@ func TestForgetSaysWhenTheBorrowedTitleSurvived(t *testing.T) {
 	if _, err := captureRun(t, "index"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := captureRun(t, "promote", "p7c", "--state", "accepted", "--note", "80W90"); err != nil {
-		t.Fatal(err)
-	}
+	seedPromotedNote(t, "", "p7c", "accepted", "80W90")
 	notes := sources.NotesFile()
 	before, err := os.ReadFile(notes)
 	if err != nil {
@@ -752,9 +746,7 @@ func TestForgetByProjectClearsBorrowedTitlesAndNamesTheNotes(t *testing.T) {
 	if err := index.Ensure(dir, "", true, nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := captureRun(t, "promote", "a1", "--state", "accepted", "--note", "batch the export nightly"); err != nil {
-		t.Fatal(err)
-	}
+	seedPromotedNote(t, "", "a1", "accepted", "batch the export nightly")
 	if err := index.Ensure(dir, "", true, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -1598,9 +1590,7 @@ func TestForgetJSONScrubsPromotedNotesAndTitles(t *testing.T) {
 	if _, err := captureRunStderr(t, "index"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := captureRun(t, "promote", "p9s1", "--state", "accepted", "--note", "agreed at 240k"); err != nil {
-		t.Fatal(err)
-	}
+	seedPromotedNote(t, "", "p9s1", "accepted", "agreed at 240k")
 
 	out, err := captureRun(t, "forget", "--session", "p9s1", "--json")
 	if err != nil {

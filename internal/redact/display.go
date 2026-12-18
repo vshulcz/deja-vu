@@ -61,21 +61,13 @@ func SafeForDisplay(s string) string {
 	var b strings.Builder
 	b.Grow(len(s))
 	runes := []rune(s)
+	noC1Term := false
 	for i := 0; i < len(runes); i++ {
-		r := runes[i]
-		if r == 0x1b {
-			i = skipEscape(runes, i)
+		if end, ok := skipSequence(runes, i, &noC1Term); ok {
+			i = end
 			continue
 		}
-		if isC1StringStart(r) {
-			// An 8-bit introducer only swallows a body that is terminated: a
-			// lone C1 rune in text may be a mis-decoded byte rather than a
-			// sequence, and the words after it must survive.
-			if end, ok := skipString(runes, i+1); ok {
-				i = end
-				continue
-			}
-		}
+		r := runes[i]
 		if r == '\n' || r == '\t' {
 			b.WriteRune(r)
 			continue
@@ -108,6 +100,73 @@ func StripEscapes(s string) string {
 			continue
 		}
 		b.WriteRune(runes[i])
+	}
+	return b.String()
+}
+
+// skipSequence advances past a 7-bit escape sequence or a terminated 8-bit C1
+// string sequence starting at runes[i]. It returns the index of the last rune
+// in the sequence and true when one was skipped. Once an 8-bit C1 string
+// introducer fails to find a terminator, *noC1Term is set so later introducers
+// in the same slice do not rescan the tail in O(n^2) time.
+func skipSequence(runes []rune, i int, noC1Term *bool) (int, bool) {
+	r := runes[i]
+	if r == 0x1b {
+		return skipEscape(runes, i), true
+	}
+	if isC1StringStart(r) && !*noC1Term {
+		// An 8-bit introducer only swallows a body that is terminated: a
+		// lone C1 rune in text may be a mis-decoded byte rather than a
+		// sequence, and the words after it must survive.
+		if end, ok := skipString(runes, i+1); ok {
+			return end, true
+		}
+		*noC1Term = true
+	}
+	return i, false
+}
+
+// hasC1StringStart reports whether s contains a UTF-8 encoded 8-bit C1 string
+// introducer (U+0090, U+0098, U+009D, U+009E, U+009F).
+func hasC1StringStart(s string) bool {
+	for i := 0; i+1 < len(s); {
+		j := strings.IndexByte(s[i:len(s)-1], 0xc2)
+		if j < 0 {
+			return false
+		}
+		k := i + j
+		switch s[k+1] {
+		case 0x90, 0x98, 0x9d, 0x9e, 0x9f:
+			return true
+		}
+		i = k + 1
+	}
+	return false
+}
+
+// stripTerminalSequences removes 7-bit escape sequences and terminated 8-bit C1
+// string sequences using the same rule as SafeForDisplay, leaving every other
+// rune intact.
+func stripTerminalSequences(s string) string {
+	hasESC := strings.IndexByte(s, 0x1b) >= 0
+	if !hasESC && (!hasC1StringStart(s) || (strings.IndexByte(s, 0x07) < 0 && !strings.Contains(s, "\u009c"))) {
+		return s
+	}
+	var b strings.Builder
+	b.Grow(len(s))
+	runes := []rune(s)
+	changed := false
+	noC1Term := false
+	for i := 0; i < len(runes); i++ {
+		if end, ok := skipSequence(runes, i, &noC1Term); ok {
+			i = end
+			changed = true
+			continue
+		}
+		b.WriteRune(runes[i])
+	}
+	if !changed {
+		return s
 	}
 	return b.String()
 }

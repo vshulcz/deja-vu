@@ -620,6 +620,49 @@ func Read(dir string) (Sidecar, error) {
 	return car, nil
 }
 
+const (
+	maxSidecarVectors = 10_000_000
+	maxSidecarDim     = 16_384
+	maxSidecarString  = 1 << 20
+)
+
+// sidecarReader tracks the remaining byte budget of an open sidecar file.
+// For plaintext sidecars rem is exact; for encrypted vault streams the
+// ciphertext is strictly larger than the plaintext, so rem is a strict upper
+// bound on remaining decoded bytes.
+type sidecarReader struct {
+	r   *bufio.Reader
+	rem int64
+}
+
+func (s *sidecarReader) Read(p []byte) (int, error) {
+	n, err := s.r.Read(p)
+	s.rem -= int64(n)
+	return n, err
+}
+
+func sidecarMinEntryBytes(version, dim uint16) int64 {
+	base := int64(8 + 4)
+	if version >= 2 {
+		base += 8
+	}
+	return base + int64(dim)*4
+}
+
+func sidecarVectorCount(count uint64, version, dim uint16, rem int64) (int, error) {
+	if count > uint64(math.MaxInt) {
+		return 0, errors.New("invalid vector sidecar dimensions")
+	}
+	n := int(count)
+	if n > maxSidecarVectors || dim > maxSidecarDim {
+		return 0, errors.New("invalid vector sidecar dimensions")
+	}
+	if rem < 0 || int64(n) > rem/sidecarMinEntryBytes(version, dim) {
+		return 0, errors.New("vector sidecar count exceeds file size")
+	}
+	return n, nil
+}
+
 //nolint:gocritic // one err carries through the fixed field sequence
 func readFile(path string) (Sidecar, error) {
 	indexDir := strings.TrimSuffix(path, ".vectors.bin")
@@ -635,6 +678,10 @@ func readFile(path string) (Sidecar, error) {
 		return Sidecar{}, err
 	}
 	defer func() { _ = f.Close() }()
+	fi, err := f.Stat()
+	if err != nil {
+		return Sidecar{}, err
+	}
 	var src io.Reader = f
 	var sr io.Reader
 	if len(dek) > 0 {
@@ -647,7 +694,7 @@ func readFile(path string) (Sidecar, error) {
 	// Buffered: decoding straight off the file was a few syscalls per vector,
 	// and on windows the file stays open for all of it, which refuses the
 	// publish of the next sidecar over it (#5412).
-	r := bufio.NewReaderSize(src, 1<<16)
+	r := &sidecarReader{r: bufio.NewReaderSize(src, 1<<16), rem: fi.Size()}
 	var got [4]byte
 	if _, err = io.ReadFull(r, got[:]); err != nil || got != magic {
 		return Sidecar{}, errors.New("invalid vector sidecar")
@@ -670,13 +717,18 @@ func readFile(path string) (Sidecar, error) {
 	if err = binary.Read(r, binary.LittleEndian, &count); err != nil {
 		return Sidecar{}, err
 	}
-	if count > 10_000_000 || dim > 16_384 {
-		return Sidecar{}, errors.New("invalid vector sidecar dimensions")
-	}
 	if err = binary.Read(r, binary.LittleEndian, &covered); err != nil {
 		return Sidecar{}, err
 	}
-	out := Sidecar{Model: model, Generation: gen, Dim: int(dim), Covered: int(covered), Vectors: make([]Vector, count), Version: version}
+	if covered > uint64(math.MaxInt) {
+		return Sidecar{}, errors.New("invalid vector sidecar covered count")
+	}
+	var vecCount int
+	if vecCount, err = sidecarVectorCount(count, version, dim, r.rem); err != nil {
+		return Sidecar{}, err
+	}
+	out := Sidecar{Model: model, Generation: gen, Dim: int(dim), Covered: int(covered), Vectors: make([]Vector, vecCount), Version: version}
+	vecBytes := int64(out.Dim) * 4
 	for i := range out.Vectors {
 		if err = binary.Read(r, binary.LittleEndian, &out.Vectors[i].Offset); err != nil {
 			return Sidecar{}, err
@@ -688,6 +740,9 @@ func readFile(path string) (Sidecar, error) {
 		}
 		if out.Vectors[i].Key, err = readString(r); err != nil {
 			return Sidecar{}, err
+		}
+		if vecBytes > r.rem {
+			return Sidecar{}, io.ErrUnexpectedEOF
 		}
 		out.Vectors[i].Values = make([]float32, out.Dim)
 		if err = binary.Read(r, binary.LittleEndian, out.Vectors[i].Values); err != nil {
@@ -788,10 +843,13 @@ func writeString(w interface{ Write([]byte) (int, error) }, s string) error {
 	_, err := w.Write([]byte(s))
 	return err
 }
-func readString(r io.Reader) (string, error) {
+func readString(r *sidecarReader) (string, error) {
 	var n uint32
 	if err := binary.Read(r, binary.LittleEndian, &n); err != nil {
 		return "", err
+	}
+	if int64(n) > maxSidecarString || int64(n) > r.rem {
+		return "", errors.New("vector sidecar string exceeds bounds")
 	}
 	b := make([]byte, n)
 	if _, err := io.ReadFull(r, b); err != nil {

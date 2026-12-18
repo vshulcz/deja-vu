@@ -379,7 +379,11 @@ func mcpEntryCommand(v any) string {
 	}
 	switch c := m["command"].(type) {
 	case string:
-		return strings.TrimSpace(c)
+		trimmed := strings.TrimSpace(c)
+		if unwrapped := unwrapCmdSlashC(trimmed, m["args"]); unwrapped != "" {
+			return unwrapped
+		}
+		return trimmed
 	case []any:
 		for _, item := range c {
 			if s, ok := item.(string); ok && strings.TrimSpace(s) != "" {
@@ -389,6 +393,31 @@ func mcpEntryCommand(v any) string {
 	}
 	if t, ok := m["transport"].(map[string]any); ok {
 		return mcpEntryCommand(t)
+	}
+	return ""
+}
+
+func unwrapCmdSlashC(cmd string, rawArgs any) string {
+	base := cmd
+	if i := strings.LastIndexAny(base, `/\`); i >= 0 {
+		base = base[i+1:]
+	}
+	if !strings.EqualFold(base, "cmd") && !strings.EqualFold(base, "cmd.exe") {
+		return ""
+	}
+	switch args := rawArgs.(type) {
+	case []any:
+		if len(args) >= 2 {
+			a0, _ := args[0].(string)
+			a1, _ := args[1].(string)
+			if strings.EqualFold(strings.TrimSpace(a0), "/c") && strings.TrimSpace(a1) != "" {
+				return strings.TrimSpace(a1)
+			}
+		}
+	case []string:
+		if len(args) >= 2 && strings.EqualFold(strings.TrimSpace(args[0]), "/c") && strings.TrimSpace(args[1]) != "" {
+			return strings.TrimSpace(args[1])
+		}
 	}
 	return ""
 }

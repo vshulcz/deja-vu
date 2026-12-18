@@ -29,7 +29,7 @@ func TestProviderGateNeverHidesAMatch(t *testing.T) {
 			b.WriteString(parts[rng.Intn(len(parts))])
 		}
 		s := b.String()
-		if providerRE.FindStringIndex(s) != nil && !containsAnyFold(s, providerHints) {
+		if providerRE.FindStringIndex(s) != nil && !containsAny(s, providerHints) {
 			t.Fatalf("gate skipped a real match: %q", s)
 		}
 	}
@@ -44,7 +44,7 @@ func TestProviderGateSkipsOrdinaryEnglish(t *testing.T) {
 		"we might have brought the wrong one tonight",
 		"the daughter laughed at the tough dough",
 	} {
-		if containsAnyFold(s, providerHints) {
+		if containsAny(s, providerHints) {
 			t.Errorf("gate let ordinary English through: %q", s)
 		}
 	}

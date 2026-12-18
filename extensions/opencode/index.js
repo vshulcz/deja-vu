@@ -417,7 +417,7 @@ export const DejaPlugin = async ({ client, directory }, options = {}) => {
       if (asks < emptyRetries) digests.delete(key)
       if (snap.session.told) return
       const extStatus = await askExt("warmup-status", {}, 5000)
-      const status = extStatus ? (extStatus.ok ? extStatus.output || "" : "") : await ask(["warmup-status"], undefined, 5000)
+      const status = extStatus && extStatus.ok ? extStatus.output || "" : ""
       if (!status) return
       const post = promptCache.read(scope)
       promptCache.write(scope, post.epoch, (s) => {

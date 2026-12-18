@@ -611,7 +611,6 @@ type taskScoreParams struct {
 	bridgedOnly       map[string]bool
 	dirScopes         map[string]int
 	diagBoost         map[string]float64
-	memBoost          map[string]float64
 	fixBoost          map[string]float64
 	fixHits           map[string]int
 	histBoost         map[string]float64
@@ -729,11 +728,6 @@ func scoreSingleRepoFile(f repoFileEntry, p *taskScoreParams) (float64, bool) {
 	score += addScore
 	rareHits += addRare
 	if dirAnchor {
-		anchorHit = true
-	}
-	if mb := p.memBoost[f.rel]; mb > 0 {
-		score += mb
-		rareHits += 2
 		anchorHit = true
 	}
 	if fb := p.fixBoost[f.rel]; fb > 0 {
@@ -1156,7 +1150,6 @@ func scoreTaskTargetCandidates(dir, cwd, asked, focused string, codeSpans, quote
 	addPromptIdentifierTaskWords(asked, idx, projSelf, structVeryRareCap, qWords, boostWords)
 	dirScopes := extractExplicitRepoDirScopes(focused, idx)
 	diagBoost := matchDiagnosticPhraseFiles(cwd, idx, quotedPhrases, projSelf)
-	memBoost := repoMemoryTargetBoost(cwd, asked, projSelf)
 	fixBoost, fixHits := fixPairTargetBoost(dir, cwd, asked, skip)
 	histBoost, histSessions := historicalTitleTouchedBoost(dir, cwd, asked, skip)
 	var bm25Boost map[string]float64
@@ -1164,7 +1157,7 @@ func scoreTaskTargetCandidates(dir, cwd, asked, focused string, codeSpans, quote
 	if dir != "" {
 		bm25Boost, bm25Sessions = bm25SessionTouchedBoost(dir, cwd, asked, skip)
 	}
-	if len(qWords) == 0 && len(dirScopes) == 0 && len(diagBoost) == 0 && len(memBoost) == 0 && len(fixBoost) == 0 && len(histBoost) == 0 && len(bm25Boost) == 0 {
+	if len(qWords) == 0 && len(dirScopes) == 0 && len(diagBoost) == 0 && len(fixBoost) == 0 && len(histBoost) == 0 && len(bm25Boost) == 0 {
 		return nil
 	}
 	if namedBases == nil {
@@ -1177,7 +1170,6 @@ func scoreTaskTargetCandidates(dir, cwd, asked, focused string, codeSpans, quote
 		bridgedOnly:       collectBridgedOnlyTaskWords(focused, codeSpans, quotedPhrases, qWords),
 		dirScopes:         dirScopes,
 		diagBoost:         diagBoost,
-		memBoost:          memBoost,
 		fixBoost:          fixBoost,
 		fixHits:           fixHits,
 		histBoost:         histBoost,
@@ -1245,6 +1237,5 @@ func hasTargetCorroboration(rel string, p *taskScoreParams) bool {
 	return p.fixHits[rel] >= 1 ||
 		p.histSessions[rel] >= 1 ||
 		p.bm25Sessions[rel] >= 1 ||
-		p.memBoost[rel] > 0 ||
 		p.diagBoost[rel] > 0
 }

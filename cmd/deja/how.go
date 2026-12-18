@@ -14,6 +14,7 @@ import (
 	"github.com/vshulcz/deja-vu/internal/index"
 	"github.com/vshulcz/deja-vu/internal/jsonout"
 	"github.com/vshulcz/deja-vu/internal/policy"
+	"github.com/vshulcz/deja-vu/internal/query"
 	"github.com/vshulcz/deja-vu/internal/search"
 	"github.com/vshulcz/deja-vu/internal/sources"
 )
@@ -41,15 +42,16 @@ func stripViewerPipe(cmd string) string {
 
 type howEntry = app.HowEntry
 
-var howFlags = []string{"--project", "--all-projects", "--limit", "--json"}
+var howFlags = []string{"--project", "--all-projects", "--limit", "--json", "--scope"}
 
 func runHow(dir string, args []string, stdout io.Writer) error {
 	limit := 8
 	project := ""
 	allProjects := false
 	asJSON := false
+	readScope := query.ScopeAll
 	var terms []string
-	args = splitKnownValueFlags(args, "--project", "--limit")
+	args = splitKnownValueFlags(args, "--project", "--limit", "--scope")
 	for i := 0; i < len(args); i++ {
 		switch args[i] {
 		case "--json":
@@ -73,6 +75,16 @@ func runHow(dir string, args []string, stdout io.Writer) error {
 			}
 			i++
 			project = args[i]
+		case "--scope":
+			if i+1 >= len(args) || strings.TrimSpace(args[i+1]) == "" {
+				return errors.New("how: --scope needs value")
+			}
+			i++
+			parsed, err := parseReadScope(args[i])
+			if err != nil {
+				return err
+			}
+			readScope = parsed
 		case "--all-projects":
 			// The answer is scoped to this project by default (#3705); this
 			// asks the machine instead.
@@ -102,6 +114,29 @@ func runHow(dir string, args []string, stdout io.Writer) error {
 	if allProjects && strings.TrimSpace(project) != "" {
 		return errors.New("how: --project cannot be combined with --all-projects")
 	}
+	var teamHits []index.TeamHit
+	if readScope != query.ScopePersonal {
+		teamProject := project
+		if allProjects {
+			teamProject = ""
+		}
+		var tErr error
+		teamHits, _, tErr = queryTeamForMode(dir, strings.Join(terms, " "), "", readScope, "how", teamProject, howCwd(), nil, limit)
+		if tErr != nil {
+			return tErr
+		}
+	}
+	if readScope == query.ScopeTeam {
+		if asJSON {
+			return writeHowJSON(stdout, nil, limit, 0, 0, project, teamHits)
+		}
+		if len(teamHits) == 0 {
+			fmt.Fprintf(stdout, "deja: no team knowledge mentions %q\n", strings.Join(terms, " "))
+			return nil
+		}
+		fmt.Fprintln(stdout, formatTeamHitsSection("Team knowledge:", teamHits))
+		return nil
+	}
 	if err := ensureForCLIRead(dir); err != nil {
 		return ensureError(dir, err)
 	}
@@ -129,9 +164,13 @@ func runHow(dir string, args []string, stdout io.Writer) error {
 		fmt.Fprint(os.Stderr, note)
 	}
 	if asJSON {
-		return writeHowJSON(stdout, entries, limit, hidden, ignored, howScopeName(scope))
+		return writeHowJSON(stdout, entries, limit, hidden, ignored, howScopeName(scope), teamHits)
 	}
 	if len(entries) == 0 {
+		if len(teamHits) > 0 {
+			fmt.Fprintln(stdout, formatTeamHitsSection("Team knowledge:", teamHits))
+			return nil
+		}
 		if note := policyHiddenNote(policy.ActivationSearch, hidden); note != "" {
 			fmt.Fprint(stdout, note)
 			return nil
@@ -156,6 +195,9 @@ func runHow(dir string, args []string, stdout io.Writer) error {
 	// stderr, where search puts the same line: stdout stays the list.
 	if note := howCapNote(len(entries), limit, "raise --limit for the rest"); note != "" {
 		fmt.Fprintf(os.Stderr, "deja: %s\n", note)
+	}
+	if len(teamHits) > 0 {
+		fmt.Fprintf(stdout, "\n%s\n", formatTeamHitsSection("Team knowledge:", teamHits))
 	}
 	return nil
 }
@@ -431,8 +473,9 @@ type howJSON struct {
 	// working directory by default, what `--project` asked for, and "" for the
 	// whole machine. A caller could not tell one from the other, and the
 	// answer differs completely between them (#3705).
-	Project  string       `json:"project,omitempty"`
-	Commands []howRowJSON `json:"commands"`
+	Project   string          `json:"project,omitempty"`
+	Commands  []howRowJSON    `json:"commands"`
+	TeamCards []index.TeamHit `json:"team_cards,omitempty"`
 }
 
 type howRowJSON struct {
@@ -454,7 +497,7 @@ type howRowJSON struct {
 	ExitCode *int `json:"exit_code,omitempty"`
 }
 
-func writeHowJSON(stdout io.Writer, entries []howEntry, limit, withheld, ignored int, project string) error {
+func writeHowJSON(stdout io.Writer, entries []howEntry, limit, withheld, ignored int, project string, teamHits []index.TeamHit) error {
 	found := len(entries)
 	if len(entries) > limit {
 		entries = entries[:limit]
@@ -490,5 +533,6 @@ func writeHowJSON(stdout io.Writer, entries []howEntry, limit, withheld, ignored
 		Ignored:       ignored,
 		Project:       project,
 		Commands:      rows,
+		TeamCards:     teamHits,
 	})
 }

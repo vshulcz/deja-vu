@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
@@ -42,21 +41,14 @@ const noIndexInstallHint = "to recall across sessions automatically: npx @vshulc
 
 // statsArgs is what `deja stats` was asked.
 type statsArgs struct {
-	jsonOut, impact, year, card, html, redaction, noIndex bool
-	cardPath, htmlPath                                    string
-	options                                               search.Options
-	sinceRaw, harnessRaw                                  string
+	jsonOut, redaction, noIndex bool
+	options                     search.Options
+	sinceRaw, harnessRaw        string
 }
 
 // parseStatsArgs reads the `deja stats` arguments.
 func parseStatsArgs(args []string) (statsArgs, error) {
 	jsonOut := false
-	impact := false
-	year := false
-	cardPath := ""
-	card := false
-	htmlPath := ""
-	html := false
 	redaction := false
 	noIndex := false
 	var options search.Options
@@ -66,56 +58,17 @@ func parseStatsArgs(args []string) (statsArgs, error) {
 	sinceRaw, harnessRaw := "", ""
 	args = splitKnownValueFlags(args, "--harness", "--project", "--since", "--role")
 	for i := 0; i < len(args); i++ {
-		switch {
-		case args[i] == "--json":
+		if err := retiredFlagError("stats", args[i]); err != nil {
+			return statsArgs{}, err
+		}
+		switch args[i] {
+		case "--json":
 			jsonOut = true
-		case args[i] == "--html", strings.HasPrefix(args[i], "--html="):
-			if html {
-				return statsArgs{}, errors.New("stats: --html specified twice")
-			}
-			var val string
-			var hasPath bool
-			var err error
-			i, val, hasPath, err = consumeOptionalFlagPath(args, i, "--html")
-			if err != nil {
-				return statsArgs{}, err
-			}
-			html = true
-			htmlPath = "deja-stats.html"
-			if hasPath {
-				htmlPath = val
-			}
-		case args[i] == "--redaction":
+		case "--redaction":
 			redaction = true
-		case args[i] == "--impact":
-			impact = true
-		case args[i] == "--year":
-			year = true
-		case args[i] == "--no-index":
+		case "--no-index":
 			noIndex = true
-		case args[i] == "--card", strings.HasPrefix(args[i], "--card="):
-			if card {
-				return statsArgs{}, errors.New("stats: --card specified twice")
-			}
-			var val string
-			var hasPath bool
-			var err error
-			i, val, hasPath, err = consumeOptionalFlagPath(args, i, "--card")
-			if err != nil {
-				return statsArgs{}, err
-			}
-			card = true
-			// No path means the terminal. The SVG is for the places a
-			// terminal cannot reach — a profile README, a post — and asking
-			// for one of those is what naming a file is.
-			if hasPath {
-				var note string
-				cardPath, note = cardFileName(val)
-				if note != "" {
-					fmt.Fprint(os.Stderr, note)
-				}
-			}
-		case args[i] == "--harness", args[i] == "--project", args[i] == "--since", args[i] == "--role":
+		case "--harness", "--project", "--since", "--role":
 			if i+1 >= len(args) {
 				return statsArgs{}, fmt.Errorf("stats: %s needs value", args[i])
 			}
@@ -150,67 +103,25 @@ func parseStatsArgs(args []string) (statsArgs, error) {
 			return statsArgs{}, fmt.Errorf("stats: unexpected argument %q — a scope goes in --harness, --project, or --since", args[i])
 		}
 	}
-	return statsArgs{jsonOut: jsonOut, impact: impact, year: year, card: card, html: html, redaction: redaction, noIndex: noIndex,
-		cardPath: cardPath, htmlPath: htmlPath, options: options, sinceRaw: sinceRaw, harnessRaw: harnessRaw}, nil
-}
-
-// consumeOptionalFlagPath reads an optional path from `--flag=<path>` or a
-// space-separated `--flag <path>`, refusing an explicit blank value while still
-// allowing bare `--flag` at end-of-args or before another `-` flag.
-func consumeOptionalFlagPath(args []string, i int, flag string) (int, string, bool, error) {
-	if val, hasEq := strings.CutPrefix(args[i], flag+"="); hasEq {
-		if strings.TrimSpace(val) == "" {
-			return i, "", false, fmt.Errorf("stats: %s needs value", flag)
-		}
-		return i, val, true, nil
-	}
-	if i+1 < len(args) && !strings.HasPrefix(args[i+1], "-") {
-		if strings.TrimSpace(args[i+1]) == "" {
-			return i, "", false, fmt.Errorf("stats: %s needs value", flag)
-		}
-		return i + 1, args[i+1], true, nil
-	}
-	return i, "", false, nil
+	return statsArgs{jsonOut: jsonOut, redaction: redaction, noIndex: noIndex,
+		options: options, sinceRaw: sinceRaw, harnessRaw: harnessRaw}, nil
 }
 
 // checkStatsArgs refuses the flag combinations that ask for two things at once.
 func checkStatsArgs(a *statsArgs) error {
-	jsonOut, impact, card, html, redaction := a.jsonOut, a.impact, a.card, a.html, a.redaction
-	year, options := a.year, &a.options
-	if (jsonOut && card) || (jsonOut && html) || (card && html) {
-		return errors.New("stats: choose one output")
-	}
+	redaction := a.redaction
+	options := &a.options
 	if err := checkHarness(&options.Harness); err != nil {
 		return fmt.Errorf("stats: %w", err)
 	}
 	if err := checkRole(options.Role); err != nil {
 		return fmt.Errorf("stats: %w", err)
 	}
-	if impact && year {
-		return errors.New("stats: --impact and --year are two reports — ask for one")
+	if redaction && (options.Harness != "" || options.Project != "" || options.Since > 0 || options.Role != "") {
+		return errors.New("stats: --redaction takes no filters — it covers the whole store")
 	}
-	if impact && redaction {
-		return errors.New("stats: --impact and --redaction are two reports — ask for one")
-	}
-	// Both reports cover the whole store and print as text or JSON. They
-	// printed text over a --html or --card they ignored, and returned the same
-	// figures under a filter they never applied.
-	for _, r := range []struct {
-		on   bool
-		flag string
-	}{{impact, "--impact"}, {redaction, "--redaction"}} {
-		if !r.on {
-			continue
-		}
-		if options.Harness != "" || options.Project != "" || options.Since > 0 || options.Role != "" {
-			return fmt.Errorf("stats: %s takes no filters — it covers the whole store", r.flag)
-		}
-		if card || html {
-			return fmt.Errorf("stats: %s prints as text or --json, not as --card or --html", r.flag)
-		}
-	}
-	if a.noIndex && (impact || year || redaction) {
-		return errors.New("stats: --no-index cannot combine with --impact, --year, or --redaction")
+	if a.noIndex && redaction {
+		return errors.New("stats: --no-index cannot combine with --redaction")
 	}
 	return nil
 }
@@ -226,39 +137,9 @@ func runStats(dir string, args []string) error {
 	if a.noIndex {
 		return runStatsNoIndex(a)
 	}
-	jsonOut, impact, year, cardPath, card, html, redaction := a.jsonOut, a.impact, a.year, a.cardPath, a.card, a.html, a.redaction
+	jsonOut, redaction := a.jsonOut, a.redaction
 	options, sinceRaw, harnessRaw := a.options, a.sinceRaw, a.harnessRaw
-	if impact {
-		return runStatsImpact(os.Stdout, dir, jsonOut)
-	}
-	if year {
-		// The year report is its own window and its own arithmetic, so a
-		// filter passed with it would narrow some figures (the sessions) and
-		// not others (the records) and the screen would not add up.
-		if options.Harness != "" || options.Project != "" || options.Since > 0 || options.Role != "" {
-			return errors.New("stats: --year takes no filters — it is the whole of the last twelve months, on purpose")
-		}
-		if card || html || redaction {
-			return errors.New("stats: choose one output")
-		}
-		if err := index.Ensure(dir, "", false, os.Stderr); err != nil {
-			return ensureError(dir, err)
-		}
-		return runStatsYear(os.Stdout, dir, jsonOut)
-	}
-	if redaction && card {
-		return errors.New("stats: --redaction cannot combine with --card")
-	}
-	// A card is a shareable artifact, not a build log: keep the per-harness
-	// indexing chatter off stdout/stderr and show one quiet status line instead.
-	progress := io.Writer(os.Stderr)
-	if cardPath != "" {
-		if cardPath != "" {
-			fmt.Fprintln(os.Stderr, "deja: preparing your stats card …")
-		}
-		progress = io.Discard
-	}
-	if err := index.Ensure(dir, "", false, progress); err != nil {
+	if err := index.Ensure(dir, "", false, os.Stderr); err != nil {
 		// `mkdir …/idx.tmp: permission denied` names a path nobody chose and a
 		// syscall nobody can act on. index and search have worded this since
 		// #798; stats was the one screen still handing it back raw (#1004).
@@ -275,7 +156,7 @@ func runStats(dir string, args []string) error {
 	filtered := options.Harness != "" || options.Project != "" || options.Since > 0 || options.Role != ""
 
 	usedCache := false
-	if options.Role == "" && a.htmlPath == "" {
+	if options.Role == "" {
 		summaries, spanMap, sumErr := loadStatsCached(dir)
 		if sumErr == nil {
 			usedCache = true
@@ -304,7 +185,7 @@ func runStats(dir string, args []string) error {
 			Harness:        options.Harness,
 			Since:          options.Since,
 			StubToolOutput: options.Role == "",
-		}, progress)
+		}, os.Stderr)
 		if searchErr != nil {
 			// `mkdir …/idx.tmp: permission denied` names a path nobody chose and a
 			// syscall nobody can act on. index and search have worded this since
@@ -452,51 +333,14 @@ func loadSessionsNoIndex(harness string) []model.Session {
 }
 
 // writeStatsReport prints the report in the form that was asked for.
-func writeStatsReport(dir string, report stats.Report, ss []model.Session, a statsArgs, sshTip string) error {
-	jsonOut, card, cardPath, htmlPath, options := a.jsonOut, a.card, a.cardPath, a.htmlPath, a.options
-	if card && cardPath == "" {
-		printStatsCard(os.Stdout, report)
-		fmt.Fprintf(os.Stdout, "\n%s\n", "for a README or a post: deja stats --card deja-stats.svg")
-		if a.noIndex && report.TotalSessions > 0 && nothingWired() {
-			fmt.Fprintln(os.Stdout, noIndexInstallHint)
-		}
-		return nil
-	}
-	if cardPath != "" {
-		path, err := writeStatsCard(cardPath, report)
-		if err != nil {
-			return err
-		}
-		base := filepath.Base(path)
-		// Two destinations, and only one of them takes an SVG. A README
-		// renders it; X, Threads, Reddit and every chat app refuse it, which
-		// the reader found out after writing the post. The page converts it
-		// locally, in their own browser.
-		fmt.Fprintf(os.Stdout, "deja: card written to %s\n\nin a README:\n  [![deja](%s)](https://github.com/vshulcz/deja-vu)\n\nin a post, as a PNG:\n  https://vshulcz.github.io/deja-vu/card/\n", search.SafePath(path), search.SafePath(base))
-		return nil
-	}
-	if htmlPath != "" {
-		path, err := writeStatsHTML(htmlPath, report, stats.Filter(ss, options))
-		if err != nil {
-			return err
-		}
-		// The same sentence view and the card use, so the three files deja
-		// writes for sharing are reported one way.
-		fmt.Fprintf(os.Stdout, "deja: stats page written to %s\n", search.SafePath(path))
-		return nil
-	}
-	if jsonOut {
+func writeStatsReport(dir string, report stats.Report, _ []model.Session, a statsArgs, sshTip string) error {
+	if a.jsonOut {
 		enc := json.NewEncoder(os.Stdout)
 		enc.SetIndent("", "  ")
 		return enc.Encode(report)
 	}
 	printStatsMode(os.Stdout, report, a.noIndex)
-	// The screen says "wrapped for sharing" at the top and then never says how.
-	// `--card` draws the same numbers as one object — a terminal card, or an
-	// SVG with a path — and nobody finds a flag they were not told about.
-	// Only where there is something worth a picture.
 	if report.TotalSessions > 0 {
-		fmt.Fprintln(os.Stdout, "\n  As a card        deja stats --card")
 		if a.noIndex {
 			if nothingWired() {
 				fmt.Fprintln(os.Stdout, "\n  "+noIndexInstallHint)
@@ -853,24 +697,4 @@ func statColorOK(w io.Writer) bool {
 // "Busiest day" line below it rendered bold because that escape had no closer.
 func statHarnessTag(h string, color bool) string {
 	return harnesscolor.Tag(h, color)
-}
-
-// cardFileName keeps the card's name honest. The card is an SVG document, and
-// writing it into card.png produced a file GitHub serves as a PNG and every
-// browser refuses — while the command cheerfully printed the markdown to embed
-// it. A name that already says svg is left alone.
-func cardFileName(path string) (string, string) {
-	ext := filepath.Ext(path)
-	if strings.EqualFold(ext, ".svg") {
-		return path, ""
-	}
-	// Appending kept the wrong extension in the name: card.png became
-	// card.png.svg, an SVG named after a format it is not, and a script that
-	// went on to upload card.png found nothing there (#1056). Replace it, and
-	// say so once — silence is what made the first version confusing.
-	if ext != "" {
-		out := strings.TrimSuffix(path, ext) + ".svg"
-		return out, fmt.Sprintf("deja: the card is an SVG, so it goes to %s rather than %s\n", filepath.Base(out), filepath.Base(path))
-	}
-	return path + ".svg", ""
 }
