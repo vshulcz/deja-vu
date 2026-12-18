@@ -49,20 +49,20 @@ var recordOffsetsRefreshShare int64 = 16
 // its start, its middle and its end. A log rewritten under a table changes
 // at least one of them unless the rewrite reproduced those bytes exactly.
 func recordLogFingerprint(f *os.File, size int64) ([sha256.Size]byte, error) {
+	if size < 0 {
+		return [sha256.Size]byte{}, fmt.Errorf("%w: negative record log size %d", errCorruptIndex, size)
+	}
 	const window = 4096
 	h := sha256.New()
 	var lenb [8]byte
-	binary.LittleEndian.PutUint64(lenb[:], uint64(size)) //nolint:gosec // file sizes are non-negative
+	binary.LittleEndian.PutUint64(lenb[:], uint64(size))
 	h.Write(lenb[:])
 	buf := make([]byte, window)
 	for _, at := range []int64{0, size / 2, size - window} {
 		if at < 0 {
 			at = 0
 		}
-		n := int64(window)
-		if at+n > size {
-			n = size - at
-		}
+		n := min(int64(window), size-at)
 		if n <= 0 {
 			continue
 		}
@@ -282,9 +282,10 @@ func recordOffsetEntryAt(b []byte, dirStart, dataStart, i int) (uint64, int) {
 	return binary.LittleEndian.Uint64(b[p:]), int(rawOff) //nolint:gosec // bounded to remaining payload length above
 }
 
-// decodeRecordOffsetList decodes a count-prefixed delta-uvarint offset list at p.
-func decodeRecordOffsetList(b []byte, p int) ([]int64, bool) {
-	if p < 0 || p >= len(b) {
+// decodeRecordOffsetList decodes a count-prefixed delta-uvarint offset list at
+// p, rejecting deltas that overflow int64 or place an offset at or past maxOff.
+func decodeRecordOffsetList(b []byte, p int, maxOff int64) ([]int64, bool) {
+	if p < 0 || p >= len(b) || maxOff < 0 {
 		return nil, false
 	}
 	cnt, n := binary.Uvarint(b[p:])
@@ -295,12 +296,16 @@ func decodeRecordOffsetList(b []byte, p int) ([]int64, bool) {
 	offs := make([]int64, 0, cnt)
 	prev := int64(0)
 	for range cnt {
-		d, n := binary.Uvarint(b[p:])
-		if n <= 0 {
+		d, dn := binary.Uvarint(b[p:])
+		if dn <= 0 {
 			return nil, false
 		}
-		p += n
-		prev += int64(d) //nolint:gosec // deltas of ascending offsets
+		delta, ok := u64ToInt64(d)
+		if !ok || delta >= maxOff-prev {
+			return nil, false
+		}
+		p += dn
+		prev += delta
 		offs = append(offs, prev)
 	}
 	return offs, true
@@ -318,8 +323,8 @@ func recordOffsetsCover(dir string, f *os.File) (int64, bool) {
 	if _, err = io.ReadFull(tf, b[:]); err != nil || !bytes.Equal(b[:8], recordOffsetsMagic[:]) {
 		return 0, false
 	}
-	covered := int64(binary.LittleEndian.Uint64(b[8:])) //nolint:gosec // written from a non-negative size
-	if fi, statErr := f.Stat(); statErr != nil || fi.Size() < covered {
+	covered, covOK := u64ToInt64(binary.LittleEndian.Uint64(b[8:]))
+	if fi, statErr := f.Stat(); !covOK || statErr != nil || fi.Size() < covered {
 		return 0, false
 	}
 	got, err := recordLogFingerprint(f, covered)
@@ -358,18 +363,18 @@ func readRecordOffsetsFor(dir string, f *os.File, keys map[string]bool) (recordO
 		}
 		return recordOffsets{}, errNoRecordOffsets
 	}
-	covered := int64(binary.LittleEndian.Uint64(b[8:]))  //nolint:gosec // written from a non-negative size
-	records := int64(binary.LittleEndian.Uint64(b[16:])) //nolint:gosec // written from a non-negative count
+	covered, covOK := u64ToInt64(binary.LittleEndian.Uint64(b[8:]))
+	records, recOK := u64ToInt64(binary.LittleEndian.Uint64(b[16:]))
 	var fp [sha256.Size]byte
 	copy(fp[:], b[24:24+sha256.Size])
 	nkeys, dirStart, dataStart, ok := recordOffsetsDataStart(b)
-	if !ok || fi.Size() < covered {
+	if !ok || !covOK || !recOK || fi.Size() < covered {
 		if inReadOnlyBatch() {
 			storeBatchRecOffsets(dir, &batchRecordOffsets{missing: true, logPath: f.Name(), logSize: fi.Size()})
 		}
 		return recordOffsets{}, errNoRecordOffsets
 	}
-	if got, err := recordLogFingerprint(f, covered); err != nil || got != fp {
+	if got, fpErr := recordLogFingerprint(f, covered); fpErr != nil || got != fp {
 		if inReadOnlyBatch() {
 			storeBatchRecOffsets(dir, &batchRecordOffsets{missing: true, logPath: f.Name(), logSize: fi.Size()})
 		}
@@ -456,8 +461,8 @@ func decodeRecordOffsetsKeys(b []byte, covered, logSize, records int64, nkeys, d
 		if want != "" && key != want {
 			return true
 		}
-		offs, ok := decodeRecordOffsetList(b, p)
-		if !ok {
+		offs, listOK := decodeRecordOffsetList(b, p, covered)
+		if !listOK {
 			return false
 		}
 		out.byKey[key] = offs
@@ -551,11 +556,18 @@ func eachRecordForKeysByOffsetsHeadTail(f *os.File, dir string, t *recordTables,
 	// a long session cost.
 	var buf []byte
 	for i := 0; i < len(offs); {
+		start := offs[i]
+		if start < 0 || start >= ro.covered {
+			return false, nil
+		}
 		j := i + 1
-		for j < len(offs) && offs[j]-offs[j-1] <= spanGapMax && offs[j]-offs[i] < spanSizeMax {
+		for j < len(offs) &&
+			offs[j] >= offs[j-1] &&
+			offs[j] < ro.covered &&
+			offs[j]-offs[j-1] <= spanGapMax &&
+			offs[j]-start < spanSizeMax {
 			j++
 		}
-		start := offs[i]
 		size := int(offs[j-1]-start) + readAheadSize
 		if cap(buf) < size {
 			buf = make([]byte, size)
