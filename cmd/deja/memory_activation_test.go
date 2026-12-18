@@ -263,21 +263,13 @@ func TestHookToolExternalMCPWrappersAndToolInputCWD(t *testing.T) {
 		h := string(rune('1' + i))
 		writeClaudeFixture(t, filepath.Join(claudeRoot, enc, id+".jsonl"), id, []string{
 			`{"type":"user","sessionId":` + strconv.Quote(id) + `,"cwd":` + strconv.Quote(repoDir) + `,"timestamp":"2026-08-0` + h + `T10:00:00Z","message":{"role":"user","content":"adjust worker pool limit and run go test ./pkg/worker"}}`,
-			`{"type":"assistant","sessionId":` + strconv.Quote(id) + `,"cwd":` + strconv.Quote(repoDir) + `,"timestamp":"2026-08-0` + h + `T10:01:00Z","message":{"role":"assistant","content":[{"type":"tool_use","id":"e1","name":"Edit","input":{"file_path":` + strconv.Quote(poolFile) + `}},{"type":"text","text":"Keep PoolSize clamped in pkg/worker/pool.go; run go test ./pkg/worker -race before finishing."}]}}`,
+			`{"type":"assistant","sessionId":` + strconv.Quote(id) + `,"cwd":` + strconv.Quote(repoDir) + `,"timestamp":"2026-08-0` + h + `T10:01:00Z","message":{"role":"assistant","content":[{"type":"tool_use","id":"e1","name":"Edit","input":{"file_path":` + strconv.Quote(poolFile) + `}},{"type":"tool_use","id":"b1","name":"Bash","input":{"command":"go test ./pkg/worker"}},{"type":"text","text":"Keep PoolSize clamped in pkg/worker/pool.go; run go test ./pkg/worker -race before finishing."}]}}`,
 		})
 	}
-	// Seed repo memory mentioning go test ./pkg/worker so pre-command hint matches only inside repoDir.
-	ruleText := "Running go test ./pkg/worker requires -count=1 to bypass cached socket timing"
-	if _, err := sources.AddRepoEntries(repoDir, []sources.RepoEntry{{
-		ID:    sources.RepoEntryID("gotcha", ruleText),
-		Kind:  "gotcha",
-		Text:  ruleText,
-		Files: []string{"pkg/worker/pool.go"},
-		Date:  "2026-08-01",
-	}}); err != nil {
-		t.Fatalf("AddRepoEntries failed: %v", err)
-	}
+	// Seed a promoted accepted note mentioning both PoolSize/pkg/worker/pool.go and go test ./pkg/worker.
+	ruleText := "Edits to PoolSize in pkg/worker/pool.go: running go test ./pkg/worker requires -count=1 to bypass cached socket timing"
 	dir := os.Getenv("DEJA_INDEX_DIR")
+	seedPromotedNote(t, dir, "sess-pool-prev-1", "accepted", ruleText)
 	if err := index.Ensure(dir, "", true, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -457,7 +449,7 @@ func TestSessionEndRefreshCapturesConfirmedFixAndRuleCandidates(t *testing.T) {
 	t.Setenv("CLAUDE_PROJECT_DIR", repoDir)
 	runHookRefresh(dir)
 
-	if _, err := os.Stat(sources.RepoMemoryPath(repoDir)); !errors.Is(err, os.ErrNotExist) {
+	if _, err := os.Stat(filepath.Join(repoDir, ".deja", "memory.jsonl")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("runHookRefresh unexpectedly created .deja/memory.jsonl in untouched repo: err=%v", err)
 	}
 	if notes := sources.LoadNotes(); len(notes) != 0 {

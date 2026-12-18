@@ -39,7 +39,7 @@ func runEmbedContext(ctx context.Context, dir string, args []string, errOut io.W
 		}
 		return unknownFlag("embed", args[0], embedFlags)
 	}
-	if err := index.Ensure(dir, "", false, errOut); err != nil {
+	if err := index.Ensure(dir, "", false, errOut); err != nil { //nolint:contextcheck // index.Ensure takes no ctx; ctx cancels embed batching afterward
 		return err
 	}
 	client, err := embed.NewContext(ctx)

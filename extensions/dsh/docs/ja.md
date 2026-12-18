@@ -44,7 +44,7 @@ npx @vshulcz/deja-vu sources
 | `deja_remember` | 確定事項をプロジェクトメモとして保存 |
 
 - **`/deja <...>` スラッシュコマンド**：プロンプト欄から即座に履歴検索を実行できます。
-- **ホスト連携**：`deja install dsh-auto` や `dsh web`（さらに `tui`・`headless`・`sdk`）と統合され、YAML 設定で `autoRecall: false` にすれば自動注入を無効化できます。
+- **ホスト連携**：`deja install dsh-auto` や `dsh web`（さらに `tui`・`headless`・`sdk`）と統合され、YAML 設定で `autoRecall: false` にすれば自動注入を無効化できます（`autoFileNotes: true` / `autoFailureNotes: true` でファイル・失敗コマンド注記のみ維持可能）。
 
 ## 検索ショートカットと操作
 
@@ -93,4 +93,4 @@ node --test extensions/dsh/test/*.test.js
 
 [deja-vu](https://github.com/vshulcz/deja-vu) の一部です。MIT。
 
-<!-- source-sha256: c62e362820060fb7 -->
+<!-- source-sha256: 46c3ca834635bbab -->

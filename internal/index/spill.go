@@ -384,12 +384,57 @@ func (g *spillGroups) encode(seen map[string]bool) [][]byte {
 	return g.bufs
 }
 
+const maxSpillTokenBytes = 1 << 20
+
+// spillReader tracks the remaining byte budget of an open spill shard.
+// For plaintext shards rem is exact; for encrypted vault streams the
+// ciphertext is strictly larger than the plaintext, so rem is a strict upper
+// bound on remaining decoded bytes.
+type spillReader struct {
+	r   *bufio.Reader
+	rem int64
+}
+
+func (s *spillReader) Read(p []byte) (int, error) {
+	n, err := s.r.Read(p)
+	s.rem -= int64(n)
+	return n, err
+}
+
+func (s *spillReader) ReadByte() (byte, error) {
+	b, err := s.r.ReadByte()
+	if err == nil {
+		s.rem--
+	}
+	return b, err
+}
+
+func spillTokenLen(n uint64, rem int64) (int, error) {
+	v, ok := u64ToInt(n)
+	if !ok || v > maxSpillTokenBytes || rem < 0 || int64(v) > rem {
+		return 0, errors.New("spill token length exceeds bounds")
+	}
+	return v, nil
+}
+
+func spillPostingCount(count uint64, rem int64) (int, error) {
+	v, ok := u64ToInt(count)
+	if !ok || rem < 0 || int64(v) > rem/2 {
+		return 0, errors.New("spill posting count exceeds file size")
+	}
+	return v, nil
+}
+
 // readSpill turns one spill file back into token -> postings. The postings come
 // out in the order they were spilled; writeBucket sorts them anyway.
 func readSpill(f *os.File) (map[string][]posting, error) {
 	dek, err := indexDEKForFile(f.Name())
 	if err != nil {
 		return nil, err
+	}
+	fi, statErr := f.Stat()
+	if statErr != nil {
+		return nil, statErr
 	}
 	var src io.Reader = f
 	if len(dek) > 0 {
@@ -411,7 +456,7 @@ func readSpill(f *os.File) (map[string][]posting, error) {
 			src = io.MultiReader(bytes.NewReader(head[:n]), f)
 		}
 	}
-	r := bufio.NewReaderSize(src, 1<<16)
+	r := &spillReader{r: bufio.NewReaderSize(src, 1<<16), rem: fi.Size()}
 	lists := map[string][]posting{}
 	var tok []byte
 	for {
@@ -422,16 +467,24 @@ func readSpill(f *os.File) (map[string][]posting, error) {
 		if uErr != nil {
 			return nil, uErr
 		}
-		if uint64(cap(tok)) < n {
-			tok = make([]byte, n)
+		tokLen, tokErr := spillTokenLen(n, r.rem)
+		if tokErr != nil {
+			return nil, tokErr
 		}
-		tok = tok[:n]
+		if cap(tok) < tokLen {
+			tok = make([]byte, tokLen)
+		}
+		tok = tok[:tokLen]
 		if _, rErr := io.ReadFull(r, tok); rErr != nil {
 			return nil, rErr
 		}
-		count, err := binary.ReadUvarint(r)
-		if err != nil {
-			return nil, err
+		rawCount, cErr := binary.ReadUvarint(r)
+		if cErr != nil {
+			return nil, cErr
+		}
+		count, cntErr := spillPostingCount(rawCount, r.rem)
+		if cntErr != nil {
+			return nil, cntErr
 		}
 		// mapassign_faststr only copies the key when it is new, so a repeated
 		// token costs no allocation here.
@@ -439,13 +492,13 @@ func readSpill(f *os.File) (map[string][]posting, error) {
 		var off uint64
 		var sid uint32
 		for range count {
-			d, err := binary.ReadUvarint(r)
-			if err != nil {
-				return nil, err
+			d, dErr := binary.ReadUvarint(r)
+			if dErr != nil {
+				return nil, dErr
 			}
-			v, err := binary.ReadUvarint(r)
-			if err != nil {
-				return nil, err
+			v, vErr := binary.ReadUvarint(r)
+			if vErr != nil {
+				return nil, vErr
 			}
 			off += d
 			z := uint32(v >> 1)                                                       //nolint:gosec // zigzag reinterprets the bits

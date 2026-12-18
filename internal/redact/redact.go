@@ -492,7 +492,7 @@ var providerHints = []string{
 	"glpat-", "sk_", "rk_", "sk-", "gsk_", "xai-", "hf_", "npm_", "xox", "AIza",
 }
 
-func containsAnyFold(s string, hints []string) bool {
+func containsAny(s string, hints []string) bool {
 	for _, h := range hints {
 		if strings.Contains(s, h) {
 			return true
@@ -697,31 +697,17 @@ func hasAIzaProviderHint(s string) bool {
 // Text applies every rule.
 //
 // Colored output splits a secret with terminal escapes
-// (`TOKEN\x1b[0m=\x1b[33m<value>`): no rule matched it, and the display pass,
-// which strips them, printed the value whole. So text holding an escape is
-// read again without them, and that reading wins when it finds more. Text
-// with nothing behind its escapes keeps them, as the index keeps a transcript
-// as it found it.
+// (`TOKEN\x1b[0m=\x1b[33m<value>`) or 8-bit C1 string sequences: no rule
+// matched it, and the display pass, which strips them, printed the value
+// whole. So text holding one is read again without them, and that reading
+// wins when it finds more. Text with nothing behind its sequences keeps
+// them, as the index keeps a transcript as it found it.
 func Text(s string) (string, Counts) { return text(s, true) }
 
 // text is Text with the finders on or off; off is the plain regexes, which a
 // test holds the finders against.
 func text(s string, fast bool) (string, Counts) {
-	out, counts := textPass(s, nil, fast)
-	if strings.IndexByte(out, 0x1b) < 0 {
-		return out, counts
-	}
-	plain, more := textPass(StripEscapes(out), nil, fast)
-	if len(more) == 0 {
-		return out, counts
-	}
-	if counts == nil {
-		counts = Counts{}
-	}
-	for k, n := range more {
-		counts.Add(k, n)
-	}
-	return plain, counts
+	return textKinds(s, nil, fast)
 }
 
 var authHints = []string{"authorization"}
@@ -739,17 +725,41 @@ const pemBreak = `(?:[ \t]*\r?\n|(?:\\+r)?\\+n)[ \t]*`
 //
 // A nil allow set means every rule, so Text is this function with no filter and
 // the two cannot drift apart.
-func TextKinds(s string, allow map[string]bool) (string, Counts) { return textPass(s, allow, true) }
+func TextKinds(s string, allow map[string]bool) (string, Counts) {
+	return textKinds(s, allow, true)
+}
 
-func textPass(s string, allow map[string]bool, fast bool) (string, Counts) {
+func textKinds(s string, allow map[string]bool, fast bool) (string, Counts) {
 	if Disabled() || s == "" {
 		return s, Counts{}
 	}
-	out, counts := scanPass(s, allow, fast)
+	out, counts := redactKinds(s, allow, fast)
 	if counts == nil {
 		return out, Counts{}
 	}
 	return out, counts
+}
+
+func redactKinds(s string, allow map[string]bool, fast bool) (string, Counts) {
+	if allow != nil && len(allow) == 0 {
+		return s, nil
+	}
+	out, counts := scanPass(s, allow, fast)
+	stripped := stripTerminalSequences(out)
+	if stripped == out {
+		return out, counts
+	}
+	plain, more := scanPass(stripped, allow, fast)
+	if len(more) == 0 {
+		return out, counts
+	}
+	if counts == nil {
+		counts = Counts{}
+	}
+	for k, n := range more {
+		counts.Add(k, n)
+	}
+	return plain, counts
 }
 
 func scanPass(s string, allow map[string]bool, fast bool) (string, Counts) {
@@ -884,7 +894,7 @@ func redactAssignments(s, lower string, p *kindPass) string {
 	}
 	// Its own gate: the adjacency one cannot see a delimiter that is a few
 	// words away, which is the whole point of this pattern.
-	if strings.ContainsAny(s, ":=") && containsAnyFold(s, kvIntlHints) {
+	if strings.ContainsAny(s, ":=") && containsAny(lower, kvIntlHints) {
 		s = replaceSubmatch(s, genericKVIntlFillerRE, "[redacted:credential]", p, func(m []string) string {
 			return m[1] + m[2] + m[3] + m[4] + "[redacted:credential]" + closingQuote(m[4], m[6])
 		})

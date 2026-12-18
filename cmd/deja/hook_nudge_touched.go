@@ -917,9 +917,6 @@ func formatLocalizedTargetsLine(dir, cwd, prefix string, targets []string, skip 
 	var co string
 	if len(targets) == 1 {
 		co = fileHookCoChangeLineIn(cwd, primary, inScope)
-		if co == "" {
-			co = coupledCommitGuardForFiles(cwd, []string{primary})
-		}
 	}
 	ran := fileHookRanLineFor(dir, primary, inScope)
 	if ran == "" {

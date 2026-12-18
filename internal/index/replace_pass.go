@@ -979,6 +979,7 @@ func (rp *replacePass) commit() error {
 	// The command table is recomputed from the sessions this pass changed and
 	// the state the last one left, and an empty one removes the carried file,
 	// as a full build would not write it (#4441).
+	CaptureTeamAutopilot(rp.dir, rp.replacements)
 	fixSessions, fixKeys := fixSessionsForPass(rp.tmp, rp.old, rp.m, rp.replacements, rp.replaceKeys)
 	rp.replacements = nil
 	rp.readAhead = nil

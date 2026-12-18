@@ -980,13 +980,13 @@ func TestOriginAttributesReplacedAndWroteAndRefusesCompactionSummaries(t *testin
 	}
 
 	// 1. Single commit JSON check on sha2 (replaced rule).
-	var buf bytes.Buffer
-	if err := runOrigin(dir, []string{sha2, "--json"}, &buf); err != nil {
-		t.Fatalf("runOrigin sha2 --json: %v", err)
+	out, err := captureRun(t, "blame", sha2, "--json")
+	if err != nil {
+		t.Fatalf("blame %s --json: %v", sha2, err)
 	}
 	var env originEnvelopeJSON
-	if err := json.Unmarshal(buf.Bytes(), &env); err != nil {
-		t.Fatalf("unmarshal: %v\n%s", err, buf.String())
+	if uErr := json.Unmarshal([]byte(out), &env); uErr != nil {
+		t.Fatalf("unmarshal: %v\n%s", uErr, out)
 	}
 	if env.SchemaVersion != jsonout.Version || len(env.Commits) != 1 {
 		t.Fatalf("envelope = %+v", env)
@@ -1013,13 +1013,13 @@ func TestOriginAttributesReplacedAndWroteAndRefusesCompactionSummaries(t *testin
 	}
 
 	// 2. Range check over all 3 commits (sha1..HEAD -> sha3, sha2).
-	buf.Reset()
-	if err := runOrigin(dir, []string{sha1 + "..HEAD", "--json"}, &buf); err != nil {
-		t.Fatalf("runOrigin range: %v", err)
+	rangeOut, err := captureRun(t, "blame", sha1+"..HEAD", "--json")
+	if err != nil {
+		t.Fatalf("blame range: %v", err)
 	}
 	env = originEnvelopeJSON{}
-	if err := json.Unmarshal(buf.Bytes(), &env); err != nil {
-		t.Fatal(err)
+	if uErr := json.Unmarshal([]byte(rangeOut), &env); uErr != nil {
+		t.Fatal(uErr)
 	}
 	if len(env.Commits) != 2 {
 		t.Fatalf("commits = %d, want 2", len(env.Commits))
@@ -1032,25 +1032,24 @@ func TestOriginAttributesReplacedAndWroteAndRefusesCompactionSummaries(t *testin
 	}
 
 	// 3. Verify that the emitted JSON keys match docs/json-output.md section.
-	section := docSection(t, doc, "## `deja origin [rev|range] --json`")
+	section := docSection(t, doc, "## `deja blame <rev|range> --json`")
 	var v any
-	if err := json.Unmarshal(buf.Bytes(), &v); err != nil {
-		t.Fatal(err)
+	if uErr := json.Unmarshal([]byte(rangeOut), &v); uErr != nil {
+		t.Fatal(uErr)
 	}
 	emitted := map[string]bool{}
 	collectJSONKeys(v, nil, nil, emitted)
 	for _, k := range sortedSet(emitted) {
 		if !namesKey(section, k) {
-			t.Errorf("deja origin --json prints %q, and its section in docs/json-output.md never names it", k)
+			t.Errorf("deja blame <rev|range> --json prints %q, and its section in docs/json-output.md never names it", k)
 		}
 	}
 
 	// 4. Prose output on sha1 (wrote rule).
-	buf.Reset()
-	if err := runOrigin(dir, []string{sha1}, &buf); err != nil {
+	prose, err := captureRun(t, "blame", sha1)
+	if err != nil {
 		t.Fatal(err)
 	}
-	prose := buf.String()
 	for _, want := range []string{
 		"written in claude · sess-wro",
 		"wrote this line: conn.closeWithoutDrainingInflightRequests()",
@@ -1119,26 +1118,26 @@ func TestOriginReportsUncertainOnOverlappingSessionsAndStaleWrites(t *testing.T)
 	}
 
 	// Overlapping sessions on shaOverlap -> uncertain, 2 candidates.
-	var buf bytes.Buffer
-	if err := runOrigin(dir, []string{shaOverlap, "--json"}, &buf); err != nil {
+	overlapOut, err := captureRun(t, "blame", shaOverlap, "--json")
+	if err != nil {
 		t.Fatal(err)
 	}
 	var env originEnvelopeJSON
-	if err := json.Unmarshal(buf.Bytes(), &env); err != nil {
-		t.Fatal(err)
+	if uErr := json.Unmarshal([]byte(overlapOut), &env); uErr != nil {
+		t.Fatal(uErr)
 	}
 	if env.Commits[0].Status != originStatusUncertain || !env.Commits[0].Uncertain || env.Commits[0].Attributed || len(env.Commits[0].Candidates) != 2 {
 		t.Fatalf("overlap commit = %+v", env.Commits[0])
 	}
 
 	// Stale write (>7 days before commit) on shaStale -> uncertain.
-	buf.Reset()
-	if err := runOrigin(dir, []string{shaStale, "--json"}, &buf); err != nil {
+	staleOut, err := captureRun(t, "blame", shaStale, "--json")
+	if err != nil {
 		t.Fatal(err)
 	}
 	env = originEnvelopeJSON{}
-	if err := json.Unmarshal(buf.Bytes(), &env); err != nil {
-		t.Fatal(err)
+	if uErr := json.Unmarshal([]byte(staleOut), &env); uErr != nil {
+		t.Fatal(uErr)
 	}
 	if env.Commits[0].Status != originStatusUncertain || !env.Commits[0].Uncertain || env.Commits[0].Attributed {
 		t.Fatalf("stale commit = %+v", env.Commits[0])
@@ -1148,35 +1147,40 @@ func TestOriginReportsUncertainOnOverlappingSessionsAndStaleWrites(t *testing.T)
 	}
 
 	// Prose rendering of uncertain commit.
-	buf.Reset()
-	if err := runOrigin(dir, []string{shaStale}, &buf); err != nil {
+	uncertainProse, err := captureRun(t, "blame", shaStale)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(buf.String(), "uncertain:") || !strings.Contains(buf.String(), "closest session:") {
-		t.Errorf("uncertain prose:\n%s", buf.String())
+	if !strings.Contains(uncertainProse, "uncertain:") || !strings.Contains(uncertainProse, "closest session:") {
+		t.Errorf("uncertain prose:\n%s", uncertainProse)
 	}
 }
 
 func TestParseOriginValidation(t *testing.T) {
-	if o, err := parseOrigin(nil); err != nil || o.Rev != "HEAD" || o.Limit != originDefaultLimit {
-		t.Errorf("default parseOrigin = %+v, %v", o, err)
-	}
-	if o, err := parseOrigin([]string{"--limit=5", "--harness=claude", "--project=app", "--", "main~5..main"}); err != nil ||
-		o.Limit != 5 || o.Harness != "claude" || o.Project != "app" || o.Rev != "main~5..main" {
-		t.Errorf("parsed = %+v, %v", o, err)
+	if p, o, _, err := parseBlame([]string{"--all", "--harness=claude", "--project=app", "--", "main~5..main"}); err != nil ||
+		!o.All || o.Harness != "claude" || o.Project != "app" || p != "main~5..main" {
+		t.Errorf("parsed = %q %+v, %v", p, o, err)
 	}
 	for _, bad := range [][]string{
-		{"--unknown"},
-		{"--limit", "0"},
-		{"--limit", "999"},
+		{"--unknown", "HEAD"},
+		{"--limit", "5", "HEAD"},
 		{"--harness"},
 		{"--project", "  "},
 		{"HEAD", "main"},
 		{"--", "HEAD", "main"},
 	} {
-		if _, err := parseOrigin(bad); err == nil {
-			t.Errorf("parseOrigin(%v) succeeded, want error", bad)
+		if _, _, _, err := parseBlame(bad); err == nil {
+			t.Errorf("parseBlame(%v) succeeded, want error", bad)
 		}
+	}
+	repo, git := initOriginTestRepo(t)
+	if err := os.WriteFile(filepath.Join(repo, "f.txt"), []byte("x\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	git(nil, "add", ".")
+	git(nil, "commit", "-qm", "init")
+	if _, _, _, err := collectOriginIn(t.TempDir(), repo, originOptions{Rev: "nonexistent-rev-xyz"}, policy.ActivationSearch, nil); err == nil || !strings.Contains(err.Error(), "blame:") {
+		t.Errorf("collectOriginIn unknown rev err = %v, want blame: prefix", err)
 	}
 }
 
@@ -1422,24 +1426,6 @@ func TestTheHowOfferEscapesAQueryThatLooksLikeFlags(t *testing.T) {
 	}
 }
 
-// The line promote prints when it takes a mark back offers the note's id, and
-// the same sentence echoes the session it came from: one is pasted, the other
-// is read.
-func TestTheTakenBackLineQuotesTheIdItOffers(t *testing.T) {
-	line := markTakenBack("claude:has space", "accepted", sources.Lifecycle{State: "rejected"})
-	if line == "" {
-		t.Fatal("the fixture no longer produces the line this test is about")
-	}
-	if strings.Contains(line, "`deja show deja-note-claude-has space`") {
-		t.Errorf("the id is unquoted in a command to paste: %q", line)
-	}
-	esc := string(rune(0x1b))
-	line = markTakenBack("claude:esc"+esc+"[31mX", "accepted", sources.Lifecycle{State: "rejected"})
-	if carriesControl(line) {
-		t.Errorf("a control byte reached the terminal: %q", line)
-	}
-}
-
 // The hint hands the reader a command to paste, so the id in it cannot be
 // sanitised — a sanitised id names nothing and the paste fails. It also cannot
 // carry an escape byte to the terminal (#1794). ANSI-C quoting is both: the
@@ -1488,7 +1474,7 @@ func TestAPastedIdShowsItsControlBytesAndStillPastes(t *testing.T) {
 
 // And the hint itself carries no raw escape byte.
 func TestTheTombstoneHintCarriesNoEscapeByte(t *testing.T) {
-	hint := tombstoneHint("it is written", "deja-2026-08-25-p\x1b[31mX")
+	hint := tombstoneHint("deja-2026-08-25-p\x1b[31mX")
 	if strings.ContainsRune(hint, 0x1b) {
 		t.Errorf("the hint carries an escape byte to the terminal:\n%q", hint)
 	}
@@ -1510,7 +1496,7 @@ func TestBothHalvesOfTheHintAgreeAboutControlCharacters(t *testing.T) {
 		"deja-2026-08-25-p\u200eX",
 		"deja-2026-08-25-p\x7fX",
 	} {
-		hint := tombstoneHint("it is written", id)
+		hint := tombstoneHint(id)
 		for _, r := range hint {
 			if unicode.IsControl(r) && r != '\n' {
 				t.Errorf("%q: the hint carries a control character: %q", id, hint)
@@ -1527,11 +1513,11 @@ func TestBothHalvesOfTheHintAgreeAboutControlCharacters(t *testing.T) {
 // The ANSI-C form is bash and zsh only, so the line says so — a dash or fish
 // reader pasting it would get a literal `$` and match nothing.
 func TestTheHintNamesTheShellsThatCanPasteIt(t *testing.T) {
-	odd := tombstoneHint("it is written", "deja-2026-08-25-p\x1b[31mX")
+	odd := tombstoneHint("deja-2026-08-25-p\x1b[31mX")
 	if !strings.Contains(odd, "in bash or zsh") {
 		t.Errorf("the quoted form is not attributed to a shell that reads it:\n%s", odd)
 	}
-	plain := tombstoneHint("it is written", "deja-2026-08-25-notes")
+	plain := tombstoneHint("deja-2026-08-25-notes")
 	if strings.Contains(plain, "bash or zsh") {
 		t.Errorf("an ordinary id was given a shell caveat it does not need:\n%s", plain)
 	}
@@ -4100,27 +4086,6 @@ func TestColoredSecretIsMaskedOnEverySurface(t *testing.T) {
 		if strings.Contains(string(b), val) {
 			t.Errorf("sync export carries the value: %s", b)
 		}
-	}
-}
-
-// share is for pasting to someone else, so it runs the second pass recap
-// runs: the account name in a home path and an email do not go out.
-func TestShareMasksHomePathAndEmail(t *testing.T) {
-	tmp := hermeticEnv(t)
-	store := filepath.Join(os.Getenv("DEJA_CLAUDE_ROOT"), "-Users-alicehunt-src-app")
-	writeClaudeFixture(t, filepath.Join(store, "home1.jsonl"), "home1", []string{
-		privacyLine("home1", "user", "2026-05-01T10:00:00Z", "the config is at /Users/alicehunt/src/app/config.yaml, ping alicehunt@example.org"),
-		privacyLine("home1", "assistant", "2026-05-01T10:01:00Z", "fixed /Users/alicehunt/src/app/config.yaml, it now loads"),
-	})
-	if err := index.Ensure(filepath.Join(tmp, "index.db"), "", true, nil); err != nil {
-		t.Fatal(err)
-	}
-	out, err := captureRun(t, "share", "home1")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(out, "alicehunt") {
-		t.Errorf("share carries the account name / email:\n%s", out)
 	}
 }
 

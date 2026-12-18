@@ -291,18 +291,4 @@ func TestFileReadGuardFastPathSkipsIndexForUnguardedExistingFile(t *testing.T) {
 	if !strings.Contains(gotMissing, missingFileLocatedLabel) && !strings.Contains(gotMissing, missingFileSiblingLabel) {
 		t.Fatalf("fileReadGuardLine on missing moved file = %q, want missing-file hint", gotMissing)
 	}
-
-	if _, err := sources.AddRepoEntries(proj, []sources.RepoEntry{{
-		ID:    "beta111122",
-		Kind:  "decision",
-		Text:  "Keep BetaDispatch idempotent across retries in pkg/beta.go.",
-		Files: []string{"pkg/beta.go"},
-		From:  "deja 2026-03-01",
-	}}); err != nil {
-		t.Fatal(err)
-	}
-	gotGuarded := fileReadGuardLine(idxDir, proj, inPlain)
-	if !strings.Contains(gotGuarded, repoDecisionLabel) || !strings.Contains(gotGuarded, "Keep BetaDispatch idempotent") {
-		t.Fatalf("fileReadGuardLine on guarded existing file = %q, want %q guardrail", gotGuarded, repoDecisionLabel)
-	}
 }

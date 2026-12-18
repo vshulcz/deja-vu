@@ -30,6 +30,8 @@ var ansiRE = regexp.MustCompile("\x1b\\[[0-9;]*m")
 
 func visibleLen(s string) int { return len([]rune(ansiRE.ReplaceAllString(s, ""))) }
 
+func visibleText(s string) string { return ansiRE.ReplaceAllString(s, "") }
+
 var logoWanted = defaultLogoWanted
 
 // briefWanted answers a narrower question than logoWanted: can this reader take
