@@ -95,7 +95,7 @@ func writeDSHNotes() (string, error) {
 	dir := dshNotesDir()
 	if dshPackageIsOurs(dir) {
 		noteCreatedDirs(dir)
-		if err := os.MkdirAll(dir, 0o755); err != nil {
+		if err := installMkdirAll(dir); err != nil {
 			return "", err
 		}
 		files = append(files, []struct{ path, body string }{

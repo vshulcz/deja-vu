@@ -2,7 +2,6 @@ package main
 
 import (
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 
@@ -82,7 +81,7 @@ func installContinue(exe string, uninstall bool) (installResult, error) {
 	}
 
 	noteCreatedDirs(filepath.Dir(path))
-	if merr := os.MkdirAll(filepath.Dir(path), 0o755); merr != nil {
+	if merr := installMkdirAll(filepath.Dir(path)); merr != nil {
 		return installResult{}, merr
 	}
 	next = keepTrailingNewline(string(old), next)

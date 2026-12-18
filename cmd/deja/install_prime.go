@@ -97,7 +97,7 @@ func installPrimeExtension(exe string, uninstall bool) (installResult, error) {
 		return installResult{}, err
 	}
 	noteCreatedDirs(filepath.Dir(path))
-	if merr := os.MkdirAll(filepath.Dir(path), 0o755); merr != nil {
+	if merr := installMkdirAll(filepath.Dir(path)); merr != nil {
 		return installResult{}, merr
 	}
 	a, err := writeIfChanged(path, old, []byte(primeExtensionTS(exe)))
@@ -153,11 +153,20 @@ export default function (pi: any) {
   const cwdOf = () => sessionCwd || process.cwd();
   const scopeOf = () => cwdOf() + "\0" + (sessionID() || "default");
 
+  const warmupStatus = () => {
+    try {
+      const ext = JSON.parse(run(["hook-ext", "--host", "prime", "--op", "warmup-status"], "{}"));
+      return ext && ext.ok ? ext.output || "" : "";
+    } catch {
+      return "";
+    }
+  };
+
   // prime-agent keeps a footer status line: while the first index builds, that
   // is where the user can see it happening instead of wondering why recall is
   // quiet.
   const showBuild = (ctx: any) => {
-    const status = run(["warmup-status"], "");
+    const status = warmupStatus();
     if (status) {
       ctx.ui.setStatus("deja", status);
       return true;
@@ -239,7 +248,7 @@ export default function (pi: any) {
         });
         if (notifyWarmup) {
           toldBuilding = true;
-          ctx.ui.notify(run(["warmup-status"], ""), "info");
+          ctx.ui.notify(warmupStatus(), "info");
         }
       }
       const raw = run(["hook-prompt"], JSON.stringify({ prompt: event.prompt || "", session_id: sessionID(), transcript_path: sessionFile, cwd: cwdOf(), harness: "prime" }));

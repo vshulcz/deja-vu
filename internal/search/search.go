@@ -74,14 +74,15 @@ type searchJSONEnvelope struct {
 	// ranking and published under a label that means nothing matched: a
 	// caller counting recall reads this rather than dropping the answer
 	// (#3815). Omitted when none did, which is the ordinary relevance case.
-	Strict   int                 `json:"strict,omitempty"`
-	Capped   bool                `json:"capped,omitempty"`
-	Withheld int                 `json:"policy_withheld,omitempty"`
-	Hits     []Hit               `json:"hits"`
-	Fuzzy    bool                `json:"fuzzy,omitempty"`
-	Stemmed  bool                `json:"stemmed,omitempty"`
-	Semantic bool                `json:"semantic,omitempty"`
-	Variants map[string][]string `json:"variants,omitempty"`
+	Strict    int                 `json:"strict,omitempty"`
+	Capped    bool                `json:"capped,omitempty"`
+	Withheld  int                 `json:"policy_withheld,omitempty"`
+	Hits      []Hit               `json:"hits"`
+	TeamCards any                 `json:"team_cards,omitempty"`
+	Fuzzy     bool                `json:"fuzzy,omitempty"`
+	Stemmed   bool                `json:"stemmed,omitempty"`
+	Semantic  bool                `json:"semantic,omitempty"`
+	Variants  map[string][]string `json:"variants,omitempty"`
 }
 
 // Hit is one session that matched a search.

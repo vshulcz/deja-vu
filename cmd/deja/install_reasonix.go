@@ -214,7 +214,7 @@ func (st reasonixState) marshal() []byte {
 // reasonixPackageIsOurs reports whether a plugins/deja already on disk is one
 // deja wrote. A package someone else named deja is left where it is.
 func reasonixPackageIsOurs(manifestPath string) bool {
-	b, err := os.ReadFile(manifestPath)
+	b, err := installReadFile(manifestPath)
 	if err != nil {
 		return false
 	}
@@ -239,7 +239,7 @@ func reasonixPackageIsOurs(manifestPath string) bool {
 	// anything but deja.exe — a test binary, a renamed download — reads as
 	// someone else's. A package byte-identical to the copy deja keeps in its
 	// own directory is the one deja handed Reasonix.
-	own, err := os.ReadFile(filepath.Join(reasonixPluginSourceDir(), "reasonix-plugin.json"))
+	own, err := installReadFile(filepath.Join(reasonixPluginSourceDir(), "reasonix-plugin.json"))
 	return err == nil && bytes.Equal(own, b)
 }
 
@@ -249,7 +249,7 @@ func reasonixInstalledRuntime() bool {
 	if reasonixForeignPackage() {
 		return false
 	}
-	b, err := os.ReadFile(reasonixInstalledManifest())
+	b, err := installReadFile(reasonixInstalledManifest())
 	if err != nil {
 		return false
 	}
@@ -294,7 +294,7 @@ func reasonixRecordIsOurs(raw json.RawMessage, ourDir bool) bool {
 func reasonixInstalledMatches(files map[string][]byte) bool {
 	root := reasonixInstalledRoot()
 	for _, rel := range sortedPackagePaths(files) {
-		b, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(rel)))
+		b, err := installReadFile(filepath.Join(root, filepath.FromSlash(rel)))
 		if err != nil || !bytes.Equal(b, files[rel]) {
 			return false
 		}
@@ -345,7 +345,7 @@ func installReasonix(exe string, uninstall, auto bool) (installResult, error) {
 		return reasonixKeptOff(reasonixResult("unchanged", auto), off), nil
 	}
 	had := fileExists(manifest)
-	if cli := reasonixCLI(); cli != "" {
+	if cli := reasonixCLI(); !installDryRun && cli != "" {
 		if err := installReasonixViaCLI(cli, src); err != nil {
 			return installResult{}, err
 		}
@@ -359,7 +359,7 @@ func installReasonix(exe string, uninstall, auto bool) (installResult, error) {
 	} else if err := installReasonixByHand(files, st, off); err != nil {
 		return installResult{}, err
 	}
-	if !reasonixInstalledMatches(files) {
+	if !installDryRun && !reasonixInstalledMatches(files) {
 		return installResult{}, fmt.Errorf("%s does not hold the package deja wrote after the install", reasonixInstalledRoot())
 	}
 	action := "created"
@@ -520,14 +520,14 @@ func writePackageTree(dir string, files map[string][]byte) error {
 	noteCreatedDirs(dir)
 	for _, rel := range sortedPackagePaths(files) {
 		path := filepath.Join(dir, filepath.FromSlash(rel))
-		if b, err := os.ReadFile(path); err == nil && bytes.Equal(b, files[rel]) {
+		if b, err := installReadFile(path); err == nil && bytes.Equal(b, files[rel]) {
 			continue
 		}
 		noteCreatedDirs(filepath.Dir(path))
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		if err := installMkdirAll(filepath.Dir(path)); err != nil {
 			return err
 		}
-		if err := os.WriteFile(path, files[rel], 0o644); err != nil {
+		if err := installWriteFile(path, files[rel], 0o644); err != nil {
 			return err
 		}
 	}

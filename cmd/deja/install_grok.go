@@ -33,7 +33,7 @@ func installGrokUserSettings(exe string, uninstall bool) (installResult, error) 
 		return installResult{Path: path, Action: "unchanged"}, nil
 	}
 	noteCreatedDirs(filepath.Dir(path))
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+	if err := installMkdirAll(filepath.Dir(path)); err != nil {
 		return installResult{}, err
 	}
 	a, werr := writeIfChanged(path, old, next)

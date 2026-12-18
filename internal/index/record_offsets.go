@@ -49,20 +49,20 @@ var recordOffsetsRefreshShare int64 = 16
 // its start, its middle and its end. A log rewritten under a table changes
 // at least one of them unless the rewrite reproduced those bytes exactly.
 func recordLogFingerprint(f *os.File, size int64) ([sha256.Size]byte, error) {
+	if size < 0 {
+		return [sha256.Size]byte{}, fmt.Errorf("%w: negative record log size %d", errCorruptIndex, size)
+	}
 	const window = 4096
 	h := sha256.New()
 	var lenb [8]byte
-	binary.LittleEndian.PutUint64(lenb[:], uint64(size)) //nolint:gosec // file sizes are non-negative
+	binary.LittleEndian.PutUint64(lenb[:], uint64(size))
 	h.Write(lenb[:])
 	buf := make([]byte, window)
 	for _, at := range []int64{0, size / 2, size - window} {
 		if at < 0 {
 			at = 0
 		}
-		n := int64(window)
-		if at+n > size {
-			n = size - at
-		}
+		n := min(int64(window), size-at)
 		if n <= 0 {
 			continue
 		}
@@ -97,39 +97,65 @@ func scanRecordOffsets(f *os.File, t *recordTables, start, end int64, into map[s
 		return 0, err
 	}
 	r := bufio.NewReaderSize(io.LimitReader(f, end-start), 1024*1024)
+	n, scanned, err := scanRecordOffsetsRange(r, t, start, end, nil, into)
+	if err != nil {
+		return 0, err
+	}
+	atomic.AddInt64(&recordOffsetsScanned, scanned)
+	return n, nil
+}
+
+const maxCopyCheckTailWalkBytes int64 = 256 << 20
+
+// scanRecordOffsetsTail scans headers in [start, end) without mutating f's
+// cursor or recordOffsetsScanned, appending live offsets whose key is in want
+// (or all live keys when want is nil).
+func scanRecordOffsetsTail(f *os.File, t *recordTables, start, end int64, want map[string]bool, into map[string][]int64) (int64, error) {
+	if start >= end {
+		return 0, nil
+	}
+	sr := io.NewSectionReader(f, start, end-start)
+	bufSize := int(min(max(end-start, 4096), 1024*1024))
+	r := bufio.NewReaderSize(sr, bufSize)
+	n, _, err := scanRecordOffsetsRange(r, t, start, end, want, into)
+	return n, err
+}
+
+func scanRecordOffsetsRange(r *bufio.Reader, t *recordTables, start, end int64, want map[string]bool, into map[string][]int64) (int64, int64, error) {
 	off := start
 	dead := t.deadFrom(start)
 	var n, scanned int64
 	var hdr [4]byte
 	for off < end {
 		if _, err := io.ReadFull(r, hdr[:]); err != nil {
-			return 0, err
+			return 0, 0, err
 		}
 		size := int64(binary.LittleEndian.Uint32(hdr[:]))
 		if size > maxRecordSize {
-			return 0, fmt.Errorf("%w: record length %d exceeds cap", errCorruptIndex, size)
+			return 0, 0, fmt.Errorf("%w: record length %d exceeds cap", errCorruptIndex, size)
 		}
 		head, err := r.Peek(int(min(size, binary.MaxVarintLen64)))
 		if err != nil && len(head) == 0 {
-			return 0, err
+			return 0, 0, err
 		}
 		kid, un := binary.Uvarint(head)
 		if un <= 0 {
-			return 0, errShortRecord
+			return 0, 0, errShortRecord
 		}
 		if !dead.at(off) {
 			key := t.lookup(kid)
-			into[key] = append(into[key], off)
-			n++
+			if want == nil || want[key] {
+				into[key] = append(into[key], off)
+				n++
+			}
 		}
 		if _, err := r.Discard(int(size)); err != nil {
-			return 0, err
+			return 0, 0, err
 		}
 		off += 4 + size
 		scanned++
 	}
-	atomic.AddInt64(&recordOffsetsScanned, scanned)
-	return n, nil
+	return n, scanned, nil
 }
 
 // recordOffsetsScanned counts the records walked to build offset tables; a
@@ -256,9 +282,10 @@ func recordOffsetEntryAt(b []byte, dirStart, dataStart, i int) (uint64, int) {
 	return binary.LittleEndian.Uint64(b[p:]), int(rawOff) //nolint:gosec // bounded to remaining payload length above
 }
 
-// decodeRecordOffsetList decodes a count-prefixed delta-uvarint offset list at p.
-func decodeRecordOffsetList(b []byte, p int) ([]int64, bool) {
-	if p < 0 || p >= len(b) {
+// decodeRecordOffsetList decodes a count-prefixed delta-uvarint offset list at
+// p, rejecting deltas that overflow int64 or place an offset at or past maxOff.
+func decodeRecordOffsetList(b []byte, p int, maxOff int64) ([]int64, bool) {
+	if p < 0 || p >= len(b) || maxOff < 0 {
 		return nil, false
 	}
 	cnt, n := binary.Uvarint(b[p:])
@@ -269,12 +296,16 @@ func decodeRecordOffsetList(b []byte, p int) ([]int64, bool) {
 	offs := make([]int64, 0, cnt)
 	prev := int64(0)
 	for range cnt {
-		d, n := binary.Uvarint(b[p:])
-		if n <= 0 {
+		d, dn := binary.Uvarint(b[p:])
+		if dn <= 0 {
 			return nil, false
 		}
-		p += n
-		prev += int64(d) //nolint:gosec // deltas of ascending offsets
+		delta, ok := u64ToInt64(d)
+		if !ok || delta >= maxOff-prev {
+			return nil, false
+		}
+		p += dn
+		prev += delta
 		offs = append(offs, prev)
 	}
 	return offs, true
@@ -292,8 +323,8 @@ func recordOffsetsCover(dir string, f *os.File) (int64, bool) {
 	if _, err = io.ReadFull(tf, b[:]); err != nil || !bytes.Equal(b[:8], recordOffsetsMagic[:]) {
 		return 0, false
 	}
-	covered := int64(binary.LittleEndian.Uint64(b[8:])) //nolint:gosec // written from a non-negative size
-	if fi, statErr := f.Stat(); statErr != nil || fi.Size() < covered {
+	covered, covOK := u64ToInt64(binary.LittleEndian.Uint64(b[8:]))
+	if fi, statErr := f.Stat(); !covOK || statErr != nil || fi.Size() < covered {
 		return 0, false
 	}
 	got, err := recordLogFingerprint(f, covered)
@@ -332,18 +363,18 @@ func readRecordOffsetsFor(dir string, f *os.File, keys map[string]bool) (recordO
 		}
 		return recordOffsets{}, errNoRecordOffsets
 	}
-	covered := int64(binary.LittleEndian.Uint64(b[8:]))  //nolint:gosec // written from a non-negative size
-	records := int64(binary.LittleEndian.Uint64(b[16:])) //nolint:gosec // written from a non-negative count
+	covered, covOK := u64ToInt64(binary.LittleEndian.Uint64(b[8:]))
+	records, recOK := u64ToInt64(binary.LittleEndian.Uint64(b[16:]))
 	var fp [sha256.Size]byte
 	copy(fp[:], b[24:24+sha256.Size])
 	nkeys, dirStart, dataStart, ok := recordOffsetsDataStart(b)
-	if !ok || fi.Size() < covered {
+	if !ok || !covOK || !recOK || fi.Size() < covered {
 		if inReadOnlyBatch() {
 			storeBatchRecOffsets(dir, &batchRecordOffsets{missing: true, logPath: f.Name(), logSize: fi.Size()})
 		}
 		return recordOffsets{}, errNoRecordOffsets
 	}
-	if got, err := recordLogFingerprint(f, covered); err != nil || got != fp {
+	if got, fpErr := recordLogFingerprint(f, covered); fpErr != nil || got != fp {
 		if inReadOnlyBatch() {
 			storeBatchRecOffsets(dir, &batchRecordOffsets{missing: true, logPath: f.Name(), logSize: fi.Size()})
 		}
@@ -362,6 +393,52 @@ func readRecordOffsetsFor(dir string, f *os.File, keys map[string]bool) (recordO
 		})
 	}
 	return decodeRecordOffsetsKeys(b, covered, fi.Size(), records, nkeys, dirStart, dataStart, keys)
+}
+
+// readRecordOffsetsWithTailFor reads recoffsets.bin for keys and, when a
+// bounded uncovered tail exists in records.bin, extends ro.byKey up to
+// ro.logSize by scanning only record headers in [ro.covered, ro.logSize).
+func readRecordOffsetsWithTailFor(dir string, f *os.File, t *recordTables, keys map[string]bool) (recordOffsets, error) {
+	ro, err := readRecordOffsetsFor(dir, f, keys)
+	if err != nil || ro.covered >= ro.logSize {
+		return ro, err
+	}
+	if ro.logSize-ro.covered > maxCopyCheckTailWalkBytes {
+		return recordOffsets{}, errNoRecordOffsets
+	}
+	if inReadOnlyBatch() {
+		tail, tailN, ok := batchRecOffsetsTail(dir, f.Name(), ro.logSize, ro.covered)
+		if !ok {
+			tail = map[string][]int64{}
+			var terr error
+			tailN, terr = scanRecordOffsetsTail(f, t, ro.covered, ro.logSize, nil, tail)
+			if terr != nil {
+				return recordOffsets{}, errNoRecordOffsets
+			}
+			storeBatchRecOffsetsTail(dir, f.Name(), ro.logSize, ro.covered, tailN, tail)
+		}
+		if keys == nil {
+			for k, offs := range tail {
+				ro.byKey[k] = append(ro.byKey[k], offs...)
+			}
+		} else {
+			for k := range keys {
+				if offs := tail[k]; len(offs) > 0 {
+					ro.byKey[k] = append(ro.byKey[k], offs...)
+				}
+			}
+		}
+		ro.records += tailN
+		ro.covered = ro.logSize
+		return ro, nil
+	}
+	tailN, terr := scanRecordOffsetsTail(f, t, ro.covered, ro.logSize, keys, ro.byKey)
+	if terr != nil {
+		return recordOffsets{}, errNoRecordOffsets
+	}
+	ro.records += tailN
+	ro.covered = ro.logSize
+	return ro, nil
 }
 
 func decodeRecordOffsetsKeys(b []byte, covered, logSize, records int64, nkeys, dirStart, dataStart int, keys map[string]bool) (recordOffsets, error) {
@@ -384,8 +461,8 @@ func decodeRecordOffsetsKeys(b []byte, covered, logSize, records int64, nkeys, d
 		if want != "" && key != want {
 			return true
 		}
-		offs, ok := decodeRecordOffsetList(b, p)
-		if !ok {
+		offs, listOK := decodeRecordOffsetList(b, p, covered)
+		if !listOK {
 			return false
 		}
 		out.byKey[key] = offs
@@ -479,11 +556,18 @@ func eachRecordForKeysByOffsetsHeadTail(f *os.File, dir string, t *recordTables,
 	// a long session cost.
 	var buf []byte
 	for i := 0; i < len(offs); {
+		start := offs[i]
+		if start < 0 || start >= ro.covered {
+			return false, nil
+		}
 		j := i + 1
-		for j < len(offs) && offs[j]-offs[j-1] <= spanGapMax && offs[j]-offs[i] < spanSizeMax {
+		for j < len(offs) &&
+			offs[j] >= offs[j-1] &&
+			offs[j] < ro.covered &&
+			offs[j]-offs[j-1] <= spanGapMax &&
+			offs[j]-start < spanSizeMax {
 			j++
 		}
-		start := offs[i]
 		size := int(offs[j-1]-start) + readAheadSize
 		if cap(buf) < size {
 			buf = make([]byte, size)

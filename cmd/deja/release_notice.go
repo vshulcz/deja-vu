@@ -30,7 +30,7 @@ const releaseNoticeInterval = 24 * time.Hour
 // whose whole job is the upgrade: a second line there would only repeat them.
 // `-v` is not here: it is a search for "-v", not a version flag.
 var releaseNoticeSkips = map[string]bool{
-	"update": true, "doctor": true, "audit": true, "status": true, "version": true, "--version": true, "-version": true,
+	"update": true, "doctor": true, "version": true, "--version": true, "-version": true,
 }
 
 // harnessRunCommand is a command an agent or its harness starts, never a
@@ -39,10 +39,25 @@ var releaseNoticeSkips = map[string]bool{
 // terminal and a GET to GitHub went out from the MCP server (#5053).
 func harnessRunCommand(name string) bool {
 	switch name {
-	case "mcp", "reasonix-ext", "statusline", "warmup", "warmup-status":
+	case "mcp", "reasonix-ext", "statusline", "sync-timer":
 		return true
 	}
 	return strings.HasPrefix(name, "hook-")
+}
+
+func suppressReleaseNoticeArgs(args []string) bool {
+	if len(args) >= 2 && args[0] == "team" && args[1] == "sync" {
+		return true
+	}
+	for _, a := range args {
+		if a == "--" {
+			return false
+		}
+		if a == framedFlag || a == "--json" || a == "-json" {
+			return true
+		}
+	}
+	return false
 }
 
 // releaseStamp sits next to the index as `<index dir>.release`. Looked is the
@@ -93,7 +108,10 @@ func startReleaseNotice(args []string, interactive bool, dir string, now time.Ti
 	if !interactive || os.Getenv(releaseNoticeOff) != "" {
 		return nil
 	}
-	if len(args) > 0 && (releaseNoticeSkips[args[0]] || harnessRunCommand(args[0])) {
+	if suppressReleaseNoticeArgs(args) {
+		return nil
+	}
+	if len(args) > 0 && (releaseNoticeSkips[args[0]] || harnessRunCommand(args[0]) || retiredCommandError(args) != nil) {
 		return nil
 	}
 	// Without a home the index dir is relative, and the stamp would land in

@@ -232,6 +232,7 @@ func Print(w io.Writer, hits []Hit, o Options) {
 			Capped:         o.Capped,
 			Withheld:       o.PolicyWithheld,
 			Hits:           hits,
+			TeamCards:      o.TeamCards,
 			Fuzzy:          o.Fuzzy,
 			Stemmed:        o.Stemmed,
 			Semantic:       o.Semantic,
@@ -631,12 +632,16 @@ func RelevanceHitsWeighted(ss []model.Session, terms []string, idf map[string]fl
 		best := make([]msgScore, 0, 8)
 		found := make([]bool, len(terms))
 		var pos []int
+		bp := getLowerBuf()
+		lowBuf := *bp
 		for mi, m := range s.Messages {
 			// The same rule the scoring loop applies: a transcript's record of
 			// a call to deja is not something anyone said, and this tier is
 			// where the live miss came through — the scoring loop was fixed
 			// first and the hit arrived here instead (#2067).
-			low := lower(withoutOwnCallLog(m.Text))
+			var low string
+			low, lowBuf = lowerInto(withoutOwnCallLog(m.Text), lowBuf)
+			*bp = lowBuf
 			pos, _ = set.match(low, found, pos)
 			distinct := 0
 			weighted := 0.0
@@ -661,6 +666,7 @@ func RelevanceHitsWeighted(ss []model.Session, terms []string, idf map[string]fl
 					m.Role == "user"})
 			}
 		}
+		putLowerBuf(bp)
 		for _, b := range best {
 			hit.matched = append(hit.matched, b.idx)
 		}

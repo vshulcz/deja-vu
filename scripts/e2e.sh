@@ -36,9 +36,8 @@ $D "frobnicator bug" | grep -q "frobnicator" || fail "multi-word"
 [ ! -e /tmp/deja-e2e-no.db ] || fail "stray opencode.db created"
 # empty result message
 $D zzqqxx 2>&1 | grep -q "no matches" || fail "empty-result message"
-# last + sources + version + help
+# last + version + help
 $D last 5 | grep -q "claude" || fail "last"
-$D sources | grep -q "claude" || fail "sources"
 $D version | grep -q "deja" || fail "version"
 $D help | grep -q "Usage" || fail "help"
 # bare deja into a pipe is a short welcome that points at the full list (#4621)
@@ -49,7 +48,7 @@ $D ctx frobnicator | grep -q "deja context" || fail "ctx"
 $D --json frobnicator | head -1 | grep -q '^{"schema_version"' || fail "json envelope"
 $D --json frobnicator | head -1 | grep -q '"tier":"exact"' || fail "json match"
 # mcp handshake + tools/list + recall
-printf '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"e2e","version":"0"}}}\n{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}\n{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"recall","arguments":{"query":"frobnicator"}}}\n' \
+printf '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"e2e","version":"0"}}}\n{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}\n{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"deja","arguments":{"mode":"recall","q":"frobnicator"}}}\n' \
   | $D mcp > /tmp/deja-e2e-mcp.out
 grep -q '"name":"deja"' /tmp/deja-e2e-mcp.out || fail "mcp tools/list"
 tail -1 /tmp/deja-e2e-mcp.out | grep -q "frobnicator" || fail "mcp recall"
@@ -82,5 +81,38 @@ mkdir -p "$A/.claude"
 printf '{}\n' > "$A/.claude/settings.json"
 HOME="$A" USERPROFILE="$A" $D install --auto >/dev/null 2>&1 || fail "install --auto"
 HOME="$A" USERPROFILE="$A" $D doctor | grep -q "claude-code  wired" || fail "doctor disagrees with install --auto"
+
+# team memory: init --bare, remember --scope team, sync, recall --scope team, status
+TEAM_TMP="$(mktemp -d)"
+TEAM_HOME="$TEAM_TMP/home"
+TEAM_REPO="$TEAM_TMP/repo"
+TEAM_BARE="$TEAM_TMP/team.git"
+mkdir -p "$TEAM_HOME/.config/deja" "$TEAM_HOME/.local/share/deja/teams" "$TEAM_HOME/.cache" "$TEAM_REPO"
+git -C "$TEAM_REPO" init >/dev/null 2>&1
+git -C "$TEAM_REPO" config user.name "Alice Tester"
+git -C "$TEAM_REPO" config user.email "alice@example.com"
+git -C "$TEAM_REPO" remote add origin "https://git.example.com/acme/e2e.git"
+printf 'package e2e\n' > "$TEAM_REPO/main.go"
+git -C "$TEAM_REPO" add main.go
+git -C "$TEAM_REPO" commit -m "chore: init" >/dev/null
+(
+  cd "$TEAM_REPO"
+  export HOME="$TEAM_HOME" USERPROFILE="$TEAM_HOME" \
+    XDG_CONFIG_HOME="$TEAM_HOME/.config" XDG_DATA_HOME="$TEAM_HOME/.local/share" XDG_CACHE_HOME="$TEAM_HOME/.cache" \
+    DEJA_INDEX_DIR="$TEAM_TMP/index.db" \
+    DEJA_NOTES_FILE="$TEAM_TMP/notes.jsonl" \
+    DEJA_TEAMS_FILE="$TEAM_HOME/.config/deja/teams.json" \
+    DEJA_TEAMS_DIR="$TEAM_HOME/.local/share/deja/teams" \
+    DEJA_TEAM_STATE_DIR="$TEAM_HOME/.local/share/deja/teams/.state" \
+    GIT_TERMINAL_PROMPT=0 \
+    GIT_AUTHOR_NAME="Alice Tester" GIT_AUTHOR_EMAIL="alice@example.com" \
+    GIT_COMMITTER_NAME="Alice Tester" GIT_COMMITTER_EMAIL="alice@example.com"
+  $D team init --bare "$TEAM_BARE" --team e2e-eng --member alice --json | grep -q '"id": "e2e-eng"' || fail "team init"
+  $D remember --scope team --kind decision --topic db-pool "cap pg pool at 20" | grep -q 'remembered team decision card team:' || fail "remember team"
+  $D team sync | grep -q 'synced team e2e-eng' || fail "team sync"
+  $D recall --scope team "pg pool" | grep -q 'cap pg pool at 20' || fail "recall team"
+  $D team status | grep -q 'team e2e-eng' || fail "team status"
+) || fail "team e2e"
+rm -rf "$TEAM_TMP"
 
 echo "e2e OK"

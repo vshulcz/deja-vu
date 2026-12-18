@@ -2,10 +2,7 @@ package main
 
 import (
 	"context"
-	"encoding/json"
-	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -25,16 +22,8 @@ import (
 	"github.com/vshulcz/deja-vu/internal/sources"
 )
 
-// `deja repo candidates` proposes entries for the repository from this
-// project's history and writes nothing. Three sources, best first: notes the
-// person promoted (accepted is a decision, rejected stays rejected), notes they
-// remembered, and what sessions said, read with the detectors deja already
-// runs: a reversal ("reverted the cache, it broke ordering") is a dropped
-// approach, a session's settled conclusion a decision. The last two are
-// guesses, which is why the person picks.
-
-var repoCandidateFlags = []string{"--json", "--limit", "--since"}
-
+// repoCandidate represents a project-history entry proposed from notes or
+// settled session decisions.
 type repoCandidate struct {
 	ID       string   `json:"id"`
 	Kind     string   `json:"kind"`
@@ -45,107 +34,9 @@ type repoCandidate struct {
 	From     string   `json:"from,omitempty"`
 	Source   string   `json:"source"`
 	Session  string   `json:"session,omitempty"`
-	InFile   bool     `json:"in_file,omitempty"`
 	Refused  string   `json:"refused,omitempty"`
 	tier     int
 	at       time.Time
-}
-
-func runRepoCandidates(dir string, w io.Writer, args []string) error {
-	asJSON := false
-	limit := 30
-	var since time.Duration
-	args = splitKnownValueFlags(args, "--limit", "--since")
-	for i := 0; i < len(args); i++ {
-		switch args[i] {
-		case "--json":
-			asJSON = true
-		case "--limit":
-			if i+1 >= len(args) || strings.TrimSpace(args[i+1]) == "" {
-				return errors.New("repo candidates: --limit needs value")
-			}
-			i++
-			n, err := strconv.Atoi(args[i])
-			if err != nil || n <= 0 {
-				return fmt.Errorf("repo candidates: --limit wants a positive number, got %q", args[i])
-			}
-			limit = n
-		case "--since":
-			if i+1 >= len(args) || strings.TrimSpace(args[i+1]) == "" {
-				return errors.New("repo candidates: --since needs value")
-			}
-			i++
-			d, err := parseDur(args[i])
-			if err != nil {
-				return err
-			}
-			since = d
-		default:
-			// repo candidates takes no positional words; a bare token is a
-			// typo, not a flag (#6427).
-			if !strings.HasPrefix(args[i], "-") {
-				return fmt.Errorf("repo candidates: unexpected argument %q — `deja repo candidates --help` lists its flags", args[i])
-			}
-			return unknownFlag("repo candidates", args[i], repoCandidateFlags)
-		}
-	}
-	root, err := repoCheckout()
-	if err != nil {
-		return err
-	}
-	if err = index.Ensure(dir, "", false, os.Stderr); err != nil {
-		return ensureError(dir, err)
-	}
-	cands, err := collectRepoCandidates(dir, root, since, limit)
-	if err != nil {
-		return err
-	}
-	if asJSON {
-		if cands == nil {
-			cands = []repoCandidate{}
-		}
-		enc := json.NewEncoder(w)
-		enc.SetEscapeHTML(false)
-		return enc.Encode(cands)
-	}
-	name := sources.ClaudeProjectName(root)
-	if len(cands) == 0 {
-		fmt.Fprintf(w, "no candidates for %s in your history — `deja repo add \"...\"` writes one by hand\n", search.SafeLine(name))
-		return nil
-	}
-	fmt.Fprintf(w, "%d candidate%s for %s, best first. nothing is written until you pick\n", len(cands), pluralS(len(cands)), search.SafeLine(name))
-	for i, c := range cands {
-		mark := ""
-		switch {
-		case c.InFile:
-			mark = "  [already in " + repoFileShown + "]"
-		case c.Refused != "":
-			mark = "  [refused: " + c.Refused + "]"
-		}
-		var meta []string
-		if len(c.Files) > 0 {
-			shown := c.Files
-			if len(shown) > 2 {
-				shown = shown[:2]
-			}
-			fileStr := strings.Join(shown, ", ")
-			if len(c.Files) > 2 {
-				fileStr += fmt.Sprintf(" +%d", len(c.Files)-2)
-			}
-			meta = append(meta, fileStr)
-		}
-		if c.Commit != "" {
-			meta = append(meta, "@"+c.Commit)
-		}
-		from := c.Source
-		if c.From != "" {
-			from += ", " + c.From
-		}
-		meta = append(meta, from)
-		fmt.Fprintf(w, "%2d. %s %-8s %s  (%s)%s\n", i+1, c.ID, c.Kind, search.SafeLine(c.Text), search.SafeLine(strings.Join(meta, " · ")), mark)
-	}
-	fmt.Fprintln(w, "add the ones that hold for everyone: deja repo add <n|id>...  (or `deja repo init` for the top picks)")
-	return nil
 }
 
 // repoCandidateScope returns the matching project name candidates and scope predicate for root.
@@ -185,7 +76,7 @@ func collectRepoCandidatesWithSession(dir, root string, since time.Duration, lim
 	allowed := repoCandidateAllowed(pol, policy.ActivationSearch)
 	var out []repoCandidate
 	add := func(c repoCandidate) {
-		text, _, err := repoSafeText(c.Text)
+		text, err := repoSafeText(c.Text)
 		if err != nil {
 			c.Refused = err.Error()
 			c.Text = search.SafeLine(squeezeTrim(c.Text, 120))
@@ -289,25 +180,13 @@ func collectRepoCandidatesWithSession(dir, root string, since time.Duration, lim
 		})
 	}
 	enrichRepoCandidateFilesAndCommits(dir, root, out)
-	return sortAndDedupeRepoCandidates(root, out, since, limit), nil
+	return sortAndDedupeRepoCandidates(out, since, limit), nil
 }
 
-func sortAndDedupeRepoCandidates(root string, out []repoCandidate, since time.Duration, limit int) []repoCandidate {
+func sortAndDedupeRepoCandidates(out []repoCandidate, since time.Duration, limit int) []repoCandidate {
 	var cutoff time.Time
 	if since > 0 {
 		cutoff = time.Now().Add(-since)
-	}
-	in := map[string]bool{}
-	inText := map[string]bool{}
-	inPrefix := map[string]bool{}
-	if entries, _, err := sources.ReadRepoMemory(sources.RepoMemoryPath(root)); err == nil {
-		for _, e := range entries {
-			in[e.ID] = true
-			inText[sources.RepoEntryID("", e.Text)] = true
-			if pkey := repoCandidatePrefixKey(e.Kind, e.Text); pkey != "" {
-				inPrefix[pkey] = true
-			}
-		}
 	}
 	sort.SliceStable(out, repoCandidateLess(out))
 	seen := map[string]int{}
@@ -338,7 +217,6 @@ func sortAndDedupeRepoCandidates(root string, out []repoCandidate, since time.Du
 			perSessionKind[sk]++
 			perSessionTotal[c.Session]++
 		}
-		c.InFile = in[c.ID] || inText[tkey] || (pkey != "" && inPrefix[pkey])
 		if c.Sessions <= 0 {
 			c.Sessions = 1
 		}
@@ -630,7 +508,8 @@ func emitSessionConclusions(m index.SessionMeta, st *repoEpState, fallbackFiles 
 		return
 	}
 	s := model.Session{ID: m.ID, Harness: m.Harness, Project: m.Project, Messages: msgs}
-	for _, d := range digest.SubstantialConclusions(s, promoteDecisionBudget, 2) {
+	const candidateDecisionBudget = 600
+	for _, d := range digest.SubstantialConclusions(s, candidateDecisionBudget, 2) {
 		if d = cleanRepoCandidateLine(d); d != "" && digest.CarriesDecision(d) && usableRepoCandidateLine(d) {
 			at, start, end := msgTimeAndEditsForText(msgs, editEnds, d, m.Updated, len(edits))
 			files := episodeFilesForText(d, edits, start, end, at, fallbackFiles)
@@ -802,7 +681,7 @@ func cleanRepoRelFile(root, raw string) string {
 		slash = filepath.ToSlash(rel)
 	}
 	slash = strings.TrimPrefix(slash, "./")
-	if slash == "" || slash == "." || strings.HasPrefix(slash, "/") || strings.HasPrefix(slash, "..") || strings.HasPrefix(slash, ".git/") || strings.HasPrefix(slash, ".deja/") || strings.HasPrefix(slash, "deja-vu-loop/") || sources.IsAgentScratchPath("/"+slash) {
+	if slash == "" || slash == "." || strings.HasPrefix(slash, "/") || strings.HasPrefix(slash, "..") || strings.HasPrefix(slash, ".git/") || strings.HasPrefix(slash, "deja-vu-loop/") || sources.IsAgentScratchPath("/"+slash) {
 		return ""
 	}
 	if resolved := orientRepoTree(root).resolveRel(slash); resolved != "" {
@@ -864,9 +743,6 @@ func extractMentionedRepoFiles(root, text string, knownFiles []string) []string 
 	}
 	low := strings.ToLower(text)
 	var out []string
-	if strings.Contains(low, ".deja/") || strings.Contains(low, " .deja ") || strings.HasSuffix(low, " .deja") {
-		out = append(out, ".deja")
-	}
 	baseCounts := map[string]int{}
 	for _, f := range knownFiles {
 		baseCounts[strings.ToLower(filepath.Base(f))]++

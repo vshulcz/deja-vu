@@ -5,7 +5,7 @@
   </picture>
 </p>
 
-<p align="center"><b>為 54 款程式設計代理提供即裝即用的本機記憶 — 直接讀取磁碟上既有的工作階段紀錄。</b><br>
+<p align="center"><b>為 Claude Code、Codex、Cursor、OpenCode、Gemini CLI（+50 款）提供即裝即用的本機記憶 — 直接讀取磁碟上既有的工作階段紀錄。</b><br>
 跨代理工作階段交接 &middot; 跨機器加密 SSH 同步 &middot; <b>0</b> 次 LLM 呼叫、<b>$0</b> API 成本 &middot; SQLite FTS5 &middot; 單一 Go 執行檔。</p>
 
 <!-- lang-switcher:start -->
@@ -34,7 +34,7 @@
 ```sh
 brew install deja-vu && deja install --auto
 npx @vshulcz/deja-vu install --auto                # 安裝並自動接上已偵測的代理（約 10 秒）
-curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh | sh && deja install --auto
+sh -c 'installer=$(curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh) && sh -c "$installer" install.sh --install-auto'
 ```
 
 <sub>亦支援 Homebrew、Scoop / winget，以及 Claude Code、Codex、Gemini CLI、opencode 原生外掛 — 詳見 <a href="#install">安裝</a>。</sub>
@@ -52,13 +52,13 @@ $ deja blame internal/auth/jwt.go:42   # 追蹤是哪個代理工作階段撰寫
 
 程式設計代理早已將對話紀錄寫入本機 JSONL 與 SQLite（`~/.claude`、`~/.codex`、Cursor `state.vscdb`、OpenCode、Gemini CLI、Hermes 與其餘已支援的代理）。`deja` 直接原地索引這些既有檔案並存入 `~/.cache/deja` 下的僅附加倒排索引，透過終端機 TUI、CLI、MCP 伺服器與生命週期 hooks 提供檢索與交接能力。
 
-- **第一天起即支援回溯查詢。** 無需背景錄製常駐程式或 API 金鑰，安裝完成即可搜尋全部[五十四個代理](#supported-harnesses)的既有紀錄。
+- **第一天起即支援回溯查詢。** 無需背景錄製常駐程式或 API 金鑰，安裝完成即可搜尋全部[五十五個代理](#supported-harnesses)的既有紀錄。
 - **跨越 `/compact` 與上下文重置。** 在壓縮開始時擷取進行中任務、已定案決策、相關檔案與驗證指令，並於下一輪注入有界限的恢復摘要（[詳情](../compaction.md)）。
 - **跨代理工作交接（`deja handoff`）。** 在不同代理之間傳遞目標、常駐規範、異動檔案、通過的檢查與未完成工作。
 - **跨機器加密 SSH 同步（`deja sync ssh`）。** 透過單一 SSH 指令在本機工作站與遠端開發機之間雙向同步加密工作階段差異、釘選記憶與刪除標記。
-- **程式碼救回與歸因（`deja restore`、`deja blame`、`deja origin`）。** 索引編輯片段、開啟過的檔案與附退出碼的命令紀錄，救回未提交卻被覆蓋的修改並將提交或程式行對應回來源工作階段。
-- **決策生命週期與過期警示。** `deja promote <id> --state rejected` 會在後續命中時標記曾被推翻的方案（`--state accepted` 可撤銷標記）；若參照的工作區檔案在工作階段之後有所異動，搜尋會自動提示。
-- **團隊儲存庫記憶。** 透過 `deja repo add` 將去識別與脫敏後的結論匯出至 `.deja/memory.jsonl`，搭配 git `merge=union` 自動合併（[詳情](#memory-in-the-repository)）。
+- **程式碼救回與歸因（`deja restore`、`deja blame`）。** 索引編輯片段、開啟過的檔案與附退出碼的命令紀錄，救回未提交卻被覆蓋的修改並將提交或程式行對應回來源工作階段。
+- **決策生命週期與過期警示。** 團隊知識條目可透過 `deja remember --scope team --topic <key>` 更新，或以 `deja team retract <id>` 撤回；若參照的工作區檔案在工作階段之後有所異動，搜尋會自動提示。
+- **透過 Git 分享團隊記憶。** `deja remember --scope team` 將去識別與脫敏後的結論寫入團隊專屬 Git 儲存庫，不在專案程式碼中留下任何檔案（[詳情](#team-memory)）。
 - **增量索引與憑證遮罩。** 僅附加 `records.bin`、token 分桶覆蓋層與帶水位線的 `manifest.gob` 讓重複新鮮度檢查維持在約 50 ms，對數 GB 原始紀錄的索引體積約佔 ~4%；已知金鑰於建立索引時即完成遮罩（[架構](../ARCHITECTURE.md)、[隱私](#privacy)）。
 
 <!-- compare:start -->
@@ -87,7 +87,7 @@ $ deja blame internal/auth/jwt.go:42   # 追蹤是哪個代理工作階段撰寫
 
 ## 互動式搜尋
 
-不帶參數執行 `deja` 會開啟終端機搜尋介面，優先顯示與未提交異動相關的工作階段以及專案近期紀錄（`deja brief` 印出純文字摘要；`deja view` 產生單一本機 HTML 瀏覽器 — [線上展示](https://vshulcz.github.io/deja-vu/view/)）。
+不帶參數執行 `deja` 會開啟終端機搜尋介面，優先顯示與未提交異動相關的工作階段以及專案近期紀錄。
 
 <p align="center"><img src="https://raw.githubusercontent.com/vshulcz/deja-vu/main/assets/tui.gif" width="720" alt="互動式終端搜尋與跨代理交接"></p>
 
@@ -124,7 +124,7 @@ scoop install deja-vu
 winget install vshulcz.deja-vu
 ```
 
-僅憑單一執行檔即可進行索引、搜尋、`show`、`ctx` 與 `blame`；是否執行 `deja install` 接線 MCP 與 hooks 完全屬於可選步驟。未接線時，`deja doctor` 會將偵測到的 MCP 目標標記為 `config missing` 或 `not-wired`。對於依賴 CLI skill 而非 MCP 的代理，`deja warmup` 也會安裝 `~/.agents/skills/deja-search/SKILL.md`（[`skills/deja-search/SKILL.md`](../../skills/deja-search/SKILL.md)）。`deja install --all` 僅設定 MCP 而不寫入工作階段啟動 hooks；詳見[代理設定指南](https://vshulcz.github.io/deja-vu/guide/agents.html)。
+僅憑單一執行檔即可進行索引、搜尋、`show`、`ctx` 與 `blame`；是否執行 `deja install` 接線 MCP 與 hooks 完全屬於可選步驟。未接線時，`deja doctor` 會將偵測到的 MCP 目標標記為 `config missing` 或 `not-wired`。對於依賴 CLI skill 而非 MCP 的代理，`deja install` 也會安裝 `~/.agents/skills/deja-search/SKILL.md`（[`skills/deja-search/SKILL.md`](../../skills/deja-search/SKILL.md)）。`deja install --all` 僅設定 MCP 而不寫入工作階段啟動 hooks；詳見[代理設定指南](https://vshulcz.github.io/deja-vu/guide/agents.html)。
 
 </details>
 
@@ -135,28 +135,26 @@ winget install vshulcz.deja-vu
 
 </details>
 
-<a id="memory-in-the-repository"></a>
+<a id="team-memory"></a>
 
-## 儲存庫中的記憶
+## 團隊記憶
 
-若要透過 git 與團隊分享經過驗證的專案決策與踩坑結論，可將本機代理紀錄中的候選項目推入 `.deja/memory.jsonl`：
+透過團隊專用的 Git 儲存庫分享經過驗證的專案決策、踩坑紀錄與交接事項，無需在產品程式碼樹中新增任何檔案：
 
 ```text
-$ deja repo candidates
-4cd7e7bb9c rejected Reverted the retry with jitter: it broke idempotency because the sender re-signs each attempt with a new delivery id.  (session s1, claude 2026-08-03)
-$ deja repo add 4cd7e7bb9c
-added 1 entry to .deja/memory.jsonl
-nothing is committed: review with `git diff .deja/` and commit it like code
+$ deja team init --remote git@git.example.com:acme/team-memory.git
+$ deja remember --scope team --kind decision --topic db-pool "Keep max_conns=16 on pgbouncer transaction pooling"
+$ deja team sync
 ```
 
-條目會在寫入時先進行遮罩（命中金鑰特徵的條目將被拒絕），以內容雜湊排序存入 JSON 行檔案，並於 `.deja/.gitattributes` 設定 `merge=union`，讓平行分支的增補能夠無衝突合併。複製後的儲存庫會在非受信任邊界下讀取這些條目（在 `policy.json` 設定 `{"activations":{"auto":{"repo":false}}}` 可停用 hook 注入）。詳見[儲存庫記憶指南](https://vshulcz.github.io/deja-vu/guide/repo-memory.html)。
+團隊成員在任何 Git 伺服器或 bare 遠端倉庫上執行 `deja team join <git-url>` 即可連線。條目寫入前會進行遮罩處理（清除或阻擋金鑰、本機主目錄路徑與私有主機），依成員分片存為 JSONL，並以信任分級與 Git blob 雜湊過期檢查載入。詳見[指令指南](https://vshulcz.github.io/deja-vu/guide/commands.html)。
 
 在 GitHub Actions 中無需額外安裝步驟即可執行：
 
 ```yaml
 - uses: vshulcz/deja-vu@main
   with:
-    args: audit --fail-on-secrets
+    args: doctor --fail-on-secrets
 ```
 
 <a id="privacy"></a>
@@ -181,15 +179,13 @@ $ deja "jwt refresh token"
 | 指令 | 用途 |
 | --- | --- |
 | `deja <query>` | 跨所有紀錄來源的多詞 AND 與引號精確片語搜尋；精確比對未命中時自動退回詞形與近似拼寫（例如 `code` 可找到 `opencode`）。支援 `--sort date`、`--harness`、`--project`、`--since`、`--role`。 |
-| `deja` / `deja brief` | 開啟互動式 TUI 搜尋，或印出精簡的非互動式文字摘要。 |
-| `deja wip` | 從本目錄最新工作階段重建進行中任務、已定案決策、編輯檔案與最後一條指令。 |
-| `deja blame <path>[:line]` | 列出討論或修改過檔案的工作階段，或結合 git commit 與編輯紀錄追蹤特定程式行歸屬（支援 `--attribution`、`--json`、`--git-note`）。 |
-| `deja origin [rev\|range]` | 將 git commit 或提交區間對應至來源代理工作階段與使用者提問（`attributed`、`uncertain`、`unknown`）。 |
+| `deja` | 開啟互動式 TUI 搜尋。 |
+| `deja handoff [id]` | 重建目前作用中的任務停止點（`handoff`），或輸出跨代理交接套件（`--to <harness>`、`--all`）。 |
+| `deja blame <path>[:line\|rev\|range]` | 列出討論或修改過檔案的工作階段，結合 git commit 與編輯紀錄追蹤程式行歸屬（`--attribution`、`--json`），或追溯 commit 來源。 |
 | `deja review [rev\|range]` | 彙整工作目錄 diff 或提交區間內更動檔案的過往工作階段與精選筆記。 |
-| `deja files <topic>` | 反向查詢：找出特定主題工作階段中曾修改的檔案。 |
 | `deja how <tool>` | 檢視曾在此環境中成功執行的指令呼叫與參數組合。 |
 | `deja fix <error>` | 檢視出現相同錯誤輸出後實際成功的修復指令（絕不回傳破壞性操作）。 |
-| `deja friction` | 依代理統計橫跨 3 次以上工作階段的常見錯誤。 |
+| `deja team <subcommand>` | 透過 Git 分享團隊知識（`init`、`join`、`sync`、`status`、`search`、`show`、`verify`、`retract`、`queue`、`leave`）。 |
 
 <details>
 <summary>工作階段檢視、整理、同步與診斷指令</summary>
@@ -198,16 +194,15 @@ $ deja "jwt refresh token"
 | --- | --- |
 | `deja ctx <query>` | 產生包含變更程式碼片段的 Markdown 摘要，便於提示詞注入。 |
 | `deja recall <words>` | 與 MCP `recall` 模式相同的約 4 KB 有界片段頁（設定 `DEJA_RECALL_GLOBAL=1` 移除專案偏重）。 |
+| `deja orient` | 彙整目前專案近期的常用指令與異動檔案。 |
 | `deja resume <id>` | 在原代理中重新開啟工作階段（`--app` 可開啟 Codex 桌面版）。 |
 | `deja restore <path>` | 救回被代理覆寫但尚未提交的 `old_string` 編輯片段（不會自動覆蓋檔案）。 |
-| `deja promote <id>` | 將工作階段結論提升為精選筆記（`--state accepted\|rejected\|superseded`，`--repo` 寫入 `.deja/notes.jsonl`）。 |
-| `deja share <id>` | 匯出已完成遮罩的工作階段摘要以供分享。 |
+| `deja remember "<fact>"` | 儲存持久化的本機筆記或團隊記憶條目（`--scope`、`--kind`、`--topic`、`--tag`、`--project`）。 |
 | `deja sync export\|import\|ssh` | 基於水位線且具冪等性的跨裝置僅附加同步。 |
-| `deja repo candidates\|add` | 挑選並寫入經脫敏檢查的儲存庫筆記至 `.deja/memory.jsonl`。 |
-| `deja view` / `deja stats` | 產生本機獨立 HTML 瀏覽器（`deja view`）、檢視歷史統計或匯出熱力圖（`deja stats --card`、[PNG 轉換器](https://vshulcz.github.io/deja-vu/card/)）。 |
+| `deja stats` | 檢視儲存統計與索引狀態。 |
 | `deja secrets [--scrub]` | 回報或清理原始工作階段紀錄中的憑證。 |
 | `deja rules [sync\|candidates]` | 同步 `~/.config/deja/rules.md` 常駐規則或檢視糾錯輪次候選。 |
-| `deja audit [--json]` | 檢查保留期限設定、已清除工作階段、可恢復片段與 hook/MCP 接線。 |
+| `deja doctor [--sources\|--secrets\|--json]` | 檢查保留期限設定、已清除工作階段、可恢復片段與 hook/MCP 接線。 |
 | `deja doctor [--deep]` / `deja mcp` | 驗證紀錄庫狀態，並啟動 stdio（`--http` 啟用 Streamable HTTP）MCP 伺服器。 |
 
 </details>
@@ -223,21 +218,19 @@ $ deja "jwt refresh token"
 
 | 工具 | 參數 | 回傳 |
 | --- | --- | --- |
-| `deja` | `mode`、`q`、`harness?`、`project?`、`limit?` | 以下各模式的有限長度負載。 |
+| `deja` | `mode`、`q`、`scope?`、`kind?`、`topic?`、`body?`、`harness?`、`project?`、`limit?` | 以下各模式的有限長度負載。 |
 
 | 模式 | `q` | 選填參數 | 回傳 |
 | --- | --- | --- | --- |
-| `recall` | 1–3 個精確詞（路徑、錯誤、旗標、符號） | `harness?`、`limit?`、`offset?` | 上限 4 KB 的精簡片段。 |
+| `recall` | 1–3 個精確詞（路徑、錯誤、旗標、符號） | `harness?`、`scope?`、`limit?`、`offset?` | 上限 4 KB 的精簡片段。 |
 | `context` | 1–3 個精確詞 | `harness?` | 附變更程式碼片段的 Markdown 工作階段摘要。 |
-| `blame` | 檔案路徑（可選 `:line`） | `harness?`、`project?`、`since?`、`limit?`、`all?` | 與該檔案相關的工作階段與決策。 |
-| `fix` | 錯誤輸出原文 | `limit?` | 相同錯誤之後執行成功的歷史指令。 |
-| `how` | 指令或工具名稱（如 `go test`） | `project?`、`limit?` | 在此環境觀測到的實際呼叫與旗標。 |
-| `orient` | 留空或專案主題 | `project?`、`limit?` | 專案高頻指令與近期編輯檔案。 |
-| `remember` | 事實或決策 | `project?`、`tags?` | 寫入本機筆記，或透過 `repo:` / `repo:rejected` / `repo:gotcha` 寫入 `.deja/memory.jsonl`。 |
-| `handoff` | 工作階段 id 或目標代理名 | `harness?` | 用於切換代理繼續工作的結構化交接包。 |
-| `wip` | _(留空)_ | `project?`, `harness?` | 此專案最新未完成工作的接續摘要包。 |
-| `review` | 工作區、diff 或 Git 修訂版 | `harness?`, `project?`, `limit?` | 變更檔案對應的過往工作階段與 `repo:` 決策紀錄。 |
-| `origin` | 工作區、commit 或 Git 修訂版 | `harness?`, `project?`, `limit?` | 最早建立或引入相關檔案與提交的過往工作階段。 |
+| `blame` | 檔案路徑（可選 `:line`）、commit 或 `rev..rev` 區間 | `harness?`、`project?`、`scope?`、`since?`、`limit?`、`all?` | 相關工作階段、行級歸屬或提交來源。 |
+| `fix` | 錯誤輸出原文 | `scope?`、`limit?` | 相同錯誤之後執行成功的歷史指令。 |
+| `how` | 指令或工具名稱（如 `go test`） | `project?`、`scope?`、`limit?` | 在此環境觀測到的實際呼叫與旗標。 |
+| `orient` | 留空或專案主題 | `project?`、`scope?`、`limit?` | 專案高頻指令與近期編輯檔案。 |
+| `remember` | 事實或決策 | `project?`、`scope?`、`kind?`、`topic?`、`body?`、`tags?` | 儲存持久化的本機筆記或團隊記憶條目。 |
+| `handoff` | 工作階段 id、目標代理名或留空取得目前停止點 | `harness?`、`project?`、`scope?` | 用於切換代理繼續工作的結構化交接包或目前工作停止點。 |
+| `review` | 工作區、diff 或 Git 修訂版 | `harness?`、`project?`、`scope?`、`limit?` | 變更檔案對應的過往工作階段與筆記。 |
 
 </details>
 
@@ -245,7 +238,7 @@ $ deja "jwt refresh token"
 
 ## 支援的代理
 
-全部五十四款程式設計代理共用同一份索引、CLI 與 MCP 伺服器（支援 `DEJA_*_ROOT` 與上游路徑環境變數；[工作階段格式登錄表](https://vshulcz.github.io/deja-vu/registry/README.html)）。TRAE IDE 的紀錄儲存於加密資料庫，因此 `deja install trae-ide` 僅接線 MCP 與 skill（於 IDE 設定啟用後可透過 `trae-ide-auto` 掛載 hooks）而不解析對話庫。
+全部五十五款程式設計代理共用同一份索引、CLI 與 MCP 伺服器（支援 `DEJA_*_ROOT` 與上游路徑環境變數；[工作階段格式登錄表](https://vshulcz.github.io/deja-vu/registry/README.html)）。TRAE IDE 的紀錄儲存於加密資料庫，因此 `deja install trae-ide` 僅接線 MCP 與 skill（於 IDE 設定啟用後可透過 `trae-ide-auto` 掛載 hooks）而不解析對話庫。
 
 <!-- matrix:start -->
 Claude Code &middot; Codex CLI &middot; Cursor &middot; opencode &middot; Gemini CLI &middot; Antigravity &middot; OpenClaw &middot; Hermes &middot; Zed &middot; aider &middot; Amp &middot; Ante &middot; FreeHand &middot; Cherry Studio &middot; Claw Code &middot; Cline &middot; CodeArts Desktop &middot; CodeBuddy Code &middot; CodeWhale &middot; Command Code &middot; Continue &middot; Copilot CLI &middot; VS Code Copilot Chat &middot; Crush &middot; DeepSeek Harness &middot; Devin CLI &middot; Doubao &middot; gajae-code &middot; Goose &middot; Grok Build &middot; JetBrains AI Assistant &middot; Junie &middot; Kilo Code &middot; Kimchi Coding &middot; Kimi Code &middot; Kiro &middot; MiniMax Code &middot; MiMo-Code &middot; Muse Code &middot; TeleAgent &middot; Omnigent &middot; omp (Oh My Pi) &middot; Orca &middot; pi &middot; prime-agent (PrimeIntellect) &middot; Qoder &middot; Qwen Code &middot; GigaCode CLI &middot; Reasonix &middot; Roo Code &middot; Senpi &middot; TRAE CLI &middot; Windsurf / Devin Desktop &middot; ZCode &middot; Zenflow.
@@ -255,7 +248,7 @@ Claude Code &middot; Codex CLI &middot; Cursor &middot; opencode &middot; Gemini
 
 | 代理 | MCP 召回 | 自動召回 | Skill | 命令 | 恢復 | 交接 | 前置條件 |
 | --- | :-: | :-: | :-: | :-: | :-: | :-: | --- |
-| aider | ⚠ | ✅ | ✕ | ⚠ | ✕ | ✅ | deja aider |
+| aider | ⚠ | ✅ | ✕ | ⚠ | ✕ | ✅ | deja install aider |
 | Amp | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | threads from 0.0.1774963753 on live on ampcode.com; deja reads those its plugin has written out, and older local ones |
 | Ante | ✅ | ✕ | ✅ | ✅ | ✅ | ✅ | — |
 | FreeHand | ✅ | ✅ | ✅ | ✕ | ✕ | 貼上 | — |
@@ -279,7 +272,7 @@ Claude Code &middot; Codex CLI &middot; Cursor &middot; opencode &middot; Gemini
 | Doubao | ⚠ | ⚠ | ⚠ | ⚠ | ✕ | 貼上 | — |
 | Gemini CLI | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — |
 | gajae-code | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | none |
-| Goose | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | deja goose |
+| Goose | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | deja install goose |
 | Grok Build | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | sqlite3 (grok-dev store) |
 | Hermes | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | sqlite3 |
 | JetBrains AI Assistant | ✅ | ⚠ | ⚠ | ⚠ | ✕ | 貼上 | none |
@@ -403,7 +396,7 @@ deja bench read       # SQLite 儲存庫解析擴展性基準
 
 | 模型架構 | 安裝前既有紀錄 | 擷取步驟 | 執行期相依 | 檔案恢復 |
 | --- | --- | --- | --- | --- |
-| **deja-vu**（對話紀錄索引） | 完整涵蓋 54 個代理既有機史 | 無須 | 單一 Go 執行檔 | `deja restore <path>` |
+| **deja-vu**（對話紀錄索引） | 完整涵蓋 55 個代理既有機史 | 無須 | 單一 Go 執行檔 | `deja restore <path>` |
 | 向後紀錄型 MCP 伺服器 | 安裝後從空開始 | 明確寫入或觀察者 hook | 背景行程 / LLM 呼叫 | 無 |
 | 原始紀錄 grep | 完整文字檔 | 無須 | 人工比對，雜訊高 | 無 |
 
@@ -416,7 +409,7 @@ deja bench read       # SQLite 儲存庫解析擴展性基準
 <details>
 <summary><b>~/.config/deja 下的設定檔</b></summary>
 
-- `policy.json`（`DEJA_POLICY_FILE`）：依來源設定啟用規則（`local` / `imported` / `repo` 在 `search` / `mcp` / `auto` 下的控制）、`ignore` 路徑萬用字元、`auto_index`、`search_only`。
+- `policy.json`（`DEJA_POLICY_FILE`）：依來源設定啟用規則（`local` / `imported` 在 `search` / `mcp` / `auto` 下的控制）、`ignore` 路徑萬用字元、`auto_index`、`search_only`。
 - `exclude`：每行指定要跳過的專案名稱、路徑樣式或 `harness:<name>` 來源（`DEJA_EXCLUDE_PROJECTS`、`DEJA_EXCLUDE_HARNESSES`）。
 - `projects`：`<path> = <name>` 對應表，將多個 worktree 合併歸入同一專案。
 - `rules.md`：透過 `deja rules sync` 同步至已安裝代理規則檔的常駐準則。
@@ -450,4 +443,4 @@ rm -rf ~/.cache/deja ~/.local/share/deja ~/.config/deja
 
 MIT © [Vladislav Shulcz](https://github.com/vshulcz)
 
-<!-- source-sha256: cf703d39ec0cc16e -->
+<!-- source-sha256: 10e717fa8f40354f -->

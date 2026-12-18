@@ -16,14 +16,14 @@ func TestSyncHooksSkipWarmupRequestWhileRebuildInProgress(t *testing.T) {
 
 	oldSpawn := spawnWarmup
 	oldRebuild := rebuildInProgress
-	oldInstallBuilds := installBuildsIndex
+	oldInstalling := installInProgress
 	t.Cleanup(func() {
 		spawnWarmup = oldSpawn
 		rebuildInProgress = oldRebuild
-		installBuildsIndex = oldInstallBuilds
+		installInProgress = oldInstalling
 	})
 
-	installBuildsIndex = false
+	installInProgress = false
 	spawned := 0
 	spawnWarmup = func(string, string) error {
 		spawned++

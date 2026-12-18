@@ -2268,3 +2268,92 @@ func TestAnAppendInFlightIsNotDamage(t *testing.T) {
 		t.Error("a truncated record log was not reported")
 	}
 }
+
+func TestIncrementalRetryAndResumesDoNotMultiplyMalformedDiagnostics(t *testing.T) {
+	tmp := t.TempDir()
+	setHome(t, tmp)
+	t.Setenv("DEJA_VAULT_FILE", filepath.Join(tmp, "vault.json"))
+	t.Setenv("DEJA_VAULT_PASSPHRASE", "")
+
+	agy := filepath.Join(tmp, "antigravity")
+	t.Setenv("DEJA_ANTIGRAVITY_ROOT", agy)
+	p := filepath.Join(agy, "brain", "conv-1", ".system_generated", "logs", "transcript.jsonl")
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	prefix := "{\"type\":\"USER_INPUT\",\"source\":\"USER_EXPLICIT\",\"content\":\"hi\",\"created_at\":\"2026-07-01T10:00:00Z\"}\n"
+	if err := os.WriteFile(p, []byte(prefix), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	fi1, err := os.Stat(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	of := walkFileStateIn(sources.Registry(), p, fi1, nil)
+
+	tail := "not-json\n{\"type\":\"PLANNER_RESPONSE\",\"source\":\"MODEL\",\"content\":\"ok\",\"created_at\":\"2026-07-01T10:00:01Z\"}\n"
+	if writeErr := os.WriteFile(p, []byte(prefix+tail), 0o644); writeErr != nil {
+		t.Fatal(writeErr)
+	}
+	fi2, err := os.Stat(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := walkFileStateIn(sources.Registry(), p, fi2, nil)
+
+	sources.DiagBeginPass()
+	if !canAppendIncremental(map[string]FileState{p: f}, map[string]FileState{p: of}) {
+		t.Fatalf("canAppendIncremental = false, want true")
+	}
+	if got := sources.DiagMalformedCounts()[p]; got != 0 {
+		t.Errorf("canAppendIncremental left DiagMalformedCounts = %d, want 0", got)
+	}
+
+	// Retry then settle: stale FileState forces a retry on try 0 -> 1, must count malformed once.
+	notePath := filepath.Join(tmp, "notes.jsonl")
+	t.Setenv("DEJA_NOTES_FILE", notePath)
+	if writeErr := os.WriteFile(notePath, []byte("{\"ts\":\"2026-07-01T10:00:00Z\",\"project\":\"alpha\",\"text\":\"ok\"}\nnot-json\n"), 0o644); writeErr != nil {
+		t.Fatal(writeErr)
+	}
+	sources.DiagBeginPass()
+	_, _, again, err := readSettled(notePath, FileState{Size: 1, MTime: 1}, func() ([]model.Session, error) {
+		return sources.ParseNotesFile(notePath)
+	})
+	if err != nil || !again {
+		t.Fatalf("readSettled(retry) = (again=%v, err=%v), want (true, nil)", again, err)
+	}
+	if got := sources.DiagMalformedCounts()[notePath]; got != 1 {
+		t.Errorf("readSettled(retry) left DiagMalformedCounts = %d, want 1", got)
+	}
+
+	// Exhaust retries with file rewrites: errChangedWhileRead must roll back diagnostics to 0.
+	p2 := filepath.Join(tmp, "rewritten.jsonl")
+	t.Setenv("DEJA_NOTES_FILE", p2)
+	writeGen := func(n int) {
+		body := fmt.Sprintf("{\"ts\":\"2026-07-01T10:00:0%dZ\",\"project\":\"alpha\",\"text\":\"v%d\"}\nnot-json\n", n%10, n)
+		if writeErr := os.WriteFile(p2, []byte(body), 0o644); writeErr != nil {
+			t.Fatal(writeErr)
+		}
+	}
+	writeGen(0)
+	fi3, err := os.Stat(p2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	initState := walkFileStateIn(sources.Registry(), p2, fi3, nil)
+
+	sources.DiagBeginPass()
+	attempt := 0
+	_, _, _, err = readSettled(p2, initState, func() ([]model.Session, error) {
+		ss, perr := sources.ParseNotesFile(p2)
+		attempt++
+		writeGen(attempt)
+		return ss, perr
+	})
+	if !errors.Is(err, errChangedWhileRead) {
+		t.Fatalf("readSettled(abort) err = %v, want errChangedWhileRead", err)
+	}
+	if got := sources.DiagMalformedCounts()[p2]; got != 0 {
+		t.Errorf("readSettled(abort) left DiagMalformedCounts = %d, want 0", got)
+	}
+}

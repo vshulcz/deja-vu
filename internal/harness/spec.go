@@ -48,6 +48,7 @@ type WireResult struct {
 	DisabledFor       []string
 	EditedByUser      bool
 	PrevEntry         any
+	Entry             map[string]any
 	Note              string
 	BeforeRoot        map[string]any
 	AfterRoot         map[string]any

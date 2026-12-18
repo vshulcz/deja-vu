@@ -61,9 +61,17 @@ func readDirOf(f *indexBlobFile, fi os.FileInfo) (*cachedBucketDir, error) {
 		return nil, err
 	}
 	d := &cachedBucketDir{stat: fi}
-	var text []byte
+	var text strings.Builder
 	d.start, err = scanBucketDir(r, size, func(count uint64) {
 		d.toks = make([]dirToken, 0, count)
+		const maxPrealloc = 64 << 20
+		est := maxPrealloc
+		if c := cap(d.toks); c < maxPrealloc/12 {
+			est = c * 12
+		}
+		if est > 0 {
+			text.Grow(est)
+		}
 	}, func(tok []byte, n uint32) {
 		// isBlankedWord, on the bytes as read.
 		if bytes.IndexByte(tok, 0) >= 0 || bytes.IndexByte(tok, 0xff) >= 0 {
@@ -71,17 +79,17 @@ func readDirOf(f *indexBlobFile, fi os.FileInfo) (*cachedBucketDir, error) {
 			return
 		}
 		d.keys = d.keys || len(tok) == 0 || tok[0] != 't'
-		d.toks = append(d.toks, dirToken{tok: uint32(len(text)), n: n}) //nolint:gosec // checked against noToken below
-		text = append(text, tok...)
-		text = append(text, 0)
+		d.toks = append(d.toks, dirToken{tok: uint32(text.Len()), n: n}) //nolint:gosec // checked against noToken below
+		text.Write(tok)
+		text.WriteByte(0)
 	})
 	if err != nil {
 		return nil, err
 	}
-	if len(text) >= noToken {
+	if text.Len() >= noToken {
 		return nil, errCatalogTooLarge
 	}
-	d.text = string(text)
+	d.text = text.String()
 	if !d.keys {
 		// Every key is a token behind its "t": name the token.
 		for i := range d.toks {

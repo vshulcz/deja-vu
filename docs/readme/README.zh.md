@@ -5,7 +5,7 @@
   </picture>
 </p>
 
-<p align="center"><b>为 54 款编程智能体提供即用型本地记忆 — 直接读取磁盘上已有的会话日志。</b><br>
+<p align="center"><b>为 Claude Code、Codex、Cursor、OpenCode、Gemini CLI（+50 款）提供即用型本地记忆 — 直接读取磁盘上已有的会话日志。</b><br>
 跨智能体会话交接 &middot; 跨机器加密 SSH 同步 &middot; <b>0</b> 次 LLM 调用，<b>$0</b> API 费用 &middot; SQLite FTS5 &middot; 单文件 Go 二进制。</p>
 
 <!-- lang-switcher:start -->
@@ -34,7 +34,7 @@
 ```sh
 brew install deja-vu && deja install --auto
 npx @vshulcz/deja-vu install --auto                # 安装并自动接入检测到的智能体（约 10 秒）
-curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh | sh && deja install --auto
+sh -c 'installer=$(curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh) && sh -c "$installer" install.sh --install-auto'
 ```
 
 <sub>也支持 Homebrew、Scoop / winget、国内 npm 镜像，以及 Claude Code、Codex、Gemini CLI、opencode 原生插件 — 详见 <a href="#install">安装</a>。</sub>
@@ -56,9 +56,9 @@ $ deja blame internal/auth/jwt.go:42   # 追踪是哪次智能体会话编写或
 - **跨 `/compact` 与上下文重置留存记忆。** 在压缩开始前提取待办任务、已敲定决策、相关文件与验证命令，并在下一轮触发时注入有界恢复包（[详情](../compaction.md)）。
 - **跨智能体无缝交接（`deja handoff`）。** 把目标、持久约束、改动文件、已通过校验及未完成事项在智能体之间交接。
 - **跨机器加密 SSH 同步（`deja sync ssh`）。** 通过一条 SSH 命令在本地工作站与远程开发机之间同步加密会话增量、固定记忆与删除标记。
-- **代码找回与溯源（`deja restore`、`deja blame`、`deja origin`）。** 索引每次编辑替换片段、打开过的文件及带退出码的命令输出，找回未提交却被覆盖的代码修改，并将提交或代码行映射回起源会话。
-- **决策生命周期与陈旧度预警。** 使用 `deja promote <id> --state rejected` 可标记后续命中中曾被推翻的方案（`--state accepted` 可收回拒绝标记）；当引用的工作区文件在会话后发生变动时，搜索结果会自动给出提示。
-- **团队仓库共享记忆。** 通过 `deja repo add` 将脱敏筛选后的结论导出到 `.deja/memory.jsonl`，配合 git 的 `merge=union` 合并语义（[详情](#memory-in-the-repository)）。
+- **代码找回与溯源（`deja restore`、`deja blame`）。** 索引每次编辑替换片段、打开过的文件及带退出码的命令输出，找回未提交却被覆盖的代码修改，并将提交或代码行映射回起源会话。
+- **决策生命周期与陈旧度预警。** 团队知识条目可通过 `deja remember --scope team --topic <key>` 更新或用 `deja team retract <id>` 撤回。当引用的工作区文件在会话后发生变动时，搜索结果会自动给出提示。
+- **基于 Git 的团队记忆。** 通过 `deja remember --scope team` 将脱敏后的决策与踩坑写入团队专用 Git 仓库，不在代码库里留下文件（[详情](#team-memory)）。
 - **增量索引与凭证脱敏。** 只追加 `records.bin`、token 分桶叠加层与带水位线的 `manifest.gob` 让重复新鲜度检查保持在约 50 ms，索引占用约为多 GB 原文体积的 ~4%；已知密钥在建索引时直接脱敏（[架构](../ARCHITECTURE.md)、[隐私](#privacy)）。
 
 <!-- compare:start -->
@@ -87,7 +87,7 @@ $ deja blame internal/auth/jwt.go:42   # 追踪是哪次智能体会话编写或
 
 ## 交互式搜索
 
-不带参数运行 `deja` 会启动终端搜索界面，优先列出未提交改动关联的会话与项目最近历史（`deja brief` 输出纯文本摘要；`deja view` 生成独立本地 HTML 浏览器 — [在线演示](https://vshulcz.github.io/deja-vu/view/)）。
+不带参数运行 `deja` 会启动终端搜索界面，优先列出未提交改动关联的会话与项目最近历史。
 
 <p align="center"><img src="https://raw.githubusercontent.com/vshulcz/deja-vu/main/assets/tui.gif" width="720" alt="交互式终端搜索与跨智能体交接"></p>
 
@@ -130,7 +130,7 @@ scoop install deja-vu
 winget install vshulcz.deja-vu
 ```
 
-只使用单一 `deja` 二进制即可完成建索引、搜索、`show`、`ctx` 与 `blame`；是否运行 `deja install` 接入 MCP 与 hooks 完全可选（optional）。未执行配置前，`deja doctor` 会将检测到的 MCP 目标标注为 `config missing` 或 `not-wired`。对于依赖 CLI skill 而非 MCP 的智能体，`deja warmup` 会写入 `~/.agents/skills/deja-search/SKILL.md`（[`skills/deja-search/SKILL.md`](../../skills/deja-search/SKILL.md)）。运行 `deja install --all` 可只接入 MCP 而不安装会话启动 hooks；详见[智能体接入指南](https://vshulcz.github.io/deja-vu/guide/agents.html)。
+只使用单一 `deja` 二进制即可完成建索引、搜索、`show`、`ctx` 与 `blame`；是否运行 `deja install` 接入 MCP 与 hooks 完全可选（optional）。未执行配置前，`deja doctor` 会将检测到的 MCP 目标标注为 `config missing` 或 `not-wired`。对于依赖 CLI skill 而非 MCP 的智能体，`deja install` 会写入 `~/.agents/skills/deja-search/SKILL.md`（[`skills/deja-search/SKILL.md`](../../skills/deja-search/SKILL.md)）。运行 `deja install --all` 可只接入 MCP 而不安装会话启动 hooks；详见[智能体接入指南](https://vshulcz.github.io/deja-vu/guide/agents.html)。
 
 </details>
 
@@ -141,28 +141,26 @@ winget install vshulcz.deja-vu
 
 </details>
 
-<a id="memory-in-the-repository"></a>
+<a id="team-memory"></a>
 
-## 仓库中的记忆
+## 团队记忆
 
-若希望把经过验证的项目决策和踩坑结论通过 git 共享给团队，可以从本地任意智能体历史中挑选候选项写入 `.deja/memory.jsonl`：
+通过团队专属 Git 仓库共享经过验证的项目决策、避坑记录与工作交接，而不在项目工作树中添加额外文件：
 
 ```text
-$ deja repo candidates
-4cd7e7bb9c rejected Reverted the retry with jitter: it broke idempotency because the sender re-signs each attempt with a new delivery id.  (session s1, claude 2026-08-03)
-$ deja repo add 4cd7e7bb9c
-added 1 entry to .deja/memory.jsonl
-nothing is committed: review with `git diff .deja/` and commit it like code
+$ deja team init --remote git@git.example.com:acme/team-memory.git
+$ deja remember --scope team --kind decision --topic db-pool "Keep max_conns=16 on pgbouncer transaction pooling"
+$ deja team sync
 ```
 
-写入前会自动脱敏（命中密钥特征的条目直接拒绝保存），并按内容哈希排序存入 JSON 行文件，同时在 `.deja/.gitattributes` 配置 `merge=union`，确保多人分支并行追加时无冲突合并。克隆后的仓库会在受控的非受信任边界下加载这些条目（在 `policy.json` 中设置 `{"activations":{"auto":{"repo":false}}}` 可禁用 hook 自动注入）。详见[仓库记忆指南](https://vshulcz.github.io/deja-vu/zh/guide/repo-memory.html)。
+团队成员只需在任意 Git 服务器或 bare 仓库上执行 `deja team join <git-url>` 即可接入。条目在写入前会自动脱敏（移除或拦截密钥、本地主目录路径及私有主机名），按成员分片以 JSONL 存储，并在加载时应用可信分级与 Git blob 哈希过期校验。详见[命令参考指南](https://vshulcz.github.io/deja-vu/guide/commands.html)。
 
 在 GitHub Actions 中也可无需单独安装步骤直接调用：
 
 ```yaml
 - uses: vshulcz/deja-vu@main
   with:
-    args: audit --fail-on-secrets
+    args: doctor --fail-on-secrets
 ```
 
 <a id="privacy"></a>
@@ -187,15 +185,13 @@ $ deja "jwt refresh token"
 | 命令 | 用途 |
 | --- | --- |
 | `deja <query>` | 跨全部存储的多词 AND 与精确短语搜索；精确词未命中时自动回退词形与近似拼写（如 `code` 命中 `opencode`）。支持 `--sort date`、`--harness`、`--project`、`--since`、`--role`。 |
-| `deja` / `deja brief` | 启动交互式 TUI 搜索，或输出紧凑的非交互式文本摘要。 |
-| `deja wip` | 从当前目录最近会话中重构进行中的任务、已敲定结论、改动文件与最近一次命令。 |
-| `deja blame <path>[:line]` | 列出讨论或修改过某文件的会话，或结合 git 提交与记录编辑片段追踪指定代码行归属（支持 `--attribution`、`--json`、`--git-note`）。 |
-| `deja origin [rev\|range]` | 将 git 提交或提交区间映射回起源智能体会话与用户指令（标记 `attributed`、`uncertain` 或 `unknown`）。 |
+| `deja` | 启动交互式 TUI 搜索。 |
+| `deja handoff [id]` | 从当前最近会话重构停止点（`handoff`），或导出跨智能体交接包（`--to <harness>`、`--all`）。 |
+| `deja blame <path>[:line\|rev\|range]` | 列出讨论或修改过某文件的会话，结合 git 提交与编辑记录追踪代码行归属（`--attribution`、`--json`），或追溯提交来源。 |
 | `deja review [rev\|range]` | 汇总工作区 diff 或提交区间涉及文件对应的历史会话与精选笔记。 |
-| `deja files <topic>` | 反向定位：查找某主题相关会话中被修改过的文件。 |
 | `deja how <tool>` | 检索本环境中曾实测通过的命令调用与参数写法。 |
 | `deja fix <error>` | 检索同一报错文本之后实际成功解决问题的命令记录（绝不返回破坏性操作）。 |
-| `deja friction` | 按智能体汇总横跨 3 次及以上会话的常见报错。 |
+| `deja team <subcommand>` | 基于 Git 的团队共享记忆（`init`、`join`、`sync`、`status`、`search`、`show`、`verify`、`retract`、`queue`、`leave`）。 |
 
 <details>
 <summary>会话查看、整理、同步与诊断命令</summary>
@@ -204,16 +200,15 @@ $ deja "jwt refresh token"
 | --- | --- |
 | `deja ctx <query>` | 输出带变更代码片段的 Markdown 上下文摘要，便于直接注入提示词。 |
 | `deja recall <words>` | 与 MCP `recall` 模式一致的 ~4 KB 有界片段页（设置 `DEJA_RECALL_GLOBAL=1` 取消当前项目优先偏置）。 |
+| `deja orient` | 汇总当前项目近期的常用命令与改动文件。 |
 | `deja resume <id>` | 在原智能体中重新打开指定会话（`--app` 支持唤起 Codex 桌面端）。 |
 | `deja restore <path>` | 找回被智能体覆盖但尚未提交的 `old_string` 编辑原貌（不会自动覆盖工作区文件）。 |
-| `deja promote <id>` | 将会话结论沉淀为精选笔记（支持 `--state accepted\|rejected\|superseded`，`--repo` 写入 `.deja/notes.jsonl`）。 |
-| `deja share <id>` | 导出已完成脱敏的会话摘要用于分享。 |
+| `deja remember "<fact>"` | 保存持久化的本地笔记或团队记忆条目（`--scope`、`--kind`、`--topic`、`--tag`、`--project`）。 |
 | `deja sync export\|import\|ssh` | 基于水位线、幂等且仅追加的跨机器记忆同步。 |
-| `deja repo candidates\|add` | 将脱敏检查后的结论筛选并写入团队仓库的 `.deja/memory.jsonl`。 |
-| `deja view` / `deja stats` | 生成本地独立 HTML 会话浏览器（`deja view`），查看存储统计或导出贡献热力图（`deja stats --card`、[PNG 转换器](https://vshulcz.github.io/deja-vu/card/)）。 |
+| `deja stats` | 查看存储统计与索引状态。 |
 | `deja secrets [--scrub]` | 扫描或清理原始会话记录中的疑似凭据泄露。 |
 | `deja rules [sync\|candidates]` | 从 `~/.config/deja/rules.md` 同步常驻规则或从纠错对话中提取候选规则。 |
-| `deja audit [--json]` | 检查数据保留设置、已清理会话、可恢复片段以及 hook/MCP 接入状态。 |
+| `deja doctor [--sources\|--secrets\|--json]` | 检查数据保留设置、已清理会话、可恢复片段以及 hook/MCP 接入状态。 |
 | `deja doctor [--deep]` / `deja mcp` | 校验存储一致性，并启动 stdio（`--http` 启动 Streamable HTTP）MCP 服务。 |
 
 </details>
@@ -229,21 +224,19 @@ $ deja "jwt refresh token"
 
 | 工具 | 参数 | 返回值 |
 | --- | --- | --- |
-| `deja` | `mode`、`q`、`harness?`、`project?`、`limit?` | 下表各模式对应的有界响应内容。 |
+| `deja` | `mode`、`q`、`scope?`、`kind?`、`topic?`、`body?`、`harness?`、`project?`、`limit?` | 下表各模式对应的有界响应内容。 |
 
 | 模式 | `q` | 可选参数 | 返回值 |
 | --- | --- | --- | --- |
-| `recall` | 1–3 个精确词（路径、报错、参数或符号） | `harness?`、`limit?`、`offset?` | 限制在 4 KB 内的紧凑片段。 |
+| `recall` | 1–3 个精确词（路径、报错、参数或符号） | `harness?`、`scope?`、`limit?`、`offset?` | 限制在 4 KB 内的紧凑片段。 |
 | `context` | 1–3 个精确词 | `harness?` | 包含修改代码片段的 Markdown 会话摘要。 |
-| `blame` | 文件路径（可选 `:line`） | `harness?`、`project?`、`since?`、`limit?`、`all?` | 与该文件相关的会话与历史结论。 |
-| `fix` | 报错原文 | `limit?` | 同报错之后实际执行成功的修复命令。 |
-| `how` | 命令或工具名（如 `go test`） | `project?`、`limit?` | 在本机观测到过的真实调用与参数。 |
-| `orient` | 留空或项目主题 | `project?`、`limit?` | 项目高频命令与活跃修改文件。 |
-| `remember` | 结论或避坑点 | `project?`、`tags?` | 保存到本地记录，或通过 `repo:` / `repo:rejected` / `repo:gotcha` 标签写入 `.deja/memory.jsonl`。 |
-| `handoff` | 会话 id 或目标智能体名 | `harness?` | 结构化任务交接包，便于切换客户端续接。 |
-| `wip` | _(留空)_ | `project?`, `harness?` | 当前项目最近会话的在研工作续接摘要包。 |
-| `review` | 工作区、diff 或 Git 修订 | `harness?`, `project?`, `limit?` | 改动文件关联的历史会话与 `repo:` 结论笔记。 |
-| `origin` | 工作区、commit 或 Git 修订 | `harness?`, `project?`, `limit?` | 最早创建或引入当前改动文件与提交的历史会话。 |
+| `blame` | 文件路径（可选 `:line`）、commit 或 `rev..rev` 区间 | `harness?`、`project?`、`scope?`、`since?`、`limit?`、`all?` | 相关会话、行级归属或提交起源。 |
+| `fix` | 报错原文 | `scope?`、`limit?` | 同报错之后实际执行成功的修复命令。 |
+| `how` | 命令或工具名（如 `go test`） | `project?`、`scope?`、`limit?` | 在本机观测到过的真实调用与参数。 |
+| `orient` | 留空或项目主题 | `project?`、`scope?`、`limit?` | 项目高频命令与活跃修改文件。 |
+| `remember` | 事实或决策 | `project?`、`scope?`、`kind?`、`topic?`、`body?`、`tags?` | 保存持久化的本地笔记或团队记忆条目。 |
+| `handoff` | 会话 id、目标智能体名或留空获取当前停止点 | `harness?`、`project?`、`scope?` | 结构化任务交接包或当前项目工作停止点。 |
+| `review` | 工作区、diff 或 Git 修订 | `harness?`、`project?`、`scope?`、`limit?` | 改动文件关联的历史会话与笔记。 |
 
 </details>
 
@@ -261,7 +254,7 @@ Claude Code &middot; Codex CLI &middot; Cursor &middot; opencode &middot; Gemini
 
 | 智能体 | MCP 召回 | 自动召回 | Skill | 斜杠命令 | 恢复 | 交接 | 前置条件 |
 | --- | :-: | :-: | :-: | :-: | :-: | :-: | --- |
-| aider | ⚠ | ✅ | ✕ | ⚠ | ✕ | ✅ | deja aider |
+| aider | ⚠ | ✅ | ✕ | ⚠ | ✕ | ✅ | deja install aider |
 | Amp | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | threads from 0.0.1774963753 on live on ampcode.com; deja reads those its plugin has written out, and older local ones |
 | Ante | ✅ | ✕ | ✅ | ✅ | ✅ | ✅ | — |
 | FreeHand | ✅ | ✅ | ✅ | ✕ | ✕ | 粘贴 | — |
@@ -285,7 +278,7 @@ Claude Code &middot; Codex CLI &middot; Cursor &middot; opencode &middot; Gemini
 | Doubao | ⚠ | ⚠ | ⚠ | ⚠ | ✕ | 粘贴 | — |
 | Gemini CLI | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — |
 | gajae-code | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | none |
-| Goose | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | deja goose |
+| Goose | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | deja install goose |
 | Grok Build | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | sqlite3 (grok-dev store) |
 | Hermes | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | sqlite3 |
 | JetBrains AI Assistant | ✅ | ⚠ | ⚠ | ⚠ | ✕ | 粘贴 | none |
@@ -409,7 +402,7 @@ deja bench read       # SQLite 会话解析吞吐基准
 
 | 方案形态 | 安装前已有历史 | 捕获步骤 | 运行依赖 | 文件恢复 |
 | --- | --- | --- | --- | --- |
-| **deja-vu**（日志原地索引） | 覆盖 54 款客户端的全部历史 | 无需 | 单文件 Go 二进制 | `deja restore <path>` |
+| **deja-vu**（日志原地索引） | 覆盖 55 款客户端的全部历史 | 无需 | 单文件 Go 二进制 | `deja restore <path>` |
 | 向前记录型 MCP 服务 | 安装后从空开始 | 显式写入或模型观察 hook | 后台守护进程 / LLM 调用 | 不支持 |
 | 原始记录 grep | 完整文本日志 | 无需 | 人工排查，噪声高 | 不支持 |
 
@@ -422,7 +415,7 @@ deja bench read       # SQLite 会话解析吞吐基准
 <details>
 <summary><b>~/.config/deja 下的配置文件</b></summary>
 
-- `policy.json`（`DEJA_POLICY_FILE`）：按来源配置激活策略（`local`/`imported`/`repo` 在 `search`/`mcp`/`auto` 下的开关）、`ignore` 路径通配、`auto_index`、`search_only`。
+- `policy.json`（`DEJA_POLICY_FILE`）：按来源配置激活策略（`local`/`imported` 在 `search`/`mcp`/`auto` 下的开关）、`ignore` 路径通配、`auto_index`、`search_only`。
 - `exclude`：按行排除项目名、路径模式或整类客户端（`harness:<name>`，也可用 `DEJA_EXCLUDE_PROJECTS`、`DEJA_EXCLUDE_HARNESSES`）。
 - `projects`：`<path> = <name>` 映射表，将同一仓库的多个工作树并入同一项目名。
 - `rules.md`：通过 `deja rules sync` 同步到各个智能体规则文件中的常驻指令。
@@ -456,4 +449,4 @@ rm -rf ~/.cache/deja ~/.local/share/deja ~/.config/deja
 
 MIT © [Vladislav Shulcz](https://github.com/vshulcz)
 
-<!-- source-sha256: cf703d39ec0cc16e -->
+<!-- source-sha256: 10e717fa8f40354f -->

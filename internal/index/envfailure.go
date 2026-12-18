@@ -23,7 +23,13 @@ import (
 
 // envPhrases are how an interpreter says the program or module named in the
 // line is not there. Already friction phrases; here they mark the class.
-var envPhrases = []string{"command not found", "no module named", "modulenotfounderror"}
+// Windows' cmd and PowerShell and Go's os/exec say it in their own words.
+var envPhrases = []string{
+	"command not found", "no module named", "modulenotfounderror",
+	"is not recognized as an internal or external command",
+	"is not recognized as the name of a cmdlet",
+	"executable file not found in $path", "executable file not found in %path%",
+}
 
 // commandLevelFailure reports whether the error in text is the shell or an
 // interpreter refusing to start the command, rather than the command running
@@ -34,6 +40,11 @@ func commandLevelFailure(text, line string) bool {
 		if strings.Contains(low, p) {
 			return true
 		}
+	}
+	// POSIX sh and dash say only `sh: 1: gh: not found`, which is no phrase
+	// of its own: "not found" is any program's complaint about its input.
+	if missingProgram(line) != "" {
+		return true
 	}
 	// The shell's own position marker is stripped from the stored line, so
 	// the raw line it came from is what says the shell printed it.
@@ -49,18 +60,68 @@ func commandLevelFailure(text, line string) bool {
 }
 
 var missingProgramRE = []*regexp.Regexp{
+	// zsh: `command not found: gh`.
 	regexp.MustCompile(`command not found: ([\w.+-]+)`),
+	// bash: `gh: command not found`, `bash: line 9: gh: command not found`.
 	regexp.MustCompile(`([\w.+-]+): command not found`),
+	// POSIX sh, dash and busybox ash: `sh: 1: gh: not found`, `sh: gh: not
+	// found`. Only after a shell's name: `config.yaml: not found` is a
+	// program saying its input is missing.
+	regexp.MustCompile(`(?:^|[\s/(])(?:sh|ash|dash|bash|ksh|mksh|zsh)(?:\s*:\s*(?:line\s+)?\d+)?\s*:\s*([\w.+/~-]+): not found`),
+	// Windows cmd: `'gh' is not recognized as an internal or external command`.
+	regexp.MustCompile(`'([^']+)' is not recognized as an internal or external command`),
+	// PowerShell: `The term 'gh' is not recognized as the name of a cmdlet`.
+	regexp.MustCompile(`'([^']+)' is not recognized as the name of a cmdlet`),
+	// Go's os/exec: `exec: "gh": executable file not found in $PATH`.
+	regexp.MustCompile(`exec: "([^"]+)": executable file not found in (?:\$PATH|%PATH%)`),
 }
 
 // missingProgram is the program an error says the shell could not find, or "".
+// It is the name the program goes by, without the directory the diagnostic
+// may have named it in.
 func missingProgram(line string) string {
 	for _, re := range missingProgramRE {
 		if m := re.FindStringSubmatch(line); m != nil {
-			return m[1]
+			if prog := programBase(m[1]); prog != "" {
+				return prog
+			}
 		}
 	}
 	return ""
+}
+
+// programBase is a program's name without the directory it was found or
+// called in, on Unix or Windows.
+func programBase(p string) string {
+	p = strings.TrimSpace(p)
+	if i := strings.LastIndexAny(p, `/\`); i >= 0 {
+		p = p[i+1:]
+	}
+	return p
+}
+
+// programKey is what two spellings of one program share: `/usr/local/bin/gh`,
+// `C:\tools\gh.exe` and `gh` all run gh. The .exe suffix is dropped in any
+// case, as Windows matches it.
+func programKey(p string) string {
+	p = programBase(p)
+	if n := len(p) - len(".exe"); n > 0 && strings.EqualFold(p[n:], ".exe") {
+		p = p[:n]
+	}
+	return p
+}
+
+// sameProgram reports whether a and b name one program however each was
+// spelled.
+func sameProgram(a, b string) bool {
+	a, b = programKey(a), programKey(b)
+	return a != "" && a == b
+}
+
+// partProgram is the program a part of a command line runs, with the
+// wrappers in front of it and their flags dropped: `nice -n 10 gh` runs gh.
+func partProgram(part string) string {
+	return commandProgram(unwrapped(commandTokens(part)))
 }
 
 // commandRunningBefore is the line that ran prog in the nearest command above
@@ -91,7 +152,7 @@ func commandRunningBefore(ms []model.Message, i int, prog string) string {
 		for line := range strings.SplitSeq(ms[k].Text, "\n") {
 			line = strings.TrimSpace(withoutExitStatus(line))
 			for _, part := range commandParts(line) {
-				if commandProgram(commandTokens(part)) == prog {
+				if sameProgram(partProgram(part), prog) {
 					return line
 				}
 			}
@@ -124,27 +185,101 @@ func envRemedy(line, failed, cmd string) (repaired, substituted bool) {
 }
 
 // withoutWrappers joins the parts back with each one's wrapper dropped: the
-// `timeout 90` and `nohup` in front of the program that does the work.
+// `timeout 90` and `nohup` in front of the program that does the work, with
+// whatever flags the wrapper took, and the environment set for it.
 func withoutWrappers(parts []string) string {
 	out := make([]string, 0, len(parts))
 	for _, p := range parts {
-		t := commandTokens(p)
-		for len(t) > 0 {
-			switch t[0] {
-			case "timeout", "gtimeout", "stdbuf", "nice":
-				if len(t) > 1 && isDurationToken(t[1]) {
-					t = t[2:]
-					continue
-				}
-			case "time", "nohup", "exec", "command":
-				t = t[1:]
-				continue
-			}
-			break
-		}
-		out = append(out, strings.Join(t, " "))
+		out = append(out, strings.Join(unwrapped(commandTokens(p)), " "))
 	}
 	return strings.Join(out, " && ")
+}
+
+// unwrapped drops the wrappers in front of the program a command runs, one
+// after another: `env FOO=1 timeout -k 5 30 nice -n 10 make check` runs make.
+// A wrapper with nothing left to run after it is the program itself and
+// stays.
+func unwrapped(t []string) []string {
+	for len(t) > 0 {
+		rest, ok := withoutWrapper(t)
+		if !ok || len(rest) == 0 {
+			break
+		}
+		t = rest
+	}
+	return t
+}
+
+// wrapperValueFlags are the options of each wrapper that take their value as
+// the next word: `timeout -k 5 30`, `stdbuf -o L`, `nice -n 10`, `env -u HOME`.
+// Every other option is one word: `-oL`, `--signal=KILL`, `--preserve-status`.
+var wrapperValueFlags = map[string]map[string]bool{
+	"timeout":  {"-k": true, "--kill-after": true, "-s": true, "--signal": true},
+	"gtimeout": {"-k": true, "--kill-after": true, "-s": true, "--signal": true},
+	"stdbuf":   {"-i": true, "-o": true, "-e": true, "--input": true, "--output": true, "--error": true},
+	"nice":     {"-n": true, "--adjustment": true},
+	"env":      {"-u": true, "--unset": true, "-C": true, "--chdir": true},
+}
+
+// withoutWrapper drops the one wrapper t opens with, and reports whether
+// there was one.
+func withoutWrapper(t []string) ([]string, bool) {
+	switch w := t[0]; w {
+	case "time", "nohup", "exec", "command":
+		return t[1:], true
+	case "timeout", "gtimeout", "stdbuf", "nice", "env":
+		i := 1
+		for i < len(t) && strings.HasPrefix(t[i], "-") && (len(t[i]) > 1 || w == "env") {
+			if t[i] == "--" {
+				i++
+				break
+			}
+			if w == "env" && (t[i] == "-S" || strings.HasPrefix(t[i], "--split-string")) {
+				// The command is the quoted string -S splits, not the
+				// words that follow here.
+				return t, false
+			}
+			if wrapperValueFlags[w][t[i]] {
+				i++
+			}
+			i++
+		}
+		if w == "env" {
+			for i < len(t) && envAssignment(t[i]) {
+				i++
+			}
+		}
+		// timeout takes the duration before the command; the others may
+		// have been handed a number the way timeout is.
+		if i < len(t) && isDurationToken(t[i]) && w != "env" {
+			i++
+		} else if w == "timeout" || w == "gtimeout" {
+			return t, false
+		}
+		if i > len(t) {
+			i = len(t)
+		}
+		return t[i:], true
+	}
+	if envAssignment(t[0]) {
+		return t[1:], true
+	}
+	return t, false
+}
+
+// envAssignment reports a NAME=value word, the environment set for the
+// program after it.
+func envAssignment(t string) bool {
+	name, _, ok := strings.Cut(t, "=")
+	if !ok || name == "" {
+		return false
+	}
+	for i, r := range name {
+		if r != '_' && (r < 'A' || r > 'Z') && (r < 'a' || r > 'z') && (i == 0 || r < '0' || r > '9') {
+			return false
+		}
+	}
+	return true
 }
 
 // withoutSharedLead drops the leading parts two commands have in common.
@@ -184,11 +319,11 @@ func substitutedProgram(line, failed, cmd string) bool {
 	// failed on the first and meant the second.
 	want := map[string]bool{}
 	for _, part := range commandParts(failed) {
-		if commandProgram(commandTokens(part)) == missing {
+		if sameProgram(partProgram(part), missing) {
 			if ViewerCommand(part) {
 				missingIsViewer = true
 			}
-			for t := range argumentTerms(part, missing) {
+			for t := range argumentTerms(part, programKey(missing)) {
 				want[t] = true
 			}
 		}
@@ -197,8 +332,8 @@ func substitutedProgram(line, failed, cmd string) bool {
 		return false
 	}
 	for _, part := range commandParts(cmd) {
-		prog := commandProgram(commandTokens(part))
-		if prog == "" || prog == missing || navigationCommands[prog] {
+		prog := programKey(partProgram(part))
+		if prog == "" || sameProgram(prog, missing) || navigationCommands[prog] {
 			continue
 		}
 		if !missingIsViewer && ViewerCommand(part) {
@@ -223,6 +358,7 @@ var argumentTermRE = regexp.MustCompile(`[A-Za-z0-9_]{3,}`)
 // runs it and without the ones every command line carries.
 func argumentTerms(part, prog string) map[string]bool {
 	out := map[string]bool{}
+	prog = strings.ToLower(prog)
 	for _, t := range argumentTermRE.FindAllString(strings.ToLower(part), -1) {
 		if t == prog || fixCommonTerms[t] || urlNoise[t] {
 			continue

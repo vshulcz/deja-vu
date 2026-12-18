@@ -44,14 +44,15 @@ const (
 // repository already reads for another harness (Claude Code keeps one), and a
 // reader that matched on it alone would take those too — the trap #3637 names.
 func copilotAgentTranscript(p string) bool {
+	p = filepath.Clean(p)
 	if !strings.EqualFold(filepath.Ext(p), ".jsonl") {
 		return false
 	}
 	dir := filepath.Dir(p)
-	if filepath.Base(dir) != copilotAgentDirName {
+	if !strings.EqualFold(filepath.Base(dir), copilotAgentDirName) {
 		return false
 	}
-	return filepath.Base(filepath.Dir(dir)) == copilotAgentParentDir
+	return strings.EqualFold(filepath.Base(filepath.Dir(dir)), copilotAgentParentDir)
 }
 
 // copilotAgentEvent is one line of the log. `data` is read per type.
@@ -63,6 +64,7 @@ type copilotAgentEvent struct {
 
 // parseCopilotAgentTranscript reads one transcript into a session.
 func parseCopilotAgentTranscript(path string, data []byte) ([]model.Session, error) {
+	data = trimBOM(data)
 	id := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
 	s := model.Session{Harness: "copilot-chat", ID: id, Path: path}
 	var (
@@ -73,6 +75,10 @@ func parseCopilotAgentTranscript(path string, data []byte) ([]model.Session, err
 		// A call is written twice, as the request the reply makes and as the
 		// start of its execution; its command is one run, recorded once.
 		called = map[string]bool{}
+		// The completion names only the call, so its tool and the command
+		// records it ran are kept by call id until it ends.
+		names = map[string]string{}
+		exits = commandExits{}
 	)
 	addPath := func(p string) {
 		if p == "" || seen[p] || !IndexToolPaths() {
@@ -82,13 +88,23 @@ func parseCopilotAgentTranscript(path string, data []byte) ([]model.Session, err
 		files = append(files, p)
 	}
 	toolArgs := func(id, name string, args map[string]any, at time.Time) {
-		if id != "" {
-			if called[id] {
-				return
-			}
-			called[id] = true
+		if id == "" {
+			copilotAgentToolArgs(&s, name, args, at, addPath)
+			return
 		}
+		if name != "" {
+			names[id] = name
+		}
+		if args == nil || called[id] {
+			return
+		}
+		called[id] = true
+		from := len(s.Messages)
 		copilotAgentToolArgs(&s, name, args, at, addPath)
+		// The one record a call can add is its command.
+		if len(s.Messages) > from {
+			exits[id] = append(exits[id], from)
+		}
 	}
 	for raw := range strings.SplitSeq(string(data), "\n") {
 		raw = strings.TrimSpace(raw)
@@ -117,6 +133,10 @@ func parseCopilotAgentTranscript(path string, data []byte) ([]model.Session, err
 				if t := parseTimeAny(d.StartTime); !t.IsZero() {
 					s.Started = t
 					s.Touch(t)
+				} else {
+					// A start that names no time of its own was still
+					// written at one.
+					s.Touch(at)
 				}
 			}
 		case "user.message":
@@ -136,9 +156,9 @@ func parseCopilotAgentTranscript(path string, data []byte) ([]model.Session, err
 			var d struct {
 				Content      string `json:"content"`
 				ToolRequests []struct {
-					ToolCallID string `json:"toolCallId"`
-					Name       string `json:"name"`
-					Arguments  string `json:"arguments"`
+					ToolCallID string          `json:"toolCallId"`
+					Name       string          `json:"name"`
+					Arguments  json.RawMessage `json:"arguments"`
 				} `json:"toolRequests"`
 			}
 			if json.Unmarshal(e.Data, &d) != nil {
@@ -151,29 +171,21 @@ func parseCopilotAgentTranscript(path string, data []byte) ([]model.Session, err
 					s.Title = firstLineTrim(text)
 				}
 			}
-			// The arguments are a JSON *string*, which is how the extension
-			// writes them here.
 			for _, req := range d.ToolRequests {
-				if req.Arguments == "" {
-					continue
-				}
-				var args map[string]any
-				if json.Unmarshal([]byte(req.Arguments), &args) != nil {
-					continue
-				}
-				toolArgs(req.ToolCallID, req.Name, args, at)
+				toolArgs(req.ToolCallID, req.Name, copilotAgentArgs(req.Arguments), at)
 			}
 		case "tool.execution_start":
 			var d struct {
-				ToolCallID string         `json:"toolCallId"`
-				ToolName   string         `json:"toolName"`
-				Arguments  map[string]any `json:"arguments"`
+				ToolCallID string          `json:"toolCallId"`
+				ToolName   string          `json:"toolName"`
+				Arguments  json.RawMessage `json:"arguments"`
 			}
 			if json.Unmarshal(e.Data, &d) == nil {
-				toolArgs(d.ToolCallID, d.ToolName, d.Arguments, at)
+				args := copilotAgentArgs(d.Arguments)
+				toolArgs(d.ToolCallID, d.ToolName, args, at)
 				// An edit is held until the call says how it ended: a
 				// refused one changed nothing.
-				c := copilotChatCallChange(d.ToolName, d.Arguments)
+				c := copilotChatCallChange(d.ToolName, args)
 				for _, f := range c.files {
 					addPath(f)
 				}
@@ -181,30 +193,35 @@ func parseCopilotAgentTranscript(path string, data []byte) ([]model.Session, err
 					if d.ToolCallID == "" {
 						s.Messages = append(s.Messages, recs...)
 					} else {
+						// A retried call starts again under the same id:
+						// it is one call, and its edit is kept once.
+						if _, ok := held[d.ToolCallID]; !ok {
+							heldOrder = append(heldOrder, d.ToolCallID)
+						}
 						held[d.ToolCallID] = recs
-						heldOrder = append(heldOrder, d.ToolCallID)
 					}
 				}
 			}
 		case "tool.execution_complete":
-			var d struct {
-				ToolCallID string `json:"toolCallId"`
-				Success    bool   `json:"success"`
+			var d map[string]any
+			if json.Unmarshal(e.Data, &d) != nil {
+				continue
 			}
-			if json.Unmarshal(e.Data, &d) == nil {
-				if recs, ok := held[d.ToolCallID]; ok {
-					if d.Success {
-						s.Messages = append(s.Messages, recs...)
-					}
-					delete(held, d.ToolCallID)
+			id, _ := d["toolCallId"].(string)
+			if recs, ok := held[id]; ok {
+				if success, _ := d["success"].(bool); success {
+					s.Messages = append(s.Messages, recs...)
 				}
+				delete(held, id)
 			}
+			copilotAgentToolComplete(&s, d, names[id], at, exits)
 		}
 	}
 	// A call still running when the file was read: what it was asked to do is
 	// all there is, and it is kept the way an unanswered Claude call is.
 	for _, id := range heldOrder {
 		s.Messages = append(s.Messages, held[id]...)
+		delete(held, id)
 	}
 	if len(s.Messages) == 0 {
 		return nil, nil
@@ -269,4 +286,65 @@ func copilotAgentToolArgs(s *model.Session, tool string, args map[string]any, at
 		}
 	}
 	_ = tool
+}
+
+// copilotAgentArgs reads a call's arguments, a JSON object or that object
+// encoded in a string: a reply's tool requests and an execution start can
+// each carry either, and a field typed for one failed the whole event on the
+// other. Anything else is no arguments.
+func copilotAgentArgs(raw json.RawMessage) map[string]any {
+	var args map[string]any
+	if json.Unmarshal(raw, &args) == nil {
+		return args
+	}
+	var encoded string
+	if json.Unmarshal(raw, &encoded) != nil || json.Unmarshal([]byte(encoded), &args) != nil {
+		return nil
+	}
+	return args
+}
+
+// copilotAgentToolComplete records how a call ended: one call of its tool,
+// failed when the event says so or its command exited non-zero; the exit code
+// on the command records the call ran, in the marker every other harness
+// writes; and what the call printed, which is what a later search for the
+// error reaches for.
+func copilotAgentToolComplete(s *model.Session, d map[string]any, name string, at time.Time, exits commandExits) {
+	out := copilotAgentResultText(d["result"], d["error"])
+	code, hasExit := copilotExitCode(d, out)
+	failed := d["error"] != nil || (hasExit && code != 0)
+	if ok, isBool := d["success"].(bool); isBool && !ok {
+		failed = true
+	}
+	s.AddToolCall(name, failed)
+	if id, _ := d["toolCallId"].(string); id != "" && hasExit && code >= 0 {
+		exits.stamp(s.Messages, id, "", code)
+		// Consumed: one outcome belongs to one call.
+		delete(exits, id)
+	}
+	if out == "" || !IndexToolOutput() {
+		return
+	}
+	s.Touch(at)
+	s.Messages = append(s.Messages, model.Message{Role: RoleToolOutput, Text: capParsedMessage(out), Time: at})
+}
+
+// copilotAgentResultText is what a finished call printed: the content of a
+// {content} result the way Copilot CLI writes it, a list of text parts, or
+// plain text. A failed call that printed nothing keeps its error message.
+func copilotAgentResultText(result, callErr any) string {
+	if m, ok := result.(map[string]any); ok {
+		result = m["content"]
+	}
+	if out := strings.TrimSpace(contentText(result)); out != "" {
+		return out
+	}
+	switch e := callErr.(type) {
+	case string:
+		return strings.TrimSpace(e)
+	case map[string]any:
+		msg, _ := e["message"].(string)
+		return strings.TrimSpace(msg)
+	}
+	return ""
 }

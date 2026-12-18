@@ -88,7 +88,7 @@ func installAmpPlugin(exe string, uninstall bool) (installResult, error) {
 		return installResult{}, err
 	}
 	noteCreatedDirs(filepath.Dir(path))
-	if merr := os.MkdirAll(filepath.Dir(path), 0o755); merr != nil {
+	if merr := installMkdirAll(filepath.Dir(path)); merr != nil {
 		return installResult{}, merr
 	}
 	a, err := writeIfChanged(path, old, []byte(ampPluginTS(exe)))
@@ -210,7 +210,11 @@ export default function (amp: any) {
   amp.on("session.start", async (event: any, ctx: any) => {
     try {
       threadID(event)
-      const status = run(["warmup-status"], "")
+      let status = ""
+      try {
+        const ext = JSON.parse(run(["hook-ext", "--host", "amp", "--op", "warmup-status"], "{}"))
+        if (ext && ext.ok) status = ext.output || ""
+      } catch {}
       if (status) await ctx.ui.notify(status)
     } catch {}
   })

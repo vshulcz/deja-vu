@@ -52,7 +52,7 @@ func (ir *installRun) note(t string, err error) {
 // installFlags and uninstallFlags are the flags each verb takes, for the
 // near-miss suggestion when one is mistyped.
 var (
-	installFlags   = []string{"--all", "--auto", "--no-guidance", "--no-index", "--no-mcp", "--force"}
+	installFlags   = []string{"--all", "--auto", "--no-guidance", "--no-index", "--no-mcp", "--force", "--dry-run"}
 	uninstallFlags = []string{"--all", "--auto", "--no-guidance", "--no-index"}
 )
 
@@ -82,7 +82,7 @@ func checkInstallFlags(verb string, args []string, uninstall bool) error {
 // It lists every flag its parser reads, so the near-miss list matches them.
 func installFlagError(verb, a string) error {
 	switch a {
-	case "--all", "--auto", "--no-guidance", "--no-index", "--no-mcp", "--force":
+	case "--all", "--auto", "--no-guidance", "--no-index", "--no-mcp", "--force", "--dry-run":
 		return nil
 	}
 	return unknownFlag(verb, a, installFlags)
@@ -102,6 +102,9 @@ func uninstallFlagError(verb, a string) error {
 func parseInstallArgs(args []string) (guidance, noIndex, noMCP bool, targetArgs []string) {
 	guidance = true
 	for _, arg := range args {
+		if arg == "--dry-run" {
+			continue
+		}
 		if arg == "--no-guidance" {
 			guidance = false
 			continue
@@ -214,6 +217,9 @@ func resolveInstallTargets(verb string, targetArgs []string, uninstall bool) (ta
 // target installs or uninstalls one target, its guidance and command file,
 // and prints or queues its line.
 func (ir *installRun) target(t string) {
+	if installDryRun {
+		dryRunTarget = t
+	}
 	uninstall, banner := ir.uninstall, ir.banner
 	guidanceMoved := false
 	r, err := installTarget(t, ir.exe, uninstall)
@@ -232,7 +238,7 @@ func (ir *installRun) target(t string) {
 	if uninstall {
 		if p, a, err := dropRulesBlock(t); err != nil {
 			ir.note(t, err)
-		} else if p != "" && a != "unchanged" && !banner {
+		} else if p != "" && a != "unchanged" && !banner && !installDryRun {
 			fmt.Printf("%s: rules %s %s\n", t, a, shortHome(p))
 		}
 	}
@@ -269,6 +275,9 @@ func (ir *installRun) target(t string) {
 	if !uninstall && skippingMCP && r.Path == "" && r.Action == "" {
 		r.Action = "skipped MCP (--no-mcp)"
 	}
+	if installDryRun {
+		recordInstallStep("unchanged", "")
+	}
 	ir.written++
 	if (r.Action != "" && r.Action != "unchanged" && r.Action != "skipped MCP (--no-mcp)") || guidanceMoved {
 		ir.changed++
@@ -276,7 +285,7 @@ func (ir *installRun) target(t string) {
 	ir.touchedPaths = append(ir.touchedPaths, r.touched()...)
 	if banner {
 		ir.done = append(ir.done, installLineItem{t, r.Action, shortHome(r.Path), r.Note, aside})
-	} else {
+	} else if !installDryRun {
 		printInstallTargetLine(t, r, aside, uninstall, guidanceMoved)
 	}
 	if !uninstall && t != "statusline" && !skippingMCP {
@@ -307,7 +316,7 @@ func (ir *installRun) targetGuidance(t string) (moved, ok bool) {
 	// Removing what was never there is not news: the line would say
 	// "unchanged" about a file deja has nothing in.
 	quietMiss := uninstall && gr.Action == "unchanged" && gr.Note == ""
-	if gr.Path != "" && !banner && !quietMiss {
+	if gr.Path != "" && !banner && !installDryRun && !quietMiss {
 		fmt.Println(guidanceOutput(t, gr))
 	}
 	if gr.Path != "" && gr.Action != "unchanged" {
@@ -327,7 +336,7 @@ func (ir *installRun) targetGuidance(t string) (moved, ok bool) {
 		ir.note(t, err)
 		return moved, false
 	}
-	if cr.Path != "" && !banner {
+	if cr.Path != "" && !banner && !installDryRun {
 		fmt.Printf("%s: command %s %s\n", t, cr.Action, shortHome(cr.Path))
 	}
 	if cr.Path != "" && uninstall {
@@ -362,6 +371,10 @@ func (ir *installRun) cliSkill(targets []string) {
 	switch {
 	case !ir.uninstall && ir.written > 0:
 		var action string
+		if installDryRun {
+			dryRunTarget = "skill"
+			recordInstallStep("unchanged", "")
+		}
 		action, err = writeCLISkill()
 		// Every -auto target wrote this file and not one of them said so:
 		// nineteen unreported writes on the screen whose job is saying what
@@ -370,11 +383,11 @@ func (ir *installRun) cliSkill(targets []string) {
 		if err == nil && action != "" {
 			ir.done = append(ir.done, installLineItem{target: "skill", action: action, path: shortHome(cliSkillPath())})
 			ir.touchedPaths = append(ir.touchedPaths, cliSkillPath())
-			if !ir.banner {
+			if !ir.banner && !installDryRun {
 				fmt.Printf("skill: %s %s\n", action, shortHome(cliSkillPath()))
 			}
 		}
-	case !cliSkillStillWanted(targets):
+	case !installDryRun && !cliSkillStillWanted(targets):
 		err = removeCLISkill()
 	}
 	if err != nil {
@@ -391,8 +404,6 @@ func (ir *installRun) refusal() error {
 	if ir.uninstall {
 		verb = "uninstall"
 	}
-	refusal := fmt.Errorf("%s finished what it could; %d target%s refused: %s — %s",
-		verb, len(ir.refused), pluralS(len(ir.refused)), strings.Join(ir.refused, "; "), refusalRemedy(ir.refusedErrs))
 	// Nothing was done and every refusal is a name deja does not know:
 	// "finished what it could" and "fix what it reports" describe a run
 	// that never started. The name and the near miss are the whole answer.
@@ -401,9 +412,13 @@ func (ir *installRun) refusal() error {
 		for i, e := range ir.refusedErrs {
 			msgs[i] = e.Error()
 		}
-		refusal = fmt.Errorf("%s: %s", verb, strings.Join(msgs, "; "))
+		return fmt.Errorf("%s: %s", verb, strings.Join(msgs, "; "))
 	}
-	return refusal
+	if installDryRun {
+		return fmt.Errorf("dry run: %d target%s would be refused: %s — %s", len(ir.refused), pluralS(len(ir.refused)), strings.Join(ir.refused, "; "), refusalRemedy(ir.refusedErrs))
+	}
+	return fmt.Errorf("%s finished what it could; %d target%s refused: %s — %s",
+		verb, len(ir.refused), pluralS(len(ir.refused)), strings.Join(ir.refused, "; "), refusalRemedy(ir.refusedErrs))
 }
 
 // printInstallBanner prints the logo and the table of what the run wired.

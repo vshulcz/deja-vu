@@ -48,7 +48,7 @@ func kiroDataDir() string {
 
 // KiroDB is that store. DEJA_KIRO_DB replaces it.
 func KiroDB() string {
-	return EnvPath("DEJA_KIRO_DB", filepath.Join(kiroDataDir(), "data.sqlite3"))
+	return kiroEnvPath("DEJA_KIRO_DB", filepath.Join(kiroDataDir(), "data.sqlite3"))
 }
 
 // ParseKiroDB reads every conversation in the store.

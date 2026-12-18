@@ -391,7 +391,7 @@ func TestRenderInstallHeroAndCompareBlock(t *testing.T) {
 	for _, want := range []string{
 		"brew install deja-vu && deja install --auto",
 		"npx @vshulcz/deja-vu install --auto",
-		"curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh | sh && deja install --auto",
+		"sh -c 'installer=$(curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh) && sh -c \"$installer\" install.sh --install-auto'",
 		"<sub>See Install.</sub>",
 	} {
 		if !strings.Contains(hero, want) {

@@ -2,6 +2,7 @@ package sources
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/json"
 	"io"
 	"os"
@@ -153,7 +154,7 @@ func cherryStudioMovedDirs() []string {
 	var cfg struct {
 		UserDataPath map[string]any `json:"app.user_data_path"`
 	}
-	if json.Unmarshal(b, &cfg) != nil {
+	if json.Unmarshal(trimBOM(b), &cfg) != nil {
 		return nil
 	}
 	var out []string
@@ -257,16 +258,10 @@ func CherryStudioMCPServers() (db string, servers []CherryStudioMCPServer, ok bo
 // CherryStudioSessionFiles lists the transcripts on disk, from all three
 // agent runtimes.
 func CherryStudioSessionFiles() []string {
-	var out []string
-	for _, root := range CherryStudioRoots() {
-		out = append(out, walkFiles(root, func(p string) bool {
-			return strings.HasSuffix(p, ".jsonl")
-		})...)
-	}
-	for _, root := range cherryStudioPiRoots() {
-		out = append(out, walkFiles(root, func(p string) bool {
-			return strings.HasSuffix(p, ".jsonl")
-		})...)
+	roots := append(CherryStudioRoots(), cherryStudioPiRoots()...)
+	out := make([]string, 0, len(roots))
+	for _, root := range roots {
+		out = append(out, walkFiles(root, cherryStudioJSONL)...)
 	}
 	for _, root := range cherryStudioDshRoots() {
 		out = append(out, deepSeekLogs(root)...)
@@ -274,15 +269,13 @@ func CherryStudioSessionFiles() []string {
 	return out
 }
 
+func cherryStudioJSONL(p string) bool {
+	return strings.EqualFold(filepath.Ext(p), ".jsonl")
+}
+
 // ParseCherryStudioFile reads one transcript: Claude Code's format, with the
 // snapshot run collapsed.
 func ParseCherryStudioFile(path string) ([]model.Session, error) {
-	switch {
-	case cherryStudioPiFile(path):
-		return ParseCherryStudioPiFileFromOffset(path, 0)
-	case cherryStudioDshFile(path):
-		return ParseCherryStudioDshFile(path)
-	}
 	return ParseCherryStudioFileFromOffset(path, 0)
 }
 
@@ -306,7 +299,7 @@ func ParseCherryStudioDshFile(path string) ([]model.Session, error) {
 // files went from 0.13 s to 0.8 s. The store's own segment rules a path out
 // first.
 func cherryStudioPiFile(p string) bool {
-	return strings.HasSuffix(p, ".jsonl") && strings.Contains(p, cherryStudioAgentSegment(".pi")) &&
+	return cherryStudioJSONL(p) && strings.Contains(p, cherryStudioAgentSegment(".pi")) &&
 		underAnyRoot(p, cherryStudioPiRoots())
 }
 
@@ -333,6 +326,13 @@ func underAnyRoot(p string, roots []string) bool {
 // the watermark cannot see the earlier snapshots, so it is only used when
 // CherryStudioResumes says the tail starts a new call.
 func ParseCherryStudioFileFromOffset(path string, offset int64) ([]model.Session, error) {
+	// The registry checks the shared root before the runtime-specific kinds.
+	switch {
+	case cherryStudioPiFile(path):
+		return ParseCherryStudioPiFileFromOffset(path, offset)
+	case cherryStudioDshFile(path):
+		return ParseCherryStudioDshFile(path)
+	}
 	return parseClaudeTypedWithOptions(path, func(fn func([]byte)) error {
 		return scanJSONLBytes(path, offset, fn)
 	}, claudeParseOptions{
@@ -346,15 +346,12 @@ func ParseCherryStudioFileFromOffset(path string, offset int64) ([]model.Session
 // registry can claim it without stealing a stock Claude transcript.
 func CherryStudioUnderRoot(p string) bool {
 	sep := string(filepath.Separator)
-	if os.Getenv("DEJA_CHERRYSTUDIO_ROOTS") == "" && !strings.Contains(p, sep+".claude"+sep) {
-		return false
+	if os.Getenv("DEJA_CHERRYSTUDIO_ROOTS") != "" {
+		return underAnyRoot(p, CherryStudioRoots())
 	}
-	for _, root := range CherryStudioRoots() {
-		if strings.HasPrefix(p, root) {
-			return true
-		}
-	}
-	return false
+	return strings.Contains(p, sep+".claude"+sep) && underAnyRoot(p, CherryStudioRoots()) ||
+		strings.Contains(p, cherryStudioAgentSegment(".pi")) && underAnyRoot(p, cherryStudioPiRoots()) ||
+		strings.Contains(p, cherryStudioAgentSegment(".dsh")) && underAnyRoot(p, cherryStudioDshRoots())
 }
 
 // LoadCherryStudio reads every Cherry Studio session on this machine.
@@ -371,6 +368,12 @@ func LoadCherryStudio() []model.Session {
 func CherryStudioResumes(path string, offset int64) bool {
 	if offset <= 0 {
 		return true
+	}
+	if cherryStudioPiFile(path) {
+		return piResumes(path, offset)
+	}
+	if cherryStudioDshFile(path) {
+		return false
 	}
 	if !claudeResumes(path, offset) {
 		return false
@@ -421,7 +424,7 @@ func cherrySnapshotKey(line []byte) string {
 	return ""
 }
 
-// lastLineBefore returns the last complete line ending at end, read backwards
+// lastLineBefore returns the last line in the first end bytes, read backwards
 // so a long transcript is not read from its first byte.
 func lastLineBefore(path string, end int64) []byte {
 	f, err := os.Open(path)
@@ -430,20 +433,21 @@ func lastLineBefore(path string, end int64) []byte {
 	}
 	defer func() { _ = f.Close() }()
 	var line []byte
-	pos := end - 1 // the newline that ends the line
-	for pos > 0 {
+	for pos := end; pos > 0; {
 		n := min(int64(64<<10), pos)
 		buf := make([]byte, n, n+int64(len(line)))
-		if _, err := f.ReadAt(buf, pos-n); err != nil && err != io.EOF {
+		if _, err := f.ReadAt(buf, pos-n); err != nil {
 			return nil
 		}
-		for i, b := range slices.Backward(buf) {
-			if b == '\n' {
-				return append(buf[i+1:], line...)
-			}
+		if pos == end {
+			buf = bytes.TrimSuffix(buf, []byte("\n"))
+		}
+		if i := bytes.LastIndexByte(buf, '\n'); i >= 0 {
+			line = append(buf[i+1:], line...)
+			break
 		}
 		line = append(buf, line...)
 		pos -= n
 	}
-	return line
+	return bytes.TrimSuffix(line, []byte("\r"))
 }

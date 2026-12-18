@@ -238,6 +238,33 @@ func TestInstallShScriptLatestRedirectAndAPIFallback(t *testing.T) {
 	})
 }
 
+func TestInstallShScriptInstallAutoRunsInstalledBinary(t *testing.T) {
+	hostArchiveTarget(t)
+	if _, err := exec.LookPath("curl"); err != nil {
+		t.Skip("curl not installed")
+	}
+
+	const tag = "v0.99.0"
+	mock := startMockReleaseServer(t, mockReleaseConfig{
+		latestTag: tag,
+		tags:      map[string][]byte{tag: buildMockDejaTarball(t, tag)},
+	})
+	home := t.TempDir()
+	out, err := runInstallSh(t, "sh", []string{"--install-auto"}, map[string]string{
+		"HOME":                  home,
+		"SHELL":                 "/bin/sh",
+		"DEJA_INSTALL_DIR":      filepath.Join(home, "custom $ bin"),
+		"DEJA_INSTALL_TMPDIR":   filepath.Join(t.TempDir(), "stage"),
+		"DEJA_INSTALL_BASE_URL": mock.server.URL,
+	})
+	if err != nil {
+		t.Fatalf("install.sh failed: %v\n%s", err, out)
+	}
+	if !strings.Contains(out, "mock-deja "+tag+"\n") {
+		t.Fatalf("install.sh did not run the installed binary:\n%s", out)
+	}
+}
+
 func TestInstallShScriptVersionPinning(t *testing.T) {
 	hostArchiveTarget(t)
 	if _, err := exec.LookPath("curl"); err != nil {

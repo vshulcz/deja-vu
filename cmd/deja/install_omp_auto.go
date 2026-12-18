@@ -49,7 +49,7 @@ func installOmpAuto(exe string, uninstall bool) (installResult, error) {
 		return wroteAll(installResult{Path: path, Action: "removed"}, mcp), nil
 	}
 	noteCreatedDirs(dir)
-	if merr := os.MkdirAll(dir, 0o755); merr != nil {
+	if merr := installMkdirAll(dir); merr != nil {
 		return installResult{}, merr
 	}
 	old, err := readConfig(path)
@@ -134,7 +134,11 @@ export default function extension(pi) {
   pi.on("session_start", async (_event, ctx) => {
     try {
       remember(ctx);
-      const status = run(["warmup-status"], "");
+      let status = "";
+      try {
+        const ext = JSON.parse(run(["hook-ext", "--host", "omp", "--op", "warmup-status"], "{}"));
+        if (ext && ext.ok) status = ext.output || "";
+      } catch {}
       // omp keeps a footer line, so a first index that is still building is
       // visible instead of looking like memory that does not work.
       ctx.ui.setStatus("deja", status || run(["statusline"], JSON.stringify({ session_id: sessionID(), transcript_path: sessionFile, cwd: process.cwd() })).split(" · ").slice(0, 3).map((p, i) => i === 2 ? p.replace(/^(\d+\s+earlier)\b.*/, "$1") : p).join(" · "));

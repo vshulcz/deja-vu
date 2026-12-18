@@ -69,6 +69,10 @@ func runDoctor(w io.Writer, args []string, lookup doctorVersionLookup, dir strin
 	jsonOutput := false
 	deep := false
 	all := false
+	sourcesOut := false
+	secretsOut := false
+	failOnSecrets := false
+	verifyOut := false
 	offline := os.Getenv("DEJA_OFFLINE") == "1"
 	for _, arg := range args {
 		switch arg {
@@ -80,14 +84,59 @@ func runDoctor(w io.Writer, args []string, lookup doctorVersionLookup, dir strin
 			deep = true
 		case "--all":
 			all = true
+		case "--sources":
+			sourcesOut = true
+		case "--secrets":
+			secretsOut = true
+		case "--fail-on-secrets":
+			failOnSecrets = true
+		case "--verify":
+			verifyOut = true
 		default:
 			// doctor takes no positional words; a bare token is a typo, not a
 			// flag (#6424).
 			if !strings.HasPrefix(arg, "-") {
-				return fmt.Errorf("doctor: unexpected argument %q — a doctor flag goes after `deja doctor`: --json, --offline, --deep, --all", arg)
+				return fmt.Errorf("doctor: unexpected argument %q — a doctor flag goes after `deja doctor`: --json, --offline, --deep, --all, --sources, --secrets, --fail-on-secrets, --verify", arg)
 			}
 			return unknownFlag("doctor", arg, doctorFlags)
 		}
+	}
+	reportModes := 0
+	if sourcesOut {
+		reportModes++
+	}
+	if secretsOut || failOnSecrets {
+		reportModes++
+	}
+	if verifyOut {
+		reportModes++
+	}
+	if deep {
+		reportModes++
+	}
+	if reportModes > 1 {
+		return errors.New("doctor: choose one report (--sources, --secrets, --verify, or --deep)")
+	}
+	if deep && !filepath.IsAbs(dir) {
+		return errors.New("doctor --deep cannot find your index — set HOME, or DEJA_INDEX_DIR to an absolute path")
+	}
+	if (sourcesOut || secretsOut || failOnSecrets) && (!filepath.IsAbs(dir) || !filepath.IsAbs(xdgConfigHome())) {
+		flag := "--sources"
+		if failOnSecrets {
+			flag = "--fail-on-secrets"
+		} else if secretsOut {
+			flag = "--secrets"
+		}
+		return fmt.Errorf("doctor %s cannot find your home directory — set HOME, or DEJA_INDEX_DIR and XDG_CONFIG_HOME to absolute paths", flag)
+	}
+	if sourcesOut {
+		return runDoctorSources(dir, all, jsonOutput, w)
+	}
+	if secretsOut || failOnSecrets {
+		return runDoctorSecrets(dir, jsonOutput, failOnSecrets, w)
+	}
+	if verifyOut {
+		return runDoctorVerify(dir, jsonOutput, w)
 	}
 	if offline {
 		lookup = nil
@@ -95,14 +144,6 @@ func runDoctor(w io.Writer, args []string, lookup doctorVersionLookup, dir strin
 	report := collectDoctorReport(lookup, dir)
 	var deepReport *index.DeepReport
 	if deep {
-		// doctor is what the no-home refusal sends the reader to, so it runs
-		// without one — but --deep takes the index lock before it reads, and
-		// with a relative index dir that left `.cache/deja/index.db.lock` in
-		// whatever directory they were standing in (#1692). There is no
-		// database at a path like that to verify anyway.
-		if !filepath.IsAbs(dir) {
-			return errors.New("doctor --deep cannot find your index — set HOME, or DEJA_INDEX_DIR to an absolute path")
-		}
 		dr, err := index.DeepVerify(dir)
 		if err != nil {
 			return fmt.Errorf("doctor: deep verify: %w", err)
@@ -161,6 +202,7 @@ func printDoctorText(w io.Writer, report doctorReport, deepReport *index.DeepRep
 	doctorCommands(w)
 	fmt.Fprintln(w)
 	doctorPeers(w, dir, time.Now())
+	doctorTeams(w, report.Teams)
 	fmt.Fprintln(w)
 	doctorHooks(w)
 	// After doctorHooks, not inside it: that function returns early on a
@@ -451,8 +493,19 @@ func unplacedFilesIn(root string, seen []string, skipped func(string) bool, dotD
 		have[filepath.Clean(p)] = true
 	}
 	_ = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() {
+		if err != nil {
 			return nil //nolint:nilerr // unreadable entries are skipped
+		}
+		if d.IsDir() {
+			if p != root {
+				if !dotDirsAreTheStore && strings.HasPrefix(d.Name(), ".") {
+					return filepath.SkipDir
+				}
+				if dotDirsAreTheStore && sources.AntigravitySkipUnplacedDir(root, p) {
+					return filepath.SkipDir
+				}
+			}
+			return nil
 		}
 		switch strings.ToLower(filepath.Ext(p)) {
 		case ".jsonl", ".json":
@@ -460,6 +513,9 @@ func unplacedFilesIn(root string, seen []string, skipped func(string) bool, dotD
 			return nil
 		}
 		if have[filepath.Clean(p)] {
+			return nil
+		}
+		if dotDirsAreTheStore && sources.IsAntigravitySidecar(root, p) {
 			return nil
 		}
 		// A store's own scratch is not a transcript deja failed to read: 452
@@ -834,9 +890,30 @@ func doctorPolicy(w io.Writer, dir string) {
 	}
 }
 
-// indexFormatDirection is a variable so a test can put doctor in front of an
-// index this build cannot read without shipping a manifest writer.
-var indexFormatDirection = index.FormatDirection
+func doctorTeams(w io.Writer, teams []doctorTeamStatus) {
+	if len(teams) == 0 {
+		return
+	}
+	fmt.Fprintln(w)
+	fmt.Fprintln(w, "Teams:")
+	for _, t := range teams {
+		details := []string{
+			"member=" + t.MemberID,
+			"mode=" + t.Mode,
+			fmt.Sprintf("cards=%d", t.CardsActive),
+		}
+		if t.QueuePending > 0 {
+			details = append(details, fmt.Sprintf("queue=%d", t.QueuePending))
+		}
+		if t.PendingPush {
+			details = append(details, "pending_push")
+		}
+		if t.LastError != "" {
+			details = append(details, "sync_err="+t.LastError)
+		}
+		fmt.Fprintf(w, "  %-12s %s\n", t.ID, strings.Join(details, " "))
+	}
+}
 
 // indexReadState is a variable for the same reason, and it is the one the row
 // below asks: how old the index is and what this build may do with it are
@@ -878,7 +955,7 @@ func doctorIndex(w io.Writer, idx doctorIndexReport, dir string) {
 	}
 	if idx.State == "missing" || idx.State == "path-is-a-file" {
 		// A build already running is not a missing index, and "run `deja
-		// warmup`" tells the reader to start what is under way — doctor is
+		// index`" tells the reader to start what is under way — doctor is
 		// the command people run when memory looks absent, so this is the
 		// worst place to describe it as absent (#873).
 		if st := readWarmupStatus(dir); st != nil {
@@ -886,7 +963,7 @@ func doctorIndex(w io.Writer, idx doctorIndexReport, dir string) {
 			return
 		}
 		// A build requested moments ago has published no progress yet, and
-		// "run `deja warmup`" tells the reader to start what is already
+		// "run `deja index`" tells the reader to start what is already
 		// running — the first build after install is exactly that state
 		// (#925).
 		if warmupJustRequested(dir) {
@@ -894,14 +971,14 @@ func doctorIndex(w io.Writer, idx doctorIndexReport, dir string) {
 			return
 		}
 		// A file where the directory belongs: a build refuses rather than
-		// deleting it, so "run `deja warmup`" would send the reader to a
+		// deleting it, so "run `deja index`" would send the reader to a
 		// command that will not run either (#3610).
 		if fi, err := os.Stat(dir); err == nil && !fi.IsDir() {
 			fmt.Fprintf(w, "  status   not built — %s is a file, not a directory; move it aside, or point DEJA_INDEX_DIR at a directory\n", reportPath(dir))
 			return
 		}
 		// An index whose disk was unplugged is not a missing index, and
-		// "run `deja warmup`" points at a path that is not there. doctor is
+		// "run `deja index`" points at a path that is not there. doctor is
 		// what someone runs when memory looks broken (#931).
 		if parent := filepath.Dir(dir); !dirExists(parent) {
 			// A new home has no ~/.cache yet, and a build creates it: that
@@ -915,7 +992,7 @@ func doctorIndex(w io.Writer, idx doctorIndexReport, dir string) {
 		}
 		// The index directory is there but cannot be read — a permissions
 		// problem or a restricted mount, not a missing build. "run `deja
-		// warmup`" would send the reader to a command that cannot read it
+		// index`" would send the reader to a command that cannot read it
 		// either, and the index may well be built behind the closed door
 		// (#1116).
 		if dirExists(dir) {
@@ -924,7 +1001,7 @@ func doctorIndex(w io.Writer, idx doctorIndexReport, dir string) {
 				return
 			}
 		}
-		// "run `deja warmup`" on a location that cannot be written sends the
+		// "run `deja index`" on a location that cannot be written sends the
 		// reader to a command that fails the same way. doctor is where someone
 		// looks to learn why memory is absent, so it has to name the reason.
 		if !indexDirWritable(dir) {
@@ -1319,11 +1396,10 @@ func doctorVault(w io.Writer, dir string) {
 	}
 }
 
-// notBuiltLine is doctor's line for an index not built yet. With automatic
-// indexing off warmup only reports, so it names the command that builds.
+// notBuiltLine is doctor's line for an index not built yet.
 func notBuiltLine() string {
 	if index.Manual() {
 		return "  status   not built, and automatic updates are off (run `deja index`)"
 	}
-	return "  status   not built (run `deja warmup`)"
+	return "  status   not built (run `deja index`)"
 }

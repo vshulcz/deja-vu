@@ -151,11 +151,10 @@ func pasteSafeWords(words []string) string {
 	return strings.Join(out, " ")
 }
 
-// tombstoneHint is the sentence both writers print when the note they just
-// wrote lands under a tombstone. One sentence, one id, quoted once: `remember`
-// and `promote` each had their own copy of it.
-func tombstoneHint(what, id string) string {
+// tombstoneHint is the sentence printed when a note lands under a tombstone:
+// one sentence, one id, quoted once.
+func tombstoneHint(id string) string {
 	quoted := pasteSafe(id)
-	return fmt.Sprintf("deja: %s but stays hidden — %s was forgotten, and its tombstone lifts only through `deja forget --unforget deja:%s`%s\n",
-		what, safeForStatusline(id, 200), quoted, pasteSafeCaveat(quoted))
+	return fmt.Sprintf("deja: it is written but stays hidden — %s was forgotten, and its tombstone lifts only through `deja forget --unforget deja:%s`%s\n",
+		safeForStatusline(id, 200), quoted, pasteSafeCaveat(quoted))
 }

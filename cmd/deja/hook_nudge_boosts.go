@@ -15,7 +15,6 @@ import (
 	"github.com/vshulcz/deja-vu/internal/index"
 	"github.com/vshulcz/deja-vu/internal/policy"
 	"github.com/vshulcz/deja-vu/internal/prompt"
-	"github.com/vshulcz/deja-vu/internal/sources"
 )
 
 type repoRemoteCacheEntry struct {
@@ -938,54 +937,6 @@ func containsWordPrefix(hay, prefix string) bool {
 		}
 		offset = pos + len(prefix)
 	}
-}
-
-// repoMemoryTargetBoost scores repository files referenced in .deja/memory.jsonl
-// whose entry text or file paths match the prompt's technical vocabulary.
-func repoMemoryTargetBoost(cwd, asked string, projSelf map[string]bool) map[string]float64 {
-	root := sources.RepoRoot(cwd)
-	if root == "" {
-		return nil
-	}
-	if !policy.Load().Allows(policy.ActivationAuto, sources.RepoMemoryProject(root)) {
-		return nil
-	}
-	entries, _, err := sources.ReadRepoMemory(sources.RepoMemoryPath(root))
-	if err != nil || len(entries) == 0 {
-		return nil
-	}
-	qTerms := extractHistoricalQueryTerms(asked, projSelf)
-	if len(qTerms) < 2 {
-		return nil
-	}
-	boost := map[string]float64{}
-	pathMemo := newTouchedPathMemo("", cwd)
-	for _, e := range entries {
-		if len(e.Files) == 0 || len(e.Files) > 4 {
-			continue
-		}
-		live := resolveRepoTouchedTargetsMemo(cwd, e.Files, pathMemo)
-		if len(live) == 0 || len(live) > 4 {
-			continue
-		}
-		hay := strings.ToLower(e.Kind + " " + e.Text + " " + strings.Join(e.Files, " "))
-		matched := 0
-		for _, qt := range qTerms {
-			if hayMatchesHistTerm(hay, qt) {
-				matched++
-			}
-		}
-		if matched < 2 {
-			continue
-		}
-		w := 6.6 + 1.2*float64(min(matched-2, 2))
-		for _, rel := range live {
-			if w > boost[rel] {
-				boost[rel] = w
-			}
-		}
-	}
-	return boost
 }
 
 func isASCIIOnlyToken(s string) bool {

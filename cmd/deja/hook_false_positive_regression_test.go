@@ -16,7 +16,6 @@ func TestStandingRulePreventsUnanchoredPrevAssistantMisfireAndFormatsProvenance(
 	tmp := hermeticEnv(t)
 	idxDir := filepath.Join(tmp, "index.db")
 	t.Setenv("DEJA_INDEX_DIR", idxDir)
-	t.Setenv("DEJA_REPO", "on")
 	t.Setenv("DEJA_LIVE_RULES", "")
 
 	repo := filepath.Join(tmp, "work", "payments")
@@ -29,7 +28,7 @@ func TestStandingRulePreventsUnanchoredPrevAssistantMisfireAndFormatsProvenance(
 	if err := os.WriteFile(filepath.Join(repo, "pkg", "auth", "verifier.go"), []byte("package auth\nfunc VerifySignature() {}\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.MkdirAll(filepath.Join(repo, ".deja"), 0o755); err != nil {
+	if err := os.MkdirAll(idxDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
 
@@ -57,7 +56,7 @@ func TestStandingRulePreventsUnanchoredPrevAssistantMisfireAndFormatsProvenance(
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(repo, ".deja", "live_rules.jsonl"), append(append(rulesJSON, '\n'), append(scratchJSON, '\n')...), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(idxDir, "live_rules.jsonl"), append(append(rulesJSON, '\n'), append(scratchJSON, '\n')...), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
@@ -69,14 +68,14 @@ func TestStandingRulePreventsUnanchoredPrevAssistantMisfireAndFormatsProvenance(
 		"わかりました、進めてください",
 		"좋아요, 계속 진행해주세요",
 	} {
-		line, _ := sessionStandingRuleLine(idxDir, repo, "sess-beta9999", conv, nil, "Checked pkg/auth/verifier.go and VerifySignature already.")
+		line, _ := sessionStandingRuleLine(idxDir, repo, "sess-alpha1234", conv, nil, "Checked pkg/auth/verifier.go and VerifySignature already.")
 		if line != "" {
 			t.Fatalf("conversational reply %q unexpectedly fired standing rule via prevAssistant: %q", conv, line)
 		}
 	}
 
 	// Ephemeral /tmp rule in another session should not hijack unrelated VerifySignature work.
-	line, _ := sessionStandingRuleLine(idxDir, repo, "sess-beta9999", "update VerifySignature error handling", nil)
+	line, _ := sessionStandingRuleLine(idxDir, repo, "sess-alpha1234", "update VerifySignature error handling", nil)
 	if strings.Contains(line, "/tmp/scratch-unrelated") {
 		t.Fatalf("ephemeral /tmp rule leaked into repo prompt: %q", line)
 	}

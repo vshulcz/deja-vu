@@ -19,7 +19,6 @@ import (
 	"github.com/vshulcz/deja-vu/internal/model"
 	"github.com/vshulcz/deja-vu/internal/policy"
 	"github.com/vshulcz/deja-vu/internal/search"
-	"github.com/vshulcz/deja-vu/internal/sources"
 )
 
 // Negative knowledge — "we tried X, it did not work" — is the most expensive
@@ -63,9 +62,8 @@ func joinPromptAdvisories(parts ...string) string {
 	return strings.Join(out, "\n")
 }
 
-// promptDirectContext performs live correction capture into .deja/memory.jsonl
-// and returns any high-precision repo-memory guardrail or verified error fix
-// matching the user's prompt.
+// promptDirectContext returns any verified error fix, file brief, or standing
+// rule matching the user's prompt.
 func promptDirectContext(dir, cwd, sessionID, asked string) string {
 	return promptDirectContextIn(dir, cwd, sessionID, asked, false, nil)
 }
@@ -139,15 +137,9 @@ func collectPromptDirectAdvisories(dir, cwd, sessionID, asked string, readOnly, 
 	if strings.TrimSpace(asked) == "" || digest.IsAgentArtifact(asked) {
 		return nil
 	}
-	if !readOnly {
-		autoRecordPromptCorrection(cwd, sessionID, asked)
-	}
 	var items []promptAdvisoryItem
 	if srLine, srTok := sessionStandingRuleLine(dir, cwd, sessionID, asked, seen, prevAssistant...); srLine != "" {
 		items = append(items, promptAdvisoryItem{line: srLine, tokens: nonEmptyTokens(srTok)})
-	}
-	if rmLine, rmTok := promptRepoMemoryLine(cwd, asked, seen); rmLine != "" {
-		items = append(items, promptAdvisoryItem{line: rmLine, tokens: nonEmptyTokens(rmTok)})
 	}
 	if fxLine, fxTok := promptErrorFixLine(dir, cwd, asked, seen); fxLine != "" {
 		items = append(items, promptAdvisoryItem{line: fxLine, tokens: nonEmptyTokens(fxTok)})
@@ -270,7 +262,6 @@ func promptSymbolBriefLine(cwd, asked string, seen map[string]bool) (string, str
 	if len(eligible) == 0 {
 		return "", ""
 	}
-	pol := policy.Load()
 	idx := hookRepoSymbolMap("", cwd)
 	type symbolCand struct {
 		tok   string
@@ -314,9 +305,6 @@ func promptSymbolBriefLine(cwd, asked string, seen map[string]bool) (string, str
 	})
 	for _, cand := range cands {
 		line := fmt.Sprintf("defined in %s:%d: %s", search.SafePath(cand.rel), cand.line, clipDecision(search.SafeText(cand.sig), 140))
-		if repoDec := repoMemoryDecisionForFile(cwd, cand.rel, []string{cand.tok}, pol); repoDec != "" {
-			line += repoDecisionLabel + repoDec
-		}
 		var callers string
 		if idx.numFiles <= 250 {
 			callers = crossFileCallersLine(cwd, cand.rel, []string{cand.tok})
@@ -471,9 +459,6 @@ func promptFileBriefLineIn(dir, cwd, asked string, seen, skip map[string]bool) (
 			}
 		}
 		co := fileHookCoChangeLineIn(cwd, rel, inScope)
-		if co == "" {
-			co = coupledCommitGuardForFiles(cwd, []string{rel})
-		}
 		ran := fileHookRanLineFor(dir, rel, inScope)
 		if ran == "" && !policy.SourceHintsOff() {
 			_, fileSyms := fileHookSymbols(cwd, rel, "")
@@ -539,103 +524,6 @@ func looksLikePromptFileRef(tok string) bool {
 		return len(tok) > len(ext)
 	}
 	return false
-}
-
-// autoRecordPromptCorrection captures a user's standing prohibition or correction
-// from a live prompt directly into .deja/memory.jsonl when it names a repo file
-// or path, so subsequent tool hooks in the same session enforce it immediately.
-func autoRecordPromptCorrection(cwd, sessionID, asked string) {
-	if cwd == "" {
-		return
-	}
-	root := sources.RepoRoot(cwd)
-	if root == "" || sources.RepoAutoDisabled(root) {
-		return
-	}
-	memPath := sources.RepoMemoryPath(root)
-	if !fileThere(memPath) {
-		return
-	}
-	raw := strings.TrimSpace(asked)
-	if raw == "" || strings.HasPrefix(raw, "!") || pseudoUserRe.MatchString(raw) || !isStandingCorrection(raw) {
-		return
-	}
-	text := cleanRepoCandidateLine(raw)
-	if text == "" || len([]rune(text)) > 260 || !usableRepoCandidateLine(text) {
-		return
-	}
-	files := extractMentionedRepoFiles(root, text, nil)
-	if len(files) == 0 {
-		return
-	}
-	kind := inferRepoKind(text)
-	if kind == "decision" {
-		kind = "gotcha"
-	}
-	text = trimRepoCandidateText(text)
-	entry := sources.RepoEntry{
-		ID:       sources.RepoEntryID(kind, text),
-		Kind:     kind,
-		Text:     text,
-		Files:    files,
-		Sessions: 1,
-		From:     repoFrom(sessionID, time.Now()),
-		Date:     time.Now().UTC().Format("2006-01-02"),
-	}
-	_, _, _, _ = sources.EvolveRepoEntries(root, []sources.RepoEntry{entry}, 50)
-}
-
-func promptRepoMemoryLine(cwd, asked string, seen map[string]bool) (string, string) {
-	if cwd == "" {
-		return "", ""
-	}
-	root := sources.RepoRoot(cwd)
-	if root == "" {
-		return "", ""
-	}
-	pol := policy.Load()
-	if !pol.Allows(policy.ActivationAuto, sources.RepoMemoryProject(root)) {
-		return "", ""
-	}
-	entries, _, err := sources.ReadRepoMemory(sources.RepoMemoryPath(root))
-	if err != nil || len(entries) == 0 {
-		return "", ""
-	}
-	rank := map[string]int{"rejected": 0, "gotcha": 1, "decision": 2}
-	sort.SliceStable(entries, func(i, j int) bool {
-		if rank[entries[i].Kind] != rank[entries[j].Kind] {
-			return rank[entries[i].Kind] < rank[entries[j].Kind]
-		}
-		return entries[i].Date > entries[j].Date
-	})
-	for _, e := range entries {
-		matched := commandTouchesRepoEntryFiles(asked, e.Files)
-		if !matched {
-			for _, f := range e.Files {
-				if repoEntryMentionsFile(root, f, asked) {
-					matched = true
-					break
-				}
-			}
-		}
-		if !matched && len(e.Files) == 0 {
-			matched = repoEntryMentionsCommand(asked, e.Text)
-		}
-		if !matched {
-			continue
-		}
-		scope := ""
-		if len(e.Files) > 0 {
-			scope = " (" + strings.Join(e.Files, ", ") + ")"
-		}
-		line := fmt.Sprintf("in %s%s: [%s] %s", repoFileShown, scope, e.Kind, search.SafeText(clipDecision(e.Text, 240)))
-		tok := "prompt:rm:" + shortHash(line)
-		if seen[tok] {
-			continue
-		}
-		return line, tok
-	}
-	return "", ""
 }
 
 func promptErrorFixLine(dir, cwd, asked string, seen map[string]bool) (string, string) {

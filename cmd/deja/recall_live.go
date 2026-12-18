@@ -108,6 +108,10 @@ func sameRecallBriefLine(a, b string) bool {
 }
 
 func liveRecallBriefScoped(dir, cwd, project string, offset int, query string) string {
+	return liveRecallBriefWithScope(dir, cwd, project, offset, query, nil)
+}
+
+func liveRecallBriefWithScope(dir, cwd, project string, offset int, query string, preScope *QueryScope) string {
 	if policy.SourceHintsOff() || offset > 0 {
 		return ""
 	}
@@ -118,13 +122,18 @@ func liveRecallBriefScoped(dir, cwd, project string, offset int, query string) s
 	if cwd == "" || query == "" || looksLikeSessionID(query) || !cwdMatchesRecallProject(cwd, project) {
 		return ""
 	}
-	ps, _ := resolveQueryScope(QueryScopeInput{
-		IndexDir:           dir,
-		CWD:                cwd,
-		Project:            project,
-		IncludeLiveLineage: true,
-		Activation:         policy.ActivationMCP,
-	})
+	var ps QueryScope
+	if preScope != nil {
+		ps = *preScope
+	} else {
+		ps, _ = resolveQueryScope(QueryScopeInput{
+			IndexDir:           dir,
+			CWD:                cwd,
+			Project:            project,
+			IncludeLiveLineage: true,
+			Activation:         policy.ActivationMCP,
+		})
+	}
 	if ps.ProjectDir != "" {
 		cwd = ps.ProjectDir
 	}

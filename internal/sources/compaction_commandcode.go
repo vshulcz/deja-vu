@@ -23,6 +23,7 @@ func ReadCommandCodeCompactionIfNew(path, nativeSessionID string, seen func(stri
 	if strings.TrimSpace(nativeSessionID) == "" {
 		return CompactionTranscript{}, false, fmt.Errorf("%w: missing session id", ErrTranscriptIdentity)
 	}
+	nativeSessionID = strings.TrimSpace(nativeSessionID)
 	info, err := regularCompactionFile(path)
 	if err != nil {
 		return CompactionTranscript{}, false, err
@@ -35,8 +36,11 @@ func ReadCommandCodeCompactionIfNew(path, nativeSessionID string, seen func(stri
 	if !bytes.Contains(data, []byte(`"compaction"`)) {
 		return CompactionTranscript{}, false, nil
 	}
+	// A BOM would stay on the header line and fail its decode; records start
+	// past it so every offset is still the file's.
+	body := trimBOM(data)
 	var records []geminiRecord
-	records = splitGeminiRecords(records, data, 0)
+	records = splitGeminiRecords(records, body, int64(len(data)-len(body)))
 	if len(records) == 0 || !commandCodeHeaderFor(records[0].line, nativeSessionID) {
 		return CompactionTranscript{}, false, fmt.Errorf("%w: not the command code session %q", ErrTranscriptIdentity, nativeSessionID)
 	}

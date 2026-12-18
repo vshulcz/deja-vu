@@ -5,7 +5,7 @@
   </picture>
 </p>
 
-<p align="center"><b>54 कोडिंग एजेंट के लिए तुरंत उपलब्ध लोकल मेमोरी — आपके डिस्क पर पहले से मौजूद सेशन लॉग पढ़ता है।</b><br>
+<p align="center"><b>Claude Code, Codex, Cursor, OpenCode, Gemini CLI (+50 और) के लिए तुरंत उपलब्ध लोकल मेमोरी — आपके डिस्क पर पहले से मौजूद सेशन लॉग पढ़ता है।</b><br>
 एजेंट-से-एजेंट हैंडऑफ &middot; मशीनों के बीच एन्क्रिप्टेड SSH सिंक &middot; <b>0</b> LLM कॉल, <b>$0</b> API लागत &middot; SQLite FTS5 &middot; एक Go बाइनरी।</p>
 
 <!-- lang-switcher:start -->
@@ -34,7 +34,7 @@
 ```sh
 brew install deja-vu && deja install --auto
 npx @vshulcz/deja-vu install --auto                # इंस्टॉल करें और पहचाने गए एजेंट ऑटो-वायर करें (~10 s)
-curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh | sh && deja install --auto
+sh -c 'installer=$(curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh) && sh -c "$installer" install.sh --install-auto'
 ```
 
 <sub>Homebrew, Scoop/winget तथा Claude Code, Codex, Gemini CLI और opencode के नेटिव प्लगइन से भी उपलब्ध — देखें <a href="#install">इंस्टॉल</a>।</sub>
@@ -52,13 +52,13 @@ $ deja blame internal/auth/jwt.go:42   # जानें किस एजें�
 
 कोडिंग एजेंट अपने ट्रांसक्रिप्ट पहले से लोकल JSONL और SQLite स्टोर (`~/.claude`, `~/.codex`, Cursor `state.vscdb`, OpenCode, Gemini CLI, Hermes और बाकी समर्थित क्लाइंट्स) में सहेजते हैं। `deja` इन ट्रांसक्रिप्ट्स को बिना कॉपी किए `~/.cache/deja` में append-only इनवर्टेड इंडेक्स बनाता है और टर्मिनल TUI, CLI, MCP सर्वर तथा लाइफसाइकल hooks के जरिए उपलब्ध कराता है।
 
-- **पहले दिन से पुराने इतिहास पर काम करता है।** किसी बैकग्राउंड कैप्चर डेमन या API कुंजी के बिना सभी [54 एजेंट्स](#supported-harnesses) के मौजूदा सेशंस में तुरंत खोजें।
+- **पहले दिन से पुराने इतिहास पर काम करता है।** किसी बैकग्राउंड कैप्चर डेमन या API कुंजी के बिना सभी [55 एजेंट्स](#supported-harnesses) के मौजूदा सेशंस में तुरंत खोजें।
 - **`/compact` और कॉन्टेक्स्ट रीसेट के पार बना रहता है।** कॉम्पैक्शन शुरू होने से पहले सक्रिय काम, तय निर्णय, बदली फाइलें और जांच कमांड निकालकर अगले टर्न में सीमित रिकवरी पैकेट जोड़ता है ([विवरण](../compaction.md))।
 - **क्रॉस-एजेंट हैंडऑफ (`deja handoff`)।** एक एजेंट से दूसरे एजेंट तक लक्ष्य, नियम, बदली फाइलें, पास टेस्ट और बाकी काम पहुंचाता है।
 - **मशीनों के बीच एन्क्रिप्टेड SSH सिंक (`deja sync ssh`)।** एक SSH कमांड से लोकल मशीन और रिमोट डेवबॉक्स के बीच एन्क्रिप्टेड सेशन डेल्टा, पिन की गई मेमोरी और डिलीट मार्कर सिंक करता है।
-- **कोड रिकवरी और स्रोत पहचान (`deja restore`, `deja blame`, `deja origin`)।** दर्ज एडिट स्पैन, खुली फाइलें और एग्ज़िट-कोड सहित कमांड इंडेक्स करता है ताकि बिना कमिट ओवरराइट हुए बदलाव वापस मिल सकें और कमिट या लाइन को उसके मूल सेशन से जोड़ा जा सके।
-- **निर्णय लाइफसाइकल और पुराना बदलाव चेतावनी।** `deja promote <id> --state rejected` आगे के परिणामों में खारिज तरीकों को चिह्नित करता है (`--state accepted` चिह्न हटाता है); सेशन के बाद संबंधित फाइल बदल जाने पर खोज चेतावनी देती है।
-- **टीम रिपॉज़िटरी मेमोरी।** `deja repo add` रेडैक्ट की गई चयनित टिप्पणियां `.deja/memory.jsonl` में लिखता है, जो बिना मर्ज टकराव के लिए `.deja/.gitattributes` में `merge=union` उपयोग करती है ([विवरण](#memory-in-the-repository))।
+- **कोड रिकवरी और स्रोत पहचान (`deja restore`, `deja blame`)।** दर्ज एडिट स्पैन, खुली फाइलें और एग्ज़िट-कोड सहित कमांड इंडेक्स करता है ताकि बिना कमिट ओवरराइट हुए बदलाव वापस मिल सकें और कमिट या लाइन को उसके मूल सेशन से जोड़ा जा सके।
+- **निर्णय लाइफसाइकल और पुराना बदलाव चेतावनी।** टीम नॉलेज के विषय कार्ड `deja remember --scope team --topic <key>` से अपडेट या `deja team retract <id>` से वापस लिए जा सकते हैं; सेशन के बाद संबंधित फाइल बदल जाने पर खोज चेतावनी देती है।
+- **Git के माध्यम से टीम मेमोरी।** `deja remember --scope team` रेडैक्ट किए गए निर्णय और गलत रास्ते अलग टीम Git रेपो में सहेजता है बिना प्रोजेक्ट कोड में फाइलें जोड़े ([विवरण](#team-memory))।
 - **इंक्रीमेंटल इंडेक्सिंग और सीक्रेट मास्किंग।** append-only `records.bin`, टोकन-बकेट ओवरले और वॉटरमार्क वाला `manifest.gob` दोहराई जांच को ~50 ms और मल्टी-GB स्टोर पर इंडेक्स आकार ~4% रखते हैं; ज्ञात सीक्रेट्स इंडेक्स करते समय छिपा दिए जाते हैं ([आर्किटेक्चर](../ARCHITECTURE.md), [गोपनीयता](#privacy))।
 
 <!-- compare:start -->
@@ -87,7 +87,7 @@ $ deja blame internal/auth/jwt.go:42   # जानें किस एजें�
 
 ## इंटरैक्टिव खोज
 
-बिना किसी तर्क के `deja` चलाने पर टर्मिनल खोज खुलती है, जिसमें बिना कमिट बदलावों से जुड़े सेशन सबसे ऊपर दिखते हैं (`deja brief` सादा टेक्स्ट सार देता है; `deja view` एक स्टैंडअलोन लोकल HTML एक्सप्लोरर बनाता है — [लाइव डेमो](https://vshulcz.github.io/deja-vu/view/))।
+बिना किसी तर्क के `deja` चलाने पर टर्मिनल खोज खुलती है, जिसमें बिना कमिट बदलावों से जुड़े सेशन सबसे ऊपर दिखते हैं।
 
 <p align="center"><img src="https://raw.githubusercontent.com/vshulcz/deja-vu/main/assets/tui.gif" width="720" alt="इंटरैक्टिव टर्मिनल खोज और क्रॉस-एजेंट हैंडऑफ"></p>
 
@@ -124,7 +124,7 @@ scoop install deja-vu
 winget install vshulcz.deja-vu
 ```
 
-अकेली बाइनरी बिना किसी वायरिंग के इंडेक्सिंग, खोज, `show`, `ctx` और `blame` पूरी तरह चलाती है; MCP और hooks जोड़ने के लिए `deja install` चलाना वैकल्पिक (`optional`) है। सेटअप के बिना `deja doctor` पहचाने गए MCP लक्ष्यों को `config missing` या `not-wired` दिखाता है। `deja warmup` MCP के बजाय CLI skills उपयोग करने वाले एजेंट्स के लिए `~/.agents/skills/deja-search/SKILL.md` ([`skills/deja-search/SKILL.md`](../../skills/deja-search/SKILL.md)) लिखता है। `deja install --all` सेशन-स्टार्ट hooks के बिना MCP जोड़ता है; विवरण के लिए [एजेंट गाइड](https://vshulcz.github.io/deja-vu/guide/agents.html)।
+अकेली बाइनरी बिना किसी वायरिंग के इंडेक्सिंग, खोज, `show`, `ctx` और `blame` पूरी तरह चलाती है; MCP और hooks जोड़ने के लिए `deja install` चलाना वैकल्पिक (`optional`) है। सेटअप के बिना `deja doctor` पहचाने गए MCP लक्ष्यों को `config missing` या `not-wired` दिखाता है। `deja install` MCP के बजाय CLI skills उपयोग करने वाले एजेंट्स के लिए `~/.agents/skills/deja-search/SKILL.md` ([`skills/deja-search/SKILL.md`](../../skills/deja-search/SKILL.md)) लिखता है। `deja install --all` सेशन-स्टार्ट hooks के बिना MCP जोड़ता है; विवरण के लिए [एजेंट गाइड](https://vshulcz.github.io/deja-vu/guide/agents.html)।
 
 </details>
 
@@ -135,28 +135,26 @@ winget install vshulcz.deja-vu
 
 </details>
 
-<a id="memory-in-the-repository"></a>
+<a id="team-memory"></a>
 
-## रिपॉज़िटरी में मेमोरी
+## टीम मेमोरी
 
-जांचे हुए प्रोजेक्ट निर्णय और गलत रास्ते Git के जरिए टीम के साथ साझा करने के लिए अपने लोकल इतिहास से चयनित प्रविष्टियां `.deja/memory.jsonl` में जोड़ें:
+प्रोजेक्ट सोर्स ट्री में अतिरिक्त फाइलें जोड़े बिना समर्पित टीम Git रिपॉज़िटरी के जरिए जांचे हुए प्रोजेक्ट निर्णय, गलत रास्ते और हैंडऑफ साझा करने के लिए:
 
 ```text
-$ deja repo candidates
-4cd7e7bb9c rejected Reverted the retry with jitter: it broke idempotency because the sender re-signs each attempt with a new delivery id.  (session s1, claude 2026-08-03)
-$ deja repo add 4cd7e7bb9c
-added 1 entry to .deja/memory.jsonl
-nothing is committed: review with `git diff .deja/` and commit it like code
+$ deja team init --remote git@git.example.com:acme/team-memory.git
+$ deja remember --scope team --kind decision --topic db-pool "Keep max_conns=16 on pgbouncer transaction pooling"
+$ deja team sync
 ```
 
-लिखते समय प्रविष्टियां सीक्रेट-जांच से गुजरती हैं (सीक्रेट मिलने पर अस्वीकार), कंटेंट हैश से क्रमबद्ध होती हैं और समानांतर शाखाओं के लिए `.deja/.gitattributes` में `merge=union` रखती हैं। क्लोन किए गए रिपॉज़िटरी इन्हें अविश्वसनीय सीमा के भीतर लोड करते हैं (`policy.json` में `{"activations":{"auto":{"repo":false}}}` hook इंजेक्शन बंद कर देता है)। देखें [रिपॉज़िटरी मेमोरी गाइड](https://vshulcz.github.io/deja-vu/guide/repo-memory.html)।
+टीम के साथी किसी भी Git होस्ट या bare रिमोट पर `deja team join <git-url>` से जुड़ते हैं। लिखते समय प्रविष्टियां साफ की जाती हैं (सीक्रेट, लोकल होम पथ और निजी होस्ट हटाए या रोके जाते हैं), प्रति-सदस्य शार्ड JSONL में सहेजी जाती हैं और ट्रस्ट स्तर व Git blob हैश जांच के साथ लोड होती हैं। देखें [कमांड गाइड](https://vshulcz.github.io/deja-vu/guide/commands.html)।
 
 GitHub Actions में अलग इंस्टॉल चरण के बिना सीधे चलता है:
 
 ```yaml
 - uses: vshulcz/deja-vu@main
   with:
-    args: audit --fail-on-secrets
+    args: doctor --fail-on-secrets
 ```
 
 <a id="privacy"></a>
@@ -181,15 +179,13 @@ $ deja "jwt refresh token"
 | कमांड | काम |
 | --- | --- |
 | `deja <query>` | सभी स्टोर में बहु-शब्द AND और सटीक वाक्यांश खोज, शब्द-रूप/समीपवर्ती मिलान सहित (`code` से `opencode` मिलता है)। `--sort date`, `--harness`, `--project`, `--since`, `--role` समर्थित। |
-| `deja` / `deja brief` | इंटरैक्टिव TUI खोज खोलता है या संक्षिप्त टेक्स्ट सार प्रिंट करता है। |
-| `deja wip` | यहां के सबसे हालिया सेशन से सक्रिय कार्य, निर्णय, संपादित फाइलें और पिछला कमांड तैयार करता है। |
-| `deja blame <path>[:line]` | फाइल बदलने या चर्चा करने वाले सेशन सूचीबद्ध करता है, या Git + एडिट स्पैन से लाइन का स्रोत बताता है (`--attribution`, `--json`, `--git-note`)। |
-| `deja origin [rev\|range]` | कमिट या रेंज को मूल एजेंट सेशन और प्रॉम्प्ट से जोड़ता है (`attributed`, `uncertain`, `unknown`)। |
+| `deja` | इंटरैक्टिव TUI खोज खोलता है। |
+| `deja handoff [id]` | सक्रिय कार्य का स्टॉप-पॉइंट (`handoff`) या क्रॉस-एजेंट हैंडऑफ पैकेट बनाता है (`--to <harness>`, `--all`)। |
+| `deja blame <path>[:line\|rev\|range]` | फाइल से जुड़े सेशन दिखाता है, Git + एडिट स्पैन से लाइन का स्रोत बताता है (`--attribution`, `--json`), या कमिट का मूल सेशन खोजता है। |
 | `deja review [rev\|range]` | वर्किंग diff या कमिट रेंज में बदली फाइलों के पुराने सेशन और चुने हुए नोट्स दिखाता है। |
-| `deja files <topic>` | रिवर्स खोज: किसी विषय के सेशंस में बदली गई फाइलें। |
 | `deja how <tool>` | इस वातावरण में पहले चले असली कमांड और फ्लैग दिखाता है। |
 | `deja fix <error>` | उसी त्रुटि संदेश के बाद सफल रहे सुधार कमांड दिखाता है (कभी विनाशकारी नहीं)। |
-| `deja friction` | 3+ सेशंस में आई आम त्रुटियों का एजेंट-वार सार दिखाता है। |
+| `deja team <subcommand>` | Git आधारित साझा टीम मेमोरी (`init`, `join`, `sync`, `status`, `search`, `show`, `verify`, `retract`, `queue`, `leave`)। |
 
 <details>
 <summary>सेशन निरीक्षण, नोट्स, सिंक और जांच कमांड</summary>
@@ -198,16 +194,15 @@ $ deja "jwt refresh token"
 | --- | --- |
 | `deja ctx <query>` | प्रॉम्प्ट में जोड़ने के लिए बदले हुए कोड अंशों वाला Markdown सार। |
 | `deja recall <words>` | MCP `recall` मोड जैसा ही सीमित ~4 KB स्निपेट पेज (`DEJA_RECALL_GLOBAL=1` मौजूदा प्रोजेक्ट प्राथमिकता बंद करता है)। |
+| `deja orient` | वर्तमान प्रोजेक्ट के हालिया कमांड और बदली फाइलें दिखाता है। |
 | `deja resume <id>` | सेशन को मूल एजेंट में दोबारा खोलता है (`--app` Codex डेस्कटॉप खोलता है)। |
 | `deja restore <path>` | कमिट से पहले ओवरराइट हुआ `old_string` बिना फाइल अपने आप बदले वापस लाता है। |
-| `deja promote <id>` | सेशन निष्कर्ष को नोट के रूप में सहेजता है (`--state accepted\|rejected\|superseded`, `--repo` `.deja/notes.jsonl` में लिखता है)। |
-| `deja share <id>` | साझा करने के लिए रेडैक्ट किया गया सेशन सार निर्यात करता है। |
+| `deja remember "<fact>"` | स्थायी लोकल नोट या टीम मेमोरी कार्ड सहेजता है (`--scope`, `--kind`, `--topic`, `--tag`, `--project`)। |
 | `deja sync export\|import\|ssh` | मशीनों के बीच वॉटरमार्क-आधारित, idempotent और append-only सिंक। |
-| `deja repo candidates\|add` | जांचे गए रिपॉज़िटरी नोट्स को `.deja/memory.jsonl` में जोड़ता है। |
-| `deja view` / `deja stats` | स्टैंडअलोन HTML एक्सप्लोरर (`deja view`), स्टोर आंकड़े या योगदान कार्ड (`deja stats --card`, [PNG कन्वर्टर](https://vshulcz.github.io/deja-vu/card/)) बनाता है। |
+| `deja stats` | स्टोर आंकड़े और इंडेक्स स्थिति दिखाता है। |
 | `deja secrets [--scrub]` | मूल ट्रांसक्रिप्ट्स में संदिग्ध सीक्रेट पैटर्न दिखाता या साफ करता है। |
 | `deja rules [sync\|candidates]` | `~/.config/deja/rules.md` से स्थायी नियम सिंक करता है या सुधार टर्न दिखाता है। |
-| `deja audit [--json]` | डेटा रखरखाव, हटे सेशन, रिकवर योग्य एडिट और hook/MCP वायरिंग जांचता है। |
+| `deja doctor [--sources\|--secrets\|--json]` | डेटा रखरखाव, हटे सेशन, रिकवर योग्य एडिट और hook/MCP वायरिंग जांचता है। |
 | `deja doctor [--deep]` / `deja mcp` | स्टोर संगति जांचता है और stdio (`--http` से Streamable HTTP) MCP सर्वर चलाता है। |
 
 </details>
@@ -223,21 +218,19 @@ $ deja "jwt refresh token"
 
 | टूल | तर्क | आउटपुट |
 | --- | --- | --- |
-| `deja` | `mode`, `q`, `harness?`, `project?`, `limit?` | मोड के अनुसार आकार-सीमित पेलोड। |
+| `deja` | `mode`, `q`, `scope?`, `kind?`, `topic?`, `body?`, `harness?`, `project?`, `limit?` | मोड के अनुसार आकार-सीमित पेलोड। |
 
 | मोड | `q` | वैकल्पिक तर्क | आउटपुट |
 | --- | --- | --- | --- |
-| `recall` | 1–3 सटीक शब्द (पाथ, एरर, फ्लैग, सिम्बल) | `harness?`, `limit?`, `offset?` | अधिकतम ~4 KB के संक्षिप्त अंश। |
+| `recall` | 1–3 सटीक शब्द (पाथ, एरर, फ्लैग, सिम्बल) | `harness?`, `scope?`, `limit?`, `offset?` | अधिकतम ~4 KB के संक्षिप्त अंश। |
 | `context` | 1–3 सटीक शब्द | `harness?` | बदले कोड सहित Markdown सेशन सार। |
-| `blame` | फाइल पथ (वैकल्पिक `:line`) | `harness?`, `project?`, `since?`, `limit?`, `all?` | फाइल से जुड़े सेशन और निर्णय। |
-| `fix` | सटीक एरर स्ट्रिंग | `limit?` | उसी त्रुटि के बाद सफल कमांड। |
-| `how` | कमांड या टूल नाम (जैसे `go test`) | `project?`, `limit?` | इस मशीन पर देखे गए कॉल और फ्लैग। |
-| `orient` | खाली या प्रोजेक्ट विषय | `project?`, `limit?` | अक्सर चलने वाले कमांड और सक्रिय फाइलें। |
-| `remember` | तथ्य या सुधार सीख | `project?`, `tags?` | लोकल सेव करता है या `repo:` / `repo:rejected` / `repo:gotcha` टैग से `.deja/memory.jsonl` में लिखता है। |
-| `handoff` | सेशन ID या क्लाइंट नाम | `harness?` | दूसरे एजेंट पर जारी रखने के लिए संरचित पैकेट। |
-| `wip` | _(खाली)_ | `project?`, `harness?` | इस प्रोजेक्ट के अधूरे काम को फिर से शुरू करने का नवीनतम पैकेट। |
-| `review` | वर्किंग ट्री, डिफ या रिविज़न | `harness?`, `project?`, `limit?` | बदली हुई फाइलों से जुड़े पिछले सेशन और `repo:` नोट्स। |
-| `origin` | वर्किंग ट्री, कमिट या रिविज़न | `harness?`, `project?`, `limit?` | वे पिछले एजेंट सेशन जिन्होंने ये फाइलें या कमिट जोड़े। |
+| `blame` | फाइल पथ (`:line`), कमिट या `rev..rev` रेंज | `harness?`, `project?`, `scope?`, `since?`, `limit?`, `all?` | फाइल से जुड़े सेशन, लाइन या कमिट स्रोत। |
+| `fix` | सटीक एरर स्ट्रिंग | `scope?`, `limit?` | उसी त्रुटि के बाद सफल कमांड। |
+| `how` | कमांड या टूल नाम (जैसे `go test`) | `project?`, `scope?`, `limit?` | इस मशीन पर देखे गए कॉल और फ्लैग। |
+| `orient` | खाली या प्रोजेक्ट विषय | `project?`, `scope?`, `limit?` | अक्सर चलने वाले कमांड और सक्रिय फाइलें। |
+| `remember` | तथ्य या निर्णय | `project?`, `scope?`, `kind?`, `topic?`, `body?`, `tags?` | स्थायी लोकल नोट या टीम मेमोरी कार्ड सहेजता है। |
+| `handoff` | सेशन ID, क्लाइंट नाम या सक्रिय बिंदु के लिए खाली | `harness?`, `project?`, `scope?` | संरचित कार्य पैकेट या सक्रिय स्टॉप-पॉइंट। |
+| `review` | वर्किंग ट्री, डिफ या रिविज़न | `harness?`, `project?`, `scope?`, `limit?` | बदली हुई फाइलों से जुड़े पिछले सेशन और नोट्स। |
 
 </details>
 
@@ -245,7 +238,7 @@ $ deja "jwt refresh token"
 
 ## समर्थित एजेंट्स
 
-सभी 54 समर्थित कोडिंग एजेंट्स एक ही इंडेक्स, CLI और MCP सर्वर साझा करते हैं (`DEJA_*_ROOT` और अपस्ट्रीम एनवायरनमेंट वेरिएबल्स माने जाते हैं; [सेशन फॉर्मेट रजिस्ट्री](https://vshulcz.github.io/deja-vu/registry/README.html))। TRAE IDE अपने चैट डेटाबेस को एन्क्रिप्ट करता है, इसलिए `deja install trae-ide` बिना ट्रांसक्रिप्ट पढ़े MCP और skills सेटअप करता है (IDE में चालू करने पर `trae-ide-auto` hooks भी जोड़ता है)।
+सभी 55 समर्थित कोडिंग एजेंट्स एक ही इंडेक्स, CLI और MCP सर्वर साझा करते हैं (`DEJA_*_ROOT` और अपस्ट्रीम एनवायरनमेंट वेरिएबल्स माने जाते हैं; [सेशन फॉर्मेट रजिस्ट्री](https://vshulcz.github.io/deja-vu/registry/README.html))। TRAE IDE अपने चैट डेटाबेस को एन्क्रिप्ट करता है, इसलिए `deja install trae-ide` बिना ट्रांसक्रिप्ट पढ़े MCP और skills सेटअप करता है (IDE में चालू करने पर `trae-ide-auto` hooks भी जोड़ता है)।
 
 <!-- matrix:start -->
 Claude Code &middot; Codex CLI &middot; Cursor &middot; opencode &middot; Gemini CLI &middot; Antigravity &middot; OpenClaw &middot; Hermes &middot; Zed &middot; aider &middot; Amp &middot; Ante &middot; FreeHand &middot; Cherry Studio &middot; Claw Code &middot; Cline &middot; CodeArts Desktop &middot; CodeBuddy Code &middot; CodeWhale &middot; Command Code &middot; Continue &middot; Copilot CLI &middot; VS Code Copilot Chat &middot; Crush &middot; DeepSeek Harness &middot; Devin CLI &middot; Doubao &middot; gajae-code &middot; Goose &middot; Grok Build &middot; JetBrains AI Assistant &middot; Junie &middot; Kilo Code &middot; Kimchi Coding &middot; Kimi Code &middot; Kiro &middot; MiniMax Code &middot; MiMo-Code &middot; Muse Code &middot; TeleAgent &middot; Omnigent &middot; omp (Oh My Pi) &middot; Orca &middot; pi &middot; prime-agent (PrimeIntellect) &middot; Qoder &middot; Qwen Code &middot; GigaCode CLI &middot; Reasonix &middot; Roo Code &middot; Senpi &middot; TRAE CLI &middot; Windsurf / Devin Desktop &middot; ZCode &middot; Zenflow.
@@ -255,7 +248,7 @@ Claude Code &middot; Codex CLI &middot; Cursor &middot; opencode &middot; Gemini
 
 | एजेंट | MCP रीकॉल | ऑटो-रीकॉल | Skill | कमांड | रीज़्यूम | हैंडऑफ़ | आवश्यकता |
 | --- | :-: | :-: | :-: | :-: | :-: | :-: | --- |
-| aider | ⚠ | ✅ | ✕ | ⚠ | ✕ | ✅ | deja aider |
+| aider | ⚠ | ✅ | ✕ | ⚠ | ✕ | ✅ | deja install aider |
 | Amp | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | threads from 0.0.1774963753 on live on ampcode.com; deja reads those its plugin has written out, and older local ones |
 | Ante | ✅ | ✕ | ✅ | ✅ | ✅ | ✅ | — |
 | FreeHand | ✅ | ✅ | ✅ | ✕ | ✕ | पेस्ट | — |
@@ -279,7 +272,7 @@ Claude Code &middot; Codex CLI &middot; Cursor &middot; opencode &middot; Gemini
 | Doubao | ⚠ | ⚠ | ⚠ | ⚠ | ✕ | पेस्ट | — |
 | Gemini CLI | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — |
 | gajae-code | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | none |
-| Goose | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | deja goose |
+| Goose | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | deja install goose |
 | Grok Build | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | sqlite3 (grok-dev store) |
 | Hermes | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | sqlite3 |
 | JetBrains AI Assistant | ✅ | ⚠ | ⚠ | ⚠ | ✕ | पेस्ट | none |
@@ -403,7 +396,7 @@ deja bench read       # SQLite रीडर स्केलिंग बें�
 
 | मॉडल | इंस्टॉल से पहले का इतिहास | कैप्चर चरण | रनटाइम निर्भरता | फाइल रिकवरी |
 | --- | --- | --- | --- | --- |
-| **deja-vu** (ट्रांसक्रिप्ट इंडेक्स) | 54 एजेंट्स के पूर्ण स्टोर | कोई नहीं | एक Go बाइनरी | `deja restore <path>` |
+| **deja-vu** (ट्रांसक्रिप्ट इंडेक्स) | 55 एजेंट्स के पूर्ण स्टोर | कोई नहीं | एक Go बाइनरी | `deja restore <path>` |
 | फॉरवर्ड-रिकॉर्डिंग MCP सर्वर | खाली शुरू होते हैं | स्पष्ट लेखन / ऑब्जर्वर hooks | बैकग्राउंड वर्कर / LLM कॉल | नहीं |
 | कच्चा ट्रांसक्रिप्ट grep | पूर्ण लॉग | कोई नहीं | मैन्युअल खोज, अधिक शोर | नहीं |
 
@@ -416,7 +409,7 @@ deja bench read       # SQLite रीडर स्केलिंग बें�
 <details>
 <summary><b>~/.config/deja के अंतर्गत कॉन्फ़िगरेशन फाइलें</b></summary>
 
-- `policy.json` (`DEJA_POLICY_FILE`): स्रोत के अनुसार सक्रियण (`search`/`mcp`/`auto` के लिए `local`/`imported`/`repo`), `ignore` पाथ ग्लोब, `auto_index`, `search_only`।
+- `policy.json` (`DEJA_POLICY_FILE`): स्रोत के अनुसार सक्रियण (`search`/`mcp`/`auto` के लिए `local`/`imported`), `ignore` पाथ ग्लोब, `auto_index`, `search_only`।
 - `exclude`: प्रति पंक्ति प्रोजेक्ट नाम, पाथ पैटर्न या `harness:<name>` (`DEJA_EXCLUDE_PROJECTS`, `DEJA_EXCLUDE_HARNESSES`)।
 - `projects`: एकाधिक वर्क-ट्री को एक प्रोजेक्ट में जोड़ने के लिए `<path> = <name>` मैपिंग।
 - `rules.md`: `deja rules sync` से इंस्टॉल नियम फाइलों में सिंक होने वाले स्थायी नियम।
@@ -450,4 +443,4 @@ PR से पहले `make build test lint` चलाएं; देखें [
 
 MIT © [Vladislav Shulcz](https://github.com/vshulcz)
 
-<!-- source-sha256: cf703d39ec0cc16e -->
+<!-- source-sha256: 10e717fa8f40354f -->

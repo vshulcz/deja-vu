@@ -82,6 +82,7 @@ func runInstall(dir string, args []string, uninstall bool) error {
 		return err
 	}
 	guidance, noIndex, noMCP, targetArgs := parseInstallArgs(args)
+	defer beginInstallPreview(slices.Contains(args, "--dry-run"))()
 	skippingGuidance = !guidance
 	defer func() { skippingGuidance = false }()
 	skippingMCP = noMCP && !uninstall
@@ -91,6 +92,9 @@ func runInstall(dir string, args []string, uninstall bool) error {
 		return err
 	}
 	if nothing {
+		if installDryRun {
+			printInstallPlan()
+		}
 		return nil
 	}
 	// One install at a time. Every writer here reads a config, edits it and
@@ -106,7 +110,7 @@ func runInstall(dir string, args []string, uninstall bool) error {
 	// directory is already there. Taken once the targets are known, and only
 	// when one of them is real: `deja install frobnicate` created
 	// ~/.config/deja/install.lock for a run that wires nothing (#5052).
-	if slices.ContainsFunc(targets, knownInstallTarget) && (!uninstall || isRealDir(filepath.Dir(installLockPath()))) {
+	if needsInstallLock(targets, uninstall) {
 		if release, ok, _ := holdInstallLock(true); ok {
 			defer release()
 		}
@@ -130,21 +134,25 @@ func runInstall(dir string, args []string, uninstall bool) error {
 		}
 		defer func() { removingTargets = nil }()
 	}
-	defer recordWiring(targets, uninstall)
+	if !installDryRun {
+		defer recordWiring(targets, uninstall)
+	}
 	ir := &installRun{
 		exe:       exe,
 		uninstall: uninstall,
 		guidance:  guidance,
-		banner:    !uninstall && (targetArgs[0] == "--auto" || targetArgs[0] == "--all") && logoWanted(os.Stdout),
+		banner:    !installDryRun && !uninstall && (targetArgs[0] == "--auto" || targetArgs[0] == "--all") && logoWanted(os.Stdout),
 		saidNotes: map[string]bool{},
 	}
 	banner := ir.banner
 	// Install builds the index itself once the targets are written. goose-auto
 	// reads recall on the way to write its block, and that read started a
 	// detached build: install then waited on it, built nothing and printed
-	// "index: built (0 sessions, 0 messages)" over a full store (#4268).
-	installBuildsIndex = !uninstall && !noIndex && !index.Manual()
-	defer func() { installBuildsIndex = false }()
+	// "index: built (0 sessions, 0 messages)" over a full store (#4268). Held
+	// for every install, not only one that builds: under --no-index the same
+	// read started a build in the background, the one thing the flag rules out.
+	installInProgress = !uninstall
+	defer func() { installInProgress = false }()
 	for _, t := range targets {
 		ir.target(t)
 	}
@@ -155,6 +163,10 @@ func runInstall(dir string, args []string, uninstall bool) error {
 	// one that does not still knows the shell path (#1320).
 	if guidance {
 		ir.cliSkill(targets)
+	}
+	if installDryRun {
+		printInstallPlan()
+		return ir.refusal()
 	}
 	// Held, not returned. "finished what it could" is a summary of the run, and
 	// returning it here made it an early exit from reporting the run: the
@@ -268,9 +280,10 @@ func installBuiltLine(dir string) string {
 	return indexBuiltLine(index.LastBuild)
 }
 
-// installBuildsIndex is set while an install that builds the index after its
-// targets runs them, so nothing on the way asks for a build of its own.
-var installBuildsIndex bool
+// installInProgress is set while install writes its targets. Whether the index
+// gets built is install's call, made after them, so nothing on the way asks
+// for a build of its own.
+var installInProgress bool
 
 func installIndexWarmup(dir string, mcp, hooks, guidance int, summary bool) {
 	pol := app.ResolveRolePolicy(app.RoleInput{
@@ -301,33 +314,47 @@ func installIndexWarmup(dir string, mcp, hooks, guidance int, summary bool) {
 		}
 		return
 	}
+	hasManifest := index.HasManifest(dir)
+	alreadyBuilt := !built && hasManifest
 	fmt.Fprintf(os.Stderr, "installed: %d MCP, %d hooks, %d guidance files\n", mcp, hooks, guidance)
-	if built {
+	switch {
+	case built:
 		fmt.Fprint(os.Stderr, installBuiltLine(dir))
-	} else if !index.HasManifest(dir) && detected > 0 {
+	case !hasManifest && detected > 0:
 		fmt.Fprintln(os.Stderr, "next: run `deja index` to finish building memory")
-	} else if n := deniedStoreCount(); !pol.SuppressStoreDenied() && !index.HasManifest(dir) && n > 0 {
-		// "no agent history detected" is a claim about the machine, and the
-		// install said it over a store deja is not allowed to open — the very
-		// first step told the newcomer they had nothing, and only doctor, three
-		// commands later, named the permission wall. Same reading as #1020.
-		fmt.Fprintf(os.Stderr, "index: %d agent store%s could not be read (permission denied) — `deja doctor` names %s\n",
-			n, pluralS(n), pluralWhich(n))
-	} else if !index.HasManifest(dir) {
-		fmt.Fprintln(os.Stderr, "index: no agent history detected")
-	} else {
+	case !hasManifest:
+		n := 0
+		if !pol.SuppressStoreDenied() {
+			n = deniedStoreCount()
+		}
+		if n > 0 {
+			// "no agent history detected" is a claim about the machine, and the
+			// install said it over a store deja is not allowed to open — the very
+			// first step told the newcomer they had nothing, and only doctor, three
+			// commands later, named the permission wall. Same reading as #1020.
+			fmt.Fprintf(os.Stderr, "index: %d agent store%s could not be read (permission denied) — `deja doctor` names %s\n",
+				n, pluralS(n), pluralWhich(n))
+		} else {
+			fmt.Fprintln(os.Stderr, "index: no agent history detected")
+		}
+	default:
 		fmt.Fprintln(os.Stderr, "index: already built")
 	}
-	// A question from their own history, already run, beats the placeholder:
-	// the placeholder is the reader's problem to solve at the moment they are
-	// least able to (#575). The placeholder stays for a machine with too little
-	// history to build one from.
-	if p, ok := buildTryPrompt(dir); ok {
-		printTryPrompt(os.Stderr, p)
-	} else {
+	if alreadyBuilt {
 		fmt.Fprintln(os.Stderr, "try: deja \"something you fixed weeks ago\"")
+		printMemoryProofOf(dir, "deja already knows this machine:", nil, "")
+	} else {
+		// A question from their own history, already run, beats the placeholder:
+		// the placeholder is the reader's problem to solve at the moment they are
+		// least able to (#575). The placeholder stays for a machine with too little
+		// history to build one from.
+		if p, ok := buildTryPrompt(dir); ok {
+			printTryPrompt(os.Stderr, p)
+		} else {
+			fmt.Fprintln(os.Stderr, "try: deja \"something you fixed weeks ago\"")
+		}
+		printInstallProof(dir)
 	}
-	printInstallProof(dir)
 	fmt.Fprintln(os.Stderr, "more: `deja` (search) · `deja handoff --to <agent>` · `deja sync ssh <host>` · github.com/vshulcz/deja-vu")
 }
 
@@ -749,7 +776,7 @@ func installOpenClawAuto(exe string, uninstall bool) (installResult, error) {
 	if err != nil {
 		return installResult{}, err
 	}
-	if !uninstall {
+	if !uninstall && !installDryRun {
 		fmt.Println("openclaw: " + openclawLocalTUINote)
 	}
 	res := wroteAll(mcp, plugin, hooks)
@@ -864,7 +891,7 @@ func installCodexAuto(exe string, uninstall bool) (installResult, error) {
 	// because this is the moment someone is watching, and because the state it
 	// warns about is invisible: everything on disk looks right and no memory
 	// arrives.
-	if err == nil && !uninstall {
+	if err == nil && !uninstall && !installDryRun {
 		if !codexHasSeenItsHook() {
 			fmt.Println("codex: open codex once and approve the hook (/hooks) — until then it runs nothing, `codex exec` included")
 		} else if st := codexHookWiringState(); st.state == "wired" && st.approved < st.pinned {
@@ -911,4 +938,8 @@ func homeDir() string {
 
 func antigravityConfigHome() string {
 	return filepath.Join(homeDir(), ".gemini", "config")
+}
+
+func needsInstallLock(targets []string, uninstall bool) bool {
+	return !installDryRun && slices.ContainsFunc(targets, knownInstallTarget) && (!uninstall || isRealDir(filepath.Dir(installLockPath())))
 }

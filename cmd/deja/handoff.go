@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -13,31 +14,32 @@ import (
 	"github.com/vshulcz/deja-vu/internal/cliarg"
 	"github.com/vshulcz/deja-vu/internal/digest"
 	"github.com/vshulcz/deja-vu/internal/index"
+	"github.com/vshulcz/deja-vu/internal/jsonout"
 	"github.com/vshulcz/deja-vu/internal/model"
 	"github.com/vshulcz/deja-vu/internal/policy"
+	"github.com/vshulcz/deja-vu/internal/query"
 	"github.com/vshulcz/deja-vu/internal/redact"
+	"github.com/vshulcz/deja-vu/internal/search"
 	"github.com/vshulcz/deja-vu/internal/sources"
 	"github.com/vshulcz/deja-vu/internal/usage"
 )
 
 const handoffBudget = 6 * 1024
 
-// runHandoff packages the live context of a session — the problem, what was
-// concluded, where it stopped — and continues it in a different agent.
-// Default output is the digest itself so it composes into any CLI:
-//
-//	codex "$(deja handoff --to codex)"
-//
-// --exec launches the target agent directly with the digest as its first
-// prompt. The source is the newest session for the current project unless an
-// id-prefix picks one explicitly.
-func runHandoff(dir string, args []string, stdout io.Writer) error {
-	target := ""
-	project := ""
-	harness := ""
-	prefix := ""
-	doExec := false
-	args = splitKnownValueFlags(args, "--to", "--project", "--harness")
+// handoffArgs holds parsed flags and target selector for `deja handoff`.
+type handoffArgs struct {
+	target    string
+	project   string
+	harness   string
+	prefix    string
+	readScope string
+	doExec    bool
+	jsonOut   bool
+}
+
+func parseHandoffArgs(dir string, args []string) (handoffArgs, error) {
+	o := handoffArgs{readScope: query.ScopeAll}
+	args = splitKnownValueFlags(args, "--to", "--project", "--harness", "--scope")
 	for i := 0; i < len(args); i++ {
 		switch args[i] {
 		case "--to":
@@ -49,43 +51,134 @@ func runHandoff(dir string, args []string, stdout io.Writer) error {
 				// Named targets, like the refusal below: the reader who typed
 				// an empty --to needs the same list as the one who typed a
 				// wrong name.
-				return fmt.Errorf("handoff: --to needs an agent name: %s", strings.Join(handoffTargets(), ", "))
+				return o, fmt.Errorf("handoff: --to needs an agent name: %s", strings.Join(handoffTargets(), ", "))
 			}
-			target = args[i+1]
+			o.target = args[i+1]
 			i++
 		case "--project":
 			if i+1 >= len(args) || strings.TrimSpace(args[i+1]) == "" {
-				return errors.New("handoff: --project needs a project name")
+				return o, errors.New("handoff: --project needs a project name")
 			}
-			project = args[i+1]
+			o.project = args[i+1]
 			i++
 		case "--harness":
 			if i+1 >= len(args) || strings.TrimSpace(args[i+1]) == "" {
-				return errors.New("handoff: --harness needs a source name")
+				return o, errors.New("handoff: --harness needs a source name")
 			}
-			harness = args[i+1]
-			if err := checkHarness(&harness); err != nil {
-				return err
+			o.harness = args[i+1]
+			if err := checkHarness(&o.harness); err != nil {
+				return o, err
 			}
 			i++
+		case "--scope":
+			if i+1 >= len(args) {
+				return o, errors.New("handoff: --scope needs a value (all, personal, or team)")
+			}
+			parsed, serr := parseReadScope(args[i+1])
+			if serr != nil {
+				return o, fmt.Errorf("handoff: %w", serr)
+			}
+			o.readScope = parsed
+			i++
 		case "--exec":
-			doExec = true
+			o.doExec = true
+		case "--json":
+			o.jsonOut = true
 		default:
 			if strings.HasPrefix(args[i], "-") {
-				return unknownFlag("handoff", args[i], handoffFlags)
+				return o, unknownFlag("handoff", args[i], handoffFlags)
 			}
 			sel, serr := cliarg.ParseSelector(args[i])
 			if serr != nil {
-				return idPrefixNeeded(dir, "handoff: empty session id prefix",
+				return o, idPrefixNeeded(dir, "handoff: empty session id prefix",
 					"handoff: empty session id prefix (see `deja last`, or omit the argument to hand off the latest session)")
 			}
 			// The last one used to win, so a stray word replaced the id and
 			// the refusal named it as the session that was missing (#2251).
-			if prefix != "" {
-				return fmt.Errorf("handoff takes one id-prefix — got %q and %q", prefix, args[i])
+			if o.prefix != "" {
+				return o, fmt.Errorf("handoff takes one id-prefix — got %q and %q", o.prefix, args[i])
 			}
-			prefix = sel.Clean
+			o.prefix = sel.Clean
 		}
+	}
+	return o, nil
+}
+
+func runHandoffJSON(dir string, o handoffArgs, stdout io.Writer) error {
+	if o.prefix != "" {
+		return errors.New("handoff --json derives the active project stop point and takes no session id")
+	}
+	if o.target != "" {
+		return errors.New("handoff --json cannot be combined with --to")
+	}
+	if o.doExec {
+		return errors.New("handoff --json cannot be combined with --exec")
+	}
+	var teamHits []index.TeamHit
+	if o.readScope != query.ScopePersonal {
+		var tErr error
+		teamHits, _, tErr = queryTeamHandoffHits(dir, o.readScope, o.project, howCwd(), 5)
+		if tErr != nil {
+			return tErr
+		}
+	}
+	encodeTeamOnly := func() error {
+		enc := json.NewEncoder(stdout)
+		enc.SetIndent("", "  ")
+		return enc.Encode(wipJSON{
+			SchemaVersion: jsonout.Version,
+			TeamCards:     teamHits,
+		})
+	}
+	if o.readScope == query.ScopeTeam {
+		return encodeTeamOnly()
+	}
+	if err := ensureForCLIRead(dir); err != nil {
+		if len(teamHits) > 0 {
+			return encodeTeamOnly()
+		}
+		return ensureError(dir, err)
+	}
+	res, err := wipSessionFor(dir, o.project, o.harness)
+	if err != nil {
+		if len(teamHits) > 0 {
+			return encodeTeamOnly()
+		}
+		return err
+	}
+	enc := json.NewEncoder(stdout)
+	enc.SetIndent("", "  ")
+	return enc.Encode(wipJSON{
+		SchemaVersion: jsonout.Version,
+		Session:       search.SafeLine(res.Session.ID),
+		Harness:       res.Session.Harness,
+		Asked:         search.SafeText(res.Resume.Asked),
+		Decision:      search.SafeText(res.Resume.Decision),
+		Files:         safePaths(res.Resume.Files),
+		Command:       search.SafeCommand(index.BareCommand(res.Resume.Command)),
+		Failed:        res.Resume.Failed,
+		Lines:         search.SafeStrings(res.Resume.Lines()),
+		TeamCards:     teamHits,
+	})
+}
+
+// runHandoff packages the live context of a session — the problem, what was
+// concluded, where it stopped — and continues it in a different agent.
+// Default output is the digest itself so it composes into any CLI:
+//
+//	codex "$(deja handoff --to codex)"
+//
+// --exec launches the target agent directly with the digest as its first
+// prompt. The source is the newest session for the current project unless an
+// id-prefix picks one explicitly.
+func runHandoff(dir string, args []string, stdout io.Writer) error {
+	o, err := parseHandoffArgs(dir, args)
+	if err != nil {
+		return err
+	}
+	target, project, harness, prefix, readScope, doExec := o.target, o.project, o.harness, o.prefix, o.readScope, o.doExec
+	if o.jsonOut {
+		return runHandoffJSON(dir, o, stdout)
 	}
 	if canon, ok := handoffAlias[target]; ok {
 		target = canon
@@ -102,8 +195,54 @@ func runHandoff(dir string, args []string, stdout io.Writer) error {
 		}
 		return fmt.Errorf("%s has no CLI prompt entry — run `deja handoff --to %s` and paste the digest into a new chat", target, target)
 	}
+	if strings.HasPrefix(strings.ToLower(prefix), "team:") {
+		if readScope == query.ScopePersonal {
+			return errors.New("handoff: team card selector cannot be combined with --scope personal")
+		}
+		if doExec {
+			return errors.New("handoff: team card selector cannot be combined with --exec; paste the output instead")
+		}
+		rec, ok, tErr := lookupTeamCardContext(dir, prefix, howCwd())
+		if tErr != nil {
+			return tErr
+		}
+		if !ok || rec == nil {
+			return fmt.Errorf("handoff: no team card matches %q", prefix)
+		}
+		block := teamCardContextBlock(rec)
+		usage.RecordServedFromInto(dir, usage.KindHandoff, block, "", 1, int64(len(block)), []string{"team:" + rec.ID}, teamProjectSlice(rec.ProjectKey), "")
+		printSanitized(stdout, block)
+		return nil
+	}
+	var teamHits []index.TeamHit
+	var teamIDs []string
+	if readScope != query.ScopePersonal {
+		var tErr error
+		teamHits, teamIDs, tErr = queryTeamHandoffHits(dir, readScope, project, howCwd(), 5)
+		if tErr != nil {
+			return tErr
+		}
+	}
+	if readScope == query.ScopeTeam {
+		if doExec {
+			return errors.New("handoff: --scope team cannot be combined with --exec; omit --exec or use --scope all")
+		}
+		if len(teamHits) == 0 {
+			return errors.New("handoff: no verified team handoff cards for this project")
+		}
+		out := formatTeamHitsSection("Team handoffs:", teamHits)
+		usage.RecordServedFromInto(dir, usage.KindHandoff, out, "", len(teamHits), int64(len(out)), teamIDs, teamHitProjects(teamHits), "")
+		printSanitized(stdout, out)
+		return nil
+	}
 	s, err := handoffSourceFiltered(dir, prefix, project, harness)
 	if err != nil {
+		if prefix == "" && !doExec && len(teamHits) > 0 {
+			out := formatTeamHitsSection("Team handoffs:", teamHits)
+			usage.RecordServedFromInto(dir, usage.KindHandoff, out, "", len(teamHits), int64(len(out)), teamIDs, teamHitProjects(teamHits), "")
+			printSanitized(stdout, out)
+			return nil
+		}
 		return err
 	}
 	if err := denyPolicyHidden(prefix, s, os.Stderr); err != nil {
@@ -138,6 +277,11 @@ func runHandoff(dir string, args []string, stdout io.Writer) error {
 	// was the session's (#2866).
 	digest := digest.Handoff(s, handoffBudget)
 	usage.RecordDigestPolicyFrom(dir, usage.KindHandoff, digest, "", 1, rawSize([]model.Session{s}), projectsOf(s), "")
+	if len(teamHits) > 0 {
+		teamSection := formatTeamHitsSection("Team handoffs:", teamHits)
+		usage.RecordServedFromInto(dir, usage.KindHandoff, teamSection, "", len(teamHits), int64(len(teamSection)), teamIDs, teamHitProjects(teamHits), "")
+		digest += "\n\n" + teamSection
+	}
 	if !doExec {
 		printSanitized(stdout, digest)
 		if pasteOnly {
@@ -602,4 +746,43 @@ func handoffTargets() []string {
 	return []string{"claude", "codex", "opencode", "cursor", "copilot", "copilot-chat", "gemini", "qwen", "gigacode", "antigravity", "aider", "pi", "senpi", "omp", "amp", "prime", "grok", "cline", "goose", "kimi", "crush",
 		"kilocode", "mimo", "omnigent", "orca", "continue", "commandcode", "codebuddy", "trae", "muse", "kiro", "gjc", "kimchi", "codewhale", "junie", "hermes", "openclaw", "deepseek", "reasonix", "zcode", "devin",
 		"mcode", "clawcode", "ante"}
+}
+
+func printSanitized(w io.Writer, text string) {
+	// Redact the whole document at once: multiline secrets (PEM private key
+	// blocks) never match when scanned line-by-line.
+	redacted, _ := redact.Text(text)
+	masked := strings.Count(redacted, redact.Marker)
+	// The second pass recap runs, for text leaving the machine: the account
+	// name in a home path, emails, private addresses and hosts.
+	redacted, _ = redact.Outbound(redacted)
+	redacted = stripBidiAndInvisible(redacted)
+	fmt.Fprint(w, redacted)
+	if !strings.HasSuffix(redacted, "\n") {
+		fmt.Fprintln(w)
+	}
+	// The boundary line goes to stderr so piped output stays clean. Precise
+	// non-claims: pattern redaction is a floor, not a guarantee.
+	// One count, of the markers in what is being shared: adding the pass's own
+	// tally on top counted a secret this pass caught twice (#2061).
+	fmt.Fprintf(os.Stderr, "\ndeja: %d secret%s masked in this share. pattern redaction is a floor — review before sending; rotate anything that leaked.\n", masked, pluralS(masked))
+}
+
+// stripBidiAndInvisible removes the characters that make shared text render as
+// something other than what it says.
+//
+// Joiners (U+200C, U+200D) are deliberately left alone: they are load-bearing
+// in Persian, Hindi and emoji sequences.
+func stripBidiAndInvisible(s string) string {
+	return strings.Map(func(r rune) rune {
+		switch {
+		case r >= 0x202A && r <= 0x202E, // bidi embeddings and overrides
+			r >= 0x2066 && r <= 0x2069,            // bidi isolates
+			r == 0x200E, r == 0x200F, r == 0x061C, // left/right/arabic marks
+			r == 0x200B, r == 0x2060, r == 0xFEFF, r == 0x00AD, // zero-width
+			r >= 0xE0000 && r <= 0xE007F: // tag characters, an invisible alphabet
+			return -1
+		}
+		return r
+	}, s)
 }

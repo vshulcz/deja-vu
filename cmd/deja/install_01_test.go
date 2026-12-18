@@ -1063,30 +1063,81 @@ func TestInstallVSCodeMCPWithoutAUserFolder(t *testing.T) {
 // goose-auto writes its recall block during install, and that read asked for
 // a detached build: install then waited on that build's lock, built nothing
 // itself and printed "index: built (0 sessions, 0 messages)" over a full store.
-// Install builds the index right after its targets, so nothing a target does
-// on the way starts another (#4268).
+// Install builds the index right after its targets — or skips it altogether
+// under --no-index — so nothing a target does on the way starts a detached
+// build (#4268).
 func TestInstallStartsNoBuildOfItsOwnIndexOnTheSide(t *testing.T) {
-	tmp := hermeticEnv(t)
-	// hermeticEnv turns warmups off; this test is about one, stubbed below.
-	t.Setenv("DEJA_WARMUP_SENTINEL", "")
-	claude := filepath.Join(tmp, "claude")
-	t.Setenv("DEJA_CLAUDE_ROOT", claude)
-	at := time.Now().Add(-time.Hour).UTC().Format(time.RFC3339)
-	writeClaudeFixture(t, filepath.Join(claude, "alpha", "one.jsonl"), "c1", []string{
-		`{"type":"user","sessionId":"c1","timestamp":"` + at +
-			`","message":{"role":"user","content":"why does the retry loop spin"}}`,
-	})
-	spawned := 0
-	saved := spawnWarmup
-	spawnWarmup = func(_, _ string) error { spawned++; return nil }
-	t.Cleanup(func() { spawnWarmup = saved })
-
-	_, said := captureBoth(t, "install", "goose-auto")
-	if spawned != 0 {
-		t.Errorf("install started %d background builds beside its own", spawned)
+	cases := []struct {
+		name      string
+		args      []string
+		wantBuild bool
+		setup     func(t *testing.T)
+	}{
+		{
+			name:      "goose-auto",
+			args:      []string{"install", "goose-auto"},
+			wantBuild: true,
+		},
+		{
+			name: "goose-auto --no-index",
+			args: []string{"install", "goose-auto", "--no-index"},
+		},
+		{
+			name: "--auto --no-index with goose",
+			args: []string{"install", "--auto", "--no-index"},
+			setup: func(t *testing.T) {
+				t.Helper()
+				if err := os.MkdirAll(sources.GooseRoot(), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if !slices.Contains(existingTargets(), "goose") {
+					t.Fatalf("existingTargets() = %v, want goose", existingTargets())
+				}
+			},
+		},
 	}
-	if !strings.Contains(said, "index: built (1 session") {
-		t.Errorf("the build line does not count the store:\n%s", said)
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			tmp := hermeticEnv(t)
+			// hermeticEnv turns warmups off; this test is about one, stubbed below.
+			t.Setenv("DEJA_WARMUP_SENTINEL", "")
+			claude := filepath.Join(tmp, "claude")
+			t.Setenv("DEJA_CLAUDE_ROOT", claude)
+			at := time.Now().Add(-time.Hour).UTC().Format(time.RFC3339)
+			writeClaudeFixture(t, filepath.Join(claude, "alpha", "one.jsonl"), "c1", []string{
+				`{"type":"user","sessionId":"c1","timestamp":"` + at +
+					`","message":{"role":"user","content":"why does the retry loop spin"}}`,
+			})
+			if tc.setup != nil {
+				tc.setup(t)
+			}
+			spawned := 0
+			saved := spawnWarmup
+			spawnWarmup = func(_, _ string) error { spawned++; return nil }
+			t.Cleanup(func() { spawnWarmup = saved })
+
+			out, said, err := captureRunBoth(t, tc.args...)
+			if err != nil {
+				t.Fatalf("run(%v): %v\nstdout:\n%s\nstderr:\n%s", tc.args, err, out, said)
+			}
+			if spawned != 0 {
+				t.Errorf("install started %d background builds beside its own", spawned)
+			}
+			sentinel := filepath.Join(index.DefaultDir(), "warmup.sentinel")
+			if _, statErr := os.Stat(sentinel); !os.IsNotExist(statErr) {
+				t.Errorf("warmup sentinel exists at %s (stat err: %v)", sentinel, statErr)
+			}
+			if tc.wantBuild {
+				if !strings.Contains(said, "index: built (1 session") {
+					t.Errorf("the build line does not count the store:\n%s", said)
+				}
+				return
+			}
+			if strings.Contains(out, "index:") || strings.Contains(said, "index:") {
+				t.Errorf("--no-index printed an index line:\nstdout:\n%s\nstderr:\n%s", out, said)
+			}
+		})
 	}
 }
 

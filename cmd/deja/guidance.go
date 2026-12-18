@@ -60,7 +60,7 @@ Pick from the modes of the one deja tool by what you are about to do instead of 
 - fix: after an unfamiliar failure, paste the failing output verbatim to see the commands that followed that same error before, in sessions where it did not come back.
 - how: before running an unfamiliar build, test, deploy or lint command, the real flags this machine runs, ordered by how many sessions ran it. A guessed invocation is plausible and fails on this setup.
 - orient: at the start of work in an unfamiliar project, the commands past sessions ran there and the files they worked in, before you go reading.
-- remember: store one durable decision once when the user corrects a choice or settles a non-obvious constraint or gotcha, as a single self-contained fact. Not transcripts, not anything already obvious from the code. Only when the user asks for it to go into the repository, set project to ` + "`repo:`" + ` (or ` + "`repo:rejected`" + `, ` + "`repo:gotcha`" + `): it is written to this repository's ` + "`.deja/memory.jsonl`" + ` for the team, and the user reviews the diff and commits it.
+- remember: store one durable decision once when the user corrects a choice or settles a non-obvious constraint or gotcha, as a single self-contained fact. Not transcripts, not anything already obvious from the code.
 - handoff: continue another session's work or hand a task off across agents. Pass its id or harness.
 
 ## Reading a result
@@ -304,7 +304,7 @@ func dropRetiredGuidance(harness string, uninstall bool) (note string, err error
 		if path == keep || path == sharedSkillPath() {
 			continue
 		}
-		old, err := os.ReadFile(path)
+		old, err := installReadFile(path)
 		if err != nil {
 			if os.IsNotExist(err) {
 				continue
@@ -320,23 +320,9 @@ func dropRetiredGuidance(harness string, uninstall bool) (note string, err error
 				filepath.Base(filepath.Dir(path)) == "deja-history" &&
 				!restoredGuidance[path] &&
 				strings.Contains(string(old), "name: deja-history") {
-				if err := os.Remove(path); err != nil {
+				if err := dropRetiredGuidanceSkill(path, harness); err != nil {
 					return note, err
 				}
-				// Put back what install replaced, before the directory is
-				// considered empty: install promised the reader's copy was
-				// kept, and removing deja's file without restoring it left
-				// that copy as a .bak beside nothing (#2581).
-				restored, rerr := restoreReplacedGuidance(path, harness)
-				if rerr != nil {
-					return note, rerr
-				}
-				if restored {
-					continue
-				}
-				// Take the directory too, but only if we emptied it.
-				_ = os.Remove(filepath.Dir(path))
-				continue
 			}
 			// A start with no end: deja's text is still in a file the agent
 			// reads, and only the reader can decide where it ends. Said on the
@@ -356,7 +342,7 @@ func dropRetiredGuidance(harness string, uninstall bool) (note string, err error
 		// A file that held nothing but our block was ours to begin with, so
 		// leaving it behind empty would be litter rather than someone's content.
 		if strings.TrimSpace(next) == "" {
-			if err := os.Remove(path); err != nil {
+			if err := installRemove(path); err != nil {
 				return note, err
 			}
 			continue
@@ -399,7 +385,7 @@ func sharedSkillStillWanted(leaving string) bool {
 // readers use: one harness leaving must not take the file from the rest.
 func writeSharedSkill(harness string, uninstall bool) error {
 	path := sharedSkillPath()
-	old, err := os.ReadFile(path)
+	old, err := installReadFile(path)
 	if err != nil && !os.IsNotExist(err) {
 		return err
 	}
@@ -410,7 +396,7 @@ func writeSharedSkill(harness string, uninstall bool) error {
 		return os.Remove(path)
 	}
 	noteCreatedDirs(filepath.Dir(path))
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+	if err := installMkdirAll(filepath.Dir(path)); err != nil {
 		return err
 	}
 	return writeSkillOfOurs(path, old, []byte(skillFile(skillBody)))
@@ -424,7 +410,9 @@ func writeGuidanceFile(path string, old, next []byte) (string, error) {
 		return writeIfChanged(path, old, next)
 	}
 	if !forceGuidance && skillWasEdited(path, old) {
-		fmt.Printf("skill: kept your edited %s — `deja install --force` to take deja's version\n", shortHome(path))
+		if !installDryRun {
+			fmt.Printf("skill: kept your edited %s — `deja install --force` to take deja's version\n", shortHome(path))
+		}
 		return "kept", nil
 	}
 	// deja cannot tell its own pre-marks copy from a file someone else wrote at
@@ -432,7 +420,7 @@ func writeGuidanceFile(path string, old, next []byte) (string, error) {
 	// freeze the skill on every machine installed before marks existed
 	// (skill_marks.go). What it can do is say what it replaced, rather than
 	// calling it an update and leaving the backup unmentioned (#1703).
-	replacing := len(old) > 0 && !bytes.Equal(old, next) && !skillIsMarked(path)
+	replacing := !installDryRun && len(old) > 0 && !bytes.Equal(old, next) && !skillIsMarked(path)
 	if replacing {
 		// backupOnce keeps the first .bak it ever made and skips the rest, so
 		// the promise below would have named a copy of some older file while
@@ -482,7 +470,7 @@ func installGuidance(harness string, uninstall bool) (installResult, error) {
 			return installResult{}, skillErr
 		}
 	}
-	old, err := os.ReadFile(path)
+	old, err := installReadFile(path)
 	if err != nil && !os.IsNotExist(err) {
 		return installResult{}, err
 	}
@@ -521,7 +509,7 @@ func installGuidance(harness string, uninstall bool) (installResult, error) {
 	// instead. Writing both is the only way to cover a user of either.
 	if harness == "grok" {
 		alt := filepath.Join(sources.GrokHome(), "AGENTS.md")
-		oldAlt, rerr := os.ReadFile(alt)
+		oldAlt, rerr := installReadFile(alt)
 		if rerr != nil && !os.IsNotExist(rerr) {
 			return installResult{}, rerr
 		}
@@ -585,7 +573,7 @@ func guidanceBlockNext(harness, path string, old []byte, uninstall bool) ([]byte
 	// be taken out left a complete deja block in a file nobody had been
 	// told about (#2210).
 	if harness == "grok" && !uninstall {
-		b, rerr := os.ReadFile(filepath.Join(sources.GrokHome(), "AGENTS.md"))
+		b, rerr := installReadFile(filepath.Join(sources.GrokHome(), "AGENTS.md"))
 		if rerr != nil && !os.IsNotExist(rerr) {
 			return nil, rerr
 		}
@@ -629,7 +617,7 @@ func markerErrorFor(path string, err error) error {
 // otherwise fail on the same file twice and never mention this one.
 func removeGrokTwinBlock() (unbounded string, err error) {
 	alt := filepath.Join(sources.GrokHome(), "AGENTS.md")
-	oldAlt, rerr := os.ReadFile(alt)
+	oldAlt, rerr := installReadFile(alt)
 	if rerr != nil {
 		if os.IsNotExist(rerr) {
 			return "", nil
@@ -713,7 +701,7 @@ func guidanceStatus(harness string) string {
 	if path == "" {
 		return "unsupported"
 	}
-	b, err := os.ReadFile(path)
+	b, err := installReadFile(path)
 	empty := err == nil && len(strings.TrimSpace(string(b))) == 0
 	if err != nil || empty {
 		// The primary path is where deja writes; it is not the only place the
@@ -742,7 +730,7 @@ func guidanceStatus(harness string) string {
 // non-empty content.
 func guidanceReadPathWritten(harness string) bool {
 	for _, alt := range guidanceReadPaths(harness) {
-		if b, err := os.ReadFile(alt); err == nil && len(strings.TrimSpace(string(b))) > 0 {
+		if b, err := installReadFile(alt); err == nil && len(strings.TrimSpace(string(b))) > 0 {
 			return true
 		}
 	}
@@ -854,7 +842,7 @@ func restoreReplacedGuidance(path, harness string) (bool, error) {
 // subcommands it names (#2600).
 func restoreReplacedFile(path string, ours func([]byte) bool) (bool, error) {
 	bak := path + ".bak"
-	b, err := os.ReadFile(bak)
+	b, err := installReadFile(bak)
 	if err != nil {
 		return false, nil //nolint:nilerr // no backup means nothing to restore
 	}
@@ -1001,7 +989,7 @@ func installTier1DropIn(path, content string, legacy []string, allowPureFence, u
 		}, nil
 	}
 	noteCreatedDirs(filepath.Dir(path))
-	if merr := os.MkdirAll(filepath.Dir(path), 0o755); merr != nil {
+	if merr := installMkdirAll(filepath.Dir(path)); merr != nil {
 		return installResult{}, merr
 	}
 	a, err := writeIfChanged(path, old, []byte(content))
@@ -1020,4 +1008,35 @@ func installMCPTier1DropIn(path, content string, legacy []string, allowPureFence
 		return res, nil
 	}
 	return installTier1DropIn(path, content, legacy, allowPureFence, uninstall)
+}
+
+func dropRetiredGuidanceSkill(path, harness string) error {
+	// A retired skill can leave the reader's copy in its place.
+	// Preview that as one update without touching the backup (#6786).
+	if installDryRun {
+		if b, err := os.ReadFile(path + ".bak"); err == nil && !isOurGuidance(b, harness) {
+			previewWrite(path, b, false)
+			return nil
+		}
+	}
+	if err := installRemove(path); err != nil {
+		return err
+	}
+	if installDryRun {
+		return nil
+	}
+	// Put back what install replaced, before the directory is
+	// considered empty: install promised the reader's copy was
+	// kept, and removing deja's file without restoring it left
+	// that copy as a .bak beside nothing (#2581).
+	restored, rerr := restoreReplacedGuidance(path, harness)
+	if rerr != nil {
+		return rerr
+	}
+	if restored {
+		return nil
+	}
+	// Take the directory too, but only if we emptied it.
+	_ = os.Remove(filepath.Dir(path))
+	return nil
 }

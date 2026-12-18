@@ -20,7 +20,7 @@ var accessExemptCommands = map[string]bool{
 	"completion": true, "update": true,
 	"install": true, "uninstall": true,
 	"init": true, "lock": true, "unlock": true,
-	"doctor": true, "sources": true, "rules": true,
+	"doctor": true, "rules": true,
 	"remember": true, "log": true, "mcp": true,
 }
 

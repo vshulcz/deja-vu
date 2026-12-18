@@ -33,9 +33,6 @@ var cmdWriteFileAllowlist = map[string]bool{
 	"cmd/deja/launcher.go":            true,
 	"cmd/deja/restore.go":             true,
 	"cmd/deja/secrets_scrub.go":       true,
-	"cmd/deja/statscard.go":           true,
-	"cmd/deja/statshtml.go":           true,
-	"cmd/deja/view.go":                true,
 }
 
 func osImport(file *ast.File) (alias string, dot bool) {
@@ -185,7 +182,7 @@ func TestAtomicWriteGuardCatchesViolations(t *testing.T) {
 		},
 		{
 			name:      "allowlistedCmdWriteFile",
-			rel:       "cmd/deja/view.go",
+			rel:       "cmd/deja/restore.go",
 			src:       "package main\nimport \"os\"\nfunc f() { _ = os.WriteFile(\"x\", nil, 0o600) }\n",
 			wantCount: 0,
 		},

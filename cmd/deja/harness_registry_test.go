@@ -164,7 +164,7 @@ func TestHarnessRegistryCoversAllInstallPresenceAndDoctorRows(t *testing.T) {
 		"senpi", "kimchi", "codewhale", "junie", "jetbrains",
 		"gjc", "clawcode", "ante",
 		"amp", "prime", "mcode", "trae", "goose", "cherrystudio", "kiro", "windsurf", "crush",
-		"continue", "trae-ide", "mimo", "zed", "kilocode", "reasonix",
+		"continue", "trae-ide", "mimo", "zed", "kilocode", "reasonix", "gigacode",
 	}
 	for _, name := range separateStoreTargets {
 		if _, err := wireRegisteredMCP(name, "/bin/deja", false); err != nil {

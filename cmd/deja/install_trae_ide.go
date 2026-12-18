@@ -178,7 +178,7 @@ func traeIDESkill(path string, uninstall bool) (installResult, error) {
 		return installResult{Path: path, Action: "removed"}, nil
 	}
 	noteCreatedDirs(filepath.Dir(path))
-	if merr := os.MkdirAll(filepath.Dir(path), 0o755); merr != nil {
+	if merr := installMkdirAll(filepath.Dir(path)); merr != nil {
 		return installResult{}, merr
 	}
 	a, err := writeGuidanceFile(path, old, []byte(guidanceText("trae-ide")))
@@ -218,7 +218,7 @@ func installTraeIDEAuto(exe string, uninstall bool) (installResult, error) {
 	if err != nil {
 		return installResult{}, err
 	}
-	if !uninstall {
+	if !uninstall && !installDryRun {
 		if skippingMCP {
 			fmt.Println("trae-ide: hooks are off by default in TRAE IDE — turn them on in Settings > Hooks (global hooks, run locally)")
 		} else {

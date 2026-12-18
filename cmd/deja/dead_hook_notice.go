@@ -29,12 +29,6 @@ import (
 // note's.
 const deadHookNoticeEvery = 24 * time.Hour
 
-// deadHookNotice is that line without its label, or "". `now` is a parameter
-// so a test can move the clock instead of sleeping a day.
-func deadHookNotice(dir string) string {
-	return deadHookNoticeAt(dir, time.Now())
-}
-
 func deadHookNoticeAt(dir string, now time.Time) string {
 	stamp := dir + ".deadhooks"
 	if b, err := os.ReadFile(stamp); err == nil {

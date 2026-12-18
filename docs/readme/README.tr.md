@@ -5,7 +5,7 @@
   </picture>
 </p>
 
-<p align="center"><b>54 kodlama aracı için anında yerel bellek — diskinizde zaten duran oturum kayıtlarını okur.</b><br>
+<p align="center"><b>Claude Code, Codex, Cursor, OpenCode, Gemini CLI (+50 araç daha) için anında yerel bellek — diskinizde zaten duran oturum kayıtlarını okur.</b><br>
 Araçlar arası devir &middot; makineler arası şifreli SSH eşitleme &middot; <b>0</b> LLM çağrısı, <b>$0</b> API maliyeti &middot; SQLite FTS5 &middot; tek Go ikilisi.</p>
 
 <!-- lang-switcher:start -->
@@ -34,14 +34,14 @@ Araçlar arası devir &middot; makineler arası şifreli SSH eşitleme &middot; 
 ```sh
 brew install deja-vu && deja install --auto
 npx @vshulcz/deja-vu install --auto                # kur ve algılanan ajanları bağla (~10 sn)
-curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh | sh && deja install --auto
+sh -c 'installer=$(curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh) && sh -c "$installer" install.sh --install-auto'
 ```
 
 <sub>Homebrew, Scoop/winget ve Claude Code, Codex, Gemini CLI ile opencode için yerel eklentilerle de kurulabilir — bkz. <a href="#install">Kurulum</a>.</sub>
 <!-- install-hero:end -->
 
 ```sh
-$ deja "jwt refresh token"             # 54 kodlama aracı arasında sözcüksel ve yapısal arama
+$ deja "jwt refresh token"             # 55 kodlama aracı arasında sözcüksel ve yapısal arama
 $ deja handoff --to codex              # hedefi, kararları ve açık işi araçlar arasında devret
 $ deja sync ssh devbox                 # şifreli oturumları ve belleği makineler arasında SSH ile eşitle
 $ deja restore internal/auth/jwt.go    # git commit öncesi üzerine yazılan düzenlemeleri kurtar
@@ -52,13 +52,13 @@ $ deja blame internal/auth/jwt.go:42   # bir satırı hangi ajan oturumunun yazd
 
 Kodlama ajanları oturum kayıtlarını zaten yerel JSONL ve SQLite depolarında saklar (`~/.claude`, `~/.codex`, Cursor `state.vscdb`, OpenCode, Gemini CLI, Hermes ve diğer tüm desteklenen araçlar). `deja` bu kayıtları yerinde tarayarak `~/.cache/deja` altında yalnızca eklemeli bir ters dizine yazar ve terminal TUI, CLI, MCP sunucusu ile yaşam döngüsü hook'ları üzerinden sunar.
 
-- **İlk günden geriye dönük çalışır.** Arka plan yakalama servisi veya API anahtarı olmadan tüm [54 aracın](#supported-harnesses) mevcut kayıtlarında anında arama yapın.
+- **İlk günden geriye dönük çalışır.** Arka plan yakalama servisi veya API anahtarı olmadan tüm [55 aracın](#supported-harnesses) mevcut kayıtlarında anında arama yapın.
 - **`/compact` ve bağlam sıfırlamalarını atlatır.** Sıkıştırma başlamadan önce aktif işi, alınan kararları, değiştirilen dosyaları ve doğrulama komutlarını çıkarır; sonraki turda sınırlı bir kurtarma paketi enjekte eder ([ayrıntılar](../compaction.md)).
 - **Araçlar arası devir (`deja handoff`).** Hedefi, kalıcı kısıtları, dokunulan dosyaları, geçen kontrolleri ve açık işleri bir araçtan diğerine aktarır.
 - **Makineler arası şifreli SSH eşitleme (`deja sync ssh`).** Şifreli oturum farklarını, sabitlenmiş bellekleri ve silme kayıtlarını yerel makine ile uzak devbox arasında SSH üzerinden eşitler.
-- **Kod kurtarma ve kaynak takibi (`deja restore`, `deja blame`, `deja origin`).** Kaydedilen düzenleme aralıklarını, açılan dosyaları ve çıkış kodlu komutları dizinler; commit edilmeden ezilen değişiklikleri geri getirir ve satırları ya da commit'leri kaynak oturumlarla eşleştirir.
-- **Karar yaşam döngüsü ve eskime uyarısı.** `deja promote <id> --state rejected` sonraki aramalarda vazgeçilen yaklaşımları işaretler (`--state accepted` işareti kaldırır); arama, başvurulan çalışma alanı dosyaları oturumdan sonra değiştiyse uyarı verir.
-- **Paylaşılan depo belleği.** `deja repo add` maskelenmiş ve seçilmiş notları `.deja/memory.jsonl` dosyasına yazar; `.deja/.gitattributes` içindeki `merge=union` çakışmasız Git birleştirmesi sağlar ([ayrıntılar](#memory-in-the-repository)).
+- **Kod kurtarma ve kaynak takibi (`deja restore`, `deja blame`).** Kaydedilen düzenleme aralıklarını, açılan dosyaları ve çıkış kodlu komutları dizinler; commit edilmeden ezilen değişiklikleri geri getirir ve satırları ya da commit'leri kaynak oturumlarla eşleştirir.
+- **Karar yaşam döngüsü ve eskime uyarısı.** `deja remember ... --tag rejected` sonraki aramalarda vazgeçilen yaklaşımları işaretler; arama, başvurulan çalışma alanı dosyaları oturumdan sonra değiştiyse uyarı verir.
+- **Git ile yalıtılmış ekip belleği.** `deja team init` ve `deja team sync` gizli verileri maskelenmiş `summary + body` kartlarını (`decision`, `gotcha`, `fix`, `topic`, `handoff`) ayrı bir Git deposunda kullanıcıya göre bölünmüş dosyalarla paylaşır ve dosya blob özetiyle eskimeyi algılar ([ayrıntılar](#team-memory)).
 - **Artımlı dizinleme ve gizli veri maskeleme.** Yalnızca eklemeli `records.bin`, token kovası katmanları ve filigranlı `manifest.gob` tekrar kontrollerini ~50 ms düzeyinde ve dizin boyutunu çoklu-GB depolarda ~4% civarında tutar; bilinen gizli bilgiler dizinleme sırasında maskelenir ([mimari](../ARCHITECTURE.md), [gizlilik](#privacy)).
 
 <!-- compare:start -->
@@ -87,7 +87,7 @@ Kodlama ajanları oturum kayıtlarını zaten yerel JSONL ve SQLite depolarında
 
 ## Etkileşimli arama
 
-Parametresiz `deja` çalıştırmak, commit edilmemiş değişikliklerle ilişkili oturumları üstte gösteren terminal arayüzünü açar (`deja brief` kısa metin özeti basar; `deja view` bağımsız yerel bir HTML gezgini oluşturur — [canlı demo](https://vshulcz.github.io/deja-vu/view/)).
+Parametresiz `deja` çalıştırmak, commit edilmemiş değişikliklerle ilişkili oturumları üstte gösteren terminal arayüzünü açar (`deja orient` etkin projeleri, son komutları ve kesinleşmiş kişisel/ekip notlarını özetler).
 
 <p align="center"><img src="https://raw.githubusercontent.com/vshulcz/deja-vu/main/assets/tui.gif" width="720" alt="Etkileşimli terminal araması ve araçlar arası devir"></p>
 
@@ -124,7 +124,7 @@ scoop install deja-vu
 winget install vshulcz.deja-vu
 ```
 
-Tek başına ikili dosya araç bağlantısı olmadan dizinleme, arama, `show`, `ctx` ve `blame` işlevlerini tamamen çalıştırır; MCP ve hook bağlantısı için `deja install` çalıştırmak isteğe bağlıdır (`optional`). Kurulum yapılmadan `deja doctor` algılanan MCP hedefleri için `config missing` veya `not-wired` bildirir. `deja warmup` MCP yerine CLI skill kullanan araçlar için `~/.agents/skills/deja-search/SKILL.md` ([`skills/deja-search/SKILL.md`](../../skills/deja-search/SKILL.md)) dosyasını yazar. `deja install --all` oturum başlangıç hook'ları olmadan yalnızca MCP bağlar; ayrıntılar için [araç kurulum kılavuzu](https://vshulcz.github.io/deja-vu/guide/agents.html).
+Tek başına ikili dosya araç bağlantısı olmadan dizinleme, arama, `show`, `ctx` ve `blame` işlevlerini tamamen çalıştırır; MCP ve hook bağlantısı için `deja install` çalıştırmak isteğe bağlıdır (`optional`). Kurulum yapılmadan `deja doctor` algılanan MCP hedefleri için `config missing` veya `not-wired` bildirir. `deja install` MCP yerine CLI skill kullanan araçlar için `~/.agents/skills/deja-search/SKILL.md` ([`skills/deja-search/SKILL.md`](../../skills/deja-search/SKILL.md)) dosyasını yazar. `deja install --all` oturum başlangıç hook'ları olmadan yalnızca MCP bağlar; ayrıntılar için [araç kurulum kılavuzu](https://vshulcz.github.io/deja-vu/guide/agents.html).
 
 </details>
 
@@ -135,28 +135,26 @@ Tek başına ikili dosya araç bağlantısı olmadan dizinleme, arama, `show`, `
 
 </details>
 
-<a id="memory-in-the-repository"></a>
+<a id="team-memory"></a>
 
-## Depo içi bellek
+## Ekip belleği
 
-Doğrulanmış proje kararlarını ve çıkmazları ekiple Git üzerinden paylaşmak için yerel geçmişten seçtiğiniz adayları `.deja/memory.jsonl` dosyasına ekleyin:
+Kod çalışma ağacını kirletmeden kararları, tuzakları, düzeltmeleri, konu notlarını ve devir kartlarını ayrı bir Git deposunda (`~/.local/share/deja/teams/` altında kullanıcı parçalı JSONL dosyalarıyla) ekiple paylaşın:
 
 ```text
-$ deja repo candidates
-4cd7e7bb9c rejected Reverted the retry with jitter: it broke idempotency because the sender re-signs each attempt with a new delivery id.  (session s1, claude 2026-08-03)
-$ deja repo add 4cd7e7bb9c
-added 1 entry to .deja/memory.jsonl
-nothing is committed: review with `git diff .deja/` and commit it like code
+$ deja team init --remote https://git.example.internal/acme/deja-team.git
+$ deja remember "Jitter'lı yeniden deneme gönderenin yeniden imzalaması nedeniyle eşgüçlülüğü bozdu" --scope team --kind gotcha
+$ deja team search idempotency
+4cd7e7bb9c [gotcha, verified] Jitter'lı yeniden deneme gönderenin yeniden imzalaması nedeniyle eşgüçlülüğü bozdu
+$ deja team verify 4cd7e7bb9c
 ```
 
-Girdiler yazılırken gizli veri açısından maskelenir (gizli anahtar içerenler reddedilir), içerik özetine göre sıralanır ve paralel dalların çakışmasız birleşmesi için `.deja/.gitattributes` içinde `merge=union` kullanır. Klonlanan depolar bunları güvenilmeyen çerçeve içinde yükler (`policy.json` içinde `{"activations":{"auto":{"repo":false}}}` hook enjeksiyonunu kapatır). Bkz. [depo belleği kılavuzu](https://vshulcz.github.io/deja-vu/guide/repo-memory.html).
-
-GitHub Actions içinde ayrıca bir kurulum adımı olmadan doğrudan çalışır:
+Hem yazarken hem otomatik çıkarımda gizli veriler, `$HOME`, yerel yollar ve özel IP'ler maskelenir (kalan kimlik bilgisi kalıpları engellenir); dosya blob SHA'sı kod değişince eskiyen kartları işaretler. GitHub Actions içinde ayrıca bir kurulum adımı olmadan doğrudan çalışır:
 
 ```yaml
 - uses: vshulcz/deja-vu@main
   with:
-    args: audit --fail-on-secrets
+    args: doctor --fail-on-secrets
 ```
 
 <a id="privacy"></a>
@@ -181,34 +179,32 @@ $ deja "jwt refresh token"
 | Komut | İşlevi |
 | --- | --- |
 | `deja <query>` | Tüm depolarda çok sözcüklü AND ve tam ifade araması; kök/bulanık geri dönüşle (`code` sorgusu `opencode` bulur). `--sort date`, `--harness`, `--project`, `--since`, `--role` destekler. |
-| `deja` / `deja brief` | Etkileşimli TUI arayüzünü başlatır veya yoğun metin özeti yazdırır. |
-| `deja wip` | Buradaki en güncel oturumdan aktif görevi, sabit kararları, değiştirilen dosyaları ve son komutu yeniden kurar. |
-| `deja blame <path>[:line]` | Dosyayı düzenleyen veya tartışan oturumları listeler ya da Git + kayıtlı düzenlemelerle satır ataması yapar (`--attribution`, `--json`, `--git-note`). |
-| `deja origin [rev\|range]` | Commit veya aralıkları kaynak ajan oturumu ve kullanıcı istemiyle eşleştirir (`attributed`, `uncertain`, `unknown`). |
-| `deja review [rev\|range]` | Çalışma diff'i veya commit aralığında değişen dosyalar için geçmiş oturumları ve seçilmiş notları gösterir. |
-| `deja files <topic>` | Ters arama: bir konu hakkındaki oturumlarda değiştirilen dosyalar. |
-| `deja how <tool>` | Bu ortamda daha önce gözlemlenen komut çağrılarını ve bayrakları gösterir. |
-| `deja fix <error>` | Aynı hata iletisinden sonra başarıyla çalışmış onarım komutlarını gösterir (asla yıkıcı değildir). |
-| `deja friction` | 3+ oturumda tekrarlanan hataları ajana göre özetler. |
+| `deja` | Etkileşimli TUI arayüzünü başlatır. |
+| `deja orient` | Buradaki etkin projeleri, son komutları ve kesinleşmiş kişisel/ekip notlarını özetler (`--scope`, `--json`). |
+| `deja handoff` | Sonraki oturum veya başka bir ajan için yapılandırılmış devir paketi ve durma noktası üretir (`--to`, `--exec`, `--scope`, `--json`). |
+| `deja blame <path\|rev\|range>` | Dosyayı düzenleyen/anlatan oturumları listeler, satır ataması yapar (`<path>:<line> --attribution --json`) veya commit/aralıkları eşler (`--scope`). |
+| `deja review [rev\|range]` | Çalışma diff'i veya commit aralığında değişen dosyalar için geçmiş oturumları ve kesinleşmiş kişisel/ekip notlarını gösterir (`--scope`). |
+| `deja how <what>` | Bu projede veya makinede daha önce gözlemlenen komut çağrılarını ve bayrakları gösterir (`--all-projects`, `--scope`). |
+| `deja fix <error>` | Aynı hata iletisinden sonra başarıyla çalışmış komutları gösterir (`--scope`). |
+| `deja doctor [--sources\|--secrets\|--json]` | Depoları, silinen oturumları, kurtarılabilir aralıkları, gizli verileri (`--fail-on-secrets`) ve hook/MCP kurulumunu denetler (`--deep`, `--verify`). |
 
 <details>
-<summary>Oturum inceleme, seçme, eşitleme ve tanılama</summary>
+<summary>Oturum inceleme, seçme, ekip eşitleme ve tanılama</summary>
 
 | Komut | İşlevi |
 | --- | --- |
-| `deja ctx <query>` | İsteme eklenmeye hazır değiştirilmiş kod aralıklarıyla Markdown özeti. |
-| `deja recall <words>` | MCP `recall` moduyla aynı ~4 KB sınırlı parça sayfası (`DEJA_RECALL_GLOBAL=1` geçerli proje önceliğini kapatır). |
-| `deja resume <id>` | Oturumu yerel aracında yeniden açar (`--app` Codex masaüstü uygulamasını açar). |
+| `deja ctx <query\|id>` | İsteme eklenmeye hazır değiştirilmiş kod aralıklarıyla Markdown özeti (`--scope all\|personal\|team`). |
+| `deja recall <words>` | MCP `recall` moduyla aynı ~4 KB sınırlı parça sayfası (`DEJA_RECALL_GLOBAL=1`, `--scope`). |
+| `deja show <id>` / `deja last [n]` | Oturumu ileti ileti okur veya son oturumları listeler. |
+| `deja resume <id>` | Oturumu yerel aracında yeniden açar (`--exec`, `--write-back`, `--app`). |
 | `deja restore <path>` | Commit öncesi ezilmiş `old_string` düzenlemesini dosyayı otomatik üzerine yazmadan kurtarır. |
-| `deja promote <id>` | Oturum bulgusunu not olarak kaydeder (`--state accepted\|rejected\|superseded`, `--repo` `.deja/notes.jsonl` içine yazar). |
-| `deja share <id>` | Paylaşıma uygun maskelenmiş oturum özeti dışa aktarır. |
-| `deja sync export\|import\|ssh` | Makineler arası filigranlı, eşgüçlü ve yalnızca eklemeli eşitleme. |
-| `deja repo candidates\|add` | Denetlenmiş depo notlarını seçip `.deja/memory.jsonl` içine yazar. |
-| `deja view` / `deja stats` | Bağımsız HTML gezgini (`deja view`), depo ölçümleri veya katkı kartları (`deja stats --card`, [PNG dönüştürücü](https://vshulcz.github.io/deja-vu/card/)) üretir. |
+| `deja remember "<text>"` | Aramada üstte çıkan not kaydeder (`--tag rejected\|gotcha`, `--scope personal\|team\|auto`, `--kind`, `--topic`, `--body`, `--team`). |
+| `deja team <alt-komut>` | Yalıtılmış Git deposuyla ekip kartlarını paylaşır (`init`, `join`, `sync`, `status`, `search`, `show`, `verify`, `retract`, `queue`, `leave`, `import-repo`). |
+| `deja sync [export\|import\|ssh]` | Makineler arası filigranlı, eşgüçlü ve yalnızca eklemeli eşitleme. |
+| `deja stats [--json]` | Depo sayılarını, maskeleme toplamlarını ve etkinliği gösterir (`--redaction`, `--no-index`). |
 | `deja secrets [--scrub]` | Kaynak kayıtlardaki gizli bilgi kalıplarını raporlar veya temizler. |
 | `deja rules [sync\|candidates]` | `~/.config/deja/rules.md` dosyasından kalıcı kuralları eşitler veya düzeltme turlarını listeler. |
-| `deja audit [--json]` | Saklama süresi, silinen oturumlar, kurtarılabilir aralıklar ve hook/MCP kurulumunu denetler. |
-| `deja doctor [--deep]` / `deja mcp` | Depo tutarlılığını denetler ve stdio (`--http` ile Streamable HTTP) MCP sunucusunu başlatır. |
+| `deja index` / `deja embed` / `deja mcp` | Oturumları dizinler, anlamsal yan dizini oluşturur veya MCP sunucusunu (`--http`, `--unix-socket`, `--connect`) başlatır. |
 
 </details>
 
@@ -223,21 +219,19 @@ Başvuru: [CLI komutları](https://vshulcz.github.io/deja-vu/guide/commands.html
 
 | Araç | Parametreler | Dönüş değeri |
 | --- | --- | --- |
-| `deja` | `mode`, `q`, `harness?`, `project?`, `limit?` | Seçilen moda özel boyut sınırlı yanıt. |
+| `deja` | `mode`, `q`, `scope?`, `kind?`, `topic?`, `body?`, `harness?`, `project?`, `limit?` | Seçilen moda özel boyut sınırlı yanıt. |
 
 | Mod | `q` | İsteğe bağlı | Dönüş değeri |
 | --- | --- | --- | --- |
-| `recall` | 1–3 kesin terim (yol, hata, bayrak, sembol) | `harness?`, `limit?`, `offset?` | En fazla ~4 KB kompakt parçalar. |
-| `context` | 1–3 kesin terim | `harness?` | Değiştirilmiş kod aralıklarıyla Markdown özeti. |
-| `blame` | Dosya yolu (isteğe bağlı `:line`) | `harness?`, `project?`, `since?`, `limit?`, `all?` | Dosyayla ilişkili oturumlar ve kararlar. |
-| `fix` | Birebir hata metni | `limit?` | Aynı hatadan sonra çalışan komutlar. |
-| `how` | Komut veya araç adı (örn. `go test`) | `project?`, `limit?` | Bu ortamda gözlenen çağrılar ve bayraklar. |
-| `orient` | Boş veya proje konusu | `project?`, `limit?` | Sık komutlar ve etkin dosyalar. |
-| `remember` | Bilgi veya düzeltme notu | `project?`, `tags?` | Yerel olarak ya da `repo:` / `repo:rejected` / `repo:gotcha` etiketleriyle `.deja/memory.jsonl` içine yazar. |
-| `handoff` | Oturum kimliği veya araç adı | `harness?` | Araç geçişi için yapılandırılmış devir paketi. |
-| `wip` | _(boş)_ | `project?`, `harness?` | Bu projede yarım kalan işi sürdürmek için en son devam paketi. |
-| `review` | Çalışma ağacı, diff veya revizyon | `harness?`, `project?`, `limit?` | Değişen dosyalar için geçmiş oturumlar ve `repo:` notları. |
-| `origin` | Çalışma ağacı, commit veya revizyon | `harness?`, `project?`, `limit?` | Kapsamdaki dosya veya commit'leri ilk oluşturan oturumlar. |
+| `recall` | 1–3 kesin terim (yol, hata, bayrak, sembol) | `scope?`, `harness?`, `limit?`, `offset?` | En fazla ~4 KB kompakt kişisel ve ekip parçaları. |
+| `context` | 1–3 kesin terim veya `team:<id>` | `scope?`, `harness?` | Değiştirilmiş kod aralıklarıyla Markdown özeti veya tam ekip kartı gövdesi. |
+| `blame` | Dosya yolu (isteğe bağlı `:line`) veya commit/aralık | `scope?`, `harness?`, `project?`, `since?`, `limit?`, `all?` | Dosya, satır ve commit'lerle ilişkili oturumlar ve kararlar. |
+| `fix` | Birebir hata metni | `scope?`, `limit?` | Aynı hatadan sonra çalışan komutlar ve ekip düzeltmeleri. |
+| `how` | Komut veya araç adı (örn. `go test`) | `scope?`, `project?`, `limit?` | Bu ortamda gözlenen çağrılar ve bayraklar. |
+| `orient` | Boş veya proje konusu | `scope?`, `project?`, `limit?` | Etkin projeler, sık komutlar, etkin dosyalar ve ekip notları. |
+| `remember` | Bilgi veya düzeltme notu | `scope?`, `kind?`, `topic?`, `body?`, `project?`, `tags?` | Kişisel not kaydeder veya `scope:"team"` / `"auto"` ile ekip kartı paylaşır. |
+| `handoff` | Oturum kimliği, araç adı veya geçerli proje için boş | `scope?`, `project?`, `harness?` | Araç geçişi için yapılandırılmış devir paketi ve ekip `handoff` kartları. |
+| `review` | Çalışma ağacı, diff veya revizyon | `scope?`, `harness?`, `project?`, `limit?` | Değişen dosyalar için geçmiş oturumlar ve kesinleşmiş kişisel/ekip notları. |
 
 </details>
 
@@ -245,7 +239,7 @@ Başvuru: [CLI komutları](https://vshulcz.github.io/deja-vu/guide/commands.html
 
 ## Desteklenen araçlar
 
-Desteklenen 54 kodlama aracının tamamı tek bir dizini, CLI'ı ve MCP sunucusunu paylaşır (`DEJA_*_ROOT` ve üst akım ortam değişkenleri dikkate alınır; [oturum biçimi kayıt defteri](https://vshulcz.github.io/deja-vu/registry/README.html)). TRAE IDE sohbet veritabanını şifrelediği için `deja install trae-ide` kayıtları okumadan MCP ve skill kurar (IDE ayarlarında açıldığında `trae-ide-auto` hook'ları da bağlar).
+Desteklenen 55 kodlama aracının tamamı tek bir dizini, CLI'ı ve MCP sunucusunu paylaşır (`DEJA_*_ROOT` ve üst akım ortam değişkenleri dikkate alınır; [oturum biçimi kayıt defteri](https://vshulcz.github.io/deja-vu/registry/README.html)). TRAE IDE sohbet veritabanını şifrelediği için `deja install trae-ide` kayıtları okumadan MCP ve skill kurar (IDE ayarlarında açıldığında `trae-ide-auto` hook'ları da bağlar).
 
 <!-- matrix:start -->
 Claude Code &middot; Codex CLI &middot; Cursor &middot; opencode &middot; Gemini CLI &middot; Antigravity &middot; OpenClaw &middot; Hermes &middot; Zed &middot; aider &middot; Amp &middot; Ante &middot; FreeHand &middot; Cherry Studio &middot; Claw Code &middot; Cline &middot; CodeArts Desktop &middot; CodeBuddy Code &middot; CodeWhale &middot; Command Code &middot; Continue &middot; Copilot CLI &middot; VS Code Copilot Chat &middot; Crush &middot; DeepSeek Harness &middot; Devin CLI &middot; Doubao &middot; gajae-code &middot; Goose &middot; Grok Build &middot; JetBrains AI Assistant &middot; Junie &middot; Kilo Code &middot; Kimchi Coding &middot; Kimi Code &middot; Kiro &middot; MiniMax Code &middot; MiMo-Code &middot; Muse Code &middot; TeleAgent &middot; Omnigent &middot; omp (Oh My Pi) &middot; Orca &middot; pi &middot; prime-agent (PrimeIntellect) &middot; Qoder &middot; Qwen Code &middot; GigaCode CLI &middot; Reasonix &middot; Roo Code &middot; Senpi &middot; TRAE CLI &middot; Windsurf / Devin Desktop &middot; ZCode &middot; Zenflow.
@@ -255,7 +249,7 @@ Claude Code &middot; Codex CLI &middot; Cursor &middot; opencode &middot; Gemini
 
 | Ajan | MCP recall | Oto-çağırma | Skill | Komut | Devam | Devretme | Gereksinim |
 | --- | :-: | :-: | :-: | :-: | :-: | :-: | --- |
-| aider | ⚠ | ✅ | ✕ | ⚠ | ✕ | ✅ | deja aider |
+| aider | ⚠ | ✅ | ✕ | ⚠ | ✕ | ✅ | deja install aider |
 | Amp | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | threads from 0.0.1774963753 on live on ampcode.com; deja reads those its plugin has written out, and older local ones |
 | Ante | ✅ | ✕ | ✅ | ✅ | ✅ | ✅ | — |
 | FreeHand | ✅ | ✅ | ✅ | ✕ | ✕ | yapıştır | — |
@@ -279,7 +273,7 @@ Claude Code &middot; Codex CLI &middot; Cursor &middot; opencode &middot; Gemini
 | Doubao | ⚠ | ⚠ | ⚠ | ⚠ | ✕ | yapıştır | — |
 | Gemini CLI | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — |
 | gajae-code | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | none |
-| Goose | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | deja goose |
+| Goose | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | deja install goose |
 | Grok Build | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | sqlite3 (grok-dev store) |
 | Hermes | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | sqlite3 |
 | JetBrains AI Assistant | ✅ | ⚠ | ⚠ | ⚠ | ✕ | yapıştır | none |
@@ -403,7 +397,7 @@ deja bench read       # SQLite okuyucu ölçekleme testi
 
 | Model | Kurulum öncesi geçmiş | Yakalama adımı | Çalışma zamanı bağımlılığı | Dosya kurtarma |
 | --- | --- | --- | --- | --- |
-| **deja-vu** (kayıt dizini) | 54 araçtaki tüm kayıtlar | Yok | Tek Go ikilisi | `deja restore <path>` |
+| **deja-vu** (kayıt dizini) | 55 araçtaki tüm kayıtlar | Yok | Tek Go ikilisi | `deja restore <path>` |
 | İleri kayıt MCP sunucuları | Boş başlar | Açık yazma / gözlemci hook'ları | Arka plan işçisi / LLM çağrıları | Hayır |
 | Ham kayıt grep'i | Tam metin kayıtlar | Yok | Elle arama, yüksek gürültü | Hayır |
 
@@ -416,7 +410,7 @@ Yöntem ayrıntıları için [karşılaştırma metodolojisi](https://vshulcz.gi
 <details>
 <summary><b>~/.config/deja altındaki yapılandırma dosyaları</b></summary>
 
-- `policy.json` (`DEJA_POLICY_FILE`): kaynağa göre etkinleştirme kuralları (`local`/`imported`/`repo` için `search`/`mcp`/`auto`), `ignore` yol kalıpları, `auto_index`, `search_only`.
+- `policy.json` (`DEJA_POLICY_FILE`): kaynağa göre etkinleştirme kuralları (`local`/`imported` için `search`/`mcp`/`auto`), `ignore` yol kalıpları, `auto_index`, `search_only`.
 - `exclude`: satır başına proje adları, yol kalıpları veya `harness:<name>` (`DEJA_EXCLUDE_PROJECTS`, `DEJA_EXCLUDE_HARNESSES`).
 - `projects`: birden çok worktree'yi tek proje altında toplayan `<path> = <name>` eşlemeleri.
 - `rules.md`: `deja rules sync` ile kurulu kural dosyalarına aktarılan kalıcı yönergeler.
@@ -450,4 +444,4 @@ Hata bildirimlerini [GitHub Issues](https://github.com/vshulcz/deja-vu/issues) �
 
 MIT © [Vladislav Shulcz](https://github.com/vshulcz)
 
-<!-- source-sha256: cf703d39ec0cc16e -->
+<!-- source-sha256: 10e717fa8f40354f -->

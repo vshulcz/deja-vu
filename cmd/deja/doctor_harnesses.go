@@ -135,7 +135,7 @@ func doctorHarnessStoresReport(w io.Writer, dir string, all bool, rep *doctorRep
 	// every other row reports as `missing`.
 	agyRoots := sources.AntigravityRoots()
 	rows.filesSkippingIn("antigravity", doctorAntigravityLocation(), agyRoots, doctorAnyExists(agyRoots),
-		sources.AntigravityTranscripts(), sources.AntigravitySubagentFile, sources.AntigravitySidecarFiles()...)
+		sources.AntigravityTranscripts(), sources.AntigravitySubagentFile)
 
 	// The store root also holds Grok's settings, credentials and caches, which
 	// are not transcripts and never will be; the sessions directory is what the
@@ -371,7 +371,7 @@ func doctorAiderDetail() string {
 	return doctorCount(0, "file") + " — " + aiderNoHistoryHint
 }
 
-const aiderNoHistoryHint = "aider writes .aider.chat.history.md in each project; start it there as `deja aider` or list project dirs in DEJA_AIDER_ROOTS"
+const aiderNoHistoryHint = "aider writes .aider.chat.history.md in each project; set DEJA_AIDER_ROOTS to index project dirs"
 
 func doctorAntigravityLocation() string {
 	if roots := sources.AntigravityRoots(); len(roots) > 0 {
