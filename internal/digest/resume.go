@@ -61,6 +61,14 @@ func ResumeFrom(s model.Session, readsAsFailure func(output string) bool) Resume
 			if text == "" || IsAgentArtifact(text) {
 				continue
 			}
+			// The credit line deja asks an agent to open with reports what a
+			// past session found, and it is the reply's first sentence, so a
+			// turn-final answer after a passing command was settled as
+			// "déjà vu: … — used it (deja:…)". The conclusions drop it for
+			// the same reason before they read a message.
+			if text = withoutDejaLines(text); text == "" {
+				continue
+			}
 			if precedesExplorationAction(s.Messages, i, sawEditInTurn) {
 				continue
 			}
