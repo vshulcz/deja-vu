@@ -32,6 +32,8 @@ func TestClaudePluginMCPLauncherOnWindows(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	standin := filepath.Join(t.TempDir(), "deja.exe")
+	copyFile(t, self, standin)
 	system32 := filepath.Join(os.Getenv("SystemRoot"), "System32")
 
 	const (
@@ -87,9 +89,10 @@ func TestClaudePluginMCPLauncherOnWindows(t *testing.T) {
 				if err := os.Remove(path); err != nil {
 					t.Fatal(err)
 				}
-				// A hard link costs nothing; the test binary is large to copy.
-				if err := os.Link(self, path); err != nil {
-					copyFile(t, self, path)
+				// Hard-link a copy rather than self: Windows refuses to unlink a
+				// hard link to a running executable while the test binary is alive.
+				if err := os.Link(standin, path); err != nil {
+					copyFile(t, standin, path)
 				}
 			}
 			write(npmShim, "#!/bin/sh\nexit 9\n")
