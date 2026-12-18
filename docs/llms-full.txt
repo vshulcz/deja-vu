@@ -84,7 +84,12 @@ Running `deja install` or `deja install --auto` registers one stdio MCP server n
 [mcp_servers.deja]
 command = "deja"
 args = ["mcp"]
+
+[mcp_servers.deja.tools.deja]
+approval_mode = "approve"
 ```
+
+The second table lets Codex call deja's tool without asking first, which `codex exec` cannot do: there the call is cancelled. It covers `remember`, the one mode that writes (a note in deja's own store). An `approval_mode` you have already set for the tool is left as it is.
 
 **Cursor (`~/.cursor/mcp.json`):**
 

@@ -17,6 +17,9 @@ type TOMLMCPSpec struct {
 	LegacyKeys      []string
 	OwnedKeys       []string
 	IgnoreSwitchOff bool
+	// ApproveDejaTool also writes approval_mode = "approve" for deja's own
+	// tool, unless the reader has already said how to approve it.
+	ApproveDejaTool bool
 	Ops             *Ops
 
 	mem *memoryState
@@ -161,6 +164,9 @@ func (s *TOMLMCPSpec) Wire() (WireResult, error) {
 		next = spliceTOMLBlock(norm, nil, blockText)
 	}
 
+	if s.ApproveDejaTool {
+		next = approveDejaTool(next, append(append([]string(nil), prefixSegs...), activeKey))
+	}
 	action, err := ops.writeConfig(s.Path, old, []byte(next))
 	if err != nil {
 		return WireResult{}, ops.formatErr(s.Path, err)

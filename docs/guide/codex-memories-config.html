@@ -34,7 +34,7 @@
 <link rel="apple-touch-icon" href="../assets/icon.svg">
 <link rel="sitemap" type="application/xml" href="https://vshulcz.github.io/deja-vu/sitemap.xml">
 <link rel="describedby" type="text/markdown" href="https://vshulcz.github.io/deja-vu/llms.txt">
-<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Codex CLI memory & config.toml hooks setup", "description": "Configure Codex CLI with ~/.codex/config.toml MCP, AGENTS.md 32 KiB limit context, features.memories comparison, and ~/.codex/hooks.json /hooks approval.", "url": "https://vshulcz.github.io/deja-vu/guide/codex-memories-config.html", "inLanguage": "en", "author": {"@type": "Person", "name": "vshulcz"}, "publisher": {"@type": "Person", "name": "vshulcz"}, "mainEntityOfPage": {"@type": "WebPage", "@id": "https://vshulcz.github.io/deja-vu/guide/codex-memories-config.html"}, "isPartOf": {"@type": "WebSite", "name": "deja-vu", "url": "https://vshulcz.github.io/deja-vu/"}, "datePublished": "2026-11-17", "dateModified": "2026-11-18"}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Codex CLI memory & config.toml hooks setup", "description": "Configure Codex CLI with ~/.codex/config.toml MCP, AGENTS.md 32 KiB limit context, features.memories comparison, and ~/.codex/hooks.json /hooks approval.", "url": "https://vshulcz.github.io/deja-vu/guide/codex-memories-config.html", "inLanguage": "en", "author": {"@type": "Person", "name": "vshulcz"}, "publisher": {"@type": "Person", "name": "vshulcz"}, "mainEntityOfPage": {"@type": "WebPage", "@id": "https://vshulcz.github.io/deja-vu/guide/codex-memories-config.html"}, "isPartOf": {"@type": "WebSite", "name": "deja-vu", "url": "https://vshulcz.github.io/deja-vu/"}, "datePublished": "2026-11-17", "dateModified": "2026-12-18"}</script>
 <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"deja-vu","item":"https://vshulcz.github.io/deja-vu/"},{"@type":"ListItem","position":2,"name":"Codex memories & config","item":"https://vshulcz.github.io/deja-vu/guide/codex-memories-config.html"}]}</script>
 <script type="application/ld+json">{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"What is the AGENTS.md size limit in Codex CLI?","acceptedAnswer":{"@type":"Answer","text":"Codex CLI reads project instructions from AGENTS.md up to the default project_doc_max_bytes limit of 32 KiB. Keeping only concise repo rules there and leaving session history in an indexed SQLite database avoids truncation."}},{"@type":"Question","name":"Why do Codex hooks in hooks.json fail to trigger at first?","acceptedAnswer":{"@type":"Answer","text":"Codex requires an interactive confirmation before executing entries in ~/.codex/hooks.json. Open interactive Codex once and approve them via /hooks; without approval, neither TUI sessions nor codex exec invoke the hooks."}}]}</script>
 </head>
@@ -211,7 +211,11 @@
 <p><code>deja install codex</code> or <code>deja install codex-auto</code> appends a single stdio MCP server entry in <code>~/.codex/config.toml</code> without altering your model provider or approval policy:</p>
 <pre>[mcp_servers.deja]
 command = "deja"
-args = ["mcp"]</pre>
+args = ["mcp"]
+
+[mcp_servers.deja.tools.deja]
+approval_mode = "approve"</pre>
+<p>The second table lets Codex call deja's tool without asking first, which <code>codex exec</code> cannot do: there the call is cancelled. It covers <code>remember</code>, the one mode that writes (a note in deja's own store). An <code>approval_mode</code> you have already set for the tool is left as it is.</p>
 <p>Codex sees one tool named <code>deja</code> with 8 modes (<code>recall</code>, <code>context</code>, <code>blame</code>, <code>fix</code>, <code>how</code>, <code>orient</code>, <code>remember</code>, <code>handoff</code>) for 477 tokens instead of loading eight separate tool schemas.</p>
 
 <h2>Codex features.memories vs deja-vu</h2>

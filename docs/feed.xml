@@ -18,6 +18,13 @@
     <summary>Shared local memory, session history search, cross-agent handoff, and uncommitted code recovery across 55 coding agents (Claude Code, Codex, Cursor, OpenCode, Gemini CLI, OpenClaw and 49 more agents). One Go binary, zero LLM calls.</summary>
   </entry>
   <entry>
+    <title>Codex CLI memory &amp; config.toml hooks setup — deja-vu</title>
+    <id>https://vshulcz.github.io/deja-vu/guide/codex-memories-config.html</id>
+    <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/codex-memories-config.html"></link>
+    <updated>2026-12-18T00:00:00Z</updated>
+    <summary>Configure Codex CLI with ~/.codex/config.toml MCP, AGENTS.md 32 KiB limit context, features.memories comparison, and ~/.codex/hooks.json /hooks approval.</summary>
+  </entry>
+  <entry>
     <title>deja CLI reference: search, recall, blame, stats — deja-vu</title>
     <id>https://vshulcz.github.io/deja-vu/guide/commands.html</id>
     <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/commands.html"></link>
@@ -282,12 +289,5 @@
     <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/memory-for-qoder.html"></link>
     <updated>2026-12-07T00:00:00Z</updated>
     <summary>Index Qoder CLI transcripts into deja-vu&#39;s local search, blame, digest, and cross-agent handoff across all coding agents on this machine.</summary>
-  </entry>
-  <entry>
-    <title>Codex CLI History: List, View, Search — deja-vu</title>
-    <id>https://vshulcz.github.io/deja-vu/guide/codex-history.html</id>
-    <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/codex-history.html"></link>
-    <updated>2026-12-03T00:00:00Z</updated>
-    <summary>Where Codex CLI stores history (~/.codex/sessions), how to list and view past sessions with jq/sqlite3, and search all rollouts fast across projects.</summary>
   </entry>
 </feed>
