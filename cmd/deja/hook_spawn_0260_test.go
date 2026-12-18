@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -16,7 +17,6 @@ import (
 func TestHookSpawn0260ParityAndSingleSeal(t *testing.T) {
 	idxDir, repoRoot, _, _ := buildColdRepoExperienceStore(t, true)
 	t.Setenv("DEJA_INDEX_DIR", idxDir)
-	t.Setenv("DEJA_REPO", "on")
 	t.Setenv("DEJA_LIVE_RULES", "")
 	t.Setenv("DEJA_POLICY_FILE", filepath.Join(t.TempDir(), "policy.json"))
 	makeFakeGitRepo(t, repoRoot)
@@ -34,18 +34,17 @@ func TestHookSpawn0260ParityAndSingleSeal(t *testing.T) {
 		}
 	}
 
-	// Seed repo-local live standing rules: one matched to internal/store/db.go, one unmatched.
-	dejaDir := filepath.Join(repoRoot, ".deja")
-	if err := os.MkdirAll(dejaDir, 0o755); err != nil {
-		t.Fatal(err)
+	seedLiveRulesForParent := func(t *testing.T, from string) {
+		t.Helper()
+		liveRules := strings.Join([]string{
+			fmt.Sprintf(`{"id":"r-db-%s","kind":"rule","text":"Keep SQLite WAL checkpoints out of hot read paths","files":["internal/store/db.go"],"date":"2026-11-01","from":%q}`, from, from),
+			`{"id":"r-ui","kind":"rule","text":"Never touch legacy CSS variables","files":["web/styles.css"],"date":"2026-11-01","from":"sess-33334444"}`,
+		}, "\n") + "\n"
+		if err := os.WriteFile(filepath.Join(idxDir, "live_rules.jsonl"), []byte(liveRules), 0o644); err != nil {
+			t.Fatal(err)
+		}
 	}
-	liveRules := strings.Join([]string{
-		`{"id":"r-db","kind":"rule","text":"Keep SQLite WAL checkpoints out of hot read paths","files":["internal/store/db.go"],"date":"2026-11-01","from":"sess-11112222"}`,
-		`{"id":"r-ui","kind":"rule","text":"Never touch legacy CSS variables","files":["web/styles.css"],"date":"2026-11-01","from":"sess-33334444"}`,
-	}, "\n") + "\n"
-	if err := os.WriteFile(filepath.Join(dejaDir, "live_rules.jsonl"), []byte(liveRules), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	seedLiveRulesForParent(t, "parent-snake")
 
 	// Seed active parent edits via PreToolUse Edit so coordHandleToolFile records
 	// them in .coord for both !hasCamel and hasCamel parent sessions.
@@ -110,6 +109,7 @@ func TestHookSpawn0260ParityAndSingleSeal(t *testing.T) {
 	}
 
 	t.Run("snake_case_parity", func(t *testing.T) {
+		seedLiveRulesForParent(t, "parent-snake")
 		runAndCheck(t, "snake_case", map[string]any{
 			"hook_event_name": "PreToolUse",
 			"tool_name":       "Agent",
@@ -125,6 +125,7 @@ func TestHookSpawn0260ParityAndSingleSeal(t *testing.T) {
 	})
 
 	t.Run("camel_case_parity", func(t *testing.T) {
+		seedLiveRulesForParent(t, "parent-camel")
 		runAndCheck(t, "camel_case", map[string]any{
 			"hookEventName": "PreToolUse",
 			"toolName":      "spawn_subagent",

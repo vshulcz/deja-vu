@@ -325,3 +325,50 @@ func TestResumeTrajectorySynthesisAndEntityAwareAsks(t *testing.T) {
 		t.Errorf("Decision = %q, want %q", r.Decision, wantDec)
 	}
 }
+
+// deja asks an agent to open a reply that used a recall with a credit line,
+// "déjà vu: <what> — used it (deja:<id>)". It reports what a past session
+// found and it is the reply's first sentence, so the turn-final answer after a
+// passing command was settled as that line: `deja wip` printed deja quoting
+// itself as what the session had decided.
+func TestResumeDecisionSkipsTheDejaCreditLine(t *testing.T) {
+	const opener = "déjà vu: 上次修 `npm run type-check` 的排查记录（`vue-tsc@1.8.27` 与 `typescript@5.8.3` 不兼容） — used it (deja:6f1c2a9e-0000-4000-8000-000000000001)\n\n"
+	tests := []struct {
+		name   string
+		answer string
+		want   string
+	}{
+		{
+			name:   "a sentence after the credit line is the decision",
+			answer: opener + "已把 `vue-tsc` 从 `^1.8.22` 升级到 `^2.2.12`，`npm run type-check` 通过。",
+			want:   "已把 `vue-tsc` 从 `^1.8.22` 升级到 `^2.2.12`，`npm run type-check` 通过。",
+		},
+		{
+			name:   "English, the same shape",
+			answer: "déjà vu: the retry budget stays at four — used it (deja:2fc1d1ef)\nRaised `maxRetries` to 4 in `client.go`; `go test ./client` passes.",
+			want:   "Raised `maxRetries` to 4 in `client.go`; `go test ./client` passes.",
+		},
+		{
+			name:   "a heading-led answer settles nothing rather than the credit line",
+			answer: opener + "### 1. 根本原因\n**`vue-tsc@1.8.27` 与实际安装的 `typescript@5.8.3` 不兼容。**",
+			want:   "",
+		},
+		{
+			name:   "the credit line alone",
+			answer: strings.TrimSpace(opener),
+			want:   "",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s := model.Session{Harness: "antigravity", ID: "s-credit", Messages: []model.Message{
+				{Role: "user", Text: "当时改了哪些依赖、为什么这么改？"},
+				{Role: sources.RoleCommand, Text: "$ git diff package.json → exit 0"},
+				{Role: "assistant", Text: tt.answer},
+			}}
+			if got := ResumeFrom(s, nil).Decision; got != tt.want {
+				t.Errorf("Decision = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}

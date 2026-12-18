@@ -371,7 +371,7 @@ func doctorAiderDetail() string {
 	return doctorCount(0, "file") + " — " + aiderNoHistoryHint
 }
 
-const aiderNoHistoryHint = "aider writes .aider.chat.history.md in each project; start it there as `deja aider` or list project dirs in DEJA_AIDER_ROOTS"
+const aiderNoHistoryHint = "aider writes .aider.chat.history.md in each project; set DEJA_AIDER_ROOTS to index project dirs"
 
 func doctorAntigravityLocation() string {
 	if roots := sources.AntigravityRoots(); len(roots) > 0 {

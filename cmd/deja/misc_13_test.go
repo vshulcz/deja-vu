@@ -11,7 +11,6 @@ import (
 	"github.com/vshulcz/deja-vu/internal/query"
 	"github.com/vshulcz/deja-vu/internal/search"
 	"github.com/vshulcz/deja-vu/internal/sources"
-	"github.com/vshulcz/deja-vu/internal/stats"
 	"github.com/vshulcz/deja-vu/internal/termwidth"
 	"github.com/vshulcz/deja-vu/internal/usage"
 	"io"
@@ -368,20 +367,11 @@ func TestDirectAccessHonoursTrustPolicy(t *testing.T) {
 
 	// Deny: every direct-access command must withhold the imported content.
 	writePolicy(false)
-	for _, args := range [][]string{{"show", impID}, {"share", impID}, {"handoff", impID}} {
+	for _, args := range [][]string{{"show", impID}, {"handoff", impID}} {
 		out, _ := captureRun(t, args...)
 		if strings.Contains(out, "IMPORTEDMARKER") {
 			t.Errorf("%s leaked imported content under deny-imported:\n%s", args[0], out)
 		}
-	}
-	// promote --to wrote the imported content to a file the reader named, the
-	// one leak the others do not have; the whole command must refuse first.
-	exp := filepath.Join(t.TempDir(), "promoted.md")
-	if out, _ := captureRun(t, "promote", impID, "--to", exp); strings.Contains(out, "IMPORTEDMARKER") {
-		t.Errorf("promote leaked imported content under deny-imported:\n%s", out)
-	}
-	if b, err := os.ReadFile(exp); err == nil && strings.Contains(string(b), "IMPORTEDMARKER") {
-		t.Errorf("promote --to wrote imported content to the export file:\n%s", string(b))
 	}
 	// The local session stays reachable — the rule is about origin, not access.
 	if out, _ := captureRun(t, "show", "locz"); !strings.Contains(out, "LOCALMARKER") {
@@ -890,30 +880,6 @@ func TestFrictionAndRestoreRefuseAFlagTheyDoNotTake(t *testing.T) {
 	dir := filepath.Join(tmp, "index.db")
 
 	var out bytes.Buffer
-	for _, args := range [][]string{
-		{"--limt", "3"},
-		{"--limit"},
-		{"--jsonn"},
-	} {
-		out.Reset()
-		err := runFriction(dir, args, &out)
-		if err == nil {
-			t.Errorf("friction %v was accepted, and printed %q", args, out.String())
-			continue
-		}
-		if !strings.Contains(err.Error(), args[0]) {
-			t.Errorf("friction %v: %v — the message should name the flag", args, err)
-		}
-	}
-	// What it does take still works.
-	out.Reset()
-	if err := runFriction(dir, []string{"--limit", "3"}, &out); err != nil {
-		t.Errorf("friction --limit 3: %v", err)
-	}
-	out.Reset()
-	if err := runFriction(dir, []string{"--json"}, &out); err != nil {
-		t.Errorf("friction --json: %v", err)
-	}
 
 	for _, args := range [][]string{
 		{"api/upload.go", "--json"},
@@ -1271,17 +1237,17 @@ func cliSkillFileWithBody(body string) string {
 	return "---\nname: " + cliSkillName + "\ndescription: " + cliSkillDesc + "\n---\n\n" + body + "\n"
 }
 
-// The CLI-only install is binary + warmup + search, and nothing else runs. If
-// warmup does not leave the skill, the agent on that machine has a working
-// index and no instruction to reach for it — which is the whole of #1320.
+// writeCLISkill writes ~/.agents/skills/deja-search/SKILL.md. If it does not
+// leave the skill, a CLI-only user has no instruction to reach for deja —
+// which is the whole of #1320.
 func TestWarmupWritesTheCLISkill(t *testing.T) {
 	hermeticEnv(t)
-	if _, err := captureRun(t, "warmup"); err != nil {
+	if _, err := writeCLISkill(); err != nil {
 		t.Fatal(err)
 	}
 	body, err := os.ReadFile(cliSkillPath())
 	if err != nil {
-		t.Fatalf("warmup left no CLI skill: %v", err)
+		t.Fatalf("writeCLISkill left no CLI skill: %v", err)
 	}
 	for _, want := range []string{"name: deja-search", "deja recall \"<query>\"", "deja recall --offset", "deja --framed blame"} {
 		if !strings.Contains(string(body), want) {
@@ -1320,18 +1286,18 @@ func TestTheTwoSkillsPointAtEachOther(t *testing.T) {
 }
 
 // An edited skill is the user's. Every other skill deja writes keeps their
-// wording rather than replacing it, and this one is written by warmup, which
-// runs far more often than install.
+// wording rather than replacing it, and writeCLISkill refuses quietly unless
+// --force is active.
 func TestWarmupKeepsAnEditedCLISkill(t *testing.T) {
 	hermeticEnv(t)
-	if _, err := captureRun(t, "warmup"); err != nil {
+	if _, err := writeCLISkill(); err != nil {
 		t.Fatal(err)
 	}
 	mine := "---\nname: deja-search\ndescription: mine\n---\n\nmy own wording\n"
 	if err := os.WriteFile(cliSkillPath(), []byte(mine), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	out, err := captureRun(t, "warmup")
+	action, err := writeCLISkill()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1340,13 +1306,10 @@ func TestWarmupKeepsAnEditedCLISkill(t *testing.T) {
 		t.Fatal(err)
 	}
 	if string(got) != mine {
-		t.Errorf("warmup overwrote a skill the user had edited:\n%s", got)
+		t.Errorf("writeCLISkill overwrote a skill the user had edited:\n%s", got)
 	}
-	// And says nothing about it. warmup's stdout is empty by contract; the
-	// "kept your edited skill" line belongs to an install someone is watching,
-	// not to every warmup for as long as the edit lives.
-	if out != "" {
-		t.Errorf("warmup printed on an edited skill: %q", out)
+	if action != "" {
+		t.Errorf("writeCLISkill returned action=%q on an edited skill, want empty", action)
 	}
 }
 
@@ -1604,14 +1567,18 @@ func TestHandoffSkillFilesAndFrontmatter(t *testing.T) {
 			"--harness <name>",
 			"--exec",
 			"deja last",
-			"deja status",
+			"deja doctor",
 			"deja install --auto",
-			"npx -y @vshulcz/deja-vu handoff",
+			"brew install deja-vu",
+			"npm install -g @vshulcz/deja-vu",
 			"User said (this project)",
 		} {
 			if !strings.Contains(text, want) {
 				t.Errorf("%s missing %q", p, want)
 			}
+		}
+		if strings.Contains(text, "npx -y") {
+			t.Errorf("%s must not instruct running unprompted npx -y", p)
 		}
 		if strings.HasSuffix(filepath.ToSlash(p), "skills/deja-handoff/SKILL.md") &&
 			!strings.Contains(filepath.ToSlash(p), "claude-plugin/") {
@@ -1637,14 +1604,43 @@ func TestSearchSkillStandaloneScopingAndTrail(t *testing.T) {
 	for _, want := range []string{
 		"When running without hooks or MCP",
 		"deja recall",
+		"deja --framed orient",
+		"deja --framed review",
 		"deja --framed fix",
 		"deja --framed blame",
-		"deja --framed trail",
-		"deja status",
+		"deja doctor",
 		"deja install --auto",
+		"brew install deja-vu",
+		"npm install -g @vshulcz/deja-vu",
 	} {
 		if !strings.Contains(generated, want) {
 			t.Errorf("deja-search skill missing %q", want)
+		}
+	}
+	if strings.Contains(generated, "npx -y") {
+		t.Error("deja-search skill must not instruct running unprompted npx -y")
+	}
+}
+
+func TestBundledSkillsNeverRunUnpromptedNPX(t *testing.T) {
+	for _, p := range []string{
+		"SKILL.md",
+		filepath.Join("skills", "deja-search", "SKILL.md"),
+		filepath.Join("skills", "deja-handoff", "SKILL.md"),
+		filepath.Join("claude-plugin", "skills", "deja-handoff", "SKILL.md"),
+		filepath.Join("skills", "deja-reflect", "SKILL.md"),
+		filepath.Join("claude-plugin", "skills", "deja-reflect", "SKILL.md"),
+	} {
+		if strings.Contains(string(repoFile(t, p)), "npx -y") {
+			t.Errorf("%s must not instruct running unprompted npx -y", p)
+		}
+	}
+	for name, body := range map[string]string{
+		"cliSkillFile":         cliSkillFile(),
+		"cliSkillRegistryFile": cliSkillRegistryFile(),
+	} {
+		if strings.Contains(body, "npx -y") {
+			t.Errorf("%s must not instruct running unprompted npx -y", name)
 		}
 	}
 }
@@ -1687,328 +1683,6 @@ func TestHandoffProjectAndHarnessFlags(t *testing.T) {
 		if err := runHandoff(index.DefaultDir(), bad, discardWriter{}); err == nil {
 			t.Errorf("runHandoff(%v) unexpectedly succeeded", bad)
 		}
-	}
-}
-
-func TestStatusCommandReadOnlyAndWiring(t *testing.T) {
-	hermeticEnv(t)
-	home, err := os.UserHomeDir()
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("CLAUDE_CONFIG_DIR", "")
-	for _, k := range []string{
-		"CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT",
-		"CODEX_THREAD_ID", "CODEX_CI", "CODEX_SANDBOX", "CODEX_MANAGED_BY_NPM",
-		"GEMINI_CLI", "OPENCODE", "CURSOR_AGENT",
-		"ANTIGRAVITY_AGENT", "KIMI_CLI", "QWEN_CODE",
-	} {
-		t.Setenv(k, "")
-	}
-
-	missingIdx := filepath.Join(t.TempDir(), "never-created-index")
-	var buf bytes.Buffer
-	err = runStatus(missingIdx, []string{"--json"}, &buf)
-	if err != nil {
-		t.Fatalf("runStatus unwired: %v", err)
-	}
-	if _, statErr := os.Stat(missingIdx); !os.IsNotExist(statErr) {
-		t.Fatalf("runStatus must not create missing index dir %s (stat err=%v)", missingIdx, statErr)
-	}
-
-	var rep statusReport
-	if jsonErr := json.Unmarshal(buf.Bytes(), &rep); jsonErr != nil {
-		t.Fatalf("unmarshal status JSON: %v\n%s", jsonErr, buf.String())
-	}
-	if rep.HooksWired || rep.MCPWired || rep.IndexExists {
-		t.Fatalf("expected unwired empty status, got %#v", rep)
-	}
-	if rep.InstallCommand != "deja install --auto" {
-		t.Fatalf("InstallCommand = %q, want %q", rep.InstallCommand, "deja install --auto")
-	}
-
-	t.Setenv("CLAUDECODE", "1")
-	buf.Reset()
-	if err = runStatus(missingIdx, []string{"--json"}, &buf); err != nil {
-		t.Fatalf("runStatus active harness: %v", err)
-	}
-	var repActive statusReport
-	if err = json.Unmarshal(buf.Bytes(), &repActive); err != nil {
-		t.Fatal(err)
-	}
-	if repActive.ActiveHarness != "claude" {
-		t.Fatalf("ActiveHarness = %q, want claude", repActive.ActiveHarness)
-	}
-
-	claudeSettings := filepath.Join(home, ".claude", "settings.json")
-	if err = os.MkdirAll(filepath.Dir(claudeSettings), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	payload := `{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"deja hook-context"}]}]}}`
-	if err = os.WriteFile(claudeSettings, []byte(payload), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	buf.Reset()
-	if err = runStatus(missingIdx, []string{"--harness", "claude", "--json"}, &buf); err != nil {
-		t.Fatalf("runStatus wired: %v", err)
-	}
-	var repWired statusReport
-	if err = json.Unmarshal(buf.Bytes(), &repWired); err != nil {
-		t.Fatal(err)
-	}
-	if !repWired.HooksWired || repWired.InstallCommand != "" {
-		t.Fatalf("expected wired claude hooks and empty InstallCommand, got %#v", repWired)
-	}
-}
-
-func TestTrailChronologicalOrderAndJSON(t *testing.T) {
-	tmp := hermeticEnv(t)
-	repo := filepath.Join(tmp, "repo")
-	target := filepath.Join(repo, "pkg", "auth", "token.go")
-	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(target, []byte("package auth\nfunc Parse() {}\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	t.Chdir(repo)
-
-	claudeRoot := os.Getenv("DEJA_CLAUDE_ROOT")
-	writeClaudeFixture(t, filepath.Join(claudeRoot, "-tmp-repo", "t-mid.jsonl"), "t-mid", []string{
-		`{"type":"user","sessionId":"t-mid","timestamp":"2026-02-15T10:00:00Z","message":{"role":"user","content":"middle change to pkg/auth/token.go"}}`,
-	})
-	writeClaudeFixture(t, filepath.Join(claudeRoot, "-tmp-repo", "t-new.jsonl"), "t-new", []string{
-		`{"type":"user","sessionId":"t-new","timestamp":"2026-03-20T10:00:00Z","message":{"role":"user","content":"newest change to pkg/auth/token.go"}}`,
-	})
-	writeClaudeFixture(t, filepath.Join(claudeRoot, "-tmp-repo", "t-old.jsonl"), "t-old", []string{
-		`{"type":"user","sessionId":"t-old","timestamp":"2026-01-10T10:00:00Z","message":{"role":"user","content":"initial pkg/auth/token.go setup"}}`,
-	})
-
-	var buf bytes.Buffer
-	dir := index.DefaultDir()
-	if err := runTrail(dir, []string{"pkg/auth/token.go", "--all-projects", "--json"}, &buf); err != nil {
-		t.Fatalf("runTrail --json: %v", err)
-	}
-	var rep trailReport
-	if err := json.Unmarshal(buf.Bytes(), &rep); err != nil {
-		t.Fatalf("unmarshal trail JSON: %v\n%s", err, buf.String())
-	}
-	if rep.Total != 3 || len(rep.Entries) != 3 {
-		t.Fatalf("expected 3 entries, got %#v", rep)
-	}
-	wantOrder := []string{"t-old", "t-mid", "t-new"}
-	for i, wantID := range wantOrder {
-		if rep.Entries[i].ID != wantID {
-			t.Fatalf("entry[%d].ID = %q, want %q (all=%#v)", i, rep.Entries[i].ID, wantID, rep.Entries)
-		}
-	}
-
-	buf.Reset()
-	if err := runTrail(dir, []string{"pkg/auth/token.go", "--all-projects", "--limit", "2"}, &buf); err != nil {
-		t.Fatalf("runTrail text: %v", err)
-	}
-	out := buf.String()
-	if !strings.Contains(out, "(2 of 3, oldest first):") || strings.Contains(out, "t-old") || !strings.Contains(out, "t-mid") || !strings.Contains(out, "t-new") {
-		t.Fatalf("unexpected --limit 2 text output:\n%s", out)
-	}
-
-	buf.Reset()
-	if err := runTrail(dir, []string{"pkg/auth/missing.go", "--all-projects"}, &buf); err != nil {
-		t.Fatalf("runTrail empty: %v", err)
-	}
-	if !strings.Contains(buf.String(), "trail: no sessions mention or touch pkg/auth/missing.go") {
-		t.Fatalf("unexpected empty trail output:\n%s", buf.String())
-	}
-}
-
-func TestStatusTextErrorsAndHarnesses(t *testing.T) {
-	hermeticEnv(t)
-	home, err := os.UserHomeDir()
-	if err != nil {
-		t.Fatal(err)
-	}
-	envKeys := []string{
-		"CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT",
-		"CODEX_THREAD_ID", "CODEX_CI", "CODEX_SANDBOX", "CODEX_MANAGED_BY_NPM",
-		"GEMINI_CLI", "OPENCODE", "CURSOR_AGENT",
-		"ANTIGRAVITY_AGENT", "KIMI_CLI", "QWEN_CODE",
-	}
-	clearEnvs := func() {
-		for _, k := range envKeys {
-			t.Setenv(k, "")
-		}
-	}
-	clearEnvs()
-
-	missingIdx := filepath.Join(t.TempDir(), "missing-index")
-	var buf bytes.Buffer
-	if err := runStatus(missingIdx, nil, &buf); err != nil {
-		t.Fatalf("runStatus text unwired: %v", err)
-	}
-	if out := buf.String(); !strings.Contains(out, "Hooks: not wired") ||
-		!strings.Contains(out, "Index: not built yet") ||
-		!strings.Contains(out, "deja install --auto") {
-		t.Fatalf("unexpected unwired status text:\n%s", out)
-	}
-
-	t.Setenv("CLAUDECODE", "1")
-	buf.Reset()
-	if err := runStatus(missingIdx, nil, &buf); err != nil {
-		t.Fatalf("runStatus text active harness: %v", err)
-	}
-	if !strings.Contains(buf.String(), "Active harness: claude") {
-		t.Fatalf("missing active harness line:\n%s", buf.String())
-	}
-
-	cases := []struct {
-		env  string
-		want string
-	}{
-		{"CODEX_THREAD_ID", "codex"},
-		{"GEMINI_CLI", "gemini"},
-		{"OPENCODE", "opencode"},
-		{"CURSOR_AGENT", "cursor"},
-		{"ANTIGRAVITY_AGENT", "antigravity"},
-		{"KIMI_CLI", "kimi"},
-		{"QWEN_CODE", "qwen"},
-	}
-	for _, tc := range cases {
-		clearEnvs()
-		t.Setenv(tc.env, "1")
-		if got := statusDetectActiveHarness(); got != tc.want {
-			t.Errorf("statusDetectActiveHarness() with %s=1 = %q, want %q", tc.env, got, tc.want)
-		}
-	}
-	clearEnvs()
-
-	for _, tc := range []struct{ in, want string }{
-		{"claude-code", "claude"},
-		{"gemini-cli", "gemini"},
-		{"cursor-cli", "cursor"},
-	} {
-		if got := statusNormalizeHarnessInput(tc.in); got != tc.want {
-			t.Errorf("statusNormalizeHarnessInput(%q) = %q, want %q", tc.in, got, tc.want)
-		}
-	}
-
-	claudeRoot := os.Getenv("DEJA_CLAUDE_ROOT")
-	writeClaudeFixture(t, filepath.Join(claudeRoot, "-tmp-proj", "s1.jsonl"), "s1", []string{
-		`{"type":"user","sessionId":"s1","timestamp":"2026-03-01T10:00:00Z","message":{"role":"user","content":"hello status"}}`,
-	})
-	dir := index.DefaultDir()
-	if err := index.Ensure(dir, "", false, discardWriter{}); err != nil {
-		t.Fatalf("index.Ensure: %v", err)
-	}
-	claudeSettings := filepath.Join(home, ".claude", "settings.json")
-	if err := os.MkdirAll(filepath.Dir(claudeSettings), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(claudeSettings, []byte(`{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"deja hook-context"}]}]}}`), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	buf.Reset()
-	if err := runStatus(dir, []string{"--harness", "claude-code"}, &buf); err != nil {
-		t.Fatalf("runStatus wired text: %v", err)
-	}
-	if out := buf.String(); !strings.Contains(out, "Harness: claude") ||
-		!strings.Contains(out, "Hooks: wired") ||
-		!strings.Contains(out, "Wired targets: claude-code") ||
-		!strings.Contains(out, "Index: 1 session(s)") {
-		t.Fatalf("unexpected wired status text:\n%s", out)
-	}
-
-	for _, bad := range [][]string{
-		{"--harness"},
-		{"--harness", "bogus-harness"},
-		{"--bogus"},
-		{"positional"},
-	} {
-		if err := runStatus(missingIdx, bad, discardWriter{}); err == nil {
-			t.Errorf("runStatus(%v) unexpectedly succeeded", bad)
-		}
-	}
-}
-
-func TestTrailParsingOrderingAndErrors(t *testing.T) {
-	opts, err := parseTrailArgs([]string{"--project", "alpha", "--harness", "claude", "--limit", "5", "--", "-dash.go"})
-	if err != nil {
-		t.Fatalf("parseTrailArgs valid: %v", err)
-	}
-	if opts.project != "alpha" || opts.harness != "claude" || opts.limit != 5 || opts.path != "-dash.go" {
-		t.Fatalf("unexpected parsed options: %#v", opts)
-	}
-
-	for _, bad := range [][]string{
-		{},
-		{"a.go", "b.go"},
-		{"--", "   "},
-		{"--project"},
-		{"--harness"},
-		{"--limit"},
-		{"--limit", "0"},
-		{"--limit", "201"},
-		{"--bogus"},
-	} {
-		if _, perr := parseTrailArgs(bad); perr == nil {
-			t.Errorf("parseTrailArgs(%v) unexpectedly succeeded", bad)
-		}
-	}
-
-	// --project and --all-projects name two different scopes; accepting both
-	// let runTrail silently keep only --project (#6423), so parsing rejects
-	// the combination in either order.
-	for _, conflict := range [][]string{
-		{"--project", "alpha", "--all-projects", "main.go"},
-		{"--all-projects", "--project", "alpha", "main.go"},
-	} {
-		_, perr := parseTrailArgs(conflict)
-		if perr == nil {
-			t.Errorf("parseTrailArgs(%v) unexpectedly accepted conflicting scope flags", conflict)
-			continue
-		}
-		if !strings.Contains(perr.Error(), "--project cannot be combined with --all-projects") {
-			t.Errorf("parseTrailArgs(%v) = %q, want a conflicting-scope error", conflict, perr)
-		}
-	}
-
-	if terr := runTrail(index.DefaultDir(), []string{"pkg/auth/token.go", "--harness", "bogus-harness"}, discardWriter{}); terr == nil {
-		t.Fatal("runTrail with bogus --harness unexpectedly succeeded")
-	}
-
-	t1 := time.Date(2026, 1, 1, 10, 0, 0, 0, time.UTC)
-	t2 := time.Date(2026, 1, 2, 10, 0, 0, 0, time.UTC)
-	if trailSessionTime(model.Session{Updated: t2}) != t2 {
-		t.Fatal("trailSessionTime should fall back to Updated when Started is zero")
-	}
-	if compareTrailChrono(
-		model.Session{ID: "a", Harness: "claude", Started: t1, Updated: t1},
-		model.Session{ID: "b", Harness: "claude", Started: t1, Updated: t2},
-	) >= 0 {
-		t.Fatal("compareTrailChrono should break equal Started ties by Updated")
-	}
-	if compareTrailChrono(
-		model.Session{ID: "a", Harness: "claude", Started: t1, Updated: t1},
-		model.Session{ID: "b", Harness: "claude", Started: t1, Updated: t1},
-	) >= 0 {
-		t.Fatal("compareTrailChrono should break equal Started/Updated ties by Key")
-	}
-
-	var buf bytes.Buffer
-	err = printTrailReport(&buf, "pkg/x.go", 1, []trailEntry{{ID: "id1", Harness: "claude", Updated: t1}})
-	if err != nil {
-		t.Fatalf("printTrailReport: %v", err)
-	}
-	if !strings.Contains(buf.String(), "(untitled)") {
-		t.Fatalf("expected (untitled) fallback, got:\n%s", buf.String())
-	}
-	buf.Reset()
-	if err := printTrailReport(&buf, "pkg/x.go", 1, []trailEntry{{ID: "id2", Harness: "codex"}}); err != nil {
-		t.Fatalf("printTrailReport zero time: %v", err)
-	}
-	if !strings.Contains(buf.String(), "  -  codex") {
-		t.Fatalf("expected '-' stamp fallback, got:\n%s", buf.String())
 	}
 }
 
@@ -2457,31 +2131,6 @@ func TestTwoSessionsThatDifferByANumberAreOneAnswer(t *testing.T) {
 	}
 }
 
-// The command takes nothing, and --json exists on seven of its neighbours — a
-// script that reached for it here got the tab-separated table back and parsed
-// it as JSON (#747).
-func TestSourcesRejectsArguments(t *testing.T) {
-	withTempStores(t)
-	for _, arg := range []string{"--json", "--nosuchflag", "extra", "-j"} {
-		_, err := captureRun(t, "sources", arg)
-		if err == nil {
-			t.Errorf("%q was accepted", arg)
-			continue
-		}
-		if !strings.Contains(err.Error(), "takes no arguments") {
-			t.Errorf("%q: %v", arg, err)
-		}
-	}
-	// With nothing to reject it still prints the table.
-	out, err := captureRun(t, "sources")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(out, "claude") {
-		t.Errorf("sources printed %q", out)
-	}
-}
-
 // The reason on the row is what sqlite3 said, not its exit code (#3190).
 func TestSourcesNamesSqlitesReasonForAStoreThatIsNotADatabase(t *testing.T) {
 	if _, err := exec.LookPath("sqlite3"); err != nil {
@@ -2667,7 +2316,7 @@ func TestSourcesSaysWhenAStoreCannotBeRead(t *testing.T) {
 	}
 	t.Setenv("DEJA_QWEN_ROOT", qwen)
 
-	out, err := captureRun(t, "sources")
+	out, err := captureRun(t, "doctor", "--sources")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2680,7 +2329,7 @@ func TestSourcesSaysWhenAStoreCannotBeRead(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = os.Chmod(filepath.Join(qwen, "projects"), 0o755) })
 
-	out, err = captureRun(t, "sources")
+	out, err = captureRun(t, "doctor", "--sources")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2982,7 +2631,7 @@ func TestSourcesSaysWhenATranscriptWasNeverRead(t *testing.T) {
 	}
 	row := func() string {
 		t.Helper()
-		out, err := captureRun(t, "sources")
+		out, err := captureRun(t, "doctor", "--sources")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -3000,8 +2649,8 @@ func TestSourcesSaysWhenATranscriptWasNeverRead(t *testing.T) {
 	// A second transcript arrives and nothing has indexed it.
 	write("two.jsonl", "bbb", "the cache eviction was wrong")
 	got := row()
-	if !strings.Contains(got, "1 transcript never read") {
-		t.Fatalf("row = %q, want it to name the transcript never read", got)
+	if !strings.Contains(got, "1 transcript unread") {
+		t.Fatalf("row = %q, want it to name the unread transcript", got)
 	}
 	if !strings.Contains(got, "deja index") {
 		t.Fatalf("row = %q, want the command that reads it", got)
@@ -3016,7 +2665,7 @@ func TestSourcesSaysWhenATranscriptWasNeverRead(t *testing.T) {
 	if err := index.Ensure(dir, "", false, nil); err != nil {
 		t.Fatal(err)
 	}
-	if got := row(); strings.Contains(got, "never read") {
+	if got := row(); strings.Contains(got, "unread") {
 		t.Fatalf("row = %q after an index pass, want the note gone", got)
 	}
 }
@@ -3047,19 +2696,19 @@ func TestSourcesAndDoctorAgreeAboutUnreadTranscripts(t *testing.T) {
 		}
 	}
 
-	out, err := captureRun(t, "sources")
+	out, err := captureRun(t, "doctor", "--sources")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := storeLine(out, "claude"); !strings.Contains(got, "2 transcripts never read — `deja index`") {
-		t.Fatalf("sources row = %q, want doctor's wording for two", got)
+	if got := storeLine(out, "claude"); !strings.Contains(got, "2 transcripts unread — `deja index`") {
+		t.Fatalf("doctor --sources row = %q, want doctor's wording for two", got)
 	}
 }
 
 // Two transcripts can carry one conversation id: a harness mid-migration writes
 // the same session to its old and new store, and a resumed run continues an id
 // in a second file. The index keys on harness+id and holds one session for the
-// pair — `deja index` even says so — while `deja sources`, the row people read
+// pair — `deja index` even says so — while `deja doctor --sources`, the row people read
 // to size their history, counted transcripts and claimed two.
 func TestSourcesCountsOneConversationOnce(t *testing.T) {
 	tmp := hermeticEnv(t)
@@ -3077,7 +2726,7 @@ func TestSourcesCountsOneConversationOnce(t *testing.T) {
 	write("session.jsonl", "start the migration", "2026-07-17T09:00:00Z")
 	write("resume.jsonl", "continue the migration", "2026-07-17T10:00:00Z")
 
-	out, err := captureRun(t, "sources")
+	out, err := captureRun(t, "doctor", "--sources")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -3092,7 +2741,7 @@ func TestSourcesCountsOneConversationOnce(t *testing.T) {
 
 func sourcesLine(t *testing.T, harness string) string {
 	t.Helper()
-	out, err := captureRun(t, "sources")
+	out, err := captureRun(t, "doctor", "--sources", "--all")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -4129,40 +3778,11 @@ func TestWeekNoteGoesFirstAndTheStarLineWaits(t *testing.T) {
 	if err := os.WriteFile(dir+".weeknote", []byte(old), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if got := humanNotes(dir); got != "deja this week: 3 recalls — deja stats --card" {
+	if got := humanNotes(dir); got != "deja this week: 3 recalls — deja stats" {
 		t.Fatalf("first session start = %q, want the week note alone", got)
 	}
 	if got := humanNotes(dir); got != starText {
 		t.Fatalf("second session start = %q, want the GitHub line", got)
-	}
-}
-
-// The card is meant to be pasted into a README, so "1 sessions" is read by
-// everyone who visits the repo, not just its owner.
-func TestCardPunchlineCountsOne(t *testing.T) {
-	cases := []struct {
-		name string
-		r    stats.Report
-		want string
-	}{
-		{"sessions", stats.Report{TotalSessions: 1}, "1 session of agent history, all searchable."},
-		{"week recalls", stats.Report{WeekRecalls: 1}, "deja handed your agents memory 1 time this week."},
-		{"repeat questions", stats.Report{RepeatQuestions: 1}, "You asked 1 question more than once — deja remembered."},
-		{"recalls", stats.Report{Recall: usage.Summary{Recalls: 1}}, "deja handed your agents memory 1 time."},
-	}
-	for _, c := range cases {
-		if got := cardPunchline(c.r); got != c.want {
-			t.Errorf("%s: got %q, want %q", c.name, got, c.want)
-		}
-	}
-}
-
-func TestCardPunchlineKeepsPluralAboveOne(t *testing.T) {
-	if got := cardPunchline(stats.Report{TotalSessions: 4}); !strings.Contains(got, "4 sessions") {
-		t.Fatalf("got %q", got)
-	}
-	if got := cardPunchline(stats.Report{WeekRecalls: 9}); !strings.Contains(got, "9 times") {
-		t.Fatalf("got %q", got)
 	}
 }
 

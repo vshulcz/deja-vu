@@ -122,20 +122,7 @@ func (c recallCoverage) line() string {
 // sessionHolds returns the terms a session says anywhere, by the matcher the
 // excerpts use, so a word counted here is one the reader can find below.
 func sessionHolds(s model.Session, terms []string) []string {
-	var out []string
-	for _, t := range terms {
-		if search.TextCarriesTerm(s.Title, t) {
-			out = append(out, t)
-			continue
-		}
-		for _, m := range s.Messages {
-			if search.TextCarriesTerm(m.Text, t) {
-				out = append(out, t)
-				break
-			}
-		}
-	}
-	return out
+	return search.SessionHeldTerms(s, terms)
 }
 
 func dedupTerms(terms []string) []string {

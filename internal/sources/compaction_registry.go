@@ -1318,7 +1318,7 @@ func compactionPlanFreeHand(id string, safeID bool) compactionSearchPlan {
 }
 
 func compactionPlanDeja(_ string, _ bool) compactionSearchPlan {
-	return compactionSearchPlan{histories: append(NotesFiles(), RepoMemoryFiles()...)}
+	return compactionSearchPlan{histories: NotesFiles()}
 }
 
 func compactionCandidateProbeMatch(harness, path, id string, needle []byte, totalRead *int64) (keep, stop bool) {

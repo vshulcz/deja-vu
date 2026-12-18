@@ -18,7 +18,7 @@ function stand() {
   const calls = join(dir, "calls")
   writeFileSync(
     bin,
-    `#!/bin/sh\nif [ "$1" = version ]; then echo 0.0.0; exit 0; fi\nif [ "$1" = warmup-status ]; then exit 0; fi\nin=$(cat)\nprintf '%s\\n' "$1" >> ${calls}\n` +
+    `#!/bin/sh\nif [ "$1" = version ]; then echo 0.0.0; exit 0; fi\ncase "$*" in hook-ext*warmup-status*) echo '{"ok":true,"kind":"status","output":""}'; exit 0 ;; esac\nin=$(cat)\nprintf '%s\\n' "$1" >> ${calls}\n` +
       `if [ "$1" = hook-context ]; then n=$(grep -c '^hook-context' ${calls}); if [ $((n % 2)) = 1 ]; then c=CTX-A; else c=CTX-B; fi; ` +
       `printf '%s\\n' '{"hookSpecificOutput":{"additionalContext":"<deja-recall>\\nRecalled context.\\n'$c'\\n</deja-recall>"}}'; fi\n` +
       `if [ "$1" = hook-prompt ]; then n=$(grep -c '^hook-prompt' ${calls}); if [ $((n % 2)) = 1 ]; then p=POINTER-A; else p=POINTER-B; fi; ` +

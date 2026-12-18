@@ -2,12 +2,10 @@ package main
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"sort"
@@ -16,7 +14,6 @@ import (
 	"github.com/vshulcz/deja-vu/internal/harness"
 	"github.com/vshulcz/deja-vu/internal/index"
 	"github.com/vshulcz/deja-vu/internal/ospaths"
-	"github.com/vshulcz/deja-vu/internal/proc"
 	"github.com/vshulcz/deja-vu/internal/search"
 )
 
@@ -926,52 +923,3 @@ const gooseNoHistory = "No matching history yet.\n"
 const gooseLead = "The sessions below are from this project's recent history. " +
 	"If any is relevant to what the user asks next, say so and use it. " +
 	"If it genuinely helps, tell the user in one short line what was recalled; otherwise do not mention it.\n"
-
-// cmdGoose turns MOIM on for the session it starts: recall is then re-read
-// every turn rather than pinned to whatever the session began with, and it
-// survives compaction.
-//
-// The file is this process's own. goose reads it by path and ignores the
-// session id (platform_extensions/tom.rs get_moim), so one path for every
-// wrapper handed each running session the recall the last prompt anywhere
-// wrote: on a stand with two sessions in two projects, A's next request
-// carried B's recall (#4795). The hooks inherit the variable, so the
-// session's own hooks write the session's own file.
-func cmdGoose(dir string, rest []string, sourceInstance string) error {
-	if len(rest) == 0 {
-		return cmdSearch(dir, []string{"goose"}, sourceInstance)
-	}
-	if os.Getenv("GOOSE_MOIM_MESSAGE_FILE") == "" {
-		moim := gooseWrapperMOIMPath(os.Getpid())
-		if err := os.Setenv("GOOSE_MOIM_MESSAGE_FILE", moim); err != nil {
-			return err
-		}
-		defer func() { _ = os.Remove(moim) }()
-	}
-	if err := refreshGooseHints(); err != nil {
-		fmt.Fprintf(os.Stderr, "deja: could not refresh recall: %v\n", err)
-	} else if n := gooseRecallCount(); n > 0 {
-		fmt.Fprintf(os.Stderr, "deja: recalled %d past sessions into goose's context\n", n)
-	}
-	bin, err := exec.LookPath("goose")
-	if err != nil {
-		return fmt.Errorf("goose is not on PATH: %w", err)
-	}
-	cmd := proc.InteractiveCommandContext(context.Background(), bin, rest...)
-	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
-	// Waited for through Ctrl-C, so the file goes with the session.
-	return runOutlivingSignals(cmd)
-}
-
-// gooseWrapperMOIMPath is the recall file of one `deja goose` process.
-func gooseWrapperMOIMPath(pid int) string {
-	return filepath.Join(gooseConfigDir(), fmt.Sprintf("deja-recall-%d.md", pid))
-}
-
-func gooseRecallCount() int {
-	b, err := os.ReadFile(gooseRecallPath())
-	if err != nil {
-		return 0
-	}
-	return strings.Count(string(b), "\n  - Session:")
-}

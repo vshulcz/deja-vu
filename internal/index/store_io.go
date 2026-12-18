@@ -554,11 +554,15 @@ func eachRecordAtInRoles(f *os.File, offsets []int64, t *recordTables, roles map
 	})
 }
 
+type offsetSpan struct {
+	i, j int
+}
+
 func eachOffsetRecordAtInRoles(f *os.File, offsets []int64, t *recordTables, roles map[string]bool, fn func(int64, Record)) error {
 	if err := t.ensureCipherForFile(f.Name()); err != nil {
 		return err
 	}
-	buf := make([]byte, 0, 64*1024)
+	spans := make([]offsetSpan, 0, 16)
 	for i := 0; i < len(offsets); {
 		j := i + 1
 		for j < len(offsets) &&
@@ -566,60 +570,118 @@ func eachOffsetRecordAtInRoles(f *os.File, offsets []int64, t *recordTables, rol
 			offsets[j]-offsets[i] < spanSizeMax {
 			j++
 		}
-		start := offsets[i]
-		want := int(offsets[j-1]-start) + readAheadSize
-		if cap(buf) < want {
-			buf = make([]byte, want)
-		}
-		b := buf[:want]
-		// A failed span is not fatal: every record in it falls back to its own
-		// read below, which is exactly what the caller used to do for all of
-		// them. Aborting here would silently drop the rest of the results.
-		n, err := f.ReadAt(b, start)
-		if err != nil && !errors.Is(err, io.EOF) {
-			n = 0
-		}
-		b = b[:n]
-		for _, off := range offsets[i:j] {
-			if t.isDead(off) {
-				continue
-			}
-			rel := int(off - start)
-			if roles != nil && rel >= 0 && rel+4 < len(b) {
-				size := binary.LittleEndian.Uint32(b[rel : rel+4])
-				if size <= maxRecordSize {
-					end := min(len(b), rel+4+int(size))
-					if _, role, ok := recordRoleIn(b[rel+4:end], t); ok && !roleWanted(roles, role) {
-						continue
-					}
-				}
-			}
-			if r, ok := decodeRecordIn(b, rel, t); ok {
-				fn(off, r)
-				continue
-			}
-			// decodeRecordIn only failed because the span did not hold the whole
-			// record, so re-read it on its own. This offset came from a committed
-			// posting, so it must resolve: a torn tail (EOF) is tolerated like the
-			// scan paths. Anything else is surfaced rather than dropping the
-			// message — readRecordAt already tags a corrupt record with
-			// errCorruptIndex and leaves a real IO error (a closed file, a denied
-			// read) as itself, so it is returned unwrapped and each keeps its kind.
-			r, err := readRecordAt(f, off, t)
-			if err != nil {
-				if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
-					continue
-				}
-				return err
-			}
-			if !roleWanted(roles, r.Role) {
-				continue
-			}
-			fn(off, r)
-		}
+		spans = append(spans, offsetSpan{i, j})
 		i = j
 	}
+	workers := min(rerankWorkers(), len(spans), 6)
+	if len(spans) < 4 || len(offsets) < 32 || workers < 2 {
+		buf := make([]byte, 0, 64*1024)
+		var err error
+		for _, sp := range spans {
+			buf, err = decodeOffsetSpan(f, offsets[sp.i:sp.j], t, roles, buf, fn)
+			if err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	type decodedRec struct {
+		off int64
+		rec Record
+	}
+	type spanResult struct {
+		recs []decodedRec
+		err  error
+	}
+	results := make([]spanResult, len(spans))
+	var next atomic.Int64
+	var wg sync.WaitGroup
+	wg.Add(workers)
+	for range workers {
+		go func() {
+			defer wg.Done()
+			buf := make([]byte, 0, 64*1024)
+			for {
+				idx := int(next.Add(1) - 1)
+				if idx >= len(spans) {
+					return
+				}
+				sp := spans[idx]
+				spanOffs := offsets[sp.i:sp.j]
+				recs := make([]decodedRec, 0, len(spanOffs))
+				var err error
+				buf, err = decodeOffsetSpan(f, spanOffs, t, roles, buf, func(off int64, r Record) {
+					recs = append(recs, decodedRec{off: off, rec: r})
+				})
+				results[idx] = spanResult{recs: recs, err: err}
+			}
+		}()
+	}
+	wg.Wait()
+	for _, res := range results {
+		for _, rec := range res.recs {
+			fn(rec.off, rec.rec)
+		}
+		if res.err != nil {
+			return res.err
+		}
+	}
 	return nil
+}
+
+func decodeOffsetSpan(f *os.File, spanOffs []int64, t *recordTables, roles map[string]bool, buf []byte, fn func(int64, Record)) ([]byte, error) {
+	start := spanOffs[0]
+	want := int(spanOffs[len(spanOffs)-1]-start) + readAheadSize
+	if cap(buf) < want {
+		buf = make([]byte, want)
+	}
+	b := buf[:want]
+	// A failed span is not fatal: every record in it falls back to its own
+	// read below, which is exactly what the caller used to do for all of
+	// them. Aborting here would silently drop the rest of the results.
+	n, err := f.ReadAt(b, start)
+	if err != nil && !errors.Is(err, io.EOF) {
+		n = 0
+	}
+	b = b[:n]
+	for _, off := range spanOffs {
+		if t.isDead(off) {
+			continue
+		}
+		rel := int(off - start)
+		if roles != nil && rel >= 0 && rel+4 < len(b) {
+			size := binary.LittleEndian.Uint32(b[rel : rel+4])
+			if size <= maxRecordSize {
+				end := min(len(b), rel+4+int(size))
+				if _, role, ok := recordRoleIn(b[rel+4:end], t); ok && !roleWanted(roles, role) {
+					continue
+				}
+			}
+		}
+		if r, ok := decodeRecordIn(b, rel, t); ok {
+			fn(off, r)
+			continue
+		}
+		// decodeRecordIn only failed because the span did not hold the whole
+		// record, so re-read it on its own. This offset came from a committed
+		// posting, so it must resolve: a torn tail (EOF) is tolerated like the
+		// scan paths. Anything else is surfaced rather than dropping the
+		// message — readRecordAt already tags a corrupt record with
+		// errCorruptIndex and leaves a real IO error (a closed file, a denied
+		// read) as itself, so it is returned unwrapped and each keeps its kind.
+		r, rerr := readRecordAt(f, off, t)
+		if rerr != nil {
+			if errors.Is(rerr, io.EOF) || errors.Is(rerr, io.ErrUnexpectedEOF) {
+				continue
+			}
+			return buf, rerr
+		}
+		if !roleWanted(roles, r.Role) {
+			continue
+		}
+		fn(off, r)
+	}
+	return buf, nil
 }
 
 // EachToolOutput streams every tool-output record in the store together with

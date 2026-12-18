@@ -108,6 +108,11 @@ func searchWithOptions(dir string, args []string, sourceInstance string, bare bo
 	if err != nil {
 		return err
 	}
+	scope, serr := parseReadScope(o.Scope)
+	if serr != nil {
+		return serr
+	}
+	o.Scope = scope
 	harnessRaw := o.Harness
 	if herr := checkHarness(&o.Harness); herr != nil {
 		return herr
@@ -125,6 +130,9 @@ func searchWithOptions(dir string, args []string, sourceInstance string, bare bo
 			fmt.Fprintf(os.Stderr, "deja: %q is not a command — did you mean `deja %s`?\n", args[0], near)
 			hinted = true
 		}
+	}
+	if o.Scope == query.ScopeTeam {
+		return searchTeamOnly(dir, o, bare, hinted)
 	}
 	o.SourceInstance = sourceInstance
 	o.RecallWorn = usage.WornSessionsForQuery(dir, o.Query)
@@ -189,7 +197,13 @@ func searchWithOptions(dir string, args []string, sourceInstance string, bare bo
 		fmt.Fprint(os.Stderr, fitNotice(os.Stderr, note))
 	}
 	mistyped := false
-	if len(hits) == 0 {
+	var teamHits []index.TeamHit
+	var teamIDs []string
+	if o.Scope != query.ScopePersonal {
+		qt, rx, tlimit := teamSearchQueryParams(o)
+		teamHits, teamIDs, _ = queryTeamForMode(dir, qt, rx, o.Scope, "", o.Project, "", nil, tlimit)
+	}
+	if len(hits) == 0 && len(teamHits) == 0 {
 		mistyped = printSearchMiss(dir, o, policyHidden, sinceRaw, harnessRaw, hinted)
 	}
 	if o.Capped && len(hits) > 0 {
@@ -239,8 +253,19 @@ func searchWithOptions(dir string, args []string, sourceInstance string, bare bo
 		mood, line := searchCatMoment(false)
 		printLogoMood(os.Stdout, []string{line}, mood)
 	}
-	search.Print(counted, hits, o)
-	usage.RecordResult(dir, usage.KindSearch, counted.n, len(hits), len(hits) == 0)
+	if len(teamHits) > 0 {
+		o.TeamCards = teamHits
+	}
+	if o.JSON || len(hits) > 0 {
+		search.Print(counted, hits, o)
+	}
+	if !o.JSON && len(teamHits) > 0 {
+		if len(hits) > 0 {
+			fmt.Fprintln(counted)
+		}
+		fmt.Fprintln(counted, formatTeamHitsSection("Team knowledge:", teamHits))
+	}
+	recordSearchUsage(dir, counted.n, len(hits)+len(teamHits), teamIDs)
 	// A stamp that has not happened is a date the reader cannot use, and recency
 	// is half of what puts a hit where it is. The listing has said so since
 	// #2104, the brief and doctor count them, recall marks the one it quotes —
@@ -250,7 +275,55 @@ func searchWithOptions(dir string, args []string, sourceInstance string, bare bo
 		fmt.Fprintf(os.Stderr, "deja: %d session%s here stamped later than this machine's clock — a stamp that has not happened cannot be placed against the others\n",
 			n, pluralS(n))
 	}
-	return searchAfterPrint(dir, o, len(hits), bare, hinted, mistyped)
+	return searchAfterPrint(dir, o, len(hits)+len(teamHits), bare, hinted, mistyped)
+}
+
+func teamSearchQueryParams(o search.Options) (queryText, regexText string, teamLimit int) {
+	queryText = o.Query
+	if o.Regex {
+		regexText = o.Query
+		queryText = ""
+	}
+	teamLimit = o.Limit
+	if o.All {
+		teamLimit = 0
+	} else if teamLimit <= 0 {
+		teamLimit = search.DefaultLimit
+	}
+	return queryText, regexText, teamLimit
+}
+
+func recordSearchUsage(dir string, bytes, found int, teamIDs []string) {
+	if len(teamIDs) > 0 {
+		usage.RecordServedSessions(dir, usage.KindSearch, bytes, found, found == 0, 0, teamIDs)
+		return
+	}
+	usage.RecordResult(dir, usage.KindSearch, bytes, found, found == 0)
+}
+
+func searchTeamOnly(dir string, o search.Options, bare, hinted bool) error {
+	queryText, regexText, teamLimit := teamSearchQueryParams(o)
+	teamHits, teamIDs, err := queryTeamForMode(dir, queryText, regexText, query.ScopeTeam, "", o.Project, "", nil, teamLimit)
+	if err != nil {
+		return fmt.Errorf("search: %w", err)
+	}
+	counted := &countingWriter{w: os.Stdout}
+	switch {
+	case o.JSON:
+		if teamHits == nil {
+			teamHits = []index.TeamHit{}
+		}
+		o.TeamCards = teamHits
+		o.Tier = "team"
+		o.Total = len(teamHits)
+		search.Print(counted, nil, o)
+	case len(teamHits) > 0:
+		fmt.Fprintln(counted, formatTeamHitsSection("Team knowledge:", teamHits))
+	default:
+		fmt.Fprintf(os.Stderr, "deja: %q matched no team cards\n", o.Query)
+	}
+	recordSearchUsage(dir, counted.n, len(teamHits), teamIDs)
+	return searchAfterPrint(dir, o, len(teamHits), bare, hinted, false)
 }
 
 // searchAfterPrint is what search says once the results are out: the hint

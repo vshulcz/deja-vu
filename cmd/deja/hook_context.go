@@ -536,7 +536,7 @@ func buildNotice(dir string) string {
 		// that has counted work to do is believed over the store walk: it is
 		// reading something, whatever a later look at the stores finds.
 		if st.Total <= 0 && noAgentHistoryFound() {
-			return "deja: no agent history on this machine yet — `deja sources` shows where deja looked"
+			return "deja: no agent history on this machine yet — `deja doctor --sources` shows where deja looked"
 		}
 		return st.line()
 	}
@@ -806,6 +806,9 @@ func runHookContextWith(dir string, stdin io.Reader, stdout io.Writer, plain, on
 		dir, input.SessionID, input.TranscriptPath, input.Harness,
 		ctxCWD,
 		digest, servedProjects,
+	)
+	digest, _, servedProjects = attachTeamSessionStartMemory(
+		dir, ctxCWD, digest, servedProjects,
 	)
 	if digest == "" {
 		if parentBrief == "" {
@@ -1273,25 +1276,8 @@ func attachClaudeAutoMemory(dir, id, transcript, harness, cwd, digest string, pr
 	return digest, n, projects
 }
 
-func repoMemoryCountInDigest(digest string) int {
-	const header = "from this repository's " + repoFileShown + " (committed by the people working on it):\n"
-	_, rest, ok := strings.Cut(digest, header)
-	if !ok {
-		return 0
-	}
-	n := 0
-	for line := range strings.SplitSeq(rest, "\n") {
-		if !strings.HasPrefix(line, "  · ") {
-			break
-		}
-		n++
-	}
-	return n
-}
-
 func hookSessionStartReceipt(dir, digest string, rewired []string, sessions, claudeMemCount, withheld int, polName string, taskMatched []string) string {
-	repoCount := repoMemoryCountInDigest(digest)
-	if (sessions == 0 && claudeMemCount == 0 && repoCount == 0) || !notesHaveReader() || !receiptIsNews(dir, digest) {
+	if (sessions == 0 && claudeMemCount == 0) || !notesHaveReader() || !receiptIsNews(dir, digest) {
 		return ""
 	}
 	polNote := ""
@@ -1304,11 +1290,6 @@ func hookSessionStartReceipt(dir, digest string, rewired []string, sessions, cla
 	if sessions == 0 && claudeMemCount > 0 {
 		return joinNotes(rewireNote(rewired), joinNotes(stuckWiringNote(stuckWiring),
 			receiptLine(fmt.Sprintf("deja carried over %d Claude auto-memory note%s from this project%s", claudeMemCount, pluralS(claudeMemCount), polNote),
-				reusedMemory{}, serviceReceipt(dir))))
-	}
-	if sessions == 0 {
-		return joinNotes(rewireNote(rewired), joinNotes(stuckWiringNote(stuckWiring),
-			receiptLine(fmt.Sprintf("deja loaded %d repo memory entr%s from %s%s", repoCount, pluralY(repoCount), repoFileShown, polNote),
 				reusedMemory{}, serviceReceipt(dir))))
 	}
 	why := "from this project"

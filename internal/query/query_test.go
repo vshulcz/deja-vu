@@ -204,3 +204,38 @@ func MatchesQuery(text, q string) bool {
 	terms, phrases := QueryParts(q)
 	return MatchesParts(text, terms, phrases, nil)
 }
+
+func TestValidateScope(t *testing.T) {
+	cases := []struct {
+		in      string
+		want    string
+		wantErr bool
+	}{
+		{"", ScopeAll, false},
+		{"  ", ScopeAll, false},
+		{"all", ScopeAll, false},
+		{"ALL", ScopeAll, false},
+		{"personal", ScopePersonal, false},
+		{"Personal", ScopePersonal, false},
+		{"team", ScopeTeam, false},
+		{" TEAM ", ScopeTeam, false},
+		{"org", "", true},
+		{"repo", "", true},
+	}
+	for _, tc := range cases {
+		got, err := ValidateScope(tc.in)
+		if tc.wantErr {
+			if err == nil {
+				t.Errorf("ValidateScope(%q) expected error, got %q", tc.in, got)
+			}
+			continue
+		}
+		if err != nil {
+			t.Errorf("ValidateScope(%q) unexpected error: %v", tc.in, err)
+			continue
+		}
+		if got != tc.want {
+			t.Errorf("ValidateScope(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+}

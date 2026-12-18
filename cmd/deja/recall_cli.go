@@ -16,7 +16,7 @@ import (
 	"github.com/vshulcz/deja-vu/internal/usage"
 )
 
-var recallFlags = []string{"--project", "--harness", "--limit", "--offset"}
+var recallFlags = []string{"--project", "--harness", "--limit", "--offset", "--scope"}
 
 // runRecall prints what the MCP recall tool answers: the framed page, budgeted
 // the same way, this project first. `deja search --json` was the only answer
@@ -25,7 +25,7 @@ var recallFlags = []string{"--project", "--harness", "--limit", "--offset"}
 // nothing it could read (#4781).
 func runRecall(dir string, args []string, stdout io.Writer) error {
 	limit, offset := 0, 0
-	project, harness := "", ""
+	project, harness, scope := "", "", ""
 	var terms []string
 	value := func(i int, flag string) (string, error) {
 		if i+1 >= len(args) || strings.TrimSpace(args[i+1]) == "" {
@@ -37,7 +37,7 @@ func runRecall(dir string, args []string, stdout io.Writer) error {
 	// a value, and after -- every word is the query, so a query may start
 	// with a dash. Splitting every `=`-flag used to strip the suffix off an
 	// unknown one before the error could quote it (#6418).
-	args = splitKnownValueFlags(args, "--project", "--harness", "--limit", "--offset")
+	args = splitKnownValueFlags(args, "--project", "--harness", "--limit", "--offset", "--scope")
 	for i := 0; i < len(args); i++ {
 		switch a := args[i]; a {
 		case "--limit":
@@ -74,6 +74,16 @@ func runRecall(dir string, args []string, stdout io.Writer) error {
 				return err
 			}
 			harness, i = v, i+1
+		case "--scope":
+			if i+1 >= len(args) {
+				return fmt.Errorf("%s needs value", a)
+			}
+			parsed, serr := parseReadScope(args[i+1])
+			if serr != nil {
+				return serr
+			}
+			scope = parsed
+			i++
 		case "--":
 			for _, w := range args[i+1:] {
 				if strings.TrimSpace(w) != "" {
@@ -101,9 +111,7 @@ func runRecall(dir string, args []string, stdout io.Writer) error {
 		_, err := fmt.Fprintln(stdout, frameRecall(line))
 		return err
 	}
-	brief, blameHead := recallHeaderBlocks(dir, harness, project, offset, q)
-	budget := app.RecallBodyBudget(recallMCPBudget, recallFrameOverhead, brief, blameHead, "", "")
-	text, sessions, raw, ids, projects, err := recallTextResultIn(dir, q, harness, project, limit, offset, budget)
+	text, brief, blameHead, sessions, raw, ids, projects, err := recallWithHeadersScopedIn(dir, q, harness, project, limit, offset, "", "", scope)
 	if err != nil {
 		return err
 	}

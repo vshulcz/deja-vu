@@ -178,17 +178,17 @@ clawhub skill publish skills/deja-search --version <version>
 Its frontmatter declares the `deja` binary and how to install it, which is what
 ClawHub's security analysis checks. Apart
 from that `metadata.openclaw` block, which only the registry copy carries, the
-file is the one `deja warmup` writes to `~/.agents/skills`, and a test keeps the
+file is the one `deja install` writes to `~/.agents/skills`, and a test keeps the
 two in step.
 
 ## Benchmarks
 
 | Recall | Tokens | Index & lookup |
 |---|---|---|
-| **97.2% R@5** on LongMemEval-S (**88.9% hit@1** on the 470-question cleaned set) | **58% fewer tokens** on repeated repo tasks | **13.6 s** to index 19,195 sessions / **0.7 ms** lookup across 53 coding agents |
+| **97.2% R@5** on LongMemEval-S (**88.9% hit@1** on the 470-question cleaned set) | **58% fewer tokens** on repeated repo tasks | **13.6 s** to index 19,195 sessions / **0.7 ms** lookup across 55 coding agents |
 
-## Repository memory & handoff
+## Team memory & handoff
 
-Share vetted project decisions and dead ends through git in `.deja/memory.jsonl` (`deja repo candidates`, `deja repo add <id>`). Entries are redacted on write, stored sorted with `merge=union` so parallel branches merge cleanly, and loaded for any teammate who clones the repository (`{"activations":{"auto":{"repo":false}}}` in the trust policy keeps them out of hooks). [More](https://vshulcz.github.io/deja-vu/guide/repo-memory.html).
+Share vetted decisions, gotchas, fixes, and handoffs across teammates via an isolated Git repository (`deja team init --remote <git-url>`, `deja remember --scope team`, `deja team sync`). Entries are redacted before staging and synced through per-member JSONL shards under `~/.config/deja/teams/` without touching your code tree. [More](https://vshulcz.github.io/deja-vu/guide/commands.html).
 
 Switching tools mid-task? Run `deja handoff --to <agent>` (or use `handoff` via MCP) to transfer the active session's goal, decisions, touched files, passed checks, and open work into another coding agent.

@@ -798,6 +798,87 @@ func TextCarriesAnyTerm(text string, terms []string) bool {
 	return termHits(text, terms) > 0
 }
 
+// SessionHeldTerms returns the subset of terms found anywhere in s.Title or
+// s.Messages in input order, folding each text at most once across remaining
+// unfound terms.
+func SessionHeldTerms(s model.Session, terms []string) []string {
+	if len(terms) == 0 {
+		return nil
+	}
+	found := make([]bool, len(terms))
+	remaining := 0
+	for _, t := range terms {
+		if t != "" {
+			remaining++
+		}
+	}
+	if remaining == 0 {
+		return nil
+	}
+	foldedTerms := make([]string, len(terms))
+	foldedTermReady := make([]bool, len(terms))
+	bp := getLowerBuf()
+	defer putLowerBuf(bp)
+	lowBuf := *bp
+	scan := func(text string) {
+		if remaining == 0 || text == "" {
+			return
+		}
+		var low string
+		low, lowBuf = lowerInto(text, lowBuf)
+		*bp = lowBuf
+		textASCII := isASCII(low)
+		folded, foldDone := "", false
+		for i, t := range terms {
+			if found[i] || t == "" {
+				continue
+			}
+			if termIn(low, t) {
+				found[i] = true
+				remaining--
+				continue
+			}
+			if !foldedTermReady[i] {
+				if isASCII(t) {
+					foldedTerms[i] = t
+				} else {
+					foldedTerms[i] = cjkfold.String(cjkfold.WidthString(t))
+				}
+				foldedTermReady[i] = true
+			}
+			ft := foldedTerms[i]
+			if textASCII {
+				if ft != t && termIn(low, ft) {
+					found[i] = true
+					remaining--
+				}
+				continue
+			}
+			if !foldDone {
+				folded, foldDone = cjkfold.String(cjkfold.WidthString(low)), true
+			}
+			if (ft != t || folded != low) && termIn(folded, ft) {
+				found[i] = true
+				remaining--
+			}
+		}
+	}
+	scan(s.Title)
+	for _, m := range s.Messages {
+		if remaining == 0 {
+			break
+		}
+		scan(m.Text)
+	}
+	var out []string
+	for i, t := range terms {
+		if found[i] {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
 // termStem is a term with its last two characters dropped, or empty when the
 // term is too short for that to still identify it.
 func termStem(t string) string {

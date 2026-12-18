@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -11,27 +12,28 @@ import (
 
 	"github.com/vshulcz/deja-vu/internal/app"
 	"github.com/vshulcz/deja-vu/internal/index"
+	"github.com/vshulcz/deja-vu/internal/jsonout"
 	"github.com/vshulcz/deja-vu/internal/model"
 	"github.com/vshulcz/deja-vu/internal/policy"
+	"github.com/vshulcz/deja-vu/internal/query"
 	"github.com/vshulcz/deja-vu/internal/search"
 	"github.com/vshulcz/deja-vu/internal/sources"
 )
 
 // blameMode is what the caller asked for beyond the hits: the line answer on
-// its own (`--attribution`), as JSON, and whether to record it in
-// refs/notes/deja (#3723).
+// its own (`--attribution`), as JSON, or machine-wide (`--all-projects`).
 type blameMode struct {
 	JSON        bool
 	Attribution bool
-	GitNote     bool
 	// AllProjects answers from the whole machine. A path names a file in this
 	// checkout, so by default sessions in other projects are left out.
 	AllProjects bool
+	Scope       string
 }
 
 var blameFlags = []string{
-	"--json", "--attribution", "--git-note", "--all", "--all-projects",
-	"--harness", "--project", "--since",
+	"--json", "--attribution", "--all", "--all-projects",
+	"--harness", "--project", "--since", "--scope",
 }
 
 func parseBlame(args []string) (string, search.BlameOptions, blameMode, error) {
@@ -39,7 +41,7 @@ func parseBlame(args []string) (string, search.BlameOptions, blameMode, error) {
 	mode := blameMode{}
 	var path string
 	afterDashDash := false
-	args = splitKnownValueFlags(args, "--harness", "--project", "--since")
+	args = splitKnownValueFlags(args, "--harness", "--project", "--since", "--scope")
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		if afterDashDash {
@@ -51,6 +53,11 @@ func parseBlame(args []string) (string, search.BlameOptions, blameMode, error) {
 			}
 			path = a
 			continue
+		}
+		if !afterDashDash {
+			if err := retiredFlagError("blame", a); err != nil {
+				return "", o, mode, err
+			}
 		}
 		switch a {
 		case "--":
@@ -66,13 +73,11 @@ func parseBlame(args []string) (string, search.BlameOptions, blameMode, error) {
 			// a caller asking about a line wants one answer, and --json turns
 			// it into the object that answer needs (#3723).
 			mode.Attribution = true
-		case "--git-note":
-			mode.GitNote = true
 		case "--all":
 			o.All = true
 		case "--all-projects":
 			mode.AllProjects = true
-		case "--harness", "--project", "--since":
+		case "--harness", "--project", "--since", "--scope":
 			if i+1 >= len(args) {
 				return "", o, mode, fmt.Errorf("%s needs value", a)
 			}
@@ -92,6 +97,12 @@ func parseBlame(args []string) (string, search.BlameOptions, blameMode, error) {
 					return "", o, mode, err
 				}
 				o.Since = d
+			case "--scope":
+				parsed, perr := parseReadScope(args[i])
+				if perr != nil {
+					return "", o, mode, perr
+				}
+				mode.Scope = parsed
 			}
 		default:
 			if strings.HasPrefix(a, "-") {
@@ -123,6 +134,75 @@ func parseBlame(args []string) (string, search.BlameOptions, blameMode, error) {
 
 var errBlameNeedsPath = errors.New("blame needs a path — `deja blame <file>` or `deja blame <file>:<line>`")
 
+func runBlameOrigin(dir, projDir, path string, o search.BlameOptions, mode blameMode, jsonOutput bool) error {
+	if mode.Attribution {
+		return errors.New("blame --attribution answers about one file line (`deja blame <file>:<line> --attribution`), not a commit or range")
+	}
+	readScope, err := parseReadScope(mode.Scope)
+	if err != nil {
+		return err
+	}
+	limit := originDefaultLimit
+	if o.All {
+		limit = originMaxLimit
+	}
+	var teamHits []index.TeamHit
+	if readScope != query.ScopePersonal {
+		teamHits, _, err = queryOriginTeamHits(dir, o.Project, projDir, path, readScope, limit)
+		if err != nil {
+			return err
+		}
+	}
+	var results []originCommitJSON
+	if readScope != query.ScopeTeam {
+		results, _, _, err = collectOriginIn(dir, projDir, originOptions{
+			Rev:     path,
+			Harness: o.Harness,
+			Project: o.Project,
+			Since:   o.Since,
+			Limit:   limit,
+			JSON:    jsonOutput,
+		}, policy.ActivationSearch, func(d, h string) error {
+			if ierr := index.Ensure(d, h, false, os.Stderr); ierr != nil {
+				return ensureError(d, ierr)
+			}
+			return nil
+		})
+		if err != nil {
+			return err
+		}
+	}
+	if jsonOutput {
+		if results == nil {
+			results = []originCommitJSON{}
+		}
+		enc := json.NewEncoder(os.Stdout)
+		enc.SetIndent("", "  ")
+		return enc.Encode(originEnvelopeJSON{
+			SchemaVersion: jsonout.Version,
+			Commits:       results,
+			TeamCards:     teamHits,
+		})
+	}
+	if readScope == query.ScopeTeam {
+		if len(teamHits) == 0 {
+			fmt.Fprintf(os.Stderr, "deja: no team knowledge mentions %s\n", path)
+			return nil
+		}
+		fmt.Fprintln(os.Stdout, formatTeamHitsSection("Team knowledge:", teamHits))
+		return nil
+	}
+	if len(results) == 0 && len(teamHits) > 0 {
+		fmt.Fprintln(os.Stdout, formatTeamHitsSection("Team knowledge:", teamHits))
+		return nil
+	}
+	printOriginText(os.Stdout, results)
+	if len(teamHits) > 0 {
+		fmt.Fprintf(os.Stdout, "\n%s\n", formatTeamHitsSection("Team knowledge:", teamHits))
+	}
+	return nil
+}
+
 func runBlame(dir string, args []string) error {
 	path, o, mode, err := parseBlame(args)
 	if err != nil {
@@ -144,22 +224,53 @@ func runBlame(dir string, args []string) error {
 			}
 		}
 	}
+	if isBlameCommitOrRange(projDir, path) {
+		return runBlameOrigin(dir, projDir, path, o, mode, jsonOutput)
+	}
+	readScope, rErr := parseReadScope(mode.Scope)
+	if rErr != nil {
+		return rErr
+	}
 	target, err := search.ResolveBlamePathIn(projDir, path)
 	if err != nil {
 		return err
 	}
-	// Both of the line-level flags answer about a line and have nothing to say
-	// about a file. Refusing here, by name, beats answering about the whole
+	if mode.Attribution && readScope == query.ScopeTeam {
+		return errors.New("blame --attribution has no team line attribution — omit --attribution or use --scope all")
+	}
+	// Line-level attribution answers about a single line and has nothing to say
+	// about a whole file. Refusing here, by name, beats answering about the whole
 	// file and leaving the caller to notice their `:42` went nowhere (#3726).
-	if (mode.Attribution || mode.GitNote) && target.Line <= 0 {
-		flag := "--attribution"
-		if mode.GitNote {
-			flag = "--git-note"
-		}
+	if mode.Attribution && target.Line <= 0 {
 		if target.LineNote != "" {
-			return fmt.Errorf("blame %s: %s", flag, target.LineNote)
+			return fmt.Errorf("blame --attribution: %s", target.LineNote)
 		}
-		return fmt.Errorf("blame %s answers about one line — `deja blame %s:42 %s`", flag, path, flag)
+		return fmt.Errorf("blame --attribution answers about one line — `deja blame %s:42 --attribution`", path)
+	}
+	var teamHits []index.TeamHit
+	if readScope != query.ScopePersonal {
+		var tErr error
+		teamHits, _, tErr = queryTeamForMode(dir, "", "", readScope, "blame", o.Project, projDir, teamBlameFiles(projDir, target), 10)
+		if tErr != nil {
+			return tErr
+		}
+	}
+	if readScope == query.ScopeTeam {
+		if jsonOutput {
+			if teamHits == nil {
+				teamHits = []index.TeamHit{}
+			}
+			enc := json.NewEncoder(os.Stdout)
+			enc.SetIndent("", "  ")
+			enc.SetEscapeHTML(false)
+			return enc.Encode(teamHits)
+		}
+		if len(teamHits) == 0 {
+			fmt.Fprintf(os.Stderr, "deja: no team knowledge mentions %s\n", target.Base)
+			return nil
+		}
+		fmt.Fprintln(os.Stdout, formatTeamHitsSection("Team knowledge:", teamHits))
+		return nil
 	}
 	// Before the answer, because the answer is about the file and the reader
 	// asked about a line: said afterwards it reads as a footnote to a result
@@ -189,12 +300,11 @@ func runBlame(dir string, args []string) error {
 		o.All = wantAll
 		hits = search.CapBlame(hits, o)
 	}
-	if onlyElsewhere && !jsonOutput && !mode.Attribution && !mode.GitNote {
+	if onlyElsewhere && !jsonOutput && !mode.Attribution {
 		fmt.Fprintf(os.Stderr, "deja: no session in %s mentions %s — these are from other projects\n", howScopeName(scope), target.Base)
 	}
-	// The line answer alone, in either rendering, and nothing about the file
-	// under it: that is what was asked for.
-	if mode.Attribution || mode.GitNote {
+	// The line answer alone, without the file listing under it.
+	if mode.Attribution {
 		return blameLineOnly(os.Stdout, dir, target, hits, mode)
 	}
 	// A line was asked about, so answer about the line first: git says which
@@ -215,6 +325,10 @@ func runBlame(dir string, args []string) error {
 		return nil
 	}
 	if len(hits) == 0 {
+		if len(teamHits) > 0 {
+			fmt.Fprintln(os.Stdout, formatTeamHitsSection("Team knowledge:", teamHits))
+			return nil
+		}
 		// The file was edited — a rule withheld the session that touched it.
 		// "no sessions mention it" reads as looked-and-absent, the misread
 		// search and last already avoid by naming the rule (#686, #680).
@@ -243,6 +357,9 @@ func runBlame(dir string, args []string) error {
 		return nil
 	}
 	search.PrintBlameWidth(os.Stdout, hits, printableWidth(os.Stdout))
+	if len(teamHits) > 0 {
+		fmt.Fprintf(os.Stdout, "\n%s\n", formatTeamHitsSection("Team knowledge:", teamHits))
+	}
 	// The name the reader has is the one in their editor, and a rename drops
 	// everything said under the old one out of this answer (#1627).
 	if note := earlierNameNote(dir, path, target); note != "" {

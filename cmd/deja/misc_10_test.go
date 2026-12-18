@@ -15,7 +15,6 @@ import (
 	"github.com/vshulcz/deja-vu/internal/model"
 	"github.com/vshulcz/deja-vu/internal/search"
 	"github.com/vshulcz/deja-vu/internal/sources"
-	"github.com/vshulcz/deja-vu/internal/stats"
 	"github.com/vshulcz/deja-vu/internal/usage"
 	"html"
 	"io"
@@ -82,9 +81,6 @@ func TestPrivacyCommandBranches(t *testing.T) {
 			t.Fatalf("%v unexpectedly succeeded", args)
 		}
 	}
-	if _, err := captureRun(t, "stats", "--redaction", "--card"); err == nil {
-		t.Fatal("redaction card combination unexpectedly succeeded")
-	}
 	if _, err := captureRun(t, "stats"); err != nil {
 		t.Fatal(err)
 	}
@@ -139,7 +135,7 @@ func TestRedactionReportRendersRulesAndSidecar(t *testing.T) {
 func TestSourcesHonoursStoresSelection(t *testing.T) {
 	withTempStores(t)
 	t.Setenv("DEJA_STORES", "claude")
-	out, err := captureRun(t, "sources")
+	out, err := captureRun(t, "doctor", "--sources", "--all")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -157,9 +153,9 @@ func TestSourcesHonoursStoresSelection(t *testing.T) {
 func TestSourcesReportsActiveExclusions(t *testing.T) {
 	withTempStores(t)
 	t.Setenv("DEJA_EXCLUDE_PROJECTS", "project")
-	out, err := captureRun(t, "sources")
+	out, err := captureRun(t, "doctor", "--sources", "--all")
 	if err != nil || !strings.Contains(out, "excluded-patterns=1") || !strings.Contains(out, "excluded-sessions=") {
-		t.Fatalf("sources=%q err=%v", out, err)
+		t.Fatalf("doctor --sources=%q err=%v", out, err)
 	}
 	// On every store line, not merely somewhere in the output: three separate
 	// places print this count, so asserting the string alone passed with the
@@ -1345,69 +1341,6 @@ func readerEast(t *testing.T) {
 	time.Local = time.FixedZone("kiritimati", 14*3600)
 }
 
-// #5053: the page's header ranged over reader-zone days and its rows printed
-// the source's zone, so a session looked to fall outside the range it covered.
-// The notes tab had the same split.
-func TestViewPrintsSessionsAndNotesInTheReadersZone(t *testing.T) {
-	hermeticEnv(t)
-	readerEast(t)
-	notes := filepath.Join(t.TempDir(), "notes.jsonl")
-	t.Setenv("DEJA_NOTES_FILE", notes)
-	line := `{"ts":"` + zoneProbeAt.Format(time.RFC3339) + `","project":"tmp/app","text":"retry budget stays at 5","kind":"promoted","session":"claude:zone1","state":"accepted"}` + "\n"
-	if err := os.WriteFile(notes, []byte(line), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	ts := zoneProbeAt.Format(time.RFC3339)
-	writeClaudeFixture(t, filepath.Join(os.Getenv("DEJA_CLAUDE_ROOT"), "-tmp-app", "zone1.jsonl"), "zone1", []string{
-		`{"type":"user","sessionId":"zone1","timestamp":"` + ts + `","message":{"role":"user","content":"why does the pool run dry"}}`,
-	})
-	dir := index.DefaultDir()
-	if err := index.Ensure(dir, "", true, nil); err != nil {
-		t.Fatal(err)
-	}
-	out := filepath.Join(t.TempDir(), "page.html")
-	if _, _, err := writeViewHTML(dir, out); err != nil {
-		t.Fatal(err)
-	}
-	m := regexp.MustCompile(`(?s)const S=(.*?),R=(.*?),N=(.*?);\n`).FindStringSubmatch(readFileString(t, out))
-	if m == nil {
-		t.Fatal("the page's script no longer starts with the three arrays")
-	}
-	var rows []viewSession
-	if err := json.Unmarshal([]byte(m[1]), &rows); err != nil {
-		t.Fatal(err)
-	}
-	var got []string
-	for _, r := range rows {
-		if r.ID == "zone1" {
-			got = append(got, r.Updated)
-		}
-	}
-	if len(got) != 1 || got[0] != "2026-07-21 13:45" {
-		t.Errorf("session row updated = %v, want the reader's 2026-07-21 13:45", got)
-	}
-	var ns []viewNote
-	if err := json.Unmarshal([]byte(m[3]), &ns); err != nil {
-		t.Fatal(err)
-	}
-	if len(ns) == 0 || ns[0].At != "2026-07-21" {
-		t.Errorf("notes = %+v, want the note dated the reader's 2026-07-21", ns)
-	}
-}
-
-func TestStatsPageDatesRowsInTheReadersZone(t *testing.T) {
-	readerEast(t)
-	s := model.Session{Harness: "claude", ID: "s1", Project: "p", Started: zoneProbeAt, Updated: zoneProbeAt,
-		Messages: []model.Message{{Role: "user", Text: "hi"}}}
-	page, err := newStatsHTMLPage(stats.Report{TotalSessions: 1, TotalMessages: 1}, []model.Session{s})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if js := string(page.SessionsJSON); !strings.Contains(js, "2026-07-21") {
-		t.Errorf("stats row is not dated the reader's day: %s", js)
-	}
-}
-
 func TestPlanFindingSinceIsTheReadersDay(t *testing.T) {
 	readerEast(t)
 	match := samplePlanMatches("p")[0]
@@ -1855,8 +1788,9 @@ func TestNpmReadmeLeadsWithWhatTheMainOneLeadsWith(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	more := registryHarnessCount(t, root) - 5
 	for _, line := range []string{
-		"Instant local memory for 55 coding agents — reads the session logs already on your disk.",
+		fmt.Sprintf("Instant local memory for Claude Code, Codex, Cursor, OpenCode, Gemini CLI (+%d more) — reads the session logs already on your disk.", more),
 	} {
 		if !strings.Contains(string(main), line) {
 			t.Fatalf("the main README no longer says %q — update this test with it", line)
@@ -2129,8 +2063,8 @@ func TestPluginAndPackageReadmesParity(t *testing.T) {
 		for _, req := range []string{
 			rawPrefix + "assets/demo.gif",
 			"## Benchmarks",
-			".deja/memory.jsonl",
-			"merge=union",
+			"deja team init",
+			"~/.config/deja/teams/",
 			"deja handoff",
 		} {
 			if !strings.Contains(text, req) {
@@ -3401,166 +3335,6 @@ func TestRebuildWindowErrorNamesTheRebuild(t *testing.T) {
 	}
 }
 
-// Three sessions of one project that reached the same conclusion printed it
-// three times; the draft keeps it once, under the newest of them.
-func TestRecapPrintsARepeatedConclusionOnce(t *testing.T) {
-	now := time.Now()
-	same := "Raised MaxConns to 20 so the burst stops queueing."
-	r := index.Recap{Considered: 3, Spoke: 3, Projects: []string{"shop", "other"}, Sessions: []index.RecapSession{
-		{Harness: "claude", ID: "aaaa1111", Project: "shop", When: now, Lines: []string{same, "Moved Postgres to a services block."}},
-		{Harness: "claude", ID: "bbbb2222", Project: "shop", When: now.Add(-time.Hour), Lines: []string{same}},
-		{Harness: "codex", ID: "cccc3333", Project: "other", When: now.Add(-2 * time.Hour), Lines: []string{same}},
-	}}
-	var out bytes.Buffer
-	printRecap(&out, r, "7d", 0, "")
-	s := out.String()
-	if n := strings.Count(s, same); n != 2 {
-		t.Errorf("conclusion printed %d times, want once per project:\n%s", n, s)
-	}
-	if strings.Contains(s, "bbbb2222") {
-		t.Errorf("a session with nothing new still has a receipt:\n%s", s)
-	}
-}
-
-// The rule the issue is most insistent about: a line is something somebody
-// already wrote, printed under the session it came from. A draft with receipts
-// can be checked; a paragraph in a model's voice is the thing people are
-// embarrassed to paste (#544).
-func TestRecapCarriesTheSessionBehindEveryLine(t *testing.T) {
-	withStatsStores(t)
-	claudeRoot := os.Getenv("DEJA_CLAUDE_ROOT")
-	ts := time.Now().Add(-3 * time.Hour).UTC().Format(time.RFC3339)
-	writeClaudeFixture(t, filepath.Join(claudeRoot, "-work-app", "week1.jsonl"), "week1", []string{
-		`{"type":"user","sessionId":"week1","cwd":"/work/app","timestamp":"` + ts +
-			`","message":{"role":"user","content":"the payout retries fire twice"}}`,
-		`{"type":"assistant","sessionId":"week1","cwd":"/work/app","timestamp":"` + ts +
-			`","message":{"role":"assistant","content":"root cause: the scheduler kept running after the failover, so every payout was submitted twice"}}`,
-		`{"type":"assistant","sessionId":"week1","cwd":"/work/app","timestamp":"` + ts +
-			`","message":{"role":"assistant","content":"decided: POST /v1/payouts is exempt from the retry budget because a duplicate payout is worse than a dropped one"}}`,
-	})
-	dir := index.DefaultDir()
-	if err := index.Ensure(dir, "", true, nil); err != nil {
-		t.Fatal(err)
-	}
-	var out bytes.Buffer
-	if err := runRecap(dir, nil, &out); err != nil {
-		t.Fatal(err)
-	}
-	got := out.String()
-	if !strings.Contains(got, "the scheduler kept running after the failover") {
-		t.Fatalf("the recap does not quote what the session settled:\n%s", got)
-	}
-	if !strings.Contains(got, "work/app") {
-		t.Errorf("the recap does not group by project:\n%s", got)
-	}
-	// The receipt: harness, date and the session id, so a line can be chased
-	// back to where it was said.
-	if !strings.Contains(got, "claude · ") || !strings.Contains(got, "week1") {
-		t.Errorf("the recap does not name the session behind the line:\n%s", got)
-	}
-}
-
-func TestRecapJSONAndItsFlags(t *testing.T) {
-	withStatsStores(t)
-	claudeRoot := os.Getenv("DEJA_CLAUDE_ROOT")
-	ts := time.Now().Add(-2 * time.Hour).UTC().Format(time.RFC3339)
-	writeClaudeFixture(t, filepath.Join(claudeRoot, "-work-net", "week2.jsonl"), "week2", []string{
-		`{"type":"user","sessionId":"week2","cwd":"/work/net","timestamp":"` + ts +
-			`","message":{"role":"user","content":"the handshake hangs"}}`,
-		`{"type":"assistant","sessionId":"week2","cwd":"/work/net","timestamp":"` + ts +
-			`","message":{"role":"assistant","content":"root cause: the default route moved to 10.14.3.7 and the source address stayed on the old subnet"}}`,
-	})
-	dir := index.DefaultDir()
-	if err := index.Ensure(dir, "", true, nil); err != nil {
-		t.Fatal(err)
-	}
-	var out bytes.Buffer
-	if err := runRecap(dir, []string{"--json"}, &out); err != nil {
-		t.Fatal(err)
-	}
-	var got recapJSON
-	if err := json.Unmarshal(out.Bytes(), &got); err != nil {
-		t.Fatalf("not JSON: %v\n%s", err, out.String())
-	}
-	if got.Kind != "deja.recap" || got.Schema == 0 {
-		t.Errorf("no kind or schema version: %+v", got)
-	}
-	if len(got.Sessions) != 1 || len(got.Sessions[0].Lines) == 0 {
-		t.Fatalf("the JSON holds no lines: %+v", got.Sessions)
-	}
-	// The masking is not a screen decoration: a consumer reading the JSON is
-	// pasting it somewhere too.
-	if strings.Contains(out.String(), "10.14.3.7") {
-		t.Errorf("an address reached the JSON:\n%s", out.String())
-	}
-	if got.Masked["ip"] != 1 {
-		t.Errorf("the JSON does not report what was masked: %v", got.Masked)
-	}
-	for _, args := range [][]string{{"--weekly"}, {"--since"}, {"--since", "soon"}, {"--limit"}, {"--limit", "-2"}} {
-		if err := runRecap(dir, args, &out); err == nil {
-			t.Errorf("%v was accepted", args)
-		}
-	}
-}
-
-// --json must honor --limit the way the text path already does (#5888).
-func TestRecapJSONRespectsSessionLimit(t *testing.T) {
-	withStatsStores(t)
-	claudeRoot := os.Getenv("DEJA_CLAUDE_ROOT")
-	base := time.Now().UTC()
-	for i, id := range []string{"lim-a", "lim-b", "lim-c"} {
-		ts := base.Add(-time.Duration(i+1) * time.Hour).Format(time.RFC3339)
-		writeClaudeFixture(t, filepath.Join(claudeRoot, "-work-net", id+".jsonl"), id, []string{
-			`{"type":"user","sessionId":"` + id + `","cwd":"/work/net","timestamp":"` + ts +
-				`","message":{"role":"user","content":"question ` + id + `"}}`,
-			`{"type":"assistant","sessionId":"` + id + `","cwd":"/work/net","timestamp":"` + ts +
-				`","message":{"role":"assistant","content":"conclusion: fixed ` + id + ` by tightening the route table"}}`,
-		})
-	}
-	dir := index.DefaultDir()
-	if err := index.Ensure(dir, "", true, nil); err != nil {
-		t.Fatal(err)
-	}
-	var all bytes.Buffer
-	if err := runRecap(dir, []string{"--json"}, &all); err != nil {
-		t.Fatal(err)
-	}
-	var full recapJSON
-	if err := json.Unmarshal(all.Bytes(), &full); err != nil {
-		t.Fatalf("not JSON: %v\n%s", err, all.String())
-	}
-	if len(full.Sessions) < 2 {
-		t.Fatalf("need at least 2 sessions to exercise --limit, got %d", len(full.Sessions))
-	}
-	var limited bytes.Buffer
-	if err := runRecap(dir, []string{"--json", "--limit", "1"}, &limited); err != nil {
-		t.Fatal(err)
-	}
-	var got recapJSON
-	if err := json.Unmarshal(limited.Bytes(), &got); err != nil {
-		t.Fatalf("not JSON: %v\n%s", err, limited.String())
-	}
-	if len(got.Sessions) != 1 {
-		t.Fatalf("--json --limit 1 returned %d sessions: %+v", len(got.Sessions), got.Sessions)
-	}
-}
-
-// An empty window says so rather than printing a heading with nothing under it.
-func TestRecapSaysWhenTheWindowIsEmpty(t *testing.T) {
-	withStatsStores(t)
-	dir := index.DefaultDir()
-	if err := index.Ensure(dir, "", true, nil); err != nil {
-		t.Fatal(err)
-	}
-	var out bytes.Buffer
-	if err := runRecap(dir, []string{"--since", "1d"}, &out); err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(out.String(), "nothing in the last 1d") {
-		t.Fatalf("an empty window does not say so:\n%s", out.String())
-	}
-}
-
 // #1569 settled the daily counters on what an agent asked for and got, with
 // injections reported separately. The receipt — the one string that rides into
 // the model's context — was not part of that, so on a machine that lives on
@@ -3860,9 +3634,7 @@ func TestARejectionSurvivesAnExportAndImport(t *testing.T) {
 	if err := index.Ensure(index.DefaultDir(), "", false, nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := captureRun(t, "promote", "t1", "--state", "rejected", "--note", "squall trim advice was wrong"); err != nil {
-		t.Fatal(err)
-	}
+	seedPromotedNote(t, index.DefaultDir(), "t1", "rejected", "squall trim advice was wrong")
 	if err := index.Ensure(index.DefaultDir(), "", false, nil); err != nil {
 		t.Fatal(err)
 	}

@@ -3,6 +3,7 @@
 package query
 
 import (
+	"fmt"
 	"os"
 	"strconv"
 	"strings"
@@ -10,6 +11,15 @@ import (
 	"unicode"
 
 	"github.com/vshulcz/deja-vu/internal/cjkfold"
+)
+
+const (
+	// ScopeAll searches both personal sessions/notes and shared team cards.
+	ScopeAll = "all"
+	// ScopePersonal restricts results to the user's personal history and notes.
+	ScopePersonal = "personal"
+	// ScopeTeam restricts results to shared team cards.
+	ScopeTeam = "team"
 )
 
 var stopWords = map[string]bool{
@@ -154,6 +164,24 @@ type Options struct {
 	// is set, leaving their text empty for callers like `deja stats` that count
 	// turns by date without inspecting tool output text.
 	StubToolOutput bool `json:"-"`
+	// Scope filters retrieval between all (default), personal, and team sources.
+	Scope string `json:"-"`
+	// TeamCards carries team knowledge matches to JSON output without breaking personal Hit shape.
+	TeamCards any `json:"-"`
+}
+
+// ValidateScope normalizes a scope filter to all, personal, or team.
+func ValidateScope(raw string) (string, error) {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "", ScopeAll:
+		return ScopeAll, nil
+	case ScopePersonal:
+		return ScopePersonal, nil
+	case ScopeTeam:
+		return ScopeTeam, nil
+	default:
+		return "", fmt.Errorf("invalid scope %q: want all, personal, or team", raw)
+	}
 }
 
 // Clock returns Now when set, the timestamp in DEJA_NOW when valid (RFC3339,

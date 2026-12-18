@@ -1534,9 +1534,7 @@ func TestRecallSaysWhenADecisionWasReverted(t *testing.T) {
 		t.Fatalf("nothing was promoted yet:\n%s", before)
 	}
 
-	if err = runPromote(dir, []string{"s1", "--state", "rejected", "--note", "the pin was reverted; pgbouncer 1.24 handles it natively"}, os.Stdout); err != nil {
-		t.Fatal(err)
-	}
+	seedPromotedNote(t, dir, "s1", "rejected", "the pin was reverted; pgbouncer 1.24 handles it natively")
 
 	got, err := recallText(dir, "prepared statements pgbouncer", "", 5, 4096)
 	if err != nil {
@@ -1567,9 +1565,7 @@ func TestAcceptedSessionsAreNotAnnotated(t *testing.T) {
 		`{"type":"assistant","sessionId":"s2","timestamp":"2026-01-02T03:05:05Z","message":{"role":"assistant","content":"Moved the job queue to Postgres advisory locks."}}`,
 	})
 	dir := index.DefaultDir()
-	if err := runPromote(dir, []string{"s2", "--state", "accepted"}, os.Stdout); err != nil {
-		t.Fatal(err)
-	}
+	seedPromotedNote(t, dir, "s2", "accepted", "Moved the job queue to Postgres advisory locks.")
 	got, err := recallText(dir, "queue losing messages", "", 5, 4096)
 	if err != nil {
 		t.Fatal(err)
@@ -3590,39 +3586,6 @@ func TestLogRendersTheAuditTrail(t *testing.T) {
 		if err := runLogTo(&bytes.Buffer{}, dir, []string{bad}); err == nil {
 			t.Fatalf("log accepted %q", bad)
 		}
-	}
-}
-
-// `deja view` writes the whole memory as one local HTML file. It is the
-// privacy-sensitive surface people share screenshots of, so what it will and
-// will not do with its arguments is worth pinning.
-func TestViewWritesLocalHTML(t *testing.T) {
-	hermeticEnv(t)
-	dir := index.DefaultDir()
-	out := filepath.Join(t.TempDir(), "memory.html")
-	if err := runView(dir, []string{"--out", out, "--no-open"}); err != nil {
-		t.Fatal(err)
-	}
-	b, err := os.ReadFile(out)
-	if err != nil {
-		t.Fatalf("view wrote no file: %v", err)
-	}
-	body := string(b)
-	if !strings.Contains(strings.ToLower(body), "<html") {
-		t.Fatalf("output is not a page:\n%.200s", body)
-	}
-	// Everything has to be inline: a page that fetches from the network is
-	// no longer "nothing leaves your machine".
-	for _, forbidden := range []string{"http://", "https://cdn", "<script src="} {
-		if strings.Contains(body, forbidden) {
-			t.Fatalf("page reaches outside for %q", forbidden)
-		}
-	}
-	if err := runView(dir, []string{"--out"}); err == nil {
-		t.Fatal("--out without a path was accepted")
-	}
-	if err := runView(dir, []string{"--nope"}); err == nil {
-		t.Fatal("an unknown flag was accepted")
 	}
 }
 

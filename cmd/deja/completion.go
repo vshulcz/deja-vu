@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"sort"
 	"strings"
 
 	"github.com/vshulcz/deja-vu/internal/app"
@@ -35,14 +34,6 @@ func runCompletion(args []string) error {
 	// The last hand-written list: seven copies of "user assistant tool" while
 	// --role accepted four more (#1658).
 	script = strings.ReplaceAll(script, "%ROLES%", strings.Join(app.KnownRoles(), " "))
-	// The promote states come from the map promote checks against, sorted
-	// because a map has no order of its own (#5066).
-	states := make([]string, 0, len(sources.NoteStates))
-	for s := range sources.NoteStates {
-		states = append(states, s)
-	}
-	sort.Strings(states)
-	script = strings.ReplaceAll(script, "%NOTE_STATES%", strings.Join(states, " "))
 	// And the command list itself, which was the last copy left: `deja recap`
 	// and `deja tests` shipped in 0.21.0 and bash and fish had never heard of
 	// either, while the PowerShell array had grown three overlapping copies of
@@ -80,7 +71,7 @@ _deja_completion() {
     local install_targets="%INSTALL_TARGETS% --all --auto"
 
     if (( COMP_CWORD == 1 )); then
-        COMPREPLY=( $(compgen -W "$commands --version -version --json --re --all --no-embed --harness --project --since --role --session --rebuild --limit --sort" -- "$cur") )
+        COMPREPLY=( $(compgen -W "$commands --version -version --json --re --all --no-embed --harness --project --since --role --session --rebuild --limit --sort --scope" -- "$cur") )
         return
     fi
 
@@ -88,21 +79,34 @@ _deja_completion() {
         blame)
             if [[ "$prev" == "--harness" ]]; then
                 COMPREPLY=( $(compgen -W "$harnesses" -- "$cur") )
+            elif [[ "$prev" == "--scope" ]]; then
+                COMPREPLY=( $(compgen -W "all personal team" -- "$cur") )
             elif [[ "$prev" == "--project" || "$prev" == "--since" ]]; then
                 COMPREPLY=()
             elif [[ "$cur" == -* ]]; then
-                COMPREPLY=( $(compgen -W "--all --all-projects --json --harness --project --since --attribution --git-note" -- "$cur") )
+                COMPREPLY=( $(compgen -W "--all --all-projects --json --harness --project --since --attribution --scope" -- "$cur") )
             else
                 COMPREPLY=( $(compgen -f -- "$cur") )
             fi
             ;;
-        origin|review)
+        review)
             if [[ "$prev" == "--harness" ]]; then
                 COMPREPLY=( $(compgen -W "$harnesses" -- "$cur") )
+            elif [[ "$prev" == "--scope" ]]; then
+                COMPREPLY=( $(compgen -W "all personal team" -- "$cur") )
             elif [[ "$prev" == "--project" || "$prev" == "--limit" ]]; then
                 COMPREPLY=()
             else
-                COMPREPLY=( $(compgen -W "--json --harness --project --limit" -- "$cur") )
+                COMPREPLY=( $(compgen -W "--json --harness --project --limit --scope" -- "$cur") )
+            fi
+            ;;
+        orient)
+            if [[ "$prev" == "--scope" ]]; then
+                COMPREPLY=( $(compgen -W "all personal team" -- "$cur") )
+            elif [[ "$prev" == "--project" || "$prev" == "--limit" ]]; then
+                COMPREPLY=()
+            else
+                COMPREPLY=( $(compgen -W "--project --limit --json --scope" -- "$cur") )
             fi
             ;;
         bench)
@@ -123,18 +127,8 @@ _deja_completion() {
         completion)
             COMPREPLY=( $(compgen -W "bash zsh fish powershell pwsh" -- "$cur") )
             ;;
-        shell)
-            if [[ "$prev" == "-c" ]]; then
-                COMPREPLY=()
-            else
-                COMPREPLY=( $(compgen -W "bash zsh fish -c --verify --json" -- "$cur") )
-            fi
-            ;;
         doctor)
-            COMPREPLY=( $(compgen -W "--json --offline --deep --all" -- "$cur") )
-            ;;
-        audit)
-            COMPREPLY=( $(compgen -W "--json --secrets --fail-on-secrets" -- "$cur") )
+            COMPREPLY=( $(compgen -W "--json --offline --deep --all --sources --secrets --fail-on-secrets --verify" -- "$cur") )
             ;;
         delete)
             if [[ "$prev" == "--session" || "$prev" == "--sessions-from" ]]; then
@@ -155,17 +149,12 @@ _deja_completion() {
                 COMPREPLY=( $(compgen -W "%HANDOFF_TARGETS%" -- "$cur") )
             elif [[ "$prev" == "--harness" ]]; then
                 COMPREPLY=( $(compgen -W "$harnesses" -- "$cur") )
+            elif [[ "$prev" == "--scope" ]]; then
+                COMPREPLY=( $(compgen -W "all personal team" -- "$cur") )
             elif [[ "$prev" == "--project" ]]; then
                 COMPREPLY=()
             else
-                COMPREPLY=( $(compgen -W "--to --project --harness --exec" -- "$cur") )
-            fi
-            ;;
-        status)
-            if [[ "$prev" == "--harness" ]]; then
-                COMPREPLY=( $(compgen -W "$harnesses" -- "$cur") )
-            else
-                COMPREPLY=( $(compgen -W "--harness --json" -- "$cur") )
+                COMPREPLY=( $(compgen -W "--to --project --harness --exec --json --scope" -- "$cur") )
             fi
             ;;
         hook-context)
@@ -214,39 +203,30 @@ _deja_completion() {
         recall)
             if [[ "$prev" == "--harness" ]]; then
                 COMPREPLY=( $(compgen -W "$harnesses" -- "$cur") )
+            elif [[ "$prev" == "--scope" ]]; then
+                COMPREPLY=( $(compgen -W "all personal team" -- "$cur") )
             elif [[ "$prev" == "--project" || "$prev" == "--limit" || "$prev" == "--offset" ]]; then
                 COMPREPLY=()
             else
-                COMPREPLY=( $(compgen -W "--project --harness --limit --offset" -- "$cur") )
+                COMPREPLY=( $(compgen -W "--project --harness --limit --offset --scope" -- "$cur") )
             fi
             ;;
         remember)
-            if [[ "$prev" == "--project" || "$prev" == "--tag" ]]; then
+            if [[ "$prev" == "--scope" ]]; then
+                COMPREPLY=( $(compgen -W "personal team auto" -- "$cur") )
+            elif [[ "$prev" == "--kind" ]]; then
+                COMPREPLY=( $(compgen -W "decision gotcha fix topic handoff" -- "$cur") )
+            elif [[ "$prev" == "--project" || "$prev" == "--tag" || "$prev" == "--topic" || "$prev" == "--body" || "$prev" == "--team" ]]; then
                 COMPREPLY=()
             else
-                COMPREPLY=( $(compgen -W "--project --tag --repo" -- "$cur") )
-            fi
-            ;;
-        repo)
-            if (( COMP_CWORD == 2 )); then
-                COMPREPLY=( $(compgen -W "candidates add rm init sync on off --json" -- "$cur") )
-            elif [[ "$action" == "candidates" && "$prev" != "--limit" && "$prev" != "--since" ]]; then
-                COMPREPLY=( $(compgen -W "--json --limit --since" -- "$cur") )
-            elif [[ ( "$action" == "init" || "$action" == "sync" ) && "$prev" != "--limit" ]]; then
-                COMPREPLY=( $(compgen -W "--limit" -- "$cur") )
-            elif [[ "$action" == "add" && "$prev" == "--kind" ]]; then
-                COMPREPLY=( $(compgen -W "decision rejected gotcha" -- "$cur") )
-            elif [[ "$action" == "add" ]]; then
-                COMPREPLY=( $(compgen -W "--kind" -- "$cur") )
-            else
-                COMPREPLY=()
+                COMPREPLY=( $(compgen -W "--project --tag --scope --kind --topic --body --team" -- "$cur") )
             fi
             ;;
         rules)
             if (( COMP_CWORD == 2 )); then
                 COMPREPLY=( $(compgen -W "sync status candidates" -- "$cur") )
             elif [[ "$action" == "candidates" && "$prev" != "--limit" && "$prev" != "--since" && "$prev" != "--project" ]]; then
-                COMPREPLY=( $(compgen -W "--json --limit --since --project --repo" -- "$cur") )
+                COMPREPLY=( $(compgen -W "--json --limit --since --project" -- "$cur") )
             else
                 COMPREPLY=()
             fi
@@ -277,12 +257,10 @@ _deja_completion() {
                 COMPREPLY=( $(compgen -W "$harnesses" -- "$cur") )
             elif [[ "$prev" == "--role" ]]; then
                 COMPREPLY=( $(compgen -W "%ROLES%" -- "$cur") )
-            elif [[ "$prev" == "--html" || "$prev" == "--card" ]]; then
-                COMPREPLY=( $(compgen -f -- "$cur") )
             elif [[ "$prev" == "--project" || "$prev" == "--since" ]]; then
                 COMPREPLY=()
             else
-                COMPREPLY=( $(compgen -W "--json --impact --year --html --redaction --card --no-index --harness --project --since --role" -- "$cur") )
+                COMPREPLY=( $(compgen -W "--json --redaction --no-index --harness --project --since --role" -- "$cur") )
             fi
             ;;
         sync)
@@ -309,6 +287,43 @@ _deja_completion() {
                 COMPREPLY=()
             fi
             ;;
+        team)
+            if (( COMP_CWORD == 2 )); then
+                COMPREPLY=( $(compgen -W "init join sync status search show verify retract queue leave import-repo" -- "$cur") )
+            elif [[ "$prev" == "--mode" ]]; then
+                COMPREPLY=( $(compgen -W "autopilot manual" -- "$cur") )
+            elif [[ "$prev" == "--kind" ]]; then
+                COMPREPLY=( $(compgen -W "decision gotcha fix topic handoff" -- "$cur") )
+            elif [[ "$prev" == "--remote" || "$prev" == "--bare" ]]; then
+                COMPREPLY=( $(compgen -d -- "$cur") )
+            elif [[ "$prev" == "--team" || "$prev" == "--name" || "$prev" == "--member" || "$prev" == "--project" || "$prev" == "--limit" || "$prev" == "--reason" || "$prev" == "--summary" || "$prev" == "--body" || "$prev" == "--topic" ]]; then
+                COMPREPLY=()
+            else
+                if [[ "$action" == "init" ]]; then
+                    COMPREPLY=( $(compgen -W "--remote --bare --team --name --mode --member --offline --no-push --dry-run --json" -- "$cur") )
+                elif [[ "$action" == "join" ]]; then
+                    COMPREPLY=( $(compgen -W "--remote --team --mode --member --dry-run --json" -- "$cur") )
+                elif [[ "$action" == "sync" ]]; then
+                    COMPREPLY=( $(compgen -W "--team --all --pull --no-push --offline --dry-run --json" -- "$cur") )
+                elif [[ "$action" == "status" || "$action" == "show" ]]; then
+                    COMPREPLY=( $(compgen -W "--team --json --framed" -- "$cur") )
+                elif [[ "$action" == "search" ]]; then
+                    COMPREPLY=( $(compgen -W "--team --project --kind --limit --include-unverified --verified-only --re --json --framed" -- "$cur") )
+                elif [[ "$action" == "verify" ]]; then
+                    COMPREPLY=( $(compgen -W "--team --json" -- "$cur") )
+                elif [[ "$action" == "retract" ]]; then
+                    COMPREPLY=( $(compgen -W "--team --reason --json" -- "$cur") )
+                elif [[ "$action" == "queue" ]]; then
+                    COMPREPLY=( $(compgen -W "list approve drop edit --team --all --summary --body --topic --kind --json --framed" -- "$cur") )
+                elif [[ "$action" == "leave" ]]; then
+                    COMPREPLY=( $(compgen -W "--team --purge --json" -- "$cur") )
+                elif [[ "$action" == "import-repo" ]]; then
+                    COMPREPLY=( $(compgen -W "--team --json" -- "$cur") )
+                else
+                    COMPREPLY=()
+                fi
+            fi
+            ;;
         show)
             if [[ "$prev" == "--harness" ]]; then
                 COMPREPLY=( $(compgen -W "$harnesses" -- "$cur") )
@@ -321,67 +336,25 @@ _deja_completion() {
         update)
             COMPREPLY=( $(compgen -W "--force --refresh-plugins" -- "$cur") )
             ;;
-        wip)
-            COMPREPLY=( $(compgen -W "--json" -- "$cur") )
-            ;;
         log)
             COMPREPLY=( $(compgen -W "--last --json --jsonl" -- "$cur") )
             ;;
-        view)
-            if [[ "$prev" == "--out" ]]; then
-                COMPREPLY=( $(compgen -f -- "$cur") )
-            else
-                COMPREPLY=( $(compgen -W "--out --no-open" -- "$cur") )
-            fi
-            ;;
-        recap)
-            if [[ "$prev" == "--since" || "$prev" == "--limit" ]]; then
-                COMPREPLY=()
-            else
-                COMPREPLY=( $(compgen -W "--since --limit --json" -- "$cur") )
-            fi
-            ;;
-        files|how)
-            if [[ "$prev" == "--project" || "$prev" == "--limit" ]]; then
-                COMPREPLY=()
-            else
-                COMPREPLY=( $(compgen -W "--project --all-projects --limit --json" -- "$cur") )
-            fi
-            ;;
-        trail)
-            if [[ "$prev" == "--harness" ]]; then
-                COMPREPLY=( $(compgen -W "$harnesses" -- "$cur") )
+        how)
+            if [[ "$prev" == "--scope" ]]; then
+                COMPREPLY=( $(compgen -W "all personal team" -- "$cur") )
             elif [[ "$prev" == "--project" || "$prev" == "--limit" ]]; then
                 COMPREPLY=()
-            elif [[ "$cur" == -* ]]; then
-                COMPREPLY=( $(compgen -W "--project --all-projects --harness --limit --json" -- "$cur") )
             else
-                COMPREPLY=( $(compgen -f -- "$cur") )
+                COMPREPLY=( $(compgen -W "--project --all-projects --limit --json --scope" -- "$cur") )
             fi
             ;;
-        promote)
-            if [[ "$prev" == "--state" ]]; then
-                COMPREPLY=( $(compgen -W "%NOTE_STATES%" -- "$cur") )
-            elif [[ "$prev" == "--to" ]]; then
-                COMPREPLY=( $(compgen -f -- "$cur") )
-            elif [[ "$prev" == "--note" || "$prev" == "--tag" ]]; then
+        fix)
+            if [[ "$prev" == "--scope" ]]; then
+                COMPREPLY=( $(compgen -W "all personal team" -- "$cur") )
+            elif [[ "$prev" == "--limit" ]]; then
                 COMPREPLY=()
             else
-                COMPREPLY=( $(compgen -W "--state --note --tag --to --repo" -- "$cur") )
-            fi
-            ;;
-        friction)
-            if [[ "$prev" == "--limit" || "$prev" == "--settle" || "$prev" == "--unsettle" ]]; then
-                COMPREPLY=()
-            else
-                COMPREPLY=( $(compgen -W "--limit --json --settle --unsettle" -- "$cur") )
-            fi
-            ;;
-        fix|tests)
-            if [[ "$prev" == "--limit" ]]; then
-                COMPREPLY=()
-            else
-                COMPREPLY=( $(compgen -W "--limit --json" -- "$cur") )
+                COMPREPLY=( $(compgen -W "--limit --json --scope" -- "$cur") )
             fi
             ;;
         init)
@@ -404,7 +377,14 @@ _deja_completion() {
         help)
             COMPREPLY=( $(compgen -W "$commands --all" -- "$cur") )
             ;;
-        aider|brief|check|ctx|embed|goose|hook-antigravity|hook-codewhale|hook-embed|hook-goose|hook-goose-prompt|hook-mcp-call|hook-plan|hook-precompact|hook-refresh|hook-stop|reasonix-ext|share|sources|statusline|version|warmup|warmup-status)
+        context|ctx)
+            if [[ "$prev" == "--scope" ]]; then
+                COMPREPLY=( $(compgen -W "all personal team" -- "$cur") )
+            else
+                COMPREPLY=( $(compgen -W "--scope" -- "$cur") )
+            fi
+            ;;
+        embed|hook-antigravity|hook-codewhale|hook-embed|hook-goose|hook-goose-prompt|hook-mcp-call|hook-plan|hook-precompact|hook-refresh|hook-stop|hook-team-sync|reasonix-ext|statusline|sync-timer|version)
             COMPREPLY=()
             ;;
         *)
@@ -414,10 +394,12 @@ _deja_completion() {
                 COMPREPLY=( $(compgen -W "%ROLES%" -- "$cur") )
             elif [[ "$prev" == "--sort" ]]; then
                 COMPREPLY=( $(compgen -W "relevance date" -- "$cur") )
+            elif [[ "$prev" == "--scope" ]]; then
+                COMPREPLY=( $(compgen -W "all personal team" -- "$cur") )
             elif [[ "$prev" == "--project" || "$prev" == "--since" || "$prev" == "--session" || "$prev" == "--limit" ]]; then
                 COMPREPLY=()
             else
-                COMPREPLY=( $(compgen -W "--json --re --all --no-embed --harness --project --since --role --session --rebuild --limit --sort" -- "$cur") )
+                COMPREPLY=( $(compgen -W "--json --re --all --no-embed --harness --project --since --role --session --rebuild --limit --sort --scope" -- "$cur") )
             fi
             ;;
     esac
@@ -431,29 +413,19 @@ const zshCompletion = `#compdef deja
 _deja() {
   local -a commands harnesses install_targets
   commands=(
-    'blame:find sessions that discussed a file'
-    'origin:which session and user turn produced a commit or range'
+    'blame:find sessions behind a file, line, or commit'
     'review:prior sessions and settled notes for a diff or commit'
     'bench:run benchmarks'
-    'check:read a plan from stdin and print factual co-occurrences'
     'completion:generate shell completion'
+    'context:print a compact context digest'
     'ctx:print a compact context digest'
-    'files:which files the work on a topic touched'
-    'trail:chronological timeline of sessions that touched a file'
     'fix:what was run after this error before'
-    'friction:errors this machine keeps hitting across sessions'
     'secrets:credentials your agent transcripts are carrying'
-    'tests:your build and test runs, week by week'
-    'recap:what the last week settled, with receipts'
     'recall:the page the MCP recall tool gives an agent'
     'how:commands this machine actually ran for a thing'
     'delete:erase a session from its agent and from deja'
-    'doctor:diagnose local stores and wiring'
-    'audit:check local stores, retention risk, and wiring'
-    'status:report whether hooks or MCP are wired for this workspace'
-    'promote:distill a session into a curated note'
+    'doctor:diagnose local stores, sources, secrets, and wiring'
     'rules:copy your rules file into every agent, or list your corrections'
-    'repo:project memory committed in the repository'
     'embed:build the semantic sidecar'
     'forget:remove indexed sessions'
     'handoff:continue a session in another agent'
@@ -463,43 +435,41 @@ _deja() {
     'install:wire deja into an agent'
     'last:list recent sessions'
     'lock:seal the index archive and evict the encryption key'
-    'brief:recent sessions and what deja served, as text'
     'log:show what deja served to agents'
     'mcp:serve the MCP protocol'
+    'orient:projects on this machine, recent sessions and settled notes'
     'remember:store a durable note'
     'restore:hand back a span an agent replaced'
     'resume:reopen a session'
     'search:search your history explicitly'
-    'share:print a sanitized session digest'
-    'shell:recall at the shell layer, without a harness'
     'show:print a session'
-    'sources:list discovered stores'
     'stats:print usage statistics'
-    'view:browse your memory in one local HTML page'
-    'wip:what the last session in this project was doing'
     'statusline:print status bar data'
     'sync:move memory between machines'
+    'team:share redacted team knowledge via git'
     'uninstall:remove deja agent wiring'
     'unlock:decrypt the index archive and load the key'
     'update:update a standalone install'
     'version:print the version'
-    'warmup:build or refresh the index'
   )
   harnesses=(%HARNESSES%)
   install_targets=(%INSTALL_TARGETS% --all --auto)
 
   if (( CURRENT == 2 )); then
-    _arguments '--version[print the version]' '--json[print JSON]' '--re[interpret query as a regular expression]' '--all[include all results]' '--no-embed[skip semantic reranking]' '--harness=[filter by harness]:harness:($harnesses)' '--project=[filter by project]:project:' '--since=[filter by age]:duration:' '--role=[filter by role]:role:(%ROLES%)' '--session=[only one session]:id:' '--rebuild[force a full rebuild]' '--limit=[max sessions to return (1-100)]:count:' '--sort=[order of the results]:order:(relevance date)'
+    _arguments '--version[print the version]' '--json[print JSON]' '--re[interpret query as a regular expression]' '--all[include all results]' '--no-embed[skip semantic reranking]' '--harness=[filter by harness]:harness:($harnesses)' '--project=[filter by project]:project:' '--since=[filter by age]:duration:' '--role=[filter by role]:role:(%ROLES%)' '--session=[only one session]:id:' '--rebuild[force a full rebuild]' '--limit=[max sessions to return (1-100)]:count:' '--sort=[order of the results]:order:(relevance date)' '--scope=[source of results]:scope:(all personal team)'
     _describe -t commands 'deja command' commands
     return
   fi
 
   case "$words[2]" in
     blame)
-      _arguments '--attribution[show line attribution]' '--git-note[write attribution as a git note; implies --attribution]' '--all[include all matching sessions]' '--all-projects[include other projects]' '--json[print JSON]' '--harness=[filter by harness]:harness:($harnesses)' '--project=[filter by project]:project:' '--since=[filter by age]:duration:' '1:path:_files'
+      _arguments '--attribution[show line attribution]' '--all[include all matching sessions]' '--all-projects[include other projects]' '--json[print JSON]' '--harness=[filter by harness]:harness:($harnesses)' '--project=[filter by project]:project:' '--since=[filter by age]:duration:' '--scope=[source of results]:scope:(all personal team)' '1:path:_files'
       ;;
-    origin|review)
-      _arguments '--json[print JSON]' '--harness=[filter by harness]:harness:($harnesses)' '--project=[filter by project]:project:' '--limit=[maximum items]:count:' '1:revision:'
+    review)
+      _arguments '--json[print JSON]' '--harness=[filter by harness]:harness:($harnesses)' '--project=[filter by project]:project:' '--limit=[maximum items]:count:' '--scope=[source of results]:scope:(all personal team)' '1:revision:'
+      ;;
+    orient)
+      _arguments '--project=[project name]:project:' '--limit=[maximum sessions]:count:' '--json[print JSON]' '--scope=[source of results]:scope:(all personal team)'
       ;;
     bench)
       if [[ "$words[CURRENT-1]" == "--seed" ]]; then
@@ -515,14 +485,8 @@ _deja() {
     completion)
       _values 'shell' bash zsh fish powershell pwsh
       ;;
-    shell)
-      _arguments '-c[run a command with shell-layer recall]:command:' '--verify[verify live MCP call-through]' '--json[print JSON]' '1:shell:(bash zsh fish)'
-      ;;
     doctor)
-      _arguments '--json[print JSON]' '--offline[skip version check]' '--deep[verify index against sources]' '--all[list every store, missing ones included]'
-      ;;
-    audit)
-      _arguments '--json[print JSON]' '--secrets[scan raw transcripts for unredacted credentials]' '--fail-on-secrets[exit non-zero when unredacted credentials are found]'
+      _arguments '--json[print JSON]' '--offline[skip version check]' '--deep[verify index against sources]' '--all[list every store, missing ones included]' '--sources[list where deja looks for each agent history]' '--secrets[scan transcripts for unredacted credentials]' '--fail-on-secrets[exit non-zero when unredacted credentials are found]' '--verify[verify live MCP call-through]'
       ;;
     delete)
       _arguments '--dry-run[list the files, remove nothing]' '--yes[do not ask]' '*--session=[session ID prefix]:session:' '--sessions-from=[file or - for stdin]:file:_files' '--defer-rebuild[write tombstones and defer index rebuild]' '--json[JSON output]' '1:session ID prefix:'
@@ -531,10 +495,7 @@ _deja() {
       _arguments '--list[list tombstones]' '--dry-run[show changes without applying]' '*--session=[session ID prefix]:session:' '--sessions-from=[file or - for stdin]:file:_files' '--project=[project substring]:project:' '--before=[duration or date]:time:' '--unforget=[tombstone ID]:ID:' '--all-matches[act on every match]' '--defer-rebuild[write tombstones and defer index rebuild]' '--json[JSON output]'
       ;;
     handoff)
-      _arguments '--to=[target agent]:agent:(%HANDOFF_TARGETS%)' '--project=[filter by project]:project:' '--harness=[filter by harness]:harness:($harnesses)' '--exec[launch the target agent]' '1:session ID prefix:'
-      ;;
-    status)
-      _arguments '--harness=[scope wiring check to one harness]:harness:($harnesses)' '--json[print JSON]'
+      _arguments '--to=[target agent]:agent:(%HANDOFF_TARGETS%)' '--project=[filter by project]:project:' '--harness=[filter by harness]:harness:($harnesses)' '--scope=[source of results]:scope:(all personal team)' '--exec[launch the target agent]' '--json[print JSON]' '1:session ID prefix:'
       ;;
     hook-context)
       _arguments '--plain[omit formatting]' '--once[one digest per session]' '--strict[skip low-confidence sessions]' '--copilot[answer in the Copilot CLI hook shape]' '--notes[only the notes meant for the person]' '--junie[answer in the Junie hook shape]' '--mcode[answer in the MCode hook shape]'
@@ -567,27 +528,16 @@ _deja() {
       _arguments '--json[print JSON]' '--from=[which machine]:origin:(machine local)' '--harness=[filter by harness]:harness:($harnesses)' '--project=[filter by project]:project:' '--since=[filter by age]:duration:' '--role=[filter by role]:role:(%ROLES%)' '1:count:'
       ;;
     recall)
-      _arguments '--project=[project name]:project:' '--harness=[filter by harness]:harness:($harnesses)' '--limit=[maximum sessions]:count:' '--offset=[sessions to skip]:count:' '*:query:'
+      _arguments '--project=[project name]:project:' '--harness=[filter by harness]:harness:($harnesses)' '--scope=[source of results]:scope:(all personal team)' '--limit=[maximum sessions]:count:' '--offset=[sessions to skip]:count:' '*:query:'
       ;;
     remember)
-      _arguments '--project=[note project]:project:' '*--tag=[tag the note, repeatable]:tag:' '--repo[write to .deja/notes.jsonl in the repository]' '1:text:'
-      ;;
-    repo)
-      if (( CURRENT == 3 )); then
-        _values 'repo action' candidates add rm init sync on off --json
-      elif [[ "$words[3]" == "candidates" ]]; then
-        _arguments '--json[print JSON]' '--limit=[maximum candidates]:count:' '--since=[filter by age]:duration:'
-      elif [[ "$words[3]" == "init" || "$words[3]" == "sync" ]]; then
-        _arguments '--limit=[maximum candidates]:count:'
-      elif [[ "$words[3]" == "add" ]]; then
-        _arguments '--kind=[write your own entry]:kind:(decision rejected gotcha)'
-      fi
+      _arguments '--project=[note project]:project:' '*--tag=[tag the note, repeatable]:tag:' '--scope=[note destination]:scope:(personal team auto)' '--kind=[team card kind]:kind:(decision gotcha fix topic handoff)' '--topic=[topic key for evolving cards]:topic:' '--body=[detailed Markdown body or stdin]:body:' '--team=[team id]:team:' '1:text:'
       ;;
     rules)
       if (( CURRENT == 3 )); then
         _values 'rules action' sync status candidates
       elif [[ "$words[3]" == "candidates" ]]; then
-        _arguments '--json[print JSON]' '--limit=[maximum candidates]:count:' '--since=[filter by age]:duration:' '--project=[filter by project]:project:' '--repo[scope to the current repository]'
+        _arguments '--json[print JSON]' '--limit=[maximum candidates]:count:' '--since=[filter by age]:duration:' '--project=[filter by project]:project:'
       fi
       ;;
     resume)
@@ -600,7 +550,7 @@ _deja() {
       _arguments '--limit=[maximum findings]:count:' '--json[print JSON]' '--scrub[rewrite files to remove secrets]' '--dry-run[show what --scrub would change]'
       ;;
     stats)
-      _arguments '--json[print JSON]' '--impact[measured impact report]' '--year[your last twelve months in one screen]' '--html=[write HTML timeline]:path:_files' '--redaction[include redaction facts]' '--card=[write SVG card]:path:_files' '--no-index[scan local stores without writing an index]' '--harness=[filter by harness]:harness:($harnesses)' '--project=[filter by project]:project:' '--since=[filter by age]:duration:' '--role=[filter by role]:role:(%ROLES%)'
+      _arguments '--json[print JSON]' '--redaction[include redaction facts]' '--no-index[scan local stores without writing an index]' '--harness=[filter by harness]:harness:($harnesses)' '--project=[filter by project]:project:' '--since=[filter by age]:duration:' '--role=[filter by role]:role:(%ROLES%)'
       ;;
     sync)
       if (( CURRENT == 3 )); then
@@ -615,42 +565,45 @@ _deja() {
         _arguments '--pull[pull from the remote]' '--full[transfer all records]' '--both[transfer in both directions]' '1:host:'
       fi
       ;;
+    team)
+      if (( CURRENT == 3 )); then
+        _values 'team subcommand' init join sync status search show verify retract queue leave import-repo
+      elif [[ "$words[3]" == "init" ]]; then
+        _arguments '--remote=[git remote URL or path]:remote:_files' '--bare=[local bare repo path]:path:_files -/' '--team=[team id]:team:' '--name=[display title]:name:' '--mode=[capture mode]:mode:(autopilot manual)' '--member=[member handle]:member:' '--offline[create without pushing]' '--no-push[commit locally without pushing]' '--dry-run[preview changes]' '--json[print JSON]'
+      elif [[ "$words[3]" == "join" ]]; then
+        _arguments '--remote=[git remote URL or path]:remote:_files' '--team=[team id]:team:' '--mode=[capture mode]:mode:(autopilot manual)' '--member=[member handle]:member:' '--dry-run[preview changes]' '--json[print JSON]'
+      elif [[ "$words[3]" == "sync" ]]; then
+        _arguments '--team=[team id]:team:' '--all[sync all configured teams]' '--pull[pull only]' '--no-push[commit locally without pushing]' '--offline[skip network sync]' '--dry-run[preview changes]' '--json[print JSON]'
+      elif [[ "$words[3]" == "status" || "$words[3]" == "show" ]]; then
+        _arguments '--team=[team id]:team:' '--json[print JSON]' '--framed[frame output as reference data]' '*:card:'
+      elif [[ "$words[3]" == "search" ]]; then
+        _arguments '--team=[team id]:team:' '--project=[project filter]:project:' '--kind=[card kind]:kind:(decision gotcha fix topic handoff)' '--limit=[max results]:count:' '--include-unverified[include unverified cards]' '--verified-only[only verified cards]' '--re[regex query]' '--json[print JSON]' '--framed[frame output as reference data]' '*:query:'
+      elif [[ "$words[3]" == "verify" ]]; then
+        _arguments '--team=[team id]:team:' '--json[print JSON]' '1:card ID prefix:'
+      elif [[ "$words[3]" == "retract" ]]; then
+        _arguments '--team=[team id]:team:' '--reason=[retraction reason]:reason:' '--json[print JSON]' '1:card ID prefix:'
+      elif [[ "$words[3]" == "queue" ]]; then
+        _arguments '--team=[team id]:team:' '--all[show or act on all queued items]' '--summary=[updated card summary]:summary:' '--body=[updated Markdown body or stdin]:body:' '--topic=[updated topic key]:topic:' '--kind=[updated card kind]:kind:(decision gotcha fix topic handoff)' '--json[print JSON]' '--framed[frame output as reference data]' '1:action:(list approve drop edit)'
+      elif [[ "$words[3]" == "leave" ]]; then
+        _arguments '--team=[team id]:team:' '--purge[delete local clone]' '--json[print JSON]'
+      elif [[ "$words[3]" == "import-repo" ]]; then
+        _arguments '--team=[team id]:team:' '--json[print JSON]'
+      fi
+      ;;
     show)
       _arguments '--json[print JSON]' '--harness=[filter by harness]:harness:($harnesses)' '--offset=[skip leading messages]:count:' '--limit=[cap messages printed]:count:' '1:session ID prefix:'
       ;;
     update)
       _arguments '--force[write over a binary a package manager owns]' '--refresh-plugins[re-apply agent plugins using the updated binary]'
       ;;
-    wip)
-      _arguments '--json[print JSON]'
-      ;;
     log)
       _arguments '--last[print the most recent injected digest]' '--json[print JSON]' '--jsonl[print newline-delimited JSON]' '1:count:'
       ;;
-    view)
-      _arguments '--out=[write the page to a file]:file:_files' '--no-open[do not open the browser]'
+    how)
+      _arguments '--project=[project name]:project:' '--all-projects[search every project, not just this one]' '--scope=[source of results]:scope:(all personal team)' '--limit=[maximum results]:count:' '--json[print JSON]' '*:topic:'
       ;;
-    recap)
-      _arguments '--since=[how far back, a duration like 30d (default 7d)]:duration:' '--limit=[maximum sessions]:count:' '--json[print JSON]'
-      ;;
-    files|how)
-      _arguments '--project=[project name]:project:' '--all-projects[search every project, not just this one]' '--limit=[maximum results]:count:' '--json[print JSON]' '*:topic:'
-      ;;
-    trail)
-      _arguments '--project=[project name]:project:' '--all-projects[search every project, not just this one]' '--harness=[filter by harness]:harness:($harnesses)' '--limit=[maximum results]:count:' '--json[print JSON]' '1:path:_files'
-      ;;
-    promote)
-      if [[ "$words[CURRENT-1]" == "--state" ]]; then
-        _values 'state' %NOTE_STATES%
-      else
-        _arguments '--state=[mark the note]:state:(%NOTE_STATES%)' '--note=[the note text]:text:' '*--tag=[tag the note, repeatable]:tag:' '--to=[also append the note to a Markdown file]:file:_files' '--repo[write to .deja/notes.jsonl in the repository]' '1:session ID prefix:'
-      fi
-      ;;
-    friction)
-      _arguments '--limit=[max results]:count:' '--json[print JSON]' '--settle=[mark a wall fixed by the id its row prints]:wall id:' '--unsettle=[take a --settle back]:wall id:'
-      ;;
-    fix|tests)
-      _arguments '--limit=[max results]:count:' '--json[print JSON]'
+    fix)
+      _arguments '--scope=[source of results]:scope:(all personal team)' '--limit=[max results]:count:' '--json[print JSON]'
       ;;
     init)
       _arguments '--encrypted[encrypt memory store and personal notes at rest]' '--passphrase-stdin[read vault passphrase from stdin]' '--auto-lock=[idle auto-lock duration (for example 30m)]:duration:'
@@ -671,10 +624,13 @@ _deja() {
         _describe -t commands 'deja command' commands
       fi
       ;;
-    aider|brief|check|ctx|embed|goose|hook-antigravity|hook-codewhale|hook-embed|hook-goose|hook-goose-prompt|hook-mcp-call|hook-plan|hook-precompact|hook-refresh|hook-stop|reasonix-ext|share|sources|statusline|version|warmup|warmup-status)
+    context|ctx)
+      _arguments '--scope=[source of results]:scope:(all personal team)' '1:session or query:'
+      ;;
+    embed|hook-antigravity|hook-codewhale|hook-embed|hook-goose|hook-goose-prompt|hook-mcp-call|hook-plan|hook-precompact|hook-refresh|hook-stop|hook-team-sync|reasonix-ext|statusline|sync-timer|version)
       ;;
     *)
-      _arguments '--json[print JSON]' '--re[interpret query as a regular expression]' '--all[include all results]' '--no-embed[skip semantic reranking]' '--harness=[filter by harness]:harness:($harnesses)' '--project=[filter by project]:project:' '--since=[filter by age]:duration:' '--role=[filter by role]:role:(%ROLES%)' '--session=[only one session]:id:' '--rebuild[force a full rebuild]' '--limit=[max sessions to return (1-100)]:count:' '--sort=[order of the results]:order:(relevance date)'
+      _arguments '--json[print JSON]' '--re[interpret query as a regular expression]' '--all[include all results]' '--no-embed[skip semantic reranking]' '--harness=[filter by harness]:harness:($harnesses)' '--project=[filter by project]:project:' '--since=[filter by age]:duration:' '--role=[filter by role]:role:(%ROLES%)' '--session=[only one session]:id:' '--rebuild[force a full rebuild]' '--limit=[max sessions to return (1-100)]:count:' '--sort=[order of the results]:order:(relevance date)' '--scope=[source of results]:scope:(all personal team)'
       ;;
   esac
 }
@@ -712,25 +668,29 @@ complete -c deja -n '__deja_needs_command' -l limit -r -d 'Max sessions to retur
 complete -c deja -n '__fish_seen_subcommand_from search' -l limit -r -d 'Max sessions to return (1-100)'
 complete -c deja -n '__deja_needs_command' -l sort -x -a 'relevance date' -d 'Order of the results'
 complete -c deja -n '__fish_seen_subcommand_from search' -l sort -x -a 'relevance date' -d 'Order of the results'
+complete -c deja -n '__deja_needs_command' -l scope -x -a 'all personal team' -d 'Source of results'
+complete -c deja -n '__fish_seen_subcommand_from search' -l scope -x -a 'all personal team' -d 'Source of results'
 
 complete -c deja -n '__fish_seen_subcommand_from completion' -a 'bash zsh fish powershell pwsh'
-complete -c deja -n '__fish_seen_subcommand_from shell' -a 'bash zsh fish'
-complete -c deja -n '__fish_seen_subcommand_from shell' -s c -r -d 'Run a command with shell-layer recall'
-complete -c deja -n '__fish_seen_subcommand_from shell' -l verify -d 'Verify live MCP call-through'
-complete -c deja -n '__fish_seen_subcommand_from shell' -l json -d 'Print JSON'
 complete -c deja -n '__fish_seen_subcommand_from blame' -l attribution -d 'Show line attribution'
-complete -c deja -n '__fish_seen_subcommand_from blame' -l git-note -d 'Write attribution as a git note; implies --attribution'
 complete -c deja -n '__fish_seen_subcommand_from blame' -l all
 complete -c deja -n '__fish_seen_subcommand_from blame' -l all-projects
 complete -c deja -n '__fish_seen_subcommand_from blame' -l json
 complete -c deja -n '__fish_seen_subcommand_from blame' -l harness -r -a '%HARNESSES%'
 complete -c deja -n '__fish_seen_subcommand_from blame' -l project -r
 complete -c deja -n '__fish_seen_subcommand_from blame' -l since -r
+complete -c deja -n '__fish_seen_subcommand_from blame' -l scope -x -a 'all personal team'
 complete -c deja -n '__fish_seen_subcommand_from blame' -F
-complete -c deja -n '__fish_seen_subcommand_from origin review' -l json
-complete -c deja -n '__fish_seen_subcommand_from origin review' -l harness -r -a '%HARNESSES%'
-complete -c deja -n '__fish_seen_subcommand_from origin review' -l project -r
-complete -c deja -n '__fish_seen_subcommand_from origin review' -l limit -r
+complete -c deja -n '__fish_seen_subcommand_from context ctx' -l scope -x -a 'all personal team'
+complete -c deja -n '__fish_seen_subcommand_from review' -l json
+complete -c deja -n '__fish_seen_subcommand_from review' -l harness -r -a '%HARNESSES%'
+complete -c deja -n '__fish_seen_subcommand_from review' -l project -r
+complete -c deja -n '__fish_seen_subcommand_from review' -l limit -r
+complete -c deja -n '__fish_seen_subcommand_from review' -l scope -x -a 'all personal team'
+complete -c deja -n '__fish_seen_subcommand_from orient' -l project -r
+complete -c deja -n '__fish_seen_subcommand_from orient' -l limit -r
+complete -c deja -n '__fish_seen_subcommand_from orient' -l json
+complete -c deja -n '__fish_seen_subcommand_from orient' -l scope -x -a 'all personal team'
 complete -c deja -n '__fish_seen_subcommand_from bench; and not __fish_seen_subcommand_from recall context prompt block ingest read live experience blame how fix' -a 'recall context prompt block ingest read live experience blame how fix'
 complete -c deja -n '__fish_seen_subcommand_from bench; and not __fish_seen_subcommand_from recall context prompt block ingest read live experience blame how fix' -l json
 complete -c deja -n '__fish_seen_subcommand_from bench; and not __fish_seen_subcommand_from recall context prompt block ingest read live experience blame how fix' -l seed -r
@@ -741,11 +701,10 @@ complete -c deja -n '__fish_seen_subcommand_from doctor' -l json
 complete -c deja -n '__fish_seen_subcommand_from doctor' -l offline
 complete -c deja -n '__fish_seen_subcommand_from doctor' -l deep
 complete -c deja -n '__fish_seen_subcommand_from doctor' -l all
-complete -c deja -n '__fish_seen_subcommand_from audit' -l json
-complete -c deja -n '__fish_seen_subcommand_from audit' -l secrets -d 'Scan raw transcripts for unredacted credentials'
-complete -c deja -n '__fish_seen_subcommand_from audit' -l fail-on-secrets -d 'Exit non-zero when unredacted credentials are found'
-complete -c deja -n '__fish_seen_subcommand_from status' -l harness -r -a '%HARNESSES%'
-complete -c deja -n '__fish_seen_subcommand_from status' -l json
+complete -c deja -n '__fish_seen_subcommand_from doctor' -l sources -d 'List where deja looks for each agent history'
+complete -c deja -n '__fish_seen_subcommand_from doctor' -l secrets -d 'Scan transcripts for unredacted credentials'
+complete -c deja -n '__fish_seen_subcommand_from doctor' -l fail-on-secrets -d 'Exit non-zero when unredacted credentials are found'
+complete -c deja -n '__fish_seen_subcommand_from doctor' -l verify -d 'Verify live MCP call-through'
 complete -c deja -n '__fish_seen_subcommand_from delete' -l dry-run -d 'List the files, remove nothing'
 complete -c deja -n '__fish_seen_subcommand_from delete' -l yes -d 'Do not ask'
 complete -c deja -n '__fish_seen_subcommand_from delete' -l session -r -d 'Session ID prefix'
@@ -769,7 +728,9 @@ complete -c deja -n '__fish_seen_subcommand_from forget; and not __fish_seen_sub
 complete -c deja -n '__fish_seen_subcommand_from handoff' -l to -r -a '%HANDOFF_TARGETS%'
 complete -c deja -n '__fish_seen_subcommand_from handoff' -l project -r
 complete -c deja -n '__fish_seen_subcommand_from handoff' -l harness -r -a '%HARNESSES%'
+complete -c deja -n '__fish_seen_subcommand_from handoff' -l scope -x -a 'all personal team'
 complete -c deja -n '__fish_seen_subcommand_from handoff' -l exec
+complete -c deja -n '__fish_seen_subcommand_from handoff' -l json
 complete -c deja -n '__fish_seen_subcommand_from hook-context' -l plain
 complete -c deja -n '__fish_seen_subcommand_from hook-context' -l once
 complete -c deja -n '__fish_seen_subcommand_from hook-context' -l strict
@@ -817,22 +778,19 @@ complete -c deja -n '__fish_seen_subcommand_from recall; and not __fish_seen_sub
 complete -c deja -n '__fish_seen_subcommand_from recall; and not __fish_seen_subcommand_from bench' -l harness -r -a '%HARNESSES%'
 complete -c deja -n '__fish_seen_subcommand_from recall; and not __fish_seen_subcommand_from bench' -l limit -r
 complete -c deja -n '__fish_seen_subcommand_from recall; and not __fish_seen_subcommand_from bench' -l offset -r
+complete -c deja -n '__fish_seen_subcommand_from recall; and not __fish_seen_subcommand_from bench' -l scope -x -a 'all personal team'
 complete -c deja -n '__fish_seen_subcommand_from remember' -l project -r
 complete -c deja -n '__fish_seen_subcommand_from remember' -l tag -r
-complete -c deja -n '__fish_seen_subcommand_from remember' -l repo -d 'Write to .deja/notes.jsonl in the repository'
-complete -c deja -n '__fish_seen_subcommand_from repo; and not __fish_seen_subcommand_from candidates add rm init sync on off' -f -a 'candidates add rm init sync on off'
-complete -c deja -n '__fish_seen_subcommand_from repo; and not __fish_seen_subcommand_from candidates add rm init sync on off' -l json
-complete -c deja -n '__fish_seen_subcommand_from repo; and __fish_seen_subcommand_from candidates' -l json
-complete -c deja -n '__fish_seen_subcommand_from repo; and __fish_seen_subcommand_from candidates' -l limit -r
-complete -c deja -n '__fish_seen_subcommand_from repo; and __fish_seen_subcommand_from candidates' -l since -r
-complete -c deja -n '__fish_seen_subcommand_from repo; and __fish_seen_subcommand_from init sync' -l limit -r
-complete -c deja -n '__fish_seen_subcommand_from repo; and __fish_seen_subcommand_from add' -l kind -r -a 'decision rejected gotcha'
+complete -c deja -n '__fish_seen_subcommand_from remember' -l scope -x -a 'personal team auto'
+complete -c deja -n '__fish_seen_subcommand_from remember' -l kind -x -a 'decision gotcha fix topic handoff'
+complete -c deja -n '__fish_seen_subcommand_from remember' -l topic -r
+complete -c deja -n '__fish_seen_subcommand_from remember' -l body -r
+complete -c deja -n '__fish_seen_subcommand_from remember' -l team -r
 complete -c deja -n '__fish_seen_subcommand_from rules; and not __fish_seen_subcommand_from sync status candidates' -f -a 'sync status candidates'
 complete -c deja -n '__fish_seen_subcommand_from rules; and __fish_seen_subcommand_from candidates' -l json
 complete -c deja -n '__fish_seen_subcommand_from rules; and __fish_seen_subcommand_from candidates' -l limit -r
 complete -c deja -n '__fish_seen_subcommand_from rules; and __fish_seen_subcommand_from candidates' -l since -r
 complete -c deja -n '__fish_seen_subcommand_from rules; and __fish_seen_subcommand_from candidates' -l project -r
-complete -c deja -n '__fish_seen_subcommand_from rules; and __fish_seen_subcommand_from candidates' -l repo -d 'Scope to the current repository'
 complete -c deja -n '__fish_seen_subcommand_from resume' -l exec
 complete -c deja -n '__fish_seen_subcommand_from resume' -l write-back -d 'Write a deleted transcript back from the index'
 complete -c deja -n '__fish_seen_subcommand_from resume' -l app -d 'Open a Codex session in the ChatGPT app'
@@ -846,11 +804,7 @@ complete -c deja -n '__fish_seen_subcommand_from secrets' -l json
 complete -c deja -n '__fish_seen_subcommand_from secrets' -l scrub -d 'Rewrite files to remove secrets'
 complete -c deja -n '__fish_seen_subcommand_from secrets' -l dry-run -d 'Show what --scrub would change'
 complete -c deja -n '__fish_seen_subcommand_from stats' -l json
-complete -c deja -n '__fish_seen_subcommand_from stats' -l impact
-complete -c deja -n '__fish_seen_subcommand_from stats' -l year
-complete -c deja -n '__fish_seen_subcommand_from stats' -l html -r
 complete -c deja -n '__fish_seen_subcommand_from stats' -l redaction
-complete -c deja -n '__fish_seen_subcommand_from stats' -l card -r
 complete -c deja -n '__fish_seen_subcommand_from stats' -l no-index -d 'Scan local stores without writing an index'
 complete -c deja -n '__fish_seen_subcommand_from stats' -l harness -r -a '%HARNESSES%'
 complete -c deja -n '__fish_seen_subcommand_from stats' -l project -r
@@ -858,36 +812,17 @@ complete -c deja -n '__fish_seen_subcommand_from stats' -l since -r
 complete -c deja -n '__fish_seen_subcommand_from stats' -l role -r -a '%ROLES%'
 complete -c deja -n '__fish_seen_subcommand_from update' -l force -d 'Write over a binary a package manager owns'
 complete -c deja -n '__fish_seen_subcommand_from update' -l refresh-plugins -d 'Re-apply agent plugins using the updated binary'
-complete -c deja -n '__fish_seen_subcommand_from wip' -l json
 complete -c deja -n '__fish_seen_subcommand_from log' -l last -d 'Print the most recent injected digest'
 complete -c deja -n '__fish_seen_subcommand_from log' -l json
 complete -c deja -n '__fish_seen_subcommand_from log' -l jsonl -d 'Print newline-delimited JSON'
-complete -c deja -n '__fish_seen_subcommand_from view' -l out -r -F -d 'Write the page to a file'
-complete -c deja -n '__fish_seen_subcommand_from view' -l no-open -d 'Do not open the browser'
-complete -c deja -n '__fish_seen_subcommand_from fix tests' -l limit -x -d 'Max results'
-complete -c deja -n '__fish_seen_subcommand_from fix tests' -l json -d 'Print JSON'
-complete -c deja -n '__fish_seen_subcommand_from friction' -l limit -x -d 'Max results'
-complete -c deja -n '__fish_seen_subcommand_from friction' -l json -d 'Print JSON'
-complete -c deja -n '__fish_seen_subcommand_from friction' -l settle -x -d 'Mark a wall fixed by the id its row prints'
-complete -c deja -n '__fish_seen_subcommand_from friction' -l unsettle -x -d 'Take a --settle back'
-complete -c deja -n '__fish_seen_subcommand_from recap' -l since -x -d 'How far back, a duration like 30d (default 7d)'
-complete -c deja -n '__fish_seen_subcommand_from recap' -l limit -x -d 'Maximum sessions'
-complete -c deja -n '__fish_seen_subcommand_from recap' -l json
-complete -c deja -n '__fish_seen_subcommand_from files how' -l project -x
-complete -c deja -n '__fish_seen_subcommand_from files how' -l all-projects -d 'Search every project, not just this one'
-complete -c deja -n '__fish_seen_subcommand_from files how' -l limit -x
-complete -c deja -n '__fish_seen_subcommand_from files how' -l json
-complete -c deja -n '__fish_seen_subcommand_from trail' -l project -r
-complete -c deja -n '__fish_seen_subcommand_from trail' -l all-projects -d 'Search every project, not just this one'
-complete -c deja -n '__fish_seen_subcommand_from trail' -l harness -r -a '%HARNESSES%'
-complete -c deja -n '__fish_seen_subcommand_from trail' -l limit -r
-complete -c deja -n '__fish_seen_subcommand_from trail' -l json
-complete -c deja -n '__fish_seen_subcommand_from trail' -F
-complete -c deja -n '__fish_seen_subcommand_from promote' -l state -x -a '%NOTE_STATES%' -d 'Mark the note'
-complete -c deja -n '__fish_seen_subcommand_from promote' -l note -x -d 'The note text'
-complete -c deja -n '__fish_seen_subcommand_from promote' -l tag -x -d 'Tag the note, repeatable'
-complete -c deja -n '__fish_seen_subcommand_from promote' -l to -r -F -d 'Also append the note to a Markdown file'
-complete -c deja -n '__fish_seen_subcommand_from promote' -l repo -d 'Write to .deja/notes.jsonl in the repository'
+complete -c deja -n '__fish_seen_subcommand_from fix' -l limit -x -d 'Max results'
+complete -c deja -n '__fish_seen_subcommand_from fix' -l json -d 'Print JSON'
+complete -c deja -n '__fish_seen_subcommand_from fix' -l scope -x -a 'all personal team'
+complete -c deja -n '__fish_seen_subcommand_from how' -l project -x
+complete -c deja -n '__fish_seen_subcommand_from how' -l all-projects -d 'Search every project, not just this one'
+complete -c deja -n '__fish_seen_subcommand_from how' -l limit -x
+complete -c deja -n '__fish_seen_subcommand_from how' -l json
+complete -c deja -n '__fish_seen_subcommand_from how' -l scope -x -a 'all personal team'
 complete -c deja -n '__fish_seen_subcommand_from sync; and not __fish_seen_subcommand_from rules; and not __fish_seen_subcommand_from export ack import ssh forget' -a 'export ack import ssh forget'
 complete -c deja -n '__fish_seen_subcommand_from sync; and not __fish_seen_subcommand_from rules; and not __fish_seen_subcommand_from export ack import ssh forget' -l full
 complete -c deja -n '__fish_seen_subcommand_from sync; and __fish_seen_subcommand_from export' -l include-imported
@@ -900,6 +835,33 @@ complete -c deja -n '__fish_seen_subcommand_from sync; and __fish_seen_subcomman
 complete -c deja -n '__fish_seen_subcommand_from sync; and __fish_seen_subcommand_from ssh' -l pull
 complete -c deja -n '__fish_seen_subcommand_from sync; and __fish_seen_subcommand_from ssh' -l full
 complete -c deja -n '__fish_seen_subcommand_from sync; and __fish_seen_subcommand_from ssh' -l both
+complete -c deja -n '__fish_seen_subcommand_from team; and not __fish_seen_subcommand_from init join sync status search show verify retract queue leave import-repo' -a 'init join sync status search show verify retract queue leave import-repo'
+complete -c deja -n '__fish_seen_subcommand_from team' -l team -r -d 'Team id'
+complete -c deja -n '__fish_seen_subcommand_from team' -l json -d 'Print JSON'
+complete -c deja -n '__fish_seen_subcommand_from team; and __fish_seen_subcommand_from status search show queue' -l framed -d 'Frame output as reference data'
+complete -c deja -n '__fish_seen_subcommand_from team; and __fish_seen_subcommand_from init join' -l remote -r -F -d 'Git remote URL or path'
+complete -c deja -n '__fish_seen_subcommand_from team; and __fish_seen_subcommand_from init' -l bare -r -F -d 'Local bare repo path'
+complete -c deja -n '__fish_seen_subcommand_from team; and __fish_seen_subcommand_from init' -l name -r -d 'Team display title'
+complete -c deja -n '__fish_seen_subcommand_from team; and __fish_seen_subcommand_from init join' -l mode -x -a 'autopilot manual' -d 'Team capture mode'
+complete -c deja -n '__fish_seen_subcommand_from team; and __fish_seen_subcommand_from init join' -l member -r -d 'Member handle'
+complete -c deja -n '__fish_seen_subcommand_from team; and __fish_seen_subcommand_from init sync' -l offline -d 'Skip network sync'
+complete -c deja -n '__fish_seen_subcommand_from team; and __fish_seen_subcommand_from init sync' -l no-push -d 'Commit locally without pushing'
+complete -c deja -n '__fish_seen_subcommand_from team; and __fish_seen_subcommand_from init join sync' -l dry-run -d 'Preview without writing'
+complete -c deja -n '__fish_seen_subcommand_from team; and __fish_seen_subcommand_from sync queue' -l all -d 'Include all teams or items'
+complete -c deja -n '__fish_seen_subcommand_from team; and __fish_seen_subcommand_from sync' -l pull -d 'Pull only'
+complete -c deja -n '__fish_seen_subcommand_from team; and __fish_seen_subcommand_from search' -l project -r -d 'Filter by project'
+complete -c deja -n '__fish_seen_subcommand_from team; and __fish_seen_subcommand_from search' -l kind -x -a 'decision gotcha fix topic handoff' -d 'Filter by card kind'
+complete -c deja -n '__fish_seen_subcommand_from team; and __fish_seen_subcommand_from search' -l limit -x -d 'Max results'
+complete -c deja -n '__fish_seen_subcommand_from team; and __fish_seen_subcommand_from search' -l include-unverified -d 'Include unverified cards'
+complete -c deja -n '__fish_seen_subcommand_from team; and __fish_seen_subcommand_from search' -l verified-only -d 'Show only verified cards'
+complete -c deja -n '__fish_seen_subcommand_from team; and __fish_seen_subcommand_from search' -l re -d 'Interpret query as regex'
+complete -c deja -n '__fish_seen_subcommand_from team; and __fish_seen_subcommand_from retract' -l reason -r -d 'Retraction reason'
+complete -c deja -n '__fish_seen_subcommand_from team; and __fish_seen_subcommand_from queue' -l summary -r -d 'Updated card summary'
+complete -c deja -n '__fish_seen_subcommand_from team; and __fish_seen_subcommand_from queue' -l body -r -d 'Updated Markdown body or stdin'
+complete -c deja -n '__fish_seen_subcommand_from team; and __fish_seen_subcommand_from queue' -l topic -r -d 'Updated topic key'
+complete -c deja -n '__fish_seen_subcommand_from team; and __fish_seen_subcommand_from queue' -l kind -x -a 'decision gotcha fix topic handoff' -d 'Updated card kind'
+complete -c deja -n '__fish_seen_subcommand_from team; and __fish_seen_subcommand_from queue' -f -a 'list approve drop edit'
+complete -c deja -n '__fish_seen_subcommand_from team; and __fish_seen_subcommand_from leave' -l purge -d 'Delete local team clone'
 complete -c deja -n '__fish_seen_subcommand_from init' -l encrypted -d 'Encrypt memory store and personal notes at rest'
 complete -c deja -n '__fish_seen_subcommand_from init' -l passphrase-stdin -d 'Read vault passphrase from stdin'
 complete -c deja -n '__fish_seen_subcommand_from init' -l auto-lock -x -d 'Idle auto-lock duration'
@@ -914,12 +876,11 @@ Register-ArgumentCompleter -Native -CommandName deja -ScriptBlock {
     $commands = @(%COMMANDS_QUOTED%)
     $harnesses = @('%HARNESSES%' -split ' ' | Where-Object { $_ })
     $roles = @('%ROLES%' -split ' ' | Where-Object { $_ })
-    $noteStates = @('%NOTE_STATES%' -split ' ' | Where-Object { $_ })
     $installTargets = @('%INSTALL_TARGETS%' -split ' ' | Where-Object { $_ }) + @('--all', '--auto')
     $handoffTargets = @('%HANDOFF_TARGETS%' -split ' ' | Where-Object { $_ })
     $defaultOptions = @(
         '--json', '--re', '--all', '--no-embed', '--harness', '--project',
-        '--since', '--role', '--session', '--rebuild', '--limit', '--sort'
+        '--since', '--role', '--session', '--rebuild', '--limit', '--sort', '--scope'
     )
 
     $elements = @($commandAst.CommandElements | ForEach-Object { $_.Extent.Text })
@@ -943,13 +904,20 @@ Register-ArgumentCompleter -Native -CommandName deja -ScriptBlock {
         $candidates = switch ($command) {
             'blame' {
                 if ($previous -eq '--harness') { $harnesses }
+                elseif ($previous -eq '--scope') { @('all', 'personal', 'team') }
                 elseif ($previous -in @('--project', '--since')) { @() }
-                else { @('--all', '--all-projects', '--json', '--harness', '--project', '--since', '--attribution', '--git-note') }
+                else { @('--all', '--all-projects', '--json', '--harness', '--project', '--since', '--attribution', '--scope') }
             }
-            { $_ -in @('origin', 'review') } {
+            'review' {
                 if ($previous -eq '--harness') { $harnesses }
+                elseif ($previous -eq '--scope') { @('all', 'personal', 'team') }
                 elseif ($previous -in @('--project', '--limit')) { @() }
-                else { @('--json', '--harness', '--project', '--limit') }
+                else { @('--json', '--harness', '--project', '--limit', '--scope') }
+            }
+            'orient' {
+                if ($previous -eq '--scope') { @('all', 'personal', 'team') }
+                elseif ($previous -in @('--project', '--limit')) { @() }
+                else { @('--project', '--limit', '--json', '--scope') }
             }
             'bench' {
                 if ($previous -eq '--seed') { @() }
@@ -958,12 +926,7 @@ Register-ArgumentCompleter -Native -CommandName deja -ScriptBlock {
                 else { @('--json', '--seed') }
             }
             'completion' { @('bash', 'zsh', 'fish', 'powershell', 'pwsh') }
-            'shell' {
-                if ($previous -eq '-c') { @() }
-                else { @('bash', 'zsh', 'fish', '-c', '--verify', '--json') }
-            }
-            'doctor' { @('--json', '--offline', '--deep', '--all') }
-            'audit' { @('--json', '--secrets', '--fail-on-secrets') }
+            'doctor' { @('--json', '--offline', '--deep', '--all', '--sources', '--secrets', '--fail-on-secrets', '--verify') }
             'delete' {
                 if ($previous -in @('--session', '--sessions-from')) { @() }
                 else { @('--dry-run', '--yes', '--session', '--sessions-from', '--defer-rebuild', '--json') }
@@ -975,12 +938,9 @@ Register-ArgumentCompleter -Native -CommandName deja -ScriptBlock {
             'handoff' {
                 if ($previous -eq '--to') { $handoffTargets }
                 elseif ($previous -eq '--harness') { $harnesses }
+                elseif ($previous -eq '--scope') { @('all', 'personal', 'team') }
                 elseif ($previous -eq '--project') { @() }
-                else { @('--to', '--project', '--harness', '--exec') }
-            }
-            'status' {
-                if ($previous -eq '--harness') { $harnesses }
-                else { @('--harness', '--json') }
+                else { @('--to', '--project', '--harness', '--scope', '--exec', '--json') }
             }
             'hook-context' { @('--plain', '--once', '--strict', '--copilot', '--notes', '--junie', '--mcode') }
             'hook-prompt' { @('--plain', '--copilot', '--strict', '--junie', '--mcode') }
@@ -1003,24 +963,19 @@ Register-ArgumentCompleter -Native -CommandName deja -ScriptBlock {
             }
             'recall' {
                 if ($previous -eq '--harness') { $harnesses }
+                elseif ($previous -eq '--scope') { @('all', 'personal', 'team') }
                 elseif ($previous -in @('--project', '--limit', '--offset')) { @() }
-                else { @('--project', '--harness', '--limit', '--offset') }
+                else { @('--project', '--harness', '--scope', '--limit', '--offset') }
             }
             'remember' {
-                if ($previous -in @('--project', '--tag')) { @() }
-                else { @('--project', '--tag', '--repo') }
-            }
-            'repo' {
-                if ($argumentPosition -eq 1) { @('candidates', 'add', 'rm', 'init', 'sync', 'on', 'off', '--json') }
-                elseif ($action -eq 'candidates' -and $previous -notin @('--limit', '--since')) { @('--json', '--limit', '--since') }
-                elseif ($action -in @('init', 'sync') -and $previous -ne '--limit') { @('--limit') }
-                elseif ($action -eq 'add' -and $previous -eq '--kind') { @('decision', 'rejected', 'gotcha') }
-                elseif ($action -eq 'add') { @('--kind') }
-                else { @() }
+                if ($previous -eq '--scope') { @('personal', 'team', 'auto') }
+                elseif ($previous -eq '--kind') { @('decision', 'gotcha', 'fix', 'topic', 'handoff') }
+                elseif ($previous -in @('--project', '--tag', '--topic', '--body', '--team')) { @() }
+                else { @('--project', '--tag', '--scope', '--kind', '--topic', '--body', '--team') }
             }
             'rules' {
                 if ($argumentPosition -eq 1) { @('sync', 'status', 'candidates') }
-                elseif ($action -eq 'candidates' -and $previous -notin @('--limit', '--since', '--project')) { @('--json', '--limit', '--since', '--project', '--repo') }
+                elseif ($action -eq 'candidates' -and $previous -notin @('--limit', '--since', '--project')) { @('--json', '--limit', '--since', '--project') }
                 else { @() }
             }
             'resume' { @('--exec', '--write-back', '--app') }
@@ -1035,13 +990,30 @@ Register-ArgumentCompleter -Native -CommandName deja -ScriptBlock {
             'stats' {
                 if ($previous -eq '--harness') { $harnesses }
                 elseif ($previous -eq '--role') { $roles }
-                elseif ($previous -in @('--project', '--since', '--html', '--card')) { @() }
-                else { @('--json', '--impact', '--year', '--html', '--redaction', '--card', '--no-index', '--harness', '--project', '--since', '--role') }
+                elseif ($previous -in @('--project', '--since')) { @() }
+                else { @('--json', '--redaction', '--no-index', '--harness', '--project', '--since', '--role') }
             }
             'sync' {
                 if ($argumentPosition -eq 1) { @('export', 'ack', 'import', 'ssh', 'forget', '--full') }
                 elseif ($action -eq 'export' -and $previous -ne '--peer') { @('--full', '--include-imported', '--peer', '--defer-watermark') }
                 elseif ($action -eq 'ssh') { @('--pull', '--full', '--both') }
+                else { @() }
+            }
+            'team' {
+                if ($argumentPosition -eq 1) { @('init', 'join', 'sync', 'status', 'search', 'show', 'verify', 'retract', 'queue', 'leave', 'import-repo') }
+                elseif ($previous -eq '--mode') { @('autopilot', 'manual') }
+                elseif ($previous -eq '--kind') { @('decision', 'gotcha', 'fix', 'topic', 'handoff') }
+                elseif ($previous -in @('--remote', '--bare', '--team', '--name', '--member', '--project', '--limit', '--reason', '--summary', '--body', '--topic')) { @() }
+                elseif ($action -eq 'init') { @('--remote', '--bare', '--team', '--name', '--mode', '--member', '--offline', '--no-push', '--dry-run', '--json') }
+                elseif ($action -eq 'join') { @('--remote', '--team', '--mode', '--member', '--dry-run', '--json') }
+                elseif ($action -eq 'sync') { @('--team', '--all', '--pull', '--no-push', '--offline', '--dry-run', '--json') }
+                elseif ($action -in @('status', 'show')) { @('--team', '--json', '--framed') }
+                elseif ($action -eq 'search') { @('--team', '--project', '--kind', '--limit', '--include-unverified', '--verified-only', '--re', '--json', '--framed') }
+                elseif ($action -eq 'verify') { @('--team', '--json') }
+                elseif ($action -eq 'retract') { @('--team', '--reason', '--json') }
+                elseif ($action -eq 'queue') { @('list', 'approve', 'drop', 'edit', '--team', '--all', '--summary', '--body', '--topic', '--kind', '--json', '--framed') }
+                elseif ($action -eq 'leave') { @('--team', '--purge', '--json') }
+                elseif ($action -eq 'import-repo') { @('--team', '--json') }
                 else { @() }
             }
             'show' {
@@ -1050,37 +1022,16 @@ Register-ArgumentCompleter -Native -CommandName deja -ScriptBlock {
                 else { @('--json', '--harness', '--offset', '--limit') }
             }
             'update' { @('--force', '--refresh-plugins') }
-            'wip' { @('--json') }
             'log' { @('--last', '--json', '--jsonl') }
-            'view' {
-                if ($previous -eq '--out') { @() }
-                else { @('--out', '--no-open') }
-            }
-            'recap' {
-                if ($previous -in @('--since', '--limit')) { @() }
-                else { @('--since', '--limit', '--json') }
-            }
-            { $_ -in @('files', 'how') } {
-                if ($previous -in @('--project', '--limit')) { @() }
-                else { @('--project', '--all-projects', '--limit', '--json') }
-            }
-            'trail' {
-                if ($previous -eq '--harness') { $harnesses }
+            'how' {
+                if ($previous -eq '--scope') { @('all', 'personal', 'team') }
                 elseif ($previous -in @('--project', '--limit')) { @() }
-                else { @('--project', '--all-projects', '--harness', '--limit', '--json') }
+                else { @('--project', '--all-projects', '--scope', '--limit', '--json') }
             }
-            'promote' {
-                if ($previous -eq '--state') { $noteStates }
-                elseif ($previous -in @('--note', '--tag', '--to')) { @() }
-                else { @('--state', '--note', '--tag', '--to', '--repo') }
-            }
-            'friction' {
-                if ($previous -in @('--limit', '--settle', '--unsettle')) { @() }
-                else { @('--limit', '--json', '--settle', '--unsettle') }
-            }
-            { $_ -in @('fix', 'tests') } {
-                if ($previous -eq '--limit') { @() }
-                else { @('--limit', '--json') }
+            'fix' {
+                if ($previous -eq '--scope') { @('all', 'personal', 'team') }
+                elseif ($previous -eq '--limit') { @() }
+                else { @('--limit', '--json', '--scope') }
             }
             'init' {
                 if ($previous -eq '--auto-lock') { @() }
@@ -1094,8 +1045,9 @@ Register-ArgumentCompleter -Native -CommandName deja -ScriptBlock {
                 else { @('--context-search', '--http', '--unix-socket', '--connect') }
             }
             'help' { $commands + @('--all') }
-            { $_ -in @('aider', 'brief', 'check', 'ctx', 'embed', 'goose', 'hook-antigravity', 'hook-codewhale', 'hook-embed', 'hook-goose', 'hook-goose-prompt', 'hook-mcp-call', 'hook-plan', 'hook-precompact', 'hook-refresh', 'hook-stop', 'reasonix-ext', 'share', 'sources', 'statusline', 'version', 'warmup', 'warmup-status') } { @() }
-            default { if ($previous -eq '--harness') { $harnesses } elseif ($previous -eq '--role') { $roles } elseif ($previous -eq '--sort') { @('relevance', 'date') } elseif ($previous -in @('--project', '--since', '--session', '--limit')) { @() } else { $defaultOptions } }
+            { $_ -in @('context', 'ctx') } { if ($previous -eq '--scope') { @('all', 'personal', 'team') } else { @('--scope') } }
+            { $_ -in @('embed', 'hook-antigravity', 'hook-codewhale', 'hook-embed', 'hook-goose', 'hook-goose-prompt', 'hook-mcp-call', 'hook-plan', 'hook-precompact', 'hook-refresh', 'hook-stop', 'hook-team-sync', 'reasonix-ext', 'statusline', 'sync-timer', 'version') } { @() }
+            default { if ($previous -eq '--harness') { $harnesses } elseif ($previous -eq '--role') { $roles } elseif ($previous -eq '--sort') { @('relevance', 'date') } elseif ($previous -eq '--scope') { @('all', 'personal', 'team') } elseif ($previous -in @('--project', '--since', '--session', '--limit')) { @() } else { $defaultOptions } }
         }
     }
 

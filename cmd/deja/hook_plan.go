@@ -187,13 +187,6 @@ type planFinding struct {
 	token    string
 }
 
-// indexDamaged is a variable for the same reason indexFormatDirection is: a
-// test can put `check` in front of a damaged store without shipping a way to
-// break one (#2682).
-// indexDamaged is the reason read as a bool, so a test that stubs one cannot
-// put the two into a state the store itself can never be in.
-var indexDamaged = func(dir string) bool { return indexDamageReason(dir) != "" }
-
 // indexDamageReason is the same seam for the sentence doctor prints: which
 // file is not what the manifest says, rather than a summary of every way a
 // store can break (#2695).
@@ -310,8 +303,7 @@ func planFindingsIn(dir, cwd, plan, sessionID string) []string {
 	proseSteps := extractPlanSteps(plan)
 	var extraFindings []planFinding
 	if cwd != "" {
-		extraFindings = append(extraFindings, planRepoMemoryFindings(cwd, plan, proseSteps, pol, seen)...)
-		extraFindings = append(extraFindings, planLocalDecisionFindings(cwd, proseSteps, pol, projects, sessionID, extraFindings, seen)...)
+		extraFindings = append(extraFindings, planLocalDecisionFindings(proseSteps, pol, projects, sessionID, extraFindings, seen)...)
 	}
 	keep := func(meta index.SessionMeta) bool {
 		if sources.HarnessExcluded(meta.Harness) || pol.Ignored(meta.Path, meta.Project) {
@@ -436,65 +428,9 @@ func planFindingsIn(dir, cwd, plan, sessionID string) []string {
 	return lines
 }
 
-func planRepoMemoryFindings(cwd, plan string, proseSteps []string, pol policy.Policy, seen map[string]bool) []planFinding {
-	root := sources.RepoRoot(cwd)
-	if root == "" || !pol.Allows(policy.ActivationAuto, sources.RepoMemoryProject(root)) {
-		return nil
-	}
-	entries, _, err := readRepoMemoryAndNotesPolicy(root, pol)
-	if err != nil || len(entries) == 0 {
-		return nil
-	}
-	ranked := append([]sources.RepoEntry(nil), entries...)
-	sort.SliceStable(ranked, func(i, j int) bool {
-		ri, rj := planDecisionRankKind(ranked[i].Kind), planDecisionRankKind(ranked[j].Kind)
-		if ri != rj {
-			return ri < rj
-		}
-		return ranked[i].Date > ranked[j].Date
-	})
-	var out []planFinding
-	for _, e := range ranked {
-		matched := commandTouchesRepoEntryFiles(plan, e.Files)
-		if !matched {
-			for _, f := range e.Files {
-				if repoEntryMentionsFile(root, f, plan) {
-					matched = true
-					break
-				}
-			}
-		}
-		if !matched {
-			matched = repoEntryMentionsCommand(plan, e.Text)
-		}
-		if !matched {
-			matched = planStepsMatchDecision(proseSteps, e.Text)
-		}
-		if !matched {
-			continue
-		}
-		scope := ""
-		if len(e.Files) > 0 {
-			scope = " (" + strings.Join(e.Files, ", ") + ")"
-		}
-		line := fmt.Sprintf("in %s%s: [%s] %s", repoFileShown, scope, e.Kind, neutralPlanEvidence(clipDecision(e.Text, 240)))
-		tok := "plan:rm:" + shortHash(line)
-		if seen[tok] {
-			continue
-		}
-		seen[tok] = true
-		out = append(out, planFinding{line: line, token: tok})
-		if len(out) >= 2 {
-			break
-		}
-	}
-	return out
-}
-
 // planLocalDecisionFindings matches prose plan steps against project-scoped
 // promoted notes and personal notes before requiring an indexed store.
 func planLocalDecisionFindings(
-	cwd string,
 	proseSteps []string,
 	pol policy.Policy,
 	projects []string,
@@ -565,12 +501,6 @@ func planLocalDecisionFindings(
 		}
 	}
 
-	repoNotes := ""
-	if root := sources.RepoRoot(cwd); root != "" {
-		if np := sources.RepoNotesFile(root); np != "" {
-			repoNotes = filepath.Clean(np)
-		}
-	}
 	notes := append([]model.Session(nil), sources.LoadNotes()...)
 	sort.SliceStable(notes, func(i, j int) bool {
 		if !notes[i].Updated.Equal(notes[j].Updated) {
@@ -583,9 +513,6 @@ func planLocalDecisionFindings(
 			continue
 		}
 		notePath := firstNonEmpty(s.Path, sources.NotesFile())
-		if repoNotes != "" && notePath != "" && filepath.Clean(notePath) == repoNotes {
-			continue
-		}
 		if sources.HarnessExcluded(s.Harness) || pol.Ignored(notePath, s.Project) || !pol.Allows(policy.ActivationAuto, s.Project) {
 			continue
 		}
@@ -1035,7 +962,7 @@ func planFileGuardrailFindings(
 		fullPath := filepath.Join(root, rel)
 		inScope := planScopedMetasForFile(dir, root, fullPath, pol, projects, sessionID)
 		clause := turn0FileGuardrail(dir, root, fullPath, inScope, selfSkip)
-		if clause == "" || strings.HasPrefix(clause, repoDecisionLabel) {
+		if clause == "" {
 			continue
 		}
 		detail := strings.TrimSpace(strings.TrimPrefix(clause, " — "))
@@ -1075,10 +1002,6 @@ func planCoupledFileFindings(
 			continue
 		}
 		if commandTouchesRepoEntryFiles(plan, []string{comp}) || slices.Contains(refs, comp) {
-			continue
-		}
-		pairText := fmt.Sprintf("%s ↔ %s (%d/%d sessions)", rel, comp, coCount, total)
-		if len(orientFilterCoupledByRepoMemory(root, []string{pairText})) == 0 {
 			continue
 		}
 		if planFindingAlreadyCovered(covered, rel, comp) {

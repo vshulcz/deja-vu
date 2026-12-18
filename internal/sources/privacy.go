@@ -10,6 +10,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/vshulcz/deja-vu/internal/model"
 )
@@ -19,25 +21,73 @@ func ExcludePath() string {
 	return filepath.Join(ConfigDir(), "exclude")
 }
 
-// ExclusionPatterns reads the project globs the user excluded from the index.
-func ExclusionPatterns() []string {
-	var out []string
-	read := func(path string) {
+var excludeFileCache struct {
+	mu        sync.Mutex
+	path      string
+	exists    bool
+	size      int64
+	mtimeNano int64
+	lines     []string
+}
+
+func cachedExcludeLines(path string) []string {
+	fi, err := os.Stat(path)
+	exists := err == nil
+	var size, mtimeNano int64
+	var modTime time.Time
+	if exists {
+		size = fi.Size()
+		modTime = fi.ModTime()
+		mtimeNano = modTime.UnixNano()
+	}
+	excludeFileCache.mu.Lock()
+	if excludeFileCache.path == path &&
+		excludeFileCache.exists == exists &&
+		excludeFileCache.size == size &&
+		excludeFileCache.mtimeNano == mtimeNano &&
+		(!exists || time.Since(modTime) > 2*time.Second) {
+		lines := excludeFileCache.lines
+		excludeFileCache.mu.Unlock()
+		return lines
+	}
+	excludeFileCache.mu.Unlock()
+
+	var lines []string
+	if exists {
 		f, err := os.Open(path)
-		if err != nil {
-			return
-		}
-		defer func() { _ = f.Close() }()
-		s := bufio.NewScanner(f)
-		for s.Scan() {
-			line := strings.TrimSpace(s.Text())
-			if line != "" && !strings.HasPrefix(line, "#") {
-				out = append(out, strings.ToLower(line))
+		if err == nil {
+			defer func() { _ = f.Close() }()
+			s := bufio.NewScanner(f)
+			for s.Scan() {
+				line := strings.TrimSpace(s.Text())
+				if line != "" && !strings.HasPrefix(line, "#") {
+					lines = append(lines, strings.ToLower(line))
+				}
 			}
 		}
 	}
-	read(ExcludePath())
-	for pattern := range strings.SplitSeq(os.Getenv("DEJA_EXCLUDE_PROJECTS"), ",") {
+	if !exists || time.Since(modTime) > 2*time.Second {
+		excludeFileCache.mu.Lock()
+		excludeFileCache.path = path
+		excludeFileCache.exists = exists
+		excludeFileCache.size = size
+		excludeFileCache.mtimeNano = mtimeNano
+		excludeFileCache.lines = lines
+		excludeFileCache.mu.Unlock()
+	}
+	return lines
+}
+
+// ExclusionPatterns reads the project globs the user excluded from the index.
+func ExclusionPatterns() []string {
+	cached := cachedExcludeLines(ExcludePath())
+	env := os.Getenv("DEJA_EXCLUDE_PROJECTS")
+	if env == "" {
+		return append([]string(nil), cached...)
+	}
+	out := make([]string, len(cached), len(cached)+4)
+	copy(out, cached)
+	for pattern := range strings.SplitSeq(env, ",") {
 		if pattern = strings.TrimSpace(pattern); pattern != "" {
 			out = append(out, strings.ToLower(pattern))
 		}
@@ -72,9 +122,17 @@ const harnessExcludePrefix = "harness:"
 // (NewExcluder leaves it out).
 func ExcludedHarnesses() map[string]bool {
 	out := map[string]bool{}
-	for _, pattern := range ExclusionPatterns() {
+	for _, pattern := range cachedExcludeLines(ExcludePath()) {
 		if name, ok := strings.CutPrefix(pattern, harnessExcludePrefix); ok {
 			if name = strings.ToLower(strings.TrimSpace(name)); name != "" {
+				out[name] = true
+			}
+		}
+	}
+	for pattern := range strings.SplitSeq(os.Getenv("DEJA_EXCLUDE_PROJECTS"), ",") {
+		pattern = strings.ToLower(strings.TrimSpace(pattern))
+		if name, ok := strings.CutPrefix(pattern, harnessExcludePrefix); ok {
+			if name = strings.TrimSpace(name); name != "" {
 				out[name] = true
 			}
 		}
@@ -87,8 +145,13 @@ func ExcludedHarnesses() map[string]bool {
 	return out
 }
 
+// HarnessExcludedIn reports whether name is in an already-loaded ExcludedHarnesses map.
+func HarnessExcludedIn(excluded map[string]bool, name string) bool {
+	return len(excluded) > 0 && excluded[strings.ToLower(name)]
+}
+
 // HarnessExcluded reports whether this store is one of them.
-func HarnessExcluded(name string) bool { return ExcludedHarnesses()[strings.ToLower(name)] }
+func HarnessExcluded(name string) bool { return HarnessExcludedIn(ExcludedHarnesses(), name) }
 
 // Excluder answers exclusion questions from patterns read once. Sync imports
 // ask per record, and re-opening the exclude file for each one costs seconds

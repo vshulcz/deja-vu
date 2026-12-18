@@ -18,7 +18,7 @@ var dailyTips = []string{
 	"tip: `deja blame <file>:<line>` names the session that wrote that line",
 	"tip: `deja fix \"<error text>\"` shows what was run after that error before",
 	"tip: `deja how <what>` lists the commands this project actually ran for it",
-	"tip: `deja view` opens your sessions, recalls and notes as one local page",
+	"tip: `deja orient` lists active projects, recent sessions and settled notes",
 }
 
 // tipInterval is how long one tip stands before the next may be shown.
