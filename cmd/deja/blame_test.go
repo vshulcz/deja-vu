@@ -1179,6 +1179,120 @@ func TestBlameLineNamesTheSessionBehindTheLine(t *testing.T) {
 	}
 }
 
+func TestBlameLineAfterRenameAndPathReuse(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not available")
+	}
+	repo := filepath.Join(hermeticEnv(t), "app")
+	if err := os.MkdirAll(filepath.Join(repo, "src"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(repo)
+	t.Setenv("GIT_AUTHOR_DATE", "2026-07-12T10:00:00Z")
+	t.Setenv("GIT_COMMITTER_DATE", "2026-07-12T10:00:00Z")
+	git := func(args ...string) string {
+		t.Helper()
+		return runTestGit(t, repo, args...)
+	}
+	write := func(path, text string) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	store := filepath.Join(os.Getenv("DEJA_CLAUDE_ROOT"), encodeClaudeDirForTest(repo))
+	if err := os.MkdirAll(store, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	record := func(id, stamp, tool, prompt string, input map[string]string) {
+		t.Helper()
+		var records bytes.Buffer
+		enc := json.NewEncoder(&records)
+		for _, msg := range []struct {
+			role    string
+			content any
+		}{
+			{"user", prompt},
+			{"assistant", []any{map[string]any{
+				"type": "tool_use", "name": tool, "input": input,
+			}}},
+		} {
+			if err := enc.Encode(map[string]any{
+				"type": msg.role, "sessionId": id, "timestamp": stamp, "cwd": repo,
+				"message": map[string]any{"role": msg.role, "content": msg.content},
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		write(filepath.Join(store, id+".jsonl"), records.String())
+	}
+	check := func(path, commit, session string) {
+		t.Helper()
+		out, err := captureRun(t, "blame", "--attribution", "--json", path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got lineAnswerJSON
+		if err := json.Unmarshal([]byte(out), &got); err != nil {
+			t.Fatalf("blame %s: %v\n%s", path, err, out)
+		}
+		if got.Commit == nil || got.Commit.SHA != commit {
+			t.Fatalf("blame %s: want commit %s, got %s", path, commit, out)
+		}
+		if session == "" {
+			if got.Attributed || got.Session != nil {
+				t.Fatalf("blame %s: want no session attribution, got %s", path, out)
+			}
+		} else if !got.Attributed || got.Session == nil || got.Session.ID != session {
+			t.Fatalf("blame %s: want session %s, got %s", path, session, out)
+		}
+	}
+
+	const (
+		oldID           = "aaaa0001-0000-4000-8000-000000000001"
+		replacementID   = "bbbb0002-0000-4000-8000-000000000002"
+		before          = "var retryDelaySeconds = 10"
+		after           = "var retryDelaySeconds = 20"
+		originalTime    = "2026-07-10T10:00:00Z"
+		replacementTime = "2026-07-11T10:00:00Z"
+	)
+	a := filepath.Join(repo, "src", "a.go")
+	git("init", "-q")
+	write(a, "package src\n\n"+before+"\n")
+	git("add", "src/a.go")
+	git("commit", "-qm", "add retry settings")
+	record(oldID, originalTime, "Edit", "Increase the retry delay", map[string]string{
+		"file_path": a, "old_string": before, "new_string": after,
+	})
+	write(a, "package src\n\n"+after+"\n")
+	git("commit", "-aqm", "increase retry delay")
+	editCommit := git("rev-parse", "HEAD")
+	if err := index.Ensure(index.DefaultDir(), "", true, nil); err != nil {
+		t.Fatal(err)
+	}
+	check("src/a.go:3", editCommit, oldID)
+
+	git("mv", "src/a.go", "src/b.go")
+	git("commit", "-qm", "move retry settings")
+	const replacement = "package src\n\nvar maximumQueueDepth = 128\n"
+	record(replacementID, replacementTime, "Write", "Add queue settings", map[string]string{
+		"file_path": a, "content": replacement,
+	})
+	// This extra line was added by hand and has no corresponding session.
+	write(a, replacement+"var defaultQueueBatchSize = 32\n")
+	git("add", "src/a.go")
+	git("commit", "-qm", "add queue settings")
+	replacementCommit := git("rev-parse", "HEAD")
+	if err := index.Ensure(index.DefaultDir(), "", true, nil); err != nil {
+		t.Fatal(err)
+	}
+	check("src/a.go:3", replacementCommit, replacementID)
+	check("src/a.go:4", replacementCommit, "")
+	// Git follows the rename to the original commit. Session attribution
+	// looks for records under b.go, so the edit recorded at a.go is absent.
+	check("src/b.go:3", editCommit, "")
+}
+
 // `deja blame internal/pool/pool.go` in one checkout listed other repos'
 // pool.go sessions in among its own. A path names a file in this checkout;
 // the others are counted and left to --all-projects.
