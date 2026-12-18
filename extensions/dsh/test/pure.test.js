@@ -274,12 +274,41 @@ test("the CLI's auto file stands the package's recall down", () => {
 // The registration decision on its own: the cases above cannot see the tools,
 // because registering them needs the dsh-tools peer the host provides.
 test("contributions fills the gaps and never repeats the installer", () => {
-  assert.deepEqual(contributions({}, {}), { tools: true, command: true, recall: true });
-  assert.deepEqual(contributions({ command: true }, {}), { tools: false, command: false, recall: true });
-  assert.deepEqual(contributions({ command: true, auto: true }, {}), { tools: false, command: false, recall: false });
-  assert.deepEqual(contributions({ auto: true }, {}), { tools: true, command: true, recall: false });
-  assert.deepEqual(contributions({}, { autoRecall: false }), { tools: true, command: true, recall: false });
-  assert.deepEqual(contributions(undefined, undefined), { tools: true, command: true, recall: true });
+  assert.deepEqual(contributions({}, {}), { tools: true, command: true, recall: true, fileNotes: true, failureNotes: true });
+  assert.deepEqual(contributions({ command: true }, {}), { tools: false, command: false, recall: true, fileNotes: true, failureNotes: true });
+  assert.deepEqual(contributions({ command: true, auto: true }, {}), { tools: false, command: false, recall: false, fileNotes: false, failureNotes: false });
+  assert.deepEqual(contributions({ auto: true }, {}), { tools: true, command: true, recall: false, fileNotes: false, failureNotes: false });
+  assert.deepEqual(contributions({ auto: true }, { autoFileNotes: true, autoFailureNotes: true }), { tools: true, command: true, recall: false, fileNotes: false, failureNotes: false });
+  assert.deepEqual(contributions({}, { autoRecall: false }), { tools: true, command: true, recall: false, fileNotes: false, failureNotes: false });
+  assert.deepEqual(contributions({}, { autoRecall: false, autoFileNotes: true }), { tools: true, command: true, recall: false, fileNotes: true, failureNotes: false });
+  assert.deepEqual(contributions({}, { autoRecall: false, autoFailureNotes: true }), { tools: true, command: true, recall: false, fileNotes: false, failureNotes: true });
+  assert.deepEqual(contributions({}, { autoRecall: false, autoFileNotes: true, autoFailureNotes: true }), { tools: true, command: true, recall: false, fileNotes: true, failureNotes: true });
+  assert.deepEqual(contributions({}, { autoFileNotes: false }), { tools: true, command: true, recall: true, fileNotes: false, failureNotes: true });
+  assert.deepEqual(contributions({}, { autoFailureNotes: false }), { tools: true, command: true, recall: true, fileNotes: true, failureNotes: false });
+  assert.deepEqual(contributions(undefined, undefined), { tools: true, command: true, recall: true, fileNotes: true, failureNotes: true });
+});
+
+test("autoFileNotes and autoFailureNotes stay wired when autoRecall is off", () => {
+  const withNotes = withDSHHome([], () => {
+    const ctx = fakeCtx();
+    const events = [];
+    ctx.on = (name) => events.push(name);
+    apply(ctx, { autoRecall: false, autoFileNotes: true });
+    return { events };
+  });
+  assert.ok(withNotes.events.includes("tools/post-execute"), "tools/post-execute should be wired");
+  assert.ok(!withNotes.events.includes("systemPrompt/context"), "prompt recall should stay off");
+  assert.ok(!withNotes.events.includes("session/created"), "session hooks should stay off");
+  assert.ok(!withNotes.events.includes("session/disposed"), "session hooks should stay off");
+
+  const withAllOff = withDSHHome([], () => {
+    const ctx = fakeCtx();
+    const events = [];
+    ctx.on = (name) => events.push(name);
+    apply(ctx, { autoRecall: false });
+    return { events };
+  });
+  assert.ok(!withAllOff.events.includes("tools/post-execute"), "autoRecall:false alone disables tool notes");
 });
 
 // The point of action `deja install dsh-auto` wires: a read, edit or write gets
