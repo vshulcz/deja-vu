@@ -1692,15 +1692,15 @@ func TestRestoreSkipsFailedClaudeEditAndKeepsConfirmedAndPending(t *testing.T) {
 	}
 
 	// An edit without a tool_result remains recorded and exportable.
-	if err := os.WriteFile(filepath.Join(store, "s2.jsonl"),
+	if err = os.WriteFile(filepath.Join(store, "s2.jsonl"),
 		[]byte(editCall("s2", "toolu_pending", "func pendingOld() {}", "func pendingNew() {}", 5*time.Minute)), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := index.Ensure(dir, "", true, nil); err != nil {
+	if err = index.Ensure(dir, "", true, nil); err != nil {
 		t.Fatal(err)
 	}
 	var listWithPending bytes.Buffer
-	if err := runRestore(dir, []string{"main.go"}, &listWithPending); err != nil {
+	if err = runRestore(dir, []string{"main.go"}, &listWithPending); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(listWithPending.String(), "2 replaced spans recorded for main.go") {
@@ -1708,7 +1708,7 @@ func TestRestoreSkipsFailedClaudeEditAndKeepsConfirmedAndPending(t *testing.T) {
 	}
 	outPending := filepath.Join(tmp, "pending.go")
 	var exportPending bytes.Buffer
-	if err := runRestore(dir, []string{"main.go", "--span", "1", "-o", outPending}, &exportPending); err != nil {
+	if err = runRestore(dir, []string{"main.go", "--span", "1", "-o", outPending}, &exportPending); err != nil {
 		t.Fatal(err)
 	}
 	gotPending, err := os.ReadFile(outPending)
