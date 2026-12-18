@@ -49,7 +49,7 @@ func TestTheHarnessFilterCountsEveryHarness(t *testing.T) {
 	}
 	// And it points somewhere for the rest rather than pretending to be a
 	// closed list.
-	if !strings.Contains(got, "deja sources") {
+	if !strings.Contains(got, "deja doctor --sources") {
 		t.Errorf("the filter does not say where the rest are listed: %q", got)
 	}
 }
@@ -2244,31 +2244,6 @@ func TestHookToolMentionsFileAndRepoMemoryScoping(t *testing.T) {
 	}
 	if !mentionsFile("/Users/x/goprojects/deja-vu/cmd/deja/help_commands.go", "help_commands returned an error") {
 		t.Error("mentionsFile should match specific stem 'help_commands'")
-	}
-	root := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(root, ".git"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := sources.AddRepoEntries(root, []sources.RepoEntry{
-		{
-			ID:    "e1",
-			Date:  "2026-11-01",
-			Kind:  "gotcha",
-			Text:  "cursor-state-vscdb-too-large.html needs synced table headers",
-			Files: []string{"docs/guide/cursor-state-vscdb-too-large.html"},
-		},
-	}); err != nil {
-		t.Fatal(err)
-	}
-	targetGo := filepath.Join(root, "cmd", "deja", "rules_candidates.go")
-	if err := os.MkdirAll(filepath.Dir(targetGo), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(targetGo, []byte("package main\ntype state struct{}\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if got := repoMemoryDecisionForFile(root, targetGo, []string{"state"}, policy.Load()); got != "" {
-		t.Errorf("repoMemoryDecisionForFile cross-matched file-scoped entry onto unrelated Go file: %q", got)
 	}
 }
 

@@ -179,8 +179,7 @@ func rulesFileFor(harness string) rulesFile {
 		return rulesFile{path: p, root: sources.HermesHome(), existing: true}
 	case "aider":
 		// The read-only file install lists under read:, re-read on every
-		// message (stand on 0.86.2); `deja aider` keeps the block when it
-		// refreshes the rest. The file sits in deja's own config directory,
+		// message (stand on 0.86.2). The file sits in deja's own config directory,
 		// which exists as soon as deja keeps a tombstone or a lock, so the
 		// directory says nothing about aider: the file does, since install
 		// writes it and uninstall removes it (#5052).

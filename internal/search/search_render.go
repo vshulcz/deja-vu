@@ -232,6 +232,7 @@ func Print(w io.Writer, hits []Hit, o Options) {
 			Capped:         o.Capped,
 			Withheld:       o.PolicyWithheld,
 			Hits:           hits,
+			TeamCards:      o.TeamCards,
 			Fuzzy:          o.Fuzzy,
 			Stemmed:        o.Stemmed,
 			Semantic:       o.Semantic,

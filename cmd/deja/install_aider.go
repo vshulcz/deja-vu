@@ -1,20 +1,14 @@
 package main
 
 import (
-	"bytes"
-	"context"
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
-	"os/signal"
 	"path"
 	"path/filepath"
 	"slices"
 	"strings"
-	"syscall"
 
-	"github.com/vshulcz/deja-vu/internal/proc"
 	"github.com/vshulcz/deja-vu/internal/sources"
 )
 
@@ -453,7 +447,7 @@ func restoreAiderRead(lines []string, was string) ([]string, bool) {
 // runs plain `aider` therefore sees this text in every session — driven through
 // the real interface, "No matching history yet." read as "deja has nothing",
 // when what it means is "nothing has refreshed this".
-const aiderPlaceholder = "No matching history yet — start aider as `deja aider` and this file fills with what this project already knows.\n"
+const aiderPlaceholder = "No matching history yet — list project dirs in DEJA_AIDER_ROOTS to index .aider.chat.history.md.\n"
 
 func aiderContextBody(dir string) string {
 	// In-process rather than shelling out to hook-context: the wrapper stands
@@ -500,112 +494,7 @@ func withAiderRules(body, old string) string {
 // the machine reads the same file, and a lead saying "this project's" handed
 // one project's sessions to another as its own (#4328).
 func aiderLeadFor(cwd string) string {
-	return "The sessions below are from the recent history of " + cwd + ", where `deja aider` started this aider. " +
+	return "The sessions below are from the recent history of " + cwd + ". " +
 		"If the user is working there and any is relevant to what they ask next, say so and use it. " +
 		"If it genuinely helps, tell the user in one short line what was recalled; otherwise do not mention it.\n"
-}
-
-// cmdAider refreshes the context file and then becomes aider. Everything after
-// the subcommand belongs to aider, including flags deja also has.
-func cmdAider(dir string, rest []string, sourceInstance string) error {
-	// `deja aider` with nothing after it is ambiguous, and the harmless
-	// reading is the right default: search for the word rather than start
-	// an editor the user did not ask for.
-	if len(rest) == 0 {
-		return cmdSearch(dir, []string{"aider"}, sourceInstance)
-	}
-	// aider writes its history at the git root it runs in, where nothing
-	// else would look for it: note the project so the next index reads it
-	// (#4326).
-	if wd, err := os.Getwd(); err == nil {
-		root := gitRootOf(filepath.Join(wd, ".aider.chat.history.md"))
-		if root == "" {
-			root = wd
-		}
-		if err := sources.RecordAiderProject(root); err != nil {
-			fmt.Fprintf(os.Stderr, "deja: could not note this project for indexing: %v\n", err)
-		}
-	}
-	// Every `deja aider` running holds this, so the last one out knows it is
-	// the last; taken before the digest is written, so one starting while
-	// another restores the placeholder writes after it.
-	done, held := holdAiderRun(aiderContextPath() + ".lock")
-	body := aiderContextBody(dir)
-	if err := writeAiderContext(body); err != nil {
-		// A failed recall is not a reason to keep the user out of their editor.
-		fmt.Fprintf(os.Stderr, "deja: could not refresh recall: %v\n", err)
-	} else if n := aiderRecallCount(); n > 0 {
-		// The digest lands silently inside aider's read-only files, so this
-		// line is the only thing telling the user memory is in there.
-		fmt.Fprintf(os.Stderr, "deja: recalled %d past sessions into aider's read-only context\n", n)
-	}
-	// The config points every aider on the machine at this one file, so the
-	// digest leaves with the aider it was built for: plain aider started next,
-	// in any project, reads the placeholder rather than this project's sessions
-	// as its own (#4328). Only once no other `deja aider` is running: two in
-	// one project write the same digest, and the first out took it from the
-	// one still running. Without a lock, only while the file is still ours.
-	defer func() {
-		restore := func() {
-			if b, err := os.ReadFile(aiderContextPath()); err == nil && string(b) != aiderPlaceholder {
-				_ = writeAiderContext(aiderPlaceholder)
-			}
-		}
-		if held {
-			done(restore)
-		} else if b, err := os.ReadFile(aiderContextPath()); err == nil && string(b) == body {
-			restore()
-		}
-	}()
-	bin, err := exec.LookPath("aider")
-	if err != nil {
-		return fmt.Errorf("aider is not on PATH: %w", err)
-	}
-	args := rest
-	if wd, err := os.Getwd(); err == nil {
-		if extra, stop, ok := startAiderLive(dir, rest, wd, body); ok {
-			defer stop()
-			args = append(slices.Clone(rest), extra...)
-		} else {
-			args = append(slices.Clone(rest), aiderReadArgs(rest, wd, aiderContextPath())...)
-		}
-	}
-	cmd := proc.InteractiveCommandContext(context.Background(), bin, args...)
-	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
-	return runOutlivingSignals(cmd)
-}
-
-// runOutlivingSignals runs a wrapped harness and waits for it whatever signal
-// arrives, so the wrapper's cleanup still runs. Ctrl-C reaches the whole
-// foreground group and is the harness's own key for stopping a reply; left to
-// its default it ended this process instead, and the file kept the digest. A
-// SIGTERM or a closed terminal ended it too, and left the harness running with
-// nobody waiting on it: those go on to the harness, and this waits for it to
-// exit.
-func runOutlivingSignals(cmd *exec.Cmd) error {
-	sig := make(chan os.Signal, 1)
-	signal.Notify(sig, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
-	defer func() {
-		signal.Stop(sig)
-		close(sig)
-	}()
-	if err := cmd.Start(); err != nil {
-		return err
-	}
-	go func() {
-		for s := range sig {
-			if s != os.Interrupt {
-				_ = cmd.Process.Signal(s)
-			}
-		}
-	}()
-	return cmd.Wait()
-}
-
-func aiderRecallCount() int {
-	b, err := os.ReadFile(aiderContextPath())
-	if err != nil {
-		return 0
-	}
-	return bytes.Count(b, []byte("\n  - Session:"))
 }

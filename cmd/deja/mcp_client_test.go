@@ -7,12 +7,10 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"slices"
 	"strings"
 	"testing"
 
 	"github.com/vshulcz/deja-vu/internal/index"
-	"github.com/vshulcz/deja-vu/internal/sources"
 )
 
 func TestMCPClientInitializePreservesFields(t *testing.T) {
@@ -176,13 +174,6 @@ func TestMCPSharedInitializeRegistersRepoAndClearsStaleCwd(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(repo, ".git"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.MkdirAll(filepath.Join(repo, ".deja"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	memPath := filepath.Join(repo, ".deja", "memory.jsonl")
-	if err := os.WriteFile(memPath, []byte(`{"id":"1","title":"synthetic rule","text":"use helper"}`+"\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
 	t.Chdir(other)
 	dir := index.DefaultDir()
 	sess := newMCPClientSession("")
@@ -197,13 +188,6 @@ func TestMCPSharedInitializeRegistersRepoAndClearsStaleCwd(t *testing.T) {
 	}
 	if got := mcpWorkingDirFor(sess); got != filepath.Clean(repo) {
 		t.Fatalf("session cwd = %q, want %q", got, filepath.Clean(repo))
-	}
-	absMem, err := filepath.Abs(memPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if files := sources.RepoMemoryFiles(); !slices.Contains(files, absMem) {
-		t.Fatalf("RepoMemoryFiles() = %v, missing registered %q", files, absMem)
 	}
 	withoutCwd, err := json.Marshal(map[string]any{
 		"clientInfo": map[string]string{"name": "synthetic-client"},

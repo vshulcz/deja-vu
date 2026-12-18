@@ -37,9 +37,6 @@ func promotedNoteID(s model.Session) string {
 const notesLifecycleMemoMax = 16
 
 var (
-	repoNotesPathMemoMu sync.Mutex
-	repoNotesPathMemo   = map[string]string{}
-
 	promotedNotesMemoMu    sync.Mutex
 	promotedNotesMemoStamp string
 	promotedNotesMemo      []sources.PromotedNote
@@ -70,34 +67,9 @@ func notesFileStamp(path string) string {
 	return stamp
 }
 
-func cachedRepoNotesFile() string {
-	repoEnv := os.Getenv("DEJA_REPO_DIR")
-	cwd, err := os.Getwd()
-	if err != nil {
-		cwd = ""
-	}
-	key := repoEnv + "\x00" + cwd + "\x00" + sources.Home()
-	repoNotesPathMemoMu.Lock()
-	if rp, ok := repoNotesPathMemo[key]; ok {
-		repoNotesPathMemoMu.Unlock()
-		return rp
-	}
-	repoNotesPathMemoMu.Unlock()
-
-	rp := sources.RepoNotesFile("")
-	repoNotesPathMemoMu.Lock()
-	if len(repoNotesPathMemo) >= notesLifecycleMemoMax {
-		clear(repoNotesPathMemo)
-	}
-	repoNotesPathMemo[key] = rp
-	repoNotesPathMemoMu.Unlock()
-	return rp
-}
-
 func notesCacheStamp() string {
 	personal := sources.NotesFile()
-	repo := cachedRepoNotesFile()
-	return personal + ":" + notesFileStamp(personal) + "|" + repo + ":" + notesFileStamp(repo)
+	return personal + ":" + notesFileStamp(personal)
 }
 
 func cachedPromotedNotes() []sources.PromotedNote {

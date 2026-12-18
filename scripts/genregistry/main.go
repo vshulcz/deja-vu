@@ -358,10 +358,27 @@ func writeSitemap(registryPages []string) error {
 		return herr
 	}
 	text = dedupe(text)
-	if derr := refreshDateModified(); derr != nil {
+	dater, derr := docsdate.New(".")
+	if derr != nil {
 		return derr
 	}
-	text, err = refreshLastmod(text)
+	defer func() { _ = dater.Close() }()
+	days := map[string]string{}
+	dayOf := func(file string) (string, error) {
+		if day, ok := days[file]; ok {
+			return day, nil
+		}
+		day, lerr := lastChanged(dater, file)
+		if lerr != nil {
+			return "", lerr
+		}
+		days[file] = day
+		return day, nil
+	}
+	if modErr := refreshDateModified(dayOf); modErr != nil {
+		return modErr
+	}
+	text, err = refreshLastmodWith(text, dayOf)
 	if err != nil {
 		return err
 	}
@@ -408,13 +425,19 @@ func refreshLastmod(text string) (string, error) {
 		return text, err
 	}
 	defer func() { _ = d.Close() }()
+	return refreshLastmodWith(text, func(file string) (string, error) {
+		return lastChanged(d, file)
+	})
+}
+
+func refreshLastmodWith(text string, dayOf func(string) (string, error)) (string, error) {
 	var first error
 	out := locRe.ReplaceAllStringFunc(text, func(m string) string {
 		loc := locRe.FindStringSubmatch(m)[1]
-		day, err := lastChanged(d, sitemapFile(loc))
-		if err != nil {
+		day, lerr := dayOf(sitemapFile(loc))
+		if lerr != nil {
 			if first == nil {
-				first = err
+				first = lerr
 			}
 			return m
 		}
@@ -435,28 +458,23 @@ var (
 // the sitemap gives it. The two used to disagree by up to four weeks, because
 // dateModified was typed once and never touched again; it lives in <head>, so
 // writing it does not move the content date it is read from.
-func refreshDateModified() error {
-	d, err := docsdate.New(".")
-	if err != nil {
-		return err
-	}
-	defer func() { _ = d.Close() }()
+func refreshDateModified(dayOf func(string) (string, error)) error {
 	for _, glob := range []string{"docs/guide/*.html", "docs/zh/guide/*.html", "docs/ru/guide/*.html"} {
 		pages, err := filepath.Glob(filepath.FromSlash(glob))
 		if err != nil {
 			return err
 		}
 		for _, page := range pages {
-			b, err := os.ReadFile(page)
-			if err != nil {
-				return err
+			b, rerr := os.ReadFile(page)
+			if rerr != nil {
+				return rerr
 			}
 			if !modifiedRe.Match(b) {
 				continue
 			}
-			day, err := lastChanged(d, filepath.ToSlash(page))
-			if err != nil {
-				return err
+			day, derr := dayOf(filepath.ToSlash(page))
+			if derr != nil {
+				return derr
 			}
 			if m := publishedRe.FindSubmatch(b); len(m) > 1 && string(m[1]) > day {
 				day = string(m[1])

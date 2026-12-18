@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"encoding/json"
 	"io"
@@ -8,10 +9,12 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/vshulcz/deja-vu/internal/atomicfile"
 	"github.com/vshulcz/deja-vu/internal/cjkfold"
 	"github.com/vshulcz/deja-vu/internal/digest"
 	"github.com/vshulcz/deja-vu/internal/hookengine"
@@ -351,19 +354,12 @@ func pinExtractedLiveRule(dir, cwd, sessionID, ruleText string, extraSyms ...str
 		Date:  time.Now().UTC().Format("2006-01-02"),
 		From:  from,
 	}
-	var targets []string
-	if root := repoMemoryAutoRoot(cwd); root != "" {
-		targets = append(targets, filepath.Join(root, ".deja", "live_rules.jsonl"))
-	}
 	effDir := dir
 	if effDir == "" {
 		effDir = index.DefaultDir()
 	}
 	if effDir != "" {
-		targets = append(targets, filepath.Join(effDir, "live_rules.jsonl"))
-	}
-	for _, target := range targets {
-		appendLiveRule(target, entry, syms)
+		appendLiveRuleWithRepo(filepath.Join(effDir, "live_rules.jsonl"), entry, syms, liveRuleRepoKey(cwd))
 	}
 }
 
@@ -638,18 +634,15 @@ func rulePromptSharesTopic(asked, text string, symbols, files []string) bool {
 	return false
 }
 
-func liveRuleStorePaths(dir, cwd string) (effDir string, paths []string) {
-	effDir = dir
+func liveRuleStorePaths(dir string) []string {
+	effDir := dir
 	if effDir == "" {
 		effDir = index.DefaultDir()
 	}
-	if root := repoMemoryAutoRoot(cwd); root != "" {
-		paths = append(paths, filepath.Join(root, ".deja", "live_rules.jsonl"))
+	if effDir == "" {
+		return nil
 	}
-	if effDir != "" {
-		paths = append(paths, filepath.Join(effDir, "live_rules.jsonl"))
-	}
-	return effDir, paths
+	return []string{filepath.Join(effDir, "live_rules.jsonl")}
 }
 
 func formatStandingRuleLine(e sources.RepoEntry) string {
@@ -668,7 +661,8 @@ func spawnFileMatchedLiveRulesBlock(dir, cwd, sessionID, text string) string {
 	if len(askedPaths) == 0 {
 		return ""
 	}
-	effDir, paths := liveRuleStorePaths(dir, cwd)
+	paths := liveRuleStorePaths(dir)
+	repoKey := liveRuleRepoKey(cwd)
 	seenID := map[string]bool{}
 	seenLine := map[string]bool{}
 	var lines []string
@@ -678,13 +672,13 @@ func spawnFileMatchedLiveRulesBlock(dir, cwd, sessionID, text string) string {
 			if e.Text == "" || (e.ID != "" && seenID[e.ID]) || isMalformedStandingRuleText(e.Text) {
 				continue
 			}
+			isSameSession := sessionID != "" && e.From == sessionID
+			isSameRepo := repoKey != "" && rec.Repo != "" && sameLiveRuleRepo(rec.Repo, repoKey)
+			if !isSameSession && !isSameRepo {
+				continue
+			}
 			if e.ID != "" {
 				seenID[e.ID] = true
-			}
-			isSameSession := sessionID != "" && e.From == sessionID
-			isProjectFile := effDir == "" || p != filepath.Join(effDir, "live_rules.jsonl")
-			if !isSameSession && !isProjectFile {
-				continue
 			}
 			if isEphemeralRuleTarget(e.Files, e.Text, text) {
 				continue
@@ -710,7 +704,8 @@ func sessionStandingRuleLine(dir, cwd, sessionID, asked string, seen map[string]
 	if liveRulesDisabled() {
 		return "", ""
 	}
-	effDir, paths := liveRuleStorePaths(dir, cwd)
+	paths := liveRuleStorePaths(dir)
+	repoKey := liveRuleRepoKey(cwd)
 	askedPaths, _ := extractLiveRulePathsAndSymbols(cwd, asked)
 	prevAsst := ""
 	if len(prevAssistant) > 0 {
@@ -720,15 +715,18 @@ func sessionStandingRuleLine(dir, cwd, sessionID, asked string, seen map[string]
 	for _, p := range paths {
 		for _, rec := range slices.Backward(readLiveRuleRecords(p)) {
 			e := rec.RepoEntry
-			if e.Text == "" || seenID[e.ID] || isMalformedStandingRuleText(e.Text) {
+			if e.Text == "" || isMalformedStandingRuleText(e.Text) {
+				continue
+			}
+			isSameSession := sessionID != "" && e.From == sessionID
+			isSameRepo := repoKey != "" && rec.Repo != "" && sameLiveRuleRepo(rec.Repo, repoKey)
+			if !isSameSession && !isSameRepo {
+				continue
+			}
+			if seenID[e.ID] {
 				continue
 			}
 			seenID[e.ID] = true
-			isSameSession := sessionID != "" && e.From == sessionID
-			isProjectFile := effDir == "" || p != filepath.Join(effDir, "live_rules.jsonl")
-			if !isSameSession && !isProjectFile {
-				continue
-			}
 			if isEphemeralRuleTarget(e.Files, e.Text, asked) {
 				continue
 			}
@@ -1195,4 +1193,385 @@ var commonCodeDirRoots = map[string]bool{
 	"ui": true, "server": true, "client": true, "core": true, "common": true,
 	"shared": true, "utils": true, "util": true, "models": true, "model": true,
 	"handlers": true, "services": true, "store": true, "stores": true,
+}
+
+var (
+	activeDejaDirMu sync.RWMutex
+	activeDejaDir   string
+)
+
+func setActiveDejaDir(dir string) {
+	activeDejaDirMu.Lock()
+	defer activeDejaDirMu.Unlock()
+	activeDejaDir = dir
+}
+
+func getActiveDejaDir() string {
+	activeDejaDirMu.RLock()
+	defer activeDejaDirMu.RUnlock()
+	return activeDejaDir
+}
+
+func inferRepoKind(text string) string {
+	if _, ok := index.GiveUpLine(text); ok {
+		return "rejected"
+	}
+	low := " " + strings.ToLower(strings.TrimSpace(stripQuotedAndCodeSpans(text))) + " "
+	for _, kw := range []string{
+		" rejected ", " reverted ", " dropped ", " abandoned ",
+		" отказались ", " отбросили ", " откатили ", " не подошёл ", " не подошел ",
+	} {
+		if strings.Contains(low, kw) {
+			return "rejected"
+		}
+	}
+	for _, kw := range []string{
+		" never ", " do not ", " don't ", " must not ", " cannot ", " can't ",
+		" deadlock", " gotcha", " caveat", " breaks ", " fails when ", " fails if ",
+		" никогда ", " нельзя ", " не надо ", " не запускать ", " ломает ", " падает при ",
+	} {
+		if strings.Contains(low, kw) {
+			return "gotcha"
+		}
+	}
+	return "decision"
+}
+
+func stripQuotedAndCodeSpans(s string) string {
+	var b strings.Builder
+	b.Grow(len(s))
+	n := len(s)
+	for i := 0; i < n; {
+		r, sz := utf8.DecodeRuneInString(s[i:])
+		var closeSeq string
+		switch r {
+		case '`':
+			closeSeq = "`"
+		case '"':
+			closeSeq = `"`
+		case '«':
+			closeSeq = "»"
+		case '“':
+			closeSeq = "”"
+		}
+		if closeSeq != "" {
+			lineEnd := n
+			if nl := strings.IndexByte(s[i+sz:], '\n'); nl >= 0 {
+				lineEnd = i + sz + nl
+			}
+			if end := strings.Index(s[i+sz:lineEnd], closeSeq); end >= 0 && end <= 200 {
+				b.WriteByte(' ')
+				i = i + sz + end + len(closeSeq)
+				continue
+			}
+		}
+		b.WriteString(s[i : i+sz])
+		i += sz
+	}
+	return b.String()
+}
+
+type liveRuleRecord struct {
+	sources.RepoEntry
+	Symbols []string
+	Repo    string
+}
+
+func liveRuleRepoKey(cwd string) string {
+	cwd = strings.TrimSpace(cwd)
+	if cwd == "" {
+		return ""
+	}
+	root := strings.TrimSpace(sources.RepoRoot(cwd))
+	if root == "" {
+		root = cwd
+	}
+	cleaned := filepath.Clean(root)
+	if resolved, err := filepath.EvalSymlinks(cleaned); err == nil && resolved != "" {
+		return filepath.Clean(resolved)
+	}
+	return cleaned
+}
+
+func sameLiveRuleRepo(a, b string) bool {
+	a = strings.TrimSpace(a)
+	b = strings.TrimSpace(b)
+	if a == "" || b == "" {
+		return false
+	}
+	ca := filepath.Clean(a)
+	cb := filepath.Clean(b)
+	if ca == cb {
+		return true
+	}
+	if ra, err := filepath.EvalSymlinks(ca); err == nil && ra != "" {
+		ca = filepath.Clean(ra)
+	}
+	if rb, err := filepath.EvalSymlinks(cb); err == nil && rb != "" {
+		cb = filepath.Clean(rb)
+	}
+	return ca == cb
+}
+
+func readLiveRulesFile(p string) []sources.RepoEntry {
+	recs := readLiveRuleRecords(p)
+	out := make([]sources.RepoEntry, 0, len(recs))
+	for _, r := range recs {
+		out = append(out, r.RepoEntry)
+	}
+	return out
+}
+
+func readLiveRuleRecords(p string) []liveRuleRecord {
+	raw, err := os.ReadFile(p)
+	if err != nil {
+		return nil
+	}
+	var out []liveRuleRecord
+	sc := bufio.NewScanner(bytes.NewReader(raw))
+	for sc.Scan() {
+		line := bytes.TrimSpace(sc.Bytes())
+		if len(line) == 0 {
+			continue
+		}
+		var r struct {
+			ID      string   `json:"id"`
+			Kind    string   `json:"kind"`
+			Text    string   `json:"text"`
+			Files   []string `json:"files"`
+			Paths   []string `json:"paths"`
+			Symbols []string `json:"symbols"`
+			Date    string   `json:"date"`
+			From    string   `json:"from"`
+			Repo    string   `json:"repo"`
+		}
+		if json.Unmarshal(line, &r) != nil {
+			continue
+		}
+		if r.Kind == "" {
+			r.Kind = "rule"
+		}
+		if r.Text == "" {
+			continue
+		}
+		files := r.Files
+		if len(files) == 0 {
+			files = r.Paths
+		}
+		var cleanSyms []string
+		for _, s := range r.Symbols {
+			s = strings.TrimSpace(s)
+			if isTechnicalRuleSymbol(s) || (len(s) >= 3 && !isCommonKeyword(strings.ToLower(s)) && latinWord(s)) {
+				cleanSyms = append(cleanSyms, s)
+			}
+		}
+		if len(files) == 0 && len(cleanSyms) == 0 {
+			continue
+		}
+		out = append(out, liveRuleRecord{
+			RepoEntry: sources.RepoEntry{
+				ID:    r.ID,
+				Kind:  r.Kind,
+				Text:  r.Text,
+				Files: files,
+				Date:  r.Date,
+				From:  r.From,
+			},
+			Symbols: cleanSyms,
+			Repo:    r.Repo,
+		})
+	}
+	return dedupeLiveRuleRecords(out)
+}
+
+func dedupeLiveRuleRecords(in []liveRuleRecord) []liveRuleRecord {
+	if len(in) <= 1 {
+		return in
+	}
+	// Walk newest-to-oldest so the newest wording wins while preserving order.
+	keptRev := make([]liveRuleRecord, 0, len(in))
+	for _, cand := range slices.Backward(in) {
+		dup := false
+		for _, prev := range keptRev {
+			if liveRuleDuplicate(cand, prev) {
+				dup = true
+				break
+			}
+		}
+		if !dup {
+			keptRev = append(keptRev, cand)
+		}
+	}
+	out := make([]liveRuleRecord, len(keptRev))
+	for i, r := range keptRev {
+		out[len(keptRev)-1-i] = r
+	}
+	return out
+}
+
+func liveRuleDuplicate(a, b liveRuleRecord) bool {
+	if (a.Repo == "") != (b.Repo == "") || (a.Repo != "" && !sameLiveRuleRepo(a.Repo, b.Repo)) {
+		return false
+	}
+	if a.ID != "" && a.ID == b.ID {
+		return true
+	}
+	if strings.EqualFold(strings.TrimSpace(a.Text), strings.TrimSpace(b.Text)) {
+		return true
+	}
+	ca := canonicalRuleText(a.Text)
+	cb := canonicalRuleText(b.Text)
+	if ca == "" || cb == "" {
+		return false
+	}
+	if ca == cb {
+		return true
+	}
+	if a.Kind != b.Kind || !liveRuleScopeOverlaps(a, b) {
+		return false
+	}
+	tokA, negA := ruleIntentTokens(ca)
+	tokB, negB := ruleIntentTokens(cb)
+	if negA != negB || len(tokA) < 3 || len(tokB) < 3 {
+		return false
+	}
+	inter := 0
+	for t := range tokA {
+		if tokB[t] {
+			inter++
+		}
+	}
+	union := len(tokA) + len(tokB) - inter
+	if union == 0 {
+		return false
+	}
+	if float64(inter)/float64(union) >= 0.75 {
+		return true
+	}
+	return inter >= 4 && float64(inter)/float64(max(len(tokA), len(tokB))) >= 0.65
+}
+
+func liveRuleScopeOverlaps(a, b liveRuleRecord) bool {
+	if len(a.Files) == 0 && len(b.Files) == 0 && len(a.Symbols) == 0 && len(b.Symbols) == 0 {
+		return true
+	}
+	for _, fa := range a.Files {
+		for _, fb := range b.Files {
+			if strings.EqualFold(fa, fb) {
+				return true
+			}
+		}
+	}
+	for _, sa := range a.Symbols {
+		for _, sb := range b.Symbols {
+			if strings.EqualFold(sa, sb) {
+				return true
+			}
+		}
+	}
+	return len(a.Files) == 0 && len(b.Files) == 0
+}
+
+func canonicalRuleText(text string) string {
+	s := strings.TrimSpace(text)
+	for {
+		trimmed := strings.TrimLeft(s, "-*+• \t")
+		if trimmed == s {
+			break
+		}
+		s = trimmed
+	}
+	var b strings.Builder
+	b.Grow(len(s))
+	lastSpace := true
+	for _, r := range strings.ToLower(s) {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) || r == '-' || r == '_' || r == '/' || r == '.' {
+			b.WriteRune(r)
+			lastSpace = false
+		} else if !lastSpace {
+			b.WriteByte(' ')
+			lastSpace = true
+		}
+	}
+	return strings.TrimSpace(b.String())
+}
+
+func ruleIntentTokens(canonical string) (map[string]bool, bool) {
+	tokens := map[string]bool{}
+	hasNeg := false
+	for tok := range strings.FieldsSeq(canonical) {
+		tok = strings.Trim(tok, "._-/")
+		if tok == "" {
+			continue
+		}
+		switch tok {
+		case "not", "never", "avoid", "dont", "don't", "mustn't", "не", "нельзя", "никогда", "запрещено":
+			hasNeg = true
+			tokens[tok] = true
+			continue
+		case "a", "an", "the", "to", "in", "for", "of", "on", "is", "are", "be", "with", "use", "using", "do", "always", "please", "и", "в", "на", "по", "для":
+			continue
+		}
+		if utf8.RuneCountInString(tok) >= 2 {
+			tokens[tok] = true
+		}
+	}
+	return tokens, hasNeg
+}
+
+func appendLiveRule(targetPath string, entry sources.RepoEntry, syms []string) {
+	appendLiveRuleWithRepo(targetPath, entry, syms, "")
+}
+
+func appendLiveRuleWithRepo(targetPath string, entry sources.RepoEntry, syms []string, repo string) {
+	if targetPath == "" || entry.Text == "" {
+		return
+	}
+	if err := os.MkdirAll(filepath.Dir(targetPath), 0o755); err != nil {
+		return
+	}
+	incoming := liveRuleRecord{RepoEntry: entry, Symbols: syms, Repo: repo}
+	existing := readLiveRuleRecords(targetPath)
+	var kept []liveRuleRecord
+	for _, e := range existing {
+		if !liveRuleDuplicate(e, incoming) {
+			kept = append(kept, e)
+		}
+	}
+	kept = append(kept, incoming)
+	if len(kept) > 20 {
+		kept = kept[len(kept)-20:]
+	}
+	var b bytes.Buffer
+	for _, e := range kept {
+		data := struct {
+			ID      string   `json:"id"`
+			Kind    string   `json:"kind"`
+			Text    string   `json:"text"`
+			Files   []string `json:"files,omitempty"`
+			Symbols []string `json:"symbols,omitempty"`
+			Date    string   `json:"date"`
+			From    string   `json:"from,omitempty"`
+			Repo    string   `json:"repo,omitempty"`
+		}{
+			ID:      e.ID,
+			Kind:    e.Kind,
+			Text:    e.Text,
+			Files:   e.Files,
+			Symbols: e.Symbols,
+			Date:    e.Date,
+			From:    e.From,
+			Repo:    e.Repo,
+		}
+		raw, err := json.Marshal(data)
+		if err == nil {
+			b.Write(raw)
+			b.WriteByte('\n')
+		}
+	}
+	perm := os.FileMode(0o644)
+	if atomicfile.SharedGroup(targetPath) {
+		perm = 0o660
+	}
+	_ = atomicfile.Write(targetPath, b.Bytes(), perm)
 }

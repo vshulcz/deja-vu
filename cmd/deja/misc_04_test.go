@@ -871,7 +871,6 @@ func TestDDDStageEToGManifestVisibilityAndHandoverInvariants(t *testing.T) {
 
 	noBareFindByPrefix := []string{
 		"forget.go",
-		"view.go",
 		"mcp_resources.go",
 		"mcp_handoff.go",
 		"mcp_context.go",
@@ -1792,56 +1791,6 @@ func resourceText(t *testing.T, got any) string {
 	return text
 }
 
-// A note is read back much later, by which point only a decision still means
-// anything. Read from a real store, what promote would have kept was the first
-// user turn and the last assistant turn — so notes held "asked: прочитай <file>
-// целиком и начинай" and, on a session that had been compacted, "asked: Summary:
-// 1. **Primary Request and Intent:** …".
-func TestTheNoteKeepsTheDecisionNotTheLastThingInHand(t *testing.T) {
-	now := time.Now().UTC()
-	s := model.Session{
-		Harness: "claude", ID: "s1",
-		Messages: []model.Message{
-			{Role: "user", Text: "Summary:\n1. **Primary Request and Intent:**\n   the quokkabloom fetcher", Time: now},
-			{Role: "user", Text: "why does the quokkabloom fetcher time out on a cold index?", Time: now.Add(time.Minute)},
-			{Role: "assistant", Text: "Decision: the quokkabloom retry budget stays at four, and the cold path warms the index first.", Time: now.Add(2 * time.Minute)},
-			// Where the session stopped: a line that is neither a tool echo nor a
-			// decision, so only preferring the decision can reach the one above.
-			{Role: "assistant", Text: "ran the suite again and the cold path is still slow here", Time: now.Add(3 * time.Minute)},
-		},
-	}
-	note := distillSession(s)
-	if strings.Contains(note, "Primary Request and Intent") {
-		t.Errorf("a compaction summary is kept as what was asked:\n  %s", note)
-	}
-	if !strings.Contains(note, "why does the quokkabloom fetcher time out") {
-		t.Errorf("the question a person asked is missing:\n  %s", note)
-	}
-	if !strings.Contains(note, "retry budget stays at four") {
-		t.Errorf("the decision is missing:\n  %s", note)
-	}
-	if strings.Contains(note, "still slow here") {
-		t.Errorf("the note kept where the session stopped instead of what it decided:\n  %s", note)
-	}
-}
-
-// A session that reached no decision still keeps what it ended on: something is
-// better than a note that says only what was asked.
-func TestASessionWithNoDecisionStillKeepsItsEnding(t *testing.T) {
-	now := time.Now().UTC()
-	s := model.Session{
-		Harness: "claude", ID: "s2",
-		Messages: []model.Message{
-			{Role: "user", Text: "look at the quokkabloom fetcher", Time: now},
-			{Role: "assistant", Text: "read through it, nothing stood out yet", Time: now.Add(time.Minute)},
-		},
-	}
-	note := distillSession(s)
-	if !strings.Contains(note, "nothing stood out") {
-		t.Errorf("the ending is missing from a session that decided nothing:\n  %s", note)
-	}
-}
-
 // A Windows checkout with the default core.autocrlf hands every text file back
 // with CRLF, and the doc-contract tests read a heading as a whole line: with a
 // trailing carriage return the line never matches, so eleven of them failed at
@@ -2187,7 +2136,7 @@ func TestAiderEditReachesTheEditSurfaces(t *testing.T) {
 	if !strings.HasPrefix(id, "aider-") {
 		t.Fatalf("id = %q", id)
 	}
-	assertEditSurfaces(t, "aider", id, filepath.Join(repo, "retry.py"), span, "frobnicator")
+	assertEditSurfaces(t, "aider", id, filepath.Join(repo, "retry.py"), span)
 }
 
 // A Copilot Chat edit reaches restore, files, the after-compaction block and
@@ -2234,7 +2183,7 @@ func TestCopilotChatEditReachesTheEditSurfaces(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "copilot-chat-edit.json"), b, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	assertEditSurfaces(t, "copilot-chat", "copilot-chat-edit", file, span, "frobnicator")
+	assertEditSurfaces(t, "copilot-chat", "copilot-chat-edit", file, span)
 }
 
 // A Copilot agent transcript's insert_edit_into_file reaches blame through
@@ -2267,15 +2216,19 @@ func TestCopilotInsertEditIsAttributedByBlame(t *testing.T) {
 	assertWrittenBlame(t, "copilot-insert", file, line)
 }
 
-// editSurfaceRepo makes the repository a harness fixture edits in, so `files`
-// keeps its paths, and runs the commands from outside it.
+// editSurfaceRepo makes the repository a harness fixture edits in and moves
+// cwd outside it to check relative paths stay intact.
 func editSurfaceRepo(t *testing.T, tmp string) string {
 	t.Helper()
 	repo := filepath.Join(tmp, "repo")
 	if err := os.MkdirAll(filepath.Join(repo, ".git"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	filesAskFromNowhere(t, tmp)
+	nowhere := filepath.Join(tmp, "nowhere")
+	if err := os.MkdirAll(nowhere, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(nowhere)
 	return repo
 }
 
@@ -2284,7 +2237,7 @@ func editSurfaceRepo(t *testing.T, tmp string) string {
 // back, files lists the file beside the topic, the after-compaction block names
 // it, and blame attributes a commit that removed the span to the session
 // (#595).
-func assertEditSurfaces(t *testing.T, harness, id, file, span, topic string) {
+func assertEditSurfaces(t *testing.T, harness, id, file, span string) {
 	t.Helper()
 	dir := index.DefaultDir()
 	if err := index.Ensure(dir, "", true, nil); err != nil {
@@ -2312,14 +2265,6 @@ func assertEditSurfaces(t *testing.T, harness, id, file, span, topic string) {
 	}
 	if !found {
 		t.Fatalf("restore never hands back %q", span)
-	}
-
-	out.Reset()
-	if err := runFiles(dir, []string{topic}, &out); err != nil {
-		t.Fatalf("files: %v", err)
-	}
-	if !strings.Contains(out.String(), base) {
-		t.Fatalf("files %q does not list %s:\n%s", topic, base, out.String())
 	}
 
 	block := compactEvidence(dir, id, "")
@@ -3360,29 +3305,24 @@ func blockNamesWall(dir string) bool {
 	return strings.Contains(environmentBlock(dir, policy.ActivationAuto), "command not found: shellcheck")
 }
 
-// frictionWallID reads the id `deja friction --json` gives the one wall.
+// frictionWallID reads the shellcheck wall id and settled timestamp directly from
+// scanFriction and policy.LoadSettled.
 func frictionWallID(t *testing.T, dir string) (string, string) {
 	t.Helper()
-	var out bytes.Buffer
-	if err := runFriction(dir, []string{"--json"}, &out); err != nil {
+	scan, err := scanFriction(dir, policy.Load())
+	if err != nil {
 		t.Fatal(err)
 	}
-	var env struct {
-		Rows []struct {
-			Error   string `json:"error"`
-			ID      string `json:"id"`
-			Settled string `json:"settled"`
-		} `json:"rows"`
-	}
-	if err := json.Unmarshal(out.Bytes(), &env); err != nil {
-		t.Fatalf("%v\n%s", err, out.String())
-	}
-	for _, r := range env.Rows {
-		if strings.Contains(r.Error, "shellcheck") {
-			return r.ID, r.Settled
+	settled := policy.LoadSettled()
+	for _, r := range scan.rows {
+		if strings.Contains(r.line, "shellcheck") {
+			if settled.Hides(r.id, r.started) {
+				return r.id, settled[strings.ToLower(r.id)].UTC().Format(time.RFC3339)
+			}
+			return r.id, ""
 		}
 	}
-	t.Fatalf("no shellcheck row:\n%s", out.String())
+	t.Fatalf("no shellcheck row in %d rows", len(scan.rows))
 	return "", ""
 }
 
@@ -3398,14 +3338,6 @@ func TestAWallThatStoppedRecurringLeavesTheBlock(t *testing.T) {
 	if blockNamesWall(dir) {
 		t.Errorf("a wall last hit two months ago, with work since in its project, is still in the block:\n%s",
 			environmentBlock(dir, policy.ActivationAuto))
-	}
-	// `deja friction` is history and keeps it.
-	var out bytes.Buffer
-	if err := runFriction(dir, nil, &out); err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(out.String(), "shellcheck") {
-		t.Errorf("deja friction dropped an old wall:\n%s", out.String())
 	}
 }
 
@@ -3429,36 +3361,23 @@ func TestARecentWallStaysWithNewerSessions(t *testing.T) {
 func TestSettleHidesAWallAndUnsettleBringsItBack(t *testing.T) {
 	dir, _ := settleStore(t, 5*24*time.Hour)
 	id, settled := frictionWallID(t, dir)
-	if settled != "" || !validWallID(id) {
+	if settled != "" || len(id) != 8 {
 		t.Fatalf("id %q settled %q before any settle", id, settled)
 	}
-	var out bytes.Buffer
-	if err := runFriction(dir, []string{"--settle", strings.ToUpper(id)}, &out); err != nil {
+	if err := policy.SettleWall(id, time.Now().UTC()); err != nil {
 		t.Fatal(err)
 	}
 	if blockNamesWall(dir) {
 		t.Errorf("a settled wall is still in the block:\n%s", environmentBlock(dir, policy.ActivationAuto))
 	}
 	if _, settled := frictionWallID(t, dir); settled == "" {
-		t.Error("--json does not mark the wall settled")
+		t.Error("LoadSettled does not mark the wall settled")
 	}
-	out.Reset()
-	if err := runFriction(dir, nil, &out); err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(out.String(), "settled") || !strings.Contains(out.String(), "id "+id) {
-		t.Errorf("deja friction does not show the settle:\n%s", out.String())
-	}
-
-	out.Reset()
-	if err := runFriction(dir, []string{"--unsettle", id}, &out); err != nil {
-		t.Fatal(err)
+	if had, err := policy.UnsettleWall(id); err != nil || !had {
+		t.Fatalf("UnsettleWall: had=%v err=%v", had, err)
 	}
 	if !blockNamesWall(dir) {
 		t.Errorf("an unsettled wall did not come back:\n%s", environmentBlock(dir, policy.ActivationAuto))
-	}
-	if err := runFriction(dir, []string{"--unsettle", id}, &out); err == nil {
-		t.Error("unsettling a wall that is not settled said nothing")
 	}
 }
 
@@ -3478,14 +3397,7 @@ func TestAHitAfterTheSettleBringsTheWallBack(t *testing.T) {
 		t.Errorf("a wall hit after its settle stayed hidden:\n%s", environmentBlock(dir, policy.ActivationAuto))
 	}
 	if _, settled := frictionWallID(t, dir); settled != "" {
-		t.Errorf("--json still calls a wall hit since its settle settled at %s", settled)
-	}
-	var out bytes.Buffer
-	if err := runFriction(dir, nil, &out); err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(out.String(), "hit again after it was settled") {
-		t.Errorf("deja friction does not say the settle was overtaken:\n%s", out.String())
+		t.Errorf("wall hit since settle still reported settled at %s", settled)
 	}
 }
 
@@ -3494,8 +3406,7 @@ func TestAHitAfterTheSettleBringsTheWallBack(t *testing.T) {
 func TestASettleSurvivesAnIndexRebuild(t *testing.T) {
 	dir, _ := settleStore(t, 5*24*time.Hour)
 	id, _ := frictionWallID(t, dir)
-	var out bytes.Buffer
-	if err := runFriction(dir, []string{"--settle", id}, &out); err != nil {
+	if err := policy.SettleWall(id, time.Now().UTC()); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.RemoveAll(dir); err != nil {
@@ -3509,24 +3420,6 @@ func TestASettleSurvivesAnIndexRebuild(t *testing.T) {
 	}
 	if blockNamesWall(dir) {
 		t.Errorf("a rebuild brought a settled wall back:\n%s", environmentBlock(dir, policy.ActivationAuto))
-	}
-}
-
-func TestSettleRefusesWhatItCannotName(t *testing.T) {
-	dir, _ := settleStore(t, 5*24*time.Hour)
-	var out bytes.Buffer
-	for _, args := range [][]string{
-		{"--settle"},
-		{"--settle", "nothex!!"},
-		{"--settle", "0000000a"},
-		{"--settle", "0000000a", "--unsettle", "0000000b"},
-	} {
-		if err := runFriction(dir, args, &out); err == nil {
-			t.Errorf("%v was accepted", args)
-		}
-	}
-	if !blockNamesWall(dir) {
-		t.Error("a refused settle hid the wall")
 	}
 }
 
@@ -3944,7 +3837,7 @@ func TestListingAndShareStripControls(t *testing.T) {
 		args []string
 	}{
 		{"last", []string{"last", "5"}},
-		{"share", []string{"share", "s-esc"}},
+		{"handoff", []string{"handoff", "s-esc"}},
 		{"search", []string{"search", "probe"}},
 		{"show", []string{"show", "s-esc"}},
 	} {
@@ -4159,40 +4052,6 @@ func TestAnExcludedRecordIsNotSettledByTheWatermark(t *testing.T) {
 	if shipped := readBatch(t, again); !strings.Contains(shipped, "quibblesnatch") {
 		t.Errorf("work held back by an exclusion never synced after the pattern was removed:\n%s", shipped)
 	}
-}
-
-// share hands a session to another person, which is the same boundary as an
-// export.
-func TestShareRefusesAnExcludedProject(t *testing.T) {
-	excludeStore(t)
-	t.Setenv("DEJA_EXCLUDE_PROJECTS", "private")
-	id := sessionIDFor(t, "quibblesnatch")
-	if id == "" {
-		t.Skip("no session to share")
-	}
-	out, err := captureRun(t, "share", id)
-	if err == nil {
-		t.Errorf("share handed over a project the exclude list covers:\n%s", out)
-	}
-	if err != nil && !strings.Contains(err.Error(), "exclude list") {
-		t.Errorf("share refused for the wrong reason: %v", err)
-	}
-}
-
-// sessionIDFor finds the id of the session holding a phrase, before any
-// exclusion is set.
-func sessionIDFor(t *testing.T, _ string) string {
-	t.Helper()
-	metas, err := index.AllMeta(index.DefaultDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, m := range metas {
-		if strings.Contains(m.Project, "private") {
-			return m.ID
-		}
-	}
-	return ""
 }
 
 // The exit status is a suffix a source appends — two spaces, the marker, digits,

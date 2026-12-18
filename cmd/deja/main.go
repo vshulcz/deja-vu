@@ -121,20 +121,20 @@ func loadFileSources() []model.Session {
 var worksWithNoHome = map[string]bool{
 	"version": true, "--version": true, "-version": true,
 	"help": true, "--help": true, "-h": true,
-	"completion": true, "shell": true, "update": true,
-	"doctor": true, "audit": true, "sources": true, "status": true,
+	"completion": true, "update": true,
+	"doctor":  true,
 	"install": true, "uninstall": true,
 }
 
 // dispatchKnows reports whether a word is a command deja runs, from either
-// half of the dispatcher: the map, and the switch above it that holds the five
+// half of the dispatcher: the map, and the switch above it that holds the
 // commands taking their own argument parsing.
 func dispatchKnows(name string) bool {
 	if _, ok := commands[name]; ok {
 		return true
 	}
 	switch name {
-	case "show", "last", "search", "aider", "goose":
+	case "show", "last", "search":
 		return true
 	}
 	return false
@@ -163,7 +163,7 @@ func homelessRefusal(name string) (bool, error) {
 			return false, nil
 		}
 	}
-	if strings.HasPrefix(name, "hook-") || name == "statusline" || name == "warmup-status" {
+	if strings.HasPrefix(name, "hook-") || name == "statusline" {
 		return true, nil
 	}
 	// The command's own name, or deja's: for a bare query the first word is
@@ -178,40 +178,29 @@ func homelessRefusal(name string) (bool, error) {
 type command func(dir string, rest []string) error
 
 var commands = map[string]command{
-	"version":   cmdVersion,
-	"help":      cmdHelp,
-	"--help":    cmdHelp,
-	"-h":        cmdHelp,
-	"--version": cmdVersion,
-	"-version":  cmdVersion,
-	"sources": func(dir string, rest []string) error {
-		// The command takes nothing, and --json exists on seven of its
-		// neighbours — a script that reaches for it here got the
-		// tab-separated table back and parsed it as JSON (#747).
-		for _, a := range rest {
-			return fmt.Errorf("sources takes no arguments — got %q", a)
+	"version":    cmdVersion,
+	"help":       cmdHelp,
+	"--help":     cmdHelp,
+	"-h":         cmdHelp,
+	"--version":  cmdVersion,
+	"-version":   cmdVersion,
+	"completion": func(_ string, rest []string) error { return runCompletion(rest) },
+	"doctor":     func(dir string, rest []string) error { return runDoctor(os.Stdout, rest, doctorLookup, dir) },
+	"init":       cmdInit,
+	"lock":       cmdLock,
+	"unlock":     cmdUnlock,
+	"index":      cmdIndex,
+	"embed":      runEmbed,
+	"bench":      func(_ string, rest []string) error { return runBench(rest) },
+	"statusline": func(dir string, rest []string) error {
+		if len(rest) > 0 {
+			return fmt.Errorf("statusline takes no arguments — got %q", rest[0])
 		}
-		printSources(dir)
-		return nil
-	},
-	"completion":    func(_ string, rest []string) error { return runCompletion(rest) },
-	"doctor":        func(dir string, rest []string) error { return runDoctor(os.Stdout, rest, doctorLookup, dir) },
-	"warmup":        cmdWarmup,
-	"warmup-status": cmdWarmupStatus,
-	"init":          cmdInit,
-	"lock":          cmdLock,
-	"unlock":        cmdUnlock,
-	"index":         cmdIndex,
-	"embed":         runEmbed,
-	"bench":         func(_ string, rest []string) error { return runBench(rest) },
-	"statusline": func(dir string, _ []string) error {
 		return endLineOnTerminal(os.Stdout, func(w io.Writer) error { return runStatusline(dir, os.Stdin, w) })
 	},
 	"stats":    runStats,
 	"remember": runRemember,
-	"promote":  func(dir string, rest []string) error { return runPromote(dir, rest, os.Stdout) },
 	"rules":    runRules,
-	"repo":     runRepo,
 	"forget":   runForget,
 	"delete":   func(dir string, rest []string) error { return runDelete(dir, rest, os.Stdout) },
 	"mcp": func(dir string, rest []string) error {
@@ -257,6 +246,7 @@ var commands = map[string]command{
 	"hook-stop": func(dir string, _ []string) error {
 		return runHookStop(dir, os.Stdin, os.Stdout)
 	},
+	"hook-team-sync": runHookTeamSync,
 	"hook-mcp-call": func(dir string, _ []string) error {
 		runHookMCPCall(dir, os.Stdin, os.Stdout)
 		return nil
@@ -290,52 +280,24 @@ var commands = map[string]command{
 		mcodeHookOutput = mcodeHookFlag(rest)
 		return endLineOnTerminal(os.Stdout, func(w io.Writer) error { return runHookToolAfterMode(dir, os.Stdin, w, plain) })
 	},
-	"shell": func(dir string, rest []string) error {
-		return runShell(dir, rest, os.Stdout, os.Stderr)
-	},
-	"check": func(dir string, rest []string) error {
-		return runCheck(dir, rest, os.Stdin, os.Stdout)
-	},
-	// The screen `deja` prints on a terminal, under a name, so it can be paged,
-	// captured into a bug report or read over a pipe — and so the obvious guess
-	// stops being a search for the word (#2108).
-	// The arguments were thrown away here, so `deja brief --json` printed the
-	// human screen and exited 0 — the shape #2253 fixed for friction and
-	// restore (#2265). statusline stays as it is on purpose: a harness runs it
-	// on every redraw, and a refusal would land in someone's prompt.
-	"brief": func(dir string, rest []string) error {
-		for _, a := range rest {
-			return fmt.Errorf("brief takes no arguments — got %q", a)
-		}
-		return runBrief(dir, os.Stdout)
-	},
 	"hook-context":    cmdHookContext,
 	"hook-precompact": cmdHookPrecompact,
-	"wip":             func(dir string, args []string) error { return runWIP(dir, args, os.Stdout) },
 	"hook-refresh":    func(dir string, _ []string) error { runHookRefresh(dir); return nil },
 	"hook-embed":      func(dir string, _ []string) error { runHookEmbed(dir); return nil },
-	"view":            runView,
-	"audit":           func(dir string, rest []string) error { return runAudit(dir, rest, os.Stdout) },
-	"status":          func(dir string, rest []string) error { return runStatus(dir, rest, os.Stdout) },
 	"install":         func(dir string, rest []string) error { return runInstall(dir, rest, false) },
 	"uninstall":       func(dir string, rest []string) error { return runInstall(dir, rest, true) },
 	"update":          func(_ string, rest []string) error { return runUpdate(rest, os.Stdout) },
-	"share":           func(dir string, rest []string) error { return runShare(dir, rest, os.Stdout) },
 	"resume":          func(dir string, rest []string) error { return runResume(dir, rest, os.Stdout) },
 	"handoff":         func(dir string, rest []string) error { return runHandoff(dir, rest, os.Stdout) },
-	"files":           func(dir string, rest []string) error { return runFiles(dir, rest, os.Stdout) },
-	"trail":           func(dir string, rest []string) error { return runTrail(dir, rest, os.Stdout) },
 	"restore":         func(dir string, rest []string) error { return runRestore(dir, rest, os.Stdout) },
-	"friction":        func(dir string, rest []string) error { return runFriction(dir, rest, os.Stdout) },
 	"secrets":         func(dir string, rest []string) error { return runSecrets(dir, rest, os.Stdout) },
-	"tests":           func(dir string, rest []string) error { return runTests(dir, rest, os.Stdout) },
-	"recap":           func(dir string, rest []string) error { return runRecap(dir, rest, os.Stdout) },
 	"fix":             func(dir string, rest []string) error { return runFix(dir, rest, os.Stdout) },
 	"how":             func(dir string, rest []string) error { return runHow(dir, rest, os.Stdout) },
 	"recall":          func(dir string, rest []string) error { return runRecall(dir, rest, os.Stdout) },
 	"log":             runLog,
 	"sync":            runSync,
 	"ctx":             cmdCtx,
+	"context":         cmdCtx,
 	// Wrappers, but only with arguments: bare `deja aider` is far more
 	// likely someone searching for the word than someone asking to launch
 	// an editor, and launching one from a search is not a mistake worth
@@ -353,9 +315,11 @@ var commands = map[string]command{
 		}
 		return runReasonixExt(dir, os.Stdin, os.Stdout)
 	},
-	"blame":  runBlame,
-	"origin": func(dir string, rest []string) error { return runOrigin(dir, rest, os.Stdout) },
-	"review": func(dir string, rest []string) error { return runReview(dir, rest, os.Stdout) },
+	"blame":      runBlame,
+	"orient":     func(dir string, rest []string) error { return runOrient(dir, rest, os.Stdout) },
+	"review":     func(dir string, rest []string) error { return runReview(dir, rest, os.Stdout) },
+	"sync-timer": runSyncTimer,
+	"team":       runTeam,
 }
 
 func init() {
@@ -363,26 +327,146 @@ func init() {
 	commands["hook-ext"] = cmdHookExt
 }
 
+func isParityReadCommand(name string) bool {
+	switch name {
+	case "search", "recall", "ctx", "context", "show", "fix", "how", "blame", "orient", "handoff", "review", "remember":
+		return true
+	}
+	return false
+}
+
+func isParityReadCommandArgs(args []string) bool {
+	if len(args) == 0 {
+		return false
+	}
+	if isParityReadCommand(args[0]) {
+		return true
+	}
+	if args[0] != "team" {
+		return false
+	}
+	var sub string
+	for _, a := range args[1:] {
+		if a == "--" {
+			break
+		}
+		if a == "--json" || a == "-json" {
+			return false
+		}
+		if sub == "" && !strings.HasPrefix(a, "-") {
+			sub = a
+		}
+	}
+	switch sub {
+	case "status", "search", "show", "queue":
+		return true
+	}
+	return false
+}
+
+func stripPreDashDashFlag(args []string, flag string) ([]string, bool) {
+	found := false
+	out := make([]string, 0, len(args))
+	for i, a := range args {
+		if a == "--" {
+			out = append(out, args[i:]...)
+			break
+		}
+		if a == flag {
+			found = true
+			continue
+		}
+		out = append(out, a)
+	}
+	return out, found
+}
+
+var retiredCommandReplacements = map[string]string{
+	"repo":          "deja repo was removed — use `deja team` (or `deja team import-repo` for legacy .deja files) instead",
+	"promote":       "deja promote was removed — use `deja remember` instead",
+	"status":        "deja status was removed — use `deja doctor` instead",
+	"audit":         "deja audit was removed — use `deja doctor` instead",
+	"sources":       "deja sources was removed — use `deja doctor --sources` instead",
+	"warmup":        "deja warmup was removed — use `deja index` instead",
+	"warmup-status": "deja warmup-status was removed — use `deja hook-ext --op warmup-status` instead",
+	"share":         "deja share was removed — use `deja handoff` instead",
+	"trail":         "deja trail was removed — use `deja blame` instead",
+	"origin":        "deja origin was removed — use `deja blame` instead",
+	"wip":           "deja wip was removed — use `deja handoff` instead",
+	"aider":         "deja aider was removed — use `deja install aider` to wire it, then run `aider` directly",
+	"goose":         "deja goose was removed — use `deja install goose` to wire it, then run `goose` directly",
+	"brief":         "deja brief was removed — run bare `deja` for the TUI, or `deja orient` for project context",
+	"tests":         "deja tests was removed — use `deja how` or `deja search` instead",
+	"files":         "deja files was removed — use `deja blame` or `deja how` instead",
+	"view":          "deja view was removed — use `deja show` or bare `deja` instead",
+	"recap":         "deja recap was removed — use `deja orient` instead",
+	"friction":      "deja friction was removed — use `deja fix` or `deja doctor` instead",
+	"check":         "deja check was removed — use `deja review` instead",
+	"shell":         "deja shell was removed — use `deja doctor --verify` for verification instead",
+}
+
+func retiredCommandError(args []string) error {
+	if isTopLevelShellFlag(args) {
+		return errors.New("deja -c/-lc was removed — use `deja doctor --verify` for verification instead")
+	}
+	if len(args) == 0 {
+		return nil
+	}
+	if msg, ok := retiredCommandReplacements[args[0]]; ok {
+		return errors.New(msg)
+	}
+	return nil
+}
+
+func retiredFlagError(cmd, arg string) error {
+	if !strings.HasPrefix(arg, "--") || arg == "--" {
+		return nil
+	}
+	name := strings.TrimPrefix(flagName(arg), "--")
+	switch cmd {
+	case "remember":
+		if name == "repo" {
+			return errors.New("remember: --repo was removed — use `deja team` (or `deja team import-repo`) instead")
+		}
+	case "rules candidates":
+		if name == "repo" {
+			return errors.New("rules candidates: --repo was removed — use `deja team` instead")
+		}
+	case "blame":
+		if name == "git-note" {
+			return errors.New("blame --git-note was removed — use `deja blame <file>:<line> --attribution` instead")
+		}
+	case "stats":
+		switch name {
+		case "html", "card", "impact", "year":
+			return fmt.Errorf("stats --%s was removed — use `deja stats` or `deja stats --json` instead", name)
+		}
+	}
+	return nil
+}
+
 func run(args []string) error {
 	if len(args) > 0 && args[0] == framedFlag {
-		return runFramed(args[1:])
+		rest, _ := stripPreDashDashFlag(args[1:], framedFlag)
+		return runFramed(rest)
+	}
+	if isParityReadCommandArgs(args) {
+		if stripped, ok := stripPreDashDashFlag(args, framedFlag); ok {
+			return runFramed(stripped)
+		}
 	}
 	restoreConfig := userconfig.Apply()
 	defer restoreConfig()
 	dir := index.DefaultDir()
-	// Before anything reads or writes: every path deja writes hangs off the
-	// home directory, and it answers "" when there is none, so
-	// `filepath.Join("", ".cache", "deja")` is `.cache/deja` — deja built its
-	// index in whatever directory it happened to be run from, on the commands
-	// an agent runs unattended as much as on the ones a person types. #1690
-	// fixed install; this is the rest (#1692).
-	shellMode := isTopLevelShellFlag(args)
-	subShellMode := len(args) > 1 && args[0] == "shell" && isTopLevelShellFlag(args[1:])
+	if err := retiredCommandError(args); err != nil {
+		return err
+	}
 	name := ""
-	if shellMode {
-		name = "shell"
-	} else if len(args) > 0 {
+	if len(args) > 0 {
 		name = args[0]
+	}
+	if name == "statusline" && len(args) > 1 {
+		return fmt.Errorf("statusline takes no arguments — got %q", args[1])
 	}
 	if stop, err := homelessRefusal(name); stop {
 		return err
@@ -397,35 +481,16 @@ func run(args []string) error {
 		if err := checkCLIAccess(dir, "read", ""); err != nil {
 			return err
 		}
-		// briefWanted, not logoWanted: a reader who turned colour off still
-		// has an index and a terminal, and the brief is what that reader came
-		// for (#1596).
 		if tuiWanted() {
 			return runTUI(dir)
 		}
-		if briefWanted(os.Stdout) {
-			return runBrief(dir, os.Stdout)
-		}
-		// Piped, the full page was 106 lines nobody asked for. Nothing deja
-		// installs runs a bare deja, and the brief would build an index into a
-		// pipe, so the reader gets what is indexed and where to go next (#4621).
 		fmt.Print(bareDejaPointer(dir))
 		return nil
 	}
 	sourceInstance := os.Getenv("DEJA_SOURCE_INSTANCE")
-	warnName := args[0]
-	if shellMode {
-		warnName = "shell"
-	}
-	warnBrokenPolicy(warnName, os.Stderr)
-	warnBrokenConfig(warnName, os.Stderr)
-	if !shellMode && !subShellMode && wantsHelp(args[1:]) {
-		// `deja aider --help` is aider's: the help page promises the rest of
-		// the line goes to the tool, and answering with deja's page left no
-		// way to reach the tool's own short of calling it directly.
-		if toolOwnsHelp(args[0]) {
-			return runToolHelp(args[0], args[1:])
-		}
+	warnBrokenPolicy(args[0], os.Stderr)
+	warnBrokenConfig(args[0], os.Stderr)
+	if wantsHelp(args[1:]) {
 		if h := helpForCommand(args[0]); h != "" {
 			// The same width the page itself respects: `deja last --help`
 			// quotes the widest line in it, so a single command's help was
@@ -442,7 +507,7 @@ func run(args []string) error {
 	}
 	// hook-ext enforces per-op access internally so blocked hooks still emit {"ok":true}.
 	if args[0] != "hook-ext" {
-		if strings.HasPrefix(args[0], "hook-") || args[0] == "statusline" || args[0] == "warmup-status" {
+		if strings.HasPrefix(args[0], "hook-") || args[0] == "statusline" {
 			if dispatchKnows(args[0]) && !hookAccessAllowed(dir) {
 				if args[0] == "hook-session-end" && slices.Contains(args[1:], "--json") {
 					fmt.Println("{}")
@@ -455,9 +520,6 @@ func run(args []string) error {
 			}
 		}
 	}
-	if shellMode {
-		return runShell(dir, args, os.Stdout, os.Stderr)
-	}
 	switch args[0] {
 	case "show":
 		return cmdShow(dir, args[1:], sourceInstance)
@@ -465,10 +527,6 @@ func run(args []string) error {
 		return cmdLast(dir, args[1:], sourceInstance)
 	case "search":
 		return cmdSearch(dir, args[1:], sourceInstance)
-	case "aider":
-		return cmdAider(dir, args[1:], sourceInstance)
-	case "goose":
-		return cmdGoose(dir, args[1:], sourceInstance)
 	}
 	if cmd, ok := commands[args[0]]; ok {
 		if deferrableHooks[args[0]] {
@@ -505,7 +563,7 @@ func isTopLevelShellFlag(args []string) bool {
 	if len(args) == 0 {
 		return false
 	}
-	return args[0] == "-c" || args[0] == "-lc" || (args[0] == "-l" && len(args) > 1 && args[1] == "-c") //nolint:gosec // len(args) == 0 returned above
+	return args[0] == "-c" || args[0] == "-lc" || (args[0] == "-l" && len(args) > 1 && args[1] == "-c")
 }
 
 func cmdVersion(_ string, rest []string) error {
@@ -513,49 +571,6 @@ func cmdVersion(_ string, rest []string) error {
 		return fmt.Errorf("version takes no arguments — got %q", rest[0])
 	}
 	fmt.Fprintf(os.Stdout, "deja %s\n", version)
-	return nil
-}
-
-func cmdWarmup(dir string, rest []string) error {
-	// The arguments were thrown away here, so `deja warmup --rebuild` ran the
-	// ordinary incremental build, said nothing and exited 0 (#4109). The
-	// rebuild lives on index; a near miss of it is pointed there too.
-	if len(rest) > 0 {
-		a := rest[0]
-		if a == "--rebuild" || a == "-rebuild" || nearestKnownFlag(a, []string{"--rebuild"}) != "" {
-			return fmt.Errorf("warmup: unknown flag %q — the rebuild is deja index --rebuild", a)
-		}
-		return fmt.Errorf("warmup takes no arguments — got %q", a)
-	}
-	// warmup is what hooks and installs start; with automatic indexing off
-	// it reports the index instead of building it (#5385).
-	if index.Manual() {
-		if err := index.ManualStatus(dir); err != nil {
-			return err
-		}
-		if line := manualIndexLine(dir); line != "" {
-			fmt.Fprintln(os.Stderr, line)
-		}
-		_, _ = writeCLISkill()
-		return nil
-	}
-	stop := publishBuildProgress(dir)
-	defer stop()
-	prepareFirstIndexGreeting(dir)
-	if err := withBuildProgress(func() error { return index.Ensure(dir, "", false, os.Stderr) }); err != nil {
-		// Every other build path runs through ensureError; this one returned
-		// the raw error, so a read-only index directory read as
-		// `open /…/index.lock: permission denied` — an internal lock file and
-		// a syscall, the shape #798 replaced everywhere else.
-		return ensureError(dir, err)
-	}
-	maybeFirstIndexGreeting(dir)
-	// The CLI-only path ends here: binary, warmup, search. Without this the
-	// agent on such a machine has a working index and no instruction to reach
-	// for it, because the skill deja shipped described MCP tools that were
-	// never installed (#1320). A failure is not the warmup's failure — the
-	// index is built and search works either way.
-	_, _ = writeCLISkill()
 	return nil
 }
 

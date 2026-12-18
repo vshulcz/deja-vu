@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -68,7 +67,7 @@ func TestCollectRuleCandidatesPreservesStandsAndUsesSelectiveWalk(t *testing.T) 
 	}
 }
 
-func TestCaptureAndAutoEvolveRepoMemorySingleScan(t *testing.T) {
+func TestCaptureSessionEndCandidatesSingleScan(t *testing.T) {
 	tmp := hermeticEnv(t)
 	oldRoots := candidateTempRoots
 	candidateTempRoots = func() []string { return nil }
@@ -82,14 +81,6 @@ func TestCaptureAndAutoEvolveRepoMemorySingleScan(t *testing.T) {
 	}
 	poolFile := filepath.Join(repoDir, "pkg", "worker", "pool.go")
 	if err := os.WriteFile(poolFile, []byte("package worker\n\nfunc PoolSize(n int) int { return n + 1 }\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	// Opt this repository into auto-evolving .deja/memory.jsonl.
-	memPath := sources.RepoMemoryPath(repoDir)
-	if err := os.MkdirAll(filepath.Dir(memPath), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(memPath, nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
 
@@ -127,26 +118,16 @@ func TestCaptureAndAutoEvolveRepoMemorySingleScan(t *testing.T) {
 	// 2 of 10 sessions are in scope (<= 1/4), so the single shared
 	// EachRecordForKeysInRoles pass routes through the keyed offset reader once.
 	scansBefore := index.RecordLogScans()
-	captureAndAutoEvolveRepoMemory(dir, repoDir)
+	captureSessionEndCandidates(dir, repoDir)
 	if delta := index.RecordLogScans() - scansBefore; delta != 1 {
-		t.Fatalf("captureAndAutoEvolveRepoMemory keyed passes = %d, want 1", delta)
+		t.Fatalf("captureSessionEndCandidates keyed passes = %d, want 1", delta)
 	}
 
 	rawSidecar, err := vault.ReadSealedFile(dir, rememberCandidatesPath(dir), vault.DomainSidecar)
 	if err != nil || !strings.Contains(string(rawSidecar), "workerfix_shim") {
 		t.Fatalf("remember_candidates.jsonl missing confirmed fix: err=%v sidecar=%s", err, rawSidecar)
 	}
-	entries, bad, err := sources.ReadRepoMemory(memPath)
-	if err != nil || bad != 0 || len(entries) == 0 {
-		t.Fatalf("evolved .deja/memory.jsonl empty/bad: err=%v bad=%d entries=%+v", err, bad, entries)
-	}
-	var sawRule bool
-	for _, e := range entries {
-		if strings.Contains(e.Text, "Always run go test -tags=workerfix") && slices.Contains(e.Files, "pkg/worker/pool.go") {
-			sawRule = true
-		}
-	}
-	if !sawRule {
-		t.Fatalf(".deja/memory.jsonl missing evolved rule with file attribution: %+v", entries)
+	if _, statErr := os.Stat(filepath.Join(repoDir, ".deja")); !os.IsNotExist(statErr) {
+		t.Fatalf("captureSessionEndCandidates created .deja dir unexpectedly: err=%v", statErr)
 	}
 }
