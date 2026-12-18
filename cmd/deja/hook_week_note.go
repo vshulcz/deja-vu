@@ -56,7 +56,7 @@ func weekNoteFor(dir string, now time.Time, private bool) string {
 	if n.DejaVuWeek > 0 {
 		line += fmt.Sprintf(", %d déjà vu", n.DejaVuWeek)
 	}
-	line += " — deja stats --card"
+	line += " — deja stats"
 	return joinNotes(joinNotes(line, weekUsedLine(dir, now, private)), deleted)
 }
 

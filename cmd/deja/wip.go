@@ -1,23 +1,17 @@
 package main
 
 import (
-	"encoding/json"
-	"fmt"
-	"io"
 	"strings"
 	"time"
 
 	"github.com/vshulcz/deja-vu/internal/digest"
 	"github.com/vshulcz/deja-vu/internal/index"
-	"github.com/vshulcz/deja-vu/internal/jsonout"
 	"github.com/vshulcz/deja-vu/internal/model"
 	"github.com/vshulcz/deja-vu/internal/policy"
 	"github.com/vshulcz/deja-vu/internal/search"
 	"github.com/vshulcz/deja-vu/internal/sources"
 	"github.com/vshulcz/deja-vu/internal/termwidth"
 )
-
-var wipFlags = []string{"--json"}
 
 // `deja wip` answers the question a session asks after it loses its context:
 // what was I doing.
@@ -36,80 +30,6 @@ var wipFlags = []string{"--json"}
 // Derived on purpose. deja already has two places an agent can write and both
 // are nearly empty — 9 writes against 3793 injections over sixteen days — so
 // this asks nothing of the agent.
-func runWIP(dir string, args []string, stdout io.Writer) error {
-	asJSON := false
-	for _, a := range args {
-		switch a {
-		case "--json":
-			asJSON = true
-		default:
-			if strings.HasPrefix(a, "-") {
-				return unknownFlag("wip", a, wipFlags)
-			}
-			return fmt.Errorf("wip takes no positional arguments — got %q", a)
-		}
-	}
-	// Built first, like every other reader: on a fresh machine the lookup
-	// below opened a manifest that was never written and printed the raw
-	// open error.
-	if err := ensureForCLIRead(dir); err != nil {
-		return ensureError(dir, err)
-	}
-	s, r, ok, err := wipSession(dir)
-	if err != nil {
-		return err
-	}
-	if asJSON {
-		enc := json.NewEncoder(stdout)
-		enc.SetIndent("", "  ")
-		return enc.Encode(wipJSON{
-			SchemaVersion: jsonout.Version,
-			// Filtered the way search and show filter what a transcript
-			// supplied: the encoder escapes control bytes but passes the bidi
-			// overrides and the invisible tag block (#3616).
-			Session:  search.SafeLine(s.ID),
-			Harness:  s.Harness,
-			Asked:    search.SafeText(r.Asked),
-			Decision: search.SafeText(r.Decision),
-			Files:    safePaths(r.Files),
-			Command:  search.SafeCommand(index.BareCommand(r.Command)),
-			Failed:   r.Failed,
-			Lines:    search.SafeStrings(r.Lines()),
-		})
-	}
-	if !ok {
-		if n, err := index.SessionCount(dir); err != nil || n == 0 {
-			fmt.Fprintln(stdout, emptyIndexHint("no session to pick up"))
-			return nil //nolint:nilerr // an unreadable index reads as empty, the hint says so
-		}
-		fmt.Fprintln(stdout, "deja: no session in this project to pick up")
-		return nil
-	}
-	lines := r.Lines()
-	if len(lines) == 0 {
-		fmt.Fprintln(stdout, "deja: the last session in this project left nothing to pick up")
-		return nil
-	}
-	color, width := search.ColorOK(stdout), printableWidth(stdout)
-	for _, l := range lines {
-		fmt.Fprintln(stdout, wipLineForScreen(safeWIPLine(l), color, width))
-	}
-	// On a terminal, where it came from: the session to open when the summary
-	// is not enough. A pipe keeps the lines it always had.
-	if color || width > 0 {
-		rest := " · "
-		if !s.Updated.IsZero() {
-			rest += search.DisplayDate(s.Updated) + " · "
-		}
-		rest += search.SafeLine(search.ShortID(s.ID)) + " (deja show for all of it)"
-		if color {
-			fmt.Fprintln(stdout, statDim+"from "+statReset+search.HarnessTag(s.Harness, true)+statDim+rest+statReset)
-		} else {
-			fmt.Fprintln(stdout, "from "+search.HarnessTag(s.Harness, false)+rest)
-		}
-	}
-	return nil
-}
 
 // wipLineForScreen bolds a line's label and wraps its text under itself, so a
 // long decision reads as one fact instead of folding mid-word at the edge.
@@ -130,15 +50,16 @@ func wipLineForScreen(l string, color bool, width int) string {
 // zero-valued where absent, the way the fix and friction envelopes are: a
 // missing decision is a real state and "" is not one.
 type wipJSON struct {
-	SchemaVersion int      `json:"schema_version"`
-	Session       string   `json:"session,omitempty"`
-	Harness       string   `json:"harness,omitempty"`
-	Asked         string   `json:"asked,omitempty"`
-	Decision      string   `json:"decision,omitempty"`
-	Files         []string `json:"files,omitempty"`
-	Command       string   `json:"command,omitempty"`
-	Failed        bool     `json:"command_failed,omitempty"`
-	Lines         []string `json:"lines,omitempty"`
+	SchemaVersion int             `json:"schema_version"`
+	Session       string          `json:"session,omitempty"`
+	Harness       string          `json:"harness,omitempty"`
+	Asked         string          `json:"asked,omitempty"`
+	Decision      string          `json:"decision,omitempty"`
+	Files         []string        `json:"files,omitempty"`
+	Command       string          `json:"command,omitempty"`
+	Failed        bool            `json:"command_failed,omitempty"`
+	Lines         []string        `json:"lines,omitempty"`
+	TeamCards     []index.TeamHit `json:"team_cards,omitempty"`
 }
 
 type wipResult struct {
@@ -149,16 +70,8 @@ type wipResult struct {
 	Ignored int
 }
 
-// wipSession is the session to pick up: the newest one in this project that
-// the trust policy allows, read in full because the handover is about its last
-// few turns. The project rather than the machine — somebody else's work is not
-// a handover.
-func wipSession(dir string) (model.Session, digest.Resume, bool, error) {
-	res, err := wipSessionFor(dir, "", "", policy.ActivationSearch)
-	return res.Session, res.Resume, res.Found, err
-}
-
-func wipSessionFor(dir, project, harness, activation string) (wipResult, error) {
+func wipSessionFor(dir, project, harness string) (wipResult, error) {
+	const activation = policy.ActivationSearch
 	// The same lookup the session-start hook uses: the project by every name it
 	// answers to, plus the working directory itself, because a session started
 	// in a subdirectory keeps that directory's name and no list of names reaches

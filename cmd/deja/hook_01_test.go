@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"github.com/vshulcz/deja-vu/internal/index"
 	"github.com/vshulcz/deja-vu/internal/model"
-	"github.com/vshulcz/deja-vu/internal/policy"
 	"github.com/vshulcz/deja-vu/internal/sources"
 	"github.com/vshulcz/deja-vu/internal/termwidth"
 	"github.com/vshulcz/deja-vu/internal/usage"
@@ -82,43 +81,6 @@ func TestRelayOutboxBatchHonoursAdvisoryLockTimeoutWhenDraining(t *testing.T) { 
 	out := toolHookRun(t, payload)
 	if !strings.Contains(out, "SKIP LOCKED") {
 		t.Fatalf("expected marathon episode decision to surface and outrank synthetic test target, got:\n%s", out)
-	}
-}
-
-func TestRepoMemoryDecisionPrecisionAndMultiFileMatch(t *testing.T) {
-	tmp := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(tmp, ".git"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(filepath.Join(tmp, ".deja"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	mem := strings.Join([]string{
-		`{"id":"m1","kind":"gotcha","text":"When reviewing pull requests, attach inline diff comments on modified files instead of top-level status notes.","sessions":2,"date":"2026-04-01","from":"deja"}`,
-		`{"id":"m2","kind":"gotcha","text":"Editing writeback.go requires updating ingest.go alongside it (9 of 9 sessions)","files":["internal/index/ingest.go","internal/index/writeback.go","internal/sources/writeback.go"],"sessions":9,"date":"2026-04-02","from":"deja"}`,
-		`{"id":"m3","kind":"rejected","text":"Keep sync cursor monotonic in internal/index/sync.go.","files":["internal/index/sync.go","internal/index/fixpair.go","internal/index/giveup.go"],"sessions":4,"date":"2026-04-03","from":"deja"}`,
-	}, "\n") + "\n"
-	if err := os.WriteFile(filepath.Join(tmp, ".deja", "memory.jsonl"), []byte(mem), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	pol := policy.Policy{}
-	// 1) A 3-file entry must match all 3 listed files (no artificial <=2 cap).
-	gotIngest := repoMemoryDecisionForFile(tmp, filepath.Join(tmp, "internal", "index", "ingest.go"), []string{"IngestSession"}, pol)
-	if !strings.Contains(gotIngest, "Editing writeback.go requires updating ingest.go") {
-		t.Errorf("expected 3-file repo memory match for internal/index/ingest.go, got %q", gotIngest)
-	}
-
-	// 2) Short generic symbols ("files", "status") must not cross-wire global fileless rules onto unrelated files.
-	gotUnrelated := repoMemoryDecisionForFile(tmp, filepath.Join(tmp, "cmd", "app", "store_rows.go"), []string{"files", "status", "rows"}, pol)
-	if gotUnrelated != "" {
-		t.Errorf("expected no repo memory match for generic short symbols on unrelated file, got %q", gotUnrelated)
-	}
-
-	// 3) Directory-qualified entry internal/index/sync.go must not match cmd/app/sync.go.
-	gotWrongDir := repoMemoryDecisionForFile(tmp, filepath.Join(tmp, "cmd", "app", "sync.go"), []string{"runSync"}, pol)
-	if gotWrongDir != "" {
-		t.Errorf("expected directory-qualified internal/index/sync.go not to match cmd/app/sync.go, got %q", gotWrongDir)
 	}
 }
 
@@ -1927,10 +1889,7 @@ func TestAScannedConclusionIsNotCalledADecision(t *testing.T) {
 // stays off this line.
 func TestAProjectNoteThatIsNotAboutTheFileStaysOff(t *testing.T) {
 	dir := editStore(t)
-	if _, err := captureRunStderr(t, "promote", "f5", "--state", "accepted",
-		"--note", "the repository description leads with the task, not the category"); err != nil {
-		t.Fatal(err)
-	}
+	seedPromotedNote(t, dir, "f5", "accepted", "the repository description leads with the task, not the category")
 
 	if line := fileHookLine(dir, "/work/app", "/work/app/render.go"); line != "" {
 		t.Errorf("a note about something else went out in front of the edit:\n  %s", line)
@@ -1945,10 +1904,8 @@ func TestAProjectNoteThatIsNotAboutTheFileStaysOff(t *testing.T) {
 // is a rule about the repository description.
 func TestAPromotedDecisionKeepsTheWord(t *testing.T) {
 	dir := editStore(t)
-	if _, err := captureRunStderr(t, "promote", "f5", "--state", "accepted",
-		"--note", "the renderer never re-wraps a paragraph that already fits"); err != nil {
-		t.Fatal(err)
-	}
+	seedPromotedNote(t, "", "f5", "accepted",
+		"the renderer never re-wraps a paragraph that already fits")
 
 	line := fileHookLine(dir, "/work/app", "/work/app/render.go")
 	if !strings.Contains(line, "decision in this project: the renderer never re-wraps") {
@@ -2407,7 +2364,7 @@ func TestWeekNoteStartsTheClockThenSpeaksOnceAWeek(t *testing.T) {
 		t.Fatalf("mid-week spoke: %q", got)
 	}
 	got := weekNoteAt(dir, now.Add(8*24*time.Hour))
-	if !strings.HasPrefix(got, "deja this week: 2 recalls") || !strings.Contains(got, "deja stats --card") {
+	if !strings.HasPrefix(got, "deja this week: 2 recalls") || !strings.Contains(got, "deja stats") {
 		t.Fatalf("week note = %q", got)
 	}
 	if again := weekNoteAt(dir, now.Add(8*24*time.Hour+time.Hour)); again != "" {
@@ -2513,7 +2470,7 @@ func TestTheWeekNoteNamesTheSessionAnAgentCredited(t *testing.T) {
 	dir := seedWeekUsedStore(t, jwtTitles(),
 		"déjà vu: we hit this JWT skew before — reusing it (deja:e8b6eefc-fec)\n\nThe fix is to allow 30s of leeway.")
 	got := weekNoteAt(dir, time.Now())
-	want := "deja this week: 1 recall — deja stats --card\n" +
+	want := "deja this week: 1 recall — deja stats\n" +
 		`agents used "` + weekUsedJWTQ + `" (claude) — deja show e8b6eefc-fec`
 	if got != want {
 		t.Fatalf("week note =\n%s\nwant\n%s", got, want)
@@ -2579,7 +2536,7 @@ func TestTheWeekNoteWithoutAUsedSessionIsUnchanged(t *testing.T) {
 		"déjà vu: the skew again (deja:e8b6eefc) — reusing it",
 		`tell the user "déjà vu: we hit this JWT skew in March — reusing that fix (deja:a1b2c3d4-e5f)"`,
 		"the id deja:e8b6eefc-fec is in the recall block")
-	if got := weekNoteAt(dir, time.Now()); got != "deja this week: 1 recall — deja stats --card" {
+	if got := weekNoteAt(dir, time.Now()); got != "deja this week: 1 recall — deja stats" {
 		t.Fatalf("week note = %q", got)
 	}
 }

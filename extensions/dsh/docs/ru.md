@@ -44,7 +44,7 @@ npx @vshulcz/deja-vu sources
 | `deja_remember` | Фиксация договорённости в памяти |
 
 - **Команда `/deja <...>`**: поиск прямо из строки ввода.
-- **Среды работы**: интегрируется через `deja install dsh-auto` и в `dsh web`, `tui`, `headless`, `sdk` (`autoRecall: false` в YAML отключает автоинъекцию).
+- **Среды работы**: интегрируется через `deja install dsh-auto` и в `dsh web`, `tui`, `headless`, `sdk` (`autoRecall: false` в YAML отключает автоинъекцию; `autoFileNotes: true` и `autoFailureNotes: true` позволяют оставить заметки о файлах и ошибках команд).
 
 ## Управление поиском и горячие клавиши
 
@@ -93,4 +93,4 @@ node --test extensions/dsh/test/*.test.js
 
 Часть [deja-vu](https://github.com/vshulcz/deja-vu). Лицензия MIT.
 
-<!-- source-sha256: c62e362820060fb7 -->
+<!-- source-sha256: 46c3ca834635bbab -->

@@ -22,7 +22,7 @@
         "command": false,
         "resume": false,
         "handoff": "exec",
-        "prereq": "deja aider"
+        "prereq": "deja install aider"
       },
       "gaps": {
         "mcp": {
@@ -2244,7 +2244,7 @@
         "command": true,
         "resume": true,
         "handoff": "exec",
-        "prereq": "deja goose"
+        "prereq": "deja install goose"
       },
       "surfaces": {
         "digest": {

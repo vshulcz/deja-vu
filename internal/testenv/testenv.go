@@ -80,6 +80,8 @@ func PrepareTempHome(keep ...string) (string, func()) {
 	Scrub(map[string]string{
 		"HOME":            root,
 		"USERPROFILE":     root,
+		"USER":            "",
+		"USERNAME":        "",
 		"APPDATA":         filepath.Join(root, "AppData", "Roaming"),
 		"LOCALAPPDATA":    filepath.Join(root, "AppData", "Local"),
 		"XDG_CONFIG_HOME": "",

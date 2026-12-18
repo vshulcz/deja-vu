@@ -104,69 +104,6 @@ func AppendPromotedSourced(project, title, text, session, state string, tags []s
 	return err
 }
 
-// AppendRepoPromotedSourced appends a sanitized promoted note to
-// <repo>/.deja/notes.jsonl and returns the number of redacted secrets.
-func AppendRepoPromotedSourced(repoRoot, project, title, text, session, state string, tags []string, srcTS, now time.Time) (int, error) {
-	if strings.TrimSpace(session) == "" {
-		return 0, errors.New("session required")
-	}
-	if !NoteStates[state] {
-		return 0, errors.New("state must be accepted, rejected, superseded or stale")
-	}
-	repoRoot = strings.TrimSpace(repoRoot)
-	if repoRoot == "" {
-		repoRoot = NotesRepoRoot("")
-	}
-	if repoRoot == "" {
-		return 0, errors.New("not inside a git repository or .deja directory")
-	}
-	project = strings.TrimSpace(project)
-	if project == "" {
-		project = ClaudeProjectName(repoRoot)
-	}
-	if project == "" || strings.TrimSpace(text) == "" {
-		return 0, errors.New("project and text required")
-	}
-	cleanTitle, m1 := SanitizeRepoNote(title, repoRoot)
-	cleanText, m2 := SanitizeRepoNote(text, repoRoot)
-	masked := m1 + m2
-	path := filepath.Join(repoRoot, ".deja", "notes.jsonl")
-	if err := atomicfile.MkdirSharedAll(filepath.Dir(path)); err != nil {
-		return 0, err
-	}
-	if info, err := os.Lstat(path); err == nil && info.Mode()&os.ModeSymlink != 0 {
-		return 0, errors.New("notes file is a symlink")
-	}
-	if last, ok := lastPromotedNote(path, session); ok &&
-		last.State == state && last.Text == cleanText && last.Title == cleanTitle &&
-		equalStrings(last.Tags, NormalizeTags(tags)) {
-		return masked, nil
-	}
-	f, err := atomicfile.OpenSharedFile(path, os.O_RDWR|os.O_APPEND|os.O_CREATE, 0o644)
-	if err != nil {
-		return 0, err
-	}
-	defer func() { _ = f.Close() }()
-	if now.IsZero() {
-		now = time.Now()
-	}
-	stamp := ""
-	if !srcTS.IsZero() {
-		stamp = srcTS.UTC().Format(time.RFC3339Nano)
-	}
-	if err := padTrailingNewline(f); err != nil {
-		return 0, err
-	}
-	if err := json.NewEncoder(f).Encode(note{
-		TS: now.UTC().Format(time.RFC3339Nano), Project: project, Text: cleanText,
-		Kind: "promoted", Session: session, State: state, Title: cleanTitle,
-		Tags: NormalizeTags(tags), SrcTS: stamp,
-	}); err != nil {
-		return 0, err
-	}
-	return masked, nil
-}
-
 // lastPromotedNote returns the newest promoted record still on disk for a
 // source session. forget rewrites matching records away, so "still on disk"
 // is what re-promote-after-forget needs: no record found means start clean.
@@ -302,7 +239,7 @@ func LoadPromotedNotes() []PromotedNote {
 		// memo's own array would let that reorder what the next caller reads.
 		out := append([]PromotedNote(nil), notesMemo.notes...)
 		notesMemo.Unlock()
-		return mergeRepoPromotedNotes(path, out)
+		return out
 	}
 	notesMemo.Unlock()
 
@@ -320,42 +257,10 @@ func LoadPromotedNotes() []PromotedNote {
 	}
 	notesMemo.parses++
 	notesMemo.Unlock()
-	return mergeRepoPromotedNotes(path, out)
-}
-
-func mergeRepoPromotedNotes(personalPath string, personal []PromotedNote) []PromotedNote {
-	rp := RepoNotesFile("")
-	if rp == "" || rp == personalPath {
-		return personal
-	}
-	repo := loadPromotedNotesFrom(rp)
-	if len(repo) == 0 {
-		return personal
-	}
-	bySession := make(map[string]int, len(personal))
-	out := append([]PromotedNote(nil), personal...)
-	for i, n := range out {
-		bySession[n.Session] = i
-	}
-	for _, rn := range repo {
-		if idx, ok := bySession[rn.Session]; ok {
-			if rn.At.After(out[idx].At) {
-				out[idx] = rn
-			}
-			continue
-		}
-		bySession[rn.Session] = len(out)
-		out = append(out, rn)
-	}
 	return out
 }
 
 func loadPromotedNotesFrom(path string) []PromotedNote {
-	fromRepo := isRepoNotesPath(path) && path != NotesFile()
-	defaultProject := ""
-	if fromRepo {
-		defaultProject = ClaudeProjectName(filepath.Dir(filepath.Dir(path)))
-	}
 	latest := map[string]*PromotedNote{}
 	var order []string
 	_ = scanJSONLFromOffset(path, 0, func(m map[string]any) {
@@ -374,9 +279,6 @@ func loadPromotedNotesFrom(path string) []PromotedNote {
 		text, _ := m["text"].(string)
 		project, _ := m["project"].(string)
 		project = strings.TrimSpace(project)
-		if fromRepo && defaultProject != "" && (project == "" || strings.ContainsAny(project, `/\`)) {
-			project = defaultProject
-		}
 		var tags []string
 		if raw, ok := m["tags"].([]any); ok {
 			for _, x := range raw {

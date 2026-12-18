@@ -64,9 +64,9 @@ func TestEverySurfaceKnowsAStoreIsExcluded(t *testing.T) {
 		t.Errorf("stats called the store rule a project pattern:\n%s", out)
 	}
 
-	// `deja sources` is where the empty-machine advice sends people, so it is
+	// `deja doctor --sources` is where the empty-machine advice sends people, so it is
 	// the worst place to report sessions from a store nobody reads.
-	out, err = captureRun(t, "sources")
+	out, err = captureRun(t, "doctor", "--sources")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,24 +78,11 @@ func TestEverySurfaceKnowsAStoreIsExcluded(t *testing.T) {
 			t.Errorf("the claude row does not say excluded: %q", line)
 		}
 		if strings.Contains(line, "sessions=1") {
-			t.Errorf("sources read a store it was told to leave alone: %q", line)
+			t.Errorf("doctor --sources read a store it was told to leave alone: %q", line)
 		}
 	}
 	if strings.Contains(out, "excluded-patterns=1") {
 		t.Errorf("a store rule was counted as a project pattern:\n%s", out)
-	}
-
-	// The first screen a new reader sees must not send them looking for a
-	// store that is on disk and deliberately unread.
-	out, err = captureRun(t, "brief")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(out, "no agent has") {
-		t.Errorf("brief blamed an empty machine for an exclusion:\n%s", out)
-	}
-	if !strings.Contains(out, "excluded") {
-		t.Errorf("brief does not name the exclusion:\n%s", out)
 	}
 
 	// And the machine-readable form, for whatever watches it.
@@ -1111,7 +1098,7 @@ func TestFirstBuildIsNotCalledSilenceOrAbsence(t *testing.T) {
 	if !strings.Contains(report.String(), "building now") {
 		t.Errorf("doctor during the first build:\n%s", report.String())
 	}
-	if strings.Contains(report.String(), "run `deja warmup`") {
+	if strings.Contains(report.String(), "run `deja index`") || strings.Contains(report.String(), "run `deja warmup`") {
 		t.Errorf("doctor told the reader to start a build that is running:\n%s", report.String())
 	}
 
@@ -1123,96 +1110,6 @@ func TestFirstBuildIsNotCalledSilenceOrAbsence(t *testing.T) {
 	doctorIndex(&report, doctorIndexReport{State: "missing", Path: dir}, dir)
 	if !strings.Contains(report.String(), "not built") {
 		t.Errorf("an idle missing index stopped saying so:\n%s", report.String())
-	}
-}
-
-// The first command a new user runs is `deja`. Before this, with nothing
-// indexed, it printed forty lines of usage; these tests pin the two honest
-// answers — build and show, or say plainly that nothing was found.
-
-func TestFirstRunBuildsTheIndexAndBriefs(t *testing.T) {
-	tmp := hermeticEnv(t)
-	proj := filepath.Join(tmp, "claude", "project")
-	if err := os.MkdirAll(proj, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	line := `{"type":"user","sessionId":"claude-first","cwd":"/w","timestamp":"2026-01-02T03:04:05Z","message":{"role":"user","content":"the retry loop drops the last attempt"}}`
-	if err := os.WriteFile(filepath.Join(proj, "s.jsonl"), []byte(line+"\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	dir := index.DefaultDir()
-	if index.HasManifest(dir) {
-		t.Fatal("test starts with an index, which is not the case under test")
-	}
-
-	var out bytes.Buffer
-	if err := runBrief(dir, &out); err != nil {
-		t.Fatalf("brief: %v", err)
-	}
-	if !index.HasManifest(dir) {
-		t.Fatal("the first run should have built the index")
-	}
-	got := out.String()
-	if !strings.Contains(got, "deja dev") || !strings.Contains(got, "1 session") {
-		t.Fatalf("want a brief over the freshly built index, got:\n%s", got)
-	}
-	if strings.Contains(got, "Usage:") {
-		t.Fatalf("usage should not be the answer to a bare command:\n%s", got)
-	}
-}
-
-func TestFirstRunSaysSoWhenThereIsNoHistory(t *testing.T) {
-	// Hermetic env with no stores at all: the build finds nothing, and the
-	// answer has to name where deja looked rather than dumping command syntax.
-	hermeticEnv(t)
-	var out bytes.Buffer
-	if err := runBrief(index.DefaultDir(), &out); err != nil {
-		t.Fatalf("brief: %v", err)
-	}
-	got := out.String()
-	if !strings.Contains(got, "no agent history found") {
-		t.Fatalf("got:\n%s", got)
-	}
-	for _, want := range []string{"deja sources", "deja doctor", "deja help"} {
-		if !strings.Contains(got, want) {
-			t.Errorf("the empty state should point at %q", want)
-		}
-	}
-	if strings.Contains(got, "deja [flags] <query>") {
-		t.Fatalf("usage block leaked into the empty state:\n%s", got)
-	}
-}
-
-func TestBriefLeavesAnExistingIndexAlone(t *testing.T) {
-	tmp := hermeticEnv(t)
-	proj := filepath.Join(tmp, "claude", "project")
-	if err := os.MkdirAll(proj, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	line := `{"type":"user","sessionId":"claude-x","cwd":"/w","timestamp":"2026-01-02T03:04:05Z","message":{"role":"user","content":"pgbouncer prepared statements"}}`
-	if err := os.WriteFile(filepath.Join(proj, "s.jsonl"), []byte(line+"\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	dir := index.DefaultDir()
-	var first bytes.Buffer
-	if err := runBrief(dir, &first); err != nil {
-		t.Fatal(err)
-	}
-	// A second run must not rebuild: the brief reads the index as it stands.
-	before, err := os.Stat(filepath.Join(dir, "manifest.gob"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var second bytes.Buffer
-	if err = runBrief(dir, &second); err != nil {
-		t.Fatal(err)
-	}
-	after, err := os.Stat(filepath.Join(dir, "manifest.gob"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !before.ModTime().Equal(after.ModTime()) {
-		t.Fatal("the brief rebuilt an index that already existed")
 	}
 }
 
@@ -1257,64 +1154,6 @@ func TestInstallBuildsTheIndex(t *testing.T) {
 // A fresh install lands with an index and no agent reading it. install.sh drops
 // a binary, a bare `deja` builds the memory and reports it, and the command
 // that makes any of it arrive on its own — `deja install --auto` — was named
-// nowhere in that path: not by the installer, and not by the screen the reader
-// is looking at.
-//
-// Someone who stops there has installed a search tool by accident. They have to
-// remember to run deja by hand, which is the one thing this is built not to
-// need.
-func TestTheBriefSaysWhenNoAgentIsWired(t *testing.T) {
-	tmp := hermeticEnv(t)
-	proj := filepath.Join(tmp, "claude", "project")
-	if err := os.MkdirAll(proj, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	line := `{"type":"user","sessionId":"wire-1","cwd":"/w","timestamp":"2026-01-02T03:04:05Z","message":{"role":"user","content":"the retry loop drops the last attempt"}}`
-	if err := os.WriteFile(filepath.Join(proj, "s.jsonl"), []byte(line+"\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	var out bytes.Buffer
-	if err := runBrief(index.DefaultDir(), &out); err != nil {
-		t.Fatal(err)
-	}
-	got := out.String()
-	if !strings.Contains(got, "install --auto") {
-		t.Errorf("history was found and no agent is wired, and the screen never says so:\n%s", got)
-	}
-}
-
-// And it goes quiet once something is wired: a line that is always there is
-// not a prompt, it is furniture.
-func TestTheBriefStopsSayingItOnceWired(t *testing.T) {
-	tmp := hermeticEnv(t)
-	proj := filepath.Join(tmp, "claude", "project")
-	if err := os.MkdirAll(proj, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	line := `{"type":"user","sessionId":"wire-2","cwd":"/w","timestamp":"2026-01-02T03:04:05Z","message":{"role":"user","content":"the retry loop drops the last attempt"}}`
-	if err := os.WriteFile(filepath.Join(proj, "s.jsonl"), []byte(line+"\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	// One wiring file is enough: the question is whether anything reads this.
-	wired := autoWirings()[0].path()
-	if err := os.MkdirAll(filepath.Dir(wired), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(wired, []byte("hook-context\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	var out bytes.Buffer
-	if err := runBrief(index.DefaultDir(), &out); err != nil {
-		t.Fatal(err)
-	}
-	// On the label rather than the sentence: the sentence is copy and has been
-	// reworded once already (#1411), and a guard that reads a literal quietly
-	// stops guarding the moment the words change.
-	if strings.Contains(out.String(), "deja install --auto") {
-		t.Errorf("a wired machine is still being told to wire itself:\n%s", out.String())
-	}
-}
-
 // Narrowing a marathon session lowercases every message once and hands the
 // result to the density pass as well. Both passes have to keep matching text
 // the user typed in another case, in either alphabet.
@@ -1565,14 +1404,12 @@ func TestAskingForAForgottenSessionSaysSo(t *testing.T) {
 	if err := index.Ensure(dir, "", false, nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := captureRunStderr(t, "promote", "s14"); err != nil {
-		t.Fatal(err)
-	}
+	seedPromotedNote(t, dir, "s14", "accepted", "")
 	if _, err := captureRunStderr(t, "forget", "--session", "s14"); err != nil {
 		t.Fatal(err)
 	}
 
-	for _, cmd := range []string{"show", "ctx", "share"} {
+	for _, cmd := range []string{"show", "ctx"} {
 		note, err := captureRunStderr(t, cmd, "s14")
 		if err != nil {
 			t.Fatalf("%s: %v", cmd, err)
@@ -1639,535 +1476,9 @@ func TestStatsFormattingHelpers(t *testing.T) {
 	}
 }
 
-// Two failures of one service differ only in how it failed — refused, or reset
-// mid-read — and everything that says which is past the 79 bytes a row holds.
-// The list then printed the same line twice, each with its own count, and the
-// reader had no way to tell them apart (#3401).
-func TestFrictionRowsThatShareTheirHeadStillDiffer(t *testing.T) {
-	root := frictionEnv(t)
-	const shared = `Get "http://toy-load-toy-load.default.svc.cluster.local/work?cpu_ms=20&jitter_ms=5": `
-	lines := []string{
-		shared + "dial tcp 0.0.0.0:0->192.0.2.73:80: connect: connection refused",
-		shared + "read tcp 192.0.2.35:39473->192.0.2.73:80: read: connection reset by peer",
-	}
-	if len(shared) <= 79 {
-		t.Fatalf("the shared head is %d bytes, so the rows never collide", len(shared))
-	}
-	proj := filepath.Join(root, "projects", "repo")
-	if err := os.MkdirAll(proj, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	for n, line := range lines {
-		for i := range index.FrictionMinSessions {
-			sid := fmt.Sprintf("s%d%02d", n, i)
-			payload, err := json.Marshal(line + "\nexit status 1")
-			if err != nil {
-				t.Fatal(err)
-			}
-			row := `{"type":"user","sessionId":"` + sid + `","cwd":"/repo",` +
-				`"timestamp":"2026-07-30T03:05:05Z","message":{"role":"user","content":` +
-				`[{"type":"tool_result","content":` + string(payload) + `}]}}` + "\n"
-			if err := os.WriteFile(filepath.Join(proj, sid+".jsonl"), []byte(row), 0o644); err != nil {
-				t.Fatal(err)
-			}
-		}
-	}
-
-	var buf bytes.Buffer
-	if err := runFriction(index.DefaultDir(), nil, &buf); err != nil {
-		t.Fatal(err)
-	}
-	var rows []string
-	for l := range strings.SplitSeq(buf.String(), "\n") {
-		if strings.Contains(l, "sessions  ") {
-			rows = append(rows, strings.TrimSpace(l))
-		}
-	}
-	if len(rows) != 2 {
-		t.Fatalf("want the two failures as two rows, got %d:\n%s", len(rows), buf.String())
-	}
-	if rows[0] == rows[1] {
-		t.Errorf("both failures print as %q — the reader sees one error twice", rows[0])
-	}
-	for _, r := range rows {
-		if len(r) > 79+len("   5 sessions  ") {
-			t.Errorf("row is %d bytes, past what a terminal row holds: %q", len(r), r)
-		}
-		if !strings.Contains(r, "toy-load") {
-			t.Errorf("row no longer names the failing service: %q", r)
-		}
-	}
-}
-
-// friction's own note says how many sessions a rule keeps out; the sentence
-// beside it counted the whole store, so one screen said both "none of the 4
-// indexed sessions recorded tool output" and "the ignore rule keeps 2 sessions
-// out of this listing". Every other surface counts what the answer could have
-// held (#2707); this is the one that did not (#2709).
-func TestFrictionCountsWhatItMayRead(t *testing.T) {
-	tmp := hermeticEnv(t)
-	root := os.Getenv("DEJA_CLAUDE_ROOT")
-	write := func(project, id, day string) {
-		t.Helper()
-		store := filepath.Join(root, "-"+project)
-		if err := os.MkdirAll(store, 0o755); err != nil {
-			t.Fatal(err)
-		}
-		body := `{"type":"user","message":{"role":"user","content":"deploy the staging cluster"},` +
-			`"timestamp":"2026-08-0` + day + `T10:00:00Z","sessionId":"` + id + `","cwd":"/` + project + `"}` + "\n"
-		if err := os.WriteFile(filepath.Join(store, id+".jsonl"), []byte(body), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	// Nothing recorded tool output anywhere, and half the store is hidden: the
-	// sentence is about how much friction had to read, which is two.
-	write("keep", "k1", "1")
-	write("keep", "k2", "2")
-	for i := 1; i <= 2; i++ {
-		write("zonkohide", "h"+strconv.Itoa(i), strconv.Itoa(i+2))
-	}
-	dir := filepath.Join(tmp, "index.db")
-	if err := index.Ensure(dir, "", true, nil); err != nil {
-		t.Fatal(err)
-	}
-
-	policyFile := filepath.Join(tmp, "policy.json")
-	if err := os.WriteFile(policyFile, []byte(`{"ignore":["*zonkohide*"]}`), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("DEJA_POLICY_FILE", policyFile)
-
-	out, err := captureRun(t, "friction")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(out, "none of the 2 indexed sessions recorded tool output") {
-		t.Errorf("friction did not count what it may read:\n%s", out)
-	}
-}
-
-// And with nothing hidden the sentence still names the store, because there
-// the two are the same number.
-func TestFrictionStillNamesTheStoreWhenNothingIsHidden(t *testing.T) {
-	tmp := hermeticEnv(t)
-	root := os.Getenv("DEJA_CLAUDE_ROOT")
-	store := filepath.Join(root, "-keep")
-	if err := os.MkdirAll(store, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	for i := 1; i <= 3; i++ {
-		id := "k" + strconv.Itoa(i)
-		body := `{"type":"user","message":{"role":"user","content":"deploy the staging cluster"},` +
-			`"timestamp":"2026-08-0` + strconv.Itoa(i) + `T10:00:00Z","sessionId":"` + id + `","cwd":"/keep"}` + "\n"
-		if err := os.WriteFile(filepath.Join(store, id+".jsonl"), []byte(body), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	dir := filepath.Join(tmp, "index.db")
-	if err := index.Ensure(dir, "", true, nil); err != nil {
-		t.Fatal(err)
-	}
-	out, err := captureRun(t, "friction")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(out, "none of the 3 indexed sessions recorded tool output") {
-		t.Errorf("a store with nothing hidden lost its count:\n%s", out)
-	}
-}
-
-// And a machine whose history is entirely behind a rule is not a machine
-// without history. Counting only what friction may read sent that store into
-// the arm written for an empty index — "run `deja index`" over a note saying
-// two rules are hiding things, which is the claim #1020 and #1044 closed
-// elsewhere.
-func TestFrictionDoesNotCallAHiddenStoreAnEmptyMachine(t *testing.T) {
-	tmp := hermeticEnv(t)
-	root := os.Getenv("DEJA_CLAUDE_ROOT")
-	store := filepath.Join(root, "-zonkohide")
-	if err := os.MkdirAll(store, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	for i := 1; i <= 2; i++ {
-		id := "h" + strconv.Itoa(i)
-		body := `{"type":"user","message":{"role":"user","content":"deploy the staging cluster"},` +
-			`"timestamp":"2026-08-0` + strconv.Itoa(i) + `T10:00:00Z","sessionId":"` + id + `","cwd":"/zonkohide"}` + "\n"
-		if err := os.WriteFile(filepath.Join(store, id+".jsonl"), []byte(body), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	dir := filepath.Join(tmp, "index.db")
-	if err := index.Ensure(dir, "", true, nil); err != nil {
-		t.Fatal(err)
-	}
-	policyFile := filepath.Join(tmp, "policy.json")
-	if err := os.WriteFile(policyFile, []byte(`{"ignore":["*zonkohide*"]}`), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("DEJA_POLICY_FILE", policyFile)
-
-	out, err := captureRun(t, "friction")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(out, "deja index") || strings.Contains(out, "no agent history was found") {
-		t.Errorf("a store hidden by a rule was reported as a machine with no history:\n%s", out)
-	}
-	if !strings.Contains(out, "the ignore rule") {
-		t.Errorf("nothing named the rule that leaves friction nothing to read:\n%s", out)
-	}
-	if !strings.Contains(out, "2 indexed session") {
-		t.Errorf("the sessions on disk went uncounted:\n%s", out)
-	}
-}
-
-// The JSON row carries the recorded error, not the terminal's view of it.
-// trimFriction bounds a line to 79 bytes because that is what fits a row; a
-// consumer has no row, and a clipped error can no longer be matched against
-// the error it came from or handed back to `deja fix`.
-func TestFrictionJSONCarriesTheWholeErrorLine(t *testing.T) {
-	root := frictionEnv(t)
-	// With an escape in it, so the row is pinned as sanitised as well as whole.
-	long := "psql: error: \x1b[31mconnection\x1b[0m to server at \"db-primary-replica-eu-central.internal.example.com\" (192.0.2.14), port 5432 failed: Connection refused"
-	if len(long) <= 79 {
-		t.Fatalf("the fixture is %d bytes, so it never reaches the cut", len(long))
-	}
-	proj := filepath.Join(root, "projects", "repo")
-	if err := os.MkdirAll(proj, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	for i := range index.FrictionMinSessions {
-		sid := fmt.Sprintf("long%02d", i)
-		payload, err := json.Marshal(long + "\nexit status 2")
-		if err != nil {
-			t.Fatal(err)
-		}
-		row := `{"type":"user","sessionId":"` + sid + `","cwd":"/repo",` +
-			`"timestamp":"2026-07-30T03:05:05Z","message":{"role":"user","content":` +
-			`[{"type":"tool_result","content":` + string(payload) + `}]}}` + "\n"
-		if err := os.WriteFile(filepath.Join(proj, sid+".jsonl"), []byte(row), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	var buf bytes.Buffer
-	if err := runFriction(index.DefaultDir(), []string{"--json"}, &buf); err != nil {
-		t.Fatal(err)
-	}
-	var got frictionJSON
-	if err := json.Unmarshal(buf.Bytes(), &got); err != nil {
-		t.Fatalf("not JSON: %v\n%s", err, buf.String())
-	}
-	if len(got.Rows) == 0 {
-		t.Fatalf("nothing was reported, so this asserts nothing:\n%s", buf.String())
-	}
-	if !strings.Contains(got.Rows[0].Error, "Connection refused") {
-		t.Errorf("the row was cut before the end of the error:\n%q", got.Rows[0].Error)
-	}
-	if strings.HasSuffix(got.Rows[0].Error, "…") {
-		t.Errorf("the row carries the terminal's ellipsis:\n%q", got.Rows[0].Error)
-	}
-	if strings.Contains(got.Rows[0].Error, "\x1b[") {
-		t.Errorf("an ANSI escape reached the row:\n%q", got.Rows[0].Error)
-	}
-}
-
-// The prose path keeps its bound: a terminal row is still a terminal row.
-func TestFrictionProseStillFitsARow(t *testing.T) {
-	long := strings.Repeat("connection refused on the replica ", 6)
-	if got := trimFriction(long); len(got) > 79 {
-		t.Errorf("the prose line is %d bytes, over the row bound", len(got))
-	}
-}
-
-// friction claims to print "what this machine keeps tripping over", so a cut
-// list with nothing after it reads as the whole of it — the sentence `how` and
-// `files` print for the same flag (#2311).
-func TestFrictionSaysWhatTheLimitLeftOut(t *testing.T) {
-	errs := []string{
-		"undefined: snorblefunc in vendor/blarg/api.go",
-		"panic: quaxbolt deadline exceeded",
-		"TypeError: cannot read property 'zonk' of undefined",
-	}
-	lines := make([]string, 0, 3*len(errs))
-	n := 0
-	for _, e := range errs {
-		for k := range 3 {
-			lines = append(lines, fmt.Sprintf(
-				`{"type":"user","sessionId":"s%d","cwd":"/w/p","timestamp":"2026-07-2%dT10:00:00Z","message":{"role":"user","content":[{"type":"tool_result","content":%q}]}}`,
-				n, k+1, e))
-			n++
-		}
-	}
-	seedFrictionStore(t, lines)
-
-	var all bytes.Buffer
-	if err := runFriction(index.DefaultDir(), nil, &all); err != nil {
-		t.Fatal(err)
-	}
-	if rows := strings.Count(all.String(), " sessions  "); rows != 3 {
-		t.Fatalf("seeded %d recurring errors, friction found %d:\n%s", len(errs), rows, all.String())
-	}
-
-	said, err := captureRunStderr(t, "friction", "--limit", "2")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(said, "2 of 3") {
-		t.Errorf("friction cut the list without saying so: %q", said)
-	}
-
-	// Nothing held back, nothing announced.
-	said, err = captureRunStderr(t, "friction", "--limit", "9")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(said, "showing") {
-		t.Errorf("friction announced a window it did not apply: %q", said)
-	}
-}
-
-// With every tool-output session withheld by a rule, friction said the machine
-// had never recorded any — a claim about the store, on the surface someone
-// reaches for when recall feels thin (#2319).
-func TestFrictionNamesTheRuleThatEmptiedIt(t *testing.T) {
-	hermeticEnv(t)
-	root := os.Getenv("DEJA_CLAUDE_ROOT")
-	writeClaudeFixture(t, filepath.Join(root, "-tmp-mine", "m.jsonl"), "minesess", []string{
-		`{"type":"user","sessionId":"minesess","timestamp":"2026-08-03T12:00:00Z","message":{"role":"user","content":"my own question, no commands run"}}`,
-	})
-	dir := index.DefaultDir()
-	if err := index.Ensure(dir, "", true, nil); err != nil {
-		t.Fatal(err)
-	}
-	batch := t.TempDir()
-	var buf bytes.Buffer
-	for j := range 3 {
-		rec := index.SyncRecord{
-			Harness: "claude", SessionID: "peer" + string(rune('0'+j)), Project: "secretclient/api",
-			Role: "tool-output", Text: "panic: quaxbolt overflow in ledger/quaxbolt.go",
-			Time: time.Date(2026, 8, 4, 12, j, 0, 0, time.UTC),
-		}
-		b, err := json.Marshal(rec)
-		if err != nil {
-			t.Fatal(err)
-		}
-		buf.Write(b)
-		buf.WriteByte('\n')
-	}
-	if err := os.WriteFile(filepath.Join(batch, "batch.jsonl"), buf.Bytes(), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := runSync(dir, []string{"import", batch}); err != nil {
-		t.Fatal(err)
-	}
-
-	// The premise: without a rule, friction has something to report.
-	var open bytes.Buffer
-	if err := runFriction(dir, nil, &open); err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(open.String(), "quaxbolt") {
-		t.Fatalf("the imported error is not recurring even with no rule set:\n%s", open.String())
-	}
-
-	policyPath := filepath.Join(t.TempDir(), "policy.json")
-	if err := os.WriteFile(policyPath, []byte(`{"activations":{"search":{"local":true,"imported":false}}}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("DEJA_POLICY_FILE", policyPath)
-
-	var closed bytes.Buffer
-	if err := runFriction(dir, nil, &closed); err != nil {
-		t.Fatal(err)
-	}
-	got := closed.String()
-	if strings.Contains(got, "quaxbolt") {
-		t.Fatalf("the withheld error is still on screen:\n%s", got)
-	}
-	if strings.Contains(got, "none of the") {
-		t.Errorf("friction still says the machine recorded no tool output:\n%s", got)
-	}
-	if !strings.Contains(got, "trust policy") {
-		t.Errorf("friction does not name the rule that emptied it:\n%s", got)
-	}
-}
-
-// friction reads across the whole store; a peer's recurring errors (its infra
-// IPs, its hosts) surfaced here even when the trust policy withheld imported
-// content from search. Browsing is the search activation, as in last/stats
-// (#937, friction gap #1120).
-func TestFrictionHonoursTheTrustPolicy(t *testing.T) {
-	tmp := hermeticEnv(t)
-	root := filepath.Join(tmp, "claude", "-proj")
-	if err := os.MkdirAll(root, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("DEJA_CLAUDE_ROOT", filepath.Join(tmp, "claude"))
-	// One local tool-output session (does not recur on its own).
-	local := `{"type":"user","sessionId":"m1","cwd":"/m","timestamp":"2026-07-25T10:00:00Z","message":{"role":"user","content":[{"type":"tool_result","content":"local one-off oddity"}]}}` + "\n"
-	if err := os.WriteFile(filepath.Join(root, "m1.jsonl"), []byte(local), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := index.Ensure(index.DefaultDir(), "", true, nil); err != nil {
-		t.Fatal(err)
-	}
-	// Import three peer sessions that all hit the same error.
-	in := filepath.Join(tmp, "batch")
-	if err := os.MkdirAll(in, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	var b strings.Builder
-	for i := 1; i <= 3; i++ {
-		b.WriteString(`{"harness":"claude","session_id":"pe` + string(rune('0'+i)) + `","project":"p","role":"tool-output","text":"connection refused to 192.0.2.5:5432 backpressure","time":"2026-07-2` + string(rune('0'+i)) + `T10:00:00Z"}` + "\n")
-	}
-	if err := os.WriteFile(filepath.Join(in, "deja-sync-peer-1.jsonl"), []byte(b.String()), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := index.Import(index.DefaultDir(), in); err != nil {
-		t.Fatal(err)
-	}
-
-	// No policy: the imported error recurs and is shown.
-	if out, _ := captureRun(t, "friction"); !strings.Contains(out, "192.0.2.5") {
-		t.Fatalf("without policy the imported error should surface:\n%s", out)
-	}
-	// Deny imported for the search activation: friction must withhold it.
-	pol := filepath.Join(os.Getenv("HOME"), ".config", "deja", "policy.json")
-	if err := os.MkdirAll(filepath.Dir(pol), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(pol, []byte(`{"activations":{"search":{"imported":false}}}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	out, err := captureRun(t, "friction")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(out, "192.0.2.5") {
-		t.Errorf("friction leaked an imported peer error past a deny policy:\n%s", out)
-	}
-}
-
-// A recorded error line is untrusted text — it came out of a transcript deja
-// did not write. Every surface that prints one runs it through search.SafeLine
-// first; friction was the exception, and printed the bytes as recorded.
-//
-// Found while reviewing #2895, whose JSON path inherited the same line. The
-// terminal obeys what it is sent: an ANSI escape recolours the rest of the
-// screen, and U+202E reverses the reading order of everything after it, so a
-// command in a wall can be made to read as something else.
-func TestFrictionDoesNotPrintWhatATerminalWouldObey(t *testing.T) {
-	root := frictionEnv(t)
-	writeEscapedFriction(t, root)
-
-	var buf bytes.Buffer
-	if err := runFriction(index.DefaultDir(), nil, &buf); err != nil {
-		t.Fatal(err)
-	}
-	out := buf.String()
-	if !strings.Contains(out, "shellcheck") {
-		t.Fatalf("the wall was not reported at all, so this asserts nothing:\n%s", out)
-	}
-	if strings.Contains(out, "\x1b[") {
-		t.Errorf("an ANSI escape reached the terminal:\n%q", out)
-	}
-	if strings.Contains(out, "\u202e") {
-		t.Errorf("a bidi override reached the terminal:\n%q", out)
-	}
-}
-
-func writeEscapedFriction(t *testing.T, root string) {
-	t.Helper()
-	proj := filepath.Join(root, "projects", "repo")
-	if err := os.MkdirAll(proj, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	bad := "command not found: \x1b[31mshellcheck\x1b[0m\u202eevil"
-	for i := range index.FrictionMinSessions {
-		sid := fmt.Sprintf("esc%02d", i)
-		payload, err := json.Marshal(bad + "\nexit status 127")
-		if err != nil {
-			t.Fatal(err)
-		}
-		row := `{"type":"user","sessionId":"` + sid + `","cwd":"/repo",` +
-			`"timestamp":"2026-07-30T03:05:05Z","message":{"role":"user","content":` +
-			`[{"type":"tool_result","content":` + string(payload) + `}]}}` + "\n"
-		if err := os.WriteFile(filepath.Join(proj, sid+".jsonl"), []byte(row), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-}
-
-// One failure whose port and host differ per run was a row per run, each row
-// holding one session, so none reached the three-session floor and the report
-// left out the thing the machine hits most (#2375).
-func TestFrictionGroupsOneFailureAcrossItsNumbers(t *testing.T) {
-	lines := make([]string, 0, 4)
-	for i := range 4 {
-		lines = append(lines, fmt.Sprintf(
-			`{"type":"user","sessionId":"s%d","cwd":"/w/p","timestamp":"2026-07-2%dT10:00:00Z",`+
-				`"message":{"role":"user","content":[{"type":"tool_result","content":"dial tcp 192.0.2.%d:%d: connect: connection refused"}]}}`,
-			i, i+1, 7+i, 5432+i))
-	}
-	seedFrictionStore(t, lines)
-
-	var out bytes.Buffer
-	if err := runFriction(index.DefaultDir(), nil, &out); err != nil {
-		t.Fatal(err)
-	}
-	got := out.String()
-	if !strings.Contains(got, "4 sessions") {
-		t.Errorf("the four runs are not one wall:\n%s", got)
-	}
-	if strings.Count(got, "connection refused") != 1 {
-		t.Errorf("one failure is listed more than once:\n%s", got)
-	}
-	// The newest occurrence is what a reader can act on.
-	if !strings.Contains(got, "192.0.2.10:5435") {
-		t.Errorf("the row does not show the newest of the four:\n%s", got)
-	}
-}
-
-// Two failures that differ in more than a number stay two rows.
-func TestFrictionKeepsDifferentFailuresApart(t *testing.T) {
-	lines := make([]string, 0, 6)
-	for i := range 3 {
-		lines = append(lines, fmt.Sprintf(
-			`{"type":"user","sessionId":"a%d","cwd":"/w/p","timestamp":"2026-07-2%dT10:00:00Z",`+
-				`"message":{"role":"user","content":[{"type":"tool_result","content":"dial tcp 192.0.2.%d:5432: connect: connection refused"}]}}`,
-			i, i+1, 7+i),
-			fmt.Sprintf(
-				`{"type":"user","sessionId":"b%d","cwd":"/w/p","timestamp":"2026-07-2%dT11:00:00Z",`+
-					`"message":{"role":"user","content":[{"type":"tool_result","content":"psql: FATAL: sorry, too many clients already"}]}}`,
-				i, i+1))
-	}
-	seedFrictionStore(t, lines)
-
-	var out bytes.Buffer
-	if err := runFriction(index.DefaultDir(), nil, &out); err != nil {
-		t.Fatal(err)
-	}
-	got := out.String()
-	if !strings.Contains(got, "connection refused") || !strings.Contains(got, "too many clients") {
-		t.Errorf("two different failures did not both survive:\n%s", got)
-	}
-}
-
-func TestTrimFriction(t *testing.T) {
-	long := strings.Repeat("x", 90)
-	got := trimFriction(long)
-	if len([]rune(got)) != 77 || !strings.HasSuffix(got, "…") {
-		t.Fatalf("got %d runes: %q", len([]rune(got)), got)
-	}
-	if got := trimFriction("short"); got != "short" {
-		t.Fatalf("got %q", got)
-	}
-}
-
-// writeFrictionCorpus lays down n claude sessions that each hit the same error,
-// plus one that does not.
-func writeFrictionCorpus(t *testing.T, root string, n int) {
+// writeFrictionCorpus lays down FrictionMinSessions claude sessions that each
+// hit the same error, plus one that does not.
+func writeFrictionCorpus(t *testing.T, root string) {
 	t.Helper()
 	proj := filepath.Join(root, "projects", "repo")
 	if err := os.MkdirAll(proj, 0o755); err != nil {
@@ -2184,7 +1495,7 @@ func writeFrictionCorpus(t *testing.T, root string, n int) {
 		}
 		return string(b)
 	}
-	for i := range n {
+	for i := range index.FrictionMinSessions {
 		sid := fmt.Sprintf("frict%02d", i)
 		rows := []string{
 			line(sid, "user", "run the deploy script for the staging cluster"),
@@ -2219,278 +1530,6 @@ func frictionEnv(t *testing.T) string {
 	t.Setenv("DEJA_INDEX_DIR", filepath.Join(t.TempDir(), "index.db"))
 	t.Setenv("DEJA_EMBED_OFF", "1")
 	return root
-}
-
-func TestFrictionReportsRecurringErrors(t *testing.T) {
-	root := frictionEnv(t)
-	writeFrictionCorpus(t, root, index.FrictionMinSessions)
-	var buf bytes.Buffer
-	if err := runFriction(index.DefaultDir(), nil, &buf); err != nil {
-		t.Fatal(err)
-	}
-	out := buf.String()
-	if !strings.Contains(out, "command not found: shellcheck") {
-		t.Fatalf("the recurring error is missing:\n%s", out)
-	}
-	if !strings.Contains(out, "claude") {
-		t.Fatalf("the harness is missing:\n%s", out)
-	}
-	if !strings.Contains(out, fmt.Sprintf("%d sessions", index.FrictionMinSessions)) {
-		t.Fatalf("wrong session count:\n%s", out)
-	}
-	// exit status 127 sits beside the error in every one of those sessions and
-	// says nothing about what is missing.
-	if strings.Contains(out, "exit status") {
-		t.Fatalf("a generic line was reported:\n%s", out)
-	}
-}
-
-// Twice is a coincidence. Reporting it would make the command noise on any
-// store, which is the whole reason for the threshold.
-func TestFrictionStaysQuietBelowThreshold(t *testing.T) {
-	root := frictionEnv(t)
-	writeFrictionCorpus(t, root, index.FrictionMinSessions-1)
-	var buf bytes.Buffer
-	if err := runFriction(index.DefaultDir(), nil, &buf); err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(buf.String(), "nothing recurring") {
-		t.Fatalf("want the empty state, got:\n%s", buf.String())
-	}
-}
-
-func TestFrictionLimit(t *testing.T) {
-	root := frictionEnv(t)
-	writeFrictionCorpus(t, root, index.FrictionMinSessions)
-	var buf bytes.Buffer
-	if err := runFriction(index.DefaultDir(), []string{"--limit", "1"}, &buf); err != nil {
-		t.Fatal(err)
-	}
-	if err := runFriction(index.DefaultDir(), []string{"--limit", "0"}, &buf); err == nil {
-		t.Fatal("--limit 0 accepted")
-	}
-	if err := runFriction(index.DefaultDir(), []string{"--limit", "many"}, &buf); err == nil {
-		t.Fatal("--limit many accepted")
-	}
-}
-
-func TestFrictionOnBlockedIndex(t *testing.T) {
-	frictionEnv(t)
-	blocked := filepath.Join(t.TempDir(), "not-a-directory")
-	if err := os.WriteFile(blocked, []byte("x"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("DEJA_INDEX_DIR", filepath.Join(blocked, "child"))
-	if err := runFriction(index.DefaultDir(), nil, &bytes.Buffer{}); err == nil {
-		t.Fatal("friction accepted a blocked index")
-	}
-}
-
-// The count is sessions-with-tool-output and it read as sessions-indexed, so a
-// store with six conversations reported zero — the sentence #637 was about
-// (#705).
-func TestFrictionEmptyAnswerDistinguishesThreeStores(t *testing.T) {
-	t.Run("no sessions at all", func(t *testing.T) {
-		seedFrictionStore(t, nil)
-		out := runFrictionFor(t)
-		// Since #1044 the empty case shares the wording every other surface
-		// uses, which also separates "no history here" from "a store deja
-		// cannot read".
-		if !strings.Contains(out, "no agent history was found on this machine") {
-			t.Errorf("empty store: %q", out)
-		}
-	})
-	t.Run("sessions without tool output", func(t *testing.T) {
-		seedFrictionStore(t, []string{
-			`{"type":"user","sessionId":"a","cwd":"/w/p","timestamp":"2026-07-21T10:00:00Z","message":{"role":"user","content":"plain talk only"}}`,
-			`{"type":"user","sessionId":"b","cwd":"/w/p","timestamp":"2026-07-22T10:00:00Z","message":{"role":"user","content":"more plain talk"}}`,
-		})
-		out := runFrictionFor(t)
-		if !strings.Contains(out, "none of the 2 indexed sessions recorded tool output") {
-			t.Errorf("no tool output: %q", out)
-		}
-	})
-	t.Run("tool output but nothing recurring", func(t *testing.T) {
-		// Three sessions, two of which recorded tool output: the two numbers
-		// have to differ, or either one passes for the other.
-		seedFrictionStore(t, []string{
-			`{"type":"user","sessionId":"a","cwd":"/w/p","timestamp":"2026-07-21T10:00:00Z","message":{"role":"user","content":[{"type":"tool_result","content":"ERROR: one of a kind"}]}}`,
-			`{"type":"user","sessionId":"b","cwd":"/w/p","timestamp":"2026-07-22T10:00:00Z","message":{"role":"user","content":[{"type":"tool_result","content":"ERROR: also unique"}]}}`,
-			`{"type":"user","sessionId":"c","cwd":"/w/p","timestamp":"2026-07-23T10:00:00Z","message":{"role":"user","content":"no commands were run here"}}`,
-		})
-		out := runFrictionFor(t)
-		if !strings.Contains(out, "in the 2 sessions that recorded tool output (of 3 indexed)") {
-			t.Errorf("tool output present: %q", out)
-		}
-	})
-}
-
-func seedFrictionStore(t *testing.T, lines []string) {
-	t.Helper()
-	tmp := hermeticEnv(t)
-	root := filepath.Join(tmp, "claude", "proj-p")
-	if err := os.MkdirAll(root, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("DEJA_CLAUDE_ROOT", filepath.Join(tmp, "claude"))
-	for i, line := range lines {
-		name := fmt.Sprintf("s%d.jsonl", i)
-		if err := os.WriteFile(filepath.Join(root, name), []byte(line+"\n"), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := index.Ensure(index.DefaultDir(), "", true, nil); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func runFrictionFor(t *testing.T) string {
-	t.Helper()
-	var buf bytes.Buffer
-	if err := runFriction(index.DefaultDir(), nil, &buf); err != nil {
-		t.Fatal(err)
-	}
-	return buf.String()
-}
-
-// A store deja is not allowed to open produces the same zero as an empty
-// machine, and friction reported the machine empty — the failure #1020 closed
-// on last and search, one surface further along (#1044).
-func TestFrictionDoesNotCallALockedStoreEmpty(t *testing.T) {
-	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
-		t.Skip("directory permissions do not deny reads here")
-	}
-	hermeticEnv(t)
-	store := filepath.Join(os.Getenv("DEJA_CLAUDE_ROOT"), "-proj")
-	if err := os.MkdirAll(store, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	rec := `{"type":"user","message":{"role":"user","content":"a decision about queues"},"timestamp":"2026-07-11T10:00:00Z","sessionId":"s1","cwd":"/proj"}` + "\n"
-	if err := os.WriteFile(filepath.Join(store, "s.jsonl"), []byte(rec), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chmod(store, 0o000); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.Chmod(store, 0o755) })
-
-	out, err := captureRun(t, "friction")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(out, "could not be read (permission denied)") {
-		t.Errorf("friction does not name the locked store:\n%s", out)
-	}
-	if strings.Contains(out, "no sessions are indexed yet") {
-		t.Errorf("friction still calls the machine empty:\n%s", out)
-	}
-}
-
-// The note says the policy hides matching sessions, so a hidden session has to
-// hold something friction would have reported before it counts. It counted
-// every session that recorded any tool output at all, so a machine whose hidden
-// history is `ok 12 tests passed` was told a rule was keeping its recurring
-// failures back (#2794, the sibling of #2766).
-func TestFrictionCountsTheWithheldSessionsItWouldHaveReported(t *testing.T) {
-	tmp := hermeticEnv(t)
-	store := filepath.Join(os.Getenv("DEJA_CLAUDE_ROOT"), "-api")
-	if err := os.MkdirAll(store, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	quiet := `{"type":"user","timestamp":"2026-07-10T10:00:00Z","sessionId":"bbbb0001-1111-4000-8000-d6e7f8a9b0c1","cwd":"/api","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"a1","content":"ok 12 tests passed\nHEAD is now at 1a2b3c4"}]}}`
-	if err := os.WriteFile(filepath.Join(store, "quiet.jsonl"), []byte(quiet+"\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	dir := filepath.Join(tmp, "index.db")
-	if err := index.Ensure(dir, "", false, nil); err != nil {
-		t.Fatal(err)
-	}
-	pol := filepath.Join(tmp, "policy.json")
-	if err := os.WriteFile(pol, []byte(`{"activations":{"search":{"*":false}}}`), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("DEJA_POLICY_FILE", pol)
-
-	note, err := captureRunStderr(t, "friction")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(note, "hides") {
-		t.Errorf("the hidden session holds nothing friction reports, and the note claims otherwise:\n%s", note)
-	}
-	// The line on stdout counts something else — the sessions a rule took away
-	// that recorded tool output at all — and it still has to be true, and still
-	// has to name the rule that actually applies.
-	out, err := captureRun(t, "friction")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(out, "the trust policy withheld the 1 session that recorded tool output") {
-		t.Errorf("the line about what the rule took away is wrong:\n%s", out)
-	}
-
-	// And a hidden session that does hold a failure is still counted: the
-	// sentence has to keep working where it is true.
-	loud := `{"type":"user","timestamp":"2026-07-10T11:00:00Z","sessionId":"cccc0001-1111-4000-8000-d6e7f8a9b0c1","cwd":"/api","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"a2","content":"connection refused on port 5432"}]}}`
-	if err = os.WriteFile(filepath.Join(store, "loud.jsonl"), []byte(loud+"\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err = index.Ensure(dir, "", false, nil); err != nil {
-		t.Fatal(err)
-	}
-	note, err = captureRunStderr(t, "friction")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(note, "hides 1 matching session") {
-		t.Errorf("the session with a failure in it was not counted:\n%s", note)
-	}
-	out, err = captureRun(t, "friction")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(out, "withheld the 2 sessions that recorded tool output") {
-		t.Errorf("both sessions recorded tool output; the line says otherwise:\n%s", out)
-	}
-}
-
-// The withheld count is a sentence about the trust policy — how much of their
-// own history a rule keeps from the reader — and friction counted records where
-// the sentence says sessions, so one hidden session with ten error lines was
-// reported as ten (#1639).
-func TestFrictionCountsWithheldSessionsNotRecords(t *testing.T) {
-	tmp := hermeticEnv(t)
-	store := filepath.Join(os.Getenv("DEJA_CLAUDE_ROOT"), "-api")
-	if err := os.MkdirAll(store, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	lines := make([]string, 0, 10)
-	for i := range 10 {
-		lines = append(lines, `{"type":"user","timestamp":"2026-07-10T10:0`+string(rune('0'+i))+`:00Z","sessionId":"bbbb0001-1111-4000-8000-d6e7f8a9b0c1","cwd":"/api","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"a`+string(rune('0'+i))+`","content":"connection refused on port 5432"}]}}`)
-	}
-	if err := os.WriteFile(filepath.Join(store, "bbbb0001.jsonl"), []byte(strings.Join(lines, "\n")+"\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	dir := filepath.Join(tmp, "index.db")
-	if err := index.Ensure(dir, "", false, nil); err != nil {
-		t.Fatal(err)
-	}
-	pol := filepath.Join(tmp, "policy.json")
-	if err := os.WriteFile(pol, []byte(`{"activations":{"search":{"*":false}}}`), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("DEJA_POLICY_FILE", pol)
-
-	note, err := captureRunStderr(t, "friction")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(note, "hides 1 matching session") {
-		t.Errorf("the store holds one session; the note says otherwise:\n%s", note)
-	}
-	if strings.Contains(note, "hides 10") {
-		t.Errorf("record count reported as sessions:\n%s", note)
-	}
 }
 
 // storeWithSessions indexes a handful of ordinary local sessions.
@@ -3618,7 +2657,7 @@ func TestDefaultHelpShowsCoreCommandsAndPointsAtAll(t *testing.T) {
 		}
 	}
 	for _, core := range []string{
-		"search", "brief", "wip", "blame", "restore",
+		"search", "orient", "blame", "review", "restore",
 		"handoff", "install", "doctor", "stats", "forget",
 	} {
 		if !strings.Contains(helpOut, "  deja "+core+" ") {
@@ -3681,7 +2720,7 @@ func TestHelpAllRejectsExtraArgs(t *testing.T) {
 	}
 }
 
-// The footers of tests, recap and secrets point at --limit 0, so their help says
+// The footer of secrets points at --limit 0, so its help says
 // what it does and the default it raises (#5079).
 func TestHelpSaysWhatLimitZeroDoes(t *testing.T) {
 	hermeticEnv(t)
@@ -3689,8 +2728,6 @@ func TestHelpSaysWhatLimitZeroDoes(t *testing.T) {
 		cmd  string
 		want string
 	}{
-		{"tests", fmt.Sprintf("--limit shows %d tests by default; --limit 0 shows them all", testsDefaultLimit)},
-		{"recap", fmt.Sprintf("--limit shows %d sessions by default; --limit 0 shows them all", recapDefaultSessions)},
 		{"secrets", fmt.Sprintf("--limit shows %d sessions by default; --limit 0 shows them all", secretsDefaultLimit)},
 	} {
 		out, err := captureRun(t, "help", tc.cmd)
@@ -3710,10 +2747,10 @@ func TestPipedBareDejaPointsAtHelp(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if n := strings.Count(out, "\n"); n > 6 {
+	if n := strings.Count(out, "\n"); n > 8 {
 		t.Errorf("bare deja into a pipe printed %d lines:\n%s", n, out)
 	}
-	for _, want := range []string{"deja <query>", "deja help", "deja brief"} {
+	for _, want := range []string{"deja <query>", "deja help", "deja orient"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the pointer lacks %q:\n%s", want, out)
 		}
@@ -3745,7 +2782,7 @@ func TestAMissingIDSaysWhereIDsAre(t *testing.T) {
 	if _, err := captureRun(t, "index"); err != nil {
 		t.Fatal(err)
 	}
-	for _, cmd := range []string{"show", "share", "resume"} {
+	for _, cmd := range []string{"show", "handoff", "resume"} {
 		_, err := captureRun(t, cmd, "zzzz9999")
 		if err == nil || !strings.Contains(err.Error(), "`deja last` lists recent ones") {
 			t.Errorf("%s with a bad id: %v", cmd, err)
@@ -3810,7 +2847,7 @@ func TestTheHandoffFooterNamesOnlyAgentsFoundHere(t *testing.T) {
 // (#5641).
 func TestAMissingArgumentPrintsTheUsageLineHelpPrints(t *testing.T) {
 	hermeticEnv(t)
-	for _, name := range []string{"how", "restore", "files"} {
+	for _, name := range []string{"how", "restore"} {
 		t.Run(name, func(t *testing.T) {
 			e, ok := helpEntryFor(name)
 			if !ok {
@@ -3951,10 +2988,10 @@ func TestHelpNamesTheFiltersACommandAccepts(t *testing.T) {
 		args []string
 	}{
 		{"stats", nil},
-		{"friction", nil},
+		{"orient", nil},
 		{"fix", []string{"pq: connection refused"}},
 		{"how", []string{"go test"}},
-		{"files", []string{"migration"}},
+		{"review", nil},
 		{"last", []string{"3"}},
 		{"blame", []string{"main.go"}},
 		{"log", nil},

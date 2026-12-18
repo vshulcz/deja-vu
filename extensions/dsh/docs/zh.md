@@ -55,7 +55,7 @@ deja blame internal/auth/jwt.go:42   # 追踪代码行来源会话
 | `deja_remember` | 记录不再反复推导的项目约定 |
 
 - **`/deja <...>` 命令**：在聊天输入框中直接带过滤条件检索历史。
-- **独立挂载与界面**：运行 `deja install dsh-auto` 或安装后，`dsh web`（以及 `tui`、`headless`、`sdk` 模式）会加载侧边栏与查询接口；若要关闭自动注入可在 YAML 配置设 `autoRecall: false`。
+- **独立挂载与界面**：运行 `deja install dsh-auto` 或安装后，`dsh web`（以及 `tui`、`headless`、`sdk` 模式）会加载侧边栏与查询接口；若要关闭自动注入可在 YAML 配置设 `autoRecall: false`（可同时设 `autoFileNotes: true` / `autoFailureNotes: true` 保留文件与失败命令提示）。
 
 ## 搜索快捷键与面板控制
 
@@ -126,4 +126,4 @@ node --test extensions/dsh/test/*.test.js
 
 [deja-vu](https://github.com/vshulcz/deja-vu) 生态组件。MIT 协议。
 
-<!-- source-sha256: c62e362820060fb7 -->
+<!-- source-sha256: 46c3ca834635bbab -->

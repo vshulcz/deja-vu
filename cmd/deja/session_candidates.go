@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -107,52 +108,6 @@ func writeRememberCandidates(dir string, rows []storedRememberCandidate) {
 	_ = vault.WriteSealedFile(dir, rememberCandidatesPath(dir), vault.DomainSidecar, buf.Bytes(), 0o600)
 }
 
-// captureAndAutoEvolveRepoMemory refreshes sealed session-end candidates and
-// auto-evolves an opted-in .deja/memory.jsonl in a single selective record scan.
-func captureAndAutoEvolveRepoMemory(dir, cwd string) {
-	canCapture := dir != "" && !inReadOnlyEval() && strings.TrimSpace(cwd) != "" && !redact.Disabled()
-	var captureRoot, proj string
-	pol := policy.Load()
-	wantCapture := false
-	if canCapture {
-		captureRoot = sources.RepoRoot(cwd)
-		if captureRoot == "" {
-			captureRoot = filepath.Clean(cwd)
-		}
-		proj = sources.ClaudeProjectName(captureRoot)
-		wantCapture = proj != "" && !sources.ExcludedProject(proj) && pol.Allows(policy.ActivationAuto, proj)
-	}
-	evolveRoot := repoMemoryAutoRoot(cwd)
-	wantEvolve := evolveRoot != "" && dir != "" && index.HasManifest(dir) && index.IsCurrentVersion(dir) && !index.Damaged(dir)
-
-	switch {
-	case !wantCapture && !wantEvolve:
-		return
-	case !wantCapture:
-		autoEvolveRepoMemory(dir, cwd)
-		return
-	case !wantEvolve:
-		captureSessionEndCandidates(dir, cwd)
-		return
-	}
-
-	_, inScope := repoCandidateScope(evolveRoot)
-	allowAuto := repoCandidateAllowed(pol, policy.ActivationAuto)
-	allowSearch := repoCandidateAllowed(pol, policy.ActivationSearch)
-	var autoRaw, searchRaw []repoCandidate
-	addAuto := func(c repoCandidate) {
-		if c.Source == "user rule" || c.Source == "user correction" || c.Kind == "rejected" {
-			autoRaw = append(autoRaw, c)
-		}
-	}
-	addSearch := func(c repoCandidate) {
-		searchRaw = append(searchRaw, c)
-	}
-	_ = sessionRepoCandidatesDual(dir, evolveRoot, inScope, allowAuto, allowSearch, addAuto, addSearch)
-	captureSessionEndCandidatesWrite(dir, evolveRoot, proj, inScope, allowAuto, autoRaw)
-	autoEvolveRepoMemoryWithSession(dir, evolveRoot, searchRaw, true)
-}
-
 // captureSessionEndCandidates extracts confirmed fix pairs, standing user rules,
 // and episode reversals for cwd during detached session-end refresh and stores
 // them in the sealed sidecar without creating repo files or global notes.
@@ -201,7 +156,7 @@ func captureSessionEndCandidatesWrite(
 		if c.Source != "user rule" && c.Source != "user correction" && c.Kind != "rejected" {
 			continue
 		}
-		safe, _, serr := repoSafeText(c.Text)
+		safe, serr := repoSafeText(c.Text)
 		if serr != nil {
 			continue
 		}
@@ -278,7 +233,7 @@ func confirmedFixCandidate(
 		return storedRememberCandidate{}, false
 	}
 	rawText := fmt.Sprintf("When encountering %q, resolve with %#q", errLine, cleanCmd)
-	safe, _, err := repoSafeText(rawText)
+	safe, err := repoSafeText(rawText)
 	if err != nil || !usableRepoCandidateLine(safe) {
 		return storedRememberCandidate{}, false
 	}
@@ -408,4 +363,34 @@ func isNoiseFixCandidateError(errMsg string) bool {
 		}
 	}
 	return false
+}
+
+// repoSafeText validates and redacts candidate text for project-scoped storage.
+func repoSafeText(text string) (string, error) {
+	if redact.Disabled() {
+		return "", errors.New("redaction is off (DEJA_NO_REDACT=1), and nothing is written into a repository without it")
+	}
+	clean := sources.CleanRepoText(text)
+	if clean == "" {
+		return "", errors.New("the entry is empty")
+	}
+	out, _ := redact.Text(clean)
+	out, _ = redact.Outbound(out)
+	out = sources.CleanRepoText(out)
+	if _, left := redact.Text(out); len(left) > 0 {
+		return "", fmt.Errorf("the entry still matches a secret rule (%s) after redaction — write it without the value", strings.Join(sortedKinds(left), ", "))
+	}
+	if n := len([]rune(out)); n > sources.RepoTextMax {
+		return "", fmt.Errorf("the entry is %d characters, over %d — shorten it and add it with --kind", n, sources.RepoTextMax)
+	}
+	return out, nil
+}
+
+func sortedKinds(c redact.Counts) []string {
+	out := make([]string, 0, len(c))
+	for k := range c {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
 }

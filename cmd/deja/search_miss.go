@@ -588,7 +588,7 @@ func commandHint(q string) string {
 	if _, ok := commands[low]; ok {
 		return "" // reached search only because it was used as a word
 	}
-	if slices.Contains([]string{"search", "show", "last", "aider", "goose"}, low) {
+	if slices.Contains([]string{"search", "show", "last"}, low) {
 		return ""
 	}
 	// The switch in run() handles these before the map is consulted, so the
@@ -604,7 +604,7 @@ func commandHint(q string) string {
 		return "deja: \"upgrade\" is not a command — `deja update` updates deja itself\n"
 	}
 	if strings.EqualFold(first, "unpromote") || strings.EqualFold(first, "demote") {
-		return "deja: \"" + first + "\" is not a command — `deja promote <id> --state rejected` takes a decision back, and `deja forget --session deja-note-<harness>-<id>` removes the note itself\n"
+		return "deja: \"" + first + "\" is not a command — `deja forget --session deja-note-<harness>-<id>` removes a note\n"
 	}
 	near := nearestTarget(first, commandHintNames())
 	if near == "" {
@@ -620,7 +620,7 @@ func commandHint(q string) string {
 }
 
 func commandHintNames() []string {
-	names := []string{"search", "show", "last", "aider", "goose"}
+	names := []string{"search", "show", "last"}
 	for name := range commands {
 		// Hidden plumbing is not something anyone means to type.
 		if strings.HasPrefix(name, "-") || strings.HasPrefix(name, "hook-") {
@@ -796,6 +796,9 @@ func activeFilters(o search.Options, sinceRaw, harnessRaw string) string {
 	// indexed yet — run `deja index`" on a store that was fine (#2642).
 	if o.From != "" {
 		parts = append(parts, fmt.Sprintf("from %q", o.From))
+	}
+	if o.Scope != "" && o.Scope != query.ScopeAll {
+		parts = append(parts, fmt.Sprintf("scope %q", o.Scope))
 	}
 	// The same predicate filterRecentSources uses. parseDur accepts a negative
 	// duration, and a negative Since filters nothing — naming it would report a

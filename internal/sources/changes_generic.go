@@ -96,6 +96,8 @@ func genericTranscriptExt(p string) string {
 	return strings.ToLower(path.Ext(strings.ReplaceAll(p, `\`, "/")))
 }
 
+var utf8BOM = []byte{0xEF, 0xBB, 0xBF}
+
 // walkGenericJSON walks a file of one or more JSON values, a leading UTF-8 BOM
 // skipped. It reports false when the file cannot be opened.
 func walkGenericJSON(file string, w *editWalker) bool {

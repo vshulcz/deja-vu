@@ -46,7 +46,7 @@ func parseSearch(args []string) (search.Options, error) {
 			o.All = true
 		case "--no-embed":
 			o.NoEmbed = true
-		case "--harness", "--project", "--since", "--role", "--limit", "--session", "--sort":
+		case "--harness", "--project", "--since", "--role", "--limit", "--session", "--sort", "--scope":
 			if i+1 >= len(args) {
 				return o, fmt.Errorf("%s needs value", a)
 			}
@@ -63,6 +63,12 @@ func parseSearch(args []string) (search.Options, error) {
 			switch a {
 			case "--harness":
 				o.Harness = v
+			case "--scope":
+				scope, serr := parseReadScope(v)
+				if serr != nil {
+					return o, serr
+				}
+				o.Scope = scope
 			case "--project":
 				o.Project = v
 			case "--role":
@@ -166,26 +172,22 @@ var (
 		"--session", "--sessions-from", "--project", "--before", "--unforget",
 	}
 	statsFlags = []string{
-		"--json", "--html", "--redaction", "--impact", "--card", "--year", "--no-index",
+		"--json", "--redaction", "--no-index",
 		"--harness", "--project", "--since", "--role",
 	}
-	doctorFlags   = []string{"--json", "--offline", "--deep", "--all"}
-	viewFlags     = []string{"--out", "--no-open"}
+	doctorFlags = []string{
+		"--json", "--offline", "--deep", "--all",
+		"--sources", "--secrets", "--fail-on-secrets", "--verify",
+	}
 	logFlags      = []string{"--json", "--jsonl", "--last"}
-	rememberFlags = []string{"--project", "--tag", "--repo"}
+	rememberFlags = []string{"--project", "--tag", "--scope", "--kind", "--topic", "--body", "--team"}
 	restoreFlags  = []string{"--force", "--span", "--out", "--all"}
-	promoteFlags  = []string{"--state", "--note", "--to", "--tag", "--repo"}
-	handoffFlags  = []string{"--to", "--project", "--harness", "--exec"}
-	statusFlags   = []string{"--json", "--harness"}
-	trailFlags    = []string{"--json", "--all-projects", "--project", "--harness", "--limit"}
-	auditFlags    = []string{"--json", "--secrets", "--fail-on-secrets"}
-	recapFlags    = []string{"--json", "--since", "--limit"}
-	testsFlags    = []string{"--json", "--limit"}
+	handoffFlags  = []string{"--to", "--project", "--harness", "--exec", "--json", "--scope"}
 )
 
 var searchFlags = []string{
 	"--json", "--re", "--all", "--no-embed", "--rebuild",
-	"--harness", "--project", "--since", "--role", "--limit", "--session", "--sort",
+	"--harness", "--project", "--since", "--role", "--limit", "--session", "--sort", "--scope",
 }
 
 // nearestSearchFlag names the search flag a token was probably meant to be.
@@ -444,7 +446,7 @@ func emptyIndexHint(what string) string {
 			what, denied, pluralS(denied), pluralWhich(denied))
 	}
 	if noAgentHistoryFound() {
-		return "deja: " + what + " — no agent history was found on this machine; `deja sources` shows where deja looked"
+		return "deja: " + what + " — no agent history was found on this machine; `deja doctor --sources` shows where deja looked"
 	}
 	return "deja: " + what + " — run `deja index`, or `deja doctor` to see which agent stores were found"
 }

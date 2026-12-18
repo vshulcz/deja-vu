@@ -175,7 +175,7 @@ func doctorVerdict(report doctorReport, present map[string]bool) string {
 		}
 	}
 	if stores == 0 && sessions == 0 && agents == 0 {
-		return "no agent history or config here — `deja sources` shows where deja looked"
+		return "no agent history or config here — `deja doctor --sources` shows where deja looked"
 	}
 	head := doctorCount(sessions, "session") + " from " + doctorCount(stores, "store")
 	switch {

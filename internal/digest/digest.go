@@ -354,7 +354,7 @@ func looksLikeListingDump(line string) bool {
 		if plainWordField(f) {
 			words++
 		}
-		if shareStopwords[strings.ToLower(strings.Trim(f, ".,!?:;"))] {
+		if shareStopwords[strings.ToLower(strings.Trim(f, ".,!?:;"))] || strings.ContainsAny(f, cjkClauseMarks) {
 			return false
 		}
 	}
@@ -366,6 +366,16 @@ func looksLikeListingDump(line string) bool {
 	// of a real store, it dropped 20294 of them; 55 were listings.
 	return words*2 < len(fields)
 }
+
+// cjkClauseMarks are what the stopwords are to the other languages here: a
+// sentence has them and no listing prints them. Chinese and Japanese put no
+// space between words, so technical Chinese splits into fields only around the
+// code it quotes, and each clause between two code spans is a single field
+// with its punctuation inside — no stopword to find, and no plain word either.
+// An agent's bullet, "将 `vue-tsc` 从 `^1.8.22` 升级为 `^2.2.12`，`typescript`
+// 保持不变。", was eleven fields and three words, an `ls` line by the count,
+// and a handoff lost every such bullet of the answer it ended on.
+const cjkClauseMarks = "，、。：；！？"
 
 // plainWordField reports whether a token is an ordinary word: letters only,
 // once the punctuation a sentence puts around one is off. A path, a filename,
