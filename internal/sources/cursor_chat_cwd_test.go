@@ -10,7 +10,7 @@ import (
 // writeCursorChatMeta seeds chats/<bucket>/<id>/meta.json under a fresh CLI
 // root and points CursorChatCWD at it. Each case gets its own root so the
 // package-level chat index never serves a previous case's scan.
-func writeCursorChatMeta(t *testing.T, bucket, id string, meta []byte) string {
+func writeCursorChatMeta(t *testing.T, bucket, id string, meta []byte) {
 	t.Helper()
 	cli := t.TempDir()
 	t.Setenv("HOME", cli)
@@ -23,7 +23,6 @@ func writeCursorChatMeta(t *testing.T, bucket, id string, meta []byte) string {
 	if err := os.WriteFile(filepath.Join(dir, "meta.json"), meta, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	return cli
 }
 
 func TestCursorChatCWDVerifiedBucket(t *testing.T) {
