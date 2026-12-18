@@ -2673,7 +2673,16 @@ func TestPluginBundleShipsTheMCPServer(t *testing.T) {
 	if !strings.HasPrefix(server.Command, "${CLAUDE_PLUGIN_ROOT}/") {
 		t.Fatalf("MCP command is not plugin-relative: %q", server.Command)
 	}
-	launcher := string(repoFile(t, "claude-plugin/mcp/deja-mcp.sh"))
+	// Claude Code on Windows runs a command ending in .sh as `sh <path>`, and
+	// Git for Windows' default install puts no sh on PATH. Without the extension, cmd.exe
+	// finds deja-mcp.cmd beside the POSIX script.
+	if server.Command != "${CLAUDE_PLUGIN_ROOT}/mcp/deja-mcp" {
+		t.Fatalf("MCP command = %q, want the extensionless launcher", server.Command)
+	}
+	if _, err := os.Stat(filepath.Join("..", "..", "claude-plugin", "mcp", "deja-mcp.cmd")); err != nil {
+		t.Fatalf("no Windows launcher beside the POSIX one: %v", err)
+	}
+	launcher := string(repoFile(t, "claude-plugin/mcp/deja-mcp"))
 	if !strings.Contains(launcher, "mcp") {
 		t.Fatalf("launcher does not start the MCP server:\n%s", launcher)
 	}

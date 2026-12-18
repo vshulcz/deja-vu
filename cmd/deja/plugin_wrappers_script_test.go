@@ -27,20 +27,17 @@ func TestPluginWrappersScript(t *testing.T) {
 			if err != nil {
 				t.Skipf("%s not installed", name)
 			}
-			for _, w := range []struct{ plugin, settings string }{
-				{"claude", ".claude/settings.json"},
-				{"cursor", ".cursor/hooks.json"},
-				{"codex", ".codex/hooks.json"},
-				{"codebuddy", ".codebuddy/settings.json"},
-				{"devin", ".config/devin/config.json"},
-				{"claude", ""},
-				{"cursor", ""},
-				{"codebuddy", ""},
+			for _, w := range []struct{ plugin, settings, script string }{
+				{"claude", ".claude/settings.json", "hooks/deja.sh"},
+				{"cursor", ".cursor/hooks.json", "hooks/deja.sh"},
+				{"codex", ".codex/hooks.json", "hooks/deja.sh"},
+				{"codebuddy", ".codebuddy/settings.json", "hooks/deja.sh"},
+				{"devin", ".config/devin/config.json", "hooks/deja.sh"},
+				{"claude", "", "mcp/deja-mcp"},
+				{"cursor", "", "mcp/deja-mcp.sh"},
+				{"codebuddy", "", "mcp/deja-mcp.sh"},
 			} {
-				script := "hooks/deja.sh"
-				if w.settings == "" {
-					script = "mcp/deja-mcp.sh"
-				}
+				script := w.script
 				t.Run(w.plugin+"/"+script, func(t *testing.T) {
 					path := filepath.Join("..", "..", w.plugin+"-plugin", script)
 					checkPluginWrapper(t, shell, path, w.settings, tmp, w.plugin == "cursor")

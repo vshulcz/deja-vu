@@ -12,3 +12,6 @@ docs/** text=auto eol=lf
 
 # Encrypted fixtures: a CRLF checkout would corrupt them.
 *.pb binary
+
+# cmd.exe misreads labels in a batch file with bare LF line endings.
+*.cmd text eol=crlf
