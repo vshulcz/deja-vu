@@ -98,6 +98,8 @@ jobs:
             -e '^docs/registry/' \
             -e '^scripts/' \
             -e '^\.github/workflows/ci\.yml$' \
+            -e '^claude-plugin/' \
+            -e '_windows(_test)?\.go$' \
             -e '^cmd/deja/(doctor|install|sources|files|restore|hook)' \
             || true)
           if [ -n "$want" ]; then
