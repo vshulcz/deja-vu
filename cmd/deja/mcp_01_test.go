@@ -2974,6 +2974,18 @@ func TestInstallClaudePrefersTheLiteralDejaEntry(t *testing.T) {
 	}
 }
 
+// tomlServerTables counts the [mcp_servers.X] tables in s, leaving out their
+// sub-tables, such as the [mcp_servers.X.tools.deja] approval Codex gets.
+func tomlServerTables(s string) int {
+	n := 0
+	for _, b := range tomlMCPBlocks(s) {
+		if !strings.Contains(b.key, ".") {
+			n++
+		}
+	}
+	return n
+}
+
 func TestInstallCodexUpdatesRenamedTOMLBlockInPlace(t *testing.T) {
 	hermeticEnv(t)
 	path := filepath.Join(sources.CodexHome(), "config.toml")
@@ -3002,12 +3014,14 @@ startup_timeout_ms = 20000
 	if strings.Contains(got, "[mcp_servers.deja]\n") {
 		t.Fatalf("install appended a literal deja block:\n%s", got)
 	}
-	if strings.Count(got, "[mcp_servers.") != 1 {
+	if tomlServerTables(got) != 1 {
 		t.Fatalf("install left more than one MCP block:\n%s", got)
 	}
 	for _, want := range []string{
 		"[mcp_servers.deja-vu]",
 		"startup_timeout_ms = 20000",
+		// The tool keeps its name whatever the server is called.
+		"[mcp_servers.deja-vu.tools.deja]",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("updated block lost %q:\n%s", want, got)
@@ -3053,7 +3067,7 @@ args = ["mcp"]
 		t.Fatal(err)
 	}
 	if got := string(body); strings.Contains(got, "[mcp_servers.deja]\n") ||
-		strings.Count(got, "[mcp_servers.") != 1 {
+		tomlServerTables(got) != 1 {
 		t.Fatalf("install did not update the commented block in place:\n%s", got)
 	}
 }

@@ -1223,7 +1223,7 @@ func TestDoctorReadsTheClientsOwnOffSwitches(t *testing.T) {
 		{name: "hermes entry", target: "hermes", section: "mcp", row: "hermes", key: "mcp_servers.deja.enabled",
 			off: replace(func() string { return filepath.Join(sources.HermesHome(), "config.yaml") }, "enabled: true", "enabled: false")},
 		{name: "codex entry", target: "codex", section: "mcp", row: "codex", key: "[mcp_servers.deja] enabled",
-			off: appendTo(codexToml, "enabled = false\n")},
+			off: replace(codexToml, "[mcp_servers.deja]\n", "[mcp_servers.deja]\nenabled = false\n")},
 		{name: "grok entry", target: "grok", section: "mcp", row: "grok", key: "[mcp_servers.deja] enabled",
 			off: appendTo(grokToml, "enabled = false\n")},
 		{name: "dsh row", target: "deepseek", section: "mcp", row: "deepseek", key: "mcp-deja",

@@ -22,6 +22,10 @@ func launchTOMLMCPSpec(name string, homeFn func() string) func(string) harness.S
 			Path:        filepath.Join(homeFn(), "config.toml"),
 			BlockHeader: "[mcp_servers.deja]",
 			Block:       fmt.Sprintf("[mcp_servers.deja]\ncommand = %q\nargs = %s\n", cmd, tomlStringArray(args)),
+			// Codex asks before calling a tool that is not read-only, and
+			// `codex exec` cancels what it would have to ask about. Grok Build
+			// shares the TOML shape, not the per-tool approval keys.
+			ApproveDejaTool: name == "codex",
 		}
 	}
 }
