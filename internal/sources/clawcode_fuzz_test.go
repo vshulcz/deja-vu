@@ -59,8 +59,8 @@ func TestClawCodeRoutesUppercaseExtensions(t *testing.T) {
 	jsonl := `{"type":"session_meta","session_id":"jsonl-up","workspace_root":"/repo/jsonl"}
 		{"type":"message","message":{"role":"user","content":[{"type":"text","text":"uppercase jsonl"}]}}`
 	p = filepath.Join(dir, "JSONL-UP.JSONL")
-	if err := os.WriteFile(p, []byte(jsonl), 0o644); err != nil {
-		t.Fatal(err)
+	if writeErr := os.WriteFile(p, []byte(jsonl), 0o644); writeErr != nil {
+		t.Fatal(writeErr)
 	}
 	ss, err = ParseClawCodeFile(p)
 	if err != nil || len(ss) != 1 {
@@ -179,8 +179,8 @@ func TestClawCodeReadsBOMTranscripts(t *testing.T) {
 ` + `{"type":"message","message":{"role":"user","content":[{"type":"text","text":"byte order mark"}]}}
 `
 	p = filepath.Join(dir, "bom-jsonl.jsonl")
-	if err := os.WriteFile(p, []byte(jsonl), 0o644); err != nil {
-		t.Fatal(err)
+	if writeErr := os.WriteFile(p, []byte(jsonl), 0o644); writeErr != nil {
+		t.Fatal(writeErr)
 	}
 	ss, err = ParseClawCodeFile(p)
 	if err != nil || len(ss) != 1 || len(ss[0].Messages) != 1 {
