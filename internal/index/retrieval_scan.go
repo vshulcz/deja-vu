@@ -157,7 +157,7 @@ func scanRecordsTextMisses(dir string, m Manifest, o query.Options, offsets []in
 			by[r.Key] = s
 			order = append(order, r.Key)
 		}
-		s.Messages = append(s.Messages, model.Message{Role: r.Role, Text: r.Text, Time: r.Time})
+		s.Messages = append(s.Messages, model.Message{Role: r.Role, Text: r.Text, Time: r.Time, Branch: r.Branch})
 	}
 	// Built once: the query side of the check does not change between records,
 	// and this loop runs over every record a query without postings reaches

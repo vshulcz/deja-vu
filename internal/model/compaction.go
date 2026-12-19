@@ -24,9 +24,11 @@ type ContextFact struct {
 // "passed" only for an explicit exit 0, "failed" for an explicit non-zero
 // exit, and "recorded" when the transcript contains no exit status.
 type ContextTest struct {
-	Command    string     `json:"command"`
-	Outcome    string     `json:"outcome"`
-	Provenance ContextRef `json:"provenance"`
+	Command        string     `json:"command"`
+	Outcome        string     `json:"outcome"`
+	Branch         string     `json:"branch,omitempty"`
+	AfterRefSwitch bool       `json:"after_ref_switch,omitempty"`
+	Provenance     ContextRef `json:"provenance"`
 }
 
 // ContextOpenItem is an explicitly labelled gap or conflict from the

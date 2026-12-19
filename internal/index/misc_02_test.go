@@ -768,7 +768,7 @@ func TestDeepVerifyIgnoresMessagesIngestionWouldDrop(t *testing.T) {
 		if strings.TrimSpace(stripSelfRecall(m.Text)) == "" {
 			continue
 		}
-		if !seen.dup("k", m.Role, m.Time, m.Text) {
+		if !seen.dup("k", m.Role, m.Time, m.Text, m.Branch) {
 			want++
 		}
 	}
@@ -782,7 +782,7 @@ func TestDeepVerifyIgnoresMessagesIngestionWouldDrop(t *testing.T) {
 		if strings.TrimSpace(stripSelfRecall(m.Text)) == "" {
 			continue
 		}
-		if !seen2.dup("k", m.Role, m.Time, m.Text) {
+		if !seen2.dup("k", m.Role, m.Time, m.Text, m.Branch) {
 			n++
 		}
 	}

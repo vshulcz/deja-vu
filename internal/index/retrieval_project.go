@@ -679,7 +679,7 @@ func sessionsAtOffsets(dir string, m Manifest, o query.Options, metas []SessionM
 			sess = &cp
 			by[r.Key] = sess
 		}
-		sess.Messages = append(sess.Messages, model.Message{Role: r.Role, Text: r.Text, Time: r.Time})
+		sess.Messages = append(sess.Messages, model.Message{Role: r.Role, Text: r.Text, Time: r.Time, Branch: r.Branch})
 	}); err != nil {
 		return nil, err
 	}

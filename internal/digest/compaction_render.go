@@ -46,6 +46,7 @@ func RedactCompactionContext(c model.CompactionContext) model.CompactionContext 
 	}
 	for i := range c.Tests {
 		c.Tests[i].Command = limitContextText(redactContextText(c.Tests[i].Command), contextFactBytes)
+		c.Tests[i].Branch = limitContextText(redactContextText(c.Tests[i].Branch), contextFactBytes)
 		c.Tests[i].Provenance = redactContextRef(c.Tests[i].Provenance)
 	}
 	for i := range c.Gaps {
@@ -312,7 +313,14 @@ func addTestSection(b *strings.Builder, omitted *bool, limit int, tests []model.
 	}
 	b.WriteString("\nRecorded verification commands\n")
 	for _, test := range tests {
-		line := "- [" + test.Outcome + "] " + test.Command + provenanceSuffix(test.Provenance) + "\n"
+		branchSuffix := ""
+		switch {
+		case test.Branch != "":
+			branchSuffix = " (branch " + test.Branch + ")"
+		case test.AfterRefSwitch:
+			branchSuffix = " (branch unknown, after ref switch)"
+		}
+		line := "- [" + test.Outcome + "] " + test.Command + branchSuffix + provenanceSuffix(test.Provenance) + "\n"
 		if b.Len()+len(line) > limit {
 			*omitted = true
 			return

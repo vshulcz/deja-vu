@@ -612,9 +612,9 @@ func (rp *replacePass) prepareCarry() {
 	for _, s := range rp.replacements {
 		if key := s.Key(); rp.keptCopy[key] != "" {
 			for _, msg := range s.Messages {
-				rp.readAgain.dup(key, msg.Role, msg.Time, msg.Text)
+				rp.readAgain.dup(key, msg.Role, msg.Time, msg.Text, msg.Branch)
 				// A command whose result landed since is the same turn.
-				rp.readAgain.dup(key, msg.Role, msg.Time, exitSuffix.ReplaceAllString(msg.Text, ""))
+				rp.readAgain.dup(key, msg.Role, msg.Time, exitSuffix.ReplaceAllString(msg.Text, ""), msg.Branch)
 			}
 		}
 	}
@@ -633,7 +633,7 @@ func (rp *replacePass) couldHold(r Record, k string) bool {
 
 // gotAgain reports whether r's turn was read again this pass.
 func (rp *replacePass) gotAgain(r Record) bool {
-	return rp.readAgain[seenKey(r.Key, r.Role, r.Time, r.Text)] || rp.readAgain[seenKey(r.Key, r.Role, r.Time, exitSuffix.ReplaceAllString(r.Text, ""))]
+	return rp.readAgain[seenKey(r.Key, r.Role, r.Time, r.Text, r.Branch)] || rp.readAgain[seenKey(r.Key, r.Role, r.Time, exitSuffix.ReplaceAllString(r.Text, ""), r.Branch)]
 }
 
 // carry carries one stored record into the new index, files it under a deleted
@@ -681,7 +681,7 @@ func (rp *replacePass) carry(oldOff int64, payload []byte) error {
 			r.SourcePath = k
 			if at := orphanKey(r.Key, k); rp.unread[at] {
 				h, _, _ := strings.Cut(r.Key, ":")
-				rp.unreadMsgs[at] = append(rp.unreadMsgs[at], model.Message{Role: r.Role, Text: carriedText(h, r.Role, r.Text), Time: r.Time})
+				rp.unreadMsgs[at] = append(rp.unreadMsgs[at], model.Message{Role: r.Role, Text: carriedText(h, r.Role, r.Text), Time: r.Time, Branch: r.Branch})
 			}
 			return rp.addRec(r)
 		}
@@ -695,12 +695,12 @@ func (rp *replacePass) carry(oldOff int64, payload []byte) error {
 		return nil
 	}
 	if rp.replaceKeys[r.Key] {
-		rp.seenMsgs.dup(r.Key, r.Role, r.Time, r.Text)
+		rp.seenMsgs.dup(r.Key, r.Role, r.Time, r.Text, r.Branch)
 	}
 	if len(rp.unread) > 0 && rp.unread[orphanKey(r.Key, r.SourcePath)] {
 		at := orphanKey(r.Key, r.SourcePath)
 		h, _, _ := strings.Cut(r.Key, ":")
-		rp.unreadMsgs[at] = append(rp.unreadMsgs[at], model.Message{Role: r.Role, Text: carriedText(h, r.Role, r.Text), Time: r.Time})
+		rp.unreadMsgs[at] = append(rp.unreadMsgs[at], model.Message{Role: r.Role, Text: carriedText(h, r.Role, r.Text), Time: r.Time, Branch: r.Branch})
 	}
 	meta, ok := rp.old.Sessions[r.Key]
 	if !ok {
@@ -711,7 +711,7 @@ func (rp *replacePass) carry(oldOff int64, payload []byte) error {
 		if rp.cursorOwnerMsgs == nil {
 			rp.cursorOwnerMsgs = map[string][]model.Message{}
 		}
-		rp.cursorOwnerMsgs[r.Key] = append(rp.cursorOwnerMsgs[r.Key], model.Message{Role: r.Role, Text: carriedText("cursor", r.Role, r.Text), Time: r.Time})
+		rp.cursorOwnerMsgs[r.Key] = append(rp.cursorOwnerMsgs[r.Key], model.Message{Role: r.Role, Text: carriedText("cursor", r.Role, r.Text), Time: r.Time, Branch: r.Branch})
 	}
 	if rp.appending {
 		rp.offsets.add(r.Key, oldOff)
@@ -854,10 +854,10 @@ func (rp *replacePass) writeReplacements() (map[string]bool, error) {
 			if strings.TrimSpace(text) == "" {
 				continue
 			}
-			if rp.seenMsgs.dup(key, msg.Role, msg.Time, text) {
+			if rp.seenMsgs.dup(key, msg.Role, msg.Time, text, msg.Branch) {
 				continue
 			}
-			if err := rp.addRec(Record{Key: key, SourcePath: s.Path, Role: msg.Role, Text: text, Time: msg.Time}); err != nil {
+			if err := rp.addRec(Record{Key: key, SourcePath: s.Path, Role: msg.Role, Text: text, Time: msg.Time, Branch: msg.Branch}); err != nil {
 				_ = rp.rw.Close()
 				return nil, err
 			}

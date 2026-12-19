@@ -699,7 +699,7 @@ func loadSessionMetaInRolesHeadTail(dir string, m Manifest, meta SessionMeta, ro
 	s := sessionFromMeta(meta)
 	recs = sliceHeadTail(recs, head, tail)
 	for _, r := range recs {
-		s.Messages = append(s.Messages, model.Message{Role: r.Role, Text: r.Text, Time: r.Time})
+		s.Messages = append(s.Messages, model.Message{Role: r.Role, Text: r.Text, Time: r.Time, Branch: r.Branch})
 	}
 	return s, true, nil
 }

@@ -268,7 +268,7 @@ func buildCommandTables(dir, tmp string, m Manifest, priorDead int, redo map[str
 		st.add(r.Key, pid, r.Text, r.Time, off)
 		// The facts are the row's copy's, as the table is (see commandSessions).
 		if !foreignPath(r.SourcePath, m.Sessions[r.Key]) {
-			msgs[r.Key] = append(msgs[r.Key], model.Message{Role: roleCommand, Text: r.Text, Time: r.Time})
+			msgs[r.Key] = append(msgs[r.Key], model.Message{Role: roleCommand, Text: r.Text, Time: r.Time, Branch: r.Branch})
 		}
 		return nil
 	}

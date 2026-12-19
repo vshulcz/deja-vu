@@ -1588,18 +1588,18 @@ func TestMsgSeenEntryIsFixedSize(t *testing.T) {
 	runtime.ReadMemStats(&before)
 	seen := msgSeen{}
 	for i, text := range texts {
-		if seen.dup(key, "user", at.Add(time.Duration(i)*time.Millisecond), text) {
+		if seen.dup(key, "user", at.Add(time.Duration(i)*time.Millisecond), text, "") {
 			t.Fatalf("message %d reported as a repeat", i)
 		}
 	}
 	runtime.ReadMemStats(&after)
-	if !seen.dup(key, "user", at.Add(7*time.Millisecond), texts[7]) {
+	if !seen.dup(key, "user", at.Add(7*time.Millisecond), texts[7], "") {
 		t.Fatal("a repeated message was not caught")
 	}
-	if seen.dup(key, "user", at.Add(7*time.Millisecond+time.Nanosecond), texts[7]) {
+	if seen.dup(key, "user", at.Add(7*time.Millisecond+time.Nanosecond), texts[7], "") {
 		t.Fatal("the same text at another time was taken for a repeat")
 	}
-	if seen.dup(key, "user", at.Add(7*time.Millisecond).In(time.FixedZone("x", 3600)), texts[7]) == false {
+	if seen.dup(key, "user", at.Add(7*time.Millisecond).In(time.FixedZone("x", 3600)), texts[7], "") == false {
 		t.Fatal("the same instant in another zone was not taken for a repeat")
 	}
 	// The map itself, and nothing per entry beside it.
