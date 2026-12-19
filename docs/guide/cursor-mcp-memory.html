@@ -34,7 +34,7 @@
 <link rel="apple-touch-icon" href="../assets/icon.svg">
 <link rel="sitemap" type="application/xml" href="https://vshulcz.github.io/deja-vu/sitemap.xml">
 <link rel="describedby" type="text/markdown" href="https://vshulcz.github.io/deja-vu/llms.txt">
-<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Cursor MCP memory & hooks setup across agents", "description": "Set up persistent Cursor memory in ~/.cursor/mcp.json and ~/.cursor/hooks.json, share history with Claude Code and Codex, and index before shrinking vscdb.", "url": "https://vshulcz.github.io/deja-vu/guide/cursor-mcp-memory.html", "inLanguage": "en", "author": {"@type": "Person", "name": "vshulcz"}, "publisher": {"@type": "Person", "name": "vshulcz"}, "mainEntityOfPage": {"@type": "WebPage", "@id": "https://vshulcz.github.io/deja-vu/guide/cursor-mcp-memory.html"}, "isPartOf": {"@type": "WebSite", "name": "deja-vu", "url": "https://vshulcz.github.io/deja-vu/"}, "datePublished": "2026-11-17", "dateModified": "2026-11-18"}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Cursor MCP memory & hooks setup across agents", "description": "Set up persistent Cursor memory in ~/.cursor/mcp.json and ~/.cursor/hooks.json, share history with Claude Code and Codex, and index before shrinking vscdb.", "url": "https://vshulcz.github.io/deja-vu/guide/cursor-mcp-memory.html", "inLanguage": "en", "author": {"@type": "Person", "name": "vshulcz"}, "publisher": {"@type": "Person", "name": "vshulcz"}, "mainEntityOfPage": {"@type": "WebPage", "@id": "https://vshulcz.github.io/deja-vu/guide/cursor-mcp-memory.html"}, "isPartOf": {"@type": "WebSite", "name": "deja-vu", "url": "https://vshulcz.github.io/deja-vu/"}, "datePublished": "2026-11-17", "dateModified": "2026-12-19"}</script>
 <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"deja-vu","item":"https://vshulcz.github.io/deja-vu/"},{"@type":"ListItem","position":2,"name":"Cursor MCP memory","item":"https://vshulcz.github.io/deja-vu/guide/cursor-mcp-memory.html"}]}</script>
 <script type="application/ld+json">{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"Where does deja-vu wire Cursor MCP and hooks?","acceptedAnswer":{"@type":"Answer","text":"deja install cursor adds the deja server to ~/.cursor/mcp.json. deja install cursor-auto adds ~/.cursor/hooks.json covering sessionStart, beforeSubmitPrompt, preToolUse, postToolUse, postToolUseFailure, preCompact, and sessionEnd."}},{"@type":"Question","name":"How do I shrink Cursor state.vscdb without losing old chats?","acceptedAnswer":{"@type":"Answer","text":"Run deja index before trimming globalStorage or workspaceStorage state.vscdb files so transcripts remain searchable locally in ~/.deja/deja.db across Cursor and your terminal CLI agents."}}]}</script>
 </head>
@@ -217,14 +217,14 @@
     }
   }
 }</pre>
-<p>All 8 modes (<code>recall</code>, <code>context</code>, <code>blame</code>, <code>fix</code>, <code>how</code>, <code>orient</code>, <code>remember</code>, <code>handoff</code>) sit behind a single <code>deja</code> tool at 477 tokens, keeping Cursor's active tool list compact.</p>
+<p>All 9 modes (<code>recall</code>, <code>context</code>, <code>blame</code>, <code>fix</code>, <code>how</code>, <code>orient</code>, <code>remember</code>, <code>handoff</code>, <code>review</code>) sit behind a single <code>deja</code> tool at 477 tokens, keeping Cursor's active tool list compact.</p>
 
 <h2>7 lifecycle hooks in ~/.cursor/hooks.json</h2>
 <p><code>deja install cursor-auto</code> registers Cursor's native camelCase hook events alongside MCP:</p>
 <table>
 <thead><tr><th>Cursor hook event</th><th>Matcher</th><th>Behavior</th></tr></thead>
 <tbody>
-<tr><td><code>sessionStart</code></td><td>—</td><td>Injects repo <code>orient</code> summary and shared <code>.deja/memory.jsonl</code> notes (up to 2 KB)</td></tr>
+<tr><td><code>sessionStart</code></td><td>—</td><td>Injects repo <code>orient</code> summary and shared <code>deja team</code> cards (up to 2 KB)</td></tr>
 <tr><td><code>beforeSubmitPrompt</code></td><td>—</td><td>Queries local FTS5 for matching error fixes and decisions (capped at 1,536 bytes per prompt)</td></tr>
 <tr><td><code>preToolUse</code></td><td><code>^(Shell|Write|Task)$</code></td><td>Surfaces file <code>blame</code> and real project commands (about 4 KB per tool call)</td></tr>
 <tr><td><code>postToolUse</code> / <code>postToolUseFailure</code></td><td><code>^Shell$</code></td><td>Captures friction loops and matches shell errors to prior resolved commands</td></tr>
@@ -238,7 +238,7 @@
 <p>When moving work between Cursor and a terminal CLI agent mid-task, pass the full continuity packet explicitly:</p>
 <pre>$ deja handoff --to codex
 $ deja handoff --to claude</pre>
-<p>To share vetted project conventions across Cursor, Claude Code, and Codex with teammates, commit sorted records in <code>.deja/memory.jsonl</code> via <code>deja repo candidates</code> and <code>deja repo add &lt;id&gt; --kind gotcha</code>.</p>
+<p>To record durable project notes across Cursor, Claude Code, and Codex, save them with <code>deja remember "..." --tag gotcha</code> and sync across machines via <code>deja sync ssh</code>.</p>
 
 <nav class="related-guides" aria-label="Related guides">
 <p><a href="memory-for-cursor.html">Adding memory to Cursor</a> · <a href="cursor-state-vscdb-too-large.html">Cursor state.vscdb too large</a> · <a href="switching-agents.html">Switching agents</a> · <a href="repo-memory.html">Repo memory</a></p>

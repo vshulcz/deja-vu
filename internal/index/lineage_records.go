@@ -131,7 +131,10 @@ func readRawRecordOffsets(dir string, f *os.File) (rawRecordOffsets, bool) {
 	if err != nil || len(b) < recordOffsetsHeaderSize || !bytes.Equal(b[:8], recordOffsetsMagic[:]) {
 		return rawRecordOffsets{}, false
 	}
-	covered := int64(binary.LittleEndian.Uint64(b[8:])) //nolint:gosec // written from non-negative size
+	covered, covOK := u64ToInt64(binary.LittleEndian.Uint64(b[8:]))
+	if !covOK {
+		return rawRecordOffsets{}, false
+	}
 	var fp [sha256.Size]byte
 	copy(fp[:], b[24:24+sha256.Size])
 	nkeys, dirStart, dataStart, ok := recordOffsetsDataStart(b)
@@ -175,21 +178,9 @@ func (ro rawRecordOffsets) decodeKeyOffsets(at int, want string) ([]int64, bool,
 	if key != want {
 		return nil, false, true
 	}
-	cnt, n := binary.Uvarint(ro.b[p:])
-	if n <= 0 || cnt > uint64(len(ro.b)-p-n) { //nolint:gosec // n bytes were read from ro.b[p:]
+	offs, ok := decodeRecordOffsetList(ro.b, p, ro.covered)
+	if !ok {
 		return nil, false, false
-	}
-	p += n
-	offs := make([]int64, 0, cnt)
-	prev := int64(0)
-	for range cnt {
-		d, n := binary.Uvarint(ro.b[p:])
-		if n <= 0 {
-			return nil, false, false
-		}
-		p += n
-		prev += int64(d) //nolint:gosec // deltas of ascending offsets
-		offs = append(offs, prev)
 	}
 	return offs, true, true
 }
@@ -609,11 +600,18 @@ func (lr *lineageReader) roleStubsFrom(key string, offs []int64, startIdx int, w
 	var out []recordStub
 	var buf []byte
 	for i := 0; i < len(sliceOffs); {
+		start := sliceOffs[i]
+		if start < 0 {
+			lr.roOK = false
+			return nil, false
+		}
 		j := i + 1
-		for j < len(sliceOffs) && sliceOffs[j]-sliceOffs[j-1] <= lineageSpanGap && sliceOffs[j]-sliceOffs[i] < spanSizeMax {
+		for j < len(sliceOffs) &&
+			sliceOffs[j] >= sliceOffs[j-1] &&
+			sliceOffs[j]-sliceOffs[j-1] <= lineageSpanGap &&
+			sliceOffs[j]-start < spanSizeMax {
 			j++
 		}
-		start := sliceOffs[i]
 		want := int(sliceOffs[j-1]-start) + lineageStubWindow
 		if cap(buf) < want {
 			buf = make([]byte, want)

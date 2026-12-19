@@ -82,6 +82,7 @@ func runInstall(dir string, args []string, uninstall bool) error {
 		return err
 	}
 	guidance, noIndex, noMCP, targetArgs := parseInstallArgs(args)
+	defer beginInstallPreview(slices.Contains(args, "--dry-run"))()
 	skippingGuidance = !guidance
 	defer func() { skippingGuidance = false }()
 	skippingMCP = noMCP && !uninstall
@@ -91,6 +92,9 @@ func runInstall(dir string, args []string, uninstall bool) error {
 		return err
 	}
 	if nothing {
+		if installDryRun {
+			printInstallPlan()
+		}
 		return nil
 	}
 	// One install at a time. Every writer here reads a config, edits it and
@@ -106,7 +110,7 @@ func runInstall(dir string, args []string, uninstall bool) error {
 	// directory is already there. Taken once the targets are known, and only
 	// when one of them is real: `deja install frobnicate` created
 	// ~/.config/deja/install.lock for a run that wires nothing (#5052).
-	if slices.ContainsFunc(targets, knownInstallTarget) && (!uninstall || isRealDir(filepath.Dir(installLockPath()))) {
+	if needsInstallLock(targets, uninstall) {
 		if release, ok, _ := holdInstallLock(true); ok {
 			defer release()
 		}
@@ -130,21 +134,25 @@ func runInstall(dir string, args []string, uninstall bool) error {
 		}
 		defer func() { removingTargets = nil }()
 	}
-	defer recordWiring(targets, uninstall)
+	if !installDryRun {
+		defer recordWiring(targets, uninstall)
+	}
 	ir := &installRun{
 		exe:       exe,
 		uninstall: uninstall,
 		guidance:  guidance,
-		banner:    !uninstall && (targetArgs[0] == "--auto" || targetArgs[0] == "--all") && logoWanted(os.Stdout),
+		banner:    !installDryRun && !uninstall && (targetArgs[0] == "--auto" || targetArgs[0] == "--all") && logoWanted(os.Stdout),
 		saidNotes: map[string]bool{},
 	}
 	banner := ir.banner
 	// Install builds the index itself once the targets are written. goose-auto
 	// reads recall on the way to write its block, and that read started a
 	// detached build: install then waited on it, built nothing and printed
-	// "index: built (0 sessions, 0 messages)" over a full store (#4268).
-	installBuildsIndex = !uninstall && !noIndex && !index.Manual()
-	defer func() { installBuildsIndex = false }()
+	// "index: built (0 sessions, 0 messages)" over a full store (#4268). Held
+	// for every install, not only one that builds: under --no-index the same
+	// read started a build in the background, the one thing the flag rules out.
+	installInProgress = !uninstall
+	defer func() { installInProgress = false }()
 	for _, t := range targets {
 		ir.target(t)
 	}
@@ -155,6 +163,10 @@ func runInstall(dir string, args []string, uninstall bool) error {
 	// one that does not still knows the shell path (#1320).
 	if guidance {
 		ir.cliSkill(targets)
+	}
+	if installDryRun {
+		printInstallPlan()
+		return ir.refusal()
 	}
 	// Held, not returned. "finished what it could" is a summary of the run, and
 	// returning it here made it an early exit from reporting the run: the
@@ -268,9 +280,10 @@ func installBuiltLine(dir string) string {
 	return indexBuiltLine(index.LastBuild)
 }
 
-// installBuildsIndex is set while an install that builds the index after its
-// targets runs them, so nothing on the way asks for a build of its own.
-var installBuildsIndex bool
+// installInProgress is set while install writes its targets. Whether the index
+// gets built is install's call, made after them, so nothing on the way asks
+// for a build of its own.
+var installInProgress bool
 
 func installIndexWarmup(dir string, mcp, hooks, guidance int, summary bool) {
 	pol := app.ResolveRolePolicy(app.RoleInput{
@@ -465,19 +478,10 @@ func recurringErrorLine(dir string) string {
 	if err != nil {
 		return ""
 	}
-	// The line promises the agent will be told, and a settled wall is one it
-	// will not be told about (#5628).
-	settled := policy.LoadSettled()
-	var rows []frictionRow
-	for _, r := range scan.rows {
-		if !settled.Hides(r.id, r.started) {
-			rows = append(rows, r)
-		}
-	}
-	if len(rows) == 0 {
+	if len(scan.rows) == 0 {
 		return ""
 	}
-	r := rows[0]
+	r := scan.rows[0]
 	if r.n < index.FrictionMinSessions {
 		return ""
 	}
@@ -763,7 +767,7 @@ func installOpenClawAuto(exe string, uninstall bool) (installResult, error) {
 	if err != nil {
 		return installResult{}, err
 	}
-	if !uninstall {
+	if !uninstall && !installDryRun {
 		fmt.Println("openclaw: " + openclawLocalTUINote)
 	}
 	res := wroteAll(mcp, plugin, hooks)
@@ -878,7 +882,7 @@ func installCodexAuto(exe string, uninstall bool) (installResult, error) {
 	// because this is the moment someone is watching, and because the state it
 	// warns about is invisible: everything on disk looks right and no memory
 	// arrives.
-	if err == nil && !uninstall {
+	if err == nil && !uninstall && !installDryRun {
 		if !codexHasSeenItsHook() {
 			fmt.Println("codex: open codex once and approve the hook (/hooks) — until then it runs nothing, `codex exec` included")
 		} else if st := codexHookWiringState(); st.state == "wired" && st.approved < st.pinned {
@@ -925,4 +929,8 @@ func homeDir() string {
 
 func antigravityConfigHome() string {
 	return filepath.Join(homeDir(), ".gemini", "config")
+}
+
+func needsInstallLock(targets []string, uninstall bool) bool {
+	return !installDryRun && slices.ContainsFunc(targets, knownInstallTarget) && (!uninstall || isRealDir(filepath.Dir(installLockPath())))
 }

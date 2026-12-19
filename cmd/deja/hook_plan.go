@@ -187,13 +187,6 @@ type planFinding struct {
 	token    string
 }
 
-// indexDamaged is a variable for the same reason indexFormatDirection is: a
-// test can put `check` in front of a damaged store without shipping a way to
-// break one (#2682).
-// indexDamaged is the reason read as a bool, so a test that stubs one cannot
-// put the two into a state the store itself can never be in.
-var indexDamaged = func(dir string) bool { return indexDamageReason(dir) != "" }
-
 // indexDamageReason is the same seam for the sentence doctor prints: which
 // file is not what the manifest says, rather than a summary of every way a
 // store can break (#2695).
@@ -310,8 +303,7 @@ func planFindingsIn(dir, cwd, plan, sessionID string) []string {
 	proseSteps := extractPlanSteps(plan)
 	var extraFindings []planFinding
 	if cwd != "" {
-		extraFindings = append(extraFindings, planRepoMemoryFindings(cwd, plan, proseSteps, pol, seen)...)
-		extraFindings = append(extraFindings, planLocalDecisionFindings(cwd, proseSteps, pol, projects, sessionID, extraFindings, seen)...)
+		extraFindings = append(extraFindings, planLocalDecisionFindings(proseSteps, pol, projects, sessionID, extraFindings, seen)...)
 	}
 	keep := func(meta index.SessionMeta) bool {
 		if sources.HarnessExcluded(meta.Harness) || pol.Ignored(meta.Path, meta.Project) {
@@ -436,65 +428,9 @@ func planFindingsIn(dir, cwd, plan, sessionID string) []string {
 	return lines
 }
 
-func planRepoMemoryFindings(cwd, plan string, proseSteps []string, pol policy.Policy, seen map[string]bool) []planFinding {
-	root := sources.RepoRoot(cwd)
-	if root == "" || !pol.Allows(policy.ActivationAuto, sources.RepoMemoryProject(root)) {
-		return nil
-	}
-	entries, _, err := readRepoMemoryAndNotesPolicy(root, pol)
-	if err != nil || len(entries) == 0 {
-		return nil
-	}
-	ranked := append([]sources.RepoEntry(nil), entries...)
-	sort.SliceStable(ranked, func(i, j int) bool {
-		ri, rj := planDecisionRankKind(ranked[i].Kind), planDecisionRankKind(ranked[j].Kind)
-		if ri != rj {
-			return ri < rj
-		}
-		return ranked[i].Date > ranked[j].Date
-	})
-	var out []planFinding
-	for _, e := range ranked {
-		matched := commandTouchesRepoEntryFiles(plan, e.Files)
-		if !matched {
-			for _, f := range e.Files {
-				if repoEntryMentionsFile(root, f, plan) {
-					matched = true
-					break
-				}
-			}
-		}
-		if !matched {
-			matched = repoEntryMentionsCommand(plan, e.Text)
-		}
-		if !matched {
-			matched = planStepsMatchDecision(proseSteps, e.Text)
-		}
-		if !matched {
-			continue
-		}
-		scope := ""
-		if len(e.Files) > 0 {
-			scope = " (" + strings.Join(e.Files, ", ") + ")"
-		}
-		line := fmt.Sprintf("in %s%s: [%s] %s", repoFileShown, scope, e.Kind, neutralPlanEvidence(clipDecision(e.Text, 240)))
-		tok := "plan:rm:" + shortHash(line)
-		if seen[tok] {
-			continue
-		}
-		seen[tok] = true
-		out = append(out, planFinding{line: line, token: tok})
-		if len(out) >= 2 {
-			break
-		}
-	}
-	return out
-}
-
-// planLocalDecisionFindings matches prose plan steps against project-scoped
-// promoted notes and personal notes before requiring an indexed store.
+// planLocalDecisionFindings matches prose plan steps against personal notes
+// before requiring an indexed store.
 func planLocalDecisionFindings(
-	cwd string,
 	proseSteps []string,
 	pol policy.Policy,
 	projects []string,
@@ -507,70 +443,6 @@ func planLocalDecisionFindings(
 	}
 	var out []planFinding
 
-	promoted := append([]sources.PromotedNote(nil), sources.LoadPromotedNotes()...)
-	sort.SliceStable(promoted, func(i, j int) bool {
-		si, sj := planDecisionRankState(promoted[i].State), planDecisionRankState(promoted[j].State)
-		if si != sj {
-			return si < sj
-		}
-		if !promoted[i].At.Equal(promoted[j].At) {
-			return promoted[i].At.After(promoted[j].At)
-		}
-		return promoted[i].Session < promoted[j].Session
-	})
-	promotedTextKeys := map[string]bool{}
-	for _, p := range promoted {
-		if planDecisionMatchesSession(p.Session, sessionID) {
-			continue
-		}
-		if p.Session != "" && (seen[p.Session] || seen[planDecisionBareSession(p.Session)]) {
-			continue
-		}
-		if p.Project == "" || !inAnyProject(p.Project, projects) {
-			continue
-		}
-		if pol.Ignored(sources.NotesFile(), p.Project) || !pol.Allows(policy.ActivationAuto, p.Project) {
-			continue
-		}
-		matchText := strings.TrimSpace(p.Title + " " + p.Text)
-		if !planStepsMatchDecision(proseSteps, matchText) {
-			continue
-		}
-		canon := planDecisionCanonKey(p.Session, p.Project, p.Title, p.Text)
-		tok := "plan:dec:" + canon
-		if seen[tok] {
-			continue
-		}
-		body := strings.TrimSpace(p.Text)
-		title := strings.TrimSpace(p.Title)
-		summary := body
-		if summary == "" {
-			summary = title
-		} else if title != "" && !strings.Contains(strings.ToLower(summary), strings.ToLower(title)) {
-			summary = title + " — " + summary
-		}
-		if norm := strings.ToLower(strings.TrimSpace(summary)); norm != "" {
-			promotedTextKeys[norm] = true
-		}
-		if planDecisionAlreadyCovered(existing, summary) || planDecisionAlreadyCovered(out, summary) {
-			seen[tok] = true
-			continue
-		}
-		label := firstNonEmpty(strings.TrimSpace(p.State), "decision")
-		line := fmt.Sprintf("recorded decision [%s]: %s", neutralPlanEvidence(label), neutralPlanEvidence(clipDecision(summary, 240)))
-		seen[tok] = true
-		out = append(out, planFinding{line: line, token: tok})
-		if len(out) >= 2 {
-			return out
-		}
-	}
-
-	repoNotes := ""
-	if root := sources.RepoRoot(cwd); root != "" {
-		if np := sources.RepoNotesFile(root); np != "" {
-			repoNotes = filepath.Clean(np)
-		}
-	}
 	notes := append([]model.Session(nil), sources.LoadNotes()...)
 	sort.SliceStable(notes, func(i, j int) bool {
 		if !notes[i].Updated.Equal(notes[j].Updated) {
@@ -579,13 +451,7 @@ func planLocalDecisionFindings(
 		return notes[i].ID < notes[j].ID
 	})
 	for _, s := range notes {
-		if s.IsPromotedNote() {
-			continue
-		}
 		notePath := firstNonEmpty(s.Path, sources.NotesFile())
-		if repoNotes != "" && notePath != "" && filepath.Clean(notePath) == repoNotes {
-			continue
-		}
 		if sources.HarnessExcluded(s.Harness) || pol.Ignored(notePath, s.Project) || !pol.Allows(policy.ActivationAuto, s.Project) {
 			continue
 		}
@@ -600,9 +466,6 @@ func planLocalDecisionFindings(
 		summary := firstNonEmpty(body, title)
 		matchText := strings.TrimSpace(title + " " + body)
 		if summary == "" || !planStepsMatchDecision(proseSteps, matchText) {
-			continue
-		}
-		if promotedTextKeys[strings.ToLower(strings.TrimSpace(summary))] {
 			continue
 		}
 		tok := "plan:note:" + shortHash(strings.ToLower(strings.TrimSpace(summary)))
@@ -650,9 +513,6 @@ func planLifecycleDecisionFindings(
 	lr := newLifecycleResolver(dir)
 	var out []planFinding
 	for _, meta := range metas {
-		if _, ok := meta.PromotedNoteSourceKey(); ok {
-			continue
-		}
 		if sources.HarnessExcluded(meta.Harness) || pol.Ignored(meta.Path, meta.Project) {
 			continue
 		}
@@ -665,7 +525,7 @@ func planLifecycleDecisionFindings(
 		if sessionID != "" && (meta.ID == sessionID || meta.Key() == sessionID || seen[meta.ID] || seen[meta.Key()]) {
 			continue
 		}
-		state, note, _, _, ok := lr.resolve(metaSession(meta))
+		state, note, _, ok := lr.resolve(metaSession(meta))
 		if !ok || (state != "rejected" && state != "superseded") {
 			continue
 		}
@@ -711,13 +571,6 @@ func planDecisionBareSession(sess string) string {
 	return sess
 }
 
-func planDecisionMatchesSession(sess, sessionID string) bool {
-	if sessionID == "" || strings.TrimSpace(sess) == "" {
-		return false
-	}
-	return sess == sessionID || planDecisionBareSession(sess) == sessionID
-}
-
 func planDecisionCanonKey(sess, project, title, text string) string {
 	if bare := planDecisionBareSession(sess); bare != "" {
 		return shortHash(strings.ToLower(bare))
@@ -747,19 +600,6 @@ func planDecisionRankKind(kind string) int {
 		return 3
 	default:
 		return 4
-	}
-}
-
-func planDecisionRankState(state string) int {
-	switch strings.ToLower(strings.TrimSpace(state)) {
-	case "rejected":
-		return 0
-	case "superseded":
-		return 1
-	case "accepted":
-		return 2
-	default:
-		return 3
 	}
 }
 
@@ -1035,7 +875,7 @@ func planFileGuardrailFindings(
 		fullPath := filepath.Join(root, rel)
 		inScope := planScopedMetasForFile(dir, root, fullPath, pol, projects, sessionID)
 		clause := turn0FileGuardrail(dir, root, fullPath, inScope, selfSkip)
-		if clause == "" || strings.HasPrefix(clause, repoDecisionLabel) {
+		if clause == "" {
 			continue
 		}
 		detail := strings.TrimSpace(strings.TrimPrefix(clause, " — "))
@@ -1075,10 +915,6 @@ func planCoupledFileFindings(
 			continue
 		}
 		if commandTouchesRepoEntryFiles(plan, []string{comp}) || slices.Contains(refs, comp) {
-			continue
-		}
-		pairText := fmt.Sprintf("%s ↔ %s (%d/%d sessions)", rel, comp, coCount, total)
-		if len(orientFilterCoupledByRepoMemory(root, []string{pairText})) == 0 {
 			continue
 		}
 		if planFindingAlreadyCovered(covered, rel, comp) {

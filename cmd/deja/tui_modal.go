@@ -6,6 +6,7 @@ import (
 	"runtime"
 	"strings"
 
+	"github.com/vshulcz/deja-vu/internal/index"
 	"github.com/vshulcz/deja-vu/internal/model"
 	"github.com/vshulcz/deja-vu/internal/termwidth"
 	"github.com/vshulcz/deja-vu/internal/tui"
@@ -20,6 +21,7 @@ type modalState struct {
 	targets  []continueTarget
 	picked   map[string]bool
 	ids      []string
+	teamCard index.TeamHit
 }
 
 func (a *tuiApp) openModal(m int) {
@@ -50,6 +52,12 @@ func (a *tuiApp) handleModal(ev tui.Event) {
 	if a.modal == modalDelete {
 		if ev.Kind == tui.EvKey {
 			a.handleDelete(ev)
+		}
+		return
+	}
+	if a.modal == modalRetract {
+		if ev.Kind == tui.EvKey {
+			a.handleRetract(ev)
 		}
 		return
 	}
@@ -181,6 +189,10 @@ func (a *tuiApp) continueIn(t continueTarget) {
 }
 
 func (a *tuiApp) copyContext() {
+	if a.isTeamActive() {
+		a.copyTeamCard()
+		return
+	}
 	a.remember()
 	s, ok := a.current()
 	if !ok {
@@ -230,6 +242,8 @@ func (a *tuiApp) drawModal() {
 		a.drawForget()
 	case modalDelete:
 		a.drawDelete()
+	case modalRetract:
+		a.drawRetract()
 	}
 }
 
@@ -336,10 +350,14 @@ type helpSection struct {
 // at 80 columns; where three do not fit, the sections stack into two.
 func (a *tuiApp) drawHelp() {
 	p := a.p
+	actKeys := [][2]string{{"r", "resume in its agent"}, {"o", "continue in any agent"}, {"c", "copy the context"}, {"D", "delete everywhere"}, {"R", "put a deleted one back"}, {"^k", "copy id, path, forget…"}}
+	if a.scope == scopeTeam {
+		actKeys = [][2]string{{"v", "verify / confirm team card"}, {"x", "retract team card…"}, {"c", "copy team card"}, {"^k", "copy id, actions…"}}
+	}
 	secs := []helpSection{
-		{"FIND", [][2]string{{"type", "search as you type"}, {"tab", "this project / all / deleted"}, {"↑↓ 1-9", "pick a session"}, {"↑ on empty", "past searches"}, {"^s", "best match / newest first"}, {"a", "filter by agent"}}},
+		{"FIND", [][2]string{{"type", "search as you type"}, {"tab", "this / all / team / deleted"}, {"↑↓ 1-9", "pick a session"}, {"↑ on empty", "past searches"}, {"^s", "best match / newest first"}, {"a", "filter by agent"}}},
 		{"READ", [][2]string{{"↵", "open at the match"}, {"/", "find in the session"}, {"n N", "next / previous match"}, {"] [", "next / previous turn"}, {"t", "unfold long messages"}, {"g G", "top / bottom"}, {"esc", "back to the list"}}},
-		{"ACT", [][2]string{{"r", "resume in its agent"}, {"o", "continue in any agent"}, {"c", "copy the context"}, {"D", "delete everywhere"}, {"R", "put a deleted one back"}, {"^k", "copy id, path, forget…"}}},
+		{"ACT", actKeys},
 	}
 	gap := 4
 	cols := helpColumns(secs, p.W-8-2*gap)

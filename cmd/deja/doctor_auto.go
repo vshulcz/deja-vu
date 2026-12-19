@@ -143,7 +143,7 @@ func autoWirings() []autoWiring {
 		// recall there is the code extension in deja's plugin package.
 		{"reasonix", reasonixInstalledManifest, "reasonix-ext", ""},
 		{"aider", aiderContextPath, "",
-			"context file — refreshed by `deja aider`, not by aider itself"},
+			"context file — read-only context wired in .aider.conf.yml"},
 		// Roo's guidance moved out of the always-on rules file into a skill;
 		// checking the old path reported a correctly wired machine as missing.
 		{"roo", func() string { return guidancePath("roo") }, "",
@@ -619,25 +619,6 @@ func doctorAutoRecall(w io.Writer) {
 			fmt.Fprintf(w, "  %-12s %s\n", "", launcher)
 		}
 	}
-}
-
-// Goose and Hermes keep MCP servers in YAML rather than JSON or TOML, and
-// both nest ours under a key: a plain "deja appears in the file" check would
-// pass on a disabled entry.
-func doctorGooseWired(path string) bool {
-	b, err := readConfig(path)
-	if err != nil {
-		return false
-	}
-	return len(gooseDejaEntries(strings.Split(lfText(b), "\n"))) > 0
-}
-
-func doctorHermesWired(path string) bool {
-	b, err := readConfig(path)
-	if err != nil {
-		return false
-	}
-	return len(hermesDejaEntries(strings.Split(lfText(b), "\n"))) > 0
 }
 
 // Continue keys its servers by a name field inside a list item rather than by a

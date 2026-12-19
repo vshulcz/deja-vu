@@ -20,7 +20,6 @@ type CommandSpec struct {
 	Name             string
 	Flags            []FlagSpec
 	SubcommandFlags  []FlagSpec
-	ToolHelp         bool
 	HelpHidden       bool
 	CompletionHidden bool
 }
@@ -57,17 +56,10 @@ func (s CommandSpec) ValueFlagNames() []string {
 }
 
 var commandSpecs = []CommandSpec{
-	{Name: "aider", ToolHelp: true},
 	{
-		Name: "audit",
-		Flags: []FlagSpec{
-			{Name: "--json"},
-			{Name: "--secrets"},
-			{Name: "--fail-on-secrets"},
-		},
-	},
-	{
-		Name: "bench",
+		Name:             "bench",
+		HelpHidden:       true,
+		CompletionHidden: true,
 		Flags: []FlagSpec{
 			{Name: "--json"},
 			{Name: "--seed", TakesValue: true},
@@ -86,13 +78,22 @@ var commandSpecs = []CommandSpec{
 			{Name: "--project", TakesValue: true},
 			{Name: "--since", TakesValue: true},
 			{Name: "--attribution"},
-			{Name: "--git-note"},
+			{Name: "--scope", TakesValue: true},
 		},
 	},
-	{Name: "brief"},
-	{Name: "check"},
 	{Name: "completion"},
-	{Name: "ctx"},
+	{
+		Name: "context",
+		Flags: []FlagSpec{
+			{Name: "--scope", TakesValue: true},
+		},
+	},
+	{
+		Name: "ctx",
+		Flags: []FlagSpec{
+			{Name: "--scope", TakesValue: true},
+		},
+	},
 	{
 		Name: "delete",
 		Flags: []FlagSpec{
@@ -110,23 +111,19 @@ var commandSpecs = []CommandSpec{
 			{Name: "--offline"},
 			{Name: "--deep"},
 			{Name: "--all"},
+			{Name: "--sources"},
+			{Name: "--secrets"},
+			{Name: "--fail-on-secrets"},
+			{Name: "--verify"},
 		},
 	},
 	{Name: "embed"},
-	{
-		Name: "files",
-		Flags: []FlagSpec{
-			{Name: "--project", TakesValue: true},
-			{Name: "--all-projects"},
-			{Name: "--limit", TakesValue: true},
-			{Name: "--json"},
-		},
-	},
 	{
 		Name: "fix",
 		Flags: []FlagSpec{
 			{Name: "--limit", TakesValue: true},
 			{Name: "--json"},
+			{Name: "--scope", TakesValue: true},
 		},
 	},
 	{
@@ -145,22 +142,14 @@ var commandSpecs = []CommandSpec{
 		},
 	},
 	{
-		Name: "friction",
-		Flags: []FlagSpec{
-			{Name: "--limit", TakesValue: true},
-			{Name: "--json"},
-			{Name: "--settle", TakesValue: true},
-			{Name: "--unsettle", TakesValue: true},
-		},
-	},
-	{Name: "goose", ToolHelp: true},
-	{
 		Name: "handoff",
 		Flags: []FlagSpec{
 			{Name: "--to", TakesValue: true},
 			{Name: "--project", TakesValue: true},
 			{Name: "--harness", TakesValue: true},
 			{Name: "--exec"},
+			{Name: "--json"},
+			{Name: "--scope", TakesValue: true},
 		},
 	},
 	{Name: "help", HelpHidden: true},
@@ -211,6 +200,7 @@ var commandSpecs = []CommandSpec{
 		},
 	},
 	{Name: "hook-stop", HelpHidden: true},
+	{Name: "hook-team-sync", HelpHidden: true},
 	{
 		Name: "hook-tool",
 		Flags: []FlagSpec{
@@ -236,6 +226,7 @@ var commandSpecs = []CommandSpec{
 			{Name: "--all-projects"},
 			{Name: "--limit", TakesValue: true},
 			{Name: "--json"},
+			{Name: "--scope", TakesValue: true},
 		},
 	},
 	{
@@ -263,6 +254,7 @@ var commandSpecs = []CommandSpec{
 			{Name: "--no-index"},
 			{Name: "--no-mcp"},
 			{Name: "--force"},
+			{Name: "--dry-run"},
 		},
 	},
 	{
@@ -300,22 +292,12 @@ var commandSpecs = []CommandSpec{
 		},
 	},
 	{
-		Name: "origin",
+		Name: "orient",
 		Flags: []FlagSpec{
-			{Name: "--json"},
-			{Name: "--harness", TakesValue: true},
 			{Name: "--project", TakesValue: true},
 			{Name: "--limit", TakesValue: true},
-		},
-	},
-	{
-		Name: "promote",
-		Flags: []FlagSpec{
-			{Name: "--state", TakesValue: true},
-			{Name: "--note", TakesValue: true},
-			{Name: "--to", TakesValue: true},
-			{Name: "--tag", TakesValue: true},
-			{Name: "--repo"},
+			{Name: "--json"},
+			{Name: "--scope", TakesValue: true},
 		},
 	},
 	{Name: "reasonix-ext", HelpHidden: true, CompletionHidden: true},
@@ -326,14 +308,7 @@ var commandSpecs = []CommandSpec{
 			{Name: "--harness", TakesValue: true},
 			{Name: "--limit", TakesValue: true},
 			{Name: "--offset", TakesValue: true},
-		},
-	},
-	{
-		Name: "recap",
-		Flags: []FlagSpec{
-			{Name: "--since", TakesValue: true},
-			{Name: "--limit", TakesValue: true},
-			{Name: "--json"},
+			{Name: "--scope", TakesValue: true},
 		},
 	},
 	{
@@ -341,18 +316,11 @@ var commandSpecs = []CommandSpec{
 		Flags: []FlagSpec{
 			{Name: "--project", TakesValue: true},
 			{Name: "--tag", TakesValue: true},
-			{Name: "--repo"},
-		},
-	},
-	{
-		Name: "repo",
-		Flags: []FlagSpec{
-			{Name: "--json"},
-		},
-		SubcommandFlags: []FlagSpec{
-			{Name: "--limit", TakesValue: true},
-			{Name: "--since", TakesValue: true},
+			{Name: "--scope", TakesValue: true},
 			{Name: "--kind", TakesValue: true},
+			{Name: "--topic", TakesValue: true},
+			{Name: "--body", TakesValue: true},
+			{Name: "--team", TakesValue: true},
 		},
 	},
 	{
@@ -379,6 +347,7 @@ var commandSpecs = []CommandSpec{
 			{Name: "--harness", TakesValue: true},
 			{Name: "--project", TakesValue: true},
 			{Name: "--limit", TakesValue: true},
+			{Name: "--scope", TakesValue: true},
 		},
 	},
 	{
@@ -388,7 +357,6 @@ var commandSpecs = []CommandSpec{
 			{Name: "--limit", TakesValue: true},
 			{Name: "--since", TakesValue: true},
 			{Name: "--project", TakesValue: true},
-			{Name: "--repo"},
 		},
 	},
 	{
@@ -406,6 +374,7 @@ var commandSpecs = []CommandSpec{
 			{Name: "--limit", TakesValue: true},
 			{Name: "--session", TakesValue: true},
 			{Name: "--sort", TakesValue: true},
+			{Name: "--scope", TakesValue: true},
 		},
 	},
 	{
@@ -417,15 +386,6 @@ var commandSpecs = []CommandSpec{
 			{Name: "--dry-run"},
 		},
 	},
-	{Name: "share"},
-	{
-		Name: "shell",
-		Flags: []FlagSpec{
-			{Short: "-c", TakesValue: true},
-			{Name: "--verify"},
-			{Name: "--json"},
-		},
-	},
 	{
 		Name: "show",
 		Flags: []FlagSpec{
@@ -435,28 +395,16 @@ var commandSpecs = []CommandSpec{
 			{Name: "--limit", TakesValue: true},
 		},
 	},
-	{Name: "sources"},
 	{
 		Name: "stats",
 		Flags: []FlagSpec{
 			{Name: "--json"},
-			{Name: "--html", TakesValue: true},
 			{Name: "--redaction"},
-			{Name: "--impact"},
-			{Name: "--card", TakesValue: true},
-			{Name: "--year"},
 			{Name: "--no-index"},
 			{Name: "--harness", TakesValue: true},
 			{Name: "--project", TakesValue: true},
 			{Name: "--since", TakesValue: true},
 			{Name: "--role", TakesValue: true},
-		},
-	},
-	{
-		Name: "status",
-		Flags: []FlagSpec{
-			{Name: "--json"},
-			{Name: "--harness", TakesValue: true},
 		},
 	},
 	{Name: "statusline"},
@@ -473,21 +421,36 @@ var commandSpecs = []CommandSpec{
 			{Name: "--both"},
 		},
 	},
+	{Name: "sync-timer", HelpHidden: true, CompletionHidden: true},
 	{
-		Name: "tests",
+		Name: "team",
 		Flags: []FlagSpec{
-			{Name: "--limit", TakesValue: true},
 			{Name: "--json"},
+			{Name: "--framed"},
 		},
-	},
-	{
-		Name: "trail",
-		Flags: []FlagSpec{
-			{Name: "--json"},
-			{Name: "--all-projects"},
+		SubcommandFlags: []FlagSpec{
+			{Name: "--team", TakesValue: true},
+			{Name: "--remote", TakesValue: true},
+			{Name: "--bare", TakesValue: true},
+			{Name: "--name", TakesValue: true},
+			{Name: "--mode", TakesValue: true},
+			{Name: "--member", TakesValue: true},
+			{Name: "--offline"},
+			{Name: "--no-push"},
+			{Name: "--dry-run"},
+			{Name: "--all"},
+			{Name: "--pull"},
 			{Name: "--project", TakesValue: true},
-			{Name: "--harness", TakesValue: true},
+			{Name: "--kind", TakesValue: true},
+			{Name: "--summary", TakesValue: true},
+			{Name: "--topic", TakesValue: true},
+			{Name: "--body", TakesValue: true},
+			{Name: "--include-unverified"},
+			{Name: "--verified-only"},
 			{Name: "--limit", TakesValue: true},
+			{Name: "--re"},
+			{Name: "--reason", TakesValue: true},
+			{Name: "--purge"},
 		},
 	},
 	{
@@ -512,86 +475,64 @@ var commandSpecs = []CommandSpec{
 		},
 	},
 	{Name: "version"},
-	{
-		Name: "view",
-		Flags: []FlagSpec{
-			{Name: "--out", TakesValue: true},
-			{Name: "--no-open"},
-		},
-	},
-	{Name: "warmup"},
-	{Name: "warmup-status", HelpHidden: true, CompletionHidden: true},
-	{
-		Name: "wip",
-		Flags: []FlagSpec{
-			{Name: "--json"},
-		},
-	},
 }
 
 // primaryFlagOwners fixes the message label for flags shared across several commands
 // so bare-search hints point at the command most callers actually meant.
 var primaryFlagOwners = map[string]string{
-	"--offset":           "show",
-	"--span":             "restore",
-	"--out":              "restore",
-	"--force":            "restore",
-	"--tag":              "remember",
-	"--repo":             "remember",
-	"--deep":             "doctor",
-	"--offline":          "doctor",
-	"--dry-run":          "forget",
-	"--all-matches":      "forget",
-	"--list":             "forget",
-	"--unforget":         "forget",
-	"--before":           "forget",
-	"--sessions-from":    "forget",
-	"--defer-rebuild":    "forget",
-	"--to":               "handoff",
-	"--exec":             "resume",
-	"--write-back":       "resume",
-	"--app":              "resume",
-	"--plain":            "hook-prompt",
-	"--crush":            "hook-tool",
-	"--junie":            "hook-prompt",
-	"--no-open":          "view",
-	"--full":             "sync export",
-	"--include-imported": "sync export",
-	"--peer":             "sync export",
-	"--defer-watermark":  "sync export",
-	"--pull":             "sync ssh",
-	"--both":             "sync ssh",
-	"--from":             "last",
-	"--last":             "log",
-	"--jsonl":            "log",
-	"--seed":             "bench",
-	"--delivery":         "bench live",
-	"--settle":           "friction",
-	"--unsettle":         "friction",
-	"--state":            "promote",
-	"--note":             "promote",
-	"--html":             "stats",
-	"--redaction":        "stats",
-	"--impact":           "stats",
-	"--card":             "stats",
-	"--year":             "stats",
-	"--no-index":         "stats",
-	"--attribution":      "blame",
-	"--git-note":         "blame",
-	"--all-projects":     "how",
-	"--scrub":            "secrets",
-	"--kind":             "repo add",
-	"--yes":              "delete",
-	"--quiet":            "index",
-	"--context-search":   "mcp",
-	"--http":             "mcp",
-	"--unix-socket":      "mcp",
-	"--connect":          "mcp",
-	"--secrets":          "audit",
-	"--fail-on-secrets":  "audit",
-	"--encrypted":        "init",
-	"--passphrase-stdin": "unlock",
-	"--auto-lock":        "init",
+	"--offset":             "show",
+	"--span":               "restore",
+	"--out":                "restore",
+	"--force":              "restore",
+	"--tag":                "remember",
+	"--deep":               "doctor",
+	"--offline":            "doctor",
+	"--dry-run":            "forget",
+	"--all-matches":        "forget",
+	"--list":               "forget",
+	"--unforget":           "forget",
+	"--before":             "forget",
+	"--sessions-from":      "forget",
+	"--defer-rebuild":      "forget",
+	"--to":                 "handoff",
+	"--exec":               "resume",
+	"--write-back":         "resume",
+	"--app":                "resume",
+	"--plain":              "hook-prompt",
+	"--crush":              "hook-tool",
+	"--junie":              "hook-prompt",
+	"--no-index":           "stats",
+	"--attribution":        "blame",
+	"--all-projects":       "how",
+	"--scrub":              "secrets",
+	"--yes":                "delete",
+	"--quiet":              "index",
+	"--context-search":     "mcp",
+	"--http":               "mcp",
+	"--unix-socket":        "mcp",
+	"--connect":            "mcp",
+	"--secrets":            "doctor",
+	"--fail-on-secrets":    "doctor",
+	"--sources":            "doctor",
+	"--verify":             "doctor",
+	"--encrypted":          "init",
+	"--passphrase-stdin":   "unlock",
+	"--auto-lock":          "init",
+	"--team":               "team",
+	"--remote":             "team",
+	"--bare":               "team",
+	"--name":               "team",
+	"--mode":               "team",
+	"--member":             "team",
+	"--no-push":            "team",
+	"--kind":               "team",
+	"--include-unverified": "team",
+	"--verified-only":      "team",
+	"--reason":             "team",
+	"--purge":              "team",
+	"--summary":            "team",
+	"--topic":              "remember",
+	"--body":               "remember",
 }
 
 func commandSpecFor(name string) (CommandSpec, bool) {
@@ -662,7 +603,7 @@ func buildHelpHiddenCommands() map[string]bool {
 func registryCompletionCommands() []string {
 	var out []string
 	for _, spec := range commandSpecs {
-		if strings.HasPrefix(spec.Name, "hook-") || spec.CompletionHidden || spec.ToolHelp {
+		if strings.HasPrefix(spec.Name, "hook-") || spec.CompletionHidden {
 			continue
 		}
 		out = append(out, spec.Name)
@@ -675,6 +616,7 @@ type mcpRecallArgs struct {
 	Query   string    `json:"query"`
 	Harness string    `json:"harness"`
 	Project string    `json:"project"`
+	Scope   string    `json:"scope"`
 	Limit   mcpNumber `json:"limit"`
 	Offset  mcpNumber `json:"offset"`
 }
@@ -682,12 +624,14 @@ type mcpRecallArgs struct {
 type mcpContextArgs struct {
 	Query   string `json:"query"`
 	Harness string `json:"harness"`
+	Scope   string `json:"scope"`
 }
 
 type mcpBlameArgs struct {
 	Path    string    `json:"path"`
 	Harness string    `json:"harness"`
 	Project string    `json:"project"`
+	Scope   string    `json:"scope"`
 	Since   string    `json:"since"`
 	Limit   mcpNumber `json:"limit"`
 	All     bool      `json:"all"`
@@ -695,17 +639,20 @@ type mcpBlameArgs struct {
 
 type mcpFixArgs struct {
 	Error string    `json:"error"`
+	Scope string    `json:"scope"`
 	Limit mcpNumber `json:"limit"`
 }
 
 type mcpHowArgs struct {
 	What    string    `json:"what"`
 	Project string    `json:"project"`
+	Scope   string    `json:"scope"`
 	Limit   mcpNumber `json:"limit"`
 }
 
 type mcpOrientArgs struct {
 	Project   string    `json:"project"`
+	Scope     string    `json:"scope"`
 	Limit     mcpNumber `json:"limit"`
 	SessionID string    `json:"session_id"`
 	CWD       string    `json:"cwd"`
@@ -715,30 +662,25 @@ type mcpRememberArgs struct {
 	Text    string   `json:"text"`
 	Project string   `json:"project"`
 	Tags    []string `json:"tags"`
+	Scope   string   `json:"scope"`
+	Kind    string   `json:"kind"`
+	Topic   string   `json:"topic"`
+	Body    string   `json:"body"`
+	Team    string   `json:"team"`
 }
 
 type mcpHandoffArgs struct {
 	Session string `json:"session"`
 	Harness string `json:"harness"`
 	Project string `json:"project"`
-}
-
-type mcpWipArgs struct {
-	Project string `json:"project"`
-	Harness string `json:"harness"`
+	Scope   string `json:"scope"`
 }
 
 type mcpReviewArgs struct {
 	Rev     string    `json:"rev"`
 	Harness string    `json:"harness"`
 	Project string    `json:"project"`
-	Limit   mcpNumber `json:"limit"`
-}
-
-type mcpOriginArgs struct {
-	Rev     string    `json:"rev"`
-	Harness string    `json:"harness"`
-	Project string    `json:"project"`
+	Scope   string    `json:"scope"`
 	Limit   mcpNumber `json:"limit"`
 }
 
@@ -780,7 +722,7 @@ var mcpModeSpecs = []mcpModeSpec{
 	{
 		Mode:           "blame",
 		Target:         "blame",
-		Summary:        "why a file or path:line is shaped this way, before editing or deleting.",
+		Summary:        "why a file, path:line, or commit/range was written this way.",
 		QField:         "path",
 		AcceptsProject: true,
 		AcceptsHarness: true,
@@ -824,19 +766,11 @@ var mcpModeSpecs = []mcpModeSpec{
 	{
 		Mode:           "handoff",
 		Target:         "handoff",
-		Summary:        "continue another session (q: id or harness).",
+		Summary:        "resume or continue session work (q: id/harness, or omit for current project).",
 		QField:         "session",
 		AcceptsProject: true,
 		AcceptsHarness: true,
 		ArgsType:       reflect.TypeFor[mcpHandoffArgs](),
-	},
-	{
-		Mode:           "wip",
-		Target:         "wip",
-		Summary:        "resume active project work.",
-		AcceptsProject: true,
-		AcceptsHarness: true,
-		ArgsType:       reflect.TypeFor[mcpWipArgs](),
 	},
 	{
 		Mode:           "review",
@@ -847,16 +781,6 @@ var mcpModeSpecs = []mcpModeSpec{
 		AcceptsHarness: true,
 		AcceptsLimit:   true,
 		ArgsType:       reflect.TypeFor[mcpReviewArgs](),
-	},
-	{
-		Mode:           "origin",
-		Target:         "origin",
-		Summary:        "session that wrote a commit (q: rev/range).",
-		QField:         "rev",
-		AcceptsProject: true,
-		AcceptsHarness: true,
-		AcceptsLimit:   true,
-		ArgsType:       reflect.TypeFor[mcpOriginArgs](),
 	},
 }
 

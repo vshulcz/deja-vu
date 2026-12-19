@@ -19,7 +19,7 @@ function stand() {
   const reply = JSON.stringify({ systemMessage: LINE, hookSpecificOutput: { hookEventName: "UserPromptSubmit", additionalContext: "RECALL-ZORBIT" } })
   writeFileSync(
     bin,
-    `#!/bin/sh\nif [ "$1" = version ]; then echo 0.0.0; exit 0; fi\nif [ "$1" = warmup-status ]; then exit 0; fi\nin=$(cat)\nprintf '%s\\t%s\\n' "$*" "$in" >> ${calls}\n` +
+    `#!/bin/sh\nif [ "$1" = version ]; then echo 0.0.0; exit 0; fi\ncase "$*" in hook-ext*warmup-status*) echo '{"ok":true,"kind":"status","output":""}'; exit 0 ;; esac\nin=$(cat)\nprintf '%s\\t%s\\n' "$*" "$in" >> ${calls}\n` +
       `if [ "$1" = hook-prompt ]; then case "$in" in *zorbit*) printf '%s\\n' '${reply}' ;; esac; fi\n`,
     { mode: 0o755 },
   )

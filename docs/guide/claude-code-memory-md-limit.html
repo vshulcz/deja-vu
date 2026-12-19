@@ -5,13 +5,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Claude Code MEMORY.md 200-line limit — deja-vu</title>
-<meta name="description" content="Why Claude Code truncates MEMORY.md at 200 lines or 25 KB, what belongs in CLAUDE.md vs .deja/memory.jsonl, and how to recall past sessions on demand.">
+<meta name="description" content="Why Claude Code truncates MEMORY.md at 200 lines or 25 KB, what belongs in CLAUDE.md vs deja team, and how to recall past sessions on demand.">
 <link rel="canonical" href="https://vshulcz.github.io/deja-vu/guide/claude-code-memory-md-limit.html">
 <link rel="alternate" hreflang="en" href="https://vshulcz.github.io/deja-vu/guide/claude-code-memory-md-limit.html">
 <link rel="alternate" hreflang="x-default" href="https://vshulcz.github.io/deja-vu/guide/claude-code-memory-md-limit.html">
 <meta property="og:type" content="article">
 <meta property="og:title" content="Claude Code MEMORY.md 200-line limit">
-<meta property="og:description" content="Why Claude Code truncates MEMORY.md at 200 lines or 25 KB, what belongs in CLAUDE.md vs .deja/memory.jsonl, and how to recall past sessions on demand.">
+<meta property="og:description" content="Why Claude Code truncates MEMORY.md at 200 lines or 25 KB, what belongs in CLAUDE.md vs deja team, and how to recall past sessions on demand.">
 <meta property="og:url" content="https://vshulcz.github.io/deja-vu/guide/claude-code-memory-md-limit.html">
 <meta property="og:image" content="https://vshulcz.github.io/deja-vu/assets/og.png">
 <meta name="twitter:card" content="summary_large_image">
@@ -28,13 +28,13 @@
 <meta property="og:image:height" content="640">
 <meta property="og:image:alt" content="deja-vu — searchable local memory for coding agents">
 <meta name="twitter:title" content="Claude Code MEMORY.md 200-line limit">
-<meta name="twitter:description" content="Why Claude Code truncates MEMORY.md at 200 lines or 25 KB, what belongs in CLAUDE.md vs .deja/memory.jsonl, and how to recall past sessions on demand.">
+<meta name="twitter:description" content="Why Claude Code truncates MEMORY.md at 200 lines or 25 KB, what belongs in CLAUDE.md vs deja team, and how to recall past sessions on demand.">
 <meta name="twitter:image" content="https://vshulcz.github.io/deja-vu/assets/og.png">
 <meta name="twitter:image:alt" content="deja-vu — searchable local memory for coding agents">
 <link rel="apple-touch-icon" href="../assets/icon.svg">
 <link rel="sitemap" type="application/xml" href="https://vshulcz.github.io/deja-vu/sitemap.xml">
 <link rel="describedby" type="text/markdown" href="https://vshulcz.github.io/deja-vu/llms.txt">
-<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Claude Code MEMORY.md 200-line limit", "description": "Why Claude Code truncates MEMORY.md at 200 lines or 25 KB, what belongs in CLAUDE.md vs .deja/memory.jsonl, and how to recall past sessions on demand.", "url": "https://vshulcz.github.io/deja-vu/guide/claude-code-memory-md-limit.html", "inLanguage": "en", "author": {"@type": "Person", "name": "vshulcz"}, "publisher": {"@type": "Person", "name": "vshulcz"}, "mainEntityOfPage": {"@type": "WebPage", "@id": "https://vshulcz.github.io/deja-vu/guide/claude-code-memory-md-limit.html"}, "isPartOf": {"@type": "WebSite", "name": "deja-vu", "url": "https://vshulcz.github.io/deja-vu/"}, "datePublished": "2026-11-17", "dateModified": "2026-11-18"}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Claude Code MEMORY.md 200-line limit", "description": "Why Claude Code truncates MEMORY.md at 200 lines or 25 KB, what belongs in CLAUDE.md vs deja team, and how to recall past sessions on demand.", "url": "https://vshulcz.github.io/deja-vu/guide/claude-code-memory-md-limit.html", "inLanguage": "en", "author": {"@type": "Person", "name": "vshulcz"}, "publisher": {"@type": "Person", "name": "vshulcz"}, "mainEntityOfPage": {"@type": "WebPage", "@id": "https://vshulcz.github.io/deja-vu/guide/claude-code-memory-md-limit.html"}, "isPartOf": {"@type": "WebSite", "name": "deja-vu", "url": "https://vshulcz.github.io/deja-vu/"}, "datePublished": "2026-11-17", "dateModified": "2026-12-19"}</script>
 <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"deja-vu","item":"https://vshulcz.github.io/deja-vu/"},{"@type":"ListItem","position":2,"name":"MEMORY.md 200-line limit","item":"https://vshulcz.github.io/deja-vu/guide/claude-code-memory-md-limit.html"}]}</script>
 <script type="application/ld+json">{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"Why does Claude Code stop reading MEMORY.md after 200 lines?","acceptedAnswer":{"@type":"Answer","text":"Claude Code caps the auto-memory entrypoint MEMORY.md at 200 lines or 25 KB per session load so system prompts stay bounded. Entries appended past that limit are omitted until trimmed or moved into topic files or on-demand retrieval."}},{"@type":"Question","name":"What belongs in CLAUDE.md vs deja-vu?","acceptedAnswer":{"@type":"Answer","text":"Keep build commands, test flags, and invariable style rules in CLAUDE.md. Leave session fixes, compiler error resolutions, past command runs, and file rationale in your transcript index via deja-vu so they only consume tokens when relevant."}}]}</script>
 </head>
@@ -220,7 +220,7 @@
 <thead><tr><th>Layer</th><th>Keep short / bounded</th><th>Who reads it</th></tr></thead>
 <tbody>
 <tr><td><code>CLAUDE.md</code> / <code>.claude/rules/*.md</code></td><td>Repo build commands, architecture boundaries, non-negotiable conventions (&lt; 100 lines)</td><td>Claude Code on every session start</td></tr>
-<tr><td><code>.deja/memory.jsonl</code></td><td>Curated repo gotchas, settled choices, and dead ends promoted via <code>deja repo candidates</code> and <code>deja repo add &lt;id&gt; --kind gotcha</code></td><td>Any teammate or agent via hooks or MCP</td></tr>
+<tr><td><code>~/.config/deja/notes</code></td><td>Durable project gotchas, settled choices, and dead ends recorded via <code>deja remember "gotcha: ..." --tag gotcha</code></td><td>Your sessions across agents via hooks, MCP, and <code>deja sync ssh</code></td></tr>
 <tr><td><code>~/.deja/deja.db</code></td><td>Full transcripts across 55 coding agents from before and after install (secret-redacted SQLite + FTS5)</td><td>Queried in 0.7 to 0.8 ms by hooks (1,536 bytes per prompt, about 4 KB per tool call) and the <code>deja</code> MCP tool</td></tr>
 </tbody>
 </table>
@@ -229,16 +229,15 @@
 <p>Trim <code>MEMORY.md</code> and <code>CLAUDE.md</code> back to active workspace rules, then index the transcripts already under <code>~/.claude/projects/</code>:</p>
 <pre>$ deja index
 $ deja install claude-auto</pre>
-<p><code>deja install claude-auto</code> leaves your existing rules files intact, registers the single stdio MCP tool <code>deja</code> (477 schema tokens, 8 modes), and attaches Claude Code lifecycle hooks so errors and prior command patterns surface verbatim when needed. For multi-step engineering tasks on the same repository, measured hook plus MCP recall completed work in 52,815 vs 103,443 total tokens compared to an unassisted run, and achieved 97.2% R@5 across all 500 LongMemEval-S questions.</p>
+<p><code>deja install claude-auto</code> leaves your existing rules files intact, registers the single stdio MCP tool <code>deja</code> (477 schema tokens, 9 modes), and attaches Claude Code lifecycle hooks so errors and prior command patterns surface verbatim when needed. For multi-step engineering tasks on the same repository, measured hook plus MCP recall completed work in 52,815 vs 103,443 total tokens compared to an unassisted run, and achieved 97.2% R@5 across all 500 LongMemEval-S questions.</p>
 
-<h2>Keeping team gotchas in git</h2>
-<p>When a session uncovers a project rule that should travel with the repository rather than stay local to one developer's machine, promote that candidate into <code>.deja/memory.jsonl</code>:</p>
-<pre>$ deja repo candidates
-$ deja repo add a1b2c3d4 --kind gotcha</pre>
-<p>Entries stay capped cleanly (600 chars per record, 500 records / 1 MB limit), use <code>merge=union</code> to avoid git merge conflicts, and avoid polluting every Claude Code prompt unless relevant.</p>
+<h2>Keeping durable project gotchas</h2>
+<p>When a session uncovers a project rule that is better stored as a searchable note instead of crowding every system prompt, save it directly with a tag (and share via <code>deja sync ssh</code> across machines):</p>
+<pre>$ deja remember "gotcha: staging webhook receiver rejects payloads above 1 MB" --tag gotcha</pre>
+<p>Tagged notes outrank raw transcript noise and avoid polluting every Claude Code prompt unless relevant.</p>
 
 <nav class="related-guides" aria-label="Related guides">
-<p><a href="rules-files.html">When CLAUDE.md grows</a> · <a href="claude-code-memory-hooks.html">Claude Code memory hooks</a> · <a href="repo-memory.html">Repo memory (.deja/memory.jsonl)</a> · <a href="token-cost.html">What memory costs</a></p>
+<p><a href="rules-files.html">When CLAUDE.md grows</a> · <a href="claude-code-memory-hooks.html">Claude Code memory hooks</a> · <a href="repo-memory.html">Team memory (deja team)</a> · <a href="token-cost.html">What memory costs</a></p>
 </nav>
 <p class="star-cta">Found this useful? <a href="https://github.com/vshulcz/deja-vu">Star deja-vu on GitHub</a>.</p>
 </article>

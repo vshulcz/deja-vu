@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"encoding/json"
-	"os"
 	"path/filepath"
 
 	"github.com/vshulcz/deja-vu/internal/sources"
@@ -53,7 +52,7 @@ func installGrokAuto(exe string, uninstall bool) (installResult, error) {
 		return installResult{}, err
 	}
 	if remove {
-		if rerr := os.Remove(path); rerr != nil {
+		if rerr := installRemove(path); rerr != nil {
 			return installResult{}, rerr
 		}
 		// And the hooks directory deja made for it (#3698).
@@ -65,7 +64,7 @@ func installGrokAuto(exe string, uninstall bool) (installResult, error) {
 	}
 	if !uninstall {
 		noteCreatedDirs(filepath.Dir(path))
-		if merr := os.MkdirAll(filepath.Dir(path), 0o755); merr != nil {
+		if merr := installMkdirAll(filepath.Dir(path)); merr != nil {
 			return installResult{}, merr
 		}
 	}

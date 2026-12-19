@@ -42,7 +42,7 @@ deja install orca-auto
 
 ## 仓库记忆与跨智能体接力
 
-通过 git 在 `.deja/memory.jsonl` 中共享经过筛选的项目决策与踩坑记录（`deja repo candidates`、`deja repo add <id>`）。条目在写入前自动脱敏，按内容哈希排序并附带 `merge=union`，并发分支可干净合并；克隆仓库的协作者都会自动加载（在信任策略中配置 `{"activations":{"auto":{"repo":false}}}` 可关闭 hook 注入）。[了解更多](https://vshulcz.github.io/deja-vu/zh/guide/repo-memory.html)。
+通过独立的团队 Git 仓库共享已验证的决策、踩坑与交接记录（`deja team init --remote <url>`、`deja remember --scope team`、`deja team sync`）。条目在写入前自动脱敏，保存在 `~/.config/deja/teams/` 下的按成员分片 JSONL 中（在信任策略中配置 `{"activations":{"auto":{"team":false}}}` 可关闭 hook 注入）。[了解更多](https://vshulcz.github.io/deja-vu/zh/guide/repo-memory.html)。
 
 开发到一半需要切换工具？运行 `deja handoff --to <agent>`（或通过 MCP 调用 `handoff`），即可将当前会话的目标、已定决策、修改过的文件、通过的检查与待办工作直接交给另一个编程智能体。
 
@@ -50,4 +50,4 @@ deja install orca-auto
 
 [MIT](../LICENSE)
 
-<!-- source-sha256: 6960ace58fef15e8 -->
+<!-- source-sha256: 6b02619f1046d62d -->

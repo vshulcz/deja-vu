@@ -158,12 +158,19 @@ func syncOneWay(dir, host string, pull, full bool) error {
 // sync — so every pair has to meet directly, and that is what this does.
 func runSyncAll(dir string, full bool) error {
 	list, why := peers.Snapshot()
-	if len(list) == 0 {
+	if len(list) == 0 && why != "" {
 		// Load reports a malformed file as no peers, so without this the
 		// sentence below tells someone whose file is broken to name their
 		// first machine — which they already did (#1840).
-		if why != "" {
-			return fmt.Errorf("%s could not be read — %s", peers.Path(), remoteOutputForEcho(why))
+		return fmt.Errorf("%s could not be read — %s", peers.Path(), remoteOutputForEcho(why))
+	}
+	teamSynced, teamErr := syncJoinedTeamsBackground(dir, false, os.Stdout, os.Stderr)
+	if len(list) == 0 {
+		if teamErr != nil {
+			return teamErr
+		}
+		if teamSynced > 0 || hasConfiguredTeams() {
+			return nil
 		}
 		// A state, not a failure: nothing was asked of a machine and nothing
 		// went wrong, so a script running bare sync on a fresh box goes on.
@@ -185,6 +192,9 @@ func runSyncAll(dir string, full bool) error {
 	}
 	if failed > 0 {
 		fmt.Fprintf(os.Stderr, "deja: %d of %d machines could not be reached\n", failed, len(list))
+	}
+	if teamErr != nil {
+		return teamErr
 	}
 	return nil
 }

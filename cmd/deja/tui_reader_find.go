@@ -118,6 +118,24 @@ func (a *tuiApp) runFind() {
 		a.say("Two letters or more.", false)
 		return
 	}
+	if r.team {
+		if r.layoutW == 0 {
+			r.terms, r.hit, r.placed = terms, 0, false
+			return
+		}
+		old := r.terms
+		r.terms = terms
+		r.layoutTeam(r.layoutW)
+		if len(r.hits) == 0 {
+			r.terms = old
+			r.layoutTeam(r.layoutW)
+			a.say("No “"+q+"” in this card.", false)
+			return
+		}
+		r.hit, r.placed = 0, true
+		r.jump(0, a.p.H-3)
+		return
+	}
 	if r.d == nil || r.layoutW == 0 {
 		// Not laid out yet: the first frame places it at the first match.
 		r.terms, r.hit, r.placed = terms, 0, false
@@ -162,7 +180,11 @@ func (a *tuiApp) drawFind() {
 	x = p.Put(x+1, y, q, boldOn(cText, cSurf), right)
 	if len(a.reader.find) == 0 {
 		p.Put(x, y, "▏", on(cAcc, cSurf), right)
-		p.PutClip(x+1, y, "find in this session", on(cMuted, cSurf), right)
+		hintText := "find in this session"
+		if a.reader.team {
+			hintText = "find in this card"
+		}
+		p.PutClip(x+1, y, hintText, on(cMuted, cSurf), right)
 		return
 	}
 	p.Put(x, y, "▏", on(cAcc, cSurf), right+1)

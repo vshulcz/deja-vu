@@ -17,7 +17,8 @@ import (
 // tuiRow is one card in the list.
 type tuiRow struct {
 	s     model.Session
-	snips []string // the matched lines, best first
+	team  *index.TeamHit // non-nil on the Team tab
+	snips []string       // the matched lines, best first
 
 	section string // a heading drawn over this card, when it starts a group
 	partial bool   // a relevance hit that holds only some of the words, under strict ones

@@ -16,8 +16,6 @@ func TestCommandRegistryCoversEveryCommandAndHelpEntry(t *testing.T) {
 		"search": true,
 		"show":   true,
 		"last":   true,
-		"aider":  true,
-		"goose":  true,
 	}
 	for name := range commands {
 		if strings.HasPrefix(name, "-") {
@@ -46,13 +44,8 @@ func TestCommandRegistryCoversEveryCommandAndHelpEntry(t *testing.T) {
 	}
 
 	for _, entry := range helpEntries {
-		spec, ok := commandSpecFor(entry.name)
-		if !ok {
+		if _, ok := commandSpecFor(entry.name); !ok {
 			t.Errorf("helpEntries %q missing from commandSpecs", entry.name)
-			continue
-		}
-		if entry.toolHelp != spec.ToolHelp {
-			t.Errorf("commandSpecFor(%q).ToolHelp = %v, want %v from helpEntries", entry.name, spec.ToolHelp, entry.toolHelp)
 		}
 	}
 	for _, spec := range commandSpecs {
@@ -71,7 +64,7 @@ func TestCommandRegistryCoversEveryCommandAndHelpEntry(t *testing.T) {
 
 	var wantCompletion []string
 	for _, spec := range commandSpecs {
-		if strings.HasPrefix(spec.Name, "hook-") || spec.CompletionHidden || spec.ToolHelp {
+		if strings.HasPrefix(spec.Name, "hook-") || spec.CompletionHidden {
 			continue
 		}
 		wantCompletion = append(wantCompletion, spec.Name)
@@ -153,9 +146,6 @@ func TestCompletionParityAcrossAllFourShells(t *testing.T) {
 	}
 
 	for _, entry := range helpEntries {
-		if entry.toolHelp {
-			continue
-		}
 		var flags []string
 		for tok := range strings.FieldsSeq(strings.Join(entry.usage, " ")) {
 			tok = strings.Trim(tok, "[]|")
@@ -182,10 +172,10 @@ func TestCompletionParityAcrossAllFourShells(t *testing.T) {
 	}
 
 	zeroOrDedicated := []string{
-		"aider", "brief", "check", "ctx", "embed", "goose", "help",
+		"context", "ctx", "embed", "help",
 		"hook-antigravity", "hook-codewhale", "hook-embed", "hook-goose", "hook-goose-prompt",
-		"hook-mcp-call", "hook-plan", "hook-precompact", "hook-refresh", "hook-stop",
-		"reasonix-ext", "share", "sources", "statusline", "version", "warmup", "warmup-status",
+		"hook-mcp-call", "hook-plan", "hook-precompact", "hook-refresh", "hook-stop", "hook-team-sync",
+		"reasonix-ext", "statusline", "sync-timer", "version",
 	}
 	for _, cmd := range zeroOrDedicated {
 		for _, sh := range shells {

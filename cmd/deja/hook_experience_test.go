@@ -670,9 +670,6 @@ func TestHookToolCommandAndEditExperienceEdgeCases(t *testing.T) {
 	if isEphemeralStatusOrRolloutLine("Updated binary because static linking avoids glibc drift") {
 		t.Errorf("expected causal explanation with because accepted")
 	}
-	if key := repoCandidatePrefixKey("decision", "高并发读写场景下分段锁比全局互斥锁更稳定并且避免死锁"); !strings.HasPrefix(key, "decision:") {
-		t.Errorf("expected CJK prefix key, got %q", key)
-	}
 }
 
 func TestHookExperienceAndHookToolPatchCoverageEdges(t *testing.T) {
@@ -847,25 +844,6 @@ func TestHookExperienceAndHookToolPatchCoverageEdges(t *testing.T) {
 	seenLines[gotCmdLine] = true
 	if got := commandHookLineSkipping(idxDir, repoRoot, "npm install bullmq", "new-sess", usedFn); got != "" {
 		t.Errorf("expected second commandHookLineSkipping call with used=true to skip, got %q", got)
-	}
-
-	// hook_tool.go:414-416 (DEJA_COMMAND_HINTS off -> promotedCommandHookLine).
-	t.Setenv("DEJA_COMMAND_HINTS", "")
-	dejaDir := filepath.Join(repoRoot, ".deja")
-	if err := os.MkdirAll(dejaDir, 0o755); err != nil {
-		t.Fatalf("mkdir .deja: %v", err)
-	}
-	memEntry := `{"id":"dec0001112","kind":"rejected","text":"Do not run npm install badcli; use cleancli instead.","date":"2026-10-08"}` + "\n"
-	if err := os.WriteFile(filepath.Join(dejaDir, "memory.jsonl"), []byte(memEntry), 0o644); err != nil {
-		t.Fatalf("write memory.jsonl: %v", err)
-	}
-	bashPayload := `{"tool_name":"Bash","session_id":"new-sess","cwd":` + baseURL + `,"tool_input":{"command":"npm install badcli"}}`
-	var bashOut bytes.Buffer
-	if err := runHookTool(idxDir, strings.NewReader(bashPayload), &bashOut); err != nil {
-		t.Fatalf("runHookTool(Bash promoted): %v", err)
-	}
-	if !strings.Contains(bashOut.String(), "badcli") {
-		t.Errorf("expected promotedCommandHookLine via runHookTool, got %q", bashOut.String())
 	}
 }
 

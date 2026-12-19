@@ -11,14 +11,11 @@ import (
 	"runtime"
 	"sort"
 	"strings"
-	"sync"
 	"time"
 	"unicode"
 
-	"github.com/vshulcz/deja-vu/internal/atomicfile"
 	"github.com/vshulcz/deja-vu/internal/model"
 	"github.com/vshulcz/deja-vu/internal/ospaths"
-	"github.com/vshulcz/deja-vu/internal/redact"
 )
 
 type note struct {
@@ -63,172 +60,14 @@ func NotesFile() string {
 	return filepath.Join(Home(), ".local", "share", "deja", "notes.jsonl")
 }
 
-// NotesRepoRoot walks up from startDir (or the working directory when startDir is
-// empty) to find the nearest ancestor containing a .deja directory or .git
-// marker. DEJA_REPO_DIR overrides the lookup when set to an absolute path.
-func NotesRepoRoot(startDir string) string {
-	if dir := os.Getenv("DEJA_REPO_DIR"); filepath.IsAbs(dir) {
-		return filepath.Clean(dir)
-	}
-	explicit := startDir != ""
-	if !explicit {
-		cwd, err := os.Getwd()
-		if err != nil || !allowImplicitRepoCwd(cwd) {
-			return ""
-		}
-		startDir = cwd
-	}
-	homeInTmp := inTempDir(Home())
-	startInTmp := inTempDir(startDir)
-	for cur := filepath.Clean(startDir); ; {
-		if fi, err := os.Stat(filepath.Join(cur, ".deja")); err == nil && fi.IsDir() {
-			return cur
-		}
-		if _, err := os.Stat(filepath.Join(cur, ".git")); err == nil {
-			return cur
-		}
-		parent := filepath.Dir(cur)
-		if parent == cur {
-			break
-		}
-		if homeInTmp && startInTmp && !inTempDir(parent) {
-			break
-		}
-		cur = parent
-	}
-	if explicit {
-		return filepath.Clean(startDir)
-	}
-	return ""
-}
-
-func allowImplicitRepoCwd(cwd string) bool {
-	if inTempDir(Home()) || inTempDir(NotesFile()) || inTempDir(os.Getenv("DEJA_INDEX_DIR")) {
-		return inTempDir(cwd)
-	}
-	return true
-}
-
-var evalTempDirCache sync.Map
-
-func evalTempDir(tmp string) string {
-	if v, ok := evalTempDirCache.Load(tmp); ok {
-		if resolved, okStr := v.(string); okStr {
-			return resolved
-		}
-	}
-	resolved := ""
-	if evalTmp, err := filepath.EvalSymlinks(tmp); err == nil {
-		resolved = evalTmp
-	}
-	evalTempDirCache.Store(tmp, resolved)
-	return resolved
-}
-
-func inTempDir(p string) bool {
-	if p == "" {
-		return false
-	}
-	tmp := os.TempDir()
-	if tmp == "" {
-		return false
-	}
-	if hasPathPrefix(p, tmp) {
-		return true
-	}
-	evalTmp := evalTempDir(tmp)
-	if evalTmp != "" && hasPathPrefix(p, evalTmp) {
-		return true
-	}
-	if evalP, err := filepath.EvalSymlinks(p); err == nil {
-		if hasPathPrefix(evalP, tmp) {
-			return true
-		}
-		if evalTmp != "" && hasPathPrefix(evalP, evalTmp) {
-			return true
-		}
-	}
-	return false
-}
-
-func hasPathPrefix(p, root string) bool {
-	p = filepath.Clean(p)
-	root = filepath.Clean(root)
-	if p == root {
-		return true
-	}
-	return strings.HasPrefix(p, root+string(filepath.Separator))
-}
-
-// RepoNotesFile returns <repo>/.deja/notes.jsonl when inside a repository, or "".
-func RepoNotesFile(startDir string) string {
-	root := NotesRepoRoot(startDir)
-	if root == "" {
-		return ""
-	}
-	return filepath.Join(root, ".deja", "notes.jsonl")
-}
-
-// NotesFiles lists the personal notes file and, when present on disk, the
-// active repository's .deja/notes.jsonl.
+// NotesFiles lists the personal notes file.
 func NotesFiles() []string {
-	out := []string{NotesFile()}
-	if rp := RepoNotesFile(""); rp != "" && rp != out[0] && fileExists(rp) {
-		out = append(out, rp)
-	}
-	return out
+	return []string{NotesFile()}
 }
 
-// IsNotesFile reports whether path is a personal or repo-scoped notes file.
+// IsNotesFile reports whether path is the personal notes file.
 func IsNotesFile(path string) bool {
-	if path == NotesFile() {
-		return true
-	}
-	if rp := RepoNotesFile(""); rp != "" && path == rp {
-		return true
-	}
-	return isRepoNotesPath(path)
-}
-
-func isRepoNotesPath(path string) bool {
-	return filepath.Base(path) == "notes.jsonl" && filepath.Base(filepath.Dir(path)) == ".deja"
-}
-
-// SanitizeRepoNote normalizes workstation-absolute paths inside repoRoot and
-// Home() and applies outbound secret redaction before a note is written to a
-// repository-tracked .deja/notes.jsonl file.
-func SanitizeRepoNote(text, repoRoot string) (string, int) {
-	if repoRoot != "" {
-		cleanRoot := filepath.Clean(repoRoot)
-		text = strings.ReplaceAll(text, cleanRoot+string(filepath.Separator), "")
-		if slashRoot := filepath.ToSlash(cleanRoot); slashRoot != cleanRoot {
-			text = strings.ReplaceAll(text, slashRoot+"/", "")
-		}
-		if evalRoot, err := filepath.EvalSymlinks(cleanRoot); err == nil && evalRoot != cleanRoot {
-			text = strings.ReplaceAll(text, evalRoot+string(filepath.Separator), "")
-			if slashEval := filepath.ToSlash(evalRoot); slashEval != evalRoot {
-				text = strings.ReplaceAll(text, slashEval+"/", "")
-			}
-		}
-	}
-	if home := Home(); home != "" {
-		cleanHome := filepath.Clean(home)
-		text = strings.ReplaceAll(text, cleanHome+string(filepath.Separator), "~/")
-		if slashHome := filepath.ToSlash(cleanHome); slashHome != cleanHome {
-			text = strings.ReplaceAll(text, slashHome+"/", "~/")
-		}
-		if evalHome, err := filepath.EvalSymlinks(cleanHome); err == nil && evalHome != cleanHome {
-			text = strings.ReplaceAll(text, evalHome+string(filepath.Separator), "~/")
-			if slashEval := filepath.ToSlash(evalHome); slashEval != evalHome {
-				text = strings.ReplaceAll(text, slashEval+"/", "~/")
-			}
-		}
-	}
-	if filepath.Separator == '\\' {
-		text = strings.ReplaceAll(text, `\`, "/")
-	}
-	redacted, _ := redact.Text(text)
-	return redacted, strings.Count(redacted, redact.Marker)
+	return path == NotesFile()
 }
 
 // cleanTag removes what a tag cannot carry and cuts it to maxTagLen. A control
@@ -404,59 +243,6 @@ func AppendNoteTagged(project, text string, tags []string, now time.Time) error 
 	return err
 }
 
-// AppendRepoNoteTagged appends a sanitized note to <repo>/.deja/notes.jsonl and
-// returns the number of redacted secrets in the written text.
-func AppendRepoNoteTagged(repoRoot, project, text string, tags []string, now time.Time) (int, error) {
-	repoRoot = strings.TrimSpace(repoRoot)
-	if repoRoot == "" {
-		repoRoot = NotesRepoRoot("")
-	}
-	if repoRoot == "" {
-		return 0, errors.New("not inside a git repository or .deja directory")
-	}
-	project = strings.TrimSpace(project)
-	if project == "" {
-		project = ClaudeProjectName(repoRoot)
-	}
-	if project == "" {
-		return 0, errors.New("project required")
-	}
-	if strings.TrimSpace(text) == "" {
-		return 0, errors.New("text required")
-	}
-	cleanText, masked := SanitizeRepoNote(text, repoRoot)
-	path := filepath.Join(repoRoot, ".deja", "notes.jsonl")
-	if err := atomicfile.MkdirSharedAll(filepath.Dir(path)); err != nil {
-		return 0, err
-	}
-	if noteAlreadyStored(path, project, strings.TrimSpace(cleanText)) {
-		return 0, ErrNoteExists
-	}
-	if info, err := os.Lstat(path); err == nil && info.Mode()&os.ModeSymlink != 0 {
-		return 0, errors.New("notes file is a symlink")
-	}
-	f, err := atomicfile.OpenSharedFile(path, os.O_RDWR|os.O_APPEND|os.O_CREATE, 0o644)
-	if err != nil {
-		return 0, err
-	}
-	defer func() { _ = f.Close() }()
-	if now.IsZero() {
-		now = time.Now()
-	}
-	if err := padTrailingNewline(f); err != nil {
-		return 0, err
-	}
-	if err := json.NewEncoder(f).Encode(note{
-		TS:      now.UTC().Format(time.RFC3339Nano),
-		Project: project,
-		Text:    cleanText,
-		Tags:    NormalizeTags(tags),
-	}); err != nil {
-		return 0, err
-	}
-	return masked, nil
-}
-
 // padTrailingNewline writes a newline into the append handle f when the file's
 // existing content does not end with one. notes.jsonl is documented as a
 // hand-editable file, so an editor that drops the final newline is a real
@@ -494,13 +280,6 @@ func LoadNotes() []model.Session {
 	// user's notes on a store that has none (#908).
 	if !errors.Is(err, fs.ErrNotExist) {
 		diagFileError(path, err)
-	}
-	if rp := RepoNotesFile(""); rp != "" && rp != path {
-		rss, rerr := ParseNotesFile(rp)
-		if !errors.Is(rerr, fs.ErrNotExist) {
-			diagFileError(rp, rerr)
-		}
-		ss = append(ss, rss...)
 	}
 	return ss
 }
@@ -540,17 +319,6 @@ func ParseNotesFile(path string) ([]model.Session, error) {
 // ParseNotesFileFromOffset reads a notes file from offset on, one session per project and day.
 func ParseNotesFileFromOffset(path string, offset int64) ([]model.Session, error) {
 	byDay := map[string]*model.Session{}
-	fromRepo := isRepoNotesPath(path) && path != NotesFile()
-	from := ""
-	idPrefix := "deja-"
-	defaultProject := "notes"
-	if fromRepo {
-		from = "repo"
-		idPrefix = "deja-repo-"
-		if p := ClaudeProjectName(filepath.Dir(filepath.Dir(path))); p != "" {
-			defaultProject = p
-		}
-	}
 	err := scanJSONLFromOffset(path, offset, func(m map[string]any) {
 		ts, _ := m["ts"].(string)
 		project, _ := m["project"].(string)
@@ -569,63 +337,11 @@ func ParseNotesFileFromOffset(path string, offset int64) ([]model.Session, error
 		// content deja cannot re-derive from anything else. It used to vanish
 		// at index time with nothing reported (#771).
 		project = strings.TrimSpace(project)
-		if project == "" || (fromRepo && defaultProject != "notes" && strings.ContainsAny(project, `/\`)) {
-			project = defaultProject
+		if project == "" {
+			project = "notes"
 		}
 		idProject := noteIDProject(project)
 		if kind, _ := m["kind"].(string); kind == "promoted" {
-			// One session per promoted source session; corrections append as
-			// further messages and the title tracks the latest state.
-			src, _ := m["session"].(string)
-			state, _ := m["state"].(string)
-			title, _ := m["title"].(string)
-			if src == "" {
-				// Valid JSON deja cannot use: a promoted note has nothing to
-				// attach to without its source session. Dropping it is right,
-				// counting it as dropped is the part that was missing — the
-				// line vanished with no trace anywhere (#814).
-				diagMalformedLine(path)
-				return
-			}
-			// Older promoted notes carry no state; the state is how the note is
-			// labelled, not whether it is a note (#771).
-			if !NoteStates[state] {
-				state = "accepted"
-			}
-			key := "promoted\x00" + src
-			s := byDay[key]
-			if s == nil {
-				noteID := model.PromotedNoteID(src)
-				if fromRepo {
-					noteID = model.RepoPromotedNoteID(src)
-				}
-				s = &model.Session{ID: noteID, Harness: "deja", Project: project, Path: path, From: from}
-				byDay[key] = s
-			}
-			// The display line is the decision, not the question it answers.
-			// `promote` borrows the session's opening line as the title, so
-			// `deja last` showed "should the retry budget go up to 10?
-			// [accepted]" for a note that says it stays at 5 — the inverse of
-			// what was decided (#2539). The borrowed title is the fallback for
-			// a note whose text is gone, and it is also what `forget` clears.
-			if line := firstNoteLine(text); line != "" {
-				title = line
-			}
-			if title == "" {
-				title = "promoted from " + src
-			}
-			s.Title = title + " [" + state + "]"
-			// A promoted note is dated by the evidence it distils, not by the
-			// moment it was filed: ranking decays with age, so promoting an
-			// old session minted the newest thing in the store and buried the
-			// newer session that contradicted it (V4).
-			stamp := noteEvidenceTime(m, t)
-			s.Touch(stamp)
-			body := "[" + state + "] " + text + " (from " + src + ", " + stamp.UTC().Format("2006-01-02") + ")"
-			if tagLine := renderNoteTags(m); tagLine != "" {
-				body += " " + tagLine
-			}
-			s.Messages = append(s.Messages, model.Message{Role: "user", Text: body, Time: stamp})
 			return
 		}
 		// The bucket day is the reader's day, not UTC's. The line is labelled
@@ -637,7 +353,7 @@ func ParseNotesFileFromOffset(path string, offset int64) ([]model.Session, error
 		key := project + "\x00" + day
 		s := byDay[key]
 		if s == nil {
-			s = &model.Session{ID: idPrefix + day + "-" + idProject, Harness: "deja", Project: project, Path: path, From: from}
+			s = &model.Session{ID: "deja-" + day + "-" + idProject, Harness: "deja", Project: project, Path: path}
 			byDay[key] = s
 		}
 		s.Touch(t)
@@ -650,15 +366,7 @@ func ParseNotesFileFromOffset(path string, offset int64) ([]model.Session, error
 		return nil, err
 	}
 	out := make([]model.Session, 0, len(byDay))
-	for key, s := range byDay {
-		// A promoted note's corrections append, so file order serves the
-		// oldest one first — and every reader takes the first messages. After
-		// a hundred careful corrections the hook handed the agent the first
-		// answer as fact (#812). Newest first: the latest correction is what
-		// holds, which is what the title already says.
-		if strings.HasPrefix(key, "promoted\x00") && len(s.Messages) > 1 {
-			reverseMessages(s.Messages)
-		}
+	for _, s := range byDay {
 		out = append(out, *s)
 	}
 	sort.Slice(out, func(i, j int) bool {
@@ -670,24 +378,13 @@ func ParseNotesFileFromOffset(path string, offset int64) ([]model.Session, error
 	return out, nil
 }
 
-// noteEvidenceTime returns the source transcript's time for a promoted note,
-// falling back to the note's own timestamp when the line predates src_ts or
-// carries one that has not happened yet — a stamp ahead of the clock would
-// outrank everything, which is the failure this exists to prevent.
-func noteEvidenceTime(m map[string]any, filed time.Time) time.Time {
-	raw, _ := m["src_ts"].(string)
-	if raw == "" {
-		return filed
+func renderNoteTags(m map[string]any) string {
+	raw, _ := m["tags"].([]any)
+	var parts []string
+	for _, tAny := range raw {
+		if t, ok := tAny.(string); ok && t != "" {
+			parts = append(parts, "#"+t)
+		}
 	}
-	src, err := time.Parse(time.RFC3339Nano, raw)
-	if err != nil || src.IsZero() || src.After(filed) {
-		return filed
-	}
-	return src
-}
-
-func reverseMessages(ms []model.Message) {
-	for i, j := 0, len(ms)-1; i < j; i, j = i+1, j-1 {
-		ms[i], ms[j] = ms[j], ms[i]
-	}
+	return strings.Join(parts, " ")
 }

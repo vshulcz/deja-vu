@@ -39,7 +39,7 @@ func runEmbedContext(ctx context.Context, dir string, args []string, errOut io.W
 		}
 		return unknownFlag("embed", args[0], embedFlags)
 	}
-	if err := index.Ensure(dir, "", false, errOut); err != nil {
+	if err := index.Ensure(dir, "", false, errOut); err != nil { //nolint:contextcheck // index.Ensure takes no ctx; ctx cancels embed batching afterward
 		return err
 	}
 	client, err := embed.NewContext(ctx)
@@ -200,11 +200,6 @@ func maybeRerank(dir string, hits []search.Hit, o search.Options, notice *os.Fil
 		}
 		out, _ = policyFilterHitsCounted(act, out)
 	}
-	// The rerank is a new order over the same hits, and it does not know that
-	// a promoted note and the transcript it was distilled from are not rivals:
-	// it put the transcript back above its own note, which is the ordering
-	// `promote` tells the reader it has just arranged (#2083).
-	search.LiftNotesAboveTheirSource(out)
 	return out
 }
 
@@ -237,9 +232,6 @@ func maybeSemantic(dir string, hits []search.Hit, o search.Options, notice *os.F
 	if err != nil || len(out) == 0 {
 		return hits, false
 	}
-	// A ranking of its own, so the same rule applies: a note and the
-	// transcript it was distilled from are not rivals (#2083).
-	search.LiftNotesAboveTheirSource(out)
 	fmt.Fprintln(notice, "deja: no lexical match, semantic results:")
 	return out, true
 }

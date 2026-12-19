@@ -30,7 +30,7 @@
 <link rel="apple-touch-icon" href="../assets/icon.svg">
 <link rel="sitemap" type="application/xml" href="https://vshulcz.github.io/deja-vu/sitemap.xml">
 <link rel="describedby" type="text/markdown" href="https://vshulcz.github.io/deja-vu/llms.txt">
-<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Switch Coding Agents When Quotas Run Out Without Losing Context", "description": "How to switch between Claude Code, Codex, Gemini CLI, OpenCode, Hermes, and DeepSeek Harness when quotas hit, using deja handoff, CC Switch, and Magpie.", "url": "https://vshulcz.github.io/deja-vu/guide/switch-agents-without-losing-context.html", "inLanguage": "en", "author": {"@type": "Person", "name": "vshulcz"}, "publisher": {"@type": "Person", "name": "vshulcz"}, "mainEntityOfPage": {"@type": "WebPage", "@id": "https://vshulcz.github.io/deja-vu/guide/switch-agents-without-losing-context.html"}, "isPartOf": {"@type": "WebSite", "name": "deja-vu", "url": "https://vshulcz.github.io/deja-vu/"}, "datePublished": "2026-11-01", "dateModified": "2026-11-01"}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Switch Coding Agents When Quotas Run Out Without Losing Context", "description": "How to switch between Claude Code, Codex, Gemini CLI, OpenCode, Hermes, and DeepSeek Harness when quotas hit, using deja handoff, CC Switch, and Magpie.", "url": "https://vshulcz.github.io/deja-vu/guide/switch-agents-without-losing-context.html", "inLanguage": "en", "author": {"@type": "Person", "name": "vshulcz"}, "publisher": {"@type": "Person", "name": "vshulcz"}, "mainEntityOfPage": {"@type": "WebPage", "@id": "https://vshulcz.github.io/deja-vu/guide/switch-agents-without-losing-context.html"}, "isPartOf": {"@type": "WebSite", "name": "deja-vu", "url": "https://vshulcz.github.io/deja-vu/"}, "datePublished": "2026-11-01", "dateModified": "2026-12-19"}</script>
 <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"deja-vu","item":"https://vshulcz.github.io/deja-vu/"},{"@type":"ListItem","position":2,"name":"Switch agents without losing context","item":"https://vshulcz.github.io/deja-vu/guide/switch-agents-without-losing-context.html"}]}</script>
 </head>
 <body>
@@ -217,9 +217,9 @@
 <pre><code>magpie plugin add @vshulcz/magpie-deja</code></pre>
 <p>With Magpie's gateway hook active, incoming requests with a client working directory (<code>ctx.cwd</code>) recall matching sessions from that project locally, scrub secret patterns, and attach the excerpt to the request sent to your configured model provider.</p>
 
-<h2>Visualizing Cross-Agent Activity with <code>deja view</code></h2>
-<p>Run <code>deja view</code> and open the <b>Map</b> tab (<a href="../view/#map">live demo</a>) to see which harnesses worked in each repository and which promoted decisions apply to it:</p>
-<p><a href="../view/#map"><img src="../assets/view-map.png" alt="deja view cross-agent project map" style="max-width:100%;border:1px solid #1e262a;border-radius:6px"></a></p>
+<h2>Cross-Agent Activity Map</h2>
+<p>Browse the <a href="../view/#map">interactive store demo</a> (<b>Map</b> tab) to see how harnesses, projects and decisions connect, or press <b>tab</b> inside bare <code>deja</code> to inspect your local sessions and shared <b>Team</b> cards:</p>
+<p><a href="../view/#map"><img src="../assets/view-map.png" alt="cross-agent project map" style="max-width:100%;border:1px solid #1e262a;border-radius:6px"></a></p>
 
 <div class="save-first">
 <strong>Local-First Guarantee:</strong> All session history indexing and context handoffs happen entirely on your machine. No private source code or secrets leave your host.

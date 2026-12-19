@@ -235,6 +235,7 @@ func Print(w io.Writer, hits []Hit, o Options) {
 			Capped:         o.Capped,
 			Withheld:       o.PolicyWithheld,
 			Hits:           hits,
+			TeamCards:      o.TeamCards,
 			Fuzzy:          o.Fuzzy,
 			Stemmed:        o.Stemmed,
 			Semantic:       o.Semantic,
@@ -527,7 +528,10 @@ func ErrorHits(ss []model.Session, paste string) []Hit {
 		}
 		hits = append(hits, hit)
 	}
-	return liftedNotes(hits)
+	for i := range hits {
+		hits[i].Score = float64(len(hits) - i)
+	}
+	return hits
 }
 
 // sessionHolds says whether a term appears anywhere in a session, stopping at
@@ -746,9 +750,8 @@ func RelevanceHitsWeighted(ss []model.Session, terms []string, idf map[string]fl
 		hit.Score = float64(len(ss) - rank)
 		hits[rank] = hit
 	})
-	out := liftedNotes(hits)
-	markEarlierAttempts(out)
-	return out
+	markEarlierAttempts(hits)
+	return hits
 }
 
 // parallelForSessions runs fn over 0..n-1, on one goroutine per core once there

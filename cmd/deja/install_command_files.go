@@ -237,8 +237,24 @@ func installCommandFile(harness, exe string, uninstall bool) (installResult, err
 	if err != nil {
 		return installResult{}, err
 	}
+	if usesPortableDejaCommand(old) {
+		exe = "deja"
+	}
 	a, err := writeIfChanged(path, old, []byte(commandFileText(harness, exe)))
 	return installResult{Path: path, Action: a}, err
+}
+
+// usesPortableDejaCommand reports whether an existing command file already
+// invokes deja via PATH (`deja --framed search ...`) rather than a full path.
+func usesPortableDejaCommand(old []byte) bool {
+	for line := range strings.SplitSeq(string(old), "\n") {
+		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, "deja --framed search") ||
+			strings.HasPrefix(trimmed, "deja.exe --framed search") {
+			return true
+		}
+	}
+	return false
 }
 
 // isOurCommandFile reports that a command file is one deja generated rather
@@ -286,7 +302,7 @@ func dropRetiredCommandFile(harness string) error {
 		if !isOurCommandFile(b) {
 			continue
 		}
-		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+		if err := installRemove(path); err != nil && !os.IsNotExist(err) {
 			return err
 		}
 	}

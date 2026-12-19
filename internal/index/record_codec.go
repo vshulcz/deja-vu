@@ -463,11 +463,15 @@ func decodeRecord(b []byte, t *recordTables) (Record, error) {
 		}
 		buf := inflateBuffers.Get().(*bytes.Buffer) //nolint:forcetypeassert // the pool holds only buffers
 		buf.Reset()
-		_, rerr := buf.ReadFrom(zr)
+		_, rerr := buf.ReadFrom(io.LimitReader(zr, maxRecordSize+1))
 		inflateReaders.Put(zr)
 		if rerr != nil {
 			putInflateBuffer(buf)
 			return rec, rerr
+		}
+		if buf.Len() > maxRecordSize {
+			putInflateBuffer(buf)
+			return rec, fmt.Errorf("%w: inflated record length exceeds cap", errCorruptIndex)
 		}
 		pooled = buf
 		b = buf.Bytes()

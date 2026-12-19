@@ -96,7 +96,7 @@ func (a *tuiApp) drawTop(l layout) {
 	if a.keptLoaded && len(a.kept) > 0 {
 		kept += " " + num(len(a.kept))
 	}
-	for i, name := range []string{"This project", "All projects", kept} {
+	for i, name := range []string{"This project", "All projects", "Team", kept} {
 		st := on(cSub, cMantle)
 		if i == a.scope {
 			st = tui.Style{FG: cMantle, BG: cAcc, Bold: true, Reverse: p.mono}
@@ -119,6 +119,8 @@ func (a *tuiApp) status() string {
 		// Turns with the 250 ms tick, so a long read does not look stuck.
 		spin := []string{"◐", "◓", "◑", "◒"}[int(a.now.UnixMilli()/250)%4]
 		return spin + " reading new sessions…"
+	case a.scope == scopeTeam && a.teamLoaded && !a.searching:
+		return tuiCount(len(a.teamCards), "team card")
 	case a.box().text != "" && !a.searching:
 		return "searched " + grouped(len(a.allMeta)) + " sessions in " + formatMS(a.tookMS)
 	}
@@ -170,6 +172,10 @@ func (a *tuiApp) drawSearch(l layout, y int) {
 }
 
 func (a *tuiApp) drawStrip(l layout, y int) {
+	if a.scope == scopeTeam {
+		a.drawTeamStrip(l, y)
+		return
+	}
 	p := a.p
 	// The strip counts what the list under it holds: the machine's totals
 	// over this project's list read as 137 Claude sessions above a list of 53.
@@ -217,10 +223,16 @@ func (a *tuiApp) drawFooter() {
 	p.Fill(0, y, p.W, 1, cMantle)
 	var keys [][2]string
 	switch {
+	case a.view == viewReader && a.reader.team:
+		keys = [][2]string{{"↑↓", "scroll"}, {"/", "find"}, {"n N", "next hit"}, {"v", "verify"}, {"x", "retract"}, {"c", "copy"}, {"esc", "back"}}
 	case a.view == viewReader:
 		keys = [][2]string{{"↑↓", "scroll"}, {"/", "find"}, {"n N", "next hit"}, {"[ ]", "turns"}, {"r", "resume"}, {"o", "continue in…"}, {"t", "full messages"}, {"c", "copy"}, {"esc", "back"}}
+	case a.listFocus && a.scope == scopeTeam && len(a.rows) > 0:
+		keys = [][2]string{{"↵", "read"}, {"v", "verify"}, {"x", "retract"}, {"c", "copy"}, {"/", "search"}, {"?", "help"}}
 	case a.listFocus && len(a.rows) > 0:
 		keys = [][2]string{{"↵", "read"}, {"r", "resume"}, {"o", "continue in…"}, {"c", "copy context"}, {"a", "agents"}, {"/", "search"}, {"?", "help"}}
+	case a.scope == scopeTeam && len(a.query) > 0:
+		keys = [][2]string{{"↑↓", "pick"}, {"↵", "read"}, {"tab", "scope"}, {"^y", "copy"}, {"^k", "commands"}, {"esc", "clear"}}
 	case len(a.query) > 0:
 		keys = [][2]string{{"↑↓", "pick"}, {"↵", "read"}, {"tab", "scope"}, {"^o", "continue in…"}, {"^s", a.sortHint()}, {"^k", "commands"}, {"esc", "clear"}}
 	default:
@@ -297,6 +309,26 @@ func (a *tuiApp) drawEmpty(l layout) {
 			a.drawSkeleton(l.listX+2, y, l.listW-4, 2)
 		}
 		return
+	case a.scope == scopeTeam:
+		switch {
+		case a.teamLocked:
+			mood = mark.Nothing
+			title, line = "Vault is locked", "Run deja unlock to view, verify, or retract team memory."
+		case a.teamEmpty:
+			mood = mark.Ready
+			title, line = "No teams configured", "Run deja team init <remote> or deja team join <remote>."
+		case a.teamErr != "":
+			mood = mark.Nothing
+			title, line = "Team memory unavailable", a.teamErr
+		case !a.teamLoaded:
+			mood = wagFrame(a.now)
+			title, line = "Loading team memory…", "Reading configured team shards."
+		case len(a.query) > 0:
+			title, line = "Nothing in team memory for “"+strings.TrimSpace(string(a.query))+"”", "Try fewer words or check deja team status."
+		default:
+			mood = mark.Asleep
+			title, line = "No team cards yet", "Cards arrive after deja team sync or deja remember --scope team."
+		}
 	case len(a.query) == 0 && a.scope == scopeKept:
 		mood = mark.Ready
 		title, line = "Nothing deleted yet", "When an agent cleans up its old sessions, deja keeps them here."
@@ -308,14 +340,16 @@ func (a *tuiApp) drawEmpty(l layout) {
 		mood = mark.Asleep
 		title, line = "No sessions here yet", "tab shows every project."
 	}
-	if b := a.wayOut(); b.others > 0 {
-		here := "this project"
-		if ps := a.box().projects; len(ps) > 0 {
-			here = strings.Join(ps, ", ")
+	if a.scope != scopeTeam {
+		if b := a.wayOut(); b.others > 0 {
+			here := "this project"
+			if ps := a.box().projects; len(ps) > 0 {
+				here = strings.Join(ps, ", ")
+			}
+			line = "Not in " + here + ", but other projects have it."
+		} else if b.suggest != "" {
+			line = "Did you mean “" + b.suggest + "”? It finds " + tuiCount(b.found, "session") + "."
 		}
-		line = "Not in " + here + ", but other projects have it."
-	} else if b.suggest != "" {
-		line = "Did you mean “" + b.suggest + "”? It finds " + tuiCount(b.found, "session") + "."
 	}
 	cw, ch := 24, 11
 	x := max((l.w-cw-6-50)/2, 2)
@@ -333,7 +367,7 @@ func (a *tuiApp) drawEmpty(l layout) {
 		p.PutClip(tx, ty+2+i, s, fgs(cSub), l.w-2)
 	}
 	by := ty + 3 + len(lines)
-	if len(a.query) == 0 {
+	if len(a.query) == 0 || a.scope == scopeTeam {
 		return
 	}
 	bx, right := tx, l.w-2

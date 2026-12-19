@@ -56,7 +56,7 @@ curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh | s
 
 ## Память в репозитории и передача сессии (`handoff`)
 
-Делитесь проверенными решениями и тупиковыми ветками через git в `.deja/memory.jsonl` (`deja repo candidates`, `deja repo add <id>`). Записи очищаются от секретов при записи, хранятся отсортированными с `merge=union` для беспроблемного слияния веток и подгружаются у каждого, кто клонирует репозиторий (`{"activations":{"auto":{"repo":false}}}` в политике доверия отключает подстановку через хуки). [Подробнее](https://vshulcz.github.io/deja-vu/guide/repo-memory.html).
+Делитесь проверенными решениями, ловушками и передачами задач через отдельный командный Git-репозиторий (`deja team init --remote <url>`, `deja remember --scope team`, `deja team sync`). Записи очищаются перед записью и хранятся в шардах JSONL по участникам в `~/.config/deja/teams/` (`{"activations":{"auto":{"team":false}}}` в политике доверия отключает подстановку через хуки). [Подробнее](https://vshulcz.github.io/deja-vu/guide/repo-memory.html).
 
 Переключаетесь между инструментами посреди задачи? Выполните `deja handoff --to <agent>` (или вызовите `handoff` через MCP), чтобы передать цель сессии, принятые решения, затронутые файлы, пройденные проверки и оставшуюся работу другому агенту.
 
@@ -64,4 +64,4 @@ curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh | s
 
 Часть [deja-vu](https://github.com/vshulcz/deja-vu). Лицензия MIT.
 
-<!-- source-sha256: 7e86d3c7e33ba76f -->
+<!-- source-sha256: ab10cfde331cc5ca -->

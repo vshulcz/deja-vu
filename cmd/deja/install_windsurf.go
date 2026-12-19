@@ -118,7 +118,7 @@ func installFencedGuidanceFile(path string, capRunes int, overNote func(int) str
 		}
 	}
 	noteCreatedDirs(filepath.Dir(path))
-	if merr := os.MkdirAll(filepath.Dir(path), 0o755); merr != nil {
+	if merr := installMkdirAll(filepath.Dir(path)); merr != nil {
 		return installResult{}, merr
 	}
 	a, err := writeIfChanged(path, old, []byte(next))

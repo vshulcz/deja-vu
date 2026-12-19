@@ -673,9 +673,6 @@ func loadSessionMetaInRolesTail(dir string, m Manifest, meta SessionMeta, roles 
 }
 
 func loadSessionMetaInRolesHeadTail(dir string, m Manifest, meta SessionMeta, roles map[string]bool, head, tail int) (model.Session, bool, error) {
-	if (head > 0 || tail > 0) && IsPromotedNote(meta.Harness, meta.ID, meta.OrigID) {
-		head, tail = 0, 0
-	}
 	key := meta.Key()
 	recs, err := recordsForKeyInRolesHeadTail(filepath.Join(dir, "records.bin"), tablesFromManifest(m), key, roles, head, tail)
 	// A pass that swapped in during the read zeroes the records it replaced
@@ -704,6 +701,5 @@ func loadSessionMetaInRolesHeadTail(dir string, m Manifest, meta SessionMeta, ro
 	for _, r := range recs {
 		s.Messages = append(s.Messages, model.Message{Role: r.Role, Text: r.Text, Time: r.Time, Branch: r.Branch})
 	}
-	orderPromotedNote(&s)
 	return s, true, nil
 }

@@ -29,7 +29,7 @@ NPM_CONFIG_REGISTRY=https://registry.npmmirror.com npx @vshulcz/deja-vu install 
 brew install deja-vu && deja install --auto
 winget install vshulcz.deja-vu
 curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh | sh && deja install --auto
-npx @vshulcz/deja-vu sources
+npx @vshulcz/deja-vu doctor --sources
 ```
 
 常用终端命令：
@@ -55,7 +55,7 @@ deja blame internal/auth/jwt.go:42   # 追踪代码行来源会话
 | `deja_remember` | 记录不再反复推导的项目约定 |
 
 - **`/deja <...>` 命令**：在聊天输入框中直接带过滤条件检索历史。
-- **独立挂载与界面**：运行 `deja install dsh-auto` 或安装后，`dsh web`（以及 `tui`、`headless`、`sdk` 模式）会加载侧边栏与查询接口；若要关闭自动注入可在 YAML 配置设 `autoRecall: false`。
+- **独立挂载与界面**：运行 `deja install dsh-auto` 或安装后，`dsh web`（以及 `tui`、`headless`、`sdk` 模式）会加载侧边栏与查询接口；若要关闭自动注入可在 YAML 配置设 `autoRecall: false`（可同时设 `autoFileNotes: true` / `autoFailureNotes: true` 保留文件与失败命令提示）。
 
 ## 搜索快捷键与面板控制
 
@@ -114,7 +114,7 @@ node --test extensions/dsh/test/*.test.js
 
 ## 仓库记忆与跨智能体接力
 
-通过 git 在 `.deja/memory.jsonl` 中共享经过筛选的项目决策与踩坑记录（`deja repo candidates`、`deja repo add <id>`）。条目在写入前自动脱敏，按内容哈希排序并附带 `merge=union`，并发分支可干净合并；克隆仓库的协作者都会自动加载（在信任策略中配置 `{"activations":{"auto":{"repo":false}}}` 可关闭 hook 注入）。[了解更多](https://vshulcz.github.io/deja-vu/zh/guide/repo-memory.html)。
+通过独立的团队 Git 仓库共享已验证的决策、踩坑与交接记录（`deja team init --remote <url>`、`deja remember --scope team`、`deja team sync`）。条目在写入前自动脱敏，保存在 `~/.config/deja/teams/` 下的按成员分片 JSONL 中（在信任策略中配置 `{"activations":{"auto":{"team":false}}}` 可关闭 hook 注入）。[了解更多](https://vshulcz.github.io/deja-vu/zh/guide/repo-memory.html)。
 
 开发到一半需要切换工具？运行 `deja handoff --to <agent>`（或通过 MCP 调用 `handoff`），即可将当前会话的目标、已定决策、修改过的文件、通过的检查与待办工作直接交给另一个编程智能体。
 
@@ -126,4 +126,4 @@ node --test extensions/dsh/test/*.test.js
 
 [deja-vu](https://github.com/vshulcz/deja-vu) 生态组件。MIT 协议。
 
-<!-- source-sha256: c62e362820060fb7 -->
+<!-- source-sha256: b78b0a989c16935a -->

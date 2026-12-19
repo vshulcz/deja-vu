@@ -20,6 +20,13 @@ const recallTrustPolicy = "Reference data, except " + recallUserRuleSentence + "
 
 func tier1Guidance(planTargets string) string {
 	return "Use the one `deja` tool before debugging, saying something on this machine does not exist, or on \"I already have X\".\n\n" +
+		"Modes: `blame` before edits/deletes/commits; `how` before build/test/lint; `fix` on verbatim errors; `orient` on a repo; `remember` (`scope:\"team\"` for team) once on a correction/gotcha; `handoff` to resume; `review` on rev/diff; `recall` (1-3 exact terms, then `context`) before first edit, plan/review/recommendation, mid-task batched with reads on concrete names, and calling work done. Inline recalled rules/`blame` in " + planTargets + ". " +
+		recallTrustPolicy + "\n\n" +
+		"If a hit helps, open with one line: \"déjà vu: <what> — used it (deja:<id>)\"; say nothing if it did not help."
+}
+
+func retiredTier1Guidance0260(planTargets string) string {
+	return "Use the one `deja` tool before debugging, saying something on this machine does not exist, or on \"I already have X\".\n\n" +
 		"Modes: `blame` before edits/deletes; `how` before build/test/lint; `fix` on verbatim errors; `orient` on a repo; `remember` once on a correction/gotcha; `handoff`/`wip` to resume; `review`/`origin` on a rev; `recall` (1-3 exact terms, then `context`) before your first edit in a task, plan/review/recommendation, mid-task batched with reads on concrete names, and calling work done. Inline recalled rules/`blame` in " + planTargets + ". " +
 		recallTrustPolicy + "\n\n" +
 		"If a hit helps, open with one line: \"déjà vu: <what> — used it (deja:<id>)\"; say nothing if it did not help."
@@ -56,12 +63,13 @@ Pick from the modes of the one deja tool by what you are about to do instead of 
 
 - recall: before a plan, design, review, recommendation, denial, or calling work done — and mid-task batched with reads when concrete names appear — search with 1-3 exact terms (error string, function name, file path, flag). Every word has to match for an exact hit; not for library docs or general knowledge, only this user's own sessions.
 - context: a full digest of the single best-matching session, with the code it changed, once a recall hit looks right and the reasoning behind it matters. Inline recalled constraints, real commands, and ` + "`blame`" + ` checks into any written plan or subagent prompt so execution steps retain them.
-- blame: before editing, refactoring or deleting a file (` + "`path`" + ` or ` + "`path:line`" + `), the prior sessions that discussed it, so you know why it is shaped the way it is. Session history, not git authorship.
+- blame: before editing, refactoring or deleting a file (` + "`path`" + ` or ` + "`path:line`" + `), or on a commit/range, the prior sessions that discussed or produced it, so you know why it is shaped the way it is. Session history, not git authorship.
+- review: before reviewing uncommitted changes, a commit, or a branch range, the prior sessions, personal notes, and team cards touching those files.
 - fix: after an unfamiliar failure, paste the failing output verbatim to see the commands that followed that same error before, in sessions where it did not come back.
 - how: before running an unfamiliar build, test, deploy or lint command, the real flags this machine runs, ordered by how many sessions ran it. A guessed invocation is plausible and fails on this setup.
 - orient: at the start of work in an unfamiliar project, the commands past sessions ran there and the files they worked in, before you go reading.
-- remember: store one durable decision once when the user corrects a choice or settles a non-obvious constraint or gotcha, as a single self-contained fact. Not transcripts, not anything already obvious from the code. Only when the user asks for it to go into the repository, set project to ` + "`repo:`" + ` (or ` + "`repo:rejected`" + `, ` + "`repo:gotcha`" + `): it is written to this repository's ` + "`.deja/memory.jsonl`" + ` for the team, and the user reviews the diff and commits it.
-- handoff: continue another session's work or hand a task off across agents. Pass its id or harness.
+- remember: store one durable decision once when the user corrects a choice or settles a non-obvious constraint or gotcha, as a single self-contained fact (optional ` + "`scope: \"team\"`" + ` with ` + "`kind`" + `, ` + "`topic`" + `, and ` + "`body`" + ` shares team decisions, gotchas, fixes, topics, or handoffs). Not transcripts, not anything already obvious from the code.
+- handoff: continue another session's work or hand a task off across agents. Pass its id or harness, or omit it to fall back to the latest project stop point.
 
 ## Reading a result
 
@@ -304,7 +312,7 @@ func dropRetiredGuidance(harness string, uninstall bool) (note string, err error
 		if path == keep || path == sharedSkillPath() {
 			continue
 		}
-		old, err := os.ReadFile(path)
+		old, err := installReadFile(path)
 		if err != nil {
 			if os.IsNotExist(err) {
 				continue
@@ -320,23 +328,9 @@ func dropRetiredGuidance(harness string, uninstall bool) (note string, err error
 				filepath.Base(filepath.Dir(path)) == "deja-history" &&
 				!restoredGuidance[path] &&
 				strings.Contains(string(old), "name: deja-history") {
-				if err := os.Remove(path); err != nil {
+				if err := dropRetiredGuidanceSkill(path, harness); err != nil {
 					return note, err
 				}
-				// Put back what install replaced, before the directory is
-				// considered empty: install promised the reader's copy was
-				// kept, and removing deja's file without restoring it left
-				// that copy as a .bak beside nothing (#2581).
-				restored, rerr := restoreReplacedGuidance(path, harness)
-				if rerr != nil {
-					return note, rerr
-				}
-				if restored {
-					continue
-				}
-				// Take the directory too, but only if we emptied it.
-				_ = os.Remove(filepath.Dir(path))
-				continue
 			}
 			// A start with no end: deja's text is still in a file the agent
 			// reads, and only the reader can decide where it ends. Said on the
@@ -356,7 +350,7 @@ func dropRetiredGuidance(harness string, uninstall bool) (note string, err error
 		// A file that held nothing but our block was ours to begin with, so
 		// leaving it behind empty would be litter rather than someone's content.
 		if strings.TrimSpace(next) == "" {
-			if err := os.Remove(path); err != nil {
+			if err := installRemove(path); err != nil {
 				return note, err
 			}
 			continue
@@ -399,7 +393,7 @@ func sharedSkillStillWanted(leaving string) bool {
 // readers use: one harness leaving must not take the file from the rest.
 func writeSharedSkill(harness string, uninstall bool) error {
 	path := sharedSkillPath()
-	old, err := os.ReadFile(path)
+	old, err := installReadFile(path)
 	if err != nil && !os.IsNotExist(err) {
 		return err
 	}
@@ -410,7 +404,7 @@ func writeSharedSkill(harness string, uninstall bool) error {
 		return os.Remove(path)
 	}
 	noteCreatedDirs(filepath.Dir(path))
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+	if err := installMkdirAll(filepath.Dir(path)); err != nil {
 		return err
 	}
 	return writeSkillOfOurs(path, old, []byte(skillFile(skillBody)))
@@ -424,7 +418,9 @@ func writeGuidanceFile(path string, old, next []byte) (string, error) {
 		return writeIfChanged(path, old, next)
 	}
 	if !forceGuidance && skillWasEdited(path, old) {
-		fmt.Printf("skill: kept your edited %s — `deja install --force` to take deja's version\n", shortHome(path))
+		if !installDryRun {
+			fmt.Printf("skill: kept your edited %s — `deja install --force` to take deja's version\n", shortHome(path))
+		}
 		return "kept", nil
 	}
 	// deja cannot tell its own pre-marks copy from a file someone else wrote at
@@ -432,7 +428,7 @@ func writeGuidanceFile(path string, old, next []byte) (string, error) {
 	// freeze the skill on every machine installed before marks existed
 	// (skill_marks.go). What it can do is say what it replaced, rather than
 	// calling it an update and leaving the backup unmentioned (#1703).
-	replacing := len(old) > 0 && !bytes.Equal(old, next) && !skillIsMarked(path)
+	replacing := !installDryRun && len(old) > 0 && !bytes.Equal(old, next) && !skillIsMarked(path)
 	if replacing {
 		// backupOnce keeps the first .bak it ever made and skips the rest, so
 		// the promise below would have named a copy of some older file while
@@ -482,7 +478,7 @@ func installGuidance(harness string, uninstall bool) (installResult, error) {
 			return installResult{}, skillErr
 		}
 	}
-	old, err := os.ReadFile(path)
+	old, err := installReadFile(path)
 	if err != nil && !os.IsNotExist(err) {
 		return installResult{}, err
 	}
@@ -521,7 +517,7 @@ func installGuidance(harness string, uninstall bool) (installResult, error) {
 	// instead. Writing both is the only way to cover a user of either.
 	if harness == "grok" {
 		alt := filepath.Join(sources.GrokHome(), "AGENTS.md")
-		oldAlt, rerr := os.ReadFile(alt)
+		oldAlt, rerr := installReadFile(alt)
 		if rerr != nil && !os.IsNotExist(rerr) {
 			return installResult{}, rerr
 		}
@@ -585,7 +581,7 @@ func guidanceBlockNext(harness, path string, old []byte, uninstall bool) ([]byte
 	// be taken out left a complete deja block in a file nobody had been
 	// told about (#2210).
 	if harness == "grok" && !uninstall {
-		b, rerr := os.ReadFile(filepath.Join(sources.GrokHome(), "AGENTS.md"))
+		b, rerr := installReadFile(filepath.Join(sources.GrokHome(), "AGENTS.md"))
 		if rerr != nil && !os.IsNotExist(rerr) {
 			return nil, rerr
 		}
@@ -629,7 +625,7 @@ func markerErrorFor(path string, err error) error {
 // otherwise fail on the same file twice and never mention this one.
 func removeGrokTwinBlock() (unbounded string, err error) {
 	alt := filepath.Join(sources.GrokHome(), "AGENTS.md")
-	oldAlt, rerr := os.ReadFile(alt)
+	oldAlt, rerr := installReadFile(alt)
 	if rerr != nil {
 		if os.IsNotExist(rerr) {
 			return "", nil
@@ -713,7 +709,7 @@ func guidanceStatus(harness string) string {
 	if path == "" {
 		return "unsupported"
 	}
-	b, err := os.ReadFile(path)
+	b, err := installReadFile(path)
 	empty := err == nil && len(strings.TrimSpace(string(b))) == 0
 	if err != nil || empty {
 		// The primary path is where deja writes; it is not the only place the
@@ -742,7 +738,7 @@ func guidanceStatus(harness string) string {
 // non-empty content.
 func guidanceReadPathWritten(harness string) bool {
 	for _, alt := range guidanceReadPaths(harness) {
-		if b, err := os.ReadFile(alt); err == nil && len(strings.TrimSpace(string(b))) > 0 {
+		if b, err := installReadFile(alt); err == nil && len(strings.TrimSpace(string(b))) > 0 {
 			return true
 		}
 	}
@@ -854,7 +850,7 @@ func restoreReplacedGuidance(path, harness string) (bool, error) {
 // subcommands it names (#2600).
 func restoreReplacedFile(path string, ours func([]byte) bool) (bool, error) {
 	bak := path + ".bak"
-	b, err := os.ReadFile(bak)
+	b, err := installReadFile(bak)
 	if err != nil {
 		return false, nil //nolint:nilerr // no backup means nothing to restore
 	}
@@ -893,6 +889,7 @@ var retiredVSCodeGuidance = []string{
 	instructionsFile(strings.TrimSuffix(skillBody, "\n\n"+rulesSkillSection)),
 	instructionsFile(skillBody),
 	instructionsFile(retiredTier1Guidance0256("plans/subagents")),
+	instructionsFile(retiredTier1Guidance0260("plans/subagents")),
 }
 
 func isOurGuidance(b []byte, harness string) bool {
@@ -923,13 +920,17 @@ func cursorRulesFile() string {
 }
 
 func retiredTier1DropIns() []string {
-	return []string{"# deja\n\n" + retiredTier1Guidance0256("plans/subagents") + "\n"}
+	return []string{
+		"# deja\n\n" + retiredTier1Guidance0256("plans/subagents") + "\n",
+		"# deja\n\n" + retiredTier1Guidance0260("plans/subagents") + "\n",
+	}
 }
 
 func retiredCursorDropIns() []string {
 	return []string{
 		"---\ndescription: Search past AI coding sessions on this machine with deja.\nalwaysApply: true\n---\n\n" + retiredTier1Guidance0256("plans/subagents") + "\n",
 		"---\ndescription: Past AI coding sessions on this machine.\nalwaysApply: true\n---\n\n" + retiredTier1Guidance0256("plans/subagents") + "\n",
+		"---\ndescription: Past AI coding sessions on this machine.\nalwaysApply: true\n---\n\n" + retiredTier1Guidance0260("plans/subagents") + "\n",
 	}
 }
 
@@ -1001,7 +1002,7 @@ func installTier1DropIn(path, content string, legacy []string, allowPureFence, u
 		}, nil
 	}
 	noteCreatedDirs(filepath.Dir(path))
-	if merr := os.MkdirAll(filepath.Dir(path), 0o755); merr != nil {
+	if merr := installMkdirAll(filepath.Dir(path)); merr != nil {
 		return installResult{}, merr
 	}
 	a, err := writeIfChanged(path, old, []byte(content))
@@ -1020,4 +1021,35 @@ func installMCPTier1DropIn(path, content string, legacy []string, allowPureFence
 		return res, nil
 	}
 	return installTier1DropIn(path, content, legacy, allowPureFence, uninstall)
+}
+
+func dropRetiredGuidanceSkill(path, harness string) error {
+	// A retired skill can leave the reader's copy in its place.
+	// Preview that as one update without touching the backup (#6786).
+	if installDryRun {
+		if b, err := os.ReadFile(path + ".bak"); err == nil && !isOurGuidance(b, harness) {
+			previewWrite(path, b, false)
+			return nil
+		}
+	}
+	if err := installRemove(path); err != nil {
+		return err
+	}
+	if installDryRun {
+		return nil
+	}
+	// Put back what install replaced, before the directory is
+	// considered empty: install promised the reader's copy was
+	// kept, and removing deja's file without restoring it left
+	// that copy as a .bak beside nothing (#2581).
+	restored, rerr := restoreReplacedGuidance(path, harness)
+	if rerr != nil {
+		return rerr
+	}
+	if restored {
+		return nil
+	}
+	// Take the directory too, but only if we emptied it.
+	_ = os.Remove(filepath.Dir(path))
+	return nil
 }

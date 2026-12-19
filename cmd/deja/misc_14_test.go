@@ -3,8 +3,6 @@ package main
 import (
 	"bytes"
 	"encoding/json"
-	"encoding/xml"
-	"errors"
 	"fmt"
 	"github.com/vshulcz/deja-vu/internal/index"
 	"github.com/vshulcz/deja-vu/internal/model"
@@ -169,17 +167,6 @@ func TestCLIStarTipCallersAndWriteError(t *testing.T) {
 		}
 	})
 
-	t.Run("brief prints CLI star tip", func(t *testing.T) {
-		seedCLIStarEnv(t, 15)
-		stdout, _, err := captureRunBoth(t, "brief")
-		if err != nil {
-			t.Fatalf("brief: %v", err)
-		}
-		if !strings.Contains(stdout, "star       ") || !strings.Contains(stdout, "gh repo star vshulcz/deja-vu") {
-			t.Fatalf("brief stdout = %q, want star line", stdout)
-		}
-	})
-
 	t.Run("handoff prints CLI star tip on stderr", func(t *testing.T) {
 		seedCLIStarEnv(t, 0)
 		_, stderr, err := captureRunBoth(t, "handoff", "--to", "codex", "claude-edit")
@@ -261,399 +248,6 @@ func TestDoctorSharedIndexClientSuppressesDeniedExternalStoreWarning(t *testing.
 	}
 }
 
-// The repeat count comes from the corpus, so a fresh install has it; the
-// week's recalls need the usage sidecar. The card leads with the figure it
-// can always show, and the week moves to the supporting row.
-func TestCardLeadsWithRepeatQuestions(t *testing.T) {
-	value, caption := heroStat(stats.Report{RepeatQuestions: 26, WeekRecalls: 428})
-	if value != "26" || !strings.Contains(caption, "more than once") {
-		t.Fatalf("hero = %q %q, want the repeat count", value, caption)
-	}
-	// The caption sits left of the agents column at 15 px; past about forty
-	// characters it runs into "WHERE IT CAME FROM".
-	for _, r := range []stats.Report{{RepeatQuestions: 26}, {WeekRecalls: 428}, {TotalSessions: 12}, {PolicyWithheld: 3}} {
-		if _, c := heroStat(r); len(c) > 44 {
-			t.Fatalf("caption %q is %d characters, past the agents column", c, len(c))
-		}
-	}
-	svg := renderStatsCard(stats.Report{RepeatQuestions: 26, WeekRecalls: 428, TotalSessions: 10})
-	if !strings.Contains(svg, "428 recalls handed to your agents this week") {
-		t.Fatalf("the week's recalls left the card:\n%s", svg)
-	}
-	if !strings.Contains(svg, "github.com/vshulcz/deja-vu") {
-		t.Fatalf("the footer no longer points at the repository:\n%s", svg)
-	}
-}
-
-// Two rows of text at the same y read as one smeared row (#3060): every
-// text element in the bottom band has to sit on its own line, or on the
-// footer's line only if it is the footer.
-func TestCardRowsNeverShareTheFooterLine(t *testing.T) {
-	r := stats.Report{RepeatQuestions: 26, WeekRecalls: 428, TotalSessions: 10}
-	r.Longest.Messages = 45051
-	svg := renderStatsCard(r)
-	re := regexp.MustCompile(`<text[^>]*\by="(\d+)"[^>]*>([^<]*)`)
-	byY := map[int][]string{}
-	for _, m := range re.FindAllStringSubmatch(svg, -1) {
-		y, _ := strconv.Atoi(m[1])
-		byY[y] = append(byY[y], m[2])
-	}
-	// The footer's line carries the footer and nothing else.
-	for y, texts := range byY {
-		foot, other := 0, 0
-		for _, tx := range texts {
-			if strings.HasPrefix(tx, "$ deja") || strings.HasPrefix(tx, "github.com") {
-				foot++
-			} else {
-				other++
-			}
-		}
-		if foot > 0 && other > 0 {
-			t.Fatalf("y=%d carries the footer and %v", y, texts)
-		}
-	}
-	// And the supporting row is not on the footer's line.
-	foot := regexp.MustCompile(`y="(\d+)"[^>]*>\$ deja stats`).FindStringSubmatch(svg)
-	row := regexp.MustCompile(`y="(\d+)"[^>]*>THE LONGEST SESSION`).FindStringSubmatch(svg)
-	if foot == nil || row == nil {
-		t.Fatalf("footer or row missing:\n%s", svg)
-	}
-	fy, _ := strconv.Atoi(foot[1])
-	ry, _ := strconv.Atoi(row[1])
-	if fy-ry < 12 {
-		t.Fatalf("row at y=%d sits on the footer at y=%d", ry, fy)
-	}
-}
-
-// The card exists to be published: it prints an embed snippet and invites the
-// reader to paste it into a README. What makes that safe is that it carries
-// counts and nothing else — no project name, no path, no sentence out of the
-// reader's own history.
-//
-// That property is easy to trade away for a card that feels more personal, and
-// it was traded away once: the longest session's title was printed on both
-// cards for a day. This is the test that would have caught it.
-func TestNeitherCardPrintsContentFromTheHistory(t *testing.T) {
-	const (
-		title   = "продолжай рефактор виджет-сервиса"
-		project = "acme-payments-internal"
-	)
-	r := stats.Report{
-		TotalSessions:   1225,
-		TotalMessages:   139970,
-		RepeatQuestions: 18,
-		WeekRecalls:     70,
-		Longest: stats.SessionStat{
-			Title: title, Project: project, Harness: "claude", Messages: 31868,
-		},
-		TopProjects: []stats.ProjectStats{{Project: project, Sessions: 400}},
-		Harnesses:   []stats.HarnessStats{{Harness: "claude", Sessions: 62}},
-	}
-	r.DateRange.Start, r.DateRange.End = "2026-04-18", "2026-08-15"
-	r.Heatmap.Max = 8
-	r.Heatmap.Weeks = make([][7]int, 53)
-	for w := 40; w < 53; w++ {
-		r.Heatmap.Weeks[w][0] = 3
-	}
-
-	for name, out := range map[string]string{
-		"the terminal card": strings.Join(statsCardLines(r), "\n"),
-		"the SVG card":      renderStatsCard(r),
-	} {
-		for _, secret := range []string{title, project} {
-			if strings.Contains(out, secret) {
-				t.Errorf("%s prints %q, which came out of the reader's own history", name, secret)
-			}
-		}
-		// the counts derived from those sessions are fine, and are the point
-		if !strings.Contains(out, "31,868") {
-			t.Errorf("%s dropped the longest session's size along with its title", name)
-		}
-		if !strings.Contains(out, "18") {
-			t.Errorf("%s does not show how many questions were asked more than once", name)
-		}
-	}
-}
-
-// The card is the one thing a reader makes with deja that they might show
-// somebody else, and the line printed after it said "paste into a README or
-// post". The README half works. The other half does not: the card is an SVG,
-// and X, Threads, Reddit, Mastodon and every chat app refuse to render one —
-// the person following that sentence finds out only once the post is written.
-//
-// So the line has to name the conversion, and the page that does it has to
-// exist in this repository rather than in a sentence.
-func TestTheCardSaysHowToPostIt(t *testing.T) {
-	tmp := hermeticEnv(t)
-	root := os.Getenv("DEJA_CLAUDE_ROOT")
-	if err := os.MkdirAll(filepath.Join(root, "-work-app"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	writeClaudeFixture(t, filepath.Join(root, "-work-app", "s1.jsonl"), "s1", []string{
-		`{"type":"user","sessionId":"s1","cwd":"/work/app","timestamp":"2026-08-20T10:00:00Z",` +
-			`"message":{"role":"user","content":"the retry budget keeps blowing up"}}`,
-	})
-	card := filepath.Join(tmp, "deja-stats.svg")
-	out, err := captureRun(t, "stats", "--card", card)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err = os.Stat(card); err != nil {
-		t.Fatalf("no card was written: %v", err)
-	}
-	if !strings.Contains(out, "vshulcz.github.io/deja-vu/card/") {
-		t.Errorf("the card says nothing about how to post it, and an SVG cannot be posted:\n%s", out)
-	}
-	if !strings.Contains(out, "[![deja](deja-stats.svg)](https://github.com/vshulcz/deja-vu)") {
-		t.Errorf("the card README snippet does not link back to github.com/vshulcz/deja-vu:\n%s", out)
-	}
-
-	// The page the line sends people to.
-	page := filepath.Join("..", "..", "docs", "card", "index.html")
-	b, err := os.ReadFile(page)
-	if err != nil {
-		t.Fatalf("the line points at a page that is not in the repository: %v", err)
-	}
-	for _, want := range []string{"toBlob", "image/png", "never leaves your machine"} {
-		if !strings.Contains(string(b), want) {
-			t.Errorf("docs/card/index.html does not %q — it has to convert locally, or the promise is wrong", want)
-		}
-	}
-}
-
-func sampleReport() stats.Report {
-	r := stats.Report{
-		TotalSessions: 1225,
-		TotalMessages: 139970,
-		Harnesses: []stats.HarnessStats{
-			{Harness: "claude", Sessions: 62},
-			{Harness: "opencode", Sessions: 1013},
-			{Harness: "codex", Sessions: 32},
-		},
-	}
-	// A real report carries a date range, and the footer grows by it. Without
-	// one here the straight-border test passed while the shipped card pushed
-	// its right edge eight columns off the frame.
-	r.DateRange.Start = "2026-04-18"
-	r.DateRange.End = "2026-08-15"
-	r.WeekRecalls = 70
-	// Twice now a line has overflowed the border because the sample lacked the
-	// field that makes it long. This is the third such field.
-	r.RepeatQuestions = 21
-	// A Cyrillic title is the case that broke the width maths: 22 printed
-	// columns and 40 bytes. Without one here the border test measured only
-	// ASCII and passed while the shipped card came out short.
-	r.Longest = stats.SessionStat{Title: "продолжай рефактор виджет-сервиса", Messages: 31868}
-	r.Heatmap.Max = 8
-	r.Heatmap.Weeks = make([][7]int, 53)
-	for w := 40; w < 53; w++ {
-		for d := range 7 {
-			r.Heatmap.Weeks[w][d] = (w + d) % 9
-		}
-	}
-	r.Heatmap.Months = []stats.HeatMonth{{Col: 40, Label: "Jun"}, {Col: 48, Label: "Aug"}}
-	return r
-}
-
-// Into a pipe the card is plain text, as every other stats surface is: `deja
-// stats --card | cat` carried the escape codes.
-func TestCardIsPlainIntoAPipe(t *testing.T) {
-	var b strings.Builder
-	printStatsCard(&b, sampleReport())
-	if strings.Contains(b.String(), "\x1b[") {
-		t.Fatalf("card written to a non-terminal carries escape codes:\n%q", b.String())
-	}
-	if !strings.Contains(b.String(), "WHERE IT CAME FROM") {
-		t.Fatal("plain card lost its text")
-	}
-}
-
-func TestCardDrawsTheFiguresAndTheAgents(t *testing.T) {
-	out := strings.Join(statsCardLines(sampleReport()), "\n")
-	for _, want := range []string{"deja-vu", "1,225", "139,970", "sessions", "messages",
-		"agents", "WHERE IT CAME FROM", "opencode", "1,013", "ACTIVITY"} {
-		if !strings.Contains(out, want) {
-			t.Errorf("the card never shows %q", want)
-		}
-	}
-}
-
-// Every line has to be the same width or the right border walks down the page,
-// and the bytes in a coloured string say nothing about how wide it prints.
-func TestCardBorderIsStraight(t *testing.T) {
-	lines := statsCardLines(sampleReport())
-	want := visibleLen(lines[0])
-	for i, line := range lines {
-		if got := visibleLen(line); got != want {
-			t.Errorf("line %d prints %d columns, the top border prints %d:\n%s",
-				i, got, want, line)
-		}
-	}
-}
-
-// The agents are ranked, not printed in whatever order the report held them:
-// a card that lists the smallest first says the wrong thing about the history.
-func TestCardRanksAgentsBySessions(t *testing.T) {
-	var order []string
-	for _, line := range statsCardLines(sampleReport()) {
-		for _, name := range []string{"opencode", "claude", "codex"} {
-			if strings.Contains(line, name) {
-				order = append(order, name)
-			}
-		}
-	}
-	want := []string{"opencode", "claude", "codex"}
-	if len(order) != len(want) {
-		t.Fatalf("expected each agent once, got %v", order)
-	}
-	for i := range want {
-		if order[i] != want[i] {
-			t.Fatalf("agents are in %v, want %v", order, want)
-		}
-	}
-}
-
-// The grid fills the card at either cell width. Sized to the data alone it took
-// a third of the width and read as unfinished; padded to the full year it was
-// mostly a grey rectangle standing for history that does not exist.
-func TestCardHeatmapFillsTheCard(t *testing.T) {
-	for _, tc := range []struct {
-		name  string
-		weeks int
-	}{{"a short history", 13}, {"a full year", 53}} {
-		r := stats.Report{}
-		r.Heatmap.Max = 8
-		r.Heatmap.Weeks = make([][7]int, 53)
-		for w := 53 - tc.weeks; w < 53; w++ {
-			r.Heatmap.Weeks[w][0] = 3
-		}
-		lines := heatLines(r.Heatmap)
-		if len(lines) != 5 {
-			t.Fatalf("%s: heatmap is %d lines, want four rows and the labels", tc.name, len(lines))
-		}
-		for i, line := range lines[:4] {
-			if got := visibleLen(line); got != cardInner {
-				t.Errorf("%s: grid row %d prints %d columns, want %d", tc.name, i, got, cardInner)
-			}
-		}
-	}
-}
-
-// The punchline is the only sentence on the card. Cutting it at the width
-// produced "deja handed your agents", which is not a shorter sentence.
-func TestCardPunchlineWrapsRatherThanTruncating(t *testing.T) {
-	const line = "deja handed your agents memory 70 times this week."
-	got := wrapTo(line, cardInner-26)
-	joined := visibleText(got[0]) + " " + visibleText(got[1])
-	if !strings.HasPrefix(line, strings.TrimSpace(visibleText(got[0]))) {
-		t.Fatalf("first line %q is not the start of the sentence", got[0])
-	}
-	if !strings.Contains(joined, "this week") {
-		t.Errorf("the end of the sentence was dropped: %q", joined)
-	}
-}
-
-// An empty report must still produce a card rather than a panic: a first run
-// with nothing indexed is exactly when someone tries this.
-func TestCardSurvivesAnEmptyReport(t *testing.T) {
-	lines := statsCardLines(stats.Report{})
-	out := strings.Join(lines, "\n")
-	if !strings.Contains(out, "deja-vu") {
-		t.Error("even an empty card should carry the mark")
-	}
-	want := visibleLen(lines[0])
-	for i, line := range lines {
-		if got := visibleLen(line); got != want {
-			t.Errorf("empty card line %d prints %d columns, want %d", i, got, want)
-		}
-	}
-}
-
-func TestRenderStatsCardDeterministicAndEscaped(t *testing.T) {
-	r := stats.Report{
-		TotalSessions: 9,
-		TotalMessages: 27,
-		Harnesses: []stats.HarnessStats{
-			{Harness: "<&>", Sessions: 4}, {Harness: "codex", Sessions: 3},
-			{Harness: "a", Sessions: 2},
-		},
-		TopProjects: []stats.ProjectStats{{Project: "<&>", Sessions: 2}},
-		Monthly:     []stats.MonthStats{{Month: "2026-07", Messages: 4}},
-		DateRange:   stats.DateRangeStats{Start: "2026-01-01", End: "2026-07-01"},
-	}
-	one := renderStatsCard(r)
-	if one != renderStatsCard(r) {
-		t.Fatal("card rendering is not deterministic")
-	}
-	if strings.Contains(one, "<script") || !strings.Contains(one, "&lt;&amp;&gt;") {
-		t.Fatalf("card escaping or script check failed: %s", one)
-	}
-	decoder := xml.NewDecoder(strings.NewReader(one))
-	for {
-		if _, err := decoder.Token(); err != nil {
-			if errors.Is(err, io.EOF) {
-				break
-			}
-			t.Fatalf("card is not XML: %v", err)
-		}
-	}
-	if !strings.Contains(one, `viewBox="0 0 800 486"`) || !strings.Contains(one, ">9</text>") || !strings.Contains(one, ">27</text>") {
-		t.Fatalf("card missing fixed layout or hero values")
-	}
-	// The accent is what the card leads with, and a card that has lost it is
-	// a wash of one colour — which is what the terminal one looked like before
-	// the hero figure took it.
-	if !strings.Contains(one, `fill="#ff8700"`) {
-		t.Fatalf("card has no accent on its hero figure")
-	}
-}
-
-func TestRenderStatsCardHarnessAggregation(t *testing.T) {
-	r := stats.Report{Harnesses: []stats.HarnessStats{
-		{Harness: "z", Sessions: 1}, {Harness: "y", Sessions: 2}, {Harness: "x", Sessions: 3},
-		{Harness: "w", Sessions: 4}, {Harness: "v", Sessions: 5}, {Harness: "u", Sessions: 6}, {Harness: "t", Sessions: 7},
-	}}
-	card := renderStatsCard(r)
-	// Three agents and a count of the rest, rather than a row per harness: the
-	// tail is a single fact and it was taking a line each.
-	if !strings.Contains(card, "and 10 more across the rest") || !strings.Contains(card, `height="8"`) {
-		t.Fatalf("aggregated harness card = %s", card)
-	}
-}
-
-func TestWriteStatsCardAndStatsFlagConflict(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "card.svg")
-	written, err := writeStatsCard(path, stats.Report{Monthly: []stats.MonthStats{{Month: "2026-01"}}})
-	if err != nil || written != path {
-		t.Fatalf("writeStatsCard = %q, %v", written, err)
-	}
-	if b, err := os.ReadFile(path); err != nil || !bytes.HasPrefix(b, []byte("<?xml")) {
-		t.Fatalf("card file = %q, %v", b, err)
-	}
-	if err := runStats(index.DefaultDir(), []string{"--card", "--json"}); err == nil || !strings.Contains(err.Error(), "choose one output") {
-		t.Fatalf("conflict error = %v", err)
-	}
-	if _, err := writeStatsCard(filepath.Join(path, "nested.svg"), stats.Report{}); err == nil {
-		t.Fatal("expected path error")
-	}
-}
-
-func TestStatsCardCommand(t *testing.T) {
-	withStatsStores(t)
-	path := filepath.Join(t.TempDir(), "stats.svg")
-	out, err := captureRun(t, "stats", "--card", path, "--harness", "claude", "--project", "alpha", "--since", "365000d", "--role", "user")
-	if err != nil {
-		t.Fatal(err)
-	}
-	abs, _ := filepath.Abs(path)
-	if !strings.Contains(out, "deja: card written to "+abs) || !strings.Contains(out, "![deja]("+filepath.Base(path)+")") {
-		t.Fatalf("card output = %q, want saved %q + share snippet", out, abs)
-	}
-	if b, err := os.ReadFile(path); err != nil || !strings.Contains(string(b), "· agent history") {
-		t.Fatalf("card contents = %q, %v", b, err)
-	}
-}
-
 func TestFilterStatsSessions(t *testing.T) {
 	ss := []model.Session{
 		{Harness: "claude", Project: "alpha", Messages: []model.Message{{Role: "user"}, {Role: "assistant"}}},
@@ -698,9 +292,6 @@ func TestStatsHeadlineAndRepeatQuestions(t *testing.T) {
 
 func TestStatsFlagValidation(t *testing.T) {
 	for _, args := range [][]string{
-		{"--html", "--html"},
-		{"--card", "--card"},
-		{"--redaction", "--card"},
 		{"--harness"},
 		{"--project"},
 		{"--since"},
@@ -714,31 +305,19 @@ func TestStatsFlagValidation(t *testing.T) {
 	}
 }
 
-// --impact and --redaction cover the whole store as text or JSON. They printed
-// text over an --html they ignored, and the same figures under any filter.
+// --redaction covers the whole store as text or JSON.
 func TestStatsWholeStoreReportsRefuseWhatTheyIgnore(t *testing.T) {
 	hermeticEnv(t)
-	page := filepath.Join(t.TempDir(), "x.html")
-	for _, report := range []string{"--impact", "--redaction"} {
-		for _, extra := range [][]string{
-			{"--html", page},
-			{"--card"},
-			{"--project", "nosuch"},
-			{"--harness", "codex"},
-			{"--since", "1m"},
-			{"--role", "user"},
-		} {
-			args := append([]string{report}, extra...)
-			if err := runStats(index.DefaultDir(), args); err == nil {
-				t.Errorf("stats %v: accepted a flag it ignores", args)
-			}
+	for _, extra := range [][]string{
+		{"--project", "nosuch"},
+		{"--harness", "codex"},
+		{"--since", "1m"},
+		{"--role", "user"},
+	} {
+		args := append([]string{"--redaction"}, extra...)
+		if err := runStats(index.DefaultDir(), args); err == nil {
+			t.Errorf("stats %v: accepted a flag it ignores", args)
 		}
-	}
-	if err := runStats(index.DefaultDir(), []string{"--impact", "--redaction"}); err == nil {
-		t.Error("two reports at once")
-	}
-	if _, err := os.Stat(page); err == nil {
-		t.Error("a refused run wrote the page")
 	}
 }
 
@@ -751,195 +330,6 @@ func TestHandoffsReceivedCountedFromIndex(t *testing.T) {
 	r := stats.Build(ss, time.Now())
 	if r.HandoffsIn != 1 {
 		t.Fatalf("HandoffsIn = %d, want 1", r.HandoffsIn)
-	}
-}
-
-// A path on a disk that is not there came back as `write stats card: open
-// /Volumes/…/card.png.svg: no such file or directory` — an internal path and a
-// syscall, the shape #893/#907 replaced on the other writing paths (#1036).
-func TestWriteStatsCardSaysWhatIsWrongWithThePath(t *testing.T) {
-	gone := filepath.Join(t.TempDir(), "no-such-dir", "card.png")
-	_, err := writeStatsCard(gone, stats.Report{})
-	if err == nil {
-		t.Fatal("writing into a directory that does not exist did not fail")
-	}
-	if !strings.Contains(err.Error(), "its directory does not exist") {
-		t.Errorf("the error does not say what is wrong: %v", err)
-	}
-	if strings.Contains(err.Error(), "no such file or directory") {
-		t.Errorf("the syscall is still handed back: %v", err)
-	}
-}
-
-// The terminal line and the JSON both distinguish "nothing indexed" from "the
-// policy withholds everything indexed". The card told the reader to run `deja
-// index`, which changes nothing in that state (#2288).
-func TestTheCardDoesNotBlameAnEmptyIndexForThePolicy(t *testing.T) {
-	// The premise: with nothing indexed at all, the old sentence is right.
-	_, caption := heroStat(stats.Report{})
-	if !strings.Contains(caption, "deja index") {
-		t.Fatalf("an empty store no longer points at `deja index`: %q", caption)
-	}
-
-	_, caption = heroStat(stats.Report{PolicyWithheld: 3})
-	if strings.Contains(caption, "run deja index") {
-		t.Errorf("the card blames an empty index while the policy holds 3 sessions: %q", caption)
-	}
-	if !strings.Contains(caption, "polic") {
-		t.Errorf("the card does not name what is withholding the sessions: %q", caption)
-	}
-
-	// A store with sessions is unaffected either way.
-	if _, caption := heroStat(stats.Report{TotalSessions: 12}); !strings.Contains(caption, "searchable") {
-		t.Errorf("a normal store lost its line: %q", caption)
-	}
-}
-
-// The page and the terminal made different claims from one report: "You asked
-// the same thing 4 times" where the count is four questions asked more than
-// once, and the busiest month where the terminal names the busiest day.
-func TestStatsPageMakesTheTerminalsClaims(t *testing.T) {
-	r := stats.Report{
-		TotalSessions:   3,
-		TotalMessages:   200,
-		RepeatQuestions: 4,
-		BusiestDay:      stats.DayStat{Date: "2025-12-10", Messages: 38},
-		Monthly:         []stats.MonthStats{{Month: "2026-06", Messages: 152}},
-	}
-	path := filepath.Join(t.TempDir(), "stats.html")
-	if _, err := writeStatsHTML(path, r, nil); err != nil {
-		t.Fatal(err)
-	}
-	b, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	page := string(b)
-	for _, want := range []string{"4 questions more than once", "BUSIEST DAY 2025-12-10, 38 MESSAGES"} {
-		if !strings.Contains(page, want) {
-			t.Errorf("page is missing %q", want)
-		}
-	}
-	for _, not := range []string{"the same thing 4 times", "BUSIEST 2026-06"} {
-		if strings.Contains(page, not) {
-			t.Errorf("page still says %q", not)
-		}
-	}
-}
-
-func TestStatsHTMLMetadataEscapingAndPrivacy(t *testing.T) {
-	report := stats.Report{TotalSessions: 1, TotalMessages: 2, Harnesses: []stats.HarnessStats{{Harness: "claude"}}, DateRange: stats.DateRangeStats{Start: "2026-01-01", End: "2026-01-02"}, Monthly: []stats.MonthStats{{Month: "2026-01", Messages: 2}}}
-	sessions := []model.Session{{Harness: "claude", Project: `<script>alert(1)</script>`, Title: "redacted title", Updated: time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC), Messages: []model.Message{{Role: "user", Text: "secret message body"}}}}
-	page, err := newStatsHTMLPage(report, sessions)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var rows []htmlSession
-	if err := json.Unmarshal([]byte(page.SessionsJSON), &rows); err != nil || len(rows) != 1 {
-		t.Fatalf("metadata JSON=%q err=%v", page.SessionsJSON, err)
-	}
-	if rows[0].Project != `<script>alert(1)</script>` || rows[0].Title != "redacted title" || strings.Contains(string(page.SessionsJSON), "secret message body") {
-		t.Fatalf("metadata privacy failed: %q", page.SessionsJSON)
-	}
-	var rendered strings.Builder
-	if err := statsHTMLTemplate.Execute(&rendered, page); err != nil {
-		t.Fatal(err)
-	}
-	output := rendered.String()
-	if strings.Contains(output, "<script>alert(1)</script>") || !strings.Contains(output, `\u003cscript\u003e`) || strings.Contains(output, "http://") || strings.Contains(output, "https://") {
-		t.Fatalf("HTML escaping/network check failed: %s", output)
-	}
-	// The note says what the file holds rather than denying it holds any
-	// message text, since the titles are the opening lines of sessions (#2275).
-	if !strings.Contains(output, "1") || !strings.Contains(output, "2") || !strings.Contains(output, "title or its opening line") {
-		t.Fatalf("HTML totals/privacy note missing: %s", output)
-	}
-}
-
-func TestStatsHTMLCapAndWrite(t *testing.T) {
-	sessions := make([]model.Session, statsHTMLCap+1)
-	for i := range sessions {
-		sessions[i] = model.Session{Harness: "h", Project: "p", Updated: time.Date(2020, 1, 1, 0, 0, i, 0, time.UTC)}
-	}
-	page, err := newStatsHTMLPage(stats.Report{}, sessions)
-	if err != nil || !page.Truncated || page.SessionCount != statsHTMLCap {
-		t.Fatalf("cap page=%#v err=%v", page, err)
-	}
-	path := filepath.Join(t.TempDir(), "timeline.html")
-	written, err := writeStatsHTML(path, stats.Report{}, sessions[:1])
-	if err != nil || written != path {
-		t.Fatalf("write HTML=%q err=%v", written, err)
-	}
-	if b, err := os.ReadFile(path); err != nil || !strings.HasPrefix(string(b), "<!doctype html>") {
-		t.Fatalf("HTML file err=%v content=%q", err, b)
-	}
-	if _, err := writeStatsHTML(filepath.Join(path, "nested.html"), stats.Report{}, nil); err == nil {
-		t.Fatal("expected path error")
-	}
-}
-
-// The ramp has four visible steps rather than a linear one: against a single
-// busy day a linear scale renders an ordinary week as nothing.
-func TestStatsHTMLHelpers(t *testing.T) {
-	for _, c := range []struct {
-		count, max int
-		want       string
-	}{{0, 20, "0.06"}, {1, 20, "0.22"}, {5, 20, "0.40"}, {10, 20, "0.66"}, {20, 20, "1"}, {3, 0, "1"}} {
-		if got := heatOpacity(c.count, c.max); got != c.want {
-			t.Errorf("heatOpacity(%d,%d)=%s want %s", c.count, c.max, got, c.want)
-		}
-	}
-	if monthShort("2026-02") != "02" || monthShort("x") != "x" {
-		t.Fatal("unexpected month label")
-	}
-}
-
-func TestStatsHTMLCommandAndConflicts(t *testing.T) {
-	withStatsStores(t)
-	path := filepath.Join(t.TempDir(), "timeline.html")
-	out, err := captureRun(t, "stats", "--html", path, "--harness", "claude")
-	if err != nil {
-		t.Fatal(err)
-	}
-	abs, _ := filepath.Abs(path)
-	if strings.TrimSpace(out) != "deja: stats page written to "+abs {
-		t.Fatalf("HTML output=%q want=%q", out, abs)
-	}
-	if err := runStats(index.DefaultDir(), []string{"--html", "--json"}); err == nil || !strings.Contains(err.Error(), "choose one output") {
-		t.Fatal("expected HTML/JSON conflict")
-	}
-	if err := runStats(index.DefaultDir(), []string{"--html", "--card"}); err == nil || !strings.Contains(err.Error(), "choose one output") {
-		t.Fatal("expected HTML/card conflict")
-	}
-	for _, args := range [][]string{{"--html", "--html"}, {"--unknown"}} {
-		if err := runStats(index.DefaultDir(), args); err == nil {
-			t.Fatalf("runStats(index.DefaultDir(), %v) accepted invalid arguments", args)
-		}
-	}
-}
-
-func TestStatsHTMLEdgeBranches(t *testing.T) {
-	tmp := t.TempDir()
-	// A session with only a start time falls back to it for date and sorting.
-	started := time.Date(2026, 2, 3, 4, 5, 6, 0, time.UTC)
-	sessions := []model.Session{
-		{ID: "b", Harness: "claude", Started: started, Messages: []model.Message{{Role: "user", Text: "hello"}}},
-		{ID: "a", Harness: "claude", Started: started},
-	}
-	page, err := newStatsHTMLPage(stats.Report{}, sessions)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if page.SessionCount != 2 || !strings.Contains(string(page.SessionsJSON), "2026-02-03") || !strings.Contains(string(page.SessionsJSON), `"-"`) {
-		t.Fatalf("page json=%s", page.SessionsJSON)
-	}
-	// Write failure: parent path squatted by a file.
-	squat := filepath.Join(tmp, "f")
-	if err := os.WriteFile(squat, []byte("x"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := writeStatsHTML(filepath.Join(squat, "out.html"), stats.Report{}, nil); err == nil {
-		t.Fatal("expected write error")
 	}
 }
 
@@ -1160,7 +550,7 @@ func TestDoctorRowsDropTheSilencedStores(t *testing.T) {
 // machine".
 func TestATypoInDejaStoresStopsTheCommand(t *testing.T) {
 	t.Setenv(sources.StoresEnv, "claude,opencodee")
-	err := run([]string{"sources"})
+	err := run([]string{"doctor", "--sources"})
 	if err == nil {
 		t.Fatal("deja ran with a store name that does not exist")
 	}
@@ -2272,18 +1662,6 @@ func fileHookLineOutside(dir, cwd, path string, self func(index.SessionMeta, str
 	return fileHookLineOutsideWithEdit(dir, cwd, path, "", self)
 }
 
-// promotedDecisionFor returns the newest accepted promoted note belonging to one
-// of these sessions. Accepted only, for the reason projectConventions gives: a
-// decision later reversed carries a non-accepted state, and LoadPromotedNotes
-// keeps the latest state per source.
-func promotedDecisionFor(metas []index.SessionMeta) string {
-	return promotedDecisionForFile("", metas)
-}
-
-func promotedDecisionForFile(path string, metas []index.SessionMeta) string {
-	return promotedDecisionForFileIn(index.DefaultDir(), path, metas)
-}
-
 // fileHookRanLine is the command the sessions that touched this file ran and
 // the transcript saw finish cleanly, or "" when there is no such pattern.
 //
@@ -2301,12 +1679,6 @@ func fileHookRanLine(dir string, metas []index.SessionMeta) string {
 // "deja this week: 1 recall" a minute after the install would be the hook
 // counting itself.
 func weekNoteAt(dir string, now time.Time) string { return weekNoteFor(dir, now, true) }
-
-// refreshAiderContext regenerates the read-only file from the same digest the
-// hooks inject elsewhere, so aider users get what every other harness gets.
-func refreshAiderContext(dir string) error {
-	return writeAiderContext(aiderContextBody(dir))
-}
 
 func updateClaudeSessionStartHook(root map[string]any, exe string, uninstall bool) map[string]any {
 	root = updateClaudeHook(root, "SessionStart", hookRun(exe, "hook-context"), "", uninstall)
@@ -2556,21 +1928,6 @@ func envNamesReadByCode(t *testing.T) []string {
 	return names
 }
 
-// run is one build or test invocation in a transcript: the command, then the
-// output that came back.
-func testRunLines(session, day, id, cmd, out string) []string {
-	const cwd = "/work/app"
-	ts := day + "T10:00:00Z"
-	return []string{
-		`{"type":"assistant","sessionId":"` + session + `","cwd":"` + cwd + `","timestamp":"` + ts +
-			`","message":{"role":"assistant","content":[{"type":"tool_use","id":"` + id + `","name":"Bash",` +
-			`"input":{"command":` + jsonQuoted(cmd) + `}}]}}`,
-		`{"type":"user","sessionId":"` + session + `","cwd":"` + cwd + `","timestamp":"` + ts +
-			`","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"` + id +
-			`","content":` + jsonQuoted(out) + `}]}}`,
-	}
-}
-
 // jsonQuoted writes a string the way a transcript holds it, newlines and all.
 func jsonQuoted(s string) string {
 	b, err := json.Marshal(s)
@@ -2578,191 +1935,6 @@ func jsonQuoted(s string) string {
 		panic(err)
 	}
 	return string(b)
-}
-
-// The band that decides whether the rest of the screen is honest. An agent
-// almost always pipes its own run through a filter — `grep -E '^FAIL'` and an
-// `echo DONE` after it — and the verdict never reaches the transcript. Counting
-// those as passes was what made the first measurement of this say the suite
-// fails one run in five when the runs that answered say two in five (#539).
-func TestAFilteredRunIsCountedAsNeitherPassNorFail(t *testing.T) {
-	withStatsStores(t)
-	claudeRoot := os.Getenv("DEJA_CLAUDE_ROOT")
-	lines := make([]string, 0, 6)
-	lines = append(lines, testRunLines("r1", "2026-03-02", "c1",
-		"go test ./internal/fetch -count=1", "ok  \tgithub.com/me/app/internal/fetch\t1.2s")...)
-	// The same command line as the run above on purpose: a session repeating
-	// one verbatim keeps a single command record and both outputs, and the
-	// second run has to survive that (#539).
-	lines = append(lines, testRunLines("r1", "2026-03-02", "c2",
-		"go test ./internal/fetch -count=1", "--- FAIL: TestRetryBudget (0.01s)\nFAIL\tgithub.com/me/app/internal/fetch\t0.9s\nFAIL")...)
-	lines = append(lines, testRunLines("r1", "2026-03-02", "c3",
-		`go test ./... -count=1 2>&1 | grep -E "^FAIL" | head -3; echo DONE`, "DONE")...)
-	writeClaudeFixture(t, filepath.Join(claudeRoot, "-work-app", "r1.jsonl"), "r1", lines)
-	dir := index.DefaultDir()
-	if err := index.Ensure(dir, "", true, nil); err != nil {
-		t.Fatal(err)
-	}
-	h, err := index.ScanTestHistory(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if h.Runs != 3 {
-		t.Fatalf("want 3 runs, got %d (%+v)", h.Runs, h)
-	}
-	if h.Passed != 1 || h.Failed != 1 || h.NoVerdict != 1 {
-		t.Fatalf("want one of each band, got passed=%d failed=%d no-verdict=%d", h.Passed, h.Failed, h.NoVerdict)
-	}
-	var out bytes.Buffer
-	if err := runTests(dir, nil, &out); err != nil {
-		t.Fatal(err)
-	}
-	got := out.String()
-	if !strings.Contains(got, "no verdict") {
-		t.Errorf("the screen does not name the third band:\n%s", got)
-	}
-	// The rate has to be stated over the runs it was measured on, not over
-	// every run: 1 of 2, not 1 of 3.
-	if !strings.Contains(got, "1 of the 2 runs that carried a verdict failed (50%)") {
-		t.Errorf("the screen does not state the rate over the runs that answered:\n%s", got)
-	}
-}
-
-// A test that failed twelve times in one afternoon was being fixed. One that
-// failed on nine separate days is the one worth knowing about, so the list is
-// cut on days and not on failures.
-func TestOnlyATestThatFailedOnTwoDaysIsListed(t *testing.T) {
-	withStatsStores(t)
-	claudeRoot := os.Getenv("DEJA_CLAUDE_ROOT")
-	fail := func(name string) string {
-		return "--- FAIL: " + name + " (0.02s)\nFAIL\tgithub.com/me/app/internal/fetch\t0.4s\nFAIL"
-	}
-	lines := make([]string, 0, 8)
-	// Twice in one day.
-	lines = append(lines, testRunLines("r2", "2026-03-03", "a1",
-		"go test ./internal/fetch", fail("TestQuokkabloomOnce"))...)
-	lines = append(lines, testRunLines("r2", "2026-03-03", "a2",
-		"go test ./internal/fetch", fail("TestQuokkabloomOnce"))...)
-	// Once on each of two days.
-	lines = append(lines, testRunLines("r2", "2026-03-03", "a3",
-		"go test ./internal/fetch", fail("TestQuokkabloomKeepsComingBack"))...)
-	lines = append(lines, testRunLines("r2", "2026-03-05", "a4",
-		"go test ./internal/fetch", fail("TestQuokkabloomKeepsComingBack"))...)
-	writeClaudeFixture(t, filepath.Join(claudeRoot, "-work-app", "r2.jsonl"), "r2", lines)
-	dir := index.DefaultDir()
-	if err := index.Ensure(dir, "", true, nil); err != nil {
-		t.Fatal(err)
-	}
-	h, err := index.ScanTestHistory(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(h.Repeats) != 1 {
-		t.Fatalf("want one repeat-failing test, got %d: %+v", len(h.Repeats), h.Repeats)
-	}
-	r := h.Repeats[0]
-	if r.Name != "TestQuokkabloomKeepsComingBack" || r.Days != 2 || r.Failures != 2 {
-		t.Fatalf("wrong row: %+v", r)
-	}
-	var out bytes.Buffer
-	if err := runTests(dir, nil, &out); err != nil {
-		t.Fatal(err)
-	}
-	got := out.String()
-	if !strings.Contains(got, "TestQuokkabloomKeepsComingBack") {
-		t.Errorf("the screen does not name the test that kept failing:\n%s", got)
-	}
-	if strings.Contains(got, "TestQuokkabloomOnce") {
-		t.Errorf("the screen named a test that only failed on one day:\n%s", got)
-	}
-}
-
-func TestTestsJSONCarriesTheSeriesAndTheFlagsAreChecked(t *testing.T) {
-	withStatsStores(t)
-	claudeRoot := os.Getenv("DEJA_CLAUDE_ROOT")
-	lines := make([]string, 0, 6)
-	for i, day := range []string{"2026-03-09", "2026-03-10", "2026-03-17"} {
-		lines = append(lines, testRunLines("r3", day, fmt.Sprintf("j%d", i),
-			"go build ./...", "# github.com/me/app\ninternal/fetch/fetch.go:12:3: undefined: quokkabloom")...)
-	}
-	writeClaudeFixture(t, filepath.Join(claudeRoot, "-work-app", "r3.jsonl"), "r3", lines)
-	dir := index.DefaultDir()
-	if err := index.Ensure(dir, "", true, nil); err != nil {
-		t.Fatal(err)
-	}
-	var out bytes.Buffer
-	if err := runTests(dir, []string{"--json"}, &out); err != nil {
-		t.Fatal(err)
-	}
-	var got testsJSON
-	if err := json.Unmarshal(out.Bytes(), &got); err != nil {
-		t.Fatalf("not JSON: %v\n%s", err, out.String())
-	}
-	if got.Kind != "deja.tests" || got.Schema == 0 {
-		t.Errorf("no kind or schema version: %+v", got)
-	}
-	// A compile error is a failure: the suite did not run, which is not a pass
-	// by any reading. The `#` line above it used to win as a `go build` pass.
-	if got.Failed != 3 || got.Passed != 0 {
-		t.Errorf("a compile error was not counted as a failure: %+v", got)
-	}
-	if len(got.Weeks) != 2 {
-		t.Errorf("want two weeks in the series, got %d: %+v", len(got.Weeks), got.Weeks)
-	}
-	if got.Days != 3 {
-		t.Errorf("want three distinct days, got %d", got.Days)
-	}
-	if err := runTests(dir, []string{"--verbose"}, &out); err == nil {
-		t.Error("an unknown flag was accepted")
-	}
-	if err := runTests(dir, []string{"--limit"}, &out); err == nil {
-		t.Error("--limit was accepted without a value")
-	}
-}
-
-// Two screens that are easy to get wrong: a machine with no runs at all, and a
-// list longer than the page.
-func TestTestsScreenEdges(t *testing.T) {
-	withStatsStores(t)
-	dir := index.DefaultDir()
-	if err := index.Ensure(dir, "", true, nil); err != nil {
-		t.Fatal(err)
-	}
-	var out bytes.Buffer
-	if err := runTests(dir, nil, &out); err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(out.String(), "no build or test runs") {
-		t.Fatalf("a store with no runs does not say so:\n%s", out.String())
-	}
-	claudeRoot := os.Getenv("DEJA_CLAUDE_ROOT")
-	lines := make([]string, 0, 8)
-	for i, name := range []string{"TestAlpha", "TestBeta"} {
-		for d, day := range []string{"2026-04-01", "2026-04-02"} {
-			lines = append(lines, testRunLines("r4", day, fmt.Sprintf("k%d%d", i, d),
-				"go test ./internal/"+name,
-				"--- FAIL: "+name+" (0.01s)\nFAIL\tgithub.com/me/app\t0.3s\nFAIL")...)
-		}
-	}
-	writeClaudeFixture(t, filepath.Join(claudeRoot, "-work-app", "r4.jsonl"), "r4", lines)
-	if err := index.Ensure(dir, "", true, nil); err != nil {
-		t.Fatal(err)
-	}
-	out.Reset()
-	if err := runTests(dir, []string{"--limit", "1"}, &out); err != nil {
-		t.Fatal(err)
-	}
-	got := out.String()
-	if !strings.Contains(got, "1 more") {
-		t.Errorf("the page does not say how many rows it held back:\n%s", got)
-	}
-	out.Reset()
-	if err := runTests(dir, []string{"--limit", "0"}, &out); err != nil {
-		t.Fatal(err)
-	}
-	if all := out.String(); !strings.Contains(all, "TestAlpha") || !strings.Contains(all, "TestBeta") {
-		t.Errorf("--limit 0 did not print every row:\n%s", all)
-	}
 }
 
 // One tip at most once a day, the next in rotation each time (#4629).
@@ -2855,151 +2027,23 @@ func TestSearchIntoAPipeShowsNoTip(t *testing.T) {
 	}
 }
 
-// TOML lets a server carry sub-tables, and their headers open with `[` too.
-// Removing a block by walking to the next such line stopped at the sub-table
-// and left it behind, naming a server that had just gone (#2716).
-func TestRemovingABlockTakesItsSubTables(t *testing.T) {
-	const cfg = `model = "gpt-5"
-
-[mcp_servers.deja]
-command = "/usr/local/bin/deja"
-args = ["mcp"]
-
-[mcp_servers.deja.env]
-DEJA_INDEX_DIR = "/tmp/idx"
-
-[mcp_servers.memory]
-command = "/usr/local/bin/mcp-memory"
-`
-	got := removeTOMLMCPBlock(cfg, "deja")
-	if strings.Contains(got, "[mcp_servers.deja]") {
-		t.Errorf("the block itself survived:\n%s", got)
-	}
-	if strings.Contains(got, "deja.env") {
-		t.Errorf("a sub-table was left naming a server that is gone:\n%s", got)
-	}
-	if !strings.Contains(got, "[mcp_servers.memory]") {
-		t.Errorf("another server went with it:\n%s", got)
-	}
-	if !strings.Contains(got, `model = "gpt-5"`) {
-		t.Errorf("the reader's own settings went:\n%s", got)
-	}
-}
-
-// The dot is what decides. A bare prefix test would take a differently named
-// server with it, which is the failure this rule has to avoid while fixing the
-// other one.
-func TestASimilarlyNamedServerStays(t *testing.T) {
-	const cfg = `[mcp_servers.deja]
-command = "/usr/local/bin/deja"
-
-[mcp_servers.deja-vu]
-command = "/hand/bin/deja"
-
-[mcp_servers.dejavu-notes]
-command = "/hand/bin/notes"
-`
-	got := removeTOMLMCPBlock(cfg, "deja")
-	for _, keep := range []string{"[mcp_servers.deja-vu]", "[mcp_servers.dejavu-notes]"} {
-		if !strings.Contains(got, keep) {
-			t.Errorf("%s was removed with the block that merely shares its opening:\n%s", keep, got)
-		}
-	}
-	if strings.Contains(got, "/usr/local/bin/deja") {
-		t.Errorf("the block deja owns survived:\n%s", got)
-	}
-}
-
-// A sub-table of another server is not this one's to take, whichever order the
-// file happens to hold them in.
-func TestAnotherServersSubTableIsLeftAlone(t *testing.T) {
-	const cfg = `[mcp_servers.deja]
-command = "/usr/local/bin/deja"
-
-[mcp_servers.memory.env]
-KEY = "1"
-`
-	got := removeTOMLMCPBlock(cfg, "deja")
-	if !strings.Contains(got, "[mcp_servers.memory.env]") {
-		t.Errorf("another server's sub-table was taken:\n%s", got)
-	}
-	if !strings.Contains(got, `KEY = "1"`) {
-		t.Errorf("its body went too:\n%s", got)
-	}
-}
-
-// The help page says everything after `deja aider` is aider's own, --help
-// included, and the same of goose — and both answered with deja's page, so the
-// tool's own help was unreachable through the wrapper (#5060). The help goes to
-// the tool, with the line as typed and none of the recall a real run adds.
-func TestToolHelpGoesToTheTool(t *testing.T) {
+// `aider` and `goose` CLI wrappers were retired in favor of native hook/MCP
+// wiring (`deja install <tool>`); running them via `deja <tool>` must return an
+// error pointing to `deja install`, and neither may claim a top-level help entry.
+func TestRetiredWrapperCommandsPointToInstall(t *testing.T) {
 	for _, tool := range []string{"aider", "goose"} {
+		if h := helpForCommand(tool); h != "" {
+			t.Errorf("retired command %s still has a help page:\n%s", tool, h)
+		}
 		for _, flag := range []string{"--help", "-h"} {
 			t.Run(tool+" "+flag, func(t *testing.T) {
-				home := t.TempDir()
-				t.Setenv("HOME", home)
-				t.Setenv("USERPROFILE", home)
-				t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
-				t.Setenv("DEJA_INDEX_DIR", filepath.Join(home, "index"))
-				t.Setenv("DEJA_WARMUP_SENTINEL", "1")
-				bin := filepath.Join(home, "bin")
-				if err := os.MkdirAll(bin, 0o755); err != nil {
-					t.Fatal(err)
-				}
-				got := filepath.Join(home, "args")
-				name, script := tool, "#!/bin/sh\nprintf '%s\\n' \"$@\" > '"+got+"'\n"
-				if runtime.GOOS == "windows" {
-					// LookPath finds it through PATHEXT, as it would aider.exe.
-					name, script = tool+".cmd", "@echo %*> \""+got+"\"\r\n"
-				}
-				if err := os.WriteFile(filepath.Join(bin, name), []byte(script), 0o755); err != nil {
-					t.Fatal(err)
-				}
-				t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-
-				out := captureStdout(t, func() {
-					if err := run([]string{tool, flag}); err != nil {
-						t.Errorf("deja %s %s: %v", tool, flag, err)
-					}
-				})
-				if strings.Contains(out, "Usage:") {
-					t.Errorf("deja %s %s printed deja's own page:\n%s", tool, flag, out)
-				}
-				b, err := os.ReadFile(got)
-				if err != nil {
-					t.Fatalf("%s never ran: %v", tool, err)
-				}
-				if args := strings.TrimSpace(string(b)); args != flag {
-					t.Errorf("%s got %q, want only %q", tool, args, flag)
+				err := run([]string{tool, flag})
+				want := "deja install " + tool
+				if err == nil || !strings.Contains(err.Error(), want) {
+					t.Errorf("deja %s %s: err = %v, want %q", tool, flag, err, want)
 				}
 			})
 		}
-	}
-}
-
-// `deja help aider` stays deja's page: it is the one way to read what the
-// wrapper does once --help belongs to the tool.
-func TestDejaHelpStillDescribesTheWrappers(t *testing.T) {
-	for _, tool := range []string{"aider", "goose"} {
-		if !toolOwnsHelp(tool) {
-			t.Errorf("%s is not marked as owning its --help", tool)
-		}
-		if h := helpForCommand(tool); !strings.Contains(h, "deja "+tool) {
-			t.Errorf("deja help %s lost its page:\n%s", tool, h)
-		}
-	}
-	if toolOwnsHelp("search") {
-		t.Error("search's --help is deja's own")
-	}
-}
-
-// With the tool missing, the error says so and where deja's own page is,
-// rather than falling back to that page as if it had been asked for.
-func TestToolHelpWithoutTheToolSaysSo(t *testing.T) {
-	t.Setenv("PATH", t.TempDir())
-	err := runToolHelp("aider", []string{"--help"})
-	if err == nil || !strings.Contains(err.Error(), "not on PATH") || !strings.Contains(err.Error(), "deja help aider") {
-		t.Errorf("err = %v", err)
 	}
 }
 
@@ -3775,65 +2819,6 @@ func TestAnEmptyUnforgetAsksForAnId(t *testing.T) {
 	}
 }
 
-// forget clears the title a promoted note borrowed from its source so the
-// forgotten session's first line does not survive in the note (#666). unforget
-// is the moment that reason stops applying, and the title stayed cleared for
-// good (#969).
-func TestUnforgetGivesAPromotedNoteItsBorrowedTitleBack(t *testing.T) {
-	tmp := hermeticEnv(t)
-	store := filepath.Join(os.Getenv("DEJA_CLAUDE_ROOT"), "-proj")
-	if err := os.MkdirAll(store, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	rec := `{"type":"user","message":{"role":"user","content":"the decision: pool cap stays at 20"},"timestamp":"2026-07-11T10:00:00Z","sessionId":"s11","cwd":"/proj"}` + "\n"
-	if err := os.WriteFile(filepath.Join(store, "s11.jsonl"), []byte(rec), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	dir := filepath.Join(tmp, "index.db")
-	if err := index.Ensure(dir, "", false, nil); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := captureRunStderr(t, "promote", "s11"); err != nil {
-		t.Fatal(err)
-	}
-
-	title := func(t *testing.T) string {
-		t.Helper()
-		b, err := os.ReadFile(os.Getenv("DEJA_NOTES_FILE"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		for line := range strings.SplitSeq(strings.TrimSpace(string(b)), "\n") {
-			var m map[string]any
-			if json.Unmarshal([]byte(line), &m) != nil {
-				continue
-			}
-			if kind, _ := m["kind"].(string); kind == "promoted" {
-				s, _ := m["title"].(string)
-				return s
-			}
-		}
-		t.Fatal("no promoted note in the file")
-		return ""
-	}
-
-	if got := title(t); !strings.Contains(got, "pool cap") {
-		t.Fatalf("promote did not borrow a title: %q", got)
-	}
-	if _, err := captureRunStderr(t, "forget", "--session", "s11"); err != nil {
-		t.Fatal(err)
-	}
-	if got := title(t); got != "" {
-		t.Fatalf("forget left the borrowed title in place: %q", got)
-	}
-	if _, err := captureRunStderr(t, "forget", "--unforget", "claude:s11"); err != nil {
-		t.Fatal(err)
-	}
-	if got := title(t); !strings.Contains(got, "pool cap") {
-		t.Errorf("the note did not get its title back: %q", got)
-	}
-}
-
 // A suggestion is only as good as the list it is drawn from, and the list sits
 // in a different place from the parser that reads the flags. A flag added to a
 // parser and not to its list costs a wrong suggestion — "did you mean --limit?"
@@ -3889,6 +2874,18 @@ func TestEachFlagListNamesEveryFlagItsParserTakes(t *testing.T) {
 				}
 				if (cmdName == "last" || cmdName == "blame") && lit == "--limit" {
 					// parseLast and parseBlame name --limit only to reject it with a custom hint (#3405).
+					continue
+				}
+				if cmdName == "blame" && lit == "--git-note" {
+					// Retired in Stage 1; named only to return a migration error.
+					continue
+				}
+				if cmdName == "remember" && lit == "--repo" {
+					// Retired in Stage 1; named only to return a migration error.
+					continue
+				}
+				if cmdName == "stats" && (lit == "--card" || lit == "--html" || lit == "--impact" || lit == "--year") {
+					// Retired in Stage 1; named only to return a migration error.
 					continue
 				}
 				t.Errorf("%s takes %s but %s does not list it — a near miss would be told to use something else",
@@ -4077,7 +3074,7 @@ func TestUnknownFlagNamesTheCommandAndTheNearMiss(t *testing.T) {
 		{"dropped letter", "show", showFlags, "--limt", `show: unknown flag "--limt" — did you mean --limit?`},
 		{"doubled letter", "stats", statsFlags, "--jsson", `stats: unknown flag "--jsson" — did you mean --json?`},
 		{"transposition", "log", logFlags, "--lsat", `log: unknown flag "--lsat" — did you mean --last?`},
-		{"truncation", "promote", promoteFlags, "--stat", `promote: unknown flag "--stat" — did you mean --state?`},
+		{"truncation", "restore", restoreFlags, "--forc", `restore: unknown flag "--forc" — did you mean --force?`},
 		{"search is named too", "search", searchFlags, "--limt", `search: unknown flag "--limt" — did you mean --limit?`},
 		{"nothing close", "doctor", doctorFlags, "--nope", "doctor: unknown flag \"--nope\" — `deja doctor --help` lists its flags"},
 	} {
@@ -4116,7 +3113,6 @@ func TestConvertedCommandsRefuseWithTheirOwnName(t *testing.T) {
 		{"index", cmdIndex, "--rebuidl", "--rebuild"},
 		{"forget", runForget, "--sesion", "--session"},
 		{"stats", runStats, "--jsn", "--json"},
-		{"view", runView, "--ou", "--out"},
 		{"remember", runRemember, "--projct", "--project"},
 		{"doctor", func(dir string, args []string) error {
 			return runDoctor(io.Discard, args, nil, dir)
@@ -4127,18 +3123,9 @@ func TestConvertedCommandsRefuseWithTheirOwnName(t *testing.T) {
 		{"restore", func(dir string, args []string) error {
 			return runRestore(dir, args, io.Discard)
 		}, "--forc", "--force"},
-		{"promote", func(dir string, args []string) error {
-			return runPromote(dir, args, io.Discard)
-		}, "--nte", "--note"},
 		{"handoff", func(dir string, args []string) error {
 			return runHandoff(dir, args, io.Discard)
 		}, "--exe", "--exec"},
-		{"recap", func(dir string, args []string) error {
-			return runRecap(dir, args, io.Discard)
-		}, "--snce", "--since"},
-		{"tests", func(dir string, args []string) error {
-			return runTests(dir, args, io.Discard)
-		}, "--limt", "--limit"},
 	} {
 		t.Run(tc.command, func(t *testing.T) {
 			err := tc.run(t.TempDir(), []string{tc.typed})
@@ -4151,43 +3138,6 @@ func TestConvertedCommandsRefuseWithTheirOwnName(t *testing.T) {
 			}
 			if !strings.Contains(err.Error(), "did you mean "+tc.suggest) {
 				t.Errorf("%s said %q, want it to suggest %s", tc.command, err, tc.suggest)
-			}
-		})
-	}
-}
-
-// recap and tests get the near miss every converted command offers, and a bare
-// word is not reported as a flag: calling it one sends the reader looking for
-// a typo that is not there. The word gets the refusal status gives (#6347).
-func TestRecapAndTestsRefuseWhatTheyDoNotTake(t *testing.T) {
-	recap := func(dir string, args []string) error { return runRecap(dir, args, io.Discard) }
-	tests := func(dir string, args []string) error { return runTests(dir, args, io.Discard) }
-	for _, tc := range []struct {
-		name string
-		run  func(dir string, args []string) error
-		arg  string
-		want string
-	}{
-		{"recap/since", recap, "--snce", `recap: unknown flag "--snce" — did you mean --since?`},
-		{"recap/limit", recap, "--limt", `recap: unknown flag "--limt" — did you mean --limit?`},
-		{"recap/json", recap, "--jsn", `recap: unknown flag "--jsn" — did you mean --json?`},
-		{"recap/with value", recap, "--snce=3d", `recap: unknown flag "--snce=3d" — did you mean --since?`},
-		{"recap/nothing close", recap, "--nope", "recap: unknown flag \"--nope\" — `deja recap --help` lists its flags"},
-		{"recap/single dash", recap, "-x", "recap: unknown flag \"-x\" — `deja recap --help` lists its flags"},
-		{"recap/word", recap, "foo", `recap takes no positional arguments — got "foo"`},
-		{"recap/empty", recap, "", `recap takes no positional arguments — got ""`},
-		{"tests/limit", tests, "--limt", `tests: unknown flag "--limt" — did you mean --limit?`},
-		{"tests/json", tests, "--jsn", `tests: unknown flag "--jsn" — did you mean --json?`},
-		{"tests/with value", tests, "--limt=3", `tests: unknown flag "--limt=3" — did you mean --limit?`},
-		{"tests/not a tests flag", tests, "--since", "tests: unknown flag \"--since\" — `deja tests --help` lists its flags"},
-		{"tests/single dash", tests, "-x", "tests: unknown flag \"-x\" — `deja tests --help` lists its flags"},
-		{"tests/word", tests, "foo", `tests takes no positional arguments — got "foo"`},
-		{"tests/empty", tests, "", `tests takes no positional arguments — got ""`},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			err := tc.run(t.TempDir(), []string{tc.arg})
-			if err == nil || err.Error() != tc.want {
-				t.Errorf("%q: got %v, want %q", tc.arg, err, tc.want)
 			}
 		})
 	}

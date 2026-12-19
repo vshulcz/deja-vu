@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"github.com/vshulcz/deja-vu/internal/index"
 	"github.com/vshulcz/deja-vu/internal/model"
@@ -10,8 +11,6 @@ import (
 	"github.com/vshulcz/deja-vu/internal/query"
 	"github.com/vshulcz/deja-vu/internal/search"
 	"github.com/vshulcz/deja-vu/internal/sources"
-	"github.com/vshulcz/deja-vu/internal/stats"
-	"github.com/vshulcz/deja-vu/internal/usage"
 	"os"
 	"os/exec"
 	"os/user"
@@ -132,9 +131,9 @@ func isTargetLine(line string) bool {
 // the server, which hangs the terminal (#1111).
 func TestEveryCommandAnswersItsOwnHelp(t *testing.T) {
 	for _, name := range []string{
-		"doctor", "sources", "stats", "last", "share", "handoff", "promote",
-		"forget", "sync", "view", "ctx", "install", "uninstall", "mcp",
-		"update", "remember", "friction", "blame", "log", "index", "search",
+		"doctor", "stats", "last", "handoff", "orient", "review",
+		"forget", "sync", "ctx", "context", "recall", "install", "uninstall", "mcp",
+		"update", "remember", "how", "fix", "blame", "log", "index", "search",
 		"statusline",
 	} {
 		h := helpForCommand(name)
@@ -894,6 +893,9 @@ func TestNoTrackedFileNamesTheAccountItWasWrittenOn(t *testing.T) {
 		}
 		b, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(f)))
 		if err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				continue
+			}
 			t.Errorf("%s: %v", f, err)
 			continue
 		}
@@ -1208,185 +1210,6 @@ func TestTheDedupFileKeepsAFingerprintWrittenAfterAKill(t *testing.T) {
 	}
 }
 
-// Both shared pages build their rows by string concatenation into innerHTML,
-// and some of the values land inside double-quoted attributes. json.Marshal
-// already neutralises `<` and `>` on the way in, so the escaper is the only
-// thing standing between a project name and an event handler — and it used to
-// stop at &<>. A project name carrying a quote closed data-value="…" and the
-// rest of the name parsed as attributes.
-//
-// escInAttribute finds the values a page interpolates into a quoted attribute.
-var escInAttribute = regexp.MustCompile(`="'\s*\+\s*esc\(|="[a-z ]*'\s*\+\s*esc\(`)
-
-func renderedStatsHTML(t *testing.T) string {
-	t.Helper()
-	report := stats.Report{TotalSessions: 1, TotalMessages: 1, Harnesses: []stats.HarnessStats{{Harness: "claude"}}}
-	sessions := []model.Session{{
-		Harness: "claude",
-		Project: `imported:" onmouseover="alert(1)" x="`,
-		Title:   "a note in a hostile project",
-		Updated: time.Date(2026, 8, 6, 0, 0, 0, 0, time.UTC),
-	}}
-	page, err := newStatsHTMLPage(report, sessions)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var b strings.Builder
-	if err := statsHTMLTemplate.Execute(&b, page); err != nil {
-		t.Fatal(err)
-	}
-	return b.String()
-}
-
-func renderedView(t *testing.T) string {
-	t.Helper()
-	var b strings.Builder
-	page := viewPage{
-		SessionsJSON: jsonForScript([]byte(`[{"id":"n","harness":"deja","project":"\" onmouseover=\"alert(1)\" x=\"","title":"t","updated":"2026-08-06"}]`)),
-		RecallsJSON:  jsonForScript([]byte(`[]`)),
-		NotesJSON:    jsonForScript([]byte(`[]`)),
-	}
-	if err := viewTemplate.Execute(&b, page); err != nil {
-		t.Fatal(err)
-	}
-	return b.String()
-}
-
-func TestSharedPagesEscapeQuotesInAttributes(t *testing.T) {
-	for _, page := range []struct {
-		name string
-		body string
-	}{
-		{"deja stats --html", renderedStatsHTML(t)},
-		{"deja view", renderedView(t)},
-	} {
-		if !escInAttribute.MatchString(page.body) {
-			t.Fatalf("%s: no esc() inside a quoted attribute — this check has gone vacuous, re-read the page before deleting it", page.name)
-		}
-		esc := escSource(t, page.name, page.body)
-		if !strings.Contains(esc, "&quot;") {
-			t.Fatalf("%s: esc() does not escape a double quote, so a project name can close an attribute and add an event handler: %s",
-				page.name, esc)
-		}
-	}
-}
-
-// escSource returns the page's own escaper definition, whichever form it takes.
-func escSource(t *testing.T, name, body string) string {
-	t.Helper()
-	for _, open := range []string{"function esc(value){", "const esc=s=>"} {
-		i := strings.Index(body, open)
-		if i < 0 {
-			continue
-		}
-		rest := body[i:]
-		if end := strings.Index(rest, "\n"); end > 0 {
-			rest = rest[:end]
-		}
-		if len(rest) > 400 {
-			rest = rest[:400]
-		}
-		return rest
-	}
-	t.Fatalf("%s: no esc() definition found", name)
-	return ""
-}
-
-// A hostile project name must survive into the page as data, escaped, rather
-// than being dropped — the page is still meant to show what it holds.
-func TestStatsHTMLKeepsHostileProjectAsText(t *testing.T) {
-	body := renderedStatsHTML(t)
-	if !strings.Contains(body, `onmouseover=`) {
-		t.Fatal("the hostile project name vanished from the page; the probe no longer tests anything")
-	}
-	if strings.Contains(body, `data-value="" onmouseover=`) {
-		t.Fatalf("the project name closed data-value in the emitted page: %s", body)
-	}
-}
-
-// hostile is what a transcript or a hand-written note can put in a name:
-// markup, an escape byte and a bidi override, which reverses the rendering of
-// everything after it.
-const hostile = "</script><img src=x onerror=alert(1)> \x1b[31m & <b>bold\u202e"
-
-// Every terminal row deja prints scrubs these; the pages did not, and a page is
-// where a bidi override actually reverses a line for a reader (#2090).
-func TestTheStatsPageDoesNotCarryControlOrBidiCharacters(t *testing.T) {
-	s := model.Session{
-		Harness: "claude", ID: "s1", Project: hostile, Title: hostile,
-		Started:  time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC),
-		Updated:  time.Date(2026, 1, 2, 3, 5, 5, 0, time.UTC),
-		Messages: []model.Message{{Role: "user", Text: hostile}},
-	}
-	report := stats.Report{
-		TotalSessions: 1, TotalMessages: 1,
-		Longest:     stats.SessionStat{ID: "s1", Messages: 1, Harness: "claude", Project: hostile, Title: hostile},
-		Harnesses:   []stats.HarnessStats{{Harness: "claude", Sessions: 1, Messages: 1}},
-		TopProjects: []stats.ProjectStats{{Project: hostile, Sessions: 1}},
-	}
-	page, err := newStatsHTMLPage(report, []model.Session{s})
-	if err != nil {
-		t.Fatal(err)
-	}
-	js := string(page.SessionsJSON)
-	// The premise: the row reached the page, so this is about what it carried
-	// rather than about an empty table.
-	if !strings.Contains(js, "bold") {
-		t.Fatalf("the session did not reach the page at all: %s", js)
-	}
-	assertNoControlOrBidi(t, "the stats page", js)
-}
-
-// `deja view` is the browsing page, and a promoted note is text a person wrote,
-// so it reaches the page the way a transcript's title does.
-func TestTheViewPageDoesNotCarryControlOrBidiCharacters(t *testing.T) {
-	tmp := hermeticEnv(t)
-	notes := filepath.Join(tmp, "notes.jsonl")
-	t.Setenv("DEJA_NOTES_FILE", notes)
-	line, err := json.Marshal(map[string]any{
-		"ts": time.Now().UTC().Format(time.RFC3339Nano), "kind": "promoted",
-		"session": "claude:s1", "state": "accepted",
-		"title":   "pool sizing " + hostile,
-		"text":    "the pool was exhausted\n" + hostile,
-		"project": "app",
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if werr := os.WriteFile(notes, append(line, '\n'), 0o644); werr != nil {
-		t.Fatal(werr)
-	}
-	if _, cerr := captureRun(t, "index"); cerr != nil {
-		t.Fatal(cerr)
-	}
-	out := filepath.Join(t.TempDir(), "view.html")
-	if _, cerr := captureRun(t, "view", "--no-open", "--out", out); cerr != nil {
-		t.Fatal(cerr)
-	}
-	b, err := os.ReadFile(out)
-	if err != nil {
-		t.Fatal(err)
-	}
-	page := string(b)
-	if !strings.Contains(page, "pool sizing") {
-		t.Fatalf("the note did not reach the page at all")
-	}
-	assertNoControlOrBidi(t, "the view page", page)
-}
-
-func assertNoControlOrBidi(t *testing.T, what, s string) {
-	t.Helper()
-	for _, bad := range []struct{ name, text string }{
-		{"an escape byte", "\x1b"},
-		{"a bidi override", "\u202e"},
-		{"a carriage return", "\r"},
-	} {
-		if strings.Contains(s, bad.text) {
-			t.Errorf("%s carries %s", what, bad.name)
-		}
-	}
-}
-
 // A mistyped harness must not be reported as a missing session: search, last
 // and blame all say which value they did not recognise, while show blamed the
 // id the reader typed correctly and resume looked the harness up as the id
@@ -1470,7 +1293,7 @@ func TestIdNeededSaysTheStoreIsEmptyInsteadOfPointingAtTheListing(t *testing.T) 
 	if err := index.Ensure(dir, "", false, nil); err != nil {
 		t.Fatal(err)
 	}
-	for _, cmd := range []string{"promote", "share", "handoff"} {
+	for _, cmd := range []string{"show", "ctx", "resume"} {
 		_, err := captureRun(t, cmd)
 		if err == nil {
 			t.Fatalf("%s accepted an empty store", cmd)
@@ -1496,16 +1319,15 @@ func TestIdNeededSaysTheStoreIsEmptyInsteadOfPointingAtTheListing(t *testing.T) 
 	if err := index.Ensure(dir, "", true, nil); err != nil {
 		t.Fatal(err)
 	}
-	_, err := captureRun(t, "promote")
+	_, err := captureRun(t, "ctx")
 	if err == nil || !strings.Contains(err.Error(), "deja last") {
-		t.Errorf("with sessions indexed promote stopped naming the listing: %v", err)
+		t.Errorf("with sessions indexed ctx stopped naming the listing: %v", err)
 	}
 }
 
-// "needs id-prefix" names a thing the reader has no way to produce: show, share
-// and resume are the three commands reached for right after a search result,
-// and none of them said where an id comes from — while promote has said
-// `deja last` all along (#1063).
+// "needs id-prefix" names a thing the reader has no way to produce: show,
+// resume and ctx are the commands reached for right after a search result
+// (#1063).
 func TestIDPrefixRefusalsSayWhereIDsComeFrom(t *testing.T) {
 	tmp := hermeticEnv(t)
 	root := filepath.Join(tmp, "claude", "proj-p")
@@ -1521,7 +1343,7 @@ func TestIDPrefixRefusalsSayWhereIDsComeFrom(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	for _, cmd := range []string{"show", "share", "resume", "ctx"} {
+	for _, cmd := range []string{"show", "resume", "ctx"} {
 		err := run([]string{cmd})
 		if err == nil {
 			t.Fatalf("%s with no argument did not refuse", cmd)
@@ -1533,15 +1355,15 @@ func TestIDPrefixRefusalsSayWhereIDsComeFrom(t *testing.T) {
 }
 
 // On a machine with nothing indexed the honest answer is that there is nothing
-// to show, not that an argument is missing. share, promote and ctx reached
-// idPrefixNeeded; show refused in parseShow before dir was ever consulted.
+// to show, not that an argument is missing. show, resume and ctx check whether
+// the store is empty before blaming the missing argument.
 func TestIDPrefixRefusalsOnAnEmptyMachineSayTheStoreIsEmpty(t *testing.T) {
 	hermeticEnv(t)
 	if err := index.Ensure(index.DefaultDir(), "", true, nil); err != nil {
 		t.Fatal(err)
 	}
 
-	for _, cmd := range []string{"show", "share", "resume", "ctx"} {
+	for _, cmd := range []string{"show", "resume", "ctx"} {
 		err := run([]string{cmd})
 		if err == nil {
 			t.Fatalf("%s with no argument did not refuse", cmd)
@@ -1648,11 +1470,9 @@ func everySurface(scratchPath string) []struct {
 		{name: "search by error paste", args: []string{"panic: zonkobuffer overflow at shard 7"}},
 		{name: "fix", args: []string{"fix", "panic: zonkobuffer overflow at shard 7"}},
 		{name: "how", args: []string{"how", "zonkoshard"}},
-		{name: "friction", args: []string{"friction"}},
 		{name: "last", args: []string{"last"}},
-		{name: "files", args: []string{"files", "zonkobuffer"}},
 		{name: "blame", args: []string{"blame", "zonko.go"}},
-		{name: "brief", args: []string{"brief"}},
+		{name: "orient", args: []string{"orient"}},
 		{name: "stats", args: []string{"stats"}},
 		{name: "restore", args: []string{"restore", scratchPath}},
 	}
@@ -1867,7 +1687,6 @@ func TestFilesAndBlameSayWhatTheIgnoreRuleKeptOut(t *testing.T) {
 		name string
 		args []string
 	}{
-		{"files", []string{"files", "widget"}},
 		{"blame", []string{"blame", "/w/scratch/widget/pipeline.go"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -1942,7 +1761,6 @@ func TestTheRecordLogSurfacesObeyTheIgnoreRule(t *testing.T) {
 	}{
 		{"how", []string{"how", "make widget"}, "make widget-pipeline"},
 		{"restore", []string{"restore", "/w/scratch/widget/pipeline.go"}, "replaced spans recorded for /w"},
-		{"friction", []string{"friction"}, "widget-pipeline"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ignoredTreeStore(t)
@@ -1965,7 +1783,6 @@ func TestTheRecordLogSurfacesSayWhatTheIgnoreRuleKeptOut(t *testing.T) {
 		args []string
 	}{
 		{"how", []string{"how", "make widget"}},
-		{"friction", []string{"friction"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ignoredTreeStore(t)
@@ -1977,149 +1794,6 @@ func TestTheRecordLogSurfacesSayWhatTheIgnoreRuleKeptOut(t *testing.T) {
 				t.Fatalf("nothing says the rule took the answer out:\n%s", out)
 			}
 		})
-	}
-}
-
-// And the sentence on stdout, which is what a redirect keeps: saying the
-// machine never recorded tool output is a claim about the store when the truth
-// is a claim about the rule (#637, #1044, and now #2630).
-func TestFrictionNamesTheRuleRatherThanTheStore(t *testing.T) {
-	ignoredTreeStore(t)
-	out, err := captureRun(t, "friction")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(out, "the ignore rule keeps the 3 sessions that recorded tool output out of recall") {
-		t.Fatalf("stdout blames the store for what the rule did:\n%s", out)
-	}
-}
-
-// `deja stats --impact --json` is a machine surface that was documented
-// nowhere, and it grew `since` in #1890 while `credited_aloud` vanished for one
-// commit in the same change. `stats --json` has had its keys pinned to the
-// document since #1710; this is that pin for the screen beside it (#1898).
-func TestImpactJSONKeysMatchTheDocumentedContract(t *testing.T) {
-	doc, err := os.ReadFile("../../docs/json-output.md")
-	if err != nil {
-		t.Fatal(err)
-	}
-	section := string(doc)
-	i := strings.Index(section, "## `deja stats --impact --json`")
-	if i < 0 {
-		t.Fatal("docs/json-output.md does not describe `deja stats --impact --json`")
-	}
-	section = section[i:]
-	if end := strings.Index(section[3:], "\n## "); end > 0 {
-		section = section[:end+3]
-	}
-
-	var out strings.Builder
-	full := usage.ImpactReport{
-		Recalls: 3, Injections: 2, ServedBytes: 100, RawBytes: 1000,
-		ReusedTwice: 1, DejaVuMoments: 1, Since: time.Date(2026, 8, 12, 9, 0, 0, 0, time.UTC),
-	}
-	if err := printImpact(&out, full, 2, true); err != nil {
-		t.Fatal(err)
-	}
-	var emitted map[string]any
-	if err := json.Unmarshal([]byte(out.String()), &emitted); err != nil {
-		t.Fatalf("%v: %s", err, out.String())
-	}
-	for k := range emitted {
-		if !strings.Contains(section, "`"+k+"`") {
-			t.Errorf("--impact --json emits %q, missing from its section of docs/json-output.md", k)
-		}
-	}
-	// And the other way: a key the document names must still be emitted, so a
-	// field that leaves the struct cannot leave the document behind.
-	for _, k := range []string{"recalls", "injections", "served_bytes", "raw_bytes",
-		"reused_twice", "dejavu_moments", "since", "credited_aloud"} {
-		if !strings.Contains(section, "`"+k+"`") {
-			continue
-		}
-		if _, ok := emitted[k]; !ok {
-			t.Errorf("docs/json-output.md names %q, no longer emitted", k)
-		}
-	}
-}
-
-// A machine with only the prompt hook installed never increments `recalls`
-// (recall/context kinds) or `injections` (session starts) — its digests land
-// in `dejavu_moments`. The empty check read those two counters, so the report
-// said nothing was recorded while `deja log`, the stats card and its own JSON
-// all listed the injections (#2303).
-func TestImpactCountsAPromptHookOnlyMachine(t *testing.T) {
-	hermeticEnv(t)
-	dir := index.DefaultDir()
-	for range 5 {
-		usage.RecordDigestInto(dir, usage.KindDejaVu, "<deja-recall>\n  - Session: **a** `1`\n", "agent1", 2, 1160,
-			[]string{"panic", "quaxbolt"}, "r0", "r1")
-	}
-
-	var out bytes.Buffer
-	if err := runStatsImpact(&out, dir, false); err != nil {
-		t.Fatal(err)
-	}
-	got := out.String()
-	if strings.Contains(got, "no recall activity recorded yet") {
-		t.Fatalf("five injections read as nothing recorded:\n%s", got)
-	}
-	if !strings.Contains(got, "déjà vu moments") {
-		t.Errorf("the report does not name what did happen:\n%s", got)
-	}
-	// The closing line divides by what was served — 0 here before the fix,
-	// which reads as "none of 0".
-	if strings.Contains(got, "of 0 ") {
-		t.Errorf("credited-aloud line counts against nothing:\n%s", got)
-	}
-
-	// An untouched machine still says so.
-	hermeticEnv(t)
-	out.Reset()
-	if err := runStatsImpact(&out, index.DefaultDir(), false); err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(out.String(), "no recall activity recorded yet") {
-		t.Errorf("an empty log lost its explanation:\n%s", out.String())
-	}
-}
-
-// A machine served only through the PreToolUse hook: no counter named that
-// door, and the bytes line wanted a raw size the tool event never records, so
-// the report opened and printed two zeros about 945 bytes of served lines
-// (#2309).
-func TestImpactNamesTheToolDoor(t *testing.T) {
-	hermeticEnv(t)
-	dir := index.DefaultDir()
-	for range 4 {
-		usage.RecordResult(dir, usage.KindTool, 236, 1, false)
-	}
-
-	var out bytes.Buffer
-	if err := runStatsImpact(&out, dir, false); err != nil {
-		t.Fatal(err)
-	}
-	got := out.String()
-	if !strings.Contains(got, "4") {
-		t.Errorf("the report never counts the four tool lines:\n%s", got)
-	}
-	if !strings.Contains(got, "944 B") && !strings.Contains(got, "945 B") {
-		t.Errorf("the report never says what was served:\n%s", got)
-	}
-}
-
-// The ratio line still reads as before when both sides are there.
-func TestImpactKeepsTheRatioWhenRawIsKnown(t *testing.T) {
-	hermeticEnv(t)
-	dir := index.DefaultDir()
-	usage.RecordServedSessions(dir, usage.KindRecall, 1000, 2, false, 8000, []string{"a", "b"})
-
-	var out bytes.Buffer
-	if err := runStatsImpact(&out, dir, false); err != nil {
-		t.Fatal(err)
-	}
-	if got := out.String(); !strings.Contains(got, "8× less") {
-		t.Errorf("the distilled ratio is gone:\n%s", got)
 	}
 }
 
@@ -2416,11 +2090,7 @@ func TestASyncedRejectionMarksTheTranscriptItRejects(t *testing.T) {
 	}
 	// What `deja sync export` writes on the machine that made the decision:
 	// the transcript, the note, and the note's correction. Ids are the sender's.
-	recs := strings.Join([]string{
-		`{"harness":"claude","session_id":"src1","project":"proj/p","role":"user","text":"we will cap the connection pool at 20","time":"2026-08-04T17:44:54+03:00"}`,
-		`{"harness":"deja","session_id":"deja-note-claude-src1","project":"proj/p","role":"user","text":"[accepted] capped the pool at 20 (from claude:src1, 2026-08-06)","time":"2026-08-06T17:44:54+03:00"}`,
-		`{"harness":"deja","session_id":"deja-note-claude-src1","project":"proj/p","role":"user","text":"[rejected] reverted: pgbouncer instead (from claude:src1, 2026-08-06)","time":"2026-08-06T17:45:04+03:00"}`,
-	}, "\n") + "\n"
+	recs := `{"harness":"claude","session_id":"src1","project":"proj/p","role":"user","text":"we will cap the connection pool at 20","time":"2026-08-04T17:44:54+03:00","lifecycle":"rejected","lifecycle_note":"reverted: pgbouncer instead","lifecycle_at":"2026-08-06"}` + "\n"
 	if err := os.WriteFile(filepath.Join(batch, "deja-sync-aaaa-1.jsonl"), []byte(recs), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -3963,9 +3633,9 @@ func TestLastSaysWhenASessionIsStampedAhead(t *testing.T) {
 		t.Fatal(err)
 	}
 	ahead, err := json.Marshal(map[string]any{
-		"ts": time.Now().AddDate(1, 0, 0).UTC().Format(time.RFC3339Nano), "kind": "promoted",
-		"session": "claude:s9", "state": "accepted", "project": "app",
-		"title": "a note from next year", "text": "pgbouncer runs in transaction mode",
+		"ts":      time.Now().AddDate(1, 0, 0).UTC().Format(time.RFC3339Nano),
+		"project": "app",
+		"text":    "pgbouncer runs in transaction mode",
 	})
 	if err != nil {
 		t.Fatal(err)

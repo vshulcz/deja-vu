@@ -266,7 +266,11 @@ func runJSONSpec(spec *harness.JSONMCPSpec, uninstall bool) (installResult, erro
 	}
 	note := wres.Note
 	if note == "" {
-		note = replacedEntryNote(wres.PrevEntry, cp.Entry)
+		entry := wres.Entry
+		if entry == nil {
+			entry = cp.Entry
+		}
+		note = replacedEntryNote(wres.PrevEntry, entry)
 		if wres.PreservedDisabled {
 			if note != "" {
 				note += "; "
@@ -280,17 +284,6 @@ func runJSONSpec(spec *harness.JSONMCPSpec, uninstall bool) (installResult, erro
 		Action: wres.Action,
 		Note:   note,
 	}, nil
-}
-
-func runTOMLMCPSpec(path, header, block string, legacyKeys []string, uninstall bool) (installResult, error) {
-	ops, _, _ := newCmdHarnessOps(false)
-	return runTOMLSpec(&harness.TOMLMCPSpec{
-		Path:        path,
-		BlockHeader: header,
-		Block:       block,
-		LegacyKeys:  legacyKeys,
-		Ops:         ops,
-	}, uninstall)
 }
 
 func runTOMLSpec(spec *harness.TOMLMCPSpec, uninstall bool) (installResult, error) {

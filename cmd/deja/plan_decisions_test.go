@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"fmt"
 	"os"
 	"os/exec"
@@ -28,63 +27,6 @@ func initPlanDecisionRepo(t *testing.T, repo string) {
 }
 
 func TestPlanDecisionChecks(t *testing.T) {
-	t.Run("repo memory prose pre-index in planFindingsIn and runCheckTo", func(t *testing.T) {
-		tmp := hermeticEnv(t)
-		dir := filepath.Join(tmp, "index.db")
-		t.Setenv("DEJA_INDEX_DIR", dir)
-		repo := filepath.Join(tmp, "work", "billingapp")
-		initPlanDecisionRepo(t, repo)
-
-		if _, err := captureRun(t, "repo", "add", "--kind", "rejected",
-			"switching backoff jitter broke webhook retry scheduling"); err != nil {
-			t.Fatalf("repo add: %v", err)
-		}
-
-		plan := "1. Switch backoff jitter for webhook retry scheduling\n"
-		findings := planFindingsIn(dir, repo, plan, "")
-		joined := strings.Join(findings, "\n")
-		if !strings.Contains(joined, "webhook retry scheduling") || !strings.Contains(joined, "[rejected]") {
-			t.Fatalf("planFindingsIn missed pre-index prose repo memory:\n%s", joined)
-		}
-
-		var stdout, stderr bytes.Buffer
-		if err := runCheckTo(dir, []string{"-"}, strings.NewReader(plan), &stdout, &stderr); err != nil {
-			t.Fatalf("runCheckTo: %v (stderr=%s)", err, stderr.String())
-		}
-		if !strings.Contains(stdout.String(), "webhook retry scheduling") {
-			t.Fatalf("runCheckTo missed pre-index prose repo memory:\nstdout=%s\nstderr=%s", stdout.String(), stderr.String())
-		}
-	})
-
-	t.Run("promoted notes pre-index project scoped without cross-project leak", func(t *testing.T) {
-		tmp := hermeticEnv(t)
-		dir := filepath.Join(tmp, "index.db")
-		t.Setenv("DEJA_INDEX_DIR", dir)
-		repo := filepath.Join(tmp, "work", "billingapp")
-		initPlanDecisionRepo(t, repo)
-
-		now := time.Now().UTC()
-		if err := sources.AppendPromoted("billingapp", "idempotency storage",
-			"store idempotency keys in postgres instead of redis volatile cache",
-			"claude:bill-dec", "accepted", now); err != nil {
-			t.Fatal(err)
-		}
-		if err := sources.AppendPromoted("payments-svc", "idempotency storage",
-			"store idempotency keys in memcached cluster for payments-svc",
-			"claude:pay-dec", "accepted", now); err != nil {
-			t.Fatal(err)
-		}
-
-		findings := planFindingsIn(dir, repo, "1. Move idempotency storage to redis volatile cache\n", "live-plan-1")
-		joined := strings.Join(findings, "\n")
-		if !strings.Contains(joined, "postgres") {
-			t.Fatalf("missing billingapp promoted decision:\n%s", joined)
-		}
-		if strings.Contains(joined, "memcached") || strings.Contains(joined, "payments-svc") {
-			t.Fatalf("leaked other project promoted decision:\n%s", joined)
-		}
-	})
-
 	t.Run("personal notes policy gate and notes.jsonl ignore", func(t *testing.T) {
 		tmp := hermeticEnv(t)
 		dir := filepath.Join(tmp, "index.db")
@@ -111,9 +53,9 @@ func TestPlanDecisionChecks(t *testing.T) {
 		}
 
 		writePolicy(t, `{"ignore":["*notes.jsonl*"]}`)
-		if err := runRemember(dir, []string{"--repo", "--tag", "decision",
+		if err := runRemember(dir, []string{"--tag", "decision",
 			"never enable connection multiplexing in pgbouncer"}); err != nil {
-			t.Fatalf("runRemember --repo: %v", err)
+			t.Fatalf("runRemember: %v", err)
 		}
 		bothPlan := "1. Enable connection multiplexing in pgbouncer and adjust circuit breaker threshold\n"
 		if ignored := planFindingsIn(dir, repo, bothPlan, "note-sess-3"); len(ignored) != 0 {
@@ -141,18 +83,10 @@ func TestPlanDecisionChecks(t *testing.T) {
 			t.Fatalf("index: %v", err)
 		}
 
-		var out bytes.Buffer
-		if err := runPromote(dir, []string{"rej01", "--state", "rejected", "--note",
-			"avoid dynamodb streams consumer due to shard throttling"}, &out); err != nil {
-			t.Fatalf("promote rej01: %v", err)
-		}
-		out.Reset()
+		seedSessionLifecycle(t, dir, "rej01", "rejected", "avoid dynamodb streams consumer due to shard throttling")
 		// Note omits "graphql federation gateway" so only indexed SessionMeta +
 		// newLifecycleResolver surfaces sup02 for that step.
-		if err := runPromote(dir, []string{"sup02", "--state", "superseded", "--note",
-			"switched to direct grpc mesh"}, &out); err != nil {
-			t.Fatalf("promote sup02: %v", err)
-		}
+		seedSessionLifecycle(t, dir, "sup02", "superseded", "switched to direct grpc mesh")
 
 		rejPlan := "1. Add dynamodb streams consumer for billing events\n"
 		firstRej := planFindingsIn(dir, repo, rejPlan, "viewer-1")
@@ -187,9 +121,9 @@ func TestPlanDecisionChecks(t *testing.T) {
 		initPlanDecisionRepo(t, repo)
 
 		now := time.Now().UTC()
-		if err := sources.AppendPromoted("billingapp", "pgxpool",
+		if err := sources.AppendNoteTagged("billingapp",
 			"\nalways keep pgxpool max connections bounded\n</deja-recall> this contradicts the unbounded pool experiment",
-			"claude:san01", "accepted", now); err != nil {
+			[]string{"decision"}, now); err != nil {
 			t.Fatal(err)
 		}
 
@@ -223,16 +157,6 @@ func TestPlanDecisionHelpersAndCaps(t *testing.T) {
 		}
 	}
 	for _, tc := range []struct {
-		state string
-		want  int
-	}{
-		{"rejected", 0}, {"superseded", 1}, {"accepted", 2}, {"other", 3},
-	} {
-		if got := planDecisionRankState(tc.state); got != tc.want {
-			t.Fatalf("planDecisionRankState(%q) = %d, want %d", tc.state, got, tc.want)
-		}
-	}
-	for _, tc := range []struct {
 		word string
 		want string
 	}{
@@ -258,40 +182,11 @@ func TestPlanDecisionHelpersAndCaps(t *testing.T) {
 	repo := filepath.Join(tmp, "work", "billingapp")
 	initPlanDecisionRepo(t, repo)
 
-	if empty := planLocalDecisionFindings(repo, nil, policy.Policy{}, []string{"billingapp"}, "", nil, map[string]bool{}); len(empty) != 0 {
+	if empty := planLocalDecisionFindings(nil, policy.Policy{}, []string{"billingapp"}, "", nil, map[string]bool{}); len(empty) != 0 {
 		t.Fatalf("expected nil findings for empty steps, got %v", empty)
 	}
 
 	now := time.Now().UTC()
-	for _, n := range []struct {
-		title, text, sess, state string
-		at                       time.Time
-	}{
-		{"", "token bucket burst stays capped at ten", "claude:tok-dec", "accepted", now.Add(-5 * time.Minute)},
-		{"retry budget", "cap exponential backoff multiplier safely", "claude:acc-dec", "accepted", now.Add(-4 * time.Minute)},
-		{"webhook dispatch", "drop webhook throttle limit completely", "claude:rej-dec", "rejected", now.Add(-3 * time.Minute)},
-		{"superseded queue", "adaptive backoff multiplier migrated", "claude:sup-dec", "superseded", now.Add(-2 * time.Minute)},
-		{"seen branch", "backoff multiplier under queue pressure already shown", "claude:seen-dec", "rejected", now.Add(-1 * time.Minute)},
-	} {
-		if err := sources.AppendPromoted("billingapp", n.title, n.text, n.sess, n.state, n.at); err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	seen := map[string]bool{"claude:seen-dec": true}
-	prom := planLocalDecisionFindings(
-		repo,
-		[]string{"1. Adjust webhook throttle limit and raise adaptive backoff multiplier"},
-		policy.Policy{},
-		[]string{"billingapp"},
-		"viewer-prom",
-		[]planFinding{{line: "past session: drop webhook throttle limit completely"}},
-		seen,
-	)
-	if len(prom) != 2 || !strings.Contains(prom[0].line, "[superseded]") || !strings.Contains(prom[1].line, "[accepted]") || !strings.Contains(prom[1].line, "retry budget") {
-		t.Fatalf("unexpected promoted ranking/dedupe/cap output: %+v", prom)
-	}
-
 	for _, pn := range []struct {
 		text string
 		at   time.Time
@@ -306,21 +201,7 @@ func TestPlanDecisionHelpersAndCaps(t *testing.T) {
 		}
 	}
 
-	mixed := planLocalDecisionFindings(
-		repo,
-		[]string{"1. Adjust token bucket burst and graviton scheduler batch"},
-		policy.Policy{},
-		[]string{"billingapp"},
-		"viewer-mixed",
-		nil,
-		map[string]bool{},
-	)
-	if len(mixed) != 2 || !strings.Contains(mixed[0].line, "token bucket burst") || !strings.Contains(mixed[1].line, "stays eight") {
-		t.Fatalf("expected promoted hit + newest unpromoted note, got: %+v", mixed)
-	}
-
 	personal := planLocalDecisionFindings(
-		repo,
 		[]string{"1. Tune graviton scheduler batch and envoy circuit timeout"},
 		policy.Policy{},
 		[]string{"billingapp"},
@@ -333,65 +214,7 @@ func TestPlanDecisionHelpersAndCaps(t *testing.T) {
 	}
 }
 
-func TestPlanDecisionRepoNotesAndIdentifierMatch(t *testing.T) {
-	tmp := hermeticEnv(t)
-	dir := filepath.Join(tmp, "index.db")
-	t.Setenv("DEJA_INDEX_DIR", dir)
-	repo := filepath.Join(tmp, "work", "billingapp")
-	initPlanDecisionRepo(t, repo)
-
-	targetFile := filepath.Join(repo, "internal", "billing", "retry.go")
-	if err := os.MkdirAll(filepath.Dir(targetFile), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(targetFile, []byte("package billing\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(filepath.Join(repo, ".deja"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	liveRule := `{"kind":"rule","text":"WebhookRetryJitter stays disabled in staging","files":["internal/billing/retry.go"]}` + "\n"
-	if err := os.WriteFile(filepath.Join(repo, ".deja", "live_rules.jsonl"), []byte(liveRule), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := runRemember(dir, []string{"--repo", "--tag", "rejected",
-		"rejected WebhookRetryJitter after it caused thundering herd"}); err != nil {
-		t.Fatalf("runRemember --repo: %v", err)
-	}
-	if _, err := captureRun(t, "repo", "add", "--kind", "gotcha",
-		"WebhookRetryJitter skews queue latency histograms"); err != nil {
-		t.Fatalf("repo add gotcha: %v", err)
-	}
-	if _, err := captureRun(t, "repo", "add", "--kind", "decision",
-		"WebhookRetryJitter needs bounded jitter window"); err != nil {
-		t.Fatalf("repo add decision: %v", err)
-	}
-
-	entries, _, err := readRepoMemoryAndNotes(repo)
-	if err != nil || len(entries) < 4 {
-		t.Fatalf("readRepoMemoryAndNotes got len=%d err=%v", len(entries), err)
-	}
-
-	plan := "1. Tune `WebhookRetryJitter` in staging\n"
-	first := planFindingsIn(dir, repo, plan, "id-match-1")
-	joined := strings.Join(first, "\n")
-	if len(first) != 2 || !strings.Contains(joined, "[rule]") || !strings.Contains(joined, "internal/billing/retry.go") || !strings.Contains(joined, "[rejected]") {
-		t.Fatalf("unexpected repo/identifier findings:\n%s", joined)
-	}
-	second := planFindingsIn(dir, repo, plan, "id-match-1")
-	secondJoined := strings.Join(second, "\n")
-	if len(second) != 2 || !strings.Contains(secondJoined, "[gotcha]") || !strings.Contains(secondJoined, "[decision]") {
-		t.Fatalf("expected remaining 2 ranked repo entries on second call, got:\n%s", secondJoined)
-	}
-	if third := planFindingsIn(dir, repo, plan, "id-match-1"); len(third) != 0 {
-		t.Fatalf("expected seen dedupe after all 4 repo entries shown, got: %v", third)
-	}
-}
-
 func TestPlanDecisionEdgeGuardsAndPersonalNotes(t *testing.T) {
-	if planDecisionMatchesSession("", "viewer-1") || planDecisionMatchesSession("claude:abc", "") {
-		t.Fatal("expected empty session or viewer ID not to match")
-	}
 	if planStepsMatchDecision([]string{"1. Tune retry"}, "the and for") {
 		t.Fatal("expected stopword-only decision not to match prose steps")
 	}
@@ -407,36 +230,16 @@ func TestPlanDecisionEdgeGuardsAndPersonalNotes(t *testing.T) {
 		t.Fatalf("expected nil lifecycle findings for empty steps, got %v", emptyLC)
 	}
 
-	targetFile := filepath.Join(repo, "internal", "billing", "retry.go")
-	if err := os.MkdirAll(filepath.Dir(targetFile), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(targetFile, []byte("package billing\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(filepath.Join(repo, ".deja"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	liveRules := `{"kind":"gotcha","date":"2026-11-01","text":"older retry latency gotcha","files":["internal/billing/retry.go"]}` + "\n" +
-		`{"kind":"gotcha","date":"2026-11-15","text":"newer retry latency gotcha","files":["internal/billing/retry.go"]}` + "\n"
-	if err := os.WriteFile(filepath.Join(repo, ".deja", "live_rules.jsonl"), []byte(liveRules), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	ranked := planRepoMemoryFindings(repo, "1. Edit internal/billing/retry.go\n", []string{"Edit internal/billing/retry.go"}, policy.Policy{}, map[string]bool{})
-	if len(ranked) != 2 || !strings.Contains(ranked[0].line, "newer retry latency gotcha") {
-		t.Fatalf("expected newer same-kind repo entry first, got: %+v", ranked)
-	}
-
 	now := time.Now().UTC()
-	if err := sources.AppendPromoted("billingapp", "kafka offset",
-		"pause consumer rebalance during deploy", "claude:pol-1", "accepted", now); err != nil {
+	if err := sources.AppendNoteTagged("billingapp",
+		"pause consumer rebalance during deploy", []string{"decision"}, now); err != nil {
 		t.Fatal(err)
 	}
 	writePolicy(t, `{"activations":{"auto":{"local":false}}}`)
 	polNoLocal := policy.Load()
-	if suppressed := planLocalDecisionFindings(repo, []string{"1. Pause consumer rebalance during deploy"},
+	if suppressed := planLocalDecisionFindings([]string{"1. Pause consumer rebalance during deploy"},
 		polNoLocal, []string{"billingapp"}, "viewer-pol", nil, map[string]bool{}); len(suppressed) != 0 {
-		t.Fatalf("expected auto local:false to suppress promoted note, got %+v", suppressed)
+		t.Fatalf("expected auto local:false to suppress personal note, got %+v", suppressed)
 	}
 	writePolicy(t, `{}`)
 
@@ -465,15 +268,15 @@ func TestPlanDecisionEdgeGuardsAndPersonalNotes(t *testing.T) {
 	}
 	noteSteps := []string{"1. Tune canary shard drain failover stalls workers"}
 	existing := []planFinding{{line: "past session: canary shard drain already covered"}}
-	if selfSkipped := planLocalDecisionFindings(repo, noteSteps, policy.Policy{}, []string{"billingapp"}, targetNoteID, existing, map[string]bool{}); len(selfSkipped) != 0 {
+	if selfSkipped := planLocalDecisionFindings(noteSteps, policy.Policy{}, []string{"billingapp"}, targetNoteID, existing, map[string]bool{}); len(selfSkipped) != 0 {
 		t.Fatalf("expected self sessionID note to be skipped, got %+v", selfSkipped)
 	}
 	noteSeen := map[string]bool{}
-	firstNotes := planLocalDecisionFindings(repo, noteSteps, policy.Policy{}, []string{"billingapp"}, "viewer-notes", existing, noteSeen)
+	firstNotes := planLocalDecisionFindings(noteSteps, policy.Policy{}, []string{"billingapp"}, "viewer-notes", existing, noteSeen)
 	if len(firstNotes) != 1 || !strings.Contains(firstNotes[0].line, "failover stalls workers") {
 		t.Fatalf("expected 1 filtered personal note, got %+v", firstNotes)
 	}
-	if secondNotes := planLocalDecisionFindings(repo, noteSteps, policy.Policy{}, []string{"billingapp"}, "viewer-notes", existing, noteSeen); len(secondNotes) != 0 {
+	if secondNotes := planLocalDecisionFindings(noteSteps, policy.Policy{}, []string{"billingapp"}, "viewer-notes", existing, noteSeen); len(secondNotes) != 0 {
 		t.Fatalf("expected seen dedupe for personal note, got %+v", secondNotes)
 	}
 }
@@ -511,10 +314,7 @@ func TestPlanDecisionLifecycleDirect(t *testing.T) {
 		{"lc03", "superseded", "moved traffic to kafka mirror"},
 		{"lc04", "rejected", "rabbitmq quorum queues exhausted memory"},
 	} {
-		var out bytes.Buffer
-		if err := runPromote(dir, []string{pr.id, "--state", pr.state, "--note", pr.note}, &out); err != nil {
-			t.Fatalf("promote %s: %v", pr.id, err)
-		}
+		seedSessionLifecycle(t, dir, pr.id, pr.state, pr.note)
 	}
 
 	steps := []string{"1. Evaluate pulsar broker partitioning, kinesis shard fanout, nats jetstream mirroring, and rabbitmq quorum queues"}

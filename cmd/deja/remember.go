@@ -4,8 +4,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
+	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/vshulcz/deja-vu/internal/index"
@@ -42,31 +45,104 @@ func noteIndexNarration(dir string) io.Writer {
 	return os.Stderr
 }
 
-func runRemember(dir string, args []string) error {
-	var text, project string
-	var tags []string
-	toRepo := false
+type rememberCmdOpts struct {
+	text     string
+	project  string
+	scopeRaw string
+	kind     string
+	topic    string
+	body     string
+	teamID   string
+	tags     []string
+}
+
+func nextRememberFlagVal(args []string, idx *int, flag string) (string, error) {
+	if *idx+1 >= len(args) || strings.TrimSpace(args[*idx+1]) == "" {
+		return "", fmt.Errorf("remember: %s needs value", flag)
+	}
+	*idx++
+	return args[*idx], nil
+}
+
+func applyRememberFlag(args []string, idx *int, opts *rememberCmdOpts) (handled bool, err error) {
+	switch args[*idx] {
+	case "--project":
+		v, flagErr := nextRememberFlagVal(args, idx, "--project")
+		if flagErr != nil {
+			return true, flagErr
+		}
+		opts.project = v
+		return true, nil
+	case "--tag":
+		v, flagErr := nextRememberFlagVal(args, idx, "--tag")
+		if flagErr != nil {
+			return true, flagErr
+		}
+		opts.tags = append(opts.tags, v)
+		return true, nil
+	case "--scope":
+		v, flagErr := nextRememberFlagVal(args, idx, "--scope")
+		if flagErr != nil {
+			return true, flagErr
+		}
+		opts.scopeRaw = v
+		return true, nil
+	case "--kind":
+		v, flagErr := nextRememberFlagVal(args, idx, "--kind")
+		if flagErr != nil {
+			return true, flagErr
+		}
+		opts.kind = v
+		return true, nil
+	case "--topic":
+		v, flagErr := nextRememberFlagVal(args, idx, "--topic")
+		if flagErr != nil {
+			return true, flagErr
+		}
+		opts.topic = v
+		return true, nil
+	case "--body":
+		v, flagErr := nextRememberFlagVal(args, idx, "--body")
+		if flagErr != nil {
+			return true, flagErr
+		}
+		if v == "-" {
+			raw, readErr := io.ReadAll(os.Stdin)
+			if readErr != nil {
+				return true, readErr
+			}
+			v = string(raw)
+		}
+		opts.body = v
+		return true, nil
+	case "--team":
+		v, flagErr := nextRememberFlagVal(args, idx, "--team")
+		if flagErr != nil {
+			return true, flagErr
+		}
+		opts.teamID = v
+		return true, nil
+	case framedFlag:
+		return true, nil
+	}
+	return false, nil
+}
+
+func parseRememberArgs(args []string) (rememberCmdOpts, error) {
+	var opts rememberCmdOpts
 	afterDashDash := false
-	args = splitKnownValueFlags(args, "--project", "--tag")
-	for i := 0; i < len(args); i++ {
+	args = splitKnownValueFlags(args, "--project", "--tag", "--scope", "--kind", "--topic", "--body", "--team")
+	i := 0
+	for i < len(args) {
 		if !afterDashDash {
-			if args[i] == "--repo" {
-				toRepo = true
-				continue
+			if err := retiredFlagError("remember", args[i]); err != nil {
+				return opts, err
 			}
-			if args[i] == "--project" {
-				if i+1 >= len(args) || strings.TrimSpace(args[i+1]) == "" {
-					return errors.New("remember: --project needs value")
-				}
-				project = args[i+1]
-				i++
-				continue
+			handled, err := applyRememberFlag(args, &i, &opts)
+			if err != nil {
+				return opts, err
 			}
-			if args[i] == "--tag" {
-				if i+1 >= len(args) || strings.TrimSpace(args[i+1]) == "" {
-					return errors.New("remember: --tag needs value")
-				}
-				tags = append(tags, args[i+1])
+			if handled {
 				i++
 				continue
 			}
@@ -75,30 +151,74 @@ func runRemember(dir string, args []string) error {
 			// words begin with a dash was otherwise refused as a flag.
 			if args[i] == "--" {
 				if i+1 >= len(args) {
-					return errors.New("remember: text required — deja remember \"the note\"")
+					return opts, errors.New("remember: text required — deja remember \"the note\"")
 				}
 				afterDashDash = true
+				i++
 				continue
 			}
 			if strings.HasPrefix(args[i], "-") {
-				return unknownFlag("remember", args[i], rememberFlags)
+				return opts, unknownFlag("remember", args[i], rememberFlags)
 			}
 		}
-		if text != "" {
-			return errors.New("remember: expected one text argument — quote the note: deja remember \"the whole note\"")
+		if opts.text != "" {
+			return opts, errors.New("remember: expected one text argument — quote the note: deja remember \"the whole note\"")
 		}
 		if strings.TrimSpace(args[i]) == "" {
-			return errors.New("remember: text required — deja remember \"the note\"")
+			return opts, errors.New("remember: text required — deja remember \"the note\"")
 		}
-		text = args[i]
+		opts.text = args[i]
+		i++
 	}
-	if strings.TrimSpace(text) == "" {
-		return errors.New("remember: text required — deja remember \"the note\"")
+	if strings.TrimSpace(opts.text) == "" {
+		return opts, errors.New("remember: text required — deja remember \"the note\"")
 	}
-	if strings.TrimSpace(project) == "" {
-		cwd, err := os.Getwd()
+	return opts, nil
+}
+
+func runRemember(dir string, args []string) error {
+	opts, parseErr := parseRememberArgs(args)
+	if parseErr != nil {
+		return parseErr
+	}
+	text, project, scopeRaw, kind, topic, body, teamID, tags := opts.text, opts.project, opts.scopeRaw, opts.kind, opts.topic, opts.body, opts.teamID, opts.tags
+	cwd := howCwd()
+	resolvedScope, err := resolveRememberScope(cwd, scopeRaw, teamID)
+	if err != nil {
+		return err
+	}
+	if resolvedScope == "team" {
+		if len(tags) > 0 {
+			return errors.New("remember: --tag cannot be used with --scope team; use --kind or --topic")
+		}
+		accessProject := strings.TrimSpace(project)
+		if accessProject == "" && cwd != "" {
+			accessProject = sources.ClaudeProjectName(cwd)
+		}
+		if err := checkCLIAccess(dir, "write", accessProject); err != nil {
+			return err
+		}
+		res, entry, err := rememberTeamCard(dir, cwd, text, project, kind, topic, body, teamID)
 		if err != nil {
 			return err
+		}
+		if res.Queued {
+			fmt.Fprintf(os.Stdout, "deja: queued team %s card team:%s for approval (%s)\n", res.Event.Kind, res.Event.ID, entry.ID)
+			return nil
+		}
+		fmt.Fprintf(os.Stdout, "deja: remembered team %s card team:%s (%s)\n", res.Event.Kind, res.Event.ID, entry.ID)
+		return nil
+	}
+	if strings.TrimSpace(kind) != "" || strings.TrimSpace(topic) != "" || strings.TrimSpace(body) != "" || strings.TrimSpace(teamID) != "" {
+		return errors.New("remember: --kind, --topic, --body, and --team require --scope team")
+	}
+	if strings.TrimSpace(project) == "" {
+		if cwd == "" {
+			wd, err := os.Getwd()
+			if err != nil {
+				return err
+			}
+			cwd = wd
 		}
 		project = sources.ClaudeProjectName(cwd)
 	}
@@ -106,24 +226,7 @@ func runRemember(dir string, args []string) error {
 	if err := checkCLIAccess(dir, "write", project); err != nil {
 		return err
 	}
-	if toRepo {
-		cwd, err := os.Getwd()
-		if err != nil {
-			return err
-		}
-		repoRoot := sources.NotesRepoRoot(cwd)
-		masked, err := sources.AppendRepoNoteTagged(repoRoot, project, text, tags, now)
-		if err != nil {
-			if errors.Is(err, sources.ErrNoteExists) {
-				fmt.Fprintf(os.Stderr, "deja: already remembered under %s (.deja/notes.jsonl)\n", projectForEcho(project))
-				return nil
-			}
-			return notesWriteError(err)
-		}
-		if masked > 0 {
-			fmt.Fprintf(os.Stderr, "deja: %d secret%s masked in .deja/notes.jsonl. pattern redaction is a floor — review before committing; rotate anything that leaked.\n", masked, pluralS(masked))
-		}
-	} else if err := sources.AppendNoteTagged(project, text, tags, now); err != nil {
+	if err := sources.AppendNoteTagged(project, text, tags, now); err != nil {
 		if errors.Is(err, sources.ErrNoteExists) {
 			fmt.Fprintf(os.Stderr, "deja: already remembered under %s\n", projectForEcho(project))
 			return nil
@@ -144,7 +247,7 @@ func runRemember(dir string, args []string) error {
 	// path. Name the restore command rather than lose the line quietly.
 	dayNote := "deja-" + now.Local().Format("2006-01-02") + "-" + strings.TrimSpace(project)
 	if index.Tombstoned("deja:" + dayNote) {
-		fmt.Fprint(os.Stderr, tombstoneHint("it is written", dayNote))
+		fmt.Fprint(os.Stderr, tombstoneHint(dayNote))
 	}
 	suffix := ""
 	if norm := sources.NormalizeTags(tags); len(norm) > 0 {
@@ -155,4 +258,69 @@ func runRemember(dir string, args []string) error {
 	}
 	fmt.Fprintf(os.Stdout, "deja: remembered under %s%s%s\n", projectForEcho(project), suffix, later)
 	return nil
+}
+
+func notesWriteError(err error) error {
+	if err == nil {
+		return nil
+	}
+	if dir := filepath.Dir(sources.NotesFile()); !dirExists(dir) {
+		return fmt.Errorf("cannot write %s — %s is not there; the disk it lives on may have been unmounted", sources.NotesFile(), dir)
+	}
+	if errors.Is(err, fs.ErrPermission) {
+		return fmt.Errorf("cannot write %s — check that file and its directory's permissions, or set DEJA_NOTES_FILE somewhere writable", sources.NotesFile())
+	}
+	if reason := writeFailureReason(err); reason != err.Error() {
+		return fmt.Errorf("cannot write %s — %s", sources.NotesFile(), reason)
+	}
+	return err
+}
+
+func trimRunes(s string, n int) string {
+	s = strings.Join(strings.Fields(s), " ")
+	r := []rune(s)
+	if len(r) <= n {
+		return s
+	}
+	return string(r[:n]) + "…"
+}
+
+func firstLine(s string) string {
+	if i := strings.IndexByte(s, '\n'); i > 0 {
+		s = s[:i]
+	}
+	return trimRunes(s, 80)
+}
+
+func exportFailureReason(err error) string {
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return "its directory does not exist"
+	case strings.Contains(err.Error(), "is a directory"):
+		return "that path is a directory"
+	}
+	return writeFailureReason(err)
+}
+
+// dirExists reports whether p is there as a directory. A path whose directory
+// is gone is not a permission problem, whatever errno the platform picks.
+func dirExists(p string) bool {
+	fi, err := os.Stat(p)
+	return err == nil && fi.IsDir()
+}
+
+// writeFailureReason words why a write did not happen, in the same vocabulary
+// everywhere.
+func writeFailureReason(err error) string {
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return "its directory does not exist"
+	case errors.Is(err, fs.ErrPermission):
+		return "permission denied"
+	case errors.Is(err, syscall.ENOSPC):
+		return "no space left on that disk"
+	case errors.Is(err, syscall.EIO), errors.Is(err, syscall.ENXIO), errors.Is(err, syscall.ENODEV):
+		return "that disk is not reachable"
+	}
+	return err.Error()
 }

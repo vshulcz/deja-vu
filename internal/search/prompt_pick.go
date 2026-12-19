@@ -345,7 +345,7 @@ func (p *PromptPicker) strongNativeTerms() []string {
 	filtered := strongNative[:0]
 	for _, t := range strongNative {
 		low := strings.ToLower(t)
-		if p.SelfProjectWords[low] || isHexHashLike(low) {
+		if p.SelfProjectWords[low] || IsHexHashLike(low) {
 			continue
 		}
 		filtered = append(filtered, t)
@@ -801,7 +801,7 @@ func RareTerms(terms []string, idfOf map[string]float64, floor float64) []string
 func NamedLeadTerms(terms []string, idfOf map[string]float64, topIDF float64) []string {
 	var named []string
 	for _, t := range IdentifyingTerms(terms, idfOf, topIDF) {
-		if isAllDigitsWord(t) {
+		if IsAllDigitsWord(t) {
 			continue
 		}
 		if SymbolShaped(t) || LatinWord(t) {
@@ -943,7 +943,8 @@ func matchedWords(s model.Session, terms []string) map[string]bool {
 	return words
 }
 
-func isHexHashLike(t string) bool {
+// IsHexHashLike reports whether t looks like a hex digest or commit prefix.
+func IsHexHashLike(t string) bool {
 	if len(t) < 6 || len(t) > 64 {
 		return false
 	}
@@ -961,7 +962,8 @@ func isHexHashLike(t string) bool {
 	return hasDigit || len(t) >= 12
 }
 
-func isAllDigitsWord(s string) bool {
+// IsAllDigitsWord reports whether s is non-empty and consists solely of ASCII digits.
+func IsAllDigitsWord(s string) bool {
 	if s == "" {
 		return false
 	}

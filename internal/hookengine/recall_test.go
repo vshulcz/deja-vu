@@ -26,6 +26,9 @@ func TestSealRecallIdempotentAndUserRuleAware(t *testing.T) {
 	if twice := SealRecall(sealed); twice != sealed {
 		t.Fatalf("SealRecall(SealRecall(plain)) not idempotent:\ngot:  %q\nwant: %q", twice, sealed)
 	}
+	if padded := SealRecall("  \n" + sealed + "\t  "); padded != sealed {
+		t.Fatalf("SealRecall(whitespace-padded sealed plain) did not normalize:\ngot:  %q\nwant: %q", padded, sealed)
+	}
 
 	withRule := evidence.LabelUserRule + " always run go test ./internal/..."
 	sealedRule := SealRecall(withRule)
@@ -34,6 +37,9 @@ func TestSealRecallIdempotentAndUserRuleAware(t *testing.T) {
 	}
 	if twice := SealRecall(sealedRule); twice != sealedRule {
 		t.Fatalf("SealRecall(SealRecall(rule)) not idempotent:\ngot:  %q\nwant: %q", twice, sealedRule)
+	}
+	if paddedRule := SealRecall("\n\t" + sealedRule + "  "); paddedRule != sealedRule {
+		t.Fatalf("SealRecall(whitespace-padded sealed rule) did not normalize:\ngot:  %q\nwant: %q", paddedRule, sealedRule)
 	}
 
 	if got := SealRecall("   \n\t "); got != "   \n\t " {

@@ -681,26 +681,6 @@ func halvedStore(t *testing.T) {
 	}
 }
 
-// The brief is the first screen anyone sees, and it counted the whole manifest
-// while its own `recent` rows three lines below showed only what recall serves
-// — and dated its range to a day no servable session was worked on (#2650).
-func TestBriefCountsWhatRecallCanServe(t *testing.T) {
-	halvedStore(t)
-	out, err := captureRun(t, "brief")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(out, "30 session") {
-		t.Fatalf("the brief counts sessions the ignore rule keeps out:\n%s", out)
-	}
-	if !strings.Contains(out, "10 session") {
-		t.Fatalf("the brief does not count what recall can serve:\n%s", out)
-	}
-	if strings.Contains(out, "Jul 2 2026") {
-		t.Fatalf("the range covers a day only ignored sessions were worked on:\n%s", out)
-	}
-}
-
 // The same rule for the span count, which sat on a screen already reporting the
 // filtered session count one line above.
 func TestStatsCountsSpansItCouldRestore(t *testing.T) {
@@ -822,6 +802,7 @@ func hermeticEnv(t *testing.T) string {
 	t.Setenv("DEJA_QWEN_ROOT", filepath.Join(tmp, "qwen"))
 	t.Setenv("DEJA_GIGACODE_ROOT", filepath.Join(tmp, "gigacode"))
 	t.Setenv("GIGACODE_HOME", "")
+	t.Setenv("GIGACODE_CLI_ROOT", "")
 	t.Setenv("GIGACODE_CLI", "")
 	t.Setenv("GIGACODE_PACKAGED_LAUNCH", "")
 	t.Setenv("DEJA_QODER_ROOT", filepath.Join(tmp, "qoder"))
@@ -955,7 +936,7 @@ func TestInstallWriteAndJSONEdges(t *testing.T) {
 	if made, err := backupOnce(filepath.Join(dir, "missing")); err != nil || made {
 		t.Fatal(err)
 	}
-	if _, _, err := updateOpencodeJSON([]byte(`{"mcp":`), "", "/bin/deja", false); err == nil {
+	if _, err := updateOpencodeJSON([]byte(`{"mcp":`), "", "/bin/deja"); err == nil {
 		t.Fatal("expected malformed opencode json error")
 	}
 	if b, _, err := updateOpencodeJSONC([]byte("{}\n"), "/bin/deja", true); err != nil || string(b) != "{}\n" {
@@ -1018,9 +999,6 @@ func TestShareDigestBudgetNoiseAndRunErrors(t *testing.T) {
 	printSanitized(&b, "no newline")
 	if !strings.HasSuffix(b.String(), "\n") {
 		t.Fatalf("printSanitized no newline = %q", b.String())
-	}
-	if err := runShare(index.DefaultDir(), []string{"missing"}, io.Discard); err == nil || !strings.Contains(err.Error(), "no session matches") {
-		t.Fatalf("runShare missing err = %v", err)
 	}
 }
 
@@ -1155,14 +1133,14 @@ func TestMainHelpersFallbackAndSourcesBranches(t *testing.T) {
 		t.Fatalf("symlink pathSize = %d", got)
 	}
 	// A file where the index directory belongs is refused rather than deleted
-	// (#3610), and warmup is where someone asks for the build — so it says so
+	// (#3610), and index is where someone asks for the build — so it says so
 	// instead of exiting quietly on a path no build can use.
-	out, err := captureRun(t, "warmup")
+	out, err := captureRun(t, "index")
 	if err == nil || !strings.Contains(err.Error(), "is a file, not a directory") {
-		t.Fatalf("warmup with bad index out=%q err=%v", out, err)
+		t.Fatalf("index with bad index out=%q err=%v", out, err)
 	}
 	if out != "" {
-		t.Fatalf("warmup with bad index printed %q", out)
+		t.Fatalf("index with bad index printed %q", out)
 	}
 }
 
@@ -1188,9 +1166,6 @@ func TestMCPRecallAndProgressBranches(t *testing.T) {
 
 func TestRunDispatchAdditionalCommands(t *testing.T) {
 	withTempStores(t)
-	if out, err := captureRun(t, "warmup"); err != nil || out != "" {
-		t.Fatalf("warmup out=%q err=%v", out, err)
-	}
 	if out, err := captureRun(t, "statusline"); err != nil || !strings.Contains(out, "deja ·") {
 		t.Fatalf("statusline out=%q err=%v", out, err)
 	}
@@ -2252,15 +2227,6 @@ export * from './more';
 func TestCoverageHelpersWIPAndInstall(t *testing.T) {
 	t.Parallel()
 
-	if got := wipLineForScreen("plain status line", false, 40); got == "" {
-		t.Fatal("expected non-empty plain wip line")
-	}
-	if got := wipLineForScreen("Decision: keep JWT stateless with sliding expiry window", false, 36); !strings.Contains(got, "Decision:") {
-		t.Fatalf("unexpected labeled wip line: %q", got)
-	}
-	if got := wipLineForScreen("Decision: keep JWT stateless with sliding expiry window", true, 36); !strings.Contains(got, statBold) {
-		t.Fatalf("expected bold ANSI label in color mode: %q", got)
-	}
 	if got := safeWIPLine("ok\x1b[31mred\x1b[0m line"); strings.Contains(got, "\x1b") {
 		t.Fatalf("safeWIPLine leaked ANSI escape: %q", got)
 	}
@@ -3267,9 +3233,7 @@ func TestCtxByIDSaysTheDecisionWasTakenBack(t *testing.T) {
 	if err := index.Ensure(dir, "", false, nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := captureRun(t, "promote", "aaaa0001", "--state", "rejected", "--note", "backed out, the pool was not the problem"); err != nil {
-		t.Fatal(err)
-	}
+	seedSessionLifecycle(t, dir, "aaaa0001", "rejected", "backed out, the pool was not the problem")
 
 	out, err := captureRun(t, "ctx", "aaaa0001")
 	if err != nil {
@@ -3355,9 +3319,7 @@ func TestCtxDoesNotServeARejectedSession(t *testing.T) {
 	if err := index.Ensure(dir, "", false, nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := captureRun(t, "promote", "newdec", "--state", "rejected", "--note", "rolled back, three stands"); err != nil {
-		t.Fatal(err)
-	}
+	seedSessionLifecycle(t, "", "newdec", "rejected", "rolled back, three stands")
 
 	out := captureStdout(t, func() {
 		if err := cmdCtx(dir, []string{"retry", "budget"}); err != nil {
@@ -3470,12 +3432,7 @@ func TestCtxCarriesTheWholeDecisionChain(t *testing.T) {
 	if err := index.Ensure(dir, "", false, nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := captureRun(t, "promote", "w25", "--state", "accepted", "--note", "the pool cap is 200"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := captureRun(t, "promote", "w25", "--state", "rejected", "--note", "rolled back, the cap stays at 20"); err != nil {
-		t.Fatal(err)
-	}
+	seedSessionLifecycle(t, "", "w25", "rejected", "rolled back, the cap stays at 20")
 
 	out, err := captureRun(t, "ctx", "pool cap")
 	if err != nil {
@@ -3484,10 +3441,10 @@ func TestCtxCarriesTheWholeDecisionChain(t *testing.T) {
 	if !strings.Contains(out, "rolled back") {
 		t.Errorf("ctx dropped the correction that reverses the decision:\n%s", out)
 	}
-	if !strings.Contains(out, "the pool cap is 200") {
+	if !strings.Contains(out, "we raised the pool cap to 200") {
 		t.Errorf("ctx dropped the decision being corrected:\n%s", out)
 	}
-	if strings.Index(out, "rolled back") > strings.Index(out, "the pool cap is 200") {
+	if strings.Index(out, "rolled back") > strings.Index(out, "we raised the pool cap to 200") {
 		t.Errorf("the withdrawal is below the decision it takes back:\n%s", out)
 	}
 
@@ -3687,104 +3644,6 @@ func TestCursorPluginBridgeStandsDownForClaudeAuto(t *testing.T) {
 	}
 	if got := run(); got != "" {
 		t.Fatalf("with claude-auto wired the bridge printed %q, want nothing", got)
-	}
-}
-
-// writeDeadHookFixture wires Claude Code's settings at a binary that is not
-// there and returns the path it names.
-func writeDeadHookFixture(t *testing.T, tmp string) string {
-	t.Helper()
-	gone := filepath.Join(tmp, "Cellar", "deja-vu", "0.19.3", "bin", "deja")
-	path := filepath.Join(sources.ClaudeConfigDir(), "settings.json")
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	settings := map[string]any{"hooks": map[string]any{
-		"SessionStart": []any{map[string]any{"hooks": []any{
-			map[string]any{"type": "command", "command": gone + " hook-context"},
-		}}},
-	}}
-	b, err := json.Marshal(settings)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, b, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	return gone
-}
-
-// The state a package upgrade leaves: every hook entry names the binary the
-// install ran from, that path is gone, and the surfaces that would report it
-// are the hooks themselves. So the screen a person looks at has to say it
-// (#3502).
-func TestTheBriefSaysWhenHooksRunABinaryThatIsGone(t *testing.T) {
-	tmp := hermeticEnv(t)
-	gone := writeDeadHookFixture(t, tmp)
-	dir := filepath.Join(tmp, "idx")
-
-	note := deadHookNoticeAt(dir, time.Now())
-	if !strings.Contains(note, "which is not there") || !strings.Contains(note, "deja install --auto") {
-		t.Fatalf("the notice does not name the state or the repair: %q", note)
-	}
-	if !strings.Contains(note, filepath.Base(filepath.Dir(filepath.Dir(gone)))) {
-		t.Errorf("the notice does not name the version the binary came from: %q", note)
-	}
-}
-
-// Said once a day, not on every command: the check reads every wiring file, and
-// a line repeated on a screen someone runs all day is a line they stop reading.
-func TestTheDeadHookNoticeIsSaidOnceADay(t *testing.T) {
-	tmp := hermeticEnv(t)
-	writeDeadHookFixture(t, tmp)
-	dir := filepath.Join(tmp, "idx")
-
-	now := time.Now()
-	if first := deadHookNoticeAt(dir, now); first == "" {
-		t.Fatal("the first run said nothing, so the fixture is wrong")
-	}
-	if again := deadHookNoticeAt(dir, now.Add(23*time.Hour)); again != "" {
-		t.Errorf("said again after 23 hours: %q", again)
-	}
-	if tomorrow := deadHookNoticeAt(dir, now.Add(25*time.Hour)); tomorrow == "" {
-		t.Error("stopped saying it while the hooks are still dead")
-	}
-}
-
-// A machine whose hooks run a binary that is there hears nothing, including the
-// machine with no hooks at all — which is most of them.
-func TestTheDeadHookNoticeIsSilentWhenTheBinaryIsThere(t *testing.T) {
-	tmp := hermeticEnv(t)
-	dir := filepath.Join(tmp, "idx")
-	if note := deadHookNoticeAt(dir, time.Now()); note != "" {
-		t.Errorf("a machine with no hooks was told its hooks are dead: %q", note)
-	}
-
-	here := filepath.Join(tmp, "bin", "deja")
-	if err := os.MkdirAll(filepath.Dir(here), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(here, []byte("#!/bin/sh\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	path := filepath.Join(sources.ClaudeConfigDir(), "settings.json")
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	settings := map[string]any{"hooks": map[string]any{
-		"SessionStart": []any{map[string]any{"hooks": []any{
-			map[string]any{"type": "command", "command": here + " hook-context"},
-		}}},
-	}}
-	b, err := json.Marshal(settings)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, b, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if note := deadHookNoticeAt(dir, time.Now().Add(48*time.Hour)); note != "" {
-		t.Errorf("a live hook was called dead: %q", note)
 	}
 }
 

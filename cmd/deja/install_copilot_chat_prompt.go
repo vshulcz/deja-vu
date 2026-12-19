@@ -21,6 +21,14 @@ import (
 // hook file.
 func copilotChatPromptPaths() []string {
 	roots := sources.CopilotChatRoots()
+	// The preceding MCP write creates the first User directory on a
+	// fresh machine. Discovery cannot see it in a preview (#6786).
+	if installDryRun && len(roots) == 0 {
+		user := vsCodeDefaultUserDir()
+		if _, ok := dryRunFiles[filepath.Join(user, "mcp.json")]; ok {
+			roots = []string{user}
+		}
+	}
 	out := make([]string, 0, len(roots))
 	for _, user := range roots {
 		out = append(out, filepath.Join(user, "prompts", "deja.prompt.md"))
@@ -102,7 +110,7 @@ func installTextFile(path, body, exe string, uninstall bool) (installResult, err
 		return installResult{Path: path, Action: "removed"}, nil
 	}
 	noteCreatedDirs(filepath.Dir(path))
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+	if err := installMkdirAll(filepath.Dir(path)); err != nil {
 		return installResult{}, err
 	}
 	old, err := readConfig(path)

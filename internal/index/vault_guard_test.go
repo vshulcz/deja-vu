@@ -321,9 +321,9 @@ func TestVaultMigrationCoversTreesSpillsAndCanonicalPaths(t *testing.T) {
 		{"dir.old.12a", "", false},
 		{"dir.old.42", "dir", true},
 	} {
-		b, ok := trimParkedOldSuffix(tc.in)
+		b, ok := vault.TrimParkedOldSuffix(tc.in)
 		if b != tc.base || ok != tc.ok {
-			t.Fatalf("trimParkedOldSuffix(%q) = (%q, %v), want (%q, %v)", tc.in, b, ok, tc.base, tc.ok)
+			t.Fatalf("TrimParkedOldSuffix(%q) = (%q, %v), want (%q, %v)", tc.in, b, ok, tc.base, tc.ok)
 		}
 	}
 	if got := vaultDirForFile(""); got != "" {

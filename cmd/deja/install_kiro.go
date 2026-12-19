@@ -71,9 +71,14 @@ func retiredKiroSteering0256(exe string) string {
 	return "---\ninclusion: always\n---\n\n" + retiredTier1Guidance0256("plans/subagents") + fmt.Sprintf("\nOutside a session: %s search -- \"<query>\".\n", exe)
 }
 
+func retiredKiroSteering0260(exe string) string {
+	return "---\ninclusion: always\n---\n\n" + retiredTier1Guidance0260("plans/subagents") + fmt.Sprintf("\nOutside a session: %s search -- \"<query>\".\n", exe)
+}
+
 func isRetiredKiroSteering(exe, other string) bool {
 	return sameTextExceptExe(retiredKiroSteering(exe), other, exe) ||
-		sameTextExceptExe(retiredKiroSteering0256(exe), other, exe)
+		sameTextExceptExe(retiredKiroSteering0256(exe), other, exe) ||
+		sameTextExceptExe(retiredKiroSteering0260(exe), other, exe)
 }
 
 func installKiroSteering(exe string, uninstall bool) (installResult, error) {

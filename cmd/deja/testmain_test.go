@@ -30,12 +30,15 @@ func TestMain(m *testing.M) {
 	stores := map[string]string{
 		"HOME":        root,
 		"USERPROFILE": root,
+		"USER":        "",
+		"USERNAME":    "",
 		// Neutralize ambient profile overrides so install/read paths resolve
 		// under the temp HOME instead of the developer's real agent profiles.
 		"CLAUDE_CONFIG_DIR":        "",
 		"CODEX_HOME":               "",
 		"GEMINI_CLI_HOME":          "",
 		"GIGACODE_HOME":            "",
+		"GIGACODE_CLI_ROOT":        "",
 		"CURSOR_CONFIG_DIR":        "",
 		"VSCODE_EXTENSIONS":        "",
 		"AIDER_CHAT_HISTORY_FILE":  "",

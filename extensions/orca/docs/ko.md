@@ -42,7 +42,7 @@ deja install orca-auto
 
 ## 저장소 메모리 및 에이전트 간 핸드오프
 
-git을 통해 `.deja/memory.jsonl`에 검증된 프로젝트 결정 사항과 시행착오를 공유하세요(`deja repo candidates`, `deja repo add <id>`). 항목은 저장 시 시크릿 마스킹을 거치며, 콘텐츠 해시 정렬과 `merge=union` 설정으로 병렬 브랜치에서도 깔끔하게 병합되어 저장소를 클론한 모든 팀원에게 로드됩니다(신뢰 정책의 `{"activations":{"auto":{"repo":false}}}`로 훅 자동 주입 비활성화 가능). [자세히 보기](https://vshulcz.github.io/deja-vu/guide/repo-memory.html).
+전용 팀 Git 저장소로 검증된 결정 사항, 주의점, 핸드오프를 공유하세요(`deja team init --remote <url>`, `deja remember --scope team`, `deja team sync`). 항목은 저장 전 마스킹되어 `~/.config/deja/teams/` 아래 멤버별 JSONL 샤드에 기록됩니다(신뢰 정책의 `{"activations":{"auto":{"team":false}}}`로 훅 자동 주입 비활성화 가능). [자세히 보기](https://vshulcz.github.io/deja-vu/guide/repo-memory.html).
 
 작업 도중 도구를 바꿔야 하나요? `deja handoff --to <agent>`(또는 MCP로 `handoff` 호출)를 실행하면 현재 세션의 목표, 결정 사항, 수정한 파일, 통과한 검사, 남은 작업을 다른 코딩 에이전트로 넘길 수 있습니다.
 
@@ -50,4 +50,4 @@ git을 통해 `.deja/memory.jsonl`에 검증된 프로젝트 결정 사항과 �
 
 [MIT](../LICENSE)
 
-<!-- source-sha256: 6960ace58fef15e8 -->
+<!-- source-sha256: 6b02619f1046d62d -->

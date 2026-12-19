@@ -50,9 +50,18 @@ import (
 // KiroConfigDir is Kiro's user directory: sessions, settings, agents.
 func KiroConfigDir() string { return filepath.Join(Home(), ".kiro") }
 
+// kiroEnvPath trims surrounding space, expands a leading ~, and cleans the
+// path when env var k is set, returning def otherwise.
+func kiroEnvPath(k, def string) string {
+	if v := strings.TrimSpace(os.Getenv(k)); v != "" {
+		return filepath.Clean(expandTilde(v))
+	}
+	return def
+}
+
 // KiroRoot is the session store root. DEJA_KIRO_ROOT replaces it.
 func KiroRoot() string {
-	return EnvPath("DEJA_KIRO_ROOT", filepath.Join(KiroConfigDir(), "sessions"))
+	return kiroEnvPath("DEJA_KIRO_ROOT", filepath.Join(KiroConfigDir(), "sessions"))
 }
 
 // KiroCLIFiles lists the CLI transcripts: the .jsonl half of each pair.
@@ -79,16 +88,26 @@ func KiroSessionFiles() []string {
 	return out
 }
 
+// kiroWithinRoot reports whether p sits inside root, not beside it or above it.
+func kiroWithinRoot(p, root string) bool {
+	if p == "" || root == "" {
+		return false
+	}
+	rel, err := filepath.Rel(filepath.Clean(root), filepath.Clean(p))
+	return err == nil && rel != "." && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+}
+
 // KiroUnderCLI reports whether a path is a CLI transcript of this store, so the
 // registry can claim it for incremental ingest.
 func KiroUnderCLI(p string) bool {
-	return strings.HasPrefix(p, filepath.Join(KiroRoot(), "cli")) && strings.HasSuffix(p, ".jsonl")
+	cli := filepath.Join(KiroRoot(), "cli")
+	return kiroWithinRoot(p, cli) && strings.HasSuffix(filepath.Clean(p), ".jsonl")
 }
 
 // KiroUnderIDE is the same question for the IDE layout.
 func KiroUnderIDE(p string) bool {
 	return filepath.Base(p) == "messages.jsonl" &&
-		strings.HasPrefix(p, KiroRoot()) && kiroUnderSessDir(p)
+		kiroWithinRoot(p, KiroRoot()) && kiroUnderSessDir(p)
 }
 
 // kiroUnderSessDir reports whether a transcript sits in a `sess_<uuid>`

@@ -46,7 +46,7 @@ specify extension add deja-vu --from https://github.com/vshulcz/deja-vu/releases
 
 ```sh
 deja recall -- "<query>"   # 일치하는 세션 (현재 프로젝트 우선)
-deja files -- "<query>"    # 해당 주제로 열거나 수정한 파일
+deja how -- "<query>"      # 해당 주제로 실행한 명령과 플래그
 ```
 
 발췌 내용이 짧아 맥락이 부족할 때는 `deja show <id>`도 호출합니다. 결과는 `Prior sessions` 섹션으로 정리되며 시도 후 실패, 결정 사항, 관련 파일, 미결 항목마다 `(deja:<id>)` 출처가 달립니다.
@@ -69,7 +69,7 @@ deja files -- "<query>"    # 해당 주제로 열거나 수정한 파일
 
 ## 저장소 메모리 및 에이전트 간 핸드오프
 
-git을 통해 `.deja/memory.jsonl`에 검증된 프로젝트 결정 사항과 시행착오를 공유하세요(`deja repo candidates`, `deja repo add <id>`). 항목은 저장 시 시크릿 마스킹을 거치며, 콘텐츠 해시 정렬과 `merge=union` 설정으로 병렬 브랜치에서도 깔끔하게 병합되어 저장소를 클론한 모든 팀원에게 로드됩니다(신뢰 정책의 `{"activations":{"auto":{"repo":false}}}`로 훅 자동 주입 비활성화 가능). [자세히 보기](https://vshulcz.github.io/deja-vu/guide/repo-memory.html).
+전용 팀 Git 저장소로 검증된 결정 사항, 주의점, 핸드오프를 공유하세요(`deja team init --remote <url>`, `deja remember --scope team`, `deja team sync`). 항목은 저장 전 마스킹되어 `~/.config/deja/teams/` 아래 멤버별 JSONL 샤드에 기록됩니다(신뢰 정책의 `{"activations":{"auto":{"team":false}}}`로 훅 자동 주입 비활성화 가능). [자세히 보기](https://vshulcz.github.io/deja-vu/guide/repo-memory.html).
 
 작업 도중 도구를 바꿔야 하나요? `deja handoff --to <agent>`(또는 MCP로 `handoff` 호출)를 실행하면 현재 세션의 목표, 결정 사항, 수정한 파일, 통과한 검사, 남은 작업을 다른 코딩 에이전트로 넘길 수 있습니다.
 
@@ -79,4 +79,4 @@ MIT
 
 [deja-vu](https://github.com/vshulcz/deja-vu)의 일부입니다. MIT.
 
-<!-- source-sha256: 56d974ae395afd4e -->
+<!-- source-sha256: 92cad352001fe641 -->

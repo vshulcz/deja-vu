@@ -34,14 +34,14 @@
 ```sh
 brew install deja-vu && deja install --auto
 npx @vshulcz/deja-vu install --auto                # 감지된 에이전트 설치 및 자동 연결 (약 10초)
-curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh | sh && deja install --auto
+sh -c 'installer=$(curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh) && sh -c "$installer" install.sh --install-auto'
 ```
 
 <sub>Homebrew, Scoop / winget 및 Claude Code, Codex, Gemini CLI, opencode 네이티브 플러그인도 지원 — <a href="#install">설치</a> 참고.</sub>
 <!-- install-hero:end -->
 
 ```sh
-$ deja "jwt refresh token"             # 53개 코딩 에이전트 통합 어휘·구조 검색
+$ deja "jwt refresh token"             # 55개 코딩 에이전트 통합 어휘·구조 검색
 $ deja handoff --to codex              # 목표·결정 사항·남은 작업을 다른 에이전트로 인계
 $ deja sync ssh devbox                 # SSH로 머신 간 암호화된 세션 및 메모리 동기화
 $ deja restore internal/auth/jwt.go    # git commit 전에 덮어쓴 편집 스팬 복원
@@ -52,13 +52,13 @@ $ deja blame internal/auth/jwt.go:42   # 해당 줄을 작성·수정한 에이�
 
 코딩 에이전트는 이미 대화 내역을 로컬 JSONL 및 SQLite(`~/.claude`, `~/.codex`, Cursor `state.vscdb`, OpenCode, Gemini CLI, Hermes 및 나머지 지원 하네스)에 기록합니다. `deja`는 이 기록을 제자리에서 인덱싱해 `~/.cache/deja` 아래의 추가 전용(append-only) 역인덱스로 저장하고 터미널 TUI, CLI, MCP 서버, 수명주기 훅으로 제공합니다.
 
-- **첫날부터 과거 기록까지 소급 검색.** 백그라운드 캡처 데몬이나 API 키 없이도 전체 [53개 에이전트](#supported-harnesses)의 기존 세션을 즉시 검색할 수 있습니다.
+- **첫날부터 과거 기록까지 소급 검색.** 백그라운드 캡처 데몬이나 API 키 없이도 전체 [55개 에이전트](#supported-harnesses)의 기존 세션을 즉시 검색할 수 있습니다.
 - **`/compact` 및 컨텍스트 초기화 이후에도 맥락 유지.** 압축 시작 시 진행 작업, 확정 결정, 수정 파일, 검증 명령을 추출해 다음 턴에 크기 제한이 있는 복구 패킷으로 다시 주입합니다([세부 정보](../compaction.md)).
 - **에이전트 간 작업 인계(`deja handoff`).** 목표, 상시 규칙, 수정 파일, 통과한 검증, 미완료 작업을 다른 에이전트로 넘깁니다.
 - **머신 간 암호화 SSH 동기화(`deja sync ssh`).** SSH 명령 하나로 로컬 워크스테이션과 원격 개발 서버 사이에 암호화된 세션 델타, 고정 메모리, 삭제 마커를 동기화합니다.
-- **코드 복구 및 추적(`deja restore`, `deja blame`, `deja origin`).** 편집 스팬, 열었던 파일, 종료 코드가 기록된 셸 명령을 인덱싱해 커밋 전 덮어쓴 변경을 복구하고 커밋이나 특정 줄을 원본 세션과 연결합니다.
-- **결정 수명주기 및 노후 경고.** `deja promote <id> --state rejected`는 철회된 접근법을 이후 검색 결과에 경고로 표시하며(`--state accepted`로 되돌림), 세션 이후 워크스페이스 파일이 바뀌면 검색 시 알려줍니다.
-- **팀 저장소 공유 메모리.** `deja repo add`로 마스킹된 핵심 노트를 `.deja/memory.jsonl`로 내보내고 git `merge=union` 병합으로 충돌 없이 공유합니다([세부 정보](#memory-in-the-repository)).
+- **코드 복구 및 추적(`deja restore`, `deja blame`).** 편집 스팬, 열었던 파일, 종료 코드가 기록된 셸 명령을 인덱싱해 커밋 전 덮어쓴 변경을 복구하고 커밋이나 특정 줄을 원본 세션과 연결합니다.
+- **결정 수명주기 및 노후 경고.** `deja remember ... --tag rejected`는 철회된 접근법을 이후 검색 결과에 경고로 표시하며, 세션 이후 워크스페이스 파일이 바뀌면 검색 시 알려줍니다.
+- **격리된 Git 팀 메모리.** `deja team init`과 `deja team sync`로 시크릿을 마스킹한 `summary + body` 카드(`decision`, `gotcha`, `fix`, `topic`, `handoff`)를 작업 트리와 분리된 팀 Git 저장소에 샤딩 저장하고 파일 블롭 기준으로 노후를 감지합니다([세부 정보](#team-memory)).
 - **증분 인덱싱과 자격 증명 마스킹.** 추가 전용 `records.bin`, 토큰 버킷 오버레이, 워터마크 `manifest.gob` 덕분에 반복 신선도 검사는 ~50 ms, 다중 GB 저장소 대비 인덱스 크기는 ~4% 수준을 유지하며 알려진 시크릿은 인덱싱 시 마스킹됩니다([아키텍처](../ARCHITECTURE.md), [개인정보 보호](#privacy)).
 
 <!-- compare:start -->
@@ -87,7 +87,7 @@ $ deja blame internal/auth/jwt.go:42   # 해당 줄을 작성·수정한 에이�
 
 ## 대화형 검색
 
-인수 없이 `deja`를 실행하면 커밋되지 않은 변경 사항과 연관된 세션 및 프로젝트 최근 기록을 우선 정렬해 주는 터미널 검색 화면이 열립니다(`deja brief`는 일반 텍스트 요약 출력, `deja view`는 단독 로컬 HTML 탐색기 생성 — [라이브 데모](https://vshulcz.github.io/deja-vu/view/)).
+인수 없이 `deja`를 실행하면 커밋되지 않은 변경 사항과 연관된 세션 및 프로젝트 최근 기록을 우선 정렬해 주는 터미널 검색 화면이 열립니다(`deja orient`는 활성 프로젝트, 최근 명령, 확정된 개인·팀 노트를 요약합니다).
 
 <p align="center"><img src="https://raw.githubusercontent.com/vshulcz/deja-vu/main/assets/tui.gif" width="720" alt="대화형 터미널 검색 및 크로스 에이전트 인계"></p>
 
@@ -124,7 +124,7 @@ scoop install deja-vu
 winget install vshulcz.deja-vu
 ```
 
-하네스를 연결하지 않고 바이너리만 단독으로 사용해도 인덱싱, 검색, `show`, `ctx`, `blame`이 모두 동작하며 `deja install`을 통한 MCP·훅 설정은 선택 사항입니다. 연결 전 `deja doctor`는 감지된 MCP 대상을 `config missing` 또는 `not-wired`로 표시합니다. MCP 대신 CLI 스킬을 쓰는 에이전트를 위해 `deja warmup`은 `~/.agents/skills/deja-search/SKILL.md`([`skills/deja-search/SKILL.md`](../../skills/deja-search/SKILL.md))를 설치합니다. `deja install --all`은 세션 시작 훅 없이 MCP만 구성합니다([에이전트 설정 가이드](https://vshulcz.github.io/deja-vu/guide/agents.html)).
+하네스를 연결하지 않고 바이너리만 단독으로 사용해도 `deja index`, 검색, `show`, `ctx`, `blame`이 모두 동작하며 `deja install`을 통한 MCP·훅 설정은 선택 사항입니다. 연결 전 `deja doctor`는 감지된 MCP 대상을 `config missing` 또는 `not-wired`로 표시합니다. MCP 대신 CLI 스킬을 쓰는 에이전트에는 `deja install`이 `~/.agents/skills/deja-search/SKILL.md`([`skills/deja-search/SKILL.md`](../../skills/deja-search/SKILL.md))를 설치하며, `deja install --all`은 세션 시작 훅 없이 MCP만 구성합니다([에이전트 설정 가이드](https://vshulcz.github.io/deja-vu/guide/agents.html)).
 
 </details>
 
@@ -135,28 +135,26 @@ winget install vshulcz.deja-vu
 
 </details>
 
-<a id="memory-in-the-repository"></a>
+<a id="team-memory"></a>
 
-## 저장소 내 메모리
+## 팀 메모리
 
-로컬 에이전트 기록에서 검증된 프로젝트 결정과 시행착오를 골라 `.deja/memory.jsonl`로 팀과 공유할 수 있습니다:
+코드 작업 트리를 어지럽히지 않고 별도의 Git 저장소(`~/.local/share/deja/teams/` 아래 사용자별 샤드 JSONL)로 팀의 결정 사항, 주의점, 해결책, 주제 노트, 인계 카드를 공유할 수 있습니다:
 
 ```text
-$ deja repo candidates
-4cd7e7bb9c rejected Reverted the retry with jitter: it broke idempotency because the sender re-signs each attempt with a new delivery id.  (session s1, claude 2026-08-03)
-$ deja repo add 4cd7e7bb9c
-added 1 entry to .deja/memory.jsonl
-nothing is committed: review with `git diff .deja/` and commit it like code
+$ deja team init --remote https://git.example.internal/acme/deja-team.git
+$ deja remember "지터 재시도가 전송자 재서명으로 인해 멱등성을 깨뜨렸음" --scope team --kind gotcha
+$ deja team search idempotency
+4cd7e7bb9c [gotcha, verified] 지터 재시도가 전송자 재서명으로 인해 멱등성을 깨뜨렸음
+$ deja team verify 4cd7e7bb9c
 ```
 
-기록 시 자동으로 시크릿을 마스킹하며(자격 증명 패턴이 남아 있으면 거부), 콘텐츠 해시 순으로 정렬된 JSON Lines로 저장되고 `.deja/.gitattributes`의 `merge=union`과 결합해 병렬 브랜치 추가가 충돌 없이 병합됩니다. 복제된 저장소는 비신뢰 경계로 표시되어 로드됩니다(`policy.json`의 `{"activations":{"auto":{"repo":false}}}`로 훅 주입 비활성화 가능). 자세한 내용은 [저장소 메모리 가이드](https://vshulcz.github.io/deja-vu/guide/repo-memory.html)를 참고하세요.
-
-GitHub Actions에서도 별도 설치 단계 없이 실행할 수 있습니다:
+기록 및 자동 추출 시 시크릿, `$HOME`, 로컬 경로, 비공개 IP를 마스킹하며(자격 증명 패턴이 남아 있으면 거부), 파일 블롭 SHA로 코드 변경 후 노후화된 카드를 표시합니다. GitHub Actions에서도 별도 설치 단계 없이 실행할 수 있습니다:
 
 ```yaml
 - uses: vshulcz/deja-vu@main
   with:
-    args: audit --fail-on-secrets
+    args: doctor --fail-on-secrets
 ```
 
 <a id="privacy"></a>
@@ -181,34 +179,32 @@ $ deja "jwt refresh token"
 | 명령 | 용도 |
 | --- | --- |
 | `deja <query>` | 모든 저장소 대상 다중 단어 AND 및 따옴표 구문 검색. 정확 일치가 없으면 단어형 및 유사 철자로 대체(`code`로 `opencode` 검색). `--sort date`, `--harness`, `--project`, `--since`, `--role` 지원. |
-| `deja` / `deja brief` | 대화형 TUI 검색 실행 또는 간결한 비대화형 텍스트 요약 출력. |
-| `deja wip` | 현재 디렉터리의 최신 세션에서 진행 작업, 합의 내용, 편집 파일, 마지막 명령 재구성. |
-| `deja blame <path>[:line]` | 파일을 다루거나 수정한 세션 목록 조회, 또는 git 커밋·편집 스팬 기반 줄 단위 기원 추적(`--attribution`, `--json`, `--git-note`). |
-| `deja origin [rev\|range]` | 커밋이나 커밋 범위를 원본 에이전트 세션과 사용자 프롬프트로 매핑(`attributed`, `uncertain`, `unknown`). |
-| `deja review [rev\|range]` | 작업 트리 diff 또는 커밋 범위에서 변경된 파일의 과거 세션 및 큐레이션 노트 조회. |
-| `deja files <topic>` | 역방향 조회: 특정 주제와 일치하는 세션에서 수정된 파일 목록. |
-| `deja how <tool>` | 이 환경에서 과거에 실제로 사용된 명령 호출과 플래그 확인. |
-| `deja fix <error>` | 동일한 오류 출력 이후 실제로 문제를 해결한 후속 명령 조회(파괴적 명령 제외). |
-| `deja friction` | 3개 이상 세션에서 반복된 오류를 하네스별로 집계. |
+| `deja` | 대화형 TUI 검색 화면을 실행합니다. |
+| `deja orient` | 현재 디렉터리의 활성 프로젝트, 최근 명령 및 확정된 개인·팀 노트를 요약합니다(`--scope`, `--json`). |
+| `deja handoff` | 다음 세션이나 다른 에이전트로 이어서 작업할 구조화된 인계 패킷과 중단 지점을 생성합니다(`--to`, `--exec`, `--scope`, `--json`). |
+| `deja blame <path\|rev\|range>` | 파일을 수정·언급한 세션을 조회하거나 줄 기원(`<path>:<line> --attribution --json`) 및 커밋/범위 원본 세션을 추적합니다(`--scope`). |
+| `deja review [rev\|range]` | 작업 트리 diff 또는 커밋 범위에서 변경된 파일의 과거 세션 및 확정된 개인·팀 노트를 조회합니다(`--scope`). |
+| `deja how <what>` | 이 프로젝트나 머신에서 과거에 실제로 실행된 명령 호출과 플래그를 확인합니다(`--all-projects`, `--scope`). |
+| `deja fix <error>` | 동일한 오류 출력 이후 실제로 성공한 후속 명령을 조회합니다(`--scope`). |
+| `deja doctor [--sources\|--secrets\|--json]` | 저장소, 삭제된 세션, 복구 가능 스팬, 시크릿 검사(`--fail-on-secrets`) 및 훅/MCP 연결을 점검합니다(`--deep`, `--verify`). |
 
 <details>
-<summary>세션 조회, 큐레이션, 동기화 및 진단 명령</summary>
+<summary>세션 조회, 큐레이션, 팀 동기화 및 진단 명령</summary>
 
 | 명령 | 용도 |
 | --- | --- |
-| `deja ctx <query>` | 프롬프트 주입에 맞춘 변경 코드 스팬 포함 Markdown 요약. |
-| `deja recall <words>` | MCP `recall` 모드와 동일한 약 4 KB 범위 제한 스니펫 페이지(`DEJA_RECALL_GLOBAL=1`로 프로젝트 우선순위 해제). |
-| `deja resume <id>` | 원래 에이전트에서 세션 다시 열기(`--app`으로 Codex 데스크톱 실행). |
-| `deja restore <path>` | 에이전트가 덮어쓴 미커밋 `old_string` 편집 스팬을 자동 덮어쓰기 없이 복구. |
-| `deja promote <id>` | 세션 결론을 큐레이션 노트로 승격(`--state accepted\|rejected\|superseded`, `--repo`로 `.deja/notes.jsonl` 기록). |
-| `deja share <id>` | 공유용으로 마스킹된 세션 요약 내보내기. |
-| `deja sync export\|import\|ssh` | 워터마크 기반 멱등 추가 전용 머신 간 이력 동기화. |
-| `deja repo candidates\|add` | 시크릿 검사를 거친 저장소 공유 노트를 `.deja/memory.jsonl`에 추가. |
-| `deja view` / `deja stats` | 독립 로컬 HTML 탐색기 생성(`deja view`), 통계 점검, 프로필 히트맵 출력(`deja stats --card`, [PNG 변환기](https://vshulcz.github.io/deja-vu/card/)). |
-| `deja secrets [--scrub]` | 원본 세션 로그의 시크릿 패턴 보고 또는 정리. |
-| `deja rules [sync\|candidates]` | `~/.config/deja/rules.md`의 상시 규칙 동기화 또는 교정 턴 후보 확인. |
-| `deja audit [--json]` | 보존 설정, 삭제된 세션, 복구 가능 스팬, 훅/MCP 연결 상태 점검. |
-| `deja doctor [--deep]` / `deja mcp` | 저장소 정합성 확인 및 stdio(`--http`로 Streamable HTTP) MCP 서버 실행. |
+| `deja ctx <query\|id>` | 프롬프트 주입에 맞춘 변경 코드 스팬 포함 Markdown 요약(`--scope all\|personal\|team`). |
+| `deja recall <words>` | MCP `recall` 모드와 동일한 약 4 KB 범위 제한 스니펫 페이지(`DEJA_RECALL_GLOBAL=1`, `--scope`). |
+| `deja show <id>` / `deja last [n]` | 한 세션을 메시지 단위로 읽거나 최신 세션을 나열합니다. |
+| `deja resume <id>` | 원래 에이전트에서 세션을 다시 엽니다(`--exec`, `--write-back`, `--app`). |
+| `deja restore <path>` | 에이전트가 덮어쓴 미커밋 `old_string` 편집 스팬을 자동 덮어쓰기 없이 복구합니다. |
+| `deja remember "<text>"` | 검색 우선 노트를 저장합니다(`--tag rejected\|gotcha`, `--scope personal\|team\|auto`, `--kind`, `--topic`, `--body`, `--team`). |
+| `deja team <subcommand>` | 격리된 Git 저장소로 팀 카드를 공유합니다(`init`, `join`, `sync`, `status`, `search`, `show`, `verify`, `retract`, `queue`, `leave`, `import-repo`). |
+| `deja sync [export\|import\|ssh]` | 워터마크 기반 멱등 추가 전용 머신 간 이력 동기화. |
+| `deja stats [--json]` | 저장소 통계, 마스킹 현황 및 활동을 점검합니다(`--redaction`, `--no-index`). |
+| `deja secrets [--scrub]` | 원본 세션 로그의 시크릿 패턴을 보고하거나 정리합니다. |
+| `deja rules [sync\|candidates]` | `~/.config/deja/rules.md`의 상시 규칙을 동기화하거나 교정 턴 후보를 추출합니다. |
+| `deja index` / `deja embed` / `deja mcp` | 세션을 인덱싱하거나 시맨틱 사이드카를 빌드하고 MCP 서버(`--http`, `--unix-socket`, `--connect`)를 실행합니다. |
 
 </details>
 
@@ -223,21 +219,19 @@ $ deja "jwt refresh token"
 
 | 도구 | 인수 | 반환값 |
 | --- | --- | --- |
-| `deja` | `mode`, `q`, `harness?`, `project?`, `limit?` | 아래 각 모드에 정의된 크기 제한 페이로드. |
+| `deja` | `mode`, `q`, `scope?`, `kind?`, `topic?`, `body?`, `harness?`, `project?`, `limit?` | 아래 각 모드에 정의된 크기 제한 페이로드. |
 
 | 모드 | `q` | 선택 인수 | 반환값 |
 | --- | --- | --- | --- |
-| `recall` | 1–3개 정확 검색어(경로, 오류, 플래그, 심볼) | `harness?`, `limit?`, `offset?` | 4 KB 상한의 간결한 스니펫. |
-| `context` | 1–3개 정확 검색어 | `harness?` | 수정된 코드 스팬이 포함된 Markdown 세션 요약. |
-| `blame` | 파일 경로(선택 `:line`) | `harness?`, `project?`, `since?`, `limit?`, `all?` | 해당 파일과 관련된 세션 및 결정. |
-| `fix` | 오류 출력 원문 | `limit?` | 동일 오류 이후 성공적으로 실행된 명령. |
-| `how` | 명령어 또는 도구명(예: `go test`) | `project?`, `limit?` | 현재 환경에서 관측된 호출 및 플래그. |
-| `orient` | 빈 값 또는 프로젝트 주제 | `project?`, `limit?` | 프로젝트 주요 명령 및 활성 파일. |
-| `remember` | 사실 또는 결정 사항 | `project?`, `tags?` | 로컬 노트 저장 또는 `repo:` / `repo:rejected` / `repo:gotcha`로 `.deja/memory.jsonl` 기록. |
-| `handoff` | 세션 id 또는 대상 에이전트명 | `harness?` | 다른 에이전트에서 이어서 작업하기 위한 구조화된 인계 패킷. |
-| `wip` | _(비어 있음)_ | `project?`, `harness?` | 이 프로젝트의 최근 진행 중 작업 재개 패킷. |
-| `review` | 워킹 트리, diff 또는 리비전 | `harness?`, `project?`, `limit?` | 변경된 파일과 관련된 과거 세션 및 `repo:` 결정 사항. |
-| `origin` | 워킹 트리, 커밋 또는 리비전 | `harness?`, `project?`, `limit?` | 범위 내 파일이나 커밋을 처음 도입한 과거 세션. |
+| `recall` | 1–3개 정확 검색어(경로, 오류, 플래그, 심볼) | `scope?`, `harness?`, `limit?`, `offset?` | 4 KB 상한의 간결한 개인·팀 스니펫. |
+| `context` | 1–3개 정확 검색어 또는 `team:<id>` | `scope?`, `harness?` | 수정된 코드 스팬 포함 Markdown 요약 또는 팀 카드 전체 본문. |
+| `blame` | 파일 경로(선택 `:line`) 또는 커밋/범위 | `scope?`, `harness?`, `project?`, `since?`, `limit?`, `all?` | 해당 파일·줄·커밋과 관련된 세션 및 결정. |
+| `fix` | 오류 출력 원문 | `scope?`, `limit?` | 동일 오류 이후 성공적으로 실행된 명령 및 팀 해결책. |
+| `how` | 명령어 또는 도구명(예: `go test`) | `scope?`, `project?`, `limit?` | 현재 환경에서 관측된 호출 및 플래그. |
+| `orient` | 빈 값 또는 프로젝트 주제 | `scope?`, `project?`, `limit?` | 활성 프로젝트, 주요 명령, 활성 파일 및 팀 노트. |
+| `remember` | 사실 또는 결정 사항 | `scope?`, `kind?`, `topic?`, `body?`, `project?`, `tags?` | 개인 노트 저장 또는 `scope:"team"` / `scope:"auto"`로 팀 카드 공유. |
+| `handoff` | 세션 id, 대상 에이전트명, 또는 빈 값(현재 프로젝트) | `scope?`, `project?`, `harness?` | 다른 에이전트에서 이어서 작업하기 위한 구조화된 인계 패킷. |
+| `review` | 워킹 트리, diff 또는 리비전 | `scope?`, `harness?`, `project?`, `limit?` | 변경된 파일과 관련된 과거 세션 및 확정된 개인·팀 노트. |
 
 </details>
 
@@ -245,7 +239,7 @@ $ deja "jwt refresh token"
 
 ## 지원 하네스
 
-지원하는 53개 코딩 에이전트가 모두 하나의 인덱스, CLI, MCP 서버를 공유합니다(`DEJA_*_ROOT` 및 업스트림 경로 환경 변수 지원, [세션 형식 레지스트리](https://vshulcz.github.io/deja-vu/registry/README.html)). TRAE IDE 로그는 암호화된 DB에 저장되므로 `deja install trae-ide`는 로그 수집 없이 MCP와 스킬(`trae-ide-auto`로 훅 추가 가능)을 연결합니다.
+지원하는 55개 코딩 에이전트가 모두 하나의 인덱스, CLI, MCP 서버를 공유합니다(`DEJA_*_ROOT` 및 업스트림 경로 환경 변수 지원, [세션 형식 레지스트리](https://vshulcz.github.io/deja-vu/registry/README.html)). TRAE IDE 로그는 암호화된 DB에 저장되므로 `deja install trae-ide`는 로그 수집 없이 MCP와 스킬(`trae-ide-auto`로 훅 추가 가능)을 연결합니다.
 
 <!-- matrix:start -->
 Claude Code &middot; Codex CLI &middot; Cursor &middot; opencode &middot; Gemini CLI &middot; Antigravity &middot; OpenClaw &middot; Hermes &middot; Zed &middot; aider &middot; Amp &middot; Ante &middot; FreeHand &middot; Cherry Studio &middot; Claw Code &middot; Cline &middot; CodeArts Desktop &middot; CodeBuddy Code &middot; CodeWhale &middot; Command Code &middot; Continue &middot; Copilot CLI &middot; VS Code Copilot Chat &middot; Crush &middot; DeepSeek Harness &middot; Devin CLI &middot; Doubao &middot; gajae-code &middot; Goose &middot; Grok Build &middot; JetBrains AI Assistant &middot; Junie &middot; Kilo Code &middot; Kimchi Coding &middot; Kimi Code &middot; Kiro &middot; MiniMax Code &middot; MiMo-Code &middot; Muse Code &middot; TeleAgent &middot; Omnigent &middot; omp (Oh My Pi) &middot; Orca &middot; pi &middot; prime-agent (PrimeIntellect) &middot; Qoder &middot; Qwen Code &middot; GigaCode CLI &middot; Reasonix &middot; Roo Code &middot; Senpi &middot; TRAE CLI &middot; Windsurf / Devin Desktop &middot; ZCode &middot; Zenflow.
@@ -255,7 +249,7 @@ Claude Code &middot; Codex CLI &middot; Cursor &middot; opencode &middot; Gemini
 
 | 에이전트 | MCP 검색 | 자동 회상 | Skill | 명령 | 재개 | 인계 | 필수 요구 |
 | --- | :-: | :-: | :-: | :-: | :-: | :-: | --- |
-| aider | ⚠ | ✅ | ✕ | ⚠ | ✕ | ✅ | deja aider |
+| aider | ⚠ | ✅ | ✕ | ⚠ | ✕ | ✅ | deja install aider |
 | Amp | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | threads from 0.0.1774963753 on live on ampcode.com; deja reads those its plugin has written out, and older local ones |
 | Ante | ✅ | ✕ | ✅ | ✅ | ✅ | ✅ | — |
 | FreeHand | ✅ | ✅ | ✅ | ✕ | ✕ | 붙여넣기 | — |
@@ -279,7 +273,7 @@ Claude Code &middot; Codex CLI &middot; Cursor &middot; opencode &middot; Gemini
 | Doubao | ⚠ | ⚠ | ⚠ | ⚠ | ✕ | 붙여넣기 | — |
 | Gemini CLI | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — |
 | gajae-code | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | none |
-| Goose | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | deja goose |
+| Goose | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | deja install goose |
 | Grok Build | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | sqlite3 (grok-dev store) |
 | Hermes | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | sqlite3 |
 | JetBrains AI Assistant | ✅ | ⚠ | ⚠ | ⚠ | ✕ | 붙여넣기 | none |
@@ -403,7 +397,7 @@ deja bench read       # SQLite 스토어 파서 확장성 벤치마크
 
 | 모델 | 설치 전 기존 이력 | 캡처 단계 | 런타임 종속성 | 파일 복구 |
 | --- | --- | --- | --- | --- |
-| **deja-vu** (세션 로그 인덱스) | 53개 하네스 전체 기록 | 없음 | 단일 Go 바이너리 | `deja restore <path>` |
+| **deja-vu** (세션 로그 인덱스) | 55개 하네스 전체 기록 | 없음 | 단일 Go 바이너리 | `deja restore <path>` |
 | 순방향 기록 MCP 서버 | 설치 시 빈 상태 | 명시적 쓰기 / 옵저버 훅 | 백그라운드 워커 / LLM 호출 | 불가 |
 | 원본 로그 grep | 전체 로그 | 없음 | 수동 검색, 높은 노이즈 | 불가 |
 
@@ -416,7 +410,7 @@ deja bench read       # SQLite 스토어 파서 확장성 벤치마크
 <details>
 <summary><b>~/.config/deja 아래 설정 파일</b></summary>
 
-- `policy.json`(`DEJA_POLICY_FILE`): 출처별 활성화 규칙(`local` / `imported` / `repo`의 `search` / `mcp` / `auto`), `ignore` 경로 글롭, `auto_index`, `search_only`.
+- `policy.json`(`DEJA_POLICY_FILE`): 출처별 활성화 규칙(`local` / `imported`의 `search` / `mcp` / `auto`), `ignore` 경로 글롭, `auto_index`, `search_only`.
 - `exclude`: 줄별 제외할 프로젝트명, 경로 패턴 또는 `harness:<name>`(`DEJA_EXCLUDE_PROJECTS`, `DEJA_EXCLUDE_HARNESSES`).
 - `projects`: `<path> = <name>` 매핑으로 여러 worktree를 하나의 프로젝트로 묶음.
 - `rules.md`: `deja rules sync`로 설치된 에이전트 규칙 파일들에 동기화되는 상시 지침.
@@ -450,4 +444,4 @@ PR을 열기 전에 `make build test lint`를 실행하세요. 자세한 내용�
 
 MIT © [Vladislav Shulcz](https://github.com/vshulcz)
 
-<!-- source-sha256: 0eccf8bb6dec2ee6 -->
+<!-- source-sha256: 11d87432eafa0326 -->

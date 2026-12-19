@@ -47,7 +47,7 @@
 </table></div>
 <p><code>~/.config/zed</code> (<code>$XDG_CONFIG_HOME/zed</code> when set, <code>%APPDATA%\Zed</code> on Windows) is the *config* directory. It holds <code>settings.json</code>, keymaps and prompts — it holds no threads, so a reader that looks there finds nothing on a machine with years of history.</p>
 <p>A Flatpak install overrides the Linux root with <code>FLATPAK_XDG_DATA_HOME</code>. <code>DEJA_ZED_ROOT</code> relocates the root and <code>DEJA_ZED_DB</code> points at a store directly; the second is how the fixture is read without a Zed install.</p>
-<p>Reading this store needs the <code>sqlite3</code> CLI, like opencode&#39;s and Cursor&#39;s, <strong>and</strong> the <code>zstd</code> CLI. Thread bodies are compressed; sqlite3 alone opens the store and reads nothing out of it. With either tool missing, <code>deja sources</code> and <code>deja doctor</code> say which one rather than reporting an empty history.</p>
+<p>Reading this store needs the <code>sqlite3</code> CLI, like opencode&#39;s and Cursor&#39;s, <strong>and</strong> the <code>zstd</code> CLI. Thread bodies are compressed; sqlite3 alone opens the store and reads nothing out of it. With either tool missing, <code>deja doctor --sources</code> says which one rather than reporting an empty history.</p>
 <h2 id="records">Records</h2>
 <p>One row is one thread, and one thread is one session. The table Zed ends up with is:</p>
 <pre><code class="language-sql">CREATE TABLE threads (

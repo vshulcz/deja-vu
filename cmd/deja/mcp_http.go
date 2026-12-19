@@ -333,6 +333,14 @@ func newMCPHTTPHandler(dir string, contextOnly bool, token string, unixSocket bo
 				http.Error(w, "invalid session id", http.StatusBadRequest)
 				return
 			}
+			sess, ok := store.get(sessID)
+			if !ok {
+				http.Error(w, "session not found", http.StatusNotFound)
+				return
+			}
+			if _, _, ok := checkMCPHTTPSessionHeaders(w, r, sess, true); !ok {
+				return
+			}
 			if !store.delete(sessID) {
 				http.Error(w, "session not found", http.StatusNotFound)
 				return
@@ -456,38 +464,18 @@ func serveMCPHTTPPost(w http.ResponseWriter, r *http.Request, srv *mcpServer, st
 		sess = newMCPClientSession("")
 	}
 
-	rawClient := strings.TrimSpace(r.Header.Get("X-Deja-Client"))
-	headerClient := cleanMCPHeaderText(rawClient, 128)
-	if rawClient != "" && headerClient == "" {
-		http.Error(w, "invalid client header", http.StatusBadRequest)
-		return
-	}
-	rawToken := strings.TrimSpace(r.Header.Get("X-Deja-Client-Token"))
-	headerToken := cleanMCPHeaderText(rawToken, 512)
-	if rawToken != "" && headerToken == "" {
-		http.Error(w, "invalid client token header", http.StatusBadRequest)
+	headerClient, headerToken, ok := checkMCPHTTPSessionHeaders(w, r, sess, existingSession)
+	if !ok {
 		return
 	}
 	if existingSession {
-		if headerClient != "" && headerClient != sess.clientName() {
-			http.Error(w, "client header does not match session", http.StatusForbidden)
-			return
-		}
-		if headerToken != "" {
-			if prevTok := sess.tokenValue(); prevTok != "" && subtle.ConstantTimeCompare([]byte(headerToken), []byte(prevTok)) != 1 {
-				http.Error(w, "client token does not match session", http.StatusForbidden)
-				return
-			} else if prevTok == "" {
-				sess.setClientToken(headerToken)
-			}
-		}
 		w.Header().Set("Mcp-Session-Id", sessID)
 	} else {
 		if headerClient != "" {
 			sess.setClientName(headerClient)
 		}
 		if headerToken != "" {
-			sess.setClientToken(headerToken)
+			sess.setHeaderClientToken(headerToken)
 		}
 	}
 
@@ -541,6 +529,10 @@ func serveMCPHTTPPost(w http.ResponseWriter, r *http.Request, srv *mcpServer, st
 		writeMCPHTTPRefusal(w, r, req.ID, -32600, "request has no method")
 		return
 	}
+	if existingSession && req.Method == "initialize" {
+		writeMCPHTTPRefusal(w, r, req.ID, -32600, "session already initialized")
+		return
+	}
 	req.session = sess
 
 	ch := make(chan mcpHTTPReply, 1)
@@ -567,6 +559,47 @@ func serveMCPHTTPPost(w http.ResponseWriter, r *http.Request, srv *mcpServer, st
 	case <-r.Context().Done():
 		srv.cancelPending(p)
 	}
+}
+
+// checkMCPHTTPSessionHeaders parses X-Deja-Client and X-Deja-Client-Token and,
+// for an existing session, checks them against the identity the session was
+// bound to. It writes the error response and returns ok=false on rejection.
+func checkMCPHTTPSessionHeaders(w http.ResponseWriter, r *http.Request, sess *mcpClientSession, existingSession bool) (headerClient, headerToken string, ok bool) {
+	rawClient := strings.TrimSpace(r.Header.Get("X-Deja-Client"))
+	headerClient = cleanMCPHeaderText(rawClient, 128)
+	if rawClient != "" && headerClient == "" {
+		http.Error(w, "invalid client header", http.StatusBadRequest)
+		return "", "", false
+	}
+	rawToken := strings.TrimSpace(r.Header.Get("X-Deja-Client-Token"))
+	headerToken = cleanMCPHeaderText(rawToken, 512)
+	if rawToken != "" && headerToken == "" {
+		http.Error(w, "invalid client token header", http.StatusBadRequest)
+		return "", "", false
+	}
+	if !existingSession {
+		return headerClient, headerToken, true
+	}
+	if headerClient != "" && headerClient != sess.clientName() {
+		http.Error(w, "client header does not match session", http.StatusForbidden)
+		return "", "", false
+	}
+	prevTok := sess.tokenValue()
+	switch {
+	case prevTok == "" && headerToken != "":
+		// A token cannot be attached to a session after initialize.
+		http.Error(w, "client token does not match session", http.StatusForbidden)
+		return "", "", false
+	case prevTok != "" && headerToken != "" && subtle.ConstantTimeCompare([]byte(headerToken), []byte(prevTok)) != 1:
+		http.Error(w, "client token does not match session", http.StatusForbidden)
+		return "", "", false
+	case prevTok != "" && headerToken == "" && sess.tokenBoundViaHeader():
+		// Tokens bound from initialize params may be omitted later; a token
+		// bound from the header must be repeated on every request.
+		http.Error(w, "client token does not match session", http.StatusForbidden)
+		return "", "", false
+	}
+	return headerClient, headerToken, true
 }
 
 func writeMCPHTTPRefusal(w http.ResponseWriter, r *http.Request, id any, code int, msg string) {

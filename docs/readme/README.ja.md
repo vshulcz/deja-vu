@@ -34,7 +34,7 @@
 ```sh
 brew install deja-vu && deja install --auto
 npx @vshulcz/deja-vu install --auto                # 検出されたエージェントをインストールして自動接続（約 10 秒）
-curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh | sh && deja install --auto
+sh -c 'installer=$(curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh) && sh -c "$installer" install.sh --install-auto'
 ```
 
 <sub>Homebrew、Scoop / winget、および Claude Code・Codex・Gemini CLI・opencode のネイティブプラグインにも対応 — 詳細は <a href="#install">インストール</a>。</sub>
@@ -56,9 +56,9 @@ $ deja blame internal/auth/jwt.go:42   # 該当行を記述・変更したセッ
 - **`/compact` やコンテキスト初期化後も文脈を維持。** コンパクション開始時にタスク・決定事項・変更ファイル・検証コマンドを記録し、次のターンで境界付きの復旧パケットを再注入します（[詳細](../compaction.md)）。
 - **エージェント間ハンドオフ（`deja handoff`）。** 目標・制約・変更ファイル・通過済みチェック・未完了作業を別ツールへ引き継ぎます。
 - **マシン間暗号化 SSH 同期（`deja sync ssh`）。** 1 つの SSH コマンドで手元の開発環境とリモート機の間で暗号化セッション差分・固定メモリ・削除マーカーを同期します。
-- **変更の復元と帰属追跡（`deja restore`・`deja blame`・`deja origin`）。** 記録済みの編集スパン、開いたファイル、終了コード付きコマンドを索引化し、未コミットの上書きを復元してコミットや行を元セッションへ紐付けます。
-- **意思決定のライフサイクルと鮮度検知。** `deja promote <id> --state rejected` で撤回済みの試行を後続ヒットに警告表示し（`--state accepted` で取り消し可）、参照ファイルがセッション後に更新された場合も通知します。
-- **リポジトリ共有メモリ。** `deja repo add` でマスク済みの知見を `.deja/memory.jsonl` へ書き出し、`merge=union` でブランチ間の衝突なく共有できます（[詳細](#memory-in-the-repository)）。
+- **変更の復元と帰属追跡（`deja restore`・`deja blame`）。** 記録済みの編集スパン、開いたファイル、終了コード付きコマンドを索引化し、未コミットの上書きを復元してコミットや行を元セッションへ紐付けます。
+- **意思決定のライフサイクルと鮮度検知。** チーム知識のトピックカードは `deja remember --scope team --topic <key>` で更新、または `deja team retract <id>` で取り消しできます。参照ファイルがセッション後に更新された場合も検索結果で通知します。
+- **Git によるチームメモリ。** `deja remember --scope team` でマスク済みの決定事項や落とし穴をチーム専用の Git リポジトリに保存し、プロダクト側コードツリーにファイルを追加しません（[詳細](#team-memory)）。
 - **増分インデックスと認証情報のマスク。** 追記型 `records.bin`・トークンバケット・ウォーターマーク付き `manifest.gob` により再検査は ~50 ms、複数 GB ストアに対してインデックス容量は約 ~4% に抑えられ、既知の秘密情報はインデックス時にマスクされます（[アーキテクチャ](../ARCHITECTURE.md)、[プライバシー](#privacy)）。
 
 <!-- compare:start -->
@@ -87,7 +87,7 @@ $ deja blame internal/auth/jwt.go:42   # 該当行を記述・変更したセッ
 
 ## 対話検索
 
-引数なしで `deja` を起動するとターミナル検索 UI が開き、未コミット変更に関わるセッションと直近の履歴を先頭に表示します（`deja brief` はプレーンテキスト要約、`deja view` は単一 HTML エクスプローラーを生成 — [ライブデモ](https://vshulcz.github.io/deja-vu/view/)）。
+引数なしで `deja` を起動するとターミナル検索 UI が開き、未コミット変更に関わるセッションと直近の履歴を先頭に表示します。
 
 <p align="center"><img src="https://raw.githubusercontent.com/vshulcz/deja-vu/main/assets/tui.gif" width="720" alt="対話式ターミナル検索とクロスエージェント引き継ぎ"></p>
 
@@ -124,7 +124,7 @@ scoop install deja-vu
 winget install vshulcz.deja-vu
 ```
 
-バイナリ単体でもインデックス構築・検索・`show`・`ctx`・`blame` が動作し、`deja install` による MCP／フック接続は任意です。未接続のターゲットは `deja doctor` 上で `config missing` または `not-wired` と表示されます。MCP ではなく CLI スキルを使うエージェント向けに `deja warmup` は `~/.agents/skills/deja-search/SKILL.md`（[`skills/deja-search/SKILL.md`](../../skills/deja-search/SKILL.md)）を配置します。`deja install --all` は起動フックを入れず MCP のみを設定します（[エージェント設定ガイド](https://vshulcz.github.io/deja-vu/guide/agents.html)）。
+バイナリ単体でもインデックス構築・検索・`show`・`ctx`・`blame` が動作し、`deja install` による MCP／フック接続は任意です。未接続のターゲットは `deja doctor` 上で `config missing` または `not-wired` と表示されます。MCP ではなく CLI スキルを使うエージェント向けに `deja install` は `~/.agents/skills/deja-search/SKILL.md`（[`skills/deja-search/SKILL.md`](../../skills/deja-search/SKILL.md)）を配置します。`deja install --all` は起動フックを入れず MCP のみを設定します（[エージェント設定ガイド](https://vshulcz.github.io/deja-vu/guide/agents.html)）。
 
 </details>
 
@@ -135,28 +135,26 @@ winget install vshulcz.deja-vu
 
 </details>
 
-<a id="memory-in-the-repository"></a>
+<a id="team-memory"></a>
 
-## リポジトリ共有メモリ
+## チームメモリ
 
-ローカルの複数エージェント履歴から検証済みの決定や落とし穴を選び、`.deja/memory.jsonl` として git で共有できます：
+プロダクト側のソースツリーにファイルを追加せず、チーム専用の Git リポジトリ経由で検証済みの決定事項・落とし穴・引き継ぎを共有できます：
 
 ```text
-$ deja repo candidates
-4cd7e7bb9c rejected Reverted the retry with jitter: it broke idempotency because the sender re-signs each attempt with a new delivery id.  (session s1, claude 2026-08-03)
-$ deja repo add 4cd7e7bb9c
-added 1 entry to .deja/memory.jsonl
-nothing is committed: review with `git diff .deja/` and commit it like code
+$ deja team init --remote git@git.example.com:acme/team-memory.git
+$ deja remember --scope team --kind decision --topic db-pool "Keep max_conns=16 on pgbouncer transaction pooling"
+$ deja team sync
 ```
 
-書き込み時に秘密情報マスクが行われ（機密パターンに一致した項目は拒否）、内容ハッシュ順にソートされた JSONL として `.deja/.gitattributes` の `merge=union` とともに保存されるため、並行ブランチの追記も綺麗にマージされます。クローン後のリポジトリでは非信頼境界として扱われます（`policy.json` の `{"activations":{"auto":{"repo":false}}}` でフック注入を無効化可能）。[リポジトリメモリガイド](https://vshulcz.github.io/deja-vu/guide/repo-memory.html)を参照してください。
+メンバーは任意の Git ホストまたは bare リポジトリに対して `deja team join <git-url>` を実行するだけで接続できます。エントリは書き込み前にサニタイズされ（秘密情報・ローカルホームパス・プライベートホスト名をマスクまたは拒否）、メンバー別シャードの JSONL として保存され、信頼階層と Git blob ハッシュによる鮮度検査付きで読み込まれます。詳細は[コマンドガイド](https://vshulcz.github.io/deja-vu/guide/commands.html)を参照してください。
 
 GitHub Actions 上でも別途インストールなしで実行できます：
 
 ```yaml
 - uses: vshulcz/deja-vu@main
   with:
-    args: audit --fail-on-secrets
+    args: doctor --fail-on-secrets
 ```
 
 <a id="privacy"></a>
@@ -181,15 +179,13 @@ $ deja "jwt refresh token"
 | コマンド | 用途 |
 | --- | --- |
 | `deja <query>` | 全ストア横断の複数語 AND およびフレーズ検索。完全一致がない場合は語形や類似スペルへフォールバック（例：`code` で `opencode` を検出）。`--sort date`・`--harness`・`--project`・`--since`・`--role` 対応。 |
-| `deja` / `deja brief` | 対話型 TUI 検索を起動、または簡潔な非対話テキスト要約を表示。 |
-| `deja wip` | このディレクトリの最新セッションから作業中タスク・決定事項・編集ファイル・直近コマンドを復元。 |
-| `deja blame <path>[:line]` | ファイルを議論・編集したセッション一覧、または git コミットと編集履歴による行単位の帰属追跡（`--attribution`・`--json`・`--git-note`）。 |
-| `deja origin [rev\|range]` | コミットまたは範囲を元のエージェントセッションとユーザープロンプトへ対応付け（`attributed`・`uncertain`・`unknown`）。 |
+| `deja` | 対話型 TUI 検索を起動。 |
+| `deja handoff [id]` | 作業中の停止点（`handoff`）を再構成、またはクロスエージェント引き継ぎパケットを出力（`--to <harness>`・`--all`）。 |
+| `deja blame <path>[:line\|rev\|range]` | ファイルに関するセッション一覧、git コミットと編集履歴による行単位の帰属追跡（`--attribution`・`--json`）、またはコミット元の特定。 |
 | `deja review [rev\|range]` | 作業ツリーの差分またはコミット範囲で触れたファイルに対する過去セッションとメモを表示。 |
-| `deja files <topic>` | 逆引き：トピックに一致するセッション内で変更されたファイル一覧。 |
 | `deja how <tool>` | この環境で過去に観測されたコマンド呼び出しとフラグを確認。 |
 | `deja fix <error>` | 同一のエラー出力後に成功した修復コマンド履歴を表示（破壊的操作は除外）。 |
-| `deja friction` | 3 セッション以上跨って繰り返し発生するエラーをエージェント別に集計。 |
+| `deja team <subcommand>` | Git 経由のチーム共有ナレッジ管理（`init`・`join`・`sync`・`status`・`search`・`show`・`verify`・`retract`・`queue`・`leave`）。 |
 
 <details>
 <summary>セッション詳細・整理・同期・診断コマンド</summary>
@@ -198,16 +194,15 @@ $ deja "jwt refresh token"
 | --- | --- |
 | `deja ctx <query>` | 変更コードスパン付きの Markdown 要約を生成（プロンプト注入向け）。 |
 | `deja recall <words>` | MCP の `recall` モードと同じ約 4 KB 上限のスニペット出力（`DEJA_RECALL_GLOBAL=1` でプロジェクト優先を解除）。 |
+| `deja orient` | このプロジェクトでよく使うコマンドと直近の変更ファイルを表示。 |
 | `deja resume <id>` | 元のエージェントでセッションを再開（`--app` で Codex デスクトップを起動）。 |
 | `deja restore <path>` | エージェントに上書きされた未コミットの `old_string` 編集スパンを自動上書きせず復元。 |
-| `deja promote <id>` | セッション結論をキュレーションノートへ昇格（`--state accepted\|rejected\|superseded`、`--repo` で `.deja/notes.jsonl`）。 |
-| `deja share <id>` | 機密マスク済みの共有用セッション要約をエクスポート。 |
+| `deja remember "<fact>"` | 永続的なローカルメモまたはチームカードを記録（`--scope`・`--kind`・`--topic`・`--tag`・`--project`）。 |
 | `deja sync export\|import\|ssh` | ウォーターマーク付き・冪等・追記型のマシン間履歴同期。 |
-| `deja repo candidates\|add` | 機密チェック済みの共有ノートを `.deja/memory.jsonl` へ登録。 |
-| `deja view` / `deja stats` | ローカル HTML エクスプローラー生成（`deja view`）、統計表示、ヒートマップ出力（`deja stats --card`、[PNG 変換](https://vshulcz.github.io/deja-vu/card/)）。 |
+| `deja stats` | ストア統計とインデックス状態を表示。 |
 | `deja secrets [--scrub]` | 元セッションログ内の秘密情報パターンを検出・除去。 |
 | `deja rules [sync\|candidates]` | `~/.config/deja/rules.md` から常駐ルールを同期、または訂正ターン候補を確認。 |
-| `deja audit [--json]` | 保持設定・削除済みセッション・復元可能スパン・フック／MCP 接続状況を監査。 |
+| `deja doctor [--sources\|--secrets\|--json]` | 保持設定・削除済みセッション・復元可能スパン・フック／MCP 接続状況を監査。 |
 | `deja doctor [--deep]` / `deja mcp` | ストア整合性を検証し、stdio（`--http` で Streamable HTTP）MCP サーバーを起動。 |
 
 </details>
@@ -223,21 +218,19 @@ $ deja "jwt refresh token"
 
 | ツール | 引数 | 戻り値 |
 | --- | --- | --- |
-| `deja` | `mode`, `q`, `harness?`, `project?`, `limit?` | 下表の各モードに応じたサイズ制限付き応答。 |
+| `deja` | `mode`, `q`, `scope?`, `kind?`, `topic?`, `body?`, `harness?`, `project?`, `limit?` | 下表の各モードに応じたサイズ制限付き応答。 |
 
 | モード | `q` | 任意引数 | 戻り値 |
 | --- | --- | --- | --- |
-| `recall` | 1–3 個の厳密語（パス、エラー、フラグ、シンボル） | `harness?`, `limit?`, `offset?` | 上限 4 KB のコンパクトスニペット。 |
+| `recall` | 1–3 個の厳密語（パス、エラー、フラグ、シンボル） | `harness?`, `scope?`, `limit?`, `offset?` | 上限 4 KB のコンパクトスニペット。 |
 | `context` | 1–3 個の厳密語 | `harness?` | 変更コードスパン付きの Markdown 要約。 |
-| `blame` | ファイルパス（任意 `:line`） | `harness?`, `project?`, `since?`, `limit?`, `all?` | ファイルに紐付くセッションと決定事項。 |
-| `fix` | エラー出力原文 | `limit?` | 同じエラーの後に成功したコマンド履歴。 |
-| `how` | コマンドやツール名（例：`go test`） | `project?`, `limit?` | この環境で観測された実際の引数とフラグ。 |
-| `orient` | 空文字またはプロジェクト主題 | `project?`, `limit?` | 頻出コマンドとアクティブファイル。 |
-| `remember` | 知見や決定事項 | `project?`, `tags?` | ローカルノート保存、または `repo:` / `repo:rejected` / `repo:gotcha` で `.deja/memory.jsonl` へ追記。 |
-| `handoff` | セッション id またはターゲット名 | `harness?` | 別エージェントで続行するための構造化引き継ぎパケット。 |
-| `wip` | _(空)_ | `project?`, `harness?` | このプロジェクトの直近セッションの作業再開パケット。 |
-| `review` | 作業ツリー、差分、またはリビジョン | `harness?`, `project?`, `limit?` | 変更ファイルに関する過去セッションと `repo:` 記録。 |
-| `origin` | 作業ツリー、コミット、またはリビジョン | `harness?`, `project?`, `limit?` | 対象ファイルやコミットを最初に導入したセッション。 |
+| `blame` | ファイルパス（任意 `:line`）、コミット、または `rev..rev` 範囲 | `harness?`, `project?`, `scope?`, `since?`, `limit?`, `all?` | 関連セッション・行帰属・コミット起源。 |
+| `fix` | エラー出力原文 | `scope?`, `limit?` | 同じエラーの後に成功したコマンド履歴。 |
+| `how` | コマンドやツール名（例：`go test`） | `project?`, `scope?`, `limit?` | この環境で観測された実際の引数とフラグ。 |
+| `orient` | 空文字またはプロジェクト主題 | `project?`, `scope?`, `limit?` | 頻出コマンドとアクティブファイル。 |
+| `remember` | 知見や決定事項 | `project?`, `scope?`, `kind?`, `topic?`, `body?`, `tags?` | ローカルノートまたはチームメモリカードを保存。 |
+| `handoff` | セッション id、エージェント名、または空文字で現在の停止点 | `harness?`, `project?`, `scope?` | 引き継ぎ用構造化パケットまたは作業停止点。 |
+| `review` | 作業ツリー、差分、またはリビジョン | `harness?`, `project?`, `scope?`, `limit?` | 変更ファイルに関する過去セッションとノート。 |
 
 </details>
 
@@ -255,7 +248,7 @@ Claude Code &middot; Codex CLI &middot; Cursor &middot; opencode &middot; Gemini
 
 | エージェント | MCP 検索 | 自動想起 | Skill | コマンド | 再開 | 引き継ぎ | 依存関係 |
 | --- | :-: | :-: | :-: | :-: | :-: | :-: | --- |
-| aider | ⚠ | ✅ | ✕ | ⚠ | ✕ | ✅ | deja aider |
+| aider | ⚠ | ✅ | ✕ | ⚠ | ✕ | ✅ | deja install aider |
 | Amp | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | threads from 0.0.1774963753 on live on ampcode.com; deja reads those its plugin has written out, and older local ones |
 | Ante | ✅ | ✕ | ✅ | ✅ | ✅ | ✅ | — |
 | FreeHand | ✅ | ✅ | ✅ | ✕ | ✕ | 貼り付け | — |
@@ -279,7 +272,7 @@ Claude Code &middot; Codex CLI &middot; Cursor &middot; opencode &middot; Gemini
 | Doubao | ⚠ | ⚠ | ⚠ | ⚠ | ✕ | 貼り付け | — |
 | Gemini CLI | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — |
 | gajae-code | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | none |
-| Goose | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | deja goose |
+| Goose | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | deja install goose |
 | Grok Build | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | sqlite3 (grok-dev store) |
 | Hermes | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | sqlite3 |
 | JetBrains AI Assistant | ✅ | ⚠ | ⚠ | ⚠ | ✕ | 貼り付け | none |
@@ -416,7 +409,7 @@ deja bench read       # SQLite ストアパーサスケーリング計測
 <details>
 <summary><b>~/.config/deja 配下の設定ファイル</b></summary>
 
-- `policy.json`（`DEJA_POLICY_FILE`）：ソース種別ごとの有効化ルール（`local` / `imported` / `repo` 別の `search` / `mcp` / `auto`）、`ignore` パスグロブ、`auto_index`、`search_only`。
+- `policy.json`（`DEJA_POLICY_FILE`）：ソース種別ごとの有効化ルール（`local` / `imported` 別の `search` / `mcp` / `auto`）、`ignore` パスグロブ、`auto_index`、`search_only`。
 - `exclude`：除外するプロジェクト名、パスパターン、または `harness:<name>` ストア（`DEJA_EXCLUDE_PROJECTS`、`DEJA_EXCLUDE_HARNESSES`）。
 - `projects`：`<path> = <name>` マッピングで複数 worktree を 1 プロジェクトへ統合。
 - `rules.md`：`deja rules sync` で各エージェントのルールファイルへ同期される常駐ルール。
@@ -450,4 +443,4 @@ PR 作成前に `make build test lint` を実行してください。詳細は [
 
 MIT © [Vladislav Shulcz](https://github.com/vshulcz)
 
-<!-- source-sha256: 0eccf8bb6dec2ee6 -->
+<!-- source-sha256: 11d87432eafa0326 -->

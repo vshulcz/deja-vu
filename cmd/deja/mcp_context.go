@@ -11,6 +11,7 @@ import (
 	"github.com/vshulcz/deja-vu/internal/model"
 	"github.com/vshulcz/deja-vu/internal/nfcfold"
 	"github.com/vshulcz/deja-vu/internal/policy"
+	"github.com/vshulcz/deja-vu/internal/query"
 	"github.com/vshulcz/deja-vu/internal/search"
 	"github.com/vshulcz/deja-vu/internal/sources"
 	"github.com/vshulcz/deja-vu/internal/usage"
@@ -73,17 +74,14 @@ func contextByID(dir, q string, harness ...string) (string, idContext, bool) {
 	index.MarkUserRules(dir, &whole, cwdScope.Projects)
 	search.ScrubMessages(&whole)
 	var b bytes.Buffer
+	hits := []search.Hit{{Session: whole}}
+	attachLifecycles(dir, hits)
+	if line := lifecycleLine(hits[0]); line != "" {
+		b.WriteString(line + "\n")
+	}
 	search.PrintContext(&b, whole, "")
 	printed := withChanges(b.String(), whole)
-	// The fact before the content, the way the CLI prints it: an agent handed
-	// the note promoted from a session it named has to be told the session was
-	// forgotten (#1624). It travels out of band — see idContext.note — because
-	// deja's own words do not belong inside a frame that tells the reader to
-	// treat what it holds as untrusted.
-	return printed, idContext{session: whole.ID, size: rawSize([]model.Session{whole}),
-		// FindByPrefix resolved this session from the selector, so a prefix
-		// here is honest by construction.
-		note: forgottenSourceNote(whole, q, true)}, true
+	return printed, idContext{session: whole.ID, size: rawSize([]model.Session{whole})}, true
 }
 
 // recallContextResultFrom is recallContextResult plus the project behind the
@@ -96,6 +94,37 @@ func recallContextResultFrom(dir, q, harness string) (string, int, int64, []stri
 // recallContextResultServed is recallContextResultFrom plus whether the lookup
 // resolved directly by session ID rather than lexical/semantic search.
 func recallContextResultServed(dir, q, harness string) (string, int, int64, []string, []string, string, bool, error) {
+	return recallContextResultScopedServed(dir, q, harness, query.ScopeAll)
+}
+
+func recallContextResultScopedServed(dir, q, harness, scope string) (string, int, int64, []string, []string, string, bool, error) {
+	parsedScope, err := parseReadScope(scope)
+	if err != nil {
+		return "", 0, 0, nil, nil, "", false, err
+	}
+	if parsedScope == query.ScopePersonal {
+		if _, explicit := isTeamCardIDQuery(q); explicit {
+			return "", 0, 0, nil, nil, "", false, fmt.Errorf("team card %q excluded by --scope personal", q)
+		}
+	} else {
+		rec, ok, terr := lookupTeamCardContext(dir, q, "")
+		if terr != nil {
+			return "", 0, 0, nil, nil, "", false, terr
+		}
+		if ok {
+			return teamCardContextBlock(rec), 1, 0, []string{"team:" + rec.ID}, teamProjectSlice(rec.ProjectKey), "", true, nil
+		}
+		if parsedScope == query.ScopeTeam {
+			thits, _, terr := queryTeamForMode(dir, q, "", query.ScopeTeam, "recall", "", "", nil, 1)
+			if terr != nil {
+				return "", 0, 0, nil, nil, "", false, terr
+			}
+			if len(thits) == 0 {
+				return fmt.Sprintf("No team knowledge found for %q.", clampEcho(q)), 0, 0, nil, nil, "", false, nil
+			}
+			return teamCardContextBlock(&thits[0].TeamEntryRecord), 1, 0, []string{"team:" + thits[0].ID}, teamProjectSlice(thits[0].ProjectKey), "", true, nil
+		}
+	}
 	// An id resolves as an id, before the words get a turn. Every session-start
 	// block prints one and tells the agent to follow up with this tool, and an
 	// id is also a searchable string: any transcript that mentions one matches
@@ -110,7 +139,8 @@ func recallContextResultServed(dir, q, harness string) (string, int, int64, []st
 		}
 	}
 	o := search.Options{Query: nfcfold.Compose(q), Harness: harness, All: true, RecallWorn: usage.WornSessionsForQuery(dir, q), Window: 1, Activation: policy.ActivationMCP}
-	if stale, err := index.EnsureForSearchStale(dir, o, mcpProgress()); err != nil {
+	var stale bool
+	if stale, err = index.EnsureForSearchStale(dir, o, mcpProgress()); err != nil {
 		return "", 0, 0, nil, nil, "", false, err
 	} else if stale && !warmupRunning(dir) {
 		requestWarmup(dir)
@@ -159,6 +189,11 @@ func recallContextResultServed(dir, q, harness string) (string, int, int64, []st
 		if text, id, ok := contextByID(dir, q, harness); ok {
 			return text, 1, id.size, []string{id.session}, nil, id.note, true, nil
 		}
+		if parsedScope != query.ScopePersonal {
+			if thits, _, _ := queryTeamForMode(dir, q, "", parsedScope, "recall", "", "", nil, 1); len(thits) > 0 {
+				return teamCardContextBlock(&thits[0].TeamEntryRecord), 1, 0, []string{"team:" + thits[0].ID}, teamProjectSlice(thits[0].ProjectKey), "", false, nil
+			}
+		}
 		return emptyRecallAnswerPolicy(dir, q, policyHidden), 0, 0, nil, nil, "", false, nil
 	}
 	// The same order the search screen shows: this handed the agent a session
@@ -176,6 +211,9 @@ func recallContextResultServed(dir, q, harness string) (string, int, int64, []st
 	index.MarkUserRules(dir, &whole, howScope(howCwd(), "", false))
 	search.ScrubMessages(&whole)
 	var b bytes.Buffer
+	if line := lifecycleLine(hits[0]); line != "" {
+		b.WriteString(line + "\n")
+	}
 	search.PrintContext(&b, whole, q)
 	requireBind := hits[0].Tier != search.TierExact && !hits[0].Strict
 	text := withChangesForSearch(b.String(), whole, q, requireBind, result.TermIDF, result.SessionIDF, index.TopIDF(dir)) + app.FormatContextOthersNote(len(hits)+app.UnreadSessions(result.Unread), app.UnreadEstimated(result.Unread))
@@ -198,10 +236,16 @@ func recallContextResultServed(dir, q, harness string) (string, int, int64, []st
 		text = contextTierLead(hits[0].Tier, hits[0].Strict, names) +
 			contextIgnoredWords(result) + text
 	}
-	return text, 1, rawSize([]model.Session{whole}), []string{whole.ID}, projectsOf(whole),
-		// The search path reaches a promoted note as often as the id path
-		// does — the note carries the id in its own text.
-		forgottenSourceNote(whole, q, false), false, nil
+	ids := []string{whole.ID}
+	projects := projectsOf(whole)
+	if parsedScope != query.ScopePersonal {
+		if thits, tids, _ := queryTeamForMode(dir, q, "", parsedScope, "recall", "", "", nil, 3); len(thits) > 0 {
+			text = strings.TrimRight(text, "\n") + "\n\n" + formatTeamHitsSection("Team knowledge:", thits)
+			ids = appendUniqueIDs(ids, tids)
+			projects = appendUniqueIDs(projects, teamHitProjects(thits))
+		}
+	}
+	return text, 1, rawSize([]model.Session{whole}), ids, projects, "", false, nil
 }
 
 // contextIgnoredWords names the query words the search could not use, the way
@@ -275,7 +319,7 @@ func emptyStoreSentence(because string) string {
 		return fmt.Sprintf("This machine has no indexed history left, %s — %d session%s %s been forgotten here (`deja forget --list`). This is a deliberate removal, not an absence of work.",
 			because, n, pluralS(n), pluralHave(n))
 	}
-	return "This machine has no indexed history yet, " + because + " — `deja sources` shows where deja looked for it. Do not read this as the work never happening."
+	return "This machine has no indexed history yet, " + because + " — `deja doctor --sources` shows where deja looked for it. Do not read this as the work never happening."
 }
 
 // pluralHave keeps the sentence above readable for one session and for many.

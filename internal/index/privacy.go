@@ -63,11 +63,8 @@ type ForgetResult struct {
 	Keys []string
 	// Notes is how many of Sessions were the user's own writing rather than raw
 	// transcripts, so one combined number does not read as "four
-	// conversations" when half of it is theirs. Promoted counts the part of it
-	// that came from `deja promote`: calling a day of `remember` notes a
-	// promoted note names something the reader never did (#957).
-	Notes    int
-	Promoted int
+	// conversations" when half of it is theirs.
+	Notes int
 	// Peers names the hosts a forgotten session was already pushed to, and
 	// Exported reports the same for unnamed directory exports. Forgetting
 	// removes the local copy and keeps the session out of later pushes, but it
@@ -726,9 +723,6 @@ func matchForget(rows, sessions map[string]SessionMeta, o ForgetOptions, exact m
 		}
 		if meta.Harness == model.NotesHarness {
 			result.Notes++
-			if meta.IsPromotedNote() {
-				result.Promoted++
-			}
 		}
 		if !dead[key] {
 			result.Tombstones++

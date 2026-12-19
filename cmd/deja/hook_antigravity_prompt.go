@@ -119,8 +119,7 @@ func antigravityPlanBlock(dir string, steps []transcriptStep, convID, workspace 
 
 // antigravityProjectWorkspace narrows a home-directory or empty workspace to
 // the git repository the recent transcript steps actually work in, so sessions
-// launched from ~ still scope per-prompt recall and .deja/memory.jsonl to the
-// active checkout.
+// launched from ~ still scope per-prompt recall to the active checkout.
 func antigravityProjectWorkspace(workspace string, steps []transcriptStep) string {
 	if workspace != "" && len(digest.ProjectNameCandidates(workspace)) > 0 {
 		return workspace

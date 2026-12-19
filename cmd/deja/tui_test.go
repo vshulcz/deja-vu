@@ -1119,7 +1119,7 @@ func TestTUIHelpLabelsWhole(t *testing.T) {
 	a.modal = modalHelp
 	for _, w := range []int{79, 80, 100, 140} {
 		s := screen(a.frame(w, 24))
-		wantOnScreen(t, s, "tab  this project / all / deleted", "n N  next / previous match",
+		wantOnScreen(t, s, "tab  this / all / team / deleted", "n N  next / previous match",
 			"R  put a deleted one back", "in:api one project", "esc  back to the list", "scroll anywhere.")
 	}
 	// Wide enough, the three sections sit side by side.
@@ -1952,8 +1952,12 @@ func TestTUIListKeys(t *testing.T) {
 	key(tui.KeyTab, 0)
 	key(tui.KeyBackTab, 0)
 	key(tui.KeyTab, 0)
+	if a.scope != scopeTeam {
+		t.Errorf("scope = %d, want scopeTeam (%d)", a.scope, scopeTeam)
+	}
+	key(tui.KeyTab, 0)
 	if a.scope != scopeKept {
-		t.Errorf("scope = %d", a.scope)
+		t.Errorf("scope = %d, want scopeKept (%d)", a.scope, scopeKept)
 	}
 	a.handle(tui.Event{Kind: tui.EvResize, W: 100, H: 30})
 	key(tui.KeyRune, 'q')

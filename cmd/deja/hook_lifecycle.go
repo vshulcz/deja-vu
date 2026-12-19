@@ -44,7 +44,7 @@ func orderForInjection(ss []model.Session) ([]model.Session, string) {
 	}
 	r := newLifecycleResolver(index.DefaultDir())
 	marked := func(s model.Session) (string, string, bool) {
-		state, note, _, _, ok := r.resolve(s)
+		state, note, _, ok := r.resolve(s)
 		if !ok {
 			return "", "", false
 		}
@@ -52,7 +52,7 @@ func orderForInjection(ss []model.Session) ([]model.Session, string) {
 		return note, phrase, phrase != ""
 	}
 	rejected := func(s model.Session) bool {
-		state, _, _, _, ok := r.resolve(s)
+		state, _, _, ok := r.resolve(s)
 		return ok && state == lifecycleRejected
 	}
 	out := append([]model.Session(nil), ss...)
@@ -136,7 +136,7 @@ func shownInjectionWarning(candidates, shown []model.Session) string {
 		if !inShown(s) {
 			continue
 		}
-		state, note, _, _, ok := r.resolve(s)
+		state, note, _, ok := r.resolve(s)
 		if !ok {
 			continue
 		}

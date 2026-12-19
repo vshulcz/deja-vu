@@ -27,7 +27,13 @@ func updateIndex(dir, harness, scope string, files map[string]FileState, force b
 		}
 		return rebuild(dir, harness, scope, files, progress)
 	}
-	return err
+	if err != nil {
+		return err
+	}
+	if tErr := EnsureTeamIndex(dir, force); tErr != nil && !Unwritable(tErr) {
+		return tErr
+	}
+	return nil
 }
 
 func updateIndexOnce(dir, harness, scope string, files map[string]FileState, force bool, progress io.Writer) error {

@@ -280,6 +280,61 @@ func TestInstallCodexWritesNoType(t *testing.T) {
 	}
 }
 
+// Codex asks before every call to an MCP tool that is not read-only, and
+// `codex exec`, which cannot ask, cancels the call: deja's tool has remember,
+// so recall never reached a non-interactive run. Install approves deja's own
+// tool for Codex the way it does for Roo, Kilo and Kiro (#5992), leaves an
+// approval the person set alone, and uninstall takes it with the server.
+func TestInstallCodexApprovesDejasTool(t *testing.T) {
+	const tool = "[mcp_servers.deja.tools.deja]"
+	const approve = `approval_mode = "approve"`
+	for name, install := range map[string]func(string, bool) (installResult, error){
+		"codex":      installCodex,
+		"codex-auto": installCodexAuto,
+	} {
+		for _, tc := range []struct{ name, seed, want string }{
+			{"fresh", "", approve},
+			{"their own", "[mcp_servers.deja.tools.deja]\napproval_mode = \"prompt\"\n", `approval_mode = "prompt"`},
+		} {
+			t.Run(name+"/"+tc.name, func(t *testing.T) {
+				hermeticEnv(t)
+				path := codexConfigForTest(t, tc.seed)
+				exe := fakeDejaExe(t)
+				read := func() string {
+					t.Helper()
+					b, err := os.ReadFile(path)
+					if err != nil {
+						t.Fatal(err)
+					}
+					return string(b)
+				}
+				for range 2 {
+					if _, err := install(exe, false); err != nil {
+						t.Fatal(err)
+					}
+					got := read()
+					if strings.Count(got, tool) != 1 || strings.Count(got, "approval_mode") != 1 || !strings.Contains(got, tc.want) {
+						t.Fatalf("config after install:\n%s\nwant one %s with %s", got, tool, tc.want)
+					}
+				}
+				if _, err := install(exe, true); err != nil {
+					t.Fatal(err)
+				}
+				if got := read(); strings.Contains(got, "mcp_servers.deja") {
+					t.Fatalf("config after uninstall:\n%s", got)
+				}
+			})
+		}
+	}
+	// Grok Build shares the TOML shape, not Codex's per-tool approval keys.
+	for name, want := range map[string]bool{"codex": true, "grok": false} {
+		spec, ok := launchTOMLMCPSpec(name, sources.GrokHome)(fakeDejaExe(t)).(*harness.TOMLMCPSpec)
+		if !ok || spec.ApproveDejaTool != want {
+			t.Errorf("%s: ApproveDejaTool = %v, want %v", name, spec != nil && spec.ApproveDejaTool, want)
+		}
+	}
+}
+
 func TestReinstallCodexDropsOldType(t *testing.T) {
 	hermeticEnv(t)
 	path := codexConfigForTest(t, oldCodexBlockWithType)

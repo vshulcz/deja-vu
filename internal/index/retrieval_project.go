@@ -685,7 +685,6 @@ func sessionsAtOffsets(dir string, m Manifest, o query.Options, metas []SessionM
 	}
 	out := make([]model.Session, 0, len(by))
 	for _, sess := range by {
-		orderPromotedNote(sess)
 		out = append(out, *sess)
 	}
 	// Back into the ranked order: the records came off disk in log order, and

@@ -2,6 +2,7 @@ package sources
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -25,9 +26,11 @@ import (
 // CLI database under acpSessionId || taskId, the id read here, and is read from
 // there instead (#4432).
 
-// ZCodeLegacyRoot is the snapshot root. DEJA_ZCODE_LEGACY_ROOT replaces it.
+// ZCodeLegacyRoot is the snapshot root. DEJA_ZCODE_LEGACY_ROOT replaces it,
+// with a leading ~ expanded and the path cleaned so the root check below
+// compares like with like.
 func ZCodeLegacyRoot() string {
-	return EnvPath("DEJA_ZCODE_LEGACY_ROOT", filepath.Join(ZCodeConfigDir(), "v2", "sessions"))
+	return filepath.Clean(expandTilde(EnvPath("DEJA_ZCODE_LEGACY_ROOT", filepath.Join(ZCodeConfigDir(), "v2", "sessions"))))
 }
 
 // ZCodeLegacyFiles lists the snapshots ZCode itself would offer to restore.
@@ -35,13 +38,29 @@ func ZCodeLegacyFiles() []string {
 	return walkFiles(ZCodeLegacyRoot(), zcodeLegacyFile)
 }
 
-// ZCodeLegacyUnderRoot lets the registry claim a path for ingest.
+// ZCodeLegacyUnderRoot lets the registry claim a path for ingest. The path
+// must sit below the root, not merely share its prefix: <root>-backup/a.json
+// is not a snapshot.
 func ZCodeLegacyUnderRoot(p string) bool {
-	return underRoot(p, ZCodeLegacyRoot(), ".json") && zcodeLegacyFile(p)
+	root := ZCodeLegacyRoot()
+	return root != "" && strings.HasPrefix(filepath.Clean(p), root+string(filepath.Separator)) && zcodeLegacyFile(p)
 }
 
+// zcodeLegacyFile matches the extension in any case, as a snapshot copied
+// through a case-insensitive file system may come back as .JSON.
 func zcodeLegacyFile(p string) bool {
-	return strings.HasSuffix(p, ".json") && !strings.HasSuffix(p, ".deleted.json")
+	base := strings.ToLower(filepath.Base(p))
+	return strings.HasSuffix(base, ".json") && !strings.HasSuffix(base, ".deleted.json")
+}
+
+// zcodeLegacyFileID is the id a snapshot without one in its meta is read
+// under: its file name less the extension, in any case.
+func zcodeLegacyFileID(p string) string {
+	base := filepath.Base(p)
+	if len(base) >= len(".json") && strings.EqualFold(base[len(base)-len(".json"):], ".json") {
+		return base[:len(base)-len(".json")]
+	}
+	return base
 }
 
 // ParseZCodeLegacyFile reads one snapshot, unless the CLI database already
@@ -74,13 +93,13 @@ func parseZCodeLegacy(path string) ([]model.Session, error) {
 			Timestamp any    `json:"timestamp"`
 		} `json:"messages"`
 	}
-	if err := json.Unmarshal(b, &snap); err != nil {
+	if err := json.Unmarshal(trimBOM(b), &snap); err != nil {
 		return nil, err
 	}
 	m := snap.Meta
 	s := model.Session{
 		Harness: "zcode",
-		ID:      firstNonEmpty(m.ACPSessionID, firstNonEmpty(m.TaskID, strings.TrimSuffix(filepath.Base(path), ".json"))),
+		ID:      firstNonEmpty(m.ACPSessionID, firstNonEmpty(m.TaskID, zcodeLegacyFileID(path))),
 		Project: cwdProjectName(m.WorkspacePath),
 		Title:   strings.TrimSpace(m.Title),
 		Path:    path,
@@ -138,7 +157,7 @@ func zcodeLegacyID(p string) string {
 	id := ""
 	if f, err := os.Open(p); err == nil {
 		if meta, ok := zcodeSnapshotMeta(f); ok {
-			id = firstNonEmpty(meta.ACPSessionID, firstNonEmpty(meta.TaskID, strings.TrimSuffix(filepath.Base(p), ".json")))
+			id = firstNonEmpty(meta.ACPSessionID, firstNonEmpty(meta.TaskID, zcodeLegacyFileID(p)))
 		}
 		_ = f.Close()
 	}
@@ -158,10 +177,15 @@ type zcodeSnapshotIDs struct {
 // zcodeSnapshotMeta decodes a snapshot's meta and stops there. The cache above
 // lives as long as the process, and each pass is a process, so this runs for
 // every snapshot on every pass: decoding the messages too cost ~120 ms a pass
-// on 100 MB of them.
+// on 100 MB of them. A leading UTF-8 BOM, as an editor on Windows writes,
+// is skipped first: the decoder would read it as the start of a value.
 func zcodeSnapshotMeta(r io.Reader) (zcodeSnapshotIDs, bool) {
 	var meta zcodeSnapshotIDs
-	d := json.NewDecoder(bufio.NewReader(r))
+	br := bufio.NewReader(r)
+	if head, _ := br.Peek(len(utf8BOM)); bytes.Equal(head, utf8BOM) {
+		_, _ = br.Discard(len(utf8BOM))
+	}
+	d := json.NewDecoder(br)
 	if tok, err := d.Token(); err != nil || tok != json.Delim('{') {
 		return meta, false
 	}

@@ -169,3 +169,51 @@ args = ["deja", "run"]
 		t.Fatalf("trailing JSONC Wire failed: %v", err)
 	}
 }
+
+func TestJSONMCPSpecPreservesPortableCmdWrapper(t *testing.T) {
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "mcp.json")
+	orig := "{\n  \"mcpServers\": {\n    \"deja\": {\n      \"args\": [\n        \"/c\",\n        \"deja.exe\",\n        \"mcp\"\n      ],\n      \"command\": \"cmd.exe\"\n    }\n  }\n}\n"
+	if err := os.WriteFile(cfgPath, []byte(orig), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	spec := &harness.JSONMCPSpec{
+		Path:  cfgPath,
+		Entry: map[string]any{"command": "/opt/deja/bin/deja", "args": []string{"mcp"}},
+	}
+	res, err := spec.Wire()
+	if err != nil {
+		t.Fatalf("Wire: %v", err)
+	}
+	if res.Action != "unchanged" {
+		t.Fatalf("Wire action = %q, want unchanged", res.Action)
+	}
+
+	// []any portable command is also preserved.
+	sliceCfg := "{\n  \"mcpServers\": {\n    \"deja\": {\n      \"args\": [\n        \"mcp\"\n      ],\n      \"command\": [\n        \"deja\",\n        \"mcp\"\n      ]\n    }\n  }\n}\n"
+	if err := os.WriteFile(cfgPath, []byte(sliceCfg), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if res, err := spec.Wire(); err != nil || res.Action != "unchanged" {
+		t.Fatalf("Wire([]any portable) = %+v, err=%v", res, err)
+	}
+
+	// Non-/c wrapper or absolute inner binary should be updated.
+	for _, body := range []string{
+		`{"mcpServers":{"deja":{"command":"cmd","args":["/k","deja","mcp"]}}}`,
+		`{"mcpServers":{"deja":{"command":"cmd","args":["/c","C:\\bin\\deja.exe","mcp"]}}}`,
+		`{"mcpServers":{"deja":{"command":"cmd","args":["/c"]}}}`,
+	} {
+		if err := os.WriteFile(cfgPath, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		res, err := spec.Wire()
+		if err != nil {
+			t.Fatalf("Wire(%s): %v", body, err)
+		}
+		if res.Action != "updated" {
+			t.Fatalf("Wire(%s) action = %q, want updated", body, res.Action)
+		}
+	}
+}

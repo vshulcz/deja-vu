@@ -58,8 +58,15 @@ func cachedExcludeLines(path string) []string {
 		if err == nil {
 			defer func() { _ = f.Close() }()
 			s := bufio.NewScanner(f)
+			s.Buffer(make([]byte, 4096), 1024*1024)
+			first := true
 			for s.Scan() {
-				line := strings.TrimSpace(s.Text())
+				raw := s.Text()
+				if first {
+					raw = strings.TrimPrefix(raw, "\ufeff")
+					first = false
+				}
+				line := strings.TrimSpace(raw)
 				if line != "" && !strings.HasPrefix(line, "#") {
 					lines = append(lines, strings.ToLower(line))
 				}

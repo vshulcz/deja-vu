@@ -1,6 +1,7 @@
 package index
 
 import (
+	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
@@ -43,8 +44,6 @@ type metaViews struct {
 	edges        spawnEdges
 	countedOnce  sync.Once
 	counted      int
-	promotedOnce sync.Once
-	promoted     []SessionMeta
 	fileBaseOnce sync.Once
 	byFileBase   map[string][]*SessionMeta
 
@@ -108,18 +107,6 @@ func (v *metaViews) countedDocs() int {
 		v.counted = n
 	})
 	return v.counted
-}
-
-func (v *metaViews) promotedMetas() []SessionMeta {
-	v.promotedOnce.Do(func() {
-		all := v.allMeta()
-		for i := range all {
-			if all[i].Lifecycle != "" {
-				v.promoted = append(v.promoted, all[i])
-			}
-		}
-	})
-	return v.promoted
 }
 
 func (v *metaViews) metaByOrd() map[uint32]*SessionMeta {
@@ -257,4 +244,76 @@ func metaAt(byOrd map[uint32]*SessionMeta, sid uint32) (SessionMeta, bool) {
 		return *p, true
 	}
 	return SessionMeta{}, false
+}
+
+// SetSessionLifecycle stores lifecycle fields on the single session matching
+// selector (exact key, exact id/orig_id, harness:id prefix, or unambiguous
+// id/orig_id prefix) without rewriting records.bin.
+func SetSessionLifecycle(dir, selector, state, note, at string) error {
+	if state != "" && !model.IsLifecycleState(state) {
+		return fmt.Errorf("invalid lifecycle state %q", state)
+	}
+	if dir == "" {
+		dir = DefaultDir()
+	}
+	unlock, err := lockDir(dir)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	m, err := readManifest(dir)
+	if err != nil {
+		return err
+	}
+	key, err := matchSessionKey(m.Sessions, selector)
+	if err != nil {
+		return err
+	}
+	meta := m.Sessions[key]
+	meta.Lifecycle = state
+	meta.LifecycleNote = note
+	meta.LifecycleAt = at
+	m.Sessions[key] = meta
+	return writeManifestMeta(dir, m)
+}
+
+func matchSessionKey(sessions map[string]SessionMeta, selector string) (string, error) {
+	if _, ok := sessions[selector]; ok {
+		return selector, nil
+	}
+	harness, id, hasHarness := strings.Cut(selector, ":")
+	var exact, prefix []string
+	for k, meta := range sessions {
+		if hasHarness {
+			if meta.Harness != harness {
+				continue
+			}
+			if meta.ID == id || (meta.OrigID != "" && meta.OrigID == id) {
+				exact = append(exact, k)
+			} else if strings.HasPrefix(meta.ID, id) || (meta.OrigID != "" && strings.HasPrefix(meta.OrigID, id)) {
+				prefix = append(prefix, k)
+			}
+			continue
+		}
+		if meta.ID == selector || (meta.OrigID != "" && meta.OrigID == selector) {
+			exact = append(exact, k)
+		} else if strings.HasPrefix(meta.ID, selector) || (meta.OrigID != "" && strings.HasPrefix(meta.OrigID, selector)) {
+			prefix = append(prefix, k)
+		}
+	}
+	if len(exact) == 1 {
+		return exact[0], nil
+	}
+	if len(exact) > 1 {
+		slices.Sort(exact)
+		return "", fmt.Errorf("ambiguous session selector %q: %s", selector, strings.Join(exact, ", "))
+	}
+	if len(prefix) == 1 {
+		return prefix[0], nil
+	}
+	if len(prefix) > 1 {
+		slices.Sort(prefix)
+		return "", fmt.Errorf("ambiguous session selector %q: %s", selector, strings.Join(prefix, ", "))
+	}
+	return "", fmt.Errorf("session %q not found", selector)
 }

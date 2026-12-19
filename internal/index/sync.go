@@ -12,7 +12,6 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -134,27 +133,17 @@ var lastImportSkippedIncomplete int
 // ImportSkippedIncomplete reports that count.
 func ImportSkippedIncomplete() int { return lastImportSkippedIncomplete }
 
-// promotedStatesByNoteID is this machine's promoted-note states keyed by the
-// note's session id, the name a record carries.
-func promotedStatesByNoteID() map[string]sources.Lifecycle {
-	out := map[string]sources.Lifecycle{}
-	for src, lc := range sources.PromotedLifecycles() {
-		out[model.PromotedNoteID(src)] = lc
-		out[model.RepoPromotedNoteID(src)] = lc
-	}
-	return out
-}
-
-// carriedNoteState is the state a record brought in its own fields. Another
-// machine's file, so a state deja does not know is no state and a date that
-// is not a day is dropped rather than shown.
-func carriedNoteState(sr SyncRecord) (state, note, at string, ok bool) {
-	state = string(sr.Lifecycle)
-	if !sources.NoteStates[state] {
+// carriedLifecycleState validates the lifecycle fields a sync record carries.
+// Another machine's file, so an unknown state is ignored and a non-date stamp
+// is dropped rather than stored verbatim.
+func carriedLifecycleState(sr SyncRecord) (state, note, at string, ok bool) {
+	switch string(sr.Lifecycle) {
+	case model.LifecycleAccepted, model.LifecycleRejected, model.LifecycleSuperseded, model.LifecycleStale:
+		state = string(sr.Lifecycle)
+	default:
 		return "", "", "", false
 	}
 	note, _ = redact.Text(strings.TrimSpace(string(sr.LifecycleNote)))
-	// A full stamp is taken too, as its UTC day: a hand-made batch writes one.
 	raw := strings.TrimSpace(string(sr.LifecycleAt))
 	if d, err := time.Parse(lifecycleDay, raw); err == nil {
 		at = d.Format(lifecycleDay)
@@ -162,33 +151,6 @@ func carriedNoteState(sr SyncRecord) (state, note, at string, ok bool) {
 		at = d.UTC().Format(lifecycleDay)
 	}
 	return state, note, at, true
-}
-
-// noteBodyTail is what the loader appends to a promoted note's line: where it
-// came from, the evidence day, and the tags. It is not part of the note.
-var noteBodyTail = regexp.MustCompile(` \(from [^\s()]+, \d{4}-\d{2}-\d{2}\)( #\S+)*$`)
-
-// noteStateFromText reads the state a promoted note's line carries. deja writes
-// them as "[accepted] …" or "[rejected] did not hold", and that prefix is the
-// only copy of the state that crosses a machine boundary (#975).
-func noteStateFromText(text string) (state, note string, ok bool) {
-	if !strings.HasPrefix(text, "[") {
-		return "", "", false
-	}
-	end := strings.IndexByte(text, ']')
-	if end <= 1 {
-		return "", "", false
-	}
-	state = text[1:end]
-	switch state {
-	case "accepted", "rejected", "superseded", "stale":
-	default:
-		return "", "", false
-	}
-	// Without the tail the note reads as it does on the machine that filed
-	// it, where it comes from notes.jsonl (#5053).
-	note = noteBodyTail.ReplaceAllString(strings.TrimSpace(text[end+1:]), "")
-	return state, note, true
 }
 
 // dayBucketKey identifies a note in a day bucket without the bucket id. Empty

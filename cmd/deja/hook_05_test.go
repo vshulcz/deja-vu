@@ -4013,8 +4013,7 @@ func TestTheSessionStartBlockCarriesAllThreePieces(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	note := `{"ts":"` + time.Now().UTC().Format(time.RFC3339Nano) + `","project":"` + project + `","kind":"promoted",` +
-		`"session":"claude:w0","state":"accepted","title":"the migration runner keeps stalling on the pool",` +
+	note := `{"ts":"` + time.Now().UTC().Format(time.RFC3339Nano) + `","project":"` + project + `",` +
 		`"text":"the retry budget stays at 5 after the pool change"}`
 	if err := os.WriteFile(notes, []byte(note+"\n"), 0o644); err != nil {
 		t.Fatal(err)

@@ -12,7 +12,6 @@ import (
 
 	"github.com/vshulcz/deja-vu/internal/cliarg"
 	"github.com/vshulcz/deja-vu/internal/index"
-	"github.com/vshulcz/deja-vu/internal/sources"
 	"github.com/vshulcz/deja-vu/internal/usage"
 )
 
@@ -239,7 +238,6 @@ func runUnforget(dir, unforget string, allMatches, dryRun bool) error {
 	// forget took the last copy — and the undo reported a restore that did
 	// not happen (#967).
 	back, gone, names, missing := restoredSessions(dir, unforget, lifted, lifting)
-	restorePromotedTitles(dir, unforget)
 	if back > 0 {
 		// The ids, not just the count: this is the moment someone checks
 		// that they got back exactly what they lost, and both the list and
@@ -344,97 +342,26 @@ func parseSessionSelector(raw string) (cliarg.Selector, error) {
 	return sel, nil
 }
 
-// forgetOrphanPromotedNotes removes promoted notes matching sels directly from notes.jsonl.
-func forgetOrphanPromotedNotes(sels []string) (int, error) {
-	if len(sels) == 0 {
-		return 0, nil
-	}
-	wanted := make(map[string]bool, len(sels))
-	for _, sel := range sels {
-		wanted[strings.TrimPrefix(sel, "deja:")] = true
-	}
-	return sources.ForgetPromotedNotes(func(noteID string) bool {
-		return wanted[noteID]
-	})
-}
-
-// forgetPromotedLeftovers clears what the dropped sessions left behind in the
-// notes file and the injection log.
-func forgetPromotedLeftovers(dir string, o index.ForgetOptions, result index.ForgetResult, jsonOut bool) {
+// forgetSessionLeftovers clears what the dropped sessions left behind in the
+// injection log.
+func forgetSessionLeftovers(dir string, o index.ForgetOptions, result index.ForgetResult, jsonOut bool) {
 	errOut := os.Stdout
 	if jsonOut {
 		errOut = os.Stderr
 	}
-	dropped := make(map[string]bool, len(result.Keys))
-	for _, k := range result.Keys {
-		dropped[k] = true
-	}
-	// Only when the reader named a session: a note swept up by --project or
-	// --before is a decision they deliberately kept, and destroying it is
-	// what #690 exists to prevent. Naming the note's own id is the one
-	// case where "forget this" can only mean its text (#841).
-	if len(forgetSessionSelectors(o)) > 0 {
-		if gone, err := sources.ForgetPromotedNotes(func(noteID string) bool {
-			return dropped["deja:"+noteID]
-		}); err != nil {
-			fmt.Fprintf(errOut, "could not remove %s from %s: %v\n", pluralNote(result.Notes), sources.NotesFile(), err)
-		} else if gone > 0 && !jsonOut {
-			fmt.Fprintf(os.Stdout, "removed %d promoted note%s from %s\n", gone, pluralS(gone), sources.NotesFile())
-		}
-	}
 	// The digests those sessions were served in are content too, and the
-	// page publishes them: forget already reaches the note log for the
-	// same reason (#690, #841). The usage log stays — an event is what
-	// happened, not what was said (#2325).
+	// page publishes them. The usage log stays — an event is what happened,
+	// not what was said (#2325).
 	if gone, err := usage.ForgetSnapshots(dir, forgetDigestMatcher(o, result.Keys)); err != nil {
 		fmt.Fprintf(errOut, "could not remove stored digests from the injection log: %v\n", err)
 	} else if gone > 0 && !jsonOut {
 		fmt.Fprintf(os.Stdout, "removed %d stored digest%s from the injection log\n", gone, pluralS(gone))
 	}
-	n, err := sources.ForgetPromotedTitles(func(src string) bool {
-		return dropped[src]
-	})
-	switch {
-	case err != nil:
-		// The borrowed title is the forgotten session's first turn — a
-		// customer name in the case that found this (#666, #690). Dropping
-		// the error left three success lines standing over a line still on
-		// disk, which is the one thing the privacy command must not do
-		// (#804).
-		fmt.Fprintf(errOut, "could not clear the title borrowed from the forgotten session%s: %v\n", pluralS(len(result.Keys)), err)
-		// Name the fix by the cause: on a full disk the first version of
-		// this line sent people to chmod a file that was already writable
-		// (#808).
-		fmt.Fprintf(errOut, "it is still in %s — %s and run this again\n", sources.NotesFile(), forgetTitleFix(err))
-	case n > 0 && !jsonOut:
-		// The note keeps the decision it was promoted for — often the
-		// reason the raw session was safe to forget (#666) — so say that
-		// its content is still there rather than let the line read as
-		// "the note was handled" (#841).
-		// The ids, not an ellipsis: this line knows which notes it just
-		// cleared, and `deja forget --session deja-note-…` matched
-		// nothing — it sent the reader to `deja last` to look up
-		// something the command was already holding (#1030).
-		what := "it"
-		if n > 1 {
-			what = "them"
-		}
-		fmt.Fprintf(os.Stdout, "cleared the borrowed title from %d promoted note%s; %s still holds what you wrote there — `deja forget --session %s` removes %s\n",
-			n, pluralS(n), sources.NotesFile(), clearedNoteIDs(result.Keys), what)
-	}
 }
 
 // forgetNothingMatched answers a forget whose selector found no session.
 func forgetNothingMatched(dir string, o index.ForgetOptions, result index.ForgetResult) error {
-	// A note whose own project was forgotten keeps its line in
-	// notes.jsonl while its index row is gone, and the id the forget
-	// line offers then matched nothing at all — the file, not the
-	// index, is what holds a note (#1030).
 	sels := forgetSessionSelectors(o)
-	if gone, err := forgetOrphanPromotedNotes(sels); err == nil && gone > 0 {
-		fmt.Fprintf(os.Stdout, "removed %d promoted note%s from %s\n", gone, pluralS(gone), sources.NotesFile())
-		return nil
-	}
 	hasSel := len(sels) > 0
 	hintSel := o.Session
 	if hintSel == "" && len(sels) == 1 {

@@ -51,7 +51,7 @@ func TestAnUnpluggedIndexDiskIsNotPermissionsOrAMissingIndex(t *testing.T) {
 	if !strings.Contains(out.String(), "not reachable") {
 		t.Errorf("doctor on an unreachable index:\n%s", out.String())
 	}
-	if strings.Contains(out.String(), "run `deja warmup`") {
+	if strings.Contains(out.String(), "run `deja index`") || strings.Contains(out.String(), "run `deja warmup`") {
 		t.Errorf("doctor told the reader to rebuild onto a path that is not there:\n%s", out.String())
 	}
 
@@ -74,17 +74,14 @@ func TestAnUnpluggedIndexDiskIsNotPermissionsOrAMissingIndex(t *testing.T) {
 	}
 }
 
-// Removing a note promoted by mistake is `forget` on the note's own id, and
-// nothing said so: the reader who types `unpromote` was sent back to the
-// command that made the note, and the --state refusal explained marks (#1085).
+// Removing a note saved by mistake is `forget` on the note's own id, and
+// nothing said so: the reader who types `unpromote` is guided to `forget`
+// instead of back to the retired `promote` command (#1085).
 func TestTheUndoOfAPromoteIsNamed(t *testing.T) {
 	for _, word := range []string{"unpromote", "demote"} {
 		got := commandHint(word)
 		if !strings.Contains(got, "deja forget --session deja-note-") {
 			t.Errorf("%q: the removal path is not named: %q", word, got)
-		}
-		if !strings.Contains(got, "--state rejected") {
-			t.Errorf("%q: taking the decision back is not named: %q", word, got)
 		}
 	}
 	// A word that means something else keeps its own redirect.
@@ -1120,7 +1117,7 @@ func TestEveryReaderSurvivesABrokenUsageLog(t *testing.T) {
 			if err := os.WriteFile(usage.Path(dir), []byte(c.body), 0o644); err != nil {
 				t.Fatal(err)
 			}
-			for _, args := range [][]string{{"log"}, {"stats"}, {"statusline"}, {"brief"}} {
+			for _, args := range [][]string{{"log"}, {"stats"}, {"statusline"}, {"orient"}} {
 				out, err := captureRun(t, args...)
 				if err != nil {
 					t.Errorf("%v failed: %v", args, err)
@@ -1580,7 +1577,7 @@ func TestTheInstallProofSaysWhereToLook(t *testing.T) {
 	if !strings.Contains(out, "deja already knows this machine:") {
 		t.Fatalf("the proof did not print, so nothing was measured:\n%s", out)
 	}
-	if !strings.Contains(out, "card: `deja stats --card`") ||
+	if !strings.Contains(out, "card: `deja stats`") ||
 		!strings.Contains(out, "docs: vshulcz.github.io/deja-vu") ||
 		!strings.Contains(out, "issues: github.com/vshulcz/deja-vu/issues") {
 		t.Fatalf("the proof does not say where the card, docs and tracker are:\n%s", out)
@@ -1674,76 +1671,6 @@ func widthStore(t *testing.T) {
 	}
 	if err := index.Ensure(index.DefaultDir(), "", false, nil); err != nil {
 		t.Fatal(err)
-	}
-}
-
-// The path column was a fixed 56, so on a 60-column pane every row wrapped
-// (#604). COLUMNS is the override a reader sets on purpose, and it is what a
-// test can drive without a pty.
-func TestFilesFitsTheTerminal(t *testing.T) {
-	widthStore(t)
-	t.Setenv("COLUMNS", "50")
-	out, err := captureRun(t, "files", "retry")
-	if err != nil {
-		t.Fatal(err)
-	}
-	rows := 0
-	for line := range strings.SplitSeq(out, "\n") {
-		if !strings.HasPrefix(line, "  ") {
-			continue
-		}
-		rows++
-		if len([]rune(line)) > 50 {
-			t.Errorf("a row ran to %d runes at COLUMNS=50: %q", len([]rune(line)), line)
-		}
-		if !strings.HasSuffix(strings.TrimSpace(line), "1 session") {
-			t.Errorf("the count fell off the row: %q", line)
-		}
-	}
-	if rows == 0 {
-		t.Fatalf("no file rows to judge:\n%s", out)
-	}
-}
-
-// The tail of a path is what identifies it, so the cut takes the head.
-func TestFilesKeepsTheFileName(t *testing.T) {
-	widthStore(t)
-	t.Setenv("COLUMNS", "44")
-	out, err := captureRun(t, "files", "retry")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(out, "requests.go") || !strings.Contains(out, "webhook_delivery.go") {
-		t.Errorf("a narrow window lost the file names:\n%s", out)
-	}
-}
-
-// A pipe is not a terminal: the whole path goes out, because a script reading
-// this wants the text rather than the layout.
-func TestFilesIsNotCutWhenPiped(t *testing.T) {
-	widthStore(t)
-	// First with a narrow window, to show the fixture's paths are long enough
-	// that cutting would be visible at all.
-	t.Setenv("COLUMNS", "44")
-	out, err := captureRun(t, "files", "retry")
-	if err != nil {
-		t.Fatal(err)
-	}
-	// The width cut takes more than trimPath's head removal does, which is what
-	// gives the pipe assertion below something to be different from.
-	if strings.Contains(out, filepath.ToSlash(filepath.Join("internal", "application", "partner", "requests.go"))) {
-		t.Fatalf("a narrow window did not cut these paths, so this test means nothing:\n%s", out)
-	}
-	// Narrow enough that a terminal would have cut it, and the pipe must not.
-	t.Setenv("COLUMNS", "")
-	out, err = captureRun(t, "files", "retry")
-	if err != nil {
-		t.Fatal(err)
-	}
-	// trimPath still drops the head of a deep path (#727); what must not happen
-	// is a second, width-driven cut on top of it.
-	if !strings.Contains(out, filepath.ToSlash(filepath.Join("internal", "application", "partner", "requests.go"))) {
-		t.Errorf("the path a pipe gets was cut further than trimPath cuts:\n%s", out)
 	}
 }
 
@@ -1905,20 +1832,19 @@ func callArgs(src string, open int) string {
 	return src[open:]
 }
 
-// On a fresh machine wip opened a manifest that was never written and printed
-// `open …/manifest.gob: no such file or directory`, exit 1, where every other
-// reader builds the index and says there is no history.
+// On a fresh machine handoff --json builds/reads an empty index cleanly
+// instead of printing `open …/manifest.gob: no such file or directory`, exit 1.
 func TestWIPOnAFreshMachineSaysThereIsNoHistory(t *testing.T) {
 	tmp := hermeticEnv(t)
 	dir := filepath.Join(tmp, "home", ".cache", "deja")
 	t.Setenv("DEJA_INDEX_DIR", dir)
 	var out bytes.Buffer
-	if err := runWIP(dir, nil, &out); err != nil {
-		t.Fatalf("wip on a fresh machine failed: %v", err)
+	if err := runHandoff(dir, []string{"--json"}, &out); err != nil {
+		t.Fatalf("handoff --json on a fresh machine failed: %v", err)
 	}
 	got := out.String()
-	if strings.Contains(got, "manifest.gob") || !strings.Contains(got, "no agent history was found") {
-		t.Fatalf("fresh-machine wip said:\n%s", got)
+	if strings.Contains(got, "manifest.gob") || !strings.Contains(got, `"schema_version"`) {
+		t.Fatalf("fresh-machine handoff --json said:\n%s", got)
 	}
 }
 
@@ -3131,82 +3057,6 @@ func TestGooseHookWritesTheRecallFile(t *testing.T) {
 	}
 	if _, err := os.Stat(moim); err != nil {
 		t.Fatalf("MOIM file not written: %v", err)
-	}
-}
-
-func TestRecallCountsReadTheRightFile(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
-	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, "cfg"))
-	t.Setenv("GOOSE_MOIM_MESSAGE_FILE", "")
-
-	if n := gooseRecallCount(); n != 0 {
-		t.Fatalf("count on a missing file = %d", n)
-	}
-	if n := aiderRecallCount(); n != 0 {
-		t.Fatalf("aider count on a missing file = %d", n)
-	}
-	digest := "<deja-recall>\n  - Session: **a** `1`\n  - Session: **b** `2`\n</deja-recall>\n"
-	for _, path := range []string{gooseHintsPath(), aiderContextPath()} {
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, []byte(digest), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if n := gooseRecallCount(); n != 2 {
-		t.Fatalf("goose count = %d, want 2", n)
-	}
-	if n := aiderRecallCount(); n != 2 {
-		t.Fatalf("aider count = %d, want 2", n)
-	}
-}
-
-// The wrappers must not start a harness that is not installed, and must say
-// which one is missing rather than failing obscurely.
-func TestWrappersReportAMissingHarness(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
-	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, "cfg"))
-	t.Setenv("DEJA_INDEX_DIR", filepath.Join(home, "idx"))
-	t.Setenv("PATH", filepath.Join(home, "empty"))
-	// cmdGoose sets GOOSE_MOIM_MESSAGE_FILE with a raw os.Setenv so the goose
-	// child inherits it. Scope it here, or the value — a path under this test's
-	// temp home — leaks to whatever test runs next and sends its goose hints to
-	// a directory that no longer exists (a shuffled-order failure of
-	// TestInstallGooseAutoWritesHints). t.Setenv's cleanup restores it either way.
-	t.Setenv("GOOSE_MOIM_MESSAGE_FILE", "")
-	for name, run := range map[string]func(string, []string, string) error{"aider": cmdAider, "goose": cmdGoose} {
-		err := run(filepath.Join(home, "idx"), []string{"--version"}, "")
-		if err == nil {
-			t.Fatalf("%s: no error with the harness absent", name)
-		}
-		if !strings.Contains(err.Error(), name) || !strings.Contains(err.Error(), "PATH") {
-			t.Fatalf("%s: unhelpful error %v", name, err)
-		}
-	}
-}
-
-func TestAiderContextRefreshLeavesAFile(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
-	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, "cfg"))
-	t.Setenv("DEJA_INDEX_DIR", filepath.Join(home, "idx"))
-	if err := refreshAiderContext(filepath.Join(home, "idx")); err != nil {
-		t.Fatalf("refresh: %v", err)
-	}
-	b, err := os.ReadFile(aiderContextPath())
-	if err != nil {
-		t.Fatalf("no context file: %v", err)
-	}
-	// aider fails to start when a file in read: does not exist, so an empty
-	// index must still produce something.
-	if strings.TrimSpace(string(b)) == "" {
-		t.Fatal("context file is empty; aider would refuse to start")
 	}
 }
 

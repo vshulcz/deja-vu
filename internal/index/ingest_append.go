@@ -277,6 +277,7 @@ func refreshAppendedSidecars(dir string, m Manifest, appended []model.Session, r
 		return
 	}
 	whole, rewhole := wholeSessionsForFixes(dir, m, appended)
+	CaptureTeamAutopilot(dir, mergeTailAndWholeForAutopilot(appended, whole))
 	mergeFixes(dir, dir, nil, whole, rewhole)
 	grew := map[string]bool{}
 	for _, s := range appended {

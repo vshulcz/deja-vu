@@ -32,9 +32,9 @@
 <link rel="apple-touch-icon" href="../assets/icon.svg">
 <link rel="sitemap" type="application/xml" href="https://vshulcz.github.io/deja-vu/sitemap.xml">
 <link rel="describedby" type="text/markdown" href="https://vshulcz.github.io/deja-vu/llms.txt">
-<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Getting a conversation out of your coding agent", "description": "How to export a conversation from Claude Code, Codex, Cursor or opencode — as markdown, as JSON, or as one local HTML page.", "url": "https://vshulcz.github.io/deja-vu/guide/export-conversations.html", "inLanguage": "en", "author": {"@type": "Person", "name": "vshulcz"}, "publisher": {"@type": "Person", "name": "vshulcz"}, "mainEntityOfPage": {"@type": "WebPage", "@id": "https://vshulcz.github.io/deja-vu/guide/export-conversations.html"}, "isPartOf": {"@type": "WebSite", "name": "deja-vu", "url": "https://vshulcz.github.io/deja-vu/"}, "datePublished": "2026-08-24", "dateModified": "2026-10-12"}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Getting a conversation out of your coding agent", "description": "How to export a conversation from Claude Code, Codex, Cursor or opencode — as markdown, as JSON, or as one local HTML page.", "url": "https://vshulcz.github.io/deja-vu/guide/export-conversations.html", "inLanguage": "en", "author": {"@type": "Person", "name": "vshulcz"}, "publisher": {"@type": "Person", "name": "vshulcz"}, "mainEntityOfPage": {"@type": "WebPage", "@id": "https://vshulcz.github.io/deja-vu/guide/export-conversations.html"}, "isPartOf": {"@type": "WebSite", "name": "deja-vu", "url": "https://vshulcz.github.io/deja-vu/"}, "datePublished": "2026-08-24", "dateModified": "2026-12-19"}</script>
 <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"deja-vu","item":"https://vshulcz.github.io/deja-vu/"},{"@type":"ListItem","position":2,"name":"Exporting sessions","item":"https://vshulcz.github.io/deja-vu/guide/export-conversations.html"}]}</script>
-<script type="application/ld+json">{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"How do I export a Claude Code conversation?","acceptedAnswer":{"@type":"Answer","text":"The transcript is already a file — JSONL under ~/.claude/projects. For something readable, deja share <id> prints one session as Markdown with the problem, what was tried and what was decided, and re-applies redaction on the way out."}},{"@type":"Question","name":"Can I export sessions from every agent at once?","acceptedAnswer":{"@type":"Answer","text":"Yes. deja sync export <dir> writes the whole index as JSONL — every harness it read, one file per shard — and re-runs redaction on export rather than trusting what was stored."}},{"@type":"Question","name":"Is it safe to share an exported session?","acceptedAnswer":{"@type":"Answer","text":"Credentials are masked at index time and again on export, but pattern redaction is a floor, not a guarantee. Read an export before it leaves the machine and rotate anything that did leak."}}]}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"How do I export a Claude Code conversation?","acceptedAnswer":{"@type":"Answer","text":"The transcript is already a file — JSONL under ~/.claude/projects. For something readable, deja show <id> prints one session, and deja handoff writes a concise redacted summary with the problem, what was tried and what was decided."}},{"@type":"Question","name":"Can I export sessions from every agent at once?","acceptedAnswer":{"@type":"Answer","text":"Yes. deja sync export <dir> writes the whole index as JSONL — every harness it read, one file per shard — and re-runs redaction on export rather than trusting what was stored."}},{"@type":"Question","name":"Is it safe to share an exported session?","acceptedAnswer":{"@type":"Answer","text":"Credentials are masked at index time and again on export, but pattern redaction is a floor, not a guarantee. Read an export before it leaves the machine and rotate anything that did leak."}}]}</script>
 </head>
 <body>
 <div class="glow"></div>
@@ -209,19 +209,9 @@
 <p>Good enough to grep. Not something to attach to an issue.</p>
 
 <h2>One session, readable</h2>
-<pre>$ deja share 8f31c0a9
-# deja share: 8f31c0a9-…
-
-- Project: api-gateway
-- Harness: claude
-- Date: 2026-07-08T13:41:02Z
-
-## What was asked
-…
-
-## What the assistant concluded
-…</pre>
-<p>Markdown, structured as the thing a reader needs rather than as the thing the harness stored: what the problem was and what the agent concluded, with its code blocks. Redaction runs again on the way out: the index's rules once more, then home paths, emails and private hosts, which the index keeps but a shared page should not.</p>
+<pre>$ deja show 8f31c0a9
+# session 8f31c0a9-…</pre>
+<p><code>deja show &lt;id&gt;</code> prints one full redacted session from the index; <code>deja handoff</code> turns the latest session into a concise Markdown summary (goal, decisions, open work, verification status) with home paths, emails and private hosts masked.</p>
 
 <h2>Everything, as data</h2>
 <pre>$ deja sync export ./out
@@ -232,8 +222,9 @@ deja: records were redacted at index time (566 masked). pattern redaction is a f
 <p>That second line is printed on every export that writes records, on purpose. Redaction is pattern matching, and pattern matching has a floor: it catches the shapes it knows — AWS keys, bearer tokens, JWTs, PEM blocks, <code>scheme://user:pass@host</code> URLs, high-entropy values in secret-shaped positions — and cannot promise there is nothing else. Read an export before it leaves the machine, and rotate anything that did leak. Project exclusions are honoured by the export too, so a project you excluded does not travel.</p>
 
 <h2>Browsing rather than exporting</h2>
-<pre>deja view</pre>
-<p>Writes one local HTML file with the sessions, the recalls served and the notes, and opens it. No server, nothing uploaded — the page is a file on your disk. This is usually what people actually wanted when they went looking for an export: a way to look through what is there. In a terminal, bare <code>deja</code> opens a search screen over the same sessions, and <code>c</code> copies the selected one's context to the clipboard.</p>
+<pre>deja
+deja show &lt;id&gt;</pre>
+<p>Bare <code>deja</code> opens an interactive terminal search screen over your sessions, deleted snapshots, and shared team cards (<code>c</code> copies the selected session's context to the clipboard), and <code>deja show &lt;id&gt;</code> prints a single session directly in the terminal.</p>
 
 <h2>Before you clear history</h2>
 <p>Deleting a harness's transcripts is not the same as removing them from an index that already read them. If you keep an index, <code>deja forget --session &lt;id&gt;</code> removes that session and writes a tombstone so a later <code>deja index</code> cannot resurrect them from the source; <code>--list</code> shows the tombstones and <code>--unforget</code> reverses one. <a href="privacy.html">Privacy</a> covers the rest: what is indexed, what is stripped, and what never leaves the machine.</p>

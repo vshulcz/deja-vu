@@ -373,91 +373,6 @@ func TestSessionStartOnAMachineWithNoHistory(t *testing.T) {
 	}
 }
 
-// sessionStartBlock runs the session-start hook the way a harness does and
-// returns what it injected.
-func sessionStartBlock(t *testing.T) string {
-	t.Helper()
-	t.Setenv("CLAUDE_PROJECT_DIR", "/work/app")
-	var hookErr error
-	block := captureStdout(t, func() { hookErr = runHookContext(index.DefaultDir(), true) })
-	if hookErr != nil {
-		t.Fatal(hookErr)
-	}
-	return block
-}
-
-// The standing-decisions block is folded into the cached session-start digest,
-// whose gate is the recall mode and the trust policy. A decision the reader has
-// just removed with `deja forget` was therefore handed to every session start
-// for the rest of the TTL — the one thing the privacy command must not do
-// (#2537).
-func TestForgettingANoteRetiresTheCachedBlock(t *testing.T) {
-	tmp := hermeticEnv(t)
-	root := filepath.Join(tmp, "claude")
-	t.Setenv("DEJA_CLAUDE_ROOT", root)
-	store := filepath.Join(root, "-work-app")
-	if err := os.MkdirAll(store, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	at := time.Now().UTC().Add(-2 * time.Hour).Format(time.RFC3339)
-	rec := `{"type":"user","sessionId":"dec","timestamp":"` + at + `","cwd":"/work/app","message":{"role":"user","content":"should the retry budget go up to 10?"}}` + "\n" +
-		`{"type":"assistant","sessionId":"dec","timestamp":"` + at + `","cwd":"/work/app","message":{"role":"assistant","content":"no: the retry budget stays at 5"}}` + "\n"
-	if err := os.WriteFile(filepath.Join(store, "dec.jsonl"), []byte(rec), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	dir := index.DefaultDir()
-	if err := index.Ensure(dir, "", true, nil); err != nil {
-		t.Fatal(err)
-	}
-	if err := sources.AppendPromoted("app", "t", "the retry budget stays at 5",
-		"claude:dec", "accepted", time.Now().UTC()); err != nil {
-		t.Fatal(err)
-	}
-
-	// Served once, which is what puts it in the cache.
-	if got := sessionStartBlock(t); !strings.Contains(got, "standing decisions in this project") {
-		t.Fatalf("the fixture never served the decision:\n%s", got)
-	}
-
-	// Removed the way deja's own message tells the reader to remove it.
-	if err := os.WriteFile(sources.NotesFile(), nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
-
-	if got := sessionStartBlock(t); strings.Contains(got, "standing decisions in this project") {
-		t.Errorf("a decision the reader removed is still being served as standing:\n%s", got)
-	}
-}
-
-// A promotion made a moment ago is the same question the other way round: the
-// block has to notice the file growing, not only shrinking.
-func TestANewNoteReachesTheNextSessionStart(t *testing.T) {
-	tmp := hermeticEnv(t)
-	root := filepath.Join(tmp, "claude")
-	t.Setenv("DEJA_CLAUDE_ROOT", root)
-	store := filepath.Join(root, "-work-app")
-	if err := os.MkdirAll(store, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	at := time.Now().UTC().Add(-2 * time.Hour).Format(time.RFC3339)
-	rec := `{"type":"user","sessionId":"dec","timestamp":"` + at + `","cwd":"/work/app","message":{"role":"user","content":"the retry budget question"}}` + "\n"
-	if err := os.WriteFile(filepath.Join(store, "dec.jsonl"), []byte(rec), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := index.Ensure(index.DefaultDir(), "", true, nil); err != nil {
-		t.Fatal(err)
-	}
-	_ = sessionStartBlock(t)
-
-	if err := sources.AppendPromoted("app", "t", "the retry budget stays at 5",
-		"claude:dec", "accepted", time.Now().UTC()); err != nil {
-		t.Fatal(err)
-	}
-	if got := sessionStartBlock(t); !strings.Contains(got, "standing decisions in this project") {
-		t.Errorf("a decision promoted a moment ago did not reach the next session start:\n%s", got)
-	}
-}
-
 // What the ordering does when the project has more to say than one digest can
 // carry. On the store this was found on it changes nothing, and that is the
 // finding rather than a failure: session start serves three sessions and only
@@ -975,254 +890,6 @@ func hookDigestFixture(t *testing.T, withParent bool) {
 		t.Fatal(err)
 	}
 	t.Chdir(cwd)
-}
-
-// The block tells an agent to follow these lines. A promoted note's title is
-// the session's own first line — usually the problem — while what was decided
-// is the note the person wrote with `--note`. Printing the title handed the
-// agent the question as the answer: "follow: the migration keeps failing on
-// retry" (#2456).
-func TestAStandingDecisionIsTheDecisionNotTheProblem(t *testing.T) {
-	note := sources.PromotedNote{
-		Project: "work/app",
-		State:   "accepted",
-		Title:   "the migration keeps failing on retry",
-		Text:    "retry budget stays at 5 after the pool change",
-		At:      time.Now(),
-	}
-	line := conventionLine(note)
-	if !strings.Contains(line, "retry budget stays at 5") {
-		t.Errorf("the line an agent is told to follow does not carry the decision: %q", line)
-	}
-	if strings.HasPrefix(line, "the migration keeps failing") {
-		t.Errorf("the line leads with the problem: %q", line)
-	}
-
-	// A note with nothing but a title still says what it has.
-	titleOnly := sources.PromotedNote{Project: "work/app", State: "accepted",
-		Title: "keep the pool at 8", At: time.Now()}
-	if got := conventionLine(titleOnly); !strings.Contains(got, "keep the pool at 8") {
-		t.Errorf("a note that is only a title said %q", got)
-	}
-
-	// And one with neither says nothing rather than an empty bullet.
-	if got := conventionLine(sources.PromotedNote{Project: "work/app", State: "accepted"}); got != "" {
-		t.Errorf("an empty note produced %q", got)
-	}
-}
-
-// importDecision puts a promoted decision through the door it really arrives
-// by: a sync batch carrying the note session, whose text holds the state (the
-// other machine's notes.jsonl never travels — #975).
-func importDecision(t *testing.T, project, text string) {
-	t.Helper()
-	tmp := t.TempDir()
-	rec, err := json.Marshal(index.SyncRecord{
-		Harness: "deja", SessionID: "deja-note-claude-dec", Project: project,
-		Role: "user", Text: "[accepted] " + text + " (from claude:dec, 2026-08-29)",
-		Time: time.Now().UTC().Add(-time.Hour),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(tmp, "deja-sync-x.jsonl"), append(rec, '\n'), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := index.Ensure(index.DefaultDir(), "", false, nil); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := captureRun(t, "sync", "import", tmp); err != nil {
-		t.Fatal(err)
-	}
-}
-
-// The block that lists the standing decisions stopped naming a
-// decision the moment it arrived by sync: it reads this machine's notes file,
-// and a synced promotion is a session under `imported:<project>` (#2512).
-func TestStandingDecisionsIncludeWhatArrivedBySync(t *testing.T) {
-	hermeticEnv(t)
-	importDecision(t, "home/app", "the retry budget stays at 5")
-
-	out := projectConventions([]string{"home/app"})
-	if !strings.Contains(out, "retry budget stays at 5") {
-		t.Errorf("a decision the team agreed on elsewhere is not standing here:\n%s", out)
-	}
-}
-
-// Another project's decision does not become this one's.
-func TestAnImportedDecisionKeepsItsScope(t *testing.T) {
-	hermeticEnv(t)
-	importDecision(t, "clients/acme", "the acme retry budget stays at 5")
-
-	if out := projectConventions([]string{"home/app"}); strings.Contains(out, "acme retry budget") {
-		t.Errorf("another project's decision reached this project's block:\n%s", out)
-	}
-}
-
-// And a rule that withholds imported memory from the agent takes it back out.
-func TestAWithheldImportedDecisionIsNotStanding(t *testing.T) {
-	hermeticEnv(t)
-	importDecision(t, "home/app", "the retry budget stays at 5")
-	writePolicy(t, `{"activations":{"auto":{"imported":false}}}`)
-
-	if out := projectConventions([]string{"home/app"}); strings.Contains(out, "retry budget") {
-		t.Errorf("imported memory the auto rule withholds is standing anyway:\n%s", out)
-	}
-}
-
-// A decision promoted here and received back from a peer who imported it is one
-// decision. The block holds six lines at most and is a reminder, so saying it
-// twice costs one of them and reads as two separate agreements.
-func TestADecisionThatCameBackDoesNotStandTwice(t *testing.T) {
-	hermeticEnv(t)
-	store := filepath.Join(os.Getenv("DEJA_CLAUDE_ROOT"), "-home-app")
-	if err := os.MkdirAll(store, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	at := time.Now().UTC().Add(-2 * time.Hour).Format(time.RFC3339)
-	rec := `{"type":"user","sessionId":"dec","timestamp":"` + at + `","cwd":"/home/app","message":{"role":"user","content":"should the retry budget go up to 10?"}}` + "\n" +
-		`{"type":"assistant","sessionId":"dec","timestamp":"` + at + `","cwd":"/home/app","message":{"role":"assistant","content":"no: the retry budget stays at 5"}}` + "\n"
-	if err := os.WriteFile(filepath.Join(store, "dec.jsonl"), []byte(rec), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := index.Ensure(index.DefaultDir(), "", true, nil); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := captureRunStderr(t, "promote", "dec", "--state", "accepted", "--note", "the retry budget stays at 5"); err != nil {
-		t.Fatal(err)
-	}
-	importDecision(t, "home/app", "the retry budget stays at 5")
-
-	out := projectConventions([]string{"home/app"})
-	if n := strings.Count(out, "retry budget stays at 5"); n != 1 {
-		t.Errorf("one decision, %d lines:\n%s", n, out)
-	}
-}
-
-func seedDecision(t *testing.T, project, id, text string) {
-	t.Helper()
-	store := filepath.Join(os.Getenv("DEJA_CLAUDE_ROOT"), "-"+project)
-	if err := os.MkdirAll(store, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	rec := `{"type":"user","message":{"role":"user","content":"` + text + `"},"timestamp":"2026-07-12T10:00:00Z","sessionId":"` + id + `","cwd":"/` + project + `"}` + "\n"
-	if err := os.WriteFile(filepath.Join(store, id+".jsonl"), []byte(rec), 0o644); err != nil {
-		t.Fatal(err)
-	}
-}
-
-// projectConventions returns only the accepted notes for the named project, and
-// excludes rejected notes and other projects' decisions.
-func TestProjectConventionsFiltersToAcceptedAndProject(t *testing.T) {
-	tmp := hermeticEnv(t)
-	dir := filepath.Join(tmp, "index.db")
-
-	seedDecision(t, "proj", "keep", "we chose pgx over database/sql keepmarker")
-	seedDecision(t, "proj", "gone", "we tried the ORM but dropped it gonemarker")
-	seedDecision(t, "other", "elsewhere", "unrelated project decision othermarker")
-	if err := index.Ensure(dir, "", false, nil); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := captureRunStderr(t, "promote", "keep"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := captureRunStderr(t, "promote", "gone", "--state", "rejected", "--note", "backed out"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := captureRunStderr(t, "promote", "elsewhere"); err != nil {
-		t.Fatal(err)
-	}
-
-	out := projectConventions([]string{"proj"})
-	if !strings.Contains(out, "keepmarker") {
-		t.Fatalf("accepted decision for the project was not surfaced:\n%s", out)
-	}
-	if strings.Contains(out, "gonemarker") {
-		t.Fatalf("a rejected decision leaked into the standing block:\n%s", out)
-	}
-	if strings.Contains(out, "othermarker") {
-		t.Fatalf("another project's decision leaked in:\n%s", out)
-	}
-	// A project with nothing accepted gets no block at all.
-	if s := projectConventions([]string{"other"}); strings.Contains(s, "keepmarker") {
-		t.Fatalf("proj decision leaked into other's block:\n%s", s)
-	}
-}
-
-// The standing-decisions block surfaces a settled decision that the reactive
-// session digest drops. Without a task signal the digest loads only the few
-// newest sessions per project, so an older decision falls outside it — yet it is
-// exactly the kind an agent must not re-litigate. The convention block carries
-// it regardless of how many newer sessions buried it.
-func TestSessionStartSurfacesADecisionTheDigestDropped(t *testing.T) {
-	tmp := hermeticEnv(t)
-	dir := filepath.Join(tmp, "index.db")
-	t.Setenv("CLAUDE_PROJECT_DIR", "/proj")
-
-	// The decision is the oldest; three newer sessions push it out of the
-	// recency-limited digest window.
-	seedDecision(t, "proj", "decision", "we standardised on pgx not database/sql pgxdecisionmarker")
-	for _, s := range []struct{ id, text string }{
-		{"newer1", "tweak the landing page copy newer1marker"},
-		{"newer2", "bump the linter version newer2marker"},
-		{"newer3", "rename a test helper newer3marker"},
-	} {
-		store := filepath.Join(os.Getenv("DEJA_CLAUDE_ROOT"), "-proj")
-		rec := `{"type":"user","message":{"role":"user","content":"` + s.text + `"},"timestamp":"2026-07-20T10:00:00Z","sessionId":"` + s.id + `","cwd":"/proj"}` + "\n"
-		if err := os.WriteFile(filepath.Join(store, s.id+".jsonl"), []byte(rec), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := index.Ensure(dir, "", false, nil); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := captureRunStderr(t, "promote", "decision"); err != nil {
-		t.Fatal(err)
-	}
-
-	text, _, _, _, _, _, _ := hookDigestResult(dir)
-	if !strings.Contains(text, "standing decisions in this project") {
-		t.Fatalf("no standing-decisions block was injected:\n%s", text)
-	}
-	marker := "pgxdecisionmarker"
-	idx := strings.Index(text, "standing decisions in this project")
-	if idx < 0 {
-		t.Fatalf("no standing decisions block:\n%s", text)
-	}
-	convBlock := text[idx:]
-	rest := text[:idx]
-	if !strings.Contains(convBlock, marker) {
-		t.Fatalf("the decision was not in the standing block:\n%s", text)
-	}
-	// The proof that this closes a real gap: the reactive digest did not carry
-	// the decision on its own — only the convention block did.
-	if strings.Contains(rest, marker) {
-		t.Fatalf("the decision was already in the digest; the block proves nothing here:\n%s", text)
-	}
-}
-
-// Standing decisions are scoped by the same trust policy as the session digest:
-// a project whose origin the policy withholds from auto-activation must not have
-// its decisions injected either.
-func TestStandingDecisionsRespectTheTrustPolicy(t *testing.T) {
-	tmp := hermeticEnv(t)
-	dir := filepath.Join(tmp, "index.db")
-	t.Setenv("CLAUDE_PROJECT_DIR", "/proj")
-
-	seedDecision(t, "proj", "decision", "we standardised on pgx pgxpolicymarker")
-	if err := index.Ensure(dir, "", false, nil); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := captureRunStderr(t, "promote", "decision"); err != nil {
-		t.Fatal(err)
-	}
-	// Deny local memory for auto-activation.
-	writePolicyFile(t, `{"activations":{"auto":{"local":false}}}`)
-
-	text, _, _, _, _, _, _ := hookDigestResult(dir)
-	if strings.Contains(text, "pgxpolicymarker") {
-		t.Fatalf("a policy-denied project's decision was injected into the hook:\n%s", text)
-	}
 }
 
 // Crush fires only PreToolUse, so its first tool call carries the session's
@@ -1825,14 +1492,7 @@ func TestRecallFlagParsingAndDashDashOrder(t *testing.T) {
 	}
 }
 
-func TestFilesHowFrictionFlagAndDashDashValidation(t *testing.T) {
-	// #5908: deja files -- "" and deja files -- "   " must fail usage check.
-	for _, arg := range []string{"", "   "} {
-		if err := runFiles(t.TempDir(), []string{"--", arg}, io.Discard); err == nil {
-			t.Errorf("runFiles([--, %q]) succeeded, want usage error", arg)
-		}
-	}
-
+func TestHowFlagAndDashDashValidation(t *testing.T) {
 	// #5909: deja how rejects unknown flags with suggestions and rejects blank args after --.
 	if err := runHow(t.TempDir(), []string{"--limti", "5", "test"}, io.Discard); err == nil ||
 		!strings.Contains(err.Error(), `how: unknown flag "--limti" — did you mean --limit?`) {
@@ -1842,16 +1502,6 @@ func TestFilesHowFrictionFlagAndDashDashValidation(t *testing.T) {
 		if err := runHow(t.TempDir(), []string{"--", arg}, io.Discard); err == nil {
 			t.Errorf("runHow([--, %q]) succeeded, want usage error", arg)
 		}
-	}
-
-	// #5910: deja friction rejects unknown flags with suggestions.
-	if err := runFriction(t.TempDir(), []string{"--settlee", "foo"}, io.Discard); err == nil ||
-		!strings.Contains(err.Error(), `friction: unknown flag "--settlee" — did you mean --settle?`) {
-		t.Errorf("runFriction(--settlee) err = %v, want did you mean --settle", err)
-	}
-	if err := runFriction(t.TempDir(), []string{"-n", "5"}, io.Discard); err == nil ||
-		!strings.Contains(err.Error(), `friction: unknown flag "-n"`) {
-		t.Errorf("runFriction(-n 5) err = %v, want unknown flag -n", err)
 	}
 }
 
@@ -3948,15 +3598,8 @@ func TestTheLeadSaysHowWideTheRecallReached(t *testing.T) {
 // separate item and hook-prompt served a rejected session as an equal answer
 // (#761).
 func TestOrderForInjection(t *testing.T) {
-	tmp := t.TempDir()
-	notes := filepath.Join(tmp, "notes.jsonl")
-	t.Setenv("DEJA_NOTES_FILE", notes)
-	body := `{"ts":"2026-08-01T10:00:00Z","project":"p","text":"nitrile swelled, do not use","kind":"promoted","session":"claude:bad","state":"rejected"}` + "\n"
-	if err := os.WriteFile(notes, []byte(body), 0o600); err != nil {
-		t.Fatal(err)
-	}
 	ss := []model.Session{
-		{Harness: "claude", ID: "bad", Project: "p"},
+		{Harness: "claude", ID: "bad", Project: "p", Lifecycle: "rejected", LifecycleNote: "nitrile swelled, do not use"},
 		{Harness: "claude", ID: "good", Project: "p"},
 	}
 	got, warn := orderForInjection(ss)
@@ -3969,8 +3612,11 @@ func TestOrderForInjection(t *testing.T) {
 
 	// Nothing marked: no reordering, no warning. A line on every injection is
 	// noise the agent learns to skip.
-	t.Setenv("DEJA_NOTES_FILE", filepath.Join(tmp, "empty.jsonl"))
-	got, warn = orderForInjection(ss)
+	clean := []model.Session{
+		{Harness: "claude", ID: "bad", Project: "p"},
+		{Harness: "claude", ID: "good", Project: "p"},
+	}
+	got, warn = orderForInjection(clean)
 	if got[0].ID != "bad" || warn != "" {
 		t.Errorf("clean store: order %s, warn %q", got[0].ID, warn)
 	}
@@ -3980,35 +3626,20 @@ func TestOrderForInjection(t *testing.T) {
 	// place. It still has to be said — promoting a correction changed what
 	// `deja search` prints and left the injection reading as if the replaced
 	// answer stood.
-	t.Setenv("DEJA_NOTES_FILE", notes)
 	for _, tc := range []struct{ state, want string }{
 		{"superseded", "session bad was replaced by a later decision"},
 		{"stale", "session bad was marked stale and may no longer hold"},
 	} {
-		if err := os.WriteFile(notes, []byte(strings.Replace(body, `"rejected"`, `"`+tc.state+`"`, 1)), 0o600); err != nil {
-			t.Fatal(err)
+		marked := []model.Session{
+			{Harness: "claude", ID: "bad", Project: "p", Lifecycle: tc.state, LifecycleNote: "nitrile swelled, do not use"},
+			{Harness: "claude", ID: "good", Project: "p"},
 		}
-		got, warn = orderForInjection(ss)
+		got, warn = orderForInjection(marked)
 		if got[0].ID != "bad" {
 			t.Errorf("%s: order = %s, want the marked session left in place", tc.state, got[0].ID)
 		}
 		if !strings.Contains(warn, tc.want) || !strings.Contains(warn, "nitrile swelled") {
 			t.Errorf("%s: warning = %q, want %q with the note", tc.state, warn, tc.want)
-		}
-	}
-}
-
-// A bare token is usually the wall id: `deja friction abc123` now points at
-// the --settle / --unsettle flags instead of calling it a flag (#6426), while
-// dash tokens keep the unknown-flag refusal with its near miss.
-func TestFrictionGuidesAPositionalWallIDToTheFlags(t *testing.T) {
-	for _, tc := range []struct{ arg, want string }{
-		{"abc123", `friction: unexpected argument "abc123" — settle or unsettle a wall with --settle <id> or --unsettle <id>`},
-		{"--bogus", `friction: unknown flag "--bogus" — ` + "`deja friction --help` lists its flags"},
-	} {
-		err := runFriction(t.TempDir(), []string{tc.arg}, io.Discard)
-		if err == nil || err.Error() != tc.want {
-			t.Errorf("runFriction(%q) = %v, want %q", tc.arg, err, tc.want)
 		}
 	}
 }

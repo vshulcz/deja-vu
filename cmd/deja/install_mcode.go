@@ -251,7 +251,7 @@ func installMcodePlugin(exe string, uninstall bool) (installResult, error) {
 	res := installResult{Path: root, Action: "unchanged"}
 	var lines []string
 	for _, f := range files {
-		if err := os.MkdirAll(filepath.Dir(f.path), 0o755); err != nil {
+		if err := installMkdirAll(filepath.Dir(f.path)); err != nil {
 			return installResult{}, err
 		}
 		old, err := readConfig(f.path)

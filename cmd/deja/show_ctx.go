@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"sort"
 	"strconv"
 	"strings"
 
@@ -15,6 +14,7 @@ import (
 	"github.com/vshulcz/deja-vu/internal/model"
 	"github.com/vshulcz/deja-vu/internal/nfcfold"
 	"github.com/vshulcz/deja-vu/internal/policy"
+	"github.com/vshulcz/deja-vu/internal/query"
 	"github.com/vshulcz/deja-vu/internal/search"
 	"github.com/vshulcz/deja-vu/internal/sources"
 	"github.com/vshulcz/deja-vu/internal/usage"
@@ -295,6 +295,81 @@ func ctxFromIDPrefix(dir, q string) (bool, error) {
 	return true, nil
 }
 
+func parseCtxScopeAndQuery(rest []string) (string, string, error) {
+	scope := query.ScopeAll
+	if len(rest) > 0 && rest[0] == "--" {
+		rest = rest[1:]
+	} else {
+		var kept []string
+		for i := 0; i < len(rest); i++ {
+			a := rest[i]
+			if a == "--" {
+				kept = append(kept, rest[i+1:]...)
+				break
+			}
+			if a == "--scope" {
+				i++
+				if i >= len(rest) {
+					return "", "", errors.New("--scope needs value")
+				}
+				parsed, serr := parseReadScope(rest[i])
+				if serr != nil {
+					return "", "", serr
+				}
+				scope = parsed
+				continue
+			}
+			if val, ok := strings.CutPrefix(a, "--scope="); ok {
+				parsed, serr := parseReadScope(val)
+				if serr != nil {
+					return "", "", serr
+				}
+				scope = parsed
+				continue
+			}
+			if strings.HasPrefix(a, "--") {
+				return "", "", fmt.Errorf("ctx takes no flags, only a query or id-prefix — got %q; a question that starts with a dash goes after `--`", a)
+			}
+			kept = append(kept, a)
+		}
+		rest = kept
+	}
+	q := strings.Join(rest, " ")
+	if !strings.Contains(q, " ") {
+		q = cliarg.CleanSelector(q)
+	}
+	return scope, q, nil
+}
+
+func handleCtxTeamScope(dir, scope, q string) (bool, error) {
+	if scope == query.ScopePersonal {
+		if _, explicit := isTeamCardIDQuery(q); explicit {
+			return true, fmt.Errorf("team card %q excluded by --scope personal", q)
+		}
+		return false, nil
+	}
+	rec, ok, terr := lookupTeamCardContext(dir, q, "")
+	if terr != nil {
+		return true, terr
+	}
+	if ok {
+		fmt.Fprint(os.Stdout, teamCardContextBlock(rec))
+		return true, nil
+	}
+	if scope == query.ScopeTeam {
+		thits, _, terr := queryTeamForMode(dir, q, "", query.ScopeTeam, "recall", "", "", nil, 1)
+		if terr != nil {
+			return true, terr
+		}
+		if len(thits) == 0 {
+			return true, fmt.Errorf("no team card matches %q", q)
+		}
+		fmt.Fprint(os.Stdout, teamCardContextBlock(&thits[0].TeamEntryRecord))
+		return true, nil
+	}
+	return false, nil
+}
+
 func cmdCtx(dir string, rest []string) error {
 	if len(rest) < 1 {
 		return idPrefixNeeded(dir, "ctx needs a query or an id-prefix",
@@ -308,18 +383,9 @@ func cmdCtx(dir string, rest []string) error {
 	// spell "the rest is the query". Without it no caller can ask about a
 	// query that starts with a dash, and the refusal reads to a plugin exactly
 	// like an empty store.
-	if len(rest) > 0 && rest[0] == "--" {
-		rest = rest[1:]
-	} else {
-		for _, a := range rest {
-			if strings.HasPrefix(a, "--") {
-				return fmt.Errorf("ctx takes no flags, only a query or id-prefix — got %q; a question that starts with a dash goes after `--`", a)
-			}
-		}
-	}
-	q := strings.Join(rest, " ")
-	if !strings.Contains(q, " ") {
-		q = cliarg.CleanSelector(q)
+	scope, q, err := parseCtxScopeAndQuery(rest)
+	if err != nil {
+		return err
 	}
 	// Blank is not a query: it matched nothing and the search handed back the
 	// first session in the store, so `deja ctx "$TOPIC"` with the variable
@@ -328,18 +394,21 @@ func cmdCtx(dir string, rest []string) error {
 		return idPrefixNeeded(dir, "ctx needs a query or an id-prefix",
 			"ctx needs query or id-prefix (see `deja last`)")
 	}
+	if handled, terr := handleCtxTeamScope(dir, scope, q); handled {
+		return terr
+	}
 	if !strings.Contains(q, " ") && len(q) >= 6 {
-		done, err := ctxFromIDPrefix(dir, q)
-		if err != nil || done {
-			return err
+		done, pErr := ctxFromIDPrefix(dir, q)
+		if pErr != nil || done {
+			return pErr
 		}
 	}
 	o := search.Options{Query: nfcfold.Compose(q), RecallWorn: usage.WornSessionsForQuery(dir, q), All: true}
-	if err := ensureForCLISearch(dir, o, false, os.Stderr); err != nil {
-		if !staleUnwritableIndex(dir, err) {
-			return err
+	if sErr := ensureForCLISearch(dir, o, false, os.Stderr); sErr != nil {
+		if !staleUnwritableIndex(dir, sErr) {
+			return sErr
 		}
-		fmt.Fprintf(os.Stderr, "deja: answering from the index as it was — %v\n", ensureError(dir, err))
+		fmt.Fprintf(os.Stderr, "deja: answering from the index as it was — %v\n", ensureError(dir, sErr))
 	}
 	// Detailed, not the plain form: retrieval answers a sentence by dropping
 	// the terms nothing carries and returning the session under the close or
@@ -404,6 +473,12 @@ func cmdCtx(dir string, rest []string) error {
 				return nil
 			}
 		}
+		if scope != query.ScopePersonal {
+			if thits, _, _ := queryTeamForMode(dir, q, "", scope, "recall", "", "", nil, 1); len(thits) > 0 {
+				fmt.Fprint(os.Stdout, teamCardContextBlock(&thits[0].TeamEntryRecord))
+				return nil
+			}
+		}
 		// Same as #834 in files and restore: an empty store is not a miss on
 		// the query.
 		if n, cerr := index.SessionCount(dir); cerr == nil && n == 0 {
@@ -413,17 +488,14 @@ func cmdCtx(dir string, rest []string) error {
 		// the human on `show` got the way forward (#1043).
 		return fmt.Errorf("no session matches %q%s", q, movedBucketHint(dir, q))
 	}
-	// A short selector never reaches the id branch above, so a forgotten
-	// session's note arrives as an ordinary hit — and the answer still has to
-	// say the session is gone (#971).
-	noteForgottenSource(hits[0].Session, q, false)
-	// The hit carries the matching snippets, not the session: for a promoted
-	// note that meant the correction — which rarely repeats the words of the
-	// decision — was missing, and the command whose whole job is packaging
-	// context handed an agent a decision that had been withdrawn (#1011).
+	// The hit carries the matching snippets, not the full session, so fetch
+	// the full record before rendering context.
 	whole := hits[0].Session
 	if full, ok, ferr := index.FindByIdentity(dir, whole.Harness, whole.ID); ferr == nil && ok {
 		whole = full
+	}
+	if line := lifecycleLine(hits[0]); line != "" {
+		fmt.Fprintln(os.Stdout, line)
 	}
 	cw := &countingWriter{w: os.Stdout}
 	if line := clippedMessageNote(dir, whole); line != "" {
@@ -438,32 +510,10 @@ func cmdCtx(dir string, rest []string) error {
 	if blk := changesBlockForSearch(whole, search.ContextBudget-cw.n, q, requireBind, result.TermIDF, result.SessionIDF, index.TopIDF(dir)); blk != "" {
 		fmt.Fprint(os.Stdout, "\n"+blk)
 	}
-	return nil
-}
-
-// clearedNoteIDs names the notes whose borrowed title was just cleared. The
-// line used to offer `--session deja-note-…`, an id that matches nothing —
-// deja knows them here, and the ellipsis sent the reader to `deja last` to
-// look up what this command was already holding (#1030).
-func clearedNoteIDs(keys []string) string {
-	// Only keys a note was actually promoted from: the dropped set also holds
-	// the notes' own rows, and turning one of those into an id produced
-	// `deja-note-deja-deja-note-claude-s1`, which matches nothing.
-	known := promotedNoteSources()
-	ids := make([]string, 0, len(keys))
-	for _, k := range keys {
-		id := model.PromotedNoteID(k)
-		if _, ok := known[id]; !ok {
-			continue
+	if scope != query.ScopePersonal {
+		if thits, _, _ := queryTeamForMode(dir, q, "", scope, "recall", "", "", nil, 3); len(thits) > 0 {
+			fmt.Fprintln(os.Stdout, "\n"+formatTeamHitsSection("Team knowledge:", thits))
 		}
-		// Quoted one by one: the join renders them as separate code spans, so
-		// quoting the finished list made every id one shell word (#2768).
-		ids = append(ids, pasteSafe(id))
 	}
-	sort.Strings(ids)
-	const shown = 3
-	if len(ids) > shown {
-		return strings.Join(ids[:shown], "`, `") + fmt.Sprintf("` and %d more", len(ids)-shown)
-	}
-	return strings.Join(ids, "`, `")
+	return nil
 }

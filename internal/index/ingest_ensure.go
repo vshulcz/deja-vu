@@ -345,6 +345,9 @@ func ensureHeldFrom(dir string, harness string, force bool, progress io.Writer, 
 		force = true
 	}
 	if !force && err == nil && manifestFresh(m, want, scope) && recordsIntact(dir, m) {
+		if tErr := EnsureTeamIndex(dir, false); tErr != nil && !Unwritable(tErr) {
+			return tErr
+		}
 		return nil
 	}
 	return updateIndex(dir, harness, scope, want, force, progress)
@@ -515,6 +518,9 @@ func ensureLocked(dir string, o query.Options, force bool, progress io.Writer) e
 		force = true
 	}
 	if !force && err == nil && manifestFresh(m, want, scope) && recordsIntact(dir, m) {
+		if tErr := EnsureTeamIndex(dir, false); tErr != nil && !Unwritable(tErr) {
+			return tErr
+		}
 		return nil
 	}
 	if !force && err == nil && newerIndex(m) && recordsIntact(dir, m) {
@@ -657,6 +663,9 @@ func staleLocked(dir string, o query.Options, progress io.Writer, mark func(stri
 		return false, 0, 0, updateIndex(dir, o.Harness, "", want, false, progress)
 	}
 	if manifestFresh(m, want, "") {
+		if tErr := EnsureTeamIndex(dir, false); tErr != nil && !Unwritable(tErr) {
+			return false, 0, 0, tErr
+		}
 		return false, 0, 0, nil
 	}
 	changed := map[string]FileState{}

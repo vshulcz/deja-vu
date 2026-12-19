@@ -40,7 +40,7 @@ func dropRetiredSkillFile(path string) error {
 	if !bytes.Contains(b, []byte("\nname: deja-history\n")) {
 		return nil
 	}
-	if err := os.Remove(retired); err != nil {
+	if err := installRemove(retired); err != nil {
 		return err
 	}
 	pruneCreatedDir(filepath.Dir(retired))

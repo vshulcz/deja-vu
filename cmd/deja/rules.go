@@ -179,8 +179,7 @@ func rulesFileFor(harness string) rulesFile {
 		return rulesFile{path: p, root: sources.HermesHome(), existing: true}
 	case "aider":
 		// The read-only file install lists under read:, re-read on every
-		// message (stand on 0.86.2); `deja aider` keeps the block when it
-		// refreshes the rest. The file sits in deja's own config directory,
+		// message (stand on 0.86.2). The file sits in deja's own config directory,
 		// which exists as soon as deja keeps a tombstone or a lock, so the
 		// directory says nothing about aider: the file does, since install
 		// writes it and uninstall removes it (#5052).
@@ -648,7 +647,7 @@ func writeRulesFile(f rulesFile, body string) (string, error) {
 		return "", markerErrorFor(path, err)
 	}
 	if body == "" && strings.TrimSpace(next) == strings.TrimSpace(f.header) {
-		if err := os.Remove(path); err != nil {
+		if err := installRemove(path); err != nil {
 			return "", err
 		}
 		return "removed", nil
@@ -658,7 +657,7 @@ func writeRulesFile(f rulesFile, body string) (string, error) {
 			return "", fmt.Errorf("%s: would be %d characters with deja's rules block, over Cascade's %d", shortHome(path), n, f.maxRunes)
 		}
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+	if err := installMkdirAll(filepath.Dir(path)); err != nil {
 		return "", err
 	}
 	return writeIfChanged(path, old, []byte(next))

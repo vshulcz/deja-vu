@@ -14,7 +14,7 @@ Zed's built-in agent keeps every thread in one SQLite database under Zed's **dat
 
 A Flatpak install overrides the Linux root with `FLATPAK_XDG_DATA_HOME`. `DEJA_ZED_ROOT` relocates the root and `DEJA_ZED_DB` points at a store directly; the second is how the fixture is read without a Zed install.
 
-Reading this store needs the `sqlite3` CLI, like opencode's and Cursor's, **and** the `zstd` CLI. Thread bodies are compressed; sqlite3 alone opens the store and reads nothing out of it. With either tool missing, `deja sources` and `deja doctor` say which one rather than reporting an empty history.
+Reading this store needs the `sqlite3` CLI, like opencode's and Cursor's, **and** the `zstd` CLI. Thread bodies are compressed; sqlite3 alone opens the store and reads nothing out of it. With either tool missing, `deja doctor --sources` says which one rather than reporting an empty history.
 
 ## Records
 

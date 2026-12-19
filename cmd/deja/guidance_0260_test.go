@@ -190,7 +190,7 @@ func TestGuidance0260OwnedDropIns(t *testing.T) {
 		if _, err := captureRun(t, "install", "continue", "--no-index"); err != nil {
 			t.Fatal(err)
 		}
-		if b, _ := os.ReadFile(rulePath); !strings.Contains(string(b), "`wip`") {
+		if b, _ := os.ReadFile(rulePath); !strings.Contains(string(b), "`review`") || strings.Contains(string(b), "`wip`") {
 			t.Fatalf("continue v0.25.6 drop-in did not upgrade: %q", b)
 		}
 
@@ -805,28 +805,25 @@ func TestGuidance0260EdgePathsAndMCPPruning(t *testing.T) {
 	if err := os.MkdirAll(idxDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("DEJA_REPO", "on")
 	dejaDir := filepath.Join(repo, ".deja")
 	if err := os.MkdirAll(dejaDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	rules := strings.Join([]string{
-		`{"id":"r1","kind":"rule","text":"Keep token validation constant time in pkg/auth.go","files":["pkg/auth.go"],"date":"2026-11-01","from":"s-other"}`,
-		`{"id":"r2","kind":"rule","text":"Avoid global mutexes inside pkg/auth.go","files":["pkg/auth.go"],"date":"2026-11-02","from":"s-other"}`,
-		`{"id":"r2-dup","kind":"rule","text":"Avoid global mutexes inside pkg/auth.go","files":["pkg/auth.go"],"date":"2026-11-03","from":"s-other"}`,
-		`{"id":"r3","kind":"rule","text":"Older shadow for r3","files":["pkg/auth.go"],"date":"2026-11-04","from":"s-other"}`,
-		`{"id":"r3","kind":"rule","text":"Never allocate inside pkg/auth.go hot check","files":["pkg/auth.go"],"date":"2026-11-05","from":"s-other"}`,
-		`{"id":"r-otherfile","kind":"rule","text":"Rule for unrelated pkg/other.go","files":["pkg/other.go"],"date":"2026-11-06","from":"s-other"}`,
-		`{"id":"r-bad","kind":"rule","text":"Do not suggest ?: x","files":["pkg/auth.go"],"date":"2026-11-07","from":"s-cur"}`,
-	}, "\n") + "\n"
-	if err := os.WriteFile(filepath.Join(dejaDir, "live_rules.jsonl"), []byte(rules), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dejaDir, "live_rules.jsonl"), []byte(`{"id":"r-legacy","kind":"rule","text":"Legacy ignored sentinel inside pkg/auth.go","files":["pkg/auth.go"],"date":"2026-11-08","from":"s-cur"}`+"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	globalRules := strings.Join([]string{
+	rules := strings.Join([]string{
+		`{"id":"r1","kind":"rule","text":"Keep token validation constant time in pkg/auth.go","files":["pkg/auth.go"],"date":"2026-11-01","from":"s-cur"}`,
+		`{"id":"r2","kind":"rule","text":"Avoid global mutexes inside pkg/auth.go","files":["pkg/auth.go"],"date":"2026-11-02","from":"s-cur"}`,
+		`{"id":"r2-dup","kind":"rule","text":"Avoid global mutexes inside pkg/auth.go","files":["pkg/auth.go"],"date":"2026-11-03","from":"s-cur"}`,
+		`{"id":"r3","kind":"rule","text":"Older shadow for r3","files":["pkg/auth.go"],"date":"2026-11-04","from":"s-cur"}`,
+		`{"id":"r3","kind":"rule","text":"Never allocate inside pkg/auth.go hot check","files":["pkg/auth.go"],"date":"2026-11-05","from":"s-cur"}`,
+		`{"id":"r-otherfile","kind":"rule","text":"Rule for unrelated pkg/other.go","files":["pkg/other.go"],"date":"2026-11-06","from":"s-cur"}`,
+		`{"id":"r-bad","kind":"rule","text":"Do not suggest ?: x","files":["pkg/auth.go"],"date":"2026-11-07","from":"s-cur"}`,
 		`{"id":"r-glob-other","kind":"rule","text":"Other session rule in pkg/global.go","files":["pkg/global.go"],"date":"2026-11-01","from":"other-sess"}`,
 		`{"id":"r-glob-self","kind":"rule","text":"Same session rule in pkg/global.go","files":["pkg/global.go"],"date":"2026-11-02","from":"s-cur"}`,
 	}, "\n") + "\n"
-	if err := os.WriteFile(filepath.Join(idxDir, "live_rules.jsonl"), []byte(globalRules), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(idxDir, "live_rules.jsonl"), []byte(rules), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	gotRules := spawnFileMatchedLiveRulesBlock(idxDir, repo, "s-cur", "Inspect pkg/auth.go token validation")
@@ -835,6 +832,9 @@ func TestGuidance0260EdgePathsAndMCPPruning(t *testing.T) {
 	}
 	if !strings.Contains(gotRules, "Never allocate") || !strings.Contains(gotRules, "Avoid global mutexes") {
 		t.Fatalf("missing newest unique standing rules in:\n%s", gotRules)
+	}
+	if strings.Contains(gotRules, "Legacy ignored sentinel") {
+		t.Fatalf("unexpectedly read retired .deja/live_rules.jsonl:\n%s", gotRules)
 	}
 	gotGlobal := spawnFileMatchedLiveRulesBlock(idxDir, repo, "s-cur", "Inspect pkg/global.go config")
 	if !strings.Contains(gotGlobal, "Same session rule") || strings.Contains(gotGlobal, "Other session rule") {

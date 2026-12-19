@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"io"
 	"maps"
 	"os"
@@ -25,7 +26,9 @@ import (
 const (
 	scopeHere = iota
 	scopeAll
+	scopeTeam
 	scopeKept
+	numScopes
 )
 
 const (
@@ -43,6 +46,7 @@ const (
 	modalNews
 	modalForget
 	modalDelete
+	modalRetract
 )
 
 type tuiApp struct {
@@ -86,6 +90,13 @@ type tuiApp struct {
 	kept       []model.Session
 	keptLoaded bool
 	keptIDs    map[string]bool
+
+	teamCards  []index.TeamHit
+	teamLoaded bool
+	teamLocked bool
+	teamEmpty  bool
+	teamErr    string
+	teamSeq    int
 
 	details  map[string]*tuiDetail
 	loading  map[string]bool
@@ -143,7 +154,8 @@ func runTUI(dir string) error {
 	first := !index.HasManifest(dir)
 	t, err := tui.Open()
 	if err != nil {
-		return runBrief(dir, os.Stdout)
+		fmt.Print(bareDejaPointer(dir))
+		return nil
 	}
 	a := newTUIApp(dir, t)
 	if first {
@@ -395,6 +407,9 @@ func (a *tuiApp) detailWorker() {
 
 // want queues a session for its full read unless it is in hand or on the way.
 func (a *tuiApp) want(s model.Session) {
+	if s.ID == "" && s.Harness == "" {
+		return
+	}
 	k := sessionKey(s)
 	if a.loading[k] {
 		return
@@ -417,6 +432,10 @@ func (a *tuiApp) say(msg string, good bool) {
 
 // reload rebuilds the list for the current scope and query.
 func (a *tuiApp) reload() {
+	if a.scope == scopeTeam {
+		a.loadTeam()
+		return
+	}
 	if a.box().text == "" {
 		a.loadHome()
 		return
@@ -568,6 +587,10 @@ func (a *tuiApp) daySections(rows []tuiRow) {
 // The newest are read from the whole match, a page at a time like the
 // ranking, not sorted out of the page already listed (#5577).
 func (a *tuiApp) toggleSort() {
+	if a.scope == scopeTeam {
+		a.say("Team cards rank verified and current project first.", true)
+		return
+	}
 	a.byDate = !a.byDate
 	// A search on screen says its order in its label; the home list is
 	// newest first either way, so there the order is said for the next search.
@@ -705,6 +728,9 @@ func (a *tuiApp) selected() (model.Session, bool) {
 // current is the session the actions apply to: the open one in the reader,
 // the selected card otherwise.
 func (a *tuiApp) current() (model.Session, bool) {
+	if a.isTeamActive() {
+		return model.Session{}, false
+	}
 	if a.view == viewReader {
 		return a.reader.s, true
 	}

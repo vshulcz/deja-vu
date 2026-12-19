@@ -223,7 +223,7 @@ func TestRepoSymbolMapDiskCachesDeterministicCapAndSkipsTimeout(t *testing.T) {
 	}
 }
 
-func TestBM25SessionTouchedBoostSkipsRecordLogAndResolvesPromotedNote(t *testing.T) {
+func TestBM25SessionTouchedBoostSkipsRecordLog(t *testing.T) {
 	tmp := hermeticEnv(t)
 	claudeProj := filepath.Join(os.Getenv("DEJA_CLAUDE_ROOT"), "-sample-repo")
 	if err := os.MkdirAll(claudeProj, 0o755); err != nil {
@@ -242,7 +242,7 @@ func TestBM25SessionTouchedBoostSkipsRecordLogAndResolvesPromotedNote(t *testing
 		t.Fatal(err)
 	}
 
-	srcRecs := `{"type":"user","sessionId":"src-1","timestamp":"2026-07-01T10:00:00Z","cwd":` + strconv.Quote(repo) + `,"message":{"role":"user","content":"adjust helper spacing"}}` + "\n" +
+	srcRecs := `{"type":"user","sessionId":"src-1","timestamp":"2026-07-01T10:00:00Z","cwd":` + strconv.Quote(repo) + `,"message":{"role":"user","content":"Solved quokkaflow retry backoff jitter in backoff handler."}}` + "\n" +
 		`{"type":"assistant","sessionId":"src-1","timestamp":"2026-07-01T10:01:00Z","message":{"role":"assistant","content":[{"type":"tool_use","id":"t1","name":"Edit","input":{"file_path":` + strconv.Quote(targetFile) + `,"old_string":"a","new_string":"b"}}]}}` + "\n"
 	if err := os.WriteFile(filepath.Join(claudeProj, "src-1.jsonl"), []byte(srcRecs), 0o644); err != nil {
 		t.Fatal(err)
@@ -250,12 +250,6 @@ func TestBM25SessionTouchedBoostSkipsRecordLogAndResolvesPromotedNote(t *testing
 	otherRecs := `{"type":"user","sessionId":"src-2","timestamp":"2026-07-01T09:00:00Z","cwd":` + strconv.Quote(repo) + `,"message":{"role":"user","content":"quokkaflow retry backoff unrelated handler"}}` + "\n" +
 		`{"type":"assistant","sessionId":"src-2","timestamp":"2026-07-01T09:01:00Z","message":{"role":"assistant","content":[{"type":"tool_use","id":"t2","name":"Edit","input":{"file_path":` + strconv.Quote(otherFile) + `,"old_string":"x","new_string":"y"}}]}}` + "\n"
 	if err := os.WriteFile(filepath.Join(claudeProj, "src-2.jsonl"), []byte(otherRecs), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	notesFile := os.Getenv("DEJA_NOTES_FILE")
-	promoted := `{"kind":"promoted","session":"claude:src-1","state":"accepted","project":"sample-repo","ts":"2026-07-01T10:05:00Z","title":"quokkaflow backoff token","text":"Solved quokkaflow retry backoff jitter in backoff handler."}` + "\n"
-	if err := os.WriteFile(notesFile, []byte(promoted), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
@@ -270,7 +264,7 @@ func TestBM25SessionTouchedBoostSkipsRecordLogAndResolvesPromotedNote(t *testing
 
 	boostBefore, countBefore := bm25SessionTouchedBoost(dir, repo, "quokkaflow retry backoff", nil)
 	if boostBefore["backoff.go"] <= 0 || countBefore["backoff.go"] == 0 {
-		t.Fatalf("expected boost for backoff.go via promoted note metadata, got boost=%v count=%v", boostBefore, countBefore)
+		t.Fatalf("expected boost for backoff.go from manifest metadata, got boost=%v count=%v", boostBefore, countBefore)
 	}
 
 	// Overwrite records.bin with zero bytes of equal length so planIndexReady

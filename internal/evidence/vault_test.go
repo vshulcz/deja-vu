@@ -37,8 +37,8 @@ func TestCanonicalVaultDirAndSuffix(t *testing.T) {
 		}
 	}
 	for _, neg := range []string{".old.", ".old.abc", ".old", "plain"} {
-		if base, ok := trimParkedOldSuffix(wantBase + neg); ok {
-			t.Fatalf("trimParkedOldSuffix(%q) = (%q, true), want false", wantBase+neg, base)
+		if base, ok := vault.TrimParkedOldSuffix(wantBase + neg); ok {
+			t.Fatalf("TrimParkedOldSuffix(%q) = (%q, true), want false", wantBase+neg, base)
 		}
 	}
 }

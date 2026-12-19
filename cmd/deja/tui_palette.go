@@ -3,6 +3,7 @@ package main
 import (
 	"strings"
 
+	"github.com/vshulcz/deja-vu/internal/team"
 	"github.com/vshulcz/deja-vu/internal/termwidth"
 	"github.com/vshulcz/deja-vu/internal/tui"
 )
@@ -18,7 +19,19 @@ type paletteItem struct {
 func (a *tuiApp) paletteItems() []paletteItem {
 	var out []paletteItem
 	add := func(label, key string, do func()) { out = append(out, paletteItem{label, key, do}) }
-	if s, ok := a.current(); ok {
+	if h, ok := a.currentTeamCard(); ok {
+		if a.view != viewReader {
+			add("Read this team card", "↵", a.openReader)
+		}
+		if h.Status == team.StatusUnverified {
+			add("Verify team card", "v", a.verifySelectedTeamCard)
+		} else {
+			add("Confirm team card", "v", a.verifySelectedTeamCard)
+		}
+		add("Retract team card…", "x", a.askRetract)
+		add("Copy team card", "c", a.copyTeamCard)
+		add("Copy card id", "i", a.copyTeamCardID)
+	} else if s, ok := a.current(); ok {
 		d := a.details[sessionKey(s)]
 		if a.view != viewReader {
 			add("Read this session", "↵", a.openReader)
@@ -36,28 +49,30 @@ func (a *tuiApp) paletteItems() []paletteItem {
 		}
 		add("Forget this session…", "F", a.askForget)
 	}
-	names := []string{"This project", "All projects", "Deleted sessions"}
+	names := []string{"This project", "All projects", "Team memory", "Deleted sessions"}
 	for i, n := range names {
 		if i != a.scope {
 			scope := i
 			add("Show "+strings.ToLower(n[:1])+n[1:], "tab", func() { a.view = viewList; a.setScope(scope) })
 		}
 	}
-	if a.byDate {
-		add("Sort results by best match", "^s", a.toggleSort)
-	} else {
-		add("Sort results newest first", "^s", a.toggleSort)
-	}
-	add("Filter by agent…", "a", func() { a.openModal(modalAgents) })
-	if len(a.filter) > 0 {
-		add("Show every agent", "", func() { a.filter = map[string]bool{}; a.reload() })
-	}
-	for i, ac := range a.agentsAll {
-		if i == 6 {
-			break
+	if !a.isTeamActive() {
+		if a.byDate {
+			add("Sort results by best match", "^s", a.toggleSort)
+		} else {
+			add("Sort results newest first", "^s", a.toggleSort)
 		}
-		h := ac.h
-		add("Show only "+agentName(h), "", func() { a.view = viewList; a.filter = map[string]bool{h: true}; a.reload() })
+		add("Filter by agent…", "a", func() { a.openModal(modalAgents) })
+		if len(a.filter) > 0 {
+			add("Show every agent", "", func() { a.filter = map[string]bool{}; a.reload() })
+		}
+		for i, ac := range a.agentsAll {
+			if i == 6 {
+				break
+			}
+			h := ac.h
+			add("Show only "+agentName(h), "", func() { a.view = viewList; a.filter = map[string]bool{h: true}; a.reload() })
+		}
 	}
 	add("Keys", "?", func() { a.openModal(modalHelp) })
 	add("Quit", "esc", func() { a.quit = true })

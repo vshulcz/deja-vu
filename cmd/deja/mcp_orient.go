@@ -15,6 +15,7 @@ import (
 	"github.com/vshulcz/deja-vu/internal/index"
 	"github.com/vshulcz/deja-vu/internal/model"
 	"github.com/vshulcz/deja-vu/internal/policy"
+	"github.com/vshulcz/deja-vu/internal/query"
 	"github.com/vshulcz/deja-vu/internal/search"
 	"github.com/vshulcz/deja-vu/internal/sources"
 )
@@ -49,17 +50,92 @@ const (
 	orientDigestFixes    = 2
 )
 
+type orientResult struct {
+	Where        string
+	Body         string
+	Count        int
+	Hidden       int
+	Ignored      int
+	SessionCount int
+	RecoveryOnly bool
+}
+
+func collectOrient(dir, cwd, project string, limit int, activation, recoveryText, deferredText string) (orientResult, error) {
+	if limit <= 0 {
+		limit = orientCommandsShown
+	}
+	resolvedScope, _ := resolveQueryScope(QueryScopeInput{
+		CWD:        cwd,
+		Project:    project,
+		Activation: activation,
+	})
+	scope := resolvedScope.Projects
+	cmds, hidden, ignored, err := howEntries(dir, nil, scope, activation)
+	if err != nil {
+		return orientResult{}, err
+	}
+	cmds = filterAndSortOrientCmds(cmds)
+	if resolvedScope.ExplicitProject != "" {
+		implicitScope, _ := resolveQueryScope(QueryScopeInput{CWD: cwd, Activation: activation})
+		if !implicitScope.MatchesProject(project) {
+			cwd = ""
+		}
+	}
+	files := orientFiles(dir, scope, cwd)
+	where := resolvedScope.Name()
+	if where == "" {
+		where = "this machine"
+	}
+	if len(cmds) == 0 && len(files) == 0 {
+		if recoveryText != "" || deferredText != "" {
+			var b strings.Builder
+			if recoveryText != "" {
+				b.WriteString(recoveryText + "\n\n")
+			}
+			if deferredText != "" {
+				b.WriteString(deferredText + "\n\n")
+			}
+			return orientResult{
+				Where:        where,
+				Body:         strings.TrimSpace(b.String()),
+				Count:        1,
+				Hidden:       hidden,
+				Ignored:      ignored,
+				RecoveryOnly: true,
+			}, nil
+		}
+		return orientResult{
+			Where:        where,
+			Hidden:       hidden,
+			Ignored:      ignored,
+			SessionCount: orientSessionCount(dir, scope),
+		}, nil
+	}
+	coupled := orientCoChangePairs(dir, scope, cwd, files, activation)
+	fixes := orientProjectFixes(dir, scope, cwd, activation)
+	corrections := orientProjectCorrections(dir, scope, activation)
+	body, count := renderOrientBody(where, recoveryText, deferredText, cmds, files, limit, coupled, fixes, corrections)
+	return orientResult{
+		Where: where,
+		Body:  body,
+		Count: count,
+	}, nil
+}
+
 func mcpOrient(dir, name string, raw json.RawMessage) (string, int, error) {
+	text, count, _, _, err := mcpOrientScoped(dir, name, raw)
+	return text, count, err
+}
+
+func mcpOrientScoped(dir, name string, raw json.RawMessage) (string, int, []string, []string, error) {
 	setActiveDejaDir(dir)
 	var a mcpOrientArgs
 	if err := decodeToolArgs(name, raw, &a); err != nil {
-		return "", 0, err
+		return "", 0, nil, nil, err
 	}
-	if line := buildingNowForAgent(dir); line != "" {
-		return line, 0, nil
-	}
-	if _, err := index.EnsureForSearchStale(dir, search.Options{}, mcpProgress()); err != nil {
-		return "", 0, err
+	readScope, err := parseReadScope(a.Scope)
+	if err != nil {
+		return "", 0, nil, nil, asArgError(err)
 	}
 	limit := int(a.Limit)
 	if limit <= 0 {
@@ -73,6 +149,34 @@ func mcpOrient(dir, name string, raw json.RawMessage) (string, int, error) {
 	if cwd != "" && !orientClientAllowsCWD(pol, cwd) {
 		cwd = ""
 	}
+	var teamHits []index.TeamHit
+	var teamIDs []string
+	if readScope != query.ScopePersonal {
+		var tErr error
+		teamHits, teamIDs, tErr = queryTeamForMode(dir, "", "", readScope, "orient", a.Project, cwd, nil, limit)
+		if tErr != nil {
+			return "", 0, nil, nil, tErr
+		}
+	}
+	if readScope == query.ScopeTeam {
+		if len(teamHits) == 0 {
+			where := strings.TrimSpace(a.Project)
+			if where == "" && cwd != "" {
+				where = filepath.Base(cwd)
+			}
+			if where == "" {
+				where = "this project"
+			}
+			return fmt.Sprintf("No verified team knowledge recorded for %s.", where), 0, nil, nil, nil
+		}
+		return frameRecall(formatTeamHitsSection("Team knowledge:", teamHits)), len(teamHits), teamIDs, teamHitProjects(teamHits), nil
+	}
+	if line := buildingNowForAgent(dir); line != "" {
+		return line, 0, nil, nil, nil
+	}
+	if _, err = index.EnsureForSearchStale(dir, search.Options{}, mcpProgress()); err != nil {
+		return "", 0, nil, nil, err
+	}
 	sid := strings.TrimSpace(a.SessionID)
 	if sid != "" {
 		if !orientClientAllowsSession(dir, pol, sid) {
@@ -83,34 +187,6 @@ func mcpOrient(dir, name string, raw json.RawMessage) (string, int, error) {
 		if sid == "" {
 			sid = os.Getenv("SESSION_ID")
 		}
-	}
-	resolvedScope, _ := resolveQueryScope(QueryScopeInput{
-		CWD:        cwd,
-		Project:    a.Project,
-		Activation: policy.ActivationMCP,
-	})
-	scope := resolvedScope.Projects
-	cmds, hidden, ignored, err := howEntries(dir, nil, scope, policy.ActivationMCP)
-	if err != nil {
-		return "", 0, err
-	}
-	cmds = filterAndSortOrientCmds(cmds)
-	if resolvedScope.ExplicitProject != "" {
-		implicitScope, _ := resolveQueryScope(QueryScopeInput{CWD: cwd, Activation: policy.ActivationMCP})
-		if !implicitScope.MatchesProject(a.Project) {
-			cwd = ""
-		}
-	}
-	files := orientFiles(dir, scope, cwd)
-	if cwd != "" {
-		if root := sources.RepoRoot(cwd); root != "" && fileThere(sources.RepoMemoryPath(root)) {
-			autoEvolveRepoMemory(dir, cwd)
-		}
-	}
-	repoEntries := orientRepoMemory(cwd, policy.ActivationMCP)
-	where := resolvedScope.Name()
-	if where == "" {
-		where = "this machine"
 	}
 	var deferredText string
 	if sid != "" || cwd != "" {
@@ -125,39 +201,36 @@ func mcpOrient(dir, name string, raw json.RawMessage) (string, int, error) {
 	}
 	recoveryText := strings.TrimSpace(compBuf.String())
 
-	if len(cmds) == 0 && len(files) == 0 && len(repoEntries) == 0 {
-		if recoveryText != "" || deferredText != "" {
-			var b strings.Builder
-			if recoveryText != "" {
-				b.WriteString(recoveryText + "\n\n")
-			}
-			if deferredText != "" {
-				b.WriteString(deferredText + "\n\n")
-			}
-			return frameRecall(strings.TrimSpace(b.String())), 1, nil
+	res, err := collectOrient(dir, cwd, a.Project, limit, policy.ActivationMCP, recoveryText, deferredText)
+	if err != nil {
+		return "", 0, nil, nil, err
+	}
+	teamProjects := teamHitProjects(teamHits)
+	if res.Body == "" {
+		if len(teamHits) > 0 {
+			return frameRecall(formatTeamHitsSection("Team knowledge:", teamHits)), len(teamHits), teamIDs, teamProjects, nil
 		}
-		if note := ignoredHiddenNoteFor("answer", ignored); note != "" {
-			return strings.TrimSpace(note), 0, nil
+		if note := ignoredHiddenNoteFor("answer", res.Ignored); note != "" {
+			return strings.TrimSpace(note), 0, nil, nil, nil
 		}
-		if note := policyHiddenNote(policy.ActivationMCP, hidden); note != "" {
-			return strings.TrimSpace(note), 0, nil
+		if note := policyHiddenNote(policy.ActivationMCP, res.Hidden); note != "" {
+			return strings.TrimSpace(note), 0, nil, nil, nil
 		}
 		// Sessions with nothing to orient by are still sessions: saying none
 		// worked here sent an agent away from history recall had.
-		if n := orientSessionCount(dir, scope); n > 0 {
-			return fmt.Sprintf("%s worked in %s, but no command or file repeats across them. Recall with project %q reads what they said.", pluralSessions(n), where, where), 0, nil
+		if res.SessionCount > 0 {
+			return fmt.Sprintf("%s worked in %s, but no command or file repeats across them. Recall with project %q reads what they said.", pluralSessions(res.SessionCount), res.Where, res.Where), 0, nil, nil, nil
 		}
-		return fmt.Sprintf("No past session on this machine worked in %s.", where) + emptyStoreNote(dir), 0, nil
+		return fmt.Sprintf("No past session on this machine worked in %s.", res.Where) + emptyStoreNote(dir), 0, nil, nil, nil
 	}
-
-	coupled := orientCoChangePairs(dir, scope, cwd, files, policy.ActivationMCP)
-	fixes := orientProjectFixes(dir, scope, cwd, policy.ActivationMCP)
-	corrections := orientProjectCorrections(dir, scope, policy.ActivationMCP)
-	text, count := renderOrientSections(where, recoveryText, deferredText, repoEntries, cmds, files, limit, coupled, fixes, corrections)
-	return text, count, nil
+	if len(teamHits) > 0 {
+		body := res.Body + "\n\n" + formatTeamHitsSection("Team knowledge:", teamHits)
+		return frameRecall(body), res.Count + len(teamHits), teamIDs, teamProjects, nil
+	}
+	return frameRecall(res.Body), res.Count, nil, nil, nil
 }
 
-func renderOrientSections(where, recoveryText, deferredText string, repoEntries []sources.RepoEntry, cmds []howEntry, files []orientFile, limit int, coupled, fixes, corrections []string) (string, int) {
+func renderOrientBody(where, recoveryText, deferredText string, cmds []howEntry, files []orientFile, limit int, coupled, fixes, corrections []string) (string, int) {
 	var b strings.Builder
 	if recoveryText != "" {
 		b.WriteString(recoveryText + "\n\n")
@@ -165,22 +238,7 @@ func renderOrientSections(where, recoveryText, deferredText string, repoEntries 
 	if deferredText != "" {
 		b.WriteString(deferredText + "\n\n")
 	}
-	if len(cmds) > 0 || len(files) > 0 {
-		fmt.Fprintf(&b, "how work has been done in %s, from past sessions here\n", where)
-	} else {
-		fmt.Fprintf(&b, "from this repository's %s (committed by the people working on it):\n", repoFileShown)
-	}
-	if len(repoEntries) > 0 {
-		if len(cmds) > 0 || len(files) > 0 {
-			fmt.Fprintf(&b, "committed in %s:\n", repoFileShown)
-		}
-		for i, e := range repoEntries {
-			if i >= orientFilesShown {
-				break
-			}
-			fmt.Fprintf(&b, "- [%s] %s\n", e.Kind, search.SafeLine(e.Text))
-		}
-	}
+	fmt.Fprintf(&b, "how work has been done in %s, from past sessions here\n", where)
 	if len(cmds) > 0 {
 		fmt.Fprintln(&b, "commands, by how many sessions ran them:")
 		for i, e := range cmds {
@@ -192,7 +250,7 @@ func renderOrientSections(where, recoveryText, deferredText string, repoEntries 
 				fmt.Fprintf(&b, " · failed in %d", e.Failures)
 			}
 			if !e.Last.IsZero() {
-				fmt.Fprintf(&b, " · last %s", e.Last.Format("Jan 2"))
+				fmt.Fprintf(&b, " · last %s", e.Last.In(time.Local).Format("Jan 2"))
 			}
 			fmt.Fprintln(&b)
 		}
@@ -233,7 +291,7 @@ func renderOrientSections(where, recoveryText, deferredText string, repoEntries 
 	if len(cmds) > 0 || len(files) > 0 {
 		fmt.Fprint(&b, "This is what was done here before, not a rule — check a command still fits before running it.")
 	}
-	return frameRecall(strings.TrimSpace(b.String())), len(repoEntries) + len(cmds) + len(files) + len(coupled) + len(fixes) + len(corrections)
+	return strings.TrimSpace(b.String()), len(cmds) + len(files) + len(coupled) + len(fixes) + len(corrections)
 }
 
 func orientClientAllowsCWD(pol policy.Policy, cwd string) bool {
@@ -258,34 +316,6 @@ func orientClientAllowsSession(dir string, pol policy.Policy, sid string) bool {
 		return false
 	}
 	return policyAllowsProject(pol, policy.ActivationMCP, s.Project)
-}
-
-func orientRepoMemory(cwd, act string) []sources.RepoEntry {
-	if cwd == "" {
-		return nil
-	}
-	root := sources.RepoRoot(cwd)
-	if root == "" {
-		root = cwd
-	}
-	pol := policy.Load()
-	if !pol.Allows(act, sources.RepoMemoryProject(root)) || !orientClientAllowsCWD(pol, root) {
-		return nil
-	}
-	entries, _, err := readRepoMemoryAndNotes(root)
-	if err != nil || len(entries) == 0 {
-		return nil
-	}
-	sources.RememberRepoCheckout(root)
-	rank := map[string]int{"rule": 0, "rejected": 1, "gotcha": 2, "decision": 3}
-	sort.SliceStable(entries, func(i, j int) bool {
-		ri, rj := rank[entries[i].Kind], rank[entries[j].Kind]
-		if ri != rj {
-			return ri < rj
-		}
-		return entries[i].Date > entries[j].Date
-	})
-	return entries
 }
 
 const orientRecentCommandWindow = 30 * 24 * time.Hour
@@ -755,7 +785,7 @@ func orientDigestBlock(dir, cwd string, projects []string, activation string) st
 	if len(recurring) == 0 && len(files) == 0 {
 		return ""
 	}
-	coupled := orientFilterCoupledByRepoMemory(cwd, orientCoChangePairs(dir, projects, cwd, files, activation))
+	coupled := orientCoChangePairs(dir, projects, cwd, files, activation)
 	fixes := orientProjectFixes(dir, projects, cwd, activation)
 	corrections := orientProjectCorrections(dir, projects, activation)
 	var b strings.Builder
@@ -1037,44 +1067,6 @@ func orientCoChangePairs(dir string, projects []string, cwd string, files []orie
 			search.SafePath(baseName(target)), companion, both, focused))
 		if len(out) >= orientCommandsShown {
 			break
-		}
-	}
-	return out
-}
-
-func orientFilterCoupledByRepoMemory(cwd string, coupled []string) []string {
-	if cwd == "" || len(coupled) == 0 {
-		return coupled
-	}
-	root := sources.RepoRoot(cwd)
-	if root == "" {
-		return coupled
-	}
-	entries, _, err := readRepoMemoryAndNotes(root)
-	if err != nil || len(entries) == 0 {
-		return coupled
-	}
-	var out []string
-	for _, pair := range coupled {
-		sides, _, _ := strings.Cut(pair, " (")
-		a, b, ok := strings.Cut(sides, " ↔ ")
-		if !ok {
-			out = append(out, pair)
-			continue
-		}
-		aBase := strings.ToLower(baseName(strings.TrimSpace(a)))
-		bBase := strings.ToLower(baseName(strings.TrimSpace(b)))
-		covered := false
-		for _, e := range entries {
-			low := strings.ToLower(e.Text)
-			if (strings.Contains(low, "requires updating") || strings.Contains(low, "edited alongside")) &&
-				strings.Contains(low, aBase) && strings.Contains(low, bBase) {
-				covered = true
-				break
-			}
-		}
-		if !covered {
-			out = append(out, pair)
 		}
 	}
 	return out

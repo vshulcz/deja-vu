@@ -450,7 +450,7 @@ func runHookRefresh(dir string) {
 		busy = b
 		return
 	}
-	captureAndAutoEvolveRepoMemory(dir, cwd)
+	requestDetachedTeamSync(dir)
 	orientRepoTreeTo(dir, cwd)
 	if root := safeScanRoot(cwd); root != "" && root != filepath.Clean(cwd) {
 		orientRepoTreeTo(dir, root)
@@ -567,9 +567,6 @@ func hookDigestBuild(dir, fromPayload string, exclude []string, variants bool, c
 	// manifest still describes, and this path answers from them (#800).
 	if !index.HasManifest(dir) || !index.IsCurrentVersion(dir) || index.HookDamaged(dir) {
 		requestWarmupIfIdle(dir)
-		if repo, repoProj := repoMemoryDigestAndProject(cwd, pol, changedTaskFiles(cwd)...); repo != "" {
-			return hookCacheEntry{Digest: strings.TrimRight(repo, "\n"), Projects: []string{repoProj}}
-		}
 		return hookCacheEntry{}
 	}
 	// The two git probes (worktree list for identity, status/log for the
@@ -587,7 +584,6 @@ func hookDigestBuild(dir, fromPayload string, exclude []string, variants bool, c
 			allowedNames = append(allowedNames, n)
 		}
 	}
-	conventions := projectConventions(allowedNames)
 	var ss []model.Session
 	seen := map[string]bool{}
 	lookupNames := names
@@ -602,14 +598,6 @@ func hookDigestBuild(dir, fromPayload string, exclude []string, variants bool, c
 	}
 	taskFiles := <-taskCh
 	mark("git-taskfiles")
-	// The repository's committed entries sit with the standing decisions,
-	// ranked with task-relevant entries first, and stay out of the session
-	// list below so one entry is not said twice.
-	repo, repoProj := repoMemoryDigestAndProject(cwd, pol, taskFiles...)
-	if repo != "" {
-		conventions = joinBlocks(conventions, repo)
-		allowedNames = appendProjectIfMissing(allowedNames, repoProj)
-	}
 	// Four times what a safe-mode digest serves, so the novelty ordering below
 	// has something to choose from. Without changed files this used to be three
 	// — exactly what the digest serves — so every candidate had just been shown,
@@ -708,11 +696,7 @@ func hookDigestBuild(dir, fromPayload string, exclude []string, variants bool, c
 			variant = kept
 		}
 		if len(variant) == 0 {
-			// A project can have settled decisions and no recent session left to
-			// show them (the transcript was forgotten, or aged past the window).
-			// The standing decisions still apply, so serve them alone rather than
-			// going out empty.
-			combined := conventions
+			combined := ""
 			if withheld == 0 {
 				combined = joinBranchAndRadar(combined, branchBlock(exclude...), radarBlock(exclude...))
 			}
@@ -778,20 +762,12 @@ func hookDigestBuild(dir, fromPayload string, exclude []string, variants bool, c
 		if withheld == 0 {
 			text = joinBranchAndRadar(text, branchBlock(exclude...), radarBlock(exclude...))
 		}
-		// The project's standing decisions lead the block: they are the user's own
-		// settled choices, and an agent should read them before the session digest,
-		// not after. Query-independent, so a convention surfaces even when nothing
-		// in the task names it — the gap plain recall cannot close.
-		if conventions != "" {
-			text = conventions + "\n" + text
-		}
-		mark("conventions")
 		// The candidates that never made it into the digest were never served:
 		// counting their transcripts here inflated the distillation ratio deja
 		// prints about itself (1 session distilled, 3 sessions' bytes claimed).
 		// The projects behind what actually went out, so the injection log can be
 		// held to a rule or a forget without reading the digest's prose (#2349).
-		projs := appendProjectIfMissing(digestProjects(variant, envFrom), repoProj)
+		projs := digestProjects(variant, envFrom)
 		return hookCacheEntry{Digest: text, Sessions: result.Sessions, Raw: result.RawBytes, TaskMatched: matched, Withheld: withheld, IDs: result.IDs, Projects: projs}
 	}
 	entry = render(exclude)
@@ -820,21 +796,6 @@ func resolveHookCWD(fromPayload string) string {
 		return ""
 	}
 	return cwd
-}
-
-func repoMemoryDigestAndProject(cwd string, pol policy.Policy, taskFiles ...string) (string, string) {
-	repo := repoMemoryBlock(cwd, pol, taskFiles...)
-	if repo == "" {
-		return "", ""
-	}
-	return repo, sources.RepoMemoryProject(sources.RepoRoot(cwd))
-}
-
-func appendProjectIfMissing(projs []string, proj string) []string {
-	if proj != "" && !slices.Contains(projs, proj) {
-		return append(projs, proj)
-	}
-	return projs
 }
 
 // digestProjects names the projects a session-start digest was built from: the
@@ -925,7 +886,7 @@ func warmupCompletedRecently(dir string, now time.Time) bool {
 }
 
 func requestWarmup(dir string) {
-	if os.Getenv("DEJA_WARMUP_SENTINEL") != "" || installBuildsIndex || index.Manual() || inReadOnlyEval() {
+	if os.Getenv("DEJA_WARMUP_SENTINEL") != "" || installInProgress || index.Manual() || inReadOnlyEval() {
 		return
 	}
 	if err := atomicfile.MkdirSharedAll(dir); err != nil {

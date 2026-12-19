@@ -22,7 +22,7 @@
         "command": false,
         "resume": false,
         "handoff": "exec",
-        "prereq": "deja aider"
+        "prereq": "deja install aider"
       },
       "gaps": {
         "mcp": {
@@ -50,12 +50,12 @@
         "digest": {
           "status": "partial",
           "proof": "stand",
-          "note": "only under the `deja aider` wrapper, which writes the read: file aider re-reads on every message (aider 0.86.2)"
+          "note": "aider re-reads ~/.config/deja/aider-context.md on every message; populate it with deja orient before or during a session (aider 0.86.2)"
         },
         "prompt": {
           "status": "partial",
           "proof": "stand",
-          "note": "only under `deja aider` on macOS and Linux: the wrapper serves a read-only file from a named pipe, and aider reads it after logging the message, so each read carries the recall for that message (aider 0.86.2). Windows keeps the file written at start"
+          "note": "aider has no prompt hook (Aider-AI/aider#5712), only the read: context file ~/.config/deja/aider-context.md re-read on every turn (aider 0.86.2)"
         },
         "pre_tool": {
           "status": "no",
@@ -2244,7 +2244,7 @@
         "command": true,
         "resume": true,
         "handoff": "exec",
-        "prereq": "deja goose"
+        "prereq": "deja install goose"
       },
       "surfaces": {
         "digest": {
@@ -2254,7 +2254,7 @@
         "prompt": {
           "status": "yes",
           "proof": "stand",
-          "note": "each deja goose writes its own recall file (#4800)"
+          "note": "when GOOSE_MOIM_MESSAGE_FILE points at a session file, UserPromptSubmit writes per-prompt recall (#4800)"
         },
         "pre_tool": {
           "status": "partial",

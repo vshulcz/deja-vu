@@ -17,7 +17,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -148,46 +147,6 @@ func TestAgentPluginMCPDocument(t *testing.T) {
 	cmd, _ := server["command"].(string)
 	if cmd != "deja" {
 		t.Errorf("command is %q; it has to be one executable token resolved on PATH, not a shell command", cmd)
-	}
-}
-
-// The conventions block and the environment block are text an agent reads. Both
-// cut long entries at a byte count, which lands mid-character on anything but
-// ASCII — a decision recorded in Russian reached the model as invalid UTF-8
-// (#1319).
-func TestAgentFacingTextIsCutOnRuneBoundaries(t *testing.T) {
-	long := map[string]string{
-		"cyrillic": strings.Repeat("решение про очередь повторов ", 20),
-		"cjk":      strings.Repeat("重试队列的决定 ", 40),
-		"ascii":    strings.Repeat("the retry queue decision ", 20),
-	}
-	for name, text := range long {
-		got := conventionLine(sources.PromotedNote{Text: text})
-		if !utf8.ValidString(got) {
-			t.Errorf("conventions line for %s is not valid UTF-8: %q", name, got)
-		}
-		if got == "" {
-			t.Errorf("conventions line for %s came back empty", name)
-		}
-	}
-}
-
-// A note that fits keeps its whole text, and the decision is what the line
-// carries — the title is the session's own opening line, which is the problem
-// rather than what was decided about it (#2456).
-func TestAShortConventionKeepsItsText(t *testing.T) {
-	if got := conventionLine(sources.PromotedNote{Text: "queue retries with full jitter"}); got != "queue retries with full jitter" {
-		t.Errorf("a short note was changed: %q", got)
-	}
-	if got := conventionLine(sources.PromotedNote{Title: "retry policy", Text: "queue retries with full jitter"}); got != "queue retries with full jitter" {
-		t.Errorf("the decision should be the line, not the title: %q", got)
-	}
-	if got := conventionLine(sources.PromotedNote{Title: "retry policy"}); got != "retry policy" {
-		t.Errorf("a note with only a title should still say it: %q", got)
-	}
-	// The first sentence, when there is one.
-	if got := conventionLine(sources.PromotedNote{Text: "Retry three times. Then give up."}); got != "Retry three times." {
-		t.Errorf("the first sentence was not taken: %q", got)
 	}
 }
 
@@ -418,517 +377,6 @@ func TestAgentsPageCountsTheWiredSurfaces(t *testing.T) {
 	}
 }
 
-// Two aiders started together leave no header AiderSessionAt can call this
-// run's: asker() caches only a non-empty answer, so once the header window
-// (launch to launch+1m) has closed with nothing resolved, it still walks the
-// whole history again on every later call instead of settling on the
-// fallback sid (#5295).
-//
-// A wall-clock comparison stood here before and was flaky on a shared
-// runner (a slow run's "first" call could cost as little as a fast one's
-// "second"). This pins the same bug on behaviour instead: the history is
-// rewritten after the window has closed to a shape a fresh walk would
-// resolve, so a re-walk is caught by the id it would return, not by timing.
-func TestAiderAskerStopsWalkingOnceTheWindowCloses(t *testing.T) {
-	tmp := t.TempDir()
-	history := filepath.Join(tmp, ".aider.chat.history.md")
-
-	launch, err := time.ParseInLocation("2006-01-02 15:04:05", "2026-10-01 09:00:00", time.Local)
-	if err != nil {
-		t.Fatal(err)
-	}
-	before := "\n# aider chat started at 2026-09-01 09:00:00\n\n#### filler  \n\nok\n\n"
-	// Two aiders started in the same launch second, both past offset: nothing
-	// says which header is this run's.
-	ambiguous := "\n# aider chat started at 2026-10-01 09:00:00\n\n#### one  \n\nok\n\n" +
-		"\n# aider chat started at 2026-10-01 09:00:00\n\n#### two  \n\nok\n\n"
-	if err = os.WriteFile(history, []byte(before+ambiguous), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	offset := int64(len(before))
-
-	l := &aiderLive{history: history, offset: offset, launch: launch, sid: "aider-test-fallback"}
-
-	if first := l.asker(); first != l.sid {
-		t.Fatalf("ambiguous launch: asker() returned %q, want the fallback %q", first, l.sid)
-	}
-
-	// The window is long closed, so the fallback is final. Rewrite the
-	// history to one header in the same window: a walk that still runs now
-	// would resolve to that session's id instead of keeping the fallback.
-	resolved := "\n# aider chat started at 2026-10-01 09:00:00\n\n#### one  \n\nok\n\n"
-	if err = os.WriteFile(history, []byte(before+resolved), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if second := l.asker(); second != l.sid {
-		t.Fatalf("second call returned %q, want the same fallback %q: asker() is still walking the whole history after the window closed", second, l.sid)
-	}
-}
-
-// The aider `deja aider` started is a session in the index as soon as anything
-// refreshes it, under the id the reader gives it. The live recall asked under
-// an id of its own, so the session being written came back to itself as "this
-// was asked here before", and the serving spent the project's cooldown the next
-// aider needed it for. Measured on aider 0.86.2.
-func TestALiveAiderIsNotRecalledToItself(t *testing.T) {
-	tmp := t.TempDir()
-	home := filepath.Join(tmp, "home")
-	if err := os.MkdirAll(home, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
-	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
-	t.Setenv("DEJA_CLAUDE_ROOT", filepath.Join(tmp, "claude"))
-	t.Setenv("DEJA_CODEX_ROOT", filepath.Join(tmp, "codex"))
-	t.Setenv("DEJA_OPENCODE_DB", filepath.Join(tmp, "none.db"))
-	t.Setenv("DEJA_NOTES_FILE", filepath.Join(tmp, "notes.jsonl"))
-	t.Setenv("DEJA_WARMUP_SENTINEL", "1")
-	t.Setenv("DEJA_HOOK_REFRESH", "1")
-	t.Setenv("CLAUDE_PROJECT_DIR", "")
-	t.Setenv("AIDER_CHAT_HISTORY_FILE", "")
-	t.Setenv("DEJA_AIDER_ROOTS", "")
-
-	history := filepath.Join(home, ".aider.chat.history.md")
-	appendTo := func(s string) {
-		t.Helper()
-		f, err := os.OpenFile(history, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer f.Close()
-		if _, err := f.WriteString(s); err != nil {
-			t.Fatal(err)
-		}
-	}
-	old := time.Now().Add(-72 * time.Hour).Format("2006-01-02 15:04:05")
-	appendTo("\n# aider chat started at " + old + "\n\n" +
-		"#### the gateway_timeout in the reconnect_loop drops heartbeats  \n\n" +
-		"The reconnect_loop gives up after gateway_timeout; raise the deadline.\n\n")
-
-	dir := filepath.Join(tmp, "index.db")
-	l := newAiderLive(dir, home, history, "")
-	// What aider writes on start, and the first message of this run.
-	appendTo("\n# aider chat started at " + time.Now().Format("2006-01-02 15:04:05") + "\n\n" +
-		"#### the osprey_worker retries seven times before parking_jobs  \n\n" +
-		"Noted: osprey_worker retries seven times, then parks the job.\n\n")
-	// Any other harness's hook, or a search, refreshes the index meanwhile.
-	if err := index.Ensure(dir, "", true, nil); err != nil {
-		t.Fatal(err)
-	}
-	ss, err := sources.ParseAiderFile(history)
-	if err != nil || len(ss) != 2 {
-		t.Fatalf("history parsed to %d sessions (%v)", len(ss), err)
-	}
-	own := ss[1].ID
-
-	appendTo("#### how many times does the osprey_worker retry before parking_jobs  \n\n")
-	if got := l.body(); strings.Contains(got, "osprey_worker") || strings.Contains(got, shortID(own)) {
-		t.Errorf("the session being written was recalled to itself (%s):\n%s", own, got)
-	}
-
-	// Control: the same reader, asked about the session before it, gets it.
-	appendTo("#### the gateway_timeout in the reconnect_loop is back  \n\n")
-	if got := l.body(); !strings.Contains(got, "gateway_timeout") {
-		t.Errorf("an earlier session was not recalled:\n%s", got)
-	}
-}
-
-// aider has no hook on a user message. The stand-in does what aider 0.86.2
-// does on each message: append it to the chat history, then read every
-// read-only file. The recall for that message has to be in what it reads, and
-// the project's own read: list has to survive.
-func TestDejaAiderRecallsForTheMessageBeingSent(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("the stand-in aider is a shell script, and there is no FIFO")
-	}
-	tmp := t.TempDir()
-	home := filepath.Join(tmp, "home")
-	claude := filepath.Join(tmp, "claude")
-	proj := filepath.Join(tmp, "proj", "beta")
-	bin := filepath.Join(tmp, "bin")
-	for _, d := range []string{home, filepath.Join(claude, "beta"), filepath.Join(claude, "alpha"), proj, bin} {
-		if err := os.MkdirAll(d, 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
-	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
-	t.Setenv("DEJA_CLAUDE_ROOT", claude)
-	t.Setenv("DEJA_CODEX_ROOT", filepath.Join(tmp, "codex"))
-	t.Setenv("DEJA_OPENCODE_DB", filepath.Join(tmp, "none.db"))
-	t.Setenv("DEJA_NOTES_FILE", filepath.Join(tmp, "notes.jsonl"))
-	t.Setenv("DEJA_WARMUP_SENTINEL", "1")
-	t.Setenv("DEJA_HOOK_REFRESH", "1")
-	t.Setenv("CLAUDE_PROJECT_DIR", "")
-	t.Setenv("AIDER_READ", "")
-	t.Setenv("AIDER_CHAT_HISTORY_FILE", "")
-	at := time.Now().Add(-72 * time.Hour).UTC().Format(time.RFC3339)
-	write := func(p, s string) {
-		t.Helper()
-		if err := os.WriteFile(p, []byte(s), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	write(filepath.Join(claude, "beta", "hookfix.jsonl"), fmt.Sprintf(`{"type":"user","sessionId":"hookfix","timestamp":%q,`+
-		`"message":{"role":"user","content":"gateway_timeout on the reconnect_loop keeps dropping heartbeats"}}`+"\n", at))
-	write(filepath.Join(claude, "alpha", "f.jsonl"), fmt.Sprintf(`{"type":"user","sessionId":"filler","timestamp":%q,`+
-		`"message":{"role":"user","content":"unrelated work about deployments and dashboards"}}`+"\n", at))
-	dir := filepath.Join(tmp, "index.db")
-	if err := index.Ensure(dir, "", true, nil); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := installAider("", false); err != nil {
-		t.Fatal(err)
-	}
-	// The project's own list, which hid the home one.
-	write(filepath.Join(proj, ".aider.conf.yml"), "read:\n  - CONVENTIONS.md\n")
-	write(filepath.Join(proj, "CONVENTIONS.md"), "conventions\n")
-	t.Chdir(proj)
-
-	args, before, seen := filepath.Join(tmp, "args"), filepath.Join(tmp, "before"), filepath.Join(tmp, "seen")
-	script := "#!/bin/sh\nprintf '%s\\n' \"$@\" > '" + args + "'\n" +
-		"for a; do last=$a; done\n" +
-		"cat \"$last\" > '" + before + "'\n" +
-		"printf '\\n#### seeing gateway_timeout in the reconnect_loop again  \\n' >> .aider.chat.history.md\n" +
-		"cat \"$last\" > '" + seen + "'\n"
-	write(filepath.Join(bin, "aider"), script)
-	if err := os.Chmod(filepath.Join(bin, "aider"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-
-	if err := cmdAider(dir, []string{"--message", "hi"}, ""); err != nil {
-		t.Fatal(err)
-	}
-	a, _ := os.ReadFile(args)
-	if !strings.Contains(string(a), "--read\nCONVENTIONS.md\n--read\n") {
-		t.Errorf("the project's read: list was not handed on:\n%s", a)
-	}
-	if strings.Contains(string(a), "aider-context.md") {
-		t.Errorf("the shared context file is read beside the live one:\n%s", a)
-	}
-	if b, _ := os.ReadFile(before); strings.Contains(string(b), promptHookLead) {
-		t.Fatalf("a recall before any message was sent:\n%s", b)
-	}
-	got, _ := os.ReadFile(seen)
-	if !strings.Contains(string(got), promptHookLead) || !strings.Contains(string(got), "gateway_timeout") {
-		t.Errorf("the message being sent got no recall:\n%s", got)
-	}
-}
-
-// Aider reads this file in every session because the config points at it, and
-// only `deja aider` ever rewrites it. Install runs before there is an index, so
-// the placeholder is what a user who starts plain `aider` reads forever —
-// driven through the real interface it said "No matching history yet.", which
-// reads as deja having nothing rather than as nothing having refreshed it.
-func TestAiderPlaceholderSaysHowToFillIt(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
-	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
-	t.Setenv("DEJA_CLAUDE_ROOT", filepath.Join(home, "no-history"))
-
-	if err := refreshAiderContext(filepath.Join(home, "index.db")); err != nil {
-		t.Fatal(err)
-	}
-	b, err := os.ReadFile(aiderContextPath())
-	if err != nil {
-		t.Fatal(err)
-	}
-	body := string(b)
-	if !strings.Contains(body, "deja aider") {
-		t.Fatalf("the placeholder does not say what would fill it:\n%s", body)
-	}
-	if strings.TrimSpace(body) == "" {
-		t.Fatal("the file must exist and be non-empty; aider refuses to start without it")
-	}
-}
-
-// aider's config points every launch at one context file. `deja aider` filled
-// it with the digest of the directory it ran in and left it there, so plain
-// aider in another project read that project's sessions under a lead calling
-// them "this project's" — live, the model answered "we previously fixed
-// retry.py" from it (#4328).
-func TestDejaAiderLeavesNoDigestForPlainAider(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("the stand-in aider is a shell script")
-	}
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
-	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
-	t.Setenv("DEJA_WARMUP_SENTINEL", "1")
-	t.Setenv("DEJA_HOOK_REFRESH", "1")
-	t.Setenv("CLAUDE_PROJECT_DIR", "")
-	dir := filepath.Join(home, "index")
-	projA := filepath.Join(home, "proj-a")
-	for _, d := range []string{dir, projA} {
-		if err := os.MkdirAll(d, 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
-	t.Chdir(projA)
-	cwd, _ := os.Getwd()
-	writeHookCache(dir, cwd, "  - Session: **proj-a** `aider-1`\n", 1, 10, nil, 0, []string{"aider-1"}, []string{"proj-a"})
-
-	// The stand-in aider keeps a copy of what it was handed.
-	bin := filepath.Join(home, "bin")
-	seen := filepath.Join(home, "seen.md")
-	if err := os.MkdirAll(bin, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	script := "#!/bin/sh\ncp '" + aiderContextPath() + "' '" + seen + "'\n"
-	if err := os.WriteFile(filepath.Join(bin, "aider"), []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-
-	if err := cmdAider(dir, []string{"--exit"}, ""); err != nil {
-		t.Fatal(err)
-	}
-	during, err := os.ReadFile(seen)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(during), "aider-1") {
-		t.Fatalf("the aider deja started was not handed the digest:\n%s", during)
-	}
-	// The lead names the directory the digest was built for, rather than
-	// calling it whatever project the reader is in.
-	if !strings.Contains(string(during), cwd) || strings.Contains(string(during), "this project's recent history") {
-		t.Errorf("the lead does not name the project it was built for:\n%s", during)
-	}
-	after, err := os.ReadFile(aiderContextPath())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(string(after), "aider-1") {
-		t.Errorf("plain aider started next, anywhere, reads proj-a's sessions:\n%s", after)
-	}
-	if strings.TrimSpace(string(after)) == "" {
-		t.Error("the file must stay non-empty; aider refuses to start without it")
-	}
-}
-
-func aiderReadHome(t *testing.T) (home, proj string) {
-	t.Helper()
-	home = t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
-	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
-	t.Setenv("AIDER_READ", "")
-	t.Setenv("AIDER_CHAT_HISTORY_FILE", "")
-	t.Setenv("AIDER_GIT", "")
-	proj = filepath.Join(home, "proj")
-	if err := os.MkdirAll(proj, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	conf := "read:\n  - " + aiderContextPath() + "\n"
-	if err := os.WriteFile(aiderConfPath(), []byte(conf), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	return home, proj
-}
-
-// A project .aider.conf.yml with its own read: list hid the home one, and with
-// it deja's context file: aider takes one list, the first it finds (#4801).
-func TestAiderReadArgsKeepsTheProjectList(t *testing.T) {
-	_, proj := aiderReadHome(t)
-	ctx := aiderContextPath()
-	if got := aiderReadArgs(nil, proj, ctx); got != nil {
-		t.Fatalf("the home list already reads the file, want no args, got %q", got)
-	}
-	if err := os.WriteFile(filepath.Join(proj, ".aider.conf.yml"), []byte("model: x\nread: [CONVENTIONS.md, 'docs/a b.md']  # mine\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	want := []string{"--read", "CONVENTIONS.md", "--read", "docs/a b.md", "--read", ctx}
-	if got := aiderReadArgs(nil, proj, ctx); !slices.Equal(got, want) {
-		t.Errorf("project list: got %q, want %q", got, want)
-	}
-	// Block form, and a second key: PyYAML keeps the last.
-	if err := os.WriteFile(filepath.Join(proj, ".aider.conf.yml"), []byte("read: old.md\nread:\n  # comment\n  - CONVENTIONS.md\n  - \"x.md\"\nmodel: y\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	want = []string{"--read", "CONVENTIONS.md", "--read", "x.md", "--read", ctx}
-	if got := aiderReadArgs(nil, proj, ctx); !slices.Equal(got, want) {
-		t.Errorf("block list: got %q, want %q", got, want)
-	}
-	// A list given on the command line is added to, not repeated.
-	if got := aiderReadArgs([]string{"--read=n.md"}, proj, ctx); !slices.Equal(got, []string{"--read", ctx}) {
-		t.Errorf("command line: got %q", got)
-	}
-	// AIDER_READ outranks every config file.
-	t.Setenv("AIDER_READ", `["e.md"]`)
-	if got := aiderReadArgs(nil, proj, ctx); !slices.Equal(got, []string{"--read", "e.md", "--read", ctx}) {
-		t.Errorf("AIDER_READ: got %q", got)
-	}
-}
-
-// The live file stands in for the shared one: the home list is handed over
-// without the shared file, so aider does not read the digest twice.
-func TestAiderReadArgsSwapsTheSharedFile(t *testing.T) {
-	home, proj := aiderReadHome(t)
-	conf := "read:\n  - CONVENTIONS.md\n  - " + aiderContextPath() + "\n"
-	if err := os.WriteFile(aiderConfPath(), []byte(conf), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	live := filepath.Join(home, "live.md")
-	want := []string{"--read", "CONVENTIONS.md", "--read", live}
-	if got := aiderReadArgs(nil, proj, live); !slices.Equal(got, want) {
-		t.Errorf("got %q, want %q", got, want)
-	}
-}
-
-func TestAiderChatHistory(t *testing.T) {
-	_, proj := aiderReadHome(t)
-	if got := aiderChatHistory(nil, proj); got != filepath.Join(proj, ".aider.chat.history.md") {
-		t.Errorf("default: %s", got)
-	}
-	if err := os.WriteFile(filepath.Join(proj, ".aider.conf.yml"), []byte("chat-history-file: logs/h.md\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if got := aiderChatHistory(nil, proj); got != filepath.Join(proj, "logs", "h.md") {
-		t.Errorf("config: %s", got)
-	}
-	if got := aiderChatHistory([]string{"--chat-history-file", "c.md"}, proj); got != filepath.Join(proj, "c.md") {
-		t.Errorf("command line: %s", got)
-	}
-}
-
-func TestAiderLastAsk(t *testing.T) {
-	p := filepath.Join(t.TempDir(), "h.md")
-	old := "# aider chat started at 2026-10-01\n\n#### asked last week  \n\nanswer\n"
-	if err := os.WriteFile(p, []byte(old), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	off := int64(len(old))
-	if got := aiderLastAsk(p, off); got != "" {
-		t.Errorf("a message from before the run: %q", got)
-	}
-	add := func(s string) {
-		f, err := os.OpenFile(p, os.O_APPEND|os.O_WRONLY, 0)
-		if err != nil {
-			t.Fatal(err)
-		}
-		_, _ = f.WriteString(s)
-		_ = f.Close()
-	}
-	add("\n#### why does the cache  \n#### drop warm entries?  \n")
-	if got := aiderLastAsk(p, off); got != "why does the cache\ndrop warm entries?" {
-		t.Errorf("two-line message: %q", got)
-	}
-	add("\nreply\n\n#### /ask where is evict.go  \n")
-	if got := aiderLastAsk(p, off); got != "where is evict.go" {
-		t.Errorf("/ask: %q", got)
-	}
-	add("\n#### /add evict.go  \n")
-	if got := aiderLastAsk(p, off); got != "" {
-		t.Errorf("an aider command is not a question: %q", got)
-	}
-	add("\n#### /etc/hosts is wrong on the build box  \n")
-	if got := aiderLastAsk(p, off); !strings.HasPrefix(got, "/etc/hosts") {
-		t.Errorf("a path is the reader's words: %q", got)
-	}
-}
-
-// The live file is a pipe deja answers on every read, with the recall for the
-// message aider has just written to its history.
-func TestServeAiderLiveAnswersEachRead(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("no FIFO")
-	}
-	n := 0
-	path, stop, err := serveAiderLive(func() string { n++; return "answer " + string(rune('0'+n)) }) //nolint:gosec // n counts a handful of calls
-	if err != nil {
-		t.Fatal(err)
-	}
-	for i, want := range []string{"answer 1", "answer 2"} {
-		b, err := os.ReadFile(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if string(b) != want {
-			t.Errorf("read %d: %q, want %q", i, b, want)
-		}
-	}
-	stop()
-	if _, err := os.Stat(filepath.Dir(path)); !os.IsNotExist(err) {
-		t.Errorf("the pipe's directory outlived the run: %v", err)
-	}
-}
-
-// aiderStandIn sets up a home with a digest for its project and an `aider` on
-// PATH running script, and returns the index dir.
-func aiderStandIn(t *testing.T, home, script string) string {
-	t.Helper()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
-	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
-	t.Setenv("DEJA_WARMUP_SENTINEL", "1")
-	t.Setenv("DEJA_HOOK_REFRESH", "1")
-	t.Setenv("CLAUDE_PROJECT_DIR", "")
-	dir := filepath.Join(home, "index")
-	proj := filepath.Join(home, "proj")
-	bin := filepath.Join(home, "bin")
-	for _, d := range []string{dir, proj, bin} {
-		if err := os.MkdirAll(d, 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
-	t.Chdir(proj)
-	cwd, _ := os.Getwd()
-	writeHookCache(dir, cwd, "  - Session: **proj** `aider-1`\n", 1, 10, nil, 0, []string{"aider-1"}, []string{"proj"})
-	if err := os.WriteFile(filepath.Join(bin, "aider"), []byte("#!/bin/sh\n"+script), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-	return dir
-}
-
-func waitForFile(t *testing.T, p string) {
-	t.Helper()
-	for deadline := time.Now().Add(20 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
-		if _, err := os.Stat(p); err == nil {
-			return
-		}
-	}
-	t.Fatalf("%s never appeared", p)
-}
-
-// Two `deja aider` in one project write the same digest. The first to exit
-// found the file still holding it and put the placeholder back, and the aider
-// still running lost its recall mid-session (#4328).
-func TestDejaAiderKeepsTheDigestWhileAnotherRuns(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("the stand-in aider is a shell script")
-	}
-	home := t.TempDir()
-	started, release := filepath.Join(home, "started"), filepath.Join(home, "release")
-	// With an argument the stand-in waits to be released; without, it exits.
-	dir := aiderStandIn(t, home, "[ \"$1\" = wait ] || exit 0\ntouch '"+started+"'\nwhile [ ! -e '"+release+"' ]; do sleep 0.05; done\n")
-	done := make(chan error, 1)
-	go func() { done <- cmdAider(dir, []string{"wait"}, "") }()
-	waitForFile(t, started)
-	if err := cmdAider(dir, []string{"--exit"}, ""); err != nil {
-		t.Fatal(err)
-	}
-	during, _ := os.ReadFile(aiderContextPath())
-	if err := os.WriteFile(release, nil, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := <-done; err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(during), "aider-1") {
-		t.Errorf("the aider still running lost its digest when the other exited:\n%s", during)
-	}
-	if after, _ := os.ReadFile(aiderContextPath()); strings.TrimSpace(string(after)) != strings.TrimSpace(aiderPlaceholder) {
-		t.Errorf("the last one out left:\n%q", after)
-	}
-}
-
 // show learned to say when a prefix reached more than one session (#719, #859).
 // promote, handoff, resume and share resolve the same way and picked in
 // silence — promote records a state against whichever one it chose (#872).
@@ -951,9 +399,7 @@ func TestEveryPrefixCommandSaysWhenItPicked(t *testing.T) {
 
 	for _, cmd := range []struct{ name, action string }{
 		{"show", "showing"},
-		{"promote", "promoting"},
 		{"resume", "resuming"},
-		{"share", "sharing"},
 	} {
 		out, err := captureRunStderr(t, cmd.name, elided)
 		if err != nil {
@@ -1001,121 +447,6 @@ func TestEveryAnswerFitsTheRoomTheLogHas(t *testing.T) {
 			t.Errorf("%s answers in %d bytes, which is %d on disk against %d of room: raise the log's threshold, not the budget",
 				c.name, c.budget, usage.RecordSize(c.budget), usage.RecordRoom)
 		}
-	}
-}
-
-func TestAuditReportsClaudeRetentionAndUnwiredNextStep(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
-	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
-	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, ".cache"))
-	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(home, ".claude"))
-	t.Setenv("CLAUDE_CODE_PROJECT_DIR_NAME", "")
-	t.Setenv("DEJA_CLAUDE_ROOT", "")
-	t.Setenv("DEJA_XCODE_CLAUDE_ROOT", filepath.Join(home, ".none-xcode-claude"))
-	t.Setenv("DEJA_CC_MIRROR_ROOT", filepath.Join(home, ".none-cc-mirror"))
-	t.Setenv("DEJA_STORES", "claude")
-
-	projDir := filepath.Join(home, ".claude", "projects", "-Users-alex-app")
-	if err := os.MkdirAll(projDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-
-	now := time.Date(2026, 11, 12, 12, 0, 0, 0, time.UTC)
-	prevNow := auditNow
-	auditNow = func() time.Time { return now }
-	defer func() { auditNow = prevNow }()
-
-	writeTranscript := func(name string, ageDays int) {
-		p := filepath.Join(projDir, name)
-		line := `{"type":"user","message":{"role":"user","content":"fix jwt rotation"},"timestamp":"2026-10-01T10:00:00Z"}` + "\n"
-		if err := os.WriteFile(p, []byte(line), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		ts := now.Add(-time.Duration(ageDays) * 24 * time.Hour)
-		if err := os.Chtimes(p, ts, ts); err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	writeTranscript("fresh.jsonl", 5)
-	writeTranscript("soon.jsonl", 25)
-	writeTranscript("expired.jsonl", 34)
-
-	// Aged auto-memory notes belong to Claude's store but are not deleted by cleanupPeriodDays.
-	memDir := filepath.Join(projDir, "memory")
-	if err := os.MkdirAll(memDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	memPath := filepath.Join(memDir, "project_old.md")
-	if err := os.WriteFile(memPath, []byte("# Old note\nMust not count toward transcript expiry.\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	oldTS := now.Add(-45 * 24 * time.Hour)
-	if err := os.Chtimes(memPath, oldTS, oldTS); err != nil {
-		t.Fatal(err)
-	}
-
-	claudeMemDir := filepath.Join(home, ".claude-mem")
-	if err := os.MkdirAll(claudeMemDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(claudeMemDir, "claude-mem.db"), []byte("sqlite-bytes"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	idxDir := filepath.Join(home, ".cache", "deja")
-	var out bytes.Buffer
-	if err := runAudit(idxDir, nil, &out); err != nil {
-		t.Fatalf("runAudit: %v", err)
-	}
-	text := out.String()
-	for _, want := range []string{
-		"2 of 3 transcripts at deletion risk (1 past 30d, 1 within 7d; default 30d)",
-		"claude-mem.db detected",
-		"wiring:   not wired",
-		"next:     npx @vshulcz/deja-vu install --auto",
-	} {
-		if !strings.Contains(text, want) {
-			t.Errorf("audit output missing %q\ngot:\n%s", want, text)
-		}
-	}
-
-	// Verify --json output and custom cleanupPeriodDays=0 (disabled).
-	settings := []byte(`{"cleanupPeriodDays": 0}`)
-	if err := os.WriteFile(filepath.Join(home, ".claude", "settings.json"), settings, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	out.Reset()
-	if err := runAudit(idxDir, []string{"--json"}, &out); err != nil {
-		t.Fatalf("runAudit --json: %v", err)
-	}
-	var rep auditReport
-	if err := json.Unmarshal(out.Bytes(), &rep); err != nil {
-		t.Fatalf("unmarshal audit json: %v\n%s", err, out.String())
-	}
-	if rep.ClaudeRetention.CleanupPeriodDays != 0 || !rep.ClaudeRetention.Explicit {
-		t.Errorf("cleanup_period_days = %+v, want explicit 0", rep.ClaudeRetention)
-	}
-	if rep.ClaudeRetention.ExpiringIn7Days != 0 || rep.ClaudeRetention.PastPeriod != 0 {
-		t.Errorf("expected 0 expiring when cleanupPeriodDays=0, got %+v", rep.ClaudeRetention)
-	}
-	if !rep.ClaudeMemDBPresent {
-		t.Errorf("expected claude_mem_db_present = true")
-	}
-	if rep.NextCommand != "npx @vshulcz/deja-vu install --auto" {
-		t.Errorf("next_command = %q", rep.NextCommand)
-	}
-}
-
-func TestAuditRejectsUnknownFlagsAndArgs(t *testing.T) {
-	var out bytes.Buffer
-	if err := runAudit(t.TempDir(), []string{"--bogus"}, &out); err == nil {
-		t.Fatal("expected error for unknown flag")
-	}
-	if err := runAudit(t.TempDir(), []string{"extra"}, &out); err == nil {
-		t.Fatal("expected error for positional argument")
 	}
 }
 
@@ -1176,11 +507,6 @@ func TestAuditSecretsStreamsRawTranscriptsWithoutPrintingValues(t *testing.T) {
 	_, home, _, idxDir := isolateAuditEnv(t, "claude,codex")
 	t.Setenv("DEJA_NO_REDACT", "1")
 
-	now := time.Date(2026, 11, 12, 12, 0, 0, 0, time.UTC)
-	prevNow := auditNow
-	auditNow = func() time.Time { return now }
-	defer func() { auditNow = prevNow }()
-
 	antKey := "sk-ant-" + "api03-1234567890abcdefghij1234567890abcdefghij"
 	ghTok := "ghp_" + "AbCdEfGhIjKlMnOpQrStUvWxYz1234567890"
 	awsSecret := "wJalrXUtnFEMI" + "/K7MDENG/bPxRfiCY" + "AUDITKEY123"
@@ -1212,10 +538,6 @@ func TestAuditSecretsStreamsRawTranscriptsWithoutPrintingValues(t *testing.T) {
 	if err := os.WriteFile(oldLeakPath, []byte(oldLeakBody), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	oldTS := now.Add(-26 * 24 * time.Hour)
-	if err := os.Chtimes(oldLeakPath, oldTS, oldTS); err != nil {
-		t.Fatal(err)
-	}
 
 	pemPath := filepath.Join(memDir, "key_dump.md")
 	pemText := strings.Join([]string{
@@ -1233,10 +555,6 @@ func TestAuditSecretsStreamsRawTranscriptsWithoutPrintingValues(t *testing.T) {
 	if err := os.WriteFile(binPath, binPayload, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	freshTS := now.Add(-2 * 24 * time.Hour)
-	if err := os.Chtimes(binPath, freshTS, freshTS); err != nil {
-		t.Fatal(err)
-	}
 
 	codexPath := filepath.Join(codexDir, "rollout-2026-11-10T10-00-00-c1.jsonl")
 	codexBody := strings.Join([]string{
@@ -1252,8 +570,8 @@ func TestAuditSecretsStreamsRawTranscriptsWithoutPrintingValues(t *testing.T) {
 	}
 
 	var textOut bytes.Buffer
-	if err := runAudit(idxDir, []string{"--secrets"}, &textOut); err != nil {
-		t.Fatalf("runAudit --secrets: %v", err)
+	if err := runDoctorSecrets(idxDir, false, false, &textOut); err != nil {
+		t.Fatalf("runDoctorSecrets: %v", err)
 	}
 	txt := textOut.String()
 	for _, want := range []string{"secrets:", "anthropic-key", "github-token", "private-key", "bearer-token", "aws-access-key", "aws-secret"} {
@@ -1263,8 +581,8 @@ func TestAuditSecretsStreamsRawTranscriptsWithoutPrintingValues(t *testing.T) {
 	}
 
 	var jsonOut bytes.Buffer
-	if err := runAudit(idxDir, []string{"--secrets", "--json"}, &jsonOut); err != nil {
-		t.Fatalf("runAudit --secrets --json: %v", err)
+	if err := runDoctorSecrets(idxDir, true, false, &jsonOut); err != nil {
+		t.Fatalf("runDoctorSecrets --json: %v", err)
 	}
 	for _, rawSecret := range []string{antKey, ghTok, awsSecret, awsAccess, bearerVal, pemBody, skippedBinaryTok, skippedDBTok} {
 		if strings.Contains(txt, rawSecret) {
@@ -1275,15 +593,12 @@ func TestAuditSecretsStreamsRawTranscriptsWithoutPrintingValues(t *testing.T) {
 		}
 	}
 
-	var rep auditReport
+	var rep doctorSecretsReport
 	if err := json.Unmarshal(jsonOut.Bytes(), &rep); err != nil {
-		t.Fatalf("unmarshal audit json: %v\n%s", err, jsonOut.String())
+		t.Fatalf("unmarshal doctor secrets json: %v\n%s", err, jsonOut.String())
 	}
 	if !rep.SecretsScanned {
 		t.Fatal("expected secrets_scanned = true")
-	}
-	if !rep.ClaudeMemDBPresent {
-		t.Fatal("expected claude_mem_db_present = true")
 	}
 	if rep.SecretFiles != 3 {
 		t.Errorf("secret_files = %d, want 3", rep.SecretFiles)
@@ -1295,14 +610,11 @@ func TestAuditSecretsStreamsRawTranscriptsWithoutPrintingValues(t *testing.T) {
 		t.Errorf("unexpected npm-token match from skipped binary/db files: %v", rep.CredentialClasses)
 	}
 
-	rows := map[string]auditStoreRow{}
+	rows := map[string]doctorSecretStoreRow{}
 	for _, r := range rep.Stores {
 		rows[r.Name] = r
 	}
 	cl := rows["claude"]
-	if cl.ExpiringFiles != 1 {
-		t.Errorf("claude.expiring_files = %d, want 1", cl.ExpiringFiles)
-	}
 	if cl.SecretFiles != 2 || cl.SecretMatches != 4 {
 		t.Errorf("claude secret counts = (%d files, %d matches), want (2, 4): %+v", cl.SecretFiles, cl.SecretMatches, cl)
 	}
@@ -1325,10 +637,10 @@ func TestAuditFailOnSecretsExitCode(t *testing.T) {
 	}
 
 	var cleanJSON bytes.Buffer
-	if err := runAudit(idxDir, []string{"--fail-on-secrets", "--json"}, &cleanJSON); err != nil {
-		t.Fatalf("clean runAudit --fail-on-secrets returned err: %v", err)
+	if err := runDoctorSecrets(idxDir, true, true, &cleanJSON); err != nil {
+		t.Fatalf("clean runDoctorSecrets returned err: %v", err)
 	}
-	var cleanRep auditReport
+	var cleanRep doctorSecretsReport
 	if err := json.Unmarshal(cleanJSON.Bytes(), &cleanRep); err != nil {
 		t.Fatalf("unmarshal clean report: %v", err)
 	}
@@ -1343,14 +655,14 @@ func TestAuditFailOnSecretsExitCode(t *testing.T) {
 	}
 
 	var dirtyJSON bytes.Buffer
-	err := runAudit(idxDir, []string{"--fail-on-secrets", "--json"}, &dirtyJSON)
+	err := runDoctorSecrets(idxDir, true, true, &dirtyJSON)
 	if !errors.Is(err, errAlreadySaid) {
 		t.Fatalf("expected errors.Is(err, errAlreadySaid), got %v", err)
 	}
 	if strings.Contains(dirtyJSON.String(), ghTok) {
 		t.Fatal("json output leaked token value")
 	}
-	var dirtyRep auditReport
+	var dirtyRep doctorSecretsReport
 	if uerr := json.Unmarshal(dirtyJSON.Bytes(), &dirtyRep); uerr != nil {
 		t.Fatalf("dirty --fail-on-secrets --json did not emit valid JSON: %v\n%s", uerr, dirtyJSON.String())
 	}
@@ -1359,7 +671,7 @@ func TestAuditFailOnSecretsExitCode(t *testing.T) {
 	}
 
 	var dirtyText bytes.Buffer
-	err = runAudit(idxDir, []string{"--fail-on-secrets"}, &dirtyText)
+	err = runDoctorSecrets(idxDir, false, true, &dirtyText)
 	if !errors.Is(err, errAlreadySaid) {
 		t.Fatalf("expected text mode errors.Is(err, errAlreadySaid), got %v", err)
 	}
@@ -1386,18 +698,18 @@ func TestAuditIndexlessRunCreatesZeroFiles(t *testing.T) {
 	}
 
 	var out bytes.Buffer
-	if err := runAudit(idxDir, []string{"--secrets"}, &out); err != nil {
-		t.Fatalf("runAudit: %v", err)
+	if err := runDoctorSecrets(idxDir, false, false, &out); err != nil {
+		t.Fatalf("runDoctorSecrets: %v", err)
 	}
 	if !strings.Contains(out.String(), "55 transcript files") {
 		t.Fatalf("expected >=50 transcript files reported, got:\n%s", out.String())
 	}
 
-	if notice := startReleaseNotice([]string{"audit"}, true, idxDir, time.Now(), func(string) error {
-		t.Fatal("audit must not spawn release notice look")
+	if notice := startReleaseNotice([]string{"doctor", "--secrets"}, true, idxDir, time.Now(), func(string) error {
+		t.Fatal("doctor must not spawn release notice look")
 		return nil
 	}); notice != nil {
-		t.Fatalf("expected nil releaseNotice for audit, got %+v", notice)
+		t.Fatalf("expected nil releaseNotice for doctor, got %+v", notice)
 	}
 
 	for _, absent := range []string{
@@ -1410,13 +722,13 @@ func TestAuditIndexlessRunCreatesZeroFiles(t *testing.T) {
 		filepath.Join(home, ".config"),
 	} {
 		if _, err := os.Stat(absent); !os.IsNotExist(err) {
-			t.Errorf("expected %s to remain absent after indexless audit (stat err=%v)", absent, err)
+			t.Errorf("expected %s to remain absent after indexless doctor secrets scan (stat err=%v)", absent, err)
 		}
 	}
 }
 
 func TestAuditBuildSecretTasksLargestFirst(t *testing.T) {
-	stores := []auditStoreRow{{Name: "codex"}, {Name: "claude"}}
+	stores := []doctorSecretStoreRow{{Name: "codex"}, {Name: "claude"}}
 	storeFiles := map[string][]auditStoreFile{
 		"codex": {
 			{path: "z.jsonl", size: 500},
@@ -1429,7 +741,7 @@ func TestAuditBuildSecretTasksLargestFirst(t *testing.T) {
 		},
 	}
 
-	got := buildAuditSecretTasks(stores, storeFiles)
+	got := buildDoctorSecretTasks(stores, storeFiles)
 	want := []auditFileScanTask{
 		{storeName: "claude", path: "huge.jsonl", size: 9000},
 		{storeName: "claude", path: "tie.jsonl", size: 500},
@@ -1445,76 +757,6 @@ func TestAuditBuildSecretTasksLargestFirst(t *testing.T) {
 			t.Fatalf("task[%d] = %+v, want %+v", i, got[i], want[i])
 		}
 	}
-}
-
-func TestAuditPrintSecretsHint(t *testing.T) {
-	t.Run("unwired_hint", func(t *testing.T) {
-		var buf bytes.Buffer
-		printAuditReport(&buf, auditReport{TotalFiles: 3, TotalBytes: 1200})
-		want := "secrets:  not scanned (run `npx @vshulcz/deja-vu audit --secrets` to check raw logs for exposed keys)"
-		if !strings.Contains(buf.String(), want) {
-			t.Fatalf("missing unwired secrets hint %q in:\n%s", want, buf.String())
-		}
-	})
-
-	t.Run("wired_hint", func(t *testing.T) {
-		var buf bytes.Buffer
-		printAuditReport(&buf, auditReport{
-			TotalFiles:   3,
-			TotalBytes:   1200,
-			WiredTargets: []string{"claude"},
-		})
-		want := "secrets:  not scanned (run `deja audit --secrets` to check raw logs for exposed keys)"
-		if !strings.Contains(buf.String(), want) {
-			t.Fatalf("missing wired secrets hint %q in:\n%s", want, buf.String())
-		}
-	})
-
-	t.Run("empty_no_hint", func(t *testing.T) {
-		var buf bytes.Buffer
-		printAuditReport(&buf, auditReport{TotalFiles: 0})
-		if strings.Contains(buf.String(), "secrets:") {
-			t.Fatalf("unexpected secrets line when TotalFiles == 0:\n%s", buf.String())
-		}
-	})
-
-	t.Run("scanned_unchanged", func(t *testing.T) {
-		var buf bytes.Buffer
-		printAuditReport(&buf, auditReport{TotalFiles: 2, SecretsScanned: true})
-		want := "secrets:  0 unredacted credentials found in raw transcripts"
-		if !strings.Contains(buf.String(), want) {
-			t.Fatalf("missing clean scanned line %q in:\n%s", want, buf.String())
-		}
-		if strings.Contains(buf.String(), "not scanned") {
-			t.Fatalf("unexpected hint when SecretsScanned is true:\n%s", buf.String())
-		}
-	})
-
-	t.Run("bare_json_keeps_secrets_scanned_false", func(t *testing.T) {
-		_, home, _, idxDir := isolateAuditEnv(t, "claude")
-		projDir := filepath.Join(home, ".claude", "projects", "-Users-alex-app")
-		if err := os.MkdirAll(projDir, 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(projDir, "s1.jsonl"), []byte(`{"type":"user","message":{"role":"user","content":"hi"}}`+"\n"), 0o644); err != nil {
-			t.Fatal(err)
-		}
-
-		var jsonOut bytes.Buffer
-		if err := runAudit(idxDir, []string{"--json"}, &jsonOut); err != nil {
-			t.Fatalf("runAudit --json: %v", err)
-		}
-		var rep auditReport
-		if err := json.Unmarshal(jsonOut.Bytes(), &rep); err != nil {
-			t.Fatalf("unmarshal audit json: %v\n%s", err, jsonOut.String())
-		}
-		if rep.SecretsScanned {
-			t.Fatalf("expected bare runAudit --json to keep secrets_scanned=false, got true")
-		}
-		if rep.TotalFiles != 1 {
-			t.Fatalf("total_files = %d, want 1", rep.TotalFiles)
-		}
-	})
 }
 
 func TestAuditStreamChunksAndSplitIndex(t *testing.T) {
@@ -1564,124 +806,12 @@ func TestAuditStreamChunksAndSplitIndex(t *testing.T) {
 	}
 }
 
-func TestAuditPrintReportBranchesAndJSONFailOnSecrets(t *testing.T) {
-	var emptyOut bytes.Buffer
-	printAuditReport(&emptyOut, auditReport{
-		SecretsScanned: true,
-	})
-	for _, want := range []string{
-		"stores:   none detected on this machine",
-		"0 unredacted credentials found",
-		"wiring:   not wired",
-	} {
-		if !strings.Contains(emptyOut.String(), want) {
-			t.Errorf("empty printAuditReport missing %q\ngot:\n%s", want, emptyOut.String())
-		}
-	}
-
-	var manyOut bytes.Buffer
-	printAuditReport(&manyOut, auditReport{
-		Stores: []auditStoreRow{
-			{Name: "claude", Files: 2, Bytes: 2048, SecretFiles: 1, SecretMatches: 1},
-			{Name: "codex", Files: 1, Bytes: 512},
-			{Name: "cursor", Files: 1, Bytes: 512},
-			{Name: "gemini", Files: 1, Bytes: 512},
-			{Name: "opencode", Files: 1, Bytes: 512},
-			{Name: "goose", Files: 1, Bytes: 512},
-			{Name: "aider", Files: 1, Bytes: 512},
-			{Name: "pi", Files: 1, Bytes: 512},
-		},
-		TotalFiles:        9,
-		TotalBytes:        5632,
-		SecretsScanned:    true,
-		SecretFiles:       1,
-		SecretMatches:     1,
-		CredentialClasses: map[string]int{"github-token": 1},
-		ClaudeRetention: auditClaudeRetention{
-			CleanupPeriodDays: 0,
-			Explicit:          true,
-			TotalFiles:        2,
-			PreservedDeleted:  3,
-		},
-		IndexedSessions: 4,
-		WiredTargets:    []string{"claude"},
-	})
-	for _, want := range []string{
-		"+2 more",
-		"cleanupPeriodDays=0 (disabled)",
-		"kept:     3 deleted Claude sessions still searchable in deja",
-		"1 unredacted match across 1 file (claude (1 file))",
-		"index:    4 sessions indexed",
-		"1 target wired (claude)",
-	} {
-		if !strings.Contains(manyOut.String(), want) {
-			t.Errorf("many-store printAuditReport missing %q\ngot:\n%s", want, manyOut.String())
-		}
-	}
-
-	var recoverableOut bytes.Buffer
-	printAuditReport(&recoverableOut, auditReport{
-		Stores:         []auditStoreRow{{Name: "claude", Files: 1, Bytes: 128, SecretFiles: 1, SecretMatches: 2}},
-		TotalFiles:     1,
-		TotalBytes:     128,
-		SecretsScanned: true,
-		SecretFiles:    1,
-		SecretMatches:  2,
-		CredentialClasses: map[string]int{
-			"github-token": 2,
-		},
-		ClaudeRetention: auditClaudeRetention{
-			CleanupPeriodDays: 30,
-			TotalFiles:        1,
-		},
-		IndexedSessions:  3,
-		RecoverableFiles: 1,
-		WiredTargets:     []string{"claude", "codex"},
-	})
-	for _, want := range []string{
-		"2 unredacted matches across 1 file (claude (1 file))",
-		"1 file path recoverable via",
-		"2 targets wired (claude, codex)",
-	} {
-		if !strings.Contains(recoverableOut.String(), want) {
-			t.Errorf("recoverable printAuditReport missing %q\ngot:\n%s", want, recoverableOut.String())
-		}
-	}
-
-	_, home, _, idxDir := isolateAuditEnv(t, "claude")
-	t.Setenv("DEJA_NO_REDACT", "1")
-	projDir := filepath.Join(home, ".claude", "projects", "-Users-alex-json-fail")
-	if err := os.MkdirAll(projDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	tok := "ghp_" + "AuditJsonFail0000000000000000000000000"
-	line := `{"type":"user","message":{"role":"user","content":"token ` + tok + `"}}` + "\n"
-	if err := os.WriteFile(filepath.Join(projDir, "leak.jsonl"), []byte(line), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	var jsonOut bytes.Buffer
-	err := runAudit(idxDir, []string{"--json", "--fail-on-secrets"}, &jsonOut)
-	if !errors.Is(err, errAlreadySaid) {
-		t.Fatalf("runAudit(--json --fail-on-secrets) err = %v, want errAlreadySaid", err)
-	}
-	if strings.Contains(jsonOut.String(), tok) {
-		t.Fatalf("JSON output leaked raw secret value")
-	}
-	var rep auditReport
-	if uerr := json.Unmarshal(jsonOut.Bytes(), &rep); uerr != nil {
-		t.Fatalf("unmarshal jsonOut: %v", uerr)
-	}
-	if rep.SecretMatches == 0 {
-		t.Fatalf("expected SecretMatches > 0, got %+v", rep)
-	}
-}
-
 func TestAuditStoreSpecsCoversAllHarnesses(t *testing.T) {
-	specs := auditStoreSpecs()
-	byName := make(map[string]auditStoreSpec, len(specs))
+	specs := doctorSecretStoreSpecs()
+	byName := make(map[string]secretStoreSpec, len(specs))
 	for _, sp := range specs {
 		if sp.files == nil {
-			t.Errorf("auditStoreSpecs()[%q].files is nil", sp.name)
+			t.Errorf("doctorSecretStoreSpecs()[%q].files is nil", sp.name)
 		}
 		byName[sp.name] = sp
 	}
@@ -1690,7 +820,7 @@ func TestAuditStoreSpecsCoversAllHarnesses(t *testing.T) {
 			continue
 		}
 		if _, ok := byName[h]; !ok {
-			t.Errorf("auditStoreSpecs() missing harness %q", h)
+			t.Errorf("doctorSecretStoreSpecs() missing harness %q", h)
 		}
 	}
 }
@@ -1762,7 +892,6 @@ func TestNoAutoIndexEveryTriggerLeavesTheIndexAlone(t *testing.T) {
 	}{
 		{"search", func() { _ = ensureForCLISearch(dir, search.Options{Query: autoOffWord}, false, io.Discard) }},
 		{"show/last", func() { _ = ensureForCLIRead(dir) }},
-		{"warmup", func() { _ = cmdWarmup(dir, nil) }},
 		{"hook-refresh", func() { runHookRefresh(dir) }},
 		{"request warmup", func() { requestWarmup(dir) }},
 		{"session start", func() {
@@ -2587,60 +1716,6 @@ func TestHowSaysWhenItCutTheList(t *testing.T) {
 	}
 }
 
-// files caps the same way and was equally silent (#1632).
-func TestFilesSaysWhenItCutTheList(t *testing.T) {
-	tmp := hermeticEnv(t)
-	store := filepath.Join(os.Getenv("DEJA_CLAUDE_ROOT"), "-api")
-	if err := os.MkdirAll(store, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	// Real files under a real repository: files skips paths it cannot find on
-	// this disk, and the cap is only reached once rows survive that.
-	repo := filepath.Join(tmp, "repo")
-	if err := os.MkdirAll(filepath.Join(repo, ".git"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	lines := make([]string, 0, 7)
-	for i := range 6 {
-		name := filepath.Join(repo, "file"+string(rune('a'+i))+".go")
-		if err := os.WriteFile(name, []byte("package p\n"), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		// The path goes in as JSON, not as text: on Windows it starts `D:\a\`
-		// and a pasted backslash is an invalid escape, so the whole record was
-		// dropped and the test saw an uncut list (#1676).
-		quoted, err := json.Marshal(name)
-		if err != nil {
-			t.Fatal(err)
-		}
-		lines = append(lines, `{"type":"assistant","timestamp":"2026-07-01T10:0`+string(rune('0'+i))+`:00Z","sessionId":"aaaa0001-1111-4000-8000-d6e7f8a9b0c1","cwd":"/api","message":{"role":"assistant","content":[{"type":"tool_use","name":"Edit","input":{"file_path":`+string(quoted)+`}}]}}`)
-	}
-	lines = append(lines, `{"type":"user","timestamp":"2026-07-01T10:09:00Z","sessionId":"aaaa0001-1111-4000-8000-d6e7f8a9b0c1","cwd":"/api","message":{"role":"user","content":"the retry loop keeps firing"}}`)
-	if err := os.WriteFile(filepath.Join(store, "aaaa0001.jsonl"), []byte(strings.Join(lines, "\n")+"\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	dir := filepath.Join(tmp, "index.db")
-	if err := index.Ensure(dir, "", false, nil); err != nil {
-		t.Fatal(err)
-	}
-
-	note, err := captureRunStderr(t, "files", "retry", "--limit", "2")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(note, "showing 2 of 6") {
-		t.Errorf("files cut the list in silence:\n%s", note)
-	}
-	// The control: nothing cut, nothing said.
-	note, err = captureRunStderr(t, "files", "retry", "--limit", "50")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(note, "showing") {
-		t.Errorf("a complete answer still advertised the flag:\n%s", note)
-	}
-}
-
 type capRegistry struct {
 	Harnesses []struct {
 		ID           string `json:"id"`
@@ -3080,65 +2155,6 @@ func TestCaptureStdoutOutlastsAPipeBuffer(t *testing.T) {
 	}
 }
 
-// Four surfaces print this week's recalls — `deja stats`, `--json`, the card and
-// the page — and deja had two rules for what a week is until #1921. They agree
-// now because each renders the field the report carries rather than asking the
-// usage log again. This holds that: hand the renderers a figure and it is the
-// figure they show.
-func TestTheCardAndThePagePrintTheWeekTheyWereHanded(t *testing.T) {
-	r := stats.Report{TotalSessions: 40, TotalMessages: 400, WeekRecalls: 37}
-
-	card := renderStatsCard(r)
-	if !strings.Contains(card, ">37</text>") || !strings.Contains(card, "this week") {
-		t.Errorf("the card does not show the week it was given")
-	}
-
-	page := renderPage(t, r)
-	if !strings.Contains(page, "37 times this week") {
-		t.Errorf("the page does not show the week it was given")
-	}
-
-	// A four-figure week, since formatStatNumber groups thousands: the
-	// renderers must still be showing what they were handed, and a test that
-	// only ever passes two-digit numbers would not notice a renderer that
-	// formatted its own.
-	r.WeekRecalls = 1234
-	if card = renderStatsCard(r); !strings.Contains(card, ">1,234</text>") {
-		t.Errorf("the card does not group thousands the way the report's other figures are grouped")
-	}
-	if page = renderPage(t, r); !strings.Contains(page, "1,234 times this week") {
-		t.Errorf("the page does not group thousands")
-	}
-
-	// A different figure in, a different figure out — so neither row above can
-	// be a constant that happens to match.
-	r.WeekRecalls = 2
-	card = renderStatsCard(r)
-	if !strings.Contains(card, ">2</text>") {
-		t.Errorf("the card ignored the second figure")
-	}
-	if strings.Contains(card, ">37</text>") {
-		t.Errorf("the card still shows the first figure")
-	}
-	page = renderPage(t, r)
-	if !strings.Contains(page, "2 times this week") || strings.Contains(page, "37 times this week") {
-		t.Errorf("the page ignored the second figure")
-	}
-}
-
-func renderPage(t *testing.T, r stats.Report) string {
-	t.Helper()
-	path, err := writeStatsHTML(filepath.Join(t.TempDir(), "stats.html"), r, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	body, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(body)
-}
-
 // The plain-text surface, which the test above leaves out because it renders
 // through a different path. It also renders the figure differently — %d rather
 // than the grouped form the card and the page use — so a four-figure week reads
@@ -3507,206 +2523,6 @@ func TestRecallDiversifiesUncoveredQueryTerms(t *testing.T) {
 	diffLines := recallCodeChangedLines(inMem, "MaxIdleConns")
 	if len(diffLines) == 0 || !strings.Contains(strings.Join(diffLines, ""), "+ MaxIdleConns: 16") {
 		t.Fatalf("expected RoleEdit/RoleWrote fallback diff, got %v", diffLines)
-	}
-}
-
-// 485 gave `check -` a sentence for each way it comes back empty and left one
-// case it could not tell apart: an index this build will not read is not a
-// missing index, and saying so tells someone who has used deja for months that
-// their history was never indexed. doctor has had the right words all along
-// (#2680).
-func TestCheckTellsAnOlderIndexFromNoIndex(t *testing.T) {
-	for _, tc := range []struct {
-		name    string
-		ready   bool
-		older   bool
-		damaged bool
-		want    string
-	}{
-		{name: "no index at all", want: "no index to check against yet"},
-		{name: "an index an older build wrote", older: true, want: "written by an older deja"},
-		// The third condition planIndexReady folds in. doctor says "integrity
-		// damaged" on the same store while search answers from the snapshot
-		// and rebuilds behind it (#2682).
-		{name: "a damaged index", damaged: true, want: "the index is damaged"},
-		// Check now covers recorded project decisions alongside error walls and
-		// file guardrails.
-		{name: "a healthy index with nothing to say", ready: true, want: "nothing found for this plan — checked repeated errors, file guardrails, and recorded project decisions"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			hermeticEnv(t)
-			restoreReady := planIndexReady
-			restoreOlder := indexFormatDirection
-			restoreDamaged := indexDamaged
-			t.Cleanup(func() {
-				planIndexReady = restoreReady
-				indexFormatDirection = restoreOlder
-				indexDamaged = restoreDamaged
-			})
-			planIndexReady = func(string) bool { return tc.ready }
-			indexDamaged = func(string) bool { return tc.damaged }
-			indexFormatDirection = func(string) int {
-				if tc.older {
-					return -1
-				}
-				return 0
-			}
-			var out, errOut strings.Builder
-			if err := runCheckTo("", []string{"-"}, strings.NewReader("rewrite the widget pipeline"), &out, &errOut); err != nil {
-				t.Fatal(err)
-			}
-			if !strings.Contains(errOut.String(), tc.want) {
-				t.Fatalf("want %q, got:\n%s", tc.want, errOut.String())
-			}
-			if out.String() != "" {
-				t.Fatalf("findings keep stdout to themselves (#2566), got:\n%s", out.String())
-			}
-		})
-	}
-}
-
-// `deja check -` is the form a person types; the hook it shares its body with
-// is the one that must stay silent. Today both are: an empty plan, a plan with
-// nothing to search on, a store with no index, and a plan deja looked up and
-// found nothing for all print nothing and exit 0, so the reader cannot tell
-// which of the four happened (#2564).
-func TestCheckSaysWhyItFoundNothing(t *testing.T) {
-	tmp := hermeticEnv(t)
-	dir := filepath.Join(tmp, "index.db")
-
-	say := func(plan string) string {
-		t.Helper()
-		var out, errs bytes.Buffer
-		if err := runCheckTo(dir, []string{"-"}, strings.NewReader(plan), &out, &errs); err != nil {
-			t.Fatalf("check: %v", err)
-		}
-		if out.Len() != 0 {
-			t.Fatalf("stdout is for findings only, got %q", out.String())
-		}
-		return errs.String()
-	}
-
-	// No index at all: deja never looked, and saying nothing claims it did.
-	if got := say("Plan: change the pgbouncer pool size."); !strings.Contains(got, "index") {
-		t.Errorf("with no index, check said %q", strings.TrimSpace(got))
-	}
-
-	if _, err := captureRun(t, "index"); err != nil {
-		t.Fatal(err)
-	}
-	// A plan with nothing in it to search on.
-	if got := say("   \n  "); !strings.Contains(got, "plan") {
-		t.Errorf("on an empty plan, check said %q", strings.TrimSpace(got))
-	}
-	// And a plan it really did look up.
-	got := say("Plan: change the pgbouncer pool size and the retry budget.")
-	if !strings.Contains(got, "nothing") {
-		t.Errorf("after looking and finding nothing, check said %q", strings.TrimSpace(got))
-	}
-}
-
-func TestRunCheckUsesTheHookPlanCore(t *testing.T) {
-	withPlanLookup(t, samplePlanMatches(`C:\work\repo`))
-	dir := filepath.Join(t.TempDir(), "index.db")
-	plan := "1. Run timeout around deploy_probe"
-
-	var hookOut bytes.Buffer
-	hookInput := `{
-		"hook_event_name":"PreToolUse",
-		"tool_name":"ExitPlanMode",
-		"tool_input":{"plan":"1. Run timeout around deploy_probe"},
-		"session_id":""
-	}`
-	if err := runHookPlan(dir, strings.NewReader(hookInput), &hookOut); err != nil {
-		t.Fatal(err)
-	}
-
-	var resp struct {
-		HookSpecificOutput struct {
-			AdditionalContext string `json:"additionalContext"`
-		} `json:"hookSpecificOutput"`
-	}
-	if err := json.Unmarshal(hookOut.Bytes(), &resp); err != nil {
-		t.Fatalf("hook JSON = %q: %v", hookOut.String(), err)
-	}
-	hookPlain := strings.TrimPrefix(resp.HookSpecificOutput.AdditionalContext, recallFrameHeader)
-	hookPlain = strings.TrimSuffix(hookPlain, recallFrameFooter)
-
-	var checkOut bytes.Buffer
-	if err := runCheck(dir, []string{"-"}, strings.NewReader(plan), &checkOut); err != nil {
-		t.Fatal(err)
-	}
-	checkPlain := strings.TrimSuffix(checkOut.String(), "\n")
-	if checkPlain != hookPlain {
-		t.Fatalf("check and hook differ:\ncheck: %q\nhook:  %q", checkPlain, hookPlain)
-	}
-	if strings.Contains(checkOut.String(), "<deja-recall>") {
-		t.Fatalf("check output contains a recall frame: %q", checkOut.String())
-	}
-	if strings.Count(strings.TrimSpace(checkOut.String()), "\n") != 0 {
-		t.Fatalf("one finding was not printed as one line: %q", checkOut.String())
-	}
-}
-
-func TestRunCheckSilentMiss(t *testing.T) {
-	withPlanLookup(t, nil)
-	var out bytes.Buffer
-	if err := runCheck(
-		filepath.Join(t.TempDir(), "index.db"),
-		[]string{"-"},
-		strings.NewReader("1. Run timeout around deploy_probe"),
-		&out,
-	); err != nil {
-		t.Fatal(err)
-	}
-	if out.Len() != 0 {
-		t.Fatalf("miss produced %q", out.String())
-	}
-}
-
-func TestRunCheckRequiresDash(t *testing.T) {
-	for _, args := range [][]string{
-		nil,
-		{"PLAN.md"},
-		{"PLAN.md", "extra"},
-	} {
-		var out bytes.Buffer
-		err := runCheck(
-			filepath.Join(t.TempDir(), "index.db"),
-			args,
-			strings.NewReader("1. Run timeout around deploy_probe"),
-			&out,
-		)
-		if err == nil {
-			t.Fatalf("args %v returned no usage error", args)
-		}
-		if !strings.Contains(err.Error(), "check needs '-'") {
-			t.Fatalf("args %v error = %q", args, err)
-		}
-		if out.Len() != 0 {
-			t.Fatalf("args %v produced output %q", args, out.String())
-		}
-	}
-}
-
-// Given the '-' it asks for plus one more argument, check used to say the '-'
-// was missing (#5077). It names the extra argument instead.
-func TestRunCheckNamesAnExtraArgument(t *testing.T) {
-	var out bytes.Buffer
-	err := runCheck(
-		filepath.Join(t.TempDir(), "index.db"),
-		[]string{"-", "extra"},
-		strings.NewReader("1. Run timeout around deploy_probe"),
-		&out,
-	)
-	if err == nil {
-		t.Fatal("check - extra returned no usage error")
-	}
-	if want := `check takes only '-', got an extra "extra"`; err.Error() != want {
-		t.Fatalf("check - extra error = %q, want %q", err, want)
-	}
-	if out.Len() != 0 {
-		t.Fatalf("check - extra produced output %q", out.String())
 	}
 }
 

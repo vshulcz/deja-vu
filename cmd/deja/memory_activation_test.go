@@ -3,20 +3,15 @@ package main
 import (
 	"bytes"
 	"encoding/json"
-	"errors"
 	"os"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 	"testing"
-	"time"
 
-	"github.com/vshulcz/deja-vu/internal/atomicfile"
 	"github.com/vshulcz/deja-vu/internal/index"
 	"github.com/vshulcz/deja-vu/internal/policy"
 	"github.com/vshulcz/deja-vu/internal/sources"
-	"github.com/vshulcz/deja-vu/internal/vault"
 )
 
 // claudeTestProjectDir encodes a working directory path using Claude Code's
@@ -190,13 +185,8 @@ func TestMCPRecallFilePathPrependsCausalBlame(t *testing.T) {
 		t.Fatal(err)
 	}
 	markSessionLive(dir, "sess-asking-live")
-	notesPath := sources.NotesFile()
-	if err := os.MkdirAll(filepath.Dir(notesPath), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	promoRow := `{"kind":"promoted","session":"claude:sess-causal-1","state":"rejected","text":"Reverted unbounded pool growth in pool.go","ts":"2026-08-04T00:00:00Z"}` + "\n"
-	if err := os.WriteFile(notesPath, []byte(promoRow), 0o600); err != nil {
-		t.Fatalf("write promoted lifecycle note: %v", err)
+	if err := index.SetSessionLifecycle(dir, "claude:sess-causal-1", "rejected", "Reverted unbounded pool growth in pool.go", "2026-08-04"); err != nil {
+		t.Fatalf("set session lifecycle: %v", err)
 	}
 
 	t.Chdir(unrelated)
@@ -263,19 +253,8 @@ func TestHookToolExternalMCPWrappersAndToolInputCWD(t *testing.T) {
 		h := string(rune('1' + i))
 		writeClaudeFixture(t, filepath.Join(claudeRoot, enc, id+".jsonl"), id, []string{
 			`{"type":"user","sessionId":` + strconv.Quote(id) + `,"cwd":` + strconv.Quote(repoDir) + `,"timestamp":"2026-08-0` + h + `T10:00:00Z","message":{"role":"user","content":"adjust worker pool limit and run go test ./pkg/worker"}}`,
-			`{"type":"assistant","sessionId":` + strconv.Quote(id) + `,"cwd":` + strconv.Quote(repoDir) + `,"timestamp":"2026-08-0` + h + `T10:01:00Z","message":{"role":"assistant","content":[{"type":"tool_use","id":"e1","name":"Edit","input":{"file_path":` + strconv.Quote(poolFile) + `}},{"type":"text","text":"Keep PoolSize clamped in pkg/worker/pool.go; run go test ./pkg/worker -race before finishing."}]}}`,
+			`{"type":"assistant","sessionId":` + strconv.Quote(id) + `,"cwd":` + strconv.Quote(repoDir) + `,"timestamp":"2026-08-0` + h + `T10:01:00Z","message":{"role":"assistant","content":[{"type":"tool_use","id":"e1","name":"Edit","input":{"file_path":` + strconv.Quote(poolFile) + `}},{"type":"tool_use","id":"b1","name":"Bash","input":{"command":"go test ./pkg/worker"}},{"type":"text","text":"Decision: keep PoolSize clamped in pkg/worker/pool.go because uncached socket timing races; run go test ./pkg/worker -race before finishing."}]}}`,
 		})
-	}
-	// Seed repo memory mentioning go test ./pkg/worker so pre-command hint matches only inside repoDir.
-	ruleText := "Running go test ./pkg/worker requires -count=1 to bypass cached socket timing"
-	if _, err := sources.AddRepoEntries(repoDir, []sources.RepoEntry{{
-		ID:    sources.RepoEntryID("gotcha", ruleText),
-		Kind:  "gotcha",
-		Text:  ruleText,
-		Files: []string{"pkg/worker/pool.go"},
-		Date:  "2026-08-01",
-	}}); err != nil {
-		t.Fatalf("AddRepoEntries failed: %v", err)
 	}
 	dir := os.Getenv("DEJA_INDEX_DIR")
 	if err := index.Ensure(dir, "", true, nil); err != nil {
@@ -295,7 +274,7 @@ func TestHookToolExternalMCPWrappersAndToolInputCWD(t *testing.T) {
 
 	// 1. mcp_runner_run recognized as external MCP command tool AND tool_input.cwd overrides unrelated outer cwd.
 	cmdOut := invokePre(`{"hook_event_name":"PreToolUse","session_id":"live-mcp-1","cwd":` + strconv.Quote(unrelated) + `,"tool_name":"mcp_runner_run","tool_input":{"command":"go test ./pkg/worker","cwd":` + strconv.Quote(repoDir) + `}}`)
-	if !strings.Contains(cmdOut, "-count=1") {
+	if !strings.Contains(cmdOut, "2 sessions") && !strings.Contains(cmdOut, "-race") {
 		t.Fatalf("mcp_runner_run with tool_input.cwd did not surface project command hint:\n%q", cmdOut)
 	}
 
@@ -419,98 +398,7 @@ func TestSessionEndResolvesAntigravityWorkspacePaths(t *testing.T) {
 	}
 }
 
-func TestSessionEndRefreshCapturesConfirmedFixAndRuleCandidates(t *testing.T) {
-	tmp := hermeticEnv(t)
-	repoDir := filepath.Join(tmp, "work", "org", "svc")
-	for _, d := range []string{filepath.Join(repoDir, ".git"), filepath.Join(repoDir, "pkg", "worker")} {
-		if err := os.MkdirAll(d, 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
-	poolFile := filepath.Join(repoDir, "pkg", "worker", "pool.go")
-	if err := os.WriteFile(poolFile, []byte("package worker\n\nfunc PoolSize(n int) int { return n + 1 }\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	claudeRoot := os.Getenv("DEJA_CLAUDE_ROOT")
-	enc := claudeTestProjectDir(repoDir)
-	for i, id := range []string{"sess-se-fix-1", "sess-se-fix-2"} {
-		h := string(rune('1' + i))
-		writeClaudeFixture(t, filepath.Join(claudeRoot, enc, id+".jsonl"), id, []string{
-			`{"type":"user","entrypoint":"cli","sessionId":` + strconv.Quote(id) + `,"cwd":` + strconv.Quote(repoDir) + `,"timestamp":"2026-08-1` + h + `T10:00:00Z","message":{"role":"user","content":"Always run go test -tags=workerfix ./pkg/worker before calling pkg/worker/pool.go builds green"}}`,
-			`{"type":"assistant","sessionId":` + strconv.Quote(id) + `,"cwd":` + strconv.Quote(repoDir) + `,"timestamp":"2026-08-1` + h + `T10:01:00Z","message":{"role":"assistant","content":[{"type":"tool_use","id":"c1","name":"Bash","input":{"command":"go test ./pkg/worker"}}]}}`,
-			`{"type":"user","sessionId":` + strconv.Quote(id) + `,"cwd":` + strconv.Quote(repoDir) + `,"timestamp":"2026-08-1` + h + `T10:02:00Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"c1","is_error":true,"content":"./pkg/worker/pool.go:14: cannot find package workerfix_shim in build context"}]}}`,
-			`{"type":"assistant","sessionId":` + strconv.Quote(id) + `,"cwd":` + strconv.Quote(repoDir) + `,"timestamp":"2026-08-1` + h + `T10:03:00Z","message":{"role":"assistant","content":[{"type":"tool_use","id":"c2","name":"Bash","input":{"command":"go test -tags=workerfix ./pkg/worker"}}]}}`,
-			`{"type":"user","sessionId":` + strconv.Quote(id) + `,"cwd":` + strconv.Quote(repoDir) + `,"timestamp":"2026-08-1` + h + `T10:04:00Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"c2","is_error":false,"content":"ok  github.com/example/svc/pkg/worker 0.01s"}]}}`,
-		})
-	}
-	// Single-session unconfirmed sighting (Candidate == true) must NOT be captured as an auto-candidate.
-	writeClaudeFixture(t, filepath.Join(claudeRoot, enc, "sess-se-once.jsonl"), "sess-se-once", []string{
-		`{"type":"user","sessionId":"sess-se-once","cwd":` + strconv.Quote(repoDir) + `,"timestamp":"2026-08-15T10:00:00Z","message":{"role":"user","content":"investigate worker db check"}}`,
-		`{"type":"assistant","sessionId":"sess-se-once","cwd":` + strconv.Quote(repoDir) + `,"timestamp":"2026-08-15T10:01:00Z","message":{"role":"assistant","content":[{"type":"tool_use","id":"c1","name":"Bash","input":{"command":"make integration-worker"}}]}}`,
-		`{"type":"user","sessionId":"sess-se-once","cwd":` + strconv.Quote(repoDir) + `,"timestamp":"2026-08-15T10:02:00Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"c1","is_error":true,"content":"psql: error: connection to server on localhost failed: connection refused"}]}}`,
-		`{"type":"assistant","sessionId":"sess-se-once","cwd":` + strconv.Quote(repoDir) + `,"timestamp":"2026-08-15T10:03:00Z","message":{"role":"assistant","content":[{"type":"tool_use","id":"c2","name":"Bash","input":{"command":"docker compose up -d db"}}]}}`,
-		`{"type":"user","sessionId":"sess-se-once","cwd":` + strconv.Quote(repoDir) + `,"timestamp":"2026-08-15T10:04:00Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"c2","is_error":false,"content":"container db started"}]}}`,
-	})
-
-	dir := os.Getenv("DEJA_INDEX_DIR")
-	t.Setenv("CLAUDE_PROJECT_DIR", repoDir)
-	runHookRefresh(dir)
-
-	if _, err := os.Stat(sources.RepoMemoryPath(repoDir)); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("runHookRefresh unexpectedly created .deja/memory.jsonl in untouched repo: err=%v", err)
-	}
-	if notes := sources.LoadNotes(); len(notes) != 0 {
-		t.Fatalf("runHookRefresh auto-wrote global notes without approval: %+v", notes)
-	}
-
-	sidecarPath := filepath.Join(dir, "remember_candidates.jsonl")
-	rawSidecar, err := vault.ReadSealedFile(dir, sidecarPath, vault.DomainSidecar)
-	if err != nil || len(rawSidecar) == 0 {
-		t.Fatalf("remember_candidates.jsonl sidecar missing or unreadable: err=%v len=%d", err, len(rawSidecar))
-	}
-	sidecarStr := string(rawSidecar)
-	if !strings.Contains(sidecarStr, "workerfix_shim") || !strings.Contains(sidecarStr, "workerfix") {
-		t.Fatalf("remember_candidates.jsonl missing confirmed fix candidate:\n%s", sidecarStr)
-	}
-	if !strings.Contains(sidecarStr, "Always run go test -tags=workerfix") {
-		t.Fatalf("remember_candidates.jsonl missing standing user rule candidate:\n%s", sidecarStr)
-	}
-	if strings.Contains(sidecarStr, "connection refused") || strings.Contains(sidecarStr, "docker compose") {
-		t.Fatalf("remember_candidates.jsonl captured unconfirmed Candidate=true FixPair:\n%s", sidecarStr)
-	}
-
-	// Running refresh a second time stays idempotent and merges existing sealed candidates.
-	runHookRefresh(dir)
-
-	cands, err := collectRepoCandidates(dir, repoDir, 0, 20)
-	if err != nil {
-		t.Fatalf("collectRepoCandidates failed: %v", err)
-	}
-	var sawConfirmedFix, sawRule bool
-	for _, c := range cands {
-		if strings.Contains(c.Text, "docker compose") || strings.Contains(c.Text, "connection refused") {
-			t.Fatalf("collectRepoCandidates surfaced unconfirmed Candidate=true FixPair: %+v", c)
-		}
-		if c.Kind == "gotcha" && strings.Contains(c.Text, "workerfix_shim") && strings.Contains(c.Text, "go test -tags=workerfix ./pkg/worker") && slices.Contains(c.Files, "pkg/worker/pool.go") {
-			sawConfirmedFix = true
-		}
-		if strings.Contains(c.Text, "Always run go test -tags=workerfix ./pkg/worker") {
-			if c.Sessions != 2 {
-				t.Fatalf("standing user rule candidate Sessions = %d, want 2: %+v", c.Sessions, c)
-			}
-			sawRule = true
-		}
-	}
-	if !sawConfirmedFix {
-		t.Fatalf("collectRepoCandidates missing confirmed session-end fix candidate: %+v", cands)
-	}
-	if !sawRule {
-		t.Fatalf("collectRepoCandidates missing standing user rule candidate: %+v", cands)
-	}
-}
-
-func TestRememberCandidatesAndMCPHelperBranches(t *testing.T) {
+func TestRememberMCPHelperBranches(t *testing.T) {
 	tmp := hermeticEnv(t)
 	home := filepath.Join(tmp, "home-norm")
 	repoDir := filepath.Join(home, "work", "org", "svc")
@@ -520,10 +408,6 @@ func TestRememberCandidatesAndMCPHelperBranches(t *testing.T) {
 	}
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
-	poolFile := filepath.Join(workerDir, "pool.go")
-	if err := os.WriteFile(poolFile, []byte("package worker\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
 
 	if got := normalizeProjectName("", repoDir); got != "" {
 		t.Fatalf("normalizeProjectName empty = %q, want empty", got)
@@ -548,155 +432,5 @@ func TestRememberCandidatesAndMCPHelperBranches(t *testing.T) {
 	}
 	if got := mcpContentArrayText(mixed); got != "first line\nsecond line" {
 		t.Fatalf("mcpContentArrayText mixed = %q, want two lines", got)
-	}
-
-	if got := candidateErrorRelFile(repoDir, poolFile, ""); got != "pkg/worker/pool.go" {
-		t.Fatalf("candidateErrorRelFile edit = %q, want pkg/worker/pool.go", got)
-	}
-	if got := candidateErrorRelFile(repoDir, "", "pkg/worker/pool.go:14:2: boom"); got != "pkg/worker/pool.go" {
-		t.Fatalf("candidateErrorRelFile errText = %q, want pkg/worker/pool.go", got)
-	}
-	if got := candidateErrorRelFile(repoDir, "", "   "); got != "" {
-		t.Fatalf("candidateErrorRelFile blank = %q, want empty", got)
-	}
-	if got := candidateErrorRelFile(repoDir, "", "pkg/worker/missing.go:9: boom"); got != "" {
-		t.Fatalf("candidateErrorRelFile missing = %q, want empty", got)
-	}
-
-	dir := os.Getenv("DEJA_INDEX_DIR")
-	if err := index.Ensure(dir, "", true, nil); err != nil {
-		t.Fatal(err)
-	}
-	if got := readRememberCandidates(""); got != nil {
-		t.Fatalf("readRememberCandidates empty dir = %v, want nil", got)
-	}
-	t0 := time.Date(2026, 8, 20, 12, 0, 0, 0, time.UTC)
-	rows := []storedRememberCandidate{
-		{ID: "b", Project: wantProj, Kind: "rule", Text: "Always keep b", Sessions: 1, Source: "user rule", At: t0},
-		{ID: "z", Project: wantProj, Kind: "rule", Text: "Always keep z", Sessions: 3, Source: "user rule", At: t0},
-		{ID: "a", Project: wantProj, Kind: "rule", Text: "Always keep a", Sessions: 1, Source: "user rule", At: t0},
-	}
-	writeRememberCandidates("", rows)
-	writeRememberCandidates(dir, rows)
-	gotRows := readRememberCandidates(dir)
-	if len(gotRows) != 3 || gotRows[0].ID != "z" || gotRows[1].ID != "a" || gotRows[2].ID != "b" {
-		t.Fatalf("readRememberCandidates tie-break order = %+v, want [z, a, b]", gotRows)
-	}
-
-	// Verify blank/malformed lines are skipped and missing IDs are backfilled on read.
-	rawSidecar := "\n{not-json}\n{\"project\":\"org/svc\",\"kind\":\"rule\",\"text\":\"Always backfill id\",\"source\":\"user rule\",\"at\":\"2026-08-21T00:00:00Z\"}\n"
-	if err := vault.WriteSealedFile(dir, rememberCandidatesPath(dir), vault.DomainSidecar, []byte(rawSidecar), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	backfilled := readRememberCandidates(dir)
-	if len(backfilled) != 1 || backfilled[0].ID == "" || backfilled[0].Text != "Always backfill id" {
-		t.Fatalf("readRememberCandidates malformed/backfill = %+v", backfilled)
-	}
-
-	existing := []storedRememberCandidate{
-		{ID: "dup", Project: wantProj, Kind: "gotcha", Text: "Old note", Sessions: 1, Source: "session-end fix", At: t0},
-		{ID: "dup", Project: wantProj, Kind: "gotcha", Text: "Old note", Sessions: 1, Source: "session-end fix", At: t0},
-	}
-	if unchanged := mergeRememberCandidates(existing, nil); len(unchanged) != 2 {
-		t.Fatalf("mergeRememberCandidates(nil) altered len=%d", len(unchanged))
-	}
-	incoming := []storedRememberCandidate{
-		{
-			ID:       "dup",
-			Project:  wantProj,
-			Kind:     "gotcha",
-			Text:     "Old note",
-			Files:    []string{"pkg/worker/pool.go"},
-			Sessions: 2,
-			From:     "deja (2026-08-21)",
-			Source:   "session-end fix",
-			Session:  "sess-merged",
-			At:       t0.Add(time.Hour),
-		},
-		{ID: "new-id", Project: wantProj, Kind: "rule", Text: "New rule", Source: "user rule", At: t0},
-	}
-	merged := mergeRememberCandidates(existing, incoming)
-	if len(merged) != 2 || merged[0].Sessions != 2 || merged[0].From == "" || merged[0].Session != "sess-merged" || !slices.Contains(merged[0].Files, "pkg/worker/pool.go") {
-		t.Fatalf("mergeRememberCandidates result unexpected: %+v", merged)
-	}
-}
-
-func TestCaptureSessionEndCandidatesLocksRMW(t *testing.T) {
-	tmp := hermeticEnv(t)
-	repoDir := filepath.Join(tmp, "work", "org", "svc")
-	for _, d := range []string{filepath.Join(repoDir, ".git"), filepath.Join(repoDir, "pkg", "worker")} {
-		if err := os.MkdirAll(d, 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
-	claudeRoot := os.Getenv("DEJA_CLAUDE_ROOT")
-	enc := claudeTestProjectDir(repoDir)
-	writeClaudeFixture(t, filepath.Join(claudeRoot, enc, "sess-lock.jsonl"), "sess-lock", []string{
-		`{"type":"user","entrypoint":"cli","sessionId":"sess-lock","cwd":` + strconv.Quote(repoDir) + `,"timestamp":"2026-08-12T10:00:00Z","message":{"role":"user","content":"Always run go test -race ./pkg/worker before commit"}}`,
-	})
-	dir := os.Getenv("DEJA_INDEX_DIR")
-	if err := index.Ensure(dir, "", true, nil); err != nil {
-		t.Fatal(err)
-	}
-
-	proj := sources.ClaudeProjectName(repoDir)
-	seed := []storedRememberCandidate{{
-		ID:       "seed-1",
-		Project:  proj,
-		Kind:     "rule",
-		Text:     "Seed rule before lock",
-		Sessions: 1,
-		Source:   "user rule",
-		At:       time.Date(2026, 8, 12, 9, 0, 0, 0, time.UTC),
-	}}
-	writeRememberCandidates(dir, seed)
-
-	lockPath := rememberCandidatesPath(dir) + ".lock"
-	release, ok, _ := atomicfile.TakeAdvisoryLock(lockPath, true)
-	if !ok {
-		t.Fatalf("failed to take candidates test lock at %s", lockPath)
-	}
-
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		captureSessionEndCandidates(dir, repoDir)
-	}()
-
-	select {
-	case <-done:
-		release()
-		t.Fatal("captureSessionEndCandidates proceeded while remember_candidates advisory lock was held")
-	case <-time.After(30 * time.Millisecond):
-	}
-
-	updatedSeed := []storedRememberCandidate{
-		seed[0],
-		{
-			ID:       "seed-2",
-			Project:  proj,
-			Kind:     "rule",
-			Text:     "Concurrent rule written while lock held",
-			Sessions: 1,
-			Source:   "user rule",
-			At:       time.Date(2026, 8, 12, 9, 5, 0, 0, time.UTC),
-		},
-	}
-	writeRememberCandidates(dir, updatedSeed)
-	release()
-	<-done
-
-	got := readRememberCandidates(dir)
-	var sawConcurrent, sawIncoming bool
-	for _, r := range got {
-		if r.ID == "seed-2" {
-			sawConcurrent = true
-		}
-		if strings.Contains(r.Text, "Always run go test -race ./pkg/worker") {
-			sawIncoming = true
-		}
-	}
-	if !sawConcurrent || !sawIncoming {
-		t.Fatalf("expected merged candidates to keep both seed-2 and incoming, got %+v", got)
 	}
 }

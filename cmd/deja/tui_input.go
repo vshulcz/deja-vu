@@ -77,9 +77,9 @@ func (a *tuiApp) handleList(ev tui.Event) {
 	case tui.KeyEnd:
 		a.move(len(a.rows))
 	case tui.KeyTab:
-		a.setScope((a.scope + 1) % 3)
+		a.setScope((a.scope + 1) % numScopes)
 	case tui.KeyBackTab:
-		a.setScope((a.scope + 2) % 3)
+		a.setScope((a.scope + numScopes - 1) % numScopes)
 	case tui.KeyEnter:
 		if len(a.rows) == 0 && a.takeWayOut() {
 			return
@@ -133,8 +133,14 @@ func (a *tuiApp) ctrlKey(r rune) {
 		a.query = dropWord(a.query)
 		a.reload()
 	case 'r':
+		if a.scope == scopeTeam {
+			return
+		}
 		a.resumeSelected()
 	case 'o':
+		if a.scope == scopeTeam {
+			return
+		}
 		a.openContinue()
 	case 'y':
 		a.copyContext()
@@ -173,24 +179,60 @@ func (a *tuiApp) listAction(r rune) bool {
 	case 'k':
 		a.move(-1)
 	case 'r':
+		if a.scope == scopeTeam {
+			return false
+		}
 		a.resumeSelected()
 	case 'R':
+		if a.scope == scopeTeam {
+			return false
+		}
 		a.putBack()
 	case 'o':
+		if a.scope == scopeTeam {
+			return false
+		}
 		a.openContinue()
 	case 'c':
 		a.copyContext()
 	case 'i':
 		a.copySessionID()
 	case 'p':
+		if a.scope == scopeTeam {
+			return false
+		}
 		a.copyProjectPath()
 	case 'F':
+		if a.scope == scopeTeam {
+			return false
+		}
 		a.askForget()
 	case 'D':
+		if a.scope == scopeTeam {
+			return false
+		}
 		a.askDelete()
+	case 'v':
+		if a.scope == scopeTeam {
+			a.verifySelectedTeamCard()
+			return true
+		}
+		return false
+	case 'x':
+		if a.scope == scopeTeam {
+			a.askRetract()
+			return true
+		}
+		return false
 	case 'a':
+		if a.scope == scopeTeam {
+			return false
+		}
 		a.openModal(modalAgents)
 	case 's':
+		if a.scope == scopeTeam {
+			return false
+		}
 		a.toggleSort()
 	case '?':
 		a.openModal(modalHelp)

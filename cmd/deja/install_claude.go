@@ -207,6 +207,7 @@ var hookNames = map[string]bool{
 	"hook-refresh":      true,
 	"hook-session-end":  true,
 	"hook-stop":         true,
+	"hook-team-sync":    true,
 	"hook-tool":         true,
 	"hook-tool-after":   true,
 }

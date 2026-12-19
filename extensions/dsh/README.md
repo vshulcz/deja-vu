@@ -44,7 +44,7 @@ curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh | s
 deja install --auto
 ```
 
-Or with Homebrew: `brew install deja-vu && deja install --auto` · Try without installing: `npx @vshulcz/deja-vu sources`.
+Or with Homebrew: `brew install deja-vu && deja install --auto` · Try without installing: `npx @vshulcz/deja-vu doctor --sources`.
 Having both is fine: this plugin looks for what the installer wrote in
 `$DSH_HOME/plugins/deja/` and contributes only what is missing, so the tools and
 the command are never registered twice.
@@ -100,10 +100,12 @@ panel from these files; with both installed you get one panel.
     - id: deja
       name: dsh-deja
       config:
-        autoRecall: false   # keep tools, /deja and manual search
+        autoRecall: false       # stop turn-start prompt recall + session-start digest
+        autoFileNotes: true     # optional: keep read/edit/write file notes
+        autoFailureNotes: true  # optional: keep failed-command notes
 ```
 
-`deja_*` tools, `/deja`, tool notes, and search run asynchronously off DSH's main thread. Turn-start injection (`deja:project` and `deja:recall`) uses DSH's synchronous `systemPrompt.context` hook (capped at 3 s); set `autoRecall: false` on slow disks or multi-GB stores under heavy concurrent writes if turn assembly should never wait on disk I/O.
+`deja_*` tools, `/deja`, tool notes, and search run asynchronously off DSH's main thread. Turn-start injection (`deja:project` and `deja:recall`) uses DSH's synchronous `systemPrompt.context` hook (capped at 3 s); set `autoRecall: false` on slow disks or multi-GB stores under heavy concurrent writes if turn assembly should never wait on disk I/O (and optionally set `autoFileNotes: true` / `autoFailureNotes: true` to keep point-of-action tool notes enabled).
 
 ## Search controls
 
@@ -251,7 +253,7 @@ errors, empty queries, disabling the feature and cleanup.
 
 ## Repository memory & handoff
 
-Share vetted project decisions and dead ends through git in `.deja/memory.jsonl` (`deja repo candidates`, `deja repo add <id>`). Entries are redacted on write, stored sorted with `merge=union` so parallel branches merge cleanly, and loaded for any teammate who clones the repository (`{"activations":{"auto":{"repo":false}}}` in the trust policy disables hook injection). [More](https://vshulcz.github.io/deja-vu/guide/repo-memory.html).
+Share vetted project decisions, gotchas, and handoffs through a dedicated team git repository (`deja team init --remote <url>`, `deja remember --scope team`, `deja team sync`). Entries are scrubbed before write, stored in per-member JSONL shards under `~/.config/deja/teams/`, and loaded with trust tiers (`{"activations":{"auto":{"team":false}}}` in the trust policy disables hook injection). [More](https://vshulcz.github.io/deja-vu/guide/repo-memory.html).
 
 Switching tools mid-task? Run `deja handoff --to <agent>` (or use `handoff` via MCP) to transfer the active session's goal, decisions, touched files, passed checks, and open work into another coding agent.
 

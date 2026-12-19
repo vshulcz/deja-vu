@@ -301,23 +301,64 @@ func commandListRunsMCP(words []any) bool {
 	return false
 }
 
+// isPortableDejaToken reports whether tok is a bare PATH-based deja binary name
+// without a directory separator (not deja-hook or a path like /bin/deja).
+func isPortableDejaToken(tok string) bool {
+	tok = strings.Trim(strings.TrimSpace(tok), `"'`)
+	if tok == "" || strings.ContainsAny(tok, `/\`) {
+		return false
+	}
+	return strings.EqualFold(tok, "deja") || strings.EqualFold(tok, "deja.exe")
+}
+
+// portablePathCommand reports whether an existing MCP entry invokes deja via
+// PATH rather than a machine-specific absolute or relative path.
+func portablePathCommand(entry map[string]any) bool {
+	cmd := entryCommandName(entry)
+	if isPortableDejaToken(cmd) {
+		return true
+	}
+	if !strings.EqualFold(cmd, "cmd") && !strings.EqualFold(cmd, "cmd.exe") {
+		return false
+	}
+	args, ok := entry["args"].([]any)
+	if !ok || len(args) < 2 {
+		return false
+	}
+	flag, ok := args[0].(string)
+	if !ok || !strings.EqualFold(flag, "/c") {
+		return false
+	}
+	bin, ok := args[1].(string)
+	return ok && isPortableDejaToken(bin)
+}
+
 // mergeDejaEntry writes deja's wiring onto the entry that was already there.
 // deja owns the command, the args and the type; an env pointing at a store on
 // another disk, a timeout, a `disabled` the reader set — those are theirs, and
 // replacing the whole entry threw them away on every reinstall (#2479).
 func mergeDejaEntry(prev any, entry map[string]any) (map[string]any, string) {
-	note := replacedEntryNote(prev, entry)
 	old, ok := prev.(map[string]any)
 	// Only onto an entry that was deja's. Keeping the fields of somebody
 	// else's entry — a `url` of a remote server, an env built for another
 	// program — would leave a mixed shape whose client has to guess which half
 	// to believe.
 	if !ok || !entryRunsDeja(old) {
-		return entry, note
+		return entry, replacedEntryNote(prev, entry)
 	}
 	out := make(map[string]any, len(old)+len(entry))
 	maps.Copy(out, old)
 	maps.Copy(out, entry)
+	// Preserve a portable PATH-based command (`deja`) instead of overwriting it
+	// with the current machine's absolute binary path (#6769).
+	if portablePathCommand(old) {
+		if cmd, hasCmd := old["command"]; hasCmd {
+			out["command"] = cmd
+		}
+		if args, hasArgs := old["args"]; hasArgs {
+			out["args"] = args
+		}
+	}
 	// deja owns how the entry is launched, and it writes that at the top level.
 	// An entry written in the nested shape kept its `transport` beside the
 	// command deja had just written, and a client that prefers the nested one
@@ -327,6 +368,7 @@ func mergeDejaEntry(prev any, entry map[string]any) (map[string]any, string) {
 	if _, ok := out["command"]; ok {
 		delete(out, "transport")
 	}
+	note := replacedEntryNote(prev, out)
 	if entrySwitchedOff(out) {
 		// Switching it back on silently would undo a decision deja was not
 		// asked to revisit; leaving it off without a word looks like a install
@@ -702,9 +744,82 @@ func autoTargetFor(detected string) string {
 	return detected
 }
 
-// withWiredAutoTargets appends the -auto sibling of each target the record
-// says is installed, so `deja install --all` refreshes the hook layer it finds
-// rather than writing only the server one.
+// claudeHooksOnDisk reports whether Claude Code's settings.json already holds at
+// least one of deja's wired hook entries.
+func claudeHooksOnDisk() bool {
+	b, err := os.ReadFile(filepath.Join(sources.ClaudeConfigDir(), "settings.json"))
+	if err != nil {
+		return false
+	}
+	var root map[string]any
+	if json.Unmarshal(b, &root) != nil {
+		return false
+	}
+	hooks, _ := root["hooks"].(map[string]any)
+	for _, h := range claudeWiring() {
+		if hookEventWired(hooks, h.Event, h.Sub) {
+			return true
+		}
+	}
+	return false
+}
+
+// codexHooksOnDisk reports whether Codex's hooks.json holds any of deja's
+// entries, ignoring plugin-only installs and user-defined hooks.
+func codexHooksOnDisk() bool {
+	b, err := os.ReadFile(filepath.Join(sources.CodexHome(), "hooks.json"))
+	if err != nil {
+		return false
+	}
+	var root map[string]any
+	if json.Unmarshal(b, &root) != nil {
+		return false
+	}
+	hooks, _ := root["hooks"].(map[string]any)
+	return codexHooksHoldDejas(hooks)
+}
+
+// vsCodeStatusOnDisk reports whether vscode-auto's status extension directory
+// exists on disk; vscode shares its hook file with copilot-auto, so checking
+// the hook file alone would misclassify a copilot-auto install as vscode-auto.
+func vsCodeStatusOnDisk() bool {
+	prefix := vsCodeStatusID + "-"
+	for _, extDir := range vsCodeExtensionDirs() {
+		entries, err := os.ReadDir(extDir)
+		if err != nil {
+			continue
+		}
+		for _, e := range entries {
+			if e.IsDir() && strings.HasPrefix(e.Name(), prefix) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// autoHookOnDisk reports whether an auto-wiring row has deja's hook or plugin
+// present on disk. Non-hook guidance/context rows (a.kind != "") are skipped so
+// plain MCP installs cannot falsely promote to -auto.
+func autoHookOnDisk(a autoWiring) bool {
+	if a.kind != "" {
+		return false
+	}
+	if a.name == "vscode" {
+		return vsCodeStatusOnDisk()
+	}
+	b, err := os.ReadFile(a.path())
+	if err != nil {
+		return false
+	}
+	text := string(b)
+	return (a.marker != "" && strings.Contains(text, a.marker)) || dejaHookIn(text)
+}
+
+// withWiredAutoTargets appends the -auto sibling of each target that is already
+// recorded in wiring.json or still has deja hooks on disk, so `deja install --all`
+// refreshes the hook layer it finds rather than dropping unrecorded hooks or
+// writing only the server one.
 //
 // It exists for DeepSeek Harness, where both layers are entries in one patch
 // list: installing the plain target there takes the auto row out and deletes
@@ -724,15 +839,39 @@ func withWiredAutoTargets(targets []string) []string {
 	if dshGeneratedAutoOnDisk() {
 		wired["deepseek-auto"] = true
 	}
+	autoNameFor := func(t string) string {
+		// Claude's detected name is not its hook target's stem, the one case
+		// withAutoTargets also has to spell out.
+		if t == "claude-code" {
+			return "claude-auto"
+		}
+		return strings.TrimSuffix(t, "-auto") + "-auto"
+	}
+	needed := make(map[string]bool, len(targets))
+	for _, t := range targets {
+		auto := autoNameFor(t)
+		if auto != t && !wired[auto] {
+			needed[auto] = true
+		}
+	}
+	if len(needed) > 0 {
+		if needed["claude-auto"] && claudeHooksOnDisk() {
+			wired["claude-auto"] = true
+		}
+		if needed["codex-auto"] && codexHooksOnDisk() {
+			wired["codex-auto"] = true
+		}
+		for _, a := range autoWirings() {
+			auto := a.name + "-auto"
+			if needed[auto] && !wired[auto] && autoHookOnDisk(a) {
+				wired[auto] = true
+			}
+		}
+	}
 	out := make([]string, 0, len(targets))
 	for _, t := range targets {
 		out = append(out, t)
-		// Claude's detected name is not its hook target's stem, the one case
-		// withAutoTargets also has to spell out.
-		auto := strings.TrimSuffix(t, "-auto") + "-auto"
-		if t == "claude-code" {
-			auto = "claude-auto"
-		}
+		auto := autoNameFor(t)
 		if auto != t && wired[auto] && !slices.Contains(targets, auto) {
 			out = append(out, auto)
 		}
@@ -945,26 +1084,6 @@ func syncTimerSchedulable(goos string) bool {
 	return goos == "darwin" || goos == "linux" || goos == "windows"
 }
 
-// removeAdoptedDejaEntries removes only renamed entries an install claimed;
-// hand wiring without that ownership record must survive uninstall (#2648).
-func removeAdoptedDejaEntries(path, container string, m map[string]any) {
-	keys := make([]string, 0, len(m))
-	for key := range m {
-		keys = append(keys, key)
-	}
-	sort.Strings(keys)
-	for _, key := range keys {
-		if !mcpEntryRunsDeja(m[key]) {
-			continue
-		}
-		name := container + "." + key
-		if blockWasAdded(path, name) {
-			delete(m, key)
-			forgetBlockAdded(path, name)
-		}
-	}
-}
-
 // noAgentConfigHere answers the machine that has never run one of these agents.
 //
 // Every other empty answer in this binary says what it looked for and what to do
@@ -975,7 +1094,7 @@ func removeAdoptedDejaEntries(path, container string, m map[string]any) {
 // found", and stopped. It is the second command the README hands someone, so
 // that line was read as a failure with nothing after it.
 func noAgentConfigHere(uninstall bool) {
-	fmt.Printf("no agent config found on this machine — deja looked for the config of all %d agents it can wire; `deja sources` lists every store it reads\n", len(existingTargetChecks()))
+	fmt.Printf("no agent config found on this machine — deja looked for the config of all %d agents it can wire; `deja doctor --sources` lists every store it reads\n", len(existingTargetChecks()))
 	if uninstall {
 		fmt.Println("nothing to remove.")
 		return

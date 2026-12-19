@@ -22,6 +22,7 @@ func isolateGigaCodeCLIEnv(t *testing.T) string {
 	t.Setenv("DEJA_DIR", idxDir)
 	t.Setenv("DEJA_INDEX_DIR", idxDir)
 	t.Setenv("GIGACODE_HOME", "")
+	t.Setenv("GIGACODE_CLI_ROOT", "")
 	t.Setenv("DEJA_GIGACODE_ROOT", "")
 	t.Setenv("QWEN_HOME", "")
 	t.Setenv("DEJA_QWEN_ROOT", "")
@@ -325,12 +326,12 @@ func TestGigaCodeDeleteAndSources(t *testing.T) {
 	if err := index.Ensure(idxDir, "", true, nil); err != nil {
 		t.Fatalf("index.Ensure: %v", err)
 	}
-	srcOut, err := captureRun(t, "sources")
+	srcOut, err := captureRun(t, "doctor", "--sources")
 	if err != nil {
-		t.Fatalf("deja sources: %v", err)
+		t.Fatalf("deja doctor --sources: %v", err)
 	}
 	if !strings.Contains(srcOut, "gigacode") {
-		t.Fatalf("deja sources missing gigacode:\n%s", srcOut)
+		t.Fatalf("deja doctor --sources missing gigacode:\n%s", srcOut)
 	}
 
 	var delBuf bytes.Buffer
@@ -457,29 +458,6 @@ func TestGigaCodeDoctorAndClientOff(t *testing.T) {
 func TestGigaCodeStatusMCPHooksAndAsker(t *testing.T) {
 	tmp := isolateGigaCodeCLIEnv(t)
 
-	// GIGACODE_HOME alone is a config pointer, NOT an active session signal.
-	t.Setenv("GIGACODE_HOME", filepath.Join(tmp, "gc-home"))
-	if got := statusDetectActiveHarness(); got != "" {
-		t.Fatalf("statusDetectActiveHarness() with GIGACODE_HOME only = %q, want empty", got)
-	}
-
-	t.Setenv("QWEN_CODE", "1")
-	if got := statusDetectActiveHarness(); got != "qwen" {
-		t.Fatalf("statusDetectActiveHarness() with QWEN_CODE=1 = %q, want qwen", got)
-	}
-	t.Setenv("GIGACODE_PACKAGED_LAUNCH", "1")
-	if got := statusDetectActiveHarness(); got != "gigacode" {
-		t.Fatalf("statusDetectActiveHarness() with GIGACODE_PACKAGED_LAUNCH=1 = %q, want gigacode", got)
-	}
-	t.Setenv("GIGACODE_PACKAGED_LAUNCH", "")
-	t.Setenv("GIGACODE_CLI", "1")
-	if got := statusDetectActiveHarness(); got != "gigacode" {
-		t.Fatalf("statusDetectActiveHarness() with GIGACODE_CLI=1 = %q, want gigacode", got)
-	}
-	if got := statusNormalizeHarnessInput("gigacode-cli"); got != "gigacode" {
-		t.Fatalf("statusNormalizeHarnessInput(gigacode-cli) = %q, want gigacode", got)
-	}
-
 	// mcpPostToolHookReady reads $GIGACODE_HOME/settings.json and ignores $QWEN_HOME.
 	qwenHome := filepath.Join(tmp, "qwen-home")
 	t.Setenv("QWEN_HOME", qwenHome)
@@ -528,4 +506,181 @@ func encodeTestProjectDir(p string) string {
 		}
 	}
 	return b.String()
+}
+
+func TestGigaCodeDetectionBeforeFirstSessionAndStoreIsolation(t *testing.T) {
+	isolateGigaCodeCLIEnv(t)
+	if slices.Contains(existingTargets(), "gigacode") {
+		t.Fatal("existingTargets() unexpectedly detected gigacode in clean env")
+	}
+
+	// Wiring MCP alone creates ~/.gigacode/settings.json and must not fabricate presence (#6016).
+	if _, err := wireRegisteredMCP("gigacode", "/usr/local/bin/deja", false); err != nil {
+		t.Fatalf("wireRegisteredMCP(gigacode): %v", err)
+	}
+	if slices.Contains(existingTargets(), "gigacode") {
+		t.Fatal("existingTargets() reported gigacode merely after wiring MCP settings.json")
+	}
+
+	sentinelCases := []struct {
+		name  string
+		setup func(t *testing.T) string
+		isDir bool
+	}{
+		{
+			name: "standalone-opt-dir",
+			setup: func(t *testing.T) string {
+				t.Helper()
+				return filepath.Join(homeDir(), ".local", "opt", "gigacode-cli")
+			},
+			isDir: true,
+		},
+		{
+			name: "custom-gigacode-cli-root",
+			setup: func(t *testing.T) string {
+				t.Helper()
+				root := filepath.Join(t.TempDir(), "custom-gigacode-cli")
+				t.Setenv("GIGACODE_CLI_ROOT", root)
+				return root
+			},
+			isDir: true,
+		},
+		{
+			name: "windows-localappdata-dir",
+			setup: func(t *testing.T) string {
+				t.Helper()
+				return filepath.Join(os.Getenv("LOCALAPPDATA"), "gigacode-cli")
+			},
+			isDir: true,
+		},
+		{
+			name:  "offline-app-dir",
+			setup: func(t *testing.T) string { t.Helper(); return filepath.Join(sources.GigaCodeConfigDir(), "app") },
+			isDir: true,
+		},
+		{
+			name:  "offline-bin-dir",
+			setup: func(t *testing.T) string { t.Helper(); return filepath.Join(sources.GigaCodeConfigDir(), "bin") },
+			isDir: true,
+		},
+		{
+			name:  "runtime-audit-log",
+			setup: func(t *testing.T) string { t.Helper(); return filepath.Join(sources.GigaCodeConfigDir(), "audit.log") },
+			isDir: false,
+		},
+		{
+			name:  "projects-store",
+			setup: func(t *testing.T) string { t.Helper(); return filepath.Join(sources.GigaCodeRoot(), "projects") },
+			isDir: true,
+		},
+	}
+
+	for _, tc := range sentinelCases {
+		t.Run(tc.name, func(t *testing.T) {
+			isolateGigaCodeCLIEnv(t)
+			p := tc.setup(t)
+			if tc.isDir {
+				if err := os.MkdirAll(p, 0o755); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(p, []byte("[]\n"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if !slices.Contains(existingTargets(), "gigacode") {
+				t.Fatalf("existingTargets() missed gigacode with sentinel %s present", p)
+			}
+		})
+	}
+
+	t.Run("install-auto-wires-standalone-cli-before-first-session", func(t *testing.T) {
+		isolateGigaCodeCLIEnv(t)
+		cliRoot := filepath.Join(homeDir(), ".local", "opt", "gigacode-cli")
+		if err := os.MkdirAll(cliRoot, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		out, err := captureRun(t, "install", "--auto", "--no-index")
+		if err != nil {
+			t.Fatalf("install --auto: %v\n%s", err, out)
+		}
+		cfg := readJSONObject(t, filepath.Join(homeDir(), ".gigacode", "settings.json"))
+		if servers, _ := cfg["mcpServers"].(map[string]any); servers["deja"] == nil {
+			t.Fatalf("settings.json missing mcpServers.deja: %+v", cfg)
+		}
+		hooks, _ := cfg["hooks"].(map[string]any)
+		for _, ev := range []string{"SessionStart", "UserPromptSubmit", "PostToolUseFailure", "PostToolUse", "PreCompact", "SessionEnd"} {
+			if entries, _ := hooks[ev].([]any); len(entries) == 0 {
+				t.Fatalf("settings.json missing hook %s: %+v", ev, hooks)
+			}
+		}
+		if ui, _ := cfg["ui"].(map[string]any); ui["statusLine"] == nil {
+			t.Fatalf("settings.json missing ui.statusLine: %+v", cfg)
+		}
+		if _, err := os.Stat(sharedSkillPath()); err != nil {
+			t.Fatalf("missing shared skill %s: %v", sharedSkillPath(), err)
+		}
+		if !slices.Contains(readWiringState().Targets, "gigacode-auto") {
+			t.Fatalf("wiring state targets = %v, want gigacode-auto", readWiringState().Targets)
+		}
+	})
+}
+
+func TestInstallAllPreservesUnrecordedGigaCodeAutoHooks(t *testing.T) {
+	t.Run("plain MCP install does not auto-upgrade without hooks on disk", func(t *testing.T) {
+		isolateGigaCodeCLIEnv(t)
+		if err := os.MkdirAll(filepath.Join(homeDir(), ".local", "opt", "gigacode-cli"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := installTarget("gigacode", "/usr/local/bin/deja", false); err != nil {
+			t.Fatal(err)
+		}
+		if got := withWiredAutoTargets([]string{"gigacode"}); !slices.Equal(got, []string{"gigacode"}) {
+			t.Fatalf("withWiredAutoTargets = %v, want [gigacode]", got)
+		}
+	})
+
+	t.Run("unrecorded on-disk hooks are preserved, refreshed, and recorded", func(t *testing.T) {
+		isolateGigaCodeCLIEnv(t)
+		if err := os.MkdirAll(filepath.Join(homeDir(), ".local", "opt", "gigacode-cli"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := installTarget("gigacode-auto", "/old/bin/deja", false); err != nil {
+			t.Fatal(err)
+		}
+		wp := wiringStatePath()
+		if err := os.MkdirAll(filepath.Dir(wp), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(wp, []byte("{\"version\":\"0.26.0\",\"targets\":[\"gigacode\"]}\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+
+		want := []string{"gigacode", "gigacode-auto"}
+		if got := withWiredAutoTargets([]string{"gigacode"}); !slices.Equal(got, want) {
+			t.Fatalf("withWiredAutoTargets = %v, want %v", got, want)
+		}
+
+		out, err := captureRun(t, "install", "--all", "--no-index")
+		if err != nil {
+			t.Fatalf("install --all: %v\n%s", err, out)
+		}
+		if !slices.Contains(readWiringState().Targets, "gigacode-auto") {
+			t.Fatalf("wiring state targets = %v, want gigacode-auto recorded", readWiringState().Targets)
+		}
+		data, err := os.ReadFile(filepath.Join(sources.GigaCodeConfigDir(), "settings.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		text := string(data)
+		if strings.Contains(text, "/old/bin/deja") {
+			t.Fatalf("settings.json still references stale hook path /old/bin/deja:\n%s", text)
+		}
+		if !strings.Contains(text, "hook-prompt") || !strings.Contains(text, "hook-context") {
+			t.Fatalf("settings.json missing expected hooks after install --all:\n%s", text)
+		}
+	})
 }

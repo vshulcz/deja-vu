@@ -1,13 +1,7 @@
 package main
 
 import (
-	"bytes"
-	"io"
-	"os"
-	"path/filepath"
 	"testing"
-
-	"github.com/vshulcz/deja-vu/internal/index"
 )
 
 func TestStructuralRepoCandidateAndStandingCorrectionFiltering(t *testing.T) {
@@ -71,72 +65,6 @@ func TestStructuralRepoCandidateAndStandingCorrectionFiltering(t *testing.T) {
 	for _, s := range standing {
 		if !isStandingCorrection(s) {
 			t.Errorf("isStandingCorrection(%q) = false, want true (standing engineering constraint)", s)
-		}
-	}
-}
-
-func TestEnrichRepoCandidateDoesNotInflateSessionCountFromHubFile(t *testing.T) {
-	base := repoStandBase(t)
-	home := repoPerson(t, base, "alex")
-	root := filepath.Join(base, "alex", "hubsvc")
-	repoGit(t, base, "init", "-q", root)
-
-	hubFile := filepath.Join(root, "internal", "shared", "hub.go")
-	if err := os.MkdirAll(filepath.Dir(hubFile), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(hubFile, []byte("package shared\nfunc Hub() {}\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	repoGit(t, root, "add", "internal/shared/hub.go")
-	repoGit(t, root, "commit", "-qm", "init hub")
-
-	folder := benchClaudeFolder(filepath.Join(home, "claude"), root)
-	cwdJSON := testJSONQuote(t, root)
-	hubJSON := testJSONQuote(t, hubFile)
-	writeEdit := func(sid, ts, text string) {
-		lines := []string{
-			`{"type":"user","sessionId":"` + sid + `","cwd":` + cwdJSON + `,"timestamp":"` + ts + `","message":{"role":"user","content":"update hub"}}`,
-			`{"type":"assistant","sessionId":"` + sid + `","cwd":` + cwdJSON + `,"timestamp":"` + ts + `","message":{"role":"assistant","content":[{"type":"tool_use","id":"e1","name":"Edit","input":{"file_path":` + hubJSON + `,"old_string":"func Hub() {}","new_string":"func Hub() {}"}}]}}`,
-			`{"type":"user","sessionId":"` + sid + `","cwd":` + cwdJSON + `,"timestamp":"` + ts + `","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"e1","content":"ok"}]}}`,
-			`{"type":"assistant","sessionId":"` + sid + `","cwd":` + cwdJSON + `,"timestamp":"` + ts + `","message":{"role":"assistant","content":[{"type":"text","text":"` + text + `"}]}}`,
-		}
-		writeClaudeFixture(t, filepath.Join(folder, sid+".jsonl"), sid, lines)
-	}
-	writeEdit("s-dec", "2026-08-01T10:00:00Z", "Reverted optimistic lock in internal/shared/hub.go because nested retries deadlocked.")
-	for i, sid := range []string{"s-noise1", "s-noise2", "s-noise3", "s-noise4"} {
-		writeEdit(sid, "2026-08-0"+string(rune('2'+i))+"T10:00:00Z", "Added logging statement.")
-	}
-
-	dir := os.Getenv("DEJA_INDEX_DIR")
-	if err := index.Ensure(dir, "", true, &bytes.Buffer{}); err != nil {
-		t.Fatal(err)
-	}
-
-	cands := []repoCandidate{{
-		Kind:     "decision",
-		Text:     "Reverted optimistic lock in internal/shared/hub.go because nested retries deadlocked.",
-		Files:    []string{"internal/shared/hub.go"},
-		Sessions: 1,
-		tier:     0,
-	}}
-	enrichRepoCandidateFilesAndCommits(dir, root, cands)
-	if cands[0].Sessions != 1 {
-		t.Fatalf("cands[0].Sessions inflated from 1 to %d via hubFile fileSessions", cands[0].Sessions)
-	}
-}
-
-// A bare word is not a flag: `repo candidates extra` used to be refused as
-// unknown flag "extra" (#6427); the flag refusal with its near miss is kept
-// for tokens starting with a dash.
-func TestRepoCandidatesNamesAPositionalArgumentAnArgument(t *testing.T) {
-	for _, tc := range []struct{ arg, want string }{
-		{"extra", `repo candidates: unexpected argument "extra" — ` + "`deja repo candidates --help` lists its flags"},
-		{"--bogus", `repo candidates: unknown flag "--bogus" — ` + "`deja repo --help` lists its flags"},
-	} {
-		err := runRepoCandidates(t.TempDir(), io.Discard, []string{tc.arg})
-		if err == nil || err.Error() != tc.want {
-			t.Errorf("runRepoCandidates(%q) = %v, want %q", tc.arg, err, tc.want)
 		}
 	}
 }

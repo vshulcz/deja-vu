@@ -81,7 +81,7 @@
 <h3 id="content">Content</h3>
 <p><code>message.content</code> is an array of typed blocks. deja extracts <code>text</code> from blocks where <code>&#34;type&#34;: &#34;text&#34;</code>. Blocks with <code>&#34;type&#34;: &#34;thinking&#34;</code> are skipped.</p>
 <h3 id="tool-calls">Tool calls</h3>
-<p>A <code>toolCall</code> block carries <code>name</code> and <code>arguments</code>. deja reads them for pi and every harness built on it (omp, OpenClaw, gjc, prime, senpi, Kimchi), so <code>deja files</code>, <code>how</code>, <code>restore</code> and <code>blame</code> have something to go on (#4113):</p>
+<p>A <code>toolCall</code> block carries <code>name</code> and <code>arguments</code>. deja reads them for pi and every harness built on it (omp, OpenClaw, gjc, prime, senpi, Kimchi), so <code>deja how</code>, <code>restore</code> and <code>blame</code> have something to go on (#4113):</p>
 <div class="tablewrap"><table>
 <tr><th><code>name</code></th><th>Arguments</th><th>deja records</th></tr>
 <tr><td><code>read</code></td><td><code>path</code></td><td>the file</td></tr>

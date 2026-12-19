@@ -85,7 +85,7 @@ Privacy control files in `~/.config/deja` are primary data, not cache data:
 
 - **Tombstones (`~/.config/deja/tombstones`):** prevents `deja forget` sessions from being re-ingested. A full `forget` rebuild replaces the index atomically before the tombstone list is used by the next index pass.
 - **Project exclusions (`~/.config/deja/exclude` / `DEJA_EXCLUDE_PROJECTS`):** skips matching projects at ingest, `sync export` and `sync import`. Sessions indexed before a pattern was added stay searchable locally until `deja index --rebuild`.
-- **Store exclusions (`harness:<name>` / `DEJA_EXCLUDE_HARNESSES`):** an exact store name from the fifty-six `deja sources` prints (e.g. `harness:opencode`) skips that store at ingest, `sync export` and `sync import`; `deja doctor` and `deja sources` report it as `excluded`.
+- **Store exclusions (`harness:<name>` / `DEJA_EXCLUDE_HARNESSES`):** an exact store name from the fifty-six `deja doctor --sources` prints (e.g. `harness:opencode`) skips that store at ingest, `sync export` and `sync import`; `deja doctor` and `deja doctor --sources` report it as `excluded`.
 
 Usage events are appended to the sibling file `<index-dir>.usage.jsonl`. This
 sidecar records the kind and time of local search, recall, context, blame, and
@@ -153,6 +153,10 @@ once-a-day release check described last:
 - `deja sync ssh <host>` runs the system `ssh` and `scp` clients against the
   host supplied by the user. The remote peer receives redacted JSONL sync
   batches and imports them into its own index. `--pull` reverses that flow.
+- `deja team sync` runs the system `git` client against the configured team
+  memory repository with `GIT_TERMINAL_PROMPT=0` so hooks and background sync
+  never block on interactive prompts. `DEJA_OFFLINE=1` and a locked vault skip
+  team network access.
 - `deja doctor` makes one HTTPS GET to the GitHub releases API to compare the
   installed version with the latest; `--offline` (or `DEJA_OFFLINE=1`) skips
   it. No session data is sent.
@@ -177,18 +181,17 @@ once-a-day release check described last:
   many records stayed behind. A search or recall sends its query, redacted by
   the same rules as the index, once per call.
 
-`deja sync export <dir>` and `deja share <id>` write data to a path or output
-chosen by the user. They do not transmit it themselves. Exported batches and
-shared digests can leave the machine if the destination directory, shell
-pipeline, or later user action sends them elsewhere.
+`deja sync export <dir>` writes data to a path chosen by the user. It does not
+transmit it itself. Exported batches can leave the machine if the destination
+directory, shell pipeline, or later user action sends them elsewhere.
 
 ## Redaction boundary
 
 Redaction runs before session messages and titles are stored in the index,
-runs again for share and sync export output, and runs a third time when
+runs again for sync export and team card writes, and runs a third time when
 `deja sync import` reads a batch, so a batch written by an older deja, or by
 hand, is masked by this machine's rules before it is stored. It replaces matched values while
-leaving surrounding text searchable. `deja share` and `deja stats --year` also run an
+leaving surrounding text searchable. Team card writes also run an
 outbound pass that masks IP addresses, internal hostnames, emails and
 home-directory paths, including encoded folder names like `-Users-<name>-src`.
 The current patterns cover:
@@ -361,9 +364,9 @@ stabilizes timestamps but does not remove those differences.
 which history may be handed to an agent on each read path. `activations` maps
 `search`, `mcp` and `auto` (the hooks) to rules keyed by origin: `local`,
 `imported` for anything that arrived by sync, `imported:<group>` for one group
-of synced projects, `repo` for entries read from a repository's committed
-`.deja/memory.jsonl`, `repo:<project>` for one repository, and `*`. Repository
-entries are text from whoever can push to that repository, so they get the same
+of synced projects, `team` for entries read from configured team memory
+repositories, `team:<id>` for one team, and `*`. Team
+entries are text from whoever can push to that team repository, so they get the same
 untrusted framing as transcripts, and writing one runs the export redaction and
 refuses what still matches a secret rule. The most specific rule wins, and an activation with
 no rules allows every origin. `DEJA_AUTORECALL_LOCAL_ONLY=1` denies imported

@@ -38,7 +38,7 @@
 <article>
 <h1>aider session format</h1>
 <h2 id="store-and-files">Store and files</h2>
-<p>aider appends Markdown to <code>.aider.chat.history.md</code> at the git root it runs in (the launch directory outside a repo), so <code>~/.aider.chat.history.md</code> exists only for a launch from home; <code>AIDER_CHAT_HISTORY_FILE</code> relocates it. deja reads the home file, <code>AIDER_CHAT_HISTORY_FILE</code>, every project <code>deja aider</code> has started aider in (listed in <code>~/.config/deja/aider-projects</code>), and each directory in the platform path-list variable <code>DEJA_AIDER_ROOTS</code>, to two levels below each root.</p>
+<p>aider appends Markdown to <code>.aider.chat.history.md</code> at the git root it runs in (the launch directory outside a repo), so <code>~/.aider.chat.history.md</code> exists only for a launch from home; <code>AIDER_CHAT_HISTORY_FILE</code> relocates it. deja reads the home file, <code>AIDER_CHAT_HISTORY_FILE</code>, every project listed in <code>~/.config/deja/aider-projects</code>, and each directory in the platform path-list variable <code>DEJA_AIDER_ROOTS</code>, to two levels below each root.</p>
 <p>One history file contains multiple sessions. A session begins with:</p>
 <pre><code class="language-markdown"># aider chat started at 2026-07-17 09:00:00
 
