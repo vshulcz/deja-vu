@@ -224,7 +224,7 @@ func isLowSignalShellFriction(text string) bool {
 // allow counts every session; callers that filter per wall themselves (the
 // environment block) pass nil and keep their own gate.
 func TopFriction(dir string, n int, allow func(project string) bool) []Friction {
-	return topFriction(dir, n, allow, nil)
+	return topFriction(dir, n, allow, nil, nil)
 }
 
 // OpenFriction is TopFriction without the walls a person settled with `deja
@@ -232,10 +232,16 @@ func TopFriction(dir string, n int, allow func(project string) bool) []Friction 
 // still in the way. They are dropped before the cut, so a settled wall does not
 // cost the next one its slot.
 func OpenFriction(dir string, n int, allow func(project string) bool) []Friction {
-	return topFriction(dir, n, allow, policy.LoadSettled())
+	return topFriction(dir, n, allow, nil, policy.LoadSettled())
 }
 
-func topFriction(dir string, n int, allow func(project string) bool, settled policy.Settled) []Friction {
+// OpenFrictionWhere counts only eligible carriers, including when deciding
+// whether a new session has reopened a settled wall.
+func OpenFrictionWhere(dir string, eligible func(SessionMeta) bool) []Friction {
+	return topFriction(dir, 0, nil, eligible, policy.LoadSettled())
+}
+
+func topFriction(dir string, n int, allow func(project string) bool, eligible func(SessionMeta) bool, settled policy.Settled) []Friction {
 	if dir == "" {
 		dir = DefaultDir()
 	}
@@ -253,7 +259,7 @@ func topFriction(dir string, n int, allow func(project string) bool, settled pol
 	pol := policy.Load()
 	excluded := sources.ExcludedHarnesses()
 	for _, meta := range m.Sessions {
-		if allow != nil && !allow(meta.Project) {
+		if (allow != nil && !allow(meta.Project)) || (eligible != nil && !eligible(meta)) {
 			continue
 		}
 		if metaIgnoredOrExcluded(pol, excluded, meta) {

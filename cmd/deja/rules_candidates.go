@@ -37,8 +37,8 @@ const rulesSkillSection = `## Rules the user keeps repeating
 
 When the user asks you to find or suggest their standing rules — the things they keep having to tell their agents:
 
-1. Run ` + "`deja rules candidates`" + ` (` + "`--since 90d`" + ` for recent ones). It lists turns where the user corrected an agent, across every tool on this machine, each numbered ` + "`#n`" + ` with the session it came from. It writes nothing.
-2. Find the standing rules in that list: preferences the user would want applied in every future session, stated in at least two different sessions. Ignore one-off corrections about a specific task. For each rule give one imperative sentence, the ` + "`#n`" + ` that state it, and how many distinct sessions. At most 15, most recurring first.
+1. Run ` + "`deja rules candidates`" + ` (` + "`--since 90d`" + ` for recent ones). It lists numbered ` + "`#n`" + ` rows across tools on this machine: ` + "`rule`" + ` (user correction), ` + "`gotcha`" + ` (recurring error), and ` + "`fix`" + ` (previous workaround). It writes nothing.
+2. Group only ` + "`rule`" + ` rows (` + "`kind: rule`" + ` in JSON, ` + "`user:`" + ` in text) into preferences the user would want applied in every future session. Require corrections from at least two different sessions. You may mention ` + "`gotcha`" + ` and ` + "`fix`" + ` rows as project evidence, but never propose them as lines for ` + "`rules.md`" + `. Ignore one-off corrections about a specific task. For each rule give one imperative sentence, the ` + "`#n`" + ` that state it, and how many distinct sessions. At most 15, most recurring first.
 3. Show the list and stop. Write nothing until the user picks.
 4. After the user picks, show the exact lines you will append to the rules file ` + "`deja rules`" + ` names and wait for a yes to those exact lines before appending them or running ` + "`deja rules sync`" + `, which copies the file into every installed agent's global rules file.
 
@@ -71,16 +71,53 @@ const (
 	candidateDedupRunes = 200
 )
 
+type candidateCitation struct {
+	Harness   string `json:"harness"`
+	Session   string `json:"session"`
+	SessionID string `json:"session_id"`
+}
+
 type ruleCandidate struct {
-	N           int    `json:"n"`
-	Harness     string `json:"harness"`
-	Date        string `json:"date"`
-	Session     string `json:"session"`
-	SessionID   string `json:"session_id"`
-	Project     string `json:"project,omitempty"`
-	Correction  string `json:"correction"`
-	AgentBefore string `json:"agent_before"`
-	time        time.Time
+	N            int                 `json:"n"`
+	Kind         string              `json:"kind"`
+	Harness      string              `json:"harness"`
+	Date         string              `json:"date"`
+	Session      string              `json:"session"`
+	SessionID    string              `json:"session_id"`
+	Project      string              `json:"project,omitempty"`
+	Correction   string              `json:"correction"`
+	AgentBefore  string              `json:"agent_before"`
+	Error        string              `json:"error,omitempty"`
+	Command      string              `json:"command,omitempty"`
+	Failed       string              `json:"failed,omitempty"`
+	SessionCount int                 `json:"session_count,omitempty"`
+	Sessions     []candidateCitation `json:"sessions,omitempty"`
+	time         time.Time
+}
+
+func operationalCandidate(kind, line string, when time.Time, metas []index.SessionMeta) ruleCandidate {
+	c := ruleCandidate{
+		Kind:         kind,
+		Date:         when.Local().Format("2006-01-02"),
+		Project:      search.SafeLine(metas[0].Project),
+		Error:        search.SafeLine(squeezeTrim(line, candidateQuote)),
+		SessionCount: len(metas),
+		Sessions:     make([]candidateCitation, 0, len(metas)),
+		time:         when,
+	}
+	for _, m := range metas {
+		if m.Project != metas[0].Project {
+			c.Project = ""
+		}
+		c.Sessions = append(c.Sessions, candidateCitation{
+			Harness:   search.SafeLine(m.Harness),
+			Session:   search.SafeLine(shortID(m.ID)),
+			SessionID: search.SafeLine(m.ID),
+		})
+	}
+	first := c.Sessions[0]
+	c.Harness, c.Session, c.SessionID = first.Harness, first.Session, first.SessionID
+	return c
 }
 
 func runRulesCandidates(dir string, w io.Writer, args []string) error {
@@ -146,23 +183,42 @@ func runRulesCandidates(dir string, w io.Writer, args []string) error {
 		return enc.Encode(cands)
 	}
 	if len(cands) == 0 {
-		if line, ok := emptyStoreLine(dir, "no corrections found"); ok {
+		const empty = "no corrections found and no recurring gotchas or fixes"
+		if line, ok := emptyStoreLine(dir, empty); ok {
 			fmt.Fprintln(w, line)
 			return nil
 		}
 		// Which window was searched, so an empty answer is not read as "you
 		// never corrected an agent".
 		if since > 0 {
-			fmt.Fprintln(w, fitLine(w, fmt.Sprintf("no corrections found in the last %s%s%s", sinceArg(args), skippedStandsNote(stands), newestSessionNote(dir, "rules candidates", since))))
+			fmt.Fprintln(w, fitLine(w, fmt.Sprintf(empty+" in the last %s%s%s", sinceArg(args), skippedStandsNote(stands), newestSessionNote(dir, "rules candidates", since))))
 			return nil
 		}
 		n, _ := index.SessionCount(dir)
-		fmt.Fprintln(w, fitLine(w, fmt.Sprintf("no corrections found in the %d indexed session%s%s", n, pluralS(n), skippedStandsNote(stands))))
+		fmt.Fprintln(w, fitLine(w, fmt.Sprintf(empty+" in the %d indexed session%s%s", n, pluralS(n), skippedStandsNote(stands))))
 		return nil
 	}
 	for i, c := range cands {
 		if i > 0 {
 			fmt.Fprintln(w)
+		}
+		if c.Kind != "rule" {
+			fmt.Fprintf(w, "#%d %s %s", c.N, c.Kind, c.Date)
+			if c.Project != "" {
+				fmt.Fprintf(w, " %s", c.Project)
+			}
+			fmt.Fprintf(w, " (%d sessions)", c.SessionCount)
+			for _, ref := range c.Sessions {
+				fmt.Fprintf(w, " deja:%s", ref.Session)
+			}
+			fmt.Fprintf(w, "\nerror: %s\n", c.Error)
+			if c.Failed != "" {
+				fmt.Fprintf(w, "failed: %s\n", c.Failed)
+			}
+			if c.Command != "" {
+				fmt.Fprintf(w, "previous workaround: %s\n", c.Command)
+			}
+			continue
 		}
 		fmt.Fprintf(w, "#%d %s %s deja:%s\nuser: %s\nbefore it, the agent: %s\n", c.N, c.Harness, c.Date, c.Session, c.Correction, c.AgentBefore)
 	}
@@ -171,14 +227,17 @@ func runRulesCandidates(dir string, w io.Writer, args []string) error {
 
 // collectRuleCandidates walks every session's user, assistant, command and edit
 // records in the order they alternated and keeps a user turn that corrects what
-// the agent just did. since and limit of zero mean everything; limit keeps the
-// newest.
+// the agent just did. It merges those turns with recurring operational evidence
+// before keeping the newest limit rows. Zero means no limit or cutoff.
 func collectRuleCandidates(dir string, since time.Duration, limit int, scope []string) ([]ruleCandidate, int, error) {
 	type state struct {
 		seenUser, afterTurn bool
 		lastAgent           string
 	}
 	pol := policy.Load()
+	eligible := func(meta index.SessionMeta) bool {
+		return candidateSession(meta, pol) && (len(scope) == 0 || howProjectMatches(meta.Project, scope))
+	}
 	states := map[string]*state{}
 	var cutoff time.Time
 	if since > 0 {
@@ -188,7 +247,7 @@ func collectRuleCandidates(dir string, since time.Duration, limit int, scope []s
 	stands := 0
 	standKeys := map[string]bool{}
 	err := index.EachRecordInRolesWhere(dir, []string{"user", "assistant", "command", index.RoleEdit}, func(meta index.SessionMeta) bool {
-		cand := candidateSession(meta, pol)
+		cand := eligible(meta)
 		if !cand && (throwawayPath(meta.Path) || throwawayPath(meta.Project)) {
 			key := meta.Key()
 			if !standKeys[key] {
@@ -196,10 +255,7 @@ func collectRuleCandidates(dir string, since time.Duration, limit int, scope []s
 				stands++
 			}
 		}
-		if !cand {
-			return false
-		}
-		return len(scope) == 0 || howProjectMatches(meta.Project, scope)
+		return cand
 	}, func(meta index.SessionMeta, r index.Record) {
 		st := states[r.Key]
 		if st == nil {
@@ -223,6 +279,7 @@ func collectRuleCandidates(dir string, since time.Duration, limit int, scope []s
 		// without correcting anything, because nothing has been done yet.
 		if st.seenUser && st.afterTurn && isCorrection(x) && (cutoff.IsZero() || !r.Time.Before(cutoff)) {
 			out = append(out, ruleCandidate{
+				Kind:      "rule",
 				Harness:   meta.Harness,
 				Date:      r.Time.Local().Format("2006-01-02"),
 				Session:   search.SafeLine(shortID(meta.ID)),
@@ -241,13 +298,34 @@ func collectRuleCandidates(dir string, since time.Duration, limit int, scope []s
 	if err != nil {
 		return nil, 0, err
 	}
-	sort.SliceStable(out, func(i, j int) bool {
+	before := func(i, j int) bool {
 		if !out[i].time.Equal(out[j].time) {
 			return out[i].time.Before(out[j].time)
 		}
-		return out[i].SessionID < out[j].SessionID
-	})
+		if out[i].SessionID != out[j].SessionID {
+			return out[i].SessionID < out[j].SessionID
+		}
+		if out[i].Harness != out[j].Harness {
+			return out[i].Harness < out[j].Harness
+		}
+		return out[i].Kind < out[j].Kind
+	}
+	sort.SliceStable(out, before)
 	out = dedupeCandidates(out)
+	walls := index.OpenFrictionWhere(dir, func(meta index.SessionMeta) bool {
+		return !meta.Updated.Before(cutoff) && eligible(meta)
+	})
+	for _, wall := range walls {
+		out = append(out, operationalCandidate("gotcha", wall.Text, wall.Last, wall.Sessions))
+	}
+	for _, fix := range index.RecurringFixes(dir, cutoff, eligible) {
+		p := fix.Pair
+		c := operationalCandidate("fix", p.Error, p.When, fix.Sessions)
+		c.Command = search.SafeCommand(index.BareCommand(p.Command))
+		c.Failed = search.SafeCommand(index.BareCommand(p.Failed))
+		out = append(out, c)
+	}
+	sort.SliceStable(out, before)
 	if limit > 0 && len(out) > limit {
 		out = out[len(out)-limit:]
 	}

@@ -1557,3 +1557,26 @@ func TestFrictionTextsAnswerOrFallBack(t *testing.T) {
 		}
 	}
 }
+
+func TestOpenFrictionWhereFiltersBeforeReopening(t *testing.T) {
+	dir := frictionStore(t, FrictionMinSessions+1)
+	walls := OpenFrictionWhere(dir, nil)
+	if len(walls) != 1 || len(walls[0].Sessions) != FrictionMinSessions+1 {
+		t.Fatalf("walls = %+v", walls)
+	}
+	ms := walls[0].Sessions
+	if got := OpenFrictionWhere(dir, func(m SessionMeta) bool {
+		return m.Key() == ms[0].Key() || m.Key() == ms[1].Key()
+	}); len(got) != 0 {
+		t.Fatalf("two eligible carriers = %+v", got)
+	}
+	if err := policy.SettleWall(WallHandle(walls[0].Hash), NewestStart(ms[1:])); err != nil {
+		t.Fatal(err)
+	}
+	if got := OpenFrictionWhere(dir, func(m SessionMeta) bool { return m.Key() != ms[0].Key() }); len(got) != 0 {
+		t.Fatalf("excluded carrier reopened wall = %+v", got)
+	}
+	if got := OpenFrictionWhere(dir, nil); len(got) != 1 {
+		t.Fatalf("new carrier did not reopen wall = %+v", got)
+	}
+}
