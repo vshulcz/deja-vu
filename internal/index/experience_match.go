@@ -567,13 +567,14 @@ const (
 	expASCIIWhitespace      = " \t\n\v\f\r"
 )
 
-// conceptCandidate keeps whether a token came from a matching pair of quotes.
-// The quotes were stripped before the token reached addConcept, which then
-// asked the bare token whether it was quoted: `deja-vu`, 「只读」 and a
-// backticked Hangul term were judged as unquoted and dropped.
+// conceptCandidate keeps whether the text marked a token as a term: a matching
+// pair of quotes, or a hit in the curated technical list. addConcept checks
+// the bare token again and can see neither; asked of the stripped token, the
+// quotes were lost and `deja-vu`, 「只读」 and a backticked Hangul term were
+// dropped.
 type conceptCandidate struct {
-	token  string
-	quoted bool
+	token           string
+	quotedOrCurated bool
 }
 
 func appendQuotedConceptCandidates(s string, add func(string, bool)) {
@@ -650,6 +651,14 @@ func extractConceptCandidatesFromSentence(es *expSentence) []conceptCandidate {
 		appendQuotedConceptCandidates(es.raw, add)
 	}
 
+	// Bare Chinese needs the evidence bare English does. "session log" was
+	// never a concept, but any recurring Han run was: a prompt repeated
+	// across sessions promoted 会直接用 and 只告诉. A token with Han in it now
+	// comes in quoted, from the curated list below, or from a definition; its
+	// Latin parts are still split out on their own. Japanese keeps bare
+	// fields and runs, since its Hiragana particles end a run at a word edge.
+	hasKana := es.scripts&expScriptKana != 0
+
 	// 2. Spaced fields and ASCII/mixed compound identifiers (snake_case, CamelCase).
 	seenRaw := map[string]bool{}
 	for raw := range strings.FieldsSeq(es.raw) {
@@ -663,7 +672,7 @@ func extractConceptCandidatesFromSentence(es *expSentence) []conceptCandidate {
 		if quoted && hasUnspacedScript(inner) {
 			tok = inner
 		}
-		if tok != "" && isCompoundConceptToken(tok, quoted) {
+		if tok != "" && (quoted || hasKana || !hasUnspacedScript(tok)) && isCompoundConceptToken(tok, quoted) {
 			add(tok, quoted)
 		}
 		// Split mixed CJK+ASCII tokens without whitespace (e.g. "TokenBucketの...").
@@ -689,13 +698,16 @@ func extractConceptCandidatesFromSentence(es *expSentence) []conceptCandidate {
 		}
 	}
 
-	// 3. Unspaced CJK domain compounds: technical n-grams + contiguous Han/Katakana content runs.
+	// 3. Unspaced CJK: a curated technical compound is marked as a quote
+	// pair is, and contiguous Han/Katakana content runs are Japanese only.
 	if es.unspaced {
 		for _, comp := range query.CJKTechnicalCompounds(es.raw) {
-			if isCompoundConceptToken(comp, false) {
-				add(comp, false)
+			if isCompoundConceptToken(comp, true) {
+				add(comp, true)
 			}
 		}
+	}
+	if hasKana {
 		for _, run := range extractUnspacedCJKContentRuns(es.raw) {
 			if isCompoundConceptToken(run, false) {
 				add(run, false)
@@ -707,19 +719,19 @@ func extractConceptCandidatesFromSentence(es *expSentence) []conceptCandidate {
 
 func conceptCollector(out *[]conceptCandidate) func(string, bool) {
 	seen := map[string]int{}
-	return func(tok string, quoted bool) {
+	return func(tok string, quotedOrCurated bool) {
 		sub := normalizeExpSubject(tok)
 		if sub == "" {
 			return
 		}
 		if i, ok := seen[sub]; ok {
-			if quoted {
+			if quotedOrCurated {
 				(*out)[i] = conceptCandidate{tok, true}
 			}
 			return
 		}
 		seen[sub] = len(*out)
-		*out = append(*out, conceptCandidate{tok, quoted})
+		*out = append(*out, conceptCandidate{tok, quotedOrCurated})
 	}
 }
 
