@@ -699,7 +699,9 @@ func TestParseClaudeInlineToolsAndThinking(t *testing.T) {
 			}
 		}
 	}
-	if !sawFiles || !sawEdit || !sawWrote || !sawExit1 {
+	// The Edit's inline result is the tool_use_error, so its span is dropped
+	// as a failed edit's (#6785); the Write after it succeeded and stays.
+	if !sawFiles || sawEdit || !sawWrote || !sawExit1 {
 		t.Fatalf("missing extracted records: files=%v edit=%v wrote=%v exit1=%v\nmsgs=%+v", sawFiles, sawEdit, sawWrote, sawExit1, s.Messages)
 	}
 }
@@ -1493,6 +1495,78 @@ func TestClaudeSidechainIsItsOwnSession(t *testing.T) {
 	}
 }
 
+// A failed Edit replaced nothing: its old_string is what the call attempted,
+// not bytes that stopped existing, so restore must not export it as a
+// confirmed replacement (#6785). The result is matched by tool id, so a
+// successful edit of the same file keeps its span, and an edit whose result
+// never arrived is left as it was.
+func TestClaudeFailedEditIsNotAReplacedSpan(t *testing.T) {
+	edit := func(id, old string) string {
+		return `{"type":"assistant","sessionId":"s","timestamp":"2026-01-02T03:04:05Z","message":{"role":"assistant","content":[{"type":"tool_use","id":"` + id + `","name":"Edit","input":{"file_path":"/w/main.go","old_string":"` + old + `","new_string":"new ` + old + `"}}]}}` + "\n"
+	}
+	result := func(id string, failed bool) string {
+		e := "false"
+		if failed {
+			e = "true"
+		}
+		return `{"type":"user","sessionId":"s","timestamp":"2026-01-02T03:04:06Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"` + id + `","is_error":` + e + `,"content":"no match"}]}}` + "\n"
+	}
+	cases := []struct {
+		name, body string
+		want       []string
+	}{
+		{
+			"failed beside successful, same file",
+			edit("bad", "attempted") + result("bad", true) + edit("good", "replaced") + result("good", false),
+			[]string{"/w/main.go\nreplaced"},
+		},
+		{
+			"failed MultiEdit drops every sub-edit",
+			`{"type":"assistant","sessionId":"s","timestamp":"2026-01-02T03:04:05Z","message":{"role":"assistant","content":[{"type":"tool_use","id":"bad","name":"MultiEdit","input":{"file_path":"/w/main.go","edits":[{"old_string":"one","new_string":"uno"},{"old_string":"two","new_string":"dos"}]}}]}}` + "\n" + result("bad", true),
+			nil,
+		},
+		{
+			"no result yet",
+			edit("pending", "unanswered"),
+			[]string{"/w/main.go\nunanswered"},
+		},
+		{
+			"failure answers another call",
+			edit("good", "replaced") + result("other", true),
+			[]string{"/w/main.go\nreplaced"},
+		},
+	}
+	dir := t.TempDir()
+	t.Setenv("HOME", dir)
+	t.Setenv("USERPROFILE", dir)
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(dir, "s.jsonl")
+			if err := os.WriteFile(path, []byte(tc.body), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			for name, parse := range map[string]func(string, int64) ([]model.Session, error){
+				"typed":   parseClaudeTypedFromOffset,
+				"generic": parseClaudeGenericFromOffset,
+			} {
+				ss, err := parse(path, 0)
+				if err != nil || len(ss) != 1 {
+					t.Fatalf("%s: %v, %d sessions", name, err, len(ss))
+				}
+				var got []string
+				for _, m := range ss[0].Messages {
+					if m.Role == RoleEdit {
+						got = append(got, m.Text)
+					}
+				}
+				if !slices.Equal(got, tc.want) {
+					t.Errorf("%s: edit spans = %q, want %q", name, got, tc.want)
+				}
+			}
+		})
+	}
+}
+
 // A tail answering a call the last pass read is appended only when the answer
 // changes nothing stored: a clean result stamps exit 0 on a command, so that
 // one is read whole, and a clean answer to any other tool is not.
@@ -1516,6 +1590,9 @@ func TestClaudeTailAnsweringACallBeforeIt(t *testing.T) {
 	}{
 		{"clean result of a command", bash, result("c1", false, "ok"), false},
 		{"clean result of an edit", edit, result("c1", false, "updated"), true},
+		{"failed result of an edit", edit, result("c1", true, "no match"), false},
+		{"failed result of a read", call("c1", "Read", `{"file_path":"/w/main.go"}`), result("c1", true, "no such file"), true},
+		{"failed edit both in the tail", "", edit + result("c1", true, "no match"), true},
 		{"failure with its code", bash, result("c1", true, "Exit code 2"), false},
 		{"failure with no code", bash, result("c1", true, "boom"), true},
 		{"call and result both in the tail", "", bash + result("c1", false, "ok"), true},

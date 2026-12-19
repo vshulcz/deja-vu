@@ -184,6 +184,56 @@ var claudeExitResumes = resumesUnlessSettling(`"tool_`, func(m map[string]any) (
 	return ids
 })
 
+// claudeEditResumes is the same rule for an edit's span: a tail holding the
+// failed result of an edit stored already is read whole, or the span the
+// failed call attempted stays indexed as a confirmed replacement (#6785).
+// Only a failure settles a span — a clean result and no result leave it —
+// and only an edit's: a failed result answering any other call changes
+// nothing stored, so the call it answers is looked up before the tail.
+func claudeEditResumes(path string, offset int64) bool {
+	if offset <= 0 || !IndexEdits() {
+		return true
+	}
+	made := map[string]bool{}
+	var failed []string
+	_ = scanJSONLHinted(path, offset, []byte(`"tool_`), func(m map[string]any) {
+		msg, _ := m["message"].(map[string]any)
+		items, _ := msg["content"].([]any)
+		for _, it := range items {
+			p, _ := it.(map[string]any)
+			switch p["type"] {
+			case "tool_use":
+				if id := str(p["id"]); id != "" {
+					made[id] = true
+				}
+			case "tool_result":
+				id := str(p["tool_use_id"])
+				if bad, _ := p["is_error"].(bool); bad && id != "" && id != inlineToolID && !made[id] {
+					failed = append(failed, id)
+				}
+			}
+		}
+	})
+	return !callBefore(path, offset, failed, func(line []byte) []string {
+		var v struct {
+			Message struct {
+				Content json.RawMessage `json:"content"`
+			} `json:"message"`
+		}
+		if json.Unmarshal(line, &v) != nil {
+			return nil
+		}
+		spans, _ := claudeEditSpanItemsIn(splitClaudeContent(v.Message.Content))
+		var ids []string
+		for _, span := range spans {
+			if span.ID != "" {
+				ids = append(ids, span.ID)
+			}
+		}
+		return ids
+	})
+}
+
 // resumesUnlessSettling is resumesUnlessAnswering for a reader that stamps
 // exit 0 on a command its clean result answers, as well as the code of a
 // failed one. answers gives the calls a line makes, the ones it answers with
@@ -231,7 +281,16 @@ const callWindow = 4 << 20
 // decoded. A call not found there is taken for one that ran no command, as
 // before.
 func commandCallBefore(path string, end int64, ids []string, commands func(line []byte) []string) bool {
-	if len(ids) == 0 || !IndexCommands() {
+	if !IndexCommands() {
+		return false
+	}
+	return callBefore(path, end, ids, commands)
+}
+
+// callBefore is commandCallBefore without the command gate: whether one of
+// ids is a call idsOfLine names, in the window of the file before end.
+func callBefore(path string, end int64, ids []string, idsOfLine func(line []byte) []string) bool {
+	if len(ids) == 0 {
 		return false
 	}
 	f, err := os.Open(path)
@@ -256,7 +315,7 @@ func commandCallBefore(path string, end int64, ids []string, commands func(line 
 			if j := bytes.IndexByte(rest[i:], '\n'); j >= 0 {
 				to = i + j
 			}
-			if slices.Contains(commands(bytes.TrimPrefix(rest[from:to], []byte("\ufeff"))), id) {
+			if slices.Contains(idsOfLine(bytes.TrimPrefix(rest[from:to], []byte("\ufeff"))), id) {
 				return true
 			}
 			rest = rest[to:]

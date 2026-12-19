@@ -35,9 +35,9 @@ func claudeSessionKey(line []byte) (key string, ok bool) {
 }
 
 // claudeResumes is whether a Claude-format tail can be appended: it answers
-// no call stored already (#4443) and keeps the file's session (#5379).
+// no call stored already (#4443, #6785) and keeps the file's session (#5379).
 func claudeResumes(path string, offset int64) bool {
-	return claudeExitResumes(path, offset) && claudeSameSession(path, offset)
+	return claudeExitResumes(path, offset) && claudeEditResumes(path, offset) && claudeSameSession(path, offset)
 }
 
 // claudeSameSession reports whether the tail from offset leaves the file
