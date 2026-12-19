@@ -1632,6 +1632,94 @@ func TestRestoreSaysWhatItDidWithTheFileItWasGiven(t *testing.T) {
 	})
 }
 
+func TestRestoreSkipsFailedClaudeEditAndKeepsConfirmedAndPending(t *testing.T) {
+	tmp := hermeticEnv(t)
+	root := t.TempDir()
+	t.Setenv("DEJA_CLAUDE_ROOT", root)
+	store := filepath.Join(root, "-work-app")
+	if err := os.MkdirAll(store, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	editCall := func(sid, id, oldStr, newStr string, ago time.Duration) string {
+		at := time.Now().Add(-ago).UTC().Format(time.RFC3339)
+		return `{"type":"assistant","sessionId":"` + sid + `","timestamp":"` + at + `","cwd":"/work/app",` +
+			`"message":{"role":"assistant","content":[{"type":"tool_use","id":"` + id + `","name":"Edit","input":` +
+			`{"file_path":"/work/app/main.go","old_string":"` + oldStr + `","new_string":"` + newStr + `"}}]}}` + "\n"
+	}
+	editResult := func(sid, id string, isErr bool, out string, ago time.Duration) string {
+		at := time.Now().Add(-ago).UTC().Format(time.RFC3339)
+		e := "false"
+		if isErr {
+			e = "true"
+		}
+		return `{"type":"user","sessionId":"` + sid + `","timestamp":"` + at + `","cwd":"/work/app",` +
+			`"message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"` + id + `","is_error":` + e + `,"content":"` + out + `"}]}}` + "\n"
+	}
+	transcript := editCall("s1", "toolu_fail", "func failedAttempt() {}", "func neverApplied() {}", 20*time.Minute) +
+		editResult("s1", "toolu_fail", true, "String to replace not found in file.", 19*time.Minute) +
+		editCall("s1", "toolu_ok", "func confirmedOld() {}", "func confirmedNew() {}", 10*time.Minute) +
+		editResult("s1", "toolu_ok", false, "The file /work/app/main.go has been updated.", 9*time.Minute)
+	if err := os.WriteFile(filepath.Join(store, "s1.jsonl"), []byte(transcript), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	dir := index.DefaultDir()
+	if err := index.Ensure(dir, "", true, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	var listBuf bytes.Buffer
+	if err := runRestore(dir, []string{"main.go"}, &listBuf); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(listBuf.String(), "1 replaced span recorded for main.go") {
+		t.Fatalf("list output = %q, want 1 replaced span recorded for main.go", listBuf.String())
+	}
+	if strings.Contains(listBuf.String(), "failedAttempt") {
+		t.Fatalf("failed edit appeared in restore listing:\n%s", listBuf.String())
+	}
+
+	out := filepath.Join(tmp, "recovered.go")
+	var exportBuf bytes.Buffer
+	if err := runRestore(dir, []string{"main.go", "-o", out}, &exportBuf); err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(out)
+	if err != nil {
+		t.Fatalf("read exported file: %v\n%s", err, exportBuf.String())
+	}
+	if string(got) != "func confirmedOld() {}" {
+		t.Fatalf("exported span = %q, want %q", string(got), "func confirmedOld() {}")
+	}
+
+	// An edit without a tool_result remains recorded and exportable.
+	if err = os.WriteFile(filepath.Join(store, "s2.jsonl"),
+		[]byte(editCall("s2", "toolu_pending", "func pendingOld() {}", "func pendingNew() {}", 5*time.Minute)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err = index.Ensure(dir, "", true, nil); err != nil {
+		t.Fatal(err)
+	}
+	var listWithPending bytes.Buffer
+	if err = runRestore(dir, []string{"main.go"}, &listWithPending); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(listWithPending.String(), "2 replaced spans recorded for main.go") {
+		t.Fatalf("list output with pending = %q, want 2 replaced spans recorded for main.go", listWithPending.String())
+	}
+	outPending := filepath.Join(tmp, "pending.go")
+	var exportPending bytes.Buffer
+	if err = runRestore(dir, []string{"main.go", "--span", "1", "-o", outPending}, &exportPending); err != nil {
+		t.Fatal(err)
+	}
+	gotPending, err := os.ReadFile(outPending)
+	if err != nil {
+		t.Fatalf("read exported pending file: %v\n%s", err, exportPending.String())
+	}
+	if string(gotPending) != "func pendingOld() {}" {
+		t.Fatalf("exported pending span = %q, want %q", string(gotPending), "func pendingOld() {}")
+	}
+}
+
 // README: restore "never writes over the original". Comparing -o against the
 // argument alone was not enough — naming the same file two ways went through,
 // and any other existing file was overwritten without a word (#725).
