@@ -261,7 +261,7 @@ func (imp *importer) admit(sr SyncRecord, origID, importID string) (text, branch
 	// is still honoured.
 	text, cnt = redact.Text(carriedText(sr.Harness, sr.Role, sr.Text))
 	var bcnt redact.Counts
-	branch, bcnt = normalizeSyncBranch(sr.Branch)
+	branch, bcnt = indexedBranch(sr.Branch)
 	if len(bcnt) > 0 {
 		if cnt == nil {
 			cnt = bcnt

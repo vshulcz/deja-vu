@@ -22,7 +22,6 @@ import (
 	"github.com/vshulcz/deja-vu/internal/redact"
 	"github.com/vshulcz/deja-vu/internal/search"
 	"github.com/vshulcz/deja-vu/internal/sources"
-	"github.com/vshulcz/deja-vu/internal/utf8cut"
 )
 
 // SyncRecord is one message as a sync batch carries it.
@@ -608,23 +607,6 @@ func appendImportedRecords(dir string, m *Manifest, recsByKey map[string][]Recor
 func shortHash(s string) string {
 	h := sha1.Sum([]byte(s)) //nolint:gosec // a short id, not a security hash
 	return strings.TrimLeft(hex.EncodeToString(h[:])[:12], "-")
-}
-
-// maxSyncBranchBytes matches local ingest's 256-byte cap on stored branch names.
-const maxSyncBranchBytes = 256
-
-// normalizeSyncBranch redacts, trims, and caps a branch name on a UTF-8
-// boundary so sync import and export enforce the same receiver-side policy.
-func normalizeSyncBranch(raw string) (string, redact.Counts) {
-	if raw == "" {
-		return "", nil
-	}
-	branch, cnt := redact.Text(raw)
-	branch = strings.TrimSpace(branch)
-	if len(branch) > maxSyncBranchBytes {
-		branch = strings.TrimSpace(utf8cut.Bytes(branch, maxSyncBranchBytes))
-	}
-	return branch, cnt
 }
 
 // recordContentHash hashes a record's text and optional branch for sync

@@ -563,6 +563,29 @@ func TestBranchSyncImportMatchesLocalRecordsByBranch(t *testing.T) {
 	}
 }
 
+func TestBranchSyncCanonicalSpellingMatchesLocalAndPeer(t *testing.T) {
+	tmp, dir := newBranchSyncEnv(t)
+	ts := time.Date(2026, 12, 1, 13, 0, 0, 0, time.UTC)
+	meta := SessionMeta{ID: "original", Harness: "claude", Project: "work/atlas", Path: filepath.Join(tmp, "claude", "original.jsonl"), Started: ts, Updated: ts}
+	const cmd = "$ pytest -q"
+	appendLocalTestRecords(t, dir, meta, []Record{
+		{Key: meta.Key(), SourcePath: meta.Path, Role: roleCommand, Text: cmd, Time: ts, Branch: "feat/café"},
+	})
+	batch := filepath.Join(tmp, "accented")
+	record := SyncRecord{Harness: meta.Harness, SessionID: meta.ID, Project: meta.Project, Role: roleCommand, Text: cmd, Time: ts, Branch: "feat/cafe\u0301"}
+	peer := record
+	peer.SessionID = "peer"
+	composed := peer
+	composed.Branch = "feat/café"
+	writeSyncBatch(t, batch, []SyncRecord{record, peer, composed})
+	if n, err := Import(dir, batch); err != nil || n != 1 || ImportSkippedOwn() != 1 {
+		t.Fatalf("want one peer record and one local match, added=%d local=%d err=%v", n, ImportSkippedOwn(), err)
+	}
+	if n, err := Import(dir, batch); err != nil || n != 0 {
+		t.Fatalf("re-import added %d, want zero, err=%v", n, err)
+	}
+}
+
 // TestBranchSyncLegacyCompatTombstonesAndForget verifies backward compatibility
 // with branchless legacy dedupe keys, legacy JSONL logs without "branch",
 // session tombstones, forget/unforget recovery, and day-bucket content tombstones.
@@ -989,7 +1012,7 @@ func TestBranchSyncLongUnicodeBranchNormalization(t *testing.T) {
 		{
 			name:      "combining marks over 256 bytes",
 			sessionID: "uni-comb",
-			rawBranch: "feat/" + strings.Repeat("e\u0301", 100),
+			rawBranch: "feat/" + strings.Repeat("e\u0301", 150),
 		},
 		{
 			name:      "secret straddling 256-byte cap redacted before truncation",
@@ -1053,7 +1076,12 @@ func TestBranchSyncLongUnicodeBranchNormalization(t *testing.T) {
 				t.Errorf("%s: secret prefix survived in capped branch: %q", tc.name, got.Branch)
 			}
 		} else {
-			want := utf8cut.Bytes(strings.TrimSpace(tc.rawBranch), 256)
+			normalized := strings.TrimSpace(tc.rawBranch)
+			if tc.sessionID == "uni-comb" {
+				// Local ingest composes the accent before applying the byte limit.
+				normalized = "feat/" + strings.Repeat("é", 150)
+			}
+			want := utf8cut.Bytes(normalized, 256)
 			if got.Branch != want {
 				t.Errorf("%s: Branch = %q (len %d), want %q (len %d)", tc.name, got.Branch, len(got.Branch), want, len(want))
 			}
