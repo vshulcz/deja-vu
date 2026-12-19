@@ -191,16 +191,21 @@ func isLowSignalShellFriction(text string) bool {
 // allow counts every session; callers that filter per wall themselves (the
 // environment block) pass nil and keep their own gate.
 func TopFriction(dir string, n int, allow func(project string) bool) []Friction {
-	return topFriction(dir, n, allow)
+	return topFriction(dir, n, allow, nil)
 }
 
 // OpenFriction returns recurring friction walls for surfaces that tell an agent
 // or a reader what is still in the way.
 func OpenFriction(dir string, n int, allow func(project string) bool) []Friction {
-	return topFriction(dir, n, allow)
+	return topFriction(dir, n, allow, nil)
 }
 
-func topFriction(dir string, n int, allow func(project string) bool) []Friction {
+// OpenFrictionWhere counts only eligible carriers.
+func OpenFrictionWhere(dir string, eligible func(SessionMeta) bool) []Friction {
+	return topFriction(dir, 0, nil, eligible)
+}
+
+func topFriction(dir string, n int, allow func(project string) bool, eligible func(SessionMeta) bool) []Friction {
 	if dir == "" {
 		dir = DefaultDir()
 	}
@@ -218,7 +223,7 @@ func topFriction(dir string, n int, allow func(project string) bool) []Friction 
 	pol := policy.Load()
 	excluded := sources.ExcludedHarnesses()
 	for _, meta := range m.Sessions {
-		if allow != nil && !allow(meta.Project) {
+		if (allow != nil && !allow(meta.Project)) || (eligible != nil && !eligible(meta)) {
 			continue
 		}
 		if metaIgnoredOrExcluded(pol, excluded, meta) {
