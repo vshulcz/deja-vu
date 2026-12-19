@@ -512,7 +512,7 @@ func TestHowCountsOnlyWhatTheQuestionAsked(t *testing.T) {
 	}
 
 	// Asked about something the hidden session never ran.
-	_, hidden, _, err := howEntries(dir, []string{"terraform"}, nil, policy.ActivationSearch)
+	_, hidden, _, _, err := howEntriesWithFallback(dir, []string{"terraform"}, nil, false, policy.ActivationSearch)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -522,7 +522,7 @@ func TestHowCountsOnlyWhatTheQuestionAsked(t *testing.T) {
 
 	// Asked about what it did run, the count has to survive — a scoped number
 	// that is always zero would pass the check above and hide a real leak.
-	_, hidden, _, err = howEntries(dir, []string{"vet"}, nil, policy.ActivationSearch)
+	_, hidden, _, _, err = howEntriesWithFallback(dir, []string{"vet"}, nil, false, policy.ActivationSearch)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -928,7 +928,7 @@ func TestHowHonoursTheChannelsOwnPolicy(t *testing.T) {
 	if err := index.Ensure(dir, "", false, nil); err != nil {
 		t.Fatal(err)
 	}
-	entries, _, _, err := howEntries(dir, []string{"zonkomatic"}, nil, policy.ActivationSearch)
+	entries, _, _, _, err := howEntriesWithFallback(dir, []string{"zonkomatic"}, nil, false, policy.ActivationSearch)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -995,7 +995,7 @@ func TestHowAnswersFromTheProjectItWasAskedIn(t *testing.T) {
 	}
 	// Asked in alpha: alpha's command, though beta ran three times as many
 	// sessions.
-	entries, _, _, err := howEntries(dir, []string{"test"}, howScope("/work/alpha", "", false), policy.ActivationSearch)
+	entries, _, _, _, err := howEntriesWithFallback(dir, []string{"test"}, howScope("/work/alpha", "", false), false, policy.ActivationSearch)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1013,7 +1013,7 @@ func TestHowAnswersFromTheProjectItWasAskedIn(t *testing.T) {
 
 	// The machine still answers when asked for it, and there the busier
 	// project wins as before.
-	wide, _, _, err := howEntries(dir, []string{"test"}, howScope("/work/alpha", "", true), policy.ActivationSearch)
+	wide, _, _, _, err := howEntriesWithFallback(dir, []string{"test"}, howScope("/work/alpha", "", true), false, policy.ActivationSearch)
 	if err != nil {
 		t.Fatal(err)
 	}

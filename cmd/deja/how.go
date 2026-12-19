@@ -235,7 +235,7 @@ func howCapNote(found, limit int, raise string) string {
 	return app.HowCapNote(found, limit, raise)
 }
 
-// howEntries groups the commands that mention every term, so the same
+// howEntriesWithFallback groups the commands that mention every term, so the same
 // invocation run on twenty days counts as one answer with a weight.
 //
 // The activation is the caller's, not a constant: the same command table is
@@ -248,19 +248,19 @@ func howCapNote(found, limit int, raise string) string {
 // The count of what was withheld travels with it, because filtering alone turns
 // a leak into a confident "no command mentions that" over records the policy
 // hid, and an agent told nothing exists invents something.
-// howEntries reads the command records, keeping the ones every term mentions.
 //
 // projects scopes the answer: any of those names matching a record's project is
 // enough, and an empty list is the whole machine. The default is the project of
 // the working directory, because this is the surface whose answer gets run —
 // asked in one repository it used to answer with another's wrapper, forty runs
 // of `rtk go test ./...` above this repository's own command (#3705).
-func howEntries(dir string, terms []string, projects []string, activation string) ([]howEntry, int, int, error) {
-	entries, hidden, ignored, _, err := howEntriesWithFallback(dir, terms, projects, false, activation)
-	return entries, hidden, ignored, err
+func howEntriesWithFallback(dir string, terms []string, projects []string, widen bool, activation string) ([]howEntry, int, int, bool, error) {
+	return scanHowEntries(dir, terms, projects, widen, activation, time.Time{}, nil)
 }
 
-func howEntriesWithFallback(dir string, terms []string, projects []string, widen bool, activation string) ([]howEntry, int, int, bool, error) {
+// Collect failures only after all the same visibility checks as the command list.
+// A later successful run of the same command isn't evidence of a failure.
+func scanHowEntries(dir string, terms, projects []string, widen bool, activation string, cutoff time.Time, failed func(index.SessionMeta, index.Record, string)) ([]howEntry, int, int, bool, error) {
 	pol := policy.Load()
 	excluded := sources.ExcludedHarnesses()
 	lowTerms := make([]string, len(terms))
@@ -334,6 +334,9 @@ func howEntriesWithFallback(dir string, terms []string, projects []string, widen
 				}
 				e.ExitCode = code
 				e.Failures++
+				if failed != nil {
+					failed(meta, r, cmd)
+				}
 			}
 		}
 		e.Sessions[r.Key] = true
@@ -343,6 +346,9 @@ func howEntriesWithFallback(dir string, terms []string, projects []string, widen
 	}
 	scanCommand := func(b *bucket) func(index.SessionMeta, index.Record) {
 		return func(meta index.SessionMeta, r index.Record) {
+			if r.Time.Before(cutoff) {
+				return
+			}
 			// Without the outcome codex and opencode append: "$ make test  → exit
 			// 2" is the same command as "$ make test", and counting them apart put
 			// one command on two rows of this screen (#2590).
@@ -365,6 +371,9 @@ func howEntriesWithFallback(dir string, terms []string, projects []string, widen
 		}
 	}
 	scopedKeep := func(meta index.SessionMeta) bool {
+		if meta.Updated.Before(cutoff) {
+			return false
+		}
 		if len(excluded) > 0 && excluded[strings.ToLower(strings.TrimSpace(meta.Harness))] {
 			return false
 		}
