@@ -329,15 +329,15 @@ func readClaudeMemoryFile(full string) (string, time.Time, bool) {
 
 func splitClaudeFrontmatter(text string) (map[string]string, string) {
 	fm := map[string]string{}
-	trimmed := strings.TrimLeft(text, "\uFEFF \t\n")
+	trimmed := strings.TrimLeft(text, "\uFEFF \t\r\n")
 	first, rest, hasNL := strings.Cut(trimmed, "\n")
-	if !hasNL || strings.TrimRight(first, " \t") != "---" {
+	if !hasNL || strings.TrimRight(first, " \t\r") != "---" {
 		return fm, text
 	}
 	lines := strings.Split(rest, "\n")
 	closeAt := -1
 	for i, line := range lines {
-		if strings.TrimRight(line, " \t") == "---" {
+		if strings.TrimRight(line, " \t\r") == "---" {
 			closeAt = i
 			break
 		}

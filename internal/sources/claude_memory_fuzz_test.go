@@ -34,6 +34,18 @@ func TestClaudeMemoryFrontmatterBOMAndFence(t *testing.T) {
 			wantFM:   map[string]string{"deja": "false"},
 			wantBody: "body",
 		},
+		{
+			name:     "crlf fences",
+			in:       "---\r\ndeja: false\r\n---\r\nbody",
+			wantFM:   map[string]string{"deja": "false"},
+			wantBody: "body",
+		},
+		{
+			name:     "cr before bom",
+			in:       "\r\uFEFF---\ndeja: false\n---\nbody",
+			wantFM:   map[string]string{"deja": "false"},
+			wantBody: "body",
+		},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -72,6 +84,17 @@ func TestClaudeMemoryVetoesBOMFrontmatter(t *testing.T) {
 	}
 	if _, ok := parseClaudeMemoryFile(full, dir, nil); ok {
 		t.Fatal("a BOM-prefixed deja:false note bypassed the veto")
+	}
+}
+
+func TestClaudeMemoryVetoesCRLFBOMFrontmatter(t *testing.T) {
+	dir := t.TempDir()
+	full := filepath.Join(dir, "note.md")
+	if err := os.WriteFile(full, []byte("\r\uFEFF---\ndeja: false\n---\nbody"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := parseClaudeMemoryFile(full, dir, nil); ok {
+		t.Fatal(`a "\r\uFEFF"-prefixed deja:false note bypassed the veto`)
 	}
 }
 
@@ -145,6 +168,8 @@ func FuzzClaudeMemoryParse(f *testing.F) {
 		"plain text",
 		"\uFEFF---\ndeja: false\n---\nbody",
 		"---  \nname: rule\n---\tbody",
+		"---\r\ndeja: false\r\n---\r\nbody",
+		"\r\uFEFF---\ndeja: false\n---\nbody",
 		"---\nname: rule\nunterminated",
 		"- [Rule](rule.md#details) - anchored",
 	} {
