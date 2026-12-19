@@ -1544,3 +1544,27 @@ func TestInstallScriptStillRefusesWindows(t *testing.T) {
 		t.Error("install.sh looks like it handles windows now; the docs say it does not")
 	}
 }
+
+func TestOpenClawInstallSeparatesConversationAccess(t *testing.T) {
+	const install = "openclaw plugins install clawhub:@vshulcz/openclaw-deja"
+	const grant = "openclaw config set plugins.entries.deja-vu.hooks.allowConversationAccess true"
+	for _, name := range []string{"README.md", "docs/guide/getting-started.html"} {
+		b, err := os.ReadFile(filepath.Join("..", "..", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		text := string(b)
+		primary, optIn := "`"+install+"`", "```sh\n"+grant+"\n```"
+		if strings.HasSuffix(name, ".html") {
+			primary, optIn = "<pre>"+install+"</pre>", "<pre>"+grant+"</pre>"
+		}
+		before, after, found := strings.Cut(text, primary)
+		if !found || strings.Contains(before, "openclaw plugins install") {
+			t.Errorf("%s: first OpenClaw install must be the standalone ClawHub command", name)
+		}
+		note, _, found := strings.Cut(after, optIn)
+		if !found || strings.Count(text, grant) != 1 || !strings.Contains(note, "hooks.allowConversationAccess") || !strings.Contains(note, "before_prompt_build") {
+			t.Errorf("%s: explain the hook permission before a separate opt-in command", name)
+		}
+	}
+}
