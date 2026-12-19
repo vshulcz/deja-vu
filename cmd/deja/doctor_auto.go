@@ -621,25 +621,6 @@ func doctorAutoRecall(w io.Writer) {
 	}
 }
 
-// Goose and Hermes keep MCP servers in YAML rather than JSON or TOML, and
-// both nest ours under a key: a plain "deja appears in the file" check would
-// pass on a disabled entry.
-func doctorGooseWired(path string) bool {
-	b, err := readConfig(path)
-	if err != nil {
-		return false
-	}
-	return len(gooseDejaEntries(strings.Split(lfText(b), "\n"))) > 0
-}
-
-func doctorHermesWired(path string) bool {
-	b, err := readConfig(path)
-	if err != nil {
-		return false
-	}
-	return len(hermesDejaEntries(strings.Split(lfText(b), "\n"))) > 0
-}
-
 // Continue keys its servers by a name field inside a list item rather than by a
 // key, so the child-key check above has nothing to look for: the row asks
 // whether an item under mcpServers names deja.

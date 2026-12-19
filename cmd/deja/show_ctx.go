@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"sort"
 	"strconv"
 	"strings"
 
@@ -489,17 +488,14 @@ func cmdCtx(dir string, rest []string) error {
 		// the human on `show` got the way forward (#1043).
 		return fmt.Errorf("no session matches %q%s", q, movedBucketHint(dir, q))
 	}
-	// A short selector never reaches the id branch above, so a forgotten
-	// session's note arrives as an ordinary hit — and the answer still has to
-	// say the session is gone (#971).
-	noteForgottenSource(hits[0].Session, q, false)
-	// The hit carries the matching snippets, not the session: for a promoted
-	// note that meant the correction — which rarely repeats the words of the
-	// decision — was missing, and the command whose whole job is packaging
-	// context handed an agent a decision that had been withdrawn (#1011).
+	// The hit carries the matching snippets, not the full session, so fetch
+	// the full record before rendering context.
 	whole := hits[0].Session
 	if full, ok, ferr := index.FindByIdentity(dir, whole.Harness, whole.ID); ferr == nil && ok {
 		whole = full
+	}
+	if line := lifecycleLine(hits[0]); line != "" {
+		fmt.Fprintln(os.Stdout, line)
 	}
 	cw := &countingWriter{w: os.Stdout}
 	if line := clippedMessageNote(dir, whole); line != "" {
@@ -520,31 +516,4 @@ func cmdCtx(dir string, rest []string) error {
 		}
 	}
 	return nil
-}
-
-// clearedNoteIDs names the notes whose borrowed title was just cleared. The
-// line used to offer `--session deja-note-…`, an id that matches nothing —
-// deja knows them here, and the ellipsis sent the reader to `deja last` to
-// look up what this command was already holding (#1030).
-func clearedNoteIDs(keys []string) string {
-	// Only keys a note was actually promoted from: the dropped set also holds
-	// the notes' own rows, and turning one of those into an id produced
-	// `deja-note-deja-deja-note-claude-s1`, which matches nothing.
-	known := promotedNoteSources()
-	ids := make([]string, 0, len(keys))
-	for _, k := range keys {
-		id := model.PromotedNoteID(k)
-		if _, ok := known[id]; !ok {
-			continue
-		}
-		// Quoted one by one: the join renders them as separate code spans, so
-		// quoting the finished list made every id one shell word (#2768).
-		ids = append(ids, pasteSafe(id))
-	}
-	sort.Strings(ids)
-	const shown = 3
-	if len(ids) > shown {
-		return strings.Join(ids[:shown], "`, `") + fmt.Sprintf("` and %d more", len(ids)-shown)
-	}
-	return strings.Join(ids, "`, `")
 }

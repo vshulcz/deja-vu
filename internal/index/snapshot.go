@@ -188,6 +188,7 @@ func invalidateSnapshot(dir string) {
 	snapshots.touchLocked(norm)
 	snapshots.mu.Unlock()
 	clearReadOnlyBatch()
+	invalidateExperienceMemo(norm)
 }
 
 func invalidateDerivedSnapshot(dir string) {
@@ -202,6 +203,7 @@ func invalidateDerivedSnapshot(dir string) {
 	snapshots.touchLocked(norm)
 	snapshots.mu.Unlock()
 	clearReadOnlyBatch()
+	invalidateExperienceMemo(norm)
 }
 
 func moveSnapshot(tmp, dir string) {

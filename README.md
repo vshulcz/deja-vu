@@ -92,7 +92,7 @@ Running `deja` without arguments opens an interactive terminal search over uncom
 
 - **Navigate:** `↑↓` selects a session, `↵` opens at the match, `/` searches within a transcript, `]` / `[` step turns, `^s` toggles relevance/date sort (`deja search --sort date`).
 - **Filter:** prefix by agent (`codex:`), time (`today`, `yesterday`, `week`, `month`), or project (`in:<project>`).
-- **Act:** `r` resumes in the native harness; `o` hands off to another agent; `tab` switches between current project, all projects, and **Deleted** transcripts retained in the index (`R` restores, `D` deletes, `?` shows bindings).
+- **Act:** `r` resumes in the native harness; `o` hands off to another agent; `tab` switches between current project, all projects, **Team**, and **Deleted** transcripts retained in the index (`R` restores, `D` deletes, `?` shows bindings).
 
 <a id="install"></a>
 
@@ -156,7 +156,7 @@ In GitHub Actions, run `deja` directly in CI without a separate install step:
 
 ## Privacy
 
-Indexing and search run locally with no remote inference. Network requests occur only for explicit `deja update` / `deja sync ssh`, `deja doctor` version checks, configured `deja embed` endpoints, and a daily release version check (`DEJA_OFFLINE=1` or `DEJA_NO_UPDATE_NOTICE=1` disables it).
+Indexing and search run locally with no remote inference. Network requests occur only for explicit `deja update` / `deja sync ssh` / `deja team sync`, `deja doctor` version checks, configured `deja embed` endpoints, and a daily release version check (`DEJA_OFFLINE=1` or `DEJA_NO_UPDATE_NOTICE=1` disables it).
 
 Known credential shapes (cloud/provider keys, bearer tokens, JWTs, PEM/PGP blocks, credential URLs, CLI password flags, high-entropy assignments) are replaced at index time with `[redacted:<kind>]` while leaving surrounding text searchable. `deja secrets [--scrub]` scans and optionally rewrites credentials inside source transcripts (backing up originals). `deja forget` permanently excludes sessions across rebuilds, and `~/.config/deja/exclude` filters projects or whole harnesses (`harness:opencode`). See [`docs/SECURITY-MODEL.md`](docs/SECURITY-MODEL.md).
 
@@ -180,7 +180,7 @@ $ deja "jwt refresh token"
 | `deja review [rev\|range]` | Surface prior sessions and curated notes for files touched in a working tree diff or commit range. |
 | `deja how <tool>` | Observed command invocations and flags run previously in this environment. |
 | `deja fix <error>` | Recorded remediation commands that succeeded after the same failure output (never destructive actions). |
-| `deja team <subcommand>` | Shared team knowledge over Git (`init`, `join`, `sync`, `status`, `search`, `show`, `verify`, `retract`, `queue`, `leave`). |
+| `deja team <subcommand>` | Shared team knowledge over Git (`init`, `join`, `sync`, `status`, `search`, `show`, `verify`, `retract`, `queue`, `leave`, `import-repo`). |
 
 <details>
 <summary>Session inspection, curation, sync, and diagnostics</summary>

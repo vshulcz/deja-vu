@@ -61,7 +61,7 @@ Messages use a wrapper envelope:
 
 ### Tool calls
 
-A `toolCall` block carries `name` and `arguments`. deja reads them for pi and every harness built on it (omp, OpenClaw, gjc, prime, senpi, Kimchi), so `deja files`, `how`, `restore` and `blame` have something to go on (#4113):
+A `toolCall` block carries `name` and `arguments`. deja reads them for pi and every harness built on it (omp, OpenClaw, gjc, prime, senpi, Kimchi), so `deja how`, `restore` and `blame` have something to go on (#4113):
 
 | `name` | Arguments | deja records |
 | --- | --- | --- |

@@ -2208,8 +2208,8 @@ func TestSourcesListsEveryHarnessInTheRegistry(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := "the " + word + " `deja sources` prints"; !strings.Contains(string(b), want) {
-		t.Errorf("docs/SECURITY-MODEL.md does not say %q — deja sources prints %d rows", want, rows)
+	if want := "the " + word + " `deja doctor --sources` prints"; !strings.Contains(string(b), want) {
+		t.Errorf("docs/SECURITY-MODEL.md does not say %q — deja doctor --sources prints %d rows", want, rows)
 	}
 }
 

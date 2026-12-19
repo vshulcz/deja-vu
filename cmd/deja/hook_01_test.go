@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"github.com/vshulcz/deja-vu/internal/index"
 	"github.com/vshulcz/deja-vu/internal/model"
-	"github.com/vshulcz/deja-vu/internal/sources"
 	"github.com/vshulcz/deja-vu/internal/termwidth"
 	"github.com/vshulcz/deja-vu/internal/usage"
 	"os"
@@ -379,16 +378,6 @@ func TestToolHookReadVsEditSiblingTestTargetAndAnonDedup(t *testing.T) {
 	}
 	if second := toolHookRun(t, editAnon); second != "" {
 		t.Fatalf("expected repeat anonymous Edit call in same workspace to deduplicate, got:\n%s", second)
-	}
-
-	// 3. decisionLineOf filters ephemeral Task:/prompt echoes from promoted notes.
-	notes := []sources.PromotedNote{
-		{State: "accepted", Text: "Task: confirm that opencode reads XDG_DATA_HOME on macOS."},
-		{State: "accepted", Text: "Keep `SignAccessToken` deterministic in `token_signer.go` so replay tests stay stable."},
-	}
-	dec := decisionLineOf(notes, toolHookDecisionBudget)
-	if strings.Contains(dec, "Task: confirm") || !strings.Contains(dec, "SignAccessToken") {
-		t.Fatalf("expected decisionLineOf to filter Task: echo and keep real decision, got %q", dec)
 	}
 }
 
@@ -1617,105 +1606,6 @@ func TestTraeEditHookSpeaks(t *testing.T) {
 	}
 }
 
-// A file with a broad rule and a narrow exception. The exception is newer
-// almost by definition — it is an exception to something — so "newest wins"
-// hands the agent the half that reverses the rule, with nothing to say the rule
-// exists (#2524).
-func TestTheEditLineCarriesBothDecisionsWhenTheyFit(t *testing.T) {
-	tmp := hermeticEnv(t)
-	_ = tmp
-	now := time.Now().UTC()
-	if err := sources.AppendPromoted("app", "the general rule",
-		"every retry path in retry.go goes through the shared budget",
-		"claude:broad", "accepted", now.Add(-48*time.Hour)); err != nil {
-		t.Fatal(err)
-	}
-	if err := sources.AppendPromoted("app", "the exception",
-		"the webhook replay is the one exception: it retries twice on its own",
-		"claude:narrow", "accepted", now); err != nil {
-		t.Fatal(err)
-	}
-	metas := []index.SessionMeta{
-		{ID: "narrow", Harness: "claude", Project: "app", Updated: now},
-		{ID: "broad", Harness: "claude", Project: "app", Updated: now.Add(-48 * time.Hour)},
-	}
-
-	got := promotedDecisionFor(metas)
-	if !strings.Contains(got, "webhook replay") {
-		t.Errorf("the newest decision is missing: %q", got)
-	}
-	if !strings.Contains(got, "shared budget") {
-		t.Errorf("the rule the exception qualifies is missing, so the line reverses it: %q", got)
-	}
-}
-
-// When the second does not fit, the line says one is missing rather than
-// leaving the reader with the narrower half alone.
-func TestTheEditLineSaysWhenADecisionDidNotFit(t *testing.T) {
-	hermeticEnv(t)
-	now := time.Now().UTC()
-	long := "every retry path in retry.go goes through the shared budget, which the pool owns, " +
-		"and nothing in this package may open its own client or set its own deadline for any reason"
-	if err := sources.AppendPromoted("app", "the general rule", long, "claude:broad", "accepted", now.Add(-48*time.Hour)); err != nil {
-		t.Fatal(err)
-	}
-	if err := sources.AppendPromoted("app", "the exception",
-		"the webhook replay is the one exception: it retries twice on its own",
-		"claude:narrow", "accepted", now); err != nil {
-		t.Fatal(err)
-	}
-	metas := []index.SessionMeta{
-		{ID: "narrow", Harness: "claude", Project: "app", Updated: now},
-		{ID: "broad", Harness: "claude", Project: "app", Updated: now.Add(-48 * time.Hour)},
-	}
-
-	got := promotedDecisionFor(metas)
-	if !strings.Contains(got, "webhook replay") {
-		t.Errorf("the newest decision is missing: %q", got)
-	}
-	if !strings.Contains(got, "1 more") {
-		t.Errorf("the line does not say that another standing decision was left out: %q", got)
-	}
-	if len(got) > toolHookDecisionBudget+40 {
-		t.Errorf("the line is %d bytes, well past its budget: %q", len(got), got)
-	}
-}
-
-// One decision reads exactly as it did.
-func TestTheEditLineWithOneDecisionIsUnchanged(t *testing.T) {
-	hermeticEnv(t)
-	now := time.Now().UTC()
-	if err := sources.AppendPromoted("app", "t", "the retry budget stays at 5", "claude:a", "accepted", now); err != nil {
-		t.Fatal(err)
-	}
-	metas := []index.SessionMeta{{ID: "a", Harness: "claude", Project: "app", Updated: now}}
-	if got := promotedDecisionFor(metas); got != "the retry budget stays at 5" {
-		t.Errorf("a single decision now reads as %q", got)
-	}
-}
-
-func TestPromotedDecisionForFileFindsFileNoteBehindUnrelatedLongNote(t *testing.T) {
-	hermeticEnv(t)
-	now := time.Now().UTC()
-	if err := sources.AppendPromoted("app", "retry rule",
-		"every retry path in retry.go goes through the shared budget",
-		"claude:older", "accepted", now.Add(-24*time.Hour)); err != nil {
-		t.Fatal(err)
-	}
-	longGeneral := "the repository description starts with Search your past AI coding sessions and never uses marketing adjectives or filler words in any README header"
-	if err := sources.AppendPromoted("app", "repo desc", longGeneral, "claude:newer", "accepted", now); err != nil {
-		t.Fatal(err)
-	}
-	metas := []index.SessionMeta{
-		{ID: "newer", Harness: "claude", Project: "app", Updated: now},
-		{ID: "older", Harness: "claude", Project: "app", Updated: now.Add(-24 * time.Hour)},
-	}
-	got := promotedDecisionForFile("pkg/retry.go", metas)
-	if !strings.Contains(got, "retry.go") {
-		t.Fatalf("promotedDecisionForFile lost the file-specific note behind a general one: %q", got)
-	}
-}
-
 // Claude Code's PowerShell runs a command and NotebookEdit changes a file, but
 // the hook knew neither: the notebook is named under notebook_path, the shell
 // is not Bash, and the installed matcher left PowerShell out (#4489).
@@ -1878,38 +1768,6 @@ func TestAScannedConclusionIsNotCalledADecision(t *testing.T) {
 
 	if line := fileHookLine(dir, "/work/app", "/work/app/render.go"); line != "" {
 		t.Errorf("a session's closing sentence reached the edit:\n  %s", line)
-	}
-}
-
-// A note the user promoted reaches the file through any session that touched
-// it, and one long session touches everything. Read from a real month: the one
-// accepted note on the machine, a rule about the repository description, went
-// out in front of 56 edits to Go files it says nothing about, and the
-// session-start block already carries it. A note that does not name the file
-// stays off this line.
-func TestAProjectNoteThatIsNotAboutTheFileStaysOff(t *testing.T) {
-	dir := editStore(t)
-	seedPromotedNote(t, dir, "f5", "accepted", "the repository description leads with the task, not the category")
-
-	if line := fileHookLine(dir, "/work/app", "/work/app/render.go"); line != "" {
-		t.Errorf("a note about something else went out in front of the edit:\n  %s", line)
-	}
-}
-
-// A promoted decision keeps the word, since that is what it is — and says
-// where it holds. A note is promoted in a session, not against a file, so it
-// reaches this line through "a session that worked on this file said it", which
-// is not "this was decided about this file". On a real store the one accepted
-// note arrived in front of `main.go` reading as that file's decision, where it
-// is a rule about the repository description.
-func TestAPromotedDecisionKeepsTheWord(t *testing.T) {
-	dir := editStore(t)
-	seedPromotedNote(t, "", "f5", "accepted",
-		"the renderer never re-wraps a paragraph that already fits")
-
-	line := fileHookLine(dir, "/work/app", "/work/app/render.go")
-	if !strings.Contains(line, "decision in this project: the renderer never re-wraps") {
-		t.Errorf("a promoted decision is no longer named as one, or claims the file:\n  %s", line)
 	}
 }
 

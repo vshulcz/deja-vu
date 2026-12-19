@@ -539,12 +539,6 @@ func selectPromptRankedCandidates(
 	promptStart := time.Now()
 	const promptSoftBudget = 1500 * time.Millisecond
 	ranked, matched, strong, naming, idfOf, err := index.ProjectRelevantNamingCut(dir, names, terms, prompt.Candidates, skip, cut)
-	// The rule every other surface applies: a promoted note goes in front of
-	// the transcript it was distilled from. This hook ranks sessions and never
-	// builds a search.Hit, so it had no note-over-source rule at all and the
-	// two slots below could go to the transcript while its own note waited
-	// behind it (#2803).
-	search.LiftNoteSessionsAligned(ranked, matched, strong, naming)
 	rankedAlreadyShown.Store(0)
 	for _, s := range ranked {
 		if skip[s.ID] {

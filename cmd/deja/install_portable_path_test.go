@@ -76,7 +76,7 @@ func TestInstallOpencodeJSONCPreservesPortablePATHCommand(t *testing.T) {
 
 func TestInstallOpencodeStillUpdatesAbsolutePath(t *testing.T) {
 	seed := []byte(`{"mcp":{"deja":{"type":"local","command":["/old/bin/deja","mcp"]}}}`)
-	next, _, err := updateOpencodeJSON(seed, "opencode.json", "/new/bin/deja", false)
+	next, err := updateOpencodeJSON(seed, "opencode.json", "/new/bin/deja")
 	if err != nil {
 		t.Fatalf("updateOpencodeJSON: %v", err)
 	}

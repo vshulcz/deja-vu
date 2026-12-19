@@ -625,23 +625,11 @@ func spreadQ(mode string, raw json.RawMessage) json.RawMessage {
 	return out
 }
 
-func isAllDigits(s string) bool {
-	if s == "" {
-		return false
-	}
-	for _, r := range s {
-		if r < '0' || r > '9' {
-			return false
-		}
-	}
-	return true
-}
-
 func candidatePathWithoutLine(s string) string {
 	if head, tail, ok := strings.Cut(s, "#L"); ok && head != "" && tail != "" {
 		start, end, hasRange := strings.Cut(tail, "-")
 		end = strings.TrimPrefix(end, "L")
-		if isAllDigits(start) && (!hasRange || isAllDigits(end)) {
+		if search.IsAllDigitsWord(start) && (!hasRange || search.IsAllDigitsWord(end)) {
 			return head
 		}
 	}
@@ -653,7 +641,7 @@ func candidatePathWithoutLine(s string) string {
 		}
 		suf := cur[i+1:]
 		start, end, hasDash := strings.Cut(suf, "-")
-		if isAllDigits(suf) || (hasDash && isAllDigits(start) && isAllDigits(end)) {
+		if search.IsAllDigitsWord(suf) || (hasDash && search.IsAllDigitsWord(start) && search.IsAllDigitsWord(end)) {
 			cur = cur[:i]
 			continue
 		}

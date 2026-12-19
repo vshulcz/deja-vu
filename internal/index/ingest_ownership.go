@@ -197,7 +197,6 @@ func importedSessions(dir string) importedState {
 		s.Messages = append(s.Messages, model.Message{Role: r.Role, Text: carriedText(s.Harness, r.Role, r.Text), Time: r.Time})
 	})
 	for _, sess := range by {
-		deriveImportedNoteState(sess)
 		out.sessions = append(out.sessions, *sess)
 	}
 	return out
@@ -578,31 +577,6 @@ func carryFromStores(dir string, m Manifest, stores map[string]bool, fresh []mod
 		out = append(out, *s)
 	}
 	return out
-}
-
-// deriveImportedNoteState recovers the state of an imported promoted note from
-// the note text. #984 started recording that state on the manifest row without
-// bumping the index format, so a store that imported a batch before it holds a
-// row with no state at all and nothing re-derives it — the batch is deduped,
-// so re-importing adds 0 records and the decision the other machine retracted
-// reads as accepted here (#1049).
-func deriveImportedNoteState(s *model.Session) {
-	if s.Harness != "deja" || s.Lifecycle != "" {
-		return
-	}
-	for _, msg := range s.Messages {
-		st, note, ok := noteStateFromText(msg.Text)
-		if !ok {
-			continue
-		}
-		s.Lifecycle, s.LifecycleNote = st, note
-		// The UTC day, as import stores it: records come back in this
-		// machine's zone, and the rebuild must not move the date (#5053).
-		if !msg.Time.IsZero() {
-			s.LifecycleAt = msg.Time.UTC().Format(lifecycleDay)
-		}
-		return
-	}
 }
 
 // widenSpan takes the span of a file that shares key's id and does not own

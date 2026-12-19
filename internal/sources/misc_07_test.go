@@ -11,7 +11,6 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 	"testing"
@@ -1971,14 +1970,6 @@ func scanGrokUpdates(path string, fn func(grokUpdateEvent)) error {
 	return scanGrokUpdatesFrom(path, 0, fn)
 }
 
-// notesParses counts the parses that actually read the file, for the test that
-// pins the memo.
-func notesParses() int {
-	notesMemo.Lock()
-	defer notesMemo.Unlock()
-	return notesMemo.parses
-}
-
 func parseNestedTime(m map[string]any, k, sub string) time.Time {
 	if x, ok := m[k].(map[string]any); ok {
 		return parseTimeAny(x[sub])
@@ -2055,65 +2046,6 @@ func ReadJunieCompaction(sessionID string) (CompactionTranscript, bool, error) {
 	return ReadJunieCompactionFromTurnIfNew(sessionID, JunieTurn(sessionID), nil)
 }
 
-func LifecycleKeys(m map[string]Lifecycle) []string {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	return keys
-}
-
-// AppendPromotedTagged appends a promoted note with no source time.
-func AppendPromotedTagged(project, title, text, session, state string, tags []string, now time.Time) error {
-	return AppendPromotedSourced(project, title, text, session, state, tags, time.Time{}, now)
-}
-
-// StaleCandidate pairs an accepted promoted note with a file it cites that was
-// modified in a newer session after the note was recorded.
-type StaleCandidate struct {
-	Note      PromotedNote
-	File      string
-	TouchedAt time.Time
-}
-
-// StaleCandidateNotes returns accepted notes whose cited files were touched in
-// sessions strictly newer than the note's timestamp.
-func StaleCandidateNotes(notes []PromotedNote, fileLastTouched map[string]time.Time) []StaleCandidate {
-	if len(notes) == 0 || len(fileLastTouched) == 0 {
-		return nil
-	}
-	normTouched := make(map[string]time.Time, len(fileLastTouched)*2)
-	for path, t := range fileLastTouched {
-		norm := strings.ToLower(filepath.ToSlash(path))
-		if t.After(normTouched[norm]) {
-			normTouched[norm] = t
-		}
-		base := filepath.Base(norm)
-		if t.After(normTouched[base]) {
-			normTouched[base] = t
-		}
-	}
-	var out []StaleCandidate
-	for _, n := range notes {
-		if n.State != "accepted" || n.At.IsZero() {
-			continue
-		}
-		for _, ref := range NoteFileRefs(n) {
-			key := strings.ToLower(filepath.ToSlash(ref))
-			touchedAt := normTouched[key]
-			if touchedAt.IsZero() {
-				touchedAt = normTouched[filepath.Base(key)]
-			}
-			if touchedAt.After(n.At) {
-				out = append(out, StaleCandidate{Note: n, File: ref, TouchedAt: touchedAt})
-				break
-			}
-		}
-	}
-	return out
-}
-
 // LoadOpencodeMatching reads the OpenCode sessions whose text contains q.
 func LoadOpencodeMatching(q string) []model.Session {
 	where := fmt.Sprintf(" and lower(p.data) like '%%%s%%' escape '\\'", sqlEscape(sqlLikeEscape(strings.ToLower(q))))
@@ -2160,10 +2092,6 @@ func HomeRoots() []string {
 		}
 	}
 	return out
-}
-
-func PromotedNoteID(sourceSession string) string {
-	return model.PromotedNoteID(sourceSession)
 }
 
 // A message that carries only tool results is not the user speaking, however

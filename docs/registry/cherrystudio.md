@@ -31,7 +31,7 @@ the one above.
   longest text. Stock Claude Code writes one record per turn, so its reader is
   unchanged and a test pins that.
 - Sessions are their own harness rather than extra Claude roots: a reader should
-  see which app the work happened in, and `deja sources` says `cherrystudio`.
+  see which app the work happened in, and `deja doctor --sources` says `cherrystudio`.
 - Wiring: `deja install cherrystudio` writes
   `<config>/deja/cherrystudio-mcp.json` and says to import it in Settings → MCP
   → Import from JSON. The app keeps its MCP servers in its own SQLite store — a

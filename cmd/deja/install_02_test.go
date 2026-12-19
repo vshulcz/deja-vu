@@ -2744,7 +2744,7 @@ func TestOpencodeJSONCUpdatesInlineV2NestedServers(t *testing.T) {
 
 func TestOpencodeJSONUpdatesV2NestedServers(t *testing.T) {
 	seed := []byte(`{"mcp":{"servers":{"deja":{"type":"local","command":["/old/deja","mcp"],"enabled":false},"theirs":{"command":["other"]}}}}`)
-	out, _, err := updateOpencodeJSON(seed, "opencode.json", "/bin/deja", false)
+	out, err := updateOpencodeJSON(seed, "opencode.json", "/bin/deja")
 	if err != nil {
 		t.Fatalf("nested JSON config was refused: %v", err)
 	}
@@ -2814,7 +2814,7 @@ func TestDoctorReadsTheNestedShapeTheInstallerWrites(t *testing.T) {
 // same one, and the duplicate line still names a hand-named server beside it.
 func TestDoctorAndInstallAgreeOnAMixedConfig(t *testing.T) {
 	seed := []byte(`{"mcp":{"deja":{"type":"local","command":["/old/deja","mcp"]},"deja-vu":{"command":["/old/deja","mcp"]},"servers":{"command":["other"]}}}`)
-	out, _, err := updateOpencodeJSON(seed, "opencode.json", "/bin/deja", false)
+	out, err := updateOpencodeJSON(seed, "opencode.json", "/bin/deja")
 	if err != nil {
 		t.Fatalf("mixed config was refused: %v", err)
 	}

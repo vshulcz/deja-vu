@@ -32,7 +32,7 @@
 <link rel="apple-touch-icon" href="../assets/icon.svg">
 <link rel="sitemap" type="application/xml" href="https://vshulcz.github.io/deja-vu/sitemap.xml">
 <link rel="describedby" type="text/markdown" href="https://vshulcz.github.io/deja-vu/llms.txt">
-<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "When the agent repeats a mistake you already fixed", "description": "Why a coding agent hits the same wall it solved last month, how to see which walls a machine keeps hitting, and how to hand it the fix at the moment it fails.", "url": "https://vshulcz.github.io/deja-vu/guide/repeated-mistakes.html", "inLanguage": "en", "author": {"@type": "Person", "name": "vshulcz"}, "publisher": {"@type": "Person", "name": "vshulcz"}, "mainEntityOfPage": {"@type": "WebPage", "@id": "https://vshulcz.github.io/deja-vu/guide/repeated-mistakes.html"}, "isPartOf": {"@type": "WebSite", "name": "deja-vu", "url": "https://vshulcz.github.io/deja-vu/"}, "datePublished": "2026-08-24", "dateModified": "2026-12-17"}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "When the agent repeats a mistake you already fixed", "description": "Why a coding agent hits the same wall it solved last month, how to see which walls a machine keeps hitting, and how to hand it the fix at the moment it fails.", "url": "https://vshulcz.github.io/deja-vu/guide/repeated-mistakes.html", "inLanguage": "en", "author": {"@type": "Person", "name": "vshulcz"}, "publisher": {"@type": "Person", "name": "vshulcz"}, "mainEntityOfPage": {"@type": "WebPage", "@id": "https://vshulcz.github.io/deja-vu/guide/repeated-mistakes.html"}, "isPartOf": {"@type": "WebSite", "name": "deja-vu", "url": "https://vshulcz.github.io/deja-vu/"}, "datePublished": "2026-08-24", "dateModified": "2026-12-19"}</script>
 <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"deja-vu","item":"https://vshulcz.github.io/deja-vu/"},{"@type":"ListItem","position":2,"name":"Repeated mistakes","item":"https://vshulcz.github.io/deja-vu/guide/repeated-mistakes.html"}]}</script>
 <script type="application/ld+json">{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"Why does my coding agent keep making the same mistake?","acceptedAnswer":{"@type":"Answer","text":"Because the session that solved it ended and nothing reads its transcript back. The agent is not repeating a mistake it remembers making — from its side the problem is new every time."}},{"@type":"Question","name":"Should I write the fix into CLAUDE.md or AGENTS.md?","acceptedAnswer":{"@type":"Answer","text":"For a rule you already know you need, yes. It does not help for a wall you have not hit twice yet, and every line costs context on every session, so the file cannot hold everything."}},{"@type":"Question","name":"Can the agent be told the fix at the moment it fails?","acceptedAnswer":{"@type":"Answer","text":"Yes. A post-failure hook can search the machine's own history for what was run after the same error in the sessions where it did not come back, and hand that to the agent unprompted."}}]}</script>
 </head>
@@ -205,16 +205,9 @@
 <p>It is not being stubborn. From its side the problem is new: the session that solved it ended, and nothing read the transcript back. The word "repeats" describes your experience, not the agent's.</p>
 
 <h2>Which walls a machine actually hits again</h2>
-<p><code>deja friction</code> counts errors that appear in three or more separate sessions and names the agents that hit them:</p>
-<pre>$ deja friction
-what this machine keeps tripping over — 500 sessions read
-  16 sessions  command not found: timeout
-               claude, opencode · last Aug 23
-  11 sessions  command not found: python
-               antigravity, claude, codex, opencode · last Jul 22
-  10 sessions  ModuleNotFoundError: No module named 'yaml'
-               claude, opencode · last Aug 20 · id 9c1e44a0</pre>
-<p>Two things worth noticing in that output. The counts are sessions, not occurrences — sixteen separate times somebody started fresh and met the same wall. And the harness column is usually more than one, which is why a memory scoped to a single agent does not close it.</p>
+<p><code>deja fix "&lt;error&gt;"</code> matches a failing command or error message against past sessions across every indexed agent and prints the command this machine ran right after it. At session start, <code>deja orient</code> also surfaces recurring failures and names the agents that hit them:</p>
+<pre>$ deja fix "ModuleNotFoundError: No module named 'yaml'"</pre>
+<p>Because the index spans every agent on the machine, a wall hit under Claude Code or Codex CLI is recalled immediately when OpenCode or Cursor runs into the same error later.</p>
 <p>The block an agent gets at session start drops a recurring wall automatically after 30 days without a hit while its projects keep getting new sessions.</p>
 
 <h2>The fix that stayed fixed</h2>

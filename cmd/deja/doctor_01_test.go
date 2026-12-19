@@ -521,32 +521,6 @@ func TestDoctorScreenColoursOnlyTheState(t *testing.T) {
 	}
 }
 
-const sourcesTSV = "claude\t/h/.claude/projects\tsessions=3 messages=9 size=1.2 KB redacted=1\n" +
-	"codex\t/h/.codex/sessions\tsessions=12 messages=40 size=10.5 KB redacted=0\n" +
-	"trae\t/h/.trae/cli\tsessions=0 messages=0 size=0 B redacted=0\n" +
-	"roo\t\tsessions=0 messages=0 size=0 B redacted=0\n" +
-	"grok\t/h/.grok\tsessions=0 messages=0 size=0 B redacted=0\t(cannot be read — permission denied on /h/.grok)\n" +
-	"aider\t/h/.aider.chat.history.md\tsessions=0 messages=0 size=0 B redacted=0\tnote=aider writes it in each project\n"
-
-func TestSourcesScreenIsATable(t *testing.T) {
-	got := sourcesScreen(sourcesTSV, false, 0)
-	want := "store   sessions  messages     size  location\n" +
-		"claude         3         9   1.2 KB  /h/.claude/projects  (1 redacted)\n" +
-		"codex         12        40  10.5 KB  /h/.codex/sessions\n" +
-		"grok           0         0      0 B  /h/.grok  (cannot be read — permission denied on /h/.grok)\n" +
-		"3 more stores with no sessions — `deja doctor --sources` lists every store\n"
-	if got != want {
-		t.Errorf("got:\n%s\nwant:\n%s", got, want)
-	}
-}
-
-func TestSourcesScreenWithNothingAnywhere(t *testing.T) {
-	got := sourcesScreen("trae\t/h/.trae\tsessions=0 messages=0 size=0 B redacted=0\n", false, 0)
-	if got != "no sessions in the 1 store deja reads — `deja doctor --sources` lists them\n" {
-		t.Errorf("got %q", got)
-	}
-}
-
 // `2 files, 1 indexed session` has two causes that read the same: a file that
 // failed to parse, and two files sharing an id. The manifest knows which, and
 // the row did not say (#1101).

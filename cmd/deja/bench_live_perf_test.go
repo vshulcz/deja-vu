@@ -151,8 +151,8 @@ func TestMeasureLiveRepoIsStrictlyReadOnlyAndInvalidatesStamps(t *testing.T) {
 		t.Fatal(err)
 	}
 	fixed := time.Now().Truncate(time.Second)
-	noteLineA := `{"kind":"promoted","session":"claude:s1","project":"payments","title":"Settlement relay","text":"Keep fence epoch alpha guard inside settlement_relay.go before batch dispatch","src":"claude","state":"accepted","ts":"2026-07-01T10:00:00Z"}` + "\n"
-	noteLineB := `{"kind":"promoted","session":"claude:s1","project":"payments","title":"Settlement relay","text":"Keep fence epoch bravo guard inside settlement_relay.go before batch dispatch","src":"claude","state":"accepted","ts":"2026-07-01T10:00:00Z"}` + "\n"
+	noteLineA := `{"project":"payments","text":"Keep fence epoch alpha guard inside settlement_relay.go before batch dispatch","ts":"2026-07-01T10:00:00Z"}` + "\n"
+	noteLineB := `{"project":"payments","text":"Keep fence epoch bravo guard inside settlement_relay.go before batch dispatch","ts":"2026-07-01T10:00:00Z"}` + "\n"
 	if len(noteLineA) != len(noteLineB) {
 		t.Fatalf("test bug: expected equal note lengths, got %d vs %d", len(noteLineA), len(noteLineB))
 	}

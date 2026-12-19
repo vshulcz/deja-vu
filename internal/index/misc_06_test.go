@@ -451,15 +451,16 @@ func TestFixesForChecksSessionIgnoreAndTabSeparatedFailLine(t *testing.T) {
 	}
 }
 
-// writeNoteBatch drops a one-record sync batch holding a retracted note.
+// writeNoteBatch drops a one-record sync batch holding a retracted session.
 func writeNoteBatch(t *testing.T, dir string) {
 	t.Helper()
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	b, err := json.Marshal(SyncRecord{
-		Harness: "deja", SessionID: "deja-note-claude-a18", Project: "p", Role: "user",
-		Text: "[rejected] we no longer invalidate on write (from claude:a18, 2026-08-04)",
+		Harness: "claude", SessionID: "a18", Project: "p", Role: "user",
+		Text:      "we tried invalidating on write",
+		Lifecycle: "rejected", LifecycleNote: "we no longer invalidate on write", LifecycleAt: "2026-08-04",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -476,11 +477,11 @@ func importedNoteMeta(t *testing.T, dir string) SessionMeta {
 		t.Fatal(err)
 	}
 	for _, m := range metas {
-		if m.Harness == "deja" {
+		if m.Harness == "claude" && m.OrigID == "a18" {
 			return m
 		}
 	}
-	t.Fatal("no imported note in the index")
+	t.Fatal("no imported session in the index")
 	return SessionMeta{}
 }
 
@@ -509,152 +510,8 @@ func TestImportedNoteStateSurvivesRebuild(t *testing.T) {
 	if meta.Lifecycle != "rejected" {
 		t.Errorf("the rebuild dropped the retraction: lifecycle = %q", meta.Lifecycle)
 	}
-	if meta.OrigID != "deja-note-claude-a18" {
-		t.Errorf("the rebuild dropped what the note was: OrigID = %q", meta.OrigID)
-	}
-	if !IsPromotedNote(meta.Harness, meta.ID, meta.OrigID) {
-		t.Errorf("after the rebuild the note is no longer recognised as one: %s", meta.ID)
-	}
-}
-
-// #984 began recording the state on the manifest row without bumping the index
-// format, so a store that imported before it holds a row with none. The state
-// is in the note text, and a rebuild re-derives it (#1049).
-func TestImportedNoteStateDerivedFromTextWhenRowHasNone(t *testing.T) {
-	tmp := t.TempDir()
-	setHome(t, filepath.Join(tmp, "home"))
-	t.Setenv("USERPROFILE", filepath.Join(tmp, "home"))
-	t.Setenv("XDG_CONFIG_HOME", filepath.Join(tmp, "config"))
-	t.Setenv("DEJA_CLAUDE_ROOT", filepath.Join(tmp, "claude"))
-	t.Setenv("DEJA_NOTES_FILE", filepath.Join(tmp, "notes.jsonl"))
-
-	exp := filepath.Join(tmp, "transfer")
-	writeNoteBatch(t, exp)
-	dir := filepath.Join(tmp, "index.db")
-	if _, err := Import(dir, exp); err != nil {
-		t.Fatal(err)
-	}
-	// What a pre-#984 import left behind: the records are there, the row knows
-	// nothing about them.
-	m, err := readManifest(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for k, meta := range m.Sessions {
-		meta.OrigID, meta.Lifecycle, meta.LifecycleNote, meta.LifecycleAt = "", "", "", ""
-		m.Sessions[k] = meta
-	}
-	if err := writeManifest(dir, m); err != nil {
-		t.Fatal(err)
-	}
-	if got := importedNoteMeta(t, dir).Lifecycle; got != "" {
-		t.Fatalf("the row still carries a state, the probe proves nothing: %q", got)
-	}
-	if err := Ensure(dir, "", true, nil); err != nil {
-		t.Fatal(err)
-	}
-	meta := importedNoteMeta(t, dir)
-	if meta.Lifecycle != "rejected" {
-		t.Errorf("the retraction was not re-derived: lifecycle = %q", meta.Lifecycle)
-	}
-	// Without the loader's "(from …, day)" tail, as the note reads where it was
-	// filed (#5053).
-	if meta.LifecycleNote != "we no longer invalidate on write" {
-		t.Errorf("the correction text was not re-derived: %q", meta.LifecycleNote)
-	}
-}
-
-// The states of promoted notes live in notes.jsonl, which never travels, and
-// import renames every session to imported-<hash>. So a decision retracted on
-// one machine arrived on the other as an accepted line with the newest
-// correction last (#975).
-func TestImportedNoteKeepsItsStateAndOrder(t *testing.T) {
-	tmp := t.TempDir()
-	setHome(t, filepath.Join(tmp, "home"))
-	t.Setenv("USERPROFILE", filepath.Join(tmp, "home"))
-	t.Setenv("XDG_CONFIG_HOME", filepath.Join(tmp, "config"))
-	t.Setenv("DEJA_CLAUDE_ROOT", filepath.Join(tmp, "claude"))
-	t.Setenv("DEJA_NOTES_FILE", filepath.Join(tmp, "notes.jsonl"))
-
-	exp := filepath.Join(tmp, "transfer")
-	if err := os.MkdirAll(exp, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	var batch []byte
-	for _, r := range []SyncRecord{
-		{Harness: "deja", SessionID: "deja-note-claude-a18", Project: "p", Role: "user", Text: "[accepted] asked: raise the pool cap · outcome: raised (from claude:a18, 2026-08-04)"},
-		{Harness: "deja", SessionID: "deja-note-claude-a18", Project: "p", Role: "user", Text: "[rejected] made it worse (from claude:a18, 2026-08-04)"},
-	} {
-		b, err := json.Marshal(r)
-		if err != nil {
-			t.Fatal(err)
-		}
-		batch = append(batch, append(b, '\n')...)
-	}
-	if err := os.WriteFile(filepath.Join(exp, "deja-sync-x.jsonl"), batch, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	dir := filepath.Join(tmp, "index.db")
-	if _, err := Import(dir, exp); err != nil {
-		t.Fatal(err)
-	}
-
-	metas, err := AllMeta(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var found bool
-	for _, m := range metas {
-		if m.Harness != "deja" {
-			continue
-		}
-		found = true
-		if m.OrigID != "deja-note-claude-a18" {
-			t.Errorf("the imported note forgot what it was: OrigID = %q", m.OrigID)
-		}
-		if m.Lifecycle != "rejected" {
-			t.Errorf("the retraction did not travel: lifecycle = %q", m.Lifecycle)
-		}
-		if !IsPromotedNote(m.Harness, m.ID, m.OrigID) {
-			t.Errorf("an imported promoted note is not recognised as one: %s", m.ID)
-		}
-		s, ok, err := FindByPrefix(dir, m.ID)
-		if err != nil || !ok {
-			t.Fatalf("cannot read the imported note back: %v", err)
-		}
-		if len(s.Messages) != 2 {
-			t.Fatalf("got %d messages, want 2", len(s.Messages))
-		}
-		if got := s.Messages[0].Text; got[:10] != "[rejected]" {
-			t.Errorf("the note leads with %q, not the newest correction", got)
-		}
-	}
-	if !found {
-		t.Fatal("no imported note in the index")
-	}
-}
-
-// The state prefix is the only copy that crosses a machine boundary, so it has
-// to be read exactly: anything that is not one of deja's states is text, not a
-// state (#975).
-func TestNoteStateFromText(t *testing.T) {
-	for _, tc := range []struct {
-		in, state, note string
-		ok              bool
-	}{
-		{"[rejected] made it worse", "rejected", "made it worse", true},
-		{"[accepted] asked: … · outcome: …", "accepted", "asked: … · outcome: …", true},
-		{"[superseded] replaced by the other one", "superseded", "replaced by the other one", true},
-		{"[stale]", "stale", "", true},
-		{"[approved-by-ceo] not a state deja knows", "", "", false},
-		{"no bracket at all", "", "", false},
-		{"[]", "", "", false},
-		{"[unterminated", "", "", false},
-	} {
-		state, note, ok := noteStateFromText(tc.in)
-		if state != tc.state || note != tc.note || ok != tc.ok {
-			t.Errorf("noteStateFromText(%q) = (%q, %q, %v), want (%q, %q, %v)", tc.in, state, note, ok, tc.state, tc.note, tc.ok)
-		}
+	if meta.OrigID != "a18" {
+		t.Errorf("the rebuild dropped what the session was: OrigID = %q", meta.OrigID)
 	}
 }
 

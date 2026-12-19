@@ -70,7 +70,7 @@ func TestFindManyForCopyCheckMarathonAndFallbacks(t *testing.T) {
 			{Role: "user", Text: "follow", Time: t0.Add(time.Hour)},
 		},
 	}
-	noteID := model.PromotedNotePrefix + "note-1"
+	noteID := "deja-2026-09-20-note-1"
 	note := buildMarathonTestSession("deja", noteID, 135, t0)
 
 	writeCopyCheckTestIndex(t, dir, []model.Session{src, twin, copyS, note})
@@ -89,7 +89,7 @@ func TestFindManyForCopyCheckMarathonAndFallbacks(t *testing.T) {
 		t.Fatalf("shortOnly got=%v err=%v", shortOnly, err)
 	}
 
-	// Marathon + short + twin + promoted note path.
+	// Marathon + short + twin + deja note session path.
 	got, err := FindManyForCopyCheck(dir, []Identity{
 		{Harness: "claude", ID: "src-1"},
 		{Harness: "claude", ID: "twin-1"},
@@ -105,8 +105,8 @@ func TestFindManyForCopyCheckMarathonAndFallbacks(t *testing.T) {
 	if got[0].Messages[0].Text != got[1].Messages[0].Text {
 		t.Fatalf("expected identical copy-shape digest for twins: %q vs %q", got[0].Messages[0].Text, got[1].Messages[0].Text)
 	}
-	if len(got[3].Messages) != len(note.Messages) {
-		t.Fatalf("expected promoted note decoded in full (%d), got %d", len(note.Messages), len(got[3].Messages))
+	if got[3].Messages[0].Role != "summary" || !strings.HasPrefix(got[3].Messages[0].Text, "copy-shape:") {
+		t.Fatalf("expected marathon copy-shape summary for non-promoted note session, got %+v", got[3].Messages[0])
 	}
 
 	// Removing the offset table falls back cleanly to full decoding.
@@ -126,7 +126,7 @@ func TestFindForRecallConclusionsBranches(t *testing.T) {
 	longS := buildMarathonTestSession("claude", "long-1", 135, t0)
 	longS.Messages = append(longS.Messages, model.Message{Role: roleToolOutput, Text: "tool noise", Time: t0.Add(time.Hour)})
 	shortS := buildMarathonTestSession("claude", "short-1", 10, t0)
-	noteS := buildMarathonTestSession("deja", model.PromotedNotePrefix+"note-2", 135, t0)
+	noteS := buildMarathonTestSession("deja", "deja-2026-09-20-note-2", 135, t0)
 	writeCopyCheckTestIndex(t, dir, []model.Session{longS, shortS, noteS})
 
 	roles := map[string]bool{
@@ -161,15 +161,15 @@ func TestFindForRecallConclusionsBranches(t *testing.T) {
 		t.Fatalf("unexpected bounded result: users=%d msgs=%d conclusion=%v", userCount, len(bounded.Messages), foundConclusion)
 	}
 
-	// needAllChanges, longTurns <= 0, promoted note, quoted miss, short session, missing id.
+	// needAllChanges, longTurns <= 0, non-promoted note session, quoted miss, short session, missing id.
 	if s, ok, err := FindForRecallConclusions(dir, hitLong, quoted, 20, true, roles); err != nil || !ok || len(s.Messages) < len(longS.Messages)-1 {
 		t.Fatalf("needAllChanges fallback failed: ok=%v len=%d err=%v", ok, len(s.Messages), err)
 	}
 	if s, ok, err := FindForRecallConclusions(dir, hitLong, quoted, 0, false, roles); err != nil || !ok || len(s.Messages) < len(longS.Messages)-1 {
 		t.Fatalf("longTurns<=0 fallback failed: ok=%v len=%d err=%v", ok, len(s.Messages), err)
 	}
-	if s, ok, err := FindForRecallConclusions(dir, model.Session{Harness: noteS.Harness, ID: noteS.ID}, nil, 20, false, roles); err != nil || !ok || len(s.Messages) != len(noteS.Messages) {
-		t.Fatalf("promoted note fallback failed: ok=%v len=%d err=%v", ok, len(s.Messages), err)
+	if s, ok, err := FindForRecallConclusions(dir, model.Session{Harness: noteS.Harness, ID: noteS.ID}, nil, 20, false, roles); err != nil || !ok || len(s.Messages) != 135 {
+		t.Fatalf("non-promoted note session bounded lookup failed: ok=%v len=%d err=%v", ok, len(s.Messages), err)
 	}
 	if s, ok, err := FindForRecallConclusions(dir, hitLong, []string{"not-in-hit"}, 20, false, roles); err != nil || !ok || len(s.Messages) < len(longS.Messages)-1 {
 		t.Fatalf("quoted miss fallback failed: ok=%v len=%d err=%v", ok, len(s.Messages), err)

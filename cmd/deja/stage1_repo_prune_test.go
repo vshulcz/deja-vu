@@ -14,7 +14,6 @@ import (
 	"github.com/vshulcz/deja-vu/internal/index"
 	"github.com/vshulcz/deja-vu/internal/model"
 	"github.com/vshulcz/deja-vu/internal/search"
-	"github.com/vshulcz/deja-vu/internal/sources"
 )
 
 func initStage1GitRepo(t *testing.T, work string, files map[string]string) {
@@ -173,7 +172,7 @@ func TestStage1RepoAndPromoteRemoval(t *testing.T) {
 	}
 }
 
-func seedPromotedNote(t *testing.T, dir, prefix, state, noteText string) {
+func seedSessionLifecycle(t *testing.T, dir, prefix, state, noteText string) {
 	t.Helper()
 	if dir == "" {
 		dir = index.DefaultDir()
@@ -189,7 +188,7 @@ func seedPromotedNote(t *testing.T, dir, prefix, state, noteText string) {
 		t.Fatal(err)
 	}
 	if !ok {
-		t.Fatalf("seedPromotedNote: session %q not found in %s", prefix, dir)
+		t.Fatalf("seedSessionLifecycle: session %q not found in %s", prefix, dir)
 	}
 	if noteText == "" {
 		for _, m := range sess.Messages {
@@ -202,10 +201,7 @@ func seedPromotedNote(t *testing.T, dir, prefix, state, noteText string) {
 			noteText = sess.Title
 		}
 	}
-	if err := sources.AppendPromotedSourced(sess.Project, sess.Title, noteText, sess.Key(), state, nil, sess.Updated, time.Now().UTC()); err != nil {
-		t.Fatal(err)
-	}
-	if err := index.Ensure(dir, "", false, io.Discard); err != nil {
+	if err := index.SetSessionLifecycle(dir, sess.Key(), state, noteText, time.Now().UTC().Format("2006-01-02")); err != nil {
 		t.Fatal(err)
 	}
 }

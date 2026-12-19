@@ -3,7 +3,7 @@ package model
 import "testing"
 
 func TestRepoProjectSourceAndBareName(t *testing.T) {
-	s := Session{Project: RepoProjectPrefix + "acme/api"}
+	s := Session{Project: RepoOriginPrefix + "acme/api"}
 	s.SetSource("workstation")
 	if s.Source.Origin != "repo" || s.Source.Instance != "" {
 		t.Errorf("source = %+v", s.Source)

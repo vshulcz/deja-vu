@@ -478,19 +478,10 @@ func recurringErrorLine(dir string) string {
 	if err != nil {
 		return ""
 	}
-	// The line promises the agent will be told, and a settled wall is one it
-	// will not be told about (#5628).
-	settled := policy.LoadSettled()
-	var rows []frictionRow
-	for _, r := range scan.rows {
-		if !settled.Hides(r.id, r.started) {
-			rows = append(rows, r)
-		}
-	}
-	if len(rows) == 0 {
+	if len(scan.rows) == 0 {
 		return ""
 	}
-	r := rows[0]
+	r := scan.rows[0]
 	if r.n < index.FrictionMinSessions {
 		return ""
 	}

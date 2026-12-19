@@ -1534,7 +1534,7 @@ func TestRecallSaysWhenADecisionWasReverted(t *testing.T) {
 		t.Fatalf("nothing was promoted yet:\n%s", before)
 	}
 
-	seedPromotedNote(t, dir, "s1", "rejected", "the pin was reverted; pgbouncer 1.24 handles it natively")
+	seedSessionLifecycle(t, dir, "s1", "rejected", "the pin was reverted; pgbouncer 1.24 handles it natively")
 
 	got, err := recallText(dir, "prepared statements pgbouncer", "", 5, 4096)
 	if err != nil {
@@ -1565,7 +1565,7 @@ func TestAcceptedSessionsAreNotAnnotated(t *testing.T) {
 		`{"type":"assistant","sessionId":"s2","timestamp":"2026-01-02T03:05:05Z","message":{"role":"assistant","content":"Moved the job queue to Postgres advisory locks."}}`,
 	})
 	dir := index.DefaultDir()
-	seedPromotedNote(t, dir, "s2", "accepted", "Moved the job queue to Postgres advisory locks.")
+	seedSessionLifecycle(t, dir, "s2", "accepted", "Moved the job queue to Postgres advisory locks.")
 	got, err := recallText(dir, "queue losing messages", "", 5, 4096)
 	if err != nil {
 		t.Fatal(err)
@@ -1743,16 +1743,9 @@ func TestDemotedNote(t *testing.T) {
 // promoted from are one decision stored twice, and counting rows grew the
 // number with deja's storage rather than with what the reader did (#997).
 func TestDemotedNoteCountsDecisionsNotRows(t *testing.T) {
-	tmp := t.TempDir()
-	notes := filepath.Join(tmp, "notes.jsonl")
-	t.Setenv("DEJA_NOTES_FILE", notes)
-	body := `{"ts":"2026-08-04T10:00:00Z","project":"p","text":"rolled back","kind":"promoted","session":"claude:bad","state":"rejected","title":"pool cap"}` + "\n"
-	if err := os.WriteFile(notes, []byte(body), 0o644); err != nil {
-		t.Fatal(err)
-	}
 	hits := []search.Hit{
 		{Session: model.Session{ID: "bad", Harness: "claude", Project: "p"}, Lifecycle: "rejected"},
-		{Session: model.Session{ID: "deja-note-claude-bad", Harness: "deja", Project: "p"}, Lifecycle: "rejected"},
+		{Session: model.Session{ID: "bad", Harness: "claude", Project: "p"}, Lifecycle: "rejected"},
 		{Session: model.Session{ID: "good", Harness: "claude", Project: "p"}},
 	}
 	got := demotedNote(hits, demoteRejected(hits))
@@ -1761,13 +1754,9 @@ func TestDemotedNoteCountsDecisionsNotRows(t *testing.T) {
 	}
 
 	// Two decisions are still two.
-	body += `{"ts":"2026-08-04T11:00:00Z","project":"p","text":"also wrong","kind":"promoted","session":"claude:worse","state":"rejected","title":"ticker"}` + "\n"
-	if err := os.WriteFile(notes, []byte(body), 0o644); err != nil {
-		t.Fatal(err)
-	}
 	hits = append(hits[:2:2],
 		search.Hit{Session: model.Session{ID: "worse", Harness: "claude", Project: "p"}, Lifecycle: "rejected"},
-		search.Hit{Session: model.Session{ID: "deja-note-claude-worse", Harness: "deja", Project: "p"}, Lifecycle: "rejected"},
+		search.Hit{Session: model.Session{ID: "worse", Harness: "claude", Project: "p"}, Lifecycle: "rejected"},
 		search.Hit{Session: model.Session{ID: "good", Harness: "claude", Project: "p"}})
 	if got := demotedNote(hits, demoteRejected(hits)); !strings.Contains(got, "2 sessions you marked rejected are below") {
 		t.Errorf("two decisions were counted as %q", got)
@@ -1775,27 +1764,22 @@ func TestDemotedNoteCountsDecisionsNotRows(t *testing.T) {
 }
 
 func TestAttachBlameLifecyclesScopesAcceptedNoteToBlamedFile(t *testing.T) {
-	tmp := t.TempDir()
-	notes := filepath.Join(tmp, "notes.jsonl")
-	t.Setenv("DEJA_NOTES_FILE", notes)
-	body := `{"ts":"2026-08-26T10:00:00Z","project":"p","text":"Repository description starts with Search your past AI coding sessions.","kind":"promoted","session":"claude:m1","state":"accepted","title":"repo description"}` + "\n"
-	if err := os.WriteFile(notes, []byte(body), 0o644); err != nil {
-		t.Fatal(err)
-	}
 	unrelatedHits := []search.BlameHit{{
-		Session: model.Session{ID: "m1", Harness: "claude", Project: "p"},
+		Session: model.Session{
+			ID: "m1", Harness: "claude", Project: "p",
+			Lifecycle: "accepted", LifecycleNote: "Repository description starts with Search your past AI coding sessions.",
+		},
 	}}
 	attachBlameLifecycles("", unrelatedHits, search.BlameTarget{FullPath: "/work/p/internal/index/retrieval.go", Base: "retrieval.go", Stem: "retrieval"})
 	if unrelatedHits[0].Lifecycle != "" {
 		t.Fatalf("unrelated accepted note attached as standing decision on retrieval.go: %+v", unrelatedHits[0])
 	}
 
-	matchingBody := `{"ts":"2026-08-26T10:00:00Z","project":"p","text":"Keep retrieval.go ranking deterministic on ties.","kind":"promoted","session":"claude:m2","state":"accepted","title":"retrieval tie-break"}` + "\n"
-	if err := os.WriteFile(notes, []byte(matchingBody), 0o644); err != nil {
-		t.Fatal(err)
-	}
 	matchingHits := []search.BlameHit{{
-		Session: model.Session{ID: "m2", Harness: "claude", Project: "p"},
+		Session: model.Session{
+			ID: "m2", Harness: "claude", Project: "p",
+			Lifecycle: "accepted", LifecycleNote: "Keep retrieval.go ranking deterministic on ties.",
+		},
 	}}
 	attachBlameLifecycles("", matchingHits, search.BlameTarget{FullPath: "/work/p/internal/index/retrieval.go", Base: "retrieval.go", Stem: "retrieval"})
 	if matchingHits[0].Lifecycle != "accepted" {

@@ -243,8 +243,6 @@ func planWallSharesTerm(wallText string, steps [][]planIndexedTerm) bool {
 }
 
 func planWallClusters(manifest Manifest, keep func(SessionMeta) bool) []planWallCluster {
-	// A settled wall is not something to warn a plan about (#5628).
-	settled := policy.LoadSettled()
 	pol := policy.Load()
 	excluded := sources.ExcludedHarnesses()
 	byHash := map[uint64][]SessionMeta{}
@@ -262,7 +260,7 @@ func planWallClusters(manifest Manifest, keep func(SessionMeta) bool) []planWall
 
 	var clusters []planWallCluster
 	for hash, metas := range byHash {
-		if len(metas) < FrictionMinSessions || settled.Hides(WallHandle(hash), NewestStart(metas)) {
+		if len(metas) < FrictionMinSessions {
 			continue
 		}
 		sort.Slice(metas, func(i, j int) bool {

@@ -16,6 +16,7 @@ import (
 	"github.com/vshulcz/deja-vu/internal/jsonout"
 	"github.com/vshulcz/deja-vu/internal/policy"
 	"github.com/vshulcz/deja-vu/internal/query"
+	"github.com/vshulcz/deja-vu/internal/redact"
 	"github.com/vshulcz/deja-vu/internal/team"
 	"github.com/vshulcz/deja-vu/internal/usage"
 	"github.com/vshulcz/deja-vu/internal/vault"
@@ -170,15 +171,31 @@ func normalizeTeamCardPrefix(raw string) string {
 	return strings.TrimSpace(s)
 }
 
+func safeTeamSlice(items []string) []string {
+	out := make([]string, len(items))
+	for i, s := range items {
+		out[i] = redact.SafeForDisplay(s)
+	}
+	return out
+}
+
+func safeTeamFilePaths(files []team.FileRef) []string {
+	out := make([]string, len(files))
+	for i, f := range files {
+		out[i] = redact.SafeForDisplay(f.Path)
+	}
+	return out
+}
+
 func formatTeamCardSummary(c team.Card) string {
 	badge := index.FormatCardStatusBadge(c)
-	line := fmt.Sprintf("[team:%s|%s] %s (team:%s)", c.Kind, badge, c.Summary, c.ID)
+	line := fmt.Sprintf("[team:%s|%s] %s (team:%s)", redact.SafeForDisplay(c.Kind), badge, redact.SafeForDisplay(c.Summary), redact.SafeForDisplay(c.ID))
 	if c.TopicKey != "" {
-		line += fmt.Sprintf(" [topic:%s]", c.TopicKey)
+		line += fmt.Sprintf(" [topic:%s]", redact.SafeForDisplay(c.TopicKey))
 	}
 	if c.Stale {
 		if len(c.StaleFiles) > 0 {
-			line += " — stale relative to HEAD (" + strings.Join(c.StaleFiles, ", ") + ")"
+			line += " — stale relative to HEAD (" + strings.Join(safeTeamSlice(c.StaleFiles), ", ") + ")"
 		} else {
 			line += " — stale relative to HEAD"
 		}
@@ -196,41 +213,37 @@ func formatTeamLocalTS(raw string) string {
 			return t.In(time.Local).Format("2006-01-02 15:04 -0700")
 		}
 	}
-	return s
+	return redact.SafeForDisplay(s)
 }
 
 func formatTeamCardFull(c team.Card) string {
 	var b strings.Builder
 	badge := index.FormatCardStatusBadge(c)
-	fmt.Fprintf(&b, "[team:%s|%s] %s (team:%s)\n", c.Kind, badge, c.Summary, c.ID)
-	fmt.Fprintf(&b, "team: %s | project: %s | author: %s | updated: %s\n", c.TeamID, c.ProjectKey, c.Author, formatTeamLocalTS(c.UpdatedTS))
+	fmt.Fprintf(&b, "[team:%s|%s] %s (team:%s)\n", redact.SafeForDisplay(c.Kind), badge, redact.SafeForDisplay(c.Summary), redact.SafeForDisplay(c.ID))
+	fmt.Fprintf(&b, "team: %s | project: %s | author: %s | updated: %s\n", redact.SafeForDisplay(c.TeamID), redact.SafeForDisplay(c.ProjectKey), redact.SafeForDisplay(c.Author), formatTeamLocalTS(c.UpdatedTS))
 	if c.TopicKey != "" {
-		fmt.Fprintf(&b, "topic: %s\n", c.TopicKey)
+		fmt.Fprintf(&b, "topic: %s\n", redact.SafeForDisplay(c.TopicKey))
 	}
 	if len(c.Confirmations) > 0 {
-		fmt.Fprintf(&b, "confirmations: %s\n", strings.Join(c.Confirmations, ", "))
+		fmt.Fprintf(&b, "confirmations: %s\n", strings.Join(safeTeamSlice(c.Confirmations), ", "))
 	}
 	if c.TTLDays > 0 {
 		fmt.Fprintf(&b, "ttl_days: %d\n", c.TTLDays)
 	}
 	if len(c.Files) > 0 {
-		paths := make([]string, 0, len(c.Files))
-		for _, f := range c.Files {
-			paths = append(paths, f.Path)
-		}
-		fmt.Fprintf(&b, "files: %s\n", strings.Join(paths, ", "))
+		fmt.Fprintf(&b, "files: %s\n", strings.Join(safeTeamFilePaths(c.Files), ", "))
 	}
 	if len(c.Commands) > 0 {
-		fmt.Fprintf(&b, "commands: %s\n", strings.Join(c.Commands, " ; "))
+		fmt.Fprintf(&b, "commands: %s\n", strings.Join(safeTeamSlice(c.Commands), " ; "))
 	}
 	if c.Stale {
 		if len(c.StaleFiles) > 0 {
-			fmt.Fprintf(&b, "warning: file changed in HEAD since card was written (%s)\n", strings.Join(c.StaleFiles, ", "))
+			fmt.Fprintf(&b, "warning: file changed in HEAD since card was written (%s)\n", strings.Join(safeTeamSlice(c.StaleFiles), ", "))
 		} else {
 			b.WriteString("warning: referenced file changed in HEAD since card was written\n")
 		}
 	}
-	if body := strings.TrimSpace(c.Body); body != "" {
+	if body := strings.TrimSpace(redact.SafeForDisplay(c.Body)); body != "" {
 		b.WriteByte('\n')
 		b.WriteString(body)
 		b.WriteByte('\n')
@@ -1226,7 +1239,7 @@ func runTeamQueueIn(dir string, args []string, stdin io.Reader, stdout io.Writer
 		var b strings.Builder
 		fmt.Fprintf(&b, "team %s queue (%d pending):\n", entry.ID, len(events))
 		for i, ev := range events {
-			fmt.Fprintf(&b, "%d. [%s] %s (team:%s)\n", i+1, ev.Kind, ev.Summary, ev.ID)
+			fmt.Fprintf(&b, "%d. [%s] %s (team:%s)\n", i+1, redact.SafeForDisplay(ev.Kind), redact.SafeForDisplay(ev.Summary), redact.SafeForDisplay(ev.ID))
 		}
 		return writeTeamText(stdout, b.String(), framed)
 

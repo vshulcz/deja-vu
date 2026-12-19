@@ -336,25 +336,8 @@ func (imp *importer) sessionMeta(sr SyncRecord, key, importID, origID, text stri
 		meta.Updated = sr.Time
 	}
 	imp.noteTitle(&meta, key, sr, text)
-	// A promoted note carries its state in the text: "[rejected] …".
-	// The states themselves live in the other machine's notes.jsonl,
-	// which never travels, so without reading them here a decision
-	// retracted there reads as accepted on this machine (#975).
-	//
-	// The state the sender filed wins over the line's own. The date is
-	// the filing day in UTC; a batch from before the fields has only
-	// the evidence time, taken as its UTC day so every peer and every
-	// rebuild store the same string (#5053). Read from the redacted
-	// text: the note lands in the manifest.
-	if model.IsPromotedNoteID(origID) {
-		if st, note, at, ok := carriedNoteState(sr); ok {
-			meta.Lifecycle, meta.LifecycleNote, meta.LifecycleAt = st, note, at
-		} else if st, note, ok := noteStateFromText(text); ok {
-			meta.Lifecycle, meta.LifecycleNote = st, note
-			if !sr.Time.IsZero() {
-				meta.LifecycleAt = sr.Time.UTC().Format(lifecycleDay)
-			}
-		}
+	if st, note, at, ok := carriedLifecycleState(sr); ok {
+		meta.Lifecycle, meta.LifecycleNote, meta.LifecycleAt = st, note, at
 	}
 	return meta
 }

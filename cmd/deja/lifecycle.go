@@ -3,10 +3,9 @@ package main
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
-	"maps"
 	"os"
-	"path/filepath"
 	"slices"
 	"sort"
 	"strconv"
@@ -19,34 +18,13 @@ import (
 	"github.com/vshulcz/deja-vu/internal/policy"
 	"github.com/vshulcz/deja-vu/internal/search"
 	"github.com/vshulcz/deja-vu/internal/sources"
+	"github.com/vshulcz/deja-vu/internal/vault"
 )
 
 const (
 	lifecycleRejected   = model.LifecycleRejected
 	lifecycleSuperseded = model.LifecycleSuperseded
 	lifecycleStale      = model.LifecycleStale
-)
-
-// promotedNoteID returns the id a promoted note has on the machine that made
-// it: after a sync the local id is imported-<hash>, and every rule written for
-// notes keys on the deja-note- shape (#975).
-func promotedNoteID(s model.Session) string {
-	return s.PromotedNoteID()
-}
-
-const notesLifecycleMemoMax = 16
-
-var (
-	promotedNotesMemoMu    sync.Mutex
-	promotedNotesMemoStamp string
-	promotedNotesMemo      []sources.PromotedNote
-
-	promotedLifecyclesMemoMu    sync.Mutex
-	promotedLifecyclesMemoStamp string
-	promotedLifecyclesMemo      map[string]sources.Lifecycle
-
-	importedLifecyclesMemoMu sync.Mutex
-	importedLifecyclesMemo   = map[string]map[string]sources.Lifecycle{}
 )
 
 func notesFileStamp(path string) string {
@@ -72,149 +50,110 @@ func notesCacheStamp() string {
 	return personal + ":" + notesFileStamp(personal)
 }
 
-func cachedPromotedNotes() []sources.PromotedNote {
-	stamp := notesCacheStamp()
-	promotedNotesMemoMu.Lock()
-	if promotedNotesMemoStamp == stamp && promotedNotesMemo != nil {
-		out := slices.Clone(promotedNotesMemo)
-		promotedNotesMemoMu.Unlock()
-		return out
-	}
-	promotedNotesMemoMu.Unlock()
+var (
+	personalNotesMemoMu    sync.Mutex
+	personalNotesMemoStamp string
+	personalNotesMemo      []model.Session
+)
 
-	notes := sources.LoadPromotedNotes()
-	promotedNotesMemoMu.Lock()
-	promotedNotesMemoStamp = stamp
-	promotedNotesMemo = slices.Clone(notes)
-	if promotedNotesMemo == nil {
-		promotedNotesMemo = []sources.PromotedNote{}
-	}
-	promotedNotesMemoMu.Unlock()
-	return slices.Clone(notes)
+func clearPersonalNotesMemo() {
+	personalNotesMemoMu.Lock()
+	personalNotesMemoStamp = ""
+	personalNotesMemo = nil
+	personalNotesMemoMu.Unlock()
 }
 
-func cachedPromotedLifecycles() map[string]sources.Lifecycle {
-	stamp := notesCacheStamp()
-	promotedLifecyclesMemoMu.Lock()
-	if promotedLifecyclesMemoStamp == stamp && promotedLifecyclesMemo != nil {
-		out := maps.Clone(promotedLifecyclesMemo)
-		promotedLifecyclesMemoMu.Unlock()
-		return out
-	}
-	promotedLifecyclesMemoMu.Unlock()
-
-	states := sources.PromotedLifecycles()
-	promotedLifecyclesMemoMu.Lock()
-	promotedLifecyclesMemoStamp = stamp
-	promotedLifecyclesMemo = maps.Clone(states)
-	if promotedLifecyclesMemo == nil {
-		promotedLifecyclesMemo = map[string]sources.Lifecycle{}
-	}
-	promotedLifecyclesMemoMu.Unlock()
-	return maps.Clone(states)
-}
-
-// importedLifecycles maps a source session key ("claude:src1") to the state of
-// a promoted note about it that arrived by sync. The note travels and keeps
-// its original id; the notes.jsonl holding the states does not travel at all,
-// so on the receiving machine the index is the only place the link survives.
-func importedLifecycles(dir string) map[string]sources.Lifecycle {
-	pol := policy.Load()
-	polPath := policy.Path()
-	key := strings.Join([]string{
-		dir,
-		fileStatStamp(filepath.Join(dir, "manifest.gob")),
-		polPath,
-		notesFileStamp(polPath),
-		os.Getenv("DEJA_AUTORECALL_LOCAL_ONLY"),
-		os.Getenv("DEJA_EXCLUDE_HARNESSES"),
-		activeClientForPolicy(),
-	}, "\x00")
-	importedLifecyclesMemoMu.Lock()
-	if cached, ok := importedLifecyclesMemo[key]; ok {
-		out := maps.Clone(cached)
-		importedLifecyclesMemoMu.Unlock()
-		return out
-	}
-	importedLifecyclesMemoMu.Unlock()
-
-	metas, err := index.AllMetaShared(dir)
-	if err != nil {
+func clonePersonalNotes(ss []model.Session) []model.Session {
+	if ss == nil {
 		return nil
 	}
-	out := map[string]sources.Lifecycle{}
+	out := make([]model.Session, len(ss))
+	for i, s := range ss {
+		s.Messages = slices.Clone(s.Messages)
+		out[i] = s
+	}
+	return out
+}
+
+func cachedPersonalNotes() []model.Session {
+	if vault.IsLocked("") {
+		clearPersonalNotesMemo()
+		return nil
+	}
+	stamp := notesCacheStamp()
+	personalNotesMemoMu.Lock()
+	if personalNotesMemoStamp == stamp && personalNotesMemo != nil {
+		out := clonePersonalNotes(personalNotesMemo)
+		personalNotesMemoMu.Unlock()
+		return out
+	}
+	personalNotesMemoMu.Unlock()
+
+	notes, err := sources.ParseNotesFile(sources.NotesFile())
+	if err != nil {
+		if !errors.Is(err, os.ErrNotExist) {
+			clearPersonalNotesMemo()
+			return nil
+		}
+		notes = []model.Session{}
+	}
+	personalNotesMemoMu.Lock()
+	personalNotesMemoStamp = stamp
+	personalNotesMemo = clonePersonalNotes(notes)
+	personalNotesMemoMu.Unlock()
+	return clonePersonalNotes(notes)
+}
+
+// lifecycleResolver resolves the effective decision lifecycle directly from
+// the session's own indexed lifecycle fields.
+type lifecycleResolver struct {
+	dir    string
+	byKey  map[string]index.SessionMeta
+	loaded bool
+}
+
+func newLifecycleResolver(dir string) *lifecycleResolver {
+	return &lifecycleResolver{dir: dir}
+}
+
+func (r *lifecycleResolver) load() {
+	if r.loaded || r.dir == "" {
+		return
+	}
+	r.loaded = true
+	pol := policy.Load()
+	metas, err := index.AllMetaShared(r.dir)
+	if err != nil {
+		return
+	}
 	for _, m := range metas {
 		if m.Lifecycle == "" || !metaVisible(pol, "", m) {
 			continue
 		}
-		srcKey, ok := m.PromotedNoteSourceKey()
-		if !ok {
-			continue
+		if r.byKey == nil {
+			r.byKey = make(map[string]index.SessionMeta)
 		}
-		at, _ := time.Parse("2006-01-02", m.LifecycleAt)
-		if prev, exists := out[srcKey]; exists && prev.At.After(at) {
-			continue
+		r.byKey[m.Key()] = m
+		if m.OrigID != "" {
+			r.byKey[model.SessionKey(m.Harness, m.OrigID)] = m
 		}
-		out[srcKey] = sources.Lifecycle{
-			State: m.Lifecycle, Note: m.LifecycleNote, At: at,
-		}
-	}
-
-	importedLifecyclesMemoMu.Lock()
-	if len(importedLifecyclesMemo) >= notesLifecycleMemoMax {
-		clear(importedLifecyclesMemo)
-	}
-	importedLifecyclesMemo[key] = maps.Clone(out)
-	importedLifecyclesMemoMu.Unlock()
-	return out
-}
-
-// lifecycleResolver resolves the effective decision lifecycle for sessions by
-// combining local/repo promoted notes, the session's own indexed lifecycle
-// (#975), and synced promoted notes in the index (#1051).
-type lifecycleResolver struct {
-	dir           string
-	states        map[string]sources.Lifecycle
-	imported      map[string]sources.Lifecycle
-	importedReady bool
-}
-
-func newLifecycleResolver(dir string) *lifecycleResolver {
-	return &lifecycleResolver{
-		dir:    dir,
-		states: cachedPromotedLifecycles(),
 	}
 }
 
-func (r *lifecycleResolver) resolve(s model.Session) (state, note, at string, isNote, ok bool) {
-	key := s.Key()
-	if src, okSrc := s.PromotedNoteSourceKey(); okSrc {
-		isNote = true
-		key = src
+func (r *lifecycleResolver) resolve(s model.Session) (state, note, at string, ok bool) {
+	if s.Lifecycle != "" {
+		return s.Lifecycle, s.LifecycleNote, s.LifecycleAt, true
 	}
-	lc, found := r.states[key]
-	if !found && s.OrigID != "" {
-		lc, found = r.states[s.OrigKey()]
+	r.load()
+	if m, found := r.byKey[s.Key()]; found && m.Lifecycle != "" {
+		return m.Lifecycle, m.LifecycleNote, m.LifecycleAt, true
 	}
-	if !found || lc.State == "" {
-		if s.Lifecycle != "" {
-			return s.Lifecycle, s.LifecycleNote, s.LifecycleAt, isNote, true
-		}
-		if !r.importedReady && r.dir != "" {
-			r.imported, r.importedReady = importedLifecycles(r.dir), true
-		}
-		lc, found = r.imported[key]
-		if !found && s.OrigID != "" {
-			lc, found = r.imported[s.OrigKey()]
-		}
-		if !found || lc.State == "" {
-			return "", "", "", isNote, false
+	if s.OrigID != "" {
+		if m, found := r.byKey[s.OrigKey()]; found && m.Lifecycle != "" {
+			return m.Lifecycle, m.LifecycleNote, m.LifecycleAt, true
 		}
 	}
-	if !lc.At.IsZero() {
-		at = lc.At.Format("2006-01-02")
-	}
-	return lc.State, lc.Note, at, isNote, true
+	return "", "", "", false
 }
 
 // attachLifecycles marks hits whose decision was later rejected, superseded or
@@ -236,7 +175,7 @@ func attachLifecycles(dir string, hits []search.Hit) {
 	r := newLifecycleResolver(dir)
 	for i := range hits {
 		h := &hits[i]
-		state, note, at, _, ok := r.resolve(h.Session)
+		state, note, at, ok := r.resolve(h.Session)
 		if !ok || state == model.LifecycleAccepted {
 			continue
 		}
@@ -342,10 +281,6 @@ func demotedNote(hits []search.Hit, moved int) string {
 	if moved == 0 {
 		return ""
 	}
-	// One decision, not one row: a rejected note and the transcript it was
-	// promoted from are both demoted, and counting rows told the reader they
-	// had marked two sessions when they marked one (#997).
-	notes := promotedNoteSources()
 	seen := map[string]bool{}
 	n, elsewhere := 0, 0
 	for _, h := range hits {
@@ -353,9 +288,6 @@ func demotedNote(hits []search.Hit, moved int) string {
 			continue
 		}
 		key := h.Session.Key()
-		if src, ok := notes[h.Session.ID]; ok {
-			key = src
-		}
 		if seen[key] {
 			continue
 		}
@@ -405,7 +337,7 @@ func attachBlameLifecycles(dir string, hits []search.BlameHit, target search.Bla
 	r := newLifecycleResolver(dir)
 	for i := range hits {
 		h := &hits[i]
-		state, note, at, isNote, ok := r.resolve(h.Session)
+		state, note, at, ok := r.resolve(h.Session)
 		if !ok {
 			continue
 		}
@@ -419,7 +351,7 @@ func attachBlameLifecycles(dir string, hits []search.BlameHit, target search.Bla
 		// marathon session that touched a hundred files and promoted one note
 		// about the repository description otherwise claims that note as the
 		// standing decision of every file it touched (#3451).
-		if state == model.LifecycleAccepted && !isNote && note != "" && target.FullPath != "" && !mentionsFile(target.FullPath, note) {
+		if state == model.LifecycleAccepted && note != "" && target.FullPath != "" && !mentionsFile(target.FullPath, note) {
 			continue
 		}
 		h.Lifecycle, h.LifecycleNote, h.LifecycleAt = state, note, at

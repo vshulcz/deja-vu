@@ -265,7 +265,6 @@ func exportRecordsState(dir, outDir, peer string, full, relay bool) (int, Export
 	// that work never syncs again, because the source resumes from a point
 	// beyond it. Held records are not sent, and they are not settled either.
 	heldFrom := map[string]int64{}
-	var noteStates map[string]sources.Lifecycle
 	dead := readTombstonesAt(dir)
 	err = eachRecord(filepath.Join(dir, "records.bin"), tablesFromManifest(m), func(r Record) {
 		// What arrived by sync travels on rather than stopping here. A machine
@@ -343,8 +342,11 @@ func exportRecordsState(dir, outDir, peer string, full, relay bool) (int, Export
 		if meta.IsSpawned() {
 			rec.Kind = syncName(meta.Kind)
 		}
-		if meta.Harness == model.NotesHarness && model.IsPromotedNoteID(sessionID) {
-			exportNoteLifecycle(&rec, meta, sessionID, relayed, &noteStates)
+		if meta.Lifecycle != "" {
+			note, _ := redact.Text(meta.LifecycleNote)
+			rec.Lifecycle = syncName(meta.Lifecycle)
+			rec.LifecycleNote = syncName(note)
+			rec.LifecycleAt = syncName(meta.LifecycleAt)
 		}
 		bySource[source] = append(bySource[source], rec)
 		touched[wk] = true
@@ -382,24 +384,6 @@ func exportNames(meta SessionMeta, relayed bool, self string) (project, sessionI
 		}
 	}
 	return project, sessionID, origin
-}
-
-// exportNoteLifecycle puts a promoted note's state on the record that carries it.
-func exportNoteLifecycle(rec *SyncRecord, meta SessionMeta, sessionID string, relayed bool, noteStates *map[string]sources.Lifecycle) {
-	if relayed {
-		rec.Lifecycle, rec.LifecycleNote, rec.LifecycleAt = syncName(meta.Lifecycle), syncName(meta.LifecycleNote), syncName(meta.LifecycleAt)
-		return
-	}
-	if *noteStates == nil {
-		*noteStates = promotedStatesByNoteID()
-	}
-	if lc, ok := (*noteStates)[sessionID]; ok {
-		note, _ := redact.Text(lc.Note)
-		rec.Lifecycle, rec.LifecycleNote = syncName(lc.State), syncName(note)
-		if !lc.At.IsZero() {
-			rec.LifecycleAt = syncName(lc.At.UTC().Format(lifecycleDay))
-		}
-	}
 }
 
 // advanceExportWatermark moves a source's next watermark and boundary set

@@ -141,9 +141,7 @@ func TestSynchronousHooksAreReadOnlyAndNeverWalkStores(t *testing.T) {
 	}
 
 	allowedHookSourcesLoad := map[string]bool{
-		"LoadPromotedNotes":    true,
 		"LoadNotes":            true,
-		"LoadRepoMemory":       true,
 		"LoadClaudeAutoMemory": true,
 	}
 

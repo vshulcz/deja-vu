@@ -190,7 +190,7 @@ func TestGuidance0260OwnedDropIns(t *testing.T) {
 		if _, err := captureRun(t, "install", "continue", "--no-index"); err != nil {
 			t.Fatal(err)
 		}
-		if b, _ := os.ReadFile(rulePath); !strings.Contains(string(b), "`wip`") {
+		if b, _ := os.ReadFile(rulePath); !strings.Contains(string(b), "`review`") || strings.Contains(string(b), "`wip`") {
 			t.Fatalf("continue v0.25.6 drop-in did not upgrade: %q", b)
 		}
 

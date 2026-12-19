@@ -2,7 +2,7 @@
 
 ## Store and files
 
-aider appends Markdown to `.aider.chat.history.md` at the git root it runs in (the launch directory outside a repo), so `~/.aider.chat.history.md` exists only for a launch from home; `AIDER_CHAT_HISTORY_FILE` relocates it. deja reads the home file, `AIDER_CHAT_HISTORY_FILE`, every project `deja aider` has started aider in (listed in `~/.config/deja/aider-projects`), and each directory in the platform path-list variable `DEJA_AIDER_ROOTS`, to two levels below each root.
+aider appends Markdown to `.aider.chat.history.md` at the git root it runs in (the launch directory outside a repo), so `~/.aider.chat.history.md` exists only for a launch from home; `AIDER_CHAT_HISTORY_FILE` relocates it. deja reads the home file, `AIDER_CHAT_HISTORY_FILE`, every project listed in `~/.config/deja/aider-projects`, and each directory in the platform path-list variable `DEJA_AIDER_ROOTS`, to two levels below each root.
 
 One history file contains multiple sessions. A session begins with:
 

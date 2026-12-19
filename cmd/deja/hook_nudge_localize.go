@@ -12,6 +12,7 @@ import (
 	"github.com/vshulcz/deja-vu/internal/index"
 	"github.com/vshulcz/deja-vu/internal/policy"
 	"github.com/vshulcz/deja-vu/internal/prompt"
+	"github.com/vshulcz/deja-vu/internal/search"
 )
 
 func symbolBriefAlreadyCoversTarget(sbLine, locLine string) bool {
@@ -1091,7 +1092,7 @@ func addPromptIdentifierTaskWords(
 ) {
 	for _, tok := range identifierTokens(asked) {
 		low := strings.ToLower(tok)
-		if len(low) < 5 || projSelf[low] || workflowMetaWords[low] || isAllDigitsWord(low) {
+		if len(low) < 5 || projSelf[low] || workflowMetaWords[low] || search.IsAllDigitsWord(low) {
 			continue
 		}
 		rareStruct := (idx.declDF[low] >= 1 && idx.declDF[low] <= 3) || (idx.stemDF[low] >= 1 && idx.stemDF[low] <= 3)

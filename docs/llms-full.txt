@@ -42,8 +42,8 @@ npx skills add vshulcz/deja-vu
 Read-only inspection before installing anything:
 
 ```sh
-npx @vshulcz/deja-vu stats --no-index --card
-npx @vshulcz/deja-vu audit
+npx @vshulcz/deja-vu stats --no-index
+npx @vshulcz/deja-vu doctor --secrets
 ```
 
 ---
@@ -56,12 +56,13 @@ Running `deja install` or `deja install --auto` registers one stdio MCP server n
 | :--- | :--- |
 | `recall` | Search past sessions across all 53 agents (returns dense excerpts under about 4 KB per tool call). |
 | `context` | Return a structured markdown digest of the top matching session (code edits, problem, decision, outcome). |
-| `blame` | Show prior sessions that modified or discussed a given file path (optionally `file:line`). |
+| `blame` | Show prior sessions that modified or discussed a given file path (optionally `file:line`), or trace commit origin (`git` rev/range). |
 | `fix` | Given a failing command error string, return the command that followed that same error and did not recur. |
 | `how` | Show exact project build, test, or deploy commands actually run in past sessions on this machine. |
-| `orient` | Summarize common project commands and frequently edited files for onboarding into a repository. |
-| `remember` | Persist a durable decision (or `.deja/memory.jsonl` entry via `project: "repo:"`), redacted at write time. |
-| `handoff` | Build or retrieve a structured cross-agent continuation packet (goal, decisions, changed files, passing checks, remaining work). |
+| `orient` | Summarize common project commands, frequently edited files, and verified `deja team` cards for onboarding into a repository. |
+| `review` | Summarize history notes, prior decisions, and verified `deja team` cards for files changed in a rev/range. |
+| `remember` | Persist a durable local decision or a shared team card (`scope: "team"`, `kind`, `topic`, `body`), redacted at write time. |
+| `handoff` | Build or retrieve a structured cross-agent continuation packet (goal, decisions, changed files, passing checks, remaining work); falls back to the latest project stop point. |
 
 ### Manual MCP Configurations
 
@@ -114,7 +115,7 @@ Passive MCP tools only fire when a model decides to call them. Measured over 18 
 
 | Hook Event | Subcommand | What it injects & size bound |
 | :--- | :--- | :--- |
-| `SessionStart` | `deja hook-context` | Project standing decisions, `.deja/memory.jsonl`, and active error walls (`<= 2 KB`). Re-fires after compaction (`source: "compact"`). |
+| `SessionStart` | `deja hook-context` | Project standing decisions, verified `deja team` digest, and active error walls (`<= 2 KB`). Re-fires after compaction (`source: "compact"`). |
 | `UserPromptSubmit` (`beforeSubmitPrompt` in Cursor) | `deja hook-prompt` | Recalls prior solved work matching identifiers, file paths, or phrases in the prompt (`<= 1,536 bytes per prompt`). Prints receipt naming source agent and age. |
 | `PreToolUse` (`preToolUse` in Cursor) | `deja hook-tool` | Names prior decisions, warnings, or working flags for the target file or shell command (`Bash`, `Edit`, `Write`, `apply_patch`, `Task`/`Agent`, etc.). |
 | `PostToolUse` & `PostToolUseFailure` | `deja hook-tool-after` | When a shell command exits non-zero or errors, injects the verified remedy command that previously resolved that error in this repo. |
@@ -134,10 +135,13 @@ Config files wired by `deja install`:
 
 ```sh
 deja remember "staging webhook receiver rejects payloads above 1 MB" --tag gotcha
+deja remember "keep one delivery id per webhook event" --scope team --kind decision --topic webhooks/idempotency
+deja team init git@git.example.com:eng/deja-team.git
 deja rules candidates         # inspect correction turns for promotion to rules.md
 ```
 
-- Stored alongside personal index metadata, redacted at ingest time, and synced between your machines via `deja sync ssh`.
+- Local notes are stored alongside personal index metadata, redacted at ingest time, and synced between your machines via `deja sync ssh`.
+- Team cards sync through conflict-free per-member JSONL shards in an isolated Git repository outside your project working tree (`deja team init`, `deja team join`, `deja team sync`).
 - Searchable on demand via hooks, `deja recall`, and the MCP `deja` tool without polluting every turn's system prompt.
 
 ### Common 2026 Agent Memory & Config Failure Modes Solved by `deja`
@@ -195,7 +199,7 @@ Measured with `deja` 0.23.2 against six competing tools (`docs/guide/day-zero.ht
 
 | Command | Action |
 | :--- | :--- |
-| `deja` | Interactive terminal search across uncommitted-file sessions, project history, and Deleted chats (`r` resume, `o` handoff, `/` search, `tab` switch scope). |
+| `deja` | Interactive terminal search across project history, all projects, Team cards, and Deleted chats (`r` resume, `o` handoff, `/` search, `tab` switch scope, `v`/`x` verify/retract on Team). |
 | `deja "<query>"` | Search local history from the shell (`codex:`, `yesterday`, `week`, `in:<project>`). |
 | `deja search --sort date` | Search transcripts sorted by recency. |
 | `deja install --auto` | Wire MCP + lifecycle hooks across all detected coding agents and run initial index. |
@@ -203,9 +207,10 @@ Measured with `deja` 0.23.2 against six competing tools (`docs/guide/day-zero.ht
 | `deja handoff --to <agent>` | Transfer active goal, decisions, files, checks, and open work to another agent (`codex`, `claude`, `cursor`, `opencode`). |
 | `deja restore <path>` | Recover pre-commit code modified or overwritten in a past agent session. |
 | `deja blame <file>:<line>` | Trace which agent session introduced or changed a line (or commit attribution). |
-| `deja orient` / `deja handoff --json` | Print project orientation (recent commands & files) or active stop-point packet. |
+| `deja orient` / `deja review` | Print project orientation (commands, files, team cards) or history notes for a rev/range. |
 | `deja how "<cmd>"` / `deja fix "<err>"` | Query previously successful flags for a command or verified fix after an error. |
-| `deja remember "<fact>" --tag <t>` | Add a durable project note (`--tag` boosts matching queries). |
+| `deja remember "<fact>" --tag <t>` | Add a durable local note (`--scope team` writes a shared `deja team` card). |
+| `deja team <subcmd>` | Share redacted team memory via isolated per-member Git shards (`init`, `join`, `sync`, `import-repo`). |
 | `deja sync ssh` | Sync transcripts/decisions between your machines over SSH with no server. |
 | `deja stats` | View index telemetry, project breakdown, and redaction summary (`--redaction --json`). |
 | `deja secrets` / `deja delete <id>` | Scan transcripts for plaintext secrets or remove specific entries from index/disk. |

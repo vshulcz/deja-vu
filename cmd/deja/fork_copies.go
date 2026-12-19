@@ -14,7 +14,6 @@ import (
 
 	"github.com/vshulcz/deja-vu/internal/index"
 	"github.com/vshulcz/deja-vu/internal/model"
-	"github.com/vshulcz/deja-vu/internal/query"
 	"github.com/vshulcz/deja-vu/internal/search"
 	"github.com/vshulcz/deja-vu/internal/sources"
 )
@@ -550,15 +549,6 @@ func normDedupTextRunes(s string) (string, int, bool) {
 	return raw, runes, truncated
 }
 
-func normDedupText(s string) (string, bool) {
-	norm, _, truncated := normDedupTextRunes(s)
-	return norm, truncated
-}
-
-func migratedIDMatches(a, b model.Session) bool {
-	return matchMigratedIDPair(a.ID, b.ID) || matchMigratedIDPair(b.ID, a.ID)
-}
-
 func migratedOriginSeg(id string) string {
 	ml := strings.ToLower(strings.TrimSpace(id))
 	if ml == "" || !strings.Contains(ml, "_mig_") {
@@ -579,51 +569,6 @@ func matchMigratedIDPair(migID, origID string) bool {
 	seg := migratedOriginSeg(migID)
 	ol := strings.ToLower(strings.TrimSpace(origID))
 	return seg != "" && ol != "" && strings.HasPrefix(ol, seg)
-}
-
-func distinctMigratedOrigins(aID, bID string) bool {
-	segA := migratedOriginSeg(aID)
-	segB := migratedOriginSeg(bID)
-	if segA == "" || segB == "" {
-		return false
-	}
-	return !strings.HasPrefix(segA, segB) && !strings.HasPrefix(segB, segA)
-}
-
-func hasExplicitLineageLink(a, b model.Session) bool {
-	if migratedIDMatches(a, b) {
-		return true
-	}
-	if a.OrigID != "" && (a.OrigID == b.ID || a.OrigID == b.OrigID) {
-		return true
-	}
-	if b.OrigID != "" && b.OrigID == a.ID {
-		return true
-	}
-	if a.Parent != "" && (a.Parent == b.ID || a.Parent == b.Parent) {
-		return true
-	}
-	if b.Parent != "" && b.Parent == a.ID {
-		return true
-	}
-	return false
-}
-
-func sameSessionLineage(a, b model.Session) bool {
-	if a.Harness == b.Harness && a.ID == b.ID {
-		return false
-	}
-	if hasExplicitLineageLink(a, b) || search.CopyOf(a, b) || search.CopyOf(b, a) {
-		return true
-	}
-	if distinctMigratedOrigins(a.ID, b.ID) {
-		return false
-	}
-	sameProject := a.Project == b.Project ||
-		query.ProjectMatches(a.Project, a.From, b.Project) ||
-		query.ProjectMatches(b.Project, b.From, a.Project)
-	return sameProject && !a.Started.IsZero() && !b.Started.IsZero() &&
-		a.Started.Truncate(time.Second).Equal(b.Started.Truncate(time.Second))
 }
 
 const maxLineageFullReads = 32

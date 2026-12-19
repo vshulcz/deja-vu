@@ -1,15 +1,12 @@
 package main
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"strings"
 
 	"github.com/vshulcz/deja-vu/internal/index"
-	"github.com/vshulcz/deja-vu/internal/proc"
 )
 
 // helpEntry is one command as `deja help` lists it and as `deja <cmd> --help`
@@ -30,9 +27,6 @@ type helpEntry struct {
 	examples []string
 	// group is the heading the command is listed under.
 	group string
-	// toolHelp: `deja <cmd> --help` belongs to the program the command starts,
-	// so only `deja help <cmd>` answers it.
-	toolHelp bool
 }
 
 const (
@@ -233,7 +227,7 @@ var helpEntries = []helpEntry{
 		usage:    []string{"deja version"},
 		desc:     "print the version",
 		examples: []string{"deja version"}},
-	{name: "bench", group: groupSetup,
+	{name: "bench",
 		usage: []string{
 			"deja bench recall|context|prompt|block|ingest|read [--json] [--seed n]",
 			"deja bench experience|blame|how|fix [--json] [--seed n]",
@@ -323,26 +317,6 @@ func usageError(name string) error {
 		return errors.New("usage: deja " + name)
 	}
 	return errors.New("usage: " + e.usage[0])
-}
-
-// toolOwnsHelp reports whether `deja <name> --help` belongs to the program the
-// command starts rather than to deja.
-func toolOwnsHelp(name string) bool {
-	e, ok := helpEntryFor(name)
-	return ok && e.toolHelp
-}
-
-// runToolHelp hands a help request to the tool itself, the command name being
-// the binary's. Without the recall a real run prepares: a help page starts no
-// session, so nothing is written for one.
-func runToolHelp(name string, rest []string) error {
-	bin, err := exec.LookPath(name)
-	if err != nil {
-		return fmt.Errorf("%s is not on PATH: %w — `deja help %s` is deja's page for it", name, err, name)
-	}
-	cmd := proc.InteractiveCommandContext(context.Background(), bin, rest...)
-	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
-	return cmd.Run()
 }
 
 // searchFlagRows are the flags of the bare query, in the same column as the

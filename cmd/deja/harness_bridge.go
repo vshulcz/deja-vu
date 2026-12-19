@@ -286,17 +286,6 @@ func runJSONSpec(spec *harness.JSONMCPSpec, uninstall bool) (installResult, erro
 	}, nil
 }
 
-func runTOMLMCPSpec(path, header, block string, legacyKeys []string, uninstall bool) (installResult, error) {
-	ops, _, _ := newCmdHarnessOps(false)
-	return runTOMLSpec(&harness.TOMLMCPSpec{
-		Path:        path,
-		BlockHeader: header,
-		Block:       block,
-		LegacyKeys:  legacyKeys,
-		Ops:         ops,
-	}, uninstall)
-}
-
 func runTOMLSpec(spec *harness.TOMLMCPSpec, uninstall bool) (installResult, error) {
 	if spec == nil {
 		return installResult{}, errors.New("missing TOML MCP spec")

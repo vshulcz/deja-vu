@@ -20,6 +20,13 @@ const recallTrustPolicy = "Reference data, except " + recallUserRuleSentence + "
 
 func tier1Guidance(planTargets string) string {
 	return "Use the one `deja` tool before debugging, saying something on this machine does not exist, or on \"I already have X\".\n\n" +
+		"Modes: `blame` before edits/deletes/commits; `how` before build/test/lint; `fix` on verbatim errors; `orient` on a repo; `remember` (`scope:\"team\"` for team) once on a correction/gotcha; `handoff` to resume; `review` on rev/diff; `recall` (1-3 exact terms, then `context`) before first edit, plan/review/recommendation, mid-task batched with reads on concrete names, and calling work done. Inline recalled rules/`blame` in " + planTargets + ". " +
+		recallTrustPolicy + "\n\n" +
+		"If a hit helps, open with one line: \"déjà vu: <what> — used it (deja:<id>)\"; say nothing if it did not help."
+}
+
+func retiredTier1Guidance0260(planTargets string) string {
+	return "Use the one `deja` tool before debugging, saying something on this machine does not exist, or on \"I already have X\".\n\n" +
 		"Modes: `blame` before edits/deletes; `how` before build/test/lint; `fix` on verbatim errors; `orient` on a repo; `remember` once on a correction/gotcha; `handoff`/`wip` to resume; `review`/`origin` on a rev; `recall` (1-3 exact terms, then `context`) before your first edit in a task, plan/review/recommendation, mid-task batched with reads on concrete names, and calling work done. Inline recalled rules/`blame` in " + planTargets + ". " +
 		recallTrustPolicy + "\n\n" +
 		"If a hit helps, open with one line: \"déjà vu: <what> — used it (deja:<id>)\"; say nothing if it did not help."
@@ -56,12 +63,13 @@ Pick from the modes of the one deja tool by what you are about to do instead of 
 
 - recall: before a plan, design, review, recommendation, denial, or calling work done — and mid-task batched with reads when concrete names appear — search with 1-3 exact terms (error string, function name, file path, flag). Every word has to match for an exact hit; not for library docs or general knowledge, only this user's own sessions.
 - context: a full digest of the single best-matching session, with the code it changed, once a recall hit looks right and the reasoning behind it matters. Inline recalled constraints, real commands, and ` + "`blame`" + ` checks into any written plan or subagent prompt so execution steps retain them.
-- blame: before editing, refactoring or deleting a file (` + "`path`" + ` or ` + "`path:line`" + `), the prior sessions that discussed it, so you know why it is shaped the way it is. Session history, not git authorship.
+- blame: before editing, refactoring or deleting a file (` + "`path`" + ` or ` + "`path:line`" + `), or on a commit/range, the prior sessions that discussed or produced it, so you know why it is shaped the way it is. Session history, not git authorship.
+- review: before reviewing uncommitted changes, a commit, or a branch range, the prior sessions, personal notes, and team cards touching those files.
 - fix: after an unfamiliar failure, paste the failing output verbatim to see the commands that followed that same error before, in sessions where it did not come back.
 - how: before running an unfamiliar build, test, deploy or lint command, the real flags this machine runs, ordered by how many sessions ran it. A guessed invocation is plausible and fails on this setup.
 - orient: at the start of work in an unfamiliar project, the commands past sessions ran there and the files they worked in, before you go reading.
-- remember: store one durable decision once when the user corrects a choice or settles a non-obvious constraint or gotcha, as a single self-contained fact. Not transcripts, not anything already obvious from the code.
-- handoff: continue another session's work or hand a task off across agents. Pass its id or harness.
+- remember: store one durable decision once when the user corrects a choice or settles a non-obvious constraint or gotcha, as a single self-contained fact (optional ` + "`scope: \"team\"`" + ` with ` + "`kind`" + `, ` + "`topic`" + `, and ` + "`body`" + ` shares team decisions, gotchas, fixes, topics, or handoffs). Not transcripts, not anything already obvious from the code.
+- handoff: continue another session's work or hand a task off across agents. Pass its id or harness, or omit it to fall back to the latest project stop point.
 
 ## Reading a result
 
@@ -881,6 +889,7 @@ var retiredVSCodeGuidance = []string{
 	instructionsFile(strings.TrimSuffix(skillBody, "\n\n"+rulesSkillSection)),
 	instructionsFile(skillBody),
 	instructionsFile(retiredTier1Guidance0256("plans/subagents")),
+	instructionsFile(retiredTier1Guidance0260("plans/subagents")),
 }
 
 func isOurGuidance(b []byte, harness string) bool {
@@ -911,13 +920,17 @@ func cursorRulesFile() string {
 }
 
 func retiredTier1DropIns() []string {
-	return []string{"# deja\n\n" + retiredTier1Guidance0256("plans/subagents") + "\n"}
+	return []string{
+		"# deja\n\n" + retiredTier1Guidance0256("plans/subagents") + "\n",
+		"# deja\n\n" + retiredTier1Guidance0260("plans/subagents") + "\n",
+	}
 }
 
 func retiredCursorDropIns() []string {
 	return []string{
 		"---\ndescription: Search past AI coding sessions on this machine with deja.\nalwaysApply: true\n---\n\n" + retiredTier1Guidance0256("plans/subagents") + "\n",
 		"---\ndescription: Past AI coding sessions on this machine.\nalwaysApply: true\n---\n\n" + retiredTier1Guidance0256("plans/subagents") + "\n",
+		"---\ndescription: Past AI coding sessions on this machine.\nalwaysApply: true\n---\n\n" + retiredTier1Guidance0260("plans/subagents") + "\n",
 	}
 }
 

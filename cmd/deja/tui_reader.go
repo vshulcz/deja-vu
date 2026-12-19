@@ -3,6 +3,7 @@ package main
 import (
 	"strings"
 
+	"github.com/vshulcz/deja-vu/internal/index"
 	"github.com/vshulcz/deja-vu/internal/model"
 	"github.com/vshulcz/deja-vu/internal/redact"
 	"github.com/vshulcz/deja-vu/internal/search"
@@ -42,6 +43,9 @@ type readerState struct {
 	turnTop int   // the top the turn was worked out for
 	finding bool  // the / line is open
 	find    []rune
+
+	team     bool
+	teamCard index.TeamHit
 }
 
 const (
@@ -54,6 +58,10 @@ const (
 )
 
 func (a *tuiApp) openReader() {
+	if a.scope == scopeTeam {
+		a.openTeamReader()
+		return
+	}
 	a.remember()
 	s, ok := a.selected()
 	if !ok {
@@ -216,6 +224,10 @@ func anyMarked(m []bool) bool {
 }
 
 func (a *tuiApp) drawReader() {
+	if a.reader.team {
+		a.drawTeamReader()
+		return
+	}
 	p := a.p
 	r := &a.reader
 	// A session that grew while it was open gets its new read laid out in
@@ -292,6 +304,10 @@ func (r *readerState) clamp(height int) {
 }
 
 func (a *tuiApp) handleReader(ev tui.Event) {
+	if a.reader.team {
+		a.handleTeamReader(ev)
+		return
+	}
 	r := &a.reader
 	page := a.p.H - 4
 	if r.finding {

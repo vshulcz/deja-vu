@@ -249,9 +249,6 @@ func FindManyForCopyCheck(dir string, ids []Identity) ([]model.Session, error) {
 	if err != nil {
 		return nil, err
 	}
-	for i := range out {
-		orderPromotedNote(&out[i])
-	}
 	return ignoredByPolicy(out), nil
 }
 
@@ -438,13 +435,8 @@ func copyCheckSessionsIn(dir string, m Manifest, metas []SessionMeta) ([]model.S
 	}
 
 	wantKeys := make(map[string]bool, len(metas))
-	noteKey := make(map[string]bool, len(metas))
 	for _, meta := range metas {
-		k := meta.Key()
-		wantKeys[k] = true
-		if IsPromotedNote(meta.Harness, meta.ID, meta.OrigID) {
-			noteKey[k] = true
-		}
+		wantKeys[meta.Key()] = true
 	}
 
 	ro, rerr := readRecordOffsetsWithTailFor(dir, f, tbl, wantKeys)
@@ -458,7 +450,7 @@ func copyCheckSessionsIn(dir string, m Manifest, metas []SessionMeta) ([]model.S
 	for k := range wantKeys {
 		live := slices.DeleteFunc(slices.Clone(ro.byKey[k]), tbl.isDead)
 		liveByKey[k] = live
-		if !noteKey[k] && len(live) > copyCheckFullCutoff {
+		if len(live) > copyCheckFullCutoff {
 			isMarathon[k] = true
 			anyMarathon = true
 		}
@@ -553,7 +545,7 @@ func FindForRecallConclusions(dir string, hitSession model.Session, quoted []str
 	if dir == "" {
 		dir = DefaultDir()
 	}
-	if needAllChanges || longTurns <= 0 || IsPromotedNote(hitSession.Harness, hitSession.ID, hitSession.OrigID) {
+	if needAllChanges || longTurns <= 0 {
 		return FindByIdentityInRoles(dir, hitSession.Harness, hitSession.ID, roles)
 	}
 
@@ -608,10 +600,6 @@ func FindForRecallConclusions(dir string, hitSession model.Session, quoted []str
 		meta, found := metaForIdentity(m, hitSession.Harness, hitSession.ID)
 		if !found || metaIgnoredOrExcluded(pol, excluded, meta) {
 			return model.Session{}, false, nil
-		}
-		if IsPromotedNote(meta.Harness, meta.ID, meta.OrigID) {
-			release()
-			return FindByIdentityInRoles(dir, hitSession.Harness, hitSession.ID, roles)
 		}
 
 		s, handled, lerr := loadRecallEpisodes(dir, m, meta, wantQuoted, quotedRoles, quotedTimes, allowZeroTime, longTurns, roles)

@@ -628,3 +628,66 @@ func Status(indexDir string) DiagnosticStatus {
 	}
 	return st
 }
+
+// TrimParkedOldSuffix strips a trailing ".old.<digits>" suffix from d.
+func TrimParkedOldSuffix(d string) (string, bool) {
+	idx := strings.LastIndex(d, ".old.")
+	if idx <= 0 {
+		return "", false
+	}
+	tail := d[idx+len(".old."):]
+	if tail == "" {
+		return "", false
+	}
+	for i := range len(tail) {
+		if tail[i] < '0' || tail[i] > '9' {
+			return "", false
+		}
+	}
+	return d[:idx], true
+}
+
+// CanonicalDir strips temporary vault staging suffixes from dir.
+func CanonicalDir(dir string, extraSuffixes ...string) string {
+	if dir == "" {
+		return ""
+	}
+	d := filepath.Clean(dir)
+	for {
+		stripped := false
+		for _, suf := range extraSuffixes {
+			if len(d) > len(suf) && strings.HasSuffix(d, suf) {
+				d = strings.TrimSuffix(d, suf)
+				stripped = true
+				break
+			}
+		}
+		if stripped {
+			continue
+		}
+		switch {
+		case len(d) > len(".vaultmig") && strings.HasSuffix(d, ".vaultmig"):
+			d = strings.TrimSuffix(d, ".vaultmig")
+		case len(d) > len(".part") && strings.HasSuffix(d, ".part"):
+			d = strings.TrimSuffix(d, ".part")
+		case len(d) > len(".tmp") && strings.HasSuffix(d, ".tmp"):
+			d = strings.TrimSuffix(d, ".tmp")
+		case len(d) > len(".old") && strings.HasSuffix(d, ".old"):
+			d = strings.TrimSuffix(d, ".old")
+		default:
+			if base, ok := TrimParkedOldSuffix(d); ok {
+				d = base
+				continue
+			}
+			return d
+		}
+	}
+}
+
+// EnsureUnlocked returns ErrLocked when the vault for dir is locked.
+func EnsureUnlocked(dir string) error {
+	if IsLocked(dir) {
+		return ErrLocked
+	}
+	return nil
+}

@@ -2108,7 +2108,7 @@ func TestGuidePagesCarryDemoAndRepoMemory(t *testing.T) {
 			t.Fatalf("%s: %v", p, err)
 		}
 		text := string(b)
-		for _, req := range []string{"demo.gif", ".deja/memory.jsonl", "merge=union", "deja handoff"} {
+		for _, req := range []string{"demo.gif", "deja team init", "~/.config/deja/teams/", "deja handoff"} {
 			if !strings.Contains(text, req) {
 				t.Errorf("%s missing %q", p, req)
 			}
@@ -3634,10 +3634,7 @@ func TestARejectionSurvivesAnExportAndImport(t *testing.T) {
 	if err := index.Ensure(index.DefaultDir(), "", false, nil); err != nil {
 		t.Fatal(err)
 	}
-	seedPromotedNote(t, index.DefaultDir(), "t1", "rejected", "squall trim advice was wrong")
-	if err := index.Ensure(index.DefaultDir(), "", false, nil); err != nil {
-		t.Fatal(err)
-	}
+	seedSessionLifecycle(t, index.DefaultDir(), "t1", "rejected", "squall trim advice was wrong")
 	exp := filepath.Join(tmp, "transfer")
 	if _, err := captureRun(t, "sync", "export", exp, "--full"); err != nil {
 		t.Fatal(err)

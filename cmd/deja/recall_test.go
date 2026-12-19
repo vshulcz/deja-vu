@@ -2528,7 +2528,8 @@ func TestEverySurfaceRecallsBeforeAChange(t *testing.T) {
 	for name, text := range recallSurfaces(t) {
 		low := strings.ToLower(text)
 		if !strings.Contains(low, "before your first edit in a task") &&
-			!strings.Contains(low, "before the first edit in a task") {
+			!strings.Contains(low, "before the first edit in a task") &&
+			!strings.Contains(low, "before first edit") {
 			t.Errorf("%s never tells the agent to recall before an ordinary change", name)
 		}
 		// The second moment the bench found agents skip: a change reported as

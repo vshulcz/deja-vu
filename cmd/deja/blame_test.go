@@ -898,10 +898,7 @@ func TestBlameCarriesTheDecisionThatHolds(t *testing.T) {
 	if err := index.Ensure(dir, "", false, nil); err != nil {
 		t.Fatal(err)
 	}
-	seedPromotedNote(t, index.DefaultDir(), "w25", "accepted", "the pool cap is 200")
-	if ensureErr := index.Ensure(index.DefaultDir(), "", false, nil); ensureErr != nil {
-		t.Fatal(ensureErr)
-	}
+	seedSessionLifecycle(t, index.DefaultDir(), "w25", "accepted", "the pool cap is 200")
 
 	// While the decision holds, blame says nothing extra.
 	out, err := captureRun(t, "blame", "pool.go")
@@ -912,10 +909,7 @@ func TestBlameCarriesTheDecisionThatHolds(t *testing.T) {
 		t.Errorf("a decision that holds was reported as withdrawn:\n%s", out)
 	}
 
-	seedPromotedNote(t, index.DefaultDir(), "w25", "rejected", "rolled back, the cap stays at 20")
-	if ensureErr := index.Ensure(index.DefaultDir(), "", false, nil); ensureErr != nil {
-		t.Fatal(ensureErr)
-	}
+	seedSessionLifecycle(t, index.DefaultDir(), "w25", "rejected", "rolled back, the cap stays at 20")
 	out, err = captureRun(t, "blame", "pool.go")
 	if err != nil {
 		t.Fatal(err)
@@ -1691,7 +1685,7 @@ func blameStore(t *testing.T) string {
 	if err := index.Ensure(dir, "", true, nil); err != nil {
 		t.Fatal(err)
 	}
-	seedPromotedNote(t, dir, "dec", "accepted", "the retry budget stays at 5; the pool change is what fixed the timeouts")
+	seedSessionLifecycle(t, dir, "dec", "accepted", "the retry budget stays at 5; the pool change is what fixed the timeouts")
 	return dir
 }
 
@@ -1734,7 +1728,7 @@ func TestBlameMarksTheDecisionThatStands(t *testing.T) {
 // stands.
 func TestBlameStillWarnsAboutAWithdrawnDecision(t *testing.T) {
 	dir := blameStore(t)
-	seedPromotedNote(t, "", "dec", "rejected", "we went to 10 after all")
+	seedSessionLifecycle(t, "", "dec", "rejected", "we went to 10 after all")
 	target, err := search.ResolveBlamePath("retry.go")
 	if err != nil {
 		t.Fatal(err)

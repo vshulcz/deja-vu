@@ -187,8 +187,5 @@ func LoadSessionsForKeys(dir string, keys []string, o query.Options) ([]model.Se
 	if err != nil {
 		return nil, err
 	}
-	for i := range out {
-		orderPromotedNote(&out[i])
-	}
 	return out, nil
 }

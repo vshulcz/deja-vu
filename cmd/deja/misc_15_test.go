@@ -3060,26 +3060,6 @@ func TestGooseHookWritesTheRecallFile(t *testing.T) {
 	}
 }
 
-func TestAiderContextRefreshLeavesAFile(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
-	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, "cfg"))
-	t.Setenv("DEJA_INDEX_DIR", filepath.Join(home, "idx"))
-	if err := refreshAiderContext(filepath.Join(home, "idx")); err != nil {
-		t.Fatalf("refresh: %v", err)
-	}
-	b, err := os.ReadFile(aiderContextPath())
-	if err != nil {
-		t.Fatalf("no context file: %v", err)
-	}
-	// aider fails to start when a file in read: does not exist, so an empty
-	// index must still produce something.
-	if strings.TrimSpace(string(b)) == "" {
-		t.Fatal("context file is empty; aider would refuse to start")
-	}
-}
-
 // The index has said "no space left where the index is built" since #888,
 // while every other write path handed back the syscall: the notes file, the
 // sync export and the stats page all reported ENOSPC as `open /…: no space

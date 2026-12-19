@@ -150,46 +150,6 @@ func TestAgentPluginMCPDocument(t *testing.T) {
 	}
 }
 
-// The conventions block and the environment block are text an agent reads. Both
-// cut long entries at a byte count, which lands mid-character on anything but
-// ASCII — a decision recorded in Russian reached the model as invalid UTF-8
-// (#1319).
-func TestAgentFacingTextIsCutOnRuneBoundaries(t *testing.T) {
-	long := map[string]string{
-		"cyrillic": strings.Repeat("решение про очередь повторов ", 20),
-		"cjk":      strings.Repeat("重试队列的决定 ", 40),
-		"ascii":    strings.Repeat("the retry queue decision ", 20),
-	}
-	for name, text := range long {
-		got := conventionLine(sources.PromotedNote{Text: text})
-		if !utf8.ValidString(got) {
-			t.Errorf("conventions line for %s is not valid UTF-8: %q", name, got)
-		}
-		if got == "" {
-			t.Errorf("conventions line for %s came back empty", name)
-		}
-	}
-}
-
-// A note that fits keeps its whole text, and the decision is what the line
-// carries — the title is the session's own opening line, which is the problem
-// rather than what was decided about it (#2456).
-func TestAShortConventionKeepsItsText(t *testing.T) {
-	if got := conventionLine(sources.PromotedNote{Text: "queue retries with full jitter"}); got != "queue retries with full jitter" {
-		t.Errorf("a short note was changed: %q", got)
-	}
-	if got := conventionLine(sources.PromotedNote{Title: "retry policy", Text: "queue retries with full jitter"}); got != "queue retries with full jitter" {
-		t.Errorf("the decision should be the line, not the title: %q", got)
-	}
-	if got := conventionLine(sources.PromotedNote{Title: "retry policy"}); got != "retry policy" {
-		t.Errorf("a note with only a title should still say it: %q", got)
-	}
-	// The first sentence, when there is one.
-	if got := conventionLine(sources.PromotedNote{Text: "Retry three times. Then give up."}); got != "Retry three times." {
-		t.Errorf("the first sentence was not taken: %q", got)
-	}
-}
-
 // The mark left where text was cut has to be the character, not what a
 // mis-decoded copy of it turns into: this constant held the Shift_JIS reading
 // of "…" and the plan hook appended that to every truncated finding.
@@ -414,31 +374,6 @@ func TestAgentsPageCountsTheWiredSurfaces(t *testing.T) {
 		if strings.Join(got, "/") != strings.Join(want, "/") {
 			t.Errorf("%s: page says %s (wired/harnesses/partial), registry says %s", c.surface, strings.Join(got, "/"), strings.Join(want, "/"))
 		}
-	}
-}
-
-// Aider reads this file when configured, and install writes the placeholder
-// until DEJA_AIDER_ROOTS is configured for indexing .aider.chat.history.md.
-func TestAiderPlaceholderSaysHowToFillIt(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
-	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
-	t.Setenv("DEJA_CLAUDE_ROOT", filepath.Join(home, "no-history"))
-
-	if err := refreshAiderContext(filepath.Join(home, "index.db")); err != nil {
-		t.Fatal(err)
-	}
-	b, err := os.ReadFile(aiderContextPath())
-	if err != nil {
-		t.Fatal(err)
-	}
-	body := string(b)
-	if !strings.Contains(body, "DEJA_AIDER_ROOTS") {
-		t.Fatalf("the placeholder does not say what would fill it:\n%s", body)
-	}
-	if strings.TrimSpace(body) == "" {
-		t.Fatal("the file must exist and be non-empty; aider refuses to start without it")
 	}
 }
 

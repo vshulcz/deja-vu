@@ -15,6 +15,7 @@ import (
 	"github.com/vshulcz/deja-vu/internal/index"
 	"github.com/vshulcz/deja-vu/internal/policy"
 	"github.com/vshulcz/deja-vu/internal/prompt"
+	"github.com/vshulcz/deja-vu/internal/search"
 )
 
 type repoRemoteCacheEntry struct {
@@ -306,24 +307,6 @@ func isConversationalHistStop(t string) bool {
 	return false
 }
 
-func isHexHashLike(t string) bool {
-	if len(t) < 6 || len(t) > 64 {
-		return false
-	}
-	hasDigit := false
-	for i := range len(t) {
-		b := t[i]
-		switch {
-		case b >= '0' && b <= '9':
-			hasDigit = true
-		case b >= 'a' && b <= 'f':
-		default:
-			return false
-		}
-	}
-	return hasDigit || len(t) >= 12
-}
-
 func isLiteralASCIITechToken(t string) bool {
 	if len(t) == 3 {
 		return isThreeCharASCIIToken(t)
@@ -342,7 +325,7 @@ func isLiteralASCIITechToken(t string) bool {
 			return false
 		}
 	}
-	return hasLetter && !isHexHashLike(t)
+	return hasLetter && !search.IsHexHashLike(t)
 }
 
 func isThreeCharASCIIToken(t string) bool {
@@ -373,7 +356,7 @@ func extractHistoricalQueryTerms(asked string, projSelf map[string]bool) []strin
 		if rCount < 3 || (rCount == 3 && !isThreeCharASCIIToken(t)) {
 			return
 		}
-		if localizeStopWords[t] || commonThreeLetterStopWords[t] || workflowMetaWords[t] || isConversationalHistStop(t) || projSelf[t] || isHexHashLike(t) || seen[t] {
+		if localizeStopWords[t] || commonThreeLetterStopWords[t] || workflowMetaWords[t] || isConversationalHistStop(t) || projSelf[t] || search.IsHexHashLike(t) || seen[t] {
 			return
 		}
 		allDigits := true
@@ -454,18 +437,6 @@ var workflowMetaWords = map[string]bool{
 	"going": true, "agree": true,
 }
 
-func isAllDigitsWord(s string) bool {
-	if s == "" {
-		return false
-	}
-	for _, r := range s {
-		if r < '0' || r > '9' {
-			return false
-		}
-	}
-	return true
-}
-
 var workflowClausePrefixes = []string{
 	"report:", "report pr ", "report branch", "report ",
 	"return a ", "return 1", "return:", "return ",
@@ -537,7 +508,7 @@ func extractBranchFeatureSlugs(asked string) []string {
 		}
 		var words []string
 		for w := range strings.FieldsSeq(strings.NewReplacer("-", " ", "_", " ").Replace(rest)) {
-			if len(w) < 3 || localizeStopWords[w] || workflowMetaWords[w] || isAllDigitsWord(w) {
+			if len(w) < 3 || localizeStopWords[w] || workflowMetaWords[w] || search.IsAllDigitsWord(w) {
 				continue
 			}
 			words = append(words, w)
@@ -748,7 +719,7 @@ func selectPrioritizedTaskWords(focused string, codeSpans, quotedPhrases []strin
 		if len(qWords) >= maxWords {
 			return
 		}
-		if len(w) < 3 || localizeStopWords[w] || commonThreeLetterStopWords[w] || workflowMetaWords[w] || projSelf[w] || isAllDigitsWord(w) || isHexHashLike(w) {
+		if len(w) < 3 || localizeStopWords[w] || commonThreeLetterStopWords[w] || workflowMetaWords[w] || projSelf[w] || search.IsAllDigitsWord(w) || search.IsHexHashLike(w) {
 			return
 		}
 		if len(w) == 3 && (idx == nil || idx.structDF[w] == 0 || idx.structDF[w] > structVeryRareCap) {
@@ -1170,11 +1141,10 @@ func bm25SessionTouchedBoost(dir, cwd, asked string, skip map[string]bool) (map[
 		if m < 2 && (sc < 1 || (len(terms) > 8 && i >= 2)) {
 			continue
 		}
-		meta, ok := resolvePromotedNoteTouchedMeta(dir, s.PromotedNoteID(), s, true)
-		if !ok || len(meta.Touched) == 0 {
+		if len(s.Touched) == 0 {
 			continue
 		}
-		targets, okT := filterAndRankTouchedTargetsWithDFMemo(cwd, &symIdx, &byRel, qWords, fileSessionDF, meta.Touched, 28, pathMemo)
+		targets, okT := filterAndRankTouchedTargetsWithDFMemo(cwd, &symIdx, &byRel, qWords, fileSessionDF, s.Touched, 28, pathMemo)
 		if !okT {
 			continue
 		}

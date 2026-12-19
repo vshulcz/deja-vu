@@ -494,11 +494,11 @@ func importedNoteRow(t *testing.T, dir string) SessionMeta {
 		t.Fatal(err)
 	}
 	for _, m := range metas {
-		if m.Harness == "deja" && strings.HasPrefix(m.OrigID, "deja-note-") {
+		if m.Harness == "claude" && m.OrigID == "a18" {
 			return m
 		}
 	}
-	t.Fatal("no imported note in the index")
+	t.Fatal("no imported session in the index")
 	return SessionMeta{}
 }
 
@@ -510,11 +510,14 @@ func TestSyncedNoteCarriesTheFilingDayInUTC(t *testing.T) {
 	setHome(t, filepath.Join(tmp, "home"))
 	t.Setenv("USERPROFILE", filepath.Join(tmp, "home"))
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(tmp, "config"))
+	claudeProj := filepath.Join(tmp, "claude", "-Users-me-proj")
+	if err := os.MkdirAll(claudeProj, 0o755); err != nil {
+		t.Fatal(err)
+	}
 	t.Setenv("DEJA_CLAUDE_ROOT", filepath.Join(tmp, "claude"))
-	notes := filepath.Join(tmp, "notes.jsonl")
-	t.Setenv("DEJA_NOTES_FILE", notes)
-	line := `{"ts":"2026-09-10T12:00:00Z","project":"proj","text":"cache invalidation on write made it worse","kind":"promoted","session":"claude:a18","state":"rejected","src_ts":"2026-07-20T23:45:00Z"}` + "\n"
-	if err := os.WriteFile(notes, []byte(line), 0o600); err != nil {
+	t.Setenv("DEJA_NOTES_FILE", filepath.Join(tmp, "notes.jsonl"))
+	transcript := `{"type":"user","sessionId":"a18","timestamp":"2026-07-20T23:45:00Z","message":{"role":"user","content":"try cache invalidation on write"}}` + "\n"
+	if err := os.WriteFile(filepath.Join(claudeProj, "a18.jsonl"), []byte(transcript), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	saved := time.Local
@@ -525,6 +528,9 @@ func TestSyncedNoteCarriesTheFilingDayInUTC(t *testing.T) {
 	t.Setenv("DEJA_MACHINE", "east")
 	a := filepath.Join(tmp, "a", "index.db")
 	if err := Ensure(a, "", false, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := SetSessionLifecycle(a, "claude:a18", "rejected", "cache invalidation on write made it worse", "2026-09-10"); err != nil {
 		t.Fatal(err)
 	}
 	out := filepath.Join(tmp, "transfer")
@@ -570,47 +576,6 @@ func TestSyncedNoteCarriesTheFilingDayInUTC(t *testing.T) {
 		t.Fatal(err)
 	}
 	check("rebuild")
-}
-
-// A batch from a build before the fields has only the evidence time. Its UTC
-// day is stored, so peers in different zones store the same string.
-func TestLegacyNoteBatchStoresTheUTCDay(t *testing.T) {
-	tmp := t.TempDir()
-	setHome(t, filepath.Join(tmp, "home"))
-	t.Setenv("USERPROFILE", filepath.Join(tmp, "home"))
-	t.Setenv("XDG_CONFIG_HOME", filepath.Join(tmp, "config"))
-	t.Setenv("DEJA_CLAUDE_ROOT", filepath.Join(tmp, "claude"))
-	t.Setenv("DEJA_NOTES_FILE", filepath.Join(tmp, "notes.jsonl"))
-	saved := time.Local
-	t.Cleanup(func() { time.Local = saved })
-	time.Local = time.FixedZone("pago", -11*3600)
-
-	exp := filepath.Join(tmp, "transfer")
-	if err := os.MkdirAll(exp, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	b, err := json.Marshal(SyncRecord{
-		Harness: "deja", SessionID: "deja-note-claude-a18", Project: "p", Role: "user",
-		Text: "[rejected] made it worse (from claude:a18, 2026-07-20)",
-		Time: time.Date(2026, 7, 21, 13, 45, 0, 0, time.FixedZone("kiritimati", 14*3600)),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(exp, "deja-sync-x.jsonl"), append(b, '\n'), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	dir := filepath.Join(tmp, "index.db")
-	if _, err := Import(dir, exp); err != nil {
-		t.Fatal(err)
-	}
-	row := importedNoteRow(t, dir)
-	if row.LifecycleAt != "2026-07-20" {
-		t.Errorf("lifecycle_at = %q, want the UTC day 2026-07-20", row.LifecycleAt)
-	}
-	if row.LifecycleNote != "made it worse" {
-		t.Errorf("note = %q, want it without the loader's tail", row.LifecycleNote)
-	}
 }
 
 // One unreadable file used to stop the whole directory, so a valid export

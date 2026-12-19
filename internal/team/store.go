@@ -1032,8 +1032,5 @@ func matchesAnyID(id string, patterns []string) bool {
 }
 
 func ensureVaultUnlocked() error {
-	if vault.IsLocked("") {
-		return vault.ErrLocked
-	}
-	return nil
+	return vault.EnsureUnlocked("")
 }

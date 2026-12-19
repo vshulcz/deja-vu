@@ -2090,11 +2090,7 @@ func TestASyncedRejectionMarksTheTranscriptItRejects(t *testing.T) {
 	}
 	// What `deja sync export` writes on the machine that made the decision:
 	// the transcript, the note, and the note's correction. Ids are the sender's.
-	recs := strings.Join([]string{
-		`{"harness":"claude","session_id":"src1","project":"proj/p","role":"user","text":"we will cap the connection pool at 20","time":"2026-08-04T17:44:54+03:00"}`,
-		`{"harness":"deja","session_id":"deja-note-claude-src1","project":"proj/p","role":"user","text":"[accepted] capped the pool at 20 (from claude:src1, 2026-08-06)","time":"2026-08-06T17:44:54+03:00"}`,
-		`{"harness":"deja","session_id":"deja-note-claude-src1","project":"proj/p","role":"user","text":"[rejected] reverted: pgbouncer instead (from claude:src1, 2026-08-06)","time":"2026-08-06T17:45:04+03:00"}`,
-	}, "\n") + "\n"
+	recs := `{"harness":"claude","session_id":"src1","project":"proj/p","role":"user","text":"we will cap the connection pool at 20","time":"2026-08-04T17:44:54+03:00","lifecycle":"rejected","lifecycle_note":"reverted: pgbouncer instead","lifecycle_at":"2026-08-06"}` + "\n"
 	if err := os.WriteFile(filepath.Join(batch, "deja-sync-aaaa-1.jsonl"), []byte(recs), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -3637,9 +3633,9 @@ func TestLastSaysWhenASessionIsStampedAhead(t *testing.T) {
 		t.Fatal(err)
 	}
 	ahead, err := json.Marshal(map[string]any{
-		"ts": time.Now().AddDate(1, 0, 0).UTC().Format(time.RFC3339Nano), "kind": "promoted",
-		"session": "claude:s9", "state": "accepted", "project": "app",
-		"title": "a note from next year", "text": "pgbouncer runs in transaction mode",
+		"ts":      time.Now().AddDate(1, 0, 0).UTC().Format(time.RFC3339Nano),
+		"project": "app",
+		"text":    "pgbouncer runs in transaction mode",
 	})
 	if err != nil {
 		t.Fatal(err)

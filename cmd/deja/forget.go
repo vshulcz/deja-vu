@@ -13,7 +13,6 @@ import (
 
 	"github.com/vshulcz/deja-vu/internal/index"
 	"github.com/vshulcz/deja-vu/internal/jsonout"
-	"github.com/vshulcz/deja-vu/internal/model"
 	"github.com/vshulcz/deja-vu/internal/policy"
 	"github.com/vshulcz/deja-vu/internal/sources"
 	"github.com/vshulcz/deja-vu/internal/usage"
@@ -149,14 +148,9 @@ func runForgetIn(dir string, args []string, in io.Reader, w io.Writer) error {
 		return ensureError(dir, err)
 	}
 	if !o.DryRun && len(result.Keys) > 0 {
-		forgetPromotedLeftovers(dir, o, result, jsonOut)
+		forgetSessionLeftovers(dir, o, result, jsonOut)
 	}
 	if jsonOut {
-		if !o.DryRun && result.Sessions == 0 && result.Messages == 0 && len(sels) > 0 {
-			if _, err := forgetOrphanPromotedNotes(sels); err != nil {
-				fmt.Fprintf(os.Stderr, "could not remove promoted notes from %s: %v\n", sources.NotesFile(), err)
-			}
-		}
 		return printForgetJSON(w, o, sels, result)
 	}
 	if o.DryRun {
@@ -231,14 +225,6 @@ func verbShare(n int) string {
 		return "shares"
 	}
 	return "share"
-}
-
-// verbWere keeps "1 of them are promoted notes" off the screen.
-func verbWere(n int) string {
-	if n == 1 {
-		return "is a"
-	}
-	return "are"
 }
 
 func forgetSessionSelectors(o index.ForgetOptions) []string {
@@ -343,25 +329,15 @@ func parseForgetDate(s string) (time.Time, error) {
 }
 
 // forgetNotesLine says how much of what is going is the user's own writing.
-// Everything deja files under its own harness counted as a "promoted note",
-// so forgetting a day of `remember` notes named something the reader had never
-// done (#957).
 func forgetNotesLine(result index.ForgetResult) string {
-	switch {
-	case result.Notes == 0:
+	switch result.Notes {
+	case 0:
 		return ""
-	case result.Promoted == result.Notes:
-		return fmt.Sprintf("%d of them %s promoted note%s — the decisions you kept, not raw sessions",
-			result.Notes, verbWere(result.Notes), pluralS(result.Notes))
-	case result.Promoted == 0:
-		if result.Notes == 1 {
-			return "1 of them is a day of your own notes, not raw sessions"
-		}
+	case 1:
+		return "1 of them is a day of your own notes, not raw sessions"
+	default:
 		return fmt.Sprintf("%d of them are %s of your own notes, not raw sessions",
 			result.Notes, dayWord(result.Notes))
-	default:
-		return fmt.Sprintf("%d of them %s your own writing — %d promoted, %s of notes — not raw sessions",
-			result.Notes, verbWere(result.Notes), result.Promoted, dayWord(result.Notes-result.Promoted))
 	}
 }
 
@@ -464,34 +440,6 @@ func restoredSessions(dir, selector string, lifted int, lifting []string) (back,
 	return back, lifted - back, names, missing
 }
 
-// restorePromotedTitles gives a promoted note back the title it borrowed from a
-// session that has just been restored. forget clears it so the text of a
-// forgotten session does not live on in the note (#666); unforget is the moment
-// that reason stops applying (#969).
-func restorePromotedTitles(dir, selector string) {
-	metas, err := index.AllMeta(dir)
-	if err != nil {
-		return
-	}
-	titles := map[string]string{}
-	for _, m := range metas {
-		if !index.SelectorMatches(m, selector) {
-			continue
-		}
-		s, ok, err := index.FindByIdentity(dir, m.Harness, m.ID)
-		if err != nil || !ok {
-			continue
-		}
-		if t := firstUserTitle(s); t != "" {
-			titles[m.Key()] = t
-		}
-	}
-	if len(titles) == 0 {
-		return
-	}
-	_, _ = sources.RestorePromotedTitles(func(src string) string { return titles[src] })
-}
-
 // sharedRowsAmong counts the manifest rows in keys that hold more than one
 // conversation, so forget can say what it is about to take (#970).
 func sharedRowsAmong(dir string, keys []string) int {
@@ -513,92 +461,6 @@ func sharedRowsAmong(dir string, keys []string) int {
 		}
 	}
 	return n
-}
-
-// noteForgottenSource says when an id lookup landed on the note promoted from a
-// session that has been forgotten. Asking for the session by the id you
-// remember answered with the note and said nothing, so the reply looked like
-// the session itself until you noticed the id had changed (#971).
-func noteForgottenSource(s model.Session, selector string, resolved bool) {
-	if line := forgottenSourceNote(s, selector, resolved); line != "" {
-		fmt.Fprintf(os.Stderr, "deja: %s\n", line)
-	}
-}
-
-// forgottenSourceNote is the sentence itself, so every surface can carry it.
-// resolved says the selector reached this session through a prefix lookup: on
-// that path any prefix is honest by construction, and a length rule would only
-// guess at what the resolver already answered.
-// It lived inside the printer, which meant the CLI said a session was
-// forgotten and the MCP tools handed an agent the same note with the fact
-// removed — and "forgotten" is a decision the reader made about that session,
-// which is the kind of fact recall exists to carry (#1624).
-func forgottenSourceNote(s model.Session, selector string, resolved bool) string {
-	// Through promotedNoteID, so a note that arrived by sync is one: its local
-	// id is `imported-…` and the id it names lives in OrigID (#2839).
-	noteID := promotedNoteID(s)
-	key, ok := s.PromotedNoteSourceKey()
-	if noteID == "" || !ok {
-		return ""
-	}
-	// The selector named the source, not the note: a reader who typed the note
-	// id knows what they asked for — either id of it.
-	if strings.HasPrefix(s.ID, selector) || strings.HasPrefix(noteID, selector) {
-		return ""
-	}
-	// Only when the reader named that session: an ordinary topical query that
-	// happens to land on the note is not asking about the forgotten source, and
-	// the line would be noise on every such search.
-	//
-	// Named means named. Testing the selector as a substring of the key fired
-	// on "claude" — the harness name is in every key — and on any single
-	// character, while the reverse case never fired at all: over MCP the
-	// selector is usually a sentence, and "what did we decide in s15" is a
-	// reader naming the session as plainly as `s15` is (#1624).
-	if !selectorNamesSession(selector, key, resolved) {
-		return ""
-	}
-	// The key the note names is the source's key on the machine that made it,
-	// and a source that arrived by sync is keyed here by the id the import
-	// gave it — which is a pure function of that key, so it can be rebuilt
-	// rather than looked up. Asking about the original alone said nothing
-	// about a session the reader had forgotten here (#2839).
-	harness, id, _ := strings.Cut(key, ":")
-	if imported := harness + ":" + index.ImportedSessionID(harness, id); index.Tombstoned(imported) {
-		// Named as the reader will find it in `deja forget --list`.
-		key = imported
-	} else if !index.Tombstoned(key) {
-		return ""
-	}
-	// Prose, not a command: the key is read here rather than pasted — the
-	// command in this sentence takes no argument — so it is neutralised the
-	// way every other echo is.
-	return safeForStatusline(key, 200) + " is forgotten — this is the note promoted from it; `deja forget --list` names what is gone"
-}
-
-// selectorNamesSession reports whether the reader's selector names this
-// session: the whole key, an id prefix long enough to mean it, or one of the
-// words of a sentence being either of those.
-func selectorNamesSession(selector, key string, resolved bool) bool {
-	if strings.TrimSpace(selector) == "" {
-		return false
-	}
-	_, id, _ := strings.Cut(key, ":")
-	for word := range strings.FieldsSeq(selector) {
-		if word == key || word == id {
-			return true
-		}
-		// A prefix counts only where something resolved it: `deja ctx 3f2a9c`
-		// reached this session and nothing else. Where nothing resolved — a
-		// search query — a prefix is a guess, and the ids real harnesses write
-		// make it a bad one: codex ids start with a year, cline ids start with
-		// the harness name, so "what did we ship in 2026" and "cline" would
-		// each name a session (#1624).
-		if resolved && strings.HasPrefix(id, word) {
-			return true
-		}
-	}
-	return false
 }
 
 // forgetKeyOf names the exact session a selector reached, so a failed forget
