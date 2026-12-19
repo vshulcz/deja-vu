@@ -1,0 +1,110 @@
+package main
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/vshulcz/deja-vu/internal/index"
+)
+
+func seedCandidateError(t *testing.T, rel, id string, at time.Time, fixed bool) {
+	t.Helper()
+	const cwd = "/home/u/proj"
+	ts := at.UTC().Format(time.RFC3339)
+	rows := []string{
+		fixtureRow(id, "user", ts, cwd, "lint the shell scripts"),
+		fixtureToolUse(id, ts, cwd, id+"1", "shellcheck scripts/*.sh"),
+		fixtureToolResult(id, ts, cwd, id+"1", "zsh:1: command not found: shellcheck", true),
+	}
+	if fixed {
+		rows = append(rows,
+			fixtureToolUse(id, ts, cwd, id+"2", "brew install shellcheck"),
+			fixtureToolResult(id, ts, cwd, id+"2", "==> Pouring shellcheck", false))
+	}
+	writeClaudeFixture(t, filepath.Join(os.Getenv("DEJA_CLAUDE_ROOT"), rel, id+".jsonl"), id, rows)
+}
+
+func TestRulesCandidatesMixedEvidence(t *testing.T) {
+	candidateEnv(t)
+	const rel = "-home-u-proj"
+	seedCandidateSession(t, rel, "dialogue", t0,
+		candidateTurn{"user", "run the tests"}, candidateTurn{"assistant", "Skipped the race detector."},
+		candidateTurn{"user", "no, always run the race detector"})
+	seedCandidateError(t, rel, "first", t0.Add(time.Hour), true)
+	seedCandidateError(t, rel, "second", t0.Add(2*time.Hour), true)
+	seedCandidateError(t, rel, "thirdsession-full", t0.Add(3*time.Hour), false)
+	got := runCandidatesJSON(t)
+	if len(got) != 3 || got[0].Kind != "rule" || got[1].Kind != "fix" || got[2].Kind != "gotcha" {
+		t.Fatalf("mixed results = %+v", got)
+	}
+	for i, c := range got {
+		if c.N != i+1 {
+			t.Fatalf("numbering = %+v", got)
+		}
+	}
+	for i, ids := range [][]string{{"second", "first"}, {"thirdsession-full", "second", "first"}} {
+		c := got[i+1]
+		if !strings.Contains(c.Error, "shellcheck") || c.SessionCount != len(ids) || len(c.Sessions) != len(ids) {
+			t.Fatalf("evidence = %+v", c)
+		}
+		for j, id := range ids {
+			if ref := c.Sessions[j]; ref.Harness != "claude" || ref.SessionID != id || ref.Session != shortID(id) {
+				t.Errorf("citation = %+v, want %s", ref, id)
+			}
+		}
+	}
+	if got[1].Command != "brew install shellcheck" || got[2].Command != "" {
+		t.Fatalf("commands = %+v", got)
+	}
+	limited := runCandidatesJSON(t, "--limit", "2")
+	if len(limited) != 2 || limited[0].N != 1 || limited[0].Kind != "fix" || limited[1].N != 2 || limited[1].Kind != "gotcha" {
+		t.Fatalf("limited = %+v", limited)
+	}
+	out, err := captureRun(t, "rules", "candidates")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, part := range []string{"deja:dialogue", "#2 fix", "(2 sessions) deja:second deja:first", "previous workaround: brew install shellcheck", "#3 gotcha", "(3 sessions) deja:thirdsession deja:second deja:first"} {
+		if !strings.Contains(out, part) {
+			t.Errorf("missing %q in %s", part, out)
+		}
+	}
+}
+
+func TestRulesCandidatesFilterBeforeCounting(t *testing.T) {
+	candidateEnv(t)
+	t.Setenv("DEJA_INCLUDE_SUBAGENTS", "1")
+	policyFile := filepath.Join(t.TempDir(), "policy.json")
+	t.Setenv("DEJA_POLICY_FILE", policyFile)
+	if err := os.WriteFile(policyFile, []byte(`{"ignore":["*ignored*"]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	const rel = "-home-u-proj"
+	now := time.Now().Add(-time.Hour)
+	seedCandidateError(t, rel, "one", now, true)
+	seedCandidateError(t, rel, "two", now, false)
+	seedCandidateError(t, rel, "old", now.Add(-48*time.Hour), true)
+	seedCandidateError(t, rel, "ignored", now, true)
+	seedCandidateError(t, filepath.Join(rel, "one", "subagents"), "agent-a1", now, true)
+	seedCandidateError(t, "-private-tmp-proj", "stand", now, true)
+	seedCandidateError(t, "-home-u-other", "other", now, true)
+	if got := runCandidatesJSON(t, "--since", "1d", "--project", "proj"); got == nil || len(got) != 0 {
+		t.Fatalf("expected [], got %+v", got)
+	}
+	if got := runCandidatesJSON(t, "--since", "1d"); len(got) != 1 || got[0].Kind != "gotcha" || got[0].SessionCount != 3 || got[0].Project != "" {
+		t.Fatalf("across projects = %+v", got)
+	}
+	if got := runCandidatesJSON(t, "--project", "proj"); len(got) != 2 {
+		t.Fatalf("all dates = %+v", got)
+	}
+}
+
+func TestOperationalCandidateSafeLines(t *testing.T) {
+	c := operationalCandidate("gotcha", "error\n\x1b[31munsafe\u202e", t0, []index.SessionMeta{{ID: "id\x1b", Project: "app\u202e"}})
+	if strings.ContainsAny(c.Error+c.Project+c.SessionID, "\n\x1b\u202e") {
+		t.Fatalf("unsafe candidate = %+v", c)
+	}
+}

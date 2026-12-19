@@ -163,7 +163,7 @@ var helpEntries = []helpEntry{
 			"deja rules candidates [--json] [--limit n] [--since 90d] [--project name]",
 		},
 		desc:     "one rules file, copied into every agent's rules",
-		more:     "The file is ~/.config/deja/rules.md. sync writes it into each agent's global rules file as a marked block. candidates lists the turns where you corrected an agent, for your agent to group into rules.",
+		more:     "The file is ~/.config/deja/rules.md. sync writes it into each agent's global rules file as a marked block. candidates lists corrections (rule), recurring errors (gotcha), and previous workarounds (fix). Only rule rows count toward standing rules.",
 		examples: []string{"deja rules", "deja rules sync", "deja rules candidates --since 180d"}},
 	{name: "team", group: groupNotes,
 		usage: []string{

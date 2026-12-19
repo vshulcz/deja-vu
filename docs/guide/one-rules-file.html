@@ -266,13 +266,20 @@ $ deja rules sync</pre>
 <p>The file is capped at 8 KB. Every agent reads it on every session, so it is worth keeping to what you would say to a new colleague on day one — <a href="rules-files.html">what belongs in a rules file</a> covers the rest.</p>
 
 <h2>Finding the rules you keep repeating</h2>
-<p>Most people have never written their rules down; they say them again every few sessions. Those corrections are already in the transcripts. <code>deja rules candidates</code> lists the turns where you corrected an agent, across every tool on the machine, each with the session it came from:</p>
+<p>Most people have never written their rules down; they say them again every few sessions. Those corrections are already in the transcripts. <code>deja rules candidates</code> shows those turns alongside recurring errors and past workarounds. Each <code>deja:</code> ID points to a session that supplied evidence.</p>
 <pre>$ deja rules candidates --since 90d
-#14 codex 2026-09-03 deja:9f2c41ab
+#1 codex 2026-09-03 deja:9f2c41ab
 user: no, run it with -race, always
-before it, the agent: Tests pass: ok  ./internal/index 1.8s
-...</pre>
-<p>deja does not group them itself, because the same rule comes back in different words each time: three word-based groupings over one machine's 236 candidates put no real rule in their top ten. Ask your agent to suggest your rules instead. The deja skill has it run the command, group the list into rules stated in at least two sessions, cite the turns behind each one, and stop. Nothing is written to <code>rules.md</code> until you pick. On that same list a frontier model found ten real rules out of ten; a small local model invented candidate numbers, so use a strong one for this step.</p>
+before it, the agent: Tests pass: ok ./internal/index 1.8s
+
+#2 fix 2026-09-04 work/app (2 sessions) deja:4ade6271 deja:b8901d34
+error: command not found: shellcheck
+previous workaround: brew install shellcheck
+
+#3 gotcha 2026-09-05 work/app (3 sessions) deja:50de87ba deja:4ade6271 deja:b8901d34
+error: command not found: shellcheck</pre>
+<p>A <code>fix</code> shows what followed the same error in at least two distinct sessions of one project. A <code>gotcha</code> means an unresolved error appeared in at least three distinct sessions. Both can appear when a workaround helped before and the problem keeps coming back. Use <code>--project</code> to narrow the evidence. Settling a wall hides the gotcha until a newer session hits it again.</p>
+<p>Use only the user corrections to infer personal preferences. The command never runs a workaround or adds it to your rules. deja leaves the corrections ungrouped, because the same rule comes back in different words each time: three word-based groupings over one machine's 236 candidates put no real rule in their top ten. Ask your agent to suggest your rules instead. The deja skill has it run the command, group the corrections into rules stated in at least two sessions, cite the turns behind each one, and stop. Nothing is written to <code>rules.md</code> until you pick. On that same list a frontier model found ten real rules out of ten; a small local model invented candidate numbers, so use a strong one for this step.</p>
 
 <p><a href="rules-files.html">When CLAUDE.md gets too long</a> · <a href="switching-agents.html">Switching agents</a> · <a href="repeated-mistakes.html">When the same wall comes back</a></p>
 <p class="star-cta">Found this useful? <a href="https://github.com/vshulcz/deja-vu">Star deja-vu on GitHub</a>.</p>
