@@ -13,7 +13,7 @@ import (
 
 const (
 	experienceSidecarFile    = "experience.gob"
-	experienceSidecarVersion = 11
+	experienceSidecarVersion = 12
 	experienceWhyMaxRunes    = 140
 	experienceCardMaxBytes   = 220
 	maxExpSessionMessages    = 1600
