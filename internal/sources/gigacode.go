@@ -46,11 +46,6 @@ func LoadGigaCode() []model.Session {
 	return parseFiles(GigaCodeSessionFiles(), ParseGigaCodeFile)
 }
 
-// GigaCodeProjectDirBase returns the encoded project dir name for path.
-func GigaCodeProjectDirBase(path string) string {
-	return qwenFamilyProjectDirBase(GigaCodeRoot(), path)
-}
-
 // GigaCodeSessionDir returns the working directory for a GigaCode session and
 // whether the transcript recorded it.
 func GigaCodeSessionDir(path string) (dir string, recorded bool) {

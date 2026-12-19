@@ -283,90 +283,6 @@ func TestDDDHookseenLedgerEncapsulated(t *testing.T) {
 		t.Fatal(err)
 	}
 }
-func TestDDDPromotedNoteDomainUnification(t *testing.T) {
-	if got := model.PromotedNoteID("claude:s1"); got != "deja-note-claude-s1" {
-		t.Fatalf("PromotedNoteID = %q", got)
-	}
-	if got := model.RepoPromotedNoteID("claude:s1"); got != "deja-repo-note-claude-s1" {
-		t.Fatalf("RepoPromotedNoteID = %q", got)
-	}
-	// Hyphenated harness round-trip (#copilot-chat):
-	copilotNote := model.Session{Harness: model.NotesHarness, ID: model.PromotedNoteID("copilot-chat:s-42")}
-	if src, ok := copilotNote.PromotedNoteSourceKey(); !ok || src != "copilot-chat:s-42" {
-		t.Fatalf("PromotedNoteSourceKey(%q) = (%q, %v), want (\"copilot-chat:s-42\", true)", copilotNote.ID, src, ok)
-	}
-	// Synced repo-scoped promoted note:
-	syncedRepoNote := model.Session{
-		Harness: model.NotesHarness,
-		ID:      "imported-abc123",
-		OrigID:  "deja-repo-note-claude-s1",
-	}
-	if !syncedRepoNote.IsPromotedNote() || syncedRepoNote.PromotedNoteID() != "deja-repo-note-claude-s1" {
-		t.Fatalf("synced repo note not recognized: IsPromotedNote=%v PromotedNoteID=%q",
-			syncedRepoNote.IsPromotedNote(), syncedRepoNote.PromotedNoteID())
-	}
-	if src, ok := syncedRepoNote.PromotedNoteSourceKey(); !ok || src != "claude:s1" {
-		t.Fatalf("syncedRepoNote.PromotedNoteSourceKey() = (%q, %v), want (\"claude:s1\", true)", src, ok)
-	}
-	if !index.IsPromotedNote("deja", "imported-abc123", "deja-repo-note-claude-s1") {
-		t.Fatal("index.IsPromotedNote failed on synced repo promoted note")
-	}
-	// LiftNotesAboveTheirSource must lift repo-scoped promoted notes above their source session:
-	hits := []search.Hit{
-		{Session: model.Session{Harness: "claude", ID: "s1"}, Score: 10},
-		{Session: syncedRepoNote, Score: 2},
-	}
-	search.LiftNotesAboveTheirSource(hits)
-	if hits[0].Session.ID != "imported-abc123" || hits[1].Session.ID != "s1" {
-		t.Fatalf("LiftNotesAboveTheirSource did not lift repo-scoped promoted note: got [%s, %s]",
-			hits[0].Session.ID, hits[1].Session.ID)
-	}
-}
-
-func TestDDDNoRawPromotedNotePrefixOutsideDomainModel(t *testing.T) {
-	fset := token.NewFileSet()
-	repoRoot := filepath.Join("..", "..")
-	for _, sub := range []string{"cmd/deja", "internal"} {
-		root := filepath.Join(repoRoot, sub)
-		err := filepath.WalkDir(root, func(path string, d fs.DirEntry, walkErr error) error {
-			if walkErr != nil {
-				return walkErr
-			}
-			if d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
-				return nil
-			}
-			rel, err := filepath.Rel(repoRoot, path)
-			if err != nil {
-				return err
-			}
-			rel = filepath.ToSlash(rel)
-			if rel == "internal/model/model.go" {
-				return nil
-			}
-			f, err := parser.ParseFile(fset, path, nil, 0)
-			if err != nil {
-				return err
-			}
-			ast.Inspect(f, func(n ast.Node) bool {
-				lit, ok := n.(*ast.BasicLit)
-				if !ok || lit.Kind != token.STRING {
-					return true
-				}
-				val, err := strconv.Unquote(lit.Value)
-				if err == nil && (val == model.PromotedNotePrefix || val == model.RepoPromotedNotePrefix) {
-					pos := fset.Position(lit.Pos())
-					t.Errorf("%s:%d hardcodes %q string literal; use s.PromotedNoteID(), s.IsPromotedNote(), s.PromotedNoteSourceKey(), s.CandidatePromotedNoteIDs(), or model.PromotedNoteID instead",
-						rel, pos.Line, val)
-				}
-				return true
-			})
-			return nil
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-	}
-}
 func TestDDDLineageAndSpawnedKindInvariants(t *testing.T) {
 	for _, kind := range []string{model.KindSubagent, model.KindSidechain, model.KindSubagentFork} {
 		meta := index.SessionMeta{Harness: "copilot", ID: "s1", Kind: kind, Parent: "p1", OrigID: "orig1"}
@@ -450,61 +366,7 @@ func TestDDDLineageAndSpawnedKindInvariants(t *testing.T) {
 	}
 }
 
-func TestDDDLifecycleResolutionEncapsulated(t *testing.T) {
-	fset := token.NewFileSet()
-	err := filepath.WalkDir(".", func(path string, d fs.DirEntry, walkErr error) error {
-		if walkErr != nil {
-			return walkErr
-		}
-		if d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
-			return nil
-		}
-		if path == "lifecycle.go" || path == "promote.go" {
-			return nil
-		}
-		f, err := parser.ParseFile(fset, path, nil, 0)
-		if err != nil {
-			return err
-		}
-		ast.Inspect(f, func(n ast.Node) bool {
-			sel, ok := n.(*ast.SelectorExpr)
-			if !ok {
-				return true
-			}
-			ident, ok := sel.X.(*ast.Ident)
-			if ok && ident.Name == "sources" && sel.Sel.Name == "PromotedLifecycles" {
-				pos := fset.Position(sel.Pos())
-				t.Errorf("cmd/deja/%s:%d calls sources.PromotedLifecycles() directly; use newLifecycleResolver / attachLifecycles / attachBlameLifecycles in lifecycle.go so synced and OrigID lifecycles stay unified",
-					path, pos.Line)
-			}
-			return true
-		})
-		return nil
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-}
-
-func TestDDDNoteFromMetaAndSyncedCommandDecision(t *testing.T) {
-	meta := index.SessionMeta{
-		ID:            "imported-n1",
-		OrigID:        "deja-note-claude-src1",
-		Harness:       model.NotesHarness,
-		Project:       "imported:org/app",
-		Title:         "use -p 1",
-		Lifecycle:     model.LifecycleAccepted,
-		LifecycleNote: "Always pass -p 1 to go test.",
-		LifecycleAt:   "2026-08-29",
-	}
-	note := noteFromMeta(meta)
-	if note.Session != "claude:src1" {
-		t.Fatalf("noteFromMeta.Session = %q; want claude:src1", note.Session)
-	}
-	if got := note.At.Format("2006-01-02"); got != "2026-08-29" {
-		t.Fatalf("noteFromMeta.At = %q; want 2026-08-29", got)
-	}
-
+func TestDDDSyncedOrigIDLookup(t *testing.T) {
 	tmp := hermeticEnv(t)
 	batch := filepath.Join(tmp, "batch")
 	if err := os.MkdirAll(batch, 0o755); err != nil {
@@ -513,7 +375,6 @@ func TestDDDNoteFromMetaAndSyncedCommandDecision(t *testing.T) {
 	recs := strings.Join([]string{
 		`{"harness":"claude","session_id":"src1","project":"org/app","role":"command","text":"go test ./... -p 1","time":"2026-08-04T17:44:54Z"}`,
 		`{"harness":"claude","session_id":"src1","project":"org/app","role":"user","text":"run tests sequentially","time":"2026-08-04T17:44:55Z"}`,
-		`{"harness":"deja","session_id":"deja-note-claude-src1","project":"org/app","role":"user","text":"[accepted] Always run go test with -p 1 (from claude:src1, 2026-08-06)","time":"2026-08-06T17:44:54Z"}`,
 	}, "\n") + "\n"
 	if err := os.WriteFile(filepath.Join(batch, "deja-sync-aaaa-1.jsonl"), []byte(recs), 0o644); err != nil {
 		t.Fatal(err)
@@ -539,11 +400,6 @@ func TestDDDNoteFromMetaAndSyncedCommandDecision(t *testing.T) {
 	}
 	if matches := index.PrefixMatches(dir, "claude:src1"); matches != 1 {
 		t.Fatalf("PrefixMatches(claude:src1) = %d; want 1", matches)
-	}
-	// promotedCommandDecision resolves a synced accepted note back to its
-	// synced source transcript and checks SessionRanCommand.
-	if got := promotedCommandDecision(dir, "/work/org/app", "go test ./... -p 1"); !strings.Contains(got, "Always run go test with -p 1") {
-		t.Fatalf("promotedCommandDecision = %q; want synced convention", got)
 	}
 }
 
@@ -582,13 +438,6 @@ func TestDDDHandoverRecapAndSidecarInvariants(t *testing.T) {
 	dir := index.DefaultDir()
 	t.Setenv("DEJA_EXCLUDE_HARNESSES", "codex")
 
-	recap, err := index.ScanRecap(dir, 24*time.Hour, 3)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if recap.Considered != 1 {
-		t.Fatalf("ScanRecap.Considered with DEJA_EXCLUDE_HARNESSES=codex = %d; want 1", recap.Considered)
-	}
 	metas, err := index.RecentProjectMetasUnder(dir, []string{"org/app"}, "", time.Time{}, 5)
 	if err != nil {
 		t.Fatal(err)
@@ -808,7 +657,7 @@ func TestDDDStageEToGManifestVisibilityAndHandoverInvariants(t *testing.T) {
 		"cli_help_empty.go",
 		"mcp_orient.go",
 		"search_miss.go",
-		"origin.go",
+		"blame_origin.go",
 		"hook_week_used.go",
 		"hook_week_deleted.go",
 		"hook_context.go",
@@ -842,7 +691,7 @@ func TestDDDStageEToGManifestVisibilityAndHandoverInvariants(t *testing.T) {
 	}
 
 	mustCallHandover := []string{
-		"wip.go",
+		"handoff_wip.go",
 		"handoff.go",
 		"mcp_handoff.go",
 		"hook_prompt_handoff.go",
@@ -3305,27 +3154,6 @@ func blockNamesWall(dir string) bool {
 	return strings.Contains(environmentBlock(dir, policy.ActivationAuto), "command not found: shellcheck")
 }
 
-// frictionWallID reads the shellcheck wall id and settled timestamp directly from
-// scanFriction and policy.LoadSettled.
-func frictionWallID(t *testing.T, dir string) (string, string) {
-	t.Helper()
-	scan, err := scanFriction(dir, policy.Load())
-	if err != nil {
-		t.Fatal(err)
-	}
-	settled := policy.LoadSettled()
-	for _, r := range scan.rows {
-		if strings.Contains(r.line, "shellcheck") {
-			if settled.Hides(r.id, r.started) {
-				return r.id, settled[strings.ToLower(r.id)].UTC().Format(time.RFC3339)
-			}
-			return r.id, ""
-		}
-	}
-	t.Fatalf("no shellcheck row in %d rows", len(scan.rows))
-	return "", ""
-}
-
 // A wall whose cause was fixed kept printing in the session-start block
 // forever (#5628). One that has not been hit for longer than the window, while
 // its projects went on getting sessions, has stopped recurring.
@@ -3355,71 +3183,6 @@ func TestARecentWallStaysWithNewerSessions(t *testing.T) {
 	add("later", 2*24*time.Hour, false)
 	if !blockNamesWall(dir) {
 		t.Errorf("a wall hit ten days ago left the block:\n%s", environmentBlock(dir, policy.ActivationAuto))
-	}
-}
-
-func TestSettleHidesAWallAndUnsettleBringsItBack(t *testing.T) {
-	dir, _ := settleStore(t, 5*24*time.Hour)
-	id, settled := frictionWallID(t, dir)
-	if settled != "" || len(id) != 8 {
-		t.Fatalf("id %q settled %q before any settle", id, settled)
-	}
-	if err := policy.SettleWall(id, time.Now().UTC()); err != nil {
-		t.Fatal(err)
-	}
-	if blockNamesWall(dir) {
-		t.Errorf("a settled wall is still in the block:\n%s", environmentBlock(dir, policy.ActivationAuto))
-	}
-	if _, settled := frictionWallID(t, dir); settled == "" {
-		t.Error("LoadSettled does not mark the wall settled")
-	}
-	if had, err := policy.UnsettleWall(id); err != nil || !had {
-		t.Fatalf("UnsettleWall: had=%v err=%v", had, err)
-	}
-	if !blockNamesWall(dir) {
-		t.Errorf("an unsettled wall did not come back:\n%s", environmentBlock(dir, policy.ActivationAuto))
-	}
-}
-
-// A settle means fixed as of then. A session started after it that hits the
-// same wall says it was not.
-func TestAHitAfterTheSettleBringsTheWallBack(t *testing.T) {
-	dir, add := settleStore(t, 20*24*time.Hour)
-	id, _ := frictionWallID(t, dir)
-	if err := policy.SettleWall(id, time.Now().Add(-10*24*time.Hour)); err != nil {
-		t.Fatal(err)
-	}
-	if blockNamesWall(dir) {
-		t.Fatal("the settle did not hide the wall")
-	}
-	add("again", 24*time.Hour, true)
-	if !blockNamesWall(dir) {
-		t.Errorf("a wall hit after its settle stayed hidden:\n%s", environmentBlock(dir, policy.ActivationAuto))
-	}
-	if _, settled := frictionWallID(t, dir); settled != "" {
-		t.Errorf("wall hit since settle still reported settled at %s", settled)
-	}
-}
-
-// The settle is kept beside the policy file, not in the index, so a rebuild
-// from scratch does not undo it.
-func TestASettleSurvivesAnIndexRebuild(t *testing.T) {
-	dir, _ := settleStore(t, 5*24*time.Hour)
-	id, _ := frictionWallID(t, dir)
-	if err := policy.SettleWall(id, time.Now().UTC()); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.RemoveAll(dir); err != nil {
-		t.Fatal(err)
-	}
-	if err := index.Ensure(dir, "", true, nil); err != nil {
-		t.Fatal(err)
-	}
-	if again, _ := frictionWallID(t, dir); again != id {
-		t.Fatalf("the rebuild gave the wall id %s, was %s", again, id)
-	}
-	if blockNamesWall(dir) {
-		t.Errorf("a rebuild brought a settled wall back:\n%s", environmentBlock(dir, policy.ActivationAuto))
 	}
 }
 

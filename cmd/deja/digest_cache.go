@@ -450,7 +450,6 @@ func runHookRefresh(dir string) {
 		busy = b
 		return
 	}
-	captureSessionEndCandidates(dir, cwd)
 	requestDetachedTeamSync(dir)
 	orientRepoTreeTo(dir, cwd)
 	if root := safeScanRoot(cwd); root != "" && root != filepath.Clean(cwd) {
@@ -585,7 +584,6 @@ func hookDigestBuild(dir, fromPayload string, exclude []string, variants bool, c
 			allowedNames = append(allowedNames, n)
 		}
 	}
-	conventions := projectConventions(allowedNames)
 	var ss []model.Session
 	seen := map[string]bool{}
 	lookupNames := names
@@ -698,11 +696,7 @@ func hookDigestBuild(dir, fromPayload string, exclude []string, variants bool, c
 			variant = kept
 		}
 		if len(variant) == 0 {
-			// A project can have settled decisions and no recent session left to
-			// show them (the transcript was forgotten, or aged past the window).
-			// The standing decisions still apply, so serve them alone rather than
-			// going out empty.
-			combined := conventions
+			combined := ""
 			if withheld == 0 {
 				combined = joinBranchAndRadar(combined, branchBlock(exclude...), radarBlock(exclude...))
 			}
@@ -768,14 +762,6 @@ func hookDigestBuild(dir, fromPayload string, exclude []string, variants bool, c
 		if withheld == 0 {
 			text = joinBranchAndRadar(text, branchBlock(exclude...), radarBlock(exclude...))
 		}
-		// The project's standing decisions lead the block: they are the user's own
-		// settled choices, and an agent should read them before the session digest,
-		// not after. Query-independent, so a convention surfaces even when nothing
-		// in the task names it — the gap plain recall cannot close.
-		if conventions != "" {
-			text = conventions + "\n" + text
-		}
-		mark("conventions")
 		// The candidates that never made it into the digest were never served:
 		// counting their transcripts here inflated the distillation ratio deja
 		// prints about itself (1 session distilled, 3 sessions' bytes claimed).

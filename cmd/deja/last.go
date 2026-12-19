@@ -118,9 +118,6 @@ func findByPrefix(dir, p string) (model.Session, bool, error) { //nolint:unparam
 	}
 	if err := ensureForCLIRead(dir); err == nil {
 		if s, ok, err := lookupUnlessNew(dir, func() (model.Session, bool, error) { return index.FindByPrefix(dir, p) }); err == nil {
-			if ok {
-				noteForgottenSource(s, p, true)
-			}
 			return s, ok, nil
 		}
 	}
@@ -139,9 +136,6 @@ func findByPrefixHarness(dir, p, harness string) (model.Session, bool) {
 	p = cliarg.CleanSelector(p)
 	if err := ensureForCLIRead(dir); err == nil {
 		if s, ok, err := lookupUnlessNew(dir, func() (model.Session, bool, error) { return index.FindByPrefixIn(dir, p, harness) }); err == nil {
-			if ok {
-				noteForgottenSource(s, p, true)
-			}
 			return s, ok
 		}
 	}

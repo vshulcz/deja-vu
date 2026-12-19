@@ -672,12 +672,12 @@ func TestPromptPickerLeadTermsMediumStoreAndUnscopedBranches(t *testing.T) {
 		t.Fatalf("expected Started timestamp fallback, got %v", got)
 	}
 
-	// Edge helpers: isHexHashLike, isAllDigitsWord, ByIdentifying, SameAnswerAs, UncoveredWhenClause left/nil, RareTerms.
-	if isHexHashLike("123") || isHexHashLike("xyz12345") || !isHexHashLike("deadbeefcafe") {
-		t.Fatalf("isHexHashLike edge check failed")
+	// Edge helpers: IsHexHashLike, IsAllDigitsWord, ByIdentifying, SameAnswerAs, UncoveredWhenClause left/nil, RareTerms.
+	if IsHexHashLike("123") || IsHexHashLike("xyz12345") || !IsHexHashLike("deadbeefcafe") {
+		t.Fatalf("IsHexHashLike edge check failed")
 	}
-	if isAllDigitsWord("") || !isAllDigitsWord("42") || isAllDigitsWord("4a") {
-		t.Fatalf("isAllDigitsWord edge check failed")
+	if IsAllDigitsWord("") || !IsAllDigitsWord("42") || IsAllDigitsWord("4a") {
+		t.Fatalf("IsAllDigitsWord edge check failed")
 	}
 	if got := ByIdentifying([]string{"only"}, nil); len(got) != 1 {
 		t.Fatalf("ByIdentifying single term failed")

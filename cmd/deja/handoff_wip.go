@@ -10,7 +10,6 @@ import (
 	"github.com/vshulcz/deja-vu/internal/policy"
 	"github.com/vshulcz/deja-vu/internal/search"
 	"github.com/vshulcz/deja-vu/internal/sources"
-	"github.com/vshulcz/deja-vu/internal/termwidth"
 )
 
 // `deja wip` answers the question a session asks after it loses its context:
@@ -30,21 +29,6 @@ import (
 // Derived on purpose. deja already has two places an agent can write and both
 // are nearly empty — 9 writes against 3793 injections over sixteen days — so
 // this asks nothing of the agent.
-
-// wipLineForScreen bolds a line's label and wraps its text under itself, so a
-// long decision reads as one fact instead of folding mid-word at the edge.
-func wipLineForScreen(l string, color bool, width int) string {
-	label, text, ok := strings.Cut(l, ": ")
-	if !ok {
-		return termwidth.Indent(l, width, "", "  ")
-	}
-	hang := strings.Repeat(" ", termwidth.Columns(label)+2)
-	out := termwidth.Indent(text, width, label+": ", hang)
-	if color {
-		out = statBold + label + statReset + strings.TrimPrefix(out, label)
-	}
-	return out
-}
 
 // wipJSON is the shape a caller reads. Every field is omitted rather than
 // zero-valued where absent, the way the fix and friction envelopes are: a

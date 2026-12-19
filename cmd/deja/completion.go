@@ -415,7 +415,6 @@ _deja() {
   commands=(
     'blame:find sessions behind a file, line, or commit'
     'review:prior sessions and settled notes for a diff or commit'
-    'bench:run benchmarks'
     'completion:generate shell completion'
     'context:print a compact context digest'
     'ctx:print a compact context digest'

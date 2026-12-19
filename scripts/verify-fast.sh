@@ -30,7 +30,7 @@ fi
 
 echo "==> Running structural contract tests..."
 go test ./internal/embed ./internal/sources ./internal/index -run '^TestOnlyOneSwitchesItOff|TestParsePrimitivesInt64AndExitCode|TestWithStderrBoundsAndPreservesWrappedError|TestEveryRegisteredHarnessKindHandlesHostileInputs|TestSessionStatsSurviveFullBuildAndIncrementalAppend$'
-go test ./cmd/deja -run '^TestEveryCLICommandRejectsBlankInputsBeforeIndexing|TestEveryCLICommandAcceptsFlagEqualsValueAndRejectsEmptyEquals|TestEverySessionSelectorCommandUnwrapsPastedQuotes|TestTestsJSONAndTextRespectLimitParity|TestDoctorBoundedStoreErrorPreservesValidUTF8|TestDoctorAndRuntimeShareEnvResolvers|TestEveryJSONSurfaceMatchesItsSection|TestEachFlagListNamesEveryFlagItsParserTakes$'
+go test ./cmd/deja -run '^TestEveryCLICommandRejectsBlankInputsBeforeIndexing|TestEveryCLICommandAcceptsFlagEqualsValueAndRejectsEmptyEquals|TestEverySessionSelectorCommandUnwrapsPastedQuotes|TestDoctorBoundedStoreErrorPreservesValidUTF8|TestDoctorAndRuntimeShareEnvResolvers|TestEveryJSONSurfaceMatchesItsSection|TestEachFlagListNamesEveryFlagItsParserTakes$'
 
 if command -v golangci-lint >/dev/null 2>&1; then
 	echo "==> Running golangci-lint..."

@@ -168,16 +168,6 @@ func runDoctorSources(dir string, all, jsonOut bool, w io.Writer) error {
 	return nil
 }
 
-func printSourcesTo(w io.Writer, dir string) {
-	for _, r := range collectDoctorSources(dir) {
-		_, _ = io.WriteString(w, r.tsvLine)
-	}
-}
-
-func printSources(dir string) {
-	printSourcesTo(os.Stdout, dir)
-}
-
 func collectDoctorSources(dir string) []doctorSourceRow {
 	redactions := map[string]int{}
 	if red, err := index.Redactions(dir); err == nil {

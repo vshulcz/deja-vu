@@ -458,29 +458,6 @@ func TestGigaCodeDoctorAndClientOff(t *testing.T) {
 func TestGigaCodeStatusMCPHooksAndAsker(t *testing.T) {
 	tmp := isolateGigaCodeCLIEnv(t)
 
-	// GIGACODE_HOME alone is a config pointer, NOT an active session signal.
-	t.Setenv("GIGACODE_HOME", filepath.Join(tmp, "gc-home"))
-	if got := statusDetectActiveHarness(); got != "" {
-		t.Fatalf("statusDetectActiveHarness() with GIGACODE_HOME only = %q, want empty", got)
-	}
-
-	t.Setenv("QWEN_CODE", "1")
-	if got := statusDetectActiveHarness(); got != "qwen" {
-		t.Fatalf("statusDetectActiveHarness() with QWEN_CODE=1 = %q, want qwen", got)
-	}
-	t.Setenv("GIGACODE_PACKAGED_LAUNCH", "1")
-	if got := statusDetectActiveHarness(); got != "gigacode" {
-		t.Fatalf("statusDetectActiveHarness() with GIGACODE_PACKAGED_LAUNCH=1 = %q, want gigacode", got)
-	}
-	t.Setenv("GIGACODE_PACKAGED_LAUNCH", "")
-	t.Setenv("GIGACODE_CLI", "1")
-	if got := statusDetectActiveHarness(); got != "gigacode" {
-		t.Fatalf("statusDetectActiveHarness() with GIGACODE_CLI=1 = %q, want gigacode", got)
-	}
-	if got := statusNormalizeHarnessInput("gigacode-cli"); got != "gigacode" {
-		t.Fatalf("statusNormalizeHarnessInput(gigacode-cli) = %q, want gigacode", got)
-	}
-
 	// mcpPostToolHookReady reads $GIGACODE_HOME/settings.json and ignores $QWEN_HOME.
 	qwenHome := filepath.Join(tmp, "qwen-home")
 	t.Setenv("QWEN_HOME", qwenHome)

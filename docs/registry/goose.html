@@ -89,9 +89,9 @@
 <ul>
 <li><strong>Resume</strong>: <code>goose session --resume --session-id &lt;id&gt;</code>. A session no longer in <code>sessions.db</code> (deleted in goose) is refused with a pointer to <code>deja show</code>.</li>
 <li><strong>Handoff</strong>: exec, <code>goose run -t</code>.</li>
-<li><strong>Prerequisite</strong>: the per-prompt half needs <code>GOOSE_MOIM_MESSAGE_FILE</code>, which</li>
+<li><strong>Prerequisite</strong>: the per-prompt half needs <code>GOOSE_MOIM_MESSAGE_FILE</code></li>
 </ul>
-<p>the <code>deja goose</code> wrapper sets.</p>
+<p>pointed at a per-session file.</p>
 <h2 id="what-the-other-hook-events-can-carry">What the other hook events can carry</h2>
 <p>Goose has eleven hook events (twelve on 1.49, which adds <code>PreToolUseResult</code>).</p>
 <p>deja wires four. Apart from <code>SessionEnd</code> and <code>Stop</code>, the rest were measured on a stand — isolated HOME, a recording</p>

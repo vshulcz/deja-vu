@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/vshulcz/deja-vu/internal/index"
-	"github.com/vshulcz/deja-vu/internal/model"
 	"github.com/vshulcz/deja-vu/internal/search"
 	"github.com/vshulcz/deja-vu/internal/sources"
 )
@@ -324,18 +323,4 @@ func writeFailureReason(err error) string {
 		return "that disk is not reachable"
 	}
 	return err.Error()
-}
-
-// promotedNoteSources maps every promoted note's id to the session it came
-// from, in one pass over the note log.
-func promotedNoteSources() map[string]string {
-	out := map[string]string{}
-	for _, n := range sources.LoadPromotedNotes() {
-		if n.Session == "" {
-			continue
-		}
-		out[model.PromotedNoteID(n.Session)] = n.Session
-		out[model.RepoPromotedNoteID(n.Session)] = n.Session
-	}
-	return out
 }

@@ -40,8 +40,7 @@ deja install --all    # MCP recall only, no hooks or plugins
 ## Verify
 
 ```sh
-deja warmup           # builds the local index (about a minute for a few GB; search
-                      # answers from the newest sessions while the rest finishes)
+deja index            # builds the local index synchronously
 deja "test query"     # CLI search works
 ```
 
@@ -49,15 +48,13 @@ One MCP tool, `deja`, with a `mode` argument (clients wired earlier can still ca
 
 - `recall` — dense results under ~4KB for a query.
 - `context` — markdown digest of the best-matching session, with the code it changed (was `recall_context`).
-- `blame` — which sessions discussed a file, and what was decided.
+- `blame` — which sessions discussed a file, line, or commit/range, and what was decided.
 - `fix` — what this machine ran after the same error last time.
 - `how` — the real invocation for a tool here, with its real flags.
-- `orient` — the commands past sessions ran in this project and the files they worked in, before reading the tree.
-- `remember` — store one durable decision for a later session to recall.
-- `handoff` — another session's state, to continue its work: the goal, standing instructions, latest conclusions and where it stopped.
-- `wip` — what the latest session in this project left in progress (goals, edits, decisions).
-- `review` — prior sessions and repo notes attached to uncommitted changes or a git revision.
-- `origin` — which past agent sessions introduced the current working-tree changes or a git revision.
+- `orient` — the commands past sessions ran in this project, files touched, and active verified team cards.
+- `remember` — store one durable decision for a later session (pass `scope: "team"` with `kind`/`topic`/`body` to share with your team).
+- `handoff` — another session's state, to continue its work (omit the id to use the latest project stop point).
+- `review` — prior sessions, personal notes, and active verified team cards for uncommitted changes or a git revision.
 
 No API keys and no configuration. Unless semantic search is set up with
 `deja embed`, which sends each query to the endpoint you name, indexing, search

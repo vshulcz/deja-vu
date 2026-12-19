@@ -944,40 +944,12 @@ func kilocodeDoctorPath() string {
 	return vsCodeExtensionMCPPath(sources.KiloExtensionID)
 }
 
-// doctorKilocodeWired reads whichever of the two shapes the named file is in:
-// `mcpServers` in the extension's settings, `mcp` / `mcp.servers` in the CLI's config.
-func doctorKilocodeWired(path string) bool {
-	return probeDoctorJSONSpecWired(kilocodeCLIMCPSpec(nil, ""), path)
-}
-
 // vsCodeExtensionMCPPath is where an extension would keep its MCP settings in
 // plain VS Code, for a report on a machine that has neither the editor nor the
 // extension: both readers list only directories that exist, so on such a
 // machine the row had no path to print at all.
 func vsCodeExtensionMCPPath(extension string) string {
 	return filepath.Join(vsCodeDefaultUserDir(), "globalStorage", extension, "settings", "mcp_settings.json")
-}
-
-// doctorZedWired reads the same JSONC the installer writes, with the same
-// scanner. The generic probe falls back to looking for "deja" anywhere in an
-// unparseable file, which in a settings file full of comments answers a
-// different question than "is the server wired".
-//
-// Either id counts as wired: the current one, and the one deja wrote before
-// the two halves were given the same id. A machine that has not reinstalled
-// since is still wired, and should not be told otherwise.
-func doctorZedWired(path string) bool {
-	b, err := readConfig(path)
-	if err != nil {
-		return false
-	}
-	text := string(b)
-	return zedLocate(text, zedServerID) != nil || zedLocate(text, zedLegacyServerID) != nil
-}
-
-func doctorFileWired(path string) bool {
-	_, err := os.Stat(path)
-	return err == nil
 }
 
 // doctorVSCodeMCPPath is the mcp.json in the first VS Code User folder present.
@@ -1001,13 +973,6 @@ func doctorOpencodeConfigPath() string {
 	return path
 }
 
-// doctorOpenClawWired checks openclaw.json's nested mcp.servers map, with
-// any $include read in: an entry added by hand to the included file is the
-// wiring `deja install openclaw` asks for there (#5331).
-func doctorOpenClawWired(path string) bool {
-	return doctorJSONWiredIn(doctorMCPServersBlock)(path)
-}
-
 // doctorMCPServersBlock picks the nested `mcp.servers` map used by OpenClaw
 // and ZCode.
 func doctorMCPServersBlock(root map[string]any) map[string]any {
@@ -1017,22 +982,6 @@ func doctorMCPServersBlock(root map[string]any) map[string]any {
 	}
 	sub, _ := m["servers"].(map[string]any)
 	return sub
-}
-
-// doctorOpencodeServers is the same for opencode, which has two shapes: 1.x
-// files the servers directly under `mcp`, 2.x one level down under
-// `mcp.servers`, and the installer writes into whichever the config already
-// uses. Doctor has to read both, or it reports a wired 2.x config as unwired
-// and the user re-runs an install that had nothing left to do.
-func doctorOpencodeServers(root map[string]any) map[string]any {
-	m, _ := root["mcp"].(map[string]any)
-	if m == nil {
-		return nil
-	}
-	if nested, ok := opencodeNestedServers(m); ok {
-		return nested
-	}
-	return m
 }
 
 func doctorJSONWired(key string) func(string) bool {

@@ -1084,26 +1084,6 @@ func syncTimerSchedulable(goos string) bool {
 	return goos == "darwin" || goos == "linux" || goos == "windows"
 }
 
-// removeAdoptedDejaEntries removes only renamed entries an install claimed;
-// hand wiring without that ownership record must survive uninstall (#2648).
-func removeAdoptedDejaEntries(path, container string, m map[string]any) {
-	keys := make([]string, 0, len(m))
-	for key := range m {
-		keys = append(keys, key)
-	}
-	sort.Strings(keys)
-	for _, key := range keys {
-		if !mcpEntryRunsDeja(m[key]) {
-			continue
-		}
-		name := container + "." + key
-		if blockWasAdded(path, name) {
-			delete(m, key)
-			forgetBlockAdded(path, name)
-		}
-	}
-}
-
 // noAgentConfigHere answers the machine that has never run one of these agents.
 //
 // Every other empty answer in this binary says what it looked for and what to do

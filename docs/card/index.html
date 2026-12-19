@@ -5,7 +5,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Turn your deja stats card into a PNG — deja-vu</title>
-<meta name="description" content="deja stats --card writes an SVG. Drop it here to get a PNG you can post. The conversion happens in your browser; the file is never uploaded.">
+<meta name="description" content="Drop a deja stats SVG here to get a PNG you can post. The conversion happens in your browser; the file is never uploaded.">
 <link rel="canonical" href="https://vshulcz.github.io/deja-vu/card/">
 <meta property="og:type" content="website">
 <meta property="og:title" content="Turn your deja stats card into a PNG">
@@ -54,8 +54,6 @@ footer{max-width:860px;margin:64px auto 0;padding:28px 24px 56px}
 <div class="cardpage">
 <h1>Your stats card, as a PNG</h1>
 <p class="lede">The card <code>deja</code> draws is an SVG, which a README renders and every social site refuses. This turns it into a PNG. The conversion runs in this page — the file never leaves your machine.</p>
-
-<pre><code>deja stats --card deja-stats.svg</code><button type="button" id="cpcmd">copy</button></pre>
 
 <div id="drop" tabindex="0" role="button" aria-label="Choose or drop your card SVG">
   drop <b>deja-stats.svg</b> here, or click to choose
@@ -139,7 +137,7 @@ footer{max-width:860px;margin:64px auto 0;padding:28px 24px 56px}
   function render(f) {
     err.style.display = 'none';
     if (!f) return;
-    if (!/svg/.test(f.type) && !/\.svg$/i.test(f.name)) { return fail('that is not an SVG — deja stats --card writes one'); }
+    if (!/svg/.test(f.type) && !/\.svg$/i.test(f.name)) { return fail('that is not an SVG file'); }
     var outName = f.name.replace(/\.svg$/i, '') + '.png';
     var reader = new FileReader();
     reader.onerror = function () { fail('could not read the file'); };
@@ -147,14 +145,7 @@ footer{max-width:860px;margin:64px auto 0;padding:28px 24px 56px}
     reader.readAsText(f);
   }
 
-  var cpcmd = document.getElementById('cpcmd'), sample = document.getElementById('sample');
-  if (cpcmd) {
-    cpcmd.addEventListener('click', function () {
-      navigator.clipboard.writeText('deja stats --card deja-stats.svg');
-      cpcmd.textContent = 'copied';
-      setTimeout(function () { cpcmd.textContent = 'copy'; }, 1200);
-    });
-  }
+  var sample = document.getElementById('sample');
   if (sample) {
     sample.addEventListener('click', function () {
       fetch('../assets/stats-card-demo.svg').then(function (r) { return r.text(); }).then(function (txt) {

@@ -39,7 +39,7 @@ brew install deja-vu && deja install --auto
 
 ## Память в репозитории и передача сессии (`handoff`)
 
-Делитесь проверенными решениями и тупиковыми ветками через git в `.deja/memory.jsonl` (`deja repo candidates`, `deja repo add <id>`). Записи очищаются от секретов при записи, хранятся отсортированными с `merge=union` для беспроблемного слияния веток и подгружаются у каждого, кто клонирует репозиторий (`{"activations":{"auto":{"repo":false}}}` в политике доверия отключает подстановку через хуки). [Подробнее](https://vshulcz.github.io/deja-vu/guide/repo-memory.html).
+Делитесь проверенными решениями, ловушками и передачами задач через отдельный командный Git-репозиторий (`deja team init --remote <url>`, `deja remember --scope team`, `deja team sync`). Записи очищаются перед записью и хранятся в шардах JSONL по участникам в `~/.config/deja/teams/` (`{"activations":{"auto":{"team":false}}}` в политике доверия отключает подстановку через хуки). [Подробнее](https://vshulcz.github.io/deja-vu/guide/repo-memory.html).
 
 Переключаетесь между инструментами посреди задачи? Выполните `deja handoff --to <agent>` (или вызовите `handoff` через MCP), чтобы передать цель сессии, принятые решения, затронутые файлы, пройденные проверки и оставшуюся работу другому агенту.
 
@@ -51,4 +51,4 @@ cd extensions/raycast && npm install && npx ray develop
 
 Часть [deja-vu](https://github.com/vshulcz/deja-vu). Лицензия MIT.
 
-<!-- source-sha256: 55a05349284c53dc -->
+<!-- source-sha256: 687748f0a11584c6 -->

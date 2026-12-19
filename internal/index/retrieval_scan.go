@@ -190,9 +190,7 @@ func scanRecordsTextMisses(dir string, m Manifest, o query.Options, offsets []in
 	}
 	out := make([]model.Session, 0, len(by))
 	for _, k := range order {
-		s := by[k]
-		orderPromotedNote(s)
-		out = append(out, *s)
+		out = append(out, *by[k])
 	}
 	// The scoring and relevance tiers build their sessions here rather than
 	// through sessionsForMetas, so the ignore rule has to hold at both.

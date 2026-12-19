@@ -46,7 +46,7 @@ Hermes の各ターンを別途書き出すこともありません。Hermes 自
 
 ## リポジトリメモリとエージェント間の引き継ぎ
 
-`.deja/memory.jsonl` を git で共有し、チームで採用した設計判断や回避すべき失敗パターンを共有できます（`deja repo candidates`、`deja repo add <id>`）。記録時に自動マスキングされ、コンテントハッシュ順・`merge=union` 属性付きで保存されるため並列ブランチでもコンフリクトせずマージされ、クローンした全員のセッションで読み込まれます（信頼ポリシーの `{"activations":{"auto":{"repo":false}}}` でフック注入を無効化可能）。[詳細](https://vshulcz.github.io/deja-vu/guide/repo-memory.html)。
+専用のチーム Git リポジトリで設計判断・注意点・ハンドオフを共有できます（`deja team init --remote <url>`、`deja remember --scope team`、`deja team sync`）。書き込み前に自動マスキングされ、`~/.config/deja/teams/` 配下のメンバー別 JSONL シャードに保存されます（信頼ポリシーの `{"activations":{"auto":{"team":false}}}` でフック注入を無効化可能）。[詳細](https://vshulcz.github.io/deja-vu/guide/repo-memory.html)。
 
 作業の途中でツールを切り替えるときは、`deja handoff --to <agent>`（または MCP 経由で `handoff`）を実行するだけで、目標・決定事項・変更ファイル・通過したテスト・残作業を別エージェントへ引き継げます。
 
@@ -56,4 +56,4 @@ Hermes の各ターンを別途書き出すこともありません。Hermes 自
 
 [deja-vu](https://github.com/vshulcz/deja-vu) の一部です。MIT。
 
-<!-- source-sha256: 4b17b38fdad92fef -->
+<!-- source-sha256: e242ed3ef806cec7 -->

@@ -441,28 +441,7 @@ func restoreAiderRead(lines []string, was string) ([]string, bool) {
 
 // aiderPlaceholder is the file when it holds no digest. An empty file still has
 // to exist: aider refuses to start when a configured read file is missing.
-//
-// The line says what to do about it because of where it is read. Only `deja
-// aider` fills the file, and only while the aider it started runs. Someone who
-// runs plain `aider` therefore sees this text in every session — driven through
-// the real interface, "No matching history yet." read as "deja has nothing",
-// when what it means is "nothing has refreshed this".
 const aiderPlaceholder = "No matching history yet — list project dirs in DEJA_AIDER_ROOTS to index .aider.chat.history.md.\n"
-
-func aiderContextBody(dir string) string {
-	// In-process rather than shelling out to hook-context: the wrapper stands
-	// between the user and their editor, and a subprocess here would also make
-	// the installer depend on its own binary being runnable.
-	digest, sessions, _, _, _, _, _ := cachedHookDigest(dir)
-	body := digest
-	if sessions > 0 {
-		body = frameRecall(startLead(aiderLeadFor(hookCWD(""))) + digest)
-	}
-	if strings.TrimSpace(body) == "" {
-		return aiderPlaceholder
-	}
-	return body
-}
 
 func writeAiderContext(body string) error {
 	path := aiderContextPath()
@@ -488,13 +467,4 @@ func withAiderRules(body, old string) string {
 		return strings.TrimRight(body, "\n") + "\n\n" + strings.TrimSuffix(block, "\n") + "\n"
 	}
 	return body
-}
-
-// aiderLeadFor names the directory the digest was built for. Every aider on
-// the machine reads the same file, and a lead saying "this project's" handed
-// one project's sessions to another as its own (#4328).
-func aiderLeadFor(cwd string) string {
-	return "The sessions below are from the recent history of " + cwd + ". " +
-		"If the user is working there and any is relevant to what they ask next, say so and use it. " +
-		"If it genuinely helps, tell the user in one short line what was recalled; otherwise do not mention it.\n"
 }

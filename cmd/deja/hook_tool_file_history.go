@@ -162,7 +162,7 @@ func untouchedGiveUpTurns(dir string) []untouchedGiveUpTurnEntry {
 	metaByKey := make(map[string]index.SessionMeta, len(untouched))
 	metaAt := make(map[string]time.Time, len(untouched))
 	for _, meta := range untouched {
-		if state, _, _, _, ok := r.resolve(metaSession(meta)); ok && state == model.LifecycleAccepted {
+		if state, _, _, ok := r.resolve(metaSession(meta)); ok && state == model.LifecycleAccepted {
 			continue
 		}
 		k := meta.Key()
@@ -266,30 +266,12 @@ func loadTailDecisionEntry(dir, tailStamp string, meta index.SessionMeta) (tailD
 // sessions (bounded, newest first) and takes the first that yields a conclusion
 // and was not later taken back — the same decision-carrying line the SessionStart
 // digest surfaces, but delivered at the moment the file is about to change.
-func fileDecisionLineWithSymbolsAndTime(dir, path string, editSymbols, fileSymbols []string, metas []index.SessionMeta) (string, time.Time) {
-	return fileDecisionLineWithPromotedAndTime(dir, path, editSymbols, fileSymbols, metas, "", false)
-}
-
-func fileDecisionLineWithPromotedAndTime(
+func fileDecisionLineWithSymbolsAndTime(
 	dir, path string,
 	editSymbols, fileSymbols []string,
 	metas []index.SessionMeta,
-	promoted string,
-	promotedChecked bool,
 ) (string, time.Time) {
 	sort.Slice(metas, func(i, j int) bool { return metas[i].Updated.After(metas[j].Updated) })
-	// A promoted note first. It is the user's own statement about this work,
-	// which is why the session-start block leads with it and calls it standing;
-	// scanning for a conclusion instead handed back whatever the newest session
-	// happened to end with — "looked at retry.go again (5)" in front of "the
-	// retry budget stays at 5" (#2495).
-	if promotedChecked {
-		if promoted != "" {
-			return promoted, time.Now()
-		}
-	} else if line := promotedDecisionForFileIn(dir, path, metas); line != "" {
-		return line, time.Now()
-	}
 	r := newLifecycleResolver(dir)
 	var tailStamp string
 	if path != "" {
@@ -664,7 +646,7 @@ func fileReversalLineForWithTime(
 		if !meta.GaveUp {
 			continue
 		}
-		if state, _, _, _, ok := resolver().resolve(metaSession(meta)); ok && state == model.LifecycleAccepted {
+		if state, _, _, ok := resolver().resolve(metaSession(meta)); ok && state == model.LifecycleAccepted {
 			continue
 		}
 		k := meta.Key()
@@ -746,7 +728,7 @@ func collectUntouchedProjectGiveUpKeys(
 		if self != nil && self(meta, path) {
 			continue
 		}
-		if state, _, _, _, ok := resolver().resolve(metaSession(meta)); ok && state == model.LifecycleAccepted {
+		if state, _, _, ok := resolver().resolve(metaSession(meta)); ok && state == model.LifecycleAccepted {
 			continue
 		}
 		k := meta.Key()

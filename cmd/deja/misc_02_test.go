@@ -3144,10 +3144,10 @@ func TestEveryCommandIsOfferedByEveryShell(t *testing.T) {
 // One list per shell, not three. The duplicates were harmless to the shell and
 // fatal to the list: each copy drifted on its own.
 func TestNoShellCarriesTheCommandListTwice(t *testing.T) {
-	first := completionCommands()[0]
+	head := strings.Join(completionCommands()[:2], " ") + " "
 	for _, shell := range completionTestShells {
 		script := emittedCompletion(t, shell)
-		if n := strings.Count(script, first+" "); n > 2 {
+		if n := strings.Count(script, head); n > 2 {
 			t.Errorf("%s completion mentions the head of the command list %d times", shell, n)
 		}
 	}
@@ -3465,9 +3465,6 @@ func TestEveryHelpEntryFlagIsOfferedByCompletion(t *testing.T) {
 		scripts[shell] = emittedCompletion(t, shell)
 	}
 	for _, entry := range helpEntries {
-		if entry.toolHelp {
-			continue
-		}
 		usageText := strings.Join(entry.usage, " ")
 		var flags []string
 		for tok := range strings.FieldsSeq(usageText) {

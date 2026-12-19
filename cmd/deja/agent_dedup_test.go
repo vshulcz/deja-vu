@@ -287,9 +287,6 @@ func TestRecallKeepsDistinctSameSecondBatchMigratedSessions(t *testing.T) {
 		},
 	}
 
-	if sameSessionLineage(s1, s2) {
-		t.Fatalf("sameSessionLineage(%q, %q) = true, want false for distinct _mig_ origins", s1.ID, s2.ID)
-	}
 	kept := collapseRedundantAgentHits("", []search.Hit{{Session: s1}, {Session: s2}})
 	if len(kept) != 2 {
 		t.Fatalf("collapseRedundantAgentHits collapsed distinct same-second _mig_ sessions to %d, want 2", len(kept))

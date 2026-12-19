@@ -74,17 +74,14 @@ func contextByID(dir, q string, harness ...string) (string, idContext, bool) {
 	index.MarkUserRules(dir, &whole, cwdScope.Projects)
 	search.ScrubMessages(&whole)
 	var b bytes.Buffer
+	hits := []search.Hit{{Session: whole}}
+	attachLifecycles(dir, hits)
+	if line := lifecycleLine(hits[0]); line != "" {
+		b.WriteString(line + "\n")
+	}
 	search.PrintContext(&b, whole, "")
 	printed := withChanges(b.String(), whole)
-	// The fact before the content, the way the CLI prints it: an agent handed
-	// the note promoted from a session it named has to be told the session was
-	// forgotten (#1624). It travels out of band — see idContext.note — because
-	// deja's own words do not belong inside a frame that tells the reader to
-	// treat what it holds as untrusted.
-	return printed, idContext{session: whole.ID, size: rawSize([]model.Session{whole}),
-		// FindByPrefix resolved this session from the selector, so a prefix
-		// here is honest by construction.
-		note: forgottenSourceNote(whole, q, true)}, true
+	return printed, idContext{session: whole.ID, size: rawSize([]model.Session{whole})}, true
 }
 
 // recallContextResultFrom is recallContextResult plus the project behind the
@@ -214,6 +211,9 @@ func recallContextResultScopedServed(dir, q, harness, scope string) (string, int
 	index.MarkUserRules(dir, &whole, howScope(howCwd(), "", false))
 	search.ScrubMessages(&whole)
 	var b bytes.Buffer
+	if line := lifecycleLine(hits[0]); line != "" {
+		b.WriteString(line + "\n")
+	}
 	search.PrintContext(&b, whole, q)
 	requireBind := hits[0].Tier != search.TierExact && !hits[0].Strict
 	text := withChangesForSearch(b.String(), whole, q, requireBind, result.TermIDF, result.SessionIDF, index.TopIDF(dir)) + app.FormatContextOthersNote(len(hits)+app.UnreadSessions(result.Unread), app.UnreadEstimated(result.Unread))
@@ -245,10 +245,7 @@ func recallContextResultScopedServed(dir, q, harness, scope string) (string, int
 			projects = appendUniqueIDs(projects, teamHitProjects(thits))
 		}
 	}
-	return text, 1, rawSize([]model.Session{whole}), ids, projects,
-		// The search path reaches a promoted note as often as the id path
-		// does — the note carries the id in its own text.
-		forgottenSourceNote(whole, q, false), false, nil
+	return text, 1, rawSize([]model.Session{whole}), ids, projects, "", false, nil
 }
 
 // contextIgnoredWords names the query words the search could not use, the way

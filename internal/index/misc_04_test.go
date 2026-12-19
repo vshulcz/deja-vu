@@ -630,8 +630,8 @@ func TestSessionTitleRankMonotonicity(t *testing.T) {
 //     unified metaIgnoredOrExcluded / metaIgnoredOrExcludedLoad / excludedHarnesses
 //     gate rather than raw pol.Ignored(...) alone or missing ignore/exclusion checks.
 //  2. Behavioral Invariant: DEJA_EXCLUDE_HARNESSES hides excluded sessions from
-//     EachAssistantTurnSince, KeptSince, AnyInScope, PromotedNoteMetas, and
-//     relevantMetasCounts tie-breaking respects composite (Harness, ID).
+//     EachAssistantTurnSince, KeptSince, and relevantMetasCounts tie-breaking
+//     respects composite (Harness, ID).
 func TestDDDStageIReadSideExclusionAndIgnoreInvariants(t *testing.T) {
 	fset := token.NewFileSet()
 	mustCallGate := map[string][]string{
@@ -640,11 +640,9 @@ func TestDDDStageIReadSideExclusionAndIgnoreInvariants(t *testing.T) {
 		"store_io.go":           {"SpanInventoryWhere"},
 		"fixpair_store.go":      {"fixIgnoreGate"},
 		"retrieval_postings.go": {"servableSids", "ignoredSids"},
-		"friction.go":           {"PromotedNoteMetas"},
 		"user_rules.go":         {"MarkUserRules"},
 		"kept_since.go":         {"KeptSince"},
 		"scoped.go":             {"AnyInScope"},
-		"testruns.go":           {"ScanTestHistory"},
 		"secrets.go":            {"ScanSecrets"},
 	}
 

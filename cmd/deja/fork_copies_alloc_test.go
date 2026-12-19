@@ -190,21 +190,21 @@ func TestNormDedupTextDifferentialAndZeroAlloc(t *testing.T) {
 		"multiple\n\nlines   here [truncated]",
 	}
 	for _, tc := range cases {
-		got, gotTrunc := normDedupText(tc)
+		got, _, gotTrunc := normDedupTextRunes(tc)
 		want, wantTrunc := refNorm(tc)
 		if got != want || gotTrunc != wantTrunc {
-			t.Fatalf("normDedupText(%q) = (%q, %v), want (%q, %v)", tc, got, gotTrunc, want, wantTrunc)
+			t.Fatalf("normDedupTextRunes(%q) = (%q, %v), want (%q, %v)", tc, got, gotTrunc, want, wantTrunc)
 		}
 	}
 
 	clean := "already collapsed plain ascii message without tabs or newlines"
 	allocs := testing.AllocsPerRun(10, func() {
-		got, trunc := normDedupText(clean)
+		got, _, trunc := normDedupTextRunes(clean)
 		if trunc || got != clean {
 			t.Fatalf("unexpected result: (%q, %v)", got, trunc)
 		}
 	})
 	if allocs != 0 {
-		t.Fatalf("normDedupText clean allocs=%.1f, want 0", allocs)
+		t.Fatalf("normDedupTextRunes clean allocs=%.1f, want 0", allocs)
 	}
 }

@@ -419,7 +419,7 @@
 <text x="40" y="448" font-size="11" font-weight="700" fill="#55626a" letter-spacing="1.5">THE LONGEST SESSION</text>
 <text x="210" y="448" font-size="12" font-weight="400" fill="#8b989a">38 messages</text>
 <text x="760" y="448" font-size="12" font-weight="400" fill="#8b989a" text-anchor="end">across 15 files deja can restore</text>
-<text x="40" y="468" font-size="11" font-weight="400" fill="#55626a">$ deja stats --card</text>
+<text x="40" y="468" font-size="11" font-weight="400" fill="#55626a">$ deja stats</text>
 <text x="760" y="468" font-size="12" font-weight="700" fill="#8787af" text-anchor="end">github.com/vshulcz/deja-vu</text>
 </g>
 <rect width="800" height="486" fill="url(#scan)"/>

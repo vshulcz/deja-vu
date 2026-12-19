@@ -66,7 +66,7 @@ func semanticHitsForQuery(dir string, o search.Options, sidecar Sidecar, query [
 		return nil, err
 	}
 	lookup := newRecordLookup(records, sameLayout(sidecar.Generation, gen), identOf(sidecar.Version))
-	out, _, _, _ := rankVectors(o, sidecar, query, byKey, func(v Vector) (index.Record, bool) {
+	out, _ := rankVectors(o, sidecar, query, byKey, func(v Vector) (index.Record, bool) {
 		found, ok := lookup.find(v)
 		return found.Record, ok
 	})
@@ -74,10 +74,10 @@ func semanticHitsForQuery(dir string, o search.Options, sidecar Sidecar, query [
 }
 
 func semanticHitsByOffset(dir string, o search.Options, sidecar Sidecar, query []float32, byKey map[string]model.Session) ([]search.Hit, bool, error) {
-	out, best, heldNotes, floor := rankVectors(o, sidecar, query, byKey, nil)
+	out, best := rankVectors(o, sidecar, query, byKey, nil)
 	offsets := make([]int64, 0, len(out))
 	for _, hit := range out {
-		offsets = append(offsets, hitMatch(hit, best, heldNotes, floor).vector.Offset)
+		offsets = append(offsets, best[hit.Session.Key()].vector.Offset)
 	}
 	records, err := index.ReadRecordsAt(dir, offsets)
 	if err != nil {
@@ -85,24 +85,13 @@ func semanticHitsByOffset(dir string, o search.Options, sidecar Sidecar, query [
 	}
 	lookup := newRecordLookup(records, true, identOf(sidecar.Version))
 	for i, hit := range out {
-		found, ok := lookup.find(hitMatch(hit, best, heldNotes, floor).vector)
+		found, ok := lookup.find(best[hit.Session.Key()].vector)
 		if !ok {
 			return nil, false, nil
 		}
-		q := o.Query
-		if hit.Score < floor {
-			q = ""
-		}
-		out[i].Snippets = []string{search.Snippet(found.Record.Text, q)}
+		out[i].Snippets = []string{search.Snippet(found.Record.Text, o.Query)}
 	}
 	return out, true, nil
-}
-
-func hitMatch(hit search.Hit, best, heldNotes map[string]match, floor float64) match {
-	if hit.Score < floor {
-		return heldNotes[model.SessionKey(notesHarness, hit.Session.PromotedNoteID())]
-	}
-	return best[hit.Session.Key()]
 }
 
 func effectiveSemanticFloor(modelName string, candidates map[string]match) float64 {
@@ -125,7 +114,7 @@ func effectiveSemanticFloor(modelName string, candidates map[string]match) float
 	return semanticFloor
 }
 
-func rankVectors(o search.Options, sidecar Sidecar, query []float32, byKey map[string]model.Session, find func(Vector) (index.Record, bool)) ([]search.Hit, map[string]match, map[string]match, float64) {
+func rankVectors(o search.Options, sidecar Sidecar, query []float32, byKey map[string]model.Session, find func(Vector) (index.Record, bool)) ([]search.Hit, map[string]match) {
 	candidates := make(map[string]match)
 	for _, vector := range sidecar.Vectors {
 		session, ok := byKey[vector.Key]
@@ -146,21 +135,8 @@ func rankVectors(o search.Options, sidecar Sidecar, query []float32, byKey map[s
 	}
 	floor := effectiveSemanticFloor(sidecar.Model, candidates)
 	best := make(map[string]match)
-	heldNotes := make(map[string]match)
 	for key, m := range candidates {
 		if m.score < floor {
-			// A promoted note is held rather than dropped. It is one distilled
-			// line where its transcript is a whole session, so it is often
-			// worded further from the query than the source it was made from —
-			// and then the floor cut the note while serving the source, which
-			// is the answer `promote` says it just put in front (#2803). It is
-			// only ever served beside that source, below.
-			if noteID := m.session.PromotedNoteID(); noteID != "" {
-				nkey := model.SessionKey(notesHarness, noteID)
-				if old, ok := heldNotes[nkey]; !ok || m.score > old.score {
-					heldNotes[nkey] = m
-				}
-			}
 			continue
 		}
 		best[key] = m
@@ -185,45 +161,8 @@ func rankVectors(o search.Options, sidecar Sidecar, query []float32, byKey map[s
 		}
 		return out[i].Session.ID < out[j].Session.ID
 	})
-	out = withHeldNotes(out, heldNotes)
-	search.LiftNotesAboveTheirSource(out)
 	if len(out) > 10 {
 		out = out[:10]
 	}
-	return out, best, heldNotes, floor
-}
-
-// notesHarness is the pseudo-harness deja files its own notes under.
-const notesHarness = model.NotesHarness
-
-// withHeldNotes puts back the notes the floor cut, but only those whose own
-// source is being served — a note nobody asked about stays out, and one that
-// distils an answer already in the answer travels with it.
-//
-// Before the lift below, so the pair is ordered by the same rule every other
-// tier uses, and before the cut to ten, so a note cannot be the element the
-// truncation takes.
-func withHeldNotes(out []search.Hit, held map[string]match) []search.Hit {
-	if len(held) == 0 {
-		return out
-	}
-	for _, hit := range out {
-		if hit.Session.Harness == notesHarness {
-			continue
-		}
-		for _, noteID := range hit.Session.CandidatePromotedNoteIDs() {
-			found, ok := held[model.SessionKey(notesHarness, noteID)]
-			if !ok {
-				continue
-			}
-			out = append(out, search.Hit{
-				Session:    found.session,
-				Snippets:   []string{search.Snippet(found.record.Text, "")},
-				Score:      found.score,
-				Tier:       search.TierSemantic,
-				TierDetail: fmt.Sprintf("%.2f", found.score),
-			})
-		}
-	}
-	return out
+	return out, best
 }

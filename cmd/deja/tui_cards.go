@@ -37,6 +37,9 @@ func (a *tuiApp) conclusion(s model.Session) (string, bool) {
 }
 
 func (a *tuiApp) sectionLabel() (string, string) {
+	if a.scope == scopeTeam {
+		return a.teamSectionLabel()
+	}
 	if len(a.query) > 0 {
 		agents := map[string]bool{}
 		for _, r := range a.rows {
@@ -172,9 +175,11 @@ func (a *tuiApp) groupHeading(l layout, i int, r tuiRow, y int) {
 func (a *tuiApp) drawCards(l layout) {
 	p := a.p
 	top := l.bodyTop
-	if n, s := dejaVu(a.box().text, a.rows); n > 0 && l.bodyH > 16 {
-		a.drawDejaVu(l, n, s)
-		top += 4
+	if a.scope != scopeTeam {
+		if n, s := dejaVu(a.box().text, a.rows); n > 0 && l.bodyH > 16 {
+			a.drawDejaVu(l, n, s)
+			top += 4
+		}
 	}
 	// A list made of groups draws each heading with its group, so the
 	// headings scroll with the cards; a single list keeps one fixed label,
@@ -246,6 +251,10 @@ func (a *tuiApp) drawDejaVu(l layout, n int, s model.Session) {
 }
 
 func (a *tuiApp) drawCard(l layout, i int, r tuiRow, y, minY, maxY int) {
+	if r.team != nil {
+		a.drawTeamCard(l, i, *r.team, y, minY, maxY)
+		return
+	}
 	p := a.p
 	sel := i == a.sel
 	x0, x1 := l.listX, l.listX+l.listW
@@ -335,6 +344,10 @@ func tuiProject(s model.Session) string {
 }
 
 func (a *tuiApp) drawPreview(l layout) {
+	if a.sel >= 0 && a.sel < len(a.rows) && a.rows[a.sel].team != nil {
+		a.drawTeamPreview(l, *a.rows[a.sel].team)
+		return
+	}
 	s, ok := a.selected()
 	if !ok {
 		return

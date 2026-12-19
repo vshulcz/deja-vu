@@ -20,7 +20,6 @@ type CommandSpec struct {
 	Name             string
 	Flags            []FlagSpec
 	SubcommandFlags  []FlagSpec
-	ToolHelp         bool
 	HelpHidden       bool
 	CompletionHidden bool
 }
@@ -58,7 +57,9 @@ func (s CommandSpec) ValueFlagNames() []string {
 
 var commandSpecs = []CommandSpec{
 	{
-		Name: "bench",
+		Name:             "bench",
+		HelpHidden:       true,
+		CompletionHidden: true,
 		Flags: []FlagSpec{
 			{Name: "--json"},
 			{Name: "--seed", TakesValue: true},
@@ -602,7 +603,7 @@ func buildHelpHiddenCommands() map[string]bool {
 func registryCompletionCommands() []string {
 	var out []string
 	for _, spec := range commandSpecs {
-		if strings.HasPrefix(spec.Name, "hook-") || spec.CompletionHidden || spec.ToolHelp {
+		if strings.HasPrefix(spec.Name, "hook-") || spec.CompletionHidden {
 			continue
 		}
 		out = append(out, spec.Name)

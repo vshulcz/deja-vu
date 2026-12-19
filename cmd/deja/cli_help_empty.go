@@ -560,27 +560,6 @@ func noAgentHistoryFound() bool {
 	return true
 }
 
-// pluralNote words the notes in the failure line above.
-func pluralNote(n int) string {
-	if n == 1 {
-		return "the promoted note"
-	}
-	return "the promoted notes"
-}
-
-// forgetTitleFix names the fix by the cause. The first version of this line
-// said "permissions" whatever had happened, so a full disk sent the reader to
-// chmod a file that was already writable (#808).
-func forgetTitleFix(err error) string {
-	switch {
-	case errors.Is(err, fs.ErrPermission):
-		return "fix that file's permissions"
-	case errors.Is(err, syscall.ENOSPC):
-		return "free some space on that filesystem"
-	}
-	return "clear the problem above"
-}
-
 // sortedHarnesses orders the ingest-health entries so a run reports them the
 // same way twice.
 func sortedHarnesses(m map[string]index.HarnessIngest) []string {

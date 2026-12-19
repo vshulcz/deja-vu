@@ -8,7 +8,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/vshulcz/deja-vu/internal/model"
 	"github.com/vshulcz/deja-vu/internal/vault"
 )
 
@@ -39,9 +38,6 @@ func TestPersonalNotesEncryptTransparentlyWithVault(t *testing.T) {
 	if err := AppendNoteTagged("alpha", "canary personal secret note", []string{"sec"}, now); !errors.Is(err, ErrNoteExists) {
 		t.Fatalf("duplicate AppendNoteTagged = %v, want ErrNoteExists", err)
 	}
-	if err := AppendPromotedSourced("alpha", "canary promo title", "canary decision body", "claude:s1", model.LifecycleAccepted, nil, now, now); err != nil {
-		t.Fatalf("AppendPromotedSourced: %v", err)
-	}
 
 	raw, readErr := os.ReadFile(NotesFile())
 	if readErr != nil {
@@ -60,28 +56,17 @@ func TestPersonalNotesEncryptTransparentlyWithVault(t *testing.T) {
 	if parseErr != nil {
 		t.Fatalf("ParseNotesFile: %v", parseErr)
 	}
-	if len(ss) != 2 {
-		t.Fatalf("parsed %d sessions, want 2: %+v", len(ss), ss)
+	if len(ss) != 1 {
+		t.Fatalf("parsed %d sessions, want 1: %+v", len(ss), ss)
 	}
 	if got := DiagMalformedCounts()[NotesFile()]; got != 1 {
 		t.Fatalf("DiagMalformedCounts()[NotesFile()] = %d, want 1 for corrupt sealed line with unlocked vault", got)
 	}
-	if got := LoadNotes(); len(got) != 2 {
-		t.Fatalf("LoadNotes = %d sessions, want 2", len(got))
+	if got := LoadNotes(); len(got) != 1 {
+		t.Fatalf("LoadNotes = %d sessions, want 1", len(got))
 	}
 
-	if n, err := ForgetPromotedTitles(func(src string) bool { return src == "claude:s1" }); err != nil || n != 1 {
-		t.Fatalf("ForgetPromotedTitles = (%d, %v)", n, err)
-	}
-	if n, err := ForgetPromotedNotes(func(id string) bool { return id == model.PromotedNoteID("claude:s1") }); err != nil || n != 1 {
-		t.Fatalf("ForgetPromotedNotes = (%d, %v)", n, err)
-	}
-	afterRewrite, _ := os.ReadFile(NotesFile())
-	if strings.Contains(string(afterRewrite), "canary") {
-		t.Fatalf("rewriteNotes wrote plaintext canary: %s", afterRewrite)
-	}
-
-	// Lock vault: personal notes read/write/rewrite must fail closed.
+	// Lock vault: personal notes read/write must fail closed.
 	t.Setenv("DEJA_VAULT_PASSPHRASE", "")
 	if err := vault.Lock(idxDir, "sources-vault-pass"); err != nil {
 		t.Fatalf("vault.Lock: %v", err)
@@ -89,14 +74,8 @@ func TestPersonalNotesEncryptTransparentlyWithVault(t *testing.T) {
 	if err := AppendNoteTagged("alpha", "blocked", nil, now); !errors.Is(err, vault.ErrLocked) {
 		t.Fatalf("locked AppendNoteTagged = %v, want ErrLocked", err)
 	}
-	if err := AppendPromotedSourced("alpha", "t", "b", "claude:s2", model.LifecycleAccepted, nil, now, now); !errors.Is(err, vault.ErrLocked) {
-		t.Fatalf("locked AppendPromotedSourced = %v, want ErrLocked", err)
-	}
 	if _, err := ParseNotesFile(NotesFile()); !errors.Is(err, vault.ErrLocked) {
 		t.Fatalf("locked ParseNotesFile = %v, want ErrLocked", err)
-	}
-	if _, err := ForgetPromotedNotes(func(string) bool { return true }); !errors.Is(err, vault.ErrLocked) {
-		t.Fatalf("locked ForgetPromotedNotes = %v, want ErrLocked", err)
 	}
 }
 

@@ -88,9 +88,9 @@ func seedAheadIndex(t *testing.T) {
 		t.Fatal(err)
 	}
 	ahead, err := json.Marshal(map[string]any{
-		"ts": time.Now().AddDate(1, 0, 0).UTC().Format(time.RFC3339Nano), "kind": "promoted",
-		"session": "claude:s9", "state": "accepted", "project": "app",
-		"title": "a note from next year", "text": "pgbouncer runs in transaction mode",
+		"ts":      time.Now().AddDate(1, 0, 0).UTC().Format(time.RFC3339Nano),
+		"project": "app",
+		"text":    "pgbouncer runs in transaction mode",
 	})
 	if err != nil {
 		t.Fatal(err)

@@ -43,8 +43,8 @@ seconds) and `content` blocks (`type: text` only for v1). SQLite: `sessions` joi
   hook prints `deja statusline` there. `goose run` shows no banner.
 - **Resume**: `goose session --resume --session-id <id>`. A session no longer in `sessions.db` (deleted in goose) is refused with a pointer to `deja show`.
 - **Handoff**: exec, `goose run -t`.
-- **Prerequisite**: the per-prompt half needs `GOOSE_MOIM_MESSAGE_FILE`, which
-  the `deja goose` wrapper sets.
+- **Prerequisite**: the per-prompt half needs `GOOSE_MOIM_MESSAGE_FILE`
+  pointed at a per-session file.
 
 ## What the other hook events can carry
 

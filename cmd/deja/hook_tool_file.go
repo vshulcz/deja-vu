@@ -6,7 +6,6 @@ import (
 	stdpath "path"
 	"path/filepath"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -78,17 +77,19 @@ func fileHookLineOutsideWithMode(dir, cwd, path, editText string, readOnly bool,
 		testSyms = fileSymbols
 	}
 	siblingRan := siblingTestLineFor(cwd, path, testSyms)
+	var personalDec string
+	if !isTestFilePath(path) {
+		personalDec = personalNoteDecisionForFile(path, allSymbols, projects, pol)
+	}
 	if sessions < toolHookMinFileSessionsWithDecision {
 		var cold string
-		if !isTestFilePath(path) && planIndexReady(dir) {
-			var promoted string
-			if sessions > 0 {
-				promoted = promotedDecisionForFileIn(dir, path, inScope)
-			}
-			if promoted != "" && (mentionsFile(path, promoted) || mentionsAnySymbol(allSymbols, promoted)) {
-				cold = name + standingLabel + promoted
-			} else if rev, _ := fileReversalLineForWithTime(dir, cwd, path, editSymbols, fileSymbols, inScope, projects, pol, self); rev != "" {
-				cold = name + revertedLabel + rev
+		if !isTestFilePath(path) {
+			if personalDec != "" {
+				cold = name + standingLabel + personalDec
+			} else if planIndexReady(dir) {
+				if rev, _ := fileReversalLineForWithTime(dir, cwd, path, editSymbols, fileSymbols, inScope, projects, pol, self); rev != "" {
+					cold = name + revertedLabel + rev
+				}
 			}
 		}
 		tails := []string{teamFileHookTail(dir, cwd, path), sigCallers}
@@ -128,12 +129,10 @@ func fileHookLineOutsideWithMode(dir, cwd, path, editText string, readOnly bool,
 	// nothing. What the same A/B found an agent reuses is the decision about the
 	// file, so that is what is left.
 	var dec string
-	promoted := promotedDecisionForFileIn(dir, path, inScope)
-	switch {
-	case promoted != "" && (mentionsFile(path, promoted) || mentionsAnySymbol(allSymbols, promoted)):
-		dec = standingLabel + promoted
-	default:
-		dec = selectFileHookDecisionClause(dir, cwd, path, promoted, editSymbols, fileSymbols, allSymbols, inScope, projects, pol, self)
+	if personalDec != "" {
+		dec = standingLabel + personalDec
+	} else {
+		dec = selectFileHookDecisionClause(dir, cwd, path, editSymbols, fileSymbols, allSymbols, inScope, projects, pol, self, nil)
 	}
 	co := fileHookCoChangeLineIn(cwd, path, inScope)
 	if sigCallers != "" {
@@ -164,6 +163,12 @@ var (
 	fileHookProjMemoMu sync.Mutex
 	fileHookProjMemo   = map[string][]string{}
 )
+
+func clearFileHookProjMemo() {
+	fileHookProjMemoMu.Lock()
+	clear(fileHookProjMemo)
+	fileHookProjMemoMu.Unlock()
+}
 
 func fileStatStamp(path string) string {
 	if path == "" {
@@ -264,14 +269,15 @@ func appendSubdirProjectCandidates(names []string, cleanCwd, cleanPath, fileRepo
 }
 
 func selectFileHookDecisionClause(
-	dir, cwd, path, promoted string,
+	dir, cwd, path string,
 	editSymbols, fileSymbols, allSymbols []string,
 	inScope []index.SessionMeta,
 	projects func() []string,
 	pol policy.Policy,
 	self func(index.SessionMeta, string) bool,
+	skip map[string]bool,
 ) string {
-	d, decAt := fileDecisionLineWithPromotedAndTime(dir, path, editSymbols, fileSymbols, inScope, promoted, true)
+	d, decAt := fileDecisionLineWithSymbolsAndTime(dir, path, editSymbols, fileSymbols, inScope)
 	if d != "" && (!digest.CarriesDecision(d) || (!mentionsFile(path, d) && !mentionsAnySymbol(allSymbols, d))) {
 		d = ""
 	}
@@ -286,15 +292,12 @@ func selectFileHookDecisionClause(
 		// When the scanned decision sentence is the same root-cause explanation
 		// mined for a named test breakage on this file, emit the breakage line so
 		// the agent receives both the failing test name and the causal reason.
-		if brk := fileBreakageLineFor(dir, cwd, path, editSymbols, inScope, pol); decisionDuplicatesBreakageWhy(d, brk) {
+		if brk := fileBreakageLineForSkipping(dir, cwd, path, editSymbols, inScope, pol, skip); decisionDuplicatesBreakageWhy(d, brk) {
 			return breakageLabel + brk
-		}
-		if promoted == d {
-			return decisionLabel + d
 		}
 		return modelLabel(decisionLabel, d) + d
 	default:
-		if brk := fileBreakageLineFor(dir, cwd, path, editSymbols, inScope, pol); brk != "" {
+		if brk := fileBreakageLineForSkipping(dir, cwd, path, editSymbols, inScope, pol, skip); brk != "" {
 			return breakageLabel + brk
 		}
 		return ""
@@ -315,6 +318,11 @@ func turn0FileGuardrail(dir, cwd, path string, inScope []index.SessionMeta, skip
 	self := func(m index.SessionMeta, _ string) bool {
 		return skip != nil && skip[m.ID]
 	}
+	if !isTestFilePath(path) {
+		if personalDec := personalNoteDecisionForFile(path, fileSymbols, projects, pol); personalDec != "" {
+			return standingLabel + personalDec
+		}
+	}
 	if len(inScope) < toolHookMinFileSessionsWithDecision {
 		if !isTestFilePath(path) {
 			if rev, _ := fileReversalLineForWithTime(dir, cwd, path, nil, fileSymbols, inScope, projects, pol, self); rev != "" {
@@ -323,34 +331,10 @@ func turn0FileGuardrail(dir, cwd, path string, inScope []index.SessionMeta, skip
 		}
 		return ""
 	}
-	promoted := promotedDecisionForFileIn(dir, path, inScope)
-	if promoted != "" && (mentionsFile(path, promoted) || mentionsAnySymbol(fileSymbols, promoted)) {
-		return standingLabel + promoted
-	}
 	if isTestFilePath(path) {
 		return ""
 	}
-	d, decAt := fileDecisionLineWithPromotedAndTime(dir, path, nil, fileSymbols, inScope, promoted, true)
-	if d != "" && (!digest.CarriesDecision(d) || (!mentionsFile(path, d) && !mentionsAnySymbol(fileSymbols, d))) {
-		d = ""
-	}
-	rev, revAt := fileReversalLineForWithTime(dir, cwd, path, nil, fileSymbols, inScope, projects, pol, self)
-	preferRev := rev != "" && (d == "" || (!revAt.IsZero() && (decAt.IsZero() || revAt.After(decAt))))
-	if preferRev {
-		return revertedLabel + rev
-	}
-	if d != "" {
-		if brk := fileBreakageLineForSkipping(dir, cwd, path, nil, inScope, pol, skip); decisionDuplicatesBreakageWhy(d, brk) {
-			return breakageLabel + brk
-		} else if promoted == d {
-			return decisionLabel + d
-		}
-		return modelLabel(decisionLabel, d) + d
-	}
-	if brk := fileBreakageLineForSkipping(dir, cwd, path, nil, inScope, pol, skip); brk != "" {
-		return breakageLabel + brk
-	}
-	return ""
+	return selectFileHookDecisionClause(dir, cwd, path, nil, fileSymbols, fileSymbols, inScope, projects, pol, self, skip)
 }
 
 func assembleFileHookLine(head, dec, co, ran string) string {
@@ -535,26 +519,6 @@ func isFilePathRightBoundary(low string, end int) bool {
 	return !isIdentByte(low[end]) && low[end] != '.'
 }
 
-func containsSlashPathToken(low, slashTarget string) bool {
-	if slashTarget == "" {
-		return false
-	}
-	offset := 0
-	for {
-		idx := strings.Index(low[offset:], slashTarget)
-		if idx < 0 {
-			return false
-		}
-		pos := offset + idx
-		end := pos + len(slashTarget)
-		leftOK := isFilePathLeftBoundary(low, pos) || low[pos-1] == '/'
-		if leftOK && isFilePathRightBoundary(low, end) {
-			return true
-		}
-		offset = pos + 1
-	}
-}
-
 func isGenericFileStemPart(w string) bool {
 	switch w {
 	case "file", "files", "tool", "tools", "test", "tests", "main", "util", "utils",
@@ -585,6 +549,79 @@ func isGenericDirPart(w string) bool {
 // worth carrying and the ordering behind it was measured (#2495); what it must
 // not do is claim to be about the file the agent is holding.
 const standingLabel = " — standing decision in this project: "
+
+type personalNoteCandidate struct {
+	text string
+	at   time.Time
+}
+
+func personalNoteDecisionForFile(path string, allSymbols []string, projects func() []string, pol policy.Policy) string {
+	if path == "" || sources.HarnessExcluded("deja") {
+		return ""
+	}
+	notes := cachedPersonalNotes()
+	if len(notes) == 0 {
+		return ""
+	}
+	notesPath := sources.NotesFile()
+	var matched []personalNoteCandidate
+	for _, s := range notes {
+		notePath := s.Path
+		if notePath == "" {
+			notePath = notesPath
+		}
+		if s.Project == "" || s.Project == "notes" || pol.Ignored(notePath, s.Project) || !pol.Allows(policy.ActivationAuto, s.Project) {
+			continue
+		}
+		projs := projects()
+		if len(projs) == 0 || !fileMetaInScope(index.SessionMeta{Project: s.Project}, "", projs) {
+			continue
+		}
+		for _, m := range s.Messages {
+			text := strings.TrimSpace(m.Text)
+			if text == "" || (!mentionsFile(path, text) && !mentionsSpecificSymbol(allSymbols, text)) {
+				continue
+			}
+			at := m.Time
+			if at.IsZero() {
+				at = s.Updated
+			}
+			matched = append(matched, personalNoteCandidate{text: text, at: at})
+		}
+	}
+	if len(matched) == 0 {
+		return ""
+	}
+	slices.SortStableFunc(matched, func(a, b personalNoteCandidate) int {
+		if a.at.After(b.at) {
+			return -1
+		}
+		if b.at.After(a.at) {
+			return 1
+		}
+		return 0
+	})
+	var lines []string
+	seen := map[string]bool{}
+	for _, c := range matched {
+		line := trimTrailingFragment(search.SafeText(clipDecision(c.text, toolHookDecisionBudget)))
+		if line == "" || seen[strings.ToLower(line)] {
+			continue
+		}
+		seen[strings.ToLower(line)] = true
+		lines = append(lines, line)
+	}
+	if len(lines) == 0 {
+		return ""
+	}
+	out := lines[0]
+	if len(lines) > 1 {
+		if joined := out + "; also: " + lines[1]; len(joined) <= toolHookDecisionBudget {
+			out = joined
+		}
+	}
+	return out
+}
 
 func mentionsSpecificSymbol(symbols []string, text string) bool {
 	if len(symbols) == 0 || text == "" {
@@ -622,198 +659,7 @@ func repoEntryHasFile(root, path string, files []string) bool {
 	return false
 }
 
-func repoEntryMentionsFile(root, path, text string) bool {
-	if path == "" || text == "" {
-		return false
-	}
-	normLow := strings.ReplaceAll(strings.ToLower(text), "\\", "/")
-	cleanPath := stdpath.Clean(strings.ReplaceAll(path, "\\", "/"))
-	slashPath := cleanPath
-	var rootBase string
-	if root != "" {
-		cleanRoot := stdpath.Clean(strings.ReplaceAll(root, "\\", "/"))
-		if cleanRoot != "" && cleanRoot != "." {
-			lowRoot := strings.ToLower(cleanRoot)
-			lowPath := strings.ToLower(cleanPath)
-			if strings.HasPrefix(lowPath, lowRoot+"/") {
-				slashPath = cleanPath[len(cleanRoot)+1:]
-			} else if filepath.IsAbs(path) {
-				if rel, err := filepath.Rel(cleanRoot, cleanPath); err == nil && !strings.HasPrefix(rel, "..") && rel != "." {
-					slashPath = filepath.ToSlash(rel)
-				}
-			}
-			if cleanRoot != "/" {
-				rootBase = strings.ToLower(stdpath.Base(cleanRoot))
-			}
-		}
-	}
-	base := strings.ToLower(stdpath.Base(slashPath))
-	if !hasGenericBasename(slashPath) && mentionsUnqualifiedOrSameDirBase(slashPath, base, normLow) {
-		return true
-	}
-	if len(slashPath) >= 5 && containsSlashPathToken(normLow, strings.ToLower(slashPath)) {
-		return true
-	}
-	stem := base
-	if i := strings.LastIndex(stem, "."); i > 0 {
-		stem = stem[:i]
-	}
-	if len(stem) >= 6 && (strings.ContainsRune(stem, '_') || strings.ContainsRune(stem, '-')) && stem != rootBase && containsIdentifierWord(normLow, stem) {
-		return true
-	}
-	return false
-}
-
-func promotedDecisionForFileIn(dir, path string, metas []index.SessionMeta) string {
-	if len(metas) == 0 {
-		return ""
-	}
-	if dir == "" {
-		dir = index.DefaultDir()
-	}
-	want := make(map[string]bool, len(metas))
-	noteKeys := make(map[string]bool, len(metas))
-	for _, meta := range metas {
-		want[meta.Key()] = true
-		if meta.OrigID != "" {
-			want[model.SessionKey(meta.Harness, meta.OrigID)] = true
-		}
-		for _, id := range meta.CandidatePromotedNoteIDs() {
-			noteKeys[id] = true
-		}
-	}
-	// The note's own project as well as the session it came from. The metas
-	// are already scoped by the auto activation, so a note is reached only
-	// through an allowed session — but the note carries a project of its own,
-	// and every other reader of these notes checks it (#2506).
-	pol := policy.Load()
-	var found []sources.PromotedNote
-	keep := func(note sources.PromotedNote) {
-		if note.State != "accepted" {
-			return
-		}
-		if note.Project != "" && !pol.Allows(policy.ActivationAuto, note.Project) {
-			return
-		}
-		found = append(found, note)
-	}
-	for _, note := range cachedPromotedNotes() {
-		if !want[note.Session] {
-			continue
-		}
-		keep(note)
-	}
-	// And the decisions that arrived by sync. Those are not in this machine's
-	// notes file at all — a promotion crosses as a session of its own, carrying
-	// the state, which is how the view page reads them (#2421). It touched no
-	// file, so it is never among the sessions this file has; what ties it back
-	// is the id a note is built from, `deja-note-<harness>-<id>`, derived here
-	// from the session rather than parsed out of the note (harness names carry
-	// dashes, so the id does not invert). Without this a decision promoted on
-	// one machine was a decision in search on the other and filler prose at the
-	// moment of the edit (#2510).
-	for _, meta := range metas {
-		if meta.Lifecycle != "" {
-			keep(noteFromMeta(meta))
-		}
-	}
-	if len(noteKeys) > 0 {
-		for _, note := range index.PromotedNoteMetas(dir, func(project string) bool {
-			return pol.Allows(policy.ActivationAuto, project)
-		}) {
-			id := note.OrigID
-			if id == "" {
-				id = note.ID
-			}
-			if !noteKeys[id] {
-				continue
-			}
-			keep(noteFromMeta(note))
-		}
-	}
-	line := decisionLineOf(found, toolHookDecisionBudget)
-	if path == "" || line == "" || mentionsFile(path, line) {
-		return line
-	}
-	var matching []sources.PromotedNote
-	for _, note := range found {
-		text := strings.TrimSpace(note.Text)
-		if text == "" {
-			text = strings.TrimSpace(note.Title)
-		}
-		if mentionsFile(path, text) {
-			matching = append(matching, note)
-		}
-	}
-	return decisionLineOf(matching, toolHookDecisionBudget)
-}
-
-// decisionLineOf words what this file or command has standing, newest first.
-//
-// Two, when they fit. A file often has a broad rule and a narrow exception, and
-// the exception is newer almost by definition — it is an exception to something
-// — so showing only the newest handed the agent the half that reverses the
-// rule, with nothing to say the rule existed (#2524). When the second does not
-// fit, the line says one was left out rather than leaving the narrower half
-// standing alone.
-func decisionLineOf(notes []sources.PromotedNote, budget int) string {
-	sort.SliceStable(notes, func(i, j int) bool { return notes[i].At.After(notes[j].At) })
-	var lines []string
-	seen := map[string]bool{}
-	for _, note := range notes {
-		text := strings.TrimSpace(note.Text)
-		if text == "" {
-			text = strings.TrimSpace(note.Title)
-		}
-		if text == "" {
-			continue
-		}
-		text = trimTrailingFragment(search.SafeText(clipDecision(text, budget)))
-		if text == "" || seen[strings.ToLower(text)] {
-			continue
-		}
-		if isEphemeralCompletionReport(text) || (len([]rune(text)) >= 45 && !usableRepoCandidateLine(text)) {
-			continue
-		}
-		seen[strings.ToLower(text)] = true
-		lines = append(lines, text)
-	}
-	if len(lines) == 0 {
-		return ""
-	}
-	out := lines[0]
-	rest := len(lines) - 1
-	if rest > 0 {
-		if joined := out + "; also: " + lines[1]; len(joined) <= budget {
-			out, rest = joined, rest-1
-		}
-	}
-	if rest > 0 {
-		out += fmt.Sprintf(" (+%d more standing here)", rest)
-	}
-	return out
-}
-
-// noteFromMeta reads the decision a session carries as a promoted note, so the
-// two sources — this machine's notes file and what arrived by sync — can be
-// weighed against each other by one rule.
-func noteFromMeta(meta index.SessionMeta) sources.PromotedNote {
-	text := meta.LifecycleNote
-	if strings.TrimSpace(text) == "" {
-		text = meta.Title
-	}
-	src, _ := meta.PromotedNoteSourceKey()
-	return sources.PromotedNote{
-		Project: meta.Project,
-		Session: src,
-		State:   meta.Lifecycle,
-		Title:   meta.Title,
-		Text:    text,
-		At:      meta.LifecycleTime(),
-	}
-}
-
-// clipDecision keeps a promoted note inside the same budget a scanned
+// clipDecision keeps a decision line inside the same budget a scanned
 // conclusion is held to, so one long note cannot take the line over.
 func clipDecision(s string, budget int) string {
 	return utf8cut.Bytes(s, budget)
@@ -839,7 +685,7 @@ func decisionUsable(s model.Session, r *lifecycleResolver) bool {
 	if s.GaveUp {
 		return false
 	}
-	state, _, _, _, ok := r.resolve(s)
+	state, _, _, ok := r.resolve(s)
 	if !ok {
 		return true
 	}

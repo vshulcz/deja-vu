@@ -29,6 +29,10 @@ func (a *tuiApp) clip(text string) error {
 }
 
 func (a *tuiApp) copySessionID() {
+	if a.isTeamActive() {
+		a.copyTeamCardID()
+		return
+	}
 	s, ok := a.current()
 	if !ok {
 		return

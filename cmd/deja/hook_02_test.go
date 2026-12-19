@@ -1411,9 +1411,6 @@ func TestTurn0StructuredPromptDiagnosticGuardrailAndDedup(t *testing.T) {
 	if !mentionsDistinctiveSymbolForReversal([]string{"AcquireQuorumEpoch"}, "reverted AcquireQuorumEpoch lock") || mentionsDistinctiveSymbolForReversal([]string{"short"}, "reverted short") {
 		t.Errorf("unexpected mentionsDistinctiveSymbolForReversal behavior")
 	}
-	if !repoEntryMentionsFile(proj, filepath.Join(proj, "quorum_fencing.go"), "always check quorum_fencing invariants") || repoEntryMentionsFile(proj, filepath.Join(proj, "io.go"), "unrelated note") {
-		t.Errorf("unexpected repoEntryMentionsFile behavior")
-	}
 	if !isGenericDirPart("internal") || isGenericDirPart("quorum") {
 		t.Errorf("unexpected isGenericDirPart behavior")
 	}

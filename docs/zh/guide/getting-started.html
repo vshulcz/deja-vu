@@ -88,12 +88,12 @@
 <pre>curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh | sh
 deja install --auto</pre>
 <p>第二条命令做三件事：把 MCP 召回接到它在这台机器上找到的每一个智能体，在支持的地方打开会话启动时的自动召回，并建好第一份索引。也可以用 Homebrew（<code>brew install deja-vu</code>）或从 <a href="https://github.com/vshulcz/deja-vu/releases">releases</a> 直接下二进制。</p>
-<p>建索引读的是你磁盘上<b>已经有</b>的会话记录，所以第一次跑完，你几个月前的工作就已经能搜到了——不需要提前记录任何东西。想先在不安装的情况下试试？可以打开<a href="../../view/">浏览器交互演示</a>，或运行只读检查 <code>npx @vshulcz/deja-vu sources</code> 看看本机磁盘上已经有几个智能体、多少条会话。</p>
+<p>建索引读的是你磁盘上<b>已经有</b>的会话记录，所以第一次跑完，你几个月前的工作就已经能搜到了——不需要提前记录任何东西。想先在不安装的情况下试试？可以打开<a href="../../view/">浏览器交互演示</a>，或运行只读检查 <code>npx @vshulcz/deja-vu doctor --sources</code> 看看本机磁盘上已经有几个智能体、多少条会话。</p>
 
 <h2>先确认它看到了什么</h2>
-<pre>deja sources
+<pre>deja doctor --sources
 deja stats</pre>
-<p><code>sources</code> 列出它在每个工具下找到的路径和会话数；<code>stats</code> 给出索引里有多少会话、来自哪些项目、活跃度如何。如果某个工具没被认出来，<a href="../../guide/harnesses.html">支持矩阵</a>里有它期望的路径和对应的环境变量。</p>
+<p><code>doctor --sources</code> 列出它在每个工具下找到的路径和会话数；<code>stats</code> 给出索引里有多少会话、来自哪些项目、活跃度如何。如果某个工具没被认出来，<a href="../../guide/harnesses.html">支持矩阵</a>里有它期望的路径和对应的环境变量。</p>
 
 <h2>自己搜一下</h2>
 <p>在终端里直接运行 <code>deja</code>，不带参数。第一次运行时它先建索引，进度界面会逐个列出正在读取的智能体，最新的会话能搜了就让你先进去。之后打开的是一个搜索界面：最上面是跟你未提交改动有关的会话，下面是这个项目最近的会话。</p>
@@ -104,7 +104,7 @@ deja stats</pre>
   fixed by reloading jwks cache after rotateKey and adding a clock-skew test
 [codex]  web   · Jul 1 · b77d91e2 — 1 match
   refresh token cookie needed SameSite=Lax in local callback flow</pre>
-<p>想要文字摘要而不是界面，用 <code>deja brief</code>；设置 <code>DEJA_TUI=0</code> 后，单独运行 <code>deja</code> 也打印这份摘要。几条常用的命令：</p>
+<p>想要纯文本的项目上下文摘要而不是界面，用 <code>deja orient</code>。几条常用的命令：</p>
 <ul>
 <li><code>deja "报错原文"</code> —— 跨所有工具搜历史。</li>
 <li><code>deja fix "报错原文"</code> —— 上次这个报错之后，真正跑通的是哪条命令。</li>

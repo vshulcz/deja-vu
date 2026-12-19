@@ -98,14 +98,6 @@ func qwenFamilyUnder(root, p, dir string) bool {
 // LoadQwen reads every Qwen Code session on this machine.
 func LoadQwen() []model.Session { return parseFiles(QwenSessionFiles(), ParseQwenFile) }
 
-// QwenProjectDirBase returns the encoded project dir name for a transcript
-// path, e.g. "-Users-x-projects-app" for
-// .../projects/-Users-x-projects-app/chats/s.jsonl. qwen resumes a session
-// only from the directory it belongs to.
-func QwenProjectDirBase(path string) string {
-	return qwenFamilyProjectDirBase(QwenRoot(), path)
-}
-
 func qwenFamilyProjectDirBase(root, path string) string {
 	dir := projectDir(filepath.Join(root, "projects"), path)
 	base := filepath.Base(dir)

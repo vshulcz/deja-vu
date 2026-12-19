@@ -203,18 +203,6 @@ func withWarmupStatus(dir string, fn func() error) error {
 	return err
 }
 
-// cmdWarmupStatus prints one line when a build is in flight and nothing
-// otherwise. Hosts whose plugins cannot read the hook envelope — opencode
-// pushes its hook output into the model's context, not the UI — call this to
-// find out whether to tell the user memory is still coming.
-func cmdWarmupStatus(dir string, rest []string) error {
-	if len(rest) > 0 {
-		return fmt.Errorf("warmup-status takes no arguments — got %q", rest[0])
-	}
-	runWarmupStatus(dir, os.Stdout)
-	return nil
-}
-
 func runWarmupStatus(dir string, stdout io.Writer) {
 	if st := readWarmupStatus(dir); st != nil {
 		fmt.Fprintln(stdout, st.line())

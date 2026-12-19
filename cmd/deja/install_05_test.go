@@ -3,12 +3,10 @@ package main
 import (
 	"bytes"
 	"encoding/json"
-	"errors"
 	"github.com/vshulcz/deja-vu/internal/index"
 	"github.com/vshulcz/deja-vu/internal/model"
 	"github.com/vshulcz/deja-vu/internal/sources"
 	"github.com/vshulcz/deja-vu/internal/stats"
-	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -16,7 +14,6 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 )
@@ -3976,14 +3973,6 @@ func TestCoverageFloorHelpersAndDoctorProbes(t *testing.T) {
 	_, _ = doctorProbeKilo(sources.KiloDB())
 
 	// cli_help_empty grammar & diagnostic helpers.
-	if pluralNote(1) != "the promoted note" || pluralNote(2) != "the promoted notes" {
-		t.Fatal("unexpected pluralNote output")
-	}
-	if !strings.Contains(forgetTitleFix(fs.ErrPermission), "permissions") ||
-		!strings.Contains(forgetTitleFix(syscall.ENOSPC), "space") ||
-		forgetTitleFix(errors.New("other")) != "clear the problem above" {
-		t.Fatal("unexpected forgetTitleFix output")
-	}
 	if got := strings.Join(sortedHarnesses(map[string]index.HarnessIngest{"b": {}, "a": {}}), ","); got != "a,b" {
 		t.Fatalf("sortedHarnesses = %q", got)
 	}

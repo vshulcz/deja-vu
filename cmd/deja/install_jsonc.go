@@ -1,12 +1,9 @@
 package main
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -14,102 +11,6 @@ import (
 
 func installOpencode(exe string, uninstall bool) (installResult, error) {
 	return wireRegisteredMCP("opencode", exe, uninstall)
-}
-
-// installOpencodeShaped writes the `mcp` block into a config of OpenCode's
-// shape. Kilo Code's CLI is OpenCode vendored — `packages/opencode` inside the
-// Kilo repository — and keeps its own config at `<config>/kilo/kilo.jsonc`,
-// with the same `{"type":"local","command":[…]}` entries. Measured: with that
-// block written, `kilo mcp list` prints `✓ deja connected` and the command it
-// runs (#3672).
-func installOpencodeShaped(dir, base, exe string, uninstall bool) (installResult, error) {
-	path := filepath.Join(dir, base+".json")
-	if _, err := os.Stat(path); err != nil {
-		if _, e := os.Stat(filepath.Join(dir, base+".jsonc")); e == nil {
-			path = filepath.Join(dir, base+".jsonc")
-		}
-	}
-	old, err := readConfig(path)
-	if err != nil {
-		return installResult{}, err
-	}
-	var next []byte
-	var note string
-	// The content, not the name: opencode reads either file as JSONC, and
-	// picking the writer by extension meant the same commented config was
-	// edited as text under one name and refused under the other (#1664). The
-	// same holds the other way: plain JSON in opencode.jsonc — `{}`, the
-	// $schema line on one line, a minified config — was refused by the text
-	// writer while the decoding writer edits those bytes under the other name.
-	if configIsJSONC(old) {
-		next, note, err = updateOpencodeJSONC(old, exe, uninstall)
-	} else {
-		next, note, err = updateOpencodeJSON(old, path, exe, uninstall)
-	}
-	if err != nil {
-		return installResult{}, configParseError(path, err)
-	}
-	a, err := writeIfChanged(path, old, next)
-	return installResult{Path: path, Action: a, Note: note}, err
-}
-
-func updateOpencodeJSON(old []byte, path, exe string, uninstall bool) ([]byte, string, error) {
-	var root map[string]any
-	var note string
-	if len(bytes.TrimSpace(old)) == 0 {
-		root = map[string]any{}
-	} else if err := json.Unmarshal(old, &root); err != nil {
-		return nil, "", err
-	}
-	m, _, err := mcpBlock(root, "mcp", "")
-	if err != nil {
-		if uninstall {
-			return old, "", nil
-		}
-		return nil, "", err
-	}
-	if m == nil {
-		// The same guard as every other MCP writer: nothing to take out of a
-		// block deja never wrote, and adding it on the way out rewrote a config
-		// that never mentioned deja (#676).
-		if uninstall {
-			return old, "", nil
-		}
-		m = map[string]any{}
-		root["mcp"] = m
-		noteBlockAdded(path, "mcp")
-	}
-	// OpenCode 2.x accepts the MCP servers one level below the 1.x `mcp`
-	// block. Keep the entry in the shape the reader already uses instead of
-	// creating a second, invisible server beside it.
-	servers := m
-	blockKey := "mcp"
-	if nested, ok := opencodeNestedServers(m); ok {
-		servers = nested
-		blockKey = "mcp.servers"
-	}
-	if uninstall {
-		delete(servers, "deja")
-		removeAdoptedDejaEntries(path, blockKey, servers)
-		note = leftDejaEntriesNote(servers)
-		// And the block, when deja is what put it there (#2604).
-		if len(m) == 0 && blockWasAdded(path, "mcp") {
-			delete(root, "mcp")
-			forgetBlockAdded(path, "mcp")
-		}
-	} else {
-		key := dejaEntryKey(servers)
-		if key != "deja" {
-			noteBlockAdded(path, blockKey+"."+key)
-		}
-		servers[key], note = mergeDejaEntry(servers[key], map[string]any{"type": "local", "command": []string{exe, "mcp"}})
-		note = withOtherDejaEntries(note, servers, key)
-	}
-	next, err := marshalConfigLike(old, root)
-	if err != nil {
-		return nil, "", err
-	}
-	return append(next, '\n'), note, nil
 }
 
 // opencodeNestedServers reports the OpenCode 2.x shape only when the config

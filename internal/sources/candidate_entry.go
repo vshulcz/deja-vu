@@ -15,9 +15,6 @@ const (
 	repoFilesMax = 8
 )
 
-// RepoKinds lists candidate entry categories used by personal live rules and candidate mining.
-var RepoKinds = map[string]bool{"decision": true, "rejected": true, "gotcha": true, "rule": true}
-
 // RepoEntry is a normalized rule or candidate entry extracted from session history.
 type RepoEntry struct {
 	ID       string   `json:"id"`

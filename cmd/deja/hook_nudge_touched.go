@@ -21,12 +21,12 @@ func extractTargetQueryWords(cwd, asked string) map[string]bool {
 	projSelf := selfProjectWordSet(cwd)
 	qWords := map[string]bool{}
 	addWord := func(w string) {
-		if len(w) < 4 || localizeStopWords[w] || workflowMetaWords[w] || projSelf[w] || isAllDigitsWord(w) || isHexHashLike(w) {
+		if len(w) < 4 || localizeStopWords[w] || workflowMetaWords[w] || projSelf[w] || search.IsAllDigitsWord(w) || search.IsHexHashLike(w) {
 			return
 		}
 		qWords[w] = true
 		for _, sub := range splitIdentifierWords(w) {
-			if len(sub) >= 4 && !localizeStopWords[sub] && !workflowMetaWords[sub] && !projSelf[sub] && !isAllDigitsWord(sub) && !isHexHashLike(sub) {
+			if len(sub) >= 4 && !localizeStopWords[sub] && !workflowMetaWords[sub] && !projSelf[sub] && !search.IsAllDigitsWord(sub) && !search.IsHexHashLike(sub) {
 				qWords[sub] = true
 			}
 		}
@@ -285,23 +285,8 @@ func rankTouchedWithSymbolMapAndDF(idx *repoSymbolMap, byRel map[string]repoFile
 	return out, scored[0].score, matchedCount
 }
 
-func resolvePromotedNoteTouchedMeta(dir, noteID string, meta index.SessionMeta, ok bool) (index.SessionMeta, bool) {
-	if ok && len(meta.Touched) > 0 {
-		return meta, true
-	}
-	if noteID != "" {
-		if srcKey, okSrc := model.PromotedNoteSourceKey(noteID); okSrc {
-			if srcMeta, okM := index.MetaForKey(dir, srcKey); okM && len(srcMeta.Touched) > 0 {
-				return srcMeta, true
-			}
-		}
-	}
-	return meta, ok
-}
-
 func sessionMetaForTouched(dir string, s model.Session) (index.SessionMeta, bool) {
-	meta, ok := index.MetaForKey(dir, s.Key())
-	return resolvePromotedNoteTouchedMeta(dir, s.PromotedNoteID(), meta, ok)
+	return index.MetaForKey(dir, s.Key())
 }
 
 func selectLowDFTouchedTargets(ranked []string, fileSessionDF map[string]int, limit int) []string {

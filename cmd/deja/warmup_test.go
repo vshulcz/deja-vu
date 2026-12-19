@@ -1196,25 +1196,19 @@ func TestWarmupStatusLineReadsLikeASentence(t *testing.T) {
 func TestWarmupStatusCommandIsSilentWithoutABuild(t *testing.T) {
 	tmp := hermeticEnv(t)
 	dir := filepath.Join(tmp, "index.db")
-	out := captureHookStdout(t, func() {
-		if err := cmdWarmupStatus(dir, nil); err != nil {
-			t.Fatal(err)
-		}
-	})
-	if out != "" {
-		t.Errorf("printed %q with no build running", out)
+	var out bytes.Buffer
+	runWarmupStatus(dir, &out)
+	if out.String() != "" {
+		t.Errorf("printed %q with no build running", out.String())
 	}
 	p := newFileProgress(dir)
 	p.Phase("reading sessions", 8)
 	p.Advance(2)
 	t.Cleanup(p.done)
-	out = captureHookStdout(t, func() {
-		if err := cmdWarmupStatus(dir, nil); err != nil {
-			t.Fatal(err)
-		}
-	})
-	if !strings.Contains(out, "indexing") {
-		t.Errorf("printed %q during a build", out)
+	out.Reset()
+	runWarmupStatus(dir, &out)
+	if !strings.Contains(out.String(), "indexing") {
+		t.Errorf("printed %q during a build", out.String())
 	}
 }
 

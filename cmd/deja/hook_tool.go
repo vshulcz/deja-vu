@@ -7,7 +7,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -1269,11 +1268,6 @@ func commandHookLineSkipping(dir, cwd, cmd, self string, used func(string) bool)
 	// producers above it: the walk reaching this far is the point of the
 	// fall-through, and a decision said twice is the repeat it exists to get
 	// past.
-	if d := promotedCommandDecision(dir, cwd, cmd); d != "" {
-		if line := head + commandDecisionLabel(cmd, d) + d; !used(line) {
-			return line
-		}
-	}
 	if d := commandDecisionLine(dir, cwd, cmd, self, skipped); d != "" {
 		if line := head + modelLabel(" — last time: ", d) + d; !used(line) {
 			return line
@@ -1287,97 +1281,23 @@ func commandHookLineSkipping(dir, cwd, cmd, self string, used func(string) bool)
 	return ""
 }
 
-// commandDecisionLabel is the file side's rule, on the command: a promoted note
-// is reached here through "a session that ran this command said it", which is
-// not the same as "this is what happened last time you ran it".
-//
-// Read from a real store: `npm root -g` came back as "This machine has run that
-// command in 2 sessions, last 2026-08-21 — last time: Описание репозитория
-// переписано словами задачи…", which is the one accepted note on this machine
-// and a rule about the repository description. Three runs, the same line every
-// time. The note is worth carrying — a standing decision is what an agent
-// should follow — and what it must not do is claim to be the outcome of a
-// command it has nothing to do with (#3001, the shape #3451 fixed for files).
-func commandDecisionLabel(cmd, text string) string {
-	if mentionsCommand(cmd, text) {
-		return " — last time: "
-	}
-	return standingLabel
-}
-
-// promotedCommandHookLine surfaces an explicit user-promoted standing decision
-// that names the command even when general command history hints are off.
-func promotedCommandHookLine(dir, cwd, cmd, self string, used func(string) bool) string {
-	if index.InspectionCommand(cmd) {
+// promotedCommandHookLine surfaces missing-program remedies and confirmed
+// command traps even when general command history hints are off.
+func promotedCommandHookLine(dir, cwd, cmd, _ string, used func(string) bool) string {
+	if index.InspectionCommand(cmd) || !planIndexReady(dir) {
 		return ""
 	}
-	if planIndexReady(dir) {
-		if line := missingProgramLineWithRemedy(dir, cwd, cmd); line != "" {
-			if !used(line) {
-				return line
-			}
-		}
-		if line := confirmedCommandTrapLine(dir, cwd, cmd); line != "" {
-			if !used(line) {
-				return line
-			}
+	if line := missingProgramLineWithRemedy(dir, cwd, cmd); line != "" {
+		if !used(line) {
+			return line
 		}
 	}
-	if !planIndexReady(dir) {
-		return ""
-	}
-	pol := policy.Load()
-	d := promotedCommandDecision(dir, cwd, cmd)
-	if d != "" && !mentionsCommand(cmd, d) {
-		d = ""
-	}
-	if d == "" {
-		return ""
-	}
-	use, ok := index.CommandHistoryOutside(dir, cmd, self)
-	if !ok || len(use.ByProject) == 0 {
-		return ""
-	}
-	sessions := 0
-	var last time.Time
-	for proj, pu := range use.ByProject {
-		if !pol.Allows(policy.ActivationAuto, proj) {
-			continue
-		}
-		sessions += pu.Sessions
-		if pu.Last.After(last) {
-			last = pu.Last
+	if line := confirmedCommandTrapLine(dir, cwd, cmd); line != "" {
+		if !used(line) {
+			return line
 		}
 	}
-	if sessions < 1 {
-		return ""
-	}
-	if ignored := index.ProjectsTouchedByIgnore(dir); len(ignored) > 0 {
-		sessions, last = 0, time.Time{}
-		for proj, pu := range use.ByProject {
-			if !pol.Allows(policy.ActivationAuto, proj) || ignored[proj] {
-				continue
-			}
-			sessions += pu.Sessions
-			if pu.Last.After(last) {
-				last = pu.Last
-			}
-		}
-		if sessions < 1 {
-			return ""
-		}
-	}
-	when := ""
-	if !last.IsZero() {
-		when = ", last " + last.Local().Format("2006-01-02")
-	}
-	head := fmt.Sprintf("This machine has run that command in %s%s",
-		toolSessionCount(sessions), when)
-	line := head + commandDecisionLabel(cmd, d) + d
-	if used(line) {
-		return ""
-	}
-	return line
+	return ""
 }
 
 var genericCommandMultiplexers = map[string]bool{
@@ -2019,63 +1939,6 @@ func mentionsCommand(cmd, text string) bool {
 		}
 	}
 	return false
-}
-
-// promotedCommandDecision is the decision this project promoted about the
-// command about to run, or "" when there is none. It reads the promoted
-// sessions of the project — few, and bounded here — and asks each whether it
-// ran this command, which is the same question CommandHistory answers in
-// aggregate.
-//
-// What that costs, measured on a store the size of a working machine (1,500
-// sessions, the command run in 188 of them): this path and the ranking path
-// below add 3–5 ms to a hook that already cost ~19 ms, six session reads in the
-// worst case, three per path (#2522). In the common case the two read the same
-// sessions — one to ask whether a promoted note belongs to it, one to ask
-// whether it ran the command — and passing the session between them would halve
-// that. Not done: 5 ms is not worth the coupling, and this is where a reader
-// would look for the number.
-func promotedCommandDecision(dir, cwd, cmd string) string {
-	names := commandProjectCandidatesIn(dir, cwd, cmd)
-	if len(names) == 0 {
-		return ""
-	}
-	pol := policy.Load()
-	notes := importedConventions(names)
-	for _, n := range sources.LoadPromotedNotes() {
-		if n.State != "accepted" || !inAnyProject(n.Project, names) {
-			continue
-		}
-		if n.Project != "" && !pol.Allows(policy.ActivationAuto, n.Project) {
-			continue
-		}
-		notes = append(notes, n)
-	}
-	sort.Slice(notes, func(i, j int) bool { return notes[i].At.After(notes[j].At) })
-	read := 0
-	for _, note := range notes {
-		if read >= toolHookDecisionScan {
-			break
-		}
-		harness, id, ok := strings.Cut(note.Session, ":")
-		if !ok {
-			continue
-		}
-		read++
-		s, found, err := index.FindByIdentity(dir, harness, id)
-		if err != nil || !found || !index.SessionRanCommand(s, cmd) {
-			continue
-		}
-		text := strings.TrimSpace(note.Text)
-		if text == "" {
-			text = strings.TrimSpace(note.Title)
-		}
-		if text == "" {
-			continue
-		}
-		return trimTrailingFragment(search.SafeText(clipDecision(text, toolHookDecisionBudget)))
-	}
-	return ""
 }
 
 // commandDecisionLine returns what happened the last time this command ran, or

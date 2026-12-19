@@ -823,48 +823,6 @@ func repoStandBase(t *testing.T) string {
 }
 
 func TestRepoCandidateTrimAndMentionedFileAttribution(t *testing.T) {
-	// Sentence-boundary trim avoids cutting mid-word when a sentence ends in the second half.
-	long := strings.Repeat("a", 180) + ". " + strings.Repeat("b", 140) + " opencode.db.bak"
-	got := trimRepoCandidateText(long)
-	if got != strings.Repeat("a", 180)+"." {
-		t.Fatalf("expected sentence-boundary cut, got %q", got)
-	}
-	// When no sentence boundary exists, word-boundary trim avoids cutting mid-token.
-	noPeriod := strings.Repeat("word ", 58) + "opencode.db.bak_very_long_filename"
-	gotWord := trimRepoCandidateText(noPeriod)
-	if strings.Contains(gotWord, "opencode.db.") {
-		t.Fatalf("expected word-boundary cut before mid-token, got %q", gotWord)
-	}
-
-	// Mentioned files take priority over unrelated recent edits from another episode.
-	edits := []repoEditEvent{
-		{file: "cmd/deja/hook_antigravity.go"},
-		{file: "internal/redact/redact.go"},
-	}
-	files := episodeFilesForText(
-		"В internal/redact/redact.go исправлена ошибка маскирования прованс-тегов.",
-		edits, 0, len(edits), time.Time{}, []string{"cmd/deja/hook_antigravity.go", "internal/redact/redact.go"},
-	)
-	if len(files) != 1 || files[0] != "internal/redact/redact.go" {
-		t.Fatalf("mentioned file attribution = %v, want [internal/redact/redact.go]", files)
-	}
-	// Unique basename mention resolves to its repo path.
-	baseFiles := episodeFilesForText(
-		"В redact.go исправлена ошибка маскирования.",
-		edits, 0, len(edits), time.Time{}, nil,
-	)
-	if len(baseFiles) != 1 || baseFiles[0] != "internal/redact/redact.go" {
-		t.Fatalf("basename file attribution = %v, want [internal/redact/redact.go]", baseFiles)
-	}
-	// Current-turn edit slice [start:end] scopes attribution when no file is named in text.
-	turnFiles := episodeFilesForText(
-		"исправлена ошибка маскирования",
-		edits, 1, 2, time.Time{}, []string{"cmd/deja/hook_antigravity.go"},
-	)
-	if len(turnFiles) != 1 || turnFiles[0] != "internal/redact/redact.go" {
-		t.Fatalf("turn-scoped file attribution = %v, want [internal/redact/redact.go]", turnFiles)
-	}
-
 	for _, noisy := range []string{
 		"PR #5960 (`@KiMelody`) — описана причина падения всех 12 тестовых шардов и способ поддержки config.json.",
 		"Карта проекта и онбординг — было C, стало A В mcp_orient.go: - Команды ранжируются выше.",
@@ -2842,32 +2800,6 @@ func TestTheAgentIsNotToldARebuildIsImpossibleWhenItIsNot(t *testing.T) {
 	line = rebuildRefusedForAgent(dir)
 	if !strings.Contains(line, "cannot be rebuilt") || !strings.Contains(line, dir) {
 		t.Errorf("the agent is not told that this one really cannot be rebuilt, or which directory is at fault: %q", line)
-	}
-}
-
-// The sessions reaching promotedDecisionFor are scoped by the auto activation,
-// but a note carries its own project and that was never re-checked — the check
-// every other note reader has (#2506).
-func TestAPromotedNoteIsCheckedAgainstThePolicyToo(t *testing.T) {
-	tmp := hermeticEnv(t)
-	t.Setenv("DEJA_CLAUDE_ROOT", filepath.Join(tmp, "claude"))
-	now := time.Now().UTC()
-	metas := []index.SessionMeta{{ID: "a", Harness: "claude", Project: "app", Updated: now}}
-	if err := sources.AppendPromoted("imported:box/app", "t", "the retry budget stays at 5",
-		"claude:a", "accepted", now); err != nil {
-		t.Fatal(err)
-	}
-	writePolicy(t, `{"activations":{"auto":{"imported":false}}}`)
-
-	if got := promotedDecisionFor(metas); got != "" {
-		t.Errorf("a note from a project the auto rule withholds reached the line before an edit: %q", got)
-	}
-
-	// The same note with the rule lifted still arrives: the check must not
-	// swallow what it was not written for.
-	writePolicy(t, `{}`)
-	if got := promotedDecisionFor(metas); !strings.Contains(got, "retry budget stays at 5") {
-		t.Errorf("the note is gone with no rule against it: %q", got)
 	}
 }
 

@@ -119,39 +119,6 @@ func frictionHashes(ms []model.Message) []uint64 {
 	return out
 }
 
-// PromotedNoteMetas returns the sessions that carry a promoted note's state —
-// the shape a decision has after it crosses a machine boundary, where the local
-// notes file knows nothing about it. Manifest only, so a caller in a hook pays a
-// map walk rather than a read (#2510).
-//
-// allow gates a session's project the way TopFriction's does.
-func PromotedNoteMetas(dir string, allow func(project string) bool) []SessionMeta {
-	if dir == "" {
-		dir = DefaultDir()
-	}
-	m, err := readVisibleManifest(dir)
-	if err != nil {
-		return nil
-	}
-	cands := viewsFor(m).promotedMetas()
-	if len(cands) == 0 {
-		return nil
-	}
-	pol := policy.Load()
-	excluded := sources.ExcludedHarnesses()
-	var out []SessionMeta
-	for _, meta := range cands {
-		if allow != nil && !allow(meta.Project) {
-			continue
-		}
-		if metaIgnoredOrExcluded(pol, excluded, meta) {
-			continue
-		}
-		out = append(out, meta)
-	}
-	return out
-}
-
 // FrictionSessions counts the sessions that hit one wall, by the signature a
 // FixPair carries. The manifest already holds every session's hashes and is
 // cached, so a caller in a hook pays a map walk rather than a read — which is
@@ -224,18 +191,16 @@ func isLowSignalShellFriction(text string) bool {
 // allow counts every session; callers that filter per wall themselves (the
 // environment block) pass nil and keep their own gate.
 func TopFriction(dir string, n int, allow func(project string) bool) []Friction {
-	return topFriction(dir, n, allow, nil)
+	return topFriction(dir, n, allow)
 }
 
-// OpenFriction is TopFriction without the walls a person settled with `deja
-// friction --settle`, for the surfaces that tell an agent or a reader what is
-// still in the way. They are dropped before the cut, so a settled wall does not
-// cost the next one its slot.
+// OpenFriction returns recurring friction walls for surfaces that tell an agent
+// or a reader what is still in the way.
 func OpenFriction(dir string, n int, allow func(project string) bool) []Friction {
-	return topFriction(dir, n, allow, policy.LoadSettled())
+	return topFriction(dir, n, allow)
 }
 
-func topFriction(dir string, n int, allow func(project string) bool, settled policy.Settled) []Friction {
+func topFriction(dir string, n int, allow func(project string) bool) []Friction {
 	if dir == "" {
 		dir = DefaultDir()
 	}
@@ -270,9 +235,6 @@ func topFriction(dir string, n int, allow func(project string) bool, settled pol
 	var cs []cluster
 	for h, metas := range byHash {
 		if len(metas) < FrictionMinSessions {
-			continue
-		}
-		if settled.Hides(WallHandle(h), NewestStart(metas)) {
 			continue
 		}
 		// Ties broken by key: the newest carrier's line is the wall's text,

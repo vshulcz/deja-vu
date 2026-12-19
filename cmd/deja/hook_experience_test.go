@@ -670,9 +670,6 @@ func TestHookToolCommandAndEditExperienceEdgeCases(t *testing.T) {
 	if isEphemeralStatusOrRolloutLine("Updated binary because static linking avoids glibc drift") {
 		t.Errorf("expected causal explanation with because accepted")
 	}
-	if key := repoCandidatePrefixKey("decision", "高并发读写场景下分段锁比全局互斥锁更稳定并且避免死锁"); !strings.HasPrefix(key, "decision:") {
-		t.Errorf("expected CJK prefix key, got %q", key)
-	}
 }
 
 func TestHookExperienceAndHookToolPatchCoverageEdges(t *testing.T) {
@@ -847,35 +844,6 @@ func TestHookExperienceAndHookToolPatchCoverageEdges(t *testing.T) {
 	seenLines[gotCmdLine] = true
 	if got := commandHookLineSkipping(idxDir, repoRoot, "npm install bullmq", "new-sess", usedFn); got != "" {
 		t.Errorf("expected second commandHookLineSkipping call with used=true to skip, got %q", got)
-	}
-
-	// hook_tool.go:404-411 (DEJA_COMMAND_HINTS off -> promotedCommandHookLine via personal promoted notes).
-	t.Setenv("DEJA_COMMAND_HINTS", "")
-	badcliDir := t.TempDir()
-	badcliRoot := filepath.Join(t.TempDir(), "cl_badcli")
-	t.Setenv("DEJA_CLAUDE_ROOT", badcliRoot)
-	writeClaudeFixture(t, filepath.Join(benchClaudeFolder(badcliRoot, repoRoot), "exp-badcli-001.jsonl"), "exp-badcli-001", []string{
-		`{"type":"user","sessionId":"exp-badcli-001","cwd":` + baseURL + `,"timestamp":"2026-10-08T10:30:00Z","message":{"role":"user","content":"try badcli package"}}`,
-		`{"type":"assistant","sessionId":"exp-badcli-001","cwd":` + baseURL + `,"timestamp":"2026-10-08T10:30:30Z","message":{"role":"assistant","content":[{"type":"tool_use","id":"bc1","name":"Bash","input":{"command":"npm install badcli"}}]}}`,
-		`{"type":"user","sessionId":"exp-badcli-001","cwd":` + baseURL + `,"timestamp":"2026-10-08T10:30:45Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"bc1","content":"installed"}]}}`,
-		`{"type":"assistant","sessionId":"exp-badcli-001","cwd":` + baseURL + `,"timestamp":"2026-10-08T10:31:00Z","message":{"role":"assistant","content":[{"type":"text","text":"Do not run npm install badcli; use cleancli instead."}]}}`,
-	})
-	writeClaudeFixture(t, filepath.Join(benchClaudeFolder(badcliRoot, repoRoot), "exp-badcli-002.jsonl"), "exp-badcli-002", []string{
-		`{"type":"user","sessionId":"exp-badcli-002","cwd":` + baseURL + `,"timestamp":"2026-10-02T10:00:00Z","message":{"role":"user","content":"check badcli in second session"}}`,
-		`{"type":"assistant","sessionId":"exp-badcli-002","cwd":` + baseURL + `,"timestamp":"2026-10-02T10:00:05Z","message":{"role":"assistant","content":[{"type":"tool_use","id":"bc2","name":"Bash","input":{"command":"npm install badcli"}}]}}`,
-		`{"type":"user","sessionId":"exp-badcli-002","cwd":` + baseURL + `,"timestamp":"2026-10-02T10:00:10Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"bc2","content":"installed"}]}}`,
-	})
-	if err := index.Ensure(badcliDir, "", true, &bytes.Buffer{}); err != nil {
-		t.Fatalf("index.Ensure(badcli): %v", err)
-	}
-	seedPromotedNote(t, badcliDir, "exp-badcli-001", "accepted", "Do not run npm install badcli; use cleancli instead.")
-	bashPayload := `{"tool_name":"Bash","session_id":"new-sess-badcli","cwd":` + baseURL + `,"tool_input":{"command":"npm install badcli"}}`
-	var bashOut bytes.Buffer
-	if err := runHookTool(badcliDir, strings.NewReader(bashPayload), &bashOut); err != nil {
-		t.Fatalf("runHookTool(Bash promoted): %v", err)
-	}
-	if !strings.Contains(bashOut.String(), "badcli") {
-		t.Errorf("expected promotedCommandHookLine via runHookTool, got %q", bashOut.String())
 	}
 }
 

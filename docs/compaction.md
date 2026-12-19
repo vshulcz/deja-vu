@@ -40,7 +40,7 @@ returns a recovery packet once. Its 4 KiB limit includes the untrusted-history
 frame. The packet labels assistant conclusions as reported claims. A recorded
 verification command is marked passed or failed from the harness's own exit
 status when the transcript carries one, and otherwise from the output recorded
-after it, by the same rule `deja friction` uses to decide whether a line is a
+after it, by the same failure-line detector `deja fix` uses to decide whether a line is a
 failure; a command whose output was not recorded stays unknown. Repository HEAD,
 branch, and working-tree fingerprints are compared at recovery, and the packet
 states the verdict — unchanged, or changed with the commit it was captured at —

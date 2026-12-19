@@ -44,13 +44,8 @@ func TestCommandRegistryCoversEveryCommandAndHelpEntry(t *testing.T) {
 	}
 
 	for _, entry := range helpEntries {
-		spec, ok := commandSpecFor(entry.name)
-		if !ok {
+		if _, ok := commandSpecFor(entry.name); !ok {
 			t.Errorf("helpEntries %q missing from commandSpecs", entry.name)
-			continue
-		}
-		if entry.toolHelp != spec.ToolHelp {
-			t.Errorf("commandSpecFor(%q).ToolHelp = %v, want %v from helpEntries", entry.name, spec.ToolHelp, entry.toolHelp)
 		}
 	}
 	for _, spec := range commandSpecs {
@@ -69,7 +64,7 @@ func TestCommandRegistryCoversEveryCommandAndHelpEntry(t *testing.T) {
 
 	var wantCompletion []string
 	for _, spec := range commandSpecs {
-		if strings.HasPrefix(spec.Name, "hook-") || spec.CompletionHidden || spec.ToolHelp {
+		if strings.HasPrefix(spec.Name, "hook-") || spec.CompletionHidden {
 			continue
 		}
 		wantCompletion = append(wantCompletion, spec.Name)
@@ -151,9 +146,6 @@ func TestCompletionParityAcrossAllFourShells(t *testing.T) {
 	}
 
 	for _, entry := range helpEntries {
-		if entry.toolHelp {
-			continue
-		}
 		var flags []string
 		for tok := range strings.FieldsSeq(strings.Join(entry.usage, " ")) {
 			tok = strings.Trim(tok, "[]|")

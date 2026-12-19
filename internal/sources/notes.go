@@ -342,54 +342,6 @@ func ParseNotesFileFromOffset(path string, offset int64) ([]model.Session, error
 		}
 		idProject := noteIDProject(project)
 		if kind, _ := m["kind"].(string); kind == "promoted" {
-			// One session per promoted source session; corrections append as
-			// further messages and the title tracks the latest state.
-			src, _ := m["session"].(string)
-			state, _ := m["state"].(string)
-			title, _ := m["title"].(string)
-			if src == "" {
-				// Valid JSON deja cannot use: a promoted note has nothing to
-				// attach to without its source session. Dropping it is right,
-				// counting it as dropped is the part that was missing — the
-				// line vanished with no trace anywhere (#814).
-				diagMalformedLine(path)
-				return
-			}
-			// Older promoted notes carry no state; the state is how the note is
-			// labelled, not whether it is a note (#771).
-			if !NoteStates[state] {
-				state = "accepted"
-			}
-			key := "promoted\x00" + src
-			s := byDay[key]
-			if s == nil {
-				s = &model.Session{ID: model.PromotedNoteID(src), Harness: "deja", Project: project, Path: path}
-				byDay[key] = s
-			}
-			// The display line is the decision, not the question it answers.
-			// `promote` borrows the session's opening line as the title, so
-			// `deja last` showed "should the retry budget go up to 10?
-			// [accepted]" for a note that says it stays at 5 — the inverse of
-			// what was decided (#2539). The borrowed title is the fallback for
-			// a note whose text is gone, and it is also what `forget` clears.
-			if line := firstNoteLine(text); line != "" {
-				title = line
-			}
-			if title == "" {
-				title = "promoted from " + src
-			}
-			s.Title = title + " [" + state + "]"
-			// A promoted note is dated by the evidence it distils, not by the
-			// moment it was filed: ranking decays with age, so promoting an
-			// old session minted the newest thing in the store and buried the
-			// newer session that contradicted it (V4).
-			stamp := noteEvidenceTime(m, t)
-			s.Touch(stamp)
-			body := "[" + state + "] " + text + " (from " + src + ", " + stamp.UTC().Format("2006-01-02") + ")"
-			if tagLine := renderNoteTags(m); tagLine != "" {
-				body += " " + tagLine
-			}
-			s.Messages = append(s.Messages, model.Message{Role: "user", Text: body, Time: stamp})
 			return
 		}
 		// The bucket day is the reader's day, not UTC's. The line is labelled
@@ -414,15 +366,7 @@ func ParseNotesFileFromOffset(path string, offset int64) ([]model.Session, error
 		return nil, err
 	}
 	out := make([]model.Session, 0, len(byDay))
-	for key, s := range byDay {
-		// A promoted note's corrections append, so file order serves the
-		// oldest one first — and every reader takes the first messages. After
-		// a hundred careful corrections the hook handed the agent the first
-		// answer as fact (#812). Newest first: the latest correction is what
-		// holds, which is what the title already says.
-		if strings.HasPrefix(key, "promoted\x00") && len(s.Messages) > 1 {
-			reverseMessages(s.Messages)
-		}
+	for _, s := range byDay {
 		out = append(out, *s)
 	}
 	sort.Slice(out, func(i, j int) bool {
@@ -434,24 +378,13 @@ func ParseNotesFileFromOffset(path string, offset int64) ([]model.Session, error
 	return out, nil
 }
 
-// noteEvidenceTime returns the source transcript's time for a promoted note,
-// falling back to the note's own timestamp when the line predates src_ts or
-// carries one that has not happened yet — a stamp ahead of the clock would
-// outrank everything, which is the failure this exists to prevent.
-func noteEvidenceTime(m map[string]any, filed time.Time) time.Time {
-	raw, _ := m["src_ts"].(string)
-	if raw == "" {
-		return filed
+func renderNoteTags(m map[string]any) string {
+	raw, _ := m["tags"].([]any)
+	var parts []string
+	for _, tAny := range raw {
+		if t, ok := tAny.(string); ok && t != "" {
+			parts = append(parts, "#"+t)
+		}
 	}
-	src, err := time.Parse(time.RFC3339Nano, raw)
-	if err != nil || src.IsZero() || src.After(filed) {
-		return filed
-	}
-	return src
-}
-
-func reverseMessages(ms []model.Message) {
-	for i, j := 0, len(ms)-1; i < j; i, j = i+1, j-1 {
-		ms[i], ms[j] = ms[j], ms[i]
-	}
+	return strings.Join(parts, " ")
 }

@@ -90,6 +90,8 @@ func clearHookExpMemo() {
 	hookExpMemoMu.Lock()
 	clear(hookExpMemo)
 	hookExpMemoMu.Unlock()
+	clearPersonalNotesMemo()
+	clearFileHookProjMemo()
 }
 
 func loadBoundedHookExperience(dir, cwd string, pol policy.Policy, allowedProjects []string, persist bool) []index.ExperienceItem {
