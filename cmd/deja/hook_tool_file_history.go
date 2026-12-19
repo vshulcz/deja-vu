@@ -885,13 +885,9 @@ func hasReversalRationale(line string) bool {
 	return false
 }
 
-// fileBreakageLineFor mines FixPair.Edit entries for path in in-scope sessions
-// to surface named tests or panics that previously broke here and required
-// editing this file to repair.
-func fileBreakageLineFor(dir, cwd, path string, editSymbols []string, metas []index.SessionMeta, pol policy.Policy) string {
-	return fileBreakageLineForSkipping(dir, cwd, path, editSymbols, metas, pol, nil)
-}
-
+// fileBreakageLineForSkipping mines FixPair.Edit entries for path in in-scope
+// sessions to surface named tests or panics that previously broke here and
+// required editing this file to repair.
 func fileBreakageLineForSkipping(dir, cwd, path string, editSymbols []string, metas []index.SessionMeta, pol policy.Policy, skip map[string]bool) string {
 	if path == "" || len(metas) == 0 || isTestFilePath(path) {
 		return ""
