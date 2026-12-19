@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/vshulcz/deja-vu/internal/index"
 	"github.com/vshulcz/deja-vu/internal/jsonout"
@@ -24,9 +25,11 @@ type orientOptions struct {
 	Scope   string
 	Limit   int
 	JSON    bool
+	Since   time.Duration
 }
 
 type orientEnvelopeJSON struct {
+	orientEvidence
 	SchemaVersion int             `json:"schema_version"`
 	Project       string          `json:"project"`
 	Count         int             `json:"count"`
@@ -34,17 +37,17 @@ type orientEnvelopeJSON struct {
 	TeamCards     []index.TeamHit `json:"team_cards,omitempty"`
 }
 
-var orientFlags = []string{"--project", "--limit", "--json", "--scope"}
+var orientFlags = []string{"--project", "--limit", "--json", "--scope", "--since"}
 
 func parseOrient(args []string) (orientOptions, error) {
 	o := orientOptions{Limit: orientDefaultLimit}
-	args = splitKnownValueFlags(args, "--project", "--limit", "--scope")
+	args = splitKnownValueFlags(args, "--project", "--limit", "--scope", "--since")
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		switch a {
 		case "--json":
 			o.JSON = true
-		case "--project", "--limit", "--scope":
+		case "--project", "--limit", "--scope", "--since":
 			if i+1 >= len(args) {
 				return o, fmt.Errorf("%s needs value", a)
 			}
@@ -62,6 +65,12 @@ func parseOrient(args []string) (orientOptions, error) {
 					return o, perr
 				}
 				o.Scope = parsed
+			case "--since":
+				d, err := parseDur(val)
+				if err != nil {
+					return o, err
+				}
+				o.Since = d
 			case "--limit":
 				n, perr := strconv.Atoi(val)
 				if perr != nil || n < 1 || n > orientMaxLimit {
@@ -108,11 +117,12 @@ func runOrient(dir string, args []string, w io.Writer) error {
 			enc.SetIndent("", "  ")
 			enc.SetEscapeHTML(false)
 			return enc.Encode(orientEnvelopeJSON{
-				SchemaVersion: jsonout.Version,
-				Project:       where,
-				Count:         len(teamHits),
-				Text:          body,
-				TeamCards:     teamHits,
+				SchemaVersion:  jsonout.Version,
+				Project:        where,
+				orientEvidence: emptyOrientEvidence(),
+				Count:          len(teamHits),
+				Text:           body,
+				TeamCards:      teamHits,
 			})
 		}
 		_, err = fmt.Fprintln(w, body)
@@ -121,7 +131,7 @@ func runOrient(dir string, args []string, w io.Writer) error {
 	if err = ensureForCLIRead(dir); err != nil {
 		return ensureError(dir, err)
 	}
-	res, err := collectOrient(dir, cwd, o.Project, o.Limit, policy.ActivationSearch, "", "")
+	res, err := collectOrient(dir, cwd, o.Project, o.Limit, o.Since, policy.ActivationSearch, "", "")
 	if err != nil {
 		return err
 	}
@@ -144,6 +154,8 @@ func runOrient(dir string, args []string, w io.Writer) error {
 			body = strings.TrimSpace(policyHiddenNote(policy.ActivationSearch, res.Hidden))
 		case res.SessionCount > 0:
 			body = fmt.Sprintf("deja: no recent commands or touched files recorded here yet (%s worked in %s — `deja recall` reads what they said)", pluralSessions(res.SessionCount), res.Where)
+		case o.Since > 0:
+			body = orientEmptyWindow(res.Where)
 		default:
 			body = "deja: no recent commands or touched files recorded here yet" + emptyStoreNote(dir)
 		}
@@ -153,13 +165,18 @@ func runOrient(dir string, args []string, w io.Writer) error {
 		enc.SetIndent("", "  ")
 		enc.SetEscapeHTML(false)
 		return enc.Encode(orientEnvelopeJSON{
-			SchemaVersion: jsonout.Version,
-			Project:       res.Where,
-			Count:         count,
-			Text:          body,
-			TeamCards:     teamHits,
+			SchemaVersion:  jsonout.Version,
+			Project:        res.Where,
+			orientEvidence: res.Evidence,
+			Count:          count,
+			Text:           body,
+			TeamCards:      teamHits,
 		})
 	}
 	_, err = fmt.Fprintln(w, body)
 	return err
+}
+
+func orientEmptyWindow(where string) string {
+	return fmt.Sprintf("No matching sessions in %s during the requested time window.", where)
 }

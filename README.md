@@ -189,7 +189,7 @@ $ deja "jwt refresh token"
 | --- | --- |
 | `deja context <query\|id>` | Markdown digest with changed code spans, formatted for prompt injection (alias `deja ctx`). |
 | `deja recall <words>` | Same ~4 KB scoped snippet page returned by the MCP `recall` mode (`DEJA_RECALL_GLOBAL=1` removes project bias). |
-| `deja orient` | Recent commands run and files touched in the current project. |
+| `deja orient` | Recent commands, touched files and recurring errors. Use `--since 7d --json` for the past week with session citations. |
 | `deja resume <id>` | Reopen a session in its native agent (`--app` opens Codex desktop). |
 | `deja restore <path>` | Recover an uncommitted `old_string` edit span replaced by an agent without overwriting automatically. |
 | `deja remember "<fact>"` | Store a durable local or team note (`--scope`, `--kind`, `--topic`, `--tag`, `--project`). |
@@ -212,7 +212,7 @@ Reference: [CLI commands](https://vshulcz.github.io/deja-vu/guide/commands.html)
 
 | Tool | Arguments | Returns |
 | --- | --- | --- |
-| `deja` | `mode`, `q`, `scope?`, `kind?`, `topic?`, `body?`, `harness?`, `project?`, `limit?` | Mode-specific bounded payload below. |
+| `deja` | `mode`, `q`, `scope?`, `kind?`, `topic?`, `body?`, `harness?`, `project?`, `since?`, `limit?` | Mode-specific bounded payload below. |
 
 | Mode | `q` | Optional args | Returns |
 | --- | --- | --- | --- |
@@ -221,7 +221,7 @@ Reference: [CLI commands](https://vshulcz.github.io/deja-vu/guide/commands.html)
 | `blame` | File path (optional `:line`), commit, or `rev..rev` range | `harness?`, `project?`, `scope?`, `since?`, `limit?`, `all?` | Sessions, line attribution, or commit origin. |
 | `fix` | Verbatim failing output | `scope?`, `limit?` | Prior successful commands after the same error. |
 | `how` | Command or tool name (e.g. `go test`) | `project?`, `scope?`, `limit?` | Observed invocations and flags here. |
-| `orient` | Empty or project topic | `project?`, `scope?`, `limit?` | Frequent project commands and active files. |
+| `orient` | Empty or project topic | `project?`, `scope?`, `since?`, `limit?` | Frequent project commands, active files and recurring errors. |
 | `remember` | Fact or decision | `project?`, `scope?`, `kind?`, `topic?`, `body?`, `tags?` | Persists a durable local note or team memory card. |
 | `handoff` | Session id, harness name, or empty for active stop point | `harness?`, `project?`, `scope?` | Structured task packet or active project stop point to resume work. |
 | `review` | Working tree, diff, or revision | `harness?`, `project?`, `scope?`, `limit?` | Past sessions and personal notes for changed files. |
