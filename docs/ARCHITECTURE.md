@@ -26,7 +26,7 @@ keeping real links inside a store out of the walk.
 | FreeHand | `freehand.go` | `session.json`, `.state/meta.json` and `transcript.json` under `~/.freehand/sessions` and `~/.freehand/workspaces` |
 | Gemini CLI | `gemini.go` | JSON and JSONL chats under `~/.gemini/tmp` |
 | Cursor | `cursor.go` | SQLite state stores plus CLI agent transcripts |
-| Antigravity | `antigravity.go` | JSONL transcripts under `~/.gemini/antigravity*` |
+| Antigravity | `antigravity.go` | JSONL transcripts under `~/.gemini/antigravity*`, and the conversation titles in `conversation_summaries.db` beside them |
 | Grok Build | `grok.go` | ACP update streams and session summaries under `~/.grok/sessions` |
 | Qwen Code | `qwen.go` | JSONL chats under `~/.qwen/projects/*/chats` |
 | pi | `pi.go` | JSONL transcripts under `~/.pi/agent/sessions` |
@@ -76,7 +76,7 @@ keeping real links inside a store out of the walk.
 
 File-based sources are parsed with a worker pool sized to `runtime.NumCPU()`. Results are collected by input file index and then appended in sorted path order, so parsing can be parallel while index writes stay deterministic.
 
-Every SQLite store above is read through the local `sqlite3` command — opencode's and the schemas that borrow it, Cursor IDE state, Goose, Zed, Crush, Kiro, Devin, Hermes, and the databases Grok and OpenClaw keep beside their JSONL. Cursor CLI transcripts are plain JSONL; their tool results come from the chat's `store.db` beside them. There is no CGO SQLite dependency. Before trusting it, deja asks the `sqlite3` on PATH one JSON query per process: a wrapper that drops its arguments or a stub that prints nothing would otherwise read every store as empty, so a binary that does not answer is reported by path, as a missing one is.
+Every SQLite store above is read through the local `sqlite3` command — opencode's and the schemas that borrow it, Cursor IDE state, Goose, Zed, Crush, Kiro, Devin, Hermes, and the databases Grok, OpenClaw and Antigravity keep beside their JSONL. Cursor CLI transcripts are plain JSONL; their tool results come from the chat's `store.db` beside them. There is no CGO SQLite dependency. Before trusting it, deja asks the `sqlite3` on PATH one JSON query per process: a wrapper that drops its arguments or a stub that prints nothing would otherwise read every store as empty, so a binary that does not answer is reported by path, as a missing one is.
 
 Every SQLite read uses an idle timeout (10 minutes default) driven by bytes produced from `sqlite3` (rows or `.progress` lines emitted per 1,000 VM steps, rather than a fixed wall clock that would abort large slow stores mid-scan). If stalled or failing, the run reports a read error (exit 3), names the store in `deja doctor`, preserves prior records from that store on rebuilds, and continues indexing the remaining stores. Set `DEJA_STORE_TIMEOUT` to override or disable (`<= 0`).
 
