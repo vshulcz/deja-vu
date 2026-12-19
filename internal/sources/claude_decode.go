@@ -516,48 +516,54 @@ func claudeAppendToolRecords(s *model.Session, content *claudeContent, t time.Ti
 			}
 		}
 	}
-	if IndexCommands() || len(editAt) > 0 || (pendingInlineEditSlots != nil && len(*pendingInlineEditSlots) > 0) {
-		// The result arrives in a later record and names the call, in
-		// the marker every other harness writes. A failure is stamped
-		// only with the code its result names; nothing is invented for
-		// one that names none.
-		for _, res := range claudeToolOutcomesIn(content) {
-			if res.ID == inlineToolID {
-				if pendingInlineEditSlots != nil && len(*pendingInlineEditSlots) > 0 {
-					editSlot := (*pendingInlineEditSlots)[0]
-					*pendingInlineEditSlots = (*pendingInlineEditSlots)[1:]
-					if res.IsError {
-						for _, idx := range editSlot {
-							droppedEdits[idx] = true
-						}
-					}
-				}
-				if IndexCommands() && pendingInlineSlots != nil && len(*pendingInlineSlots) > 0 {
-					slot := (*pendingInlineSlots)[0]
-					*pendingInlineSlots = (*pendingInlineSlots)[1:]
-					if len(slot) > 0 && res.Known {
-						commandExits{inlineToolID: slot}.stamp(s.Messages, inlineToolID, "", res.Code)
-					}
-				}
-				continue
-			}
-			if idxs, ok := editAt[res.ID]; ok {
-				if res.IsError {
-					for _, idx := range idxs {
-						droppedEdits[idx] = true
-					}
-				}
-				delete(editAt, res.ID)
-			}
-			if !IndexCommands() {
-				continue
-			}
-			if _, ok := commandAt[res.ID]; !ok || !res.Known {
-				continue
-			}
-			commandExits(commandAt).stamp(s.Messages, res.ID, "", res.Code)
-			delete(commandAt, res.ID)
+	if !IndexCommands() && len(editAt) == 0 && (pendingInlineEditSlots == nil || len(*pendingInlineEditSlots) == 0) {
+		return
+	}
+	// The result arrives in a later record and names the call, in
+	// the marker every other harness writes. A failure is stamped
+	// only with the code its result names; nothing is invented for
+	// one that names none.
+	for _, res := range claudeToolOutcomesIn(content) {
+		if res.ID == inlineToolID {
+			claudeApplyInlineOutcome(s.Messages, res, droppedEdits, pendingInlineSlots, pendingInlineEditSlots)
+			continue
 		}
+		if idxs, ok := editAt[res.ID]; ok {
+			if res.IsError {
+				for _, idx := range idxs {
+					droppedEdits[idx] = true
+				}
+			}
+			delete(editAt, res.ID)
+		}
+		if !IndexCommands() {
+			continue
+		}
+		if _, ok := commandAt[res.ID]; !ok || !res.Known {
+			continue
+		}
+		commandExits(commandAt).stamp(s.Messages, res.ID, "", res.Code)
+		delete(commandAt, res.ID)
+	}
+}
+
+func claudeApplyInlineOutcome(msgs []model.Message, res claudeToolOutcome, droppedEdits map[int]bool, pendingInlineSlots, pendingInlineEditSlots *[][]int) {
+	if pendingInlineEditSlots != nil && len(*pendingInlineEditSlots) > 0 {
+		editSlot := (*pendingInlineEditSlots)[0]
+		*pendingInlineEditSlots = (*pendingInlineEditSlots)[1:]
+		if res.IsError {
+			for _, idx := range editSlot {
+				droppedEdits[idx] = true
+			}
+		}
+	}
+	if !IndexCommands() || pendingInlineSlots == nil || len(*pendingInlineSlots) == 0 {
+		return
+	}
+	slot := (*pendingInlineSlots)[0]
+	*pendingInlineSlots = (*pendingInlineSlots)[1:]
+	if len(slot) > 0 && res.Known {
+		commandExits{inlineToolID: slot}.stamp(msgs, inlineToolID, "", res.Code)
 	}
 }
 
