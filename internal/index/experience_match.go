@@ -1385,10 +1385,19 @@ func projectMatchesAny(metaProject, metaPath string, want []string) bool {
 		if w == "" {
 			continue
 		}
-		if strings.EqualFold(metaProject, w) || strings.EqualFold(filepath.Base(metaProject), filepath.Base(w)) {
+		// The session list's rule (#2333). The candidates carry the bare
+		// checkout name, and matching last segments let a bare "api" stand
+		// for every project ending in /api, so acme/api's concepts reached a
+		// session in work/api. Imported peer work keeps the loose match, as
+		// it does for sessions.
+		if projectInScope(metaProject, w) {
 			return true
 		}
-		if metaPath != "" {
+		// A subdirectory of the checkout still finds its repository. Only a
+		// qualified name goes this way: for a bare recorded name the distance
+		// is a last-segment match again, which the rule above already decides.
+		// Home and container folders never count as an ancestor (#6630).
+		if metaPath != "" && strings.Contains(metaProject, "/") {
 			d := projectDistance(metaProject, w)
 			if d == 0 || (d == 1 && !isHomeOrContainerProject(metaProject)) {
 				return true

@@ -20,6 +20,13 @@ const (
 	expHeadMessages          = 200
 	expTailMessages          = 1400
 	maxExpTechScanBytes      = 4096
+
+	// experienceHookScope is part of the hook stamp because the hook keeps
+	// the items it already picked for a set of project names. Those picked
+	// under the old basename rule can hold another project's concepts
+	// (#2333), and an upgrade must not serve them. Bump it whenever the rule
+	// that picks a session's project changes.
+	experienceHookScope = 2
 )
 
 // ExperienceKind distinguishes abandoned approaches, settled decisions, and recurring domain concepts.
@@ -146,8 +153,8 @@ func ExperienceHookStamp(dir string) string {
 	gtExists, gtSize, gtMod := statSidecar(tombstonePath())
 	mtExists, mtSize, mtMod := statSidecar(tombstoneMirrorPath(dir))
 	return fmt.Sprintf(
-		"v%d|m:%d@%d|s:%t:%d@%d|r:%t:%d@%d|sc:%t:%d@%d|gt:%t:%d@%d|mt:%t:%d@%d",
-		experienceSidecarVersion,
+		"scope%d|v%d|m:%d@%d|s:%t:%d@%d|r:%t:%d@%d|sc:%t:%d@%d|gt:%t:%d@%d|mt:%t:%d@%d",
+		experienceHookScope, experienceSidecarVersion,
 		mSize, mMod,
 		sExists, sSize, sMod,
 		rExists, rSize, rMod,
