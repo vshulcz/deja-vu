@@ -187,6 +187,7 @@ func coversKept(r model.Session, meta SessionMeta) bool {
 		// Fingerprinted as stored: the row's was taken after redaction, and
 		// the arrival has not been redacted yet.
 		m.Text, _, _ = indexedText(m.Text)
+		m.Branch, _ = indexedBranch(m.Branch)
 		if messageFingerprint(m) == meta.LastMsg {
 			return true
 		}
@@ -215,6 +216,7 @@ func holdsKeptRecords(dir string, m Manifest, r model.Session, path string) bool
 	have := map[uint64]bool{}
 	for _, msg := range r.Messages {
 		msg.Text, _, _ = indexedText(msg.Text)
+		msg.Branch, _ = indexedBranch(msg.Branch)
 		have[messageFingerprint(msg)] = true
 		if base := exitSuffix.ReplaceAllString(msg.Text, ""); base != msg.Text {
 			msg.Text = base
@@ -225,7 +227,7 @@ func holdsKeptRecords(dir string, m Manifest, r model.Session, path string) bool
 		if rec.SourcePath != path {
 			continue
 		}
-		msg := model.Message{Role: rec.Role, Text: carriedText(r.Harness, rec.Role, rec.Text), Time: rec.Time}
+		msg := model.Message{Role: rec.Role, Text: carriedText(r.Harness, rec.Role, rec.Text), Time: rec.Time, Branch: rec.Branch}
 		if have[messageFingerprint(msg)] {
 			continue
 		}

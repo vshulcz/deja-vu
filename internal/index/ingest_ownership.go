@@ -60,7 +60,7 @@ func keptTurnsOf(ss []model.Session, orphans orphanState) map[seenK]string {
 	for _, s := range ss {
 		if _, ok := orphans.files[s.Path]; ok {
 			for _, msg := range s.Messages {
-				if k := seenKey(s.Key(), msg.Role, msg.Time, msg.Text); keptTurns[k] == "" {
+				if k := seenKey(s.Key(), msg.Role, msg.Time, msg.Text, msg.Branch); keptTurns[k] == "" {
 					keptTurns[k] = s.Path
 				}
 			}
@@ -194,7 +194,7 @@ func importedSessions(dir string) importedState {
 			s = &cp
 			by[r.Key] = s
 		}
-		s.Messages = append(s.Messages, model.Message{Role: r.Role, Text: carriedText(s.Harness, r.Role, r.Text), Time: r.Time})
+		s.Messages = append(s.Messages, model.Message{Role: r.Role, Text: carriedText(s.Harness, r.Role, r.Text), Time: r.Time, Branch: r.Branch})
 	})
 	for _, sess := range by {
 		deriveImportedNoteState(sess)
@@ -365,7 +365,7 @@ func orphanedSessions(dir, harness string, files map[string]FileState) orphanSta
 			s = &cp
 			by[at] = s
 		}
-		s.Messages = append(s.Messages, model.Message{Role: r.Role, Text: carriedText(s.Harness, r.Role, r.Text), Time: r.Time})
+		s.Messages = append(s.Messages, model.Message{Role: r.Role, Text: carriedText(s.Harness, r.Role, r.Text), Time: r.Time, Branch: r.Branch})
 		if spans[at] {
 			s.Started, s.Updated = widerSpan(s.Started, s.Updated, r.Time, r.Time)
 		}

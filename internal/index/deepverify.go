@@ -147,7 +147,8 @@ func DeepVerify(dir string) (DeepReport, error) {
 				if strings.TrimSpace(stripSelfRecall(msg.Text)) == "" {
 					continue
 				}
-				if !seen.dup(key, msg.Role, msg.Time, msg.Text) {
+				branch, _ := indexedBranch(msg.Branch)
+				if !seen.dup(key, msg.Role, msg.Time, msg.Text, branch) {
 					want++
 				}
 			}

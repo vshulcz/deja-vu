@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash/fnv"
 	"io"
 	"maps"
 	"os"
@@ -22,6 +23,7 @@ import (
 	"github.com/vshulcz/deja-vu/internal/redact"
 	"github.com/vshulcz/deja-vu/internal/search"
 	"github.com/vshulcz/deja-vu/internal/sources"
+	"github.com/vshulcz/deja-vu/internal/utf8cut"
 )
 
 // SyncRecord is one message as a sync batch carries it.
@@ -333,8 +335,9 @@ type importSnapshot struct {
 	// refused file left its records out of the index and marked as already
 	// imported, so the retry after fixing the file brought nothing and the
 	// records were lost for good (#897).
-	dedupe []string
-	added  int
+	dedupe      []string
+	batchDedupe []string
+	added       int
 }
 
 func restoreMap[V any](live, saved map[string]V) {
@@ -643,6 +646,35 @@ func appendImportedRecords(dir string, m *Manifest, recsByKey map[string][]Recor
 func shortHash(s string) string {
 	h := sha1.Sum([]byte(s)) //nolint:gosec // a short id, not a security hash
 	return strings.TrimLeft(hex.EncodeToString(h[:])[:12], "-")
+}
+
+// maxSyncBranchBytes matches local ingest's 256-byte cap on stored branch names.
+const maxSyncBranchBytes = 256
+
+// normalizeSyncBranch redacts, trims, and caps a branch name on a UTF-8
+// boundary so sync import and export enforce the same receiver-side policy.
+func normalizeSyncBranch(raw string) (string, redact.Counts) {
+	if raw == "" {
+		return "", nil
+	}
+	branch, cnt := redact.Text(raw)
+	branch = strings.TrimSpace(branch)
+	if len(branch) > maxSyncBranchBytes {
+		branch = strings.TrimSpace(utf8cut.Bytes(branch, maxSyncBranchBytes))
+	}
+	return branch, cnt
+}
+
+// recordContentHash hashes a record's text and optional branch for sync
+// deduplication. Empty branch hashes text alone so legacy keys stay identical.
+func recordContentHash(text, branch string) uint64 {
+	h := fnv.New64a()
+	_, _ = h.Write([]byte(text))
+	if branch != "" {
+		_, _ = h.Write([]byte{0})
+		_, _ = h.Write([]byte(branch))
+	}
+	return h.Sum64()
 }
 
 // recordContentKey identifies one line of one session by what it says rather

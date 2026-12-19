@@ -383,7 +383,7 @@ func rebuildWithTombstones(dir string, harness string, scope string, files map[s
 		if _, isKept := orphans.files[s.Path]; isKept {
 			return ""
 		}
-		return keptTurns[seenKey(key, msg.Role, msg.Time, msg.Text)]
+		return keptTurns[seenKey(key, msg.Role, msg.Time, msg.Text, msg.Branch)]
 	}
 	// What each session's row reads off its text, all at once: in the loop it
 	// was one core's work for most of the phase.
@@ -442,7 +442,7 @@ func rebuildWithTombstones(dir string, harness string, scope string, files map[s
 			s := ss[i]
 			key := s.Key()
 			for _, msg := range s.Messages {
-				if seenMsgs.dup(key, msg.Role, msg.Time, msg.Text) {
+				if seenMsgs.dup(key, msg.Role, msg.Time, msg.Text, msg.Branch) {
 					continue
 				}
 				src := s.Path
@@ -775,7 +775,7 @@ func writeSessionsWithSync(tmp, dir string, ss []model.Session, files map[string
 			}
 			recordCopy(m.Sessions, key, prev, s)
 			for _, msg := range s.Messages {
-				if seenMsgs.dup(key, msg.Role, msg.Time, msg.Text) {
+				if seenMsgs.dup(key, msg.Role, msg.Time, msg.Text, msg.Branch) {
 					continue
 				}
 				// Already redacted (and length-capped) by preRedactSessions.

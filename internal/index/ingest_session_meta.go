@@ -265,8 +265,8 @@ func writeBucketsConcurrent(dir string, buckets bucketPostings) error {
 	}
 }
 
-func (m msgSeen) dup(key, role string, ts time.Time, text string) bool {
-	k := seenKey(key, role, ts, text)
+func (m msgSeen) dup(key, role string, ts time.Time, text, branch string) bool {
+	k := seenKey(key, role, ts, text, branch)
 	if m[k] {
 		return true
 	}
@@ -274,19 +274,20 @@ func (m msgSeen) dup(key, role string, ts time.Time, text string) bool {
 	return false
 }
 
-// seenK is a message as msgSeen tells it apart: session, role, time and text,
-// hashed to 128 bits. The joined string it was, time formatted and hash in
-// hex, was an allocation per message and 430 MB live at the peak of a cold
+// seenK is a message as msgSeen tells it apart: session, role, time, text and
+// branch, hashed to 128 bits. The joined string it was, time formatted and hash
+// in hex, was an allocation per message and 430 MB live at the peak of a cold
 // build over 3.7M messages; this is 16 bytes inline.
 type seenK [2]uint64
 
 var seenSeeds = [2]maphash.Seed{maphash.MakeSeed(), maphash.MakeSeed()}
 
-func seenKey(key, role string, ts time.Time, text string) seenK {
+func seenKey(key, role string, ts time.Time, text, branch string) seenK {
 	var k seenK
-	var stamp [12]byte
-	binary.LittleEndian.PutUint64(stamp[:8], uint64(ts.Unix()))       //nolint:gosec // the stamp keeps the bits, it is only hashed
-	binary.LittleEndian.PutUint32(stamp[8:], uint32(ts.Nanosecond())) //nolint:gosec // nanoseconds are below 1e9
+	var stamp [20]byte
+	binary.LittleEndian.PutUint64(stamp[:8], uint64(ts.Unix()))         //nolint:gosec // the stamp keeps the bits, it is only hashed
+	binary.LittleEndian.PutUint32(stamp[8:12], uint32(ts.Nanosecond())) //nolint:gosec // nanoseconds are below 1e9
+	binary.LittleEndian.PutUint64(stamp[12:], uint64(len(branch)))
 	for i, seed := range seenSeeds {
 		var h maphash.Hash
 		h.SetSeed(seed)
@@ -296,12 +297,14 @@ func seenKey(key, role string, ts time.Time, text string) seenK {
 		_ = h.WriteByte(0)
 		_, _ = h.Write(stamp[:])
 		_, _ = h.WriteString(text)
+		_ = h.WriteByte(0)
+		_, _ = h.WriteString(branch)
 		k[i] = h.Sum64()
 	}
 	return k
 }
 
-// repeatKey is a message as the record dedupe sees it: role, time and text.
+// repeatKey is a message as the record dedupe sees it: role, time, text and branch.
 type repeatKey struct {
 	role   string
 	at     int64
@@ -309,11 +312,7 @@ type repeatKey struct {
 	branch string
 }
 
-func repeatKeyOf(role string, at time.Time, text string) repeatKey {
-	return repeatKeyOfBranch(role, at, text, "")
-}
-
-func repeatKeyOfBranch(role string, at time.Time, text, branch string) repeatKey {
+func repeatKeyOf(role string, at time.Time, text, branch string) repeatKey {
 	h := fnv.New64a()
 	_, _ = h.Write([]byte(text))
 	return repeatKey{role, at.UnixNano(), h.Sum64(), branch}
@@ -333,7 +332,7 @@ func dropRepeatedMessages(ms []model.Message) []model.Message {
 			if seen == nil {
 				seen = make(map[repeatKey]bool, len(ms))
 			}
-			k := repeatKeyOfBranch(m.Role, m.Time, m.Text, m.Branch)
+			k := repeatKeyOf(m.Role, m.Time, m.Text, m.Branch)
 			if seen[k] {
 				continue
 			}
@@ -369,11 +368,11 @@ func dropStoredRepeats(rw *recordWriter, dir string, s *model.Session, row Sessi
 	stored := map[repeatKey]bool{}
 	elsewhere := map[repeatKey]bool{}
 	if err := eachRecordForKeys(filepath.Join(dir, "records.bin"), rw.tables, map[string]bool{key: true}, func(r Record) {
-		seen.dup(key, r.Role, r.Time, r.Text)
+		seen.dup(key, r.Role, r.Time, r.Text, r.Branch)
 		if r.SourcePath == s.Path {
-			stored[repeatKeyOf(r.Role, r.Time, r.Text)] = true
+			stored[repeatKeyOf(r.Role, r.Time, r.Text, r.Branch)] = true
 		} else if files[r.SourcePath].Kept {
-			elsewhere[repeatKeyOf(r.Role, r.Time, r.Text)] = true
+			elsewhere[repeatKeyOf(r.Role, r.Time, r.Text, r.Branch)] = true
 		}
 	}); err != nil {
 		return
@@ -383,7 +382,7 @@ func dropStoredRepeats(rw *recordWriter, dir string, s *model.Session, row Sessi
 	}
 	out := s.Messages[:0]
 	for _, m := range s.Messages {
-		if !m.Time.IsZero() && stored[repeatKeyOf(m.Role, m.Time, m.Text)] {
+		if !m.Time.IsZero() && stored[repeatKeyOf(m.Role, m.Time, m.Text, m.Branch)] {
 			continue
 		}
 		out = append(out, m)
@@ -399,12 +398,12 @@ func dropStoredRepeats(rw *recordWriter, dir string, s *model.Session, row Sessi
 // counts it once (#5544). Only then is the file read again, whole and from
 // where the tail starts, to tell such a repeat from a turn of the other copy
 // the file takes up for the first time: what the file holds beyond the tail
-// is what it held before. Keyed on the redacted text, as the tail and the
-// records are.
+// is what it held before. Keyed on the redacted text and branch, as the tail
+// and the records are.
 func heldBefore(s *model.Session, stored, elsewhere map[repeatKey]bool, harness string, from FileState) {
 	want := map[repeatKey]bool{}
 	for _, m := range s.Messages {
-		if k := repeatKeyOf(m.Role, m.Time, m.Text); elsewhere[k] && !stored[k] && !m.Time.IsZero() {
+		if k := repeatKeyOf(m.Role, m.Time, m.Text, m.Branch); elsewhere[k] && !stored[k] && !m.Time.IsZero() {
 			want[k] = true
 		}
 	}
@@ -418,7 +417,8 @@ func heldBefore(s *model.Session, stored, elsewhere map[repeatKey]bool, harness 
 			}
 			for _, m := range w.Messages {
 				text, _, _ := indexedText(m.Text)
-				if k := repeatKeyOf(m.Role, m.Time, text); want[k] {
+				branch, _ := indexedBranch(m.Branch)
+				if k := repeatKeyOf(m.Role, m.Time, text, branch); want[k] {
 					into[k] += sign
 				}
 			}

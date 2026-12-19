@@ -203,7 +203,7 @@ func copiesHoldingTail(dir, harness string, old Manifest, p string, of FileState
 		keys[s.Key()] = true
 		for _, m := range s.Messages {
 			// A command is the same turn before and after its result lands.
-			tail[repeatKeyOf(m.Role, m.Time, exitSuffix.ReplaceAllString(m.Text, ""))] = true
+			tail[repeatKeyOf(m.Role, m.Time, exitSuffix.ReplaceAllString(m.Text, ""), m.Branch)] = true
 		}
 	}
 	if len(tail) == 0 {
@@ -215,7 +215,7 @@ func copiesHoldingTail(dir, harness string, old Manifest, p string, of FileState
 	}
 	held := map[string]bool{}
 	if err := eachRecordForKeys(filepath.Join(dir, "records.bin"), tablesFromManifest(old), keys, func(r Record) {
-		if want[r.SourcePath] && tail[repeatKeyOf(r.Role, r.Time, exitSuffix.ReplaceAllString(r.Text, ""))] {
+		if want[r.SourcePath] && tail[repeatKeyOf(r.Role, r.Time, exitSuffix.ReplaceAllString(r.Text, ""), r.Branch)] {
 			held[r.SourcePath] = true
 		}
 	}); err != nil {

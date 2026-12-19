@@ -149,7 +149,8 @@ func watermarkKey(peer, source string) string {
 // back to resending its newest instant, which import dedupes.
 const exportBoundaryCap = 512
 
-// recordIdentity is a stable fingerprint of one exported record.
+// recordIdentity is a stable fingerprint of one exported record. Empty branch
+// hashes key, role, and text alone so pre-branch export boundaries stay valid.
 func recordIdentity(r Record) uint64 {
 	h := fnv.New64a()
 	_, _ = h.Write([]byte(r.Key))
@@ -157,6 +158,10 @@ func recordIdentity(r Record) uint64 {
 	_, _ = h.Write([]byte(r.Role))
 	_, _ = h.Write([]byte{0})
 	_, _ = h.Write([]byte(r.Text))
+	if r.Branch != "" {
+		_, _ = h.Write([]byte{0})
+		_, _ = h.Write([]byte(r.Branch))
+	}
 	return h.Sum64()
 }
 
@@ -336,11 +341,7 @@ func exportRecordsState(dir, outDir, peer string, full, relay bool) (int, Export
 			return
 		}
 		text, _ := redact.Text(r.Text)
-		branch := ""
-		if r.Branch != "" {
-			branch, _ = redact.Text(r.Branch)
-			branch = strings.TrimSpace(branch)
-		}
+		branch, _ := normalizeSyncBranch(r.Branch)
 		rec := SyncRecord{Harness: meta.Harness, SessionID: sessionID, Project: project, Role: r.Role, Text: text, Time: r.Time, Branch: branch, Origin: origin}
 		if !relayed && meta.InParentFile() {
 			rec.Parent = syncName(meta.Parent)
