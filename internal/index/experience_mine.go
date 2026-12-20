@@ -62,8 +62,12 @@ var (
 	// RU: "перешли на / используем <new> вместо <old>"
 	reExpPivotRUInstead = regexp.MustCompile(`(?i)(?:используем|перешли\s+на|бер[её]м|выбрали|лучше\s+взять)\s+(` + expTokenExpr + `)\s+вместо\s+(` + expTokenExpr + `)`)
 
+	// ZH has no 删除 / 移除 / 停用: they name what was done to a thing, not an
+	// approach given up. 已删除旧英文版本, 停用成员会退出登录 and 移除表格的分页属性
+	// were each an abandoned "approach", and on one machine's sessions they were
+	// two thirds of the Chinese ones; "removed X" in English names an identifier.
 	// ZH (matched after cjkfold.String): 放弃使用/弃用/不要用 <old> [，改用/换成 <new>], 用 <new> 替代/代替 <old>, 将 <old> 替换为 <new>.
-	reExpPivotZHForward = regexp.MustCompile(`(?:不再使用|不要再使用|不再用|不要使用|不要用|别用|放弃使用|放弃了?|弃用了?|停用了?|移除了?|删除了?)\s*(` + zhPivotArgExpr + `)(?:\s*[,，、；;]?\s*(?:改用|换成|改为|切换为|切换到|转为|而用|用)\s*(` + zhPivotArgExpr + `)(?:[,，。；;、\s]|因为|由于|$)|(?:\s*[,，。；;、]|$))`)
+	reExpPivotZHForward = regexp.MustCompile(`(?:不再使用|不要再使用|不再用|不要使用|不要用|别用|放弃使用|放弃了?|弃用了?)\s*(` + zhPivotArgExpr + `)(?:\s*[,，、；;]?\s*(?:改用|换成|改为|切换为|切换到|转为|而用|用)\s*(` + zhPivotArgExpr + `)(?:[,，。；;、\s]|因为|由于|$)|(?:\s*[,，。；;、]|$))`)
 	reExpPivotZHInstead = regexp.MustCompile(`(?:改用|使用|用)\s*(` + zhPivotArgExpr + `)\s*(?:来?(?:替代|代替|取代)|而非|而不是)\s*(` + zhPivotArgExpr + `)(?:[,，。；;、\s]|因为|由于|$)`)
 	reExpPivotZHReplace = regexp.MustCompile(`(?:将|把)\s*(` + zhPivotArgExpr + `)\s*(?:替换为|换成|改为|切换为|切换到)\s*(` + zhPivotArgExpr + `)(?:[,，。；;、\s]|因为|由于|$)`)
 
@@ -799,7 +803,7 @@ var expPivotSpecs = []expPivotSpec{
 	{
 		re:       reExpPivotZHForward,
 		script:   expScriptHan,
-		triggers: []string{"不再", "不要", "别用", "放弃", "弃用", "停用", "移除", "删除"},
+		triggers: []string{"不再", "不要", "别用", "放弃", "弃用"},
 		onFold:   true,
 		forward:  true,
 		trim:     trimZHParticle,
