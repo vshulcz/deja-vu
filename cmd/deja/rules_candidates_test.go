@@ -120,3 +120,45 @@ func TestRulesCandidatesSingleSightingIsNotRecurring(t *testing.T) {
 		t.Fatalf("unexpected single-session result: %q", out)
 	}
 }
+
+func TestRulesCandidatesShowsBothSidesOfRepair(t *testing.T) {
+	candidateEnv(t)
+	const cwd = "/home/u/proj"
+	const failed = "timeout 30 go test ./..."
+	const fixed = "go test ./..."
+	for _, id := range []string{"first", "second"} {
+		ts := t0.Format(time.RFC3339)
+		writeClaudeFixture(t, filepath.Join(os.Getenv("DEJA_CLAUDE_ROOT"), "-home-u-proj", id+".jsonl"), id, []string{
+			fixtureRow(id, "user", ts, cwd, "run the tests"),
+			fixtureToolUse(id, ts, cwd, id+"1", failed),
+			fixtureToolResult(id, ts, cwd, id+"1", "zsh:1: command not found: timeout", true),
+			fixtureToolUse(id, ts, cwd, id+"2", fixed),
+			fixtureToolResult(id, ts, cwd, id+"2", "ok example.com/proj", false),
+		})
+	}
+	out, err := captureRun(t, "rules", "candidates")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "failed: "+failed+"\nprevious workaround: "+fixed+"\n") {
+		t.Fatalf("expected failed command followed by its repair, got %q", out)
+	}
+}
+
+func TestRulesCandidatesLimitBreaksTiesBySessionAndHarness(t *testing.T) {
+	candidateEnv(t)
+	const rel = "-home-u-proj"
+	for _, id := range []string{"beta", "alpha"} {
+		seedCandidateSession(t, rel, id, t0, candidateTurn{"user", "test the code"},
+			candidateTurn{"assistant", "done"}, candidateTurn{"user", "no, always test " + id + " first"})
+	}
+	at := t0.Add(2 * time.Minute)
+	root := os.Getenv("DEJA_CODEX_ROOT")
+	writeCodexRolloutIn(t, root, "beta", "/home/u/proj", at, "build the code", "done")
+	path := filepath.Join(root, "sessions", at.Format("2006/01/02"), "rollout-"+at.Format("2006-01-02T15-04-05")+"-beta.jsonl")
+	appendTranscript(t, path, `{"type":"message","timestamp":"`+at.Format(time.RFC3339)+`","payload":{"role":"user","content":"no, always build in release mode"}}`+"\n")
+	got := runCandidatesJSON(t, "--limit", "2")
+	if len(got) != 2 || got[0].SessionID != "beta" || got[1].SessionID != "beta" || got[0].Harness != "claude" || got[1].Harness != "codex" {
+		t.Fatalf("unexpected tie order: %+v", got)
+	}
+}
