@@ -180,7 +180,7 @@ $ deja "jwt refresh token"
 | --- | --- |
 | `deja <query>` | Busca AND multipalavra e frases exatas em todos os armazenamentos com fallback morfológico/aproximado (`code` acha `opencode`). Aceita `--sort date`, `--harness`, `--project`, `--since`, `--role`. |
 | `deja` | Abre o seletor TUI interativo. |
-| `deja orient` | Resume projetos ativos aqui, comandos recentes e notas pessoais ou da equipe consolidadas (`--scope`, `--json`). |
+| `deja orient` | Mostra comandos recentes, arquivos envolvidos e erros recorrentes. Use `--since 7d --json` para ver os últimos sete dias com referências às sessões. |
 | `deja handoff` | Gera pacote estruturado e ponto de parada para a próxima sessão ou outro agente (`--to`, `--exec`, `--scope`, `--json`). |
 | `deja blame <path\|rev\|range>` | Lista sessões ligadas ao arquivo, atribui linhas (`<path>:<line> --attribution --json`) ou mapeia commits e intervalos (`--scope`). |
 | `deja review [rev\|range]` | Exibe sessões anteriores e notas pessoais ou da equipe consolidadas ligadas aos arquivos alterados no diff ou intervalo (`--scope`). |
@@ -219,7 +219,7 @@ Referência: [comandos CLI](https://vshulcz.github.io/deja-vu/guide/commands.htm
 
 | Ferramenta | Argumentos | O que retorna |
 | --- | --- | --- |
-| `deja` | `mode`, `q`, `scope?`, `kind?`, `topic?`, `body?`, `harness?`, `project?`, `limit?` | Resposta compacta específica do modo. |
+| `deja` | `mode`, `q`, `scope?`, `kind?`, `topic?`, `body?`, `harness?`, `project?`, `since?`, `limit?` | Resposta compacta específica do modo. |
 
 | Modo | `q` | Args opcionais | O que retorna |
 | --- | --- | --- | --- |
@@ -228,7 +228,7 @@ Referência: [comandos CLI](https://vshulcz.github.io/deja-vu/guide/commands.htm
 | `blame` | Caminho de arquivo (opcional `:line`) ou commit/intervalo | `scope?`, `harness?`, `project?`, `since?`, `limit?`, `all?` | Sessões, atribuição de linha/commit e decisões ligadas ao escopo. |
 | `fix` | Mensagem exata do erro | `scope?`, `limit?` | Comandos bem-sucedidos e correções da equipe após o mesmo erro. |
 | `how` | Comando ou ferramenta (ex.: `go test`) | `scope?`, `project?`, `limit?` | Chamadas e flags observados aqui. |
-| `orient` | Vazio ou tópico do projeto | `scope?`, `project?`, `limit?` | Projetos ativos, comandos frequentes, arquivos ativos e notas da equipe. |
+| `orient` | Vazio ou tópico do projeto | `project?`, `scope?`, `since?`, `limit?` | Comandos frequentes do projeto, arquivos ativos e erros recorrentes. |
 | `remember` | Fato ou correção | `scope?`, `kind?`, `topic?`, `body?`, `project?`, `tags?` | Grava nota pessoal ou compartilha card da equipe com `scope:"team"` ou `"auto"`. |
 | `handoff` | ID da sessão, nome do agente ou vazio para o projeto atual | `scope?`, `project?`, `harness?` | Pacote estruturado de continuidade e cards `handoff` da equipe. |
 | `review` | Árvore de trabalho, diff ou revisão | `scope?`, `harness?`, `project?`, `limit?` | Sessões anteriores e notas pessoais ou da equipe consolidadas para arquivos alterados. |
@@ -450,4 +450,4 @@ Abra bugs em [GitHub Issues](https://github.com/vshulcz/deja-vu/issues) e relate
 
 MIT © [Vladislav Shulcz](https://github.com/vshulcz)
 
-<!-- source-sha256: 94848951dfb6b765 -->
+<!-- source-sha256: f32f801141445578 -->

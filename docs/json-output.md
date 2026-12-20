@@ -746,21 +746,34 @@ transcript deja did not write.
 
 ## `deja orient --json`
 
-Project orientation brief — recent commands and touched files for the current
-(or `--project`) workspace:
+Use `deja orient --project goprojects/net --since 7d --json` for the last seven
+days of project history. The same duration works as `since` in MCP
+`mode="orient"`. Omitting it searches all indexed history.
 
 ```json
 {
   "schema_version": 2,
   "project": "goprojects/net",
-  "count": 12,
-  "text": "commands in goprojects/net:\n  go test ./...\n"
+  "count": 1,
+  "text": "how work has been done in goprojects/net, from past sessions here\nrecurring errors here:\n- command not found: shellcheck · 3 sessions · session abc",
+  "recent_work": [{"session_id": "abc", "text": "Review shell scripts", "when": "2026-10-13T13:15:00Z"}],
+  "open_friction": [{"session_id": "abc", "text": "command not found: shellcheck", "when": "2026-10-13T13:15:00Z", "sessions": 3}],
+  "recent_fixes": [],
+  "failing_commands": [{"session_id": "abc", "text": "make lint", "when": "2026-10-13T13:15:00Z"}]
 }
 ```
 
-`project` is the resolved project name (or workspace label when no project
-matched), `count` is the total number of entries included in the orientation, and
-`text` holds the rendered brief ready to display or inject.
+`count` counts brief entries. Each array is capped independently by `--limit`.
+`recent_work` lists session titles by last update. `open_friction` cites the
+latest session for each error shared by at least three sessions
+in one project. Both use session update times for the window.
+`recent_fixes` lists verified fixes and `failing_commands` cites the latest
+nonzero exit for each command, even if it succeeded later. These use event
+times when available, falling back to the session update for undated events.
+The same fallback applies to commands and corrections in the brief. If neither
+time is known, the item has no `when` and is excluded by `--since`.
+Team knowledge (`team_cards`) is independent of this window and
+`--scope team` leaves the four personal history arrays empty.
 
 ## `deja secrets --json`
 

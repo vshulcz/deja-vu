@@ -2728,7 +2728,7 @@ func TestInstallCompletionDispatch(t *testing.T) {
 func TestLimitJSONCompletionDispatch(t *testing.T) {
 	checkCompletionDispatch(t, []completionDispatchCase{
 		{[]string{"deja", "fix", "--"}, []string{"--limit", "--json"}, []string{"--since", "--re", "--settle", "--unsettle"}},
-		{[]string{"deja", "orient", "--"}, []string{"--project", "--limit", "--json"}, []string{"--since", "--re"}},
+		{[]string{"deja", "orient", "--"}, []string{"--project", "--limit", "--json", "--since"}, []string{"--re"}},
 		{[]string{"deja", "review", "--"}, []string{"--json", "--harness", "--project", "--limit"}, []string{"--since", "--re"}},
 	})
 }

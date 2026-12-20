@@ -538,6 +538,7 @@ func dejaTool() map[string]any {
 				"body":    map[string]any{"type": "string", "description": "Team Markdown body."},
 				"harness": map[string]any{"type": "string", "description": harnessFilterDescription()},
 				"project": map[string]any{"type": "string", "description": "Project filter or remember target."},
+				"since":   map[string]any{"type": "string"},
 				"limit":   map[string]any{"type": "number", "description": "Max hits (~4 KB)."},
 			},
 			"required": []string{"mode"},
