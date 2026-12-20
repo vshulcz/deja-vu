@@ -208,7 +208,7 @@
                               search index holding every prompt and reply
   agyhub_summaries_proto.pb   the id, title and workspace of every conversation, in one file</pre>
 <p>So <code>brain/&lt;id&gt;</code> is not the conversation. Remove it alone and the text is still in <code>conversations/&lt;id&gt;.db</code> and in the search index, and the conversation's row in the list's database stays too.</p>
-<p>To find an id, <code>deja last --harness antigravity</code> lists the conversations with their ids and first prompts. Without deja, the newest directory under <code>brain/</code> is the most recent conversation, and its <code>implementation_plan.md</code> or <code>walkthrough.md</code>, if it has one, says what it was about.</p>
+<p>To find an id, <code>deja last --harness antigravity</code> lists the conversations with their ids and titles. Without deja, the newest directory under <code>brain/</code> is the most recent conversation, and its <code>implementation_plan.md</code> or <code>walkthrough.md</code>, if it has one, says what it was about.</p>
 <p>Older and per-profile installs can use a differently named root, which is why deja looks under <code>~/.gemini/antigravity*</code>; the terminal client <code>agy</code> was not checked for this page.</p>
 
 <h2>How to delete one conversation</h2>
