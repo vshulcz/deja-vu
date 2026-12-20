@@ -177,6 +177,9 @@ func SafeSession(s model.Session) model.Session {
 		copy(ms, s.Messages)
 		for i := range ms {
 			ms[i].Text = SafeText(ms[i].Text)
+			if ms[i].Branch != "" {
+				ms[i].Branch = SafeText(ms[i].Branch)
+			}
 		}
 		s.Messages = ms
 	}

@@ -35,6 +35,7 @@ import (
 type claudeLine struct {
 	Type      string          `json:"type"`
 	SessionID string          `json:"sessionId"`
+	GitBranch string          `json:"gitBranch"`
 	Timestamp json.RawMessage `json:"timestamp"`
 	Message   *claudeMessage  `json:"message"`
 	// A sidechain file is a subagent's own run. Every line in it repeats the
@@ -317,7 +318,7 @@ func parseClaudeTypedWithOptions(path string, scan func(func([]byte)) error,
 		}
 		if v.Message != nil {
 			claudeCountToolsIn(&s, content, seenTools, seenToolResults)
-			claudeAppendToolRecords(&s, content, t, commandAt, &pendingInlineSlots)
+			claudeAppendToolRecords(&s, content, t, strings.TrimSpace(v.GitBranch), commandAt, &pendingInlineSlots)
 		}
 		if role == "user" {
 			pendingInlineSlots = nil
@@ -444,7 +445,7 @@ func claudeCountToolsIn(s *model.Session, c *claudeContent, seenTools, seenResul
 // claudeAppendToolRecords appends the paths, edits, writes and commands a
 // record's content carries, and stamps the outcome of earlier commands whose
 // results it holds.
-func claudeAppendToolRecords(s *model.Session, content *claudeContent, t time.Time, commandAt map[string][]int, pendingInlineSlots *[][]int) {
+func claudeAppendToolRecords(s *model.Session, content *claudeContent, t time.Time, gitBranch string, commandAt map[string][]int, pendingInlineSlots *[][]int) {
 	if IndexToolPaths() {
 		if p := claudeToolPathsIn(content); p != "" {
 			s.Messages = append(s.Messages, model.Message{Role: RoleFiles, Text: p, Time: t})
@@ -470,7 +471,7 @@ func claudeAppendToolRecords(s *model.Session, content *claudeContent, t time.Ti
 				// id are neither one nor contiguous.
 				commandAt[cmd.ID] = append(commandAt[cmd.ID], len(s.Messages))
 			}
-			s.Messages = append(s.Messages, model.Message{Role: RoleCommand, Text: cmd.Text, Time: t})
+			s.Messages = append(s.Messages, model.Message{Role: RoleCommand, Text: cmd.Text, Time: t, Branch: gitBranch})
 		}
 		if pendingInlineSlots != nil {
 			for _, cmdIdx := range inlineSeq {

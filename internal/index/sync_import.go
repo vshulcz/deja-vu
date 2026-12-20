@@ -1,7 +1,6 @@
 package index
 
 import (
-	"hash/fnv"
 	"maps"
 	"strconv"
 	"strings"
@@ -36,6 +35,11 @@ type importer struct {
 	metas       map[string]SessionMeta
 	titleAt     map[string]time.Time // key -> time of the turn the title came from
 	titleRankOf map[string]int       // key -> how good that turn was as a title
+	// batchDedupe tracks dedupe keys admitted during this Import run so true
+	// duplicates within the same batch (or across files in one Import) drop
+	// even before appendImportedRecords adds the session to m.Sessions, without
+	// interfering with stale-ledger recovery after unforget.
+	batchDedupe map[string]bool
 	// A shared folder is both an outbox and an inbox: the machine that wrote a
 	// batch also runs `sync import` on that directory, and its own records came
 	// back as a second, "imported" copy of every session and note it had
@@ -71,6 +75,7 @@ func newImporter(dir string) *importer {
 	imp.metas = map[string]SessionMeta{}
 	imp.titleAt = map[string]time.Time{}
 	imp.titleRankOf = map[string]int{}
+	imp.batchDedupe = map[string]bool{}
 	imp.localContent = map[string]bool{}
 	imp.localSessions = map[string]bool{}
 	return imp
@@ -87,15 +92,14 @@ func (imp *importer) loadLocalContent() {
 		if !ok || meta.OrigID != "" {
 			continue
 		}
-		th := fnv.New64a()
-		_, _ = th.Write([]byte(r.Record.Text))
-		imp.localContent[recordContentKey(meta.Harness, meta.ID, r.Record.Role, r.Record.Time, th.Sum64())] = true
+		imp.localContent[recordContentKey(meta.Harness, meta.ID, r.Record.Role, r.Record.Time, recordContentHash(r.Record.Text, r.Record.Branch))] = true
 	}
 }
 
 // importFile is what one file contributed, kept apart until it is read whole.
 type importFile struct {
-	dedupe *[]string
+	dedupe      *[]string
+	batchDedupe *[]string
 	// Redactions this file contributed, applied to the manifest only once
 	// the file has been read whole: a truncated file is rolled back below,
 	// and its redaction count must not survive the records it counted.
@@ -117,7 +121,7 @@ func (imp *importer) readFile(p string) error {
 		rank:   make(map[string]int, len(imp.titleRankOf)),
 		added:  imp.added,
 	}
-	file := &importFile{dedupe: &before.dedupe, rules: map[string]int{}}
+	file := &importFile{dedupe: &before.dedupe, batchDedupe: &before.batchDedupe, rules: map[string]int{}}
 	for k, v := range imp.recsByKey {
 		before.counts[k] = len(v)
 	}
@@ -139,6 +143,9 @@ func (imp *importer) readFile(p string) error {
 		}
 		for _, k := range before.dedupe {
 			delete(imp.m.ImportedRecords, k)
+		}
+		for _, k := range before.batchDedupe {
+			delete(imp.batchDedupe, k)
 		}
 		restoreMap(imp.metas, before.metas)
 		restoreMap(imp.titleAt, before.at)
@@ -184,7 +191,7 @@ func (imp *importer) add(sr SyncRecord, file *importFile) error {
 		return nil
 	}
 	importID := ImportedSessionID(sr.Harness, origID)
-	text, cnt, dedupe, ok := imp.admit(sr, origID, importID)
+	text, branch, cnt, dedupe, ok := imp.admit(sr, origID, importID)
 	if !ok {
 		return nil
 	}
@@ -199,17 +206,26 @@ func (imp *importer) add(sr SyncRecord, file *importFile) error {
 			file.rules[sr.Harness+":"+rule] += c
 		}
 	}
-	imp.recsByKey[key] = append(imp.recsByKey[key], Record{Key: key, Role: sr.Role, Text: text, Time: sr.Time, SourcePath: syncImportPath})
+	imp.recsByKey[key] = append(imp.recsByKey[key], Record{Key: key, Role: sr.Role, Text: text, Time: sr.Time, Branch: branch, SourcePath: syncImportPath})
 	imp.metas[key] = imp.sessionMeta(sr, key, importID, origID, text)
-	imp.m.ImportedRecords[dedupe] = true
-	*file.dedupe = append(*file.dedupe, dedupe)
+	if !imp.m.ImportedRecords[dedupe] {
+		imp.m.ImportedRecords[dedupe] = true
+		if file.dedupe != nil {
+			*file.dedupe = append(*file.dedupe, dedupe)
+		}
+	}
+	imp.batchDedupe[dedupe] = true
+	if file.batchDedupe != nil {
+		*file.batchDedupe = append(*file.batchDedupe, dedupe)
+	}
 	imp.added++
 	return nil
 }
 
 // admit runs a record past the forget, dedupe and privacy rules. It returns
-// the text as stored here and the record's dedupe key, or ok false to drop it.
-func (imp *importer) admit(sr SyncRecord, origID, importID string) (text string, cnt redact.Counts, dedupe string, ok bool) {
+// the text and branch as stored here and the record's dedupe key, or ok false
+// to drop it.
+func (imp *importer) admit(sr SyncRecord, origID, importID string) (text, branch string, cnt redact.Counts, dedupe string, ok bool) {
 	m, dead := imp.m, imp.dead
 	// Forgetting is primary data, not cache: a tombstoned session
 	// must stay dead even when the peer still holds the batch and
@@ -226,32 +242,41 @@ func (imp *importer) admit(sr SyncRecord, origID, importID string) (text string,
 	// silent exactly when the peer re-sent what you forgot (#980).
 	if dead[model.SessionKey(sr.Harness, importID)] || dead[model.SessionKey(sr.Harness, origID)] {
 		imp.forgottenSkipped++
-		return "", nil, "", false
+		return "", "", nil, "", false
 	}
 	if parent := string(sr.Parent); parent != "" && (dead[model.SessionKey(sr.Harness, ImportedSessionID(sr.Harness, parent))] || dead[model.SessionKey(sr.Harness, parent)]) {
 		imp.forgottenSkipped++
-		return "", nil, "", false
+		return "", "", nil, "", false
 	}
-	// Key includes role and a text hash: two messages can legally share
-	// a timestamp (aider stamps a whole session with its start time).
+	// Key includes role and a text/branch hash: two messages can legally share
+	// a timestamp (aider stamps a whole session with its start time, and
+	// identical commands can run on distinct branches in the same instant).
 	// The legacy time-only key is still honored so batches imported by
 	// older versions stay idempotent.
 	legacy := model.SessionKey(sr.Harness, origID) + ":" + sr.Time.UTC().Format(time.RFC3339Nano)
-	// Keyed on the text as this machine stores it, redacted here. A
-	// peer whose rules widened re-sends the same record with a marker
-	// where the value was, and keyed on what it sent the record landed
+	// Keyed on the text and branch as this machine stores them, redacted and
+	// normalized here. A peer whose rules widened re-sends the same record with
+	// a marker where the value was, and keyed on what it sent the record landed
 	// twice. The key on the sent text is what older builds wrote, and
 	// is still honoured.
 	text, cnt = redact.Text(carriedText(sr.Harness, sr.Role, sr.Text))
-	th := fnv.New64a()
-	_, _ = th.Write([]byte(text))
-	rawHash := th.Sum64()
-	if text != sr.Text {
-		rh := fnv.New64a()
-		_, _ = rh.Write([]byte(sr.Text))
-		rawHash = rh.Sum64()
+	var bcnt redact.Counts
+	branch, bcnt = indexedBranch(sr.Branch)
+	if len(bcnt) > 0 {
+		if cnt == nil {
+			cnt = bcnt
+		} else {
+			for rule, c := range bcnt {
+				cnt.Add(rule, c)
+			}
+		}
 	}
-	dedupe = legacy + ":" + sr.Role + ":" + strconv.FormatUint(th.Sum64(), 16)
+	contentHash := recordContentHash(text, branch)
+	rawHash := contentHash
+	if text != sr.Text || branch != sr.Branch {
+		rawHash = recordContentHash(sr.Text, sr.Branch)
+	}
+	dedupe = legacy + ":" + sr.Role + ":" + strconv.FormatUint(contentHash, 16)
 	sent := legacy + ":" + sr.Role + ":" + strconv.FormatUint(rawHash, 16)
 	// A day bucket's id is the sending machine's rendering of a date,
 	// not the identity of what it holds: after that machine changes
@@ -259,25 +284,28 @@ func (imp *importer) admit(sr SyncRecord, origID, importID string) (text string,
 	// grew a second copy (#977). Key those on what does not move.
 	if imp.localSessions[model.SessionKey(sr.Harness, sr.SessionID)] {
 		imp.loadLocalContent()
-		if imp.localContent[recordContentKey(sr.Harness, sr.SessionID, sr.Role, sr.Time, th.Sum64())] ||
+		if imp.localContent[recordContentKey(sr.Harness, sr.SessionID, sr.Role, sr.Time, contentHash)] ||
 			imp.localContent[recordContentKey(sr.Harness, sr.SessionID, sr.Role, sr.Time, rawHash)] {
 			imp.ownSkipped++
-			return "", nil, "", false
+			return "", "", nil, "", false
 		}
 	}
-	if bucket := dayBucketKey(sr, th.Sum64()); bucket != "" {
+	if bucket := dayBucketKey(sr, contentHash); bucket != "" {
 		sentBucket := dayBucketKey(sr, rawHash)
-		if m.ImportedRecords[bucket] || m.ImportedRecords[sentBucket] {
-			return "", nil, "", false
+		if imp.batchDedupe[bucket] || imp.batchDedupe[sentBucket] || m.ImportedRecords[bucket] || m.ImportedRecords[sentBucket] {
+			return "", "", nil, "", false
 		}
 		// Forgotten as text: the sending machine renders the day its
 		// own way, so a note this machine dropped arrives under a
 		// bucket id no tombstone here has ever named (#985).
 		if imp.deadContent[bucket] || imp.deadContent[sentBucket] {
 			imp.forgottenSkipped++
-			return "", nil, "", false
+			return "", "", nil, "", false
 		}
 		dedupe, sent = bucket, sentBucket
+	}
+	if imp.batchDedupe[dedupe] || imp.batchDedupe[sent] {
+		return "", "", nil, "", false
 	}
 	// The ledger is an optimisation over the manifest, not authority
 	// over it: it says a record already arrived, so re-importing the
@@ -290,7 +318,7 @@ func (imp *importer) admit(sr SyncRecord, origID, importID string) (text string,
 	// lives; a ledger row whose session is gone is stale, not a dupe.
 	if m.ImportedRecords[dedupe] || m.ImportedRecords[sent] || m.ImportedRecords[legacy] {
 		if _, live := m.Sessions[model.SessionKey(sr.Harness, importID)]; live {
-			return "", nil, "", false
+			return "", "", nil, "", false
 		}
 	}
 	// The exclude list keeps a project out of this machine's memory;
@@ -298,24 +326,24 @@ func (imp *importer) admit(sr SyncRecord, origID, importID string) (text string,
 	// the batch it empties does not read as an empty batch (#2666).
 	if imp.ex.Match(sr.Project) {
 		imp.excludedSkipped++
-		return "", nil, "", false
+		return "", "", nil, "", false
 	}
 	if imp.offHarnesses[strings.ToLower(sr.Harness)] {
 		imp.harnessSkipped++
-		return "", nil, "", false
+		return "", "", nil, "", false
 	}
 	// Matched as recall would see it once stored, and as the peer
 	// named it, so a glob written for the local name holds too.
 	if imp.pol.Ignored(syncImportPath, importedProjectPrefix+sr.Project) || imp.pol.Ignored("", sr.Project) {
 		imp.ignoredSkipped++
-		return "", nil, "", false
+		return "", "", nil, "", false
 	}
 	spawned := model.SpawnedKind(string(sr.Kind)) || sr.Parent != ""
 	if imp.offRoles[sr.Role] || (spawned && imp.subagentsOff) {
 		imp.switchedSkipped++
-		return "", nil, "", false
+		return "", "", nil, "", false
 	}
-	return text, cnt, dedupe, true
+	return text, branch, cnt, dedupe, true
 }
 
 // sessionMeta folds one admitted record into its session's manifest entry.

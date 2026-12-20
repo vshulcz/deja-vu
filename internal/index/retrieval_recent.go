@@ -504,7 +504,7 @@ func sessionsForMetasInWindowedTail(dir string, m Manifest, metas []SessionMeta,
 	}
 	err := eachRecordForKeysInRolesWindowedTail(filepath.Join(dir, "records.bin"), tbl, keys, roles, matchedByKey, tail, func(r Record) {
 		if i, ok := want[r.Key]; ok {
-			out[i].Messages = append(out[i].Messages, model.Message{Role: r.Role, Text: r.Text, Time: r.Time})
+			out[i].Messages = append(out[i].Messages, model.Message{Role: r.Role, Text: r.Text, Time: r.Time, Branch: r.Branch})
 		}
 	})
 	return out, err

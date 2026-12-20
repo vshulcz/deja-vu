@@ -43,7 +43,7 @@ func commandSessions(ss []model.Session, m Manifest, filedUnder func(key string,
 		}
 		whole := !again
 		for j, msg := range s.Messages {
-			left := seen.dup(key, msg.Role, msg.Time, msg.Text) || strings.TrimSpace(msg.Text) == ""
+			left := seen.dup(key, msg.Role, msg.Time, msg.Text, msg.Branch) || strings.TrimSpace(msg.Text) == ""
 			if !left {
 				left = foreign
 				if filedUnder != nil {

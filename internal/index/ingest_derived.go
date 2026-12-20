@@ -267,6 +267,10 @@ func messageFingerprint(m model.Message) uint64 {
 	_, _ = h.Write([]byte(strconv.FormatInt(m.Time.UnixNano(), 10)))
 	_, _ = h.Write([]byte{0})
 	_, _ = h.Write([]byte(m.Text))
+	if m.Branch != "" {
+		_, _ = h.Write([]byte{0})
+		_, _ = h.Write([]byte(m.Branch))
+	}
 	// Zero means "nothing counted yet", so a message that hashes to it takes
 	// the neighbouring value rather than resetting the session's state.
 	if sum := h.Sum64(); sum != 0 {

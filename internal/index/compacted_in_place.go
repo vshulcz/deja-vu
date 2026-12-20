@@ -31,11 +31,12 @@ func compactedInPlace(ss []model.Session, raw bool) map[string]map[string]bool {
 		}
 		held := make(map[string]bool, len(s.Messages))
 		for _, m := range s.Messages {
-			text := m.Text
+			text, branch := m.Text, m.Branch
 			if raw {
 				text, _, _ = indexedText(text)
+				branch, _ = indexedBranch(branch)
 			}
-			held[m.Role+"\x00"+text] = true
+			held[m.Role+"\x00"+branch+"\x00"+text] = true
 		}
 		if out == nil {
 			out = map[string]map[string]bool{}
@@ -49,7 +50,7 @@ func compactedInPlace(ss []model.Session, raw bool) map[string]map[string]bool {
 // to a compaction rather than to an edit of what it says.
 func keptThroughCompaction(r Record, compacted map[string]map[string]bool) bool {
 	held, ok := compacted[r.Key]
-	return ok && !held[r.Role+"\x00"+r.Text]
+	return ok && !held[r.Role+"\x00"+r.Branch+"\x00"+r.Text]
 }
 
 // carryCompactedAway is the rebuild's half: the sessions a source handed back
@@ -76,7 +77,7 @@ func carryCompactedAway(dir string, ss []model.Session) []model.Session {
 		if !ok || r.SourcePath != ss[i].Path || !keptThroughCompaction(r, compacted) {
 			return
 		}
-		carried[r.Key] = append(carried[r.Key], model.Message{Role: r.Role, Text: carriedText(ss[i].Harness, r.Role, r.Text), Time: r.Time})
+		carried[r.Key] = append(carried[r.Key], model.Message{Role: r.Role, Text: carriedText(ss[i].Harness, r.Role, r.Text), Time: r.Time, Branch: r.Branch})
 	})
 	for key, ms := range carried {
 		s := &ss[at[key]]

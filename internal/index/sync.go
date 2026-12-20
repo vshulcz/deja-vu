@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash/fnv"
 	"io"
 	"maps"
 	"os"
@@ -31,6 +32,7 @@ type SyncRecord struct {
 	Role      string    `json:"role"`
 	Text      string    `json:"text"`
 	Time      time.Time `json:"time"`
+	Branch    string    `json:"branch,omitempty"`
 	// Origin is the machine that exported the record. Additive: a batch
 	// written before this field existed decodes with it empty, and the
 	// receiving side then says only that the session came from elsewhere,
@@ -276,7 +278,7 @@ func refreshImportSidecars(dir string, m Manifest, recsByKey map[string][]Record
 		meta := m.Sessions[key]
 		s := model.Session{ID: meta.ID, Harness: meta.Harness, Project: meta.Project}
 		for _, r := range recsByKey[key] {
-			s.Messages = append(s.Messages, model.Message{Role: r.Role, Text: r.Text, Time: r.Time})
+			s.Messages = append(s.Messages, model.Message{Role: r.Role, Text: r.Text, Time: r.Time, Branch: r.Branch})
 		}
 		batch = append(batch, s)
 	}
@@ -294,8 +296,9 @@ type importSnapshot struct {
 	// refused file left its records out of the index and marked as already
 	// imported, so the retry after fixing the file brought nothing and the
 	// records were lost for good (#897).
-	dedupe []string
-	added  int
+	dedupe      []string
+	batchDedupe []string
+	added       int
 }
 
 func restoreMap[V any](live, saved map[string]V) {
@@ -518,7 +521,7 @@ func appendImportedRecords(dir string, m *Manifest, recsByKey map[string][]Recor
 	earlier := map[string][]model.Message{}
 	if len(firstRun) > 0 {
 		if err = eachRecordForKeys(filepath.Join(dir, "records.bin"), tbl, firstRun, func(r Record) {
-			earlier[r.Key] = append(earlier[r.Key], model.Message{Role: r.Role, Text: r.Text, Time: r.Time})
+			earlier[r.Key] = append(earlier[r.Key], model.Message{Role: r.Role, Text: r.Text, Time: r.Time, Branch: r.Branch})
 		}); err != nil {
 			_ = rw.Close()
 			return err
@@ -534,7 +537,7 @@ func appendImportedRecords(dir string, m *Manifest, recsByKey map[string][]Recor
 		// their lineage and how they ended.
 		ms := make([]model.Message, 0, len(recsByKey[key]))
 		for _, r := range recsByKey[key] {
-			ms = append(ms, model.Message{Role: r.Role, Text: r.Text, Time: r.Time})
+			ms = append(ms, model.Message{Role: r.Role, Text: r.Text, Time: r.Time, Branch: r.Branch})
 		}
 		batch := model.Session{Harness: meta.Harness, Messages: ms}
 		old := m.Sessions[key]
@@ -604,6 +607,18 @@ func appendImportedRecords(dir string, m *Manifest, recsByKey map[string][]Recor
 func shortHash(s string) string {
 	h := sha1.Sum([]byte(s)) //nolint:gosec // a short id, not a security hash
 	return strings.TrimLeft(hex.EncodeToString(h[:])[:12], "-")
+}
+
+// recordContentHash hashes a record's text and optional branch for sync
+// deduplication. Empty branch hashes text alone so legacy keys stay identical.
+func recordContentHash(text, branch string) uint64 {
+	h := fnv.New64a()
+	_, _ = h.Write([]byte(text))
+	if branch != "" {
+		_, _ = h.Write([]byte{0})
+		_, _ = h.Write([]byte(branch))
+	}
+	return h.Sum64()
 }
 
 // recordContentKey identifies one line of one session by what it says rather
