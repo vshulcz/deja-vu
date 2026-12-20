@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/vshulcz/deja-vu/internal/hookengine"
 	"github.com/vshulcz/deja-vu/internal/index"
@@ -1822,5 +1823,117 @@ func TestExperienceRadarExcludesCallerLineageAndCacheServesCleanly(t *testing.T)
 	}
 	if _, ok := e.servedWithout("selfrad2-2222"); ok {
 		t.Fatalf("servedWithout served a cached entry whose digest cites the caller in recall radar")
+	}
+}
+
+// A SessionStart hook run under work/api (or its internal/store subdirectory)
+// must not inject experience concepts from an unrelated project sharing the
+// bare basename "api" (acme/api) into the "recall radar:" block — the same
+// bare-basename isolation bug #2333 closed on the session list.
+func TestSessionStartRecallRadarDoesNotLeakSameBasenameProject(t *testing.T) {
+	tmp := hermeticEnv(t)
+	claudeRoot := filepath.Join(tmp, "claude")
+	t.Setenv("DEJA_CLAUDE_ROOT", claudeRoot)
+	t.Setenv("DEJA_CODEX_DIR", filepath.Join(tmp, "codex"))
+	t.Setenv("DEJA_CURSOR_DIR", filepath.Join(tmp, "cursor"))
+	t.Setenv("DEJA_RECALL", "")
+	t.Setenv("DEJA_REPO", "")
+
+	acmeAPI := filepath.Join(tmp, "acme", "api")
+	workAPI := filepath.Join(tmp, "work", "api")
+	workAPIStore := filepath.Join(workAPI, "internal", "store")
+	for _, dir := range []string{
+		filepath.Join(acmeAPI, ".git"),
+		filepath.Join(workAPI, ".git"),
+		workAPIStore,
+	} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	now := time.Now().UTC()
+	workT0 := now.Add(-8 * time.Hour).Format(time.RFC3339)
+	workT1 := now.Add(-8*time.Hour + time.Minute).Format(time.RFC3339)
+	acmeT0 := now.Add(-2 * time.Hour).Format(time.RFC3339)
+	acmeT1 := now.Add(-2*time.Hour + time.Minute).Format(time.RFC3339)
+
+	workCWD := testJSONQuote(t, workAPI)
+	acmeCWD := testJSONQuote(t, acmeAPI)
+
+	writeClaudeFixture(t, filepath.Join(benchClaudeFolder(claudeRoot, workAPI), "work-api-exp-001.jsonl"), "work-api-exp-001", []string{
+		`{"type":"user","sessionId":"work-api-exp-001","cwd":` + workCWD + `,"timestamp":` + testJSONQuote(t, workT0) + `,"message":{"role":"user","content":"describe work_ledger_ring in internal/store"}}`,
+		`{"type":"assistant","sessionId":"work-api-exp-001","cwd":` + workCWD + `,"timestamp":` + testJSONQuote(t, workT1) + `,"message":{"role":"assistant","content":[{"type":"text","text":"` + "`work_ledger_ring`" + ` is the append-only journal buffer for work API retries."}]}}`,
+	})
+	writeClaudeFixture(t, filepath.Join(benchClaudeFolder(claudeRoot, acmeAPI), "acme-api-exp-001.jsonl"), "acme-api-exp-001", []string{
+		`{"type":"user","sessionId":"acme-api-exp-001","cwd":` + acmeCWD + `,"timestamp":` + testJSONQuote(t, acmeT0) + `,"message":{"role":"user","content":"describe acme_quota_gate in the billing gateway"}}`,
+		`{"type":"assistant","sessionId":"acme-api-exp-001","cwd":` + acmeCWD + `,"timestamp":` + testJSONQuote(t, acmeT1) + `,"message":{"role":"assistant","content":[{"type":"text","text":"` + "`acme_quota_gate`" + ` is the per-tenant rate limiter for Acme invoice webhooks."}]}}`,
+	})
+
+	idxDir := filepath.Join(tmp, "index.db")
+	t.Setenv("DEJA_INDEX_DIR", idxDir)
+	if err := index.Ensure(idxDir, "", true, &bytes.Buffer{}); err != nil {
+		t.Fatalf("index.Ensure: %v", err)
+	}
+
+	runSessionStart := func(t *testing.T, cwd, sessionID string) (fullCtx, radarSection string) {
+		t.Helper()
+		payload, err := json.Marshal(map[string]string{
+			"hook_event_name": "SessionStart",
+			"session_id":      sessionID,
+			"cwd":             cwd,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out bytes.Buffer
+		if err := runHookContextWith(idxDir, bytes.NewReader(payload), &out, false, false); err != nil {
+			t.Fatalf("runHookContextWith(%s, %s): %v", cwd, sessionID, err)
+		}
+		var resp sessionStartHookResponse
+		if err := json.Unmarshal(out.Bytes(), &resp); err != nil {
+			t.Fatalf("unmarshal SessionStart response: %v\nraw:\n%s", err, out.String())
+		}
+		fullCtx = resp.HookSpecificOutput.AdditionalContext
+		_, after, ok := strings.Cut(fullCtx, "recall radar:")
+		if !ok {
+			t.Fatalf("SessionStart output for %s missing recall radar block:\n%s", cwd, fullCtx)
+		}
+		return fullCtx, "recall radar:" + after
+	}
+
+	cases := []struct {
+		name        string
+		cwd         string
+		sessionID   string
+		wantPresent string
+		wantAbsent  string
+	}{
+		{
+			name:        "work/api",
+			cwd:         workAPI,
+			sessionID:   "start-work",
+			wantPresent: "work_ledger_ring",
+			wantAbsent:  "acme_quota_gate",
+		},
+		{
+			name:        "work/api subdirectory",
+			cwd:         workAPIStore,
+			sessionID:   "start-sub",
+			wantPresent: "work_ledger_ring",
+			wantAbsent:  "acme_quota_gate",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			fullCtx, radar := runSessionStart(t, tc.cwd, tc.sessionID)
+			if !strings.Contains(radar, tc.wantPresent) {
+				t.Errorf("recall radar for %s missing expected concept %q:\n%s", tc.cwd, tc.wantPresent, radar)
+			}
+			if strings.Contains(fullCtx, tc.wantAbsent) {
+				t.Errorf("SessionStart for %s leaked foreign concept %q from acme/api (#2333):\n%s", tc.cwd, tc.wantAbsent, radar)
+			}
+		})
 	}
 }

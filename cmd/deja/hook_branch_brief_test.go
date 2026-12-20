@@ -433,7 +433,7 @@ func TestBranchContinuityAndHookExperienceStayBounded(t *testing.T) {
 		t.Fatalf("read-only side-cache hit returned %d items, want %d", len(roItems), len(cappedItems))
 	}
 
-	fullItems, err := index.ProjectExperience(idxDir, []string{"payments-app"})
+	fullItems, err := index.ProjectExperience(idxDir, digest.ProjectNameCandidates(repoRoot))
 	if err != nil {
 		t.Fatalf("index.ProjectExperience: %v", err)
 	}

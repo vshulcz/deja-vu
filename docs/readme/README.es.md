@@ -340,6 +340,12 @@ Claude Code &middot; Codex CLI &middot; Cursor &middot; opencode &middot; Gemini
 | CC Switch | 1-click import (`ccswitch://`) | [Add MCP to CC Switch](ccswitch://v1/import?resource=mcp&apps=claude,codex,gemini,opencode&config=eyJtY3BTZXJ2ZXJzIjp7ImRlamEiOnsiY29tbWFuZCI6Im5weCIsImFyZ3MiOlsiLXkiLCJAdnNodWxjei9kZWphLXZ1Iiwic2VydmUiXX19fQ==) |
 <!-- packages:end -->
 
+**Recuperación opcional por turno para OpenClaw.** OpenClaw 2026.8.1 y posteriores requieren `hooks.allowConversationAccess` para el hook `before_prompt_build` del plugin. Este permiso permite que deja compare el prompt actual con su índice local de sesiones y aporte al modelo el historial relevante. La recuperación al inicio de sesión funciona sin este permiso. Para activarlo, ejecuta
+
+```sh
+openclaw config set plugins.entries.deja-vu.hooks.allowConversationAccess true
+```
+
 Las skills independientes (`npx skills add https://github.com/vshulcz/deja-vu --skill deja-search`, `openclaw skills install @vshulcz/deja-search`, `hermes skills install vshulcz/deja-vu/skills/deja-search`) invocan el binario `deja` ya instalado.
 
 </details>
@@ -443,4 +449,4 @@ Reporta fallos en [GitHub Issues](https://github.com/vshulcz/deja-vu/issues) y p
 
 MIT © [Vladislav Shulcz](https://github.com/vshulcz)
 
-<!-- source-sha256: 11d87432eafa0326 -->
+<!-- source-sha256: 94848951dfb6b765 -->
