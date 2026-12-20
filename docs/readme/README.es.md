@@ -194,7 +194,7 @@ $ deja "jwt refresh token"
 | --- | --- |
 | `deja ctx <query>` | Digest en Markdown con fragmentos de código cambiados para inyectar en prompts. |
 | `deja recall <words>` | La misma página acotada (~4 KB) del modo `recall` de MCP (`DEJA_RECALL_GLOBAL=1` desactiva el sesgo al proyecto actual). |
-| `deja orient` | Comandos frecuentes y archivos modificados recientemente en este proyecto. |
+| `deja orient` | Muestra los comandos recientes, los archivos involucrados y los errores recurrentes. Usa `--since 7d --json` para ver los últimos siete días con referencias a las sesiones. |
 | `deja resume <id>` | Reabre la sesión en su cliente nativo (`--app` abre la app de escritorio de Codex). |
 | `deja restore <path>` | Recupera el texto `old_string` sobrescrito antes de commit sin sobreescribir el archivo automáticamente. |
 | `deja remember "<fact>"` | Guarda una nota local duradera o una tarjeta de equipo (`--scope`, `--kind`, `--topic`, `--tag`, `--project`). |
@@ -218,7 +218,7 @@ Referencia: [comandos CLI](https://vshulcz.github.io/deja-vu/guide/commands.html
 
 | Herramienta | Argumentos | Qué devuelve |
 | --- | --- | --- |
-| `deja` | `mode`, `q`, `scope?`, `kind?`, `topic?`, `body?`, `harness?`, `project?`, `limit?` | Respuesta acotada específica de cada modo. |
+| `deja` | `mode`, `q`, `scope?`, `kind?`, `topic?`, `body?`, `harness?`, `project?`, `since?`, `limit?` | Respuesta acotada específica de cada modo. |
 
 | Modo | `q` | Args opcionales | Qué devuelve |
 | --- | --- | --- | --- |
@@ -227,7 +227,7 @@ Referencia: [comandos CLI](https://vshulcz.github.io/deja-vu/guide/commands.html
 | `blame` | Ruta de archivo (`:line`), commit o rango `rev..rev` | `harness?`, `project?`, `scope?`, `since?`, `limit?`, `all?` | Sesiones, atribución de línea u origen de commit. |
 | `fix` | Cadena exacta del error | `scope?`, `limit?` | Comandos exitosos tras el mismo fallo. |
 | `how` | Nombre de comando o herramienta (ej. `go test`) | `project?`, `scope?`, `limit?` | Invocaciones y flags vistos en este equipo. |
-| `orient` | Vacío o tema del proyecto | `project?`, `scope?`, `limit?` | Comandos frecuentes y archivos activos del proyecto. |
+| `orient` | Vacío o tema del proyecto | `project?`, `scope?`, `since?`, `limit?` | Comandos frecuentes del proyecto, archivos activos y errores recurrentes. |
 | `remember` | Hecho o decisión | `project?`, `scope?`, `kind?`, `topic?`, `body?`, `tags?` | Guarda una nota local duradera o una tarjeta de equipo. |
 | `handoff` | ID de sesión, agente o vacío para el punto de parada | `harness?`, `project?`, `scope?` | Paquete estructurado o punto de parada activo del proyecto. |
 | `review` | Árbol de trabajo, diff o revisión | `harness?`, `project?`, `scope?`, `limit?` | Sesiones pasadas y notas de los archivos modificados. |
@@ -449,4 +449,4 @@ Reporta fallos en [GitHub Issues](https://github.com/vshulcz/deja-vu/issues) y p
 
 MIT © [Vladislav Shulcz](https://github.com/vshulcz)
 
-<!-- source-sha256: 94848951dfb6b765 -->
+<!-- source-sha256: f32f801141445578 -->

@@ -194,7 +194,7 @@ $ deja "jwt refresh token"
 | --- | --- |
 | `deja ctx <query>` | 変更コードスパン付きの Markdown 要約を生成（プロンプト注入向け）。 |
 | `deja recall <words>` | MCP の `recall` モードと同じ約 4 KB 上限のスニペット出力（`DEJA_RECALL_GLOBAL=1` でプロジェクト優先を解除）。 |
-| `deja orient` | このプロジェクトでよく使うコマンドと直近の変更ファイルを表示。 |
+| `deja orient` | 最近実行したコマンド、関連するファイル、繰り返し発生するエラーを表示。`--since 7d --json` を指定すると、過去 7 日間の結果に該当するセッションへの参照が付きます。 |
 | `deja resume <id>` | 元のエージェントでセッションを再開（`--app` で Codex デスクトップを起動）。 |
 | `deja restore <path>` | エージェントに上書きされた未コミットの `old_string` 編集スパンを自動上書きせず復元。 |
 | `deja remember "<fact>"` | 永続的なローカルメモまたはチームカードを記録（`--scope`・`--kind`・`--topic`・`--tag`・`--project`）。 |
@@ -218,7 +218,7 @@ $ deja "jwt refresh token"
 
 | ツール | 引数 | 戻り値 |
 | --- | --- | --- |
-| `deja` | `mode`, `q`, `scope?`, `kind?`, `topic?`, `body?`, `harness?`, `project?`, `limit?` | 下表の各モードに応じたサイズ制限付き応答。 |
+| `deja` | `mode`, `q`, `scope?`, `kind?`, `topic?`, `body?`, `harness?`, `project?`, `since?`, `limit?` | 下表の各モードに応じたサイズ制限付き応答。 |
 
 | モード | `q` | 任意引数 | 戻り値 |
 | --- | --- | --- | --- |
@@ -227,7 +227,7 @@ $ deja "jwt refresh token"
 | `blame` | ファイルパス（任意 `:line`）、コミット、または `rev..rev` 範囲 | `harness?`, `project?`, `scope?`, `since?`, `limit?`, `all?` | 関連セッション・行帰属・コミット起源。 |
 | `fix` | エラー出力原文 | `scope?`, `limit?` | 同じエラーの後に成功したコマンド履歴。 |
 | `how` | コマンドやツール名（例：`go test`） | `project?`, `scope?`, `limit?` | この環境で観測された実際の引数とフラグ。 |
-| `orient` | 空文字またはプロジェクト主題 | `project?`, `scope?`, `limit?` | 頻出コマンドとアクティブファイル。 |
+| `orient` | 空文字またはプロジェクト主題 | `project?`, `scope?`, `since?`, `limit?` | プロジェクトでよく使うコマンド、アクティブなファイル、繰り返し発生するエラー。 |
 | `remember` | 知見や決定事項 | `project?`, `scope?`, `kind?`, `topic?`, `body?`, `tags?` | ローカルノートまたはチームメモリカードを保存。 |
 | `handoff` | セッション id、エージェント名、または空文字で現在の停止点 | `harness?`, `project?`, `scope?` | 引き継ぎ用構造化パケットまたは作業停止点。 |
 | `review` | 作業ツリー、差分、またはリビジョン | `harness?`, `project?`, `scope?`, `limit?` | 変更ファイルに関する過去セッションとノート。 |
@@ -449,4 +449,4 @@ PR 作成前に `make build test lint` を実行してください。詳細は [
 
 MIT © [Vladislav Shulcz](https://github.com/vshulcz)
 
-<!-- source-sha256: 94848951dfb6b765 -->
+<!-- source-sha256: f32f801141445578 -->
