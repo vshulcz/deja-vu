@@ -1908,3 +1908,31 @@ func TestRecurringFixesRejectsUnservableEvidence(t *testing.T) {
 		t.Fatalf("missing sidecar = %+v", got)
 	}
 }
+
+func TestRecurringFixesRequiresReadableEvidence(t *testing.T) {
+	for _, file := range []string{"manifest", "raw pairs"} {
+		t.Run(file, func(t *testing.T) {
+			dir, proj := pairStore(t)
+			t.Setenv("DEJA_INDEX_DIR", dir)
+			for _, id := range []string{"first", "second"} {
+				writePairSession(t, proj, id, "undefined: renderInvoice in vendor/billing/api.go", "go mod vendor && go build ./...")
+			}
+			if err := Ensure(dir, "", true, nil); err != nil {
+				t.Fatal(err)
+			}
+			if got := RecurringFixes("", time.Time{}, nil); len(got) != 1 {
+				t.Fatalf("expected one confirmed fix in the default index, got %+v", got)
+			}
+			path := fixRawPath(dir)
+			if file == "manifest" {
+				path = filepath.Join(dir, "manifest.gob")
+			}
+			if err := os.WriteFile(path, []byte("truncated"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if got := RecurringFixes("", time.Time{}, nil); len(got) != 0 {
+				t.Fatalf("reported a fix without readable evidence: %+v", got)
+			}
+		})
+	}
+}

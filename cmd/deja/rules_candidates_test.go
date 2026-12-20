@@ -108,3 +108,15 @@ func TestOperationalCandidateSafeLines(t *testing.T) {
 		t.Fatalf("unsafe candidate = %+v", c)
 	}
 }
+
+func TestRulesCandidatesSingleSightingIsNotRecurring(t *testing.T) {
+	candidateEnv(t)
+	seedCandidateError(t, "-home-u-proj", "only", t0, true)
+	out, err := captureRun(t, "rules", "candidates")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "no corrections found and no recurring gotchas or fixes in the 1 indexed session") {
+		t.Fatalf("unexpected single-session result: %q", out)
+	}
+}
