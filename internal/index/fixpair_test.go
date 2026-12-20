@@ -1888,7 +1888,7 @@ func TestRecurringFixesByProjectAndSession(t *testing.T) {
 
 func TestRecurringFixesRejectsUnservableEvidence(t *testing.T) {
 	dir := frictionStore(t, 2)
-	var raw []FixPair
+	raw := make([]FixPair, 0, 8)
 	for _, id := range []string{"fr00", "fr01"} {
 		key := model.SessionKey("claude", id)
 		raw = append(raw,
