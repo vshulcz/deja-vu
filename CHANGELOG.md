@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- `deja-reflect` skill now runs a read-only periodic retrospective: it gathers from `deja orient`, `deja review`, `deja rules candidates`, `deja team status|queue|search`, sorts each finding into rules, repo instructions, cards to verify, cards to update or retire, and queue triage, and applies nothing before the user confirms (#6816).
+
 ## [0.26.1] - 2026-12-18
 
 Git-backed team memory isolated from repository working trees, structural

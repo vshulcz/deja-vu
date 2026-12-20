@@ -341,6 +341,12 @@ Claude Code &middot; Codex CLI &middot; Cursor &middot; opencode &middot; Gemini
 | CC Switch | 1-click import (`ccswitch://`) | [Add MCP to CC Switch](ccswitch://v1/import?resource=mcp&apps=claude,codex,gemini,opencode&config=eyJtY3BTZXJ2ZXJzIjp7ImRlamEiOnsiY29tbWFuZCI6Im5weCIsImFyZ3MiOlsiLXkiLCJAdnNodWxjei9kZWphLXZ1Iiwic2VydmUiXX19fQ==) |
 <!-- packages:end -->
 
+**OpenClaw용 선택적 턴별 회상.** OpenClaw 2026.8.1 이상에서는 플러그인의 `before_prompt_build` 훅에 `hooks.allowConversationAccess`가 필요합니다. 이 권한으로 deja는 현재 프롬프트를 로컬 세션 인덱스와 대조해 관련 기록을 모델에 제공합니다. 세션 시작 회상은 이 권한 없이도 동작합니다. 사용하려면 다음을 실행하세요.
+
+```sh
+openclaw config set plugins.entries.deja-vu.hooks.allowConversationAccess true
+```
+
 독립 에이전트 스킬(`npx skills add https://github.com/vshulcz/deja-vu --skill deja-search`, `openclaw skills install @vshulcz/deja-search`, `hermes skills install vshulcz/deja-vu/skills/deja-search`)은 설치된 `deja` 바이너리를 호출합니다.
 
 </details>
@@ -444,4 +450,4 @@ PR을 열기 전에 `make build test lint`를 실행하세요. 자세한 내용�
 
 MIT © [Vladislav Shulcz](https://github.com/vshulcz)
 
-<!-- source-sha256: 11d87432eafa0326 -->
+<!-- source-sha256: 94848951dfb6b765 -->

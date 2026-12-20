@@ -62,8 +62,12 @@ var (
 	// RU: "перешли на / используем <new> вместо <old>"
 	reExpPivotRUInstead = regexp.MustCompile(`(?i)(?:используем|перешли\s+на|бер[её]м|выбрали|лучше\s+взять)\s+(` + expTokenExpr + `)\s+вместо\s+(` + expTokenExpr + `)`)
 
+	// ZH has no 删除 / 移除 / 停用: they name what was done to a thing, not an
+	// approach given up. 已删除旧英文版本, 停用成员会退出登录 and 移除表格的分页属性
+	// were each an abandoned "approach", and on one machine's sessions they were
+	// two thirds of the Chinese ones; "removed X" in English names an identifier.
 	// ZH (matched after cjkfold.String): 放弃使用/弃用/不要用 <old> [，改用/换成 <new>], 用 <new> 替代/代替 <old>, 将 <old> 替换为 <new>.
-	reExpPivotZHForward = regexp.MustCompile(`(?:不再使用|不要再使用|不再用|不要使用|不要用|别用|放弃使用|放弃了?|弃用了?|停用了?|移除了?|删除了?)\s*(` + zhPivotArgExpr + `)(?:\s*[,，、；;]?\s*(?:改用|换成|改为|切换为|切换到|转为|而用|用)\s*(` + zhPivotArgExpr + `)(?:[,，。；;、\s]|因为|由于|$)|(?:\s*[,，。；;、]|$))`)
+	reExpPivotZHForward = regexp.MustCompile(`(?:不再使用|不要再使用|不再用|不要使用|不要用|别用|放弃使用|放弃了?|弃用了?)\s*(` + zhPivotArgExpr + `)(?:\s*[,，、；;]?\s*(?:改用|换成|改为|切换为|切换到|转为|而用|用)\s*(` + zhPivotArgExpr + `)(?:[,，。；;、\s]|因为|由于|$)|(?:\s*[,，。；;、]|$))`)
 	reExpPivotZHInstead = regexp.MustCompile(`(?:改用|使用|用)\s*(` + zhPivotArgExpr + `)\s*(?:来?(?:替代|代替|取代)|而非|而不是)\s*(` + zhPivotArgExpr + `)(?:[,，。；;、\s]|因为|由于|$)`)
 	reExpPivotZHReplace = regexp.MustCompile(`(?:将|把)\s*(` + zhPivotArgExpr + `)\s*(?:替换为|换成|改为|切换为|切换到)\s*(` + zhPivotArgExpr + `)(?:[,，。；;、\s]|因为|由于|$)`)
 
@@ -78,7 +82,9 @@ var (
 	reExpPivotKOInstead = regexp.MustCompile(`(` + koTokenExpr + `)\s*(?:대신에?|말고)\s*(` + koTokenExpr + `)\s*(?:을|를)?\s*(?:사용|쓰자|쓰기|선택|도입|적용|채택)`)
 
 	// Adoption statements in a later session for temporal belief revision.
-	reExpAdopt   = regexp.MustCompile(`(?i)(?:\bswitched\s+(?:back\s+)?to|\badopted|\badopt|\bmigrated\s+(?:back\s+)?to|\bre-?enabled|\busing|\buse|\bперешли\s+на|\bвернули|\bиспользуем)\s+(?:the\s+)?(` + expTokenExpr + `)\b`)
+	// A quoted token now has to end on its closing quote, and \b cannot match
+	// between that quote and the space after it.
+	reExpAdopt   = regexp.MustCompile(`(?i)(?:\bswitched\s+(?:back\s+)?to|\badopted|\badopt|\bmigrated\s+(?:back\s+)?to|\bre-?enabled|\busing|\buse|\bперешли\s+на|\bвернули|\bиспользуем)\s+(?:the\s+)?(` + expTokenExpr + `)(?:\b|$|\W)`)
 	reExpAdoptZH = regexp.MustCompile(`(?:重新启用了?|改回了?|切回了?|重新采用|换回了?|使用了|采用)\s*(` + zhPivotArgExpr + `)(?:[,，。；;、\s]|因为|由于|$)`)
 	reExpAdoptJA = regexp.MustCompile(`(` + jaNounExpr + `)\s*(?:を再導入|に戻した|に戻す|を採用した|を採用する|を使うことにした)`)
 	reExpAdoptKO = regexp.MustCompile(`(` + koTokenExpr + `)\s*(?:을|를)?\s*(?:재도입|복원|다시\s*사용|채택|사용하기로)`)
@@ -86,10 +92,10 @@ var (
 	// Definitional concept frames across EN, RU, ZH, JA, KO.
 	reExpDefEN       = regexp.MustCompile(`(?i)(?:^|\s)(` + expDefTokenExpr + `)\s+(?:is\s+(?:the|our|an?)|means|refers\s+to|represents|tracks|guards|stores|enforces)\s+(.+)`)
 	reExpDefRU       = regexp.MustCompile(`(?:^|\s)(` + expDefTokenExpr + `)\s+(?:—\s*это|-\s*это|это|означает|отвечает\s+за|хранит|гарантирует)\s+(.+)`)
-	reExpDefZH       = regexp.MustCompile(`(?:^|[\s，、。：「『【])(` + expDefTokenExpr + `|[\p{Han}]{2,8})\s*(?:指的是|是指|定义为|定义是|就是|是一种|是一个|负责|用来|用于)\s*(.{5,})`)
-	reExpDefZHStrict = regexp.MustCompile(`(?:^|[\s，、。：「『【])(` + expDefTokenExpr + `)\s*是\s*(.{5,})`)
-	reExpDefJA       = regexp.MustCompile(`(?:^|[\s、。「『【])(` + jaNounExpr + `)\s*とは\s*(.{5,})|(?:^|[\s、。「『【])(` + expDefTokenExpr + `)\s*は\s*(.{6,})`)
-	reExpDefKO       = regexp.MustCompile(`(?:^|[\s,.「『【])(` + expDefTokenExpr + `|[\p{Hangul}A-Za-z0-9_\-]{2,16})(?:이란|란)\s+(.{5,})|(?:^|[\s,.「『【])(` + expDefTokenExpr + `)\s*(?:은|는)\s+(.{5,})`)
+	reExpDefZH       = regexp.MustCompile(`(?:^|[\s，、。：「『【“])(` + expDefTokenExpr + `|[\p{Han}]{2,8})\s*(?:指的是|是指|定义为|定义是|就是|是一种|是一个|负责|用来|用于)\s*(.{5,})`)
+	reExpDefZHStrict = regexp.MustCompile(`(?:^|[\s，、。：「『【“])(` + expDefTokenExpr + `)\s*是\s*(.{5,})`)
+	reExpDefJA       = regexp.MustCompile(`(?:^|[\s、。「『【“])(` + jaNounExpr + `)\s*とは\s*(.{5,})|(?:^|[\s、。「『【“])(` + expDefTokenExpr + `)\s*は\s*(.{6,})`)
+	reExpDefKO       = regexp.MustCompile(`(?:^|[\s,.「『【“])(` + expDefTokenExpr + `|[\p{Hangul}A-Za-z0-9_\-]{2,16})(?:이란|란)\s+(.{5,})|(?:^|[\s,.「『【“])(` + expDefTokenExpr + `)\s*(?:은|는)\s+(.{5,})`)
 
 	reExpWhyClause = regexp.MustCompile(`(?i)\b(?:because|since|due\s+to|as)\s+(.+)|(?:из-за|потому\s+что|так\s+как|чтобы)\s+(.+)|(?:因为|由于|原因是)\s*(.+)|(?:なぜなら|ため)\s*(.+)|때문\S*\s*(.*)`)
 	reExpReasonHit = regexp.MustCompile(`(?i)\b(deadlock\w*|panic\w*|race\w*|conflict\w*|eviction\w*|overhead|crash\w*|fail\w*|timeout\w*|oom|incompatib\w*|broken|broke)\b|(?:дедлок|паник|гонк|конфликт|утечк|падает|упал|ошибк|таймаут|сломал)|(?:死锁|竞态|崩溃|超时|冲突|溢出|失败|卡死|报错)|(?:デッドロック|競合|パニック|タイムアウト|クラッシュ|失敗|エラー)|(?:데드락|경합|패닉|타임아웃|크래시|실패|오류|충돌)`)
@@ -108,11 +114,27 @@ var (
 	reExpSettleWhyKOPost     = regexp.MustCompile(`(.{4,}(?:기\s*때문\S*|위해서\S*))$`)
 )
 
-const (
-	expTokenExpr       = `[` + "`" + `"'«「『【]?[A-Za-zА-Яа-яЁё0-9_\@\p{Han}\p{Hiragana}\p{Katakana}\p{Hangul}ーｰ](?:[A-Za-zА-Яа-яЁё0-9_\-@./:\p{Han}\p{Hiragana}\p{Katakana}\p{Hangul}ーｰ]*[A-Za-zА-Яа-яЁё0-9_\p{Han}\p{Hiragana}\p{Katakana}\p{Hangul}ーｰ])?[` + "`" + `"'»」』】]?`
-	expQuotedTokenExpr = `[` + "`" + `"'«「『【][A-Za-zА-Яа-яЁё0-9_\-@./:\p{Han}\p{Hiragana}\p{Katakana}\p{Hangul}ーｰ]{2,}[` + "`" + `"'»」』】]`
+// quotedExpExpr is body inside one matching pair of quotes. The opener and the
+// closer used to be two independent classes, so 「只读】 read as a quoted term and
+// made a definition. RE2 has no backreferences, so each pair is spelled out, in
+// a group that captures nothing and leaves the callers' groups where they were.
+func quotedExpExpr(body string) string {
+	alternatives := make([]string, 0, utf8.RuneCountInString(expQuoteOpeners))
+	for _, r := range expQuoteOpeners {
+		open := string(r)
+		_, closeStr, _, _ := expQuoteSpanSpec(open, 0)
+		alternatives = append(alternatives, regexp.QuoteMeta(open)+body+regexp.QuoteMeta(closeStr))
+	}
+	return "(?:" + strings.Join(alternatives, "|") + ")"
+}
+
+const expBareIdentifierExpr = `[A-Za-zА-Яа-яЁё0-9_\@\p{Han}\p{Hiragana}\p{Katakana}\p{Hangul}ーｰ](?:[A-Za-zА-Яа-яЁё0-9_\-@./:\p{Han}\p{Hiragana}\p{Katakana}\p{Hangul}ーｰ]*[A-Za-zА-Яа-яЁё0-9_\p{Han}\p{Hiragana}\p{Katakana}\p{Hangul}ーｰ])?`
+
+var (
+	expTokenExpr       = "(?:" + quotedExpExpr(expBareIdentifierExpr) + "|" + expBareIdentifierExpr + ")"
+	expQuotedTokenExpr = quotedExpExpr(`[A-Za-zА-Яа-яЁё0-9_\-@./:\p{Han}\p{Hiragana}\p{Katakana}\p{Hangul}ーｰ]{2,}`)
 	expDefTokenExpr    = `(?:` + expQuotedTokenExpr + `|[A-Za-zА-Яа-яЁё][A-Za-zА-Яа-яЁё0-9\-]*_[A-Za-zА-Яа-яЁё0-9_\-]+|[A-Za-zА-Яа-яЁё]+[a-zа-яё][A-ZА-ЯЁ][A-Za-zА-Яа-яЁё0-9]*)`
-	zhPivotArgExpr     = expQuotedTokenExpr + `|[^\s,，。；;、()（）「」『』【】]{2,20}?`
+	zhPivotArgExpr     = expQuotedTokenExpr + `|[^\s,，。；;、()（）` + expQuoteChars + `]{2,20}?`
 	jaNounExpr         = `(?:` + expQuotedTokenExpr + `|[A-Za-z0-9_\@][A-Za-z0-9_\-@./:]*[A-Za-z0-9_]|[\p{Han}\p{Katakana}ーｰ]{2,16})`
 	koTokenExpr        = `(?:` + expQuotedTokenExpr + `|[A-Za-z0-9_\@\p{Hangul}][A-Za-z0-9_\-@./:\p{Hangul}]*[A-Za-z0-9_\p{Hangul}])`
 )
@@ -728,7 +750,7 @@ func hasExpQuoteCharAt(s string, asciiOnly bool) bool {
 	if asciiOnly {
 		return strings.ContainsAny(s, "`\"'")
 	}
-	return strings.ContainsAny(s, "`\"'«「『【")
+	return strings.ContainsAny(s, expQuoteOpeners)
 }
 
 func hasExpQuoteChar(s string) bool {
@@ -781,7 +803,7 @@ var expPivotSpecs = []expPivotSpec{
 	{
 		re:       reExpPivotZHForward,
 		script:   expScriptHan,
-		triggers: []string{"不再", "不要", "别用", "放弃", "弃用", "停用", "移除", "删除"},
+		triggers: []string{"不再", "不要", "别用", "放弃", "弃用"},
 		onFold:   true,
 		forward:  true,
 		trim:     trimZHParticle,
@@ -1251,10 +1273,10 @@ func extractSessionConcepts(touched []string, ctx *expSessionCtx) []rawConceptEx
 		lastCleanWhy = cleanExpGloss(gloss)
 		return lastCleanWhy
 	}
-	addConcept := func(rawTok, gloss string, asciiOnly, definitional bool) {
-		disp := cleanExpToken(rawTok)
+	addConcept := func(c conceptCandidate, gloss string, asciiOnly, definitional bool) {
+		disp := c.token
 		sub := normalizeExpSubject(disp)
-		if sub == "" || !isValidConceptToken(disp, definitional || hasQuoteDelimiters(rawTok)) {
+		if sub == "" || !isValidConceptToken(disp, definitional || c.quotedOrCurated) {
 			return
 		}
 		cur := bySub[sub]
@@ -1283,7 +1305,9 @@ func extractSessionConcepts(touched []string, ctx *expSessionCtx) []rawConceptEx
 			if isConceptFillerExpSentence(es) {
 				continue
 			}
-			extractDefinitionalConceptsFromSentence(es, addConcept)
+			extractDefinitionalConceptsFromSentence(es, func(raw, gloss string, asciiOnly, def bool) {
+				addConcept(conceptCandidate{cleanExpToken(raw), hasQuoteDelimiters(raw)}, gloss, asciiOnly, def)
+			})
 			if seenNonDef[es.raw] {
 				continue
 			}

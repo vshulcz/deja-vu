@@ -340,6 +340,12 @@ Claude Code &middot; Codex CLI &middot; Cursor &middot; opencode &middot; Gemini
 | CC Switch | 1-click import (`ccswitch://`) | [Add MCP to CC Switch](ccswitch://v1/import?resource=mcp&apps=claude,codex,gemini,opencode&config=eyJtY3BTZXJ2ZXJzIjp7ImRlamEiOnsiY29tbWFuZCI6Im5weCIsImFyZ3MiOlsiLXkiLCJAdnNodWxjei9kZWphLXZ1Iiwic2VydmUiXX19fQ==) |
 <!-- packages:end -->
 
+**Optionaler Recall pro Turn für OpenClaw.** OpenClaw 2026.8.1 und neuer verlangen `hooks.allowConversationAccess` für den `before_prompt_build`-Hook des Plugins. Diese Berechtigung lässt deja den aktuellen Prompt mit seinem lokalen Sitzungsindex abgleichen und dem Modell relevanten Verlauf liefern. Recall beim Sitzungsstart funktioniert ohne diese Berechtigung. Zum Aktivieren ausführen:
+
+```sh
+openclaw config set plugins.entries.deja-vu.hooks.allowConversationAccess true
+```
+
 Eigenständige Agent-Skills (`npx skills add https://github.com/vshulcz/deja-vu --skill deja-search`, `openclaw skills install @vshulcz/deja-search`, `hermes skills install vshulcz/deja-vu/skills/deja-search`) nutzen das installierte `deja`-Binary.
 
 </details>
@@ -443,4 +449,4 @@ Fehler bitte in [GitHub Issues](https://github.com/vshulcz/deja-vu/issues) melde
 
 MIT © [Vladislav Shulcz](https://github.com/vshulcz)
 
-<!-- source-sha256: 11d87432eafa0326 -->
+<!-- source-sha256: 94848951dfb6b765 -->
