@@ -21,17 +21,25 @@ import (
 // top-level messages array. Tool calls store input as a JSON-encoded string, and
 // bash results wrap stdout/stderr/returnCodeInterpretation inside ToolResult.output.
 
+// clawEnvPath trims surrounding space, expands a leading ~, and cleans the
+// path when env var k is set, returning def otherwise — the senpiEnvPath
+// treatment for Claw Code's env-overridable roots, which a value like
+// `~/claw ` (trailing space, tilde) otherwise loses to a literal read.
+func clawEnvPath(k, def string) string {
+	if v := strings.TrimSpace(os.Getenv(k)); v != "" {
+		return filepath.Clean(expandTilde(v))
+	}
+	return def
+}
+
 // ClawCodeConfigDir returns Claw Code's configuration root ($CLAW_CONFIG_HOME or ~/.claw).
 func ClawCodeConfigDir() string {
-	if d := os.Getenv("CLAW_CONFIG_HOME"); d != "" {
-		return d
-	}
-	return filepath.Join(Home(), ".claw")
+	return clawEnvPath("CLAW_CONFIG_HOME", filepath.Join(Home(), ".claw"))
 }
 
 // ClawCodeRoot returns the primary session store directory. DEJA_CLAWCODE_ROOT overrides it.
 func ClawCodeRoot() string {
-	return EnvPath("DEJA_CLAWCODE_ROOT", filepath.Join(ClawCodeConfigDir(), "sessions"))
+	return clawEnvPath("DEJA_CLAWCODE_ROOT", filepath.Join(ClawCodeConfigDir(), "sessions"))
 }
 
 // ClawCodeRoots returns every Claw Code session store directory to index.
@@ -73,10 +81,11 @@ func ClawCodeRoots() []string {
 }
 
 func isClawCodeSessionFile(p string) bool {
-	if strings.HasSuffix(p, ".meta.json") || strings.HasSuffix(p, ".deleted.json") {
+	lower := strings.ToLower(p)
+	if strings.HasSuffix(lower, ".meta.json") || strings.HasSuffix(lower, ".deleted.json") {
 		return false
 	}
-	return strings.HasSuffix(p, ".jsonl") || strings.HasSuffix(p, ".json")
+	return strings.HasSuffix(lower, ".jsonl") || strings.HasSuffix(lower, ".json")
 }
 
 // ClawCodeSessionFiles lists every Claw Code session transcript across known roots.
@@ -109,7 +118,7 @@ func cleanClawCodeWorkspace(ws string) string {
 	if ws == "" {
 		return ""
 	}
-	if filepath.IsAbs(ws) {
+	if isClawCodeWindowsPath(ws) || filepath.IsAbs(ws) {
 		return filepath.Clean(ws)
 	}
 	if strings.HasPrefix(ws, "/") {
@@ -118,9 +127,26 @@ func cleanClawCodeWorkspace(ws string) string {
 	return ""
 }
 
+// isClawCodeWindowsPath reports whether ws is a Windows drive (C:\, C:/) or
+// UNC (\\server\share) path, which filepath.IsAbs on a POSIX host does not
+// recognize but the workspace_root a Windows machine recorded still carries.
+// A separator must follow the colon so a POSIX relative name like "a:b" is
+// not taken for a drive path.
+func isClawCodeWindowsPath(ws string) bool {
+	if len(ws) >= 2 && ws[0] == '\\' && ws[1] == '\\' {
+		return true
+	}
+	return len(ws) >= 3 && isClawCodeDriveLetter(ws[0]) && ws[1] == ':' &&
+		(ws[2] == '/' || ws[2] == '\\')
+}
+
+func isClawCodeDriveLetter(c byte) bool {
+	return c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z'
+}
+
 // ClawCodeSessionDir returns the workspace_root recorded in a Claw Code session file.
 func ClawCodeSessionDir(p string) string {
-	if strings.HasSuffix(p, ".json") {
+	if strings.EqualFold(filepath.Ext(p), ".json") {
 		b, err := readJSONFile(p)
 		if err != nil {
 			return ""
@@ -168,7 +194,7 @@ func ParseClawCodeFile(path string) ([]model.Session, error) {
 
 // ParseClawCodeFileFromOffset parses a Claw Code session incrementally from offset.
 func ParseClawCodeFileFromOffset(path string, offset int64) ([]model.Session, error) {
-	if strings.HasSuffix(path, ".json") {
+	if strings.EqualFold(filepath.Ext(path), ".json") {
 		return parseClawCodeLegacyJSON(path)
 	}
 	return parseClawCodeJSONL(path, offset)
@@ -199,7 +225,7 @@ func parseClawCodeLegacyJSON(path string) ([]model.Session, error) {
 		if !ok {
 			continue
 		}
-		appendClawMessage(&s, m, curTS, exits)
+		appendClawMessage(&s, m, clawCodeRowTime(m, curTS), exits)
 	}
 	if len(s.Messages) == 0 {
 		return nil, nil
@@ -239,10 +265,10 @@ func parseClawCodeJSONL(path string, offset int64) ([]model.Session, error) {
 			} else {
 				applyUsageMap(&s, m)
 			}
-			appendClawMessage(&s, msgMap, curTS, exits)
+			appendClawMessage(&s, msgMap, clawCodeRowTime(m, curTS), exits)
 		default:
 			if _, ok := m["role"].(string); ok {
-				appendClawMessage(&s, m, curTS, exits)
+				appendClawMessage(&s, m, clawCodeRowTime(m, curTS), exits)
 			}
 		}
 	})
@@ -255,8 +281,9 @@ func parseClawCodeJSONL(path string, offset int64) ([]model.Session, error) {
 
 func newClawCodeSession(path string) model.Session {
 	base := filepath.Base(path)
-	base = strings.TrimSuffix(base, ".jsonl")
-	base = strings.TrimSuffix(base, ".json")
+	if ext := filepath.Ext(base); strings.EqualFold(ext, ".jsonl") || strings.EqualFold(ext, ".json") {
+		base = strings.TrimSuffix(base, ext)
+	}
 	return model.Session{
 		Harness: "clawcode",
 		ID:      base,
@@ -309,15 +336,34 @@ func clawTimeBefore(path string, offset int64) time.Time {
 		switch m["type"] {
 		case "prompt_history":
 			at = clawCodeTime(m["timestamp_ms"])
+		case "message":
+			at = clawCodeRowTime(m, time.Time{})
 		case "session_meta":
 			at = clawCodeTime(m["created_at_ms"])
 			if at.IsZero() {
 				at = clawCodeTime(m["updated_at_ms"])
 			}
+		default:
+			if _, ok := m["role"].(string); ok {
+				at = clawCodeRowTime(m, time.Time{})
+			}
 		}
 		return at.IsZero()
 	})
 	return at
+}
+
+// clawCodeRowTime takes a message row's own clock (timestamp_ms, then
+// timestamp) when it carries one, falling back to the cursor session_meta and
+// prompt_history advanced — a row's own stamp beats the inherited one.
+func clawCodeRowTime(m map[string]any, curTS time.Time) time.Time {
+	if ts := clawCodeTime(m["timestamp_ms"]); !ts.IsZero() {
+		return ts
+	}
+	if ts := clawCodeTime(m["timestamp"]); !ts.IsZero() {
+		return ts
+	}
+	return curTS
 }
 
 func appendClawMessage(s *model.Session, msg map[string]any, ts time.Time, exits commandExits) {
@@ -464,7 +510,10 @@ func clawCodeToolOutputText(result map[string]any) string {
 		return ""
 	}
 	if obj := decodeJSONObject(raw); obj != nil {
-		if _, hasStdout := obj["stdout"]; hasStdout {
+		_, hasStdout := obj["stdout"]
+		_, hasStderr := obj["stderr"]
+		_, hasInterp := obj["returnCodeInterpretation"]
+		if hasStdout || hasStderr || hasInterp {
 			stdout, _ := obj["stdout"].(string)
 			stderr, _ := obj["stderr"].(string)
 			var parts []string
