@@ -307,7 +307,11 @@ func TestRulesCandidatesMustComeFirst(t *testing.T) {
 // Both skills carry the procedure, and it stops before writing.
 func TestSkillsCarryTheRulesProcedure(t *testing.T) {
 	for name, body := range map[string]string{"skill": skillBody, "cli skill": cliSkillBody} {
-		for _, want := range []string{"deja rules candidates", "Write nothing until the user picks", "wait for a yes to those exact lines", "deja rules sync"} {
+		for _, want := range []string{
+			"deja rules candidates", "Group only `rule` rows", "`kind: rule`",
+			"`gotcha` and `fix` rows as project evidence, but never propose them as lines for `rules.md`",
+			"Write nothing until the user picks", "wait for a yes to those exact lines", "deja rules sync",
+		} {
 			if !strings.Contains(body, want) {
 				t.Errorf("%s is missing %q", name, want)
 			}

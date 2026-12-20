@@ -1509,3 +1509,20 @@ func TestFrictionTextsAnswerOrFallBack(t *testing.T) {
 		}
 	}
 }
+
+func TestOpenFrictionWhereFiltersCarriers(t *testing.T) {
+	dir := frictionStore(t, FrictionMinSessions+1)
+	walls := OpenFrictionWhere(dir, nil)
+	if len(walls) != 1 || len(walls[0].Sessions) != FrictionMinSessions+1 {
+		t.Fatalf("walls = %+v", walls)
+	}
+	ms := walls[0].Sessions
+	if got := OpenFrictionWhere(dir, func(m SessionMeta) bool {
+		return m.Key() == ms[0].Key() || m.Key() == ms[1].Key()
+	}); len(got) != 0 {
+		t.Fatalf("two eligible carriers = %+v", got)
+	}
+	if got := OpenFrictionWhere(dir, func(m SessionMeta) bool { return m.Key() != ms[0].Key() }); len(got) != 1 || len(got[0].Sessions) != FrictionMinSessions {
+		t.Fatalf("excluded carrier still counted = %+v", got)
+	}
+}

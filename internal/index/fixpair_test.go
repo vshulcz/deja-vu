@@ -1842,3 +1842,97 @@ func TestFixPairEnvWithoutFailedCmdSameSessionRepeatsAndAbandonment(t *testing.T
 		t.Fatalf("FixesFor served abandonment command as candidate remedy: %+v", got)
 	}
 }
+
+func TestRecurringFixesByProjectAndSession(t *testing.T) {
+	dir, proj := pairStore(t)
+	other := filepath.Join(filepath.Dir(proj), "-other")
+	if err := os.MkdirAll(other, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for i, root := range []string{proj, proj, other, other} {
+		writePairSession(t, root, fmt.Sprintf("pair%d", i), "undefined: renderInvoice in vendor/billing/api.go", "go mod vendor && go build ./...")
+	}
+	if err := Ensure(dir, "", true, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := ReadFixes(dir); len(got) != 1 || got[0].Candidate {
+		t.Fatalf("served = %+v", got)
+	}
+	got := RecurringFixes(dir, time.Time{}, nil)
+	if len(got) != 2 || got[0].Pair.Project == got[1].Pair.Project {
+		t.Fatalf("project groups = %+v", got)
+	}
+	for _, g := range got {
+		if len(g.Sessions) != 2 || g.Sessions[0].Key() == g.Sessions[1].Key() {
+			t.Fatalf("citations = %+v", g)
+		}
+	}
+	a, b := got[0].Pair, got[0].Pair
+	b.Key = got[0].Sessions[1].Key()
+	b.When = a.When.Add(-time.Hour)
+	b.Failed = "go build ./..."
+	writeFixTables(dir, []FixPair{a, a, b})
+	if fixes := RecurringFixes(dir, a.When, nil); len(fixes) != 0 {
+		t.Fatalf("duplicate session counted twice = %+v", fixes)
+	}
+	if fixes := RecurringFixes(dir, b.When, nil); len(fixes) != 1 || fixes[0].Pair.Failed != b.Failed || len(fixes[0].Sessions) != 2 {
+		t.Fatalf("distinct sightings = %+v", fixes)
+	}
+	if err := writeTombstoneMirrorAt(dir, []string{b.Key}); err != nil {
+		t.Fatal(err)
+	}
+	if fixes := RecurringFixes(dir, time.Time{}, nil); len(fixes) != 0 {
+		t.Fatalf("tombstoned citation = %+v", fixes)
+	}
+}
+
+func TestRecurringFixesRejectsUnservableEvidence(t *testing.T) {
+	dir := frictionStore(t, 2)
+	raw := make([]FixPair, 0, 8)
+	for _, id := range []string{"fr00", "fr01"} {
+		key := model.SessionKey("claude", id)
+		raw = append(raw,
+			FixPair{Key: key, Sig: 1, Command: "rm -rf build && make", Repaired: true},
+			FixPair{Key: key, Sig: 2, Command: "brew install shellcheck", Candidate: true},
+			FixPair{Key: key, Sig: 3, Edit: "src/widget.go", SelfCorrected: true},
+			FixPair{Key: key, Sig: 4, Command: "git status"})
+	}
+	writeFixTables(dir, raw)
+	if got := RecurringFixes(dir, time.Time{}, nil); len(got) != 0 {
+		t.Fatalf("unservable evidence = %+v", got)
+	}
+	if err := os.Remove(fixRawPath(dir)); err != nil {
+		t.Fatal(err)
+	}
+	if got := RecurringFixes(dir, time.Time{}, nil); len(got) != 0 {
+		t.Fatalf("missing sidecar = %+v", got)
+	}
+}
+
+func TestRecurringFixesRequiresReadableEvidence(t *testing.T) {
+	for _, file := range []string{"manifest", "raw pairs"} {
+		t.Run(file, func(t *testing.T) {
+			dir, proj := pairStore(t)
+			t.Setenv("DEJA_INDEX_DIR", dir)
+			for _, id := range []string{"first", "second"} {
+				writePairSession(t, proj, id, "undefined: renderInvoice in vendor/billing/api.go", "go mod vendor && go build ./...")
+			}
+			if err := Ensure(dir, "", true, nil); err != nil {
+				t.Fatal(err)
+			}
+			if got := RecurringFixes("", time.Time{}, nil); len(got) != 1 {
+				t.Fatalf("expected one confirmed fix in the default index, got %+v", got)
+			}
+			path := fixRawPath(dir)
+			if file == "manifest" {
+				path = filepath.Join(dir, "manifest.gob")
+			}
+			if err := os.WriteFile(path, []byte("truncated"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if got := RecurringFixes("", time.Time{}, nil); len(got) != 0 {
+				t.Fatalf("reported a fix without readable evidence: %+v", got)
+			}
+		})
+	}
+}

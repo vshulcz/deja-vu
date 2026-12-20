@@ -1,0 +1,203 @@
+package main
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/vshulcz/deja-vu/internal/index"
+)
+
+func seedCandidateError(t *testing.T, rel, id string, at time.Time, fixed bool) {
+	t.Helper()
+	const cwd = "/home/u/proj"
+	ts := at.UTC().Format(time.RFC3339)
+	rows := []string{
+		fixtureRow(id, "user", ts, cwd, "lint the shell scripts"),
+		fixtureToolUse(id, ts, cwd, id+"1", "shellcheck scripts/*.sh"),
+		fixtureToolResult(id, ts, cwd, id+"1", "zsh:1: command not found: shellcheck", true),
+	}
+	if fixed {
+		rows = append(rows,
+			fixtureToolUse(id, ts, cwd, id+"2", "brew install shellcheck"),
+			fixtureToolResult(id, ts, cwd, id+"2", "==> Pouring shellcheck", false))
+	}
+	writeClaudeFixture(t, filepath.Join(os.Getenv("DEJA_CLAUDE_ROOT"), rel, id+".jsonl"), id, rows)
+}
+
+func TestRulesCandidatesMixedEvidence(t *testing.T) {
+	candidateEnv(t)
+	const rel = "-home-u-proj"
+	seedCandidateSession(t, rel, "dialogue", t0,
+		candidateTurn{"user", "run the tests"}, candidateTurn{"assistant", "Skipped the race detector."},
+		candidateTurn{"user", "no, always run the race detector"})
+	seedCandidateError(t, rel, "first", t0.Add(time.Hour), true)
+	seedCandidateError(t, rel, "second", t0.Add(2*time.Hour), true)
+	seedCandidateError(t, rel, "thirdsession-full", t0.Add(3*time.Hour), false)
+	got := runCandidatesJSON(t)
+	if len(got) != 3 || got[0].Kind != "rule" || got[1].Kind != "fix" || got[2].Kind != "gotcha" {
+		t.Fatalf("mixed results = %+v", got)
+	}
+	for i, c := range got {
+		if c.N != i+1 {
+			t.Fatalf("numbering = %+v", got)
+		}
+	}
+	for i, ids := range [][]string{{"second", "first"}, {"thirdsession-full", "second", "first"}} {
+		c := got[i+1]
+		if !strings.Contains(c.Error, "shellcheck") || c.SessionCount != len(ids) || len(c.Sessions) != len(ids) {
+			t.Fatalf("evidence = %+v", c)
+		}
+		for j, id := range ids {
+			if ref := c.Sessions[j]; ref.Harness != "claude" || ref.SessionID != id || ref.Session != shortID(id) {
+				t.Errorf("citation = %+v, want %s", ref, id)
+			}
+		}
+	}
+	if got[1].Command != "brew install shellcheck" || got[2].Command != "" {
+		t.Fatalf("commands = %+v", got)
+	}
+	limited := runCandidatesJSON(t, "--limit", "2")
+	if len(limited) != 2 || limited[0].N != 1 || limited[0].Kind != "fix" || limited[1].N != 2 || limited[1].Kind != "gotcha" {
+		t.Fatalf("limited = %+v", limited)
+	}
+	out, err := captureRun(t, "rules", "candidates")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, part := range []string{"deja:dialogue", "#2 fix", "(2 sessions) deja:second deja:first", "previous workaround: brew install shellcheck", "#3 gotcha", "(3 sessions) deja:thirdsession deja:second deja:first"} {
+		if !strings.Contains(out, part) {
+			t.Errorf("missing %q in %s", part, out)
+		}
+	}
+}
+
+func TestRulesCandidatesFilterBeforeCounting(t *testing.T) {
+	candidateEnv(t)
+	t.Setenv("DEJA_INCLUDE_SUBAGENTS", "1")
+	policyFile := filepath.Join(t.TempDir(), "policy.json")
+	t.Setenv("DEJA_POLICY_FILE", policyFile)
+	if err := os.WriteFile(policyFile, []byte(`{"ignore":["*ignored*"]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	const rel = "-home-u-proj"
+	now := time.Now().Add(-time.Hour)
+	seedCandidateError(t, rel, "one", now, true)
+	seedCandidateError(t, rel, "two", now, false)
+	seedCandidateError(t, rel, "old", now.Add(-48*time.Hour), true)
+	seedCandidateError(t, rel, "ignored", now, true)
+	seedCandidateError(t, filepath.Join(rel, "one", "subagents"), "agent-a1", now, true)
+	seedCandidateError(t, "-private-tmp-proj", "stand", now, true)
+	seedCandidateError(t, "-home-u-other", "other", now, true)
+	if got := runCandidatesJSON(t, "--since", "1d", "--project", "proj"); got == nil || len(got) != 0 {
+		t.Fatalf("expected [], got %+v", got)
+	}
+	if got := runCandidatesJSON(t, "--since", "1d"); len(got) != 1 || got[0].Kind != "gotcha" || got[0].SessionCount != 3 || got[0].Project != "" {
+		t.Fatalf("across projects = %+v", got)
+	}
+	if got := runCandidatesJSON(t, "--project", "proj"); len(got) != 2 {
+		t.Fatalf("all dates = %+v", got)
+	}
+}
+
+func TestOperationalCandidateSafeLines(t *testing.T) {
+	c := operationalCandidate("gotcha", "error\n\x1b[31munsafe\u202e", t0, []index.SessionMeta{{ID: "id\x1b", Project: "app\u202e"}})
+	if strings.ContainsAny(c.Error+c.Project+c.SessionID, "\n\x1b\u202e") {
+		t.Fatalf("unsafe candidate = %+v", c)
+	}
+}
+
+func TestRulesCandidatesSingleSightingIsNotRecurring(t *testing.T) {
+	candidateEnv(t)
+	seedCandidateError(t, "-home-u-proj", "only", t0, true)
+	out, err := captureRun(t, "rules", "candidates")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "no corrections found and no recurring gotchas or fixes in the 1 indexed session") {
+		t.Fatalf("unexpected single-session result: %q", out)
+	}
+}
+
+func TestRulesCandidatesShowsBothSidesOfRepair(t *testing.T) {
+	candidateEnv(t)
+	const cwd = "/home/u/proj"
+	const failed = "timeout 30 go test ./..."
+	const fixed = "go test ./..."
+	for _, id := range []string{"first", "second"} {
+		ts := t0.Format(time.RFC3339)
+		writeClaudeFixture(t, filepath.Join(os.Getenv("DEJA_CLAUDE_ROOT"), "-home-u-proj", id+".jsonl"), id, []string{
+			fixtureRow(id, "user", ts, cwd, "run the tests"),
+			fixtureToolUse(id, ts, cwd, id+"1", failed),
+			fixtureToolResult(id, ts, cwd, id+"1", "zsh:1: command not found: timeout", true),
+			fixtureToolUse(id, ts, cwd, id+"2", fixed),
+			fixtureToolResult(id, ts, cwd, id+"2", "ok example.com/proj", false),
+		})
+	}
+	out, err := captureRun(t, "rules", "candidates")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "failed: "+failed+"\nprevious workaround: "+fixed+"\n") {
+		t.Fatalf("expected failed command followed by its repair, got %q", out)
+	}
+}
+
+func TestRulesCandidatesLimitBreaksTiesBySessionAndHarness(t *testing.T) {
+	candidateEnv(t)
+	const rel = "-home-u-proj"
+	for _, id := range []string{"beta", "alpha"} {
+		seedCandidateSession(t, rel, id, t0, candidateTurn{"user", "test the code"},
+			candidateTurn{"assistant", "done"}, candidateTurn{"user", "no, always test " + id + " first"})
+	}
+	at := t0.Add(2 * time.Minute)
+	root := os.Getenv("DEJA_CODEX_ROOT")
+	writeCodexRolloutIn(t, root, "beta", "/home/u/proj", at, "build the code", "done")
+	path := filepath.Join(root, "sessions", at.Format("2006/01/02"), "rollout-"+at.Format("2006-01-02T15-04-05")+"-beta.jsonl")
+	appendTranscript(t, path, `{"type":"message","timestamp":"`+at.Format(time.RFC3339)+`","payload":{"role":"user","content":"no, always build in release mode"}}`+"\n")
+	got := runCandidatesJSON(t, "--limit", "2")
+	if len(got) != 2 || got[0].SessionID != "beta" || got[1].SessionID != "beta" || got[0].Harness != "claude" || got[1].Harness != "codex" {
+		t.Fatalf("unexpected tie order: %+v", got)
+	}
+}
+
+func TestRulesCandidatesUndatedEvents(t *testing.T) {
+	candidateEnv(t)
+	const rel = "-home-u-proj"
+	const cwd = "/home/u/proj"
+	now := time.Now().Add(-time.Hour).Truncate(time.Second)
+	for i, id := range []string{"first", "second"} {
+		path := filepath.Join(os.Getenv("DEJA_CLAUDE_ROOT"), rel, id+".jsonl")
+		at := now.Add(time.Duration(i) * time.Minute)
+		writeClaudeFixture(t, path, id, []string{
+			fixtureRow(id, "user", at.UTC().Format(time.RFC3339), cwd, "lint the shell scripts"),
+			fixtureToolUse(id, "", cwd, "1", "shellcheck scripts/*.sh"),
+			fixtureToolResult(id, "", cwd, "1", "zsh:1: command not found: shellcheck", true),
+			fixtureToolUse(id, "", cwd, "2", "brew install shellcheck"),
+			fixtureToolResult(id, "", cwd, "2", "==> Pouring shellcheck", false),
+		})
+	}
+	writeClaudeFixture(t, filepath.Join(os.Getenv("DEJA_CLAUDE_ROOT"), rel, "dialogue.jsonl"), "dialogue", []string{
+		fixtureRow("dialogue", "user", now.Add(2*time.Minute).UTC().Format(time.RFC3339), cwd, "run the tests"),
+		fixtureRow("dialogue", "assistant", "", cwd, "Skipped the race detector."),
+		fixtureRow("dialogue", "user", "", cwd, "no, always run the race detector"),
+	})
+	seedCandidateSession(t, rel, "older", now.Add(-10*24*time.Hour),
+		candidateTurn{"user", "run the tests"}, candidateTurn{"assistant", "Skipped the race detector."},
+		candidateTurn{"user", "no, always run the integration suite"})
+	got := runCandidatesJSON(t, "--since", "1d")
+	if len(got) != 2 {
+		t.Fatalf("recent candidates = %+v", got)
+	}
+	if fix := got[0]; fix.Kind != "fix" || fix.SessionID != "second" || fix.Date != now.Add(time.Minute).Format(time.DateOnly) {
+		t.Errorf("recent fix = %+v", fix)
+	}
+	if rule := got[1]; rule.Kind != "rule" || rule.SessionID != "dialogue" || rule.Date != now.Add(2*time.Minute).Format(time.DateOnly) {
+		t.Errorf("recent correction = %+v", rule)
+	}
+	if latest := runCandidatesJSON(t, "--limit", "1"); len(latest) != 1 || latest[0].SessionID != "dialogue" {
+		t.Errorf("latest = %+v", latest)
+	}
+}
