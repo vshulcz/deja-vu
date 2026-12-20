@@ -103,10 +103,10 @@ _deja_completion() {
         orient)
             if [[ "$prev" == "--scope" ]]; then
                 COMPREPLY=( $(compgen -W "all personal team" -- "$cur") )
-            elif [[ "$prev" == "--project" || "$prev" == "--limit" ]]; then
+            elif [[ "$prev" == "--project" || "$prev" == "--limit" || "$prev" == "--since" ]]; then
                 COMPREPLY=()
             else
-                COMPREPLY=( $(compgen -W "--project --limit --json --scope" -- "$cur") )
+                COMPREPLY=( $(compgen -W "--project --since --limit --json --scope" -- "$cur") )
             fi
             ;;
         bench)
@@ -468,7 +468,7 @@ _deja() {
       _arguments '--json[print JSON]' '--harness=[filter by harness]:harness:($harnesses)' '--project=[filter by project]:project:' '--limit=[maximum items]:count:' '--scope=[source of results]:scope:(all personal team)' '1:revision:'
       ;;
     orient)
-      _arguments '--project=[project name]:project:' '--limit=[maximum sessions]:count:' '--json[print JSON]' '--scope=[source of results]:scope:(all personal team)'
+      _arguments '--project=[project name]:project:' '--since=[filter by age]:duration:' '--limit=[maximum sessions]:count:' '--json[print JSON]' '--scope=[source of results]:scope:(all personal team)'
       ;;
     bench)
       if [[ "$words[CURRENT-1]" == "--seed" ]]; then
@@ -687,6 +687,7 @@ complete -c deja -n '__fish_seen_subcommand_from review' -l project -r
 complete -c deja -n '__fish_seen_subcommand_from review' -l limit -r
 complete -c deja -n '__fish_seen_subcommand_from review' -l scope -x -a 'all personal team'
 complete -c deja -n '__fish_seen_subcommand_from orient' -l project -r
+complete -c deja -n '__fish_seen_subcommand_from orient' -l since -r
 complete -c deja -n '__fish_seen_subcommand_from orient' -l limit -r
 complete -c deja -n '__fish_seen_subcommand_from orient' -l json
 complete -c deja -n '__fish_seen_subcommand_from orient' -l scope -x -a 'all personal team'
@@ -916,8 +917,8 @@ Register-ArgumentCompleter -Native -CommandName deja -ScriptBlock {
             }
             'orient' {
                 if ($previous -eq '--scope') { @('all', 'personal', 'team') }
-                elseif ($previous -in @('--project', '--limit')) { @() }
-                else { @('--project', '--limit', '--json', '--scope') }
+                elseif ($previous -in @('--project', '--since', '--limit')) { @() }
+                else { @('--project', '--since', '--limit', '--json', '--scope') }
             }
             'bench' {
                 if ($previous -eq '--seed') { @() }

@@ -189,7 +189,7 @@ $ deja "jwt refresh token"
 | --- | --- |
 | `deja context <query\|id>` | Markdown digest with changed code spans, formatted for prompt injection (alias `deja ctx`). |
 | `deja recall <words>` | Same ~4 KB scoped snippet page returned by the MCP `recall` mode (`DEJA_RECALL_GLOBAL=1` removes project bias). |
-| `deja orient` | Recent commands run and files touched in the current project. |
+| `deja orient` | Recent commands, touched files and recurring errors. Use `--since 7d --json` for the past week with session citations. |
 | `deja resume <id>` | Reopen a session in its native agent (`--app` opens Codex desktop). |
 | `deja restore <path>` | Recover an uncommitted `old_string` edit span replaced by an agent without overwriting automatically. |
 | `deja remember "<fact>"` | Store a durable local or team note (`--scope`, `--kind`, `--topic`, `--tag`, `--project`). |
@@ -212,7 +212,7 @@ Reference: [CLI commands](https://vshulcz.github.io/deja-vu/guide/commands.html)
 
 | Tool | Arguments | Returns |
 | --- | --- | --- |
-| `deja` | `mode`, `q`, `scope?`, `kind?`, `topic?`, `body?`, `harness?`, `project?`, `limit?` | Mode-specific bounded payload below. |
+| `deja` | `mode`, `q`, `scope?`, `kind?`, `topic?`, `body?`, `harness?`, `project?`, `since?`, `limit?` | Mode-specific bounded payload below. |
 
 | Mode | `q` | Optional args | Returns |
 | --- | --- | --- | --- |
@@ -221,7 +221,7 @@ Reference: [CLI commands](https://vshulcz.github.io/deja-vu/guide/commands.html)
 | `blame` | File path (optional `:line`), commit, or `rev..rev` range | `harness?`, `project?`, `scope?`, `since?`, `limit?`, `all?` | Sessions, line attribution, or commit origin. |
 | `fix` | Verbatim failing output | `scope?`, `limit?` | Prior successful commands after the same error. |
 | `how` | Command or tool name (e.g. `go test`) | `project?`, `scope?`, `limit?` | Observed invocations and flags here. |
-| `orient` | Empty or project topic | `project?`, `scope?`, `limit?` | Frequent project commands and active files. |
+| `orient` | Empty or project topic | `project?`, `scope?`, `since?`, `limit?` | Frequent project commands, active files and recurring errors. |
 | `remember` | Fact or decision | `project?`, `scope?`, `kind?`, `topic?`, `body?`, `tags?` | Persists a durable local note or team memory card. |
 | `handoff` | Session id, harness name, or empty for active stop point | `harness?`, `project?`, `scope?` | Structured task packet or active project stop point to resume work. |
 | `review` | Working tree, diff, or revision | `harness?`, `project?`, `scope?`, `limit?` | Past sessions and personal notes for changed files. |
@@ -331,6 +331,12 @@ Claude Code &middot; Codex CLI &middot; Cursor &middot; opencode &middot; Gemini
 | Spec Kit | Spec Kit extension | `specify extension add deja-vu --from https://github.com/vshulcz/deja-vu/releases/latest/download/deja-spec-kit.zip` |
 | CC Switch | 1-click import (`ccswitch://`) | [Add MCP to CC Switch](ccswitch://v1/import?resource=mcp&apps=claude,codex,gemini,opencode&config=eyJtY3BTZXJ2ZXJzIjp7ImRlamEiOnsiY29tbWFuZCI6Im5weCIsImFyZ3MiOlsiLXkiLCJAdnNodWxjei9kZWphLXZ1Iiwic2VydmUiXX19fQ==) |
 <!-- packages:end -->
+
+**Optional per-turn recall for OpenClaw.** OpenClaw 2026.8.1 and later require `hooks.allowConversationAccess` for the plugin’s `before_prompt_build` hook. This permission lets deja match the current prompt against its local session index and supply relevant history to the model. Session-start recall works without this permission. To opt in, run
+
+```sh
+openclaw config set plugins.entries.deja-vu.hooks.allowConversationAccess true
+```
 
 Standalone agent skills (`npx skills add https://github.com/vshulcz/deja-vu --skill deja-search`, `openclaw skills install @vshulcz/deja-search`, `hermes skills install vshulcz/deja-vu/skills/deja-search`) drive the installed `deja` binary.
 

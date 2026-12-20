@@ -194,7 +194,7 @@ $ deja "jwt refresh token"
 | --- | --- |
 | `deja ctx <query>` | 產生包含變更程式碼片段的 Markdown 摘要，便於提示詞注入。 |
 | `deja recall <words>` | 與 MCP `recall` 模式相同的約 4 KB 有界片段頁（設定 `DEJA_RECALL_GLOBAL=1` 移除專案偏重）。 |
-| `deja orient` | 彙整目前專案近期的常用指令與異動檔案。 |
+| `deja orient` | 彙整近期執行的指令、涉及的檔案與反覆出現的錯誤。使用 `--since 7d --json` 可查看過去七天的結果及其來源工作階段。 |
 | `deja resume <id>` | 在原代理中重新開啟工作階段（`--app` 可開啟 Codex 桌面版）。 |
 | `deja restore <path>` | 救回被代理覆寫但尚未提交的 `old_string` 編輯片段（不會自動覆蓋檔案）。 |
 | `deja remember "<fact>"` | 儲存持久化的本機筆記或團隊記憶條目（`--scope`、`--kind`、`--topic`、`--tag`、`--project`）。 |
@@ -218,7 +218,7 @@ $ deja "jwt refresh token"
 
 | 工具 | 參數 | 回傳 |
 | --- | --- | --- |
-| `deja` | `mode`、`q`、`scope?`、`kind?`、`topic?`、`body?`、`harness?`、`project?`、`limit?` | 以下各模式的有限長度負載。 |
+| `deja` | `mode`、`q`、`scope?`、`kind?`、`topic?`、`body?`、`harness?`、`project?`、`since?`、`limit?` | 以下各模式的有限長度負載。 |
 
 | 模式 | `q` | 選填參數 | 回傳 |
 | --- | --- | --- | --- |
@@ -227,7 +227,7 @@ $ deja "jwt refresh token"
 | `blame` | 檔案路徑（可選 `:line`）、commit 或 `rev..rev` 區間 | `harness?`、`project?`、`scope?`、`since?`、`limit?`、`all?` | 相關工作階段、行級歸屬或提交來源。 |
 | `fix` | 錯誤輸出原文 | `scope?`、`limit?` | 相同錯誤之後執行成功的歷史指令。 |
 | `how` | 指令或工具名稱（如 `go test`） | `project?`、`scope?`、`limit?` | 在此環境觀測到的實際呼叫與旗標。 |
-| `orient` | 留空或專案主題 | `project?`、`scope?`、`limit?` | 專案高頻指令與近期編輯檔案。 |
+| `orient` | 留空或專案主題 | `project?`、`scope?`、`since?`、`limit?` | 專案中常用的指令、活躍檔案與反覆出現的錯誤。 |
 | `remember` | 事實或決策 | `project?`、`scope?`、`kind?`、`topic?`、`body?`、`tags?` | 儲存持久化的本機筆記或團隊記憶條目。 |
 | `handoff` | 工作階段 id、目標代理名或留空取得目前停止點 | `harness?`、`project?`、`scope?` | 用於切換代理繼續工作的結構化交接包或目前工作停止點。 |
 | `review` | 工作區、diff 或 Git 修訂版 | `harness?`、`project?`、`scope?`、`limit?` | 變更檔案對應的過往工作階段與筆記。 |
@@ -340,6 +340,12 @@ Claude Code &middot; Codex CLI &middot; Cursor &middot; opencode &middot; Gemini
 | CC Switch | 1-click import (`ccswitch://`) | [Add MCP to CC Switch](ccswitch://v1/import?resource=mcp&apps=claude,codex,gemini,opencode&config=eyJtY3BTZXJ2ZXJzIjp7ImRlamEiOnsiY29tbWFuZCI6Im5weCIsImFyZ3MiOlsiLXkiLCJAdnNodWxjei9kZWphLXZ1Iiwic2VydmUiXX19fQ==) |
 <!-- packages:end -->
 
+**OpenClaw 選用的逐輪召回。** OpenClaw 2026.8.1 及以上版本要求為外掛的 `before_prompt_build` 鉤子開啟 `hooks.allowConversationAccess`。此權限讓 deja 將目前提示與本機工作階段索引比對，並向模型提供相關歷史。工作階段開始時的召回不需要此權限。如需開啟，請執行
+
+```sh
+openclaw config set plugins.entries.deja-vu.hooks.allowConversationAccess true
+```
+
 獨立代理 skill（`npx skills add https://github.com/vshulcz/deja-vu --skill deja-search`、`openclaw skills install @vshulcz/deja-search`、`hermes skills install vshulcz/deja-vu/skills/deja-search`）直接呼叫已安裝的 `deja` 執行檔。
 
 </details>
@@ -443,4 +449,4 @@ rm -rf ~/.cache/deja ~/.local/share/deja ~/.config/deja
 
 MIT © [Vladislav Shulcz](https://github.com/vshulcz)
 
-<!-- source-sha256: 11d87432eafa0326 -->
+<!-- source-sha256: f32f801141445578 -->

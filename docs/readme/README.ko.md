@@ -180,7 +180,7 @@ $ deja "jwt refresh token"
 | --- | --- |
 | `deja <query>` | 모든 저장소 대상 다중 단어 AND 및 따옴표 구문 검색. 정확 일치가 없으면 단어형 및 유사 철자로 대체(`code`로 `opencode` 검색). `--sort date`, `--harness`, `--project`, `--since`, `--role` 지원. |
 | `deja` | 대화형 TUI 검색 화면을 실행합니다. |
-| `deja orient` | 현재 디렉터리의 활성 프로젝트, 최근 명령 및 확정된 개인·팀 노트를 요약합니다(`--scope`, `--json`). |
+| `deja orient` | 최근 실행한 명령, 관련 파일, 반복되는 오류를 보여 줍니다. `--since 7d --json`을 사용하면 지난 7일간의 결과와 관련 세션 참조를 함께 볼 수 있습니다. |
 | `deja handoff` | 다음 세션이나 다른 에이전트로 이어서 작업할 구조화된 인계 패킷과 중단 지점을 생성합니다(`--to`, `--exec`, `--scope`, `--json`). |
 | `deja blame <path\|rev\|range>` | 파일을 수정·언급한 세션을 조회하거나 줄 기원(`<path>:<line> --attribution --json`) 및 커밋/범위 원본 세션을 추적합니다(`--scope`). |
 | `deja review [rev\|range]` | 작업 트리 diff 또는 커밋 범위에서 변경된 파일의 과거 세션 및 확정된 개인·팀 노트를 조회합니다(`--scope`). |
@@ -219,7 +219,7 @@ $ deja "jwt refresh token"
 
 | 도구 | 인수 | 반환값 |
 | --- | --- | --- |
-| `deja` | `mode`, `q`, `scope?`, `kind?`, `topic?`, `body?`, `harness?`, `project?`, `limit?` | 아래 각 모드에 정의된 크기 제한 페이로드. |
+| `deja` | `mode`, `q`, `scope?`, `kind?`, `topic?`, `body?`, `harness?`, `project?`, `since?`, `limit?` | 아래 각 모드에 정의된 크기 제한 페이로드. |
 
 | 모드 | `q` | 선택 인수 | 반환값 |
 | --- | --- | --- | --- |
@@ -228,7 +228,7 @@ $ deja "jwt refresh token"
 | `blame` | 파일 경로(선택 `:line`) 또는 커밋/범위 | `scope?`, `harness?`, `project?`, `since?`, `limit?`, `all?` | 해당 파일·줄·커밋과 관련된 세션 및 결정. |
 | `fix` | 오류 출력 원문 | `scope?`, `limit?` | 동일 오류 이후 성공적으로 실행된 명령 및 팀 해결책. |
 | `how` | 명령어 또는 도구명(예: `go test`) | `scope?`, `project?`, `limit?` | 현재 환경에서 관측된 호출 및 플래그. |
-| `orient` | 빈 값 또는 프로젝트 주제 | `scope?`, `project?`, `limit?` | 활성 프로젝트, 주요 명령, 활성 파일 및 팀 노트. |
+| `orient` | 빈 값 또는 프로젝트 주제 | `project?`, `scope?`, `since?`, `limit?` | 프로젝트에서 자주 쓰는 명령, 활성 파일 및 반복되는 오류. |
 | `remember` | 사실 또는 결정 사항 | `scope?`, `kind?`, `topic?`, `body?`, `project?`, `tags?` | 개인 노트 저장 또는 `scope:"team"` / `scope:"auto"`로 팀 카드 공유. |
 | `handoff` | 세션 id, 대상 에이전트명, 또는 빈 값(현재 프로젝트) | `scope?`, `project?`, `harness?` | 다른 에이전트에서 이어서 작업하기 위한 구조화된 인계 패킷. |
 | `review` | 워킹 트리, diff 또는 리비전 | `scope?`, `harness?`, `project?`, `limit?` | 변경된 파일과 관련된 과거 세션 및 확정된 개인·팀 노트. |
@@ -341,6 +341,12 @@ Claude Code &middot; Codex CLI &middot; Cursor &middot; opencode &middot; Gemini
 | CC Switch | 1-click import (`ccswitch://`) | [Add MCP to CC Switch](ccswitch://v1/import?resource=mcp&apps=claude,codex,gemini,opencode&config=eyJtY3BTZXJ2ZXJzIjp7ImRlamEiOnsiY29tbWFuZCI6Im5weCIsImFyZ3MiOlsiLXkiLCJAdnNodWxjei9kZWphLXZ1Iiwic2VydmUiXX19fQ==) |
 <!-- packages:end -->
 
+**OpenClaw용 선택적 턴별 회상.** OpenClaw 2026.8.1 이상에서는 플러그인의 `before_prompt_build` 훅에 `hooks.allowConversationAccess`가 필요합니다. 이 권한으로 deja는 현재 프롬프트를 로컬 세션 인덱스와 대조해 관련 기록을 모델에 제공합니다. 세션 시작 회상은 이 권한 없이도 동작합니다. 사용하려면 다음을 실행하세요.
+
+```sh
+openclaw config set plugins.entries.deja-vu.hooks.allowConversationAccess true
+```
+
 독립 에이전트 스킬(`npx skills add https://github.com/vshulcz/deja-vu --skill deja-search`, `openclaw skills install @vshulcz/deja-search`, `hermes skills install vshulcz/deja-vu/skills/deja-search`)은 설치된 `deja` 바이너리를 호출합니다.
 
 </details>
@@ -444,4 +450,4 @@ PR을 열기 전에 `make build test lint`를 실행하세요. 자세한 내용�
 
 MIT © [Vladislav Shulcz](https://github.com/vshulcz)
 
-<!-- source-sha256: 11d87432eafa0326 -->
+<!-- source-sha256: f32f801141445578 -->

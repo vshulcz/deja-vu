@@ -754,21 +754,34 @@ transcript deja did not write.
 
 ## `deja orient --json`
 
-Project orientation brief — recent commands and touched files for the current
-(or `--project`) workspace:
+Use `deja orient --project goprojects/net --since 7d --json` for the last seven
+days of project history. The same duration works as `since` in MCP
+`mode="orient"`. Omitting it searches all indexed history.
 
 ```json
 {
   "schema_version": 2,
   "project": "goprojects/net",
-  "count": 12,
-  "text": "commands in goprojects/net:\n  go test ./...\n"
+  "count": 1,
+  "text": "how work has been done in goprojects/net, from past sessions here\nrecurring errors here:\n- command not found: shellcheck · 3 sessions · session abc",
+  "recent_work": [{"session_id": "abc", "text": "Review shell scripts", "when": "2026-10-13T13:15:00Z"}],
+  "open_friction": [{"session_id": "abc", "text": "command not found: shellcheck", "when": "2026-10-13T13:15:00Z", "sessions": 3}],
+  "recent_fixes": [],
+  "failing_commands": [{"session_id": "abc", "text": "make lint", "when": "2026-10-13T13:15:00Z"}]
 }
 ```
 
-`project` is the resolved project name (or workspace label when no project
-matched), `count` is the total number of entries included in the orientation, and
-`text` holds the rendered brief ready to display or inject.
+`count` counts brief entries. Each array is capped independently by `--limit`.
+`recent_work` lists session titles by last update. `open_friction` cites the
+latest session for each error shared by at least three sessions
+in one project. Both use session update times for the window.
+`recent_fixes` lists verified fixes and `failing_commands` cites the latest
+nonzero exit for each command, even if it succeeded later. These use event
+times when available, falling back to the session update for undated events.
+The same fallback applies to commands and corrections in the brief. If neither
+time is known, the item has no `when` and is excluded by `--since`.
+Team knowledge (`team_cards`) is independent of this window and
+`--scope team` leaves the four personal history arrays empty.
 
 ## `deja secrets --json`
 
@@ -1227,30 +1240,63 @@ the transcript each time it runs.
 
 ## `deja rules candidates --json`
 
-The turns where the user corrected an agent, oldest first, for the user's own
-agent to group into rules. A top-level array, `[]` when nothing was found:
+A top-level array, `[]` when empty. `--limit` keeps the newest candidates
+across all kinds. The result runs oldest first, numbered from one.
 
 ```json
 [
   {
-    "n": 1,
-    "harness": "claude",
-    "date": "2026-09-14",
-    "session": "4f2c9a1e",
-    "session_id": "4f2c9a1e-7b3d-4c1a-9e2f-0a8b6c5d4e3f",
-    "project": "work/app",
-    "correction": "no, don't mock the database in these tests",
-    "agent_before": "I'll add a mock for the orders repository so the test runs without Postgres."
+    "n": 1, "kind": "rule", "date": "2026-09-03", "project": "work/app",
+    "harness": "codex", "session": "9f2c41ab", "session_id": "9f2c41ab",
+    "correction": "no, run it with -race, always",
+    "agent_before": "Tests pass: ok ./internal/index 1.8s"
+  },
+  {
+    "n": 2, "kind": "fix", "date": "2026-09-04", "project": "work/app",
+    "harness": "claude", "session": "4ade6271", "session_id": "4ade6271",
+    "correction": "", "agent_before": "",
+    "error": "command not found: shellcheck", "command": "brew install shellcheck",
+    "session_count": 2,
+    "sessions": [
+      {"harness": "claude", "session": "4ade6271", "session_id": "4ade6271"},
+      {"harness": "codex", "session": "b8901d34", "session_id": "b8901d34"}
+    ]
+  },
+  {
+    "n": 3, "kind": "gotcha", "date": "2026-09-05", "project": "work/app",
+    "harness": "claude", "session": "50de87ba", "session_id": "50de87ba",
+    "correction": "", "agent_before": "",
+    "error": "command not found: shellcheck", "session_count": 3,
+    "sessions": [
+      {"harness": "claude", "session": "50de87ba", "session_id": "50de87ba"},
+      {"harness": "claude", "session": "4ade6271", "session_id": "4ade6271"},
+      {"harness": "codex", "session": "b8901d34", "session_id": "b8901d34"}
+    ]
   }
 ]
 ```
 
-`n` is the number the text output prints as `#n`, so an agent can cite a
-candidate. `session` is the short id the text output prints and `session_id`
-the whole one; `project` is omitted when the session has none. `correction` is
-the user's turn and `agent_before` what the agent said or did just before it,
-both on one line and cut to a bounded length. Text from the transcript is
-filtered the way every other surface filters it.
+`n` matches `#n` in text. `session` is the short ID printed after `deja:`.
+Use `harness` and the full `session_id` together to identify a session.
+
+- `rule` preserves one correction and the preceding agent action in
+  `correction` and `agent_before`. Group these turns across sessions when
+  looking for preferences. Copies of a turn in forks count once.
+- `fix` requires the same error signature and command remedy in at least two
+  distinct sessions of one project. `command` shows a past workaround and
+  `failed` gives the failing command when recorded. Neither is executed.
+- `gotcha` requires an error signature in at least three distinct
+  sessions.
+
+For both operational kinds, `sessions` lists the `session_count` distinct
+citations newest first. The row repeats the newest citation and its date.
+`project` is omitted when unknown or when a gotcha spans projects. Transcript
+text is filtered for terminal display. These rows describe operational history
+and never become rules automatically.
+
+`--project` and `--since` filter evidence before counting sessions. The time
+used for filtering and ordering is the correction time, fix occurrence time,
+or last update of a session carrying the error, respectively.
 
 ## `deja forget --json`
 

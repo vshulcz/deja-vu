@@ -180,7 +180,7 @@ $ deja "jwt refresh token"
 | --- | --- |
 | `deja <query>` | Tüm depolarda çok sözcüklü AND ve tam ifade araması; kök/bulanık geri dönüşle (`code` sorgusu `opencode` bulur). `--sort date`, `--harness`, `--project`, `--since`, `--role` destekler. |
 | `deja` | Etkileşimli TUI arayüzünü başlatır. |
-| `deja orient` | Buradaki etkin projeleri, son komutları ve kesinleşmiş kişisel/ekip notlarını özetler (`--scope`, `--json`). |
+| `deja orient` | Son komutları, ilgili dosyaları ve yinelenen hataları gösterir. Son yedi günün sonuçlarını ilgili oturumlara yapılan atıflarla birlikte görmek için `--since 7d --json` kullanın. |
 | `deja handoff` | Sonraki oturum veya başka bir ajan için yapılandırılmış devir paketi ve durma noktası üretir (`--to`, `--exec`, `--scope`, `--json`). |
 | `deja blame <path\|rev\|range>` | Dosyayı düzenleyen/anlatan oturumları listeler, satır ataması yapar (`<path>:<line> --attribution --json`) veya commit/aralıkları eşler (`--scope`). |
 | `deja review [rev\|range]` | Çalışma diff'i veya commit aralığında değişen dosyalar için geçmiş oturumları ve kesinleşmiş kişisel/ekip notlarını gösterir (`--scope`). |
@@ -219,7 +219,7 @@ Başvuru: [CLI komutları](https://vshulcz.github.io/deja-vu/guide/commands.html
 
 | Araç | Parametreler | Dönüş değeri |
 | --- | --- | --- |
-| `deja` | `mode`, `q`, `scope?`, `kind?`, `topic?`, `body?`, `harness?`, `project?`, `limit?` | Seçilen moda özel boyut sınırlı yanıt. |
+| `deja` | `mode`, `q`, `scope?`, `kind?`, `topic?`, `body?`, `harness?`, `project?`, `since?`, `limit?` | Seçilen moda özel boyut sınırlı yanıt. |
 
 | Mod | `q` | İsteğe bağlı | Dönüş değeri |
 | --- | --- | --- | --- |
@@ -228,7 +228,7 @@ Başvuru: [CLI komutları](https://vshulcz.github.io/deja-vu/guide/commands.html
 | `blame` | Dosya yolu (isteğe bağlı `:line`) veya commit/aralık | `scope?`, `harness?`, `project?`, `since?`, `limit?`, `all?` | Dosya, satır ve commit'lerle ilişkili oturumlar ve kararlar. |
 | `fix` | Birebir hata metni | `scope?`, `limit?` | Aynı hatadan sonra çalışan komutlar ve ekip düzeltmeleri. |
 | `how` | Komut veya araç adı (örn. `go test`) | `scope?`, `project?`, `limit?` | Bu ortamda gözlenen çağrılar ve bayraklar. |
-| `orient` | Boş veya proje konusu | `scope?`, `project?`, `limit?` | Etkin projeler, sık komutlar, etkin dosyalar ve ekip notları. |
+| `orient` | Boş veya proje konusu | `project?`, `scope?`, `since?`, `limit?` | Projede sık kullanılan komutlar, etkin dosyalar ve yinelenen hatalar. |
 | `remember` | Bilgi veya düzeltme notu | `scope?`, `kind?`, `topic?`, `body?`, `project?`, `tags?` | Kişisel not kaydeder veya `scope:"team"` / `"auto"` ile ekip kartı paylaşır. |
 | `handoff` | Oturum kimliği, araç adı veya geçerli proje için boş | `scope?`, `project?`, `harness?` | Araç geçişi için yapılandırılmış devir paketi ve ekip `handoff` kartları. |
 | `review` | Çalışma ağacı, diff veya revizyon | `scope?`, `harness?`, `project?`, `limit?` | Değişen dosyalar için geçmiş oturumlar ve kesinleşmiş kişisel/ekip notları. |
@@ -341,6 +341,12 @@ Claude Code &middot; Codex CLI &middot; Cursor &middot; opencode &middot; Gemini
 | CC Switch | 1-click import (`ccswitch://`) | [Add MCP to CC Switch](ccswitch://v1/import?resource=mcp&apps=claude,codex,gemini,opencode&config=eyJtY3BTZXJ2ZXJzIjp7ImRlamEiOnsiY29tbWFuZCI6Im5weCIsImFyZ3MiOlsiLXkiLCJAdnNodWxjei9kZWphLXZ1Iiwic2VydmUiXX19fQ==) |
 <!-- packages:end -->
 
+**OpenClaw için isteğe bağlı tur başına hatırlama.** OpenClaw 2026.8.1 ve sonrası, eklentinin `before_prompt_build` hook'u için `hooks.allowConversationAccess` ister. Bu izin, deja'nın geçerli istemi yerel oturum diziniyle eşleştirmesini ve modele ilgili geçmişi sunmasını sağlar. Oturum başlangıcındaki hatırlama bu izin olmadan da çalışır. Etkinleştirmek için şunu çalıştırın:
+
+```sh
+openclaw config set plugins.entries.deja-vu.hooks.allowConversationAccess true
+```
+
 Bağımsız ajan skill'leri (`npx skills add https://github.com/vshulcz/deja-vu --skill deja-search`, `openclaw skills install @vshulcz/deja-search`, `hermes skills install vshulcz/deja-vu/skills/deja-search`) kurulu `deja` ikilisini kullanır.
 
 </details>
@@ -444,4 +450,4 @@ Hata bildirimlerini [GitHub Issues](https://github.com/vshulcz/deja-vu/issues) �
 
 MIT © [Vladislav Shulcz](https://github.com/vshulcz)
 
-<!-- source-sha256: 11d87432eafa0326 -->
+<!-- source-sha256: f32f801141445578 -->

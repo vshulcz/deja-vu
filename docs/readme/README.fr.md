@@ -194,7 +194,7 @@ $ deja "jwt refresh token"
 | --- | --- |
 | `deja ctx <query>` | Digest Markdown incluant les extraits de code modifiés à injecter dans un prompt. |
 | `deja recall <words>` | Même page bornée (~4 Ko) que le mode `recall` MCP (`DEJA_RECALL_GLOBAL=1` désactive la préférence au projet courant). |
-| `deja orient` | Commandes fréquentes et fichiers récemment modifiés dans le projet courant. |
+| `deja orient` | Affiche les commandes récentes, les fichiers concernés et les erreurs récurrentes. Utilisez `--since 7d --json` pour consulter les sept derniers jours avec les références aux sessions. |
 | `deja resume <id>` | Rouvre la session dans son client natif (`--app` ouvre l'application desktop Codex). |
 | `deja restore <path>` | Récupère le texte `old_string` écrasé avant commit sans écraser automatiquement le fichier courant. |
 | `deja remember "<fact>"` | Enregistre une note locale durable ou une fiche d'équipe (`--scope`, `--kind`, `--topic`, `--tag`, `--project`). |
@@ -218,7 +218,7 @@ Référence : [commandes CLI](https://vshulcz.github.io/deja-vu/guide/commands.h
 
 | Outil | Arguments | Ce qu'il renvoie |
 | --- | --- | --- |
-| `deja` | `mode`, `q`, `scope?`, `kind?`, `topic?`, `body?`, `harness?`, `project?`, `limit?` | Charge utile bornée selon le mode demandé. |
+| `deja` | `mode`, `q`, `scope?`, `kind?`, `topic?`, `body?`, `harness?`, `project?`, `since?`, `limit?` | Charge utile bornée selon le mode demandé. |
 
 | Mode | `q` | Args optionnels | Ce qu'il renvoie |
 | --- | --- | --- | --- |
@@ -227,7 +227,7 @@ Référence : [commandes CLI](https://vshulcz.github.io/deja-vu/guide/commands.h
 | `blame` | Chemin de fichier (`:line`), commit ou plage `rev..rev` | `harness?`, `project?`, `scope?`, `since?`, `limit?`, `all?` | Sessions, attribution de ligne ou origine d'un commit. |
 | `fix` | Chaîne exacte de l'erreur | `scope?`, `limit?` | Commandes réussies après la même erreur. |
 | `how` | Commande ou outil (ex. `go test`) | `project?`, `scope?`, `limit?` | Appels et options observés sur cette machine. |
-| `orient` | Vide ou sujet du projet | `project?`, `scope?`, `limit?` | Commandes récurrentes et fichiers actifs. |
+| `orient` | Vide ou sujet du projet | `project?`, `scope?`, `since?`, `limit?` | Commandes fréquentes du projet, fichiers actifs et erreurs récurrentes. |
 | `remember` | Fait ou décision | `project?`, `scope?`, `kind?`, `topic?`, `body?`, `tags?` | Enregistre une note locale durable ou une fiche d'équipe. |
 | `handoff` | ID de session, nom d'agent ou vide pour le point d'arrêt | `harness?`, `project?`, `scope?` | Dossier structuré ou point d'arrêt actif du projet. |
 | `review` | Copie de travail, diff ou révision | `harness?`, `project?`, `scope?`, `limit?` | Sessions passées et notes liées aux fichiers modifiés. |
@@ -340,6 +340,12 @@ Claude Code &middot; Codex CLI &middot; Cursor &middot; opencode &middot; Gemini
 | CC Switch | 1-click import (`ccswitch://`) | [Add MCP to CC Switch](ccswitch://v1/import?resource=mcp&apps=claude,codex,gemini,opencode&config=eyJtY3BTZXJ2ZXJzIjp7ImRlamEiOnsiY29tbWFuZCI6Im5weCIsImFyZ3MiOlsiLXkiLCJAdnNodWxjei9kZWphLXZ1Iiwic2VydmUiXX19fQ==) |
 <!-- packages:end -->
 
+**Rappel par tour optionnel pour OpenClaw.** OpenClaw 2026.8.1 et versions ultérieures exigent `hooks.allowConversationAccess` pour le hook `before_prompt_build` du plugin. Cette autorisation permet à deja de comparer le prompt courant à son index local de sessions et de fournir l'historique pertinent au modèle. Le rappel au démarrage de session fonctionne sans cette autorisation. Pour l'activer, exécutez
+
+```sh
+openclaw config set plugins.entries.deja-vu.hooks.allowConversationAccess true
+```
+
 Les skills autonomes (`npx skills add https://github.com/vshulcz/deja-vu --skill deja-search`, `openclaw skills install @vshulcz/deja-search`, `hermes skills install vshulcz/deja-vu/skills/deja-search`) appellent le binaire `deja` installé.
 
 </details>
@@ -443,4 +449,4 @@ Signalez les bugs dans [GitHub Issues](https://github.com/vshulcz/deja-vu/issues
 
 MIT © [Vladislav Shulcz](https://github.com/vshulcz)
 
-<!-- source-sha256: 11d87432eafa0326 -->
+<!-- source-sha256: f32f801141445578 -->

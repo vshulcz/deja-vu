@@ -836,8 +836,10 @@ import (
 // 116: a word ends where the script changes between CJK (or another unspaced
 // script) and Latin, so "redis连接超时" keys redis on its own, and fullwidth
 // ASCII forms key as ASCII (ＡＰＩ is api).
-// 117: command messages retain per-command git branch context where transcripts record it.
-const version = 117
+// 117: an Antigravity session is named by the title in
+// conversation_summaries.db instead of its first prompt (#6800).
+// 118: command messages retain per-command git branch context where transcripts record it.
+const version = 118
 
 // onDiskFormat is how the store is laid out on disk — the record encoding, the
 // bucket encoding, the manifest's own shape. It moves only when a reader of an

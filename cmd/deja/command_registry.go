@@ -294,6 +294,7 @@ var commandSpecs = []CommandSpec{
 	{
 		Name: "orient",
 		Flags: []FlagSpec{
+			{Name: "--since", TakesValue: true},
 			{Name: "--project", TakesValue: true},
 			{Name: "--limit", TakesValue: true},
 			{Name: "--json"},
@@ -651,6 +652,7 @@ type mcpHowArgs struct {
 }
 
 type mcpOrientArgs struct {
+	Since     string    `json:"since"`
 	Project   string    `json:"project"`
 	Scope     string    `json:"scope"`
 	Limit     mcpNumber `json:"limit"`
@@ -749,7 +751,7 @@ var mcpModeSpecs = []mcpModeSpec{
 	{
 		Mode:           "orient",
 		Target:         "orient",
-		Summary:        "recent commands and files touched here.",
+		Summary:        "commands, files, errors (since: 7d).",
 		AcceptsProject: true,
 		AcceptsLimit:   true,
 		ArgsType:       reflect.TypeFor[mcpOrientArgs](),

@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"sync/atomic"
+	"time"
 
 	"github.com/vshulcz/deja-vu/internal/model"
 	"github.com/vshulcz/deja-vu/internal/policy"
@@ -746,4 +747,84 @@ func nonServableFixPair(p FixPair) bool {
 		(!p.Repaired && !p.Substitute && isAbandonmentOrWorkflowCmd(p.Command)) ||
 		(p.Edit != "" && !looksLikeEditedPath(p.Edit)) ||
 		IsViewerFixPair(p)
+}
+
+// RecurringFix retains one citation per session, newest occurrence first.
+type RecurringFix struct {
+	Pair     FixPair
+	Sessions []SessionMeta
+}
+
+// RecurringFixes groups raw sightings because the served table keeps only one
+// row per fix, even across projects. Apply eligibility before confirmation.
+func RecurringFixes(dir string, cutoff time.Time, eligible func(SessionMeta) bool) []RecurringFix {
+	if dir == "" {
+		dir = DefaultDir()
+	}
+	// readFixRaw falls back to the served table for legacy index updates.
+	if _, err := os.Stat(fixRawPath(dir)); err != nil {
+		return nil
+	}
+	m, err := readVisibleManifest(dir)
+	if err != nil {
+		return nil
+	}
+	raw, ok := readFixRaw(dir)
+	if !ok {
+		return nil
+	}
+	pol, excluded := metaIgnoredOrExcludedLoad()
+	type identity struct{ project, fix string }
+	type group struct {
+		RecurringFix
+		seen map[string]bool
+	}
+	groups := map[identity]*group{}
+	// Date undated tool rows before sorting so the newest session leads each group.
+	for i := range raw {
+		if raw[i].When.IsZero() {
+			raw[i].When = m.Sessions[raw[i].Key].Updated
+		}
+	}
+	slices.SortStableFunc(raw, func(a, b FixPair) int {
+		return cmp.Or(b.When.Compare(a.When), strings.Compare(a.Key, b.Key),
+			cmp.Compare(a.Sig, b.Sig), strings.Compare(a.Command, b.Command))
+	})
+	var ordered []*group
+	for _, p := range raw {
+		if p.When.Before(cutoff) || p.Candidate || p.Edit != "" || BareCommand(p.Command) == "" {
+			continue
+		}
+		meta, ok := m.Sessions[p.Key]
+		if !ok || metaIgnoredOrExcluded(pol, excluded, meta) || (eligible != nil && !eligible(meta)) {
+			continue
+		}
+		// At the two-session threshold these are the same confirmation
+		// conditions as judgeFixes, without its global cap and deduplication.
+		if nonServableFixPair(p) || (!selfEvidentPair(p) && !repetitionConfirms(p)) {
+			continue
+		}
+		id := identity{meta.Project, fixKey(p)}
+		g := groups[id]
+		if g == nil {
+			g = &group{seen: map[string]bool{}}
+			g.Pair = p
+			groups[id] = g
+			ordered = append(ordered, g)
+		}
+		if g.Pair.Failed == "" {
+			g.Pair.Failed = p.Failed
+		}
+		if !g.seen[p.Key] {
+			g.seen[p.Key] = true
+			g.Sessions = append(g.Sessions, meta)
+		}
+	}
+	var out []RecurringFix
+	for _, g := range ordered {
+		if len(g.Sessions) >= 2 {
+			out = append(out, g.RecurringFix)
+		}
+	}
+	return out
 }

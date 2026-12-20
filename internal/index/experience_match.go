@@ -484,6 +484,8 @@ func expQuoteSpanSpec(s string, i int) (openLen int, closeStr string, maxRunes i
 	}
 	r, rLen := utf8.DecodeRuneInString(s[i:])
 	switch r {
+	case '“':
+		return rLen, "”", 48, true
 	case '«':
 		return rLen, "»", 48, true
 	case '「':
@@ -552,7 +554,12 @@ func forEachQuotedSpan(s string, maxSpans int, fn func(string)) {
 
 func extractConceptCandidates(sent string) []string {
 	es := makeExpSentence(sent, false)
-	return extractConceptCandidatesFromSentence(&es)
+	candidates := extractConceptCandidatesFromSentence(&es)
+	tokens := make([]string, 0, len(candidates))
+	for _, c := range candidates {
+		tokens = append(tokens, c.token)
+	}
+	return tokens
 }
 
 const (
@@ -560,25 +567,34 @@ const (
 	expASCIIWhitespace      = " \t\n\v\f\r"
 )
 
-func appendQuotedConceptCandidates(s string, add func(string)) {
+// conceptCandidate keeps whether the text marked a token as a term: a matching
+// pair of quotes, or a hit in the curated technical list. addConcept checks
+// the bare token again and can see neither; asked of the stripped token, the
+// quotes were lost and `deja-vu`, 「只读」 and a backticked Hangul term were
+// dropped.
+type conceptCandidate struct {
+	token           string
+	quotedOrCurated bool
+}
+
+func appendQuotedConceptCandidates(s string, add func(string, bool)) {
 	forEachQuotedSpan(s, 0, func(inner string) {
+		if strings.ContainsAny(inner, expQuoteChars) {
+			return
+		}
 		tok := cleanExpToken(inner)
+		if hasUnspacedScript(inner) && strings.ContainsAny(inner, expSentencePunct) {
+			return
+		}
 		if isCompoundConceptToken(tok, true) {
-			add(tok)
+			add(tok, true)
 		}
 	})
 }
 
-func extractASCIIConceptCandidates(s string, firstHit int) []string {
-	var out []string
-	seen := map[string]bool{}
-	add := func(tok string) {
-		sub := normalizeExpSubject(tok)
-		if sub != "" && !seen[sub] {
-			seen[sub] = true
-			out = append(out, tok)
-		}
-	}
+func extractASCIIConceptCandidates(s string, firstHit int) []conceptCandidate {
+	var out []conceptCandidate
+	add := conceptCollector(&out)
 
 	// 1. Explicitly delimited tokens (`foo`, "BarBaz") anywhere in sentence.
 	if strings.ContainsAny(s[firstHit:], "`\"'") {
@@ -599,10 +615,10 @@ func extractASCIIConceptCandidates(s string, firstHit int) []string {
 		raw := s[wordStart:wordEnd]
 		if !seenRaw[raw] {
 			seenRaw[raw] = true
-			quoted := strings.ContainsAny(raw, "`\"'")
+			quoted := hasQuoteDelimiters(raw)
 			tok := cleanExpToken(raw)
 			if tok != "" && isCompoundConceptToken(tok, quoted) {
-				add(tok)
+				add(tok, quoted)
 			}
 		}
 		pos = wordEnd + 1
@@ -618,7 +634,7 @@ func extractASCIIConceptCandidates(s string, firstHit int) []string {
 	return out
 }
 
-func extractConceptCandidatesFromSentence(es *expSentence) []string {
+func extractConceptCandidatesFromSentence(es *expSentence) []conceptCandidate {
 	if es.asciiOnly {
 		firstHit := strings.IndexAny(es.raw, expASCIIConceptTriggers)
 		if firstHit < 0 {
@@ -627,20 +643,21 @@ func extractConceptCandidatesFromSentence(es *expSentence) []string {
 		return extractASCIIConceptCandidates(es.raw, firstHit)
 	}
 
-	var out []string
-	seen := map[string]bool{}
-	add := func(tok string) {
-		sub := normalizeExpSubject(tok)
-		if sub != "" && !seen[sub] {
-			seen[sub] = true
-			out = append(out, tok)
-		}
-	}
+	var out []conceptCandidate
+	add := conceptCollector(&out)
 
 	// 1. Explicitly delimited tokens (`foo`, 「分片鎖」, etc.) anywhere in sentence, even unspaced.
 	if hasExpQuoteCharAt(es.raw, false) {
 		appendQuotedConceptCandidates(es.raw, add)
 	}
+
+	// Bare Chinese needs the evidence bare English does. "session log" was
+	// never a concept, but any recurring Han run was: a prompt repeated
+	// across sessions promoted 会直接用 and 只告诉. A token with Han in it now
+	// comes in quoted, from the curated list below, or from a definition; its
+	// Latin parts are still split out on their own. Japanese keeps bare
+	// fields and runs, since its Hiragana particles end a run at a word edge.
+	hasKana := es.scripts&expScriptKana != 0
 
 	// 2. Spaced fields and ASCII/mixed compound identifiers (snake_case, CamelCase).
 	seenRaw := map[string]bool{}
@@ -649,10 +666,14 @@ func extractConceptCandidatesFromSentence(es *expSentence) []string {
 			continue
 		}
 		seenRaw[raw] = true
-		quoted := hasQuoteDelimiters(raw)
+		inner, quoted := expQuotedInner(raw)
 		tok := cleanExpToken(raw)
-		if tok != "" && isCompoundConceptToken(tok, quoted) {
-			add(tok)
+		// Preserve punctuation inside the pair for the clause check.
+		if quoted && hasUnspacedScript(inner) {
+			tok = inner
+		}
+		if tok != "" && (quoted || hasKana || !hasUnspacedScript(tok)) && isCompoundConceptToken(tok, quoted) {
+			add(tok, quoted)
 		}
 		// Split mixed CJK+ASCII tokens without whitespace (e.g. "TokenBucketの...").
 		if hasUnspacedScript(raw) {
@@ -664,33 +685,54 @@ func extractConceptCandidatesFromSentence(es *expSentence) []string {
 					part := cleanExpToken(cur.String())
 					cur.Reset()
 					if isCompoundConceptToken(part, false) {
-						add(part)
+						add(part, false)
 					}
 				}
 			}
 			if cur.Len() > 0 {
 				part := cleanExpToken(cur.String())
 				if isCompoundConceptToken(part, false) {
-					add(part)
+					add(part, false)
 				}
 			}
 		}
 	}
 
-	// 3. Unspaced CJK domain compounds: technical n-grams + contiguous Han/Katakana content runs.
+	// 3. Unspaced CJK: a curated technical compound is marked as a quote
+	// pair is, and contiguous Han/Katakana content runs are Japanese only.
 	if es.unspaced {
 		for _, comp := range query.CJKTechnicalCompounds(es.raw) {
-			if isCompoundConceptToken(comp, false) {
-				add(comp)
+			if isCompoundConceptToken(comp, true) {
+				add(comp, true)
 			}
 		}
+	}
+	if hasKana {
 		for _, run := range extractUnspacedCJKContentRuns(es.raw) {
 			if isCompoundConceptToken(run, false) {
-				add(run)
+				add(run, false)
 			}
 		}
 	}
 	return out
+}
+
+func conceptCollector(out *[]conceptCandidate) func(string, bool) {
+	seen := map[string]int{}
+	return func(tok string, quotedOrCurated bool) {
+		sub := normalizeExpSubject(tok)
+		if sub == "" {
+			return
+		}
+		if i, ok := seen[sub]; ok {
+			if quotedOrCurated {
+				(*out)[i] = conceptCandidate{tok, true}
+			}
+			return
+		}
+		seen[sub] = len(*out)
+		*out = append(*out, conceptCandidate{tok, quotedOrCurated})
+	}
 }
 
 // zhRunBoundary are the Han runes a content run is cut at: particles and
@@ -887,7 +929,9 @@ func isCompoundConceptToken(tok string, quoted bool) bool {
 			return false
 		}
 		if quoted {
-			return runes >= 2
+			// A pair of quotes marks a term, but people quote whole rules
+			// too: “只在用户没设过时才补默认值” is a clause, not a name.
+			return runes >= 2 && runes <= 10 && !strings.ContainsAny(tok, expSentencePunct)
 		}
 		// An unquoted Han token that opens on a particle or a measure word was
 		// cut out of a phrase, whichever path cut it: "5 个问题里" splits on
@@ -928,23 +972,37 @@ func normalizeExpSubject(raw string) string {
 	return strings.ToLower(tok)
 }
 
+const (
+	expQuoteOpeners  = "`\"'«「『【“"
+	expQuoteChars    = expQuoteOpeners + "»」』】”"
+	expSentencePunct = ".,;:!?。，、；：！？"
+	expOuterPunct    = "()[]{}" + expSentencePunct
+)
+
 func cleanExpToken(raw string) string {
-	s := strings.TrimSpace(raw)
-	for len(s) > 0 {
-		trimmed := strings.Trim(s, "`\"'«»「」『』【】()[]{}.,;:!?。，、；：！？")
-		if trimmed == s {
-			break
-		}
-		s = trimmed
-	}
-	return s
+	return strings.Trim(strings.TrimSpace(raw), expQuoteChars+expOuterPunct)
 }
 
 func hasQuoteDelimiters(raw string) bool {
-	if raw == "" {
-		return false
+	_, ok := expQuotedInner(raw)
+	return ok
+}
+
+// expQuotedInner is raw without the one pair of quotes that encloses it. A
+// quote anywhere in a field used to count: in `搜索 "lint 崩溃"，只告诉我…` the
+// closing quote made the whole 22-rune field "quoted", past the length cap and
+// the framing checks, and it was promoted as a concept.
+func expQuotedInner(raw string) (string, bool) {
+	s := strings.Trim(strings.TrimSpace(raw), expOuterPunct)
+	if s == "" {
+		return "", false
 	}
-	return strings.ContainsAny(raw, "`\"'«»「」『』【】")
+	n, closeStr, _, ok := expQuoteSpanSpec(s, 0)
+	if !ok {
+		return "", false
+	}
+	inner, matched := strings.CutSuffix(s[n:], closeStr)
+	return inner, matched && inner != "" && !strings.ContainsAny(inner, expQuoteChars)
 }
 
 func hasMixedOrUpper(s string) bool {
@@ -1385,10 +1443,19 @@ func projectMatchesAny(metaProject, metaPath string, want []string) bool {
 		if w == "" {
 			continue
 		}
-		if strings.EqualFold(metaProject, w) || strings.EqualFold(filepath.Base(metaProject), filepath.Base(w)) {
+		// The session list's rule (#2333). The candidates carry the bare
+		// checkout name, and matching last segments let a bare "api" stand
+		// for every project ending in /api, so acme/api's concepts reached a
+		// session in work/api. Imported peer work keeps the loose match, as
+		// it does for sessions.
+		if projectInScope(metaProject, w) {
 			return true
 		}
-		if metaPath != "" {
+		// A subdirectory of the checkout still finds its repository. Only a
+		// qualified name goes this way: for a bare recorded name the distance
+		// is a last-segment match again, which the rule above already decides.
+		// Home and container folders never count as an ancestor (#6630).
+		if metaPath != "" && strings.Contains(metaProject, "/") {
 			d := projectDistance(metaProject, w)
 			if d == 0 || (d == 1 && !isHomeOrContainerProject(metaProject)) {
 				return true

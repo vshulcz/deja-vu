@@ -194,7 +194,7 @@ $ deja "jwt refresh token"
 | --- | --- |
 | `deja ctx <query>` | Markdown-дайджест с фрагментами изменённого кода для подстановки в промпт. |
 | `deja recall <words>` | Те же ~4 KB ограниченных сниппетов, что возвращает MCP `recall` (`DEJA_RECALL_GLOBAL=1` убирает приоритет проекта). |
-| `deja orient` | Недавние команды и затронутые файлы в текущем проекте. |
+| `deja orient` | Показывает недавние команды, затронутые файлы и повторяющиеся ошибки. Используйте `--since 7d --json`, чтобы получить данные за последние семь дней со ссылками на сессии. |
 | `deja resume <id>` | Повторное открытие сессии в исходном агенте (`--app` открывает Codex Desktop). |
 | `deja restore <path>` | Восстановление незакоммиченного фрагмента `old_string`, затёртого агентом (без автоматической перезаписи файла). |
 | `deja remember "<fact>"` | Сохранение локальной или командной заметки (`--scope`, `--kind`, `--topic`, `--tag`, `--project`). |
@@ -218,7 +218,7 @@ $ deja "jwt refresh token"
 
 | Инструмент | Аргументы | Возвращает |
 | --- | --- | --- |
-| `deja` | `mode`, `q`, `scope?`, `kind?`, `topic?`, `body?`, `harness?`, `project?`, `limit?` | Ограниченный по объёму ответ согласно режиму ниже. |
+| `deja` | `mode`, `q`, `scope?`, `kind?`, `topic?`, `body?`, `harness?`, `project?`, `since?`, `limit?` | Ограниченный по объёму ответ согласно режиму ниже. |
 
 | Режим | `q` | Необязательные поля | Возвращает |
 | --- | --- | --- | --- |
@@ -227,7 +227,7 @@ $ deja "jwt refresh token"
 | `blame` | Путь к файлу (`:line`), коммит или диапазон `rev..rev` | `harness?`, `project?`, `scope?`, `since?`, `limit?`, `all?` | Сессии, атрибуция строк и источник коммитов. |
 | `fix` | Дословный текст ошибки | `scope?`, `limit?` | Команды, сработавшие после такой же ошибки. |
 | `how` | Имя команды или инструмента (напр. `go test`) | `project?`, `scope?`, `limit?` | Наблюдавшиеся в этой среде вызовы и флаги. |
-| `orient` | Пусто или тема проекта | `project?`, `scope?`, `limit?` | Частые команды проекта и активные файлы. |
+| `orient` | Пусто или тема проекта | `project?`, `scope?`, `since?`, `limit?` | Часто используемые команды проекта, активные файлы и повторяющиеся ошибки. |
 | `remember` | Факт или решение | `project?`, `scope?`, `kind?`, `topic?`, `body?`, `tags?` | Сохраняет локальную заметку или карточку команды. |
 | `handoff` | ID сессии, имя агента или пусто для точки остановки | `harness?`, `project?`, `scope?` | Структурированный пакет задачи или активная точка остановки. |
 | `review` | Рабочее дерево, diff или ревизия | `harness?`, `project?`, `scope?`, `limit?` | Прошлые сессии и заметки по изменённым файлам. |
@@ -340,6 +340,12 @@ Claude Code &middot; Codex CLI &middot; Cursor &middot; opencode &middot; Gemini
 | CC Switch | 1-click import (`ccswitch://`) | [Add MCP to CC Switch](ccswitch://v1/import?resource=mcp&apps=claude,codex,gemini,opencode&config=eyJtY3BTZXJ2ZXJzIjp7ImRlamEiOnsiY29tbWFuZCI6Im5weCIsImFyZ3MiOlsiLXkiLCJAdnNodWxjei9kZWphLXZ1Iiwic2VydmUiXX19fQ==) |
 <!-- packages:end -->
 
+**Необязательный recall на каждом ходе для OpenClaw.** OpenClaw 2026.8.1 и новее требуют `hooks.allowConversationAccess` для хука плагина `before_prompt_build`. Это разрешение позволяет deja сопоставлять текущий промпт со своим локальным индексом сессий и передавать модели релевантную историю. Recall при старте сессии работает и без этого разрешения. Чтобы включить, выполните
+
+```sh
+openclaw config set plugins.entries.deja-vu.hooks.allowConversationAccess true
+```
+
 Автономные навыки (`npx skills add https://github.com/vshulcz/deja-vu --skill deja-search`, `openclaw skills install @vshulcz/deja-search`, `hermes skills install vshulcz/deja-vu/skills/deja-search`) используют уже установленный бинарник `deja`.
 
 </details>
@@ -443,4 +449,4 @@ rm -rf ~/.cache/deja ~/.local/share/deja ~/.config/deja
 
 MIT © [Vladislav Shulcz](https://github.com/vshulcz)
 
-<!-- source-sha256: 11d87432eafa0326 -->
+<!-- source-sha256: f32f801141445578 -->

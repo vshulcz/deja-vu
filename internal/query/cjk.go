@@ -134,7 +134,7 @@ func CJKFunctionBigram(tok string) bool {
 	return true
 }
 
-// cjkTechnicalCompounds holds 3- and 4-rune Chinese software engineering
+// cjkTechnicalCompounds holds 3–5 rune Chinese software engineering
 // compounds in Simplified form. Matching folds Traditional runes first so both
 // scripts hit the same table while returning the caller's original script.
 var cjkTechnicalCompounds = map[string]bool{
@@ -166,6 +166,19 @@ var cjkTechnicalCompounds = map[string]bool{
 	"权限校验":  true,
 	"索引重建":  true,
 	"增量索引":  true,
+	"类型检查":  true,
+	"类型错误":  true,
+	"编译错误":  true,
+	"语法错误":  true,
+	"令牌桶":   true,
+	"熔断器":   true,
+	"过滤器":   true,
+	"互斥锁":   true,
+	"读写锁":   true,
+	"分布式锁":  true,
+	"线程安全":  true,
+	"会话记录":  true,
+	"对话记录":  true,
 }
 
 // CJKTechnicalCompounds returns any 3–5 rune Chinese technical compounds

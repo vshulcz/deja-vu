@@ -149,7 +149,7 @@ func TestExperienceCacheWarmedByRebuildAndCarriedByReplacePass(t *testing.T) {
 	}
 
 	scansBeforeWarm := experienceRecordScans.Load()
-	warmedItems, err := ProjectExperience(dir, []string{"projwarm"})
+	warmedItems, err := ProjectExperience(dir, []string{"me/projwarm"})
 	if err != nil {
 		t.Fatalf("ProjectExperience after rebuild: %v", err)
 	}
@@ -198,7 +198,7 @@ func TestExperienceCacheWarmedByRebuildAndCarriedByReplacePass(t *testing.T) {
 	}
 
 	scansBeforeReplace := experienceRecordScans.Load()
-	items, err := ProjectExperience(dir, []string{"projwarm"})
+	items, err := ProjectExperience(dir, []string{"me/projwarm"})
 	if err != nil {
 		t.Fatalf("ProjectExperience: %v", err)
 	}
@@ -229,7 +229,7 @@ func TestExperienceCacheWarmedByRebuildAndCarriedByReplacePass(t *testing.T) {
 		t.Fatalf("Ensure append pass: %v", err)
 	}
 	scansBeforeAppend := experienceRecordScans.Load()
-	itemsAppended, err := ProjectExperience(dir, []string{"projwarm"})
+	itemsAppended, err := ProjectExperience(dir, []string{"me/projwarm"})
 	if err != nil {
 		t.Fatalf("ProjectExperience after append pass: %v", err)
 	}

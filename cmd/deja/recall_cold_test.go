@@ -93,7 +93,7 @@ func TestForkCopiesFromFullMarathonSessionMatchesFull(t *testing.T) {
 		t.Fatal(err)
 	}
 	cwd := "/work/marathon-copy"
-	t0 := time.Date(2026, 9, 20, 8, 0, 0, 0, time.UTC)
+	sessionStart := time.Date(2026, 9, 20, 8, 0, 0, 0, time.UTC)
 	pad := strings.Repeat("alpha-beta-gamma-delta-", 30)
 
 	var srcSB strings.Builder
@@ -106,22 +106,22 @@ func TestForkCopiesFromFullMarathonSessionMatchesFull(t *testing.T) {
 		if i == 139 {
 			a = "Marathon source final settled turn."
 		}
-		appendClaudeTurnJSONL(&srcSB, "m-src", cwd, u, a, t0.Add(time.Duration(i*5)*time.Second))
+		appendClaudeTurnJSONL(&srcSB, "m-src", cwd, u, a, sessionStart.Add(time.Duration(i*5)*time.Second))
 	}
 	// Identical twin and continued copy both share m-src's last turn; copy adds
 	// one later turn so CopyOf(copy, src) holds without holding the reverse.
 	var copySB, twinSB, sibSB strings.Builder
-	lastTS := t0.Add(time.Duration(139*5) * time.Second).Add(time.Second)
+	lastTS := sessionStart.Add(time.Duration(139*5) * time.Second).Add(time.Second)
 	twinSB.WriteString(strings.ReplaceAll(srcSB.String(), `"m-src"`, `"m-twin"`))
 	fmt.Fprintf(&copySB, `{"type":"user","sessionId":"m-copy","timestamp":%q,"cwd":%q,"message":{"role":"user","content":"initial prompt"}}`+"\n",
-		t0.Format(time.RFC3339Nano), cwd)
+		sessionStart.Format(time.RFC3339Nano), cwd)
 	fmt.Fprintf(&copySB, `{"type":"assistant","sessionId":"m-copy","timestamp":%q,"cwd":%q,"message":{"role":"assistant","content":"Marathon source final settled turn."}}`+"\n",
 		lastTS.Format(time.RFC3339Nano), cwd)
 	fmt.Fprintf(&copySB, `{"type":"user","sessionId":"m-copy","timestamp":%q,"cwd":%q,"message":{"role":"user","content":"follow up on forked branch"}}`+"\n",
 		lastTS.Add(10*time.Second).Format(time.RFC3339Nano), cwd)
 	fmt.Fprintf(&copySB, `{"type":"assistant","sessionId":"m-copy","timestamp":%q,"cwd":%q,"message":{"role":"assistant","content":"Continued work on copied branch."}}`+"\n",
 		lastTS.Add(11*time.Second).Format(time.RFC3339Nano), cwd)
-	appendClaudeTurnJSONL(&sibSB, "m-sib", cwd, "unrelated sibling session", "Sibling session finished.", t0)
+	appendClaudeTurnJSONL(&sibSB, "m-sib", cwd, "unrelated sibling session", "Sibling session finished.", sessionStart)
 
 	for name, body := range map[string]string{
 		"m-src.jsonl":  srcSB.String(),
@@ -160,9 +160,9 @@ func TestForkCopiesFromFullMarathonSessionMatchesFull(t *testing.T) {
 	// Simulate search hits carrying only one early matched turn so copySourcesAmong
 	// must reload full/bounded records via forkCopiesFromFull.
 	partial := []model.Session{
-		{Harness: "claude", ID: "m-src", Started: t0},
-		{Harness: "claude", ID: "m-copy", Started: t0},
-		{Harness: "claude", ID: "m-sib", Started: t0},
+		{Harness: "claude", ID: "m-src", Started: sessionStart},
+		{Harness: "claude", ID: "m-copy", Started: sessionStart},
+		{Harness: "claude", ID: "m-sib", Started: sessionStart},
 	}
 	wantMap := copySourcesAmong(dir, partial, func(src, c int, _ bool) bool { return src != c }, nil, nil)
 	if wantMap[1] != 0 {
@@ -200,7 +200,7 @@ func TestRecallConclusionLinesMarathonSessionBoundsDecode(t *testing.T) {
 		t.Fatal(err)
 	}
 	cwd := "/work/marathon-recall"
-	t0 := time.Date(2026, 9, 20, 10, 0, 0, 0, time.UTC)
+	sessionStart := time.Date(2026, 9, 20, 10, 0, 0, 0, time.UTC)
 	pad := strings.Repeat("socket-retry-padding-", 35)
 
 	var sb strings.Builder
@@ -208,7 +208,7 @@ func TestRecallConclusionLinesMarathonSessionBoundsDecode(t *testing.T) {
 	// Use varied per-turn tokens so records.bin exceeds the three 4 KB fingerprint
 	// windows, keeping turn 40 cleanly outside all fingerprint spans.
 	for i := range 140 {
-		ts := t0.Add(time.Duration(i*5) * time.Second)
+		ts := sessionStart.Add(time.Duration(i*5) * time.Second)
 		switch i {
 		case 5:
 			// Query hits the user message; the conclusion sits only in the unquoted assistant reply.
@@ -290,12 +290,12 @@ func TestAttachAnswersMarathonSkipsMiddleInflation(t *testing.T) {
 		t.Fatal(err)
 	}
 	cwd := "/work/marathon-attach"
-	t0 := time.Date(2026, 9, 21, 10, 0, 0, 0, time.UTC)
+	sessionStart := time.Date(2026, 9, 21, 10, 0, 0, 0, time.UTC)
 	pad := strings.Repeat("socket-retry-padding-", 35)
 
 	var sb strings.Builder
 	for i := range 150 {
-		ts := t0.Add(time.Duration(i*5) * time.Second)
+		ts := sessionStart.Add(time.Duration(i*5) * time.Second)
 		switch i {
 		case 5:
 			appendClaudeTurnJSONL(&sb, "m-ans", cwd,
@@ -333,7 +333,7 @@ func TestAttachAnswersMarathonSkipsMiddleInflation(t *testing.T) {
 	appendClaudeTurnJSONL(&tailSB, "m-ans", cwd,
 		"follow up after preallocating",
 		"Ring remained steady under load.",
-		t0.Add(150*5*time.Second))
+		sessionStart.Add(150*5*time.Second))
 	f, err := os.OpenFile(ansPath, os.O_APPEND|os.O_WRONLY, 0o600)
 	if err != nil {
 		t.Fatal(err)
@@ -346,7 +346,7 @@ func TestAttachAnswersMarathonSkipsMiddleInflation(t *testing.T) {
 		t.Fatal(cerr)
 	}
 	var otherSB strings.Builder
-	appendClaudeTurnJSONL(&otherSB, "m-tail", cwd, "ping tail session", "pong tail", t0.Add(151*5*time.Second))
+	appendClaudeTurnJSONL(&otherSB, "m-tail", cwd, "ping tail session", "pong tail", sessionStart.Add(151*5*time.Second))
 	if werr := os.WriteFile(filepath.Join(slugDir, "m-tail.jsonl"), []byte(otherSB.String()), 0o600); werr != nil {
 		t.Fatal(werr)
 	}
@@ -364,7 +364,7 @@ func TestAttachAnswersMarathonSkipsMiddleInflation(t *testing.T) {
 				ID:      "m-ans",
 				Held:    held,
 				Messages: []model.Message{
-					{Role: "user", Text: "investigate quokkaring buffer starvation", Time: t0.Add(5 * 5 * time.Second)},
+					{Role: "user", Text: "investigate quokkaring buffer starvation", Time: sessionStart.Add(5 * 5 * time.Second)},
 				},
 			},
 			Snippets: []string{"investigate quokkaring buffer starvation"},

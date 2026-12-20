@@ -194,7 +194,7 @@ $ deja "jwt refresh token"
 | --- | --- |
 | `deja ctx <query>` | Markdown-Digest mit geänderten Code-Spans für Prompt-Injektion. |
 | `deja recall <words>` | Dieselbe ~4-KB-Snippet-Seite wie im MCP-`recall`-Modus (`DEJA_RECALL_GLOBAL=1` entfernt Projektgewichtung). |
-| `deja orient` | Kürzlich ausgeführte Befehle und geänderte Dateien im aktuellen Projekt. |
+| `deja orient` | Zeigt die letzten Befehle, betroffene Dateien und wiederkehrende Fehler. Mit `--since 7d --json` erhalten Sie die Ergebnisse der letzten sieben Tage mit Verweisen auf die jeweiligen Sessions. |
 | `deja resume <id>` | Session im nativen Agenten wieder öffnen (`--app` öffnet Codex Desktop). |
 | `deja restore <path>` | Überschriebenen, uncommitteten `old_string`-Edit-Span wiederherstellen, ohne automatisch zu überschreiben. |
 | `deja remember "<fact>"` | Dauerhafte lokale Notiz oder Team-Karte speichern (`--scope`, `--kind`, `--topic`, `--tag`, `--project`). |
@@ -218,7 +218,7 @@ Referenz: [CLI-Befehle](https://vshulcz.github.io/deja-vu/guide/commands.html) �
 
 | Tool | Argumente | Rückgabe |
 | --- | --- | --- |
-| `deja` | `mode`, `q`, `scope?`, `kind?`, `topic?`, `body?`, `harness?`, `project?`, `limit?` | Modus-spezifische, größenbegrenzte Nutzlast. |
+| `deja` | `mode`, `q`, `scope?`, `kind?`, `topic?`, `body?`, `harness?`, `project?`, `since?`, `limit?` | Modus-spezifische, größenbegrenzte Nutzlast. |
 
 | Modus | `q` | Optionale Args | Rückgabe |
 | --- | --- | --- | --- |
@@ -227,7 +227,7 @@ Referenz: [CLI-Befehle](https://vshulcz.github.io/deja-vu/guide/commands.html) �
 | `blame` | Dateipfad (optional `:line`), Commit oder `rev..rev`-Bereich | `harness?`, `project?`, `scope?`, `since?`, `limit?`, `all?` | Sessions, Zeilenzuordnung oder Commit-Herkunft. |
 | `fix` | Exakte Fehlermeldung | `scope?`, `limit?` | Erfolgreiche Kommandos nach derselben Fehlermeldung. |
 | `how` | Befehls- oder Tool-Name (z. B. `go test`) | `project?`, `scope?`, `limit?` | Hier beobachtete Aufrufe und Flags. |
-| `orient` | Leer oder Projektthema | `project?`, `scope?`, `limit?` | Häufige Projektbefehle und aktive Dateien. |
+| `orient` | Leer oder Projektthema | `project?`, `scope?`, `since?`, `limit?` | Häufige Projektbefehle, aktive Dateien und wiederkehrende Fehler. |
 | `remember` | Fakt oder Entscheidung | `project?`, `scope?`, `kind?`, `topic?`, `body?`, `tags?` | Speichert eine lokale Notiz oder Team-Karte. |
 | `handoff` | Session-ID, Agentenname oder leer für Stopppunkt | `harness?`, `project?`, `scope?` | Strukturiertes Aufgabenpaket oder aktueller Projekt-Stopppunkt. |
 | `review` | Arbeitsbaum, Diff oder Revision | `harness?`, `project?`, `scope?`, `limit?` | Frühere Sessions und Notizen zu geänderten Dateien. |
@@ -340,6 +340,12 @@ Claude Code &middot; Codex CLI &middot; Cursor &middot; opencode &middot; Gemini
 | CC Switch | 1-click import (`ccswitch://`) | [Add MCP to CC Switch](ccswitch://v1/import?resource=mcp&apps=claude,codex,gemini,opencode&config=eyJtY3BTZXJ2ZXJzIjp7ImRlamEiOnsiY29tbWFuZCI6Im5weCIsImFyZ3MiOlsiLXkiLCJAdnNodWxjei9kZWphLXZ1Iiwic2VydmUiXX19fQ==) |
 <!-- packages:end -->
 
+**Optionaler Recall pro Turn für OpenClaw.** OpenClaw 2026.8.1 und neuer verlangen `hooks.allowConversationAccess` für den `before_prompt_build`-Hook des Plugins. Diese Berechtigung lässt deja den aktuellen Prompt mit seinem lokalen Sitzungsindex abgleichen und dem Modell relevanten Verlauf liefern. Recall beim Sitzungsstart funktioniert ohne diese Berechtigung. Zum Aktivieren ausführen:
+
+```sh
+openclaw config set plugins.entries.deja-vu.hooks.allowConversationAccess true
+```
+
 Eigenständige Agent-Skills (`npx skills add https://github.com/vshulcz/deja-vu --skill deja-search`, `openclaw skills install @vshulcz/deja-search`, `hermes skills install vshulcz/deja-vu/skills/deja-search`) nutzen das installierte `deja`-Binary.
 
 </details>
@@ -443,4 +449,4 @@ Fehler bitte in [GitHub Issues](https://github.com/vshulcz/deja-vu/issues) melde
 
 MIT © [Vladislav Shulcz](https://github.com/vshulcz)
 
-<!-- source-sha256: 11d87432eafa0326 -->
+<!-- source-sha256: f32f801141445578 -->

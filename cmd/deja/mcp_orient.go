@@ -51,6 +51,7 @@ const (
 )
 
 type orientResult struct {
+	Evidence     orientEvidence
 	Where        string
 	Body         string
 	Count        int
@@ -60,7 +61,7 @@ type orientResult struct {
 	RecoveryOnly bool
 }
 
-func collectOrient(dir, cwd, project string, limit int, activation, recoveryText, deferredText string) (orientResult, error) {
+func collectOrient(dir, cwd, project string, limit int, since time.Duration, activation, recoveryText, deferredText string) (orientResult, error) {
 	if limit <= 0 {
 		limit = orientCommandsShown
 	}
@@ -70,7 +71,8 @@ func collectOrient(dir, cwd, project string, limit int, activation, recoveryText
 		Activation: activation,
 	})
 	scope := resolvedScope.Projects
-	cmds, hidden, ignored, err := howEntries(dir, nil, scope, activation)
+	history := newOrientHistory(dir, scope, activation, since)
+	cmds, hidden, ignored, _, err := scanHowEntries(dir, nil, scope, false, activation, history)
 	if err != nil {
 		return orientResult{}, err
 	}
@@ -81,12 +83,14 @@ func collectOrient(dir, cwd, project string, limit int, activation, recoveryText
 			cwd = ""
 		}
 	}
-	files := orientFiles(dir, scope, cwd)
+	files := orientFilesForMetas(dir, scope, cwd, false, history.metas)
+	fixes := orientFixes(dir, scope, cwd, activation, history)
+	evidence := history.evidence(dir, limit)
 	where := resolvedScope.Name()
 	if where == "" {
 		where = "this machine"
 	}
-	if len(cmds) == 0 && len(files) == 0 {
+	if len(cmds) == 0 && len(files) == 0 && len(evidence.OpenFriction) == 0 && len(fixes) == 0 {
 		if recoveryText != "" || deferredText != "" {
 			var b strings.Builder
 			if recoveryText != "" {
@@ -102,23 +106,25 @@ func collectOrient(dir, cwd, project string, limit int, activation, recoveryText
 				Hidden:       hidden,
 				Ignored:      ignored,
 				RecoveryOnly: true,
+				Evidence:     evidence,
 			}, nil
 		}
 		return orientResult{
 			Where:        where,
 			Hidden:       hidden,
 			Ignored:      ignored,
-			SessionCount: orientSessionCount(dir, scope),
+			SessionCount: len(history.metas),
+			Evidence:     evidence,
 		}, nil
 	}
-	coupled := orientCoChangePairs(dir, scope, cwd, files, activation)
-	fixes := orientProjectFixes(dir, scope, cwd, activation)
-	corrections := orientProjectCorrections(dir, scope, activation)
-	body, count := renderOrientBody(where, recoveryText, deferredText, cmds, files, limit, coupled, fixes, corrections)
+	coupled := orientPairsForMetas(dir, scope, cwd, files, activation, history.metas)
+	corrections := orientCorrectionsForMetas(dir, scope, activation, history.metas, history.cutoff)
+	body, count := renderOrientBody(where, recoveryText, deferredText, cmds, files, limit, coupled, fixes, corrections, evidence.OpenFriction)
 	return orientResult{
-		Where: where,
-		Body:  body,
-		Count: count,
+		Where:    where,
+		Evidence: evidence,
+		Body:     body,
+		Count:    count,
 	}, nil
 }
 
@@ -136,6 +142,13 @@ func mcpOrientScoped(dir, name string, raw json.RawMessage) (string, int, []stri
 	readScope, err := parseReadScope(a.Scope)
 	if err != nil {
 		return "", 0, nil, nil, asArgError(err)
+	}
+	var since time.Duration
+	if a.Since != "" {
+		since, err = parseDur(a.Since)
+		if err != nil {
+			return "", 0, nil, nil, asArgError(err)
+		}
 	}
 	limit := int(a.Limit)
 	if limit <= 0 {
@@ -201,7 +214,7 @@ func mcpOrientScoped(dir, name string, raw json.RawMessage) (string, int, []stri
 	}
 	recoveryText := strings.TrimSpace(compBuf.String())
 
-	res, err := collectOrient(dir, cwd, a.Project, limit, policy.ActivationMCP, recoveryText, deferredText)
+	res, err := collectOrient(dir, cwd, a.Project, limit, since, policy.ActivationMCP, recoveryText, deferredText)
 	if err != nil {
 		return "", 0, nil, nil, err
 	}
@@ -221,6 +234,9 @@ func mcpOrientScoped(dir, name string, raw json.RawMessage) (string, int, []stri
 		if res.SessionCount > 0 {
 			return fmt.Sprintf("%s worked in %s, but no command or file repeats across them. Recall with project %q reads what they said.", pluralSessions(res.SessionCount), res.Where, res.Where), 0, nil, nil, nil
 		}
+		if since > 0 {
+			return orientEmptyWindow(res.Where), 0, nil, nil, nil
+		}
 		return fmt.Sprintf("No past session on this machine worked in %s.", res.Where) + emptyStoreNote(dir), 0, nil, nil, nil
 	}
 	if len(teamHits) > 0 {
@@ -230,7 +246,7 @@ func mcpOrientScoped(dir, name string, raw json.RawMessage) (string, int, []stri
 	return frameRecall(res.Body), res.Count, nil, nil, nil
 }
 
-func renderOrientBody(where, recoveryText, deferredText string, cmds []howEntry, files []orientFile, limit int, coupled, fixes, corrections []string) (string, int) {
+func renderOrientBody(where, recoveryText, deferredText string, cmds []howEntry, files []orientFile, limit int, coupled, fixes, corrections []string, friction []orientItem) (string, int) {
 	var b strings.Builder
 	if recoveryText != "" {
 		b.WriteString(recoveryText + "\n\n")
@@ -270,6 +286,12 @@ func renderOrientBody(where, recoveryText, deferredText string, cmds []howEntry,
 			fmt.Fprintf(&b, "- %s\n", pair)
 		}
 	}
+	if len(friction) > 0 {
+		fmt.Fprintln(&b, "recurring errors here:")
+		for _, wall := range friction {
+			fmt.Fprintf(&b, "- %s · %s · session %s\n", wall.Text, pluralSessions(wall.Sessions), search.SafeLine(wall.SessionID))
+		}
+	}
 	if len(fixes) > 0 {
 		fmt.Fprintln(&b, "known traps and verified fixes here:")
 		for i, fx := range fixes {
@@ -291,7 +313,7 @@ func renderOrientBody(where, recoveryText, deferredText string, cmds []howEntry,
 	if len(cmds) > 0 || len(files) > 0 {
 		fmt.Fprint(&b, "This is what was done here before, not a rule — check a command still fits before running it.")
 	}
-	return strings.TrimSpace(b.String()), len(cmds) + len(files) + len(coupled) + len(fixes) + len(corrections)
+	return strings.TrimSpace(b.String()), len(cmds) + len(files) + len(coupled) + len(fixes) + len(corrections) + len(friction)
 }
 
 func orientClientAllowsCWD(pol policy.Policy, cwd string) bool {
@@ -685,6 +707,10 @@ func orientFilesWithTree(dir string, projects []string, cwd string, useHookTree 
 	if err != nil {
 		return nil
 	}
+	return orientFilesForMetas(dir, projects, cwd, useHookTree, metas)
+}
+
+func orientFilesForMetas(dir string, projects []string, cwd string, useHookTree bool, metas []index.SessionMeta) []orientFile {
 	pol := policy.Load()
 	type acc struct {
 		sessions int
@@ -959,6 +985,10 @@ func orientCoChangePairs(dir string, projects []string, cwd string, files []orie
 	if err != nil {
 		return nil
 	}
+	return orientPairsForMetas(dir, projects, cwd, files, activation, metas)
+}
+
+func orientPairsForMetas(dir string, projects []string, cwd string, files []orientFile, activation string, metas []index.SessionMeta) []string {
 	pol := policy.Load()
 	if cwd == "" {
 		cwd = howCwd()
@@ -1075,9 +1105,20 @@ func orientCoChangePairs(dir string, projects []string, cwd string, files []orie
 // orientProjectFixes returns confirmed (non-candidate) error->fix pairs mined
 // from past sessions in this project, newest first.
 func orientProjectFixes(dir string, projects []string, cwd, activation string) []string {
+	return orientFixes(dir, projects, cwd, activation, nil)
+}
+
+func orientFixes(dir string, projects []string, cwd, activation string, history *orientHistory) []string {
 	pol := policy.Load()
 	var pairs []index.FixPair
 	for _, p := range index.ReadFixes(dir) {
+		if history != nil {
+			session := history.sessions[p.Key]
+			p.When = orientEventTime(p.When, session.updated)
+			if session.id == "" || p.When.Before(history.cutoff) {
+				continue
+			}
+		}
 		if p.Candidate {
 			continue
 		}
@@ -1151,7 +1192,11 @@ func orientProjectFixes(dir string, projects []string, cwd, activation string) [
 			continue
 		}
 		seen[errText] = true
-		out = append(out, "`"+errText+"` → "+remedy)
+		line := "`" + errText + "` → " + remedy
+		out = append(out, line)
+		if history != nil {
+			history.fixes = append(history.fixes, orientItem{SessionID: history.sessions[p.Key].id, Text: line, When: p.When})
+		}
 	}
 	return out
 }
@@ -1162,6 +1207,13 @@ func orientProjectCorrections(dir string, projects []string, activation string) 
 	}
 	metas, err := index.AllMeta(dir)
 	if err != nil || len(metas) == 0 {
+		return nil
+	}
+	return orientCorrectionsForMetas(dir, projects, activation, metas, time.Time{})
+}
+
+func orientCorrectionsForMetas(dir string, projects []string, activation string, metas []index.SessionMeta, cutoff time.Time) []string {
+	if len(projects) == 0 {
 		return nil
 	}
 	pol := policy.Load()
@@ -1195,7 +1247,7 @@ func orientProjectCorrections(dir string, projects []string, activation string) 
 	var out []string
 	for _, s := range ss {
 		for i := len(s.Messages) - 1; i >= 1; i-- {
-			if s.Messages[i].Role != "user" {
+			if s.Messages[i].Role != "user" || orientEventTime(s.Messages[i].Time, s.Updated).Before(cutoff) {
 				continue
 			}
 			prevAgent := false
