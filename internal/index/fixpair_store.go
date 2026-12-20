@@ -780,6 +780,12 @@ func RecurringFixes(dir string, cutoff time.Time, eligible func(SessionMeta) boo
 		seen map[string]bool
 	}
 	groups := map[identity]*group{}
+	// Date undated tool rows before sorting so the newest session leads each group.
+	for i := range raw {
+		if raw[i].When.IsZero() {
+			raw[i].When = m.Sessions[raw[i].Key].Updated
+		}
+	}
 	slices.SortStableFunc(raw, func(a, b FixPair) int {
 		return cmp.Or(b.When.Compare(a.When), strings.Compare(a.Key, b.Key),
 			cmp.Compare(a.Sig, b.Sig), strings.Compare(a.Command, b.Command))

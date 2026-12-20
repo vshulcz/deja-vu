@@ -275,6 +275,9 @@ func collectRuleCandidates(dir string, since time.Duration, limit int, scope []s
 		if x == "" || strings.HasPrefix(x, "!") || pseudoUserRe.MatchString(x) {
 			return
 		}
+		if r.Time.IsZero() {
+			r.Time = meta.Updated
+		}
 		// The first thing the user says opens the session; it can say "don't"
 		// without correcting anything, because nothing has been done yet.
 		if st.seenUser && st.afterTurn && isCorrection(x) && (cutoff.IsZero() || !r.Time.Before(cutoff)) {

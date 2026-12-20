@@ -6,10 +6,31 @@
   <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/"></link>
   <link rel="self" type="application/atom+xml" href="https://vshulcz.github.io/deja-vu/feed.xml"></link>
   <link rel="hub" href="https://pubsubhubbub.appspot.com/"></link>
-  <updated>2026-12-19T00:00:00Z</updated>
+  <updated>2026-12-20T00:00:00Z</updated>
   <author>
     <name>vshulcz</name>
   </author>
+  <entry>
+    <title>deja CLI reference: search, recall, blame, stats — deja-vu</title>
+    <id>https://vshulcz.github.io/deja-vu/guide/commands.html</id>
+    <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/commands.html"></link>
+    <updated>2026-12-20T00:00:00Z</updated>
+    <summary>Every deja subcommand: search, ctx, blame, fix, how, orient, review, secrets, remember, forget, stats, last, install, embed, sync, doctor, bench and update.</summary>
+  </entry>
+  <entry>
+    <title>Quick Start: Local Memory for Coding Agents — deja-vu</title>
+    <id>https://vshulcz.github.io/deja-vu/guide/getting-started.html</id>
+    <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/getting-started.html"></link>
+    <updated>2026-12-20T00:00:00Z</updated>
+    <summary>Install deja and index your coding-agent history in one command, then search it and wire it into your agents over MCP.</summary>
+  </entry>
+  <entry>
+    <title>CLAUDE.md, AGENTS.md, GEMINI.md: one rules file — deja-vu</title>
+    <id>https://vshulcz.github.io/deja-vu/guide/one-rules-file.html</id>
+    <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/one-rules-file.html"></link>
+    <updated>2026-12-20T00:00:00Z</updated>
+    <summary>Claude Code reads CLAUDE.md, Codex AGENTS.md, Gemini GEMINI.md. Share one file in a repo, and keep your own rules in step across agents with deja rules sync.</summary>
+  </entry>
   <entry>
     <title>deja-vu — Local Memory for Claude Code, Codex &amp; Cursor</title>
     <id>https://vshulcz.github.io/deja-vu/</id>
@@ -79,13 +100,6 @@
     <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/codex-memories-config.html"></link>
     <updated>2026-12-19T00:00:00Z</updated>
     <summary>Configure Codex CLI with ~/.codex/config.toml MCP, AGENTS.md 32 KiB limit context, features.memories comparison, and ~/.codex/hooks.json /hooks approval.</summary>
-  </entry>
-  <entry>
-    <title>deja CLI reference: search, recall, blame, stats — deja-vu</title>
-    <id>https://vshulcz.github.io/deja-vu/guide/commands.html</id>
-    <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/commands.html"></link>
-    <updated>2026-12-19T00:00:00Z</updated>
-    <summary>Every deja subcommand: search, ctx, blame, fix, how, orient, review, secrets, remember, forget, stats, last, install, embed, sync, doctor, bench and update.</summary>
   </entry>
   <entry>
     <title>Compare Claude Code, Codex and Cursor memory — deja-vu</title>
@@ -207,13 +221,6 @@
     <summary>How to export a conversation from Claude Code, Codex, Cursor or opencode — as markdown, as JSON, or as one local HTML page.</summary>
   </entry>
   <entry>
-    <title>Quick Start: Local Memory for Coding Agents — deja-vu</title>
-    <id>https://vshulcz.github.io/deja-vu/guide/getting-started.html</id>
-    <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/getting-started.html"></link>
-    <updated>2026-12-19T00:00:00Z</updated>
-    <summary>Install deja and index your coding-agent history in one command, then search it and wire it into your agents over MCP.</summary>
-  </entry>
-  <entry>
     <title>Claude Code, Codex, Cursor and 52 more agents — deja-vu</title>
     <id>https://vshulcz.github.io/deja-vu/guide/harnesses.html</id>
     <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/harnesses.html"></link>
@@ -282,12 +289,5 @@
     <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/memory-for-claw-code.html"></link>
     <updated>2026-12-19T00:00:00Z</updated>
     <summary>Claw Code writes session logs under ~/.claw/sessions and cannot search old runs. deja indexes them locally alongside the other fifty-four agents.</summary>
-  </entry>
-  <entry>
-    <title>Add memory to Cline: every agent&#39;s sessions — deja-vu</title>
-    <id>https://vshulcz.github.io/deja-vu/guide/memory-for-cline.html</id>
-    <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/memory-for-cline.html"></link>
-    <updated>2026-12-19T00:00:00Z</updated>
-    <summary>Cline&#39;s hook files cannot carry context, so deja comes as a plugin: a rule resolved as instructions are built, a message builder, runtime hooks and /deja.</summary>
   </entry>
 </feed>

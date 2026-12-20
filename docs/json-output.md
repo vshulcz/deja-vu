@@ -1264,8 +1264,8 @@ Use `harness` and the full `session_id` together to identify a session.
 - `fix` requires the same error signature and command remedy in at least two
   distinct sessions of one project. `command` shows a past workaround and
   `failed` gives the failing command when recorded. Neither is executed.
-- `gotcha` requires an unresolved error signature in at least three distinct
-  sessions. A settled error can reopen when a newer session encounters it.
+- `gotcha` requires an error signature in at least three distinct
+  sessions.
 
 For both operational kinds, `sessions` lists the `session_count` distinct
 citations newest first. The row repeats the newest citation and its date.

@@ -162,3 +162,42 @@ func TestRulesCandidatesLimitBreaksTiesBySessionAndHarness(t *testing.T) {
 		t.Fatalf("unexpected tie order: %+v", got)
 	}
 }
+
+func TestRulesCandidatesUndatedEvents(t *testing.T) {
+	candidateEnv(t)
+	const rel = "-home-u-proj"
+	const cwd = "/home/u/proj"
+	now := time.Now().Add(-time.Hour).Truncate(time.Second)
+	for i, id := range []string{"first", "second"} {
+		path := filepath.Join(os.Getenv("DEJA_CLAUDE_ROOT"), rel, id+".jsonl")
+		at := now.Add(time.Duration(i) * time.Minute)
+		writeClaudeFixture(t, path, id, []string{
+			fixtureRow(id, "user", at.UTC().Format(time.RFC3339), cwd, "lint the shell scripts"),
+			fixtureToolUse(id, "", cwd, "1", "shellcheck scripts/*.sh"),
+			fixtureToolResult(id, "", cwd, "1", "zsh:1: command not found: shellcheck", true),
+			fixtureToolUse(id, "", cwd, "2", "brew install shellcheck"),
+			fixtureToolResult(id, "", cwd, "2", "==> Pouring shellcheck", false),
+		})
+	}
+	writeClaudeFixture(t, filepath.Join(os.Getenv("DEJA_CLAUDE_ROOT"), rel, "dialogue.jsonl"), "dialogue", []string{
+		fixtureRow("dialogue", "user", now.Add(2*time.Minute).UTC().Format(time.RFC3339), cwd, "run the tests"),
+		fixtureRow("dialogue", "assistant", "", cwd, "Skipped the race detector."),
+		fixtureRow("dialogue", "user", "", cwd, "no, always run the race detector"),
+	})
+	seedCandidateSession(t, rel, "older", now.Add(-10*24*time.Hour),
+		candidateTurn{"user", "run the tests"}, candidateTurn{"assistant", "Skipped the race detector."},
+		candidateTurn{"user", "no, always run the integration suite"})
+	got := runCandidatesJSON(t, "--since", "1d")
+	if len(got) != 2 {
+		t.Fatalf("recent candidates = %+v", got)
+	}
+	if fix := got[0]; fix.Kind != "fix" || fix.SessionID != "second" || fix.Date != now.Add(time.Minute).Format(time.DateOnly) {
+		t.Errorf("recent fix = %+v", fix)
+	}
+	if rule := got[1]; rule.Kind != "rule" || rule.SessionID != "dialogue" || rule.Date != now.Add(2*time.Minute).Format(time.DateOnly) {
+		t.Errorf("recent correction = %+v", rule)
+	}
+	if latest := runCandidatesJSON(t, "--limit", "1"); len(latest) != 1 || latest[0].SessionID != "dialogue" {
+		t.Errorf("latest = %+v", latest)
+	}
+}
