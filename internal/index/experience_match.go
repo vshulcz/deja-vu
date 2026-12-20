@@ -829,7 +829,9 @@ func isPivotCandidateToken(tok string, quoted bool) bool {
 			return false
 		}
 		folded := cjkfold.String(tok)
-		if query.CJKFunctionBigram(folded) || isAllHiragana(folded) {
+		// 一个 / 一块 count something; revert 一个 commit made 一个 the
+		// abandoned approach.
+		if (!quoted && (folded == "一个" || folded == "一块")) || query.CJKFunctionBigram(folded) || isAllHiragana(folded) {
 			return false
 		}
 		return true

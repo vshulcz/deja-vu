@@ -62,15 +62,6 @@ var (
 	// RU: "перешли на / используем <new> вместо <old>"
 	reExpPivotRUInstead = regexp.MustCompile(`(?i)(?:используем|перешли\s+на|бер[её]м|выбрали|лучше\s+взять)\s+(` + expTokenExpr + `)\s+вместо\s+(` + expTokenExpr + `)`)
 
-	// ZH has no 删除 / 移除 / 停用: they name what was done to a thing, not an
-	// approach given up. 已删除旧英文版本, 停用成员会退出登录 and 移除表格的分页属性
-	// were each an abandoned "approach", and on one machine's sessions they were
-	// two thirds of the Chinese ones; "removed X" in English names an identifier.
-	// ZH (matched after cjkfold.String): 放弃使用/弃用/不要用 <old> [，改用/换成 <new>], 用 <new> 替代/代替 <old>, 将 <old> 替换为 <new>.
-	reExpPivotZHForward = regexp.MustCompile(`(?:不再使用|不要再使用|不再用|不要使用|不要用|别用|放弃使用|放弃了?|弃用了?)\s*(` + zhPivotArgExpr + `)(?:\s*[,，、；;]?\s*(?:改用|换成|改为|切换为|切换到|转为|而用|用)\s*(` + zhPivotArgExpr + `)(?:[,，。；;、\s]|因为|由于|$)|(?:\s*[,，。；;、]|$))`)
-	reExpPivotZHInstead = regexp.MustCompile(`(?:改用|使用|用)\s*(` + zhPivotArgExpr + `)\s*(?:来?(?:替代|代替|取代)|而非|而不是)\s*(` + zhPivotArgExpr + `)(?:[,，。；;、\s]|因为|由于|$)`)
-	reExpPivotZHReplace = regexp.MustCompile(`(?:将|把)\s*(` + zhPivotArgExpr + `)\s*(?:替换为|换成|改为|切换为|切换到)\s*(` + zhPivotArgExpr + `)(?:[,，。；;、\s]|因为|由于|$)`)
-
 	// JA: <old>をやめて/を使わずに [<new>に切り替える], <old>から<new>に移行, <old>の代わりに<new>を使う.
 	reExpPivotJAForward = regexp.MustCompile(`(` + jaNounExpr + `)\s*(?:をやめて|を廃止して|は使わず(?:に)?|を使わず(?:に)?|を使わないで)(?:\s*(` + jaNounExpr + `)\s*(?:に切り替え|に変更|に移行|へ移行|を使う|を使った|にした|にする|を採用))?`)
 	reExpPivotJAFromTo  = regexp.MustCompile(`(` + jaNounExpr + `)から\s*(` + jaNounExpr + `)\s*(?:に切り替え|に変更|に移行|へ移行)`)
@@ -761,12 +752,14 @@ type expPivotSpec struct {
 	re        *regexp.Regexp
 	script    uint8
 	triggers  []string
-	onFold    bool
 	lowGate   bool
 	wordBound bool
 	forward   bool
 	swap      bool
 	trim      func(string) string
+	// match replaces re for a language whose frames need more than one
+	// regexp; it reports pivots itself and returns false to stop.
+	match func(folded string, fn func(forward bool, disp, repl string) bool) bool
 }
 
 var expPivotSpecs = []expPivotSpec{
@@ -800,30 +793,7 @@ var expPivotSpecs = []expPivotSpec{
 		lowGate:  true,
 		swap:     true,
 	},
-	{
-		re:       reExpPivotZHForward,
-		script:   expScriptHan,
-		triggers: []string{"不再", "不要", "别用", "放弃", "弃用"},
-		onFold:   true,
-		forward:  true,
-		trim:     trimZHParticle,
-	},
-	{
-		re:       reExpPivotZHInstead,
-		script:   expScriptHan,
-		triggers: []string{"替代", "代替", "取代", "而非", "而不是"},
-		onFold:   true,
-		swap:     true,
-		trim:     trimZHParticle,
-	},
-	{
-		re:       reExpPivotZHReplace,
-		script:   expScriptHan,
-		triggers: []string{"替换为", "换成", "改为", "切换为", "切换到"},
-		onFold:   true,
-		forward:  true,
-		trim:     trimZHParticle,
-	},
+	{script: expScriptHan, match: matchExpPivotsZH},
 	{
 		re:       reExpPivotJAForward,
 		script:   expScriptKana,
@@ -864,11 +834,9 @@ var expPivotSpecs = []expPivotSpec{
 	},
 }
 
-func matchesPivotGate(sp expPivotSpec, sent, folded, low string) bool {
+func matchesPivotGate(sp expPivotSpec, sent, low string) bool {
 	gateText := sent
-	if sp.onFold {
-		gateText = folded
-	} else if sp.lowGate {
+	if sp.lowGate {
 		gateText = low
 	}
 	if sp.wordBound {
@@ -882,15 +850,17 @@ func matchExpPivots(sent, folded, low string, scripts uint8, fn func(forward boo
 		if scripts&sp.script == 0 {
 			continue
 		}
-		if !matchesPivotGate(sp, sent, folded, low) {
+		if sp.match != nil {
+			if !sp.match(folded, fn) {
+				return
+			}
 			continue
 		}
-		target := sent
-		if sp.onFold {
-			target = folded
+		if !matchesPivotGate(sp, sent, low) {
+			continue
 		}
 		experienceRegexEvals.Add(1)
-		m := sp.re.FindStringSubmatch(target)
+		m := sp.re.FindStringSubmatch(sent)
 		if len(m) == 0 {
 			continue
 		}
@@ -905,10 +875,6 @@ func matchExpPivots(sent, folded, low string, scripts uint8, fn func(forward boo
 				continue
 			}
 			disp, repl = m[1], optSubmatch(m, 2)
-		}
-		// A bare 把/将 X 改为 Y can just assign a field. Require a reason for Chinese labels.
-		if sp.re == reExpPivotZHReplace && strings.Contains(m[0], "改为") && hasUnspacedScript(disp) && !reExpWhyClause.MatchString(folded) {
-			continue
 		}
 		if sp.trim != nil {
 			disp = sp.trim(disp)
