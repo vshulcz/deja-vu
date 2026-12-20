@@ -255,12 +255,12 @@ func howCapNote(found, limit int, raise string) string {
 // asked in one repository it used to answer with another's wrapper, forty runs
 // of `rtk go test ./...` above this repository's own command (#3705).
 func howEntriesWithFallback(dir string, terms []string, projects []string, widen bool, activation string) ([]howEntry, int, int, bool, error) {
-	return scanHowEntries(dir, terms, projects, widen, activation, time.Time{}, nil)
+	return scanHowEntries(dir, terms, projects, widen, activation, nil)
 }
 
 // Collect failures only after all the same visibility checks as the command list.
 // A later successful run of the same command isn't evidence of a failure.
-func scanHowEntries(dir string, terms, projects []string, widen bool, activation string, cutoff time.Time, failed func(index.SessionMeta, index.Record, string)) ([]howEntry, int, int, bool, error) {
+func scanHowEntries(dir string, terms, projects []string, widen bool, activation string, history *orientHistory) ([]howEntry, int, int, bool, error) {
 	pol := policy.Load()
 	excluded := sources.ExcludedHarnesses()
 	lowTerms := make([]string, len(terms))
@@ -334,8 +334,8 @@ func scanHowEntries(dir string, terms, projects []string, widen bool, activation
 				}
 				e.ExitCode = code
 				e.Failures++
-				if failed != nil {
-					failed(meta, r, cmd)
+				if history != nil {
+					history.failed(meta, r, cmd)
 				}
 			}
 		}
@@ -346,8 +346,11 @@ func scanHowEntries(dir string, terms, projects []string, widen bool, activation
 	}
 	scanCommand := func(b *bucket) func(index.SessionMeta, index.Record) {
 		return func(meta index.SessionMeta, r index.Record) {
-			if r.Time.Before(cutoff) {
-				return
+			if history != nil {
+				r.Time = orientEventTime(r.Time, meta.Updated)
+				if r.Time.Before(history.cutoff) {
+					return
+				}
 			}
 			// Without the outcome codex and opencode append: "$ make test  → exit
 			// 2" is the same command as "$ make test", and counting them apart put
@@ -371,7 +374,7 @@ func scanHowEntries(dir string, terms, projects []string, widen bool, activation
 		}
 	}
 	scopedKeep := func(meta index.SessionMeta) bool {
-		if meta.Updated.Before(cutoff) {
+		if history != nil && meta.Updated.Before(history.cutoff) {
 			return false
 		}
 		if len(excluded) > 0 && excluded[strings.ToLower(strings.TrimSpace(meta.Harness))] {

@@ -769,7 +769,10 @@ latest session for each error shared by at least three sessions
 in one project. Both use session update times for the window.
 `recent_fixes` lists verified fixes and `failing_commands` cites the latest
 nonzero exit for each command, even if it succeeded later. These use event
-times. Team knowledge (`team_cards`) is independent of this window and
+times when available, falling back to the session update for undated events.
+The same fallback applies to commands and corrections in the brief. If neither
+time is known, the item has no `when` and is excluded by `--since`.
+Team knowledge (`team_cards`) is independent of this window and
 `--scope team` leaves the four personal history arrays empty.
 
 ## `deja secrets --json`

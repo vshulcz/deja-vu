@@ -72,7 +72,7 @@ func collectOrient(dir, cwd, project string, limit int, since time.Duration, act
 	})
 	scope := resolvedScope.Projects
 	history := newOrientHistory(dir, scope, activation, since)
-	cmds, hidden, ignored, _, err := scanHowEntries(dir, nil, scope, false, activation, history.cutoff, history.failed)
+	cmds, hidden, ignored, _, err := scanHowEntries(dir, nil, scope, false, activation, history)
 	if err != nil {
 		return orientResult{}, err
 	}
@@ -1112,8 +1112,12 @@ func orientFixes(dir string, projects []string, cwd, activation string, history 
 	pol := policy.Load()
 	var pairs []index.FixPair
 	for _, p := range index.ReadFixes(dir) {
-		if history != nil && (p.When.Before(history.cutoff) || history.ids[p.Key] == "") {
-			continue
+		if history != nil {
+			session := history.sessions[p.Key]
+			p.When = orientEventTime(p.When, session.updated)
+			if session.id == "" || p.When.Before(history.cutoff) {
+				continue
+			}
 		}
 		if p.Candidate {
 			continue
@@ -1191,7 +1195,7 @@ func orientFixes(dir string, projects []string, cwd, activation string, history 
 		line := "`" + errText + "` → " + remedy
 		out = append(out, line)
 		if history != nil {
-			history.fixes = append(history.fixes, orientItem{SessionID: history.ids[p.Key], Text: line, When: p.When})
+			history.fixes = append(history.fixes, orientItem{SessionID: history.sessions[p.Key].id, Text: line, When: p.When})
 		}
 	}
 	return out
@@ -1243,7 +1247,7 @@ func orientCorrectionsForMetas(dir string, projects []string, activation string,
 	var out []string
 	for _, s := range ss {
 		for i := len(s.Messages) - 1; i >= 1; i-- {
-			if s.Messages[i].Role != "user" || s.Messages[i].Time.Before(cutoff) {
+			if s.Messages[i].Role != "user" || orientEventTime(s.Messages[i].Time, s.Updated).Before(cutoff) {
 				continue
 			}
 			prevAgent := false

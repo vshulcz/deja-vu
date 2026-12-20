@@ -12,7 +12,7 @@ import (
 type orientItem struct {
 	SessionID string    `json:"session_id"`
 	Text      string    `json:"text"`
-	When      time.Time `json:"when"`
+	When      time.Time `json:"when,omitzero"`
 	Sessions  int       `json:"sessions,omitempty"`
 }
 
@@ -27,18 +27,32 @@ func emptyOrientEvidence() orientEvidence {
 	return orientEvidence{RecentWork: []orientItem{}, OpenFriction: []orientItem{}, RecentFixes: []orientItem{}, FailingCommands: []orientItem{}}
 }
 
+// Some harnesses timestamp the session but omit timestamps on later rows.
+// Use the session update only for undated events, before filtering or ranking.
+func orientEventTime(at, updated time.Time) time.Time {
+	if at.IsZero() {
+		return updated
+	}
+	return at
+}
+
+type orientSession struct {
+	id      string
+	updated time.Time
+}
+
 // Keep the same visible sessions for every section, before ranking or limiting.
 // A project substring may match multiple repositories. Never pool their errors.
 type orientHistory struct {
 	cutoff   time.Time
 	metas    []index.SessionMeta
-	ids      map[string]string
+	sessions map[string]orientSession
 	failures map[string]orientItem
 	fixes    []orientItem
 }
 
 func newOrientHistory(dir string, scope []string, activation string, since time.Duration) *orientHistory {
-	h := &orientHistory{ids: map[string]string{}, failures: map[string]orientItem{}}
+	h := &orientHistory{sessions: map[string]orientSession{}, failures: map[string]orientItem{}}
 	if since > 0 {
 		h.cutoff = time.Now().Add(-since)
 	}
@@ -49,7 +63,7 @@ func newOrientHistory(dir string, scope []string, activation string, since time.
 			continue
 		}
 		h.metas = append(h.metas, m)
-		h.ids[m.Key()] = m.ID
+		h.sessions[m.Key()] = orientSession{id: m.ID, updated: m.Updated}
 	}
 	sort.Slice(h.metas, func(i, j int) bool { return index.NewestFirstMeta(h.metas[i], h.metas[j]) })
 	return h
@@ -57,7 +71,7 @@ func newOrientHistory(dir string, scope []string, activation string, since time.
 
 func (h *orientHistory) failed(m index.SessionMeta, r index.Record, cmd string) {
 	body := orientCommandBody(cmd)
-	if h.ids[m.Key()] == "" || orientEphemeralCommand(body) {
+	if h.sessions[m.Key()].id == "" || orientEphemeralCommand(body) {
 		return
 	}
 	item := orientItem{SessionID: m.ID, Text: search.SafeLine(orientCommand(body)), When: r.Time}
@@ -119,7 +133,7 @@ func (h *orientHistory) friction(dir string, limit int) []orientItem {
 		walls := index.OpenFriction(dir, 0, func(p string) bool { return p == project })
 		for _, wall := range walls {
 			n := counts[project][wall.Hash]
-			if n < index.FrictionMinSessions || h.ids[wall.Sessions[0].Key()] == "" {
+			if n < index.FrictionMinSessions || h.sessions[wall.Sessions[0].Key()].id == "" {
 				continue
 			}
 			items = append(items, orientItem{
