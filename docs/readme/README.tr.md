@@ -341,6 +341,12 @@ Claude Code &middot; Codex CLI &middot; Cursor &middot; opencode &middot; Gemini
 | CC Switch | 1-click import (`ccswitch://`) | [Add MCP to CC Switch](ccswitch://v1/import?resource=mcp&apps=claude,codex,gemini,opencode&config=eyJtY3BTZXJ2ZXJzIjp7ImRlamEiOnsiY29tbWFuZCI6Im5weCIsImFyZ3MiOlsiLXkiLCJAdnNodWxjei9kZWphLXZ1Iiwic2VydmUiXX19fQ==) |
 <!-- packages:end -->
 
+**OpenClaw için isteğe bağlı tur başına hatırlama.** OpenClaw 2026.8.1 ve sonrası, eklentinin `before_prompt_build` hook'u için `hooks.allowConversationAccess` ister. Bu izin, deja'nın geçerli istemi yerel oturum diziniyle eşleştirmesini ve modele ilgili geçmişi sunmasını sağlar. Oturum başlangıcındaki hatırlama bu izin olmadan da çalışır. Etkinleştirmek için şunu çalıştırın:
+
+```sh
+openclaw config set plugins.entries.deja-vu.hooks.allowConversationAccess true
+```
+
 Bağımsız ajan skill'leri (`npx skills add https://github.com/vshulcz/deja-vu --skill deja-search`, `openclaw skills install @vshulcz/deja-search`, `hermes skills install vshulcz/deja-vu/skills/deja-search`) kurulu `deja` ikilisini kullanır.
 
 </details>
@@ -444,4 +450,4 @@ Hata bildirimlerini [GitHub Issues](https://github.com/vshulcz/deja-vu/issues) �
 
 MIT © [Vladislav Shulcz](https://github.com/vshulcz)
 
-<!-- source-sha256: 11d87432eafa0326 -->
+<!-- source-sha256: 94848951dfb6b765 -->

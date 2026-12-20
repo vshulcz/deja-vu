@@ -237,13 +237,17 @@ deja install --auto     # same, plus session-start auto-recall where supported</
 codex  plugin marketplace add https://github.com/vshulcz/deja-vu &amp;&amp; codex plugin add deja-vu@deja-vu
 cursor-agent plugin marketplace add https://github.com/vshulcz/deja-vu
 qwen   extensions install https://github.com/vshulcz/deja-vu
-openclaw plugins install ./deja-vu/claude-plugin
 copilot plugin marketplace add vshulcz/deja-vu &amp;&amp; copilot plugin install deja-vu@deja-vu</pre>
-<div class="note">Qwen and OpenClaw read the Claude plugin format directly, so both install from the one bundle in this repository, which carries the hooks, the <code>/deja</code> command and the MCP server. Cursor's marketplace takes a plugin of its own from <code>cursor-plugin/</code> with the same hooks, server, skill and <code>/deja</code>; it does not carry the binary, so install deja first, and on Windows use <code>deja install cursor-auto</code>. OpenClaw runs hooks only from its own packs — <code>deja install openclaw-auto</code> writes one. Copilot CLI installs the same bundle and takes only the skill from it: no hook runs and no MCP server is configured, so on Copilot use <code>deja install copilot-auto</code>, which writes both. The plugin stands down if <code>deja install</code> already wired the same hooks, so having both does not recall twice.</div>
+<p><b>OpenClaw.</b> Install the native plugin from ClawHub. It includes the deja binary and requires no checkout.</p>
+<pre>openclaw plugins install clawhub:@vshulcz/openclaw-deja</pre>
+<p><b>Optional per-turn recall.</b> OpenClaw 2026.8.1 and later require <code>hooks.allowConversationAccess</code> for the plugin’s <code>before_prompt_build</code> hook. This permission lets deja match the current prompt against its local session index and supply relevant history to the model. Session-start recall works without this permission. To opt in, run</p>
+<pre>openclaw config set plugins.entries.deja-vu.hooks.allowConversationAccess true</pre>
+<p><b>OpenClaw from a local checkout.</b> To install the Claude-compatible bundle instead, run this command from the parent of your <code>deja-vu</code> checkout. The checkout must contain the <code>claude-plugin/</code> directory.</p>
+<pre>openclaw plugins install ./deja-vu/claude-plugin</pre>
+<div class="note">OpenClaw can read the Claude-compatible bundle but runs hooks only from native packs. If you use the local bundle, <code>deja install openclaw-auto</code> writes a native pack. Qwen reads the Claude bundle directly, including the hooks, the <code>/deja</code> command and the MCP server. Cursor's marketplace takes a plugin of its own from <code>cursor-plugin/</code> with the same hooks, server, skill and <code>/deja</code>; it does not carry the binary, so install deja first, and on Windows use <code>deja install cursor-auto</code>. Copilot CLI installs the Claude bundle and takes only the skill from it: no hook runs and no MCP server is configured, so on Copilot use <code>deja install copilot-auto</code>, which writes both. The plugin stands down if <code>deja install</code> already wired the same hooks, so having both does not recall twice.</div>
 <p>These keep their extensions in an ecosystem of their own:</p>
 <pre>opencode plugin add opencode-deja
 dsh plugin --profile web add dsh-deja
-openclaw plugins install clawhub:@vshulcz/openclaw-deja &amp;&amp; openclaw config set plugins.entries.deja-vu.hooks.allowConversationAccess true
 pi install npm:@vshulcz/pi-deja
 hermes plugins install vshulcz/deja-vu/extensions/hermes
 magpie plugin add @vshulcz/magpie-deja

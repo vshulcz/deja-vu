@@ -340,6 +340,12 @@ Claude Code &middot; Codex CLI &middot; Cursor &middot; opencode &middot; Gemini
 | CC Switch | 1-click import (`ccswitch://`) | [Add MCP to CC Switch](ccswitch://v1/import?resource=mcp&apps=claude,codex,gemini,opencode&config=eyJtY3BTZXJ2ZXJzIjp7ImRlamEiOnsiY29tbWFuZCI6Im5weCIsImFyZ3MiOlsiLXkiLCJAdnNodWxjei9kZWphLXZ1Iiwic2VydmUiXX19fQ==) |
 <!-- packages:end -->
 
+**OpenClaw के लिए वैकल्पिक प्रति-टर्न recall.** OpenClaw 2026.8.1 और बाद के संस्करणों में प्लगइन के `before_prompt_build` hook के लिए `hooks.allowConversationAccess` ज़रूरी है। यह अनुमति deja को मौजूदा prompt को उसके लोकल session index से मिलाने और मॉडल को प्रासंगिक इतिहास देने देती है। Session-start recall इस अनुमति के बिना भी काम करता है। चालू करने के लिए चलाएँ
+
+```sh
+openclaw config set plugins.entries.deja-vu.hooks.allowConversationAccess true
+```
+
 स्टैंडअलोन एजेंट skills (`npx skills add https://github.com/vshulcz/deja-vu --skill deja-search`, `openclaw skills install @vshulcz/deja-search`, `hermes skills install vshulcz/deja-vu/skills/deja-search`) इंस्टॉल की गई `deja` बाइनरी का उपयोग करती हैं।
 
 </details>
@@ -443,4 +449,4 @@ PR से पहले `make build test lint` चलाएं; देखें [
 
 MIT © [Vladislav Shulcz](https://github.com/vshulcz)
 
-<!-- source-sha256: 11d87432eafa0326 -->
+<!-- source-sha256: 94848951dfb6b765 -->
