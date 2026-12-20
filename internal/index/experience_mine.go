@@ -1276,7 +1276,7 @@ func extractSessionConcepts(touched []string, ctx *expSessionCtx) []rawConceptEx
 	addConcept := func(c conceptCandidate, gloss string, asciiOnly, definitional bool) {
 		disp := c.token
 		sub := normalizeExpSubject(disp)
-		if sub == "" || !isValidConceptToken(disp, definitional || c.quoted) {
+		if sub == "" || !isValidConceptToken(disp, definitional || c.quotedOrCurated) {
 			return
 		}
 		cur := bySub[sub]
