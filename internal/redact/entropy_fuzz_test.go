@@ -60,6 +60,7 @@ func TestRedactEntropyPreservesRelativeAndWindowsPaths(t *testing.T) {
 		"internal/redact/entropy.go",
 		"internal/Redact/EntropyScanner/Check.go",
 		"src/Components/UserProfileCard/Index.tsx",
+		"src/Components/UserProfileCard/README",
 		`C:\Users\alex\repo\file.go`,
 		`C:\Users\Alex\Projects\MyApp\Internal\Config.go`,
 		`\\fileserver\share\Projects\MyApp\Config.go`,
@@ -78,6 +79,8 @@ func TestRedactEntropyPreservesRelativeAndWindowsPaths(t *testing.T) {
 	nonPaths := []string{
 		"https://user:aB3dEf9hIjKlMnOpQrStUvWx@example.com/path",
 		"dGhpcy9pcy9hL2Jsb2IvY29udGVudA==",
+		"dGhpcy9pcy9hL2Jsb2IvY29udGVudA12",
+		"aB3dE6gH/9jK2mN5/pQ8rS1tU4vW7yZ0",
 		"aB3dEf9h+IjKlMnOp/QrStUvWxYz",
 		"/etc/key=aB3dEf9hIjKlMnOpQrStUvWxYz012345",
 		`C:\single`,
@@ -87,6 +90,16 @@ func TestRedactEntropyPreservesRelativeAndWindowsPaths(t *testing.T) {
 	for _, tok := range nonPaths {
 		if looksLikePath(tok) {
 			t.Errorf("looksLikePath(%q) = true, want false", tok)
+		}
+	}
+
+	for _, secret := range []string{
+		"SOME_VAR=xK9mPqR2/vL8nWz4y/B7cDfG1hJ5kM3pQ6",
+		"INTERNAL_KEY=aB3dE6gH/9jK2mN5/pQ8rS1tU4vW7yZ0",
+	} {
+		got, counts := TextKinds(secret, map[string]bool{"entropy": true})
+		if counts["entropy"] == 0 || !strings.Contains(got, "[redacted:entropy]") {
+			t.Errorf("slash-heavy secret %q was not redacted: %q (counts=%v)", secret, got, counts)
 		}
 	}
 }

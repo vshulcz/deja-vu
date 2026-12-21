@@ -87,8 +87,58 @@ func looksLikePath(tok string) bool {
 		return true
 	}
 	// Unrooted relative path (e.g. internal/redact/entropy.go): require no '+'
-	// so base64 blobs with slashes are not mistaken for paths.
-	return !strings.ContainsRune(tok, '+')
+	// and a path cue (a file extension on the final segment, or lowercase
+	// directory segments without high-entropy mixed-case+digit chunks) so
+	// slash-heavy base64/base64url secrets are not mistaken for paths.
+	return looksLikeUnrootedPath(tok)
+}
+
+func looksLikeUnrootedPath(tok string) bool {
+	if strings.ContainsRune(tok, '+') {
+		return false
+	}
+	lastSlash := strings.LastIndexByte(tok, '/')
+	if hasFileExtension(tok[lastSlash+1:]) {
+		return true
+	}
+	hasLowerWord := false
+	for seg := range strings.SplitSeq(tok, "/") {
+		if charClasses(seg) >= 3 {
+			return false
+		}
+		if len(seg) >= 2 && isLowerPathWord(seg) {
+			hasLowerWord = true
+		}
+	}
+	return hasLowerWord
+}
+
+func hasFileExtension(seg string) bool {
+	dot := strings.LastIndexByte(seg, '.')
+	if dot <= 0 || dot == len(seg)-1 {
+		return false
+	}
+	ext := seg[dot+1:]
+	if len(ext) > 6 || ext[0] < 'a' || ext[0] > 'z' {
+		return false
+	}
+	for i := 1; i < len(ext); i++ {
+		c := ext[i]
+		if !((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')) {
+			return false
+		}
+	}
+	return true
+}
+
+func isLowerPathWord(s string) bool {
+	for i := range len(s) {
+		c := s[i]
+		if !((c >= 'a' && c <= 'z') || c == '-' || c == '_') {
+			return false
+		}
+	}
+	return true
 }
 
 func entropyCandidate(tok string) bool {
