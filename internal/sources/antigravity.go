@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/vshulcz/deja-vu/internal/model"
+	"github.com/vshulcz/deja-vu/internal/sources/ingestio"
 )
 
 var (
@@ -1179,7 +1180,7 @@ func antigravityToolCalls(v any, t time.Time) ([]model.Message, string) {
 			if p == "" {
 				p = antigravityArg(args, "Path")
 			}
-			p = decodeURIPath(strings.TrimPrefix(p, "file://"))
+			p = antigravityArgPath(p)
 			if p != "" && IndexToolPaths() {
 				out = append(out, model.Message{Role: RoleFiles, Text: p, Time: t})
 			}
@@ -1211,7 +1212,7 @@ func antigravityToolCalls(v any, t time.Time) ([]model.Message, string) {
 			if list, ok := args["paths"].([]any); ok {
 				for _, item := range list {
 					if s, ok := item.(string); ok {
-						if p := decodeURIPath(strings.TrimPrefix(s, "file://")); p != "" {
+						if p := antigravityArgPath(s); p != "" {
 							out = append(out, model.Message{Role: RoleFiles, Text: p, Time: t})
 						}
 					}
@@ -1482,7 +1483,7 @@ func AntigravityEditCalls(toolCalls any) []EditCall {
 			}
 		}
 		for _, rawP := range paths {
-			cleanP := decodeURIPath(strings.TrimPrefix(strings.TrimSpace(rawP), "file://"))
+			cleanP := antigravityArgPath(strings.TrimSpace(rawP))
 			if cleanP == "" || IsAgentScratchPath(filepath.ToSlash(cleanP)) {
 				continue
 			}
@@ -1622,11 +1623,11 @@ func antigravityPath(text string) string {
 			continue
 		}
 		v = strings.Trim(v, "`")
-		if i := strings.Index(v, " "); i > 0 && strings.HasPrefix(v, "file://") {
+		if i := strings.Index(v, " "); i > 0 && len(v) >= len("file://") && strings.EqualFold(v[:len("file://")], "file://") {
 			v = v[:i]
 		}
-		if p, ok := strings.CutPrefix(v, "file://"); ok {
-			return decodeURIPath(strings.Trim(p, "`"))
+		if p, ok := ingestio.DecodeFileURI(strings.Trim(v, "`")); ok {
+			return p
 		}
 	}
 	return ""

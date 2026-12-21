@@ -19,6 +19,7 @@ import (
 
 	"github.com/vshulcz/deja-vu/internal/model"
 	"github.com/vshulcz/deja-vu/internal/ospaths"
+	"github.com/vshulcz/deja-vu/internal/sources/ingestio"
 	"github.com/vshulcz/deja-vu/internal/utf8cut"
 )
 
@@ -824,7 +825,8 @@ func readJSONFile(path string) ([]byte, error) {
 		buf.Grow(int(fi.Size()) + bytes.MinRead)
 	}
 	_, err = buf.ReadFrom(watchedReader(path, f))
-	return bytes.TrimPrefix(buf.Bytes(), []byte("\xef\xbb\xbf")), err
+	clean, _ := ingestio.StripUTF8BOM(buf.Bytes())
+	return clean, err
 }
 
 func parseSQLiteTime(s string) time.Time {

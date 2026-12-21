@@ -2,9 +2,9 @@ package sources
 
 import (
 	"path/filepath"
-	"strings"
 
 	"github.com/vshulcz/deja-vu/internal/model"
+	"github.com/vshulcz/deja-vu/internal/sources/ingestio"
 )
 
 // QoderConfigDir is the native Qoder CLI configuration directory. Qoder —
@@ -24,19 +24,14 @@ func QoderRoot() string { return EnvPath("DEJA_QODER_ROOT", QoderConfigDir()) }
 // is no separate subagent tree and no sidecar shape to exclude today.
 func QoderSessionFiles() []string {
 	return walkFiles(filepath.Join(QoderRoot(), "projects"), func(p string) bool {
-		return strings.HasSuffix(p, ".jsonl")
+		return ingestio.HasExt(p, ".jsonl")
 	})
 }
 
 // QoderUnderRoot reports whether a path belongs to this store, so the registry
 // can claim it without stealing a stock Claude transcript or a sibling folder.
 func QoderUnderRoot(p string) bool {
-	if !strings.HasSuffix(p, ".jsonl") {
-		return false
-	}
-	root := filepath.Clean(filepath.Join(QoderRoot(), "projects"))
-	rel, err := filepath.Rel(root, filepath.Clean(p))
-	return err == nil && rel != "." && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && rel != ""
+	return ingestio.UnderRoot(p, filepath.Join(QoderRoot(), "projects"), ".jsonl")
 }
 
 // LoadQoder reads every Qoder session on this machine.
