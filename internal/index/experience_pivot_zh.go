@@ -16,6 +16,9 @@ const zhReasonExpr = `因为|由于|为了|避免|以免|这样`
 // a stray 替 on the abandoned term. 删除 / 移除 / 停用 are not stop verbs: they
 // say what was done to a thing (已删除旧英文版本), not an approach given up.
 var (
+	zhPossible  = regexp.MustCompile(`将来|以后|后续|今后|如果|要是`)
+	zhConsider  = regexp.MustCompile(`可以\s*考虑`)
+	zhUseEnd    = regexp.MustCompile(`(?:弃用|放弃使用|禁用|停用)$`)
 	zhStop      = regexp.MustCompile(`不要再使用|不再使用|不再用|不要使用|不要用|别用|放弃使用|放弃了?|弃用了?`)
 	zhInstead   = regexp.MustCompile(`使用|改用|用`)
 	zhReplace   = regexp.MustCompile(`把|将|从`)
@@ -79,6 +82,14 @@ func blockedZHFrame(before, verb, after string, frame *regexp.Regexp) bool {
 	prefix := strings.TrimSpace(before)
 	if i := strings.LastIndexAny(prefix, ",，：、"); i >= 0 {
 		prefix = strings.TrimLeft(prefix[i:], ",，：、 ")
+	}
+	// 将来可以把 Codex CUA 替换成 Playwright leaves the choice open.
+	if zhConsider.MatchString(prefix) || strings.Contains(prefix, "可以") && zhPossible.MatchString(before) {
+		return true
+	}
+	// Reading 用 in 弃用 Redis 而不是 Valkey as a separate verb reverses the choice.
+	if frame == zhInstead && zhUseEnd.MatchString(before+verb) {
+		return true
 	}
 	// 把超时从 30s 改为 60s belongs to the 把 frame.
 	if verb == "从" && strings.ContainsAny(prefix, "把将") {
@@ -169,6 +180,12 @@ func zhPivotArgs(before, verb, after string, frame *regexp.Regexp, reason bool) 
 			x = old
 		}
 		x = zhManner.ReplaceAllString(x, "")
+	}
+	// In 改用 Valkey 替代 Redis the contrast repeats the old name.
+	if openY {
+		if p := zhContrast.FindStringIndex(y); p != nil {
+			y = y[:p[0]]
+		}
 	}
 	paired := y != "" || frame != zhStop
 	x = zhArg(x, openX)

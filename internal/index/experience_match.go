@@ -29,6 +29,7 @@ func MatchExperience(items []ExperienceItem, q ExperienceQuery) []ExperienceItem
 	foldedAdded := cjkfold.String(q.AddedText)
 	textTokens := extractWholeExpTokens(foldedText)
 	addedTokens := extractWholeExpTokens(foldedAdded)
+	textPhrase, addedPhrase := expPhrase(foldedText), expPhrase(foldedAdded)
 	queryFiles := collectQueryFiles(q.FilePath, q.FilePaths)
 	excludeShort := ""
 	if q.ExcludeID != "" {
@@ -44,8 +45,8 @@ func MatchExperience(items []ExperienceItem, q ExperienceQuery) []ExperienceItem
 		if q.ExcludeID != "" && (it.SessionID == q.ExcludeID || (it.ShortID != "" && it.ShortID == excludeShort)) {
 			continue
 		}
-		inText := matchesSubjectTokens(it.Subject, foldedText, textTokens)
-		inAdded := matchesSubjectTokens(it.Subject, foldedAdded, addedTokens)
+		inText := matchesSubjectTokens(it.Subject, foldedText, textPhrase, textTokens)
+		inAdded := matchesSubjectTokens(it.Subject, foldedAdded, addedPhrase, addedTokens)
 		fileMatch := itemMatchesAnyQueryFile(it.Files, queryFiles)
 		pureFileMatch := q.AllowFileMatch && fileMatch && (it.Kind == ExperienceAbandoned || it.Kind == ExperienceSettled)
 		if !inText && !inAdded && !pureFileMatch {
@@ -162,7 +163,7 @@ func clipBytesEllipsis(s string, maxBytes int) string {
 	return strings.TrimRight(s, " ,;:-") + "..."
 }
 
-func matchesSubjectTokens(sub, rawText string, tokSet map[string]bool) bool {
+func matchesSubjectTokens(sub, rawText, phraseText string, tokSet map[string]bool) bool {
 	if sub == "" || rawText == "" {
 		return false
 	}
@@ -175,7 +176,51 @@ func matchesSubjectTokens(sub, rawText string, tokSet map[string]bool) bool {
 		strings.Contains(strings.ToLower(cjkfold.String(rawText)), subFold) {
 		return true
 	}
+	// A mined subject like "codex cua" never equals one query token.
+	// Match the literal phrase so TPCard + PageShell and git commit --amend
+	// keep the punctuation that distinguishes them from other choices.
+	if strings.Contains(subFold, " ") && !hasUnspacedScript(subFold) {
+		return containsExpPhrase(phraseText, expPhrase(subFold))
+	}
 	return false
+}
+
+func expPhrase(folded string) string {
+	return strings.Join(strings.Fields(strings.ToLower(folded)), " ")
+}
+
+func containsExpPhrase(text, phrase string) bool {
+	for start := 0; start < len(text) && phrase != ""; {
+		i := strings.Index(text[start:], phrase)
+		if i < 0 {
+			return false
+		}
+		i += start
+		if expPhraseBoundary(text[:i], true) && expPhraseBoundary(text[i+len(phrase):], false) {
+			return true
+		}
+		start = i + 1
+	}
+	return false
+}
+
+// A period ends "Codex CUA." but joins the identifier in "Codex CUA.x".
+// Look one rune beyond a connector on either edge of the phrase.
+func expPhraseBoundary(s string, before bool) bool {
+	for step := 0; ; step++ {
+		var r rune
+		var n int
+		if before {
+			r, n = utf8.DecodeLastRuneInString(s)
+			s = s[:len(s)-n]
+		} else {
+			r, n = utf8.DecodeRuneInString(s)
+			s = s[n:]
+		}
+		if step > 0 || !strings.ContainsRune(".:-/@", r) {
+			return !unicode.IsLetter(r) && !unicode.IsDigit(r) && r != '_'
+		}
+	}
 }
 
 func isExpIdentRune(r rune) bool {

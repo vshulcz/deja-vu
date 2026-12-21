@@ -373,6 +373,43 @@ func TestExperienceSidecarCachingPrivacyPolicyAndNoFormatBump(t *testing.T) {
 	}
 }
 
+func TestMatchExperiencePhrase(t *testing.T) {
+	for _, tc := range []struct {
+		sub, text string
+		misses    []string
+	}{
+		{"codex cua", "Codex CUA", []string{"Codex", "CUA", "CUA Codex"}},
+		{"codex cua", "使用 CODEX  cua。", []string{"使用CODEX CUA", "MyCodex CUA", "Codex CUAx"}},
+		{"codex cua", "Codex\tCUA!", []string{"Codex, CUA", "Codex . CUA", "Codex --CUA", "Codex CUA-extra"}},
+		{"codex cua", "Codex CUA.", []string{"Codex CUA-x", "codex cua.x", "x.Codex CUA", "Codex CUAx"}},
+		{"codex cua", "Codex CUA:", []string{"Codex CUA:x", "x:Codex CUA"}},
+		{"codex cua", "Codex CUA...", []string{"Codex CUA/x", "x/Codex CUA"}},
+		{"codex cua", "(Codex CUA)", []string{"Codex CUA@x", "x@Codex CUA", "x-Codex CUA"}},
+		{"codex cua", "Codex CUAx then Codex CUA", []string{"Codex other CUA", "Codex --flag CUA", "Codex.CUA"}},
+		{"tpcard + pageshell", "TPCard + PageShell", []string{"TPCard PageShell", "TPCard + PageShellX"}},
+		{"popover + command", "(Popover  + Command)", []string{"Popover, Command", "MyPopover + Command"}},
+		{"git commit --amend", "git commit --amend", []string{"git commit --fixup", "git commit --amend-all"}},
+		{"naïve bayes", "NAÏVE Bayes", []string{"Naive Bayes", "Naïve BayesX"}},
+		{"go go", "Go Go", []string{"Go", "Go now Go"}},
+		{"visual studio code", "Visual Studio Code", []string{"Visual Code", "Studio Visual Code"}},
+	} {
+		t.Run(tc.text, func(t *testing.T) {
+			items := []ExperienceItem{{Subject: tc.sub}}
+			for _, text := range append(tc.misses, tc.text) {
+				for _, q := range []ExperienceQuery{{Text: text}, {AddedText: text}} {
+					if got := len(MatchExperience(items, q)) > 0; got != (text == tc.text) {
+						t.Errorf("%q in Text=%q AddedText=%q: matched=%t", tc.sub, q.Text, q.AddedText, got)
+					}
+				}
+			}
+			first, rest, _ := strings.Cut(tc.sub, " ")
+			if len(MatchExperience(items, ExperienceQuery{Text: first, AddedText: rest})) != 0 {
+				t.Error("matched across fields")
+			}
+		})
+	}
+}
+
 func TestMatchExperiencePrecisionAndFormatCard(t *testing.T) {
 	items := []ExperienceItem{
 		{

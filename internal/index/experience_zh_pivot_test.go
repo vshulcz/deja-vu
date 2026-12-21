@@ -3,18 +3,19 @@ package index
 import (
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/vshulcz/deja-vu/internal/model"
 )
 
-// zhAbandoned writes the sentence as the reply of one session and returns
-// what that project's experience promotes as abandoned, each item as
-// "subject -> replacement", or the subject alone when there is none.
-func zhAbandoned(t *testing.T, project, sentence string) []string {
+func zhExperience(t *testing.T, project, sentence string) []ExperienceItem {
 	t.Helper()
+	setHome(t, t.TempDir())
+	t.Setenv("CODEX_HOME", t.TempDir())
 	dir := t.TempDir()
+	t.Setenv("DEJA_INDEX_DIR", dir)
 	st := time.Date(2026, 11, 21, 9, 0, 0, 0, time.UTC)
 	writeTestStore(t, dir, model.Session{
 		Harness: "claude",
@@ -31,6 +32,36 @@ func zhAbandoned(t *testing.T, project, sentence string) []string {
 	if err != nil {
 		t.Fatalf("ProjectExperienceBounded(%q): %v", project, err)
 	}
+	return items
+}
+
+func TestZHPivotRecall(t *testing.T) {
+	for _, tc := range []struct{ sentence, subject, replacement string }{
+		{"放弃 Codex CUA，改用 Playwright，因为它能直接录制。", "Codex CUA", "Playwright"},
+		{"放弃 TPCard + PageShell，改用 FormCard。", "TPCard + PageShell", "FormCard"},
+		{"把 Popover + Command 替换成 NativeMenu。", "Popover + Command", "NativeMenu"},
+		{"放弃 git commit --amend，改用 git commit --fixup。", "git commit --amend", "git commit --fixup"},
+		{"放弃 Naïve Bayes，改用 LogisticRegression。", "Naïve Bayes", "LogisticRegression"},
+	} {
+		t.Run(tc.subject, func(t *testing.T) {
+			items := zhExperience(t, "zh-decision", tc.sentence)
+			wantSubject := strings.ToLower(tc.subject)
+			for _, q := range []ExperienceQuery{{Text: tc.subject}, {AddedText: tc.subject}} {
+				got := MatchExperience(items, q)
+				if len(got) != 1 || got[0].Kind != ExperienceAbandoned || got[0].Subject != wantSubject || got[0].Replacement != tc.replacement {
+					t.Errorf("Text=%q AddedText=%q: got %+v, want abandoned %s -> %s", q.Text, q.AddedText, got, wantSubject, tc.replacement)
+				}
+			}
+		})
+	}
+}
+
+// zhAbandoned writes the sentence as the reply of one session and returns
+// what that project's experience promotes as abandoned, each item as
+// "subject -> replacement", or the subject alone when there is none.
+func zhAbandoned(t *testing.T, project, sentence string) []string {
+	t.Helper()
+	items := zhExperience(t, project, sentence)
 	var got []string
 	for _, it := range items {
 		if it.Kind != ExperienceAbandoned {
@@ -53,7 +84,6 @@ type zhAbandonedCase struct {
 
 func runZHAbandonedCases(t *testing.T, prefix string, cases []zhAbandonedCase) {
 	t.Helper()
-	setHome(t, t.TempDir())
 	for i, tc := range cases {
 		t.Run(tc.sentence, func(t *testing.T) {
 			if got := zhAbandoned(t, fmt.Sprintf("%s-%02d", prefix, i), tc.sentence); !slices.Equal(got, tc.want) {
@@ -114,7 +144,17 @@ func TestZHPivotFrames(t *testing.T) {
 		{"然后把当前手写组件替换为 CLI 产物。", []string{"当前手写组件 -> CLI 产物"}},
 		{"我会将原来复杂的 dom3 使用方式替换为简化版本：", []string{"原来复杂的 dom3 使用方式 -> 简化版本"}},
 		{"把手写下拉彻底替换成 Popover + Command 组合，这一块是差异最大的根源。", []string{"手写下拉 -> Popover + Command 组合"}},
-		{"将来可以把 Codex CUA 替换成 Playwright。", []string{"codex cua -> Playwright"}},
+		{"放弃 Redis，改用 Valkey 替代 Redis。", []string{"redis -> Valkey"}},
+		{"放弃 Redis，改用 Valkey 代替 Redis。", []string{"redis -> Valkey"}},
+		{"放弃 Redis，改用 Valkey 取代 Redis。", []string{"redis -> Valkey"}},
+		{"放弃 Redis，改用 Valkey 而非 Redis。", []string{"redis -> Valkey"}},
+		{"放弃 Redis，改用 Valkey 而不是 Redis。", []string{"redis -> Valkey"}},
+		{"以后不要用 Redis，改用 Valkey。", []string{"redis -> Valkey"}},
+		{"以后不再用 Redis。", []string{"redis"}},
+		{"现在放弃 Redis，以后可以考虑把老模块也替换成 Valkey。", []string{"redis"}},
+		{"确认把 Redis 替换成 Valkey。", []string{"redis -> Valkey"}},
+		{"可以把 Codex CUA 替换成 Playwright。", []string{"codex cua -> Playwright"}},
+		{"我们会把 Codex CUA 替换成 Playwright。", []string{"codex cua -> Playwright"}},
 		{"将 pg_advisory_lock 改为行级租约锁 + 心跳续期，因为会话断开时锁不会释放。", []string{"pg_advisory_lock -> 行级租约锁 + 心跳续期"}},
 		{"已经修改了 redis.go，把 KEYS 换成了 SCAN，避免阻塞主线程。", []string{"keys -> SCAN"}},
 		{"您希望将 JSON 字符串格式改为直接的对象格式，因为模板里要直接取字段。", []string{"json 字符串格式 -> 直接的对象格式"}},
@@ -136,6 +176,21 @@ func TestZHPivotVerbsThatGiveNothingUp(t *testing.T) {
 		{"我推荐你向后端倾斜，不是立即放弃前端、从零转成纯 Java 后端。", nil},
 		{"不要用 MapStruct 替代所有边界判断：有领域语义时还是应该显式写 mapping。", nil},
 		{"不用一上来就弃用 Hysteria2。", nil},
+		{"弃用 Redis 而不是 Valkey。", nil},
+		{"放弃使用 Redis 而不是 Valkey。", nil},
+		{"禁用 Redis 而不是 Valkey。", nil},
+		{"停用 Redis 而不是 Valkey。", nil},
+		{"将来我们可以把 Codex CUA 替换成 Playwright。", nil},
+		{"将来可以直接把 Codex CUA 替换成 Playwright。", nil},
+		{"以后也可以把 Codex CUA 替换成 Playwright。", nil},
+		{"以后，可以把 Codex CUA 替换成 Playwright。", nil},
+		{"后续可以把 Codex CUA 替换成 Playwright。", nil},
+		{"如果性能不够，可以把 Codex CUA 替换成 Playwright。", nil},
+		{"可以考虑先放弃 Codex CUA，改用 Playwright。", nil},
+		// Possibilities leave the choice open.
+		{"将来可以把 Codex CUA 替换成 Playwright。", nil},
+		{"以后可以 把 Codex CUA 替换成 Playwright。", nil},
+		{"可以考虑把 Codex CUA 替换成 Playwright。", nil},
 		// Asked or offered.
 		{"要我现在把 webEvent 改成直接调用 events.Emit 吗？", nil},
 		{"会话结束后前端需要把 live 替换成新的吗", nil},
