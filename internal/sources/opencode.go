@@ -165,7 +165,7 @@ func parseOpencodeSet(harness, db, where1, set string) ([]model.Session, error) 
 	if where1 == "" {
 		where1 = where
 	}
-	return parseOpencodeLayouts(harness, db, where1, where, 0, only)
+	return parseOpencodeLayoutsWithIDs(harness, db, where1, where, 0, only, ids)
 }
 
 // opencodeIDs runs set, a query of session ids, and returns them; false when
@@ -318,37 +318,73 @@ func opencodeDeltaTouchedSet(table string, prevMax int64, t time.Time, touched s
 		table, prevMax, table, newerThanEpoch("time_updated", t), rfc, touched)
 }
 
+const (
+	// opencodeV2ReadBatch bounds each batched 2.x projection query so IN lists
+	// stay short and SQLite streams bounded working sets on multi-GB stores.
+	opencodeV2ReadBatch = 128
+	// opencodeDeltaCandidateWindow narrows in-place timestamp scans in delta
+	// mode (where rowid > prevMax already catches all newly inserted rows).
+	opencodeDeltaCandidateWindow = 24 * time.Hour
+	// opencodeDeltaTailRows re-checks recent tail rows in place even if the
+	// parent session row's time_updated was not bumped yet.
+	opencodeDeltaTailRows = 512
+)
+
+func opencodeTailFloor(maxRowID int64) int64 {
+	if maxRowID <= opencodeDeltaTailRows {
+		return 0
+	}
+	return maxRowID - opencodeDeltaTailRows
+}
+
+func opencodeDeltaCandidateSessions(table string, t time.Time) string {
+	win := t.Add(-opencodeDeltaCandidateWindow)
+	rfc := sqlEscape(win.UTC().Format(time.RFC3339Nano))
+	return fmt.Sprintf("select id from %s where %s or time_updated > '%s'",
+		table, newerThanEpoch("time_updated", win), rfc)
+}
+
 func opencodeV1DeltaTouched(schema opencodeSchema, prev dbCursorState, t time.Time) string {
-	cand := opencodeCandidateSessions("session", t)
+	cand := opencodeDeltaCandidateSessions("session", t)
 	msgMax := prev.Tables["message"].MaxRowID
 	partMax := prev.Tables["part"].MaxRowID
+	msgTail := opencodeTailFloor(msgMax)
+	partTail := opencodeTailFloor(partMax)
 	if schema.rowsStamped {
+		msgNewer := newerThanEpoch("time_created", t) + " or " + newerThanEpoch("time_updated", t)
+		partNewer := newerThanEpoch("time_updated", t)
 		return fmt.Sprintf(
 			"select session_id from message where rowid > %d "+
-				"union select session_id from message where session_id in (%s) and (%s or %s) "+
+				"union select session_id from message where rowid > %d and (%s) "+
+				"union select session_id from message where session_id in (%s) and (%s) "+
 				"union select session_id from part where rowid > %d "+
+				"union select session_id from part where rowid > %d and (%s) "+
 				"union select session_id from part where session_id in (%s) and (%s)",
 			msgMax,
-			cand, newerThanEpoch("time_created", t), newerThanEpoch("time_updated", t),
+			msgTail, msgNewer,
+			cand, msgNewer,
 			partMax,
-			cand, newerThanEpoch("time_updated", t))
+			partTail, partNewer,
+			cand, partNewer)
 	}
 	rfc := sqlEscape(t.UTC().Format(time.RFC3339Nano))
+	unstampedNewer := fmt.Sprintf("%s or m2.time_created > '%s' or %s or json_extract(p2.data,'$.time.start') > '%s'",
+		newerThanEpoch("m2.time_created", t), rfc,
+		newerThanEpoch("json_extract(p2.data,'$.time.start')", t), rfc)
 	return fmt.Sprintf(
 		"select session_id from message where rowid > %d "+
 			"union select m.session_id from part p join message m on m.id=p.message_id where p.rowid > %d "+
-			"union select m2.session_id from message m2 join part p2 on p2.message_id=m2.id "+
-			"where m2.session_id in (%s) and (%s or m2.time_created > '%s' or %s or json_extract(p2.data,'$.time.start') > '%s')",
-		msgMax, partMax, cand,
-		newerThanEpoch("m2.time_created", t), rfc,
-		newerThanEpoch("json_extract(p2.data,'$.time.start')", t), rfc)
+			"union select m2.session_id from message m2 join part p2 on p2.message_id=m2.id where m2.rowid > %d and (%s) "+
+			"union select m2.session_id from message m2 join part p2 on p2.message_id=m2.id where m2.session_id in (%s) and (%s)",
+		msgMax, partMax, msgTail, unstampedNewer, cand, unstampedNewer)
 }
 
 func opencodeSessionPartDelta(schema opencodeSchema, prev dbCursorState, cand, rfc string, t time.Time) string {
-	if !schema.hasSessionPart {
+	if !schema.sessionPartPopulated {
 		return ""
 	}
 	spMax := prev.Tables["session_part"].MaxRowID
+	spTail := opencodeTailFloor(spMax)
 	spNewer := newerThanEpoch("sp.time_created", t)
 	if schema.sessionPartStamped {
 		spNewer += " or " + newerThanEpoch("sp.time_updated", t)
@@ -360,36 +396,43 @@ func opencodeSessionPartDelta(schema opencodeSchema, prev dbCursorState, cand, r
 	if schema.sessionPartSessionID {
 		return fmt.Sprintf(
 			" union select session_id from session_part where rowid > %d "+
+				"union select sp.session_id from session_part sp where sp.rowid > %d and (%s) "+
 				"union select sp.session_id from session_part sp where sp.session_id in (%s) and (%s)",
-			spMax, cand, spNewer)
+			spMax, spTail, spNewer, cand, spNewer)
 	}
 	return fmt.Sprintf(
 		" union select sm.session_id from session_part sp join session_message sm on sm.id=sp.message_id where sp.rowid > %d "+
+			"union select sm.session_id from session_part sp join session_message sm on sm.id=sp.message_id where sp.rowid > %d and (%s) "+
 			"union select sm.session_id from session_part sp join session_message sm on sm.id=sp.message_id where sm.session_id in (%s) and (%s)",
-		spMax, cand, spNewer)
+		spMax, spTail, spNewer, cand, spNewer)
 }
 
 func opencodeV2DeltaTouched(schema opencodeSchema, prev dbCursorState, t time.Time) string {
 	smMax := prev.Tables["session_message"].MaxRowID
-	cand := opencodeCandidateSessions(schema.sessionTable, t)
+	smTail := opencodeTailFloor(smMax)
+	cand := opencodeDeltaCandidateSessions(schema.sessionTable, t)
 	if schema.turnsStamped {
+		smNewer := newerThanEpoch("time_created", t) + " or " + newerThanEpoch("time_updated", t)
 		base := fmt.Sprintf(
 			"select session_id from session_message where rowid > %d "+
-				"union select session_id from session_message where session_id in (%s) and (%s or %s)",
-			smMax, cand, newerThanEpoch("time_created", t), newerThanEpoch("time_updated", t))
+				"union select session_id from session_message where rowid > %d and (%s) "+
+				"union select session_id from session_message where session_id in (%s) and (%s)",
+			smMax, smTail, smNewer, cand, smNewer)
 		return base + opencodeSessionPartDelta(schema, prev, cand, "", t)
 	}
 	rfc := sqlEscape(t.UTC().Format(time.RFC3339Nano))
-	partAt := "coalesce(json_extract(j.value,'$.time.start'),json_extract(j.value,'$.time.created'))"
-	base := fmt.Sprintf(
-		"select session_id from session_message where rowid > %d "+
-			"union select session_id from session_message where session_id in (%s) and ("+
-			"%s or time_created > '%s' or %s or json_extract(data,'$.time.created') > '%s' "+
-			"or (json_type(data,'$.content')='array' and exists (select 1 from json_each(data,'$.content') j where %s or %s > '%s')))",
-		smMax, cand,
+	partAt := "coalesce(json_extract(data,j.fullkey||'.time.start'),json_extract(data,j.fullkey||'.time.created'))"
+	unstampedNewer := fmt.Sprintf(
+		"%s or time_created > '%s' or %s or json_extract(data,'$.time.created') > '%s' "+
+			"or (json_type(data,'$.content')='array' and exists (select 1 from json_each(data,'$.content') j where %s or %s > '%s'))",
 		newerThanEpoch("time_created", t), rfc,
 		newerThanEpoch("json_extract(data,'$.time.created')", t), rfc,
 		newerThanEpoch(partAt, t), partAt, rfc)
+	base := fmt.Sprintf(
+		"select session_id from session_message where rowid > %d "+
+			"union select session_id from session_message where rowid > %d and (%s) "+
+			"union select session_id from session_message where session_id in (%s) and (%s)",
+		smMax, smTail, unstampedNewer, cand, unstampedNewer)
 	return base + opencodeSessionPartDelta(schema, prev, cand, rfc, t)
 }
 
@@ -512,6 +555,65 @@ func parseOpencodeSchemaDB(harness, db, where string, limit int) ([]model.Sessio
 // only2, when set, limits the 2.x branches to those sessions before their JSON
 // is expanded; see opencodeV2Parts.
 func parseOpencodeLayouts(harness, db, where1, where2 string, limit int, only2 string) ([]model.Session, error) {
+	return parseOpencodeLayoutsWithIDs(harness, db, where1, where2, limit, only2, nil)
+}
+
+func readOpencodeV2Batched(harness, db string, schema opencodeSchema, where2 string, limit int, only2 string, ids2 []string, by map[string]*model.Session) (int, error) {
+	streamIDs := func(ids []string) (int, error) {
+		total := 0
+		for len(ids) > 0 {
+			n := min(len(ids), opencodeV2ReadBatch)
+			chunk := ids[:n]
+			ids = ids[n:]
+			batchOnly := "in (" + sqlInValues(chunk) + ")"
+			rem := 0
+			if limit > 0 {
+				rem = limit - total
+				if rem <= 0 {
+					break
+				}
+			}
+			got, err := readOpencodeRows(harness, db, opencodeV2Query(schema.sessionTable, " and s.id "+batchOnly, rem, batchOnly, schema), by)
+			if err != nil {
+				return total, err
+			}
+			total += got
+			if limit > 0 && total >= limit {
+				break
+			}
+		}
+		return total, nil
+	}
+	if len(ids2) > 0 {
+		return streamIDs(ids2)
+	}
+	if only2 != "" {
+		return readOpencodeRows(harness, db, opencodeV2Query(schema.sessionTable, where2, limit, only2, schema), by)
+	}
+	if strings.Contains(where2, "p.") || strings.Contains(where2, "m.") {
+		return readOpencodeRows(harness, db, opencodeV2Query(schema.sessionTable, where2, limit, "", schema), by)
+	}
+	// Resolve matching session ids up front when only2 is empty so multi-id IN,
+	// LIKE, and full-store reads push session_id into every CTE branch instead
+	// of scanning the whole session_message table per branch.
+	q := "select s.id from " + schema.sessionTable + " s where exists (select 1 from session_message sm where sm.session_id=s.id and sm.type in " + opencodeTurnTypes + ")" + where2 + " order by s.id"
+	b, err := sqliteOutput(db, q)
+	if err != nil {
+		return readOpencodeRows(harness, db, opencodeV2Query(schema.sessionTable, where2, limit, "", schema), by)
+	}
+	var resolved []string
+	for ln := range strings.SplitSeq(string(b), "\n") {
+		if id := strings.TrimSpace(ln); id != "" {
+			resolved = append(resolved, id)
+		}
+	}
+	if len(resolved) == 0 {
+		return 0, nil
+	}
+	return streamIDs(resolved)
+}
+
+func parseOpencodeLayoutsWithIDs(harness, db, where1, where2 string, limit int, only2 string, ids2 []string) ([]model.Session, error) {
 	// The sqlite3 CLI CREATES a missing database file on open — never let it.
 	if fi, err := os.Stat(db); err != nil || fi.Size() == 0 {
 		return nil, nil //nolint:nilerr // a missing or empty store holds no sessions
@@ -538,7 +640,7 @@ func parseOpencodeLayouts(harness, db, where1, where2 string, limit int, only2 s
 		}
 	}
 	if schema.v2 && where2 != " and 1=0" {
-		n, err := readOpencodeRows(harness, db, opencodeV2Query(schema.sessionTable, where2, limit, only2, schema), by)
+		n, err := readOpencodeV2Batched(harness, db, schema, where2, limit, only2, ids2, by)
 		if err != nil {
 			return nil, err
 		}

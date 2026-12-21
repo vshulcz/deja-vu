@@ -1,11 +1,14 @@
 package proc
 
 import (
+	"context"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -22,6 +25,28 @@ func TestMain(m *testing.M) {
 			case "write-file":
 				if len(args) == 3 {
 					_ = os.WriteFile(args[1], []byte(args[2]), 0o600)
+					os.Exit(0)
+				}
+			case "sleep":
+				if len(args) == 4 {
+					readyFile, mode, doneFile := args[1], args[2], args[3]
+					if mode == "close-stdout" {
+						_ = os.Stdout.Close()
+					}
+					if readyFile != "" {
+						_ = os.WriteFile(readyFile, []byte("ready\n"), 0o600)
+					}
+					time.Sleep(30 * time.Second)
+					if doneFile != "" {
+						_ = os.WriteFile(doneFile, []byte("done"), 0o600)
+					}
+					os.Exit(0)
+				}
+			case "sleep-write":
+				if len(args) == 4 {
+					ms, _ := strconv.Atoi(args[1])
+					time.Sleep(time.Duration(ms) * time.Millisecond)
+					_ = os.WriteFile(args[2], []byte(args[3]), 0o600)
 					os.Exit(0)
 				}
 			case "exec-replace":
@@ -154,5 +179,157 @@ func TestStartDetachedErrorOnNil(t *testing.T) {
 	bad := Command("definitely-nonexistent-deja-test-binary-xyz")
 	if err := StartDetached(bad); err == nil {
 		t.Fatal("expected error when starting nonexistent binary")
+	}
+}
+
+func waitForFile(t *testing.T, path string, timeout time.Duration) []byte {
+	t.Helper()
+	deadline := time.Now().Add(timeout)
+	for time.Now().Before(deadline) {
+		if b, err := os.ReadFile(path); err == nil {
+			return b
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+	t.Fatalf("timed out waiting for %s", path)
+	return nil
+}
+
+func TestCancelManagedKillsRunningChildAndSparesDetached(t *testing.T) {
+	defer ResetLifecycleForTest()
+
+	dir := t.TempDir()
+	exe := testExe(t)
+	env := append(os.Environ(), helperEnv+"=1")
+
+	ready1 := filepath.Join(dir, "ready1")
+	done1 := filepath.Join(dir, "done1")
+	cmd1 := CommandContext(t.Context(), exe, "sleep", ready1, "close-stdout", done1)
+	cmd1.Env = env
+	if err := cmd1.Start(); err != nil {
+		t.Fatalf("cmd1.Start: %v", err)
+	}
+	untrack1 := TrackProcess(cmd1.Process)
+	defer untrack1()
+
+	ready2 := filepath.Join(dir, "ready2")
+	done2 := filepath.Join(dir, "done2")
+	cmd2 := Command(exe, "sleep", ready2, "keep-stdout", done2)
+	cmd2.Env = env
+	if err := cmd2.Start(); err != nil {
+		t.Fatalf("cmd2.Start: %v", err)
+	}
+
+	detachedFile := filepath.Join(dir, "detached.txt")
+	dcmd := CommandContext(t.Context(), exe, "sleep-write", "200", detachedFile, "detached-ok")
+	dcmd.Env = env
+	dpid, err := StartDetachedPID(dcmd)
+	if err != nil {
+		t.Fatalf("StartDetachedPID: %v", err)
+	}
+
+	waitForFile(t, ready1, 5*time.Second)
+	waitForFile(t, ready2, 5*time.Second)
+
+	CancelManaged()
+
+	waitErr := func(c *exec.Cmd, name string) {
+		t.Helper()
+		ch := make(chan error, 1)
+		go func() { ch <- c.Wait() }()
+		select {
+		case err := <-ch:
+			if err == nil {
+				t.Errorf("%s exited 0 after CancelManaged, want kill/error", name)
+			}
+		case <-time.After(1 * time.Second):
+			_ = c.Process.Kill()
+			t.Errorf("%s did not terminate within 1s of CancelManaged", name)
+		}
+	}
+	waitErr(cmd1, "cmd1")
+	waitErr(cmd2, "cmd2")
+
+	for _, p := range []string{done1, done2} {
+		if _, err := os.Stat(p); err == nil {
+			t.Errorf("managed child wrote %s after CancelManaged", p)
+		}
+	}
+
+	got := string(waitForFile(t, detachedFile, 3*time.Second))
+	if got != "detached-ok" {
+		t.Fatalf("detached pid=%d wrote %q, want %q", dpid, got, "detached-ok")
+	}
+}
+
+func TestLifecycleGracefulHoldAndEdgeCases(t *testing.T) {
+	defer ResetLifecycleForTest()
+
+	if GracefulShutdownHeld() {
+		t.Fatal("GracefulShutdownHeld() = true initially, want false")
+	}
+	rel1 := HoldGracefulShutdown()
+	rel2 := HoldGracefulShutdown()
+	if !GracefulShutdownHeld() {
+		t.Fatal("GracefulShutdownHeld() = false with active holds")
+	}
+	rel1()
+	rel1()
+	if !GracefulShutdownHeld() {
+		t.Fatal("GracefulShutdownHeld() = false after releasing only first hold")
+	}
+	rel2()
+	if GracefulShutdownHeld() {
+		t.Fatal("GracefulShutdownHeld() = true after releasing all holds")
+	}
+
+	TrackProcess(nil)()
+
+	if got := managedContext(context.WithoutCancel(t.Context())); got != currentLifecycleContext() {
+		t.Fatal("managedContext(WithoutCancel) did not return currentLifecycleContext()")
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	mctx := managedContext(ctx)
+	cancel()
+	select {
+	case <-mctx.Done():
+	case <-time.After(time.Second):
+		t.Fatal("managedContext did not cancel when parent context was canceled")
+	}
+
+	rawNoAttr := detachCmd(&exec.Cmd{Path: "/bin/echo", Args: []string{"echo"}})
+	if rawNoAttr.SysProcAttr != nil {
+		t.Fatalf("detachCmd set SysProcAttr = %+v, want nil", rawNoAttr.SysProcAttr)
+	}
+	attr := &syscall.SysProcAttr{}
+	rawWithAttr := detachCmd(&exec.Cmd{Path: "/bin/echo", Args: []string{"echo"}, SysProcAttr: attr})
+	if rawWithAttr.SysProcAttr == nil || rawWithAttr.SysProcAttr == attr {
+		t.Fatal("detachCmd did not copy non-nil SysProcAttr")
+	}
+
+	dir := t.TempDir()
+	ready := filepath.Join(dir, "ready")
+	done := filepath.Join(dir, "done")
+	cmd := InteractiveCommandContext(t.Context(), testExe(t), "sleep", ready, "keep-stdout", done)
+	cmd.Env = append(os.Environ(), helperEnv+"=1")
+	if err := cmd.Start(); err != nil {
+		t.Fatalf("cmd.Start: %v", err)
+	}
+	waitForFile(t, ready, 5*time.Second)
+
+	CancelManaged()
+	untrack := TrackProcess(cmd.Process)
+	untrack()
+
+	ch := make(chan error, 1)
+	go func() { ch <- cmd.Wait() }()
+	select {
+	case err := <-ch:
+		if err == nil {
+			t.Fatal("late-tracked child exited 0 after CancelManaged, want kill/error")
+		}
+	case <-time.After(1 * time.Second):
+		_ = cmd.Process.Kill()
+		t.Fatal("late-tracked child did not terminate within 1s")
 	}
 }

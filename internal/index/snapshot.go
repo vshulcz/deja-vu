@@ -428,6 +428,8 @@ func storeCatalogAtEpoch(dir string, wantEpoch uint64, sig string, idx *tokenInd
 	return true
 }
 
+const maxCachedBucketDirs = 96
+
 func storeBucketDirAtEpoch(dir string, wantEpoch uint64, p string, d *cachedBucketDir) bool {
 	norm := normSnapshotDir(dir)
 	if norm == "" {
@@ -444,6 +446,14 @@ func storeBucketDirAtEpoch(dir string, wantEpoch uint64, p string, d *cachedBuck
 	}
 	if snap.byPath == nil {
 		snap.byPath = map[string]*cachedBucketDir{}
+	}
+	if _, exists := snap.byPath[p]; !exists {
+		for len(snap.byPath) >= maxCachedBucketDirs {
+			for k := range snap.byPath {
+				delete(snap.byPath, k)
+				break
+			}
+		}
 	}
 	snap.byPath[p] = d
 	snapshots.touchLocked(norm)

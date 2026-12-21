@@ -10,6 +10,7 @@ import (
 	"unicode/utf16"
 	"unicode/utf8"
 
+	"github.com/vshulcz/deja-vu/internal/sources/ingestio"
 	"github.com/vshulcz/deja-vu/internal/utf8cut"
 )
 
@@ -129,7 +130,8 @@ func streamedLineAt(f *os.File, start, end int64) []byte {
 }
 
 func trimBOM(b []byte) []byte {
-	return bytes.TrimPrefix(b, []byte{0xEF, 0xBB, 0xBF})
+	clean, _ := ingestio.StripUTF8BOM(b)
+	return clean
 }
 
 // scanJSONLHinted hands fn each line from offset on that decodes to an

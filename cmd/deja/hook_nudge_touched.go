@@ -113,12 +113,12 @@ func projectFileSessionDFWithOrienter(dir, cwd string, skip map[string]bool, ori
 				rows = append(rows, cachedSessionRelFiles{id: m.ID, project: m.Project, rels: rels})
 			}
 		}
-		fileSessionDFCache.Store(cacheKey, fileSessionDFCacheEntry{
+		storeBoundedSyncMap(&fileSessionDFCache, cacheKey, fileSessionDFCacheEntry{
 			at:        time.Now(),
 			metaCount: len(metas),
 			projKey:   projKey,
 			rows:      rows,
-		})
+		}, maxFileSessionDFEntries)
 	}
 	fileSessionDF := map[string]int{}
 	for _, row := range rows {

@@ -8,6 +8,7 @@ import (
 
 	"github.com/vshulcz/deja-vu/internal/embed"
 	"github.com/vshulcz/deja-vu/internal/index"
+	"github.com/vshulcz/deja-vu/internal/usage"
 )
 
 // An MCP server lives as long as the agent session that started it, days for
@@ -24,8 +25,36 @@ func startMCPIdle() *idleRelease {
 	return startIdleRelease(after, releaseCaches)
 }
 
+func storeBoundedSyncMap(m *sync.Map, key, val any, maxEntries int) {
+	if _, exists := m.Load(key); !exists && maxEntries > 0 {
+		n := 0
+		var victim any
+		var haveVictim bool
+		m.Range(func(k, _ any) bool {
+			if !haveVictim {
+				victim, haveVictim = k, true
+			}
+			n++
+			return n < maxEntries
+		})
+		if n >= maxEntries && haveVictim {
+			m.Delete(victim)
+		}
+	}
+	m.Store(key, val)
+}
+
 func releaseCaches() {
 	clearHookExpMemo()
+	repoSymbolMapCache.Clear()
+	fileSessionDFCache.Clear()
+	orientTreeCache.Clear()
+	repoRemoteWordsCache.Clear()
+	orientMainRepoRootCache.Clear()
+	projectNamesCache.Clear()
+	remoteProjectsCache.Clear()
+	codexRolloutCache.Clear()
+	usage.ReleaseCaches()
 	index.ReleaseCaches()
 	embed.ReleaseMemo()
 	debug.FreeOSMemory()

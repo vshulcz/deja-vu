@@ -4,11 +4,11 @@ package sources
 import (
 	"path/filepath"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 
 	"github.com/vshulcz/deja-vu/internal/model"
+	"github.com/vshulcz/deja-vu/internal/sources/ingestio"
 )
 
 // Harness is one AI tool deja ingests. Everything the index needs to discover,
@@ -146,7 +146,7 @@ func hasBase(p, base string) bool { return filepath.Base(p) == base }
 // underRoot is the plain claim a single-root harness makes: this path is inside
 // my store and has my extension.
 func underRoot(p, root, ext string) bool {
-	return root != "" && strings.HasPrefix(p, root) && strings.HasSuffix(p, ext)
+	return ingestio.UnderRoot(p, root, ext)
 }
 
 // Registry returns the harnesses deja reads, in load order. Flattening the
@@ -236,7 +236,7 @@ func harnessTable() []Harness { //nolint:funlen // one entry per supported harne
 				},
 				{
 					Name:      "claude",
-					Match:     func(p string) bool { return strings.HasSuffix(p, ".jsonl") && UnderClaudeRoot(p) },
+					Match:     func(p string) bool { return ingestio.HasExt(p, ".jsonl") && UnderClaudeRoot(p) },
 					Parse:     fullParse(ParseClaudeFile),
 					ParseFrom: offsetParse(ParseClaudeFileFromOffset),
 					Resumes:   claudeResumes,
@@ -330,8 +330,7 @@ func harnessTable() []Harness { //nolint:funlen // one entry per supported harne
 					// read as its session, whole, the way a full build holds it.
 					Name: "opencode-diff",
 					Match: func(p string) bool {
-						return strings.HasPrefix(p, OpencodeDiffDir()+string(filepath.Separator)) &&
-							strings.HasSuffix(p, ".json")
+						return ingestio.UnderRoot(p, OpencodeDiffDir(), ".json")
 					},
 					Parse: fullParse(ParseOpencodeDiffSession),
 				},
@@ -361,7 +360,7 @@ func harnessTable() []Harness { //nolint:funlen // one entry per supported harne
 			Kinds: []FileKind{{
 				Name: "amp",
 				Match: func(p string) bool {
-					return strings.HasSuffix(p, ".json") && strings.HasPrefix(p, AmpRoot()+string(filepath.Separator))
+					return ingestio.UnderRoot(p, AmpRoot(), ".json")
 				},
 				Parse: fullParse(ParseAmpFile),
 			}},
@@ -371,7 +370,7 @@ func harnessTable() []Harness { //nolint:funlen // one entry per supported harne
 			Kinds: []FileKind{{
 				Name: "gemini",
 				Match: func(p string) bool {
-					return UnderGeminiRoot(p) && (strings.HasSuffix(p, ".json") || strings.HasSuffix(p, ".jsonl"))
+					return UnderGeminiRoot(p) && ingestio.HasExt(p, ".json", ".jsonl")
 				},
 				Parse: fullParse(ParseGeminiFile),
 			}},
@@ -383,7 +382,7 @@ func harnessTable() []Harness { //nolint:funlen // one entry per supported harne
 				{
 					Name:            "cursor-db",
 					dbBacked:        true,
-					Match:           func(p string) bool { return hasBase(p, "state.vscdb") && strings.HasPrefix(p, CursorUserRoot()) },
+					Match:           func(p string) bool { return hasBase(p, "state.vscdb") && ingestio.UnderRoot(p, CursorUserRoot()) },
 					Parse:           dbParse(ParseCursorDB, ParseCursorDBSince),
 					ParseFrom:       dbParseFrom(ParseCursorDB, ParseCursorDBSince),
 					ParseDBDelta:    dbParseDelta(ParseCursorDBDelta),
@@ -392,7 +391,7 @@ func harnessTable() []Harness { //nolint:funlen // one entry per supported harne
 				{
 					Name: "cursor",
 					Match: func(p string) bool {
-						return strings.HasSuffix(p, ".jsonl") && strings.HasPrefix(p, filepath.Join(CursorCLIRoot(), "projects"))
+						return ingestio.UnderRoot(p, filepath.Join(CursorCLIRoot(), "projects"), ".jsonl")
 					},
 					Parse:     fullParse(ParseCursorTranscript),
 					ParseFrom: offsetParse(ParseCursorTranscriptFromOffset),
@@ -409,7 +408,7 @@ func harnessTable() []Harness { //nolint:funlen // one entry per supported harne
 						return false
 					}
 					for _, root := range AntigravityRoots() {
-						if strings.HasPrefix(p, root+string(filepath.Separator)) {
+						if ingestio.UnderRoot(p, root) {
 							return true
 						}
 					}
@@ -433,7 +432,7 @@ func harnessTable() []Harness { //nolint:funlen // one entry per supported harne
 			Kinds: []FileKind{{
 				Name: "grok",
 				Match: func(p string) bool {
-					return hasBase(p, "updates.jsonl") && strings.HasPrefix(p, filepath.Join(GrokRoot(), "sessions"))
+					return hasBase(p, "updates.jsonl") && ingestio.UnderRoot(p, filepath.Join(GrokRoot(), "sessions"))
 				},
 				Parse:     fullParse(ParseGrokFile),
 				ParseFrom: offsetParse(ParseGrokFileFromOffset),
@@ -458,7 +457,7 @@ func harnessTable() []Harness { //nolint:funlen // one entry per supported harne
 				// stores under ~/.hermes/profiles/<name>/state.db.
 				Match: func(p string) bool {
 					return p == filepath.Join(HermesHome(), "state.db") ||
-						(filepath.Base(p) == "state.db" && strings.HasPrefix(p, HermesProfilesRoot()+string(filepath.Separator)))
+						(filepath.Base(p) == "state.db" && ingestio.UnderRoot(p, HermesProfilesRoot()))
 				},
 				Parse:           dbParse(ParseHermesDB, ParseHermesDBSince),
 				ParseFrom:       dbParseFrom(ParseHermesDB, ParseHermesDBSince),
@@ -479,11 +478,11 @@ func harnessTable() []Harness { //nolint:funlen // one entry per supported harne
 			Kinds: []FileKind{{
 				Name: "goose-jsonl",
 				Match: func(p string) bool {
-					if !strings.HasSuffix(p, ".jsonl") {
+					if !ingestio.HasExt(p, ".jsonl") {
 						return false
 					}
 					for _, dir := range GooseSessionsDirs() {
-						if strings.HasPrefix(p, dir) {
+						if ingestio.UnderRoot(p, dir) {
 							return true
 						}
 					}
@@ -509,7 +508,7 @@ func harnessTable() []Harness { //nolint:funlen // one entry per supported harne
 			Kinds: []FileKind{{
 				Name: "qwen",
 				Match: func(p string) bool {
-					return strings.HasSuffix(p, ".jsonl") && strings.HasPrefix(p, filepath.Join(QwenRoot(), "projects"))
+					return ingestio.UnderRoot(p, filepath.Join(QwenRoot(), "projects"), ".jsonl")
 				},
 				Parse:     fullParse(ParseQwenFile),
 				ParseFrom: offsetParse(ParseQwenFileFromOffset),
@@ -521,7 +520,7 @@ func harnessTable() []Harness { //nolint:funlen // one entry per supported harne
 			Kinds: []FileKind{{
 				Name: "gigacode",
 				Match: func(p string) bool {
-					return strings.HasSuffix(p, ".jsonl") && gigaCodeUnderProjects(p)
+					return ingestio.HasExt(p, ".jsonl") && gigaCodeUnderProjects(p)
 				},
 				Parse:     fullParse(ParseGigaCodeFile),
 				ParseFrom: offsetParse(ParseGigaCodeFileFromOffset),
@@ -536,7 +535,7 @@ func harnessTable() []Harness { //nolint:funlen // one entry per supported harne
 			Kinds: []FileKind{{
 				Name: "qoder",
 				Match: func(p string) bool {
-					return strings.HasSuffix(p, ".jsonl") && QoderUnderRoot(p)
+					return ingestio.HasExt(p, ".jsonl") && QoderUnderRoot(p)
 				},
 				Parse:     fullParse(ParseQoderFile),
 				ParseFrom: offsetParse(ParseQoderFileFromOffset),
@@ -548,7 +547,7 @@ func harnessTable() []Harness { //nolint:funlen // one entry per supported harne
 			Kinds: []FileKind{{
 				Name: "kimi",
 				Match: func(p string) bool {
-					return hasBase(p, "wire.jsonl") && strings.HasPrefix(p, filepath.Join(KimiRoot(), "sessions"))
+					return hasBase(p, "wire.jsonl") && ingestio.UnderRoot(p, filepath.Join(KimiRoot(), "sessions"))
 				},
 				Parse:     fullParse(ParseKimiFile),
 				ParseFrom: offsetParse(ParseKimiFileFromOffset),
@@ -561,7 +560,7 @@ func harnessTable() []Harness { //nolint:funlen // one entry per supported harne
 			Kinds: []FileKind{{
 				Name: "cline-sdk",
 				Match: func(p string) bool {
-					return strings.HasSuffix(p, ".messages.json") && strings.HasPrefix(p, ClineSessionsDir())
+					return ingestio.UnderRoot(p, ClineSessionsDir(), ".messages.json")
 				},
 				Parse:   fullParse(ParseClineFile),
 				Sidecar: clineSDKSidecar,
@@ -575,7 +574,7 @@ func harnessTable() []Harness { //nolint:funlen // one entry per supported harne
 					// the root check this kind claims every Roo task, and Roo
 					// history is filed under cline.
 					for _, root := range ClineLegacyRoots() {
-						if strings.HasPrefix(p, root) {
+						if ingestio.UnderRoot(p, root) {
 							return true
 						}
 					}
@@ -596,7 +595,7 @@ func harnessTable() []Harness { //nolint:funlen // one entry per supported harne
 				{
 					Name: "cherrystudio",
 					Match: func(p string) bool {
-						return strings.HasSuffix(p, ".jsonl") && CherryStudioUnderRoot(p)
+						return ingestio.HasExt(p, ".jsonl") && CherryStudioUnderRoot(p)
 					},
 					Parse:     fullParse(ParseCherryStudioFile),
 					ParseFrom: offsetParse(ParseCherryStudioFileFromOffset),
@@ -755,7 +754,7 @@ func harnessTable() []Harness { //nolint:funlen // one entry per supported harne
 						return false
 					}
 					for _, root := range RooRoots() {
-						if strings.HasPrefix(p, root) {
+						if ingestio.UnderRoot(p, root) {
 							return true
 						}
 					}
@@ -785,7 +784,7 @@ func harnessTable() []Harness { //nolint:funlen // one entry per supported harne
 			Kinds: []FileKind{{
 				Name: "continue",
 				Match: func(p string) bool {
-					return continueSessionFile(p) && strings.HasPrefix(p, filepath.Join(ContinueRoot(), "sessions"))
+					return continueSessionFile(p) && ingestio.UnderRoot(p, filepath.Join(ContinueRoot(), "sessions"))
 				},
 				Parse: fullParse(ParseContinueFile),
 			}},
@@ -794,7 +793,7 @@ func harnessTable() []Harness { //nolint:funlen // one entry per supported harne
 			Name: "pi", Load: LoadPi, Files: PiSessionFiles,
 			Kinds: []FileKind{{
 				Name:      "pi",
-				Match:     func(p string) bool { return strings.HasSuffix(p, ".jsonl") && strings.HasPrefix(p, PiRoot()) },
+				Match:     func(p string) bool { return ingestio.UnderRoot(p, PiRoot(), ".jsonl") },
 				Parse:     fullParse(ParsePiFile),
 				ParseFrom: offsetParse(ParsePiFileFromOffset),
 				Resumes:   piResumes,
@@ -814,7 +813,7 @@ func harnessTable() []Harness { //nolint:funlen // one entry per supported harne
 			Name: "omp", Load: LoadOmp, Files: OmpSessionFiles,
 			Kinds: []FileKind{{
 				Name:      "omp",
-				Match:     func(p string) bool { return strings.HasSuffix(p, ".jsonl") && underOmpRoot(p) },
+				Match:     func(p string) bool { return ingestio.HasExt(p, ".jsonl") && underOmpRoot(p) },
 				Parse:     fullParse(ParseOmpFile),
 				ParseFrom: offsetParse(ParseOmpFileFromOffset),
 				Resumes:   piResumes,
@@ -834,7 +833,7 @@ func harnessTable() []Harness { //nolint:funlen // one entry per supported harne
 				Name:     "openclaw-db",
 				dbBacked: true,
 				Match: func(p string) bool {
-					return hasBase(p, "openclaw-agent.sqlite") && strings.HasPrefix(p, OpenClawRoot()+string(filepath.Separator))
+					return hasBase(p, "openclaw-agent.sqlite") && ingestio.UnderRoot(p, OpenClawRoot())
 				},
 				Parse:           dbParse(ParseOpenClawDB, ParseOpenClawDBSince),
 				ParseFrom:       dbParseFrom(ParseOpenClawDB, ParseOpenClawDBSince),
@@ -846,7 +845,7 @@ func harnessTable() []Harness { //nolint:funlen // one entry per supported harne
 			Name: "copilot", Load: LoadCopilot, Files: CopilotSessionFiles,
 			Kinds: []FileKind{{
 				Name:      "copilot",
-				Match:     func(p string) bool { return hasBase(p, "events.jsonl") && strings.HasPrefix(p, CopilotRoot()) },
+				Match:     func(p string) bool { return hasBase(p, "events.jsonl") && ingestio.UnderRoot(p, CopilotRoot()) },
 				Parse:     fullParse(ParseCopilotFile),
 				ParseFrom: offsetParse(ParseCopilotFileFromOffset),
 				Resumes:   copilotResumes,
@@ -1015,7 +1014,7 @@ func harnessTable() []Harness { //nolint:funlen // one entry per supported harne
 				dbBacked: true,
 				Match: func(p string) bool {
 					return filepath.Base(p) == "teleagent.db" &&
-						strings.HasPrefix(filepath.Dir(p), TeleAgentUsersDir()+string(filepath.Separator))
+						ingestio.UnderRoot(filepath.Dir(p), TeleAgentUsersDir())
 				},
 				Parse:           dbParse(ParseTeleagentDB, ParseTeleagentDBSince),
 				ParseFrom:       dbParseFrom(ParseTeleagentDB, ParseTeleagentDBSince),

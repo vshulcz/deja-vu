@@ -13,6 +13,7 @@ import (
 
 	"github.com/vshulcz/deja-vu/internal/index"
 	"github.com/vshulcz/deja-vu/internal/model"
+	"github.com/vshulcz/deja-vu/internal/proc"
 	"github.com/vshulcz/deja-vu/internal/query"
 	"github.com/vshulcz/deja-vu/internal/search"
 	"github.com/vshulcz/deja-vu/internal/tui"
@@ -170,9 +171,12 @@ func runTUI(dir string) error {
 		os.Stderr = null
 		defer null.Close()
 	}
+	releaseGraceful := proc.HoldGracefulShutdown()
+	defer releaseGraceful()
 	sigCh := make(chan os.Signal, 2)
 	signal.Notify(sigCh, tuiExitSignals...)
 	stopSignals := watchTUISignals(sigCh, func() {
+		proc.CancelManaged()
 		a.stop()
 		t.Close()
 	}, resignalTUI)

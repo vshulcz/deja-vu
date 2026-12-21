@@ -9,6 +9,10 @@ import (
 	"github.com/vshulcz/deja-vu/internal/testenv"
 )
 
+const signalTestHelperEnv = "DEJA_SIGNAL_TEST_HELPER"
+
+var runSignalTestHelper func() int
+
 func TestMain(m *testing.M) {
 	// A copy of this binary stands in for deja where a test runs a hook line
 	// through a real shell (codebuddy_windows_hook_test.go).
@@ -20,6 +24,9 @@ func TestMain(m *testing.M) {
 	if os.Getenv(runMainEnv) == "1" {
 		main()
 		os.Exit(0)
+	}
+	if os.Getenv(signalTestHelperEnv) == "1" && runSignalTestHelper != nil {
+		os.Exit(runSignalTestHelper())
 	}
 	openclawGatewayUp = func() bool { return false }
 	detectKimiHost = func() kimiHostInfo { return kimiHostInfo{} }

@@ -460,7 +460,7 @@ func TestAntigravityDecodesAnEncodedFilePath(t *testing.T) {
 		},
 		"a drive letter and a space": {
 			line: "File Path: file:///c%3A/Users/me/my%20app/main.go",
-			want: "/c:/Users/me/my app/main.go",
+			want: "c:/Users/me/my app/main.go",
 		},
 		"nothing to decode": {
 			line: "File Path: file:///Users/me/app/main.go",

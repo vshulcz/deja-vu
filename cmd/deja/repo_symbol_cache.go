@@ -156,6 +156,12 @@ const (
 	maxSymDiskEntries     = 4_000_000
 )
 
+const (
+	maxRepoSymbolMapEntries = 4
+	maxFileSessionDFEntries = 4
+	maxOrientTreeEntries    = 8
+)
+
 var (
 	repoSymbolMapCache                   sync.Map
 	repoSymbolMapWalks                   atomic.Int64
@@ -778,7 +784,7 @@ func repoSymbolMapCachedForRoot(dir, scanRoot, cwd string, allowExpired bool) (r
 					cached.evalEpoch = ep
 					cached.at = time.Now()
 					expired = false
-					repoSymbolMapCache.Store(scanRoot, cached)
+					storeBoundedSyncMap(&repoSymbolMapCache, scanRoot, cached, maxRepoSymbolMapEntries)
 				}
 				return cached, true, expired
 			}
@@ -796,7 +802,7 @@ func repoSymbolMapCachedForRoot(dir, scanRoot, cwd string, allowExpired bool) (r
 				disk.evalEpoch = ep
 				expired = false
 			}
-			repoSymbolMapCache.Store(scanRoot, disk)
+			storeBoundedSyncMap(&repoSymbolMapCache, scanRoot, disk, maxRepoSymbolMapEntries)
 			return disk, true, expired
 		}
 	}
@@ -882,7 +888,7 @@ func loadRepoSymbolMapTo(dir, cwd string) repoSymbolMap {
 	}
 	idx.at = time.Now()
 	idx.evalEpoch = currentReadOnlyEvalEpoch()
-	repoSymbolMapCache.Store(scanRoot, idx)
+	storeBoundedSyncMap(&repoSymbolMapCache, scanRoot, idx, maxRepoSymbolMapEntries)
 	if !inReadOnlyEval() {
 		if diskDir, ok := repoSymbolDiskCacheAllowedFor(dir); ok && len(idx.dirMtimes) > 0 && !idx.timedOut {
 			saveRepoSymbolMapToDisk(diskDir, scanRoot, cwd, idx)

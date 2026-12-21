@@ -11,6 +11,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/vshulcz/deja-vu/internal/proc"
 	"github.com/vshulcz/deja-vu/internal/tui"
 	"github.com/vshulcz/deja-vu/internal/vault"
 )
@@ -194,6 +195,8 @@ func readHiddenVaultLine(inFile *os.File, in io.Reader, out io.Writer, prompt st
 	if restore == nil {
 		restore = func() {}
 	}
+	releaseGraceful := proc.HoldGracefulShutdown()
+	defer releaseGraceful()
 	done := make(chan struct{})
 	sigCh := make(chan os.Signal, 2)
 	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
@@ -201,6 +204,7 @@ func readHiddenVaultLine(inFile *os.File, in io.Reader, out io.Writer, prompt st
 	wg.Go(func() {
 		select {
 		case sig := <-sigCh:
+			proc.CancelManaged()
 			restore()
 			if hidden {
 				if f, ok := out.(*os.File); ok {

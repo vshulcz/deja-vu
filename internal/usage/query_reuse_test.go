@@ -2,6 +2,7 @@ package usage
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -223,5 +224,184 @@ func TestQueryTagsNeverLeakPlaintextStayUnderEventRoomAndUseVaultHMAC(t *testing
 	afterLock := Events(vdir, 10)
 	if len(afterLock) != 2 || len(afterLock[0].QueryTags) != 0 {
 		t.Fatalf("locked vault event must omit qtags, got %+v", afterLock)
+	}
+}
+
+func TestWornSidecarPersistenceReadOnlyAndTailOverlay(t *testing.T) {
+	t.Cleanup(ReleaseCaches)
+
+	missingDir := filepath.Join(t.TempDir(), "missing.db")
+	if got := WornSessionsForQuery(missingDir, "cobalt"); got != nil {
+		t.Fatalf("missing usage file returned %v, want nil", got)
+	}
+
+	dir := filepath.Join(t.TempDir(), "index.db")
+	usageFile := Path(dir)
+	sidecarFile := wornSidecarPath(usageFile)
+	cobaltTags := queryTags(dir, "cobalt permafrost")
+	otherTags := queryTags(dir, "emerald glacier")
+	base := time.Date(2026, 6, 1, 10, 0, 0, 0, time.UTC)
+	padHash := strings.Repeat("a", 200)
+
+	marshalLine := func(ev Event) []byte {
+		t.Helper()
+		b, err := json.Marshal(ev)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return append(b, '\n')
+	}
+
+	buf := make([]byte, 0, 128<<10)
+	buf = append(buf, '\n')
+	buf = append(buf, `{"time":"2026-06-01T10:00:00Z","kind":"stats","bytes":1,"sessions":1}`+"\n"...)
+	buf = append(buf, marshalLine(Event{Time: base, Kind: KindContext, Bytes: 10, Sessions: 1, SessionIDs: []string{"s-orphan"}})...)
+	buf = append(buf, marshalLine(Event{Time: base, Kind: KindRecall, Bytes: 10, Sessions: 1, SessionIDs: []string{"s-alpha"}, QueryTags: cobaltTags})...)
+	buf = append(buf, marshalLine(Event{Time: base, Kind: KindContext, Bytes: 10, Sessions: 1, SessionIDs: []string{"s-alpha"}})...)
+	for i := range 280 {
+		buf = append(buf, marshalLine(Event{
+			Time:       base.Add(time.Duration(i) * time.Second),
+			Kind:       KindRecall,
+			Bytes:      10,
+			Sessions:   1,
+			SessionIDs: []string{fmt.Sprintf("s-other-%d", i)},
+			QueryTags:  otherTags,
+			Hash:       padHash,
+		})...)
+	}
+	buf = append(buf, marshalLine(Event{Time: base, Kind: KindRecall, Bytes: 10, Sessions: 1, SessionIDs: []string{"s-beta"}, QueryTags: cobaltTags})...)
+	if len(buf) < wornDiskMinSize+wornDiskFlushDelta {
+		t.Fatalf("fixture size %d below sidecar flush threshold %d", len(buf), wornDiskMinSize+wornDiskFlushDelta)
+	}
+
+	exitRO := EnterReadOnly()
+	if err := os.WriteFile(usageFile, buf, 0o600); err != nil {
+		exitRO()
+		t.Fatal(err)
+	}
+	got := WornSessionsForQuery(dir, "cobalt")
+	if got["s-alpha"] != 2 || got["s-beta"] != 1 || got["s-orphan"] != 0 {
+		exitRO()
+		t.Fatalf("read-only worn = %v, want s-alpha=2 s-beta=1 s-orphan=0", got)
+	}
+	if _, err := os.Stat(sidecarFile); !os.IsNotExist(err) {
+		exitRO()
+		t.Fatalf("expected no sidecar in read-only mode, stat err = %v", err)
+	}
+	exitRO()
+	exitRO()
+
+	ReleaseCaches()
+	got = WornSessionsForQuery(dir, "cobalt")
+	if got["s-alpha"] != 2 || got["s-beta"] != 1 {
+		t.Fatalf("persisted worn = %v, want s-alpha=2 s-beta=1", got)
+	}
+	validSidecar, err := os.ReadFile(sidecarFile)
+	if err != nil {
+		t.Fatalf("expected sidecar at %s: %v", sidecarFile, err)
+	}
+	// Second query without clearing cache hits the size/mtimeNano fast path.
+	cached := WornSessionsForQuery(dir, "cobalt")
+	if cached["s-alpha"] != 2 || cached["s-beta"] != 1 {
+		t.Fatalf("cached worn = %v, want s-alpha=2 s-beta=1", cached)
+	}
+	if none := WornSessionsForQuery(dir, "zirconium quartz"); none != nil {
+		t.Fatalf("unrelated query = %v, want nil", none)
+	}
+
+	appendRaw := func(data []byte) {
+		t.Helper()
+		f, openErr := os.OpenFile(usageFile, os.O_APPEND|os.O_WRONLY, 0o600)
+		if openErr != nil {
+			t.Fatal(openErr)
+		}
+		if _, writeErr := f.Write(data); writeErr != nil {
+			_ = f.Close()
+			t.Fatal(writeErr)
+		}
+		if closeErr := f.Close(); closeErr != nil {
+			t.Fatal(closeErr)
+		}
+	}
+
+	deltaLine := marshalLine(Event{Time: base, Kind: KindRecall, Bytes: 10, Sessions: 1, SessionIDs: []string{"s-delta"}, QueryTags: cobaltTags})
+	tailRecall, marshalErr := json.Marshal(Event{Time: base, Kind: KindRecall, Bytes: 10, Sessions: 1, SessionIDs: []string{"s-tail"}, QueryTags: cobaltTags})
+	if marshalErr != nil {
+		t.Fatal(marshalErr)
+	}
+	appendRaw(append(deltaLine, tailRecall...))
+
+	ReleaseCaches()
+	got = WornSessionsForQuery(dir, "cobalt")
+	if got["s-alpha"] != 2 || got["s-beta"] != 1 || got["s-delta"] != 1 || got["s-tail"] != 1 {
+		t.Fatalf("phase 1 tail recall worn = %v", got)
+	}
+	if none := WornSessionsForQuery(dir, "zirconium quartz"); none != nil {
+		t.Fatalf("unrelated query with tail = %v, want nil", none)
+	}
+
+	tailCtx, marshalErr := json.Marshal(Event{Time: base, Kind: KindContext, Bytes: 10, Sessions: 1, SessionIDs: []string{"s-beta"}})
+	if marshalErr != nil {
+		t.Fatal(marshalErr)
+	}
+	appendRaw(append([]byte{'\n'}, tailCtx...))
+
+	ReleaseCaches()
+	got = WornSessionsForQuery(dir, "cobalt")
+	if got["s-alpha"] != 2 || got["s-beta"] != 2 || got["s-delta"] != 1 || got["s-tail"] != 1 {
+		t.Fatalf("phase 2 tail context worn = %v", got)
+	}
+
+	// Terminate the trailing line so corruption fallback rescans cleanly.
+	appendRaw([]byte{'\n'})
+
+	// Direct tail overlay check: a tail KindContext inherits from an earlier tail KindRecall.
+	want := cobaltTags
+	wantSet := map[string]struct{}{}
+	for _, tag := range want {
+		wantSet[tag] = struct{}{}
+	}
+	st := newWornState(0, [32]byte{})
+	overlayOut := st.query(want, wantSet, []Event{
+		{Time: base, Kind: KindRecall, SessionIDs: []string{"s-ovl"}, QueryTags: cobaltTags},
+		{Time: base, Kind: KindContext, SessionIDs: []string{"s-ovl"}},
+	})
+	if overlayOut["s-ovl"] != 2 {
+		t.Fatalf("tail overlay worn[s-ovl] = %d, want 2", overlayOut["s-ovl"])
+	}
+
+	badHashSidecar := slices.Clone(validSidecar)
+	badHashSidecar[len(wornDiskMagic)+12] ^= 0xff
+	corruptCases := []struct {
+		name string
+		data []byte
+	}{
+		{name: "bad-magic", data: []byte("BADMAGIC")},
+		{name: "short-header", data: append([]byte(wornDiskMagic), make([]byte, 10)...)},
+		{name: "wrong-hash", data: badHashSidecar},
+		{name: "truncated", data: validSidecar[:len(validSidecar)-1]},
+	}
+	for _, tc := range corruptCases {
+		t.Run(tc.name, func(t *testing.T) {
+			if writeErr := os.WriteFile(sidecarFile, tc.data, 0o600); writeErr != nil {
+				t.Fatal(writeErr)
+			}
+			ReleaseCaches()
+			res := WornSessionsForQuery(dir, "cobalt")
+			if res["s-alpha"] != 2 || res["s-beta"] != 2 || res["s-delta"] != 1 || res["s-tail"] != 1 {
+				t.Fatalf("%s fallback worn = %v", tc.name, res)
+			}
+		})
+	}
+
+	for _, raw := range []string{"pkg/foo.go:1-2-3", "pkg/foo.go:L", "pkg/foo.go:1a", "pkg/foo.go:", "pkg/foo.go#L"} {
+		if gotRef := stripPathLineRef(raw); gotRef != raw {
+			t.Fatalf("stripPathLineRef(%q) = %q, want unchanged", raw, gotRef)
+		}
+	}
+	for _, raw := range []string{"foo.abcdefg", "foo.GO", "foo."} {
+		if ext, ok := splitFileExt(raw); ok || ext != "" {
+			t.Fatalf("splitFileExt(%q) = (%q, %v), want (\"\", false)", raw, ext, ok)
+		}
 	}
 }

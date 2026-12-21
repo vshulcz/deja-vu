@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/vshulcz/deja-vu/internal/model"
+	"github.com/vshulcz/deja-vu/internal/sources/ingestio"
 )
 
 // Gemini CLI records chats under ~/.gemini/tmp/<projectId>/chats/ in two
@@ -53,12 +54,12 @@ func GeminiRoots() []string {
 
 // UnderGeminiRoot reports whether p sits inside any Gemini tmp directory.
 func UnderGeminiRoot(p string) bool {
-	if strings.HasPrefix(p, filepath.Join(GeminiRoot(), "tmp")) {
+	if ingestio.UnderRoot(p, filepath.Join(GeminiRoot(), "tmp")) {
 		return true
 	}
 	if os.Getenv("DEJA_GEMINI_ROOT") == "" {
 		for _, h := range rawExtraHomeRoots() {
-			if strings.HasPrefix(p, filepath.Join(h, ".gemini", "tmp")) {
+			if ingestio.UnderRoot(p, filepath.Join(h, ".gemini", "tmp")) {
 				return true
 			}
 		}

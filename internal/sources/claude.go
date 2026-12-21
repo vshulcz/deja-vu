@@ -8,6 +8,7 @@ import (
 	"sync"
 
 	"github.com/vshulcz/deja-vu/internal/model"
+	"github.com/vshulcz/deja-vu/internal/sources/ingestio"
 )
 
 // ClaudeConfigDir is the directory Claude Code keeps its state in
@@ -192,18 +193,18 @@ func UnderClaudeRoot(p string) bool {
 		return true
 	}
 	if r := os.Getenv("DEJA_CLAUDE_ROOT"); r != "" {
-		return strings.HasPrefix(p, r)
+		return ingestio.UnderRoot(p, r)
 	}
 	cfg := ClaudeConfigDir()
 	for _, r := range []string{filepath.Join(cfg, claudeProjectsDirName()), filepath.Join(cfg, "transcripts"), XcodeClaudeRoot()} {
-		if strings.HasPrefix(p, filepath.Clean(r)) {
+		if ingestio.UnderRoot(p, r) {
 			return true
 		}
 	}
 	for _, h := range rawExtraHomeRoots() {
 		extraCfg := filepath.Join(h, ".claude")
 		for _, r := range []string{filepath.Join(extraCfg, claudeProjectsDirName()), filepath.Join(extraCfg, "transcripts")} {
-			if strings.HasPrefix(p, filepath.Clean(r)) {
+			if ingestio.UnderRoot(p, r) {
 				return true
 			}
 		}
