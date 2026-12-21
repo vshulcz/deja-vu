@@ -41,7 +41,7 @@ sh -c 'installer=$(curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/
 <!-- install-hero:end -->
 
 ```sh
-$ deja "jwt refresh token"             # recherche lexicale et structurelle sur 54 agents de programmation
+$ deja "jwt refresh token"             # recherche lexicale et structurelle sur 55 agents de programmation
 $ deja handoff --to codex              # transférer objectif, décisions et travail restant entre agents
 $ deja sync ssh devbox                 # synchronise sessions et mémoires chiffrées par SSH
 $ deja restore internal/auth/jwt.go    # récupérer des éditions écrasées avant git commit

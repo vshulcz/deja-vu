@@ -45,10 +45,11 @@
 <aside><a href="../">← Главная (RU)</a>
 <div class="grp">Руководство (RU)</div>
 <a href="getting-started.html">Быстрый старт</a>
+<a href="team-memory.html">Командная память</a>
 <a href="agents.html" aria-current="page">MCP-сервер и агенты</a>
 <a href="does-my-agent-remember.html">Помнит ли агент прошлые сессии?</a>
 <a href="after-compaction.html">Что теряется при компакции</a>
-<a href="where-sessions-are-stored.html">Где хранятся сессии 53 агентов</a>
+<a href="where-sessions-are-stored.html">Где хранятся сессии 55 агентов</a>
 <a href="recover-a-deleted-session.html">Восстановление удалённых сессий</a>
 <div class="grp">По агентам (RU)</div>
 <a href="memory-for-claude-code.html">Память для Claude Code</a>
@@ -73,7 +74,7 @@
 
 <h1>MCP-сервер памяти для кодинг-агентов</h1>
 <p class="pagelede">как добавить общий локальный MCP и хуки в Claude Code, Cursor, Codex CLI и OpenCode<span class="mins" data-mins></span></p>
-<p><code>deja</code> запускает локальный stdio MCP-сервер (<code>deja mcp</code>), который открывает индексированную историю всех 53 кодинг-агентов на вашей машине без вызовов облачных LLM. Команда установки одной строкой сама находит установленные агенты и прописывает конфиги:</p>
+<p><code>deja</code> запускает локальный stdio MCP-сервер (<code>deja mcp</code>), который открывает индексированную историю всех 55 кодинг-агентов на вашей машине без вызовов облачных LLM. Команда установки одной строкой сама находит установленные агенты и прописывает конфиги:</p>
 <pre>npx @vshulcz/deja-vu install --auto</pre>
 
 <h2>Как добавить MCP-сервер в Claude Code, Cursor, Codex и OpenCode</h2>
@@ -113,7 +114,7 @@
 
 <h2>Windows и проверка работы</h2>
 <div class="note">На Windows stdio-клиенты запускают MCP-сервер через <code>cmd /c deja mcp</code> — <code>deja install</code> записывает эту форму автоматически.</div>
-<p>После запуска сессии точную выдачу, которую получил агент, можно проверить командой <code>deja log --last</code>, а диагностику хранилищ и секретов запустить через <code>deja doctor --secrets</code>. Полная матрица по всем 53 агентам опубликована на странице <a href="../../guide/harnesses.html">Harnesses</a>.</p>
+<p>После запуска сессии точную выдачу, которую получил агент, можно проверить командой <code>deja log --last</code>, а диагностику хранилищ и секретов запустить через <code>deja doctor --secrets</code>. Полная матрица по всем 55 агентам опубликована на странице <a href="../../guide/harnesses.html">Harnesses</a>.</p>
 
 <p><a href="getting-started.html">Быстрый старт</a> · <a href="memory-for-claude-code.html">Память для Claude Code</a> · <a href="memory-for-cursor.html">Память для Cursor</a> · <a href="memory-for-codex.html">Память для Codex CLI</a> · <a href="memory-for-opencode.html">Память для OpenCode</a></p>
 <p class="star-cta">Пригодилось? <a href="https://github.com/vshulcz/deja-vu">Поставьте deja-vu звезду на GitHub</a>.</p>

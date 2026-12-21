@@ -44,6 +44,7 @@
 <a href="getting-started.html">Getting started</a>
 <a href="agents.html">Agents &amp; MCP</a>
 <a href="search.html">Search</a>
+<a href="team-memory.html">Team memory</a>
 <a href="commands.html">CLI reference</a>
 <a href="configuration.html">Configuration</a>
 <a href="harnesses.html">Harnesses</a>
@@ -67,7 +68,7 @@
 <a href="one-rules-file.html">One rules file</a>
 <a href="token-cost.html">What memory costs</a>
 </details>
-<details class="grpfold"><summary>Session history <span class="n">13</span></summary>
+<details class="grpfold"><summary>Session history <span class="n">12</span></summary>
 <a href="where-sessions-are-stored.html">Where history lives</a>
 <a href="find-a-session.html">Finding a session</a>
 <a href="codex-history.html">Codex history</a>
@@ -75,7 +76,6 @@
 <a href="codex-resume-session.html">Codex resume</a>
 <a href="export-conversations.html">Exporting sessions</a>
 <a href="sync-across-machines.html">Across machines</a>
-<a href="repo-memory.html">Repo memory</a>
 <a href="auditing-agents.html">Auditing an agent</a>
 <a href="credentials-in-transcripts.html">Credentials in transcripts</a>
 <a href="recover-a-deleted-session.html">Recover a deleted session</a>
@@ -202,27 +202,34 @@
 <p>Every benchmark here is seeded, runs in seconds, never touches your real index, and prints whatever the numbers are. The corpus generators are ordinary reviewed Go — audit what "relevant" means before trusting any figure.</p>
 <h2>Recall quality</h2>
 <pre>go run ./scripts/bench recall</pre>
-<p>Builds a seeded corpus of 500 sessions and 100 queries — half of them Russian, because the ranking it guards runs mostly on stores that are not English — runs them through the real search pipeline, and reports recall@1/@5/@10 and MRR with median latency (plus a hybrid column when an embedding endpoint is up). Each query names one session, so a miss is a ranking error rather than an ambiguous corpus: recall@1 sits at 1.00 and a test pins it, which is what CI fails on.</p>
+<p>Builds a seeded corpus of 500 sessions and 100 queries — half of them Russian, because the ranking it guards runs mostly on stores that are not English — runs them through the real search pipeline, and reports recall@1/@5/@10 and MRR with median latency (plus a hybrid column when an embedding endpoint is up). Each query names one session, so a miss is a ranking error rather than an ambiguous corpus: recall@1 sits at 1.00 and a test pins it, which is what CI fails on. On the 0.27.0 suite (seed 1), recall@1/@5/@10 and MRR all sit at <b>1.00</b> with a <b>1.7&nbsp;ms</b> median query latency.</p>
 <h2>Context readiness</h2>
 <pre>go run ./scripts/bench context</pre>
-<p>The interesting number. Across seeded multi-session task chains, it compares four ways to assemble the context a task needs — deja recall, replaying full history, naive grep, and cold — reporting median tokens with spread and verbatim fact coverage. On the default corpus, deja reaches the same fact coverage as grepping the raw logs for roughly <b>250× fewer tokens</b> — and about 70× fewer than replaying the matched sessions in full — while injecting nothing on the negative-control chains where no prior fact is relevant.</p>
+<p>The interesting number. Across 30 seeded multi-session task chains (plus 5 negative controls), it compares ways to assemble the context a task needs — deja block/digest/recall, replaying full history, naive grep, and cold — reporting median tokens with spread and verbatim fact coverage. On the 0.27.0 run, <code>deja-recall</code> reaches 1.00 coverage at <b>1,206 median tokens</b> (<code>deja-digest</code> at <b>735</b>, <code>deja-block</code> at <b>470</b> / 0.875 coverage) versus <b>80,547</b> replaying the matched sessions in full (p10 74,137, p90 85,957) and <b>273,238</b> grepping raw logs (p10 252,777, p90 292,247) — roughly <b>227× fewer tokens</b> than grep and <b>67× fewer</b> than full replay — while injecting 0 tokens on negative controls. Across 10 marathon chains, <code>deja-recall</code> stays at 631 median tokens (<code>deja-digest</code> 445, <code>deja-block</code> 186 / 0.75 coverage) versus 80,564 for replay and 275,123 for grep.</p>
 <div class="note">The comparison is ablation-matched (same pipeline, memory on/off) with naive baselines, so the number isolates deja's contribution rather than "more context helps". Run it and read the distribution.</div>
 
 <h2>Does the block carry the answer</h2>
 <pre>go run ./scripts/bench block
 go run ./scripts/bench prompt</pre>
-<p><code>bench block</code> asks what the other two cannot: with the right session in hand, does what deja hands over still hold what that session settled. Eight sessions discuss each subject and one settles it, in the middle of its own transcript rather than at the end, so the baseline arm — the newest turns of the top hit — scores zero. The session-start block carries the answer on 1.00 of the chains at a median of 665 tokens; the digest does the same at 1,656.</p>
-<p><code>bench prompt</code> is the other side: what the per-prompt hook fires on, and what it fires on wrongly. Real questions, long sessions, rewordings and ties on one side; negative controls and cross-paired questions — a question from one chain asked against another's sessions — on the other, where a fire is a false one. The arms ask through the hook itself, so a gate that only exists there is measured.</p>
+<p><code>bench block</code> asks what the other two cannot: with the right session in hand, does what deja hands over still hold what that session settled. Eight sessions discuss each subject and one settles it, in the middle of its own transcript rather than at the end, so the baseline arm — the newest turns of the top hit — scores zero (289 tokens). On the 0.27.0 run, the session-start block carries the answer on 1.00 of the 30 chains at a median of <b>778 tokens</b>; the digest does the same at <b>1,656</b>.</p>
+<p><code>bench prompt</code> is the other side: what the per-prompt hook fires on, and what it fires on wrongly. On the 0.27.0 run: <b>13/13</b> real questions (1.00 precision, 0 false fires), <b>5/5</b> Russian questions, <b>15/20</b> paraphrases (1.00 precision, 0 false fires), <b>0/12</b> negative controls, and <b>0/50</b> cross-paired questions. The arms ask through the hook itself, so a gate that only exists there is measured.</p>
+
+<h2>Team memory and lookup surfaces</h2>
+<pre>go run ./scripts/bench team
+go run ./scripts/bench blame
+go run ./scripts/bench fix
+go run ./scripts/bench how</pre>
+<p><code>bench team</code> indexes 50 shared cards across 3 per-member shards and runs 10 queries through the real local cache: on 0.27.0, index build took <b>3.8&nbsp;ms</b>, median query took <b>1.7&nbsp;ms</b>, and median card lookup took <b>1.4&nbsp;ms</b>. On the single-surface suites (10 positive cases each, seed 1): <code>blame</code> scored 10/10 at <b>4.0&nbsp;ms</b> median (p95 5.6&nbsp;ms, 0/5 negative), <code>fix</code> scored 10/10 at <b>0.07&nbsp;ms</b> median (p95 0.68&nbsp;ms, 0/9 negative), and <code>how</code> scored 10/10 at <b>0.43&nbsp;ms</b> median (p95 1.35&nbsp;ms, 0/5 negative).</p>
 
 <h2>What an update costs</h2>
 <pre>go run ./scripts/bench ingest</pre>
-<p>The three above score what comes back. This one asks what it costs to keep the index current, which is the half nobody was measuring: a path that rewrote and re-tokenized the whole store every time a new conversation appeared survived two months and twenty releases before anyone produced a number for it.</p>
-<p>Five classes, because they are the things that happen to a store — nothing changed, a turn was appended to a transcript, a transcript appeared, a transcript was renamed, a transcript was rewritten — and for each one the wall time, the records written, and whether the records already on file were replaced. None of them should replace them: each must cost what it changed, a rewritten transcript appends its records, marks the old ones dead and clears them where they stand, and a rename, which some harnesses do when a session is resumed, must not cost a second copy of the log. That column is the regression gate, because it is exact where a wall time on a shared runner is not.</p>
+<p>The suites above score what comes back. This one asks what it costs to keep the index current, which is the half nobody was measuring: a path that rewrote and re-tokenized the whole store every time a new conversation appeared survived two months and twenty releases before anyone produced a number for it.</p>
+<p>Six classes, because they are the things that happen to a store — nothing changed, a turn was appended to a transcript, a transcript appeared, a transcript was renamed, a directory was renamed, a transcript was rewritten — and for each one the wall time, the records written, and whether the records already on file were replaced. None of them should replace them: each must cost what it changed, a rewritten transcript appends its records, marks the old ones dead and clears them where they stand, and a rename, which some harnesses do when a session is resumed, must not cost a second copy of the log. On 2,000 seeded sessions (~0.30&nbsp;MB records, 0.27.0, all <code>rewritten: false</code>): unchanged <b>52&nbsp;ms</b>, appended turn <b>216&nbsp;ms</b>, new transcript <b>265&nbsp;ms</b>, renamed transcript <b>123&nbsp;ms</b>, renamed directory <b>330&nbsp;ms</b>, and rewritten transcript <b>360&nbsp;ms</b>.</p>
 
 <h2>What a store costs to read</h2>
 <pre>go run ./scripts/bench read</pre>
 <p>Every other benchmark here runs against a corpus that is already indexed, so the readers — the stage that turns a harness's own store into sessions — had no number at all. That is where the sqlite3 shell's <code>-json</code> mode sat for two months: quadratic in the characters it escapes, invisible on kilobyte fixtures, and 2,287 seconds on one 6.16&nbsp;MB value from a real store.</p>
-<p>Two arms, because the cost does not follow the store's size: an ordinary database-backed store, and the same store with one long escape-heavy tool result in it. The ratio between them is the gate — a reader that is linear in what it escapes keeps them within a few times each other, and one that is not blows the second arm up without touching the first.</p>
+<p>Two arms, because the cost does not follow the store's size: an ordinary database-backed store, and the same store with one long escape-heavy tool result in it. The ratio between them is the gate — a reader that is linear in what it escapes keeps them within a few times each other, and one that is not blows the second arm up without touching the first. On 500 sessions (0.27.0): <b>222&nbsp;ms</b> on the ordinary store (0.28&nbsp;MB) versus <b>235&nbsp;ms</b> with one long tool output (4.54&nbsp;MB), a ratio of <b>1.06×</b>.</p>
 
 <h2>Public benchmarks</h2>
 <pre>go run ./scripts/longmemeval -skip-abs -data longmemeval_s.json -out docs/benchmarks/longmemeval-s-cleaned.json

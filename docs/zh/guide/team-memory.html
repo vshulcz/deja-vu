@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="zh-Hans" class="no-js">
+<head>
+<script>document.documentElement.className=document.documentElement.className.replace("no-js","js")</script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>团队共享记忆（deja team） — deja-vu</title>
+<meta name="description" content="通过独立 Git 存储库和按成员分片的 JSONL，在团队成员之间共享经过脱敏的架构决定、修复、踩坑教训、主题说明与任务交接。">
+<link rel="canonical" href="https://vshulcz.github.io/deja-vu/zh/guide/team-memory.html">
+<link rel="alternate" hreflang="zh-Hans" href="https://vshulcz.github.io/deja-vu/zh/guide/team-memory.html">
+<link rel="alternate" hreflang="en" href="https://vshulcz.github.io/deja-vu/guide/team-memory.html">
+<link rel="alternate" hreflang="ru" href="https://vshulcz.github.io/deja-vu/ru/guide/team-memory.html">
+<link rel="alternate" hreflang="x-default" href="https://vshulcz.github.io/deja-vu/guide/team-memory.html">
+<meta property="og:type" content="article">
+<meta property="og:locale" content="zh_CN">
+<meta property="og:title" content="团队共享记忆（deja team）">
+<meta property="og:description" content="通过独立 Git 存储库和按成员分片的 JSONL，在团队成员之间共享经过脱敏的架构决定、修复、踩坑教训、主题说明与任务交接。">
+<meta property="og:url" content="https://vshulcz.github.io/deja-vu/zh/guide/team-memory.html">
+<meta property="og:image" content="https://vshulcz.github.io/deja-vu/assets/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta property="og:image:alt" content="deja-vu — 给编程智能体的可搜索本地记忆">
+<link rel="describedby" type="text/markdown" href="https://vshulcz.github.io/deja-vu/llms.txt">
+<meta name="twitter:title" content="团队共享记忆（deja team）">
+<meta name="twitter:description" content="通过独立 Git 存储库和按成员分片的 JSONL，在团队成员之间共享经过脱敏的架构决定、修复、踩坑教训、主题说明与任务交接。">
+<meta name="twitter:image" content="https://vshulcz.github.io/deja-vu/assets/og.png">
+<link rel="icon" type="image/svg+xml" sizes="16x16" href="../../assets/favicon.svg">
+<link rel="icon" type="image/svg+xml" sizes="any" href="../../assets/icon.svg">
+<link rel="stylesheet" href="../../assets/site.css">
+<meta name="author" content="vshulcz">
+<meta name="robots" content="index,follow,max-image-preview:large,max-snippet:-1">
+<meta name="theme-color" content="#0d0b16">
+<meta name="color-scheme" content="dark light">
+<meta property="og:site_name" content="deja-vu">
+<link rel="apple-touch-icon" href="../../assets/icon.svg">
+<link rel="sitemap" type="application/xml" href="https://vshulcz.github.io/deja-vu/sitemap.xml">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "团队共享记忆（deja team）", "description": "通过独立 Git 存储库和按成员分片的 JSONL，在团队成员之间共享经过脱敏的架构决定、修复、踩坑教训、主题说明与任务交接。", "url": "https://vshulcz.github.io/deja-vu/zh/guide/team-memory.html", "inLanguage": "zh-Hans", "author": {"@type": "Person", "name": "vshulcz"}, "publisher": {"@type": "Person", "name": "vshulcz"}, "mainEntityOfPage": {"@type": "WebPage", "@id": "https://vshulcz.github.io/deja-vu/zh/guide/team-memory.html"}, "isPartOf": {"@type": "WebSite", "name": "deja-vu", "url": "https://vshulcz.github.io/deja-vu/"}, "datePublished": "2026-11-05", "dateModified": "2026-12-21"}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "deja-vu", "item": "https://vshulcz.github.io/deja-vu/"}, {"@type": "ListItem", "position": 2, "name": "团队共享记忆", "item": "https://vshulcz.github.io/deja-vu/zh/guide/team-memory.html"}]}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "怎么把我的编程智能体在项目里踩过的坑分享给团队成员？", "acceptedAnswer": {"@type": "Answer", "text": "运行一次 deja team init --remote <url>（或 --bare <path>），队友运行 deja team join --remote <url>。deja 会将每位成员脱敏后的卡片写入项目工作树之外独立 Git 仓库中的各自 JSONL 分片，无合并冲突。"}}, {"@type": "Question", "name": "deja 还会往代码仓库里写入 .deja/memory.jsonl 吗？", "acceptedAnswer": {"@type": "Answer", "text": "不会。deja team 取代了 .deja/memory.jsonl，把团队记忆保存在 ~/.config/deja/teams/ 下的独立检出中；旧仓库可用 deja team import-repo 一次性导入。"}}]}</script>
+</head>
+<body>
+<div class="glow"></div>
+<nav><a class="brand" href="../../"><img src="../../assets/icon.svg" alt="" width="22" height="22">deja-vu</a><span class="spacer"></span><a class="lnk" href="../../">首页</a><a class="lnk" href="getting-started.html">文档</a><a class="nav-cta" href="https://github.com/vshulcz/deja-vu"><span class="star-ic" aria-hidden="true">★</span>GitHub</a></nav>
+<div class="wrap"><div class="doc">
+<aside><a href="../../">← deja-vu</a><div class="grp">中文指南</div>
+<a href="getting-started.html">快速开始</a>
+<a href="does-my-agent-remember.html">智能体记得之前的对话吗</a>
+<a href="forgetting.html">为什么会忘事</a>
+<a href="context-window-full.html">上下文窗口满了</a>
+<a href="lost-context.html">上下文丢了</a>
+<a href="where-sessions-are-stored.html">历史文件在哪里</a>
+<a href="find-a-session.html">找回解决问题的那次会话</a>
+<a href="resume-a-session.html">接着昨天的会话继续</a>
+<a href="codex-history.html">Codex 的会话历史</a>
+<a href="codex-resume-session.html">Codex 会话恢复</a>
+<a href="no-conversation-found-claude-code.html">找不到会话</a>
+<a href="recover-a-deleted-session.html">找回被删掉的会话</a>
+<a href="session-files-on-disk.html">会话文件怎么删</a>
+<a href="delete-old-claude-sessions.html">怎么删掉旧会话</a>
+<a href="delete-codex-sessions.html">删除 Codex 的会话</a>
+<a href="delete-cursor-chat-history.html">删除 Cursor 的聊天记录</a>
+<a href="cursor-state-vscdb-too-large.html">Cursor state.vscdb 太大</a>
+<a href="team-memory.html" aria-current="page">团队共享记忆</a>
+<a href="claude-mem-alternative.html">claude-mem 替代方案</a>
+<a href="privacy.html">隐私</a>
+<a href="memory-for-claude-code.html">给 Claude Code 加记忆</a>
+<a href="memory-for-codex.html">给 Codex CLI 加记忆</a>
+<a href="memory-for-cursor.html">给 Cursor 加记忆</a>
+<a href="memory-for-dsh.html">给 DeepSeek Harness 加记忆</a>
+<a href="memory-for-kimi.html">给 Kimi Code 加记忆</a>
+<a href="memory-for-qwen.html">给 Qwen Code 加记忆</a>
+<div class="grp">English</div>
+<a href="../../guide/team-memory.html">Team memory</a>
+<a href="../../guide/sync-across-machines.html">Across machines</a>
+<a href="../../guide/commands.html">CLI reference</a>
+<div class="grp">Reference</div>
+<a href="https://github.com/vshulcz/deja-vu/blob/main/docs/readme/README.zh.md">中文 README</a>
+<a href="../../registry/README.html">Format registry</a><a class="sidecat" href="../../"><img src="../../assets/icon-live.svg" width="46" height="46" alt=""><span>它记得，你就不必记</span></a></aside>
+<article>
+
+<h1>团队共享记忆（<code>deja team</code>）</h1>
+<p class="pagelede">代码背后的取舍、修复与踩坑教训，通过独立 Git 仓库与按成员分片的 JSONL 在团队间同步<span class="mins" data-mins></span></p>
+
+<p>八月份你的智能体在 webhook 发送端试过带抖动的重试（retry with jitter），结果破坏了幂等性又回滚了。这件事只留在你本机的会话历史里。队友在新克隆的仓库里遇到慢接收端时，他的智能体还会再提议一次同样的错法。<code>deja sync</code> 负责在你自己的多台机器之间同步个人历史；<code>deja team</code> 则通过独立 Git 存储库把经过脱敏的卡片同步给整个团队，不污染项目工作树。</p>
+
+<h2>初始化并加入团队</h2>
+<pre>deja team init --remote &lt;git-url&gt;
+# 或在内网使用本地/共享 bare 仓库
+deja team init --bare &lt;path&gt;
+
+# 队友加入
+deja team join --remote &lt;git-url&gt;</pre>
+<p>团队仓库保存在 <code>~/.config/deja/teams/</code> 下，支持任何标准 Git 远端（GitLab、Gitea、Bitbucket、Azure DevOps 或 SSH/HTTPS bare 仓库）。卡片分为五种类型：<code>decision</code>、<code>gotcha</code>、<code>fix</code>、<code>topic</code> 和 <code>handoff</code>。你也可以通过 <code>deja remember --scope team --kind gotcha "预发环境接收端会丢弃超过 1 MB 的 payload"</code> 或 MCP 的 <code>remember</code> 模式手动写入。</p>
+
+<h2>分片与从旧版迁移</h2>
+<p>每位成员写入独立的 <code>shards/&lt;handle&gt;-&lt;6hex&gt;.jsonl</code> 分片，并由本地 SQLite/FTS5 索引（<code>team_index.db</code>）提供毫秒级查询。写入前都会经过密钥、主目录路径、邮箱与私有 IP 脱敏。旧版 <code>deja repo</code> 和项目内 <code>.deja/memory.jsonl</code> 已在 0.27.0 移除，在旧仓库根目录执行下面命令即可一次性导入：</p>
+<pre>deja team import-repo</pre>
+
+<h2>队友会得到什么</h2>
+<p>无论队友使用 Claude Code、Codex 还是 Cursor（甚至没有钩子或 MCP 的智能体，也可以通过 <code>deja team search</code> / <code>show</code> 或 TUI 的 <b>Team</b> 标签页访问），共享卡片都会在会话启动、首次 MCP 调用和按需召回时自动出现（以不可信参考数据的安全边界包裹，绝不当作指令执行）。对于需要人工审核的团队，可在初始化或加入时加上 <code>--mode manual</code>，待审核条目留在本地队列里，用 <code>deja team queue approve|edit|drop</code> 处理；也可在信任策略中设置 <code>{"activations": {"auto": {"team": false}}}</code> 关闭自动注入。</p>
+
+<p><a href="getting-started.html">快速开始</a> · <a href="privacy.html">隐私与信任边界</a> · <a href="memory-for-claude-code.html">给 Claude Code 加记忆</a></p>
+<p class="star-cta">觉得有用？欢迎在 <a href="https://github.com/vshulcz/deja-vu">GitHub 上给 deja-vu 点颗 Star</a>。</p>
+</article>
+</div>
+<footer>deja-vu 采用 MIT 许可，在你的机器上运行。<a href="https://github.com/vshulcz/deja-vu">GitHub 源码</a> · <a href="../../">首页</a></footer>
+</div>
+<script src="../../assets/guide.js" defer></script>
+</body>
+</html>

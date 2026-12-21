@@ -682,6 +682,9 @@ func TestChinesePagesArePairedWithTheirEnglishOnes(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			if isHTMLRedirectStub(string(locBody)) {
+				continue
+			}
 			enBody, err := os.ReadFile(en)
 			if err != nil {
 				t.Errorf("%s has no English counterpart at %s: %v", rel, en, err)
@@ -859,6 +862,67 @@ func TestEverySitemapPageIsReachableFromTheIndex(t *testing.T) {
 // sitemap is a page search engines never fetch, a page whose sidebar forgets a
 // sibling is a page readers cannot leave, and a page marking two entries as
 // current is one nobody notices until it looks wrong in a screenshot.
+func isHTMLRedirectStub(raw string) bool {
+	return strings.Contains(strings.ToLower(raw), `http-equiv="refresh"`)
+}
+
+func TestRetiredRepoMemoryGuidesRedirectToTeamMemory(t *testing.T) {
+	root := filepath.Join("..", "..")
+	sitemapBytes, err := os.ReadFile(filepath.Join(root, "docs", "sitemap.xml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sitemap := string(sitemapBytes)
+
+	for _, tc := range []struct {
+		rel    string
+		target string
+		oldLoc string
+		newLoc string
+	}{
+		{
+			rel:    "docs/guide/repo-memory.html",
+			target: "team-memory.html",
+			oldLoc: "<loc>https://vshulcz.github.io/deja-vu/guide/repo-memory.html</loc>",
+			newLoc: "<loc>https://vshulcz.github.io/deja-vu/guide/team-memory.html</loc>",
+		},
+		{
+			rel:    "docs/zh/guide/repo-memory.html",
+			target: "team-memory.html",
+			oldLoc: "<loc>https://vshulcz.github.io/deja-vu/zh/guide/repo-memory.html</loc>",
+			newLoc: "<loc>https://vshulcz.github.io/deja-vu/zh/guide/team-memory.html</loc>",
+		},
+	} {
+		b, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(tc.rel)))
+		if err != nil {
+			t.Fatalf("%s: %v", tc.rel, err)
+		}
+		s := string(b)
+		if !isHTMLRedirectStub(s) {
+			t.Errorf("%s: missing http-equiv=\"refresh\" redirect stub", tc.rel)
+		}
+		if !strings.Contains(s, "url="+tc.target) {
+			t.Errorf("%s: redirect does not target %s", tc.rel, tc.target)
+		}
+		if !strings.Contains(s, `content="noindex"`) {
+			t.Errorf("%s: missing noindex robots meta", tc.rel)
+		}
+		canon := strings.TrimPrefix(strings.TrimSuffix(tc.newLoc, "</loc>"), "<loc>")
+		if !strings.Contains(s, `<link rel="canonical" href="`+canon+`">`) {
+			t.Errorf("%s: canonical does not point to %s", tc.rel, canon)
+		}
+		if strings.Contains(sitemap, tc.oldLoc) {
+			t.Errorf("docs/sitemap.xml must not list retired %s", tc.oldLoc)
+		}
+		if !strings.Contains(sitemap, tc.newLoc) {
+			t.Errorf("docs/sitemap.xml must list replacement %s", tc.newLoc)
+		}
+	}
+	if !strings.Contains(sitemap, "<loc>https://vshulcz.github.io/deja-vu/ru/guide/team-memory.html</loc>") {
+		t.Error("docs/sitemap.xml must list https://vshulcz.github.io/deja-vu/ru/guide/team-memory.html")
+	}
+}
+
 func TestGuidePagesShareTheirNavigation(t *testing.T) {
 	root := filepath.Join("..", "..")
 	dir := filepath.Join(root, "docs", "guide")
@@ -894,9 +958,12 @@ func TestGuidePagesShareTheirNavigation(t *testing.T) {
 			t.Fatal(err)
 		}
 		page := string(b)
+		redirectStub := isHTMLRedirectStub(page)
 
-		if n := strings.Count(page, `aria-current="page"`); n != 1 {
-			t.Errorf("%s marks %d sidebar entries as current, want exactly one", name, n)
+		if !redirectStub {
+			if n := strings.Count(page, `aria-current="page"`); n != 1 {
+				t.Errorf("%s marks %d sidebar entries as current, want exactly one", name, n)
+			}
 		}
 		selfCanonical := `<link rel="canonical" href="https://vshulcz.github.io/deja-vu/guide/` + name + `">`
 		loc := `<loc>https://vshulcz.github.io/deja-vu/guide/` + name + `</loc>`
@@ -908,6 +975,9 @@ func TestGuidePagesShareTheirNavigation(t *testing.T) {
 			t.Errorf("%s is not in docs/sitemap.xml, so it is a page nobody is sent to", name)
 		case !strings.Contains(page, selfCanonical) && inSitemap:
 			t.Errorf("%s is canonicalized elsewhere and must not be listed in docs/sitemap.xml", name)
+		}
+		if redirectStub {
+			continue
 		}
 		for _, m := range link.FindAllStringSubmatch(page, -1) {
 			if !known[m[1]] {
@@ -1174,6 +1244,9 @@ func TestGuideSnippetsFitWhatSearchShows(t *testing.T) {
 			t.Fatal(err)
 		}
 		s := string(b)
+		if isHTMLRedirectStub(s) {
+			continue
+		}
 		name := filepath.Base(p)
 
 		title := first(titleRE, s)
@@ -1237,6 +1310,9 @@ func TestGuidePagesSayWhenAndWhoseTheyAre(t *testing.T) {
 		b, readErr := os.ReadFile(p)
 		if readErr != nil {
 			t.Fatal(readErr)
+		}
+		if isHTMLRedirectStub(string(b)) {
+			continue
 		}
 		name := filepath.Base(p)
 		for _, field := range []string{"datePublished", "dateModified"} {
@@ -1303,6 +1379,9 @@ func TestEveryGuideAndRegistryPageEndsWithTheStarLine(t *testing.T) {
 				t.Fatal(err)
 			}
 			text := string(b)
+			if isHTMLRedirectStub(text) {
+				continue
+			}
 			checked++
 
 			switch n := strings.Count(text, marker); n {
@@ -1354,6 +1433,9 @@ func TestGuidePagesCarryValidStructuredData(t *testing.T) {
 		b, err := os.ReadFile(page)
 		if err != nil {
 			t.Fatalf("%s: %v", page, err)
+		}
+		if isHTMLRedirectStub(string(b)) {
+			continue
 		}
 		found := 0
 		for _, m := range block.FindAllStringSubmatch(string(b), -1) {

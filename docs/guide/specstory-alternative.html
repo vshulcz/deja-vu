@@ -31,7 +31,7 @@
 <link rel="apple-touch-icon" href="../assets/icon.svg">
 <link rel="sitemap" type="application/xml" href="https://vshulcz.github.io/deja-vu/sitemap.xml">
 <link rel="describedby" type="text/markdown" href="https://vshulcz.github.io/deja-vu/llms.txt">
-<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "SpecStory alternative for CLI and 55 coding agents", "description": "Index the transcripts Claude Code, Codex, Cursor and 50 other agents already keep on disk into one local SQLite search index, with no account or extension.", "url": "https://vshulcz.github.io/deja-vu/guide/specstory-alternative.html", "inLanguage": "en", "author": {"@type": "Person", "name": "vshulcz"}, "publisher": {"@type": "Person", "name": "vshulcz"}, "mainEntityOfPage": {"@type": "WebPage", "@id": "https://vshulcz.github.io/deja-vu/guide/specstory-alternative.html"}, "isPartOf": {"@type": "WebSite", "name": "deja-vu", "url": "https://vshulcz.github.io/deja-vu/"}, "datePublished": "2026-11-05", "dateModified": "2026-12-19"}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "SpecStory alternative for CLI and 55 coding agents", "description": "Index the transcripts Claude Code, Codex, Cursor and 50 other agents already keep on disk into one local SQLite search index, with no account or extension.", "url": "https://vshulcz.github.io/deja-vu/guide/specstory-alternative.html", "inLanguage": "en", "author": {"@type": "Person", "name": "vshulcz"}, "publisher": {"@type": "Person", "name": "vshulcz"}, "mainEntityOfPage": {"@type": "WebPage", "@id": "https://vshulcz.github.io/deja-vu/guide/specstory-alternative.html"}, "isPartOf": {"@type": "WebSite", "name": "deja-vu", "url": "https://vshulcz.github.io/deja-vu/"}, "datePublished": "2026-11-05", "dateModified": "2026-12-21"}</script>
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "deja-vu", "item": "https://vshulcz.github.io/deja-vu/"}, {"@type": "ListItem", "position": 2, "name": "SpecStory alternative", "item": "https://vshulcz.github.io/deja-vu/guide/specstory-alternative.html"}]}</script>
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "What is a SpecStory alternative that does not write .specstory folders into every repo?", "acceptedAnswer": {"@type": "Answer", "text": "deja-vu reads the session files Claude Code, Codex, Cursor and 50 other coding agents already write to their own storage directories and indexes them into one local SQLite database. Nothing is written into your project repository; shared team decisions live in a separate Git repository managed by deja team."}}, {"@type": "Question", "name": "Can deja-vu index sessions from before it was installed?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. Because coding agents store their transcripts on disk, deja index reads months of existing Claude Code, Codex, Cursor, Windsurf and Gemini CLI history on the first run without requiring a wrapper command."}}, {"@type": "Question", "name": "Does deja-vu feed past session context back into the coding agent automatically?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. Alongside full-text CLI search and Markdown/HTML export, deja install --auto wires an MCP server and hooks so agents receive relevant past fixes, commands and decisions at session start and on demand."}}]}</script>
 </head>
@@ -44,6 +44,7 @@
 <a href="getting-started.html">Getting started</a>
 <a href="agents.html">Agents &amp; MCP</a>
 <a href="search.html">Search</a>
+<a href="team-memory.html">Team memory</a>
 <a href="commands.html">CLI reference</a>
 <a href="configuration.html">Configuration</a>
 <a href="harnesses.html">Harnesses</a>
@@ -67,7 +68,7 @@
 <a href="one-rules-file.html">One rules file</a>
 <a href="token-cost.html">What memory costs</a>
 </details>
-<details class="grpfold"><summary>Session history <span class="n">13</span></summary>
+<details class="grpfold"><summary>Session history <span class="n">12</span></summary>
 <a href="where-sessions-are-stored.html">Where history lives</a>
 <a href="find-a-session.html">Finding a session</a>
 <a href="codex-history.html">Codex history</a>
@@ -75,7 +76,6 @@
 <a href="codex-resume-session.html">Codex resume</a>
 <a href="export-conversations.html">Exporting sessions</a>
 <a href="sync-across-machines.html">Across machines</a>
-<a href="repo-memory.html">Repo memory</a>
 <a href="auditing-agents.html">Auditing an agent</a>
 <a href="credentials-in-transcripts.html">Credentials in transcripts</a>
 <a href="recover-a-deleted-session.html">Recover a deleted session</a>
@@ -210,8 +210,8 @@
 <tr><th></th><th>deja-vu</th><th>SpecStory</th></tr>
 <tr><td>How sessions are captured</td><td>reads the transcripts each agent already writes (`~/.claude/projects`, `~/.codex/sessions`, Cursor `state.vscdb`, and 50 more)</td><td>VS Code / Cursor extension, or wrapping terminal commands via <code>specstory run</code></td></tr>
 <tr><td>History from before install</td><td>indexed on the first run</td><td>only sessions recorded while the extension or wrapper was active (or manually imported)</td></tr>
-<tr><td>Files added to your git repo</td><td>none (<a href="repo-memory.html"><code>deja team</code></a> stores shared cards in a separate Git repo under <code>~/.config/deja/teams/</code>)</td><td><code>.specstory/history/*.md</code> in each workspace</td></tr>
-<tr><td>Supported harnesses</td><td>53 CLI, IDE and desktop agents</td><td>Cursor, VS Code, Claude Code, Codex CLI, Gemini CLI</td></tr>
+<tr><td>Files added to your git repo</td><td>none (<a href="team-memory.html"><code>deja team</code></a> stores shared cards in a separate Git repo under <code>~/.config/deja/teams/</code>)</td><td><code>.specstory/history/*.md</code> in each workspace</td></tr>
+<tr><td>Supported harnesses</td><td>55 CLI, IDE and desktop agents</td><td>Cursor, VS Code, Claude Code, Codex CLI, Gemini CLI</td></tr>
 <tr><td>Agent recall (MCP &amp; hooks)</td><td>built-in stdio MCP server (<code>deja mcp</code>) + session-start, pre-edit, and compaction recovery hooks</td><td>focused on Markdown archival, search, and cloud sharing</td></tr>
 <tr><td>Diff &amp; line attribution</td><td><code>deja blame file:line</code> and <code>deja review</code> cross-reference git diffs against past session edits and failures</td><td>file-level Markdown transcripts</td></tr>
 <tr><td>Install</td><td>single 20 MB Go binary (MIT)</td><td>IDE extension + CLI + optional cloud account</td></tr>
@@ -221,7 +221,7 @@
 <p>If you launch <code>claude</code>, <code>codex</code>, <code>gemini</code> or <code>opencode</code> directly in a terminal, an IDE task, a tmux pane, or a script, those sessions are already on disk. Because deja reads the native storage directories directly — including Codex's zstd-compressed rollouts and Cursor's SQLite <code>state.vscdb</code> — you never lose a session because you forgot to prefix the command with a wrapper.</p>
 
 <h2>Clean working trees, isolated team memory</h2>
-<p>Committing full raw transcripts into a repository creates multi-megabyte diffs full of dead ends, tool outputs, and accidental tokens. When you want teammates' agents to inherit what your sessions learned, <a href="repo-memory.html"><code>deja team</code></a> keeps redacted decisions, rejected approaches, and gotchas as per-member JSONL shards inside a separate Git repository under <code>~/.config/deja/teams/</code>. When you want a full session or handoff summary, run <a href="export-conversations.html"><code>deja show &lt;id&gt;</code></a> or <code>deja handoff</code>.</p>
+<p>Committing full raw transcripts into a repository creates multi-megabyte diffs full of dead ends, tool outputs, and accidental tokens. When you want teammates' agents to inherit what your sessions learned, <a href="team-memory.html"><code>deja team</code></a> keeps redacted decisions, rejected approaches, and gotchas as per-member JSONL shards inside a separate Git repository under <code>~/.config/deja/teams/</code>. When you want a full session or handoff summary, run <a href="export-conversations.html"><code>deja show &lt;id&gt;</code></a> or <code>deja handoff</code>.</p>
 
 <h2>When SpecStory fits better</h2>
 <ul>

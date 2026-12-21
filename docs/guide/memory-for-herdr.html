@@ -31,7 +31,7 @@
 <link rel="apple-touch-icon" href="../assets/icon.svg">
 <link rel="sitemap" type="application/xml" href="https://vshulcz.github.io/deja-vu/sitemap.xml">
 <link rel="describedby" type="text/markdown" href="https://vshulcz.github.io/deja-vu/llms.txt">
-<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Adding memory to herdr", "description": "Give coding agents inside herdr multiplexer panes shared local memory. Run deja install --auto so Claude Code, Codex, Cursor and opencode share recall.", "url": "https://vshulcz.github.io/deja-vu/guide/memory-for-herdr.html", "inLanguage": "en", "author": {"@type": "Person", "name": "vshulcz"}, "publisher": {"@type": "Person", "name": "vshulcz"}, "mainEntityOfPage": {"@type": "WebPage", "@id": "https://vshulcz.github.io/deja-vu/guide/memory-for-herdr.html"}, "isPartOf": {"@type": "WebSite", "name": "deja-vu", "url": "https://vshulcz.github.io/deja-vu/"}, "datePublished": "2026-11-14", "dateModified": "2026-12-19"}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Adding memory to herdr", "description": "Give coding agents inside herdr multiplexer panes shared local memory. Run deja install --auto so Claude Code, Codex, Cursor and opencode share recall.", "url": "https://vshulcz.github.io/deja-vu/guide/memory-for-herdr.html", "inLanguage": "en", "author": {"@type": "Person", "name": "vshulcz"}, "publisher": {"@type": "Person", "name": "vshulcz"}, "mainEntityOfPage": {"@type": "WebPage", "@id": "https://vshulcz.github.io/deja-vu/guide/memory-for-herdr.html"}, "isPartOf": {"@type": "WebSite", "name": "deja-vu", "url": "https://vshulcz.github.io/deja-vu/"}, "datePublished": "2026-11-14", "dateModified": "2026-12-21"}</script>
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "deja-vu", "item": "https://vshulcz.github.io/deja-vu/"}, {"@type": "ListItem", "position": 2, "name": "Memory for herdr", "item": "https://vshulcz.github.io/deja-vu/guide/memory-for-herdr.html"}]}</script>
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "Does herdr share conversation history across agent panes?", "acceptedAnswer": {"@type": "Answer", "text": "herdr preserves detachable pane layouts and surfaces working, blocked, or idle states for Claude Code, Codex, Cursor, opencode, and Grok, while each agent stores its own separate transcript format on disk. deja indexes all of them into one local index so panes share recall."}}, {"@type": "Question", "name": "How do I give agents running inside herdr shared memory?", "acceptedAnswer": {"@type": "Answer", "text": "Run deja install --auto once on the machine. Every supported harness launched in a herdr pane automatically receives the deja MCP server, skill, and lifecycle hooks."}}, {"@type": "Question", "name": "How can herdr agents hand off work between harnesses?", "acceptedAnswer": {"@type": "Answer", "text": "An agent in a new herdr pane can call deja handoff or deja orient to pull recent changes, failed commands, and settled decisions from any other harness on the same repository."}}]}</script>
 </head>
@@ -44,6 +44,7 @@
 <a href="getting-started.html">Getting started</a>
 <a href="agents.html">Agents &amp; MCP</a>
 <a href="search.html">Search</a>
+<a href="team-memory.html">Team memory</a>
 <a href="commands.html">CLI reference</a>
 <a href="configuration.html">Configuration</a>
 <a href="harnesses.html">Harnesses</a>
@@ -67,7 +68,7 @@
 <a href="one-rules-file.html">One rules file</a>
 <a href="token-cost.html">What memory costs</a>
 </details>
-<details class="grpfold"><summary>Session history <span class="n">13</span></summary>
+<details class="grpfold"><summary>Session history <span class="n">12</span></summary>
 <a href="where-sessions-are-stored.html">Where history lives</a>
 <a href="find-a-session.html">Finding a session</a>
 <a href="codex-history.html">Codex history</a>
@@ -75,7 +76,6 @@
 <a href="codex-resume-session.html">Codex resume</a>
 <a href="export-conversations.html">Exporting sessions</a>
 <a href="sync-across-machines.html">Across machines</a>
-<a href="repo-memory.html">Repo memory</a>
 <a href="auditing-agents.html">Auditing an agent</a>
 <a href="credentials-in-transcripts.html">Credentials in transcripts</a>
 <a href="recover-a-deleted-session.html">Recover a deleted session</a>
@@ -218,7 +218,7 @@
 <p><code>herdr</code> reads the standard native stores of each tool it launches: <a href="../registry/claude-code.html">Claude Code</a>, <a href="../registry/codex.html">Codex CLI</a>, <a href="../registry/cursor.html">Cursor</a>, <a href="../registry/opencode.html">opencode</a>, and <a href="../registry/grok.html">Grok Build</a>. <a href="privacy.html">Indexing and search stay on your machine</a>, with tokens stripped during indexing.</p>
 
 <h2>Repository memory &amp; handoff</h2>
-<p>Share vetted project decisions, gotchas, and handoffs through a dedicated team git repository (<code>deja team init --remote &lt;url&gt;</code>, <code>deja remember --scope team</code>, <code>deja team sync</code>). Entries are scrubbed before write, stored in per-member JSONL shards under <code>~/.config/deja/teams/</code>, and loaded with trust tiers (<code>{"activations":{"auto":{"team":false}}}</code> in the trust policy keeps them out of hooks). See <a href="repo-memory.html">team memory</a>.</p>
+<p>Share vetted project decisions, gotchas, and handoffs through a dedicated team git repository (<code>deja team init --remote &lt;url&gt;</code>, <code>deja remember --scope team</code>, <code>deja team sync</code>). Entries are scrubbed before write, stored in per-member JSONL shards under <code>~/.config/deja/teams/</code>, and loaded with trust tiers (<code>{"activations":{"auto":{"team":false}}}</code> in the trust policy keeps them out of hooks). See <a href="team-memory.html">team memory</a>.</p>
 <p>Switching tools mid-task? Run <code>deja handoff --to &lt;agent&gt;</code> (or use <code>handoff</code> via MCP) to transfer the active session's goal, decisions, touched files, passed checks, and open work into another coding agent.</p>
 
 <p><a href="parallel-sessions.html">Parallel sessions</a> · <a href="switching-agents.html">Switching between agents</a> · <a href="getting-started.html">Getting started</a></p>

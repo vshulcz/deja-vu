@@ -2139,6 +2139,9 @@ func TestEveryGuidePageCarriesTheGeneratedSidebar(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		if isHTMLRedirectStub(string(b)) {
+			continue
+		}
 		side := aside.Find(b)
 		if side == nil {
 			t.Errorf("%s has no sidebar", filepath.Base(p))

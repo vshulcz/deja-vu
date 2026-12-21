@@ -60,7 +60,7 @@
 <a href="delete-codex-sessions.html">删除 Codex 的会话</a>
 <a href="delete-cursor-chat-history.html">删除 Cursor 的聊天记录</a>
 <a href="cursor-state-vscdb-too-large.html">Cursor state.vscdb 太大</a>
-<a href="repo-memory.html">仓库共享记忆</a>
+<a href="team-memory.html">团队共享记忆</a>
 <a href="claude-mem-alternative.html">claude-mem 替代方案</a>
 <a href="privacy.html">隐私</a>
 <a href="memory-for-claude-code.html">给 Claude Code 加记忆</a>
@@ -121,7 +121,7 @@ curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh | s
 <p>这里没有任何东西在写记忆，所以也就没有什么能凭空编进你的历史里；建索引和检索都在本地，凭据在建索引时就被脱敏（<a href="privacy.html">隐私说明</a>）。每次提问注入上限 1536 字节，每次工具调用约 4 KB——<a href="../../guide/token-cost.html">记忆要花多少 token</a> 里有实测对比。</p>
 
 <h2>仓库共享记忆与跨智能体交接</h2>
-<p>通过独立的团队 Git 仓库共享已验证的工程决策、踩坑与交接记录（<code>deja team init --remote &lt;url&gt;</code>、<code>deja remember --scope team</code>、<code>deja team sync</code>）。条目写入前自动脱敏，保存在 <code>~/.config/deja/teams/</code> 下的按成员分片 JSONL 中；也可在信任策略中配置 <code>{"activations":{"auto":{"team":false}}}</code> 关闭自动钩子注入。见<a href="repo-memory.html">团队共享记忆</a>。</p>
+<p>通过独立的团队 Git 仓库共享已验证的工程决策、踩坑与交接记录（<code>deja team init --remote &lt;url&gt;</code>、<code>deja remember --scope team</code>、<code>deja team sync</code>）。条目写入前自动脱敏，保存在 <code>~/.config/deja/teams/</code> 下的按成员分片 JSONL 中；也可在信任策略中配置 <code>{"activations":{"auto":{"team":false}}}</code> 关闭自动钩子注入。见<a href="team-memory.html">团队共享记忆</a>。</p>
 <p>中途切换工具时，运行 <code>deja handoff --to &lt;agent&gt;</code>（或通过 MCP 调用 <code>handoff</code>）即可把当前目标、已定决策、改动文件、已通过检查和待办事项直接交给另一个智能体。</p>
 
 <p><a href="getting-started.html">快速开始</a> · <a href="../../registry/qwen.html">Qwen 的会话文件是怎么读的</a> · <a href="../../guide/memory-for-gemini.html">Memory for Gemini CLI</a></p>
