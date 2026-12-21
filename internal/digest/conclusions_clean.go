@@ -1,8 +1,11 @@
 package digest
 
 import (
+	"regexp"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/vshulcz/deja-vu/internal/cjkfold"
 )
 
 // extractConclusionLead picks the outcome section or opening conclusion
@@ -53,11 +56,36 @@ var primaryOutcomeSectionLabels = map[string]bool{
 	"причина": true, "корневая причина": true,
 	"решение": true, "итог": true,
 	"резюме исправления": true, "что исправлено": true, "что изменилось": true,
+	// Codex and Antigravity answer in Chinese under these headings. Unknown,
+	// "### 原因" was kept as the sentence "原因.", and an Antigravity lint fix
+	// summed up as "已定位并修复，npm run lint 现在可以正常跑完，不再崩溃。 原因."
+	// with its cause left out. Kept in Simplified; Traditional is folded first.
+	"根本原因": true, "根因": true, "原因": true, "问题原因": true,
+	"解决方案": true, "解决办法": true, "修复内容": true, "改了什么": true,
+	"改动内容": true, "修改内容": true,
 }
 
 var secondaryOutcomeSectionLabels = map[string]bool{
 	"fix": true, "the fix": true,
 	"исправление": true, "фикс": true,
+	"修复": true, "修正": true,
+}
+
+// headingOrdinal is the number agents put in front of a section: "1. 根本原因",
+// "一、原因", "（二）验证结果", and "1. Root cause" too, which no table matched.
+var headingOrdinal = regexp.MustCompile(`^(?:` + headingNumber + `[.．、]|（` + headingNumber + `）|[(]` + headingNumber + `[)])`)
+
+const headingNumber = `(?:[0-9]+|[一二三四五六七八九十])`
+
+// headingLabel is the form a heading is looked up in. Only the key loses the
+// number and the colon (":" or "："): a heading that is no label, such as
+// "2. 分片锁", is still kept as written.
+func headingLabel(s string) string {
+	s = strings.TrimSpace(strings.TrimRight(s, ":："))
+	if prefix := headingOrdinal.FindString(s); prefix != "" && len(prefix) < len(s) {
+		s = strings.TrimSpace(s[len(prefix):])
+	}
+	return cjkfold.String(strings.ToLower(s))
 }
 
 func sectionLabelAtLine(trimmed string) (label string, inlineLine string, ok bool) {
@@ -66,11 +94,11 @@ func sectionLabelAtLine(trimmed string) (label string, inlineLine string, ok boo
 		if unwrapped, uok := stripStandaloneBoldHeading(inner); uok {
 			inner = unwrapped
 		}
-		low := strings.ToLower(strings.TrimSpace(strings.TrimRight(inner, ":")))
+		low := headingLabel(inner)
 		return low, "", low != ""
 	}
 	if inner, uok := stripStandaloneBoldHeading(trimmed); uok {
-		low := strings.ToLower(inner)
+		low := headingLabel(inner)
 		return low, "", low != ""
 	}
 	s := strings.TrimSpace(trimmed)
@@ -79,8 +107,9 @@ func sectionLabelAtLine(trimmed string) (label string, inlineLine string, ok boo
 		if end := strings.Index(s[2:], "**"); end > 0 {
 			rawLbl := strings.TrimSpace(s[2 : 2+end])
 			after := strings.TrimSpace(s[2+end+2:])
-			if strings.HasPrefix(after, ":") || strings.HasSuffix(rawLbl, ":") {
-				low := strings.ToLower(strings.TrimSpace(strings.TrimRight(rawLbl, ":")))
+			if strings.HasPrefix(after, ":") || strings.HasPrefix(after, "：") ||
+				strings.HasSuffix(rawLbl, ":") || strings.HasSuffix(rawLbl, "：") {
+				low := headingLabel(rawLbl)
 				if low != "" {
 					return low, s, true
 				}
@@ -124,7 +153,10 @@ func preferOutcomeMarkdownSection(text string, includeSecondaryOnShortPreamble b
 		}
 		tail := strings.Join(tailLines, "\n")
 		prose := strings.TrimSpace(MessageText(stripMarkdownHeadings(stripFencedCodeBlocks(tail))))
-		if len(strings.Fields(prose)) < 5 || !SaysSomething(prose) {
+		// Substantive CJK prose can have fewer than five whitespace fields.
+		// “并发刷新时分片锁未在异常分支释放，导致后续请求全部死锁。” is one field.
+		// Six CJK runes suffice for length, but SaysSomething still checks substance.
+		if (len(strings.Fields(prose)) < 5 && cjkfold.CountCJK(prose) < 6) || !SaysSomething(prose) {
 			return "", false
 		}
 		return tail, true
@@ -216,6 +248,18 @@ var structuralHeadingLabels = map[string]bool{
 	"причина": true, "корневая причина": true, "решение": true, "исправление": true,
 	"фикс": true, "изменения": true, "проверка": true, "тестирование": true,
 	"тесты": true, "детали": true, "контекст": true,
+	// The Chinese outcome headings above, and the ones that only frame a
+	// reply, counted in real Codex and Antigravity answers: 验证结果, 改动,
+	// 测试结果 and 改动内容 were among the most frequent.
+	"根本原因": true, "根因": true, "原因": true, "问题原因": true,
+	"解决方案": true, "解决办法": true, "修复内容": true, "改了什么": true,
+	"改动内容": true, "修改内容": true, "修复": true, "修正": true,
+	"总结": true, "小结": true, "摘要": true, "概述": true,
+	"结论": true, "问题": true, "现象": true, "问题描述": true,
+	"背景": true, "改动": true, "修改": true, "变更": true,
+	"修改的文件": true, "验证": true, "验证结果": true, "测试": true,
+	"测试结果": true, "检查结果": true, "细节": true, "详情": true,
+	"修改内容总结": true,
 }
 
 var metaIntroPrefixes = []string{
@@ -259,19 +303,18 @@ func stripMetaIntroClause(line string) string {
 }
 
 func stripStandaloneBoldHeading(trimmed string) (string, bool) {
-	var inner string
-	switch {
-	case strings.HasPrefix(trimmed, "**") && strings.HasSuffix(trimmed, "**:"):
-		inner = trimmed[2 : len(trimmed)-3]
-	case strings.HasPrefix(trimmed, "**") && strings.HasSuffix(trimmed, "**") && len(trimmed) > 4:
-		inner = trimmed[2 : len(trimmed)-2]
-	default:
+	if strings.HasSuffix(trimmed, ":") || strings.HasSuffix(trimmed, "：") {
+		_, size := utf8.DecodeLastRuneInString(trimmed)
+		trimmed = trimmed[:len(trimmed)-size]
+	}
+	if len(trimmed) <= 4 || !strings.HasPrefix(trimmed, "**") || !strings.HasSuffix(trimmed, "**") {
 		return "", false
 	}
+	inner := trimmed[2 : len(trimmed)-2]
 	if strings.Contains(inner, "**") {
 		return "", false
 	}
-	inner = strings.TrimSpace(strings.TrimRight(strings.TrimSpace(inner), ":"))
+	inner = strings.TrimSpace(strings.TrimRight(strings.TrimSpace(inner), ":："))
 	if inner == "" {
 		return "", false
 	}
@@ -285,7 +328,7 @@ func ensureHeadingTerminator(s string) string {
 	}
 	last, _ := utf8.DecodeLastRuneInString(s)
 	switch last {
-	case '.', '!', '?', ':', '\u3002', '\uff01', '\uff1f':
+	case '.', '!', '?', ':', '\u3002', '\uff01', '\uff1f', '\uff1a':
 		return s
 	}
 	return s + "."
@@ -307,7 +350,7 @@ func stripMarkdownHeadings(text string) string {
 			if unwrapped, ok := stripStandaloneBoldHeading(inner); ok {
 				inner = unwrapped
 			}
-			low := strings.ToLower(strings.TrimSpace(strings.TrimRight(inner, ":")))
+			low := headingLabel(inner)
 			if structuralHeadingLabels[low] {
 				continue
 			}
@@ -315,7 +358,7 @@ func stripMarkdownHeadings(text string) string {
 			continue
 		}
 		if inner, ok := stripStandaloneBoldHeading(trimmed); ok {
-			if structuralHeadingLabels[strings.ToLower(inner)] {
+			if structuralHeadingLabels[headingLabel(inner)] {
 				continue
 			}
 			out = append(out, ensureHeadingTerminator(inner))
