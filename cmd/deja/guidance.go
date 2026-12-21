@@ -170,6 +170,10 @@ func guidancePath(harness string) string {
 		// <config>/skills, the user root of CodeBuddy's loadSkills; it does
 		// not read ~/.agents/skills (#4708).
 		return filepath.Join(sources.CodeBuddyConfigDir(), "skills", "deja-history", "SKILL.md")
+	case "qoder":
+		// ~/.qoder/skills is the user root `qodercli skills list` scans
+		// (docs/registry/qoder.md).
+		return filepath.Join(sources.QoderConfigDir(), "skills", "deja-history", "SKILL.md")
 	case "workbuddy":
 		return filepath.Join(sources.WorkBuddyConfigDir(), "skills", "deja-history", "SKILL.md")
 	case "trae-ide":
@@ -681,7 +685,7 @@ func guidanceOwnsWholeFile(harness string) bool {
 		return true
 	}
 	switch harness {
-	case "claude-code", "claude", "antigravity", "copilot", "opencode", "hermes", "freehand", "vscode", "continue", "codebuddy", "workbuddy", "trae-ide":
+	case "claude-code", "claude", "antigravity", "copilot", "opencode", "hermes", "freehand", "qoder", "vscode", "continue", "codebuddy", "workbuddy", "trae-ide":
 		return true
 	}
 	return false

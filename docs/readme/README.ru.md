@@ -292,7 +292,7 @@ Claude Code &middot; Codex CLI &middot; Cursor &middot; opencode &middot; Gemini
 | Orca | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | sqlite3 |
 | pi | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — |
 | prime-agent (PrimeIntellect) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — |
-| Qoder | — | — | — | — | — | вставка | none |
+| Qoder | ✅ | ✅ | ✅ | — | ✅ | вставка | none |
 | Qwen Code | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — |
 | GigaCode CLI | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — |
 | Reasonix | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | zstd for 1.x sessions |
@@ -449,4 +449,4 @@ rm -rf ~/.cache/deja ~/.local/share/deja ~/.config/deja
 
 MIT © [Vladislav Shulcz](https://github.com/vshulcz)
 
-<!-- source-sha256: f32f801141445578 -->
+<!-- source-sha256: f288f6408a3f3047 -->

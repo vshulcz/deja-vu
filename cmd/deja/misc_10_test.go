@@ -1438,6 +1438,7 @@ var readmeGuidanceNames = map[string]string{
 	"zcode":       "ZCode",
 	"junie":       "Junie",
 	"freehand":    "FreeHand",
+	"qoder":       "Qoder",
 	// Grok is named in its own sentence in the same paragraph, because the
 	// home copy only applies when a project has no .grok/GROK.md.
 	"grok": "Grok",

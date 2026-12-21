@@ -293,7 +293,7 @@ Claude Code &middot; Codex CLI &middot; Cursor &middot; opencode &middot; Gemini
 | Orca | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | sqlite3 |
 | pi | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — |
 | prime-agent (PrimeIntellect) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — |
-| Qoder | — | — | — | — | — | 붙여넣기 | none |
+| Qoder | ✅ | ✅ | ✅ | — | ✅ | 붙여넣기 | none |
 | Qwen Code | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — |
 | GigaCode CLI | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — |
 | Reasonix | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | zstd for 1.x sessions |
@@ -450,4 +450,4 @@ PR을 열기 전에 `make build test lint`를 실행하세요. 자세한 내용�
 
 MIT © [Vladislav Shulcz](https://github.com/vshulcz)
 
-<!-- source-sha256: f32f801141445578 -->
+<!-- source-sha256: f288f6408a3f3047 -->

@@ -19,6 +19,12 @@ func QoderConfigDir() string { return filepath.Join(Home(), ".qoder") }
 // QoderRoot is the config dir deja reads Qoder sessions from.
 func QoderRoot() string { return EnvPath("DEJA_QODER_ROOT", QoderConfigDir()) }
 
+// QoderSessionDir is the working directory a Qoder transcript records, or ""
+// when its first records name none.
+func QoderSessionDir(path string) string {
+	return transcriptCWD(path, func(string) bool { return true })
+}
+
 // QoderSessionFiles lists every transcript under <root>/projects. Qoder marks
 // sub-agent turns with isSidechain inside the session file itself, so there
 // is no separate subagent tree and no sidecar shape to exclude today.

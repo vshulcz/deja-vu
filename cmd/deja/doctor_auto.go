@@ -139,6 +139,7 @@ func autoWirings() []autoWiring {
 		{"commandcode", commandCodeSettings, "hook-context", ""},
 		{"clawcode", clawCodeSettings, "hook-tool", ""},
 		{"freehand", freeHandConfigPath, "hook-context", ""},
+		{"qoder", qoderSettingsPath, "hook-context", ""},
 		// Reasonix hands the model nothing from a hook but SessionStart, so
 		// recall there is the code extension in deja's plugin package.
 		{"reasonix", reasonixInstalledManifest, "reasonix-ext", ""},
@@ -164,7 +165,7 @@ func autoWirings() []autoWiring {
 // rather than one deja writes whole. Those exist whether deja ever wrote to
 // them or not, so the file being there says nothing about deja (#4275).
 var autoInClientConfig = map[string]bool{
-	"cursor": true, "qwen": true, "gigacode": true, "codebuddy": true, "workbuddy": true, "trae": true, "trae-ide": true, "muse": true, "kimi": true, "crush": true, "zcode": true, "commandcode": true, "clawcode": true, "junie": true,
+	"cursor": true, "qwen": true, "gigacode": true, "codebuddy": true, "qoder": true, "workbuddy": true, "trae": true, "trae-ide": true, "muse": true, "kimi": true, "crush": true, "zcode": true, "commandcode": true, "clawcode": true, "junie": true,
 	"copilot": true, "devin": true, "omnigent": true, "orca": true,
 	// CodeWhale's config.toml is the reader's own, and the plain MCP targets
 	// of both write the file the row reads, so it is there with no hook of
@@ -323,6 +324,7 @@ var autoExpectedHooks = map[string][]string{
 	"muse":        {"hook-context", "hook-prompt", "hook-tool", "hook-tool-after", "hook-precompact", "hook-session-end"},
 	"omnigent":    {"hook-context", "hook-prompt", "hook-tool", "hook-tool-after", "hook-precompact", "hook-session-end"},
 	"orca":        {"hook-context", "hook-prompt", "hook-tool", "hook-tool-after", "hook-precompact", "hook-session-end"},
+	"qoder":       {"hook-context", "hook-prompt", "hook-tool-after", "hook-precompact", "hook-session-end"},
 	"qwen":        {"hook-context", "hook-prompt", "hook-tool", "hook-tool-after", "hook-precompact", "hook-session-end"},
 	"trae":        {"hook-context", "hook-prompt", "hook-tool", "hook-tool-after", "hook-precompact", "hook-session-end"},
 	"trae-ide":    {"hook-context", "hook-prompt", "hook-tool", "hook-tool-after", "hook-precompact"},

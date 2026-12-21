@@ -1063,6 +1063,7 @@ func installTargetNames() []string {
 		// MCP servers from mcp_config.json — the pair exists.
 		"devin", "devin-auto",
 		"freehand", "freehand-auto",
+		"qoder", "qoder-auto",
 		"statusline",
 	}
 	// Not a harness, and deliberately not "-auto": that suffix means a
