@@ -255,14 +255,14 @@ func resolveFailingTargetSnippet(scanRoot string, tree repoFileTree, target fail
 		base = fmt.Sprintf("failing test line — %s:%d: %s",
 			search.SafePath(rel), target.lineNo, clipDecision(search.SafeText(srcLine), 140))
 	}
-	if sut := findFailingTestSUTTarget(scanRoot, lines, target.lineNo); sut != "" {
+	if sut := findFailingTestSUTTarget(scanRoot, rel, lines, target.lineNo); sut != "" {
 		return base + " | target: " + sut
 	}
 	return base
 }
 
-func findFailingTestSUTTarget(scanRoot string, lines []string, targetLineNo int) string {
-	rel, declLine, sig := resolveCallFromSourceWindow(scanRoot, lines, targetLineNo, true)
+func findFailingTestSUTTarget(scanRoot, testFile string, lines []string, targetLineNo int) string {
+	rel, declLine, sig := resolveCallFromSourceWindow(scanRoot, lines, targetLineNo, true, &testCallSource{file: testFile})
 	if rel == "" || sig == "" {
 		return ""
 	}
@@ -391,10 +391,18 @@ func lastDotIdent(prefix string) string {
 }
 
 func findQualifiedMemberSignatureInRepo(cwd, qualifier, member string) (string, int, string) {
+	return findQualifiedMember(cwd, qualifier, member, true)
+}
+
+func findQualifiedMember(cwd, qualifier, member string, allowModule bool) (string, int, string) {
 	if policy.SourceHintsOff() || cwd == "" || len(qualifier) < 2 || len(member) < 2 {
 		return "", 0, ""
 	}
+
 	for _, isMod := range []bool{false, true} {
+		if isMod && !allowModule {
+			break
+		}
 		_, _, members := collectTypeMembersInRepo(cwd, qualifier, isMod)
 		for _, m := range members {
 			if m.name == member && m.sig != "" {
@@ -460,7 +468,9 @@ type callCandidate struct {
 	name      string
 }
 
-func resolveCallFromSourceWindow(scanRoot string, lines []string, lineNo int, excludeTestFiles bool) (string, int, string) {
+// underTest is set when the window is a failing test's and the call wanted is
+// the code under test, rather than one a compiler error already pinned down.
+func resolveCallFromSourceWindow(scanRoot string, lines []string, lineNo int, excludeTestFiles bool, underTest *testCallSource) (string, int, string) {
 	if scanRoot == "" || lineNo < 1 || lineNo > len(lines) {
 		return "", 0, ""
 	}
@@ -474,7 +484,7 @@ func resolveCallFromSourceWindow(scanRoot string, lines []string, lineNo int, ex
 			break
 		}
 		for _, cand := range extractCallCandidates(lines[idx]) {
-			if rel, declLine, sig := resolveCallCandidateInRepo(scanRoot, cand, excludeTestFiles); rel != "" && sig != "" {
+			if rel, declLine, sig := resolveCallCandidateInRepo(scanRoot, cand, excludeTestFiles, underTest); rel != "" && sig != "" {
 				return rel, declLine, sig
 			}
 		}
@@ -482,7 +492,10 @@ func resolveCallFromSourceWindow(scanRoot string, lines []string, lineNo int, ex
 	return "", 0, ""
 }
 
-func resolveCallCandidateInRepo(cwd string, cand callCandidate, excludeTestFiles bool) (string, int, string) {
+func resolveCallCandidateInRepo(cwd string, cand callCandidate, excludeTestFiles bool, underTest *testCallSource) (string, int, string) {
+	if underTest != nil {
+		return underTest.resolve(cwd, cand)
+	}
 	if cand.qualifier != "" {
 		if rel, lineNo, sig := findQualifiedMemberSignatureInRepo(cwd, cand.qualifier, cand.name); rel != "" && sig != "" {
 			if !excludeTestFiles || !isTestFilePath(rel) {
@@ -490,6 +503,7 @@ func resolveCallCandidateInRepo(cwd string, cand callCandidate, excludeTestFiles
 			}
 		}
 	}
+	// Compiler diagnostics such as Rust E0061 can identify a method by name alone.
 	if len(cand.name) >= 4 {
 		if rel, lineNo, sig := findSymbolDeclarationInRepo(cwd, cand.name); rel != "" && sig != "" {
 			if !excludeTestFiles || !isTestFilePath(rel) {
@@ -723,7 +737,7 @@ func callErrorSourceSignatureLine(cwd, output string) string {
 			continue
 		}
 		lines := strings.Split(string(raw), "\n")
-		if rel, declLine, sig := resolveCallFromSourceWindow(scanRoot, lines, target.lineNo, true); rel != "" && sig != "" {
+		if rel, declLine, sig := resolveCallFromSourceWindow(scanRoot, lines, target.lineNo, true, nil); rel != "" && sig != "" {
 			return formatSymbolSignatureLine(rel, declLine, sig)
 		}
 	}
