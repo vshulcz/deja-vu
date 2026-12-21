@@ -39,34 +39,56 @@ func XcodeCodexRoot() string {
 	return EnvPath("DEJA_XCODE_CODEX_ROOT", filepath.Join(Home(), "Library", "Developer", "Xcode", "CodingAssistant", "codex"))
 }
 
-// CodexRoots returns the stores whose rollout files belong to the codex
-// harness, the primary first when it is there. A root that is not there is
-// left out, as ClaudeRoots does: the Xcode store is a macOS path, and doctor
-// listed it as found beside ~/.codex on Linux, where it never exists. With
-// none there the primary is still the answer, so a fresh machine reports the
-// path it will use. Equal configured roots are read once.
-func CodexRoots() []string {
-	candidates := []string{CodexRoot(), XcodeCodexRoot()}
-	if os.Getenv("DEJA_CODEX_ROOT") == "" {
-		for _, h := range extraHomeRoots() {
-			r := filepath.Join(h, ".codex")
-			if _, err := os.ReadDir(r); err == nil {
-				candidates = append(candidates, r)
-			}
+// codexCandidateRoots returns the roots a path may belong to. As in
+// UnderClaudeRoot, membership depends on the path alone, without disk
+// access, so KindForPath recognises CLI and Xcode rollouts whichever
+// store exists on this machine. CodexRoots filters these roots by existence.
+func codexCandidateRoots() []string {
+	roots := []string{filepath.Clean(CodexRoot())}
+	add := func(root string) {
+		root = filepath.Clean(root)
+		if !slices.Contains(roots, root) {
+			roots = append(roots, root)
 		}
 	}
+	// DEJA_CODEX_ROOT pins the store for an isolated run, as DEJA_CLAUDE_ROOT
+	// does in ClaudeRoots. This excludes peer homes and the host's default
+	// Xcode store. Only DEJA_XCODE_CODEX_ROOT can add an Xcode store here.
+	isolated := os.Getenv("DEJA_CODEX_ROOT") != ""
+	if !isolated || os.Getenv("DEJA_XCODE_CODEX_ROOT") != "" {
+		add(XcodeCodexRoot())
+	}
+	if !isolated {
+		for _, h := range rawExtraHomeRoots() {
+			add(filepath.Join(h, ".codex"))
+		}
+	}
+	return roots
+}
+
+// CodexRoots returns existing stores to scan, primary first when present,
+// so doctor omits the absent macOS Xcode store on Linux. If none exist,
+// doctor still reports the primary path Codex will use.
+func CodexRoots() []string {
+	candidates := codexCandidateRoots()
+	primary, xcode := candidates[0], filepath.Clean(XcodeCodexRoot())
 	var roots []string
 	for _, root := range candidates {
-		root = filepath.Clean(root)
-		if slices.Contains(roots, root) {
-			continue
+		if root != primary && root != xcode {
+			// Peer discovery requires a readable home and store.
+			if _, err := os.ReadDir(filepath.Dir(root)); err != nil {
+				continue
+			}
+			if _, err := os.ReadDir(root); err != nil {
+				continue
+			}
 		}
 		if fi, err := os.Stat(root); err == nil && fi.IsDir() {
 			roots = append(roots, root)
 		}
 	}
 	if len(roots) == 0 {
-		return []string{filepath.Clean(candidates[0])}
+		return []string{primary}
 	}
 	return roots
 }
@@ -226,7 +248,7 @@ func underCodexRoot(path, root string) bool {
 }
 
 func underAnyCodexRoot(path string) bool {
-	for _, root := range CodexRoots() {
+	for _, root := range codexCandidateRoots() {
 		if underCodexRoot(path, root) {
 			return true
 		}
@@ -235,7 +257,7 @@ func underAnyCodexRoot(path string) bool {
 }
 
 func underAnyCodexSessionsRoot(path string) bool {
-	for _, root := range CodexRoots() {
+	for _, root := range codexCandidateRoots() {
 		for _, dir := range codexSessionDirs(root) {
 			if underCodexRoot(path, dir) {
 				return true
