@@ -7,9 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.26.2] - 2026-12-21
+
+Cross-clone project joining over canonical Git remotes, `deja install --dry-run`,
+recurring friction and fix candidates in `deja rules`, Antigravity
+`conversation_summaries.db` titles, bounded index and OpenCode v2 SQLite memory,
+and parser, redaction, Chinese recall, and Windows fixes across 26 contributors.
+
+### Added
+
+- Cross-clone recall joining worktrees and separate checkouts that share a canonical Git remote URL (#6834).
+- `deja install --dry-run` previewing per-agent files to create, update, or remove without writing to disk or building an index (from @benhaooo, #6804).
+- Recurring friction and resolved-fix candidates in `deja rules candidates` alongside user corrections (from @mvanhorn, #6824), Antigravity conversation titles read from `conversation_summaries.db` (from @luthfidi, #6828), recorded Git branch context on commands in `deja show` and `deja handoff` (from @IvanGutenko, #6806), and project-history citations plus time-scoped recurring errors in `deja orient` (from @Boulea7, #6826).
+
 ### Changed
 
-- `deja-reflect` skill now runs a read-only periodic retrospective: it gathers from `deja orient`, `deja review`, `deja rules candidates`, `deja team status|queue|search`, sorts each finding into rules, repo instructions, cards to verify, cards to update or retire, and queue triage, and applies nothing before the user confirms (#6816).
+- Bounded `index` rebuild memory by streaming `records.bin` merges, batching OpenCode v2 SQLite part queries with reusable buffers, and tightening noise-signal filtering (#6835), shared `KeepFresh` freshness stamps across CLI processes with a `hook-refresh` cooldown (#6833), and pruned retired repo-note and promoted-rule internals across `internal/sources` and `cmd/deja` (#6823).
+- Turned the `deja-reflect` skill into a read-only periodic retrospective over `orient`, `review`, `rules candidates`, and `team` subcommands that waits for user confirmation before applying changes (from @h55n, #6830), and documented OpenClaw registry installs separately from local checkouts (from @mvanhorn, #6820).
+
+### Fixed
+
+- Preserved assignment `=`, relative and Windows paths, and `sha256-`/`sha384-`/`sha512-` SRI digests in the entropy redactor while rejecting slash-containing base64 secrets with `FuzzRedactEntropy` (from @gomitrah, #6772), fixed capitalized international keyword gating, C1-escape reassembly, and `TextKinds` ANSI parity in `internal/redact` (from @perdakovich, #6764), validated `embed` and `index` sidecar, spill, and `recoffsets.bin` bounds before allocation while bounding `flate` inflation (from @perdakovich, #6762, #6763), and locked HTTP MCP session client-token binding (from @lumpenop, #6803).
+- Dropped failed Claude `Edit` spans from `deja restore` across inline, structured, and incremental-resume transcripts (from @gomitrah, #6797) and skipped empty carry pieces on newline-leading Claude read-backs (from @WTFitsmemyself, #6715). Normalized ClawCode paths, Windows workspaces, per-row clocks, and stderr-only tool output with fuzz tests (from @tadatrolai, #6776), normalized Kiro env paths and store boundaries (from @z1-0, #6808), read both Copilot agent argument encodings while recording outcomes and deduplicating held calls (from @quatrecentdouze, #6768), skipped Hermes control rows while preserving compaction fields and CRLF patches (from @plalwani5, #6771, and @jay23606, #6767), respected Cherry Studio agent roots and last snapshots on resume (from @plalwani5, #6770), indexed CodeArts `reasoning_content` with bounded fallback timestamps (from @Prasen2, #6729), and handled UTF-8 BOMs, `file://` or `~` paths, and case-insensitive extensions across Claude memory, Cursor, Cline, ZCode, project aliases, and `.dejaignore` (from @trent130, #6775, @iglm, #6722, @gomitrah, #6741, @arturbordignon, #6744, @fcy222fcy, #6742, and @Prasen2, #6740).
+- Matched Chinese pivots one frame at a time with multi-word subject boundaries, required Latin-equivalent evidence for bare Chinese recall terms, stopped treating `删除`/`移除`/`停用` as abandoned approaches, recognized Chinese and numbered outcome headings plus technical bullets in `digest`, scoped hook experience by full project identity, and required matching quote pairs for concept markers (from @benhaooo, #6794, #6821, #6822, #6825, #6827, #6829, #6831). Preserved causal edit context across fences, paths, and Unicode (from @ImagineNotChetng, #6765), stopped `hook` failure hints from naming unrelated receiver or class methods as the test target (from @benhaooo, #6817), and parsed `sh` and Windows missing-program errors across flagged command wrappers (from @Slayerp1, #6778).
+- Started the Claude plugin MCP server on Windows without `sh` on `PATH` (from @spiffytech, #6753), omitted absent optional Xcode Codex stores while counting Codex `packages/` files in `deja doctor` and auto-approving `deja` in Codex `exec` (from @benhaooo, #6782, #6792, #6818), honored `--no-index` against background indexing (from @benhaooo, #6805), preserved portable `PATH` `deja` commands on reinstall and independent `dsh` file/failure notes when `autoRecall` is off (from @gomitrah, #6777, #6780), ignored `deja`'s own credit line when settling `handoff` state (from @benhaooo, #6795), ran the freshly installed binary in the shell quickstart (from @ktwu1997, #6809), and expanded test and CI coverage across Windows plugin runs, `restore`, `handoff`, `blame` renames, and README flag validation (#6812, and from @lschiaffino, #6801, #6813, @ktwu1997, #6807, and @tnalbant, #6810).
 
 ## [0.26.1] - 2026-12-18
 
@@ -3097,7 +3118,8 @@ See the release notes: Antigravity harness, share redaction hardening.
 - Stdio MCP memory server with `recall` and `recall_context` tools.
 - Idempotent installers for claude-code, codex, and opencode MCP config.
 
-[Unreleased]: https://github.com/vshulcz/deja-vu/compare/v0.26.1...HEAD
+[Unreleased]: https://github.com/vshulcz/deja-vu/compare/v0.26.2...HEAD
+[0.26.2]: https://github.com/vshulcz/deja-vu/compare/v0.26.1...v0.26.2
 [0.26.1]: https://github.com/vshulcz/deja-vu/compare/v0.26.0...v0.26.1
 [0.26.0]: https://github.com/vshulcz/deja-vu/compare/v0.25.6...v0.26.0
 [0.25.6]: https://github.com/vshulcz/deja-vu/compare/v0.25.5...v0.25.6
