@@ -15,10 +15,12 @@ func StartDetachedPID(cmd *exec.Cmd) (int, error) {
 	if cmd == nil {
 		return 0, errors.New("proc: nil *exec.Cmd")
 	}
-	hideconsole.Apply(cmd)
-	if err := cmd.Start(); err != nil {
+	raw := detachCmd(cmd)
+	hideconsole.Apply(raw)
+	if err := raw.Start(); err != nil {
 		return 0, err
 	}
-	pid := cmd.Process.Pid
-	return pid, cmd.Process.Release()
+	cmd.Process = raw.Process
+	pid := raw.Process.Pid
+	return pid, raw.Process.Release()
 }

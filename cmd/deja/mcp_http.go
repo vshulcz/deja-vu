@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/vshulcz/deja-vu/internal/index"
+	"github.com/vshulcz/deja-vu/internal/proc"
 )
 
 var mcpFlags = []string{"--context-search", "--http", "--unix-socket", "--connect"}
@@ -174,6 +175,8 @@ func validateMCPHTTPBind(addr, token string) error {
 }
 
 func serveMCPHTTPProcess(dir, addr string, contextOnly bool) error {
+	releaseGraceful := proc.HoldGracefulShutdown()
+	defer releaseGraceful()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	return serveMCPHTTPUntil(dir, addr, contextOnly, ctx.Done())

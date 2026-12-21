@@ -54,6 +54,7 @@ type sqliteRead struct {
 	stderrOwned bool
 	waitOnce    sync.Once
 	waitDone    chan error
+	untrack     func()
 }
 
 func sqliteSetupArgs(withProgress bool) []string {
@@ -130,6 +131,7 @@ func (r *sqliteRead) Start() error {
 	if err := r.Cmd.Start(); err != nil {
 		return err
 	}
+	r.untrack = proc.TrackProcess(r.Process)
 	r.started.Store(true)
 	r.moved()
 	if r.budget > 0 {
@@ -172,10 +174,20 @@ func (r *sqliteRead) closePipe() {
 	})
 }
 
+func (r *sqliteRead) untrackProcess() {
+	if r.untrack != nil {
+		r.untrack()
+	}
+}
+
 func (r *sqliteRead) startWait() <-chan error {
 	r.waitOnce.Do(func() {
 		r.waitDone = make(chan error, 1)
-		go func() { r.waitDone <- r.Cmd.Wait() }()
+		go func() {
+			err := r.Cmd.Wait()
+			r.untrackProcess()
+			r.waitDone <- err
+		}()
 	})
 	return r.waitDone
 }
@@ -262,6 +274,7 @@ func (r *sqliteRead) release() {
 	if r.started.Load() && !r.waited.Load() && r.Process != nil {
 		_ = r.Process.Kill()
 		r.closePipe()
+		r.untrackProcess()
 	}
 }
 

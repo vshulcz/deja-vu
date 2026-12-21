@@ -9,10 +9,12 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
 	"github.com/vshulcz/deja-vu/internal/model"
+	"github.com/vshulcz/deja-vu/internal/proc"
 )
 
 // hermesStub puts a sqlite3 on PATH that answers the probe and serves the
@@ -329,4 +331,49 @@ echo 1
 	if !strings.Contains(string(s), "longmarker") {
 		t.Errorf("the SQL did not reach sqlite3 on stdin (%d bytes)", len(s))
 	}
+}
+
+func TestCancelManagedTerminatesInFlightSQLiteRead(t *testing.T) {
+	if _, err := proc.LookPath("sqlite3"); err != nil {
+		t.Skip("sqlite3 not installed")
+	}
+	defer proc.ResetLifecycleForTest()
+
+	ResetSQLite3Probe()
+	db := filepath.Join(t.TempDir(), "slow.db")
+	execSQLite(t, db, "create table t(id integer primary key); insert into t values (1);")
+
+	cmd, stop := sqliteReadCmd(db, "with recursive c(x) as (values(1) union all select x+1 from c where x<200000000) select sum(x) from c")
+	defer stop()
+	if _, err := cmd.stdout(); err != nil {
+		t.Fatalf("stdout: %v", err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	pid := cmd.Process.Pid
+	time.Sleep(50 * time.Millisecond)
+
+	proc.CancelManaged()
+
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("sqlite3 exited 0 after CancelManaged, want termination error")
+		}
+	case <-time.After(1 * time.Second):
+		_ = cmd.Process.Kill()
+		t.Fatal("sqlite3 did not terminate within 1s of CancelManaged")
+	}
+
+	deadline := time.Now().Add(500 * time.Millisecond)
+	for time.Now().Before(deadline) {
+		if err := syscall.Kill(pid, 0); errors.Is(err, syscall.ESRCH) {
+			return
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+	t.Fatalf("sqlite3 pid %d still alive after CancelManaged", pid)
 }

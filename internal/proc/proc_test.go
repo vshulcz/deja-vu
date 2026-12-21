@@ -3,6 +3,7 @@ package proc
 import (
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -22,6 +23,28 @@ func TestMain(m *testing.M) {
 			case "write-file":
 				if len(args) == 3 {
 					_ = os.WriteFile(args[1], []byte(args[2]), 0o600)
+					os.Exit(0)
+				}
+			case "sleep":
+				if len(args) == 4 {
+					readyFile, mode, doneFile := args[1], args[2], args[3]
+					if mode == "close-stdout" {
+						_ = os.Stdout.Close()
+					}
+					if readyFile != "" {
+						_ = os.WriteFile(readyFile, []byte("ready\n"), 0o600)
+					}
+					time.Sleep(30 * time.Second)
+					if doneFile != "" {
+						_ = os.WriteFile(doneFile, []byte("done"), 0o600)
+					}
+					os.Exit(0)
+				}
+			case "sleep-write":
+				if len(args) == 4 {
+					ms, _ := strconv.Atoi(args[1])
+					time.Sleep(time.Duration(ms) * time.Millisecond)
+					_ = os.WriteFile(args[2], []byte(args[3]), 0o600)
 					os.Exit(0)
 				}
 			case "exec-replace":
@@ -154,5 +177,85 @@ func TestStartDetachedErrorOnNil(t *testing.T) {
 	bad := Command("definitely-nonexistent-deja-test-binary-xyz")
 	if err := StartDetached(bad); err == nil {
 		t.Fatal("expected error when starting nonexistent binary")
+	}
+}
+
+func waitForFile(t *testing.T, path string, timeout time.Duration) []byte {
+	t.Helper()
+	deadline := time.Now().Add(timeout)
+	for time.Now().Before(deadline) {
+		if b, err := os.ReadFile(path); err == nil {
+			return b
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+	t.Fatalf("timed out waiting for %s", path)
+	return nil
+}
+
+func TestCancelManagedKillsRunningChildAndSparesDetached(t *testing.T) {
+	defer ResetLifecycleForTest()
+
+	dir := t.TempDir()
+	exe := testExe(t)
+	env := append(os.Environ(), helperEnv+"=1")
+
+	ready1 := filepath.Join(dir, "ready1")
+	done1 := filepath.Join(dir, "done1")
+	cmd1 := CommandContext(t.Context(), exe, "sleep", ready1, "close-stdout", done1)
+	cmd1.Env = env
+	if err := cmd1.Start(); err != nil {
+		t.Fatalf("cmd1.Start: %v", err)
+	}
+	untrack1 := TrackProcess(cmd1.Process)
+	defer untrack1()
+
+	ready2 := filepath.Join(dir, "ready2")
+	done2 := filepath.Join(dir, "done2")
+	cmd2 := Command(exe, "sleep", ready2, "keep-stdout", done2)
+	cmd2.Env = env
+	if err := cmd2.Start(); err != nil {
+		t.Fatalf("cmd2.Start: %v", err)
+	}
+
+	detachedFile := filepath.Join(dir, "detached.txt")
+	dcmd := CommandContext(t.Context(), exe, "sleep-write", "200", detachedFile, "detached-ok")
+	dcmd.Env = env
+	dpid, err := StartDetachedPID(dcmd)
+	if err != nil {
+		t.Fatalf("StartDetachedPID: %v", err)
+	}
+
+	waitForFile(t, ready1, 5*time.Second)
+	waitForFile(t, ready2, 5*time.Second)
+
+	CancelManaged()
+
+	waitErr := func(c *exec.Cmd, name string) {
+		t.Helper()
+		ch := make(chan error, 1)
+		go func() { ch <- c.Wait() }()
+		select {
+		case err := <-ch:
+			if err == nil {
+				t.Errorf("%s exited 0 after CancelManaged, want kill/error", name)
+			}
+		case <-time.After(1 * time.Second):
+			_ = c.Process.Kill()
+			t.Errorf("%s did not terminate within 1s of CancelManaged", name)
+		}
+	}
+	waitErr(cmd1, "cmd1")
+	waitErr(cmd2, "cmd2")
+
+	for _, p := range []string{done1, done2} {
+		if _, err := os.Stat(p); err == nil {
+			t.Errorf("managed child wrote %s after CancelManaged", p)
+		}
+	}
+
+	got := string(waitForFile(t, detachedFile, 3*time.Second))
+	if got != "detached-ok" {
+		t.Fatalf("detached pid=%d wrote %q, want %q", dpid, got, "detached-ok")
 	}
 }

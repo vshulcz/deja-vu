@@ -20,9 +20,12 @@ import (
 	"time"
 
 	"github.com/vshulcz/deja-vu/internal/index"
+	"github.com/vshulcz/deja-vu/internal/proc"
 )
 
 func serveMCPUnixSocketProcess(dir, sockPath string, contextOnly bool) error {
+	releaseGraceful := proc.HoldGracefulShutdown()
+	defer releaseGraceful()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	return serveMCPUnixSocketUntil(dir, sockPath, contextOnly, ctx.Done())

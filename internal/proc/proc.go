@@ -19,7 +19,7 @@ func LookPath(file string) (string, error) {
 // Command returns an exec.Cmd configured for non-interactive execution with
 // console-window suppression applied on Windows.
 func Command(name string, args ...string) *exec.Cmd {
-	cmd := exec.Command(name, args...) //nolint:noctx // Command builds a Cmd for detached or caller-managed lifecycles without a context.
+	cmd := exec.CommandContext(managedContext(nil), name, args...)
 	hideconsole.Apply(cmd)
 	return cmd
 }
@@ -27,7 +27,7 @@ func Command(name string, args ...string) *exec.Cmd {
 // CommandContext returns an exec.Cmd bound to ctx and configured with
 // console-window suppression applied on Windows.
 func CommandContext(ctx context.Context, name string, args ...string) *exec.Cmd {
-	cmd := exec.CommandContext(ctx, name, args...)
+	cmd := exec.CommandContext(managedContext(ctx), name, args...)
 	hideconsole.Apply(cmd)
 	return cmd
 }

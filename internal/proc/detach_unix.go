@@ -15,16 +15,18 @@ func StartDetachedPID(cmd *exec.Cmd) (int, error) {
 	if cmd == nil {
 		return 0, errors.New("proc: nil *exec.Cmd")
 	}
-	if cmd.SysProcAttr == nil {
-		cmd.SysProcAttr = &syscall.SysProcAttr{}
+	raw := detachCmd(cmd)
+	if raw.SysProcAttr == nil {
+		raw.SysProcAttr = &syscall.SysProcAttr{}
 	}
-	cmd.SysProcAttr.Setsid = true
-	if err := cmd.Start(); err != nil {
+	raw.SysProcAttr.Setsid = true
+	if err := raw.Start(); err != nil {
 		return 0, err
 	}
-	pid := cmd.Process.Pid
+	cmd.Process = raw.Process
+	pid := raw.Process.Pid
 	go func() {
-		_ = cmd.Wait()
+		_ = raw.Wait()
 	}()
 	return pid, nil
 }

@@ -9,6 +9,10 @@ import (
 	"github.com/vshulcz/deja-vu/internal/testenv"
 )
 
+const signalTestHelperEnv = "DEJA_SIGNAL_TEST_HELPER"
+
+var runSignalTestHelper func()
+
 func TestMain(m *testing.M) {
 	// A copy of this binary stands in for deja where a test runs a hook line
 	// through a real shell (codebuddy_windows_hook_test.go).
@@ -19,6 +23,10 @@ func TestMain(m *testing.M) {
 	// real hooks (install_hermes_notes_test.go).
 	if os.Getenv(runMainEnv) == "1" {
 		main()
+		os.Exit(0)
+	}
+	if os.Getenv(signalTestHelperEnv) == "1" && runSignalTestHelper != nil {
+		runSignalTestHelper()
 		os.Exit(0)
 	}
 	openclawGatewayUp = func() bool { return false }

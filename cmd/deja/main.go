@@ -36,6 +36,7 @@ var errAlreadySaid = errors.New("already said")
 func main() {
 	// Process env exits with main; restore is only needed by in-process tests.
 	_ = userconfig.Apply()
+	sigState := installProcessSignalHandler()
 	// The detached look an interactive run started once a day (#4622).
 	if stamp, ok := releaseLookRequested(os.Args[1:], index.DefaultDir()); ok {
 		runReleaseLook(stamp, defaultDoctorVersionLookup())
@@ -53,6 +54,7 @@ func main() {
 	notice := startReleaseNotice(os.Args[1:], briefWanted(os.Stdout) && briefWanted(os.Stderr),
 		index.DefaultDir(), time.Now(), spawnReleaseLook)
 	err := run(os.Args[1:])
+	sigState.finish(err, stopProfiling)
 	if exe, exeErr := os.Executable(); exeErr == nil {
 		notice.finish(os.Stderr, exe)
 	}
