@@ -1727,7 +1727,7 @@ func TestClaudeFailedInlineEditIsDroppedFIFO(t *testing.T) {
 	head := strings.Join(lines[:2], "\n") + "\n"
 	tail := lines[2] + "\n" + lines[3] + "\n"
 	pResume := filepath.Join(dir, "inline-resume.jsonl")
-	if err := os.WriteFile(pResume, []byte(head+tail), 0o644); err != nil {
+	if err = os.WriteFile(pResume, []byte(head+tail), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if claudeResumes(pResume, int64(len(head))) {
@@ -1744,7 +1744,7 @@ func TestClaudeFailedInlineEditIsDroppedFIFO(t *testing.T) {
 		`{"type":"user","sessionId":"arr-inline","timestamp":"2026-10-01T10:00:04Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"inline","is_error":false,"content":"updated"}]}}`,
 	}
 	arrPath := filepath.Join(dir, "arr-inline.jsonl")
-	if err := os.WriteFile(arrPath, []byte(strings.Join(arrLines, "\n")+"\n"), 0o644); err != nil {
+	if err = os.WriteFile(arrPath, []byte(strings.Join(arrLines, "\n")+"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	typedSS, err := ParseClaudeFile(arrPath)
