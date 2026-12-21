@@ -1699,7 +1699,7 @@ func TestSecretsCountsTheEntropyTierWithoutListingIt(t *testing.T) {
 	withStatsStores(t)
 	claudeRoot := os.Getenv("DEJA_CLAUDE_ROOT")
 	writeClaudeFixture(t, filepath.Join(claudeRoot, "-tmp-entropy", "s2.jsonl"), "s2", []string{
-		`{"type":"user","sessionId":"s2","timestamp":"2026-03-05T10:00:00Z","message":{"role":"user","content":"integrity = \"sha512-QQhL9x2mkbLsP0X9rPPPPbbccRRvvTTjjaammKKiillMM==\""}}`,
+		`{"type":"user","sessionId":"s2","timestamp":"2026-03-05T10:00:00Z","message":{"role":"user","content":"payload = \"xK9mPqR2vL8nWz4yB7cDfG1hJ5kM3pQ6rT9vW2xZ4==\""}}`,
 	})
 	dir := index.DefaultDir()
 	if err := index.Ensure(dir, "", true, nil); err != nil {
