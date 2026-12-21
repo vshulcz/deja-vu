@@ -201,7 +201,12 @@ func parseClaudeTypedWithOptions(path string, scan func(func([]byte)) error,
 	// Where each Bash call's record landed, so the result that arrives later
 	// can stamp its outcome onto it.
 	commandAt := map[string][]int{}
+	// Where each Edit call's RoleEdit records landed, by tool_use id, so a
+	// matching tool_result with is_error: true can drop them (#6785).
+	editAt := map[string][]int{}
+	droppedEdits := map[int]bool{}
 	var pendingInlineSlots [][]int
+	var pendingInlineEditSlots [][]int
 	// Claude Code writes one JSONL record per content block of an API reply and
 	// repeats the reply's usage block on each line, so token totals are keyed
 	// by API call identity before summing across the session (#5996).
@@ -319,12 +324,22 @@ func parseClaudeTypedWithOptions(path string, scan func(func([]byte)) error,
 		}
 		if v.Message != nil {
 			claudeCountToolsIn(&s, content, seenTools, seenToolResults)
-			claudeAppendToolRecords(&s, content, t, strings.TrimSpace(v.GitBranch), commandAt, &pendingInlineSlots)
+			claudeAppendToolRecords(&s, content, t, strings.TrimSpace(v.GitBranch), commandAt, editAt, droppedEdits, &pendingInlineSlots, &pendingInlineEditSlots)
 		}
 		if role == "user" {
 			pendingInlineSlots = nil
+			pendingInlineEditSlots = nil
 		}
 	})
+	if len(droppedEdits) > 0 {
+		kept := s.Messages[:0]
+		for i, m := range s.Messages {
+			if !droppedEdits[i] {
+				kept = append(kept, m)
+			}
+		}
+		s.Messages = kept
+	}
 	for _, k := range usageOrder {
 		u := usageByCall[k]
 		prior := opts.priorUsage[k]
@@ -444,17 +459,35 @@ func claudeCountToolsIn(s *model.Session, c *claudeContent, seenTools, seenResul
 }
 
 // claudeAppendToolRecords appends the paths, edits, writes and commands a
-// record's content carries, and stamps the outcome of earlier commands whose
-// results it holds.
-func claudeAppendToolRecords(s *model.Session, content *claudeContent, t time.Time, gitBranch string, commandAt map[string][]int, pendingInlineSlots *[][]int) {
+// record's content carries, stamps the outcome of earlier commands whose
+// results it holds, and drops edits whose tool_result failed.
+func claudeAppendToolRecords(s *model.Session, content *claudeContent, t time.Time, gitBranch string, commandAt, editAt map[string][]int, droppedEdits map[int]bool, pendingInlineSlots, pendingInlineEditSlots *[][]int) {
 	if IndexToolPaths() {
 		if p := claudeToolPathsIn(content); p != "" {
 			s.Messages = append(s.Messages, model.Message{Role: RoleFiles, Text: p, Time: t})
 		}
 	}
 	if IndexEdits() {
-		for _, e := range claudeEditSpansIn(content) {
-			s.Messages = append(s.Messages, model.Message{Role: RoleEdit, Text: e, Time: t})
+		edits, inlineSeq := claudeEditItemsWithInlineIn(content)
+		base := len(s.Messages)
+		for _, e := range edits {
+			if e.ID != "" && e.ID != inlineToolID {
+				editAt[e.ID] = append(editAt[e.ID], len(s.Messages))
+			}
+			s.Messages = append(s.Messages, model.Message{Role: RoleEdit, Text: e.Text, Time: t})
+		}
+		if pendingInlineEditSlots != nil {
+			for _, relIdxs := range inlineSeq {
+				if len(relIdxs) == 0 {
+					*pendingInlineEditSlots = append(*pendingInlineEditSlots, nil)
+					continue
+				}
+				slot := make([]int, len(relIdxs))
+				for i, r := range relIdxs {
+					slot[i] = base + r
+				}
+				*pendingInlineEditSlots = append(*pendingInlineEditSlots, slot)
+			}
 		}
 	}
 	if IndexWrites() {
@@ -483,27 +516,55 @@ func claudeAppendToolRecords(s *model.Session, content *claudeContent, t time.Ti
 				}
 			}
 		}
-		// The result arrives in a later record and names the call, in
-		// the marker every other harness writes. A failure is stamped
-		// only with the code its result names; nothing is invented for
-		// one that names none.
-		for _, res := range claudeToolOutcomesIn(content) {
-			if res.ID == inlineToolID {
-				if pendingInlineSlots != nil && len(*pendingInlineSlots) > 0 {
-					slot := (*pendingInlineSlots)[0]
-					*pendingInlineSlots = (*pendingInlineSlots)[1:]
-					if len(slot) > 0 && res.Known {
-						commandExits{inlineToolID: slot}.stamp(s.Messages, inlineToolID, "", res.Code)
-					}
-				}
-				continue
-			}
-			if _, ok := commandAt[res.ID]; !ok || !res.Known {
-				continue
-			}
-			commandExits(commandAt).stamp(s.Messages, res.ID, "", res.Code)
-			delete(commandAt, res.ID)
+	}
+	if !IndexCommands() && len(editAt) == 0 && (pendingInlineEditSlots == nil || len(*pendingInlineEditSlots) == 0) {
+		return
+	}
+	// The result arrives in a later record and names the call, in
+	// the marker every other harness writes. A failure is stamped
+	// only with the code its result names; nothing is invented for
+	// one that names none.
+	for _, res := range claudeToolOutcomesIn(content) {
+		if res.ID == inlineToolID {
+			claudeApplyInlineOutcome(s.Messages, res, droppedEdits, pendingInlineSlots, pendingInlineEditSlots)
+			continue
 		}
+		if idxs, ok := editAt[res.ID]; ok {
+			if res.IsError {
+				for _, idx := range idxs {
+					droppedEdits[idx] = true
+				}
+			}
+			delete(editAt, res.ID)
+		}
+		if !IndexCommands() {
+			continue
+		}
+		if _, ok := commandAt[res.ID]; !ok || !res.Known {
+			continue
+		}
+		commandExits(commandAt).stamp(s.Messages, res.ID, "", res.Code)
+		delete(commandAt, res.ID)
+	}
+}
+
+func claudeApplyInlineOutcome(msgs []model.Message, res claudeToolOutcome, droppedEdits map[int]bool, pendingInlineSlots, pendingInlineEditSlots *[][]int) {
+	if pendingInlineEditSlots != nil && len(*pendingInlineEditSlots) > 0 {
+		editSlot := (*pendingInlineEditSlots)[0]
+		*pendingInlineEditSlots = (*pendingInlineEditSlots)[1:]
+		if res.IsError {
+			for _, idx := range editSlot {
+				droppedEdits[idx] = true
+			}
+		}
+	}
+	if !IndexCommands() || pendingInlineSlots == nil || len(*pendingInlineSlots) == 0 {
+		return
+	}
+	slot := (*pendingInlineSlots)[0]
+	*pendingInlineSlots = (*pendingInlineSlots)[1:]
+	if len(slot) > 0 && res.Known {
+		commandExits{inlineToolID: slot}.stamp(msgs, inlineToolID, "", res.Code)
 	}
 }
 
@@ -884,11 +945,17 @@ func IndexEdits() bool { return os.Getenv("DEJA_INDEX_EDITS") != "0" }
 // megabyte of someone else's file into the index.
 const editSpanMax = 32 * 1024
 
-func claudeEditSpansIn(c *claudeContent) []string {
+type claudeEditItem struct {
+	ID   string
+	Text string
+}
+
+func claudeEditItemsWithInlineIn(c *claudeContent) ([]claudeEditItem, [][]int) {
 	if !c.array {
-		return nil
+		return nil, nil
 	}
-	var out []string
+	var out []claudeEditItem
+	var inlineSeq [][]int
 	for i, item := range c.items {
 		item = trimJSONSpace(item)
 		if len(item) == 0 || item[0] != '{' || c.notType(i, "tool_use") {
@@ -896,6 +963,7 @@ func claudeEditSpansIn(c *claudeContent) []string {
 		}
 		var part struct {
 			Type  string `json:"type"`
+			ID    string `json:"id"`
 			Input struct {
 				FilePath  string `json:"file_path"`
 				OldString string `json:"old_string"`
@@ -907,27 +975,45 @@ func claudeEditSpansIn(c *claudeContent) []string {
 		if json.Unmarshal(item, &part) != nil || part.Type != "tool_use" {
 			continue
 		}
+		var slot []int
 		path := part.Input.FilePath
-		if path == "" {
-			continue
-		}
 		// "path\nspan" cannot hold a path with a newline in it, and restore
 		// hands the overflow back as file content (#2042). editSpansIn, the
 		// reference parser this one must agree with, drops the same edits.
-		if strings.ContainsAny(path, "\n\r") {
-			continue
-		}
-		spans := []string{part.Input.OldString}
-		for _, e := range part.Input.Edits {
-			spans = append(spans, e.OldString)
-		}
-		for _, span := range spans {
-			if span == "" {
-				continue
+		if path != "" && !strings.ContainsAny(path, "\n\r") {
+			spans := []string{part.Input.OldString}
+			for _, e := range part.Input.Edits {
+				spans = append(spans, e.OldString)
 			}
-			span = capEditSpan(span)
-			out = append(out, path+"\n"+span)
+			for _, span := range spans {
+				if span == "" {
+					continue
+				}
+				span = capEditSpan(span)
+				slot = append(slot, len(out))
+				out = append(out, claudeEditItem{ID: part.ID, Text: path + "\n" + span})
+			}
 		}
+		if part.ID == inlineToolID {
+			inlineSeq = append(inlineSeq, slot)
+		}
+	}
+	return out, inlineSeq
+}
+
+func claudeEditItemsIn(c *claudeContent) []claudeEditItem {
+	items, _ := claudeEditItemsWithInlineIn(c)
+	return items
+}
+
+func claudeEditSpansIn(c *claudeContent) []string {
+	items := claudeEditItemsIn(c)
+	if len(items) == 0 {
+		return nil
+	}
+	out := make([]string, len(items))
+	for i, it := range items {
+		out[i] = it.Text
 	}
 	return out
 }
@@ -1160,9 +1246,10 @@ func claudeCommandItemsIn(c *claudeContent) ([]claudeCommand, []int) {
 // never came. An error that names no code (a denied or interrupted call) is
 // left unknown.
 type claudeToolOutcome struct {
-	ID    string
-	Code  int
-	Known bool
+	ID      string
+	Code    int
+	Known   bool
+	IsError bool
 }
 
 func claudeToolOutcomesIn(c *claudeContent) []claudeToolOutcome {
@@ -1189,10 +1276,11 @@ func claudeToolOutcomesIn(c *claudeContent) []claudeToolOutcome {
 			_ = json.Unmarshal(part.Content, &content)
 		}
 		res := claudeOutcome(part.ToolUseID, part.IsError, content)
+		res.IsError = part.IsError
 		if part.ToolUseID == inlineToolID && part.IsError && !res.Known {
 			// Still emit inline errors without an exit code so FIFO pending
 			// command queues advance 1-for-1 alongside their result blocks.
-			out = append(out, claudeToolOutcome{ID: inlineToolID, Known: false})
+			out = append(out, claudeToolOutcome{ID: inlineToolID, Known: false, IsError: true})
 			continue
 		}
 		out = append(out, res)
