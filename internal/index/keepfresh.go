@@ -1,8 +1,13 @@
 package index
 
 import (
+	"fmt"
 	"io"
+	"os"
+	"path/filepath"
 	"runtime/debug"
+	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -29,6 +34,82 @@ const keepReleased = -1
 // keepLockPatience is how long a check waits for the index lock before it
 // takes the holder for a build and calls the index stale, as a query does.
 const keepLockPatience = 3 * time.Second
+
+// keepFreshStampFile records the last completed freshness check so multiple
+// MCP server processes sharing an index do not each walk all transcript stores.
+const keepFreshStampFile = "keepfresh.stamp"
+
+type checkKind uint8
+
+const (
+	checkStartup checkKind = iota
+	checkPeriodic
+	checkKick
+)
+
+type keepFreshDiskStamp struct {
+	checked    time.Time
+	indexStamp string
+	stale      bool
+	pending    int
+	found      int
+}
+
+func readKeepFreshStamp(dir string, every time.Duration, now time.Time) (keepFreshDiskStamp, bool) {
+	if every <= 0 {
+		return keepFreshDiskStamp{}, false
+	}
+	b, err := os.ReadFile(filepath.Join(dir, keepFreshStampFile))
+	if err != nil {
+		return keepFreshDiskStamp{}, false
+	}
+	parts := strings.SplitN(strings.TrimSpace(string(b)), " ", 5)
+	if len(parts) != 5 || parts[4] == "" {
+		return keepFreshDiskStamp{}, false
+	}
+	ns, err := strconv.ParseInt(parts[0], 10, 64)
+	if err != nil {
+		return keepFreshDiskStamp{}, false
+	}
+	if parts[1] != "0" && parts[1] != "1" {
+		return keepFreshDiskStamp{}, false
+	}
+	pending, err := strconv.Atoi(parts[2])
+	if err != nil || pending < 0 {
+		return keepFreshDiskStamp{}, false
+	}
+	found, err := strconv.Atoi(parts[3])
+	if err != nil || found < 0 {
+		return keepFreshDiskStamp{}, false
+	}
+	checked := time.Unix(0, ns)
+	age := now.Sub(checked)
+	if age < 0 || age >= every {
+		return keepFreshDiskStamp{}, false
+	}
+	if parts[4] != Stamp(dir) {
+		return keepFreshDiskStamp{}, false
+	}
+	return keepFreshDiskStamp{
+		checked:    checked,
+		indexStamp: parts[4],
+		stale:      parts[1] == "1",
+		pending:    pending,
+		found:      found,
+	}, true
+}
+
+func writeKeepFreshStamp(dir string, s keepFreshDiskStamp) {
+	if s.indexStamp == "" {
+		return
+	}
+	staleBit := "0"
+	if s.stale {
+		staleBit = "1"
+	}
+	line := fmt.Sprintf("%d %s %d %d %s\n", s.checked.UnixNano(), staleBit, s.pending, s.found, s.indexStamp)
+	_ = writeRawFileAtomic(filepath.Join(dir, keepFreshStampFile), []byte(line))
+}
 
 type freshKeeper struct {
 	dir     string
@@ -66,7 +147,7 @@ func KeepFresh(dir string, every time.Duration, onStale func(), progress io.Writ
 	quit, done := make(chan struct{}), make(chan struct{})
 	go func() {
 		defer close(done)
-		k.check(onStale, progress, false)
+		k.check(onStale, progress, checkStartup)
 		// Schedule the next check after the current one finishes so a slow
 		// walk never immediately re-locks the directory with zero gap.
 		t := time.NewTimer(every)
@@ -76,7 +157,7 @@ func KeepFresh(dir string, every time.Duration, onStale func(), progress io.Writ
 			case <-quit:
 				return
 			case <-t.C:
-				k.check(onStale, progress, true)
+				k.check(onStale, progress, checkPeriodic)
 				t.Reset(every)
 			case <-k.kick:
 				if !t.Stop() {
@@ -85,7 +166,7 @@ func KeepFresh(dir string, every time.Duration, onStale func(), progress io.Writ
 					default:
 					}
 				}
-				k.check(onStale, progress, false)
+				k.check(onStale, progress, checkKick)
 				t.Reset(every)
 			}
 		}
@@ -100,11 +181,22 @@ func KeepFresh(dir string, every time.Duration, onStale func(), progress io.Writ
 	}
 }
 
-func (k *freshKeeper) check(onStale func(), progress io.Writer, periodic bool) {
+func (k *freshKeeper) adoptStamp(s keepFreshDiskStamp) {
+	stamp := ""
+	if s.stale {
+		stamp = s.indexStamp
+	}
+	k.mu.Lock()
+	k.runs++
+	k.checked, k.stale, k.pending, k.found, k.stamp = s.checked, s.stale, s.pending, s.found, stamp
+	k.mu.Unlock()
+}
+
+func (k *freshKeeper) check(onStale func(), progress io.Writer, kind checkKind) {
 	k.checkMu.Lock()
 	defer k.checkMu.Unlock()
 	last := k.queried.Load()
-	if last == keepReleased || (periodic && time.Since(time.Unix(0, last)) >= keepIdleAfter) {
+	if last == keepReleased || (kind == checkPeriodic && time.Since(time.Unix(0, last)) >= keepIdleAfter) {
 		return
 	}
 
@@ -112,6 +204,12 @@ func (k *freshKeeper) check(onStale func(), progress io.Writer, periodic bool) {
 	// query builds it, as it did before there was a keeper.
 	if _, ok := servable(k.dir); autoUpdatesOff() || !ok {
 		return
+	}
+	if kind != checkKick {
+		if s, ok := readKeepFreshStamp(k.dir, k.every, time.Now()); ok {
+			k.adoptStamp(s)
+			return
+		}
 	}
 	// Patient with the lock: a search in this same process holds it while it
 	// reads. Held past that, a build is running; the last verdict stands and
@@ -121,8 +219,16 @@ func (k *freshKeeper) check(onStale func(), progress io.Writer, periodic bool) {
 	if err != nil || !ok {
 		return
 	}
+	if kind != checkKick {
+		if s, ok := readKeepFreshStamp(k.dir, k.every, time.Now()); ok {
+			unlock()
+			k.adoptStamp(s)
+			return
+		}
+	}
 	beforeStamp := Stamp(k.dir)
 	stale, pending, found, err := staleLocked(k.dir, query.Options{}, progress, func(string) {})
+	checkedAt := time.Now()
 	stamp := ""
 	updated := false
 	if err != nil {
@@ -133,6 +239,13 @@ func (k *freshKeeper) check(onStale func(), progress io.Writer, periodic bool) {
 		if stale {
 			stamp = afterStamp
 		}
+		writeKeepFreshStamp(k.dir, keepFreshDiskStamp{
+			checked:    checkedAt,
+			indexStamp: afterStamp,
+			stale:      stale,
+			pending:    pending,
+			found:      found,
+		})
 	}
 	unlock()
 	if updated {
@@ -144,7 +257,7 @@ func (k *freshKeeper) check(onStale func(), progress io.Writer, periodic bool) {
 	}
 	k.mu.Lock()
 	k.runs++
-	k.checked, k.stale, k.pending, k.found, k.stamp = time.Now(), stale, pending, found, stamp
+	k.checked, k.stale, k.pending, k.found, k.stamp = checkedAt, stale, pending, found, stamp
 	k.mu.Unlock()
 }
 
