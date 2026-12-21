@@ -6,16 +6,30 @@
   <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/"></link>
   <link rel="self" type="application/atom+xml" href="https://vshulcz.github.io/deja-vu/feed.xml"></link>
   <link rel="hub" href="https://pubsubhubbub.appspot.com/"></link>
-  <updated>2026-12-20T00:00:00Z</updated>
+  <updated>2026-12-21T00:00:00Z</updated>
   <author>
     <name>vshulcz</name>
   </author>
+  <entry>
+    <title>deja-vu — Local Memory for Claude Code, Codex &amp; Cursor</title>
+    <id>https://vshulcz.github.io/deja-vu/</id>
+    <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/"></link>
+    <updated>2026-12-21T00:00:00Z</updated>
+    <summary>Shared local memory, session history search, cross-agent handoff, and uncommitted code recovery across 55 coding agents (Claude Code, Codex, Cursor, OpenCode, Gemini CLI, OpenClaw and 49 more agents). One Go binary, zero LLM calls.</summary>
+  </entry>
   <entry>
     <title>deja CLI reference: search, recall, blame, stats — deja-vu</title>
     <id>https://vshulcz.github.io/deja-vu/guide/commands.html</id>
     <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/commands.html"></link>
     <updated>2026-12-20T00:00:00Z</updated>
     <summary>Every deja subcommand: search, ctx, blame, fix, how, orient, review, secrets, remember, forget, stats, last, install, embed, sync, doctor, bench and update.</summary>
+  </entry>
+  <entry>
+    <title>How to Delete Antigravity Conversation History — deja-vu</title>
+    <id>https://vshulcz.github.io/deja-vu/guide/delete-antigravity-history.html</id>
+    <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/delete-antigravity-history.html"></link>
+    <updated>2026-12-20T00:00:00Z</updated>
+    <summary>Antigravity keeps a conversation in six places under ~/.gemini/antigravity. Delete it in the app, then VACUUM the summaries database so the text is gone too.</summary>
   </entry>
   <entry>
     <title>Quick Start: Local Memory for Coding Agents — deja-vu</title>
@@ -30,13 +44,6 @@
     <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/one-rules-file.html"></link>
     <updated>2026-12-20T00:00:00Z</updated>
     <summary>Claude Code reads CLAUDE.md, Codex AGENTS.md, Gemini GEMINI.md. Share one file in a repo, and keep your own rules in step across agents with deja rules sync.</summary>
-  </entry>
-  <entry>
-    <title>deja-vu — Local Memory for Claude Code, Codex &amp; Cursor</title>
-    <id>https://vshulcz.github.io/deja-vu/</id>
-    <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/"></link>
-    <updated>2026-12-19T00:00:00Z</updated>
-    <summary>Shared local memory, session history search, cross-agent handoff, and uncommitted code recovery across 55 coding agents (Claude Code, Codex, Cursor, OpenCode, Gemini CLI, OpenClaw and 49 more agents). One Go binary, zero LLM calls.</summary>
   </entry>
   <entry>
     <title>Turn your deja stats card into a PNG — deja-vu</title>
@@ -121,13 +128,6 @@
     <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/cursor-state-vscdb-too-large.html"></link>
     <updated>2026-12-19T00:00:00Z</updated>
     <summary>Why Cursor&#39;s state.vscdb and state.vscdb.backup hit 10–125 GB, why deleting it wipes every chat, and step-by-step SQLite commands to shrink it safely.</summary>
-  </entry>
-  <entry>
-    <title>How to Delete Antigravity Conversation History — deja-vu</title>
-    <id>https://vshulcz.github.io/deja-vu/guide/delete-antigravity-history.html</id>
-    <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/delete-antigravity-history.html"></link>
-    <updated>2026-12-19T00:00:00Z</updated>
-    <summary>Antigravity keeps a conversation in six places under ~/.gemini/antigravity. Delete it in the app, then VACUUM the summaries database so the text is gone too.</summary>
   </entry>
   <entry>
     <title>How to Delete Cline Task History — deja-vu</title>
