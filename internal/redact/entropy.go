@@ -124,7 +124,7 @@ func hasFileExtension(seg string) bool {
 	}
 	for i := 1; i < len(ext); i++ {
 		c := ext[i]
-		if !((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')) {
+		if (c < 'a' || c > 'z') && (c < '0' || c > '9') {
 			return false
 		}
 	}
@@ -134,7 +134,7 @@ func hasFileExtension(seg string) bool {
 func isLowerPathWord(s string) bool {
 	for i := range len(s) {
 		c := s[i]
-		if !((c >= 'a' && c <= 'z') || c == '-' || c == '_') {
+		if (c < 'a' || c > 'z') && c != '-' && c != '_' {
 			return false
 		}
 	}
