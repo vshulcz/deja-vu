@@ -285,8 +285,8 @@ func TestLifecycleGracefulHoldAndEdgeCases(t *testing.T) {
 
 	TrackProcess(nil)()
 
-	if got := managedContext(nil); got != currentLifecycleContext() {
-		t.Fatal("managedContext(nil) did not return currentLifecycleContext()")
+	if got := managedContext(context.WithoutCancel(t.Context())); got != currentLifecycleContext() {
+		t.Fatal("managedContext(WithoutCancel) did not return currentLifecycleContext()")
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	mctx := managedContext(ctx)

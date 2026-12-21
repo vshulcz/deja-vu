@@ -267,6 +267,35 @@ func TestCommandsStateStreamEdgeCases(t *testing.T) {
 		t.Fatalf("merged make test run mismatch: %+v", testRun)
 	}
 
+	// Exercise writeCommandsState, factsStamp, table, and malformed commandsStateHead headers.
+	writeCommandsState(dir, st, Manifest{})
+	writeCommandsState(filepath.Join(dir, "no-such-dir"), st, m)
+	if err = os.WriteFile(sessionFactsPath(dir), []byte("facts"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	st.add("claude:s2", 4, "$ make build", base.Add(3*time.Minute), 60)
+	writeCommandsState(dir, st, m)
+	if uses := st.table(m); len(uses) == 0 || howCommandKey(uses[0].Command) != "make build" {
+		t.Fatalf("st.table(m) = %+v, want make build", uses)
+	}
+	badHeadDir := t.TempDir()
+	if _, _, headOK := commandsStateHead(badHeadDir); headOK {
+		t.Fatal("commandsStateHead succeeded on missing file")
+	}
+	for _, badHead := range [][]byte{
+		[]byte("BADMAGIC"),
+		append(append([]byte{}, commandsStateMagic[:]...), 0x80),
+		append(append([]byte{}, commandsStateMagic[:]...), 10, 'a'),
+		append(append([]byte{}, commandsStateMagic[:]...), 1, 'g'),
+	} {
+		if err = os.WriteFile(commandsStatePath(badHeadDir), badHead, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, headOK := commandsStateHead(badHeadDir); headOK {
+			t.Fatalf("commandsStateHead accepted malformed header %x", badHead)
+		}
+	}
+
 	// Header and manifest mismatch fallbacks.
 	if err = os.WriteFile(recPath, make([]byte, len(recData)+1), 0o600); err != nil {
 		t.Fatal(err)
