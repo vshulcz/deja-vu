@@ -57,18 +57,6 @@ func (s CommandSpec) ValueFlagNames() []string {
 
 var commandSpecs = []CommandSpec{
 	{
-		Name:             "bench",
-		HelpHidden:       true,
-		CompletionHidden: true,
-		Flags: []FlagSpec{
-			{Name: "--json"},
-			{Name: "--seed", TakesValue: true},
-		},
-		SubcommandFlags: []FlagSpec{
-			{Name: "--delivery"},
-		},
-	},
-	{
 		Name: "blame",
 		Flags: []FlagSpec{
 			{Name: "--all"},

@@ -123,6 +123,33 @@ func TestResolveProjectKeyWithGitFallbackAndAliases(t *testing.T) {
 	}
 }
 
+func TestManifestResolveAliasNormalizesKeysAndValues(t *testing.T) {
+	m := &Manifest{
+		V:      SchemaVersion,
+		TeamID: "acme",
+		ProjectAliases: map[string]string{
+			"HTTPS://Git.Example.Internal/Acme/API.git": "Acme/Backend-API.git",
+			"Acme/Service":                          "HTTPS://Git.Example.Internal/Acme/Mono.git",
+			"git.example.internal:2222/acme/legacy": "git.example.internal/acme/current",
+		},
+	}
+	cases := []struct {
+		in   string
+		want string
+	}{
+		{"git.example.internal/acme/api", "acme/backend-api"},
+		{"https://git.example.internal/Acme/API.git", "acme/backend-api"},
+		{"acme/service", "git.example.internal/acme/mono"},
+		{"git.example.internal:2222/acme/legacy", "git.example.internal/acme/current"},
+		{"unmatched/repo", "unmatched/repo"},
+	}
+	for _, tc := range cases {
+		if got := m.ResolveAlias(tc.in); got != tc.want {
+			t.Errorf("ResolveAlias(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+}
+
 func TestMemberIDDeterministicFormat(t *testing.T) {
 	ctx := context.Background()
 	tmp := t.TempDir()

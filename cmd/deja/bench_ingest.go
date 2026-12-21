@@ -1,3 +1,5 @@
+//go:build dejabench
+
 package main
 
 import (

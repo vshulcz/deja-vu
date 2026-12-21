@@ -59,7 +59,7 @@ testify or other test frameworks.
 
 ## Benchmarking
 
-When measuring ranking or latency changes (`deja bench` or `internal/bench`):
+When measuring ranking or latency changes (`go run ./scripts/bench` or `internal/bench`):
 
 1. Build the control binary from a clean checkout with `go build -trimpath ./cmd/deja` and score both binaries against the same frozen store in one sitting (or set `DEJA_NOW` so recency decay does not drift between runs).
 2. Separate cold-cache and warm-cache timings; discard the warmup pass when reporting steady-state latency.

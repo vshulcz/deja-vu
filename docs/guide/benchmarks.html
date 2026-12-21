@@ -32,7 +32,7 @@
 <link rel="apple-touch-icon" href="../assets/icon.svg">
 <link rel="sitemap" type="application/xml" href="https://vshulcz.github.io/deja-vu/sitemap.xml">
 <link rel="describedby" type="text/markdown" href="https://vshulcz.github.io/deja-vu/llms.txt">
-<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "AI Coding Memory Benchmarks: 97.2% LongMemEval", "description": "Reproducible benchmarks: 97.2% R@5 on LongMemEval-S (500q), 91.4% R@5 on LoCoMo, 13.6s build on 19,195 sessions, and 52,815 vs 103,443 real-task tokens.", "url": "https://vshulcz.github.io/deja-vu/guide/benchmarks.html", "inLanguage": "en", "author": {"@type": "Person", "name": "vshulcz"}, "publisher": {"@type": "Person", "name": "vshulcz"}, "mainEntityOfPage": {"@type": "WebPage", "@id": "https://vshulcz.github.io/deja-vu/guide/benchmarks.html"}, "isPartOf": {"@type": "WebSite", "name": "deja-vu", "url": "https://vshulcz.github.io/deja-vu/"}, "datePublished": "2026-07-19", "dateModified": "2026-11-21"}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "AI Coding Memory Benchmarks: 97.2% LongMemEval", "description": "Reproducible benchmarks: 97.2% R@5 on LongMemEval-S (500q), 91.4% R@5 on LoCoMo, 13.6s build on 19,195 sessions, and 52,815 vs 103,443 real-task tokens.", "url": "https://vshulcz.github.io/deja-vu/guide/benchmarks.html", "inLanguage": "en", "author": {"@type": "Person", "name": "vshulcz"}, "publisher": {"@type": "Person", "name": "vshulcz"}, "mainEntityOfPage": {"@type": "WebPage", "@id": "https://vshulcz.github.io/deja-vu/guide/benchmarks.html"}, "isPartOf": {"@type": "WebSite", "name": "deja-vu", "url": "https://vshulcz.github.io/deja-vu/"}, "datePublished": "2026-07-19", "dateModified": "2026-12-21"}</script>
 <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"deja-vu","item":"https://vshulcz.github.io/deja-vu/"},{"@type":"ListItem","position":2,"name":"Benchmarks","item":"https://vshulcz.github.io/deja-vu/guide/benchmarks.html"}]}</script>
 </head>
 <body>
@@ -201,26 +201,26 @@
 <p class="pagelede">the numbers, and how to run them yourself<span class="mins" data-mins></span></p>
 <p>Every benchmark here is seeded, runs in seconds, never touches your real index, and prints whatever the numbers are. The corpus generators are ordinary reviewed Go — audit what "relevant" means before trusting any figure.</p>
 <h2>Recall quality</h2>
-<pre>deja bench recall</pre>
+<pre>go run ./scripts/bench recall</pre>
 <p>Builds a seeded corpus of 500 sessions and 100 queries — half of them Russian, because the ranking it guards runs mostly on stores that are not English — runs them through the real search pipeline, and reports recall@1/@5/@10 and MRR with median latency (plus a hybrid column when an embedding endpoint is up). Each query names one session, so a miss is a ranking error rather than an ambiguous corpus: recall@1 sits at 1.00 and a test pins it, which is what CI fails on.</p>
 <h2>Context readiness</h2>
-<pre>deja bench context</pre>
+<pre>go run ./scripts/bench context</pre>
 <p>The interesting number. Across seeded multi-session task chains, it compares four ways to assemble the context a task needs — deja recall, replaying full history, naive grep, and cold — reporting median tokens with spread and verbatim fact coverage. On the default corpus, deja reaches the same fact coverage as grepping the raw logs for roughly <b>250× fewer tokens</b> — and about 70× fewer than replaying the matched sessions in full — while injecting nothing on the negative-control chains where no prior fact is relevant.</p>
 <div class="note">The comparison is ablation-matched (same pipeline, memory on/off) with naive baselines, so the number isolates deja's contribution rather than "more context helps". Run it and read the distribution.</div>
 
 <h2>Does the block carry the answer</h2>
-<pre>deja bench block
-deja bench prompt</pre>
+<pre>go run ./scripts/bench block
+go run ./scripts/bench prompt</pre>
 <p><code>bench block</code> asks what the other two cannot: with the right session in hand, does what deja hands over still hold what that session settled. Eight sessions discuss each subject and one settles it, in the middle of its own transcript rather than at the end, so the baseline arm — the newest turns of the top hit — scores zero. The session-start block carries the answer on 1.00 of the chains at a median of 665 tokens; the digest does the same at 1,656.</p>
 <p><code>bench prompt</code> is the other side: what the per-prompt hook fires on, and what it fires on wrongly. Real questions, long sessions, rewordings and ties on one side; negative controls and cross-paired questions — a question from one chain asked against another's sessions — on the other, where a fire is a false one. The arms ask through the hook itself, so a gate that only exists there is measured.</p>
 
 <h2>What an update costs</h2>
-<pre>deja bench ingest</pre>
+<pre>go run ./scripts/bench ingest</pre>
 <p>The three above score what comes back. This one asks what it costs to keep the index current, which is the half nobody was measuring: a path that rewrote and re-tokenized the whole store every time a new conversation appeared survived two months and twenty releases before anyone produced a number for it.</p>
 <p>Five classes, because they are the things that happen to a store — nothing changed, a turn was appended to a transcript, a transcript appeared, a transcript was renamed, a transcript was rewritten — and for each one the wall time, the records written, and whether the records already on file were replaced. None of them should replace them: each must cost what it changed, a rewritten transcript appends its records, marks the old ones dead and clears them where they stand, and a rename, which some harnesses do when a session is resumed, must not cost a second copy of the log. That column is the regression gate, because it is exact where a wall time on a shared runner is not.</p>
 
 <h2>What a store costs to read</h2>
-<pre>deja bench read</pre>
+<pre>go run ./scripts/bench read</pre>
 <p>Every other benchmark here runs against a corpus that is already indexed, so the readers — the stage that turns a harness's own store into sessions — had no number at all. That is where the sqlite3 shell's <code>-json</code> mode sat for two months: quadratic in the characters it escapes, invisible on kilobyte fixtures, and 2,287 seconds on one 6.16&nbsp;MB value from a real store.</p>
 <p>Two arms, because the cost does not follow the store's size: an ordinary database-backed store, and the same store with one long escape-heavy tool result in it. The ratio between them is the gate — a reader that is linear in what it escapes keeps them within a few times each other, and one that is not blows the second arm up without touching the first.</p>
 

@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/vshulcz/deja-vu/internal/gitread"
 	"github.com/vshulcz/deja-vu/internal/vault"
@@ -375,5 +376,118 @@ func TestImportLegacyRepoPreservesSourceFiles(t *testing.T) {
 	}
 	if len(replayed.Cards) != 3 {
 		t.Fatalf("expected 3 imported cards, got %d: %+v", len(replayed.Cards), replayed.Cards)
+	}
+}
+
+func TestImportLegacyRepoLongMultilineNote(t *testing.T) {
+	ctx := context.Background()
+	home := setupTeamTestEnv(t, "import-long")
+
+	entry, err := InitTeam(ctx, InitOptions{
+		TeamID:   "acme",
+		MemberID: "alex-111111",
+		GitName:  "Alex",
+		GitEmail: "alex@example.com",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	repo := filepath.Join(t.TempDir(), "long-app")
+	if mkErr := os.MkdirAll(filepath.Join(repo, ".deja"), 0o755); mkErr != nil {
+		t.Fatal(mkErr)
+	}
+	for _, args := range [][]string{
+		{"init"},
+		{"config", "user.name", "Alex"},
+		{"config", "user.email", "alex@example.com"},
+		{"remote", "add", "origin", "https://github.com/acme/long-app.git"},
+	} {
+		cmd := gitread.Command(ctx, append([]string{"-C", repo}, args...)...)
+		if out, gitErr := cmd.CombinedOutput(); gitErr != nil {
+			t.Fatalf("git %v: %v\n%s", args, gitErr, out)
+		}
+	}
+
+	firstLine := "Keep connection pooling bounded across API workers " + strings.Repeat("details ", 40)
+	rawText := firstLine + "\nSecond line preserves full legacy context."
+	longBody := strings.Repeat("ж", 2600) // >5000 UTF-8 bytes
+	notesData := `{"text":"` + firstLine + `\nSecond line preserves full legacy context.","body":"` + longBody + `"}` + "\n"
+	notesPath := filepath.Join(repo, ".deja", "notes.jsonl")
+	if writeErr := os.WriteFile(notesPath, []byte(notesData), 0o644); writeErr != nil {
+		t.Fatal(writeErr)
+	}
+
+	rep, err := ImportLegacyRepo(ctx, &entry, repo, WriteOptions{Scrub: ScrubOptions{HomeDirs: []string{home}}})
+	if err != nil {
+		t.Fatalf("ImportLegacyRepo failed: %v", err)
+	}
+	if rep.Imported != 1 || rep.Skipped != 0 {
+		t.Fatalf("ImportReport = %+v, want Imported=1 Skipped=0", rep)
+	}
+	replayed, err := ReplayDir(entry.LocalDir, ReplayOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(replayed.Cards) != 1 {
+		t.Fatalf("got %d cards, want 1", len(replayed.Cards))
+	}
+	card := replayed.Cards[0]
+	if strings.ContainsAny(card.Summary, "\r\n") {
+		t.Fatalf("Summary must be single-line, got %q", card.Summary)
+	}
+	if utf8.RuneCountInString(card.Summary) > MaxSummaryRunes {
+		t.Fatalf("Summary rune count %d > %d", utf8.RuneCountInString(card.Summary), MaxSummaryRunes)
+	}
+	if len(card.Body) > MaxBodyBytes || !utf8.ValidString(card.Body) {
+		t.Fatalf("Body len=%d validUTF8=%v (max %d)", len(card.Body), utf8.ValidString(card.Body), MaxBodyBytes)
+	}
+	if !strings.Contains(card.Body, "Second line preserves full legacy context.") {
+		t.Fatalf("expected full legacy summary lines preserved in Body, got %q (raw %d)", card.Body[:min(len(card.Body), 120)], len(rawText))
+	}
+}
+
+func TestSyncTeamStagesOnlyManagedPaths(t *testing.T) {
+	ctx := context.Background()
+	tmp := t.TempDir()
+	bareDir := filepath.Join(tmp, "team-stage.git")
+	home := setupTeamTestEnv(t, "stage-scope")
+
+	entry, err := InitTeam(ctx, InitOptions{
+		TeamID:   "acme",
+		Bare:     true,
+		BarePath: bareDir,
+		MemberID: "alex-111111",
+		GitName:  "Alex",
+		GitEmail: "alex@example.com",
+	})
+	if err != nil {
+		t.Fatalf("InitTeam: %v", err)
+	}
+	if _, appErr := AppendEvent(ctx, &entry, Event{
+		ProjectKey: "github.com/acme/api",
+		Kind:       KindDecision,
+		Summary:    "Use explicit staging paths",
+		Status:     StatusVerified,
+	}, WriteOptions{Scrub: ScrubOptions{HomeDirs: []string{home}}}); appErr != nil {
+		t.Fatalf("AppendEvent: %v", appErr)
+	}
+	stray := filepath.Join(entry.LocalDir, "stray.tmp")
+	if writeErr := os.WriteFile(stray, []byte("stray-noise\n"), 0o644); writeErr != nil {
+		t.Fatal(writeErr)
+	}
+	if _, syncErr := SyncTeam(ctx, &entry, SyncOptions{}); syncErr != nil {
+		t.Fatalf("SyncTeam: %v", syncErr)
+	}
+	out, err := gitread.Command(ctx, "--git-dir", bareDir, "ls-tree", "-r", "--name-only", "HEAD").Output()
+	if err != nil {
+		t.Fatalf("git ls-tree bare repo: %v", err)
+	}
+	tree := string(out)
+	if !strings.Contains(tree, "shards/alex-111111.jsonl") {
+		t.Fatalf("bare repo missing shard file:\n%s", tree)
+	}
+	if strings.Contains(tree, "stray.tmp") {
+		t.Fatalf("SyncTeam staged stray untracked file into bare repo:\n%s", tree)
 	}
 }

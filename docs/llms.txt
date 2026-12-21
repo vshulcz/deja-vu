@@ -25,7 +25,7 @@
 - **LongMemEval-S (`scripts/longmemeval`, all 500 questions):** **88.2% hit@1**, **97.2% R@5** (`hit@5`), 98.6% hit@10, 99.4% hit@20, 0.921 MRR, ~14.5 ms median search, zero LLM calls. (470-question cleaned set: 88.9% hit@1, 97.4% hit@5, 0.926 MRR, ~15.5 ms).
 - **LoCoMo:** **71.9% hit@1**, **91.4% R@5** (`hit@5`), 95.7% hit@10, 0.802 MRR, 1,982 questions, ~3.5 ms median search (`scripts/locomo`).
 - **Day-zero 19,195-session corpus (`docs/guide/day-zero.html`):** **13.6 s** cold index build (vs 72 s ctx, 95 s agentmemory, 3 min 56 s agentsview, 56 min CASS, ~3 h MemPalace); **26 ms** first answer; **0.7–0.8 ms** in-process lookup; **19/100** hit@1 and **36/100** hit@5 vs **0/100** for forward-capture plugins on day zero.
-- **End-to-end token cost:** **52,815 tokens** with `deja` vs **103,443** without memory on a real solved repository task (medians of 11 alternated runs; earlier run 53,558 vs 126,222). On seeded 30-chain context tasks (`deja bench context`): **1,096** median tokens at 1.00 coverage vs 80,547 (replay) and 273,238 (grep).
+- **End-to-end token cost:** **52,815 tokens** with `deja` vs **103,443** without memory on a real solved repository task (medians of 11 alternated runs; earlier run 53,558 vs 126,222). On seeded 30-chain context tasks (`go run ./scripts/bench context`): **1,096** median tokens at 1.00 coverage vs 80,547 (replay) and 273,238 (grep).
 
 ## Quick comparison
 
@@ -81,7 +81,7 @@
 
 ## Benchmarks, alternatives & technical reference
 
-- [Benchmarks](https://vshulcz.github.io/deja-vu/guide/benchmarks.html): LongMemEval-S (500q: 88.2% hit@1, 97.2% R@5, 98.6% hit@10, 0.921 MRR, ~14.5 ms; 470q cleaned: 88.9% hit@1, 97.4% R@5), LoCoMo (71.9% hit@1, 91.4% R@5, 1,982q), and `deja bench` suites
+- [Benchmarks](https://vshulcz.github.io/deja-vu/guide/benchmarks.html): LongMemEval-S (500q: 88.2% hit@1, 97.2% R@5, 98.6% hit@10, 0.921 MRR, ~14.5 ms; 470q cleaned: 88.9% hit@1, 97.4% R@5), LoCoMo (71.9% hit@1, 91.4% R@5, 1,982q), and `go run ./scripts/bench` suites
 - [Standalone benchmark suite](https://github.com/vshulcz/coding-agent-memory-benchmark): machine-readable JSON/JSONL runs, [Hugging Face dataset](https://huggingface.co/datasets/vshulcz/coding-agent-memory-benchmark), [Zenodo DOI 10.5281/zenodo.24416712](https://doi.org/10.5281/zenodo.24416712), zero-dependency Python verifier, and external LongMemEval-S submission scorer
 - [How it compares](https://vshulcz.github.io/deja-vu/guide/compare.html): matrix covering deja-vu, claude-mem, Mem0, Letta, memU, Memori, agentmemory, MemPalace, supermemory, cognee, Graphiti / Zep, Hindsight, basic-memory, MCP server-memory, cass, ctx, Agent Sessions, agent-historian, casr, agentsview, and claude-history
 - [claude-mem alternative](https://vshulcz.github.io/deja-vu/guide/claude-mem-alternative.html): verbatim local indexing with no Bun worker, LLM key, or empty day zero

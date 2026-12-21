@@ -8,6 +8,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"unicode/utf8"
+
+	"github.com/vshulcz/deja-vu/internal/utf8cut"
 )
 
 // ImportReport summarizes legacy .deja/*.jsonl migration into team shards.
@@ -132,7 +135,7 @@ func legacyRecordToEvent(rec legacyRecord, projectKey, defaultKind string) (Even
 	if body == "" && rec.Summary != "" && rec.Text != "" && rec.Text != rec.Summary {
 		body = rec.Text
 	}
-	summary = strings.TrimSpace(summary)
+	summary, body = foldLegacySummaryAndBody(summary, body)
 	if summary == "" {
 		return Event{}, false
 	}
@@ -179,4 +182,48 @@ func firstNonEmpty(vals ...string) string {
 		}
 	}
 	return ""
+}
+
+func foldLegacySummaryAndBody(rawSummary, rawBody string) (summary, body string) {
+	rawSummary = strings.ReplaceAll(strings.ReplaceAll(rawSummary, "\r\n", "\n"), "\r", "\n")
+	rawBody = strings.TrimSpace(strings.ReplaceAll(strings.ReplaceAll(rawBody, "\r\n", "\n"), "\r", "\n"))
+	firstLine := ""
+	for line := range strings.SplitSeq(rawSummary, "\n") {
+		if t := strings.TrimSpace(line); t != "" {
+			firstLine = strings.Join(strings.Fields(t), " ")
+			break
+		}
+	}
+	if firstLine == "" {
+		return "", ""
+	}
+	tooLong := utf8.RuneCountInString(firstLine) > MaxSummaryRunes
+	multiline := strings.Contains(strings.TrimSpace(rawSummary), "\n")
+	summary = firstLine
+	if tooLong {
+		prefix := utf8cut.Runes(firstLine, MaxSummaryRunes-3)
+		if sp := strings.LastIndexByte(prefix, ' '); sp > 0 && utf8.RuneCountInString(prefix[:sp]) >= 180 {
+			prefix = prefix[:sp]
+		}
+		summary = strings.TrimSpace(prefix) + "..."
+	}
+	body = rawBody
+	if multiline || tooLong {
+		full := strings.TrimSpace(rawSummary)
+		switch {
+		case body == "":
+			body = full
+		case !strings.HasPrefix(body, full):
+			body = full + "\n\n" + body
+		}
+	}
+	body = clampUTF8Bytes(body, MaxBodyBytes)
+	return summary, body
+}
+
+func clampUTF8Bytes(s string, maxBytes int) string {
+	if len(s) <= maxBytes {
+		return s
+	}
+	return strings.TrimRight(utf8cut.Bytes(s, maxBytes), " \t\n")
 }

@@ -541,3 +541,77 @@ func TestTeamStage3BackgroundSyncOfflineAndLock(t *testing.T) {
 		t.Fatalf("expected synced card %s in Bob's index, got %+v", cardRes.Event.ID, qRes.Hits)
 	}
 }
+
+func TestTeamAlertReportsTotalBeforeLimit(t *testing.T) {
+	hermeticEnv(t)
+	t.Cleanup(resetMCPTeamAlertForTest)
+	resetMCPTeamAlertForTest()
+
+	tmp := t.TempDir()
+	bareRemote := filepath.Join(tmp, "team-alert.git")
+	repoDir := filepath.Join(tmp, "repo")
+	initSyntheticProjectRepo(t, repoDir, "https://git.example.internal/acme/payments.git")
+	home := setTeamTestMemberEnv(t, filepath.Join(tmp, "alice-env"), "alice")
+	t.Chdir(repoDir)
+
+	if _, _, err := captureRunBoth(t, "team", "init", "--bare", bareRemote, "--team", "acme-alert", "--member", "alice", "--json"); err != nil {
+		t.Fatalf("team init failed: %v", err)
+	}
+	cfg, err := team.LoadTeamsConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	entry, ok := team.FindTeam(cfg, "acme-alert")
+	if !ok {
+		t.Fatal("missing acme-alert")
+	}
+	ctx := context.Background()
+	writeOpts := team.WriteOptions{Direct: true, Scrub: team.ScrubOptions{RepoRoot: repoDir, HomeDirs: []string{home}}}
+	for i := range 5 {
+		if _, appErr := team.AppendEvent(ctx, entry, team.Event{
+			ProjectKey: "git.example.internal/acme/payments",
+			Kind:       team.KindDecision,
+			TS:         time.Now().UTC().Add(time.Duration(i) * time.Minute).Format(time.RFC3339),
+			Summary:    "Keep worker rule " + string(rune('A'+i)) + " bounded",
+			Status:     team.StatusVerified,
+		}, writeOpts); appErr != nil {
+			t.Fatal(appErr)
+		}
+	}
+	dir := index.DefaultDir()
+	if idxErr := index.EnsureTeamIndex(dir, true); idxErr != nil {
+		t.Fatal(idxErr)
+	}
+	var served int
+	out, err := callMCPToolServed(dir, "deja", mustMarshal(t, map[string]any{
+		"mode": "recall",
+		"q":    "zzzz_nonexistent_topic_token",
+		"cwd":  repoDir,
+	}), &served)
+	if err != nil {
+		t.Fatalf("MCP recall failed: %v", err)
+	}
+	if !strings.Contains(out, "[team alert] 5 active team card(s)") {
+		t.Fatalf("expected 5 active team card(s) in alert, got:\n%s", out)
+	}
+}
+
+func TestTeamCardContextBlockSingleStaleWarning(t *testing.T) {
+	rec := &index.TeamEntryRecord{
+		Card: team.Card{
+			ID:         "tm_abc123",
+			TeamID:     "acme",
+			ProjectKey: "git.example.internal/acme/api",
+			Author:     "alice-111111",
+			Kind:       team.KindDecision,
+			Summary:    "Cap worker pool",
+			Status:     team.StatusVerified,
+			Stale:      true,
+			StaleFiles: []string{"a.go"},
+		},
+	}
+	out := teamCardContextBlock(rec)
+	if got := strings.Count(out, "warning:"); got != 1 {
+		t.Fatalf("expected exactly 1 warning: line, got %d:\n%s", got, out)
+	}
+}

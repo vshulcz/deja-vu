@@ -777,3 +777,35 @@ func TestTeamIndexManifestMissingVsCorrupt(t *testing.T) {
 		t.Fatal("expected EnsureTeamIndex to fail on corrupt manifest.json")
 	}
 }
+
+func TestTeamIndexQueryResultTotalBeforeLimit(t *testing.T) {
+	idxDir, teamsDir := setupTeamIndexEnv(t)
+	repo := initTestRepoWithOrigin(t, "https://git.example.internal/acme/api.git")
+	entry := setupLocalTeamCheckout(t, teamsDir, "acme", "Acme", nil, true)
+	pKey, _, err := team.ResolveProjectKey(context.Background(), repo, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range 5 {
+		ev := makeSignedTeamEvent(t, entry.ID, pKey, "alice-111111", "2026-10-01T10:0"+string(rune('0'+i))+":00Z",
+			team.KindDecision, "", "Decision rule "+string(rune('A'+i)), "Details", team.StatusVerified, nil, nil)
+		if _, appErr := team.AppendEvent(context.Background(), &entry, ev, team.WriteOptions{Direct: true}); appErr != nil {
+			t.Fatal(appErr)
+		}
+	}
+	if ensErr := EnsureTeamIndex(idxDir, true); ensErr != nil {
+		t.Fatal(ensErr)
+	}
+	res, err := QueryTeamCards(context.Background(), idxDir, TeamQueryOptions{
+		Scope:   query.ScopeTeam,
+		Mode:    "orient",
+		RepoDir: repo,
+		Limit:   3,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Hits) != 3 || res.Total != 5 {
+		t.Fatalf("len(Hits)=%d Total=%d, want 3 and 5", len(res.Hits), res.Total)
+	}
+}

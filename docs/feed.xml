@@ -18,11 +18,46 @@
     <summary>Shared local memory, session history search, cross-agent handoff, and uncommitted code recovery across 55 coding agents (Claude Code, Codex, Cursor, OpenCode, Gemini CLI, OpenClaw and 49 more agents). One Go binary, zero LLM calls.</summary>
   </entry>
   <entry>
+    <title>Recover Context After Claude Code Compaction — deja-vu</title>
+    <id>https://vshulcz.github.io/deja-vu/guide/after-compaction.html</id>
+    <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/after-compaction.html"></link>
+    <updated>2026-12-21T00:00:00Z</updated>
+    <summary>What a compaction keeps and what it drops, measured over 43 real ones, and how to recover the commands, errors and edits the summary left out.</summary>
+  </entry>
+  <entry>
     <title>Persistent Memory MCP Server for Coding Agents — deja-vu</title>
     <id>https://vshulcz.github.io/deja-vu/guide/agents.html</id>
     <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/agents.html"></link>
     <updated>2026-12-21T00:00:00Z</updated>
     <summary>How deja gives coding agents searchable memory over MCP: one tool with recall, context, blame, fix, how, orient, review, remember and handoff.</summary>
+  </entry>
+  <entry>
+    <title>AI Coding Memory Benchmarks: 97.2% LongMemEval — deja-vu</title>
+    <id>https://vshulcz.github.io/deja-vu/guide/benchmarks.html</id>
+    <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/benchmarks.html"></link>
+    <updated>2026-12-21T00:00:00Z</updated>
+    <summary>Reproducible benchmarks: 97.2% R@5 on LongMemEval-S (500q), 91.4% R@5 on LoCoMo, 13.6s build on 19,195 sessions, and 52,815 vs 103,443 real-task tokens.</summary>
+  </entry>
+  <entry>
+    <title>deja CLI reference: search, recall, blame, stats — deja-vu</title>
+    <id>https://vshulcz.github.io/deja-vu/guide/commands.html</id>
+    <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/commands.html"></link>
+    <updated>2026-12-21T00:00:00Z</updated>
+    <summary>Every deja subcommand: search, ctx, blame, fix, how, orient, review, secrets, remember, forget, stats, last, install, embed, sync, doctor, bench and update.</summary>
+  </entry>
+  <entry>
+    <title>Search Claude Code, Codex &amp; Cursor sessions — deja-vu</title>
+    <id>https://vshulcz.github.io/deja-vu/guide/find-a-session.html</id>
+    <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/find-a-session.html"></link>
+    <updated>2026-12-21T00:00:00Z</updated>
+    <summary>Search past chat history across Claude Code, Codex, Cursor and 50 other agents by the error string, function name, file path or flag you remember.</summary>
+  </entry>
+  <entry>
+    <title>Claude Code, Codex, Cursor and 52 more agents — deja-vu</title>
+    <id>https://vshulcz.github.io/deja-vu/guide/harnesses.html</id>
+    <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/harnesses.html"></link>
+    <updated>2026-12-21T00:00:00Z</updated>
+    <summary>The fifty-five coding agents deja indexes today, where each stores its history, and how to add a new one.</summary>
   </entry>
   <entry>
     <title>Add memory to Qoder: every agent&#39;s sessions — deja-vu</title>
@@ -32,11 +67,39 @@
     <summary>Index Qoder CLI transcripts into deja-vu&#39;s local search, blame, digest, and cross-agent handoff across all coding agents on this machine.</summary>
   </entry>
   <entry>
-    <title>deja CLI reference: search, recall, blame, stats — deja-vu</title>
-    <id>https://vshulcz.github.io/deja-vu/guide/commands.html</id>
-    <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/commands.html"></link>
-    <updated>2026-12-20T00:00:00Z</updated>
-    <summary>Every deja subcommand: search, ctx, blame, fix, how, orient, review, secrets, remember, forget, stats, last, install, embed, sync, doctor, bench and update.</summary>
+    <title>Resume yesterday&#39;s Claude Code or Codex session — deja-vu</title>
+    <id>https://vshulcz.github.io/deja-vu/guide/resume-a-session.html</id>
+    <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/resume-a-session.html"></link>
+    <updated>2026-12-21T00:00:00Z</updated>
+    <summary>Find the session across every agent on the machine, then reopen it in the tool that owns it — or take the digest instead of the whole conversation.</summary>
+  </entry>
+  <entry>
+    <title>What memory costs in tokens — deja-vu</title>
+    <id>https://vshulcz.github.io/deja-vu/guide/token-cost.html</id>
+    <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/token-cost.html"></link>
+    <updated>2026-12-21T00:00:00Z</updated>
+    <summary>What memory costs in tokens, measured — and why recall is the answer to too many tokens rather than another source of them.</summary>
+  </entry>
+  <entry>
+    <title>Как вернуть контекст после компакции — deja-vu</title>
+    <id>https://vshulcz.github.io/deja-vu/ru/guide/after-compaction.html</id>
+    <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/ru/guide/after-compaction.html"></link>
+    <updated>2026-12-21T00:00:00Z</updated>
+    <summary>Что сохраняет и что выбрасывает компакция (замер 43 реальных случаев: 77% решений vs 0,2% shell-команд) и как хук PreCompact возвращает забытое.</summary>
+  </entry>
+  <entry>
+    <title>找回解决问题的那次会话 — deja-vu</title>
+    <id>https://vshulcz.github.io/deja-vu/zh/guide/find-a-session.html</id>
+    <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/zh/guide/find-a-session.html"></link>
+    <updated>2026-12-21T00:00:00Z</updated>
+    <summary>怎么在整台机器的所有智能体里同时搜聊天记录：按你记得的那个词搜，而不是按你记不清的话题搜，然后用会话 id 继续那次对话。</summary>
+  </entry>
+  <entry>
+    <title>接着昨天的 Claude Code 或 Codex 会话继续 — deja-vu</title>
+    <id>https://vshulcz.github.io/deja-vu/zh/guide/resume-a-session.html</id>
+    <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/zh/guide/resume-a-session.html"></link>
+    <updated>2026-12-21T00:00:00Z</updated>
+    <summary>先在整台机器的所有智能体里找到那次会话，再在它所属的工具里重新打开——或者只取摘要，不要整段对话。</summary>
   </entry>
   <entry>
     <title>How to Delete Antigravity Conversation History — deja-vu</title>
@@ -65,13 +128,6 @@
     <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/card/"></link>
     <updated>2026-12-19T00:00:00Z</updated>
     <summary>Drop a deja stats SVG here to get a PNG you can post. The conversion happens in your browser; the file is never uploaded.</summary>
-  </entry>
-  <entry>
-    <title>Recover Context After Claude Code Compaction — deja-vu</title>
-    <id>https://vshulcz.github.io/deja-vu/guide/after-compaction.html</id>
-    <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/after-compaction.html"></link>
-    <updated>2026-12-19T00:00:00Z</updated>
-    <summary>What a compaction keeps and what it drops, measured over 43 real ones, and how to recover the commands, errors and edits the summary left out.</summary>
   </entry>
   <entry>
     <title>Auditing what a coding agent actually did — deja-vu</title>
@@ -233,61 +289,5 @@
     <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/export-conversations.html"></link>
     <updated>2026-12-19T00:00:00Z</updated>
     <summary>How to export a conversation from Claude Code, Codex, Cursor or opencode — as markdown, as JSON, or as one local HTML page.</summary>
-  </entry>
-  <entry>
-    <title>Claude Code lost your context: how to get it back — deja-vu</title>
-    <id>https://vshulcz.github.io/deja-vu/guide/lost-context.html</id>
-    <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/lost-context.html"></link>
-    <updated>2026-12-19T00:00:00Z</updated>
-    <summary>A crash, a cleared window or a restart takes the agent&#39;s context but not the transcript — how to get the work back and stop paying for it next time.</summary>
-  </entry>
-  <entry>
-    <title>Open-source Mem0 alternative for coding agents — deja-vu</title>
-    <id>https://vshulcz.github.io/deja-vu/guide/mem0-alternative.html</id>
-    <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/mem0-alternative.html"></link>
-    <updated>2026-12-19T00:00:00Z</updated>
-    <summary>Local session memory across Claude Code, Codex, Cursor and 50 other agents from existing transcripts, with no LLM key, cloud API, or Docker stack.</summary>
-  </entry>
-  <entry>
-    <title>Add memory to aider: its read-only context — deja-vu</title>
-    <id>https://vshulcz.github.io/deja-vu/guide/memory-for-aider.html</id>
-    <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/memory-for-aider.html"></link>
-    <updated>2026-12-19T00:00:00Z</updated>
-    <summary>aider appends every message to one markdown log and reads none of it back. deja keeps a read-only context file current and indexes every agent on the machine.</summary>
-  </entry>
-  <entry>
-    <title>Add memory to Amp: every agent&#39;s sessions — deja-vu</title>
-    <id>https://vshulcz.github.io/deja-vu/guide/memory-for-amp.html</id>
-    <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/memory-for-amp.html"></link>
-    <updated>2026-12-19T00:00:00Z</updated>
-    <summary>Amp keeps every thread on the server and starts each one empty. A plugin under ~/.config/amp/plugins puts this machine&#39;s own history before the model.</summary>
-  </entry>
-  <entry>
-    <title>Add memory to Ante: every agent&#39;s sessions — deja-vu</title>
-    <id>https://vshulcz.github.io/deja-vu/guide/memory-for-ante.html</id>
-    <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/memory-for-ante.html"></link>
-    <updated>2026-12-19T00:00:00Z</updated>
-    <summary>Give Ante recall over every coding agent&#39;s sessions on this machine — MCP server in ~/.ante/settings.json, shared skill, and AGENTS.md rules.</summary>
-  </entry>
-  <entry>
-    <title>Add memory to Antigravity: past sessions — deja-vu</title>
-    <id>https://vshulcz.github.io/deja-vu/guide/memory-for-antigravity.html</id>
-    <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/memory-for-antigravity.html"></link>
-    <updated>2026-12-19T00:00:00Z</updated>
-    <summary>Antigravity records every conversation and starts each one from nothing. deja injects matching history before each model call and indexes every agent.</summary>
-  </entry>
-  <entry>
-    <title>Cherry Studio memory: every agent&#39;s sessions — deja-vu</title>
-    <id>https://vshulcz.github.io/deja-vu/guide/memory-for-cherrystudio.html</id>
-    <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/memory-for-cherrystudio.html"></link>
-    <updated>2026-12-19T00:00:00Z</updated>
-    <summary>Cherry Studio writes its agent sessions under its own app data. deja reads them, and hands the same memory to every other agent on the machine.</summary>
-  </entry>
-  <entry>
-    <title>Persistent Memory for Claude Code (Hooks + MCP) — deja-vu</title>
-    <id>https://vshulcz.github.io/deja-vu/guide/memory-for-claude-code.html</id>
-    <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/memory-for-claude-code.html"></link>
-    <updated>2026-12-19T00:00:00Z</updated>
-    <summary>Give Claude Code automatic recall across 55 coding agents: 7 settings.json hooks, 477-token MCP server, Git team memory, and 97.2% R@5 LongMemEval-S.</summary>
   </entry>
 </feed>

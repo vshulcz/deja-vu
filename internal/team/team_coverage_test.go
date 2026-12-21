@@ -1109,10 +1109,16 @@ func TestTeamGitDryRunDefaultsReplayAuditAndAutopilotGaveUp(t *testing.T) {
 		t.Fatal(cErr)
 	}
 	_ = ensureRepoGitIdentity(ctx, cBDir, "Bob", "bob@example.com")
-	if wErr := os.WriteFile(filepath.Join(cBDir, "README.md"), []byte("remote line\n"), 0o644); wErr != nil {
+	if wErr := SaveManifest(cBDir, Manifest{
+		V:      SchemaVersion,
+		TeamID: "conflict-team",
+		Name:   "Remote Team",
+		Remote: conflictBare,
+		Mode:   ModeAutopilot,
+	}); wErr != nil {
 		t.Fatal(wErr)
 	}
-	if _, rErr := runGit(ctx, cBDir, "add", "README.md"); rErr != nil {
+	if _, rErr := runGit(ctx, cBDir, "add", "manifest.json"); rErr != nil {
 		t.Fatal(rErr)
 	}
 	if _, rErr := runGit(ctx, cBDir, "commit", "-m", "remote change"); rErr != nil {
@@ -1121,7 +1127,13 @@ func TestTeamGitDryRunDefaultsReplayAuditAndAutopilotGaveUp(t *testing.T) {
 	if _, rErr := runGit(ctx, cBDir, "push"); rErr != nil {
 		t.Fatal(rErr)
 	}
-	if wErr := os.WriteFile(filepath.Join(cA.LocalDir, "README.md"), []byte("local conflicting line\n"), 0o644); wErr != nil {
+	if wErr := SaveManifest(cA.LocalDir, Manifest{
+		V:      SchemaVersion,
+		TeamID: "conflict-team",
+		Name:   "Local Conflicting Team",
+		Remote: conflictBare,
+		Mode:   ModeAutopilot,
+	}); wErr != nil {
 		t.Fatal(wErr)
 	}
 	if _, syncConflictErr := SyncTeam(ctx, &cA, SyncOptions{}); syncConflictErr == nil {

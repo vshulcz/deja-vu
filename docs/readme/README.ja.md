@@ -372,7 +372,7 @@ deja embed
 
 ## ベンチマーク
 
-470 問の LongMemEval-S クリーンセットで 88.9% hit@1（全 500 問で `88.2% hit@1`、`97.2% R@5`）、LoCoMo で `71.9% hit@1`、反復タスクでトークン `58%` 削減、プロセス内検索 `0.7–0.8 ms`（`deja bench recall`）。再現ドライバはリポジトリに含まれます（[ベンチマークガイド](https://vshulcz.github.io/deja-vu/guide/benchmarks.html)）。
+470 問の LongMemEval-S クリーンセットで 88.9% hit@1（全 500 問で `88.2% hit@1`、`97.2% R@5`）、LoCoMo で `71.9% hit@1`、反復タスクでトークン `58%` 削減、プロセス内検索 `0.7–0.8 ms`（`go run ./scripts/bench recall`）。再現ドライバはリポジトリに含まれます（[ベンチマークガイド](https://vshulcz.github.io/deja-vu/guide/benchmarks.html)）。
 
 <!-- metrics:start -->
 <table align="center">
@@ -385,12 +385,12 @@ deja embed
 <!-- metrics:end -->
 
 ```sh
-deja bench recall     # 100 クエリバイリンガル順位回帰テスト
-deja bench context    # 30 タスクチェーン＋負例対照
-deja bench block      # コンパクション＆セッション開始結論維持率
-deja bench prompt     # ターン毎トリガ精度・誤検出テスト
-deja bench ingest     # 追記・書き換え・リネーム取り込みコスト
-deja bench read       # SQLite ストアパーサスケーリング計測
+go run ./scripts/bench recall     # 100 クエリバイリンガル順位回帰テスト
+go run ./scripts/bench context    # 30 タスクチェーン＋負例対照
+go run ./scripts/bench block      # コンパクション＆セッション開始結論維持率
+go run ./scripts/bench prompt     # ターン毎トリガ精度・誤検出テスト
+go run ./scripts/bench ingest     # 追記・書き換え・リネーム取り込みコスト
+go run ./scripts/bench read       # SQLite ストアパーサスケーリング計測
 ```
 
 <details>
@@ -449,4 +449,4 @@ PR 作成前に `make build test lint` を実行してください。詳細は [
 
 MIT © [Vladislav Shulcz](https://github.com/vshulcz)
 
-<!-- source-sha256: f288f6408a3f3047 -->
+<!-- source-sha256: 62ff784e4fa1d252 -->

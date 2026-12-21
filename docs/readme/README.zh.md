@@ -378,7 +378,7 @@ deja embed
 
 ## 基准评测
 
-在 LongMemEval-S 上测得 88.9% hit@1（470 题清洗子集）——并在全部全集上达到 `88.2% hit@1`、`97.2% R@5`（全部 500 题），LoCoMo `71.9% hit@1`，重复仓库任务降低 `58%` token 消耗，进程内检索延迟 `0.7–0.8 ms`（`deja bench recall`）。所有可复现驱动均随仓库提供（[基准评测指南](https://vshulcz.github.io/deja-vu/guide/benchmarks.html)）。
+在 LongMemEval-S 上测得 88.9% hit@1（470 题清洗子集）——并在全部全集上达到 `88.2% hit@1`、`97.2% R@5`（全部 500 题），LoCoMo `71.9% hit@1`，重复仓库任务降低 `58%` token 消耗，进程内检索延迟 `0.7–0.8 ms`（`go run ./scripts/bench recall`）。所有可复现驱动均随仓库提供（[基准评测指南](https://vshulcz.github.io/deja-vu/guide/benchmarks.html)）。
 
 <!-- metrics:start -->
 <table align="center">
@@ -391,12 +391,12 @@ deja embed
 <!-- metrics:end -->
 
 ```sh
-deja bench recall     # 100 条中英双语排序回归门禁
-deja bench context    # 30 条预设任务链与负样本对照
-deja bench block      # 上下文压缩与会话启动结论留存测试
-deja bench prompt     # 逐轮自动触发精确率与误触发套件
-deja bench ingest     # 增量追加、重写与重命名开销测试
-deja bench read       # SQLite 会话解析吞吐基准
+go run ./scripts/bench recall     # 100 条中英双语排序回归门禁
+go run ./scripts/bench context    # 30 条预设任务链与负样本对照
+go run ./scripts/bench block      # 上下文压缩与会话启动结论留存测试
+go run ./scripts/bench prompt     # 逐轮自动触发精确率与误触发套件
+go run ./scripts/bench ingest     # 增量追加、重写与重命名开销测试
+go run ./scripts/bench read       # SQLite 会话解析吞吐基准
 ```
 
 <details>
@@ -455,4 +455,4 @@ rm -rf ~/.cache/deja ~/.local/share/deja ~/.config/deja
 
 MIT © [Vladislav Shulcz](https://github.com/vshulcz)
 
-<!-- source-sha256: f288f6408a3f3047 -->
+<!-- source-sha256: 62ff784e4fa1d252 -->

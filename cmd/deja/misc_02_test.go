@@ -2606,65 +2606,6 @@ func checkCompletionDispatch(t *testing.T, cases []completionDispatchCase) {
 	}
 }
 
-func TestBenchCompletionDispatch(t *testing.T) {
-	checkCompletionDispatch(t, []completionDispatchCase{
-		{[]string{"deja", "bench", ""}, []string{"recall", "context", "prompt", "block", "ingest", "read", "live", "experience", "blame", "how", "fix"}, []string{}},
-		// Bare `deja bench` accepts --json and --seed without naming a benchmark
-		// (#6400): the flags are offered at the first position too, and the
-		// token right after --seed completes nothing.
-		{[]string{"deja", "bench", "--"}, []string{"--json", "--seed"}, []string{}},
-		{[]string{"deja", "bench", "--seed", ""}, []string{}, []string{"--json", "--seed"}},
-		// A leading flag must not dead-end the dispatch once COMP_CWORD
-		// passes 2: the flags stay on offer until a mode word appears (#6400
-		// review), with or without a value in between.
-		{[]string{"deja", "bench", "--json", "--"}, []string{"--json", "--seed"}, []string{}},
-		{[]string{"deja", "bench", "--seed", "42", "--"}, []string{"--json", "--seed"}, []string{}},
-		{[]string{"deja", "bench", "--json", ""}, []string{"--json", "--seed"}, []string{"--delivery"}},
-		{[]string{"deja", "bench", "--seed", "42", ""}, []string{"--json", "--seed"}, []string{"--delivery"}},
-		{[]string{"deja", "bench", "context", "--"}, []string{"--json", "--seed"}, []string{}},
-		{[]string{"deja", "bench", "prompt", "--"}, []string{"--json", "--seed"}, []string{}},
-		{[]string{"deja", "bench", "block", "--"}, []string{"--json", "--seed"}, []string{}},
-		{[]string{"deja", "bench", "ingest", "--"}, []string{"--json", "--seed"}, []string{}},
-		{[]string{"deja", "bench", "read", "--"}, []string{"--json", "--seed"}, []string{}},
-		{[]string{"deja", "bench", "recall", "--"}, []string{"--json", "--seed"}, []string{"--delivery"}},
-		{[]string{"deja", "bench", "experience", "--"}, []string{"--json", "--seed"}, []string{"--delivery"}},
-		{[]string{"deja", "bench", "blame", "--"}, []string{"--json", "--seed"}, []string{"--delivery"}},
-		{[]string{"deja", "bench", "how", "--"}, []string{"--json", "--seed"}, []string{"--delivery"}},
-		{[]string{"deja", "bench", "fix", "--"}, []string{"--json", "--seed"}, []string{"--delivery"}},
-		{[]string{"deja", "bench", "live", "--"}, []string{"--delivery", "--json"}, []string{"--seed"}},
-	})
-}
-
-// The modes bench accepts are documented on its help page. `experience` was in
-// none of the four scripts, so `deja bench <Tab>` could not spell the mode the
-// help page prints, and the next mode to ship can drift the same way (#6314).
-func TestBenchCompletionOffersEveryDocumentedMode(t *testing.T) {
-	var modes []string
-	for _, entry := range helpEntries {
-		if entry.name != "bench" {
-			continue
-		}
-		for _, line := range entry.usage {
-			fields := strings.Fields(line)
-			if len(fields) < 3 || fields[0] != "deja" || fields[1] != "bench" {
-				continue
-			}
-			modes = append(modes, strings.Split(fields[2], "|")...)
-		}
-	}
-	if len(modes) == 0 {
-		t.Fatal("helpEntries has no bench usage line to read the modes from")
-	}
-	for _, shell := range completionTestShells {
-		block := shellCommandBlock(shell, emittedCompletion(t, shell), "bench")
-		for _, mode := range modes {
-			if !strings.Contains(block, mode) {
-				t.Errorf("%s bench block does not offer documented mode %q:\n%s", shell, mode, block)
-			}
-		}
-	}
-}
-
 func TestBlameCompletionDispatch(t *testing.T) {
 	checkCompletionDispatch(t, []completionDispatchCase{
 		{[]string{"deja", "blame", "--"}, []string{"--attribution", "--json"}, []string{"--git-note"}},
@@ -3214,7 +3155,7 @@ func TestCompletionHasARecallBlock(t *testing.T) {
 	for _, tc := range []struct{ shell, start, end, valueGuard string }{
 		{"bash", "\n        recall)\n", "\n            ;;\n", "elif [[ \"$prev\" == \"--project\" || \"$prev\" == \"--limit\" || \"$prev\" == \"--offset\" ]]; then\n                COMPREPLY=()"},
 		{"zsh", "\n    recall)\n", "\n      ;;\n", ""},
-		{"fish", "__fish_seen_subcommand_from recall;", "\ncomplete -c deja -n '__fish_seen_subcommand_from remember'", ""},
+		{"fish", "__fish_seen_subcommand_from recall'", "\ncomplete -c deja -n '__fish_seen_subcommand_from remember'", ""},
 		{"powershell", "\n            'recall' {\n", "\n            }\n", "elseif ($previous -in @('--project', '--limit', '--offset')) { @() }"},
 	} {
 		script := emittedCompletion(t, tc.shell)

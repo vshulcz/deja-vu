@@ -426,9 +426,13 @@ func SyncTeam(ctx context.Context, entry *Entry, opts SyncOptions) (SyncResult, 
 		}
 
 		if dirty {
-			if _, err := runGit(ctx, entry.LocalDir, "add", "-A"); err != nil {
-				_ = recordSyncError(entry.ID, err)
-				return err
+			addArgs := managedRepoPaths(entry.LocalDir)
+			if len(addArgs) > 0 {
+				fullAdd := append([]string{"add", "--"}, addArgs...)
+				if _, err := runGit(ctx, entry.LocalDir, fullAdd...); err != nil {
+					_ = recordSyncError(entry.ID, err)
+					return err
+				}
 			}
 			if hasStagedChanges(ctx, entry.LocalDir) {
 				if _, err := runGit(ctx, entry.LocalDir, "commit", "-m", "chore(team): sync "+entry.MemberID); err != nil {
@@ -617,8 +621,23 @@ func remoteBranchExists(ctx context.Context, dir, branch string) bool {
 	return err == nil
 }
 
+func managedRepoPaths(dir string) []string {
+	var paths []string
+	for _, rel := range []string{"manifest.json", "shards"} {
+		if _, err := os.Stat(filepath.Join(dir, rel)); err == nil {
+			paths = append(paths, rel)
+		}
+	}
+	return paths
+}
+
 func hasDirtyWorktree(ctx context.Context, dir string) (bool, error) {
-	out, err := runGit(ctx, dir, "status", "--porcelain")
+	paths := managedRepoPaths(dir)
+	if len(paths) == 0 {
+		return false, nil
+	}
+	args := append([]string{"status", "--porcelain", "--"}, paths...)
+	out, err := runGit(ctx, dir, args...)
 	if err != nil {
 		return false, err
 	}

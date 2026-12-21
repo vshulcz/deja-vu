@@ -180,10 +180,10 @@ Measured with `deja` 0.23.2 against six competing tools (`docs/guide/day-zero.ht
 | First answer / p50 search | **26 ms** / 97 ms | 1.04 s / 1.03 s | 185 ms / 145 ms | 1.44 s / 113 ms | 0.38 s / 0.37 s | 4.5 s / 2.6 s | — |
 | `hit@1` / `hit@5` / `found@50` | **19** / **36** / **65** | 7 / 14 / 34 | 14 / 34 / 65 | 7 / 13 / 19 | 5 / 8 / 16 | 14 / 20 / 46 | 0 / 0 / 0 |
 
-### End-to-End Task & Context Benchmarks (`deja bench context`, `docs/guide/token-cost.html`)
+### End-to-End Task & Context Benchmarks (`go run ./scripts/bench context`, `docs/guide/token-cost.html`)
 
 - **Real solved repository task (11 alternated runs per arm):** `52,815` total tokens with `deja` vs `103,443` with no memory (`53,558` vs `126,222` in earlier run, vs `104,974` in agentmemory baseline).
-- **Seeded 30-chain context readiness (`deja bench context`):** `1,096` median tokens at `1.00` fact coverage (`0` tokens on negative controls) vs `80,547` replaying matched sessions and `273,238` grepping raw logs.
+- **Seeded 30-chain context readiness (`go run ./scripts/bench context`):** `1,096` median tokens at `1.00` fact coverage (`0` tokens on negative controls) vs `80,547` replaying matched sessions and `273,238` grepping raw logs.
 - **In-process query latency:** `0.7–0.8 ms` on local corpus; `13.6 s` initial index build on 19,195 sessions; ~`50 ms` watermarked incremental update.
 
 ### Competitor Positioning Summary

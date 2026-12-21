@@ -372,7 +372,7 @@ deja embed
 
 ## Бенчмарки
 
-88.9% hit@1 на очищенном наборе LongMemEval-S из 470 вопросов (`88.2% hit@1`, `97.2% R@5` на всех 500 вопросах), `71.9% hit@1` на LoCoMo, экономия `58%` токенов на повторных задачах и `0.7–0.8 ms` поиск в процессе (`deja bench recall`). Воспроизводимые драйверы включены в репозиторий ([руководство по бенчмаркам](https://vshulcz.github.io/deja-vu/guide/benchmarks.html)).
+88.9% hit@1 на очищенном наборе LongMemEval-S из 470 вопросов (`88.2% hit@1`, `97.2% R@5` на всех 500 вопросах), `71.9% hit@1` на LoCoMo, экономия `58%` токенов на повторных задачах и `0.7–0.8 ms` поиск в процессе (`go run ./scripts/bench recall`). Воспроизводимые драйверы включены в репозиторий ([руководство по бенчмаркам](https://vshulcz.github.io/deja-vu/guide/benchmarks.html)).
 
 <!-- metrics:start -->
 <table align="center">
@@ -385,12 +385,12 @@ deja embed
 <!-- metrics:end -->
 
 ```sh
-deja bench recall     # 100-запросный двуязычный регрессионный прогон ранжирования
-deja bench context    # 30 цепочек задач и негативные контроли
-deja bench block      # выживаемость выводов после compaction и старта сессии
-deja bench prompt     # точность авто-триггера и доля ложных срабатываний
-deja bench ingest     # стоимость дозаписи, перезаписи и переименования
-deja bench read       # масштабирование парсеров SQLite-хранилищ
+go run ./scripts/bench recall     # 100-запросный двуязычный регрессионный прогон ранжирования
+go run ./scripts/bench context    # 30 цепочек задач и негативные контроли
+go run ./scripts/bench block      # выживаемость выводов после compaction и старта сессии
+go run ./scripts/bench prompt     # точность авто-триггера и доля ложных срабатываний
+go run ./scripts/bench ingest     # стоимость дозаписи, перезаписи и переименования
+go run ./scripts/bench read       # масштабирование парсеров SQLite-хранилищ
 ```
 
 <details>
@@ -449,4 +449,4 @@ rm -rf ~/.cache/deja ~/.local/share/deja ~/.config/deja
 
 MIT © [Vladislav Shulcz](https://github.com/vshulcz)
 
-<!-- source-sha256: f288f6408a3f3047 -->
+<!-- source-sha256: 62ff784e4fa1d252 -->

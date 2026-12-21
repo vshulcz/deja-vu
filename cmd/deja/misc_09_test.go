@@ -4197,7 +4197,7 @@ func TestTheReadmeBannerAgreesWithItsOwnTable(t *testing.T) {
 	}
 	// The table is the sourced claim: whatever the banner says has to be
 	// reachable from it.
-	if !strings.Contains(text, "`deja bench recall`") {
+	if !strings.Contains(text, "`go run ./scripts/bench recall`") {
 		t.Fatal("the performance table no longer names its source")
 	}
 	if regexp.MustCompile(`(?i)sub-millisecond`).MatchString(banner) {

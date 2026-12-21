@@ -820,27 +820,6 @@ func compactTargetSupplementLineWithPrefix(existing, candidate, prefix string, m
 	return out.String()
 }
 
-func attachRankedConsensusFallback(
-	dir, cwd, sessionID, asked, nudge string,
-	ranked []model.Session,
-	matched, strong []int,
-	seen, skip map[string]bool,
-	dryRun bool,
-) string {
-	rcLine, rcTok := rankedTouchedConsensusLineForPrompt(dir, cwd, asked, ranked, matched, strong, seen, skip)
-	if rcLine == "" || !lineAddsNewTargetPath(nudge, rcLine) {
-		return nudge
-	}
-	compact := compactTargetSupplementLine(nudge, rcLine)
-	if compact == "" {
-		return nudge
-	}
-	if !dryRun {
-		rememberInjectedIDs(dir, sessionID, rcTok)
-	}
-	return joinPromptAdvisories(nudge, compact)
-}
-
 func buildWeakPromptPointerBody(
 	dir, cwd, asked string,
 	ss []model.Session,
@@ -921,11 +900,6 @@ func promptDigestBodyWithOverflow(dir, cwd, sessionID string, ss []model.Session
 
 func promptDigestBodyWithOverflowShown(dir, cwd, sessionID string, ss []model.Session, confident bool, terms []string, idfOf map[string]float64, asked, nudge, rejectedWarning string, ranked []model.Session, matched, strong []int, skip map[string]bool, extraMatches int) (string, []model.Session, bool) {
 	return promptDigestBodyWithLeadAndOverflowShown(dir, cwd, sessionID, !blockAlreadySentThisSession(dir, sessionID), ss, confident, terms, idfOf, asked, nudge, rejectedWarning, ranked, matched, strong, skip, extraMatches)
-}
-
-func promptDigestBodyWithLead(dir, cwd, sessionID string, includeLead bool, ss []model.Session, confident bool, terms []string, idfOf map[string]float64, asked, nudge, rejectedWarning string, ranked []model.Session, matched, strong []int, skip map[string]bool) (string, bool) {
-	body, _, ok := promptDigestBodyWithLeadAndOverflowShown(dir, cwd, sessionID, includeLead, ss, confident, terms, idfOf, asked, nudge, rejectedWarning, ranked, matched, strong, skip, 0)
-	return body, ok
 }
 
 func digestCarriesPromptSubject(dir, digestText string, shown []model.Session, cwdProjects, terms []string, idfOf map[string]float64) bool {

@@ -373,7 +373,7 @@ deja embed
 
 ## 벤치마크
 
-470문항 LongMemEval-S 정제 세트에서 88.9% hit@1(전체 500문항 기준 `88.2% hit@1`, `97.2% R@5`), LoCoMo `71.9% hit@1`, 반복 저장소 작업 토큰 `58%` 절감, 인프로세스 조회 `0.7–0.8 ms`(`deja bench recall`). 재현 가능한 드라이버가 저장소에 포함되어 있습니다([벤치마크 가이드](https://vshulcz.github.io/deja-vu/guide/benchmarks.html)).
+470문항 LongMemEval-S 정제 세트에서 88.9% hit@1(전체 500문항 기준 `88.2% hit@1`, `97.2% R@5`), LoCoMo `71.9% hit@1`, 반복 저장소 작업 토큰 `58%` 절감, 인프로세스 조회 `0.7–0.8 ms`(`go run ./scripts/bench recall`). 재현 가능한 드라이버가 저장소에 포함되어 있습니다([벤치마크 가이드](https://vshulcz.github.io/deja-vu/guide/benchmarks.html)).
 
 <!-- metrics:start -->
 <table align="center">
@@ -386,12 +386,12 @@ deja embed
 <!-- metrics:end -->
 
 ```sh
-deja bench recall     # 100개 이중 언어 순위 회귀 게이트
-deja bench context    # 30개 작업 체인 + 부정 대조군
-deja bench block      # 압축 및 세션 시작 결론 생존 테스트
-deja bench prompt     # 턴별 자동 트리거 정밀도/오탐 테스트
-deja bench ingest     # 증분 추가, 덮어쓰기, 이름 변경 비용
-deja bench read       # SQLite 스토어 파서 확장성 벤치마크
+go run ./scripts/bench recall     # 100개 이중 언어 순위 회귀 게이트
+go run ./scripts/bench context    # 30개 작업 체인 + 부정 대조군
+go run ./scripts/bench block      # 압축 및 세션 시작 결론 생존 테스트
+go run ./scripts/bench prompt     # 턴별 자동 트리거 정밀도/오탐 테스트
+go run ./scripts/bench ingest     # 증분 추가, 덮어쓰기, 이름 변경 비용
+go run ./scripts/bench read       # SQLite 스토어 파서 확장성 벤치마크
 ```
 
 <details>
@@ -450,4 +450,4 @@ PR을 열기 전에 `make build test lint`를 실행하세요. 자세한 내용�
 
 MIT © [Vladislav Shulcz](https://github.com/vshulcz)
 
-<!-- source-sha256: f288f6408a3f3047 -->
+<!-- source-sha256: 62ff784e4fa1d252 -->

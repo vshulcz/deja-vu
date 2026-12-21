@@ -372,7 +372,7 @@ Les vecteurs sont stockés dans `.vectors.bin` à côté de `index.db`. Les vect
 
 ## Benchmarks
 
-88.9% hit@1 (470 questions nettoyées sur LongMemEval-S), `88.2% hit@1` et `97.2% R@5` (500 questions au total), `71.9% hit@1` sur LoCoMo, `58%` de tokens en moins sur les tâches répétées de dépôt et recherche en processus à `0.7–0.8 ms` (`deja bench recall`). Tous les scripts reproductibles sont inclus dans le dépôt ([guide des benchmarks](https://vshulcz.github.io/deja-vu/guide/benchmarks.html)).
+88.9% hit@1 (470 questions nettoyées sur LongMemEval-S), `88.2% hit@1` et `97.2% R@5` (500 questions au total), `71.9% hit@1` sur LoCoMo, `58%` de tokens en moins sur les tâches répétées de dépôt et recherche en processus à `0.7–0.8 ms` (`go run ./scripts/bench recall`). Tous les scripts reproductibles sont inclus dans le dépôt ([guide des benchmarks](https://vshulcz.github.io/deja-vu/guide/benchmarks.html)).
 
 <!-- metrics:start -->
 <table align="center">
@@ -385,12 +385,12 @@ Les vecteurs sont stockés dans `.vectors.bin` à côté de `index.db`. Les vect
 <!-- metrics:end -->
 
 ```sh
-deja bench recall     # porte de non-régression bilingue (100 requêtes)
-deja bench context    # 30 chaînes de tâches fixes + contrôles négatifs
-deja bench block      # taux de survie après compaction et démarrage de session
-deja bench prompt     # précision par tour et suite de faux positifs
-deja bench ingest     # coût d'ajout, réécriture et renommage
-deja bench read       # benchmark de montée en charge des lecteurs SQLite
+go run ./scripts/bench recall     # porte de non-régression bilingue (100 requêtes)
+go run ./scripts/bench context    # 30 chaînes de tâches fixes + contrôles négatifs
+go run ./scripts/bench block      # taux de survie après compaction et démarrage de session
+go run ./scripts/bench prompt     # précision par tour et suite de faux positifs
+go run ./scripts/bench ingest     # coût d'ajout, réécriture et renommage
+go run ./scripts/bench read       # benchmark de montée en charge des lecteurs SQLite
 ```
 
 <details>
@@ -449,4 +449,4 @@ Signalez les bugs dans [GitHub Issues](https://github.com/vshulcz/deja-vu/issues
 
 MIT © [Vladislav Shulcz](https://github.com/vshulcz)
 
-<!-- source-sha256: f288f6408a3f3047 -->
+<!-- source-sha256: 62ff784e4fa1d252 -->

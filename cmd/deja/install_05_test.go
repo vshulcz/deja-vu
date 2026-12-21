@@ -3935,32 +3935,6 @@ func TestOrcaInstallAndUninstall(t *testing.T) {
 func TestCoverageFloorHelpersAndDoctorProbes(t *testing.T) {
 	hermeticEnv(t)
 
-	// bench_ingest reporting + CLI dispatch.
-	var buf bytes.Buffer
-	printIngestReport(&buf, ingestReport{
-		Sessions: 4,
-		Seed:     1,
-		Classes: []ingestClass{
-			{Name: "", Rewritten: false},
-			{Name: "append", WallMS: 1.5, RecordsMB: 0.2, AddedKB: 4.0, ClearedKB: 0.5, Rewritten: true},
-		},
-	})
-	if !strings.Contains(buf.String(), "(unnamed)") || !strings.Contains(buf.String(), "YES") {
-		t.Fatalf("unexpected printIngestReport output:\n%s", buf.String())
-	}
-	if err := runBenchIngest([]string{"--bogus"}); err == nil {
-		t.Fatal("expected error for bogus ingest bench flag")
-	}
-	var textErr, jsonErr error
-	textOut := captureStdoutCall(t, func() { textErr = runBenchIngest([]string{"--seed", "1"}) })
-	jsonOut := captureStdoutCall(t, func() { jsonErr = runBenchIngest([]string{"--json", "--seed", "1"}) })
-	if textErr != nil || !strings.Contains(textOut, "deja bench ingest") {
-		t.Fatalf("runBenchIngest text = (%v, %q)", textErr, textOut)
-	}
-	if jsonErr != nil || !strings.Contains(jsonOut, `"classes"`) {
-		t.Fatalf("runBenchIngest json = (%v, %q)", jsonErr, jsonOut)
-	}
-
 	// doctor_report probe wrappers on missing files return cleanly or error without panicking.
 	missing := filepath.Join(t.TempDir(), "missing.db")
 	_, _ = doctorProbeKiro(missing)
@@ -4014,33 +3988,6 @@ func TestCoverageFloorHelpersAndDoctorProbes(t *testing.T) {
 	_ = junieFailurePair(dir, "s1", dir, st)
 	if dup := junieFailurePair(dir, "s1", dir, st); dup != "" {
 		t.Fatalf("expected deduped second failure call to return empty, got %q", dup)
-	}
-
-	// bench_read CLI + printReadReport + readReport skipped/non-skipped branches.
-	if err := runBenchRead([]string{"--bogus"}); err == nil {
-		t.Fatal("expected error for bogus read bench flag")
-	}
-	var readTextErr, readJSONErr error
-	readTextOut := captureStdoutCall(t, func() { readTextErr = runBenchRead([]string{"--seed", "1"}) })
-	readJSONOut := captureStdoutCall(t, func() { readJSONErr = runBenchRead([]string{"--json", "--seed", "1"}) })
-	if readTextErr != nil || !strings.Contains(readTextOut, "deja bench read") {
-		t.Fatalf("runBenchRead text = (%v, %q)", readTextErr, readTextOut)
-	}
-	if readJSONErr != nil || !strings.Contains(readJSONOut, `"corpus_hash"`) {
-		t.Fatalf("runBenchRead json = (%v, %q)", readJSONErr, readJSONOut)
-	}
-	buf.Reset()
-	printReadReport(&buf, readReport{Skipped: "no sqlite3"})
-	if !strings.Contains(buf.String(), "skipped: no sqlite3") {
-		t.Fatalf("unexpected skipped read report: %q", buf.String())
-	}
-	buf.Reset()
-	printReadReport(&buf, readReport{
-		CorpusHash: "abc", Seed: 1, Ratio: 12.5,
-		Classes: []readClass{{Name: "ordinary", WallMS: 1.0, StoreMB: 0.1, Sessions: 2, Messages: 4}},
-	})
-	if !strings.Contains(buf.String(), "12.5x") {
-		t.Fatalf("unexpected read report: %q", buf.String())
 	}
 
 	// parseDoctor* wrappers (dispatcher branches for missing/synthetic paths).

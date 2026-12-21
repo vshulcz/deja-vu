@@ -194,7 +194,6 @@ var commands = map[string]command{
 	"unlock":     cmdUnlock,
 	"index":      cmdIndex,
 	"embed":      runEmbed,
-	"bench":      func(_ string, rest []string) error { return runBench(rest) },
 	"statusline": func(dir string, rest []string) error {
 		if len(rest) > 0 {
 			return fmt.Errorf("statusline takes no arguments — got %q", rest[0])
@@ -406,6 +405,7 @@ var retiredCommandReplacements = map[string]string{
 	"friction":      "deja friction was removed — use `deja fix` or `deja doctor` instead",
 	"check":         "deja check was removed — use `deja review` instead",
 	"shell":         "deja shell was removed — use `deja doctor --verify` for verification instead",
+	"bench":         "deja bench is an internal dev tool — run `go run ./scripts/bench <mode>` from a source checkout",
 }
 
 func retiredCommandError(args []string) error {

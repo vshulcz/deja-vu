@@ -9,7 +9,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/vshulcz/deja-vu/internal/bench"
 	"github.com/vshulcz/deja-vu/internal/digest"
 	"github.com/vshulcz/deja-vu/internal/index"
 	"github.com/vshulcz/deja-vu/internal/model"
@@ -2268,10 +2267,6 @@ func TestCoverageHelpersWIPAndInstall(t *testing.T) {
 	if !strings.HasPrefix(when, " (2026-") || !strings.HasSuffix(when, ")") {
 		t.Fatalf("askedBeforeWhen non-zero = %q", when)
 	}
-
-	if names := liveBenchProjectNames("/Users/alex/work/app"); len(names) == 0 {
-		t.Fatal("expected liveBenchProjectNames to return non-empty slice")
-	}
 }
 
 // --- doctor.go ---
@@ -3067,48 +3062,6 @@ func TestPerformUpdateExtractAndInstallErrors(t *testing.T) {
 	}
 	if err := performUpdate(cfg2, io.Discard); err == nil || !strings.Contains(err.Error(), "replace") || !strings.Contains(err.Error(), "not a regular file") {
 		t.Fatalf("replace error = %v", err)
-	}
-}
-
-// The arm is only worth reading if no question is ever asked where its answer
-// lives. Three chains of one project sit next to each other in the corpus, so
-// stepping once lands back at home — measured, that counted five sessions
-// holding the answer as false fires, of eleven.
-func TestCrossPairingNeverAsksAtHome(t *testing.T) {
-	crossed := []PromptChainRef{
-		{"a", "one", "a"},
-		{"b", "one", "b"},
-		{"c", "one", "c"},
-		{"d", "two", "d"},
-	}
-	for i, c := range crossed {
-		away, ok := awayFor(crossed, i)
-		if !ok {
-			t.Errorf("%q found nowhere to be asked", c.ID)
-			continue
-		}
-		if away.Project == c.Project {
-			t.Errorf("%q was asked in its own project %q", c.ID, c.Project)
-		}
-	}
-}
-
-// The haystack holds one session that mentions every subject in the corpus, and
-// the bucket is the catch-all scope. Asking either about anything is not asking
-// somewhere the answer cannot be.
-func TestCrossPairingSkipsTheProjectsThatHoldEverything(t *testing.T) {
-	crossed := []PromptChainRef{
-		{"a", "one", "a"},
-		{"b", bench.PromptHaystackProject, "b"},
-		{"c", bench.PromptBucketProject, "c"},
-		{"d", "two", "d"},
-	}
-	away, ok := awayFor(crossed, 0)
-	if !ok {
-		t.Fatal("nowhere to ask")
-	}
-	if away.Project != "two" {
-		t.Errorf("asked in %q, which holds every subject by construction", away.Project)
 	}
 }
 
