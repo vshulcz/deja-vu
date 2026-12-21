@@ -17,6 +17,17 @@ import (
 
 const helperEnv = "DEJA_PROC_TEST_HELPER"
 
+func writeTestMarker(path string, data []byte) {
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, data, 0o600); err == nil {
+		if err := os.Rename(tmp, path); err == nil {
+			return
+		}
+		_ = os.Remove(tmp)
+	}
+	_ = os.WriteFile(path, data, 0o600)
+}
+
 func TestMain(m *testing.M) {
 	if os.Getenv(helperEnv) == "1" {
 		args := os.Args[1:]
@@ -24,7 +35,7 @@ func TestMain(m *testing.M) {
 			switch args[0] {
 			case "write-file":
 				if len(args) == 3 {
-					_ = os.WriteFile(args[1], []byte(args[2]), 0o600)
+					writeTestMarker(args[1], []byte(args[2]))
 					os.Exit(0)
 				}
 			case "sleep":
@@ -34,11 +45,11 @@ func TestMain(m *testing.M) {
 						_ = os.Stdout.Close()
 					}
 					if readyFile != "" {
-						_ = os.WriteFile(readyFile, []byte("ready\n"), 0o600)
+						writeTestMarker(readyFile, []byte("ready\n"))
 					}
 					time.Sleep(30 * time.Second)
 					if doneFile != "" {
-						_ = os.WriteFile(doneFile, []byte("done"), 0o600)
+						writeTestMarker(doneFile, []byte("done"))
 					}
 					os.Exit(0)
 				}
@@ -46,13 +57,13 @@ func TestMain(m *testing.M) {
 				if len(args) == 4 {
 					ms, _ := strconv.Atoi(args[1])
 					time.Sleep(time.Duration(ms) * time.Millisecond)
-					_ = os.WriteFile(args[2], []byte(args[3]), 0o600)
+					writeTestMarker(args[2], []byte(args[3]))
 					os.Exit(0)
 				}
 			case "exec-replace":
 				if len(args) >= 4 {
 					pidFile, dir, argv := args[1], args[2], args[3:]
-					_ = os.WriteFile(pidFile, []byte(strconv.Itoa(os.Getpid())), 0o600)
+					writeTestMarker(pidFile, []byte(strconv.Itoa(os.Getpid())))
 					if err := ExecInteractive(dir, argv); err != nil {
 						fmt.Fprintln(os.Stderr, err)
 						os.Exit(2)
@@ -186,13 +197,37 @@ func waitForFile(t *testing.T, path string, timeout time.Duration) []byte {
 	t.Helper()
 	deadline := time.Now().Add(timeout)
 	for time.Now().Before(deadline) {
-		if b, err := os.ReadFile(path); err == nil {
+		if b, err := os.ReadFile(path); err == nil && len(b) > 0 {
 			return b
 		}
 		time.Sleep(15 * time.Millisecond)
 	}
 	t.Fatalf("timed out waiting for %s", path)
 	return nil
+}
+
+func TestWaitForFileWaitsForNonEmptyContent(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "marker.txt")
+	if err := os.WriteFile(p, nil, 0o600); err != nil {
+		t.Fatalf("os.WriteFile: %v", err)
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		time.Sleep(40 * time.Millisecond)
+		tmp := p + ".tmp"
+		if err := os.WriteFile(tmp, []byte("detached-ok"), 0o600); err != nil {
+			return
+		}
+		_ = os.Rename(tmp, p)
+	}()
+	defer func() { <-done }()
+
+	got := string(waitForFile(t, p, time.Second))
+	if got != "detached-ok" {
+		t.Fatalf("waitForFile returned %q, want %q", got, "detached-ok")
+	}
 }
 
 func TestCancelManagedKillsRunningChildAndSparesDetached(t *testing.T) {

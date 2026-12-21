@@ -54,15 +54,29 @@ jobs:
             def is_starved:
               ((.steps // []) | length == 0)
               or (([(.steps // [])[] | select(.name != "Set up job" and .name != "Complete job")] | length) == 0);
+            def gate_os:
+              if (.name | test("^test / ")) then (.name | sub("^test / "; ""))
+              elif .name == "e2e smoke (macos-latest)" then "macos-latest"
+              else null
+              end;
             . as $jobs
             | [$jobs[] | select(is_bad)] as $bad
             | [$bad[] | select(is_starved)] as $starved_jobs
-            | ([$starved_jobs[] | .name | capture("^test [0-9]+/[0-9]+ / (?<os>.+)$") | .os] | unique) as $starved_oses
-            | [$bad[] | select((is_starved | not) and (.name | test("^test / ") | not))] as $real_leaf
+            | ([$starved_jobs[]
+               | .name
+               | if test("^test [0-9]+/[0-9]+ / ") then
+                   capture("^test [0-9]+/[0-9]+ / (?<os>.+)$").os
+                 elif test("^e2e smoke \\(.+\\)$") then
+                   capture("^e2e smoke \\((?<os>.+)\\)$").os
+                 else
+                   empty
+                 end
+               ] | unique) as $starved_oses
+            | [$bad[] | select((is_starved | not) and (gate_os == null))] as $real_leaf
             | [ $bad[]
-              | select((is_starved | not) and (.name | test("^test / ")))
+              | select((is_starved | not) and (gate_os != null))
               | . as $g
-              | ($g.name | sub("^test / "; "")) as $os
+              | ($g | gate_os) as $os
               | ([$g.steps[]? | (.conclusion // "skipped") as $sc | select($sc != "success" and $sc != "skipped" and $sc != "neutral" and .name != "Every shard passed")] | length) as $other_fail_steps
               | select((($starved_oses | index($os)) != null and $other_fail_steps == 0) | not)
               ] as $unexplained_gates
@@ -75,7 +89,8 @@ jobs:
               }
           ')
           pure_starvation=$(jq -r '.pure_starvation' <<<"$summary")
-          if [ "$pure_starvation" = "true" ] && [ "$ATTEMPT" = "1" ]; then
+          if [ "$pure_starvation" = "true" ] && [ "${ATTEMPT:-1}" -lt 4 ]; then
+            sleep 60
             if gh api --method POST "repos/$REPO/actions/runs/$RUN_ID/rerun-failed-jobs"; then
               echo "reran failed jobs on pure runner starvation (attempt $ATTEMPT)"
               exit 0
@@ -87,7 +102,11 @@ jobs:
           if [ -n "$failing" ]; then
             body+=$'\n\n'"Failing jobs:"$'\n'"${failing}"
           fi
-          body+=$'\n\n'"Two pull requests that are each green can still fail together (#3433). Whatever this is, main is the branch everything else branches from, so it comes before the next merge."
+          if [ "$pure_starvation" = "true" ]; then
+            body+=$'\n\n'"Hosted runners expired in the queue across ${ATTEMPT} attempts before any test step ran."
+          else
+            body+=$'\n\n'"Two pull requests that are each green can still fail together (#3433). Whatever this is, main is the branch everything else branches from, so it comes before the next merge."
+          fi
           existing=$(gh issue list --repo "$REPO" --state open --label main-red \
             --json number --jq '.[0].number // empty')
           if [ -n "$existing" ]; then
