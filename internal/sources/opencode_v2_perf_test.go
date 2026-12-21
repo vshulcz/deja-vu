@@ -99,7 +99,7 @@ insert into session_message values ('m4', 'ses_2', 'user', 1, 1780000021000, 178
 	if s1.Tokens.Input != 10 || s1.Tokens.Output != 20 || s1.Tokens.Reasoning != 3 || s1.Tokens.CacheRead != 4 {
 		t.Fatalf("ses_1 tokens mismatch: %+v", s1.Tokens)
 	}
-	var gotRoles []string
+	gotRoles := make([]string, 0, len(s1.Messages))
 	var sawOut, sawSummary bool
 	for _, m := range s1.Messages {
 		gotRoles = append(gotRoles, m.Role)
@@ -213,10 +213,10 @@ begin;
 	diffA := filepath.Join(diffDir, "ses_0010.json")
 	diffB := filepath.Join(diffDir, "ses_0138.json")
 	patchJSON := `[{"file":"main.go","status":"modified","additions":1,"deletions":1,"patch":"@@ -1,1 +1,1 @@\n-old\n+new\n"}]`
-	if err := os.WriteFile(diffA, []byte(patchJSON), 0o644); err != nil {
+	if err = os.WriteFile(diffA, []byte(patchJSON), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(diffB, []byte(patchJSON), 0o644); err != nil {
+	if err = os.WriteFile(diffB, []byte(patchJSON), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	diffSessions, err := ParseOpencodeDiffSessions([]string{diffA, diffB})

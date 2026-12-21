@@ -11,7 +11,7 @@ import (
 
 const signalTestHelperEnv = "DEJA_SIGNAL_TEST_HELPER"
 
-var runSignalTestHelper func()
+var runSignalTestHelper func() int
 
 func TestMain(m *testing.M) {
 	// A copy of this binary stands in for deja where a test runs a hook line
@@ -26,8 +26,7 @@ func TestMain(m *testing.M) {
 		os.Exit(0)
 	}
 	if os.Getenv(signalTestHelperEnv) == "1" && runSignalTestHelper != nil {
-		runSignalTestHelper()
-		os.Exit(0)
+		os.Exit(runSignalTestHelper())
 	}
 	openclawGatewayUp = func() bool { return false }
 	detectKimiHost = func() kimiHostInfo { return kimiHostInfo{} }

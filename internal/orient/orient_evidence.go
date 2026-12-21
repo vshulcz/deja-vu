@@ -16,7 +16,8 @@ import (
 const (
 	// CommandMax is where a line stops being a command and starts being a
 	// paragraph the reader skips.
-	CommandMax    = 72
+	CommandMax = 72
+	// EnvCommandMax caps commands carrying inline environment assignments.
 	EnvCommandMax = 120
 )
 

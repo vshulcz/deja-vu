@@ -31,8 +31,6 @@ import (
 // So it gets its own channel rather than a place in ranking: exact-ish match on
 // the command text, ordered by how many separate sessions ran it.
 
-const howCommandMax = orient.HowCommandMax
-
 // stripViewerPipe drops trailing output-slicing pipes (`| head ...`, `| tail ...`,
 // `2>&1 | tail ...`) that agents append to cap stdout, so `go test ./... 2>&1 | tail -50`
 // and `golangci-lint run | head -40` group with the canonical command.

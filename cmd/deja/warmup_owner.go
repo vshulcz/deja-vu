@@ -3,7 +3,6 @@ package main
 import (
 	"os"
 	"strconv"
-	"time"
 
 	"github.com/vshulcz/deja-vu/internal/refresh"
 )
@@ -126,11 +125,4 @@ func recordWarmupOwner(path string, stamp int64, pid int) {
 // clearWarmupSentinel drops the claim this warmup child was started for.
 func clearWarmupSentinel() {
 	refresh.ReleaseClaim(os.Getenv(refresh.SentinelEnv))
-}
-
-// warmupClaimHeld decides whether an existing claim stands.
-func warmupClaimHeld(dir string, now time.Time, c warmupClaim) bool {
-	return refresh.ClaimHeld(dir, now, c.toRefresh(), warmupRetryAfter, warmupDeadAfter, func(d string) bool {
-		return readWarmupStatus(d) != nil
-	}, processStart)
 }

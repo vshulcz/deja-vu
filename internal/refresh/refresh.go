@@ -1,3 +1,5 @@
+// Package refresh coordinates detached index refresh claims and cache artifact
+// pruning across deja processes.
 package refresh
 
 import (
@@ -15,11 +17,17 @@ import (
 )
 
 const (
-	SentinelFile       = "warmup.sentinel"
-	DoneFile           = "warmup.done"
-	ClaimEnv           = "DEJA_WARMUP_CLAIM"
-	SentinelEnv        = "DEJA_WARMUP_SENTINEL"
-	DefaultMemoryEnv   = "DEJA_DEFAULT_GOMEMLIMIT"
+	// SentinelFile names the detached warmup claim sentinel inside the index directory.
+	SentinelFile = "warmup.sentinel"
+	// DoneFile records the timestamp of the last completed detached warmup.
+	DoneFile = "warmup.done"
+	// ClaimEnv carries the claim stamp passed to a detached warmup child.
+	ClaimEnv = "DEJA_WARMUP_CLAIM"
+	// SentinelEnv carries the path to the sentinel file passed to a detached warmup child.
+	SentinelEnv = "DEJA_WARMUP_SENTINEL"
+	// DefaultMemoryEnv passes deja's default GOMEMLIMIT to detached children when unset.
+	DefaultMemoryEnv = "DEJA_DEFAULT_GOMEMLIMIT"
+	// DefaultMemoryLimit caps memory usage for detached warmup children by default.
 	DefaultMemoryLimit = "1536MiB"
 )
 
@@ -29,14 +37,19 @@ type Starter func(cmd *exec.Cmd) (int, error)
 // ProcessStartFn returns a PID's start token, liveness, and whether the OS answered.
 type ProcessStartFn func(pid int) (start string, alive, known bool)
 
+// OwnerState reports whether the process that claimed a sentinel is still alive.
 type OwnerState int
 
 const (
+	// OwnerUnknown means owner liveness could not be confirmed on this host.
 	OwnerUnknown OwnerState = iota
+	// OwnerLive means the recorded owner process is currently running.
 	OwnerLive
+	// OwnerGone means the recorded owner process has exited or its PID was reused.
 	OwnerGone
 )
 
+// Owner identifies the process holding a refresh sentinel claim.
 type Owner struct {
 	PID   int
 	Start string
@@ -47,6 +60,7 @@ func (o Owner) line() string {
 	return "owner " + strconv.Itoa(o.PID) + " " + o.Start + " " + o.Host
 }
 
+// Claim represents a parsed refresh sentinel timestamp and optional owner.
 type Claim struct {
 	Stamp int64
 	Owner *Owner
@@ -134,7 +148,7 @@ func ClaimHeld(dir string, now time.Time, c Claim, retryAfter, deadAfter time.Du
 		return true
 	case OwnerGone:
 		return false
-	default:
+	case OwnerUnknown:
 		if retryAfter <= 0 {
 			retryAfter = 10 * time.Minute
 		}
@@ -148,6 +162,8 @@ func ClaimHeld(dir string, now time.Time, c Claim, retryAfter, deadAfter time.Du
 			return true
 		}
 		return Within(now.Sub(time.Unix(0, c.Stamp)), deadAfter)
+	default:
+		return false
 	}
 }
 

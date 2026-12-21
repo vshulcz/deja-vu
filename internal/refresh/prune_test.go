@@ -51,7 +51,7 @@ func TestPruneCacheArtifacts(t *testing.T) {
 		strconv.FormatInt(now.Add(-2*time.Minute).UnixNano(), 10)+"\n")
 
 	// 20 hookcache-exp files: newest 16 within 7d stay, oldest 4 (and any >7d) go.
-	var expPaths []string
+	expPaths := make([]string, 0, 20)
 	for i := range 20 {
 		age := time.Duration(i) * time.Hour
 		if i == 15 {
@@ -60,12 +60,12 @@ func TestPruneCacheArtifacts(t *testing.T) {
 		expPaths = append(expPaths, touch(fmt.Sprintf("index.db.hookcache-exp-%08x", i), age, "payload"))
 	}
 	// 18 symmap files: newest 16 stay, oldest 2 go.
-	var symPaths []string
+	symPaths := make([]string, 0, 18)
 	for i := range 18 {
 		symPaths = append(symPaths, touch(fmt.Sprintf("index.db.symmap-%016x", i), time.Duration(i)*time.Minute, "sym"))
 	}
 	// 34 repotree files: newest 32 within 14d stay; one >14d inside top 32 and oldest 2 go.
-	var treePaths []string
+	treePaths := make([]string, 0, 34)
 	for i := range 34 {
 		age := time.Duration(i) * time.Minute
 		if i == 30 {
@@ -74,7 +74,7 @@ func TestPruneCacheArtifacts(t *testing.T) {
 		treePaths = append(treePaths, touch(fmt.Sprintf("index.db.repotree-%016x", i), age, "tree"))
 	}
 	// 66 hookcache digest/done files: newest 64 stay, oldest 2 go.
-	var digestPaths []string
+	digestPaths := make([]string, 0, 66)
 	for i := range 66 {
 		digestPaths = append(digestPaths, touch(fmt.Sprintf("index.db.hookcache-%08x.done", i), time.Duration(i)*time.Minute, "1"))
 	}

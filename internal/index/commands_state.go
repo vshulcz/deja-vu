@@ -647,9 +647,9 @@ func writeCommandsStateFile(dir string, st *commandsState) error {
 	out = binary.AppendUvarint(out, uint64(len(dictID)))
 	out = append(out, tb...)
 	out = binary.AppendUvarint(out, uint64(len(keys)))
-	full := append(out, body...)
-	full = binary.LittleEndian.AppendUint32(full, crc32.ChecksumIEEE(full))
-	return writeFileAtomic(commandsStatePath(dir), full)
+	out = append(out, body...)
+	out = binary.LittleEndian.AppendUint32(out, crc32.ChecksumIEEE(out))
+	return writeFileAtomic(commandsStatePath(dir), out)
 }
 
 type commandsStream struct {
@@ -742,7 +742,7 @@ func (cs *commandsStream) uvarint() uint64 {
 
 func (cs *commandsStream) varint() int64 {
 	ux := cs.uvarint()
-	x := int64(ux >> 1) //nolint:gosec // standard zigzag decoding matching encoding/binary.Varint
+	x := int64(ux >> 1)
 	if ux&1 != 0 {
 		x = ^x
 	}
@@ -769,7 +769,7 @@ func (cs *commandsStream) discard(n uint64) {
 	}
 	for n > 0 {
 		chunk := min(n, 1<<30)
-		got, err := cs.r.Discard(int(chunk)) //nolint:gosec // chunk capped at 1<<30
+		got, err := cs.r.Discard(int(chunk))
 		if err != nil {
 			cs.bad = true
 			return
@@ -797,7 +797,7 @@ func (cs *commandsStream) readHeader() (gen string, size int64, dead int, facts 
 	if cs.bad || sz > math.MaxInt64 || dd > uint64(math.MaxInt) {
 		return "", 0, 0, 0, false
 	}
-	return string(genBuf), int64(sz), int(dd), facts, true //nolint:gosec // bounded against MaxInt64 and MaxInt
+	return string(genBuf), int64(sz), int(dd), facts, true
 }
 
 func (cs *commandsStream) readTexts() ([]string, bool) {
@@ -817,16 +817,19 @@ func (cs *commandsStream) readTexts() ([]string, bool) {
 	pos := 0
 	for range nt {
 		ln, n := binary.Uvarint(tbBuf[pos:])
-		if n <= 0 || ln > uint64(len(tbBuf)-pos-n) {
+		if n <= 0 {
 			return nil, false
 		}
-		pos += n + int(ln) //nolint:gosec // ln checked against remaining bytes above
+		pos += n
+		if ln > uint64(len(tbBuf[pos:])) {
+			return nil, false
+		}
+		pos += int(ln) //nolint:gosec // ln checked against remaining bytes above
 	}
 	if pos != len(tbBuf) {
 		return nil, false
 	}
 	tbArena := string(tbBuf)
-	tbBuf = nil
 	texts := make([]string, nt)
 	pos = 0
 	var hdr [binary.MaxVarintLen64]byte
@@ -866,8 +869,8 @@ func readCommandsSessionRun(b []byte, pos *int, texts []string) (commandsRun, bo
 		if ln > uint64(len(b)-p) {
 			return commandsRun{}, false
 		}
-		cmd = string(b[p : p+int(ln)]) //nolint:gosec // ln checked against len(b)-p above
-		p += int(ln)                   //nolint:gosec // ln checked against len(b)-p above
+		cmd = string(b[p : p+int(ln)])
+		p += int(ln)
 	}
 	firstVal, ok := num()
 	if !ok {
@@ -923,7 +926,7 @@ func readCommandsSessionRun(b []byte, pos *int, texts []string) (commandsRun, bo
 	return r, true
 }
 
-func validateCommandsSessionPayload(b []byte, nt int) bool {
+func validateCommandsSessionPayload(b []byte, nt uint64) bool {
 	p := 0
 	num := func() (uint64, bool) {
 		v, n := binary.Uvarint(b[p:])
@@ -934,15 +937,15 @@ func validateCommandsSessionPayload(b []byte, nt int) bool {
 		return v, true
 	}
 	np, ok := num()
-	if !ok || np == 0 || np > uint64(len(b)-p) {
+	if !ok || np == 0 || np > uint64(len(b[p:])) {
 		return false
 	}
 	for range np {
-		if _, ok := num(); !ok {
+		if _, ok = num(); !ok {
 			return false
 		}
 		nr, ok := num()
-		if !ok || nr > uint64(len(b)-p) {
+		if !ok || nr > uint64(len(b[p:])) {
 			return false
 		}
 		for range nr {
@@ -951,23 +954,23 @@ func validateCommandsSessionPayload(b []byte, nt int) bool {
 				return false
 			}
 			if tag&1 == 0 {
-				if tag>>1 >= uint64(nt) {
+				if tag>>1 >= nt {
 					return false
 				}
 			} else {
 				ln := tag >> 1
-				if ln > uint64(len(b)-p) {
+				if ln > uint64(len(b[p:])) {
 					return false
 				}
-				p += int(ln) //nolint:gosec // ln checked against len(b)-p above
+				p += int(ln)
 			}
-			if _, ok := num(); !ok { // first
+			if _, ok = num(); !ok { // first
 				return false
 			}
-			if _, ok := num(); !ok { // runs
+			if _, ok = num(); !ok { // runs
 				return false
 			}
-			if _, ok := num(); !ok { // outcomes
+			if _, ok = num(); !ok { // outcomes
 				return false
 			}
 			failures, ok := num()
@@ -1069,10 +1072,13 @@ func readCommandsStateFile(dir string) (*commandsState, bool) {
 		key := string(keyBuf)
 		pos := 0
 		np, n := binary.Uvarint(sessBuf[pos:])
-		if n <= 0 || np == 0 || np > uint64(len(sessBuf)-pos-n) {
+		if n <= 0 || np == 0 {
 			return nil, false
 		}
 		pos += n
+		if np > uint64(len(sessBuf[pos:])) {
+			return nil, false
+		}
 		s := &commandsSession{
 			Paths: make([]uint64, 0, np),
 			Runs:  make([]map[string]*commandsRun, 0, np),
@@ -1084,10 +1090,13 @@ func readCommandsStateFile(dir string) (*commandsState, bool) {
 			}
 			pos += n
 			nr, n := binary.Uvarint(sessBuf[pos:])
-			if n <= 0 || nr > uint64(len(sessBuf)-pos-n) {
+			if n <= 0 {
 				return nil, false
 			}
 			pos += n
+			if nr > uint64(len(sessBuf[pos:])) {
+				return nil, false
+			}
 			s.Paths = append(s.Paths, pid)
 			runs := make(map[string]*commandsRun, nr)
 			s.Runs = append(s.Runs, runs)
@@ -1210,7 +1219,7 @@ func EachCachedSessionCommand(dir string, keepSession func(SessionMeta) bool, fn
 			sessBuf = sessBuf[:payloadLen]
 		}
 		cs.readExactInto(sessBuf)
-		if cs.bad || !validateCommandsSessionPayload(sessBuf, len(texts)) {
+		if cs.bad || !validateCommandsSessionPayload(sessBuf, uint64(len(texts))) {
 			return false, nil
 		}
 		keepBits[i>>6] |= 1 << (i & 63)
@@ -1229,8 +1238,6 @@ func EachCachedSessionCommand(dir string, keepSession func(SessionMeta) bool, fn
 	isForeign := func(pid uint64, meta SessionMeta) bool {
 		return meta.Shared && t != nil && foreignPath(t.lookup(pid), meta)
 	}
-	keyBuf = nil
-	m = Manifest{}
 	if len(keptMeta) == 0 {
 		return true, nil
 	}
@@ -1279,54 +1286,66 @@ func EachCachedSessionCommand(dir string, keepSession func(SessionMeta) bool, fn
 		}
 		meta := keptMeta[keptIdx]
 		keptIdx++
-		pb := sessBuf
-		pos := 0
-		np, _ := binary.Uvarint(pb[pos:])
-		pos += uvarintLen(np)
-		if np == 1 {
-			pid, n := binary.Uvarint(pb[pos:])
-			pos += n
-			if !isForeign(pid, meta) {
-				nr, n := binary.Uvarint(pb[pos:])
-				pos += n
-				for range nr {
-					r, ok := readCommandsSessionRun(pb, &pos, texts)
-					if !ok {
-						return false, nil
-					}
-					emit(meta, howCommandKey(r.Cmd), r)
-				}
-				continue
-			}
-			// Reset to re-read single foreign path cleanly through the loop.
-			pos = uvarintLen(np)
+		if !emitCommandsSessionPayload(sessBuf, meta, texts, isForeign, emit) {
+			return false, nil
 		}
-		merged := map[string]commandsRun{}
-		for range np {
-			pid, n := binary.Uvarint(pb[pos:])
-			pos += n
-			skip := isForeign(pid, meta)
+	}
+	return true, nil
+}
+
+func emitCommandsSessionPayload(
+	pb []byte,
+	meta SessionMeta,
+	texts []string,
+	isForeign func(uint64, SessionMeta) bool,
+	emit func(SessionMeta, string, commandsRun),
+) bool {
+	pos := 0
+	np, _ := binary.Uvarint(pb[pos:])
+	pos += uvarintLen(np)
+	if np == 1 {
+		pid, n := binary.Uvarint(pb[pos:])
+		pos += n
+		if !isForeign(pid, meta) {
 			nr, n := binary.Uvarint(pb[pos:])
 			pos += n
 			for range nr {
 				r, ok := readCommandsSessionRun(pb, &pos, texts)
 				if !ok {
-					return false, nil
+					return false
 				}
-				if skip {
-					continue
-				}
-				low := howCommandKey(r.Cmd)
-				if o, exists := merged[low]; exists {
-					merged[low] = mergeCommandsRun(o, r)
-				} else {
-					merged[low] = r
-				}
+				emit(meta, howCommandKey(r.Cmd), r)
+			}
+			return true
+		}
+		// Reset to re-read single foreign path cleanly through the loop.
+		pos = uvarintLen(np)
+	}
+	merged := map[string]commandsRun{}
+	for range np {
+		pid, n := binary.Uvarint(pb[pos:])
+		pos += n
+		skip := isForeign(pid, meta)
+		nr, n := binary.Uvarint(pb[pos:])
+		pos += n
+		for range nr {
+			r, ok := readCommandsSessionRun(pb, &pos, texts)
+			if !ok {
+				return false
+			}
+			if skip {
+				continue
+			}
+			low := howCommandKey(r.Cmd)
+			if o, exists := merged[low]; exists {
+				merged[low] = mergeCommandsRun(o, r)
+			} else {
+				merged[low] = r
 			}
 		}
-		for low, r := range merged {
-			emit(meta, low, r)
-		}
 	}
-	return true, nil
+	for low, r := range merged {
+		emit(meta, low, r)
+	}
+	return true
 }

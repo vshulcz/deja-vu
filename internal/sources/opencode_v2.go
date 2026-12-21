@@ -186,21 +186,6 @@ func opencodeSessionTables(db string) []string {
 	return []string{sc.sessionTable}
 }
 
-// opencodeV2Parts is the shape the rest of the parser already reads: one row
-// per part, with the message's own columns beside it.
-//
-// A user turn keeps its text at the top of `data` and has no parts at all, so
-// it is wrapped as the single text part it would have been on the old schema.
-// An assistant turn holds its parts under `$.content` on 2.0-2.3 stores, or as
-// rows in `session_part` on 2.4+ stores. The other message types
-// — `synthetic`, `system`, `idle`, `shell`, `skill`, `model-switched` and the
-// rest — are opencode talking to itself, which is what `$.synthetic` marked on
-// the old schema and what the parser dropped there too.
-//
-// only, when set, is the condition each branch puts on session_id before it
-// expands a message's JSON: put on s.id outside the CTE, SQLite did not push it
-// into the branches and decoded every message of the store to return one
-// session: over 12 s on a 4 GB store against 17 ms for the same rows (#4951).
 const opencodeV2EmptyToolScalars = `null as path,null as editpath,null as cmd,null as patch,null as old_s,null as new_s,null as refused,null as out_s,null as exit_c`
 
 func opencodeV2MsgScalars() string {
@@ -246,6 +231,21 @@ func opencodeV2PartScalars(doc string, fullkey bool, fallbackPC string) string {
 		`coalesce(json_extract(` + doc + `,` + p(".time.start") + `),json_extract(` + doc + `,` + p(".time.created") + `),` + fallbackPC + `) as pt`
 }
 
+// opencodeV2Parts is the shape the rest of the parser already reads: one row
+// per part, with the message's own columns beside it.
+//
+// A user turn keeps its text at the top of `data` and has no parts at all, so
+// it is wrapped as the single text part it would have been on the old schema.
+// An assistant turn holds its parts under `$.content` on 2.0-2.3 stores, or as
+// rows in `session_part` on 2.4+ stores. The other message types
+// — `synthetic`, `system`, `idle`, `shell`, `skill`, `model-switched` and the
+// rest — are opencode talking to itself, which is what `$.synthetic` marked on
+// the old schema and what the parser dropped there too.
+//
+// only, when set, is the condition each branch puts on session_id before it
+// expands a message's JSON: put on s.id outside the CTE, SQLite did not push it
+// into the branches and decoded every message of the store to return one
+// session: over 12 s on a 4 GB store against 17 ms for the same rows (#4951).
 func opencodeV2Parts(sc opencodeSchema, only string, wantRawData bool) string {
 	onlyMsg := ""
 	onlyPart := ""

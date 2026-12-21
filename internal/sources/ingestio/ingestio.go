@@ -1,3 +1,5 @@
+// Package ingestio provides bounded streaming readers and cross-platform path
+// helpers for transcript ingestion.
 package ingestio
 
 import (
@@ -77,13 +79,13 @@ func DecodeFileURI(uri string) (string, bool) {
 	host := ""
 	if strings.HasPrefix(rest, "//") {
 		rest = rest[2:]
-		i := strings.IndexByte(rest, '/')
+		i := strings.IndexAny(rest, "/\\")
 		if i < 0 {
 			i = len(rest)
 		}
 		host, rest = rest[:i], rest[i:]
 	}
-	if !strings.HasPrefix(rest, "/") && (host == "" || rest != "") {
+	if !strings.HasPrefix(rest, "/") && !strings.HasPrefix(rest, "\\") && (host == "" || rest != "") {
 		return "", false
 	}
 	host = DecodeURIEscapes(host)
@@ -93,7 +95,7 @@ func DecodeFileURI(uri string) (string, bool) {
 		p = host + p
 	case host != "" && !strings.EqualFold(host, "localhost"):
 		return "//" + host + p, true
-	case len(p) >= 3 && p[0] == '/' && IsDriveSegment(p[1:3]) && (len(p) == 3 || p[3] == '/'):
+	case len(p) >= 3 && (p[0] == '/' || p[0] == '\\') && IsDriveSegment(p[1:3]) && (len(p) == 3 || p[3] == '/' || p[3] == '\\'):
 		p = p[1:]
 	}
 	if p == "" {
@@ -132,7 +134,7 @@ func CleanWorkspacePath(p string) string {
 	if decoded, ok := DecodeFileURI(p); ok {
 		return decoded
 	}
-	if len(p) >= 3 && p[0] == '/' && IsDriveSegment(p[1:3]) && (len(p) == 3 || p[3] == '/') {
+	if len(p) >= 3 && (p[0] == '/' || p[0] == '\\') && IsDriveSegment(p[1:3]) && (len(p) == 3 || p[3] == '/' || p[3] == '\\') {
 		return p[1:]
 	}
 	return p

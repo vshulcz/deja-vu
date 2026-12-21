@@ -429,9 +429,7 @@ func requestHookRefresh(dir, cwd string) {
 // startRefresher starts the detached process and names it. Under `go test` the
 // executable is the test binary; spawning it as a refresher would rerun the
 // suite (and hung the Windows runner).
-var startRefresher = func(cmd *exec.Cmd) (int, error) {
-	return refresh.DefaultStarter(cmd)
-}
+var startRefresher = refresh.DefaultStarter
 
 // runHookRefresh recomputes the session-start digest for the cwd in the
 // environment and rewrites its cache entry.
@@ -878,10 +876,6 @@ const (
 
 func recordWarmupCompleted(dir string) {
 	refresh.RecordDone(dir, time.Now())
-}
-
-func warmupCompletedRecently(dir string, now time.Time) bool {
-	return refresh.CompletedRecently(dir, warmupCooldown, now)
 }
 
 func requestWarmup(dir string) {

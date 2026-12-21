@@ -279,8 +279,8 @@ func readFileHeadHash(f *os.File, size int64) (int, [32]byte, error) {
 func saveWornSidecar(path string, st *wornState) {
 	var buf []byte
 	buf = append(buf, wornDiskMagic...)
-	buf = binary.AppendUvarint(buf, uint64(st.offset)) //nolint:gosec // offsets are non-negative
-	buf = binary.AppendUvarint(buf, uint64(st.headLen))
+	buf = binary.AppendUvarint(buf, uint64(st.offset))  //nolint:gosec // offsets are non-negative
+	buf = binary.AppendUvarint(buf, uint64(st.headLen)) //nolint:gosec // headLen is non-negative
 	buf = append(buf, st.headHash[:]...)
 	writeStr := func(s string) {
 		buf = binary.AppendUvarint(buf, uint64(len(s)))
@@ -329,7 +329,7 @@ func loadWornSidecar(path string, fileSize int64, headLen int, headHash [32]byte
 	}
 	str := func() string {
 		n := num()
-		if bad || n > uint64(len(b)-pos) {
+		if bad || n > uint64(len(b[pos:])) {
 			bad = true
 			return ""
 		}
@@ -337,8 +337,8 @@ func loadWornSidecar(path string, fileSize int64, headLen int, headHash [32]byte
 		pos += int(n)                //nolint:gosec // n checked against len(b)-pos above
 		return s
 	}
-	offset := int64(num()) //nolint:gosec // written from non-negative file offset
-	storedHeadLen := int(num())
+	offset := int64(num())      //nolint:gosec // written from non-negative file offset
+	storedHeadLen := int(num()) //nolint:gosec // compared against headLen below
 	if bad || len(b)-pos < 32 || offset < 0 || offset > fileSize || storedHeadLen != headLen || storedHeadLen < wornHeadSample {
 		return nil
 	}
@@ -352,13 +352,13 @@ func loadWornSidecar(path string, fileSize int64, headLen int, headHash [32]byte
 	st.offset = offset
 	st.persistedOffset = offset
 	nLast := num()
-	if bad || nLast > uint64(len(b)-pos) {
+	if bad || nLast > uint64(len(b[pos:])) {
 		return nil
 	}
 	for range nLast {
 		id := str()
 		nt := num()
-		if bad || nt > uint64(len(b)-pos) {
+		if bad || nt > uint64(len(b[pos:])) {
 			return nil
 		}
 		tags := make([]string, nt)
@@ -371,12 +371,12 @@ func loadWornSidecar(path string, fileSize int64, headLen int, headHash [32]byte
 		st.lastTags[id] = tags
 	}
 	nGroups := num()
-	if bad || nGroups > uint64(len(b)-pos) {
+	if bad || nGroups > uint64(len(b[pos:])) {
 		return nil
 	}
 	for range nGroups {
 		nt := num()
-		if bad || nt > uint64(len(b)-pos) {
+		if bad || nt > uint64(len(b[pos:])) {
 			return nil
 		}
 		tags := make([]string, nt)
@@ -385,7 +385,7 @@ func loadWornSidecar(path string, fileSize int64, headLen int, headHash [32]byte
 		}
 		gi := st.addGroup(tags, strings.Join(tags, "\x00"))
 		nc := num()
-		if bad || nc > uint64(len(b)-pos) {
+		if bad || nc > uint64(len(b[pos:])) {
 			return nil
 		}
 		for range nc {

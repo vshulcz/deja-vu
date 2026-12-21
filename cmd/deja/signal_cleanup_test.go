@@ -21,7 +21,7 @@ func init() {
 	runSignalTestHelper = signalTestHelperMain
 }
 
-func signalTestHelperMain() {
+func signalTestHelperMain() int {
 	sentinel := os.Getenv("DEJA_SIGNAL_SENTINEL")
 	pidFile := os.Getenv("DEJA_SIGNAL_CHILD_PID")
 	readyFile := os.Getenv("DEJA_SIGNAL_READY")
@@ -34,11 +34,11 @@ func signalTestHelperMain() {
 		_ = os.WriteFile(readyFile, []byte("ready"), 0o600)
 		time.Sleep(100 * time.Millisecond)
 		sigState.finish(nil, func() {})
-		os.Exit(0)
+		return 0
 	}
 
 	if err := os.WriteFile(sentinel, []byte("busy"), 0o600); err != nil {
-		os.Exit(2)
+		return 2
 	}
 	defer func() { _ = os.Remove(sentinel) }()
 
@@ -49,22 +49,23 @@ func signalTestHelperMain() {
 		"with recursive c(x) as (values(1) union all select x+1 from c where x<200000000) select sum(x) from c;",
 	)
 	if err := cmd.Start(); err != nil {
-		os.Exit(3)
+		return 3
 	}
 	if err := os.WriteFile(pidFile, []byte(strconv.Itoa(cmd.Process.Pid)), 0o600); err != nil {
 		_ = cmd.Process.Kill()
-		os.Exit(4)
+		return 4
 	}
 	if err := os.WriteFile(readyFile, []byte("ready"), 0o600); err != nil {
 		_ = cmd.Process.Kill()
-		os.Exit(5)
+		return 5
 	}
 	err := cmd.Wait()
 	_ = os.Remove(sentinel)
 	sigState.finish(err, func() {})
 	if err != nil {
-		os.Exit(1)
+		return 1
 	}
+	return 0
 }
 
 func TestSIGTERMTerminatesInFlightChildAndCleansSentinel(t *testing.T) {
@@ -88,13 +89,13 @@ func TestSIGTERMTerminatesInFlightChildAndCleansSentinel(t *testing.T) {
 		"DEJA_SIGNAL_CHILD_PID="+pidFile,
 		"DEJA_SIGNAL_READY="+readyFile,
 	)
-	if err := parent.Start(); err != nil {
-		t.Fatalf("start helper: %v", err)
+	if startErr := parent.Start(); startErr != nil {
+		t.Fatalf("start helper: %v", startErr)
 	}
 
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
-		if _, err := os.Stat(readyFile); err == nil {
+		if _, statErr := os.Stat(readyFile); statErr == nil {
 			break
 		}
 		time.Sleep(15 * time.Millisecond)
@@ -110,16 +111,16 @@ func TestSIGTERMTerminatesInFlightChildAndCleansSentinel(t *testing.T) {
 		t.Fatalf("invalid child pid %q: %v", rawPID, err)
 	}
 
-	if err := parent.Process.Signal(syscall.SIGTERM); err != nil {
+	if sigErr := parent.Process.Signal(syscall.SIGTERM); sigErr != nil {
 		_ = parent.Process.Kill()
-		t.Fatalf("send SIGTERM: %v", err)
+		t.Fatalf("send SIGTERM: %v", sigErr)
 	}
 
 	waitDone := make(chan error, 1)
 	go func() { waitDone <- parent.Wait() }()
 	select {
-	case err := <-waitDone:
-		if err == nil {
+	case waitErr := <-waitDone:
+		if waitErr == nil {
 			t.Fatal("helper exited 0 after SIGTERM, want non-zero termination")
 		}
 	case <-time.After(2 * time.Second):
@@ -127,13 +128,13 @@ func TestSIGTERMTerminatesInFlightChildAndCleansSentinel(t *testing.T) {
 		t.Fatal("helper did not exit within 2s of SIGTERM")
 	}
 
-	if _, err := os.Stat(sentinel); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("sentinel %s still exists after SIGTERM teardown (err=%v)", sentinel, err)
+	if _, statErr := os.Stat(sentinel); !errors.Is(statErr, os.ErrNotExist) {
+		t.Fatalf("sentinel %s still exists after SIGTERM teardown (err=%v)", sentinel, statErr)
 	}
 
 	killDeadline := time.Now().Add(1 * time.Second)
 	for time.Now().Before(killDeadline) {
-		if err := syscall.Kill(childPID, 0); errors.Is(err, syscall.ESRCH) {
+		if killErr := syscall.Kill(childPID, 0); errors.Is(killErr, syscall.ESRCH) {
 			return
 		}
 		time.Sleep(15 * time.Millisecond)
@@ -156,21 +157,21 @@ func TestHoldGracefulShutdownAllowsCleanExitOnSIGTERM(t *testing.T) {
 		"DEJA_SIGNAL_MODE=graceful",
 		"DEJA_SIGNAL_READY="+readyFile,
 	)
-	if err := parent.Start(); err != nil {
-		t.Fatalf("start helper: %v", err)
+	if startErr := parent.Start(); startErr != nil {
+		t.Fatalf("start helper: %v", startErr)
 	}
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
-		if _, err := os.Stat(readyFile); err == nil {
+		if _, statErr := os.Stat(readyFile); statErr == nil {
 			break
 		}
 		time.Sleep(15 * time.Millisecond)
 	}
-	if err := parent.Process.Signal(syscall.SIGTERM); err != nil {
+	if sigErr := parent.Process.Signal(syscall.SIGTERM); sigErr != nil {
 		_ = parent.Process.Kill()
-		t.Fatalf("send SIGTERM: %v", err)
+		t.Fatalf("send SIGTERM: %v", sigErr)
 	}
-	if err := parent.Wait(); err != nil {
-		t.Fatalf("graceful helper returned %v on SIGTERM, want clean exit 0", err)
+	if waitErr := parent.Wait(); waitErr != nil {
+		t.Fatalf("graceful helper returned %v on SIGTERM, want clean exit 0", waitErr)
 	}
 }

@@ -110,7 +110,7 @@ func TestRequestIndexCooldownAndReclaimDeadOwner(t *testing.T) {
 			calls++
 			return 5151, nil
 		},
-		ProcessStart: func(pid int) (string, bool, bool) {
+		ProcessStart: func(_ int) (string, bool, bool) {
 			return "", false, true
 		},
 	}

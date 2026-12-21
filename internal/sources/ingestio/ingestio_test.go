@@ -69,6 +69,9 @@ func TestDecodeFileURIAndCleanWorkspacePath(t *testing.T) {
 		{"file:///C:/Users/alex/repo", "C:/Users/alex/repo", true},
 		{"file:///c%3A/Users/alex/repo", "c:/Users/alex/repo", true},
 		{"file://C:/Users/alex/repo", "C:/Users/alex/repo", true},
+		{`file://C:\Users\alex\repo\pool.go`, `C:\Users\alex\repo\pool.go`, true},
+		{`file:///C:\Users\alex\repo\pool.go`, `C:\Users\alex\repo\pool.go`, true},
+		{`file://c%3A\Users\alex\my%20repo`, `c:\Users\alex\my repo`, true},
 		{"file://server/share/proj", "//server/share/proj", true},
 		{"file:///home/alex/100% done", "/home/alex/100% done", true},
 		{"file:///home/alex/repo?x=1#L2", "/home/alex/repo", true},
@@ -88,6 +91,9 @@ func TestDecodeFileURIAndCleanWorkspacePath(t *testing.T) {
 	}
 	if got := CleanWorkspacePath("  /C:/work/repo  "); got != "C:/work/repo" {
 		t.Errorf("CleanWorkspacePath(drive slash) = %q", got)
+	}
+	if got := CleanWorkspacePath(`  /C:\work\repo  `); got != `C:\work\repo` {
+		t.Errorf("CleanWorkspacePath(drive backslash) = %q", got)
 	}
 	if got := CleanWorkspacePath("   "); got != "" {
 		t.Errorf("CleanWorkspacePath(blank) = %q", got)

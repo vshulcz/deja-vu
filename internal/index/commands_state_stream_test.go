@@ -110,7 +110,7 @@ func TestCommandsStateStreamRoundTripAndCorruption(t *testing.T) {
 	gotBeta := map[string]SessionCommandRun{}
 	used, err = EachCachedSessionCommand(dir, func(meta SessionMeta) bool {
 		return meta.Project == "beta"
-	}, func(meta SessionMeta, run SessionCommandRun) {
+	}, func(_ SessionMeta, run SessionCommandRun) {
 		gotBeta[run.Low] = run
 	})
 	if err != nil || !used {

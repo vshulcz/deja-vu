@@ -19,7 +19,7 @@ func LookPath(file string) (string, error) {
 // Command returns an exec.Cmd configured for non-interactive execution with
 // console-window suppression applied on Windows.
 func Command(name string, args ...string) *exec.Cmd {
-	cmd := exec.CommandContext(managedContext(nil), name, args...)
+	cmd := exec.CommandContext(currentLifecycleContext(), name, args...)
 	hideconsole.Apply(cmd)
 	return cmd
 }
