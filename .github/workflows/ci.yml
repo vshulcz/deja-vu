@@ -94,6 +94,7 @@ jobs:
           want=$(printf '%s\n' "$files" | grep -E \
             -e '^internal/sources/' \
             -e '^internal/index/' \
+            -e '^internal/proc/' \
             -e '^internal/team/' \
             -e '^docs/registry/' \
             -e '^scripts/' \
@@ -301,6 +302,10 @@ jobs:
           SKIP: ${{ steps.pick.outputs.skip }}
       - run: go build ./cmd/deja
         if: matrix.shard == 1
+      - name: End-to-end smoke on macOS
+        if: runner.os == 'macOS'
+        shell: bash
+        run: sh scripts/e2e.sh
       - name: Benchmark lexical recall floor
         if: matrix.os == 'ubuntu-latest' && matrix.shard == 1
         shell: bash
@@ -593,27 +598,116 @@ jobs:
           fail_ci_if_error: false
           token: ${{ secrets.CODECOV_TOKEN }}
 
-  # Sequenced behind test-shard so macos-latest does not queue a fourth hosted
-  # macOS runner alongside the three test shards and expire unstarted at 15m
-  # (#6068). Runs alongside the coverage merge, so the critical path adds only
-  # the smoke script itself.
+  # Keep both required check names (`e2e smoke (ubuntu-latest)` and
+  # `e2e smoke (macos-latest)`) while running the macOS smoke script inside
+  # `test 1/1 / macos-latest` above so CI allocates one hosted macOS runner
+  # instead of queuing a second one after test-shard finishes.
   e2e:
-    needs: test-shard
+    needs: [windows-leg, test-shard]
     if: ${{ !cancelled() }}
     name: e2e smoke
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      actions: read
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        if: matrix.os == 'ubuntu-latest'
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        if: matrix.os == 'ubuntu-latest'
         with:
           go-version: '1.26.x'
           cache: false
       - run: sh scripts/e2e.sh
+        if: matrix.os == 'ubuntu-latest'
+      - name: Every shard passed
+        if: matrix.os == 'macos-latest'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OS: macos-latest
+          SHARDS: ${{ needs.test-shard.result }}
+          MATRIX: ${{ needs.windows-leg.outputs.matrix }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          want=$(jq -r --arg os "$OS" '.include[] | select(.os == $os) | "test \(.shard)/\(.of) / \(.os)"' <<<"$MATRIX")
+          if [ -z "$want" ]; then
+            echo "::error::no shards were planned for $OS"
+            exit 1
+          fi
+          if [ "$SHARDS" = success ]; then
+            echo "test 1/1 / macos-latest (including scripts/e2e.sh) passed"
+            exit 0
+          fi
+          if [ "$SHARDS" != failure ] && [ "$SHARDS" != cancelled ] && [ "$SHARDS" != abandoned ]; then
+            echo "::error::test-shard: $SHARDS"
+            exit 1
+          fi
+          all=$(jq -r '.include[] | "test \(.shard)/\(.of) / \(.os)"' <<<"$MATRIX")
+          cur_attempt=${GITHUB_RUN_ATTEMPT:-1}
+          tmp=$(mktemp -d)
+          trap 'rm -rf "$tmp"' EXIT
+          got=
+          for try in $(seq 1 24); do
+            fetch_ok=1
+            for a in $(seq 1 "$cur_attempt"); do
+              if [ "$a" -lt "$cur_attempt" ] && [ -f "$tmp/done-$a" ]; then
+                continue
+              fi
+              if gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$a/jobs?per_page=100" \
+                --jq '.jobs[] | [.name, .run_attempt, .status, (.conclusion // "")] | @tsv' \
+                >"$tmp/attempt-$a.tsv.tmp"; then
+                mv "$tmp/attempt-$a.tsv.tmp" "$tmp/attempt-$a.tsv"
+                if [ "$a" -lt "$cur_attempt" ]; then
+                  : >"$tmp/done-$a"
+                fi
+              else
+                rm -f "$tmp/attempt-$a.tsv.tmp"
+                fetch_ok=0
+                break
+              fi
+            done
+            if [ "$fetch_ok" = 1 ]; then
+              got=$(cat "$tmp"/attempt-*.tsv |
+                sort -t$'\t' -k2,2n |
+                awk -F'\t' '{ row[$1] = $3 "\t" $4 } END { for (n in row) print n "\t" row[n] }')
+              pending=0
+              while IFS= read -r name; do
+                st=$(awk -F'\t' -v n="$name" '$1 == n { print $2 }' <<<"$got")
+                if [ "$st" != completed ]; then pending=1; fi
+              done <<<"$want"
+              if [ "$pending" = 0 ]; then
+                break
+              fi
+            fi
+            if [ "$try" -lt 24 ]; then
+              sleep 10
+            fi
+          done
+          fail=0
+          while IFS= read -r name; do
+            row=$(awk -F'\t' -v n="$name" '$1 == n { print $2 "/" $3 }' <<<"$got")
+            echo "$name: ${row:-missing}"
+            if [ "$row" != completed/success ]; then
+              echo "::error::$name: ${row:-missing}"
+              fail=1
+            fi
+          done <<<"$want"
+          bad=0
+          while IFS= read -r name; do
+            row=$(awk -F'\t' -v n="$name" '$1 == n { print $2 "/" $3 }' <<<"$got")
+            if [ "$row" != completed/success ]; then bad=1; fi
+          done <<<"$all"
+          if [ "$bad" = 0 ]; then
+            echo "::error::test-shard is $SHARDS but the jobs API shows every shard passing"
+            fail=1
+          fi
+          exit $fail
 
   cross-compile:
     name: cross-compile
