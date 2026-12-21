@@ -42,7 +42,8 @@ import (
 // opencodeSchema says where a store keeps its sessions and its turns.
 type opencodeSchema struct {
 	v2                   bool   // the conversation is in session_message
-	hasSessionPart       bool   // assistant parts are stored in session_part (OpenCode 2.4+)
+	hasSessionPart       bool   // assistant parts table exists in schema (OpenCode 2.4+)
+	sessionPartPopulated bool   // session_part holds at least one row
 	sessionPartSessionID bool   // session_part carries session_id
 	sessionPartStamped   bool   // session_part carries time_updated
 	sessionTable         string // session_v2 on a 2.0 store, session before it
@@ -143,12 +144,20 @@ func readOpencodeSchema(db string) opencodeSchema {
 		return out
 	}
 	// A 1.18.3 store can hold only switch events here while message and part
-	// still hold every turn, so count only the row types this reader can project.
-	n, err := sqliteOutput(db, `select count(*) from session_message where type in `+opencodeTurnTypes)
+	// still hold every turn, so check only the row types this reader projects,
+	// and check whether session_part actually carries rows so empty tables do
+	// not add an extra branch and correlated NOT EXISTS to every query.
+	probe := `select exists(select 1 from session_message where type in ` + opencodeTurnTypes + `)`
+	if have["session_part"] {
+		probe += `, exists(select 1 from session_part)`
+	}
+	n, err := sqliteOutput(db, probe)
 	if err != nil {
 		return out
 	}
-	out.v2 = strings.TrimSpace(string(n)) != "0"
+	fields := strings.Split(strings.TrimSpace(string(n)), "|")
+	out.v2 = len(fields) > 0 && fields[0] == "1"
+	out.sessionPartPopulated = len(fields) > 1 && fields[1] == "1"
 	if out.v2 && have["session_v2"] && have["session"] && have["message"] && have["part"] {
 		out.sessionTable = "session_v2"
 		out.legacy = true
@@ -192,7 +201,52 @@ func opencodeSessionTables(db string) []string {
 // expands a message's JSON: put on s.id outside the CTE, SQLite did not push it
 // into the branches and decoded every message of the store to return one
 // session: over 12 s on a 4 GB store against 17 ms for the same rows (#4951).
-func opencodeV2Parts(sc opencodeSchema, only string) string {
+const opencodeV2EmptyToolScalars = `null as path,null as editpath,null as cmd,null as patch,null as old_s,null as new_s,null as refused,null as out_s,null as exit_c`
+
+func opencodeV2MsgScalars() string {
+	return `coalesce(json_extract(sm.data,'$.agent'),json_extract(sm.data,'$.mode')) as agent,` +
+		`coalesce(json_extract(sm.data,'$.providerID'),json_extract(sm.data,'$.model.providerID'),json_extract(sm.data,'$.model.provider')) as provider,` +
+		`coalesce(json_extract(sm.data,'$.modelID'),json_extract(sm.data,'$.model.modelID'),json_extract(sm.data,'$.model.id'),case when json_type(sm.data,'$.model')='text' then json_extract(sm.data,'$.model') end) as model,` +
+		`coalesce(json_extract(sm.data,'$.tokens.input'),json_extract(sm.data,'$.usage.inputTokens'),json_extract(sm.data,'$.usage.input_tokens')) as tok_in,` +
+		`coalesce(json_extract(sm.data,'$.tokens.output'),json_extract(sm.data,'$.usage.outputTokens'),json_extract(sm.data,'$.usage.output_tokens')) as tok_out,` +
+		`coalesce(json_extract(sm.data,'$.tokens.reasoning'),json_extract(sm.data,'$.usage.reasoningTokens'),json_extract(sm.data,'$.usage.reasoning_tokens')) as tok_reason,` +
+		`coalesce(json_extract(sm.data,'$.tokens.cache.read'),json_extract(sm.data,'$.tokens.cache_read'),json_extract(sm.data,'$.usage.cachedInputTokens'),json_extract(sm.data,'$.usage.cache_read_input_tokens')) as tok_cache,` +
+		`json_extract(sm.data,'$.time.created') as mt`
+}
+
+// opencodeV2PartScalars projects narrow scalar fields straight out of doc using
+// j.fullkey (for inline sm.data arrays) or '$' (for session_part.data rows),
+// avoiding j.value re-serialization and duplicate JsonParse trees on multi-MB
+// assistant blobs.
+func opencodeV2PartScalars(doc string, fullkey bool, fallbackPC string) string {
+	p := func(sub string) string {
+		if fullkey {
+			return "j.fullkey||'" + sub + "'"
+		}
+		return "'$" + sub + "'"
+	}
+	name := "json_extract(" + doc + "," + p(".name") + ")"
+	// Only text blocks of bash/shell output are kept, capped at the parser's
+	// 256 KiB message limit; edit/write/patch fields stay intact for restore/blame.
+	outSub := "select group_concat(json_extract(" + doc + ",c.fullkey||'.text'),char(10)) " +
+		"from json_each(" + doc + "," + p(".state.content") + ") c " +
+		"where json_extract(" + doc + ",c.fullkey||'.type')='text'"
+	return `coalesce(` + name + `,json_extract(` + doc + `,` + p(".tool") + `)) as tool,` +
+		`substr(json_extract(` + doc + `,` + p(".text") + `),1,262144) as txt,` +
+		`case when ` + name + ` in ('read') then coalesce(json_extract(` + doc + `,` + p(".state.input.filePath") + `),json_extract(` + doc + `,` + p(".state.input.path") + `)) end as path,` +
+		`case when ` + name + ` in ('edit','write') then coalesce(json_extract(` + doc + `,` + p(".state.input.filePath") + `),json_extract(` + doc + `,` + p(".state.input.path") + `)) end as editpath,` +
+		`case when ` + name + ` in ('bash','shell') then json_extract(` + doc + `,` + p(".state.input.command") + `) end as cmd,` +
+		`case when ` + name + ` in ('apply_patch','patch') then json_extract(` + doc + `,` + p(".state.input.patchText") + `) end as patch,` +
+		`case when ` + name + ` in ('edit','write') then json_extract(` + doc + `,` + p(".state.input.oldString") + `) end as old_s,` +
+		`coalesce(case when ` + name + ` in ('edit','write') then json_extract(` + doc + `,` + p(".state.input.newString") + `) end,` +
+		`case when ` + name + `='write' then json_extract(` + doc + `,` + p(".state.input.content") + `) end) as new_s,` +
+		`case when json_extract(` + doc + `,` + p(".state.status") + `)='error' then 1 end as refused,` +
+		`case when ` + name + ` in ('bash','shell') then substr((` + outSub + `),1,262144) end as out_s,` +
+		`coalesce(json_extract(` + doc + `,` + p(".state.structured.exit") + `),json_extract(` + doc + `,` + p(".state.metadata.exit") + `)) as exit_c,` +
+		`coalesce(json_extract(` + doc + `,` + p(".time.start") + `),json_extract(` + doc + `,` + p(".time.created") + `),` + fallbackPC + `) as pt`
+}
+
+func opencodeV2Parts(sc opencodeSchema, only string, wantRawData bool) string {
 	onlyMsg := ""
 	onlyPart := ""
 	if only != "" {
@@ -201,32 +255,44 @@ func opencodeV2Parts(sc opencodeSchema, only string) string {
 			onlyPart = " and sp.session_id " + only
 		}
 	}
+	msgScalars := opencodeV2MsgScalars()
+	rawInline, rawSP, rawMsg := "", "", ""
+	if wantRawData {
+		rawInline = `, json_extract(sm.data,j.fullkey) as data`
+		rawSP = `, sp.data as data`
+		rawMsg = `, sm.data as data`
+	}
 	spBranch := ""
 	noSP := ""
-	if sc.hasSessionPart {
+	if sc.sessionPartPopulated {
 		noSP = " and not exists (select 1 from session_part sp where sp.message_id=sm.id)"
 		spBranch = `union all ` +
-			`select sm.id as mid, sm.session_id as sid, sm.type as role, sm.time_created as mc, sm.data as mdata, ` +
-			`sp.data as data, sp.ordinal as ord, sp.time_created as pc ` +
+			`select sm.id as mid, sm.session_id as sid, sm.type as role, sm.time_created as mc, sp.ordinal as ord, ` +
+			msgScalars + `, ` + opencodeV2PartScalars("sp.data", false, "sp.time_created") + rawSP + ` ` +
 			`from session_part sp join session_message sm on sm.id=sp.message_id ` +
-			`where sm.type='assistant'` + onlyPart + onlyMsg + ` `
+			`where sm.type='assistant' and json_extract(sp.data,'$.type') in ('text','tool')` + onlyPart + onlyMsg + ` `
 	}
 	return `with parts as (` +
-		`select sm.id as mid, sm.session_id as sid, sm.type as role, sm.time_created as mc, sm.data as mdata, ` +
-		`j.value as data, j.key as ord, null as pc ` +
+		`select sm.id as mid, sm.session_id as sid, sm.type as role, sm.time_created as mc, j.key as ord, ` +
+		msgScalars + `, ` + opencodeV2PartScalars("sm.data", true, "null") + rawInline + ` ` +
 		`from session_message sm, json_each(sm.data,'$.content') j ` +
-		`where sm.type='assistant' and json_type(sm.data,'$.content')='array'` + noSP + onlyMsg + ` ` +
+		`where sm.type='assistant' and json_type(sm.data,'$.content')='array' ` +
+		`and json_extract(sm.data,j.fullkey||'.type') in ('text','tool')` + noSP + onlyMsg + ` ` +
 		spBranch +
 		`union all ` +
-		`select sm.id, sm.session_id, sm.type, sm.time_created, sm.data, ` +
-		`json_object('type','text','text',json_extract(sm.data,'$.text'),'time',json_extract(sm.data,'$.time')), 0, sm.time_created as pc ` +
+		`select sm.id, sm.session_id, sm.type, sm.time_created, 0, ` +
+		msgScalars + `, null, substr(json_extract(sm.data,'$.text'),1,262144), ` +
+		opencodeV2EmptyToolScalars + `, ` +
+		`coalesce(json_extract(sm.data,'$.time.start'),json_extract(sm.data,'$.time.created'),sm.time_created)` + rawMsg + ` ` +
 		`from session_message sm ` +
 		`where sm.type='user' and json_extract(sm.data,'$.text') is not null` + onlyMsg + ` ` +
 		`union all ` +
 		// What opencode compacted away, kept the way the old schema's summary
 		// message is: searchable, and not the agent talking.
-		`select sm.id, sm.session_id, sm.type, sm.time_created, sm.data, ` +
-		`json_object('type','text','text',json_extract(sm.data,'$.summary'),'time',json_extract(sm.data,'$.time')), 0, sm.time_created as pc ` +
+		`select sm.id, sm.session_id, sm.type, sm.time_created, 0, ` +
+		msgScalars + `, null, substr(json_extract(sm.data,'$.summary'),1,262144), ` +
+		opencodeV2EmptyToolScalars + `, ` +
+		`coalesce(json_extract(sm.data,'$.time.start'),json_extract(sm.data,'$.time.created'),sm.time_created)` + rawMsg + ` ` +
 		`from session_message sm ` +
 		`where sm.type='compaction' and json_extract(sm.data,'$.summary') is not null` + onlyMsg + `) `
 }
@@ -243,67 +309,72 @@ func opencodeV2Query(sessionTable, where string, limit int, only string, schema 
 		switch v := schema[0].(type) {
 		case bool:
 			sc.hasSessionPart = v
+			sc.sessionPartPopulated = v
 			sc.sessionPartSessionID = v
 		case opencodeSchema:
 			sc = v
 		}
 	}
-	return opencodeV2Parts(sc, only) +
+	join := `from ` + sessionTable + ` s join parts p on p.sid=s.id where 1=1`
+	if only != "" {
+		// Driving from the filtered parts CTE avoids SQLite building an
+		// automatic covering index over parts when joining to session_v2.
+		join = `from parts p cross join ` + sessionTable + ` s on s.id=p.sid where 1=1`
+	}
+	return opencodeV2Parts(sc, only, strings.Contains(where, "p.data")) +
 		`select json_object(` +
 		`'id',cast(s.id as text),'directory',cast(s.directory as text),` +
 		`'time_created',s.time_created,'time_updated',s.time_updated,` +
 		`'mid',cast(p.mid as text),` +
 		`'role',case p.role when 'assistant' then 'assistant' else 'user' end,` +
-		`'agent',coalesce(json_extract(p.mdata,'$.agent'),json_extract(p.mdata,'$.mode')),` +
-		`'provider',coalesce(json_extract(p.mdata,'$.providerID'),json_extract(p.mdata,'$.model.providerID'),json_extract(p.mdata,'$.model.provider')),` +
-		`'model',coalesce(json_extract(p.mdata,'$.modelID'),json_extract(p.mdata,'$.model.modelID'),json_extract(p.mdata,'$.model.id'),case when json_type(p.mdata,'$.model')='text' then json_extract(p.mdata,'$.model') end),` +
-		`'tok_in',coalesce(json_extract(p.mdata,'$.tokens.input'),json_extract(p.mdata,'$.usage.inputTokens'),json_extract(p.mdata,'$.usage.input_tokens')),` +
-		`'tok_out',coalesce(json_extract(p.mdata,'$.tokens.output'),json_extract(p.mdata,'$.usage.outputTokens'),json_extract(p.mdata,'$.usage.output_tokens')),` +
-		`'tok_reason',coalesce(json_extract(p.mdata,'$.tokens.reasoning'),json_extract(p.mdata,'$.usage.reasoningTokens'),json_extract(p.mdata,'$.usage.reasoning_tokens')),` +
-		`'tok_cache',coalesce(json_extract(p.mdata,'$.tokens.cache.read'),json_extract(p.mdata,'$.tokens.cache_read'),json_extract(p.mdata,'$.usage.cachedInputTokens'),json_extract(p.mdata,'$.usage.cache_read_input_tokens')),` +
-		`'tool',coalesce(json_extract(p.data,'$.name'),json_extract(p.data,'$.tool')),` +
+		`'agent',p.agent,` +
+		`'provider',p.provider,` +
+		`'model',p.model,` +
+		`'tok_in',p.tok_in,` +
+		`'tok_out',p.tok_out,` +
+		`'tok_reason',p.tok_reason,` +
+		`'tok_cache',p.tok_cache,` +
+		`'tool',p.tool,` +
 		`'summary',case p.role when 'compaction' then 1 end,` +
-		`'text',json_extract(p.data,'$.text'),` +
-		`'path',case when json_extract(p.data,'$.name') in ('read') then ` +
-		`coalesce(json_extract(p.data,'$.state.input.filePath'),json_extract(p.data,'$.state.input.path')) end,` +
-		`'editpath',case when json_extract(p.data,'$.name') in ('edit','write') then ` +
-		`coalesce(json_extract(p.data,'$.state.input.filePath'),json_extract(p.data,'$.state.input.path')) end,` +
-		`'cmd',case when json_extract(p.data,'$.name') in ('bash','shell') then json_extract(p.data,'$.state.input.command') end,` +
-		`'patch',case when json_extract(p.data,'$.name') in ('apply_patch','patch') then json_extract(p.data,'$.state.input.patchText') end,` +
-		// 2.0's main editing tool is `edit`, and it carries both sides of the
-		// change. The 1.x reader only ever saw `apply_patch`, so a store where
-		// the edits came through this tool had nothing for `deja restore`,
-		// `deja files` or blame.
-		`'old',case when json_extract(p.data,'$.name') in ('edit','write') then json_extract(p.data,'$.state.input.oldString') end,` +
-		// write hands over the whole file under `content` (#4495).
-		`'new',coalesce(case when json_extract(p.data,'$.name') in ('edit','write') then json_extract(p.data,'$.state.input.newString') end,` +
-		`case when json_extract(p.data,'$.name')='write' then json_extract(p.data,'$.state.input.content') end),` +
-		`'refused',case when json_extract(p.data,'$.state.status')='error' then 1 end,` +
-		// What a command printed moved from `$.state.output`, a string, to
-		// `$.state.content`, the list of blocks the tool returned. Only the text
-		// ones, and only for bash, for the reason the 1.x reader gives: a file
-		// read is the bulk of a store and the weakest thing in it.
-		`'out',case when json_extract(p.data,'$.name') in ('bash','shell') then (` +
-		`select group_concat(json_extract(c.value,'$.text'),char(10)) from json_each(p.data,'$.state.content') c ` +
-		`where json_extract(c.value,'$.type')='text') end,` +
-		`'exit',coalesce(json_extract(p.data,'$.state.structured.exit'),json_extract(p.data,'$.state.metadata.exit')),` +
-		`'pt',coalesce(json_extract(p.data,'$.time.start'),json_extract(p.data,'$.time.created'),p.pc),` +
-		`'mt',json_extract(p.mdata,'$.time.created'),` +
+		`'text',p.txt,` +
+		`'path',p.path,` +
+		`'editpath',p.editpath,` +
+		`'cmd',p.cmd,` +
+		`'patch',p.patch,` +
+		`'old',p.old_s,` +
+		`'new',p.new_s,` +
+		`'refused',p.refused,` +
+		`'out',p.out_s,` +
+		`'exit',p.exit_c,` +
+		`'pt',p.pt,` +
+		`'mt',p.mt,` +
 		`'mc',p.mc) ` +
-		`from ` + sessionTable + ` s join parts p on p.sid=s.id ` +
-		`where (json_extract(p.data,'$.type')='text' ` +
-		`or json_extract(p.data,'$.type')='tool')` +
-		where + ` order by s.id,p.mc,p.ord` + lim
+		join + where + ` order by s.id,p.mc,p.ord` + lim
 }
 
 // opencodeV2SinceSet is the query of those session ids on its own.
 func opencodeV2SinceSet(db string, t time.Time) string {
 	touched := opencodeV2Touched(db, t)
-	if !opencodeSchemaOf(db).turnsStamped {
+	sc := opencodeSchemaOf(db)
+	if !sc.turnsStamped {
 		rfc := sqlEscape(t.UTC().Format(time.RFC3339Nano))
-		at := "coalesce(json_extract(x.data,'$.time.start'),json_extract(x.data,'$.time.created'),x.pc)"
-		touched = fmt.Sprintf("select x.sid from parts x where %s or x.mc > '%s' or %s or %s > '%s' or %s or x.pc > '%s'",
-			newerThanEpoch("x.mc", t), rfc, newerThanEpoch(at, t), at, rfc, newerThanEpoch("x.pc", t), rfc)
+		partAt := "coalesce(json_extract(data,j.fullkey||'.time.start'),json_extract(data,j.fullkey||'.time.created'))"
+		touched = fmt.Sprintf(
+			"select session_id from session_message where %s or time_created > '%s' or %s or json_extract(data,'$.time.created') > '%s' "+
+				"or (json_type(data,'$.content')='array' and exists (select 1 from json_each(data,'$.content') j where %s or %s > '%s'))",
+			newerThanEpoch("time_created", t), rfc,
+			newerThanEpoch("json_extract(data,'$.time.created')", t), rfc,
+			newerThanEpoch(partAt, t), partAt, rfc)
+		if sc.sessionPartPopulated {
+			spAt := "coalesce(json_extract(sp.data,'$.time.start'),json_extract(sp.data,'$.time.created'))"
+			spCond := fmt.Sprintf("%s or sp.time_created > '%s' or %s or %s > '%s'",
+				newerThanEpoch("sp.time_created", t), rfc, newerThanEpoch(spAt, t), spAt, rfc)
+			if sc.sessionPartSessionID {
+				touched += " union select sp.session_id from session_part sp where " + spCond
+			} else {
+				touched += " union select sm.session_id from session_part sp join session_message sm on sm.id=sp.message_id where " + spCond
+			}
+		}
 	}
 	return opencodeTouchedSet(opencodeSessionTable(db), t, touched)
 }
@@ -318,7 +389,7 @@ func opencodeV2Touched(db string, t time.Time) string {
 	}
 	cand := opencodeCandidateSessions(opencodeSessionTable(db), t)
 	out := fmt.Sprintf("select session_id from session_message where session_id in (%s) and (%s)", cand, newer)
-	if sc.hasSessionPart {
+	if sc.sessionPartPopulated {
 		spNewer := newerThanEpoch("sp.time_created", t)
 		if sc.sessionPartStamped {
 			spNewer += " or " + newerThanEpoch("sp.time_updated", t)
