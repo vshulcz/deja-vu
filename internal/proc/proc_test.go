@@ -1,12 +1,14 @@
 package proc
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -257,5 +259,77 @@ func TestCancelManagedKillsRunningChildAndSparesDetached(t *testing.T) {
 	got := string(waitForFile(t, detachedFile, 3*time.Second))
 	if got != "detached-ok" {
 		t.Fatalf("detached pid=%d wrote %q, want %q", dpid, got, "detached-ok")
+	}
+}
+
+func TestLifecycleGracefulHoldAndEdgeCases(t *testing.T) {
+	defer ResetLifecycleForTest()
+
+	if GracefulShutdownHeld() {
+		t.Fatal("GracefulShutdownHeld() = true initially, want false")
+	}
+	rel1 := HoldGracefulShutdown()
+	rel2 := HoldGracefulShutdown()
+	if !GracefulShutdownHeld() {
+		t.Fatal("GracefulShutdownHeld() = false with active holds")
+	}
+	rel1()
+	rel1()
+	if !GracefulShutdownHeld() {
+		t.Fatal("GracefulShutdownHeld() = false after releasing only first hold")
+	}
+	rel2()
+	if GracefulShutdownHeld() {
+		t.Fatal("GracefulShutdownHeld() = true after releasing all holds")
+	}
+
+	TrackProcess(nil)()
+
+	if got := managedContext(nil); got != currentLifecycleContext() {
+		t.Fatal("managedContext(nil) did not return currentLifecycleContext()")
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	mctx := managedContext(ctx)
+	cancel()
+	select {
+	case <-mctx.Done():
+	case <-time.After(time.Second):
+		t.Fatal("managedContext did not cancel when parent context was canceled")
+	}
+
+	rawNoAttr := detachCmd(&exec.Cmd{Path: "/bin/echo", Args: []string{"echo"}})
+	if rawNoAttr.SysProcAttr != nil {
+		t.Fatalf("detachCmd set SysProcAttr = %+v, want nil", rawNoAttr.SysProcAttr)
+	}
+	attr := &syscall.SysProcAttr{}
+	rawWithAttr := detachCmd(&exec.Cmd{Path: "/bin/echo", Args: []string{"echo"}, SysProcAttr: attr})
+	if rawWithAttr.SysProcAttr == nil || rawWithAttr.SysProcAttr == attr {
+		t.Fatal("detachCmd did not copy non-nil SysProcAttr")
+	}
+
+	dir := t.TempDir()
+	ready := filepath.Join(dir, "ready")
+	done := filepath.Join(dir, "done")
+	cmd := InteractiveCommandContext(t.Context(), testExe(t), "sleep", ready, "keep-stdout", done)
+	cmd.Env = append(os.Environ(), helperEnv+"=1")
+	if err := cmd.Start(); err != nil {
+		t.Fatalf("cmd.Start: %v", err)
+	}
+	waitForFile(t, ready, 5*time.Second)
+
+	CancelManaged()
+	untrack := TrackProcess(cmd.Process)
+	untrack()
+
+	ch := make(chan error, 1)
+	go func() { ch <- cmd.Wait() }()
+	select {
+	case err := <-ch:
+		if err == nil {
+			t.Fatal("late-tracked child exited 0 after CancelManaged, want kill/error")
+		}
+	case <-time.After(1 * time.Second):
+		_ = cmd.Process.Kill()
+		t.Fatal("late-tracked child did not terminate within 1s")
 	}
 }

@@ -1,8 +1,10 @@
 package index
 
 import (
+	"math"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"strings"
 	"testing"
 	"time"
@@ -156,4 +158,174 @@ func TestCommandsStateStreamRoundTripAndCorruption(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestCommandsStateStreamEdgeCases(t *testing.T) {
+	dir := t.TempDir()
+	recPath := filepath.Join(dir, "records.bin")
+	recData := make([]byte, 1024)
+	if err := os.WriteFile(recPath, recData, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	const (
+		gen      = "gen-edge-1"
+		pAlpha   = "/Users/alex/alpha/s1.jsonl"
+		pAlpha2  = "/Users/alex/alpha/s1-b.jsonl"
+		pForeign = "/Users/alex/other/s2.jsonl"
+		pBeta    = "/Users/alex/beta/s2.jsonl"
+	)
+	base := time.Date(2026, 6, 2, 12, 0, 0, 0, time.UTC)
+	longCmd := "$ go test -run TestOnlyLong " + strings.Repeat("mod/", 60) + "done"
+
+	m := Manifest{
+		Version:       version,
+		Generation:    gen,
+		RecordsSize:   int64(len(recData)),
+		RecordStrings: []string{"", pAlpha, pAlpha2, pForeign, pBeta},
+		Sessions: map[string]SessionMeta{
+			"claude:s1": {Harness: "claude", ID: "s1", Project: "alpha", Path: pAlpha, Shared: true, Updated: base},
+			"claude:s2": {Harness: "claude", ID: "s2", Project: "beta", Path: pBeta, Shared: true, Updated: base.Add(time.Hour)},
+		},
+	}
+	if err := writeManifest(dir, m); err != nil {
+		t.Fatal(err)
+	}
+
+	// Single-use long command only (empty shared text dictionary: nt == 0, tbLen == 0).
+	emptyDict := newCommandsState()
+	emptyDict.Generation = gen
+	emptyDict.Size = int64(len(recData))
+	emptyDict.Facts = -1
+	emptyDict.add("claude:s1", 1, longCmd, base, 12)
+	if err := writeCommandsStateFile(dir, emptyDict); err != nil {
+		t.Fatal(err)
+	}
+	gotEmptyDict, ok := readCommandsStateFile(dir)
+	if !ok || len(gotEmptyDict.Sessions) != 1 {
+		t.Fatalf("readCommandsStateFile(empty dict) = (%+v, %v)", gotEmptyDict, ok)
+	}
+	var streamed []SessionCommandRun
+	used, err := EachCachedSessionCommand(dir, nil, func(_ SessionMeta, run SessionCommandRun) {
+		streamed = append(streamed, run)
+	})
+	if err != nil || !used || len(streamed) != 1 || streamed[0].Cmd != longCmd {
+		t.Fatalf("empty-dict stream = (used=%v, err=%v, runs=%+v)", used, err, streamed)
+	}
+
+	// Zero-kept filter returns used=true with zero emissions.
+	called := 0
+	used, err = EachCachedSessionCommand(dir, func(SessionMeta) bool {
+		return false
+	}, func(SessionMeta, SessionCommandRun) {
+		called++
+	})
+	if err != nil || !used || called != 0 {
+		t.Fatalf("zero-kept stream = (used=%v, err=%v, called=%d), want (true, nil, 0)", used, err, called)
+	}
+
+	// Single foreign path on s2 and multi-path merge edge cases on s1.
+	st := newCommandsState()
+	st.Generation = gen
+	st.Size = int64(len(recData))
+	st.Facts = -1
+	st.add("claude:s2", 3, "$ echo foreign-only", base, 8)
+	st.add("claude:s1", 1, "$ make build", base, 50)
+	st.add("claude:s1", 2, "$ make build  → exit 2", time.Time{}, 5)
+	st.add("claude:s1", 2, "$ make build  → exit 3", base.Add(2*time.Minute), 15)
+	st.add("claude:s1", 1, "$ make test  → exit 4", base, 20)
+	st.add("claude:s1", 2, "$ make test  → exit 5", base.Add(time.Minute), 30)
+	if err = writeCommandsStateFile(dir, st); err != nil {
+		t.Fatal(err)
+	}
+
+	gotBeta := 0
+	used, err = EachCachedSessionCommand(dir, func(meta SessionMeta) bool {
+		return meta.Project == "beta"
+	}, func(SessionMeta, SessionCommandRun) {
+		gotBeta++
+	})
+	if err != nil || !used || gotBeta != 0 {
+		t.Fatalf("single-foreign-path stream = (used=%v, err=%v, count=%d), want (true, nil, 0)", used, err, gotBeta)
+	}
+
+	gotAlpha := map[string]SessionCommandRun{}
+	used, err = EachCachedSessionCommand(dir, func(meta SessionMeta) bool {
+		return meta.Project == "alpha"
+	}, func(_ SessionMeta, run SessionCommandRun) {
+		gotAlpha[run.Low] = run
+	})
+	if err != nil || !used {
+		t.Fatalf("alpha merge stream = (used=%v, err=%v), want (true, nil)", used, err)
+	}
+	buildRun := gotAlpha["make build"]
+	if buildRun.First != 5 || buildRun.Runs != 3 || buildRun.Outcomes != 2 || buildRun.Failures != 2 || !buildRun.MixedExit || !buildRun.UndatedFail || buildRun.ExitCode != 3 {
+		t.Fatalf("merged make build run mismatch: %+v", buildRun)
+	}
+	testRun := gotAlpha["make test"]
+	if testRun.Failures != 2 || !testRun.MixedExit || testRun.ExitCode != 5 {
+		t.Fatalf("merged make test run mismatch: %+v", testRun)
+	}
+
+	// Header and manifest mismatch fallbacks.
+	if err = os.WriteFile(recPath, make([]byte, len(recData)+1), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	used, err = EachCachedSessionCommand(dir, nil, func(SessionMeta, SessionCommandRun) {})
+	if err != nil || used {
+		t.Fatalf("wrong records.bin size = (used=%v, err=%v), want (false, nil)", used, err)
+	}
+	if err = os.Remove(recPath); err != nil {
+		t.Fatal(err)
+	}
+	used, err = EachCachedSessionCommand(dir, nil, func(SessionMeta, SessionCommandRun) {})
+	if err != nil || used {
+		t.Fatalf("missing records.bin = (used=%v, err=%v), want (false, nil)", used, err)
+	}
+	m.Generation = ""
+	if err = writeManifest(dir, m); err != nil {
+		t.Fatal(err)
+	}
+	used, err = EachCachedSessionCommand(dir, nil, func(SessionMeta, SessionCommandRun) {})
+	if err != nil || used {
+		t.Fatalf("empty generation = (used=%v, err=%v), want (false, nil)", used, err)
+	}
+
+	// Nested TightenGCForBuild: outer non-detached, inner detached applies memory limit.
+	t.Run("nested non-detached then detached gc tighten", func(t *testing.T) {
+		t.Setenv("GOGC", "")
+		t.Setenv("GOMEMLIMIT", "")
+		t.Setenv("DEJA_WARMUP_SENTINEL", "")
+		t.Setenv("DEJA_HOOK_REFRESH", "")
+
+		prevLimit := debug.SetMemoryLimit(math.MaxInt64)
+		defer debug.SetMemoryLimit(prevLimit)
+		prevGC := debug.SetGCPercent(100)
+		defer debug.SetGCPercent(prevGC)
+
+		outer := TightenGCForBuild()
+		if got := debug.SetGCPercent(-1); got != buildGCPercent {
+			t.Fatalf("outer GC percent = %d, want %d", got, buildGCPercent)
+		}
+		if got := debug.SetMemoryLimit(-1); got != math.MaxInt64 {
+			t.Fatalf("outer non-detached limit changed to %d", got)
+		}
+
+		t.Setenv("DEJA_HOOK_REFRESH", "1")
+		inner := TightenGCForBuild()
+		if got := debug.SetMemoryLimit(-1); got != buildMemoryLimit {
+			t.Fatalf("inner detached memory limit = %d, want %d", got, buildMemoryLimit)
+		}
+		inner()
+		if got := debug.SetMemoryLimit(-1); got != buildMemoryLimit {
+			t.Fatalf("memory limit released before outer finished: %d", got)
+		}
+		outer()
+		if got := debug.SetGCPercent(-1); got != 100 {
+			t.Fatalf("GC percent after release = %d, want 100", got)
+		}
+		if got := debug.SetMemoryLimit(-1); got != math.MaxInt64 {
+			t.Fatalf("memory limit after release = %d, want %d", got, int64(math.MaxInt64))
+		}
+	})
 }
