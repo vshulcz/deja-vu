@@ -854,7 +854,7 @@ func (a *tuiApp) verifySelectedTeamCard() {
 		return
 	}
 	a.runTeamMutation(h, "verify", "verified", func(ctx context.Context, entry *team.Entry) (team.Card, error) {
-		opts := team.WriteOptions{Scrub: team.ScrubOptions{RepoRoot: teamGitRootForCWD(a.cwd)}}
+		opts := team.WriteOptions{Scrub: team.ScrubOptions{RepoRoot: teamGitRootForCWDContext(ctx, a.cwd)}}
 		if _, err := team.VerifyCard(ctx, entry, h.ID, opts); err != nil {
 			return team.Card{}, err
 		}
@@ -906,7 +906,7 @@ func (a *tuiApp) handleRetract(ev tui.Event) {
 
 func (a *tuiApp) retractTeamCard(h index.TeamHit) {
 	a.runTeamMutation(h, "retract", "retracted", func(ctx context.Context, entry *team.Entry) (team.Card, error) {
-		opts := team.WriteOptions{Scrub: team.ScrubOptions{RepoRoot: teamGitRootForCWD(a.cwd)}}
+		opts := team.WriteOptions{Scrub: team.ScrubOptions{RepoRoot: teamGitRootForCWDContext(ctx, a.cwd)}}
 		_, err := team.RetractCard(ctx, entry, h.ID, "retracted from TUI", opts)
 		return team.Card{}, err
 	}, func(team.Card) {

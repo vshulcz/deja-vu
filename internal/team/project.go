@@ -68,10 +68,7 @@ func normalizeAliasValue(raw string) string {
 	}
 	if colon := strings.IndexByte(s, ':'); colon > 0 && !looksLikeWindowsDrive(s) && !strings.HasPrefix(s, "/") {
 		after := s[colon+1:]
-		portPart := after
-		if slash := strings.IndexByte(after, '/'); slash >= 0 {
-			portPart = after[:slash]
-		}
+		portPart, _, _ := strings.Cut(after, "/")
 		if portPart != "" && isAllDigits(portPart) {
 			return cleanRemotePath(s)
 		}

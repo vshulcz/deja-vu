@@ -444,15 +444,15 @@ func TestTUITeamVerifyPreservesStaleness(t *testing.T) {
 		t.Fatal(err)
 	}
 	localDir := filepath.Join(teamsDir, "acme")
-	if err := os.MkdirAll(filepath.Join(localDir, "shards"), 0o755); err != nil {
-		t.Fatal(err)
+	if mkErr := os.MkdirAll(filepath.Join(localDir, "shards"), 0o755); mkErr != nil {
+		t.Fatal(mkErr)
 	}
-	if err := team.SaveManifest(localDir, team.Manifest{V: team.SchemaVersion, TeamID: "acme", Name: "Acme", Mode: team.ModeAutopilot}); err != nil {
-		t.Fatal(err)
+	if saveErr := team.SaveManifest(localDir, team.Manifest{V: team.SchemaVersion, TeamID: "acme", Name: "Acme", Mode: team.ModeAutopilot}); saveErr != nil {
+		t.Fatal(saveErr)
 	}
 	entry := team.Entry{ID: "acme", Name: "Acme", LocalDir: localDir, MemberID: "alice-111111", Mode: team.ModeAutopilot}
-	if err := team.UpsertTeamEntry(entry, true); err != nil {
-		t.Fatal(err)
+	if upErr := team.UpsertTeamEntry(entry, true); upErr != nil {
+		t.Fatal(upErr)
 	}
 	bobEntry := entry
 	bobEntry.MemberID = "bob-222222"
@@ -466,12 +466,12 @@ func TestTUITeamVerifyPreservesStaleness(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(repoDir, "pkg", "db", "pool.go"), []byte("package db\n\nconst MaxPoolConns = 64\n"), 0o644); err != nil {
-		t.Fatal(err)
+	if writeErr := os.WriteFile(filepath.Join(repoDir, "pkg", "db", "pool.go"), []byte("package db\n\nconst MaxPoolConns = 64\n"), 0o644); writeErr != nil {
+		t.Fatal(writeErr)
 	}
 	runTestGit(t, repoDir, "commit", "-am", "feat: raise pool constant")
-	if err := index.EnsureTeamIndex(dir, true); err != nil {
-		t.Fatal(err)
+	if idxErr := index.EnsureTeamIndex(dir, true); idxErr != nil {
+		t.Fatal(idxErr)
 	}
 
 	a := newTestTUI(t, dir)
@@ -488,10 +488,10 @@ func TestTUITeamVerifyPreservesStaleness(t *testing.T) {
 	_ = a.frame(100, 24)
 	a.handle(tui.Event{Kind: tui.EvKey, Key: tui.KeyRune, Rune: 'v'})
 	drain(t, a)
-	if a.reader.teamCard.Card.Status != team.StatusVerified {
-		t.Fatalf("status = %q, want verified", a.reader.teamCard.Card.Status)
+	if a.reader.teamCard.Status != team.StatusVerified {
+		t.Fatalf("status = %q, want verified", a.reader.teamCard.Status)
 	}
-	if !a.reader.teamCard.Card.Stale {
+	if !a.reader.teamCard.Stale {
 		t.Fatalf("expected stale=true preserved after TUI verify, got %+v", a.reader.teamCard.Card)
 	}
 }

@@ -76,6 +76,10 @@ func teamRepoDirForCWD(cwd string) string {
 }
 
 func teamGitRootForCWD(cwd string) string {
+	return teamGitRootForCWDContext(context.Background(), cwd)
+}
+
+func teamGitRootForCWDContext(ctx context.Context, cwd string) string {
 	dir := strings.TrimSpace(cwd)
 	if dir == "" {
 		dir = howCwd()
@@ -83,7 +87,7 @@ func teamGitRootForCWD(cwd string) string {
 	if dir == "" {
 		return ""
 	}
-	if out, err := gitRun(dir, "rev-parse", "--show-toplevel"); err == nil {
+	if out, err := gitRunContext(ctx, dir, "rev-parse", "--show-toplevel"); err == nil {
 		return strings.TrimSpace(out)
 	}
 	return ""

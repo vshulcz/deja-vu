@@ -2942,7 +2942,7 @@ func hasDejaBenchBuildTag(src []byte) bool {
 	if idx := strings.Index(head, "\npackage "); idx >= 0 {
 		head = head[:idx]
 	}
-	for _, line := range strings.Split(head, "\n") {
+	for line := range strings.SplitSeq(head, "\n") {
 		if strings.TrimSpace(line) == "//go:build dejabench" {
 			return true
 		}

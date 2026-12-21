@@ -793,8 +793,8 @@ func TestTeamIndexQueryResultTotalBeforeLimit(t *testing.T) {
 			t.Fatal(appErr)
 		}
 	}
-	if err := EnsureTeamIndex(idxDir, true); err != nil {
-		t.Fatal(err)
+	if ensErr := EnsureTeamIndex(idxDir, true); ensErr != nil {
+		t.Fatal(ensErr)
 	}
 	res, err := QueryTeamCards(context.Background(), idxDir, TeamQueryOptions{
 		Scope:   query.ScopeTeam,

@@ -464,20 +464,20 @@ func TestSyncTeamStagesOnlyManagedPaths(t *testing.T) {
 	if err != nil {
 		t.Fatalf("InitTeam: %v", err)
 	}
-	if _, err := AppendEvent(ctx, &entry, Event{
+	if _, appErr := AppendEvent(ctx, &entry, Event{
 		ProjectKey: "github.com/acme/api",
 		Kind:       KindDecision,
 		Summary:    "Use explicit staging paths",
 		Status:     StatusVerified,
-	}, WriteOptions{Scrub: ScrubOptions{HomeDirs: []string{home}}}); err != nil {
-		t.Fatalf("AppendEvent: %v", err)
+	}, WriteOptions{Scrub: ScrubOptions{HomeDirs: []string{home}}}); appErr != nil {
+		t.Fatalf("AppendEvent: %v", appErr)
 	}
 	stray := filepath.Join(entry.LocalDir, "stray.tmp")
-	if err := os.WriteFile(stray, []byte("stray-noise\n"), 0o644); err != nil {
-		t.Fatal(err)
+	if writeErr := os.WriteFile(stray, []byte("stray-noise\n"), 0o644); writeErr != nil {
+		t.Fatal(writeErr)
 	}
-	if _, err := SyncTeam(ctx, &entry, SyncOptions{}); err != nil {
-		t.Fatalf("SyncTeam: %v", err)
+	if _, syncErr := SyncTeam(ctx, &entry, SyncOptions{}); syncErr != nil {
+		t.Fatalf("SyncTeam: %v", syncErr)
 	}
 	out, err := gitread.Command(ctx, "--git-dir", bareDir, "ls-tree", "-r", "--name-only", "HEAD").Output()
 	if err != nil {

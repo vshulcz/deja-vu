@@ -568,19 +568,19 @@ func TestTeamAlertReportsTotalBeforeLimit(t *testing.T) {
 	ctx := context.Background()
 	writeOpts := team.WriteOptions{Direct: true, Scrub: team.ScrubOptions{RepoRoot: repoDir, HomeDirs: []string{home}}}
 	for i := range 5 {
-		if _, err := team.AppendEvent(ctx, entry, team.Event{
+		if _, appErr := team.AppendEvent(ctx, entry, team.Event{
 			ProjectKey: "git.example.internal/acme/payments",
 			Kind:       team.KindDecision,
 			TS:         time.Now().UTC().Add(time.Duration(i) * time.Minute).Format(time.RFC3339),
 			Summary:    "Keep worker rule " + string(rune('A'+i)) + " bounded",
 			Status:     team.StatusVerified,
-		}, writeOpts); err != nil {
-			t.Fatal(err)
+		}, writeOpts); appErr != nil {
+			t.Fatal(appErr)
 		}
 	}
 	dir := index.DefaultDir()
-	if err := index.EnsureTeamIndex(dir, true); err != nil {
-		t.Fatal(err)
+	if idxErr := index.EnsureTeamIndex(dir, true); idxErr != nil {
+		t.Fatal(idxErr)
 	}
 	var served int
 	out, err := callMCPToolServed(dir, "deja", mustMarshal(t, map[string]any{

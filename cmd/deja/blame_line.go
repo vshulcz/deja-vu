@@ -189,7 +189,11 @@ func blameSpanKey(s string) string { return sources.WrittenLineKey(s) }
 // gitRun is one git call, bounded. git is optional for deja and a repository
 // can be enormous; a caller that cannot answer says nothing.
 func gitRun(dir string, args ...string) (string, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), blameGitTimeout)
+	return gitRunContext(context.Background(), dir, args...)
+}
+
+func gitRunContext(parent context.Context, dir string, args ...string) (string, error) {
+	ctx, cancel := context.WithTimeout(parent, blameGitTimeout)
 	defer cancel()
 	cmd := gitread.Command(ctx, append([]string{"-C", dir}, args...)...)
 	out, err := cmd.Output()
