@@ -208,6 +208,12 @@ func rulesFileFor(harness string) rulesFile {
 			root:   e.userDir(),
 			header: "---\nalwaysApply: true\n---\n\n",
 		}
+	}
+	return rulesFileForExtended(harness)
+}
+
+func rulesFileForExtended(harness string) rulesFile {
+	switch harness {
 	case "pi":
 		return piRules(sources.PiConfigDir())
 	case "omp", "gjc":

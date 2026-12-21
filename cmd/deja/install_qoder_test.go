@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -92,7 +93,7 @@ func TestQoderInstallTargets(t *testing.T) {
 				t.Fatal(err)
 			}
 			after, _ := os.ReadFile(filepath.Join(dir, "settings.json"))
-			if string(before) != string(after) || res.Action != "unchanged" {
+			if !bytes.Equal(before, after) || res.Action != "unchanged" {
 				t.Fatalf("re-install changed the file (action %q):\n%s\n---\n%s", res.Action, before, after)
 			}
 
