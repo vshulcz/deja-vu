@@ -1817,6 +1817,7 @@ func parseClaudeGenericFromOffset(path string, offset int64) ([]model.Session, e
 	commandAt := map[string][]int{}
 	editAt := map[string][]int{}
 	droppedEdits := map[int]bool{}
+	var pendingInlineEditSlots [][]int
 	forkedFrom := ""
 	err := scanJSONLFromOffset(path, offset, func(m map[string]any) {
 		typ, _ := m["type"].(string)
@@ -1891,11 +1892,24 @@ func parseClaudeGenericFromOffset(path string, offset int64) ([]model.Session, e
 				}
 			}
 			if IndexEdits() {
-				for _, e := range editItemsFromContent(msg["content"]) {
+				edits, inlineSeq := editItemsWithInlineFromContent(msg["content"])
+				base := len(s.Messages)
+				for _, e := range edits {
 					if e.ID != "" && e.ID != inlineToolID {
 						editAt[e.ID] = append(editAt[e.ID], len(s.Messages))
 					}
 					s.Messages = append(s.Messages, model.Message{Role: RoleEdit, Text: e.Text, Time: t})
+				}
+				for _, relIdxs := range inlineSeq {
+					if len(relIdxs) == 0 {
+						pendingInlineEditSlots = append(pendingInlineEditSlots, nil)
+						continue
+					}
+					slot := make([]int, len(relIdxs))
+					for i, r := range relIdxs {
+						slot[i] = base + r
+					}
+					pendingInlineEditSlots = append(pendingInlineEditSlots, slot)
 				}
 			}
 			if IndexWrites() {
@@ -1914,19 +1928,29 @@ func parseClaudeGenericFromOffset(path string, offset int64) ([]model.Session, e
 					s.Messages = append(s.Messages, model.Message{Role: RoleCommand, Text: cmd.Text, Time: t})
 				}
 			}
-			if IndexCommands() || len(editAt) > 0 {
+			if IndexCommands() || len(editAt) > 0 || len(pendingInlineEditSlots) > 0 {
 				// The same stamp the typed parser writes, from the same
 				// fields.
 				for _, res := range toolOutcomesFromContent(msg["content"]) {
-					if res.ID != inlineToolID {
-						if idxs, ok := editAt[res.ID]; ok {
+					if res.ID == inlineToolID {
+						if len(pendingInlineEditSlots) > 0 {
+							editSlot := pendingInlineEditSlots[0]
+							pendingInlineEditSlots = pendingInlineEditSlots[1:]
 							if res.IsError {
-								for _, idx := range idxs {
+								for _, idx := range editSlot {
 									droppedEdits[idx] = true
 								}
 							}
-							delete(editAt, res.ID)
 						}
+						continue
+					}
+					if idxs, ok := editAt[res.ID]; ok {
+						if res.IsError {
+							for _, idx := range idxs {
+								droppedEdits[idx] = true
+							}
+						}
+						delete(editAt, res.ID)
 					}
 					if !IndexCommands() {
 						continue
@@ -1938,6 +1962,9 @@ func parseClaudeGenericFromOffset(path string, offset int64) ([]model.Session, e
 					delete(commandAt, res.ID)
 				}
 			}
+		}
+		if role == "user" {
+			pendingInlineEditSlots = nil
 		}
 	})
 	if len(droppedEdits) > 0 {
@@ -2017,12 +2044,13 @@ func toolPathsFromContent(v any) string { return toolPathsIn(v, claudeDialect) }
 // editSpansFromContent is claudeEditSpans for the reference parser.
 func editSpansFromContent(v any) []string { return editSpansIn(v, claudeDialect) }
 
-func editItemsFromContent(v any) []claudeEditItem {
+func editItemsWithInlineFromContent(v any) ([]claudeEditItem, [][]int) {
 	items, ok := v.([]any)
 	if !ok {
-		return nil
+		return nil, nil
 	}
 	var out []claudeEditItem
+	var inlineSeq [][]int
 	for _, it := range items {
 		m, ok := it.(map[string]any)
 		if !ok {
@@ -2032,11 +2060,16 @@ func editItemsFromContent(v any) []claudeEditItem {
 			continue
 		}
 		id, _ := m["id"].(string)
+		var slot []int
 		for _, span := range editSpansIn([]any{m}, claudeDialect) {
+			slot = append(slot, len(out))
 			out = append(out, claudeEditItem{ID: id, Text: span})
 		}
+		if id == inlineToolID {
+			inlineSeq = append(inlineSeq, slot)
+		}
 	}
-	return out
+	return out, inlineSeq
 }
 
 // wroteRecordsFromContent is claudeWroteRecords for the reference parser: the

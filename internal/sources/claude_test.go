@@ -1721,4 +1721,50 @@ func TestClaudeFailedInlineEditIsDroppedFIFO(t *testing.T) {
 	if len(edits) != len(want) || edits[0] != want[0] {
 		t.Fatalf("RoleEdit = %q, want %q", edits, want)
 	}
+
+	// Incremental resume must return false when an inline tool_result error
+	// arrives after an earlier inline Edit.
+	head := strings.Join(lines[:2], "\n") + "\n"
+	tail := lines[2] + "\n" + lines[3] + "\n"
+	pResume := filepath.Join(dir, "inline-resume.jsonl")
+	if err := os.WriteFile(pResume, []byte(head+tail), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if claudeResumes(pResume, int64(len(head))) {
+		t.Errorf("claudeResumes = true after inline Edit error result, want false")
+	}
+
+	// JSON array blocks with id/tool_use_id == "inline" must drop failed edits
+	// identically in both ParseClaudeFile and parseClaudeGenericFromOffset.
+	arrLines := []string{
+		`{"type":"user","sessionId":"arr-inline","timestamp":"2026-10-01T10:00:00Z","message":{"role":"user","content":"edit"}}`,
+		`{"type":"assistant","sessionId":"arr-inline","timestamp":"2026-10-01T10:00:01Z","message":{"role":"assistant","content":[{"type":"tool_use","id":"inline","name":"Edit","input":{"file_path":"/w/main.go","old_string":"arr_failed_old","new_string":"arr_failed_new"}}]}}`,
+		`{"type":"user","sessionId":"arr-inline","timestamp":"2026-10-01T10:00:02Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"inline","is_error":true,"content":"String to replace not found"}]}}`,
+		`{"type":"assistant","sessionId":"arr-inline","timestamp":"2026-10-01T10:00:03Z","message":{"role":"assistant","content":[{"type":"tool_use","id":"inline","name":"Edit","input":{"file_path":"/w/main.go","old_string":"arr_ok_old","new_string":"arr_ok_new"}}]}}`,
+		`{"type":"user","sessionId":"arr-inline","timestamp":"2026-10-01T10:00:04Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"inline","is_error":false,"content":"updated"}]}}`,
+	}
+	arrPath := filepath.Join(dir, "arr-inline.jsonl")
+	if err := os.WriteFile(arrPath, []byte(strings.Join(arrLines, "\n")+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	typedSS, err := ParseClaudeFile(arrPath)
+	if err != nil || len(typedSS) != 1 {
+		t.Fatalf("ParseClaudeFile(arr): %v, %d", err, len(typedSS))
+	}
+	genSS, err := parseClaudeGenericFromOffset(arrPath, 0)
+	if err != nil || len(genSS) != 1 {
+		t.Fatalf("parseClaudeGenericFromOffset(arr): %v, %d", err, len(genSS))
+	}
+	if len(typedSS[0].Messages) != len(genSS[0].Messages) {
+		t.Fatalf("typed vs generic count = %d vs %d\ntyped=%+v\ngeneric=%+v", len(typedSS[0].Messages), len(genSS[0].Messages), typedSS[0].Messages, genSS[0].Messages)
+	}
+	var arrEdits []string
+	for _, m := range genSS[0].Messages {
+		if m.Role == RoleEdit {
+			arrEdits = append(arrEdits, m.Text)
+		}
+	}
+	if len(arrEdits) != 1 || arrEdits[0] != "/w/main.go\narr_ok_old" {
+		t.Fatalf("generic RoleEdit = %q, want [/w/main.go\\narr_ok_old]", arrEdits)
+	}
 }

@@ -156,28 +156,131 @@ func claudeExitResumes(path string, offset int64) bool {
 	}
 	made := map[string]bool{}
 	var failed []string
-	_ = scanJSONLHinted(path, offset, []byte(`"tool_`), func(m map[string]any) {
+	inlineDepth := 0
+	inlineFailedBefore := false
+	_ = scanJSONLHinted(path, offset, []byte("tool_"), func(m map[string]any) {
 		msg, _ := m["message"].(map[string]any)
-		items, _ := msg["content"].([]any)
-		for _, it := range items {
-			p, _ := it.(map[string]any)
+		for _, p := range claudeContentItemsFromAny(msg["content"]) {
 			switch p["type"] {
 			case "tool_use":
-				if id := str(p["id"]); id != "" {
+				id := str(p["id"])
+				if id == inlineToolID {
+					inlineDepth++
+				} else if id != "" {
 					made[id] = true
 				}
 			case "tool_result":
 				id := str(p["tool_use_id"])
+				bad, _ := p["is_error"].(bool)
+				if id == inlineToolID {
+					if inlineDepth > 0 {
+						inlineDepth--
+					} else if bad {
+						inlineFailedBefore = true
+					}
+					continue
+				}
 				if id == "" || made[id] {
 					continue
 				}
-				if bad, _ := p["is_error"].(bool); bad {
+				if bad {
 					failed = append(failed, id)
 				}
 			}
 		}
 	})
-	return !callBefore(path, offset, failed, claudeEditIDsInLine)
+	if callBefore(path, offset, failed, claudeEditIDsInLine) {
+		return false
+	}
+	if inlineFailedBefore && inlineEditBefore(path, offset) {
+		return false
+	}
+	return true
+}
+
+func claudeContentItemsFromAny(v any) []map[string]any {
+	if s, ok := v.(string); ok {
+		norm, ok := normalizeInlineClaudeText(s)
+		if !ok {
+			return nil
+		}
+		var p map[string]any
+		if json.Unmarshal(norm, &p) != nil {
+			return nil
+		}
+		return []map[string]any{p}
+	}
+	items, ok := v.([]any)
+	if !ok {
+		return nil
+	}
+	out := make([]map[string]any, 0, len(items))
+	for _, it := range items {
+		p, ok := it.(map[string]any)
+		if !ok {
+			continue
+		}
+		typ, _ := p["type"].(string)
+		if (typ == "" || typ == "text") && p["text"] != nil {
+			if txt, ok := p["text"].(string); ok && strings.Contains(txt, "[") {
+				if norm, ok := normalizeInlineClaudeText(txt); ok {
+					var np map[string]any
+					if json.Unmarshal(norm, &np) == nil {
+						out = append(out, np)
+						continue
+					}
+				}
+			}
+		}
+		out = append(out, p)
+	}
+	return out
+}
+
+func inlineEditBefore(path string, end int64) bool {
+	f, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	defer func() { _ = f.Close() }()
+	start := max(0, end-callWindow)
+	buf := make([]byte, end-start)
+	if _, err := f.ReadAt(buf, start); err != nil && err != io.EOF {
+		return false
+	}
+	needle := []byte("Edit")
+	for rest := buf; ; {
+		i := bytes.Index(rest, needle)
+		if i < 0 {
+			return false
+		}
+		from := bytes.LastIndexByte(rest[:i], '\n') + 1
+		to := len(rest)
+		if j := bytes.IndexByte(rest[i:], '\n'); j >= 0 {
+			to = i + j
+		}
+		if claudeHasInlineEditInLine(bytes.TrimPrefix(rest[from:to], []byte("\ufeff"))) {
+			return true
+		}
+		rest = rest[to:]
+	}
+}
+
+func claudeHasInlineEditInLine(line []byte) bool {
+	var v struct {
+		Message struct {
+			Content json.RawMessage `json:"content"`
+		} `json:"message"`
+	}
+	if json.Unmarshal(line, &v) != nil {
+		return false
+	}
+	for _, it := range claudeEditItemsIn(splitClaudeContent(v.Message.Content)) {
+		if it.ID == inlineToolID {
+			return true
+		}
+	}
+	return false
 }
 
 func claudeEditIDsInLine(line []byte) []string {
