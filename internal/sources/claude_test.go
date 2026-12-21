@@ -648,8 +648,8 @@ func TestParseClaudeInlineToolsAndThinking(t *testing.T) {
 		`{"type":"user","entrypoint":"cli","sessionId":"inline-1","timestamp":"2026-01-02T03:04:02Z","message":{"role":"user","content":"[tool_result] def handle():\n    return 1\n"}}`,
 		`{"type":"user","entrypoint":"cli","sessionId":"inline-1","timestamp":"2026-01-02T03:04:03Z","message":{"role":"user","content":"[tool_result] Exit code 1\nAssertionError: timeout"}}`,
 		`{"type":"assistant","sessionId":"inline-1","timestamp":"2026-01-02T03:04:04Z","message":{"role":"assistant","content":[{"type":"text","text":"[tool_use Edit] {\"file_path\":\"/workspace/app/pkg/handler.py\",\"old_string\":\"return 1\",\"new_string\":\"return 2\"}"},{"type":"text","text":"[tool_use Write] {\"file_path\":\"/workspace/app/pkg/helper.py\",\"content\":\"def ok_helper_value(): return 42\\n\"}"},{"type":"text","text":"Fixed the timeout in handler.py."}]}}`,
-		`{"type":"user","entrypoint":"cli","sessionId":"inline-1","timestamp":"2026-01-02T03:04:05Z","message":{"role":"user","content":"[tool_result] <tool_use_error>File does not exist</tool_use_error>"}}`,
-		`{"type":"user","entrypoint":"cli","sessionId":"inline-1","timestamp":"2026-01-02T03:04:06Z","message":{"role":"user","content":"[tool_result] File created"}}`,
+		`{"type":"user","entrypoint":"cli","sessionId":"inline-1","timestamp":"2026-01-02T03:04:05Z","message":{"role":"user","content":"[tool_result] File updated"}}`,
+		`{"type":"user","entrypoint":"cli","sessionId":"inline-1","timestamp":"2026-01-02T03:04:06Z","message":{"role":"user","content":"[tool_result] <tool_use_error>File does not exist</tool_use_error>"}}`,
 	}
 	path := filepath.Join(dir, "inline-1.jsonl")
 	if err := os.WriteFile(path, []byte(strings.Join(lines, "\n")+"\n"), 0o644); err != nil {
@@ -1662,6 +1662,13 @@ func TestClaudeFailedEditIsDroppedByToolID(t *testing.T) {
 	if err != nil || len(ss) != 1 {
 		t.Fatalf("ParseClaudeFile: %v, %d sessions", err, len(ss))
 	}
+	ref, err := parseClaudeGenericFromOffset(path, 0)
+	if err != nil || len(ref) != 1 {
+		t.Fatalf("parseClaudeGenericFromOffset: %v, %d sessions", err, len(ref))
+	}
+	if len(ss[0].Messages) != len(ref[0].Messages) {
+		t.Fatalf("typed vs generic message count = %d vs %d\ntyped=%+v\ngeneric=%+v", len(ss[0].Messages), len(ref[0].Messages), ss[0].Messages, ref[0].Messages)
+	}
 	var edits []string
 	for _, m := range ss[0].Messages {
 		if m.Role == RoleEdit {
@@ -1683,5 +1690,35 @@ func TestClaudeFailedEditIsDroppedByToolID(t *testing.T) {
 	}
 	if claudeResumes(p2, int64(len(head))) {
 		t.Errorf("claudeResumes = true when tail has is_error: true for an earlier Edit, want false")
+	}
+}
+
+func TestClaudeFailedInlineEditIsDroppedFIFO(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "inline.jsonl")
+	lines := []string{
+		`{"type":"user","entrypoint":"cli","sessionId":"inline-edit","timestamp":"2026-10-01T10:00:00Z","message":{"role":"user","content":"edit main.go"}}`,
+		`{"type":"assistant","sessionId":"inline-edit","timestamp":"2026-10-01T10:00:01Z","message":{"role":"assistant","content":[{"type":"text","text":"[tool_use Bash] {\"command\":\"go test ./...\"}"},{"type":"text","text":"[tool_use Edit] {\"file_path\":\"/w/main.go\",\"old_string\":\"inline_failed_old\",\"new_string\":\"inline_failed_new\"}"}]}}`,
+		`{"type":"user","entrypoint":"cli","sessionId":"inline-edit","timestamp":"2026-10-01T10:00:02Z","message":{"role":"user","content":"[tool_result] ok"}}`,
+		`{"type":"user","entrypoint":"cli","sessionId":"inline-edit","timestamp":"2026-10-01T10:00:03Z","message":{"role":"user","content":"[tool_result] <tool_use_error>String to replace not found</tool_use_error>"}}`,
+		`{"type":"assistant","sessionId":"inline-edit","timestamp":"2026-10-01T10:00:04Z","message":{"role":"assistant","content":[{"type":"text","text":"[tool_use Edit] {\"file_path\":\"/w/main.go\",\"old_string\":\"inline_ok_old\",\"new_string\":\"inline_ok_new\"}"}]}}`,
+		`{"type":"user","entrypoint":"cli","sessionId":"inline-edit","timestamp":"2026-10-01T10:00:05Z","message":{"role":"user","content":"[tool_result] The file /w/main.go has been updated."}}`,
+	}
+	if err := os.WriteFile(path, []byte(strings.Join(lines, "\n")+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ss, err := ParseClaudeFile(path)
+	if err != nil || len(ss) != 1 {
+		t.Fatalf("ParseClaudeFile: %v, %d sessions", err, len(ss))
+	}
+	var edits []string
+	for _, m := range ss[0].Messages {
+		if m.Role == RoleEdit {
+			edits = append(edits, m.Text)
+		}
+	}
+	want := []string{"/w/main.go\ninline_ok_old"}
+	if len(edits) != len(want) || edits[0] != want[0] {
+		t.Fatalf("RoleEdit = %q, want %q", edits, want)
 	}
 }

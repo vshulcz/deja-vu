@@ -1815,6 +1815,8 @@ func parseClaudeGenericFromOffset(path string, offset int64) ([]model.Session, e
 	// Where each Bash call's record landed, so the result that arrives in a
 	// later record can stamp its outcome onto it.
 	commandAt := map[string][]int{}
+	editAt := map[string][]int{}
+	droppedEdits := map[int]bool{}
 	forkedFrom := ""
 	err := scanJSONLFromOffset(path, offset, func(m map[string]any) {
 		typ, _ := m["type"].(string)
@@ -1889,8 +1891,11 @@ func parseClaudeGenericFromOffset(path string, offset int64) ([]model.Session, e
 				}
 			}
 			if IndexEdits() {
-				for _, e := range editSpansFromContent(msg["content"]) {
-					s.Messages = append(s.Messages, model.Message{Role: RoleEdit, Text: e, Time: t})
+				for _, e := range editItemsFromContent(msg["content"]) {
+					if e.ID != "" && e.ID != inlineToolID {
+						editAt[e.ID] = append(editAt[e.ID], len(s.Messages))
+					}
+					s.Messages = append(s.Messages, model.Message{Role: RoleEdit, Text: e.Text, Time: t})
 				}
 			}
 			if IndexWrites() {
@@ -1908,9 +1913,24 @@ func parseClaudeGenericFromOffset(path string, offset int64) ([]model.Session, e
 					}
 					s.Messages = append(s.Messages, model.Message{Role: RoleCommand, Text: cmd.Text, Time: t})
 				}
+			}
+			if IndexCommands() || len(editAt) > 0 {
 				// The same stamp the typed parser writes, from the same
 				// fields.
 				for _, res := range toolOutcomesFromContent(msg["content"]) {
+					if res.ID != inlineToolID {
+						if idxs, ok := editAt[res.ID]; ok {
+							if res.IsError {
+								for _, idx := range idxs {
+									droppedEdits[idx] = true
+								}
+							}
+							delete(editAt, res.ID)
+						}
+					}
+					if !IndexCommands() {
+						continue
+					}
 					if _, ok := commandAt[res.ID]; !ok || !res.Known {
 						continue
 					}
@@ -1920,6 +1940,15 @@ func parseClaudeGenericFromOffset(path string, offset int64) ([]model.Session, e
 			}
 		}
 	})
+	if len(droppedEdits) > 0 {
+		kept := s.Messages[:0]
+		for i, m := range s.Messages {
+			if !droppedEdits[i] {
+				kept = append(kept, m)
+			}
+		}
+		s.Messages = kept
+	}
 	if len(s.Messages) == 0 {
 		return nil, err
 	}
@@ -1988,6 +2017,28 @@ func toolPathsFromContent(v any) string { return toolPathsIn(v, claudeDialect) }
 // editSpansFromContent is claudeEditSpans for the reference parser.
 func editSpansFromContent(v any) []string { return editSpansIn(v, claudeDialect) }
 
+func editItemsFromContent(v any) []claudeEditItem {
+	items, ok := v.([]any)
+	if !ok {
+		return nil
+	}
+	var out []claudeEditItem
+	for _, it := range items {
+		m, ok := it.(map[string]any)
+		if !ok {
+			continue
+		}
+		if t, _ := m["type"].(string); t != "tool_use" {
+			continue
+		}
+		id, _ := m["id"].(string)
+		for _, span := range editSpansIn([]any{m}, claudeDialect) {
+			out = append(out, claudeEditItem{ID: id, Text: span})
+		}
+	}
+	return out
+}
+
 // wroteRecordsFromContent is claudeWroteRecords for the reference parser: the
 // written side of the same calls editSpansIn reads the replaced side of.
 func wroteRecordsFromContent(v any) []string { return wroteRecordsIn(v, claudeDialect) }
@@ -2021,7 +2072,9 @@ func toolOutcomesFromContent(v any) []claudeToolOutcome {
 			continue
 		}
 		bad, _ := m["is_error"].(bool)
-		out = append(out, claudeOutcome(id, bad, m["content"]))
+		res := claudeOutcome(id, bad, m["content"])
+		res.IsError = bad
+		out = append(out, res)
 	}
 	return out
 }
