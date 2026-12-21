@@ -61,6 +61,10 @@ type Options struct {
 	// names: the working directory's, whose worktrees each record their own
 	// (#3713). Set, it replaces Project in the filter; empty, nothing changes.
 	Projects []string
+	// PrimaryProjects holds the caller's exact-directory project names when
+	// Projects was expanded to include sibling clones sharing a Git remote, so
+	// score/recency ties prefer the current checkout (#6819).
+	PrimaryProjects []string `json:"-"`
 	// ExcludeSessions keeps sessions out by id, whatever they match. The agent
 	// surfaces set it to the sessions being written right now: a live transcript
 	// is indexed, so the best match for a question asked mid-session can be the

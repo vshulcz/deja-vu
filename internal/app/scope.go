@@ -25,6 +25,7 @@ type QueryScopeInput struct {
 	RespectGlobalEnv   bool
 	IncludeLiveLineage bool
 	LiveLineageCut     func(indexDir string) (map[string]bool, map[string]time.Time)
+	RemoteProjects     func(indexDir, remote string) []string
 	Activation         string
 }
 
@@ -36,6 +37,7 @@ type QueryScope struct {
 	Harness         string
 	Activation      string
 	Projects        []string
+	PrimaryProjects []string
 	ExcludeIDs      map[string]bool
 	ExcludeUpTo     map[string]time.Time
 	Global          bool
@@ -50,6 +52,11 @@ func appendUniqueScopeProject(dst []string, items ...string) []string {
 		dst = append(dst, item)
 	}
 	return dst
+}
+
+func anyExcludedProject(names []string) bool {
+	ex := sources.NewExcluder()
+	return slices.ContainsFunc(names, ex.Match)
 }
 
 func hasWindowsDrivePrefix(s string) bool {
@@ -186,11 +193,20 @@ func ResolveQueryScope(in QueryScopeInput) (QueryScope, error) {
 	global := in.AllProjects || (in.RespectGlobalEnv && project == "" && os.Getenv("DEJA_RECALL_GLOBAL") == "1")
 	var projectDir string
 	var projects []string
+	var primaryProjects []string
 	if !global {
 		if project != "" {
 			projectDir, projects = ResolveProjectInput(project, in.CWD)
 		} else {
 			projects = ProjectNamesForDir(in.CWD)
+			if len(projects) > 0 {
+				primaryProjects = slices.Clone(projects)
+				if in.IndexDir != "" && in.RemoteProjects != nil && !anyExcludedProject(primaryProjects) {
+					if rem := sources.RepoRemoteForDir(in.CWD); rem != "" {
+						projects = appendUniqueScopeProject(projects, in.RemoteProjects(in.IndexDir, rem)...)
+					}
+				}
+			}
 		}
 	}
 	scope := QueryScope{
@@ -200,6 +216,7 @@ func ResolveQueryScope(in QueryScopeInput) (QueryScope, error) {
 		Harness:         harness,
 		Activation:      in.Activation,
 		Projects:        projects,
+		PrimaryProjects: primaryProjects,
 		Global:          global,
 	}
 	if in.IncludeLiveLineage && in.IndexDir != "" && in.LiveLineageCut != nil {
@@ -234,6 +251,9 @@ func (s QueryScope) ApplyToSearch(o *search.Options) {
 	}
 	if len(s.Projects) > 0 {
 		o.Projects = slices.Clone(s.Projects)
+	}
+	if len(s.PrimaryProjects) > 0 {
+		o.PrimaryProjects = slices.Clone(s.PrimaryProjects)
 	}
 	if len(s.ExcludeIDs) > 0 {
 		o.ExcludeSessions = s.ExcludeIDs

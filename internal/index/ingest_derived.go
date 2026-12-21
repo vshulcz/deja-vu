@@ -30,6 +30,9 @@ func withKeptRow(row, kept SessionMeta, sameVersion bool) SessionMeta {
 	if row.Agent == "" {
 		row.Agent = kept.Agent
 	}
+	if row.Remote == "" {
+		row.Remote = kept.Remote
+	}
 	row.Model = kept.Model.Merge(row.Model)
 	row.Tokens = kept.Tokens.Clone()
 	row.ToolCalls, row.ToolErrors = maps.Clone(kept.ToolCalls), kept.ToolErrors
@@ -55,6 +58,9 @@ func carryAccumulatedFrom(dst *SessionMeta, old SessionMeta) {
 	}
 	if dst.Agent == "" {
 		dst.Agent = old.Agent
+	}
+	if dst.Remote == "" {
+		dst.Remote = old.Remote
 	}
 	dst.Model = old.Model.Merge(dst.Model)
 	dst.Tokens = old.Tokens.Add(dst.Tokens)
@@ -125,7 +131,7 @@ func textOf(s model.Session) sessionText {
 		NoText: !holdsText(s),
 		Kind:   s.Kind, Parent: s.Parent, Agent: s.Agent,
 		Model: s.Model.Clone(), Tokens: s.Tokens.Clone(), ToolCalls: maps.Clone(s.ToolCalls), ToolErrors: s.ToolErrors,
-		OrigID: s.OrigID, RemoteID: s.RemoteID, From: s.From, Lifecycle: s.Lifecycle, LifecycleNote: s.LifecycleNote, LifecycleAt: s.LifecycleAt,
+		OrigID: s.OrigID, RemoteID: s.RemoteID, From: s.From, Remote: s.Remote, Lifecycle: s.Lifecycle, LifecycleNote: s.LifecycleNote, LifecycleAt: s.LifecycleAt,
 	}}
 }
 

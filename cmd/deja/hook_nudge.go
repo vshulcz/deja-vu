@@ -417,7 +417,7 @@ func promptFileBriefLineIn(dir, cwd, asked string, seen, skip map[string]bool) (
 		}
 		return hookRepoTree("", cwd)
 	})
-	projects := sync.OnceValue(func() []string { return cachedProjectNameCandidates(cwd) })
+	projects := sync.OnceValue(func() []string { return hookProjectCandidates(dir, cwd) })
 	pol := policy.Load()
 	seenFiles := map[string]bool{}
 	var docFallbackLine string

@@ -56,6 +56,7 @@ func appendSessionMeta(dst []byte, m SessionMeta) ([]byte, error) {
 	dst = appendStrSlice(dst, m.Rules)
 	dst = appendStrSlice(dst, m.Revokes)
 	dst = appendStrSlice(dst, m.Planted)
+	dst = appendStr(dst, m.Remote)
 	return dst, nil
 }
 
@@ -185,6 +186,12 @@ func decodeSessionMetaExact(b []byte) (SessionMeta, error) {
 	}
 	if m.Planted, err = r.strSlice(); err != nil {
 		return m, err
+	}
+	// Remote is optional trailing metadata so onDiskFormat stays 3 (#6819).
+	if len(r.b) > 0 {
+		if m.Remote, err = r.str(); err != nil {
+			return m, err
+		}
 	}
 	if len(r.b) != 0 {
 		return m, fmt.Errorf("trailing %d bytes", len(r.b))

@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -477,7 +478,8 @@ func handoffSource(dir, prefix string) (model.Session, error) {
 	// Newest of the withheld ones, so the pick can say it is not the latest
 	// work in this project rather than handing over older work in silence.
 	var hiddenNewest time.Time
-	for _, name := range digest.ProjectNameCandidates(cwd) {
+	primary, candidates := handoffProjectCandidates(dir, cwd, policy.ActivationSearch)
+	for _, name := range candidates {
 		// More than the three handed on: notes are skipped below, and a few
 		// `deja remember` calls in a row outnumbered them.
 		ss, err := index.RecentInProject(dir, name, 10)
@@ -522,7 +524,8 @@ func handoffSource(dir, prefix string) (model.Session, error) {
 			continue
 		}
 		distinct[kept[0].Key()] = true
-		if kept[0].Updated.After(newest.Updated) {
+		if newest.ID == "" || kept[0].Updated.After(newest.Updated) ||
+			(kept[0].Updated.Equal(newest.Updated) && projectMatchesAnyStrict(kept[0].Project, primary) && !projectMatchesAnyStrict(newest.Project, primary)) {
 			newest = kept[0]
 		}
 	}
@@ -544,6 +547,57 @@ func handoffSource(dir, prefix string) (model.Session, error) {
 		fmt.Fprintf(os.Stderr, "deja: %d different sessions match this directory's project names — picked the newest; pass an id-prefix to choose (see `deja last`)\n", len(distinct))
 	}
 	return newest, nil
+}
+
+func handoffProjectCandidates(dir, cwd, activation string) (primary, all []string) {
+	primary = digest.ProjectNameCandidates(cwd)
+	if len(primary) == 0 || dir == "" || !index.HasManifest(dir) || !index.IsCurrentVersion(dir) {
+		return primary, primary
+	}
+	ex := sources.NewExcluder()
+	pol := policy.Load()
+	if pol.Ignored(cwd, "") {
+		return primary, primary
+	}
+	for _, p := range primary {
+		if ex.Match(p) || pol.Ignored(cwd, p) || !pol.Allows(activation, p) {
+			return primary, primary
+		}
+	}
+	rem := sources.RepoRemoteForDir(cwd)
+	if rem == "" {
+		return primary, primary
+	}
+	extra := index.ProjectsForRemote(dir, rem)
+	if len(extra) == 0 {
+		return primary, primary
+	}
+	all = slices.Clone(primary)
+	for _, p := range extra {
+		if p == "" || slices.Contains(all, p) || ex.Match(p) || !pol.Allows(activation, p) {
+			continue
+		}
+		all = append(all, p)
+	}
+	return primary, all
+}
+
+func projectMatchesAnyStrict(project string, candidates []string) bool {
+	for _, c := range candidates {
+		if index.ProjectInScopeStrict(project, c) {
+			return true
+		}
+	}
+	return false
+}
+
+func handoffMetaTieBreaks(cand, cur index.SessionMeta, primary []string) bool {
+	candPrimary := projectMatchesAnyStrict(cand.Project, primary)
+	curPrimary := projectMatchesAnyStrict(cur.Project, primary)
+	if candPrimary != curPrimary {
+		return candPrimary
+	}
+	return cand.ID > cur.ID
 }
 
 // handoffCommand maps a target agent to the argv that opens it with an

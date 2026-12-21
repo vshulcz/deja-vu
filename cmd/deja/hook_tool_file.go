@@ -219,10 +219,10 @@ func computeFileHookProjectNames(dir, cwd, path string) ([]string, bool) {
 		fileRepoRoot = sources.RepoRoot(filepath.Dir(filepath.Clean(path)))
 	}
 	if fileRepoRoot != "" && safeScanRoot(cwd) == "" {
-		names := digest.ProjectNameCandidates(fileRepoRoot)
+		names := hookProjectCandidates(dir, fileRepoRoot)
 		return names, len(names) > 0
 	}
-	names := digest.ProjectNameCandidates(cwd)
+	names := hookProjectCandidates(dir, cwd)
 	if filepath.IsAbs(path) && cwd != "" && safeScanRoot(cwd) != "" {
 		names = appendSubdirProjectCandidates(names, filepath.Clean(cwd), filepath.Clean(path), fileRepoRoot)
 	}
@@ -314,7 +314,7 @@ func turn0FileGuardrail(dir, cwd, path string, inScope []index.SessionMeta, skip
 	}
 	pol := policy.Load()
 	_, fileSymbols := fileHookSymbols(cwd, path, "")
-	projects := func() []string { return digest.ProjectNameCandidates(cwd) }
+	projects := func() []string { return hookProjectCandidates(dir, cwd) }
 	self := func(m index.SessionMeta, _ string) bool {
 		return skip != nil && skip[m.ID]
 	}

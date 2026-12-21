@@ -18,7 +18,6 @@ import (
 	"time"
 
 	"github.com/vshulcz/deja-vu/internal/atomicfile"
-	"github.com/vshulcz/deja-vu/internal/digest"
 	"github.com/vshulcz/deja-vu/internal/hookengine"
 	"github.com/vshulcz/deja-vu/internal/index"
 	"github.com/vshulcz/deja-vu/internal/model"
@@ -1206,7 +1205,7 @@ func limitHandoffTip(dir, cwd string, self []string, starting func() string) str
 	// the project cost 265 ms of a session start on a real store, for a note
 	// that almost never applies.
 	since := time.Now().Add(-limitHandoffWindow)
-	metas, err := index.RecentProjectMetasUnder(dir, digest.ProjectNameCandidates(cwd), cwd, since, 12)
+	metas, err := index.RecentProjectMetasUnder(dir, hookProjectCandidates(dir, cwd), cwd, since, 12)
 	if err != nil || len(metas) == 0 {
 		return ""
 	}

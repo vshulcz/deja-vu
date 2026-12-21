@@ -132,7 +132,7 @@ func sessionReceivedStartDigest(dir, sessionID string) bool {
 }
 
 func loadBranchContinuityCandidates(dir, cwd string) []model.Session {
-	candidates := digest.ProjectNameCandidates(cwd)
+	candidates := hookProjectCandidates(dir, cwd)
 	if dir == "" || len(candidates) == 0 {
 		return nil
 	}

@@ -38,6 +38,7 @@ type gobSessionMeta struct {
 	ToolErrors    int
 	Opening       uint64
 	From          string
+	Remote        string
 	Lifecycle     string
 	LifecycleNote string
 	LifecycleAt   string
@@ -83,6 +84,7 @@ func (m SessionMeta) toGob() gobSessionMeta {
 		ToolErrors:    m.ToolErrors,
 		Opening:       m.Opening,
 		From:          m.From,
+		Remote:        m.Remote,
 		Lifecycle:     m.Lifecycle,
 		LifecycleNote: m.LifecycleNote,
 		LifecycleAt:   m.LifecycleAt,
@@ -124,6 +126,7 @@ func (g gobSessionMeta) toSessionMeta() SessionMeta {
 		ToolCalls:     g.ToolCalls,
 		ToolErrors:    g.ToolErrors,
 		From:          g.From,
+		Remote:        g.Remote,
 		Lifecycle:     g.Lifecycle,
 		LifecycleNote: g.LifecycleNote,
 		LifecycleAt:   g.LifecycleAt,

@@ -68,6 +68,7 @@ func TestSessionsBinCodecAndMetaEdges(t *testing.T) {
 		ToolCalls:     map[string]int{"b": 400},
 		ToolErrors:    400,
 		From:          "peer",
+		Remote:        "github.com/acme/widget",
 		Lifecycle:     "active",
 		LifecycleNote: "note",
 		LifecycleAt:   "now",
@@ -95,8 +96,22 @@ func TestSessionsBinCodecAndMetaEdges(t *testing.T) {
 	if err != nil {
 		t.Fatalf("appendSessionMeta: %v", err)
 	}
+	noRemote := full
+	noRemote.Remote = ""
+	rawNoRemote, err := appendSessionMeta(nil, noRemote)
+	if err != nil {
+		t.Fatalf("appendSessionMeta(noRemote): %v", err)
+	}
+	pre119Len := len(rawNoRemote) - 1
 	for cut := range raw {
-		if _, dErr := decodeSessionMetaExact(raw[:cut]); dErr == nil {
+		got, dErr := decodeSessionMetaExact(raw[:cut])
+		if cut == pre119Len {
+			if dErr != nil || got.Remote != "" {
+				t.Fatalf("decodeSessionMetaExact(pre-119 raw[:%d]) = (%q, %v), want (\"\", nil)", cut, got.Remote, dErr)
+			}
+			continue
+		}
+		if dErr == nil {
 			t.Fatalf("decodeSessionMetaExact(raw[:%d]) succeeded unexpectedly", cut)
 		}
 	}

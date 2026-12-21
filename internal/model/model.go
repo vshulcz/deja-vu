@@ -200,6 +200,10 @@ type Session struct {
 	// Empty for local work and for batches written by a deja that did not
 	// stamp an origin.
 	From string `json:"from,omitempty"`
+	// Remote is the canonical normalized Git remote URL for the session's
+	// repository (e.g. "github.com/acme/widget"), used to connect clones
+	// checked out under different folder names (#6819).
+	Remote string `json:"remote,omitempty"`
 	// Lifecycle carries the state of a promoted note that arrived by sync: the
 	// states live in the other machine's notes.jsonl, which never travels
 	// (#975).

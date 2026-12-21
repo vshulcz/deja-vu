@@ -89,20 +89,77 @@ func RecentMatchingCounted(dir string, n int, o query.Options) ([]model.Session,
 	// every ranked surface filtered it out (#2541).
 	out = ignoredByPolicy(out)
 	total := len(out)
-	return newestN(out, n), total, nil
+	return newestNWithPrimary(out, n, o.PrimaryProjects), total, nil
+}
+
+// ProjectsForRemote returns sorted distinct project names whose indexed
+// sessions share canonical remote, excluding repo-origin entries, excluded
+// harnesses/projects, and policy-ignored sessions (#6819).
+func ProjectsForRemote(dir, remote string) []string {
+	remote = strings.TrimSpace(remote)
+	if remote == "" {
+		return nil
+	}
+	if dir == "" {
+		dir = DefaultDir()
+	}
+	unlock, ok, err := tryLockDir(dir)
+	if err != nil {
+		return nil
+	}
+	if ok {
+		defer unlock()
+	}
+	m, err := readVisibleManifest(dir)
+	if err != nil {
+		return nil
+	}
+	pol, excluded := metaIgnoredOrExcludedLoad()
+	ex := sources.NewExcluder()
+	seen := make(map[string]bool)
+	var out []string
+	for _, meta := range m.Sessions {
+		if meta.Remote != remote || meta.Project == "" || strings.HasPrefix(meta.Project, model.RepoOriginPrefix) {
+			continue
+		}
+		if metaIgnoredOrExcluded(pol, excluded, meta) || ex.Match(meta.Project) {
+			continue
+		}
+		if seen[meta.Project] {
+			continue
+		}
+		seen[meta.Project] = true
+		out = append(out, meta.Project)
+	}
+	slices.Sort(out)
+	return out
 }
 
 // newestN orders sessions newest first and keeps the first n, or all of them
-// for n <= 0. The screen's home list asks for 60 of 27k on a large history:
-// sorting all of them to keep the top cost ~18 ms of every tab switch, so a
-// bounded list holds the newest n seen so far and most sessions are turned
-// away with one comparison against its oldest.
+// for n <= 0.
 func newestN(ss []model.Session, n int) []model.Session {
+	return newestNWithPrimary(ss, n, nil)
+}
+
+// newestNWithPrimary is newestN, preferring sessions matching primary on
+// equal Updated timestamps so an exact-project checkout wins ties over a
+// remote-only sibling clone (#6819).
+func newestNWithPrimary(ss []model.Session, n int, primary []string) []model.Session {
+	better := func(a, b model.Session) bool {
+		if a.Updated.Equal(b.Updated) && len(primary) > 0 {
+			pa := query.ProjectAnyMatches(a.Project, a.From, primary)
+			pb := query.ProjectAnyMatches(b.Project, b.From, primary)
+			if pa != pb {
+				return pa
+			}
+		}
+		return newestFirstSession(a, b)
+	}
 	cmp := func(a, b model.Session) int {
-		if newestFirstSession(a, b) {
+		if better(a, b) {
 			return -1
 		}
-		if newestFirstSession(b, a) {
+		if better(b, a) {
 			return 1
 		}
 		return 0
@@ -116,7 +173,7 @@ func newestN(ss []model.Session, n int) []model.Session {
 	}
 	top := make([]model.Session, 0, n)
 	for _, s := range ss {
-		if len(top) == n && !newestFirstSession(s, top[n-1]) {
+		if len(top) == n && !better(s, top[n-1]) {
 			continue
 		}
 		i, _ := slices.BinarySearchFunc(top, s, cmp)

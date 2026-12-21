@@ -155,7 +155,8 @@ func askedHandoffSource(dir string, ask digest.HandoffAsk, cwd string, self map[
 	}
 	metas, _ := index.AllMetaShared(dir)
 	var newestMeta index.SessionMeta
-	for _, name := range digest.ProjectNameCandidates(cwd) {
+	primary, candidates := handoffProjectCandidates(dir, cwd, policy.ActivationAuto)
+	for _, name := range candidates {
 		for _, m := range metas {
 			if !isHandoverMeta(m) || m.Harness != ask.Harness || self[m.ID] || !index.ProjectInScopeStrict(m.Project, name) {
 				continue
@@ -163,7 +164,8 @@ func askedHandoffSource(dir string, ask digest.HandoffAsk, cwd string, self map[
 			if !metaVisible(pol, policy.ActivationAuto, m) {
 				continue
 			}
-			if newestMeta.ID == "" || m.Updated.After(newestMeta.Updated) || (m.Updated.Equal(newestMeta.Updated) && m.ID > newestMeta.ID) {
+			if newestMeta.ID == "" || m.Updated.After(newestMeta.Updated) ||
+				(m.Updated.Equal(newestMeta.Updated) && handoffMetaTieBreaks(m, newestMeta, primary)) {
 				newestMeta = m
 			}
 		}

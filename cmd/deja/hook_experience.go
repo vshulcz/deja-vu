@@ -166,10 +166,17 @@ var (
 )
 
 func experienceAllowedProjects(cwd string, pol policy.Policy) []string {
+	return filterAllowedExperienceProjects(digest.ProjectNameCandidates(cwd), cwd, pol)
+}
+
+func experienceAllowedProjectsIn(dir, cwd string, pol policy.Policy) []string {
+	return filterAllowedExperienceProjects(hookProjectCandidates(dir, cwd), cwd, pol)
+}
+
+func filterAllowedExperienceProjects(cands []string, cwd string, pol policy.Policy) []string {
 	if strings.TrimSpace(cwd) == "" {
 		return nil
 	}
-	cands := digest.ProjectNameCandidates(cwd)
 	out := make([]string, 0, len(cands))
 	seen := make(map[string]bool, len(cands))
 	for _, p := range cands {
@@ -189,7 +196,7 @@ func experienceItemsForCWD(dir, cwd string, pol policy.Policy, persist bool) []i
 	if dir == "" || !planIndexReady(dir) {
 		return nil
 	}
-	projs := experienceAllowedProjects(cwd, pol)
+	projs := experienceAllowedProjectsIn(dir, cwd, pol)
 	if len(projs) == 0 {
 		return nil
 	}
@@ -336,7 +343,7 @@ func planExperienceFindings(dir, cwd, plan string, pol policy.Policy, projects [
 	}
 	cands := projects
 	if len(cands) == 0 {
-		cands = digest.ProjectNameCandidates(cwd)
+		cands = hookProjectCandidates(dir, cwd)
 	}
 	allowed := make([]string, 0, len(cands))
 	for _, p := range cands {

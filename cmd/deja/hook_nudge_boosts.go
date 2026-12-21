@@ -950,7 +950,7 @@ func fixPairTargetBoost(dir, cwd, asked string, skip map[string]bool) (map[strin
 		return nil, nil
 	}
 	pol := policy.Load()
-	projNames := cachedProjectNameCandidates(cwd)
+	projNames := hookProjectCandidates(dir, cwd)
 	type fixDoc struct {
 		rel     string
 		sessID  string
@@ -1095,7 +1095,7 @@ func bm25SessionTouchedBoost(dir, cwd, asked string, skip map[string]bool) (map[
 		return nil, nil
 	}
 	pol := policy.Load()
-	rawProjects := cachedProjectNameCandidates(cwd)
+	rawProjects := hookProjectCandidates(dir, cwd)
 	projNames := make([]string, 0, len(rawProjects))
 	for _, p := range rawProjects {
 		if pol.Allows(policy.ActivationAuto, p) {

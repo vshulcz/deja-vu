@@ -114,6 +114,7 @@ func switchedLoad(f func() []model.Session) func() []model.Session {
 func applyReadSwitches(ss []model.Session) []model.Session {
 	for i := range ss {
 		resolveFallbackProject(&ss[i])
+		resolveSessionRemote(&ss[i])
 	}
 	return ApplySubagentSwitch(ApplyParseSwitches(ss))
 }

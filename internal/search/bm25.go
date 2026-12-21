@@ -11,9 +11,14 @@ import (
 
 	"github.com/vshulcz/deja-vu/internal/cjkfold"
 	"github.com/vshulcz/deja-vu/internal/model"
+	"github.com/vshulcz/deja-vu/internal/query"
 )
 
 func scoreBM25At(documents []bm25Document, df []int, corpusDocuments int, avgLength float64, queryTokenCount int, worn map[string]int, now time.Time) []Hit {
+	return scoreBM25AtWithPrimary(documents, df, corpusDocuments, avgLength, queryTokenCount, worn, now, nil)
+}
+
+func scoreBM25AtWithPrimary(documents []bm25Document, df []int, corpusDocuments int, avgLength float64, queryTokenCount int, worn map[string]int, now time.Time, primary []string) []Hit {
 	emptyQuery := queryTokenCount == 0
 	hits := make([]Hit, 0, len(documents))
 	for _, doc := range documents {
@@ -93,14 +98,25 @@ func scoreBM25At(documents []bm25Document, df []int, corpusDocuments int, avgLen
 		doc.hit.Score = score
 		hits = append(hits, doc.hit)
 	}
-	sortHits(hits)
+	sortHitsWithPrimary(hits, primary)
 	return hits
 }
 
 // sortHits orders a ranked result set.
 func sortHits(hits []Hit) {
+	sortHitsWithPrimary(hits, nil)
+}
+
+func sortHitsWithPrimary(hits []Hit, primary []string) {
 	sort.Slice(hits, func(i, j int) bool {
 		if hits[i].Score == hits[j].Score {
+			if len(primary) > 0 {
+				pi := query.ProjectAnyMatches(hits[i].Session.Project, hits[i].Session.From, primary)
+				pj := query.ProjectAnyMatches(hits[j].Session.Project, hits[j].Session.From, primary)
+				if pi != pj {
+					return pi
+				}
+			}
 			if hits[i].Session.Updated.Equal(hits[j].Session.Updated) {
 				// Same evidence, same moment: prefer this machine's own work.
 				// The tie used to fall to the id, and "imported-…" sorts ahead

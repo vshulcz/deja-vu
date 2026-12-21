@@ -264,6 +264,10 @@ type SessionMeta struct {
 	// written before it existed decodes with it empty, and a batch from an
 	// older deja carries no origin, so both degrade to what they said before.
 	From string `json:",omitempty"`
+	// Remote is the canonical normalized Git remote URL for the session's
+	// repository (e.g. "github.com/acme/widget"), used to connect clones
+	// checked out under different folder names (#6819).
+	Remote string `json:",omitempty"`
 	// Lifecycle is the state of a promoted note that arrived by sync. The
 	// local states live in notes.jsonl, which the other machine does not have,
 	// so a decision retracted there read as accepted here (#975).

@@ -62,7 +62,7 @@ func countLeafStructFields(t reflect.Type) int {
 }
 
 func TestSessionsBinRoundTripAllFields(t *testing.T) {
-	if got := countLeafStructFields(reflect.TypeFor[SessionMeta]()); got != 41 {
+	if got := countLeafStructFields(reflect.TypeFor[SessionMeta]()); got != 42 {
 		t.Fatalf("SessionMeta has %d leaf fields; update binary catalog codec and this test", got)
 	}
 
@@ -83,6 +83,7 @@ func TestSessionsBinRoundTripAllFields(t *testing.T) {
 			Model:     &model.Model{Provider: "anthropic", ID: "claude-sonnet-4"},
 			Tokens:    &model.Tokens{Input: 1200, Output: 350, Reasoning: 90, CacheRead: 800},
 			ToolCalls: map[string]int{"bash": 3, "read_file": 7}, ToolErrors: 2, From: "handoff:prior-1",
+			Remote:    "github.com/acme/widget",
 			Lifecycle: "active", LifecycleNote: "ready for review", LifecycleAt: "2026-06-15T11:45:00Z",
 			NoText: true,
 			SessionWatermark: SessionWatermark{

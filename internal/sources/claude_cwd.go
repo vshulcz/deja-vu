@@ -210,9 +210,12 @@ func cwdProjectName(cwd string) string {
 		cwd = p
 	}
 	if name, ok := ProjectAliasFor(cwd); ok {
+		noteObservedProjectRepo(name, cwd)
 		return name
 	}
-	return plainCWDProjectName(cwd)
+	name := plainCWDProjectName(cwd)
+	noteObservedProjectRepo(name, cwd)
+	return name
 }
 
 // plainCWDProjectName is cwdProjectName without the alias file.
