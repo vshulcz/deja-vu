@@ -375,10 +375,44 @@ func hookRefreshClaimHeld(now time.Time, claim warmupClaim, parsed bool, modTime
 	return within(now.Sub(modTime), 2*time.Minute)
 }
 
+// hookRefreshCooldown suppresses back-to-back detached refreshes for the same
+// project after one finishes, including projects with an empty digest.
+const hookRefreshCooldown = hookDigestTTL
+
+func hookRefreshDonePath(dir, cwd string) string {
+	return hookCachePath(dir, cwd) + ".done"
+}
+
+func hookRefreshCompletedRecently(dir, cwd string, now time.Time) bool {
+	b, err := os.ReadFile(hookRefreshDonePath(dir, cwd))
+	if err != nil {
+		return false
+	}
+	ns, err := strconv.ParseInt(strings.TrimSpace(string(b)), 10, 64)
+	if err != nil {
+		return false
+	}
+	return within(now.Sub(time.Unix(0, ns)), hookRefreshCooldown)
+}
+
+func recordHookRefreshDone(dir, cwd string, now time.Time) {
+	if inReadOnlyEval() {
+		return
+	}
+	p := hookRefreshDonePath(dir, cwd)
+	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+		return
+	}
+	_ = atomicfile.Write(p, []byte(strconv.FormatInt(now.UnixNano(), 10)+"\n"), 0o600)
+}
+
 // requestHookRefresh spawns a detached `deja hook-refresh` for cwd; a
 // same-named sentinel prevents stampedes. Best effort by design.
 func requestHookRefresh(dir, cwd string) {
 	if os.Getenv("DEJA_HOOK_REFRESH") != "" || inReadOnlyEval() {
+		return
+	}
+	if hookRefreshCompletedRecently(dir, cwd, time.Now()) {
 		return
 	}
 	sentinel := hookCachePath(dir, cwd) + ".refreshing"
@@ -457,6 +491,7 @@ func runHookRefresh(dir string) {
 	}
 	loadRepoSymbolMapTo(dir, cwd)
 	writeHookCacheEntry(dir, cwd, hookDigestEntryFor(dir, ""))
+	recordHookRefreshDone(dir, cwd, time.Now())
 }
 
 // hookDigestResultFor is hookDigestResult for a caller that was told which

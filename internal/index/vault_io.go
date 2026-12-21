@@ -262,7 +262,7 @@ func isVaultInfraFile(name string) bool {
 		return true
 	}
 	switch name {
-	case "vault.json", ".usage.jsonl", "vault.usage.jsonl", "tombstones", appendPendingFile, scrubPendingFile:
+	case "vault.json", ".usage.jsonl", "vault.usage.jsonl", "tombstones", appendPendingFile, scrubPendingFile, keepFreshStampFile:
 		return true
 	}
 	return false
@@ -331,7 +331,7 @@ func migrateIndexTopEntries(canon, stageDir string, dek []byte) error {
 	for _, e := range entries {
 		name := e.Name()
 		if name == "manifest.gob" || name == "records.bin" || name == "buckets" ||
-			name == recordOffsetsFile || name == frictionTextsFile || isTempIndexArtifact(name) {
+			name == recordOffsetsFile || name == frictionTextsFile || name == keepFreshStampFile || isTempIndexArtifact(name) {
 			continue
 		}
 		src := filepath.Join(canon, name)

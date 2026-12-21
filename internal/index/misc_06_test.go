@@ -2634,6 +2634,75 @@ func TestKeepFreshSlowCheckDoesNotStarveLockTakers(t *testing.T) {
 	})
 }
 
+func TestKeepFreshSharesCheckStampAcrossKeepers(t *testing.T) {
+	dir, path := keepFreshStore(t)
+	stop1 := KeepFresh(dir, time.Hour, nil, io.Discard)
+	k1 := keptFresh(dir)
+	waitUntil(t, "keeper 1 first check", k1.checkedOnce)
+	stop1()
+
+	before := indexedBytes(t, dir)
+	writeLines(t, path, claudeLine("s1", "2026-01-01T00:01:00Z", "heron lantern"), claudeLine("s1", "2026-01-01T00:02:00Z", "quartz meadow"))
+
+	var stale2 atomic.Int32
+	stop2 := KeepFresh(dir, time.Hour, func() { stale2.Add(1) }, io.Discard)
+	defer stop2()
+	k2 := keptFresh(dir)
+	waitUntil(t, "keeper 2 first check", k2.checkedOnce)
+	if got := indexedBytes(t, dir); got != before {
+		t.Fatalf("keeper 2 walked despite fresh check stamp: %d -> %d bytes", before, got)
+	}
+	if n := stale2.Load(); n != 0 {
+		t.Fatalf("keeper 2 fired onStale %d times on fresh stamp", n)
+	}
+
+	// Explicit kick ignores the fresh stamp and absorbs the append.
+	kickKeeper(k2)
+	if got := indexedBytes(t, dir); got <= before {
+		t.Fatalf("explicit kick did not absorb append: %d -> %d bytes", before, got)
+	}
+
+	// A stale verdict written by keeper 2 is adopted by keeper 3 without re-firing onStale.
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	kickKeeper(k2)
+	if n := stale2.Load(); n != 1 {
+		t.Fatalf("keeper 2 fired onStale %d times after removal, want 1", n)
+	}
+	stop2()
+
+	var stale3 atomic.Int32
+	stop3 := KeepFresh(dir, time.Hour, func() { stale3.Add(1) }, io.Discard)
+	defer stop3()
+	k3 := keptFresh(dir)
+	waitUntil(t, "keeper 3 first check", k3.checkedOnce)
+	if n := stale3.Load(); n != 0 {
+		t.Fatalf("keeper 3 re-fired onStale %d times on fresh stale stamp, want 0", n)
+	}
+	c, err := EnsureForSearchCoverage(dir, query.Options{All: true}, io.Discard)
+	if err != nil || !c.Stale {
+		t.Fatalf("keeper 3 coverage after adopting stale stamp: %+v err=%v", c, err)
+	}
+	stop3()
+
+	// An expired stamp lets the next keeper walk again.
+	stampPath := filepath.Join(dir, "keepfresh.stamp")
+	oldStamp := Stamp(dir)
+	oldLine := fmt.Sprintf("%d 0 0 0 %s\n", time.Now().Add(-2*time.Hour).UnixNano(), oldStamp)
+	if err := os.WriteFile(stampPath, []byte(oldLine), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var stale4 atomic.Int32
+	stop4 := KeepFresh(dir, time.Hour, func() { stale4.Add(1) }, io.Discard)
+	defer stop4()
+	k4 := keptFresh(dir)
+	waitUntil(t, "keeper 4 first check", k4.checkedOnce)
+	if n := stale4.Load(); n != 1 {
+		t.Fatalf("keeper 4 did not re-walk after expired stamp: onStale=%d, want 1", n)
+	}
+}
+
 // A search in the same process holds the lock while it reads. The keeper
 // waits it out rather than taking it for a build and calling the index stale.
 func TestKeepFreshWaitsOutASearchHoldingTheLock(t *testing.T) {
@@ -2666,7 +2735,7 @@ func TestKeepFreshWaitsOutASearchHoldingTheLock(t *testing.T) {
 	if err2 != nil || !ok2 {
 		t.Fatalf("lock: ok=%v err=%v", ok2, err2)
 	}
-	k.check(func() { handed.Add(1) }, io.Discard, false)
+	k.check(func() { handed.Add(1) }, io.Discard, checkKick)
 	unlock2()
 	if s, err := EnsureForSearchStale(dir, query.Options{All: true}, io.Discard); err != nil || s {
 		t.Fatalf("a build in flight left a stale verdict behind: stale=%v err=%v", s, err)

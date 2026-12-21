@@ -3,7 +3,9 @@ package main
 import (
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strconv"
 	"testing"
 	"time"
 
@@ -57,5 +59,44 @@ func TestHookRefreshDoesNotWaitForAHeldIndexLock(t *testing.T) {
 				t.Fatalf("a busy hook-refresh removed its sentinel: %v", err)
 			}
 		})
+	}
+}
+
+func TestHookRefreshCooldownSuppressesImmediateRespawn(t *testing.T) {
+	tmp := hermeticEnv(t)
+	repo := filepath.Join(tmp, "repo")
+	if err := os.MkdirAll(filepath.Join(repo, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(tmp, "index.db")
+	t.Setenv("DEJA_HOOK_REFRESH", "")
+	t.Setenv("CLAUDE_PROJECT_DIR", repo)
+
+	spawns := 0
+	oldStart := startRefresher
+	startRefresher = func(_ *exec.Cmd) (int, error) {
+		spawns++
+		return 0, nil
+	}
+	t.Cleanup(func() { startRefresher = oldStart })
+
+	runHookRefresh(dir)
+
+	requestHookRefresh(dir, repo)
+	_, _, _, _, _, _, _ = cachedHookDigestFor(dir, repo)
+	if spawns != 0 {
+		t.Fatalf("spawned %d hook-refreshers immediately after completion, want 0", spawns)
+	}
+
+	donePath := hookCachePath(dir, repo) + ".done"
+	oldStamp := strconv.FormatInt(time.Now().Add(-2*time.Minute).UnixNano(), 10) + "\n"
+	if err := os.WriteFile(donePath, []byte(oldStamp), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.Remove(hookCachePath(dir, repo) + ".refreshing")
+
+	requestHookRefresh(dir, repo)
+	if spawns != 1 {
+		t.Fatalf("spawned %d hook-refreshers after cooldown expired, want 1", spawns)
 	}
 }
