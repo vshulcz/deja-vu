@@ -153,7 +153,10 @@ func preferOutcomeMarkdownSection(text string, includeSecondaryOnShortPreamble b
 		}
 		tail := strings.Join(tailLines, "\n")
 		prose := strings.TrimSpace(MessageText(stripMarkdownHeadings(stripFencedCodeBlocks(tail))))
-		if len(strings.Fields(prose)) < 5 || !SaysSomething(prose) {
+		// Substantive CJK prose can have fewer than five whitespace fields.
+		// “并发刷新时分片锁未在异常分支释放，导致后续请求全部死锁。” is one field.
+		// Six CJK runes suffice for length, but SaysSomething still checks substance.
+		if (len(strings.Fields(prose)) < 5 && cjkfold.CountCJK(prose) < 6) || !SaysSomething(prose) {
 			return "", false
 		}
 		return tail, true
@@ -325,7 +328,7 @@ func ensureHeadingTerminator(s string) string {
 	}
 	last, _ := utf8.DecodeLastRuneInString(s)
 	switch last {
-	case '.', '!', '?', ':', '\u3002', '\uff01', '\uff1f':
+	case '.', '!', '?', ':', '\u3002', '\uff01', '\uff1f', '\uff1a':
 		return s
 	}
 	return s + "."

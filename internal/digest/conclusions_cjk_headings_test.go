@@ -21,6 +21,11 @@ func TestConclusionsChineseAndNumberedHeadings(t *testing.T) {
 		want   []string
 		forbid []string
 	}{
+		{"pure_chinese",
+			"问题已修复。所有测试现在都能正常跑完。\n\n### 原因\n\n" +
+				"并发刷新时分片锁未在异常分支释放，导致后续请求全部死锁。\n\n### 修改内容\n\n改为读写锁并统一在函数退出时释放锁。",
+			[]string{"并发刷新时分片锁未在异常分支释放，导致后续请求全部死锁。", "改为读写锁并统一在函数退出时释放锁。"},
+			[]string{"问题已修复。", "所有测试现在都能正常跑完。", "原因.", "修改内容."}},
 		{"real_reply", opening + "### 原因\n\n" + cause + "### 改动\n\n" + change,
 			[]string{"entryFilter", "4.4.1"}, []string{"原因.", "改动."}},
 		{"changes_and_verification", hotKeys + "### 验证结果\n\ngo test ./... 全部通过。",
@@ -94,5 +99,40 @@ func TestStripAssistantBoilerplateChineseHeadings(t *testing.T) {
 	}
 	if got := StripAssistantBoilerplate("### 2. 分片锁\n\n按键哈希分成 16 个分片。"); !strings.Contains(got, "分片锁") {
 		t.Errorf("content heading lost: %q", got)
+	}
+}
+
+func TestOutcomeCJK(t *testing.T) {
+	for _, tc := range []struct {
+		name, heading, body string
+		want                bool
+	}{
+		{"boundary/six", "原因", "缓存已修复了。", true},
+		{"boundary/five", "原因", "缓存已修复。", false},
+		{"boundary/thin", "原因", "见上。", false},
+		{"boundary/question", "原因", "缓存已修复了吗？", false},
+		{"Japanese", "Root cause", "キャッシュが古かった。", true},
+		{"Korean", "Root cause", "잠금이 해제되지 않았습니다.", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tail := "### " + tc.heading + "\n\n" + tc.body
+			got, ok := preferOutcomeMarkdownSection("问题已修复。\n\n"+tail, false)
+			if ok != tc.want || (ok && got != tail) {
+				t.Errorf("selected = %t, want %t, got %q", ok, tc.want, got)
+			}
+		})
+	}
+}
+
+func TestFullwidthHeadingColon(t *testing.T) {
+	for name, clean := range map[string]func(string) string{
+		"StripAssistantBoilerplate": StripAssistantBoilerplate,
+		"stripMarkdownHeadings":     stripMarkdownHeadings,
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := clean("### 注意事项："); got != "注意事项：" {
+				t.Errorf("got %q, want %q", got, "注意事项：")
+			}
+		})
 	}
 }
