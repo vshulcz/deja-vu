@@ -536,6 +536,9 @@ func extendOwnedRow(meta *SessionMeta, s model.Session, p string, known, fresh b
 	if s.RemoteID != "" {
 		meta.RemoteID = s.RemoteID
 	}
+	if s.Remote != "" {
+		meta.Remote = s.Remote
+	}
 }
 
 // retitleAppended names the row from s the way a rebuild would name it.

@@ -1117,7 +1117,7 @@ func commandProjectCandidates(cwd, cmd string) []string {
 // commandProjectCandidatesIn expands commandProjectCandidates against the
 // recorded projects in dir when cwd is unscoped (e.g. "edgeproxy" -> "goprojects/edgeproxy").
 func commandProjectCandidatesIn(dir, cwd, cmd string) []string {
-	if names := digest.ProjectNameCandidates(cwd); len(names) > 0 {
+	if names := hookProjectCandidates(dir, cwd); len(names) > 0 {
 		return names
 	}
 	raw := commandProjectCandidates("", cmd)

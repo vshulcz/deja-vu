@@ -78,7 +78,8 @@ func wipSessionFor(dir, project, harness string) (wipResult, error) {
 		}
 		metas, err = index.RecentProjectMetasUnder(dir, resolved.Projects, "", time.Time{}, wipScan)
 	} else {
-		metas, err = index.RecentProjectMetasUnder(dir, digest.ProjectNameCandidates(cwd), cwd, time.Time{}, wipScan)
+		_, cands := handoffProjectCandidates(dir, cwd, activation)
+		metas, err = index.RecentProjectMetasUnder(dir, cands, cwd, time.Time{}, wipScan)
 	}
 	if err != nil {
 		return wipResult{}, err

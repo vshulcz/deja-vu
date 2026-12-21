@@ -1217,7 +1217,7 @@ func TestSessionMetadataIsTheSameWhicheverWayTheIndexGotThere(t *testing.T) {
 func TestEverySessionMetaFieldIsClassifiedForCarryAndKeep(t *testing.T) {
 	watermarkFields := map[string]bool{
 		"Counted": true, "Words": true, "LastMsg": true, "Opening": true,
-		"Kind": true, "Parent": true, "Agent": true,
+		"Kind": true, "Parent": true, "Agent": true, "Remote": true,
 		"Model": true, "Tokens": true, "ToolCalls": true, "ToolErrors": true,
 	}
 	keptSameVersionOnly := map[string]bool{
@@ -1262,8 +1262,8 @@ func TestEverySessionMetaFieldIsClassifiedForCarryAndKeep(t *testing.T) {
 		}
 	}
 	walkLeafFields(reflect.TypeFor[SessionMeta](), nil)
-	if len(leafFields) != 41 {
-		t.Fatalf("SessionMeta has %d leaf fields, expected 41", len(leafFields))
+	if len(leafFields) != 42 {
+		t.Fatalf("SessionMeta has %d leaf fields, expected 42", len(leafFields))
 	}
 	for _, f := range leafFields {
 		if !watermarkFields[f.name] && !keptSameVersionOnly[f.name] && !syncCarryExtra[f.name] && !identityOrSpan[f.name] {
@@ -1280,7 +1280,7 @@ func TestEverySessionMetaFieldIsClassifiedForCarryAndKeep(t *testing.T) {
 			Touched: []string{"a.go"}, TouchHits: []int{3},
 			Rules: []string{"make test"}, Revokes: []string{"go test"}, Planted: []string{"plan"},
 		},
-		Kind: "subagent", Parent: "root-1", Agent: "worker",
+		Kind: "subagent", Parent: "root-1", Agent: "worker", Remote: "github.com/acme/widget",
 		Model:      &model.Model{Provider: "openai", ID: "gpt-5.4"},
 		Tokens:     &model.Tokens{Input: 100, Output: 50},
 		ToolCalls:  map[string]int{"Bash": 2},

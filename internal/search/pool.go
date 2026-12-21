@@ -68,6 +68,13 @@ func Pool(cands []PoolCandidate, o Options, n int, share float64) (keep []bool, 
 		if score[x] != score[y] {
 			return score[x] > score[y]
 		}
+		if cands[x].Session.Updated.Equal(cands[y].Session.Updated) && len(o.PrimaryProjects) > 0 {
+			px := query.ProjectAnyMatches(cands[x].Session.Project, cands[x].Session.From, o.PrimaryProjects)
+			py := query.ProjectAnyMatches(cands[y].Session.Project, cands[y].Session.From, o.PrimaryProjects)
+			if px != py {
+				return px
+			}
+		}
 		return cands[x].Session.Updated.After(cands[y].Session.Updated)
 	})
 	keep = make([]bool, len(cands))

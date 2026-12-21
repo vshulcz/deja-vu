@@ -280,6 +280,24 @@ func rebuild(dir string, harness string, scope string, files map[string]FileStat
 	return rebuildWithTombstones(dir, harness, scope, files, progress, readTombstonesAt(dir))
 }
 
+func priorSessionRemotes(dir string) map[string]string {
+	m, err := readManifest(dir)
+	if err != nil || len(m.Sessions) == 0 {
+		return nil
+	}
+	var out map[string]string
+	for key, meta := range m.Sessions {
+		if meta.Remote == "" {
+			continue
+		}
+		if out == nil {
+			out = make(map[string]string)
+		}
+		out[key] = meta.Remote
+	}
+	return out
+}
+
 func rebuildWithTombstones(dir string, harness string, scope string, files map[string]FileState, progress io.Writer, dead map[string]bool) error {
 	defer readTo(files)()
 	defer sources.PinZstd()()
@@ -299,6 +317,7 @@ func rebuildWithTombstones(dir string, harness string, scope string, files map[s
 	// with a partial build. These packets are not derived index sidecars: they
 	// are durable continuation state and must survive every replacement.
 	compactions := compactionsForRebuild(dir, dead)
+	priorRemotes := priorSessionRemotes(dir)
 	initialBuild := !HasManifest(dir)
 	writtenMessages := 0
 	imported := importedSessions(dir)
@@ -343,6 +362,13 @@ func rebuildWithTombstones(dir string, harness string, scope string, files map[s
 	}
 	ss = filterTombstonedSet(ss, dead)
 	ss = dropShadowedPrompts(ss, nil)
+	if len(priorRemotes) > 0 {
+		for i := range ss {
+			if ss[i].Remote == "" {
+				ss[i].Remote = priorRemotes[ss[i].Key()]
+			}
+		}
+	}
 	keepOrphanFiles(ss, &orphans, files, progress)
 	// Nothing to search until the whole corpus is written, and on a first
 	// install that is the fourteen seconds a user decides in (#505). Publish

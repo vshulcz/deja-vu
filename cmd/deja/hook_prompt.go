@@ -232,7 +232,7 @@ func runHookPromptMode(dir string, stdin io.Reader, stdout io.Writer, plain bool
 	//
 	// The names are asked for once: each ask runs `git worktree list`, and in a
 	// repository with hundreds of worktrees that is tens of milliseconds.
-	names := cachedProjectNameCandidates(cwd)
+	names := hookProjectCandidates(dir, cwd)
 	projectKey := ""
 	if len(names) > 0 {
 		projectKey = names[0]
@@ -953,7 +953,7 @@ func digestCarriesPromptSubject(dir, digestText string, shown []model.Session, c
 
 func promptDigestBodyWithLeadAndOverflowShown(dir, cwd, sessionID string, includeLead bool, ss []model.Session, confident bool, terms []string, idfOf map[string]float64, asked, nudge, rejectedWarning string, ranked []model.Session, matched, strong []int, skip map[string]bool, extraMatches int) (string, []model.Session, bool) {
 	hadDistinct := len(ss) >= 2 && search.HasDistinctDate(ss)
-	cwdProjects := cachedProjectNameCandidates(cwd)
+	cwdProjects := hookProjectCandidates(dir, cwd)
 	lead := ""
 	if includeLead {
 		lead = promptHookLead

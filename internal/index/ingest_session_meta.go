@@ -467,6 +467,9 @@ func (t sessionText) row(s model.Session) SessionMeta {
 	meta.Model, meta.Tokens = s.Model.Clone(), s.Tokens.Clone()
 	meta.ToolCalls, meta.ToolErrors = maps.Clone(s.ToolCalls), s.ToolErrors
 	meta.OrigID, meta.RemoteID, meta.From = s.OrigID, s.RemoteID, s.From
+	if s.Remote != "" {
+		meta.Remote = s.Remote
+	}
 	meta.Lifecycle, meta.LifecycleNote, meta.LifecycleAt = s.Lifecycle, s.LifecycleNote, s.LifecycleAt
 	return meta
 }
@@ -858,7 +861,7 @@ func sessionFromMeta(meta SessionMeta) model.Session {
 		Words:  meta.Words,
 		Kind:   meta.Kind, Parent: meta.Parent, Agent: meta.Agent,
 		Model: meta.Model.Clone(), Tokens: meta.Tokens.Clone(), ToolCalls: maps.Clone(meta.ToolCalls), ToolErrors: meta.ToolErrors,
-		OrigID: meta.OrigID, RemoteID: meta.RemoteID, From: meta.From, Lifecycle: meta.Lifecycle, LifecycleNote: meta.LifecycleNote, LifecycleAt: meta.LifecycleAt,
+		OrigID: meta.OrigID, RemoteID: meta.RemoteID, From: meta.From, Remote: meta.Remote, Lifecycle: meta.Lifecycle, LifecycleNote: meta.LifecycleNote, LifecycleAt: meta.LifecycleAt,
 	}
 }
 

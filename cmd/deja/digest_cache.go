@@ -608,7 +608,7 @@ func hookDigestBuild(dir, fromPayload string, exclude []string, variants bool, c
 	// task signal) are independent forks — overlap them.
 	taskCh := make(chan []string, 1)
 	go func() { taskCh <- changedTaskFiles(cwd) }()
-	names := digest.ProjectNameCandidates(cwd)
+	names := hookProjectCandidates(dir, cwd)
 	mark("names+worktrees")
 	// The standing decisions are scoped by the same trust policy as the session
 	// digest: a project the policy withholds from auto-activation must not leak

@@ -518,7 +518,7 @@ func compactionRecovery(dir, sessionID, cwd string) (index.CompactionState, stri
 		state.Data.Freshness.Error = "Repository changed since compaction. Revalidate conclusions and rerun relevant tests."
 	}
 	budget := compactionRecoveryBytes - recallFrameOverhead - 1
-	radar := experienceRadarBlock(dir, experienceAllowedProjects(state.Workspace, pol))
+	radar := experienceRadarBlock(dir, experienceAllowedProjectsIn(dir, state.Workspace, pol))
 	renderBudget := budget
 	if radar != "" {
 		if reserve := len(radar) + 2; renderBudget > reserve {

@@ -18,6 +18,7 @@ import (
 	"github.com/vshulcz/deja-vu/internal/digest"
 	"github.com/vshulcz/deja-vu/internal/index"
 	"github.com/vshulcz/deja-vu/internal/policy"
+	"github.com/vshulcz/deja-vu/internal/sources"
 )
 
 type repoFileEntry struct {
@@ -49,6 +50,59 @@ func cachedProjectNameCandidates(cwd string) []string {
 	names := digest.ProjectNameCandidates(cwd)
 	projectNamesCache.Store(cwd, projectNamesCacheEntry{names: names, at: time.Now()})
 	return names
+}
+
+var remoteProjectsCache sync.Map
+
+// hookProjectCandidates returns primary project names for cwd followed by any
+// sibling clones in dir sharing the same canonical Git remote, preserving
+// primary[0] for cooldown keys and honoring excludes and auto-activation policy
+// (#6819).
+func hookProjectCandidates(dir, cwd string) []string {
+	primary := cachedProjectNameCandidates(cwd)
+	if len(primary) == 0 || dir == "" || !index.HasManifest(dir) || !index.IsCurrentVersion(dir) {
+		return primary
+	}
+	ex := sources.NewExcluder()
+	pol := policy.Load()
+	if pol.Ignored(cwd, "") {
+		return primary
+	}
+	for _, p := range primary {
+		if ex.Match(p) || pol.Ignored(cwd, p) || !pol.Allows(policy.ActivationAuto, p) {
+			return primary
+		}
+	}
+	rem := sources.RepoRemoteForDir(cwd)
+	if rem == "" {
+		return primary
+	}
+	cacheKey := dir + "\x00" + rem
+	var extra []string
+	if v, ok := remoteProjectsCache.Load(cacheKey); ok {
+		if cached, ok := v.(projectNamesCacheEntry); ok && time.Since(cached.at) < 2*time.Second {
+			extra = cached.names
+		}
+	}
+	if extra == nil {
+		fetched := index.ProjectsForRemote(dir, rem)
+		if fetched == nil {
+			fetched = []string{}
+		}
+		remoteProjectsCache.Store(cacheKey, projectNamesCacheEntry{names: fetched, at: time.Now()})
+		extra = fetched
+	}
+	if len(extra) == 0 {
+		return primary
+	}
+	out := slices.Clone(primary)
+	for _, p := range extra {
+		if p == "" || slices.Contains(out, p) || ex.Match(p) || !pol.Allows(policy.ActivationAuto, p) {
+			continue
+		}
+		out = append(out, p)
+	}
+	return out
 }
 
 type cachedSessionRelFiles struct {

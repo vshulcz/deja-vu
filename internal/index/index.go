@@ -839,7 +839,8 @@ import (
 // 117: an Antigravity session is named by the title in
 // conversation_summaries.db instead of its first prompt (#6800).
 // 118: command messages retain per-command git branch context where transcripts record it.
-const version = 118
+// 119: sessions record their repository's canonical git remote so clones under different folder names share memory (#6819).
+const version = 119
 
 // onDiskFormat is how the store is laid out on disk — the record encoding, the
 // bucket encoding, the manifest's own shape. It moves only when a reader of an

@@ -9,7 +9,6 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/vshulcz/deja-vu/internal/digest"
 	"github.com/vshulcz/deja-vu/internal/hookengine"
 	"github.com/vshulcz/deja-vu/internal/index"
 	"github.com/vshulcz/deja-vu/internal/policy"
@@ -615,7 +614,7 @@ func fixPairLineFor(dir, cwd, command, output string) string {
 
 func fixPairLineForStreak(dir, cwd, command, output string, streak int) string {
 	pol := policy.Load()
-	names := sync.OnceValue(func() []string { return digest.ProjectNameCandidates(cwd) })
+	names := sync.OnceValue(func() []string { return hookProjectCandidates(dir, cwd) })
 	here := func(project string) bool { return project != "" && namesInclude(names(), project) }
 	ready := planIndexReady(dir)
 	// Restrict auto-injected fix pairs strictly to the current project:

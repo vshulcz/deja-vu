@@ -79,7 +79,7 @@ func projectFileSessionDFWithOrienter(dir, cwd string, skip map[string]bool, ori
 		return nil
 	}
 	pol := policy.Load()
-	projNames := cachedProjectNameCandidates(cwd)
+	projNames := hookProjectCandidates(dir, cwd)
 	projKey := strings.Join(projNames, "\x00")
 	cacheKey := dir + "\x00" + cwd
 	var rows []cachedSessionRelFiles
@@ -183,7 +183,7 @@ func projectHubFileCap(dir, cwd string, skip map[string]bool) int {
 		return 6
 	}
 	pol := policy.Load()
-	projNames := cachedProjectNameCandidates(cwd)
+	projNames := hookProjectCandidates(dir, cwd)
 	totalProj := 0
 	for _, m := range metas {
 		if (skip != nil && skip[m.ID]) || !pol.Allows(policy.ActivationAuto, m.Project) {
@@ -380,7 +380,7 @@ func collectHistoricalMatchedDocs(dir, cwd string, qTerms []string, skip map[str
 		return nil, nil, 0
 	}
 	pol := policy.Load()
-	projNames := cachedProjectNameCandidates(cwd)
+	projNames := hookProjectCandidates(dir, cwd)
 	var projDocs []histMatchedDoc
 	df := map[string]int{}
 	totalProj := 0
@@ -609,7 +609,7 @@ func rankedTouchedConsensusLineForPrompt(dir, cwd, asked string, ranked []model.
 		return "", ""
 	}
 	pol := policy.Load()
-	projNames := cachedProjectNameCandidates(cwd)
+	projNames := hookProjectCandidates(dir, cwd)
 	qWords := extractTargetQueryWords(cwd, asked)
 	if asked != "" && len(qWords) == 0 && !hasNonASCIIHistoricalTerms(cwd, asked) {
 		return "", ""
@@ -744,7 +744,7 @@ func allowTwoTermLeafMatch(qWords map[string]bool, touched []string, fileSession
 }
 
 func singleStrongSessionTouchedLineWithDF(dir, cwd, asked string, ranked []model.Session, matched, strong []int, seen, skip map[string]bool, pol policy.Policy, fileSessionDF map[string]int, hubFileCap int) (string, string) {
-	projNames := cachedProjectNameCandidates(cwd)
+	projNames := hookProjectCandidates(dir, cwd)
 	qWords := extractTargetQueryWords(cwd, asked)
 	if asked != "" && len(qWords) == 0 && !hasNonASCIIHistoricalTerms(cwd, asked) {
 		return "", ""
@@ -922,7 +922,7 @@ func scopedFileSessionsForPrompt(dir, cwd, rel string, skip map[string]bool) []i
 		return nil
 	}
 	pol := policy.Load()
-	projects := cachedProjectNameCandidates(cwd)
+	projects := hookProjectCandidates(dir, cwd)
 	var inScope []index.SessionMeta
 	for _, meta := range index.FileSessions(dir, rel) {
 		if skip != nil && skip[meta.ID] {

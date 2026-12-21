@@ -15,7 +15,6 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/vshulcz/deja-vu/internal/digest"
 	"github.com/vshulcz/deja-vu/internal/index"
 	"github.com/vshulcz/deja-vu/internal/model"
 	"github.com/vshulcz/deja-vu/internal/policy"
@@ -287,7 +286,7 @@ func planFindingsIn(dir, cwd, plan, sessionID string) []string {
 	seen := alreadyInjected(dir, sessionID)
 	var projects []string
 	if cwd != "" {
-		projects = digest.ProjectNameCandidates(cwd)
+		projects = hookProjectCandidates(dir, cwd)
 	}
 	scopeToProject := false
 	if len(projects) > 0 {
@@ -934,7 +933,7 @@ func planCoupledFileFindings(
 		}
 	}
 
-	names := digest.ProjectNameCandidates(cwd)
+	names := hookProjectCandidates(dir, cwd)
 	if len(names) == 0 {
 		return out
 	}
