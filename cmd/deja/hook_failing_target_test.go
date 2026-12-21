@@ -194,3 +194,97 @@ func TestPlainHelper(t *testing.T) {
 		})
 	}
 }
+
+func TestHookToolAfterFailingTestTargetDeclarations(t *testing.T) {
+	const install = "package demo\n\nfunc InstallThing(target string, uninstall bool) (int, error) { return 0, nil }"
+	const wantGo = "demo/demo.go:3: func InstallThing(target string, uninstall bool) (int, error)"
+	const ts = "export function installThing() {}"
+	const wantTS = "web/demo.ts:1: export function installThing()"
+	for _, tc := range []struct{ name, test, src, file, decl, want string }{
+		{"crate", "tests/demo_test.rs", "crate::install_thing()", "src/lib.rs", "pub fn install_thing() {}", "src/lib.rs:1: pub fn install_thing()"},
+		{"super", "tests.rs", "#[cfg(test)]\nmod tests {\n    fn test_install() {\n        super::install_thing();\n    }\n}", "src/lib.rs", "pub fn install_thing() {}", "src/lib.rs:1: pub fn install_thing()"},
+		{"py_alias", "test_demo.py", "import demo as api\napi.install_thing()", "demo.py", "def install_thing(): pass", "demo.py:1: def install_thing(): pass"},
+		{"nested_go", "backend/demo_test.go", "package demo_test\nimport \"example.org/api\"\ndemo.InstallThing()", "backend/demo.go", install, "backend/" + strings.TrimPrefix(wantGo, "demo/")},
+		{"combined_ts", "web/demo.test.ts", "import api, { other } from './demo'\napi.installThing()", "web/demo.ts", ts, wantTS},
+		{"raw_impl", "tests.rs", "read()", "reader.rs", "impl Reader {\n    fn helper() { let _ = r#\"a \"}\" b\"#; }\n    pub fn read() {}\n}", ""},
+		{"raw_free", "tests.rs", "install_thing()", "src/lib.rs", "fn helper() { let _ = r#\"a \"{\" b\"#; }\npub fn install_thing() {}", "src/lib.rs:2: pub fn install_thing()"},
+		{"root_go", "demo_test.go", "package demo_test\nimport \"example.org/demo\"\ndemo.InstallThing()", "demo.go", install, strings.TrimPrefix(wantGo, "demo/")},
+		{"v2", "demo_test.go", "package demo_test\nimport \"example.org/demo/v2\"\ndemo.InstallThing()", "demo.go", install, strings.TrimPrefix(wantGo, "demo/")},
+		{"if_method", "test_reader.py", "read()", "reader.py", "class Reader:\n    if True:\n        def read(self, n: int): pass", ""},
+		{"docstring", "test_reader.py", "read()", "reader.py", "class Reader:\n    \"\"\"\nReader docs.\n    \"\"\"\n    def read(self, n: int): pass", ""},
+		{"py_self", "test_reader.py", "read()", "reader.py", "def read(self, n: int): pass", ""},
+		{"py_cls", "test_reader.py", "read()", "reader.py", "async def read(cls): pass", ""},
+		{"nested_js", "demo.test.js", "read()", "demo.js", "export function outer() {\n  function read() {}\n}", ""},
+		{"where_impl", "tests.rs", "read()", "reader.rs", "impl<T> Reader<T>\nwhere\n    T: Copy,\n{\n    pub fn read() {}\n}", ""},
+		{"where_trait", "tests.rs", "read()", "reader.rs", "pub trait Reader\nwhere\n    Self: Sized,\n{\n    fn read();\n}", ""},
+		{"py_member", "demo_test.go", "package demo\nout.String()", "out.py", "class out:\n    def String(self): pass", ""},
+		{"ts_field", "demo_test.go", "package demo\nout.String()", "out.ts", "export interface out {\n    String: string;\n}", ""},
+		{"go_field", "demo_test.go", "package demo\nReader.Read()", "demo.go", "package demo\ntype Reader struct {\n    Read int\n}", ""},
+		{"rust_field", "tests.rs", "Reader::read()", "reader.rs", "pub struct Reader {\n    pub read: usize,\n}", ""},
+		{"local_mod", "tests.rs", "read()", "reader.rs", "fn outer() {\n    mod inner {\n        pub fn read() {}\n    }\n}", ""},
+		{"nested_mods", "tests.rs", "read()", "reader.rs", "mod outer {\n    mod inner {\n        pub fn read() {}\n    }\n}", "reader.rs:3: pub fn read()"},
+		{"brace_char", "tests.rs", "read()", "reader.rs", "impl Reader {\n    fn open(&self) -> char { '}' }\n    pub fn read() {}\n}", ""},
+		{"brace_string", "tests.rs", "read()", "reader.rs", "impl Reader {\n    fn open() { println!(\"}\"); }\n    pub fn read() {}\n}", ""},
+		{"nested_rs", "tests.rs", "read()", "reader.rs", "fn outer() {\n    fn read() {}\n}", ""},
+		{"rust_module", "tests/demo_test.rs", "demo::install_thing()", "src/demo.rs", "pub fn install_thing() {}", "src/demo.rs:1: pub fn install_thing()"},
+		{"rust_mod_rs", "tests/demo_test.rs", "demo::install_thing()", "src/demo/mod.rs", "pub fn install_thing() {}", "src/demo/mod.rs:1: pub fn install_thing()"},
+		{"require_const", "demo.test.js", "const demo = require('./demo')\ndemo.installThing()", "demo.js", "function installThing() {}", "demo.js:1: function installThing()"},
+		{"require_let", "demo.test.js", "let demo = require(\"./demo\"); // sut\ndemo.installThing()", "demo.js", "function installThing() {}", "demo.js:1: function installThing()"},
+		{"require_var", "demo.test.js", "var demo=require('./demo') // sut\ndemo.installThing()", "demo.js", "function installThing() {}", "demo.js:1: function installThing()"},
+		{"ts_comment", "web/demo.test.ts", "import * as api from './demo'; // sut\napi.installThing()", "web/demo.ts", ts, wantTS},
+		{"go", "demo/demo_test.go", "package demo_test\nimport \"example.org/demo\"\nfunc TestX(){ demo.InstallThing(\"codex\", false) }", "demo/demo.go", install, wantGo},
+		{"alias", "demo/demo_test.go", "package demo_test\nimport (\n d \"example.org/demo\"\n)\nfunc TestX(){ d.InstallThing(\"codex\", false) }", "demo/demo.go", install, wantGo},
+		{"namespace", "web/demo.test.ts", "import * as api from './demo';\napi.installThing()", "web/demo.ts", ts, wantTS},
+		{"default", "web/demo.test.ts", "import api from './demo';\napi.installThing()", "web/demo.ts", ts, wantTS},
+		{"instance", "test_reader.py", "read()", "reader.py", "class Reader:\n    def read(self, n: int): pass", ""},
+		{"classmethod", "test_reader.py", "read()", "reader.py", "class Reader:\n    @classmethod\n    def read(cls): pass", ""},
+		{"static", "test_reader.py", "read()", "reader.py", "class Reader:\n    @staticmethod\n    def read(): pass", ""},
+		{"nested", "test_reader.py", "read()", "reader.py", "def outer():\n    def read(): pass", ""},
+		{"receiver", "tests.rs", "read()", "reader.rs", "struct Reader;\nimpl Reader {\n    pub fn read(&self) {}\n}", ""},
+		{"associated", "tests.rs", "read()", "reader.rs", "impl Reader {\n    pub fn read() {}\n}", ""},
+		{"trait_fn", "tests.rs", "read()", "reader.rs", "trait Reader {\n    fn read();\n}", ""},
+		{"module", "tests.rs", "read()", "reader.rs", "mod reader {\n    pub fn read() {}\n}", "reader.rs:2: pub fn read()"},
+		{"type", "demo_test.go", "read()", "demo.go", "package demo\ntype read struct{}", ""},
+		{"trait", "tests.rs", "read()", "reader.rs", "trait read {}", ""},
+		{"struct", "tests.rs", "read()", "reader.rs", "struct read {}", ""},
+		{"enum", "tests.rs", "read()", "reader.rs", "enum read {}", ""},
+		{"class", "test_reader.py", "read()", "reader.py", "class read: pass", ""},
+		{"interface", "demo.test.ts", "read()", "demo.ts", "export interface read {}", ""},
+		{"buffer", "demo_test.go", "package demo\nout.String()", "out.py", "def String(): pass", ""},
+		{"wildcard", "demo.test.ts", "local.installThing()", "demo.ts", "class Other {\n  installThing() {}\n}", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tmp := hermeticEnv(t)
+			t.Setenv("CODEX_HOME", filepath.Join(tmp, "codex"))
+			t.Setenv("DEJA_NO_SOURCE_HINTS", "")
+			t.Setenv("DEJA_RECALL", "")
+			t.Setenv("DEJA_INDEX_DIR", filepath.Join(tmp, "cold"))
+			repo := filepath.Join(tmp, "repo")
+			t.Cleanup(func() { repoSymbolMapCache.Delete(repo); orientTreeCache.Delete(repo) })
+			files := map[string]string{".git/HEAD": "ref: refs/heads/main\n", tc.test: tc.src, tc.file: tc.decl}
+			if tc.name == "nested_go" {
+				files["backend/go.mod"] = "module example.org/api\n"
+			}
+			if tc.file == "demo.go" && tc.decl == install {
+				files["go.mod"] = "module example.org/demo\n"
+				if tc.name == "v2" {
+					files["go.mod"] = "module example.org/demo/v2\n"
+				}
+			}
+			for rel, src := range files {
+				p := filepath.Join(repo, rel)
+				if err := os.MkdirAll(filepath.Dir(p), 0700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(p, []byte(src), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			got := resolveFailingTargetSnippet(repo, hookRepoTree("", repo), failingTestTarget{filePart: tc.test, lineNo: strings.Count(tc.src, "\n") + 1})
+			_, target, _ := strings.Cut(got, " | target: ")
+			if got == "" || target != tc.want {
+				t.Errorf("got %q, want target %q", got, tc.want)
+			}
+		})
+	}
+}
