@@ -140,7 +140,7 @@ func maybePrependMCPTeamAlert(dir, name string, raw json.RawMessage, out string)
 	}
 	alertLine := fmt.Sprintf(
 		"[team alert] %d active team card(s) in %s — top [%s] %s (team:%s); run orient or context team:%s",
-		len(res.Hits),
+		max(res.Total, len(res.Hits)),
 		search.SafeLine(proj),
 		top.Kind,
 		search.SafeLine(top.Summary),

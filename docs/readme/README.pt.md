@@ -373,7 +373,7 @@ Os vetores ficam em `.vectors.bin` ao lado de `index.db`. Embeddings float32 de 
 
 ## Benchmarks
 
-88.9% hit@1 (470 questões limpas no LongMemEval-S), `88.2% hit@1` e `97.2% R@5` (500 questões completas), `71.9% hit@1` no LoCoMo, `58%` menos tokens em tarefas repetidas no repositório e consultas em processo de `0.7–0.8 ms` (`deja bench recall`). Scripts reproduzíveis estão incluídos no repositório ([guia de benchmarks](https://vshulcz.github.io/deja-vu/guide/benchmarks.html)).
+88.9% hit@1 (470 questões limpas no LongMemEval-S), `88.2% hit@1` e `97.2% R@5` (500 questões completas), `71.9% hit@1` no LoCoMo, `58%` menos tokens em tarefas repetidas no repositório e consultas em processo de `0.7–0.8 ms` (`go run ./scripts/bench recall`). Scripts reproduzíveis estão incluídos no repositório ([guia de benchmarks](https://vshulcz.github.io/deja-vu/guide/benchmarks.html)).
 
 <!-- metrics:start -->
 <table align="center">
@@ -386,12 +386,12 @@ Os vetores ficam em `.vectors.bin` ao lado de `index.db`. Embeddings float32 de 
 <!-- metrics:end -->
 
 ```sh
-deja bench recall     # regressão bilíngue de ranqueamento (100 consultas)
-deja bench context    # 30 cadeias fixas de tarefas + controles negativos
-deja bench block      # sobrevivência à compactação e início de sessão
-deja bench prompt     # precisão e falsos positivos por turno
-deja bench ingest     # custo de append, reescrita e renomeação
-deja bench read       # benchmark de escala dos leitores SQLite
+go run ./scripts/bench recall     # regressão bilíngue de ranqueamento (100 consultas)
+go run ./scripts/bench context    # 30 cadeias fixas de tarefas + controles negativos
+go run ./scripts/bench block      # sobrevivência à compactação e início de sessão
+go run ./scripts/bench prompt     # precisão e falsos positivos por turno
+go run ./scripts/bench ingest     # custo de append, reescrita e renomeação
+go run ./scripts/bench read       # benchmark de escala dos leitores SQLite
 ```
 
 <details>
@@ -450,4 +450,4 @@ Abra bugs em [GitHub Issues](https://github.com/vshulcz/deja-vu/issues) e relate
 
 MIT © [Vladislav Shulcz](https://github.com/vshulcz)
 
-<!-- source-sha256: f288f6408a3f3047 -->
+<!-- source-sha256: 62ff784e4fa1d252 -->

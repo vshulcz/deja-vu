@@ -2915,6 +2915,9 @@ func TestHelpDocumentsEveryAcceptedFlag(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		if hasDejaBenchBuildTag(b) {
+			continue
+		}
 		for _, re := range patterns {
 			for _, m := range re.FindAllStringSubmatch(string(b), -1) {
 				accepted[m[1]] = append(accepted[m[1]], path)

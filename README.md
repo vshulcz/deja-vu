@@ -364,7 +364,7 @@ Vectors live beside `index.db` in `.vectors.bin`. Float32 vectors cost roughly 4
 
 ## Benchmarks
 
-88.9% hit@1 on the 470-question LongMemEval-S cleaned set (`88.2% hit@1`, `97.2% R@5` on all 500 questions), LoCoMo `71.9% hit@1`, `58%` token reduction on repeated repository tasks, and `0.7–0.8 ms` in-process lookups (`deja bench recall`). Reproducible drivers ship in the repository ([benchmarks guide](https://vshulcz.github.io/deja-vu/guide/benchmarks.html)).
+88.9% hit@1 on the 470-question LongMemEval-S cleaned set (`88.2% hit@1`, `97.2% R@5` on all 500 questions), LoCoMo `71.9% hit@1`, `58%` token reduction on repeated repository tasks, and `0.7–0.8 ms` in-process lookups (`go run ./scripts/bench recall`). Reproducible drivers ship in the repository ([benchmarks guide](https://vshulcz.github.io/deja-vu/guide/benchmarks.html)).
 
 <!-- metrics:start -->
 <table align="center">
@@ -377,12 +377,12 @@ Vectors live beside `index.db` in `.vectors.bin`. Float32 vectors cost roughly 4
 <!-- metrics:end -->
 
 ```sh
-deja bench recall     # 100-query bilingual ranking regression gate
-deja bench context    # 30 seeded task chains + negative controls
-deja bench block      # compaction & session-start conclusion survival
-deja bench prompt     # per-prompt trigger precision/false-positive suite
-deja bench ingest     # incremental append, rewrite, and rename cost
-deja bench read       # SQLite store parser scaling benchmark
+go run ./scripts/bench recall     # 100-query bilingual ranking regression gate
+go run ./scripts/bench context    # 30 seeded task chains + negative controls
+go run ./scripts/bench block      # compaction & session-start conclusion survival
+go run ./scripts/bench prompt     # per-prompt trigger precision/false-positive suite
+go run ./scripts/bench ingest     # incremental append, rewrite, and rename cost
+go run ./scripts/bench read       # SQLite store parser scaling benchmark
 ```
 
 <details>

@@ -372,7 +372,7 @@ Los vectores viven junto a `index.db` en `.vectors.bin`. Los embeddings float32 
 
 ## Benchmarks
 
-88.9% hit@1 (470 preguntas limpiadas en LongMemEval-S), `88.2% hit@1` y `97.2% R@5` (500 preguntas completas), `71.9% hit@1` en LoCoMo, `58%` menos tokens en tareas repetidas del repositorio y consultas en proceso de `0.7–0.8 ms` (`deja bench recall`). Los scripts reproducibles están incluidos en el repositorio ([guía de benchmarks](https://vshulcz.github.io/deja-vu/guide/benchmarks.html)).
+88.9% hit@1 (470 preguntas limpiadas en LongMemEval-S), `88.2% hit@1` y `97.2% R@5` (500 preguntas completas), `71.9% hit@1` en LoCoMo, `58%` menos tokens en tareas repetidas del repositorio y consultas en proceso de `0.7–0.8 ms` (`go run ./scripts/bench recall`). Los scripts reproducibles están incluidos en el repositorio ([guía de benchmarks](https://vshulcz.github.io/deja-vu/guide/benchmarks.html)).
 
 <!-- metrics:start -->
 <table align="center">
@@ -385,12 +385,12 @@ Los vectores viven junto a `index.db` en `.vectors.bin`. Los embeddings float32 
 <!-- metrics:end -->
 
 ```sh
-deja bench recall     # puerta bilingüe de regresión de ranking (100 consultas)
-deja bench context    # 30 cadenas fijas de tareas y controles negativos
-deja bench block      # tasa de supervivencia tras compactación e inicio de sesión
-deja bench prompt     # suite de precisión y falsos positivos por turno
-deja bench ingest     # costo de append, reescritura y renombrado
-deja bench read       # benchmark de escala para lectores SQLite
+go run ./scripts/bench recall     # puerta bilingüe de regresión de ranking (100 consultas)
+go run ./scripts/bench context    # 30 cadenas fijas de tareas y controles negativos
+go run ./scripts/bench block      # tasa de supervivencia tras compactación e inicio de sesión
+go run ./scripts/bench prompt     # suite de precisión y falsos positivos por turno
+go run ./scripts/bench ingest     # costo de append, reescritura y renombrado
+go run ./scripts/bench read       # benchmark de escala para lectores SQLite
 ```
 
 <details>
@@ -449,4 +449,4 @@ Reporta fallos en [GitHub Issues](https://github.com/vshulcz/deja-vu/issues) y p
 
 MIT © [Vladislav Shulcz](https://github.com/vshulcz)
 
-<!-- source-sha256: f288f6408a3f3047 -->
+<!-- source-sha256: 62ff784e4fa1d252 -->

@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -30,9 +31,62 @@ func (m *Manifest) ResolveAlias(key string) string {
 		return key
 	}
 	if canonical, ok := m.ProjectAliases[key]; ok && strings.TrimSpace(canonical) != "" {
-		return strings.ToLower(strings.TrimSpace(canonical))
+		return normalizeAliasValue(canonical)
+	}
+	normKey := normalizeAliasValue(key)
+	if normKey == "" {
+		return key
+	}
+	keys := make([]string, 0, len(m.ProjectAliases))
+	for k := range m.ProjectAliases {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	for _, k := range keys {
+		canonical := m.ProjectAliases[k]
+		if strings.TrimSpace(canonical) == "" {
+			continue
+		}
+		if normalizeAliasValue(k) == normKey {
+			return normalizeAliasValue(canonical)
+		}
 	}
 	return key
+}
+
+func normalizeAliasValue(raw string) string {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return ""
+	}
+	lower := strings.ToLower(s)
+	if strings.HasPrefix(lower, "root:") || strings.HasPrefix(lower, "local:") {
+		return lower
+	}
+	if strings.Contains(s, "://") {
+		return NormalizeRemoteURL(s, nil)
+	}
+	if colon := strings.IndexByte(s, ':'); colon > 0 && !looksLikeWindowsDrive(s) && !strings.HasPrefix(s, "/") {
+		after := s[colon+1:]
+		portPart := after
+		if slash := strings.IndexByte(after, '/'); slash >= 0 {
+			portPart = after[:slash]
+		}
+		if portPart != "" && isAllDigits(portPart) {
+			return cleanRemotePath(s)
+		}
+		return NormalizeRemoteURL(s, nil)
+	}
+	return cleanRemotePath(s)
+}
+
+func isAllDigits(s string) bool {
+	for i := range len(s) {
+		if s[i] < '0' || s[i] > '9' {
+			return false
+		}
+	}
+	return true
 }
 
 // SSHHostEntry stores resolved HostName, Port, and User from ~/.ssh/config.

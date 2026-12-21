@@ -373,7 +373,7 @@ Vektörler `index.db` yanında `.vectors.bin` dosyasında tutulur. 1,024 boyutlu
 
 ## Karşılaştırmalar
 
-88.9% hit@1 (LongMemEval-S temizlenmiş 470 soru), `88.2% hit@1` ve `97.2% R@5` (500 sorunun tamamı), LoCoMo üzerinde `71.9% hit@1`, tekrarlanan depo görevlerinde `58%` daha az token ve süreç içi `0.7–0.8 ms` arama (`deja bench recall`). Yinelenebilir ölçüm sürücüleri depoda yer alır ([ölçüm kılavuzu](https://vshulcz.github.io/deja-vu/guide/benchmarks.html)).
+88.9% hit@1 (LongMemEval-S temizlenmiş 470 soru), `88.2% hit@1` ve `97.2% R@5` (500 sorunun tamamı), LoCoMo üzerinde `71.9% hit@1`, tekrarlanan depo görevlerinde `58%` daha az token ve süreç içi `0.7–0.8 ms` arama (`go run ./scripts/bench recall`). Yinelenebilir ölçüm sürücüleri depoda yer alır ([ölçüm kılavuzu](https://vshulcz.github.io/deja-vu/guide/benchmarks.html)).
 
 <!-- metrics:start -->
 <table align="center">
@@ -386,12 +386,12 @@ Vektörler `index.db` yanında `.vectors.bin` dosyasında tutulur. 1,024 boyutlu
 <!-- metrics:end -->
 
 ```sh
-deja bench recall     # 100 sorguluk çift dilli sıralama gerileme eşiği
-deja bench context    # 30 sabit görev zinciri ve negatif kontrol
-deja bench block      # compaction ve oturum başlangıcı kalıcılık oranı
-deja bench prompt     # tur başına tetikleme kesinliği ve yanlış pozitif paketi
-deja bench ingest     # ekleme, yeniden yazma ve yeniden adlandırma maliyeti
-deja bench read       # SQLite okuyucu ölçekleme testi
+go run ./scripts/bench recall     # 100 sorguluk çift dilli sıralama gerileme eşiği
+go run ./scripts/bench context    # 30 sabit görev zinciri ve negatif kontrol
+go run ./scripts/bench block      # compaction ve oturum başlangıcı kalıcılık oranı
+go run ./scripts/bench prompt     # tur başına tetikleme kesinliği ve yanlış pozitif paketi
+go run ./scripts/bench ingest     # ekleme, yeniden yazma ve yeniden adlandırma maliyeti
+go run ./scripts/bench read       # SQLite okuyucu ölçekleme testi
 ```
 
 <details>
@@ -450,4 +450,4 @@ Hata bildirimlerini [GitHub Issues](https://github.com/vshulcz/deja-vu/issues) �
 
 MIT © [Vladislav Shulcz](https://github.com/vshulcz)
 
-<!-- source-sha256: f288f6408a3f3047 -->
+<!-- source-sha256: 62ff784e4fa1d252 -->

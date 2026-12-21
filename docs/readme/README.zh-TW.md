@@ -372,7 +372,7 @@ deja embed
 
 ## 基準評測
 
-於 470 題 LongMemEval-S 清理資料集達到 88.9% hit@1（全部 500 題為 `88.2% hit@1`、`97.2% R@5`），LoCoMo 達到 `71.9% hit@1`，重複儲存庫任務節省 `58%` token，程序內檢索延遲為 `0.7–0.8 ms`（`deja bench recall`）。可重現的測試驅動皆附於本儲存庫中（[基準評測指南](https://vshulcz.github.io/deja-vu/guide/benchmarks.html)）。
+於 470 題 LongMemEval-S 清理資料集達到 88.9% hit@1（全部 500 題為 `88.2% hit@1`、`97.2% R@5`），LoCoMo 達到 `71.9% hit@1`，重複儲存庫任務節省 `58%` token，程序內檢索延遲為 `0.7–0.8 ms`（`go run ./scripts/bench recall`）。可重現的測試驅動皆附於本儲存庫中（[基準評測指南](https://vshulcz.github.io/deja-vu/guide/benchmarks.html)）。
 
 <!-- metrics:start -->
 <table align="center">
@@ -385,12 +385,12 @@ deja embed
 <!-- metrics:end -->
 
 ```sh
-deja bench recall     # 100 題雙語排序回歸檢查
-deja bench context    # 30 條預置任務鏈與負向對照
-deja bench block      # 上下文壓縮與啟動恢復存活測試
-deja bench prompt     # 逐輪自動觸發精確率與誤報測試組
-deja bench ingest     # 增量附加、覆寫與更名寫入成本
-deja bench read       # SQLite 儲存庫解析擴展性基準
+go run ./scripts/bench recall     # 100 題雙語排序回歸檢查
+go run ./scripts/bench context    # 30 條預置任務鏈與負向對照
+go run ./scripts/bench block      # 上下文壓縮與啟動恢復存活測試
+go run ./scripts/bench prompt     # 逐輪自動觸發精確率與誤報測試組
+go run ./scripts/bench ingest     # 增量附加、覆寫與更名寫入成本
+go run ./scripts/bench read       # SQLite 儲存庫解析擴展性基準
 ```
 
 <details>
@@ -449,4 +449,4 @@ rm -rf ~/.cache/deja ~/.local/share/deja ~/.config/deja
 
 MIT © [Vladislav Shulcz](https://github.com/vshulcz)
 
-<!-- source-sha256: f288f6408a3f3047 -->
+<!-- source-sha256: 62ff784e4fa1d252 -->

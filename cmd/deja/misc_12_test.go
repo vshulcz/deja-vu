@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"github.com/vshulcz/deja-vu/internal/bench"
 	"github.com/vshulcz/deja-vu/internal/embed"
 	"github.com/vshulcz/deja-vu/internal/index"
 	"github.com/vshulcz/deja-vu/internal/model"
@@ -1921,13 +1920,6 @@ func TestEmbedCommandBuildsSemanticSidecar(t *testing.T) {
 	search.Print(&jsonOut, semanticHits, search.Options{JSON: true, Semantic: true})
 	if !strings.Contains(jsonOut.String(), `"semantic":true`) {
 		t.Fatalf("semantic JSON=%q", jsonOut.String())
-	}
-	metric, err := measureSemanticOnlyRephrased(indexDirForTest(), []bench.Query{{Text: "ignored"}, {Text: "rephrased", Relevant: []string{"s"}}}, &embed.Client{URL: ts.URL})
-	if err != nil || metric != 1 {
-		t.Fatalf("semantic-only metric=%v err=%v", metric, err)
-	}
-	if metric, err := measureSemanticOnlyRephrased(indexDirForTest(), nil, &embed.Client{URL: ts.URL}); err != nil || metric != 0 {
-		t.Fatalf("empty semantic-only metric=%v err=%v", metric, err)
 	}
 	_ = notice
 	hits := []search.Hit{{Session: model.Session{ID: "s", Harness: "claude"}, Score: 1}}

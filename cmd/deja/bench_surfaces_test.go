@@ -1,3 +1,5 @@
+//go:build dejabench
+
 package main
 
 import (
@@ -102,33 +104,19 @@ func TestBenchSurfaces(t *testing.T) {
 	if _, unknownErr := captureRun(t, "bench", "unknown-surface"); unknownErr == nil {
 		t.Fatal("unknown bench subcommand succeeded")
 	} else {
-		for _, want := range []string{"blame", "how", "fix"} {
+		for _, want := range []string{"blame", "how", "fix", "team"} {
 			if !strings.Contains(unknownErr.Error(), want) {
 				t.Errorf("bench usage error %q missing %q", unknownErr.Error(), want)
 			}
 		}
 	}
 
-	helpOut, err := captureRun(t, "help", "bench")
+	helpOut, err := captureRun(t, "help")
 	if err != nil {
-		t.Fatalf("help bench: %v", err)
+		t.Fatalf("help: %v", err)
 	}
-	for _, want := range []string{"blame", "how", "fix"} {
-		if !strings.Contains(helpOut, want) {
-			t.Errorf("help bench missing %q:\n%s", want, helpOut)
-		}
-	}
-
-	for _, shell := range []string{"bash", "zsh", "fish", "powershell"} {
-		compOut, compErr := captureRun(t, "completion", shell)
-		if compErr != nil {
-			t.Fatalf("completion %s: %v", shell, compErr)
-		}
-		for _, want := range []string{"blame", "how", "fix"} {
-			if !strings.Contains(compOut, want) {
-				t.Errorf("completion %s missing %q", shell, want)
-			}
-		}
+	if strings.Contains(helpOut, "deja bench") {
+		t.Errorf("help still lists internal dev command `deja bench`:\n%s", helpOut)
 	}
 }
 

@@ -12,7 +12,7 @@ import (
 	"unicode"
 )
 
-var completionShellPrompts = []string{"deja in", "deja install --", "deja bench ", "deja sync "}
+var completionShellPrompts = []string{"deja in", "deja install --", "deja sync "}
 
 type completionShell struct {
 	name      string

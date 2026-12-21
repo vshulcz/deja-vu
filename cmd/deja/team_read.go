@@ -369,15 +369,7 @@ func teamCardContextBlock(rec *index.TeamEntryRecord) string {
 	if rec == nil {
 		return ""
 	}
-	text := strings.TrimRight(formatTeamCardFull(rec.Card), "\n")
-	if rec.Stale {
-		if len(rec.StaleFiles) > 0 {
-			text += fmt.Sprintf("\nwarning: stale — referenced files changed (%s)", strings.Join(rec.StaleFiles, ", "))
-		} else {
-			text += "\nwarning: stale — referenced files changed since card update"
-		}
-	}
-	return text + "\n"
+	return strings.TrimRight(formatTeamCardFull(rec.Card), "\n") + "\n"
 }
 
 func extractRememberFiles(repoRoot, text, bodyRaw string) []team.FileRef {

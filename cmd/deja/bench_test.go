@@ -1,3 +1,5 @@
+//go:build dejabench
+
 package main
 
 import (
@@ -1743,5 +1745,190 @@ func TestPromptReportCacheDeduplicatesPerSeed(t *testing.T) {
 	}
 	if seamCalls.Load() != 1 {
 		t.Fatalf("seam invoked fn %d times for repeated seed 3, want 1", seamCalls.Load())
+	}
+}
+
+func TestMeasureSemanticOnlyRephrased(t *testing.T) {
+	tmp := hermeticEnv(t)
+	root := filepath.Join(tmp, "claude", "-tmp-semantic")
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeFileMkdir(t, filepath.Join(root, "s.jsonl"), `{"type":"user","sessionId":"s","timestamp":"2026-01-01T00:00:00Z","message":{"role":"user","content":"semantic command"}}`+"\n")
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Input []string `json:"input"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || len(req.Input) != 1 {
+			t.Errorf("embed request=%#v err=%v", req, err)
+		}
+		_, _ = w.Write([]byte(`{"data":[{"embedding":[1,0]}]}`))
+	}))
+	defer ts.Close()
+	t.Setenv("DEJA_EMBED_URL", ts.URL)
+	if err := runEmbed(index.DefaultDir(), nil); err != nil {
+		t.Fatal(err)
+	}
+	metric, err := measureSemanticOnlyRephrased(indexDirForTest(), []bench.Query{{Text: "ignored"}, {Text: "rephrased", Relevant: []string{"s"}}}, &embed.Client{URL: ts.URL})
+	if err != nil || metric != 1 {
+		t.Fatalf("semantic-only metric=%v err=%v", metric, err)
+	}
+	if metric, err := measureSemanticOnlyRephrased(indexDirForTest(), nil, &embed.Client{URL: ts.URL}); err != nil || metric != 0 {
+		t.Fatalf("empty semantic-only metric=%v err=%v", metric, err)
+	}
+}
+
+func TestBenchIngestAndReadCLIReporting(t *testing.T) {
+	hermeticEnv(t)
+
+	var buf bytes.Buffer
+	printIngestReport(&buf, ingestReport{
+		Sessions: 4,
+		Seed:     1,
+		Classes: []ingestClass{
+			{Name: "", Rewritten: false},
+			{Name: "append", WallMS: 1.5, RecordsMB: 0.2, AddedKB: 4.0, ClearedKB: 0.5, Rewritten: true},
+		},
+	})
+	if !strings.Contains(buf.String(), "(unnamed)") || !strings.Contains(buf.String(), "YES") {
+		t.Fatalf("unexpected printIngestReport output:\n%s", buf.String())
+	}
+	if err := runBenchIngest([]string{"--bogus"}); err == nil {
+		t.Fatal("expected error for bogus ingest bench flag")
+	}
+	var textErr, jsonErr error
+	textOut := captureStdoutCall(t, func() { textErr = runBenchIngest([]string{"--seed", "1"}) })
+	jsonOut := captureStdoutCall(t, func() { jsonErr = runBenchIngest([]string{"--json", "--seed", "1"}) })
+	if textErr != nil || !strings.Contains(textOut, "deja bench ingest") {
+		t.Fatalf("runBenchIngest text = (%v, %q)", textErr, textOut)
+	}
+	if jsonErr != nil || !strings.Contains(jsonOut, `"classes"`) {
+		t.Fatalf("runBenchIngest json = (%v, %q)", jsonErr, jsonOut)
+	}
+
+	if err := runBenchRead([]string{"--bogus"}); err == nil {
+		t.Fatal("expected error for bogus read bench flag")
+	}
+	var readTextErr, readJSONErr error
+	readTextOut := captureStdoutCall(t, func() { readTextErr = runBenchRead([]string{"--seed", "1"}) })
+	readJSONOut := captureStdoutCall(t, func() { readJSONErr = runBenchRead([]string{"--json", "--seed", "1"}) })
+	if readTextErr != nil || !strings.Contains(readTextOut, "deja bench read") {
+		t.Fatalf("runBenchRead text = (%v, %q)", readTextErr, readTextOut)
+	}
+	if readJSONErr != nil || !strings.Contains(readJSONOut, `"corpus_hash"`) {
+		t.Fatalf("runBenchRead json = (%v, %q)", readJSONErr, readJSONOut)
+	}
+	buf.Reset()
+	printReadReport(&buf, readReport{Skipped: "no sqlite3"})
+	if !strings.Contains(buf.String(), "skipped: no sqlite3") {
+		t.Fatalf("unexpected skipped read report: %q", buf.String())
+	}
+	buf.Reset()
+	printReadReport(&buf, readReport{
+		CorpusHash: "abc", Seed: 1, Ratio: 12.5,
+		Classes: []readClass{{Name: "ordinary", WallMS: 1.0, StoreMB: 0.1, Sessions: 2, Messages: 4}},
+	})
+	if !strings.Contains(buf.String(), "12.5x") {
+		t.Fatalf("unexpected read report: %q", buf.String())
+	}
+}
+
+func TestRunBenchPromptRendersReplayDedupRow(t *testing.T) {
+	prevMeasure := measurePromptFn
+	measurePromptFn = func(seed int64) (promptReport, error) {
+		return promptReport{
+			Seed:        seed,
+			ReplayDedup: promptArmReport{Cases: 2},
+		}, nil
+	}
+	defer func() { measurePromptFn = prevMeasure }()
+
+	var runErr error
+	out := captureStdout(t, func() {
+		runErr = runBenchPrompt([]string{"--seed=42"})
+	})
+	if runErr != nil {
+		t.Fatalf("runBenchPrompt: %v", runErr)
+	}
+	if !strings.Contains(out, "replay dedup") {
+		t.Fatalf("expected replay dedup row in output:\n%s", out)
+	}
+}
+
+// The arm is only worth reading if no question is ever asked where its answer
+// lives. Three chains of one project sit next to each other in the corpus, so
+// stepping once lands back at home — measured, that counted five sessions
+// holding the answer as false fires, of eleven.
+func TestCrossPairingNeverAsksAtHome(t *testing.T) {
+	crossed := []PromptChainRef{
+		{"a", "one", "a"},
+		{"b", "one", "b"},
+		{"c", "one", "c"},
+		{"d", "two", "d"},
+	}
+	for i, c := range crossed {
+		away, ok := awayFor(crossed, i)
+		if !ok {
+			t.Errorf("%q found nowhere to be asked", c.ID)
+			continue
+		}
+		if away.Project == c.Project {
+			t.Errorf("%q was asked in its own project %q", c.ID, c.Project)
+		}
+	}
+}
+
+// The haystack holds one session that mentions every subject in the corpus, and
+// the bucket is the catch-all scope. Asking either about anything is not asking
+// somewhere the answer cannot be.
+func TestCrossPairingSkipsTheProjectsThatHoldEverything(t *testing.T) {
+	crossed := []PromptChainRef{
+		{"a", "one", "a"},
+		{"b", bench.PromptHaystackProject, "b"},
+		{"c", bench.PromptBucketProject, "c"},
+		{"d", "two", "d"},
+	}
+	away, ok := awayFor(crossed, 0)
+	if !ok {
+		t.Fatal("nowhere to ask")
+	}
+	if away.Project != "two" {
+		t.Errorf("asked in %q, which holds every subject by construction", away.Project)
+	}
+}
+
+func TestHookReplayFollowupDeduplicatesPrimedSession(t *testing.T) {
+	// hookReplayFollowup reports true unprimed and false once .hookseen is primed.
+	hermeticEnv(t)
+	scope := "replay-repo"
+	store := filepath.Join(os.Getenv("DEJA_CLAUDE_ROOT"), scope)
+	now := time.Now().Add(-48 * time.Hour).UTC()
+	writeClaudeFixture(t, filepath.Join(store, "p1.jsonl"), "p1", []string{
+		fmt.Sprintf(`{"type":"user","sessionId":"p1","cwd":%q,"timestamp":%q,"message":{"role":"user","content":"wire backpressure_throttle into worker_pool"}}`, "/"+scope, now.Format(time.RFC3339)),
+		fmt.Sprintf(`{"type":"assistant","sessionId":"p1","cwd":%q,"timestamp":%q,"message":{"role":"assistant","content":"decision: backpressure_throttle caps worker_pool queue at 64 items"}}`, "/"+scope, now.Add(time.Minute).Format(time.RFC3339)),
+	})
+	for i := range 3 {
+		sid := fmt.Sprintf("replay-noise-%d", i)
+		at := now.Add(time.Duration(i+2) * time.Hour)
+		writeClaudeFixture(t, filepath.Join(store, sid+".jsonl"), sid, []string{
+			fmt.Sprintf(`{"type":"user","sessionId":%q,"cwd":%q,"timestamp":%q,"message":{"role":"user","content":"tune metric_flush interval batch %d"}}`, sid, "/"+scope, at.Format(time.RFC3339), i),
+			fmt.Sprintf(`{"type":"assistant","sessionId":%q,"cwd":%q,"timestamp":%q,"message":{"role":"assistant","content":"settled: metric_flush interval set to 30 seconds"}}`, sid, "/"+scope, at.Add(time.Minute).Format(time.RFC3339)),
+		})
+	}
+	dir := index.DefaultDir()
+	if err := index.Ensure(dir, "", true, nil); err != nil {
+		t.Fatal(err)
+	}
+	const replayQ = "check backpressure_throttle limit in worker_pool"
+	t.Setenv("CLAUDE_PROJECT_DIR", "/preset")
+	if !hookReplayFollowup(dir, scope, replayQ) {
+		t.Fatal("expected unprimed hookReplayFollowup to detect emitted <deja-recall>")
+	}
+	if got := os.Getenv("CLAUDE_PROJECT_DIR"); got != "/preset" {
+		t.Fatalf("CLAUDE_PROJECT_DIR = %q, want /preset", got)
+	}
+	_ = os.Unsetenv("CLAUDE_PROJECT_DIR")
+	if hookReplayFollowup(dir, scope, replayQ) {
+		t.Fatal("expected primed hookReplayFollowup to deduplicate replay follow-ups")
 	}
 }

@@ -94,6 +94,7 @@ type TeamHit struct {
 // TeamQueryResult holds matched team cards sorted by descending Score.
 type TeamQueryResult struct {
 	Hits       []TeamHit
+	Total      int
 	TeamID     string
 	ProjectKey string
 }
@@ -506,11 +507,13 @@ func QueryTeamCards(ctx context.Context, dir string, opts TeamQueryOptions) (Tea
 		}
 		return cmp.Compare(a.ID, b.ID)
 	})
+	total := len(hits)
 	if opts.Limit > 0 && len(hits) > opts.Limit {
 		hits = hits[:opts.Limit]
 	}
 	return TeamQueryResult{
 		Hits:       hits,
+		Total:      total,
 		TeamID:     teamFilterName,
 		ProjectKey: targetProjectKey,
 	}, nil

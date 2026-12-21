@@ -372,7 +372,7 @@ Vektoren liegen neben `index.db` in `.vectors.bin`. Float32-Vektoren für ein 1,
 
 ## Benchmarks
 
-88.9% hit@1 auf dem bereinigten LongMemEval-S-Set mit 470 Fragen (`88.2% hit@1`, `97.2% R@5` auf allen 500 Fragen), `71.9% hit@1` auf LoCoMo, `58%` weniger Tokens bei wiederholten Repo-Aufgaben und `0.7–0.8 ms` In-Process-Lookups (`deja bench recall`). Reproduzierbare Treiber liegen im Repo ([Benchmark-Guide](https://vshulcz.github.io/deja-vu/guide/benchmarks.html)).
+88.9% hit@1 auf dem bereinigten LongMemEval-S-Set mit 470 Fragen (`88.2% hit@1`, `97.2% R@5` auf allen 500 Fragen), `71.9% hit@1` auf LoCoMo, `58%` weniger Tokens bei wiederholten Repo-Aufgaben und `0.7–0.8 ms` In-Process-Lookups (`go run ./scripts/bench recall`). Reproduzierbare Treiber liegen im Repo ([Benchmark-Guide](https://vshulcz.github.io/deja-vu/guide/benchmarks.html)).
 
 <!-- metrics:start -->
 <table align="center">
@@ -385,12 +385,12 @@ Vektoren liegen neben `index.db` in `.vectors.bin`. Float32-Vektoren für ein 1,
 <!-- metrics:end -->
 
 ```sh
-deja bench recall     # 100-Abfragen bilingualer Ranking-Regressionstest
-deja bench context    # 30 feste Aufgabenketten + Negativkontrollen
-deja bench block      # Compaction- & Session-Start-Überlebensrate
-deja bench prompt     # Per-Prompt-Trigger-Präzision & Fehlalarme
-deja bench ingest     # Kosten für Append, Rewrite und Rename
-deja bench read       # Skalierungsbenchmark der SQLite-Parser
+go run ./scripts/bench recall     # 100-Abfragen bilingualer Ranking-Regressionstest
+go run ./scripts/bench context    # 30 feste Aufgabenketten + Negativkontrollen
+go run ./scripts/bench block      # Compaction- & Session-Start-Überlebensrate
+go run ./scripts/bench prompt     # Per-Prompt-Trigger-Präzision & Fehlalarme
+go run ./scripts/bench ingest     # Kosten für Append, Rewrite und Rename
+go run ./scripts/bench read       # Skalierungsbenchmark der SQLite-Parser
 ```
 
 <details>
@@ -449,4 +449,4 @@ Fehler bitte in [GitHub Issues](https://github.com/vshulcz/deja-vu/issues) melde
 
 MIT © [Vladislav Shulcz](https://github.com/vshulcz)
 
-<!-- source-sha256: f288f6408a3f3047 -->
+<!-- source-sha256: 62ff784e4fa1d252 -->

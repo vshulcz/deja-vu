@@ -2935,6 +2935,21 @@ func TestEachFlagListNamesEveryFlagItsParserTakes(t *testing.T) {
 	}
 }
 
+var benchBuildTagEnabled = false
+
+func hasDejaBenchBuildTag(src []byte) bool {
+	head := string(src)
+	if idx := strings.Index(head, "\npackage "); idx >= 0 {
+		head = head[:idx]
+	}
+	for _, line := range strings.Split(head, "\n") {
+		if strings.TrimSpace(line) == "//go:build dejabench" {
+			return true
+		}
+	}
+	return false
+}
+
 // parsePackageSources reads this package's own non-test sources. One file at a
 // time rather than parser.ParseDir, which is deprecated and which would also
 // pull the tests in.
@@ -2951,7 +2966,14 @@ func parsePackageSources(t *testing.T) []*ast.File {
 		if e.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
 			continue
 		}
-		f, err := parser.ParseFile(fset, name, nil, 0)
+		src, err := os.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !benchBuildTagEnabled && hasDejaBenchBuildTag(src) {
+			continue
+		}
+		f, err := parser.ParseFile(fset, name, src, 0)
 		if err != nil {
 			t.Fatal(err)
 		}

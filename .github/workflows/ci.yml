@@ -306,11 +306,19 @@ jobs:
         if: runner.os == 'macOS'
         shell: bash
         run: sh scripts/e2e.sh
+      - name: Internal benchmark suite (-tags dejabench)
+        if: matrix.os == 'ubuntu-latest' && matrix.shard == 1
+        shell: bash
+        run: |
+          go vet -tags dejabench ./cmd/deja
+          bench_run=$(awk '/^func Test/{sub(/\(.*/,"",$2); print "^"$2"$"}' cmd/deja/bench*_test.go | paste -sd'|' -)
+          go test -tags dejabench -count=1 ./cmd/deja -run "$bench_run"
+          go build -tags dejabench -o deja-bench ./cmd/deja
       - name: Benchmark lexical recall floor
         if: matrix.os == 'ubuntu-latest' && matrix.shard == 1
         shell: bash
         run: |
-          report=$(./deja bench recall --json)
+          report=$(./deja-bench bench recall --json)
           printf '%s\n' "$report"
           printf '%s\n' "$report" | jq -e '.lexical.recall_at_5 >= 0.85'
       # What an update costs, per class of change. The four quality benchmarks
@@ -327,7 +335,7 @@ jobs:
         if: matrix.os == 'ubuntu-latest' && matrix.shard == 1
         shell: bash
         run: |
-          report=$(./deja bench ingest --json)
+          report=$(./deja-bench bench ingest --json)
           printf '%s\n' "$report"
           # No update rewrites the store, a rewritten transcript included (#5387).
           printf '%s\n' "$report" | jq -e '
@@ -341,6 +349,7 @@ jobs:
             [.classes[].name] | sort == [
               "appended turn", "new transcript", "renamed directory",
               "renamed transcript", "rewritten transcript", "unchanged"]'
+          rm -f deja-bench
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: runner.os == 'Linux'
         with:

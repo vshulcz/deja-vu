@@ -432,3 +432,66 @@ func TestCachedPersonalNotesRespectsVaultLock(t *testing.T) {
 		t.Fatal("expected personal notes reloaded after vault unlock")
 	}
 }
+
+func TestTUITeamVerifyPreservesStaleness(t *testing.T) {
+	origPATH := os.Getenv("PATH")
+	dir, teamsDir := setupTUITeamEnv(t)
+	t.Setenv("PATH", origPATH)
+	repoDir := filepath.Join(t.TempDir(), "stale-repo")
+	initSyntheticProjectRepo(t, repoDir, "https://git.example.internal/acme/api.git")
+	pKey, _, err := team.ResolveProjectKey(context.Background(), repoDir, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	localDir := filepath.Join(teamsDir, "acme")
+	if err := os.MkdirAll(filepath.Join(localDir, "shards"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := team.SaveManifest(localDir, team.Manifest{V: team.SchemaVersion, TeamID: "acme", Name: "Acme", Mode: team.ModeAutopilot}); err != nil {
+		t.Fatal(err)
+	}
+	entry := team.Entry{ID: "acme", Name: "Acme", LocalDir: localDir, MemberID: "alice-111111", Mode: team.ModeAutopilot}
+	if err := team.UpsertTeamEntry(entry, true); err != nil {
+		t.Fatal(err)
+	}
+	bobEntry := entry
+	bobEntry.MemberID = "bob-222222"
+	res, err := team.AppendEvent(context.Background(), &bobEntry, team.Event{
+		ProjectKey: pKey,
+		Kind:       team.KindGotcha,
+		Summary:    "Watch pool size in pkg/db/pool.go",
+		Files:      []team.FileRef{{Path: "pkg/db/pool.go"}},
+		Status:     team.StatusUnverified,
+	}, team.WriteOptions{Direct: true, Scrub: team.ScrubOptions{RepoRoot: repoDir}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repoDir, "pkg", "db", "pool.go"), []byte("package db\n\nconst MaxPoolConns = 64\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runTestGit(t, repoDir, "commit", "-am", "feat: raise pool constant")
+	if err := index.EnsureTeamIndex(dir, true); err != nil {
+		t.Fatal(err)
+	}
+
+	a := newTestTUI(t, dir)
+	a.cwd = repoDir
+	a.setScope(scopeTeam)
+	drain(t, a)
+	for i, r := range a.rows {
+		if r.team != nil && r.team.ID == res.Event.ID {
+			a.sel = i
+			break
+		}
+	}
+	a.handle(tui.Event{Kind: tui.EvKey, Key: tui.KeyEnter})
+	_ = a.frame(100, 24)
+	a.handle(tui.Event{Kind: tui.EvKey, Key: tui.KeyRune, Rune: 'v'})
+	drain(t, a)
+	if a.reader.teamCard.Card.Status != team.StatusVerified {
+		t.Fatalf("status = %q, want verified", a.reader.teamCard.Card.Status)
+	}
+	if !a.reader.teamCard.Card.Stale {
+		t.Fatalf("expected stale=true preserved after TUI verify, got %+v", a.reader.teamCard.Card)
+	}
+}

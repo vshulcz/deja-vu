@@ -372,7 +372,7 @@ deja embed
 
 ## बेंचमार्क
 
-88.9% hit@1 (470 साफ किए LongMemEval-S प्रश्न), `88.2% hit@1` और `97.2% R@5` (500 पूर्ण प्रश्न), LoCoMo पर `71.9% hit@1`, दोहराए जाने वाले रिपॉज़िटरी कार्यों में `58%` कम टोकन और `0.7–0.8 ms` इन-प्रोसेस खोज (`deja bench recall`)। दोहराने योग्य स्क्रिप्ट रिपॉज़िटरी में शामिल हैं ([बेंचमार्क गाइड](https://vshulcz.github.io/deja-vu/guide/benchmarks.html))।
+88.9% hit@1 (470 साफ किए LongMemEval-S प्रश्न), `88.2% hit@1` और `97.2% R@5` (500 पूर्ण प्रश्न), LoCoMo पर `71.9% hit@1`, दोहराए जाने वाले रिपॉज़िटरी कार्यों में `58%` कम टोकन और `0.7–0.8 ms` इन-प्रोसेस खोज (`go run ./scripts/bench recall`)। दोहराने योग्य स्क्रिप्ट रिपॉज़िटरी में शामिल हैं ([बेंचमार्क गाइड](https://vshulcz.github.io/deja-vu/guide/benchmarks.html))।
 
 <!-- metrics:start -->
 <table align="center">
@@ -385,12 +385,12 @@ deja embed
 <!-- metrics:end -->
 
 ```sh
-deja bench recall     # 100-क्वेरी द्विभाषी रैंकिंग रिग्रेशन गेट
-deja bench context    # 30 निश्चित टास्क चेन और नकारात्मक नियंत्रण
-deja bench block      # कॉम्पैक्शन और सेशन स्टार्ट सर्वाइवल दर
-deja bench prompt     # प्रति-प्रॉम्प्ट ट्रिगर सटीकता और झूठे अलार्म
-deja bench ingest     # अपेंड, रीराइट और रीनेम लागत
-deja bench read       # SQLite रीडर स्केलिंग बेंचमार्क
+go run ./scripts/bench recall     # 100-क्वेरी द्विभाषी रैंकिंग रिग्रेशन गेट
+go run ./scripts/bench context    # 30 निश्चित टास्क चेन और नकारात्मक नियंत्रण
+go run ./scripts/bench block      # कॉम्पैक्शन और सेशन स्टार्ट सर्वाइवल दर
+go run ./scripts/bench prompt     # प्रति-प्रॉम्प्ट ट्रिगर सटीकता और झूठे अलार्म
+go run ./scripts/bench ingest     # अपेंड, रीराइट और रीनेम लागत
+go run ./scripts/bench read       # SQLite रीडर स्केलिंग बेंचमार्क
 ```
 
 <details>
@@ -449,4 +449,4 @@ PR से पहले `make build test lint` चलाएं; देखें [
 
 MIT © [Vladislav Shulcz](https://github.com/vshulcz)
 
-<!-- source-sha256: f288f6408a3f3047 -->
+<!-- source-sha256: 62ff784e4fa1d252 -->
