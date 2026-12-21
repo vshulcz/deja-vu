@@ -6,7 +6,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>deja-vu — локальная память для Claude Code, Codex и Cursor</title>
 <meta name="theme-color" content="#0b0f10">
-<meta name="description" content="Общая локальная память, поиск по истории сессий и передача контекста между 53 кодинг-агентами (Claude Code, Codex CLI, Cursor, OpenCode, Gemini CLI, OpenClaw и ещё 47). Один Go-бинарник, ноль вызовов LLM.">
+<meta name="description" content="Общая локальная память, поиск по истории сессий и передача контекста между 55 кодинг-агентами (Claude Code, Codex CLI, Cursor, OpenCode, Gemini CLI, OpenClaw и ещё 49). Один Go-бинарник, ноль вызовов LLM.">
 <meta name="robots" content="index,follow,max-image-preview:large,max-snippet:-1">
 <link rel="canonical" href="https://vshulcz.github.io/deja-vu/ru/">
 <link rel="alternate" hreflang="ru" href="https://vshulcz.github.io/deja-vu/ru/">
@@ -18,18 +18,18 @@
 <meta property="og:type" content="website">
 <meta property="og:locale" content="ru_RU">
 <meta property="og:title" content="deja-vu — локальная память для Claude Code, Codex и Cursor">
-<meta property="og:description" content="Общая локальная память, поиск по истории сессий и передача контекста между 53 кодинг-агентами (Claude Code, Codex CLI, Cursor, OpenCode, Gemini CLI, OpenClaw и ещё 47). Один Go-бинарник, ноль вызовов LLM.">
+<meta property="og:description" content="Общая локальная память, поиск по истории сессий и передача контекста между 55 кодинг-агентами (Claude Code, Codex CLI, Cursor, OpenCode, Gemini CLI, OpenClaw и ещё 49). Один Go-бинарник, ноль вызовов LLM.">
 <meta property="og:url" content="https://vshulcz.github.io/deja-vu/ru/">
 <meta property="og:image" content="https://vshulcz.github.io/deja-vu/assets/og.png">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="deja-vu — локальная память для Claude Code, Codex и Cursor">
-<meta name="twitter:description" content="Общая локальная память, поиск по истории сессий и передача контекста между 53 кодинг-агентами (Claude Code, Codex CLI, Cursor, OpenCode, Gemini CLI, OpenClaw и ещё 47). Один Go-бинарник, ноль вызовов LLM.">
+<meta name="twitter:description" content="Общая локальная память, поиск по истории сессий и передача контекста между 55 кодинг-агентами (Claude Code, Codex CLI, Cursor, OpenCode, Gemini CLI, OpenClaw и ещё 49). Один Go-бинарник, ноль вызовов LLM.">
 <meta name="twitter:image" content="https://vshulcz.github.io/deja-vu/assets/og.png">
 <link rel="icon" type="image/svg+xml" sizes="16x16" href="../assets/favicon.svg">
 <link rel="icon" type="image/svg+xml" sizes="any" href="../assets/icon.svg">
 <link rel="apple-touch-icon" href="../assets/icon.svg">
 <link rel="sitemap" type="application/xml" href="https://vshulcz.github.io/deja-vu/sitemap.xml">
-<script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebSite","@id":"https://vshulcz.github.io/deja-vu/ru/#website","name":"deja-vu (RU)","alternateName":"deja","url":"https://vshulcz.github.io/deja-vu/ru/","inLanguage":"ru","description":"Локальная память, поиск по истории сессий, восстановление контекста после компакции и передача задач между 53 кодинг-агентами: Claude Code, Codex CLI, Cursor, OpenCode, Gemini CLI и другими.","isPartOf":{"@type":"WebSite","url":"https://vshulcz.github.io/deja-vu/"}},{"@type":"SoftwareApplication","@id":"https://vshulcz.github.io/deja-vu/ru/#app","name":"deja-vu","alternateName":"deja","applicationCategory":"DeveloperApplication","operatingSystem":"macOS, Linux, Windows","softwareVersion":"0.26.1","license":"https://opensource.org/licenses/MIT","url":"https://vshulcz.github.io/deja-vu/ru/","codeRepository":"https://github.com/vshulcz/deja-vu","inLanguage":"ru","description":"Один Go-бинарник без облачных вызовов LLM: индексирует уже записанные на диск сессии 53 кодинг-агентов и подключает общий поиск по ним через MCP и хуки.","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}},{"@type":"FAQPage","mainEntity":[{"@type":"Question","name":"Помнит ли Claude Code или Codex предыдущие сессии?","acceptedAnswer":{"@type":"Answer","text":"Сами по себе — нет. Новая сессия стартует с пустым окном контекста (кроме CLAUDE.md или AGENTS.md), хотя полные транскрипты всех прошлых диалогов уже лежат локально на диске. deja-vu индексирует их и подаёт релевантные решения через MCP и хуки."}},{"@type":"Question","name":"Как объединить память между Claude Code, Codex CLI, Cursor и OpenCode?","acceptedAnswer":{"@type":"Answer","text":"Выполните npx @vshulcz/deja-vu install --auto (или установите бинарник и запустите deja install --auto). Утилита строит единый индекс по хранилищам всех 53 агентов и настраивает MCP-сервер и хуки для каждого установленного инструмента."}},{"@type":"Question","name":"Отправляются ли мои сессии и код в облако или внешние LLM?","acceptedAnswer":{"@type":"Answer","text":"Нет. Индексация, поиск BM25 и очистка секретов выполняются полностью локально на вашей машине без API-ключей и сетевых запросов."}}]}]}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebSite","@id":"https://vshulcz.github.io/deja-vu/ru/#website","name":"deja-vu (RU)","alternateName":"deja","url":"https://vshulcz.github.io/deja-vu/ru/","inLanguage":"ru","description":"Локальная память, поиск по истории сессий, восстановление контекста после компакции и передача задач между 55 кодинг-агентами: Claude Code, Codex CLI, Cursor, OpenCode, Gemini CLI и другими.","isPartOf":{"@type":"WebSite","url":"https://vshulcz.github.io/deja-vu/"}},{"@type":"SoftwareApplication","@id":"https://vshulcz.github.io/deja-vu/ru/#app","name":"deja-vu","alternateName":"deja","applicationCategory":"DeveloperApplication","operatingSystem":"macOS, Linux, Windows","softwareVersion":"0.26.2","license":"https://opensource.org/licenses/MIT","url":"https://vshulcz.github.io/deja-vu/ru/","codeRepository":"https://github.com/vshulcz/deja-vu","inLanguage":"ru","description":"Один Go-бинарник без облачных вызовов LLM: индексирует уже записанные на диск сессии 55 кодинг-агентов и подключает общий поиск по ним через MCP и хуки.","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}},{"@type":"FAQPage","mainEntity":[{"@type":"Question","name":"Помнит ли Claude Code или Codex предыдущие сессии?","acceptedAnswer":{"@type":"Answer","text":"Сами по себе — нет. Новая сессия стартует с пустым окном контекста (кроме CLAUDE.md или AGENTS.md), хотя полные транскрипты всех прошлых диалогов уже лежат локально на диске. deja-vu индексирует их и подаёт релевантные решения через MCP и хуки."}},{"@type":"Question","name":"Как объединить память между Claude Code, Codex CLI, Cursor и OpenCode?","acceptedAnswer":{"@type":"Answer","text":"Выполните npx @vshulcz/deja-vu install --auto (или установите бинарник и запустите deja install --auto). Утилита строит единый индекс по хранилищам всех 55 агентов и настраивает MCP-сервер и хуки для каждого установленного инструмента."}},{"@type":"Question","name":"Отправляются ли мои сессии и код в облако или внешние LLM?","acceptedAnswer":{"@type":"Answer","text":"Нет. Индексация, поиск BM25 и очистка секретов выполняются полностью локально на вашей машине без API-ключей и сетевых запросов."}}]}]}</script>
 <style>
 :root{
   --bg:#0b0f10; --panel:#12171a; --panel-2:#161c1f; --line:#1e262a;
@@ -193,7 +193,7 @@ footer a:hover{color:var(--ink)}
 <header>
   <div>
     <h1>Ваш кодинг-агент забывает <em>прошлые сессии</em> — хотя они уже на диске.</h1>
-    <p class="lede">Claude Code, Codex CLI, Cursor, OpenCode и ещё 49 агентов записывают каждый диалог, команду и ошибку в локальные файлы. <b>deja-vu</b> индексирует эту историю локально за секунды и подаёт готовые решения обратно в контекст без вызовов LLM.</p>
+    <p class="lede">Claude Code, Codex CLI, Cursor, OpenCode и ещё 51 агент записывают каждый диалог, команду и ошибку в локальные файлы. <b>deja-vu</b> индексирует эту историю локально за секунды и подаёт готовые решения обратно в контекст без вызовов LLM.</p>
     <div class="install-tabs" role="tablist" aria-label="Способ установки">
       <button type="button" class="itab on" role="tab" aria-selected="true" data-cmd="npx @vshulcz/deja-vu install --auto" data-under="ставит <b>~/.local/bin/deja</b> и подключает MCP + хуки ко всем найденным агентам">npx (1 шаг)</button>
       <button type="button" class="itab" role="tab" aria-selected="false" data-cmd="curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh | sh && deja install --auto" data-under="скачивает один статический бинарник и настраивает все установленные агенты">curl (macOS / Linux)</button>
@@ -219,12 +219,12 @@ footer a:hover{color:var(--ink)}
   </div>
 </header>
 
-<p class="defn">deja-vu (vshulcz/deja-vu) — инструмент локальной памяти и поиска по сессиям для кодинг-агентов: читает историю 53 инструментов с первого дня без фоновых демонов, облачных API-ключей и суммаризации через LLM.</p>
+<p class="defn">deja-vu (vshulcz/deja-vu) — инструмент локальной памяти и поиска по сессиям для кодинг-агентов: читает историю 55 инструментов с первого дня без фоновых демонов, облачных API-ключей и суммаризации через LLM.</p>
 
 <div class="proof">
   <div><b>88.9% <i>hit@1 · 97.4% hit@5</i></b><span class="lab">LongMemEval-S (очищенный набор, все 470 вопросов)</span></div>
   <div><b>12 мс <i>· ноль LLM</i></b><span class="lab">локальный BM25 по транскриптам на диске, 1 536 байт на промпт</span></div>
-  <div><b>53 <i>агента</i></b><span class="lab">Claude Code, Codex, Cursor, OpenCode, Gemini CLI, OpenClaw и др.</span></div>
+  <div><b>55 <i>агентов</i></b><span class="lab">Claude Code, Codex, Cursor, OpenCode, Gemini CLI, OpenClaw и др.</span></div>
 </div>
 <p class="proofcap">Без фоновой перезаписи файлов агентов и без утечек токенов и ключей API: секреты редактируются при индексации.</p>
 
@@ -252,7 +252,7 @@ footer a:hover{color:var(--ink)}
     </a>
     <a class="step" href="guide/where-sessions-are-stored.html">
       <span class="n">04 · ПУТИ НА ДИСКЕ</span>
-      <h3>Где хранятся сессии 53 кодинг-агентов</h3>
+      <h3>Где хранятся сессии 55 кодинг-агентов</h3>
       <p>Точные пути macOS, Linux и Windows: JSONL, SQLite-базы state.vscdb и threads.db, zstd-архивы и поиск по всем сразу.</p>
       <span class="more">Таблица путей →</span>
     </a>
@@ -265,7 +265,7 @@ footer a:hover{color:var(--ink)}
     <a class="step" href="guide/agents.html">
       <span class="n">06 · MCP И ХУКИ</span>
       <h3>MCP-сервер памяти для агентов</h3>
-      <p>Как добавить один локальный MCP-сервер deja (11 режимов, 477 токенов) в Claude Code, Cursor, Codex CLI, OpenCode и Gemini CLI.</p>
+      <p>Как добавить один локальный MCP-сервер deja (9 режимов, 477 токенов) в Claude Code, Cursor, Codex CLI, OpenCode и Gemini CLI.</p>
       <span class="more">Настроить MCP →</span>
     </a>
   </div>
@@ -330,6 +330,17 @@ footer a:hover{color:var(--ink)}
 </div>
 
 <section>
+  <h2>Командная память через Git</h2>
+  <p class="big">Общие решения, фиксы и ловушки команды — <em>в отдельном приватном Git-репо</em> без сервера.</p>
+  <p class="note"><code>deja team</code> пишет шарды <code>shards/&lt;handle&gt;-&lt;6hex&gt;.jsonl</code> вне рабочего дерева проекта, поэтому мерж-конфликты исключены, а коммиты приложения остаются чистыми. Перед записью вырезаются ключи, пути домашнего каталога, email и приватные IP.</p>
+  <div class="cmdline" style="margin-top:20px">
+    <span class="p">$</span>
+    <code>deja team init --remote git@git.example.com:eng/deja-team.git</code>
+  </div>
+  <p class="note"><a href="guide/team-memory.html">Инструкция по настройке deja team →</a></p>
+</section>
+
+<section>
   <h2>Сравнение подходов</h2>
   <p class="big">Работает поверх файлов, которые агенты <em>уже записали</em> за прошлые месяцы.</p>
   <div class="cardshot">
@@ -337,9 +348,9 @@ footer a:hover{color:var(--ink)}
   </div>
   <div class="home-cmp">
     <table>
-      <thead><tr><th>Инструмент</th><th>С какими агентами работает</th><th>Нужен ли LLM / API-ключ</th><th>Помнит старые сессии</th><th>Выгрузка и восстановление</th></tr></thead>
+      <thead><tr><th>Инструмент</th><th>С какими агентами работает</th><th>Нужен ли LLM / API-ключ</th><th>Помнит старые сессии</th><th>Командная память и восстановление</th></tr></thead>
       <tbody>
-        <tr class="us"><td>deja-vu</td><td>53 агента (Claude Code, Codex, Cursor, OpenCode, Gemini…)</td><td>Нет (локальный BM25)</td><td>Да, с первого запуска</td><td>Да (write-back, handoff)</td></tr>
+        <tr class="us"><td>deja-vu</td><td>55 агентов (Claude Code, Codex, Cursor, OpenCode, Gemini…)</td><td>Нет (локальный BM25)</td><td>Да, с первого запуска</td><td>Да (deja team, write-back, handoff)</td></tr>
         <tr><td>CLAUDE.md / AGENTS.md</td><td>Вручную для каждого агента</td><td>Нет</td><td>Только то, что записано руками</td><td>Нет</td></tr>
         <tr><td>claude-mem</td><td>В основном Claude Code</td><td>Да (генерация заметок LLM)</td><td>Нет, только с момента установки</td><td>Нет</td></tr>
         <tr><td>Mem0</td><td>Через SDK / MCP</td><td>Да (LLM + эмбеддинги)</td><td>Нет, только новые записи</td><td>Нет</td></tr>
@@ -372,6 +383,7 @@ footer a:hover{color:var(--ink)}
   </div>
   <div class="col"><b>Старт и восстановление</b>
     <a href="guide/getting-started.html">Быстрый старт</a>
+    <a href="guide/team-memory.html">Командная память</a>
     <a href="guide/agents.html">MCP-сервер и агенты</a>
     <a href="guide/does-my-agent-remember.html">Помнит ли агент сессии?</a>
     <a href="guide/after-compaction.html">После компакции</a>

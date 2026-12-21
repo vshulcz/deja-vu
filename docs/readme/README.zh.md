@@ -41,7 +41,7 @@ sh -c 'installer=$(curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/
 <!-- install-hero:end -->
 
 ```sh
-$ deja "jwt refresh token"             # 跨越 54 款编程智能体的词法与结构化搜索
+$ deja "jwt refresh token"             # 跨越 55 款编程智能体的词法与结构化搜索
 $ deja handoff --to codex              # 在智能体之间移交目标、决策与待办工作
 $ deja sync ssh devbox                 # 通过 SSH 在多台机器间同步加密会话与记忆
 $ deja restore internal/auth/jwt.go    # 找回在 git commit 前被覆盖的编辑片段

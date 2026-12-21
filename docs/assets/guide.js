@@ -3,6 +3,7 @@
     ['getting-started.html','Getting started'],
     ['agents.html','Agents & MCP'],
     ['search.html','Search'],
+    ['team-memory.html','Team memory'],
     ['commands.html','CLI reference'],
     ['configuration.html','Configuration'],
     ['harnesses.html','Harnesses'],

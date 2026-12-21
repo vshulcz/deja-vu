@@ -37,6 +37,7 @@ var groups = []group{
 		{"getting-started.html", "Getting started"},
 		{"agents.html", "Agents &amp; MCP"},
 		{"search.html", "Search"},
+		{"team-memory.html", "Team memory"},
 		{"commands.html", "CLI reference"},
 		{"configuration.html", "Configuration"},
 		{"harnesses.html", "Harnesses"},
@@ -69,7 +70,6 @@ var groups = []group{
 		{"codex-resume-session.html", "Codex resume"},
 		{"export-conversations.html", "Exporting sessions"},
 		{"sync-across-machines.html", "Across machines"},
-		{"repo-memory.html", "Repo memory"},
 		{"auditing-agents.html", "Auditing an agent"},
 		{"credentials-in-transcripts.html", "Credentials in transcripts"},
 		{"recover-a-deleted-session.html", "Recover a deleted session"},
@@ -248,13 +248,16 @@ func main() {
 	var missing []string
 	for _, p := range pages {
 		name := filepath.Base(p)
-		if !named[name] {
-			missing = append(missing, name)
-			continue
-		}
 		b, err := os.ReadFile(p)
 		if err != nil {
 			fail("%v", err)
+		}
+		if strings.Contains(strings.ToLower(string(b)), `http-equiv="refresh"`) {
+			continue
+		}
+		if !named[name] {
+			missing = append(missing, name)
+			continue
 		}
 		if !aside.Match(b) {
 			fail("%s has no <aside> to replace", p)

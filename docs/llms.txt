@@ -1,6 +1,6 @@
 # deja-vu
 
-> deja-vu (`https://github.com/vshulcz/deja-vu`, CLI `deja`) is a local cross-agent memory, transcript search, task handoff, and uncommitted code recovery tool for AI coding agents. It ships as one MIT-licensed Go binary (~18.6 MB) with zero background daemon, zero required LLM or API keys, and zero cloud dependency. Instead of starting empty at install time, `deja` indexes the session transcripts already on disk across all 54 coding agents (Claude Code, Codex, Cursor, opencode, Gemini CLI, Zed and forty-nine more agents, including Cline, Roo Code, Windsurf, Goose, and OpenClaw) and serves shared local memory back via stdio MCP, lifecycle hooks, CLI, and TUI.
+> deja-vu (`https://github.com/vshulcz/deja-vu`, CLI `deja`) is a local cross-agent memory, transcript search, task handoff, and uncommitted code recovery tool for AI coding agents. It ships as one MIT-licensed Go binary (~18.6 MB) with zero background daemon, zero required LLM or API keys, and zero cloud dependency. Instead of starting empty at install time, `deja` indexes the session transcripts already on disk across all 55 coding agents (Claude Code, Codex, Cursor, opencode, Gemini CLI, Zed and forty-nine more agents, including Cline, Roo Code, Windsurf, Goose, and OpenClaw) and serves shared local memory back via stdio MCP, lifecycle hooks, CLI, and TUI.
 
 - **Full documentation bundle for LLMs:** [llms-full.txt](https://vshulcz.github.io/deja-vu/llms-full.txt)
 - **Website & interactive demo:** [deja-vu docs](https://vshulcz.github.io/deja-vu/) · [live browser view](https://vshulcz.github.io/deja-vu/view/)
@@ -16,7 +16,7 @@
   - `PreCompact` -> next hook (capped at `4 KB`): preserves task state, decisions, exact commands with `[passed]`/`[failed]` status, and open items across context compaction (measured across 43 compactions: native summaries keep 77% of decisions and 0.2% of commands).
   - `SessionEnd`: clears the live session stamp so the next session sees the finished work immediately.
 - **Single stdio MCP tool (`deja`) with 9 modes:** `recall` (under `about 4 KB per tool call`), `context`, `blame`, `fix`, `how`, `orient`, `remember`, `handoff`, `review`. Costs `477 tokens` per turn in context (1 tool definition vs `745–8,283 tokens` in multi-tool servers).
-- **Git-backed team memory (`deja team`):** `deja team init <git-url>` and `deja team join <git-url>` (including `--bare`) sync conflict-free per-member JSONL shards (`summary` + Markdown `body`, 5 kinds: `decision`, `gotcha`, `fix`, `topic`, `handoff`) in an isolated Git repository outside your project tree. Legacy `.deja/*.jsonl` files import via `deja team import-repo`.
+- **Git-backed team memory (`deja team`):** `deja team init --remote <git-url>` and `deja team join --remote <git-url>` (including `--bare`) sync conflict-free per-member JSONL shards (`shards/<handle>-<6hex>.jsonl`, `summary` + Markdown `body`, 5 kinds: `decision`, `gotcha`, `fix`, `topic`, `handoff`) in an isolated Git repository outside your project tree. Legacy `.deja/*.jsonl` files import via `deja team import-repo`.
 - **Cross-agent handoff & code recovery:** `deja handoff --to codex` transfers live goal, decisions, edited files, passing checks, and remaining work across agents; `deja restore <path>` recovers uncommitted edits clobbered by an agent; `deja blame <file>:<line>` links code lines to the agent session that wrote them.
 - **Install:** `npx @vshulcz/deja-vu install --auto`, `brew install deja-vu && deja install --auto`, or `curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh | sh && deja install --auto`. Inspect without installing via `npx @vshulcz/deja-vu stats --no-index` or `npx @vshulcz/deja-vu doctor --secrets`. Run `DEJA_OFFLINE=1` to disable the daily version check.
 
@@ -25,13 +25,14 @@
 - **LongMemEval-S (`scripts/longmemeval`, all 500 questions):** **88.2% hit@1**, **97.2% R@5** (`hit@5`), 98.6% hit@10, 99.4% hit@20, 0.921 MRR, ~14.5 ms median search, zero LLM calls. (470-question cleaned set: 88.9% hit@1, 97.4% hit@5, 0.926 MRR, ~15.5 ms).
 - **LoCoMo:** **71.9% hit@1**, **91.4% R@5** (`hit@5`), 95.7% hit@10, 0.802 MRR, 1,982 questions, ~3.5 ms median search (`scripts/locomo`).
 - **Day-zero 19,195-session corpus (`docs/guide/day-zero.html`):** **13.6 s** cold index build (vs 72 s ctx, 95 s agentmemory, 3 min 56 s agentsview, 56 min CASS, ~3 h MemPalace); **26 ms** first answer; **0.7–0.8 ms** in-process lookup; **19/100** hit@1 and **36/100** hit@5 vs **0/100** for forward-capture plugins on day zero.
-- **End-to-end token cost:** **52,815 tokens** with `deja` vs **103,443** without memory on a real solved repository task (medians of 11 alternated runs; earlier run 53,558 vs 126,222). On seeded 30-chain context tasks (`go run ./scripts/bench context`): **1,096** median tokens at 1.00 coverage vs 80,547 (replay) and 273,238 (grep).
+- **End-to-end token cost:** **52,815 tokens** with `deja` vs **103,443** without memory on a real solved repository task (medians of 11 alternated runs; earlier run 53,558 vs 126,222). On seeded 30-chain context tasks (`go run ./scripts/bench context`): **1,206** median tokens at 1.00 coverage (`deja-digest` 735, `deja-block` 470) vs 80,547 (replay) and 273,238 (grep).
+- **Team memory (`go run ./scripts/bench team`):** **3.8 ms** index build across 3 shards / 50 cards, **1.7 ms** median query, **1.4 ms** median lookup.
 
 ## Quick comparison
 
 | Tool | Capture & day-zero | Runtime / daemon | LLM key required | Coding agents covered |
 | :--- | :--- | :--- | :--- | :--- |
-| **deja-vu** | Indexes existing disk transcripts + 7 lifecycle hooks + `deja team` Git shards | One 18.6 MB Go binary, none | No (lexical BM25; optional `deja embed`) | 53 native parsers + MCP |
+| **deja-vu** | Indexes existing disk transcripts + 7 lifecycle hooks + `deja team` Git shards | One 18.6 MB Go binary, none | No (lexical BM25; optional `deja embed`) | 55 native parsers + MCP |
 | **claude-mem** | Hooks from install on (0 on day zero) | Bun worker + Chroma | Yes (hosted, OpenRouter, Gemini, or Anthropic) | 9 (Claude Code, Codex T3, Cursor, opencode, etc.) |
 | **Mem0 / OpenMemory** | SDK `add` / hooks from install on | Hosted API or Docker server | Yes (`gpt-5-mini` default self-hosted) | Plugins/MCP for 7+ agents |
 | **agentmemory** | Hooks + `import-jsonl` (Claude Code only) | Node daemon on two ports | Optional (BM25 keyless default) | MCP + 12 integrations |
@@ -51,7 +52,7 @@
 - [Claude Code memory hooks](https://vshulcz.github.io/deja-vu/guide/claude-code-memory-hooks.html): `SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUseFailure`, and `PreCompact` in `~/.claude/settings.json`
 - [Codex CLI memories & config](https://vshulcz.github.io/deja-vu/guide/codex-memories-config.html): `~/.codex/config.toml` `[features]`, `AGENTS.md` 32 KiB limit, `/hooks` trust approval, and `[mcp_servers.deja]`
 - [Cursor MCP memory setup](https://vshulcz.github.io/deja-vu/guide/cursor-mcp-memory.html): configuring `~/.cursor/mcp.json` and hooks alongside `.cursor/rules/*.mdc` and `state.vscdb`
-- [Team memory over Git](https://vshulcz.github.io/deja-vu/guide/repo-memory.html): share redacted decisions, gotchas, fixes, topics, and handoffs in isolated per-member Git shards via `deja team`
+- [Team memory over Git](https://vshulcz.github.io/deja-vu/guide/team-memory.html): share redacted decisions, gotchas, fixes, topics, and handoffs in isolated per-member Git shards via `deja team`
 - [Where history lives](https://vshulcz.github.io/deja-vu/guide/where-sessions-are-stored.html): the conversation history file each of the fifty-five agents writes, and its format
 - [Recover overwritten files](https://vshulcz.github.io/deja-vu/guide/recover-overwritten-files.html): restore uncommitted code an agent replaced before git commit via `deja restore`
 - [Recover a deleted Claude Code session](https://vshulcz.github.io/deja-vu/guide/recover-a-deleted-session.html): reopen or keep searchable a session Claude Code purged under `cleanupPeriodDays`
@@ -77,7 +78,6 @@
 - [Across machines](https://vshulcz.github.io/deja-vu/guide/sync-across-machines.html): SSH sync between machines with no central server
 - [What memory costs](https://vshulcz.github.io/deja-vu/guide/token-cost.html): measured token cost of recall vs replay/grep and injection caps
 - [Credentials in transcripts](https://vshulcz.github.io/deja-vu/guide/credentials-in-transcripts.html): finding plaintext keys written by coding agents with `deja secrets`
-- [Team memory](https://vshulcz.github.io/deja-vu/guide/repo-memory.html): share redacted decisions, fixes, gotchas, topics and handoffs via Git with `deja team`
 
 ## Benchmarks, alternatives & technical reference
 
@@ -85,11 +85,11 @@
 - [Standalone benchmark suite](https://github.com/vshulcz/coding-agent-memory-benchmark): machine-readable JSON/JSONL runs, [Hugging Face dataset](https://huggingface.co/datasets/vshulcz/coding-agent-memory-benchmark), [Zenodo DOI 10.5281/zenodo.24416712](https://doi.org/10.5281/zenodo.24416712), zero-dependency Python verifier, and external LongMemEval-S submission scorer
 - [How it compares](https://vshulcz.github.io/deja-vu/guide/compare.html): matrix covering deja-vu, claude-mem, Mem0, Letta, memU, Memori, agentmemory, MemPalace, supermemory, cognee, Graphiti / Zep, Hindsight, basic-memory, MCP server-memory, cass, ctx, Agent Sessions, agent-historian, casr, agentsview, and claude-history
 - [claude-mem alternative](https://vshulcz.github.io/deja-vu/guide/claude-mem-alternative.html): verbatim local indexing with no Bun worker, LLM key, or empty day zero
-- [Mem0 alternative](https://vshulcz.github.io/deja-vu/guide/mem0-alternative.html): retroactive local memory across 53 coding agents without cloud APIs or Docker
-- [SpecStory alternative](https://vshulcz.github.io/deja-vu/guide/specstory-alternative.html): index existing transcripts across 53 agents without CLI wrappers or `.specstory` folders
+- [Mem0 alternative](https://vshulcz.github.io/deja-vu/guide/mem0-alternative.html): retroactive local memory across 55 coding agents without cloud APIs or Docker
+- [SpecStory alternative](https://vshulcz.github.io/deja-vu/guide/specstory-alternative.html): index existing transcripts across 55 agents without CLI wrappers or `.specstory` folders
 - [Basic Memory alternative](https://vshulcz.github.io/deja-vu/guide/basic-memory-alternative.html): automatic transcript indexing and hooks without maintaining a Markdown vault by hand
 - [Day zero](https://vshulcz.github.io/deja-vu/guide/day-zero.html): 7 memory tools measured head-to-head on 19,195 existing sessions on disk
-- [Session format registry](https://vshulcz.github.io/deja-vu/registry/README.html): storage paths and schemas for all 53 agents
+- [Session format registry](https://vshulcz.github.io/deja-vu/registry/README.html): storage paths and schemas for all 55 agents
 - [Privacy](https://vshulcz.github.io/deja-vu/guide/privacy.html): secret redaction, trust scopes, and local-only storage
 - [Architecture](https://github.com/vshulcz/deja-vu/blob/main/docs/ARCHITECTURE.md): incremental index format, watermarks, and search pipeline
 - [Security model](https://github.com/vshulcz/deja-vu/blob/main/docs/SECURITY-MODEL.md): redaction rules and untrusted-data framing
@@ -100,7 +100,7 @@
 
 ## Per-agent setup
 
-- [Claude Code, Codex and the rest](https://vshulcz.github.io/deja-vu/guide/harnesses.html): full support matrix across all 53 harnesses (hooks, MCP, restore, resume)
+- [Claude Code, Codex and the rest](https://vshulcz.github.io/deja-vu/guide/harnesses.html): full support matrix across all 55 harnesses (hooks, MCP, restore, resume)
 - [Claude Code](https://vshulcz.github.io/deja-vu/guide/memory-for-claude-code.html)
 - [Codex](https://vshulcz.github.io/deja-vu/guide/memory-for-codex.html)
 - [Cursor](https://vshulcz.github.io/deja-vu/guide/memory-for-cursor.html)
@@ -175,11 +175,12 @@
 - [隐私](https://vshulcz.github.io/deja-vu/zh/guide/privacy.html)：索引什么、脱敏什么、什么永远不出这台机器，以及怎么控制留下什么
 - [Cursor 的 state.vscdb 太大](https://vshulcz.github.io/deja-vu/zh/guide/cursor-state-vscdb-too-large.html)：两条只读查询找出占满 30–125 GB 的对话，按最安全顺序瘦身并保住聊天记录
 - [claude-mem 替代方案](https://vshulcz.github.io/deja-vu/zh/guide/claude-mem-alternative.html)：直接从磁盘已有转录建立记忆，无需模型摘要或后台常驻进程
-- [把项目记忆提交进代码仓库](https://vshulcz.github.io/deja-vu/zh/guide/repo-memory.html)：通过 deja team 与独立 Git 存储库在团队间共享经过脱敏的决定、修复与踩坑记录
+- [团队共享记忆（deja team）](https://vshulcz.github.io/deja-vu/zh/guide/team-memory.html)：通过 deja team 与独立 Git 存储库在团队间共享经过脱敏的决定、修复与踩坑记录
 
 ## Русский
 
 - [Быстрый старт](https://vshulcz.github.io/deja-vu/ru/guide/getting-started.html): установка за один шаг и как работает автовыборка контекста
+- [Командная память через Git (deja team)](https://vshulcz.github.io/deja-vu/ru/guide/team-memory.html): общие решения, фиксы, ловушки и передачи задач в шардах JSONL вне рабочего дерева проекта
 - [Удаление сессий Claude Code](https://vshulcz.github.io/deja-vu/ru/guide/session-files-on-disk.html): где лежат файлы сессий в `~/.claude/projects` и как индексировать их до удаления
 - [Cursor state.vscdb слишком большой](https://vshulcz.github.io/deja-vu/ru/guide/cursor-state-vscdb-too-large.html): как сжать базу Cursor через `VACUUM` без потери истории чатов
 - [Удаление истории чатов Cursor](https://vshulcz.github.io/deja-vu/ru/guide/delete-cursor-chat-history.html): где хранятся чаты Cursor на диске и как очистить их по одному проекту

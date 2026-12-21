@@ -442,8 +442,27 @@ footer a:hover{color:var(--ink)}
     <b>Navigate:</b> opens on the sessions behind your uncommitted change, then recent ones in this project; <b>↵</b> reads a session at the match, <b>/</b> finds a word inside it, <b>?</b> lists every key.<br>
     <b>Filter:</b> type <b>codex:</b>, <b>yesterday</b> or <b>in:api</b>, or press <b>tab</b> to switch between this project, all projects and <i>Deleted</i> (sessions an agent purged from disk that deja still holds).<br>
     <b>Resume or hand off:</b> <b>r</b> reopens a session in its own agent; <b>o</b> continues it in any other agent with its goal, decisions and open work.<br>
-    <b>Team memory:</b> press <b>tab</b> to open the <b>Team</b> view for shared decisions, gotchas, fixes, topics and handoffs (<a href="view/">open the interactive store demo</a>).
+    <b>Team memory:</b> press <b>tab</b> to open the <b>Team</b> view for shared decisions, gotchas, fixes, topics and handoffs (<a href="guide/team-memory.html">setup guide</a> · <a href="view/">interactive demo</a>).
   </p>
+</section>
+
+<section class="reveal" id="team">
+  <h2>Team memory over Git <span class="fig">zero server</span></h2>
+  <div class="split">
+    <div>
+      <p class="big" style="margin:0">Share redacted fixes across the team <em>in one private Git repo.</em></p>
+      <p class="note"><code>deja team</code> stores per-member shards (<code>shards/&lt;handle&gt;-&lt;6hex&gt;.jsonl</code>) outside your project tree, so teammates never hit merge conflicts or pollute app commits. Cards keep a short summary for hooks and a full Markdown body on demand, across <code>decision</code>, <code>gotcha</code>, <code>fix</code>, <code>topic</code>, and <code>handoff</code>.</p>
+      <p class="note"><a href="guide/team-memory.html">Read the team memory guide →</a></p>
+    </div>
+    <div class="right">
+      <div class="panel" style="font:12.5px/1.75 var(--mono);color:var(--body)">
+        <div><span style="color:var(--amber)">$</span> deja team init --remote git@git.example.com:eng/deja-team.git</div>
+        <div><span style="color:var(--amber)">$</span> deja team join --remote git@git.example.com:eng/deja-team.git</div>
+        <div><span style="color:var(--amber)">$</span> deja remember "pin pgx 5.4.3 behind pgbouncer" --scope team --kind decision --topic db/pgx</div>
+        <div><span style="color:var(--amber)">$</span> deja team sync</div>
+      </div>
+    </div>
+  </div>
 </section>
 
 <section class="reveal band" id="demo">
@@ -533,8 +552,9 @@ footer a:hover{color:var(--ink)}
         <a href="guide/recover-overwritten-files.html">Recovering overwritten uncommitted files</a> ·
         <a href="guide/after-compaction.html">After compaction</a> ·
         <a href="guide/find-a-session.html">Finding a session</a></p></div>
-    <div class="step"><span class="n">02</span><h3>Cross-agent workflows</h3>
-      <p><a href="guide/claude-code-usage-limit-handoff.html">Claude Code usage-limit handoff</a> ·
+    <div class="step"><span class="n">02</span><h3>Cross-agent &amp; team workflows</h3>
+      <p><a href="guide/team-memory.html">Team memory over Git</a> ·
+        <a href="guide/claude-code-usage-limit-handoff.html">Claude Code usage-limit handoff</a> ·
         <a href="guide/switching-agents.html">Switching agents</a> ·
         <a href="guide/sync-across-machines.html">Sync across machines</a> ·
         <a href="guide/where-sessions-are-stored.html">Where each agent stores history</a></p></div>
@@ -603,6 +623,7 @@ footer a:hover{color:var(--ink)}
     <a href="guide/getting-started.html">Getting started</a>
     <a href="guide/agents.html">Agents &amp; MCP</a>
     <a href="guide/search.html">Search</a>
+    <a href="guide/team-memory.html">Team memory</a>
     <a href="guide/commands.html">CLI reference</a>
     <a href="guide/configuration.html">Configuration</a>
   </div>
@@ -617,9 +638,11 @@ footer a:hover{color:var(--ink)}
   <div class="col"><b>中文 / RU</b>
     <a href="zh/">中文首页 (ZH)</a>
     <a href="zh/guide/getting-started.html">快速开始 (中文)</a>
+    <a href="zh/guide/team-memory.html">团队共享记忆 (中文)</a>
     <a href="zh/guide/does-my-agent-remember.html">智能体记得之前的对话吗</a>
     <a href="ru/">Русская версия (RU)</a>
     <a href="ru/guide/getting-started.html">Быстрый старт (RU)</a>
+    <a href="ru/guide/team-memory.html">Командная память (RU)</a>
     <a href="ru/guide/memory-for-claude-code.html">Память для Claude Code</a>
     <a href="ru/guide/does-my-agent-remember.html">Помнит ли агент сессии?</a>
   </div>

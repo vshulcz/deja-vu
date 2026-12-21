@@ -31,7 +31,7 @@
 <link rel="apple-touch-icon" href="../assets/icon.svg">
 <link rel="sitemap" type="application/xml" href="https://vshulcz.github.io/deja-vu/sitemap.xml">
 <link rel="describedby" type="text/markdown" href="https://vshulcz.github.io/deja-vu/llms.txt">
-<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Adding memory to Omnigent", "description": "How to give Omnigent recall over every coding agent's sessions on the machine — the MCP server, the skill, the /deja command, and lifecycle hooks.", "url": "https://vshulcz.github.io/deja-vu/guide/memory-for-omnigent.html", "inLanguage": "en", "author": {"@type": "Person", "name": "vshulcz"}, "publisher": {"@type": "Person", "name": "vshulcz"}, "mainEntityOfPage": {"@type": "WebPage", "@id": "https://vshulcz.github.io/deja-vu/guide/memory-for-omnigent.html"}, "isPartOf": {"@type": "WebSite", "name": "deja-vu", "url": "https://vshulcz.github.io/deja-vu/"}, "datePublished": "2026-11-12", "dateModified": "2026-12-19"}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Adding memory to Omnigent", "description": "How to give Omnigent recall over every coding agent's sessions on the machine — the MCP server, the skill, the /deja command, and lifecycle hooks.", "url": "https://vshulcz.github.io/deja-vu/guide/memory-for-omnigent.html", "inLanguage": "en", "author": {"@type": "Person", "name": "vshulcz"}, "publisher": {"@type": "Person", "name": "vshulcz"}, "mainEntityOfPage": {"@type": "WebPage", "@id": "https://vshulcz.github.io/deja-vu/guide/memory-for-omnigent.html"}, "isPartOf": {"@type": "WebSite", "name": "deja-vu", "url": "https://vshulcz.github.io/deja-vu/"}, "datePublished": "2026-11-12", "dateModified": "2026-12-21"}</script>
 <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"deja-vu","item":"https://vshulcz.github.io/deja-vu/"},{"@type":"ListItem","position":2,"name":"Memory for Omnigent","item":"https://vshulcz.github.io/deja-vu/guide/memory-for-omnigent.html"}]}</script>
 <script type="application/ld+json">{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"Where does Omnigent store its conversations?","acceptedAnswer":{"@type":"Answer","text":"In ~/.omnigent/chat.db (or under OMNIGENT_DATA_DIR when set) across the conversations, omnigent_conversation_metadata, projects, and conversation_items tables."}},{"@type":"Question","name":"How do I add persistent memory to Omnigent?","acceptedAnswer":{"@type":"Answer","text":"Run deja install omnigent-auto. It writes the deja MCP server into ~/.omnigent/mcp.json, the deja-history skill, the /deja command, and lifecycle hooks into ~/.omnigent/settings.json."}}]}</script>
 </head>
@@ -44,6 +44,7 @@
 <a href="getting-started.html">Getting started</a>
 <a href="agents.html">Agents &amp; MCP</a>
 <a href="search.html">Search</a>
+<a href="team-memory.html">Team memory</a>
 <a href="commands.html">CLI reference</a>
 <a href="configuration.html">Configuration</a>
 <a href="harnesses.html">Harnesses</a>
@@ -67,7 +68,7 @@
 <a href="one-rules-file.html">One rules file</a>
 <a href="token-cost.html">What memory costs</a>
 </details>
-<details class="grpfold"><summary>Session history <span class="n">13</span></summary>
+<details class="grpfold"><summary>Session history <span class="n">12</span></summary>
 <a href="where-sessions-are-stored.html">Where history lives</a>
 <a href="find-a-session.html">Finding a session</a>
 <a href="codex-history.html">Codex history</a>
@@ -75,7 +76,6 @@
 <a href="codex-resume-session.html">Codex resume</a>
 <a href="export-conversations.html">Exporting sessions</a>
 <a href="sync-across-machines.html">Across machines</a>
-<a href="repo-memory.html">Repo memory</a>
 <a href="auditing-agents.html">Auditing an agent</a>
 <a href="credentials-in-transcripts.html">Credentials in transcripts</a>
 <a href="recover-a-deleted-session.html">Recover a deleted session</a>
@@ -220,7 +220,7 @@
 <p>The index covers every agent's transcripts on the machine — fifty-five of them today, <a href="where-sessions-are-stored.html">each in its own format</a> — so a fix found in Omnigent answers a question asked in Claude Code, Codex or opencode, and the reverse. <a href="privacy.html">Indexing and search stay local</a>, and credentials are stripped as the index is built.</p>
 
 <h2>Repository memory &amp; handoff</h2>
-<p>Share vetted project decisions, gotchas, and handoffs through a dedicated team git repository (<code>deja team init --remote &lt;url&gt;</code>, <code>deja remember --scope team</code>, <code>deja team sync</code>). Entries are scrubbed before write, stored in per-member JSONL shards under <code>~/.config/deja/teams/</code>, and loaded with trust tiers (<code>{"activations":{"auto":{"team":false}}}</code> in the trust policy keeps them out of hooks). See <a href="repo-memory.html">team memory</a>.</p>
+<p>Share vetted project decisions, gotchas, and handoffs through a dedicated team git repository (<code>deja team init --remote &lt;url&gt;</code>, <code>deja remember --scope team</code>, <code>deja team sync</code>). Entries are scrubbed before write, stored in per-member JSONL shards under <code>~/.config/deja/teams/</code>, and loaded with trust tiers (<code>{"activations":{"auto":{"team":false}}}</code> in the trust policy keeps them out of hooks). See <a href="team-memory.html">team memory</a>.</p>
 <p>Switching tools mid-task? Run <code>deja handoff --to &lt;agent&gt;</code> (or use <code>handoff</code> via MCP) to transfer the active session's goal, decisions, touched files, passed checks, and open work into another coding agent.</p>
 
 <p><a href="getting-started.html">Getting started</a> · <a href="switching-agents.html">Switching between agents</a> · <a href="../registry/omnigent.html">The Omnigent session format</a></p>
