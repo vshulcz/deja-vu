@@ -3,6 +3,7 @@ package index
 import (
 	"os"
 	"runtime/debug"
+	"strings"
 	"sync"
 )
 
@@ -13,10 +14,21 @@ import (
 // pointer-free, so collecting more often costs little.
 const buildGCPercent = 25
 
+// buildMemoryLimit caps detached refresh/warmup heap growth when the caller
+// left both GOGC and GOMEMLIMIT unset.
+const buildMemoryLimit int64 = 1536 << 20
+
+const (
+	defaultMemoryLimitEnv = "DEJA_DEFAULT_GOMEMLIMIT"
+	defaultMemoryLimitVal = "1536MiB"
+)
+
 var (
-	buildGCMu   sync.Mutex
-	buildGCHeld int
-	buildGCWas  int
+	buildGCMu     sync.Mutex
+	buildGCHeld   int
+	buildGCWas    int
+	buildLimitSet bool
+	buildLimitWas int64
 )
 
 // TightenGCForBuild sets buildGCPercent until the returned func is called,
@@ -28,12 +40,23 @@ func TightenGCForBuild() func() {
 
 // tightenGCForBuild is the package-internal entry point for TightenGCForBuild.
 func tightenGCForBuild() func() {
-	if os.Getenv("GOGC") != "" || os.Getenv("GOMEMLIMIT") != "" {
+	hasGOGC := strings.TrimSpace(os.Getenv("GOGC")) != ""
+	gomem := strings.TrimSpace(os.Getenv("GOMEMLIMIT"))
+	isDefaultMem := os.Getenv(defaultMemoryLimitEnv) == "1" && gomem == defaultMemoryLimitVal
+	if hasGOGC || (gomem != "" && !isDefaultMem) {
 		return func() {}
 	}
+	detached := os.Getenv("DEJA_WARMUP_SENTINEL") != "" || os.Getenv("DEJA_HOOK_REFRESH") != ""
 	buildGCMu.Lock()
 	if buildGCHeld == 0 {
 		buildGCWas = debug.SetGCPercent(buildGCPercent)
+		if detached {
+			buildLimitWas = debug.SetMemoryLimit(buildMemoryLimit)
+			buildLimitSet = true
+		}
+	} else if detached && !buildLimitSet {
+		buildLimitWas = debug.SetMemoryLimit(buildMemoryLimit)
+		buildLimitSet = true
 	}
 	buildGCHeld++
 	buildGCMu.Unlock()
@@ -42,6 +65,10 @@ func tightenGCForBuild() func() {
 		defer buildGCMu.Unlock()
 		if buildGCHeld--; buildGCHeld == 0 {
 			debug.SetGCPercent(buildGCWas)
+			if buildLimitSet {
+				debug.SetMemoryLimit(buildLimitWas)
+				buildLimitSet = false
+			}
 		}
 	}
 }

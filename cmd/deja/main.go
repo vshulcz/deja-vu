@@ -17,6 +17,7 @@ import (
 	"github.com/vshulcz/deja-vu/internal/model"
 	"github.com/vshulcz/deja-vu/internal/policy"
 	"github.com/vshulcz/deja-vu/internal/redact"
+	"github.com/vshulcz/deja-vu/internal/refresh"
 	"github.com/vshulcz/deja-vu/internal/search"
 	"github.com/vshulcz/deja-vu/internal/sources"
 	"github.com/vshulcz/deja-vu/internal/termwidth"
@@ -692,6 +693,7 @@ func cmdIndex(dir string, rest []string) error {
 			fmt.Fprintln(os.Stderr, "deja: the exclude list changed since this index was built — `deja index --rebuild` applies it to sessions already indexed")
 		}
 		sayAliasesChanged(dir)
+		_, _ = refresh.PruneCacheArtifacts(dir, time.Now(), processStart)
 		clearWarmupSentinel()
 		if allowPartial {
 			return nil
@@ -826,6 +828,7 @@ func cmdIndex(dir string, rest []string) error {
 	if b := index.LastBuild; !b.Initial && b.Messages > 0 && logoWanted(os.Stdout) && os.Getenv("DEJA_WARMUP_SENTINEL") == "" {
 		fmt.Fprintf(said, "deja: indexed %d session%s, %d message%s%s\n", b.Sessions, pluralS(b.Sessions), b.Messages, pluralS(b.Messages), tookSuffix(b.Took))
 	}
+	_, _ = refresh.PruneCacheArtifacts(dir, time.Now(), processStart)
 	clearWarmupSentinel()
 	if allowPartial {
 		return nil

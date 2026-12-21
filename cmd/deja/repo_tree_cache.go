@@ -188,7 +188,7 @@ func lookupCachedRepoTree(cwd string, allowExpired bool, ep uint64) (repoFileTre
 			cached.evalEpoch = ep
 			cached.at = time.Now()
 			expired = false
-			orientTreeCache.Store(cwd, cached)
+			storeBoundedSyncMap(&orientTreeCache, cwd, cached, maxOrientTreeEntries)
 		}
 		return cached, true, expired
 	}
@@ -215,7 +215,7 @@ func orientRepoTreeCachedForRoot(dir, cwd string, allowExpired bool) (repoFileTr
 					disk.evalEpoch = ep
 					expired = false
 				}
-				orientTreeCache.Store(cwd, disk)
+				storeBoundedSyncMap(&orientTreeCache, cwd, disk, maxOrientTreeEntries)
 				return disk, true, expired
 			}
 		}
@@ -290,7 +290,7 @@ func orientRepoTreeTo(dir, cwd string) repoFileTree {
 	t.dirMtimes = dirMtimes
 	t.at = time.Now()
 	t.evalEpoch = currentReadOnlyEvalEpoch()
-	orientTreeCache.Store(cwd, t)
+	storeBoundedSyncMap(&orientTreeCache, cwd, t, maxOrientTreeEntries)
 
 	if !inReadOnlyEval() {
 		if diskDir, diskOK := repoSymbolDiskCacheAllowedFor(dir); diskOK && !t.truncated && len(t.dirMtimes) > 0 {

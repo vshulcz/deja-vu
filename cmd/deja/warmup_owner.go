@@ -2,12 +2,10 @@ package main
 
 import (
 	"os"
-	"path/filepath"
 	"strconv"
-	"strings"
 	"time"
 
-	"github.com/vshulcz/deja-vu/internal/atomicfile"
+	"github.com/vshulcz/deja-vu/internal/refresh"
 )
 
 // The warmup sentinel is a claim: its first line is the request stamp, and
@@ -20,7 +18,7 @@ import (
 
 // warmupClaimEnv carries the stamp of the claim a warmup child was started
 // for, so it can tell its own claim from one that replaced it.
-const warmupClaimEnv = "DEJA_WARMUP_CLAIM"
+const warmupClaimEnv = refresh.ClaimEnv
 
 type warmupClaim struct {
 	stamp int64
@@ -37,70 +35,58 @@ func (o warmupOwner) line() string {
 	return "owner " + strconv.Itoa(o.pid) + " " + o.start + " " + o.host
 }
 
+type ownerState = refresh.OwnerState
+
+const (
+	ownerUnknown = refresh.OwnerUnknown // no owner line, another machine, or the OS would not say
+	ownerLive    = refresh.OwnerLive
+	ownerGone    = refresh.OwnerGone
+)
+
+func (c warmupClaim) toRefresh() refresh.Claim {
+	out := refresh.Claim{Stamp: c.stamp}
+	if c.owner != nil {
+		out.Owner = &refresh.Owner{PID: c.owner.pid, Start: c.owner.start, Host: c.owner.host}
+	}
+	return out
+}
+
+func fromRefreshClaim(c refresh.Claim) warmupClaim {
+	out := warmupClaim{stamp: c.Stamp}
+	if c.Owner != nil {
+		out.owner = &warmupOwner{pid: c.Owner.PID, start: c.Owner.Start, host: c.Owner.Host}
+	}
+	return out
+}
+
 // parseWarmupClaim reads a sentinel's content. ok is false for an empty or
 // unreadable stamp; a malformed owner line is ignored, which leaves the claim
 // to the time-based rules.
 func parseWarmupClaim(b []byte) (warmupClaim, bool) {
-	lines := strings.Split(strings.TrimSpace(string(b)), "\n")
-	stamp, err := strconv.ParseInt(strings.TrimSpace(lines[0]), 10, 64)
-	if err != nil {
+	c, ok := refresh.ParseClaim(b)
+	if !ok {
 		return warmupClaim{}, false
 	}
-	c := warmupClaim{stamp: stamp}
-	if len(lines) > 1 {
-		f := strings.Fields(lines[1])
-		if len(f) == 4 && f[0] == "owner" {
-			if pid, err := strconv.Atoi(f[1]); err == nil && pid > 0 {
-				c.owner = &warmupOwner{pid: pid, start: f[2], host: f[3]}
-			}
-		}
-	}
-	return c, true
+	return fromRefreshClaim(c), true
 }
 
-type ownerState int
-
-const (
-	ownerUnknown ownerState = iota // no owner line, another machine, or the OS would not say
-	ownerLive
-	ownerGone
-)
-
-// state reports whether the claim's owner is still running. A process with
-// the owner's pid but another start time is a different process: the owner is
-// gone and the pid was handed out again.
+// state reports whether the claim's owner is still running.
 func (c warmupClaim) state() ownerState {
-	if c.owner == nil || c.owner.host != warmupHost() {
-		return ownerUnknown
-	}
-	start, alive, known := processStart(c.owner.pid)
-	switch {
-	case !known:
-		return ownerUnknown
-	case !alive || start != c.owner.start:
-		return ownerGone
-	default:
-		return ownerLive
-	}
+	return refresh.State(c.toRefresh(), warmupHost(), processStart)
 }
 
-// warmupHost names this machine in a claim. An index on a shared volume can
-// be claimed from another machine, whose pids mean nothing here.
+// warmupHost names this machine in a claim.
 func warmupHost() string {
-	h, err := os.Hostname()
-	if err != nil || h == "" {
-		return "-"
-	}
-	return strings.Join(strings.Fields(h), "_")
+	return refresh.Host()
 }
 
 // readWarmupClaim reads the sentinel in dir.
 func readWarmupClaim(dir string) (warmupClaim, bool) {
-	b, err := os.ReadFile(filepath.Join(dir, "warmup.sentinel"))
-	if err != nil {
+	c, ok := refresh.ReadClaim(dir)
+	if !ok {
 		return warmupClaim{}, false
 	}
-	return parseWarmupClaim(b)
+	return fromRefreshClaim(c), true
 }
 
 // warmupOwnerLive reports a claim whose owner is known to be running, however
@@ -113,28 +99,16 @@ func warmupOwnerLive(dir string) bool {
 // ownWarmupClaim reports whether the sentinel at path is still the claim this
 // warmup child was started for.
 func ownWarmupClaim(path string) (warmupClaim, bool) {
-	want := os.Getenv(warmupClaimEnv)
-	if want == "" {
+	c, ok := refresh.OwnClaim(path)
+	if !ok {
 		return warmupClaim{}, false
 	}
-	b, err := os.ReadFile(path)
-	if err != nil {
-		return warmupClaim{}, false
-	}
-	c, ok := parseWarmupClaim(b)
-	if !ok || strconv.FormatInt(c.stamp, 10) != want {
-		return warmupClaim{}, false
-	}
-	return c, true
+	return fromRefreshClaim(c), true
 }
 
-// adoptWarmupClaim writes this process into its claim as the owner. It runs
-// first thing in the warmup child, before the freshness walk and before the
-// index lock, so a child that is slow to start a walk or waiting for the lock
-// already reads as alive. The parent records the child too, right after the
-// spawn; this covers a parent that could not.
+// adoptWarmupClaim writes this process into its claim as the owner.
 func adoptWarmupClaim() {
-	path := os.Getenv("DEJA_WARMUP_SENTINEL")
+	path := os.Getenv(refresh.SentinelEnv)
 	if path == "" {
 		return
 	}
@@ -144,62 +118,19 @@ func adoptWarmupClaim() {
 }
 
 // recordWarmupOwner writes pid into the claim stamped stamp, if the sentinel
-// still holds that claim and pid is running. A child that already finished
-// and cleared its claim is not written back: the sentinel is gone, or holds
-// another stamp. Should the write land just after such a clear, the claim
-// names a process that is gone and the next request replaces it at once.
+// still holds that claim and pid is running.
 func recordWarmupOwner(path string, stamp int64, pid int) {
-	b, err := os.ReadFile(path)
-	if err != nil {
-		return
-	}
-	c, ok := parseWarmupClaim(b)
-	if !ok || c.stamp != stamp {
-		return
-	}
-	start, alive, known := processStart(pid)
-	if !known || !alive {
-		return
-	}
-	o := warmupOwner{pid: pid, start: start, host: warmupHost()}
-	if c.owner != nil && *c.owner == o {
-		return
-	}
-	body := strconv.FormatInt(stamp, 10) + "\n" + o.line() + "\n"
-	_ = atomicfile.Write(path, []byte(body), 0o600)
+	refresh.RecordOwner(path, stamp, pid, processStart)
 }
 
-// clearWarmupSentinel drops the claim this warmup child was started for, and
-// only that one: a child that outlived its claim — replaced as dead by an
-// older deja, or by the time-based fallback — must not delete the claim of
-// the build that replaced it. A child started without a claim stamp (an older
-// parent, or the variable set by hand) removes the path as before.
+// clearWarmupSentinel drops the claim this warmup child was started for.
 func clearWarmupSentinel() {
-	path := os.Getenv("DEJA_WARMUP_SENTINEL")
-	if path == "" {
-		return
-	}
-	if os.Getenv(warmupClaimEnv) == "" {
-		_ = os.Remove(path)
-		return
-	}
-	if _, ok := ownWarmupClaim(path); ok {
-		_ = os.Remove(path)
-	}
+	refresh.ReleaseClaim(os.Getenv(refresh.SentinelEnv))
 }
 
-// warmupClaimHeld decides whether an existing claim stands. A claim whose
-// owner is running stands however old it is; one whose owner is gone is
-// replaced at once. Without an owner to ask, the claim's age decides, as it
-// did before owners were recorded (#875, #1065).
+// warmupClaimHeld decides whether an existing claim stands.
 func warmupClaimHeld(dir string, now time.Time, c warmupClaim) bool {
-	switch c.state() {
-	case ownerLive:
-		return true
-	case ownerGone:
-		return false
-	case ownerUnknown:
-		return within(now.Sub(time.Unix(0, c.stamp)), warmupRetryAfter) && !warmupLooksDead(dir, now, c.stamp)
-	}
-	return false
+	return refresh.ClaimHeld(dir, now, c.toRefresh(), warmupRetryAfter, warmupDeadAfter, func(d string) bool {
+		return readWarmupStatus(d) != nil
+	}, processStart)
 }

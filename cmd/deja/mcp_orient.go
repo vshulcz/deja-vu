@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -14,6 +15,7 @@ import (
 	"github.com/vshulcz/deja-vu/internal/digest"
 	"github.com/vshulcz/deja-vu/internal/index"
 	"github.com/vshulcz/deja-vu/internal/model"
+	"github.com/vshulcz/deja-vu/internal/orient"
 	"github.com/vshulcz/deja-vu/internal/policy"
 	"github.com/vshulcz/deja-vu/internal/query"
 	"github.com/vshulcz/deja-vu/internal/search"
@@ -40,8 +42,8 @@ const (
 	orientPathMax = 80
 	// orientCommandMax is where a line stops being a command and starts being a
 	// paragraph the reader skips.
-	orientCommandMax    = 72
-	orientEnvCommandMax = 120
+	orientCommandMax    = orient.CommandMax
+	orientEnvCommandMax = orient.EnvCommandMax
 	// What the session-start digest shows, which is less than the mode does:
 	// it arrives in every session whether or not it is wanted.
 	orientDigestCommands = 3
@@ -83,9 +85,9 @@ func collectOrient(dir, cwd, project string, limit int, since time.Duration, act
 			cwd = ""
 		}
 	}
-	files := orientFilesForMetas(dir, scope, cwd, false, history.metas)
+	files := orientFilesForMetas(dir, scope, cwd, false, history.Metas)
 	fixes := orientFixes(dir, scope, cwd, activation, history)
-	evidence := history.evidence(dir, limit)
+	evidence := history.Evidence(dir, limit)
 	where := resolvedScope.Name()
 	if where == "" {
 		where = "this machine"
@@ -113,12 +115,12 @@ func collectOrient(dir, cwd, project string, limit int, since time.Duration, act
 			Where:        where,
 			Hidden:       hidden,
 			Ignored:      ignored,
-			SessionCount: len(history.metas),
+			SessionCount: len(history.Metas),
 			Evidence:     evidence,
 		}, nil
 	}
-	coupled := orientPairsForMetas(dir, scope, cwd, files, activation, history.metas)
-	corrections := orientCorrectionsForMetas(dir, scope, activation, history.metas, history.cutoff)
+	coupled := orientPairsForMetas(dir, scope, cwd, files, activation, history.Metas)
+	corrections := orientCorrectionsForMetas(dir, scope, activation, history.Metas, history.Cutoff)
 	body, count := renderOrientBody(where, recoveryText, deferredText, cmds, files, limit, coupled, fixes, corrections, evidence.OpenFriction)
 	return orientResult{
 		Where:    where,
@@ -434,68 +436,13 @@ func filterAndSortOrientCmds(cmds []howEntry) []howEntry {
 		seenCmd[clean] = true
 		dedupCmds = append(dedupCmds, e)
 	}
-	return dedupCmds
+	return slices.Clone(dedupCmds)
 }
 
 // orientCommandBody strips prompt markers, leading directory changes, and
 // trailing viewer pipes without truncating the command line.
 func orientCommandBody(cmd string) string {
-	cmd = strings.TrimPrefix(strings.TrimSpace(cmd), "$ ")
-	for {
-		low := strings.ToLower(cmd)
-		if !strings.HasPrefix(low, "cd ") {
-			break
-		}
-		i := strings.IndexAny(cmd, ";&")
-		if i < 0 || i+1 >= len(cmd) {
-			break
-		}
-		cmd = strings.TrimSpace(strings.TrimLeft(cmd[i+1:], "&; "))
-	}
-	return stripViewerPipe(cmd)
-}
-
-func orientHasEnvPrefix(body string) bool {
-	s := strings.TrimSpace(body)
-	if s == "" {
-		return false
-	}
-	low := strings.ToLower(s)
-	for _, p := range []string{"export ", "source ", ". ", "env "} {
-		if strings.HasPrefix(low, p) {
-			return true
-		}
-	}
-	fields := strings.Fields(s)
-	if len(fields) == 0 {
-		return false
-	}
-	if isValidEnvAssign(fields[0]) {
-		return true
-	}
-	for i := 0; i < len(fields) && i < 3; i++ {
-		fl := strings.ToLower(strings.ReplaceAll(fields[i], "\\", "/"))
-		if strings.Contains(fl, ".venv/") || strings.Contains(fl, "/venv/") {
-			return true
-		}
-	}
-	return false
-}
-
-func isValidEnvAssign(tok string) bool {
-	eq := strings.IndexByte(tok, '=')
-	if eq <= 0 {
-		return false
-	}
-	name := tok[:eq]
-	for i := range len(name) {
-		c := name[i]
-		ok := (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == '_' || (i > 0 && c >= '0' && c <= '9')
-		if !ok {
-			return false
-		}
-	}
-	return true
+	return orient.CommandBody(cmd)
 }
 
 // orientCommand is the command without the way one machine reached it. Half
@@ -503,15 +450,7 @@ func isValidEnvAssign(tok string) bool {
 // command from somewhere else, and the prefix is both the longest part of the
 // line and the part that means nothing to the reader.
 func orientCommand(cmd string) string {
-	body := orientCommandBody(cmd)
-	limit := orientCommandMax
-	if orientHasEnvPrefix(body) {
-		limit = orientEnvCommandMax
-	}
-	if len(body) > limit {
-		return strings.TrimSpace(truncateToolLine(body, limit)) + "…"
-	}
-	return body
+	return orient.Command(cmd)
 }
 
 // orientPath is the path as the reader's editor would name it: relative to the
@@ -1113,9 +1052,9 @@ func orientFixes(dir string, projects []string, cwd, activation string, history 
 	var pairs []index.FixPair
 	for _, p := range index.ReadFixes(dir) {
 		if history != nil {
-			session := history.sessions[p.Key]
-			p.When = orientEventTime(p.When, session.updated)
-			if session.id == "" || p.When.Before(history.cutoff) {
+			session := history.Sessions[p.Key]
+			p.When = orientEventTime(p.When, session.Updated)
+			if session.ID == "" || p.When.Before(history.Cutoff) {
 				continue
 			}
 		}
@@ -1195,7 +1134,7 @@ func orientFixes(dir string, projects []string, cwd, activation string, history 
 		line := "`" + errText + "` → " + remedy
 		out = append(out, line)
 		if history != nil {
-			history.fixes = append(history.fixes, orientItem{SessionID: history.sessions[p.Key].id, Text: line, When: p.When})
+			history.Fixes = append(history.Fixes, orientItem{SessionID: history.Sessions[p.Key].ID, Text: line, When: p.When})
 		}
 	}
 	return out
@@ -1303,22 +1242,7 @@ func orientSuiteVerifyCommand(cmd string) bool {
 }
 
 func orientEphemeralCommand(cmd string) bool {
-	low := strings.ToLower(strings.TrimSpace(cmd))
-	if low == "" {
-		return true
-	}
-	if containsDotWorktrees(low) {
-		return true
-	}
-	for _, marker := range []string{
-		"/private/tmp/", "/tmp/", "/var/folders/",
-		"zz_probe", "zz_hunt", "origin/hunt/",
-	} {
-		if strings.Contains(low, marker) {
-			return true
-		}
-	}
-	return false
+	return orient.EphemeralCommand(cmd)
 }
 
 func isOrientEphemeralFile(p string) bool {
@@ -1338,36 +1262,6 @@ func isOrientEphemeralFile(p string) bool {
 		if strings.Contains(low, marker) {
 			return true
 		}
-	}
-	return false
-}
-
-func containsDotWorktrees(low string) bool {
-	s := strings.ReplaceAll(low, `\`, `/`)
-	start := 0
-	for start < len(s) {
-		rel := strings.Index(s[start:], "/worktrees/")
-		if rel < 0 {
-			return false
-		}
-		w := start + rel
-		start = w + len("/worktrees/")
-		segStart := w - 1
-		for segStart >= 0 && !isWorktreeCmdBoundary(s[segStart]) {
-			segStart--
-		}
-		segStart++
-		if w-segStart > 1 && s[segStart] == '.' && s[segStart:w] != ".." {
-			return true
-		}
-	}
-	return false
-}
-
-func isWorktreeCmdBoundary(b byte) bool {
-	switch b {
-	case ' ', '\t', '\n', '/', '"', '\'', '=', '(':
-		return true
 	}
 	return false
 }

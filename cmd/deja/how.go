@@ -13,10 +13,10 @@ import (
 	"github.com/vshulcz/deja-vu/internal/app"
 	"github.com/vshulcz/deja-vu/internal/index"
 	"github.com/vshulcz/deja-vu/internal/jsonout"
+	"github.com/vshulcz/deja-vu/internal/orient"
 	"github.com/vshulcz/deja-vu/internal/policy"
 	"github.com/vshulcz/deja-vu/internal/query"
 	"github.com/vshulcz/deja-vu/internal/search"
-	"github.com/vshulcz/deja-vu/internal/sources"
 )
 
 // `deja how` answers "how do I run this here" from what was actually run here.
@@ -31,7 +31,7 @@ import (
 // So it gets its own channel rather than a place in ranking: exact-ish match on
 // the command text, ordered by how many separate sessions ran it.
 
-const howCommandMax = 200
+const howCommandMax = orient.HowCommandMax
 
 // stripViewerPipe drops trailing output-slicing pipes (`| head ...`, `| tail ...`,
 // `2>&1 | tail ...`) that agents append to cap stdout, so `go test ./... 2>&1 | tail -50`
@@ -261,156 +261,15 @@ func howEntriesWithFallback(dir string, terms []string, projects []string, widen
 // Collect failures only after all the same visibility checks as the command list.
 // A later successful run of the same command isn't evidence of a failure.
 func scanHowEntries(dir string, terms, projects []string, widen bool, activation string, history *orientHistory) ([]howEntry, int, int, bool, error) {
-	pol := policy.Load()
-	excluded := sources.ExcludedHarnesses()
-	lowTerms := make([]string, len(terms))
-	for i, t := range terms {
-		lowTerms[i] = strings.ToLower(t)
-	}
-	type bucket struct {
-		hidden  map[string]bool
-		ignored map[string]bool
-		byCmd   map[string]*howEntry
-	}
-	// Sessions, not records: the sentence this feeds says "matching sessions",
-	// and one withheld session that ran a command five times was reported as
-	// five (#1641, the shape #1639 fixed for friction).
-	// The other rule that takes sessions out of an answer. It is applied inside
-	// retrieval, and this screen reads the record log instead of ranking, so it
-	// was not applied here at all: a tree the reader asked deja to stay out of
-	// answered "how do I run this here" — and the default rule is the temp tree
-	// a background agent makes for itself (#2630).
-	scoped := bucket{hidden: map[string]bool{}, ignored: map[string]bool{}, byCmd: map[string]*howEntry{}}
-	const (
-		metaUnseen  uint8 = 0
-		metaAllowed uint8 = 1
-		metaHidden  uint8 = 2
-		metaIgnored uint8 = 3
-	)
-	metaStatus := map[string]uint8{}
-	sessionStatus := func(meta index.SessionMeta) (string, uint8) {
-		k := meta.Key()
-		if st := metaStatus[k]; st != metaUnseen {
-			return k, st
-		}
-		if !policyAllowsProject(pol, activation, meta.Project) {
-			metaStatus[k] = metaHidden
-			return k, metaHidden
-		}
-		if pol.Ignored(meta.Path, meta.Project) {
-			metaStatus[k] = metaIgnored
-			return k, metaIgnored
-		}
-		metaStatus[k] = metaAllowed
-		return k, metaAllowed
-	}
-	recordInto := func(b *bucket, meta index.SessionMeta, r index.Record, cmd, low string, code int, hasExit bool) {
-		// The rules after the question, not before it: the sentence says the
-		// policy "hides N matching sessions", and counting every withheld
-		// session that ran any command at all made that number about the
-		// store rather than about what was asked — `deja how terraform` said
-		// three were hidden on a machine whose hidden sessions only ever ran
-		// `go test` (#2766). `files` is the shape this follows: it counts
-		// from what was already searched.
-		switch k, st := sessionStatus(meta); st {
-		case metaHidden:
-			b.hidden[k] = true
-			return
-		case metaIgnored:
-			b.ignored[k] = true
-			return
-		}
-		e := b.byCmd[low]
-		if e == nil {
-			e = &howEntry{Command: cmd, Sessions: map[string]bool{}}
-			b.byCmd[low] = e
-		}
-		e.Runs++
-		if hasExit {
-			e.Outcomes++
-			if code != 0 {
-				if e.Failures > 0 && code != e.ExitCode {
-					e.MixedExit = true
-				}
-				e.ExitCode = code
-				e.Failures++
-				if history != nil {
-					history.failed(meta, r, cmd)
-				}
-			}
-		}
-		e.Sessions[r.Key] = true
-		if r.Time.After(e.Last) {
-			e.Last = r.Time
-		}
-	}
-	scanCommand := func(b *bucket) func(index.SessionMeta, index.Record) {
-		return func(meta index.SessionMeta, r index.Record) {
-			if history != nil {
-				r.Time = orientEventTime(r.Time, meta.Updated)
-				if r.Time.Before(history.cutoff) {
-					return
-				}
-			}
-			// Without the outcome codex and opencode append: "$ make test  → exit
-			// 2" is the same command as "$ make test", and counting them apart put
-			// one command on two rows of this screen (#2590).
-			rawBody, code, hasExit := index.CommandExitOutcome(strings.TrimRight(r.Text, " \t\r\n"))
-			line := strings.TrimSpace(app.FirstCommandLine(rawBody))
-			cmd := index.CanonicalRecurringCommand(line)
-			// Measured on the form the screen prints, as it always was: the whole
-			// command is what the row groups and the JSON hands over, and a long
-			// one-liner is still a row.
-			if cmd == "" || (len(cmd) > howCommandMax && len(app.HowScreenCommand(cmd)) > howCommandMax) {
-				return
-			}
-			low := strings.ToLower(strings.TrimSpace(strings.TrimPrefix(cmd, "$ ")))
-			for _, t := range lowTerms {
-				if !app.CommandMentions(low, t) {
-					return
-				}
-			}
-			recordInto(b, meta, r, cmd, low, code, hasExit)
-		}
-	}
-	scopedKeep := func(meta index.SessionMeta) bool {
-		if history != nil && meta.Updated.Before(history.cutoff) {
-			return false
-		}
-		if len(excluded) > 0 && excluded[strings.ToLower(strings.TrimSpace(meta.Harness))] {
-			return false
-		}
-		return howProjectMatches(meta.Project, projects)
-	}
-	err := index.EachRecordOfRoleWhere(dir, "command", scopedKeep, scanCommand(&scoped))
-	chosen := &scoped
-	widened := false
-	if err == nil && widen && len(projects) > 0 && len(scoped.byCmd) == 0 && len(scoped.hidden) == 0 && len(scoped.ignored) == 0 {
-		wider := bucket{hidden: map[string]bool{}, ignored: map[string]bool{}, byCmd: map[string]*howEntry{}}
-		widerKeep := func(meta index.SessionMeta) bool {
-			if len(excluded) > 0 && excluded[strings.ToLower(strings.TrimSpace(meta.Harness))] {
-				return false
-			}
-			return !howProjectMatches(meta.Project, projects)
-		}
-		err = index.EachRecordOfRoleWhere(dir, "command", widerKeep, scanCommand(&wider))
-		if err == nil && (len(wider.byCmd) > 0 || len(wider.hidden) > 0 || len(wider.ignored) > 0) {
-			chosen = &wider
-			widened = true
-		}
-	}
-	if err != nil {
-		return nil, len(scoped.hidden), len(scoped.ignored), false, fmt.Errorf("read: %w", err)
-	}
-	out := make([]howEntry, 0, len(chosen.byCmd))
-	for _, e := range chosen.byCmd {
-		out = append(out, *e)
-	}
-	// Commands whose every recorded run failed or that only mention the tool
-	// inside a multi-step script yield to direct invocations that worked; within
-	// each tier, sessions come before runs.
-	app.SortHowEntries(out, terms)
-	return out, len(chosen.hidden), len(chosen.ignored), widened, nil
+	return orient.ScanHowEntries(orient.HowScanOptions{
+		Dir:        dir,
+		Terms:      terms,
+		Projects:   projects,
+		Widen:      widen,
+		Activation: activation,
+		Client:     activeClientForPolicy(),
+		History:    history,
+	})
 }
 
 // howDirectMatch reports whether the leading command segment (after any `cd`

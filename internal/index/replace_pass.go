@@ -967,6 +967,11 @@ func (rp *replacePass) commit() error {
 	if err := writeManifestShared(rp.tmp, rp.m); err != nil {
 		return err
 	}
+	rp.offsets = nil
+	rp.oldTables = nil
+	rp.freshKeys = nil
+	rp.tbl = nil
+	invalidateSnapshot(rp.dir)
 	if rp.m.SearchOnly {
 		return rp.swap()
 	}

@@ -1,19 +1,25 @@
 package index
 
 import (
+	"bufio"
 	"encoding/binary"
 	"errors"
+	"hash"
+	"hash/crc32"
 	"io"
 	"io/fs"
 	"maps"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
 	"sort"
+	"strings"
 	"sync/atomic"
 	"time"
 
 	"github.com/vshulcz/deja-vu/internal/model"
+	"github.com/vshulcz/deja-vu/internal/sources"
 )
 
 // The command table and the session facts are mined from every command the
@@ -30,7 +36,11 @@ const (
 
 // commandsStateMagic changes with what the state means; a state of another
 // one is walked again rather than read.
-var commandsStateMagic = [8]byte{'D', 'J', 'C', 'M', 'D', 'S', '0', '4'}
+var commandsStateMagic = [8]byte{'D', 'J', 'C', 'M', 'D', 'S', '0', '6'}
+
+func howCommandKey(cmd string) string {
+	return strings.ToLower(strings.TrimSpace(strings.TrimPrefix(cmd, "$ ")))
+}
 
 func commandsStatePath(dir string) string { return filepath.Join(dir, commandsStateFile) }
 
@@ -69,15 +79,56 @@ type commandsSession struct {
 	Runs []map[string]*commandsRun
 }
 
+const (
+	cmdRunTableOK uint8 = 1 << iota
+	cmdRunUndated
+	cmdRunUndatedFail
+	cmdRunMixedExit
+)
+
 // commandsRun is one command in one session: the text and log offset of its
-// first run there, how many runs, and the newest.
+// first run there, how many runs, outcome/failure counters, and timestamps.
 type commandsRun struct {
 	Cmd      string
 	First    int64
 	Runs     int
 	Outcomes int
 	Failures int
+	ExitCode int
+	Flags    uint8
 	Last     time.Time
+	LastFail time.Time
+}
+
+// SessionCommandRun summarizes one normalized command executed within a session.
+type SessionCommandRun struct {
+	Cmd         string
+	Low         string
+	First       int64
+	Runs        int
+	Outcomes    int
+	Failures    int
+	ExitCode    int
+	MixedExit   bool
+	Last        time.Time
+	LastFail    time.Time
+	Undated     bool
+	UndatedFail bool
+}
+
+func firstCommandLineHow(s string) string {
+	if i := strings.IndexByte(s, '\n'); i > 0 {
+		s = s[:i]
+	}
+	return s
+}
+
+func howScreenPreview(s string) string {
+	r := []rune(s)
+	if len(r) <= 80 {
+		return s
+	}
+	return string(r[:80]) + "…"
 }
 
 func newCommandsState() *commandsState {
@@ -86,6 +137,17 @@ func newCommandsState() *commandsState {
 
 // add takes one command record at off, in log order.
 func (st *commandsState) add(key string, path uint64, text string, at time.Time, off int64) {
+	rawBody, code, hasExit := CommandExitOutcome(strings.TrimRight(text, " \t\r\n"))
+	line := strings.TrimSpace(firstCommandLineHow(rawBody))
+	cmd := CanonicalRecurringCommand(line)
+	if cmd == "" || (len(cmd) > commandTextMax && len(howScreenPreview(cmd)) > commandTextMax) {
+		return
+	}
+	low := howCommandKey(cmd)
+	if low == "" {
+		return
+	}
+	tableOK := !strings.HasPrefix(rawBody, "\n") && len(cmd) <= commandTextMax && !sources.IsNonShellTaskDescription(cmd)
 	s := st.Sessions[key]
 	if s == nil {
 		s = &commandsSession{}
@@ -97,27 +159,33 @@ func (st *commandsState) add(key string, path uint64, text string, at time.Time,
 		s.Paths = append(s.Paths, path)
 		s.Runs = append(s.Runs, map[string]*commandsRun{})
 	}
-	cmd, code, hasExit := canonicalCommandOutcome(text)
-	if cmd == "" || len(cmd) > commandTextMax {
-		return
-	}
-	low := normalizeCommand(cmd)
-	if low == "" {
-		return
-	}
 	r := s.Runs[i][low]
 	if r == nil {
 		r = &commandsRun{Cmd: cmd, First: off}
 		s.Runs[i][low] = r
 	}
+	if tableOK {
+		r.Flags |= cmdRunTableOK
+	}
 	r.Runs++
 	if hasExit {
 		r.Outcomes++
 		if code != 0 {
+			if r.Failures > 0 && code != r.ExitCode {
+				r.Flags |= cmdRunMixedExit
+			}
+			r.ExitCode = code
 			r.Failures++
+			if at.IsZero() {
+				r.Flags |= cmdRunUndatedFail
+			} else if at.After(r.LastFail) {
+				r.LastFail = at
+			}
 		}
 	}
-	if at.After(r.Last) {
+	if at.IsZero() {
+		r.Flags |= cmdRunUndated
+	} else if at.After(r.Last) {
 		r.Last = at
 	}
 }
@@ -146,6 +214,9 @@ func (st *commandsState) table(m Manifest) (out []CommandUse) {
 					continue
 				}
 				for low, r := range s.Runs[i] {
+					if r.Flags&cmdRunTableOK == 0 {
+						continue
+					}
 					o := runs[low]
 					if o == nil {
 						c := *r
@@ -165,6 +236,9 @@ func (st *commandsState) table(m Manifest) (out []CommandUse) {
 			}
 		}
 		for low, r := range runs {
+			if r.Flags&cmdRunTableOK == 0 {
+				continue
+			}
 			a := by[low]
 			if a == nil {
 				a = &acc{use: CommandUse{Command: r.Cmd}, first: r.First, byProject: map[string]*projAcc{}}
@@ -490,48 +564,78 @@ func writeCommandsState(tmp string, st *commandsState, m Manifest) {
 	_ = writeCommandsStateFile(tmp, st)
 }
 
-// writeCommandsStateFile writes st into dir. No fsync, like the offset table:
-// it is a cache checked against the log it names, and one that does not
+// writeCommandsStateFile writes st into dir in DJCMDS06 format. Only recurring
+// command texts (count >= 2) enter the shared dictionary; single-use commands
+// are stored inline inside each length-prefixed session payload so readers can
+// skip non-matching sessions without allocating. No fsync, like the offset
+// table: it is a cache checked against the log it names, and one that does not
 // decode is walked again.
 func writeCommandsStateFile(dir string, st *commandsState) error {
-	texts := map[string]uint64{}
-	var tb []byte
-	text := func(s string) uint64 {
-		if i, ok := texts[s]; ok {
-			return i
-		}
-		i := uint64(len(texts))
-		texts[s] = i
-		tb = binary.AppendUvarint(tb, uint64(len(s)))
-		tb = append(tb, s...)
-		return i
-	}
-	var body []byte
-	str := func(s string) {
-		body = binary.AppendUvarint(body, uint64(len(s)))
-		body = append(body, s...)
-	}
 	keys := slices.Sorted(maps.Keys(st.Sessions))
-	body = binary.AppendUvarint(body, uint64(len(keys)))
+	freq := map[string]int{}
 	for _, key := range keys {
 		s := st.Sessions[key]
-		str(key)
-		body = binary.AppendUvarint(body, uint64(len(s.Paths)))
-		for i, id := range s.Paths {
-			body = binary.AppendUvarint(body, id)
-			lows := slices.Sorted(maps.Keys(s.Runs[i]))
-			body = binary.AppendUvarint(body, uint64(len(lows)))
-			for _, low := range lows {
-				r := s.Runs[i][low]
-				body = binary.AppendUvarint(body, text(low))
-				body = binary.AppendUvarint(body, text(r.Cmd))
-				body = binary.AppendUvarint(body, uint64(r.First))    //nolint:gosec // record offsets are non-negative
-				body = binary.AppendUvarint(body, uint64(r.Runs))     //nolint:gosec // run counts are non-negative
-				body = binary.AppendUvarint(body, uint64(r.Outcomes)) //nolint:gosec // outcome counts are non-negative
-				body = binary.AppendUvarint(body, uint64(r.Failures)) //nolint:gosec // failure counts are non-negative
-				body = binary.AppendVarint(body, recordNanos(r.Last))
+		for i := range s.Paths {
+			for _, r := range s.Runs[i] {
+				freq[r.Cmd]++
 			}
 		}
+	}
+	dictID := map[string]uint64{}
+	var tb []byte
+	for _, key := range keys {
+		s := st.Sessions[key]
+		for i := range s.Paths {
+			lows := slices.Sorted(maps.Keys(s.Runs[i]))
+			for _, low := range lows {
+				cmd := s.Runs[i][low].Cmd
+				if freq[cmd] < 2 {
+					continue
+				}
+				if _, ok := dictID[cmd]; ok {
+					continue
+				}
+				id := uint64(len(dictID))
+				dictID[cmd] = id
+				tb = binary.AppendUvarint(tb, uint64(len(cmd)))
+				tb = append(tb, cmd...)
+			}
+		}
+	}
+	var body []byte
+	var sessBuf []byte
+	for _, key := range keys {
+		s := st.Sessions[key]
+		sessBuf = sessBuf[:0]
+		sessBuf = binary.AppendUvarint(sessBuf, uint64(len(s.Paths)))
+		for i, id := range s.Paths {
+			sessBuf = binary.AppendUvarint(sessBuf, id)
+			lows := slices.Sorted(maps.Keys(s.Runs[i]))
+			sessBuf = binary.AppendUvarint(sessBuf, uint64(len(lows)))
+			for _, low := range lows {
+				r := s.Runs[i][low]
+				if cid, ok := dictID[r.Cmd]; ok {
+					sessBuf = binary.AppendUvarint(sessBuf, cid<<1)
+				} else {
+					sessBuf = binary.AppendUvarint(sessBuf, (uint64(len(r.Cmd))<<1)|1)
+					sessBuf = append(sessBuf, r.Cmd...)
+				}
+				sessBuf = binary.AppendUvarint(sessBuf, uint64(r.First))    //nolint:gosec // record offsets are non-negative
+				sessBuf = binary.AppendUvarint(sessBuf, uint64(r.Runs))     //nolint:gosec // run counts are non-negative
+				sessBuf = binary.AppendUvarint(sessBuf, uint64(r.Outcomes)) //nolint:gosec // outcome counts are non-negative
+				sessBuf = binary.AppendUvarint(sessBuf, uint64(r.Failures)) //nolint:gosec // failure counts are non-negative
+				sessBuf = binary.AppendVarint(sessBuf, int64(r.ExitCode))
+				sessBuf = append(sessBuf, r.Flags)
+				sessBuf = binary.AppendVarint(sessBuf, recordNanos(r.Last))
+				if r.Failures > 0 {
+					sessBuf = binary.AppendVarint(sessBuf, recordNanos(r.LastFail))
+				}
+			}
+		}
+		body = binary.AppendUvarint(body, uint64(len(key)))
+		body = append(body, key...)
+		body = binary.AppendUvarint(body, uint64(len(sessBuf)))
+		body = append(body, sessBuf...)
 	}
 	out := append([]byte{}, commandsStateMagic[:]...)
 	out = binary.AppendUvarint(out, uint64(len(st.Generation)))
@@ -539,100 +643,690 @@ func writeCommandsStateFile(dir string, st *commandsState) error {
 	out = binary.AppendUvarint(out, uint64(st.Size)) //nolint:gosec // file sizes are non-negative
 	out = binary.AppendUvarint(out, uint64(st.Dead)) //nolint:gosec // dead counts are non-negative
 	out = binary.AppendVarint(out, st.Facts)
-	out = binary.AppendUvarint(out, uint64(len(texts)))
+	out = binary.AppendUvarint(out, uint64(len(tb)))
+	out = binary.AppendUvarint(out, uint64(len(dictID)))
 	out = append(out, tb...)
-	return writeFileAtomic(commandsStatePath(dir), append(out, body...))
+	out = binary.AppendUvarint(out, uint64(len(keys)))
+	full := append(out, body...)
+	full = binary.LittleEndian.AppendUint32(full, crc32.ChecksumIEEE(full))
+	return writeFileAtomic(commandsStatePath(dir), full)
+}
+
+type commandsStream struct {
+	r        *bufio.Reader
+	replay   *bufio.Reader
+	size     int64
+	consumed int64
+	crc      hash.Hash32
+	wantCRC  uint32
+	bad      bool
+}
+
+func newCommandsStream(f *indexBlobFile, dataSize int64, wantCRC uint32) *commandsStream {
+	crc := crc32.NewIEEE()
+	return &commandsStream{
+		r:       bufio.NewReaderSize(io.TeeReader(io.LimitReader(f, dataSize), crc), 64<<10),
+		size:    dataSize,
+		crc:     crc,
+		wantCRC: wantCRC,
+	}
+}
+
+func (cs *commandsStream) seekReplay(f *indexBlobFile, offset int64) bool {
+	if offset < 0 || offset > cs.size {
+		cs.bad = true
+		return false
+	}
+	if _, err := f.Seek(offset, io.SeekStart); err != nil {
+		cs.bad = true
+		return false
+	}
+	lim := io.LimitReader(f, cs.size-offset)
+	if cs.replay == nil {
+		cs.replay = bufio.NewReaderSize(lim, 64<<10)
+	} else {
+		cs.replay.Reset(lim)
+	}
+	cs.r = cs.replay
+	cs.consumed = offset
+	cs.bad = false
+	return true
+}
+
+func (cs *commandsStream) validEOF() bool {
+	return !cs.bad && cs.consumed == cs.size && cs.crc.Sum32() == cs.wantCRC
+}
+
+func (cs *commandsStream) remaining() uint64 {
+	if cs.bad || cs.consumed >= cs.size {
+		return 0
+	}
+	return uint64(cs.size - cs.consumed) //nolint:gosec // consumed < size checked above
+}
+
+func (cs *commandsStream) readByte() byte {
+	if cs.bad || cs.consumed >= cs.size {
+		cs.bad = true
+		return 0
+	}
+	b, err := cs.r.ReadByte()
+	if err != nil {
+		cs.bad = true
+		return 0
+	}
+	cs.consumed++
+	return b
+}
+
+func (cs *commandsStream) uvarint() uint64 {
+	var x uint64
+	var s uint
+	for i := range binary.MaxVarintLen64 {
+		b := cs.readByte()
+		if cs.bad {
+			return 0
+		}
+		if b < 0x80 {
+			if i == binary.MaxVarintLen64-1 && b > 1 {
+				cs.bad = true
+				return 0
+			}
+			return x | uint64(b)<<s
+		}
+		x |= uint64(b&0x7f) << s
+		s += 7
+	}
+	cs.bad = true
+	return 0
+}
+
+func (cs *commandsStream) varint() int64 {
+	ux := cs.uvarint()
+	x := int64(ux >> 1) //nolint:gosec // standard zigzag decoding matching encoding/binary.Varint
+	if ux&1 != 0 {
+		x = ^x
+	}
+	return x
+}
+
+func (cs *commandsStream) readExactInto(dst []byte) {
+	if cs.bad || uint64(len(dst)) > cs.remaining() {
+		cs.bad = true
+		return
+	}
+	n, err := io.ReadFull(cs.r, dst)
+	if err != nil {
+		cs.bad = true
+		return
+	}
+	cs.consumed += int64(n)
+}
+
+func (cs *commandsStream) discard(n uint64) {
+	if cs.bad || n > cs.remaining() {
+		cs.bad = true
+		return
+	}
+	for n > 0 {
+		chunk := min(n, 1<<30)
+		got, err := cs.r.Discard(int(chunk)) //nolint:gosec // chunk capped at 1<<30
+		if err != nil {
+			cs.bad = true
+			return
+		}
+		cs.consumed += int64(got)
+		n -= uint64(got) //nolint:gosec // got is non-negative
+	}
+}
+
+func (cs *commandsStream) readHeader() (gen string, size int64, dead int, facts int64, ok bool) {
+	var magic [8]byte
+	cs.readExactInto(magic[:])
+	if cs.bad || magic != commandsStateMagic {
+		return "", 0, 0, 0, false
+	}
+	genLen := cs.uvarint()
+	if cs.bad || genLen > cs.remaining() {
+		return "", 0, 0, 0, false
+	}
+	genBuf := make([]byte, genLen)
+	cs.readExactInto(genBuf)
+	sz := cs.uvarint()
+	dd := cs.uvarint()
+	facts = cs.varint()
+	if cs.bad || sz > math.MaxInt64 || dd > uint64(math.MaxInt) {
+		return "", 0, 0, 0, false
+	}
+	return string(genBuf), int64(sz), int(dd), facts, true //nolint:gosec // bounded against MaxInt64 and MaxInt
+}
+
+func (cs *commandsStream) readTexts() ([]string, bool) {
+	tbLen := cs.uvarint()
+	nt := cs.uvarint()
+	if cs.bad || tbLen > cs.remaining() || nt > tbLen {
+		return nil, false
+	}
+	if nt == 0 {
+		return nil, tbLen == 0
+	}
+	tbBuf := make([]byte, tbLen)
+	cs.readExactInto(tbBuf)
+	if cs.bad {
+		return nil, false
+	}
+	pos := 0
+	for range nt {
+		ln, n := binary.Uvarint(tbBuf[pos:])
+		if n <= 0 || ln > uint64(len(tbBuf)-pos-n) {
+			return nil, false
+		}
+		pos += n + int(ln) //nolint:gosec // ln checked against remaining bytes above
+	}
+	if pos != len(tbBuf) {
+		return nil, false
+	}
+	tbArena := string(tbBuf)
+	tbBuf = nil
+	texts := make([]string, nt)
+	pos = 0
+	var hdr [binary.MaxVarintLen64]byte
+	for i := range texts {
+		hn := copy(hdr[:], tbArena[pos:])
+		ln, n := binary.Uvarint(hdr[:hn])
+		pos += n
+		texts[i] = tbArena[pos : pos+int(ln)] //nolint:gosec // validated above
+		pos += int(ln)                        //nolint:gosec // validated above
+	}
+	return texts, true
+}
+
+func readCommandsSessionRun(b []byte, pos *int, texts []string) (commandsRun, bool) {
+	p := *pos
+	num := func() (uint64, bool) {
+		v, n := binary.Uvarint(b[p:])
+		if n <= 0 {
+			return 0, false
+		}
+		p += n
+		return v, true
+	}
+	tag, ok := num()
+	if !ok {
+		return commandsRun{}, false
+	}
+	var cmd string
+	if tag&1 == 0 {
+		idx := tag >> 1
+		if idx >= uint64(len(texts)) {
+			return commandsRun{}, false
+		}
+		cmd = texts[idx]
+	} else {
+		ln := tag >> 1
+		if ln > uint64(len(b)-p) {
+			return commandsRun{}, false
+		}
+		cmd = string(b[p : p+int(ln)]) //nolint:gosec // ln checked against len(b)-p above
+		p += int(ln)                   //nolint:gosec // ln checked against len(b)-p above
+	}
+	firstVal, ok := num()
+	if !ok {
+		return commandsRun{}, false
+	}
+	runsVal, ok := num()
+	if !ok {
+		return commandsRun{}, false
+	}
+	outcomesVal, ok := num()
+	if !ok {
+		return commandsRun{}, false
+	}
+	failuresVal, ok := num()
+	if !ok {
+		return commandsRun{}, false
+	}
+	exitVal, n := binary.Varint(b[p:])
+	if n <= 0 || p+n >= len(b) {
+		return commandsRun{}, false
+	}
+	p += n
+	flags := b[p]
+	p++
+	lastNS, n := binary.Varint(b[p:])
+	if n <= 0 {
+		return commandsRun{}, false
+	}
+	p += n
+	r := commandsRun{
+		Cmd:      cmd,
+		First:    int64(firstVal),  //nolint:gosec // written from non-negative values
+		Runs:     int(runsVal),     //nolint:gosec // written from non-negative values
+		Outcomes: int(outcomesVal), //nolint:gosec // written from non-negative values
+		Failures: int(failuresVal), //nolint:gosec // written from non-negative values
+		ExitCode: int(exitVal),
+		Flags:    flags,
+	}
+	if lastNS != zeroTimeUnixNano {
+		r.Last = time.Unix(0, lastNS)
+	}
+	if r.Failures > 0 {
+		failNS, n := binary.Varint(b[p:])
+		if n <= 0 {
+			return commandsRun{}, false
+		}
+		p += n
+		if failNS != zeroTimeUnixNano {
+			r.LastFail = time.Unix(0, failNS)
+		}
+	}
+	*pos = p
+	return r, true
+}
+
+func validateCommandsSessionPayload(b []byte, nt int) bool {
+	p := 0
+	num := func() (uint64, bool) {
+		v, n := binary.Uvarint(b[p:])
+		if n <= 0 {
+			return 0, false
+		}
+		p += n
+		return v, true
+	}
+	np, ok := num()
+	if !ok || np == 0 || np > uint64(len(b)-p) {
+		return false
+	}
+	for range np {
+		if _, ok := num(); !ok {
+			return false
+		}
+		nr, ok := num()
+		if !ok || nr > uint64(len(b)-p) {
+			return false
+		}
+		for range nr {
+			tag, ok := num()
+			if !ok {
+				return false
+			}
+			if tag&1 == 0 {
+				if tag>>1 >= uint64(nt) {
+					return false
+				}
+			} else {
+				ln := tag >> 1
+				if ln > uint64(len(b)-p) {
+					return false
+				}
+				p += int(ln) //nolint:gosec // ln checked against len(b)-p above
+			}
+			if _, ok := num(); !ok { // first
+				return false
+			}
+			if _, ok := num(); !ok { // runs
+				return false
+			}
+			if _, ok := num(); !ok { // outcomes
+				return false
+			}
+			failures, ok := num()
+			if !ok {
+				return false
+			}
+			_, n := binary.Varint(b[p:]) // exit code
+			if n <= 0 || p+n >= len(b) {
+				return false
+			}
+			p += n + 1                  // exit code + flags
+			_, n = binary.Varint(b[p:]) // last
+			if n <= 0 {
+				return false
+			}
+			p += n
+			if failures > 0 {
+				_, n = binary.Varint(b[p:]) // lastFail
+				if n <= 0 {
+					return false
+				}
+				p += n
+			}
+		}
+	}
+	return p == len(b)
+}
+
+func openCommandsStream(dir string) (*indexBlobFile, *commandsStream, bool) {
+	f, err := openIndexBlobFile(commandsStatePath(dir))
+	if err != nil {
+		return nil, nil, false
+	}
+	plainSize, err := f.PlainSize()
+	if err != nil || plainSize < int64(len(commandsStateMagic))+4 {
+		_ = f.Close()
+		return nil, nil, false
+	}
+	dataSize := plainSize - 4
+	var tail [4]byte
+	if _, err := f.ReadAt(tail[:], dataSize); err != nil {
+		_ = f.Close()
+		return nil, nil, false
+	}
+	if _, err := f.Seek(0, io.SeekStart); err != nil {
+		_ = f.Close()
+		return nil, nil, false
+	}
+	return f, newCommandsStream(f, dataSize, binary.LittleEndian.Uint32(tail[:])), true
 }
 
 // readCommandsStateFile is the state in dir, false when there is none this
 // build can read.
 func readCommandsStateFile(dir string) (*commandsState, bool) {
-	b, err := readIndexBytes(commandsStatePath(dir))
-	if err != nil || len(b) < len(commandsStateMagic) || [8]byte(b[:8]) != commandsStateMagic {
+	f, cs, ok := openCommandsStream(dir)
+	if !ok {
 		return nil, false
 	}
-	b = b[8:]
-	bad := false
-	num := func() uint64 {
-		v, n := binary.Uvarint(b)
-		if n <= 0 {
-			bad = true
-			return 0
-		}
-		b = b[n:]
-		return v
+	defer func() { _ = f.Close() }()
+	gen, size, dead, facts, ok := cs.readHeader()
+	if !ok {
+		return nil, false
 	}
-	str := func() string {
-		n := num()
-		if bad || n > uint64(len(b)) {
-			bad = true
-			return ""
-		}
-		s := string(b[:n])
-		b = b[n:]
-		return s
+	texts, ok := cs.readTexts()
+	if !ok {
+		return nil, false
+	}
+	ns := cs.uvarint()
+	if cs.bad || ns > cs.remaining() {
+		return nil, false
 	}
 	st := newCommandsState()
-	st.Generation = str()
-	st.Size, st.Dead = int64(num()), int(num()) //nolint:gosec // written from non-negative values
-	facts, n := binary.Varint(b)
-	if bad || n <= 0 {
-		return nil, false
-	}
-	b = b[n:]
-	st.Facts = facts
-	nt := num()
-	if bad || nt > uint64(len(b)) {
-		return nil, false
-	}
-	texts := make([]string, nt)
-	for i := range texts {
-		texts[i] = str()
-	}
-	textAt := func() string {
-		i := num()
-		if bad || i >= uint64(len(texts)) {
-			bad = true
-			return ""
+	st.Generation, st.Size, st.Dead, st.Facts = gen, size, dead, facts
+	var keyBuf, sessBuf []byte
+	for range ns {
+		keyLen := cs.uvarint()
+		if cs.bad || keyLen > cs.remaining() {
+			return nil, false
 		}
-		return texts[i]
-	}
-	ns := num()
-	for i := uint64(0); i < ns && !bad; i++ {
-		key := str()
-		s := &commandsSession{}
-		np := num()
-		for j := uint64(0); j < np && !bad; j++ {
-			s.Paths = append(s.Paths, num())
-			runs := map[string]*commandsRun{}
+		if cap(keyBuf) < int(keyLen) { //nolint:gosec // bounded by remaining file bytes
+			keyBuf = make([]byte, keyLen)
+		} else {
+			keyBuf = keyBuf[:keyLen]
+		}
+		cs.readExactInto(keyBuf)
+		payloadLen := cs.uvarint()
+		if cs.bad || payloadLen == 0 || payloadLen > cs.remaining() {
+			return nil, false
+		}
+		if cap(sessBuf) < int(payloadLen) { //nolint:gosec // bounded by remaining file bytes
+			sessBuf = make([]byte, payloadLen)
+		} else {
+			sessBuf = sessBuf[:payloadLen]
+		}
+		cs.readExactInto(sessBuf)
+		if cs.bad {
+			return nil, false
+		}
+		key := string(keyBuf)
+		pos := 0
+		np, n := binary.Uvarint(sessBuf[pos:])
+		if n <= 0 || np == 0 || np > uint64(len(sessBuf)-pos-n) {
+			return nil, false
+		}
+		pos += n
+		s := &commandsSession{
+			Paths: make([]uint64, 0, np),
+			Runs:  make([]map[string]*commandsRun, 0, np),
+		}
+		for range np {
+			pid, n := binary.Uvarint(sessBuf[pos:])
+			if n <= 0 {
+				return nil, false
+			}
+			pos += n
+			nr, n := binary.Uvarint(sessBuf[pos:])
+			if n <= 0 || nr > uint64(len(sessBuf)-pos-n) {
+				return nil, false
+			}
+			pos += n
+			s.Paths = append(s.Paths, pid)
+			runs := make(map[string]*commandsRun, nr)
 			s.Runs = append(s.Runs, runs)
-			nr := num()
-			for k := uint64(0); k < nr && !bad; k++ {
-				low, cmd := textAt(), textAt()
-				firstVal := int64(num())  //nolint:gosec // written from non-negative values
-				runsVal := int(num())     //nolint:gosec // written from non-negative values
-				outcomesVal := int(num()) //nolint:gosec // written from non-negative values
-				failuresVal := int(num()) //nolint:gosec // written from non-negative values
-				r := &commandsRun{Cmd: cmd, First: firstVal, Runs: runsVal, Outcomes: outcomesVal, Failures: failuresVal}
-				ns, n := binary.Varint(b)
-				if n <= 0 {
-					bad = true
-					break
+			for range nr {
+				r, ok := readCommandsSessionRun(sessBuf, &pos, texts)
+				if !ok {
+					return nil, false
 				}
-				b = b[n:]
-				if ns != zeroTimeUnixNano {
-					r.Last = time.Unix(0, ns)
-				}
-				runs[low] = r
+				rc := r
+				runs[howCommandKey(r.Cmd)] = &rc
 			}
 		}
-		if len(s.Paths) == 0 {
-			bad = true
+		if pos != len(sessBuf) {
+			return nil, false
 		}
 		st.Sessions[key] = s
 	}
-	if bad || len(b) != 0 {
+	if !cs.validEOF() {
 		return nil, false
 	}
 	return st, true
+}
+
+func mergeCommandsRun(o, r commandsRun) commandsRun {
+	if r.Failures > 0 {
+		if o.Failures > 0 && (o.Flags&cmdRunMixedExit != 0 || r.Flags&cmdRunMixedExit != 0 || r.ExitCode != o.ExitCode) {
+			o.Flags |= cmdRunMixedExit
+		} else if r.Flags&cmdRunMixedExit != 0 {
+			o.Flags |= cmdRunMixedExit
+		}
+		if o.Failures == 0 || r.First >= o.First {
+			o.ExitCode = r.ExitCode
+		}
+		if r.Flags&cmdRunUndatedFail != 0 {
+			o.Flags |= cmdRunUndatedFail
+		}
+		if r.LastFail.After(o.LastFail) {
+			o.LastFail = r.LastFail
+		}
+	}
+	if r.Flags&cmdRunUndated != 0 {
+		o.Flags |= cmdRunUndated
+	}
+	if r.Last.After(o.Last) {
+		o.Last = r.Last
+	}
+	o.Runs += r.Runs
+	o.Outcomes += r.Outcomes
+	o.Failures += r.Failures
+	if r.First < o.First {
+		o.Cmd, o.First = r.Cmd, r.First
+	}
+	return o
+}
+
+// EachCachedSessionCommand streams per-session normalized command summaries
+// from DJCMDS06 commands-state.bin when it matches the current visible manifest
+// and records.bin size. Skipped sessions are discarded without decoding or
+// allocating, and fn is only called after the entire file validates. Returns
+// used=false when callers should fall back to scanning records.bin directly.
+func EachCachedSessionCommand(dir string, keepSession func(SessionMeta) bool, fn func(SessionMeta, SessionCommandRun)) (used bool, err error) {
+	if dir == "" {
+		dir = DefaultDir()
+	}
+	m, err := readVisibleManifest(dir)
+	if err != nil {
+		return false, err
+	}
+	if m.Generation == "" {
+		return false, nil
+	}
+	recFI, err := os.Stat(filepath.Join(dir, "records.bin"))
+	if err != nil {
+		return false, nil
+	}
+	f, cs, ok := openCommandsStream(dir)
+	if !ok {
+		return false, nil
+	}
+	defer func() { _ = f.Close() }()
+	gen, size, dead, _, ok := cs.readHeader()
+	if !ok || gen != m.Generation || dead != len(m.DeadRecords) || size != recFI.Size() {
+		return false, nil
+	}
+	texts, ok := cs.readTexts()
+	if !ok {
+		return false, nil
+	}
+	ns := cs.uvarint()
+	if cs.bad || ns > cs.remaining() {
+		return false, nil
+	}
+	sessionsOffset := cs.consumed
+	keepBits := make([]uint64, (ns+63)/64)
+	var keptMeta []SessionMeta
+	var keyBuf, sessBuf []byte
+	for i := range ns {
+		keyLen := cs.uvarint()
+		if cs.bad || keyLen > cs.remaining() {
+			return false, nil
+		}
+		if cap(keyBuf) < int(keyLen) { //nolint:gosec // bounded by remaining file bytes
+			keyBuf = make([]byte, keyLen)
+		} else {
+			keyBuf = keyBuf[:keyLen]
+		}
+		cs.readExactInto(keyBuf)
+		payloadLen := cs.uvarint()
+		if cs.bad || payloadLen == 0 || payloadLen > cs.remaining() {
+			return false, nil
+		}
+		meta, exists := m.Sessions[string(keyBuf)]
+		if !exists || (keepSession != nil && !keepSession(meta)) {
+			cs.discard(payloadLen)
+			continue
+		}
+		if cap(sessBuf) < int(payloadLen) { //nolint:gosec // bounded by remaining file bytes
+			sessBuf = make([]byte, payloadLen)
+		} else {
+			sessBuf = sessBuf[:payloadLen]
+		}
+		cs.readExactInto(sessBuf)
+		if cs.bad || !validateCommandsSessionPayload(sessBuf, len(texts)) {
+			return false, nil
+		}
+		keepBits[i>>6] |= 1 << (i & 63)
+		keptMeta = append(keptMeta, meta)
+	}
+	if !cs.validEOF() {
+		return false, nil
+	}
+	var t *recordTables
+	for _, km := range keptMeta {
+		if km.Shared {
+			t = tablesFromManifest(m)
+			break
+		}
+	}
+	isForeign := func(pid uint64, meta SessionMeta) bool {
+		return meta.Shared && t != nil && foreignPath(t.lookup(pid), meta)
+	}
+	keyBuf = nil
+	m = Manifest{}
+	if len(keptMeta) == 0 {
+		return true, nil
+	}
+	if !cs.seekReplay(f, sessionsOffset) {
+		return false, nil
+	}
+	emit := func(meta SessionMeta, low string, r commandsRun) {
+		fn(meta, SessionCommandRun{
+			Cmd:         r.Cmd,
+			Low:         low,
+			First:       r.First,
+			Runs:        r.Runs,
+			Outcomes:    r.Outcomes,
+			Failures:    r.Failures,
+			ExitCode:    r.ExitCode,
+			MixedExit:   r.Flags&cmdRunMixedExit != 0,
+			Last:        r.Last,
+			LastFail:    r.LastFail,
+			Undated:     r.Flags&cmdRunUndated != 0,
+			UndatedFail: r.Flags&cmdRunUndatedFail != 0,
+		})
+	}
+	keptIdx := 0
+	for i := range ns {
+		keyLen := cs.uvarint()
+		if cs.bad || keyLen > cs.remaining() {
+			return false, nil
+		}
+		cs.discard(keyLen)
+		payloadLen := cs.uvarint()
+		if cs.bad || payloadLen == 0 || payloadLen > cs.remaining() {
+			return false, nil
+		}
+		if keepBits[i>>6]&(1<<(i&63)) == 0 {
+			cs.discard(payloadLen)
+			continue
+		}
+		if cap(sessBuf) < int(payloadLen) { //nolint:gosec // bounded by remaining file bytes
+			sessBuf = make([]byte, payloadLen)
+		} else {
+			sessBuf = sessBuf[:payloadLen]
+		}
+		cs.readExactInto(sessBuf)
+		if cs.bad {
+			return false, nil
+		}
+		meta := keptMeta[keptIdx]
+		keptIdx++
+		pb := sessBuf
+		pos := 0
+		np, _ := binary.Uvarint(pb[pos:])
+		pos += uvarintLen(np)
+		if np == 1 {
+			pid, n := binary.Uvarint(pb[pos:])
+			pos += n
+			if !isForeign(pid, meta) {
+				nr, n := binary.Uvarint(pb[pos:])
+				pos += n
+				for range nr {
+					r, ok := readCommandsSessionRun(pb, &pos, texts)
+					if !ok {
+						return false, nil
+					}
+					emit(meta, howCommandKey(r.Cmd), r)
+				}
+				continue
+			}
+			// Reset to re-read single foreign path cleanly through the loop.
+			pos = uvarintLen(np)
+		}
+		merged := map[string]commandsRun{}
+		for range np {
+			pid, n := binary.Uvarint(pb[pos:])
+			pos += n
+			skip := isForeign(pid, meta)
+			nr, n := binary.Uvarint(pb[pos:])
+			pos += n
+			for range nr {
+				r, ok := readCommandsSessionRun(pb, &pos, texts)
+				if !ok {
+					return false, nil
+				}
+				if skip {
+					continue
+				}
+				low := howCommandKey(r.Cmd)
+				if o, exists := merged[low]; exists {
+					merged[low] = mergeCommandsRun(o, r)
+				} else {
+					merged[low] = r
+				}
+			}
+		}
+		for low, r := range merged {
+			emit(meta, low, r)
+		}
+	}
+	return true, nil
 }
