@@ -11,6 +11,7 @@ import (
 
 	"github.com/vshulcz/deja-vu/internal/harness"
 	"github.com/vshulcz/deja-vu/internal/sources"
+	"github.com/vshulcz/deja-vu/internal/wiring"
 )
 
 func stdJSONMCPSpecAt(name, blockKey, path, exe string) harness.Spec {
@@ -688,7 +689,20 @@ func wireRegisteredMCP(name, exe string, uninstall bool) (installResult, error) 
 }
 
 func wireRegisteredJSONMCP(name, exe string, uninstall bool) (installResult, error) {
-	return wireRegisteredMCP(name, exe, uninstall)
+	ops, _, _ := newCmdHarnessOps(false)
+	res, err := wiring.WireRegisteredJSONMCP(harnessRegistry(), name, exe, uninstall, skippingMCP, wiring.JSONMCPRunnerHooks{
+		Ops:          ops,
+		ReplacedNote: replacedEntryNote,
+	})
+	if err != nil {
+		return installResult{}, err
+	}
+	return installResult{
+		Path:   res.Path,
+		Action: res.Action,
+		Note:   res.Note,
+		also:   res.Also,
+	}, nil
 }
 
 func wireRegisteredTarget(name string) installTargetFunc {

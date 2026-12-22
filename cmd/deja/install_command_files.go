@@ -1,12 +1,11 @@
 package main
 
 import (
-	"bytes"
 	"os"
 	"path/filepath"
-	"strings"
 
 	"github.com/vshulcz/deja-vu/internal/sources"
+	"github.com/vshulcz/deja-vu/internal/wiring"
 )
 
 // A command is the one surface a person reaches for deliberately. Auto-recall
@@ -17,62 +16,24 @@ import (
 // harness has its own file format and its own directory. Each writer below
 // follows that harness's documented shape rather than a shared one.
 
-// shellQuoteIfNeeded quotes a path only when a shell would otherwise split it.
-// This snippet is copied into a terminal by whoever reads it — a model or a
-// person — and a home like "/Users/John Smith" makes the bare form run
-// "/Users/John" with the rest as arguments. Ordinary paths are left plain:
-// quoting every one of them makes the instruction look like escaping matters
-// when it does not.
 func shellQuoteIfNeeded(s string) string {
-	if !strings.ContainsAny(s, " \t'\"\\$`") {
-		return s
-	}
-	return shellQuote(s)
+	return wiring.ShellQuoteIfNeeded(s, shellQuote)
 }
 
-// commandBody is the instruction the command sends, in the plain second person
-// each harness expects. $ARGUMENTS is substituted by markdown-based harnesses;
-// the TOML ones use {{args}} and get their own copy.
 func commandBody(exe, argsToken string) string {
-	return `Search the user's own past sessions across every AI coding tool on this
-machine, then answer from what you find.
-
-Call the deja tool in ` + "`recall`" + ` mode with the user's words as the query — the
-most specific tokens win (an exact error string, a function name, a file path,
-a flag). If a result looks right but is too short to act on, follow up with
-` + "`context`" + ` mode using a term from it.
-
-If the deja MCP tool is unavailable, run the CLI instead:
-
-` + "```bash\n" + shellQuoteIfNeeded(exe) + ` --framed search -- "` + argsToken + `"
-` + "```" + `
-
-Answer with what actually happened in those sessions — when it was, which
-project and tool, what was decided or fixed. Say plainly if nothing matched
-rather than filling the gap from general knowledge.
-`
+	return wiring.CommandBody(exe, argsToken, shellQuote)
 }
 
-// cursorCommand is the same instruction without the frontmatter. Cursor takes a
-// command's description from the first line of the file, measured against its
-// own palette: two project commands side by side, one with `description:` in
-// frontmatter and one with a plain first line, listed as `---` and
-// `DESC-FROM-FIRST-LINE`. So deja's entry showed `---` where the reader chooses
-// which command to run (#3666).
 func cursorCommand(exe string) string {
-	return "Search this machine's past AI coding sessions (deja-vu)\n\n" + commandBody(exe, "$ARGUMENTS")
+	return wiring.CursorCommand(exe, shellQuote)
 }
 
 func markdownCommand(exe string) string {
-	return markdownCommandWith(exe, "$ARGUMENTS")
+	return wiring.MarkdownCommand(exe, shellQuote)
 }
 
 func markdownCommandWith(exe, argsToken string) string {
-	return `---
-description: Search this machine's past AI coding sessions (deja-vu)
----
-
-` + commandBody(exe, argsToken)
+	return wiring.MarkdownCommandWith(exe, argsToken, shellQuote)
 }
 
 // commandFilePaths is where each harness reads a user-level command from.
@@ -268,12 +229,7 @@ func usesPortableDejaCommand(old []byte) bool {
 // silently turned the uninstall restore into a no-op and would have done the
 // same to the retired-name drop (#3655).
 func isOurCommandFile(b []byte) bool {
-	for _, marker := range []string{"(deja-vu)", "the deja recall tool", "Call the deja tool in `recall` mode", "deja MCP tools", "deja MCP tool"} {
-		if bytes.Contains(b, []byte(marker)) {
-			return true
-		}
-	}
-	return mentionsDeja(b)
+	return wiring.IsOurCommandFile(b, mentionsDeja)
 }
 
 // retiredCommandFiles are command files deja wrote under a name it no longer
