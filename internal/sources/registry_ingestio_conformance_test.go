@@ -132,6 +132,7 @@ func ingestioConformanceSpecs() map[string]ingestioKindSpec {
 	return map[string]ingestioKindSpec{
 		"claude/claude-history": {
 			setup: func(t *testing.T, tmp string) (string, string, string) {
+				t.Helper()
 				root := filepath.Join(tmp, "claude-hist")
 				rel := "history.jsonl"
 				t.Setenv("DEJA_CLAUDE_ROOT", filepath.Join(tmp, "claude-projects"))
@@ -141,6 +142,7 @@ func ingestioConformanceSpecs() map[string]ingestioKindSpec {
 		},
 		"claude/claude-mem": {
 			setup: func(t *testing.T, tmp string) (string, string, string) {
+				t.Helper()
 				root := filepath.Join(tmp, "claude-mem")
 				rel := "claude-mem.db"
 				t.Setenv("DEJA_CLAUDE_MEM_DB", filepath.Join(root, rel))
@@ -149,6 +151,7 @@ func ingestioConformanceSpecs() map[string]ingestioKindSpec {
 		},
 		"claude/claude-memory": {
 			setup: func(t *testing.T, tmp string) (string, string, string) {
+				t.Helper()
 				root := filepath.Join(tmp, "claude-projects")
 				t.Setenv("DEJA_CLAUDE_ROOT", root)
 				return root, filepath.Join("proj", "memory", "notes.md"), filepath.Join("proj", "memory", "notes.MD")
@@ -156,6 +159,7 @@ func ingestioConformanceSpecs() map[string]ingestioKindSpec {
 		},
 		"claude/claude": {
 			setup: func(t *testing.T, tmp string) (string, string, string) {
+				t.Helper()
 				root := filepath.Join(tmp, "claude-projects")
 				t.Setenv("DEJA_CLAUDE_ROOT", root)
 				return root, filepath.Join("proj", "s.jsonl"), filepath.Join("proj", "s.JSONL")
@@ -163,6 +167,7 @@ func ingestioConformanceSpecs() map[string]ingestioKindSpec {
 		},
 		"codearts/codearts": {
 			setup: func(t *testing.T, tmp string) (string, string, string) {
+				t.Helper()
 				root := filepath.Join(tmp, "codearts")
 				t.Setenv("DEJA_CODEARTS_ROOT", root)
 				return root, filepath.Join("bucket", "sess", "history.jsonl"), ""
@@ -170,6 +175,7 @@ func ingestioConformanceSpecs() map[string]ingestioKindSpec {
 		},
 		"doubao/doubao": {
 			setup: func(t *testing.T, tmp string) (string, string, string) {
+				t.Helper()
 				root := filepath.Join(tmp, "doubao")
 				t.Setenv("DEJA_DOUBAO_ROOT", root)
 				dbDir := "chrome_doubao-chat_0.indexeddb.leveldb"
@@ -178,6 +184,7 @@ func ingestioConformanceSpecs() map[string]ingestioKindSpec {
 		},
 		"codex/codex-history": {
 			setup: func(t *testing.T, tmp string) (string, string, string) {
+				t.Helper()
 				root := filepath.Join(tmp, "codex")
 				t.Setenv("DEJA_CODEX_ROOT", root)
 				t.Setenv("DEJA_XCODE_CODEX_ROOT", filepath.Join(tmp, "xcode-codex"))
@@ -186,6 +193,7 @@ func ingestioConformanceSpecs() map[string]ingestioKindSpec {
 		},
 		"codex/codex": {
 			setup: func(t *testing.T, tmp string) (string, string, string) {
+				t.Helper()
 				root := filepath.Join(tmp, "codex")
 				t.Setenv("DEJA_CODEX_ROOT", root)
 				t.Setenv("DEJA_XCODE_CODEX_ROOT", filepath.Join(tmp, "xcode-codex"))
@@ -196,6 +204,7 @@ func ingestioConformanceSpecs() map[string]ingestioKindSpec {
 		},
 		"trae/trae-history": {
 			setup: func(t *testing.T, tmp string) (string, string, string) {
+				t.Helper()
 				root := filepath.Join(tmp, "trae")
 				t.Setenv("DEJA_TRAE_ROOT", root)
 				return root, "history.jsonl", ""
@@ -203,6 +212,7 @@ func ingestioConformanceSpecs() map[string]ingestioKindSpec {
 		},
 		"trae/trae": {
 			setup: func(t *testing.T, tmp string) (string, string, string) {
+				t.Helper()
 				root := filepath.Join(tmp, "trae")
 				t.Setenv("DEJA_TRAE_ROOT", root)
 				return root,
@@ -212,6 +222,7 @@ func ingestioConformanceSpecs() map[string]ingestioKindSpec {
 		},
 		"opencode/opencode": {
 			setup: func(t *testing.T, tmp string) (string, string, string) {
+				t.Helper()
 				root := filepath.Join(tmp, "opencode")
 				rel := "opencode.db"
 				t.Setenv("DEJA_OPENCODE_DB", filepath.Join(root, rel))
@@ -220,6 +231,7 @@ func ingestioConformanceSpecs() map[string]ingestioKindSpec {
 		},
 		"opencode/opencode-diff": {
 			setup: func(t *testing.T, tmp string) (string, string, string) {
+				t.Helper()
 				root := filepath.Join(tmp, "opencode-diffs")
 				t.Setenv("DEJA_OPENCODE_DIFFS", root)
 				return root, "ses_1.json", "ses_1.JSON"
@@ -227,6 +239,7 @@ func ingestioConformanceSpecs() map[string]ingestioKindSpec {
 		},
 		"mcode/mcode": {
 			setup: func(t *testing.T, tmp string) (string, string, string) {
+				t.Helper()
 				root := filepath.Join(tmp, "mcode")
 				t.Setenv("DEJA_MCODE_ROOT", root)
 				return root, filepath.Join("2026", "01", "01", "sess1", "messages.jsonl"), ""
@@ -237,6 +250,7 @@ func ingestioConformanceSpecs() map[string]ingestioKindSpec {
 		},
 		"amp/amp": {
 			setup: func(t *testing.T, tmp string) (string, string, string) {
+				t.Helper()
 				root := filepath.Join(tmp, "amp")
 				t.Setenv("DEJA_AMP_ROOT", root)
 				return root, filepath.Join("threads", "t1.json"), filepath.Join("threads", "t1.JSON")
@@ -244,6 +258,7 @@ func ingestioConformanceSpecs() map[string]ingestioKindSpec {
 		},
 		"gemini/gemini": {
 			setup: func(t *testing.T, tmp string) (string, string, string) {
+				t.Helper()
 				root := filepath.Join(tmp, "gemini")
 				t.Setenv("DEJA_GEMINI_ROOT", root)
 				return filepath.Join(root, "tmp"),
@@ -253,6 +268,7 @@ func ingestioConformanceSpecs() map[string]ingestioKindSpec {
 		},
 		"cursor/cursor-db": {
 			setup: func(t *testing.T, tmp string) (string, string, string) {
+				t.Helper()
 				root := filepath.Join(tmp, "cursor-user")
 				t.Setenv("DEJA_CURSOR_ROOT", root)
 				return root, filepath.Join("globalStorage", "state.vscdb"), ""
@@ -260,6 +276,7 @@ func ingestioConformanceSpecs() map[string]ingestioKindSpec {
 		},
 		"cursor/cursor": {
 			setup: func(t *testing.T, tmp string) (string, string, string) {
+				t.Helper()
 				root := filepath.Join(tmp, "cursor-cli")
 				t.Setenv("DEJA_CURSOR_CLI_ROOT", root)
 				return filepath.Join(root, "projects"),
@@ -269,6 +286,7 @@ func ingestioConformanceSpecs() map[string]ingestioKindSpec {
 		},
 		"antigravity/antigravity": {
 			setup: func(t *testing.T, tmp string) (string, string, string) {
+				t.Helper()
 				root := filepath.Join(tmp, "antigravity")
 				t.Setenv("DEJA_ANTIGRAVITY_ROOT", root)
 				return root, filepath.Join("conv", "transcript.jsonl"), ""
@@ -276,6 +294,7 @@ func ingestioConformanceSpecs() map[string]ingestioKindSpec {
 		},
 		"grok/grok": {
 			setup: func(t *testing.T, tmp string) (string, string, string) {
+				t.Helper()
 				root := filepath.Join(tmp, "grok")
 				t.Setenv("DEJA_GROK_ROOT", root)
 				return filepath.Join(root, "sessions"), filepath.Join("s1", "updates.jsonl"), ""
@@ -283,6 +302,7 @@ func ingestioConformanceSpecs() map[string]ingestioKindSpec {
 		},
 		"grok/grok#db": {
 			setup: func(t *testing.T, tmp string) (string, string, string) {
+				t.Helper()
 				root := filepath.Join(tmp, "grok-db")
 				rel := "grok.db"
 				t.Setenv("DEJA_GROK_DB", filepath.Join(root, rel))
@@ -291,6 +311,7 @@ func ingestioConformanceSpecs() map[string]ingestioKindSpec {
 		},
 		"hermes/hermes": {
 			setup: func(t *testing.T, tmp string) (string, string, string) {
+				t.Helper()
 				root := filepath.Join(tmp, "hermes")
 				t.Setenv("DEJA_HERMES_HOME", root)
 				t.Setenv("HERMES_HOME", root)
@@ -303,6 +324,7 @@ func ingestioConformanceSpecs() map[string]ingestioKindSpec {
 		},
 		"goose/goose-jsonl": {
 			setup: func(t *testing.T, tmp string) (string, string, string) {
+				t.Helper()
 				root := filepath.Join(tmp, "goose")
 				t.Setenv("DEJA_GOOSE_ROOT", root)
 				return filepath.Join(root, "sessions"), "s1.jsonl", "s1.JSONL"
@@ -310,6 +332,7 @@ func ingestioConformanceSpecs() map[string]ingestioKindSpec {
 		},
 		"goose/goose-db": {
 			setup: func(t *testing.T, tmp string) (string, string, string) {
+				t.Helper()
 				root := filepath.Join(tmp, "goose-db")
 				rel := "sessions.db"
 				t.Setenv("DEJA_GOOSE_DB", filepath.Join(root, rel))
@@ -318,6 +341,7 @@ func ingestioConformanceSpecs() map[string]ingestioKindSpec {
 		},
 		"qwen/qwen": {
 			setup: func(t *testing.T, tmp string) (string, string, string) {
+				t.Helper()
 				root := filepath.Join(tmp, "qwen")
 				t.Setenv("DEJA_QWEN_ROOT", root)
 				return filepath.Join(root, "projects"),
@@ -327,6 +351,7 @@ func ingestioConformanceSpecs() map[string]ingestioKindSpec {
 		},
 		"gigacode/gigacode": {
 			setup: func(t *testing.T, tmp string) (string, string, string) {
+				t.Helper()
 				root := filepath.Join(tmp, "gigacode")
 				t.Setenv("DEJA_GIGACODE_ROOT", root)
 				return filepath.Join(root, "projects"),
@@ -336,6 +361,7 @@ func ingestioConformanceSpecs() map[string]ingestioKindSpec {
 		},
 		"qoder/qoder": {
 			setup: func(t *testing.T, tmp string) (string, string, string) {
+				t.Helper()
 				root := filepath.Join(tmp, "qoder")
 				t.Setenv("DEJA_QODER_ROOT", root)
 				return filepath.Join(root, "projects"),
@@ -345,6 +371,7 @@ func ingestioConformanceSpecs() map[string]ingestioKindSpec {
 		},
 		"kimi/kimi": {
 			setup: func(t *testing.T, tmp string) (string, string, string) {
+				t.Helper()
 				root := filepath.Join(tmp, "kimi")
 				t.Setenv("DEJA_KIMI_ROOT", root)
 				return filepath.Join(root, "sessions"), filepath.Join("s1", "wire.jsonl"), ""
@@ -352,6 +379,7 @@ func ingestioConformanceSpecs() map[string]ingestioKindSpec {
 		},
 		"cline/cline-sdk": {
 			setup: func(t *testing.T, tmp string) (string, string, string) {
+				t.Helper()
 				root := filepath.Join(tmp, "cline-sdk")
 				t.Setenv("DEJA_CLINE_ROOT", root)
 				return ClineSessionsDir(), "t1.messages.json", "t1.MESSAGES.JSON"
@@ -359,6 +387,7 @@ func ingestioConformanceSpecs() map[string]ingestioKindSpec {
 		},
 		"cline/cline-vscode": {
 			setup: func(t *testing.T, tmp string) (string, string, string) {
+				t.Helper()
 				root := filepath.Join(tmp, "cline-vscode")
 				t.Setenv("DEJA_CLINE_ROOTS", root)
 				return root, filepath.Join("tasks", "t1", "api_conversation_history.json"), ""
@@ -366,6 +395,7 @@ func ingestioConformanceSpecs() map[string]ingestioKindSpec {
 		},
 		"cherrystudio/cherrystudio": {
 			setup: func(t *testing.T, tmp string) (string, string, string) {
+				t.Helper()
 				root := filepath.Join(tmp, "cherrystudio")
 				t.Setenv("DEJA_CHERRYSTUDIO_ROOTS", root)
 				return root, filepath.Join("projects", "p1", "s1.jsonl"), filepath.Join("projects", "p1", "s1.JSONL")
@@ -373,6 +403,7 @@ func ingestioConformanceSpecs() map[string]ingestioKindSpec {
 		},
 		"cherrystudio/cherrystudio-pi": {
 			setup: func(t *testing.T, _ string) (string, string, string) {
+				t.Helper()
 				root := filepath.Join(cherryStudioDefaultDir(), "Data", "Agents", ".pi", "sessions")
 				mustMkdir(t, root)
 				return root, filepath.Join("p1", "s1.jsonl"), filepath.Join("p1", "s1.JSONL")
@@ -380,6 +411,7 @@ func ingestioConformanceSpecs() map[string]ingestioKindSpec {
 		},
 		"cherrystudio/cherrystudio-dsh": {
 			setup: func(t *testing.T, _ string) (string, string, string) {
+				t.Helper()
 				root := filepath.Join(cherryStudioDefaultDir(), "Data", "Agents", ".dsh", "sessions")
 				mustMkdir(t, root)
 				return root, filepath.Join("s1", "session.jsonl"), ""
@@ -387,6 +419,7 @@ func ingestioConformanceSpecs() map[string]ingestioKindSpec {
 		},
 		"senpi/senpi": {
 			setup: func(t *testing.T, tmp string) (string, string, string) {
+				t.Helper()
 				root := filepath.Join(tmp, "senpi")
 				t.Setenv("DEJA_SENPI_ROOT", root)
 				return root, filepath.Join("p1", "s1.jsonl"), filepath.Join("p1", "s1.JSONL")
@@ -394,6 +427,7 @@ func ingestioConformanceSpecs() map[string]ingestioKindSpec {
 		},
 		"gjc/gjc": {
 			setup: func(t *testing.T, tmp string) (string, string, string) {
+				t.Helper()
 				root := filepath.Join(tmp, "gjc")
 				t.Setenv("DEJA_GJC_ROOT", root)
 				return root, filepath.Join("p1", "s1.jsonl"), filepath.Join("p1", "s1.JSONL")
@@ -401,6 +435,7 @@ func ingestioConformanceSpecs() map[string]ingestioKindSpec {
 		},
 		"kimchi/kimchi": {
 			setup: func(t *testing.T, tmp string) (string, string, string) {
+				t.Helper()
 				root := filepath.Join(tmp, "kimchi")
 				t.Setenv("DEJA_KIMCHI_ROOT", root)
 				return root, filepath.Join("p1", "s1.jsonl"), filepath.Join("p1", "s1.JSONL")
@@ -408,6 +443,7 @@ func ingestioConformanceSpecs() map[string]ingestioKindSpec {
 		},
 		"clawcode/clawcode": {
 			setup: func(t *testing.T, tmp string) (string, string, string) {
+				t.Helper()
 				root := filepath.Join(tmp, "clawcode")
 				t.Setenv("DEJA_CLAWCODE_ROOT", root)
 				return root, "s1.jsonl", "s1.JSONL"
@@ -415,6 +451,7 @@ func ingestioConformanceSpecs() map[string]ingestioKindSpec {
 		},
 		"commandcode/commandcode": {
 			setup: func(t *testing.T, tmp string) (string, string, string) {
+				t.Helper()
 				root := filepath.Join(tmp, "commandcode")
 				t.Setenv("DEJA_COMMANDCODE_ROOT", root)
 				return root, filepath.Join("p1", "s1.jsonl"), filepath.Join("p1", "s1.JSONL")
@@ -422,6 +459,7 @@ func ingestioConformanceSpecs() map[string]ingestioKindSpec {
 		},
 		"zcode/zcode": {
 			setup: func(t *testing.T, tmp string) (string, string, string) {
+				t.Helper()
 				root := filepath.Join(tmp, "zcode")
 				t.Setenv("DEJA_ZCODE_ROOT", root)
 				return root, filepath.Join("p1", "s1.jsonl"), filepath.Join("p1", "s1.JSONL")
@@ -429,6 +467,7 @@ func ingestioConformanceSpecs() map[string]ingestioKindSpec {
 		},
 		"zcode/zcode-db": {
 			setup: func(t *testing.T, tmp string) (string, string, string) {
+				t.Helper()
 				root := filepath.Join(tmp, "zcode-db")
 				rel := "db.sqlite"
 				t.Setenv("DEJA_ZCODE_DB", filepath.Join(root, rel))
@@ -437,6 +476,7 @@ func ingestioConformanceSpecs() map[string]ingestioKindSpec {
 		},
 		"zcode/zcode-legacy": {
 			setup: func(t *testing.T, tmp string) (string, string, string) {
+				t.Helper()
 				root := filepath.Join(tmp, "zcode-legacy")
 				t.Setenv("DEJA_ZCODE_LEGACY_ROOT", root)
 				return root, filepath.Join("ws1", "task1.json"), filepath.Join("ws1", "task1.JSON")
@@ -444,6 +484,7 @@ func ingestioConformanceSpecs() map[string]ingestioKindSpec {
 		},
 		"kiro/kiro-cli": {
 			setup: func(t *testing.T, tmp string) (string, string, string) {
+				t.Helper()
 				root := filepath.Join(tmp, "kiro")
 				t.Setenv("DEJA_KIRO_ROOT", root)
 				return filepath.Join(root, "cli"), "s1.jsonl", "s1.JSONL"
@@ -451,6 +492,7 @@ func ingestioConformanceSpecs() map[string]ingestioKindSpec {
 		},
 		"kiro/kiro-ide": {
 			setup: func(t *testing.T, tmp string) (string, string, string) {
+				t.Helper()
 				root := filepath.Join(tmp, "kiro")
 				t.Setenv("DEJA_KIRO_ROOT", root)
 				return root, filepath.Join("ws1", "sess_0001", "messages.jsonl"), ""
@@ -458,6 +500,7 @@ func ingestioConformanceSpecs() map[string]ingestioKindSpec {
 		},
 		"kiro/kiro-db": {
 			setup: func(t *testing.T, tmp string) (string, string, string) {
+				t.Helper()
 				root := filepath.Join(tmp, "kiro-db")
 				rel := "data.sqlite3"
 				t.Setenv("DEJA_KIRO_DB", filepath.Join(root, rel))
@@ -466,6 +509,7 @@ func ingestioConformanceSpecs() map[string]ingestioKindSpec {
 		},
 		"kilocode/kilocode-task": {
 			setup: func(t *testing.T, tmp string) (string, string, string) {
+				t.Helper()
 				root := filepath.Join(tmp, "kilo")
 				t.Setenv("DEJA_KILO_ROOTS", root)
 				return root, filepath.Join("tasks", "t1", "api_conversation_history.json"), ""
@@ -473,6 +517,7 @@ func ingestioConformanceSpecs() map[string]ingestioKindSpec {
 		},
 		"kilocode/kilocode-db": {
 			setup: func(t *testing.T, tmp string) (string, string, string) {
+				t.Helper()
 				root := filepath.Join(tmp, "kilo-db")
 				rel := "kilo.db"
 				t.Setenv("DEJA_KILO_DB", filepath.Join(root, rel))
@@ -481,6 +526,7 @@ func ingestioConformanceSpecs() map[string]ingestioKindSpec {
 		},
 		"roo/roo": {
 			setup: func(t *testing.T, tmp string) (string, string, string) {
+				t.Helper()
 				root := filepath.Join(tmp, "roo")
 				t.Setenv("DEJA_ROO_ROOTS", root)
 				return root, filepath.Join("tasks", "t1", "api_conversation_history.json"), ""
@@ -488,6 +534,7 @@ func ingestioConformanceSpecs() map[string]ingestioKindSpec {
 		},
 		"crush/crush": {
 			setup: func(t *testing.T, tmp string) (string, string, string) {
+				t.Helper()
 				cfgRoot := filepath.Join(tmp, "crush")
 				dataRoot := filepath.Join(tmp, "crush-data")
 				t.Setenv("DEJA_CRUSH_ROOT", cfgRoot)
@@ -504,6 +551,7 @@ func ingestioConformanceSpecs() map[string]ingestioKindSpec {
 		},
 		"continue/continue": {
 			setup: func(t *testing.T, tmp string) (string, string, string) {
+				t.Helper()
 				root := filepath.Join(tmp, "continue")
 				t.Setenv("DEJA_CONTINUE_ROOT", root)
 				return filepath.Join(root, "sessions"), "s1.json", "s1.JSON"
@@ -511,6 +559,7 @@ func ingestioConformanceSpecs() map[string]ingestioKindSpec {
 		},
 		"pi/pi": {
 			setup: func(t *testing.T, tmp string) (string, string, string) {
+				t.Helper()
 				root := filepath.Join(tmp, "pi")
 				t.Setenv("DEJA_PI_ROOT", root)
 				return root, filepath.Join("p1", "s1.jsonl"), filepath.Join("p1", "s1.JSONL")
@@ -518,6 +567,7 @@ func ingestioConformanceSpecs() map[string]ingestioKindSpec {
 		},
 		"prime/prime": {
 			setup: func(t *testing.T, tmp string) (string, string, string) {
+				t.Helper()
 				root := filepath.Join(tmp, "prime")
 				t.Setenv("DEJA_PRIME_ROOT", root)
 				return root, filepath.Join("p1", "s1.jsonl"), filepath.Join("p1", "s1.JSONL")
@@ -525,6 +575,7 @@ func ingestioConformanceSpecs() map[string]ingestioKindSpec {
 		},
 		"omp/omp": {
 			setup: func(t *testing.T, tmp string) (string, string, string) {
+				t.Helper()
 				root := filepath.Join(tmp, "omp")
 				t.Setenv("DEJA_OMP_ROOT", root)
 				return root, filepath.Join("p1", "s1.jsonl"), filepath.Join("p1", "s1.JSONL")
@@ -532,6 +583,7 @@ func ingestioConformanceSpecs() map[string]ingestioKindSpec {
 		},
 		"openclaw/openclaw": {
 			setup: func(t *testing.T, tmp string) (string, string, string) {
+				t.Helper()
 				root := filepath.Join(tmp, "openclaw")
 				t.Setenv("DEJA_OPENCLAW_ROOT", root)
 				return root, filepath.Join("main", "sessions", "s1.jsonl"), filepath.Join("main", "sessions", "s1.JSONL")
@@ -539,6 +591,7 @@ func ingestioConformanceSpecs() map[string]ingestioKindSpec {
 		},
 		"openclaw/openclaw-db": {
 			setup: func(t *testing.T, tmp string) (string, string, string) {
+				t.Helper()
 				root := filepath.Join(tmp, "openclaw")
 				t.Setenv("DEJA_OPENCLAW_ROOT", root)
 				return root, filepath.Join("agents", "main", "openclaw-agent.sqlite"), ""
@@ -546,6 +599,7 @@ func ingestioConformanceSpecs() map[string]ingestioKindSpec {
 		},
 		"copilot/copilot": {
 			setup: func(t *testing.T, tmp string) (string, string, string) {
+				t.Helper()
 				root := filepath.Join(tmp, "copilot")
 				t.Setenv("DEJA_COPILOT_ROOT", root)
 				return root, filepath.Join("session-state", "s1", "events.jsonl"), ""
@@ -553,6 +607,7 @@ func ingestioConformanceSpecs() map[string]ingestioKindSpec {
 		},
 		"copilot-chat/copilot-chat": {
 			setup: func(t *testing.T, tmp string) (string, string, string) {
+				t.Helper()
 				root := filepath.Join(tmp, "copilot-chat")
 				t.Setenv("DEJA_COPILOT_CHAT_ROOTS", root)
 				return root, filepath.Join("chatSessions", "s1.json"), filepath.Join("chatSessions", "s1.JSON")
@@ -560,6 +615,7 @@ func ingestioConformanceSpecs() map[string]ingestioKindSpec {
 		},
 		"codewhale/codewhale": {
 			setup: func(t *testing.T, tmp string) (string, string, string) {
+				t.Helper()
 				root := filepath.Join(tmp, "codewhale")
 				t.Setenv("DEJA_CODEWHALE_ROOT", root)
 				return root, "s1.json", "s1.JSON"
@@ -567,6 +623,7 @@ func ingestioConformanceSpecs() map[string]ingestioKindSpec {
 		},
 		"codebuddy/codebuddy": {
 			setup: func(t *testing.T, tmp string) (string, string, string) {
+				t.Helper()
 				root := filepath.Join(tmp, "codebuddy")
 				t.Setenv("DEJA_CODEBUDDY_ROOTS", root)
 				return root, filepath.Join("proj", "s1.jsonl"), filepath.Join("proj", "s1.JSONL")
@@ -574,6 +631,7 @@ func ingestioConformanceSpecs() map[string]ingestioKindSpec {
 		},
 		"codebuddy/codebuddy-ide4": {
 			setup: func(t *testing.T, tmp string) (string, string, string) {
+				t.Helper()
 				root := filepath.Join(tmp, "codebuddy-ide4", "history")
 				t.Setenv("DEJA_CODEBUDDY_LEGACY_ROOTS", root)
 				return root, filepath.Join("ws1", "conv1", "index.json"), ""
@@ -581,6 +639,7 @@ func ingestioConformanceSpecs() map[string]ingestioKindSpec {
 		},
 		"reasonix/reasonix": {
 			setup: func(t *testing.T, tmp string) (string, string, string) {
+				t.Helper()
 				root := filepath.Join(tmp, "reasonix")
 				t.Setenv("DEJA_REASONIX_ROOT", root)
 				mustMkdir(t, filepath.Join(root, "sessions"))
@@ -589,6 +648,7 @@ func ingestioConformanceSpecs() map[string]ingestioKindSpec {
 		},
 		"muse/muse": {
 			setup: func(t *testing.T, tmp string) (string, string, string) {
+				t.Helper()
 				root := filepath.Join(tmp, "muse")
 				t.Setenv("DEJA_MUSE_ROOTS", root)
 				return root, filepath.Join("s1", museLogName), ""
@@ -596,6 +656,7 @@ func ingestioConformanceSpecs() map[string]ingestioKindSpec {
 		},
 		"deepseek/deepseek": {
 			setup: func(t *testing.T, tmp string) (string, string, string) {
+				t.Helper()
 				root := filepath.Join(tmp, "deepseek")
 				t.Setenv("DEJA_DEEPSEEK_ROOT", root)
 				return root, filepath.Join("s1", "session.jsonl"), ""
@@ -603,6 +664,7 @@ func ingestioConformanceSpecs() map[string]ingestioKindSpec {
 		},
 		"zed/zed": {
 			setup: func(t *testing.T, tmp string) (string, string, string) {
+				t.Helper()
 				root := filepath.Join(tmp, "zed")
 				rel := "threads.db"
 				t.Setenv("DEJA_ZED_DB", filepath.Join(root, rel))
@@ -611,6 +673,7 @@ func ingestioConformanceSpecs() map[string]ingestioKindSpec {
 		},
 		"devin/devin": {
 			setup: func(t *testing.T, tmp string) (string, string, string) {
+				t.Helper()
 				root := filepath.Join(tmp, "devin")
 				rel := "sessions.db"
 				t.Setenv("DEJA_DEVIN_DB", filepath.Join(root, rel))
@@ -619,6 +682,7 @@ func ingestioConformanceSpecs() map[string]ingestioKindSpec {
 		},
 		"junie/junie": {
 			setup: func(t *testing.T, tmp string) (string, string, string) {
+				t.Helper()
 				root := filepath.Join(tmp, "junie")
 				t.Setenv("DEJA_JUNIE_ROOT", root)
 				return root, filepath.Join("s1", "events.jsonl"), ""
@@ -626,6 +690,7 @@ func ingestioConformanceSpecs() map[string]ingestioKindSpec {
 		},
 		"jetbrains/jetbrains": {
 			setup: func(t *testing.T, tmp string) (string, string, string) {
+				t.Helper()
 				root := filepath.Join(tmp, "jetbrains")
 				t.Setenv("DEJA_JETBRAINS_ROOT", root)
 				return root, filepath.Join("GoLand2026.1", "workspace", "demo.xml"), filepath.Join("GoLand2026.1", "workspace", "demo.XML")
@@ -633,6 +698,7 @@ func ingestioConformanceSpecs() map[string]ingestioKindSpec {
 		},
 		"windsurf/windsurf": {
 			setup: func(t *testing.T, tmp string) (string, string, string) {
+				t.Helper()
 				root := filepath.Join(tmp, "windsurf")
 				t.Setenv("DEJA_WINDSURF_ROOT", root)
 				return filepath.Join(root, "cascade"), "conv1.pb", "conv1.PB"
@@ -640,6 +706,7 @@ func ingestioConformanceSpecs() map[string]ingestioKindSpec {
 		},
 		"mimo/mimo": {
 			setup: func(t *testing.T, tmp string) (string, string, string) {
+				t.Helper()
 				root := filepath.Join(tmp, "mimo")
 				rel := "mimocode.db"
 				t.Setenv("DEJA_MIMO_DB", filepath.Join(root, rel))
@@ -648,6 +715,7 @@ func ingestioConformanceSpecs() map[string]ingestioKindSpec {
 		},
 		"teleagent/teleagent": {
 			setup: func(t *testing.T, tmp string) (string, string, string) {
+				t.Helper()
 				root := filepath.Join(tmp, "teleagent")
 				t.Setenv("DEJA_TELEAGENT_ROOT", root)
 				return TeleAgentUsersDir(), filepath.Join("acct", "teleagent.db"), ""
@@ -655,6 +723,7 @@ func ingestioConformanceSpecs() map[string]ingestioKindSpec {
 		},
 		"omnigent/omnigent": {
 			setup: func(t *testing.T, tmp string) (string, string, string) {
+				t.Helper()
 				root := filepath.Join(tmp, "omnigent")
 				rel := "chat.db"
 				t.Setenv("DEJA_OMNIGENT_DB", filepath.Join(root, rel))
@@ -663,6 +732,7 @@ func ingestioConformanceSpecs() map[string]ingestioKindSpec {
 		},
 		"orca/orca": {
 			setup: func(t *testing.T, tmp string) (string, string, string) {
+				t.Helper()
 				root := filepath.Join(tmp, "orca")
 				rel := "agent-session-journal.db"
 				t.Setenv("DEJA_ORCA_DB", filepath.Join(root, rel))
@@ -671,6 +741,7 @@ func ingestioConformanceSpecs() map[string]ingestioKindSpec {
 		},
 		"zenflow/zenflow": {
 			setup: func(t *testing.T, tmp string) (string, string, string) {
+				t.Helper()
 				root := filepath.Join(tmp, "zenflow")
 				rel := "db.sqlite"
 				t.Setenv("DEJA_ZENFLOW_DB", filepath.Join(root, rel))
@@ -679,6 +750,7 @@ func ingestioConformanceSpecs() map[string]ingestioKindSpec {
 		},
 		"ante/ante": {
 			setup: func(t *testing.T, tmp string) (string, string, string) {
+				t.Helper()
 				root := filepath.Join(tmp, "ante")
 				t.Setenv("DEJA_ANTE_ROOT", root)
 				return root, filepath.Join("s1", "events.jsonl"), ""
@@ -686,6 +758,7 @@ func ingestioConformanceSpecs() map[string]ingestioKindSpec {
 		},
 		"freehand/freehand": {
 			setup: func(t *testing.T, tmp string) (string, string, string) {
+				t.Helper()
 				root := filepath.Join(tmp, "freehand")
 				t.Setenv("DEJA_FREEHAND_ROOT", root)
 				return root, filepath.Join("s1", "transcript.json"), ""
@@ -693,6 +766,7 @@ func ingestioConformanceSpecs() map[string]ingestioKindSpec {
 		},
 		"deja/deja": {
 			setup: func(t *testing.T, tmp string) (string, string, string) {
+				t.Helper()
 				root := filepath.Join(tmp, "deja")
 				rel := "notes.jsonl"
 				t.Setenv("DEJA_NOTES_FILE", filepath.Join(root, rel))
