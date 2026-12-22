@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -25,6 +26,7 @@ type QueryScopeInput struct {
 	RespectGlobalEnv   bool
 	IncludeLiveLineage bool
 	LiveLineageCut     func(indexDir string) (map[string]bool, map[string]time.Time)
+	CompactedCutoff    func(indexDir, sessionID string) (time.Time, bool)
 	RemoteProjects     func(indexDir, remote string) []string
 	Activation         string
 }
@@ -40,6 +42,7 @@ type QueryScope struct {
 	PrimaryProjects []string
 	ExcludeIDs      map[string]bool
 	ExcludeUpTo     map[string]time.Time
+	ExcludeFrom     map[string]time.Time
 	Global          bool
 }
 
@@ -221,6 +224,21 @@ func ResolveQueryScope(in QueryScopeInput) (QueryScope, error) {
 	}
 	if in.IncludeLiveLineage && in.IndexDir != "" && in.LiveLineageCut != nil {
 		scope.ExcludeIDs, scope.ExcludeUpTo = in.LiveLineageCut(in.IndexDir)
+		if in.CompactedCutoff != nil && len(scope.ExcludeIDs) > 0 {
+			orig := scope.ExcludeIDs
+			for id := range orig {
+				cutoff, ok := in.CompactedCutoff(in.IndexDir, id)
+				if !ok || cutoff.IsZero() {
+					continue
+				}
+				if scope.ExcludeFrom == nil {
+					scope.ExcludeFrom = map[string]time.Time{}
+					scope.ExcludeIDs = maps.Clone(orig)
+				}
+				delete(scope.ExcludeIDs, id)
+				scope.ExcludeFrom[id] = cutoff
+			}
+		}
 	}
 	return scope, nil
 }
@@ -260,6 +278,9 @@ func (s QueryScope) ApplyToSearch(o *search.Options) {
 	}
 	if len(s.ExcludeUpTo) > 0 {
 		o.ExcludeUpTo = s.ExcludeUpTo
+	}
+	if len(s.ExcludeFrom) > 0 {
+		o.ExcludeFrom = s.ExcludeFrom
 	}
 }
 

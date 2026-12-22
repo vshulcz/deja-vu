@@ -16,6 +16,7 @@ import (
 // redact.Text.
 func RedactCompactionContext(c model.CompactionContext) model.CompactionContext {
 	c.Conclusions = append([]model.ContextFact(nil), c.Conclusions...)
+	c.DeadEnds = append([]model.ContextFact(nil), c.DeadEnds...)
 	c.Tests = append([]model.ContextTest(nil), c.Tests...)
 	c.Gaps = append([]model.ContextOpenItem(nil), c.Gaps...)
 	c.Conflicts = append([]model.ContextOpenItem(nil), c.Conflicts...)
@@ -43,6 +44,10 @@ func RedactCompactionContext(c model.CompactionContext) model.CompactionContext 
 	for i := range c.Conclusions {
 		c.Conclusions[i].Text = limitContextText(redactContextText(c.Conclusions[i].Text), contextFactBytes)
 		c.Conclusions[i].Provenance = redactContextRef(c.Conclusions[i].Provenance)
+	}
+	for i := range c.DeadEnds {
+		c.DeadEnds[i].Text = limitContextText(redactContextText(c.DeadEnds[i].Text), contextFactBytes)
+		c.DeadEnds[i].Provenance = redactContextRef(c.DeadEnds[i].Provenance)
 	}
 	for i := range c.Tests {
 		c.Tests[i].Command = limitContextText(redactContextText(c.Tests[i].Command), contextFactBytes)
@@ -101,6 +106,9 @@ func rebuildSources(c *model.CompactionContext) {
 	for _, fact := range c.Conclusions {
 		add(fact.Provenance)
 	}
+	for _, fact := range c.DeadEnds {
+		add(fact.Provenance)
+	}
 	for _, test := range c.Tests {
 		add(test.Provenance)
 	}
@@ -132,6 +140,8 @@ func boundCompactionContext(c model.CompactionContext) model.CompactionContext {
 			c.Modified = c.Modified[1:]
 		case len(c.Conclusions) > 0:
 			c.Conclusions = c.Conclusions[1:]
+		case len(c.DeadEnds) > 0:
+			c.DeadEnds = c.DeadEnds[1:]
 		case len(c.Gaps) > 1:
 			c.Gaps = c.Gaps[:len(c.Gaps)-1]
 		case len(c.Conflicts) > 1:
@@ -219,6 +229,7 @@ func renderContext(c model.CompactionContext, byteBudget int, header string, com
 	}
 	addOpenSection(&b, &omittedAny, limit, "Explicit gaps", c.Gaps)
 	addOpenSection(&b, &omittedAny, limit, "Explicit conflicts", c.Conflicts)
+	addFactSection(&b, &omittedAny, limit, "Rejected / dead ends in this session", c.DeadEnds)
 	// Conclusions before the command list, for the reason boundCompactionContext
 	// drops the list first: the render budget cuts from the bottom, so whatever
 	// is printed last is what a tight packet loses.

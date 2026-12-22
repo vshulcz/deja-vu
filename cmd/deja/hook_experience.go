@@ -227,6 +227,9 @@ func formatExperienceRadarBlock(items []index.ExperienceItem, excludeIDs ...stri
 		if experienceItemExcluded(it, excludeIDs) {
 			continue
 		}
+		if it.Sessions < 2 && len(it.Files) == 0 && len(it.Symbols) == 0 && it.Replacement == "" {
+			continue
+		}
 		card := index.FormatExperienceCard(it)
 		if card == "" {
 			continue

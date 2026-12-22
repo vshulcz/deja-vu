@@ -6,6 +6,9 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/vshulcz/deja-vu/internal/cjkfold"
 	"github.com/vshulcz/deja-vu/internal/model"
@@ -150,6 +153,7 @@ func ExtractCompactionContext(s model.Session, opts ExtractOptions) model.Compac
 	reverseTests(c.Tests)
 	reverseOpenItems(c.Gaps)
 	reverseOpenItems(c.Conflicts)
+	c.DeadEnds = extractDeadEnds(s, window, verdicts, min(opts.MaxItems, maxDeadEndItems))
 	c = RedactCompactionContext(c)
 	rebuildSources(&c)
 	return boundCompactionContext(c)
@@ -789,4 +793,195 @@ func runOutputVerdicts(messages []model.Message) map[string]string {
 		}
 	}
 	return out
+}
+
+const maxDeadEndItems = 4
+
+var deadEndRejectRE = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:wrong|revert|reverted|rollback|discard|discarded|abort|aborted|dead end|don'?t use|do not use|stop using|skip that|drop that|rejected|отмени|откати|откатил|откатили|отброси|отказал|тупик|не надо|не так|не то|убери|не используй)(?:$|[^\p{L}])`)
+
+func extractDeadEnds(s model.Session, window []model.Message, verdicts map[string]string, maxItems int) []model.ContextFact {
+	if maxItems <= 0 {
+		return nil
+	}
+	passedCmd := map[string]bool{}
+	for _, m := range window {
+		if m.Role != sources.RoleCommand {
+			continue
+		}
+		if outcomeWithOutput(commandOutcome(m.Text), verdicts, m) == "passed" {
+			passedCmd[normalizedContextText(rawCommandText(m.Text))] = true
+		}
+	}
+	var rev []model.ContextFact
+	for _, m := range slices.Backward(window) {
+		if len(rev) >= maxItems {
+			break
+		}
+		ref := contextRef(s, m)
+		switch m.Role {
+		case sources.RoleCommand:
+			if outcomeWithOutput(commandOutcome(m.Text), verdicts, m) != "failed" {
+				continue
+			}
+			norm := normalizedContextText(rawCommandText(m.Text))
+			if norm == "" || passedCmd[norm] {
+				continue
+			}
+			text := "Failed: " + contextCommand(m.Text)
+			if text == "Failed: " || hasFact(rev, text) {
+				continue
+			}
+			rev = append(rev, model.ContextFact{Text: text, Provenance: ref})
+		case "user":
+			if IsAgentArtifact(m.Text) {
+				continue
+			}
+			raw := unwrapHandoffPrompt(m.Text, false)
+			if notARequest(raw) || trivialContinuation(raw) || onlyStandingRules(raw) {
+				continue
+			}
+			trimmed := strings.TrimSpace(raw)
+			if carryCritiqueRE.MatchString(trimmed) || strings.HasPrefix(trimmed, "|") {
+				continue
+			}
+			if !deadEndRejectRE.MatchString(trimmed) {
+				continue
+			}
+			text := contextProse(trimmed, 240)
+			if utf8.RuneCountInString(text) < 12 || hasFact(rev, text) {
+				continue
+			}
+			rev = append(rev, model.ContextFact{Text: text, Provenance: ref})
+		}
+	}
+	reverseFacts(rev)
+	return rev
+}
+
+// DetectEpochReset reports whether a long session has shifted to a new task
+// epoch relative to prevGoal (either >=24h gap since prevGoal or a substantive
+// same-script request sharing zero technical tokens with prevGoal and
+// prevModified).
+func DetectEpochReset(prevGoal model.ContextFact, prevModified []model.ContextFact, tail model.Session) bool {
+	if strings.TrimSpace(prevGoal.Text) == "" {
+		return false
+	}
+	var latestText string
+	var latestAt time.Time
+	for _, m := range slices.Backward(tail.Messages) {
+		if isHostSummary(m) {
+			break
+		}
+		if m.Role != "user" || IsAgentArtifact(m.Text) {
+			continue
+		}
+		raw := unwrapHandoffPrompt(m.Text, false)
+		text := contextProse(raw, contextObjectiveBytes)
+		if text == "" || trivialContinuation(text) || notARequest(raw) || onlyStandingRules(raw) {
+			continue
+		}
+		latestText = text
+		latestAt = m.Time
+		break
+	}
+	if latestText == "" {
+		return false
+	}
+	if !prevGoal.Provenance.At.IsZero() && !latestAt.IsZero() && latestAt.Sub(prevGoal.Provenance.At) >= 24*time.Hour {
+		return true
+	}
+	if utf8.RuneCountInString(latestText) < 24 {
+		return false
+	}
+	if !sharesPrimaryScript(prevGoal.Text, latestText) {
+		return false
+	}
+	anchors := epochTokens(prevGoal.Text)
+	for _, f := range prevModified {
+		for tok := range epochTokens(f.Text) {
+			anchors[tok] = true
+		}
+	}
+	reqToks := epochTokens(latestText)
+	if len(anchors) == 0 || len(reqToks) == 0 {
+		return false
+	}
+	for tok := range reqToks {
+		if anchors[tok] {
+			return false
+		}
+	}
+	return true
+}
+
+func sharesPrimaryScript(a, b string) bool {
+	sa, sb := primaryScript(a), primaryScript(b)
+	return sa != "" && sa == sb
+}
+
+func primaryScript(s string) string {
+	latin, cyr, other := 0, 0, 0
+	for _, r := range s {
+		if !unicode.IsLetter(r) {
+			continue
+		}
+		switch {
+		case unicode.In(r, unicode.Latin):
+			latin++
+		case unicode.In(r, unicode.Cyrillic):
+			cyr++
+		default:
+			other++
+		}
+	}
+	switch {
+	case latin >= cyr && latin >= other && latin > 0:
+		return "latin"
+	case cyr > latin && cyr >= other:
+		return "cyrillic"
+	case other > 0:
+		return "other"
+	default:
+		return ""
+	}
+}
+
+func epochTokens(text string) map[string]bool {
+	out := map[string]bool{}
+	var buf strings.Builder
+	flush := func() {
+		if buf.Len() == 0 {
+			return
+		}
+		tok := strings.ToLower(buf.String())
+		buf.Reset()
+		if utf8.RuneCountInString(tok) < 4 || isEpochStopWord(tok) {
+			return
+		}
+		out[tok] = true
+	}
+	for _, r := range text {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) || r == '_' {
+			buf.WriteRune(r)
+		} else {
+			flush()
+		}
+	}
+	flush()
+	return out
+}
+
+func isEpochStopWord(tok string) bool {
+	switch tok {
+	case "this", "that", "with", "from", "have", "what", "when", "where", "which",
+		"will", "would", "could", "should", "about", "into", "your", "they", "them",
+		"then", "than", "also", "just", "more", "some", "make", "need", "want",
+		"please", "here", "there", "been", "were", "does", "done", "next", "now",
+		"этот", "этого", "этой", "этом", "если", "того", "чтоб", "чтобы", "меня",
+		"тебе", "надо", "нужно", "может", "можно", "давай", "сделай", "сделать",
+		"просто", "сейчас", "пока", "после", "перед", "очень", "только", "через",
+		"еще", "ещё", "будет", "будем", "было", "были", "есть", "здесь", "там":
+		return true
+	}
+	return false
 }

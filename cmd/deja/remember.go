@@ -209,8 +209,11 @@ func runRemember(dir string, args []string) error {
 		fmt.Fprintf(os.Stdout, "deja: remembered team %s card team:%s (%s)\n", res.Event.Kind, res.Event.ID, entry.ID)
 		return nil
 	}
-	if strings.TrimSpace(kind) != "" || strings.TrimSpace(topic) != "" || strings.TrimSpace(body) != "" || strings.TrimSpace(teamID) != "" {
-		return errors.New("remember: --kind, --topic, --body, and --team require --scope team")
+	if strings.TrimSpace(kind) != "" || strings.TrimSpace(body) != "" || strings.TrimSpace(teamID) != "" {
+		return errors.New("remember: --kind, --body, and --team require --scope team")
+	}
+	if topicTag := sources.FormatTopicTag(topic); topicTag != "" {
+		tags = append([]string{topicTag}, tags...)
 	}
 	if strings.TrimSpace(project) == "" {
 		if cwd == "" {

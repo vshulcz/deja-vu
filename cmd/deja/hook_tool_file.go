@@ -147,6 +147,11 @@ func fileHookLineOutsideWithMode(dir, cwd, path, editText string, readOnly bool,
 		ran = siblingRan
 	}
 	out := assembleFileHookLine(head, dec, co, ran)
+	if (strings.HasPrefix(dec, breakageLabel) || strings.HasPrefix(dec, revertedLabel)) &&
+		len(out)+len(recurringRuleHint) <= toolHookMaxBytes &&
+		countFileBreakageReversalSessions(dir, cwd, path, inScope) >= 3 {
+		out += recurringRuleHint
+	}
 	if teamTail := teamFileHookTail(dir, cwd, path); teamTail != "" {
 		if out == "" {
 			out = truncateToolLine(name+teamTail, toolHookMaxBytes)
@@ -218,7 +223,7 @@ func computeFileHookProjectNames(dir, cwd, path string) ([]string, bool) {
 	if filepath.IsAbs(path) {
 		fileRepoRoot = sources.RepoRoot(filepath.Dir(filepath.Clean(path)))
 	}
-	if fileRepoRoot != "" && safeScanRoot(cwd) == "" {
+	if fileRepoRoot != "" {
 		names := hookProjectCandidates(dir, fileRepoRoot)
 		return names, len(names) > 0
 	}
@@ -314,7 +319,7 @@ func turn0FileGuardrail(dir, cwd, path string, inScope []index.SessionMeta, skip
 	}
 	pol := policy.Load()
 	_, fileSymbols := fileHookSymbols(cwd, path, "")
-	projects := func() []string { return hookProjectCandidates(dir, cwd) }
+	projects := sync.OnceValue(func() []string { return resolveFileHookProjectNames(dir, cwd, path) })
 	self := func(m index.SessionMeta, _ string) bool {
 		return skip != nil && skip[m.ID]
 	}
@@ -404,23 +409,93 @@ func assembleFileHookLine(head, dec, co, ran string) string {
 const decisionLabel = " — prior decision: "
 const revertedLabel = " — reverted approach here: "
 const breakageLabel = " — past breakage here: "
+const recurringRuleHint = " (recurring — run `deja rules` to promote)"
 
-// mentionsFile reports whether the text names the file or the directory it sits
-// in. Stems count: a decision about `render.go` says "renderer", and one about
-// `notes.jsonl` says "notes".
-func mentionsFile(path, text string) bool {
+func countFileBreakageReversalSessions(dir, cwd, path string, inScope []index.SessionMeta) int {
+	if len(inScope) < 3 {
+		return 0
+	}
+	seen := map[string]bool{}
+	keys := make(map[string]bool, len(inScope))
+	for _, meta := range inScope {
+		k := meta.Key()
+		keys[k] = true
+		if meta.GaveUp || meta.Lifecycle == model.LifecycleRejected {
+			seen[k] = true
+		}
+	}
+	if len(seen) >= 3 {
+		return len(seen)
+	}
+	root := sources.RepoRoot(cwd)
+	if root == "" {
+		root = cwd
+	}
+	base := baseName(path)
+	for _, p := range index.ReadFixes(dir) {
+		if !keys[p.Key] || p.Edit == "" || seen[p.Key] {
+			continue
+		}
+		if repoEntryHasFile(root, path, []string{p.Edit}) || strings.EqualFold(baseName(p.Edit), base) {
+			seen[p.Key] = true
+			if len(seen) >= 3 {
+				return len(seen)
+			}
+		}
+	}
+	return len(seen)
+}
+
+// mentionsExplicitFile reports whether text names path directly via its full
+// path or a word-bounded, non-generic basename with extension.
+func mentionsExplicitFile(path, text string) bool {
 	low := strings.ToLower(text)
 	slashPath := strings.ToLower(strings.TrimPrefix(filepath.ToSlash(path), "./"))
 	if slashPath != "" && strings.Contains(low, slashPath) {
 		return true
 	}
 	fullBase := strings.ToLower(filepath.Base(path))
-	if len(fullBase) >= 5 && strings.ContainsRune(fullBase, '.') && !hasGenericBasename(path) && mentionsUnqualifiedOrSameDirBase(path, fullBase, low) {
+	return len(fullBase) >= 5 && strings.ContainsRune(fullBase, '.') && !hasGenericBasename(path) && mentionsUnqualifiedOrSameDirBase(path, fullBase, low)
+}
+
+func containsStemWord(low, stem string) bool {
+	if stem == "" {
+		return false
+	}
+	suffixes := [...]string{"", "s", "es", "er", "ers", "ed", "ing"}
+	offset := 0
+	for offset <= len(low)-len(stem) {
+		idx := strings.Index(low[offset:], stem)
+		if idx < 0 {
+			return false
+		}
+		pos := offset + idx
+		if pos == 0 || !isIdentByte(low[pos-1]) {
+			end := pos + len(stem)
+			for _, suf := range suffixes {
+				tail := end + len(suf)
+				if tail <= len(low) && strings.HasPrefix(low[end:], suf) && (tail == len(low) || !isIdentByte(low[tail])) {
+					return true
+				}
+			}
+		}
+		offset = pos + 1
+	}
+	return false
+}
+
+// mentionsFile reports whether the text names the file or the directory it sits
+// in. Stems count: a decision about `render.go` says "renderer", and one about
+// `notes.jsonl` says "notes".
+func mentionsFile(path, text string) bool {
+	if mentionsExplicitFile(path, text) {
 		return true
 	}
 	if hasGenericBasename(path) {
 		return false
 	}
+	low := strings.ToLower(text)
+	fullBase := strings.ToLower(filepath.Base(path))
 	base := fullBase
 	if i := strings.LastIndex(base, "."); i > 0 {
 		base = base[:i]
@@ -440,15 +515,13 @@ func mentionsFile(path, text string) bool {
 		}
 	}
 	for _, w := range parts {
-		if len(w) < 4 || (hasSpecificStem && isGenericFileStemPart(w)) {
+		if len(w) < 4 || isGenericFileStemPart(w) {
 			continue
 		}
-		if strings.Contains(low, w) {
+		if containsStemWord(low, w) {
 			return true
 		}
-		// The plural or the agent noun: notes -> note, render -> renderer is
-		// already covered by the containment above.
-		if strings.HasSuffix(w, "s") && len(w) >= 5 && strings.Contains(low, strings.TrimSuffix(w, "s")) {
+		if strings.HasSuffix(w, "s") && len(w) >= 5 && containsStemWord(low, strings.TrimSuffix(w, "s")) {
 			return true
 		}
 	}
@@ -524,7 +597,14 @@ func isGenericFileStemPart(w string) bool {
 	case "file", "files", "tool", "tools", "test", "tests", "main", "util", "utils",
 		"helper", "helpers", "common", "types", "model", "models", "index", "data",
 		"base", "core", "init", "spec", "specs", "session", "sessions",
-		"hook", "hooks", "install", "compaction", "command", "commands":
+		"hook", "hooks", "install", "compaction", "command", "commands",
+		"place", "live", "cache", "rule", "rules", "state", "store", "scope",
+		"query", "search", "build", "check", "parse", "write", "read", "clean",
+		"merge", "sync", "team", "agent", "prompt", "digest", "context",
+		"client", "server", "error", "errors", "status", "result", "value", "values",
+		"line", "lines", "block", "blocks", "record", "records", "source", "sources",
+		"option", "options", "output", "input", "format", "filter", "handle", "handler",
+		"reader", "writer":
 		return true
 	}
 	return false
@@ -579,7 +659,7 @@ func personalNoteDecisionForFile(path string, allSymbols []string, projects func
 		}
 		for _, m := range s.Messages {
 			text := strings.TrimSpace(m.Text)
-			if text == "" || (!mentionsFile(path, text) && !mentionsSpecificSymbol(allSymbols, text)) {
+			if text == "" || (!mentionsExplicitFile(path, text) && !mentionsSpecificSymbol(allSymbols, text)) {
 				continue
 			}
 			at := m.Time

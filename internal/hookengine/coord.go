@@ -198,6 +198,17 @@ func (cs *CoordStore) RecordOutcome(now time.Time, opts CoordOutcome) int {
 	return 0
 }
 
+// FailStreak returns the active consecutive failure count for streakKey
+// without creating or modifying the .coord file.
+func (cs *CoordStore) FailStreak(now time.Time, streakKey string) int {
+	if cs == nil || cs.path == "" || streakKey == "" || !cs.Exists() {
+		return 0
+	}
+	tx := &CoordTx{store: cs}
+	st := tx.LoadPruned(now)
+	return int(st.Stamps[streakKey].Val)
+}
+
 // CoordTx operates on .coord inside an active Lock() transaction.
 type CoordTx struct {
 	store *CoordStore

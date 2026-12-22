@@ -312,6 +312,9 @@ func renderOrientBody(where, recoveryText, deferredText string, cmds []howEntry,
 			fmt.Fprintf(&b, "- %s\n", c)
 		}
 	}
+	if len(friction) > 0 || len(fixes) >= 2 || len(corrections) >= 2 {
+		fmt.Fprintln(&b, "Rule candidates: recurring traps or corrections here — run `deja rules candidates` to promote to AGENTS.md / CODING_STANDARDS.md or a regression test.")
+	}
 	if len(cmds) > 0 || len(files) > 0 {
 		fmt.Fprint(&b, "This is what was done here before, not a rule — check a command still fits before running it.")
 	}

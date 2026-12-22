@@ -54,6 +54,7 @@ type CompactionState struct {
 	SourceSize                int64                   `json:"source_size,omitempty"`
 	SourceMTime               time.Time               `json:"source_mtime,omitzero"`
 	CapturedAt                time.Time               `json:"captured_at"`
+	CompactedThrough          time.Time               `json:"compacted_through,omitzero"`
 	Revision                  uint64                  `json:"revision"`
 	LastToolCallID            string                  `json:"last_tool_call_id,omitempty"`
 	Data                      model.CompactionContext `json:"data"`
@@ -306,6 +307,40 @@ func compactionExcluded(state CompactionState) bool {
 		return true
 	}
 	return sources.ExcludedProject(state.Project) || sources.ExcludedProject(state.Workspace)
+}
+
+// CompactedCutoff returns the latest message timestamp captured before a
+// compaction boundary for sessionID (falling back to CapturedAt when older
+// packets lack CompactedThrough). Excluded sessions return false.
+func CompactedCutoff(dir, sessionID string) (time.Time, bool) {
+	sessionID = strings.TrimSpace(sessionID)
+	if sessionID == "" {
+		return time.Time{}, false
+	}
+	if dir == "" {
+		dir = DefaultDir()
+	}
+	states, err := readMergedCompactions(dir)
+	if err != nil || len(states) == 0 {
+		return time.Time{}, false
+	}
+	var best time.Time
+	for _, state := range states {
+		if state.SessionID != sessionID || compactionExcluded(state) {
+			continue
+		}
+		cutoff := state.CompactedThrough
+		if cutoff.IsZero() {
+			cutoff = state.CapturedAt
+		}
+		if !cutoff.IsZero() && cutoff.After(best) {
+			best = cutoff
+		}
+	}
+	if best.IsZero() {
+		return time.Time{}, false
+	}
+	return best, true
 }
 
 func compactionMatches(state CompactionState, o ForgetOptions, exact map[string]bool) bool {

@@ -360,13 +360,23 @@ func captureCompactionFromWith(seenTx *hookengine.SeenTx, dir string, input prec
 	// which is what makes each line's age count compactions.
 	var prev []model.ContextCarry
 	if last, found, err := index.Compaction(dir, input.SessionID, workspace); err == nil && found {
-		prev = last.Data.Carry
+		epochReset := digest.DetectEpochReset(last.Data.Goal, last.Data.Modified, transcript.Session)
+		if !epochReset {
+			prev = last.Data.Carry
+		} else {
+			for _, item := range last.Data.Carry {
+				if item.Kind == "awaiting" || (item.Kind == "open" && item.Age < 2) {
+					prev = append(prev, item)
+				}
+			}
+			data.Goal = model.ContextFact{}
+		}
 		// A transcript read from its tail may no longer reach the turn that
 		// stated the rules or the first request; the last packet still has them.
 		if len(last.Data.Rules) > 0 {
 			data.Rules = digest.ExtractStandingRules(transcript.Session, last.Data.Rules)
 		}
-		if transcript.Truncated && last.Data.Goal.Text != "" {
+		if !epochReset && transcript.Truncated && last.Data.Goal.Text != "" {
 			data.Goal = last.Data.Goal
 		}
 	}
@@ -379,13 +389,22 @@ func captureCompactionFromWith(seenTx *hookengine.SeenTx, dir string, input prec
 		}
 	}
 	data.Carry = digest.ExtractCarry(carryMsgs, prev)
+	compactedThrough := time.Time{}
+	for _, m := range transcript.Session.Messages {
+		if !m.Time.IsZero() && !m.Time.After(now) && m.Time.After(compactedThrough) {
+			compactedThrough = m.Time
+		}
+	}
+	if compactedThrough.IsZero() {
+		compactedThrough = now
+	}
 	saved, err := index.PutCompaction(dir, index.CompactionState{
 		SessionID: input.SessionID, Harness: transcript.Harness, Workspace: workspace,
 		Project: transcript.Session.Project, TranscriptPath: transcript.Path,
 		SourceDigest: transcript.Fingerprint, SourceHeaderFingerprint: transcript.HeaderFingerprint,
 		SourceBoundaryFingerprint: transcript.BoundaryFingerprint,
 		SourceSize:                transcript.SourceSize, SourceMTime: transcript.SourceMTime,
-		LastToolCallID: transcript.LastToolID, CapturedAt: now, Data: data,
+		LastToolCallID: transcript.LastToolID, CapturedAt: now, CompactedThrough: compactedThrough, Data: data,
 	})
 	if err != nil {
 		failure("storage_unavailable", usage.CompactionFailure{

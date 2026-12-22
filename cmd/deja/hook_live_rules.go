@@ -359,7 +359,7 @@ func pinExtractedLiveRule(dir, cwd, sessionID, ruleText string, extraSyms ...str
 		effDir = index.DefaultDir()
 	}
 	if effDir != "" {
-		appendLiveRuleWithRepo(filepath.Join(effDir, "live_rules.jsonl"), entry, syms, liveRuleRepoKey(cwd))
+		appendLiveRuleWithRepo(filepath.Join(effDir, "live_rules.jsonl"), entry, syms, liveRuleRepoKeyForPaths(cwd, paths))
 	}
 }
 
@@ -662,7 +662,7 @@ func spawnFileMatchedLiveRulesBlock(dir, cwd, sessionID, text string) string {
 		return ""
 	}
 	paths := liveRuleStorePaths(dir)
-	repoKey := liveRuleRepoKey(cwd)
+	repoKey := liveRuleRepoKeyForPaths(cwd, askedPaths)
 	seenID := map[string]bool{}
 	seenLine := map[string]bool{}
 	var lines []string
@@ -705,8 +705,8 @@ func sessionStandingRuleLine(dir, cwd, sessionID, asked string, seen map[string]
 		return "", ""
 	}
 	paths := liveRuleStorePaths(dir)
-	repoKey := liveRuleRepoKey(cwd)
 	askedPaths, _ := extractLiveRulePathsAndSymbols(cwd, asked)
+	repoKey := liveRuleRepoKeyForPaths(cwd, askedPaths)
 	prevAsst := ""
 	if len(prevAssistant) > 0 {
 		prevAsst = strings.TrimSpace(prevAssistant[0])
@@ -1284,6 +1284,9 @@ func liveRuleRepoKey(cwd string) string {
 	}
 	root := strings.TrimSpace(sources.RepoRoot(cwd))
 	if root == "" {
+		if safeScanRoot(cwd) == "" {
+			return ""
+		}
 		root = cwd
 	}
 	cleaned := filepath.Clean(root)
@@ -1291,6 +1294,28 @@ func liveRuleRepoKey(cwd string) string {
 		return filepath.Clean(resolved)
 	}
 	return cleaned
+}
+
+func liveRuleRepoKeyForPaths(cwd string, paths []string) string {
+	for _, p := range paths {
+		p = strings.TrimSpace(p)
+		if p == "" {
+			continue
+		}
+		var abs string
+		switch {
+		case filepath.IsAbs(p):
+			abs = filepath.Clean(p)
+		case cwd != "":
+			abs = filepath.Clean(filepath.Join(cwd, filepath.FromSlash(p)))
+		default:
+			continue
+		}
+		if root := strings.TrimSpace(sources.RepoRoot(filepath.Dir(abs))); root != "" {
+			return liveRuleRepoKey(root)
+		}
+	}
+	return liveRuleRepoKey(cwd)
 }
 
 func sameLiveRuleRepo(a, b string) bool {

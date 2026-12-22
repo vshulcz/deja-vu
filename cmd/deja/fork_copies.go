@@ -1081,23 +1081,34 @@ func lastTitle(s model.Session) string {
 	return firstUserTitle(s)
 }
 
-// cutSession leaves out the records o.ExcludeUpTo keeps out of a session read
-// whole: a fork asking gets its source from the fork point on (#5335).
+// cutSession leaves out the records o.ExcludeUpTo and o.ExcludeFrom keep out
+// of a session read whole: a fork asking gets its source from the fork point
+// on (#5335), and a compacted live session keeps only records at or before its
+// last compaction boundary.
 func cutSession(s model.Session, o search.Options) model.Session {
-	return cutSessionAt(s, o.ExcludeUpTo)
+	return cutSessionBetween(s, o.ExcludeUpTo, o.ExcludeFrom)
 }
 
 // cutSessionAt is cutSession with the cuts by session id.
 func cutSessionAt(s model.Session, cut map[string]time.Time) model.Session {
-	at, ok := cut[s.ID]
-	if !ok {
+	return cutSessionBetween(s, cut, nil)
+}
+
+func cutSessionBetween(s model.Session, upTo, from map[string]time.Time) model.Session {
+	cutAt, hasUpTo := upTo[s.ID]
+	cutFrom, hasFrom := from[s.ID]
+	if !hasUpTo && !hasFrom {
 		return s
 	}
 	kept := make([]model.Message, 0, len(s.Messages))
 	for _, m := range s.Messages {
-		if m.Time.After(at) {
-			kept = append(kept, m)
+		if hasUpTo && !m.Time.After(cutAt) {
+			continue
 		}
+		if hasFrom && (m.Time.IsZero() || m.Time.After(cutFrom)) {
+			continue
+		}
+		kept = append(kept, m)
 	}
 	s.Messages = kept
 	return s
