@@ -281,7 +281,7 @@ func serveMCPUnixConn(dir string, contextOnly bool, token string, conn net.Conn,
 	}
 	firstLine, err := br.ReadSlice('\n')
 	if errors.Is(err, bufio.ErrBufferFull) {
-		mcpserver.WriteError(json.NewEncoder(conn), nil, -32700, "parse error")
+		_ = mcpserver.WriteError(json.NewEncoder(conn), nil, -32700, "parse error")
 		return false
 	}
 	if looksLikeHTTPRequestLine(firstLine) {

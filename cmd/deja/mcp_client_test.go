@@ -202,4 +202,3 @@ func TestMCPSharedInitializeRegistersRepoAndClearsStaleCwd(t *testing.T) {
 		t.Fatalf("re-initialize without dejaCwd left stale session cwd %q", got)
 	}
 }
-

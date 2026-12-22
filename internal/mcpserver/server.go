@@ -199,7 +199,9 @@ func (s *Server) Deadline() time.Duration {
 // replyLocked writes one answer. s.mu is held, so replies never interleave.
 func (s *Server) replyLocked(id any, result any, code int, msg string) {
 	if code != 0 {
-		WriteError(s.enc, id, code, msg)
+		if err := WriteError(s.enc, id, code, msg); err != nil && s.werr == nil {
+			s.werr = err
+		}
 		return
 	}
 	if err := s.enc.Encode(map[string]any{"jsonrpc": "2.0", "id": id, "result": result}); err != nil && s.werr == nil {
@@ -427,7 +429,9 @@ func (s *Server) pruneLateLocked() {
 func (s *Server) Refuse(id any, code int, msg string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	WriteError(s.enc, id, code, msg)
+	if err := WriteError(s.enc, id, code, msg); err != nil && s.werr == nil {
+		s.werr = err
+	}
 }
 
 // Answers implements LateView. Like every LateView method it is meant for a

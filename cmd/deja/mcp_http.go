@@ -543,7 +543,7 @@ func serveMCPHTTPPost(w http.ResponseWriter, r *http.Request, srv *mcpserver.Ser
 	req.Scope = mcpSessionScope{sess}
 
 	ch := make(chan mcpHTTPReply, 1)
-	p := srv.ServeRequest(req, func(id any, result any, code int, msg string) { //nolint:contextcheck // mcpserver workers outlive individual requests to populate the late-answer cache
+	p := srv.ServeRequest(req, func(id any, result any, code int, msg string) {
 		select {
 		case ch <- mcpHTTPReply{id: id, result: result, code: code, msg: msg}:
 		default:

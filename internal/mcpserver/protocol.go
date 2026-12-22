@@ -12,6 +12,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"strings"
 )
 
 // Scope identifies the client a request came from, so the same question
@@ -55,7 +56,7 @@ func IDProblem(req Request) string {
 		return ""
 	}
 	if string(id) == "null" {
-		if bytes.HasPrefix([]byte(req.Method), []byte("notifications/")) {
+		if strings.HasPrefix(req.Method, "notifications/") {
 			return ""
 		}
 		return "id must be a string or a number, not null"
@@ -71,7 +72,7 @@ func IDProblem(req Request) string {
 // A frame that only starts like one — a truncated `[` — is not a batch and
 // keeps its parse error.
 func ParseBatch(frame string) ([]json.RawMessage, bool) {
-	if !bytes.HasPrefix([]byte(frame), []byte("[")) {
+	if !strings.HasPrefix(frame, "[") {
 		return nil, false
 	}
 	var elems []json.RawMessage
@@ -126,9 +127,11 @@ func ReadLine(br *bufio.Reader, most int) (line []byte, overlong bool, err error
 	}
 }
 
-// WriteError writes one JSON-RPC error reply.
-func WriteError(enc *json.Encoder, id any, code int, msg string) {
-	_ = enc.Encode(map[string]any{
+// WriteError writes one JSON-RPC error reply. The encode error comes back so
+// a caller that keeps one (the server's write-error slot) can record it, and
+// so a dropped reply is never silently ignored.
+func WriteError(enc *json.Encoder, id any, code int, msg string) error {
+	return enc.Encode(map[string]any{
 		"jsonrpc": "2.0",
 		"id":      id,
 		"error":   map[string]any{"code": code, "message": msg},

@@ -21,7 +21,7 @@ func (s fakeScope) WorkingDir() string  { return s.cwd }
 // replies collects answers given to a reply callback. Callbacks run both
 // under the server's lock and without it, so the collector locks itself.
 type replies struct {
-	mu sync.Mutex
+	mu  sync.Mutex
 	got []string
 }
 
@@ -64,7 +64,7 @@ func waitFor(t *testing.T, what string, check func() bool) {
 func TestInlineMethodsAnswerAtOnce(t *testing.T) {
 	var buf syncBuffer
 	srv := New("dir", json.NewEncoder(&buf), Config{
-		Handler: func(req Request) (any, int, string) {
+		Handler: func(_ Request) (any, int, string) {
 			return map[string]any{"ok": true}, 0, ""
 		},
 	})
@@ -88,7 +88,7 @@ func TestAnOverdueCallIsAnsweredWithTheNoteAndKeepsItsAnswer(t *testing.T) {
 	var calls atomic.Int32
 	rp := &replies{}
 	srv := New("dir", json.NewEncoder(&buf), Config{
-		Handler: func(req Request) (any, int, string) {
+		Handler: func(_ Request) (any, int, string) {
 			if calls.Add(1) == 1 {
 				<-slow
 			}
@@ -98,7 +98,7 @@ func TestAnOverdueCallIsAnsweredWithTheNoteAndKeepsItsAnswer(t *testing.T) {
 		OverdueNote: func(building string) (any, int, string) {
 			return "wait note: " + building, 0, ""
 		},
-		Building: func(dir string) string { return "the index is building" },
+		Building: func(_ string) string { return "the index is building" },
 	})
 	srv.ServeRequest(Request{ID: json.RawMessage("1"), Method: "tools/call", Params: json.RawMessage(`{"q":"a"}`)}, rp.collect())
 	waitFor(t, "the wait note", func() bool { return rp.len() == 1 })
@@ -187,7 +187,7 @@ func TestKeptAnswersExpire(t *testing.T) {
 		release := make(chan struct{})
 		rp := &replies{}
 		srv := New("dir", json.NewEncoder(&buf), Config{
-			Handler: func(req Request) (any, int, string) {
+			Handler: func(_ Request) (any, int, string) {
 				if calls.Add(1) == 1 {
 					<-release
 				}
@@ -228,7 +228,7 @@ func TestACancelledRequestIsDropped(t *testing.T) {
 	var calls atomic.Int32
 	rp := &replies{}
 	srv := New("dir", json.NewEncoder(&buf), Config{
-		Handler: func(req Request) (any, int, string) {
+		Handler: func(_ Request) (any, int, string) {
 			if calls.Add(1) == 1 {
 				close(started)
 				<-release
@@ -261,7 +261,7 @@ func TestCancelForDropsTheNamedRequest(t *testing.T) {
 	release := make(chan struct{})
 	rp := &replies{}
 	srv := New("dir", json.NewEncoder(&buf), Config{
-		Handler: func(req Request) (any, int, string) {
+		Handler: func(_ Request) (any, int, string) {
 			<-release
 			return "answer", 0, ""
 		},
@@ -319,7 +319,7 @@ func TestTrackServedAndReplyCallback(t *testing.T) {
 func TestACallKeyIsScopedByTheSession(t *testing.T) {
 	var buf syncBuffer
 	srv := New("dir", json.NewEncoder(&buf), Config{
-		Handler: func(req Request) (any, int, string) { return "answer", 0, "" },
+		Handler: func(_ Request) (any, int, string) { return "answer", 0, "" },
 	})
 	params := json.RawMessage(`{"name":"deja","arguments":{"mode":"recall","query":"auth"}}`)
 	reqA := Request{ID: json.RawMessage("1"), Method: "tools/call", Params: params,
@@ -360,7 +360,7 @@ func TestAPendingKeyIsScopedByTheSession(t *testing.T) {
 	release := make(chan struct{})
 	rp := &replies{}
 	srv := New("dir", json.NewEncoder(&buf), Config{
-		Handler: func(req Request) (any, int, string) {
+		Handler: func(_ Request) (any, int, string) {
 			<-release
 			return "answer", 0, ""
 		},
@@ -388,7 +388,7 @@ func TestAPendingKeyIsScopedByTheSession(t *testing.T) {
 func TestWaitCoversCallsInFlight(t *testing.T) {
 	var buf syncBuffer
 	srv := New("dir", json.NewEncoder(&buf), Config{
-		Handler: func(req Request) (any, int, string) { return "answer", 0, "" },
+		Handler: func(_ Request) (any, int, string) { return "answer", 0, "" },
 	})
 	srv.Serve(Request{ID: json.RawMessage("1"), Method: "tools/call", Params: json.RawMessage(`{}`)})
 	srv.Wait()

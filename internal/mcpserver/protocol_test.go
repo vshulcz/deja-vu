@@ -126,7 +126,7 @@ func TestIDKeyAndWriteError(t *testing.T) {
 	}
 	var buf strings.Builder
 	enc := json.NewEncoder(&buf)
-	WriteError(enc, "x", -32600, "bad frame")
+	_ = WriteError(enc, "x", -32600, "bad frame")
 	var out struct {
 		ID    any `json:"id"`
 		Error struct {
