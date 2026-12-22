@@ -31,7 +31,8 @@ type FreshCheck struct {
 	prior              Manifest
 	manifest, sessions os.FileInfo
 	// walked is when the walk started listing the stores.
-	walked time.Time
+	walked  time.Time
+	walkDur time.Duration
 }
 
 // CheckUpToDate is UpToDate that also returns its walk, for the pass the same
@@ -49,6 +50,7 @@ func CheckUpToDate(dir string, harness string) (bool, int, *FreshCheck) {
 	}
 	c.walked = time.Now()
 	want := currentFilesReusing(harness, priorFiles(prior, err))
+	c.walkDur = time.Since(c.walked)
 	scope := ""
 	if harness != "" {
 		scope = harness
@@ -312,18 +314,23 @@ func ensureHeldFrom(dir string, harness string, force bool, progress io.Writer, 
 		c.prior, c.files = Manifest{}, nil
 		defer handManifest(dir, c.manifest, c.sessions, prior)()
 		if listingsUnchangedSince(c.walked, want, prior.Files) {
+			noteIndexWalk(dir, c.walkDur)
 			// Said all the same: it is the phase the pass starts from.
 			reportPhase("finding transcripts", 0)
 		} else {
 			// The manifest is still the one the check read; the walk is not.
+			walkStart := time.Now()
 			want = currentFilesReusing(harness, prior.Files)
+			noteIndexWalk(dir, time.Since(walkStart))
 		}
 	} else {
 		if c != nil {
 			c.prior, c.files = Manifest{}, nil
 		}
 		prior, priorErr = readManifestCached(dir)
+		walkStart := time.Now()
 		want = currentFilesReusing(harness, priorFiles(prior, priorErr))
+		noteIndexWalk(dir, time.Since(walkStart))
 	}
 	scope := ""
 	if harness != "" {
@@ -627,6 +634,14 @@ func walkForSearchStale(dir string, o query.Options, progress io.Writer) (bool, 
 
 // staleLocked is the body of walkForSearchStale, with the lock held.
 func staleLocked(dir string, o query.Options, progress io.Writer, mark func(string)) (bool, int, int, error) {
+	stale, pending, found, _, err := staleLockedOpts(dir, o, progress, mark, 0)
+	return stale, pending, found, err
+}
+
+// staleLockedOpts is staleLocked with an optional hot-streaming settle window.
+// When settleHot is positive and all changed files are small append-only updates
+// modified within settleHot, it returns deferredHot=true without rewriting.
+func staleLockedOpts(dir string, o query.Options, progress io.Writer, mark func(string), settleHot time.Duration) (bool, int, int, bool, error) {
 	// Read first, walk second: this is the path every search takes, and
 	// re-deriving state for unchanged transcripts was costing 700 ms of the
 	// second it takes to answer a query. Through the cache, since nothing here
@@ -638,7 +653,7 @@ func staleLocked(dir string, o query.Options, progress io.Writer, mark func(stri
 		if newerIndex(m) {
 			// Left alone, and current as far as this build can tell: calling it
 			// stale handed it to a warmup that would not touch it either.
-			return false, 0, 0, nil
+			return false, 0, 0, false, nil
 		}
 		if m.Version != version {
 			// A content-version bump that this build can still read: the store
@@ -647,26 +662,28 @@ func staleLocked(dir string, o query.Options, progress io.Writer, mark func(stri
 			// first question after an upgrade wait for the whole pass — 13m54s on
 			// a 520 MB store, and an agent that waited a minute gave up on the
 			// tool (#3552).
-			return true, 0, 0, nil
+			return true, 0, 0, false, nil
 		}
 		if zoneDrifted(m) || miningChanged(m) || hasDeferredTombstones(dir, m) {
 			// Regrouping the day buckets or rereading aider headers in this zone
 			// is a full rebuild; hand it to the detached warmup and say the current answer is stale.
-			return true, 0, 0, nil
+			return true, 0, 0, false, nil
 		}
 	}
+	walkStart := time.Now()
 	want := currentFilesReusing("", priorFiles(m, err))
+	noteIndexWalk(dir, time.Since(walkStart))
 	mark("walk stores")
 	if err != nil || m.Scope != "" || !recordsIntact(dir, m) || mustRebuildBeforeAnswering(m, version) {
 		// No usable index yet (or a rebuild-grade problem): the caller cannot
 		// serve anything sensible stale, so build synchronously.
-		return false, 0, 0, updateIndex(dir, o.Harness, "", want, false, progress)
+		return false, 0, 0, false, updateIndex(dir, o.Harness, "", want, false, progress)
 	}
 	if manifestFresh(m, want, "") {
 		if tErr := EnsureTeamIndex(dir, false); tErr != nil && !Unwritable(tErr) {
-			return false, 0, 0, tErr
+			return false, 0, 0, false, tErr
 		}
-		return false, 0, 0, nil
+		return false, 0, 0, false, nil
 	}
 	changed := map[string]FileState{}
 	removedAny := false
@@ -695,16 +712,34 @@ func staleLocked(dir string, o query.Options, progress io.Writer, mark func(stri
 		// harness (#3021). Past the cap it is handed to the detached warmup
 		// like rewrite-grade work: the answer comes from the snapshot with the
 		// "as it was" line, and the tail lands before the next question.
-		if tail := appendTailBytes(changed, m.Files); tail > inlineAppendMax {
-			return true, len(changed), len(want), nil
+		tail := appendTailBytes(changed, m.Files)
+		if tail > inlineAppendMax {
+			return true, len(changed), len(want), false, nil
+		}
+		if settleHot > 0 && len(changed) > 0 && tail <= inlineAppendMax/2 && allChangedWithin(changed, time.Now(), settleHot) {
+			mark("defer hot append")
+			return false, 0, 0, true, nil
 		}
 		err := updateIndex(dir, o.Harness, "", want, false, progress)
 		mark("append")
-		return false, 0, 0, err
+		return false, 0, 0, false, err
 	}
 	// Caller detaches the rebuild (it owns the executable path).
 	mark("hand to warmup")
-	return true, len(changed), len(want), nil
+	return true, len(changed), len(want), false, nil
+}
+
+func allChangedWithin(changed map[string]FileState, now time.Time, window time.Duration) bool {
+	for _, f := range changed {
+		if f.MTime <= 0 {
+			return false
+		}
+		age := now.Sub(time.Unix(0, f.MTime))
+		if age < 0 || age >= window {
+			return false
+		}
+	}
+	return true
 }
 
 // redactionFloor is the last content version whose bump was about what may be

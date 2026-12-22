@@ -44,5 +44,10 @@ func takeWarmupBudget() {
 	// Best effort: a machine that refuses the call (a container with a policy,
 	// a platform without the syscall) runs the warmup as before rather than
 	// refusing to warm up.
+	warmupPriorityLowered.Add(1)
 	_ = syscall.Setpriority(syscall.PRIO_PROCESS, 0, warmupNice)
+}
+
+func restoreForegroundPriority() {
+	_ = syscall.Setpriority(syscall.PRIO_PROCESS, 0, 0)
 }

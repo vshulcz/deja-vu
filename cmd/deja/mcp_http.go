@@ -188,6 +188,7 @@ func serveMCPHTTPUntil(dir, addr string, contextOnly bool, stop <-chan struct{})
 		return err
 	}
 	_ = refreshWiringAfterUpgrade()
+	index.SetKeepFreshTriggerFn(mcpKeepFreshTrigger)
 	defer index.KeepFresh(dir, mcpFreshEvery, func() {
 		if !warmupRunning(dir) {
 			requestWarmup(dir)

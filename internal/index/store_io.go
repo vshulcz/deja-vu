@@ -246,7 +246,7 @@ func (rw *recordWriter) Close() error {
 	ferr := rw.w.Flush()
 	// The manifest stamps the record-log size on commit; sync data first so a
 	// crash cannot leave a manifest that promises records the disk never got.
-	serr := rw.f.Sync()
+	serr := syncCommitFile(rw.f)
 	cerr := rw.f.Close()
 	if ferr != nil {
 		return ferr

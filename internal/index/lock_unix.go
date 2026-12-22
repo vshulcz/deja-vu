@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"syscall"
+	"time"
 )
 
 func lockDir(dir string) (func(), error) {
@@ -29,10 +30,13 @@ func lockDir(dir string) (func(), error) {
 	// Try without blocking first, only to learn whether there is a wait to
 	// report: a reader that lands mid-rebuild sits here for the length of it
 	// and printed nothing, so the command looked hung (#994).
+	var waited time.Duration
 	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		waitStart := time.Now()
 		ended := noteLockWait()
 		err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX)
 		ended()
+		waited = time.Since(waitStart)
 		if err != nil {
 			_ = f.Close()
 			return nil, fmt.Errorf("lock index: %w", err)
@@ -41,7 +45,9 @@ func lockDir(dir string) (func(), error) {
 	// Under the lock: finish any swap interrupted mid-rename. Running this
 	// before the flock raced a concurrent swap's missing-dir window (#181).
 	recoverIndexDir(dir)
+	noteIndexLockAcquired(dir, waited)
 	return func() {
+		noteIndexLockReleased(dir)
 		_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
 		_ = f.Close()
 	}, nil

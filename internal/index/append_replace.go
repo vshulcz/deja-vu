@@ -201,7 +201,7 @@ func scrubRecords(path string, offs []int64) error {
 			return err
 		}
 	}
-	return f.Sync()
+	return syncCommitFile(f)
 }
 
 // scrubbedPayload rewrites b, one record's payload, as an empty record of no

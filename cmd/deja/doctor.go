@@ -1108,6 +1108,7 @@ func doctorIndex(w io.Writer, idx doctorIndexReport, dir string) {
 		}
 		fmt.Fprintf(w, "  last sync %s (%s)\n", strings.Join(parts, ", "), li.At.Local().Format("2006-01-02 15:04"))
 	}
+	reportRecentIndexRuns(w, dir)
 	health := index.IngestHealth(dir)
 	names := make([]string, 0, len(health))
 	for h, e := range health {
@@ -1133,6 +1134,43 @@ func doctorIndex(w io.Writer, idx doctorIndexReport, dir string) {
 			h, e.MalformedLines, sources.SkippedNoun(h), pluralS(e.MalformedLines), e.FailedFiles, pluralS(e.FailedFiles), clipped)
 	}
 	reportFutureDated(w, dir)
+}
+
+func reportRecentIndexRuns(w io.Writer, dir string) {
+	runs := index.ReadIndexRuns(dir)
+	if len(runs) == 0 {
+		return
+	}
+	last := runs[len(runs)-1]
+	extra := ""
+	if len(runs) > 1 {
+		var maxMS int64
+		var slow, waits int
+		for _, r := range runs {
+			if r.TotalMS > maxMS {
+				maxMS = r.TotalMS
+			}
+			if r.TotalMS >= 1000 {
+				slow++
+			}
+			if r.LockWaitMS >= 100 {
+				waits++
+			}
+		}
+		parts := []string{fmt.Sprintf("%d recorded", len(runs)), fmt.Sprintf("max %dms", maxMS)}
+		if slow > 0 {
+			parts = append(parts, fmt.Sprintf("%d >=1s", slow))
+		}
+		if waits > 0 {
+			parts = append(parts, fmt.Sprintf("%d lock wait%s", waits, pluralS(waits)))
+		}
+		extra = " (" + strings.Join(parts, ", ") + ")"
+	}
+	fmt.Fprintf(w, "  passes   last %s via %s in %dms (%d bucket%s, %d sync%s)%s\n",
+		last.Mode, last.Trigger, last.TotalMS,
+		last.Buckets, pluralS(last.Buckets),
+		last.Syncs, pluralS(last.Syncs),
+		extra)
 }
 
 // reportFutureDated names the sessions stamped ahead of the clock.

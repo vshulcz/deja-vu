@@ -540,7 +540,7 @@ func TestReadManifestCachedAllowlist(t *testing.T) {
 		"readVisibleManifest":    true,
 		"searchOnlyFor":          true,
 		"servable":               true,
-		"staleLocked":            true,
+		"staleLockedOpts":        true,
 		"walkRecordsStable":      true,
 	}
 

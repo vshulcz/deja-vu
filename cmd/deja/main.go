@@ -635,6 +635,10 @@ func cmdIndex(dir string, rest []string) error {
 	if os.Getenv("DEJA_WARMUP_SENTINEL") == "" {
 		defer index.ApplySearchOnly()()
 	}
+	if os.Getenv(index.IndexTriggerEnv) == "" && os.Getenv("DEJA_WARMUP_SENTINEL") == "" && os.Getenv("DEJA_HOOK_REFRESH") == "" && os.Getenv("DEJA_HOOK_EMBED") == "" {
+		index.SetPassTrigger("cli:index")
+		defer index.SetPassTrigger("")
+	}
 	// Where the command reports that it worked. Nobody is watching a run out
 	// of a shell profile or a hook, and a line printed over the prompt on
 	// every new shell is the kind of thing that gets a tool uninstalled

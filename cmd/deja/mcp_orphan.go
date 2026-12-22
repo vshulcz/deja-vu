@@ -4,11 +4,13 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/vshulcz/deja-vu/internal/index"
+	"github.com/vshulcz/deja-vu/internal/refresh"
 )
 
 // mcpOrphanGrace is the window a quiet but live client gets after its launcher
@@ -21,12 +23,27 @@ const mcpOrphanGrace = 5 * time.Minute
 
 const mcpOrphanTick = 30 * time.Second
 
+func parentProcessGone(origStart string, origAlive, origKnown bool, curStart string, curAlive, curKnown bool) bool {
+	if !origAlive || !curAlive {
+		return true
+	}
+	if origKnown {
+		return !curKnown || curStart != origStart
+	}
+	return false
+}
+
 // startOrphanWatch stops the leaked-handle orphan from #2397. A dead parent
 // alone means nothing because launchers legitimately exit, and silence alone
 // means nothing because quiet clients stay connected. Only both together mark
 // the orphan; a client that dies without leaking a handle already ends the
 // server through EOF within seconds.
 func startOrphanWatch(ppid int, lastRead func() time.Time, grace, tick time.Duration, exit func()) (stop func()) {
+	return startOrphanWatchWith(ppid, processStart, lastRead, grace, tick, exit)
+}
+
+func startOrphanWatchWith(ppid int, startOf refresh.ProcessStartFn, lastRead func() time.Time, grace, tick time.Duration, exit func()) (stop func()) {
+	origStart, origAlive, origKnown := startOf(ppid)
 	ticker := time.NewTicker(tick)
 	done := make(chan struct{})
 	var once sync.Once
@@ -36,7 +53,8 @@ func startOrphanWatch(ppid int, lastRead func() time.Time, grace, tick time.Dura
 		for {
 			select {
 			case <-ticker.C:
-				if !processAlive(ppid) && time.Since(lastRead()) > grace {
+				curStart, curAlive, curKnown := startOf(ppid)
+				if parentProcessGone(origStart, origAlive, origKnown, curStart, curAlive, curKnown) && time.Since(lastRead()) > grace {
 					exit()
 					return
 				}
@@ -69,10 +87,18 @@ func (r *mcpStampReader) Read(p []byte) (int, error) {
 // mcpFreshEvery is how often a running server checks its index against the
 // stores. A query no longer walks them itself (index.KeepFresh), so a session
 // another agent writes becomes searchable within this plus the time to index it.
-const mcpFreshEvery = 15 * time.Second
+const mcpFreshEvery = 45 * time.Second
+
+func mcpKeepFreshTrigger() string {
+	if name := strings.TrimSpace(mcpActiveClientName()); name != "" {
+		return "mcp:keepfresh(" + name + ")"
+	}
+	return "mcp:keepfresh"
+}
 
 func serveMCPProcess(dir string, r io.Reader, w io.Writer, contextOnly bool) error {
 	_ = refreshWiringAfterUpgrade()
+	index.SetKeepFreshTriggerFn(mcpKeepFreshTrigger)
 	defer index.KeepFresh(dir, mcpFreshEvery, func() {
 		// Same hand-off a stale query made, with the guard from #5721.
 		if !warmupRunning(dir) {
