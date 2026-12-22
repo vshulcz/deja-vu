@@ -435,8 +435,8 @@ func TestJSONCTOMLAndCommandExtraCoverage(t *testing.T) {
 
 	codeLines := func(s string) []string { return strings.Split(s, "\n") }
 	stripComment := func(s string) string {
-		if i := strings.Index(s, "#"); i >= 0 {
-			return strings.TrimSpace(s[:i])
+		if before, _, ok := strings.Cut(s, "#"); ok {
+			return strings.TrimSpace(before)
 		}
 		return strings.TrimSpace(s)
 	}
@@ -511,8 +511,8 @@ func TestCoverageBoostConfigIOAndSnapshot(t *testing.T) {
 		HoldsForeignDejaEntry: func([]byte) bool { return false },
 	}
 	dropIO.DropOwnBackup(cfg)
-	if _, err := os.Stat(bak); !os.IsNotExist(err) {
-		t.Fatalf("expected DropOwnBackup to remove %s, err=%v", bak, err)
+	if _, statErr := os.Stat(bak); !os.IsNotExist(statErr) {
+		t.Fatalf("expected DropOwnBackup to remove %s, err=%v", bak, statErr)
 	}
 
 	// BackupOnce creates .bak once and skips on second call.
@@ -527,8 +527,8 @@ func TestCoverageBoostConfigIOAndSnapshot(t *testing.T) {
 
 	// StructurallyEmptyConfig + OwnSnapshot keeps empty user config on uninstall.
 	emptyCfg := filepath.Join(dir, "empty.json")
-	if err := os.WriteFile(emptyCfg, []byte(`{"mcpServers":{"deja":{}}}`), 0o600); err != nil {
-		t.Fatal(err)
+	if werr := os.WriteFile(emptyCfg, []byte(`{"mcpServers":{"deja":{}}}`), 0o600); werr != nil {
+		t.Fatal(werr)
 	}
 	emptyIO := &wiring.ConfigIO{
 		Removing:    true,
@@ -541,8 +541,8 @@ func TestCoverageBoostConfigIOAndSnapshot(t *testing.T) {
 
 	// StructurallyEmptyConfig + WiringCreated removes file on uninstall.
 	createdCfg := filepath.Join(dir, "created.json")
-	if err := os.WriteFile(createdCfg, []byte(`{"mcpServers":{"deja":{}}}`), 0o600); err != nil {
-		t.Fatal(err)
+	if werr := os.WriteFile(createdCfg, []byte(`{"mcpServers":{"deja":{}}}`), 0o600); werr != nil {
+		t.Fatal(werr)
 	}
 	createdIO := &wiring.ConfigIO{
 		Removing:      true,
@@ -661,8 +661,8 @@ func TestCoverageBoostJSONCAndTOML(t *testing.T) {
 
 	codeLines := func(s string) []string { return strings.Split(s, "\n") }
 	stripComment := func(s string) string {
-		if i := strings.Index(s, "#"); i >= 0 {
-			return strings.TrimSpace(s[:i])
+		if before, _, ok := strings.Cut(s, "#"); ok {
+			return strings.TrimSpace(before)
 		}
 		return strings.TrimSpace(s)
 	}
