@@ -183,7 +183,7 @@ func TestMCPSharedInitializeRegistersRepoAndClearsStaleCwd(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, code, msg := handleMCP(dir, rpcRequest{Method: "initialize", Params: withCwd, session: sess}); code != 0 {
+	if _, code, msg := handleMCP(dir, rpcRequest{Method: "initialize", Params: withCwd, Scope: mcpSessionScope{sess}}); code != 0 {
 		t.Fatalf("initialize with dejaCwd failed: %d %s", code, msg)
 	}
 	if got := mcpWorkingDirFor(sess); got != filepath.Clean(repo) {
@@ -195,7 +195,7 @@ func TestMCPSharedInitializeRegistersRepoAndClearsStaleCwd(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, code, msg := handleMCP(dir, rpcRequest{Method: "initialize", Params: withoutCwd, session: sess}); code != 0 {
+	if _, code, msg := handleMCP(dir, rpcRequest{Method: "initialize", Params: withoutCwd, Scope: mcpSessionScope{sess}}); code != 0 {
 		t.Fatalf("re-initialize without dejaCwd failed: %d %s", code, msg)
 	}
 	if got := mcpWorkingDirFor(sess); got != "" {
@@ -203,28 +203,3 @@ func TestMCPSharedInitializeRegistersRepoAndClearsStaleCwd(t *testing.T) {
 	}
 }
 
-func TestMCPCallKeyScopedByWorkspace(t *testing.T) {
-	sessA := newMCPClientSession("shared-conn")
-	sessB := newMCPClientSession("shared-conn")
-	for _, s := range []*mcpClientSession{sessA, sessB} {
-		s.setClientName("synthetic-client")
-		s.setClientToken("synthetic-token")
-	}
-	sessA.mu.Lock()
-	sessA.cwd = "/synthetic/workspace-a"
-	sessA.mu.Unlock()
-	sessB.mu.Lock()
-	sessB.cwd = "/synthetic/workspace-b"
-	sessB.mu.Unlock()
-	params := json.RawMessage(`{"name":"deja","arguments":{"mode":"recall","query":"auth"}}`)
-	keyA := mcpCallKey(rpcRequest{ID: json.RawMessage("1"), Method: "tools/call", Params: params, session: sessA})
-	keyB := mcpCallKey(rpcRequest{ID: json.RawMessage("1"), Method: "tools/call", Params: params, session: sessB})
-	if keyA == keyB {
-		t.Fatal("mcpCallKey collided across sessions with different workspaces")
-	}
-	scopeA, restA, okA := mcpSplitCallKey(keyA)
-	scopeB, restB, okB := mcpSplitCallKey(keyB)
-	if !okA || !okB || scopeA == scopeB || restA != restB || !strings.HasPrefix(restA, "tools/call\x00") {
-		t.Fatalf("unexpected split results: (%q,%q,%v) vs (%q,%q,%v)", scopeA, restA, okA, scopeB, restB, okB)
-	}
-}

@@ -183,7 +183,7 @@ func FuzzMCPHTTPPostHandler(f *testing.F) {
 	f.Fuzz(func(t *testing.T, body, clientHdr, sessID string) {
 		dir := t.TempDir()
 		store := newMCPHTTPSessionStore()
-		srv := newMCPServer(dir, json.NewEncoder(io.Discard))
+		srv := newMCPSurface(dir, json.NewEncoder(io.Discard), false, nil)
 
 		req, err := http.NewRequestWithContext(t.Context(), http.MethodPost,
 			"http://127.0.0.1:8788/mcp", strings.NewReader(body))

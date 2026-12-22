@@ -61,7 +61,7 @@ func handleContextMCP(dir string, req rpcRequest) (any, int, string) {
 	var res any
 	var code int
 	var msg string
-	withMCPClientSession(req.session, func() {
+	withMCPClientSession(mcpSessionOf(req), func() {
 		res, code, msg = handleContextMCPSession(dir, req)
 	})
 	return res, code, msg

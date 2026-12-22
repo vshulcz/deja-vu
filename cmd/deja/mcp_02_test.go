@@ -745,9 +745,9 @@ func TestRunMCPAndHTTPContextCancel(t *testing.T) {
 		t.Fatalf("serveMCPHTTPUntil(127.0.0.1:0) = %v; want nil on stop", err)
 	}
 
-	// Verify cancelPending and overdue replyPendingLocked in mcp_dispatch.go.
-	srv := newMCPServer(dir, json.NewEncoder(io.Discard))
-	srv.cancelPending(nil)
+	// Verify Server.Cancel and the overdue reply path.
+	srv := newMCPSurface(dir, json.NewEncoder(io.Discard), false, nil)
+	srv.Cancel(nil)
 	prevHandler := mcpHandler
 	mcpHandler = func(_ string, _ rpcRequest) (any, int, string) {
 		time.Sleep(60 * time.Millisecond)
@@ -1059,8 +1059,8 @@ func (h *servedHandler) install(t *testing.T) {
 		q := p.Arguments.Query
 		h.runs.Add(1)
 		<-h.gate(q)
-		if req.served != nil {
-			*req.served = h.served[q]
+		if req.Served != nil {
+			*req.Served = h.served[q]
 		}
 		page := h.pages[q]
 		if page == "" {

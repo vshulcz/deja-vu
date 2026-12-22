@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/vshulcz/deja-vu/internal/index"
+	"github.com/vshulcz/deja-vu/internal/mcpserver"
 	"github.com/vshulcz/deja-vu/internal/proc"
 )
 
@@ -280,7 +281,7 @@ func serveMCPUnixConn(dir string, contextOnly bool, token string, conn net.Conn,
 	}
 	firstLine, err := br.ReadSlice('\n')
 	if errors.Is(err, bufio.ErrBufferFull) {
-		writeRPCError(json.NewEncoder(conn), nil, -32700, "parse error")
+		mcpserver.WriteError(json.NewEncoder(conn), nil, -32700, "parse error")
 		return false
 	}
 	if looksLikeHTTPRequestLine(firstLine) {
@@ -342,14 +343,12 @@ func (w *contentLengthWriter) Write(p []byte) (int, error) {
 func serveMCPContentLength(dir string, contextOnly bool, token string, sess *mcpClientSession, firstHeader []byte, br *bufio.Reader, w io.Writer, idle *idleRelease) {
 	cw := &contentLengthWriter{dst: w}
 	enc := json.NewEncoder(cw)
-	srv := newMCPServer(dir, enc)
-	srv.contextOnly = contextOnly
-	srv.idle = idle
+	srv := newMCPSurface(dir, enc, contextOnly, idle)
 
 	pendingHeader := firstHeader
 	for {
-		if werr := srv.writeErr(); werr != nil {
-			srv.wait()
+		if werr := srv.WriteErr(); werr != nil {
+			srv.Wait()
 			return
 		}
 		length := -1
@@ -357,9 +356,9 @@ func serveMCPContentLength(dir string, contextOnly bool, token string, sess *mcp
 			line, err := br.ReadSlice('\n')
 			if err != nil {
 				if errors.Is(err, bufio.ErrBufferFull) {
-					srv.refuse(nil, -32700, "parse error")
+					srv.Refuse(nil, -32700, "parse error")
 				}
-				srv.wait()
+				srv.Wait()
 				return
 			}
 			pendingHeader = line
@@ -373,8 +372,8 @@ func serveMCPContentLength(dir string, contextOnly bool, token string, sess *mcp
 			if key, val, ok := strings.Cut(h, ":"); ok && strings.EqualFold(strings.TrimSpace(key), "Content-Length") {
 				n, convErr := strconv.Atoi(strings.TrimSpace(val))
 				if convErr != nil || n < 0 || n > mcpMaxFrame {
-					srv.refuse(nil, -32700, "parse error")
-					srv.wait()
+					srv.Refuse(nil, -32700, "parse error")
+					srv.Wait()
 					return
 				}
 				length = n
@@ -382,21 +381,21 @@ func serveMCPContentLength(dir string, contextOnly bool, token string, sess *mcp
 			next, err := br.ReadSlice('\n')
 			if err != nil {
 				if errors.Is(err, bufio.ErrBufferFull) {
-					srv.refuse(nil, -32700, "parse error")
+					srv.Refuse(nil, -32700, "parse error")
 				}
-				srv.wait()
+				srv.Wait()
 				return
 			}
 			pendingHeader = next
 		}
 		if length <= 0 {
-			srv.refuse(nil, -32700, "parse error")
-			srv.wait()
+			srv.Refuse(nil, -32700, "parse error")
+			srv.Wait()
 			return
 		}
 		payload := make([]byte, length)
 		if _, err := io.ReadFull(br, payload); err != nil {
-			srv.wait()
+			srv.Wait()
 			return
 		}
 		serveMCPFrame(srv, sess, token, strings.TrimSpace(string(payload)))

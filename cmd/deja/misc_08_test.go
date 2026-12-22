@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/vshulcz/deja-vu/internal/mcpserver"
 	"github.com/vshulcz/deja-vu/internal/digest"
 	"github.com/vshulcz/deja-vu/internal/index"
 	"github.com/vshulcz/deja-vu/internal/model"
@@ -794,7 +795,7 @@ func TestMCPRecallContext(t *testing.T) {
 func TestMCPErrorAndNotificationPaths(t *testing.T) {
 	withTempStores(t)
 	var errBuf bytes.Buffer
-	writeRPCError(json.NewEncoder(&errBuf), "x", -1, "boom")
+	mcpserver.WriteError(json.NewEncoder(&errBuf), "x", -1, "boom")
 	if !strings.Contains(errBuf.String(), `"code":-1`) || !strings.Contains(errBuf.String(), `"id":"x"`) {
 		t.Fatalf("bad rpc error: %s", errBuf.String())
 	}

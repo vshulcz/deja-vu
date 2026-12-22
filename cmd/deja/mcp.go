@@ -19,6 +19,7 @@ import (
 
 	"github.com/vshulcz/deja-vu/internal/app"
 	"github.com/vshulcz/deja-vu/internal/index"
+	"github.com/vshulcz/deja-vu/internal/mcpserver"
 	"github.com/vshulcz/deja-vu/internal/model"
 	"github.com/vshulcz/deja-vu/internal/policy"
 	"github.com/vshulcz/deja-vu/internal/query"
@@ -30,80 +31,28 @@ import (
 
 const mcpProtocolVersion = "2024-11-05"
 
-type rpcRequest struct {
-	JSONRPC string          `json:"jsonrpc"`
-	ID      json.RawMessage `json:"id,omitempty"`
-	Method  string          `json:"method"`
-	Params  json.RawMessage `json:"params,omitempty"`
-	// served, when set, is told how many sessions a recall answered from, so
-	// the server knows whether an answer it kept is worth handing on.
-	served  *int
-	session *mcpClientSession
-}
+// rpcRequest is one JSON-RPC request as it moves from the transport into the
+// dispatch. The shape — and the validation a frame goes through before
+// anything answers it — lives in internal/mcpserver now; this alias keeps the
+// names the handlers were written against.
+type rpcRequest = mcpserver.Request
 
-// isNotification reports whether a request omitted id (a JSON-RPC notification,
-// which must get no reply). A literal null id counts as absent too.
-func isNotification(id json.RawMessage) bool {
-	return len(id) == 0 || string(id) == "null"
-}
+// mcpSessionScope adapts a client session to the server's Scope, so dispatch
+// keys a call by the session it came in on.
+type mcpSessionScope struct{ sess *mcpClientSession }
 
-// rpcIDProblem says what is wrong with a request's id, or nothing. MCP ids
-// are strings or numbers: an object or a bool echoed back is not one, and a
-// null id on a request (not a notification) went unanswered, which a client
-// waits on forever.
-func rpcIDProblem(req rpcRequest) string {
-	id := bytes.TrimSpace(req.ID)
-	if len(id) == 0 {
-		return ""
-	}
-	if string(id) == "null" {
-		if strings.HasPrefix(req.Method, "notifications/") {
-			return ""
-		}
-		return "id must be a string or a number, not null"
-	}
-	switch c := id[0]; {
-	case c == '"', c == '-', c >= '0' && c <= '9':
-		return ""
-	}
-	return "id must be a string or a number"
-}
+func (s mcpSessionScope) ConnID() string      { return mcpSessionConnKey(s.sess) }
+func (s mcpSessionScope) ClientName() string  { return mcpActiveClientNameFor(s.sess) }
+func (s mcpSessionScope) ClientToken() string { return mcpActiveClientTokenFor(s.sess) }
+func (s mcpSessionScope) WorkingDir() string  { return mcpWorkingDirFor(s.sess) }
 
-// parseBatch reports whether a frame is an array of requests, and returns them.
-// A frame that only starts like one — a truncated `[` — is not a batch and
-// keeps its parse error.
-func parseBatch(frame string) ([]json.RawMessage, bool) {
-	if !strings.HasPrefix(frame, "[") {
-		return nil, false
+// mcpSessionOf unwraps the session a request carried, or nil for the unnamed
+// stdio client.
+func mcpSessionOf(req rpcRequest) *mcpClientSession {
+	if s, ok := req.Scope.(mcpSessionScope); ok {
+		return s.sess
 	}
-	var elems []json.RawMessage
-	if err := json.Unmarshal([]byte(frame), &elems); err != nil {
-		return nil, false
-	}
-	return elems, true
-}
-
-// batchReply says whether a batch is owed an answer and which id to put on it.
-// The id is the first request in the array that carries one, so the refusal can
-// be matched to something the client sent. A batch of nothing but notifications
-// is owed no answer — the spec forbids replying to one, inside a batch or out
-// of it — while an empty or malformed array is an invalid request like any
-// other and gets the refusal with a null id.
-func batchReply(elems []json.RawMessage) (json.RawMessage, bool) {
-	notificationsOnly := len(elems) > 0
-	for _, elem := range elems {
-		var req rpcRequest
-		if !bytes.HasPrefix(bytes.TrimSpace(elem), []byte("{")) || json.Unmarshal(elem, &req) != nil {
-			// Not a request object at all, so it asked for nothing and is not
-			// a notification either: the array is malformed and says so.
-			notificationsOnly = false
-			continue
-		}
-		if !isNotification(req.ID) {
-			return req.ID, true
-		}
-	}
-	return nil, !notificationsOnly
+	return nil
 }
 
 const mcpMaxFrame = 10 * 1024 * 1024
@@ -126,19 +75,17 @@ func serveMCPBuffered(dir string, br *bufio.Reader, w io.Writer, contextOnly boo
 		sess = newMCPClientSession(newMCPConn())
 	}
 	enc := json.NewEncoder(w)
-	srv := newMCPServer(dir, enc)
-	srv.contextOnly = contextOnly
-	srv.idle = idle
+	srv := newMCPSurface(dir, enc, contextOnly, idle)
 	for {
-		if werr := srv.writeErr(); werr != nil {
-			srv.wait()
+		if werr := srv.WriteErr(); werr != nil {
+			srv.Wait()
 			return werr
 		}
-		line, overlong, err := readMCPLine(br, mcpMaxFrame)
+		line, overlong, err := mcpserver.ReadLine(br, mcpMaxFrame)
 		if overlong {
 			// One oversized frame is reported as a parse error and skipped; the
 			// server keeps serving instead of tearing down the whole session.
-			srv.refuse(nil, -32700, "parse error")
+			srv.Refuse(nil, -32700, "parse error")
 		} else if trimmed := strings.TrimSpace(string(line)); trimmed != "" {
 			serveMCPFrame(srv, sess, authToken, trimmed)
 		}
@@ -148,17 +95,17 @@ func serveMCPBuffered(dir string, br *bufio.Reader, w io.Writer, contextOnly boo
 			}
 			// Input is over, but requests already read are still owed their
 			// answers.
-			srv.wait()
-			return srv.writeErr()
+			srv.Wait()
+			return srv.WriteErr()
 		}
 	}
 }
 
-func serveMCPFrame(srv *mcpServer, sess *mcpClientSession, authToken, trimmed string) {
+func serveMCPFrame(srv *mcpserver.Server, sess *mcpClientSession, authToken, trimmed string) {
 	if trimmed == "" {
 		return
 	}
-	if batch, isBatch := parseBatch(trimmed); isBatch {
+	if batch, isBatch := mcpserver.ParseBatch(trimmed); isBatch {
 		// A batch is valid JSON, and answering -32700 told a client its
 		// bytes were corrupt when they were not — with a null id, so it
 		// could not tell which of its requests died either. deja serves
@@ -166,18 +113,18 @@ func serveMCPFrame(srv *mcpServer, sess *mcpClientSession, authToken, trimmed st
 		// carrying nothing but notifications gets no reply at all, as a
 		// notification does on its own line: the spec forbids answering
 		// one, inside a batch or out of it.
-		if id, answer := batchReply(batch); answer {
+		if id, answer := mcpserver.BatchReply(batch); answer {
 			if authToken != "" && !sess.isAuthed() {
-				srv.refuse(id, -32001, "unauthorized")
+				srv.Refuse(id, -32001, "unauthorized")
 				return
 			}
-			srv.refuse(id, -32600, "batch requests are not supported — send one request per line")
+			srv.Refuse(id, -32600, "batch requests are not supported — send one request per line")
 		}
 		return
 	}
 	var req rpcRequest
 	if uerr := json.Unmarshal([]byte(trimmed), &req); uerr != nil {
-		srv.refuse(nil, -32700, "parse error")
+		srv.Refuse(nil, -32700, "parse error")
 		return
 	}
 	if req.JSONRPC != "" && req.JSONRPC != "2.0" {
@@ -185,30 +132,34 @@ func serveMCPFrame(srv *mcpServer, sess *mcpClientSession, authToken, trimmed st
 		// absent one is still served — clients in the wild omit it and
 		// the request is unambiguous — but "1.0" asks for a protocol
 		// this server does not speak and used to be answered anyway.
-		srv.refuse(req.ID, -32600, "unsupported jsonrpc version "+req.JSONRPC+" — this server speaks 2.0")
+		srv.Refuse(req.ID, -32600, "unsupported jsonrpc version "+req.JSONRPC+" — this server speaks 2.0")
 		return
 	}
-	if msg := rpcIDProblem(req); msg != "" {
-		srv.refuse(nil, -32600, msg)
+	if msg := mcpserver.IDProblem(req); msg != "" {
+		srv.Refuse(nil, -32600, msg)
 		return
 	}
 	if authToken != "" && !sess.isAuthed() {
 		if !mcpRequestMatchesAuthToken(req.Params, authToken) {
-			if !isNotification(req.ID) {
-				srv.refuse(req.ID, -32001, "unauthorized")
+			if !mcpserver.IsNotification(req.ID) {
+				srv.Refuse(req.ID, -32001, "unauthorized")
 			}
 			return
 		}
 		sess.setAuthed(true)
 	}
-	req.session = sess
+	req.Scope = mcpSessionScope{sess}
 	switch {
-	case !isNotification(req.ID) && req.Method == "":
-		srv.refuse(req.ID, -32600, "request has no method")
-	case !isNotification(req.ID):
-		srv.serve(req)
+	case !mcpserver.IsNotification(req.ID) && req.Method == "":
+		srv.Refuse(req.ID, -32600, "request has no method")
+	case !mcpserver.IsNotification(req.ID):
+		srv.Serve(req)
 	case req.Method == "notifications/cancelled":
-		srv.cancelFor(sess, req.Params)
+		var sc mcpserver.Scope
+		if sess != nil {
+			sc = mcpSessionScope{sess}
+		}
+		srv.CancelFor(sc, req.Params)
 	}
 }
 
@@ -290,33 +241,11 @@ func applyMCPInitializeClient(params json.RawMessage) {
 	}
 }
 
-// readMCPLine reads one newline-delimited frame. A frame longer than most is
-// drained and reported via overlong=true rather than buffered whole, so a
-// hostile or corrupt client can't exhaust memory or kill the loop.
-func readMCPLine(br *bufio.Reader, most int) (line []byte, overlong bool, err error) {
-	for {
-		chunk, e := br.ReadSlice('\n')
-		if errors.Is(e, bufio.ErrBufferFull) {
-			if len(line)+len(chunk) > most {
-				// Drain the rest of this overlong frame up to the next newline.
-				for errors.Is(e, bufio.ErrBufferFull) {
-					_, e = br.ReadSlice('\n')
-				}
-				return nil, true, e
-			}
-			line = append(line, chunk...)
-			continue
-		}
-		line = append(line, chunk...)
-		return line, false, e
-	}
-}
-
 func handleMCP(dir string, req rpcRequest) (any, int, string) {
 	var res any
 	var code int
 	var msg string
-	withMCPClientSession(req.session, func() {
+	withMCPClientSession(mcpSessionOf(req), func() {
 		res, code, msg = handleMCPSession(dir, req)
 	})
 	return res, code, msg
@@ -371,7 +300,7 @@ func handleMCPSession(dir string, req rpcRequest) (any, int, string) {
 		if err := json.Unmarshal(req.Params, &p); err != nil {
 			return nil, -32602, "invalid params"
 		}
-		text, err := callMCPToolServed(dir, p.Name, p.Arguments, req.served)
+		text, err := callMCPToolServed(dir, p.Name, p.Arguments, req.Served)
 		// A call the agent got wrong is invalid params. A tool that ran and
 		// failed — a notes file it cannot write — is a result marked isError,
 		// which the client hands to the model rather than to its own logs.
@@ -408,10 +337,6 @@ func asArgError(err error) error {
 		return nil
 	}
 	return &mcpArgError{err.Error()}
-}
-
-func writeRPCError(enc *json.Encoder, id any, code int, msg string) {
-	_ = enc.Encode(map[string]any{"jsonrpc": "2.0", "id": id, "error": map[string]any{"code": code, "message": msg}}) //nolint:errchkjson // a failed reply means the client is gone; there is no one left to tell
 }
 
 func toolText(text string) map[string]any {

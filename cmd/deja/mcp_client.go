@@ -12,6 +12,8 @@ import (
 	"os"
 	"strings"
 	"time"
+
+	"github.com/vshulcz/deja-vu/internal/mcpserver"
 )
 
 // mcpClientInitialize preserves host fields, including exact JSON-RPC ids and
@@ -80,7 +82,7 @@ func connectMCPUnixSocket(ctx context.Context, socket string, r io.Reader, w io.
 	reader := bufio.NewReader(r)
 	var first []byte
 	for {
-		line, overlong, readErr := readMCPLine(reader, mcpMaxFrame)
+		line, overlong, readErr := mcpserver.ReadLine(reader, mcpMaxFrame)
 		if overlong {
 			return errors.New("mcp: initialize exceeds frame limit")
 		}
