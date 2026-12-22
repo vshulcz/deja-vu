@@ -6,10 +6,38 @@
   <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/"></link>
   <link rel="self" type="application/atom+xml" href="https://vshulcz.github.io/deja-vu/feed.xml"></link>
   <link rel="hub" href="https://pubsubhubbub.appspot.com/"></link>
-  <updated>2026-12-21T00:00:00Z</updated>
+  <updated>2026-12-22T00:00:00Z</updated>
   <author>
     <name>vshulcz</name>
   </author>
+  <entry>
+    <title>How to delete FreeHand sessions — deja-vu</title>
+    <id>https://vshulcz.github.io/deja-vu/guide/delete-freehand-sessions.html</id>
+    <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/delete-freehand-sessions.html"></link>
+    <updated>2026-12-22T00:00:00Z</updated>
+    <summary>FreeHand stores each session under ~/.freehand/sessions/&lt;id&gt;/ and moves deleted ones to trash/. Remove one or all with freehand sessions rm and gc.</summary>
+  </entry>
+  <entry>
+    <title>Add memory to FreeHand: every agent&#39;s sessions — deja-vu</title>
+    <id>https://vshulcz.github.io/deja-vu/guide/memory-for-freehand.html</id>
+    <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/memory-for-freehand.html"></link>
+    <updated>2026-12-22T00:00:00Z</updated>
+    <summary>Give FreeHand recall over every coding agent&#39;s sessions on this machine — MCP server, lifecycle hooks, skill, and AGENTS.md under ~/.freehand/.</summary>
+  </entry>
+  <entry>
+    <title>How to Delete Claude Code Sessions (CLI, VS Code) — deja-vu</title>
+    <id>https://vshulcz.github.io/deja-vu/guide/session-files-on-disk.html</id>
+    <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/session-files-on-disk.html"></link>
+    <updated>2026-12-22T00:00:00Z</updated>
+    <summary>Delete a Claude Code session by removing its .jsonl in ~/.claude/projects, or run claude project purge (CLI and VS Code). /clear leaves transcripts on disk.</summary>
+  </entry>
+  <entry>
+    <title>Where Claude Code, Codex and Cursor Store Chats — deja-vu</title>
+    <id>https://vshulcz.github.io/deja-vu/guide/where-sessions-are-stored.html</id>
+    <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/where-sessions-are-stored.html"></link>
+    <updated>2026-12-22T00:00:00Z</updated>
+    <summary>Exact macOS, Linux, and Windows transcript paths across 55 coding agents (~/.claude/projects, ~/.codex/sessions, Cursor state.vscdb) and how to search them.</summary>
+  </entry>
   <entry>
     <title>deja-vu — Local Memory for Claude Code, Codex &amp; Cursor</title>
     <id>https://vshulcz.github.io/deja-vu/</id>
@@ -261,33 +289,5 @@
     <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/memory-for-gjc.html"></link>
     <updated>2026-12-21T00:00:00Z</updated>
     <summary>gajae-code keeps a session log and can reopen one; nothing reads the others back. deja wires its extension, server, skill and command, and indexes every agent.</summary>
-  </entry>
-  <entry>
-    <title>Add memory to Goose: every agent&#39;s sessions — deja-vu</title>
-    <id>https://vshulcz.github.io/deja-vu/guide/memory-for-goose.html</id>
-    <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/memory-for-goose.html"></link>
-    <updated>2026-12-21T00:00:00Z</updated>
-    <summary>Goose keeps sessions in a local database and reads .goosehints at start. deja adds MCP recall, a session-start hook and a per-turn channel through a wrapper.</summary>
-  </entry>
-  <entry>
-    <title>Add memory to Grok Build: every agent&#39;s sessions — deja-vu</title>
-    <id>https://vshulcz.github.io/deja-vu/guide/memory-for-grok.html</id>
-    <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/memory-for-grok.html"></link>
-    <updated>2026-12-21T00:00:00Z</updated>
-    <summary>How to give Grok Build recall over every coding agent&#39;s sessions on the machine — the hooks it reads, the marketplace plugin, and the name that is not it.</summary>
-  </entry>
-  <entry>
-    <title>Add memory to herdr: search across agent panes — deja-vu</title>
-    <id>https://vshulcz.github.io/deja-vu/guide/memory-for-herdr.html</id>
-    <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/memory-for-herdr.html"></link>
-    <updated>2026-12-21T00:00:00Z</updated>
-    <summary>Give coding agents inside herdr multiplexer panes shared local memory. Run deja install --auto so Claude Code, Codex, Cursor and opencode share recall.</summary>
-  </entry>
-  <entry>
-    <title>Add memory to Hermes: every agent&#39;s sessions — deja-vu</title>
-    <id>https://vshulcz.github.io/deja-vu/guide/memory-for-hermes.html</id>
-    <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/memory-for-hermes.html"></link>
-    <updated>2026-12-21T00:00:00Z</updated>
-    <summary>Hermes searches its own sessions and keeps MEMORY.md. deja adds the other fifty-four agents: a plugin on pre_llm_call, the MCP tools, and a skill.</summary>
   </entry>
 </feed>
