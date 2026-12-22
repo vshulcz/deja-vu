@@ -5,7 +5,7 @@
 [English](../README.md) | 简体中文 | [日本語](ja.md) | [한국어](ko.md) | [Русский](ru.md)
 <!-- ext-lang-switcher:end -->
 
-**[deja-vu](https://github.com/vshulcz/deja-vu)** 生态组件（**< 1 ms** SQLite FTS5 查询 · **~4%** 索引空间占用 · 索引阶段 **0** LLM token）· [文档](https://vshulcz.github.io/deja-vu/zh/) · [浏览器演示](https://vshulcz.github.io/deja-vu/view/) · [评测](https://vshulcz.github.io/deja-vu/guide/benchmarks.html)
+**[deja-vu](https://github.com/vshulcz/deja-vu)** 生态组件（**< 1 ms** 本地倒排索引查询 · **~4%** 索引空间占用 · 索引阶段 **0** LLM token）· [文档](https://vshulcz.github.io/deja-vu/zh/) · [浏览器演示](https://vshulcz.github.io/deja-vu/view/) · [评测](https://vshulcz.github.io/deja-vu/guide/benchmarks.html)
 
 在 Neovim 中直接检索 Claude Code、Codex CLI、Cursor、opencode、Gemini CLI 以及其他 48 款编程工具的历史会话记录，运行代码行级 AI 会话溯源，召回报错修复方案，并生成跨智能体接力摘要。
 
@@ -90,4 +90,4 @@ sections = {
 
 [deja-vu](https://github.com/vshulcz/deja-vu) 生态组件。MIT 协议。
 
-<!-- source-sha256: 45948b60b82da5ed -->
+<!-- source-sha256: 009b35139a4905f0 -->

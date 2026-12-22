@@ -64,4 +64,4 @@ curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh | s
 
 [deja-vu](https://github.com/vshulcz/deja-vu) の一部です。MIT。
 
-<!-- source-sha256: ab10cfde331cc5ca -->
+<!-- source-sha256: f621d7738df63905 -->

@@ -6,7 +6,7 @@
 </p>
 
 <p align="center"><b>Claude Code, Codex, Cursor, OpenCode, Gemini CLI (+50개)를 위한 즉각적인 로컬 메모리 — 디스크에 이미 남아 있는 세션 로그를 바로 읽습니다.</b><br>
-에이전트 간 작업 인계 &middot; 암호화된 머신 간 SSH 동기화 &middot; LLM 호출 <b>0</b>회, API 비용 <b>$0</b> &middot; SQLite FTS5 &middot; 단일 Go 바이너리.</p>
+에이전트 간 작업 인계 &middot; 암호화된 머신 간 SSH 동기화 &middot; LLM 호출 <b>0</b>회, API 비용 <b>$0</b> &middot; 로컬 역인덱스 &middot; 단일 Go 바이너리.</p>
 
 <!-- lang-switcher:start -->
 <p align="center"><a href="../../README.md">English</a> | <a href="README.zh.md">简体中文</a> | <a href="README.zh-TW.md">繁體中文</a> | <a href="README.ja.md">日本語</a> | 한국어 | <a href="README.es.md">Español</a> | <a href="README.pt.md">Português</a> | <a href="README.fr.md">Français</a> | <a href="README.de.md">Deutsch</a> | <a href="README.ru.md">Русский</a> | <a href="README.tr.md">Türkçe</a> | <a href="README.hi.md">हिन्दी</a></p>
@@ -450,4 +450,4 @@ PR을 열기 전에 `make build test lint`를 실행하세요. 자세한 내용�
 
 MIT © [Vladislav Shulcz](https://github.com/vshulcz)
 
-<!-- source-sha256: 97f1aedd31a732de -->
+<!-- source-sha256: 630348a86fdfafea -->
