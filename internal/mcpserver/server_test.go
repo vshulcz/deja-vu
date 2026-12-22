@@ -27,6 +27,12 @@ type replies struct {
 
 func (r *replies) collect() func(id any, result any, code int, msg string) {
 	return func(id any, result any, code int, msg string) {
+		// The id arrives as the raw request id (json.RawMessage). Render it
+		// as its JSON text — what a client matches a reply by — rather than
+		// %v's byte dump, whose shape differs between Go versions.
+		if raw, ok := id.(json.RawMessage); ok {
+			id = string(raw)
+		}
 		r.mu.Lock()
 		defer r.mu.Unlock()
 		r.got = append(r.got, fmt.Sprintf("%v|%v|%d|%s", id, result, code, msg))
