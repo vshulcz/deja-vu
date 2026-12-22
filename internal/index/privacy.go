@@ -747,12 +747,20 @@ func forgetContentKeys(dir string, m Manifest, matched map[string]bool, result *
 		}
 		result.Messages++
 		meta, ok := m.Sessions[r.Record.Key]
-		if !ok || meta.Harness != "deja" || !strings.HasPrefix(meta.ID, "deja-20") {
+		if !ok || meta.Harness != "deja" {
+			continue
+		}
+		sessID, project := meta.ID, meta.Project
+		if meta.OrigID != "" {
+			sessID = meta.OrigID
+			project = strings.TrimPrefix(project, importedProjectPrefix)
+		}
+		if !strings.HasPrefix(sessID, "deja-20") {
 			continue
 		}
 		th := fnv.New64a()
 		_, _ = th.Write([]byte(r.Record.Text))
-		key := dayBucketKey(SyncRecord{Harness: "deja", SessionID: meta.ID, Project: meta.Project,
+		key := dayBucketKey(SyncRecord{Harness: "deja", SessionID: sessID, Project: project,
 			Role: r.Record.Role, Time: r.Record.Time}, th.Sum64())
 		if key != "" {
 			contentKeys = append(contentKeys, r.Record.Key+"\x00"+key)
