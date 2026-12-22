@@ -399,7 +399,38 @@ func branchRepoFilesWithRoots(s model.Session, resumeFiles []string, wtRoot, mai
 	return safePaths(out)
 }
 
-func selectBranchContinuityFromSessions(cwd string, recent []model.Session, excludeIDs ...string) (model.Session, digest.Resume, bool) {
+func sessionBranchAffinity(s model.Session, branch string) (matches, conflicts bool) {
+	branch = strings.TrimSpace(branch)
+	if branch == "" {
+		return false, false
+	}
+	hasBranchMeta := false
+	for _, m := range s.Messages {
+		if mb := strings.TrimSpace(m.Branch); mb != "" {
+			hasBranchMeta = true
+			if strings.EqualFold(mb, branch) {
+				matches = true
+			}
+		}
+	}
+	if matches {
+		return true, false
+	}
+	if hasBranchMeta {
+		return false, true
+	}
+	if len(branch) >= 4 {
+		lowBranch := strings.ToLower(branch)
+		for _, m := range s.Messages {
+			if strings.Contains(strings.ToLower(m.Text), lowBranch) {
+				return true, false
+			}
+		}
+	}
+	return false, false
+}
+
+func selectBranchContinuityForBranch(cwd, branch string, recent []model.Session, excludeIDs ...string) (model.Session, digest.Resume, bool) {
 	if len(recent) == 0 {
 		return model.Session{}, digest.Resume{}, false
 	}
@@ -418,8 +449,8 @@ func selectBranchContinuityFromSessions(cwd string, recent []model.Session, excl
 	projBases := branchProjectBaseNames(cwd, wtRoot, mainRoot)
 	pol := policy.Load()
 	cutoff := time.Now().Add(-branchContinuityMaxAge)
-	var fallback *model.Session
-	var fallbackResume digest.Resume
+	var matchFallback, neutralBest, fallback *model.Session
+	var matchFallbackResume, neutralBestResume, fallbackResume digest.Resume
 	checked := 0
 	for _, s := range recent {
 		if s.ID == "" || excluded[s.ID] || excluded[digest.Short(s.ID)] {
@@ -434,20 +465,42 @@ func selectBranchContinuityFromSessions(cwd string, recent []model.Session, excl
 		if pol.Ignored(s.Path, s.Project) || !pol.Allows(policy.ActivationAuto, s.Project) || !pol.AllowsClientProject(activeClientForPolicy(), s.Project) {
 			continue
 		}
+		matches, conflicts := sessionBranchAffinity(s, branch)
+		if conflicts {
+			continue
+		}
 		r := digest.ResumeFrom(s, index.LooksLikeError)
 		r.Files = branchRepoFilesWithRoots(s, r.Files, wtRoot, mainRoot, projBases)
 		if wipFacts(r) >= 2 {
-			return s, r, true
-		}
-		if fallback == nil && !r.Empty() {
-			copyS := s
-			fallback = &copyS
-			fallbackResume = r
+			if branch == "" || matches {
+				return s, r, true
+			}
+			if neutralBest == nil {
+				copyS := s
+				neutralBest = &copyS
+				neutralBestResume = r
+			}
+		} else if !r.Empty() {
+			if matches && matchFallback == nil {
+				copyS := s
+				matchFallback = &copyS
+				matchFallbackResume = r
+			} else if fallback == nil {
+				copyS := s
+				fallback = &copyS
+				fallbackResume = r
+			}
 		}
 		checked++
 		if checked >= branchCandidateScanLimit {
 			break
 		}
+	}
+	if matchFallback != nil {
+		return *matchFallback, matchFallbackResume, true
+	}
+	if neutralBest != nil {
+		return *neutralBest, neutralBestResume, true
 	}
 	if fallback != nil {
 		return *fallback, fallbackResume, true
@@ -456,7 +509,7 @@ func selectBranchContinuityFromSessions(cwd string, recent []model.Session, excl
 }
 
 func selectBranchContinuitySession(dir, cwd string, excludeIDs ...string) (model.Session, digest.Resume, bool) {
-	return selectBranchContinuityFromSessions(cwd, loadBranchContinuityCandidates(dir, cwd), excludeIDs...)
+	return selectBranchContinuityForBranch(cwd, currentFeatureBranch(cwd), loadBranchContinuityCandidates(dir, cwd), excludeIDs...)
 }
 
 func safeBranchLine(l string) string {
@@ -475,7 +528,7 @@ func formatBranchContinuityBlock(cwd, branch string, recent []model.Session, exc
 	if branch == "" {
 		return ""
 	}
-	src, r, ok := selectBranchContinuityFromSessions(cwd, recent, excludeIDs...)
+	src, r, ok := selectBranchContinuityForBranch(cwd, branch, recent, excludeIDs...)
 	if !ok {
 		return ""
 	}

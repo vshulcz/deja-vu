@@ -1092,7 +1092,7 @@ func rankRecallWithOptionsBatch(dir, q, harness, project string, window int, lon
 			Activation:         policy.ActivationMCP,
 		})
 		live = poolScope.ExcludeIDs
-		o.ExcludeSessions, o.ExcludeUpTo = poolScope.ExcludeIDs, poolScope.ExcludeUpTo
+		o.ExcludeSessions, o.ExcludeUpTo, o.ExcludeFrom = poolScope.ExcludeIDs, poolScope.ExcludeUpTo, poolScope.ExcludeFrom
 		scope = poolScope.Projects
 		o.PoolScope = scope
 	}

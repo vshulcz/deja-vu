@@ -306,12 +306,18 @@ func editFileCallLines(dir string, calls []sources.EditCall, conversationID, wor
 		if c.ToolName != "" && !sources.IsCompactionEditTool(c.ToolName) {
 			toolName = "read_file"
 		}
+		fileCwd := workspace
+		if filepath.IsAbs(p) {
+			if r := sources.RepoRoot(filepath.Dir(filepath.Clean(p))); r != "" {
+				fileCwd = r
+			}
+		}
 		if line := runAntigravityHookTool(dir, map[string]any{
 			"hook_event_name": "PostToolUse",
 			"tool_name":       toolName,
 			"tool_input":      toolInput,
 			"session_id":      conversationID,
-			"cwd":             workspace,
+			"cwd":             fileCwd,
 		}); line != "" {
 			lines = append(lines, line)
 		}

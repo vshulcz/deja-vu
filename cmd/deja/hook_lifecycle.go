@@ -80,6 +80,45 @@ func orderForInjection(ss []model.Session) ([]model.Session, string) {
 	return out, "Some of this no longer holds — " + strings.Join(warn, "; ") + ".\n" + earlierAttemptWarning(out)
 }
 
+// filterSessionsForAutoInject drops superseded, stale, and rejected sessions
+// from unprompted auto-injection whenever at least one active candidate exists.
+// When every candidate is archived, it falls back to orderForInjection so
+// queries aimed at rejected history still answer with a warning.
+func filterSessionsForAutoInject(dir string, ss []model.Session) ([]model.Session, string) {
+	if len(ss) == 0 {
+		return ss, ""
+	}
+	if dir == "" {
+		dir = index.DefaultDir()
+	}
+	r := newLifecycleResolver(dir)
+	var active []model.Session
+	var rejWarn []string
+	for _, s := range ss {
+		state, note, _, ok := r.resolve(s)
+		if ok {
+			switch state {
+			case lifecycleRejected:
+				if note != "" && len(rejWarn) < 2 {
+					rejWarn = append(rejWarn, fmt.Sprintf("session %s was tried and rejected: %s", recallListingLine(s.ID), recallListingLine(note)))
+				}
+				continue
+			case lifecycleSuperseded, lifecycleStale:
+				continue
+			}
+		}
+		active = append(active, s)
+	}
+	if len(active) == 0 {
+		return orderForInjection(ss)
+	}
+	earlier := earlierAttemptWarning(active)
+	if len(rejWarn) == 0 {
+		return active, earlier
+	}
+	return active, "Some prior attempts no longer hold — " + strings.Join(rejWarn, "; ") + ".\n" + earlier
+}
+
 // earlierAttemptWarning names the injected sessions the project has already
 // moved past. The search screen has carried this since #694; the block the
 // agent reads did not, so two contradictory decisions from the same project

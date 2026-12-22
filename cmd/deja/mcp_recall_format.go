@@ -614,9 +614,14 @@ func loadRecallConclusionSession(dir, q string, h search.Hit, o search.Options) 
 			roles[m.Role] = true
 		}
 	}
-	if _, hasCut := o.ExcludeUpTo[whole.ID]; hasCut {
+	_, hasCut := o.ExcludeUpTo[whole.ID]
+	_, hasFrom := o.ExcludeFrom[whole.ID]
+	if hasCut || hasFrom {
 		if full, ok, ferr := wholeSessionForMCPInRoles(dir, whole, roles); ferr == nil && ok {
 			return cutSession(full, o)
+		}
+		if hasFrom {
+			return cutSession(whole, o)
 		}
 		return whole
 	}

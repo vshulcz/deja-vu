@@ -21,6 +21,9 @@ func resolveQueryScope(in QueryScopeInput) (QueryScope, error) {
 	if in.IncludeLiveLineage && in.LiveLineageCut == nil {
 		in.LiveLineageCut = liveLineageCut
 	}
+	if in.IncludeLiveLineage && in.CompactedCutoff == nil {
+		in.CompactedCutoff = index.CompactedCutoff
+	}
 	if in.RemoteProjects == nil {
 		in.RemoteProjects = remoteProjectsForScope(in.CWD)
 	}

@@ -293,3 +293,43 @@ func TestScopeEdgeCases(t *testing.T) {
 		t.Fatalf("ResolveProjectInput(\"C:/work/sample\", \"\") names = %v, want work/sample and sample", names)
 	}
 }
+
+func TestResolveQueryScopeCompactedCutoff(t *testing.T) {
+	cutoff := time.Date(2026, 10, 18, 12, 0, 0, 0, time.UTC)
+	sc, err := ResolveQueryScope(QueryScopeInput{
+		IndexDir:           t.TempDir(),
+		CWD:                filepath.Join(t.TempDir(), "proj-c"),
+		IncludeLiveLineage: true,
+		LiveLineageCut: func(string) (map[string]bool, map[string]time.Time) {
+			return map[string]bool{
+				"live-compacted": true,
+				"live-fresh":     true,
+				"live-zero":      true,
+			}, nil
+		},
+		CompactedCutoff: func(_ string, id string) (time.Time, bool) {
+			switch id {
+			case "live-compacted":
+				return cutoff, true
+			case "live-zero":
+				return time.Time{}, true
+			default:
+				return time.Time{}, false
+			}
+		},
+	})
+	if err != nil {
+		t.Fatalf("ResolveQueryScope: %v", err)
+	}
+	if sc.ExcludeIDs["live-compacted"] || !sc.ExcludeIDs["live-fresh"] || !sc.ExcludeIDs["live-zero"] {
+		t.Fatalf("ExcludeIDs = %v, want live-fresh and live-zero only", sc.ExcludeIDs)
+	}
+	if !sc.ExcludeFrom["live-compacted"].Equal(cutoff) {
+		t.Fatalf("ExcludeFrom = %v, want live-compacted at %v", sc.ExcludeFrom, cutoff)
+	}
+	var opts search.Options
+	sc.ApplyToSearch(&opts)
+	if !opts.ExcludeSessions["live-fresh"] || !opts.ExcludeFrom["live-compacted"].Equal(cutoff) {
+		t.Fatalf("ApplyToSearch ExcludeSessions=%v ExcludeFrom=%v", opts.ExcludeSessions, opts.ExcludeFrom)
+	}
+}

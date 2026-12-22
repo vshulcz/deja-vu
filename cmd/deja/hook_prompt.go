@@ -165,6 +165,11 @@ func runHookPromptMode(dir string, stdin io.Reader, stdout io.Writer, plain bool
 	isSubagent := isSubagentPromptSession(dir, input)
 	subReader := isSubagent || isSpawnedReader(input.SessionID)
 	advisories := collectPromptDirectAdvisories(dir, cwd, input.SessionID, asked, isSubagent, repeatAsked || !hasSpec, seen, nil, prevAssistant)
+	if !subReader {
+		if refresh, tok := maybeMidSessionRefresh(dir, cwd, input.SessionID, input.TranscriptPath, currentCoordFailStreak(dir, input.SessionID, cwd)); refresh != "" {
+			advisories = append(advisories, promptAdvisoryItem{line: refresh, tokens: []string{tok}})
+		}
+	}
 	failNudge := failureNudge(dir, asked)
 	// Nobody asked. A harness delivers its own plumbing as the next user turn —
 	// a finished background task, a system reminder, a slash command's envelope
@@ -285,7 +290,7 @@ func runHookPromptMode(dir string, stdin io.Reader, stdout io.Writer, plain bool
 	}
 	// A rejected session is not an equal answer, and the mark has to travel
 	// with it into the block the agent reads (#761).
-	ss, rejectedWarning := orderForInjection(ss)
+	ss, rejectedWarning := filterSessionsForAutoInject(dir, ss)
 
 	// "You have been here" on the strength of one word teaches the user to
 	// ignore the line. The recall itself still goes in.

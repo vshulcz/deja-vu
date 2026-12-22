@@ -670,7 +670,7 @@ func sessionsAtOffsets(dir string, m Manifest, o query.Options, metas []SessionM
 		if _, wanted := rank[r.Key]; !wanted {
 			return
 		}
-		if !recordServable(r.Role, o) {
+		if !recordServable(r.Role, o) || o.CutRecord(meta.ID, r.Time) {
 			return
 		}
 		sess := by[r.Key]

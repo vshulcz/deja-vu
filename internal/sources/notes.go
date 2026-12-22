@@ -316,9 +316,48 @@ func ParseNotesFile(path string) ([]model.Session, error) {
 	return ParseNotesFileFromOffset(path, 0)
 }
 
+// FormatTopicTag normalizes a topic key into a "topic:<key>" revision tag.
+func FormatTopicTag(topic string) string {
+	topic = strings.ToLower(strings.TrimSpace(cleanTag(topic)))
+	topic = strings.TrimPrefix(topic, "topic:")
+	var b strings.Builder
+	for _, r := range topic {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '.' || r == '_' || r == '/' || r == '-' {
+			b.WriteRune(r)
+		} else if b.Len() > 0 && b.String()[b.Len()-1] != '-' {
+			b.WriteByte('-')
+		}
+		if b.Len() >= 48 {
+			break
+		}
+	}
+	key := strings.Trim(b.String(), "-._/")
+	if key == "" {
+		return ""
+	}
+	return "topic:" + key
+}
+
 // ParseNotesFileFromOffset reads a notes file from offset on, one session per project and day.
 func ParseNotesFileFromOffset(path string, offset int64) ([]model.Session, error) {
+	type topicRef struct {
+		sessKey string
+		msgIdx  int
+		ts      time.Time
+		seq     int
+	}
 	byDay := map[string]*model.Session{}
+	latestTopic := map[string]topicRef{}
+	removed := map[string]map[int]bool{}
+	seq := 0
+	markRemoved := func(sessKey string, msgIdx int) {
+		m := removed[sessKey]
+		if m == nil {
+			m = map[int]bool{}
+			removed[sessKey] = m
+		}
+		m[msgIdx] = true
+	}
 	err := scanJSONLFromOffset(path, offset, func(m map[string]any) {
 		ts, _ := m["ts"].(string)
 		project, _ := m["project"].(string)
@@ -360,13 +399,45 @@ func ParseNotesFileFromOffset(path string, offset int64) ([]model.Session, error
 		if tagLine := renderNoteTags(m); tagLine != "" {
 			text += " " + tagLine
 		}
+		msgIdx := len(s.Messages)
 		s.Messages = append(s.Messages, model.Message{Role: "user", Text: text, Time: t})
+		seq++
+		for _, topicTag := range noteTopicTags(m) {
+			tk := project + "\x00" + topicTag
+			prev, exists := latestTopic[tk]
+			if !exists {
+				latestTopic[tk] = topicRef{sessKey: key, msgIdx: msgIdx, ts: t, seq: seq}
+				continue
+			}
+			if !t.Before(prev.ts) {
+				markRemoved(prev.sessKey, prev.msgIdx)
+				latestTopic[tk] = topicRef{sessKey: key, msgIdx: msgIdx, ts: t, seq: seq}
+			} else {
+				markRemoved(key, msgIdx)
+			}
+		}
 	})
 	if err != nil {
 		return nil, err
 	}
 	out := make([]model.Session, 0, len(byDay))
-	for _, s := range byDay {
+	for key, s := range byDay {
+		if drop := removed[key]; len(drop) > 0 {
+			kept := make([]model.Message, 0, len(s.Messages)-len(drop))
+			s.Started = time.Time{}
+			s.Updated = time.Time{}
+			for i, msg := range s.Messages {
+				if drop[i] {
+					continue
+				}
+				kept = append(kept, msg)
+				s.Touch(msg.Time)
+			}
+			if len(kept) == 0 {
+				continue
+			}
+			s.Messages = kept
+		}
 		out = append(out, *s)
 	}
 	sort.Slice(out, func(i, j int) bool {
@@ -376,6 +447,21 @@ func ParseNotesFileFromOffset(path string, offset int64) ([]model.Session, error
 		return out[i].Project < out[j].Project
 	})
 	return out, nil
+}
+
+func noteTopicTags(m map[string]any) []string {
+	raw, _ := m["tags"].([]any)
+	var out []string
+	for _, tAny := range raw {
+		t, ok := tAny.(string)
+		if !ok {
+			continue
+		}
+		if strings.HasPrefix(t, "topic:") && len(t) > len("topic:") {
+			out = append(out, t)
+		}
+	}
+	return out
 }
 
 func renderNoteTags(m map[string]any) string {

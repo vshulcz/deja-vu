@@ -534,7 +534,7 @@ func dejaTool() map[string]any {
 				"q":       map[string]any{"type": "string", "description": "Query terms, session id, path/rev, error, or fact."},
 				"scope":   map[string]any{"type": "string", "enum": []string{"all", "personal", "team", "auto"}, "description": "Read/write store scope."},
 				"kind":    map[string]any{"type": "string", "enum": []string{"decision", "gotcha", "fix", "topic", "handoff"}, "description": "Team card kind."},
-				"topic":   map[string]any{"type": "string", "description": "Team topic key."},
+				"topic":   map[string]any{"type": "string", "description": "Revision topic key."},
 				"body":    map[string]any{"type": "string", "description": "Team Markdown body."},
 				"harness": map[string]any{"type": "string", "description": harnessFilterDescription()},
 				"project": map[string]any{"type": "string", "description": "Project filter or remember target."},
@@ -1011,8 +1011,11 @@ func mcpRememberTool(dir, name string, raw json.RawMessage) (string, error) {
 		}
 		return fmt.Sprintf("Remembered team %s card team:%s (%s).", res.Event.Kind, res.Event.ID, entry.ID), nil
 	}
-	if strings.TrimSpace(a.Kind) != "" || strings.TrimSpace(a.Topic) != "" || strings.TrimSpace(a.Body) != "" || strings.TrimSpace(a.Team) != "" {
-		return "", argErrorf("kind, topic, body, and team require scope \"team\"")
+	if strings.TrimSpace(a.Kind) != "" || strings.TrimSpace(a.Body) != "" || strings.TrimSpace(a.Team) != "" {
+		return "", argErrorf("kind, body, and team require scope \"team\"")
+	}
+	if topicTag := sources.FormatTopicTag(a.Topic); topicTag != "" {
+		a.Tags = append([]string{topicTag}, a.Tags...)
 	}
 	if strings.TrimSpace(a.Project) == "" {
 		// Filed where `deja remember` files it, under the project the

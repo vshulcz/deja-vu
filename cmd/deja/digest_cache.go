@@ -736,7 +736,7 @@ func hookDigestBuild(dir, fromPayload string, exclude []string, variants bool, c
 		// A rejected session belongs last, and the mark has to travel with it: the
 		// block listed the correction as a separate item and left the session it
 		// corrects unmarked (#761).
-		variant, _ = orderForInjection(variant)
+		variant, _ = filterSessionsForAutoInject(dir, variant)
 		variant, unseen := leadWithUnseen(dir, names, variant)
 		for i := range variant {
 			index.MarkUserRules(dir, &variant[i], names)

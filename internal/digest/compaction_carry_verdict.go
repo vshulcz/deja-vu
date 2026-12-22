@@ -24,6 +24,7 @@ var (
 	carryCondRE     = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:если|if|when|когда)\s`)
 	carrySepRE      = regexp.MustCompile(`[—–:-]\s*$`)
 	carryEnumTail   = regexp.MustCompile(`^\s*[\d(–-]`)
+	carryCritiqueRE = regexp.MustCompile(`^\s*\d+[.)]\s+\*\*`)
 
 	// Text right before a verdict word that makes it something else.
 	carryVerdictSkips = []*regexp.Regexp{
@@ -70,6 +71,10 @@ func isDejaRecallCitation(s string) bool {
 // status enums, quotes or questions.
 func carryVerdict(s string) bool {
 	if isDejaRecallCitation(s) {
+		return false
+	}
+	trimmed := strings.TrimSpace(s)
+	if carryCritiqueRE.MatchString(trimmed) || strings.HasPrefix(trimmed, "|") {
 		return false
 	}
 	raw := carryCodeRE.ReplaceAllString(strings.ReplaceAll(s, "**", ""), " ")

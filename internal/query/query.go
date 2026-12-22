@@ -76,6 +76,10 @@ type Options struct {
 	// the turns a fork already holds as its copy of a source that went on
 	// after it (#5335).
 	ExcludeUpTo map[string]time.Time
+	// ExcludeFrom keeps out a session's records after the time (and untimed
+	// records), by id: the active segment of a compacted live session after its
+	// last compaction boundary.
+	ExcludeFrom map[string]time.Time
 	// FellThrough starts the search at the ranked tier. A caller sets it to
 	// the Fell of a search over a superset of the sessions this one may read,
 	// with the same query: every rung above the ranked tier came back empty
@@ -476,10 +480,15 @@ func splitUnspacedRuns(s string) []string {
 	return append(out, s[start:])
 }
 
-// CutRecord reports whether a record of session id at t is one ExcludeUpTo
-// keeps out. An untimed record of a cut session goes too: nothing places it
-// after the fork.
+// CutRecord reports whether a record of session id at t is one ExcludeUpTo or
+// ExcludeFrom keeps out. An untimed record of a cut session goes too: nothing
+// places it on the safe side of the boundary.
 func (o Options) CutRecord(id string, t time.Time) bool {
-	cut, ok := o.ExcludeUpTo[id]
-	return ok && !t.After(cut)
+	if cut, ok := o.ExcludeUpTo[id]; ok && !t.After(cut) {
+		return true
+	}
+	if from, ok := o.ExcludeFrom[id]; ok && (t.IsZero() || t.After(from)) {
+		return true
+	}
+	return false
 }

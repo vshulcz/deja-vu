@@ -59,6 +59,7 @@ type CompactionContext struct {
 	Rules       []ContextFact       `json:"rules,omitempty"`
 	Modified    []ContextFact       `json:"modified,omitempty"`
 	Conclusions []ContextFact       `json:"conclusions,omitempty"`
+	DeadEnds    []ContextFact       `json:"dead_ends,omitempty"`
 	Tests       []ContextTest       `json:"tests,omitempty"`
 	Gaps        []ContextOpenItem   `json:"gaps,omitempty"`
 	Conflicts   []ContextOpenItem   `json:"conflicts,omitempty"`
