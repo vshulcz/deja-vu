@@ -15,6 +15,8 @@ import (
 	"slices"
 	"strings"
 	"syscall"
+
+	"github.com/vshulcz/deja-vu/internal/atomicfile"
 )
 
 // UTF8BOM is the UTF-8 byte order mark some Windows editors and PowerShell
@@ -399,7 +401,7 @@ func (io *ConfigIO) BackupOnce(path string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	if err := os.WriteFile(bak, b, 0o600); err != nil {
+	if err := atomicfile.Write(bak, b, 0o600); err != nil {
 		return true, err
 	}
 	if io != nil && io.RememberSnapshot != nil {
@@ -595,7 +597,7 @@ func (io *ConfigIO) WriteIfChanged(path string, old, next []byte) (string, error
 			return "", err
 		}
 	}
-	if err := os.Rename(tmpName, path); err != nil {
+	if err := atomicfile.Publish(tmpName, path); err != nil {
 		return "", err
 	}
 	if io != nil {
