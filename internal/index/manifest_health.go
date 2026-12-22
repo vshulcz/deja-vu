@@ -66,25 +66,40 @@ func recordsIntactSized(dir string, m Manifest, tolerateLonger bool) bool {
 	return recordsDamage(dir, m, tolerateLonger) == ""
 }
 
+// hasRecordsSizeStamp reports whether m carries an authoritative records.bin
+// byte length. Modern manifests stamp Format > 0 even when empty (RecordsSize
+// == 0); legacy manifests written before Format existed only carry a stamp
+// when RecordsSize > 0.
+func hasRecordsSizeStamp(m Manifest) bool {
+	return m.RecordsSize > 0 || m.Format > 0
+}
+
 func recordsBaseDamage(dir string, m Manifest, tolerateLonger bool) string {
-	if m.RecordsSize <= 0 {
-		return "" // empty index, or one written before the size stamp existed
+	if !tolerateLonger {
+		if _, pErr := os.Stat(filepath.Join(dir, appendPendingFile)); pErr == nil {
+			return "an unfinished record append was not recovered"
+		}
 	}
-	// Plain stat, deliberately: every caller reads the manifest first, and that
-	// read waits the swap out — measured, removing the wait here changes
-	// nothing (#1319).
-	fi, err := os.Stat(filepath.Join(dir, "records.bin"))
-	if err != nil {
-		return "the record log is not there"
-	}
-	// Shorter: a crash truncated the log. Longer: a crash landed records the
-	// manifest never committed, or an incremental append is in flight; either
-	// way the tail is unreferenced, so a reader may treat it as a snapshot.
-	if fi.Size() < m.RecordsSize {
-		return "the record log is shorter than the manifest committed"
-	}
-	if !tolerateLonger && fi.Size() != m.RecordsSize {
-		return "the record log is longer than the manifest committed"
+	stampedSize := hasRecordsSizeStamp(m)
+	if stampedSize || len(m.Sessions) > 0 {
+		// Plain stat, deliberately: every caller reads the manifest first, and that
+		// read waits the swap out — measured, removing the wait here changes
+		// nothing (#1319).
+		fi, err := os.Stat(filepath.Join(dir, "records.bin"))
+		if err != nil {
+			return "the record log is not there"
+		}
+		// Shorter: a crash truncated the log. Longer: a crash landed records the
+		// manifest never committed, or an incremental append is in flight; either
+		// way the tail is unreferenced, so a reader may treat it as a snapshot.
+		if stampedSize {
+			if fi.Size() < m.RecordsSize {
+				return "the record log is shorter than the manifest committed"
+			}
+			if !tolerateLonger && fi.Size() != m.RecordsSize {
+				return "the record log is longer than the manifest committed"
+			}
+		}
 	}
 	// The postings live in buckets/, and losing that directory is not
 	// hypothetical: a partial copy, an interrupted sync, a `find -delete` that
@@ -107,7 +122,7 @@ func recordsBaseDamage(dir string, m Manifest, tolerateLonger bool) string {
 		// behind: every check passed, `doctor` said "built, up to date", and
 		// search answered "no matches in 3 indexed sessions" about text that
 		// was still in the record log (#946).
-		if !hasBucketFile(buckets) {
+		if (m.RecordsSize > 0 || m.BucketFiles > 0 || !stampedSize) && !hasBucketFile(buckets) {
 			return "the postings directory is empty"
 		}
 	}

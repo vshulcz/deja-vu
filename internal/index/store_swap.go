@@ -42,33 +42,51 @@ func swapIndexDir(dir, tmp string) error {
 	// dir disappears briefly during the swap and its parent may not be setgid.
 	wasShared := SharedGroup(dir)
 	sharedGID, hasSharedGID := sharedTargetGID(dir)
+	_, dirErr := os.Lstat(dir)
+	if dirErr != nil && !errors.Is(dirErr, fs.ErrNotExist) {
+		return dirErr
+	}
+	// Stage sidecars before parking dir so the parked copy stays intact if
+	// either rename fails.
+	if dirErr == nil {
+		if stageErr := stageIndexState(dir, tmp); stageErr != nil {
+			return stageErr
+		}
+	}
 	// The parking step can afford to wait: the index is still where readers
 	// look until it succeeds, so nobody is waiting on it, and this is the
 	// rename a pass that spent seconds building tmp would otherwise give up on
 	// for the sake of a search that held a handle for a quarter of a second.
-	if err := renameWaiting(dir, old); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return err
+	parked := false
+	if dirErr == nil {
+		if err := renameWaiting(dir, old); err != nil {
+			if !errors.Is(err, fs.ErrNotExist) {
+				return err
+			}
+		} else {
+			parked = true
+		}
 	}
 	// From here the index is not where readers look, so this rename and the
 	// restore that may follow it share one deadline: the window a reader waits
 	// out, spent once between them rather than twice.
 	deadline := swapNow().Add(swapRenameWait)
-	carried := carryIndexState(old, tmp)
 	if err := renameWaitingUntil(tmp, dir, deadline); err != nil {
-		for _, name := range carried {
-			_ = os.Rename(filepath.Join(tmp, name), filepath.Join(old, name))
+		if parked {
+			// Put the previous index back rather than leaving nothing, with
+			// whatever is left of that window — this runs exactly when renames
+			// on this directory are being refused.
+			floor := swapNow().Add(restoreRenameFloor)
+			if floor.After(deadline) {
+				// A little past the window rather than none of it: the restore
+				// is the one rename that must not fail, and a second rename
+				// that spent the whole budget would otherwise leave it none.
+				deadline = floor
+			}
+			if restoreErr := renameWaitingUntil(old, dir, deadline); restoreErr != nil {
+				return errors.Join(err, restoreErr)
+			}
 		}
-		// Put the previous index back rather than leaving nothing, with
-		// whatever is left of that window — this runs exactly when renames on
-		// this directory are being refused.
-		floor := swapNow().Add(restoreRenameFloor)
-		if floor.After(deadline) {
-			// A little past the window rather than none of it: the restore is
-			// the one rename that must not fail, and a second rename that
-			// spent the whole budget would otherwise leave it none.
-			deadline = floor
-		}
-		_ = renameWaitingUntil(old, dir, deadline)
 		return err
 	}
 	moveManifestCache(tmp, dir)
@@ -127,6 +145,13 @@ func parkedNumbers(dir string) []int {
 func clearParked(dir string) (stuck string, _ error) {
 	var why error
 	for _, p := range parkedDirs(dir) {
+		if !isOwnedIndexOrStagingDir(p) {
+			unownedErr := fmt.Errorf("refusing to remove unrecognized directory %s", p)
+			if stuck == "" || (renameHeldOpen(why) && !renameHeldOpen(unownedErr)) {
+				stuck, why = p, unownedErr
+			}
+			continue
+		}
 		err := removeParked(p)
 		if _, statErr := os.Lstat(p); statErr != nil {
 			continue
@@ -154,37 +179,105 @@ func nextParking(dir string) string {
 	return dir + ".old." + strconv.Itoa(n)
 }
 
-// newestParked is the copy the last swap parked: the highest dir.old.N, as
-// a swap parks past every copy still there.
+// newestParked is the newest owned copy the last swap parked.
 func newestParked(dir string) string {
 	ps := parkedDirs(dir)
-	if len(ps) == 0 {
-		return ""
+	for _, p := range slices.Backward(ps) {
+		if isOwnedIndexOrStagingDir(p) {
+			return p
+		}
 	}
-	return ps[len(ps)-1]
+	return ""
 }
 
 // indexState holds index state that is not rebuilt from transcripts (deferred
 // hook text in cmd/deja's deferred/, or an active detached warmup claim in
 // warmup.sentinel) or lives out-of-band so ordinary rebuilds and metadata
-// rewrites avoid decoding and rewriting it (imported.gob). Every swap moves it
-// into the replacement directory in one rename (#5052).
+// rewrites avoid decoding and rewriting it (imported.gob). Every swap stages it
+// into the replacement directory before parking the live index (#5052).
 var indexState = []string{"deferred", importedFile, "warmup.sentinel", teamEntriesFile, teamSourcesFile}
 
-// carryIndexState moves indexState from the parked index into the new one and
-// returns the names it moved, so a failed swap can put them back. A rename,
-// not a copy: the parked directory goes a moment later either way.
-func carryIndexState(old, tmp string) []string {
-	var moved []string
+// stageIndexState copies or hard-links indexState entries from srcDir into
+// dstDir without mutating srcDir, so srcDir remains intact if the swap fails.
+func stageIndexState(srcDir, dstDir string) error {
 	for _, name := range indexState {
-		if _, err := os.Lstat(filepath.Join(tmp, name)); err == nil {
+		dst := filepath.Join(dstDir, name)
+		if _, dstErr := os.Lstat(dst); dstErr == nil {
+			continue
+		} else if !errors.Is(dstErr, fs.ErrNotExist) {
+			return dstErr
+		}
+		src := filepath.Join(srcDir, name)
+		fi, srcErr := os.Lstat(src)
+		if errors.Is(srcErr, fs.ErrNotExist) {
 			continue
 		}
-		if os.Rename(filepath.Join(old, name), filepath.Join(tmp, name)) == nil {
-			moved = append(moved, name)
+		if srcErr != nil {
+			return srcErr
+		}
+		if fi.Mode()&os.ModeSymlink != 0 {
+			continue
+		}
+		if fi.IsDir() {
+			if err := copyIndexStateDir(src, dst); err != nil {
+				return err
+			}
+			continue
+		}
+		if err := stageIndexStateFile(src, dst); err != nil {
+			return err
 		}
 	}
-	return moved
+	return nil
+}
+
+func stageIndexStateFile(src, dst string) error {
+	if os.Link(src, dst) == nil {
+		return nil
+	}
+	data, err := os.ReadFile(src)
+	if err != nil {
+		return err
+	}
+	_, err = writeRawFileCommitAtomicStat(dst, data)
+	return err
+}
+
+func copyIndexStateDir(src, dst string) error {
+	if err := mkdirIndexAll(dst); err != nil {
+		return err
+	}
+	entries, err := os.ReadDir(src)
+	if err != nil {
+		return err
+	}
+	for _, e := range entries {
+		if e.Type()&os.ModeSymlink != 0 {
+			continue
+		}
+		sPath := filepath.Join(src, e.Name())
+		dPath := filepath.Join(dst, e.Name())
+		fi, statErr := os.Lstat(sPath)
+		if statErr != nil {
+			if errors.Is(statErr, fs.ErrNotExist) {
+				continue
+			}
+			return statErr
+		}
+		if fi.Mode()&os.ModeSymlink != 0 {
+			continue
+		}
+		if fi.IsDir() {
+			if dirErr := copyIndexStateDir(sPath, dPath); dirErr != nil {
+				return dirErr
+			}
+			continue
+		}
+		if fileErr := stageIndexStateFile(sPath, dPath); fileErr != nil {
+			return fileErr
+		}
+	}
+	return nil
 }
 
 // carryTombstoneMirror writes the tombstone mirror into the index about to
@@ -318,8 +411,12 @@ func recoverIndexDir(dir string) {
 	if p := newestParked(dir); p != "" {
 		// The same wait: this is the crash-recovery path, and a refusal here
 		// leaves the index missing for the whole run.
-		_ = renameWaiting(p, dir)
+		if rErr := renameWaiting(p, dir); rErr != nil {
+			return
+		}
 	}
-	recoverAppendedTail(dir)
-	recoverScrub(dir)
+	if _, err := os.Stat(dir); err == nil {
+		recoverAppendedTail(dir)
+		recoverScrub(dir)
+	}
 }

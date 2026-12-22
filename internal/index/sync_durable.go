@@ -61,10 +61,3 @@ func syncBucketData(f *os.File) error {
 	}
 	return err
 }
-
-// noteAtomicHardwareSync records a full hardware barrier executed inside
-// atomicfile.Write via writeSealedAtomicStat.
-func noteAtomicHardwareSync(elapsed time.Duration) {
-	totalSyncNanos.Add(elapsed.Nanoseconds())
-	totalHardwareSyncs.Add(1)
-}

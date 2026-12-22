@@ -334,10 +334,16 @@ func skippedError(skipped []string) error {
 }
 
 func initEmptyIndex(dir string) error {
+	if hasExistingIndexArtifacts(dir) {
+		return fmt.Errorf("%w: refusing to initialize empty index over existing artifacts in %s", errCorruptIndex, dir)
+	}
 	if err := mkdirIndexAll(filepath.Join(dir, "buckets")); err != nil {
 		return err
 	}
-	f, err := openIndexFileWrite(filepath.Join(dir, "records.bin"), os.O_RDWR|os.O_CREATE|os.O_TRUNC)
+	if err := stampIndexOwner(dir); err != nil {
+		return err
+	}
+	f, err := openIndexFileWrite(filepath.Join(dir, "records.bin"), os.O_RDWR|os.O_CREATE|os.O_EXCL)
 	if err != nil {
 		return err
 	}

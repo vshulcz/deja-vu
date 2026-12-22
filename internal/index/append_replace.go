@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -66,8 +67,13 @@ func appendsInPlace(dir, tmp string, old Manifest) bool {
 		return false
 	}
 	undo := func() bool {
-		_ = os.RemoveAll(tmp)
-		_ = mkdirIndexAll(filepath.Join(tmp, "buckets"))
+		if rmErr := removeOwnedStagingDir(tmp); rmErr != nil {
+			return false
+		}
+		if mkErr := mkdirIndexAll(filepath.Join(tmp, "buckets")); mkErr != nil {
+			return false
+		}
+		_ = stampIndexOwner(tmp)
 		return false
 	}
 	if os.Link(filepath.Join(dir, "records.bin"), filepath.Join(tmp, "records.bin")) != nil {
@@ -120,11 +126,21 @@ func undoAppend(dir string, size int64) {
 // else: any other writer takes the lock first and runs this before it.
 func recoverAppendedTail(dir string) {
 	_ = atomicfile.RecoverPending(filepath.Join(dir, appendPendingFile), func(b []byte) error {
-		size, err := strconv.ParseInt(strings.TrimSpace(string(b)), 10, 64)
-		if err != nil || size <= 0 {
-			return nil //nolint:nilerr // malformed or non-positive pending marker has nothing to truncate
+		parsedSize, parseErr := strconv.ParseInt(strings.TrimSpace(string(b)), 10, 64)
+		m, mErr := readManifest(dir)
+		var targetSize int64
+		if mErr == nil && hasRecordsSizeStamp(m) && m.RecordsSize >= 0 {
+			targetSize = m.RecordsSize
+		} else {
+			if parseErr != nil || parsedSize <= 0 {
+				if mErr != nil {
+					return fmt.Errorf("malformed append.pending marker while manifest unreadable: %w", mErr)
+				}
+				return errors.New("invalid append.pending marker and non-positive manifest size")
+			}
+			targetSize = parsedSize
 		}
-		return undoAppendErr(dir, size)
+		return undoAppendErr(dir, targetSize)
 	})
 }
 
@@ -282,10 +298,11 @@ func scrubSwapped(dir string, m Manifest, offs []int64) {
 	if err != nil {
 		return
 	}
-	// Best effort: a map a reader holds open on Windows is not a reason to
-	// leave the records unzeroed.
+	scrubOK := true
 	if neighbours != nil {
-		_ = writeCooccurWithout(dir, neighbours, func(w string) bool { return gone["t"+w] })
+		if cErr := writeCooccurWithout(dir, neighbours, func(w string) bool { return gone["t"+w] }); cErr != nil && !errors.Is(cErr, fs.ErrNotExist) {
+			scrubOK = false
+		}
 	}
 	size, before, err := scrubMarked(dir)
 	if err != nil {
@@ -294,16 +311,25 @@ func scrubSwapped(dir string, m Manifest, offs []int64) {
 	if scrubRecords(log, offs) != nil {
 		return
 	}
-	if f, err := os.Open(log); err == nil {
-		after, err := recordLogFingerprint(f, size)
-		_ = f.Close()
-		if err == nil && after != before {
-			for _, name := range logStampedFiles {
-				restamp(filepath.Join(dir, name), before, after)
+	f, openErr := os.Open(log)
+	if openErr != nil {
+		return
+	}
+	after, fpErr := recordLogFingerprint(f, size)
+	_ = f.Close()
+	if fpErr != nil {
+		return
+	}
+	if after != before {
+		for _, name := range logStampedFiles {
+			if rErr := restamp(filepath.Join(dir, name), before, after); rErr != nil {
+				scrubOK = false
 			}
 		}
 	}
-	_ = os.Remove(filepath.Join(dir, scrubPendingFile))
+	if scrubOK {
+		_ = os.Remove(filepath.Join(dir, scrubPendingFile))
+	}
 }
 
 // markScrubPending writes the mark into dir, carrying the size and
@@ -428,23 +454,29 @@ var logStampedFiles = []string{recordOffsetsFile, frictionTextsFile, experienceS
 
 // restamp replaces the fingerprint before with after in the file at p, if it
 // carries it.
-func restamp(p string, before, after [sha256.Size]byte) {
+func restamp(p string, before, after [sha256.Size]byte) error {
 	b, err := readIndexBytes(p)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
 	if err != nil {
-		return
+		return err
 	}
 	i := bytes.Index(b, before[:])
 	if i < 0 {
-		return
+		return nil
 	}
 	copy(b[i:], after[:])
-	_ = writeFileAtomic(p, b)
+	if wErr := writeFileAtomic(p, b); wErr != nil {
+		return wErr
+	}
 	if filepath.Base(p) == experienceSidecarFile {
 		invalidateExperienceMemo(filepath.Dir(p))
 	}
 	if filepath.Base(p) == frictionSidecarFile {
 		invalidateFrictionMemo(filepath.Dir(p))
 	}
+	return nil
 }
 
 // recoverScrub finishes what a pass killed between its swap and its scrub

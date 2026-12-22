@@ -12,7 +12,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"time"
 )
 
 const (
@@ -61,16 +60,7 @@ func writeSessionsBinAtomicStat(p string, sessions map[string]SessionMeta) (os.F
 	if err != nil {
 		return nil, err
 	}
-	t0 := time.Now()
-	fi, err := writeSealedAtomicStat(p, data)
-	if err != nil {
-		return nil, err
-	}
-	noteAtomicHardwareSync(time.Since(t0))
-	if fi != nil {
-		_ = os.SameFile(fi, fi)
-	}
-	return fi, nil
+	return writeSealedCommitAtomicStat(p, data)
 }
 
 func encodeSessionsBin(sessions map[string]SessionMeta) ([]byte, error) {

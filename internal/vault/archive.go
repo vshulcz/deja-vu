@@ -23,10 +23,9 @@ import (
 )
 
 const (
-	archiveMagic        = "DJV1"
-	archiveChunkSize    = 1 << 20 // 1 MiB
-	maxArchiveFiles     = 1 << 20
-	maxArchiveFileBytes = int64(512 << 20)
+	archiveMagic     = "DJV1"
+	archiveChunkSize = 1 << 20 // 1 MiB
+	maxArchiveFiles  = 1 << 20
 )
 
 var contentSidecars = []string{
@@ -264,6 +263,10 @@ func SealTree(indexDir string, dek []byte) error {
 	if err != nil {
 		return err
 	}
+	if verifyErr := verifyArchiveFn(staged.Path(), dek); verifyErr != nil {
+		staged.Abort()
+		return fmt.Errorf("vault: staged archive verification failed: %w", verifyErr)
+	}
 	if writeErr := atomicfile.WritePending(pendingPath, []byte("1\n")); writeErr != nil {
 		staged.Abort()
 		return writeErr
@@ -472,6 +475,18 @@ func finishWipePlaintextStore(base, pendingPath string) error {
 	return nil
 }
 
+var verifyArchiveFn = verifyArchive
+
+func validateArchiveEntrySize(name string, size, archSize int64) error {
+	if size < 0 {
+		return fmt.Errorf("vault archive entry %q has negative size (%d)", name, size)
+	}
+	if archSize >= 0 && size > archSize {
+		return fmt.Errorf("vault archive entry %q exceeds archive size (%d > %d)", name, size, archSize)
+	}
+	return nil
+}
+
 func verifyArchive(archPath string, dek []byte) error {
 	return walkArchive(archPath, dek, nil, func(_ string, size int64, r io.Reader) error {
 		_, err := io.CopyN(io.Discard, r, size)
@@ -485,6 +500,11 @@ func walkArchive(archPath string, dek []byte, onDir func(rel string) error, onFi
 		return err
 	}
 	defer func() { _ = f.Close() }()
+	fi, statErr := f.Stat()
+	if statErr != nil {
+		return statErr
+	}
+	archSize := fi.Size()
 	cr, err := newChunkReader(f, dek)
 	if err != nil {
 		return err
@@ -521,8 +541,8 @@ func walkArchive(archPath string, dek []byte, onDir func(rel string) error, onFi
 				}
 			}
 		case tar.TypeReg:
-			if hdr.Size < 0 || hdr.Size > maxArchiveFileBytes {
-				return fmt.Errorf("vault archive entry %q exceeds size limit (%d)", hdr.Name, hdr.Size)
+			if szErr := validateArchiveEntrySize(hdr.Name, hdr.Size, archSize); szErr != nil {
+				return szErr
 			}
 			if fileErr := onFile(rel, hdr.Size, tr); fileErr != nil {
 				return fileErr
@@ -785,16 +805,50 @@ func shredFile(path string) {
 	_ = os.Remove(path)
 }
 
+// LockNotesFile acquires an exclusive advisory lock beside notesPath so
+// concurrent appends and vault encryption rewrites serialize cleanly.
+func LockNotesFile(notesPath string) (func(), error) {
+	if mkErr := os.MkdirAll(filepath.Dir(notesPath), 0o700); mkErr != nil {
+		return nil, mkErr
+	}
+	lockPath := notesPath + ".lock"
+	for attempt := range 50 {
+		unlock, ok, busy := atomicfile.TakeAdvisoryLock(lockPath, true)
+		if ok {
+			return unlock, nil
+		}
+		if !busy {
+			return nil, fmt.Errorf("vault: cannot open notes lock %s", lockPath)
+		}
+		if attempt < 49 {
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
+	return nil, fmt.Errorf("vault: timed out waiting for notes lock %s", lockPath)
+}
+
 func encryptExistingNotes(dek []byte) error {
 	path := NotesPath()
+	if _, statErr := os.Stat(path); statErr != nil {
+		if errors.Is(statErr, fs.ErrNotExist) {
+			return nil
+		}
+		return statErr
+	}
+	unlock, lockErr := LockNotesFile(path)
+	if lockErr != nil {
+		return lockErr
+	}
+	defer unlock()
 	b, err := os.ReadFile(path)
 	if err != nil {
-		if os.IsNotExist(err) {
+		if errors.Is(err, fs.ErrNotExist) {
 			return nil
 		}
 		return err
 	}
 	var out bytes.Buffer
+	changed := false
 	sc := bufio.NewScanner(bytes.NewReader(b))
 	sc.Buffer(make([]byte, 0, 64<<10), 4<<20)
 	for sc.Scan() {
@@ -807,17 +861,21 @@ func encryptExistingNotes(dek []byte) error {
 			out.WriteByte('\n')
 			continue
 		}
-		enc, err := SealNoteLine(dek, line)
-		if err != nil {
-			return err
+		enc, sealErr := SealNoteLine(dek, line)
+		if sealErr != nil {
+			return sealErr
 		}
 		out.WriteString(enc)
 		out.WriteByte('\n')
+		changed = true
 	}
-	if err := sc.Err(); err != nil {
-		return err
+	if scErr := sc.Err(); scErr != nil {
+		return scErr
 	}
-	return atomicfile.Write(path, out.Bytes(), 0o600)
+	if !changed {
+		return nil
+	}
+	return atomicfile.WriteSync(path, out.Bytes(), 0o600)
 }
 
 func encryptExistingSnapshots(indexDir string, dek []byte) error {

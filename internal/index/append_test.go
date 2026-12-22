@@ -922,6 +922,9 @@ func TestASwapParksPastACopyAReaderHolds(t *testing.T) {
 		if err := os.MkdirAll(d, 0o700); err != nil {
 			t.Fatal(err)
 		}
+		if err := stampIndexOwner(d); err != nil {
+			t.Fatal(err)
+		}
 		if err := os.WriteFile(filepath.Join(d, "id"), []byte(filepath.Base(d)), 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -1055,7 +1058,9 @@ func TestFinishingAScrubRestampsTheSidecarsAKilledPassLeft(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	restamp(filepath.Join(inc, recordOffsetsFile), after, pre)
+	if rErr := restamp(filepath.Join(inc, recordOffsetsFile), after, pre); rErr != nil {
+		t.Fatal(rErr)
+	}
 	if err = markScrubPending(inc); err != nil {
 		t.Fatal(err)
 	}

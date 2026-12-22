@@ -2,6 +2,7 @@ package vault
 
 import (
 	"crypto/rand"
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -183,4 +184,52 @@ func TestSealAndOpenTreeInterruptedStepsAndSharedGroup(t *testing.T) {
 			}
 		}
 	})
+}
+
+func TestValidateArchiveEntrySizeAllowsLargeEntryBoundedByArchive(t *testing.T) {
+	const overOldCap = int64(600 << 20)
+	if err := validateArchiveEntrySize("records.bin", overOldCap, overOldCap+1024); err != nil {
+		t.Fatalf("expected entry within archive size to pass: %v", err)
+	}
+	if err := validateArchiveEntrySize("records.bin", overOldCap+1024, overOldCap); err == nil {
+		t.Fatal("expected entry larger than archive size to fail")
+	}
+	if err := validateArchiveEntrySize("records.bin", -1, 1024); err == nil {
+		t.Fatal("expected negative entry size to fail")
+	}
+}
+
+func TestSealTreeVerificationFailureLeavesPlaintextIntact(t *testing.T) {
+	indexDir, _ := withTestVaultEnv(t)
+	ClearCache()
+	t.Cleanup(ClearCache)
+
+	wantRecords, wantSidecar, _ := seedPlaintextStoreForFaultTest(t, indexDir)
+	dek := make([]byte, 32)
+	if _, err := rand.Read(dek); err != nil {
+		t.Fatal(err)
+	}
+	defer clear(dek)
+
+	oldVerify := verifyArchiveFn
+	verifyArchiveFn = func(_ string, _ []byte) error {
+		return errors.New("injected verify failure")
+	}
+	t.Cleanup(func() { verifyArchiveFn = oldVerify })
+
+	if err := SealTree(indexDir, dek); err == nil {
+		t.Fatal("SealTree succeeded despite staged archive verification failure")
+	}
+	if _, err := os.Stat(ArchivePath(indexDir)); !os.IsNotExist(err) {
+		t.Fatalf("archive should not exist after failed verification, stat err = %v", err)
+	}
+	if _, err := os.Stat(sealPendingPath(indexDir)); !os.IsNotExist(err) {
+		t.Fatalf("pending marker should not exist after failed verification, stat err = %v", err)
+	}
+	if got, err := os.ReadFile(filepath.Join(indexDir, "records.bin")); err != nil || string(got) != wantRecords {
+		t.Fatalf("records.bin = %q (%v), want %q", got, err, wantRecords)
+	}
+	if got, err := os.ReadFile(indexDir + ".injections.jsonl"); err != nil || string(got) != wantSidecar {
+		t.Fatalf("sidecar = %q (%v), want %q", got, err, wantSidecar)
+	}
 }

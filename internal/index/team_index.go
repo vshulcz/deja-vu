@@ -126,21 +126,25 @@ func teamIndexLockTarget(dir string) string {
 	return filepath.Join(team.StateDir("team-index"), hex.EncodeToString(sum[:8]))
 }
 
-func lockTeamIndex(dir string) func() {
+func lockTeamIndex(dir string) (func(), error) {
 	cleanDir := filepath.Clean(dir)
 	val, _ := teamIndexProcLocks.LoadOrStore(cleanDir, &sync.Mutex{})
 	mu, ok := val.(*sync.Mutex)
 	if !ok {
-		return func() {}
+		return nil, fmt.Errorf("team index lock entry for %s has unexpected type %T", cleanDir, val)
 	}
 	mu.Lock()
-	unlockDir, lockErr := lockDir(teamIndexLockTarget(cleanDir))
+	unlockFile, lockErr := lockDir(teamIndexLockTarget(cleanDir))
+	if lockErr != nil {
+		mu.Unlock()
+		return nil, lockErr
+	}
 	return func() {
-		if lockErr == nil && unlockDir != nil {
-			unlockDir()
+		if unlockFile != nil {
+			unlockFile()
 		}
 		mu.Unlock()
-	}
+	}, nil
 }
 
 func validateTeamManifest(localDir, teamID string) error {
@@ -168,9 +172,18 @@ func resolveTeamRepoKey(ctx context.Context, repoDir, localDir, teamID string) (
 
 // EnsureTeamIndexAt behaves like EnsureTeamIndex with an explicit evaluation clock.
 func EnsureTeamIndexAt(dir string, force bool, now time.Time) error {
+	return ensureTeamIndexAt(dir, force, now, false)
+}
+
+func ensureTeamIndexLocked(dir string, force bool) error {
+	return ensureTeamIndexAt(dir, force, time.Now().UTC(), true)
+}
+
+func ensureTeamIndexAt(dir string, force bool, now time.Time, holdsIndexLock bool) error {
 	if dir == "" {
 		dir = DefaultDir()
 	}
+	dir = filepath.Clean(dir)
 	if err := ensureTeamVaultUnlocked(dir); err != nil {
 		return err
 	}
@@ -196,7 +209,17 @@ func EnsureTeamIndexAt(dir string, force bool, now time.Time) error {
 		}
 	}
 
-	unlock := lockTeamIndex(dir)
+	if !holdsIndexLock {
+		unlockIdx, idxErr := lockDir(dir)
+		if idxErr != nil {
+			return idxErr
+		}
+		defer unlockIdx()
+	}
+	unlock, lockErr := lockTeamIndex(dir)
+	if lockErr != nil {
+		return lockErr
+	}
 	defer unlock()
 
 	lockedCfg, cfgErr := team.LoadTeamsConfig()

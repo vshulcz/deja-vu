@@ -1,11 +1,14 @@
 package index
 
 import (
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -14,6 +17,7 @@ import (
 	"github.com/vshulcz/deja-vu/internal/evidence"
 	"github.com/vshulcz/deja-vu/internal/model"
 	"github.com/vshulcz/deja-vu/internal/sources"
+	"github.com/vshulcz/deja-vu/internal/vault"
 )
 
 // keepOrphanFiles marks the deleted transcripts this build still writes from
@@ -162,31 +166,63 @@ func mineRebuildSidecars(tmp string, ss []model.Session, m Manifest, keptSource 
 
 // importedSessions preserves sync-imported data across full rebuilds: records
 // with SourcePath deja-sync-import exist only in the index, not in any source.
-func importedSessions(dir string) importedState {
+func importedSessions(dir string) (importedState, error) {
 	var out importedState
+	_, impStatErr := os.Stat(filepath.Join(dir, importedFile))
+	if impStatErr != nil && !errors.Is(impStatErr, fs.ErrNotExist) {
+		return out, impStatErr
+	}
+	hasImportedSidecar := impStatErr == nil
 	m, err := readManifest(dir)
+	if errors.Is(err, fs.ErrNotExist) && !hasImportedSidecar {
+		return out, nil
+	}
 	if err != nil {
-		return out
+		if hasImportedSidecar || errors.Is(err, vault.ErrLocked) || errors.Is(err, vault.ErrKeyUnavailable) || os.IsPermission(err) {
+			return out, err
+		}
+		var core manifestCore
+		if readGob(filepath.Join(dir, "manifest.gob"), &core) == nil {
+			_, hasSyncFile := core.Files[syncImportPath]
+			if len(core.ImportedRecords) > 0 || len(core.ExportWatermarks) > 0 || len(core.ExportBoundary) > 0 ||
+				hasSyncFile || slices.Contains(core.RecordStrings, syncImportPath) {
+				return out, err
+			}
+		}
+		return out, nil
 	}
 	out.watermarks = m.ExportWatermarks
 	out.boundary = m.ExportBoundary
-	if len(m.ImportedRecords) > 0 {
-		if dedupe, rerr := readImportedRecords(dir, m.ImportedRecords); rerr == nil {
-			out.dedupe = dedupe
-		} else {
-			out.dedupe = m.ImportedRecords
+	if hasImportedSidecar || len(m.ImportedRecords) > 0 {
+		dedupe, rerr := readImportedRecords(dir, m.ImportedRecords)
+		if rerr != nil {
+			return out, rerr
+		}
+		out.dedupe = dedupe
+	}
+	hasSyncImportMeta := false
+	for _, meta := range m.Sessions {
+		if meta.Path == syncImportPath {
+			hasSyncImportMeta = true
+			break
 		}
 	}
+	_, hasSyncFile := m.Files[syncImportPath]
+	needsRecordScan := hasImportedSidecar || len(m.ImportedRecords) > 0 || hasSyncImportMeta ||
+		hasSyncFile || slices.Contains(m.RecordStrings, syncImportPath)
+	if !needsRecordScan {
+		return out, nil
+	}
 	by := map[string]*model.Session{}
-	_ = eachRecord(filepath.Join(dir, "records.bin"), tablesFromManifest(m), func(r Record) {
+	scanErr := eachRecordStrict(filepath.Join(dir, "records.bin"), m.RecordsSize, tablesFromManifest(m), func(r Record) error {
 		if r.SourcePath != syncImportPath {
-			return
+			return nil
 		}
 		s := by[r.Key]
 		if s == nil {
 			meta, ok := m.Sessions[r.Key]
 			if !ok {
-				return
+				return nil
 			}
 			cp := sessionFromMeta(meta)
 			cp.Path = syncImportPath
@@ -195,11 +231,15 @@ func importedSessions(dir string) importedState {
 			by[r.Key] = s
 		}
 		s.Messages = append(s.Messages, model.Message{Role: r.Role, Text: carriedText(s.Harness, r.Role, r.Text), Time: r.Time, Branch: r.Branch})
+		return nil
 	})
+	if scanErr != nil {
+		return out, scanErr
+	}
 	for _, sess := range by {
 		out.sessions = append(out.sessions, *sess)
 	}
-	return out
+	return out, nil
 }
 
 // orphanState is what a full rebuild has to carry: sessions whose transcript
@@ -245,11 +285,47 @@ type orphanState struct {
 // The rule is the incremental pass's: a file gone while the store directory
 // around it is still there is the cleanup, and a tree gone whole is an
 // uninstall or a disk that is not mounted, which is dropped as before.
-func orphanedSessions(dir, harness string, files map[string]FileState) orphanState {
+func canonicalStoreHarness(path string) string {
+	name := harnessForPath(path)
+	if store := sources.HarnessForKind(name); store != "" {
+		return store
+	}
+	return name
+}
+
+func orphanManifestReadErr(dir, harness string, files map[string]FileState, readErr error) error {
+	if errors.Is(readErr, vault.ErrLocked) || errors.Is(readErr, vault.ErrKeyUnavailable) || os.IsPermission(readErr) {
+		return readErr
+	}
+	var core manifestCore
+	if readGob(filepath.Join(dir, "manifest.gob"), &core) != nil {
+		return nil
+	}
+	for p := range core.Files {
+		if p == syncImportPath {
+			continue
+		}
+		if _, ok := files[p]; ok {
+			continue
+		}
+		if harness != "" && canonicalStoreHarness(p) != harness {
+			continue
+		}
+		if _, statErr := os.Lstat(p); errors.Is(statErr, fs.ErrNotExist) && deletedFromLiveStore(p) {
+			return readErr
+		}
+	}
+	return nil
+}
+
+func orphanedSessions(dir, harness string, files map[string]FileState) (orphanState, error) {
 	out := orphanState{files: map[string]FileState{}, rows: map[string]SessionMeta{}}
 	m, err := readManifest(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return out, nil
+	}
 	if err != nil {
-		return out
+		return out, orphanManifestReadErr(dir, harness, files, err)
 	}
 	out.dated = m.KeptDated
 	out.current = m.Version == version
@@ -267,16 +343,10 @@ func orphanedSessions(dir, harness string, files map[string]FileState) orphanSta
 		if _, ok := files[p]; ok {
 			continue
 		}
-		if harness != "" {
-			name := harnessForPath(p)
-			if store := sources.HarnessForKind(name); store != "" {
-				name = store
-			}
-			if name != harness {
-				continue
-			}
+		if harness != "" && canonicalStoreHarness(p) != harness {
+			continue
 		}
-		if _, err := os.Lstat(p); err == nil {
+		if _, statErr := os.Lstat(p); statErr == nil {
 			continue // on disk after all, just not in this pass's set
 		}
 		// Renamed or moved to another folder: read from where it is now,
@@ -306,7 +376,7 @@ func orphanedSessions(dir, harness string, files map[string]FileState) orphanSta
 		want[p] = true
 	}
 	if len(want) == 0 {
-		return out
+		return out, nil
 	}
 	by := map[string]*model.Session{}
 	seen := map[string]bool{}
@@ -322,7 +392,7 @@ func orphanedSessions(dir, harness string, files map[string]FileState) orphanSta
 		}
 	}
 	n := 0
-	_ = eachRecord(filepath.Join(dir, "records.bin"), tablesFromManifest(m), func(r Record) {
+	collect := func(r Record) {
 		n++
 		if seenAt, ok := out.first[r.Key]; ok {
 			if _, ok := seenAt[r.SourcePath]; !ok {
@@ -368,7 +438,21 @@ func orphanedSessions(dir, harness string, files map[string]FileState) orphanSta
 		if spans[at] {
 			s.Started, s.Updated = widerSpan(s.Started, s.Updated, r.Time, r.Time)
 		}
-	})
+	}
+	if m.Version >= version {
+		scanErr := eachRecordStrict(filepath.Join(dir, "records.bin"), m.RecordsSize, tablesFromManifest(m), func(r Record) error {
+			collect(r)
+			return nil
+		})
+		if scanErr != nil {
+			return out, scanErr
+		}
+	} else {
+		rerr := eachRecord(filepath.Join(dir, "records.bin"), tablesFromManifest(m), collect)
+		if rerr != nil && (errors.Is(rerr, vault.ErrLocked) || errors.Is(rerr, vault.ErrKeyUnavailable) || os.IsPermission(rerr)) {
+			return out, rerr
+		}
+	}
 	for _, key := range sortedKeys(by) {
 		out.sessions = append(out.sessions, *by[key])
 	}
@@ -389,7 +473,7 @@ func orphanedSessions(dir, harness string, files map[string]FileState) orphanSta
 		}
 		out.unreadable++
 	}
-	return out
+	return out, nil
 }
 
 // keepCopyOrder puts the copies of a session that has a kept file in the

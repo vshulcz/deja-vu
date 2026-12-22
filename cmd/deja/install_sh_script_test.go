@@ -605,3 +605,144 @@ func TestInstallShScriptPOSIXShellCompatibility(t *testing.T) {
 		})
 	}
 }
+
+func TestInstallShScriptPreservesExistingTmpDirContents(t *testing.T) {
+	hostArchiveTarget(t)
+	if _, err := exec.LookPath("curl"); err != nil {
+		t.Skip("curl not installed")
+	}
+
+	const tag = "v0.25.6"
+	tarball := buildMockDejaTarball(t, tag)
+
+	for _, tc := range []struct {
+		name            string
+		corruptChecksum bool
+		wantErr         bool
+	}{
+		{name: "success", corruptChecksum: false, wantErr: false},
+		{name: "checksum_failure", corruptChecksum: true, wantErr: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := mockReleaseConfig{
+				latestTag: tag,
+				tags:      map[string][]byte{tag: tarball},
+			}
+			if tc.corruptChecksum {
+				cfg.corruptChecksum = map[string]bool{tag: true}
+			}
+			mock := startMockReleaseServer(t, cfg)
+			callerTmp := t.TempDir()
+			keepPath := filepath.Join(callerTmp, "keep.txt")
+			if err := os.WriteFile(keepPath, []byte("preserve me"), 0o600); err != nil {
+				t.Fatalf("write sentinel: %v", err)
+			}
+			home := t.TempDir()
+			destDir := filepath.Join(home, "bin")
+			out, runErr := runInstallSh(t, "sh", []string{"--version", tag}, map[string]string{
+				"HOME":                      home,
+				"SHELL":                     "/bin/bash",
+				"DEJA_INSTALL_DIR":          destDir,
+				"DEJA_INSTALL_TMPDIR":       callerTmp,
+				"DEJA_INSTALL_BASE_URL":     mock.server.URL,
+				"DEJA_INSTALL_API_BASE_URL": mock.server.URL,
+			})
+			if tc.wantErr && runErr == nil {
+				t.Fatalf("expected failure, got success:\n%s", out)
+			}
+			if !tc.wantErr && runErr != nil {
+				t.Fatalf("install.sh failed: %v\n%s", runErr, out)
+			}
+			got, readErr := os.ReadFile(keepPath)
+			if readErr != nil {
+				t.Fatalf("caller DEJA_INSTALL_TMPDIR sentinel removed: %v", readErr)
+			}
+			if string(got) != "preserve me" {
+				t.Fatalf("sentinel content = %q, want %q", string(got), "preserve me")
+			}
+			entries, err := os.ReadDir(callerTmp)
+			if err != nil {
+				t.Fatalf("read caller tmpdir: %v", err)
+			}
+			for _, e := range entries {
+				if strings.HasPrefix(e.Name(), "deja-install.") {
+					t.Fatalf("leftover staging directory %q in caller tmpdir", e.Name())
+				}
+			}
+		})
+	}
+}
+
+func TestInstallShScriptEscapesShellMetacharactersInRCLine(t *testing.T) {
+	hostArchiveTarget(t)
+	if _, err := exec.LookPath("curl"); err != nil {
+		t.Skip("curl not installed")
+	}
+
+	const tag = "v0.25.6"
+	mock := startMockReleaseServer(t, mockReleaseConfig{
+		latestTag: tag,
+		tags:      map[string][]byte{tag: buildMockDejaTarball(t, tag)},
+	})
+
+	cases := []struct {
+		name     string
+		shellEnv string
+		wantRC   func(home string) string
+		wantLine func(escaped string) string
+		verifySh bool
+	}{
+		{
+			name:     "bash",
+			shellEnv: "/bin/bash",
+			wantRC:   func(home string) string { return filepath.Join(home, ".bashrc") },
+			wantLine: func(escaped string) string { return `export PATH="` + escaped + `:$PATH"` },
+			verifySh: true,
+		},
+		{
+			name:     "fish",
+			shellEnv: "/usr/bin/fish",
+			wantRC:   func(home string) string { return filepath.Join(home, ".config", "fish", "config.fish") },
+			wantLine: func(escaped string) string { return `fish_add_path "` + escaped + `"` },
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			home := t.TempDir()
+			destDir := filepath.Join(home, "custom $bin")
+			escaped := strings.ReplaceAll(destDir, "$", `\$`)
+			out, err := runInstallSh(t, "sh", []string{"--yes", "--version", tag}, map[string]string{
+				"HOME":                      home,
+				"SHELL":                     tc.shellEnv,
+				"DEJA_INSTALL_DIR":          destDir,
+				"DEJA_INSTALL_TMPDIR":       filepath.Join(t.TempDir(), "stage"),
+				"DEJA_INSTALL_BASE_URL":     mock.server.URL,
+				"DEJA_INSTALL_API_BASE_URL": mock.server.URL,
+			})
+			if err != nil {
+				t.Fatalf("install.sh failed: %v\n%s", err, out)
+			}
+			rcPath := tc.wantRC(home)
+			raw, readErr := os.ReadFile(rcPath)
+			if readErr != nil {
+				t.Fatalf("read %s: %v", rcPath, readErr)
+			}
+			wantLine := tc.wantLine(escaped)
+			if !strings.Contains(string(raw), wantLine) {
+				t.Fatalf("rc file %s = %q, want line containing %q", rcPath, string(raw), wantLine)
+			}
+			if tc.verifySh {
+				cmd := exec.CommandContext(t.Context(), "sh", "-c", `. "$1"; printf "%s" "$PATH"`, "sh", rcPath)
+				cmd.Env = []string{"PATH=/usr/bin:/bin", "HOME=" + home}
+				pathOut, pathErr := cmd.CombinedOutput()
+				if pathErr != nil {
+					t.Fatalf("source %s: %v\n%s", rcPath, pathErr, pathOut)
+				}
+				if !strings.Contains(string(pathOut), destDir) {
+					t.Fatalf("sourced PATH = %q, want literal %q", string(pathOut), destDir)
+				}
+			}
+		})
+	}
+}
