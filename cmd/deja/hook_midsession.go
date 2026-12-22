@@ -11,6 +11,7 @@ import (
 	"github.com/vshulcz/deja-vu/internal/digest"
 	"github.com/vshulcz/deja-vu/internal/hookengine"
 	"github.com/vshulcz/deja-vu/internal/index"
+	"github.com/vshulcz/deja-vu/internal/model"
 	"github.com/vshulcz/deja-vu/internal/sources"
 	"github.com/vshulcz/deja-vu/internal/utf8cut"
 )
@@ -170,28 +171,44 @@ func activeMidSessionRules(dir, cwd, sessionID string, limit int) []string {
 	return out
 }
 
-func activeMidSessionGoalAndRules(dir, cwd, sessionID, transcriptPath string) (string, []string) {
-	state, found, err := index.Compaction(dir, sessionID, cwd)
-	if err == nil && found {
-		goal := strings.TrimSpace(state.Data.Objective.Text)
-		if goal == "" {
-			goal = strings.TrimSpace(state.Data.Goal.Text)
+func lookupMidSessionCompaction(dir, cwd, ws, sessionID string) (string, []string, bool) {
+	for _, candidateWS := range []string{ws, cwd} {
+		if candidateWS == "" {
+			continue
 		}
-		var rules []string
-		for _, r := range state.Data.Rules {
-			if norm := strings.Join(strings.Fields(strings.TrimSpace(r.Text)), " "); norm != "" && !isMalformedStandingRuleText(norm) {
-				rules = append(rules, norm)
-				if len(rules) >= 2 {
-					break
-				}
+		state, found, err := index.Compaction(dir, sessionID, candidateWS)
+		if err == nil && found {
+			goal, rules := midSessionContextGoalAndRules(state.Data)
+			if goal != "" || len(rules) > 0 {
+				return goal, rules, true
 			}
 		}
-		if goal != "" || len(rules) > 0 {
-			return strings.Join(strings.Fields(goal), " "), rules
+		if candidateWS == cwd {
+			break
 		}
+	}
+	return "", nil, false
+}
+
+func activeMidSessionGoalAndRules(dir, cwd, sessionID, transcriptPath string) (string, []string) {
+	ws := compactionWorkspace(cwd)
+	if goal, rules, ok := lookupMidSessionCompaction(dir, cwd, ws, sessionID); ok {
+		return goal, rules
 	}
 	transcriptPath = strings.TrimSpace(transcriptPath)
 	if transcriptPath == "" {
+		return "", nil
+	}
+	if msgs, ok := sources.ReadLiveTranscriptTailMessages("", transcriptPath, sessionID); ok && len(msgs) > 0 {
+		ctx := digest.ExtractCompactionContext(model.Session{
+			ID:       sessionID,
+			Messages: msgs,
+		}, digest.ExtractOptions{
+			Workspace: ws,
+		})
+		return midSessionContextGoalAndRules(ctx)
+	}
+	if fi, err := os.Stat(transcriptPath); err != nil || fi.IsDir() || fi.Size() > midSessionTailProbeBytes {
 		return "", nil
 	}
 	tr, trErr := sources.ReadCompactionTranscript(transcriptPath, sessionID)
@@ -199,9 +216,13 @@ func activeMidSessionGoalAndRules(dir, cwd, sessionID, transcriptPath string) (s
 		return "", nil
 	}
 	ctx := digest.ExtractCompactionContext(tr.Session, digest.ExtractOptions{
-		Workspace:        compactionWorkspace(cwd),
+		Workspace:        ws,
 		SkipHeadMessages: tr.SkipHeadMessages,
 	})
+	return midSessionContextGoalAndRules(ctx)
+}
+
+func midSessionContextGoalAndRules(ctx model.CompactionContext) (string, []string) {
 	goal := strings.TrimSpace(ctx.Objective.Text)
 	if goal == "" {
 		goal = strings.TrimSpace(ctx.Goal.Text)

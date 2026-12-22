@@ -207,6 +207,9 @@ func TestHookPromptLargeRolloutFastWithAndWithoutTranscriptPath(t *testing.T) {
 			if elapsed := time.Since(startRun); elapsed > 2*time.Second {
 				t.Fatalf("runHookPrompt(%s) took %v, expected bounded fast path", tc.name, elapsed)
 			}
+			if strings.Contains(out.String(), "legacy-alpha-flag") {
+				t.Fatalf("runHookPrompt(%s) leaked old 2 MiB rule outside 256 KiB live tail:\n%s", tc.name, out.String())
+			}
 		})
 	}
 }

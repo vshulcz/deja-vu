@@ -275,16 +275,6 @@ type orphanState struct {
 	first map[string]map[string]int
 }
 
-// orphanedSessions preserves sessions the client's own housekeeping deleted.
-// The incremental pass keeps them by never re-reading the file (#2970); a full
-// rebuild reads the sources and writes what it read, so it wrote the store
-// without them — 6 of 8 sessions gone on a store where the transcripts had
-// been cleaned up, and a rebuild runs on a content-version bump, a changed
-// exclude list and a damaged index, not only on `deja index --rebuild` (#3529).
-//
-// The rule is the incremental pass's: a file gone while the store directory
-// around it is still there is the cleanup, and a tree gone whole is an
-// uninstall or a disk that is not mounted, which is dropped as before.
 func canonicalStoreHarness(path string) string {
 	name := harnessForPath(path)
 	if store := sources.HarnessForKind(name); store != "" {
@@ -293,13 +283,10 @@ func canonicalStoreHarness(path string) string {
 	return name
 }
 
-func orphanManifestReadErr(dir, harness string, files map[string]FileState, readErr error) error {
-	if errors.Is(readErr, vault.ErrLocked) || errors.Is(readErr, vault.ErrKeyUnavailable) || os.IsPermission(readErr) {
-		return readErr
-	}
+func hasDeletedOrphanInCore(dir, harness string, files map[string]FileState) bool {
 	var core manifestCore
 	if readGob(filepath.Join(dir, "manifest.gob"), &core) != nil {
-		return nil
+		return false
 	}
 	for p := range core.Files {
 		if p == syncImportPath {
@@ -312,12 +299,32 @@ func orphanManifestReadErr(dir, harness string, files map[string]FileState, read
 			continue
 		}
 		if _, statErr := os.Lstat(p); errors.Is(statErr, fs.ErrNotExist) && deletedFromLiveStore(p) {
-			return readErr
+			return true
 		}
+	}
+	return false
+}
+
+func orphanManifestReadErr(dir, harness string, files map[string]FileState, readErr error) error {
+	if errors.Is(readErr, vault.ErrLocked) || errors.Is(readErr, vault.ErrKeyUnavailable) || os.IsPermission(readErr) {
+		return readErr
+	}
+	if hasDeletedOrphanInCore(dir, harness, files) {
+		return readErr
 	}
 	return nil
 }
 
+// orphanedSessions preserves sessions the client's own housekeeping deleted.
+// The incremental pass keeps them by never re-reading the file (#2970); a full
+// rebuild reads the sources and writes what it read, so it wrote the store
+// without them — 6 of 8 sessions gone on a store where the transcripts had
+// been cleaned up, and a rebuild runs on a content-version bump, a changed
+// exclude list and a damaged index, not only on `deja index --rebuild` (#3529).
+//
+// The rule is the incremental pass's: a file gone while the store directory
+// around it is still there is the cleanup, and a tree gone whole is an
+// uninstall or a disk that is not mounted, which is dropped as before.
 func orphanedSessions(dir, harness string, files map[string]FileState) (orphanState, error) {
 	out := orphanState{files: map[string]FileState{}, rows: map[string]SessionMeta{}}
 	m, err := readManifest(dir)
