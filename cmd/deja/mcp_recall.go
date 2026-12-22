@@ -709,6 +709,7 @@ func recallFinishRankedIn(dir, q string, limit, offset, budget int, r rankedReca
 	attachLifecycles(dir, hits)
 	twins := twinSessionsFor(dir)
 	demoted := demoteRejected(hits)
+	applyExperienceSupersession(dir, q, hits)
 	if offset > 0 {
 		// Past the read hits too: the total counts sessions ranking never
 		// read, and filters can leave fewer hits than the pool held.

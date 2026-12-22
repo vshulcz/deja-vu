@@ -20,6 +20,7 @@ func RedactCompactionContext(c model.CompactionContext) model.CompactionContext 
 	c.Tests = append([]model.ContextTest(nil), c.Tests...)
 	c.Gaps = append([]model.ContextOpenItem(nil), c.Gaps...)
 	c.Conflicts = append([]model.ContextOpenItem(nil), c.Conflicts...)
+	c.Checkpoint = append([]model.ContextCheckpoint(nil), c.Checkpoint...)
 	c.Sources = append([]model.ContextRef(nil), c.Sources...)
 	c.Carry = append([]model.ContextCarry(nil), c.Carry...)
 	c.Rules = append([]model.ContextFact(nil), c.Rules...)
@@ -61,6 +62,12 @@ func RedactCompactionContext(c model.CompactionContext) model.CompactionContext 
 	for i := range c.Conflicts {
 		c.Conflicts[i].Text = limitContextText(redactContextText(c.Conflicts[i].Text), contextFactBytes)
 		c.Conflicts[i].Provenance = redactContextRef(c.Conflicts[i].Provenance)
+	}
+	for i := range c.Checkpoint {
+		c.Checkpoint[i].Status = limitContextText(c.Checkpoint[i].Status, 16)
+		c.Checkpoint[i].Text = limitContextText(redactContextText(c.Checkpoint[i].Text), contextFactBytes)
+		c.Checkpoint[i].Evidence = limitContextText(redactContextText(c.Checkpoint[i].Evidence), contextFactBytes)
+		c.Checkpoint[i].Provenance = redactContextRef(c.Checkpoint[i].Provenance)
 	}
 	for i := range c.Sources {
 		c.Sources[i] = redactContextRef(c.Sources[i])
@@ -118,6 +125,9 @@ func rebuildSources(c *model.CompactionContext) {
 	for _, item := range c.Conflicts {
 		add(item.Provenance)
 	}
+	for _, cp := range c.Checkpoint {
+		add(cp.Provenance)
+	}
 }
 
 func boundCompactionContext(c model.CompactionContext) model.CompactionContext {
@@ -138,6 +148,8 @@ func boundCompactionContext(c model.CompactionContext) model.CompactionContext {
 			c.Tests = c.Tests[1:]
 		case len(c.Modified) > 0:
 			c.Modified = c.Modified[1:]
+		case len(c.Checkpoint) > 0:
+			c.Checkpoint = c.Checkpoint[:len(c.Checkpoint)-1]
 		case len(c.Conclusions) > 0:
 			c.Conclusions = c.Conclusions[1:]
 		case len(c.DeadEnds) > 0:
@@ -229,6 +241,7 @@ func renderContext(c model.CompactionContext, byteBudget int, header string, com
 	}
 	addOpenSection(&b, &omittedAny, limit, "Explicit gaps", c.Gaps)
 	addOpenSection(&b, &omittedAny, limit, "Explicit conflicts", c.Conflicts)
+	addCheckpointSection(&b, &omittedAny, limit, c.Checkpoint)
 	addFactSection(&b, &omittedAny, limit, "Rejected / dead ends in this session", c.DeadEnds)
 	// Conclusions before the command list, for the reason boundCompactionContext
 	// drops the list first: the render budget cuts from the bottom, so whatever
@@ -293,6 +306,36 @@ func renderFreshness(f model.RepositoryFreshness) string {
 // shortHead is a commit an agent can pass to git, without the rest of the hash.
 func shortHead(head string) string {
 	return UTF8SafeCut(head, 12)
+}
+
+func addCheckpointSection(b *strings.Builder, omitted *bool, limit int, items []model.ContextCheckpoint) {
+	if len(items) == 0 {
+		return
+	}
+	if b.Len()+len("\nTask checkpoint\n") > limit {
+		*omitted = true
+		return
+	}
+	b.WriteString("\nTask checkpoint\n")
+	for _, cp := range items {
+		label := "Open"
+		switch cp.Status {
+		case "verified":
+			label = "Verified done"
+		case "in_flight":
+			label = "In flight"
+		}
+		line := "- " + label + ": " + cp.Text
+		if cp.Evidence != "" {
+			line += " (" + cp.Evidence + ")"
+		}
+		line += provenanceSuffix(cp.Provenance) + "\n"
+		if b.Len()+len(line) > limit {
+			*omitted = true
+			return
+		}
+		b.WriteString(line)
+	}
 }
 
 func addOpenSection(b *strings.Builder, omitted *bool, limit int, title string, items []model.ContextOpenItem) {

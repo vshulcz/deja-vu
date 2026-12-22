@@ -1751,12 +1751,26 @@ const recallCodeDiffMax = 240
 // recallCodeChangedLines returns a compact diff excerpt from the first file edit
 // whose removed or added code matches one of the query's terms.
 func recallCodeChangedLines(s model.Session, q string) []string {
+	return recallCodeChangedLinesBounded(s, q, false)
+}
+
+func recallCodeChangedLinesBounded(s model.Session, q string, episodeOnly bool) []string {
 	terms := changeQueryTerms(q)
 	if len(terms) == 0 {
 		return nil
 	}
+	var epPaths []string
+	if episodeOnly {
+		epPaths = index.TouchedFromMessages(s.Messages)
+		if len(epPaths) == 0 {
+			return nil
+		}
+	}
 	cs := rankChangesForQuery(sessionChanges(s), q)
 	for _, c := range cs {
+		if episodeOnly && !changeMatchesPaths(c.Path, epPaths) {
+			continue
+		}
 		lowOld, lowNew, lowPath := strings.ToLower(c.Old), strings.ToLower(c.New), strings.ToLower(c.Path)
 		matched := false
 		for _, t := range terms {
@@ -1808,6 +1822,28 @@ func recallCodeChangedLines(s model.Session, q string) []string {
 		}
 	}
 	return nil
+}
+
+func changeMatchesPaths(changePath string, epPaths []string) bool {
+	cp := filepath.ToSlash(strings.TrimSpace(changePath))
+	if cp == "" {
+		return false
+	}
+	cBase := filepath.Base(cp)
+	cAbs := filepath.IsAbs(changePath)
+	for _, p := range epPaths {
+		ep := filepath.ToSlash(strings.TrimSpace(p))
+		if ep == "" {
+			continue
+		}
+		if cp == ep || strings.HasSuffix(ep, "/"+cp) || strings.HasSuffix(cp, "/"+ep) {
+			return true
+		}
+		if cAbs != filepath.IsAbs(p) && cBase == filepath.Base(ep) {
+			return true
+		}
+	}
+	return false
 }
 
 // fixEditDiffLines extracts up to 4 compact diff lines (- old / + new) for the

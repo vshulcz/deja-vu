@@ -8,8 +8,10 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/vshulcz/deja-vu/internal/digest"
 	"github.com/vshulcz/deja-vu/internal/hookengine"
 	"github.com/vshulcz/deja-vu/internal/index"
+	"github.com/vshulcz/deja-vu/internal/sources"
 	"github.com/vshulcz/deja-vu/internal/utf8cut"
 )
 
@@ -17,6 +19,7 @@ const (
 	midSessionRefreshBytes      = 256 << 10
 	midSessionRefreshTools      = 90
 	midSessionRefreshFailStreak = 3
+	midSessionThrashThreshold   = 4
 	midSessionRefreshMaxBytes   = 280
 	midSessionTailProbeBytes    = 512 << 10
 )
@@ -45,10 +48,13 @@ func maybeMidSessionRefresh(dir, cwd, sessionID, transcriptPath string, failStre
 		return "", ""
 	}
 	rules := activeMidSessionRules(dir, cwd, sessionID, 2)
-	if len(rules) == 0 && failStreak < midSessionRefreshFailStreak {
+	goal, fallbackRules := activeMidSessionGoalAndRules(dir, cwd, sessionID, transcriptPath)
+	if len(rules) == 0 && len(fallbackRules) > 0 {
+		rules = fallbackRules
+	}
+	if len(rules) == 0 && goal == "" && failStreak < midSessionRefreshFailStreak {
 		return "", ""
 	}
-	goal := activeMidSessionGoal(dir, cwd, sessionID)
 	header := "Active constraints refresh:"
 	if failStreak >= midSessionRefreshFailStreak {
 		header = fmt.Sprintf("Active constraints refresh (fail streak %d):", failStreak)
@@ -69,6 +75,27 @@ func maybeMidSessionRefresh(dir, cwd, sessionID, transcriptPath string, failStre
 		return "", ""
 	}
 	return out, bucket
+}
+
+func midSessionThrashLine(dir, sessionID, cwd, transcriptPath, displayPath string, count int) string {
+	if count < midSessionThrashThreshold || strings.TrimSpace(displayPath) == "" || recallIsOff() || liveRulesDisabled() {
+		return ""
+	}
+	rules := activeMidSessionRules(dir, cwd, sessionID, 2)
+	goal, fallbackRules := activeMidSessionGoalAndRules(dir, cwd, sessionID, transcriptPath)
+	if len(rules) == 0 && len(fallbackRules) > 0 {
+		rules = fallbackRules
+	}
+	lines := []string{
+		fmt.Sprintf("Active constraints refresh (repeated edits (%dx) on %s — re-check constraints before patching again):", count, displayPath),
+	}
+	if goal != "" {
+		lines = append(lines, "- Goal: "+utf8cut.Bytes(goal, 88))
+	}
+	for _, r := range rules {
+		lines = append(lines, "- Rule: "+utf8cut.Bytes(r, 88))
+	}
+	return fitMidSessionRefresh(lines, midSessionRefreshMaxBytes)
 }
 
 func midSessionRefreshBucket(transcriptPath string, failStreak int) string {
@@ -143,16 +170,52 @@ func activeMidSessionRules(dir, cwd, sessionID string, limit int) []string {
 	return out
 }
 
-func activeMidSessionGoal(dir, cwd, sessionID string) string {
+func activeMidSessionGoalAndRules(dir, cwd, sessionID, transcriptPath string) (string, []string) {
 	state, found, err := index.Compaction(dir, sessionID, cwd)
-	if err != nil || !found {
-		return ""
+	if err == nil && found {
+		goal := strings.TrimSpace(state.Data.Objective.Text)
+		if goal == "" {
+			goal = strings.TrimSpace(state.Data.Goal.Text)
+		}
+		var rules []string
+		for _, r := range state.Data.Rules {
+			if norm := strings.Join(strings.Fields(strings.TrimSpace(r.Text)), " "); norm != "" && !isMalformedStandingRuleText(norm) {
+				rules = append(rules, norm)
+				if len(rules) >= 2 {
+					break
+				}
+			}
+		}
+		if goal != "" || len(rules) > 0 {
+			return strings.Join(strings.Fields(goal), " "), rules
+		}
 	}
-	goal := strings.TrimSpace(state.Data.Objective.Text)
+	transcriptPath = strings.TrimSpace(transcriptPath)
+	if transcriptPath == "" {
+		return "", nil
+	}
+	tr, trErr := sources.ReadCompactionTranscript(transcriptPath, sessionID)
+	if trErr != nil || len(tr.Session.Messages) == 0 {
+		return "", nil
+	}
+	ctx := digest.ExtractCompactionContext(tr.Session, digest.ExtractOptions{
+		Workspace:        compactionWorkspace(cwd),
+		SkipHeadMessages: tr.SkipHeadMessages,
+	})
+	goal := strings.TrimSpace(ctx.Objective.Text)
 	if goal == "" {
-		goal = strings.TrimSpace(state.Data.Goal.Text)
+		goal = strings.TrimSpace(ctx.Goal.Text)
 	}
-	return strings.Join(strings.Fields(goal), " ")
+	var rules []string
+	for _, r := range ctx.Rules {
+		if norm := strings.Join(strings.Fields(strings.TrimSpace(r.Text)), " "); norm != "" && !isMalformedStandingRuleText(norm) {
+			rules = append(rules, norm)
+			if len(rules) >= 2 {
+				break
+			}
+		}
+	}
+	return strings.Join(strings.Fields(goal), " "), rules
 }
 
 func fitMidSessionRefresh(lines []string, limit int) string {

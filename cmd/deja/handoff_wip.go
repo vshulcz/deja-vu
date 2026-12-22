@@ -34,24 +34,26 @@ import (
 // zero-valued where absent, the way the fix and friction envelopes are: a
 // missing decision is a real state and "" is not one.
 type wipJSON struct {
-	SchemaVersion int             `json:"schema_version"`
-	Session       string          `json:"session,omitempty"`
-	Harness       string          `json:"harness,omitempty"`
-	Asked         string          `json:"asked,omitempty"`
-	Decision      string          `json:"decision,omitempty"`
-	Files         []string        `json:"files,omitempty"`
-	Command       string          `json:"command,omitempty"`
-	Failed        bool            `json:"command_failed,omitempty"`
-	Lines         []string        `json:"lines,omitempty"`
-	TeamCards     []index.TeamHit `json:"team_cards,omitempty"`
+	SchemaVersion int                       `json:"schema_version"`
+	Session       string                    `json:"session,omitempty"`
+	Harness       string                    `json:"harness,omitempty"`
+	Asked         string                    `json:"asked,omitempty"`
+	Decision      string                    `json:"decision,omitempty"`
+	Files         []string                  `json:"files,omitempty"`
+	Command       string                    `json:"command,omitempty"`
+	Failed        bool                      `json:"command_failed,omitempty"`
+	Lines         []string                  `json:"lines,omitempty"`
+	Checkpoint    []model.ContextCheckpoint `json:"checkpoint,omitempty"`
+	TeamCards     []index.TeamHit           `json:"team_cards,omitempty"`
 }
 
 type wipResult struct {
-	Session model.Session
-	Resume  digest.Resume
-	Found   bool
-	Hidden  int
-	Ignored int
+	Session    model.Session
+	Resume     digest.Resume
+	Checkpoint []model.ContextCheckpoint
+	Found      bool
+	Hidden     int
+	Ignored    int
 }
 
 func wipSessionFor(dir, project, harness string) (wipResult, error) {
@@ -118,6 +120,7 @@ func wipSessionFor(dir, project, harness string) (wipResult, error) {
 		if wipFacts(r) >= 2 {
 			res.Session = s
 			res.Resume = r
+			res.Checkpoint = wipCheckpointFor(s)
 			res.Found = true
 			return res, nil
 		}
@@ -128,10 +131,29 @@ func wipSessionFor(dir, project, harness string) (wipResult, error) {
 	if fallback.ID != "" {
 		res.Session = fallback
 		res.Resume = fallbackResume
+		res.Checkpoint = wipCheckpointFor(fallback)
 		res.Found = true
 		return res, nil
 	}
 	return res, nil
+}
+
+func wipCheckpointFor(s model.Session) []model.ContextCheckpoint {
+	ctx := digest.ExtractCompactionContext(s, digest.ExtractOptions{})
+	if len(ctx.Carry) == 0 {
+		ctx.Carry = digest.ExtractCarry(s.Messages, nil)
+	}
+	digest.SyncCheckpointCarry(&ctx)
+	if len(ctx.Checkpoint) == 0 {
+		return nil
+	}
+	out := make([]model.ContextCheckpoint, len(ctx.Checkpoint))
+	for i, cp := range ctx.Checkpoint {
+		cp.Text = search.SafeText(cp.Text)
+		cp.Evidence = search.SafeText(cp.Evidence)
+		out[i] = cp
+	}
+	return out
 }
 
 const (

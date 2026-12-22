@@ -197,6 +197,7 @@ func Handoff(s model.Session, budget int) string {
 	if len(ctx.Carry) == 0 {
 		ctx.Carry = ExtractCarry(whole.Messages, nil)
 	}
+	SyncCheckpointCarry(&ctx)
 	if packet := strings.TrimSpace(RenderHandoffContext(ctx, budget*3/4-len(body))); packet != "" {
 		body += packet
 		if wip := handoffContinuationLines(whole, ctx); wip != "" && len(body)+len(wip)+2 <= budget*3/4 {

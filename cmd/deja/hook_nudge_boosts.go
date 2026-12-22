@@ -183,7 +183,7 @@ var conversationalHistPrefixes = []string{
 	"нужн", "можн", "котор", "следу", "сначал", "наприм", "сесси",
 	"поним", "начал", "изуч", "умн", "магич", "активн", "развив", "тем",
 	"верн", "провер", "тест", "модул", "шаг", "подход", "будем", "будет",
-	"даль", "лучш", "обсуд", "хорош", "понял", "отличн",
+	"даль", "лучш", "обсуд", "хорош", "понял", "отличн", "критик", "проработ",
 }
 
 var metaPlanningENWords = map[string]bool{
@@ -270,7 +270,7 @@ var rePromptSpecAnchor = regexp.MustCompile("(?:" +
 	"\\b[a-z]+_[a-z0-9_]+\\b|" +
 	"\\b[a-z]{2,}[A-Z][A-Za-z0-9]*\\b|" +
 	"\\b[A-Za-z0-9_]+::[A-Za-z0-9_:]+\\b|" +
-	"\\bv?[0-9]{2,}\\b" +
+	"\\b(?:v[0-9]+(?:\\.[0-9]+)*|[0-9]{3,})\\b" +
 	")")
 
 // promptHasDomainSpecificity reports whether a prompt carries at least one
@@ -283,10 +283,22 @@ func promptHasDomainSpecificity(asked string, terms []string) bool {
 		return false
 	}
 	for _, t := range terms {
+		hasAnchorChar, hasDigit, hasLetter := false, false, false
 		for _, r := range t {
-			if r == '_' || r == '.' || r == '/' || r == '-' || (r >= '0' && r <= '9') {
-				return true
+			switch {
+			case r == '_' || r == '.' || r == '/' || r == '-':
+				hasAnchorChar = true
+			case r >= '0' && r <= '9':
+				hasDigit = true
+			case unicode.IsLetter(r):
+				hasLetter = true
 			}
+		}
+		if hasAnchorChar || (hasDigit && hasLetter) || (hasDigit && !hasLetter && len(t) >= 3) {
+			return true
+		}
+		if hasDigit && !hasLetter {
+			continue
 		}
 		if !isConversationalMetaTerm(t) {
 			return true

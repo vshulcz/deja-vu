@@ -13,7 +13,7 @@ import (
 
 const (
 	experienceSidecarFile    = "experience.gob"
-	experienceSidecarVersion = 16
+	experienceSidecarVersion = 17
 	experienceWhyMaxRunes    = 140
 	experienceCardMaxBytes   = 220
 	maxExpSessionMessages    = 1600
@@ -53,6 +53,7 @@ type ExperienceItem struct {
 	ShortID     string         `json:"short_id,omitempty"`
 	Project     string         `json:"project,omitempty"`
 	Sessions    int            `json:"sessions,omitempty"`
+	SessionKeys []string       `json:"-"`
 	Updated     time.Time      `json:"updated,omitzero"`
 }
 
@@ -230,15 +231,79 @@ func sessionChronologyLess(a, b SessionMeta) bool {
 	return a.ID < b.ID
 }
 
-func mergeProjectExperience(recs []sessionExpRecord) []ExperienceItem {
-	type abandonedState struct {
-		item        ExperienceItem
-		abandonedAt int
-		count       int
-		superseded  bool
-		seenSess    map[string]bool
+type expAbandonedState struct {
+	item        ExperienceItem
+	abandonedAt int
+	count       int
+	superseded  bool
+	seenSess    map[string]bool
+}
+
+type expConceptAgg struct {
+	display      string
+	why          string
+	definitional bool
+	files        []string
+	sessionID    string
+	project      string
+	updated      time.Time
+	sessions     map[string]bool
+}
+
+func collectExpConcepts(recs []sessionExpRecord, abandonedBySub map[string]*expAbandonedState) map[string]*expConceptAgg {
+	conceptsBySub := map[string]*expConceptAgg{}
+	for idx, rec := range recs {
+		for _, con := range rec.cache.Concepts {
+			if st, wasAb := abandonedBySub[con.Subject]; wasAb && idx <= st.abandonedAt && !con.Definitional {
+				continue
+			}
+			agg, exists := conceptsBySub[con.Subject]
+			if !exists {
+				agg = &expConceptAgg{sessions: map[string]bool{}}
+				conceptsBySub[con.Subject] = agg
+			}
+			agg.sessions[conceptSessionKey(rec.meta)] = true
+			if con.Definitional {
+				agg.definitional = true
+			}
+			if agg.display == "" || (con.Definitional && agg.display == con.Subject) {
+				agg.display = con.Display
+			}
+			if len(con.Why) > len(agg.why) || (con.Definitional && con.Why != "") {
+				if con.Definitional || agg.why == "" {
+					agg.why = con.Why
+				}
+			}
+			agg.files = mergeUniqueStrings(agg.files, con.Files, 3)
+			if agg.files == nil && len(rec.cache.Touched) > 0 {
+				agg.files = mergeUniqueStrings(agg.files, rec.cache.Touched, 2)
+			}
+			if !rec.meta.Updated.Before(agg.updated) {
+				agg.updated = rec.meta.Updated
+				agg.sessionID = rec.meta.ID
+				agg.project = rec.meta.Project
+			}
+		}
 	}
-	abandonedBySub := map[string]*abandonedState{}
+	return conceptsBySub
+}
+
+func sortedTrueKeys(m map[string]bool) []string {
+	if len(m) == 0 {
+		return nil
+	}
+	keys := make([]string, 0, len(m))
+	for k, ok := range m {
+		if ok {
+			keys = append(keys, k)
+		}
+	}
+	sort.Strings(keys)
+	return keys
+}
+
+func mergeProjectExperience(recs []sessionExpRecord) []ExperienceItem {
+	abandonedBySub := map[string]*expAbandonedState{}
 	type settledState struct {
 		item       ExperienceItem
 		settledAt  int
@@ -258,7 +323,7 @@ func mergeProjectExperience(recs []sessionExpRecord) []ExperienceItem {
 			abandonedInTurn[ab.Subject] = true
 			st, exists := abandonedBySub[ab.Subject]
 			if !exists {
-				st = &abandonedState{seenSess: map[string]bool{}}
+				st = &expAbandonedState{seenSess: map[string]bool{}}
 				abandonedBySub[ab.Subject] = st
 			}
 			st.superseded = false
@@ -332,51 +397,7 @@ func mergeProjectExperience(recs []sessionExpRecord) []ExperienceItem {
 		}
 	}
 
-	type conceptAgg struct {
-		display      string
-		why          string
-		definitional bool
-		files        []string
-		sessionID    string
-		project      string
-		updated      time.Time
-		sessions     map[string]bool
-	}
-	conceptsBySub := map[string]*conceptAgg{}
-
-	for idx, rec := range recs {
-		for _, con := range rec.cache.Concepts {
-			if st, wasAb := abandonedBySub[con.Subject]; wasAb && idx <= st.abandonedAt && !con.Definitional {
-				continue
-			}
-			agg, exists := conceptsBySub[con.Subject]
-			if !exists {
-				agg = &conceptAgg{sessions: map[string]bool{}}
-				conceptsBySub[con.Subject] = agg
-			}
-			agg.sessions[conceptSessionKey(rec.meta)] = true
-			if con.Definitional {
-				agg.definitional = true
-			}
-			if agg.display == "" || (con.Definitional && agg.display == con.Subject) {
-				agg.display = con.Display
-			}
-			if len(con.Why) > len(agg.why) || (con.Definitional && con.Why != "") {
-				if con.Definitional || agg.why == "" {
-					agg.why = con.Why
-				}
-			}
-			agg.files = mergeUniqueStrings(agg.files, con.Files, 3)
-			if agg.files == nil && len(rec.cache.Touched) > 0 {
-				agg.files = mergeUniqueStrings(agg.files, rec.cache.Touched, 2)
-			}
-			if !rec.meta.Updated.Before(agg.updated) {
-				agg.updated = rec.meta.Updated
-				agg.sessionID = rec.meta.ID
-				agg.project = rec.meta.Project
-			}
-		}
-	}
+	conceptsBySub := collectExpConcepts(recs, abandonedBySub)
 
 	var out []ExperienceItem
 	activeAbandoned := map[string]bool{}
@@ -384,6 +405,7 @@ func mergeProjectExperience(recs []sessionExpRecord) []ExperienceItem {
 		if st.superseded {
 			continue
 		}
+		st.item.SessionKeys = sortedTrueKeys(st.seenSess)
 		activeAbandoned[st.item.Subject] = true
 		out = append(out, st.item)
 	}

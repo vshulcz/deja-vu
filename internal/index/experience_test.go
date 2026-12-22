@@ -3071,3 +3071,43 @@ func TestProjectExperienceBoundedDoesNotLeakSameBasenameProject(t *testing.T) {
 		})
 	}
 }
+
+func TestExperienceMinerSkipsGitPlumbingAndStashDrops(t *testing.T) {
+	idxDir := filepath.Join(t.TempDir(), "index.db")
+	t0 := time.Date(2026, 11, 2, 10, 0, 0, 0, time.UTC)
+	s := model.Session{
+		Harness: "claude",
+		ID:      "exp-plumbing-001",
+		Project: "alpha",
+		Started: t0,
+		Updated: t0.Add(15 * time.Minute),
+		Messages: []model.Message{
+			{Role: "user", Text: "clean up workspace and swap store", Time: t0},
+			{Role: "command", Text: "git stash push -m temp\n[exit 0]", Time: t0.Add(30 * time.Second)},
+			{Role: "assistant", Text: "Dropped `stash@{0}` (0123456789abcdef). Also dropped `tag` and removed `temp`.", Time: t0.Add(time.Minute)},
+			{Role: "assistant", Text: "We replaced memcache_v1 with badger_v4 because memcache_v1 stalled on restarts.", Time: t0.Add(2 * time.Minute)},
+		},
+	}
+	writeTestStore(t, idxDir, s)
+	items, _, err := ProjectExperienceBounded(idxDir, []string{"alpha"}, false, 0)
+	if err != nil {
+		t.Fatalf("ProjectExperienceBounded: %v", err)
+	}
+	foundMemcache := false
+	for _, it := range items {
+		if it.Kind != ExperienceAbandoned {
+			continue
+		}
+		switch it.Subject {
+		case "stash", "stash@", "tag", "temp":
+			t.Errorf("unexpected git-plumbing abandoned item: %+v", it)
+		case "memcache_v1":
+			if it.Replacement == "badger_v4" {
+				foundMemcache = true
+			}
+		}
+	}
+	if !foundMemcache {
+		t.Fatalf("expected memcache_v1 -> badger_v4 abandoned item, got %+v", items)
+	}
+}

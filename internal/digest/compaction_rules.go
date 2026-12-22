@@ -122,6 +122,9 @@ func ExtractStandingRules(s model.Session, prev []model.ContextFact) []model.Con
 		out = append(out, f)
 	}
 	for _, f := range prev {
+		if isDejaPacketItem(f.Text) || isHarnessDirectiveLine(f.Text) {
+			continue
+		}
 		add(f)
 	}
 	scanned := 0
@@ -140,7 +143,7 @@ func ExtractStandingRules(s model.Session, prev []model.ContextFact) []model.Con
 		if scanned > standingScanBytes {
 			break
 		}
-		if len(m.Text) > standingTurnMax || IsAgentArtifact(m.Text) {
+		if len(m.Text) > standingTurnMax || IsAgentArtifact(m.Text) || IsCompactionSummary(m.Text) {
 			continue
 		}
 		for _, text := range turnPairRules(prevAssistant, m.Text) {
@@ -199,7 +202,7 @@ func standingLines(text string) []string {
 		}
 		line := strings.TrimSpace(standingItemRE.ReplaceAllString(raw, ""))
 		line = strings.ReplaceAll(line, "**", "")
-		if isDejaPacketItem(line) {
+		if isDejaPacketItem(line) || isHarnessDirectiveLine(line) {
 			continue
 		}
 		hit := slices.ContainsFunc(standingSentences(line), standingRule)
@@ -234,6 +237,31 @@ func isDejaPacketItem(line string) bool {
 		"[recorded] ",
 	} {
 		if strings.HasPrefix(line, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+// isHarnessDirectiveLine rejects system/compaction continuation instructions
+// injected by hosts or summaries so they are never saved as user standing rules.
+func isHarnessDirectiveLine(line string) bool {
+	low := strings.ToLower(strings.TrimSpace(cjkfold.String(line)))
+	for _, marker := range []string{
+		"не повторяй выполненные команды",
+		"не начинай задачу заново",
+		"do not repeat completed commands",
+		"don't repeat completed commands",
+		"do not restart the task",
+		"don't restart the task",
+		"summary of the conversation history",
+		"context_summary",
+		"system_message",
+		"plan review due",
+		"plan mode is off",
+		"plan mode is on",
+	} {
+		if strings.Contains(low, marker) {
 			return true
 		}
 	}

@@ -607,6 +607,7 @@ func loadRecallConclusionSession(dir, q string, h search.Hit, o search.Options) 
 		"edit":               true,
 		"wrote":              true,
 		"command":            true,
+		"files":              true,
 		index.RoleStubOthers: true,
 	}
 	for _, m := range h.Session.Messages {
@@ -650,81 +651,105 @@ func recallConclusionLines(dir, q string, h search.Hit, o search.Options, left i
 	// outer trim is what actually bounds the payload. Left as it is
 	// rather than "corrected" blind; whoever changes it should measure
 	// the same three budgets first (#1319).
-	if left > recallConclusionsMin {
-		// The hit carries only the matching messages, so the decision —
-		// usually worded nothing like the query — is not in it. Read the
-		// whole session for the best hit alone, the same upgrade
-		// recall_context makes for the same reason (#1011).
-		whole := loadRecallConclusionSession(dir, q, h, o)
-		// Not the line already shown as this hit's answer. The answer
-		// under the excerpt and the newest conclusion are usually the
-		// same sentence, and printing it twice charged the agent twice
-		// for one fact — 16% of a small payload — while costing the
-		// conclusions list one of its three slots (#1319).
-		// Ask for as many extra as there are answer lines above: the
-		// drop below can take any of them, and asking for a fixed one
-		// more still showed two where three were available.
-		// Three more than the list can show: the gate below drops the
-		// ones about something else, and asking for exactly three
-		// showed one where three were available.
-		want := 3 + shownAnswers(h.Snippets) + conclusionGateSlack
-		// A long session is read around the passages it was quoted
-		// for, not as a whole: its newest conclusions are about
-		// whatever it did last.
-		src, long := conclusionSource(whole, h.QuotedMessages())
-		cs := withoutShownAnswer(digest.SubstantialConclusions(src, left, want), h.Snippets)
-		cs, aboutIt := conclusionsAboutIt(cs, q, h.Snippets)
-		if long && !aboutIt {
-			// The one-line offer below is the newest thing the
-			// passages' turns settled, which in a long session is
-			// rarely the thing asked about.
-			cs = nil
+	if left <= recallConclusionsMin {
+		return nil
+	}
+	// The hit carries only the matching messages, so the decision —
+	// usually worded nothing like the query — is not in it. Read the
+	// whole session for the best hit alone, the same upgrade
+	// recall_context makes for the same reason (#1011).
+	whole := loadRecallConclusionSession(dir, q, h, o)
+	// Not the line already shown as this hit's answer. The answer
+	// under the excerpt and the newest conclusion are usually the
+	// same sentence, and printing it twice charged the agent twice
+	// for one fact — 16% of a small payload — while costing the
+	// conclusions list one of its three slots (#1319).
+	// Ask for as many extra as there are answer lines above: the
+	// drop below can take any of them, and asking for a fixed one
+	// more still showed two where three were available.
+	// Three more than the list can show: the gate below drops the
+	// ones about something else, and asking for exactly three
+	// showed one where three were available.
+	want := 3 + shownAnswers(h.Snippets) + conclusionGateSlack
+	// A long session is read around the passages it was quoted
+	// for, not as a whole: its newest conclusions are about
+	// whatever it did last.
+	src, long := conclusionSource(whole, h.QuotedMessages())
+	cs := withoutShownAnswer(digest.SubstantialConclusions(src, left, want), h.Snippets)
+	cs, aboutIt := conclusionsAboutIt(cs, q, h.Snippets)
+	if long && !aboutIt {
+		// The one-line offer below is the newest thing the
+		// passages' turns settled, which in a long session is
+		// rarely the thing asked about.
+		cs = nil
+	}
+	if len(cs) > 0 {
+		if len(cs) > 3 {
+			cs = cs[:3]
 		}
+		label := "  what this session concluded:"
+		if !aboutIt {
+			// Nothing it concluded is about the question, and this
+			// is the newest thing it settled instead. Said plainly,
+			// because the label is what an agent reads as the claim.
+			label = "  what this session concluded, about its own work:"
+		}
+		// In their authors' words, and once: a receipt can be a line the
+		// excerpts above already show, or a rule the head already marks.
+		cs = search.EvidenceRewrite(h.Session, dir, cs)
+		cs = slices.DeleteFunc(cs, func(c string) bool {
+			return strings.HasPrefix(c, search.UserRuleLabel) ||
+				slices.ContainsFunc(h.Snippets, func(sn string) bool { return strings.TrimSpace(sn) == strings.TrimSpace(c) })
+		})
 		if len(cs) > 0 {
-			if len(cs) > 3 {
-				cs = cs[:3]
-			}
-			label := "  what this session concluded:"
-			if !aboutIt {
-				// Nothing it concluded is about the question, and this
-				// is the newest thing it settled instead. Said plainly,
-				// because the label is what an agent reads as the claim.
-				label = "  what this session concluded, about its own work:"
-			}
-			// In their authors' words, and once: a receipt can be a line the
-			// excerpts above already show, or a rule the head already marks.
-			cs = search.EvidenceRewrite(h.Session, dir, cs)
-			cs = slices.DeleteFunc(cs, func(c string) bool {
-				return strings.HasPrefix(c, search.UserRuleLabel) ||
-					slices.ContainsFunc(h.Snippets, func(sn string) bool { return strings.TrimSpace(sn) == strings.TrimSpace(c) })
-			})
-			if len(cs) > 0 {
-				out = append(out, label+"\n")
-			}
-			for _, c := range cs {
-				out = append(out, "  → "+recallListingLine(c)+"\n")
-			}
+			out = append(out, label+"\n")
 		}
-		// The files that work touched, for a few dozen bytes. Without
-		// them an agent that has just learned "we solved this before"
-		// still has to search the tree for where — and that search
-		// costs far more context than naming the paths here does.
-		if paths := recallTouchedLine(dir, h.Session, query.Tokens(q)); paths != "" {
-			out = append(out, "  files it touched: "+paths+"\n")
+		for _, c := range cs {
+			out = append(out, "  → "+recallListingLine(c)+"\n")
 		}
-		if diffLines := recallCodeChangedLines(whole, q); len(diffLines) > 0 {
-			out = append(out, diffLines...)
-		}
-		// And what it ran, with the status the harness recorded. The
-		// line above says where the work was; this one is the only
-		// part of a recall answer that is not a claim — an agent
-		// verifies "the suite reads SVC_FIXTURES" by running it, and
-		// measured on a 325-file repository it spent ten to sixteen
-		// reads doing that after the answer had already arrived
-		// (#3951). "exit 0 here" is the evidence that search was for.
-		if ran := recallRanLine(dir, h.Session); ran != "" {
-			out = append(out, "  "+ran+"\n")
-		}
+	}
+	return appendRecallEpisodeEvidence(out, dir, q, h, o, whole, src, long)
+}
+
+func appendRecallEpisodeEvidence(out []string, dir, q string, h search.Hit, o search.Options, whole, src model.Session, long bool) []string {
+	// The files that work touched, for a few dozen bytes. Without
+	// them an agent that has just learned "we solved this before"
+	// still has to search the tree for where — and that search
+	// costs far more context than naming the paths here does.
+	_, hasCut := o.ExcludeUpTo[whole.ID]
+	_, hasFrom := o.ExcludeFrom[whole.ID]
+	episodeBounded := long || hasCut || hasFrom
+	epSession := whole
+	if long {
+		epSession = src
+	}
+	var paths string
+	if episodeBounded {
+		paths = recallTouchedLineFromMessages(epSession.Messages, query.Tokens(q))
+	} else {
+		paths = recallTouchedLine(dir, h.Session, query.Tokens(q))
+	}
+	if paths != "" {
+		out = append(out, "  files it touched: "+paths+"\n")
+	}
+	if diffLines := recallCodeChangedLinesBounded(epSession, q, episodeBounded); len(diffLines) > 0 {
+		out = append(out, diffLines...)
+	}
+	// And what it ran, with the status the harness recorded. The
+	// line above says where the work was; this one is the only
+	// part of a recall answer that is not a claim — an agent
+	// verifies "the suite reads SVC_FIXTURES" by running it, and
+	// measured on a 325-file repository it spent ten to sixteen
+	// reads doing that after the answer had already arrived
+	// (#3951). "exit 0 here" is the evidence that search was for.
+	var ran string
+	if episodeBounded {
+		ran = recallRanLineFromMessages(epSession.Messages)
+	} else {
+		ran = recallRanLine(dir, h.Session)
+	}
+	if ran != "" {
+		out = append(out, "  "+ran+"\n")
 	}
 	return out
 }

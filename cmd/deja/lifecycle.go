@@ -16,6 +16,7 @@ import (
 	"github.com/vshulcz/deja-vu/internal/index"
 	"github.com/vshulcz/deja-vu/internal/model"
 	"github.com/vshulcz/deja-vu/internal/policy"
+	"github.com/vshulcz/deja-vu/internal/query"
 	"github.com/vshulcz/deja-vu/internal/search"
 	"github.com/vshulcz/deja-vu/internal/sources"
 	"github.com/vshulcz/deja-vu/internal/vault"
@@ -355,5 +356,169 @@ func attachBlameLifecycles(dir string, hits []search.BlameHit, target search.Bla
 			continue
 		}
 		h.Lifecycle, h.LifecycleNote, h.LifecycleAt = state, note, at
+	}
+}
+
+func isExpSubjectByte(b byte) bool {
+	return (b >= 'a' && b <= 'z') || (b >= '0' && b <= '9') || b == '_' || b == '-'
+}
+
+func experienceSubjectMatchesQuery(qLow string, tokens []string, subject string) bool {
+	sub := strings.ToLower(strings.TrimSpace(subject))
+	if len(sub) < 3 {
+		return false
+	}
+	for _, t := range tokens {
+		if len(t) >= 3 && strings.EqualFold(t, sub) {
+			return true
+		}
+	}
+	for off := 0; off < len(qLow); {
+		idx := strings.Index(qLow[off:], sub)
+		if idx < 0 {
+			break
+		}
+		start := off + idx
+		end := start + len(sub)
+		leftOK := start == 0 || !isExpSubjectByte(qLow[start-1])
+		rightOK := end == len(qLow) || !isExpSubjectByte(qLow[end])
+		if leftOK && rightOK {
+			return true
+		}
+		off = start + 1
+	}
+	return false
+}
+
+// applyExperienceSupersession annotates and stably demotes hits whose queried
+// subject was later abandoned in a newer session of the same project. It does
+// not change demoted counts reserved for user-marked rejections.
+func applyExperienceSupersession(dir, q string, hits []search.Hit) {
+	if len(hits) == 0 || strings.TrimSpace(q) == "" {
+		return
+	}
+	tokens := query.Tokens(q)
+	qLow := strings.ToLower(q)
+	if len(tokens) == 0 && len(strings.TrimSpace(qLow)) < 3 {
+		return
+	}
+	var projs []string
+	seenProj := map[string]bool{}
+	for _, h := range hits {
+		p := strings.TrimSpace(h.Session.Project)
+		if p == "" {
+			continue
+		}
+		pk := strings.ToLower(p)
+		if seenProj[pk] {
+			continue
+		}
+		seenProj[pk] = true
+		projs = append(projs, p)
+		if len(projs) == 4 {
+			break
+		}
+	}
+	if len(projs) == 0 {
+		return
+	}
+	bestByProj := make(map[string]index.ExperienceItem, len(projs))
+	for _, proj := range projs {
+		items, _, err := index.ProjectExperienceBounded(dir, []string{proj}, false, 4)
+		if err != nil {
+			continue
+		}
+		pk := strings.ToLower(proj)
+		for _, it := range items {
+			if it.Kind != index.ExperienceAbandoned || it.Updated.IsZero() {
+				continue
+			}
+			if !strings.EqualFold(strings.TrimSpace(it.Project), proj) {
+				continue
+			}
+			if !experienceSubjectMatchesQuery(qLow, tokens, it.Subject) {
+				continue
+			}
+			prev, ok := bestByProj[pk]
+			if !ok || it.Updated.After(prev.Updated) {
+				bestByProj[pk] = it
+			}
+		}
+	}
+	if len(bestByProj) == 0 {
+		return
+	}
+	pivoted := make([]bool, len(hits))
+	anyPivoted := false
+	for i := range hits {
+		h := &hits[i]
+		if h.Lifecycle != "" {
+			continue
+		}
+		it, ok := bestByProj[strings.ToLower(strings.TrimSpace(h.Session.Project))]
+		if !ok {
+			continue
+		}
+		if !it.Updated.After(h.Session.Updated.Add(time.Minute)) {
+			continue
+		}
+		if h.Session.ID == it.SessionID || slices.Contains(it.SessionKeys, h.Session.Key()) {
+			continue
+		}
+		h.Lifecycle = lifecycleSuperseded
+		h.LifecycleAt = it.Updated.Local().Format("2006-01-02")
+		label := it.Display
+		if label == "" {
+			label = it.Subject
+		}
+		note := "replaced " + label
+		if it.Replacement != "" {
+			note += " with " + it.Replacement
+		}
+		if it.Why != "" {
+			note += " — " + it.Why
+		}
+		if it.ShortID != "" {
+			note += " (deja:" + it.ShortID + ")"
+		}
+		h.LifecycleNote = note
+		pivoted[i] = true
+		anyPivoted = true
+	}
+	if !anyPivoted {
+		return
+	}
+	type markedHit struct {
+		hit     search.Hit
+		pivoted bool
+	}
+	for i := 0; i < len(hits); {
+		rej := hits[i].Lifecycle == lifecycleRejected
+		strict := hits[i].Strict
+		j := i + 1
+		for j < len(hits) && (hits[j].Lifecycle == lifecycleRejected) == rej && hits[j].Strict == strict {
+			j++
+		}
+		if j-i > 1 {
+			marks := make([]markedHit, j-i)
+			hasPiv, hasClean := false, false
+			for k := i; k < j; k++ {
+				marks[k-i] = markedHit{hit: hits[k], pivoted: pivoted[k]}
+				if pivoted[k] {
+					hasPiv = true
+				} else {
+					hasClean = true
+				}
+			}
+			if hasPiv && hasClean {
+				sort.SliceStable(marks, func(a, b int) bool {
+					return !marks[a].pivoted && marks[b].pivoted
+				})
+				for k := range marks {
+					hits[i+k] = marks[k].hit
+				}
+			}
+		}
+		i = j
 	}
 }

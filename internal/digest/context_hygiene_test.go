@@ -94,4 +94,164 @@ func TestDetectEpochReset(t *testing.T) {
 	if DetectEpochReset(prevGoal, prevMod, nudgeTail) {
 		t.Fatal("trivial continuation must not trigger epoch reset")
 	}
+
+	crossCueTail := model.Session{Messages: []model.Message{
+		{Role: "user", Text: "Теперь давай займёмся настройкой тем и шрифтов в диалоге", Time: t0.Add(time.Hour)},
+	}}
+	if !DetectEpochReset(prevGoal, prevMod, crossCueTail) {
+		t.Fatal("cross-script switch with explicit topic-switch cue and no anchor overlap must reset epoch")
+	}
+
+	crossAnchorTail := model.Session{Messages: []model.Message{
+		{Role: "user", Text: "Почини отступы в sidebar_layout.go для мобильного экрана", Time: t0.Add(time.Hour)},
+	}}
+	if !DetectEpochReset(prevGoal, prevMod, crossAnchorTail) {
+		t.Fatal("cross-script switch with conflicting script-neutral anchor must reset epoch")
+	}
+
+	workflowPrev := model.ContextFact{
+		Text:       "Fix deja test release branch index commit file workflow",
+		Provenance: model.ContextRef{SessionID: "s1", Role: "user", At: t0},
+	}
+	workflowShift := model.Session{Messages: []model.Message{
+		{Role: "user", Text: "Update deja release branch index file tests for billing invoices", Time: t0.Add(time.Hour)},
+	}}
+	if !DetectEpochReset(workflowPrev, nil, workflowShift) {
+		t.Fatal("same-repo switch sharing only generic workflow words must reset epoch")
+	}
+
+	workflowSame := model.Session{Messages: []model.Message{
+		{Role: "user", Text: "Add one more regression check for internal/orderbook/reconnect.go", Time: t0.Add(time.Hour)},
+	}}
+	if DetectEpochReset(prevGoal, prevMod, workflowSame) {
+		t.Fatal("follow-up sharing file path must not reset epoch")
+	}
+}
+
+func TestDeadEndsFilterPollingAndMergeCarryForward(t *testing.T) {
+	t0 := time.Date(2026, 6, 1, 9, 0, 0, 0, time.UTC)
+	s := model.Session{
+		ID:      "sess-poll",
+		Harness: "claude",
+		Project: "alpha",
+		Messages: []model.Message{
+			{Role: "user", Text: "Ship billing parser fix.", Time: t0},
+			{Role: sources.RoleCommand, Text: "gh pr checks 42 -> exit 8", Time: t0.Add(time.Minute)},
+			{Role: sources.RoleCommand, Text: "gh run view 99 -> exit 1", Time: t0.Add(2 * time.Minute)},
+			{Role: sources.RoleCommand, Text: "gh api repos/acme/alpha/pulls -> exit 1", Time: t0.Add(3 * time.Minute)},
+			{Role: sources.RoleCommand, Text: "git status -> exit 1", Time: t0.Add(4 * time.Minute)},
+			{Role: sources.RoleCommand, Text: "ps aux -> exit 1", Time: t0.Add(5 * time.Minute)},
+			{Role: sources.RoleCommand, Text: "go test ./pkg/billing -> exit 1", Time: t0.Add(6 * time.Minute)},
+		},
+	}
+	ctx := ExtractCompactionContext(s, ExtractOptions{})
+	if len(ctx.DeadEnds) != 1 || !strings.Contains(ctx.DeadEnds[0].Text, "./pkg/billing") {
+		t.Fatalf("DeadEnds = %+v; want only ./pkg/billing (polling commands filtered)", ctx.DeadEnds)
+	}
+
+	prev := []model.ContextFact{
+		{Text: "Failed: go test ./pkg/legacy -> exit 1"},
+		{Text: "Failed: go test ./pkg/fixed -> exit 1"},
+		{Text: "Failed: gh pr checks 12 -> exit 8"},
+		{Text: "Rejected the static cache map approach."},
+	}
+	tail := model.Session{
+		Messages: []model.Message{
+			{Role: sources.RoleCommand, Text: "go test ./pkg/fixed -> exit 0", Time: t0.Add(10 * time.Minute)},
+		},
+	}
+	merged := MergeDeadEnds(prev, ctx.DeadEnds, tail)
+	texts := make([]string, 0, len(merged))
+	for _, f := range merged {
+		texts = append(texts, f.Text)
+	}
+	joined := strings.Join(texts, "\n")
+	if strings.Contains(joined, "./pkg/fixed") {
+		t.Fatalf("passed command must drop from merged DeadEnds: %q", joined)
+	}
+	if strings.Contains(joined, "gh pr checks") {
+		t.Fatalf("polling command must drop from merged DeadEnds: %q", joined)
+	}
+	if !strings.Contains(joined, "./pkg/legacy") || !strings.Contains(joined, "./pkg/billing") || !strings.Contains(joined, "static cache map") {
+		t.Fatalf("merged DeadEnds missing expected unresolved entries: %q", joined)
+	}
+}
+
+func TestExtractStandingRulesRejectsHarnessDirectives(t *testing.T) {
+	t0 := time.Date(2026, 6, 1, 9, 0, 0, 0, time.UTC)
+	prev := []model.ContextFact{
+		{Text: "Не повторяй выполненные команды из этого списка."},
+		{Text: "Do not restart the task from scratch."},
+		{Text: "Always run pytest with -q in this repo."},
+	}
+	s := model.Session{
+		ID:      "sess-rules",
+		Harness: "claude",
+		Project: "alpha",
+		Messages: []model.Message{
+			{Role: "user", Text: "Не повторяй выполненные команды.\nНе начинай задачу заново.\nDo not repeat completed commands.\nNever commit generated bundles.", Time: t0},
+		},
+	}
+	got := ExtractStandingRules(s, prev)
+	texts := make([]string, 0, len(got))
+	for _, f := range got {
+		texts = append(texts, f.Text)
+	}
+	joined := strings.Join(texts, "\n")
+	for _, bad := range []string{"Не повторяй", "Не начинай", "Do not restart", "Do not repeat"} {
+		if strings.Contains(joined, bad) {
+			t.Fatalf("harness directive leaked into standing rules (%q): %q", bad, joined)
+		}
+	}
+	if !strings.Contains(joined, "Always run pytest") || !strings.Contains(joined, "Never commit generated bundles") {
+		t.Fatalf("real user rules dropped: %q", joined)
+	}
+}
+
+func TestExtractCheckpointAndRender(t *testing.T) {
+	t0 := time.Date(2026, 6, 1, 9, 0, 0, 0, time.UTC)
+	s := model.Session{
+		ID:      "sess-ckpt",
+		Harness: "claude",
+		Project: "alpha",
+		Messages: []model.Message{
+			{Role: "user", Text: "Fix retry parser and update scheduler.", Time: t0},
+			{Role: sources.RoleEdit, Text: "/work/alpha/pkg/retry.go\nupdated backoff", Time: t0.Add(time.Minute)},
+			{Role: sources.RoleCommand, Text: "go test ./pkg/retry -> exit 0", Time: t0.Add(2 * time.Minute)},
+			{Role: sources.RoleEdit, Text: "/work/alpha/pkg/scheduler.go\nchanged jitter", Time: t0.Add(3 * time.Minute)},
+			{Role: "assistant", Text: "Осталось: проверить лимит очередей в проде.", Time: t0.Add(4 * time.Minute)},
+		},
+	}
+	ctx := ExtractCompactionContext(s, ExtractOptions{Workspace: "/work/alpha"})
+	ctx.Carry = []model.ContextCarry{
+		{Kind: "open", Text: "PR #55 still open"},
+		{Kind: "awaiting", Text: "Need user confirmation on timeout default"},
+		{Kind: "verdict", Text: "Old hypothesis settled"},
+	}
+	SyncCheckpointCarry(&ctx)
+
+	var hasVerified, hasInFlight, hasOpenGap, hasOpenCarry bool
+	for _, cp := range ctx.Checkpoint {
+		switch {
+		case cp.Status == "verified" && strings.Contains(cp.Text, "pkg/retry.go"):
+			hasVerified = true
+		case cp.Status == "in_flight" && strings.Contains(cp.Text, "pkg/scheduler.go"):
+			hasInFlight = true
+		case cp.Status == "open" && strings.Contains(cp.Text, "лимит очередей"):
+			hasOpenGap = true
+		case cp.Status == "open" && strings.Contains(cp.Text, "PR #55"):
+			hasOpenCarry = true
+		}
+	}
+	if !hasVerified || !hasInFlight || !hasOpenGap || !hasOpenCarry {
+		t.Fatalf("Checkpoint = %+v; want verified(retry.go), in_flight(scheduler.go), open(gap), open(PR #55)", ctx.Checkpoint)
+	}
+	for name, out := range map[string]string{
+		"compaction": RenderCompactionContext(ctx, 4096),
+		"handoff":    RenderHandoffContext(ctx, 4096),
+	} {
+		if !strings.Contains(out, "Task checkpoint") || !strings.Contains(out, "Verified done") || !strings.Contains(out, "In flight") {
+			t.Fatalf("%s render missing Task checkpoint section:\n%s", name, out)
+		}
+	}
 }

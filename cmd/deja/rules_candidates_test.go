@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -199,5 +200,125 @@ func TestRulesCandidatesUndatedEvents(t *testing.T) {
 	}
 	if latest := runCandidatesJSON(t, "--limit", "1"); len(latest) != 1 || latest[0].SessionID != "dialogue" {
 		t.Errorf("latest = %+v", latest)
+	}
+}
+
+func TestRulesCandidatesEnrichesTargetFilesDraftAndBugClusters(t *testing.T) {
+	candidateEnv(t)
+	projDir := filepath.Join(t.TempDir(), "alpha")
+	storeDir := filepath.Join(projDir, "internal", "store")
+	if err := os.MkdirAll(storeDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(projDir, "CODING_STANDARDS.md"), []byte("# Standards\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	lockFile := filepath.Join(storeDir, "lock.go")
+	if err := os.WriteFile(lockFile, []byte("package store\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	const rel = "-work-alpha"
+	claudeRoot := os.Getenv("DEJA_CLAUDE_ROOT")
+	for i, id := range []string{"s1", "s2"} {
+		ts := t0.Add(time.Duration(i+1) * time.Hour).UTC().Format(time.RFC3339)
+		writeClaudeFixture(t, filepath.Join(claudeRoot, rel, id+".jsonl"), id, []string{
+			fixtureRow(id, "user", ts, projDir, "fix store locking flake"),
+			fixtureRow(id, "assistant", ts, projDir, []any{map[string]any{
+				"type": "tool_use", "id": id + "-edit", "name": "Edit",
+				"input": map[string]any{
+					"file_path":  lockFile,
+					"old_string": "flock_retry()",
+					"new_string": "renameio_atomic()",
+				},
+			}}),
+			fixtureToolResult(id, ts, projDir, id+"-edit", "ok", false),
+			fixtureToolUse(id, ts, projDir, id+"-fail", "timeout 30 go test ./internal/store/..."),
+			fixtureToolResult(id, ts, projDir, id+"-fail", "zsh:1: command not found: timeout", true),
+			fixtureToolUse(id, ts, projDir, id+"-ok", "go test ./internal/store/..."),
+			fixtureToolResult(id, ts, projDir, id+"-ok", "ok example.com/alpha/internal/store", false),
+			fixtureRow(id, "assistant", ts, projDir, "We replaced flock_retry with renameio_atomic because flock_retry lost locks on NFS."),
+		})
+	}
+	ts3 := t0.Add(3 * time.Hour).UTC().Format(time.RFC3339)
+	writeClaudeFixture(t, filepath.Join(claudeRoot, rel, "s3.jsonl"), "s3", []string{
+		fixtureRow("s3", "user", ts3, projDir, "try loop cleanup"),
+		fixtureToolUse("s3", ts3, projDir, "s3-ok", "go test ./internal/store/..."),
+		fixtureToolResult("s3", ts3, projDir, "s3-ok", "ok example.com/alpha/internal/store", false),
+		fixtureRow("s3", "assistant", ts3, projDir, "We replaced single_shot_experiment with plain_loop because single_shot_experiment added overhead."),
+	})
+
+	got := runCandidatesJSON(t)
+	var fixCand, clusterCand *ruleCandidate
+	for i := range got {
+		c := &got[i]
+		if c.Kind == "fix" {
+			fixCand = c
+		}
+		if c.Kind == "bug-cluster" {
+			if strings.Contains(strings.ToLower(c.Error+c.DraftRule), "single_shot_experiment") {
+				t.Fatalf("unexpected one-off bug-cluster candidate: %+v", *c)
+			}
+			if strings.Contains(strings.ToLower(c.Error+c.DraftRule), "flock_retry") {
+				clusterCand = c
+			}
+		}
+	}
+	if fixCand == nil {
+		t.Fatalf("expected fix candidate, got %+v", got)
+	}
+	if fixCand.Target != "CODING_STANDARDS.md" {
+		t.Errorf("fix Target = %q, want CODING_STANDARDS.md", fixCand.Target)
+	}
+	if !strings.Contains(strings.Join(fixCand.Files, ","), "internal/store/lock.go") {
+		t.Errorf("fix Files = %v, want internal/store/lock.go", fixCand.Files)
+	}
+	if fixCand.DraftRule == "" {
+		t.Errorf("fix DraftRule is empty: %+v", *fixCand)
+	}
+	if clusterCand == nil {
+		t.Fatalf("expected bug-cluster candidate for flock_retry, got %+v", got)
+	}
+	if clusterCand.SessionCount != 2 {
+		t.Errorf("bug-cluster SessionCount = %d, want 2", clusterCand.SessionCount)
+	}
+	if clusterCand.Target != "CODING_STANDARDS.md" {
+		t.Errorf("bug-cluster Target = %q, want CODING_STANDARDS.md", clusterCand.Target)
+	}
+	if clusterCand.Command != "" {
+		t.Errorf("bug-cluster Command = %q, want empty", clusterCand.Command)
+	}
+	if !strings.Contains(strings.Join(clusterCand.Files, ","), "internal/store/lock.go") {
+		t.Errorf("bug-cluster Files = %v, want internal/store/lock.go", clusterCand.Files)
+	}
+	if !strings.Contains(strings.ToLower(clusterCand.DraftRule), "renameio_atomic") {
+		t.Errorf("bug-cluster DraftRule = %q, want renameio_atomic", clusterCand.DraftRule)
+	}
+
+	out, err := captureRun(t, "rules", "candidates")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, part := range []string{"target: CODING_STANDARDS.md", "files: internal/store/lock.go", "draft: "} {
+		if !strings.Contains(out, part) {
+			t.Errorf("missing %q in text output:\n%s", part, out)
+		}
+	}
+
+	jsonOut, err := captureRun(t, "rules", "candidates", "--json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rawJSON any
+	if err := json.Unmarshal([]byte(jsonOut), &rawJSON); err != nil {
+		t.Fatalf("rules candidates --json not JSON: %v\n%s", err, jsonOut)
+	}
+	emitted := map[string]bool{}
+	collectJSONKeys(rawJSON, nil, nil, emitted)
+	sec := docSection(t, jsonOutputDoc(t), "## `deja rules candidates --json`")
+	for _, k := range sortedSet(emitted) {
+		if !namesKey(sec, k) {
+			t.Errorf("deja [rules candidates --json] prints %q, and its section never names it", k)
+		}
 	}
 }
