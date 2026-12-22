@@ -64,4 +64,4 @@ curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh | s
 
 [deja-vu](https://github.com/vshulcz/deja-vu)의 일부입니다. MIT.
 
-<!-- source-sha256: f621d7738df63905 -->
+<!-- source-sha256: bedaf291d030610f -->
