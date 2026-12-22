@@ -273,14 +273,6 @@ func openInlineBlock(lines []string, key string) ([]string, bool) {
 	return wiring.OpenInlineBlock(lines, key)
 }
 
-func matchingBrace(line string, open int) int {
-	return wiring.MatchingBrace(line, open)
-}
-
-func braceOutsideString(line string, want byte) int {
-	return wiring.BraceOutsideString(line, want)
-}
-
 func jsoncBraceDelta(code string) int {
 	return wiring.JSONCBraceDelta(code)
 }

@@ -79,10 +79,6 @@ func tomlKeyPath(k string) []string {
 	return wiring.TOMLKeyPath(k)
 }
 
-func tomlPathHasPrefix(path, prefix []string) bool {
-	return wiring.TOMLPathHasPrefix(path, prefix)
-}
-
 type tomlMCPBlock struct {
 	key        string
 	start, end int

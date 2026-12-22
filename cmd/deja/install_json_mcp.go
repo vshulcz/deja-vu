@@ -78,24 +78,12 @@ func withOtherDejaNames(note string, names []string) string {
 	return wiring.WithOtherDejaNames(note, names)
 }
 
-func otherDejaNamesNote(names []string) string {
-	return wiring.OtherDejaNamesNote(names)
-}
-
 func entryIsDejaServer(entry map[string]any) bool {
 	return wiring.EntryIsDejaServer(entry, isDejaBinaryToken)
 }
 
-func dejaServerArgs(entry map[string]any) bool {
-	return wiring.DejaServerArgs(entry)
-}
-
 func commandListRunsMCP(words []any) bool {
 	return wiring.CommandListRunsMCP(words)
-}
-
-func isPortableDejaToken(tok string) bool {
-	return wiring.IsPortableDejaToken(tok)
 }
 
 func portablePathCommand(entry map[string]any) bool {
@@ -161,10 +149,6 @@ func keepSwitch(prev any, next map[string]any) string {
 
 func entrySwitchHonored(client string) bool {
 	return wiring.EntrySwitchHonored(client)
-}
-
-func entrySwitchKeys(client string) []string {
-	return wiring.EntrySwitchKeys(client)
 }
 
 func entrySwitchedOffFor(client string, entry map[string]any) bool {

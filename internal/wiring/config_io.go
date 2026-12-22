@@ -186,6 +186,12 @@ func ConfigWritable(path string) error {
 // ConfigCreatable verifies that a missing config file can be created under its
 // nearest existing ancestor directory without leaving directories behind.
 func ConfigCreatable(path string) error {
+	return ConfigCreatableFor(path, false)
+}
+
+// ConfigCreatableFor is ConfigCreatable with dryRun support: when dryRun is
+// true, directory existence and type are checked without creating a probe file.
+func ConfigCreatableFor(path string, dryRun bool) error {
 	missing := ""
 	dir := filepath.Dir(path)
 	for {
@@ -201,6 +207,9 @@ func ConfigCreatable(path string) error {
 			return nil
 		}
 		missing, dir = dir, parent
+	}
+	if dryRun {
+		return nil
 	}
 	tmp, err := os.CreateTemp(dir, ".deja-tmp-")
 	if err != nil {
@@ -289,7 +298,12 @@ func LinesRunDeja(b []byte, subcommands map[string]bool, isDejaToken func(string
 // directory pruning with injectable run-level tracking hooks.
 type ConfigIO struct {
 	Removing                        bool
+	DryRun                          bool
 	EvalSymlinks                    func(string) (string, error)
+	ReadFileBytes                   func(path string) ([]byte, error)
+	RemoveFile                      func(path string) error
+	RecordStep                      func(action, path string)
+	PreviewWrite                    func(path string, next []byte, created bool) string
 	RememberRead                    func(path string, b []byte, absent bool)
 	ForgetRead                      func(path string)
 	ChangedSinceRead                func(path string, old []byte) error
@@ -312,6 +326,27 @@ type ConfigIO struct {
 	HoldsForeignDejaEntry           func(b []byte) bool
 }
 
+func (io *ConfigIO) configWritable(path string) error {
+	f, err := os.OpenFile(path, os.O_WRONLY, 0)
+	if err == nil {
+		return f.Close()
+	}
+	if errors.Is(err, fs.ErrPermission) {
+		return ReadOnlyConfigError{Path: path}
+	}
+	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
+		return ConfigCreatableFor(path, io != nil && io.DryRun)
+	}
+	return nil
+}
+
+func (io *ConfigIO) removeFile(path string) error {
+	if io != nil && io.RemoveFile != nil {
+		return io.RemoveFile(path)
+	}
+	return os.Remove(path)
+}
+
 func (io *ConfigIO) evalSymlinks(p string) (string, error) {
 	if io != nil && io.EvalSymlinks != nil {
 		return io.EvalSymlinks(p)
@@ -322,7 +357,11 @@ func (io *ConfigIO) evalSymlinks(p string) (string, error) {
 // ReadConfig reads path, returning nil bytes without error if the file does not
 // exist, and strips any leading UTF-8 BOM.
 func (io *ConfigIO) ReadConfig(path string) ([]byte, error) {
-	b, err := os.ReadFile(path)
+	readFn := os.ReadFile
+	if io != nil && io.ReadFileBytes != nil {
+		readFn = io.ReadFileBytes
+	}
+	b, err := readFn(path)
 	if err != nil && !os.IsNotExist(err) {
 		return nil, err
 	}
@@ -334,7 +373,7 @@ func (io *ConfigIO) ReadConfig(path string) ([]byte, error) {
 
 // NoteCreatedDirs records missing ancestor directories of dir before creation.
 func (io *ConfigIO) NoteCreatedDirs(dir string) {
-	if io == nil || io.Removing {
+	if io == nil || io.DryRun || io.Removing {
 		return
 	}
 	var missing []string
@@ -356,6 +395,9 @@ func (io *ConfigIO) NoteCreatedDirs(dir string) {
 // PruneCreatedDir removes dir and any empty ancestor directories that deja
 // recorded as created.
 func (io *ConfigIO) PruneCreatedDir(dir string) {
+	if io != nil && io.DryRun {
+		return
+	}
 	for {
 		if dir == "" || dir == string(filepath.Separator) || dir == filepath.Dir(dir) {
 			return
@@ -373,6 +415,9 @@ func (io *ConfigIO) PruneCreatedDir(dir string) {
 // PruneGuidanceDirs removes empty deja-history / skills directories and any
 // empty parent directories deja created for a guidance file.
 func (io *ConfigIO) PruneGuidanceDirs(path string) {
+	if io != nil && io.DryRun {
+		return
+	}
 	dir := filepath.Dir(path)
 	if filepath.Base(dir) != "deja-history" || !IsRealDir(dir) {
 		io.PruneCreatedDir(dir)
@@ -491,17 +536,9 @@ func (io *ConfigIO) SnapshotIfSameJSON(path string, old, next []byte) []byte {
 	return b
 }
 
-// WriteIfChanged atomically writes next to path when it differs from old,
-// preserving line endings, trailing newline, UTF-8 BOM, symlinks, and backups.
-func (io *ConfigIO) WriteIfChanged(path string, old, next []byte) (string, error) {
-	if f, err := os.Open(path); err == nil {
-		_ = f.Close()
-	} else if !os.IsNotExist(err) {
-		return "", err
-	}
+func (io *ConfigIO) prepareNextBytes(path string, old, next []byte) ([]byte, bool) {
 	next = MatchLineEndings(old, next)
 	next = MatchFinalNewline(old, next)
-	bom := FileStartsWithBOM(path)
 	removing := io != nil && io.Removing
 	if removing {
 		next = io.SnapshotIfSameJSON(path, old, next)
@@ -511,14 +548,42 @@ func (io *ConfigIO) WriteIfChanged(path string, old, next []byte) (string, error
 	}
 	keptEmpty := false
 	wiringCreated := io != nil && io.WiringCreated != nil && io.WiringCreated(path)
-	if removing && (len(next) == 0 || StructurallyEmptyConfig(next)) && !wiringCreated {
-		if io.OwnSnapshot != nil {
-			if b, ok := io.OwnSnapshot(path); ok && len(bytes.TrimSpace(b)) == 0 {
-				next, keptEmpty = b, true
-			}
+	if removing && (len(next) == 0 || StructurallyEmptyConfig(next)) && !wiringCreated && io.OwnSnapshot != nil {
+		if b, ok := io.OwnSnapshot(path); ok && len(bytes.TrimSpace(b)) == 0 {
+			next, keptEmpty = b, true
 		}
 	}
+	return next, keptEmpty
+}
+
+func (io *ConfigIO) resolveSymlinkTarget(path string) (string, error) {
+	if resolved, rerr := filepath.EvalSymlinks(path); rerr == nil && resolved != path {
+		if io != nil && io.RememberSnapshot != nil {
+			io.RememberSnapshot(path + ".bak")
+		}
+		io.NoteCreatedDirs(filepath.Dir(resolved))
+		if err := os.MkdirAll(filepath.Dir(resolved), 0o755); err != nil {
+			return "", err
+		}
+		return resolved, nil
+	}
+	return path, nil
+}
+
+// WriteIfChanged atomically writes next to path when it differs from old,
+// preserving line endings, trailing newline, UTF-8 BOM, symlinks, and backups.
+func (io *ConfigIO) WriteIfChanged(path string, old, next []byte) (string, error) {
+	if f, err := os.Open(path); err == nil {
+		_ = f.Close()
+	} else if !os.IsNotExist(err) {
+		return "", err
+	}
+	bom := FileStartsWithBOM(path)
+	next, keptEmpty := io.prepareNextBytes(path, old, next)
 	if bytes.Equal(old, next) {
+		if io != nil && io.DryRun && io.RecordStep != nil {
+			io.RecordStep("unchanged", path)
+		}
 		return "unchanged", nil
 	}
 	if io != nil && io.YAMLWriteBreaks != nil {
@@ -526,9 +591,13 @@ func (io *ConfigIO) WriteIfChanged(path string, old, next []byte) (string, error
 			return "", err
 		}
 	}
-	if err := ConfigWritable(path); err != nil {
+	if err := io.configWritable(path); err != nil {
 		return "", err
 	}
+	if io != nil && io.DryRun && io.PreviewWrite != nil {
+		return io.PreviewWrite(path, next, len(old) == 0), nil
+	}
+	removing := io != nil && io.Removing
 	if removing {
 		if action, done, err := io.writeIfChangedRemoval(path, old, next, keptEmpty); done {
 			return action, err
@@ -545,16 +614,11 @@ func (io *ConfigIO) WriteIfChanged(path string, old, next []byte) (string, error
 		return "", err
 	}
 	given := path
-	if resolved, rerr := filepath.EvalSymlinks(path); rerr == nil && resolved != path {
-		path = resolved
-		if io != nil && io.RememberSnapshot != nil {
-			io.RememberSnapshot(given + ".bak")
-		}
-		io.NoteCreatedDirs(filepath.Dir(path))
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			return "", err
-		}
+	resolved, err := io.resolveSymlinkTarget(path)
+	if err != nil {
+		return "", err
 	}
+	path = resolved
 	if _, err := io.BackupOnceUnlessCreated(path); err != nil {
 		return "", err
 	}

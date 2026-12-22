@@ -104,10 +104,6 @@ func mcpBlock(root map[string]any, key, path string) (map[string]any, bool, erro
 	return wiring.MCPBlock(root, key, path)
 }
 
-func snapshotIfSameJSON(path string, old, next []byte) []byte {
-	return cmdWiringIO().SnapshotIfSameJSON(path, old, next)
-}
-
 func decodeJSONExact(b []byte) (any, bool) {
 	return wiring.DecodeJSONExact(b)
 }
@@ -230,10 +226,6 @@ func matchLineEndings(old, next []byte) []byte {
 	return wiring.MatchLineEndings(old, next)
 }
 
-func structurallyEmptyConfig(b []byte) bool {
-	return wiring.StructurallyEmptyConfig(b)
-}
-
 func matchFinalNewline(old, next []byte) []byte {
 	return wiring.MatchFinalNewline(old, next)
 }
@@ -242,20 +234,8 @@ func readConfig(path string) ([]byte, error) {
 	return cmdWiringIO().ReadConfig(path)
 }
 
-func matchByteOrderMark(old, next []byte) []byte {
-	return wiring.MatchByteOrderMark(old, next)
-}
-
-func fileStartsWithBOM(path string) bool {
-	return wiring.FileStartsWithBOM(path)
-}
-
 func configWritable(path string) error {
 	return wiring.ConfigWritable(path)
-}
-
-func configCreatable(path string) error {
-	return wiring.ConfigCreatableFor(path, installDryRun)
 }
 
 func writeIfChanged(path string, old, next []byte) (string, error) {

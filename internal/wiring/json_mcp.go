@@ -94,15 +94,15 @@ func NaturalList(xs []string) string {
 	}
 }
 
-// QuotedList formats up to max entries from names in quotes, summarizing any
-// remainder.
-func QuotedList(names []string, max int) string {
+// QuotedList formats up to maxNames entries from names in quotes, summarizing
+// any remainder.
+func QuotedList(names []string, maxNames int) string {
 	if len(names) == 0 {
 		return ""
 	}
 	limit := len(names)
-	if max > 0 && limit > max {
-		limit = max
+	if maxNames > 0 && limit > maxNames {
+		limit = maxNames
 	}
 	quoted := make([]string, limit)
 	for i := range limit {
@@ -296,6 +296,38 @@ func ReplacedEntryNote(prev, entry any, sameDejaCommand func(was, now string) bo
 	return "replaced the deja entry that was already here, which ran " + was
 }
 
+// IsPortableDejaToken reports whether tok is a bare PATH-based deja binary
+// name without a directory separator.
+func IsPortableDejaToken(tok string) bool {
+	tok = strings.Trim(strings.TrimSpace(tok), `"'`)
+	if tok == "" || strings.ContainsAny(tok, `/\`) {
+		return false
+	}
+	return strings.EqualFold(tok, "deja") || strings.EqualFold(tok, "deja.exe")
+}
+
+// PortablePathCommand reports whether an existing MCP entry invokes deja via
+// PATH rather than a machine-specific absolute or relative path.
+func PortablePathCommand(entry map[string]any) bool {
+	cmd := EntryCommandName(entry)
+	if IsPortableDejaToken(cmd) {
+		return true
+	}
+	if !strings.EqualFold(cmd, "cmd") && !strings.EqualFold(cmd, "cmd.exe") {
+		return false
+	}
+	args, ok := entry["args"].([]any)
+	if !ok || len(args) < 2 {
+		return false
+	}
+	flag, ok := args[0].(string)
+	if !ok || !strings.EqualFold(flag, "/c") {
+		return false
+	}
+	bin, ok := args[1].(string)
+	return ok && IsPortableDejaToken(bin)
+}
+
 // MergeDejaEntry merges deja's launch fields onto an existing deja entry while
 // preserving user-configured fields such as env, timeout, or disabled.
 func MergeDejaEntry(
@@ -305,17 +337,25 @@ func MergeDejaEntry(
 	sameDejaCommand func(was, now string) bool,
 	safeCommand func(string, int) string,
 ) (map[string]any, string) {
-	note := ReplacedEntryNote(prev, entry, sameDejaCommand, safeCommand)
 	old, ok := prev.(map[string]any)
 	if !ok || !EntryRunsDeja(old, isDejaToken) {
-		return entry, note
+		return entry, ReplacedEntryNote(prev, entry, sameDejaCommand, safeCommand)
 	}
 	out := make(map[string]any, len(old)+len(entry))
 	maps.Copy(out, old)
 	maps.Copy(out, entry)
+	if PortablePathCommand(old) {
+		if cmd, hasCmd := old["command"]; hasCmd {
+			out["command"] = cmd
+		}
+		if args, hasArgs := old["args"]; hasArgs {
+			out["args"] = args
+		}
+	}
 	if _, ok := out["command"]; ok {
 		delete(out, "transport")
 	}
+	note := ReplacedEntryNote(prev, out, sameDejaCommand, safeCommand)
 	if EntrySwitchedOff(out) {
 		if note != "" {
 			note += "; "
