@@ -1065,7 +1065,7 @@ func pickUnscopedNamedProjects(dir string, pk *search.PromptPicker, names, terms
 	}
 	var projTerms []string
 	for _, t := range terms {
-		if len(t) >= 4 && search.LatinWord(t) {
+		if len(t) >= 4 && search.LatinWord(t) && !isConversationalMetaTerm(t) {
 			projTerms = append(projTerms, t)
 		}
 	}

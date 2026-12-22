@@ -23,9 +23,12 @@ const (
 	CoordMaxStamps          = 256
 )
 
-// CoordFileTouch records the Unix timestamp of a file touch by a session.
+// CoordFileTouch records the Unix timestamp and consecutive edit count of a file touch by a session.
 type CoordFileTouch struct {
-	AtUnix int64 `json:"at"`
+	AtUnix        int64  `json:"at"`
+	Count         int    `json:"n,omitempty"`
+	WarnedCount   int    `json:"wn,omitempty"`
+	LastToolUseID string `json:"id,omitempty"`
 }
 
 // CoordStamp stores a transient timestamped counter or gate in coordination state.
@@ -190,6 +193,12 @@ func (cs *CoordStore) RecordOutcome(now time.Time, opts CoordOutcome) int {
 		}
 		sess.VerifyCmd = opts.VerifyCmd
 		sess.VerifyAt = nowUnix
+		for p, t := range sess.Edits {
+			t.Count = 0
+			t.WarnedCount = 0
+			t.LastToolUseID = ""
+			sess.Edits[p] = t
+		}
 		dirty = true
 	}
 	if dirty {
@@ -370,13 +379,13 @@ func pruneCoordTouches(m map[string]CoordFileTouch, cutoffUnix int64) map[string
 		return nil
 	}
 	type entry struct {
-		path string
-		at   int64
+		path  string
+		touch CoordFileTouch
 	}
 	kept := make([]entry, 0, len(m))
 	for p, t := range m {
 		if p != "" && t.AtUnix >= cutoffUnix {
-			kept = append(kept, entry{path: p, at: t.AtUnix})
+			kept = append(kept, entry{path: p, touch: t})
 		}
 	}
 	if len(kept) == 0 {
@@ -384,7 +393,7 @@ func pruneCoordTouches(m map[string]CoordFileTouch, cutoffUnix int64) map[string
 	}
 	if len(kept) > CoordMaxFilesPerSession {
 		slices.SortFunc(kept, func(a, b entry) int {
-			if c := cmp.Compare(b.at, a.at); c != 0 {
+			if c := cmp.Compare(b.touch.AtUnix, a.touch.AtUnix); c != 0 {
 				return c
 			}
 			return cmp.Compare(a.path, b.path)
@@ -393,7 +402,7 @@ func pruneCoordTouches(m map[string]CoordFileTouch, cutoffUnix int64) map[string
 	}
 	out := make(map[string]CoordFileTouch, len(kept))
 	for _, e := range kept {
-		out[e.path] = CoordFileTouch{AtUnix: e.at}
+		out[e.path] = e.touch
 	}
 	return out
 }

@@ -105,6 +105,11 @@ func commandsInTimeOrder(msgs []model.Message) []model.Message {
 	return cmds
 }
 
+// SessionFactFromMessages reduces ms to the commands run within that slice.
+func SessionFactFromMessages(ms []model.Message) (SessionFact, bool) {
+	return sessionFactOf(commandsInTimeOrder(ms))
+}
+
 // sessionFactOf reduces one session's messages to what a reader can act on.
 func sessionFactOf(msgs []model.Message) (SessionFact, bool) {
 	var f SessionFact

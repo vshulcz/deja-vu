@@ -217,6 +217,7 @@ type coordPayloadView struct {
 	Harness         string
 	EventName       string
 	ToolName        string
+	ToolUseID       string
 	CWD             string
 	Paths           []string
 	Patch           string
@@ -254,6 +255,7 @@ func parseCoordPayloadView(raw []byte, fallbackCWD string, fallback toolHookInpu
 	if out.ToolName == "" {
 		out.ToolName = firstJSONString(doc, "tool_name", "toolName", "tool")
 	}
+	out.ToolUseID = firstJSONString(doc, "tool_use_id", "toolUseId", "call_id", "callId")
 	if out.CWD == "" {
 		out.CWD = firstJSONString(doc, "cwd", "workspaceRoot")
 		if out.CWD == "" {
@@ -537,7 +539,6 @@ func coordHandleToolFile(dir, cwd string, input toolHookInput, raw []byte) strin
 	nowUnix := now.UTC().Unix()
 
 	release := holdCoordLock(dir)
-	defer release()
 
 	st := loadCoordState(dir)
 	pruneCoordState(&st, now)
@@ -580,6 +581,12 @@ func coordHandleToolFile(dir, cwd string, input toolHookInput, raw []byte) strin
 		}
 	}
 
+	type thrashNotice struct {
+		display string
+		count   int
+	}
+	var thrashNotices []thrashNotice
+
 	sess := ensureCoordSession(&st, view.SessionID, nowUnix)
 	if selfParent != "" && sess.ParentID == "" {
 		sess.ParentID = selfParent
@@ -596,7 +603,14 @@ func coordHandleToolFile(dir, cwd string, input toolHookInput, raw []byte) strin
 			sess.Edits = map[string]coordFileTouch{}
 		}
 		for _, p := range paths {
-			sess.Edits[p] = coordFileTouch{AtUnix: nowUnix}
+			touch, thrashed := nextCoordEditTouch(sess.Edits[p], view.ToolUseID, postEvent, raw, nowUnix)
+			if thrashed {
+				thrashNotices = append(thrashNotices, thrashNotice{
+					display: coordDisplayPath(view.CWD, p),
+					count:   touch.Count,
+				})
+			}
+			sess.Edits[p] = touch
 		}
 	case coordActionRead:
 		if sess.Reads == nil {
@@ -608,11 +622,55 @@ func coordHandleToolFile(dir, cwd string, input toolHookInput, raw []byte) strin
 	}
 	pruneCoordState(&st, now)
 	saveCoordState(dir, st)
+	release()
+
+	for _, n := range thrashNotices {
+		if msg := midSessionThrashLine(dir, view.SessionID, view.CWD, view.TranscriptPath, n.display, n.count); msg != "" {
+			warnings = append(warnings, msg)
+		}
+	}
 
 	if len(warnings) == 0 {
 		return ""
 	}
 	return defuseHostTriggers(strings.Join(warnings, "\n"))
+}
+
+func nextCoordEditTouch(prev coordFileTouch, toolUseID string, postEvent bool, raw []byte, nowUnix int64) (coordFileTouch, bool) {
+	count := prev.Count
+	lastID := prev.LastToolUseID
+	warned := prev.WarnedCount
+	atUnix := nowUnix
+	switch {
+	case toolUseID != "":
+		if prev.LastToolUseID != toolUseID {
+			count++
+			lastID = toolUseID
+		}
+	case !postEvent:
+		rawID := "raw:" + coordShortHash(string(raw))
+		dupWithinWindow := prev.LastToolUseID == rawID &&
+			prev.AtUnix > 0 &&
+			nowUnix >= prev.AtUnix &&
+			nowUnix-prev.AtUnix <= int64(coordSpawnDedupWindow.Seconds())
+		if dupWithinWindow {
+			atUnix = prev.AtUnix
+		} else {
+			count++
+			lastID = rawID
+		}
+	}
+	thrashed := false
+	if count >= midSessionThrashThreshold && count-warned >= midSessionThrashThreshold {
+		warned = count
+		thrashed = true
+	}
+	return coordFileTouch{
+		AtUnix:        atUnix,
+		Count:         count,
+		WarnedCount:   warned,
+		LastToolUseID: lastID,
+	}, thrashed
 }
 
 func isASCIIAlpha(b byte) bool {

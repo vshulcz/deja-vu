@@ -764,6 +764,12 @@ func rankTouchedCounted(count map[string]int) ([]string, []int) {
 	return paths, hits
 }
 
+// TouchedFromMessages returns the ranked touched paths extracted from ms.
+func TouchedFromMessages(ms []model.Message) []string {
+	paths, _ := topTouchedCounted(ms)
+	return paths
+}
+
 // topTouchedCounted is topTouchedFiles with those counts. Files modified via
 // edit/write/apply_patch records that did not also emit a `files` record (e.g.
 // opencode apply_patch on a file not read first) are included so co-change and

@@ -179,36 +179,47 @@ func recallTouchedLine(dir string, s model.Session, terms []string) string {
 		if m.Key() != s.Key() || len(m.Touched) == 0 {
 			continue
 		}
-		paths := pathsAboutIt(m.Touched, terms)
-		extra := 0
-		if len(paths) > recallTouchedFiles {
-			extra = len(paths) - recallTouchedFiles
-			paths = paths[:recallTouchedFiles]
-		}
-		// Say the shared directory once instead of on every path: four files
-		// under one repo repeat its absolute prefix four times, which is most
-		// of the line's cost and none of its meaning. Relative paths are also
-		// what the agent will type next.
-		root := majorityDirPrefix(paths)
-		shown := paths
-		if root != "" {
-			shown = make([]string, len(paths))
-			for i, p := range paths {
-				// A path outside the root keeps its own: the root is named for
-				// the ones under it, not claimed over all of them.
-				shown[i] = strings.TrimPrefix(p, root)
-			}
-		}
-		out := strings.Join(shown, ", ")
-		if extra > 0 {
-			out += fmt.Sprintf(" (+%d more)", extra)
-		}
-		if root != "" {
-			out = fmt.Sprintf("%s in %s", out, strings.TrimSuffix(root, "/"))
-		}
-		return search.SafeLine(out)
+		return formatRecallTouchedPaths(m.Touched, terms)
 	}
 	return ""
+}
+
+func recallTouchedLineFromMessages(ms []model.Message, terms []string) string {
+	return formatRecallTouchedPaths(index.TouchedFromMessages(ms), terms)
+}
+
+func formatRecallTouchedPaths(touched, terms []string) string {
+	if len(touched) == 0 {
+		return ""
+	}
+	paths := pathsAboutIt(touched, terms)
+	extra := 0
+	if len(paths) > recallTouchedFiles {
+		extra = len(paths) - recallTouchedFiles
+		paths = paths[:recallTouchedFiles]
+	}
+	// Say the shared directory once instead of on every path: four files
+	// under one repo repeat its absolute prefix four times, which is most
+	// of the line's cost and none of its meaning. Relative paths are also
+	// what the agent will type next.
+	root := majorityDirPrefix(paths)
+	shown := paths
+	if root != "" {
+		shown = make([]string, len(paths))
+		for i, p := range paths {
+			// A path outside the root keeps its own: the root is named for
+			// the ones under it, not claimed over all of them.
+			shown[i] = strings.TrimPrefix(p, root)
+		}
+	}
+	out := strings.Join(shown, ", ")
+	if extra > 0 {
+		out += fmt.Sprintf(" (+%d more)", extra)
+	}
+	if root != "" {
+		out = fmt.Sprintf("%s in %s", out, strings.TrimSuffix(root, "/"))
+	}
+	return search.SafeLine(out)
 }
 
 // pathsAboutIt puts the paths a question names ahead of the rest, keeping both
@@ -318,7 +329,22 @@ func commonDirPrefix(paths []string) string {
 // evidence — over the newest one, which on a failing session is the failure.
 func recallRanLine(dir string, s model.Session) string {
 	fact, ok := index.SessionFactOf(dir, s.Harness, s.ID)
-	if !ok || len(fact.Commands) == 0 {
+	if !ok {
+		return ""
+	}
+	return formatRecallRanFact(fact)
+}
+
+func recallRanLineFromMessages(ms []model.Message) string {
+	fact, ok := index.SessionFactFromMessages(ms)
+	if !ok {
+		return ""
+	}
+	return formatRecallRanFact(fact)
+}
+
+func formatRecallRanFact(fact index.SessionFact) string {
+	if len(fact.Commands) == 0 {
 		return ""
 	}
 	pick := fact.Commands[0]

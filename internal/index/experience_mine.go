@@ -356,12 +356,24 @@ type editSpanEntry struct {
 	tokens []string
 }
 
+func isBarePlumbingSubject(sub string) bool {
+	switch sub {
+	case "stash", "stashes", "tag", "tags", "temp", "tmp", "cache", "caches", "debug", "head", "orig_head", "fetch_head", "wip":
+		return true
+	}
+	return false
+}
+
 func extractSessionAbandonedAndAdopted(project string, touched []string, ms []model.Message, ctx *expSessionCtx) ([]rawAbandonedExp, []string) {
 	abandoned := map[string]rawAbandonedExp{}
 	adopted := map[string]bool{}
 	var edits []editSpanEntry
 
 	addAbandoned := func(disp, repl, why string, files, syms []string, confirmed bool) {
+		trimmedDisp := strings.Trim(strings.TrimSpace(disp), "`\"'")
+		if strings.Contains(trimmedDisp, "@{") || (strings.HasSuffix(trimmedDisp, "@") && (!strings.HasPrefix(trimmedDisp, "@") || !strings.Contains(trimmedDisp, "/"))) {
+			return
+		}
 		dispClean := cleanExpToken(disp)
 		sub := normalizeExpSubject(dispClean)
 		dispQuoted := hasQuoteDelimiters(disp)
@@ -373,6 +385,9 @@ func extractSessionAbandonedAndAdopted(project string, touched []string, ms []mo
 		replSub := normalizeExpSubject(replClean)
 		if replSub == sub || isProjectSelfSubject(project, replSub) || !isPivotCandidateToken(replClean, replQuoted) {
 			replClean = ""
+		}
+		if replClean == "" && isBarePlumbingSubject(sub) {
+			return
 		}
 		if isUnquotedPlainProseWord(dispClean, dispQuoted) && !confirmed && !ctx.hasSessionTech(sub) {
 			replSub := normalizeExpSubject(replClean)

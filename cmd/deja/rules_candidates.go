@@ -90,6 +90,9 @@ type ruleCandidate struct {
 	Error        string              `json:"error,omitempty"`
 	Command      string              `json:"command,omitempty"`
 	Failed       string              `json:"failed,omitempty"`
+	Target       string              `json:"target,omitempty"`
+	Files        []string            `json:"files,omitempty"`
+	DraftRule    string              `json:"draft_rule,omitempty"`
 	SessionCount int                 `json:"session_count,omitempty"`
 	Sessions     []candidateCitation `json:"sessions,omitempty"`
 	time         time.Time
@@ -218,6 +221,15 @@ func runRulesCandidates(dir string, w io.Writer, args []string) error {
 			if c.Command != "" {
 				fmt.Fprintf(w, "previous workaround: %s\n", c.Command)
 			}
+			if len(c.Files) > 0 {
+				fmt.Fprintf(w, "files: %s\n", strings.Join(c.Files, ", "))
+			}
+			if c.Target != "" {
+				fmt.Fprintf(w, "target: %s\n", c.Target)
+			}
+			if c.DraftRule != "" {
+				fmt.Fprintf(w, "draft: %s\n", c.DraftRule)
+			}
 			continue
 		}
 		fmt.Fprintf(w, "#%d %s %s deja:%s\nuser: %s\nbefore it, the agent: %s\n", c.N, c.Harness, c.Date, c.Session, c.Correction, c.AgentBefore)
@@ -319,15 +331,19 @@ func collectRuleCandidates(dir string, since time.Duration, limit int, scope []s
 		return !meta.Updated.Before(cutoff) && eligible(meta)
 	})
 	for _, wall := range walls {
-		out = append(out, operationalCandidate("gotcha", wall.Text, wall.Last, wall.Sessions))
+		c := operationalCandidate("gotcha", wall.Text, wall.Last, wall.Sessions)
+		enrichOperationalCandidate(&c, wall.Sessions)
+		out = append(out, c)
 	}
 	for _, fix := range index.RecurringFixes(dir, cutoff, eligible) {
 		p := fix.Pair
 		c := operationalCandidate("fix", p.Error, p.When, fix.Sessions)
 		c.Command = search.SafeCommand(index.BareCommand(p.Command))
 		c.Failed = search.SafeCommand(index.BareCommand(p.Failed))
+		enrichOperationalCandidate(&c, fix.Sessions)
 		out = append(out, c)
 	}
+	out = append(out, collectExperienceBugClusters(dir, cutoff, eligible, out)...)
 	sort.SliceStable(out, before)
 	if limit > 0 && len(out) > limit {
 		out = out[len(out)-limit:]
@@ -434,4 +450,256 @@ func firstRunes(s string, n int) string {
 		return s
 	}
 	return string(r[:n])
+}
+
+func candidateRepoRoot(metas []index.SessionMeta) string {
+	for _, m := range metas {
+		for _, p := range m.Touched {
+			p = strings.TrimSpace(p)
+			if p == "" || !filepath.IsAbs(p) {
+				continue
+			}
+			if r := sources.RepoRoot(p); r != "" {
+				return r
+			}
+			dir := filepath.Dir(p)
+			for range 8 {
+				for _, name := range []string{"CODING_STANDARDS.md", "AGENTS.md"} {
+					if _, err := os.Stat(filepath.Join(dir, name)); err == nil {
+						return dir
+					}
+				}
+				parent := filepath.Dir(dir)
+				if parent == dir {
+					break
+				}
+				dir = parent
+			}
+		}
+	}
+	return ""
+}
+
+func normalizeCandidateFile(raw, root string) string {
+	p := strings.TrimSpace(raw)
+	if p == "" {
+		return ""
+	}
+	if root != "" && filepath.IsAbs(p) {
+		if rel, err := filepath.Rel(root, p); err == nil && rel != "." && !strings.HasPrefix(rel, "..") {
+			return filepath.ToSlash(rel)
+		}
+	}
+	return filepath.ToSlash(p)
+}
+
+func recurringCandidateFiles(metas []index.SessionMeta, root string) []string {
+	counts := map[string]int{}
+	for _, m := range metas {
+		seen := map[string]bool{}
+		for _, raw := range m.Touched {
+			p := normalizeCandidateFile(raw, root)
+			if p == "" || seen[p] {
+				continue
+			}
+			seen[p] = true
+			counts[p]++
+		}
+	}
+	var out []string
+	for p, n := range counts {
+		if n >= 2 {
+			out = append(out, p)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if counts[out[i]] != counts[out[j]] {
+			return counts[out[i]] > counts[out[j]]
+		}
+		return out[i] < out[j]
+	})
+	if len(out) > 3 {
+		out = out[:3]
+	}
+	return out
+}
+
+func hasCandidateCodeFile(files []string) bool {
+	for _, f := range files {
+		switch strings.ToLower(filepath.Ext(f)) {
+		case ".go", ".rs", ".py", ".ts", ".tsx", ".js", ".jsx", ".java", ".kt", ".c", ".cc", ".cpp", ".h", ".rb", ".sh", ".sql":
+			return true
+		}
+	}
+	return false
+}
+
+func candidateTarget(project, root string, files []string) string {
+	if project == "" {
+		return ""
+	}
+	if root != "" {
+		if _, err := os.Stat(filepath.Join(root, "CODING_STANDARDS.md")); err == nil {
+			return "CODING_STANDARDS.md"
+		}
+	}
+	if hasCandidateCodeFile(files) {
+		return "AGENTS.md + regression test"
+	}
+	return "AGENTS.md"
+}
+
+func enrichOperationalCandidate(c *ruleCandidate, metas []index.SessionMeta) {
+	root := candidateRepoRoot(metas)
+	if files := recurringCandidateFiles(metas, root); len(files) > 0 {
+		clean := make([]string, 0, len(files))
+		for _, f := range files {
+			if s := search.SafeLine(f); s != "" {
+				clean = append(clean, s)
+			}
+		}
+		c.Files = clean
+	}
+	c.Target = candidateTarget(c.Project, root, c.Files)
+	var draft string
+	switch c.Kind {
+	case "fix":
+		switch {
+		case c.Failed != "" && c.Command != "":
+			draft = fmt.Sprintf("Prefer %s over %s to avoid: %s", c.Command, c.Failed, c.Error)
+		case c.Command != "":
+			draft = fmt.Sprintf("Use %s when encountering: %s", c.Command, c.Error)
+		default:
+			draft = "Prevent recurring failure: " + c.Error
+		}
+	case "gotcha":
+		draft = "Prevent recurring failure: " + c.Error
+	}
+	if draft != "" {
+		c.DraftRule = search.SafeLine(squeezeTrim(draft, candidateQuote))
+	}
+}
+
+func candidateAlreadyCovered(existing []ruleCandidate, project, subject string) bool {
+	sub := strings.ToLower(strings.TrimSpace(subject))
+	if sub == "" {
+		return true
+	}
+	for _, c := range existing {
+		if c.Kind != "gotcha" && c.Kind != "fix" {
+			continue
+		}
+		if !strings.EqualFold(c.Project, project) {
+			continue
+		}
+		hay := strings.ToLower(c.Error + " " + c.Failed + " " + c.Command)
+		if strings.Contains(hay, sub) {
+			return true
+		}
+	}
+	return false
+}
+
+func collectExperienceBugClusters(dir string, cutoff time.Time, eligible func(index.SessionMeta) bool, existing []ruleCandidate) []ruleCandidate {
+	metas, err := index.AllMetaShared(dir)
+	if err != nil {
+		return nil
+	}
+	byKey := make(map[string]index.SessionMeta, len(metas))
+	byProj := map[string][]index.SessionMeta{}
+	projNames := map[string]string{}
+	for _, m := range metas {
+		if !eligible(m) {
+			continue
+		}
+		byKey[m.Key()] = m
+		p := strings.TrimSpace(m.Project)
+		if p == "" {
+			continue
+		}
+		pk := strings.ToLower(p)
+		byProj[pk] = append(byProj[pk], m)
+		if projNames[pk] == "" {
+			projNames[pk] = p
+		}
+	}
+	projKeys := make([]string, 0, len(byProj))
+	for pk, ms := range byProj {
+		if len(ms) >= 2 {
+			projKeys = append(projKeys, pk)
+		}
+	}
+	sort.Strings(projKeys)
+
+	var out []ruleCandidate
+	for _, pk := range projKeys {
+		proj := projNames[pk]
+		items, _, err := index.ProjectExperienceBounded(dir, []string{proj}, false, 4)
+		if err != nil {
+			continue
+		}
+		for _, it := range items {
+			if it.Kind != index.ExperienceAbandoned || it.Sessions < 2 {
+				continue
+			}
+			if !strings.EqualFold(strings.TrimSpace(it.Project), proj) {
+				continue
+			}
+			if candidateAlreadyCovered(existing, proj, it.Subject) {
+				continue
+			}
+			var matched []index.SessionMeta
+			for _, k := range it.SessionKeys {
+				m, ok := byKey[k]
+				if !ok || !strings.EqualFold(strings.TrimSpace(m.Project), proj) {
+					continue
+				}
+				if !cutoff.IsZero() && m.Updated.Before(cutoff) {
+					continue
+				}
+				matched = append(matched, m)
+			}
+			if len(matched) < 2 {
+				continue
+			}
+			sort.Slice(matched, func(i, j int) bool {
+				if !matched[i].Updated.Equal(matched[j].Updated) {
+					return matched[i].Updated.After(matched[j].Updated)
+				}
+				return matched[i].ID < matched[j].ID
+			})
+			label := it.Display
+			if label == "" {
+				label = it.Subject
+			}
+			line := "repeatedly abandoned " + label
+			if it.Why != "" {
+				line += " — " + it.Why
+			}
+			c := operationalCandidate("bug-cluster", line, matched[0].Updated, matched)
+			enrichOperationalCandidate(&c, matched)
+			if len(c.Files) == 0 && len(it.Files) > 0 {
+				root := candidateRepoRoot(matched)
+				for _, raw := range it.Files {
+					if len(c.Files) >= 3 {
+						break
+					}
+					if f := search.SafeLine(normalizeCandidateFile(raw, root)); f != "" {
+						c.Files = append(c.Files, f)
+					}
+				}
+				c.Target = candidateTarget(c.Project, root, c.Files)
+			}
+			draft := "Do not reintroduce " + label
+			if it.Replacement != "" {
+				draft += "; use " + it.Replacement + " instead"
+			}
+			if it.Why != "" {
+				draft += " (" + it.Why + ")"
+			}
+			c.DraftRule = search.SafeLine(squeezeTrim(draft, candidateQuote))
+			out = append(out, c)
+		}
+	}
+	return out
 }

@@ -38,6 +38,15 @@ type ContextOpenItem struct {
 	Provenance ContextRef `json:"provenance"`
 }
 
+// ContextCheckpoint records verified-done, in-flight, and open subtask state
+// derived from transcript file edits, verification runs, and open carry items.
+type ContextCheckpoint struct {
+	Status     string     `json:"status"` // "verified", "in_flight", "open"
+	Text       string     `json:"text"`
+	Evidence   string     `json:"evidence,omitempty"`
+	Provenance ContextRef `json:"provenance"`
+}
+
 // RepositoryFreshness is captured by the compaction hook. Digest receives it
 // as data so transcript extraction never runs git or turns an unavailable
 // repository check into an unstated clean result.
@@ -63,6 +72,7 @@ type CompactionContext struct {
 	Tests       []ContextTest       `json:"tests,omitempty"`
 	Gaps        []ContextOpenItem   `json:"gaps,omitempty"`
 	Conflicts   []ContextOpenItem   `json:"conflicts,omitempty"`
+	Checkpoint  []ContextCheckpoint `json:"checkpoint,omitempty"`
 	Sources     []ContextRef        `json:"sources,omitempty"`
 	Freshness   RepositoryFreshness `json:"freshness"`
 	Carry       []ContextCarry      `json:"carry,omitempty"`

@@ -159,6 +159,7 @@ func runHandoffJSON(dir string, o handoffArgs, stdout io.Writer) error {
 		Command:       search.SafeCommand(index.BareCommand(res.Resume.Command)),
 		Failed:        res.Resume.Failed,
 		Lines:         search.SafeStrings(res.Resume.Lines()),
+		Checkpoint:    res.Checkpoint,
 		TeamCards:     teamHits,
 	})
 }

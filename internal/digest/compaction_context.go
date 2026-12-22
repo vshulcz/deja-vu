@@ -154,6 +154,7 @@ func ExtractCompactionContext(s model.Session, opts ExtractOptions) model.Compac
 	reverseOpenItems(c.Gaps)
 	reverseOpenItems(c.Conflicts)
 	c.DeadEnds = extractDeadEnds(s, window, verdicts, min(opts.MaxItems, maxDeadEndItems))
+	c.Checkpoint = extractCheckpoint(s, tail.Messages, opts.Workspace, c.Modified, c.Gaps, c.Conflicts, verdicts, opts.MaxItems)
 	c = RedactCompactionContext(c)
 	rebuildSources(&c)
 	return boundCompactionContext(c)
@@ -823,7 +824,11 @@ func extractDeadEnds(s model.Session, window []model.Message, verdicts map[strin
 			if outcomeWithOutput(commandOutcome(m.Text), verdicts, m) != "failed" {
 				continue
 			}
-			norm := normalizedContextText(rawCommandText(m.Text))
+			rawCmd := rawCommandText(m.Text)
+			if isReadOnlyOrPollingCommand(rawCmd) {
+				continue
+			}
+			norm := normalizedContextText(rawCmd)
 			if norm == "" || passedCmd[norm] {
 				continue
 			}
@@ -858,10 +863,147 @@ func extractDeadEnds(s model.Session, window []model.Message, verdicts map[strin
 	return rev
 }
 
+// isReadOnlyOrPollingCommand reports whether cmd only inspects status or polls
+// CI/processes and therefore should not be preserved as a failed dead end.
+func isReadOnlyOrPollingCommand(cmd string) bool {
+	s := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(cmd), "$ "))
+	if i := strings.Index(s, " → exit "); i > 0 {
+		s = s[:i]
+	}
+	if i := strings.Index(s, " -> exit "); i > 0 {
+		s = s[:i]
+	}
+	// Inspect the final segment after cd ... && wrappers.
+	for {
+		parts := strings.SplitN(s, "&&", 2)
+		if len(parts) != 2 {
+			break
+		}
+		head := strings.TrimSpace(parts[0])
+		if strings.HasPrefix(head, "cd ") || strings.HasPrefix(head, "export ") {
+			s = strings.TrimSpace(parts[1])
+			continue
+		}
+		break
+	}
+	fields := strings.Fields(strings.ToLower(s))
+	for len(fields) > 0 {
+		tok := fields[0]
+		if tok == "nohup" || tok == "env" || tok == "time" || (strings.Contains(tok, "=") && !strings.HasPrefix(tok, "-")) {
+			fields = fields[1:]
+			continue
+		}
+		break
+	}
+	if len(fields) == 0 {
+		return false
+	}
+	switch fields[0] {
+	case "ps", "pgrep", "lsof", "ls", "cat", "head", "tail", "stat", "wc", "which", "sleep":
+		return true
+	case "command":
+		return len(fields) >= 2 && fields[1] == "-v"
+	case "gh":
+		if len(fields) >= 2 && fields[1] == "api" {
+			return true
+		}
+		if len(fields) >= 3 && fields[1] == "pr" {
+			switch fields[2] {
+			case "checks", "view", "status", "list":
+				return true
+			}
+		}
+		if len(fields) >= 3 && fields[1] == "run" {
+			switch fields[2] {
+			case "view", "list", "watch":
+				return true
+			}
+		}
+		if len(fields) >= 3 && fields[1] == "issue" {
+			switch fields[2] {
+			case "view", "list":
+				return true
+			}
+		}
+	case "git":
+		if len(fields) >= 2 {
+			switch fields[1] {
+			case "status", "diff", "log", "show", "branch", "rev-parse":
+				return true
+			case "stash":
+				return len(fields) >= 3 && fields[2] == "list"
+			}
+		}
+	}
+	return false
+}
+
+func deadEndCommandKey(text string) (string, bool) {
+	raw, ok := strings.CutPrefix(strings.TrimSpace(text), "Failed: ")
+	if !ok {
+		return "", false
+	}
+	cmd := rawCommandText(raw)
+	if i := strings.Index(cmd, " — "); i > 0 {
+		cmd = cmd[:i]
+	}
+	norm := normalizedContextText(cmd)
+	return norm, norm != ""
+}
+
+// MergeDeadEnds carries unresolved dead ends from the previous compaction into
+// the current epoch, dropping read-only polling commands and any command that
+// subsequently passed in tail.
+func MergeDeadEnds(prev, cur []model.ContextFact, tail model.Session) []model.ContextFact {
+	verdicts := runOutputVerdicts(tail.Messages)
+	passed := map[string]bool{}
+	for _, m := range tail.Messages {
+		if m.Role != sources.RoleCommand {
+			continue
+		}
+		if outcomeWithOutput(commandOutcome(m.Text), verdicts, m) == "passed" {
+			if norm := normalizedContextText(rawCommandText(m.Text)); norm != "" {
+				passed[norm] = true
+			}
+		}
+	}
+	curCmds := map[string]bool{}
+	var filteredCur []model.ContextFact
+	for _, f := range cur {
+		if key, isCmd := deadEndCommandKey(f.Text); isCmd {
+			if isReadOnlyOrPollingCommand(key) || passed[key] {
+				continue
+			}
+			curCmds[key] = true
+		}
+		if !hasFact(filteredCur, f.Text) {
+			filteredCur = append(filteredCur, f)
+		}
+	}
+	var keptPrev []model.ContextFact
+	for _, f := range prev {
+		if key, isCmd := deadEndCommandKey(f.Text); isCmd {
+			if isReadOnlyOrPollingCommand(key) || passed[key] || curCmds[key] {
+				continue
+			}
+		}
+		if !hasFact(filteredCur, f.Text) && !hasFact(keptPrev, f.Text) {
+			keptPrev = append(keptPrev, f)
+		}
+	}
+	merged := make([]model.ContextFact, 0, len(keptPrev)+len(filteredCur))
+	merged = append(merged, keptPrev...)
+	merged = append(merged, filteredCur...)
+	if len(merged) > maxDeadEndItems {
+		merged = merged[len(merged)-maxDeadEndItems:]
+	}
+	return merged
+}
+
 // DetectEpochReset reports whether a long session has shifted to a new task
-// epoch relative to prevGoal (either >=24h gap since prevGoal or a substantive
-// same-script request sharing zero technical tokens with prevGoal and
-// prevModified).
+// epoch relative to prevGoal (>=24h gap, same-script zero-overlap shift, or a
+// cross-script switch carrying an explicit switch cue or conflicting
+// script-neutral technical anchors).
 func DetectEpochReset(prevGoal model.ContextFact, prevModified []model.ContextFact, tail model.Session) bool {
 	if strings.TrimSpace(prevGoal.Text) == "" {
 		return false
@@ -893,8 +1035,27 @@ func DetectEpochReset(prevGoal model.ContextFact, prevModified []model.ContextFa
 	if utf8.RuneCountInString(latestText) < 24 {
 		return false
 	}
+	prevNeutral := scriptNeutralAnchors(prevGoal.Text)
+	for _, f := range prevModified {
+		for tok := range scriptNeutralAnchors(f.Text) {
+			prevNeutral[tok] = true
+		}
+	}
+	reqNeutral := scriptNeutralAnchors(latestText)
+	neutralOverlap := mapsOverlap(prevNeutral, reqNeutral)
+	explicitCue := hasExplicitEpochSwitchCue(latestText)
+
 	if !sharesPrimaryScript(prevGoal.Text, latestText) {
+		if explicitCue && !neutralOverlap {
+			return true
+		}
+		if len(reqNeutral) > 0 && len(prevNeutral) > 0 && !neutralOverlap {
+			return true
+		}
 		return false
+	}
+	if explicitCue && len(reqNeutral) > 0 && len(prevNeutral) > 0 && !neutralOverlap {
+		return true
 	}
 	anchors := epochTokens(prevGoal.Text)
 	for _, f := range prevModified {
@@ -906,12 +1067,224 @@ func DetectEpochReset(prevGoal model.ContextFact, prevModified []model.ContextFa
 	if len(anchors) == 0 || len(reqToks) == 0 {
 		return false
 	}
-	for tok := range reqToks {
-		if anchors[tok] {
-			return false
+	return !mapsOverlap(anchors, reqToks)
+}
+
+func mapsOverlap(a, b map[string]bool) bool {
+	for tok := range b {
+		if a[tok] {
+			return true
 		}
 	}
-	return true
+	return false
+}
+
+func hasExplicitEpochSwitchCue(text string) bool {
+	low := strings.ToLower(cjkfold.String(text))
+	for _, cue := range []string{
+		"теперь давай", "займемся", "займёмся", "переключ",
+		"другая задача", "другой вопрос", "к другой теме", "новую задачу",
+		"switch to", "next task", "another task", "new task",
+		"moving on", "move on to", "now let's", "let's move to",
+	} {
+		if strings.Contains(low, cue) {
+			return true
+		}
+	}
+	if strings.Contains(low, "следующ") {
+		for _, noun := range []string{"задач", "этап", "пункт", "шаг", "трек", "тем"} {
+			if strings.Contains(low, noun) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+var (
+	epochIssueRE    = regexp.MustCompile(`#[0-9]{2,}\b`)
+	epochFlagRE     = regexp.MustCompile(`(?:^|[\s"'(\[])(--[a-zA-Z0-9][a-zA-Z0-9_-]*)`)
+	epochFilePathRE = regexp.MustCompile(`[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)+|\b[A-Za-z0-9_-]+\.(?:go|rs|ts|tsx|js|jsx|py|rb|java|kt|cs|cpp|c|h|hpp|sql|json|ya?ml|toml|sh|md|proto)\b`)
+	epochIdentRE    = regexp.MustCompile(`\b(?:[a-z]+_[a-z0-9_]+|[a-z]+-[a-z0-9-]+|[a-z]{2,}[A-Z][A-Za-z0-9]*|[A-Za-z]+[0-9]+[A-Za-z0-9]*)\b`)
+	epochLatinRE    = regexp.MustCompile(`\b[a-zA-Z]{4,}\b`)
+)
+
+// scriptNeutralAnchors collects path/file stems, issue IDs, flags, code
+// identifiers, and embedded Latin identifiers (when text is non-Latin).
+func scriptNeutralAnchors(text string) map[string]bool {
+	out := map[string]bool{}
+	for _, m := range epochIssueRE.FindAllString(text, -1) {
+		out[strings.ToLower(m)] = true
+	}
+	for _, m := range epochFlagRE.FindAllStringSubmatch(text, -1) {
+		out[strings.ToLower(m[1])] = true
+	}
+	for _, m := range epochFilePathRE.FindAllString(text, -1) {
+		low := strings.ToLower(m)
+		out[low] = true
+		base := strings.ToLower(filepath.Base(low))
+		if base != "" && base != "." {
+			out[base] = true
+			if stem, _, ok := strings.Cut(base, "."); ok && utf8.RuneCountInString(stem) >= 4 && !isEpochStopWord(stem) {
+				out[stem] = true
+			}
+		}
+	}
+	for _, m := range epochIdentRE.FindAllString(text, -1) {
+		low := strings.ToLower(m)
+		if !isEpochStopWord(low) {
+			out[low] = true
+		}
+	}
+	if primaryScript(text) != "latin" {
+		for _, m := range epochLatinRE.FindAllString(text, -1) {
+			low := strings.ToLower(m)
+			if !isEpochStopWord(low) {
+				out[low] = true
+			}
+		}
+	}
+	return out
+}
+
+// extractCheckpoint classifies modified files against verification command
+// positions and records open gaps/conflicts.
+func extractCheckpoint(s model.Session, messages []model.Message, workspace string, modified []model.ContextFact, gaps, conflicts []model.ContextOpenItem, verdicts map[string]string, maxItems int) []model.ContextCheckpoint {
+	if maxItems <= 0 {
+		maxItems = defaultContextItems
+	}
+	capItems := max(maxItems, 6)
+	lastEditIdx := map[string]int{}
+	lastEditRef := map[string]model.ContextRef{}
+	lastPassIdx := -1
+	lastPassCmd := ""
+	lastPassRef := model.ContextRef{}
+	lastFailIdx := -1
+	lastFailCmd := ""
+	for i, m := range messages {
+		switch m.Role {
+		case sources.RoleEdit, sources.RoleWrote:
+			path, _, _ := strings.Cut(m.Text, "\n")
+			path = strings.TrimSpace(path)
+			if path == "" || len(path) > 200 || strings.ContainsAny(stripDriveLetterPrefix(path), " \t\"'`$(){}[]=;:,*") {
+				continue
+			}
+			norm := normalizeModifiedFilePath(path, workspace)
+			if norm != "" {
+				lastEditIdx[norm] = i
+				lastEditRef[norm] = contextRef(s, m)
+			}
+		case sources.RoleCommand:
+			if !isVerificationCommand(m.Text) {
+				continue
+			}
+			switch outcomeWithOutput(commandOutcome(m.Text), verdicts, m) {
+			case "passed":
+				lastPassIdx = i
+				lastPassCmd = contextCommand(m.Text)
+				lastPassRef = contextRef(s, m)
+			case "failed":
+				lastFailIdx = i
+				lastFailCmd = contextCommand(m.Text)
+			}
+		}
+	}
+	latestGreen := lastPassIdx >= 0 && lastPassIdx > lastFailIdx
+	var verified, inFlight []string
+	var inFlightRef model.ContextRef
+	for _, mod := range modified {
+		idx, ok := lastEditIdx[mod.Text]
+		if !ok {
+			inFlight = append(inFlight, mod.Text)
+			if inFlightRef.SessionID == "" {
+				inFlightRef = mod.Provenance
+			}
+			continue
+		}
+		if latestGreen && idx < lastPassIdx {
+			verified = append(verified, mod.Text)
+		} else {
+			inFlight = append(inFlight, mod.Text)
+			inFlightRef = lastEditRef[mod.Text]
+		}
+	}
+	var out []model.ContextCheckpoint
+	if len(verified) > 0 {
+		out = append(out, model.ContextCheckpoint{
+			Status:     "verified",
+			Text:       strings.Join(verified, ", "),
+			Evidence:   "verified by " + lastPassCmd,
+			Provenance: lastPassRef,
+		})
+	}
+	if len(inFlight) > 0 {
+		ev := "edited without passing verification yet"
+		if lastFailIdx > lastPassIdx && lastFailCmd != "" {
+			ev = "latest check failed: " + lastFailCmd
+		} else if lastPassIdx >= 0 {
+			ev = "edited since last passing test"
+		}
+		out = append(out, model.ContextCheckpoint{
+			Status:     "in_flight",
+			Text:       strings.Join(inFlight, ", "),
+			Evidence:   ev,
+			Provenance: inFlightRef,
+		})
+	}
+	for _, item := range gaps {
+		if len(out) >= capItems {
+			break
+		}
+		out = append(out, model.ContextCheckpoint{
+			Status:     "open",
+			Text:       item.Text,
+			Provenance: item.Provenance,
+		})
+	}
+	for _, item := range conflicts {
+		if len(out) >= capItems {
+			break
+		}
+		out = append(out, model.ContextCheckpoint{
+			Status:     "open",
+			Text:       item.Text,
+			Provenance: item.Provenance,
+		})
+	}
+	return out
+}
+
+// SyncCheckpointCarry appends unclosed carry items ("open", "recheck",
+// "awaiting") into c.Checkpoint as open checkpoint items without duplicates.
+func SyncCheckpointCarry(c *model.CompactionContext) {
+	if c == nil || len(c.Carry) == 0 {
+		return
+	}
+	const maxCheckpointItems = 8
+	seen := map[string]bool{}
+	for _, cp := range c.Checkpoint {
+		seen[normalizedContextText(cp.Text)] = true
+	}
+	for _, item := range c.Carry {
+		if len(c.Checkpoint) >= maxCheckpointItems {
+			break
+		}
+		switch item.Kind {
+		case "open", "recheck", "awaiting":
+		default:
+			continue
+		}
+		key := normalizedContextText(item.Text)
+		if key == "" || seen[key] {
+			continue
+		}
+		seen[key] = true
+		c.Checkpoint = append(c.Checkpoint, model.ContextCheckpoint{
+			Status:   "open",
+			Text:     item.Text,
+			Evidence: "carry:" + item.Kind,
+		})
+	}
 }
 
 func sharesPrimaryScript(a, b string) bool {
@@ -977,10 +1350,23 @@ func isEpochStopWord(tok string) bool {
 		"will", "would", "could", "should", "about", "into", "your", "they", "them",
 		"then", "than", "also", "just", "more", "some", "make", "need", "want",
 		"please", "here", "there", "been", "were", "does", "done", "next", "now",
+		"task", "tasks", "work", "code", "file", "files", "repo", "project",
+		"branch", "commit", "commits", "pull", "merge", "issue", "issues",
+		"test", "tests", "testing", "check", "checks", "build", "release",
+		"spec", "plan", "step", "steps", "look", "review", "audit",
+		"change", "changes", "update", "clean", "deja", "index",
 		"этот", "этого", "этой", "этом", "если", "того", "чтоб", "чтобы", "меня",
-		"тебе", "надо", "нужно", "может", "можно", "давай", "сделай", "сделать",
+		"тебе", "надо", "нужно", "может", "можно", "давай", "делай", "делать",
+		"делаем", "делаешь", "сделай", "сделал", "сделать", "задача", "задачи",
+		"задачу", "задачей", "задач", "работа", "работать", "работу", "файл",
+		"файлы", "файлов", "ветка", "ветку", "коммит", "релиз", "тест", "тесты",
+		"тестов", "индекс", "проверка", "проверить", "спека", "спеке", "спеку",
+		"план", "этап", "этапы", "шаги", "пункт", "пункты", "кода", "коде",
+		"репо", "проект", "проекте", "дальше", "теперь", "потом", "вообще",
+		"хорошо", "отлично", "критика", "критику", "ревью", "аудит",
+		"следующей", "следующая", "проработал", "проработать",
 		"просто", "сейчас", "пока", "после", "перед", "очень", "только", "через",
-		"еще", "ещё", "будет", "будем", "было", "были", "есть", "здесь", "там":
+		"еще", "ещё", "будет", "будем", "было", "были", "есть", "здесь":
 		return true
 	}
 	return false

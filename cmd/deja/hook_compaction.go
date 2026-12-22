@@ -359,8 +359,22 @@ func captureCompactionFromWith(seenTx *hookengine.SeenTx, dir string, input prec
 	// stays until this segment closes it. The stored state is replaced below,
 	// which is what makes each line's age count compactions.
 	var prev []model.ContextCarry
+	carryMsgs := transcript.Session.Messages
+	if transcript.SkipHeadMessages > 0 {
+		if transcript.SkipHeadMessages < len(carryMsgs) {
+			carryMsgs = carryMsgs[transcript.SkipHeadMessages:]
+		} else {
+			carryMsgs = nil
+		}
+	}
+	tailSession := transcript.Session
+	tailSession.Messages = carryMsgs
 	if last, found, err := index.Compaction(dir, input.SessionID, workspace); err == nil && found {
-		epochReset := digest.DetectEpochReset(last.Data.Goal, last.Data.Modified, transcript.Session)
+		prevGoal := last.Data.Goal
+		if prevGoal.Text == "" {
+			prevGoal = last.Data.Objective
+		}
+		epochReset := digest.DetectEpochReset(prevGoal, last.Data.Modified, tailSession)
 		if !epochReset {
 			prev = last.Data.Carry
 		} else {
@@ -376,19 +390,16 @@ func captureCompactionFromWith(seenTx *hookengine.SeenTx, dir string, input prec
 		if len(last.Data.Rules) > 0 {
 			data.Rules = digest.ExtractStandingRules(transcript.Session, last.Data.Rules)
 		}
-		if !epochReset && transcript.Truncated && last.Data.Goal.Text != "" {
-			data.Goal = last.Data.Goal
-		}
-	}
-	carryMsgs := transcript.Session.Messages
-	if transcript.SkipHeadMessages > 0 {
-		if transcript.SkipHeadMessages < len(carryMsgs) {
-			carryMsgs = carryMsgs[transcript.SkipHeadMessages:]
-		} else {
-			carryMsgs = nil
+		if !epochReset {
+			if prevGoal.Text != "" && (transcript.Truncated || data.Goal.Text == "") &&
+				!strings.EqualFold(strings.TrimSpace(prevGoal.Text), strings.TrimSpace(data.Objective.Text)) {
+				data.Goal = prevGoal
+			}
+			data.DeadEnds = digest.MergeDeadEnds(last.Data.DeadEnds, data.DeadEnds, tailSession)
 		}
 	}
 	data.Carry = digest.ExtractCarry(carryMsgs, prev)
+	digest.SyncCheckpointCarry(&data)
 	compactedThrough := time.Time{}
 	for _, m := range transcript.Session.Messages {
 		if !m.Time.IsZero() && !m.Time.After(now) && m.Time.After(compactedThrough) {
