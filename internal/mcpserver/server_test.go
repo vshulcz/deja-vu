@@ -457,7 +457,7 @@ func (r *replies) gotLocked() []string {
 // closed pipe does.
 type errWriter struct{}
 
-func (errWriter) Write(p []byte) (int, error) { return 0, errors.New("the pipe is gone") }
+func (errWriter) Write(_ []byte) (int, error) { return 0, errors.New("the pipe is gone") }
 
 // A failed write is recorded once in the write-error slot — the first one,
 // whichever reply hit it: an answer, an inline error reply, or a refusal from
@@ -561,7 +561,7 @@ func TestAnAnsweredCallPaysItsOverdueTimerNoMind(t *testing.T) {
 			time.Sleep(20 * time.Millisecond)
 			return "answer", 0, ""
 		},
-		Deadline: 5 * time.Millisecond,
+		Deadline:    5 * time.Millisecond,
 		OverdueNote: func(string) (any, int, string) { return "wait note", 0, "" },
 		Building:    func(string) string { <-buildingGate; return "" },
 	})
@@ -655,7 +655,7 @@ func TestKeptAnswersCarryTheLabelTheConfigAsksFor(t *testing.T) {
 }
 
 // notifications/cancelled params a server cannot read name no request.
-func TestCancelForIgnoresParamsItCannotRead(t *testing.T) {
+func TestCancelForIgnoresParamsItCannotRead(_ *testing.T) {
 	var buf syncBuffer
 	srv := New("dir", json.NewEncoder(&buf), Config{
 		Handler: func(_ Request) (any, int, string) { return "answer", 0, "" },
@@ -666,7 +666,7 @@ func TestCancelForIgnoresParamsItCannotRead(t *testing.T) {
 
 // answerLocked is idempotent: an entry answered twice counts the open work
 // once.
-func TestAnswerLockedIgnoresAnAnsweredEntry(t *testing.T) {
+func TestAnswerLockedIgnoresAnAnsweredEntry(_ *testing.T) {
 	var buf syncBuffer
 	srv := New("dir", json.NewEncoder(&buf), Config{
 		Handler: func(_ Request) (any, int, string) { return "answer", 0, "" },
@@ -711,7 +711,7 @@ func TestTheKeptAnswerViewFiltersAndOrders(t *testing.T) {
 		t.Fatalf("the view of a key that is not one held %v", got)
 	}
 	var view []LateAnswer
-	for i := 0; i < 10; i++ {
+	for range 10 {
 		view = srv.Answers(scopeA + "tools/call\x00self")
 		if len(view) != 3 {
 			srv.mu.Unlock()
