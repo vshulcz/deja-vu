@@ -9,7 +9,7 @@ import (
 )
 
 func flushBucketPlatform(f *os.File) (hardwareBarrier bool, err error) {
-	fd := int(f.Fd()) //nolint:gosec // file descriptors fit in int on linux
+	fd := int(f.Fd())
 	for {
 		err = syscall.Fdatasync(fd)
 		if !errors.Is(err, syscall.EINTR) {

@@ -20,8 +20,8 @@ const (
 	minLockWaitRun = 100 * time.Millisecond
 )
 
-// IndexRun records one index write pass or significant lock wait in <dir>.runs.jsonl.
-type IndexRun struct {
+// Run records one index write pass or significant lock wait in <dir>.runs.jsonl.
+type Run struct {
 	TS         string `json:"ts"`
 	PID        int    `json:"pid"`
 	Trigger    string `json:"trigger"`
@@ -198,7 +198,7 @@ func noteIndexLockReleased(dir string) {
 	if trigger == "" {
 		trigger = "auto"
 	}
-	appendIndexRun(dir, IndexRun{
+	appendIndexRun(dir, Run{
 		TS:         time.Now().UTC().Format(time.RFC3339),
 		PID:        os.Getpid(),
 		Trigger:    trigger,
@@ -210,7 +210,7 @@ func noteIndexLockReleased(dir string) {
 }
 
 // ReadIndexRuns loads the bounded pass telemetry ledger stored beside dir.
-func ReadIndexRuns(dir string) []IndexRun {
+func ReadIndexRuns(dir string) []Run {
 	if dir == "" {
 		return nil
 	}
@@ -218,13 +218,13 @@ func ReadIndexRuns(dir string) []IndexRun {
 	if err != nil || len(data) == 0 {
 		return nil
 	}
-	var out []IndexRun
+	var out []Run
 	for line := range bytes.SplitSeq(data, []byte{'\n'}) {
 		line = bytes.TrimSpace(line)
 		if len(line) == 0 {
 			continue
 		}
-		var run IndexRun
+		var run Run
 		if json.Unmarshal(line, &run) == nil && run.Mode != "" {
 			out = append(out, run)
 		}
@@ -235,7 +235,7 @@ func ReadIndexRuns(dir string) []IndexRun {
 	return out
 }
 
-func appendIndexRun(dir string, run IndexRun) {
+func appendIndexRun(dir string, run Run) {
 	if dir == "" || inReadOnlyBatch() {
 		return
 	}
@@ -271,7 +271,7 @@ func recordCompletedPass(dir, mode string, files int, passStart, writeStart time
 	syncDur := max(time.Duration(syncDelta.syncNanos), 0)
 	writeDur := max(rawWriteDur-syncDur, 0)
 	totalDur := waitDur + walkDur + max(now.Sub(passStart), 0)
-	appendIndexRun(dir, IndexRun{
+	appendIndexRun(dir, Run{
 		TS:         now.UTC().Format(time.RFC3339),
 		PID:        os.Getpid(),
 		Trigger:    trigger,

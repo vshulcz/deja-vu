@@ -1,7 +1,6 @@
 package index
 
 import (
-	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -113,7 +112,7 @@ func TestIndexRunsSkipsNoOpCheckAndCapsAt50(t *testing.T) {
 	}
 
 	for i := 1; i <= 60; i++ {
-		appendIndexRun(dir, IndexRun{
+		appendIndexRun(dir, Run{
 			TS:      time.Date(2026, 1, 1, 0, 0, i, 0, time.UTC).Format(time.RFC3339),
 			PID:     i,
 			Trigger: "cli:index",
@@ -156,7 +155,7 @@ func TestIndexRunsSkipsNoOpCheckAndCapsAt50(t *testing.T) {
 	}
 	t.Setenv("DEJA_SHARED_GROUP", "1")
 	chmodIndexDir(sharedDir)
-	appendIndexRun(sharedDir, IndexRun{
+	appendIndexRun(sharedDir, Run{
 		TS:      time.Now().UTC().Format(time.RFC3339),
 		PID:     os.Getpid(),
 		Trigger: "cli:index",
@@ -166,6 +165,6 @@ func TestIndexRunsSkipsNoOpCheckAndCapsAt50(t *testing.T) {
 		Syncs:   1,
 	})
 	if got := UnsharedFiles(sharedDir); got != 0 {
-		t.Fatalf("UnsharedFiles(%s) = %d, want 0 (runs path=%s)", sharedDir, got, fmt.Sprint(indexRunsPath(sharedDir)))
+		t.Fatalf("UnsharedFiles(%s) = %d, want 0 (runs path=%s)", sharedDir, got, indexRunsPath(sharedDir))
 	}
 }

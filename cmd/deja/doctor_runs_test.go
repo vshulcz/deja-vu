@@ -28,15 +28,17 @@ func TestDoctorReportsRecentIndexRunsInTextAndJSON(t *testing.T) {
 		t.Fatalf("doctor --json before index: %v\n%s", err, beforeJSON)
 	}
 	var before map[string]any
-	if err := json.Unmarshal([]byte(beforeJSON), &before); err != nil {
+	err = json.Unmarshal([]byte(beforeJSON), &before)
+	if err != nil {
 		t.Fatalf("unmarshal before doctor --json: %v", err)
 	}
 	if _, ok := before["index_runs"]; ok {
 		t.Fatalf("expected index_runs omitted before any pass, got %v", before["index_runs"])
 	}
 
-	if out, err := captureRun(t, "index", "--quiet"); err != nil {
-		t.Fatalf("index --quiet: %v\n%s", err, out)
+	out, runErr := captureRun(t, "index", "--quiet")
+	if runErr != nil {
+		t.Fatalf("index --quiet: %v\n%s", runErr, out)
 	}
 
 	textOut, err := captureRun(t, "doctor")
@@ -52,7 +54,8 @@ func TestDoctorReportsRecentIndexRunsInTextAndJSON(t *testing.T) {
 		t.Fatalf("doctor --json: %v\n%s", err, jsonOut)
 	}
 	var rep doctorReport
-	if err := json.Unmarshal([]byte(jsonOut), &rep); err != nil {
+	err = json.Unmarshal([]byte(jsonOut), &rep)
+	if err != nil {
 		t.Fatalf("unmarshal doctor --json: %v", err)
 	}
 	if len(rep.IndexRuns) == 0 {

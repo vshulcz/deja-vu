@@ -165,7 +165,7 @@ type doctorReport struct {
 	IngestFiles map[string]index.FileIngest `json:"ingest_files,omitempty"`
 	Sync        doctorSyncReport            `json:"sync"`
 	Teams       []doctorTeamStatus          `json:"teams,omitempty"`
-	IndexRuns   []index.IndexRun            `json:"index_runs,omitempty"`
+	IndexRuns   []index.Run                 `json:"index_runs,omitempty"`
 	Deep        *index.DeepReport           `json:"deep,omitempty"`
 }
 

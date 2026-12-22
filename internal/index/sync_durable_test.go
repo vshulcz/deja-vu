@@ -63,12 +63,14 @@ func TestBucketWritesBatchHardwareSyncBarriers(t *testing.T) {
 		t.Fatal(err)
 	}
 	appended := string(existing) + claudeLine("s1", "2026-01-01T00:02:00Z", distinctPrefixWords("appendword")) + "\n"
-	if err := os.WriteFile(path, []byte(appended), 0o600); err != nil {
+	err = os.WriteFile(path, []byte(appended), 0o600)
+	if err != nil {
 		t.Fatal(err)
 	}
 
 	before = currentSyncSnapshot()
-	if err := Ensure(dir, "", false, nil); err != nil {
+	err = Ensure(dir, "", false, nil)
+	if err != nil {
 		t.Fatalf("append Ensure: %v", err)
 	}
 	appendDelta := currentSyncSnapshot().sub(before)
@@ -83,12 +85,14 @@ func TestBucketWritesBatchHardwareSyncBarriers(t *testing.T) {
 
 	// In-place rewrite triggers replacePass.
 	rewritten := claudeLine("s1", "2026-01-01T00:01:00Z", distinctPrefixWords("replaceword")) + "\n"
-	if err := os.WriteFile(path, []byte(rewritten), 0o600); err != nil {
+	err = os.WriteFile(path, []byte(rewritten), 0o600)
+	if err != nil {
 		t.Fatal(err)
 	}
 
 	before = currentSyncSnapshot()
-	if err := Ensure(dir, "", false, nil); err != nil {
+	err = Ensure(dir, "", false, nil)
+	if err != nil {
 		t.Fatalf("replace Ensure: %v", err)
 	}
 	replaceDelta := currentSyncSnapshot().sub(before)
@@ -113,7 +117,8 @@ func TestFlushBucketFallbackCountsHardwareSync(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = f.Close() }()
-	if _, err := f.WriteString("payload"); err != nil {
+	_, err = f.WriteString("payload")
+	if err != nil {
 		t.Fatal(err)
 	}
 
@@ -140,7 +145,8 @@ func TestFlushBucketFallbackCountsHardwareSync(t *testing.T) {
 		return false, nil
 	}
 	before = currentSyncSnapshot()
-	if err := syncBucketData(f); err != nil {
+	err = syncBucketData(f)
+	if err != nil {
 		t.Fatalf("syncBucketData non-barrier err = %v", err)
 	}
 	delta = currentSyncSnapshot().sub(before)
