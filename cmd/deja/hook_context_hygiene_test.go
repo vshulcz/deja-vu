@@ -39,6 +39,7 @@ func TestComputeFileHookProjectNamesPrefersFileRepoRoot(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	clearFileHookProjMemo()
 	t.Cleanup(clearFileHookProjMemo)
 
@@ -80,6 +81,7 @@ func TestPersonalNoteDecisionForFileRequiresExplicitFileOrSymbol(t *testing.T) {
 	notesPath := filepath.Join(tmp, "notes.jsonl")
 	t.Setenv("DEJA_NOTES_FILE", notesPath)
 	t.Setenv("HOME", tmp)
+	t.Setenv("USERPROFILE", tmp)
 
 	now := time.Now().UTC()
 	if err := sources.AppendNote("work/alpha", "widget placement stays pinned to the left rail", now); err != nil {
@@ -111,6 +113,7 @@ func TestLiveRuleRepoKeyForPathsPrefersFileRepoRoot(t *testing.T) {
 	repoB := filepath.Join(umbrella, "repo-b")
 	initTestGitRepo(t, repoB)
 	t.Setenv("HOME", umbrella)
+	t.Setenv("USERPROFILE", umbrella)
 	target := filepath.Join(repoB, "pkg", "handler.go")
 	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
 		t.Fatal(err)
@@ -303,6 +306,7 @@ func TestRememberPersonalScopeAcceptsTopic(t *testing.T) {
 	notesPath := filepath.Join(tmp, "notes.jsonl")
 	t.Setenv("DEJA_NOTES_FILE", notesPath)
 	t.Setenv("HOME", tmp)
+	t.Setenv("USERPROFILE", tmp)
 	t.Setenv("DEJA_INDEX_MANUAL", "1")
 	ws := filepath.Join(tmp, "work", "alpha")
 	if err := os.MkdirAll(ws, 0o755); err != nil {

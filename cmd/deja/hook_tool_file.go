@@ -500,6 +500,9 @@ func mentionsFile(path, text string) bool {
 	if i := strings.LastIndex(base, "."); i > 0 {
 		base = base[:i]
 	}
+	if len(base) >= 4 && !isGenericFileStemPart(base) && containsStemWord(low, base) {
+		return true
+	}
 	parts := strings.FieldsFunc(base, func(r rune) bool { return r == '_' || r == '-' || r == '.' })
 	hasSpecificStem := false
 	for _, w := range parts {
@@ -551,7 +554,7 @@ func hasGenericBasename(path string) bool {
 }
 
 func mentionsUnqualifiedOrSameDirBase(path, fullBase, low string) bool {
-	parent := strings.ToLower(stdpath.Base(stdpath.Dir(path)))
+	parent := strings.ToLower(stdpath.Base(stdpath.Dir(filepath.ToSlash(path))))
 	offset := 0
 	for {
 		idx := strings.Index(low[offset:], fullBase)

@@ -430,10 +430,6 @@ func sessionBranchAffinity(s model.Session, branch string) (matches, conflicts b
 	return false, false
 }
 
-func selectBranchContinuityFromSessions(cwd string, recent []model.Session, excludeIDs ...string) (model.Session, digest.Resume, bool) {
-	return selectBranchContinuityForBranch(cwd, "", recent, excludeIDs...)
-}
-
 func selectBranchContinuityForBranch(cwd, branch string, recent []model.Session, excludeIDs ...string) (model.Session, digest.Resume, bool) {
 	if len(recent) == 0 {
 		return model.Session{}, digest.Resume{}, false

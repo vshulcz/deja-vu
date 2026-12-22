@@ -534,7 +534,7 @@ func dejaTool() map[string]any {
 				"q":       map[string]any{"type": "string", "description": "Query terms, session id, path/rev, error, or fact."},
 				"scope":   map[string]any{"type": "string", "enum": []string{"all", "personal", "team", "auto"}, "description": "Read/write store scope."},
 				"kind":    map[string]any{"type": "string", "enum": []string{"decision", "gotcha", "fix", "topic", "handoff"}, "description": "Team card kind."},
-				"topic":   map[string]any{"type": "string", "description": "Topic key (team or personal revision handle)."},
+				"topic":   map[string]any{"type": "string", "description": "Revision topic key."},
 				"body":    map[string]any{"type": "string", "description": "Team Markdown body."},
 				"harness": map[string]any{"type": "string", "description": harnessFilterDescription()},
 				"project": map[string]any{"type": "string", "description": "Project filter or remember target."},
