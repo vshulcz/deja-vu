@@ -2,7 +2,9 @@ package mcpserver
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -449,6 +451,305 @@ func (r *replies) gotLocked() []string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return append([]string(nil), r.got...)
+}
+
+// errWriter is a client that takes nothing: every write fails, the way a
+// closed pipe does.
+type errWriter struct{}
+
+func (errWriter) Write(p []byte) (int, error) { return 0, errors.New("the pipe is gone") }
+
+// A failed write is recorded once in the write-error slot — the first one,
+// whichever reply hit it: an answer, an inline error reply, or a refusal from
+// the read loop.
+func TestWriteFailuresAreRecordedOnce(t *testing.T) {
+	// The first failure is an answer the encoder could not write.
+	answerSrv := New("dir", json.NewEncoder(errWriter{}), Config{
+		Handler:  func(_ Request) (any, int, string) { return "answer", 0, "" },
+		Deadline: time.Second,
+	})
+	answerSrv.Serve(Request{ID: json.RawMessage("1"), Method: "ping"})
+	if err := answerSrv.WriteErr(); err == nil {
+		t.Fatal("no write error was recorded")
+	}
+	if got := answerSrv.Deadline(); got != time.Second {
+		t.Fatalf("Deadline() = %v, want the configured one", got)
+	}
+	// The first failure is an inline error reply.
+	errSrv := New("dir", json.NewEncoder(errWriter{}), Config{
+		Handler: func(_ Request) (any, int, string) { return nil, -32601, "no such tool" },
+	})
+	errSrv.Serve(Request{ID: json.RawMessage("2"), Method: "ping"})
+	if err := errSrv.WriteErr(); err == nil {
+		t.Fatal("no write error was recorded for the inline error reply")
+	}
+	// The first failure is a refusal written from the read loop.
+	refuseSrv := New("dir", json.NewEncoder(errWriter{}), Config{
+		Handler: func(_ Request) (any, int, string) { return "answer", 0, "" },
+	})
+	refuseSrv.Refuse("x", -32600, "no such thing")
+	if err := refuseSrv.WriteErr(); err == nil {
+		t.Fatal("no write error was recorded for the refusal")
+	}
+}
+
+// An inline request served with a reply callback never touches the encoder,
+// and it has no pending handle to cancel.
+func TestAnInlineMethodAnswersThroughTheReplyCallback(t *testing.T) {
+	var buf syncBuffer
+	rp := &replies{}
+	srv := New("dir", json.NewEncoder(&buf), Config{
+		Handler: func(_ Request) (any, int, string) { return "answer", 0, "" },
+	})
+	if p := srv.ServeRequest(Request{ID: json.RawMessage("7"), Method: "ping"}, rp.collect()); p != nil {
+		t.Fatal("an inline request returned a pending handle")
+	}
+	if rp.len() != 1 || rp.last() != "7|answer|0|" {
+		t.Fatalf("reply callback = %v", rp.gotLocked())
+	}
+	if buf.Len() != 0 {
+		t.Fatalf("the encoder also wrote %q", buf.String())
+	}
+}
+
+// The same call asked twice while the first runs is one piece of work: the
+// second ask joins the first, and both get the one answer. Cancelling nothing
+// disturbs neither.
+func TestASecondAskJoinsTheCallAlreadyRunning(t *testing.T) {
+	var buf syncBuffer
+	started := make(chan struct{})
+	release := make(chan struct{})
+	var calls atomic.Int32
+	rp := &replies{}
+	srv := New("dir", json.NewEncoder(&buf), Config{
+		Handler: func(_ Request) (any, int, string) {
+			if calls.Add(1) == 1 {
+				close(started)
+				<-release
+			}
+			return "answer", 0, ""
+		},
+		Workers: 1,
+	})
+	params := json.RawMessage(`{"q":"a"}`)
+	p1 := srv.ServeRequest(Request{ID: json.RawMessage("1"), Method: "tools/call", Params: params}, rp.collect())
+	<-started
+	p2 := srv.ServeRequest(Request{ID: json.RawMessage("2"), Method: "tools/call", Params: params}, rp.collect())
+	srv.Cancel(nil)
+	close(release)
+	srv.Wait()
+	if p1 == nil || p2 == nil {
+		t.Fatal("ServeRequest returned no pending handle")
+	}
+	got := rp.gotLocked()
+	if len(got) != 2 || got[0] != "1|answer|0|" || got[1] != "2|answer|0|" {
+		t.Fatalf("replies = %v, want one answer per asker", got)
+	}
+	if n := calls.Load(); n != 1 {
+		t.Fatalf("the call ran %d times, want 1 — the second ask ran its own", n)
+	}
+}
+
+// A call answered before its deadline pays the overdue timer no mind: the
+// timer fires, sees the answer gone, and writes nothing. The gate holds the
+// overdue path before its lock, so the answer is known to land first.
+func TestAnAnsweredCallPaysItsOverdueTimerNoMind(t *testing.T) {
+	var buf syncBuffer
+	buildingGate := make(chan struct{})
+	srv := New("dir", json.NewEncoder(&buf), Config{
+		Handler: func(_ Request) (any, int, string) {
+			time.Sleep(20 * time.Millisecond)
+			return "answer", 0, ""
+		},
+		Deadline: 5 * time.Millisecond,
+		OverdueNote: func(string) (any, int, string) { return "wait note", 0, "" },
+		Building:    func(string) string { <-buildingGate; return "" },
+	})
+	srv.Serve(Request{ID: json.RawMessage("1"), Method: "tools/call", Params: json.RawMessage(`{}`)})
+	waitFor(t, "the answer", func() bool { return contains(buf.String(), "answer") })
+	close(buildingGate)
+	time.Sleep(20 * time.Millisecond) // let the freed overdue path look at the answered call
+	if n := strings.Count(buf.String(), "\n"); n != 1 {
+		t.Fatalf("%d replies went out (%q), want the one answer", n, buf.String())
+	}
+	if err := srv.WriteErr(); err != nil {
+		t.Fatalf("the quiet timer wrote an error: %v", err)
+	}
+}
+
+// Without a note of its own, a call still running at the deadline is answered
+// with the package's plain note.
+func TestTheDefaultOverdueNoteAnswersPlainly(t *testing.T) {
+	var buf syncBuffer
+	release := make(chan struct{})
+	rp := &replies{}
+	srv := New("dir", json.NewEncoder(&buf), Config{
+		Handler:  func(_ Request) (any, int, string) { <-release; return "answer", 0, "" },
+		Deadline: 5 * time.Millisecond,
+	})
+	srv.ServeRequest(Request{ID: json.RawMessage("1"), Method: "tools/call", Params: json.RawMessage(`{}`)}, rp.collect())
+	waitFor(t, "the default wait note", func() bool { return rp.len() == 1 })
+	if got := rp.last(); got != `1|map[error:the call did not finish in time]|0|` {
+		t.Fatalf("the default note = %q", got)
+	}
+	close(release)
+	srv.Wait()
+}
+
+// idleTally counts what the server told it.
+type idleTally struct {
+	mu     sync.Mutex
+	begins int
+	ends   int
+}
+
+func (c *idleTally) Begin() { c.mu.Lock(); c.begins++; c.mu.Unlock() }
+func (c *idleTally) End()   { c.mu.Lock(); c.ends++; c.mu.Unlock() }
+
+// Idle hears of initialize and of every call a worker picks up, but not of
+// the inline methods that never touch the index.
+func TestIdleIsToldOfEveryIndexTouchingCall(t *testing.T) {
+	var buf syncBuffer
+	idle := &idleTally{}
+	srv := New("dir", json.NewEncoder(&buf), Config{
+		Handler: func(_ Request) (any, int, string) { return "answer", 0, "" },
+		Idle:    idle,
+	})
+	srv.Serve(Request{ID: json.RawMessage("1"), Method: "initialize"})
+	srv.Serve(Request{ID: json.RawMessage("2"), Method: "ping"})
+	srv.Serve(Request{ID: json.RawMessage("3"), Method: "tools/call", Params: json.RawMessage(`{}`)})
+	srv.Wait()
+	idle.mu.Lock()
+	defer idle.mu.Unlock()
+	if idle.begins != 2 || idle.ends != 2 {
+		t.Fatalf("idle was told %d begins and %d ends, want 2 and 2", idle.begins, idle.ends)
+	}
+}
+
+// A kept answer carries the label the config asked for.
+func TestKeptAnswersCarryTheLabelTheConfigAsksFor(t *testing.T) {
+	var buf syncBuffer
+	release := make(chan struct{})
+	rp := &replies{}
+	srv := New("dir", json.NewEncoder(&buf), Config{
+		Handler:     func(_ Request) (any, int, string) { <-release; return "answer", 0, "" },
+		Deadline:    5 * time.Millisecond,
+		OverdueNote: func(string) (any, int, string) { return "wait note", 0, "" },
+		LateLabel:   func(_ Request) string { return "search: auth" },
+	})
+	srv.ServeRequest(Request{ID: json.RawMessage("1"), Method: "tools/call", Params: json.RawMessage(`{"q":"auth"}`)}, rp.collect())
+	waitFor(t, "the wait note", func() bool { return rp.len() == 1 })
+	close(release)
+	waitFor(t, "the kept answer", func() bool {
+		srv.mu.Lock()
+		defer srv.mu.Unlock()
+		return len(srv.late) == 1
+	})
+	srv.mu.Lock()
+	defer srv.mu.Unlock()
+	for _, l := range srv.late {
+		if l.Label != "search: auth" {
+			t.Fatalf("the kept answer's label = %q", l.Label)
+		}
+	}
+}
+
+// notifications/cancelled params a server cannot read name no request.
+func TestCancelForIgnoresParamsItCannotRead(t *testing.T) {
+	var buf syncBuffer
+	srv := New("dir", json.NewEncoder(&buf), Config{
+		Handler: func(_ Request) (any, int, string) { return "answer", 0, "" },
+	})
+	srv.CancelFor(nil, json.RawMessage(`{"request`))
+	srv.CancelFor(nil, json.RawMessage(`{"reason":"client moved on"}`))
+}
+
+// answerLocked is idempotent: an entry answered twice counts the open work
+// once.
+func TestAnswerLockedIgnoresAnAnsweredEntry(t *testing.T) {
+	var buf syncBuffer
+	srv := New("dir", json.NewEncoder(&buf), Config{
+		Handler: func(_ Request) (any, int, string) { return "answer", 0, "" },
+	})
+	p := &pending{id: json.RawMessage("1"), pendingKey: "1"}
+	srv.mu.Lock()
+	srv.open.Add(1)
+	srv.answerLocked(p)
+	srv.answerLocked(p) // the second call is a no-op
+	srv.mu.Unlock()
+	srv.Wait()
+}
+
+// The kept-answer view hands out only the fresh answers of the view's own
+// scope, oldest first, whatever order the store holds them in.
+func TestTheKeptAnswerViewFiltersAndOrders(t *testing.T) {
+	var buf syncBuffer
+	srv := New("dir", json.NewEncoder(&buf), Config{
+		Handler: func(_ Request) (any, int, string) { return "answer", 0, "" },
+		LateTTL: time.Hour,
+	})
+	scopeA := "c1\x00\x00\x00\x00"
+	scopeB := "c2\x00\x00\x00\x00"
+	now := time.Now()
+	srv.mu.Lock()
+	srv.late[scopeA+"tools/call\x00stale"] = Answer{Result: "stale", At: now.Add(-2 * time.Hour)}
+	srv.late[scopeA+"tools/call\x00m1"] = Answer{Result: "m1", At: now.Add(-time.Minute)}
+	srv.late[scopeA+"tools/call\x00m2"] = Answer{Result: "m2", At: now.Add(-5 * time.Minute)}
+	srv.late[scopeA+"tools/call\x00m3"] = Answer{Result: "m3", At: now.Add(-3 * time.Minute)}
+	srv.late[scopeB+"tools/call\x00other"] = Answer{Result: "other", At: now}
+	srv.late["not-a-key"] = Answer{Result: "junk", At: now}
+	// The keep window's pruning drops only the expired entries.
+	srv.pruneLateLocked()
+	if len(srv.late) != 5 {
+		srv.mu.Unlock()
+		t.Fatalf("%d answers survived the prune, want 5", len(srv.late))
+	}
+	// An answer that expires between prunes is skipped by the view, too.
+	srv.late[scopeA+"tools/call\x00older"] = Answer{Result: "older", At: now.Add(-2 * time.Hour)}
+	if got := srv.Answers("junk"); got != nil {
+		srv.mu.Unlock()
+		t.Fatalf("the view of a key that is not one held %v", got)
+	}
+	var view []LateAnswer
+	for i := 0; i < 10; i++ {
+		view = srv.Answers(scopeA + "tools/call\x00self")
+		if len(view) != 3 {
+			srv.mu.Unlock()
+			t.Fatalf("the view held %d answers, want the three fresh ones of this scope", len(view))
+		}
+		if view[0].Key != scopeA+"tools/call\x00m2" || view[1].Key != scopeA+"tools/call\x00m3" || view[2].Key != scopeA+"tools/call\x00m1" {
+			t.Fatalf("the view answered %v, %v, %v; want oldest first", view[0].Key, view[1].Key, view[2].Key)
+		}
+	}
+	scope, rest, ok := srv.SplitCallKey(scopeA + "tools/call\x00m1")
+	if !ok || scope != scopeA || rest != "tools/call\x00m1" {
+		t.Fatalf("SplitCallKey = (%q, %q, %v)", scope, rest, ok)
+	}
+	if _, _, ok := srv.SplitCallKey("junk"); ok {
+		t.Error("a junk key split")
+	}
+	srv.Consume(scopeA + "tools/call\x00m1")
+	_, still := srv.late[scopeA+"tools/call\x00m1"]
+	srv.mu.Unlock()
+	if still {
+		t.Error("the consumed answer stayed")
+	}
+}
+
+// Params that are not valid JSON cannot be compacted, so the key keeps them
+// as they came.
+func TestTheCallKeyKeepsParamsItCannotCompact(t *testing.T) {
+	var buf syncBuffer
+	srv := New("dir", json.NewEncoder(&buf), Config{
+		Handler: func(_ Request) (any, int, string) { return "answer", 0, "" },
+	})
+	k := srv.callKey(Request{ID: json.RawMessage("1"), Method: "tools/call", Params: json.RawMessage(`{"q":`)})
+	if !contains(k, `{"q":`) {
+		t.Fatalf("a key for uncompactable params dropped them: %q", k)
+	}
+	if _, _, ok := splitCallKey(k); !ok {
+		t.Error("the raw-params key did not split")
+	}
 }
 
 func hasPrefix(s, prefix string) bool { return len(s) >= len(prefix) && s[:len(prefix)] == prefix }

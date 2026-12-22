@@ -110,6 +110,52 @@ func TestReadLine(t *testing.T) {
 	}
 }
 
+// A batch element that is not a request object at all makes the array
+// malformed: it asked for nothing, so it is no notification, and the array is
+// owed a refusal even when every other element is one.
+func TestBatchReplyToleratesElementsThatAreNotRequests(t *testing.T) {
+	if id, answer := BatchReply([]json.RawMessage{json.RawMessage(`5`)}); !answer || id != nil {
+		t.Errorf("a malformed array's reply = %q, %v; want a null-id refusal", id, answer)
+	}
+	elems := []json.RawMessage{
+		json.RawMessage(`5`),
+		json.RawMessage(`{"id":2,"method":"ping"}`),
+	}
+	if id, answer := BatchReply(elems); !answer || string(id) != "2" {
+		t.Errorf("BatchReply = %q, %v; want id 2", id, answer)
+	}
+	elems = []json.RawMessage{
+		json.RawMessage(`5`),
+		json.RawMessage(`{"method":"notifications/initialized"}`),
+	}
+	if id, answer := BatchReply(elems); !answer || id != nil {
+		t.Errorf("a malformed element stops a notifications-only batch: %q, %v", id, answer)
+	}
+}
+
+// An id json cannot marshal is keyed by the empty string, like any other
+// unusable id.
+func TestIDKeyReportsWhatItCannotMarshal(t *testing.T) {
+	if got := IDKey(make(chan int)); got != "" {
+		t.Errorf("IDKey of a channel = %q, want an empty string", got)
+	}
+}
+
+// A frame longer than the read buffer but shorter than most is buffered from
+// its chunks and read whole.
+func TestReadLineBuffersFramesUnderTheLimitInChunks(t *testing.T) {
+	frame := strings.Repeat("x", 40) + "\n"
+	br := bufio.NewReaderSize(strings.NewReader(frame+`{"id":2}`+"\n"), 16)
+	line, overlong, err := ReadLine(br, 64)
+	if err != nil || overlong || string(line) != frame {
+		t.Fatalf("ReadLine = %d bytes, %v, %v; want the whole 41-byte frame", len(line), overlong, err)
+	}
+	line, overlong, err = ReadLine(br, 64)
+	if err != nil || overlong || string(line) != "{\"id\":2}\n" {
+		t.Fatalf("the next frame = %q, %v, %v", line, overlong, err)
+	}
+}
+
 func TestIDKeyAndWriteError(t *testing.T) {
 	if got := IDKey("a"); got != `"a"` {
 		t.Errorf("IDKey string = %s", got)
