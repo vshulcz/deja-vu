@@ -13,6 +13,8 @@ import (
 	"github.com/vshulcz/deja-vu/internal/vault"
 )
 
+// Store is one harness store as doctor found it: the paths it looked at, how
+// many files and sessions they hold, and the state to print.
 type Store struct {
 	Name  string   `json:"name"`
 	State string   `json:"state"`
@@ -54,6 +56,8 @@ type Store struct {
 	Unchecked bool   `json:"unchecked,omitempty"`
 }
 
+// Component is a single tool doctor checks for, named by its state and the path
+// it was found at.
 type Component struct {
 	State string `json:"state"`
 	Path  string `json:"path,omitempty"`
@@ -109,12 +113,14 @@ type IndexReport struct {
 	Format string `json:"format,omitempty"`
 }
 
+// VersionReport is the build against the latest release.
 type VersionReport struct {
 	State   string `json:"state"`
 	Current string `json:"current"`
 	Latest  string `json:"latest,omitempty"`
 }
 
+// Report is the whole `deja doctor --json` document.
 type Report struct {
 	SchemaVersion int         `json:"schema_version"`
 	Stores        []Store     `json:"stores"`
@@ -153,6 +159,7 @@ type Report struct {
 	Deep        *index.DeepReport           `json:"deep,omitempty"`
 }
 
+// TeamStatus is one team this machine belongs to, as doctor reports it.
 type TeamStatus struct {
 	ID           string `json:"id"`
 	Name         string `json:"name,omitempty"`
@@ -225,6 +232,7 @@ type PeerReport struct {
 	Ahead bool `json:"stamped_ahead,omitempty"`
 }
 
+// ConfigReport is the user config doctor found and the keys it sets.
 type ConfigReport struct {
 	Path     string   `json:"path"`
 	Exists   bool     `json:"exists"`
@@ -250,6 +258,7 @@ type PolicyReport struct {
 	Inert       []string              `json:"inert,omitempty"`
 }
 
+// PolicyRule is one rule of the trust policy doctor read.
 type PolicyRule struct {
 	Rule     string `json:"rule"`
 	Withheld int    `json:"withheld"`
@@ -270,6 +279,7 @@ type EmbedReport struct {
 	Coverage float64 `json:"coverage"`
 }
 
+// MCPStatus is one MCP server entry doctor found wired into a harness.
 type MCPStatus struct {
 	Name  string `json:"name"`
 	State string `json:"state"`
@@ -288,6 +298,7 @@ type MCPStatus struct {
 	Note string `json:"note,omitempty"`
 }
 
+// CommandStatus is one slash command doctor found installed.
 type CommandStatus struct {
 	Name  string `json:"name"`
 	State string `json:"state"`
