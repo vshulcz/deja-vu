@@ -14,6 +14,7 @@ import (
 
 	"github.com/vshulcz/deja-vu/internal/model"
 	"github.com/vshulcz/deja-vu/internal/ospaths"
+	"github.com/vshulcz/deja-vu/internal/sources/ingestio"
 )
 
 // GooseDataDir is where goose keeps its data on this platform: the first of
@@ -137,7 +138,7 @@ func gooseJSONLFiles() []string {
 	var out []string //nolint:prealloc // each dir adds an unknown number of files
 	for _, dir := range GooseSessionsDirs() {
 		out = append(out, walkFiles(dir, func(p string) bool {
-			return strings.HasSuffix(p, ".jsonl") && filepath.Base(p) != "sessions.db"
+			return ingestio.HasExt(p, ".jsonl") && filepath.Base(p) != "sessions.db"
 		})...)
 	}
 	return out
