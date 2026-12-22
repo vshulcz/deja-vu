@@ -36,11 +36,29 @@ const foreignMarkers = [
   "<!-- deja:start -->",
 ];
 
+// The Magpie gateway aborts a gateway request hook after `options.gatewayTimeoutMs`,
+// defaulting to 1000 ms when the plugin does not declare one. The subprocess run
+// below must finish strictly inside that budget or the hook is aborted by the host
+// and logged as "gateway request hook failed or timed out; keeping request", even
+// though the hook itself would have returned empty recall on its own timeout.
+const GATEWAY_HOOK_TIMEOUT_DEFAULT_MS = 1000;
+const GATEWAY_HOOK_HEADROOM_MS = 150;
+
 function resolveOptions(raw = {}) {
   const skip = Array.isArray(raw.skipAgents) ? raw.skipAgents : [];
+  const hostTimeoutMs = Number.isInteger(raw.gatewayTimeoutMs)
+    ? Math.min(Math.max(raw.gatewayTimeoutMs, 100), 30000)
+    : GATEWAY_HOOK_TIMEOUT_DEFAULT_MS;
+  const timeoutMs = Math.max(
+    50,
+    Math.min(
+      Math.min(Math.max(Number(raw.requestTimeoutMs) || 800, 50), 5000),
+      hostTimeoutMs - GATEWAY_HOOK_HEADROOM_MS,
+    ),
+  );
   return {
     bin: typeof raw.bin === "string" && raw.bin.trim() ? raw.bin.trim() : "",
-    timeoutMs: Math.min(Math.max(Number(raw.requestTimeoutMs) || 800, 50), 5000),
+    timeoutMs,
     maxBytes: Math.min(Math.max(Number(raw.maxBytes) || 4000, 256), 32768),
     recallRemote: raw.recallRemote === true,
     allowUnscoped: raw.allowUnscoped === true,
@@ -162,8 +180,14 @@ export async function onRequest(body, ctx = {}) {
     return undefined;
   }
   const tKey = turnKey(turn);
-  lru(conversation, tKey, () => formatted, maxTurns);
-  saveTurn(convKey, tKey, formatted, bin);
+  // Only cache a block that was actually produced; every recall miss otherwise
+  // rewrites the whole prompt cache on the request hot path (it read-modify-
+  // writes the full JSON file synchronously), which can push the hook past the
+  // gateway's own timeout under load.
+  if (formatted.text) {
+    lru(conversation, tKey, () => formatted, maxTurns);
+    saveTurn(convKey, tKey, formatted, bin);
+  }
   ctx.report?.(formatted.bytes ? "ready" : "empty", formatted.bytes);
 
   return formatted.text || changed ? cloned : undefined;

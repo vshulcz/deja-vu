@@ -514,4 +514,31 @@ process.stdout.write("[deja — 2026-10-30] PROMPT-" + n);
       stub.cleanup();
     }
   });
+
+  it("caps the subprocess timeout inside the gateway hook budget", async () => {
+    reset();
+    const stub = makeStubDeja(`
+      process.stdin.resume();
+      setTimeout(() => {}, 5000);
+    `);
+    try {
+      const started = performance.now();
+      const out = await onRequest(
+        { messages: [{ role: "user", content: "where is backoff configured?" }] },
+        {
+          protocol: "chat",
+          origin: "local",
+          cwd: "/workspace/service-x",
+          session: "s-cap",
+          report: () => {},
+          options: { bin: stub.bin, requestTimeoutMs: 5000, gatewayTimeoutMs: 200 },
+        },
+      );
+      const elapsed = performance.now() - started;
+      assert.equal(out, undefined);
+      assert.ok(elapsed < 1500, `expected subprocess timeout to be capped, took ${elapsed}ms`);
+    } finally {
+      stub.cleanup();
+    }
+  });
 });

@@ -43,7 +43,8 @@ Configure in Magpie's plugin options for `@vshulcz/magpie-deja`:
 
 | Option | Default | Description |
 |---|---|---|
-| `requestTimeoutMs` | `800` | Subprocess timeout in milliseconds (`50`–`5000`). |
+| `gatewayTimeoutMs` | `2000` | The Magpie gateway's own hook timeout (`100`–`30000`). The hook keeps its `requestTimeoutMs` subprocess deadline strictly inside this budget so the gateway never aborts it as "gateway request hook failed or timed out". |
+| `requestTimeoutMs` | `800` | Subprocess timeout in milliseconds (`50`–`5000`, capped to `gatewayTimeoutMs` − `150`). |
 | `maxBytes` | `4000` | Maximum UTF-8 byte budget for each `<deja-memory>` block (`256`–`32768`). |
 | `recallRemote` | `false` | Also recall on `remote` / `gateway-key` requests. |
 | `allowUnscoped` | `false` | Allow global recall when the client does not send `ctx.cwd`. |
