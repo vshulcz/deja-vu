@@ -69,6 +69,7 @@ https://vshulcz.github.io/deja-vu/guide/memory-for-mcode.html
 https://vshulcz.github.io/deja-vu/guide/memory-for-muse.html
 https://vshulcz.github.io/deja-vu/guide/memory-for-ante.html
 https://vshulcz.github.io/deja-vu/guide/memory-for-gigacode.html
+https://vshulcz.github.io/deja-vu/guide/memory-for-freehand.html
 https://vshulcz.github.io/deja-vu/guide/lost-context.html
 https://vshulcz.github.io/deja-vu/guide/context-window-full.html
 https://vshulcz.github.io/deja-vu/guide/resume-a-session.html
@@ -162,3 +163,4 @@ https://vshulcz.github.io/deja-vu/guide/delete-zed-thread-history.html
 https://vshulcz.github.io/deja-vu/guide/delete-antigravity-history.html
 https://vshulcz.github.io/deja-vu/guide/delete-kiro-session-history.html
 https://vshulcz.github.io/deja-vu/guide/delete-gigacode-session-history.html
+https://vshulcz.github.io/deja-vu/guide/delete-freehand-sessions.html

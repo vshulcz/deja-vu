@@ -119,6 +119,7 @@ var groups = []group{
 		{"delete-orca-session-history.html", "Orca"},
 		{"delete-qoder-session-history.html", "Qoder"},
 		{"delete-gigacode-session-history.html", "GigaCode CLI"},
+		{"delete-freehand-sessions.html", "FreeHand"},
 	}},
 	{title: "Per-agent guides", fold: true, links: []link{
 		{"memory-for-aider.html", "aider"},
@@ -141,6 +142,7 @@ var groups = []group{
 		{"memory-for-cursor.html", "Cursor"},
 		{"memory-for-devin.html", "Devin CLI"},
 		{"memory-for-dsh.html", "DeepSeek Harness (dsh)"},
+		{"memory-for-freehand.html", "FreeHand"},
 		{"memory-for-gjc.html", "gajae-code"},
 		{"memory-for-gemini.html", "Gemini CLI"},
 		{"memory-for-gigacode.html", "GigaCode CLI"},
