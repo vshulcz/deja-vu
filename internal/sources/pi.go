@@ -134,7 +134,7 @@ func piLastModelEventBefore(path string, offset int64) map[string]any {
 func parsePiShapedScan(path, harness, project string, useHeaderCwd bool, scan func(func(map[string]any)) error) ([]model.Session, error) {
 	s := model.Session{
 		Harness: harness,
-		ID:      strings.TrimSuffix(filepath.Base(path), ".jsonl"),
+		ID:      ingestio.TrimExt(filepath.Base(path), ".jsonl"),
 		Project: project,
 		Path:    path,
 	}

@@ -188,3 +188,23 @@ func TestDecodeFileURIAndCleanWorkspacePath(t *testing.T) {
 		t.Errorf("CleanWorkspacePath(blank) = %q", got)
 	}
 }
+
+func TestTrimExt(t *testing.T) {
+	tests := []struct {
+		path string
+		ext  string
+		want string
+	}{
+		{"s1.jsonl", ".jsonl", "s1"},
+		{"s1.JSONL", ".jsonl", "s1"},
+		{"s1.json", ".jsonl", "s1.json"},
+		{"s1.jsonl.zst", ".jsonl", "s1.jsonl.zst"},
+		{"s1.jsonl", "", "s1.jsonl"},
+		{"", ".jsonl", ""},
+	}
+	for _, tt := range tests {
+		if got := TrimExt(tt.path, tt.ext); got != tt.want {
+			t.Errorf("TrimExt(%q, %q) = %q, want %q", tt.path, tt.ext, got, tt.want)
+		}
+	}
+}

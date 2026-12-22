@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/vshulcz/deja-vu/internal/model"
+	"github.com/vshulcz/deja-vu/internal/sources/ingestio"
 )
 
 var flatRolePathTools = func() map[string]bool {
@@ -54,7 +55,7 @@ var flatRoleDialect = toolDialect{
 func parseFlatRoleJSONL(path string, offset int64, project string) ([]model.Session, error) {
 	s := model.Session{
 		Harness: "zcode",
-		ID:      strings.TrimSuffix(filepath.Base(path), ".jsonl"),
+		ID:      ingestio.TrimExt(filepath.Base(path), ".jsonl"),
 		Project: project,
 		Path:    path,
 	}

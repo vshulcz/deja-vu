@@ -3,10 +3,10 @@ package sources
 import (
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"github.com/vshulcz/deja-vu/internal/model"
+	"github.com/vshulcz/deja-vu/internal/sources/ingestio"
 )
 
 // ZCode (Z.ai's agentic development environment) writes the same flat
@@ -76,7 +76,7 @@ func ZCodeSessionFiles() []string {
 
 // ZCodeUnderRoot lets the registry claim a path for incremental ingest.
 func ZCodeUnderRoot(p string) bool {
-	return strings.HasPrefix(p, ZCodeRoot()) && strings.HasSuffix(p, ".jsonl")
+	return ingestio.UnderRoot(p, ZCodeRoot(), ".jsonl")
 }
 
 // LoadZCode reads the stores: the transcripts with the flat-role reader, the
@@ -94,7 +94,7 @@ func LoadZCode() []model.Session {
 // and a store deja reads correctly reports itself broken.
 func ZCodeTranscriptFiles() []string {
 	return walkFiles(ZCodeRoot(), func(p string) bool {
-		return strings.HasSuffix(p, ".jsonl")
+		return ingestio.HasExt(p, ".jsonl")
 	})
 }
 

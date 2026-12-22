@@ -48,6 +48,15 @@ func HasExt(path string, exts ...string) bool {
 	return false
 }
 
+// TrimExt removes ext from the end of path, ignoring ASCII case, and returns
+// path unchanged when it ends in anything else.
+func TrimExt(path, ext string) string {
+	if ext != "" && HasExt(path, ext) {
+		return path[:len(path)-len(ext)]
+	}
+	return path
+}
+
 // StripUTF8BOM removes a leading UTF-8 byte order mark and returns the sliced
 // bytes together with the number of bytes removed (0 or 3) so offset-based
 // JSONL readers can preserve physical file offsets.
