@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/vshulcz/deja-vu/internal/model"
+	"github.com/vshulcz/deja-vu/internal/sources/ingestio"
 )
 
 // QwenConfigDir is the native Qwen Code configuration directory. DEJA_QWEN_ROOT
@@ -27,7 +28,7 @@ func QwenSessionFiles() []string {
 func qwenFamilySessionFiles(root string) []string {
 	subagents := !SubagentsOff()
 	return walkFiles(filepath.Join(root, "projects"), func(p string) bool {
-		return strings.HasSuffix(p, ".jsonl") && filepath.Base(filepath.Dir(p)) == "chats" ||
+		return ingestio.HasExt(p, ".jsonl") && filepath.Base(filepath.Dir(p)) == "chats" ||
 			subagents && qwenFamilySubagentFile(root, p)
 	})
 }
@@ -46,7 +47,7 @@ func qwenFamilySidecarFiles(root string) []string {
 	return walkFiles(filepath.Join(root, "projects"), func(p string) bool {
 		base := filepath.Base(p)
 		switch {
-		case strings.HasSuffix(base, ".runtime.json"):
+		case ingestio.HasExt(base, ".runtime.json"):
 			return true
 		case base == "meta.json" || base == "extract-cursor.json":
 			return true
@@ -56,7 +57,7 @@ func qwenFamilySidecarFiles(root string) []string {
 			return true
 		case qwenFamilyUnder(root, p, "workflows"):
 			return true
-		case qwenFamilyUnder(root, p, "subagents") && strings.HasSuffix(base, ".meta.json"):
+		case qwenFamilyUnder(root, p, "subagents") && ingestio.HasExt(base, ".meta.json"):
 			return true
 		}
 		return false
@@ -72,15 +73,14 @@ func QwenSubagentFile(p string) bool {
 }
 
 func qwenFamilySubagentFile(root, p string) bool {
-	return strings.HasSuffix(p, ".jsonl") && qwenFamilyUnder(root, p, "subagents")
+	return ingestio.HasExt(p, ".jsonl") && qwenFamilyUnder(root, p, "subagents")
 }
 
 func qwenFamilyProjectsUnder(root, p string) bool {
 	if root == "" || p == "" {
 		return false
 	}
-	rel, err := filepath.Rel(filepath.Join(root, "projects"), p)
-	return err == nil && rel != "." && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+	return ingestio.UnderRoot(p, filepath.Join(root, "projects"))
 }
 
 func qwenFamilyUnder(root, p, dir string) bool {

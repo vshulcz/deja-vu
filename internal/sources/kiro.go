@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/vshulcz/deja-vu/internal/model"
+	"github.com/vshulcz/deja-vu/internal/sources/ingestio"
 )
 
 // Kiro (kiro.dev, Amazon's agent) keeps two file stores under ~/.kiro/sessions,
@@ -67,7 +68,7 @@ func KiroRoot() string {
 // KiroCLIFiles lists the CLI transcripts: the .jsonl half of each pair.
 func KiroCLIFiles() []string {
 	return walkFiles(filepath.Join(KiroRoot(), "cli"), func(p string) bool {
-		return strings.HasSuffix(p, ".jsonl")
+		return ingestio.HasExt(p, ".jsonl")
 	})
 }
 
@@ -88,26 +89,17 @@ func KiroSessionFiles() []string {
 	return out
 }
 
-// kiroWithinRoot reports whether p sits inside root, not beside it or above it.
-func kiroWithinRoot(p, root string) bool {
-	if p == "" || root == "" {
-		return false
-	}
-	rel, err := filepath.Rel(filepath.Clean(root), filepath.Clean(p))
-	return err == nil && rel != "." && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
-}
-
 // KiroUnderCLI reports whether a path is a CLI transcript of this store, so the
 // registry can claim it for incremental ingest.
 func KiroUnderCLI(p string) bool {
 	cli := filepath.Join(KiroRoot(), "cli")
-	return kiroWithinRoot(p, cli) && strings.HasSuffix(filepath.Clean(p), ".jsonl")
+	return ingestio.UnderRoot(p, cli, ".jsonl")
 }
 
 // KiroUnderIDE is the same question for the IDE layout.
 func KiroUnderIDE(p string) bool {
 	return filepath.Base(p) == "messages.jsonl" &&
-		kiroWithinRoot(p, KiroRoot()) && kiroUnderSessDir(p)
+		ingestio.UnderRoot(p, KiroRoot()) && kiroUnderSessDir(p)
 }
 
 // kiroUnderSessDir reports whether a transcript sits in a `sess_<uuid>`

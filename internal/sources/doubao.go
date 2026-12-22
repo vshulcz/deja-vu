@@ -45,6 +45,7 @@ import (
 	"time"
 
 	"github.com/vshulcz/deja-vu/internal/model"
+	"github.com/vshulcz/deja-vu/internal/sources/ingestio"
 )
 
 const (
@@ -105,8 +106,10 @@ func DoubaoIndexedDbDirs() []string {
 			dirs = append(dirs, p)
 			return filepath.SkipDir
 		}
-		if depth := strings.Count(strings.TrimPrefix(p, root), string(filepath.Separator)); depth >= doubaoMaxDepthWalk {
-			return filepath.SkipDir
+		if rel, err := filepath.Rel(root, p); err == nil && rel != "." {
+			if depth := strings.Count(rel, string(filepath.Separator)) + 1; depth >= doubaoMaxDepthWalk {
+				return filepath.SkipDir
+			}
 		}
 		return nil
 	})
@@ -128,8 +131,7 @@ func DoubaoFiles() []string {
 			if !e.Type().IsRegular() {
 				continue
 			}
-			switch strings.ToLower(filepath.Ext(e.Name())) {
-			case ".ldb", ".log":
+			if ingestio.HasExt(e.Name(), ".ldb", ".log") {
 				out = append(out, filepath.Join(dir, e.Name()))
 			}
 		}
@@ -140,17 +142,14 @@ func DoubaoFiles() []string {
 
 // IsDoubaoLevelDbFile reports whether p is one of the chat database's files.
 func IsDoubaoLevelDbFile(p string) bool {
-	switch strings.ToLower(filepath.Ext(p)) {
-	case ".ldb", ".log":
-	default:
+	if !ingestio.HasExt(p, ".ldb", ".log") {
 		return false
 	}
 	base := filepath.Base(filepath.Dir(p))
 	if !strings.HasSuffix(base, DoubaoIndexedDbSuffix) || !strings.HasPrefix(base, doubaoChatOrigin) {
 		return false
 	}
-	rel, err := filepath.Rel(filepath.Clean(DoubaoRoot()), filepath.Clean(p))
-	return err == nil && rel != "." && rel != ".." && rel != "" && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+	return ingestio.UnderRoot(p, DoubaoRoot())
 }
 
 // doubaoStats counts what a store read left on the floor, for tests and for

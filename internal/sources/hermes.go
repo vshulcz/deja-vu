@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/vshulcz/deja-vu/internal/model"
+	"github.com/vshulcz/deja-vu/internal/sources/ingestio"
 )
 
 // HermesHome is the Hermes root: profiles, plugins and config.yaml live here.
@@ -726,7 +727,8 @@ func HermesResumeProfile(db string) (name string, dir bool) {
 	if err != nil {
 		return "", false
 	}
-	if active := strings.TrimSpace(strings.TrimPrefix(string(b), "\ufeff")); active != "" && active != "default" {
+	trimmed, _ := ingestio.StripUTF8BOM(b)
+	if active := strings.TrimSpace(string(trimmed)); active != "" && active != "default" {
 		return "default", false
 	}
 	return "", false
