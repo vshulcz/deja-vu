@@ -540,7 +540,8 @@ func TestManifestInspectionAndFingerprintHelpers(t *testing.T) {
 	if mkErr := os.MkdirAll(filepath.Dir(aliasPath), 0o700); mkErr != nil {
 		t.Fatal(mkErr)
 	}
-	if wErr := os.WriteFile(aliasPath, []byte("/Users/alex/work/widget = widget\n"), 0o600); wErr != nil {
+	aliasRoot := filepath.Join(t.TempDir(), "widget")
+	if wErr := os.WriteFile(aliasPath, []byte(aliasRoot+" = widget\n"), 0o600); wErr != nil {
 		t.Fatal(wErr)
 	}
 	if !ProjectAliasesChanged(dir) {
