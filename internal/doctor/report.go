@@ -9,7 +9,6 @@ package doctor
 
 import (
 	"github.com/vshulcz/deja-vu/internal/index"
-	"github.com/vshulcz/deja-vu/internal/model"
 	"github.com/vshulcz/deja-vu/internal/vault"
 )
 
@@ -303,11 +302,4 @@ type CommandStatus struct {
 	Name  string `json:"name"`
 	State string `json:"state"`
 	Path  string `json:"path"`
-}
-
-type StoreCheck struct {
-	name  string
-	paths []string
-	files []string
-	parse func(string) ([]model.Session, error)
 }
