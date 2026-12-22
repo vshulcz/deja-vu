@@ -1844,7 +1844,7 @@ func bigToolAfterPayload(t *testing.T, size int) []byte {
 	return b
 }
 
-// readHookPayload stops at 1 MiB, so a bigger payload is cut mid-string and the
+// hookengine.ReadPayload stops at 1 MiB, so a bigger payload is cut mid-string and the
 // decode yields nothing — the hook then answers nothing, even though the error
 // it knows is the first line of the output (#1716). A failing verbose build is
 // exactly where this hook earns its keep.

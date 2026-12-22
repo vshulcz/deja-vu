@@ -197,7 +197,7 @@ func dedupeFact(line string) string {
 }
 
 func runHookToolMode(dir string, stdin io.Reader, stdout io.Writer, shape hookToolShape) error {
-	raw := readHookPayload(stdin, hookStdinWait)
+	raw := hookengine.ReadPayload(stdin, hookStdinWait)
 	var input toolHookInput
 	_ = json.NewDecoder(bytes.NewReader(raw)).Decode(&input)
 	input.adopt()

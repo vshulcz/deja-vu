@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"github.com/vshulcz/deja-vu/internal/hookengine"
 	"github.com/vshulcz/deja-vu/internal/index"
 	"github.com/vshulcz/deja-vu/internal/model"
 	"github.com/vshulcz/deja-vu/internal/prompt"
@@ -3227,7 +3228,7 @@ func TestReadHookPayloadKeepsWhatArrivedBeforeTheDeadline(t *testing.T) {
 		// waiting, not what to do with what is already in hand.
 		`{"session_id":"s","prompt":"gateway_ti`,
 	} {
-		got := readHookPayload(&heldPipe{head: []byte(payload), stop: stop}, 200*time.Millisecond)
+		got := hookengine.ReadPayload(&heldPipe{head: []byte(payload), stop: stop}, 200*time.Millisecond)
 		if string(got) != payload {
 			t.Fatalf("payload = %q, want %q", got, payload)
 		}
@@ -3241,7 +3242,7 @@ func TestReadHookPayloadReturnsAsSoonAsTheValueIsWhole(t *testing.T) {
 	defer close(stop)
 	payload := `{"session_id":"s","prompt":"gateway_timeout"}` + "\n"
 	start := time.Now()
-	got := readHookPayload(&heldPipe{head: []byte(payload), stop: stop}, 2*time.Second)
+	got := hookengine.ReadPayload(&heldPipe{head: []byte(payload), stop: stop}, 2*time.Second)
 	if string(got) != payload {
 		t.Fatalf("payload = %q, want %q", got, payload)
 	}
@@ -3257,7 +3258,7 @@ func TestReadHookPayloadDropsAByteOrderMark(t *testing.T) {
 	defer close(stop)
 	payload := `{"session_id":"s","prompt":"gateway_timeout"}`
 	start := time.Now()
-	got := readHookPayload(&heldPipe{head: append(append([]byte(nil), utf8BOM...), payload...), stop: stop}, 2*time.Second)
+	got := hookengine.ReadPayload(&heldPipe{head: append(append([]byte(nil), utf8BOM...), payload...), stop: stop}, 2*time.Second)
 	if string(got) != payload {
 		t.Fatalf("payload = %q, want %q", got, payload)
 	}
@@ -3272,7 +3273,7 @@ func TestReadHookPayloadWaitsOutAnInnerBrace(t *testing.T) {
 	stop := make(chan struct{})
 	defer close(stop)
 	payload := `{"prompt":[{"type":"text","text":"gateway_timeout"}]}`
-	got := readHookPayload(&splitPipe{parts: []string{
+	got := hookengine.ReadPayload(&splitPipe{parts: []string{
 		`{"prompt":[{"type":"text","text":"gateway_timeout"}`, `]}`,
 	}, stop: stop}, 2*time.Second)
 	if string(got) != payload {

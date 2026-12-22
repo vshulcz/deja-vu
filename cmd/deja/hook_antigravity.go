@@ -34,7 +34,7 @@ type antigravityHookResponse struct {
 func runHookAntigravity(dir string, stdin io.Reader, stdout io.Writer) error {
 	// Bounded, like the other hooks: an unbounded decode waited for the host to
 	// close the pipe, which cost 20 s per turn on a host that holds it (#846).
-	payload := readHookPayload(stdin, hookStdinWait)
+	payload := hookengine.ReadPayload(stdin, hookStdinWait)
 	input, decoded := hookengine.NormalizeAntigravityEvent(payload)
 	// A payload deja could not read leaves invocationNum at 0, which reads as
 	// the first call — so bounding the read without this would turn "once per

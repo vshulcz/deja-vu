@@ -94,18 +94,7 @@ const hookStdinWait = hookengine.DefaultStdinWait
 // stdin hangs the whole session start — the harness then disables the hook
 // and the user just sees memory quietly stop working.
 func readHookStdin() []byte {
-	return readHookPayload(os.Stdin, hookStdinWait) // os.Stdin read here: tests swap the global
-}
-
-// readHookPayload reads at most 1MB from r and gives up after wait, keeping
-// whatever arrived by then.
-func readHookPayload(r io.Reader, wait time.Duration) []byte {
-	return hookengine.ReadPayload(r, wait)
-}
-
-// readBounded is readHookPayload with a say in when to stop.
-func readBounded(r io.Reader, wait time.Duration, stopAtValue bool) []byte {
-	return hookengine.ReadBounded(r, wait, stopAtValue)
+	return hookengine.ReadPayload(os.Stdin, hookStdinWait) // os.Stdin read here: tests swap the global
 }
 
 func cmdHookPrecompact(dir string, rest []string) error {
@@ -601,7 +590,7 @@ func readHookPayloadFrom(stdin io.Reader) []byte {
 	if stdin == nil || stdin == os.Stdin {
 		return readHookStdin()
 	}
-	return readHookPayload(stdin, hookStdinWait)
+	return hookengine.ReadPayload(stdin, hookStdinWait)
 }
 
 func runHookContextWith(dir string, stdin io.Reader, stdout io.Writer, plain, once bool) error {

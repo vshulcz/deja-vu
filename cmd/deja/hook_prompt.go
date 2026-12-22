@@ -96,7 +96,7 @@ func runHookPromptMode(dir string, stdin io.Reader, stdout io.Writer, plain bool
 	// than unmarshalled, so a host that writes anything after the object (a
 	// second line, a trailing NUL) keeps its recall instead of losing the
 	// whole payload to a syntax error.
-	payload := readHookPayload(stdin, hookStdinWait)
+	payload := hookengine.ReadPayload(stdin, hookStdinWait)
 	// The error is kept, not swallowed: a decode that fails on a later field —
 	// `{"prompt":"…","session_id":123}` — reads the prompt, injects on it, and
 	// leaves a row saying the host named no session, when it named one deja
