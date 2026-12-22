@@ -55,6 +55,8 @@ func needsWholeFromPreamble(p string, of FileState, held map[string]bool) bool {
 }
 
 func appendPrepared(dir, harness, scope string, old Manifest, files, changed map[string]FileState, ready map[string]splitRead) (filesTouched, messages, unreadable int, err error) {
+	passStart := time.Now()
+	syncBefore := currentSyncSnapshot()
 	// This pass's counts, like the two full paths: an incremental that nobody
 	// read between builds otherwise reported its own colliding ids plus the
 	// ones before it (#1850).
@@ -224,6 +226,7 @@ func appendPrepared(dir, harness, scope string, old Manifest, files, changed map
 			}
 		}
 	}
+	writeStart := time.Now()
 	if closeErr := rw.Close(); closeErr != nil {
 		return filesTouched, messages, 0, closeErr
 	}
@@ -263,9 +266,15 @@ func appendPrepared(dir, harness, scope string, old Manifest, files, changed map
 	// table is still earned, and a candidate on file is what a second sighting
 	// needs to be promoted.
 	if m.SearchOnly {
+		if filesTouched > 0 || len(buckets) > 0 {
+			recordCompletedPass(dir, "append", filesTouched, passStart, writeStart, syncBefore)
+		}
 		return filesTouched, messages, unreadable, nil
 	}
 	refreshAppendedSidecars(dir, m, appended, rowMoved)
+	if filesTouched > 0 || len(buckets) > 0 {
+		recordCompletedPass(dir, "append", filesTouched, passStart, writeStart, syncBefore)
+	}
 	return filesTouched, messages, unreadable, nil
 }
 

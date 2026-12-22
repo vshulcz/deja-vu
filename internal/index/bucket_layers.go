@@ -538,7 +538,7 @@ func blankWords(p string, gone map[string]bool) error {
 		for _, h := range hits {
 			copy(raw[h.at:], h.blank)
 		}
-		wErr := writeSealedFileAtomic(p, raw)
+		wErr := writeSealedBucketAtomic(p, dek, raw)
 		clear(raw)
 		return wErr
 	}
@@ -561,7 +561,7 @@ func blankWords(p string, gone map[string]bool) error {
 			return err
 		}
 	}
-	return f.Sync()
+	return syncBucketData(f)
 }
 
 // blankedWord is tok overwritten, at its length, so it stays filed in the

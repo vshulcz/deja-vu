@@ -15,6 +15,7 @@ import (
 	"sort"
 	"strings"
 	"sync/atomic"
+	"time"
 
 	"github.com/vshulcz/deja-vu/internal/vault"
 )
@@ -98,41 +99,62 @@ func decodeBucketBytes(raw []byte) (map[string][]posting, error) {
 	return out, nil
 }
 
+func writeBucketTempAtomic(p string, write func(*os.File) error) error {
+	tmp := p + ".tmp"
+	f, err := openIndexFileWrite(tmp, os.O_RDWR|os.O_CREATE|os.O_TRUNC)
+	if err != nil {
+		return err
+	}
+	if err := write(f); err != nil {
+		_ = f.Close()
+		_ = os.Remove(tmp)
+		return err
+	}
+	if err := syncBucketData(f); err != nil {
+		_ = f.Close()
+		_ = os.Remove(tmp)
+		return err
+	}
+	if err := f.Close(); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	// Rename over the live bucket: readers see the old file or the new one,
+	// never a torn write (#181). Waiting out a reader that holds it open, as
+	// Windows refuses the rename until it lets go.
+	if err := renameWaiting(tmp, p); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	return nil
+}
+
+func writeSealedBucketAtomic(p string, dek, raw []byte) error {
+	sealed, err := vault.SealBytes(dek, vault.DomainIndexFile, raw)
+	if err != nil {
+		return err
+	}
+	return writeBucketTempAtomic(p, func(f *os.File) error {
+		_, wErr := f.Write(sealed)
+		return wErr
+	})
+}
+
 func writeBucket(p string, data map[string][]posting) error {
 	dek, err := indexDEKForFile(p)
 	if err != nil {
 		return err
 	}
 	if len(dek) > 0 {
-		sealed, sErr := vault.SealBytes(dek, vault.DomainIndexFile, encodeBucketBytes(data))
-		if sErr != nil {
-			return sErr
+		return writeSealedBucketAtomic(p, dek, encodeBucketBytes(data))
+	}
+	return writeBucketTempAtomic(p, func(f *os.File) error {
+		w := bufio.NewWriterSize(f, 1<<20)
+		if err := writeBucketPlain(w, data); err != nil {
+			return err
 		}
-		return writeRawFileAtomic(p, sealed)
-	}
-	tmp := p + ".tmp"
-	f, err := openIndexFileWrite(tmp, os.O_RDWR|os.O_CREATE|os.O_TRUNC)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = f.Close() }()
-	w := bufio.NewWriterSize(f, 1<<20)
-	if err := writeBucketPlain(w, data); err != nil {
-		return err
-	}
-	if err := w.Flush(); err != nil {
-		return err
-	}
-	if err := f.Sync(); err != nil {
-		return err
-	}
-	if err := f.Close(); err != nil {
-		return err
-	}
-	// Rename over the live bucket: readers see the old file or the new one,
-	// never a torn write (#181). Waiting out a reader that holds it open, as
-	// Windows refuses the rename until it lets go.
-	return renameWaiting(tmp, p)
+		return w.Flush()
+	})
 }
 
 // readBucketFile reads one postings file whole.
@@ -518,7 +540,12 @@ func writeGobAtomicStat(p string, v any) (os.FileInfo, error) {
 		if encErr := gob.NewEncoder(&buf).Encode(v); encErr != nil {
 			return nil, encErr
 		}
-		return writeSealedAtomicStat(p, buf.Bytes())
+		t0 := time.Now()
+		fi, wErr := writeSealedAtomicStat(p, buf.Bytes())
+		if wErr == nil {
+			noteAtomicHardwareSync(time.Since(t0))
+		}
+		return fi, wErr
 	}
 	tmp := p + ".tmp"
 	f, err := openIndexFileWrite(tmp, os.O_RDWR|os.O_CREATE|os.O_TRUNC)
@@ -533,7 +560,7 @@ func writeGobAtomicStat(p string, v any) (os.FileInfo, error) {
 	// fsync before rename: manifest.gob is the freshness/RecordsSize authority and
 	// must land durably last, like records.bin and the buckets. Skipping it left a
 	// window where a crash after rename but before flush yields a torn manifest.
-	if err = f.Sync(); err != nil {
+	if err = syncCommitFile(f); err != nil {
 		_ = f.Close()
 		_ = os.Remove(tmp)
 		return nil, err

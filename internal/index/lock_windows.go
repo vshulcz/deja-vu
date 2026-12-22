@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"syscall"
+	"time"
 	"unsafe"
 )
 
@@ -47,17 +48,24 @@ func lockDir(dir string) (func(), error) {
 	// ambiguous, and the blocking call that follows never returned. Only to
 	// learn whether there is a wait worth reporting — see lock_unix.go (#994).
 	ended := func() {}
+	waiting := false
 	if probe, perr := openIndexFileWrite(lockPath, os.O_CREATE|os.O_RDWR); perr == nil {
 		var pol syscall.Overlapped
 		if lockFileEx(syscall.Handle(probe.Fd()), lockfileExclusiveLock|lockfileFailImmediately, 0, 1, 0, &pol) != nil {
 			ended = noteLockWait()
+			waiting = true
 		} else {
 			_ = unlockFileEx(syscall.Handle(probe.Fd()), 0, 1, 0, &pol)
 		}
 		_ = probe.Close()
 	}
+	var waited time.Duration
+	waitStart := time.Now()
 	err = lockFileEx(h, lockfileExclusiveLock, 0, 1, 0, &ol)
 	ended()
+	if waiting {
+		waited = time.Since(waitStart)
+	}
 	if err != nil {
 		_ = f.Close()
 		return nil, fmt.Errorf("lock index: %w", err)
@@ -65,7 +73,9 @@ func lockDir(dir string) (func(), error) {
 	// Under the lock: finish any swap interrupted mid-rename. Running this
 	// before the lock raced a concurrent swap's missing-dir window (#181).
 	recoverIndexDir(dir)
+	noteIndexLockAcquired(dir, waited)
 	return func() {
+		noteIndexLockReleased(dir)
 		_ = unlockFileEx(h, 0, 1, 0, &ol)
 		_ = f.Close()
 	}, nil

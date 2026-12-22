@@ -58,10 +58,15 @@ type replacePass struct {
 	keptOwner, keptCopy map[string]string
 	reprojected         map[string]bool
 	releasePostings     bool
+	passStart           time.Time
+	writeStart          time.Time
+	syncBefore          syncSnapshot
 }
 
 // run reads the changed files and the copies beside them, then writes the index.
 func (rp *replacePass) run(takenFrom map[string]bool) error {
+	rp.passStart = time.Now()
+	rp.syncBefore = currentSyncSnapshot()
 	defer tightenGCForBuild()()
 	rereadSharedCopies(rp.removed, rp.changed, rp.files, rp.old.Sessions)
 	takenRead := 0
@@ -139,7 +144,15 @@ func (rp *replacePass) run(takenFrom map[string]bool) error {
 	rp.dropMovedKept()
 	sayKept(rp.progress, rp.kept, rp.unseen)
 	rp.sayPass(copiesRead)
-	return rp.write()
+	err := rp.write()
+	if err == nil {
+		mode := "replace-rewrite"
+		if rp.appending {
+			mode = "replace-append"
+		}
+		recordCompletedPass(rp.dir, mode, len(rp.changed)+len(rp.removed), rp.passStart, rp.writeStart, rp.syncBefore)
+	}
+	return err
 }
 
 // skip leaves p for the next pass, with what the index held of it.
@@ -350,6 +363,7 @@ func (rp *replacePass) sayPass(copiesRead int) {
 
 // write writes the new index in tmp and swaps it in.
 func (rp *replacePass) write() error {
+	rp.writeStart = time.Now()
 	rp.tmp = rp.dir + ".tmp"
 	_ = os.RemoveAll(rp.tmp)
 	if mkErr := mkdirIndexAll(filepath.Join(rp.tmp, "buckets")); mkErr != nil {

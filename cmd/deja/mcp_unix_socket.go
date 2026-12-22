@@ -135,6 +135,7 @@ func serveMCPUnixSocketUntil(dir, rawPath string, contextOnly bool, stop <-chan 
 	}()
 
 	_ = refreshWiringAfterUpgrade()
+	index.SetKeepFreshTriggerFn(mcpKeepFreshTrigger)
 	defer index.KeepFresh(dir, mcpFreshEvery, func() {
 		if !warmupRunning(dir) {
 			requestWarmup(dir)

@@ -44,6 +44,7 @@ func TestAWarmupTakesLessThanAForegroundRun(t *testing.T) {
 	}
 	was := runtime.GOMAXPROCS(0)
 	t.Cleanup(func() { runtime.GOMAXPROCS(was) })
+	t.Cleanup(restoreForegroundPriority)
 	all := runtime.NumCPU()
 
 	// Without the sentinel this is an ordinary command and nothing changes.
@@ -88,6 +89,7 @@ func TestAHookRefreshTakesLessThanAForegroundRun(t *testing.T) {
 	}
 	was := runtime.GOMAXPROCS(0)
 	t.Cleanup(func() { runtime.GOMAXPROCS(was) })
+	t.Cleanup(restoreForegroundPriority)
 	all := runtime.NumCPU()
 	runtime.GOMAXPROCS(all)
 	t.Setenv("DEJA_WARMUP_SENTINEL", "")
@@ -98,6 +100,40 @@ func TestAHookRefreshTakesLessThanAForegroundRun(t *testing.T) {
 
 	if now, want := runtime.GOMAXPROCS(0), min(max(all/2, 1), 8); now != want {
 		t.Errorf("the refresher kept %d of %d cores, want %d", now, all, want)
+	}
+}
+
+func TestWarmupBudgetLowersPriorityEvenWhenGOMAXPROCSIsPreset(t *testing.T) {
+	was := runtime.GOMAXPROCS(0)
+	t.Cleanup(func() { runtime.GOMAXPROCS(was) })
+	t.Cleanup(restoreForegroundPriority)
+
+	t.Setenv("DEJA_WARMUP_SENTINEL", "")
+	t.Setenv("DEJA_HOOK_REFRESH", "")
+	t.Setenv("DEJA_HOOK_EMBED", "")
+	t.Setenv("GOMAXPROCS", "3")
+
+	before := warmupPriorityLowered.Load()
+	takeWarmupBudget()
+	if got := warmupPriorityLowered.Load(); got != before {
+		t.Fatalf("foreground run lowered priority: %d -> %d", before, got)
+	}
+
+	runtime.GOMAXPROCS(was)
+	t.Setenv("DEJA_WARMUP_SENTINEL", "/tmp/w.sentinel")
+	takeWarmupBudget()
+	if now := runtime.GOMAXPROCS(0); now != was {
+		t.Fatalf("GOMAXPROCS=3 was overridden to %d", now)
+	}
+	if got := warmupPriorityLowered.Load(); got != before+1 {
+		t.Fatalf("warmup with preset GOMAXPROCS did not lower priority: %d -> %d", before, got)
+	}
+
+	t.Setenv("DEJA_WARMUP_SENTINEL", "")
+	t.Setenv("DEJA_HOOK_EMBED", "1")
+	takeWarmupBudget()
+	if got := warmupPriorityLowered.Load(); got != before+2 {
+		t.Fatalf("hook embed with preset GOMAXPROCS did not lower priority: %d -> %d", before+1, got)
 	}
 }
 

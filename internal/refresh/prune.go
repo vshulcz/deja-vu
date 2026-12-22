@@ -47,7 +47,7 @@ func PruneCacheArtifacts(dir string, now time.Time, processStart ProcessStartFn)
 			continue
 		}
 		suffix := name[len(prefix):]
-		if suffix == "lock" || suffix == "tmp" || strings.HasPrefix(suffix, "parked") || suffix == "usage.jsonl" || suffix == "usage.worn" {
+		if suffix == "lock" || suffix == "tmp" || strings.HasPrefix(suffix, "parked") || suffix == "usage.jsonl" || suffix == "usage.worn" || suffix == "runs.jsonl" {
 			continue
 		}
 		fi, err := ent.Info()

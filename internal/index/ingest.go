@@ -299,6 +299,8 @@ func priorSessionRemotes(dir string) map[string]string {
 }
 
 func rebuildWithTombstones(dir string, harness string, scope string, files map[string]FileState, progress io.Writer, dead map[string]bool) error {
+	passStart := time.Now()
+	syncBefore := currentSyncSnapshot()
 	defer readTo(files)()
 	defer sources.PinZstd()()
 	defer walkedThisPass(files)()
@@ -504,6 +506,7 @@ func rebuildWithTombstones(dir string, harness string, scope string, files map[s
 		_ = rw.Close()
 		return err
 	}
+	writeStart := time.Now()
 	if err := rw.Close(); err != nil {
 		return err
 	}
@@ -537,6 +540,7 @@ func rebuildWithTombstones(dir string, harness string, scope string, files map[s
 		return tErr
 	}
 	LastBuild = summary
+	recordCompletedPass(dir, "rebuild", len(files), passStart, writeStart, syncBefore)
 	return nil
 }
 

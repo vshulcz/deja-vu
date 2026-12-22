@@ -752,6 +752,8 @@ transcript deja did not write.
 
 `teams` lists configured team memory stores and is omitted when no team is joined. Each entry reports its `id`, optional `name`, shard identity `member_id`, sync `mode` (`autopilot` or `manual`), optional `remote` URL, counts of `cards_active` and `queue_pending` items, optional `pending_push` flag when local commits await push, and optional `last_sync_ts` and `last_error` strings from the most recent sync attempt.
 
+`index_runs` reports the bounded ring buffer of up to 50 recent index write passes and significant lock waits stored beside the index directory in `<dir>.runs.jsonl`, and is omitted before any pass is recorded. Each entry contains `ts`, `pid`, `trigger`, `mode`, optional phase durations `lock_wait_ms`, `walk_ms`, `read_ms`, `write_ms`, and `sync_ms`, `total_ms`, and optional counts `files`, `buckets`, and `syncs`.
+
 ## `deja orient --json`
 
 Use `deja orient --project goprojects/net --since 7d --json` for the last seven

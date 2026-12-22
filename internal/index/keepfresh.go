@@ -39,6 +39,14 @@ const keepLockPatience = 3 * time.Second
 // MCP server processes sharing an index do not each walk all transcript stores.
 const keepFreshStampFile = "keepfresh.stamp"
 
+// keepActiveWriteSettle is how long a streaming transcript must rest before a
+// background periodic tick absorbs its append while no MCP query is waiting.
+const keepActiveWriteSettle = 30 * time.Second
+
+// keepMaxDefer bounds how long continuous streaming can postpone a background
+// append before a periodic tick absorbs it anyway.
+const keepMaxDefer = 3 * time.Minute
+
 type checkKind uint8
 
 const (
@@ -117,7 +125,9 @@ type freshKeeper struct {
 	kick    chan struct{}
 	queried atomic.Int64 // unix nanos of the last query served
 
-	checkMu sync.Mutex
+	checkMu    sync.Mutex
+	deferred   atomic.Bool
+	deferSince time.Time // guarded by checkMu
 
 	mu      sync.Mutex
 	runs    uint64
@@ -219,6 +229,9 @@ func (k *freshKeeper) check(onStale func(), progress io.Writer, kind checkKind) 
 	if err != nil || !ok {
 		return
 	}
+	if trig := keepFreshTrigger(); trig != "" {
+		setLockedPassTrigger(k.dir, trig)
+	}
 	if kind != checkKick {
 		if s, ok := readKeepFreshStamp(k.dir, k.every, time.Now()); ok {
 			unlock()
@@ -227,13 +240,36 @@ func (k *freshKeeper) check(onStale func(), progress io.Writer, kind checkKind) 
 		}
 	}
 	beforeStamp := Stamp(k.dir)
-	stale, pending, found, err := staleLocked(k.dir, query.Options{}, progress, func(string) {})
+	checkStart := time.Now()
+	settleHot := time.Duration(0)
+	if kind == checkPeriodic && (k.deferSince.IsZero() || checkStart.Sub(k.deferSince) < keepMaxDefer) {
+		settleHot = keepActiveWriteSettle
+	}
+	stale, pending, found, deferredHot, err := staleLockedOpts(k.dir, query.Options{}, progress, func(string) {}, settleHot)
 	checkedAt := time.Now()
 	stamp := ""
 	updated := false
+	wakeNow := false
 	if err != nil {
 		stale, pending, found = false, 0, 0
+		k.deferSince = time.Time{}
+		k.deferred.Store(false)
 	} else {
+		if deferredHot {
+			if k.queried.Load() > checkStart.UnixNano() {
+				k.deferSince = time.Time{}
+				k.deferred.Store(false)
+				wakeNow = true
+			} else {
+				if k.deferSince.IsZero() {
+					k.deferSince = checkedAt
+				}
+				k.deferred.Store(true)
+			}
+		} else {
+			k.deferSince = time.Time{}
+			k.deferred.Store(false)
+		}
 		afterStamp := Stamp(k.dir)
 		updated = afterStamp != "" && afterStamp != beforeStamp
 		if stale {
@@ -248,6 +284,12 @@ func (k *freshKeeper) check(onStale func(), progress io.Writer, kind checkKind) 
 		})
 	}
 	unlock()
+	if wakeNow {
+		select {
+		case k.kick <- struct{}{}:
+		default:
+		}
+	}
 	if updated {
 		invalidateExperienceMemo("")
 		debug.FreeOSMemory()
@@ -273,7 +315,7 @@ func (k *freshKeeper) verdict() (bool, int, int) {
 	k.mu.Lock()
 	checked, stale, pending, found, stamp := k.checked, k.stale, k.pending, k.found, k.stamp
 	k.mu.Unlock()
-	if last == keepReleased || (!checked.IsZero() && time.Since(checked) > 2*k.every) {
+	if last == keepReleased || k.deferred.Swap(false) || (!checked.IsZero() && time.Since(checked) > 2*k.every) {
 		select {
 		case k.kick <- struct{}{}:
 		default:
@@ -287,12 +329,26 @@ func (k *freshKeeper) verdict() (bool, int, int) {
 
 // tryLockDirFor is tryLockDir, tried again every 50 ms for up to patience.
 func tryLockDirFor(dir string, patience time.Duration) (func(), bool, error) {
-	deadline := time.Now().Add(patience)
+	waitStart := time.Now()
+	waitedAny := false
+	deadline := waitStart.Add(patience)
 	for {
-		unlock, ok, err := tryLockDir(dir)
-		if ok || err != nil || !time.Now().Before(deadline) || lockUnwritable(dir) {
-			return unlock, ok, err
+		rawUnlock, ok, err := tryLockDir(dir)
+		if ok {
+			var waited time.Duration
+			if waitedAny {
+				waited = time.Since(waitStart)
+			}
+			noteIndexLockAcquired(dir, waited)
+			return func() {
+				noteIndexLockReleased(dir)
+				rawUnlock()
+			}, true, nil
 		}
+		if err != nil || !time.Now().Before(deadline) || lockUnwritable(dir) {
+			return rawUnlock, false, err
+		}
+		waitedAny = true
 		time.Sleep(50 * time.Millisecond)
 	}
 }

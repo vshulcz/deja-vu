@@ -165,6 +165,7 @@ type doctorReport struct {
 	IngestFiles map[string]index.FileIngest `json:"ingest_files,omitempty"`
 	Sync        doctorSyncReport            `json:"sync"`
 	Teams       []doctorTeamStatus          `json:"teams,omitempty"`
+	IndexRuns   []index.IndexRun            `json:"index_runs,omitempty"`
 	Deep        *index.DeepReport           `json:"deep,omitempty"`
 }
 
@@ -523,6 +524,7 @@ func collectDoctorReport(lookup doctorVersionLookup, dir string) doctorReport {
 	report.Config = collectDoctorConfig()
 	report.Sync = collectDoctorSync(dir)
 	report.Teams = collectDoctorTeams()
+	report.IndexRuns = index.ReadIndexRuns(dir)
 	report.Version = collectDoctorVersion(lookup)
 	report.Embed = collectDoctorEmbed(dir)
 	return report
