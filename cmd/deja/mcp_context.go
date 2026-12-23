@@ -20,8 +20,9 @@ import (
 // idContext is what contextByID reports alongside the text: the session it
 // opened and what that session weighs, both of which the caller records.
 type idContext struct {
-	session string
-	size    int64
+	session  string
+	size     int64
+	projects []string
 	// note is deja's own word about the session — today, that it was
 	// forgotten. It travels beside the text rather than inside it, because
 	// the frame the text goes into tells the reader to treat what it holds as
@@ -42,11 +43,41 @@ func looksLikeSessionID(q string) bool {
 	return app.LooksLikeSessionID(q)
 }
 
+func projectInAny(project string, allowed []string) bool {
+	for _, want := range allowed {
+		if index.ProjectInScope(project, want) {
+			return true
+		}
+	}
+	return false
+}
+
+func allowedProjectsForQuery(dir, harness, project string) []string {
+	project = strings.TrimSpace(project)
+	if project == "" {
+		return nil
+	}
+	sc, _ := resolveQueryScope(QueryScopeInput{
+		IndexDir:   dir,
+		Harness:    harness,
+		Project:    project,
+		Activation: policy.ActivationMCP,
+	})
+	if len(sc.Projects) > 0 {
+		return sc.Projects
+	}
+	return []string{project}
+}
+
 // contextByID answers from the session an id-prefix names, for the tool an
 // agent calls with whatever deja printed at it (#1622). Empty when the string
 // is not an id, when it names nothing, or when this machine's policy withholds
 // what it names.
 func contextByID(dir, q string, harness ...string) (string, idContext, bool) {
+	return contextByIDIn(dir, q, "", harness...)
+}
+
+func contextByIDIn(dir, q, project string, harness ...string) (string, idContext, bool) {
 	if strings.ContainsAny(q, " \t\n") {
 		return "", idContext{}, false
 	}
@@ -70,6 +101,9 @@ func contextByID(dir, q string, harness ...string) (string, idContext, bool) {
 		return "", idContext{}, false
 	}
 	whole := kept[0]
+	if allowed := allowedProjectsForQuery(dir, h, project); len(allowed) > 0 && !projectInAny(whole.Project, allowed) {
+		return "", idContext{}, false
+	}
 	cwdScope, _ := resolveQueryScope(QueryScopeInput{CWD: howCwd(), Activation: policy.ActivationMCP})
 	index.MarkUserRules(dir, &whole, cwdScope.Projects)
 	search.ScrubMessages(&whole)
@@ -79,9 +113,17 @@ func contextByID(dir, q string, harness ...string) (string, idContext, bool) {
 	if line := lifecycleLine(hits[0]); line != "" {
 		b.WriteString(line + "\n")
 	}
-	search.PrintContext(&b, whole, "")
-	printed := withChanges(b.String(), whole)
-	return printed, idContext{session: whole.ID, size: rawSize([]model.Session{whole})}, true
+	var printed string
+	if probeBlk := changesBlock(whole, changesBlockMin); probeBlk == "" {
+		search.PrintContext(&b, whole, "")
+		printed = b.String()
+	} else {
+		headerEst := 120 + len(whole.Harness) + len(whole.Project) + len(whole.ID) + len(whole.UserRules)*120
+		bodyBudget := max(search.ContextBudget/3, search.ContextBudget-len(probeBlk)-b.Len()-headerEst)
+		search.PrintContextBudget(&b, whole, "", bodyBudget)
+		printed = withChanges(b.String(), whole)
+	}
+	return printed, idContext{session: whole.ID, size: rawSize([]model.Session{whole}), projects: projectsOf(whole)}, true
 }
 
 // recallContextResultFrom is recallContextResult plus the project behind the
@@ -98,10 +140,16 @@ func recallContextResultServed(dir, q, harness string) (string, int, int64, []st
 }
 
 func recallContextResultScopedServed(dir, q, harness, scope string) (string, int, int64, []string, []string, string, bool, error) {
+	return recallContextResultScopedInServed(dir, q, harness, "", scope)
+}
+
+func recallContextResultScopedInServed(dir, q, harness, project, scope string) (string, int, int64, []string, []string, string, bool, error) {
 	parsedScope, err := parseReadScope(scope)
 	if err != nil {
 		return "", 0, 0, nil, nil, "", false, err
 	}
+	project = strings.TrimSpace(project)
+	wantProjects := allowedProjectsForQuery(dir, harness, project)
 	if parsedScope == query.ScopePersonal {
 		if _, explicit := isTeamCardIDQuery(q); explicit {
 			return "", 0, 0, nil, nil, "", false, fmt.Errorf("team card %q excluded by --scope personal", q)
@@ -111,11 +159,14 @@ func recallContextResultScopedServed(dir, q, harness, scope string) (string, int
 		if terr != nil {
 			return "", 0, 0, nil, nil, "", false, terr
 		}
+		if ok && len(wantProjects) > 0 && !projectInAny(rec.ProjectKey, wantProjects) {
+			ok = false
+		}
 		if ok {
 			return teamCardContextBlock(rec), 1, 0, []string{"team:" + rec.ID}, teamProjectSlice(rec.ProjectKey), "", true, nil
 		}
 		if parsedScope == query.ScopeTeam {
-			thits, _, terr := queryTeamForMode(dir, q, "", query.ScopeTeam, "recall", "", "", nil, 1)
+			thits, _, terr := queryTeamForMode(dir, q, "", query.ScopeTeam, "recall", project, "", nil, 1)
 			if terr != nil {
 				return "", 0, 0, nil, nil, "", false, terr
 			}
@@ -134,8 +185,8 @@ func recallContextResultScopedServed(dir, q, harness, scope string) (string, int
 	// 96 answers were a different session, stated as confidently (#3717). The
 	// CLI has had this order since #1614; this is the surface an agent uses.
 	if looksLikeSessionID(q) {
-		if text, id, ok := contextByID(dir, q, harness); ok {
-			return text, 1, id.size, []string{id.session}, nil, id.note, true, nil
+		if text, id, ok := contextByIDIn(dir, q, project, harness); ok {
+			return text, 1, id.size, []string{id.session}, id.projects, id.note, true, nil
 		}
 	}
 	o := search.Options{Query: nfcfold.Compose(q), Harness: harness, All: true, RecallWorn: usage.WornSessionsForQuery(dir, q), Window: 1, Activation: policy.ActivationMCP}
@@ -148,6 +199,7 @@ func recallContextResultScopedServed(dir, q, harness, scope string) (string, int
 	ctxScope, _ := resolveQueryScope(QueryScopeInput{
 		IndexDir:           dir,
 		Harness:            harness,
+		Project:            project,
 		IncludeLiveLineage: true,
 		Activation:         policy.ActivationMCP,
 	})
@@ -177,6 +229,9 @@ func recallContextResultScopedServed(dir, q, harness, scope string) (string, int
 		// here too, or recall_context leaks a withheld imported session.
 		hits, _ = policyFilterHitsCounted(policy.ActivationMCP, hits)
 	}
+	if len(wantProjects) > 0 {
+		hits = inProjectHits(hits, wantProjects)
+	}
 	hits = dropCopiedHits(dir, hits)
 	hits = collapseRedundantAgentHits(dir, hits)
 	if len(hits) == 0 {
@@ -186,11 +241,11 @@ func recallContextResultScopedServed(dir, q, harness, scope string) (string, int
 		// "no prior deja sessions matched" about a session deja holds (#1622).
 		// After the search, like the CLI does since #1614: there is no answer
 		// left for the id to shadow.
-		if text, id, ok := contextByID(dir, q, harness); ok {
-			return text, 1, id.size, []string{id.session}, nil, id.note, true, nil
+		if text, id, ok := contextByIDIn(dir, q, project, harness); ok {
+			return text, 1, id.size, []string{id.session}, id.projects, id.note, true, nil
 		}
 		if parsedScope != query.ScopePersonal {
-			if thits, _, _ := queryTeamForMode(dir, q, "", parsedScope, "recall", "", "", nil, 1); len(thits) > 0 {
+			if thits, _, _ := queryTeamForMode(dir, q, "", parsedScope, "recall", project, "", nil, 1); len(thits) > 0 {
 				return teamCardContextBlock(&thits[0].TeamEntryRecord), 1, 0, []string{"team:" + thits[0].ID}, teamProjectSlice(thits[0].ProjectKey), "", false, nil
 			}
 		}
@@ -239,7 +294,7 @@ func recallContextResultScopedServed(dir, q, harness, scope string) (string, int
 	ids := []string{whole.ID}
 	projects := projectsOf(whole)
 	if parsedScope != query.ScopePersonal {
-		if thits, tids, _ := queryTeamForMode(dir, q, "", parsedScope, "recall", "", "", nil, 3); len(thits) > 0 {
+		if thits, tids, _ := queryTeamForMode(dir, q, "", parsedScope, "recall", project, "", nil, 3); len(thits) > 0 {
 			text = strings.TrimRight(text, "\n") + "\n\n" + formatTeamHitsSection("Team knowledge:", thits)
 			ids = appendUniqueIDs(ids, tids)
 			projects = appendUniqueIDs(projects, teamHitProjects(thits))

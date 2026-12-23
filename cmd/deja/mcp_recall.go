@@ -27,7 +27,7 @@ import (
 // its own: it returns only the messages that matched, so the reply that resolved
 // the session is not in memory at that point. Here the index is at hand, so the
 // session is read back and the reply carried along.
-func attachAnswers(dir string, hits []search.Hit) {
+func attachAnswers(dir string, hits []search.Hit, o search.Options) {
 	type pending struct {
 		hitIdx      int
 		matchedUser string
@@ -72,6 +72,7 @@ func attachAnswers(dir string, hits []search.Hit) {
 		if h.Session.Held == 0 || h.Session.Held > 256 || len(h.Session.Messages) > 256 {
 			ep, ok, err := index.FindForRecallConclusions(dir, h.Session, []string{matchedUser}, 1, false, roles)
 			if err == nil && ok {
+				ep = cutSession(ep, o)
 				attachFrom(h, ep, matchedUser)
 				continue
 			}
@@ -100,6 +101,7 @@ func attachAnswers(dir string, hits []search.Hit) {
 		if !ok {
 			continue
 		}
+		full = cutSession(full, o)
 		attachFrom(h, full, p.matchedUser)
 	}
 }
@@ -529,7 +531,7 @@ func recallTextResultIn(dir, q, harness, project string, limit, offset, budget i
 	// answered about *other* sessions 77 times, named the right one 37 and
 	// said nothing 6 (#3717).
 	if looksLikeSessionID(q) {
-		if text, id, ok := contextByID(dir, q, harness); ok {
+		if text, id, ok := contextByIDIn(dir, q, project, harness); ok {
 			note := ""
 			if id.note != "" {
 				note = id.note + "\n"
@@ -538,7 +540,7 @@ func recallTextResultIn(dir, q, harness, project string, limit, offset, budget i
 			// marker on top of what the caller reserved. It used to return
 			// before any budget applied, up to 3653 bytes over (#4023).
 			text = fitContextDigest(note+text, q, id.session, budget+contextMCPBudget-recallMCPBudget)
-			return text, 1, id.size, []string{id.session}, nil, nil
+			return text, 1, id.size, []string{id.session}, id.projects, nil
 		}
 	}
 	r, stopBatch, err := rankRecallBatch(dir, q, harness, project, offset+limit)
@@ -546,7 +548,7 @@ func recallTextResultIn(dir, q, harness, project string, limit, offset, budget i
 		return "", 0, 0, nil, nil, err
 	}
 	defer stopBatch()
-	return recallFinishRankedIn(dir, q, limit, offset, budget, r)
+	return recallFinishRankedIn(dir, q, project, limit, offset, budget, r)
 }
 
 func recallWithHeadersScopedIn(dir, q, harness, project string, limit, offset int, env, dated, scope string) (string, string, string, int, int64, []string, []string, error) {
@@ -600,7 +602,7 @@ func recallWithHeadersScopedIn(dir, q, harness, project string, limit, offset in
 	brief, blameHead := recallHeaderBlocksWithScope(dir, harness, project, offset, q, preScope, r.explicitScopeCWD)
 	budget := app.RecallBodyBudget(recallMCPBudget, recallFrameOverhead, brief, blameHead, env, dated)
 	reserve := teamRecallReserve(teamBlock, budget)
-	text, sessions, raw, ids, projects, rerr := recallFinishRankedIn(dir, q, limit, offset, budget-reserve, r)
+	text, sessions, raw, ids, projects, rerr := recallFinishRankedIn(dir, q, project, limit, offset, budget-reserve, r)
 	if teamBlock != "" && isManualIndexStop(rerr) {
 		return teamBlock, brief, blameHead, len(teamHits), 0, teamIDs, teamHitProjects(teamHits), nil
 	}
@@ -686,19 +688,28 @@ func mergeRecallTeamResult(text, brief, blameHead string, sessions int, raw int6
 	return text, brief, blameHead, sessions + len(teamHits), raw, ids, projects
 }
 
-func recallFinishRankedIn(dir, q string, limit, offset, budget int, r rankedRecall) (string, int, int64, []string, []string, error) {
+func recallFinishRankedIn(dir, q, project string, limit, offset, budget int, r rankedRecall) (string, int, int64, []string, []string, error) {
 	var fixHead string
 	var fixCount int
-	if offset == 0 {
-		fixHead, fixCount = recallErrorFixesBlock(dir, q)
-	}
 	result, o, hits, policyHidden, cov := r.result, r.o, r.hits, r.policyHidden, r.cov
+	if offset == 0 {
+		var allowedProjects []string
+		if r.hasExplicitScope {
+			allowedProjects = r.o.Projects
+			if len(allowedProjects) == 0 && r.o.Project != "" {
+				allowedProjects = []string{r.o.Project}
+			} else if len(allowedProjects) == 0 && strings.TrimSpace(project) != "" {
+				allowedProjects = []string{strings.TrimSpace(project)}
+			}
+		}
+		fixHead, fixCount = recallErrorFixesBlockIn(dir, q, allowedProjects)
+	}
 	unread, about := r.unread, r.about
 	if len(hits) == 0 {
 		if fixHead != "" {
 			return strings.TrimSpace(fixHead), fixCount, 0, nil, nil, nil
 		}
-		return recallMissAnswer(dir, q, budget, cov, policyHidden)
+		return recallMissAnswerIn(dir, q, project, budget, cov, policyHidden)
 	}
 	// Before the page is cut, not after: demoting inside the page is a no-op
 	// when every hit on it was rejected, and then the approaches the reader did
@@ -737,17 +748,20 @@ func recallFinishRankedIn(dir, q string, limit, offset, budget int, r rankedReca
 	return out, served, raw, ids, projects, nil
 }
 
-// recallErrorFixesBlock returns a compact remedy header when a default recall
+// recallErrorFixesBlockIn returns a compact remedy header when a default recall
 // query is itself a recognised error line (`index.FrictionLine`) with a
 // confirmed remedy on this machine, so agents that call `recall` instead of
 // `fix` on an error still receive the command or edit that resolved it.
-func recallErrorFixesBlock(dir, q string) (string, int) {
+func recallErrorFixesBlockIn(dir, q string, allowedProjects []string) (string, int) {
 	if _, ok := index.FrictionLine(q); !ok {
 		return "", 0
 	}
 	pol := policy.Load()
 	pairs := index.FixesFor(dir, q, 2, func(project string) bool {
-		return policyAllowsProject(pol, policy.ActivationMCP, project)
+		if !policyAllowsProject(pol, policy.ActivationMCP, project) {
+			return false
+		}
+		return len(allowedProjects) == 0 || projectInAny(project, allowedProjects)
 	})
 	if len(pairs) == 0 {
 		return "", 0
@@ -1257,7 +1271,7 @@ func recallPage(dir, q string, budget, offset, limit, total, demoted int, about 
 	}
 	b.WriteString(lb.String())
 	if !nothing {
-		decorateRecallHits(dir, hits)
+		decorateRecallHits(dir, hits, o)
 	} else if len(hits) > 0 {
 		// The first lead keeps one excerpt, in its author's words. Scan
 		// forward only if the top hit carries no non-rule excerpt, then drop

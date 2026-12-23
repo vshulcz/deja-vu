@@ -16,6 +16,7 @@ import (
 
 	"github.com/vshulcz/deja-vu/internal/cjkfold"
 	"github.com/vshulcz/deja-vu/internal/index"
+	"github.com/vshulcz/deja-vu/internal/model"
 	"github.com/vshulcz/deja-vu/internal/policy"
 	"github.com/vshulcz/deja-vu/internal/search"
 	"github.com/vshulcz/deja-vu/internal/sources"
@@ -66,9 +67,6 @@ const (
 	candidateMaxRunes  = 1500
 	candidateQuote     = 300
 	candidateBefore    = 150
-	// Fork copies of one turn: harnesses that fork a session re-file its
-	// history, and one correction must not count as two sessions agreeing.
-	candidateDedupRunes = 200
 )
 
 type candidateCitation struct {
@@ -78,24 +76,27 @@ type candidateCitation struct {
 }
 
 type ruleCandidate struct {
-	N            int                 `json:"n"`
-	Kind         string              `json:"kind"`
-	Harness      string              `json:"harness"`
-	Date         string              `json:"date"`
-	Session      string              `json:"session"`
-	SessionID    string              `json:"session_id"`
-	Project      string              `json:"project,omitempty"`
-	Correction   string              `json:"correction"`
-	AgentBefore  string              `json:"agent_before"`
-	Error        string              `json:"error,omitempty"`
-	Command      string              `json:"command,omitempty"`
-	Failed       string              `json:"failed,omitempty"`
-	Target       string              `json:"target,omitempty"`
-	Files        []string            `json:"files,omitempty"`
-	DraftRule    string              `json:"draft_rule,omitempty"`
-	SessionCount int                 `json:"session_count,omitempty"`
-	Sessions     []candidateCitation `json:"sessions,omitempty"`
-	time         time.Time
+	N              int                 `json:"n"`
+	Kind           string              `json:"kind"`
+	Harness        string              `json:"harness"`
+	Date           string              `json:"date"`
+	Session        string              `json:"session"`
+	SessionID      string              `json:"session_id"`
+	Project        string              `json:"project,omitempty"`
+	Correction     string              `json:"correction"`
+	AgentBefore    string              `json:"agent_before"`
+	Error          string              `json:"error,omitempty"`
+	Command        string              `json:"command,omitempty"`
+	Failed         string              `json:"failed,omitempty"`
+	Target         string              `json:"target,omitempty"`
+	Files          []string            `json:"files,omitempty"`
+	DraftRule      string              `json:"draft_rule,omitempty"`
+	SessionCount   int                 `json:"session_count,omitempty"`
+	Sessions       []candidateCitation `json:"sessions,omitempty"`
+	time           time.Time
+	lineageKey     string
+	fullCorrection string
+	meta           index.SessionMeta
 }
 
 func operationalCandidate(kind, line string, when time.Time, metas []index.SessionMeta) ruleCandidate {
@@ -250,7 +251,13 @@ func collectRuleCandidates(dir string, since time.Duration, limit int, scope []s
 	eligible := func(meta index.SessionMeta) bool {
 		return candidateSession(meta, pol) && (len(scope) == 0 || howProjectMatches(meta.Project, scope))
 	}
+	allMetas, _ := index.AllMetaShared(dir)
+	metaByKey := make(map[string]index.SessionMeta, len(allMetas))
+	for _, m := range allMetas {
+		metaByKey[m.Key()] = m
+	}
 	states := map[string]*state{}
+	openingByKey := map[string]string{}
 	var cutoff time.Time
 	if since > 0 {
 		cutoff = time.Now().Add(-since)
@@ -290,6 +297,9 @@ func collectRuleCandidates(dir string, since time.Duration, limit int, scope []s
 		if r.Time.IsZero() {
 			r.Time = meta.Updated
 		}
+		if !st.seenUser {
+			openingByKey[r.Key] = strings.ToLower(strings.Join(strings.Fields(x), " "))
+		}
 		// The first thing the user says opens the session; it can say "don't"
 		// without correcting anything, because nothing has been done yet.
 		if st.seenUser && st.afterTurn && isCorrection(x) && (cutoff.IsZero() || !r.Time.Before(cutoff)) {
@@ -303,15 +313,20 @@ func collectRuleCandidates(dir string, since time.Duration, limit int, scope []s
 				// Text a transcript supplied, printed on a terminal and handed
 				// to an agent as JSON: an escape byte or a bidi override in it
 				// would reach either one (#3616).
-				Correction:  search.SafeLine(squeezeTrim(x, candidateQuote)),
-				AgentBefore: search.SafeLine(squeezeTrim(st.lastAgent, candidateBefore)),
-				time:        r.Time,
+				Correction:     search.SafeLine(squeezeTrim(x, candidateQuote)),
+				AgentBefore:    search.SafeLine(squeezeTrim(st.lastAgent, candidateBefore)),
+				time:           r.Time,
+				fullCorrection: strings.ToLower(strings.Join(strings.Fields(x), " ")),
+				meta:           meta,
 			})
 		}
 		st.seenUser, st.afterTurn = true, false
 	})
 	if err != nil {
 		return nil, 0, err
+	}
+	for i := range out {
+		out[i].lineageKey = candidateLineageKey(out[i].meta, metaByKey, openingByKey)
 	}
 	before := func(i, j int) bool {
 		if !out[i].time.Equal(out[j].time) {
@@ -419,11 +434,49 @@ func throwawayPath(p string) bool {
 	return false
 }
 
+func candidateLineageKey(meta index.SessionMeta, byKey map[string]index.SessionMeta, openingByKey map[string]string) string {
+	cur := meta
+	seen := map[string]bool{cur.Key(): true}
+	for {
+		var nextKey string
+		if cur.Kind == "fork" && cur.Parent != "" {
+			nextKey = model.SessionKey(cur.Harness, cur.Parent)
+		} else if cur.OrigID != "" {
+			nextKey = cur.OrigKey()
+		}
+		if nextKey == "" || seen[nextKey] {
+			break
+		}
+		parent, ok := byKey[nextKey]
+		if !ok {
+			return nextKey
+		}
+		seen[nextKey] = true
+		cur = parent
+	}
+	if op := openingByKey[cur.Key()]; op != "" {
+		return "open:" + strings.ToLower(strings.TrimSpace(cur.Project)) + "\x00" + op
+	}
+	if cur.Opening != 0 {
+		return "o" + strconv.FormatUint(cur.Opening, 16)
+	}
+	return cur.Key()
+}
+
 func dedupeCandidates(in []ruleCandidate) []ruleCandidate {
 	seen := map[string]bool{}
 	out := in[:0]
 	for _, c := range in {
-		k := strings.ToLower(firstRunes(c.Correction, candidateDedupRunes))
+		lineage := c.lineageKey
+		if lineage == "" {
+			lineage = model.SessionKey(c.Harness, c.SessionID)
+		}
+		corr := c.fullCorrection
+		if corr == "" {
+			corr = strings.ToLower(strings.Join(strings.Fields(c.Correction), " "))
+		}
+		before := strings.ToLower(strings.Join(strings.Fields(c.AgentBefore), " "))
+		k := lineage + "\x00" + corr + "\x00" + before
 		if seen[k] {
 			continue
 		}
@@ -612,6 +665,9 @@ func collectExperienceBugClusters(dir string, cutoff time.Time, eligible func(in
 		if !eligible(m) {
 			continue
 		}
+		if !cutoff.IsZero() && m.Updated.Before(cutoff) {
+			continue
+		}
 		byKey[m.Key()] = m
 		p := strings.TrimSpace(m.Project)
 		if p == "" {
@@ -630,14 +686,22 @@ func collectExperienceBugClusters(dir string, cutoff time.Time, eligible func(in
 		}
 	}
 	sort.Strings(projKeys)
+	if len(projKeys) == 0 {
+		return nil
+	}
+	projList := make([]string, 0, len(projKeys))
+	for _, pk := range projKeys {
+		projList = append(projList, projNames[pk])
+	}
+	byProjItems, err := index.ProjectExperienceByProjectSince(dir, projList, cutoff, eligible)
+	if err != nil {
+		return nil
+	}
 
 	var out []ruleCandidate
 	for _, pk := range projKeys {
 		proj := projNames[pk]
-		items, _, err := index.ProjectExperienceBounded(dir, []string{proj}, false, 4)
-		if err != nil {
-			continue
-		}
+		items := byProjItems[pk]
 		for _, it := range items {
 			if it.Kind != index.ExperienceAbandoned || it.Sessions < 2 {
 				continue

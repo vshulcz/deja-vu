@@ -249,17 +249,16 @@ func ScrubMessages(s *model.Session) {
 // records its turn holds, followed by the line itself under the model's label,
 // and a person's line is marked as theirs. The model's line is never dropped:
 // it is where the remedy is said ("switched RoundCents to decimal"), and the
-// record that backs it can be the failure it fixed. A session the receipts do
-// not cover keeps its lines and only has orders cut (ScrubLines).
+// record that backs it can be the failure it fixed. When receipts do not cover
+// the session, lines are still labeled from s.Messages and scrubbed without
+// consulting receipt lookups.
 func EvidenceRewrite(s model.Session, dir string, lines []string) []string {
 	return evidenceRewrite(s, dir, lines, false)
 }
 
 func evidenceRewrite(s model.Session, dir string, lines []string, assumeModel bool, skip ...string) []string {
 	rd := evidenceReader(dir)
-	if !rd.Covers(s.Updated) {
-		return ScrubLines(s, lines)
-	}
+	covered := rd.Covers(s.Updated)
 	norms := map[int]string{}
 	type res struct {
 		line   string
@@ -276,7 +275,7 @@ func evidenceRewrite(s model.Session, dir string, lines []string, assumeModel bo
 		}
 		// A conclusion line is the opening of a model message: the key finds
 		// it without walking the session.
-		if assumeModel {
+		if assumeModel && covered {
 			if b := rd.Lookup(s.Harness, s.ID, l); len(b) > 0 {
 				rs[i].model, rs[i].backed = true, b
 				continue
@@ -290,7 +289,7 @@ func evidenceRewrite(s model.Session, dir string, lines []string, assumeModel bo
 		switch m.Role {
 		case "assistant", "summary":
 			rs[i].model = true
-			if m.Role == "assistant" {
+			if m.Role == "assistant" && covered {
 				if b := rd.Lookup(s.Harness, s.ID, m.Text); len(b) > 0 {
 					rs[i].backed = b
 				}
@@ -349,10 +348,36 @@ func evidenceRewrite(s model.Session, dir string, lines []string, assumeModel bo
 		case r.label != "":
 			add(r.label + strings.TrimPrefix(strings.TrimSpace(r.line), "- "))
 		default:
+			if (s.Foreign || evidence.Spawned(s)) && !hasScrubbedLabel(r.line) {
+				c := evidence.CutOrders(r.line, true, s.Planted)
+				if c != r.line && strings.TrimSpace(strings.ReplaceAll(c, evidence.LeftOut, "")) == "" {
+					continue
+				}
+				out = append(out, c)
+				continue
+			}
 			out = append(out, r.line)
 		}
 	}
 	return markUserRules(s, out)
+}
+
+func hasScrubbedLabel(line string) bool {
+	body := strings.TrimPrefix(strings.TrimSpace(line), "- ")
+	for _, l := range personLabels {
+		if strings.HasPrefix(body, l) {
+			return true
+		}
+	}
+	if strings.HasPrefix(body, evidence.LabelParent) || strings.HasPrefix(body, evidence.LabelUserRule) || strings.HasPrefix(body, evidence.LabelTakenBack) {
+		return true
+	}
+	for _, l := range toolLabels {
+		if strings.HasPrefix(body, l) {
+			return true
+		}
+	}
+	return false
 }
 
 func isBoilerplateToolOutput(line string) bool {

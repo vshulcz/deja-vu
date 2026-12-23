@@ -94,6 +94,13 @@ func Share(s model.Session, budget int) string {
 			}
 		}
 	}
+	hasSubstantiveAssistant := false
+	for _, m := range s.Messages {
+		if m.Role == "assistant" && !noisyMessage(m.Text) && !IsAgentArtifact(m.Text) && !IsWaitStatusTurn(m.Text) {
+			hasSubstantiveAssistant = true
+			break
+		}
+	}
 	var users, assistants []model.Message
 	for _, m := range s.Messages {
 		if noisyMessage(m.Text) || IsAgentArtifact(m.Text) {
@@ -103,6 +110,9 @@ func Share(s model.Session, budget int) string {
 		case "user":
 			users = append(users, m)
 		case "assistant":
+			if hasSubstantiveAssistant && IsWaitStatusTurn(m.Text) {
+				continue
+			}
 			assistants = append(assistants, m)
 		}
 	}

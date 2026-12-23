@@ -613,6 +613,7 @@ type mcpRecallArgs struct {
 type mcpContextArgs struct {
 	Query   string `json:"query"`
 	Harness string `json:"harness"`
+	Project string `json:"project"`
 	Scope   string `json:"scope"`
 }
 
@@ -706,6 +707,7 @@ var mcpModeSpecs = []mcpModeSpec{
 		Aliases:        []string{"digest", "recall_context"},
 		Summary:        "full digest of one session when a recall hit needs detail.",
 		QField:         "query",
+		AcceptsProject: true,
 		AcceptsHarness: true,
 		ArgsType:       reflect.TypeFor[mcpContextArgs](),
 	},

@@ -598,3 +598,56 @@ func TestContextDigestLeavesTheMachineryOut(t *testing.T) {
 		}
 	}
 }
+
+func TestPrintContextSkipsWaitStatusTurnsAndPreservesQueryMatch(t *testing.T) {
+	msgs := make([]model.Message, 0, 40)
+	msgs = append(msgs, model.Message{Role: "user", Text: "Исправь планировщик повторных попыток и проверь тесты."})
+	for i := range 10 {
+		msgs = append(msgs,
+			model.Message{Role: "user", Text: fmt.Sprintf("Шаг %d: уточнение деталей очереди и проверка ограничений буфера.", i)},
+			model.Message{Role: "assistant", Text: fmt.Sprintf("На шаге %d разобрали очередь сообщений и сохранили порядок обработки без потерь: %s", i, strings.Repeat("детали ", 50))},
+		)
+	}
+	msgs = append(msgs, model.Message{Role: "assistant", Text: "Жду завершения прогона uniquejob9911 (поставлен таймер на 30с)."})
+	for range 11 {
+		msgs = append(msgs,
+			model.Message{Role: "assistant", Text: "Подожду 45 с."},
+			model.Message{Role: "assistant", Text: "Жду ещё 3 минуты."},
+		)
+	}
+	msgs = append(msgs,
+		model.Message{Role: "assistant", Text: "Итог: лимит очереди зафиксирован, все тесты прошли чисто."},
+		model.Message{Role: "assistant", Text: "Подожду 45 с."},
+		model.Message{Role: "assistant", Text: "Жду ещё 3 минуты."},
+	)
+	s := model.Session{Harness: "claude", Project: "alpha", ID: "sess-wait-ctx", Messages: msgs}
+
+	var b bytes.Buffer
+	PrintContext(&b, s, "")
+	got := b.String()
+	if !strings.Contains(got, "Итог: лимит очереди зафиксирован") {
+		t.Fatalf("expected final substantive conclusion in context:\n%s", got)
+	}
+	if strings.Contains(got, "Подожду 45 с.") || strings.Contains(got, "Жду ещё 3 минуты.") {
+		t.Fatalf("pure wait turns leaked into context:\n%s", got)
+	}
+	if strings.Contains(got, "the last turn not among them") {
+		t.Fatalf("trailing stripped wait turns triggered misleading last-turn warning:\n%s", got)
+	}
+
+	var bQuery bytes.Buffer
+	PrintContext(&bQuery, s, "uniquejob9911")
+	if !strings.Contains(bQuery.String(), "uniquejob9911") {
+		t.Fatalf("explicit query targeting a wait turn should still render it:\n%s", bQuery.String())
+	}
+
+	onlyWait := model.Session{Harness: "claude", Project: "alpha", ID: "sess-only-wait", Messages: []model.Message{
+		{Role: "user", Text: "Run the test suite"},
+		{Role: "assistant", Text: "Waiting for the test suite to finish."},
+	}}
+	var bOnly bytes.Buffer
+	PrintContext(&bOnly, onlyWait, "")
+	if !strings.Contains(bOnly.String(), "Waiting for the test suite to finish.") {
+		t.Fatalf("session with only wait assistant turn should keep fallback:\n%s", bOnly.String())
+	}
+}

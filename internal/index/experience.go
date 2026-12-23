@@ -170,6 +170,32 @@ func ExperienceHookStamp(dir string) string {
 // maxDirty > 0. The boolean reports whether dirty mining was capped instead of
 // persisting a complete sidecar.
 func ProjectExperienceBounded(dir string, projects []string, persist bool, maxDirty int) ([]ExperienceItem, bool, error) {
+	byProj, capped, err := projectExperienceByProject(dir, projects, persist, maxDirty, time.Time{}, nil)
+	if err != nil {
+		return nil, false, err
+	}
+	var out []ExperienceItem
+	projKeys := make([]string, 0, len(byProj))
+	for k := range byProj {
+		projKeys = append(projKeys, k)
+	}
+	sort.Strings(projKeys)
+	for _, pk := range projKeys {
+		out = append(out, byProj[pk]...)
+	}
+	sortExperienceItems(out)
+	return out, capped, nil
+}
+
+// ProjectExperienceByProjectSince mines all eligible sessions for projects in a
+// single unbounded read-only pass, filtering sessions by cutoff and keep before
+// merging each project's experience items.
+func ProjectExperienceByProjectSince(dir string, projects []string, cutoff time.Time, keep func(SessionMeta) bool) (map[string][]ExperienceItem, error) {
+	byProj, _, err := projectExperienceByProject(dir, projects, false, 0, cutoff, keep)
+	return byProj, err
+}
+
+func projectExperienceByProject(dir string, projects []string, persist bool, maxDirty int, cutoff time.Time, keep func(SessionMeta) bool) (map[string][]ExperienceItem, bool, error) {
 	if dir == "" {
 		dir = DefaultDir()
 	}
@@ -188,6 +214,12 @@ func ProjectExperienceBounded(dir string, projects []string, persist bool, maxDi
 		if !ok || entry.Skipped || metaIgnoredOrExcluded(pol, excluded, meta) || !pol.Allows(policy.ActivationAuto, meta.Project) {
 			continue
 		}
+		if !cutoff.IsZero() && meta.Updated.Before(cutoff) {
+			continue
+		}
+		if keep != nil && !keep(meta) {
+			continue
+		}
 		if len(projects) > 0 && !projectMatchesAny(meta.Project, meta.Path, projects) {
 			continue
 		}
@@ -195,21 +227,15 @@ func ProjectExperienceBounded(dir string, projects []string, persist bool, maxDi
 		byProject[projKey] = append(byProject[projKey], sessionExpRecord{meta: meta, cache: entry})
 	}
 
-	var out []ExperienceItem
-	projKeys := make([]string, 0, len(byProject))
-	for k := range byProject {
-		projKeys = append(projKeys, k)
-	}
-	sort.Strings(projKeys)
-	for _, pk := range projKeys {
-		recs := byProject[pk]
+	out := make(map[string][]ExperienceItem, len(byProject))
+	for pk, recs := range byProject {
 		sort.Slice(recs, func(i, j int) bool {
 			return sessionChronologyLess(recs[i].meta, recs[j].meta)
 		})
-		out = append(out, mergeProjectExperience(recs)...)
+		items := mergeProjectExperience(recs)
+		sortExperienceItems(items)
+		out[pk] = items
 	}
-
-	sortExperienceItems(out)
 	return out, capped, nil
 }
 

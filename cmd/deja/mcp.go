@@ -797,7 +797,7 @@ func mcpRecallContextTool(dir, name string, raw json.RawMessage, served *int) (s
 	if err != nil {
 		return "", asArgError(err)
 	}
-	text, sessions, rawBytes, ids, projects, note, byID, err := recallContextResultScopedServed(dir, a.Query, a.Harness, scope)
+	text, sessions, rawBytes, ids, projects, note, byID, err := recallContextResultScopedInServed(dir, a.Query, a.Harness, a.Project, scope)
 	if err == nil {
 		// Above the frame, the way the resource reader puts its own note:
 		// inside it, deja's statement of fact would read as recalled text
@@ -1351,6 +1351,11 @@ func blameTextResultServedScopedIn(dir, cwd string, o search.BlameOptions, path 
 		if ps.ProjectDir != "" {
 			checkCWD = ps.ProjectDir
 		}
+	}
+	if scopeErr == nil {
+		o.ExcludeSessions = ps.ExcludeIDs
+		o.ExcludeUpTo = ps.ExcludeUpTo
+		o.ExcludeFrom = ps.ExcludeFrom
 	}
 	target, err := search.ResolveBlamePathIn(checkCWD, path)
 	if err != nil {

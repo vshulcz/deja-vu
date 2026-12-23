@@ -380,6 +380,13 @@ func tailSection(s model.Session, budget int) string {
 	if budget <= 0 {
 		return ""
 	}
+	hasSubstantiveAssistant := false
+	for _, m := range s.Messages {
+		if m.Role == "assistant" && !noisyMessage(m.Text) && MessageText(m.Text) != "" && !IsWaitStatusTurn(m.Text) {
+			hasSubstantiveAssistant = true
+			break
+		}
+	}
 	var picked []model.Message
 	for i := len(s.Messages) - 1; i >= 0 && len(picked) < 4; i-- {
 		m := s.Messages[i]
@@ -387,6 +394,9 @@ func tailSection(s model.Session, budget int) string {
 			continue
 		}
 		if noisyMessage(m.Text) || MessageText(m.Text) == "" {
+			continue
+		}
+		if hasSubstantiveAssistant && m.Role == "assistant" && IsWaitStatusTurn(m.Text) {
 			continue
 		}
 		picked = append(picked, m)

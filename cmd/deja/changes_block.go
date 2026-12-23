@@ -1665,9 +1665,13 @@ func sessionChanges(s model.Session) []sources.Change {
 	if hasExistingTranscript(s) {
 		return nil
 	}
+	return sessionChangesFromMessages(s.Messages)
+}
+
+func sessionChangesFromMessages(msgs []model.Message) []sources.Change {
 	var raw []sources.Change
-	for i := 0; i < len(s.Messages); i++ {
-		m := s.Messages[i]
+	for i := 0; i < len(msgs); i++ {
+		m := msgs[i]
 		if m.Role != sources.RoleEdit && m.Role != sources.RoleWrote {
 			continue
 		}
@@ -1679,8 +1683,8 @@ func sessionChanges(s model.Session) []sources.Change {
 		}
 		if m.Role == sources.RoleEdit {
 			var newText string
-			if i+1 < len(s.Messages) && s.Messages[i+1].Role == sources.RoleWrote {
-				if wp, wbody, wok := strings.Cut(s.Messages[i+1].Text, "\n"); wok && strings.TrimSpace(wp) == p {
+			if i+1 < len(msgs) && msgs[i+1].Role == sources.RoleWrote {
+				if wp, wbody, wok := strings.Cut(msgs[i+1].Text, "\n"); wok && strings.TrimSpace(wp) == p {
 					stripped := stripWrotePrefix(wbody)
 					if !isHashedWrote(stripped) {
 						newText = stripped
@@ -1766,7 +1770,13 @@ func recallCodeChangedLinesBounded(s model.Session, q string, episodeOnly bool) 
 			return nil
 		}
 	}
-	cs := rankChangesForQuery(sessionChanges(s), q)
+	var raw []sources.Change
+	if episodeOnly {
+		raw = sessionChangesFromMessages(s.Messages)
+	} else {
+		raw = sessionChanges(s)
+	}
+	cs := rankChangesForQuery(raw, q)
 	for _, c := range cs {
 		if episodeOnly && !changeMatchesPaths(c.Path, epPaths) {
 			continue

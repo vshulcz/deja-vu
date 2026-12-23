@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/vshulcz/deja-vu/internal/index"
 	"github.com/vshulcz/deja-vu/internal/search"
@@ -218,5 +219,89 @@ func TestAVectorFindsItsRecordAfterARewrite(t *testing.T) {
 		if h.Session.ID == "aaa" {
 			t.Errorf("the dropped session came back: %+v", h)
 		}
+	}
+}
+
+func TestSemanticSearchSkipsNonServableAndExcludedRecords(t *testing.T) {
+	tmp := t.TempDir()
+	root := filepath.Join(tmp, "claude")
+	if err := os.MkdirAll(filepath.Join(root, "project"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Join([]string{
+		`{"type":"user","sessionId":"s1","isCompactSummary":true,"timestamp":"2026-01-01T00:00:01Z","message":{"role":"user","content":"compact summary noise"}}`,
+		`{"type":"assistant","sessionId":"s1","timestamp":"2026-01-01T00:00:02Z","message":{"role":"assistant","content":[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"echo command-noise"}}]}}`,
+		`{"type":"assistant","sessionId":"s1","timestamp":"2026-01-01T00:00:03Z","message":{"role":"assistant","content":"servable older answer"}}`,
+		`{"type":"assistant","sessionId":"s1","timestamp":"2026-01-01T00:00:10Z","message":{"role":"assistant","content":"excluded live tail"}}`,
+	}, "\n") + "\n"
+	if err := os.WriteFile(filepath.Join(root, "project", "s1.jsonl"), []byte(lines), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for key, value := range map[string]string{
+		"HOME": tmp, "USERPROFILE": tmp, "DEJA_CLAUDE_ROOT": root,
+		"DEJA_CODEX_ROOT": filepath.Join(tmp, "codex"), "DEJA_OPENCODE_DB": filepath.Join(tmp, "open.db"),
+		"DEJA_AIDER_ROOTS": filepath.Join(tmp, "aider"), "DEJA_GEMINI_ROOT": filepath.Join(tmp, "gemini"),
+		"DEJA_CURSOR_ROOT": filepath.Join(tmp, "cursor"), "DEJA_CURSOR_CLI_ROOT": filepath.Join(tmp, "cursor-cli"),
+		"DEJA_ANTIGRAVITY_ROOT": filepath.Join(tmp, "antigravity"), "DEJA_GROK_ROOT": filepath.Join(tmp, "grok"),
+		"DEJA_QWEN_ROOT": filepath.Join(tmp, "qwen"),
+	} {
+		t.Setenv(key, value)
+	}
+	dir := filepath.Join(tmp, "index.db")
+	if err := index.Ensure(dir, "", false, nil); err != nil {
+		t.Fatal(err)
+	}
+	records, err := index.ReadRecords(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gen, err := index.Generation(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	vectors := make([]Vector, 0, len(records))
+	for _, r := range records {
+		vec := []float32{0.8, 0.6}
+		switch r.Record.Role {
+		case "summary":
+			vec = []float32{1.0, 0.0}
+		case "command":
+			vec = []float32{0.99, 0.14}
+		case "assistant":
+			if strings.Contains(r.Record.Text, "excluded") {
+				vec = []float32{0.98, 0.20}
+			}
+		}
+		vectors = append(vectors, Vector{Offset: r.Offset, Key: r.Record.Key, Values: vec})
+	}
+	sidecar := Sidecar{Generation: gen, Dim: 2, Vectors: vectors}
+	cut := time.Date(2026, 1, 1, 0, 0, 5, 0, time.UTC)
+	client := fakeEmbedClient(t)
+
+	// Fast path (sameLayout && Role == "").
+	fastHits, err := SemanticSearch(context.Background(), dir, search.Options{
+		Query:       "answer",
+		All:         true,
+		ExcludeFrom: map[string]time.Time{"s1": cut},
+	}, sidecar, client)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(fastHits) != 1 || !strings.Contains(fastHits[0].Snippets[0], "servable older answer") {
+		t.Fatalf("fast path hits = %+v, want servable older answer", fastHits)
+	}
+
+	// Slow path (Role != "").
+	slowHits, err := SemanticSearch(context.Background(), dir, search.Options{
+		Query:       "answer",
+		All:         true,
+		Role:        "assistant",
+		ExcludeFrom: map[string]time.Time{"s1": cut},
+	}, sidecar, client)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(slowHits) != 1 || !strings.Contains(slowHits[0].Snippets[0], "servable older answer") {
+		t.Fatalf("slow path hits = %+v, want servable older answer", slowHits)
 	}
 }

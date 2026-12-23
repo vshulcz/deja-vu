@@ -1,12 +1,14 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/vshulcz/deja-vu/internal/app"
 	"github.com/vshulcz/deja-vu/internal/hookengine"
@@ -17,6 +19,7 @@ import (
 	"github.com/vshulcz/deja-vu/internal/query"
 	"github.com/vshulcz/deja-vu/internal/search"
 	"github.com/vshulcz/deja-vu/internal/sources"
+	"github.com/vshulcz/deja-vu/internal/usage"
 )
 
 func initTestGitRepo(t *testing.T, root string) {
@@ -620,5 +623,484 @@ func TestRecallAnnotatesAndDemotesAbandonedApproachBelowPivotSession(t *testing.
 	}
 	if !strings.Contains(text, "[a later decision replaced this") || !strings.Contains(text, "nats_jetstream") {
 		t.Errorf("expected superseded annotation mentioning nats_jetstream:\n%s", text)
+	}
+}
+
+func TestApplyExperienceSupersessionPreservesAcceptedAndChecksHitSubject(t *testing.T) {
+	hermeticEnv(t)
+	claudeRoot := os.Getenv("DEJA_CLAUDE_ROOT")
+	cwd := filepath.Join(t.TempDir(), "alpha")
+	oldLines := []string{
+		fixtureRow("accepted-old", "user", "2026-09-01T10:00:00Z", cwd, "Use legacy_cache_x for sessions."),
+		fixtureRow("accepted-old", "assistant", "2026-09-01T10:02:00Z", cwd, "Configured legacy_cache_x defaults."),
+	}
+	unrelatedLines := []string{
+		fixtureRow("unrelated-old", "user", "2026-09-02T10:00:00Z", cwd, "Tune retry timeout defaults."),
+		fixtureRow("unrelated-old", "assistant", "2026-09-02T10:02:00Z", cwd, "Updated retry timeout constant."),
+	}
+	pivotLines := []string{
+		fixtureRow("pivot-new", "user", "2026-09-05T10:00:00Z", cwd, "Replace legacy_cache_x."),
+		fixtureRow("pivot-new", "assistant", "2026-09-05T10:02:00Z", cwd, "We replaced legacy_cache_x with redis_cluster because legacy_cache_x stalled under load."),
+	}
+	writeClaudeFixture(t, filepath.Join(claudeRoot, "-work-alpha", "accepted-old.jsonl"), "accepted-old", oldLines)
+	writeClaudeFixture(t, filepath.Join(claudeRoot, "-work-alpha", "unrelated-old.jsonl"), "unrelated-old", unrelatedLines)
+	writeClaudeFixture(t, filepath.Join(claudeRoot, "-work-alpha", "pivot-new.jsonl"), "pivot-new", pivotLines)
+
+	dir := index.DefaultDir()
+	if err := index.Ensure(dir, "", true, nil); err != nil {
+		t.Fatal(err)
+	}
+	seedSessionLifecycle(t, dir, "accepted-old", model.LifecycleAccepted, "still active")
+	hits := make([]search.Hit, 0, 2)
+	for _, id := range []string{"accepted-old", "unrelated-old"} {
+		s, ok, ferr := index.FindByID(dir, id)
+		if ferr != nil || !ok {
+			t.Fatalf("FindByID(%q): ok=%v err=%v", id, ok, ferr)
+		}
+		hits = append(hits, search.Hit{Session: s})
+	}
+	attachLifecycles(dir, hits)
+	for _, h := range hits {
+		if h.Session.ID == "accepted-old" {
+			if h.Lifecycle != model.LifecycleAccepted {
+				t.Fatalf("attachLifecycles dropped accepted state: got %q", h.Lifecycle)
+			}
+			if line := lifecycleLine(h); line != "" {
+				t.Fatalf("lifecycleLine should stay empty for accepted hit, got %q", line)
+			}
+		}
+	}
+	applyExperienceSupersession(dir, "legacy_cache_x", hits)
+	for _, h := range hits {
+		if h.Session.ID == "accepted-old" && h.Lifecycle != model.LifecycleAccepted {
+			t.Errorf("accepted hit was overwritten by experience supersession: %+v", h)
+		}
+		if h.Session.ID == "unrelated-old" && h.Lifecycle != "" {
+			t.Errorf("unrelated hit without subject match was marked superseded: %+v", h)
+		}
+	}
+}
+
+func TestMidSessionRefreshRespectsPolicyIgnoreAndCompactionFailure(t *testing.T) {
+	dir := t.TempDir()
+	ws := filepath.Join(t.TempDir(), "alpha")
+	ignoredRepo := filepath.Join(t.TempDir(), "secret")
+	initTestGitRepo(t, ws)
+	initTestGitRepo(t, ignoredRepo)
+
+	polPath := filepath.Join(t.TempDir(), "policy.json")
+	polJSON := `{"ignore":["` + filepath.ToSlash(ignoredRepo) + `"]}`
+	if err := os.WriteFile(polPath, []byte(polJSON), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("DEJA_POLICY_FILE", polPath)
+
+	transcript := filepath.Join(t.TempDir(), "claude.jsonl")
+	pad := strings.Repeat("x", midSessionRefreshBytes)
+	line := `{"type":"user","sessionId":"sid-pol","timestamp":"2026-06-01T10:00:00Z","cwd":"` + filepath.ToSlash(ignoredRepo) + `","message":{"role":"user","content":"Implement ignored repo task."}}` + "\n"
+	filler := `{"type":"assistant","sessionId":"sid-pol","timestamp":"2026-06-01T10:01:00Z","message":{"role":"assistant","content":"` + pad + `"}}` + "\n"
+	if err := os.WriteFile(transcript, []byte(line+filler), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got, tok := maybeMidSessionRefresh(dir, ignoredRepo, "sid-pol", transcript, 0); got != "" || tok != "" {
+		t.Fatalf("maybeMidSessionRefresh served ignored repo: (%q, %q)", got, tok)
+	}
+
+	rulesPath := filepath.Join(dir, "live_rules.jsonl")
+	appendLiveRuleWithRepo(rulesPath, sources.RepoEntry{
+		ID:   "r-ignored",
+		Kind: "rule",
+		Text: "Never leak ignored repo rule.",
+		From: "sid-pol",
+		Date: "2026-06-01",
+	}, nil, ignoredRepo)
+	if rules := activeMidSessionRules(dir, ws, "sid-pol"); len(rules) != 0 {
+		t.Fatalf("activeMidSessionRules leaked rule from ignored repo: %v", rules)
+	}
+
+	canonIgnored := compactionWorkspace(ignoredRepo)
+	canonPolJSON := `{"ignore":["` + filepath.ToSlash(canonIgnored) + `"]}`
+	if err := os.WriteFile(polPath, []byte(canonPolJSON), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got, tok := maybeMidSessionRefresh(dir, ignoredRepo, "sid-pol", transcript, 0); got != "" || tok != "" {
+		t.Fatalf("maybeMidSessionRefresh served canonically ignored repo: (%q, %q)", got, tok)
+	}
+	if rules := activeMidSessionRules(dir, ws, "sid-pol"); len(rules) != 0 {
+		t.Fatalf("activeMidSessionRules leaked rule from canonically ignored repo: %v", rules)
+	}
+
+	// Compaction failure ledger must suppress stored packet lookup.
+	now := time.Now().UTC()
+	if _, err := index.PutCompaction(dir, index.CompactionState{
+		SessionID:        "sid-fail",
+		Harness:          "claude",
+		Workspace:        ws,
+		Project:          "alpha",
+		CapturedAt:       now,
+		CompactedThrough: now,
+		Data: model.CompactionContext{
+			Objective: model.ContextFact{Text: "stale failed compaction goal"},
+		},
+	}); err != nil {
+		t.Fatalf("PutCompaction: %v", err)
+	}
+	if _, _, ok := lookupMidSessionCompaction(dir, ws, ws, "sid-fail"); !ok {
+		t.Fatal("expected stored compaction lookup to succeed before failure marker")
+	}
+	rememberInjectedIDs(dir, compactionFailureKey("sid-fail"), compactionUnavailableToken(compactionWorkspace(ws)))
+	if goal, rules, ok := lookupMidSessionCompaction(dir, ws, ws, "sid-fail"); ok || goal != "" || len(rules) != 0 {
+		t.Fatalf("lookupMidSessionCompaction returned failed-compaction packet: (%q, %v, %v)", goal, rules, ok)
+	}
+}
+
+func TestFileMetaInScopeRejectsRelativeTouchedAcrossRepos(t *testing.T) {
+	tmp := t.TempDir()
+	repoA := filepath.Join(tmp, "repo-a")
+	repoB := filepath.Join(tmp, "repo-b")
+	initTestGitRepo(t, repoA)
+	initTestGitRepo(t, repoB)
+
+	meta := index.SessionMeta{
+		ID:             "other-repo-sess",
+		Project:        "repo-b",
+		Path:           filepath.Join(repoB, "session.jsonl"),
+		SessionDerived: index.SessionDerived{Touched: []string{"pkg/worker.go"}},
+	}
+	if fileMetaInScope(meta, "pkg/worker.go", []string{repoA, "repo-a"}) {
+		t.Fatal("fileMetaInScope matched unrelated repo via relative touched path")
+	}
+	absA := filepath.Join(repoA, "pkg", "worker.go")
+	if fileMetaInScope(meta, absA, []string{repoA, "repo-a"}) {
+		t.Fatal("fileMetaInScope matched unrelated repo for absolute path in repo-a")
+	}
+}
+
+func TestWithCommandOutcomesRequiresExplicitPassVerdictAndPerInvocationMatch(t *testing.T) {
+	t0 := time.Date(2026, 6, 2, 10, 0, 0, 0, time.UTC)
+	t1 := t0.Add(time.Minute)
+	t2 := t0.Add(3 * time.Minute)
+	t3 := t0.Add(5 * time.Minute)
+
+	session := model.Session{
+		Harness: "claude",
+		ID:      "sess-outcomes",
+		Project: "alpha",
+		Messages: []model.Message{
+			{Role: sources.RoleCommand, Text: "go test ./...", Branch: "feat/a", Time: t1},
+			{Role: sources.RoleToolOutput, Text: "ok  \tpkg/a\t0.10s", Time: t1.Add(time.Second)},
+			{Role: sources.RoleCommand, Text: "go test ./...", Branch: "feat/b", Time: t2},
+			{Role: sources.RoleToolOutput, Text: "Compiling pkg...\nDone building fixtures", Time: t2.Add(time.Second)},
+			{Role: sources.RoleCommand, Text: "go test ./pkg/panic", Time: t3},
+			{Role: sources.RoleToolOutput, Text: "panic: boom in worker", Time: t3.Add(time.Second)},
+		},
+	}
+	data := model.CompactionContext{
+		Tests: []model.ContextTest{
+			{Command: "$ go test ./...", Outcome: "recorded", Branch: "feat/a", Provenance: model.ContextRef{At: t1}},
+			{Command: "$ go test ./...", Outcome: "recorded", Branch: "feat/b", Provenance: model.ContextRef{At: t2}},
+			{Command: "$ go test ./pkg/panic", Outcome: "recorded", Provenance: model.ContextRef{At: t3}},
+		},
+	}
+	withCommandOutcomes(&data, session)
+	if data.Tests[0].Outcome != "passed" {
+		t.Fatalf("Tests[0] explicit pass verdict = %q, want passed", data.Tests[0].Outcome)
+	}
+	if data.Tests[1].Outcome != "recorded" {
+		t.Fatalf("Tests[1] progress-only output was promoted to %q, want recorded", data.Tests[1].Outcome)
+	}
+	if data.Tests[2].Outcome != "failed" {
+		t.Fatalf("Tests[2] friction output = %q, want failed", data.Tests[2].Outcome)
+	}
+}
+
+func TestCaptureCompactionEpochResetWithTrailingSummary(t *testing.T) {
+	dir := t.TempDir()
+	ws := filepath.Join(t.TempDir(), "alpha")
+	initTestGitRepo(t, ws)
+	normWS := compactionWorkspace(ws)
+	t0 := time.Date(2026, 6, 3, 9, 0, 0, 0, time.UTC)
+
+	if _, err := index.PutCompaction(dir, index.CompactionState{
+		SessionID:        "sid-epoch-sum",
+		Harness:          "pi",
+		Workspace:        normWS,
+		Project:          "alpha",
+		CapturedAt:       t0,
+		CompactedThrough: t0,
+		Data: model.CompactionContext{
+			Goal:     model.ContextFact{Text: "Fix orderbook websocket reconnect backoff", Provenance: model.ContextRef{SessionID: "sid-epoch-sum", Role: "user", At: t0}},
+			Modified: []model.ContextFact{{Text: "internal/orderbook/reconnect.go"}},
+			Carry:    []model.ContextCarry{{Kind: "open", Text: "Old reconnect PR #12", Age: 2}},
+		},
+	}); err != nil {
+		t.Fatalf("PutCompaction: %v", err)
+	}
+
+	in := precompactHookInput{SessionID: "sid-epoch-sum", CWD: ws, Harness: "pi"}
+	saved, ok := captureCompactionFromWith(nil, dir, in, func(workspace string) (sources.CompactionTranscript, string, usage.CompactionFailure) {
+		return sources.CompactionTranscript{
+			Harness:   "pi",
+			Workspace: workspace,
+			Session: model.Session{
+				ID:      "sid-epoch-sum",
+				Harness: "pi",
+				Project: "alpha",
+				Messages: []model.Message{
+					{Role: "user", Text: "Redesign settings dialog typography and sidebar spacing", Time: t0.Add(time.Hour)},
+					{Role: "assistant", Text: "Updated dialog typography tokens.", Time: t0.Add(65 * time.Minute)},
+					{Role: sources.RoleSummary, Text: "Host compaction summary closing previous segment.", Time: t0.Add(70 * time.Minute)},
+				},
+			},
+		}, "", usage.CompactionFailure{}
+	})
+	if !ok {
+		t.Fatal("captureCompactionFromWith returned ok=false")
+	}
+	if strings.Contains(saved.Data.Goal.Text, "orderbook") {
+		t.Fatalf("stale previous goal leaked past trailing host summary: %+v", saved.Data.Goal)
+	}
+	for _, c := range saved.Data.Carry {
+		if strings.Contains(c.Text, "Old reconnect PR #12") {
+			t.Fatalf("stale carry item leaked past epoch reset with trailing host summary: %+v", saved.Data.Carry)
+		}
+	}
+}
+
+func TestMidSessionRefreshPrefersLiveTailGoalOverStaleCompaction(t *testing.T) {
+	t0 := time.Date(2026, 6, 4, 10, 0, 0, 0, time.UTC)
+	staleGoal := "fix legacy tag parser in release workflow"
+	compRule := "never push tags without explicit confirmation"
+
+	seed := func(t *testing.T, sid string, userMsg string) (string, string, string) {
+		t.Helper()
+		dir := t.TempDir()
+		repo := filepath.Join(t.TempDir(), "alpha")
+		initTestGitRepo(t, repo)
+		ws := compactionWorkspace(repo)
+		if _, err := index.PutCompaction(dir, index.CompactionState{
+			SessionID:        sid,
+			Harness:          "claude",
+			Workspace:        ws,
+			Project:          "alpha",
+			CapturedAt:       t0,
+			CompactedThrough: t0,
+			Data: model.CompactionContext{
+				Goal: model.ContextFact{
+					Text:       staleGoal,
+					Provenance: model.ContextRef{SessionID: sid, Role: "user", At: t0},
+				},
+				Rules: []model.ContextFact{
+					{Text: compRule, Provenance: model.ContextRef{SessionID: sid, Role: "user", At: t0}},
+				},
+			},
+		}); err != nil {
+			t.Fatalf("PutCompaction: %v", err)
+		}
+		transcript := filepath.Join(t.TempDir(), sid+".jsonl")
+		pad := strings.Repeat("p", midSessionRefreshBytes)
+		line := fmt.Sprintf(`{"type":"user","sessionId":%q,"timestamp":"2026-06-04T10:30:00Z","cwd":%q,"message":{"role":"user","content":%q}}`, sid, filepath.ToSlash(repo), userMsg) + "\n"
+		filler := fmt.Sprintf(`{"type":"assistant","sessionId":%q,"timestamp":"2026-06-04T10:31:00Z","message":{"role":"assistant","content":%q}}`, sid, pad) + "\n"
+		if err := os.WriteFile(transcript, []byte(line+filler), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return dir, repo, transcript
+	}
+
+	t.Run("new live objective overrides stale compaction goal while keeping compaction rules", func(t *testing.T) {
+		dir, repo, transcript := seed(t, "sid-live-goal", "audit advisory lock ownership and mcp request cancellation in internal/hookengine")
+		got, tok := maybeMidSessionRefresh(dir, repo, "sid-live-goal", transcript, 0)
+		if got == "" || !strings.HasPrefix(tok, "midrefresh:sz:") {
+			t.Fatalf("maybeMidSessionRefresh = (%q, %q); want size bucket refresh", got, tok)
+		}
+		if !strings.Contains(got, "audit advisory lock ownership") {
+			t.Fatalf("expected live tail goal in refresh, got %q", got)
+		}
+		if strings.Contains(got, "legacy tag parser") {
+			t.Fatalf("stale compaction goal overrode live tail goal: %q", got)
+		}
+		if !strings.Contains(got, compRule) {
+			t.Fatalf("expected compaction standing rule to be preserved, got %q", got)
+		}
+
+		thrash := midSessionThrashLine(dir, "sid-live-goal", repo, transcript, "internal/hookengine/coord.go", midSessionThrashThreshold)
+		if !strings.Contains(thrash, "audit advisory lock ownership") {
+			t.Fatalf("expected live tail goal in thrash refresh, got %q", thrash)
+		}
+		if strings.Contains(thrash, "legacy tag parser") {
+			t.Fatalf("stale compaction goal leaked into thrash refresh: %q", thrash)
+		}
+		if !strings.Contains(thrash, compRule) {
+			t.Fatalf("expected compaction standing rule in thrash refresh, got %q", thrash)
+		}
+	})
+
+	t.Run("trivial live continuation falls back to compaction goal", func(t *testing.T) {
+		dir, repo, transcript := seed(t, "sid-trivial-tail", "продолжай")
+		got, tok := maybeMidSessionRefresh(dir, repo, "sid-trivial-tail", transcript, 0)
+		if got == "" || !strings.HasPrefix(tok, "midrefresh:sz:") {
+			t.Fatalf("maybeMidSessionRefresh = (%q, %q); want size bucket refresh", got, tok)
+		}
+		if !strings.Contains(got, "legacy tag parser") {
+			t.Fatalf("expected compaction goal fallback on trivial continuation, got %q", got)
+		}
+	})
+}
+
+func TestMidSessionRefreshCyrillicWordBoundaryAndBudget(t *testing.T) {
+	dir := t.TempDir()
+	repo := filepath.Join(t.TempDir(), "alpha")
+	initTestGitRepo(t, repo)
+	sid := "sid-cyrillic"
+	goal := "провести тщательный аудит обработки блокировок, контекста поиска и отмены запросов во всех пакетах репозитория без потери совместимости с текущими тестами и контрактами"
+	rule1 := "никогда не отправлять коммиты на удалённый сервер и не создавать запросы на слияние без явного подтверждения со стороны владельца репозитория"
+	rule2 := "сохранять полную валидность строк при обрезке кириллицы, всегда откатываться к границе целого слова и добавлять многоточие в конце укороченной строки"
+
+	storePath := filepath.Join(dir, "live_rules.jsonl")
+	appendLiveRuleWithRepo(storePath, sources.RepoEntry{ID: "r1", Kind: "rule", Text: rule1, Files: []string{"cmd/deja/hook_midsession.go"}, Date: "2026-06-04", From: sid}, []string{"WordsEllipsis"}, repo)
+	appendLiveRuleWithRepo(storePath, sources.RepoEntry{ID: "r2", Kind: "rule", Text: rule2, Files: []string{"cmd/deja/hook_midsession.go"}, Date: "2026-06-04", From: sid}, []string{"WordsEllipsis"}, repo)
+
+	transcript := filepath.Join(t.TempDir(), sid+".jsonl")
+	pad := strings.Repeat("p", midSessionRefreshBytes)
+	line := fmt.Sprintf(`{"type":"user","sessionId":%q,"timestamp":"2026-06-04T10:30:00Z","cwd":%q,"message":{"role":"user","content":%q}}`, sid, filepath.ToSlash(repo), goal) + "\n"
+	filler := fmt.Sprintf(`{"type":"assistant","sessionId":%q,"timestamp":"2026-06-04T10:31:00Z","message":{"role":"assistant","content":%q}}`, sid, pad) + "\n"
+	if err := os.WriteFile(transcript, []byte(line+filler), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	assertWholeWordEllipsis := func(label, line, prefix, full string) {
+		t.Helper()
+		body := strings.TrimPrefix(line, prefix)
+		if !strings.HasSuffix(body, "…") {
+			t.Fatalf("%s missing trailing ellipsis: %q", label, line)
+		}
+		stem := strings.TrimSuffix(body, "…")
+		if !strings.HasPrefix(full, stem) {
+			t.Fatalf("%s stem %q is not a prefix of %q", label, stem, full)
+		}
+		rest := full[len(stem):]
+		if rest != "" {
+			next, _ := utf8.DecodeRuneInString(rest)
+			if next != ' ' && next != ',' && next != ';' && next != ':' && next != '-' {
+				t.Fatalf("%s cut mid-word before %q: %q", label, string(next), line)
+			}
+		}
+	}
+
+	got, _ := maybeMidSessionRefresh(dir, repo, sid, transcript, 0)
+	if !utf8.ValidString(got) {
+		t.Fatalf("refresh contains invalid UTF-8: %q", got)
+	}
+	if len(got) > midSessionRefreshMaxBytes {
+		t.Fatalf("refresh %d bytes exceeds %d: %q", len(got), midSessionRefreshMaxBytes, got)
+	}
+	lines := strings.Split(got, "\n")
+	if len(lines) < 4 {
+		t.Fatalf("expected header + goal + 2 rules, got %d lines: %q", len(lines), got)
+	}
+	assertWholeWordEllipsis("goal", lines[1], "- Goal: ", goal)
+	assertWholeWordEllipsis("rule2", lines[2], "- Rule: ", rule2)
+	assertWholeWordEllipsis("rule1", lines[3], "- Rule: ", rule1)
+
+	thrash := midSessionThrashLine(dir, sid, repo, transcript, "internal/digest/handoff.go", midSessionThrashThreshold)
+	if !utf8.ValidString(thrash) {
+		t.Fatalf("thrash contains invalid UTF-8: %q", thrash)
+	}
+	if len(thrash) > midSessionRefreshMaxBytes {
+		t.Fatalf("thrash %d bytes exceeds %d: %q", len(thrash), midSessionRefreshMaxBytes, thrash)
+	}
+	tLines := strings.Split(thrash, "\n")
+	if len(tLines) < 3 {
+		t.Fatalf("expected thrash header + goal + rule, got %d lines: %q", len(tLines), thrash)
+	}
+	assertWholeWordEllipsis("thrash goal", tLines[1], "- Goal: ", goal)
+}
+
+func TestContextByIDKeepsFreshestConclusionsWithinMCPBudget(t *testing.T) {
+	tmp := hermeticEnv(t)
+	store := filepath.Join(os.Getenv("DEJA_CLAUDE_ROOT"), "-alpha")
+	if err := os.MkdirAll(store, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	base := time.Date(2026, 8, 2, 10, 0, 0, 0, time.UTC)
+	sid := "sess-ctx-budget"
+	var b strings.Builder
+	writeRec := func(i int, typ string, content any) {
+		t.Helper()
+		line, err := json.Marshal(map[string]any{
+			"type":      typ,
+			"timestamp": base.Add(time.Duration(i) * time.Minute).Format(time.RFC3339),
+			"sessionId": sid,
+			"cwd":       "/alpha",
+			"message":   map[string]any{"role": typ, "content": content},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		b.Write(line)
+		b.WriteByte('\n')
+	}
+	step := 0
+	writeRec(step, "user", "Проведи аудит контекста и исправь обрезку хвоста.")
+	step++
+	writeRec(step, "assistant", []map[string]any{
+		{
+			"type": "tool_use",
+			"id":   "edit-1",
+			"name": "Edit",
+			"input": map[string]any{
+				"file_path":  "/alpha/internal/search/context_view.go",
+				"old_string": strings.Repeat("oldLine := computeBudget()\n", 30),
+				"new_string": strings.Repeat("newLine := computeBoundedBudget()\n", 30),
+			},
+		},
+	})
+	step++
+	for i := range 20 {
+		writeRec(step, "user", fmt.Sprintf("Шаг %d: проверь ограничение окна и сохранение свежих выводов.", i))
+		step++
+		writeRec(step, "assistant", fmt.Sprintf("На шаге %d проверили срез контекста и подтвердили сохранение свежих решений: %s", i, strings.Repeat("проверка ", 40)))
+		step++
+		if i%2 == 0 {
+			writeRec(step, "assistant", "Подожду 45 с.")
+			step++
+		}
+		if i%4 == 0 {
+			writeRec(step, "assistant", "Жду ещё 3 минуты.")
+			step++
+			writeRec(step, "assistant", "Проверю через 30 секунд.")
+			step++
+		}
+	}
+	writeRec(step, "assistant", "Итог: все три бага закрыты, гонок в -race нет.")
+	step++
+	writeRec(step, "assistant", "Подожду 45 с.")
+	step++
+	writeRec(step, "assistant", "Проверю через минуту.")
+	if err := os.WriteFile(filepath.Join(store, sid+".jsonl"), []byte(b.String()), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(tmp, "index.db")
+	if err := index.Ensure(dir, "", false, nil); err != nil {
+		t.Fatal(err)
+	}
+	framed, err := callMCPTool(dir, "deja", []byte(`{"mode":"context","q":"sess-ctx-budget"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(framed) > contextMCPBudget {
+		t.Fatalf("context reply %d bytes exceeds %d", len(framed), contextMCPBudget)
+	}
+	if !strings.Contains(framed, "## what it changed") {
+		t.Fatalf("expected ## what it changed block in context reply:\n%s", framed)
+	}
+	if !strings.Contains(framed, "Итог: все три бага закрыты, гонок в -race нет.") {
+		t.Fatalf("expected final substantive conclusion in context reply:\n%s", framed)
+	}
+	if strings.Contains(framed, "Подожду 45 с.") || strings.Contains(framed, "Жду ещё 3 минуты.") {
+		t.Fatalf("pure wait turns leaked into context reply:\n%s", framed)
+	}
+	if strings.Contains(framed, "digest trimmed to fit") {
+		t.Fatalf("contextByID overflowed into tail-chopped trim:\n%s", framed)
 	}
 }

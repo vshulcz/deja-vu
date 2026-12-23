@@ -3111,3 +3111,52 @@ func TestExperienceMinerSkipsGitPlumbingAndStashDrops(t *testing.T) {
 		t.Fatalf("expected memcache_v1 -> badger_v4 abandoned item, got %+v", items)
 	}
 }
+
+func TestProjectExperienceByProjectSinceExcludesOldMetadata(t *testing.T) {
+	idxDir := filepath.Join(t.TempDir(), "index.db")
+	oldAt := time.Date(2026, 8, 1, 10, 0, 0, 0, time.UTC)
+	newAt := time.Date(2026, 11, 1, 10, 0, 0, 0, time.UTC)
+	sOld := model.Session{
+		Harness: "claude",
+		ID:      "exp-since-old",
+		Project: "alpha",
+		Started: oldAt,
+		Updated: oldAt.Add(time.Minute),
+		Messages: []model.Message{
+			{Role: "user", Text: "replace pool", Time: oldAt},
+			{Role: "assistant", Text: "We replaced legacy_pool_x with old_pool_repl because old_pool_reason.", Time: oldAt.Add(time.Minute)},
+		},
+	}
+	sNew := model.Session{
+		Harness: "claude",
+		ID:      "exp-since-new",
+		Project: "alpha",
+		Started: newAt,
+		Updated: newAt.Add(time.Minute),
+		Messages: []model.Message{
+			{Role: "user", Text: "replace pool again", Time: newAt},
+			{Role: "assistant", Text: "We replaced legacy_pool_x with new_pool_repl because new_pool_reason.", Time: newAt.Add(time.Minute)},
+		},
+	}
+	writeTestStore(t, idxDir, sOld, sNew)
+	byProj, err := ProjectExperienceByProjectSince(idxDir, []string{"alpha"}, newAt.Add(-time.Hour), nil)
+	if err != nil {
+		t.Fatalf("ProjectExperienceByProjectSince: %v", err)
+	}
+	items := byProj["alpha"]
+	if len(items) == 0 {
+		t.Fatalf("expected in-window alpha item, got %+v", byProj)
+	}
+	found := false
+	for _, it := range items {
+		if it.Subject == "legacy_pool_x" {
+			found = true
+			if it.Sessions != 1 || it.Replacement != "new_pool_repl" || strings.Contains(it.Why, "old_pool_reason") {
+				t.Fatalf("pre-cutoff session polluted item: %+v", it)
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("missing legacy_pool_x item: %+v", items)
+	}
+}

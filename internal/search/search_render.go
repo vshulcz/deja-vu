@@ -288,7 +288,7 @@ func Print(w io.Writer, hits []Hit, o Options) {
 		// What was later recorded about this decision comes before anything
 		// else about the hit: a reader who stops after one line must not stop
 		// on a conclusion that was reverted.
-		if h.Lifecycle != "" {
+		if h.Lifecycle != "" && h.Lifecycle != model.LifecycleAccepted {
 			note := "  " + lifecycleSummary(h)
 			if color {
 				note = cOrange + note + cReset

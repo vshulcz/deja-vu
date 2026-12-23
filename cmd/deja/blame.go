@@ -405,7 +405,17 @@ func findBlameHitsStale(dir string, target search.BlameTarget, o search.BlameOpt
 }
 
 func blameHits(dir string, target search.BlameTarget, o search.BlameOptions, activation string, progress io.Writer, stale bool) ([]search.BlameHit, int, int, bool, error) {
-	query := search.Options{Query: target.Stem, Harness: o.Harness, Project: o.Project, Projects: o.Projects, Since: o.Since, All: true}
+	query := search.Options{
+		Query:           target.Stem,
+		Harness:         o.Harness,
+		Project:         o.Project,
+		Projects:        o.Projects,
+		Since:           o.Since,
+		All:             true,
+		ExcludeSessions: o.ExcludeSessions,
+		ExcludeUpTo:     o.ExcludeUpTo,
+		ExcludeFrom:     o.ExcludeFrom,
+	}
 	refreshing := false
 	if stale {
 		var err error
@@ -421,7 +431,7 @@ func blameHits(dir string, target search.BlameTarget, o search.BlameOptions, act
 	if err != nil {
 		return nil, 0, 0, false, err
 	}
-	all := search.Blame(withFileTouchers(dir, result.Sessions, target), target, o)
+	all := search.Blame(withFileTouchersForOptions(dir, result.Sessions, target, o), target, o)
 	policyVisible := policyFilterBlame(activation, all)
 	policyHidden := len(all) - len(policyVisible)
 	visible := collapseRedundantBlameHits(dir, policyVisible, target)
@@ -474,6 +484,33 @@ func ignoredTouching(dir string, target search.BlameTarget) int {
 // mentioned it in passing was the answer (#688). The manifest already knows
 // which files each session touched, so this costs one metadata read.
 func withFileTouchers(dir string, ss []model.Session, target search.BlameTarget) []model.Session {
+	return withFileTouchersForOptions(dir, ss, target, search.BlameOptions{})
+}
+
+func withFileTouchersForOptions(dir string, ss []model.Session, target search.BlameTarget, o search.BlameOptions) []model.Session {
+	cutOpts := search.Options{ExcludeUpTo: o.ExcludeUpTo, ExcludeFrom: o.ExcludeFrom}
+	if len(o.ExcludeSessions) > 0 || len(o.ExcludeUpTo) > 0 || len(o.ExcludeFrom) > 0 {
+		filtered := make([]model.Session, 0, len(ss))
+		for _, s := range ss {
+			if o.ExcludeSessions[s.ID] {
+				continue
+			}
+			_, hasUpTo := o.ExcludeUpTo[s.ID]
+			_, hasFrom := o.ExcludeFrom[s.ID]
+			if hasUpTo || hasFrom {
+				hadTouched := len(s.Touched) > 0
+				s = cutSession(s, cutOpts)
+				if len(s.Messages) == 0 {
+					continue
+				}
+				if hadTouched {
+					s.Touched = index.TouchedFromMessages(s.Messages)
+				}
+			}
+			filtered = append(filtered, s)
+		}
+		ss = filtered
+	}
 	metas, err := index.AllMeta(dir)
 	if err != nil {
 		return ss
@@ -505,7 +542,7 @@ func withFileTouchers(dir string, ss []model.Session, target search.BlameTarget)
 		if len(want) >= blameToucherCap {
 			break
 		}
-		if !metaVisible(pol, "", meta) {
+		if o.ExcludeSessions[meta.ID] || !metaVisible(pol, "", meta) {
 			continue
 		}
 		for _, p := range meta.Touched {
@@ -523,19 +560,56 @@ func withFileTouchers(dir string, ss []model.Session, target search.BlameTarget)
 	if err != nil {
 		return ss
 	}
+	var drop map[int]bool
+	markDrop := func(i int) {
+		if drop == nil {
+			drop = map[int]bool{}
+		}
+		drop[i] = true
+	}
 	for _, s := range full {
+		i, present := at[s.Key()]
+		if o.ExcludeSessions[s.ID] {
+			if present {
+				markDrop(i)
+			}
+			continue
+		}
 		// The manifest is keyed by identity, so each session reaches this once
 		// — there is no second visit to record a position for.
-		if i, present := at[s.Key()]; present {
+		if present {
 			for _, m := range ss[i].Messages {
 				if m.Role == sources.RoleToolOutput {
 					s.Messages = append(s.Messages, m)
 				}
 			}
+		}
+		_, hasUpTo := o.ExcludeUpTo[s.ID]
+		_, hasFrom := o.ExcludeFrom[s.ID]
+		if hasUpTo || hasFrom {
+			s = cutSession(s, cutOpts)
+			if len(s.Messages) == 0 {
+				if present {
+					markDrop(i)
+				}
+				continue
+			}
+			s.Touched = index.TouchedFromMessages(s.Messages)
+		}
+		if present {
 			ss[i] = s
 		} else {
 			ss = append(ss, s)
 		}
+	}
+	if len(drop) > 0 {
+		kept := make([]model.Session, 0, len(ss)-len(drop))
+		for i, s := range ss {
+			if !drop[i] {
+				kept = append(kept, s)
+			}
+		}
+		return kept
 	}
 	return ss
 }

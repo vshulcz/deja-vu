@@ -369,7 +369,7 @@ func TestAttachAnswersMarathonSkipsMiddleInflation(t *testing.T) {
 			},
 			Snippets: []string{"investigate quokkaring buffer starvation"},
 		}}
-		attachAnswers(dir, hits)
+		attachAnswers(dir, hits, search.Options{})
 		if len(hits[0].Snippets) != 2 ||
 			!strings.Contains(hits[0].Snippets[1], "→ ") ||
 			!strings.Contains(hits[0].Snippets[1], "preallocating the ring") {

@@ -232,6 +232,11 @@ func RecentInProject(dir, project string, n int) ([]model.Session, error) {
 	return sessionsForMetas(dir, metas)
 }
 
+// RecordServable reports whether a record may be served for o.
+func RecordServable(role string, t time.Time, sessionID string, o query.Options) bool {
+	return recordServable(role, o) && !o.CutRecord(sessionID, t)
+}
+
 // recordServable says whether a record may be served for a query.
 //
 // Both retrieval paths have to ask this and only one of them did. Exact search
@@ -488,6 +493,18 @@ func sessionsForMetasInRolesWindowedTail(dir string, metas []SessionMeta, roles 
 	if err != nil {
 		return nil, err
 	}
+	keepKey, empty := keyVisibilityFilter(dir, m)
+	if empty {
+		return nil, nil
+	}
+	if keepKey != nil {
+		metas = slices.DeleteFunc(slices.Clone(metas), func(meta SessionMeta) bool {
+			return !keepKey(meta.Key())
+		})
+		if len(metas) == 0 {
+			return nil, nil
+		}
+	}
 	out, err := sessionsForMetasInWindowedTail(dir, m, metas, roles, matchedOffsets, tail)
 	// Read again when a pass swapped in during the read, as loadSessionMeta
 	// does, without the sessions it took away (#5449).
@@ -497,10 +514,18 @@ func sessionsForMetasInRolesWindowedTail(dir string, metas []SessionMeta, roles 
 			break
 		}
 		m = cur
-		metas = slices.DeleteFunc(slices.Clone(metas), func(meta SessionMeta) bool {
-			_, ok := m.Sessions[meta.Key()]
-			return !ok
-		})
+		keepKey, empty = keyVisibilityFilter(dir, m)
+		if empty {
+			return nil, nil
+		}
+		if keepKey != nil {
+			metas = slices.DeleteFunc(slices.Clone(metas), func(meta SessionMeta) bool {
+				return !keepKey(meta.Key())
+			})
+			if len(metas) == 0 {
+				return nil, nil
+			}
+		}
 		if sessionReread != nil {
 			sessionReread()
 		}

@@ -41,6 +41,9 @@ type ExtractOptions struct {
 	// SkipHeadMessages skips leading messages parsed from a byte-0 header before
 	// extracting the tail window, objective, or session goal.
 	SkipHeadMessages int
+	// OutputVerdict optionally extends sources.RunOutputVerdict for tool output
+	// following a verification command (for example using index.FrictionLine).
+	OutputVerdict func(output string) string
 }
 
 func (o ExtractOptions) normalized() ExtractOptions {
@@ -82,7 +85,7 @@ func ExtractCompactionContext(s model.Session, opts ExtractOptions) model.Compac
 	}
 	c.Rules = ExtractStandingRules(s, nil)
 	c.Modified = extractModifiedFiles(tail, opts.MaxItems, opts.Workspace)
-	verdicts := runOutputVerdicts(tail.Messages)
+	verdicts := runOutputVerdicts(tail.Messages, opts.OutputVerdict)
 	afterSwitch := commandRunsAfterRefSwitch(window, opts.Workspace)
 
 	for i, m := range slices.Backward(window) {
@@ -734,18 +737,408 @@ func stripDriveLetterPrefix(p string) string {
 }
 
 func isVerificationCommand(command string) bool {
-	low := strings.ToLower(command)
-	for _, marker := range []string{
-		"go test", "go vet", "pytest", "cargo test", "cargo check", "swift test",
-		"npm test", "pnpm test", "yarn test", "npm run check", "pnpm check", "yarn check",
-		"vitest", "jest", "rspec", "mvn test", "gradlew test", "make test", "make check",
-		"golangci-lint", "verify-fast", "./scripts/verify", "scripts/verify",
-	} {
-		if strings.Contains(low, marker) {
+	return isVerificationCommandDepth(command, 0)
+}
+
+func isVerificationCommandDepth(command string, depth int) bool {
+	cleaned := stripVerificationPromptAndExit(command)
+	if cleaned == "" {
+		return false
+	}
+	for _, seg := range splitShellSegments(cleaned) {
+		words := stripShellWrappers(tokenizeShellSegment(seg))
+		if len(words) == 0 {
+			continue
+		}
+		rawHead := strings.ToLower(words[0])
+		if strings.HasPrefix(rawHead, "./scripts/verify") || strings.HasPrefix(rawHead, "scripts/verify") {
+			return true
+		}
+		bin := strings.ToLower(pathBaseAnySlash(words[0]))
+		if bin == "verify-fast" {
+			return true
+		}
+		if (bin == "sh" || bin == "bash" || bin == "zsh") && len(words) >= 2 {
+			if depth < 1 {
+				for i := 1; i < len(words)-1; i++ {
+					w := words[i]
+					if w == "--" {
+						break
+					}
+					if strings.HasPrefix(w, "-") && !strings.HasPrefix(w, "--") && strings.HasSuffix(w, "c") {
+						if isVerificationCommandDepth(words[i+1], depth+1) {
+							return true
+						}
+						break
+					}
+				}
+			}
+			if bin == "sh" || bin == "bash" {
+				arg1 := strings.ToLower(words[1])
+				if strings.HasPrefix(arg1, "./scripts/verify") || strings.HasPrefix(arg1, "scripts/verify") {
+					return true
+				}
+			}
+			continue
+		}
+		if matchVerificationHead(bin, words[1:]) {
 			return true
 		}
 	}
 	return false
+}
+
+func stripVerificationPromptAndExit(command string) string {
+	lines := strings.Split(strings.TrimSpace(command), "\n")
+	if len(lines) == 0 {
+		return ""
+	}
+	lines[0] = strings.TrimPrefix(strings.TrimSpace(lines[0]), "$ ")
+	last := len(lines) - 1
+	if loc := commandExitRE.FindStringIndex(lines[last]); loc != nil {
+		lines[last] = strings.TrimSpace(lines[last][:loc[0]])
+	}
+	return strings.TrimSpace(strings.Join(lines, "\n"))
+}
+
+func splitShellSegments(s string) []string {
+	var out []string
+	var cur strings.Builder
+	flush := func() {
+		if seg := strings.TrimSpace(cur.String()); seg != "" {
+			out = append(out, seg)
+		}
+		cur.Reset()
+	}
+	var quote byte
+	escaped := false
+	for i := 0; i < len(s); i++ {
+		ch := s[i]
+		if escaped {
+			cur.WriteByte(ch)
+			escaped = false
+			continue
+		}
+		if quote == '\'' {
+			cur.WriteByte(ch)
+			if ch == '\'' {
+				quote = 0
+			}
+			continue
+		}
+		if ch == '\\' {
+			cur.WriteByte(ch)
+			escaped = true
+			continue
+		}
+		if quote != 0 {
+			cur.WriteByte(ch)
+			if ch == quote {
+				quote = 0
+			}
+			continue
+		}
+		if ch == '\'' || ch == '"' || ch == '`' {
+			quote = ch
+			cur.WriteByte(ch)
+			continue
+		}
+		if ch == '\n' || ch == ';' || ch == '|' {
+			flush()
+			if ch == '|' && i+1 < len(s) && s[i+1] == '|' {
+				i++
+			}
+			continue
+		}
+		if ch == '&' && i+1 < len(s) && s[i+1] == '&' {
+			flush()
+			i++
+			continue
+		}
+		cur.WriteByte(ch)
+	}
+	flush()
+	return out
+}
+
+func tokenizeShellSegment(seg string) []string {
+	var words []string
+	var cur strings.Builder
+	inWord := false
+	var quote byte
+	escaped := false
+	flush := func() {
+		if inWord {
+			words = append(words, cur.String())
+			cur.Reset()
+			inWord = false
+		}
+	}
+	for i := range len(seg) {
+		ch := seg[i]
+		if escaped {
+			cur.WriteByte(ch)
+			inWord = true
+			escaped = false
+			continue
+		}
+		if quote == '\'' {
+			if ch == '\'' {
+				quote = 0
+			} else {
+				cur.WriteByte(ch)
+			}
+			continue
+		}
+		if ch == '\\' {
+			escaped = true
+			inWord = true
+			continue
+		}
+		if quote != 0 {
+			if ch == quote {
+				quote = 0
+			} else {
+				cur.WriteByte(ch)
+			}
+			continue
+		}
+		if ch == '\'' || ch == '"' {
+			quote = ch
+			inWord = true
+			continue
+		}
+		if ch == ' ' || ch == '\t' || ch == '\r' || ch == '\n' {
+			flush()
+			continue
+		}
+		cur.WriteByte(ch)
+		inWord = true
+	}
+	flush()
+	return words
+}
+
+func isEnvAssignment(tok string) bool {
+	name, _, ok := strings.Cut(tok, "=")
+	if !ok || name == "" {
+		return false
+	}
+	for i := range len(name) {
+		ch := name[i]
+		isLetter := (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || ch == '_'
+		isDigit := ch >= '0' && ch <= '9'
+		if i == 0 && !isLetter {
+			return false
+		}
+		if !isLetter && !isDigit {
+			return false
+		}
+	}
+	return true
+}
+
+func pathBaseAnySlash(p string) string {
+	p = strings.ReplaceAll(p, "\\", "/")
+	if i := strings.LastIndexByte(p, '/'); i >= 0 {
+		return p[i+1:]
+	}
+	return p
+}
+
+func stripWrapperOptions(words []string, valueFlags map[string]bool, skipEnv, dropPositional, stopOnQuery bool) ([]string, bool) {
+	for len(words) > 0 {
+		w := words[0]
+		if w == "--" {
+			words = words[1:]
+			break
+		}
+		if stopOnQuery && (w == "-v" || w == "-V") {
+			return nil, false
+		}
+		if valueFlags[w] {
+			if len(words) < 2 {
+				return nil, false
+			}
+			words = words[2:]
+			continue
+		}
+		if strings.HasPrefix(w, "-") || (skipEnv && isEnvAssignment(w)) {
+			words = words[1:]
+			continue
+		}
+		break
+	}
+	if dropPositional && len(words) > 0 {
+		words = words[1:]
+	}
+	return words, true
+}
+
+func stripShellWrappers(words []string) []string {
+	envFlags := map[string]bool{"-u": true, "-C": true, "-S": true}
+	niceFlags := map[string]bool{"-n": true}
+	timeoutFlags := map[string]bool{"-k": true, "-s": true, "--kill-after": true, "--signal": true}
+	stdbufFlags := map[string]bool{"-i": true, "-o": true, "-e": true}
+	for len(words) > 0 {
+		if isEnvAssignment(words[0]) {
+			words = words[1:]
+			continue
+		}
+		base := strings.ToLower(pathBaseAnySlash(words[0]))
+		var ok bool
+		switch base {
+		case "env":
+			words, ok = stripWrapperOptions(words[1:], envFlags, true, false, false)
+		case "time":
+			words, ok = stripWrapperOptions(words[1:], nil, false, false, false)
+		case "nice":
+			words, ok = stripWrapperOptions(words[1:], niceFlags, false, false, false)
+		case "nohup", "exec", "setsid":
+			words, ok = words[1:], true
+		case "command":
+			words, ok = stripWrapperOptions(words[1:], nil, false, false, true)
+		case "timeout":
+			words, ok = stripWrapperOptions(words[1:], timeoutFlags, false, true, false)
+		case "stdbuf":
+			words, ok = stripWrapperOptions(words[1:], stdbufFlags, false, false, false)
+		default:
+			return words
+		}
+		if !ok {
+			return nil
+		}
+	}
+	return nil
+}
+
+func firstPositionalArg(args []string, valueFlags map[string]bool) string {
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		if a == "--" {
+			return ""
+		}
+		if valueFlags[a] {
+			i++
+			continue
+		}
+		if strings.HasPrefix(a, "-") {
+			continue
+		}
+		return strings.ToLower(a)
+	}
+	return ""
+}
+
+func hasVerificationGoal(args []string, valueFlags map[string]bool, skipProp, skipEnv bool, match func(string) bool) bool {
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		if valueFlags[a] {
+			i++
+			continue
+		}
+		if strings.HasPrefix(a, "-") || (skipProp && strings.Contains(a, "=")) || (skipEnv && isEnvAssignment(a)) {
+			continue
+		}
+		if match(strings.ToLower(a)) {
+			return true
+		}
+	}
+	return false
+}
+
+func matchNodeTestCommand(args []string) bool {
+	var pos []string
+	valueFlags := map[string]bool{"-C": true, "--prefix": true, "--dir": true, "--cwd": true, "-F": true, "--filter": true}
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		if a == "--" {
+			break
+		}
+		if valueFlags[a] {
+			i++
+			continue
+		}
+		if strings.HasPrefix(a, "-") {
+			continue
+		}
+		pos = append(pos, strings.ToLower(a))
+		if len(pos) >= 2 {
+			break
+		}
+	}
+	if len(pos) == 0 {
+		return false
+	}
+	return pos[0] == "test" || pos[0] == "check" || (pos[0] == "run" && len(pos) >= 2 && (pos[1] == "test" || pos[1] == "check"))
+}
+
+func matchManagedTestRunner(bin string, args []string) bool {
+	switch bin {
+	case "python", "python3":
+		for i := range len(args) - 1 {
+			if args[i] == "-m" {
+				mod := strings.ToLower(args[i+1])
+				return mod == "pytest" || mod == "unittest"
+			}
+		}
+	case "uv", "poetry", "pdm", "pipenv":
+		for i := range len(args) - 1 {
+			if strings.EqualFold(args[i], "run") {
+				sub := stripShellWrappers(args[i+1:])
+				return len(sub) > 0 && strings.ToLower(pathBaseAnySlash(sub[0])) == "pytest"
+			}
+		}
+	case "bundle":
+		for i := range len(args) - 1 {
+			if strings.EqualFold(args[i], "exec") {
+				sub := strings.ToLower(pathBaseAnySlash(args[i+1]))
+				if sub == "rspec" {
+					return true
+				}
+				if sub == "rake" && i+2 < len(args) {
+					task := strings.ToLower(args[i+2])
+					return task == "test" || task == "spec"
+				}
+				return false
+			}
+		}
+	}
+	return false
+}
+
+func matchVerificationHead(bin string, args []string) bool {
+	switch bin {
+	case "pytest", "py.test", "vitest", "jest", "rspec", "golangci-lint", "ctest", "tox", "nox":
+		return true
+	case "go":
+		sub := firstPositionalArg(args, map[string]bool{"-C": true})
+		return sub == "test" || sub == "vet"
+	case "cargo":
+		sub := firstPositionalArg(args, map[string]bool{"-C": true, "--manifest-path": true, "--target-dir": true, "--config": true})
+		return sub == "test" || sub == "check" || sub == "nextest" || sub == "clippy"
+	case "swift", "dotnet":
+		return firstPositionalArg(args, nil) == "test"
+	case "mvn", "mvnw":
+		return hasVerificationGoal(args, map[string]bool{"-f": true, "-pl": true, "-s": true, "-P": true, "-T": true}, true, false, func(low string) bool {
+			return low == "test" || low == "verify"
+		})
+	case "gradle", "gradlew":
+		return hasVerificationGoal(args, map[string]bool{"-p": true, "--project-dir": true, "-b": true, "-c": true}, false, false, func(low string) bool {
+			return low == "test" || low == "check" || strings.HasSuffix(low, ":test") || strings.HasSuffix(low, ":check")
+		})
+	case "make", "gmake":
+		return hasVerificationGoal(args, map[string]bool{"-C": true, "-f": true, "-I": true, "-j": true, "-l": true, "-o": true, "-W": true}, false, true, func(low string) bool {
+			return low == "test" || low == "check" || low == "verify"
+		})
+	case "npm", "pnpm", "yarn", "bun":
+		return matchNodeTestCommand(args)
+	case "npx", "bunx":
+		sub := firstPositionalArg(args, map[string]bool{"-p": true, "--package": true})
+		return sub == "vitest" || sub == "jest" || sub == "pytest"
+	default:
+		return matchManagedTestRunner(bin, args)
+	}
 }
 
 var commandExitRE = regexp.MustCompile(`(?:→|->)\s*exit\s+([0-9]+)\b`)
@@ -778,19 +1171,33 @@ func outcomeWithOutput(outcome string, verdicts map[string]string, m model.Messa
 
 func runKey(m model.Message) string { return m.Time.String() + "|" + m.Text }
 
-// runOutputVerdicts reads the verdict of the output that directly follows each
-// verification command without an exit code. The packet's window leaves tool
-// output out, so this reads the whole transcript once.
-func runOutputVerdicts(messages []model.Message) map[string]string {
+// runOutputVerdicts reads the verdict of contiguous tool output records that
+// directly follow each verification command without an exit code. The packet's
+// window leaves tool output out, so this reads the whole transcript once.
+func runOutputVerdicts(messages []model.Message, extraVerdict func(string) string) map[string]string {
 	out := map[string]string{}
 	for i, m := range messages {
 		if m.Role != sources.RoleCommand || commandOutcome(m.Text) != "recorded" || !isVerificationCommand(m.Text) {
 			continue
 		}
-		if i+1 < len(messages) && messages[i+1].Role == sources.RoleToolOutput {
-			if v := sources.RunOutputVerdict(messages[i+1].Text); v != "" {
-				out[runKey(m)] = v
+		verdict := ""
+		for j := i + 1; j < len(messages) && messages[j].Role == sources.RoleToolOutput; j++ {
+			v := sources.RunOutputVerdict(messages[j].Text)
+			if extraVerdict != nil {
+				if ev := extraVerdict(messages[j].Text); ev == "failed" {
+					v = "failed"
+				} else if v == "" && ev == "passed" {
+					v = "passed"
+				}
 			}
+			if v == "failed" {
+				verdict = "failed"
+			} else if v == "passed" && verdict != "failed" {
+				verdict = "passed"
+			}
+		}
+		if verdict != "" {
+			out[runKey(m)] = verdict
 		}
 	}
 	return out
@@ -955,7 +1362,7 @@ func deadEndCommandKey(text string) (string, bool) {
 // the current epoch, dropping read-only polling commands and any command that
 // subsequently passed in tail.
 func MergeDeadEnds(prev, cur []model.ContextFact, tail model.Session) []model.ContextFact {
-	verdicts := runOutputVerdicts(tail.Messages)
+	verdicts := runOutputVerdicts(tail.Messages, nil)
 	passed := map[string]bool{}
 	for _, m := range tail.Messages {
 		if m.Role != sources.RoleCommand {
@@ -1008,6 +1415,7 @@ func DetectEpochReset(prevGoal model.ContextFact, prevModified []model.ContextFa
 	if strings.TrimSpace(prevGoal.Text) == "" {
 		return false
 	}
+	tail.Messages = WithoutTrailingHostSummary(tail.Messages)
 	var latestText string
 	var latestAt time.Time
 	for _, m := range slices.Backward(tail.Messages) {
@@ -1154,6 +1562,31 @@ func extractCheckpoint(s model.Session, messages []model.Message, workspace stri
 		maxItems = defaultContextItems
 	}
 	capItems := max(maxItems, 6)
+	curEpoch := 0
+	curBranch := ""
+	lastExplicitSwitchIdx := -1
+	msgEpoch := make([]int, len(messages))
+	for i, m := range messages {
+		if b := strings.TrimSpace(m.Branch); b != "" {
+			if curBranch != "" && b != curBranch {
+				curEpoch++
+			}
+			curBranch = b
+		}
+		msgEpoch[i] = curEpoch
+		if m.Role == sources.RoleCommand {
+			sw := sources.ClassifyRefSwitchInDir(rawCommandText(m.Text), workspace)
+			if sw == sources.RefSwitchCompound || (sw == sources.RefSwitchStandalone && outcomeWithOutput(commandOutcome(m.Text), verdicts, m) != "failed") {
+				curEpoch++
+				curBranch = ""
+				lastExplicitSwitchIdx = i
+				if sw == sources.RefSwitchCompound {
+					msgEpoch[i] = curEpoch
+				}
+			}
+		}
+	}
+	finalEpoch := curEpoch
 	lastEditIdx := map[string]int{}
 	lastEditRef := map[string]model.ContextRef{}
 	lastPassIdx := -1
@@ -1175,7 +1608,7 @@ func extractCheckpoint(s model.Session, messages []model.Message, workspace stri
 				lastEditRef[norm] = contextRef(s, m)
 			}
 		case sources.RoleCommand:
-			if !isVerificationCommand(m.Text) {
+			if msgEpoch[i] != finalEpoch || !isVerificationCommand(m.Text) {
 				continue
 			}
 			switch outcomeWithOutput(commandOutcome(m.Text), verdicts, m) {
@@ -1201,7 +1634,7 @@ func extractCheckpoint(s model.Session, messages []model.Message, workspace stri
 			}
 			continue
 		}
-		if latestGreen && idx < lastPassIdx {
+		if latestGreen && idx > lastExplicitSwitchIdx && idx < lastPassIdx {
 			verified = append(verified, mod.Text)
 		} else {
 			inFlight = append(inFlight, mod.Text)

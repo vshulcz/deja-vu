@@ -468,7 +468,7 @@ func conclusions(s model.Session, budget int, limit int, substantial bool) []str
 		// served conclusions were deja's own recall echoed back and 104 were
 		// "ok", "done" and the like.
 		m.Text = withoutDejaLines(m.Text)
-		if m.Text == "" || acknowledgement(m.Text) {
+		if m.Text == "" || acknowledgement(m.Text) || IsWaitStatusTurn(m.Text) {
 			continue
 		}
 		if verifiedTurnSynthesis(s.Messages, i, m.Text, sawEditInTurn, sawPassCmdInTurn) {

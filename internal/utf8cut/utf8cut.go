@@ -159,6 +159,82 @@ func RunesEllipsis(s string, maxRunes int, ellipsis string) string {
 	return s
 }
 
+func isWordRune(r rune) bool {
+	return unicode.IsLetter(r) || unicode.IsNumber(r)
+}
+
+func trimTrailingWordJoiners(prefix string) int {
+	cut := len(prefix)
+	for cut > 0 {
+		r, size := utf8.DecodeLastRuneInString(prefix[:cut])
+		if unicode.IsSpace(r) || r == ',' || r == ';' || r == ':' || r == '-' || r == '—' || r == '–' {
+			cut -= size
+			continue
+		}
+		break
+	}
+	return stripTrailingInvalidUTF8(prefix, backOffGrapheme(prefix, cut))
+}
+
+// WordsEllipsis caps s to at most maxRunes runes including ellipsis when
+// truncated, backing off to a preceding whitespace boundary when a cut lands
+// inside a word within reach.
+func WordsEllipsis(s string, maxRunes int, ellipsis string) string {
+	if maxRunes <= 0 || s == "" {
+		return ""
+	}
+	if !utf8.ValidString(s) {
+		s = Bytes(s, len(s))
+		if s == "" {
+			return ""
+		}
+	}
+	headRunes := maxRunes - utf8.RuneCountInString(ellipsis)
+	headEnd := -1
+	n := 0
+	for i := range s {
+		if n == headRunes {
+			headEnd = i
+		}
+		if n == maxRunes {
+			if headRunes <= 0 || headEnd <= 0 {
+				return ""
+			}
+			cut := stripTrailingInvalidUTF8(s, backOffGrapheme(s, headEnd))
+			if cut <= 0 {
+				return ""
+			}
+			prevRune, _ := utf8.DecodeLastRuneInString(s[:cut])
+			nextRune, _ := utf8.DecodeRuneInString(s[cut:])
+			if isWordRune(prevRune) && isWordRune(nextRune) {
+				maxBack := min(24, headRunes/2)
+				pos := cut
+				for range maxBack {
+					if pos <= 0 {
+						break
+					}
+					r, size := utf8.DecodeLastRuneInString(s[:pos])
+					pos -= size
+					if unicode.IsSpace(r) {
+						if wordCut := trimTrailingWordJoiners(s[:pos]); wordCut > 0 {
+							cut = wordCut
+						}
+						break
+					}
+				}
+			} else if trimmed := trimTrailingWordJoiners(s[:cut]); trimmed > 0 {
+				cut = trimmed
+			}
+			if cut <= 0 {
+				return ""
+			}
+			return s[:cut] + ellipsis
+		}
+		n++
+	}
+	return s
+}
+
 // TailBytes returns the longest suffix of s whose length does not exceed
 // maxBytes without splitting a leading UTF-8 rune or leaving leading invalid
 // bytes.

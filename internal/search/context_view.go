@@ -173,6 +173,15 @@ func withoutHarnessEnvelopes(s model.Session) model.Session {
 // PrintContext writes the plain-text briefing for one session: a header line,
 // then the turns around what query matched.
 func PrintContext(w io.Writer, s model.Session, query string) {
+	PrintContextBudget(w, s, query, ContextBudget)
+}
+
+// PrintContextBudget writes the plain-text briefing for one session capped to
+// budget bytes of conversation turns (defaulting to ContextBudget when <= 0).
+func PrintContextBudget(w io.Writer, s model.Session, query string, budget int) {
+	if budget <= 0 {
+		budget = ContextBudget
+	}
 	// Project and id are transcript text a harness wrote, and this is one line:
 	// an escape byte in either recolours the header and a carriage return
 	// rewinds it. The body below is already SafeText'd; the header was not, so
@@ -198,7 +207,7 @@ func PrintContext(w io.Writer, s model.Session, query string) {
 	if evContextBody(w, s) {
 		return
 	}
-	printContextBody(w, s, query)
+	printContextBody(w, s, query, budget)
 }
 
 // PrintContextStyled is PrintContext for a terminal: the header in the form
@@ -223,7 +232,7 @@ func PrintContextStyled(w io.Writer, s model.Session, query string, color bool, 
 	}
 	fmt.Fprintln(w, head)
 	var body strings.Builder
-	printContextBody(&body, s, query)
+	printContextBody(&body, s, query, ContextBudget)
 	text := termwidth.WrapText(body.String(), width)
 	if color {
 		lines := strings.Split(text, "\n")
@@ -237,11 +246,44 @@ func PrintContextStyled(w io.Writer, s model.Session, query string, color bool, 
 	fmt.Fprint(w, text)
 }
 
-func printContextBody(w io.Writer, s model.Session, query string) {
+func withoutWaitStatusTurns(s model.Session, parts []string) model.Session {
+	hasNonWait := false
+	for _, m := range s.Messages {
+		if m.Role == "assistant" && !digest.IsWaitStatusTurn(m.Text) {
+			hasNonWait = true
+			break
+		}
+	}
+	if !hasNonWait {
+		return s
+	}
+	msgs := make([]model.Message, 0, len(s.Messages))
+	for _, m := range s.Messages {
+		if m.Role == "assistant" && digest.IsWaitStatusTurn(m.Text) {
+			carries := false
+			for _, h := range contextPartHits(m.Text, parts) {
+				if h > 0 {
+					carries = true
+					break
+				}
+			}
+			if !carries {
+				continue
+			}
+		}
+		msgs = append(msgs, m)
+	}
+	s.Messages = msgs
+	return s
+}
+
+func printContextBody(w io.Writer, s model.Session, query string, budget int) {
 	s = withoutHarnessEnvelopes(s)
 	qlow := lower(query)
 	terms, phrases := QueryParts(query)
-	budget := ContextBudget
+	if budget <= 0 {
+		budget = ContextBudget
+	}
 	// The reply to an included turn comes with it. Every user turn was kept
 	// and every assistant turn had to match, but the decision lives in the
 	// answer and is worded nothing like the question: `ctx "http client"`
@@ -249,6 +291,7 @@ func printContextBody(w io.Writer, s model.Session, query string) {
 	// dropped "we decided to cap retries at 3" from the turn below it. That
 	// is the problem statement without its resolution (#R8).
 	parts := contextQueryParts(terms, phrases, qlow)
+	s = withoutWaitStatusTurns(s, parts)
 	prevKept := false
 	written := printContextChunks(w, s, budget, func(m model.Message) (bool, []int) {
 		// How much of each part of the query the turn carries, counted
