@@ -41,9 +41,10 @@ func marshalConfigLike(old []byte, root map[string]any) ([]byte, error) {
 }
 
 // htmlUnescapeJSON undoes encoding/json's HTML escaping. Inside a JSON string
-// \u0026 and & are the same character, so this changes no value; a reader's
-// own literal "\\u0026" is escaped as \\u0026 and stays as it was.
-var htmlUnescapeJSON = strings.NewReplacer(`\u0026`, "&", `\u003c`, "<", `\u003e`, ">")
+// \u0026 and & are the same character, so this changes no value. An escaped
+// backslash is matched first and kept, so a reader's own literal "\u0026",
+// which is encoded as \\u0026, is not read as an escape one byte in.
+var htmlUnescapeJSON = strings.NewReplacer(`\\`, `\\`, `\u0026`, "&", `\u003c`, "<", `\u003e`, ">")
 
 // keyOrder is the order a document's objects list their keys in, by path.
 // Entries of one array need not list their keys alike, and deja adding or
