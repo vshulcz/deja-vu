@@ -145,6 +145,67 @@ func TestReadPayloadAndReadBounded(t *testing.T) {
 			t.Fatalf("gotEarly = %q, want %q", gotEarly, bomJSON)
 		}
 	})
+
+	t.Run("empty_input_returns_empty", func(t *testing.T) {
+		if got := ReadPayload(bytes.NewReader(nil), time.Second); len(got) != 0 {
+			t.Fatalf("ReadPayload empty = %q, want empty", got)
+		}
+		if got := ReadBounded(bytes.NewReader(nil), time.Second, false); len(got) != 0 {
+			t.Fatalf("ReadBounded empty = %q, want empty", got)
+		}
+	})
+
+	t.Run("exact_one_mib_and_plus_one_boundary", func(t *testing.T) {
+		const maxPayload = 1 << 20
+		prefix := []byte(`{"x":"`)
+		suffix := []byte(`"}`)
+		exact := make([]byte, maxPayload)
+		copy(exact, prefix)
+		copy(exact[len(prefix):maxPayload-len(suffix)], bytes.Repeat([]byte("a"), maxPayload-len(prefix)-len(suffix)))
+		copy(exact[maxPayload-len(suffix):], suffix)
+		if !json.Valid(exact) {
+			t.Fatal("fixture exact 1 MiB payload is not valid JSON")
+		}
+		gotExact := ReadPayload(bytes.NewReader(exact), time.Second)
+		if !bytes.Equal(gotExact, exact) {
+			t.Fatalf("exact 1 MiB len = %d, want %d", len(gotExact), maxPayload)
+		}
+
+		over := append(append([]byte(nil), exact...), '!')
+		gotOver := ReadPayload(bytes.NewReader(over), time.Second)
+		if len(gotOver) != maxPayload {
+			t.Fatalf("over 1 MiB ReadPayload len = %d, want %d", len(gotOver), maxPayload)
+		}
+		if !bytes.Equal(gotOver, exact) {
+			t.Fatal("over 1 MiB ReadPayload altered bytes within the cap")
+		}
+		gotOverBounded := ReadBounded(bytes.NewReader(over), time.Second, false)
+		if len(gotOverBounded) != maxPayload {
+			t.Fatalf("over 1 MiB ReadBounded len = %d, want %d", len(gotOverBounded), maxPayload)
+		}
+	})
+
+	t.Run("malformed_json_and_trailing_bytes", func(t *testing.T) {
+		malformed := []byte(`{"prompt":unquoted`)
+		if got := ReadPayload(bytes.NewReader(malformed), time.Second); !bytes.Equal(got, malformed) {
+			t.Fatalf("malformed EOF = %q, want %q", got, malformed)
+		}
+		stop := make(chan struct{})
+		defer close(stop)
+		if got := ReadPayload(&blockingReader{prefix: malformed, stop: stop}, 25*time.Millisecond); !bytes.Equal(got, malformed) {
+			t.Fatalf("malformed held pipe = %q, want %q", got, malformed)
+		}
+
+		trailing := []byte(`{"a":1} trailing`)
+		if got := ReadPayload(bytes.NewReader(trailing), time.Second); !bytes.Equal(got, trailing) {
+			t.Fatalf("trailing EOF = %q, want %q", got, trailing)
+		}
+
+		twoValues := []byte(`{"a":1}{"b":2}`)
+		if got := ReadPayload(bytes.NewReader(twoValues), time.Second); !bytes.Equal(got, twoValues) {
+			t.Fatalf("two JSON values EOF = %q, want %q", got, twoValues)
+		}
+	})
 }
 
 func TestDecodePromptTextAndNormalizePromptEvent(t *testing.T) {

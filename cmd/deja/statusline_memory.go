@@ -12,6 +12,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/vshulcz/deja-vu/internal/hookengine"
 	"github.com/vshulcz/deja-vu/internal/index"
 	"github.com/vshulcz/deja-vu/internal/policy"
 	"github.com/vshulcz/deja-vu/internal/search"
@@ -70,7 +71,7 @@ func readStatuslineInput(r io.Reader) transcriptSource {
 	if !pipedStdin(r) {
 		return in
 	}
-	b := readBounded(r, hookStdinWait, false)
+	b := hookengine.ReadBounded(r, hookStdinWait, false)
 	if len(b) == 0 {
 		return in
 	}

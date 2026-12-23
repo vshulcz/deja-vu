@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vshulcz/deja-vu/internal/hookengine"
 	"github.com/vshulcz/deja-vu/internal/policy"
 	"github.com/vshulcz/deja-vu/internal/sources"
 	"github.com/vshulcz/deja-vu/internal/usage"
@@ -62,7 +63,7 @@ func runHookCodeWhale(dir string, args []string, stdin io.Reader, stdout io.Writ
 		sid := os.Getenv("DEEPSEEK_SESSION_ID")
 		if sid == "" {
 			var in codewhaleSubmit
-			_ = json.Unmarshal(readHookPayload(stdin, hookStdinWait), &in)
+			_ = json.Unmarshal(hookengine.ReadPayload(stdin, hookStdinWait), &in)
 			sid = in.SessionID
 		}
 		endSessionLive(dir, sid)
@@ -73,7 +74,7 @@ func runHookCodeWhale(dir string, args []string, stdin io.Reader, stdout io.Writ
 
 func codewhaleMessageSubmit(dir string, stdin io.Reader, stdout io.Writer) error {
 	var in codewhaleSubmit
-	if json.Unmarshal(readHookPayload(stdin, hookStdinWait), &in) != nil || strings.TrimSpace(in.Text) == "" {
+	if json.Unmarshal(hookengine.ReadPayload(stdin, hookStdinWait), &in) != nil || strings.TrimSpace(in.Text) == "" {
 		return nil //nolint:nilerr // a hook never fails the host
 	}
 	if in.Workspace == "" {
@@ -295,7 +296,7 @@ func codewhaleToolCallAfter(dir string, stdin io.Reader) error {
 			Stderr  string `json:"stderr"`
 		} `json:"execution_receipt"`
 	}
-	_ = json.Unmarshal(readHookPayload(stdin, hookStdinWait), &doc)
+	_ = json.Unmarshal(hookengine.ReadPayload(stdin, hookStdinWait), &doc)
 	output := strings.TrimSpace(doc.Receipt.Stderr + "\n" + doc.Receipt.Stdout)
 	if output == "" {
 		// The TUI's bash tool sends no receipt, and a command that exits

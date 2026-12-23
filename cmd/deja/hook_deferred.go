@@ -13,6 +13,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/vshulcz/deja-vu/internal/hookengine"
 	"github.com/vshulcz/deja-vu/internal/sources"
 	"github.com/vshulcz/deja-vu/internal/usage"
 	"github.com/vshulcz/deja-vu/internal/vault"
@@ -505,7 +506,7 @@ func runHookStop(dir string, stdin io.Reader, stdout io.Writer) error {
 	if recallIsOff() {
 		return nil
 	}
-	raw := readHookPayload(stdin, hookStdinWait)
+	raw := hookengine.ReadPayload(stdin, hookStdinWait)
 	key, _ := readDeferredPayload(raw)
 	pending := takeDeferred(dir, key)
 	if pending == "" {

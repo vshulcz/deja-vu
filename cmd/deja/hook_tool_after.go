@@ -169,7 +169,7 @@ func runHookToolAfter(dir string, stdin io.Reader, stdout io.Writer) error {
 // to the failing tool result the model is about to read.
 func runHookToolAfterMode(dir string, stdin io.Reader, stdout io.Writer, plain bool) error {
 	var input toolAfterInput
-	raw := readHookPayload(stdin, hookStdinWait)
+	raw := hookengine.ReadPayload(stdin, hookStdinWait)
 	_ = json.NewDecoder(bytes.NewReader(raw)).Decode(&input)
 	input.adopt()
 	adoptCopilotHost(raw)
@@ -229,7 +229,7 @@ func runHookToolAfterMode(dir string, stdin io.Reader, stdout io.Writer, plain b
 	}
 	out := toolResponseText(response)
 	if out == "" {
-		// readHookPayload stops at 1 MiB, so a verbose build cuts the JSON
+		// hookengine.ReadPayload stops at 1 MiB, so a verbose build cuts the JSON
 		// mid-string and the decode yields nothing at all — not a truncated
 		// payload, an empty one. The error is usually the first line of that
 		// output, and this hook exists for exactly the failing `make` or

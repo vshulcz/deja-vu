@@ -15,6 +15,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/vshulcz/deja-vu/internal/hookengine"
 	"github.com/vshulcz/deja-vu/internal/index"
 	"github.com/vshulcz/deja-vu/internal/model"
 	"github.com/vshulcz/deja-vu/internal/policy"
@@ -206,7 +207,7 @@ func runHookPlan(dir string, stdin io.Reader, stdout io.Writer) error {
 }
 
 func runHookPlanMode(dir string, stdin io.Reader, stdout io.Writer, shape hookToolShape) error {
-	raw := readHookPayload(stdin, hookStdinWait)
+	raw := hookengine.ReadPayload(stdin, hookStdinWait)
 	return emitHookPlanFromTool(dir, raw, stdout, shape)
 }
 
