@@ -55,7 +55,7 @@ type crushProject struct {
 // crushProjects reads the registry: each project Crush has been run in, and
 // the directory it keeps that project's store in.
 func crushProjects() []crushProject {
-	b, err := os.ReadFile(filepath.Join(CrushDataHome(), "projects.json"))
+	b, err := readJSONFile(filepath.Join(CrushDataHome(), "projects.json"))
 	if err != nil {
 		return nil
 	}
