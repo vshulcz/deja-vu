@@ -193,3 +193,116 @@ func TestTailBytes(t *testing.T) {
 		t.Fatalf("TailBytes(a😀b, 5) = %q, want 😀b", got)
 	}
 }
+
+func TestWordsEllipsis(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name     string
+		in       string
+		maxRunes int
+		ellipsis string
+		want     string
+	}{
+		{name: "empty", in: "", maxRunes: 10, ellipsis: "…", want: ""},
+		{name: "zero_max", in: "hello", maxRunes: 0, ellipsis: "…", want: ""},
+		{name: "negative_max", in: "hello", maxRunes: -2, ellipsis: "…", want: ""},
+		{name: "no_room_for_head", in: "hello", maxRunes: 1, ellipsis: "…", want: ""},
+		{name: "ascii_untruncated", in: "hello world", maxRunes: 11, ellipsis: "…", want: "hello world"},
+		{name: "cyrillic_untruncated", in: "аудит кода", maxRunes: 10, ellipsis: "…", want: "аудит кода"},
+		{
+			name:     "cyrillic_mid_word_backs_off",
+			in:       "надо провести полный аудит по всему проекту и коду в несколько волн",
+			maxRunes: 48,
+			ellipsis: "…",
+			want:     "надо провести полный аудит по всему проекту и…",
+		},
+		{
+			name:     "cyrillic_trims_join_punctuation",
+			in:       "надо провести полный аудит по всему проекту, коду и тестам",
+			maxRunes: 46,
+			ellipsis: "…",
+			want:     "надо провести полный аудит по всему проекту…",
+		},
+		{
+			name:     "whitespace_at_cut_trimmed",
+			in:       "alpha beta gamma",
+			maxRunes: 12,
+			ellipsis: "…",
+			want:     "alpha beta…",
+		},
+		{
+			name:     "unbroken_cjk_falls_back_to_rune_cut",
+			in:       "中文测试内容长句没有空格",
+			maxRunes: 5,
+			ellipsis: "…",
+			want:     "中文测试…",
+		},
+		{
+			name:     "unbroken_long_token_falls_back",
+			in:       "prefix/" + strings.Repeat("a", 80),
+			maxRunes: 40,
+			ellipsis: "…",
+			want:     "prefix/" + strings.Repeat("a", 32) + "…",
+		},
+		{
+			name:     "combining_mark_not_split",
+			in:       "cafe\u0301 latte",
+			maxRunes: 5,
+			ellipsis: "…",
+			want:     "caf…",
+		},
+		{
+			name:     "emoji_grapheme_not_split",
+			in:       "go 🇺🇸 now",
+			maxRunes: 5,
+			ellipsis: "…",
+			want:     "go…",
+		},
+		{
+			name:     "trailing_invalid_bytes_sanitized",
+			in:       "аудит кода\xff",
+			maxRunes: 20,
+			ellipsis: "…",
+			want:     "аудит кода",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got := WordsEllipsis(tc.in, tc.maxRunes, tc.ellipsis)
+			if got != tc.want {
+				t.Fatalf("WordsEllipsis(%q, %d, %q) = %q, want %q", tc.in, tc.maxRunes, tc.ellipsis, got, tc.want)
+			}
+			if !utf8.ValidString(got) {
+				t.Fatalf("WordsEllipsis returned invalid UTF-8: %x", got)
+			}
+			if tc.maxRunes > 0 && utf8.RuneCountInString(got) > tc.maxRunes {
+				t.Fatalf("WordsEllipsis rune count %d > %d", utf8.RuneCountInString(got), tc.maxRunes)
+			}
+		})
+	}
+
+	samples := []string{
+		"",
+		"short ascii",
+		"надо провести полный аудит по всему проекту и коду",
+		"中文测试内容长句没有空格",
+		"a😀b🧪c e\u0301f 🇺🇸 end",
+	}
+	for _, s := range samples {
+		for n := -1; n <= utf8.RuneCountInString(s)+2; n++ {
+			got := WordsEllipsis(s, n, "…")
+			if !utf8.ValidString(got) {
+				t.Fatalf("WordsEllipsis(%q, %d) invalid UTF-8: %x", s, n, got)
+			}
+			if n <= 0 && got != "" {
+				t.Fatalf("WordsEllipsis(%q, %d) = %q, want empty", s, n, got)
+			}
+			if n > 0 && utf8.RuneCountInString(got) > n {
+				t.Fatalf("WordsEllipsis(%q, %d) rune count %d > %d", s, n, utf8.RuneCountInString(got), n)
+			}
+		}
+	}
+}

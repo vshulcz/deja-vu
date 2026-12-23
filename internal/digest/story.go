@@ -56,7 +56,7 @@ func StoryOf(s model.Session) Story {
 				st.Turns = append(st.Turns, Turn{User: true, Text: firstSentences(text, 1)})
 			}
 		case "assistant":
-			if text == "" || IsAgentArtifact(text) || IsCompactionSummary(text) || !SaysSomething(text) {
+			if text == "" || IsAgentArtifact(text) || IsCompactionSummary(text) || !SaysSomething(text) || IsWaitStatusTurn(text) {
 				continue
 			}
 			reply = firstSentences(text, 1)

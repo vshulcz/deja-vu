@@ -113,8 +113,16 @@ func contextByIDIn(dir, q, project string, harness ...string) (string, idContext
 	if line := lifecycleLine(hits[0]); line != "" {
 		b.WriteString(line + "\n")
 	}
-	search.PrintContext(&b, whole, "")
-	printed := withChanges(b.String(), whole)
+	var printed string
+	if probeBlk := changesBlock(whole, changesBlockMin); probeBlk == "" {
+		search.PrintContext(&b, whole, "")
+		printed = b.String()
+	} else {
+		headerEst := 120 + len(whole.Harness) + len(whole.Project) + len(whole.ID) + len(whole.UserRules)*120
+		bodyBudget := max(search.ContextBudget/3, search.ContextBudget-len(probeBlk)-b.Len()-headerEst)
+		search.PrintContextBudget(&b, whole, "", bodyBudget)
+		printed = withChanges(b.String(), whole)
+	}
 	return printed, idContext{session: whole.ID, size: rawSize([]model.Session{whole}), projects: projectsOf(whole)}, true
 }
 

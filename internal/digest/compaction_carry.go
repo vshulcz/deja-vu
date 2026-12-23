@@ -250,7 +250,7 @@ func carryCloseLinked(texts []string, closed map[int][]int) {
 // waiting or to recheck.
 func carryFreshItems(ev []carryEvent, items []carryItem, lastU int, closedAfter func(n, j int) bool, mergedAfter func(j int) bool) []carryItem {
 	for j, e := range ev {
-		if e.kind != 'a' {
+		if e.kind != 'a' || IsWaitStatusTurn(e.text) {
 			continue
 		}
 		for _, s := range carryUnits(e.text, false) {
@@ -279,7 +279,7 @@ func carryFreshItems(ev []carryEvent, items []carryItem, lastU int, closedAfter 
 			if carryVerdict(s) {
 				add(carryVerdictK, nil)
 			}
-			if carryDeferred(s) && !carryRecheckResolvedAfter(s, j, ev, closedAfter, mergedAfter) {
+			if carryDeferred(s) && !IsWaitStatusTurn(s) && !carryRecheckResolvedAfter(s, j, ev, closedAfter, mergedAfter) {
 				add(carryRecheck, nil)
 			}
 		}

@@ -1,12 +1,14 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/vshulcz/deja-vu/internal/app"
 	"github.com/vshulcz/deja-vu/internal/hookengine"
@@ -712,7 +714,7 @@ func TestMidSessionRefreshRespectsPolicyIgnoreAndCompactionFailure(t *testing.T)
 		From: "sid-pol",
 		Date: "2026-06-01",
 	}, nil, ignoredRepo)
-	if rules := activeMidSessionRules(dir, ws, "sid-pol", 2); len(rules) != 0 {
+	if rules := activeMidSessionRules(dir, ws, "sid-pol"); len(rules) != 0 {
 		t.Fatalf("activeMidSessionRules leaked rule from ignored repo: %v", rules)
 	}
 
@@ -724,7 +726,7 @@ func TestMidSessionRefreshRespectsPolicyIgnoreAndCompactionFailure(t *testing.T)
 	if got, tok := maybeMidSessionRefresh(dir, ignoredRepo, "sid-pol", transcript, 0); got != "" || tok != "" {
 		t.Fatalf("maybeMidSessionRefresh served canonically ignored repo: (%q, %q)", got, tok)
 	}
-	if rules := activeMidSessionRules(dir, ws, "sid-pol", 2); len(rules) != 0 {
+	if rules := activeMidSessionRules(dir, ws, "sid-pol"); len(rules) != 0 {
 		t.Fatalf("activeMidSessionRules leaked rule from canonically ignored repo: %v", rules)
 	}
 
@@ -862,5 +864,243 @@ func TestCaptureCompactionEpochResetWithTrailingSummary(t *testing.T) {
 		if strings.Contains(c.Text, "Old reconnect PR #12") {
 			t.Fatalf("stale carry item leaked past epoch reset with trailing host summary: %+v", saved.Data.Carry)
 		}
+	}
+}
+
+func TestMidSessionRefreshPrefersLiveTailGoalOverStaleCompaction(t *testing.T) {
+	t0 := time.Date(2026, 6, 4, 10, 0, 0, 0, time.UTC)
+	staleGoal := "fix legacy tag parser in release workflow"
+	compRule := "never push tags without explicit confirmation"
+
+	seed := func(t *testing.T, sid string, userMsg string) (string, string, string) {
+		t.Helper()
+		dir := t.TempDir()
+		repo := filepath.Join(t.TempDir(), "alpha")
+		initTestGitRepo(t, repo)
+		ws := compactionWorkspace(repo)
+		if _, err := index.PutCompaction(dir, index.CompactionState{
+			SessionID:        sid,
+			Harness:          "claude",
+			Workspace:        ws,
+			Project:          "alpha",
+			CapturedAt:       t0,
+			CompactedThrough: t0,
+			Data: model.CompactionContext{
+				Goal: model.ContextFact{
+					Text:       staleGoal,
+					Provenance: model.ContextRef{SessionID: sid, Role: "user", At: t0},
+				},
+				Rules: []model.ContextFact{
+					{Text: compRule, Provenance: model.ContextRef{SessionID: sid, Role: "user", At: t0}},
+				},
+			},
+		}); err != nil {
+			t.Fatalf("PutCompaction: %v", err)
+		}
+		transcript := filepath.Join(t.TempDir(), sid+".jsonl")
+		pad := strings.Repeat("p", midSessionRefreshBytes)
+		line := fmt.Sprintf(`{"type":"user","sessionId":%q,"timestamp":"2026-06-04T10:30:00Z","cwd":%q,"message":{"role":"user","content":%q}}`, sid, filepath.ToSlash(repo), userMsg) + "\n"
+		filler := fmt.Sprintf(`{"type":"assistant","sessionId":%q,"timestamp":"2026-06-04T10:31:00Z","message":{"role":"assistant","content":%q}}`, sid, pad) + "\n"
+		if err := os.WriteFile(transcript, []byte(line+filler), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return dir, repo, transcript
+	}
+
+	t.Run("new live objective overrides stale compaction goal while keeping compaction rules", func(t *testing.T) {
+		dir, repo, transcript := seed(t, "sid-live-goal", "audit advisory lock ownership and mcp request cancellation in internal/hookengine")
+		got, tok := maybeMidSessionRefresh(dir, repo, "sid-live-goal", transcript, 0)
+		if got == "" || !strings.HasPrefix(tok, "midrefresh:sz:") {
+			t.Fatalf("maybeMidSessionRefresh = (%q, %q); want size bucket refresh", got, tok)
+		}
+		if !strings.Contains(got, "audit advisory lock ownership") {
+			t.Fatalf("expected live tail goal in refresh, got %q", got)
+		}
+		if strings.Contains(got, "legacy tag parser") {
+			t.Fatalf("stale compaction goal overrode live tail goal: %q", got)
+		}
+		if !strings.Contains(got, compRule) {
+			t.Fatalf("expected compaction standing rule to be preserved, got %q", got)
+		}
+
+		thrash := midSessionThrashLine(dir, "sid-live-goal", repo, transcript, "internal/hookengine/coord.go", midSessionThrashThreshold)
+		if !strings.Contains(thrash, "audit advisory lock ownership") {
+			t.Fatalf("expected live tail goal in thrash refresh, got %q", thrash)
+		}
+		if strings.Contains(thrash, "legacy tag parser") {
+			t.Fatalf("stale compaction goal leaked into thrash refresh: %q", thrash)
+		}
+		if !strings.Contains(thrash, compRule) {
+			t.Fatalf("expected compaction standing rule in thrash refresh, got %q", thrash)
+		}
+	})
+
+	t.Run("trivial live continuation falls back to compaction goal", func(t *testing.T) {
+		dir, repo, transcript := seed(t, "sid-trivial-tail", "продолжай")
+		got, tok := maybeMidSessionRefresh(dir, repo, "sid-trivial-tail", transcript, 0)
+		if got == "" || !strings.HasPrefix(tok, "midrefresh:sz:") {
+			t.Fatalf("maybeMidSessionRefresh = (%q, %q); want size bucket refresh", got, tok)
+		}
+		if !strings.Contains(got, "legacy tag parser") {
+			t.Fatalf("expected compaction goal fallback on trivial continuation, got %q", got)
+		}
+	})
+}
+
+func TestMidSessionRefreshCyrillicWordBoundaryAndBudget(t *testing.T) {
+	dir := t.TempDir()
+	repo := filepath.Join(t.TempDir(), "alpha")
+	initTestGitRepo(t, repo)
+	sid := "sid-cyrillic"
+	goal := "провести тщательный аудит обработки блокировок, контекста поиска и отмены запросов во всех пакетах репозитория без потери совместимости с текущими тестами и контрактами"
+	rule1 := "никогда не отправлять коммиты на удалённый сервер и не создавать запросы на слияние без явного подтверждения со стороны владельца репозитория"
+	rule2 := "сохранять полную валидность строк при обрезке кириллицы, всегда откатываться к границе целого слова и добавлять многоточие в конце укороченной строки"
+
+	storePath := filepath.Join(dir, "live_rules.jsonl")
+	appendLiveRuleWithRepo(storePath, sources.RepoEntry{ID: "r1", Kind: "rule", Text: rule1, Files: []string{"cmd/deja/hook_midsession.go"}, Date: "2026-06-04", From: sid}, []string{"WordsEllipsis"}, repo)
+	appendLiveRuleWithRepo(storePath, sources.RepoEntry{ID: "r2", Kind: "rule", Text: rule2, Files: []string{"cmd/deja/hook_midsession.go"}, Date: "2026-06-04", From: sid}, []string{"WordsEllipsis"}, repo)
+
+	transcript := filepath.Join(t.TempDir(), sid+".jsonl")
+	pad := strings.Repeat("p", midSessionRefreshBytes)
+	line := fmt.Sprintf(`{"type":"user","sessionId":%q,"timestamp":"2026-06-04T10:30:00Z","cwd":%q,"message":{"role":"user","content":%q}}`, sid, filepath.ToSlash(repo), goal) + "\n"
+	filler := fmt.Sprintf(`{"type":"assistant","sessionId":%q,"timestamp":"2026-06-04T10:31:00Z","message":{"role":"assistant","content":%q}}`, sid, pad) + "\n"
+	if err := os.WriteFile(transcript, []byte(line+filler), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	assertWholeWordEllipsis := func(label, line, prefix, full string) {
+		t.Helper()
+		body := strings.TrimPrefix(line, prefix)
+		if !strings.HasSuffix(body, "…") {
+			t.Fatalf("%s missing trailing ellipsis: %q", label, line)
+		}
+		stem := strings.TrimSuffix(body, "…")
+		if !strings.HasPrefix(full, stem) {
+			t.Fatalf("%s stem %q is not a prefix of %q", label, stem, full)
+		}
+		rest := full[len(stem):]
+		if rest != "" {
+			next, _ := utf8.DecodeRuneInString(rest)
+			if next != ' ' && next != ',' && next != ';' && next != ':' && next != '-' {
+				t.Fatalf("%s cut mid-word before %q: %q", label, string(next), line)
+			}
+		}
+	}
+
+	got, _ := maybeMidSessionRefresh(dir, repo, sid, transcript, 0)
+	if !utf8.ValidString(got) {
+		t.Fatalf("refresh contains invalid UTF-8: %q", got)
+	}
+	if len(got) > midSessionRefreshMaxBytes {
+		t.Fatalf("refresh %d bytes exceeds %d: %q", len(got), midSessionRefreshMaxBytes, got)
+	}
+	lines := strings.Split(got, "\n")
+	if len(lines) < 4 {
+		t.Fatalf("expected header + goal + 2 rules, got %d lines: %q", len(lines), got)
+	}
+	assertWholeWordEllipsis("goal", lines[1], "- Goal: ", goal)
+	assertWholeWordEllipsis("rule2", lines[2], "- Rule: ", rule2)
+	assertWholeWordEllipsis("rule1", lines[3], "- Rule: ", rule1)
+
+	thrash := midSessionThrashLine(dir, sid, repo, transcript, "internal/digest/handoff.go", midSessionThrashThreshold)
+	if !utf8.ValidString(thrash) {
+		t.Fatalf("thrash contains invalid UTF-8: %q", thrash)
+	}
+	if len(thrash) > midSessionRefreshMaxBytes {
+		t.Fatalf("thrash %d bytes exceeds %d: %q", len(thrash), midSessionRefreshMaxBytes, thrash)
+	}
+	tLines := strings.Split(thrash, "\n")
+	if len(tLines) < 3 {
+		t.Fatalf("expected thrash header + goal + rule, got %d lines: %q", len(tLines), thrash)
+	}
+	assertWholeWordEllipsis("thrash goal", tLines[1], "- Goal: ", goal)
+}
+
+func TestContextByIDKeepsFreshestConclusionsWithinMCPBudget(t *testing.T) {
+	tmp := hermeticEnv(t)
+	store := filepath.Join(os.Getenv("DEJA_CLAUDE_ROOT"), "-alpha")
+	if err := os.MkdirAll(store, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	base := time.Date(2026, 8, 2, 10, 0, 0, 0, time.UTC)
+	sid := "sess-ctx-budget"
+	var b strings.Builder
+	writeRec := func(i int, typ string, content any) {
+		t.Helper()
+		line, err := json.Marshal(map[string]any{
+			"type":      typ,
+			"timestamp": base.Add(time.Duration(i) * time.Minute).Format(time.RFC3339),
+			"sessionId": sid,
+			"cwd":       "/alpha",
+			"message":   map[string]any{"role": typ, "content": content},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		b.Write(line)
+		b.WriteByte('\n')
+	}
+	step := 0
+	writeRec(step, "user", "Проведи аудит контекста и исправь обрезку хвоста.")
+	step++
+	writeRec(step, "assistant", []map[string]any{
+		{
+			"type": "tool_use",
+			"id":   "edit-1",
+			"name": "Edit",
+			"input": map[string]any{
+				"file_path":  "/alpha/internal/search/context_view.go",
+				"old_string": strings.Repeat("oldLine := computeBudget()\n", 30),
+				"new_string": strings.Repeat("newLine := computeBoundedBudget()\n", 30),
+			},
+		},
+	})
+	step++
+	for i := range 20 {
+		writeRec(step, "user", fmt.Sprintf("Шаг %d: проверь ограничение окна и сохранение свежих выводов.", i))
+		step++
+		writeRec(step, "assistant", fmt.Sprintf("На шаге %d проверили срез контекста и подтвердили сохранение свежих решений: %s", i, strings.Repeat("проверка ", 40)))
+		step++
+		if i%2 == 0 {
+			writeRec(step, "assistant", "Подожду 45 с.")
+			step++
+		}
+		if i%4 == 0 {
+			writeRec(step, "assistant", "Жду ещё 3 минуты.")
+			step++
+			writeRec(step, "assistant", "Проверю через 30 секунд.")
+			step++
+		}
+	}
+	writeRec(step, "assistant", "Итог: все три бага закрыты, гонок в -race нет.")
+	step++
+	writeRec(step, "assistant", "Подожду 45 с.")
+	step++
+	writeRec(step, "assistant", "Проверю через минуту.")
+	if err := os.WriteFile(filepath.Join(store, sid+".jsonl"), []byte(b.String()), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(tmp, "index.db")
+	if err := index.Ensure(dir, "", false, nil); err != nil {
+		t.Fatal(err)
+	}
+	framed, err := callMCPTool(dir, "deja", []byte(`{"mode":"context","q":"sess-ctx-budget"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(framed) > contextMCPBudget {
+		t.Fatalf("context reply %d bytes exceeds %d", len(framed), contextMCPBudget)
+	}
+	if !strings.Contains(framed, "## what it changed") {
+		t.Fatalf("expected ## what it changed block in context reply:\n%s", framed)
+	}
+	if !strings.Contains(framed, "Итог: все три бага закрыты, гонок в -race нет.") {
+		t.Fatalf("expected final substantive conclusion in context reply:\n%s", framed)
+	}
+	if strings.Contains(framed, "Подожду 45 с.") || strings.Contains(framed, "Жду ещё 3 минуты.") {
+		t.Fatalf("pure wait turns leaked into context reply:\n%s", framed)
+	}
+	if strings.Contains(framed, "digest trimmed to fit") {
+		t.Fatalf("contextByID overflowed into tail-chopped trim:\n%s", framed)
 	}
 }
