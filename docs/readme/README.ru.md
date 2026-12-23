@@ -6,7 +6,7 @@
 </p>
 
 <p align="center"><b>Мгновенная локальная память для Claude Code, Codex, Cursor, OpenCode, Gemini CLI (+50 других) — индексирует журналы сессий, которые уже лежат на диске.</b><br>
-Передача контекста между агентами &middot; шифрованный SSH-синк между машинами &middot; <b>0</b> вызовов LLM, <b>$0</b> на API &middot; SQLite FTS5 &middot; один Go-бинарник.</p>
+Передача контекста между агентами &middot; шифрованный SSH-синк между машинами &middot; <b>0</b> вызовов LLM, <b>$0</b> на API &middot; локальный инвертированный индекс &middot; один Go-бинарник.</p>
 
 <!-- lang-switcher:start -->
 <p align="center"><a href="../../README.md">English</a> | <a href="README.zh.md">简体中文</a> | <a href="README.zh-TW.md">繁體中文</a> | <a href="README.ja.md">日本語</a> | <a href="README.ko.md">한국어</a> | <a href="README.es.md">Español</a> | <a href="README.pt.md">Português</a> | <a href="README.fr.md">Français</a> | <a href="README.de.md">Deutsch</a> | Русский | <a href="README.tr.md">Türkçe</a> | <a href="README.hi.md">हिन्दी</a></p>
@@ -449,4 +449,4 @@ rm -rf ~/.cache/deja ~/.local/share/deja ~/.config/deja
 
 MIT © [Vladislav Shulcz](https://github.com/vshulcz)
 
-<!-- source-sha256: 97f1aedd31a732de -->
+<!-- source-sha256: 630348a86fdfafea -->

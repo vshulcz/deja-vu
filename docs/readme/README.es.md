@@ -6,7 +6,7 @@
 </p>
 
 <p align="center"><b>Memoria local instantánea para Claude Code, Codex, Cursor, OpenCode, Gemini CLI (+50 más) — lee los registros de sesión que ya tienes en disco.</b><br>
-Traspaso entre agentes &middot; sincronización SSH cifrada entre equipos &middot; <b>0</b> llamadas a LLM, <b>$0</b> costo de API &middot; SQLite FTS5 &middot; binario Go único.</p>
+Traspaso entre agentes &middot; sincronización SSH cifrada entre equipos &middot; <b>0</b> llamadas a LLM, <b>$0</b> costo de API &middot; índice invertido local &middot; binario Go único.</p>
 
 <!-- lang-switcher:start -->
 <p align="center"><a href="../../README.md">English</a> | <a href="README.zh.md">简体中文</a> | <a href="README.zh-TW.md">繁體中文</a> | <a href="README.ja.md">日本語</a> | <a href="README.ko.md">한국어</a> | Español | <a href="README.pt.md">Português</a> | <a href="README.fr.md">Français</a> | <a href="README.de.md">Deutsch</a> | <a href="README.ru.md">Русский</a> | <a href="README.tr.md">Türkçe</a> | <a href="README.hi.md">हिन्दी</a></p>
@@ -449,4 +449,4 @@ Reporta fallos en [GitHub Issues](https://github.com/vshulcz/deja-vu/issues) y p
 
 MIT © [Vladislav Shulcz](https://github.com/vshulcz)
 
-<!-- source-sha256: 97f1aedd31a732de -->
+<!-- source-sha256: 630348a86fdfafea -->

@@ -8,7 +8,7 @@ English | [简体中文](https://github.com/vshulcz/deja-vu/blob/main/extensions
 
 Part of **[★ vshulcz/deja-vu](https://github.com/vshulcz/deja-vu)** (**97.2% R@5** on LongMemEval-S) · [Website & live search](https://vshulcz.github.io/deja-vu/) · [Browser demo](https://vshulcz.github.io/deja-vu/view/) · [Benchmarks](https://vshulcz.github.io/deja-vu/guide/benchmarks.html) · [Compare](https://vshulcz.github.io/deja-vu/guide/compare.html)
 
-> Cross-agent session memory for Claude Code, Codex, Cursor, Gemini CLI, OpenClaw, Hermes, and fifty-four other coding agents in total — injected at the Magpie gateway with zero LLM dependencies.
+> Cross-agent session memory for Claude Code, Codex, Cursor, Gemini CLI, OpenClaw, Hermes and 49 more coding agents (55 total) — injected at the Magpie gateway with zero LLM dependencies.
 
 When you route multiple coding agents through a gateway, each client tracks only its own thread and loses context whenever you switch tools or start a fresh session. `@vshulcz/magpie-deja` recalls relevant prior sessions from your local `deja` BM25 index during [Magpie](https://github.com/yetone/magpie) gateway requests across OpenAI (`chat`, `responses`), Anthropic (`anthropic`), and Gemini (`gemini`) protocols.
 
@@ -20,7 +20,7 @@ When you route multiple coding agents through a gateway, each client tracks only
 magpie plugin add @vshulcz/magpie-deja
 ```
 
-`@vshulcz/magpie-deja` depends on `@vshulcz/deja-vu`, so installing the plugin brings the `deja` binary if you do not already have `deja` on `PATH` (via `brew install deja-vu` or `install.sh`). Run `deja index` once to index existing transcripts on disk, or run `deja install --auto` to also wire native MCP tools (`recall`, `fix`, `blame`, `how`, `orient`, `context`, `remember`, `handoff`) and lifecycle hooks across all 53 supported coding agents on this machine:
+`@vshulcz/magpie-deja` depends on `@vshulcz/deja-vu`, so installing the plugin brings the `deja` binary if you do not already have `deja` on `PATH` (via `brew install deja-vu` or `install.sh`). Run `deja index` once to index existing transcripts on disk, or run `deja install --auto` to also wire native MCP tools (`recall`, `fix`, `blame`, `how`, `orient`, `context`, `remember`, `handoff`) and lifecycle hooks across all 55 supported coding agents on this machine:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh | sh
@@ -55,13 +55,13 @@ Configure in Magpie's plugin options for `@vshulcz/magpie-deja`:
 
 | Recall | Tokens | Index & lookup |
 |---|---|---|
-| **97.2% R@5** on LongMemEval-S (88.9% hit@1, 470 questions) | **58% fewer tokens** (on repeated repo tasks) | **13.6 s** to index 19,195 sessions / **0.7 ms** lookup across 53 coding agents |
+| **97.2% R@5** on LongMemEval-S (88.9% hit@1, 470 questions) | **58% fewer tokens** (on repeated repo tasks) | **13.6 s** to index 19,195 sessions / **0.7 ms** lookup across 55 coding agents |
 
 ### How it compares
 
 | Tool | Existing history (day zero) | Needs LLM / key | MCP schema tax / turn | Build 19,195 sessions | Runtime footprint |
 | --- | --- | --- | --- | --- | --- |
-| **deja-vu** | **Yes** — 53 agents (`36/100` hit@5) | **No** (`$0`) | **477 tokens** (1 tool) | **13.6 s** (`97 ms` p50) | **18.6 MB** Go binary, no daemon |
+| **deja-vu** | **Yes** — 55 agents (`36/100` hit@5) | **No** (`$0`) | **477 tokens** (1 tool) | **13.6 s** (`97 ms` p50) | **18.6 MB** Go binary, no daemon |
 | [claude-mem](https://github.com/thedotmack/claude-mem) | No — starts empty (`0/100`) | Yes (model observer) | 2,307 tokens (15 tools) | — (forward-only) | Bun worker + SQLite + Chroma |
 | [MemPalace](https://github.com/MemPalace/mempalace) | Via `mine` (`20/100` hit@5) | Local embeddings | 8,183 tokens (45 tools) | ≈3 h (`2.6 s` p50) | 312 MB + 168 MB model + Chroma |
 | [agentmemory](https://github.com/rohitg00/agentmemory) | Claude JSONL import (`34/100`) | Optional (keyless BM25) | 745 tokens (7 tools) | 95 s (`145 ms` p50) | 689 MB npm + 28 MB engine, 4 ports |

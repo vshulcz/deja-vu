@@ -11,11 +11,25 @@
     <name>vshulcz</name>
   </author>
   <entry>
+    <title>Compare Claude Code, Codex and Cursor memory — deja-vu</title>
+    <id>https://vshulcz.github.io/deja-vu/guide/compare.html</id>
+    <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/compare.html"></link>
+    <updated>2026-12-22T00:00:00Z</updated>
+    <summary>Compare deja-vu (97.2% R@5 LongMemEval-S, 55 agents) against claude-mem, MemPalace, agentmemory, Mem0, Letta, MCP Memory, CASS, ctx, and agentsview.</summary>
+  </entry>
+  <entry>
     <title>How to delete FreeHand sessions — deja-vu</title>
     <id>https://vshulcz.github.io/deja-vu/guide/delete-freehand-sessions.html</id>
     <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/delete-freehand-sessions.html"></link>
     <updated>2026-12-22T00:00:00Z</updated>
     <summary>FreeHand stores each session under ~/.freehand/sessions/&lt;id&gt;/ and moves deleted ones to trash/. Remove one or all with freehand sessions rm and gc.</summary>
+  </entry>
+  <entry>
+    <title>Open-source Mem0 alternative for coding agents — deja-vu</title>
+    <id>https://vshulcz.github.io/deja-vu/guide/mem0-alternative.html</id>
+    <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/mem0-alternative.html"></link>
+    <updated>2026-12-22T00:00:00Z</updated>
+    <summary>Local session memory across Claude Code, Codex, Cursor and 50 other agents from existing transcripts, with no LLM key, cloud API, or Docker stack.</summary>
   </entry>
   <entry>
     <title>Add memory to FreeHand: every agent&#39;s sessions — deja-vu</title>
@@ -37,6 +51,13 @@
     <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/where-sessions-are-stored.html"></link>
     <updated>2026-12-22T00:00:00Z</updated>
     <summary>Exact macOS, Linux, and Windows transcript paths across 55 coding agents (~/.claude/projects, ~/.codex/sessions, Cursor state.vscdb) and how to search them.</summary>
+  </entry>
+  <entry>
+    <title>支持 Codex、Cursor、opencode 的 claude-mem 替代方案 — deja-vu</title>
+    <id>https://vshulcz.github.io/deja-vu/zh/guide/claude-mem-alternative.html</id>
+    <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/zh/guide/claude-mem-alternative.html"></link>
+    <updated>2026-12-22T00:00:00Z</updated>
+    <summary>无需模型、后台进程或登录账号：deja-vu 直接索引 Codex、Cursor、opencode 等 55 款工具磁盘上已有的会话，包括安装前的历史。</summary>
   </entry>
   <entry>
     <title>deja-vu — Local Memory for Claude Code, Codex &amp; Cursor</title>
@@ -114,13 +135,6 @@
     <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/harnesses.html"></link>
     <updated>2026-12-21T00:00:00Z</updated>
     <summary>The fifty-five coding agents deja indexes today, where each stores its history, and how to add a new one.</summary>
-  </entry>
-  <entry>
-    <title>Open-source Mem0 alternative for coding agents — deja-vu</title>
-    <id>https://vshulcz.github.io/deja-vu/guide/mem0-alternative.html</id>
-    <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/mem0-alternative.html"></link>
-    <updated>2026-12-21T00:00:00Z</updated>
-    <summary>Local session memory across Claude Code, Codex, Cursor and 50 other agents from existing transcripts, with no LLM key, cloud API, or Docker stack.</summary>
   </entry>
   <entry>
     <title>Add memory to aider: its read-only context — deja-vu</title>
@@ -275,19 +289,5 @@
     <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/memory-for-gemini.html"></link>
     <updated>2026-12-21T00:00:00Z</updated>
     <summary>How to give Gemini CLI recall over every coding agent&#39;s sessions on this machine — one extension install, and what the CLI install adds on top.</summary>
-  </entry>
-  <entry>
-    <title>Add memory to GigaCode CLI: every agent&#39;s sessions — deja-vu</title>
-    <id>https://vshulcz.github.io/deja-vu/guide/memory-for-gigacode.html</id>
-    <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/memory-for-gigacode.html"></link>
-    <updated>2026-12-21T00:00:00Z</updated>
-    <summary>Give GigaCode CLI recall over every coding agent&#39;s sessions on this machine — MCP server, hooks, and status line in ~/.gigacode/settings.json.</summary>
-  </entry>
-  <entry>
-    <title>Add memory to gjc: recall past sessions — deja-vu</title>
-    <id>https://vshulcz.github.io/deja-vu/guide/memory-for-gjc.html</id>
-    <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/memory-for-gjc.html"></link>
-    <updated>2026-12-21T00:00:00Z</updated>
-    <summary>gajae-code keeps a session log and can reopen one; nothing reads the others back. deja wires its extension, server, skill and command, and indexes every agent.</summary>
   </entry>
 </feed>

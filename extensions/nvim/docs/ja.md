@@ -5,7 +5,7 @@
 [English](../README.md) | [简体中文](zh.md) | 日本語 | [한국어](ko.md) | [Русский](ru.md)
 <!-- ext-lang-switcher:end -->
 
-**[deja-vu](https://github.com/vshulcz/deja-vu)** の一部（**< 1 ms** SQLite FTS5 検索 · インデックスサイズ **~4%** · 取込時 LLM トークン **0**）· [ドキュメント](https://vshulcz.github.io/deja-vu/) · [ブラウザデモ](https://vshulcz.github.io/deja-vu/view/) · [ベンチマーク](https://vshulcz.github.io/deja-vu/guide/benchmarks.html)
+**[deja-vu](https://github.com/vshulcz/deja-vu)** の一部（**< 1 ms** ローカル転置インデックス検索 · インデックスサイズ **~4%** · 取込時 LLM トークン **0**）· [ドキュメント](https://vshulcz.github.io/deja-vu/) · [ブラウザデモ](https://vshulcz.github.io/deja-vu/view/) · [ベンチマーク](https://vshulcz.github.io/deja-vu/guide/benchmarks.html)
 
 Claude Code、Codex CLI、Cursor、opencode、Gemini CLI など計 53 のコーディングエージェントの過去ログ検索、行単位 AI セッション blame、エラー修正手順の想起、エージェント間引き継ぎダイジェスト生成を Neovim から直接実行できます。
 
@@ -90,4 +90,4 @@ Neovim 内で `:checkhealth deja` を実行すると、バイナリの検出状�
 
 [deja-vu](https://github.com/vshulcz/deja-vu) の一部です。MIT。
 
-<!-- source-sha256: 45948b60b82da5ed -->
+<!-- source-sha256: 009b35139a4905f0 -->

@@ -6,7 +6,7 @@
 </p>
 
 <p align="center"><b>为 Claude Code、Codex、Cursor、OpenCode、Gemini CLI（+50 款）提供即用型本地记忆 — 直接读取磁盘上已有的会话日志。</b><br>
-跨智能体会话交接 &middot; 跨机器加密 SSH 同步 &middot; <b>0</b> 次 LLM 调用，<b>$0</b> API 费用 &middot; SQLite FTS5 &middot; 单文件 Go 二进制。</p>
+跨智能体会话交接 &middot; 跨机器加密 SSH 同步 &middot; <b>0</b> 次 LLM 调用，<b>$0</b> API 费用 &middot; 本地倒排索引 &middot; 单文件 Go 二进制。</p>
 
 <!-- lang-switcher:start -->
 <p align="center"><a href="../../README.md">English</a> | 简体中文 | <a href="README.zh-TW.md">繁體中文</a> | <a href="README.ja.md">日本語</a> | <a href="README.ko.md">한국어</a> | <a href="README.es.md">Español</a> | <a href="README.pt.md">Português</a> | <a href="README.fr.md">Français</a> | <a href="README.de.md">Deutsch</a> | <a href="README.ru.md">Русский</a> | <a href="README.tr.md">Türkçe</a> | <a href="README.hi.md">हिन्दी</a></p>
@@ -455,4 +455,4 @@ rm -rf ~/.cache/deja ~/.local/share/deja ~/.config/deja
 
 MIT © [Vladislav Shulcz](https://github.com/vshulcz)
 
-<!-- source-sha256: 97f1aedd31a732de -->
+<!-- source-sha256: 630348a86fdfafea -->

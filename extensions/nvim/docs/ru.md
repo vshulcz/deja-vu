@@ -5,7 +5,7 @@
 [English](../README.md) | [简体中文](zh.md) | [日本語](ja.md) | [한국어](ko.md) | Русский
 <!-- ext-lang-switcher:end -->
 
-Часть **[deja-vu](https://github.com/vshulcz/deja-vu)** (**< 1 мс** поиск в SQLite FTS5 · **~4%** размер индекса · **0** LLM-токенов на индексацию) · [Документация](https://vshulcz.github.io/deja-vu/) · [Демо в браузере](https://vshulcz.github.io/deja-vu/view/) · [Бенчмарки](https://vshulcz.github.io/deja-vu/guide/benchmarks.html)
+Часть **[deja-vu](https://github.com/vshulcz/deja-vu)** (**< 1 мс** поиск по локальному инвертированному индексу · **~4%** размер индекса · **0** LLM-токенов на индексацию) · [Документация](https://vshulcz.github.io/deja-vu/) · [Демо в браузере](https://vshulcz.github.io/deja-vu/view/) · [Бенчмарки](https://vshulcz.github.io/deja-vu/guide/benchmarks.html)
 
 Ищите по прошлым сессиям кодинг-агентов, запускайте построчный AI-blame, находите решения старых ошибок и формируйте сводки передачи контекста для Claude Code, Codex CLI, Cursor, opencode, Gemini CLI и ещё 48 инструментов прямо из Neovim.
 
@@ -90,4 +90,4 @@ sections = {
 
 Часть [deja-vu](https://github.com/vshulcz/deja-vu). Лицензия MIT.
 
-<!-- source-sha256: 45948b60b82da5ed -->
+<!-- source-sha256: 009b35139a4905f0 -->

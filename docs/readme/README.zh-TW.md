@@ -6,7 +6,7 @@
 </p>
 
 <p align="center"><b>為 Claude Code、Codex、Cursor、OpenCode、Gemini CLI（+50 款）提供即裝即用的本機記憶 — 直接讀取磁碟上既有的工作階段紀錄。</b><br>
-跨代理工作階段交接 &middot; 跨機器加密 SSH 同步 &middot; <b>0</b> 次 LLM 呼叫、<b>$0</b> API 成本 &middot; SQLite FTS5 &middot; 單一 Go 執行檔。</p>
+跨代理工作階段交接 &middot; 跨機器加密 SSH 同步 &middot; <b>0</b> 次 LLM 呼叫、<b>$0</b> API 成本 &middot; 本機倒排索引 &middot; 單一 Go 執行檔。</p>
 
 <!-- lang-switcher:start -->
 <p align="center"><a href="../../README.md">English</a> | <a href="README.zh.md">简体中文</a> | 繁體中文 | <a href="README.ja.md">日本語</a> | <a href="README.ko.md">한국어</a> | <a href="README.es.md">Español</a> | <a href="README.pt.md">Português</a> | <a href="README.fr.md">Français</a> | <a href="README.de.md">Deutsch</a> | <a href="README.ru.md">Русский</a> | <a href="README.tr.md">Türkçe</a> | <a href="README.hi.md">हिन्दी</a></p>
@@ -449,4 +449,4 @@ rm -rf ~/.cache/deja ~/.local/share/deja ~/.config/deja
 
 MIT © [Vladislav Shulcz](https://github.com/vshulcz)
 
-<!-- source-sha256: 97f1aedd31a732de -->
+<!-- source-sha256: 630348a86fdfafea -->

@@ -5,7 +5,7 @@
 [English](../README.md) | [简体中文](zh.md) | [日本語](ja.md) | 한국어 | [Русский](ru.md)
 <!-- ext-lang-switcher:end -->
 
-**[deja-vu](https://github.com/vshulcz/deja-vu)** 확장 (**< 1 ms** SQLite FTS5 검색 · **~4%** 인덱스 크기 · 수집 시 LLM 토큰 **0**) · [문서](https://vshulcz.github.io/deja-vu/) · [브라우저 데모](https://vshulcz.github.io/deja-vu/view/) · [벤치마크](https://vshulcz.github.io/deja-vu/guide/benchmarks.html)
+**[deja-vu](https://github.com/vshulcz/deja-vu)** 확장 (**< 1 ms** 로컬 역인덱스 검색 · **~4%** 인덱스 크기 · 수집 시 LLM 토큰 **0**) · [문서](https://vshulcz.github.io/deja-vu/) · [브라우저 데모](https://vshulcz.github.io/deja-vu/view/) · [벤치마크](https://vshulcz.github.io/deja-vu/guide/benchmarks.html)
 
 Neovim 안에서 Claude Code, Codex CLI, Cursor, opencode, Gemini CLI 및 48개 추가 하네스의 과거 코딩 에이전트 기록을 검색하고, 줄 단위 AI 세션 Blame을 실행하며, 오류 해결 내역을 찾고 에이전트 간 핸드오프 요약을 생성하세요.
 
@@ -90,4 +90,4 @@ Neovim에서 `:checkhealth deja`를 실행하면 바이너리 탐색과 활성 �
 
 [deja-vu](https://github.com/vshulcz/deja-vu)의 일부입니다. MIT.
 
-<!-- source-sha256: 45948b60b82da5ed -->
+<!-- source-sha256: 009b35139a4905f0 -->

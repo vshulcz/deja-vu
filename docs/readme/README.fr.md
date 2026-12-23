@@ -6,7 +6,7 @@
 </p>
 
 <p align="center"><b>Mémoire locale immédiate pour Claude Code, Codex, Cursor, OpenCode, Gemini CLI (+50 autres) — lit les journaux de session déjà présents sur votre disque.</b><br>
-Relais entre agents &middot; synchronisation SSH chiffrée entre machines &middot; <b>0</b> appel LLM, <b>$0</b> coût API &middot; SQLite FTS5 &middot; binaire Go unique.</p>
+Relais entre agents &middot; synchronisation SSH chiffrée entre machines &middot; <b>0</b> appel LLM, <b>$0</b> coût API &middot; index inversé local &middot; binaire Go unique.</p>
 
 <!-- lang-switcher:start -->
 <p align="center"><a href="../../README.md">English</a> | <a href="README.zh.md">简体中文</a> | <a href="README.zh-TW.md">繁體中文</a> | <a href="README.ja.md">日本語</a> | <a href="README.ko.md">한국어</a> | <a href="README.es.md">Español</a> | <a href="README.pt.md">Português</a> | Français | <a href="README.de.md">Deutsch</a> | <a href="README.ru.md">Русский</a> | <a href="README.tr.md">Türkçe</a> | <a href="README.hi.md">हिन्दी</a></p>
@@ -449,4 +449,4 @@ Signalez les bugs dans [GitHub Issues](https://github.com/vshulcz/deja-vu/issues
 
 MIT © [Vladislav Shulcz](https://github.com/vshulcz)
 
-<!-- source-sha256: 97f1aedd31a732de -->
+<!-- source-sha256: 630348a86fdfafea -->

@@ -50,6 +50,12 @@
     "@vshulcz/deja-vu": "^0.26.2"
   },
   "magpie": {
+    "name": "deja-vu",
+    "icon": "https://raw.githubusercontent.com/vshulcz/deja-vu/main/assets/icon-400.png",
+    "summary": {
+      "en": "Cross-agent local session memory for 55 coding agents (Claude Code, Codex, Cursor, OpenCode, Hermes) with zero LLM calls.",
+      "zh": "为 55 款编程智能体（Claude Code、Codex、Cursor、OpenCode、Hermes 等）提供跨工具本地会话记忆，零 LLM 调用。"
+    },
     "hooks": "./deja.hooks.mjs",
     "options": {
       "requestTimeoutMs": 800,
