@@ -183,7 +183,7 @@ func TestMCPSharedInitializeRegistersRepoAndClearsStaleCwd(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, code, msg := handleMCP(dir, rpcRequest{Method: "initialize", Params: withCwd, Scope: mcpSessionScope{sess}}); code != 0 {
+	if _, code, msg := handleMCP(dir, rpcRequest{Method: "initialize", Params: withCwd, Scope: mcpSessionScope{sess: sess}}); code != 0 {
 		t.Fatalf("initialize with dejaCwd failed: %d %s", code, msg)
 	}
 	if got := mcpWorkingDirFor(sess); got != filepath.Clean(repo) {
@@ -195,7 +195,7 @@ func TestMCPSharedInitializeRegistersRepoAndClearsStaleCwd(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, code, msg := handleMCP(dir, rpcRequest{Method: "initialize", Params: withoutCwd, Scope: mcpSessionScope{sess}}); code != 0 {
+	if _, code, msg := handleMCP(dir, rpcRequest{Method: "initialize", Params: withoutCwd, Scope: mcpSessionScope{sess: sess}}); code != 0 {
 		t.Fatalf("re-initialize without dejaCwd failed: %d %s", code, msg)
 	}
 	if got := mcpWorkingDirFor(sess); got != "" {

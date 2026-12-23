@@ -47,11 +47,10 @@ func collectBriefFromCoord(dir, parentID string) (map[string]int64, map[string]i
 		return edits, reads, "", 0
 	}
 	now := coordNow()
-	release := holdCoordLock(dir)
+	tx, release := openCoordTx(dir)
 	defer release()
 
-	st := loadCoordState(dir)
-	pruneCoordState(&st, now)
+	st := tx.LoadPruned(now)
 	sess := st.Sessions[parentID]
 	if sess == nil {
 		return edits, reads, "", 0
@@ -423,18 +422,17 @@ func coordSubagentBriefForSpawn(dir string, input toolHookInput, raw []byte) str
 	nowUnix := now.UTC().Unix()
 	key := coordSubagentBriefKey(data)
 
-	release := holdCoordLock(dir)
+	tx, release := openCoordTx(dir)
 	defer release()
 
-	st := loadCoordState(dir)
-	pruneCoordState(&st, now)
+	st := tx.LoadPruned(now)
 	sess := ensureCoordSession(&st, view.SessionID, nowUnix)
 	if wt, _ := resolveCoordGitWorktree(cwd); wt != "" {
 		sess.Worktree = wt
 	}
 	sess.LastSpawnBriefKey = key
 	sess.LastSpawnBriefAt = nowUnix
-	saveCoordState(dir, st)
+	tx.Save(st)
 
 	return brief
 }
@@ -450,17 +448,19 @@ func coordLinkParent(dir, childID, parentID, cwd string) {
 	now := coordNow()
 	nowUnix := now.UTC().Unix()
 
-	release := holdCoordLock(dir)
+	tx, release := openCoordTx(dir)
 	defer release()
+	if !tx.Owned() {
+		return
+	}
 
-	st := loadCoordState(dir)
-	pruneCoordState(&st, now)
+	st := tx.LoadPruned(now)
 	child := ensureCoordSession(&st, childID, nowUnix)
 	child.ParentID = parentID
 	if wt, _ := resolveCoordGitWorktree(cwd); wt != "" {
 		child.Worktree = wt
 	}
-	saveCoordState(dir, st)
+	tx.Save(st)
 }
 
 func coordParentWorkedSince(parent *coordSession, sinceUnix int64) bool {
@@ -501,11 +501,10 @@ func coordSubagentBriefForStart(dir, childID, parentID, parentTranscript, cwd st
 	now := coordNow()
 	nowUnix := now.UTC().Unix()
 
-	release := holdCoordLock(dir)
+	tx, release := openCoordTx(dir)
 	defer release()
 
-	st := loadCoordState(dir)
-	pruneCoordState(&st, now)
+	st := tx.LoadPruned(now)
 
 	child := st.Sessions[childID]
 	if child != nil && child.BriefedAt > 0 {
@@ -518,7 +517,7 @@ func coordSubagentBriefForStart(dir, childID, parentID, parentTranscript, cwd st
 			childSess := ensureCoordSession(&st, childID, nowUnix)
 			childSess.ParentID = parentID
 			childSess.BriefedAt = nowUnix
-			saveCoordState(dir, st)
+			tx.Save(st)
 			return ""
 		}
 	}
@@ -529,7 +528,7 @@ func coordSubagentBriefForStart(dir, childID, parentID, parentTranscript, cwd st
 		childSess.Worktree = wt
 	}
 	childSess.BriefedAt = nowUnix
-	saveCoordState(dir, st)
+	tx.Save(st)
 
 	return brief
 }
@@ -601,11 +600,13 @@ func coordRecordAntigravitySteps(dir, workspace, conversationID string, steps []
 	now := coordNow()
 	nowUnix := now.UTC().Unix()
 
-	release := holdCoordLock(dir)
+	tx, release := openCoordTx(dir)
 	defer release()
+	if !tx.Owned() {
+		return
+	}
 
-	st := loadCoordState(dir)
-	pruneCoordState(&st, now)
+	st := tx.LoadPruned(now)
 	sess := ensureCoordSession(&st, conversationID, nowUnix)
 	if wt != "" {
 		sess.Worktree = wt
@@ -631,5 +632,5 @@ func coordRecordAntigravitySteps(dir, workspace, conversationID string, steps []
 		sess.VerifyAt = nowUnix
 	}
 	pruneCoordState(&st, now)
-	saveCoordState(dir, st)
+	tx.Save(st)
 }

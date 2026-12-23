@@ -219,7 +219,7 @@ Referência: [comandos CLI](https://vshulcz.github.io/deja-vu/guide/commands.htm
 
 | Ferramenta | Argumentos | O que retorna |
 | --- | --- | --- |
-| `deja` | `mode`, `q`, `scope?`, `kind?`, `topic?`, `body?`, `harness?`, `project?`, `since?`, `limit?` | Resposta compacta específica do modo. |
+| `deja` | `mode`, `q`, `scope?`, `kind?`, `topic?`, `body?`, `harness?`, `project?`, `since?`, `limit?`, `offset?` | Resposta compacta específica do modo. |
 
 | Modo | `q` | Args opcionais | O que retorna |
 | --- | --- | --- | --- |
@@ -450,4 +450,4 @@ Abra bugs em [GitHub Issues](https://github.com/vshulcz/deja-vu/issues) e relate
 
 MIT © [Vladislav Shulcz](https://github.com/vshulcz)
 
-<!-- source-sha256: 62ff784e4fa1d252 -->
+<!-- source-sha256: 97f1aedd31a732de -->

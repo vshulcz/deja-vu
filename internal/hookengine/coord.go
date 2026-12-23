@@ -114,7 +114,7 @@ func (cs *CoordStore) LoadState() CoordState {
 
 // SaveState atomically persists st to .coord without acquiring the store lock.
 func (cs *CoordStore) SaveState(st CoordState) {
-	(&CoordTx{store: cs}).Save(st)
+	(&CoordTx{store: cs, owned: true}).Save(st)
 }
 
 // Lock acquires the in-process mutex and bounded cross-process advisory lock
@@ -139,7 +139,7 @@ func (cs *CoordStore) Lock() (tx *CoordTx, release func()) {
 		time.Sleep(2 * time.Millisecond)
 	}
 	var once sync.Once
-	return &CoordTx{store: cs}, func() {
+	return &CoordTx{store: cs, owned: advRelease != nil}, func() {
 		once.Do(func() {
 			if advRelease != nil {
 				advRelease()
@@ -221,6 +221,12 @@ func (cs *CoordStore) FailStreak(now time.Time, streakKey string) int {
 // CoordTx operates on .coord inside an active Lock() transaction.
 type CoordTx struct {
 	store *CoordStore
+	owned bool
+}
+
+// Owned reports whether the transaction holds the cross-process advisory lock.
+func (tx *CoordTx) Owned() bool {
+	return tx != nil && tx.owned
 }
 
 // Load reads and parses the current .coord state, falling back to an empty
@@ -261,7 +267,7 @@ func (tx *CoordTx) LoadPruned(now time.Time) CoordState {
 
 // Save atomically persists st to .coord using CoordStateVersion.
 func (tx *CoordTx) Save(st CoordState) {
-	if tx == nil || tx.store == nil || tx.store.path == "" {
+	if tx == nil || !tx.owned || tx.store == nil || tx.store.path == "" {
 		return
 	}
 	st.Version = CoordStateVersion

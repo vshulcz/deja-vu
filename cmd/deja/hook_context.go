@@ -737,6 +737,9 @@ func runHookContextWith(dir string, stdin io.Reader, stdout io.Writer, plain, on
 		if seenSnap.Injected(onceDigestKey(input.SessionID))[onceDigestMarker] {
 			return nil
 		}
+		if strings.TrimSpace(dir) != "" && !seenTx.Owned() {
+			return nil
+		}
 		if strings.TrimSpace(input.SessionID) != "" {
 			seenTx.RecordIDs(onceDigestKey(input.SessionID), onceDigestMarker)
 		}

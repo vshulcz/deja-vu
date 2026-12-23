@@ -24,6 +24,7 @@ type mcpTeamAlertState struct {
 var (
 	mcpClient            atomic.Value
 	mcpGoroutineSessions sync.Map // uint64 gid -> *mcpClientSession
+	mcpGoroutineCWDs     sync.Map // uint64 gid -> string
 	mcpDefaultTeamAlert  mcpTeamAlertState
 )
 
@@ -199,6 +200,37 @@ func currentMCPClientSession() *mcpClientSession {
 	}
 	sess, _ := v.(*mcpClientSession)
 	return sess
+}
+
+func withMCPWorkingDir(cwd string, fn func()) {
+	gid := currentGoroutineID()
+	if gid == 0 {
+		fn()
+		return
+	}
+	prev, had := mcpGoroutineCWDs.Load(gid)
+	mcpGoroutineCWDs.Store(gid, cwd)
+	defer func() {
+		if had {
+			mcpGoroutineCWDs.Store(gid, prev)
+		} else {
+			mcpGoroutineCWDs.Delete(gid)
+		}
+	}()
+	fn()
+}
+
+func currentMCPWorkingDir() (string, bool) {
+	gid := currentGoroutineID()
+	if gid == 0 {
+		return "", false
+	}
+	v, ok := mcpGoroutineCWDs.Load(gid)
+	if !ok {
+		return "", false
+	}
+	cwd, _ := v.(string)
+	return cwd, true
 }
 
 func setMCPClient(name string) {

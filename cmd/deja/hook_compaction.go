@@ -277,7 +277,7 @@ func catchUpCompactionWith(dir string, input precompactHookInput, read func() (s
 	seenKey, seen := onceDigestKey("compaction-seen:"+input.SessionID), "compaction-seen:"+shortHash(transcript.Fingerprint)
 	seenTx, releaseSeenLock, _ := openHookseenTx(dir)
 	defer releaseSeenLock()
-	if seenTx.Load().Injected(seenKey)[seen] {
+	if (strings.TrimSpace(dir) != "" && !seenTx.Owned()) || seenTx.Load().Injected(seenKey)[seen] {
 		return
 	}
 	workspace := compactionWorkspace(hookProjectPath(input.CWD, input.WorkspaceRoots))
@@ -635,6 +635,9 @@ func emitCompactionRecovery(dir, sessionID, cwd, event string, shape hookToolSha
 }
 
 func emitCompactionRecoveryLocked(seenTx *hookengine.SeenTx, dir, sessionID, cwd, event string, shape hookToolShape, stdout io.Writer) (bool, error) {
+	if strings.TrimSpace(dir) != "" && seenTx != nil && !seenTx.Owned() {
+		return false, nil
+	}
 	state, packet := compactionRecovery(dir, sessionID, cwd)
 	if packet == "" {
 		return false, nil

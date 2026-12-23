@@ -2640,6 +2640,105 @@ func TestMCPPostToolHandoffSuppressesTUIDisplayForQwenAndGemini(t *testing.T) {
 	}
 }
 
+func TestMCPPostToolScopingAndOffsetSchema(t *testing.T) {
+	dir := t.TempDir()
+	home := t.TempDir()
+	setTestHome(t, home)
+	t.Cleanup(func() { setMCPClient("") })
+	if _, err := installQwenAuto("/bin/deja", false); err != nil {
+		t.Fatal(err)
+	}
+
+	if !stageMCPToolResult(dir, "qwen-code-mcp-client", "deja", json.RawMessage(`{"mode":"recall","query":"ALPHA"}`), "<deja-recall>alpha</deja-recall>") {
+		t.Fatal("failed to stage ALPHA entry")
+	}
+
+	// PreToolUse / BeforeTool must never consume staged entries.
+	for _, ev := range []string{"PreToolUse", "BeforeTool"} {
+		payload := `{"session_id":"s1","hook_event_name":"` + ev + `","tool_name":"mcp__deja__deja","tool_input":{"mode":"recall","query":"ALPHA"}}`
+		var out bytes.Buffer
+		if err := runHookTool(dir, strings.NewReader(payload), &out); err != nil {
+			t.Fatal(err)
+		}
+		if out.Len() != 0 {
+			t.Fatalf("%s unexpectedly consumed staged output: %q", ev, out.String())
+		}
+	}
+
+	// Mismatched PostToolUse args or tool must return empty without stealing entries[0].
+	for _, payload := range []string{
+		`{"session_id":"s1","hook_event_name":"PostToolUse","tool_name":"mcp__deja__deja","tool_input":{"mode":"recall","query":"OTHER"}}`,
+		`{"session_id":"s1","hook_event_name":"PostToolUse","tool_name":"mcp__deja__other","tool_input":{"mode":"recall","query":"ALPHA"}}`,
+	} {
+		var out bytes.Buffer
+		if err := runHookTool(dir, strings.NewReader(payload), &out); err != nil {
+			t.Fatal(err)
+		}
+		if out.Len() != 0 {
+			t.Fatalf("mismatched PostToolUse stole staged entry: %q", out.String())
+		}
+	}
+
+	// Matching PostToolUse delivers once and leaves nothing behind.
+	matchPayload := `{"session_id":"s1","hook_event_name":"PostToolUse","tool_name":"mcp__deja__deja","tool_input":{"mode":"recall","query":"ALPHA"}}`
+	var out bytes.Buffer
+	if err := runHookTool(dir, strings.NewReader(matchPayload), &out); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "alpha") {
+		t.Fatalf("matching PostToolUse did not return alpha: %q", out.String())
+	}
+	out.Reset()
+	if err := runHookTool(dir, strings.NewReader(matchPayload), &out); err != nil {
+		t.Fatal(err)
+	}
+	if out.Len() != 0 {
+		t.Fatalf("matching PostToolUse delivered twice: %q", out.String())
+	}
+
+	// Two explicit-cwd entries with identical args match only their own cwd.
+	dirA := t.TempDir()
+	dirB := t.TempDir()
+	sessA := newMCPClientSession("stage-a")
+	sessB := newMCPClientSession("stage-b")
+	withMCPClientSession(sessA, func() {
+		setMCPWorkingDir(dirA)
+		if !stageMCPToolResult(dir, "qwen-code-mcp-client", "deja", json.RawMessage(`{"mode":"recall","query":"SAME"}`), "<deja-recall>fromA</deja-recall>") {
+			t.Fatal("failed to stage fromA")
+		}
+	})
+	withMCPClientSession(sessB, func() {
+		setMCPWorkingDir(dirB)
+		if !stageMCPToolResult(dir, "qwen-code-mcp-client", "deja", json.RawMessage(`{"mode":"recall","query":"SAME"}`), "<deja-recall>fromB</deja-recall>") {
+			t.Fatal("failed to stage fromB")
+		}
+	})
+	popB := `{"session_id":"s2","cwd":` + jsonString(dirB) + `,"hook_event_name":"PostToolUse","tool_name":"mcp__deja__deja","tool_input":{"mode":"recall","query":"SAME"}}`
+	out.Reset()
+	if err := runHookTool(dir, strings.NewReader(popB), &out); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "fromB") || strings.Contains(out.String(), "fromA") {
+		t.Fatalf("dirB PostToolUse got %q, want fromB", out.String())
+	}
+	popA := `{"session_id":"s1","cwd":` + jsonString(dirA) + `,"hook_event_name":"PostToolUse","tool_name":"mcp__deja__deja","tool_input":{"mode":"recall","query":"SAME"}}`
+	out.Reset()
+	if err := runHookTool(dir, strings.NewReader(popA), &out); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "fromA") {
+		t.Fatalf("dirA PostToolUse got %q, want fromA", out.String())
+	}
+
+	// dejaTool() declares offset as a number.
+	schema, _ := dejaTool()["inputSchema"].(map[string]any)
+	props, _ := schema["properties"].(map[string]any)
+	offsetProp, _ := props["offset"].(map[string]any)
+	if offsetProp["type"] != "number" {
+		t.Fatalf("dejaTool offset property = %#v, want type number", offsetProp)
+	}
+}
+
 func TestQwenReinstallUpgradesPostToolUseMatcherForMCP(t *testing.T) {
 	home := t.TempDir()
 	setTestHome(t, home)

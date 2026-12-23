@@ -330,6 +330,7 @@ func (l *Ledger) Lock() (tx *SeenTx, release func(), contended bool) {
 	if inProcContended {
 		mu.Lock()
 	}
+	_ = atomicfile.MkdirSharedAll(filepath.Dir(l.lockPath))
 	advRelease, ok, busy := atomicfile.TakeAdvisoryLock(l.lockPath, false)
 	if !ok && busy {
 		inProcContended = true
@@ -338,8 +339,9 @@ func (l *Ledger) Lock() (tx *SeenTx, release func(), contended bool) {
 			advRelease, ok, busy = atomicfile.TakeAdvisoryLock(l.lockPath, false)
 		}
 	}
+	contended = inProcContended || !ok
 	var once sync.Once
-	tx = &SeenTx{ledger: l}
+	tx = &SeenTx{ledger: l, owned: ok}
 	release = func() {
 		once.Do(func() {
 			if advRelease != nil {
@@ -348,7 +350,7 @@ func (l *Ledger) Lock() (tx *SeenTx, release func(), contended bool) {
 			mu.Unlock()
 		})
 	}
-	return tx, release, inProcContended
+	return tx, release, contended
 }
 
 // Read returns a snapshot of the ledger lines, or nil when unreadable.
@@ -420,6 +422,12 @@ func (l *Ledger) ForgetCheckpoint(conversationID, marker string) bool {
 // SeenTx operates on the ledger inside an active Lock() transaction.
 type SeenTx struct {
 	ledger *Ledger
+	owned  bool
+}
+
+// Owned reports whether the transaction holds the cross-process advisory lock.
+func (tx *SeenTx) Owned() bool {
+	return tx != nil && tx.owned
 }
 
 // Load reads the current ledger snapshot under the active transaction.
@@ -445,14 +453,14 @@ func (tx *SeenTx) RecordForProject(sid, project string, ids ...string) {
 	tx.appendRecords(sid, stamp, project, ids)
 }
 
-func (tx *SeenTx) appendRecords(sid, stamp, project string, ids []string) {
-	if tx == nil || tx.ledger == nil || tx.ledger.path == "" || sid == "" {
-		return
+func (tx *SeenTx) appendRecords(sid, stamp, project string, ids []string) bool {
+	if tx == nil || !tx.owned || tx.ledger == nil || tx.ledger.path == "" || sid == "" {
+		return false
 	}
 	p := tx.ledger.path
 	dek, err := ledgerDEK(p)
 	if err != nil {
-		return
+		return false
 	}
 	if len(dek) == 32 {
 		defer clear(dek)
@@ -464,7 +472,7 @@ func (tx *SeenTx) appendRecords(sid, stamp, project string, ids []string) {
 	}
 	f, err := atomicfile.OpenSharedFile(p, os.O_CREATE|os.O_RDWR|os.O_APPEND, 0o600)
 	if err != nil {
-		return
+		return false
 	}
 	defer f.Close()
 	if atomicfile.EndsMidLine(f) {
@@ -488,16 +496,18 @@ func (tx *SeenTx) appendRecords(sid, stamp, project string, ids []string) {
 				lineBuf.WriteString(project)
 			}
 		}
-		encoded, err := encodeLedgerLine(dek, lineBuf.String())
-		if err != nil {
-			return
+		encoded, encErr := encodeLedgerLine(dek, lineBuf.String())
+		if encErr != nil {
+			return false
 		}
 		buf.WriteString(encoded)
 		buf.WriteByte('\n')
 	}
-	if buf.Len() > 0 {
-		_, _ = f.WriteString(buf.String())
+	if buf.Len() == 0 {
+		return false
 	}
+	_, err = f.WriteString(buf.String())
+	return err == nil
 }
 
 // ForgetSessions removes rows for each non-empty session identifier (plus its
@@ -510,7 +520,7 @@ func (tx *SeenTx) ForgetSessions(sids ...string) {
 // ClaimOnce checks under the active lock whether token is already recorded for
 // key, recording it if absent.
 func (tx *SeenTx) ClaimOnce(key, token string) bool {
-	if tx == nil || tx.ledger == nil || tx.ledger.path == "" {
+	if tx == nil || !tx.owned || tx.ledger == nil || tx.ledger.path == "" {
 		return false
 	}
 	if strings.TrimSpace(key) == "" || !IsSeenField(token) {
@@ -519,14 +529,13 @@ func (tx *SeenTx) ClaimOnce(key, token string) bool {
 	if tx.Load().Injected(key)[token] {
 		return false
 	}
-	tx.RecordIDs(key, token)
-	return true
+	return tx.appendRecords(key, "", "", []string{token})
 }
 
 // ForgetCheckpoint records an idempotent compaction marker for conversationID
 // and clears its prior prompt/digest/start rows in a single atomic rewrite.
 func (tx *SeenTx) ForgetCheckpoint(conversationID, marker string) bool {
-	if tx == nil || tx.ledger == nil || tx.ledger.path == "" {
+	if tx == nil || !tx.owned || tx.ledger == nil || tx.ledger.path == "" {
 		return false
 	}
 	if strings.TrimSpace(conversationID) == "" || strings.TrimSpace(marker) == "" {
@@ -538,18 +547,17 @@ func (tx *SeenTx) ForgetCheckpoint(conversationID, marker string) bool {
 		return false
 	}
 	checkpointLine := SeenKey(key) + " " + token
-	tx.rewriteOmitting([]string{conversationID, AgyDigestKey(conversationID)}, []string{checkpointLine})
-	return true
+	return tx.rewriteOmitting([]string{conversationID, AgyDigestKey(conversationID)}, []string{checkpointLine})
 }
 
-func (tx *SeenTx) rewriteOmitting(sids, appendLines []string) {
-	if tx == nil || tx.ledger == nil || tx.ledger.path == "" {
-		return
+func (tx *SeenTx) rewriteOmitting(sids, appendLines []string) bool {
+	if tx == nil || !tx.owned || tx.ledger == nil || tx.ledger.path == "" {
+		return false
 	}
 	p := tx.ledger.path
 	dek, err := ledgerDEK(p)
 	if err != nil {
-		return
+		return false
 	}
 	if len(dek) == 32 {
 		defer clear(dek)
@@ -567,7 +575,7 @@ func (tx *SeenTx) rewriteOmitting(sids, appendLines []string) {
 		}
 	}
 	if len(keys) == 0 && len(appendLines) == 0 {
-		return
+		return false
 	}
 	sealAll := func(lines []string) ([]string, error) {
 		if len(dek) == 0 || len(lines) == 0 {
@@ -587,14 +595,14 @@ func (tx *SeenTx) rewriteOmitting(sids, appendLines []string) {
 	if err != nil {
 		if os.IsNotExist(err) && len(appendLines) > 0 {
 			if sealed, serr := sealAll(appendLines); serr == nil {
-				_ = atomicfile.Write(p, []byte(strings.Join(sealed, "\n")+"\n"), 0o600)
+				return atomicfile.Write(p, []byte(strings.Join(sealed, "\n")+"\n"), 0o600) == nil
 			}
 		}
-		return
+		return false
 	}
 	entries, ok := decodeLedgerEntries(dek, b)
 	if !ok {
-		return
+		return false
 	}
 	var kept []string
 	for _, e := range entries {
@@ -605,14 +613,14 @@ func (tx *SeenTx) rewriteOmitting(sids, appendLines []string) {
 	}
 	sealedAppend, serr := sealAll(appendLines)
 	if serr != nil {
-		return
+		return false
 	}
 	kept = append(kept, sealedAppend...)
 	out := ""
 	if len(kept) > 0 {
 		out = strings.Join(kept, "\n") + "\n"
 	}
-	_ = atomicfile.Write(p, []byte(out), 0o600)
+	return atomicfile.Write(p, []byte(out), 0o600) == nil
 }
 
 // RotateFile shrinks the ledger at path to sid's lines, compaction delivery

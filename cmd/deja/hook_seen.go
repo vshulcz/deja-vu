@@ -54,15 +54,6 @@ func openHookseenTx(dir string) (*hookengine.SeenTx, func(), bool) {
 	return hookengine.NewLedger(dir).Lock()
 }
 
-// holdHookseenLock serializes concurrent hook invocations against the same
-// index so two hooks spawned in the same millisecond do not both read an
-// un-injected state and emit duplicate blocks (#5930). contended reports
-// whether another hook process held the lock when this caller arrived.
-func holdHookseenLock(dir string) (func(), bool) {
-	_, release, contended := hookengine.NewLedger(dir).Lock()
-	return release, contended
-}
-
 func loadSeen(dir string) seenLines {
 	return seenLines(hookengine.NewLedger(dir).Read())
 }

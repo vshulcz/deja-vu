@@ -48,9 +48,8 @@ func coordPath(dir string) string {
 	return dir + hookengine.CoordFile
 }
 
-func holdCoordLock(dir string) func() {
-	_, release := hookengine.NewCoordStore(dir).Lock()
-	return release
+func openCoordTx(dir string) (*hookengine.CoordTx, func()) {
+	return hookengine.NewCoordStore(dir).Lock()
 }
 
 func loadCoordState(dir string) coordState {
@@ -538,10 +537,9 @@ func coordHandleToolFile(dir, cwd string, input toolHookInput, raw []byte) strin
 	now := coordNow()
 	nowUnix := now.UTC().Unix()
 
-	release := holdCoordLock(dir)
+	tx, release := openCoordTx(dir)
 
-	st := loadCoordState(dir)
-	pruneCoordState(&st, now)
+	st := tx.LoadPruned(now)
 
 	selfParent := view.ParentSessionID
 	if existing := st.Sessions[view.SessionID]; existing != nil && selfParent == "" {
@@ -621,7 +619,7 @@ func coordHandleToolFile(dir, cwd string, input toolHookInput, raw []byte) strin
 		}
 	}
 	pruneCoordState(&st, now)
-	saveCoordState(dir, st)
+	tx.Save(st)
 	release()
 
 	for _, n := range thrashNotices {
@@ -963,11 +961,10 @@ func coordCheckMutatingGit(dir, cwd string, input toolHookInput, raw []byte) str
 	now := coordNow()
 	nowUnix := now.UTC().Unix()
 
-	release := holdCoordLock(dir)
+	tx, release := openCoordTx(dir)
 	defer release()
 
-	st := loadCoordState(dir)
-	pruneCoordState(&st, now)
+	st := tx.LoadPruned(now)
 	var warnings []string
 
 	wtLabel := ""
@@ -1041,7 +1038,7 @@ func coordCheckMutatingGit(dir, cwd string, input toolHookInput, raw []byte) str
 	}
 
 	if len(warnings) > 0 {
-		saveCoordState(dir, st)
+		tx.Save(st)
 	}
 	if len(warnings) == 0 {
 		return ""
@@ -1063,11 +1060,13 @@ func coordRecordPreCommand(dir, cwd string, input toolHookInput, raw []byte) {
 	now := coordNow()
 	nowUnix := now.UTC().Unix()
 
-	release := holdCoordLock(dir)
+	tx, release := openCoordTx(dir)
 	defer release()
+	if !tx.Owned() {
+		return
+	}
 
-	st := loadCoordState(dir)
-	pruneCoordState(&st, now)
+	st := tx.LoadPruned(now)
 	sess := ensureCoordSession(&st, view.SessionID, nowUnix)
 	if view.ParentSessionID != "" && sess.ParentID == "" {
 		sess.ParentID = view.ParentSessionID
@@ -1078,7 +1077,7 @@ func coordRecordPreCommand(dir, cwd string, input toolHookInput, raw []byte) {
 	if wt != "" {
 		sess.Worktree = wt
 	}
-	saveCoordState(dir, st)
+	tx.Save(st)
 }
 
 func isCoordVerifyCommand(cmd string) bool {

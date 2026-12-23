@@ -218,7 +218,7 @@ $ deja "jwt refresh token"
 
 | ツール | 引数 | 戻り値 |
 | --- | --- | --- |
-| `deja` | `mode`, `q`, `scope?`, `kind?`, `topic?`, `body?`, `harness?`, `project?`, `since?`, `limit?` | 下表の各モードに応じたサイズ制限付き応答。 |
+| `deja` | `mode`, `q`, `scope?`, `kind?`, `topic?`, `body?`, `harness?`, `project?`, `since?`, `limit?`, `offset?` | 下表の各モードに応じたサイズ制限付き応答。 |
 
 | モード | `q` | 任意引数 | 戻り値 |
 | --- | --- | --- | --- |
@@ -449,4 +449,4 @@ PR 作成前に `make build test lint` を実行してください。詳細は [
 
 MIT © [Vladislav Shulcz](https://github.com/vshulcz)
 
-<!-- source-sha256: 62ff784e4fa1d252 -->
+<!-- source-sha256: 97f1aedd31a732de -->

@@ -435,3 +435,35 @@ func TestTheStampScanAgreesWithTheParser(t *testing.T) {
 		}
 	}
 }
+
+func TestAnUnremovableStaleLogLockStopsWaitingAtDeadline(t *testing.T) {
+	dir := t.TempDir()
+	path := Path(dir)
+	lock := path + ".lock"
+	if err := os.MkdirAll(lock, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(lock, "busy"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	old := time.Now().Add(-2 * time.Minute)
+	if err := os.Chtimes(lock, old, old); err != nil {
+		t.Fatal(err)
+	}
+
+	done := make(chan bool, 1)
+	go func() {
+		ran := false
+		withLogLock(path, func() { ran = true })
+		done <- ran
+	}()
+
+	select {
+	case ran := <-done:
+		if !ran {
+			t.Fatal("withLogLock returned without running fn")
+		}
+	case <-time.After(3500 * time.Millisecond):
+		t.Fatal("withLogLock spun past logLockWait on unremovable stale lock directory")
+	}
+}

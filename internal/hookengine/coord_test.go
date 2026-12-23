@@ -4,9 +4,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path/filepath"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/vshulcz/deja-vu/internal/atomicfile"
 )
 
 func TestCoordStoreRoundTripAndCorruptRecovery(t *testing.T) {
@@ -238,5 +241,42 @@ func TestCoordStoreEmptyAndDirectHelpers(t *testing.T) {
 	}
 	if got := cs.LoadState(); got.Sessions["unlocked-s1"] == nil {
 		t.Fatal("LoadState did not reload SaveState session")
+	}
+}
+
+func TestCoordStoreUnownedLockRefusesWrites(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "index.db")
+	cs := NewCoordStore(dir)
+	now := time.Date(2026, 11, 20, 12, 0, 0, 0, time.UTC)
+
+	seed := cs.LoadState()
+	seed.Stamps["k1"] = CoordStamp{AtUnix: now.Unix(), Val: 2}
+	cs.SaveState(seed)
+
+	holdRelease, ok, busy := atomicfile.TakeAdvisoryLock(cs.lockPath, false)
+	if !ok || busy || holdRelease == nil {
+		t.Fatalf("TakeAdvisoryLock holder failed: ok=%v busy=%v", ok, busy)
+	}
+	defer holdRelease()
+
+	tx, release := cs.Lock()
+	if tx.Owned() {
+		release()
+		t.Fatal("tx.Owned() = true while external advisory lock is held")
+	}
+	st := tx.Load()
+	st.EnsureSession("unowned", now.Unix())
+	tx.Save(st)
+	release()
+
+	after := cs.LoadState()
+	if after.Sessions["unowned"] != nil {
+		t.Fatal("unowned CoordTx.Save overwrote .coord")
+	}
+	if got := cs.RecordOutcome(now, CoordOutcome{SessionID: "s1", StreakKey: "k1", Failed: true}); got != 3 {
+		t.Fatalf("RecordOutcome under external lock = %d, want 3", got)
+	}
+	if got := cs.LoadState().Stamps["k1"].Val; got != 2 {
+		t.Fatalf("persisted streak val = %d, want unchanged 2", got)
 	}
 }

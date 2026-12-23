@@ -219,7 +219,7 @@ Başvuru: [CLI komutları](https://vshulcz.github.io/deja-vu/guide/commands.html
 
 | Araç | Parametreler | Dönüş değeri |
 | --- | --- | --- |
-| `deja` | `mode`, `q`, `scope?`, `kind?`, `topic?`, `body?`, `harness?`, `project?`, `since?`, `limit?` | Seçilen moda özel boyut sınırlı yanıt. |
+| `deja` | `mode`, `q`, `scope?`, `kind?`, `topic?`, `body?`, `harness?`, `project?`, `since?`, `limit?`, `offset?` | Seçilen moda özel boyut sınırlı yanıt. |
 
 | Mod | `q` | İsteğe bağlı | Dönüş değeri |
 | --- | --- | --- | --- |
@@ -450,4 +450,4 @@ Hata bildirimlerini [GitHub Issues](https://github.com/vshulcz/deja-vu/issues) �
 
 MIT © [Vladislav Shulcz](https://github.com/vshulcz)
 
-<!-- source-sha256: 62ff784e4fa1d252 -->
+<!-- source-sha256: 97f1aedd31a732de -->

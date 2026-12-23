@@ -752,6 +752,121 @@ func TestTheCallKeyKeepsParamsItCannotCompact(t *testing.T) {
 	}
 }
 
+type mutableScope struct {
+	conn string
+	cwd  atomic.Value
+}
+
+func (m *mutableScope) ConnID() string      { return m.conn }
+func (m *mutableScope) ClientName() string  { return "client" }
+func (m *mutableScope) ClientToken() string { return "" }
+func (m *mutableScope) WorkingDir() string {
+	v, _ := m.cwd.Load().(string)
+	return v
+}
+
+func TestServerCallKeyStabilityAndCancelHook(t *testing.T) {
+	scope := &mutableScope{conn: "conn-1"}
+	scope.cwd.Store("workspace-a")
+
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	var buf syncBuffer
+	srv := New("dir", json.NewEncoder(&buf), Config{
+		Handler: func(_ Request) (any, int, string) {
+			close(entered)
+			<-release
+			return "ok", 0, ""
+		},
+	})
+
+	cancelCalled := make(chan struct{}, 1)
+	p := srv.ServeRequestWithCancel(Request{
+		ID:     json.RawMessage("1"),
+		Method: "tools/call",
+		Params: json.RawMessage(`{"q":"x"}`),
+		Scope:  scope,
+	}, nil, func() {
+		// Verify srv.mu is unlocked and the pending entry is already retired when onCancel runs.
+		srv.mu.Lock()
+		pendingLen := len(srv.pending)
+		srv.mu.Unlock()
+		if pendingLen != 0 {
+			t.Errorf("pending = %d inside onCancel, want 0", pendingLen)
+		}
+		cancelCalled <- struct{}{}
+	})
+	<-entered
+
+	scope.cwd.Store("workspace-b")
+	srv.Cancel(p)
+	select {
+	case <-cancelCalled:
+	case <-time.After(time.Second):
+		t.Fatal("onCancel was not invoked by Cancel")
+	}
+	close(release)
+	srv.Wait()
+
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		srv.mu.Lock()
+		running := len(srv.running)
+		lateLen := len(srv.late)
+		var lateKey string
+		for k := range srv.late {
+			lateKey = k
+		}
+		srv.mu.Unlock()
+		if running == 0 && lateLen == 1 {
+			if !contains(lateKey, "workspace-a") || contains(lateKey, "workspace-b") {
+				t.Fatalf("late key = %q, want workspace-a (not workspace-b)", lateKey)
+			}
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("expected running=0 and late=1, got running=%d late=%d", running, lateLen)
+		}
+		time.Sleep(time.Millisecond)
+	}
+
+	// Verify CancelFor also fires onCancel outside srv.mu.
+	entered2 := make(chan struct{})
+	release2 := make(chan struct{})
+	srv2 := New("dir", json.NewEncoder(&buf), Config{
+		Handler: func(_ Request) (any, int, string) {
+			close(entered2)
+			<-release2
+			return "ok", 0, ""
+		},
+	})
+	cancelForCalled := make(chan struct{}, 1)
+	srv2.ServeRequestWithCancel(Request{
+		ID:     json.RawMessage("2"),
+		Method: "tools/call",
+		Params: json.RawMessage(`{"q":"y"}`),
+		Scope:  scope,
+	}, nil, func() {
+		// Verify srv2.mu is unlocked and the pending entry is already retired when onCancel runs.
+		srv2.mu.Lock()
+		pendingLen := len(srv2.pending)
+		srv2.mu.Unlock()
+		if pendingLen != 0 {
+			t.Errorf("pending = %d inside onCancel, want 0", pendingLen)
+		}
+		cancelForCalled <- struct{}{}
+	})
+	<-entered2
+	srv2.CancelFor(scope, json.RawMessage(`{"requestId":2}`))
+	select {
+	case <-cancelForCalled:
+	case <-time.After(time.Second):
+		t.Fatal("onCancel was not invoked by CancelFor")
+	}
+	close(release2)
+	srv2.Wait()
+}
+
 func hasPrefix(s, prefix string) bool { return len(s) >= len(prefix) && s[:len(prefix)] == prefix }
 
 func contains(s, sub string) bool {

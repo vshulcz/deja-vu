@@ -218,7 +218,7 @@ $ deja "jwt refresh token"
 
 | 工具 | 參數 | 回傳 |
 | --- | --- | --- |
-| `deja` | `mode`、`q`、`scope?`、`kind?`、`topic?`、`body?`、`harness?`、`project?`、`since?`、`limit?` | 以下各模式的有限長度負載。 |
+| `deja` | `mode`、`q`、`scope?`、`kind?`、`topic?`、`body?`、`harness?`、`project?`、`since?`、`limit?`、`offset?` | 以下各模式的有限長度負載。 |
 
 | 模式 | `q` | 選填參數 | 回傳 |
 | --- | --- | --- | --- |
@@ -449,4 +449,4 @@ rm -rf ~/.cache/deja ~/.local/share/deja ~/.config/deja
 
 MIT © [Vladislav Shulcz](https://github.com/vshulcz)
 
-<!-- source-sha256: 62ff784e4fa1d252 -->
+<!-- source-sha256: 97f1aedd31a732de -->

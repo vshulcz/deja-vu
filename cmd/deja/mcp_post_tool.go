@@ -21,6 +21,7 @@ const (
 type mcpStagedEntry struct {
 	At   int64  `json:"at"`
 	Tool string `json:"tool"`
+	CWD  string `json:"cwd,omitempty"`
 	Key  string `json:"key"`
 	Text string `json:"text"`
 }
@@ -44,14 +45,28 @@ func stageMCPToolResult(dir, client, tool string, args json.RawMessage, text str
 	if dir == "" || !strings.HasPrefix(text, "<deja-") || !mcpPostToolHookReady(client) {
 		return false
 	}
-	unlock, _ := holdHookseenLock(dir)
+	seenTx, unlock, _ := openHookseenTx(dir)
 	defer unlock()
+	if !seenTx.Owned() {
+		return false
+	}
+
+	cwd, ok := currentMCPWorkingDir()
+	if !ok {
+		cwd = mcpWorkingDirFor(currentMCPClientSession())
+	}
+	if strings.TrimSpace(cwd) != "" {
+		cwd = filepath.Clean(cwd)
+	} else {
+		cwd = ""
+	}
 
 	now := time.Now()
 	entries := readMCPStagedEntries(dir, now)
 	entries = append(entries, mcpStagedEntry{
 		At:   now.UnixNano(),
-		Tool: tool,
+		Tool: strings.TrimSpace(tool),
+		CWD:  cwd,
 		Key:  mcpStageKey(args),
 		Text: text,
 	})
@@ -66,8 +81,8 @@ func stageMCPToolResult(dir, client, tool string, args json.RawMessage, text str
 }
 
 // popStagedMCPToolResult takes the staged MCP answer matching a PostToolUse /
-// AfterTool hook payload. Called while holdHookseenLock(dir) is held.
-func popStagedMCPToolResult(dir string, raw []byte) string {
+// AfterTool hook payload. Called while openHookseenTx(dir) is held and owned.
+func popStagedMCPToolResult(dir string, input toolHookInput, raw []byte) string {
 	if dir == "" {
 		return ""
 	}
@@ -77,20 +92,39 @@ func popStagedMCPToolResult(dir string, raw []byte) string {
 		return ""
 	}
 	var env struct {
-		ToolInput json.RawMessage `json:"tool_input"`
+		ToolInput     json.RawMessage `json:"tool_input"`
+		ToolArgs      json.RawMessage `json:"toolArgs"`
+		ToolArgsSnake json.RawMessage `json:"tool_args"`
 	}
 	_ = json.Unmarshal(raw, &env)
-	want := mcpStageKey(env.ToolInput)
+	var args json.RawMessage
+	for _, cand := range []json.RawMessage{env.ToolInput, env.ToolArgs, env.ToolArgsSnake, input.ToolArgs, input.ToolArgsSnake} {
+		trimmed := bytes.TrimSpace(cand)
+		if len(trimmed) > 0 && string(trimmed) != "null" {
+			args = trimmed
+			break
+		}
+	}
+	wantKey := mcpStageKey(args)
+	wantTool := hookengine.CanonicalDejaMCPToolName(firstNonEmpty(input.ToolName, input.LLMToolName))
+	wantCWD := hookProjectPath(input.CWD, input.WorkspaceRoots)
+	if strings.TrimSpace(wantCWD) != "" {
+		wantCWD = filepath.Clean(wantCWD)
+	} else {
+		wantCWD = ""
+	}
 
 	idx := -1
 	for i, e := range entries {
-		if e.Key == want {
+		if e.Key == wantKey &&
+			(e.Tool == "" || e.Tool == wantTool) &&
+			(e.CWD == "" || filepath.Clean(e.CWD) == wantCWD) {
 			idx = i
 			break
 		}
 	}
 	if idx < 0 {
-		idx = 0
+		return ""
 	}
 	text := entries[idx].Text
 	entries = append(entries[:idx], entries[idx+1:]...)

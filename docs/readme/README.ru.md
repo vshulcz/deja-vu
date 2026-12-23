@@ -218,7 +218,7 @@ $ deja "jwt refresh token"
 
 | Инструмент | Аргументы | Возвращает |
 | --- | --- | --- |
-| `deja` | `mode`, `q`, `scope?`, `kind?`, `topic?`, `body?`, `harness?`, `project?`, `since?`, `limit?` | Ограниченный по объёму ответ согласно режиму ниже. |
+| `deja` | `mode`, `q`, `scope?`, `kind?`, `topic?`, `body?`, `harness?`, `project?`, `since?`, `limit?`, `offset?` | Ограниченный по объёму ответ согласно режиму ниже. |
 
 | Режим | `q` | Необязательные поля | Возвращает |
 | --- | --- | --- | --- |
@@ -449,4 +449,4 @@ rm -rf ~/.cache/deja ~/.local/share/deja ~/.config/deja
 
 MIT © [Vladislav Shulcz](https://github.com/vshulcz)
 
-<!-- source-sha256: 62ff784e4fa1d252 -->
+<!-- source-sha256: 97f1aedd31a732de -->

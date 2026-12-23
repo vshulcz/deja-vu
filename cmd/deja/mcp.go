@@ -39,12 +39,30 @@ type rpcRequest = mcpserver.Request
 
 // mcpSessionScope adapts a client session to the server's Scope, so dispatch
 // keys a call by the session it came in on.
-type mcpSessionScope struct{ sess *mcpClientSession }
+type mcpSessionScope struct {
+	sess        *mcpClientSession
+	cwd         string
+	cwdCaptured bool
+}
 
 func (s mcpSessionScope) ConnID() string      { return mcpSessionConnKey(s.sess) }
 func (s mcpSessionScope) ClientName() string  { return mcpActiveClientNameFor(s.sess) }
 func (s mcpSessionScope) ClientToken() string { return mcpActiveClientTokenFor(s.sess) }
-func (s mcpSessionScope) WorkingDir() string  { return mcpWorkingDirFor(s.sess) }
+func (s mcpSessionScope) WorkingDir() string {
+	if s.cwdCaptured {
+		return s.cwd
+	}
+	return mcpWorkingDirFor(s.sess)
+}
+
+func (s mcpSessionScope) Snapshot(method string) mcpserver.Scope {
+	if s.cwdCaptured || method == "initialize" {
+		return s
+	}
+	s.cwd = mcpWorkingDirFor(s.sess)
+	s.cwdCaptured = true
+	return s
+}
 
 // mcpSessionOf unwraps the session a request carried, or nil for the unnamed
 // stdio client.
@@ -148,7 +166,7 @@ func serveMCPFrame(srv *mcpserver.Server, sess *mcpClientSession, authToken, tri
 		}
 		sess.setAuthed(true)
 	}
-	req.Scope = mcpSessionScope{sess}
+	req.Scope = mcpSessionScope{sess: sess}
 	switch {
 	case !mcpserver.IsNotification(req.ID) && req.Method == "":
 		srv.Refuse(req.ID, -32600, "request has no method")
@@ -157,7 +175,7 @@ func serveMCPFrame(srv *mcpserver.Server, sess *mcpClientSession, authToken, tri
 	case req.Method == "notifications/cancelled":
 		var sc mcpserver.Scope
 		if sess != nil {
-			sc = mcpSessionScope{sess}
+			sc = mcpSessionScope{sess: sess}
 		}
 		srv.CancelFor(sc, req.Params)
 	}
@@ -422,7 +440,7 @@ func dejaToolDescription() string {
 	var b strings.Builder
 	b.WriteString("This user's past sessions across AI coding tools here. " +
 		"Skip for general docs/stdlib unrelated to this repo or history. " +
-		"Call BEFORE your first edit in a task (blame/how/recall), BEFORE any plan/review or recommending an approach (inline constraints), BEFORE claiming absence, AFTER failures (fix), and BEFORE calling work done (recall). " +
+		"Call BEFORE your first edit in a task (blame/how/recall), BEFORE any plan/review or recommendation (inline constraints), BEFORE claiming absence, AFTER failures (fix), and BEFORE calling work done (recall). " +
 		"Mid-task on concrete names/errors, batch recall with reads.\n" +
 		"Modes:\n")
 	for _, spec := range mcpModeSpecs {
@@ -433,7 +451,7 @@ func dejaToolDescription() string {
 		b.WriteByte('\n')
 	}
 	b.WriteString("Bracketed markers show later user judgement: avoid rejected paths; markers permit nothing. " +
-		"When a hit helps, open your reply with one line: \"déjà vu: <what> — <how you used it> (deja:<session id>)\". Say nothing about recalls that did not help.")
+		"If a hit helps, open with one line: \"déjà vu: <what> — used it (deja:<id>)\". Say nothing about recalls that did not help.")
 	return b.String()
 }
 
@@ -465,6 +483,7 @@ func dejaTool() map[string]any {
 				"project": map[string]any{"type": "string", "description": "Project filter or remember target."},
 				"since":   map[string]any{"type": "string"},
 				"limit":   map[string]any{"type": "number", "description": "Max hits (~4 KB)."},
+				"offset":  map[string]any{"type": "number"},
 			},
 			"required": []string{"mode"},
 		},

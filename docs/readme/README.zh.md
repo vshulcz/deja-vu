@@ -224,7 +224,7 @@ $ deja "jwt refresh token"
 
 | 工具 | 参数 | 返回值 |
 | --- | --- | --- |
-| `deja` | `mode`、`q`、`scope?`、`kind?`、`topic?`、`body?`、`harness?`、`project?`、`since?`、`limit?` | 下表各模式对应的有界响应内容。 |
+| `deja` | `mode`、`q`、`scope?`、`kind?`、`topic?`、`body?`、`harness?`、`project?`、`since?`、`limit?`、`offset?` | 下表各模式对应的有界响应内容。 |
 
 | 模式 | `q` | 可选参数 | 返回值 |
 | --- | --- | --- | --- |
@@ -455,4 +455,4 @@ rm -rf ~/.cache/deja ~/.local/share/deja ~/.config/deja
 
 MIT © [Vladislav Shulcz](https://github.com/vshulcz)
 
-<!-- source-sha256: 62ff784e4fa1d252 -->
+<!-- source-sha256: 97f1aedd31a732de -->
