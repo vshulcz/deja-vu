@@ -5,7 +5,6 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
-	"hash/fnv"
 	"io"
 	"io/fs"
 	"maps"
@@ -758,10 +757,8 @@ func forgetContentKeys(dir string, m Manifest, matched map[string]bool, result *
 		if !strings.HasPrefix(sessID, "deja-20") {
 			continue
 		}
-		th := fnv.New64a()
-		_, _ = th.Write([]byte(r.Record.Text))
 		key := dayBucketKey(SyncRecord{Harness: "deja", SessionID: sessID, Project: project,
-			Role: r.Record.Role, Time: r.Record.Time}, th.Sum64())
+			Role: r.Record.Role, Time: r.Record.Time}, recordContentHash(r.Record.Text, r.Record.Branch))
 		if key != "" {
 			contentKeys = append(contentKeys, r.Record.Key+"\x00"+key)
 		}

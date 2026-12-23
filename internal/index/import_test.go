@@ -1288,6 +1288,13 @@ func TestImportedSessionIsCountedLikeALocalOne(t *testing.T) {
 }
 
 func TestImportDayBucketForgetAndUnforget(t *testing.T) {
+	for _, branch := range []string{"", "main"} {
+		t.Run("branch="+branch, func(t *testing.T) { testDayBucketForgetAndUnforget(t, branch) })
+	}
+}
+
+func testDayBucketForgetAndUnforget(t *testing.T, branch string) {
+	t.Helper()
 	tmp := t.TempDir()
 	setHome(t, filepath.Join(tmp, "home"))
 	t.Setenv("USERPROFILE", filepath.Join(tmp, "home"))
@@ -1302,6 +1309,7 @@ func TestImportDayBucketForgetAndUnforget(t *testing.T) {
 		Project:   "work/app",
 		Role:      "user",
 		Text:      "recover this imported day note after unforget",
+		Branch:    branch,
 		Time:      ts,
 	}
 	batch := filepath.Join(tmp, "batch")
