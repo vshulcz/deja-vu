@@ -671,17 +671,38 @@ func FirstNonScratchSliceFromAny(v any) string {
 	return ""
 }
 
+var dejaMCPToolPrefixes = []string{
+	"mcp__deja__",
+	"mcp_deja_",
+	"deja__",
+	"mcp__plugin-deja_deja__",
+	"mcp__plugin_deja-vu_deja__",
+	"mcp__plugin_deja_deja__",
+	"mcp_plugin-deja_deja_",
+	"mcp_plugin_deja-vu_deja_",
+	"mcp_plugin_deja_deja_",
+}
+
 // IsDejaMCPToolCall reports whether name refers to one of deja's own MCP tools.
 func IsDejaMCPToolCall(name string) bool {
-	return strings.HasPrefix(name, "mcp__deja__") ||
-		strings.HasPrefix(name, "mcp_deja_") ||
-		strings.HasPrefix(name, "deja__") ||
-		strings.HasPrefix(name, "mcp__plugin-deja_deja__") ||
-		strings.HasPrefix(name, "mcp__plugin_deja-vu_deja__") ||
-		strings.HasPrefix(name, "mcp__plugin_deja_deja__") ||
-		strings.HasPrefix(name, "mcp_plugin-deja_deja_") ||
-		strings.HasPrefix(name, "mcp_plugin_deja-vu_deja_") ||
-		strings.HasPrefix(name, "mcp_plugin_deja_deja_")
+	for _, p := range dejaMCPToolPrefixes {
+		if strings.HasPrefix(name, p) {
+			return true
+		}
+	}
+	return false
+}
+
+// CanonicalDejaMCPToolName strips a known deja MCP tool prefix from name and
+// returns the bare tool name, or "" when name does not carry one.
+func CanonicalDejaMCPToolName(name string) string {
+	trimmed := strings.TrimSpace(name)
+	for _, p := range dejaMCPToolPrefixes {
+		if after, ok := strings.CutPrefix(trimmed, p); ok {
+			return strings.TrimSpace(after)
+		}
+	}
+	return ""
 }
 
 // IsExternalMCPToolWithSuffix reports whether name is a non-deja MCP tool whose

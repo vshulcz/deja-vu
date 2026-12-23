@@ -70,12 +70,19 @@ func newMCPSurface(dir string, enc *json.Encoder, contextOnly bool, idle *idleRe
 			var res any
 			var code int
 			var msg string
-			withMCPClientSession(mcpSessionOf(req), func() {
+			dispatch := func() {
 				if contextOnly {
 					res, code, msg = handleContextMCP(dir, req)
 					return
 				}
 				res, code, msg = mcpHandler(dir, req)
+			}
+			withMCPClientSession(mcpSessionOf(req), func() {
+				if sc, ok := req.Scope.(mcpSessionScope); ok && sc.cwdCaptured {
+					withMCPWorkingDir(sc.cwd, dispatch)
+					return
+				}
+				dispatch()
 			})
 			return res, code, msg
 		},

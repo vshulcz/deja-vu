@@ -18,6 +18,12 @@ func mcpWorkingDirFor(session *mcpClientSession) string {
 
 // mcpWorkingDir keeps shared transports scoped to each client's workspace.
 func mcpWorkingDir() (string, error) {
+	if cwd, ok := currentMCPWorkingDir(); ok {
+		if cwd != "" {
+			return cwd, nil
+		}
+		return os.Getwd()
+	}
 	if cwd := mcpWorkingDirFor(currentMCPClientSession()); cwd != "" {
 		return cwd, nil
 	}

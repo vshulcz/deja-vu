@@ -218,7 +218,7 @@ Referenz: [CLI-Befehle](https://vshulcz.github.io/deja-vu/guide/commands.html) �
 
 | Tool | Argumente | Rückgabe |
 | --- | --- | --- |
-| `deja` | `mode`, `q`, `scope?`, `kind?`, `topic?`, `body?`, `harness?`, `project?`, `since?`, `limit?` | Modus-spezifische, größenbegrenzte Nutzlast. |
+| `deja` | `mode`, `q`, `scope?`, `kind?`, `topic?`, `body?`, `harness?`, `project?`, `since?`, `limit?`, `offset?` | Modus-spezifische, größenbegrenzte Nutzlast. |
 
 | Modus | `q` | Optionale Args | Rückgabe |
 | --- | --- | --- | --- |
@@ -449,4 +449,4 @@ Fehler bitte in [GitHub Issues](https://github.com/vshulcz/deja-vu/issues) melde
 
 MIT © [Vladislav Shulcz](https://github.com/vshulcz)
 
-<!-- source-sha256: 62ff784e4fa1d252 -->
+<!-- source-sha256: 97f1aedd31a732de -->

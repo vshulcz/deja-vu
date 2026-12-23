@@ -138,10 +138,16 @@ type pending struct {
 	cancelled  bool
 	timer      *time.Timer
 	reply      func(id any, result any, code int, msg string)
+	onCancel   func()
 }
 
 type work struct {
+	key     string
 	waiters []*pending
+}
+
+type snapshotScope interface {
+	Snapshot(method string) Scope
 }
 
 // inlineDefaults are the methods answered on the read loop.
@@ -235,6 +241,15 @@ func (s *Server) Serve(req Request) {
 // set and on the encoder otherwise. It returns the pending entry, which a
 // caller may hand to Cancel.
 func (s *Server) ServeRequest(req Request, reply func(id any, result any, code int, msg string)) *Pending {
+	return s.ServeRequestWithCancel(req, reply, nil)
+}
+
+// ServeRequestWithCancel queues one request like ServeRequest and calls
+// onCancel if the pending request is cancelled before being answered.
+func (s *Server) ServeRequestWithCancel(req Request, reply func(id any, result any, code int, msg string), onCancel func()) *Pending {
+	if snap, ok := req.Scope.(snapshotScope); ok {
+		req.Scope = snap.Snapshot(req.Method)
+	}
 	if s.inline[req.Method] {
 		result, code, msg := s.handle(req)
 		if reply != nil {
@@ -248,7 +263,7 @@ func (s *Server) ServeRequest(req Request, reply func(id any, result any, code i
 	}
 	pendingKey := reqPendingKey(req.Scope, req.ID)
 	key := s.callKey(req)
-	p := &pending{id: req.ID, pendingKey: pendingKey, key: key, reply: reply}
+	p := &pending{id: req.ID, pendingKey: pendingKey, key: key, reply: reply, onCancel: onCancel}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if l, ok := s.late[key]; ok {
@@ -270,7 +285,7 @@ func (s *Server) ServeRequest(req Request, reply func(id any, result any, code i
 		w.waiters = append(w.waiters, p)
 		return (*Pending)(p)
 	}
-	w := &work{waiters: []*pending{p}}
+	w := &work{key: key, waiters: []*pending{p}}
 	s.running[key] = w
 	go s.run(req, w)
 	return (*Pending)(p)
@@ -287,12 +302,18 @@ func (s *Server) Cancel(p *Pending) {
 		return
 	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	if p.answered {
+		s.mu.Unlock()
 		return
 	}
 	p.cancelled = true
+	onCancel := p.onCancel
+	p.onCancel = nil
 	s.answerLocked((*pending)(p))
+	s.mu.Unlock()
+	if onCancel != nil {
+		onCancel()
+	}
 }
 
 func (s *Server) run(req Request, w *work) {
@@ -303,7 +324,7 @@ func (s *Server) run(req Request, w *work) {
 		wanted = wanted || !p.cancelled
 	}
 	if !wanted {
-		delete(s.running, s.callKey(req))
+		delete(s.running, w.key)
 		s.mu.Unlock()
 		<-s.slots
 		return
@@ -319,7 +340,7 @@ func (s *Server) run(req Request, w *work) {
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	key := s.callKey(req)
+	key := w.key
 	delete(s.running, key)
 	delivered := false
 	for _, p := range w.waiters {
@@ -353,6 +374,7 @@ func (s *Server) answerLocked(p *pending) {
 		return
 	}
 	p.answered = true
+	p.onCancel = nil
 	if p.timer != nil {
 		p.timer.Stop()
 	}
@@ -402,16 +424,22 @@ func (s *Server) CancelFor(scope Scope, params json.RawMessage) {
 		return
 	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	p, ok := s.pending[reqPendingKey(scope, c.RequestID)]
 	if !ok && scope == nil {
 		p, ok = s.pending[IDKey(c.RequestID)]
 	}
-	if !ok {
+	if !ok || p.answered {
+		s.mu.Unlock()
 		return
 	}
 	p.cancelled = true
+	onCancel := p.onCancel
+	p.onCancel = nil
 	s.answerLocked(p)
+	s.mu.Unlock()
+	if onCancel != nil {
+		onCancel()
+	}
 }
 
 // Wait returns once every request read so far has been answered.

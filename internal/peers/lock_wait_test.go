@@ -2,6 +2,7 @@ package peers
 
 import (
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -77,6 +78,42 @@ func TestAnAbandonedLockIsTakenOver(t *testing.T) {
 	}
 	if took := time.Since(start); took > 5*time.Second {
 		t.Fatalf("took %s to take over a lock that was already stale", took)
+	}
+	if got := Load(); len(got) != 1 || got[0].Host != "newcomer" {
+		t.Fatalf("peers = %#v", got)
+	}
+}
+
+func TestAnUnremovableStaleLockStopsWaitingAtDeadline(t *testing.T) {
+	prevWait := lockWait
+	lockWait = 100 * time.Millisecond
+	t.Cleanup(func() { lockWait = prevWait })
+
+	path := writePeers(t, `{"peers":[]}`)
+	lock := path + ".lock"
+	if err := os.Mkdir(lock, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(lock, "busy"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	old := time.Now().Add(-2 * time.Minute)
+	if err := os.Chtimes(lock, old, old); err != nil {
+		t.Fatal(err)
+	}
+
+	done := make(chan error, 1)
+	go func() {
+		done <- Record("newcomer", true, time.Date(2026, 9, 14, 10, 0, 0, 0, time.UTC), nil)
+	}()
+
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("Record: %v", err)
+		}
+	case <-time.After(1500 * time.Millisecond):
+		t.Fatal("Record spun past lockWait on unremovable stale lock directory")
 	}
 	if got := Load(); len(got) != 1 || got[0].Host != "newcomer" {
 		t.Fatalf("peers = %#v", got)

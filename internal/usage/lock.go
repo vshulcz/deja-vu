@@ -56,8 +56,9 @@ func withLogLock(path string, fn func()) {
 			return
 		}
 		if fi, serr := os.Stat(lock); serr == nil && time.Since(fi.ModTime()) > logLockStale {
-			_ = os.Remove(lock)
-			continue
+			if os.Remove(lock) == nil && !time.Now().After(deadline) {
+				continue
+			}
 		}
 		if time.Now().After(deadline) {
 			fn()

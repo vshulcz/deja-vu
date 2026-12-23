@@ -525,7 +525,7 @@ func serveMCPHTTPPost(w http.ResponseWriter, r *http.Request, srv *mcpserver.Ser
 		if req.Method == "notifications/cancelled" {
 			var sc mcpserver.Scope
 			if sess != nil {
-				sc = mcpSessionScope{sess}
+				sc = mcpSessionScope{sess: sess}
 			}
 			srv.CancelFor(sc, req.Params)
 		}
@@ -540,15 +540,18 @@ func serveMCPHTTPPost(w http.ResponseWriter, r *http.Request, srv *mcpserver.Ser
 		writeMCPHTTPRefusal(w, r, req.ID, -32600, "session already initialized")
 		return
 	}
-	req.Scope = mcpSessionScope{sess}
+	req.Scope = mcpSessionScope{sess: sess}
 
 	ch := make(chan mcpHTTPReply, 1)
-	p := srv.ServeRequest(req, func(id any, result any, code int, msg string) {
+	cancelled := make(chan struct{})
+	var cancelOnce sync.Once
+	notifyCancel := func() { cancelOnce.Do(func() { close(cancelled) }) }
+	p := srv.ServeRequestWithCancel(req, func(id any, result any, code int, msg string) {
 		select {
 		case ch <- mcpHTTPReply{id: id, result: result, code: code, msg: msg}:
 		default:
 		}
-	})
+	}, notifyCancel)
 
 	select {
 	case rep := <-ch:
@@ -563,6 +566,8 @@ func serveMCPHTTPPost(w http.ResponseWriter, r *http.Request, srv *mcpserver.Ser
 			}
 		}
 		writeMCPHTTPReply(w, r, rep)
+	case <-cancelled:
+		w.WriteHeader(http.StatusNoContent)
 	case <-r.Context().Done():
 		srv.Cancel(p)
 	}

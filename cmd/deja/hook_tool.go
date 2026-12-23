@@ -228,8 +228,14 @@ func runHookToolMode(dir string, stdin io.Reader, stdout io.Writer, shape hookTo
 		event = "PostToolUse"
 	}
 	if isDejaMCPToolCall(input.ToolName) {
-		releaseSeenLock, _ := holdHookseenLock(dir)
-		staged := popStagedMCPToolResult(dir, raw)
+		if !postToolEvent(input.HookEventName) {
+			return nil
+		}
+		seenTx, releaseSeenLock, _ := openHookseenTx(dir)
+		var staged string
+		if seenTx.Owned() {
+			staged = popStagedMCPToolResult(dir, input, raw)
+		}
 		releaseSeenLock()
 		if staged != "" {
 			var resp sessionStartHookResponse

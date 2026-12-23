@@ -219,7 +219,7 @@ $ deja "jwt refresh token"
 
 | 도구 | 인수 | 반환값 |
 | --- | --- | --- |
-| `deja` | `mode`, `q`, `scope?`, `kind?`, `topic?`, `body?`, `harness?`, `project?`, `since?`, `limit?` | 아래 각 모드에 정의된 크기 제한 페이로드. |
+| `deja` | `mode`, `q`, `scope?`, `kind?`, `topic?`, `body?`, `harness?`, `project?`, `since?`, `limit?`, `offset?` | 아래 각 모드에 정의된 크기 제한 페이로드. |
 
 | 모드 | `q` | 선택 인수 | 반환값 |
 | --- | --- | --- | --- |
@@ -450,4 +450,4 @@ PR을 열기 전에 `make build test lint`를 실행하세요. 자세한 내용�
 
 MIT © [Vladislav Shulcz](https://github.com/vshulcz)
 
-<!-- source-sha256: 62ff784e4fa1d252 -->
+<!-- source-sha256: 97f1aedd31a732de -->
