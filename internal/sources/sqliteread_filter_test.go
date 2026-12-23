@@ -56,3 +56,29 @@ func TestBadJSONErrorDistinguishesShellOutputFromMalformedRow(t *testing.T) {
 		}
 	})
 }
+
+// io.Copy reaches a destination by more than Write: through its ReadFrom, or
+// its WriteString when the source is a strings.Reader. Both were promoted from
+// bytes.Buffer and ignored the cap (#6882).
+func TestCappedBufferKeepsItsCap(t *testing.T) {
+	const input = "0123456789abcdef"
+	tests := []struct {
+		name string
+		src  io.Reader
+	}{
+		{"by WriteString", strings.NewReader(input)},
+		{"by ReadFrom", struct{ io.Reader }{strings.NewReader(input)}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			b := &cappedBuffer{max: 8}
+			n, err := io.Copy(b, tt.src)
+			if err != nil || n != int64(len(input)) {
+				t.Fatalf("io.Copy = %d, %v; want all %d bytes taken", n, err, len(input))
+			}
+			if got := string(b.Bytes()); got != input[:8] {
+				t.Errorf("kept %q, want %q", got, input[:8])
+			}
+		})
+	}
+}

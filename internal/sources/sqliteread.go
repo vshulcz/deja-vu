@@ -216,7 +216,7 @@ func (r *sqliteRead) Wait() error {
 		var ee *exec.ExitError
 		if errors.As(err, &ee) {
 			ee.Stderr = r.stderr.Bytes()
-			return withStderr(err, &r.stderr.Buffer)
+			return withStderr(err, &r.stderr.buf)
 		}
 	}
 	return err
@@ -263,7 +263,7 @@ func (r *sqliteRead) abortWait() (error, bool) {
 		var ee *exec.ExitError
 		if errors.As(err, &ee) {
 			ee.Stderr = r.stderr.Bytes()
-			return withStderr(err, &r.stderr.Buffer), false
+			return withStderr(err, &r.stderr.buf), false
 		}
 	}
 	return err, false
@@ -429,18 +429,22 @@ func schemaChanged(store string, err error) error {
 	return fmt.Errorf("%s: query failed, the store schema may have changed: %w", store, err)
 }
 
-// cappedBuffer keeps the first max bytes written to it.
+// cappedBuffer keeps the first max bytes written to it. The buffer is a named
+// field, not an embedded one: embedding promotes ReadFrom and WriteString,
+// which io.Copy uses in place of Write and which know nothing of the cap.
 type cappedBuffer struct {
-	bytes.Buffer
+	buf bytes.Buffer
 	max int
 }
 
 func (b *cappedBuffer) Write(p []byte) (int, error) {
-	if room := b.max - b.Len(); room > 0 {
-		b.Buffer.Write(p[:min(len(p), room)])
+	if room := b.max - b.buf.Len(); room > 0 {
+		b.buf.Write(p[:min(len(p), room)])
 	}
 	return len(p), nil
 }
+
+func (b *cappedBuffer) Bytes() []byte { return b.buf.Bytes() }
 
 type sqliteIDCacheEntry struct {
 	stamp string
