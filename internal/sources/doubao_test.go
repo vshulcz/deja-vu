@@ -1315,7 +1315,7 @@ func TestDoubaoWALSequenceOutranksSSTableAndSkipsShortSSTKey(t *testing.T) {
 		footer = append(footer, 0)
 	}
 	footer = append(footer, 0x57, 0xfb, 0x80, 0x8b, 0x24, 0x75, 0x47, 0xdb)
-	var sst []byte
+	sst := make([]byte, 0, len(dataBlock)+1+len(indexBlock)+1+len(footer))
 	sst = append(sst, dataBlock...)
 	sst = append(sst, 0)
 	sst = append(sst, indexBlock...)
