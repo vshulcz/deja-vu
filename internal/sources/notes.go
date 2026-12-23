@@ -16,6 +16,7 @@ import (
 
 	"github.com/vshulcz/deja-vu/internal/model"
 	"github.com/vshulcz/deja-vu/internal/ospaths"
+	"github.com/vshulcz/deja-vu/internal/vault"
 )
 
 type note struct {
@@ -204,12 +205,17 @@ func AppendNoteTagged(project, text string, tags []string, now time.Time) error 
 		return errors.New("text required")
 	}
 	path := NotesFile()
+	if mkErr := os.MkdirAll(filepath.Dir(path), 0o700); mkErr != nil {
+		return mkErr
+	}
+	unlock, lockErr := vault.LockNotesFile(path)
+	if lockErr != nil {
+		return lockErr
+	}
+	defer unlock()
 	dek, err := personalNotesDEK(path)
 	if err != nil {
 		return err
-	}
-	if mkErr := os.MkdirAll(filepath.Dir(path), 0o700); mkErr != nil {
-		return mkErr
 	}
 	if noteAlreadyStored(path, project, strings.TrimSpace(text)) {
 		return ErrNoteExists
@@ -221,26 +227,33 @@ func AppendNoteTagged(project, text string, tags []string, now time.Time) error 
 	if err != nil {
 		return err
 	}
-	defer func() { _ = f.Close() }()
 	if err = f.Chmod(0o600); err != nil && runtime.GOOS != "windows" {
+		_ = f.Close()
 		return err
 	}
 	if now.IsZero() {
 		now = time.Now()
 	}
 	if padErr := padTrailingNewline(f); padErr != nil {
+		_ = f.Close()
 		return padErr
 	}
 	raw, err := json.Marshal(note{TS: now.UTC().Format(time.RFC3339Nano), Project: project, Text: text, Tags: NormalizeTags(tags)})
 	if err != nil {
+		_ = f.Close()
 		return err
 	}
 	line, err := sealPersonalNoteLine(dek, raw)
 	if err != nil {
+		_ = f.Close()
 		return err
 	}
-	_, err = f.Write(line)
-	return err
+	_, writeErr := f.Write(line)
+	closeErr := f.Close()
+	if writeErr != nil {
+		return writeErr
+	}
+	return closeErr
 }
 
 // padTrailingNewline writes a newline into the append handle f when the file's

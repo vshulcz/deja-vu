@@ -6,6 +6,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -269,6 +270,23 @@ func HarnessSessionCounts(dir string) map[string]int {
 		out[meta.Harness]++
 	}
 	return out
+}
+
+// IndexedFilePaths returns the sorted file paths recorded in the index manifest.
+func IndexedFilePaths(dir string) ([]string, error) {
+	if dir == "" {
+		dir = DefaultDir()
+	}
+	m, err := readManifestCached(dir)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]string, 0, len(m.Files))
+	for p := range m.Files {
+		out = append(out, p)
+	}
+	slices.Sort(out)
+	return out, nil
 }
 
 // IndexedSessionKeys reports the harness:id of every session the index holds.
@@ -578,7 +596,7 @@ func writeManifestOnly(dir string, m Manifest) error {
 // had appended without committing, and the next pass appended the same turns
 // again, so a session held its last turns twice.
 func stampStore(dir string, core *manifestCore, m Manifest, wroteRecords bool) {
-	if !wroteRecords && m.RecordsSize > 0 {
+	if !wroteRecords && hasRecordsSizeStamp(m) {
 		core.RecordsSize, core.BucketFiles = m.RecordsSize, m.BucketFiles
 		return
 	}
@@ -613,6 +631,7 @@ func writeManifestMeta(dir string, m Manifest) error {
 }
 
 func commitManifest(dir string, m Manifest, wroteRecords, share bool) error {
+	_ = stampIndexOwner(dir)
 	if err := writeImportedRecords(dir, m.ImportedRecords); err != nil {
 		return err
 	}

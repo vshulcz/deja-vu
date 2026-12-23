@@ -2,8 +2,11 @@ package sources
 
 import (
 	"bufio"
+	"errors"
 	"hash/fnv"
 	"hash/maphash"
+	"io"
+	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
@@ -30,8 +33,17 @@ var excludeFileCache struct {
 	lines     []string
 }
 
+func failClosedExcludeLines() []string {
+	return []string{"*", harnessExcludePrefix + "*"}
+}
+
 func cachedExcludeLines(path string) []string {
 	fi, err := os.Stat(path)
+	if err != nil {
+		if !errors.Is(err, fs.ErrNotExist) {
+			return failClosedExcludeLines()
+		}
+	}
 	exists := err == nil
 	var size, mtimeNano int64
 	var modTime time.Time
@@ -54,22 +66,31 @@ func cachedExcludeLines(path string) []string {
 
 	var lines []string
 	if exists {
-		f, err := os.Open(path)
-		if err == nil {
-			defer func() { _ = f.Close() }()
-			s := bufio.NewScanner(f)
-			s.Buffer(make([]byte, 4096), 1024*1024)
-			first := true
-			for s.Scan() {
-				raw := s.Text()
-				if first {
-					raw = strings.TrimPrefix(raw, "\ufeff")
-					first = false
-				}
-				line := strings.TrimSpace(raw)
-				if line != "" && !strings.HasPrefix(line, "#") {
-					lines = append(lines, strings.ToLower(line))
-				}
+		f, openErr := os.Open(path)
+		if openErr != nil {
+			if errors.Is(openErr, fs.ErrNotExist) {
+				return nil
+			}
+			return failClosedExcludeLines()
+		}
+		defer func() { _ = f.Close() }()
+		r := bufio.NewReader(f)
+		first := true
+		for {
+			raw, readErr := r.ReadString('\n')
+			if readErr != nil && !errors.Is(readErr, io.EOF) {
+				return failClosedExcludeLines()
+			}
+			if first {
+				raw = strings.TrimPrefix(raw, "\ufeff")
+				first = false
+			}
+			line := strings.TrimSpace(raw)
+			if line != "" && !strings.HasPrefix(line, "#") {
+				lines = append(lines, strings.ToLower(line))
+			}
+			if errors.Is(readErr, io.EOF) {
+				break
 			}
 		}
 	}
@@ -154,7 +175,7 @@ func ExcludedHarnesses() map[string]bool {
 
 // HarnessExcludedIn reports whether name is in an already-loaded ExcludedHarnesses map.
 func HarnessExcludedIn(excluded map[string]bool, name string) bool {
-	return len(excluded) > 0 && excluded[strings.ToLower(name)]
+	return len(excluded) > 0 && (excluded["*"] || excluded[strings.ToLower(name)])
 }
 
 // HarnessExcluded reports whether this store is one of them.
@@ -191,6 +212,9 @@ func (e Excluder) Match(project string) bool {
 	project = strings.ToLower(project)
 	bare := model.BareProject(project)
 	for _, pattern := range e.patterns {
+		if pattern == "*" {
+			return true
+		}
 		// The substring test reads the bare name: against "imported:payments"
 		// a pattern such as "import" would exclude every imported session.
 		if strings.Contains(bare, pattern) {

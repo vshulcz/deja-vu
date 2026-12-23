@@ -1,9 +1,12 @@
 package sources
 
 import (
+	"os"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestExclusionPatternsBOMAndLargeLines(t *testing.T) {
@@ -74,4 +77,55 @@ func TestExclusionPatternsBOMAndLargeLines(t *testing.T) {
 			t.Fatal("normalized DEJA_EXCLUDE_HARNESSES rules did not match")
 		}
 	})
+}
+
+func TestExcludeFileUnreadableFailsClosedWithoutPoisoningCache(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("chmod permission test requires non-root unix")
+	}
+	privacyHome(t)
+	writeExcludeFile(t, "secret-only\n")
+	old := time.Now().Add(-5 * time.Second)
+	if err := os.Chtimes(ExcludePath(), old, old); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(ExcludePath(), 0o000); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(ExcludePath(), 0o600) })
+
+	if !NewExcluder().Match("org/any-project") {
+		t.Fatal("unreadable exclude file failed open on Excluder.Match")
+	}
+	if !HarnessExcluded("claude") {
+		t.Fatal("unreadable exclude file failed open on HarnessExcluded")
+	}
+	if err := os.Chmod(ExcludePath(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(ExcludePath(), old, old); err != nil {
+		t.Fatal(err)
+	}
+	if NewExcluder().Match("org/any-project") {
+		t.Fatal("unreadable exclude call poisoned excludeFileCache")
+	}
+	if !NewExcluder().Match("secret-only") {
+		t.Fatal("readable exclude file rule did not load after restoring permissions")
+	}
+}
+
+func TestExcludeFileLongLineDoesNotTruncateRules(t *testing.T) {
+	privacyHome(t)
+	longComment := "# " + strings.Repeat("x", 1200*1024)
+	writeExcludeFile(t, longComment+"\nsecret-proj\nharness:codex\n")
+	old := time.Now().Add(-5 * time.Second)
+	if err := os.Chtimes(ExcludePath(), old, old); err != nil {
+		t.Fatal(err)
+	}
+	if !NewExcluder().Match("secret-proj") {
+		t.Fatal("project rule after >1 MiB line was dropped")
+	}
+	if !HarnessExcluded("codex") {
+		t.Fatal("harness rule after >1 MiB line was dropped")
+	}
 }

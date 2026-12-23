@@ -15,7 +15,6 @@ import (
 	"sort"
 	"strings"
 	"sync/atomic"
-	"time"
 
 	"github.com/vshulcz/deja-vu/internal/vault"
 )
@@ -540,12 +539,7 @@ func writeGobAtomicStat(p string, v any) (os.FileInfo, error) {
 		if encErr := gob.NewEncoder(&buf).Encode(v); encErr != nil {
 			return nil, encErr
 		}
-		t0 := time.Now()
-		fi, wErr := writeSealedAtomicStat(p, buf.Bytes())
-		if wErr == nil {
-			noteAtomicHardwareSync(time.Since(t0))
-		}
-		return fi, wErr
+		return writeSealedCommitAtomicStat(p, buf.Bytes())
 	}
 	tmp := p + ".tmp"
 	f, err := openIndexFileWrite(tmp, os.O_RDWR|os.O_CREATE|os.O_TRUNC)

@@ -204,7 +204,9 @@ func TestScanFrictionSessionsIncrementalAppendAndReplacePass(t *testing.T) {
 	copy(beforeFP[:], beforeSidecar.LogFP)
 	afterFP = beforeFP
 	afterFP[0] ^= 0xff
-	restamp(sidecarPath, beforeFP, afterFP)
+	if rErr := restamp(sidecarPath, beforeFP, afterFP); rErr != nil {
+		t.Fatalf("restamp %s: %v", frictionSidecarFile, rErr)
+	}
 	frictionCacheMemo.mu.Lock()
 	memoCleared := frictionCacheMemo.dir == ""
 	frictionCacheMemo.mu.Unlock()

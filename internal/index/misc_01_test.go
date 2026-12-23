@@ -1585,17 +1585,20 @@ func TestImportedSessionsOrphanRecordSkipped(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := rw.write(Record{Key: "claude:ghost", SourcePath: syncImportPath, Role: "user", Text: "orphan", Time: time.Now()}); err != nil {
-		t.Fatal(err)
+	if _, wErr := rw.write(Record{Key: "claude:ghost", SourcePath: syncImportPath, Role: "user", Text: "orphan", Time: time.Now()}); wErr != nil {
+		t.Fatal(wErr)
 	}
-	if err := rw.Close(); err != nil {
-		t.Fatal(err)
+	if cErr := rw.Close(); cErr != nil {
+		t.Fatal(cErr)
 	}
 	m := Manifest{Sessions: map[string]SessionMeta{}}
-	if err := writeManifest(tmp, m); err != nil {
-		t.Fatal(err)
+	if mErr := writeManifest(tmp, m); mErr != nil {
+		t.Fatal(mErr)
 	}
-	got := importedSessions(tmp)
+	got, err := importedSessions(tmp)
+	if err != nil {
+		t.Fatalf("importedSessions: %v", err)
+	}
 	if len(got.sessions) != 0 {
 		t.Fatalf("importedSessions kept an orphan record: %#v", got.sessions)
 	}

@@ -1048,7 +1048,11 @@ func TestRebuildPreservesImportedCookieRecordAndRedactionCounts(t *testing.T) {
 	if _, err = Import(dir, in); err != nil {
 		t.Fatal(err)
 	}
-	s1 := importedSessions(dir).sessions
+	imp1, err := importedSessions(dir)
+	if err != nil {
+		t.Fatalf("importedSessions: %v", err)
+	}
+	s1 := imp1.sessions
 	if len(s1) != 1 || len(s1[0].Messages) != 1 {
 		t.Fatalf("imported session missing: %#v", s1)
 	}
@@ -1057,7 +1061,11 @@ func TestRebuildPreservesImportedCookieRecordAndRedactionCounts(t *testing.T) {
 	if err = EnsureForSearch(dir, search.Options{Query: "ordinary-body-"}, true, nil); err != nil {
 		t.Fatal(err)
 	}
-	s2 := importedSessions(dir).sessions
+	imp2, err := importedSessions(dir)
+	if err != nil {
+		t.Fatalf("importedSessions after rebuild: %v", err)
+	}
+	s2 := imp2.sessions
 	if len(s2) != 1 || len(s2[0].Messages) != 1 {
 		t.Fatalf("session lost on rebuild: %#v", s2)
 	}

@@ -1041,7 +1041,7 @@ func TestVaultBranchErrorsAndLimits(t *testing.T) {
 	}{
 		{name: "../escape", size: 0},
 		{name: "/abs/path", size: 0},
-		{name: "huge.bin", size: maxArchiveFileBytes + 1},
+		{name: "huge.bin", size: 512<<20 + 1},
 	} {
 		var tarBuf bytes.Buffer
 		tw := tar.NewWriter(&tarBuf)

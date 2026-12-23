@@ -146,6 +146,14 @@ func TestSharedGroupCoversTombstoneMirrorAndArbitrarySidecars(t *testing.T) {
 		t.Errorf("writeIndexFile mode = %04o, want 0660", perm)
 	}
 
+	// Remove the unowned dummy files placed at parked paths above so the swap
+	// below does not refuse to clear them as foreign entries.
+	for _, parked := range []string{dir + ".old", dir + ".old.1"} {
+		if rmParkedErr := os.Remove(parked); rmParkedErr != nil {
+			t.Fatalf("remove dummy parked file %s: %v", parked, rmParkedErr)
+		}
+	}
+
 	// Full rebuild swap must preserve the setgid bit and group even when parent dir is not setgid.
 	t.Setenv("DEJA_NO_AUTO_INDEX", "")
 	if eErr := Ensure(dir, "", true, io.Discard); eErr != nil {

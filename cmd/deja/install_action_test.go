@@ -45,7 +45,10 @@ func TestInstallScriptHardening(t *testing.T) {
 	if !strings.Contains(src, "mktemp -d") {
 		t.Fatalf("install.sh must create staging directory with mktemp -d")
 	}
-	if strings.Contains(src, "export PATH=$dest_dir:") || (!strings.Contains(src, `export PATH=\"$dest_dir:\$PATH\"`) && !strings.Contains(src, `'export PATH="'"$dest_dir"':$PATH"'`)) {
+	hasQuotedPathExport := strings.Contains(src, `export PATH=\"$escaped_dest:\$PATH\"`) ||
+		strings.Contains(src, `export PATH=\"$dest_dir:\$PATH\"`) ||
+		strings.Contains(src, `'export PATH="'"$dest_dir"':$PATH"'`)
+	if strings.Contains(src, "export PATH=$dest_dir:") || strings.Contains(src, "export PATH=$escaped_dest:") || !hasQuotedPathExport {
 		t.Fatalf(`install.sh must double-quote "$dest_dir:$PATH" when writing shell profile PATH export`)
 	}
 }

@@ -2,9 +2,11 @@ package sources
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -123,5 +125,72 @@ func TestPersonalNotesSkipsSealedLinesWithoutMalformedDiagWhenVaultDisabled(t *t
 	}
 	if got := DiagMalformedCounts()[NotesFile()]; got != 1 {
 		t.Fatalf("DiagMalformedCounts()[NotesFile()] = %d, want 1 for genuine malformed line", got)
+	}
+}
+
+func TestNotesLockSerializesConcurrentAppendAndEncrypt(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("HOME", tmp)
+	t.Setenv("USERPROFILE", tmp)
+	t.Setenv("DEJA_VAULT_FILE", filepath.Join(tmp, "vault.json"))
+	t.Setenv("DEJA_VAULT_PASSPHRASE", "")
+	t.Setenv("DEJA_INDEX_DIR", "")
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(tmp, "cache"))
+	t.Setenv("DEJA_NOTES_FILE", filepath.Join(tmp, "notes.jsonl"))
+	t.Setenv("DEJA_REPO_DIR", filepath.Join(tmp, "no-repo"))
+
+	notesPath := NotesFile()
+	if err := AppendNoteTagged("proj", "seed note", nil, time.Now().UTC()); err != nil {
+		t.Fatalf("seed AppendNoteTagged: %v", err)
+	}
+
+	const appenders = 12
+	errCh := make(chan error, appenders+1)
+	var wg sync.WaitGroup
+	wg.Add(appenders + 1)
+	for i := range appenders {
+		go func(n int) {
+			defer wg.Done()
+			errCh <- AppendNoteTagged("proj", fmt.Sprintf("concurrent note %d", n), nil, time.Now().UTC())
+		}(i)
+	}
+	go func() {
+		defer wg.Done()
+		unlock, lockErr := vault.LockNotesFile(notesPath)
+		if lockErr != nil {
+			errCh <- lockErr
+			return
+		}
+		defer unlock()
+		b, readErr := os.ReadFile(notesPath)
+		if readErr != nil {
+			errCh <- readErr
+			return
+		}
+		time.Sleep(15 * time.Millisecond)
+		errCh <- os.WriteFile(notesPath, b, 0o600)
+	}()
+	wg.Wait()
+	close(errCh)
+	for err := range errCh {
+		if err != nil {
+			t.Fatalf("concurrent notes operation failed: %v", err)
+		}
+	}
+
+	DiagBeginPass()
+	ss, parseErr := ParseNotesFile(notesPath)
+	if parseErr != nil {
+		t.Fatalf("ParseNotesFile: %v", parseErr)
+	}
+	if got := DiagMalformedCounts()[notesPath]; got != 0 {
+		t.Fatalf("malformed count = %d, want 0", got)
+	}
+	gotMsgs := 0
+	for _, s := range ss {
+		gotMsgs += len(s.Messages)
+	}
+	if gotMsgs != appenders+1 {
+		t.Fatalf("parsed %d notes, want %d", gotMsgs, appenders+1)
 	}
 }

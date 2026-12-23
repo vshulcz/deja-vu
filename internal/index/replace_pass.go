@@ -365,9 +365,14 @@ func (rp *replacePass) sayPass(copiesRead int) {
 func (rp *replacePass) write() error {
 	rp.writeStart = time.Now()
 	rp.tmp = rp.dir + ".tmp"
-	_ = os.RemoveAll(rp.tmp)
+	if rmErr := removeOwnedStagingDir(rp.tmp); rmErr != nil {
+		return rmErr
+	}
 	if mkErr := mkdirIndexAll(filepath.Join(rp.tmp, "buckets")); mkErr != nil {
 		return mkErr
+	}
+	if stErr := stampIndexOwner(rp.tmp); stErr != nil {
+		return stErr
 	}
 	// Appended to the log the old index holds, or the log written anew: see
 	// append_replace.go (#5387).
@@ -380,7 +385,7 @@ func (rp *replacePass) write() error {
 			if !rp.swapped {
 				undoAppend(rp.dir, rp.old.RecordsSize)
 				// Its log is a link to the live one.
-				_ = os.RemoveAll(rp.tmp)
+				_ = removeOwnedStagingDir(rp.tmp)
 			}
 		}()
 	}

@@ -13,13 +13,18 @@ need() {
   command -v "$1" >/dev/null 2>&1 || fail "missing required command: $1"
 }
 
+escape_double_quoted() {
+  printf '%s' "$1" | sed 's/[\\"$`]/\\&/g'
+}
+
 append_path_line() {
   rc_file=$1
   rc_line=$2
+  target_dir=$3
   rc_dir=$(dirname "$rc_file")
   mkdir -p "$rc_dir"
   if [ -f "$rc_file" ] && grep -Fqx "$rc_line" "$rc_file"; then
-    printf '%s already configured in %s\n' "$dest_dir" "$rc_file"
+    printf '%s already configured in %s\n' "$target_dir" "$rc_file"
     return 0
   fi
   printf '%s\n' "$rc_line" >> "$rc_file"
@@ -102,17 +107,22 @@ version=${tag#v}
 
 archive="deja-vu_${version}_${os}_${arch}.tar.gz"
 base="$base_url/$repo/releases/download/$tag"
-if [ -n "${DEJA_INSTALL_TMPDIR:-}" ]; then
-  tmp=$DEJA_INSTALL_TMPDIR
-else
-  tmp=$(mktemp -d)
-fi
+tmp=""
 
 cleanup() {
-  rm -rf "$tmp"
+  if [ -n "${tmp:-}" ] && [ -d "$tmp" ]; then
+    rm -rf "$tmp"
+  fi
 }
 trap cleanup EXIT HUP INT TERM
-mkdir -p "$tmp"
+
+if [ -n "${DEJA_INSTALL_TMPDIR:-}" ]; then
+  mkdir -p "$DEJA_INSTALL_TMPDIR"
+  tmp=$(mktemp -d "${DEJA_INSTALL_TMPDIR%/}/deja-install.XXXXXX")
+else
+  tmp=$(mktemp -d "${TMPDIR:-/tmp}/deja-install.XXXXXX" 2>/dev/null || mktemp -d -t deja-install)
+fi
+[ -n "$tmp" ] && [ -d "$tmp" ] || fail "could not create temporary directory"
 
 curl -fsSL "$base/$archive" -o "$tmp/$archive"
 curl -fsSL "$base/checksums.txt" -o "$tmp/checksums.txt"
@@ -151,6 +161,12 @@ fi
 printf 'installed %s %s to %s/%s\n' "$bin" "$tag" "$dest_dir" "$bin"
 
 # shellcheck disable=SC2016  # $PATH is intentionally literal in the hint
+nl='
+'
+case "$dest_dir" in
+  *"$nl"*) fail "install directory must not contain newlines" ;;
+esac
+escaped_dest=$(escape_double_quoted "$dest_dir")
 case ":$PATH:" in
   *":$dest_dir:"*) ;;
   *)
@@ -158,19 +174,19 @@ case ":$PATH:" in
     case "$shell" in
       zsh)
         rc="$HOME/.zshrc"
-        line="export PATH=\"$dest_dir:\$PATH\""
+        line="export PATH=\"$escaped_dest:\$PATH\""
         ;;
       bash)
         rc="$HOME/.bashrc"
-        line="export PATH=\"$dest_dir:\$PATH\""
+        line="export PATH=\"$escaped_dest:\$PATH\""
         ;;
       fish)
         rc="${XDG_CONFIG_HOME:-$HOME/.config}/fish/config.fish"
-        line="fish_add_path \"$dest_dir\""
+        line="fish_add_path \"$escaped_dest\""
         ;;
       *)
         rc="$HOME/.profile"
-        line="export PATH=\"$dest_dir:\$PATH\""
+        line="export PATH=\"$escaped_dest:\$PATH\""
         ;;
     esac
     # stdin is the script itself under the documented `curl … | sh`, so a
@@ -181,13 +197,13 @@ case ":$PATH:" in
     if [ -f "$rc" ] && grep -Fqx "$line" "$rc"; then
       printf '%s already configured in %s\n' "$dest_dir" "$rc"
     elif [ "$yes" -eq 1 ]; then
-      append_path_line "$rc" "$line"
+      append_path_line "$rc" "$line" "$dest_dir"
     elif [ -t 1 ] && [ -r /dev/tty ]; then
       printf 'deja install: append %s to %s? [y/N] ' "$line" "$rc"
       read -r answer < /dev/tty
       case "$answer" in
         y|Y|yes|YES)
-          append_path_line "$rc" "$line"
+          append_path_line "$rc" "$line" "$dest_dir"
           ;;
         *) printf 'PATH unchanged. Add this line to %s:\n  %s\n' "$rc" "$line" ;;
       esac

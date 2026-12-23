@@ -20,6 +20,7 @@ import (
 	"github.com/vshulcz/deja-vu/internal/model"
 	"github.com/vshulcz/deja-vu/internal/policy"
 	"github.com/vshulcz/deja-vu/internal/search"
+	"github.com/vshulcz/deja-vu/internal/sources"
 )
 
 type benchMetric struct {
@@ -111,6 +112,9 @@ func runBenchRecall(jsonOutput bool, seed int64) error {
 	defer restore()
 	if err = index.EnsureForSearch(indexDir, search.Options{Query: "", All: true}, true, io.Discard); err != nil {
 		return fmt.Errorf("build benchmark index: %w", err)
+	}
+	if cErr := verifyBenchContainment(indexDir, claudeRoot); cErr != nil {
+		return cErr
 	}
 	lexical, err := measureRecall(indexDir, corpus.Queries, nil)
 	if err != nil {
@@ -324,30 +328,30 @@ func writeBenchCorpus(root string, sessions []model.Session) error {
 }
 
 func isolateBenchEnv(root, claudeRoot, indexDir string) func() {
-	values := map[string]string{
-		"HOME": root, "USERPROFILE": root, "DEJA_INDEX_DIR": indexDir,
-		"DEJA_CLAUDE_ROOT": claudeRoot, "DEJA_CODEX_ROOT": filepath.Join(root, "codex"),
-		"DEJA_OPENCODE_DB": filepath.Join(root, "opencode.db"), "DEJA_AIDER_ROOTS": filepath.Join(root, "aider"),
-		"DEJA_GEMINI_ROOT": filepath.Join(root, "gemini"), "DEJA_CURSOR_ROOT": filepath.Join(root, "cursor"),
-		"DEJA_CURSOR_CLI_ROOT": filepath.Join(root, "cursor-cli"), "DEJA_ANTIGRAVITY_ROOT": filepath.Join(root, "antigravity"),
-		"DEJA_GROK_ROOT": filepath.Join(root, "grok"), "DEJA_QWEN_ROOT": filepath.Join(root, "qwen"),
-		"DEJA_GIGACODE_ROOT": filepath.Join(root, "gigacode"), "GIGACODE_HOME": filepath.Join(root, "gigacode-home"),
-		"DEJA_NOTES_FILE": filepath.Join(root, "notes.jsonl"), "CLAUDE_CONFIG_DIR": filepath.Join(root, "claude-config"),
-		"CODEX_HOME": filepath.Join(root, "codex-home"), "GEMINI_CLI_HOME": filepath.Join(root, "gemini-home"),
-		"CURSOR_CONFIG_DIR": filepath.Join(root, "cursor-config"), "GROK_HOME": filepath.Join(root, "grok-home"),
-		"AIDER_CHAT_HISTORY_FILE": filepath.Join(root, "aider-history.md"), "XDG_CONFIG_HOME": filepath.Join(root, "config"),
-		"XDG_DATA_HOME": filepath.Join(root, "data"), "APPDATA": filepath.Join(root, "appdata"),
+	return sources.IsolateEnv(root, map[string]string{
+		"DEJA_INDEX_DIR":   indexDir,
+		"DEJA_CLAUDE_ROOT": claudeRoot,
+	}, "DEJA_EMBED")
+}
+
+func verifyBenchContainment(indexDir, claudeRoot string) error {
+	paths, err := index.IndexedFilePaths(indexDir)
+	if err != nil {
+		return fmt.Errorf("verify benchmark containment: %w", err)
 	}
-	old := make(map[string]string)
-	for key, value := range values {
-		old[key] = os.Getenv(key)
-		_ = os.Setenv(key, value)
-	}
-	return func() {
-		for key, value := range old {
-			_ = os.Setenv(key, value)
+	root := filepath.Clean(claudeRoot)
+	for _, p := range paths {
+		rel, relErr := filepath.Rel(root, filepath.Clean(p))
+		if relErr != nil || !filepath.IsLocal(rel) {
+			return fmt.Errorf("benchmark indexed path outside synthetic corpus: %s", p)
 		}
 	}
+	for harness, count := range index.HarnessSessionCounts(indexDir) {
+		if count > 0 && harness != "claude" {
+			return fmt.Errorf("benchmark indexed unexpected harness %q (%d sessions)", harness, count)
+		}
+	}
+	return nil
 }
 
 // benchStaleRun is how old a run tree has to be before a later run reclaims it.

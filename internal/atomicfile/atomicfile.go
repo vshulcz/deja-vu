@@ -295,6 +295,14 @@ func Stage(path string, perm os.FileMode, syncFile bool, fn func(io.Writer) erro
 	return &Staged{tmp: tmp, dst: path}, nil
 }
 
+// Path returns the staged temp file path, or "" if s is nil.
+func (s *Staged) Path() string {
+	if s == nil {
+		return ""
+	}
+	return s.tmp
+}
+
 // Commit atomically publishes the staged file over its target path.
 func (s *Staged) Commit() error {
 	if s == nil || s.committed {

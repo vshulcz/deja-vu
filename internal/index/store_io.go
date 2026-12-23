@@ -381,6 +381,43 @@ func eachRecord(path string, t *recordTables, fn func(Record)) error {
 	})
 }
 
+func eachRecordStrict(path string, minSize int64, t *recordTables, fn func(Record) error) error {
+	f, err := openRecordFile(path, t)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = f.Close() }()
+	if minSize > 0 {
+		fi, sErr := f.Stat()
+		if sErr != nil {
+			return sErr
+		}
+		if fi.Size() < minSize {
+			return fmt.Errorf("%w: record log size %d below manifest size %d", errCorruptIndex, fi.Size(), minSize)
+		}
+	}
+	w := newLogWalk(f, t, 0)
+	for {
+		_, payload, wErr := w.next()
+		if errors.Is(wErr, io.EOF) {
+			if minSize > 0 && w.off < minSize {
+				return io.ErrUnexpectedEOF
+			}
+			return nil
+		}
+		if wErr != nil {
+			return wErr
+		}
+		rec, decErr := decodeRecord(payload, t)
+		if decErr != nil {
+			return decErr
+		}
+		if cbErr := fn(rec); cbErr != nil {
+			return cbErr
+		}
+	}
+}
+
 // eachRecordForKeys walks the log decoding only records whose Key is in
 // want; other bodies are skipped after peeking the key field. On a large log
 // this trades a full decode of every record for a few length reads.

@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"io"
 	"maps"
-	"os"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -322,11 +321,23 @@ func rebuildWithTombstones(dir string, harness string, scope string, files map[s
 	priorRemotes := priorSessionRemotes(dir)
 	initialBuild := !HasManifest(dir)
 	writtenMessages := 0
-	imported := importedSessions(dir)
+	imported, impErr := importedSessions(dir)
+	if impErr != nil {
+		return impErr
+	}
+	orphans, orphErr := orphanedSessions(dir, harness, files)
+	if orphErr != nil {
+		return orphErr
+	}
 	tmp := dir + ".tmp"
-	_ = os.RemoveAll(tmp)
+	if rmErr := removeOwnedStagingDir(tmp); rmErr != nil {
+		return rmErr
+	}
 	if err := mkdirIndexAll(filepath.Join(tmp, "buckets")); err != nil {
 		return err
+	}
+	if stErr := stampIndexOwner(tmp); stErr != nil {
+		return stErr
 	}
 	total := 0
 	progressWeights = filesPerHarness(files)
@@ -351,7 +362,6 @@ func rebuildWithTombstones(dir string, harness string, scope string, files map[s
 	// And the sessions the client deleted the transcript of, which no source
 	// can hand back (#3529). Read before the file rows are carried below, so
 	// the progress weights above still count only what this pass parses.
-	orphans := orphanedSessions(dir, harness, files)
 	ss = append(ss, sources.FilterSessions(orphans.sessions)...)
 	// And the chats a database store no longer holds while the store itself
 	// is still there: Cursor's state.vscdb with a chat deleted, or moved
@@ -536,7 +546,7 @@ func rebuildWithTombstones(dir string, harness string, scope string, files map[s
 	if err := swapIndexDir(dir, tmp); err != nil {
 		return err
 	}
-	if tErr := EnsureTeamIndex(dir, true); tErr != nil && !Unwritable(tErr) {
+	if tErr := ensureTeamIndexLocked(dir, true); tErr != nil && !Unwritable(tErr) {
 		return tErr
 	}
 	LastBuild = summary
@@ -621,18 +631,24 @@ func ReportEmptySessions() int {
 // slice of it would let the next incremental run skip files whose sessions
 // were never written.
 func publishNewestFirst(dir string, ss []model.Session, progress io.Writer) {
-	if HasManifest(dir) || len(ss) < partialPublishFrom {
+	if HasManifest(dir) || hasExistingIndexArtifacts(dir) || len(ss) < partialPublishFrom {
 		return
 	}
 	newest := append([]model.Session(nil), ss...)
 	sort.Slice(newest, func(i, j int) bool { return newest[i].Updated.After(newest[j].Updated) })
 	newest = newest[:newestSlice(newest)]
 	tmp := dir + ".part"
-	_ = os.RemoveAll(tmp)
+	if rmErr := removeOwnedStagingDir(tmp); rmErr != nil {
+		return
+	}
 	if err := mkdirIndexAll(filepath.Join(tmp, "buckets")); err != nil {
 		return
 	}
-	defer func() { _ = os.RemoveAll(tmp) }()
+	if stErr := stampIndexOwner(tmp); stErr != nil {
+		_ = removeOwnedStagingDir(tmp)
+		return
+	}
+	defer func() { _ = removeOwnedStagingDir(tmp) }()
 	// The counters this pass moves belong to the build that follows it, so
 	// they are put back where it left them: writeSessions zeroes and fills
 	// them, and a line saying "3 empty transcripts" must count the whole
@@ -898,7 +914,7 @@ func writeSessionsWithSync(tmp, dir string, ss []model.Session, files map[string
 	if !m.SearchOnly {
 		CaptureTeamAutopilot(dir, ss)
 	}
-	if tErr := EnsureTeamIndex(dir, true); tErr != nil && !Unwritable(tErr) {
+	if tErr := ensureTeamIndexLocked(dir, true); tErr != nil && !Unwritable(tErr) {
 		return tErr
 	}
 	summarizeBuild(initialBuild, len(m.Sessions), writtenMessages, ss)

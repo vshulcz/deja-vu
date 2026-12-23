@@ -520,6 +520,7 @@ func TestReadManifestCachedAllowlist(t *testing.T) {
 		"FormatDirection":        true,
 		"HarnessUnreadCountsFor": true,
 		"HookDamaged":            true,
+		"IndexedFilePaths":       true,
 		"IndexedSessionKeys":     true,
 		"IngestHealth":           true,
 		"IsCurrentVersion":       true,

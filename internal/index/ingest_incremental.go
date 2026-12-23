@@ -30,7 +30,7 @@ func updateIndex(dir, harness, scope string, files map[string]FileState, force b
 	if err != nil {
 		return err
 	}
-	if tErr := EnsureTeamIndex(dir, force); tErr != nil && !Unwritable(tErr) {
+	if tErr := ensureTeamIndexLocked(dir, force); tErr != nil && !Unwritable(tErr) {
 		return tErr
 	}
 	return nil

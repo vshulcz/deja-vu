@@ -234,7 +234,7 @@ func takeHandedManifest(dir string) (Manifest, error) {
 func sweepStaleTmp(dir string) {
 	tmp := dir + ".tmp"
 	if _, err := os.Stat(tmp); err == nil {
-		_ = os.RemoveAll(tmp)
+		_ = removeOwnedStagingDir(tmp)
 	}
 }
 
@@ -352,7 +352,7 @@ func ensureHeldFrom(dir string, harness string, force bool, progress io.Writer, 
 		force = true
 	}
 	if !force && err == nil && manifestFresh(m, want, scope) && recordsIntact(dir, m) {
-		if tErr := EnsureTeamIndex(dir, false); tErr != nil && !Unwritable(tErr) {
+		if tErr := ensureTeamIndexLocked(dir, false); tErr != nil && !Unwritable(tErr) {
 			return tErr
 		}
 		return nil
@@ -525,7 +525,7 @@ func ensureLocked(dir string, o query.Options, force bool, progress io.Writer) e
 		force = true
 	}
 	if !force && err == nil && manifestFresh(m, want, scope) && recordsIntact(dir, m) {
-		if tErr := EnsureTeamIndex(dir, false); tErr != nil && !Unwritable(tErr) {
+		if tErr := ensureTeamIndexLocked(dir, false); tErr != nil && !Unwritable(tErr) {
 			return tErr
 		}
 		return nil
@@ -680,7 +680,7 @@ func staleLockedOpts(dir string, o query.Options, progress io.Writer, mark func(
 		return false, 0, 0, false, updateIndex(dir, o.Harness, "", want, false, progress)
 	}
 	if manifestFresh(m, want, "") {
-		if tErr := EnsureTeamIndex(dir, false); tErr != nil && !Unwritable(tErr) {
+		if tErr := ensureTeamIndexLocked(dir, false); tErr != nil && !Unwritable(tErr) {
 			return false, 0, 0, false, tErr
 		}
 		return false, 0, 0, false, nil

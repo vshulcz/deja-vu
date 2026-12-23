@@ -1592,6 +1592,58 @@ func TestBenchHybridWhenEndpointIsAvailable(t *testing.T) {
 	}
 }
 
+func TestBenchHybridDoesNotLeakHostHarnessSessions(t *testing.T) {
+	hermeticEnv(t)
+	t.Chdir(t.TempDir())
+
+	hostCodeArts := filepath.Join(t.TempDir(), "codearts")
+	sessRoot := filepath.Join(hostCodeArts, "kernel", "sessions")
+	sessDir := filepath.Join(sessRoot, "bucket-a", "ca-1")
+	if err := os.MkdirAll(sessDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	canary := "canary-private-token-9941"
+	meta := `{"session_id":"ca-1","title":"private","working_directory":"/proj-a","created_at":"2026-01-01T00:00:00Z","updated_at":"2026-01-01T00:01:00Z"}`
+	if err := os.WriteFile(filepath.Join(sessDir, "meta.json"), []byte(meta), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	payload := `{"id":"m1","role":"User","content":{"SinglePart":{"Text":{"text":"` + canary + `"}}},"timestamp":"2026-01-01T00:00:00Z"}` + "\n"
+	if err := os.WriteFile(filepath.Join(sessDir, "history.jsonl"), []byte(payload), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CODEARTS_HOME", hostCodeArts)
+	t.Setenv("DEJA_CODEARTS_ROOT", sessRoot)
+
+	var seenInput strings.Builder
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var request struct {
+			Input []string `json:"input"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+			t.Errorf("embedding request: %v", err)
+			return
+		}
+		for _, text := range request.Input {
+			seenInput.WriteString(text)
+			seenInput.WriteByte('\n')
+		}
+		vectors := make([][]float32, len(request.Input))
+		for i := range vectors {
+			vectors[i] = []float32{1}
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"embeddings": vectors})
+	}))
+	defer server.Close()
+	t.Setenv("DEJA_EMBED_URL", server.URL)
+
+	if _, err := captureRun(t, "bench", "recall", "--json"); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(seenInput.String(), canary) {
+		t.Fatalf("benchmark leaked host harness session content (%q) to embedding endpoint", canary)
+	}
+}
+
 // A corpus chain that says "a tool printed this" has to reach the index as tool
 // output. Written as a transcript line of type "tool-output" it reached nothing
 // at all: the Claude reader knows "user" and "assistant", so the message was

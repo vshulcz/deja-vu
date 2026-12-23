@@ -256,9 +256,17 @@ func TestARebuildSaysWhichKeptSessionsItCannotCarry(t *testing.T) {
 	if err := Ensure(dir, "claude", false, nil); err != nil {
 		t.Fatal(err)
 	}
-	// The records this build would carry, in a shape it cannot read: an empty
-	// file stands in for a layout it no longer decodes, since the manifest
-	// still lists the row and the walk comes back with nothing.
+	// Simulate a pre-upgrade store whose record layout this build cannot read:
+	// an empty file stands in for that layout, since the manifest still lists
+	// the row and the walk comes back with nothing.
+	oldM, readErr := readManifest(dir)
+	if readErr != nil {
+		t.Fatal(readErr)
+	}
+	oldM.Version = version - 1
+	if writeErr := writeManifestMeta(dir, oldM); writeErr != nil {
+		t.Fatal(writeErr)
+	}
 	if err := os.WriteFile(filepath.Join(dir, "records.bin"), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}

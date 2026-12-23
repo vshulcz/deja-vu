@@ -108,6 +108,46 @@ func writeSealedAtomicStat(p string, data []byte) (os.FileInfo, error) {
 	return writeRawFileAtomicStat(p, sealed)
 }
 
+func writeRawFileCommitAtomicStat(p string, data []byte) (os.FileInfo, error) {
+	tmp := p + ".tmp"
+	f, err := openIndexFileWrite(tmp, os.O_RDWR|os.O_CREATE|os.O_TRUNC)
+	if err != nil {
+		return nil, err
+	}
+	if _, wErr := f.Write(data); wErr != nil {
+		_ = f.Close()
+		_ = os.Remove(tmp)
+		return nil, wErr
+	}
+	if sErr := syncCommitFile(f); sErr != nil {
+		_ = f.Close()
+		_ = os.Remove(tmp)
+		return nil, sErr
+	}
+	if cErr := f.Close(); cErr != nil {
+		_ = os.Remove(tmp)
+		return nil, cErr
+	}
+	if rErr := renameWaiting(tmp, p); rErr != nil {
+		_ = os.Remove(tmp)
+		return nil, rErr
+	}
+	fi, stErr := os.Stat(p)
+	if stErr != nil {
+		return nil, nil //nolint:nilerr,nilnil // written; nil caches nothing
+	}
+	_ = os.SameFile(fi, fi)
+	return fi, nil
+}
+
+func writeSealedCommitAtomicStat(p string, data []byte) (os.FileInfo, error) {
+	sealed, err := sealIndexDataForFile(p, data)
+	if err != nil {
+		return nil, err
+	}
+	return writeRawFileCommitAtomicStat(p, sealed)
+}
+
 func writeSealedFileAtomic(p string, data []byte) error {
 	_, err := writeSealedAtomicStat(p, data)
 	return err
@@ -262,7 +302,7 @@ func isVaultInfraFile(name string) bool {
 		return true
 	}
 	switch name {
-	case "vault.json", ".usage.jsonl", "vault.usage.jsonl", "tombstones", appendPendingFile, scrubPendingFile, keepFreshStampFile:
+	case "vault.json", ".usage.jsonl", "vault.usage.jsonl", "tombstones", appendPendingFile, scrubPendingFile, keepFreshStampFile, indexOwnerMarker:
 		return true
 	}
 	return false
@@ -408,15 +448,20 @@ func migrateIndexStore(dir string, dek []byte) error {
 	}
 
 	stageDir := canon + ".vaultmig"
-	_ = os.RemoveAll(stageDir)
+	if rmErr := removeOwnedStagingDir(stageDir); rmErr != nil {
+		return rmErr
+	}
 	ok := false
 	defer func() {
 		if !ok {
-			_ = os.RemoveAll(stageDir)
+			_ = removeOwnedStagingDir(stageDir)
 		}
 	}()
 	if mkErr := mkdirIndexAll(stageDir); mkErr != nil {
 		return mkErr
+	}
+	if stErr := stampIndexOwner(stageDir); stErr != nil {
+		return stErr
 	}
 
 	rc, err := vault.NewRecordCipher(dek)
