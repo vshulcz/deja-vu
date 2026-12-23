@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/vshulcz/deja-vu/internal/model"
+	"github.com/vshulcz/deja-vu/internal/sources/ingestio"
 )
 
 // The agent transcript Cursor writes carries every tool call and none of the
@@ -80,7 +81,7 @@ var cursorDiscoveryTools = map[string]bool{"GetMcpTools": true, "GetDynamicTools
 // chat id is the transcript's name. A chat id under two workspace hashes — a
 // copied ~/.cursor — takes the store written last.
 func cursorStoreFor(transcript string) string {
-	id := strings.TrimSuffix(filepath.Base(transcript), ".jsonl")
+	id := ingestio.TrimExt(filepath.Base(transcript), ".jsonl")
 	if id == "" || id == "." || id == ".." || strings.ContainsAny(id, `/\`) {
 		return ""
 	}

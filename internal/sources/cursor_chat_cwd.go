@@ -9,6 +9,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/vshulcz/deja-vu/internal/sources/ingestio"
 )
 
 // Cursor names a CLI project folder by blanking every character of the working
@@ -26,11 +28,7 @@ import (
 // which is where `cursor-agent --resume` looks. "" when there is no meta.json
 // naming one.
 func CursorChatCWD(transcript string) (cwd string, verified bool) {
-	base := filepath.Base(transcript)
-	id := base
-	if strings.HasSuffix(strings.ToLower(base), ".jsonl") {
-		id = base[:len(base)-len(".jsonl")]
-	}
+	id := ingestio.TrimExt(filepath.Base(transcript), ".jsonl")
 	if id == "" || id == "." || id == ".." || strings.ContainsAny(id, `/\`) {
 		return "", false
 	}
@@ -47,7 +45,7 @@ func CursorChatCWD(transcript string) (cwd string, verified bool) {
 			continue
 		}
 		dir := meta.CWD
-		if decoded, ok := fileURIPath(dir); ok {
+		if decoded, ok := ingestio.DecodeFileURI(dir); ok {
 			dir = decoded
 		}
 		if strings.EqualFold(CursorChatBucket(dir), bucket) {

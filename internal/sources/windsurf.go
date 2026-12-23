@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/vshulcz/deja-vu/internal/model"
+	"github.com/vshulcz/deja-vu/internal/sources/ingestio"
 )
 
 // Windsurf, now shipped as Devin Desktop, keeps each Cascade conversation as
@@ -46,12 +47,18 @@ func WindsurfRoot() string {
 
 // WindsurfSessionFiles lists the explicit Cascade conversations.
 func WindsurfSessionFiles() []string {
-	files, _ := filepath.Glob(filepath.Join(WindsurfRoot(), "cascade", "*.pb"))
+	entries, _ := filepath.Glob(filepath.Join(WindsurfRoot(), "cascade", "*"))
+	var files []string
+	for _, p := range entries {
+		if isWindsurfTrajectory(p) {
+			files = append(files, p)
+		}
+	}
 	return files
 }
 
 func isWindsurfTrajectory(p string) bool {
-	return filepath.Ext(p) == ".pb" && filepath.Dir(p) == filepath.Join(WindsurfRoot(), "cascade")
+	return ingestio.HasExt(p, ".pb") && filepath.Dir(p) == filepath.Join(WindsurfRoot(), "cascade")
 }
 
 // LoadWindsurf reads every Windsurf session on this machine.
@@ -175,7 +182,7 @@ func ParseWindsurfFile(path string) ([]model.Session, error) {
 	}
 	id := tr.cascadeID
 	if id == "" {
-		id = strings.TrimSuffix(filepath.Base(path), ".pb")
+		id = ingestio.TrimExt(filepath.Base(path), ".pb")
 	}
 	s := model.Session{Harness: "windsurf", ID: id, Path: path, Title: firstLineTrim(tr.title)}
 	// The git root names the project better than the folder opened, which
@@ -272,9 +279,9 @@ func decodeWindsurfMetadata(b []byte, tr *windsurfTrajectory) error {
 			var folder, git string
 			if err := pbWalk(data, func(num uint64, wire int, _ uint64, data []byte) error {
 				if wire == pbBytes && num == 1 {
-					folder = decodeWindsurfURI(pbString(data))
+					folder = ingestio.CleanWorkspacePath(pbString(data))
 				} else if wire == pbBytes && num == 2 {
-					git = decodeWindsurfURI(pbString(data))
+					git = ingestio.CleanWorkspacePath(pbString(data))
 				}
 				return nil
 			}); err != nil {
@@ -290,17 +297,6 @@ func decodeWindsurfMetadata(b []byte, tr *windsurfTrajectory) error {
 		}
 		return nil
 	})
-}
-
-func decodeWindsurfURI(raw string) string {
-	raw = strings.TrimSpace(raw)
-	if raw == "" {
-		return ""
-	}
-	if p, ok := fileURIPath(raw); ok {
-		return p
-	}
-	return raw
 }
 
 func decodeWindsurfStep(b []byte) (windsurfStep, error) {

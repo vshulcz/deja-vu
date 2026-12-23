@@ -28,8 +28,6 @@ type ingestioKindSpec struct {
 var knownSiblingPrefixGaps = map[string]bool{
 	"claude/claude-mem": true,
 	"deepseek/deepseek": true,
-	"prime/prime":       true,
-	"zcode/zcode":       true,
 }
 
 // knownCaseExtGaps records wildcard-extension FileKinds whose Match predicate
@@ -37,18 +35,14 @@ var knownSiblingPrefixGaps = map[string]bool{
 // .jsonl). Self-pruning: remove each entry as the reader moves to
 // ingestio.HasExt (#6842).
 var knownCaseExtGaps = map[string]bool{
-	"codebuddy/codebuddy":       true,
-	"codewhale/codewhale":       true,
-	"codex/codex":               true,
-	"commandcode/commandcode":   true,
-	"copilot-chat/copilot-chat": true,
-	"jetbrains/jetbrains":       true,
-	"openclaw/openclaw":         true,
-	"prime/prime":               true,
-	"reasonix/reasonix":         true,
-	"trae/trae":                 true,
-	"windsurf/windsurf":         true,
-	"zcode/zcode":               true,
+	"codebuddy/codebuddy":     true,
+	"codewhale/codewhale":     true,
+	"codex/codex":             true,
+	"commandcode/commandcode": true,
+	"jetbrains/jetbrains":     true,
+	"openclaw/openclaw":       true,
+	"reasonix/reasonix":       true,
+	"trae/trae":               true,
 }
 
 func ingestioKindKey(h Harness, k FileKind) string {

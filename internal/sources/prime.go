@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/vshulcz/deja-vu/internal/model"
+	"github.com/vshulcz/deja-vu/internal/sources/ingestio"
 )
 
 // prime-agent (github.com/PrimeIntellect-ai/prime-agent) is a pi-lineage coding
@@ -75,7 +76,7 @@ func PrimeRoots() []string { return []string{PrimeRoot(), PrimeArtifactsRoot()} 
 // DEJA_INCLUDE_SUBAGENTS=0 leaves children out.
 func PrimeSessionFiles() []string {
 	files := walkFiles(PrimeRoot(), func(p string) bool {
-		return strings.HasSuffix(p, ".jsonl")
+		return ingestio.HasExt(p, ".jsonl")
 	})
 	if SubagentsOff() {
 		return files
@@ -87,21 +88,21 @@ func PrimeSessionFiles() []string {
 // .jsonl in a sub-<n> directory. semantic-edges.jsonl sits beside it and is
 // prime's own event log.
 func isPrimeChildTranscript(p string) bool {
-	return strings.HasSuffix(p, ".jsonl") && filepath.Base(p) != "semantic-edges.jsonl" &&
+	return ingestio.HasExt(p, ".jsonl") && !strings.EqualFold(filepath.Base(p), "semantic-edges.jsonl") &&
 		strings.HasPrefix(filepath.Base(filepath.Dir(p)), "sub-")
 }
 
 // IsPrimeChildPath reports whether p is an rlm.spawn child's transcript.
 func IsPrimeChildPath(p string) bool {
-	return strings.HasPrefix(p, PrimeArtifactsRoot()+string(filepath.Separator)) && isPrimeChildTranscript(p)
+	return ingestio.UnderRoot(p, PrimeArtifactsRoot()) && isPrimeChildTranscript(p)
 }
 
 // isPrimeFile reports whether p is a transcript PrimeSessionFiles would list.
 func isPrimeFile(p string) bool {
-	if strings.HasPrefix(p, PrimeArtifactsRoot()+string(filepath.Separator)) {
+	if ingestio.UnderRoot(p, PrimeArtifactsRoot()) {
 		return isPrimeChildTranscript(p) && !SubagentsOff()
 	}
-	return strings.HasSuffix(p, ".jsonl") && strings.HasPrefix(p, PrimeRoot())
+	return ingestio.UnderRoot(p, PrimeRoot(), ".jsonl")
 }
 
 // LoadPrime loads all prime-agent sessions.

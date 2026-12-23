@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/vshulcz/deja-vu/internal/model"
+	"github.com/vshulcz/deja-vu/internal/sources/ingestio"
 )
 
 // VS Code Copilot Chat keeps one session per file under the editor's User
@@ -159,8 +160,7 @@ func copilotChatFile(p string) bool {
 	if copilotAgentTranscript(p) {
 		return true
 	}
-	ext := filepath.Ext(p)
-	if ext != ".json" && ext != ".jsonl" {
+	if !ingestio.HasExt(p, ".json", ".jsonl") {
 		return false
 	}
 	parent := filepath.Base(filepath.Dir(p))
@@ -171,9 +171,8 @@ func copilotChatMatch(p string) bool {
 	if !copilotChatFile(p) {
 		return false
 	}
-	sep := string(filepath.Separator)
 	for _, root := range CopilotChatRoots() {
-		if strings.HasPrefix(p, root+sep) {
+		if ingestio.UnderRoot(p, root) {
 			return true
 		}
 	}
@@ -183,13 +182,13 @@ func copilotChatMatch(p string) bool {
 func copilotChatDropJSONSiblings(files []string) []string {
 	hasLog := make(map[string]bool)
 	for _, p := range files {
-		if before, ok := strings.CutSuffix(p, ".jsonl"); ok {
-			hasLog[before] = true
+		if ingestio.HasExt(p, ".jsonl") {
+			hasLog[ingestio.TrimExt(p, ".jsonl")] = true
 		}
 	}
 	var out []string
 	for _, p := range files {
-		if strings.HasSuffix(p, ".json") && hasLog[strings.TrimSuffix(p, ".json")] {
+		if ingestio.HasExt(p, ".json") && hasLog[ingestio.TrimExt(p, ".json")] {
 			continue
 		}
 		out = append(out, p)
@@ -568,7 +567,7 @@ func CopilotChatWorkspaceDir(sessionPath string) string {
 	}
 	for _, k := range []string{"folder", "workspace"} {
 		s, _ := m[k].(string)
-		p, ok := fileURIPath(s)
+		p, ok := ingestio.DecodeFileURI(s)
 		if !ok {
 			continue
 		}
@@ -584,7 +583,7 @@ func copilotChatProjectFromURI(uri string) string {
 	if uri == "" {
 		return ""
 	}
-	if p, ok := fileURIPath(uri); ok {
+	if p, ok := ingestio.DecodeFileURI(uri); ok {
 		return projectName(p)
 	}
 	u, err := url.Parse(uri)
@@ -807,9 +806,7 @@ func copilotChatBaseName(p string) string {
 			p = u.Path
 		}
 	} else if strings.Contains(p, "://") {
-		if u, err := url.PathUnescape(p); err == nil {
-			p = u
-		}
+		p = ingestio.DecodeURIEscapes(p)
 	}
 	base := path.Base(strings.ReplaceAll(p, "\\", "/"))
 	if base == "/" || base == "." {
