@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/vshulcz/deja-vu/internal/model"
+	"github.com/vshulcz/deja-vu/internal/sources/ingestio"
 )
 
 // CodexHome is where the Codex CLI itself keeps state; CODEX_HOME relocates
@@ -138,12 +139,7 @@ func codexRolloutWanted(p string) bool {
 	if !strings.Contains(filepath.Base(p), "rollout-") {
 		return false
 	}
-	for _, suf := range codexRolloutSuffixes {
-		if strings.HasSuffix(p, suf) {
-			return true
-		}
-	}
-	return false
+	return ingestio.HasExt(p, codexRolloutSuffixes...)
 }
 
 // codexSessionDirs are the directories a rollout lives in. `archived_sessions`
@@ -157,13 +153,15 @@ func codexSessionDirs(root string) []string {
 func codexSessionID(path string) string {
 	base := strings.TrimPrefix(filepath.Base(path), "rollout-")
 	for _, suf := range codexRolloutSuffixes {
-		base = strings.TrimSuffix(base, suf)
+		if ingestio.HasExt(base, suf) {
+			base = base[:len(base)-len(suf)]
+		}
 	}
 	return base
 }
 
 // codexCompressed reports whether this rollout needs the zstd CLI to be read.
-func codexCompressed(p string) bool { return strings.HasSuffix(p, ".jsonl.zst") }
+func codexCompressed(p string) bool { return ingestio.HasExt(p, ".jsonl.zst") }
 
 // CodexCompressedFiles lists the rollouts that need zstd, for the skip note.
 func CodexCompressedFiles() []string {
