@@ -1049,13 +1049,6 @@ func extractAdoptionsFromSentence(sent, folded, lowFold string, scripts uint8, m
 }
 
 func extractCommandPackageHistory(ms []model.Message, touched []string, abandoned map[string]rawAbandonedExp, adopted map[string]bool, ctx *expSessionCtx, add func(disp, repl, why string, files, syms []string)) {
-	type pkgInstall struct {
-		sub    string
-		disp   string
-		cmdIdx int
-		failed bool
-	}
-	installed := []pkgInstall{}
 	removed := map[string]bool{}
 
 	for i, m := range ms {
@@ -1089,7 +1082,6 @@ func extractCommandPackageHistory(ms []model.Message, touched []string, abandone
 					if sub == "" || !isPivotCandidateToken(p, false) {
 						continue
 					}
-					installed = append(installed, pkgInstall{sub: sub, disp: p, cmdIdx: i, failed: failed})
 					if !failed && (passed || ctx.hasPassingVerifyNear(i, 4)) && !removed[sub] {
 						adopted[sub] = true
 					}
@@ -1120,7 +1112,6 @@ func extractCommandPackageHistory(ms []model.Message, touched []string, abandone
 			}
 		}
 	}
-	_ = installed
 }
 
 func firstSessionFailureReason(ms []model.Message, sub string, beforeIdx int) string {

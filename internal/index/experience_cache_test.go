@@ -940,3 +940,29 @@ func TestFindHeadTailByIdentityBoundsMarathonAndKeepsShortWhole(t *testing.T) {
 		}
 	}
 }
+
+// The stamp covers the sessions table under the name this build writes it, and
+// under the legacy one for a store that has not been rewritten yet (#6883).
+func TestExperienceHookStampFollowsTheSessionsTable(t *testing.T) {
+	for _, name := range []string{"sessions.bin", "sessions.gob"} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			setHome(t, dir)
+			for _, f := range []string{"manifest.gob", name} {
+				if err := os.WriteFile(filepath.Join(dir, f), []byte("one"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			before := ExperienceHookStamp(dir)
+			if before == "" || before != ExperienceHookStamp(dir) {
+				t.Fatalf("stamp of an unchanged store is not stable: %q", before)
+			}
+			if err := os.WriteFile(filepath.Join(dir, name), []byte("longer"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if after := ExperienceHookStamp(dir); after == before {
+				t.Errorf("%s changed and the stamp did not: %q", name, after)
+			}
+		})
+	}
+}

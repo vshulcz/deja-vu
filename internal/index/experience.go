@@ -148,7 +148,12 @@ func ExperienceHookStamp(dir string) string {
 	if !mExists {
 		return ""
 	}
-	sExists, sSize, sMod := statSidecar(filepath.Join(dir, "sessions.gob"))
+	var sSize, sMod int64
+	sfi, sErr := statSessionsFile(dir)
+	sExists := sErr == nil
+	if sExists {
+		sSize, sMod = sfi.Size(), sfi.ModTime().UnixNano()
+	}
 	rExists, rSize, rMod := statSidecar(filepath.Join(dir, "records.bin"))
 	scExists, scSize, scMod := statSidecar(filepath.Join(dir, experienceSidecarFile))
 	gtExists, gtSize, gtMod := statSidecar(tombstonePath())
