@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/vshulcz/deja-vu/internal/index"
+	"github.com/vshulcz/deja-vu/internal/mcpserver"
 	"github.com/vshulcz/deja-vu/internal/model"
 	"github.com/vshulcz/deja-vu/internal/search"
 	"github.com/vshulcz/deja-vu/internal/sources"
@@ -23,6 +24,10 @@ import (
 	"time"
 	"unicode/utf8"
 )
+
+// mcpWorkers is the dispatch server's default worker count; the tests
+// below fill every slot to queue a call behind them.
+const mcpWorkers = 4
 
 func aboutGateHit(text string) search.Hit {
 	return search.Hit{Session: model.Session{
@@ -1685,27 +1690,21 @@ func TestContextSearchFlagAndDeadline(t *testing.T) {
 	if !mcpContextFlag([]string{"--context-search"}) || !mcpContextFlag([]string{"x", "-context-search"}) || mcpContextFlag(nil) {
 		t.Error("mcpContextFlag")
 	}
-	var buf bytes.Buffer
-	s := newMCPServer(t.TempDir(), json.NewEncoder(&buf))
-	if s.deadline() != mcpDeadline {
+	if mcpSurfaceDeadline(false) != mcpDeadline {
 		t.Error("full surface deadline changed")
 	}
-	s.contextOnly = true
-	if s.deadline() > contextSearchBudget || s.deadline() <= 0 {
-		t.Errorf("profile deadline %v", s.deadline())
+	if d := mcpSurfaceDeadline(true); d > contextSearchBudget || d <= 0 {
+		t.Errorf("profile deadline %v", d)
 	}
 	// A call still running at the deadline gets the profile's stable error,
 	// not deja's prose note.
-	p := &mcpPending{id: 1}
-	s.open.Add(1)
-	s.pending[mcpIDKey(p.id)] = p
-	s.overdue(p)
-	var reply struct {
-		Result map[string]any `json:"result"`
+	res, code, msg := mcpOverdueReply(true)("")
+	out, ok := res.(map[string]any)
+	if !ok || code != 0 || msg != "" || out["isError"] != true {
+		t.Fatalf("overdue reply: %#v (%d %q)", res, code, msg)
 	}
-	if err := json.Unmarshal(buf.Bytes(), &reply); err != nil || reply.Result["isError"] != true ||
-		!strings.Contains(buf.String(), contextSearchSlow) {
-		t.Errorf("overdue reply: %s", buf.String())
+	if content, _ := out["content"].([]map[string]string); len(content) == 0 || !strings.Contains(content[0]["text"], contextSearchSlow) {
+		t.Errorf("overdue reply %v does not carry the slow note", out)
 	}
 }
 
@@ -1769,7 +1768,7 @@ func driveMCPAs(t *testing.T, contextOnly bool, requests ...string) []map[string
 			var reply struct {
 				ID any `json:"id"`
 			}
-			if json.Unmarshal([]byte(line), &reply) == nil && mcpIDKey(reply.ID) == mcpIDKey(probe.ID) {
+			if json.Unmarshal([]byte(line), &reply) == nil && mcpserver.IDKey(reply.ID) == mcpserver.IDKey(probe.ID) {
 				break
 			}
 		}

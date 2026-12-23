@@ -125,21 +125,23 @@ func TestMCPServerReportsCallsToTheIdleWatch(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				const after = time.Minute
 				var released atomic.Int32
-				srv := newMCPServer(t.TempDir(), json.NewEncoder(io.Discard))
-				srv.idle = startIdleRelease(after, func() { released.Add(1) })
-				defer srv.idle.stop()
+				idle := startIdleRelease(after, func() { released.Add(1) })
+				defer idle.stop()
+				srv := newMCPSurface(t.TempDir(), json.NewEncoder(io.Discard), false, idle)
 				finish := make(chan struct{})
-				srv.handler = func(string, rpcRequest) (any, int, string) {
+				prevHandler := mcpHandler
+				mcpHandler = func(string, rpcRequest) (any, int, string) {
 					<-finish
 					return nil, 0, ""
 				}
+				defer func() { mcpHandler = prevHandler }()
 
 				time.Sleep(after / 2)
 				done := make(chan struct{})
 				go func() {
 					defer close(done)
-					srv.serve(rpcRequest{ID: json.RawMessage(`1`), Method: method})
-					srv.wait()
+					srv.Serve(rpcRequest{ID: json.RawMessage(`1`), Method: method})
+					srv.Wait()
 				}()
 				synctest.Wait()
 				time.Sleep(after)

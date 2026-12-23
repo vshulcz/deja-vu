@@ -154,9 +154,9 @@ func TestMCPHTTPClientBindingAndFailedInitialize(t *testing.T) {
 
 	// Failed initialize (error reply) must not emit Mcp-Session-Id or store the session.
 	store := newMCPHTTPSessionStore()
-	srv := newMCPServer(dir, json.NewEncoder(io.Discard))
-	origSrvHandler := srv.handler
-	srv.handler = func(_ string, _ rpcRequest) (any, int, string) {
+	srv := newMCPSurface(dir, json.NewEncoder(io.Discard), false, nil)
+	origSrvHandler := mcpHandler
+	mcpHandler = func(_ string, _ rpcRequest) (any, int, string) {
 		return nil, -32603, "init refused"
 	}
 
@@ -178,7 +178,7 @@ func TestMCPHTTPClientBindingAndFailedInitialize(t *testing.T) {
 	}
 
 	// Canceled initialize must also store nothing.
-	srv.handler = origSrvHandler
+	mcpHandler = origSrvHandler
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	cReq, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://127.0.0.1:8788/mcp",

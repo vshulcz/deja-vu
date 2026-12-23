@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/vshulcz/deja-vu/internal/index"
+	"github.com/vshulcz/deja-vu/internal/mcpserver"
 	"github.com/vshulcz/deja-vu/internal/proc"
 )
 
@@ -313,9 +314,7 @@ func (s *mcpHTTPSessionStore) delete(id string) bool {
 
 func newMCPHTTPHandler(dir string, contextOnly bool, token string, unixSocket bool, idle *idleRelease) http.Handler {
 	store := newMCPHTTPSessionStore()
-	srv := newMCPServer(dir, json.NewEncoder(io.Discard))
-	srv.contextOnly = contextOnly
-	srv.idle = idle
+	srv := newMCPSurface(dir, json.NewEncoder(io.Discard), contextOnly, idle)
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/" && r.URL.Path != "/mcp" {
@@ -444,7 +443,7 @@ func cleanMCPHeaderText(raw string, maxLen int) string {
 	return string(out)
 }
 
-func serveMCPHTTPPost(w http.ResponseWriter, r *http.Request, srv *mcpServer, store *mcpHTTPSessionStore) {
+func serveMCPHTTPPost(w http.ResponseWriter, r *http.Request, srv *mcpserver.Server, store *mcpHTTPSessionStore) {
 	rawSessID := strings.TrimSpace(r.Header.Get("Mcp-Session-Id"))
 	var (
 		sess            *mcpClientSession
@@ -499,8 +498,8 @@ func serveMCPHTTPPost(w http.ResponseWriter, r *http.Request, srv *mcpServer, st
 		return
 	}
 
-	if batch, isBatch := parseBatch(trimmed); isBatch {
-		if id, answer := batchReply(batch); answer {
+	if batch, isBatch := mcpserver.ParseBatch(trimmed); isBatch {
+		if id, answer := mcpserver.BatchReply(batch); answer {
 			writeMCPHTTPRefusal(w, r, id, -32600, "batch requests are not supported — send one request per line")
 			return
 		}
@@ -517,14 +516,18 @@ func serveMCPHTTPPost(w http.ResponseWriter, r *http.Request, srv *mcpServer, st
 		writeMCPHTTPRefusal(w, r, req.ID, -32600, "unsupported jsonrpc version "+req.JSONRPC+" — this server speaks 2.0")
 		return
 	}
-	if msg := rpcIDProblem(req); msg != "" {
+	if msg := mcpserver.IDProblem(req); msg != "" {
 		writeMCPHTTPRefusal(w, r, nil, -32600, msg)
 		return
 	}
 
-	if isNotification(req.ID) {
+	if mcpserver.IsNotification(req.ID) {
 		if req.Method == "notifications/cancelled" {
-			srv.cancelFor(sess, req.Params)
+			var sc mcpserver.Scope
+			if sess != nil {
+				sc = mcpSessionScope{sess}
+			}
+			srv.CancelFor(sc, req.Params)
 		}
 		w.WriteHeader(http.StatusAccepted)
 		return
@@ -537,10 +540,10 @@ func serveMCPHTTPPost(w http.ResponseWriter, r *http.Request, srv *mcpServer, st
 		writeMCPHTTPRefusal(w, r, req.ID, -32600, "session already initialized")
 		return
 	}
-	req.session = sess
+	req.Scope = mcpSessionScope{sess}
 
 	ch := make(chan mcpHTTPReply, 1)
-	p := srv.serveRequest(req, func(id any, result any, code int, msg string) { //nolint:contextcheck // mcpServer workers outlive individual requests to populate the late-answer cache
+	p := srv.ServeRequest(req, func(id any, result any, code int, msg string) {
 		select {
 		case ch <- mcpHTTPReply{id: id, result: result, code: code, msg: msg}:
 		default:
@@ -550,7 +553,7 @@ func serveMCPHTTPPost(w http.ResponseWriter, r *http.Request, srv *mcpServer, st
 	select {
 	case rep := <-ch:
 		if r.Context().Err() != nil {
-			srv.cancelPending(p)
+			srv.Cancel(p)
 			return
 		}
 		if !existingSession && req.Method == "initialize" && rep.code == 0 {
@@ -561,7 +564,7 @@ func serveMCPHTTPPost(w http.ResponseWriter, r *http.Request, srv *mcpServer, st
 		}
 		writeMCPHTTPReply(w, r, rep)
 	case <-r.Context().Done():
-		srv.cancelPending(p)
+		srv.Cancel(p)
 	}
 }
 

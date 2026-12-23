@@ -3,9 +3,9 @@ package main
 import (
 	"encoding/json"
 	"maps"
-	"sort"
 	"strings"
-	"time"
+
+	"github.com/vshulcz/deja-vu/internal/mcpserver"
 )
 
 // mcpLateMinRoom is the least room a kept answer needs to ride on a reply. A
@@ -13,14 +13,15 @@ import (
 // the answer waits for the next reply instead.
 const mcpLateMinRoom = 1024
 
-// withLateLocked puts the answers of other recalls that finished after their
+// withLateAnswers puts the answers of other recalls that finished after their
 // deadline note on top of a tools/call reply, each once. Only answers that
 // came from sessions go out: a miss or a building note told the agent nothing
-// it needs to read twice. The reply as a whole stays within the largest page
-// a deja call returns.
-func (s *mcpServer) withLateLocked(key string, result any) any {
-	scope, rest, ok := mcpSplitCallKey(key)
-	if s.contextOnly || !ok || !strings.HasPrefix(rest, "tools/call\x00") {
+// it needs to read twice. The view is only used from inside a reply, where
+// the server already holds its lock. The reply as a whole stays within the
+// largest page a deja call returns.
+func withLateAnswers(view mcpserver.LateView, key string, result any) any {
+	_, rest, ok := view.SplitCallKey(key)
+	if !ok || !strings.HasPrefix(rest, "tools/call\x00") {
 		return result
 	}
 	m, ok := result.(map[string]any)
@@ -31,24 +32,14 @@ func (s *mcpServer) withLateLocked(key string, result any) any {
 	if !ok || len(content) == 0 || content[0]["type"] != "text" {
 		return result
 	}
-	var keys []string
-	wantPrefix := scope + "tools/call\x00"
-	for k, l := range s.late {
-		if strings.HasPrefix(k, wantPrefix) && k != key && l.served > 0 && l.code == 0 && time.Since(l.at) < mcpLateTTL {
-			keys = append(keys, k)
-		}
-	}
-	if len(keys) == 0 {
-		return result
-	}
-	sort.Slice(keys, func(i, j int) bool { return s.late[keys[i]].at.Before(s.late[keys[j]].at) })
 	const sep = "\n\n"
-	text := content[0]["text"]
 	var blocks []string
-	used := len(text)
-	for _, k := range keys {
-		l := s.late[k]
-		page := mcpResultText(l.result)
+	used := len(content[0]["text"])
+	for _, l := range view.Answers(key) {
+		if l.Served <= 0 || l.Code != 0 {
+			continue
+		}
+		page := mcpResultText(l.Result)
 		if page == "" {
 			continue
 		}
@@ -56,14 +47,14 @@ func (s *mcpServer) withLateLocked(key string, result any) any {
 		if room < mcpLateMinRoom {
 			break
 		}
-		head := "deja: earlier answer for " + l.label + ", which finished after that call was answered with a wait note:"
+		head := "deja: earlier answer for " + l.Label + ", which finished after that call was answered with a wait note:"
 		block := fitFramed(append([]string{head}, mcpPageParts(page)...), "\n", room)
 		if !strings.Contains(block, "\n") {
 			continue
 		}
 		blocks = append(blocks, block)
 		used += len(block) + len(sep)
-		delete(s.late, k)
+		view.Consume(l.Key)
 	}
 	if len(blocks) == 0 {
 		return result
@@ -72,7 +63,7 @@ func (s *mcpServer) withLateLocked(key string, result any) any {
 	c := make([]map[string]string, len(content))
 	copy(c, content)
 	first := maps.Clone(content[0])
-	first["text"] = strings.Join(blocks, sep) + sep + text
+	first["text"] = strings.Join(blocks, sep) + sep + content[0]["text"]
 	c[0] = first
 	out["content"] = c
 	return out

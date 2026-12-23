@@ -47,7 +47,7 @@ func TestMCPSharedWorkspaceInstructions(t *testing.T) {
 				return
 			}
 			for range 10 {
-				result, code, message := handleMCP(dir, rpcRequest{Method: "initialize", Params: params, session: session})
+				result, code, message := handleMCP(dir, rpcRequest{Method: "initialize", Params: params, Scope: mcpSessionScope{session}})
 				if code != 0 {
 					t.Errorf("initialize: %d %s", code, message)
 					return
