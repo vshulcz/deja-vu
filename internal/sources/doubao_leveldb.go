@@ -483,10 +483,10 @@ func readLevelDbHistory(dir string) map[string][]leveldbVersion {
 		for _, e := range sstEntries(buf) {
 			// Internal keys end with (sequence << 8) | type; the sequence is
 			// what orders versions of one key.
-			var seq uint64
-			if len(e.key) > 8 {
-				seq = binary.LittleEndian.Uint64(e.key[len(e.key)-8:]) >> 8
+			if len(e.key) < 8 {
+				continue
 			}
+			seq := binary.LittleEndian.Uint64(e.key[len(e.key)-8:]) >> 8
 			push(e.key[:len(e.key)-8], e.value, seq)
 		}
 	}
@@ -499,9 +499,11 @@ func readLevelDbHistory(dir string) map[string][]leveldbVersion {
 			if len(rec) < 12 {
 				continue
 			}
-			base := binary.LittleEndian.Uint64(rec[0:8]) >> 8
-			for _, e := range writeBatchEntries(rec) {
-				push(e.key, e.value, base)
+			// WriteBatch headers carry an unshifted 64-bit starting sequence;
+			// each op in the batch takes consecutive sequence numbers.
+			base := binary.LittleEndian.Uint64(rec[0:8])
+			for i, e := range writeBatchEntries(rec) {
+				push(e.key, e.value, base+uint64(i))
 			}
 		}
 	}
