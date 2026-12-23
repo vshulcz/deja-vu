@@ -2467,3 +2467,139 @@ func TestEmbedNamesAPositionalArgumentAnArgument(t *testing.T) {
 		t.Errorf("runEmbed(--bogus) = %v, want an unknown-flag error", err)
 	}
 }
+
+func TestBlameRespectsExcludeSessionsAndExcludeFrom(t *testing.T) {
+	tmp := hermeticEnv(t)
+	claudeRoot := os.Getenv("DEJA_CLAUDE_ROOT")
+	work := filepath.Join(tmp, "work", "app")
+	if err := os.MkdirAll(filepath.Join(work, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	targetFile := filepath.Join(work, "worker.go")
+	store := filepath.Join(claudeRoot, "-work-app")
+	writeClaudeFixture(t, filepath.Join(store, "live-touch.jsonl"), "live-touch", []string{
+		`{"type":"user","sessionId":"live-touch","entrypoint":"cli","cwd":"` + filepath.ToSlash(work) + `","timestamp":"2026-11-17T10:00:00Z","message":{"role":"user","content":"touch worker.go"}}`,
+		`{"type":"assistant","sessionId":"live-touch","entrypoint":"cli","cwd":"` + filepath.ToSlash(work) + `","timestamp":"2026-11-17T10:01:00Z","message":{"role":"assistant","content":[{"type":"tool_use","id":"t1","name":"Edit","input":{"file_path":"` + filepath.ToSlash(targetFile) + `","old_string":"old","new_string":"new"}}]}}`,
+	})
+	writeClaudeFixture(t, filepath.Join(store, "compact-touch.jsonl"), "compact-touch", []string{
+		`{"type":"user","sessionId":"compact-touch","entrypoint":"cli","cwd":"` + filepath.ToSlash(work) + `","timestamp":"2026-11-17T10:00:00Z","message":{"role":"user","content":"early unrelated task"}}`,
+		`{"type":"assistant","sessionId":"compact-touch","entrypoint":"cli","cwd":"` + filepath.ToSlash(work) + `","timestamp":"2026-11-17T10:10:00Z","message":{"role":"assistant","content":[{"type":"tool_use","id":"t2","name":"Edit","input":{"file_path":"` + filepath.ToSlash(targetFile) + `","old_string":"post_old","new_string":"post_new"}}]}}`,
+	})
+	dir := index.DefaultDir()
+	if err := index.Ensure(dir, "", true, nil); err != nil {
+		t.Fatalf("index.Ensure: %v", err)
+	}
+	target := search.BlameTarget{FullPath: targetFile, Base: "worker.go", Stem: "worker"}
+	cutoff := time.Date(2026, 11, 17, 10, 5, 0, 0, time.UTC)
+	seed := []model.Session{
+		{Harness: "claude", ID: "live-touch", Messages: []model.Message{{Role: "user", Text: "touch worker.go"}}},
+		{Harness: "claude", ID: "compact-touch", Messages: []model.Message{{Role: "user", Text: "post edit", Time: cutoff.Add(time.Minute)}}},
+	}
+	got := withFileTouchersForOptions(dir, seed, target, search.BlameOptions{
+		ExcludeSessions: map[string]bool{"live-touch": true},
+		ExcludeFrom:     map[string]time.Time{"compact-touch": cutoff},
+	})
+	for _, s := range got {
+		if s.ID == "live-touch" {
+			t.Fatalf("withFileTouchersForOptions leaked excluded session %q", s.ID)
+		}
+		if s.ID == "compact-touch" {
+			for _, p := range s.Touched {
+				if strings.HasSuffix(p, "worker.go") {
+					t.Fatalf("withFileTouchersForOptions leaked post-ExcludeFrom touched file %q", p)
+				}
+			}
+			for _, m := range s.Messages {
+				if !m.Time.IsZero() && !m.Time.Before(cutoff) {
+					t.Fatalf("withFileTouchersForOptions leaked post-ExcludeFrom message %+v", m)
+				}
+			}
+		}
+	}
+}
+
+func TestGitRemovedLinesScopedToHunkAndLaterWrittenWins(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not installed")
+	}
+	repo := t.TempDir()
+	git := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-C", repo}, args...)...)
+		cmd.Env = append(os.Environ(),
+			"GIT_AUTHOR_NAME=Tester", "GIT_AUTHOR_EMAIL=tester@example.com",
+			"GIT_COMMITTER_NAME=Tester", "GIT_COMMITTER_EMAIL=tester@example.com",
+		)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	var base strings.Builder
+	base.WriteString("func firstHunk() int {\n")
+	base.WriteString("\treturn computeLegacyAlphaValue(10)\n")
+	base.WriteString("}\n")
+	for i := range 20 {
+		fmt.Fprintf(&base, "var spacer%02d = %d\n", i, i)
+	}
+	base.WriteString("func secondHunk() string {\n")
+	base.WriteString("\treturn computeBaselineSecondHunkValue(10)\n")
+	base.WriteString("}\n")
+	file := filepath.Join(repo, "sample.go")
+	if err := os.WriteFile(file, []byte(base.String()), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	git("init", "-q")
+	git("add", "sample.go")
+	git("commit", "-qm", "initial sample")
+
+	updated := strings.Replace(base.String(),
+		"return computeLegacyAlphaValue(10)",
+		"return computeUpdatedAlphaValue(20)",
+		1,
+	)
+	const writtenLine = "\treturn formatVerifiedSecondHunkValue(20)"
+	updated = strings.Replace(updated, "\treturn computeBaselineSecondHunkValue(10)", writtenLine, 1)
+	if err := os.WriteFile(file, []byte(updated), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	git("commit", "-aqm", "update both hunks")
+
+	lines := strings.Split(updated, "\n")
+	secondLineNo := 0
+	for i, ln := range lines {
+		if ln == writtenLine {
+			secondLineNo = i + 1
+			break
+		}
+	}
+	if secondLineNo == 0 {
+		t.Fatal("failed to locate second hunk line")
+	}
+	c, reason := gitLineCommit(file, secondLineNo)
+	if reason != "" {
+		t.Fatalf("gitLineCommit: %s", reason)
+	}
+	removed := gitRemovedLines(file, c)
+	if removed[blameSpanKey("\treturn computeLegacyAlphaValue(10)")] {
+		t.Fatalf("gitRemovedLines leaked deleted line from another hunk: %v", removed)
+	}
+	if !removed[blameSpanKey("\treturn computeBaselineSecondHunkValue(10)")] {
+		t.Fatalf("gitRemovedLines missed deleted line from target hunk: %v", removed)
+	}
+
+	target := search.BlameTarget{FullPath: file, Base: "sample.go", Line: secondLineNo}
+	s1 := model.Session{Harness: "claude", ID: "s1", Messages: []model.Message{{
+		Role: sources.RoleEdit,
+		Text: file + "\n\treturn computeBaselineSecondHunkValue(10)",
+		Time: c.When.Add(-20 * time.Minute),
+	}}}
+	s2 := model.Session{Harness: "claude", ID: "s2", Messages: []model.Message{{
+		Role: sources.RoleWrote,
+		Text: sources.WroteRecord(file, writtenLine),
+		Time: c.When.Add(-5 * time.Minute),
+	}}}
+	author, found := attributeLine([]model.Session{s1, s2}, target, c, removed)
+	if !found || author.Session.ID != "s2" || !author.Wrote {
+		t.Fatalf("expected strictly later pre-commit rewrite s2 to win, got found=%v id=%q wrote=%v", found, author.Session.ID, author.Wrote)
+	}
+}

@@ -322,3 +322,67 @@ func TestRulesCandidatesEnrichesTargetFilesDraftAndBugClusters(t *testing.T) {
 		}
 	}
 }
+
+func TestDedupeCandidatesPreservesIndependentSessionsAndLongSuffix(t *testing.T) {
+	prefix := "no, always " + strings.Repeat("keep strict bounds on every cache lookup ", 9)
+	alpha := prefix + "alpha"
+	beta := prefix + "beta"
+	in := []ruleCandidate{
+		{Kind: "rule", Harness: "claude", SessionID: "s1", lineageKey: "o1", Correction: "no, always run go test -race", AgentBefore: "skipped"},
+		{Kind: "rule", Harness: "claude", SessionID: "s2", lineageKey: "o2", Correction: "no, always run go test -race", AgentBefore: "skipped"},
+		{Kind: "rule", Harness: "claude", SessionID: "s1-fork", lineageKey: "o1", Correction: "no, always run go test -race", AgentBefore: "skipped"},
+		{Kind: "rule", Harness: "claude", SessionID: "s3", lineageKey: "o3", Correction: squeezeTrim(alpha, candidateQuote), fullCorrection: alpha, AgentBefore: "a"},
+		{Kind: "rule", Harness: "claude", SessionID: "s3", lineageKey: "o3", Correction: squeezeTrim(beta, candidateQuote), fullCorrection: beta, AgentBefore: "a"},
+	}
+	got := dedupeCandidates(in)
+	if len(got) != 4 {
+		t.Fatalf("dedupeCandidates len = %d, want 4: %+v", len(got), got)
+	}
+	if got[0].SessionID != "s1" || got[1].SessionID != "s2" {
+		t.Fatalf("expected both independent sessions preserved, got %+v", got[:2])
+	}
+}
+
+func TestRulesCandidatesBugClusterColdStoreAndSincePurity(t *testing.T) {
+	candidateEnv(t)
+	projDir := filepath.Join(t.TempDir(), "gamma")
+	if err := os.MkdirAll(projDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	claudeRoot := os.Getenv("DEJA_CLAUDE_ROOT")
+	now := time.Now().Add(-time.Hour).Truncate(time.Second)
+
+	oldTS := now.Add(-45 * 24 * time.Hour).UTC().Format(time.RFC3339)
+	writeClaudeFixture(t, filepath.Join(claudeRoot, "-work-gamma", "old-exp.jsonl"), "old-exp", []string{
+		fixtureRow("old-exp", "user", oldTS, projDir, "swap queue"),
+		fixtureRow("old-exp", "assistant", oldTS, projDir, "We replaced legacy_queue_v1 with old_secret_repl because old_secret_why."),
+	})
+	for i := range 6 {
+		id := "recent-" + string(rune('a'+i))
+		ts := now.Add(time.Duration(i) * time.Minute).UTC().Format(time.RFC3339)
+		msg := "just checking status"
+		if i < 2 {
+			msg = "We replaced legacy_queue_v1 with fresh_repl because fresh_why."
+		}
+		writeClaudeFixture(t, filepath.Join(claudeRoot, "-work-gamma", id+".jsonl"), id, []string{
+			fixtureRow(id, "user", ts, projDir, "work on queue"),
+			fixtureRow(id, "assistant", ts, projDir, msg),
+		})
+	}
+	got := runCandidatesJSON(t, "--since", "7d")
+	var found *ruleCandidate
+	for i := range got {
+		if got[i].Kind == "bug-cluster" && strings.Contains(got[i].Error+got[i].DraftRule, "legacy_queue_v1") {
+			found = &got[i]
+		}
+	}
+	if found == nil {
+		t.Fatalf("expected bug-cluster across >4 cold dirty sessions, got %+v", got)
+	}
+	if strings.Contains(found.Error+found.DraftRule, "old_secret_repl") || strings.Contains(found.Error+found.DraftRule, "old_secret_why") {
+		t.Fatalf("bug-cluster leaked pre-cutoff fields: %+v", *found)
+	}
+	if !strings.Contains(found.DraftRule, "fresh_repl") || !strings.Contains(found.Error, "fresh_why") {
+		t.Fatalf("bug-cluster missing in-window replacement/why: %+v", *found)
+	}
+}

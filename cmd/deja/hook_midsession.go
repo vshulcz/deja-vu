@@ -12,6 +12,7 @@ import (
 	"github.com/vshulcz/deja-vu/internal/hookengine"
 	"github.com/vshulcz/deja-vu/internal/index"
 	"github.com/vshulcz/deja-vu/internal/model"
+	"github.com/vshulcz/deja-vu/internal/policy"
 	"github.com/vshulcz/deja-vu/internal/sources"
 	"github.com/vshulcz/deja-vu/internal/utf8cut"
 )
@@ -39,6 +40,11 @@ func currentCoordFailStreak(dir, sessionID, cwd string) int {
 func maybeMidSessionRefresh(dir, cwd, sessionID, transcriptPath string, failStreak int) (string, string) {
 	sessionID = strings.TrimSpace(sessionID)
 	if dir == "" || sessionID == "" || recallIsOff() || liveRulesDisabled() {
+		return "", ""
+	}
+	pol := policy.Load()
+	ws := compactionWorkspace(cwd)
+	if ws == "" || !pol.Allows(policy.ActivationAuto, ws) || pol.Ignored(transcriptPath, ws) {
 		return "", ""
 	}
 	bucket := midSessionRefreshBucket(transcriptPath, failStreak)
@@ -80,6 +86,11 @@ func maybeMidSessionRefresh(dir, cwd, sessionID, transcriptPath string, failStre
 
 func midSessionThrashLine(dir, sessionID, cwd, transcriptPath, displayPath string, count int) string {
 	if count < midSessionThrashThreshold || strings.TrimSpace(displayPath) == "" || recallIsOff() || liveRulesDisabled() {
+		return ""
+	}
+	pol := policy.Load()
+	ws := compactionWorkspace(cwd)
+	if ws == "" || !pol.Allows(policy.ActivationAuto, ws) || pol.Ignored(transcriptPath, ws) {
 		return ""
 	}
 	rules := activeMidSessionRules(dir, cwd, sessionID, 2)
@@ -143,6 +154,7 @@ func activeMidSessionRules(dir, cwd, sessionID string, limit int) []string {
 	if limit <= 0 {
 		return nil
 	}
+	pol := policy.Load()
 	repoKey := liveRuleRepoKey(cwd)
 	var out []string
 	seen := map[string]bool{}
@@ -150,6 +162,9 @@ func activeMidSessionRules(dir, cwd, sessionID string, limit int) []string {
 		for _, rec := range slices.Backward(readLiveRuleRecords(p)) {
 			text := strings.TrimSpace(rec.Text)
 			if text == "" || isMalformedStandingRuleText(text) {
+				continue
+			}
+			if rec.Repo != "" && (!pol.Allows(policy.ActivationAuto, rec.Repo) || pol.Ignored("", rec.Repo)) {
 				continue
 			}
 			sameSession := sessionID != "" && rec.From == sessionID
@@ -172,15 +187,21 @@ func activeMidSessionRules(dir, cwd, sessionID string, limit int) []string {
 }
 
 func lookupMidSessionCompaction(dir, cwd, ws, sessionID string) (string, []string, bool) {
+	pol := policy.Load()
+	ledger := loadSeen(dir)
+	failed := ledger.injected(compactionFailureKey(sessionID))
 	for _, candidateWS := range []string{ws, cwd} {
-		if candidateWS == "" {
-			continue
-		}
-		state, found, err := index.Compaction(dir, sessionID, candidateWS)
-		if err == nil && found {
-			goal, rules := midSessionContextGoalAndRules(state.Data)
-			if goal != "" || len(rules) > 0 {
-				return goal, rules, true
+		if candidateWS != "" && pol.Allows(policy.ActivationAuto, candidateWS) {
+			state, found, err := index.Compaction(dir, sessionID, candidateWS)
+			if err == nil && found &&
+				!pol.Ignored(state.TranscriptPath, state.Workspace) &&
+				(state.Project == "" || policyAllowsProject(pol, policy.ActivationAuto, state.Project)) &&
+				!failed[compactionUnavailableToken(state.Workspace)] &&
+				!failed[compactionUnavailableToken(candidateWS)] {
+				goal, rules := midSessionContextGoalAndRules(state.Data)
+				if goal != "" || len(rules) > 0 {
+					return goal, rules, true
+				}
 			}
 		}
 		if candidateWS == cwd {
@@ -191,7 +212,11 @@ func lookupMidSessionCompaction(dir, cwd, ws, sessionID string) (string, []strin
 }
 
 func activeMidSessionGoalAndRules(dir, cwd, sessionID, transcriptPath string) (string, []string) {
+	pol := policy.Load()
 	ws := compactionWorkspace(cwd)
+	if ws == "" || !pol.Allows(policy.ActivationAuto, ws) || pol.Ignored(transcriptPath, ws) {
+		return "", nil
+	}
 	if goal, rules, ok := lookupMidSessionCompaction(dir, cwd, ws, sessionID); ok {
 		return goal, rules
 	}
@@ -200,10 +225,11 @@ func activeMidSessionGoalAndRules(dir, cwd, sessionID, transcriptPath string) (s
 		return "", nil
 	}
 	if msgs, ok := sources.ReadLiveTranscriptTailMessages("", transcriptPath, sessionID); ok && len(msgs) > 0 {
-		ctx := digest.ExtractCompactionContext(model.Session{
+		tailSess := sources.ParseSwitched(model.Session{
 			ID:       sessionID,
 			Messages: msgs,
-		}, digest.ExtractOptions{
+		})
+		ctx := digest.ExtractCompactionContext(tailSess, digest.ExtractOptions{
 			Workspace: ws,
 		})
 		return midSessionContextGoalAndRules(ctx)
@@ -215,6 +241,13 @@ func activeMidSessionGoalAndRules(dir, cwd, sessionID, transcriptPath string) (s
 	if trErr != nil || len(tr.Session.Messages) == 0 {
 		return "", nil
 	}
+	if tr.Workspace == "" || compactionWorkspace(tr.Workspace) != ws {
+		return "", nil
+	}
+	if tr.Session.Project != "" && !policyAllowsProject(pol, policy.ActivationAuto, tr.Session.Project) {
+		return "", nil
+	}
+	tr.Session = sources.ParseSwitched(tr.Session)
 	ctx := digest.ExtractCompactionContext(tr.Session, digest.ExtractOptions{
 		Workspace:        ws,
 		SkipHeadMessages: tr.SkipHeadMessages,

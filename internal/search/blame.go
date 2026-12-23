@@ -48,11 +48,14 @@ type BlameTarget struct {
 
 // BlameOptions narrows which sessions a blame search reads.
 type BlameOptions struct {
-	Harness  string
-	Project  string
-	Projects []string
-	Since    time.Duration
-	All      bool
+	Harness         string
+	Project         string
+	Projects        []string
+	Since           time.Duration
+	All             bool
+	ExcludeSessions map[string]bool
+	ExcludeUpTo     map[string]time.Time
+	ExcludeFrom     map[string]time.Time
 }
 
 // BlameHit is one session that mentions the blamed file.

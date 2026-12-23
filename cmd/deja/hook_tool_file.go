@@ -812,7 +812,7 @@ func trimTrailingFragment(s string) string {
 // project being worked in now. It is what stops a same-named file in an
 // unrelated repo from being counted.
 func fileMetaInScope(meta index.SessionMeta, path string, projects []string) bool {
-	if slices.Contains(meta.Touched, path) {
+	if (filepath.IsAbs(path) || (strings.HasPrefix(path, "/") && !strings.HasPrefix(path, "//"))) && slices.Contains(meta.Touched, path) {
 		return true
 	}
 	proj := meta.BareProject()

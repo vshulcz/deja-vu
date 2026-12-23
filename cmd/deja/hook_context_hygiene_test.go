@@ -17,6 +17,7 @@ import (
 	"github.com/vshulcz/deja-vu/internal/query"
 	"github.com/vshulcz/deja-vu/internal/search"
 	"github.com/vshulcz/deja-vu/internal/sources"
+	"github.com/vshulcz/deja-vu/internal/usage"
 )
 
 func initTestGitRepo(t *testing.T, root string) {
@@ -620,5 +621,234 @@ func TestRecallAnnotatesAndDemotesAbandonedApproachBelowPivotSession(t *testing.
 	}
 	if !strings.Contains(text, "[a later decision replaced this") || !strings.Contains(text, "nats_jetstream") {
 		t.Errorf("expected superseded annotation mentioning nats_jetstream:\n%s", text)
+	}
+}
+
+func TestApplyExperienceSupersessionPreservesAcceptedAndChecksHitSubject(t *testing.T) {
+	hermeticEnv(t)
+	claudeRoot := os.Getenv("DEJA_CLAUDE_ROOT")
+	cwd := filepath.Join(t.TempDir(), "alpha")
+	oldLines := []string{
+		fixtureRow("accepted-old", "user", "2026-09-01T10:00:00Z", cwd, "Use legacy_cache_x for sessions."),
+		fixtureRow("accepted-old", "assistant", "2026-09-01T10:02:00Z", cwd, "Configured legacy_cache_x defaults."),
+	}
+	unrelatedLines := []string{
+		fixtureRow("unrelated-old", "user", "2026-09-02T10:00:00Z", cwd, "Tune retry timeout defaults."),
+		fixtureRow("unrelated-old", "assistant", "2026-09-02T10:02:00Z", cwd, "Updated retry timeout constant."),
+	}
+	pivotLines := []string{
+		fixtureRow("pivot-new", "user", "2026-09-05T10:00:00Z", cwd, "Replace legacy_cache_x."),
+		fixtureRow("pivot-new", "assistant", "2026-09-05T10:02:00Z", cwd, "We replaced legacy_cache_x with redis_cluster because legacy_cache_x stalled under load."),
+	}
+	writeClaudeFixture(t, filepath.Join(claudeRoot, "-work-alpha", "accepted-old.jsonl"), "accepted-old", oldLines)
+	writeClaudeFixture(t, filepath.Join(claudeRoot, "-work-alpha", "unrelated-old.jsonl"), "unrelated-old", unrelatedLines)
+	writeClaudeFixture(t, filepath.Join(claudeRoot, "-work-alpha", "pivot-new.jsonl"), "pivot-new", pivotLines)
+
+	dir := index.DefaultDir()
+	if err := index.Ensure(dir, "", true, nil); err != nil {
+		t.Fatal(err)
+	}
+	seedSessionLifecycle(t, dir, "accepted-old", model.LifecycleAccepted, "still active")
+	hits := make([]search.Hit, 0, 2)
+	for _, id := range []string{"accepted-old", "unrelated-old"} {
+		s, ok, ferr := index.FindByID(dir, id)
+		if ferr != nil || !ok {
+			t.Fatalf("FindByID(%q): ok=%v err=%v", id, ok, ferr)
+		}
+		hits = append(hits, search.Hit{Session: s})
+	}
+	attachLifecycles(dir, hits)
+	for _, h := range hits {
+		if h.Session.ID == "accepted-old" {
+			if h.Lifecycle != model.LifecycleAccepted {
+				t.Fatalf("attachLifecycles dropped accepted state: got %q", h.Lifecycle)
+			}
+			if line := lifecycleLine(h); line != "" {
+				t.Fatalf("lifecycleLine should stay empty for accepted hit, got %q", line)
+			}
+		}
+	}
+	applyExperienceSupersession(dir, "legacy_cache_x", hits)
+	for _, h := range hits {
+		if h.Session.ID == "accepted-old" && h.Lifecycle != model.LifecycleAccepted {
+			t.Errorf("accepted hit was overwritten by experience supersession: %+v", h)
+		}
+		if h.Session.ID == "unrelated-old" && h.Lifecycle != "" {
+			t.Errorf("unrelated hit without subject match was marked superseded: %+v", h)
+		}
+	}
+}
+
+func TestMidSessionRefreshRespectsPolicyIgnoreAndCompactionFailure(t *testing.T) {
+	dir := t.TempDir()
+	ws := filepath.Join(t.TempDir(), "alpha")
+	ignoredRepo := filepath.Join(t.TempDir(), "secret")
+	initTestGitRepo(t, ws)
+	initTestGitRepo(t, ignoredRepo)
+
+	polPath := filepath.Join(t.TempDir(), "policy.json")
+	polJSON := `{"ignore":["` + filepath.ToSlash(ignoredRepo) + `"]}`
+	if err := os.WriteFile(polPath, []byte(polJSON), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("DEJA_POLICY_FILE", polPath)
+
+	transcript := filepath.Join(t.TempDir(), "claude.jsonl")
+	pad := strings.Repeat("x", midSessionRefreshBytes)
+	line := `{"type":"user","sessionId":"sid-pol","timestamp":"2026-06-01T10:00:00Z","cwd":"` + filepath.ToSlash(ignoredRepo) + `","message":{"role":"user","content":"Implement ignored repo task."}}` + "\n"
+	filler := `{"type":"assistant","sessionId":"sid-pol","timestamp":"2026-06-01T10:01:00Z","message":{"role":"assistant","content":"` + pad + `"}}` + "\n"
+	if err := os.WriteFile(transcript, []byte(line+filler), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got, tok := maybeMidSessionRefresh(dir, ignoredRepo, "sid-pol", transcript, 0); got != "" || tok != "" {
+		t.Fatalf("maybeMidSessionRefresh served ignored repo: (%q, %q)", got, tok)
+	}
+
+	rulesPath := filepath.Join(dir, "live_rules.jsonl")
+	appendLiveRuleWithRepo(rulesPath, sources.RepoEntry{
+		ID:   "r-ignored",
+		Kind: "rule",
+		Text: "Never leak ignored repo rule.",
+		From: "sid-pol",
+		Date: "2026-06-01",
+	}, nil, ignoredRepo)
+	if rules := activeMidSessionRules(dir, ws, "sid-pol", 2); len(rules) != 0 {
+		t.Fatalf("activeMidSessionRules leaked rule from ignored repo: %v", rules)
+	}
+
+	// Compaction failure ledger must suppress stored packet lookup.
+	now := time.Now().UTC()
+	if _, err := index.PutCompaction(dir, index.CompactionState{
+		SessionID:        "sid-fail",
+		Harness:          "claude",
+		Workspace:        ws,
+		Project:          "alpha",
+		CapturedAt:       now,
+		CompactedThrough: now,
+		Data: model.CompactionContext{
+			Objective: model.ContextFact{Text: "stale failed compaction goal"},
+		},
+	}); err != nil {
+		t.Fatalf("PutCompaction: %v", err)
+	}
+	if _, _, ok := lookupMidSessionCompaction(dir, ws, ws, "sid-fail"); !ok {
+		t.Fatal("expected stored compaction lookup to succeed before failure marker")
+	}
+	rememberInjectedIDs(dir, compactionFailureKey("sid-fail"), compactionUnavailableToken(compactionWorkspace(ws)))
+	if goal, rules, ok := lookupMidSessionCompaction(dir, ws, ws, "sid-fail"); ok || goal != "" || len(rules) != 0 {
+		t.Fatalf("lookupMidSessionCompaction returned failed-compaction packet: (%q, %v, %v)", goal, rules, ok)
+	}
+}
+
+func TestFileMetaInScopeRejectsRelativeTouchedAcrossRepos(t *testing.T) {
+	tmp := t.TempDir()
+	repoA := filepath.Join(tmp, "repo-a")
+	repoB := filepath.Join(tmp, "repo-b")
+	initTestGitRepo(t, repoA)
+	initTestGitRepo(t, repoB)
+
+	meta := index.SessionMeta{
+		ID:             "other-repo-sess",
+		Project:        "repo-b",
+		Path:           filepath.Join(repoB, "session.jsonl"),
+		SessionDerived: index.SessionDerived{Touched: []string{"pkg/worker.go"}},
+	}
+	if fileMetaInScope(meta, "pkg/worker.go", []string{repoA, "repo-a"}) {
+		t.Fatal("fileMetaInScope matched unrelated repo via relative touched path")
+	}
+	absA := filepath.Join(repoA, "pkg", "worker.go")
+	if fileMetaInScope(meta, absA, []string{repoA, "repo-a"}) {
+		t.Fatal("fileMetaInScope matched unrelated repo for absolute path in repo-a")
+	}
+}
+
+func TestWithCommandOutcomesRequiresExplicitPassVerdictAndPerInvocationMatch(t *testing.T) {
+	t0 := time.Date(2026, 6, 2, 10, 0, 0, 0, time.UTC)
+	t1 := t0.Add(time.Minute)
+	t2 := t0.Add(3 * time.Minute)
+	t3 := t0.Add(5 * time.Minute)
+
+	session := model.Session{
+		Harness: "claude",
+		ID:      "sess-outcomes",
+		Project: "alpha",
+		Messages: []model.Message{
+			{Role: sources.RoleCommand, Text: "go test ./...", Branch: "feat/a", Time: t1},
+			{Role: sources.RoleToolOutput, Text: "ok  \tpkg/a\t0.10s", Time: t1.Add(time.Second)},
+			{Role: sources.RoleCommand, Text: "go test ./...", Branch: "feat/b", Time: t2},
+			{Role: sources.RoleToolOutput, Text: "Compiling pkg...\nDone building fixtures", Time: t2.Add(time.Second)},
+			{Role: sources.RoleCommand, Text: "go test ./pkg/panic", Time: t3},
+			{Role: sources.RoleToolOutput, Text: "panic: boom in worker", Time: t3.Add(time.Second)},
+		},
+	}
+	data := model.CompactionContext{
+		Tests: []model.ContextTest{
+			{Command: "$ go test ./...", Outcome: "recorded", Branch: "feat/a", Provenance: model.ContextRef{At: t1}},
+			{Command: "$ go test ./...", Outcome: "recorded", Branch: "feat/b", Provenance: model.ContextRef{At: t2}},
+			{Command: "$ go test ./pkg/panic", Outcome: "recorded", Provenance: model.ContextRef{At: t3}},
+		},
+	}
+	withCommandOutcomes(&data, session)
+	if data.Tests[0].Outcome != "passed" {
+		t.Fatalf("Tests[0] explicit pass verdict = %q, want passed", data.Tests[0].Outcome)
+	}
+	if data.Tests[1].Outcome != "recorded" {
+		t.Fatalf("Tests[1] progress-only output was promoted to %q, want recorded", data.Tests[1].Outcome)
+	}
+	if data.Tests[2].Outcome != "failed" {
+		t.Fatalf("Tests[2] friction output = %q, want failed", data.Tests[2].Outcome)
+	}
+}
+
+func TestCaptureCompactionEpochResetWithTrailingSummary(t *testing.T) {
+	dir := t.TempDir()
+	ws := filepath.Join(t.TempDir(), "alpha")
+	initTestGitRepo(t, ws)
+	normWS := compactionWorkspace(ws)
+	t0 := time.Date(2026, 6, 3, 9, 0, 0, 0, time.UTC)
+
+	if _, err := index.PutCompaction(dir, index.CompactionState{
+		SessionID:        "sid-epoch-sum",
+		Harness:          "pi",
+		Workspace:        normWS,
+		Project:          "alpha",
+		CapturedAt:       t0,
+		CompactedThrough: t0,
+		Data: model.CompactionContext{
+			Goal:     model.ContextFact{Text: "Fix orderbook websocket reconnect backoff", Provenance: model.ContextRef{SessionID: "sid-epoch-sum", Role: "user", At: t0}},
+			Modified: []model.ContextFact{{Text: "internal/orderbook/reconnect.go"}},
+			Carry:    []model.ContextCarry{{Kind: "open", Text: "Old reconnect PR #12", Age: 2}},
+		},
+	}); err != nil {
+		t.Fatalf("PutCompaction: %v", err)
+	}
+
+	in := precompactHookInput{SessionID: "sid-epoch-sum", CWD: ws, Harness: "pi"}
+	saved, ok := captureCompactionFromWith(nil, dir, in, func(workspace string) (sources.CompactionTranscript, string, usage.CompactionFailure) {
+		return sources.CompactionTranscript{
+			Harness:   "pi",
+			Workspace: workspace,
+			Session: model.Session{
+				ID:      "sid-epoch-sum",
+				Harness: "pi",
+				Project: "alpha",
+				Messages: []model.Message{
+					{Role: "user", Text: "Redesign settings dialog typography and sidebar spacing", Time: t0.Add(time.Hour)},
+					{Role: "assistant", Text: "Updated dialog typography tokens.", Time: t0.Add(65 * time.Minute)},
+					{Role: sources.RoleSummary, Text: "Host compaction summary closing previous segment.", Time: t0.Add(70 * time.Minute)},
+				},
+			},
+		}, "", usage.CompactionFailure{}
+	})
+	if !ok {
+		t.Fatal("captureCompactionFromWith returned ok=false")
+	}
+	if strings.Contains(saved.Data.Goal.Text, "orderbook") {
+		t.Fatalf("stale previous goal leaked past trailing host summary: %+v", saved.Data.Goal)
+	}
+	for _, c := range saved.Data.Carry {
+		if strings.Contains(c.Text, "Old reconnect PR #12") {
+			t.Fatalf("stale carry item leaked past epoch reset with trailing host summary: %+v", saved.Data.Carry)
+		}
 	}
 }

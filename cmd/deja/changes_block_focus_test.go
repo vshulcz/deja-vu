@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"math"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -794,5 +795,40 @@ func TestChangeWeightBoundAndLoneWordHit(t *testing.T) {
 	out := sb.String()
 	if strings.Contains(out, "ignore rule") || !strings.Contains(out, "actual matching excerpt line") {
 		t.Fatalf("unexpected writeLoneWordHit output:\n%s", out)
+	}
+}
+
+func TestRecallCodeChangedLinesBoundedDoesNotReopenTranscript(t *testing.T) {
+	cwd := t.TempDir()
+	path := filepath.Join(cwd, "live.jsonl")
+	ts := "2026-10-01T10:00:00Z"
+	writeClaudeFixture(t, path, "ep-bound", []string{
+		fixtureRow("ep-bound", "user", ts, cwd, "update widget"),
+		fixtureRow("ep-bound", "assistant", ts, cwd, []any{map[string]any{
+			"type": "tool_use", "id": "e1", "name": "Edit",
+			"input": map[string]any{
+				"file_path":  filepath.Join(cwd, "widget.go"),
+				"old_string": "postCutoffCipher := 1",
+				"new_string": "postCutoffCipher := 2",
+			},
+		}}),
+		fixtureToolResult("ep-bound", ts, cwd, "e1", "ok", false),
+	})
+	s := model.Session{
+		ID:      "ep-bound",
+		Harness: "claude",
+		Path:    path,
+		Messages: []model.Message{
+			{Role: "edit", Text: "widget.go\nearlyEpisodeQuota := 1"},
+			{Role: "wrote", Text: "widget.go\nearlyEpisodeQuota := 2"},
+		},
+	}
+	leaked := recallCodeChangedLinesBounded(s, "postCutoffCipher", true)
+	if len(leaked) > 0 {
+		t.Fatalf("bounded episode diff reopened full transcript and leaked post-episode edit: %v", leaked)
+	}
+	allowed := strings.Join(recallCodeChangedLinesBounded(s, "earlyEpisodeQuota", true), "")
+	if !strings.Contains(allowed, "earlyEpisodeQuota") {
+		t.Fatalf("expected bounded episode diff from indexed messages, got %q", allowed)
 	}
 }

@@ -39,17 +39,9 @@ func ReadRecords(dir string) ([]OffsetRecord, error) {
 	if err != nil {
 		return nil, err
 	}
-	var filterByVisible bool
-	var dead map[string]bool
-	switch {
-	case len(vis.Sessions) > 0:
-		filterByVisible = true
-	case len(IndexedSessionKeys(dir)) > 0:
-		// Every session in the manifest is tombstoned.
+	keepKey, empty := keyVisibilityFilter(dir, vis)
+	if empty {
 		return nil, nil
-	case hasTombstones(dir):
-		// Synthetic manifest with an empty Sessions map: still drop directly tombstoned keys.
-		dead = readTombstonesAt(dir)
 	}
 	atomic.AddInt64(&recordLogScans, 1)
 	var out []OffsetRecord
@@ -69,30 +61,57 @@ func ReadRecords(dir string) ([]OffsetRecord, error) {
 		if r.Key == "" {
 			continue
 		}
-		if filterByVisible {
-			if _, ok := vis.Sessions[r.Key]; !ok {
-				continue
-			}
-		} else if dead[r.Key] {
+		if keepKey != nil && !keepKey(r.Key) {
 			continue
 		}
 		out = append(out, OffsetRecord{Offset: off, Record: r})
 	}
 }
 
-// ReadRecordsAt reads the records at the given byte offsets in the log.
+// keyVisibilityFilter returns a session-key predicate for vis and whether the
+// entire manifest is tombstoned. A nil keep with empty=false accepts all keys.
+func keyVisibilityFilter(dir string, vis Manifest) (keep func(string) bool, empty bool) {
+	switch {
+	case len(vis.Sessions) > 0:
+		return func(key string) bool {
+			_, ok := vis.Sessions[key]
+			return ok
+		}, false
+	case len(IndexedSessionKeys(dir)) > 0:
+		// Every session in the manifest is tombstoned.
+		return nil, true
+	case hasTombstones(dir):
+		// Synthetic manifest with an empty Sessions map: still drop directly tombstoned keys.
+		dead := readTombstonesAt(dir)
+		return func(key string) bool {
+			return !dead[key]
+		}, false
+	default:
+		return nil, false
+	}
+}
+
+// ReadRecordsAt reads the visible records at the given byte offsets in the log.
 func ReadRecordsAt(dir string, offsets []int64) ([]OffsetRecord, error) {
 	f, t, err := openRecordLog(dir)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = f.Close() }()
+	vis, err := readVisibleManifest(dir)
+	if err != nil {
+		return nil, err
+	}
+	keepKey, empty := keyVisibilityFilter(dir, vis)
+	if empty {
+		return nil, nil
+	}
 	sorted := slices.Clone(offsets)
 	slices.Sort(sorted)
 	sorted = slices.Compact(sorted)
 	out := make([]OffsetRecord, 0, len(sorted))
 	err = eachOffsetRecordAtInRoles(f, sorted, t, nil, func(off int64, r Record) {
-		if r.Key != "" {
+		if r.Key != "" && (keepKey == nil || keepKey(r.Key)) {
 			out = append(out, OffsetRecord{Offset: off, Record: r})
 		}
 	})

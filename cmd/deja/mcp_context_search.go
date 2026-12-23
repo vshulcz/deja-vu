@@ -225,7 +225,7 @@ func contextSearchItems(dir, query string) ([]contextItem, []search.Hit, error) 
 		hits = hits[:contextSearchMaxItems]
 	}
 	// The reply that followed a matched question, as recall serves it.
-	attachAnswers(dir, hits)
+	attachAnswers(dir, hits, r.o)
 	items := make([]contextItem, 0, len(hits))
 	kept := hits[:0:0]
 	for _, h := range hits {

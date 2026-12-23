@@ -73,23 +73,124 @@ func semanticHitsForQuery(dir string, o search.Options, sidecar Sidecar, query [
 	return out, nil
 }
 
+const semanticLimit = 10
+
+func matchBefore(a, b match) bool {
+	if a.score != b.score {
+		return a.score > b.score
+	}
+	if !a.session.Updated.Equal(b.session.Updated) {
+		return a.session.Updated.After(b.session.Updated)
+	}
+	return a.session.ID < b.session.ID
+}
+
 func semanticHitsByOffset(dir string, o search.Options, sidecar Sidecar, query []float32, byKey map[string]model.Session) ([]search.Hit, bool, error) {
-	out, best := rankVectors(o, sidecar, query, byKey, nil)
-	offsets := make([]int64, 0, len(out))
-	for _, hit := range out {
-		offsets = append(offsets, best[hit.Session.Key()].vector.Offset)
-	}
-	records, err := index.ReadRecordsAt(dir, offsets)
-	if err != nil {
-		return nil, false, err
-	}
-	lookup := newRecordLookup(records, true, identOf(sidecar.Version))
-	for i, hit := range out {
-		found, ok := lookup.find(best[hit.Session.Key()].vector)
+	groups := make(map[string][]match)
+	for _, vector := range sidecar.Vectors {
+		session, ok := byKey[vector.Key]
 		if !ok {
-			return nil, false, nil
+			continue
 		}
-		out[i].Snippets = []string{search.Snippet(found.Record.Text, o.Query)}
+		groups[vector.Key] = append(groups[vector.Key], match{
+			session: session,
+			vector:  vector,
+			score:   Cosine(query, vector.Values),
+		})
+	}
+	if len(groups) == 0 {
+		return []search.Hit{}, true, nil
+	}
+	top := make(map[string]match, len(groups))
+	cursor := make(map[string]int, len(groups))
+	for key, list := range groups {
+		sort.Slice(list, func(i, j int) bool {
+			if list[i].score != list[j].score {
+				return list[i].score > list[j].score
+			}
+			return list[i].vector.Offset < list[j].vector.Offset
+		})
+		groups[key] = list
+		top[key] = list[0]
+	}
+	floor := effectiveSemanticFloor(sidecar.Model, top)
+	done := make(map[string]bool, len(groups))
+	var resolved []match
+	for {
+		var pending []string
+		for key, list := range groups {
+			if done[key] {
+				continue
+			}
+			idx := cursor[key]
+			if idx >= len(list) || list[idx].score < floor {
+				continue
+			}
+			pending = append(pending, key)
+		}
+		if len(pending) == 0 {
+			break
+		}
+		sort.Slice(pending, func(i, j int) bool {
+			return matchBefore(groups[pending[i]][cursor[pending[i]]], groups[pending[j]][cursor[pending[j]]])
+		})
+		if len(resolved) >= semanticLimit {
+			sort.Slice(resolved, func(i, j int) bool { return matchBefore(resolved[i], resolved[j]) })
+			cutoff := resolved[semanticLimit-1]
+			keep := 0
+			for _, key := range pending {
+				if matchBefore(groups[key][cursor[key]], cutoff) {
+					pending[keep] = key
+					keep++
+				} else {
+					break
+				}
+			}
+			pending = pending[:keep]
+			if len(pending) == 0 {
+				break
+			}
+		} else if need := semanticLimit - len(resolved); len(pending) > need {
+			pending = pending[:need]
+		}
+		offsets := make([]int64, 0, len(pending))
+		for _, key := range pending {
+			offsets = append(offsets, groups[key][cursor[key]].vector.Offset)
+		}
+		records, err := index.ReadRecordsAt(dir, offsets)
+		if err != nil {
+			return nil, false, err
+		}
+		lookup := newRecordLookup(records, true, identOf(sidecar.Version))
+		for _, key := range pending {
+			cand := groups[key][cursor[key]]
+			found, ok := lookup.find(cand.vector)
+			if !ok {
+				return nil, false, nil
+			}
+			if !index.RecordServable(found.Record.Role, found.Record.Time, cand.session.ID, o) {
+				cursor[key]++
+				continue
+			}
+			cand.record = found.Record
+			resolved = append(resolved, cand)
+			done[key] = true
+		}
+	}
+	sort.Slice(resolved, func(i, j int) bool { return matchBefore(resolved[i], resolved[j]) })
+	if len(resolved) > semanticLimit {
+		resolved = resolved[:semanticLimit]
+	}
+	out := make([]search.Hit, 0, len(resolved))
+	for _, found := range resolved {
+		out = append(out, search.Hit{
+			Session:    found.session,
+			Count:      0,
+			Snippets:   []string{search.Snippet(found.record.Text, o.Query)},
+			Score:      found.score,
+			Tier:       search.TierSemantic,
+			TierDetail: fmt.Sprintf("%.2f", found.score),
+		})
 	}
 	return out, true, nil
 }
@@ -124,7 +225,7 @@ func rankVectors(o search.Options, sidecar Sidecar, query []float32, byKey map[s
 		var record index.Record
 		if find != nil {
 			record, ok = find(vector)
-			if !ok || (o.Role != "" && !model.RoleMatches(record.Role, o.Role)) {
+			if !ok || !index.RecordServable(record.Role, record.Time, session.ID, o) {
 				continue
 			}
 		}

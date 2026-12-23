@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"sort"
 	"strconv"
@@ -177,7 +178,7 @@ func attachLifecycles(dir string, hits []search.Hit) {
 	for i := range hits {
 		h := &hits[i]
 		state, note, at, ok := r.resolve(h.Session)
-		if !ok || state == model.LifecycleAccepted {
+		if !ok || state == "" {
 			continue
 		}
 		h.Lifecycle, h.LifecycleNote, h.LifecycleAt = state, note, at
@@ -189,7 +190,7 @@ func attachLifecycles(dir string, hits []search.Hit) {
 // state, because "superseded" means nothing to someone who has not read our
 // docs, and the model has to act on it without asking.
 func lifecycleLine(h search.Hit) string {
-	if h.Lifecycle == "" {
+	if h.Lifecycle == "" || h.Lifecycle == model.LifecycleAccepted {
 		return ""
 	}
 	var b strings.Builder
@@ -390,6 +391,35 @@ func experienceSubjectMatchesQuery(qLow string, tokens []string, subject string)
 	return false
 }
 
+func textMentionsExperienceSubject(text, subject string) bool {
+	if text == "" {
+		return false
+	}
+	return experienceSubjectMatchesQuery(strings.ToLower(text), query.Tokens(text), subject)
+}
+
+func hitMentionsExperienceSubject(h search.Hit, subject string) bool {
+	if textMentionsExperienceSubject(h.Session.Title, subject) {
+		return true
+	}
+	for _, sn := range h.Snippets {
+		if textMentionsExperienceSubject(sn, subject) {
+			return true
+		}
+	}
+	for _, m := range h.Session.Messages {
+		if textMentionsExperienceSubject(m.Text, subject) {
+			return true
+		}
+	}
+	for _, p := range h.Session.Touched {
+		if textMentionsExperienceSubject(p, subject) || textMentionsExperienceSubject(filepath.Base(p), subject) {
+			return true
+		}
+	}
+	return false
+}
+
 // applyExperienceSupersession annotates and stably demotes hits whose queried
 // subject was later abandoned in a newer session of the same project. It does
 // not change demoted counts reserved for user-marked rejections.
@@ -422,7 +452,7 @@ func applyExperienceSupersession(dir, q string, hits []search.Hit) {
 	if len(projs) == 0 {
 		return
 	}
-	bestByProj := make(map[string]index.ExperienceItem, len(projs))
+	byProj := make(map[string][]index.ExperienceItem, len(projs))
 	for _, proj := range projs {
 		items, _, err := index.ProjectExperienceBounded(dir, []string{proj}, false, 4)
 		if err != nil {
@@ -439,13 +469,15 @@ func applyExperienceSupersession(dir, q string, hits []search.Hit) {
 			if !experienceSubjectMatchesQuery(qLow, tokens, it.Subject) {
 				continue
 			}
-			prev, ok := bestByProj[pk]
-			if !ok || it.Updated.After(prev.Updated) {
-				bestByProj[pk] = it
-			}
+			byProj[pk] = append(byProj[pk], it)
+		}
+		if list := byProj[pk]; len(list) > 1 {
+			sort.SliceStable(list, func(i, j int) bool {
+				return list[i].Updated.After(list[j].Updated)
+			})
 		}
 	}
-	if len(bestByProj) == 0 {
+	if len(byProj) == 0 {
 		return
 	}
 	pivoted := make([]bool, len(hits))
@@ -455,16 +487,29 @@ func applyExperienceSupersession(dir, q string, hits []search.Hit) {
 		if h.Lifecycle != "" {
 			continue
 		}
-		it, ok := bestByProj[strings.ToLower(strings.TrimSpace(h.Session.Project))]
-		if !ok {
+		items := byProj[strings.ToLower(strings.TrimSpace(h.Session.Project))]
+		if len(items) == 0 {
 			continue
 		}
-		if !it.Updated.After(h.Session.Updated.Add(time.Minute)) {
+		var matched *index.ExperienceItem
+		for j := range items {
+			it := &items[j]
+			if !it.Updated.After(h.Session.Updated.Add(time.Minute)) {
+				continue
+			}
+			if h.Session.ID == it.SessionID || slices.Contains(it.SessionKeys, h.Session.Key()) {
+				continue
+			}
+			if !hitMentionsExperienceSubject(*h, it.Subject) {
+				continue
+			}
+			matched = it
+			break
+		}
+		if matched == nil {
 			continue
 		}
-		if h.Session.ID == it.SessionID || slices.Contains(it.SessionKeys, h.Session.Key()) {
-			continue
-		}
+		it := *matched
 		h.Lifecycle = lifecycleSuperseded
 		h.LifecycleAt = it.Updated.Local().Format("2006-01-02")
 		label := it.Display

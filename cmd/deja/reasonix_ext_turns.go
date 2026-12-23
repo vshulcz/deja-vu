@@ -491,7 +491,9 @@ func (x *rxExt) onCompaction(ctx context.Context, fields map[string]json.RawMess
 	if raw, err := json.Marshal(folded); err == nil {
 		captureCompaction(x.dir, precompactHookInput{SessionID: key, CWD: cwd, Harness: "reasonix", Messages: raw}) //nolint:contextcheck // the PreCompact path every hook shares takes no context
 	}
-	data := digest.ExtractCompactionContext(session, digest.ExtractOptions{})
+	data := digest.ExtractCompactionContext(session, digest.ExtractOptions{
+		OutputVerdict: compactionOutputVerdict,
+	})
 	withCommandOutcomes(&data, session)
 	data.Carry = digest.ExtractCarry(session.Messages, nil)
 	data.Freshness = compactionFreshness(compactionWorkspace(cwd)) //nolint:contextcheck // shared with the PreCompact hook, which has no context

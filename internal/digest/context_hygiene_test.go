@@ -255,3 +255,126 @@ func TestExtractCheckpointAndRender(t *testing.T) {
 		}
 	}
 }
+
+func TestIsVerificationCommandRejectsEchoAndGrepPipelines(t *testing.T) {
+	t0 := time.Date(2026, 6, 1, 9, 0, 0, 0, time.UTC)
+	for _, cmd := range []string{
+		`echo "go test ./..." -> exit 0`,
+		`ps aux | rg '34203|go test' -> exit 0`,
+		`rg "pytest" -> exit 0`,
+		`git log -S "go test" -> exit 0`,
+		`command -v pytest -> exit 0`,
+	} {
+		s := model.Session{
+			ID:      "sess-nonverify",
+			Harness: "claude",
+			Project: "alpha",
+			Messages: []model.Message{
+				{Role: "user", Text: "Edit worker and check process.", Time: t0},
+				{Role: sources.RoleEdit, Text: "/work/alpha/pkg/worker.go\nupdated loop", Time: t0.Add(time.Minute)},
+				{Role: sources.RoleCommand, Text: cmd, Time: t0.Add(2 * time.Minute)},
+			},
+		}
+		ctx := ExtractCompactionContext(s, ExtractOptions{Workspace: "/work/alpha"})
+		if len(ctx.Tests) != 0 {
+			t.Fatalf("command %q was wrongly recorded as verification test: %+v", cmd, ctx.Tests)
+		}
+		for _, cp := range ctx.Checkpoint {
+			if cp.Status == "verified" {
+				t.Fatalf("command %q wrongly marked file verified: %+v", cmd, ctx.Checkpoint)
+			}
+		}
+	}
+
+	for _, cmd := range []string{
+		`cd sub && ENV=1 go test ./... -> exit 0`,
+		`bash -lc "pytest -q" -> exit 0`,
+	} {
+		s := model.Session{
+			ID:      "sess-verify",
+			Harness: "claude",
+			Project: "alpha",
+			Messages: []model.Message{
+				{Role: "user", Text: "Edit worker and run tests.", Time: t0},
+				{Role: sources.RoleEdit, Text: "/work/alpha/pkg/worker.go\nupdated loop", Time: t0.Add(time.Minute)},
+				{Role: sources.RoleCommand, Text: cmd, Time: t0.Add(2 * time.Minute)},
+			},
+		}
+		ctx := ExtractCompactionContext(s, ExtractOptions{Workspace: "/work/alpha"})
+		hasVerified := false
+		for _, cp := range ctx.Checkpoint {
+			if cp.Status == "verified" && strings.Contains(cp.Text, "pkg/worker.go") {
+				hasVerified = true
+			}
+		}
+		if !hasVerified {
+			t.Fatalf("command %q failed to verify worker.go: tests=%+v checkpoint=%+v", cmd, ctx.Tests, ctx.Checkpoint)
+		}
+	}
+}
+
+func TestCheckpointDoesNotCarryPassAcrossBranchSwitch(t *testing.T) {
+	t0 := time.Date(2026, 6, 1, 9, 0, 0, 0, time.UTC)
+	cases := []struct {
+		name string
+		msgs []model.Message
+	}{
+		{
+			name: "branch metadata switch",
+			msgs: []model.Message{
+				{Role: "user", Text: "Verify feat/a then edit feat/b.", Time: t0},
+				{Role: sources.RoleEdit, Text: "/work/alpha/pkg/a.go\nedit a", Time: t0.Add(time.Minute)},
+				{Role: sources.RoleCommand, Text: "go test ./... -> exit 0", Branch: "feat/a", Time: t0.Add(2 * time.Minute)},
+				{Role: sources.RoleCommand, Text: "git status -> exit 0", Branch: "feat/b", Time: t0.Add(3 * time.Minute)},
+				{Role: sources.RoleEdit, Text: "/work/alpha/pkg/b.go\nedit b", Time: t0.Add(4 * time.Minute)},
+			},
+		},
+		{
+			name: "explicit git switch",
+			msgs: []model.Message{
+				{Role: "user", Text: "Verify then switch branch and edit.", Time: t0},
+				{Role: sources.RoleEdit, Text: "/work/alpha/pkg/a.go\nedit a", Time: t0.Add(time.Minute)},
+				{Role: sources.RoleCommand, Text: "go test ./... -> exit 0", Time: t0.Add(2 * time.Minute)},
+				{Role: sources.RoleCommand, Text: "git switch feat/b -> exit 0", Time: t0.Add(3 * time.Minute)},
+				{Role: sources.RoleEdit, Text: "/work/alpha/pkg/b.go\nedit b", Time: t0.Add(4 * time.Minute)},
+			},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := ExtractCompactionContext(model.Session{
+				ID:       "sess-branch-ckpt",
+				Harness:  "claude",
+				Project:  "alpha",
+				Messages: tc.msgs,
+			}, ExtractOptions{Workspace: "/work/alpha"})
+			for _, cp := range ctx.Checkpoint {
+				if cp.Status == "verified" && strings.Contains(cp.Text, "pkg/b.go") {
+					t.Fatalf("pass carried across branch switch to verify pkg/b.go: %+v", ctx.Checkpoint)
+				}
+				if cp.Status == "verified" && strings.Contains(cp.Text, "pkg/a.go") {
+					t.Fatalf("pass from prior branch epoch stayed verified after switch: %+v", ctx.Checkpoint)
+				}
+			}
+		})
+	}
+}
+
+func TestDetectEpochResetIgnoresTrailingHostSummary(t *testing.T) {
+	t0 := time.Date(2026, 6, 1, 9, 0, 0, 0, time.UTC)
+	prevGoal := model.ContextFact{
+		Text:       "Fix orderbook websocket reconnect backoff",
+		Provenance: model.ContextRef{SessionID: "s1", Role: "user", At: t0},
+	}
+	prevMod := []model.ContextFact{
+		{Text: "internal/orderbook/reconnect.go"},
+	}
+	tail := model.Session{Messages: []model.Message{
+		{Role: "user", Text: "Redesign settings dialog typography and sidebar spacing", Time: t0.Add(time.Hour)},
+		{Role: "assistant", Text: "Updated dialog typography tokens.", Time: t0.Add(65 * time.Minute)},
+		{Role: sources.RoleSummary, Text: "Host compaction summary closing previous segment.", Time: t0.Add(70 * time.Minute)},
+	}}
+	if !DetectEpochReset(prevGoal, prevMod, tail) {
+		t.Fatal("DetectEpochReset was blinded by trailing host summary")
+	}
+}

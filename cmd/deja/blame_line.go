@@ -46,10 +46,12 @@ import (
 // the control: the maintainer's own session names the PR number while merging
 // it, and that session edited the files too.
 type lineCommit struct {
-	SHA     string
-	Subject string
-	When    time.Time
-	Author  string
+	SHA       string
+	Subject   string
+	When      time.Time
+	Author    string
+	File      string
+	OrigLines map[int]bool
 }
 
 // gitLineCommit asks git which commit last wrote a line. The second return is
@@ -74,13 +76,24 @@ func gitLineCommit(path string, line int) (lineCommit, string) {
 	for i, ln := range strings.Split(out, "\n") {
 		switch {
 		case i == 0:
-			head, _, _ := strings.Cut(ln, " ")
+			fields := strings.Fields(ln)
+			head := ""
+			if len(fields) > 0 {
+				head = fields[0]
+			}
 			if len(head) < 7 || strings.HasPrefix(head, "0000000") {
 				// An uncommitted line has the null sha: there is no commit to
 				// attribute, and the reader is looking at their own edit.
 				return lineCommit{}, "this line is not committed yet"
 			}
 			c.SHA = head
+			if len(fields) >= 2 {
+				if origLine, err := strconv.Atoi(fields[1]); err == nil && origLine > 0 {
+					c.OrigLines = map[int]bool{origLine: true}
+				}
+			}
+		case strings.HasPrefix(ln, "filename "):
+			c.File = strings.TrimPrefix(ln, "filename ")
 		case strings.HasPrefix(ln, "summary "):
 			c.Subject = strings.TrimPrefix(ln, "summary ")
 		case strings.HasPrefix(ln, "author "):
@@ -112,8 +125,19 @@ func gitTargetCommit(target search.BlameTarget) (lineCommit, string) {
 			}
 			continue
 		}
-		if best.SHA == "" || c.When.After(best.When) {
+		switch {
+		case best.SHA == "" || c.When.After(best.When):
 			best = c
+		case c.SHA == best.SHA:
+			if best.File == "" {
+				best.File = c.File
+			}
+			for orig := range c.OrigLines {
+				if best.OrigLines == nil {
+					best.OrigLines = map[int]bool{}
+				}
+				best.OrigLines[orig] = true
+			}
 		}
 	}
 	if best.SHA != "" {
@@ -163,21 +187,65 @@ func countLines(path string) (int, error) {
 // gitRemovedLines is what a commit deleted, normalised the way a recorded edit
 // span will be. Short lines are left out: `}` and `return nil` are in every
 // diff and match every session.
-func gitRemovedLines(path, sha string) map[string]bool {
-	out, err := gitRun(filepath.Dir(path), "show", "--unified=0", "--format=", sha)
+func gitRemovedLines(path string, c lineCommit) map[string]bool {
+	args := []string{"show", "--unified=0", "--format=", c.SHA}
+	if c.File != "" {
+		args = append(args, "--", ":(top)"+c.File)
+	}
+	out, err := gitRun(filepath.Dir(path), args...)
 	if err != nil {
 		return nil
 	}
 	removed := map[string]bool{}
+	matchHunk := len(c.OrigLines) == 0
 	for ln := range strings.SplitSeq(out, "\n") {
-		if !strings.HasPrefix(ln, "-") || strings.HasPrefix(ln, "---") {
-			continue
-		}
-		if body := blameSpanKey(strings.TrimPrefix(ln, "-")); body != "" {
-			removed[body] = true
+		switch {
+		case strings.HasPrefix(ln, "diff --git "):
+			matchHunk = len(c.OrigLines) == 0
+		case strings.HasPrefix(ln, "@@ "):
+			matchHunk = hunkOverlapsOrigLines(ln, c.OrigLines)
+		case matchHunk && strings.HasPrefix(ln, "-") && !strings.HasPrefix(ln, "---"):
+			if body := blameSpanKey(strings.TrimPrefix(ln, "-")); body != "" {
+				removed[body] = true
+			}
 		}
 	}
 	return removed
+}
+
+func hunkOverlapsOrigLines(header string, lines map[int]bool) bool {
+	if len(lines) == 0 {
+		return true
+	}
+	_, rest, ok := strings.Cut(header, "+")
+	if !ok {
+		return false
+	}
+	rangeSpec, _, _ := strings.Cut(rest, " ")
+	startStr, countStr, hasCount := strings.Cut(rangeSpec, ",")
+	newStart, err := strconv.Atoi(startStr)
+	if err != nil {
+		return false
+	}
+	newCount := 1
+	if hasCount {
+		newCount, err = strconv.Atoi(countStr)
+		if err != nil {
+			return false
+		}
+	}
+	for ln := range lines {
+		if newCount == 0 {
+			if newStart == ln || newStart+1 == ln {
+				return true
+			}
+			continue
+		}
+		if ln >= newStart && ln < newStart+newCount {
+			return true
+		}
+	}
+	return false
 }
 
 // blameSpanKey is the form a diff line and a recorded edit span are compared
@@ -220,6 +288,7 @@ type lineAuthor struct {
 	// Said is what the session said in the turn this edit sits in, which is
 	// the closest thing to a reason the transcript holds — see saidBefore.
 	Said string
+	At   time.Time
 }
 
 // saidBefore is what the session said in the turn the edit sits in: the
@@ -288,10 +357,15 @@ const saidBeforePrefix = "said just before this edit: "
 // text for any rule to match (#3773). Nothing when neither has evidence, which
 // is the answer for a dependency bump, a merge, and any commit deja never saw.
 func attributeLine(sessions []model.Session, target search.BlameTarget, c lineCommit, removed map[string]bool) (lineAuthor, bool) {
-	if a, ok := attributeByReplaced(sessions, target, c, removed); ok {
-		return a, true
+	rep, repOK := attributeByReplaced(sessions, target, c, removed)
+	wri, wriOK := attributeByWritten(sessions, target, c)
+	if !repOK {
+		return wri, wriOK
 	}
-	return attributeByWritten(sessions, target, c)
+	if wriOK && wri.Session.Key() != rep.Session.Key() && !wri.At.IsZero() && !rep.At.IsZero() && wri.At.After(rep.At) {
+		return wri, true
+	}
+	return rep, true
 }
 
 // attributeByWritten is the weaker rule: a session that wrote this line, into
@@ -340,6 +414,7 @@ func attributeSingleLineByWritten(sessions []model.Session, target search.BlameT
 					TurnGap: turnGap,
 					Wrote:   true,
 					Said:    saidBefore(s, i),
+					At:      m.Time,
 				}
 				bestAt = m.Time
 			}
@@ -409,6 +484,7 @@ func attributeByReplaced(sessions []model.Session, target search.BlameTarget, c 
 						Prompt:  prompt,
 						TurnGap: turnGap,
 						Said:    saidBefore(s, i),
+						At:      m.Time,
 					}
 					bestAt = m.Time
 				}
@@ -538,6 +614,6 @@ func lineAttribution(dir string, target search.BlameTarget, hits []search.BlameH
 	if err != nil {
 		return c, lineAuthor{}, false, ""
 	}
-	author, found := attributeLine(sessions, target, c, gitRemovedLines(target.FullPath, c.SHA))
+	author, found := attributeLine(sessions, target, c, gitRemovedLines(target.FullPath, c))
 	return c, author, found, ""
 }

@@ -77,6 +77,15 @@ func errorSigSearch(dir string, m Manifest, o query.Options) (SearchResult, erro
 	// hit this error: keep the records carrying the signature plus the two
 	// around each, the same neighbourhood rule the prompt hook uses.
 	for i := range ss {
+		if len(o.ExcludeUpTo) > 0 || len(o.ExcludeFrom) > 0 {
+			msgs := ss[i].Messages[:0]
+			for _, m := range ss[i].Messages {
+				if !o.CutRecord(ss[i].ID, m.Time) {
+					msgs = append(msgs, m)
+				}
+			}
+			ss[i].Messages = msgs
+		}
 		ss[i].Messages = aroundErrorLines(ss[i].Messages, sigs)
 	}
 	kept := ss[:0]

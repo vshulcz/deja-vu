@@ -32,12 +32,12 @@ func isCompactionSegmentTurn(m model.Message) bool {
 	}
 }
 
-// withoutTrailingHostSummary drops host compaction summaries appended at the
+// WithoutTrailingHostSummary drops host compaction summaries appended at the
 // end of messages when they close a non-empty segment of turns or actions.
 // Harnesses that append their compaction entry before the capture hook runs
 // (Pi, OpenClaw, Senpi, GJC, Prime) end the transcript with RoleSummary; that
 // entry closes the segment being captured rather than opening a new one.
-func withoutTrailingHostSummary(messages []model.Message) []model.Message {
+func WithoutTrailingHostSummary(messages []model.Message) []model.Message {
 	end := len(messages)
 	for end > 0 && isHostSummary(messages[end-1]) {
 		end--
@@ -54,6 +54,10 @@ func withoutTrailingHostSummary(messages []model.Message) []model.Message {
 		}
 	}
 	return messages
+}
+
+func withoutTrailingHostSummary(messages []model.Message) []model.Message {
+	return WithoutTrailingHostSummary(messages)
 }
 
 // The "keep until closed" list: what a host's compaction summary tends to drop,

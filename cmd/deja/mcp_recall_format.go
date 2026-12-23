@@ -24,8 +24,8 @@ import (
 // the frame says to follow. The scope is the working directory's even when the
 // caller filtered on another project: a rule is only ever one of this
 // project's.
-func decorateRecallHits(dir string, hits []search.Hit) {
-	attachAnswers(dir, hits)
+func decorateRecallHits(dir string, hits []search.Hit, o search.Options) {
+	attachAnswers(dir, hits, o)
 	markRecallHits(dir, hits)
 }
 
@@ -68,19 +68,23 @@ func writeLeadLine(hb *strings.Builder, h search.Hit, i int, terms []string) {
 
 // recallMissAnswer answers a recall whose words matched nothing.
 func recallMissAnswer(dir, q string, budget int, cov index.Coverage, policyHidden int) (string, int, int64, []string, []string, error) {
+	return recallMissAnswerIn(dir, q, "", budget, cov, policyHidden)
+}
+
+func recallMissAnswerIn(dir, q, project string, budget int, cov index.Coverage, policyHidden int) (string, int, int64, []string, []string, error) {
 	// The words found nothing, so try the string as an id, as
 	// recall_context does. The page sends a session too deep to quote back
 	// here by its id (#5579), and an id looksLikeSessionID turns away —
 	// a Devin subagent's carries a colon — would otherwise answer that
 	// nothing matched.
 	if !looksLikeSessionID(q) {
-		if text, id, ok := contextByID(dir, q); ok {
+		if text, id, ok := contextByIDIn(dir, q, project); ok {
 			note := ""
 			if id.note != "" {
 				note = id.note + "\n"
 			}
 			text = fitContextDigest(note+text, q, id.session, budget+contextMCPBudget-recallMCPBudget)
-			return text, 1, id.size, []string{id.session}, nil, nil
+			return text, 1, id.size, []string{id.session}, id.projects, nil
 		}
 	}
 	// A miss on a snapshot is a miss on part of the history, and the

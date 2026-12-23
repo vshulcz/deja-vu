@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"syscall"
@@ -351,6 +352,7 @@ func captureCompactionFromWith(seenTx *hookengine.SeenTx, dir string, input prec
 	data := digest.ExtractCompactionContext(transcript.Session, digest.ExtractOptions{
 		Workspace:        workspace,
 		SkipHeadMessages: transcript.SkipHeadMessages,
+		OutputVerdict:    compactionOutputVerdict,
 	})
 	withCommandOutcomes(&data, transcript.Session)
 	data.Truncated = data.Truncated || transcript.Truncated
@@ -367,6 +369,7 @@ func captureCompactionFromWith(seenTx *hookengine.SeenTx, dir string, input prec
 			carryMsgs = nil
 		}
 	}
+	carryMsgs = digest.WithoutTrailingHostSummary(carryMsgs)
 	tailSession := transcript.Session
 	tailSession.Messages = carryMsgs
 	if last, found, err := index.Compaction(dir, input.SessionID, workspace); err == nil && found {
@@ -438,6 +441,15 @@ func captureCompactionFromWith(seenTx *hookengine.SeenTx, dir string, input prec
 	return saved, true
 }
 
+func compactionOutputVerdict(out string) string {
+	if _, friction := index.FrictionLine(firstFrictionLine(out)); friction {
+		return "failed"
+	}
+	return sources.RunOutputVerdict(out)
+}
+
+var compactionExitRE = regexp.MustCompile(`(?:→|->)\s*exit\s+[0-9]+\b`)
+
 // withCommandOutcomes says how each recorded command went.
 //
 // The packet's own rule reads an exit marker out of the command text, which is
@@ -460,34 +472,65 @@ func withCommandOutcomes(data *model.CompactionContext, s model.Session) {
 	if len(data.Tests) == 0 {
 		return
 	}
-	outcome := map[string]string{}
+	byCmdKey := map[string]string{}
+	byExactKey := map[string]string{}
+	pendingKey := ""
+	pendingTime := time.Time{}
+	pendingVerdict := ""
+	flush := func() {
+		if pendingKey == "" {
+			return
+		}
+		delete(byCmdKey, pendingKey)
+		if pendingVerdict != "" {
+			byCmdKey[pendingKey] = pendingVerdict
+			if !pendingTime.IsZero() {
+				byExactKey[pendingKey+"|"+pendingTime.UTC().Format(time.RFC3339Nano)] = pendingVerdict
+			}
+		}
+		pendingKey = ""
+		pendingTime = time.Time{}
+		pendingVerdict = ""
+	}
 	// Every output record that follows a command before anything else is that
 	// command's: Grok files a call's title and description as records of their
 	// own ahead of its output, and pairing the first alone read a failed run
-	// as passed.
-	pending, failed := "", false
+	// as passed. Non-verdict output stays unresolved ("recorded").
 	for _, m := range s.Messages {
 		switch m.Role {
 		case sources.RoleCommand:
-			pending, failed = compactionCommandKey(m.Text), false
+			flush()
+			pendingKey = compactionCommandKey(m.Text)
+			pendingTime = m.Time
 		case sources.RoleToolOutput:
-			if pending == "" {
+			if pendingKey == "" {
 				continue
 			}
-			if _, friction := index.FrictionLine(firstFrictionLine(m.Text)); friction {
-				failed = true
-			}
-			if failed {
-				outcome[pending] = "failed"
-			} else {
-				outcome[pending] = "passed"
+			switch compactionOutputVerdict(m.Text) {
+			case "failed":
+				pendingVerdict = "failed"
+			case "passed":
+				if pendingVerdict != "failed" {
+					pendingVerdict = "passed"
+				}
 			}
 		default:
-			pending = ""
+			flush()
 		}
 	}
+	flush()
 	for i := range data.Tests {
-		if got, ok := outcome[compactionCommandKey(data.Tests[i].Command)]; ok && data.Tests[i].Outcome == "recorded" {
+		if data.Tests[i].Outcome != "recorded" {
+			continue
+		}
+		cmdKey := compactionCommandKey(data.Tests[i].Command)
+		if !data.Tests[i].Provenance.At.IsZero() {
+			if got, ok := byExactKey[cmdKey+"|"+data.Tests[i].Provenance.At.UTC().Format(time.RFC3339Nano)]; ok {
+				data.Tests[i].Outcome = got
+			}
+			continue
+		}
+		if got, ok := byCmdKey[cmdKey]; ok {
 			data.Tests[i].Outcome = got
 		}
 	}
@@ -499,8 +542,8 @@ func withCommandOutcomes(data *model.CompactionContext, s model.Session) {
 func compactionCommandKey(cmd string) string {
 	cmd = strings.TrimSpace(cmd)
 	cmd = strings.TrimPrefix(cmd, "$ ")
-	if i := strings.Index(cmd, "  → exit "); i > 0 {
-		cmd = cmd[:i]
+	if loc := compactionExitRE.FindStringIndex(cmd); loc != nil {
+		cmd = cmd[:loc[0]]
 	}
 	return strings.Join(strings.Fields(cmd), " ")
 }
