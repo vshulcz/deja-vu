@@ -37,12 +37,10 @@ var knownSiblingPrefixGaps = map[string]bool{
 var knownCaseExtGaps = map[string]bool{
 	"codebuddy/codebuddy":     true,
 	"codewhale/codewhale":     true,
-	"codex/codex":             true,
 	"commandcode/commandcode": true,
 	"jetbrains/jetbrains":     true,
 	"openclaw/openclaw":       true,
 	"reasonix/reasonix":       true,
-	"trae/trae":               true,
 }
 
 func ingestioKindKey(h Harness, k FileKind) string {
