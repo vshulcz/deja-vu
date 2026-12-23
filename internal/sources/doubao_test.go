@@ -1245,3 +1245,86 @@ func TestDoubaoTimeAndIncrementalHelpers(t *testing.T) {
 		t.Fatalf("ParseDoubaoFileSince(future) = (%d, %v)", len(none), err)
 	}
 }
+
+func TestDoubaoWALSequenceOutranksSSTableAndSkipsShortSSTKey(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "IndexedDB", "chrome_doubao-chat_0.indexeddb.leveldb")
+	oldList := doubaoListValue("conversation-list-data-overall-v2",
+		vk("conversation_id", encodeV8String(doubaoConvID)),
+		vk("name", encodeV8String("Old Title")),
+		vk("create_time", encodeV8Double(1792575000000)),
+		vk("update_time", encodeV8Double(1792575100000)),
+	)
+	newList := doubaoListValue("conversation-list-data-overall-v2",
+		vk("conversation_id", encodeV8String(doubaoConvID)),
+		vk("name", encodeV8String("New Title")),
+		vk("create_time", encodeV8Double(1792575000000)),
+		vk("update_time", encodeV8Double(1792579000000)),
+	)
+	taskVal := doubaoTaskValue(doubaoConvID, doubaoPrompt, doubaoReply, doubaoConvID, 1792575050000, 1792575050500)
+	ldbEntries := []sstEntry{
+		{userKey: idbTestStringKey("conversation-list-record"), seq: 10, value: encodeSSV(oldList)},
+		{userKey: idbTestStringKey(doubaoProtocolKey), seq: 10, value: encodeSSV(doubaoProtocolValue(vk("task-1", taskVal)))},
+	}
+	logBatches := [][]byte{
+		encodeWriteBatch(20, []wbOp{
+			{key: idbTestStringKey("conversation-list-record"), value: encodeSSV(newList)},
+		}),
+	}
+	writeDoubaoStore(t, dir, ldbEntries, logBatches, false)
+	t.Setenv("DEJA_DOUBAO_ROOT", root)
+
+	ss, err := ParseDoubaoDir(dir)
+	if err != nil || len(ss) != 1 {
+		t.Fatalf("ParseDoubaoDir: sessions=%d err=%v", len(ss), err)
+	}
+	if ss[0].Title != "New Title" {
+		t.Fatalf("Title = %q, want %q", ss[0].Title, "New Title")
+	}
+	wantUpdated := time.UnixMilli(1792579000000)
+	if !ss[0].Updated.Equal(wantUpdated) {
+		t.Fatalf("Updated = %v, want %v", ss[0].Updated, wantUpdated)
+	}
+
+	// Within one multi-op WriteBatch, later entries get strictly higher sequence numbers.
+	multiDir := t.TempDir()
+	multiBatch := encodeWriteBatch(30, []wbOp{
+		{key: []byte("k"), value: []byte("first")},
+		{key: []byte("k"), value: []byte("second")},
+	})
+	if err := os.WriteFile(filepath.Join(multiDir, "000001.log"), frameWAL([][]byte{multiBatch}), 0o600); err != nil {
+		t.Fatalf("write log: %v", err)
+	}
+	hist := readLevelDbHistory(multiDir)
+	if got := hist["k"]; len(got) != 2 || got[0].seq != 30 || got[1].seq != 31 {
+		t.Fatalf("multi-op WAL history = %+v, want seqs 30 and 31", got)
+	}
+
+	// A malformed SSTable entry with fewer than 8 key bytes must be skipped without panicking.
+	shortDir := t.TempDir()
+	dataBlock := sstBlockBytes([]leveldbEntry{{key: []byte("badk"), value: []byte("v")}})
+	handle := append(uvarint(0), uvarint(uint64(len(dataBlock)))...)
+	indexOffset := len(dataBlock) + 1
+	indexBlock := sstBlockBytes([]leveldbEntry{{key: []byte("badk"), value: handle}})
+	var footer []byte
+	footer = append(footer, uvarint(0)...)
+	footer = append(footer, uvarint(0)...)
+	footer = append(footer, uvarint(uint64(indexOffset))...)
+	footer = append(footer, uvarint(uint64(len(indexBlock)))...)
+	for len(footer) < 40 {
+		footer = append(footer, 0)
+	}
+	footer = append(footer, 0x57, 0xfb, 0x80, 0x8b, 0x24, 0x75, 0x47, 0xdb)
+	sst := make([]byte, 0, len(dataBlock)+1+len(indexBlock)+1+len(footer))
+	sst = append(sst, dataBlock...)
+	sst = append(sst, 0)
+	sst = append(sst, indexBlock...)
+	sst = append(sst, 0)
+	sst = append(sst, footer...)
+	if err := os.WriteFile(filepath.Join(shortDir, "000001.ldb"), sst, 0o600); err != nil {
+		t.Fatalf("write short ldb: %v", err)
+	}
+	if got := readLevelDbHistory(shortDir); len(got) != 0 {
+		t.Fatalf("short SSTable history = %+v, want empty", got)
+	}
+}
