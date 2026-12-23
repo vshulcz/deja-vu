@@ -10,6 +10,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -29,6 +30,10 @@ type ForgetOptions struct {
 	Before       time.Time
 	DryRun       bool
 	DeferRebuild bool
+	// Validate, when non-nil, runs under the index lock after matching and
+	// before any mutation (unindexed or indexed). Returning an error aborts
+	// Forget without writing tombstones or rebuilding.
+	Validate func(ForgetResult) error
 }
 
 func (o ForgetOptions) sessionSelectors() []string {
@@ -87,6 +92,8 @@ type ForgetResult struct {
 	// MatchedBySelector maps each session selector in ForgetOptions to the
 	// session keys it matched.
 	MatchedBySelector map[string][]string
+	// Shared counts matched manifest rows that hold more than one conversation.
+	Shared int
 }
 
 // copiesOf is the sessions outside matched that open on a matched session's
@@ -543,13 +550,27 @@ func Forget(dir string, o ForgetOptions) (ForgetResult, error) {
 	if sidecarErr != nil {
 		return ForgetResult{}, sidecarErr
 	}
-	for _, key := range removeMatchingCompactions(&Manifest{Compactions: mergeCompactionMaps(m.Compactions, sidecar)}, o, exact) {
+	mergedCompactions := mergeCompactionMaps(m.Compactions, sidecar)
+	sels := o.sessionSelectors()
+	compactionSels := map[string][]string{}
+	for _, state := range mergedCompactions {
+		matchedSels, ok := matchingSelectors(SessionMeta{ID: state.SessionID, Harness: state.Harness, Project: state.Project, Updated: state.CapturedAt}, o, sels, exact)
+		if !ok {
+			continue
+		}
+		k := state.Key()
+		compactionSels[k] = append(compactionSels[k], matchedSels...)
+	}
+	for _, key := range removeMatchingCompactions(&Manifest{Compactions: mergedCompactions}, o, exact) {
 		if matched[key] {
 			continue
 		}
 		matched[key] = true
 		result.Sessions++
 		result.Keys = append(result.Keys, key)
+		for _, sel := range compactionSels[key] {
+			result.MatchedBySelector[sel] = append(result.MatchedBySelector[sel], key)
+		}
 		if !dead[key] {
 			result.Tombstones++
 			if !o.DryRun {
@@ -560,11 +581,25 @@ func Forget(dir string, o ForgetOptions) (ForgetResult, error) {
 			dead[key] = true
 		}
 	}
+	for sel, keys := range result.MatchedBySelector {
+		slices.Sort(keys)
+		result.MatchedBySelector[sel] = slices.Compact(keys)
+	}
 	result.Unindexed = unindexed != nil
 	if result.Sessions == 0 {
 		return result, nil
 	}
 	sort.Strings(result.Keys)
+	for key := range matched {
+		if meta, ok := m.Sessions[key]; ok && meta.Shared {
+			result.Shared++
+		}
+	}
+	if o.Validate != nil {
+		if err := o.Validate(result); err != nil {
+			return result, err
+		}
+	}
 	if unindexed != nil {
 		// Nothing to drop and nothing to rebuild: the tombstones alone keep
 		// these sessions out of the first build. No mirror either, since there
@@ -866,6 +901,20 @@ func tombstoneMatches(key, prefix string) bool {
 	return ok && id == ImportedSessionID(harness, prefix)
 }
 
+// UnforgetOptions configures UnforgetWithOptions.
+type UnforgetOptions struct {
+	AllMatches bool
+	DryRun     bool
+	Progress   io.Writer
+	Validate   func(keys []string) error
+}
+
+// UnforgetResult reports what UnforgetWithOptions matched or lifted.
+type UnforgetResult struct {
+	Lifted int
+	Keys   []string
+}
+
 // Unforget lifts tombstones and reports how many it lifted. The count is not
 // bookkeeping: the command printed nothing at all, so "restored one session"
 // and "that prefix matched nothing" looked identical (#672).
@@ -878,6 +927,15 @@ func tombstoneMatches(key, prefix string) bool {
 // A crash in the remaining window leaves the session present but still listed
 // by `forget --list`, which is visible and fixed by running unforget again.
 func Unforget(dir, prefix string, progress io.Writer) (int, error) {
+	res, err := UnforgetWithOptions(dir, prefix, UnforgetOptions{
+		AllMatches: true,
+		Progress:   progress,
+	})
+	return res.Lifted, err
+}
+
+// UnforgetWithOptions validates and lifts matching tombstones under the index lock.
+func UnforgetWithOptions(dir, prefix string, o UnforgetOptions) (UnforgetResult, error) {
 	// The set is read under the lock, the way Forget reads it. Read before
 	// locking, two unforgets of different sessions each got the whole set,
 	// dropped their own key from their own copy, and wrote it back in turn:
@@ -888,11 +946,31 @@ func Unforget(dir, prefix string, progress io.Writer) (int, error) {
 	}
 	unlock, err := lockDir(dir)
 	if err != nil {
-		return 0, err
+		return UnforgetResult{}, err
 	}
 	defer unlock()
 	set := readTombstonesAt(dir)
-	lifted := 0
+	var keys []string
+	for key := range set {
+		if strings.Contains(key, "\x00") {
+			continue
+		}
+		if tombstoneMatches(key, prefix) {
+			keys = append(keys, key)
+		}
+	}
+	sort.Strings(keys)
+	if o.Validate != nil {
+		if err := o.Validate(keys); err != nil {
+			return UnforgetResult{Keys: keys}, err
+		}
+	}
+	if !o.AllMatches && len(keys) > 1 {
+		return UnforgetResult{Keys: keys}, fmt.Errorf("%q matches %d tombstones", prefix, len(keys))
+	}
+	if o.DryRun || len(keys) == 0 {
+		return UnforgetResult{Keys: keys}, nil
+	}
 	for key := range set {
 		session, _, hasContent := strings.Cut(key, "\x00")
 		if hasContent {
@@ -905,29 +983,26 @@ func Unforget(dir, prefix string, progress io.Writer) (int, error) {
 		}
 		if tombstoneMatches(key, prefix) {
 			delete(set, key)
-			lifted++
 		}
 	}
-	if lifted == 0 {
-		return 0, nil
-	}
+	lifted := len(keys)
 	// The transcript on disk has not changed since it was indexed, so an
 	// incremental pass would skip it and the session would stay invisible
 	// (#672) — hence a full rebuild, with the lifted tombstones already gone
 	// from the set this pass applies.
-	if err := rebuildWithTombstones(dir, "", "", currentFiles(""), progress, set); err != nil {
-		return 0, err
+	if err := rebuildWithTombstones(dir, "", "", currentFiles(""), o.Progress, set); err != nil {
+		return UnforgetResult{Keys: keys}, err
 	}
 	if err := writeTombstones(set); err != nil {
-		return lifted, err
+		return UnforgetResult{Lifted: lifted, Keys: keys}, err
 	}
-	keys := make([]string, 0, len(set))
+	remaining := make([]string, 0, len(set))
 	for key := range set {
-		keys = append(keys, key)
+		remaining = append(remaining, key)
 	}
-	sort.Strings(keys)
-	_ = writeTombstoneMirrorAt(dir, keys)
-	return lifted, nil
+	sort.Strings(remaining)
+	_ = writeTombstoneMirrorAt(dir, remaining)
+	return UnforgetResult{Lifted: lifted, Keys: keys}, nil
 }
 
 // RedactionReport is Redactions.

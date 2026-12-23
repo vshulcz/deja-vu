@@ -78,6 +78,9 @@ func parseForgetArgsIn(args []string, in io.Reader) (forgetArgs, error) {
 				if err != nil {
 					return forgetArgs{}, err
 				}
+				if len(sels) == 0 {
+					return forgetArgs{}, fmt.Errorf("forget: --sessions-from %s listed no session ids", args[i])
+				}
 				o.Sessions = append(o.Sessions, sels...)
 			case "--project":
 				o.Project = args[i]
@@ -192,41 +195,56 @@ func printForgetList(dir string) error {
 
 // runUnforget lifts the tombstones a selector names and rebuilds the index.
 func runUnforget(dir, unforget string, allMatches, dryRun bool) error {
-	// The destructive direction refuses a prefix that reaches more than one
-	// session; the undo restored them all and said so afterwards, while the
-	// hint printed beside the list promises one (#961).
-	if n := index.TombstoneMatches(unforget); n > 1 && !allMatches {
-		// "`deja forget --list` names them" sends the reader to a list of
-		// everything this machine ever forgot, where the three that match
-		// are theirs to find. Name them here instead (#1014).
-		return fmt.Errorf("%q brings back %d forgotten sessions (%s) — add --all-matches to restore them all, or name one",
-			unforget, n, joinCapped(index.TombstonesMatching(unforget), 5))
+	// Validate and snapshot the matching tombstone keys under the same lock
+	// that lifts them, so concurrent changes cannot slip between the check and
+	// the rebuild (#961, #1014, #1066, #1095).
+	var validationErr error
+	var lifting []string
+	validate := func(keys []string) error {
+		lifting = keys
+		if len(keys) > 1 && !allMatches {
+			validationErr = fmt.Errorf("%q brings back %d forgotten sessions (%s) — add --all-matches to restore them all, or name one",
+				unforget, len(keys), joinCapped(keys, 5))
+			return validationErr
+		}
+		return nil
 	}
-	var lifted int
-	// The ids to name afterwards are the tombstones this call lifts, read
-	// before it lifts them — after the rebuild the manifest holds every
-	// session the selector matches, restored or never forgotten (#1095).
-	lifting := index.TombstonesMatching(unforget)
+	var res index.UnforgetResult
+	var err error
 	if dryRun {
-		// --dry-run on the undo brought the session back anyway: the
-		// destructive side runs a dry probe and never touches disk, but
-		// this path went straight to Unforget, which lifts the tombstone
-		// and rebuilds. Name what it would restore and stop (#1066).
-		if len(lifting) == 0 {
+		res, err = index.UnforgetWithOptions(dir, unforget, index.UnforgetOptions{
+			AllMatches: allMatches,
+			DryRun:     true,
+			Validate:   validate,
+		})
+		if validationErr != nil {
+			return validationErr
+		}
+		if err != nil {
+			return err
+		}
+		if len(res.Keys) == 0 {
 			return fmt.Errorf("no tombstone matches %q — `deja forget --list` shows what is forgotten", unforget)
 		}
 		fmt.Fprintf(os.Stdout, "dry run — nothing was changed\nwould restore %d tombstone%s and rebuild the index — %s\n",
-			len(lifting), pluralS(len(lifting)), joinCapped(lifting, 5))
+			len(res.Keys), pluralS(len(res.Keys)), joinCapped(res.Keys, 5))
 		return nil
 	}
-	if err := withBuildProgress(func() error {
-		var err error
-		lifted, err = index.Unforget(dir, unforget, os.Stderr)
-		return err
+	if err = withBuildProgress(func() error {
+		var uerr error
+		res, uerr = index.UnforgetWithOptions(dir, unforget, index.UnforgetOptions{
+			AllMatches: allMatches,
+			Progress:   os.Stderr,
+			Validate:   validate,
+		})
+		return uerr
 	}); err != nil {
+		if validationErr != nil {
+			return validationErr
+		}
 		return err
 	}
-	if lifted == 0 {
+	if res.Lifted == 0 {
 		// A restore that restored nothing used to exit 0, so a script
 		// could not tell it from a restore that worked: the typo, the id
 		// that was never forgotten and the session still gone all read as
@@ -237,7 +255,7 @@ func runUnforget(dir, unforget string, allMatches, dryRun bool) error {
 	// still on this machine. An imported one lives only in the index, so
 	// forget took the last copy — and the undo reported a restore that did
 	// not happen (#967).
-	back, gone, names, missing := restoredSessions(dir, unforget, lifted, lifting)
+	back, gone, names, missing := restoredSessions(dir, unforget, res.Lifted, lifting)
 	if back > 0 {
 		// The ids, not just the count: this is the moment someone checks
 		// that they got back exactly what they lost, and both the list and
@@ -319,9 +337,6 @@ func printForgetDryRun(dir string, o index.ForgetOptions, result index.ForgetRes
 	// Two transcripts can write the same harness:id, and then one manifest
 	// row holds both conversations. The build says so once (#698); forget
 	// said "1 session" and took two, from two projects (#970).
-	if o.DryRun {
-		shared = sharedRowsAmong(dir, result.Keys)
-	}
 	if n := shared; n > 0 {
 		fmt.Fprintf(os.Stdout, "%s covered more than one conversation — transcripts that share an id are filed under one row, and both go\n",
 			doctorCount(n, "of them"))

@@ -135,7 +135,12 @@ func TestUninstallTakesBackItsOwnBackupForEveryHarness(t *testing.T) {
 			}
 			old := removingWiring
 			removingWiring = true
-			t.Cleanup(func() { removingWiring = old })
+			snapshotsByThisRun = nil
+			rememberSnapshot(path + ".bak")
+			t.Cleanup(func() {
+				removingWiring = old
+				snapshotsByThisRun = nil
+			})
 			if _, err := writeIfChanged(path, []byte(tc.content), []byte("{}\n")); err != nil {
 				t.Fatal(err)
 			}

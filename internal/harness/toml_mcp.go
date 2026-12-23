@@ -202,7 +202,10 @@ func (s *TOMLMCPSpec) Unwire() (UnwireResult, error) {
 	prefixKey := strings.Join(prefixSegs, ".")
 	primary := targetSegs[len(targetSegs)-1]
 
-	removePrefixes := [][]string{targetSegs}
+	var removePrefixes [][]string
+	if shouldRemoveTOMLServerPrefix(ops, blocks, targetSegs) {
+		removePrefixes = append(removePrefixes, targetSegs)
+	}
 	for _, ak := range ops.adoptedKeys(s.Path, prefixKey) {
 		if ak == "" || ak == primary {
 			continue
@@ -214,7 +217,10 @@ func (s *TOMLMCPSpec) Unwire() (UnwireResult, error) {
 	}
 	for _, lk := range s.LegacyKeys {
 		if lk != "" {
-			removePrefixes = append(removePrefixes, append(append([]string(nil), prefixSegs...), lk))
+			lkSegs := append(append([]string(nil), prefixSegs...), lk)
+			if shouldRemoveTOMLServerPrefix(ops, blocks, lkSegs) {
+				removePrefixes = append(removePrefixes, lkSegs)
+			}
 		}
 	}
 
@@ -251,7 +257,6 @@ func (s *TOMLMCPSpec) Unwire() (UnwireResult, error) {
 	}
 
 	next := removeTOMLRanges(norm, toDrop)
-	ops.forgetAdoptedKeys(s.Path, prefixKey)
 	var removedKeys []string
 	for k := range removedKeySet {
 		removedKeys = append(removedKeys, k)
@@ -262,6 +267,7 @@ func (s *TOMLMCPSpec) Unwire() (UnwireResult, error) {
 	if err != nil {
 		return UnwireResult{}, ops.formatErr(s.Path, err)
 	}
+	ops.forgetAdoptedKeys(s.Path, prefixKey)
 	return UnwireResult{
 		Path:        s.Path,
 		Action:      action,

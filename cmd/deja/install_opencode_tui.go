@@ -297,11 +297,11 @@ export default {
 // generated there, leaving one somebody wrote by hand.
 func writeGeneratedFile(path, body string, uninstall bool) (installResult, error) {
 	if uninstall {
-		b, err := os.ReadFile(path)
+		b, err := installReadFile(path)
 		if err != nil || !strings.Contains(headLines(string(b), 3), opencodeTUIMarker) {
 			return installResult{Path: path, Action: "unchanged"}, nil //nolint:nilerr // nothing of deja's to remove
 		}
-		if err := os.Remove(path); err != nil {
+		if err := installRemove(path); err != nil {
 			return installResult{}, err
 		}
 		pruneCreatedDir(filepath.Dir(path))
@@ -328,7 +328,7 @@ func headLines(s string, n int) string {
 
 // installTUIPluginList adds entry to the plugin list of dir's tui.json, or
 // takes it out. A tui.jsonc deja does not edit: the note says what to add.
-func installTUIPluginList(dir, schema, entry string, uninstall bool) (installResult, error) { //nolint:unparam // entry stays explicit at the call sites
+func installTUIPluginList(dir, schema, entry string, uninstall bool) (installResult, error) {
 	path := filepath.Join(dir, "tui.json")
 	if _, err := os.Stat(path); err != nil {
 		if _, jerr := os.Stat(filepath.Join(dir, "tui.jsonc")); jerr == nil {
@@ -406,7 +406,7 @@ func installTUIPluginList(dir, schema, entry string, uninstall bool) (installRes
 		// through writeIfChanged instead, which hands back deja's snapshot
 		// where only empty blocks differ from it and keeps an empty file empty.
 		if wiringCreated(path) {
-			if rerr := os.Remove(path); rerr != nil && !os.IsNotExist(rerr) {
+			if rerr := installRemove(path); rerr != nil && !os.IsNotExist(rerr) {
 				return installResult{}, rerr
 			}
 			pruneCreatedDir(dir)

@@ -350,6 +350,8 @@ func (s *JSONMCPSpec) Unwire() (UnwireResult, error) {
 	curOld := old
 	var removed []string
 	var leftKeys []string
+	var forgetBlocks []string
+	var forgetAdopted []string
 	seenLeft := map[string]bool{}
 	for _, cand := range candidates {
 		if cand.block == nil {
@@ -363,20 +365,29 @@ func (s *JSONMCPSpec) Unwire() (UnwireResult, error) {
 			}
 		}
 		if len(keysToRemove) == 0 {
-			ops.forgetAdoptedKeys(target, cand.blockPath)
+			forgetAdopted = append(forgetAdopted, cand.blockPath)
 			continue
 		}
 		if useJSONC {
 			var blockRemoved []string
 			if ops.ops != nil && ops.ops.EditJSONC != nil {
-				curOld, blockRemoved, err = unwireJSONCWithHook(ops, target, cand.blockPath, curOld, cand.block, cand.chain, keysToRemove)
+				curOld, blockRemoved, err = unwireJSONCWithHook(
+					ops,
+					target,
+					cand.blockPath,
+					curOld,
+					cand.block,
+					cand.chain,
+					keysToRemove,
+					func(bp string) { forgetBlocks = append(forgetBlocks, bp) },
+				)
 			} else {
 				curOld, blockRemoved, err = removeJSONCKeys(
 					curOld,
 					cand.blockPath,
 					keysToRemove,
 					func(bp string) bool { return ops.wasBlockAdded(target, bp) },
-					func(bp string) { ops.forgetBlockAdded(target, bp) },
+					func(bp string) { forgetBlocks = append(forgetBlocks, bp) },
 				)
 			}
 			if err != nil {
@@ -390,11 +401,16 @@ func (s *JSONMCPSpec) Unwire() (UnwireResult, error) {
 					removed = append(removed, k)
 				}
 			}
-			collapseAddedJSONChain(cand.chain, &ops, target, s.DropEmptyBlock)
+			collapseAddedJSONChain(cand.chain, &ops, target, s.DropEmptyBlock, func(bp string) {
+				forgetBlocks = append(forgetBlocks, bp)
+			})
 		}
-		ops.forgetAdoptedKeys(target, cand.blockPath)
+		forgetAdopted = append(forgetAdopted, cand.blockPath)
 	}
 	if len(removed) == 0 {
+		for _, bp := range forgetAdopted {
+			ops.forgetAdoptedKeys(target, bp)
+		}
 		return UnwireResult{Path: target, Action: ActionUnchanged, LeftKeys: leftKeys}, nil
 	}
 	next := curOld
@@ -407,6 +423,12 @@ func (s *JSONMCPSpec) Unwire() (UnwireResult, error) {
 	action, err := ops.writeConfig(target, old, next)
 	if err != nil {
 		return UnwireResult{}, ops.formatErr(target, err)
+	}
+	for _, bp := range forgetBlocks {
+		ops.forgetBlockAdded(target, bp)
+	}
+	for _, bp := range forgetAdopted {
+		ops.forgetAdoptedKeys(target, bp)
 	}
 	return UnwireResult{
 		Path:        target,

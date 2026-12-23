@@ -773,12 +773,6 @@ func writeIfChanged(path string, old, next []byte) (string, error) {
 	given := path
 	if resolved, rerr := filepath.EvalSymlinks(path); rerr == nil && resolved != path {
 		path = resolved
-		// The snapshot is taken under the resolved name a line below, and a
-		// later run may ask under either spelling — a link that has since been
-		// replaced by the real directory, a record written by an older deja.
-		// Recording both is the only way back, since no resolution runs
-		// backwards (review of #3340).
-		rememberSnapshot(given + ".bak")
 		noteCreatedDirs(filepath.Dir(path))
 		if err := installMkdirAll(filepath.Dir(path)); err != nil {
 			return "", err
@@ -788,18 +782,16 @@ func writeIfChanged(path string, old, next []byte) (string, error) {
 	// same run — roo allows deja's tool right after writing the entry — was
 	// backing up deja's own file from a moment before, and the uninstall then
 	// called it a config the reader already had (#3245).
-	if _, err := backupOnceUnlessCreated(path); err != nil {
+	took, err := backupOnceUnlessCreated(path)
+	if err != nil {
 		return "", err
 	}
-	// On the way out, a snapshot that itself contains deja's wiring is deja's
-	// own and nothing the user asked to keep: leaving it puts a file naming a
-	// binary they just removed back in their config directory. Ownership is
-	// read from the content rather than from who wrote it — installing a
-	// harness whose config deja edits twice takes the snapshot on the second
-	// write, so the uninstall that meets it did not create it and would
-	// otherwise leave it (goose). A backup with no deja in it is the user's.
-	if removingWiring {
-		defer func() { dropOwnBackup(path) }()
+	// The snapshot is taken under the resolved name above, and a later run may
+	// ask under either spelling — a link that has since been replaced by the
+	// real directory, a record written by an older deja. Recording both only
+	// when deja actually wrote the backup avoids claiming a user's snapshot.
+	if took && path != given {
+		rememberSnapshot(given + ".bak")
 	}
 	tmp, terr := os.CreateTemp(filepath.Dir(path), ".deja-tmp-")
 	if terr != nil {
@@ -853,6 +845,13 @@ func writeIfChanged(path string, old, next []byte) (string, error) {
 	// The next write to this file is checked against the read it is built from.
 	forgetRead(given)
 	noteRunWrite(given, next)
+	// Once the cleaned config is committed, drop a snapshot deja recorded if
+	// its contents are deja's own wiring rather than the user's pre-install
+	// config. Waiting until after Rename keeps the backup intact when a write
+	// aborts midway.
+	if removingWiring && (snapshotTaken(path) || snapshotTaken(given)) {
+		dropOwnBackup(path)
+	}
 	if len(old) == 0 {
 		return "created", nil
 	}

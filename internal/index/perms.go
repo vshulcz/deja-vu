@@ -24,7 +24,22 @@ func isTransientSidecarSuffix(suf string) bool {
 		strings.HasPrefix(suf, ".probe") ||
 		strings.HasPrefix(suf, ".stage") ||
 		strings.HasPrefix(suf, ".vault-unpack-") ||
-		strings.Contains(suf, ".tmp-")
+		strings.Contains(suf, ".tmp-") ||
+		suf == ".vault" ||
+		strings.HasPrefix(suf, ".vault.") ||
+		strings.HasPrefix(suf, ".vaultmig") ||
+		suf == ".bak" ||
+		strings.HasPrefix(suf, ".bak.") ||
+		suf == ".tar" ||
+		strings.HasPrefix(suf, ".tar.") ||
+		strings.HasSuffix(suf, ".tar") ||
+		strings.HasSuffix(suf, ".zip") ||
+		strings.HasSuffix(suf, ".gz") ||
+		strings.HasSuffix(suf, ".zst")
+}
+
+func isRegularOrDir(mode os.FileMode) bool {
+	return mode.IsRegular() || mode.IsDir()
 }
 
 func sharedSiblingSidecars(dir string) []string {
@@ -47,11 +62,18 @@ func sharedSiblingSidecars(dir string) []string {
 			if isTransientSidecarSuffix(suf) {
 				continue
 			}
-			out = append(out, filepath.Join(parent, name))
+			if e.Type()&os.ModeSymlink != 0 {
+				continue
+			}
+			p := filepath.Join(parent, name)
+			if fi, err := os.Lstat(p); err != nil || !isRegularOrDir(fi.Mode()) {
+				continue
+			}
+			out = append(out, p)
 		}
 	}
 	compactions := filepath.Join(parent, "compactions.json")
-	if _, err := os.Lstat(compactions); err == nil {
+	if fi, err := os.Lstat(compactions); err == nil && isRegularOrDir(fi.Mode()) {
 		out = append(out, compactions)
 	}
 	return out
@@ -145,7 +167,7 @@ func UnsharedFiles(dir string) int {
 			continue
 		}
 		seen[p] = true
-		if fi, err := os.Stat(p); err == nil && !hasSharedMode(fi) {
+		if fi, err := os.Lstat(p); err == nil && isRegularOrDir(fi.Mode()) && !hasSharedMode(fi) {
 			bad++
 		}
 	}
@@ -155,7 +177,7 @@ func UnsharedFiles(dir string) int {
 			continue
 		}
 		for _, e := range entries {
-			if e.IsDir() {
+			if e.IsDir() || e.Type()&os.ModeSymlink != 0 {
 				continue
 			}
 			p := filepath.Join(sub, e.Name())
@@ -163,7 +185,7 @@ func UnsharedFiles(dir string) int {
 				continue
 			}
 			seen[p] = true
-			if fi, sErr := e.Info(); sErr == nil && !hasSharedMode(fi) {
+			if fi, sErr := os.Lstat(p); sErr == nil && isRegularOrDir(fi.Mode()) && !hasSharedMode(fi) {
 				bad++
 			}
 		}
@@ -177,8 +199,8 @@ func ensureSharedIndexPerms(dir string) {
 	}
 	gid, hasGID := sharedTargetGID(dir)
 	for _, p := range sharedSiblingSidecars(dir) {
-		fi, err := os.Stat(p)
-		if err != nil {
+		fi, err := os.Lstat(p)
+		if err != nil || !isRegularOrDir(fi.Mode()) {
 			continue
 		}
 		if fi.IsDir() {
@@ -188,16 +210,23 @@ func ensureSharedIndexPerms(dir string) {
 		}
 	}
 	for _, d := range []string{dir, filepath.Join(dir, "buckets")} {
+		dfi, derr := os.Lstat(d)
+		if derr != nil || !dfi.IsDir() {
+			continue
+		}
 		chmodSharedDir(d, gid, hasGID)
 		entries, err := os.ReadDir(d)
 		if err != nil {
 			continue
 		}
 		for _, e := range entries {
-			if e.IsDir() {
+			if e.IsDir() || e.Type()&os.ModeSymlink != 0 {
 				continue
 			}
-			_ = os.Chmod(filepath.Join(d, e.Name()), 0o660)
+			p := filepath.Join(d, e.Name())
+			if fi, sErr := os.Lstat(p); sErr == nil && fi.Mode().IsRegular() {
+				_ = os.Chmod(p, 0o660)
+			}
 		}
 	}
 }

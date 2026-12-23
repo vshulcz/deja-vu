@@ -116,28 +116,30 @@ func runForgetIn(dir string, args []string, in io.Reader, w io.Writer) error {
 	if parent, gone := indexLooksUnmounted(dir); gone && !index.HasManifest(dir) {
 		return fmt.Errorf("the index directory is not there (%s) — the disk it lives on may have been unmounted; reconnect it, or point DEJA_INDEX_DIR somewhere local", parent)
 	}
-	shared := 0
+	var validationErr error
 	if !o.DryRun {
-		probe := o
-		probe.DryRun = true
-		pr, perr := index.Forget(dir, probe)
-		if perr != nil {
-			return ensureError(dir, perr)
-		}
-		if len(sels) == 1 {
-			if err := forgetScopeRefusal(sels[0], pr.Sessions-pr.Attached, allMatches); err != nil {
-				return err
-			}
-		} else {
-			for _, sel := range sels {
-				if err := forgetScopeRefusal(sel, len(pr.MatchedBySelector[sel]), allMatches); err != nil {
+		o.Validate = func(pr index.ForgetResult) error {
+			if len(sels) == 1 {
+				if err := forgetScopeRefusal(sels[0], pr.Sessions-pr.Attached, allMatches); err != nil {
+					validationErr = err
 					return err
 				}
+			} else {
+				for _, sel := range sels {
+					if err := forgetScopeRefusal(sel, len(pr.MatchedBySelector[sel]), allMatches); err != nil {
+						validationErr = err
+						return err
+					}
+				}
 			}
+			return nil
 		}
-		shared = sharedRowsAmong(dir, pr.Keys)
 	}
 	result, err := index.Forget(dir, o)
+	if validationErr != nil {
+		return validationErr
+	}
+	shared := result.Shared
 	if !o.DryRun {
 		dropHookCaches(dir)
 	}
@@ -438,29 +440,6 @@ func restoredSessions(dir, selector string, lifted int, lifting []string) (back,
 	sort.Strings(names)
 	sort.Strings(missing)
 	return back, lifted - back, names, missing
-}
-
-// sharedRowsAmong counts the manifest rows in keys that hold more than one
-// conversation, so forget can say what it is about to take (#970).
-func sharedRowsAmong(dir string, keys []string) int {
-	if len(keys) == 0 {
-		return 0
-	}
-	metas, err := index.AllMeta(dir)
-	if err != nil {
-		return 0
-	}
-	want := make(map[string]bool, len(keys))
-	for _, k := range keys {
-		want[k] = true
-	}
-	n := 0
-	for _, m := range metas {
-		if m.Shared && want[m.Key()] {
-			n++
-		}
-	}
-	return n
 }
 
 // forgetKeyOf names the exact session a selector reached, so a failed forget

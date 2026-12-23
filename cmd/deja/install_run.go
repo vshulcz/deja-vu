@@ -40,7 +40,8 @@ type installRun struct {
 	written int
 	// changed counts targets whose wiring this run actually wrote or removed,
 	// for the line that says what happens next.
-	changed int
+	changed   int
+	succeeded []string
 }
 
 // note records a target that could not be done.
@@ -235,9 +236,11 @@ func (ir *installRun) target(t string) {
 	// The copy of the reader's rules leaves with the harness, whether or not
 	// --no-guidance was given: the markers are deja's, and an uninstall is
 	// the promise that nothing of deja's is left in the agent's files (#4086).
+	targetOK := true
 	if uninstall {
 		if p, a, err := dropRulesBlock(t); err != nil {
 			ir.note(t, err)
+			targetOK = false
 		} else if p != "" && a != "unchanged" && !banner && !installDryRun {
 			fmt.Printf("%s: rules %s %s\n", t, a, shortHome(p))
 		}
@@ -279,6 +282,9 @@ func (ir *installRun) target(t string) {
 		recordInstallStep("unchanged", "")
 	}
 	ir.written++
+	if targetOK {
+		ir.succeeded = append(ir.succeeded, t)
+	}
 	if (r.Action != "" && r.Action != "unchanged" && r.Action != "skipped MCP (--no-mcp)") || guidanceMoved {
 		ir.changed++
 	}

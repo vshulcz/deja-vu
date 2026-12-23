@@ -438,7 +438,7 @@ func (s *JSONHooksSpec) adoptEntry(entry map[string]any, rule JSONHookRule) {
 		if rule.AdoptTimeout && rule.Timeout > 0 {
 			h["timeout"] = rule.Timeout
 		} else if rule.MaxTimeout > 0 {
-			if t, ok := h["timeout"].(float64); !ok || t > float64(rule.MaxTimeout) {
+			if t, ok := jsonNumberFloat(h["timeout"]); !ok || t > float64(rule.MaxTimeout) {
 				h["timeout"] = rule.MaxTimeout
 			}
 		}
@@ -449,6 +449,18 @@ func (s *JSONHooksSpec) adoptEntry(entry map[string]any, rule JSONHookRule) {
 		} else {
 			entry["matcher"] = rule.Matcher
 		}
+	}
+}
+
+func jsonNumberFloat(v any) (float64, bool) {
+	switch n := v.(type) {
+	case float64:
+		return n, true
+	case json.Number:
+		f, err := n.Float64()
+		return f, err == nil
+	default:
+		return 0, false
 	}
 }
 
