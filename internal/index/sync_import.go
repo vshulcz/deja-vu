@@ -45,9 +45,11 @@ type importer struct {
 	// back as a second, "imported" copy of every session and note it had
 	// (#987). Recognised by content, so a peer's genuinely new lines in a
 	// session this machine also holds still land.
-	localContent       map[string]bool
-	localSessions      map[string]bool
-	localContentLoaded bool
+	localContent              map[string]bool
+	localSessions             map[string]bool
+	localContentLoaded        bool
+	importedNoteContent       map[string]bool
+	importedNoteContentLoaded bool
 
 	added             int
 	ownSkipped        int
@@ -78,6 +80,7 @@ func newImporter(dir string) *importer {
 	imp.batchDedupe = map[string]bool{}
 	imp.localContent = map[string]bool{}
 	imp.localSessions = map[string]bool{}
+	imp.importedNoteContent = map[string]bool{}
 	return imp
 }
 
@@ -93,6 +96,32 @@ func (imp *importer) loadLocalContent() {
 			continue
 		}
 		imp.localContent[recordContentKey(meta.Harness, meta.ID, r.Record.Role, r.Record.Time, recordContentHash(r.Record.Text, r.Record.Branch))] = true
+	}
+}
+
+// loadImportedNoteContent reads content keys for live imported day-bucket
+// notes once, so a stale ImportedRecords entry does not block re-import after
+// Unforget while timezone-shifted duplicates still drop.
+func (imp *importer) loadImportedNoteContent() {
+	if imp.importedNoteContentLoaded {
+		return
+	}
+	imp.importedNoteContentLoaded = true
+	for _, r := range readRecordsForForget(imp.dir) {
+		meta, ok := imp.m.Sessions[r.Record.Key]
+		if !ok || meta.OrigID == "" || meta.Harness != "deja" || !strings.HasPrefix(meta.OrigID, "deja-20") {
+			continue
+		}
+		key := dayBucketKey(SyncRecord{
+			Harness:   "deja",
+			SessionID: meta.OrigID,
+			Project:   strings.TrimPrefix(meta.Project, importedProjectPrefix),
+			Role:      r.Record.Role,
+			Time:      r.Record.Time,
+		}, recordContentHash(r.Record.Text, r.Record.Branch))
+		if key != "" {
+			imp.importedNoteContent[key] = true
+		}
 	}
 }
 
@@ -292,15 +321,23 @@ func (imp *importer) admit(sr SyncRecord, origID, importID string) (text, branch
 	}
 	if bucket := dayBucketKey(sr, contentHash); bucket != "" {
 		sentBucket := dayBucketKey(sr, rawHash)
-		if imp.batchDedupe[bucket] || imp.batchDedupe[sentBucket] || m.ImportedRecords[bucket] || m.ImportedRecords[sentBucket] {
-			return "", "", nil, "", false
-		}
 		// Forgotten as text: the sending machine renders the day its
 		// own way, so a note this machine dropped arrives under a
-		// bucket id no tombstone here has ever named (#985).
+		// bucket id no tombstone here has ever named (#985). Check
+		// ahead of the dedupe ledger so a forgotten note is counted
+		// rather than dropped silently.
 		if imp.deadContent[bucket] || imp.deadContent[sentBucket] {
 			imp.forgottenSkipped++
 			return "", "", nil, "", false
+		}
+		if imp.batchDedupe[bucket] || imp.batchDedupe[sentBucket] {
+			return "", "", nil, "", false
+		}
+		if m.ImportedRecords[bucket] || m.ImportedRecords[sentBucket] {
+			imp.loadImportedNoteContent()
+			if imp.importedNoteContent[bucket] || imp.importedNoteContent[sentBucket] {
+				return "", "", nil, "", false
+			}
 		}
 		dedupe, sent = bucket, sentBucket
 	}
