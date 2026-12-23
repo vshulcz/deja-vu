@@ -716,6 +716,18 @@ func TestMidSessionRefreshRespectsPolicyIgnoreAndCompactionFailure(t *testing.T)
 		t.Fatalf("activeMidSessionRules leaked rule from ignored repo: %v", rules)
 	}
 
+	canonIgnored := compactionWorkspace(ignoredRepo)
+	canonPolJSON := `{"ignore":["` + filepath.ToSlash(canonIgnored) + `"]}`
+	if err := os.WriteFile(polPath, []byte(canonPolJSON), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got, tok := maybeMidSessionRefresh(dir, ignoredRepo, "sid-pol", transcript, 0); got != "" || tok != "" {
+		t.Fatalf("maybeMidSessionRefresh served canonically ignored repo: (%q, %q)", got, tok)
+	}
+	if rules := activeMidSessionRules(dir, ws, "sid-pol", 2); len(rules) != 0 {
+		t.Fatalf("activeMidSessionRules leaked rule from canonically ignored repo: %v", rules)
+	}
+
 	// Compaction failure ledger must suppress stored packet lookup.
 	now := time.Now().UTC()
 	if _, err := index.PutCompaction(dir, index.CompactionState{

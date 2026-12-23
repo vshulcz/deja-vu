@@ -66,11 +66,7 @@ func writeLeadLine(hb *strings.Builder, h search.Hit, i int, terms []string) {
 	}
 }
 
-// recallMissAnswer answers a recall whose words matched nothing.
-func recallMissAnswer(dir, q string, budget int, cov index.Coverage, policyHidden int) (string, int, int64, []string, []string, error) {
-	return recallMissAnswerIn(dir, q, "", budget, cov, policyHidden)
-}
-
+// recallMissAnswerIn answers a recall whose words matched nothing.
 func recallMissAnswerIn(dir, q, project string, budget int, cov index.Coverage, policyHidden int) (string, int, int64, []string, []string, error) {
 	// The words found nothing, so try the string as an id, as
 	// recall_context does. The page sends a session too deep to quote back

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -37,14 +38,37 @@ func currentCoordFailStreak(dir, sessionID, cwd string) int {
 	return hookengine.NewCoordStore(dir).FailStreak(coordNow(), key)
 }
 
+func midSessionWorkspaceAllowed(pol policy.Policy, cwd, transcriptPath string) (string, bool) {
+	rawWS := strings.TrimSpace(hookCWD(cwd))
+	if rawWS != "" {
+		rawWS = filepath.Clean(rawWS)
+		if rawWS == "." {
+			rawWS = ""
+		}
+	}
+	ws := compactionWorkspace(cwd)
+	if ws == "" && rawWS == "" {
+		return "", false
+	}
+	if ws != "" && (!pol.Allows(policy.ActivationAuto, ws) || pol.Ignored(transcriptPath, ws)) {
+		return "", false
+	}
+	if rawWS != "" && rawWS != ws && (!pol.Allows(policy.ActivationAuto, rawWS) || pol.Ignored(transcriptPath, rawWS)) {
+		return "", false
+	}
+	if ws == "" {
+		ws = rawWS
+	}
+	return ws, true
+}
+
 func maybeMidSessionRefresh(dir, cwd, sessionID, transcriptPath string, failStreak int) (string, string) {
 	sessionID = strings.TrimSpace(sessionID)
 	if dir == "" || sessionID == "" || recallIsOff() || liveRulesDisabled() {
 		return "", ""
 	}
 	pol := policy.Load()
-	ws := compactionWorkspace(cwd)
-	if ws == "" || !pol.Allows(policy.ActivationAuto, ws) || pol.Ignored(transcriptPath, ws) {
+	if _, ok := midSessionWorkspaceAllowed(pol, cwd, transcriptPath); !ok {
 		return "", ""
 	}
 	bucket := midSessionRefreshBucket(transcriptPath, failStreak)
@@ -89,8 +113,7 @@ func midSessionThrashLine(dir, sessionID, cwd, transcriptPath, displayPath strin
 		return ""
 	}
 	pol := policy.Load()
-	ws := compactionWorkspace(cwd)
-	if ws == "" || !pol.Allows(policy.ActivationAuto, ws) || pol.Ignored(transcriptPath, ws) {
+	if _, ok := midSessionWorkspaceAllowed(pol, cwd, transcriptPath); !ok {
 		return ""
 	}
 	rules := activeMidSessionRules(dir, cwd, sessionID, 2)
@@ -164,8 +187,10 @@ func activeMidSessionRules(dir, cwd, sessionID string, limit int) []string {
 			if text == "" || isMalformedStandingRuleText(text) {
 				continue
 			}
-			if rec.Repo != "" && (!pol.Allows(policy.ActivationAuto, rec.Repo) || pol.Ignored("", rec.Repo)) {
-				continue
+			if rec.Repo != "" {
+				if _, ok := midSessionWorkspaceAllowed(pol, rec.Repo, ""); !ok {
+					continue
+				}
 			}
 			sameSession := sessionID != "" && rec.From == sessionID
 			sameRepo := repoKey != "" && rec.Repo != "" && sameLiveRuleRepo(rec.Repo, repoKey)
@@ -213,8 +238,8 @@ func lookupMidSessionCompaction(dir, cwd, ws, sessionID string) (string, []strin
 
 func activeMidSessionGoalAndRules(dir, cwd, sessionID, transcriptPath string) (string, []string) {
 	pol := policy.Load()
-	ws := compactionWorkspace(cwd)
-	if ws == "" || !pol.Allows(policy.ActivationAuto, ws) || pol.Ignored(transcriptPath, ws) {
+	ws, ok := midSessionWorkspaceAllowed(pol, cwd, transcriptPath)
+	if !ok {
 		return "", nil
 	}
 	if goal, rules, ok := lookupMidSessionCompaction(dir, cwd, ws, sessionID); ok {

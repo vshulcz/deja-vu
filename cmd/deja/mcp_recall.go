@@ -748,14 +748,10 @@ func recallFinishRankedIn(dir, q, project string, limit, offset, budget int, r r
 	return out, served, raw, ids, projects, nil
 }
 
-// recallErrorFixesBlock returns a compact remedy header when a default recall
+// recallErrorFixesBlockIn returns a compact remedy header when a default recall
 // query is itself a recognised error line (`index.FrictionLine`) with a
 // confirmed remedy on this machine, so agents that call `recall` instead of
 // `fix` on an error still receive the command or edit that resolved it.
-func recallErrorFixesBlock(dir, q string) (string, int) {
-	return recallErrorFixesBlockIn(dir, q, nil)
-}
-
 func recallErrorFixesBlockIn(dir, q string, allowedProjects []string) (string, int) {
 	if _, ok := index.FrictionLine(q); !ok {
 		return "", 0
