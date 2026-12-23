@@ -228,3 +228,69 @@ func TestAppendRecoveryFaultInjection(t *testing.T) {
 		t.Fatalf("leftover temp files in %s: %v", inc, matches)
 	}
 }
+
+func TestSharedGroupSkipsSymlinksAndBackups(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX permissions and symlinks are not modeled on Windows")
+	}
+	tmp := t.TempDir()
+	setHome(t, tmp)
+	t.Setenv("DEJA_SHARED_GROUP", "")
+
+	dir := filepath.Join(tmp, "team", "index.db")
+	t.Setenv("DEJA_INDEX_DIR", dir)
+	makeSetgidIndexDir(t, dir)
+	makeSetgidIndexDir(t, filepath.Join(dir, "buckets"))
+
+	outside := filepath.Join(tmp, "outside.secret")
+	if err := os.WriteFile(outside, []byte("secret"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, dir+".link"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(dir, "buckets", "link.bin")); err != nil {
+		t.Fatal(err)
+	}
+	excluded := []string{
+		dir + ".vault",
+		dir + ".vault.1",
+		dir + ".vaultmig-abc",
+		dir + ".bak",
+		dir + ".bak.2026",
+		dir + ".tar",
+		dir + ".tar.gz",
+		dir + ".backup.tar.gz",
+		dir + ".zip",
+		dir + ".gz",
+		dir + ".zst",
+	}
+	for _, p := range excluded {
+		if err := os.WriteFile(p, []byte("backup"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(p, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := UnsharedFiles(dir); got != 0 {
+		t.Fatalf("UnsharedFiles(dir) = %d, want 0 (symlinks and backups must be ignored)", got)
+	}
+	ensureSharedIndexPerms(dir)
+	fi, err := os.Stat(outside)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fi.Mode().Perm() != 0o600 {
+		t.Fatalf("symlink target mode = %04o, want 0600", fi.Mode().Perm())
+	}
+	for _, p := range excluded {
+		bfi, berr := os.Lstat(p)
+		if berr != nil {
+			t.Fatal(berr)
+		}
+		if bfi.Mode().Perm() != 0o600 {
+			t.Fatalf("%s mode = %04o, want 0600", filepath.Base(p), bfi.Mode().Perm())
+		}
+	}
+}

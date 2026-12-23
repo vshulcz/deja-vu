@@ -95,6 +95,7 @@ func unwireJSONCWithHook(
 	block map[string]any,
 	chain []jsonChainFrame,
 	keysToRemove []string,
+	onForgetBlock func(string),
 ) ([]byte, []string, error) {
 	parts := splitDotPath(blockPath)
 	var removed []string
@@ -107,16 +108,17 @@ func unwireJSONCWithHook(
 		return old, nil, nil
 	}
 	dropFrom := len(parts)
+	var forgotten []string
 	if len(removed) == len(block) && ops.wasBlockAdded(path, blockPath) {
 		dropFrom = len(parts) - 1
-		ops.forgetBlockAdded(path, blockPath)
+		forgotten = append(forgotten, blockPath)
 		for i := len(parts) - 2; i >= 0; i-- {
 			prefix := joinDotPath(parts[:i+1])
 			if len(chain[i].obj) != 1 || !ops.wasBlockAdded(path, prefix) {
 				break
 			}
 			dropFrom = i
-			ops.forgetBlockAdded(path, prefix)
+			forgotten = append(forgotten, prefix)
 		}
 	}
 	cur := old
@@ -131,17 +133,24 @@ func unwireJSONCWithHook(
 			return nil, nil, err
 		}
 	}
+	if onForgetBlock != nil {
+		for _, bp := range forgotten {
+			onForgetBlock(bp)
+		}
+	}
 	return cur, removed, nil
 }
 
-func collapseAddedJSONChain(chain []jsonChainFrame, ops *resolvedOps, filePath string, dropEmptyTop bool) {
+func collapseAddedJSONChain(chain []jsonChainFrame, ops *resolvedOps, filePath string, dropEmptyTop bool, onForgetBlock func(string)) {
 	for i, frame := range slices.Backward(chain) {
 		drop := ops.wasBlockAdded(filePath, frame.path) || (dropEmptyTop && i == len(chain)-1)
 		if len(frame.obj) > 0 || !drop {
 			return
 		}
 		delete(frame.parent, frame.key)
-		ops.forgetBlockAdded(filePath, frame.path)
+		if onForgetBlock != nil {
+			onForgetBlock(frame.path)
+		}
 	}
 }
 
@@ -177,6 +186,37 @@ func resolveJSONTargetKey(ops resolvedOps, path, blockPath, primary string, bloc
 	return active, adopted, left
 }
 
+func hasNonEmptyJSONServerTarget(m map[string]any) bool {
+	if cmd, ok := m["command"].(string); ok && strings.TrimSpace(cmd) != "" {
+		return true
+	}
+	for _, s := range anyStringSlice(m["command"]) {
+		if strings.TrimSpace(s) != "" {
+			return true
+		}
+	}
+	for _, k := range []string{"url", "httpUrl", "serverUrl"} {
+		if v, ok := m[k].(string); ok && strings.TrimSpace(v) != "" {
+			return true
+		}
+	}
+	return false
+}
+
+func isJSONEntryForeign(ops resolvedOps, raw any) bool {
+	m, ok := raw.(map[string]any)
+	if !ok {
+		return false
+	}
+	if !hasNonEmptyJSONServerTarget(m) {
+		t, ok := m["transport"].(map[string]any)
+		if !ok || !hasNonEmptyJSONServerTarget(t) {
+			return false
+		}
+	}
+	return !ops.isDejaEntry(m)
+}
+
 func collectRemoveKeys(ops resolvedOps, primary string, legacyKeys, adopted []string, block map[string]any) []string {
 	seen := map[string]bool{}
 	var out []string
@@ -189,13 +229,19 @@ func collectRemoveKeys(ops resolvedOps, primary string, legacyKeys, adopted []st
 			out = append(out, k)
 		}
 	}
-	add(primary)
+	if raw, ok := block[primary]; ok && !isJSONEntryForeign(ops, raw) {
+		add(primary)
+	}
 	for _, k := range legacyKeys {
-		add(k)
+		if raw, ok := block[k]; ok && !isJSONEntryForeign(ops, raw) {
+			add(k)
+		}
 	}
 	for _, k := range adopted {
 		if raw, ok := block[k]; ok && (k == primary || slices.Contains(legacyKeys, k) || isJSONMapDejaEntry(ops, raw)) {
-			add(k)
+			if !isJSONEntryForeign(ops, raw) {
+				add(k)
+			}
 		}
 	}
 	return out

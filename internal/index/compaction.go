@@ -90,6 +90,10 @@ func PutCompaction(dir string, next CompactionState) (CompactionState, error) {
 	}
 	defer unlock()
 
+	if readTombstones()[next.Key()] || readTombstonesAt(dir)[next.Key()] {
+		return CompactionState{}, ErrCompactionForgotten
+	}
+
 	var slocked bool
 	if _, statErr := os.Stat(compactionSidecarPath(dir)); statErr == nil || !errors.Is(statErr, fs.ErrNotExist) {
 		sunlock, ok, serr := tryLockSidecarFor(dir, 500*time.Millisecond)
@@ -482,6 +486,10 @@ func putCompactionSidecar(dir string, next CompactionState) (CompactionState, er
 		return CompactionState{}, ErrCompactionBusy
 	}
 	defer unlock()
+
+	if readTombstones()[next.Key()] || readTombstonesAt(dir)[next.Key()] {
+		return CompactionState{}, ErrCompactionForgotten
+	}
 
 	core, _ := readCompactionCore(dir)
 	sidecar, sideErr := readCompactionSidecar(dir)

@@ -179,8 +179,14 @@ func decodeJSONObject(raw []byte, allowJSONC bool) (map[string]any, error) {
 			return nil, err
 		}
 	}
+	var check json.RawMessage
+	if err := json.Unmarshal(payload, &check); err != nil {
+		return nil, err
+	}
+	dec := json.NewDecoder(bytes.NewReader(check))
+	dec.UseNumber()
 	var root map[string]any
-	if err := json.Unmarshal(payload, &root); err != nil {
+	if err := dec.Decode(&root); err != nil {
 		return nil, err
 	}
 	if root == nil {

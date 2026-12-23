@@ -394,6 +394,9 @@ func (imp *importer) sessionMeta(sr SyncRecord, key, importID, origID, text stri
 	} else if sr.Parent != "" {
 		meta.Kind = "sidechain" // a run in its parent's log, from a build that sends no kind
 	}
+	if sr.Parent != "" {
+		meta.Parent = ImportedSessionID(sr.Harness, string(sr.Parent))
+	}
 	if meta.Started.IsZero() || (!sr.Time.IsZero() && sr.Time.Before(meta.Started)) {
 		meta.Started = sr.Time
 	}

@@ -134,15 +134,15 @@ func runInstall(dir string, args []string, uninstall bool) error {
 		}
 		defer func() { removingTargets = nil }()
 	}
-	if !installDryRun {
-		defer recordWiring(targets, uninstall)
-	}
 	ir := &installRun{
 		exe:       exe,
 		uninstall: uninstall,
 		guidance:  guidance,
 		banner:    !installDryRun && !uninstall && (targetArgs[0] == "--auto" || targetArgs[0] == "--all") && logoWanted(os.Stdout),
 		saidNotes: map[string]bool{},
+	}
+	if !installDryRun {
+		defer func() { recordWiring(ir.succeeded, uninstall) }()
 	}
 	banner := ir.banner
 	// Install builds the index itself once the targets are written. goose-auto

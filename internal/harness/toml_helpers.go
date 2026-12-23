@@ -26,6 +26,22 @@ func shouldRemoveAdoptedTOMLKey(ops resolvedOps, blocks []tomlBlock, segs []stri
 	return false
 }
 
+func shouldRemoveTOMLServerPrefix(ops resolvedOps, blocks []tomlBlock, segs []string) bool {
+	for _, b := range blocks {
+		if b.arrayTable || !tomlPathEquals(b.headerPath, segs) {
+			continue
+		}
+		kv := parseTOMLBlockKV(b.body)
+		hasTarget := len(parseTOMLValueStrings(kv["command"])) > 0 ||
+			len(parseTOMLValueStrings(kv["url"])) > 0 ||
+			len(parseTOMLValueStrings(kv["http_url"])) > 0
+		if hasTarget && !isTOMLBlockDeja(ops, b.body) {
+			return false
+		}
+	}
+	return true
+}
+
 func findTOMLProbeBlocks(ops resolvedOps, blocks []tomlBlock, targetSegs []string) []tomlBlock {
 	prefixSegs := targetSegs[:len(targetSegs)-1]
 	primary := targetSegs[len(targetSegs)-1]
