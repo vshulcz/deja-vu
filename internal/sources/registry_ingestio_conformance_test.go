@@ -43,7 +43,6 @@ var knownCaseExtGaps = map[string]bool{
 	"commandcode/commandcode":   true,
 	"copilot-chat/copilot-chat": true,
 	"jetbrains/jetbrains":       true,
-	"kiro/kiro-cli":             true,
 	"openclaw/openclaw":         true,
 	"prime/prime":               true,
 	"reasonix/reasonix":         true,
