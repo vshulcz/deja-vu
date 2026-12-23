@@ -474,7 +474,7 @@ func QueryTeamCards(ctx context.Context, dir string, opts TeamQueryOptions) (Tea
 		if !matchesTeamProject(rec.ProjectKey, targetProjectKey, opts.Project) {
 			continue
 		}
-		if rec.Expired {
+		if rec.Expired || team.IsExpiredHandoff(rec.Card, now) {
 			continue
 		}
 		exactFile := matchCardFiles(rec.Card, allFiles)
@@ -544,6 +544,10 @@ func QueryTeamCards(ctx context.Context, dir string, opts TeamQueryOptions) (Tea
 
 // LookupTeamCard retrieves a single active team card by full ID or unambiguous prefix.
 func LookupTeamCard(ctx context.Context, dir, idOrPrefix, repoDir, teamOverride string) (*TeamEntryRecord, error) {
+	return lookupTeamCardAt(ctx, dir, idOrPrefix, repoDir, teamOverride, time.Now().UTC())
+}
+
+func lookupTeamCardAt(ctx context.Context, dir, idOrPrefix, repoDir, teamOverride string, now time.Time) (*TeamEntryRecord, error) {
 	if err := ensureTeamVaultUnlocked(dir); err != nil {
 		return nil, err
 	}
@@ -554,7 +558,9 @@ func LookupTeamCard(ctx context.Context, dir, idOrPrefix, repoDir, teamOverride 
 	if err != nil {
 		return nil, err
 	}
-	now := time.Now().UTC()
+	if now.IsZero() {
+		now = time.Now().UTC()
+	}
 	if idxErr := EnsureTeamIndexAt(dir, false, now); idxErr != nil && !Unwritable(idxErr) {
 		return nil, idxErr
 	}
@@ -586,6 +592,9 @@ func LookupTeamCard(ctx context.Context, dir, idOrPrefix, repoDir, teamOverride 
 	var prefixMatches []TeamEntryRecord
 	for _, rec := range entries {
 		if allowedTeamID != "" && rec.TeamID != allowedTeamID {
+			continue
+		}
+		if rec.Expired || team.IsExpiredHandoff(rec.Card, now) {
 			continue
 		}
 		if rec.ID == needle {
@@ -728,12 +737,17 @@ func materializeTeamEntries(cfg team.TeamsConfig, now time.Time) ([]TeamEntryRec
 }
 
 func loadOrMaterializeEntries(dir string, cfg team.TeamsConfig, now time.Time) ([]TeamEntryRecord, error) {
-	sc, err := readTeamEntries(filepath.Join(dir, teamEntriesFile))
-	if err == nil {
-		return sc.Entries, nil
+	curSources, curErr := collectTeamSources(cfg)
+	prevSources, sErr := readTeamSources(filepath.Join(dir, teamSourcesFile))
+	if errors.Is(sErr, vault.ErrLocked) || errors.Is(sErr, vault.ErrKeyUnavailable) {
+		return nil, sErr
 	}
-	if errors.Is(err, vault.ErrLocked) || errors.Is(err, vault.ErrKeyUnavailable) {
-		return nil, err
+	sc, pErr := readTeamEntries(filepath.Join(dir, teamEntriesFile))
+	if errors.Is(pErr, vault.ErrLocked) || errors.Is(pErr, vault.ErrKeyUnavailable) {
+		return nil, pErr
+	}
+	if curErr == nil && sErr == nil && pErr == nil && teamSourcesEqual(prevSources, curSources) {
+		return sc.Entries, nil
 	}
 	return materializeTeamEntries(cfg, now)
 }

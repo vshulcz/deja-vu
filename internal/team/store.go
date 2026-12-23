@@ -296,6 +296,34 @@ func RemoveTeamEntry(teamID string) (Entry, bool, error) {
 	return removed, true, nil
 }
 
+// UpdateTeamSyncTimestamp updates only LastSyncTS for teamID when it is still configured.
+// It returns false without writing when teamID has been removed from teams.json.
+func UpdateTeamSyncTimestamp(teamID, lastSyncTS string) (bool, error) {
+	q := strings.TrimSpace(teamID)
+	if q == "" {
+		return false, nil
+	}
+	var updated bool
+	err := withAdvisoryLock(teamsConfigLockPath(), func() error {
+		cfg, loadErr := loadTeamsConfigUnlocked()
+		if loadErr != nil {
+			return loadErr
+		}
+		for i := range cfg.Teams {
+			if cfg.Teams[i].ID == q {
+				cfg.Teams[i].LastSyncTS = lastSyncTS
+				updated = true
+				return saveTeamsConfigUnlocked(cfg)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return false, err
+	}
+	return updated, nil
+}
+
 // FindTeam locates a configured team by exact ID or case-insensitive Name.
 func FindTeam(cfg TeamsConfig, idOrName string) (*Entry, bool) {
 	q := strings.TrimSpace(idOrName)

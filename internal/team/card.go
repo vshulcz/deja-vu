@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -112,9 +113,24 @@ func ValidKind(kind string) bool {
 // ComputeEventID deterministically derives a stable card ID when none is supplied.
 func ComputeEventID(ev Event) string {
 	h := sha256.New()
-	for _, s := range []string{ev.TeamID, ev.ProjectKey, ev.Author, ev.TS, ev.Op, ev.Kind, ev.TopicKey, ev.Summary, ev.TargetID} {
+	write := func(s string) {
 		h.Write([]byte(s))
 		h.Write([]byte{0})
+	}
+	for _, s := range []string{
+		ev.TeamID, ev.ProjectKey, ev.Author, ev.TS, ev.Op, ev.Kind, ev.TopicKey, ev.Summary, ev.TargetID,
+		ev.Body, ev.Reason, strconv.Itoa(ev.TTLDays),
+	} {
+		write(s)
+	}
+	write(strconv.Itoa(len(ev.Files)))
+	for _, f := range ev.Files {
+		write(f.Path)
+		write(f.Blob)
+	}
+	write(strconv.Itoa(len(ev.Commands)))
+	for _, cmd := range ev.Commands {
+		write(cmd)
 	}
 	return "tm_" + hex.EncodeToString(h.Sum(nil))[:12]
 }

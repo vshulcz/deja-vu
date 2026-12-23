@@ -1,7 +1,9 @@
 package index
 
 import (
+	"crypto/sha256"
 	"encoding/binary"
+	"encoding/hex"
 	"errors"
 	"hash/fnv"
 	"io"
@@ -772,6 +774,77 @@ func indexedBranch(branch string) (string, redact.Counts) {
 	return redacted, counts
 }
 
+func redactIdentityValue(v string) (string, redact.Counts) {
+	if v == "" {
+		return "", nil
+	}
+	red, cnt := redact.TextWithoutEntropy(v)
+	if cnt.Total() == 0 {
+		return v, nil
+	}
+	sum := sha256.Sum256([]byte(v))
+	return red + "~" + hex.EncodeToString(sum[:4]), cnt
+}
+
+func redactProjectValue(v string) (string, redact.Counts) {
+	if v == "" {
+		return "", nil
+	}
+	prefix := ""
+	rest := v
+	switch {
+	case strings.HasPrefix(v, importedProjectPrefix):
+		prefix = importedProjectPrefix
+		rest = strings.TrimPrefix(v, importedProjectPrefix)
+	case strings.HasPrefix(v, model.RepoOriginPrefix):
+		prefix = model.RepoOriginPrefix
+		rest = strings.TrimPrefix(v, model.RepoOriginPrefix)
+	}
+	red, cnt := redact.TextWithoutEntropy(rest)
+	if cnt.Total() == 0 {
+		return v, nil
+	}
+	return prefix + red, cnt
+}
+
+func mergeRedactionCounts(dst, src redact.Counts) redact.Counts {
+	if len(src) == 0 {
+		return dst
+	}
+	if dst == nil {
+		dst = redact.Counts{}
+	}
+	for rule, c := range src {
+		dst.Add(rule, c)
+	}
+	return dst
+}
+
+func recordManifestRedactions(mu *sync.Mutex, m *Manifest, path string, counts redact.Counts, n int) {
+	mu.Lock()
+	defer mu.Unlock()
+	m.Redacted += n
+	if m.RedactionRules == nil {
+		m.RedactionRules = map[string]int{}
+	}
+	// The store, as above (#2238).
+	h := sources.HarnessForKind(harnessForPath(path))
+	if h == "" {
+		if _, ok := m.Files[sources.OpencodeDB()]; ok {
+			h = "opencode"
+		}
+	}
+	for rule, c := range counts {
+		m.RedactionRules[h+":"+rule] += c
+	}
+	if path != "" && m.Files != nil {
+		if fs, ok := m.Files[path]; ok {
+			fs.Redactions += n
+			m.Files[path] = fs
+		}
+	}
+}
+
 // preRedactSessions redacts every message concurrently before the write
 // loop. Redaction is regex-heavy and was the serial bottleneck of a cold
 // build; the write loop stays sequential (append-only log), but by the time
@@ -789,6 +862,26 @@ func preRedactSessions(m *Manifest, ss []model.Session) {
 		wg.Go(func() {
 			for si := range jobs {
 				s := &ss[si]
+				var metaCounts redact.Counts
+				if id, c := redactIdentityValue(s.ID); len(c) > 0 {
+					s.ID = id
+					metaCounts = mergeRedactionCounts(metaCounts, c)
+				}
+				if parent, c := redactIdentityValue(s.Parent); len(c) > 0 {
+					s.Parent = parent
+					metaCounts = mergeRedactionCounts(metaCounts, c)
+				}
+				if origID, c := redactIdentityValue(s.OrigID); len(c) > 0 {
+					s.OrigID = origID
+					metaCounts = mergeRedactionCounts(metaCounts, c)
+				}
+				if project, c := redactProjectValue(s.Project); len(c) > 0 {
+					s.Project = project
+					metaCounts = mergeRedactionCounts(metaCounts, c)
+				}
+				if n := metaCounts.Total(); n > 0 && m != nil {
+					recordManifestRedactions(&mu, m, s.Path, metaCounts, n)
+				}
 				for mi := range s.Messages {
 					redacted, counts, clipped := indexedText(s.Messages[mi].Text)
 					if clipped {
@@ -800,38 +893,10 @@ func preRedactSessions(m *Manifest, ss []model.Session) {
 					if s.Messages[mi].Branch != "" {
 						rb, branchCounts := indexedBranch(s.Messages[mi].Branch)
 						s.Messages[mi].Branch = rb
-						if len(branchCounts) > 0 {
-							if counts == nil {
-								counts = redact.Counts{}
-							}
-							for rule, c := range branchCounts {
-								counts.Add(rule, c)
-							}
-						}
+						counts = mergeRedactionCounts(counts, branchCounts)
 					}
 					if n := counts.Total(); n > 0 && m != nil {
-						mu.Lock()
-						m.Redacted += n
-						if m.RedactionRules == nil {
-							m.RedactionRules = map[string]int{}
-						}
-						// The store, as above (#2238).
-						h := sources.HarnessForKind(harnessForPath(s.Path))
-						if h == "" {
-							if _, ok := m.Files[sources.OpencodeDB()]; ok {
-								h = "opencode"
-							}
-						}
-						for rule, c := range counts {
-							m.RedactionRules[h+":"+rule] += c
-						}
-						if s.Path != "" && m.Files != nil {
-							if fs, ok := m.Files[s.Path]; ok {
-								fs.Redactions += n
-								m.Files[s.Path] = fs
-							}
-						}
-						mu.Unlock()
+						recordManifestRedactions(&mu, m, s.Path, counts, n)
 					}
 				}
 				s.Messages = dropRepeatedMessages(s.Messages)

@@ -2,6 +2,7 @@ package index
 
 import (
 	"encoding/json"
+	"github.com/vshulcz/deja-vu/internal/model"
 	"github.com/vshulcz/deja-vu/internal/query"
 	"os"
 	"path/filepath"
@@ -1218,5 +1219,236 @@ func TestImportIgnoresUnknownRecordFields(t *testing.T) {
 	}
 	if n != 2 {
 		t.Errorf("imported %d records, want 2", n)
+	}
+}
+
+func TestIngestAndSyncRedactSecretsInSessionIdentityAndProject(t *testing.T) {
+	projTok := "ghp_A1b2C3d4E5f6G7h8I9j0K1l2M3n4"
+	parentTok := "sk-ant-api03-ABCDEFGHIJKLMNOPQRSTUVWXYZ012345"
+	childTok := "ghp_Z9y8X7w6V5u4T3s2R1q0P9o8N7m6"
+
+	now := time.Date(2026, 12, 20, 10, 0, 0, 0, time.UTC)
+	ss := []model.Session{
+		{
+			ID:      "sess-" + parentTok,
+			Harness: "claude",
+			Project: "proj-" + projTok,
+			Path:    "/tmp/fake/parent.jsonl",
+			Messages: []model.Message{
+				{Role: model.RoleUser, Text: "parent turn", Time: now},
+			},
+		},
+		{
+			ID:      "sess-" + childTok,
+			Parent:  "sess-" + parentTok,
+			OrigID:  "orig-" + childTok,
+			Harness: "claude",
+			Project: "proj-" + projTok,
+			Path:    "/tmp/fake/child.jsonl",
+			Messages: []model.Message{
+				{Role: model.RoleUser, Text: "child turn", Time: now.Add(time.Second)},
+			},
+		},
+	}
+	m := Manifest{Files: map[string]FileState{
+		"/tmp/fake/parent.jsonl": {},
+		"/tmp/fake/child.jsonl":  {},
+	}}
+	preRedactSessions(&m, ss)
+
+	for _, secret := range []string{projTok, parentTok, childTok} {
+		for _, s := range ss {
+			if strings.Contains(s.ID+s.Parent+s.OrigID+s.Project, secret) {
+				t.Fatalf("secret %q survived preRedactSessions in %+v", secret, s)
+			}
+		}
+	}
+	if ss[0].ID == ss[1].ID {
+		t.Fatalf("distinct secret-bearing session IDs collided: %q", ss[0].ID)
+	}
+	if ss[1].Parent != ss[0].ID {
+		t.Fatalf("parent/child linkage broke after pseudonymization: parent=%q child.Parent=%q", ss[0].ID, ss[1].Parent)
+	}
+	if m.Redacted == 0 {
+		t.Fatal("expected preRedactSessions to count metadata redactions")
+	}
+
+	// Defense-in-depth on Export for pre-existing manifests.
+	srcDir, tmp := syncPeerIndex(t, msgLine("2026-12-20T10:00:00Z", "legacy export message"))
+	srcM, err := readManifest(srcDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for k, meta := range srcM.Sessions {
+		meta.ID = "sess-" + parentTok
+		meta.Parent = "sess-" + childTok
+		meta.Project = "proj-" + projTok
+		srcM.Sessions[k] = meta
+	}
+	if err = writeManifest(srcDir, srcM); err != nil {
+		t.Fatal(err)
+	}
+	outDir := filepath.Join(tmp, "out-legacy")
+	if _, err = Export(srcDir, outDir); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := os.ReadDir(outDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		data, rErr := os.ReadFile(filepath.Join(outDir, e.Name()))
+		if rErr != nil {
+			t.Fatal(rErr)
+		}
+		for _, secret := range []string{projTok, parentTok, childTok} {
+			if strings.Contains(string(data), secret) {
+				t.Fatalf("secret %q leaked into exported batch %s", secret, e.Name())
+			}
+		}
+	}
+
+	// Defense-in-depth on Import for legacy unredacted batches.
+	inDir := filepath.Join(tmp, "in-legacy")
+	if err = os.MkdirAll(inDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	rec1, _ := json.Marshal(SyncRecord{
+		Harness:   "claude",
+		SessionID: "sess-" + parentTok,
+		Project:   "proj-" + projTok,
+		Role:      model.RoleUser,
+		Text:      "imported parent turn",
+		Time:      now,
+	})
+	rec2, _ := json.Marshal(SyncRecord{
+		Harness:   "claude",
+		SessionID: "sess-" + childTok,
+		Parent:    syncName("sess-" + parentTok),
+		Project:   "proj-" + projTok,
+		Role:      model.RoleUser,
+		Text:      "imported child turn",
+		Time:      now.Add(time.Second),
+	})
+	if err = os.WriteFile(filepath.Join(inDir, "deja-sync-legacy.jsonl"), append(append(rec1, '\n'), append(rec2, '\n')...), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	dstDir := filepath.Join(tmp, "dst-idx")
+	if n, iErr := Import(dstDir, inDir); iErr != nil || n != 2 {
+		t.Fatalf("Import legacy batch = %d, %v", n, iErr)
+	}
+	dstM, err := readManifest(dstDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(dstM.Sessions) != 2 {
+		t.Fatalf("got %d imported sessions, want 2", len(dstM.Sessions))
+	}
+	rawM, err := json.Marshal(dstM)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, secret := range []string{projTok, parentTok, childTok} {
+		if strings.Contains(string(rawM), secret) {
+			t.Fatalf("secret %q leaked into imported manifest: %s", secret, string(rawM))
+		}
+	}
+	var sawSidechain bool
+	for _, meta := range dstM.Sessions {
+		if meta.Kind == "sidechain" {
+			sawSidechain = true
+		}
+	}
+	if !sawSidechain {
+		t.Fatalf("expected child session to keep sidechain kind after import redaction: %+v", dstM.Sessions)
+	}
+	if dstM.Redacted == 0 {
+		t.Fatal("expected Import to count metadata redactions")
+	}
+
+	// Opaque high-entropy session IDs and unrooted temp project paths must
+	// survive ingest, export, and import untouched (no standalone entropy wipe).
+	opaqueID := "ses_4928aBcDeFgHiJkLmNoPqRsTuVwXyZ12"
+	tempProj := "tmp/TestTheSessionStartBlockCarriesAllThreePieces1234567890/001/work"
+	cleanSessions := []model.Session{{
+		ID:      opaqueID,
+		Harness: "claude",
+		Project: tempProj,
+		Path:    "/tmp/fake/opaque.jsonl",
+		Messages: []model.Message{
+			{Role: model.RoleUser, Text: "clean note", Time: now},
+		},
+	}}
+	cleanM := Manifest{Files: map[string]FileState{"/tmp/fake/opaque.jsonl": {}}}
+	preRedactSessions(&cleanM, cleanSessions)
+	if cleanSessions[0].ID != opaqueID || cleanSessions[0].Project != tempProj || cleanM.Redacted != 0 {
+		t.Fatalf("preRedactSessions altered opaque metadata: id=%q project=%q redacted=%d",
+			cleanSessions[0].ID, cleanSessions[0].Project, cleanM.Redacted)
+	}
+	cleanSrc, cleanTmp := syncPeerIndex(t, msgLine("2026-12-20T10:00:00Z", "clean export message"))
+	cleanSrcM, err := readManifest(cleanSrc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for k, meta := range cleanSrcM.Sessions {
+		meta.ID = opaqueID
+		meta.Project = tempProj
+		cleanSrcM.Sessions[k] = meta
+	}
+	if err = writeManifest(cleanSrc, cleanSrcM); err != nil {
+		t.Fatal(err)
+	}
+	cleanOut := filepath.Join(cleanTmp, "out-clean")
+	if _, err = Export(cleanSrc, cleanOut); err != nil {
+		t.Fatal(err)
+	}
+	cleanEntries, err := os.ReadDir(cleanOut)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range cleanEntries {
+		data, rErr := os.ReadFile(filepath.Join(cleanOut, e.Name()))
+		if rErr != nil {
+			t.Fatal(rErr)
+		}
+		if !strings.Contains(string(data), opaqueID) || !strings.Contains(string(data), tempProj) {
+			t.Fatalf("Export altered opaque metadata in %s: %s", e.Name(), string(data))
+		}
+	}
+	cleanIn := filepath.Join(cleanTmp, "in-clean")
+	if err = os.MkdirAll(cleanIn, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cleanRec, _ := json.Marshal(SyncRecord{
+		Harness:   "claude",
+		SessionID: opaqueID,
+		Project:   tempProj,
+		Role:      model.RoleUser,
+		Text:      "clean imported turn",
+		Time:      now,
+	})
+	if err = os.WriteFile(filepath.Join(cleanIn, "deja-sync-clean.jsonl"), append(cleanRec, '\n'), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cleanDst := filepath.Join(cleanTmp, "dst-clean")
+	if n, iErr := Import(cleanDst, cleanIn); iErr != nil || n != 1 {
+		t.Fatalf("Import clean batch = %d, %v", n, iErr)
+	}
+	cleanDstM, err := readManifest(cleanDst)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cleanDstM.Redacted != 0 {
+		t.Fatalf("Import unexpectedly redacted opaque metadata: %d", cleanDstM.Redacted)
+	}
+	var sawClean bool
+	wantImportedID := ImportedSessionID("claude", opaqueID)
+	for _, meta := range cleanDstM.Sessions {
+		if meta.ID == wantImportedID && meta.OrigID == opaqueID && meta.Project == importedProjectPrefix+tempProj {
+			sawClean = true
+		}
+	}
+	if !sawClean {
+		t.Fatalf("imported opaque metadata changed: %+v", cleanDstM.Sessions)
 	}
 }

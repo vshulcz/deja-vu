@@ -180,6 +180,72 @@ func TestReplayShardsSameSecondAndClockSkewCausalOrder(t *testing.T) {
 	}
 }
 
+func TestReplaySameSecondTopicBodyRevisionAndDuplicateIdempotency(t *testing.T) {
+	ts := "2026-12-20T10:00:00Z"
+	ev1 := Event{
+		V:          SchemaVersion,
+		Op:         OpUpsert,
+		TeamID:     "acme",
+		ProjectKey: "github.com/acme/api",
+		Author:     "alex-111111",
+		TS:         ts,
+		Kind:       KindTopic,
+		TopicKey:   "auth/tokens",
+		Summary:    "Rotate signing keys",
+		Body:       "Version 1 body",
+		Status:     StatusVerified,
+	}
+	ev1.ID = ComputeEventID(ev1)
+
+	ev2 := ev1
+	ev2.ID = ""
+	ev2.Body = "Version 2 body"
+	ev2.ID = ComputeEventID(ev2)
+
+	if ev1.ID == ev2.ID {
+		t.Fatalf("expected distinct event IDs for different bodies at same second, both got %q", ev1.ID)
+	}
+
+	raw1 := `{"v":1,"id":"` + ev1.ID + `","op":"upsert","team_id":"acme","project_key":"github.com/acme/api","author":"alex-111111","ts":"` + ts + `","kind":"topic","topic_key":"auth/tokens","summary":"Rotate signing keys","body":"Version 1 body","status":"verified"}`
+	raw2 := `{"v":1,"id":"` + ev2.ID + `","op":"upsert","team_id":"acme","project_key":"github.com/acme/api","author":"alex-111111","ts":"` + ts + `","kind":"topic","topic_key":"auth/tokens","summary":"Rotate signing keys","body":"Version 2 body","status":"verified"}`
+	rawNonTopic := `{"v":1,"id":"tm_dup_plain","op":"upsert","team_id":"acme","project_key":"github.com/acme/api","author":"alex-111111","ts":"` + ts + `","kind":"decision","summary":"Keep SQLite WAL","status":"verified","confirmations":["alex-111111","sam-222222"]}`
+	rawNonTopicDup := `{"v":1,"id":"tm_dup_plain","op":"upsert","team_id":"acme","project_key":"github.com/acme/api","author":"alex-111111","ts":"` + ts + `","kind":"decision","summary":"Keep SQLite WAL","status":"unverified"}`
+
+	res, err := ReplayShards([]ShardInput{
+		{Path: "shards/alex-111111.jsonl", Data: []byte(stringsJoinLines(raw1, raw2, raw2, rawNonTopic, rawNonTopicDup))},
+	}, ReplayOptions{})
+	if err != nil {
+		t.Fatalf("ReplayShards failed: %v", err)
+	}
+
+	byID := make(map[string]Card, len(res.Cards))
+	for _, c := range res.Cards {
+		byID[c.ID] = c
+	}
+
+	if _, ok := byID[ev1.ID]; ok {
+		t.Fatalf("expected superseded rev1 %s to be hidden", ev1.ID)
+	}
+	got2, ok := byID[ev2.ID]
+	if !ok {
+		t.Fatalf("expected active rev2 %s to survive duplicate replay (not self-superseded)", ev2.ID)
+	}
+	if got2.Body != "Version 2 body" {
+		t.Fatalf("got2.Body = %q, want %q", got2.Body, "Version 2 body")
+	}
+	if len(got2.Supersedes) != 1 || got2.Supersedes[0] != ev1.ID {
+		t.Fatalf("got2.Supersedes = %v, want [%s]", got2.Supersedes, ev1.ID)
+	}
+
+	gotPlain, ok := byID["tm_dup_plain"]
+	if !ok {
+		t.Fatal("duplicate non-topic card tm_dup_plain missing")
+	}
+	if gotPlain.Status != StatusVerified || len(gotPlain.Confirmations) != 2 {
+		t.Fatalf("duplicate non-topic card lost verification: status=%q confirmations=%v", gotPlain.Status, gotPlain.Confirmations)
+	}
+}
+
 func stringsJoinLines(lines ...string) string {
 	var b strings.Builder
 	for _, l := range lines {
