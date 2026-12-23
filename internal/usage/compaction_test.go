@@ -55,9 +55,6 @@ func TestCompactionRecoverySummarizesOnlyMeasuredFirstEdits(t *testing.T) {
 	if totals := Totals(dir); totals.Recalls != 0 || totals.Injections != 0 || totals.Bytes != 0 || !totals.Since.IsZero() {
 		t.Errorf("measurement rows changed memory totals: %+v", totals)
 	}
-	if impact := Impact(dir); impact.Recalls != 0 || impact.Injections != 0 || !impact.Since.IsZero() {
-		t.Errorf("measurement rows changed impact: %+v", impact)
-	}
 }
 
 func TestCompactionRecoveryDeduplicatesAndResetsIntervals(t *testing.T) {

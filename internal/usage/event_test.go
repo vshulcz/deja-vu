@@ -107,9 +107,6 @@ func TestALineWithNoKindDoesNotMoveTheWindow(t *testing.T) {
 	if tot := Totals(dir); !tot.Since.IsZero() {
 		t.Errorf("a kindless line pulled the window back to %s", tot.Since.Format("2006-01-02"))
 	}
-	if imp := Impact(dir); !imp.Since.IsZero() {
-		t.Errorf("the impact screen dates its counts from %s", imp.Since.Format("2006-01-02"))
-	}
 }
 
 // An unknown kind is a different thing: deja may have written it, an older or

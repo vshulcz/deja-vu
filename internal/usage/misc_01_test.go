@@ -16,52 +16,6 @@ func usageDir(t *testing.T) string {
 	return dir
 }
 
-// Impact is what `deja stats --impact` prints, and the README promises those
-// are counted numbers rather than modelled ones — so the counting is worth
-// pinning.
-func TestImpactCountsEachKindOnce(t *testing.T) {
-	dir := usageDir(t)
-	RecordResultRaw(dir, KindRecall, 100, 2, false, 10_000)
-	RecordResultRaw(dir, KindRecall, 50, 1, false, 5_000)
-	RecordResultRaw(dir, KindContext, 30, 1, false, 3_000)
-	RecordResultRaw(dir, KindHook, 20, 1, false, 2_000)
-	RecordResultRaw(dir, KindDejaVu, 10, 1, false, 1_000)
-	// An empty recall served nothing and must not inflate the numbers.
-	RecordResultRaw(dir, KindRecall, 0, 0, true, 0)
-
-	got := Impact(dir)
-	if got.Recalls != 3 {
-		t.Fatalf("recalls = %d, want the three non-empty ones", got.Recalls)
-	}
-	if got.Injections != 1 {
-		t.Fatalf("injections = %d", got.Injections)
-	}
-	if got.DejaVuMoments != 1 {
-		t.Fatalf("déjà vu moments = %d", got.DejaVuMoments)
-	}
-	// Every door that carried a digest, the per-prompt one included: it is
-	// distilled from transcripts like the rest, and leaving it out computed the
-	// ratio from a subset of what deja served (#2204).
-	if got.ServedBytes != 210 {
-		t.Fatalf("served bytes = %d, want 100+50+30+20+10", got.ServedBytes)
-	}
-	if got.RawBytes != 21_000 {
-		t.Fatalf("raw bytes = %d", got.RawBytes)
-	}
-}
-
-// "Reused twice" is the number that claims a fix kept paying, so it must count
-// sessions rather than events.
-func TestImpactCountsSessionsReusedTwice(t *testing.T) {
-	dir := usageDir(t)
-	RecordServedSessions(dir, KindRecall, 10, 1, false, 0, []string{"a"})
-	RecordServedSessions(dir, KindRecall, 10, 1, false, 0, []string{"a", "b"})
-	RecordServedSessions(dir, KindRecall, 10, 1, false, 0, []string{"c"})
-	if got := Impact(dir).ReusedTwice; got != 1 {
-		t.Fatalf("reused twice = %d, want only the session seen in two recalls", got)
-	}
-}
-
 func TestDejaVuWeekCountsOnlyRecentNonEmpty(t *testing.T) {
 	dir := usageDir(t)
 	RecordResultRaw(dir, KindDejaVu, 10, 1, false, 0)
@@ -132,7 +86,7 @@ func TestRecordDigestTermsKeepsTheTerms(t *testing.T) {
 		}
 	}
 	// And the counting event went in too, or stats would under-report.
-	if got := Impact(dir).DejaVuMoments; got != 1 {
+	if got := DejaVuWeek(dir); got != 1 {
 		t.Fatalf("déjà vu moments = %d", got)
 	}
 }
