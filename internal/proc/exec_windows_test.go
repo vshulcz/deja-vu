@@ -88,6 +88,7 @@ func TestNpmShimArgv(t *testing.T) {
 		want             []string
 	}{
 		{"node shim", testShimHead + node + script, nodeDir, []string{pathNode, filepath.Join(dir, "cli.js")}},
+		{"two spaces in the target", testShimHead + node + "\"%dp0%\\my  app\\cli.js\" %*\r\n", nodeDir, []string{pathNode, filepath.Join(dir, "my  app", "cli.js")}},
 		{"no node", testShimHead + node + script, dir, nil},
 		{"other batch file", "@echo hi\r\n", nodeDir, nil},
 		{"variable before the shim", "@SET NODE_PATH=x\r\n" + testShimHead + node + script, nodeDir, nil},

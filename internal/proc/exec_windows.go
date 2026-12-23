@@ -53,6 +53,9 @@ func npmShimArgv(argv []string) []string {
 	if !isShim || !hasTarget || !hasArgs || strings.ContainsAny(target, `"%`) {
 		return argv
 	}
+	// Take the path from the file itself: it can hold more than one space in a row.
+	raw := string(data)
+	target, _, _ = strings.Cut(raw[strings.LastIndex(raw, `"%dp0%\`)+len(`"%dp0%\`):], `"`)
 	dir := filepath.Dir(shim)
 	target = filepath.Join(dir, target)
 	if !isNode {
