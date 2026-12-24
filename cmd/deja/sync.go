@@ -461,6 +461,9 @@ func switchedOffLine(host string) string {
 	if sources.SubagentsOff() {
 		names = append(names, "DEJA_INCLUDE_SUBAGENTS=0")
 	}
+	if sources.HeadlessOff() {
+		names = append(names, "DEJA_INCLUDE_HEADLESS=0")
+	}
 	again := "import the batch again"
 	if host != "" {
 		again = "run `deja sync ssh " + pasteSafe(host) + " --pull --full`"

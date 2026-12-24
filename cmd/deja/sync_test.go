@@ -690,7 +690,7 @@ func TestSyncImportProofDatesInTheReadersZone(t *testing.T) {
 // (#5425). The line names the switch that kept them out.
 func TestSyncImportSaysASwitchKeptRecordsOut(t *testing.T) {
 	hermeticEnv(t)
-	for _, k := range []string{"DEJA_INDEX_COMMANDS", "DEJA_INDEX_PATHS", "DEJA_INDEX_EDITS", "DEJA_INDEX_WRITES", "DEJA_INCLUDE_SUBAGENTS"} {
+	for _, k := range []string{"DEJA_INDEX_COMMANDS", "DEJA_INDEX_PATHS", "DEJA_INDEX_EDITS", "DEJA_INDEX_WRITES", "DEJA_INCLUDE_SUBAGENTS", "DEJA_INCLUDE_HEADLESS"} {
 		t.Setenv(k, "")
 	}
 	t.Setenv("DEJA_INDEX_TOOL_OUTPUT", "0")
@@ -734,6 +734,27 @@ func TestSwitchedOffLineNamesTheFullPullForAHost(t *testing.T) {
 	}
 	if got := switchedOffLine("devbox"); !strings.Contains(got, "deja sync ssh devbox --pull --full") {
 		t.Errorf("the pull's line: %q", got)
+	}
+}
+
+func TestSyncImportReportsHeadlessSwitch(t *testing.T) {
+	hermeticEnv(t)
+	for _, k := range []string{"DEJA_INDEX_TOOL_OUTPUT", "DEJA_INDEX_COMMANDS", "DEJA_INDEX_PATHS", "DEJA_INDEX_EDITS", "DEJA_INDEX_WRITES", "DEJA_INCLUDE_SUBAGENTS"} {
+		t.Setenv(k, "")
+	}
+	t.Setenv("DEJA_INCLUDE_HEADLESS", "0")
+	batch := t.TempDir()
+	line := `{"harness":"codex","session_id":"exec-1","project":"work/app","role":"user","text":"scripted run","time":"2026-12-20T12:00:00Z","origin":"devbox","kind":"headless"}` + "\n"
+	if err := os.WriteFile(filepath.Join(batch, "batch.jsonl"), []byte(line), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var err error
+	out := captureStdout(t, func() { err = runSync(index.DefaultDir(), []string{"import", batch}) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "DEJA_INCLUDE_HEADLESS=0") {
+		t.Errorf("expected DEJA_INCLUDE_HEADLESS=0 in sync output:\n%s", out)
 	}
 }
 

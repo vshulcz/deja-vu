@@ -39,6 +39,7 @@ var launcherEnvXDG = map[string]string{
 // recalled, beside the location variables launcherEnvLocation matches.
 var launcherEnvSettings = map[string]bool{
 	"DEJA_INCLUDE_SUBAGENTS":     true,
+	"DEJA_INCLUDE_HEADLESS":      true,
 	"DEJA_STORES":                true,
 	"DEJA_EXCLUDE_PROJECTS":      true,
 	"DEJA_EXCLUDE_HARNESSES":     true,

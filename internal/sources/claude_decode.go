@@ -129,12 +129,77 @@ type claudeUsage struct {
 }
 
 func parseClaudeTypedFromOffset(path string, offset int64) ([]model.Session, error) {
+	priorUsage, priorExplicit, priorFork := seedClaudeBefore(path, offset)
 	return parseClaudeTypedWithOptions(path, func(fn func([]byte)) error {
 		return scanJSONLBytes(path, offset, fn)
 	}, claudeParseOptions{
-		Harness:    "claude",
-		priorUsage: seedClaudeUsageBefore(path, offset),
+		Harness:       "claude",
+		priorUsage:    priorUsage,
+		priorExplicit: priorExplicit,
+		priorFork:     priorFork,
 	})
+}
+
+// seedClaudeBefore opens path once before offset to seed per-call token totals
+// and entrypoint/forkedFrom lineage from the trailing window and, when offset
+// exceeds callWindow, the first 16 lines. When offset <= callWindow the
+// trailing window already starts at byte 0, avoiding a second read.
+func seedClaudeBefore(path string, offset int64) (map[string]model.Tokens, int, string) {
+	if offset <= 0 {
+		return nil, 0, ""
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, 0, ""
+	}
+	defer func() { _ = f.Close() }()
+
+	var usage map[string]model.Tokens
+	var explicit int
+	var forkedFrom string
+	noteLine := func(raw []byte) {
+		wantFork := forkedFrom == "" && bytes.Contains(raw, []byte(`"forkedFrom"`))
+		wantEP := explicit != -1 && bytes.Contains(raw, []byte(`"entrypoint"`))
+		if !wantFork && !wantEP {
+			return
+		}
+		var v struct {
+			Entrypoint string `json:"entrypoint"`
+			ForkedFrom *struct {
+				SessionID string `json:"sessionId"`
+			} `json:"forkedFrom"`
+		}
+		if json.Unmarshal(trimJSONSpace(raw), &v) != nil {
+			return
+		}
+		explicit = claudeNoteHeadless(explicit, "claude", v.Entrypoint)
+		if forkedFrom == "" && v.ForkedFrom != nil && v.ForkedFrom.SessionID != "" {
+			forkedFrom = v.ForkedFrom.SessionID
+		}
+	}
+
+	for raw := range bytes.SplitSeq(readAlignedWindowFrom(f, offset), []byte("\n")) {
+		noteLine(raw)
+		usage = seedClaudeUsageLine(usage, raw)
+	}
+	if offset <= callWindow || (explicit == -1 && forkedFrom != "") {
+		return usage, explicit, forkedFrom
+	}
+
+	r := jsonlReader()
+	r.Reset(io.LimitReader(f, offset))
+	for range 16 {
+		line, _, readErr := readLineBytes(r)
+		if len(line) > 0 {
+			noteLine(line)
+		}
+		if readErr != nil {
+			break
+		}
+	}
+	r.Reset(nil)
+	jsonlReaders.Put(r)
+	return usage, explicit, forkedFrom
 }
 
 func seedClaudeUsageBefore(path string, offset int64) map[string]model.Tokens {
@@ -144,28 +209,33 @@ func seedClaudeUsageBefore(path string, offset int64) map[string]model.Tokens {
 	}
 	var out map[string]model.Tokens
 	for raw := range bytes.SplitSeq(buf, []byte("\n")) {
-		if !bytes.Contains(raw, []byte(`"usage"`)) {
-			continue
-		}
-		var v claudeLine
-		if json.Unmarshal(trimJSONSpace(raw), &v) != nil || (v.Type != "assistant" && v.Type != "user") || v.Message == nil || v.Message.Usage == nil {
-			continue
-		}
-		key := claudeCallIdentity(v)
-		if key == "" {
-			continue
-		}
-		if out == nil {
-			out = map[string]model.Tokens{}
-		}
-		u := v.Message.Usage
-		cur := out[key]
-		cur.Input = max(cur.Input, u.InputTokens)
-		cur.Output = max(cur.Output, u.OutputTokens)
-		cur.Reasoning = max(cur.Reasoning, u.OutputTokensDetails.ThinkingTokens)
-		cur.CacheRead = max(cur.CacheRead, u.CacheReadInputTokens)
-		out[key] = cur
+		out = seedClaudeUsageLine(out, raw)
 	}
+	return out
+}
+
+func seedClaudeUsageLine(out map[string]model.Tokens, raw []byte) map[string]model.Tokens {
+	if !bytes.Contains(raw, []byte(`"usage"`)) {
+		return out
+	}
+	var v claudeLine
+	if json.Unmarshal(trimJSONSpace(raw), &v) != nil || (v.Type != "assistant" && v.Type != "user") || v.Message == nil || v.Message.Usage == nil {
+		return out
+	}
+	key := claudeCallIdentity(v)
+	if key == "" {
+		return out
+	}
+	if out == nil {
+		out = map[string]model.Tokens{}
+	}
+	u := v.Message.Usage
+	cur := out[key]
+	cur.Input = max(cur.Input, u.InputTokens)
+	cur.Output = max(cur.Output, u.OutputTokens)
+	cur.Reasoning = max(cur.Reasoning, u.OutputTokensDetails.ThinkingTokens)
+	cur.CacheRead = max(cur.CacheRead, u.CacheReadInputTokens)
+	out[key] = cur
 	return out
 }
 
@@ -187,7 +257,9 @@ type claudeParseOptions struct {
 	CollapseSnapshots bool
 	// priorUsage seeds max per-call token totals seen before an append offset so
 	// trailing content blocks contribute only deltas above prior totals.
-	priorUsage map[string]model.Tokens
+	priorUsage    map[string]model.Tokens
+	priorExplicit int
+	priorFork     string
 }
 
 func parseClaudeTypedWithOptions(path string, scan func(func([]byte)) error,
@@ -215,7 +287,8 @@ func parseClaudeTypedWithOptions(path string, scan func(func([]byte)) error,
 	seenTools := map[string]bool{}
 	seenToolResults := map[string]bool{}
 	lineSeq := 0
-	forkedFrom := ""
+	forkedFrom := opts.priorFork
+	headlessExplicit := opts.priorExplicit
 	s := model.Session{
 		Harness: harness,
 		ID:      strings.TrimSuffix(filepath.Base(path), ".jsonl"),
@@ -228,6 +301,7 @@ func parseClaudeTypedWithOptions(path string, scan func(func([]byte)) error,
 			diagMalformedLine(path)
 			return
 		}
+		headlessExplicit = claudeNoteHeadless(headlessExplicit, harness, v.Entrypoint)
 		if v.Type == "system" && v.Subtype == "bridge_status" {
 			if id := RemoteSessionID(v.URL); id != "" {
 				s.RemoteID = id
@@ -349,6 +423,7 @@ func parseClaudeTypedWithOptions(path string, scan func(func([]byte)) error,
 		return nil, err
 	}
 	markClaudeBranch(&s, forkedFrom)
+	claudeMarkHeadless(&s, path, headlessExplicit)
 	// A child run comes in as the task it was handed, the answer it came back
 	// with and what it changed, unless the reader asked for the whole thing
 	// (#3009, #4163).
@@ -392,6 +467,52 @@ func claudePlanted(v *claudeLine, txt, harness, path string) []string {
 		return evidence.OrderSentences(UnwrapPastedContent(txt))
 	}
 	return evidence.OrderSentences(PastedContent(txt))
+}
+
+// claudeIsHeadlessPath reports whether a Claude Code transcript lives under
+// one of Claude's bare headless/SDK transcripts roots (`<config>/transcripts`).
+func claudeIsHeadlessPath(harness, path string) bool {
+	if harness != "claude" {
+		return false
+	}
+	if ingestio.UnderRoot(path, filepath.Join(ClaudeConfigDir(), "transcripts")) {
+		return true
+	}
+	for _, h := range rawExtraHomeRoots() {
+		if ingestio.UnderRoot(path, filepath.Join(h, ".claude", "transcripts")) {
+			return true
+		}
+	}
+	return false
+}
+
+// claudeNoteHeadless records explicit entrypoints stamped by Claude Code:
+// sdk-cli / sdk-ts mark headless (1); cli / desktop / vscode mark interactive
+// (-1) and take precedence over path-only inference.
+func claudeNoteHeadless(cur int, harness, ep string) int {
+	if harness != "claude" || ep == "" {
+		return cur
+	}
+	switch ep {
+	case "sdk-cli", "sdk-ts":
+		if cur == 0 {
+			return 1
+		}
+	case "cli", "claude-desktop", "claude-desktop-3p", "claude-vscode":
+		return -1
+	}
+	return cur
+}
+
+// claudeMarkHeadless stamps KindHeadless on non-interactive Claude sessions
+// without overriding subagent, sidechain, or fork lineage.
+func claudeMarkHeadless(s *model.Session, path string, explicit int) {
+	if s.Kind != "" || IsSubagentPath(path) {
+		return
+	}
+	if explicit == 1 || (explicit == 0 && claudeIsHeadlessPath(s.Harness, path)) {
+		s.Kind = model.KindHeadless
+	}
 }
 
 // claudeStampIdentity takes the session's id from a line, and for a subagent's

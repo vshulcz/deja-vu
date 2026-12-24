@@ -446,6 +446,36 @@ func TestFormatSpawnEdges(t *testing.T) {
 		}
 	})
 
+	t.Run("headless sessions omit parent edge note", func(t *testing.T) {
+		var buf bytes.Buffer
+		FormatSpawnEdges(&buf, model.Session{
+			ID:   "hl-local",
+			Kind: model.KindHeadless,
+		}, nil, nil)
+		if got := buf.String(); got != "" {
+			t.Fatalf("local headless got %q, want empty", got)
+		}
+
+		buf.Reset()
+		FormatSpawnEdges(&buf, model.Session{
+			ID:      "hl-imported",
+			Project: model.ImportedPrefix + "peer/app",
+			Kind:    model.KindHeadless,
+		}, nil, nil)
+		if got := buf.String(); got != "" {
+			t.Fatalf("imported headless got %q, want empty", got)
+		}
+
+		buf.Reset()
+		FormatSpawnEdges(&buf, model.Session{
+			ID:   "hl-parent",
+			Kind: model.KindHeadless,
+		}, []model.Session{{ID: "child-1"}}, nil)
+		if got := buf.String(); got != "deja: spawned 1 session: child-1\n" {
+			t.Fatalf("headless parent got %q", got)
+		}
+	})
+
 	t.Run("children counts singular, couple, capped and plain zero", func(t *testing.T) {
 		var buf bytes.Buffer
 		FormatSpawnEdges(&buf, model.Session{ID: "plain"}, nil, nil)

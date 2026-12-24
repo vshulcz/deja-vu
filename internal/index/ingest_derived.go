@@ -21,9 +21,7 @@ import (
 // recomputes them from the records.
 func withKeptRow(row, kept SessionMeta, sameVersion bool) SessionMeta {
 	row.SessionWatermark = kept.SessionWatermark
-	if row.Kind == "" {
-		row.Kind = kept.Kind
-	}
+	row.Kind = mergeKind(row.Kind, kept.Kind)
 	if row.Parent == "" {
 		row.Parent = kept.Parent
 	}
@@ -42,6 +40,18 @@ func withKeptRow(row, kept SessionMeta, sameVersion bool) SessionMeta {
 	return row
 }
 
+// mergeKind combines an existing session kind with a newly observed one,
+// keeping spawned or fork lineage ahead of KindHeadless and empty values.
+func mergeKind(cur, next string) string {
+	if next == "" {
+		return cur
+	}
+	if cur == "" || (model.HeadlessKind(cur) && !model.HeadlessKind(next)) {
+		return next
+	}
+	return cur
+}
+
 // carryAccumulatedFrom copies the watermark and accumulated message-derived
 // fields from old onto dst before folding an incremental sync batch.
 func carryAccumulatedFrom(dst *SessionMeta, old SessionMeta) {
@@ -50,9 +60,7 @@ func carryAccumulatedFrom(dst *SessionMeta, old SessionMeta) {
 	dst.SessionDerived = old.SessionDerived
 	dst.Rules, dst.Revokes, dst.Planted = rules, revokes, planted
 	dst.NoText = old.NoText
-	if dst.Kind == "" {
-		dst.Kind = old.Kind
-	}
+	dst.Kind = mergeKind(dst.Kind, old.Kind)
 	if dst.Parent == "" {
 		dst.Parent = old.Parent
 	}

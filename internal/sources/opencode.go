@@ -283,12 +283,12 @@ func parseOpencodeSchemaDBDelta(harness, db string, t time.Time, cursor string) 
 	switch {
 	case schema.mixed:
 		touched := opencodeV1DeltaTouched(schema, prev, t) + " union " + opencodeV2DeltaTouched(schema, prev, t)
-		set := opencodeDeltaTouchedSet("session", prev.Tables["session"].MaxRowID, t, touched)
+		set := opencodeDeltaTouchedSet("session", prev.Tables["session"].MaxRowID, t, touched, time.Time{})
 		ss, err = parseOpencodeSet(harness, db, "", set)
 	case schema.v2:
 		where1 := ""
 		if schema.legacy {
-			set1 := opencodeDeltaTouchedSet("session", prev.Tables["session"].MaxRowID, t, opencodeV1DeltaTouched(schema, prev, t))
+			set1 := opencodeDeltaTouchedSet("session", prev.Tables["session"].MaxRowID, t, opencodeV1DeltaTouched(schema, prev, t), time.Time{})
 			if ids1, ok := sqliteBoundedIDs(db, set1, opencodeSetCap); ok {
 				if len(ids1) > 0 {
 					where1 = " and s.id in (" + sqlInValues(ids1) + ")"
@@ -299,10 +299,14 @@ func parseOpencodeSchemaDBDelta(harness, db string, t time.Time, cursor string) 
 				where1 = " and s.id in (" + set1 + ")"
 			}
 		}
-		set2 := opencodeDeltaTouchedSet(schema.sessionTable, prev.Tables[schema.sessionTable].MaxRowID, t, opencodeV2DeltaTouched(schema, prev, t))
+		var viewedSince time.Time
+		if harness == "opencode" && schema.hasTimeViewed && schema.sessionTable == "session_v2" {
+			viewedSince = t
+		}
+		set2 := opencodeDeltaTouchedSet(schema.sessionTable, prev.Tables[schema.sessionTable].MaxRowID, t, opencodeV2DeltaTouched(schema, prev, t), viewedSince)
 		ss, err = parseOpencodeSet(harness, db, where1, set2)
 	default:
-		set1 := opencodeDeltaTouchedSet("session", prev.Tables["session"].MaxRowID, t, opencodeV1DeltaTouched(schema, prev, t))
+		set1 := opencodeDeltaTouchedSet("session", prev.Tables["session"].MaxRowID, t, opencodeV1DeltaTouched(schema, prev, t), time.Time{})
 		ss, err = parseOpencodeSet(harness, db, "", set1)
 	}
 	if err != nil {
@@ -311,11 +315,9 @@ func parseOpencodeSchemaDBDelta(harness, db string, t time.Time, cursor string) 
 	return ss, nextCursor, nil
 }
 
-func opencodeDeltaTouchedSet(table string, prevMax int64, t time.Time, touched string) string {
-	rfc := sqlEscape(t.UTC().Format(time.RFC3339Nano))
-	return fmt.Sprintf(
-		"select id from %s where rowid > %d union select id from %s where %s or time_updated > '%s' union %s",
-		table, prevMax, table, newerThanEpoch("time_updated", t), rfc, touched)
+func opencodeDeltaTouchedSet(table string, prevMax int64, t time.Time, touched string, viewedSince time.Time) string {
+	return fmt.Sprintf("select id from %s where rowid > %d union %s",
+		table, prevMax, opencodeTouchedSet(table, t, touched, viewedSince))
 }
 
 const (
@@ -448,7 +450,7 @@ func parseOpencodeSchemaDBSince(harness, db string, t time.Time) ([]model.Sessio
 		// A session can have turns in both layouts, and a session read again
 		// replaces what the index holds, so one touched on either side is read
 		// from both.
-		return parseOpencodeSet(harness, db, "", opencodeTouchedSet("session", t, opencodeV1Touched(db, t)+" union "+opencodeV2Touched(db, t)))
+		return parseOpencodeSet(harness, db, "", opencodeTouchedSet("session", t, opencodeV1Touched(db, t)+" union "+opencodeV2Touched(db, t), time.Time{}))
 	}
 	if opencodeSchemaOf(db).v2 {
 		// The changed sessions are named before the projection runs: an
@@ -456,7 +458,7 @@ func parseOpencodeSchemaDBSince(harness, db string, t time.Time) ([]model.Sessio
 		// pass decoded the whole store (#4951).
 		where1 := ""
 		if opencodeSchemaOf(db).legacy {
-			if ids1, ok := opencodeIDs(db, opencodeTouchedSet("session", t, opencodeV1Touched(db, t))); ok {
+			if ids1, ok := opencodeIDs(db, opencodeTouchedSet("session", t, opencodeV1Touched(db, t), time.Time{})); ok {
 				if len(ids1) > 0 {
 					where1 = " and s.id in (" + sqlInValues(ids1) + ")"
 				} else {
@@ -466,9 +468,9 @@ func parseOpencodeSchemaDBSince(harness, db string, t time.Time) ([]model.Sessio
 				where1 = opencodeSinceWhere(db, t)
 			}
 		}
-		return parseOpencodeSet(harness, db, where1, opencodeV2SinceSet(db, t))
+		return parseOpencodeSet(harness, db, where1, opencodeV2SinceSet(harness, db, t))
 	}
-	return parseOpencodeSet(harness, db, "", opencodeTouchedSet("session", t, opencodeV1Touched(db, t)))
+	return parseOpencodeSet(harness, db, "", opencodeTouchedSet("session", t, opencodeV1Touched(db, t), time.Time{}))
 }
 
 // opencodeSinceSlack is how far before the watermark a since read starts.
@@ -526,13 +528,17 @@ func opencodeV1Touched(db string, t time.Time) string {
 // moved past t, and those touched names. One list for s.id to be looked up in:
 // an OR beside it made SQLite scan every part instead.
 func opencodeSessionTouched(table string, t time.Time, touched string) string {
-	return " and s.id in (" + opencodeTouchedSet(table, t, touched) + ")"
+	return " and s.id in (" + opencodeTouchedSet(table, t, touched, time.Time{}) + ")"
 }
 
 // opencodeTouchedSet is the query of those session ids on its own.
-func opencodeTouchedSet(table string, t time.Time, touched string) string {
-	return fmt.Sprintf("select id from %s where %s or time_updated > '%s' union %s",
-		table, newerThanEpoch("time_updated", t), sqlEscape(t.UTC().Format(time.RFC3339Nano)), touched)
+func opencodeTouchedSet(table string, t time.Time, touched string, viewedSince time.Time) string {
+	cond := fmt.Sprintf("%s or time_updated > '%s'", newerThanEpoch("time_updated", t), sqlEscape(t.UTC().Format(time.RFC3339Nano)))
+	if !viewedSince.IsZero() {
+		cond += fmt.Sprintf(" or ((typeof(time_viewed) in ('integer','real') and %s) or (typeof(time_viewed) = 'text' and time_viewed > '%s'))",
+			newerThanEpoch("time_viewed", viewedSince), sqlEscape(viewedSince.UTC().Format(time.RFC3339Nano)))
+	}
+	return fmt.Sprintf("select id from %s where %s union %s", table, cond, touched)
 }
 
 // ParseOpencodeDBWhere reads the sessions in the OpenCode store at db that match the SQL clause where, capped at limit rows when limit > 0.
@@ -897,7 +903,11 @@ func readOpencodeRows(harness, db, q string, by map[string]*model.Session) (int,
 		s := by[id]
 		if s == nil {
 			dir, _ := r["directory"].(string)
-			s = &model.Session{Harness: harness, ID: id, Project: projectName(dir), Path: dir, Started: parseTimeAny(r["time_created"]), Updated: parseTimeAny(r["time_updated"])}
+			kind := ""
+			if harness == "opencode" && opencodeSynthetic(r["unviewed"]) {
+				kind = model.KindHeadless
+			}
+			s = &model.Session{Harness: harness, ID: id, Project: projectName(dir), Path: dir, Kind: kind, Started: parseTimeAny(r["time_created"]), Updated: parseTimeAny(r["time_updated"])}
 			by[id] = s
 		}
 		role := str(r["role"])

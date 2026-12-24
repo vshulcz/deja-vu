@@ -137,6 +137,7 @@ var configEnvToKey = map[string]string{ //nolint:gosec // env var name to config
 	"DEJA_POLICY_FILE":           "index.policy_file",
 	"DEJA_NOTES_FILE":            "index.notes_file",
 	"DEJA_INCLUDE_SUBAGENTS":     "index.include_subagents",
+	"DEJA_INCLUDE_HEADLESS":      "index.include_headless",
 	"DEJA_INDEX_TOOL_OUTPUT":     "index.tool_output",
 	"DEJA_INDEX_PATHS":           "index.paths",
 	"DEJA_INDEX_EDITS":           "index.edits",

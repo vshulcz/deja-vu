@@ -568,7 +568,23 @@ func vanishedFromStores(dir, harness string, files map[string]FileState, fresh [
 		}
 		stores[p] = true
 	}
-	return carryFromStores(dir, m, stores, fresh)
+	// headlessKindFloor is the manifest version that started recording KindHeadless.
+	const headlessKindFloor = 120
+	out := carryFromStores(dir, m, stores, fresh)
+	// When upgrading from a pre-v120 manifest under DEJA_INCLUDE_HEADLESS=0,
+	// untagged OpenCode rows still present in opencode.db were skipped by the
+	// headless switch rather than deleted from the store.
+	if !sources.HeadlessOff() || m.Version >= headlessKindFloor {
+		return out
+	}
+	kept := out[:0]
+	for _, s := range out {
+		if s.Harness == "opencode" && s.Kind == "" && !sources.OpencodeStoreLacks("opencode", s.ID) {
+			continue
+		}
+		kept = append(kept, s)
+	}
+	return kept
 }
 
 // unreadStoresCarry returns what the last build held from the stores this
@@ -637,6 +653,7 @@ func carryFromStores(dir string, m Manifest, stores map[string]bool, fresh []mod
 		h, _, _ := strings.Cut(r.Key, ":")
 		return schemaDB[h] && inOpencodeSchemaDB(h, r.SourcePath)
 	}
+	headlessOff := sources.HeadlessOff()
 	by := map[string]*model.Session{}
 	_ = eachRecord(filepath.Join(dir, "records.bin"), tablesFromManifest(m), func(r Record) {
 		if have[r.Key] || !inStore(r) {
@@ -645,7 +662,7 @@ func carryFromStores(dir string, m Manifest, stores map[string]bool, fresh []mod
 		s := by[r.Key]
 		if s == nil {
 			meta, ok := m.Sessions[r.Key]
-			if !ok {
+			if !ok || (headlessOff && meta.IsHeadless()) {
 				return
 			}
 			cp := sessionFromMeta(meta)

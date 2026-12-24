@@ -514,6 +514,7 @@ func isolateRegistryOffsetEnv(t *testing.T, home string) {
 		"DEJA_ANTE_ROOTS",
 		"DEJA_NOTES_FILE",
 		"DEJA_INCLUDE_SUBAGENTS",
+		"DEJA_INCLUDE_HEADLESS",
 	} {
 		t.Setenv(k, "")
 	}

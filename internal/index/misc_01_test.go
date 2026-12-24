@@ -38,6 +38,7 @@ func hermeticIndexEnv(t *testing.T) string {
 	t.Setenv("DEJA_CURSOR_CLI_ROOT", filepath.Join(tmp, "cursor-cli"))
 	t.Setenv("DEJA_ANTIGRAVITY_ROOT", filepath.Join(tmp, "antigravity"))
 	t.Setenv("DEJA_INCLUDE_SUBAGENTS", "")
+	t.Setenv("DEJA_INCLUDE_HEADLESS", "")
 	// Zed resolves its store through the platform data directory, so both the
 	// XDG roots and the deja override are pinned. Without this an index run
 	// reads the contributor's own threads.
