@@ -14,6 +14,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/vshulcz/deja-vu/internal/doctor"
 	"github.com/vshulcz/deja-vu/internal/sources"
 )
 
@@ -318,10 +319,8 @@ func mcpServerMaps(root map[string]any) []map[string]any {
 	return out
 }
 
-// quotedPathUnescape undoes what a quoted string does to a Windows path. Only
-// the two escapes a path can carry: anything else in a command line is not
-// something this check should be interpreting.
-var quotedPathUnescape = strings.NewReplacer(`\\`, `\`, `\"`, `"`)
+// quotedPathUnescape undoes what a quoted string does to a Windows path.
+var quotedPathUnescape = doctor.QuotedPathUnescape
 
 // commandValue matches a `command` or `cmd` key and the value after it, in the
 // three shapes these configs come in: JSON and JSONC quote the key, TOML uses
