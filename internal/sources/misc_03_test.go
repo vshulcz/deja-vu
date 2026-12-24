@@ -140,8 +140,8 @@ func TestDeepSeekLogNameGrammar(t *testing.T) {
 		"session.v4.jsonl.tmp":   false,
 		"session.vx.jsonl":       false,
 	} {
-		if got := isDeepSeekLog(filepath.Join("s", "session-a", name)); got != want {
-			t.Errorf("isDeepSeekLog(%s) = %v, want %v", name, got, want)
+		if got := isDeepSeekLogName(filepath.Join("s", "session-a", name)); got != want {
+			t.Errorf("isDeepSeekLogName(%s) = %v, want %v", name, got, want)
 		}
 	}
 }

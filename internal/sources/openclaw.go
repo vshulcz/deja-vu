@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/vshulcz/deja-vu/internal/model"
+	"github.com/vshulcz/deja-vu/internal/sources/ingestio"
 )
 
 // OpenClaw (github.com/openclaw/openclaw) runs pi-lineage agents; each agent
@@ -44,16 +45,16 @@ var openclawCheckpointRE = regexp.MustCompile(`(?i)\.checkpoint\.[0-9a-f]{8}-[0-
 // src/config/sessions/artifacts.ts), and the digit form is kept for builds
 // that wrote one (#4482). The .zst is the compressed form an explicit delete
 // writes since the SQLite flip.
-var openclawArchiveRE = regexp.MustCompile(`\.jsonl\.(reset|deleted)\.([0-9]+|[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}-[0-9]{2}-[0-9]{2}(\.[0-9]{3})?Z)(\.zst)?$`)
+var openclawArchiveRE = regexp.MustCompile(`(?i)\.jsonl\.(reset|deleted)\.([0-9]+|[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}-[0-9]{2}-[0-9]{2}(\.[0-9]{3})?Z)(\.zst)?$`)
 
 // openclawTranscript reports whether p is a live transcript directly inside
 // an agent's sessions dir (agents/<id>/sessions/<file>.jsonl).
 func openclawTranscript(root, p string) bool {
 	archived := openclawArchiveRE.MatchString(p)
-	if !strings.HasSuffix(p, ".jsonl") && !archived {
+	if !ingestio.HasExt(p, ".jsonl") && !archived {
 		return false
 	}
-	if openclawCheckpointRE.MatchString(p) || strings.HasSuffix(openclawArchiveLive(p), ".trajectory.jsonl") {
+	if openclawCheckpointRE.MatchString(p) || ingestio.HasExt(openclawArchiveLive(p), ".trajectory.jsonl") {
 		// <id>.trajectory.jsonl is OpenClaw's runtime artifact for a run,
 		// not a conversation: read as one it was a second session (#4477).
 		// A delete archives it with the transcript, so the name is checked
@@ -79,13 +80,15 @@ func openclawTranscript(root, p string) bool {
 	return true
 }
 
-// openclawArchiveLive is the transcript an archive was renamed from.
+// openclawArchiveLive is the transcript an archive was renamed from. The
+// .jsonl separator is matched ignoring case but kept as written, so an archive
+// of s1.JSONL names s1.JSONL back.
 func openclawArchiveLive(p string) string {
-	before, _, ok := strings.Cut(p, ".jsonl.")
-	if !ok {
+	i := strings.Index(strings.ToLower(p), ".jsonl.")
+	if i < 0 {
 		return p
 	}
-	return before + ".jsonl"
+	return p[:i+len(".jsonl")]
 }
 
 // OpenClawSessionFiles lists live transcript files for all agents.
@@ -163,7 +166,7 @@ func ParseOpenClawFileFromOffset(path string, offset int64) ([]model.Session, er
 func parseOpenClawArchive(path string) ([]model.Session, error) {
 	var ss []model.Session
 	var err error
-	if strings.HasSuffix(path, ".zst") {
+	if ingestio.HasExt(path, ".zst") {
 		plain, derr := zstdDecoded(path, "openclaw")
 		if derr != nil {
 			return nil, derr
@@ -176,7 +179,7 @@ func parseOpenClawArchive(path string) ([]model.Session, error) {
 	}
 	for i := range ss {
 		ss[i].Path = path
-		ss[i].ID = strings.TrimSuffix(filepath.Base(openclawArchiveLive(path)), ".jsonl")
+		ss[i].ID = ingestio.TrimExt(filepath.Base(openclawArchiveLive(path)), ".jsonl")
 	}
 	return ss, err
 }

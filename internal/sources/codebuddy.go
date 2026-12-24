@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/vshulcz/deja-vu/internal/model"
+	"github.com/vshulcz/deja-vu/internal/sources/ingestio"
 )
 
 // CodeBuddy Code, Tencent's terminal agent, keeps one JSONL file per session in
@@ -115,11 +116,11 @@ func codeBuddyRel(p string) []string {
 // A main transcript is <project>/<id>.jsonl; a sub-agent's is
 // <project>/<session>/subagents/agent-<id>.jsonl.
 func codeBuddyMainParts(parts []string) bool {
-	return len(parts) == 2 && strings.HasSuffix(parts[1], ".jsonl")
+	return len(parts) == 2 && ingestio.HasExt(parts[1], ".jsonl")
 }
 
 func codeBuddySubagentParts(parts []string) bool {
-	return len(parts) == 4 && parts[2] == "subagents" && strings.HasSuffix(parts[3], ".jsonl")
+	return len(parts) == 4 && parts[2] == "subagents" && ingestio.HasExt(parts[3], ".jsonl")
 }
 
 // isCodeBuddySession reports a main transcript under a store root.
