@@ -346,7 +346,7 @@ func exportRecordsState(dir, outDir, peer string, full, relay bool) (int, Export
 			parent, _ := redactIdentityValue(meta.Parent)
 			rec.Parent = syncName(parent)
 		}
-		if meta.IsSpawned() {
+		if meta.IsSpawned() || meta.IsHeadless() {
 			rec.Kind = syncName(meta.Kind)
 		}
 		if meta.Lifecycle != "" {

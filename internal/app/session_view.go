@@ -175,9 +175,9 @@ func FormatSpawnEdges(w io.Writer, s model.Session, children []model.Session, qu
 			by = " as " + s.Agent
 		}
 		fmt.Fprintf(w, "deja: spawned from %s%s — `deja show %s`\n", shortParent, by, quoteID(shortParent))
-	case s.Kind != "" && s.IsImported():
+	case model.LineageKind(s.Kind) && s.IsImported():
 		fmt.Fprintf(w, "deja: %s session from another machine\n", s.Kind)
-	case s.Kind != "":
+	case model.LineageKind(s.Kind):
 		fmt.Fprintf(w, "deja: %s session — the harness records no parent for it\n", s.Kind)
 	}
 	if len(children) == 0 {

@@ -8,6 +8,7 @@ import (
 	"github.com/vshulcz/deja-vu/internal/index"
 	"github.com/vshulcz/deja-vu/internal/jsonout"
 	"github.com/vshulcz/deja-vu/internal/model"
+	"github.com/vshulcz/deja-vu/internal/policy"
 	"github.com/vshulcz/deja-vu/internal/search"
 	"github.com/vshulcz/deja-vu/internal/sources"
 	"github.com/vshulcz/deja-vu/internal/stats"
@@ -1149,6 +1150,46 @@ func TestLauncherCarriesGlobalRecallOptIn(t *testing.T) {
 	got := launcherEnv([]string{"DEJA_RECALL_GLOBAL=1"})
 	if len(got) != 1 || got[0] != [2]string{"DEJA_RECALL_GLOBAL", "1"} {
 		t.Fatalf("launcher lost global recall setting: %v", got)
+	}
+}
+
+func TestLauncherAndDoctorCarryIncludeHeadless(t *testing.T) {
+	got := launcherEnv([]string{"DEJA_INCLUDE_HEADLESS=0"})
+	if len(got) != 1 || got[0] != [2]string{"DEJA_INCLUDE_HEADLESS", "0"} {
+		t.Fatalf("launcher lost DEJA_INCLUDE_HEADLESS: %v", got)
+	}
+	if k := configEnvToKey["DEJA_INCLUDE_HEADLESS"]; k != "index.include_headless" {
+		t.Fatalf("configEnvToKey[DEJA_INCLUDE_HEADLESS] = %q, want index.include_headless", k)
+	}
+}
+
+func TestWithClaudeForkMarkUpgradesHeadless(t *testing.T) {
+	dir := t.TempDir()
+	markLine := fmt.Sprintf("fork-headless parent-1 %d\n", time.Now().Unix())
+	if err := os.WriteFile(forkMarksPath(dir), []byte(markLine), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	gotFork := withClaudeForkMark(dir, model.Session{Harness: "claude", ID: "fork-headless", Kind: model.KindHeadless})
+	if gotFork.Kind != model.KindFork || gotFork.Parent != "parent-1" {
+		t.Fatalf("withClaudeForkMark(headless) = (%q, %q), want (fork, parent-1)", gotFork.Kind, gotFork.Parent)
+	}
+}
+
+func TestCandidateSessionExcludesHeadless(t *testing.T) {
+	var pol policy.Policy
+	base := index.SessionMeta{Harness: "claude", Project: "work/app", Path: "/home/u/.claude/projects/-work-app/s.jsonl"}
+	if !candidateSession(base, pol) {
+		t.Fatal("candidateSession(interactive) = false, want true")
+	}
+	headless := base
+	headless.Kind = model.KindHeadless
+	if candidateSession(headless, pol) {
+		t.Fatal("candidateSession(headless) = true, want false")
+	}
+	sub := base
+	sub.Kind = model.KindSubagent
+	if candidateSession(sub, pol) {
+		t.Fatal("candidateSession(subagent) = true, want false")
 	}
 }
 

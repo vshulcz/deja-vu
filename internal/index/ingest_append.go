@@ -507,8 +507,10 @@ func extendOwnedRow(meta *SessionMeta, s model.Session, p string, known, fresh b
 	hadNew := len(newMessages(meta, s.Messages)) > 0
 	extendDerived(meta, s.Messages)
 	if !fresh {
-		if s.Kind != "" && meta.Kind == "" {
-			meta.Kind = s.Kind
+		if meta.IsHeadless() && s.Kind == "" {
+			meta.Kind = ""
+		} else {
+			meta.Kind = mergeKind(meta.Kind, s.Kind)
 		}
 		if s.Parent != "" && meta.Parent == "" {
 			meta.Parent = s.Parent

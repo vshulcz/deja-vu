@@ -363,7 +363,7 @@ func rebuildWithTombstones(dir string, harness string, scope string, files map[s
 	// And the sessions the client deleted the transcript of, which no source
 	// can hand back (#3529). Read before the file rows are carried below, so
 	// the progress weights above still count only what this pass parses.
-	ss = append(ss, sources.FilterSessions(orphans.sessions)...)
+	ss = append(ss, sources.ApplyHeadlessSwitch(sources.FilterSessions(orphans.sessions))...)
 	// And the chats a database store no longer holds while the store itself
 	// is still there: Cursor's state.vscdb with a chat deleted, or moved
 	// aside and started over. The incremental pass keeps them; so does this.

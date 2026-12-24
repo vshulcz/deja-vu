@@ -297,6 +297,11 @@ func (m SessionMeta) IsSpawned() bool {
 	return model.SpawnedKind(m.Kind)
 }
 
+// IsHeadless reports whether the session was started non-interactively.
+func (m SessionMeta) IsHeadless() bool {
+	return model.HeadlessKind(m.Kind)
+}
+
 // InParentFile reports whether the session is a sub-agent run kept inside its
 // parent session's own transcript file (#5216).
 func (m SessionMeta) InParentFile() bool {

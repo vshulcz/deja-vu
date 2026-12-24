@@ -749,7 +749,7 @@ const switchedBatch = `{"harness":"claude","session_id":"p1","project":"alpha","
 func writeSwitchedBatch(t *testing.T, home string) string {
 	t.Helper()
 	// Every switch starts on, whatever the shell running the tests set.
-	for _, k := range []string{"DEJA_INDEX_TOOL_OUTPUT", "DEJA_INDEX_COMMANDS", "DEJA_INDEX_PATHS", "DEJA_INDEX_EDITS", "DEJA_INDEX_WRITES", "DEJA_INCLUDE_SUBAGENTS"} {
+	for _, k := range []string{"DEJA_INDEX_TOOL_OUTPUT", "DEJA_INDEX_COMMANDS", "DEJA_INDEX_PATHS", "DEJA_INDEX_EDITS", "DEJA_INDEX_WRITES", "DEJA_INCLUDE_SUBAGENTS", "DEJA_INCLUDE_HEADLESS"} {
 		t.Setenv(k, "")
 	}
 	batch := filepath.Join(home, "batch")

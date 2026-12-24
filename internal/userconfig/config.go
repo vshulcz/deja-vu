@@ -61,6 +61,7 @@ type IndexConfig struct {
 	PolicyFile       string
 	NotesFile        string
 	IncludeSubagents string
+	IncludeHeadless  *bool
 	ToolOutput       *bool
 	Paths            *bool
 	Edits            *bool
@@ -253,6 +254,7 @@ func (c Config) EnvBindings() []EnvBinding {
 	addStr("DEJA_POLICY_FILE", c.Index.PolicyFile)
 	addStr("DEJA_NOTES_FILE", c.Index.NotesFile)
 	addStr("DEJA_INCLUDE_SUBAGENTS", c.Index.IncludeSubagents)
+	addBool("DEJA_INCLUDE_HEADLESS", c.Index.IncludeHeadless)
 	addBool("DEJA_INDEX_TOOL_OUTPUT", c.Index.ToolOutput)
 	addBool("DEJA_INDEX_PATHS", c.Index.Paths)
 	addBool("DEJA_INDEX_EDITS", c.Index.Edits)
@@ -474,6 +476,8 @@ func applyIndexEntry(path, full string, val tomlValue, cfg *IndexConfig) (bool, 
 			return true, err
 		}
 		cfg.IncludeSubagents = norm
+	case "index.include_headless":
+		return applyBoolField(path, full, val, &cfg.IncludeHeadless)
 	case "index.tool_output":
 		return applyBoolField(path, full, val, &cfg.ToolOutput)
 	case "index.paths":

@@ -53,9 +53,9 @@ type SyncRecord struct {
 	// has no tombstone of its own, so the receiver checks the parent's
 	// (#5216). Additive.
 	Parent syncName `json:"parent,omitempty"`
-	// Kind marks a sub-agent run, so DEJA_INCLUDE_SUBAGENTS=0 on the
-	// receiving machine leaves it out as its own readers do (#5425).
-	// Additive.
+	// Kind marks a sub-agent or headless run, so DEJA_INCLUDE_SUBAGENTS=0
+	// and DEJA_INCLUDE_HEADLESS=0 on the receiving machine leave them out as
+	// its own readers do (#5425). Additive.
 	Kind syncName `json:"kind,omitempty"`
 }
 
@@ -103,8 +103,9 @@ func ImportSkippedExcluded() int { return lastImportSkippedExcluded }
 
 // lastImportSkippedSwitched holds how many records the last Import dropped
 // because a switch set on this machine leaves their kind out: a parse switch
-// their role, DEJA_INCLUDE_SUBAGENTS=0 a sub-agent run. They are not entered
-// in the ledger, so the same batch imported with the switch on brings them in.
+// their role, DEJA_INCLUDE_SUBAGENTS=0 a sub-agent run, DEJA_INCLUDE_HEADLESS=0
+// a headless run. They are not entered in the ledger, so the same batch
+// imported with the switch on brings them in.
 var lastImportSkippedSwitched int
 
 // ImportSkippedSwitched reports that count.

@@ -578,7 +578,7 @@ func withoutExcludedSessions(ss []model.Session, live map[string]bool) []model.S
 // whose transcript does not name it yet: the first records hold no forkedFrom
 // until the copy is written after the first tool result (#5128).
 func withClaudeForkMark(dir string, h model.Session) model.Session {
-	if h.Parent != "" || h.Kind != "" {
+	if h.Parent != "" || model.LineageKind(h.Kind) {
 		return h
 	}
 	if src := claudeForkMark(dir, h.ID); src != "" && src != h.ID {

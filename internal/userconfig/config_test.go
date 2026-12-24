@@ -84,6 +84,7 @@ dir = "~/custom-index"
 policy_file = "~/custom-policy.json"
 notes_file = "~/custom-notes.jsonl"
 include_subagents = "whole"
+include_headless = false
 tool_output = false
 paths = true
 edits = false
@@ -144,6 +145,33 @@ search_only = true
 	if !reflect.DeepEqual(cfg.Index.Stores, []string{"claude", "codex"}) {
 		t.Fatalf("Stores = %v", cfg.Index.Stores)
 	}
+	if cfg.Index.IncludeHeadless == nil || *cfg.Index.IncludeHeadless {
+		t.Fatalf("Index.IncludeHeadless = %v, want false", cfg.Index.IncludeHeadless)
+	}
+	if got := headlessBinding(cfg); got != "0" {
+		t.Fatalf("DEJA_INCLUDE_HEADLESS binding = %q, want \"0\"", got)
+	}
+
+	p := filepath.Join(t.TempDir(), "headless-true.toml")
+	if wErr := os.WriteFile(p, []byte("[index]\ninclude_headless = true\n"), 0o600); wErr != nil {
+		t.Fatal(wErr)
+	}
+	trueCfg, lErr := LoadPath(p)
+	if lErr != nil {
+		t.Fatalf("LoadPath error: %v", lErr)
+	}
+	if got := headlessBinding(trueCfg); got != "1" {
+		t.Fatalf("DEJA_INCLUDE_HEADLESS binding = %q, want \"1\"", got)
+	}
+}
+
+func headlessBinding(cfg Config) string {
+	for _, b := range cfg.EnvBindings() {
+		if b.Key == "DEJA_INCLUDE_HEADLESS" {
+			return b.Value
+		}
+	}
+	return ""
 }
 
 func TestLoadPathSectionEmbedEveryAndDuplicates(t *testing.T) {
@@ -223,6 +251,11 @@ func TestValidationAndParseErrors(t *testing.T) {
 			name:    "invalid include_subagents",
 			content: "[index]\ninclude_subagents = \"maybe\"\n",
 			wantErr: "index.include_subagents",
+		},
+		{
+			name:    "invalid include_headless",
+			content: "[index]\ninclude_headless = \"off\"\n",
+			wantErr: "index.include_headless",
 		},
 	}
 

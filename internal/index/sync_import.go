@@ -26,6 +26,7 @@ type importer struct {
 	// kept (#5425).
 	offRoles     map[string]bool
 	subagentsOff bool
+	headlessOff  bool
 	// So do the other two rules that keep work out of this machine's memory:
 	// a store it does not read, and a tree it does not recall from (#5435).
 	offHarnesses map[string]bool
@@ -71,6 +72,7 @@ func newImporter(dir string) *importer {
 	imp.ex = sources.NewExcluder()
 	imp.offRoles = sources.SwitchedOffRoles()
 	imp.subagentsOff = sources.SubagentsOff()
+	imp.headlessOff = sources.HeadlessOff()
 	imp.offHarnesses = sources.ExcludedHarnesses()
 	imp.pol = policy.Load()
 	imp.recsByKey = map[string][]Record{}
@@ -405,7 +407,8 @@ func (imp *importer) admit(sr SyncRecord, origID, importID string) (text, branch
 		return "", "", nil, "", false
 	}
 	spawned := model.SpawnedKind(string(sr.Kind)) || sr.Parent != ""
-	if imp.offRoles[sr.Role] || (spawned && imp.subagentsOff) {
+	headless := model.HeadlessKind(string(sr.Kind))
+	if imp.offRoles[sr.Role] || (spawned && imp.subagentsOff) || (headless && imp.headlessOff) {
 		imp.switchedSkipped++
 		return "", "", nil, "", false
 	}
@@ -418,10 +421,13 @@ func (imp *importer) sessionMeta(sr SyncRecord, key, importID, origID, text stri
 	if meta.ID == "" {
 		meta = SessionMeta{ID: importID, Harness: sr.Harness, Project: importedProjectPrefix + sr.Project, Path: syncImportPath, OrigID: origID, From: string(sr.Origin)}
 	}
-	if model.SpawnedKind(string(sr.Kind)) {
-		meta.Kind = string(sr.Kind)
-	} else if sr.Parent != "" {
-		meta.Kind = "sidechain" // a run in its parent's log, from a build that sends no kind
+	switch {
+	case model.SpawnedKind(string(sr.Kind)):
+		meta.Kind = mergeKind(meta.Kind, string(sr.Kind))
+	case sr.Parent != "":
+		meta.Kind = mergeKind(meta.Kind, model.KindSidechain) // a run in its parent's log, from a build that sends no kind
+	case model.HeadlessKind(string(sr.Kind)):
+		meta.Kind = mergeKind(meta.Kind, string(sr.Kind))
 	}
 	if sr.Parent != "" {
 		meta.Parent = ImportedSessionID(sr.Harness, string(sr.Parent))
