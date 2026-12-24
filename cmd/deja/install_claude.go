@@ -86,7 +86,7 @@ func installClaudeHooksAt(path, exe string, events []string, uninstall bool) (in
 		}
 	}
 	for _, h := range claudeHookWiring {
-		nextRoot = updateClaudeHook(nextRoot, h.Event, hookRun(exe, h.Sub), h.Matcher, uninstall || !keep[h.Event])
+		nextRoot = updateClaudeHook(nextRoot, h.Event, hookRun(exe, h.Sub), h.Matcher, uninstall || !keep[h.Event] || isHookEventSkipped(h.Event))
 	}
 	// In the shape the reader wrote it, like every other JSON writer: this was
 	// the last one still marshalling straight, so an install that added hooks

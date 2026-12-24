@@ -966,3 +966,78 @@ func TestExperienceHookStampFollowsTheSessionsTable(t *testing.T) {
 		})
 	}
 }
+
+func TestExperienceCacheSkipsUnreusableSidecarWhenLocked(t *testing.T) {
+	dir := t.TempDir()
+	setHome(t, dir)
+	t0 := time.Date(2026, 10, 6, 9, 0, 0, 0, time.UTC)
+	s := model.Session{
+		Harness: "claude",
+		ID:      "locked-unreusable-1",
+		Project: "proj-lock",
+		Started: t0,
+		Messages: []model.Message{
+			{Role: "user", Text: "investigate flaky lock test", Time: t0},
+			{Role: "assistant", Text: "done fixing flaky lock test", Time: t0.Add(time.Minute)},
+		},
+	}
+	writeTestStore(t, dir, s)
+	m, err := readManifest(dir)
+	if err != nil {
+		t.Fatalf("readManifest: %v", err)
+	}
+	sidecarPath := filepath.Join(dir, experienceSidecarFile)
+	stale := experienceSidecar{
+		Version:     experienceSidecarVersion,
+		Generation:  "stale-generation",
+		RecordsSize: m.RecordsSize,
+		Complete:    true,
+		Sessions: map[string]experienceSessionCache{
+			"stale-key": {Project: "proj-lock"},
+		},
+	}
+	if writeErr := writeGobAtomic(sidecarPath, stale); writeErr != nil {
+		t.Fatalf("writeGobAtomic: %v", writeErr)
+	}
+	unlock, locked, err := tryLockWriteFile(sidecarPath + ".lock")
+	if err != nil || !locked {
+		t.Fatalf("tryLockWriteFile = (%v, %v), want locked", locked, err)
+	}
+	defer unlock()
+
+	pol, excluded := metaIgnoredOrExcludedLoad()
+	got, _ := loadOrUpdateExperienceCacheMode(dir, m, []string{"proj-lock"}, pol, excluded, true, 0)
+	if len(got.Sessions) != 0 {
+		t.Fatalf("expected empty sessions for unreusable locked sidecar, got %d (%+v)", len(got.Sessions), got.Sessions)
+	}
+}
+
+func TestExperienceStoreStampIgnoresSidecarChanges(t *testing.T) {
+	dir := t.TempDir()
+	setHome(t, dir)
+	for _, f := range []string{"manifest.gob", "sessions.bin", experienceSidecarFile} {
+		if err := os.WriteFile(filepath.Join(dir, f), []byte("v1"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	storeBefore := ExperienceStoreStamp(dir)
+	hookBefore := ExperienceHookStamp(dir)
+	if storeBefore == "" || hookBefore == "" {
+		t.Fatalf("expected non-empty stamps, got store=%q hook=%q", storeBefore, hookBefore)
+	}
+	if err := os.WriteFile(filepath.Join(dir, experienceSidecarFile), []byte("v2-longer"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := ExperienceStoreStamp(dir); got != storeBefore {
+		t.Errorf("ExperienceStoreStamp changed after %s edit: before=%q after=%q", experienceSidecarFile, storeBefore, got)
+	}
+	if got := ExperienceHookStamp(dir); got == hookBefore {
+		t.Errorf("ExperienceHookStamp did not change after %s edit: %q", experienceSidecarFile, got)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "sessions.bin"), []byte("sessions-v2"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := ExperienceStoreStamp(dir); got == storeBefore {
+		t.Errorf("ExperienceStoreStamp did not change after sessions.bin edit: %q", got)
+	}
+}

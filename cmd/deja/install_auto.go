@@ -82,20 +82,28 @@ func matchDejaHookCmd(actual, wantCmd string) (bool, bool) {
 // same file in its own home.
 func installCodexHooksAt(exe, path, cfgPath string, wiring []hookWire, uninstall bool) (installResult, error) {
 	exe = hookExeFor(exe, uninstall)
-	rules := make([]harness.JSONHookRule, len(wiring))
-	for i, h := range wiring {
+	rules := make([]harness.JSONHookRule, 0, len(wiring))
+	var retired map[string]string
+	for _, h := range wiring {
+		if !uninstall && isHookEventSkipped(h.Event) {
+			if retired == nil {
+				retired = map[string]string{}
+			}
+			retired[h.Event] = ""
+			continue
+		}
 		maxTimeout := 0
 		if h.Event == "SessionEnd" {
 			maxTimeout = codexSessionEndCap
 		}
-		rules[i] = harness.JSONHookRule{
+		rules = append(rules, harness.JSONHookRule{
 			Event:         h.Event,
 			Matcher:       h.Matcher,
 			Command:       hookRun(exe, h.Sub),
 			Timeout:       codexHookTimeout(h.Event),
 			MaxTimeout:    maxTimeout,
 			StatusMessage: hookStatusMessage(h.Event),
-		}
+		})
 	}
 	ops, _, _ := newCmdHarnessOps(false)
 	spec := &harness.JSONHooksSpec{
@@ -103,12 +111,16 @@ func installCodexHooksAt(exe, path, cfgPath string, wiring []hookWire, uninstall
 		Path:           path,
 		Mode:           harness.JSONHooksEventMap,
 		Rules:          rules,
+		Retired:        retired,
 		RewriteMatcher: true,
 		IsCommandMatch: matchDejaHookCmd,
 		IsAnyDejaHook:  dejaHookEntry,
 		Ops:            ops,
 	}
-	if uninstall {
+	if uninstall || (!uninstall && len(rules) == 0) {
+		if !uninstall && !fileExists(path) {
+			return installResult{Path: path, Action: "unchanged"}, nil
+		}
 		ures, err := spec.Unwire()
 		if err != nil {
 			return installResult{}, err

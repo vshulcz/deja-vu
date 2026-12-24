@@ -81,12 +81,15 @@ func runInstall(dir string, args []string, uninstall bool) error {
 	if err := checkInstallFlags(verb, args, uninstall); err != nil {
 		return err
 	}
-	guidance, noIndex, noMCP, targetArgs := parseInstallArgs(args)
+	guidance, noIndex, noMCP, noHooks, targetArgs := parseInstallArgs(args)
 	defer beginInstallPreview(slices.Contains(args, "--dry-run"))()
 	skippingGuidance = !guidance
 	defer func() { skippingGuidance = false }()
 	skippingMCP = noMCP && !uninstall
 	defer func() { skippingMCP = false }()
+	if !uninstall {
+		defer setSkippingHooks(noHooks)()
+	}
 	targets, nothing, err := resolveInstallTargets(verb, targetArgs, uninstall)
 	if err != nil {
 		return err
@@ -882,7 +885,7 @@ func installCodexAuto(exe string, uninstall bool) (installResult, error) {
 	// because this is the moment someone is watching, and because the state it
 	// warns about is invisible: everything on disk looks right and no memory
 	// arrives.
-	if err == nil && !uninstall && !installDryRun {
+	if err == nil && !uninstall && !installDryRun && slices.ContainsFunc(codexHookWiring, func(h hookWire) bool { return !isHookEventSkipped(h.Event) }) {
 		if !codexHasSeenItsHook() {
 			fmt.Println("codex: open codex once and approve the hook (/hooks) — until then it runs nothing, `codex exec` included")
 		} else if st := codexHookWiringState(); st.state == "wired" && st.approved < st.pinned {

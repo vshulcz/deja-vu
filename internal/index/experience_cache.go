@@ -378,7 +378,7 @@ func loadOrUpdateExperienceCacheMode(dir string, m Manifest, projects []string, 
 		case lockErr != nil:
 			persist = false
 		case !sidecarLocked:
-			if disk.Version == experienceSidecarVersion && disk.Sessions != nil {
+			if diskReusable && disk.Sessions != nil {
 				return disk, false
 			}
 			return experienceSidecar{Version: experienceSidecarVersion, Sessions: map[string]experienceSessionCache{}}, false

@@ -333,8 +333,47 @@ var autoExpectedHooks = map[string][]string{
 	"zcode":       {"hook-tool", "hook-tool-after", "hook-context --strict", "hook-prompt --strict"},
 }
 
+func isAutoHookSubcommandSkipped(name, hook string) bool {
+	base, _, _ := strings.Cut(hook, " ")
+	switch base {
+	case "hook-context", "hook-goose":
+		return isHookEventSkipped("SessionStart")
+	case "hook-prompt", "hook-goose-prompt":
+		return isHookEventSkipped("UserPromptSubmit")
+	case "hook-precompact":
+		return isHookEventSkipped("PreCompact")
+	case "hook-session-end":
+		return isHookEventSkipped("SessionEnd")
+	case "hook-stop":
+		return isHookEventSkipped("Stop")
+	case "hook-tool":
+		switch name {
+		case "qwen", "gigacode", "codebuddy", "workbuddy", "devin", "gemini":
+			return isHookEventSkipped("PostToolUse")
+		default:
+			return isHookEventSkipped("PreToolUse")
+		}
+	case "hook-tool-after":
+		switch name {
+		case "qwen", "gigacode":
+			return isHookEventSkipped("PostToolUseFailure")
+		case "cursor", "copilot", "vscode", "clawcode", "codebuddy", "workbuddy":
+			return isHookEventSkipped("PostToolUse") && isHookEventSkipped("PostToolUseFailure")
+		case "grok", "devin", "gemini", "qoder":
+			return isHookEventSkipped("PostToolUse")
+		default:
+			return isHookEventSkipped("PostToolUse")
+		}
+	default:
+		return false
+	}
+}
+
 func autoMissingHook(name, text string) string {
 	for _, hook := range autoExpectedHooks[name] {
+		if isAutoHookSubcommandSkipped(name, hook) {
+			continue
+		}
 		if !hasHookCall(text, hook) {
 			return hook
 		}
@@ -361,6 +400,10 @@ func isHookIdentByte(b byte) bool {
 	return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '-' || b == '_'
 }
 
+func autoMarkerMissing(a autoWiring, content string) bool {
+	return a.marker != "" && !strings.Contains(content, a.marker) && (!isAutoHookSubcommandSkipped(a.name, a.marker) || !dejaHookIn(content))
+}
+
 // autoWiringState is the state one auto-recall row is in, decided once for the
 // report and the JSON both: two surfaces reading one file and disagreeing is
 // the shape this repository keeps paying for. binaryMissing is the state an
@@ -381,7 +424,7 @@ func autoWiringState(a autoWiring) (state string, binaryMissing bool) {
 	// wired.
 	case a.name == "roo" && !rooMCPWired():
 		state = "missing"
-	case a.marker != "" && !strings.Contains(string(b), a.marker):
+	case autoMarkerMissing(a, string(b)):
 		state = "stale"
 	// An opencode that moved between majors refuses the plugin written for the
 	// other one — 1.x wants a named export, 2.0 only reads the default — and
@@ -548,7 +591,7 @@ func doctorAutoRecall(w io.Writer) {
 			fmt.Fprintf(w, "  %-12s %-11s %s  (no deja hook — `deja install %s-auto`)\n", a.name, "missing", reportPath(path), a.name)
 		case a.name == "roo" && !rooMCPWired():
 			fmt.Fprintf(w, "  %-12s %-11s %s%s\n", a.name, "missing", reportPath(path), note)
-		case a.marker != "" && !strings.Contains(string(b), a.marker):
+		case autoMarkerMissing(a, string(b)):
 			// "reinstall" was the advice, and for the common way to get here
 			// it cannot work: the MCP install writes this same file, and only
 			// the -auto target writes the hook (#3313). Name that target.

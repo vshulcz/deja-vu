@@ -75,8 +75,8 @@ func cursorHooksUpdate(exe string, uninstall, write bool) (installResult, error)
 	}
 	// sessionStart carries the digest. beforeSubmitPrompt only fires in the
 	// interactive TUI — headless `-p` skips it — but costs nothing there.
-	setCursorHook(hooks, "sessionStart", hookRun(exe, "hook-context"), "", uninstall)
-	setCursorHook(hooks, "beforeSubmitPrompt", hookRun(exe, "hook-prompt"), "", uninstall)
+	setCursorHook(hooks, "sessionStart", hookRun(exe, "hook-context"), "", uninstall || isHookEventSkipped("sessionStart"))
+	setCursorHook(hooks, "beforeSubmitPrompt", hookRun(exe, "hook-prompt"), "", uninstall || isHookEventSkipped("beforeSubmitPrompt"))
 	// And the same three cursor already runs for anyone who also has Claude
 	// Code: it reads ~/.claude/settings.json and maps the names onto its own —
 	// PreToolUse→preToolUse, PostToolUse→postToolUse, PreCompact→preCompact
@@ -87,17 +87,17 @@ func cursorHooksUpdate(exe string, uninstall, write bool) (installResult, error)
 	// The matchers keep deja from starting on every read and grep: cursor
 	// tests an entry's matcher as a regex against tool_name (Shell, Write,
 	// Read, Grep, Task, …) for the three tool events, 2026.09.02.
-	setCursorHook(hooks, "preToolUse", hookRun(exe, "hook-tool"), cursorPreToolMatcher, uninstall)
-	setCursorHook(hooks, "postToolUse", hookRun(exe, "hook-tool-after"), cursorShellMatcher, uninstall)
+	setCursorHook(hooks, "preToolUse", hookRun(exe, "hook-tool"), cursorPreToolMatcher, uninstall || isHookEventSkipped("preToolUse"))
+	setCursorHook(hooks, "postToolUse", hookRun(exe, "hook-tool-after"), cursorShellMatcher, uninstall || isHookEventSkipped("postToolUse"))
 	// A tool that errors rather than returns fires this instead, with the
 	// failure under error_message, and its additional_context reaches the
 	// model the same way.
-	setCursorHook(hooks, "postToolUseFailure", hookRun(exe, "hook-tool-after"), cursorShellMatcher, uninstall)
-	setCursorHook(hooks, "preCompact", hookRun(exe, "hook-precompact"), "", uninstall)
+	setCursorHook(hooks, "postToolUseFailure", hookRun(exe, "hook-tool-after"), cursorShellMatcher, uninstall || isHookEventSkipped("postToolUseFailure"))
+	setCursorHook(hooks, "preCompact", hookRun(exe, "hook-precompact"), "", uninstall || isHookEventSkipped("preCompact"))
 	// cursor-agent 2026.09.02 runs sessionEnd with conversation_id, which is
 	// what clears the live stamp so the next session's MCP recall can answer
 	// with this one (#4545).
-	setCursorHook(hooks, "sessionEnd", hookRun(exe, "hook-session-end"), "", uninstall)
+	setCursorHook(hooks, "sessionEnd", hookRun(exe, "hook-session-end"), "", uninstall || isHookEventSkipped("sessionEnd"))
 	// Nothing of deja's came out: the reader's `version` and empty block are
 	// theirs, and a commented file is not refused for them.
 	hooksAfter, err := json.Marshal(hooks)

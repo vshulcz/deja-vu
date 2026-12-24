@@ -53,18 +53,39 @@ func (ir *installRun) note(t string, err error) {
 // installFlags and uninstallFlags are the flags each verb takes, for the
 // near-miss suggestion when one is mistyped.
 var (
-	installFlags   = []string{"--all", "--auto", "--no-guidance", "--no-index", "--no-mcp", "--force", "--dry-run"}
+	installFlags   = []string{"--all", "--auto", "--no-guidance", "--no-hook", "--no-index", "--no-mcp", "--force", "--dry-run"}
 	uninstallFlags = []string{"--all", "--auto", "--no-guidance", "--no-index"}
 )
 
 // checkInstallFlags refuses the first flag in args that the verb does not take.
 // It runs on the raw arguments, before parseInstallArgs, so uninstall refuses
-// install-only flags (--force, --no-mcp, --no-index) instead of quietly
-// accepting them.
+// install-only flags (--force, --no-hook, --no-mcp, --no-index) instead of
+// quietly accepting them.
 func checkInstallFlags(verb string, args []string, uninstall bool) error {
-	for _, a := range args {
+	for i := 0; i < len(args); i++ {
+		a := args[i]
 		if !strings.HasPrefix(a, "-") {
 			continue
+		}
+		if !uninstall {
+			if a == "--no-hook" {
+				rest := args[i+1:]
+				if len(rest) == 0 || rest[0] == "" || strings.HasPrefix(rest[0], "-") {
+					return fmt.Errorf("%s --no-hook needs an event name (%s)", verb, strings.Join(canonicalHookEvents, ", "))
+				}
+				val := rest[0]
+				if _, ok := canonicalHookEvent(val); !ok {
+					return fmt.Errorf("%s: unknown hook event %q — valid events: %s", verb, val, strings.Join(canonicalHookEvents, ", "))
+				}
+				i++
+				continue
+			}
+			if val, ok := strings.CutPrefix(a, "--no-hook="); ok {
+				if _, valid := canonicalHookEvent(val); !valid {
+					return fmt.Errorf("%s: unknown hook event %q — valid events: %s", verb, val, strings.Join(canonicalHookEvents, ", "))
+				}
+				continue
+			}
 		}
 		var err error
 		if uninstall {
@@ -83,7 +104,7 @@ func checkInstallFlags(verb string, args []string, uninstall bool) error {
 // It lists every flag its parser reads, so the near-miss list matches them.
 func installFlagError(verb, a string) error {
 	switch a {
-	case "--all", "--auto", "--no-guidance", "--no-index", "--no-mcp", "--force", "--dry-run":
+	case "--all", "--auto", "--no-guidance", "--no-hook", "--no-index", "--no-mcp", "--force", "--dry-run":
 		return nil
 	}
 	return unknownFlag(verb, a, installFlags)
@@ -100,9 +121,21 @@ func uninstallFlagError(verb, a string) error {
 }
 
 // parseInstallArgs splits the install flags from the targets.
-func parseInstallArgs(args []string) (guidance, noIndex, noMCP bool, targetArgs []string) {
+func parseInstallArgs(args []string) (guidance, noIndex, noMCP bool, noHooks, targetArgs []string) {
 	guidance = true
-	for _, arg := range args {
+	seenHooks := map[string]bool{}
+	addHook := func(raw string) {
+		ev := strings.TrimSpace(raw)
+		if c, ok := canonicalHookEvent(ev); ok {
+			ev = c
+		}
+		if ev != "" && !seenHooks[ev] {
+			seenHooks[ev] = true
+			noHooks = append(noHooks, ev)
+		}
+	}
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
 		if arg == "--dry-run" {
 			continue
 		}
@@ -120,6 +153,16 @@ func parseInstallArgs(args []string) (guidance, noIndex, noMCP bool, targetArgs 
 			noMCP = true
 			continue
 		}
+		// Skip specific hook events so upgrades and doctor respect the opt-out (#6873).
+		if arg == "--no-hook" && i+1 < len(args) {
+			i++
+			addHook(args[i])
+			continue
+		}
+		if val, ok := strings.CutPrefix(arg, "--no-hook="); ok {
+			addHook(val)
+			continue
+		}
 		// Take deja's version of a skill back, over one that has been edited.
 		// Without it an edited skill is kept and named rather than replaced.
 		if arg == "--force" {
@@ -128,7 +171,8 @@ func parseInstallArgs(args []string) (guidance, noIndex, noMCP bool, targetArgs 
 		}
 		targetArgs = append(targetArgs, arg)
 	}
-	return guidance, noIndex, noMCP, targetArgs
+	sort.Strings(noHooks)
+	return guidance, noIndex, noMCP, noHooks, targetArgs
 }
 
 // resolveInstallTargets turns the named targets, --all or --auto into the

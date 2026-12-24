@@ -1150,7 +1150,7 @@ func bm25SessionTouchedBoost(dir, cwd, asked string, skip map[string]bool) (map[
 		if i < len(strong) {
 			sc = strong[i]
 		}
-		if m < 2 && (sc < 1 || (len(terms) > 8 && i >= 2)) {
+		if m < 2 && sc < 1 {
 			continue
 		}
 		if len(s.Touched) == 0 {

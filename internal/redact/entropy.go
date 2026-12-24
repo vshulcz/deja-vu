@@ -376,9 +376,6 @@ func redactEntropy(s string, p *kindPass) string {
 			}
 		}
 		tok := s[span[0]:span[1]]
-		if strings.Contains(tok, "[redacted:") {
-			continue
-		}
 		hit := false
 		if len(tok) >= entropyMinAssign && assignmentValue(s, span[0]) && entropyCandidate(tok) {
 			hit = true

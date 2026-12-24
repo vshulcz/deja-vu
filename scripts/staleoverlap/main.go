@@ -18,6 +18,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"os"
@@ -31,32 +32,15 @@ func main() {
 	head := flag.String("head", "HEAD", "the branch to check")
 	flag.Parse()
 
-	mergeBase, err := git("merge-base", *base, *head)
+	overlap, mineCount, err := findOverlap("", *base, *head)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "staleoverlap:", err)
 		os.Exit(2)
-	}
-	mine, err := changedFiles(mergeBase, *head)
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "staleoverlap:", err)
-		os.Exit(2)
-	}
-	theirs, err := changedFiles(mergeBase, *base)
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "staleoverlap:", err)
-		os.Exit(2)
-	}
-	var overlap []string
-	for f := range mine {
-		if theirs[f] {
-			overlap = append(overlap, f)
-		}
 	}
 	if len(overlap) == 0 {
-		fmt.Printf("nothing on %s has touched the %d file(s) this branch changes\n", *base, len(mine))
+		fmt.Printf("nothing on %s has touched the %d file(s) this branch changes\n", *base, mineCount)
 		return
 	}
-	sort.Strings(overlap)
 	fmt.Fprintf(os.Stderr, "this branch changes %d file(s) that %s has changed since it was cut:\n", len(overlap), *base)
 	for _, f := range overlap {
 		fmt.Fprintln(os.Stderr, "  "+f)
@@ -66,8 +50,56 @@ func main() {
 	os.Exit(1)
 }
 
-func changedFiles(from, to string) (map[string]bool, error) {
-	out, err := git("diff", "--name-only", from, to)
+func findOverlap(dir, base, head string) ([]string, int, error) {
+	resolvedHead, err := resolveHead(dir, base, head)
+	if err != nil {
+		return nil, 0, err
+	}
+	mergeBase, err := gitIn(dir, "merge-base", base, resolvedHead)
+	if err != nil {
+		return nil, 0, err
+	}
+	mine, err := changedFiles(dir, mergeBase, resolvedHead)
+	if err != nil {
+		return nil, 0, err
+	}
+	theirs, err := changedFiles(dir, mergeBase, base)
+	if err != nil {
+		return nil, 0, err
+	}
+	var overlap []string
+	for f := range mine {
+		if theirs[f] {
+			overlap = append(overlap, f)
+		}
+	}
+	sort.Strings(overlap)
+	return overlap, len(mine), nil
+}
+
+// resolveHead unwraps a synthetic PR merge commit (parent1 is an ancestor of
+// base) to parent2 so merge-base reflects where the branch was originally cut.
+func resolveHead(dir, base, head string) (string, error) {
+	out, err := gitIn(dir, "rev-list", "--parents", "-n", "1", head)
+	if err != nil {
+		return "", err
+	}
+	fields := strings.Fields(out)
+	if len(fields) != 3 {
+		return head, nil
+	}
+	anc, err := isAncestorIn(dir, fields[1], base)
+	if err != nil {
+		return "", err
+	}
+	if anc {
+		return fields[2], nil
+	}
+	return head, nil
+}
+
+func changedFiles(dir, from, to string) (map[string]bool, error) {
+	out, err := gitIn(dir, "diff", "--name-only", from, to)
 	if err != nil {
 		return nil, err
 	}
@@ -80,8 +112,25 @@ func changedFiles(from, to string) (map[string]bool, error) {
 	return files, nil
 }
 
-func git(args ...string) (string, error) {
+func isAncestorIn(dir, commit, ref string) (bool, error) {
+	cmd := exec.CommandContext(context.Background(), "git", "merge-base", "--is-ancestor", commit, ref)
+	cmd.Dir = dir
+	var stderr strings.Builder
+	cmd.Stderr = &stderr
+	err := cmd.Run()
+	if err == nil {
+		return true, nil
+	}
+	var exitErr *exec.ExitError
+	if errors.As(err, &exitErr) && exitErr.ExitCode() == 1 {
+		return false, nil
+	}
+	return false, fmt.Errorf("git merge-base --is-ancestor %s %s: %w: %s", commit, ref, err, strings.TrimSpace(stderr.String()))
+}
+
+func gitIn(dir string, args ...string) (string, error) {
 	cmd := exec.CommandContext(context.Background(), "git", args...)
+	cmd.Dir = dir
 	var stderr strings.Builder
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()

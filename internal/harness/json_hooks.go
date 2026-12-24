@@ -479,9 +479,30 @@ func newEventMapEntry(rule JSONHookRule) map[string]any {
 	return entry
 }
 
+func (s *JSONHooksSpec) ownsFlatList(old []byte) bool {
+	if s.OwnedMarker == "" || strings.Contains(string(old), s.OwnedMarker) {
+		return true
+	}
+	root, _, err := s.parseRoot(old)
+	if err != nil {
+		return false
+	}
+	existing, _ := root["hooks"].([]any)
+	for _, itemAny := range existing {
+		item, _ := itemAny.(map[string]any)
+		if item == nil {
+			continue
+		}
+		if _, isOurs := s.matchFlatItem(item); isOurs {
+			return true
+		}
+	}
+	return false
+}
+
 func (s *JSONHooksSpec) wireFlatList(ops resolvedOps, old []byte) (WireResult, error) {
 	det, _ := detectPath(s.Path)
-	if s.OwnedMarker != "" && (len(bytes.TrimSpace(old)) > 0 || det.Present) && !strings.Contains(string(old), s.OwnedMarker) {
+	if s.OwnedMarker != "" && (len(bytes.TrimSpace(old)) > 0 || det.Present) && !s.ownsFlatList(old) {
 		return WireResult{Path: s.Path, Action: ActionUnchanged, Note: s.ForeignNote}, nil
 	}
 	root, _, err := s.parseRoot(old)
@@ -520,7 +541,7 @@ func (s *JSONHooksSpec) wireFlatList(ops resolvedOps, old []byte) (WireResult, e
 
 func (s *JSONHooksSpec) unwireFlatList(ops resolvedOps, old []byte) (UnwireResult, error) {
 	det, _ := detectPath(s.Path)
-	if s.OwnedMarker != "" && (len(bytes.TrimSpace(old)) > 0 || det.Present) && !strings.Contains(string(old), s.OwnedMarker) {
+	if s.OwnedMarker != "" && (len(bytes.TrimSpace(old)) > 0 || det.Present) && !s.ownsFlatList(old) {
 		return UnwireResult{Path: s.Path, Action: ActionUnchanged}, nil
 	}
 	if len(bytes.TrimSpace(old)) == 0 {
