@@ -38,7 +38,8 @@ function loadExtension(execFileImpl) {
           show() {
             this.shown = true;
           },
-          sendText(text) {
+          sendText(text, addNewLine = true) {
+            this.addNewLine = addNewLine;
             this.sentText.push(text);
           },
         };
@@ -130,12 +131,12 @@ test("shows installation guidance when the deja binary is missing", () => {
 
   const item = app.statusItems[0];
 
-  assert.equal(item.text, "deja: click to install");
+  assert.equal(item.text, "deja: stage install");
   assert.match(item.tooltip, /npx -y @vshulcz\/deja-vu install --auto/);
   assert.equal(item.showCount, 1);
 });
 
-test("clicking the command installs deja when the binary is missing", () => {
+test("clicking the command stages the install when the binary is missing", () => {
   const app = loadExtension((_exe, _args, _options, callback) => {
     const error = new Error("Executable not found");
     error.code = "ENOENT";
@@ -153,7 +154,9 @@ test("clicking the command installs deja when the binary is missing", () => {
   assert.equal(app.terminals.length, 1);
   assert.equal(app.terminals[0].name, "deja-vu");
   assert.equal(app.terminals[0].shown, true);
+  assert.equal(app.terminals[0].addNewLine, false);
   assert.deepEqual(app.terminals[0].sentText, [
+
     "npx -y @vshulcz/deja-vu install --auto",
   ]);
 });

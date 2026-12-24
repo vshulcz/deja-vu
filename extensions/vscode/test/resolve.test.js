@@ -163,3 +163,16 @@ test("formatStatsCommand quotes paths with spaces on POSIX and Windows", () => {
     "C:\\Users\\alex\\AppData\\Local\\deja\\bin\\deja.exe stats",
   );
 });
+
+test("wellKnown includes Cargo, Linuxbrew and the Unix hook", () => {
+  const home = "/home/user";
+  const candidates = wellKnown(home, "linux", {});
+  assert.ok(candidates.includes(path.join(home, ".cargo", "bin", "deja")));
+  assert.ok(candidates.includes("/home/linuxbrew/.linuxbrew/bin/deja"));
+  assert.ok(candidates.includes(path.join(home, ".config", "deja", "bin", "deja-hook")));
+});
+
+test("wellKnown includes Cargo on Windows", () => {
+  const home = "C:\\Users\\user";
+  assert.ok(wellKnown(home, "win32", {}).includes(path.win32.join(home, ".cargo", "bin", "deja.exe")));
+});

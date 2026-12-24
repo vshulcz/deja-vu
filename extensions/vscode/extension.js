@@ -31,7 +31,7 @@ function activate(context) {
     const term = vscode.window.createTerminal("deja-vu");
     term.show();
     if (!installed) {
-      term.sendText("npx -y @vshulcz/deja-vu install --auto");
+      term.sendText("npx -y @vshulcz/deja-vu install --auto", false);
     } else {
       term.sendText(formatStatsCommand(resolveDejaBinary()));
     }
@@ -48,8 +48,8 @@ function activate(context) {
         busy = false;
         if (err && err.code === "ENOENT") {
           installed = false;
-          item.text = "deja: click to install";
-          item.tooltip = "Install deja-vu local cross-agent memory (npx -y @vshulcz/deja-vu install --auto)";
+          item.text = "deja: stage install";
+          item.tooltip = "Click to stage the command, then press Enter to install deja-vu (npx -y @vshulcz/deja-vu install --auto)";
           item.show();
           return;
         }
