@@ -309,7 +309,7 @@ func cherryStudioAgentSegment(agent string) string {
 }
 
 func cherryStudioDshFile(p string) bool {
-	return isDeepSeekLog(p) && strings.Contains(p, cherryStudioAgentSegment(".dsh")) &&
+	return isDeepSeekLogName(p) && strings.Contains(p, cherryStudioAgentSegment(".dsh")) &&
 		underAnyRoot(p, cherryStudioDshRoots())
 }
 

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/vshulcz/deja-vu/internal/model"
+	"github.com/vshulcz/deja-vu/internal/sources/ingestio"
 )
 
 // DeepSeek Harness (`dsh`) keeps one append-only log per session under
@@ -95,9 +96,18 @@ func deepSeekLogGeneration(p string) (int, bool) {
 	return n, true
 }
 
-func isDeepSeekLog(p string) bool {
+// isDeepSeekLogName reports whether p is named like a DeepSeek session log,
+// regardless of where it sits.
+func isDeepSeekLogName(p string) bool {
 	_, ok := deepSeekLogGeneration(p)
 	return ok
+}
+
+// isDeepSeekLog reports whether p is a DeepSeek session log under DeepSeekRoot.
+// The root check keeps a sibling of the root (a directory sharing its prefix)
+// from being claimed.
+func isDeepSeekLog(p string) bool {
+	return isDeepSeekLogName(p) && ingestio.UnderRoot(p, DeepSeekRoot())
 }
 
 // DeepSeekLogSupersedes reports whether newer, a log deepSeekLogs listed, is
@@ -133,7 +143,7 @@ func deepSeekLogs(root string) []string {
 	}
 	newest := map[string]pick{}
 	var order []string
-	for _, p := range walkFiles(root, isDeepSeekLog) {
+	for _, p := range walkFiles(root, isDeepSeekLogName) {
 		n, _ := deepSeekLogGeneration(p)
 		var mod int64
 		if fi, err := os.Stat(p); err == nil {
