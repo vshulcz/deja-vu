@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/vshulcz/deja-vu/internal/sources/ingestio"
 	"github.com/vshulcz/deja-vu/internal/utf8cut"
 )
 
@@ -67,11 +68,11 @@ var reasonixSidecarSuffixes = []string{
 // isReasonixTranscriptName reports whether a file name is a conversation. A
 // flat subagent-*.jsonl is a delegated worker's log, reached through its parent.
 func isReasonixTranscriptName(name string) bool {
-	if !strings.HasSuffix(name, ".jsonl") || strings.HasPrefix(name, ".") || strings.HasPrefix(name, "subagent-") {
+	if !ingestio.HasExt(name, ".jsonl") || strings.HasPrefix(name, ".") || strings.HasPrefix(name, "subagent-") {
 		return false
 	}
 	for _, s := range reasonixSidecarSuffixes {
-		if strings.HasSuffix(name, s) {
+		if ingestio.HasExt(name, s) {
 			return false
 		}
 	}

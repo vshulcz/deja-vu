@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/vshulcz/deja-vu/internal/model"
+	"github.com/vshulcz/deja-vu/internal/sources/ingestio"
 )
 
 // CodeWhale is the Rust terminal agent that shipped as deepseek-tui until
@@ -86,7 +87,7 @@ func CodeWhaleSessionFiles() []string {
 			continue
 		}
 		for _, e := range entries {
-			if e.IsDir() || filepath.Ext(e.Name()) != ".json" || codeWhaleSidecars[e.Name()] {
+			if e.IsDir() || !ingestio.HasExt(e.Name(), ".json") || codeWhaleSidecars[e.Name()] {
 				continue
 			}
 			out = append(out, filepath.Join(root, e.Name()))
@@ -540,7 +541,7 @@ func codeWhaleFoldEditKeys(blocks []any) {
 // a .json file directly under a session root, and not one of the sidecars it
 // keeps beside them.
 func isCodeWhaleSession(p string) bool {
-	if filepath.Ext(p) != ".json" || codeWhaleSidecars[filepath.Base(p)] {
+	if !ingestio.HasExt(p, ".json") || codeWhaleSidecars[filepath.Base(p)] {
 		return false
 	}
 	dir := filepath.Dir(p)
