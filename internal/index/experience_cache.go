@@ -277,7 +277,8 @@ func experienceLogPrefixIs(recordsPath string, size int64, fp []byte) bool {
 }
 
 func readExperienceSidecarState(sidecarPath, recordsPath string, m Manifest, recSize int64) (disk experienceSidecar, diskReusable, diskFresh bool) {
-	if readGob(sidecarPath, &disk) != nil || disk.Version != experienceSidecarVersion || disk.Sessions == nil {
+	disk, err := readExperienceSidecar(sidecarPath, nil)
+	if err != nil || disk.Version != experienceSidecarVersion || disk.Sessions == nil {
 		return experienceSidecar{}, false, false
 	}
 	if disk.Generation != m.Generation || recSize < disk.RecordsSize {
@@ -289,6 +290,37 @@ func readExperienceSidecarState(sidecarPath, recordsPath string, m Manifest, rec
 	diskReusable = true
 	diskFresh = m.RecordsSize == disk.RecordsSize && recSize == disk.RecordsSize
 	return disk, diskReusable, diskFresh
+}
+
+// readFreshScopedExperienceSidecar answers a project-scoped query from a fresh
+// sidecar while retaining only the queried projects' sessions: it checks the
+// header first and then decodes the records one at a time, keeping matching
+// sessions and dropping the rest (#6861). ok is false when the sidecar is
+// missing, invalid, stale, or lacks an entry the query needs, so the caller
+// falls back to the full read that the rebuild and write paths use.
+func readFreshScopedExperienceSidecar(sidecarPath, recordsPath string, m Manifest, recSize int64, projects []string, pol policy.Policy, excluded map[string]bool) (experienceSidecar, bool) {
+	r, err := openExperienceSidecar(sidecarPath)
+	if err != nil {
+		return experienceSidecar{}, false
+	}
+	defer r.Close()
+	hdr := r.header
+	if hdr.Version != experienceSidecarVersion || hdr.Generation != m.Generation ||
+		recSize < hdr.RecordsSize || m.RecordsSize != hdr.RecordsSize || recSize != hdr.RecordsSize {
+		return experienceSidecar{}, false
+	}
+	if hdr.RecordsSize > 0 && !experienceLogPrefixIs(recordsPath, hdr.RecordsSize, hdr.LogFP) {
+		return experienceSidecar{}, false
+	}
+	keep := func(key string) bool {
+		meta, ok := m.Sessions[key]
+		return ok && projectMatchesAny(meta.Project, meta.Path, projects)
+	}
+	disk, err := r.readSessions(keep)
+	if err != nil || !cacheSatisfiesExperienceQuery(disk, m, projects, pol, excluded) {
+		return experienceSidecar{}, false
+	}
+	return disk, true
 }
 
 // countDirtyExperienceSessions returns how many sessions matching projects lack a valid cached entry.
@@ -350,6 +382,18 @@ func loadOrUpdateExperienceCacheMode(dir string, m Manifest, projects []string, 
 
 	if memo, ok := lookupExperienceMemo(dir, m, projects, pol, excluded, persist, scExists, scSize, scMod); ok {
 		return memo, false
+	}
+
+	if len(projects) > 0 {
+		// A fresh sidecar that answers this project-scoped query only has to
+		// carry the queried projects' sessions, so decode it keeping just those
+		// and never hold the rest of the store (#6861). Anything not answered
+		// here - stale, invalid or incomplete sidecar - falls through to the
+		// full read below, which the rebuild and write paths need.
+		if scoped, ok := readFreshScopedExperienceSidecar(sidecarPath, recordsPath, m, recSize, projects, pol, excluded); ok {
+			storeExperienceMemo(dir, m, scExists, scSize, scMod, scoped)
+			return scoped, false
+		}
 	}
 
 	disk, diskReusable, diskFresh := readExperienceSidecarState(sidecarPath, recordsPath, m, recSize)
@@ -467,7 +511,7 @@ func loadOrUpdateExperienceCacheMode(dir string, m Manifest, projects []string, 
 		// Acquire the main index lock only for the atomic write so mining never stalls reads.
 		if unlockDir, dirOK, dirErr := tryLockDir(dir); dirErr == nil && dirOK {
 			if curM, mErr := readVisibleManifest(dir); mErr == nil && curM.Generation == m.Generation && curM.RecordsSize == m.RecordsSize {
-				if writeGobAtomic(sidecarPath, out) == nil {
+				if writeExperienceSidecarAtomic(sidecarPath, out) == nil {
 					scExists, scSize, scMod = statSidecar(sidecarPath)
 				}
 			}
@@ -560,7 +604,7 @@ func writeExperienceSidecarLocked(dir string, m Manifest, sessions map[string]ex
 			_ = f.Close()
 		}
 	}
-	if writeGobAtomic(filepath.Join(dir, experienceSidecarFile), out) == nil {
+	if writeExperienceSidecarAtomic(filepath.Join(dir, experienceSidecarFile), out) == nil {
 		invalidateExperienceMemo(dir)
 	}
 }
@@ -578,8 +622,8 @@ func refreshExperienceSidecarLocked(dir string, m Manifest, forceKeys map[string
 		return
 	}
 	sidecarPath := filepath.Join(dir, experienceSidecarFile)
-	var disk experienceSidecar
-	if readGob(sidecarPath, &disk) != nil || disk.Version != experienceSidecarVersion || disk.Sessions == nil {
+	disk, readErr := readExperienceSidecar(sidecarPath, nil)
+	if readErr != nil || disk.Version != experienceSidecarVersion || disk.Sessions == nil {
 		return
 	}
 	pol, excluded := metaIgnoredOrExcludedLoad()
