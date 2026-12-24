@@ -147,13 +147,11 @@ func maybePrependMCPTeamAlert(dir, name string, raw json.RawMessage, out string)
 		shortID,
 		shortID,
 	)
-	if idx := strings.Index(out, recallRuleFrameHeader); idx >= 0 {
-		pos := idx + len(recallRuleFrameHeader)
-		return out[:pos] + alertLine + "\n\n" + out[pos:]
+	for _, h := range []string{recallRuleFrameHeader, recallFrameHeader, recallCompactFrameHeader} {
+		if idx := strings.Index(out, h); idx >= 0 {
+			pos := idx + len(h)
+			return out[:pos] + alertLine + "\n\n" + out[pos:]
+		}
 	}
-	if idx := strings.Index(out, recallFrameHeader); idx >= 0 {
-		pos := idx + len(recallFrameHeader)
-		return out[:pos] + alertLine + "\n\n" + out[pos:]
-	}
-	return frameRecall(alertLine) + "\n\n" + out
+	return sealRecallForMCP(dir, frameRecall(alertLine)) + "\n\n" + out
 }

@@ -332,7 +332,7 @@ func runHookToolMode(dir string, stdin io.Reader, stdout io.Writer, shape hookTo
 	if line != "" {
 		line = truncateToolLine(line, toolHookMaxBytes)
 	}
-	out := frameCoalescedRecallSep("\n", line, coordLine)
+	out := frameCoalescedRecallSepForSession(dir, input.SessionID, "\n", line, coordLine)
 	if out == "" {
 		return nil
 	}
@@ -612,7 +612,16 @@ func fileLineForSkipping(dir, cwd string, input toolHookInput, used func(string)
 		input.ToolInput.PatchText,
 		input.ToolInput.Patch,
 	}, "\n")
-	line := fileHookLineOutsideWithMode(dir, cwd, path, editText, isReadOnlyFileTool(input.ToolName), askerSkip(dir, input))
+	diskPathForRoot := path
+	if !filepath.IsAbs(diskPathForRoot) && cwd != "" {
+		diskPathForRoot = filepath.Join(cwd, diskPathForRoot)
+	}
+	fileCWD := effectiveFileHookCWD(cwd, diskPathForRoot)
+	filePathArg := path
+	if fileCWD != cwd && !filepath.IsAbs(path) {
+		filePathArg = diskPathForRoot
+	}
+	line := fileHookLineOutsideWithMode(dir, fileCWD, filePathArg, editText, isReadOnlyFileTool(input.ToolName), askerSkip(dir, input))
 	if missing := missingFileHintLine(cwd, path, input.ToolName); missing != "" {
 		if line == "" {
 			line = search.SafePath(baseName(path)) + missing
@@ -645,13 +654,13 @@ func fileLineForSkipping(dir, cwd string, input toolHookInput, used func(string)
 	}
 	if !isReadOnlyFileTool(input.ToolName) {
 		oldExp, newExp := toolEditOldNew(cwd, path, rawOldStr, newStr, input.ToolInput)
-		line = applyEditExperienceLine(dir, cwd, path, oldExp, newExp, input.SessionID, line, used)
+		line = applyEditExperienceLine(dir, fileCWD, filePathArg, oldExp, newExp, input.SessionID, line, used)
 	} else {
 		if line != "" && used != nil && used(line) {
 			line = ""
 		}
 		if line == "" {
-			line = fileReadExperienceLine(dir, cwd, path, input.SessionID, used)
+			line = fileReadExperienceLine(dir, fileCWD, filePathArg, input.SessionID, used)
 		}
 	}
 	return line
@@ -776,7 +785,12 @@ func fileReadGuardLineSkipping(dir, cwd string, input toolHookInput, used func(s
 		if fi.IsDir() {
 			return ""
 		}
-		return fileReadExperienceLine(dir, cwd, path, input.SessionID, used)
+		effCWD := effectiveFileHookCWD(cwd, diskPath)
+		filePathArg := path
+		if effCWD != cwd && !filepath.IsAbs(path) {
+			filePathArg = diskPath
+		}
+		return fileReadExperienceLine(dir, effCWD, filePathArg, input.SessionID, used)
 	}
 	line := fileLineForSkipping(dir, cwd, input, used)
 	if strings.Contains(line, missingFileLocatedLabel) || strings.Contains(line, missingFileSiblingLabel) {

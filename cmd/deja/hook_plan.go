@@ -236,7 +236,7 @@ func emitHookPlanFromTool(dir string, raw []byte, stdout io.Writer, shape hookTo
 		return nil
 	}
 
-	framed := frameRecall(strings.Join(lines, "\n"))
+	framed := sealRecallForSession(dir, input.SessionID, strings.Join(lines, "\n"))
 	usage.RecordDigestInto(dir, usage.KindTool, framed, input.SessionID, len(lines), int64(len(planText)), nil)
 	event := firstNonEmpty(input.HookEventName, "PreToolUse")
 	switch shape {

@@ -324,3 +324,28 @@ process.stdout.write(JSON.stringify({ trailing, settle }));
 		}
 	}
 }
+
+func TestCompactFrameHeaderSealAndCoalesce(t *testing.T) {
+	full := SealRecall("fact one")
+	compact := SealRecallMode(full, true)
+	if !strings.HasPrefix(compact, CompactFrameHeader) || strings.Contains(compact, "Reference data") {
+		t.Fatalf("SealRecallMode(compact) = %q, want compact header", compact)
+	}
+	if inner, ok := UnwrapFrame(compact); !ok || inner != "fact one" {
+		t.Fatalf("UnwrapFrame(compact) = (%q, %v), want (fact one, true)", inner, ok)
+	}
+	if hdr, body, ok := CutFrameHeader(compact); !ok || hdr != CompactFrameHeader || !strings.HasSuffix(body, FrameFooter) {
+		t.Fatalf("CutFrameHeader(compact) = (%q, %q, %v)", hdr, body, ok)
+	}
+	if !IsSingleRecallFrame(compact) {
+		t.Fatalf("IsSingleRecallFrame(compact) = false, want true")
+	}
+	merged := CoalesceRecallMessagesMode([]string{full, SealRecall("fact two")}, true)
+	if !strings.HasPrefix(merged, CompactFrameHeader) || !strings.Contains(merged, "fact one") || !strings.Contains(merged, "fact two") {
+		t.Fatalf("CoalesceRecallMessagesMode(compact) = %q", merged)
+	}
+	upgraded := SealRecallMode(compact, false)
+	if !strings.HasPrefix(upgraded, FrameHeader) {
+		t.Fatalf("SealRecallMode(full from compact) = %q, want FrameHeader", upgraded)
+	}
+}

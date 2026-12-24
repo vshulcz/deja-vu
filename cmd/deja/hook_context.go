@@ -819,6 +819,7 @@ func runHookContextWith(dir string, stdin io.Reader, stdout io.Writer, plain, on
 		digest += "\n" + tip
 	}
 	digest = frameRecall(digest)
+	markSessionDisclaimerShownTx(seenTx, dir, input.SessionID, digest)
 	if line := manualIndexLine(dir); line != "" {
 		digest += "\n" + line
 	}
@@ -972,6 +973,7 @@ func hookContextWithoutDigest(seenTx *hookengine.SeenTx, dir string, stdout io.W
 	// stood here is what taught it to.
 	if env, from := environmentBlockFrom(dir, policy.ActivationAuto); env != "" {
 		out := frameRecall(env)
+		markSessionDisclaimerShownTx(seenTx, dir, sessionID, out)
 		// The block is about the machine and names no project, so without
 		// the projects behind its walls a forget of one of them could not
 		// reach the stored text (#2349).

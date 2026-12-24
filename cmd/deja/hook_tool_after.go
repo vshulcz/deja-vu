@@ -294,7 +294,7 @@ func runHookToolAfterMode(dir string, stdin io.Reader, stdout io.Writer, plain b
 	if line == "" {
 		return nil
 	}
-	payload := frameRecall(truncateToolLine(line, toolAfterMaxBytes))
+	payload := sealRecallForSession(dir, sessionID, truncateToolLine(line, toolAfterMaxBytes))
 	// The receiving session too: this is the repair delivered at the failure,
 	// the surface with the best evidence behind it, and it was the one that
 	// could not be followed (#1494 gave the per-prompt hook the same field).

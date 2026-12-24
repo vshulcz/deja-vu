@@ -605,7 +605,7 @@ func gooseStopFixPair(dir string, raw []byte, turn sources.GooseTurnState) strin
 		return ""
 	}
 	rememberInjectedIDs(dir, p.SessionID, token)
-	payload := frameRecall(truncateToolLine(line, toolAfterMaxBytes))
+	payload := sealRecallForSession(dir, p.SessionID, truncateToolLine(line, toolAfterMaxBytes))
 	usage.RecordDigestInto(dir, usage.KindTool, payload, p.SessionID, 1, 0, nil)
 	return payload
 }

@@ -259,3 +259,34 @@ func TestReadLiveTranscriptTailMessagesRejectsInvalidInputs(t *testing.T) {
 		}
 	}
 }
+
+func TestReadLiveTranscriptTailSkipsHeaderMessagesOnLargeFile(t *testing.T) {
+	tmp := isolateLiveTailEnv(t)
+	sid := "44444444-5555-4666-8777-888888888888"
+	path := filepath.Join(tmp, "claude", claudeProjectsDirName(), "-Users-alex-webapp", sid+".jsonl")
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	var b strings.Builder
+	b.WriteString(`{"type":"user","uuid":"u-head","sessionId":"` + sid + `","timestamp":"2026-11-23T09:00:00Z","message":{"role":"user","content":"OLD_HEADER_GOAL"}}` + "\n")
+	pad := strings.Repeat("x", 4096)
+	for i := range 80 {
+		fmt.Fprintf(&b, `{"type":"assistant","uuid":"a-%d","sessionId":"%s","timestamp":"2026-11-23T10:00:00Z","message":{"role":"assistant","content":%q}}`+"\n", i, sid, pad)
+	}
+	b.WriteString(`{"type":"user","uuid":"u-tail","sessionId":"` + sid + `","timestamp":"2026-11-23T12:00:00Z","message":{"role":"user","content":"NEW_TAIL_GOAL"}}` + "\n")
+	if err := os.WriteFile(path, []byte(b.String()), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	msgs, ok := ReadLiveTranscriptTailMessages("claude", path, sid)
+	if !ok || len(msgs) == 0 {
+		t.Fatalf("ReadLiveTranscriptTailMessages returned (%d msgs, %v), want non-empty tail", len(msgs), ok)
+	}
+	for _, m := range msgs {
+		if strings.Contains(m.Text, "OLD_HEADER_GOAL") {
+			t.Fatalf("header message leaked into live tail: %q", m.Text)
+		}
+	}
+	if msgs[len(msgs)-1].Text != "NEW_TAIL_GOAL" {
+		t.Fatalf("last tail message = %q, want NEW_TAIL_GOAL", msgs[len(msgs)-1].Text)
+	}
+}

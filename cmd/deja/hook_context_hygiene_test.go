@@ -868,7 +868,7 @@ func TestCaptureCompactionEpochResetWithTrailingSummary(t *testing.T) {
 }
 
 func TestMidSessionRefreshPrefersLiveTailGoalOverStaleCompaction(t *testing.T) {
-	t0 := time.Date(2026, 6, 4, 10, 0, 0, 0, time.UTC)
+	t0 := time.Now().UTC().Add(-30 * time.Minute)
 	staleGoal := "fix legacy tag parser in release workflow"
 	compRule := "never push tags without explicit confirmation"
 
@@ -1102,5 +1102,196 @@ func TestContextByIDKeepsFreshestConclusionsWithinMCPBudget(t *testing.T) {
 	}
 	if strings.Contains(framed, "digest trimmed to fit") {
 		t.Fatalf("contextByID overflowed into tail-chopped trim:\n%s", framed)
+	}
+}
+
+func TestMidSessionRefreshSuppressesCurrentPromptEchoAndStaleCompactionGoal(t *testing.T) {
+	t.Run("suppresses prompt echo without rules or fail streak", func(t *testing.T) {
+		dir := t.TempDir()
+		repo := filepath.Join(t.TempDir(), "webapp")
+		initTestGitRepo(t, repo)
+		sid := "sid-echo"
+		promptText := "глянь лучше как сейчас стал работать deja, покритикуй еще, что он плохо делает и мешает"
+		transcript := filepath.Join(t.TempDir(), sid+".jsonl")
+		pad := strings.Repeat("p", midSessionRefreshBytes)
+		line := fmt.Sprintf(`{"type":"user","sessionId":%q,"timestamp":"2026-06-04T10:30:00Z","cwd":%q,"message":{"role":"user","content":%q}}`, sid, filepath.ToSlash(repo), promptText) + "\n"
+		filler := fmt.Sprintf(`{"type":"assistant","sessionId":%q,"timestamp":"2026-06-04T10:31:00Z","message":{"role":"assistant","content":%q}}`, sid, pad) + "\n"
+		if err := os.WriteFile(transcript, []byte(line+filler), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if got, tok := maybeMidSessionRefreshForPrompt(dir, repo, sid, transcript, 0, promptText); got != "" || tok != "" {
+			t.Fatalf("expected prompt echo refresh to be suppressed, got (%q, %q)", got, tok)
+		}
+		// With fail streak >= threshold, refresh is still allowed.
+		if got, tok := maybeMidSessionRefreshForPrompt(dir, repo, sid, transcript, midSessionRefreshFailStreak, promptText); got == "" || tok == "" {
+			t.Fatalf("expected refresh during fail streak even when goal matches prompt")
+		}
+		// With an active standing rule, rules are kept and echoed goal is omitted.
+		appendLiveRuleWithRepo(filepath.Join(dir, "live_rules.jsonl"), sources.RepoEntry{
+			ID: "r1", Kind: "rule", Text: "always run unit tests before committing", Files: []string{"worker_test.go"}, Date: "2026-06-04", From: sid,
+		}, []string{"RunWorker"}, repo)
+		got, _ := maybeMidSessionRefreshForPrompt(dir, repo, sid, transcript, 0, promptText)
+		if !strings.Contains(got, "always run unit tests") {
+			t.Fatalf("expected rule refresh to fire, got %q", got)
+		}
+		if strings.Contains(got, "- Goal:") {
+			t.Fatalf("expected echoed prompt goal to be omitted alongside rules, got %q", got)
+		}
+	})
+
+	t.Run("drops stale compaction goal older than 6h while keeping rules", func(t *testing.T) {
+		dir := t.TempDir()
+		repo := filepath.Join(t.TempDir(), "webapp")
+		initTestGitRepo(t, repo)
+		sid := "sid-stale-comp"
+		oldTime := time.Now().UTC().Add(-8 * time.Hour)
+		if _, err := index.PutCompaction(dir, index.CompactionState{
+			SessionID:        sid,
+			Harness:          "claude",
+			Workspace:        compactionWorkspace(repo),
+			Project:          "webapp",
+			CapturedAt:       oldTime,
+			CompactedThrough: oldTime,
+			Revision:         1,
+			Data: model.CompactionContext{
+				Goal:  model.ContextFact{Text: "ancient finished goal from yesterday"},
+				Rules: []model.ContextFact{{Text: "keep migrations reversible"}},
+			},
+		}); err != nil {
+			t.Fatalf("PutCompaction: %v", err)
+		}
+		goal, rules, ok := lookupMidSessionCompaction(dir, repo, compactionWorkspace(repo), sid)
+		if !ok || goal != "" || len(rules) != 1 || rules[0] != "keep migrations reversible" {
+			t.Fatalf("lookupMidSessionCompaction(stale) = (%q, %#v, %v), want empty goal and 1 rule", goal, rules, ok)
+		}
+	})
+
+	t.Run("drops fallback goal on revision > 1 when objective is empty", func(t *testing.T) {
+		dir := t.TempDir()
+		repo := filepath.Join(t.TempDir(), "webapp")
+		initTestGitRepo(t, repo)
+		sid := "sid-rev2-comp"
+		fresh := time.Now().UTC().Add(-15 * time.Minute)
+		if _, err := index.PutCompaction(dir, index.CompactionState{
+			SessionID:        sid,
+			Harness:          "claude",
+			Workspace:        compactionWorkspace(repo),
+			Project:          "webapp",
+			SourceDigest:     "d1",
+			CapturedAt:       fresh.Add(-10 * time.Minute),
+			CompactedThrough: fresh.Add(-10 * time.Minute),
+			Data: model.CompactionContext{
+				Goal:  model.ContextFact{Text: "old opening goal"},
+				Rules: []model.ContextFact{{Text: "do not touch billing schemas"}},
+			},
+		}); err != nil {
+			t.Fatalf("PutCompaction(rev1): %v", err)
+		}
+		rev2, err := index.PutCompaction(dir, index.CompactionState{
+			SessionID:        sid,
+			Harness:          "claude",
+			Workspace:        compactionWorkspace(repo),
+			Project:          "webapp",
+			SourceDigest:     "d2",
+			CapturedAt:       fresh,
+			CompactedThrough: fresh,
+			Data: model.CompactionContext{
+				Goal:  model.ContextFact{Text: "old opening goal"},
+				Rules: []model.ContextFact{{Text: "do not touch billing schemas"}},
+			},
+		})
+		if err != nil {
+			t.Fatalf("PutCompaction(rev2): %v", err)
+		}
+		if rev2.Revision != 2 {
+			t.Fatalf("PutCompaction(rev2) Revision = %d, want 2", rev2.Revision)
+		}
+		goal, rules, ok := lookupMidSessionCompaction(dir, repo, compactionWorkspace(repo), sid)
+		if !ok || goal != "" || len(rules) != 1 {
+			t.Fatalf("lookupMidSessionCompaction(rev2 no objective) = (%q, %#v, %v), want empty goal and 1 rule", goal, rules, ok)
+		}
+	})
+}
+
+func TestPromptTaskTargetsSilentOnConversationalAndForeignToolCritique(t *testing.T) {
+	dir := t.TempDir()
+	repo := filepath.Join(t.TempDir(), "webapp")
+	initTestGitRepo(t, repo)
+	files := map[string]string{
+		"ui/status_test.js": "export function checkStatus() {}\n",
+		"worker.go":         "package webapp\nfunc RunWorker() {}\n",
+		"notifier.go":       "package webapp\nfunc NotifyDigest() {}\n",
+	}
+	for rel, body := range files {
+		full := filepath.Join(repo, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, asked := range []string{
+		"глянь лучше как сейчас стал работать deja, покритикуй еще, что он плохо делает и мешает и как улучшить еще",
+		"critique how claude and codex behave today, what is noisy and annoying",
+	} {
+		if line, _ := promptTaskTargetsLine(dir, repo, asked, nil, nil); line != "" {
+			t.Fatalf("promptTaskTargetsLine(%q) = %q, want empty", asked, line)
+		}
+	}
+	// Concrete symbol anchor still localizes.
+	if line, _ := promptTaskTargetsLine(dir, repo, "покритикуй NotifyDigest", nil, nil); !strings.Contains(line, "notifier.go") {
+		t.Fatalf("expected promptTaskTargetsLine to localize notifier.go for NotifyDigest, got %q", line)
+	}
+}
+
+func TestSessionRecallDisclaimerEmittedOnceAndResetOnCompaction(t *testing.T) {
+	dir := t.TempDir()
+	sid := "sess-disclaimer"
+	first := sealRecallForSession(dir, sid, "likely target: pkg/router.go")
+	if !strings.HasPrefix(first, recallFrameHeader) {
+		t.Fatalf("1st emission must carry full FrameHeader, got %q", first)
+	}
+	second := sealRecallForSession(dir, sid, "Active constraints refresh:\n- Rule: keep tests fast")
+	if !strings.HasPrefix(second, recallCompactFrameHeader) || strings.Contains(second, "Reference data") {
+		t.Fatalf("2nd emission must carry compact header without disclaimer, got %q", second)
+	}
+	// A later block carrying a User said (this project) rule upgrades once to RuleFrameHeader.
+	ruleBlock := sealRecallForSession(dir, sid, "User said (this project): run go test -race")
+	if !strings.HasPrefix(ruleBlock, recallRuleFrameHeader) {
+		t.Fatalf("first user-rule emission must carry RuleFrameHeader, got %q", ruleBlock)
+	}
+	ruleAgain := sealRecallForSession(dir, sid, "User said (this project): run go vet")
+	if !strings.HasPrefix(ruleAgain, recallCompactFrameHeader) || strings.Contains(ruleAgain, "Reference data") {
+		t.Fatalf("subsequent user-rule emission must use compact header, got %q", ruleAgain)
+	}
+	// Full compaction recovery frame always emits the full disclaimer.
+	recovery := frameRecall("Compaction recovery packet")
+	if !strings.HasPrefix(recovery, recallFrameHeader) {
+		t.Fatalf("compaction recovery must carry full FrameHeader, got %q", recovery)
+	}
+	// Subsequent emission after compaction resumes compact mode.
+	after := sealRecallForSession(dir, sid, "post-compaction whisper")
+	if !strings.HasPrefix(after, recallCompactFrameHeader) || strings.Contains(after, "Reference data") {
+		t.Fatalf("post-compaction whisper must use compact header, got %q", after)
+	}
+	markSessionLive(dir, sid)
+	mcpFollowUp := sealRecallForMCP(dir, frameRecall("mcp follow-up"))
+	if !strings.HasPrefix(mcpFollowUp, recallCompactFrameHeader) || strings.Contains(mcpFollowUp, "Reference data") {
+		t.Fatalf("MCP follow-up for live session must use compact header, got %q", mcpFollowUp)
+	}
+	hooklessDir := t.TempDir()
+	withMCPClientSession(newMCPClientSession("mcp:hookless-test"), func() {
+		m1 := sealRecallForMCP(hooklessDir, frameRecall("hookless first"))
+		if !strings.HasPrefix(m1, recallFrameHeader) {
+			t.Fatalf("1st hookless MCP frame must carry FrameHeader, got %q", m1)
+		}
+		m2 := sealRecallForMCP(hooklessDir, frameRecall("hookless second"))
+		if !strings.HasPrefix(m2, recallCompactFrameHeader) || strings.Contains(m2, "Reference data") {
+			t.Fatalf("2nd hookless MCP frame must compact without disclaimer, got %q", m2)
+		}
+	})
+	if _, err := os.Stat(hookseenPath(hooklessDir)); !os.IsNotExist(err) {
+		t.Fatalf("hookless MCP disclaimer tracking must not create .hookseen, stat err = %v", err)
 	}
 }

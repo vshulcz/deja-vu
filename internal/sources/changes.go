@@ -501,19 +501,23 @@ func absPath(p string) bool {
 // an earlier edit put in is folded into that earlier one, so each change reads
 // from the code as it was to the code as the session left it, and files the
 // agent wrote for itself — a reproduction script, a debug print, its own
-// notes — are left out. Changes to tests come after the change they test.
+// notes — are left out. Non-test changes appear newest-first, followed by test
+// changes ordered newest-first.
 func FinalChanges(cs []Change) []Change {
 	var kept []Change
-	for _, c := range cs {
+	var keptOrd []int
+	for idx, c := range cs {
 		if c.Reverted {
 			n := 0
-			for _, k := range kept {
+			for i, k := range kept {
 				if k.Path != c.Path {
 					kept[n] = k
+					keptOrd[n] = keptOrd[i]
 					n++
 				}
 			}
 			kept = kept[:n]
+			keptOrd = keptOrd[:n]
 			continue
 		}
 		if scratchFile(c, cs) {
@@ -526,23 +530,50 @@ func FinalChanges(cs []Change) []Change {
 				if c.TestFailed {
 					kept[i].TestFailed = true
 				}
+				keptOrd[i] = idx
 				folded = true
 				break
 			}
 		}
 		if !folded {
 			kept = append(kept, c)
+			keptOrd = append(keptOrd, idx)
 		}
 	}
-	var code, tests []Change
-	for _, c := range kept {
+	type orderedChange struct {
+		c   Change
+		ord int
+	}
+	var code, tests []orderedChange
+	for i, c := range kept {
+		item := orderedChange{c: c, ord: keptOrd[i]}
 		if testPath(c.Path) {
-			tests = append(tests, c)
+			tests = append(tests, item)
 		} else {
-			code = append(code, c)
+			code = append(code, item)
 		}
 	}
-	return append(code, tests...)
+	sortNewest := func(items []orderedChange) {
+		for i := 1; i < len(items); i++ {
+			cur := items[i]
+			j := i - 1
+			for j >= 0 && items[j].ord < cur.ord {
+				items[j+1] = items[j]
+				j--
+			}
+			items[j+1] = cur
+		}
+	}
+	sortNewest(code)
+	sortNewest(tests)
+	out := make([]Change, 0, len(code)+len(tests))
+	for _, item := range code {
+		out = append(out, item.c)
+	}
+	for _, item := range tests {
+		out = append(out, item.c)
+	}
+	return out
 }
 
 // scratchFile is a file the session created to try something out rather than

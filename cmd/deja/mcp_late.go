@@ -73,7 +73,7 @@ func withLateAnswers(view mcpserver.LateView, key string, result any) any {
 // frame, so a cut to fit closes the frame rather than running through it.
 func mcpPageParts(page string) []string {
 	at := -1
-	for _, h := range []string{recallRuleFrameHeader, recallFrameHeader} {
+	for _, h := range []string{recallRuleFrameHeader, recallFrameHeader, recallCompactFrameHeader} {
 		if i := strings.Index(page, h); i >= 0 && (at < 0 || i < at) {
 			at = i
 		}

@@ -174,6 +174,9 @@ var conversationalHistStopWords = map[string]bool{
 	"твой": true, "ваш": true, "свой": true,
 	"эту": true, "этой": true, "этим": true, "эти": true,
 	"всё": true, "все": true, "всех": true, "всем": true,
+	"глянь": true, "глянуть": true, "покритикуй": true, "критика": true, "критику": true,
+	"плохо": true, "хорошо": true, "мешает": true, "мешают": true, "мешать": true,
+	"стал": true, "стало": true, "стала": true, "стали": true,
 }
 
 var conversationalHistPrefixes = []string{
@@ -184,6 +187,16 @@ var conversationalHistPrefixes = []string{
 	"поним", "начал", "изуч", "умн", "магич", "активн", "развив", "тем",
 	"верн", "провер", "тест", "модул", "шаг", "подход", "будем", "будет",
 	"даль", "лучш", "обсуд", "хорош", "понял", "отличн", "критик", "проработ",
+	"покритик", "посмотр", "глян", "меша",
+}
+
+var foreignCodingToolNames = map[string]bool{
+	"deja": true, "dejavu": true, "claude": true, "codex": true, "cursor": true,
+	"windsurf": true, "aider": true, "copilot": true, "gemini": true, "opencode": true,
+	"goose": true, "cline": true, "roo": true, "kilo": true, "amp": true, "warp": true,
+	"kiro": true, "qoder": true, "trae": true, "hermes": true, "junie": true,
+	"crush": true, "grok": true, "antigravity": true, "openclaw": true, "codewhale": true,
+	"mcp": true,
 }
 
 var metaPlanningENWords = map[string]bool{
@@ -210,6 +223,7 @@ var metaPlanningENWords = map[string]bool{
 	"proceeding": true, "hello": true, "hey": true, "great": true,
 	"cool": true, "done": true, "everything": true, "something": true,
 	"anything": true, "nothing": true, "here": true, "today": true, "ready": true,
+	"critique": true, "critiquing": true, "feedback": true, "noisy": true, "annoying": true,
 }
 
 var cjkMetaReplacer = strings.NewReplacer(
@@ -368,7 +382,7 @@ func extractHistoricalQueryTerms(asked string, projSelf map[string]bool) []strin
 		if rCount < 3 || (rCount == 3 && !isThreeCharASCIIToken(t)) {
 			return
 		}
-		if localizeStopWords[t] || commonThreeLetterStopWords[t] || workflowMetaWords[t] || isConversationalHistStop(t) || projSelf[t] || search.IsHexHashLike(t) || seen[t] {
+		if localizeStopWords[t] || commonThreeLetterStopWords[t] || workflowMetaWords[t] || metaPlanningENWords[t] || isConversationalHistStop(t) || projSelf[t] || (foreignCodingToolNames[t] && !projSelf[t]) || search.IsHexHashLike(t) || seen[t] {
 			return
 		}
 		allDigits := true

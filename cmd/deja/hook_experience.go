@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 	"unicode/utf8"
 
 	"github.com/vshulcz/deja-vu/internal/atomicfile"
@@ -227,7 +228,7 @@ func formatExperienceRadarBlock(items []index.ExperienceItem, excludeIDs ...stri
 	b.WriteString(header)
 	added := 0
 	for _, it := range items {
-		if experienceItemExcluded(it, excludeIDs) {
+		if experienceItemExcluded(it, excludeIDs) || isWeakSingleSessionAbandoned(it) {
 			continue
 		}
 		if it.Kind != index.ExperienceConcept && it.Sessions < 2 && len(it.Files) == 0 && len(it.Symbols) == 0 && it.Replacement == "" {
@@ -313,8 +314,18 @@ func promptExperienceAdvisories(dir, cwd, sessionID, asked string, readOnly bool
 	if len(items) == 0 {
 		return nil
 	}
+	filteredItems := make([]index.ExperienceItem, 0, len(items))
+	for _, it := range items {
+		if isWeakSingleSessionAbandoned(it) {
+			continue
+		}
+		filteredItems = append(filteredItems, it)
+	}
+	if len(filteredItems) == 0 {
+		return nil
+	}
 	queryFiles, _ := extractLiveRulePathsAndSymbols(cwd, asked)
-	matches := index.MatchExperience(items, index.ExperienceQuery{
+	matches := index.MatchExperience(filteredItems, index.ExperienceQuery{
 		Text:           asked,
 		FilePaths:      queryFiles,
 		AllowFileMatch: true,
@@ -475,7 +486,7 @@ func commandExperienceLookup(dir, cwd, cmd, self string, used func(string) bool)
 	if len(items) == 0 {
 		return "", false
 	}
-	actionable := experienceActionableItems(items)
+	actionable := filterStrongActionableExperience(items)
 	if len(actionable) == 0 {
 		return "", false
 	}
@@ -570,6 +581,7 @@ func dropCommandFilterArgs(tokens []string) []string {
 var structuredFilterValueFlags = map[string]bool{
 	"--jq": true, "-q": true, "--json": true, "--format": true, "--template": true, "--go-template": true,
 	"--query": true, "--filter": true, "--jsonpath": true, "--columns": true, "--fields": true,
+	"-run": true, "--run": true, "-bench": true, "--bench": true, "-k": true,
 }
 
 func isStructuredFilterValueFlag(flag string) bool {
@@ -605,16 +617,31 @@ func editExperienceLine(dir, cwd, path, oldText, newText, selfID string, used fu
 	if dir == "" || cwd == "" || strings.TrimSpace(newText) == "" || oldText == newText || !planIndexReady(dir) {
 		return ""
 	}
-	items := experienceItemsForCWD(dir, cwd, policy.Load(), true)
+	diskPath := path
+	if !filepath.IsAbs(diskPath) && strings.TrimSpace(path) != "" {
+		diskPath = filepath.Join(cwd, diskPath)
+	}
+	effCWD := effectiveFileHookCWD(cwd, diskPath)
+	filePathArg := path
+	if effCWD != cwd && !filepath.IsAbs(path) {
+		filePathArg = diskPath
+	}
+	items := experienceItemsForCWD(dir, effCWD, policy.Load(), true)
 	if len(items) == 0 {
 		return ""
 	}
-	abandoned := filterAbandonedExperience(items)
+	abandoned := make([]index.ExperienceItem, 0, len(items))
+	for _, it := range filterAbandonedExperience(items) {
+		if isStaleSingleSessionAbandoned(it) {
+			continue
+		}
+		abandoned = append(abandoned, it)
+	}
 	if len(abandoned) == 0 {
 		return ""
 	}
 	matches := index.MatchExperience(abandoned, index.ExperienceQuery{
-		FilePath:  path,
+		FilePath:  filePathArg,
 		AddedText: newText,
 		ExcludeID: selfID,
 		Limit:     4,
@@ -659,6 +686,40 @@ func experienceActionableItems(items []index.ExperienceItem) []index.ExperienceI
 		}
 	}
 	return out
+}
+
+func isWeakSingleSessionAbandoned(it index.ExperienceItem) bool {
+	return it.Kind == index.ExperienceAbandoned && it.Sessions < 2 && strings.TrimSpace(it.Replacement) == ""
+}
+
+func isStaleSingleSessionAbandoned(it index.ExperienceItem) bool {
+	return isWeakSingleSessionAbandoned(it) && !it.Updated.IsZero() && time.Since(it.Updated) > 14*24*time.Hour
+}
+
+func filterStrongActionableExperience(items []index.ExperienceItem) []index.ExperienceItem {
+	var out []index.ExperienceItem
+	for _, it := range experienceActionableItems(items) {
+		if isWeakSingleSessionAbandoned(it) {
+			continue
+		}
+		out = append(out, it)
+	}
+	return out
+}
+
+func effectiveFileHookCWD(cwd, filePath string) string {
+	filePath = strings.TrimSpace(filePath)
+	if filePath == "" {
+		return cwd
+	}
+	diskPath := filePath
+	if !filepath.IsAbs(diskPath) && cwd != "" {
+		diskPath = filepath.Join(cwd, diskPath)
+	}
+	if root := sources.RepoRoot(filepath.Dir(diskPath)); root != "" {
+		return root
+	}
+	return cwd
 }
 
 // isHubManifestPath reports whether p is a dependency/build/doc hub manifest
@@ -757,22 +818,32 @@ func fileExperienceLineFor(dir, cwd, path, oldText, newText, sessionID string, s
 	if sources.IsAgentScratchPath(slash) || isHubManifestPath(slash) {
 		return ""
 	}
+	diskPath := path
+	if !filepath.IsAbs(diskPath) {
+		diskPath = filepath.Join(cwd, diskPath)
+	}
 	if !settledOnly {
-		diskPath := path
-		if !filepath.IsAbs(diskPath) {
-			diskPath = filepath.Join(cwd, diskPath)
-		}
 		fi, err := os.Stat(diskPath)
 		if err != nil || fi.IsDir() || !fi.Mode().IsRegular() {
 			return ""
 		}
 	}
-	all := experienceItemsForCWD(dir, cwd, policy.Load(), true)
+	effCWD := effectiveFileHookCWD(cwd, diskPath)
+	filePathArg := path
+	if effCWD != cwd && !filepath.IsAbs(path) {
+		filePathArg = diskPath
+	}
+	all := experienceItemsForCWD(dir, effCWD, policy.Load(), true)
 	var items []index.ExperienceItem
 	if settledOnly {
 		items = filterSettledExperience(all)
 	} else {
-		items = experienceActionableItems(all)
+		for _, it := range experienceActionableItems(all) {
+			if isStaleSingleSessionAbandoned(it) {
+				continue
+			}
+			items = append(items, it)
+		}
 	}
 	if len(items) == 0 {
 		return ""
@@ -784,7 +855,7 @@ func fileExperienceLineFor(dir, cwd, path, oldText, newText, sessionID string, s
 		limit = 4
 	}
 	matches := index.MatchExperience(items, index.ExperienceQuery{
-		FilePath:       path,
+		FilePath:       filePathArg,
 		AllowFileMatch: true,
 		AddedText:      addedText,
 		ExcludeID:      sessionID,
@@ -794,7 +865,7 @@ func fileExperienceLineFor(dir, cwd, path, oldText, newText, sessionID string, s
 		filtered := matches[:0]
 		for _, it := range matches {
 			fileLinked := len(index.MatchExperience([]index.ExperienceItem{it}, index.ExperienceQuery{
-				FilePath:       path,
+				FilePath:       filePathArg,
 				AllowFileMatch: true,
 				Limit:          1,
 			})) > 0
@@ -1019,17 +1090,29 @@ func searchOutputExperienceLine(dir, cwd, queryText, out, sessionID string) stri
 	if len(paths) == 0 && qText == "" {
 		return ""
 	}
-	actionable := experienceActionableItems(experienceItemsForCWD(dir, cwd, policy.Load(), true))
+	actionable := filterStrongActionableExperience(experienceItemsForCWD(dir, cwd, policy.Load(), true))
 	if len(actionable) == 0 {
 		return ""
 	}
-	matches := index.MatchExperience(actionable, index.ExperienceQuery{
-		Text:           qText,
-		FilePaths:      paths,
-		AllowFileMatch: len(paths) > 0 && len(paths) <= 12,
-		ExcludeID:      sessionID,
-		Limit:          3,
-	})
+	var matches []index.ExperienceItem
+	if qText != "" {
+		matches = index.MatchExperience(actionable, index.ExperienceQuery{
+			Text:           qText,
+			AllowFileMatch: false,
+			ExcludeID:      sessionID,
+			Limit:          3,
+		})
+	}
+	if len(matches) == 0 && len(paths) > 0 && len(paths) <= 12 {
+		if settled := filterSettledExperience(actionable); len(settled) > 0 {
+			matches = index.MatchExperience(settled, index.ExperienceQuery{
+				FilePaths:      paths,
+				AllowFileMatch: true,
+				ExcludeID:      sessionID,
+				Limit:          3,
+			})
+		}
+	}
 	return claimActionableExperienceCard(dir, sessionID, matches, nil, true)
 }
 

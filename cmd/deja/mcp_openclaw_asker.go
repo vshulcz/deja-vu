@@ -44,6 +44,10 @@ type mcpClientSession struct {
 	cwd         string
 	authed      bool
 	teamAlert   mcpTeamAlertState
+
+	disclaimerDir       string
+	disclaimerShown     bool
+	ruleDisclaimerShown bool
 }
 
 func newMCPClientSession(connID string) *mcpClientSession {
@@ -51,6 +55,32 @@ func newMCPClientSession(connID string) *mcpClientSession {
 		connID = newMCPConn()
 	}
 	return &mcpClientSession{connID: connID}
+}
+
+func (s *mcpClientSession) claimCompactDisclaimer(dir string, hasRule bool) bool {
+	if s == nil || dir == "" {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.disclaimerDir != dir {
+		s.disclaimerDir = dir
+		s.disclaimerShown = false
+		s.ruleDisclaimerShown = false
+	}
+	if hasRule {
+		if s.ruleDisclaimerShown {
+			return true
+		}
+		s.disclaimerShown = true
+		s.ruleDisclaimerShown = true
+		return false
+	}
+	if s.disclaimerShown {
+		return true
+	}
+	s.disclaimerShown = true
+	return false
 }
 
 func (s *mcpClientSession) connIDValue() string {

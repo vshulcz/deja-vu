@@ -218,7 +218,7 @@ func emitCommittedNudgeOnly(
 		seenTx.RecordIDs(sessionID, freshToks...)
 	}
 	releaseSeenLock()
-	return emitNudgeOnly(stdout, plain, nudge)
+	return emitNudgeOnlyForSession(dir, sessionID, stdout, plain, nudge)
 }
 
 func dropLiveTestRecipeSuffix(s string) string {
@@ -607,10 +607,14 @@ func nudgeDue(dir string) bool {
 // emitNudgeOnly writes the nudge when there is no recall to carry it. It
 // returns nil either way: this hook's miss contract is silence.
 func emitNudgeOnly(stdout io.Writer, plain bool, nudge string) error {
+	return emitNudgeOnlyForSession("", "", stdout, plain, nudge)
+}
+
+func emitNudgeOnlyForSession(dir, sessionID string, stdout io.Writer, plain bool, nudge string) error {
 	if strings.TrimSpace(nudge) == "" {
 		return nil
 	}
-	out := frameCoalescedRecall(nudge)
+	out := frameCoalescedRecallForSession(dir, sessionID, nudge)
 	if plain {
 		fmt.Fprintln(stdout, out)
 		return nil

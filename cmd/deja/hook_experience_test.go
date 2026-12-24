@@ -1466,6 +1466,17 @@ func TestAntigravitySearchWhisperAndDedupe(t *testing.T) {
 	if strings.Contains(gotE, "[experience]") {
 		t.Fatalf("failed search command unexpectedly emitted experience card: %q", gotE)
 	}
+
+	// f) Unrelated read-only rg touching src/cache.rs must not emit incidental abandoned card.
+	trF := writeTranscript("agy-rg-unrelated.jsonl", []string{
+		`{"type":"USER_INPUT","created_at":"2026-10-15T10:04:00Z","content":"<USER_REQUEST>\ncheck headings\n</USER_REQUEST>"}`,
+		`{"type":"PLANNER_RESPONSE","created_at":"2026-10-15T10:04:05Z","content":"Searching headings","tool_calls":[{"name":"run_command","args":{"CommandLine":"rg -n \"what it changed|likely target:\" src/"}}]}`,
+		`{"type":"GENERIC","created_at":"2026-10-15T10:04:06Z","content":"The command exited with code 0.\nCommand output:\nsrc/cache.rs:4:let cap = 32;\n"}`,
+	})
+	gotF := invoke("agy-conv-unrelated", trF)
+	if strings.Contains(strings.ToLower(gotF), "[experience] abandoned") {
+		t.Fatalf("unrelated rg unexpectedly emitted abandoned experience card: %q", gotF)
+	}
 }
 
 func TestMidTurnExperienceDeliveryPrecision(t *testing.T) {
@@ -1935,5 +1946,80 @@ func TestSessionStartRecallRadarDoesNotLeakSameBasenameProject(t *testing.T) {
 				t.Errorf("SessionStart for %s leaked foreign concept %q from acme/api (#2333):\n%s", tc.cwd, tc.wantAbsent, radar)
 			}
 		})
+	}
+}
+
+func TestSearchWhisperIgnoresIncidentalAbandonedAndMultiRepoFileRoot(t *testing.T) {
+	tmp := hermeticEnv(t)
+	parent := filepath.Join(tmp, "Users", "alex")
+	appA := filepath.Join(parent, "webapp")
+	appB := filepath.Join(parent, "billing-api")
+	for _, repo := range []string{appA, appB} {
+		if err := os.MkdirAll(filepath.Join(repo, ".git"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.MkdirAll(filepath.Join(repo, "pkg"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fileA := filepath.Join(appA, "pkg", "router.go")
+	fileB := filepath.Join(appB, "pkg", "ledger.go")
+	for _, f := range []string{fileA, fileB} {
+		if err := os.WriteFile(f, []byte("package pkg\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := effectiveFileHookCWD(parent, fileA); got != appA {
+		t.Fatalf("effectiveFileHookCWD(parent, fileA) = %q, want %q", got, appA)
+	}
+	if got := effectiveFileHookCWD(parent, filepath.Join("billing-api", "pkg", "ledger.go")); got != appB {
+		t.Fatalf("effectiveFileHookCWD(parent, rel fileB) = %q, want %q", got, appB)
+	}
+
+	if !isWeakSingleSessionAbandoned(index.ExperienceItem{Kind: index.ExperienceAbandoned, Subject: "old_flag", Sessions: 1}) {
+		t.Fatalf("single-session abandoned without replacement should be classified weak")
+	}
+	if isWeakSingleSessionAbandoned(index.ExperienceItem{Kind: index.ExperienceAbandoned, Subject: "old_flag", Sessions: 2}) {
+		t.Fatalf("multi-session abandoned should not be classified weak")
+	}
+	if isWeakSingleSessionAbandoned(index.ExperienceItem{Kind: index.ExperienceAbandoned, Subject: "old_flag", Sessions: 1, Replacement: "new_flag"}) {
+		t.Fatalf("abandoned with replacement should not be classified weak")
+	}
+	if !isStaleSingleSessionAbandoned(index.ExperienceItem{Kind: index.ExperienceAbandoned, Subject: "old_flag", Sessions: 1, Updated: time.Now().Add(-15 * 24 * time.Hour)}) {
+		t.Fatalf("15d-old single-session abandoned without replacement should be stale")
+	}
+	if isStaleSingleSessionAbandoned(index.ExperienceItem{Kind: index.ExperienceAbandoned, Subject: "old_flag", Sessions: 1, Updated: time.Now().Add(-2 * 24 * time.Hour)}) {
+		t.Fatalf("2d-old single-session abandoned should not be stale")
+	}
+
+	weak := index.ExperienceItem{Kind: index.ExperienceAbandoned, Subject: "incidental_flag", Sessions: 1, Files: []string{"pkg/router.go"}, ShortID: "s1"}
+	strong := index.ExperienceItem{Kind: index.ExperienceSettled, Subject: "retry_policy", Sessions: 2, Files: []string{"pkg/router.go"}, ShortID: "s2"}
+	radar := formatExperienceRadarBlock([]index.ExperienceItem{weak, strong})
+	if strings.Contains(radar, "incidental_flag") || !strings.Contains(radar, "retry_policy") {
+		t.Fatalf("formatExperienceRadarBlock = %q; want strong settled only", radar)
+	}
+	if got := filterStrongActionableExperience([]index.ExperienceItem{weak, strong}); len(got) != 1 || got[0].Subject != "retry_policy" {
+		t.Fatalf("filterStrongActionableExperience = %#v, want [retry_policy]", got)
+	}
+	gotCmd := extractActionableCommandText("go test -run TestRetryPolicy ./pkg/...")
+	if strings.Contains(gotCmd, "TestRetryPolicy") {
+		t.Fatalf("extractActionableCommandText leaked -run filter arg: %q", gotCmd)
+	}
+
+	// Verify searchOutputExperienceLine does not surface an incidental abandoned
+	// entry linked only by file path when searching a different symbol.
+	claudeRoot := filepath.Join(tmp, "claude")
+	t.Setenv("DEJA_CLAUDE_ROOT", claudeRoot)
+	now := time.Now().UTC()
+	writeClaudeFixture(t, filepath.Join(benchClaudeFolder(claudeRoot, appA), "exp-search-weak.jsonl"), "exp-search-weak", []string{
+		`{"type":"user","sessionId":"exp-search-weak","cwd":` + testJSONQuote(t, appA) + `,"timestamp":` + testJSONQuote(t, now.Add(-2*time.Hour).Format(time.RFC3339)) + `,"message":{"role":"user","content":"try legacy_retry_flag in pkg/router.go"}}`,
+		`{"type":"assistant","sessionId":"exp-search-weak","cwd":` + testJSONQuote(t, appA) + `,"timestamp":` + testJSONQuote(t, now.Add(-2*time.Hour+time.Minute).Format(time.RFC3339)) + `,"message":{"role":"assistant","content":[{"type":"text","text":"Reverted legacy_retry_flag because it broke timeout handling in pkg/router.go."}]}}`,
+	})
+	idxDir := os.Getenv("DEJA_INDEX_DIR")
+	if err := index.Ensure(idxDir, "", true, &bytes.Buffer{}); err != nil {
+		t.Fatalf("index.Ensure: %v", err)
+	}
+	if line := searchOutputExperienceLine(idxDir, appA, "RouterHealth", "pkg/router.go:1:func RouterHealth()", "caller-sess"); line != "" {
+		t.Fatalf("searchOutputExperienceLine unexpectedly surfaced weak abandoned card: %q", line)
 	}
 }

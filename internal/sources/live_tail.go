@@ -73,6 +73,7 @@ func readLiveTailFile(expectedHarness, path, sessionID string) ([]model.Message,
 	}
 
 	var header, tail []byte
+	var tailOffset int64
 	if size <= LiveTranscriptTailBytes {
 		all, readErr := io.ReadAll(io.LimitReader(f, LiveTranscriptTailBytes))
 		if readErr != nil || len(all) == 0 {
@@ -84,7 +85,7 @@ func readLiveTailFile(expectedHarness, path, sessionID string) ([]model.Message,
 		if err != nil {
 			return nil, false
 		}
-		tailOffset := size - LiveTranscriptTailBytes
+		tailOffset = size - LiveTranscriptTailBytes
 		tailBuf := make([]byte, LiveTranscriptTailBytes)
 		n, readErr := f.ReadAt(tailBuf, tailOffset)
 		if readErr != nil && !errors.Is(readErr, io.EOF) {
@@ -134,6 +135,20 @@ func readLiveTailFile(expectedHarness, path, sessionID string) ([]model.Message,
 	}
 	if sessionID != "" && sess.ID != sessionID {
 		return nil, false
+	}
+	if len(header) > 0 && tailOffset > int64(len(header)) {
+		if headSess, headErr := parseCompactionSession(path, detected, "", header); headErr == nil && len(headSess.Messages) > 0 && len(headSess.Messages) <= len(sess.Messages) {
+			matchPrefix := true
+			for i := range headSess.Messages {
+				if sess.Messages[i].Role != headSess.Messages[i].Role {
+					matchPrefix = false
+					break
+				}
+			}
+			if matchPrefix {
+				sess.Messages = sess.Messages[len(headSess.Messages):]
+			}
+		}
 	}
 
 	msgs := make([]model.Message, 0, len(sess.Messages))
