@@ -13,6 +13,8 @@ Relais entre agents &middot; synchronisation SSH chiffrée entre machines &middo
 <!-- lang-switcher:end -->
 
 <!-- badges:start -->
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-vshulcz-deja-vu-2851245e/badge.svg)](https://www.tensorblock.co/mcp/servers/github-vshulcz-deja-vu-2851245e)
+
 <p align="center">
   <a href="https://trendshift.io/repositories/83640" target="_blank"><img src="https://trendshift.io/api/badge/trendshift/repositories/83640/daily?language=Go" alt="vshulcz/deja-vu — #1 Go Repository Of The Day on Trendshift" width="250" height="55"></a>
 </p>
