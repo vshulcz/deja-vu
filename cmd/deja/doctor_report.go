@@ -510,7 +510,7 @@ func doctorStoreChecks() []doctorStoreCheck {
 		{"mimo", []string{sources.MimoDB()}, func() []string { return presentDoctorFile(sources.MimoDB()) }, doctorProbeMimo},
 		{"teleagent", []string{sources.TeleAgentDataDir()}, sources.TeleAgentSessionFiles, doctorProbeTeleagent},
 		{"omnigent", []string{sources.OmnigentDB()}, func() []string { return presentDoctorFile(sources.OmnigentDB()) }, sources.ParseOmnigentDB},
-		{"orca", []string{sources.OrcaDB()}, func() []string { return presentDoctorFile(sources.OrcaDB()) }, sources.ParseOrcaDB},
+		{"orca", sources.OrcaDBPaths(), sources.OrcaFiles, sources.ParseOrcaDB},
 		{"zenflow", []string{sources.ZenflowDB()}, func() []string { return presentDoctorFile(sources.ZenflowDB()) }, sources.ParseZenflowDB},
 		{"deja", []string{sources.NotesFile()}, func() []string { return presentDoctorFile(sources.NotesFile()) }, sources.ParseNotesFile},
 	}

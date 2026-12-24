@@ -1034,12 +1034,13 @@ func harnessTable() []Harness { //nolint:funlen // one entry per supported harne
 			}},
 		},
 		{
-			// Orca: unified agent session journal in agent-session-journal.db.
+			// Orca: unified agent session journal in agent-session-domain.db
+			// (or legacy agent-session-journal.db).
 			Name: "orca", Load: LoadOrca, Files: OrcaFiles,
 			Kinds: []FileKind{{
 				Name:      "orca",
 				dbBacked:  true,
-				Match:     func(p string) bool { return p == OrcaDB() },
+				Match:     orcaDBMatch,
 				Parse:     dbParse(ParseOrcaDB, ParseOrcaDBSince),
 				ParseFrom: dbParseFrom(ParseOrcaDB, ParseOrcaDBSince),
 			}},

@@ -90,7 +90,7 @@ func stampDatabaseStores(files map[string]FileState, sessions map[string]Session
 	setStoreLastUpdated(files, sessions, "devin", sources.DevinSessionsDB())
 	setStoreLastUpdated(files, sessions, "devin", sources.DevinLegacySessionsDB())
 	setStoreLastUpdated(files, sessions, "omnigent", sources.OmnigentDB())
-	setStoreLastUpdated(files, sessions, "orca", sources.OrcaDB())
+	stampAll("orca", sources.OrcaDBPaths())
 	setStoreLastUpdated(files, sessions, "zenflow", sources.ZenflowDB())
 }
 

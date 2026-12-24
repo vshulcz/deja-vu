@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -16,23 +17,30 @@ import (
 )
 
 // Orca (github.com/stablyai/orca) is an Electron agent orchestrator that
-// persists its unified session journal in a SQLite database named
-// `agent-session-journal.db` under Electron's `userData` directory
-// (`packages/SqliteDatabaseHost/src/journal-database-schema.ts`,
-// `packages/Shared/src/agent-session-record.ts`,
-// `packages/Shared/src/agent-journal-schemas.ts`).
+// persists its unified session journal in a SQLite database under Electron's
+// `userData` directory. Current builds write `agent-session-domain.db`:
 //
-//	agent_session_records(session_id TEXT PRIMARY KEY, record_json TEXT NOT NULL)
-//	journal_sessions(session_id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, epoch TEXT NOT NULL)
-//	journal_rows(session_id TEXT NOT NULL, epoch TEXT NOT NULL, seq INTEGER NOT NULL,
-//	             ts INTEGER NOT NULL, row_json TEXT NOT NULL,
-//	             PRIMARY KEY (session_id, epoch, seq))
+//	agent_session_records(session_id TEXT PRIMARY KEY, record_json TEXT NOT NULL,
+//	                      adopted_native_id TEXT GENERATED ...)
+//	agent_session_store_meta(key TEXT PRIMARY KEY, value TEXT NOT NULL)
+//	journal_chat_state(session_id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL,
+//	                   epoch TEXT, last_sequence INTEGER, last_activity_at INTEGER)
+//	journal_items(session_id, epoch, item_id, ordinal, revision, sequence,
+//	              sequence_index, hidden, root, kind, message_role, payload_json,
+//	              PRIMARY KEY(session_id, epoch, item_id))
+//	journal_item_tombstones(session_id, epoch, item_id, revision, ...)
+//	journal_text_tail(session_id, epoch, item_id, seq, text, ...)
+//	journal_events(session_id, epoch, sequence, saved_at, changes_json, ...)
 //
-// `record_json` carries `{id, workspaceId, cwd, title, createdAt, updatedAt}`
-// with millisecond timestamps. `row_json` is an `AgentJournalRenderItem`
-// (`{itemId, revision, observedAt, sequence, body}`) where streaming updates to
-// an item share `itemId` and increment `revision`; keeping the highest revision
-// per `itemId` reconstructs the settled transcript.
+// Older builds wrote `agent-session-journal.db` with `agent_session_records`,
+// `journal_sessions`, and `journal_rows`. Both stores are supported.
+//
+// `record_json` carries `{id, launchDirectory, location:{workspaceId,
+// workspaceKind}, conversationName, createdAt, updatedAt}` (or legacy
+// `{id, workspaceId, cwd, title, createdAt, updatedAt}`) with millisecond
+// timestamps. Message blocks use `"type"` in domain stores and `"kind"` in
+// legacy rows; streamed assistant text tails with `seq > revision` live in
+// `journal_text_tail`.
 
 // OrcaRoot returns Orca's `userData` directory on this platform.
 // `DEJA_ORCA_ROOT` overrides it.
@@ -71,59 +79,252 @@ func orcaDataDir(goos string) string {
 	return lower
 }
 
-// OrcaDB returns the path to Orca's `agent-session-journal.db`.
+// OrcaDomainDB returns the path to Orca's current `agent-session-domain.db`.
 // `DEJA_ORCA_DB` overrides it outright.
-func OrcaDB() string {
-	return EnvPath("DEJA_ORCA_DB", filepath.Join(OrcaRoot(), "agent-session-journal.db"))
+func OrcaDomainDB() string {
+	return EnvPath("DEJA_ORCA_DB", filepath.Join(OrcaRoot(), "agent-session-domain.db"))
 }
 
-// OrcaFiles returns OrcaDB when it exists and is non-empty.
-func OrcaFiles() []string {
-	if fi, err := os.Stat(OrcaDB()); err == nil && fi.Size() > 0 {
-		return []string{OrcaDB()}
+// OrcaLegacyDB returns the path to Orca's legacy `agent-session-journal.db`.
+func OrcaLegacyDB() string {
+	return filepath.Join(OrcaRoot(), "agent-session-journal.db")
+}
+
+// OrcaDBPaths returns every candidate Orca SQLite store path in priority order.
+// When `DEJA_ORCA_DB` is set, only that explicit path is returned.
+func OrcaDBPaths() []string {
+	if strings.TrimSpace(os.Getenv("DEJA_ORCA_DB")) != "" {
+		return []string{OrcaDomainDB()}
 	}
-	return nil
+	return []string{OrcaDomainDB(), OrcaLegacyDB()}
 }
 
-// LoadOrca reads every Orca session on this machine.
+// OrcaDB returns Orca's primary SQLite store path. When `DEJA_ORCA_DB` is
+// unset, it prefers `agent-session-domain.db` and falls back to legacy
+// `agent-session-journal.db` when only the legacy store exists.
+func OrcaDB() string {
+	domain := OrcaDomainDB()
+	if strings.TrimSpace(os.Getenv("DEJA_ORCA_DB")) != "" {
+		return domain
+	}
+	if _, err := os.Stat(domain); err == nil {
+		return domain
+	}
+	legacy := OrcaLegacyDB()
+	if _, err := os.Stat(legacy); err == nil {
+		return legacy
+	}
+	return domain
+}
+
+// OrcaFiles returns every existing non-empty Orca store in priority order.
+func OrcaFiles() []string {
+	var out []string
+	for _, p := range OrcaDBPaths() {
+		if fi, err := os.Stat(p); err == nil && fi.Size() > 0 {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+func orcaDBMatch(p string) bool {
+	return slices.Contains(OrcaDBPaths(), p)
+}
+
+// LoadOrca reads every Orca session on this machine, preferring
+// `agent-session-domain.db` over legacy `agent-session-journal.db` when both
+// exist and keeping chats marked forgotten in `agent_session_store_meta` hidden.
 func LoadOrca() []model.Session {
-	db := OrcaDB()
-	ss, err := ParseOrcaDB(db)
-	return dbRead(db, ss, err)
+	files := OrcaFiles()
+	if len(files) == 0 {
+		return nil
+	}
+	var all []model.Session
+	seen := map[string]bool{}
+	for _, db := range files {
+		for _, id := range orcaForgottenSessionIDs(db) {
+			seen[id] = true
+		}
+		ss, err := ParseOrcaDB(db)
+		for _, s := range dbRead(db, ss, err) {
+			if seen[s.ID] {
+				continue
+			}
+			seen[s.ID] = true
+			all = append(all, s)
+		}
+	}
+	return all
 }
 
 // ParseOrcaDB reads every session in Orca's journal database at db.
 func ParseOrcaDB(db string) ([]model.Session, error) {
-	return parseOrcaDBWhere(db, "")
+	return parseOrcaDB(db, time.Time{})
 }
 
 // ParseOrcaDBSince reads Orca sessions updated after t.
 func ParseOrcaDBSince(db string, t time.Time) ([]model.Session, error) {
-	if t.IsZero() {
-		return ParseOrcaDB(db)
-	}
-	ms := t.Add(-time.Second).UnixMilli()
-	where := fmt.Sprintf(" where coalesce(json_extract(r.record_json,'$.updatedAt'),0) > %d"+
-		" or exists (select 1 from journal_rows jr where jr.session_id = r.session_id and jr.ts > %d)", ms, ms)
-	return parseOrcaDBWhere(db, where)
+	return parseOrcaDB(db, t)
 }
 
-func parseOrcaDBWhere(db, where string) ([]model.Session, error) {
+type orcaSchema struct {
+	hasChatState  bool
+	hasItems      bool
+	hasRows       bool
+	hasJS         bool
+	hasMeta       bool
+	hasTombstones bool
+	hasTextTail   bool
+	hasEvents     bool
+}
+
+func probeOrcaSchema(db string) orcaSchema {
+	q := `select name from sqlite_master where type='table' and name in (` +
+		`'journal_chat_state','journal_items','journal_rows','journal_sessions',` +
+		`'agent_session_store_meta','journal_item_tombstones','journal_text_tail','journal_events')`
+	out, err := sqliteOutput(db, q)
+	if err != nil {
+		return orcaSchema{}
+	}
+	var sc orcaSchema
+	for line := range strings.SplitSeq(string(out), "\n") {
+		switch strings.TrimSpace(line) {
+		case "journal_chat_state":
+			sc.hasChatState = true
+		case "journal_items":
+			sc.hasItems = true
+		case "journal_rows":
+			sc.hasRows = true
+		case "journal_sessions":
+			sc.hasJS = true
+		case "agent_session_store_meta":
+			sc.hasMeta = true
+		case "journal_item_tombstones":
+			sc.hasTombstones = true
+		case "journal_text_tail":
+			sc.hasTextTail = true
+		case "journal_events":
+			sc.hasEvents = true
+		}
+	}
+	return sc
+}
+
+const orcaForgottenKeyPrefix = "journal.forgotten-chat:"
+
+func orcaForgottenSessionIDs(db string) []string {
+	if !devinDBTableExists(db, "agent_session_store_meta") {
+		return nil
+	}
+	q := `select json_object('key',key) from agent_session_store_meta where key like 'journal.forgotten-chat:%'`
+	out, err := sqliteOutput(db, q)
+	if err != nil {
+		return nil
+	}
+	type metaRow struct {
+		Key string `json:"key"`
+	}
+	rows, err := sqliteObjects[metaRow](out)
+	if err != nil {
+		return nil
+	}
+	ids := make([]string, 0, len(rows))
+	for _, r := range rows {
+		if id, ok := strings.CutPrefix(r.Key, orcaForgottenKeyPrefix); ok && strings.TrimSpace(id) != "" {
+			ids = append(ids, strings.TrimSpace(id))
+		}
+	}
+	return ids
+}
+
+func orcaWorkspaceDir(ws, kind string) string {
+	ws = strings.TrimSpace(ws)
+	if ws == "" {
+		return ""
+	}
+	if _, rest, ok := strings.Cut(ws, "::"); ok {
+		if idx := strings.LastIndex(rest, "::workspace:"); idx >= 0 {
+			rest = rest[:idx]
+		}
+		return strings.TrimSpace(rest)
+	}
+	if strings.EqualFold(strings.TrimSpace(kind), "folder") && !strings.ContainsAny(ws, `/\`) {
+		return ""
+	}
+	return ws
+}
+
+func orcaResolveDir(launchDir, cwd, locWS, locKind, recWS, chatWS string) string {
+	if d := strings.TrimSpace(launchDir); d != "" {
+		return d
+	}
+	if d := strings.TrimSpace(cwd); d != "" {
+		return d
+	}
+	if ws := strings.TrimSpace(locWS); ws != "" {
+		return orcaWorkspaceDir(ws, locKind)
+	}
+	if ws := strings.TrimSpace(recWS); ws != "" {
+		return orcaWorkspaceDir(ws, "")
+	}
+	return orcaWorkspaceDir(chatWS, "")
+}
+
+func parseOrcaDB(db string, since time.Time) ([]model.Session, error) {
 	if fi, err := os.Stat(db); err != nil || fi.Size() == 0 {
 		return nil, nil
 	}
-	hasJS := devinDBTableExists(db, "journal_sessions")
+	sc := probeOrcaSchema(db)
 	epochExpr := "''"
-	joinJS := ""
-	if hasJS {
+	unreadyExpr := "0"
+	chatWSExpr := "''"
+	lastActExpr := "0"
+	joinClause := ""
+	switch {
+	case sc.hasChatState:
+		epochExpr = "coalesce(c.epoch,'')"
+		unreadyExpr = "case when c.session_id is not null and c.epoch is null then 1 else 0 end"
+		chatWSExpr = "coalesce(c.workspace_id,'')"
+		lastActExpr = "coalesce(c.last_activity_at,0)"
+		joinClause = " left join journal_chat_state c on c.session_id = r.session_id"
+	case sc.hasJS:
 		epochExpr = "coalesce(js.epoch,'')"
-		joinJS = " left join journal_sessions js on js.session_id = r.session_id"
+		chatWSExpr = "coalesce(js.workspace_id,'')"
+		joinClause = " left join journal_sessions js on js.session_id = r.session_id"
+	}
+	var conds []string
+	if sc.hasMeta {
+		conds = append(conds, "not exists (select 1 from agent_session_store_meta m where m.key = 'journal.forgotten-chat:' || r.session_id)")
+	}
+	if !since.IsZero() {
+		ms := since.Add(-time.Second).UnixMilli()
+		sinceParts := []string{
+			fmt.Sprintf("coalesce(case when json_valid(r.record_json) then json_extract(r.record_json,'$.updatedAt') end,0) > %d", ms),
+		}
+		if sc.hasChatState {
+			sinceParts = append(sinceParts, fmt.Sprintf("coalesce(c.last_activity_at,0) > %d", ms))
+		}
+		if sc.hasEvents {
+			sinceParts = append(sinceParts, fmt.Sprintf("exists (select 1 from journal_events je where je.session_id = r.session_id and je.saved_at > %d)", ms))
+		}
+		if sc.hasRows {
+			sinceParts = append(sinceParts, fmt.Sprintf("exists (select 1 from journal_rows jr where jr.session_id = r.session_id and jr.ts > %d)", ms))
+		}
+		conds = append(conds, "("+strings.Join(sinceParts, " or ")+")")
+	}
+	where := ""
+	if len(conds) > 0 {
+		where = " where " + strings.Join(conds, " and ")
 	}
 	q := `select json_object(` +
 		`'id',r.session_id,` +
 		`'epoch',` + epochExpr + `,` +
+		`'unready',` + unreadyExpr + `,` +
+		`'chatWs',` + chatWSExpr + `,` +
+		`'lastAct',` + lastActExpr + `,` +
 		`'rec',r.record_json)` +
-		` from agent_session_records r` + joinJS + where + ` order by r.rowid`
+		` from agent_session_records r` + joinClause + where + ` order by r.rowid`
 
 	cmd, stopRead := sqliteReadCmd(db, q)
 	defer stopRead()
@@ -135,21 +336,33 @@ func parseOrcaDBWhere(db, where string) ([]model.Session, error) {
 	rows := 0
 	for dec.More() {
 		var r struct {
-			ID    string `json:"id"`
-			Epoch string `json:"epoch"`
-			Rec   string `json:"rec"`
+			ID      string `json:"id"`
+			Epoch   string `json:"epoch"`
+			Unready int    `json:"unready"`
+			ChatWS  string `json:"chatWs"`
+			LastAct int64  `json:"lastAct"`
+			Rec     string `json:"rec"`
 		}
-		if err := dec.Decode(&r); err != nil {
-			return nil, sqliteRowError(cmd, err)
+		if derr := dec.Decode(&r); derr != nil {
+			return nil, sqliteRowError(cmd, derr)
 		}
 		rows++
+		if r.Unready != 0 {
+			continue
+		}
 		var rec struct {
-			ID        string `json:"id"`
-			Workspace string `json:"workspaceId"`
-			Cwd       string `json:"cwd"`
-			Title     string `json:"title"`
-			CreatedAt int64  `json:"createdAt"`
-			UpdatedAt int64  `json:"updatedAt"`
+			ID               string `json:"id"`
+			Workspace        string `json:"workspaceId"`
+			LaunchDirectory  string `json:"launchDirectory"`
+			Cwd              string `json:"cwd"`
+			Title            string `json:"title"`
+			ConversationName string `json:"conversationName"`
+			CreatedAt        int64  `json:"createdAt"`
+			UpdatedAt        int64  `json:"updatedAt"`
+			Location         struct {
+				WorkspaceID   string `json:"workspaceId"`
+				WorkspaceKind string `json:"workspaceKind"`
+			} `json:"location"`
 		}
 		_ = json.Unmarshal([]byte(r.Rec), &rec)
 		sid := strings.TrimSpace(r.ID)
@@ -160,19 +373,26 @@ func parseOrcaDBWhere(db, where string) ([]model.Session, error) {
 			continue
 		}
 		proj := "orca"
-		if cwd := strings.TrimSpace(rec.Cwd); cwd != "" {
-			proj = projectName(cwd)
-		} else if ws := strings.TrimSpace(rec.Workspace); ws != "" {
-			proj = projectName(ws)
+		if dir := orcaResolveDir(rec.LaunchDirectory, rec.Cwd, rec.Location.WorkspaceID, rec.Location.WorkspaceKind, rec.Workspace, r.ChatWS); dir != "" {
+			proj = projectName(dir)
+		}
+		title := strings.TrimSpace(rec.Title)
+		if title == "" {
+			title = strings.TrimSpace(rec.ConversationName)
 		}
 		s := model.Session{
 			Harness: "orca",
 			ID:      sid,
 			Path:    db,
 			Project: proj,
-			Title:   strings.TrimSpace(rec.Title),
+			Title:   title,
 		}
-		if err := orcaLoadJournalRows(&s, db, sid, r.Epoch); err != nil {
+		if sc.hasItems {
+			err = orcaLoadDomainItems(&s, db, sid, r.Epoch, sc)
+		} else {
+			err = orcaLoadJournalRows(&s, db, sid, r.Epoch)
+		}
+		if err != nil {
 			_, _ = cmd.abortWait()
 			return nil, err
 		}
@@ -184,6 +404,9 @@ func parseOrcaDBWhere(db, where string) ([]model.Session, error) {
 		}
 		if rec.UpdatedAt > 0 {
 			s.Touch(time.UnixMilli(rec.UpdatedAt).UTC())
+		}
+		if r.LastAct > 0 {
+			s.Touch(time.UnixMilli(r.LastAct).UTC())
 		}
 		if s.Title == "" {
 			for _, m := range s.Messages {
@@ -213,6 +436,86 @@ func parseOrcaDBWhere(db, where string) ([]model.Session, error) {
 func orcaDBHasTable(db string) bool {
 	out, err := sqliteOutput(db, "select count(*) from sqlite_master where type='table' and name='agent_session_records'")
 	return err != nil || strings.TrimSpace(string(out)) != "0"
+}
+
+type orcaTailChunk struct {
+	Seq  int64  `json:"seq"`
+	Text string `json:"text"`
+}
+
+func orcaJoinTail(raw json.RawMessage) string {
+	trimmed := strings.TrimSpace(string(raw))
+	if trimmed == "" || trimmed == "null" || trimmed == "[]" {
+		return ""
+	}
+	if trimmed[0] == '"' {
+		var inner string
+		if json.Unmarshal(raw, &inner) != nil {
+			return ""
+		}
+		trimmed = strings.TrimSpace(inner)
+		if trimmed == "" || trimmed == "[]" {
+			return ""
+		}
+	}
+	var chunks []orcaTailChunk
+	if json.Unmarshal([]byte(trimmed), &chunks) != nil || len(chunks) == 0 {
+		return ""
+	}
+	sort.SliceStable(chunks, func(i, j int) bool {
+		return chunks[i].Seq < chunks[j].Seq
+	})
+	var b strings.Builder
+	for _, c := range chunks {
+		b.WriteString(c.Text)
+	}
+	return b.String()
+}
+
+func orcaLoadDomainItems(s *model.Session, db, sid, epoch string, sc orcaSchema) error {
+	where := fmt.Sprintf("ji.session_id = '%s' and coalesce(ji.hidden,0) = 0", sqlEscape(sid))
+	if epoch != "" {
+		where += fmt.Sprintf(" and ji.epoch = '%s'", sqlEscape(epoch))
+	}
+	if sc.hasTombstones {
+		where += " and not exists (select 1 from journal_item_tombstones jt where jt.session_id = ji.session_id and jt.epoch = ji.epoch and jt.item_id = ji.item_id and jt.revision >= ji.revision)"
+	}
+	tailExpr := "'[]'"
+	if sc.hasTextTail {
+		tailExpr = "(select json_group_array(json_object('seq',t.seq,'text',t.text)) from journal_text_tail t where t.session_id = ji.session_id and t.epoch = ji.epoch and t.item_id = ji.item_id and t.seq > ji.revision)"
+	}
+	q := `select json_object('id',ji.item_id,'rev',ji.revision,'seq',ji.sequence,'payload',ji.payload_json,'tail',coalesce(` + tailExpr + `,'[]'))` +
+		` from journal_items ji where ` + where + ` order by ji.sequence asc, ji.sequence_index asc, ji.ordinal asc`
+	out, err := sqliteOutput(db, q)
+	if err != nil {
+		return err
+	}
+	type rawDomainRow struct {
+		ID      string          `json:"id"`
+		Rev     int64           `json:"rev"`
+		Seq     int64           `json:"seq"`
+		Payload string          `json:"payload"`
+		Tail    json.RawMessage `json:"tail"`
+	}
+	rows, err := sqliteObjects[rawDomainRow](out)
+	if err != nil {
+		return err
+	}
+	for _, r := range rows {
+		var item struct {
+			ObservedAt int64          `json:"observedAt"`
+			Body       map[string]any `json:"body"`
+		}
+		if json.Unmarshal([]byte(r.Payload), &item) != nil || item.Body == nil {
+			continue
+		}
+		var t time.Time
+		if item.ObservedAt > 0 {
+			t = time.UnixMilli(item.ObservedAt).UTC()
+		}
+		orcaEmitBodyWithTail(s, item.Body, t, orcaJoinTail(r.Tail))
+	}
+	return nil
 }
 
 func orcaLoadJournalRows(s *model.Session, db, sid, epoch string) error {
@@ -302,117 +605,173 @@ func orcaLoadJournalRows(s *model.Session, db, sid, epoch string) error {
 }
 
 func orcaEmitBody(s *model.Session, body map[string]any, t time.Time) {
+	orcaEmitBodyWithTail(s, body, t, "")
+}
+
+func orcaEmitBodyWithTail(s *model.Session, body map[string]any, t time.Time, tailSuffix string) {
 	kind, _ := body["kind"].(string)
 	switch kind {
 	case "message":
-		role, _ := body["role"].(string)
-		role = strings.ToLower(strings.TrimSpace(role))
-		if role != "user" && role != "assistant" {
-			return
+		orcaEmitMessage(s, body, t, tailSuffix)
+	case "tool-call":
+		orcaEmitToolCall(s, body, t)
+	case "diff":
+		orcaEmitDiff(s, body, t)
+	}
+}
+
+func orcaEmitMessage(s *model.Session, body map[string]any, t time.Time, tailSuffix string) {
+	role, _ := body["role"].(string)
+	role = strings.ToLower(strings.TrimSpace(role))
+	if role != "user" && role != "assistant" {
+		return
+	}
+	blocks, _ := body["blocks"].([]any)
+	var rawTexts []string
+	var calls []any
+	var outputs []string
+	for _, b := range blocks {
+		bm, ok := b.(map[string]any)
+		if !ok {
+			continue
 		}
-		blocks, _ := body["blocks"].([]any)
-		var texts []string
-		var calls []any
-		var outputs []string
-		for _, b := range blocks {
-			bm, ok := b.(map[string]any)
-			if !ok {
-				continue
+		bkind, _ := bm["type"].(string)
+		if bkind == "" {
+			bkind, _ = bm["kind"].(string)
+		}
+		switch bkind {
+		case "text":
+			if txt, _ := bm["text"].(string); txt != "" {
+				rawTexts = append(rawTexts, txt)
 			}
-			bkind, _ := bm["kind"].(string)
-			switch bkind {
-			case "text":
-				if txt, _ := bm["text"].(string); strings.TrimSpace(txt) != "" {
-					texts = append(texts, strings.TrimSpace(txt))
+		case "tool-call":
+			name, _ := bm["name"].(string)
+			args := devinCallArgs(bm["input"])
+			if name != "" && args != nil {
+				call := map[string]any{"type": "tool_use", "name": strings.ToLower(name), "input": args}
+				id, _ := bm["callId"].(string)
+				if id == "" {
+					id, _ = bm["toolCallId"].(string)
 				}
-			case "tool-call":
-				name, _ := bm["name"].(string)
-				args := devinCallArgs(bm["input"])
-				if name != "" && args != nil {
-					call := map[string]any{"type": "tool_use", "name": strings.ToLower(name), "input": args}
-					if id, _ := bm["toolCallId"].(string); id != "" {
-						call["id"] = id
-					}
-					calls = append(calls, call)
+				if id != "" {
+					call["id"] = id
 				}
-			case "tool-result":
-				if out, _ := bm["output"].(string); strings.TrimSpace(out) != "" {
-					outputs = append(outputs, strings.TrimSpace(out))
-				}
+				calls = append(calls, call)
+			}
+		case "tool-result":
+			if out, _ := bm["output"].(string); strings.TrimSpace(out) != "" {
+				outputs = append(outputs, strings.TrimSpace(out))
 			}
 		}
-		if joined := strings.Join(texts, "\n"); joined != "" {
+	}
+	if role == "assistant" && tailSuffix != "" && len(rawTexts) == 1 {
+		rawTexts[0] += tailSuffix
+	}
+	var texts []string
+	for _, txt := range rawTexts {
+		if trimmed := strings.TrimSpace(txt); trimmed != "" {
+			texts = append(texts, trimmed)
+		}
+	}
+	if joined := strings.Join(texts, "\n"); joined != "" {
+		if !t.IsZero() {
+			s.Touch(t)
+		}
+		s.Messages = append(s.Messages, model.Message{Role: role, Text: joined, Time: t})
+	}
+	if len(calls) > 0 {
+		if work := omnigentWorkRecords(calls, t); len(work) > 0 {
 			if !t.IsZero() {
 				s.Touch(t)
 			}
-			s.Messages = append(s.Messages, model.Message{Role: role, Text: joined, Time: t})
+			s.Messages = append(s.Messages, work...)
 		}
-		if len(calls) > 0 {
-			if work := omnigentWorkRecords(calls, t); len(work) > 0 {
+	}
+	if IndexToolOutput() {
+		for _, out := range outputs {
+			if !t.IsZero() {
+				s.Touch(t)
+			}
+			s.Messages = append(s.Messages, model.Message{Role: RoleToolOutput, Text: capParsedMessage(out), Time: t})
+		}
+	}
+}
+
+func orcaEmitToolCall(s *model.Session, body map[string]any, t time.Time) {
+	name, _ := body["name"].(string)
+	args := devinCallArgs(body["input"])
+	if name != "" && args != nil {
+		call := map[string]any{"type": "tool_use", "name": strings.ToLower(name), "input": args}
+		if work := omnigentWorkRecords([]any{call}, t); len(work) > 0 {
+			if !t.IsZero() {
+				s.Touch(t)
+			}
+			s.Messages = append(s.Messages, work...)
+		}
+	}
+	if IndexToolOutput() {
+		if outMap, ok := body["output"].(map[string]any); ok {
+			if head, _ := outMap["head"].(string); strings.TrimSpace(head) != "" {
 				if !t.IsZero() {
 					s.Touch(t)
 				}
-				s.Messages = append(s.Messages, work...)
+				s.Messages = append(s.Messages, model.Message{Role: RoleToolOutput, Text: capParsedMessage(strings.TrimSpace(head)), Time: t})
 			}
 		}
-		if IndexToolOutput() {
-			for _, out := range outputs {
-				if !t.IsZero() {
-					s.Touch(t)
-				}
-				s.Messages = append(s.Messages, model.Message{Role: RoleToolOutput, Text: capParsedMessage(out), Time: t})
+	}
+}
+
+func orcaEmitDiff(s *model.Session, body map[string]any, t time.Time) {
+	var paths []string
+	seenPath := map[string]bool{}
+	addPath := func(p string) {
+		p = strings.TrimSpace(p)
+		if p == "" || seenPath[p] {
+			return
+		}
+		seenPath[p] = true
+		paths = append(paths, p)
+	}
+	if path, ok := body["path"].(string); ok {
+		addPath(path)
+	}
+	if rawPaths, ok := body["paths"].([]any); ok {
+		for _, entry := range rawPaths {
+			if p, ok := entry.(string); ok {
+				addPath(p)
 			}
 		}
-	case "tool-call":
-		name, _ := body["name"].(string)
-		args := devinCallArgs(body["input"])
-		if name != "" && args != nil {
-			call := map[string]any{"type": "tool_use", "name": strings.ToLower(name), "input": args}
-			if work := omnigentWorkRecords([]any{call}, t); len(work) > 0 {
-				if !t.IsZero() {
-					s.Touch(t)
-				}
-				s.Messages = append(s.Messages, work...)
-			}
-		}
-		if IndexToolOutput() {
-			if outMap, ok := body["output"].(map[string]any); ok {
-				if head, _ := outMap["head"].(string); strings.TrimSpace(head) != "" {
-					if !t.IsZero() {
-						s.Touch(t)
-					}
-					s.Messages = append(s.Messages, model.Message{Role: RoleToolOutput, Text: capParsedMessage(strings.TrimSpace(head)), Time: t})
-				}
-			}
-		}
-	case "diff":
-		path, _ := body["path"].(string)
-		path = strings.TrimSpace(path)
-		var patch string
-		if pm, ok := body["patch"].(map[string]any); ok {
-			patch, _ = pm["head"].(string)
-		}
-		if path != "" && IndexToolPaths() {
+	}
+	var patch string
+	if pm, ok := body["patch"].(map[string]any); ok {
+		patch, _ = pm["head"].(string)
+	}
+	if IndexToolPaths() {
+		for _, path := range paths {
 			if !t.IsZero() {
 				s.Touch(t)
 			}
 			s.Messages = append(s.Messages, model.Message{Role: RoleFiles, Text: path, Time: t})
 		}
-		if strings.TrimSpace(patch) != "" {
-			call := map[string]any{
-				"type":  "tool_use",
-				"name":  "apply_patch",
-				"input": map[string]any{"file_path": path, "patch": patch},
+	}
+	if strings.TrimSpace(patch) != "" {
+		firstPath := ""
+		if len(paths) > 0 {
+			firstPath = paths[0]
+		}
+		call := map[string]any{
+			"type":  "tool_use",
+			"name":  "apply_patch",
+			"input": map[string]any{"file_path": firstPath, "patch": patch},
+		}
+		for _, m := range omnigentWorkRecords([]any{call}, t) {
+			if m.Role == RoleFiles {
+				continue
 			}
-			for _, m := range omnigentWorkRecords([]any{call}, t) {
-				if m.Role == RoleFiles {
-					continue
-				}
-				if !t.IsZero() {
-					s.Touch(t)
-				}
-				s.Messages = append(s.Messages, m)
+			if !t.IsZero() {
+				s.Touch(t)
 			}
+			s.Messages = append(s.Messages, m)
 		}
 	}
 }
@@ -422,22 +781,36 @@ func OrcaSessionDir(db, id string) string {
 	if fi, err := os.Stat(db); err != nil || fi.Size() == 0 || !orcaDBHasTable(db) {
 		return ""
 	}
-	q := `select json_object('cwd',coalesce(json_extract(record_json,'$.cwd'),''),'ws',coalesce(json_extract(record_json,'$.workspaceId'),''))` +
-		` from agent_session_records where session_id = '` + sqlEscape(id) + `' limit 1`
+	joinClause := ""
+	chatWSExpr := "''"
+	if devinDBTableExists(db, "journal_chat_state") {
+		joinClause = " left join journal_chat_state c on c.session_id = r.session_id"
+		chatWSExpr = "coalesce(c.workspace_id,'')"
+	}
+	q := `select json_object(` +
+		`'launchDir',coalesce(json_extract(r.record_json,'$.launchDirectory'),''),` +
+		`'cwd',coalesce(json_extract(r.record_json,'$.cwd'),''),` +
+		`'locWs',coalesce(json_extract(r.record_json,'$.location.workspaceId'),''),` +
+		`'locKind',coalesce(json_extract(r.record_json,'$.location.workspaceKind'),''),` +
+		`'ws',coalesce(json_extract(r.record_json,'$.workspaceId'),''),` +
+		`'chatWs',` + chatWSExpr + `)` +
+		` from agent_session_records r` + joinClause + ` where r.session_id = '` + sqlEscape(id) + `' limit 1`
 	out, err := sqliteOutput(db, q)
 	if err != nil {
 		return ""
 	}
 	type row struct {
-		Cwd string `json:"cwd"`
-		WS  string `json:"ws"`
+		LaunchDir string `json:"launchDir"`
+		Cwd       string `json:"cwd"`
+		LocWS     string `json:"locWs"`
+		LocKind   string `json:"locKind"`
+		WS        string `json:"ws"`
+		ChatWS    string `json:"chatWs"`
 	}
 	rows, err := sqliteObjects[row](out)
 	if err != nil || len(rows) == 0 {
 		return ""
 	}
-	if cwd := strings.TrimSpace(rows[0].Cwd); cwd != "" {
-		return cwd
-	}
-	return strings.TrimSpace(rows[0].WS)
+	r := rows[0]
+	return orcaResolveDir(r.LaunchDir, r.Cwd, r.LocWS, r.LocKind, r.WS, r.ChatWS)
 }

@@ -39,21 +39,25 @@
 <h1>Orca</h1>
 <ul>
 <li><strong>ID</strong>: <code>orca</code></li>
-<li><strong>Store</strong>: <code>~/Library/Application Support/orca/agent-session-journal.db</code>, <code>~/.config/orca/agent-session-journal.db</code>, <code>%APPDATA%/orca/agent-session-journal.db</code></li>
+<li><strong>Store</strong>: <code>~/Library/Application Support/orca/agent-session-domain.db</code>, <code>~/.config/orca/agent-session-domain.db</code>, <code>%APPDATA%/orca/agent-session-domain.db</code> (legacy: <code>agent-session-journal.db</code>)</li>
 <li><strong>Read override</strong>: <code>DEJA_ORCA_DB</code> or <code>DEJA_ORCA_ROOT</code></li>
-<li><strong>Format</strong>: SQLite (<code>agent_session_records</code>, <code>journal_sessions</code>, <code>journal_rows</code>)</li>
+<li><strong>Format</strong>: SQLite (<code>agent_session_records</code>, <code>journal_chat_state</code>, <code>journal_items</code>, <code>journal_text_tail</code>, <code>journal_events</code>; legacy <code>journal_sessions</code>, <code>journal_rows</code>)</li>
 <li><strong>Needs</strong>: <code>sqlite3</code></li>
 </ul>
 <p>Orca (<code>stablyai/orca</code>) is a desktop workspace manager for coding agents that</p>
-<p>records session activity in <code>agent-session-journal.db</code> (and dev builds under</p>
+<p>records session activity in <code>agent-session-domain.db</code> (and dev builds under</p>
 <p><code>orca-dev</code>). Each recorded session has a metadata row in <code>agent_session_records</code></p>
-<p>(<code>session_id</code>, <code>record_json</code> with <code>cwd</code>, <code>workspaceId</code>, <code>title</code>, <code>createdAt</code>,</p>
-<p><code>updatedAt</code>) and structured journal items in <code>journal_rows</code> (<code>session_id</code>,</p>
-<p><code>epoch</code>, <code>seq</code>, <code>ts</code>, <code>row_json</code>).</p>
-<p>Because Orca streams revisions per <code>itemId</code>, the reader keeps the highest</p>
-<p><code>revision</code> for each item in sequence order and parses <code>message</code>, <code>command</code>,</p>
-<p>and <code>system</code> item bodies along with embedded <code>text</code>, <code>tool-call</code>, and</p>
-<p><code>tool-result</code> blocks.</p>
+<p>(<code>session_id</code>, <code>record_json</code> with <code>launchDirectory</code>, <code>location.workspaceId</code>,</p>
+<p><code>conversationName</code>, <code>createdAt</code>, <code>updatedAt</code>), head state in</p>
+<p><code>journal_chat_state</code> (<code>epoch</code>, <code>workspace_id</code>, <code>last_activity_at</code>), and settled</p>
+<p>items in <code>journal_items</code> (<code>payload_json</code>) with streamed assistant text tails in</p>
+<p><code>journal_text_tail</code>. Forgotten chats in <code>agent_session_store_meta</code> and</p>
+<p>tombstoned or hidden items are skipped.</p>
+<p>Older builds wrote <code>agent-session-journal.db</code> with <code>journal_sessions</code> and</p>
+<p><code>journal_rows</code> (<code>row_json</code>). deja reads both stores and prefers</p>
+<p><code>agent-session-domain.db</code> when the same <code>session_id</code> appears in both. Message</p>
+<p>blocks accept <code>&#34;type&#34;</code> (domain) and <code>&#34;kind&#34;</code> (legacy), along with <code>tool-call</code>,</p>
+<p><code>tool-result</code>, and <code>diff</code> bodies.</p>
 <ul>
 <li><strong>Wiring</strong>: <code>deja install orca</code> writes the <code>mcpServers.deja</code> block into</li>
 </ul>
@@ -68,7 +72,7 @@
 <ul>
 <li><strong>Resume</strong>: <code>orca --resume &lt;id&gt;</code> in the session&#39;s recorded directory.</li>
 </ul>
-<p><strong>Last verified:</strong> 2026-11-12</p>
+<p><strong>Last verified:</strong> 2026-12-24</p>
 
 <hr>
 <p>deja reads this format and 54 others, and turns what it finds into memory your

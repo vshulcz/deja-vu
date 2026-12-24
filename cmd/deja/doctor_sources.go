@@ -244,7 +244,7 @@ func collectDoctorSources(dir string) []doctorSourceRow {
 		{"mimo", sources.MimoDB(), []string{sources.MimoDB()}, func() []string { return presentFiles(sources.MimoDB()) }, sources.LoadMimo},
 		{"teleagent", sources.TeleAgentDataDir(), sources.TeleAgentDBs(), sources.TeleAgentSessionFiles, sources.LoadTeleAgent},
 		{"omnigent", sources.OmnigentDB(), []string{sources.OmnigentDB()}, func() []string { return presentFiles(sources.OmnigentDB()) }, sources.LoadOmnigent},
-		{"orca", sources.OrcaDB(), []string{sources.OrcaDB()}, func() []string { return presentFiles(sources.OrcaDB()) }, sources.LoadOrca},
+		{"orca", sources.OrcaDB(), sources.OrcaDBPaths(), sources.OrcaFiles, sources.LoadOrca},
 		{"zenflow", sources.ZenflowDB(), []string{sources.ZenflowDB()}, func() []string { return presentFiles(sources.ZenflowDB()) }, sources.LoadZenflow},
 		{"crush", sources.CrushDataHome(), sources.CrushDBs(), sources.CrushDBs, sources.LoadCrush},
 		{"deja", sources.NotesFile(), []string{sources.NotesFile()}, func() []string { return presentFiles(sources.NotesFile()) }, sources.LoadNotes},
