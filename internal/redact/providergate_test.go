@@ -34,6 +34,9 @@ func TestProviderGateNeverHidesAMatch(t *testing.T) {
 		if providerRE.FindStringIndex(s) != nil && !containsAny(s, providerHints) {
 			t.Fatalf("gate skipped a real match: %q", s)
 		}
+		if issuerTokenRE.FindStringIndex(s) != nil && !containsAny(s, issuerHints) {
+			t.Fatalf("issuer gate skipped a real match: %q", s)
+		}
 	}
 }
 
@@ -46,7 +49,7 @@ func TestProviderGateSkipsOrdinaryEnglish(t *testing.T) {
 		"we might have brought the wrong one tonight",
 		"the daughter laughed at the tough dough",
 	} {
-		if containsAny(s, providerHints) {
+		if containsAny(s, providerHints) || containsAny(s, issuerHints) {
 			t.Errorf("gate let ordinary English through: %q", s)
 		}
 	}

@@ -401,6 +401,14 @@ func isSchemeByte(c byte) bool {
 // unique is a region of one start, for rules whose leading context fixes it.
 func unique(p int) (int, int, bool) { return p, p, true }
 
+// prefixRegion is the region of a rule whose literals open the match, at a \b.
+func prefixRegion(v *view, k int) (int, int, bool) {
+	if wordBefore(v.s, k) {
+		return 0, 0, false
+	}
+	return unique(k)
+}
+
 var (
 	fwPassw  = []string{foldString("password"), foldString("passwd")}
 	fwPwdAll = []string{foldString("password"), foldString("passwd"), foldString("pwd")}
@@ -530,13 +538,8 @@ var (
 			return unique(start)
 		})
 
-	providerFind = newFinder(providerRE, 0, false, providerHints,
-		func(v *view, k int) (int, int, bool) {
-			if wordBefore(v.s, k) {
-				return 0, 0, false
-			}
-			return unique(k)
-		})
+	providerFind    = newFinder(providerRE, 0, false, providerHints, prefixRegion)
+	issuerTokenFind = newFinder(issuerTokenRE, 0, false, issuerHints, prefixRegion)
 
 	// `\b<scheme>://`, then a ':' before any space, '/' or '@', then an '@'
 	// with something on both sides before the next space.
@@ -726,7 +729,7 @@ var finders = map[*regexp.Regexp]*finder{
 	genericKVRE: genericKVFind, envKeyRE: envKeyFind,
 	passwordAssignRE: passwordAssignFind, passSuffixAssignRE: passSuffixFind,
 	quotedSecretRE: quotedSecretFind, quotedAssignedSecretRE: quotedAssignedFind,
-	providerRE: providerFind, connURLRE: connURLFind, bearerRE: bearerFind,
+	providerRE: providerFind, issuerTokenRE: issuerTokenFind, connURLRE: connURLFind, bearerRE: bearerFind,
 	passwordFlagRE: passwordFlagFind, loginPassRE: loginFind,
 	prosePasswordRE: prosePasswordFind, genericKVIntlFillerRE: intlFillerFind,
 	intlValueRE:     intlValueFind,
