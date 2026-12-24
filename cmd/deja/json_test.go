@@ -1623,3 +1623,34 @@ func TestStatsJSONCarriesTheWithheldCount(t *testing.T) {
 		t.Errorf("the report counted the hidden session anyway: %v", m["total_sessions"])
 	}
 }
+
+// encoding/json writes & as \u0026, which the writer turns back, and a literal
+// backslash before u0026 as \\u0026, whose tail looks the same. Unescaping that
+// tail left \&, which is not JSON, so the install failed (#6881).
+func TestConfigWriterUnescapesOnlyRealHTMLEscapes(t *testing.T) {
+	for _, tt := range []struct{ name, value, want string }{
+		{"ampersand", `a & b`, `"a & b"`},
+		{"angle brackets", `<a>`, `"<a>"`},
+		{"literal u0026", `a \u0026 b`, `"a \\u0026 b"`},
+		{"literal u003c and u003e", `\u003ca\u003e`, `"\\u003ca\\u003e"`},
+		{"backslash then ampersand", `\&`, `"\\&"`},
+		{"two backslashes then u0026", `\\u0026`, `"\\\\u0026"`},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			out, err := marshalConfigLike(nil, map[string]any{"v": tt.value})
+			if err != nil {
+				t.Fatalf("marshalConfigLike(%q): %v", tt.value, err)
+			}
+			if !strings.Contains(string(out), tt.want) {
+				t.Errorf("wrote %s, want it to hold %s", out, tt.want)
+			}
+			var back map[string]string
+			if err := json.Unmarshal(out, &back); err != nil {
+				t.Fatalf("the config no longer parses: %v\n%s", err, out)
+			}
+			if back["v"] != tt.value {
+				t.Errorf("value came back as %q, want %q", back["v"], tt.value)
+			}
+		})
+	}
+}
