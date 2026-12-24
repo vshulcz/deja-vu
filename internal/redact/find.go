@@ -410,8 +410,8 @@ func prefixRegion(v *view, k int) (int, int, bool) {
 }
 
 var (
-	fwPassw  = []string{foldString("password"), foldString("passwd")}
-	fwPwdAll = []string{foldString("password"), foldString("passwd"), foldString("pwd")}
+	fwPassw  = []string{foldString("password"), foldString("passwd"), foldString("passphrase")}
+	fwPwdAll = []string{foldString("password"), foldString("passwd"), foldString("pwd"), foldString("passphrase")}
 )
 
 // apiKeyWord is where `api[_-]?key` (or `api[\s_-]?key` with space) begins
@@ -429,21 +429,50 @@ func apiKeyBefore(f string, k int, space bool) int {
 	return -1
 }
 
+// secretKeyAround is where `(?:secret|encryption|signing)[_-]?key` begins and
+// ends when its "key" sits at k, with the `[_-]?base` that may follow
+// "secret key", or -1.
+func secretKeyAround(f string, k int) (start, end int) {
+	at := k
+	if at > 0 && (f[at-1] == '_' || f[at-1] == '-') {
+		at--
+	}
+	for _, w := range []string{"SECRET", "ENCRYPTION", "SIGNING"} {
+		if !hasAt(f, at-len(w), w) {
+			continue
+		}
+		end = k + 3
+		if w == "SECRET" {
+			base := end
+			if base < len(f) && (f[base] == '_' || f[base] == '-') {
+				base++
+			}
+			if hasAt(f, base, "BASE") {
+				end = base + 4
+			}
+		}
+		return at - len(w), end
+	}
+	return -1, -1
+}
+
 // ── one finder per rule ─────────────────────────────────────────────────────
 
 var (
 	// The key word of genericKVRE, followed straight by its delimiter, with up
 	// to 64 name bytes in front of it.
 	genericKVFind = newFinder(genericKVRE, 64, true,
-		[]string{"key", "secret", "token", "passw", "authorization"},
+		[]string{"key", "secret", "token", "passw", "passphrase", "authorization"},
 		func(v *view, k int) (int, int, bool) {
 			start := k
 			var end int
 			switch {
 			case hasAt(v.f, k, "KEY"):
-				start = apiKeyBefore(v.f, k, false)
-				end = k + 3
-			case hasAt(v.f, k, "PASSW"):
+				start, end = apiKeyBefore(v.f, k, false), k+3
+				if start < 0 {
+					start, end = secretKeyAround(v.f, k)
+				}
+			case hasAt(v.f, k, "PASS"):
 				end = kwEnd(v.f, k, fwPassw)
 			default:
 				end = kwEnd(v.f, k, []string{"SECRET", "TOKEN", "AUTHORIZATION"})
@@ -465,7 +494,7 @@ var (
 			return unique(runBack(v.s, k, isASCIIWord))
 		})
 
-	passwordAssignFind = newFinder(passwordAssignRE, 64, true, []string{"passw", "pwd"},
+	passwordAssignFind = newFinder(passwordAssignRE, 64, true, []string{"passw", "pwd", "passphrase"},
 		func(v *view, k int) (int, int, bool) {
 			end := kwEnd(v.f, k, fwPwdAll)
 			if end < 0 {
@@ -494,7 +523,7 @@ var (
 			return unique(runeStartBefore(v.s, run))
 		})
 
-	quotedSecretFind = newFinder(quotedSecretRE, 0, true, []string{"passw", "pwd", "secret", "token", "key"},
+	quotedSecretFind = newFinder(quotedSecretRE, 0, true, []string{"passw", "pwd", "passphrase", "secret", "token", "key"},
 		func(v *view, k int) (int, int, bool) {
 			start, end := quotedKeyWord(v.f, k)
 			if start < 0 || wordBefore(v.s, start) {
@@ -519,7 +548,7 @@ var (
 			return unique(start)
 		})
 
-	quotedAssignedFind = newFinder(quotedAssignedSecretRE, 0, true, []string{"passw", "pwd", "secret", "token", "key"},
+	quotedAssignedFind = newFinder(quotedAssignedSecretRE, 0, true, []string{"passw", "pwd", "passphrase", "secret", "token", "key"},
 		func(v *view, k int) (int, int, bool) {
 			start, end := quotedKeyWord(v.f, k)
 			if start < 0 || wordBefore(v.s, start) {
@@ -619,7 +648,7 @@ var (
 	// A key word, the first ':' or '=' after it on the line, and a value
 	// with a non-ASCII byte in it.
 	intlValueFind = newFinder(intlValueRE, 0, true,
-		append(append([]string{}, kvIntlHintsBase...), "api", "secret", "token", "passw"),
+		append(append([]string{}, kvIntlHintsBase...), "api", "secret", "token", "passw", "passphrase"),
 		func(v *view, k int) (int, int, bool) {
 			s := v.s
 			if wordBefore(s, k) {
@@ -702,7 +731,7 @@ var kvIntlHintsBase = []string{
 }
 
 // quotedKeyWord finds the key word of the quoted-secret rules around the
-// literal at k: (password|passwd|pwd|secret|token|api[\s_-]?key).
+// literal at k: (password|passwd|pwd|passphrase|secret|token|api[\s_-]?key).
 func quotedKeyWord(f string, k int) (start, end int) {
 	if hasAt(f, k, "KEY") {
 		if st := apiKeyBefore(f, k, true); st >= 0 {

@@ -18,6 +18,7 @@ func TestKVGateNeverHidesAMatch(t *testing.T) {
 	parts := []string{
 		"api_key", "api-key", "apikey", "secret", "token", "passwd", "password",
 		"Authorization", "AUTHORIZATION", "my.api_key", "x-secret-token",
+		"passphrase", "secret_key", "secretKeyBase", "encryption-key", "SIGNING_KEY",
 		"=", ":", " = ", " : ", "\"", "'", " ", "\t", "\n",
 		"abcdefghijklmnop", "abcdefghijklmnopqrstuvwxyz012345", "short",
 		"the", "handler", "returns", "500", "sk-", "Bearer",

@@ -48,7 +48,11 @@ var (
 	// only English: a Russian speaker writes "пароль: …" or "токен: …" and the
 	// secret sat in the clear because every pattern here was English-only. The
 	// value class and length floor are the same, so the looseness is unchanged.
-	genericKVRE = regexp.MustCompile(`(?i)\b([\w.-]{0,64}?(?:api[_-]?key|secret|token|passwd|password|authorization))(\\*['"]?\s*[:=]\s*)(\\*['"]?)(` + kvValue + `)(\\*['"]?)`)
+	//
+	// Of the names that end in "key", only the ones whose value is always a
+	// secret are here: Flask's `secret_key`, Rails' `secret_key_base`,
+	// `encryptionKey`. envKeyRE below says why any `_key` would be too many.
+	genericKVRE = regexp.MustCompile(`(?i)\b([\w.-]{0,64}?(?:(?:api|secret|encryption|signing)[_-]?key|secret[_-]?key[_-]?base|secret|token|passwd|password|passphrase|authorization))(\\*['"]?\s*[:=]\s*)(\\*['"]?)(` + kvValue + `)(\\*['"]?)`)
 	// An environment variable holding a credential does not have to say "api" or
 	// "token" in its name: DEJA_EMBED_KEY, GROQ_KEY, VOYAGE_KEY all end in plain
 	// _KEY, which genericKVRE never matched, so an opaque value — one with no
@@ -101,12 +105,12 @@ var (
 	//
 	// The quotes are what make it safe to be this loose: "password
 	// authentication failed" has no quoted value and matches nothing.
-	quotedSecretRE = regexp.MustCompile(`(?i)\b(password|passwd|pwd|secret|token|api[\s_-]?key)(\s+(?:is\s+|was\s+|for\s+)?)(\\*["'` + "`" + `])([^"'` + "`" + `\n]{6,80})(\\*["'` + "`" + `])`)
+	quotedSecretRE = regexp.MustCompile(`(?i)\b(password|passwd|pwd|passphrase|secret|token|api[\s_-]?key)(\s+(?:is\s+|was\s+|for\s+)?)(\\*["'` + "`" + `])([^"'` + "`" + `\n]{6,80})(\\*["'` + "`" + `])`)
 	// The same names in the shape a header or a config line is written in, for
 	// a value too short for genericKVRE's class: `x-api-key: "s3cretvalue"`
 	// went through in the clear, because the prose rule wants whitespace after
 	// the name and the KV rule wants sixteen characters of value (#3614).
-	quotedAssignedSecretRE = regexp.MustCompile(`(?i)\b(password|passwd|pwd|secret|token|api[\s_-]?key)(\\*['"]?\s*[:=]\s*)(\\*["'` + "`" + `])([^"'` + "`" + `\n]{6,80})(\\*["'` + "`" + `])`)
+	quotedAssignedSecretRE = regexp.MustCompile(`(?i)\b(password|passwd|pwd|passphrase|secret|token|api[\s_-]?key)(\\*['"]?\s*[:=]\s*)(\\*["'` + "`" + `])([^"'` + "`" + `\n]{6,80})(\\*["'` + "`" + `])`)
 	pemPrivateRE           = regexp.MustCompile(`(?s)-----BEGIN [A-Z0-9 ]*PRIVATE KEY[A-Z0-9 ]*-----.*?-----END [A-Z0-9 ]*PRIVATE KEY[A-Z0-9 ]*-----`)
 	// A key pasted into a transcript is often not pasted whole: the output was
 	// truncated, the session ended, the tail landed in another message. The
@@ -240,7 +244,7 @@ var (
 	// An equals sign and not a colon. `password: hunter2` is prose by an older
 	// decision this does not touch (escaped_json_test) — a colon is how a
 	// sentence is written and `=` is how a value is assigned.
-	passwordAssignRE = regexp.MustCompile(`(?i)\b([\w.-]{0,64}?(?:password|passwd|pwd))(\\*['"]?=\s*)(\\*['"]?)([^\s'"&]{3,128})`)
+	passwordAssignRE = regexp.MustCompile(`(?i)\b([\w.-]{0,64}?(?:password|passwd|pwd|passphrase))(\\*['"]?=\s*)(\\*['"]?)([^\s'"&]{3,128})`)
 	// `DB_PASS=…`, the other half of the same family. Its own pattern because
 	// `pass` is a word that lives inside others: the separator before it is
 	// what keeps this out of `bypass=` and `compass=`, and an env var is
@@ -265,7 +269,7 @@ var (
 	// Stops at '[' as well as a newline so a provenance tag (`[claude:id/user]`)
 	// whose truncated id carries `…` is not taken as the value of a key word
 	// earlier on the line.
-	intlValueRE = regexp.MustCompile(`(?i)(?:^|[^\p{L}\p{N}_])(парол[ьяею]|токен[ауы]?|секрет[ауы]?|ключ[аеиуом]?|contraseña|senha|passwort|密码|密碼|パスワード|비밀번호|api[_-]?key|secret|token|passwd|password)([^\p{L}\n:=\[]?[^\n:=\[]{0,32}[:=]\s*)(\\*['"]?)([^\s'"]*[^\x00-\x7f][^\s'"]*)(\\*['"]?)`)
+	intlValueRE = regexp.MustCompile(`(?i)(?:^|[^\p{L}\p{N}_])(парол[ьяею]|токен[ауы]?|секрет[ауы]?|ключ[аеиуом]?|contraseña|senha|passwort|密码|密碼|パスワード|비밀번호|api[_-]?key|secret|token|passwd|password|passphrase)([^\p{L}\n:=\[]?[^\n:=\[]{0,32}[:=]\s*)(\\*['"]?)([^\s'"]*[^\x00-\x7f][^\s'"]*)(\\*['"]?)`)
 	// A credential stated in prose rather than assigned. Every pattern above
 	// wants a delimiter — a colon, an equals sign, a flag — and a person
 	// telling an agent a password does not use one: "also the admin password is
@@ -471,7 +475,7 @@ func isSpaceByte(c byte) bool {
 // The non-English words are here for the same reason they are in genericKVRE:
 // the gate runs first, so a Russian "пароль:" never reached the regex at all.
 var kvHints = []string{
-	"key", "secret", "token", "passw", "authorization",
+	"key", "secret", "token", "passw", "passphrase", "authorization",
 	"пароль", "парол", "токен", "секрет", "ключ",
 	"contraseña", "senha", "mot de passe", "passwort",
 	"密码", "密碼", "パスワード", "비밀번호",
@@ -917,7 +921,8 @@ func redactKeyShapes(s, lower string, p *kindPass) string {
 	// to 769 on a 4851-message sample (#3491).
 	if p.on("quoted-secret") && strings.ContainsAny(s, "\"'`") &&
 		(strings.Contains(lower, "password") || strings.Contains(lower, "passwd") ||
-			strings.Contains(lower, "pwd") || strings.Contains(lower, "secret") ||
+			strings.Contains(lower, "pwd") || strings.Contains(lower, "passphrase") ||
+			strings.Contains(lower, "secret") ||
 			strings.Contains(lower, "token") || strings.Contains(lower, "api key") ||
 			strings.Contains(lower, "api-key") || strings.Contains(lower, "api_key") ||
 			strings.Contains(lower, "apikey")) {
@@ -998,7 +1003,7 @@ func redactAssignments(s, lower string, p *kindPass) string {
 	// A separate gate, and deliberately the older one: `DATABASE_PASSWORD=x`
 	// has no dash anywhere, so the flag gate above would have silently switched
 	// this pattern off.
-	if strings.Contains(lower, "passw") || strings.Contains(lower, "pwd") {
+	if strings.Contains(lower, "passw") || strings.Contains(lower, "pwd") || strings.Contains(lower, "passphrase") {
 		s = replaceGroup(s, passwordAssignRE, 4, "[redacted:credential]", p, func(m []string) bool {
 			return notASecretValue(m[4]) || isWorkingDirAssignment(m[1], m[4])
 		})

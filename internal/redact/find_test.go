@@ -17,6 +17,8 @@ var genKeys = []string{
 	"api_key", "api-key", "apikey", "API KEY", "x-api-key", "authorization", "Authorization",
 	"OPENAI_API_KEY", "DEJA_EMBED_KEY", "GROQ_KEY", "db_pass", "DB.PASS", "my-pass", "bypass",
 	"compass", "PGPASSWORD", "aws_secret_access_key",
+	"passphrase", "SSH_PASSPHRASE", "keyPassphrase", "secret_key", "secretKey", "SECRET-KEY-BASE", "secretkeybase",
+	"secret_key_bas", "encryption_key", "encryptionKey", "signing-key", "designing_key", "\u017figning_\u212aey",
 	"пароль", "ПАРОЛЬ", "пароля", "токен", "Токена", "секрет", "ключ", "ключом", "включены",
 	"contraseña", "CONTRASEÑA", "senha", "passwort", "Passwort", "密码", "密碼", "パスワード", "비밀번호",
 	"ſecret", "paſſword", "toKen", "api_Key", "ᲂ", "пᲂроль",

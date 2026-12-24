@@ -198,7 +198,9 @@ The current patterns cover:
 
 - AWS access key IDs and secret-key assignments;
 - generic credential assignments such as `api_key=`, `token=`, `secret=`,
-  `password=`, and `authorization=`;
+  `password=`, `passphrase=`, and `authorization=`, and the keys whose value is
+  always a secret: `secret_key`, `secret_key_base`, `encryption_key`, and
+  `signing_key`;
 - a secret named and quoted rather than assigned — `password "…"`, `token is
   "…"`, `api-key: "…"` — in every spelling of the name, with or without the
   hyphen, underscore or space, and with a colon or an equals sign as well as
