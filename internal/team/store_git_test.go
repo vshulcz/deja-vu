@@ -491,3 +491,145 @@ func TestSyncTeamStagesOnlyManagedPaths(t *testing.T) {
 		t.Fatalf("SyncTeam staged stray untracked file into bare repo:\n%s", tree)
 	}
 }
+
+func TestSyncTeamPreservesConcurrentBindingsAndRespectsLeaveTeam(t *testing.T) {
+	ctx := context.Background()
+	tmp := t.TempDir()
+	bareDir := filepath.Join(tmp, "team-sync-config.git")
+	home := setupTeamTestEnv(t, "sync-config")
+
+	entry, err := InitTeam(ctx, InitOptions{
+		TeamID:   "acme",
+		Bare:     true,
+		BarePath: bareDir,
+		MemberID: "alex-111111",
+		GitName:  "Alex",
+		GitEmail: "alex@example.com",
+	})
+	if err != nil {
+		t.Fatalf("InitTeam: %v", err)
+	}
+	boundRepo := filepath.Join(tmp, "bound-during-sync")
+	if err = os.MkdirAll(boundRepo, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = runGit(ctx, boundRepo, "init"); err != nil {
+		t.Fatalf("git init boundRepo: %v", err)
+	}
+	if _, err = runGit(ctx, boundRepo, "remote", "add", "origin", "https://github.com/acme/bound-app.git"); err != nil {
+		t.Fatalf("git remote add: %v", err)
+	}
+	snapshot := entry
+	if err = BindRepoToTeam(ctx, entry.ID, boundRepo); err != nil {
+		t.Fatalf("BindRepoToTeam: %v", err)
+	}
+	if _, err = SyncTeam(ctx, &snapshot, SyncOptions{}); err != nil {
+		t.Fatalf("SyncTeam with stale snapshot: %v", err)
+	}
+	cfg, err := LoadTeamsConfig()
+	if err != nil {
+		t.Fatalf("LoadTeamsConfig: %v", err)
+	}
+	updated, ok := FindTeam(cfg, entry.ID)
+	if !ok {
+		t.Fatalf("team %q missing after SyncTeam", entry.ID)
+	}
+	if len(updated.Projects) == 0 || len(updated.RepoRoots) == 0 {
+		t.Fatalf("SyncTeam overwrote concurrent BindRepoToTeam bindings: %+v", updated)
+	}
+	if updated.LastSyncTS == "" {
+		t.Fatal("SyncTeam did not update LastSyncTS")
+	}
+
+	leftSnapshot := *updated
+	if _, err = LeaveTeam(entry.ID, false); err != nil {
+		t.Fatalf("LeaveTeam: %v", err)
+	}
+	if _, err = SyncTeam(ctx, &leftSnapshot, SyncOptions{HomeDirs: []string{home}}); err != nil {
+		t.Fatalf("SyncTeam after LeaveTeam: %v", err)
+	}
+	cfgAfterLeave, err := LoadTeamsConfig()
+	if err != nil {
+		t.Fatalf("LoadTeamsConfig after leave: %v", err)
+	}
+	if len(cfgAfterLeave.Teams) != 0 {
+		t.Fatalf("SyncTeam resurrected removed team: %+v", cfgAfterLeave.Teams)
+	}
+	if _, statErr := os.Stat(SyncStatePath(entry.ID)); !errors.Is(statErr, os.ErrNotExist) {
+		t.Fatalf("SyncTeam recreated sync state after LeaveTeam: %v", statErr)
+	}
+}
+
+func TestInitAndSyncTeamDoNotCommitUnrelatedStagedFiles(t *testing.T) {
+	ctx := context.Background()
+	tmp := t.TempDir()
+	bareDir := filepath.Join(tmp, "team-staged.git")
+	localDir := filepath.Join(tmp, "team-staged-local")
+	home := setupTeamTestEnv(t, "staged-unrelated")
+
+	if err := os.MkdirAll(localDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := runGit(ctx, localDir, "init"); err != nil {
+		t.Fatalf("git init localDir: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(localDir, "unrelated.txt"), []byte("keep staged\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := runGit(ctx, localDir, "add", "unrelated.txt"); err != nil {
+		t.Fatalf("git add unrelated.txt: %v", err)
+	}
+
+	entry, err := InitTeam(ctx, InitOptions{
+		TeamID:   "acme",
+		Bare:     true,
+		BarePath: bareDir,
+		LocalDir: localDir,
+		MemberID: "alex-111111",
+		GitName:  "Alex",
+		GitEmail: "alex@example.com",
+	})
+	if err != nil {
+		t.Fatalf("InitTeam: %v", err)
+	}
+	treeInit, err := gitread.Command(ctx, "--git-dir", bareDir, "ls-tree", "-r", "--name-only", "HEAD").Output()
+	if err != nil {
+		t.Fatalf("git ls-tree after InitTeam: %v", err)
+	}
+	if strings.Contains(string(treeInit), "unrelated.txt") {
+		t.Fatalf("InitTeam committed unrelated staged file:\n%s", string(treeInit))
+	}
+	cachedInit, err := runGit(ctx, localDir, "diff", "--cached", "--name-only")
+	if err != nil {
+		t.Fatalf("git diff --cached after InitTeam: %v", err)
+	}
+	if !strings.Contains(cachedInit, "unrelated.txt") {
+		t.Fatalf("InitTeam dropped unrelated.txt from staging area, got %q", cachedInit)
+	}
+
+	if _, err = AppendEvent(ctx, &entry, Event{
+		ProjectKey: "github.com/acme/api",
+		Kind:       KindDecision,
+		Summary:    "Commit only managed team paths",
+		Status:     StatusVerified,
+	}, WriteOptions{Scrub: ScrubOptions{HomeDirs: []string{home}}}); err != nil {
+		t.Fatalf("AppendEvent: %v", err)
+	}
+	if _, err = SyncTeam(ctx, &entry, SyncOptions{}); err != nil {
+		t.Fatalf("SyncTeam: %v", err)
+	}
+	treeSync, err := gitread.Command(ctx, "--git-dir", bareDir, "ls-tree", "-r", "--name-only", "HEAD").Output()
+	if err != nil {
+		t.Fatalf("git ls-tree after SyncTeam: %v", err)
+	}
+	if strings.Contains(string(treeSync), "unrelated.txt") {
+		t.Fatalf("SyncTeam committed unrelated staged file:\n%s", string(treeSync))
+	}
+	cachedSync, err := runGit(ctx, localDir, "diff", "--cached", "--name-only")
+	if err != nil {
+		t.Fatalf("git diff --cached after SyncTeam: %v", err)
+	}
+	if !strings.Contains(cachedSync, "unrelated.txt") {
+		t.Fatalf("SyncTeam dropped unrelated.txt from staging area, got %q", cachedSync)
+	}
+}

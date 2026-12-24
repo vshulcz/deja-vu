@@ -85,6 +85,7 @@ func CaptureTeamAutopilot(dir string, sessions []model.Session) int {
 		}
 
 		events := team.ExtractAutopilotEvents(s, resolved.gitRoot, errorLineFn)
+		appendFailed := false
 		if len(events) > 0 {
 			seen := loadAutopilotSeenSet(entry, seenByTeam)
 			for _, ev := range events {
@@ -107,6 +108,7 @@ func CaptureTeamAutopilot(dir string, sessions []model.Session) int {
 					},
 				})
 				if err != nil {
+					appendFailed = true
 					continue
 				}
 				seen[dedupeKey] = true
@@ -115,8 +117,10 @@ func CaptureTeamAutopilot(dir string, sessions []model.Session) int {
 			}
 		}
 
-		cursors.Cursors[sKey] = curStamp
-		dirtyTeams[entry.ID] = true
+		if !appendFailed {
+			cursors.Cursors[sKey] = curStamp
+			dirtyTeams[entry.ID] = true
+		}
 	}
 
 	for teamID := range dirtyTeams {
@@ -181,39 +185,66 @@ func resolveAutopilotSessionTarget(ctx context.Context, cfg team.TeamsConfig, s 
 	}
 
 	for _, cand := range dirs {
+		for _, t := range cfg.Teams {
+			if isSameOrSubpath(cand, t.LocalDir) {
+				return resolvedAutopilotRepo{}
+			}
+		}
+	}
+
+	var distinctRoots []string
+	seenRoot := make(map[string]bool)
+	for _, cand := range dirs {
 		gitRoot := lookupGitRoot(ctx, cand, cfg, gitRootCache)
-		if gitRoot == "" {
+		if gitRoot == "" || seenRoot[gitRoot] {
 			continue
 		}
-		if cached, ok := repoCache[gitRoot]; ok {
+		seenRoot[gitRoot] = true
+		distinctRoots = append(distinctRoots, gitRoot)
+	}
+	if len(distinctRoots) > 1 {
+		return resolvedAutopilotRepo{}
+	}
+	if len(distinctRoots) == 1 {
+		onlyRoot := distinctRoots[0]
+		if cached, ok := repoCache[onlyRoot]; ok {
 			return cached
 		}
-		entry, ok := team.ResolveTeamForAutopilot(ctx, cfg, gitRoot)
+		entry, ok := team.ResolveTeamForAutopilot(ctx, cfg, onlyRoot)
 		if !ok {
-			repoCache[gitRoot] = resolvedAutopilotRepo{}
-			continue
+			repoCache[onlyRoot] = resolvedAutopilotRepo{}
+			return resolvedAutopilotRepo{}
 		}
-		res := resolvedAutopilotRepo{entry: entry, gitRoot: gitRoot}
-		repoCache[gitRoot] = res
+		res := resolvedAutopilotRepo{entry: entry, gitRoot: onlyRoot}
+		repoCache[onlyRoot] = res
 		return res
 	}
 
-	// Fallback to unambiguous RepoRoots basename match when transcripts only stored a project short name.
+	// Fallback to unambiguous RepoRoots basename match only when no git root was detected.
 	if proj := strings.TrimSpace(s.Project); proj != "" && !strings.ContainsAny(proj, `/\`) {
-		var matched resolvedAutopilotRepo
+		var matchedRoot string
 		matches := 0
 		for i := range cfg.Teams {
 			for _, root := range cfg.Teams[i].RepoRoots {
 				if strings.EqualFold(filepath.Base(root), proj) {
-					cp := cfg.Teams[i]
-					matched = resolvedAutopilotRepo{entry: &cp, gitRoot: root}
+					matchedRoot = root
 					matches++
 					break
 				}
 			}
 		}
 		if matches == 1 {
-			return matched
+			if cached, ok := repoCache[matchedRoot]; ok {
+				return cached
+			}
+			entry, ok := team.ResolveTeamForAutopilot(ctx, cfg, matchedRoot)
+			if !ok {
+				repoCache[matchedRoot] = resolvedAutopilotRepo{}
+				return resolvedAutopilotRepo{}
+			}
+			res := resolvedAutopilotRepo{entry: entry, gitRoot: matchedRoot}
+			repoCache[matchedRoot] = res
+			return res
 		}
 	}
 	return resolvedAutopilotRepo{}

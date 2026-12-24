@@ -173,3 +173,37 @@ func TestOutboundIdempotentWithIPv6UnderHomePath(t *testing.T) {
 		}
 	}
 }
+
+func TestOutboundPreservesDoubleColonIdentifiersAndRedactsIPv6(t *testing.T) {
+	keep := []string{
+		"std::vector<int>",
+		"std::bad_alloc",
+		"std::bad",
+		"foo::bar",
+		"crate::module::Type",
+		"crate::dead::beef",
+		"dead::beef::Type",
+		"::std::move",
+	}
+	for _, in := range keep {
+		got, counts := Outbound(in)
+		if got != in || counts.Total() != 0 {
+			t.Errorf("Outbound(%q) = %q (%v), want unchanged", in, got, counts)
+		}
+	}
+
+	redactCases := []struct{ in, want string }{
+		{"fe80::1", "[redacted:ip]"},
+		{"[fe80::1]:8080", "[[redacted:ip]]:8080"},
+		{"connected to fe80::1: connection refused", "connected to [redacted:ip]: connection refused"},
+		{"host:fe80::1", "host:[redacted:ip]"},
+		{"connect ::1 now", "connect ::1 now"},
+		{"2001:db8::dead:beef", "2001:db8::dead:beef"},
+	}
+	for _, tc := range redactCases {
+		got, _ := Outbound(tc.in)
+		if got != tc.want {
+			t.Errorf("Outbound(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+}

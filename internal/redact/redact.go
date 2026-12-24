@@ -2,6 +2,7 @@
 package redact
 
 import (
+	"slices"
 	"sync/atomic"
 	"unicode/utf8"
 
@@ -170,10 +171,10 @@ var (
 	// `mysql -pSecret` attaches the value to the flag, which is the one form
 	// that cannot be confused with ssh's `-p <port>`.
 	mysqlPassRE = regexp.MustCompile(`(?i)\b(?:mysql|mysqladmin|mysqldump|mariadb)\b[^\n]{0,120}?\s-p([^\s'"-]\S{2,})`)
-	// `docker login -p …`, `az login -p …`, `redis-cli -a …`. The command gate
-	// is what keeps `-p` apart from a port: ssh, scp and `docker run -p` all
-	// spell one the same way, and a numeric value is left alone below.
-	loginPassRE = regexp.MustCompile(`(?i)\b(?:login|redis-cli|ftp|smbclient)\b[^\n]{0,120}?\s(?:-p|-a|--password|--with-token)[ =<]{1,6}['"]?([^\s'"]{3,})`)
+	// `docker login -p …`, `az login -p …`, `redis-cli -a …`. Only `login`
+	// accepts `-p` as a password: on redis-cli, ftp, and smbclient `-p` is a
+	// port or passive mode, and consuming it prevents matching `-a <secret>`.
+	loginPassRE = regexp.MustCompile(`(?i)\b(?:login\b[^\n]{0,120}?\s(?:-p|-a|--password|--with-token)|(?:redis-cli|ftp|smbclient)\b[^\n]{0,120}?\s(?:-a|--password|--with-token))[ =<]{1,6}['"]?([^\s'"]{3,})`)
 	// A .netrc line: `machine api.example.com login deploy password hunter2`.
 	// The value follows the key word with no delimiter at all, so every
 	// key-value pattern here missed it, and `password` on its own is the
@@ -729,6 +730,14 @@ func TextKinds(s string, allow map[string]bool) (string, Counts) {
 	return textKinds(s, allow, true)
 }
 
+// TextWithoutEntropy applies every pattern, assignment, and CLI rule while
+// skipping the standalone/assignment entropy heuristic. Single-line session
+// identifiers and unrooted project paths always occupy their entire line, so
+// standalone entropy cannot tell an opaque ID or temp directory from a blob.
+func TextWithoutEntropy(s string) (string, Counts) {
+	return TextKinds(s, kindsWithoutEntropy)
+}
+
 func textKinds(s string, allow map[string]bool, fast bool) (string, Counts) {
 	if Disabled() || s == "" {
 		return s, Counts{}
@@ -840,7 +849,9 @@ func redactKeyShapes(s, lower string, p *kindPass) string {
 			strings.Contains(lower, "token") || strings.Contains(lower, "api key") ||
 			strings.Contains(lower, "api-key") || strings.Contains(lower, "api_key") ||
 			strings.Contains(lower, "apikey")) {
-		s = replaceGroup(s, quotedSecretRE, 4, "[redacted:quoted-secret]", p, nil)
+		s = replaceGroup(s, quotedSecretRE, 4, "[redacted:quoted-secret]", p, func(m []string) bool {
+			return isWorkingDirAssignment(m[1], m[4])
+		})
 	}
 	// The header, not the word: "the Authorization header" is ordinary prose.
 	// "uthoriz", not "authoriz": the scan stops on every first byte, and an
@@ -880,7 +891,7 @@ func redactAssignments(s, lower string, p *kindPass) string {
 	// over rather than masked again under a different name.
 	if p.on("quoted-secret") && strings.ContainsAny(s, "\"'`") && kvAssignmentNearby(lower) {
 		s = replaceGroup(s, quotedAssignedSecretRE, 4, "[redacted:quoted-secret]", p, func(m []string) bool {
-			return strings.HasPrefix(m[4], "[redacted:")
+			return strings.HasPrefix(m[4], "[redacted:") || isWorkingDirAssignment(m[1], m[4])
 		})
 	}
 	if !p.on("credential") {
@@ -917,7 +928,7 @@ func redactAssignments(s, lower string, p *kindPass) string {
 	// this pattern off.
 	if strings.Contains(lower, "passw") || strings.Contains(lower, "pwd") {
 		s = replaceGroup(s, passwordAssignRE, 4, "[redacted:credential]", p, func(m []string) bool {
-			return notASecretValue(m[4])
+			return notASecretValue(m[4]) || isWorkingDirAssignment(m[1], m[4])
 		})
 	}
 	if strings.Contains(lower, "pass") {
@@ -984,7 +995,7 @@ func scanCLIFlagSpans(lower string) cliFlagSpans {
 				if !flags.mysql && (strings.Contains(w, "mysql") || strings.Contains(w, "mariadb")) {
 					flags.mysql = true
 				}
-				if !flags.login && k+2 < len(lower) && isLoginSep(lower[k+2]) && hasLoginCommand(w) {
+				if !flags.login && k+2 < len(lower) && isLoginSep(lower[k+2]) && strings.Contains(w, "login") {
 					flags.login = true
 				}
 			}
@@ -1039,9 +1050,7 @@ func redactCLIFlags(s, lower string, p *kindPass) string {
 		}
 		if flags.login {
 			s = replaceGroup(s, loginPassRE, 1, "[redacted:command-password]", p, func(m []string) bool {
-				// A port, or a host:port — `-p` means that far more often than it
-				// means a password.
-				return allDigits(strings.TrimLeft(m[1], "0123456789:"))
+				return isLoginPortFlag(m[0], m[1])
 			})
 		}
 	}
@@ -1053,6 +1062,73 @@ func redactCLIFlags(s, lower string, p *kindPass) string {
 		s = replaceGroup(s, cookieRE, 1, "[redacted:cookie]", p, nil)
 	}
 	return s
+}
+
+func isLoginPortFlag(fullMatch, value string) bool {
+	prefix := strings.TrimRight(strings.TrimSuffix(fullMatch, value), " =<'\"")
+	if !strings.HasSuffix(strings.ToLower(prefix), "-p") {
+		return false
+	}
+	return isPortSpec(value)
+}
+
+func isPortSpec(v string) bool {
+	if allDigits(v) {
+		return true
+	}
+	parts := strings.Split(v, ":")
+	if len(parts) != 2 && len(parts) != 3 {
+		return false
+	}
+	if slices.Contains(parts, "") {
+		return false
+	}
+	if !allDigits(parts[len(parts)-1]) {
+		return false
+	}
+	if len(parts) == 3 && !allDigits(parts[1]) {
+		return false
+	}
+	return allDigits(parts[0]) || isHostOrIPv4Token(parts[0])
+}
+
+func isHostOrIPv4Token(s string) bool {
+	hasDot := false
+	for i := range len(s) {
+		c := s[i]
+		switch {
+		case c >= '0' && c <= '9', c >= 'a' && c <= 'z', c == '-':
+		case c == '.':
+			hasDot = true
+		default:
+			return false
+		}
+	}
+	return hasDot || s == "localhost"
+}
+
+func isWorkingDirAssignment(key, val string) bool {
+	if !strings.EqualFold(key, "pwd") && !strings.EqualFold(key, "oldpwd") {
+		return false
+	}
+	return isFilesystemPathValue(val)
+}
+
+func isFilesystemPathValue(val string) bool {
+	v := strings.Trim(val, "\\\"'`")
+	if v == "~" || v == "." || v == ".." {
+		return true
+	}
+	for _, prefix := range []string{"/", "~/", "./", "../", `~\`, `.\`, `..\`} {
+		if strings.HasPrefix(v, prefix) {
+			return true
+		}
+	}
+	if len(v) >= 3 && ((v[0] >= 'A' && v[0] <= 'Z') || (v[0] >= 'a' && v[0] <= 'z')) &&
+		v[1] == ':' && (v[2] == '/' || v[2] == '\\') {
+		return true
+	}
+	return false
 }
 
 // kindPass is what one redaction pass may write: the counts it fills in, and
@@ -1297,6 +1373,16 @@ var kinds = map[string]bool{
 	"quoted-secret": true, "slack-token": true, "stripe-key": true, "telegram-bot-token": true,
 	"url-credentials": true, "webhook-url": true, "xai-key": true,
 }
+
+var kindsWithoutEntropy = func() map[string]bool {
+	out := make(map[string]bool, len(kinds)-1)
+	for k := range kinds {
+		if k != "entropy" {
+			out[k] = true
+		}
+	}
+	return out
+}()
 
 // IsKind reports whether a name is a rule this package can write, so a caller
 // reading markers back out of text can tell one from a mention of the format.

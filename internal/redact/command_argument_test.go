@@ -67,3 +67,59 @@ func TestArgumentRedactionLeavesTheseAlone(t *testing.T) {
 		})
 	}
 }
+
+func TestCommandPasswordPortAndWorkingDirGuards(t *testing.T) {
+	keepCases := []struct{ name, in string }{
+		{"redis-cli port", `redis-cli -p 6379 PING`},
+		{"ftp passive", `ftp -p files.example.com`},
+		{"docker login then docker run port", `docker login registry.example.com && docker run -p 8080:80 nginx`},
+		{"az login then ssh port", `az login && ssh -p 2222 deploy@203.0.113.10`},
+		{"pwd env path", `PWD=/work/example`},
+		{"oldpwd env path", `OLDPWD=/Users/alex/project`},
+		{"quoted pwd env path", `PWD="/work/example"`},
+		{"tilde pwd env path", `pwd="~/project"`},
+		{"relative pwd env path", `PWD=./cmd/app`},
+	}
+	for _, tc := range keepCases {
+		t.Run(tc.name, func(t *testing.T) {
+			out, counts := Text(tc.in)
+			if out != tc.in || counts.Total() != 0 {
+				t.Errorf("unexpectedly redacted %q -> %q (%v)", tc.in, out, counts)
+			}
+		})
+	}
+
+	t.Run("redis-cli port and password", func(t *testing.T) {
+		in := `redis-cli -p 6379 -a ZZexampleREDISpass ping`
+		out, counts := Text(in)
+		if !strings.Contains(out, "-p 6379") {
+			t.Errorf("port was lost: %q", out)
+		}
+		if strings.Contains(out, "ZZexampleREDISpass") {
+			t.Errorf("secret survived: %q", out)
+		}
+		if !strings.Contains(out, "[redacted:command-password]") || counts.Total() == 0 {
+			t.Errorf("expected command-password redaction, got %q (%v)", out, counts)
+		}
+	})
+
+	t.Run("docker login password still redacted", func(t *testing.T) {
+		in := `docker login -p ZZexampleDOCKERpass registry.example.com`
+		out, counts := Text(in)
+		if strings.Contains(out, "ZZexampleDOCKERpass") || !strings.Contains(out, "[redacted:command-password]") || counts.Total() == 0 {
+			t.Errorf("expected command-password redaction, got %q (%v)", out, counts)
+		}
+	})
+
+	for _, tc := range []struct{ name, in, secret string }{
+		{"pwd secret", `PWD=MySecretPass2026`, "MySecretPass2026"},
+		{"db_pwd path-like secret", `DB_PWD=/not/a/workdir`, "/not/a/workdir"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			out, counts := Text(tc.in)
+			if strings.Contains(out, tc.secret) || counts.Total() == 0 {
+				t.Errorf("expected secret to be redacted: %q -> %q (%v)", tc.in, out, counts)
+			}
+		})
+	}
+}

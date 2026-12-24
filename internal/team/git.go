@@ -203,11 +203,14 @@ func InitTeam(ctx context.Context, opts InitOptions) (Entry, error) {
 		}
 	}
 
-	if _, err := runGit(ctx, localDir, "add", "--", "manifest.json", "README.md", ".gitignore", ShardRelPath(memberID)); err != nil {
+	initPaths := []string{"manifest.json", "README.md", ".gitignore", ShardRelPath(memberID)}
+	addArgs := append([]string{"add", "--"}, initPaths...)
+	if _, err := runGit(ctx, localDir, addArgs...); err != nil {
 		return Entry{}, err
 	}
-	if hasStagedChanges(ctx, localDir) {
-		if _, err := runGit(ctx, localDir, "commit", "-m", "chore(team): initialize "+teamID); err != nil {
+	if hasStagedChanges(ctx, localDir, initPaths...) {
+		commitArgs := append([]string{"commit", "-m", "chore(team): initialize " + teamID, "--"}, initPaths...)
+		if _, err := runGit(ctx, localDir, commitArgs...); err != nil {
 			return Entry{}, err
 		}
 	}
@@ -434,8 +437,9 @@ func SyncTeam(ctx context.Context, entry *Entry, opts SyncOptions) (SyncResult, 
 					return err
 				}
 			}
-			if hasStagedChanges(ctx, entry.LocalDir) {
-				if _, err := runGit(ctx, entry.LocalDir, "commit", "-m", "chore(team): sync "+entry.MemberID); err != nil {
+			if len(addArgs) > 0 && hasStagedChanges(ctx, entry.LocalDir, addArgs...) {
+				commitArgs := append([]string{"commit", "-m", "chore(team): sync " + entry.MemberID, "--"}, addArgs...)
+				if _, err := runGit(ctx, entry.LocalDir, commitArgs...); err != nil {
 					_ = recordSyncError(entry.ID, err)
 					return err
 				}
@@ -486,15 +490,20 @@ func SyncTeam(ctx context.Context, entry *Entry, opts SyncOptions) (SyncResult, 
 
 		nowTS := time.Now().UTC().Format(time.RFC3339)
 		entry.LastSyncTS = nowTS
-		_ = UpsertTeamEntry(*entry, false)
-		_ = SaveSyncState(SyncState{
-			TeamID:         entry.ID,
-			LastSyncTS:     nowTS,
-			LastRemoteRev:  remoteRev,
-			LastLocalRev:   res.AfterRev,
-			PendingPush:    false,
-			OfflineSkipped: false,
-		})
+		updated, uErr := UpdateTeamSyncTimestamp(entry.ID, nowTS)
+		if uErr != nil {
+			return uErr
+		}
+		if updated {
+			_ = SaveSyncState(SyncState{
+				TeamID:         entry.ID,
+				LastSyncTS:     nowTS,
+				LastRemoteRev:  remoteRev,
+				LastLocalRev:   res.AfterRev,
+				PendingPush:    false,
+				OfflineSkipped: false,
+			})
+		}
 		return nil
 	}); err != nil {
 		return res, err
@@ -644,8 +653,13 @@ func hasDirtyWorktree(ctx context.Context, dir string) (bool, error) {
 	return strings.TrimSpace(out) != "", nil
 }
 
-func hasStagedChanges(ctx context.Context, dir string) bool {
-	_, err := runGit(ctx, dir, "diff", "--cached", "--quiet")
+func hasStagedChanges(ctx context.Context, dir string, paths ...string) bool {
+	args := []string{"diff", "--cached", "--quiet"}
+	if len(paths) > 0 {
+		args = append(args, "--")
+		args = append(args, paths...)
+	}
+	_, err := runGit(ctx, dir, args...)
 	return err != nil
 }
 

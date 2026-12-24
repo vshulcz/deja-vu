@@ -343,7 +343,8 @@ func exportRecordsState(dir, outDir, peer string, full, relay bool) (int, Export
 		branch, _ := indexedBranch(r.Branch)
 		rec := SyncRecord{Harness: meta.Harness, SessionID: sessionID, Project: project, Role: r.Role, Text: text, Time: r.Time, Branch: branch, Origin: origin}
 		if !relayed && meta.InParentFile() {
-			rec.Parent = syncName(meta.Parent)
+			parent, _ := redactIdentityValue(meta.Parent)
+			rec.Parent = syncName(parent)
 		}
 		if meta.IsSpawned() {
 			rec.Kind = syncName(meta.Kind)
@@ -389,6 +390,8 @@ func exportNames(meta SessionMeta, relayed bool, self string) (project, sessionI
 			origin = syncName(meta.From)
 		}
 	}
+	project, _ = redactProjectValue(project)
+	sessionID, _ = redactIdentityValue(sessionID)
 	return project, sessionID, origin
 }
 

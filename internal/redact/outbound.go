@@ -5,6 +5,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
 // Outbound is the second pass, for text that leaves the machine.
@@ -45,7 +47,7 @@ var (
 	// Only the spellings that cannot be a clock or a MAC address: a run
 	// containing `::` (including IPv4-mapped forms), or all eight groups
 	// written out, with an optional RFC 4007 zone identifier.
-	outIPv6RE = regexp.MustCompile(`(?i)(?:\b(?:[0-9a-f]{1,4}:){7}[0-9a-f]{1,4}\b|(?:[0-9a-f]{1,4}:)+:(?:(?:[0-9a-f]{1,4}:)*\d{1,3}(?:\.\d{1,3}){3}\b|[0-9a-f]{1,4}(?::[0-9a-f]{1,4})*)?|::(?:(?:[0-9a-f]{1,4}:)*\d{1,3}(?:\.\d{1,3}){3}\b|[0-9a-f]{1,4}(?::[0-9a-f]{1,4})*)?)(?:%[0-9a-z._-]+)?`)
+	outIPv6RE = regexp.MustCompile(`(?i)(?:\b(?:[0-9a-f]{1,4}:){7}[0-9a-f]{1,4}\b|\b(?:[0-9a-f]{1,4}:)+:(?:(?:[0-9a-f]{1,4}:)*\d{1,3}(?:\.\d{1,3}){3}\b|[0-9a-f]{1,4}(?::[0-9a-f]{1,4})*)?|::(?:(?:[0-9a-f]{1,4}:)*\d{1,3}(?:\.\d{1,3}){3}\b|[0-9a-f]{1,4}(?::[0-9a-f]{1,4})*)?)(?:%[0-9a-z._-]+)?`)
 	outHostRE = regexp.MustCompile(`(?i)\b[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*\.(local|internal|lan|corp|home|svc|intranet|localdomain)\b\.?`)
 	// A user@host pair, which is how an email and an ssh target are both
 	// written. Both are worth masking in outbound text.
@@ -102,13 +104,7 @@ func Outbound(s string) (string, Counts) {
 		c.Add(OutboundHost, 1)
 		return Marker + OutboundHost + "]"
 	})
-	s = outIPv6RE.ReplaceAllStringFunc(s, func(m string) string {
-		if !maskableIPv6(m) {
-			return m
-		}
-		c.Add(OutboundIP, 1)
-		return Marker + OutboundIP + "]"
-	})
+	s = redactOutboundIPv6(s, &c)
 	s = outIPv4RE.ReplaceAllStringFunc(s, func(m string) string {
 		if !maskableIPv4(m) {
 			return m
@@ -175,6 +171,57 @@ func maskableIPv6(s string) bool {
 	}
 	if outIPv6DocPrefix.Contains(addr) {
 		return false
+	}
+	return true
+}
+
+func redactOutboundIPv6(s string, c *Counts) string {
+	matches := outIPv6RE.FindAllStringIndex(s, -1)
+	if len(matches) == 0 {
+		return s
+	}
+	var b strings.Builder
+	prev := 0
+	for _, m := range matches {
+		lo, hi := m[0], m[1]
+		if !hasIPv6TokenBoundary(s, lo, hi) || !maskableIPv6(s[lo:hi]) {
+			continue
+		}
+		b.WriteString(s[prev:lo])
+		b.WriteString(Marker)
+		b.WriteString(OutboundIP)
+		b.WriteByte(']')
+		c.Add(OutboundIP, 1)
+		prev = hi
+	}
+	if prev == 0 {
+		return s
+	}
+	b.WriteString(s[prev:])
+	return b.String()
+}
+
+func hasIPv6TokenBoundary(s string, lo, hi int) bool {
+	if lo > 0 {
+		r, _ := utf8.DecodeLastRuneInString(s[:lo])
+		if unicode.IsLetter(r) || unicode.IsDigit(r) || r == '_' {
+			return false
+		}
+		if r == ':' && (s[lo] == ':' || (lo >= 2 && s[lo-2] == ':')) {
+			return false
+		}
+	}
+	if hi < len(s) {
+		r, w := utf8.DecodeRuneInString(s[hi:])
+		if unicode.IsLetter(r) || unicode.IsDigit(r) || r == '_' {
+			return false
+		}
+		if r == ':' && hi+w < len(s) {
+			r2, _ := utf8.DecodeRuneInString(s[hi+w:])
+			if r2 == ':' || unicode.IsLetter(r2) || unicode.IsDigit(r2) || r2 == '_' {
+				return false
+			}
+		}
 	}
 	return true
 }

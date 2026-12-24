@@ -195,10 +195,20 @@ func (imp *importer) readFile(p string) error {
 	return nil
 }
 
+func (imp *importer) isDeadIdentity(harness, origID, importID, parent string) bool {
+	if imp.dead[model.SessionKey(harness, importID)] || imp.dead[model.SessionKey(harness, origID)] {
+		return true
+	}
+	if parent != "" && (imp.dead[model.SessionKey(harness, ImportedSessionID(harness, parent))] || imp.dead[model.SessionKey(harness, parent)]) {
+		return true
+	}
+	return false
+}
+
 // add takes one record of a batch file into the import, unless a rule drops it.
 func (imp *importer) add(sr SyncRecord, file *importFile) error {
-	origID := sr.SessionID
-	if sr.Harness == "" || origID == "" {
+	rawOrigID := sr.SessionID
+	if sr.Harness == "" || rawOrigID == "" {
 		// No session to attribute it to. Count it so the summary does not
 		// call a partial transfer complete (#1118).
 		imp.incompleteSkipped++
@@ -219,6 +229,28 @@ func (imp *importer) add(sr SyncRecord, file *importFile) error {
 		}
 		return nil
 	}
+	// Check tombstones against the raw identity before sanitizing so sessions
+	// forgotten before upgrade remain forgotten.
+	rawImportID := ImportedSessionID(sr.Harness, rawOrigID)
+	rawParent := string(sr.Parent)
+	if imp.isDeadIdentity(sr.Harness, rawOrigID, rawImportID, rawParent) {
+		imp.forgottenSkipped++
+		return nil
+	}
+	var metaCounts redact.Counts
+	origID, c := redactIdentityValue(rawOrigID)
+	metaCounts = mergeRedactionCounts(metaCounts, c)
+	sr.SessionID = origID
+	if rawParent != "" {
+		parent, pc := redactIdentityValue(rawParent)
+		metaCounts = mergeRedactionCounts(metaCounts, pc)
+		sr.Parent = syncName(parent)
+	}
+	if sr.Project != "" {
+		proj, prc := redactProjectValue(sr.Project)
+		metaCounts = mergeRedactionCounts(metaCounts, prc)
+		sr.Project = proj
+	}
 	importID := ImportedSessionID(sr.Harness, origID)
 	text, branch, cnt, dedupe, ok := imp.admit(sr, origID, importID)
 	if !ok {
@@ -229,6 +261,7 @@ func (imp *importer) add(sr SyncRecord, file *importFile) error {
 	// import path redacted the text but threw the count away, so
 	// `stats --redaction` under-reported protection on an imported
 	// store (measured: two secrets redacted, total said one).
+	cnt = mergeRedactionCounts(cnt, metaCounts)
 	if n := cnt.Total(); n > 0 {
 		file.redacted += n
 		for rule, c := range cnt {
@@ -255,7 +288,7 @@ func (imp *importer) add(sr SyncRecord, file *importFile) error {
 // the text and branch as stored here and the record's dedupe key, or ok false
 // to drop it.
 func (imp *importer) admit(sr SyncRecord, origID, importID string) (text, branch string, cnt redact.Counts, dedupe string, ok bool) {
-	m, dead := imp.m, imp.dead
+	m := imp.m
 	// Forgetting is primary data, not cache: a tombstoned session
 	// must stay dead even when the peer still holds the batch and
 	// this index was wiped and rebuilt.
@@ -269,11 +302,7 @@ func (imp *importer) admit(sr SyncRecord, origID, importID string) (text, branch
 	// case — the same batch handed over twice. Both drop the record;
 	// only this one knows why, and behind the ledger the import went
 	// silent exactly when the peer re-sent what you forgot (#980).
-	if dead[model.SessionKey(sr.Harness, importID)] || dead[model.SessionKey(sr.Harness, origID)] {
-		imp.forgottenSkipped++
-		return "", "", nil, "", false
-	}
-	if parent := string(sr.Parent); parent != "" && (dead[model.SessionKey(sr.Harness, ImportedSessionID(sr.Harness, parent))] || dead[model.SessionKey(sr.Harness, parent)]) {
+	if imp.isDeadIdentity(sr.Harness, origID, importID, string(sr.Parent)) {
 		imp.forgottenSkipped++
 		return "", "", nil, "", false
 	}

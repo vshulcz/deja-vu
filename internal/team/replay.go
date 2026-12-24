@@ -219,20 +219,56 @@ func (st *replayFoldState) insertCard(item parsedEvent) {
 	if len(card.Confirmations) >= 2 {
 		card.Status = StatusVerified
 	}
-	if card.TopicKey != "" && !st.retracted[card.ID] {
-		tk := topicMapKey(card.ProjectKey, card.TopicKey)
-		if prev, ok := st.byTopic[tk]; ok {
-			st.superseded[prev.ID] = true
-			card.CreatedTS = prev.CreatedTS
-			card.Supersedes = append(slices.Clone(prev.Supersedes), prev.ID)
-			card.Confirmations = mergeConfirmations(prev.Confirmations, card.Author, card.Confirmations)
-			if len(card.Confirmations) >= 2 || ev.Status == StatusVerified {
-				card.Status = StatusVerified
-			}
+	if existing, dup := st.cards[card.ID]; dup {
+		if existing.CreatedTS != "" && (card.CreatedTS == "" || compareTS(existing.CreatedTS, card.CreatedTS) < 0) {
+			card.CreatedTS = existing.CreatedTS
 		}
-		st.byTopic[tk] = &card
+		card.Supersedes = slices.Clone(existing.Supersedes)
+		card.Confirmations = mergeConfirmations(existing.Confirmations, card.Author, card.Confirmations)
+		if len(card.Confirmations) >= 2 || existing.Status == StatusVerified || ev.Status == StatusVerified {
+			card.Status = StatusVerified
+		}
+	}
+	if card.TopicKey != "" && !st.retracted[card.ID] {
+		mergeCardTopic(st, &card, ev.Status)
 	}
 	st.cards[card.ID] = &card
+}
+
+func mergeCardTopic(st *replayFoldState, card *Card, evStatus string) {
+	tk := topicMapKey(card.ProjectKey, card.TopicKey)
+	prev, ok := st.byTopic[tk]
+	if !ok {
+		st.byTopic[tk] = card
+		return
+	}
+	if prev.ID == card.ID {
+		if prev.CreatedTS != "" && (card.CreatedTS == "" || compareTS(prev.CreatedTS, card.CreatedTS) < 0) {
+			card.CreatedTS = prev.CreatedTS
+		}
+		if len(card.Supersedes) == 0 && len(prev.Supersedes) > 0 {
+			card.Supersedes = slices.Clone(prev.Supersedes)
+		}
+		card.Confirmations = mergeConfirmations(prev.Confirmations, card.Author, card.Confirmations)
+		if len(card.Confirmations) >= 2 || prev.Status == StatusVerified || evStatus == StatusVerified {
+			card.Status = StatusVerified
+		}
+		st.byTopic[tk] = card
+		return
+	}
+	st.superseded[prev.ID] = true
+	delete(st.superseded, card.ID)
+	card.CreatedTS = prev.CreatedTS
+	sup := slices.Clone(prev.Supersedes)
+	if !slices.Contains(sup, prev.ID) {
+		sup = append(sup, prev.ID)
+	}
+	card.Supersedes = sup
+	card.Confirmations = mergeConfirmations(prev.Confirmations, card.Author, card.Confirmations)
+	if len(card.Confirmations) >= 2 || evStatus == StatusVerified {
+		card.Status = StatusVerified
+	}
+	st.byTopic[tk] = card
 }
 
 func collectActiveReplayCards(st replayFoldState, opts ReplayOptions) ([]Card, int) {
@@ -246,7 +282,7 @@ func collectActiveReplayCards(st replayFoldState, opts ReplayOptions) ([]Card, i
 			continue
 		}
 		cardCopy := *c
-		if isExpiredHandoff(cardCopy, opts.Now) {
+		if IsExpiredHandoff(cardCopy, opts.Now) {
 			cardCopy.Expired = true
 			expiredCount++
 			if !opts.IncludeExpired {
@@ -264,7 +300,8 @@ func collectActiveReplayCards(st replayFoldState, opts ReplayOptions) ([]Card, i
 	return out, expiredCount
 }
 
-func isExpiredHandoff(c Card, now time.Time) bool {
+// IsExpiredHandoff reports whether a handoff card has passed its TTL relative to now.
+func IsExpiredHandoff(c Card, now time.Time) bool {
 	if c.Kind != KindHandoff || now.IsZero() {
 		return false
 	}

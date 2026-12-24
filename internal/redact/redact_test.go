@@ -341,6 +341,31 @@ func TestGoTestRunnerLinesAreNotRedactedAsEntropy(t *testing.T) {
 	}
 }
 
+func TestTextWithoutEntropy(t *testing.T) {
+	for _, in := range []string{
+		"ses_4928aBcDeFgHiJkLmNoPqRsTuVwXyZ12",
+		"tmp/TestTheSessionStartBlockCarriesAllThreePieces1234567890/001/work",
+	} {
+		if full, fc := Text(in); full == in || fc["entropy"] == 0 {
+			t.Fatalf("expected Text(%q) to trigger entropy, got %q (%#v)", in, full, fc)
+		}
+		got, c := TextWithoutEntropy(in)
+		if got != in || c.Total() != 0 {
+			t.Fatalf("TextWithoutEntropy(%q) = %q (%#v), want unchanged", in, got, c)
+		}
+	}
+	for _, in := range []string{
+		"ghp_" + strings.Repeat("A1b2", 10),
+		"https://alice:S3cretPassw0rd99@git.example.com/org/repo",
+		"api_key=SuperSecretValue12345678",
+	} {
+		got, c := TextWithoutEntropy(in)
+		if got == in || c.Total() == 0 {
+			t.Fatalf("expected TextWithoutEntropy(%q) to redact secret, got %q (%#v)", in, got, c)
+		}
+	}
+}
+
 // Kinds lists those rule names.
 func Kinds() []string {
 	out := make([]string, 0, len(kinds))

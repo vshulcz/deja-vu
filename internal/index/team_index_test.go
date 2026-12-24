@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -807,5 +808,210 @@ func TestTeamIndexQueryResultTotalBeforeLimit(t *testing.T) {
 	}
 	if len(res.Hits) != 3 || res.Total != 5 {
 		t.Fatalf("len(Hits)=%d Total=%d, want 3 and 5", len(res.Hits), res.Total)
+	}
+}
+
+func TestCaptureTeamAutopilotSkipsMultiRepoAndBasenameCollision(t *testing.T) {
+	idxDir, _ := setupTeamIndexEnv(t)
+	tmp := t.TempDir()
+	teamRepo := filepath.Join(tmp, "acme", "api")
+	privateRepo := filepath.Join(tmp, "private", "api")
+	otherRepo := filepath.Join(tmp, "other", "service")
+	teamGitDir := initTestRepoWithOrigin(t, "https://git.example.internal/acme/team-memory.git")
+	for _, dir := range []string{teamRepo, privateRepo, otherRepo} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		runGitForIndexTest(t, dir, "init")
+	}
+	if err := os.MkdirAll(filepath.Join(teamGitDir, "shards"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	entry := team.Entry{
+		ID:        "acme",
+		Name:      "Acme",
+		LocalDir:  teamGitDir,
+		MemberID:  "alice-111111",
+		Mode:      team.ModeAutopilot,
+		RepoRoots: []string{teamRepo},
+	}
+	if err := team.UpsertTeamEntry(entry, true); err != nil {
+		t.Fatal(err)
+	}
+
+	now := time.Now().UTC()
+	privateFile := filepath.Join(privateRepo, "main.go")
+	teamFile := filepath.Join(teamRepo, "handler.go")
+	otherFile := filepath.Join(otherRepo, "worker.go")
+	makeFixSession := func(id, project string, touched []string, editFile string) model.Session {
+		return model.Session{
+			ID:      id,
+			Harness: "claude",
+			Project: project,
+			Path:    filepath.Join(tmp, "transcripts", id+".jsonl"),
+			Started: now.Add(-2 * time.Minute),
+			Updated: now,
+			Touched: touched,
+			Messages: []model.Message{
+				{Role: model.RoleCommand, Text: "go test ./...", Time: now.Add(-90 * time.Second)},
+				{Role: model.RoleToolOutput, Text: "Error: connection refused in " + id, Time: now.Add(-80 * time.Second)},
+				{Role: model.RoleEdit, Text: editFile, Time: now.Add(-60 * time.Second)},
+				{Role: model.RoleCommand, Text: "go test ./...", Time: now.Add(-30 * time.Second)},
+				{Role: model.RoleToolOutput, Text: "ok all tests passed", Time: now.Add(-10 * time.Second)},
+			},
+		}
+	}
+
+	privateSameBase := makeFixSession("sess-private-api", "api", []string{privateFile}, privateFile)
+	multiRepo := makeFixSession("sess-multi-repo", "api", []string{teamFile, otherFile}, teamFile)
+	if n := CaptureTeamAutopilot(idxDir, []model.Session{privateSameBase, multiRepo}); n != 0 {
+		t.Fatalf("expected 0 captured events for unbound basename collision and multi-repo session, got %d", n)
+	}
+}
+
+func TestCaptureTeamAutopilotDoesNotAdvanceCursorOnAppendFailure(t *testing.T) {
+	idxDir, _ := setupTeamIndexEnv(t)
+	tmp := t.TempDir()
+	teamRepo := initTestRepoWithOrigin(t, "https://git.example.internal/acme/api.git")
+	teamGitDir := initTestRepoWithOrigin(t, "https://git.example.internal/acme/team-memory.git")
+	shardPath := filepath.Join(teamGitDir, team.ShardRelPath("alice-111111"))
+	if err := os.MkdirAll(filepath.Dir(shardPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	entry := team.Entry{
+		ID:        "acme",
+		Name:      "Acme",
+		LocalDir:  teamGitDir,
+		MemberID:  "alice-111111",
+		Mode:      team.ModeAutopilot,
+		RepoRoots: []string{teamRepo},
+	}
+	if err := team.UpsertTeamEntry(entry, true); err != nil {
+		t.Fatal(err)
+	}
+	// Replace shard file with a directory so AppendEvent fails deterministically.
+	if err := os.MkdirAll(shardPath, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	now := time.Now().UTC()
+	workFile := filepath.Join(teamRepo, "worker.go")
+	s := model.Session{
+		ID:      "sess-retry-1",
+		Harness: "claude",
+		Path:    filepath.Join(tmp, "sess-retry-1.jsonl"),
+		Started: now.Add(-2 * time.Minute),
+		Updated: now,
+		Touched: []string{workFile},
+		Messages: []model.Message{
+			{Role: model.RoleCommand, Text: "go test ./...", Time: now.Add(-90 * time.Second)},
+			{Role: model.RoleToolOutput, Text: "Error: transient append failure repro", Time: now.Add(-80 * time.Second)},
+			{Role: model.RoleEdit, Text: workFile, Time: now.Add(-60 * time.Second)},
+			{Role: model.RoleCommand, Text: "go test ./...", Time: now.Add(-30 * time.Second)},
+			{Role: model.RoleToolOutput, Text: "ok all tests passed", Time: now.Add(-10 * time.Second)},
+		},
+	}
+
+	if n := CaptureTeamAutopilot(idxDir, []model.Session{s}); n != 0 {
+		t.Fatalf("expected 0 captured events while shard path is blocked, got %d", n)
+	}
+	cursorPath := filepath.Join(team.StateDir(entry.ID), "autopilot_cursors.json")
+	if data, err := os.ReadFile(cursorPath); err == nil && strings.Contains(string(data), s.Key()) {
+		t.Fatalf("cursor advanced despite AppendEvent failure: %s", string(data))
+	}
+
+	if err := os.RemoveAll(shardPath); err != nil {
+		t.Fatal(err)
+	}
+	if n := CaptureTeamAutopilot(idxDir, []model.Session{s}); n == 0 {
+		t.Fatal("expected CaptureTeamAutopilot to retry and capture event once shard path recovered")
+	}
+}
+
+func TestTeamIndexExpiresHandoffByClockAndBypassesStaleReadOnlySidecar(t *testing.T) {
+	idxDir, teamsDir := setupTeamIndexEnv(t)
+	repo := initTestRepoWithOrigin(t, "https://git.example.internal/acme/api.git")
+	entry := setupLocalTeamCheckout(t, teamsDir, "acme", "Acme", nil, true)
+	pKey, _, err := team.ResolveProjectKey(context.Background(), repo, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t0 := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
+	handoff := makeSignedTeamEvent(t, entry.ID, pKey, "alice-111111", t0.Format(time.RFC3339),
+		team.KindHandoff, "", "Finish cache TTL check", "Pending review", team.StatusVerified, nil, nil)
+	handoff.TTLDays = 1
+	if _, err := team.AppendEvent(context.Background(), &entry, handoff, team.WriteOptions{Direct: true, Now: t0}); err != nil {
+		t.Fatal(err)
+	}
+	decision := makeSignedTeamEvent(t, entry.ID, pKey, "alice-111111", t0.Add(time.Minute).Format(time.RFC3339),
+		team.KindDecision, "", "Keep WAL enabled", "Avoid lock stalls", team.StatusVerified, nil, nil)
+	if _, err := team.AppendEvent(context.Background(), &entry, decision, team.WriteOptions{Direct: true, Now: t0.Add(time.Minute)}); err != nil {
+		t.Fatal(err)
+	}
+
+	activeAt := t0.Add(time.Hour)
+	if err := EnsureTeamIndexAt(idxDir, true, activeAt); err != nil {
+		t.Fatal(err)
+	}
+	if res, err := QueryTeamCards(context.Background(), idxDir, TeamQueryOptions{
+		Scope:   query.ScopeTeam,
+		Query:   "cache TTL check",
+		RepoDir: repo,
+		Now:     activeAt,
+	}); err != nil || len(res.Hits) != 1 {
+		t.Fatalf("expected active handoff at +1h, got hits=%d err=%v", len(res.Hits), err)
+	}
+	if _, err := lookupTeamCardAt(context.Background(), idxDir, handoff.ID, repo, entry.ID, activeAt); err != nil {
+		t.Fatalf("expected lookupTeamCardAt to find active handoff at +1h: %v", err)
+	}
+
+	expiredAt := t0.Add(25 * time.Hour)
+	if res, err := QueryTeamCards(context.Background(), idxDir, TeamQueryOptions{
+		Scope:   query.ScopeTeam,
+		Query:   "cache TTL check",
+		RepoDir: repo,
+		Now:     expiredAt,
+	}); err != nil || len(res.Hits) != 0 {
+		t.Fatalf("expected expired handoff hidden at +25h without source changes, got hits=%d err=%v", len(res.Hits), err)
+	}
+	if rec, err := lookupTeamCardAt(context.Background(), idxDir, handoff.ID, repo, entry.ID, expiredAt); err == nil {
+		t.Fatalf("expected expired handoff hidden from lookupTeamCardAt at +25h, got %+v", rec)
+	}
+
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		return
+	}
+	if err := EnsureTeamIndex(idxDir, true); err != nil {
+		t.Fatal(err)
+	}
+	retract := team.Event{
+		V:          team.SchemaVersion,
+		Op:         team.OpRetract,
+		TeamID:     entry.ID,
+		ProjectKey: pKey,
+		Author:     "alice-111111",
+		TS:         time.Now().UTC().Format(time.RFC3339),
+		TargetID:   decision.ID,
+		Reason:     "obsolete",
+	}
+	retract.ID = team.ComputeEventID(retract)
+	if _, err := team.AppendEvent(context.Background(), &entry, retract, team.WriteOptions{Direct: true}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(idxDir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(idxDir, 0o700) })
+
+	if res, err := QueryTeamCards(context.Background(), idxDir, TeamQueryOptions{
+		Scope:   query.ScopeTeam,
+		Query:   "WAL enabled",
+		RepoDir: repo,
+	}); err != nil || len(res.Hits) != 0 {
+		t.Fatalf("retracted card leaked from stale read-only sidecar in QueryTeamCards: hits=%d err=%v", len(res.Hits), err)
+	}
+	if rec, err := LookupTeamCard(context.Background(), idxDir, decision.ID, repo, entry.ID); err == nil {
+		t.Fatalf("retracted card leaked from stale read-only sidecar in LookupTeamCard: %+v", rec)
 	}
 }
