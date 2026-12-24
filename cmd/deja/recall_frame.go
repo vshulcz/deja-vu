@@ -8,6 +8,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/vshulcz/deja-vu/internal/digest"
+	"github.com/vshulcz/deja-vu/internal/evidence"
 	"github.com/vshulcz/deja-vu/internal/hookengine"
 	"github.com/vshulcz/deja-vu/internal/index"
 	"github.com/vshulcz/deja-vu/internal/model"
@@ -24,9 +25,13 @@ import (
 // line: elsewhere it is 200 bytes on every injection that say nothing about
 // what is in it.
 const (
-	recallFrameHeader     = hookengine.FrameHeader
-	recallRuleFrameHeader = hookengine.RuleFrameHeader
-	recallFrameFooter     = hookengine.FrameFooter
+	recallFrameHeader        = hookengine.FrameHeader
+	recallRuleFrameHeader    = hookengine.RuleFrameHeader
+	recallCompactFrameHeader = hookengine.CompactFrameHeader
+	recallFrameFooter        = hookengine.FrameFooter
+
+	frameDisclaimerSeen     = "frame:disclaimer:v1"
+	frameRuleDisclaimerSeen = "frame:disclaimer-rule:v1"
 )
 
 // recallFrameOverhead is subtracted from byte budgets so framing never pushes
@@ -38,15 +43,150 @@ func frameRecall(text string) string {
 	return hookengine.SealRecall(text)
 }
 
+func markSessionDisclaimerShown(dir, sessionID, framed string) {
+	markSessionDisclaimerShownTx(nil, dir, sessionID, framed)
+}
+
+func markSessionDisclaimerShownTx(seenTx *hookengine.SeenTx, dir, sessionID, framed string) {
+	if sessionID == "" || framed == "" {
+		return
+	}
+	header, _, ok := hookengine.CutFrameHeader(strings.TrimSpace(framed))
+	if !ok {
+		return
+	}
+	var toks []string
+	switch header {
+	case recallRuleFrameHeader:
+		toks = []string{frameDisclaimerSeen, frameRuleDisclaimerSeen}
+	case recallFrameHeader:
+		toks = []string{frameDisclaimerSeen}
+	default:
+		return
+	}
+	if seenTx != nil {
+		seenTx.RecordIDs(sessionID, toks...)
+		return
+	}
+	if dir == "" {
+		return
+	}
+	rememberInjectedIDs(dir, sessionID, toks...)
+}
+
+func claimSessionCompactMode(dir, sessionID, text string) bool {
+	if dir == "" || sessionID == "" {
+		return false
+	}
+	seen := loadSeen(dir).injected(sessionID)
+	if strings.Contains(text, evidence.LabelUserRule) {
+		if seen[frameRuleDisclaimerSeen] {
+			return true
+		}
+		rememberInjectedIDs(dir, sessionID, frameDisclaimerSeen, frameRuleDisclaimerSeen)
+		return false
+	}
+	if seen[frameDisclaimerSeen] {
+		return true
+	}
+	rememberInjectedIDs(dir, sessionID, frameDisclaimerSeen)
+	return false
+}
+
+func sealRecallForSession(dir, sessionID, text string) string {
+	if strings.TrimSpace(text) == "" {
+		return text
+	}
+	compact := claimSessionCompactMode(dir, sessionID, text)
+	return hookengine.SealRecallMode(text, compact)
+}
+
+func coalesceAntigravityStepsForSession(dir, sessionID string, steps []antigravityInjectStep) []antigravityInjectStep {
+	msgs := make([]string, 0, len(steps))
+	for _, s := range steps {
+		msgs = append(msgs, s.EphemeralMessage)
+	}
+	probe := strings.Join(msgs, "\n")
+	if strings.TrimSpace(probe) == "" {
+		return nil
+	}
+	compact := claimSessionCompactMode(dir, sessionID, probe)
+	merged := hookengine.CoalesceRecallMessagesMode(msgs, compact)
+	if merged == "" {
+		return nil
+	}
+	return []antigravityInjectStep{{EphemeralMessage: merged}}
+}
+
+func mcpHookSessionID(dir string) string {
+	if dir == "" {
+		return ""
+	}
+	live := liveSessionIDs(dir)
+	if len(live) == 1 {
+		for id := range live {
+			return id
+		}
+	}
+	return ""
+}
+
+func claimMCPCompactMode(dir, text string) bool {
+	if dir == "" {
+		return false
+	}
+	if sid := mcpHookSessionID(dir); sid != "" {
+		return claimSessionCompactMode(dir, sid, text)
+	}
+	if sess := currentMCPClientSession(); sess != nil {
+		return sess.claimCompactDisclaimer(dir, strings.Contains(text, evidence.LabelUserRule))
+	}
+	return false
+}
+
+func sealRecallForMCP(dir, out string) string {
+	if dir == "" || out == "" || !strings.Contains(out, "<deja-recall>") {
+		return out
+	}
+	at := -1
+	for _, h := range []string{recallRuleFrameHeader, recallFrameHeader, recallCompactFrameHeader} {
+		if i := strings.Index(out, h); i >= 0 && (at < 0 || i < at) {
+			at = i
+		}
+	}
+	if at < 0 {
+		return out
+	}
+	prefix := out[:at]
+	rest := out[at:]
+	end := strings.Index(rest, recallFrameFooter)
+	if end < 0 {
+		return out
+	}
+	frameEnd := end + len(recallFrameFooter)
+	frame := rest[:frameEnd]
+	suffix := rest[frameEnd:]
+	compact := claimMCPCompactMode(dir, frame)
+	return prefix + hookengine.SealRecallMode(frame, compact) + suffix
+}
+
 // frameCoalescedRecall unwraps any pre-framed recall blocks in parts, drops
 // duplicates, joins unique blocks with blank-line paragraphs, and wraps once.
 func frameCoalescedRecall(parts ...string) string {
 	return frameCoalescedRecallSep("\n\n", parts...)
 }
 
+func frameCoalescedRecallForSession(dir, sessionID string, parts ...string) string {
+	return frameCoalescedRecallSepForSession(dir, sessionID, "\n\n", parts...)
+}
+
 // frameCoalescedRecallSep unwraps any pre-framed recall blocks in parts, drops
 // duplicates, joins unique blocks with sep, and wraps the combined body once.
 func frameCoalescedRecallSep(sep string, parts ...string) string {
+	return frameCoalescedRecallSepForSession("", "", sep, parts...)
+}
+
+func frameCoalescedRecallSepForSession(dir, sessionID, sep string, parts ...string) string {
 	seen := map[string]bool{}
 	var unwrapped []string
 	for _, p := range parts {
@@ -58,7 +198,7 @@ func frameCoalescedRecallSep(sep string, parts ...string) string {
 	if len(unwrapped) == 0 {
 		return ""
 	}
-	return frameRecall(strings.Join(unwrapped, sep))
+	return sealRecallForSession(dir, sessionID, strings.Join(unwrapped, sep))
 }
 
 // fitFramed joins blocks with sep and keeps the result within limit bytes

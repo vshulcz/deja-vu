@@ -166,7 +166,7 @@ func runHookPromptMode(dir string, stdin io.Reader, stdout io.Writer, plain bool
 	subReader := isSubagent || isSpawnedReader(input.SessionID)
 	advisories := collectPromptDirectAdvisories(dir, cwd, input.SessionID, asked, isSubagent, repeatAsked || !hasSpec, seen, nil, prevAssistant)
 	if !subReader {
-		if refresh, tok := maybeMidSessionRefresh(dir, cwd, input.SessionID, input.TranscriptPath, currentCoordFailStreak(dir, input.SessionID, cwd)); refresh != "" {
+		if refresh, tok := maybeMidSessionRefreshForPrompt(dir, cwd, input.SessionID, input.TranscriptPath, currentCoordFailStreak(dir, input.SessionID, cwd), asked); refresh != "" {
 			advisories = append(advisories, promptAdvisoryItem{line: refresh, tokens: []string{tok}})
 		}
 	}
@@ -344,7 +344,7 @@ func runHookPromptMode(dir string, stdin io.Reader, stdout io.Writer, plain bool
 			seenTx.RecordIDs(input.SessionID, freshAdvToks...)
 		}
 		releaseSeenLock()
-		return emitNudgeOnly(stdout, plain, latestNudge)
+		return emitNudgeOnlyForSession(dir, input.SessionID, stdout, plain, latestNudge)
 	}
 	if fullDigest {
 		fp = digestSeenPrefix + fp
@@ -366,7 +366,7 @@ func runHookPromptMode(dir string, stdin io.Reader, stdout io.Writer, plain bool
 			seenTx.RecordIDs(input.SessionID, freshAdvToks...)
 		}
 		releaseSeenLock()
-		return emitNudgeOnly(stdout, plain, latestNudge)
+		return emitNudgeOnlyForSession(dir, input.SessionID, stdout, plain, latestNudge)
 	}
 	// A spawned agent is a new reader even when the parent has heard it all: the
 	// key it recalls under is the parent plus the instructions, which exists to
@@ -387,7 +387,7 @@ func runHookPromptMode(dir string, stdin io.Reader, stdout io.Writer, plain bool
 	recordSeenSessionsFor(seenTx, input.SessionID, seenProject, shown)
 	showLine := confident && notesHaveReader() && dejaVuLineDue(dir, input.SessionID)
 	releaseSeenLock()
-	out := frameCoalescedRecall(body)
+	out := frameCoalescedRecallForSession(dir, input.SessionID, body)
 	return emitPromptBlock(stdout, dir, input.SessionID, out, shown, terms, unreadable, plain, showLine)
 }
 

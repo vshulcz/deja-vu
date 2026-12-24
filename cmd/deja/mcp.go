@@ -710,7 +710,7 @@ func callMCPRecall(dir string, raw json.RawMessage, served *int) (string, error)
 	}
 	text, brief, blameHead, sessions, rawBytes, ids, projects, err := recallWithHeadersScopedIn(dir, a.Query, a.Harness, a.Project, int(a.Limit), int(a.Offset), env, dated, scope)
 	if err == nil {
-		text = dated + frameRecall(app.AssembleRecallBody(text, brief, blameHead, env))
+		text = dated + sealRecallForMCP(dir, frameRecall(app.AssembleRecallBody(text, brief, blameHead, env)))
 		deliverEnv()
 		if served != nil {
 			*served = sessions
@@ -745,7 +745,7 @@ func callMCPDejaDispatch(dir string, raw json.RawMessage, served *int) (string, 
 		// the seventh mode landed and this sentence still listed six.
 		return "", argErrorf("mode %q is not one of %s", a.Mode, strings.Join(declaredModes(), ", "))
 	}
-	return callMCPToolServed(dir, target, spreadQ(mode, raw), served)
+	return callMCPToolRaw(dir, target, spreadQ(mode, raw), served)
 }
 
 func checkMCPReadToolAccess(dir, name string, raw json.RawMessage) error {
@@ -835,8 +835,7 @@ func mcpRecallContextTool(dir, name string, raw json.RawMessage, served *int) (s
 		if !strings.HasPrefix(firstID(ids), "team:") || len(text) > budget {
 			text = fitContextDigest(text, a.Query, firstID(ids), budget)
 		}
-		text = frameRecall(text)
-		text = lead + text
+		text = lead + sealRecallForMCP(dir, frameRecall(text))
 		if served != nil {
 			*served = sessions
 		}
@@ -894,6 +893,7 @@ func mcpBlameTool(dir, name string, raw json.RawMessage) (string, error) {
 	}
 	text, hits, ids, projects, err := blameTextResultServedScopedIn(dir, howCwd(), search.BlameOptions{Harness: a.Harness, Project: a.Project, Since: since, All: a.All}, a.Path, int(a.Limit), readScope)
 	if err == nil {
+		text = sealRecallForMCP(dir, text)
 		// blame answers the agent the way recall does, and hands over more
 		// than either — whole sessions rather than budgeted snippets. Not
 		// recording it left `deja log` understating what the agent was
@@ -1558,6 +1558,7 @@ const contextMCPBudget = 8192 + 339
 func recordedMCPAnswerServed(dir, kind string, answer func() (string, int, []string, []string, error)) (string, error) {
 	text, found, ids, projects, err := answer()
 	if err == nil {
+		text = sealRecallForMCP(dir, text)
 		usage.RecordServedFromInto(dir, kind, text, mcpConnID(), found, 0, ids, projects, policy.Load().Describe(policy.ActivationMCP))
 	}
 	return text, err

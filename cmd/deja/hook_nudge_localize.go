@@ -277,6 +277,9 @@ func promptTaskTargetsLine(dir, cwd, asked string, seen, skip map[string]bool) (
 		return "", nil
 	}
 	explicitDirFiles := matchExplicitSmallRepoDirs(focused, words, &idx)
+	if len(explicitDirFiles) == 0 && isConversationalOrForeignToolPrompt(asked, append(slices.Clone(words), prompt.Terms(focused)...), selfProjectWordSet(cwd), &idx) {
+		return "", nil
+	}
 	phraseFiles := matchAdjacentStemPhrases(&idx, words)
 	matchedFiles := appendUniqueRel(explicitDirFiles, phraseFiles...)
 
@@ -308,6 +311,30 @@ func promptTaskTargetsLine(dir, cwd, asked string, seen, skip map[string]bool) (
 		return "", nil
 	}
 	return line, toks
+}
+
+func isConversationalOrForeignToolPrompt(asked string, terms []string, projSelf map[string]bool, idx *repoSymbolMap) bool {
+	if rePromptSpecAnchor.MatchString(asked) {
+		return false
+	}
+	domainTerms := 0
+	for _, raw := range terms {
+		t := strings.Trim(strings.ToLower(strings.TrimSpace(raw)), "._-/")
+		rCount := len([]rune(t))
+		if rCount < 3 || (rCount == 3 && !isThreeCharASCIIToken(t)) {
+			continue
+		}
+		if localizeStopWords[t] || commonThreeLetterStopWords[t] || workflowMetaWords[t] || metaPlanningENWords[t] || isConversationalHistStop(t) || projSelf[t] || search.IsHexHashLike(t) {
+			continue
+		}
+		if foreignCodingToolNames[t] {
+			if idx == nil || (idx.stemDF[t] == 0 && idx.declDF[t] == 0) {
+				continue
+			}
+		}
+		domainTerms++
+	}
+	return domainTerms == 0
 }
 
 func scoreExplicitDirFile(f repoFileEntry, wSet map[string]bool) int {

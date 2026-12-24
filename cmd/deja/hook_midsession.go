@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/vshulcz/deja-vu/internal/digest"
 	"github.com/vshulcz/deja-vu/internal/hookengine"
@@ -66,6 +67,30 @@ func midSessionWorkspaceAllowed(pol policy.Policy, cwd, transcriptPath string) (
 }
 
 func maybeMidSessionRefresh(dir, cwd, sessionID, transcriptPath string, failStreak int) (string, string) {
+	return maybeMidSessionRefreshForPrompt(dir, cwd, sessionID, transcriptPath, failStreak, "")
+}
+
+func isMidSessionPromptEcho(goal, currentPrompt string) bool {
+	norm := func(s string) string {
+		s = strings.TrimSpace(digest.StripHarnessBlocks(s))
+		s = strings.TrimRight(s, "….")
+		return strings.ToLower(strings.Join(strings.Fields(s), " "))
+	}
+	g := norm(goal)
+	p := norm(currentPrompt)
+	if g == "" || p == "" {
+		return false
+	}
+	if g == p {
+		return true
+	}
+	if min(len([]rune(g)), len([]rune(p))) >= 24 && (strings.HasPrefix(p, g) || strings.HasPrefix(g, p)) {
+		return true
+	}
+	return false
+}
+
+func maybeMidSessionRefreshForPrompt(dir, cwd, sessionID, transcriptPath string, failStreak int, currentPrompt string) (string, string) {
 	sessionID = strings.TrimSpace(sessionID)
 	if dir == "" || sessionID == "" || recallIsOff() || liveRulesDisabled() {
 		return "", ""
@@ -85,6 +110,12 @@ func maybeMidSessionRefresh(dir, cwd, sessionID, transcriptPath string, failStre
 	goal, fallbackRules := activeMidSessionGoalAndRules(dir, cwd, sessionID, transcriptPath)
 	if len(rules) < midSessionMaxRules && len(fallbackRules) > 0 {
 		rules = mergeMidSessionRules(midSessionMaxRules, rules, fallbackRules)
+	}
+	if failStreak < midSessionRefreshFailStreak && isMidSessionPromptEcho(goal, currentPrompt) {
+		if len(rules) == 0 {
+			return "", ""
+		}
+		goal = ""
 	}
 	if len(rules) == 0 && goal == "" && failStreak < midSessionRefreshFailStreak {
 		return "", ""
@@ -224,6 +255,10 @@ func lookupMidSessionCompaction(dir, cwd, ws, sessionID string) (string, []strin
 				!failed[compactionUnavailableToken(state.Workspace)] &&
 				!failed[compactionUnavailableToken(candidateWS)] {
 				goal, rules := midSessionContextGoalAndRules(state.Data)
+				if (!state.CapturedAt.IsZero() && time.Since(state.CapturedAt) > 6*time.Hour) ||
+					(state.Revision > 1 && strings.TrimSpace(state.Data.Objective.Text) == "") {
+					goal = ""
+				}
 				if goal != "" || len(rules) > 0 {
 					return goal, rules, true
 				}

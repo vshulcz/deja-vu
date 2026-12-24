@@ -92,67 +92,7 @@ func runHookAntigravity(dir string, stdin io.Reader, stdout io.Writer) error {
 	// continued one — so the conversation's own ledger decides, and the
 	// counter only says which call inside the turn we are on.
 	if input.InvocationNum > 0 || digestAlreadyInjected(dir, input.ConversationID) {
-		// A command that just failed is the more urgent memory, and it is only
-		// reachable from here: PostToolUse is handed the error and its contract
-		// allows no answer at all.
-		failedOut := latestToolFailureFromSteps(tailSteps)
-		if failedOut == "" && latestToolStepSucceededFromSteps(tailSteps) {
-			coordResetFailStreak(dir, input.ConversationID, projectWorkspace)
-		}
-		block := antigravityFixPair(dir, failedOut,
-			input.ConversationID, projectWorkspace)
-		if block == "" {
-			block = antigravityPromptBlockFrom(dir, input.PreferredPrompt(latestUserRequestFromSteps(tailSteps)),
-				input.ConversationID, projectWorkspace, input.TranscriptPath, nil)
-		}
-		// The line the pre-tool hook gives before an edit, for the file the
-		// last call edited: PreToolUse cannot say it here, so it rides the
-		// next invocation with the edit's result.
-		var steps []antigravityInjectStep
-		if step, ok := antigravityRecoveryOrRefreshStep(dir, projectWorkspace, input.ConversationID, input.TranscriptPath, recovery, tailSteps); ok {
-			steps = append(steps, step)
-		}
-		editCalls := latestEditCallsFromSteps(tailSteps)
-		for _, c := range editCalls {
-			if sources.IsCompactionEditTool(c.ToolName) {
-				measureCompactionRecovery(dir, toolHookInput{
-					SessionID:      input.ConversationID,
-					TranscriptPath: input.TranscriptPath,
-					CWD:            compactionWS,
-					ToolName:       c.ToolName,
-				})
-				break
-			}
-		}
-		if line := editFileCallLines(dir, editCalls, input.ConversationID, projectWorkspace); line != "" {
-			steps = append(steps, antigravityInjectStep{EphemeralMessage: line})
-		}
-		if failedOut == "" {
-			if cmdLine := commandCallLines(dir, latestCommandCallsFromSteps(tailSteps), input.ConversationID, projectWorkspace); cmdLine != "" {
-				steps = append(steps, antigravityInjectStep{EphemeralMessage: cmdLine})
-			}
-			if searchLine := antigravitySearchWhisperBlock(dir, tailSteps, input.ConversationID, projectWorkspace); searchLine != "" {
-				steps = append(steps, antigravityInjectStep{EphemeralMessage: searchLine})
-			}
-		}
-		if planLine := antigravityPlanBlock(dir, tailSteps, input.ConversationID, projectWorkspace); planLine != "" {
-			steps = append(steps, antigravityInjectStep{EphemeralMessage: planLine})
-		}
-		if block != "" {
-			steps = append(steps, antigravityInjectStep{EphemeralMessage: block})
-		}
-		steps = coalesceAntigravitySteps(steps)
-		if len(steps) == 0 {
-			fmt.Fprintln(stdout, "{}")
-			return nil
-		}
-		b, err := json.Marshal(antigravityHookResponse{InjectSteps: steps})
-		if err != nil {
-			fmt.Fprintln(stdout, "{}")
-			return nil //nolint:nilerr // a hook never fails the host
-		}
-		fmt.Fprintln(stdout, string(b))
-		return nil
+		return runAntigravityMidTurn(dir, input, stdout, tailSteps, projectWorkspace, compactionWS, recovery)
 	}
 	// The payload, and nothing written back into the environment: deja used to
 	// export the workspace here, which carried this call's project into the
@@ -198,6 +138,87 @@ func runHookAntigravity(dir string, stdin io.Reader, stdout io.Writer) error {
 		steps = append(steps, antigravityInjectStep{EphemeralMessage: block})
 	}
 	steps = coalesceAntigravitySteps(steps)
+	if len(steps) > 0 {
+		markSessionDisclaimerShown(dir, input.ConversationID, steps[0].EphemeralMessage)
+	}
+	return writeAntigravitySteps(stdout, steps)
+}
+
+func runAntigravityMidTurn(dir string, input antigravityHookInput, stdout io.Writer, tailSteps []transcriptStep, projectWorkspace, compactionWS, recovery string) error {
+	// A command that just failed is the more urgent memory, and it is only
+	// reachable from here: PostToolUse is handed the error and its contract
+	// allows no answer at all.
+	failedOut := latestToolFailureFromSteps(tailSteps)
+	if failedOut == "" && latestToolStepSucceededFromSteps(tailSteps) {
+		coordResetFailStreak(dir, input.ConversationID, projectWorkspace)
+	}
+	currentPrompt := input.PreferredPrompt(latestUserRequestFromSteps(tailSteps))
+	block := antigravityFixPair(dir, failedOut, input.ConversationID, projectWorkspace)
+	if block == "" {
+		block = antigravityPromptBlockFrom(dir, currentPrompt, input.ConversationID, projectWorkspace, input.TranscriptPath, nil)
+	}
+	// The line the pre-tool hook gives before an edit, for the file the
+	// last call edited: PreToolUse cannot say it here, so it rides the
+	// next invocation with the edit's result.
+	var steps []antigravityInjectStep
+	if step, ok := antigravityRecoveryOrRefreshStep(dir, projectWorkspace, input.ConversationID, input.TranscriptPath, recovery, currentPrompt, tailSteps); ok {
+		steps = append(steps, step)
+	}
+	editCalls := latestEditCallsFromSteps(tailSteps)
+	recordAntigravityCompactionEdit(dir, input, compactionWS, editCalls)
+	if line := editFileCallLines(dir, editCalls, input.ConversationID, projectWorkspace); line != "" {
+		steps = append(steps, antigravityInjectStep{EphemeralMessage: line})
+	}
+	steps = appendAntigravitySuccessSteps(steps, failedOut, dir, tailSteps, input.ConversationID, projectWorkspace)
+	if planLine := antigravityPlanBlock(dir, tailSteps, input.ConversationID, projectWorkspace); planLine != "" {
+		steps = append(steps, antigravityInjectStep{EphemeralMessage: planLine})
+	}
+	if block != "" {
+		steps = append(steps, antigravityInjectStep{EphemeralMessage: block})
+	}
+	steps = finalizeMidTurnAntigravitySteps(dir, input.ConversationID, recovery, steps)
+	return writeAntigravitySteps(stdout, steps)
+}
+
+func recordAntigravityCompactionEdit(dir string, input antigravityHookInput, compactionWS string, editCalls []sources.EditCall) {
+	for _, c := range editCalls {
+		if sources.IsCompactionEditTool(c.ToolName) {
+			measureCompactionRecovery(dir, toolHookInput{
+				SessionID:      input.ConversationID,
+				TranscriptPath: input.TranscriptPath,
+				CWD:            compactionWS,
+				ToolName:       c.ToolName,
+			})
+			return
+		}
+	}
+}
+
+func appendAntigravitySuccessSteps(steps []antigravityInjectStep, failedOut, dir string, tailSteps []transcriptStep, conversationID, projectWorkspace string) []antigravityInjectStep {
+	if failedOut != "" {
+		return steps
+	}
+	if cmdLine := commandCallLines(dir, latestCommandCallsFromSteps(tailSteps), conversationID, projectWorkspace); cmdLine != "" {
+		steps = append(steps, antigravityInjectStep{EphemeralMessage: cmdLine})
+	}
+	if searchLine := antigravitySearchWhisperBlock(dir, tailSteps, conversationID, projectWorkspace); searchLine != "" {
+		steps = append(steps, antigravityInjectStep{EphemeralMessage: searchLine})
+	}
+	return steps
+}
+
+func finalizeMidTurnAntigravitySteps(dir, conversationID, recovery string, steps []antigravityInjectStep) []antigravityInjectStep {
+	if recovery == "" {
+		return coalesceAntigravityStepsForSession(dir, conversationID, steps)
+	}
+	steps = coalesceAntigravitySteps(steps)
+	if len(steps) > 0 {
+		markSessionDisclaimerShown(dir, conversationID, steps[0].EphemeralMessage)
+	}
+	return steps
+}
+
+func writeAntigravitySteps(stdout io.Writer, steps []antigravityInjectStep) error {
 	if len(steps) == 0 {
 		fmt.Fprintln(stdout, "{}")
 		return nil
@@ -347,11 +368,11 @@ func antigravityThrashFile(workspace string, steps []transcriptStep) (string, in
 	return bestFile, bestCount
 }
 
-func antigravityRecoveryOrRefreshStep(dir, projectWorkspace, conversationID, transcriptPath, recovery string, tailSteps []transcriptStep) (antigravityInjectStep, bool) {
+func antigravityRecoveryOrRefreshStep(dir, projectWorkspace, conversationID, transcriptPath, recovery, currentPrompt string, tailSteps []transcriptStep) (antigravityInjectStep, bool) {
 	if recovery != "" {
 		return antigravityInjectStep{EphemeralMessage: recovery}, true
 	}
-	refresh, tok := maybeMidSessionRefresh(dir, projectWorkspace, conversationID, transcriptPath, currentCoordFailStreak(dir, conversationID, projectWorkspace))
+	refresh, tok := maybeMidSessionRefreshForPrompt(dir, projectWorkspace, conversationID, transcriptPath, currentCoordFailStreak(dir, conversationID, projectWorkspace), currentPrompt)
 	if refresh == "" {
 		if file, count := antigravityThrashFile(projectWorkspace, tailSteps); count >= midSessionThrashThreshold {
 			tok = fmt.Sprintf("midrefresh:thrash:%s:%d", shortHash(file), count/midSessionThrashThreshold)

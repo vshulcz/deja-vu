@@ -680,6 +680,7 @@ func emitCompactionRecoveryLocked(seenTx *hookengine.SeenTx, dir, sessionID, cwd
 	}
 	usage.RecordDigestPolicySessionsFrom(dir, usage.KindHook, packet, sessionID, 1, state.SourceSize,
 		policy.Load().Describe(policy.ActivationAuto), []string{state.SessionID}, []string{state.Project})
+	markSessionDisclaimerShownTx(seenTx, dir, sessionID, packet)
 	return true, nil
 }
 

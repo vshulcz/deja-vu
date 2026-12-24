@@ -389,8 +389,29 @@ func TestStructuredClaudeAndScratchFiltering(t *testing.T) {
 	if len(cs) != 2 {
 		t.Fatalf("got %d final changes, want 2: %#v", len(cs), cs)
 	}
-	if cs[0].Path != "README.md" || cs[1].Path != "pkg/keep.py" || !cs[1].TestFailed {
+	if cs[0].Path != "pkg/keep.py" || !cs[0].TestFailed || cs[1].Path != "README.md" {
 		t.Fatalf("unexpected structured changes: %#v", cs)
+	}
+}
+
+func TestFinalChangesNewestFirst(t *testing.T) {
+	in := []Change{
+		{Path: "old/a.go", Old: "1", New: "2"},
+		{Path: "old/a_test.go", Old: "1", New: "2"},
+		{Path: "mid/b.go", Old: "1", New: "2"},
+		{Path: "new/c.go", Old: "1", New: "2"},
+		{Path: "new/c_test.go", Old: "1", New: "2"},
+		{Path: "old/a.go", Old: "2", New: "3"},
+	}
+	got := FinalChanges(in)
+	want := []string{"old/a.go", "new/c.go", "mid/b.go", "new/c_test.go", "old/a_test.go"}
+	if len(got) != len(want) {
+		t.Fatalf("got %d changes, want %d: %#v", len(got), len(want), got)
+	}
+	for i, path := range want {
+		if got[i].Path != path {
+			t.Fatalf("FinalChanges[%d].Path = %q, want %q (all=%#v)", i, got[i].Path, path, got)
+		}
 	}
 }
 

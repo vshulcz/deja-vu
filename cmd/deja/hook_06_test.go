@@ -2980,7 +2980,7 @@ func TestEveryHookInjectionSaysItIsUntrusted(t *testing.T) {
 	check("hook-context", captureStdout(t, func() { runHookContextPlain(t) }), "watermark")
 
 	var prompt bytes.Buffer
-	if err := runHookPromptMode(dir, strings.NewReader(`{"prompt":"what did we settle about pgbouncer prepared statements","session_id":"ses_hooks"}`), &prompt, true); err != nil {
+	if err := runHookPromptMode(dir, strings.NewReader(`{"prompt":"what did we settle about pgbouncer prepared statements","session_id":"ses_hooks_prompt"}`), &prompt, true); err != nil {
 		t.Fatal(err)
 	}
 	check("hook-prompt", prompt.String(), "transaction mode")
@@ -2998,7 +2998,7 @@ func TestEveryHookInjectionSaysItIsUntrusted(t *testing.T) {
 
 	var strike1, after bytes.Buffer
 	payload := fmt.Sprintf(`{"hook_event_name":"PostToolUse","tool_name":"Bash","tool_input":{"command":"go build ./..."},`+
-		`"tool_response":{"stderr":%q},"cwd":%q,"session_id":"ses_hooks"}`, errLine, cwd)
+		`"tool_response":{"stderr":%q},"cwd":%q,"session_id":"ses_hooks_after"}`, errLine, cwd)
 	if err := runHookToolAfter(dir, strings.NewReader(payload), &strike1); err != nil {
 		t.Fatal(err)
 	}

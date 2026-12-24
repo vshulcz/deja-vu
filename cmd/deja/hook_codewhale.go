@@ -95,6 +95,7 @@ func codewhaleMessageSubmit(dir string, stdin io.Reader, stdout io.Writer) error
 		digest, sessions, raw, _, _, ids, projects := cachedHookDigestFor(dir, in.Workspace, "")
 		if digest != "" {
 			digest = frameRecall(startLead(sessionStartLead) + digest)
+			markSessionDisclaimerShown(dir, in.SessionID, digest)
 			usage.RecordDigestPolicySessionsFrom(dir, usage.KindHook, digest, "", sessions, raw,
 				policy.Load().Describe(policy.ActivationAuto), ids, projects)
 			parts = append(parts, digest)
