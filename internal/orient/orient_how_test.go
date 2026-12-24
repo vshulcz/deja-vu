@@ -10,6 +10,7 @@ import (
 
 	"github.com/vshulcz/deja-vu/internal/index"
 	"github.com/vshulcz/deja-vu/internal/policy"
+	"github.com/vshulcz/deja-vu/internal/sources"
 )
 
 func TestOrientHelpersAndEvidenceJSON(t *testing.T) {
@@ -117,5 +118,19 @@ func TestScanHowEntriesAndHistory(t *testing.T) {
 	})
 	if err != nil || len(cachedEntries) != 1 || cachedEntries[0].Command != entries[0].Command || cachedEntries[0].Failures != 1 {
 		t.Fatalf("cached ScanHowEntries mismatch: %+v, err=%v", cachedEntries, err)
+	}
+
+	// An exclude file that cannot be read withholds every store.
+	if err = os.MkdirAll(sources.ExcludePath(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	withheld, _, _, _, err := ScanHowEntries(HowScanOptions{
+		Dir:        dir,
+		Terms:      []string{"go", "test"},
+		Projects:   []string{"work/demo"},
+		Activation: policy.ActivationSearch,
+	})
+	if err != nil || len(withheld) != 0 {
+		t.Fatalf("unreadable exclude file: ScanHowEntries = %+v, err=%v, want nothing", withheld, err)
 	}
 }

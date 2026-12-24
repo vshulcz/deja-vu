@@ -154,7 +154,7 @@ func collectDoctorSecretsReport() doctorSecretsReport {
 	results := make([]storeScanResult, len(specs))
 	jobs := make(chan int, len(specs))
 	for i, sp := range specs {
-		if sources.StoreSilenced(sp.name) || skipStore[sp.name] {
+		if sources.StoreSilenced(sp.name) || sources.HarnessExcludedIn(skipStore, sp.name) {
 			continue
 		}
 		jobs <- i

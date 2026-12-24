@@ -182,7 +182,7 @@ func StoresToRead() []Harness {
 	}
 	out := make([]Harness, 0, len(reg))
 	for _, h := range reg {
-		if !skip[h.Name] {
+		if !HarnessExcludedIn(skip, h.Name) {
 			out = append(out, h)
 		}
 	}

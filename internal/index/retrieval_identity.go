@@ -248,7 +248,7 @@ func inHarness(ss map[string]SessionMeta, harness string) map[string]SessionMeta
 	}
 	out := map[string]SessionMeta{}
 	for k, meta := range ss {
-		if excluded[strings.ToLower(meta.Harness)] {
+		if sources.HarnessExcludedIn(excluded, meta.Harness) {
 			continue
 		}
 		if harness == "" || strings.EqualFold(meta.Harness, harness) {
@@ -302,7 +302,7 @@ func PrefixHarnesses(dir, id string) []string {
 	excluded := excludedHarnesses()
 	var out []string
 	for _, meta := range m.Sessions {
-		if excluded[strings.ToLower(meta.Harness)] {
+		if sources.HarnessExcludedIn(excluded, meta.Harness) {
 			continue
 		}
 		if meta.OrigID == id {
@@ -484,7 +484,7 @@ func ChildrenOf(dir, id string) ([]model.Session, error) {
 	excluded := excludedHarnesses()
 	var out []model.Session
 	for _, meta := range m.Sessions {
-		if excluded[strings.ToLower(meta.Harness)] {
+		if sources.HarnessExcludedIn(excluded, meta.Harness) {
 			continue
 		}
 		// A fork names its source as its parent too, and nothing spawned it.
@@ -586,7 +586,7 @@ func pickSessionMetaByID(sessions map[string]SessionMeta, project string, match 
 	var found bool
 	bestNear := -1
 	for _, meta := range sessions {
-		if excluded[strings.ToLower(meta.Harness)] || !match(meta) {
+		if sources.HarnessExcludedIn(excluded, meta.Harness) || !match(meta) {
 			continue
 		}
 		near := -1

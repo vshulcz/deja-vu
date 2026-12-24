@@ -112,7 +112,7 @@ func (s *howScanner) matchesTerms(low string) bool {
 }
 
 func (s *howScanner) isExcludedHarness(harness string) bool {
-	return len(s.excluded) > 0 && s.excluded[strings.ToLower(strings.TrimSpace(harness))]
+	return sources.HarnessExcludedIn(s.excluded, strings.TrimSpace(harness))
 }
 
 func (s *howScanner) keepScoped(meta index.SessionMeta) bool {
