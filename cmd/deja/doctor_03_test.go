@@ -1456,6 +1456,28 @@ func TestTheDefaultIgnoreRuleIsNotAnnotated(t *testing.T) {
 	}
 }
 
+// `"ignore": []` turns the default off, so doctor must not list it as in
+// force (#6885).
+func TestDoctorListsNoIgnoreRuleForAnEmptyList(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		ignore  []string
+		printed bool
+	}{
+		{"omitted", nil, true},
+		{"empty", []string{}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			hermeticEnv(t)
+			var out bytes.Buffer
+			printIgnored(&out, policy.Policy{Ignore: tc.ignore}, index.DefaultDir())
+			if got := out.Len() > 0; got != tc.printed {
+				t.Fatalf("printed = %v, want %v:\n%s", got, tc.printed, out.String())
+			}
+		})
+	}
+}
+
 // With imports and no configured peer, the Sync section returned early on "no
 // other machines yet" — while the manifest knew which machines the sessions had
 // come from, and recall was answering with them (#2378).

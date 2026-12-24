@@ -51,8 +51,9 @@ type Policy struct {
 	// runtime's scratch tree, a CI checkout, an evaluation harness. Without it
 	// the only way to keep such sessions out was `deja forget`, which removes
 	// what exists and says nothing about what the same directory writes
-	// tomorrow (#2050). Empty means the default in ignore.go.
-	Ignore []string `json:"ignore,omitempty"`
+	// tomorrow (#2050). Nil means the default in ignore.go; an empty non-nil
+	// slice means ignore nothing, and omitzero keeps it through a marshal.
+	Ignore []string `json:"ignore,omitzero"`
 	// AutoIndex false stops every automatic index update: searches, recall
 	// and hooks answer from the last finished index, and only `deja index`
 	// writes it. For a busy machine that refreshes from cron (#5385).
@@ -194,9 +195,12 @@ func policyFileStamp(path string) (string, []byte, bool) {
 }
 
 // Load reads the policy file, folds in the env alias, caches per file stamp,
-// and returns an isolated deep copy. Any read or parse failure means the
-// default policy — recall must not break because a config file is malformed;
-// doctor is the place to complain.
+// and returns an isolated deep copy. It never fails — recall must not break
+// because a config file is malformed — so the error is dropped here on purpose
+// and Diagnose, which doctor and the CLI warning call, is where it is reported.
+// A file that cannot be read or is not valid JSON means the default policy. A
+// field of the wrong type is skipped by encoding/json, and the fields that did
+// decode stay in force, so one bad value does not lift the other restrictions.
 func Load() Policy {
 	path := Path()
 	stamp, raw, hasRaw := policyFileStamp(path)

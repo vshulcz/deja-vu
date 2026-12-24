@@ -33,13 +33,11 @@ var defaultIgnore = []string{"*/.claude/jobs/*"}
 // A pattern in the file replaces the default rather than adding to it. Someone
 // who writes the key has an opinion about what deja should skip, and silently
 // keeping a rule they did not write is the kind of surprise that makes a config
-// file untrustworthy — `deja doctor` prints what is in force.
+// file untrustworthy — `deja doctor` prints what is in force. That includes
+// writing `[]`, which ignores nothing: only an omitted (or null) key, a nil
+// slice, means the default (#6885).
 func (p Policy) Ignored(sessionPath, project string) bool {
-	pats := p.Ignore
-	if len(pats) == 0 {
-		pats = defaultIgnore
-	}
-	for _, pat := range pats {
+	for _, pat := range p.IgnorePatterns() {
 		if matchesAnywhere(pat, sessionPath) || matchesAnywhere(pat, project) {
 			return true
 		}
@@ -274,7 +272,7 @@ func decodeDashes(seg string) string {
 
 // IgnorePatterns is what is in force, for doctor to print.
 func (p Policy) IgnorePatterns() []string {
-	if len(p.Ignore) == 0 {
+	if p.Ignore == nil {
 		return defaultIgnore
 	}
 	return p.Ignore
