@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/vshulcz/deja-vu/internal/harness"
+	"github.com/vshulcz/deja-vu/internal/wiring"
 )
 
 func launchTOMLMCPSpec(name string, homeFn func() string) func(string) harness.Spec {
@@ -34,14 +35,8 @@ func installCodex(exe string, uninstall bool) (installResult, error) {
 	return wireRegisteredMCP("codex", exe, uninstall)
 }
 
-// tomlStringArray renders a Go string slice as a TOML inline array, e.g.
-// ["/c", "deja", "mcp"], so the Windows cmd /c shim survives the config write.
 func tomlStringArray(xs []string) string {
-	quoted := make([]string, len(xs))
-	for i, x := range xs {
-		quoted[i] = fmt.Sprintf("%q", x)
-	}
-	return "[" + strings.Join(quoted, ", ") + "]"
+	return wiring.TOMLStringArray(xs)
 }
 
 // installGrok wires the MCP server into Grok Build's config.toml.
@@ -72,122 +67,16 @@ func installGrokConfig(exe string, uninstall bool) (installResult, error) {
 	return wireRegisteredMCP("grok", exe, uninstall)
 }
 
-// tomlHeadersClose is the smallest check worth making on a TOML file deja is
-// about to edit: every table header opens and closes on its own line. deja
-// ships no TOML parser — it splices text so a hand-written file keeps its
-// comments and its order — and a full parse is not needed to catch what
-// actually breaks. `[mcp_servers.theirs` with the bracket missing is the shape
-// a hand-edit leaves, and the one this refuses.
 func tomlHeadersClose(text string) error {
-	// tomlCodeLines: a line of a multi-line string is text. Codex takes
-	// markdown in developer_instructions, and `[style]: https://…` there was
-	// refused as a header that never closes (#5158).
-	for i, line := range tomlCodeLines(text) {
-		t := strings.TrimSpace(line)
-		if !strings.HasPrefix(t, "[") {
-			continue
-		}
-		// A header may carry a trailing comment: [a.b]  # why. tomlCode cuts
-		// it without mistaking a `#` inside a quoted key for its start —
-		// codex's hook trust tables are spelled
-		// [hooks.state."...plugin.json#hooks[0]:subagent_stop:0:0"], and
-		// cutting at the internal `#` made every such config look broken.
-		t = tomlCode(t)
-		if !strings.HasSuffix(t, "]") {
-			return fmt.Errorf("line %d is a table header that never closes: %s", i+1, strings.TrimSpace(line))
-		}
-	}
-	return nil
+	return wiring.TOMLHeadersClose(text, tomlCodeLines, tomlCode)
 }
 
-// tomlInlineKey refuses a config that gives the table deja appends — header,
-// `[mcp_servers.deja]` or `[[hooks]]` — or a table above it a value by a key:
-// `mcp_servers = { mine = {…} }`, `hooks = []`, `deja = {…}` under
-// `[mcp_servers]`, `mcp_servers.deja.command = …`. deja's header then defines
-// it a second time, which TOML forbids: codex stopped loading its config at
-// all, and kimi and grok refused the file (#4554). A dotted key beside deja's
-// (`mcp_servers.mine.command = …`) is a table a header may extend.
 func tomlInlineKey(text, header string) error {
-	want := tomlKeyPath(strings.Trim(header, "[]"))
-	wantArray := strings.HasPrefix(header, "[[")
-	table := []string(nil)
-	for i, line := range tomlCodeLines(text) {
-		code := tomlCode(line)
-		if strings.HasPrefix(code, "[") && strings.HasSuffix(code, "]") {
-			table = tomlKeyPath(strings.Trim(code, "[]"))
-			// An array of tables is not the table deja adds: declaring a key as
-			// both is the same double definition, so `[[mcp_servers.deja]]` is
-			// refused too (#5297). Only when deja adds a plain table; its own
-			// `[[hooks]]` is an array by design and the reader's entries stay legal.
-			if strings.HasPrefix(code, "[[") && !wantArray && tomlPathHasPrefix(want, table) {
-				return fmt.Errorf("line %d declares %s as an array of tables, and the %s table deja adds would define it twice — write it as %s tables or add deja by hand", i+1, strings.Join(table, "."), header, header)
-			}
-			continue
-		}
-		k, _, ok := strings.Cut(code, "=")
-		if !ok || tomlPathHasPrefix(table, want) {
-			continue
-		}
-		path := append(append([]string(nil), table...), tomlKeyPath(k)...)
-		if tomlPathHasPrefix(want, path) || tomlPathHasPrefix(path, want) {
-			return fmt.Errorf("line %d sets %s inline, and the %s table deja adds would define it twice — write it as %s tables or add deja by hand", i+1, strings.Join(path, "."), header, header)
-		}
-	}
-	return nil
+	return wiring.TOMLInlineKey(text, header, tomlCodeLines, tomlCode)
 }
 
-// tomlKeyPath splits a dotted TOML key into its parts, unquoted. The split
-// is outside quotes, so `"deja.old"` stays one name, and whitespace around a
-// dot is TOML's to allow: `[ mcp_servers . deja ]` is deja's table (#5159).
 func tomlKeyPath(k string) []string {
-	var out []string
-	var part strings.Builder
-	var quote byte
-	flush := func() {
-		p := strings.TrimSpace(part.String())
-		if len(p) >= 2 && p[0] == '"' && p[len(p)-1] == '"' {
-			if u, err := strconv.Unquote(p); err == nil {
-				p = u
-			}
-		} else {
-			p = strings.Trim(p, `"'`)
-		}
-		out = append(out, p)
-		part.Reset()
-	}
-	for i := 0; i < len(k); i++ {
-		c := k[i]
-		switch {
-		case quote != 0:
-			if quote == '"' && c == '\\' && i+1 < len(k) {
-				part.WriteByte(c)
-				i++
-				c = k[i]
-			} else if c == quote {
-				quote = 0
-			}
-		case c == '"' || c == '\'':
-			quote = c
-		case c == '.':
-			flush()
-			continue
-		}
-		part.WriteByte(c)
-	}
-	flush()
-	return out
-}
-
-func tomlPathHasPrefix(path, prefix []string) bool {
-	if len(path) < len(prefix) {
-		return false
-	}
-	for i := range prefix {
-		if path[i] != prefix[i] {
-			return false
-		}
-	}
-	return true
+	return wiring.TOMLKeyPath(k)
 }
 
 type tomlMCPBlock struct {

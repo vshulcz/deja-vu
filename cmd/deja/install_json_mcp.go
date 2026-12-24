@@ -5,105 +5,34 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
-	"sort"
 	"strings"
 
 	"github.com/vshulcz/deja-vu/internal/sources"
+	"github.com/vshulcz/deja-vu/internal/wiring"
 )
 
-// dejaEntryKey keeps one MCP server when somebody wired deja by hand under a
-// different name — `deja-vu` is the obvious choice. Install must update that
-// entry rather than add a sibling that starts the server twice (#2269).
 func dejaEntryKey(m map[string]any) string {
-	if _, ok := m["deja"]; ok {
-		return "deja"
-	}
-	keys := make([]string, 0, len(m))
-	for key := range m {
-		if key != "deja" {
-			keys = append(keys, key)
-		}
-	}
-	sort.Strings(keys)
-	// Deja's server, not any entry with the binary's name in it: a filesystem
-	// server serving ~/code/deja was taken over and lost its command (#4556).
-	for _, key := range keys {
-		if entry, ok := m[key].(map[string]any); ok && entryIsDejaServer(entry) {
-			return key
-		}
-	}
-	return "deja"
+	return wiring.DejaEntryKey(m, isDejaBinaryToken)
 }
 
-// leftDejaEntriesNote names what uninstall deliberately leaves behind: an
-// entry deja never wrote, still running deja under another name. Deleting a
-// hand add is worse than leaving it, and leaving it without a word looks like
-// an uninstall that missed one (#2269).
 func leftDejaEntriesNote(m map[string]any) string {
-	var keys []string
-	for key, entry := range m {
-		if key != "deja" && mcpEntryRunsDeja(entry) {
-			keys = append(keys, key)
-		}
-	}
-	sort.Strings(keys)
-	return leftNamedDejaEntriesNote(keys)
+	return wiring.LeftDejaEntriesNote(m, mcpEntryRunsDeja)
 }
 
 func leftNamedDejaEntriesNote(keys []string) string {
-	if len(keys) == 0 {
-		return ""
-	}
-	quoted := make([]string, len(keys))
-	for i, key := range keys {
-		quoted[i] = fmt.Sprintf("%q", key)
-	}
-	if len(quoted) == 1 {
-		return fmt.Sprintf("left %s, which also runs deja — deja did not write it, so uninstall does not remove it", quoted[0])
-	}
-	return fmt.Sprintf("left %s, which also run deja — deja did not write them, so uninstall does not remove them", naturalList(quoted))
+	return wiring.LeftNamedDejaEntriesNote(keys)
 }
 
 func naturalList(xs []string) string {
-	switch len(xs) {
-	case 0:
-		return ""
-	case 1:
-		return xs[0]
-	case 2:
-		return strings.Join(xs, " and ")
-	default:
-		return strings.Join(xs[:len(xs)-1], ", ") + ", and " + xs[len(xs)-1]
-	}
+	return wiring.NaturalList(xs)
 }
 
-// replacedEntryNote names the deja wiring someone had in a config before
-// install overwrote it. Replacing it is install's job — a stale entry is what
-// the command exists to fix — but reporting it in the same sentence deja
-// prints for a config that never mentioned deja reads as nothing having been
-// there (#2390). Empty when the entry is absent or already what deja writes.
 func replacedEntryNote(prev, entry any) string {
-	if prev == nil || sameEntry(prev, entry) {
-		return ""
-	}
-	was := entryCommandName(prev)
-	if was == "" {
-		return "replaced the deja entry that was already here"
-	}
-	// The same command is not a replacement anyone would want told about. An
-	// entry an older deja wrote differs from this one by a field or two the
-	// format gained since, and saying "replaced … which ran /bin/deja" of
-	// /bin/deja is noise sitting where a real takeover should stand out
-	// (#2479).
-	if sameDejaCommand(was, entryCommandName(entry)) {
-		return ""
-	}
-	return "replaced the deja entry that was already here, which ran " + safeForStatusline(was, 200)
+	return wiring.ReplacedEntryNote(prev, entry, sameDejaCommand, safeForStatusline)
 }
 
 // sameDejaCommand reports whether an entry that ran was runs the deja that now
@@ -133,252 +62,36 @@ func sameDejaCommand(was, now string) bool {
 	return err == nil && string(cur) == dejaLauncherScript(resolved)
 }
 
-// entryRunsDeja reports whether an MCP entry runs the deja binary, wherever the
-// config keeps it: a command string, a command list, or the args behind a
-// wrapper like Windows' `cmd /c`.
 func entryRunsDeja(entry map[string]any) bool {
-	// The shape a client nests: doctor read it and install did not, so one
-	// command called a file wired while the other wrote a second server into
-	// it (#2713).
-	if t, ok := entry["transport"].(map[string]any); ok && entryRunsDeja(t) {
-		return true
-	}
-	var words []string
-	switch c := entry["command"].(type) {
-	case string:
-		words = append(words, c)
-	case []any:
-		for _, v := range c {
-			if s, ok := v.(string); ok {
-				words = append(words, s)
-			}
-		}
-	}
-	if args, ok := entry["args"].([]any); ok {
-		for _, v := range args {
-			if s, ok := v.(string); ok {
-				words = append(words, s)
-			}
-		}
-	}
-	return slices.ContainsFunc(words, isDejaBinaryToken)
+	return wiring.EntryRunsDeja(entry, isDejaBinaryToken)
 }
 
-// withOtherDejaEntries folds the note about a second deja server into whatever
-// the write already had to say. Every MCP writer needs it: the file it edits is
-// the one that would hold the other entry.
 func withOtherDejaEntries(note string, servers map[string]any, mine string) string {
-	// Everything past the entry install just took over. One of them is now
-	// deja's own — adopting it is what keeps the harness from starting two
-	// servers — so naming it here would report deja's own wiring as a stranger.
-	other := otherDejaEntriesNote(servers, mine)
-	if other == "" {
-		return note
-	}
-	if note != "" {
-		return note + "; " + other
-	}
-	return other
+	return wiring.WithOtherDejaEntries(note, servers, mine, isDejaBinaryToken)
 }
 
-// otherDejaEntriesNote names entries in the same file that also run deja under
-// another key.
-//
-// doctor already reads past the key at what an entry runs, and calls `deja-vu`
-// deja's wiring; install did not, so it wrote a second server beside one it
-// recognised and said only "updated". The harness then starts two on every
-// session, one of them possibly naming a binary that is gone (#2712).
-//
-// Said, not taken: a second entry can be deliberate — another index directory,
-// a pinned older binary — and removing one deja did not write is the damage
-// #2583 and #2600 were about. What the reader cannot do is act on a file whose
-// state nothing reports.
 func otherDejaEntriesNote(servers map[string]any, mine string) string {
-	var names []string
-	for name, entry := range servers {
-		if name == mine {
-			continue
-		}
-		m, _ := entry.(map[string]any)
-		if m != nil && entryIsDejaServer(m) {
-			names = append(names, name)
-		}
-	}
-	return otherDejaNamesNote(names)
+	return wiring.OtherDejaEntriesNote(servers, mine, isDejaBinaryToken)
 }
 
-// withOtherDejaNames is withOtherDejaEntries for a writer that found the other
-// entries itself: a list of servers, a YAML block, a file edited as text
-// (#4556).
 func withOtherDejaNames(note string, names []string) string {
-	other := otherDejaNamesNote(names)
-	if other == "" {
-		return note
-	}
-	if note != "" {
-		return note + "; " + other
-	}
-	return other
+	return wiring.WithOtherDejaNames(note, names)
 }
 
-func otherDejaNamesNote(names []string) string {
-	if len(names) == 0 {
-		return ""
-	}
-	sort.Strings(names)
-	noun, verb, it := "the entry ", "runs", "it"
-	if len(names) > 1 {
-		noun, verb, it = "the entries ", "run", "them"
-	}
-	return fmt.Sprintf("%s%s also %s deja — this harness will start %s alongside deja's own; remove what you do not want",
-		noun, quotedList(names, 3), verb, it)
-}
-
-// entryIsDejaServer is entryRunsDeja for a claim about somebody else's entry.
-//
-// entryRunsDeja answers "may this be merged onto", where a false positive costs
-// a merge onto an entry deja then overwrites anyway. This answers "should the
-// reader be told to remove it", where a false positive is deja pointing at a
-// config line that is none of its business: a filesystem server told to serve
-// `~/code/deja` has the binary's name in its arguments and is not deja.
-//
-// So the name has to be the command — or, for the wrapper shapes where it
-// cannot be (`cmd /c … deja mcp`), it has to be running deja's server rather
-// than appearing in a path.
 func entryIsDejaServer(entry map[string]any) bool {
-	// The nested shape, on the same terms: this asks whether the entry is
-	// deja's server, so the answer has to reach wherever the launch is written
-	// (#2713).
-	if t, ok := entry["transport"].(map[string]any); ok && entryIsDejaServer(t) {
-		return true
-	}
-	switch c := entry["command"].(type) {
-	case string:
-		if isDejaBinaryToken(c) {
-			return dejaServerArgs(entry)
-		}
-	case []any:
-		if len(c) > 0 {
-			if head, ok := c[0].(string); ok && isDejaBinaryToken(head) {
-				return dejaServerArgs(entry)
-			}
-			for _, v := range c {
-				if s, ok := v.(string); ok && isDejaBinaryToken(s) {
-					return commandListRunsMCP(c)
-				}
-			}
-		}
-	}
-	if args, ok := entry["args"].([]any); ok {
-		for _, v := range args {
-			if s, ok := v.(string); ok && isDejaBinaryToken(s) {
-				return commandListRunsMCP(args)
-			}
-		}
-	}
-	return false
+	return wiring.EntryIsDejaServer(entry, isDejaBinaryToken)
 }
 
-// dejaServerArgs reports whether an entry whose command is deja runs the MCP
-// server rather than something else someone wired by hand.
-func dejaServerArgs(entry map[string]any) bool {
-	args, ok := entry["args"].([]any)
-	if !ok {
-		// A command with no arguments at all is deja's own shape from before
-		// the subcommand was written into the entry.
-		return entry["args"] == nil
-	}
-	return commandListRunsMCP(args)
-}
-
-// commandListRunsMCP reports whether `mcp` is one of these words.
 func commandListRunsMCP(words []any) bool {
-	for _, v := range words {
-		if s, ok := v.(string); ok && s == "mcp" {
-			return true
-		}
-	}
-	return false
+	return wiring.CommandListRunsMCP(words)
 }
 
-// isPortableDejaToken reports whether tok is a bare PATH-based deja binary name
-// without a directory separator (not deja-hook or a path like /bin/deja).
-func isPortableDejaToken(tok string) bool {
-	tok = strings.Trim(strings.TrimSpace(tok), `"'`)
-	if tok == "" || strings.ContainsAny(tok, `/\`) {
-		return false
-	}
-	return strings.EqualFold(tok, "deja") || strings.EqualFold(tok, "deja.exe")
-}
-
-// portablePathCommand reports whether an existing MCP entry invokes deja via
-// PATH rather than a machine-specific absolute or relative path.
 func portablePathCommand(entry map[string]any) bool {
-	cmd := entryCommandName(entry)
-	if isPortableDejaToken(cmd) {
-		return true
-	}
-	if !strings.EqualFold(cmd, "cmd") && !strings.EqualFold(cmd, "cmd.exe") {
-		return false
-	}
-	args, ok := entry["args"].([]any)
-	if !ok || len(args) < 2 {
-		return false
-	}
-	flag, ok := args[0].(string)
-	if !ok || !strings.EqualFold(flag, "/c") {
-		return false
-	}
-	bin, ok := args[1].(string)
-	return ok && isPortableDejaToken(bin)
+	return wiring.PortablePathCommand(entry)
 }
 
-// mergeDejaEntry writes deja's wiring onto the entry that was already there.
-// deja owns the command, the args and the type; an env pointing at a store on
-// another disk, a timeout, a `disabled` the reader set — those are theirs, and
-// replacing the whole entry threw them away on every reinstall (#2479).
 func mergeDejaEntry(prev any, entry map[string]any) (map[string]any, string) {
-	old, ok := prev.(map[string]any)
-	// Only onto an entry that was deja's. Keeping the fields of somebody
-	// else's entry — a `url` of a remote server, an env built for another
-	// program — would leave a mixed shape whose client has to guess which half
-	// to believe.
-	if !ok || !entryRunsDeja(old) {
-		return entry, replacedEntryNote(prev, entry)
-	}
-	out := make(map[string]any, len(old)+len(entry))
-	maps.Copy(out, old)
-	maps.Copy(out, entry)
-	// Preserve a portable PATH-based command (`deja`) instead of overwriting it
-	// with the current machine's absolute binary path (#6769).
-	if portablePathCommand(old) {
-		if cmd, hasCmd := old["command"]; hasCmd {
-			out["command"] = cmd
-		}
-		if args, hasArgs := old["args"]; hasArgs {
-			out["args"] = args
-		}
-	}
-	// deja owns how the entry is launched, and it writes that at the top level.
-	// An entry written in the nested shape kept its `transport` beside the
-	// command deja had just written, and a client that prefers the nested one
-	// went on launching the old binary while install reported success — the
-	// mixed shape this function exists to avoid, reached through the wider gate
-	// #2713 opened (#2716).
-	if _, ok := out["command"]; ok {
-		delete(out, "transport")
-	}
-	note := replacedEntryNote(prev, out)
-	if entrySwitchedOff(out) {
-		// Switching it back on silently would undo a decision deja was not
-		// asked to revisit; leaving it off without a word looks like a install
-		// that worked.
-		if note != "" {
-			note += "; "
-		}
-		note += switchedOffNote
-	}
-	return out, note
+	return wiring.MergeDejaEntry(prev, entry, isDejaBinaryToken, sameDejaCommand, safeForStatusline)
 }
 
 // installClientOffNotes are the lines an install adds when the client it just
@@ -428,146 +141,42 @@ func claudeCleanupNote(target string) string {
 	return fmt.Sprintf("Claude Code deletes transcripts after %d day%s; deja keeps a copy of each one it indexes from now on", days, pluralS(days))
 }
 
-// switchedOffNote is what install says over an entry the reader turned off.
-const switchedOffNote = "left the entry switched off, the way it was — deja will not answer until you turn it back on"
+const switchedOffNote = wiring.SwitchedOffNote
 
-// keepSwitch carries the reader's off switch from the entry deja is replacing
-// onto the fresh one, for the writers that rebuild the entry rather than merge
-// into it. They dropped it, so the next client start ran deja again for
-// somebody who had switched it off (#4467). The note is "" when it was on.
 func keepSwitch(prev any, next map[string]any) string {
-	old, ok := prev.(map[string]any)
-	if !ok || !entrySwitchedOff(old) {
-		return ""
-	}
-	for _, k := range []string{"disabled", "enabled"} {
-		if v, ok := old[k]; ok {
-			next[k] = v
-		}
-	}
-	return switchedOffNote
+	return wiring.KeepSwitch(prev, next)
 }
 
-// entrySwitchHonored reports whether a client reads the entry's own
-// `disabled`/`enabled` key. cursor-agent does not: 2026.09.02 parses mcp.json
-// through a schema of command/args/env/cwd (or url/headers/auth/tls) that
-// drops every other key, and `cursor-agent mcp list` shows an entry with
-// `"disabled": true` ready. Its switch is `cursor-agent mcp disable`, which
-// writes the project's mcp-disabled.json, and clientMCPDenied reads that.
-// Claude Code does not either: 2.1.302 starts an entry with `"disabled":
-// true`, and its switch is disabledMcpServers in the project's config, which
-// clientMCPDenied reads too. Calling the entry off told the person recall was
-// off while it ran (#5162, #5280; #4303 assumed both read Kiro's key).
 func entrySwitchHonored(client string) bool {
-	return len(entrySwitchKeys(client)) > 0
+	return wiring.EntrySwitchHonored(client)
 }
 
-// entrySwitchKeys is which of the entry's own keys a client reads as off.
-// Kimi Code 2.2 reads `enabled` and drops the rest, so `/mcp` lists an entry
-// with "disabled": true connected and runs it.
-func entrySwitchKeys(client string) []string {
-	switch client {
-	case "cursor", "claude-code":
-		return nil
-	case "kimi":
-		return []string{"enabled"}
-	}
-	return []string{"disabled", "enabled"}
-}
-
-// entrySwitchedOffFor is entrySwitchedOff with only the keys the client reads.
 func entrySwitchedOffFor(client string, entry map[string]any) bool {
-	for _, k := range entrySwitchKeys(client) {
-		switch k {
-		case "disabled":
-			if off, ok := entry[k].(bool); ok && off {
-				return true
-			}
-		case "enabled":
-			if on, ok := entry[k].(bool); ok && !on {
-				return true
-			}
-		}
-	}
-	return false
+	return wiring.EntrySwitchedOffFor(client, entry)
 }
 
-// dropNotePart removes one "; "-joined part from an install note.
 func dropNotePart(note, part string) string {
-	var keep []string
-	for p := range strings.SplitSeq(note, "; ") {
-		if p != part {
-			keep = append(keep, p)
-		}
-	}
-	return strings.Join(keep, "; ")
+	return wiring.DropNotePart(note, part)
 }
 
-// entrySwitchedOff reports whether the reader has turned this entry off.
-//
-// One switch, two spellings: most hosts write `disabled: true`, opencode
-// writes `enabled: false`. The note was keyed to the first, so a config
-// carrying the second reported a clean install for wiring that will never run
-// (#2757).
 func entrySwitchedOff(entry map[string]any) bool {
-	if off, ok := entry["disabled"].(bool); ok && off {
-		return true
-	}
-	if on, ok := entry["enabled"].(bool); ok && !on {
-		return true
-	}
-	return false
+	return wiring.EntrySwitchedOff(entry)
 }
 
-// sameEntry compares an entry read out of a config with the one deja is about
-// to write. Both sides go through the encoder first: a config's args decode as
-// []any while deja builds []string, and those two are the same wiring.
 func sameEntry(a, b any) bool {
-	x, err := json.Marshal(a)
-	if err != nil {
-		return false
-	}
-	y, err := json.Marshal(b)
-	if err != nil {
-		return false
-	}
-	return bytes.Equal(x, y)
+	return wiring.SameEntry(a, b)
 }
 
-// entryCommandName reads the command out of an MCP entry deja did not write.
-// Configs spell it either as a string beside separate args or as one list, and
-// anything else is a shape deja has no name for.
 func entryCommandName(entry any) string {
-	m, ok := entry.(map[string]any)
-	if !ok {
-		return ""
-	}
-	switch c := m["command"].(type) {
-	case string:
-		return c
-	case []any:
-		if len(c) > 0 {
-			if first, ok := c[0].(string); ok {
-				return first
-			}
-		}
-	}
-	return ""
+	return wiring.EntryCommandName(entry)
 }
 
-// mcpServerEntry is the JSON mcpServers value for deja. Windows stdio MCP
-// clients (Claude Code among them) spawn through cmd, so the entry uses the
-// cmd /c wrapper there; elsewhere it is the executable directly.
 func mcpServerEntry(exe string) map[string]any {
-	command, args := mcpCommandArgs(exe)
-	return map[string]any{"type": "stdio", "command": command, "args": args}
+	return wiring.MCPServerEntry(exe)
 }
 
 func mcpCommandArgs(exe string) (string, []string) {
-	if runtime.GOOS == "windows" {
-		return "cmd", []string{"/c", exe, "mcp"}
-	}
-	return exe, []string{"mcp"}
+	return wiring.MCPCommandArgs(exe)
 }
 
 // installCursor wires the MCP server into Cursor's global config
@@ -628,16 +237,7 @@ func installOpenClawMCPEntry(exe string, uninstall bool) (installResult, error) 
 // Lstat: the write follows a symlinked directory, so the question has to
 // follow it too.
 func firstDirThatTakesAWrite(dir string) string {
-	for {
-		if fi, err := os.Stat(dir); err == nil && fi.IsDir() {
-			return dir
-		}
-		parent := filepath.Dir(dir)
-		if parent == dir {
-			return dir
-		}
-		dir = parent
-	}
+	return wiring.FirstDirThatTakesAWrite(dir)
 }
 
 // mcpConfigReadable asks only whether the config can be read and parsed —
@@ -660,18 +260,7 @@ func mcpConfigReadable(path string) error {
 // returns a nil root only for an empty file; `null` is an error, since it
 // decodes into a nil map without one and the writer then assigns into it.
 func parseConfigRoot(path string, old []byte) (map[string]any, error) {
-	text := string(old)
-	if configIsJSONC(old) {
-		text = stripJSONComments(text)
-	}
-	var root map[string]any
-	if err := json.Unmarshal([]byte(text), &root); err != nil {
-		return nil, configParseError(path, err)
-	}
-	if root == nil {
-		return nil, configParseError(path, errors.New("the file holds null, not an object"))
-	}
-	return root, nil
+	return wiring.ParseConfigRoot(path, old, configIsJSONC, stripJSONComments)
 }
 
 // mcpEntryWritable asks whether installMCPJSON could write its entry into this

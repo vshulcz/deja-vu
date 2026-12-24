@@ -1,9 +1,7 @@
 package main
 
 import (
-	"bytes"
-	"os"
-	"path/filepath"
+	"github.com/vshulcz/deja-vu/internal/wiring"
 )
 
 // installSkillFile writes deja's shared manual at path, or takes it back out.
@@ -28,21 +26,5 @@ func installSkillFile(path string, uninstall bool) (installResult, error) {
 // that calls itself `deja-search` is the CLI skill, which deja also installs
 // and which is nobody's to delete.
 func dropRetiredSkillFile(path string) error {
-	dir := filepath.Dir(path)
-	if filepath.Base(dir) != "deja-history" {
-		return nil
-	}
-	retired := filepath.Join(filepath.Dir(dir), cliSkillName, "SKILL.md")
-	b, err := os.ReadFile(retired)
-	if err != nil {
-		return nil //nolint:nilerr // no retired skill to remove
-	}
-	if !bytes.Contains(b, []byte("\nname: deja-history\n")) {
-		return nil
-	}
-	if err := installRemove(retired); err != nil {
-		return err
-	}
-	pruneCreatedDir(filepath.Dir(retired))
-	return nil
+	return wiring.DropRetiredSkillFile(path, cliSkillName, cmdWiringIO())
 }

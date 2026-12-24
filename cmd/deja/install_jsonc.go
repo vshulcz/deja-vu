@@ -7,6 +7,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	"github.com/vshulcz/deja-vu/internal/wiring"
 )
 
 func installOpencode(exe string, uninstall bool) (installResult, error) {
@@ -243,260 +245,36 @@ func jsoncEntryKeyOf(code string) (key, rest string) {
 	return "", ""
 }
 
-// jsoncFirstCodeLine finds the first line of a .jsonc block that a parser
-// would read as code. It returns -1 when the block holds no code at all.
 func jsoncFirstCodeLine(body []string) int {
-	inBlock := false
-	for i, line := range body {
-		c, nextBlock, _ := jsoncCodeOf(line, inBlock)
-		inBlock = nextBlock
-		if c != "" {
-			return i
-		}
-	}
-	return -1
+	return wiring.JSONCFirstCodeLine(body)
 }
 
-// jsoncLineOpensInBlock reports whether line i starts inside a /* */ comment.
 func jsoncLineOpensInBlock(body []string, i int) bool {
-	inBlock := false
-	for j := range i {
-		_, inBlock, _ = jsoncCodeOf(body[j], inBlock)
-	}
-	return inBlock
+	return wiring.JSONCLineOpensInBlock(body, i)
 }
 
-// jsoncBlockCommentStart is the line that opens the block comment line i
-// starts inside.
 func jsoncBlockCommentStart(body []string, i int) int {
-	for j := i - 1; j >= 0; j-- {
-		if !jsoncLineOpensInBlock(body, j) {
-			return j
-		}
-	}
-	return 0
+	return wiring.JSONCBlockCommentStart(body, i)
 }
 
-// jsoncCommentAbove walks back from line i over the `//` lines directly above
-// it: a comment there is about that entry, and an entry written between the
-// two took it over (#4203). A line inside a block comment is not one of them.
 func jsoncCommentAbove(body []string, i int) int {
-	opensInBlock := make([]bool, len(body))
-	inBlock := false
-	for j, line := range body {
-		opensInBlock[j] = inBlock
-		_, inBlock, _ = jsoncCodeOf(line, inBlock)
-	}
-	for i > 0 && !opensInBlock[i-1] && strings.HasPrefix(strings.TrimSpace(body[i-1]), "//") {
-		i--
-	}
-	return i
+	return wiring.JSONCCommentAbove(body, i)
 }
 
-// jsoncLastCodeLine finds the last line of a .jsonc block that a parser would
-// read as code, and where that code ends on it. It returns -1 when the block
-// holds nothing but comments and blank lines.
-//
-// The comma that joins deja's entry to the previous one has to land at the end
-// of the code, not the end of the line. Appended after a trailing // comment it
-// is stripped with the comment and the two entries lose their separator;
-// appended inside a /* … */ block it either vanishes with the block or is left
-// behind as a comma of its own (#1695).
 func jsoncLastCodeLine(body []string) (idx, end int, code string) {
-	idx = -1
-	inBlock := false
-	for i, line := range body {
-		c, nextBlock, e := jsoncCodeOf(line, inBlock)
-		if c != "" {
-			idx, end, code = i, e, c
-		}
-		inBlock = nextBlock
-	}
-	return idx, end, code
+	return wiring.JSONCLastCodeLine(body)
 }
 
-// jsoncCodeOf returns the code a parser reads on one line, whether the line
-// leaves a /* … */ block open, and the offset where that code ends.
 func jsoncCodeOf(line string, inBlock bool) (code string, stillInBlock bool, end int) {
-	var b strings.Builder
-	inString, escaped := false, false
-	end = 0
-	for i := 0; i < len(line); i++ {
-		c := line[i]
-		if inBlock {
-			if c == '*' && i+1 < len(line) && line[i+1] == '/' {
-				inBlock, i = false, i+1
-			}
-			continue
-		}
-		switch {
-		case escaped:
-			escaped = false
-		case c == '\\' && inString:
-			escaped = true
-		case c == '"':
-			inString = !inString
-		case !inString && c == '/' && i+1 < len(line) && line[i+1] == '/':
-			return strings.TrimSpace(b.String()), false, end
-		case !inString && c == '/' && i+1 < len(line) && line[i+1] == '*':
-			inBlock, i = true, i+1
-			continue
-		}
-		b.WriteByte(c)
-		// A CR is the end of a CRLF line, not code: a comma after it sat
-		// alone at the start of the next line in an editor.
-		if c != ' ' && c != '\t' && c != '\r' {
-			end = i + 1
-		}
-	}
-	return strings.TrimSpace(b.String()), inBlock, end
+	return wiring.JSONCCodeOf(line, inBlock)
 }
 
-// openInlineBlock rewrites `"key": { … }` written on one line into the
-// multi-line shape the rest of this writer reads, keeping whatever the line
-// already held. A line carrying a comment is left alone: the split would have
-// to decide which side of it the entry belongs on, and refusing is the honest
-// answer for a shape nobody writes.
 func openInlineBlock(lines []string, key string) ([]string, bool) {
-	inBlock := false
-	for i, l := range lines {
-		// The comment state carries between lines: read on its own, a line
-		// inside a /* … */ looks like code, and splitting it rewrote a block
-		// the reader had commented out.
-		code, next, _ := jsoncCodeOf(l, inBlock)
-		inBlock = next
-		if !strings.Contains(code, `"`+key+`"`) || !strings.Contains(code, "{") {
-			continue
-		}
-		if jsoncBraceDelta(code) > 0 {
-			// The block spans lines, but its first server may sit on the
-			// opening line — `"mcp": { "a": {…}` — and then the lines between
-			// the ends hold nothing, so deja's entry went in with no comma
-			// after the reader's and the file stopped parsing.
-			open := braceOutsideString(l, '{')
-			if open < 0 {
-				return lines, false
-			}
-			// What a parser reads, not what the line holds: a comment after the
-			// opening brace — `"mcp": { // my servers` — is not a server on
-			// the opening line, and refusing it took an ordinary shape away
-			// from exactly the readers #1664 was opened for.
-			codeOpen := braceOutsideString(code, '{')
-			if codeOpen < 0 || strings.TrimSpace(code[codeOpen+1:]) == "" {
-				return lines, true
-			}
-			rest := strings.TrimSpace(l[open+1:])
-			if strings.TrimSpace(code) != strings.TrimSpace(l) {
-				return lines, false
-			}
-			indent := l[:len(l)-len(strings.TrimLeft(l, " \t"))]
-			out := append([]string{}, lines[:i]...)
-			out = append(out, l[:open+1], indent+"  "+rest)
-			return append(out, lines[i+1:]...), true
-		}
-		if strings.TrimSpace(code) != strings.TrimSpace(l) {
-			// A comment on the line the block opens and closes on. Splitting
-			// it would have to decide which side of the comment the entry
-			// belongs on, and there is no answer that keeps the reader's
-			// meaning — so the caller refuses rather than writing past the
-			// block, which is what a silent pass-through did (#2777).
-			return lines, false
-		}
-		open := braceOutsideString(l, '{')
-		end := matchingBrace(l, open)
-		if open < 0 || end < 0 {
-			return lines, false
-		}
-		indent := l[:len(l)-len(strings.TrimLeft(l, " \t"))]
-		inner := strings.TrimSpace(l[open+1 : end])
-		out := append([]string{}, lines[:i]...)
-		out = append(out, l[:open+1])
-		if inner != "" {
-			out = append(out, indent+"  "+inner)
-		}
-		out = append(out, indent+l[end:])
-		return append(out, lines[i+1:]...), true
-	}
-	return lines, true
+	return wiring.OpenInlineBlock(lines, key)
 }
 
-// matchingBrace is the `}` that closes the `{` at open, counting depth and
-// skipping strings. Taking the first structural `}` instead split a non-empty
-// inline block inside its first server: it still parsed, but it left the
-// reader's file reindented into something that reads as broken.
-func matchingBrace(line string, open int) int {
-	if open < 0 || open >= len(line) || line[open] != '{' {
-		return -1
-	}
-	depth, inString, escaped := 0, false, false
-	for i := open; i < len(line); i++ {
-		switch c := line[i]; {
-		case escaped:
-			escaped = false
-		case c == '\\' && inString:
-			escaped = true
-		case c == '"':
-			inString = !inString
-		case inString:
-		case c == '{':
-			depth++
-		case c == '}':
-			depth--
-			if depth == 0 {
-				return i
-			}
-		}
-	}
-	return -1
-}
-
-// braceOutsideString is the index of the first brace of that kind a parser
-// would read as structure — a path holding one is ordinary (#2475).
-func braceOutsideString(line string, want byte) int {
-	inString, escaped := false, false
-	for i := range len(line) {
-		switch c := line[i]; {
-		case escaped:
-			escaped = false
-		case c == '\\' && inString:
-			escaped = true
-		case c == '"':
-			inString = !inString
-		case inString:
-		case c == want:
-			return i
-		}
-	}
-	return -1
-}
-
-// jsoncBraceDelta counts the braces of one line's code that a parser reads as
-// structure. Comments are already out — jsoncCodeOf strips them, and keeps
-// string contents because the `"deja"` match and the comma offset both need
-// them — so what is left to skip here is quoted text. A command path holding a
-// brace is ordinary (`${VENDOR}` left literal, `/opt/{a,b}/bin`, a Windows GUID
-// directory), and counting one as structure moved the end of the "mcp" block:
-// deja's entry landed outside it, or inside it without a comma, or the drop
-// loop swallowed the server underneath (#2475).
 func jsoncBraceDelta(code string) int {
-	depth := 0
-	inString, escaped := false, false
-	for i := range len(code) {
-		switch c := code[i]; {
-		case escaped:
-			escaped = false
-		case c == '\\' && inString:
-			escaped = true
-		case c == '"':
-			inString = !inString
-		case inString:
-		case c == '{':
-			depth++
-		case c == '}':
-			depth--
-		}
-	}
-	return depth
+	return wiring.JSONCBraceDelta(code)
 }
 
 // emptyJSONCBlockRE matches an "mcp" block with nothing in it, however the
