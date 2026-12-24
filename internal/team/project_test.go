@@ -188,3 +188,23 @@ func evalPath(p string) string {
 	}
 	return filepath.Clean(r)
 }
+
+func TestBracketedSCP(t *testing.T) {
+	for _, raw := range []string{"git@[2001:db8::1]:owner/repo.git", "[2001:db8::1]:owner/repo.git"} {
+		for _, got := range []string{normalizeAliasValue(raw), NormalizeRemoteURL(raw, nil)} {
+			if got != "2001:db8::1/owner/repo" {
+				t.Errorf("%q normalized to %q", raw, got)
+			}
+		}
+	}
+}
+
+func TestSSHInlineComments(t *testing.T) {
+	for _, user := range []string{"git", "'git#work'", `"git#work"`} {
+		hosts := ParseSSHConfig("Host work # alias\nHostName git.example.com # host\nPort=2222 # port\nUser " + user + " # user")
+		want := SSHHostEntry{HostName: "git.example.com", Port: "2222", User: strings.Trim(user, `"'`)}
+		if len(hosts) != 1 || hosts["work"] != want {
+			t.Errorf("%s: got %+v", user, hosts)
+		}
+	}
+}

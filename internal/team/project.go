@@ -66,7 +66,7 @@ func normalizeAliasValue(raw string) string {
 	if strings.Contains(s, "://") {
 		return NormalizeRemoteURL(s, nil)
 	}
-	if colon := strings.IndexByte(s, ':'); colon > 0 && !looksLikeWindowsDrive(s) && !strings.HasPrefix(s, "/") {
+	if colon := scpSeparator(s); colon > 0 && !looksLikeWindowsDrive(s) && !strings.HasPrefix(s, "/") {
 		after := s[colon+1:]
 		portPart, _, _ := strings.Cut(after, "/")
 		if portPart != "" && isAllDigits(portPart) {
@@ -197,7 +197,7 @@ func NormalizeRemoteURL(rawURL string, sshHosts map[string]SSHHostEntry) string 
 	}
 
 	// SCP-style remote: [user@]host:owner/repo(.git)?
-	if colon := strings.IndexByte(raw, ':'); colon > 0 && !looksLikeWindowsDrive(raw) && !strings.HasPrefix(raw, "/") {
+	if colon := scpSeparator(raw); colon > 0 && !looksLikeWindowsDrive(raw) && !strings.HasPrefix(raw, "/") {
 		hostPart := raw[:colon]
 		pathPart := raw[colon+1:]
 		if at := strings.LastIndexByte(hostPart, '@'); at >= 0 {
@@ -380,7 +380,32 @@ func loadSSHConfig(explicitPath string) map[string]SSHHostEntry {
 	return ParseSSHConfig(string(data))
 }
 
+func scpSeparator(raw string) int {
+	start := strings.IndexByte(raw, '@') + 1
+	if strings.HasPrefix(raw[start:], "[") {
+		if end := strings.Index(raw[start:], "]:"); end >= 0 {
+			return start + end + 1
+		}
+	}
+	return strings.IndexByte(raw, ':')
+}
+
 func splitSSHDirective(line string) (string, string) {
+	var quote rune
+scan:
+	for i, ch := range line {
+		switch {
+		case quote != 0:
+			if ch == quote {
+				quote = 0
+			}
+		case ch == '"' || ch == '\'':
+			quote = ch
+		case ch == '#':
+			line = line[:i]
+			break scan
+		}
+	}
 	fields := strings.Fields(line)
 	if len(fields) == 0 {
 		return "", ""
