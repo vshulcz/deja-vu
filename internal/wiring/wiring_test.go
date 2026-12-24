@@ -649,9 +649,7 @@ func TestCoverageBoostJSONCAndTOML(t *testing.T) {
 	if out, ok := wiring.OpenInlineBlock([]string{`{"mcp": {}}`}, "mcp"); !ok || len(out) != 3 {
 		t.Fatalf("OpenInlineBlock empty=%v, %v", out, ok)
 	}
-	if _, ok := wiring.OpenInlineBlock([]string{`{"mcp": {} // comment`}, "mcp"); ok {
-		t.Fatal("OpenInlineBlock with comment on inline block should return false")
-	}
+
 	if got := wiring.MatchingBrace(`{"a": "{}"}`, 0); got != 10 {
 		t.Fatalf("MatchingBrace=%d, want 10", got)
 	}
@@ -1097,9 +1095,7 @@ func TestConfigIOAndJSONMCPEdgeCoverage(t *testing.T) {
 	if out, ok := wiring.OpenInlineBlock([]string{`{"mcp": {"a": 1}`}, "mcp"); !ok || len(out) != 2 {
 		t.Fatalf("OpenInlineBlock open-ended=%v, %v", out, ok)
 	}
-	if _, ok := wiring.OpenInlineBlock([]string{`{"mcp": {"a": 1} // c`}, "mcp"); ok {
-		t.Fatal("OpenInlineBlock open-ended with comment should return false")
-	}
+
 	if out, ok := wiring.OpenInlineBlock([]string{`"mcp": {`}, "mcp"); !ok || len(out) != 1 {
 		t.Fatalf("OpenInlineBlock bare open=%v, %v", out, ok)
 	}

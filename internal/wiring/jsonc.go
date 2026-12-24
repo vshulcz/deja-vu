@@ -174,10 +174,13 @@ func JSONCBraceDelta(code string) int {
 func OpenInlineBlock(lines []string, key string) ([]string, bool) {
 	inBlock := false
 	for i, l := range lines {
-		code, next, _ := JSONCCodeOf(l, inBlock)
+		code, next, codeEnd := JSONCCodeOf(l, inBlock)
 		inBlock = next
 		if !strings.Contains(code, `"`+key+`"`) || !strings.Contains(code, "{") {
 			continue
+		}
+		if next || strings.TrimSpace(l[:codeEnd]) != strings.TrimSpace(code) {
+			return lines, false
 		}
 		if JSONCBraceDelta(code) > 0 {
 			open := BraceOutsideString(l, '{')
@@ -188,17 +191,11 @@ func OpenInlineBlock(lines []string, key string) ([]string, bool) {
 			if codeOpen < 0 || strings.TrimSpace(code[codeOpen+1:]) == "" {
 				return lines, true
 			}
-			rest := strings.TrimSpace(l[open+1:])
-			if strings.TrimSpace(code) != strings.TrimSpace(l) {
-				return lines, false
-			}
+			rest := strings.TrimSpace(l[open+1:codeEnd]) + l[codeEnd:]
 			indent := l[:len(l)-len(strings.TrimLeft(l, " \t"))]
 			out := append([]string{}, lines[:i]...)
 			out = append(out, l[:open+1], indent+"  "+rest)
 			return append(out, lines[i+1:]...), true
-		}
-		if strings.TrimSpace(code) != strings.TrimSpace(l) {
-			return lines, false
 		}
 		open := BraceOutsideString(l, '{')
 		end := MatchingBrace(l, open)

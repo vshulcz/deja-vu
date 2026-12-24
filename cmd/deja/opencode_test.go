@@ -284,6 +284,7 @@ func TestOpencodeOpensAnInlineBlockRatherThanWritingPastIt(t *testing.T) {
 		// A comment after the opening brace is not a server on that line.
 		"{\n  \"mcp\": { // my servers\n    \"other\": {\"type\":\"local\",\"command\":[\"x\"]}\n  }\n}\n",
 		"{\n  // annotated\n  \"mcp\": {}\n}\n",
+		"{\n  \"mcp\": {} // mine\n}\n",
 	} {
 		t.Run(strings.TrimSpace(strings.SplitN(before, "\n", 3)[1]), func(t *testing.T) {
 			hermeticEnv(t)
@@ -315,6 +316,9 @@ func TestOpencodeOpensAnInlineBlockRatherThanWritingPastIt(t *testing.T) {
 					t.Errorf("the reader's own server was dropped:\n%s", b)
 				}
 			}
+			if strings.Contains(before, "// mine") && !strings.Contains(string(b), "// mine") {
+				t.Errorf("the reader's trailing comment was dropped:\n%s", b)
+			}
 		})
 	}
 }
@@ -324,9 +328,8 @@ func TestOpencodeOpensAnInlineBlockRatherThanWritingPastIt(t *testing.T) {
 // unreadable while install reported success (#2777).
 func TestOpencodeLeavesAConfigItCannotEditAlone(t *testing.T) {
 	for _, before := range []string{
-		// A comment on the line the block opens and closes on: there is no
+		// A comment before the block opens on the same line: there is no
 		// side of it the entry can go without changing what the reader wrote.
-		"{\n  \"mcp\": {} // mine\n}\n",
 		"{\n  \"mcp\": /* mine */ {}\n}\n",
 		// A whole config on one line: the block would be spliced above the
 		// object rather than inside it.
