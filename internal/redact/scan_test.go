@@ -129,6 +129,9 @@ func TestHasProviderHintCoversAllPrefixes(t *testing.T) {
 		"ghp_", "gho_", "ghs_", "ghu_", "ghr_", "github_pat_",
 		"glpat-", "sk_live_", "rk_test_", "sk-proj-", "gsk_",
 		"xai-", "hf_", "npm_", "xoxb-", "xoxp-", "xoxc-", "xoxs-", "AIza",
+		"gldt-", "glrt-", "glcbt-", "glptt-", "glft-", "glsoat-", "glimt-", "glagent-", "gloas-", "glffct-",
+		"xapp-", "xoxe-", "dop_v1_", "doo_v1_", "dor_v1_", "shpat_", "shpca_", "shppa_", "shpss_", "sbp_",
+		"rubygems_", "dckr_pat_", "dckr_oat_", "whsec_", "pypi-AgE", "GOCSPX-", "ya29.", "hvs.", "SG.",
 	}
 	for _, prefix := range wantTrue {
 		if !hasProviderHint(prefix) {
@@ -144,7 +147,7 @@ func TestHasProviderHintCoversAllPrefixes(t *testing.T) {
 		"thought_process", "my-var", "xox", "pat_", "",
 		"task_id", "ask_question", "work_dir", "disk-usage",
 		"my_sk_live_foo", "sk_other", "fooAIza012345678901234567890123456789",
-		"xAIz", "zzAIz", "-", "_",
+		"xAIz", "zzAIz", "-", "_", ".", "a.b", "MSG.id", "my_sbp_x", "notpypi-AgE",
 	}
 	for _, clean := range wantFalse {
 		if hasProviderHint(clean) {
@@ -157,6 +160,8 @@ func TestHasProviderHintCoversAllPrefixes(t *testing.T) {
 		"ghp_", "gho_", "ghs_", "ghu_", "ghr_", "ghx_", "gh", "github_pat_",
 		"glpat-", "sk_live_", "sk_test_", "rk_live_", "rk_test_", "sk-", "gsk_", "xai-",
 		"hf_", "npm_", "xoxb-", "xoxp-", "xoxc-", "xoxs-", "AIza",
+		"glrt-", "glcbt-", "xapp-1-", "xoxe-", "dop_v1_", "shpat_", "sbp_", "rubygems_", "dckr_pat_",
+		"whsec_", "pypi-AgE", "GOCSPX-", "ya29.", "hvs.", "SG.", strings.Repeat("0a1b2c3d", 4), strings.Repeat("0a1b2c3d", 8),
 		"task-", "work_", "disk-", "my_", "foo", "ant-", "proj-",
 		"abcdefghijklmnopqrst", "abcdefghijklmnopqrstuvwxyz0123456789",
 		"0123456789012345", " ", "\n", "-", "_", ".",

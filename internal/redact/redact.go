@@ -135,8 +135,15 @@ var (
 	// The sk- form reads on past its last long run: `_` is a word character,
 	// so a key whose tail held one stopped at the last `-` before it, and the
 	// rest of the key went through (sk-proj-…-O1pQ…_tail).
-	providerRE = regexp.MustCompile(`\b(gh[opsur]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,}|glpat-[A-Za-z0-9_-]{20,}|(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{16,}|sk-[A-Za-z0-9_-]*[A-Za-z0-9]{20,}[A-Za-z0-9_-]*|gsk_[A-Za-z0-9]{20,}|xai-[A-Za-z0-9]{20,}|hf_[A-Za-z0-9]{20,}|npm_[A-Za-z0-9]{30,}|xox[bpcs]-[A-Za-z0-9-]{10,}|AIza[0-9A-Za-z_-]{30,})\b`)
-	jwtRE      = regexp.MustCompile(`\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{4,}\b`)
+	//
+	// The last two lines are issuers whose tokens open with a fixed prefix but
+	// had no rule. Most of those tokens are hex or hold a '.', so the entropy
+	// pass never took them, even alone on a line. They are held to the length
+	// and alphabet the issuer uses.
+	providerRE = regexp.MustCompile(`\b(gh[opsur]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,}|gl(?:pat|dt|rt|cbt|ptt|ft|soat|imt|agent|oas|ffct)-[A-Za-z0-9_-]{20,}|(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{16,}|sk-[A-Za-z0-9_-]*[A-Za-z0-9]{20,}[A-Za-z0-9_-]*|gsk_[A-Za-z0-9]{20,}|xai-[A-Za-z0-9]{20,}|hf_[A-Za-z0-9]{20,}|npm_[A-Za-z0-9]{30,}|xox[bpcse]-[A-Za-z0-9-]{10,}|xapp-[0-9]-[A-Za-z0-9-]{20,}|AIza[0-9A-Za-z_-]{30,}` +
+		`|do[por]_v1_[a-f0-9]{64}|shp(?:at|ca|pa|ss)_[a-fA-F0-9]{32}|sbp_[a-f0-9]{40}|rubygems_[a-f0-9]{48}|dckr_[po]at_[A-Za-z0-9_-]{27,}|whsec_[A-Za-z0-9+/]{32,}` +
+		`|pypi-AgE[A-Za-z0-9_-]{50,}|GOCSPX-[A-Za-z0-9_-]{28,}|ya29\.[A-Za-z0-9_-]{20,}|hvs\.[A-Za-z0-9_-]{24,}|SG\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43})\b`)
+	jwtRE = regexp.MustCompile(`\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{4,}\b`)
 	// A Telegram bot token: the bot's numeric id, a colon, and 35 characters
 	// that open with "A". It has no prefix providerRE could key on, and the
 	// colon in the middle defeats every assignment rule — `BOT_TOKEN=<id>:<…>`
@@ -491,6 +498,28 @@ var kvIntlHints = []string{
 var providerHints = []string{
 	"ghp_", "gho_", "ghs_", "ghu_", "ghr_", "github_pat_",
 	"glpat-", "sk_", "rk_", "sk-", "gsk_", "xai-", "hf_", "npm_", "xox", "AIza",
+	"gldt-", "glrt-", "glcbt-", "glptt-", "glft-", "glsoat-", "glimt-", "glagent-", "gloas-", "glffct-", "xapp-",
+	"dop_v1_", "doo_v1_", "dor_v1_", "shpat_", "shpca_", "shppa_", "shpss_", "sbp_", "rubygems_",
+	"dckr_pat_", "dckr_oat_", "whsec_", "pypi-AgE", "GOCSPX-", "ya29.", "hvs.", "SG.",
+}
+
+// The words that end at a token's first '_', '-' or '.', for the prefixes the
+// checks below do not spell out byte by byte.
+var (
+	underscoreProviderWords = []string{"dop", "doo", "dor", "shpat", "shpca", "shppa", "shpss", "sbp", "rubygems", "dckr", "whsec"}
+	hyphenProviderWords     = []string{"glpat", "gldt", "glrt", "glcbt", "glptt", "glft", "glsoat", "glimt", "glagent", "gloas", "glffct", "xapp", "pypi", "GOCSPX"}
+	dotProviderWords        = []string{"ya29", "hvs", "SG"}
+)
+
+// anyWordEndsAt reports whether one of words ends at s[:k] with a word
+// boundary in front of it.
+func anyWordEndsAt(s string, k int, words []string) bool {
+	for _, w := range words {
+		if i := k - len(w); i >= 0 && s[k-1] == w[len(w)-1] && s[i:k] == w && (i == 0 || !isRegexpWordByte(s[i-1])) {
+			return true
+		}
+	}
+	return false
 }
 
 func containsAny(s string, hints []string) bool {
@@ -604,7 +633,22 @@ func hasBearerOrBasic(lower string) bool {
 // hasProviderHint reports whether s contains any provider token prefix from
 // providerRE at a word boundary, scanning once per delimiter byte rather than once per prefix.
 func hasProviderHint(s string) bool {
-	return hasUnderscoreProviderHint(s) || hasHyphenProviderHint(s) || hasAIzaProviderHint(s)
+	return hasUnderscoreProviderHint(s) || hasHyphenProviderHint(s) || hasDotProviderHint(s) || hasAIzaProviderHint(s)
+}
+
+func hasDotProviderHint(s string) bool {
+	for i := 0; i < len(s); {
+		j := strings.IndexByte(s[i:], '.')
+		if j < 0 {
+			return false
+		}
+		k := i + j
+		if k >= 2 && anyWordEndsAt(s, k, dotProviderWords) {
+			return true
+		}
+		i = k + 1
+	}
+	return false
 }
 
 func hasUnderscoreProviderHint(s string) bool {
@@ -646,7 +690,10 @@ func hasUnderscorePrefixAt(s string, k int) bool {
 			return true
 		}
 	}
-	return k >= 10 && s[k-10:k] == "github_pat" && (k == 10 || !isRegexpWordByte(s[k-11]))
+	if k >= 10 && s[k-10:k] == "github_pat" && (k == 10 || !isRegexpWordByte(s[k-11])) {
+		return true
+	}
+	return anyWordEndsAt(s, k, underscoreProviderWords)
 }
 
 func hasHyphenProviderHint(s string) bool {
@@ -673,11 +720,11 @@ func hasHyphenPrefixAt(s string, k int) bool {
 	}
 	if k >= 4 && s[k-4] == 'x' && s[k-3] == 'o' && s[k-2] == 'x' && (k == 4 || !isRegexpWordByte(s[k-5])) {
 		switch s[k-1] {
-		case 'b', 'p', 'c', 's':
+		case 'b', 'p', 'c', 's', 'e':
 			return true
 		}
 	}
-	return k >= 5 && s[k-5:k] == "glpat" && (k == 5 || !isRegexpWordByte(s[k-6]))
+	return anyWordEndsAt(s, k, hyphenProviderWords)
 }
 
 func hasAIzaProviderHint(s string) bool {
@@ -1323,11 +1370,11 @@ func providerMask(v string, p *kindPass) string {
 		kind = "xai-key"
 	case strings.HasPrefix(v, "hf_"):
 		kind = "huggingface-token"
-	case strings.HasPrefix(v, "glpat-"):
+	case strings.HasPrefix(v, "gl"):
 		kind = "gitlab-token"
 	case strings.HasPrefix(v, "npm_"):
 		kind = "npm-token"
-	case strings.HasPrefix(v, "xoxb-"), strings.HasPrefix(v, "xoxp-"), strings.HasPrefix(v, "xoxc-"), strings.HasPrefix(v, "xoxs-"):
+	case strings.HasPrefix(v, "xox"), strings.HasPrefix(v, "xapp-"):
 		kind = "slack-token"
 	case strings.HasPrefix(v, "AIza"):
 		kind = "google-api-key"
