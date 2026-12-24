@@ -100,6 +100,44 @@ test("M.resume passes <harness>:<id> instead of --harness", function()
   assert_eq(captured_term, { cmd = "claude --resume abc123", cwd = "/tmp/my proj" }, "termopen args")
 end)
 
+test("CodeCompanion qualifies handoffs and treats recall queries as text", function()
+  local extension = require("codecompanion._extensions.deja")
+  local chat = { slash_commands = {}, editor_context = {} }
+  local orig_config = package.loaded["codecompanion.config"]
+  local orig_notify = vim.notify
+  local orig_run, orig_pick, orig_input = deja.run, deja.pick, vim.ui.input
+  local calls = {}
+  package.loaded["codecompanion.config"] = { interactions = { chat = chat } }
+  deja.run = function(args)
+    table.insert(calls, args)
+    return "digest"
+  end
+  vim.notify = function() end
+  vim.ui.input = function(_, callback) callback("") end
+  deja.pick = function(opts)
+    opts.on_choice({ harness = "openclaw", id = "agent:main:work" })
+    opts.on_choice({ harness = "codex", id = "codex:abc" })
+    opts.on_choice({ id = "abc" })
+  end
+
+  local ok, err = pcall(function()
+    extension.setup()
+    chat.slash_commands.deja.callback({})
+    chat.editor_context.deja.callback({ target = "--no-hook" })
+    extension.exports.recall(" -race ")
+  end)
+
+  package.loaded["codecompanion.config"] = orig_config
+  vim.notify = orig_notify
+  deja.run, deja.pick, vim.ui.input = orig_run, orig_pick, orig_input
+  assert_true(ok, err)
+  assert_eq(calls[1], { "handoff", "openclaw:agent:main:work" }, "colon-bearing ID")
+  assert_eq(calls[2], { "handoff", "codex:abc" }, "already qualified ID")
+  assert_eq(calls[3], { "handoff", "abc" }, "no harness")
+  assert_eq(calls[4], { "recall", "--", "--no-hook" }, "editor context")
+  assert_eq(calls[5], { "recall", "--", "-race" }, "exported recall")
+end)
+
 test("parse_resume_output handles escaped quotes and Windows PowerShell Set-Location", function()
   local cmd0, cwd0 = deja.parse_resume_output("cd '/tmp/bob'\"'\"'s dir' && claude --resume abc\n")
   assert_eq(cwd0, "/tmp/bob's dir", "POSIX shellQuote apostrophe cwd")
