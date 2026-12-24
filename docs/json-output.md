@@ -210,7 +210,7 @@ when empty:
 | `lifecycle` | state of an imported promoted note: `accepted`, `rejected`, `superseded` or `stale` |
 | `lifecycle_note` | the note left with that state |
 | `lifecycle_at` | when that state was set |
-| `kind` | the harness's own word for a session it did not get from a person typing: an agent spawned it (`sidechain` from Claude, `subagent` or `subagent_fork` from Grok, `subagent` from Hermes) or a scheduler ran it (`cron` from Hermes, which session start and the prompt hook never offer unasked), and whatever a harness deja has not met yet calls it; absent for sessions a person started |
+| `kind` | the harness's own word for a session it did not get from a person typing: an agent spawned it (`sidechain` from Claude, `subagent` or `subagent_fork` from Grok, `subagent` from Hermes), a scheduler ran it (`cron` from Hermes, which session start and the prompt hook never offer unasked), a non-interactive CLI/SDK invocation ran it (`headless`, skipped when `DEJA_INCLUDE_HEADLESS=0`), and whatever a harness deja has not met yet calls it; absent for sessions a person started |
 | `parent` | the session this one was spawned from, where the harness records the edge itself — deja never infers one |
 | `agent` | name of the agent or mode that ran the session |
 | `model` | `{provider, id}` of the model that ran the session, where the transcript records one |
