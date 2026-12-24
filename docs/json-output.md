@@ -1322,7 +1322,6 @@ tombstones, and optionally defers index compaction with `--defer-rebuild`:
   "sessions": 1,
   "messages": 6,
   "tombstones": 1,
-  "deferred": true,
   "dry_run": true,
   "results": [
     {
@@ -1337,7 +1336,7 @@ tombstones, and optionally defers index compaction with `--defer-rebuild`:
 `schema_version`, `sessions`, `messages`, and `tombstones` are always present.
 `deferred` is omitted unless `--defer-rebuild` recorded tombstones without a full
 rebuild. `dry_run` is omitted outside `--dry-run`. `results` holds per-selector
-or per-key entries (`id`, `key`, `status`) and is omitted when nothing matched;
+or per-key entries (`id`, `key`, `status`) and is omitted when empty;
 `key` is omitted on `not_found` entries. `status` is `erased`, `tombstoned`,
 `dry_run`, or `not_found`.
 
@@ -1350,8 +1349,7 @@ deja's index:
 {
   "schema_version": 2,
   "sessions": 1,
-  "tombstones": 1,
-  "deferred": true,
+  "tombstones": 0,
   "dry_run": true,
   "results": [
     {

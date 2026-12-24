@@ -250,11 +250,12 @@ output. Do not use it with histories that contain secrets.
 ## Non-goals and trust assumptions
 
 - By default, deja stores the index and usage sidecars in plaintext inheriting
-  filesystem permissions. With Vault mode enabled (`deja init --encrypt`, `deja
-  lock`, `deja unlock`), deja encrypts index shards, vector caches, SQLite
+  filesystem permissions. With Vault mode enabled (`deja init --encrypted`,
+  `deja lock`, `deja unlock`), deja encrypts index shards, vector caches, SQLite
   evidence, and live working sidecars with AES-256-GCM using keys derived via
   PBKDF2-HMAC-SHA256 and HKDF-SHA256, optionally caches the DEK in the OS
-  keyring while unlocked, and seals state into `.vault.enc` while locked. Raw
+  keyring while unlocked, and seals state into `<index dir>.vault`
+  (`~/.cache/deja/index.db.vault` by default) while locked. Raw
   session transcripts managed by external coding tools remain outside deja's
   encryption.
 - Policy rules scope what deja surfaces across clients, but local processes
