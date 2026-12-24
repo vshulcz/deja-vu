@@ -1,6 +1,8 @@
 package embed
 
 import (
+	"bufio"
+	"bytes"
 	"context"
 	"encoding/binary"
 	"encoding/json"
@@ -114,6 +116,69 @@ func TestCosineRerankAndReadRejectNonFinite(t *testing.T) {
 	}
 	if _, err := Read(dir); err == nil {
 		t.Fatal("expected Read to reject sidecar containing NaN")
+	}
+
+	// Corrupt version and truncated sidecar bodies must be rejected cleanly.
+	badVer := append([]byte(nil), raw...)
+	badVer[4] = 99
+	if err := os.WriteFile(p, badVer, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Read(dir); err == nil {
+		t.Fatal("expected Read to reject unsupported sidecar version")
+	}
+	for _, cut := range []int{2, 5, 7, len(raw) - 24, len(raw) - 16, len(raw) - 4} {
+		if cut <= 0 || cut >= len(raw) {
+			continue
+		}
+		if err := os.WriteFile(p, raw[:cut], 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := Read(dir); err == nil {
+			t.Fatalf("expected Read to reject sidecar truncated at %d/%d bytes", cut, len(raw))
+		}
+	}
+}
+
+func TestClientRejectsInvalidURLAndDefaultsInputType(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Errorf("decode request: %v", err)
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"data": []map[string]any{
+				{"index": 0, "embedding": []float32{1, 0}},
+			},
+		})
+	}))
+	defer srv.Close()
+
+	c := &Client{URL: srv.URL, Model: "test", HTTP: srv.Client()}
+	if _, err := c.embed(context.Background(), []string{"hello"}, ""); err != nil {
+		t.Fatalf("embed with empty inputType: %v", err)
+	}
+	bad := &Client{URL: "://bad-url", Model: "test", HTTP: srv.Client()}
+	if _, err := bad.Embed(context.Background(), []string{"hello"}); err == nil {
+		t.Fatal("expected error for malformed endpoint URL")
+	}
+
+	var buf bytes.Buffer
+	_ = binary.Write(&buf, binary.LittleEndian, uint32(10))
+	buf.WriteString("abc")
+	sr := &sidecarReader{r: bufio.NewReader(&buf), rem: 100}
+	if _, err := readString(sr); err == nil {
+		t.Fatal("expected readString to reject short underlying reader")
+	}
+	sc := Sidecar{Dim: 2, Vectors: []Vector{{Key: "claude:s1", Values: []float32{1, 0}}}}
+	hits := []search.Hit{{Session: model.Session{Harness: "claude", ID: "s1"}, Score: 1.0}}
+	got, fused, err := RerankAndFuse(context.Background(), "", hits, search.Options{Query: "q"}, sc, c)
+	if err != nil || fused || len(got) != 1 {
+		t.Fatalf("RerankAndFuse with empty dir = (%d, %v, %v)", len(got), fused, err)
+	}
+	// Trigger RerankAndFuse empty-hits guard too.
+	if gotEmpty, f, e := RerankAndFuse(context.Background(), "", nil, search.Options{Query: "q"}, sc, c); e != nil || f || len(gotEmpty) != 0 {
+		t.Fatalf("RerankAndFuse empty = (%d, %v, %v)", len(gotEmpty), f, e)
 	}
 }
 
