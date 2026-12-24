@@ -38,7 +38,7 @@ func FuzzJSONCOpenInlineBlock(f *testing.F) {
 
 func FuzzTOMLKeyPathAndHeader(f *testing.F) {
 	f.Add(`[mcp_servers."a.b"]`)
-	f.Fuzz(func(t *testing.T, line string) {
+	f.Fuzz(func(_ *testing.T, line string) {
 		wiring.TOMLKeyPath(line)
 		key, ok := wiring.TOMLMCPHeader(line, strings.TrimSpace)
 		if ok {
