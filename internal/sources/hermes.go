@@ -150,7 +150,11 @@ func ParseHermesDBDelta(db string, t time.Time, cursor string) ([]model.Session,
 	specs := hermesCursorSpecs(db)
 	prev, nextCursor, canDelta := prepareSQLiteDelta(db, cursor, specs)
 	if !canDelta || t.IsZero() {
-		ss, err := ParseHermesDBSince(db, t)
+		since := t
+		if cursor != "" {
+			since = time.Time{}
+		}
+		ss, err := ParseHermesDBSince(db, since)
 		if err != nil {
 			return nil, "", err
 		}

@@ -83,7 +83,7 @@ func JetBrainsSessionFiles() []string {
 			continue
 		}
 		matches, _ := filepath.Glob(filepath.Join(JetBrainsRoot(), p.Name(), "workspace", "*.xml"))
-		out = append(out, matches...)
+		out = append(out, keepRegular(matches)...)
 	}
 	return out
 }

@@ -2339,6 +2339,10 @@ func TestIncrementalRetryAndResumesDoNotMultiplyMalformedDiagnostics(t *testing.
 		if writeErr := os.WriteFile(p2, []byte(body), 0o644); writeErr != nil {
 			t.Fatal(writeErr)
 		}
+		ts := time.Unix(1_700_000_000+int64(n)+1, 0)
+		if chtErr := os.Chtimes(p2, ts, ts); chtErr != nil {
+			t.Fatal(chtErr)
+		}
 	}
 	writeGen(0)
 	fi3, err := os.Stat(p2)

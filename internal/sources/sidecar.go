@@ -60,35 +60,43 @@ func kimiSidecar(p string) (int64, int64) {
 func clineVSCodeSidecar(p string) (int64, int64) {
 	taskDir := filepath.Dir(filepath.Clean(p))
 	history := filepath.Join(filepath.Dir(filepath.Dir(taskDir)), "state", "taskHistory.json")
-	fi, err := os.Lstat(history)
-	if err != nil || !fi.Mode().IsRegular() {
-		return 0, 0
-	}
-	clineHistoryMu.Lock()
-	defer clineHistoryMu.Unlock()
-	c, ok := clineHistoryStamps[history]
-	if !ok || c.size != fi.Size() || c.mtime != fi.ModTime().UnixNano() {
-		c = clineHistoryStamp{size: fi.Size(), mtime: fi.ModTime().UnixNano(), entries: map[string]int64{}}
-		if b, err := os.ReadFile(history); err == nil {
-			var metas []clineTaskMeta
-			if json.Unmarshal(trimBOM(b), &metas) == nil {
-				for _, m := range metas {
-					// The reader takes the first entry under an id.
-					if _, seen := c.entries[m.ID]; seen {
-						continue
+	stamp, err := Watch(history, func() (int64, error) {
+		fi, err := os.Lstat(history)
+		if err != nil || !fi.Mode().IsRegular() {
+			return 0, os.ErrNotExist
+		}
+		markProgress(history)
+		clineHistoryMu.Lock()
+		defer clineHistoryMu.Unlock()
+		c, ok := clineHistoryStamps[history]
+		if !ok || c.size != fi.Size() || c.mtime != fi.ModTime().UnixNano() {
+			c = clineHistoryStamp{size: fi.Size(), mtime: fi.ModTime().UnixNano(), entries: map[string]int64{}}
+			if b, err := os.ReadFile(history); err == nil {
+				markProgress(history)
+				var metas []clineTaskMeta
+				if json.Unmarshal(trimBOM(b), &metas) == nil {
+					for _, m := range metas {
+						// The reader takes the first entry under an id.
+						if _, seen := c.entries[m.ID]; seen {
+							continue
+						}
+						h := fnv.New64a()
+						_, _ = h.Write([]byte(strconv.FormatInt(m.TS, 10) + "\x00" + m.Task + "\x00" + m.CWD))
+						c.entries[m.ID] = int64(h.Sum64()) //nolint:gosec // a hash; the bits are kept as they are
 					}
-					h := fnv.New64a()
-					_, _ = h.Write([]byte(strconv.FormatInt(m.TS, 10) + "\x00" + m.Task + "\x00" + m.CWD))
-					c.entries[m.ID] = int64(h.Sum64()) //nolint:gosec // a hash; the bits are kept as they are
 				}
 			}
+			clineHistoryStamps[history] = c
 		}
-		clineHistoryStamps[history] = c
+		if s, ok := c.entries[filepath.Base(taskDir)]; ok {
+			return s, nil
+		}
+		return 0, os.ErrNotExist
+	})
+	if err != nil {
+		return 0, 0
 	}
-	if stamp, ok := c.entries[filepath.Base(taskDir)]; ok {
-		return 1, stamp
-	}
-	return 0, 0
+	return 1, stamp
 }
 
 type clineHistoryStamp struct {

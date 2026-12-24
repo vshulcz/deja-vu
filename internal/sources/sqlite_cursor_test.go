@@ -989,8 +989,13 @@ insert into session_message values ('sm2', 'v2_1', 'assistant', 2, %d, %d, '{"ti
 		if err1 != nil || len(d1) != 1 || d1[0].ID != "v2_1" {
 			t.Fatalf("v2-only touch = (%+v, %v)", d1, err1)
 		}
-		// Invalid-cursor fallback also hits len(ids1)==0 path inside parseOpencodeSchemaDBSince.
-		fbV2, _, fbErr := ParseOpencodeDBDelta(db, wm1, "bad")
+		// Invalid cursor forces a full scan rather than trusting watermark wm1.
+		fbAll, _, fbAllErr := ParseOpencodeDBDelta(db, wm1, "bad")
+		if fbAllErr != nil || len(fbAll) != 2 {
+			t.Fatalf("v2+legacy bad-cursor fallback = (%+v, %v)", fbAll, fbAllErr)
+		}
+		// Empty cursor with watermark wm1 hits len(ids1)==0 path inside parseOpencodeSchemaDBSince.
+		fbV2, _, fbErr := ParseOpencodeDBDelta(db, wm1, "")
 		if fbErr != nil || len(fbV2) != 1 || fbV2[0].ID != "v2_1" {
 			t.Fatalf("v2+legacy since fallback = (%+v, %v)", fbV2, fbErr)
 		}

@@ -345,6 +345,7 @@ func rebuildWithTombstones(dir string, harness string, scope string, files map[s
 		total += n
 	}
 	reportPhase("reading sessions", total)
+	preCursors := snapshotDatabaseStoreCursors(files)
 	ss := sources.FilterSessions(filterTombstonedSet(loadProgress(harness, progress), dead))
 	// A transcript its harness rewrote to a summary keeps the turns the last
 	// build held for it (#4795).
@@ -355,7 +356,7 @@ func rebuildWithTombstones(dir string, harness string, scope string, files map[s
 	}
 	ss = append(ss, sources.FilterSessions(unreadStoresCarry(dir, harness, unread, ss))...)
 	forgetUnreadStores(files)
-	captureDatabaseStoreCursors(files)
+	applyDatabaseStoreCursors(files, preCursors)
 	// Imported sessions are filtered too: excluding a project must also drop
 	// what a peer already pushed, not only what arrives next.
 	ss = append(ss, sources.FilterSessions(imported.sessions)...)
@@ -536,7 +537,7 @@ func rebuildWithTombstones(dir string, harness string, scope string, files map[s
 	// Before the swap: whatever is left in tmp ships inside the index.
 	sp.cleanup()
 	if m.PartialOf == 0 {
-		captureDatabaseStoreCursors(m.Files)
+		applyDatabaseStoreCursors(m.Files, preCursors)
 	}
 	setDatabaseStoreWatermarks(m.Files, m.Sessions)
 	m.RecordStrings = tbl.strs

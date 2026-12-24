@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/vshulcz/deja-vu/internal/proc"
 )
@@ -58,14 +60,64 @@ func zstdDecodeFile(path, harness string, raw []byte) ([]byte, error) {
 	return kept, nil
 }
 
-func zstdRun(in []byte) (out []byte, stderr string, err error) {
-	cmd := proc.CommandContext(context.Background(), "zstd", "-d", "-c", "-q")
+const (
+	maxZstdDecodeBytes = 128 << 20
+	maxZstdStderrBytes = 64 << 10
+)
+
+var (
+	zstdDecodeTimeout = 30 * time.Second
+	errOutputLimit    = errors.New("output exceeds size limit")
+)
+
+type limitedBuffer struct {
+	buf      bytes.Buffer
+	limit    int
+	exceeded bool
+	truncate bool
+}
+
+func (b *limitedBuffer) Write(p []byte) (int, error) {
+	rem := b.limit - b.buf.Len()
+	if rem <= 0 {
+		b.exceeded = true
+		if b.truncate {
+			return len(p), nil
+		}
+		return 0, errOutputLimit
+	}
+	if len(p) > rem {
+		_, _ = b.buf.Write(p[:rem])
+		b.exceeded = true
+		if b.truncate {
+			return len(p), nil
+		}
+		return rem, errOutputLimit
+	}
+	return b.buf.Write(p)
+}
+
+func runZstdDecode(in []byte) (out []byte, stderr string, err error) {
+	ctx, cancel := context.WithTimeout(context.Background(), zstdDecodeTimeout)
+	defer cancel()
+	cmd := proc.CommandContext(ctx, "zstd", "-d", "-c", "-q")
 	cmd.Stdin = bytes.NewReader(in)
-	var o, e bytes.Buffer
+	o := limitedBuffer{limit: maxZstdDecodeBytes}
+	e := limitedBuffer{limit: maxZstdStderrBytes, truncate: true}
 	cmd.Stdout = &o
 	cmd.Stderr = &e
 	err = cmd.Run()
-	return o.Bytes(), strings.TrimSpace(e.String()), err
+	if o.exceeded {
+		return nil, strings.TrimSpace(e.buf.String()), fmt.Errorf("zstd output exceeds %d bytes: %w", maxZstdDecodeBytes, errOutputLimit)
+	}
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return nil, strings.TrimSpace(e.buf.String()), fmt.Errorf("zstd timed out after %s: %w", zstdDecodeTimeout, ctx.Err())
+	}
+	return o.buf.Bytes(), strings.TrimSpace(e.buf.String()), err
+}
+
+func zstdRun(in []byte) (out []byte, stderr string, err error) {
+	return runZstdDecode(in)
 }
 
 // zstdScan hands scan the decompressed bytes of the file at path as zstd writes

@@ -54,7 +54,7 @@ func WindsurfSessionFiles() []string {
 			files = append(files, p)
 		}
 	}
-	return files
+	return keepRegular(files)
 }
 
 func isWindsurfTrajectory(p string) bool {
@@ -111,6 +111,9 @@ type windsurfAuthVerdict struct {
 func WindsurfAuthFailures() int {
 	n := 0
 	for _, p := range WindsurfSessionFiles() {
+		if !isRegularFile(p) {
+			continue
+		}
 		fi, err := os.Stat(p)
 		if err != nil {
 			continue

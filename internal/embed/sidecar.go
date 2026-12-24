@@ -350,6 +350,12 @@ func embedIndexSync(ctx context.Context, dir string, client *Client, keep func(i
 			return Sidecar{}, err
 		}
 		for i, values := range vectors {
+			if len(values) == 0 {
+				return Sidecar{}, errors.New("embedding endpoint returned empty vector")
+			}
+			if hasNonFiniteFloat32(values) {
+				return Sidecar{}, errors.New("embedding endpoint returned non-finite vector")
+			}
 			if old.Dim == 0 {
 				old.Dim = len(values)
 			}
@@ -748,6 +754,9 @@ func readFile(path string) (Sidecar, error) {
 		if err = binary.Read(r, binary.LittleEndian, out.Vectors[i].Values); err != nil {
 			return Sidecar{}, err
 		}
+		if hasNonFiniteFloat32(out.Vectors[i].Values) {
+			return Sidecar{}, errors.New("vector sidecar contains non-finite value")
+		}
 	}
 	if sr != nil {
 		var extra [1]byte
@@ -858,8 +867,18 @@ func readString(r *sidecarReader) (string, error) {
 	return string(b), nil
 }
 
-// Cosine is the cosine similarity of a and b, zero when they differ in length
-// or either is empty or all zeros.
+func hasNonFiniteFloat32(vals []float32) bool {
+	for _, v := range vals {
+		f := float64(v)
+		if math.IsNaN(f) || math.IsInf(f, 0) {
+			return true
+		}
+	}
+	return false
+}
+
+// Cosine is the cosine similarity of a and b, zero when they differ in length,
+// contain non-finite values, or either is empty or all zeros.
 func Cosine(a, b []float32) float64 {
 	if len(a) != len(b) || len(a) == 0 {
 		return 0
@@ -867,12 +886,23 @@ func Cosine(a, b []float32) float64 {
 	var dot, aa, bb float64
 	for i := range a {
 		x, y := float64(a[i]), float64(b[i])
+		if math.IsNaN(x) || math.IsInf(x, 0) || math.IsNaN(y) || math.IsInf(y, 0) {
+			return 0
+		}
 		dot += x * y
 		aa += x * x
 		bb += y * y
 	}
-	if aa == 0 || bb == 0 {
+	if aa <= 0 || bb <= 0 || math.IsNaN(dot) || math.IsInf(dot, 0) || math.IsNaN(aa) || math.IsInf(aa, 0) || math.IsNaN(bb) || math.IsInf(bb, 0) {
 		return 0
 	}
-	return dot / math.Sqrt(aa*bb)
+	denom := math.Sqrt(aa) * math.Sqrt(bb)
+	if denom <= 0 || math.IsNaN(denom) || math.IsInf(denom, 0) {
+		return 0
+	}
+	c := dot / denom
+	if math.IsNaN(c) || math.IsInf(c, 0) {
+		return 0
+	}
+	return c
 }

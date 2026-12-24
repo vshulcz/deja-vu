@@ -60,12 +60,14 @@ type relevanceAcc struct {
 	termsKnown int
 
 	// Scratch for one term at a time, left zeroed between terms.
-	dfCount   []int32 // by ordinal: the term's capped message count there
-	dfTouched []uint32
-	termTF    []int32 // by place: the term's postings there
-	keyTF     []int32 // by place: one sub-token's postings there
-	inHit     []bool  // by place
-	spoken    []bool  // by place
+	dfCount   []int32 // by slot in all: the term's capped message count there
+	dfTouched []int32
+	dfSlot    []int32          // by ordinal when dense, -1 for missing ordinals
+	dfSlotMap map[uint32]int32 // by ordinal when sparse
+	termTF    []int32          // by place: the term's postings there
+	keyTF     []int32          // by place: one sub-token's postings there
+	inHit     []bool           // by place
+	spoken    []bool           // by place
 	hits      []int32
 	keyHits   []int32
 	termOffs  []placeOff
@@ -135,6 +137,31 @@ func newRelevanceAcc(m Manifest, all []SessionMeta, metaIdx, place []int32, br *
 	if metaIdx != nil {
 		n = len(metaIdx)
 	}
+	var maxAllOrd uint64
+	for i := range all {
+		if uint64(all[i].Ord) > maxAllOrd {
+			maxAllOrd = uint64(all[i].Ord)
+		}
+	}
+	var dfSlot []int32
+	var dfSlotMap map[uint32]int32
+	if len(all) > 0 {
+		denseLimit := uint64(max(len(all)*4+64, 1024))
+		if maxAllOrd < denseLimit {
+			dfSlot = make([]int32, int(maxAllOrd)+1)
+			for i := range dfSlot {
+				dfSlot[i] = -1
+			}
+			for i := range all {
+				dfSlot[all[i].Ord] = int32(i)
+			}
+		} else {
+			dfSlotMap = make(map[uint32]int32, len(all))
+			for i := range all {
+				dfSlotMap[all[i].Ord] = int32(i)
+			}
+		}
+	}
 	return &relevanceAcc{
 		m:          m,
 		br:         br,
@@ -146,7 +173,9 @@ func newRelevanceAcc(m Manifest, all []SessionMeta, metaIdx, place []int32, br *
 		sessionIDF: map[string]float64{},
 		sess:       make([]sessionCredit, n),
 		msgAt:      map[int64]int32{},
-		dfCount:    make([]int32, len(place)),
+		dfCount:    make([]int32, len(all)),
+		dfSlot:     dfSlot,
+		dfSlotMap:  dfSlotMap,
 		termTF:     make([]int32, n),
 		keyTF:      make([]int32, n),
 		inHit:      make([]bool, n),
@@ -425,6 +454,24 @@ func (a *relevanceAcc) postings(key string) ([]posting, error) {
 	return posts, err
 }
 
+func (a *relevanceAcc) dfSlotOf(sid uint32) (int32, bool) {
+	if a.dfSlot != nil {
+		if uint64(sid) >= uint64(len(a.dfSlot)) {
+			return 0, false
+		}
+		slot := a.dfSlot[sid]
+		if slot < 0 {
+			return 0, false
+		}
+		return slot, true
+	}
+	if a.dfSlotMap != nil {
+		slot, ok := a.dfSlotMap[sid]
+		return slot, ok
+	}
+	return 0, false
+}
+
 // countDF is the document frequency of posts over the whole store, in the unit
 // the corpus size uses (messages, at most dfMessageCap a session) and in
 // sessions. Document frequency in sessions, not postings: one
@@ -432,21 +479,22 @@ func (a *relevanceAcc) postings(key string) ([]posting, error) {
 // hold each record once.
 func (a *relevanceAcc) countDF(posts []posting) (df, sessions int) {
 	for _, p := range posts {
-		if int(p.Sid) >= len(a.dfCount) {
-			a.dfCount = append(a.dfCount, make([]int32, int(p.Sid)+1-len(a.dfCount))...)
+		slot, ok := a.dfSlotOf(p.Sid)
+		if !ok {
+			continue
 		}
-		c := a.dfCount[p.Sid]
+		c := a.dfCount[slot]
 		if c == 0 {
 			sessions++
-			a.dfTouched = append(a.dfTouched, p.Sid)
+			a.dfTouched = append(a.dfTouched, slot)
 		}
 		if c < dfMessageCap {
-			a.dfCount[p.Sid] = c + 1
+			a.dfCount[slot] = c + 1
 			df++
 		}
 	}
-	for _, sid := range a.dfTouched {
-		a.dfCount[sid] = 0
+	for _, slot := range a.dfTouched {
+		a.dfCount[slot] = 0
 	}
 	a.dfTouched = a.dfTouched[:0]
 	return df, sessions

@@ -179,6 +179,7 @@ func indexStepUnlocked(ctx context.Context, dir string, client *Client, keep fun
 	}
 
 	resolved := make(map[uint64][]float32)
+	var completedShards []*asyncBatchShard
 	anyPending := false
 	for i := range st.Shards {
 		shard := &st.Shards[i]
@@ -219,6 +220,7 @@ func indexStepUnlocked(ctx context.Context, dir string, client *Client, keep fun
 				removeBatchState(dir)
 				return Sidecar{}, false, aErr
 			}
+			completedShards = append(completedShards, shard)
 		case "failed", "expired", "cancelled":
 			detail := terminalBatchError(ctx, client, baseURL, b)
 			flushPartialVectors(dir, client.storedModel(), gen, &old, recs, covered, resolved)
@@ -240,8 +242,17 @@ func indexStepUnlocked(ctx context.Context, dir string, client *Client, keep fun
 				return Sidecar{}, false, wErr
 			}
 		}
+		for _, sh := range completedShards {
+			sh.Done = true
+		}
 		if wErr := writeBatchState(dir, st); wErr != nil {
+			for _, sh := range completedShards {
+				sh.Done = false
+			}
 			return Sidecar{}, false, wErr
+		}
+		for _, sh := range completedShards {
+			deleteShardFiles(ctx, client, baseURL, *sh)
 		}
 		return old, true, nil
 	}
@@ -253,7 +264,13 @@ func indexStepUnlocked(ctx context.Context, dir string, client *Client, keep fun
 	if wErr := write(dir, old); wErr != nil {
 		return Sidecar{}, false, wErr
 	}
+	for _, sh := range completedShards {
+		sh.Done = true
+	}
 	removeBatchState(dir)
+	for _, sh := range completedShards {
+		deleteShardFiles(ctx, client, baseURL, *sh)
+	}
 	return old, false, nil
 }
 
@@ -275,7 +292,7 @@ func absorbCompletedShard(ctx context.Context, client *Client, baseURL string, s
 	maps.Copy(resolved, vecs)
 	if shard.ErrorFileID != "" {
 		// Drain errors only to keep error diagnostics clean if output was empty;
-		// partial failures still delete remote artifacts below.
+		// partial failures still delete remote artifacts after local persistence.
 		if len(vecs) == 0 {
 			summary := readErrorFileSummary(ctx, client, baseURL, shard.ErrorFileID)
 			if summary != "" {
@@ -283,8 +300,6 @@ func absorbCompletedShard(ctx context.Context, client *Client, baseURL string, s
 			}
 		}
 	}
-	deleteShardFiles(ctx, client, baseURL, *shard)
-	shard.Done = true
 	return nil
 }
 
@@ -313,6 +328,9 @@ func mergeResolvedVectors(old *Sidecar, recs []index.OffsetRecord, covered map[u
 		vec, ok := resolved[id]
 		if !ok || len(vec) == 0 {
 			continue
+		}
+		if hasNonFiniteFloat32(vec) {
+			return fmt.Errorf("async embed batch returned non-finite vector for record %x", id)
 		}
 		if old.Dim == 0 {
 			old.Dim = len(vec)
@@ -650,33 +668,12 @@ func fetchBatchVectors(ctx context.Context, client *Client, baseURL, fileID stri
 	for {
 		line, readErr := reader.ReadBytes('\n')
 		if trimmed := bytes.TrimSpace(line); len(trimmed) > 0 {
-			var row struct {
-				CustomID string `json:"custom_id"`
-				Response *struct {
-					StatusCode int `json:"status_code"`
-					Body       struct {
-						Embeddings [][]float32 `json:"embeddings"`
-						Data       []struct {
-							Embedding []float32 `json:"embedding"`
-						} `json:"data"`
-					} `json:"body"`
-				} `json:"response"`
+			id, vec, ok, err := decodeBatchOutputLine(trimmed)
+			if err != nil {
+				return nil, err
 			}
-			if err := json.Unmarshal(trimmed, &row); err != nil {
-				return nil, fmt.Errorf("decode batch output line: %w", err)
-			}
-			if row.CustomID != "" && row.Response != nil && row.Response.StatusCode >= 200 && row.Response.StatusCode < 300 {
-				if id, pErr := strconv.ParseUint(row.CustomID, 16, 64); pErr == nil {
-					var vec []float32
-					if len(row.Response.Body.Data) > 0 {
-						vec = row.Response.Body.Data[0].Embedding
-					} else if len(row.Response.Body.Embeddings) > 0 {
-						vec = row.Response.Body.Embeddings[0]
-					}
-					if len(vec) > 0 {
-						out[id] = vec
-					}
-				}
+			if ok {
+				out[id] = vec
 			}
 		}
 		if errors.Is(readErr, io.EOF) {
@@ -687,6 +684,49 @@ func fetchBatchVectors(ctx context.Context, client *Client, baseURL, fileID stri
 		}
 	}
 	return out, nil
+}
+
+func decodeBatchOutputLine(trimmed []byte) (uint64, []float32, bool, error) {
+	var row struct {
+		CustomID string `json:"custom_id"`
+		Response *struct {
+			StatusCode int `json:"status_code"`
+			Body       struct {
+				Embeddings [][]float32 `json:"embeddings"`
+				Data       []struct {
+					Embedding []float32 `json:"embedding"`
+				} `json:"data"`
+			} `json:"body"`
+		} `json:"response"`
+	}
+	if err := json.Unmarshal(trimmed, &row); err != nil {
+		return 0, nil, false, fmt.Errorf("decode batch output line: %w", err)
+	}
+	if row.CustomID == "" || row.Response == nil || row.Response.StatusCode < 200 || row.Response.StatusCode >= 300 {
+		return 0, nil, false, nil
+	}
+	id, ok := parseHexBatchID(row.CustomID)
+	if !ok {
+		return 0, nil, false, nil
+	}
+	var vec []float32
+	if len(row.Response.Body.Data) > 0 {
+		vec = row.Response.Body.Data[0].Embedding
+	} else if len(row.Response.Body.Embeddings) > 0 {
+		vec = row.Response.Body.Embeddings[0]
+	}
+	if len(vec) == 0 {
+		return 0, nil, false, nil
+	}
+	if hasNonFiniteFloat32(vec) {
+		return 0, nil, false, fmt.Errorf("async embed batch returned non-finite vector for custom_id %s", row.CustomID)
+	}
+	return id, vec, true, nil
+}
+
+func parseHexBatchID(s string) (uint64, bool) {
+	id, err := strconv.ParseUint(s, 16, 64)
+	return id, err == nil
 }
 
 func terminalBatchError(ctx context.Context, client *Client, baseURL string, b batchResponse) string {

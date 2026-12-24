@@ -214,6 +214,9 @@ func scanUnaddressedRecords(dir string, m Manifest, o query.Options, onRecord fu
 		if o.Harness != "" && !harnessMatches(meta.Harness, o.Harness) {
 			continue
 		}
+		if !query.SessionMatches(meta.Harness, meta.ID, meta.OrigID, o.Session) {
+			continue
+		}
 		if !query.ProjectAnyMatches(meta.Project, meta.From, o.ProjectWants()) {
 			continue
 		}
@@ -238,14 +241,26 @@ func cutPostingsBySession(posts []posting, m Manifest, o query.Options) []postin
 	metaByOrd := sessionMetaByOrd(m)
 	// Keep the complete posting-derived candidate set. Ranking needs the
 	// candidate records to calculate BM25 document frequency and length.
+	workRole := model.IsWorkRole(o.Role)
+	toolQuery := o.Role == "tool"
+	speechRole := o.Role != "" && !workRole && !toolQuery
 	out := make([]posting, 0, len(posts))
 	for _, p := range posts {
+		if workRole && !p.Tool {
+			continue
+		}
+		if speechRole && p.Tool {
+			continue
+		}
 		if meta, ok := metaAt(metaByOrd, p.Sid); ok && sessionMetaMatches(meta, o) {
 			out = append(out, p)
 		}
 	}
 	if len(out) == 0 {
 		return nil
+	}
+	if workRole || toolQuery {
+		return capPostingsPerSessionOrder(out, perSessionCandidates, true)
 	}
 	return capPostingsPerSession(out, perSessionCandidates)
 }
@@ -598,16 +613,20 @@ const perSessionCandidates = 64
 // which sessions are considered, so the candidate set still covers everything
 // the postings matched.
 func capPostingsPerSession(posts []posting, n int) []posting {
+	return capPostingsPerSessionOrder(posts, n, false)
+}
+
+func capPostingsPerSessionOrder(posts []posting, n int, toolFirst bool) []posting {
 	if n <= 0 {
 		return posts
 	}
 	bySid := make(map[uint32]int, 16)
-	speechBySid := make(map[uint32]int, 16)
+	primaryBySid := make(map[uint32]int, 16)
 	over := false
 	for _, p := range posts {
 		bySid[p.Sid]++
-		if !p.Tool {
-			speechBySid[p.Sid]++
+		if p.Tool == toolFirst {
+			primaryBySid[p.Sid]++
 		}
 		if bySid[p.Sid] > n {
 			over = true
@@ -616,21 +635,19 @@ func capPostingsPerSession(posts []posting, n int) []posting {
 	if !over {
 		return posts
 	}
-	// Speech first, tool records with whatever budget is left. A long session
-	// holds thousands of matching command lines and a handful of sentences about
-	// the subject; sampling the two together spends the budget on the commands
-	// and the sentence that would have ranked the session is never read.
-	seen := make(map[uint32]int, len(bySid))
-	seenTool := make(map[uint32]int, len(bySid))
+	// Prioritize primary postings (speech by default, tool when toolFirst is
+	// true) and spend whatever budget remains on the other kind.
+	seenPrimary := make(map[uint32]int, len(bySid))
+	seenSecondary := make(map[uint32]int, len(bySid))
 	out := make([]posting, 0, len(posts))
 	for _, p := range posts {
 		if bySid[p.Sid] <= n {
 			out = append(out, p)
 			continue
 		}
-		budget, total, counter := n, speechBySid[p.Sid], seen
-		if p.Tool {
-			budget, total, counter = n-speechBySid[p.Sid], bySid[p.Sid]-speechBySid[p.Sid], seenTool
+		budget, total, counter := n, primaryBySid[p.Sid], seenPrimary
+		if p.Tool != toolFirst {
+			budget, total, counter = n-primaryBySid[p.Sid], bySid[p.Sid]-primaryBySid[p.Sid], seenSecondary
 			if budget <= 0 {
 				continue
 			}
@@ -673,6 +690,9 @@ func sessionMetaMatches(meta SessionMeta, o query.Options) bool {
 		return false
 	}
 	if o.Harness != "" && !harnessMatches(meta.Harness, o.Harness) {
+		return false
+	}
+	if !query.SessionMatches(meta.Harness, meta.ID, meta.OrigID, o.Session) {
 		return false
 	}
 	if !query.ProjectAnyMatches(meta.Project, meta.From, o.ProjectWants()) {

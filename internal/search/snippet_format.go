@@ -559,27 +559,86 @@ func isRegexSpace(c byte) bool {
 // is deja citing itself through the agent's mouth.
 var creditOpeners = []string{"déjà vu:", "deja vu:", "deja-vu recalled:", "deja recalled:"}
 
+// indexLowerSpan finds needleLow inside lower(s) and returns the matching byte
+// and rune span in the original s. Lowercasing can change UTF-8 byte length or
+// rune count (e.g. 'Ⱥ' 2B -> 'ⱥ' 3B, 'İ' 2B -> "i\u0307" 3B / 2 runes), so
+// callers must not index s with offsets from lower(s).
+func indexLowerSpan(s, needleLow string) (startByte, endByte, startRune, endRune int, ok bool) {
+	if needleLow == "" || !strings.Contains(lower(s), needleLow) {
+		return 0, 0, 0, 0, false
+	}
+	type runeSpan struct {
+		origByteStart int
+		origByteEnd   int
+		origRune      int
+		lowByteStart  int
+		lowByteEnd    int
+	}
+	var lowBuf strings.Builder
+	lowBuf.Grow(len(s))
+	spans := make([]runeSpan, 0, len(s))
+	origRune := 0
+	for byteIdx, r := range s {
+		rLen := len(string(r))
+		lr := lower(string(r))
+		ls := lowBuf.Len()
+		lowBuf.WriteString(lr)
+		spans = append(spans, runeSpan{
+			origByteStart: byteIdx,
+			origByteEnd:   byteIdx + rLen,
+			origRune:      origRune,
+			lowByteStart:  ls,
+			lowByteEnd:    lowBuf.Len(),
+		})
+		origRune++
+	}
+	pos := strings.Index(lowBuf.String(), needleLow)
+	if pos < 0 {
+		return 0, 0, 0, 0, false
+	}
+	matchEnd := pos + len(needleLow)
+	found := false
+	for _, sp := range spans {
+		if sp.lowByteEnd <= pos {
+			continue
+		}
+		if !found {
+			startByte = sp.origByteStart
+			startRune = sp.origRune
+			found = true
+		}
+		if sp.lowByteStart < matchEnd {
+			endByte = sp.origByteEnd
+			endRune = sp.origRune + 1
+		} else {
+			break
+		}
+	}
+	if !found {
+		return 0, 0, 0, 0, false
+	}
+	return startByte, endByte, startRune, endRune, true
+}
+
 // withoutOwnCredit removes that sentence and leaves the rest of the paragraph.
 // It runs mid-text rather than per line because the credit is written into the
 // middle of a reply: "No files changed. No benchmarks run. deja-vu recalled: …".
 func withoutOwnCredit(text string) string {
-	low := lower(text)
 	for _, opener := range creditOpeners {
 		for {
-			i := strings.Index(low, opener)
-			if i < 0 {
+			start, afterOpener, _, _, ok := indexLowerSpan(text, opener)
+			if !ok {
 				break
 			}
 			end := len(text)
 			// To the end of the sentence, or the line, whichever comes first.
-			if j := strings.IndexAny(text[i:], "\n"); j >= 0 {
-				end = i + j
+			if j := strings.IndexByte(text[afterOpener:], '\n'); j >= 0 {
+				end = afterOpener + j
 			}
-			if j := strings.Index(text[i:], ". "); j >= 0 && i+j < end {
-				end = i + j + 1
+			if j := strings.Index(text[afterOpener:], ". "); j >= 0 && afterOpener+j < end {
+				end = afterOpener + j + 1
 			}
-			text = strings.TrimSpace(text[:i]) + " " + strings.TrimSpace(text[end:])
-			low = lower(text)
+			text = strings.TrimSpace(text[:start]) + " " + strings.TrimSpace(text[end:])
 		}
 	}
 	return strings.TrimSpace(text)

@@ -436,25 +436,22 @@ func lineAround(s string, n int, terms []string) string {
 	}
 	at := -1
 	matchRunes := 0
-	low := lower(s)
 	for _, t := range terms {
 		if t == "" {
 			continue
 		}
 		m := lower(t)
-		i := strings.Index(low, m)
-		if i < 0 {
+		_, _, startRune, endRune, ok := indexLowerSpan(s, m)
+		if !ok {
 			if stem := termStem(t); stem != "" {
-				m = stem
-				i = strings.Index(low, m)
-			} else if root, ok := regularSingular(m); ok {
-				m = root
-				i = strings.Index(low, m)
+				_, _, startRune, endRune, ok = indexLowerSpan(s, stem)
+			} else if root, rOk := regularSingular(m); rOk {
+				_, _, startRune, endRune, ok = indexLowerSpan(s, root)
 			}
 		}
-		if i >= 0 {
-			at = len([]rune(s[:i]))
-			matchRunes = len([]rune(m))
+		if ok {
+			at = startRune
+			matchRunes = endRune - startRune
 			break
 		}
 	}

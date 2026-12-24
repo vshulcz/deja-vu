@@ -112,6 +112,8 @@ type carryItem struct {
 	age  int
 }
 
+const maxCarryScanTurns = 2048
+
 // ExtractCarry builds this compaction's list from the messages since the last
 // one and the list the last one left. The segment starts after the newest
 // compaction summary within the same 4 MiB scan the packet uses; a transcript
@@ -120,12 +122,13 @@ func ExtractCarry(messages []model.Message, prev []model.ContextCarry) []model.C
 	messages = withoutTrailingHostSummary(messages)
 	var ev []carryEvent
 	scanned := 0
+	turns := 0
 	for _, m := range slices.Backward(messages) {
-
 		scanned += len(m.Text)
-		if scanned > maxContextScanBytes {
+		if scanned > maxContextScanBytes || turns >= maxCarryScanTurns {
 			break
 		}
+		turns++
 		text := strings.TrimSpace(m.Text)
 		if isHostSummary(m) {
 			break
@@ -149,10 +152,15 @@ func ExtractCarry(messages []model.Message, prev []model.ContextCarry) []model.C
 
 func carryBuild(ev []carryEvent, prev []model.ContextCarry) []model.ContextCarry {
 	lastU := -1
-	closed := map[int][]int{}
+	closedMax := map[int]int{}
+	closeAt := func(n, j int) {
+		if cur, ok := closedMax[n]; !ok || j > cur {
+			closedMax[n] = j
+		}
+	}
 	closedBy := map[int]int{} // issue -> the PR it was opened with
-	var texts []string
-	var userMerged []int
+	texts := make([]string, 0, len(ev))
+	maxUserMerged := -1
 	for j, e := range ev {
 		texts = append(texts, strings.ToLower(e.text))
 		if e.kind != 't' {
@@ -162,7 +170,7 @@ func carryBuild(ev []carryEvent, prev []model.ContextCarry) []model.ContextCarry
 			for line := range strings.SplitSeq(e.text, "\n") {
 				if carryCloseCmdRE.MatchString(line) { // "for n in 12 34; do gh pr merge $n" too
 					for _, m := range carryCmdNumRE.FindAllStringSubmatch(line, -1) {
-						closed[atoiCarry(m[1])] = append(closed[atoiCarry(m[1])], j)
+						closeAt(atoiCarry(m[1]), j)
 					}
 				}
 			}
@@ -173,10 +181,10 @@ func carryBuild(ev []carryEvent, prev []model.ContextCarry) []model.ContextCarry
 			if carryUserCloseRE.MatchString(e.text) {
 				ns := carryUserNumRE.FindAllStringSubmatch(e.text, -1)
 				for _, m := range ns {
-					closed[atoiCarry(m[1])] = append(closed[atoiCarry(m[1])], j)
+					closeAt(atoiCarry(m[1]), j)
 				}
-				if len(ns) == 0 {
-					userMerged = append(userMerged, j)
+				if len(ns) == 0 && j > maxUserMerged {
+					maxUserMerged = j
 				}
 			}
 		}
@@ -185,13 +193,13 @@ func carryBuild(ev []carryEvent, prev []model.ContextCarry) []model.ContextCarry
 			maps.Copy(closedBy, carryIssuePRPairs(norm))
 			for _, st := range carryBState(norm) {
 				if st.closed {
-					closed[st.n] = append(closed[st.n], j)
+					closeAt(st.n, j)
 				}
 			}
 		}
 	}
 	// "Fixes #12" on a line whose PR is closed closes #12 with it.
-	carryCloseLinked(texts, closed)
+	carryCloseLinked(texts, closedMax)
 	// The pairing a carried line was opened with holds after the compaction too.
 	for _, p := range prev {
 		for issue, pr := range carryIssuePRPairs(carryBNorm(p.Text)) {
@@ -201,23 +209,27 @@ func carryBuild(ev []carryEvent, prev []model.ContextCarry) []model.ContextCarry
 		}
 	}
 	for issue, pr := range closedBy {
-		closed[issue] = append(closed[issue], closed[pr]...)
+		if end, ok := closedMax[pr]; ok {
+			closeAt(issue, end)
+		}
 	}
 	closedAfter := func(n, j int) bool {
-		return slices.ContainsFunc(closed[n], func(k int) bool { return k > j })
+		end, ok := closedMax[n]
+		return ok && end > j
 	}
 	mergedAfter := func(j int) bool {
-		return slices.ContainsFunc(userMerged, func(k int) bool { return k > j })
+		return maxUserMerged > j
 	}
 
-	items := carryForward(prev, lastU >= 0, closed, texts, len(userMerged) > 0)
+	items := carryForward(prev, lastU >= 0, closedMax, texts, maxUserMerged >= 0)
 	items = carryFreshItems(ev, items, lastU, closedAfter, mergedAfter)
 	return carryAssemble(items)
 }
 
 // carryCloseLinked closes the issues a line links to when a number on that
 // line is closed.
-func carryCloseLinked(texts []string, closed map[int][]int) {
+func carryCloseLinked(texts []string, closedMax map[int]int) {
+	const maxLineMatches = 32
 	for _, low := range texts {
 		// Matched on the lowered text with a case-sensitive pattern: the
 		// case-folding one was half the extractor's time on 189 real segments.
@@ -225,21 +237,34 @@ func carryCloseLinked(texts []string, closed map[int][]int) {
 			continue
 		}
 		for line := range strings.SplitSeq(low, "\n") {
-			lm := carryLinksRE.FindAllStringSubmatch(line, -1)
-			linked := make([]int, 0, len(lm))
-			for _, m := range lm {
-				linked = append(linked, atoiCarry(m[1]))
-			}
-			if len(linked) == 0 {
+			lm := carryLinksRE.FindAllStringSubmatch(line, maxLineMatches)
+			if len(lm) == 0 {
 				continue
 			}
-			for _, m := range carryNumRE.FindAllStringSubmatch(line, -1) {
+			linked := make([]int, 0, len(lm))
+			linkedSet := make(map[int]bool, len(lm))
+			for _, m := range lm {
+				n := atoiCarry(m[1])
+				if !linkedSet[n] {
+					linkedSet[n] = true
+					linked = append(linked, n)
+				}
+			}
+			best := -1
+			for _, m := range carryNumRE.FindAllStringSubmatch(line, maxLineMatches) {
 				a := atoiCarry(m[1])
-				if slices.Contains(linked, a) || len(closed[a]) == 0 {
+				if linkedSet[a] {
 					continue
 				}
+				if end, ok := closedMax[a]; ok && end > best {
+					best = end
+				}
+			}
+			if best >= 0 {
 				for _, b := range linked {
-					closed[b] = append(closed[b], slices.Max(closed[a]))
+					if cur, ok := closedMax[b]; !ok || best > cur {
+						closedMax[b] = best
+					}
 				}
 			}
 		}
@@ -379,7 +404,7 @@ func carryHasLinkWord(low string) bool {
 
 // carryForward keeps what the last compaction listed and this segment did not
 // close. Carried lines sort before every fresh one.
-func carryForward(prev []model.ContextCarry, hasUser bool, closed map[int][]int, texts []string, userMerged bool) []carryItem {
+func carryForward(prev []model.ContextCarry, hasUser bool, closedMax map[int]int, texts []string, userMerged bool) []carryItem {
 	items := make([]carryItem, 0, len(prev))
 	for _, p := range prev {
 		it := carryItem{kind: p.Kind, text: p.Text, j: -1, age: p.Age + 1}
@@ -390,8 +415,10 @@ func carryForward(prev []model.ContextCarry, hasUser bool, closed map[int][]int,
 			}
 		case carryOpen:
 			for k := range strings.SplitSeq(p.Key, ",") {
-				if n, err := strconv.Atoi(strings.TrimPrefix(strings.TrimSpace(k), "#")); err == nil && len(closed[n]) == 0 {
-					it.ns = append(it.ns, n)
+				if n, err := strconv.Atoi(strings.TrimPrefix(strings.TrimSpace(k), "#")); err == nil {
+					if _, isClosed := closedMax[n]; !isClosed {
+						it.ns = append(it.ns, n)
+					}
 				}
 			}
 			if len(it.ns) == 0 || it.age > carryMaxAge || carryCIWaitRE.MatchString(p.Text) || (userMerged && carryWaitMeRE.MatchString(p.Text)) {
