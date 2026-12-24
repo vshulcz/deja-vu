@@ -136,7 +136,7 @@ SID="$(printf '%s' "$ROW" | cut -f1)"
 HARNESS="$(printf '%s' "$ROW" | cut -f2)"
 
 if [ "$KEY" = "ctrl-r" ]; then
-  RESUME_CMD="$("$BIN" resume "$SID" --harness "$HARNESS" 2>/dev/null | grep -v '^#' | sed '/^[[:space:]]*$/d' | head -n 1 || true)"
+  RESUME_CMD="$("$BIN" resume "$HARNESS:$SID" 2>/dev/null | grep -v '^#' | sed '/^[[:space:]]*$/d' | head -n 1 || true)"
   if [ -n "$RESUME_CMD" ] && [ -n "${TMUX:-}" ]; then
     tmux split-window -v -c "#{pane_current_path}" "$RESUME_CMD"
   fi

@@ -32,7 +32,8 @@ const (
 	stubStatusline = "\x1b[1;32mdeja\x1b[0m · \x1b[2m12 sessions\x1b[0m · 3 agents · \x1b[38;5;244mlast 2m ago\x1b[0m\nsecond line\n"
 )
 
-// The stub deja answers the calls the scripts make and logs every one.
+// The stub deja answers the calls the scripts make and logs every one. Like
+// the real one, its resume refuses a flag it does not take.
 const stubDeja = `#!/bin/sh
 printf 'deja %s\n' "$*" >>"$STUB_LOG"
 case "$1" in
@@ -43,7 +44,14 @@ case "$1" in
     esac ;;
   search) printf '%s\n' "$STUB_SEARCH_JSON" ;;
   show) printf 'transcript of %s (%s)\n' "$2" "$4" ;;
-  resume) printf '# resume %s\n\nclaude --resume %s\n' "$2" "$2" ;;
+  resume)
+    for a in "$@"; do
+      case "$a" in
+        --exec|--write-back|--app) ;;
+        -*) printf 'resume: unknown flag %s\n' "$a" >&2; exit 1 ;;
+      esac
+    done
+    printf '# resume %s\n\nclaude --resume %s\n' "$2" "${2#*:}" ;;
   statusline) printf '%b' "$STUB_STATUSLINE" ;;
 esac
 `
@@ -280,7 +288,7 @@ func TestTmuxPopupCtrlRResumesInASplit(t *testing.T) {
 				t.Fatalf("popup: %v\n%s", err, out)
 			}
 			calls := s.calls(t)
-			if !strings.Contains(calls, "\ndeja resume "+stubSID+" --harness "+stubHarness+"\n") {
+			if !strings.Contains(calls, "\ndeja resume "+stubHarness+":"+stubSID+"\n") {
 				t.Errorf("no resume call:\n%s", calls)
 			}
 			if got := strings.Contains(calls, split); got != tt.wantSplit {
