@@ -2586,11 +2586,11 @@ func embeddedMarshallers(t reflect.Type, seen map[reflect.Type]bool) []string {
 // An embedded type's MarshalJSON answers for the whole outer struct, so the
 // outer fields vanish without a word. `deja stats --impact --json` lost
 // `credited_aloud` that way the moment ImpactReport grew a marshaller of its
-// own (#1890), and the three types that write their own JSON are all reported
+// own (#1890), and the types that write their own JSON are all reported
 // somewhere. This walks what deja emits so the next one is caught here.
 func TestNoReportedTypeEmbedsAMarshaller(t *testing.T) {
 	roots := []any{
-		doctorReport{}, stats.Report{}, usage.Summary{}, usage.ImpactReport{},
+		doctorReport{}, stats.Report{}, usage.Summary{},
 		model.Session{}, index.SessionMeta{},
 	}
 	// One map across the roots: a type's fields do not depend on which root

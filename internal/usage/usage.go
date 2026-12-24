@@ -89,8 +89,8 @@ const (
 // them out keeps every ratio published before and after #2858 comparable.
 //
 // Named once because the counters drifted: #1569 aligned five of them and left
-// Impact behind, so a blame was a recall on `deja stats` and nothing on
-// `deja stats --impact`, whose distilled ratio was then short by its bytes
+// the since-removed impact report behind, so a blame was a recall on `deja stats`
+// and nothing on `deja stats --impact`, whose distilled ratio was short by its bytes
 // (#1907).
 func servedKind(kind string) bool {
 	switch kind {
@@ -672,17 +672,20 @@ func rotate(p string) {
 		return
 	}
 	if len(keep) == 0 && len(all) > 0 {
-		// Newest first, then back into the order the file is read in.
-		// Stable, so two events written in the same second keep the order they
-		// were written in — that order is the only thing separating them, and
-		// `deja log` prints it.
-		byTime := append([]Event(nil), all...)
-		sort.SliceStable(byTime, func(i, j int) bool { return byTime[i].Time.After(byTime[j].Time) })
-		if len(byTime) > keepAtLeast {
-			byTime = byTime[:keepAtLeast]
+		// Pick the newest by stamp, then write them back in the order they
+		// were appended: under clock skew the two differ, and append order is
+		// what breaks ties in `deja log` (#6884). Starting from the last line
+		// and sorting stably, equal stamps favour the later append.
+		newest := make([]int, len(all))
+		for i := range newest {
+			newest[i] = len(all) - 1 - i
 		}
-		sort.SliceStable(byTime, func(i, j int) bool { return byTime[i].Time.Before(byTime[j].Time) })
-		keep = byTime
+		sort.SliceStable(newest, func(i, j int) bool { return all[newest[i]].Time.After(all[newest[j]].Time) })
+		newest = newest[:min(len(newest), keepAtLeast)]
+		sort.Ints(newest)
+		for _, i := range newest {
+			keep = append(keep, all[i])
+		}
 	}
 	// One buffer, then one atomic replace. The temp name used to be derived
 	// from the log's own path, and this is the one writer in deja with no lock
@@ -820,112 +823,6 @@ func WornSessionsSince(indexDir string, since time.Time) map[string]int {
 		return nil
 	}
 	return out
-}
-
-// ImpactReport assembles the measured proof that recall changes outcomes.
-// Every number is counted from recorded events on this machine — nothing is
-// modeled, sampled, or estimated.
-type ImpactReport struct {
-	Recalls       int   `json:"recalls"`        // agent-initiated, non-empty
-	Injections    int   `json:"injections"`     // session starts that began with memory
-	ServedBytes   int   `json:"served_bytes"`   // digest bytes actually returned
-	RawBytes      int64 `json:"raw_bytes"`      // source transcripts those digests distilled
-	ReusedTwice   int   `json:"reused_twice"`   // sessions agents recalled 2+ times
-	DejaVuMoments int   `json:"dejavu_moments"` // prompts matched to prior work
-	// ToolLines counts the PreToolUse injections — one line about the command
-	// or file an agent is about to touch. Their bytes were counted from the
-	// start and no counter named the door, so a machine served only through
-	// that hook read as two zeros (#2309).
-	ToolLines int `json:"tool_lines"`
-	// Since is the oldest event still in the log. The log is rewritten past
-	// 1MB keeping the last 14 days, so every count above is a window and not a
-	// lifetime — one rotation over a 30-day log halved them (#1889). The same
-	// fact `deja stats` has carried since #763.
-	Since time.Time `json:"-"`
-}
-
-// MarshalJSON writes Since only when there is one, for the reason Summary's
-// does: `omitempty` does nothing to a struct, so the tag alone would print
-// January of year 1 on a machine with no recall history (#1874).
-func (r ImpactReport) MarshalJSON() ([]byte, error) {
-	type plain ImpactReport
-	out := struct {
-		plain
-		Since *time.Time `json:"since,omitempty"`
-	}{plain: plain(r)}
-	if !r.Since.IsZero() {
-		out.Since = &r.Since
-	}
-	return json.Marshal(out)
-}
-
-// Impact counts across the whole usage log.
-func Impact(indexDir string) ImpactReport {
-	var r ImpactReport
-	worn := map[string]int{}
-	for _, e := range read(Path(indexDir)) {
-		// See Totals: compaction measurements are not served context, so they
-		// cannot extend the period an impact report claims to cover.
-		if e.Kind != KindCompactionCapture && e.Kind != KindCompactionRecovery &&
-			(r.Since.IsZero() || e.Time.Before(r.Since)) {
-			r.Since = e.Time
-		}
-		switch {
-		case servedKind(e.Kind):
-			if e.Empty {
-				continue
-			}
-			r.Recalls++
-			r.ServedBytes += e.Bytes
-			r.RawBytes += e.RawBytes
-			for _, id := range e.SessionIDs {
-				worn[id]++
-			}
-		case injectedKind(e.Kind):
-			// A session start with no project session to show still injects
-			// the environment block, and that event is logged empty. Counting
-			// it made "N session starts began with project memory" claim
-			// memory that was not there.
-			//
-			// The bytes go with the count, which is the part that looks like
-			// an oversight and is not. The block is a summary of what this
-			// machine keeps hitting, not a digest of transcripts, so it is
-			// recorded with no raw size behind it. Adding it to ServedBytes
-			// alone divides a real numerator by an unchanged denominator:
-			// measured on three recalls and ten blocks, a tenfold saving reads
-			// as fourfold, understating what deja did. Both stay out.
-			if e.Empty {
-				if e.Kind == KindDejaVu {
-					r.DejaVuMoments++
-				}
-				continue
-			}
-			// Every door that carried a digest, not the session-start one
-			// alone: the per-prompt recall and the tool-time line are distilled
-			// from real transcripts too, and dropping them computed the ratio
-			// this report exists for from half the events — the drift #1907
-			// fixed for blame, running the other way (#2204).
-			if e.Kind == KindDejaVu {
-				r.DejaVuMoments++
-			}
-			// `injections` keeps the meaning the report documents: session
-			// starts that began with project memory.
-			if e.Kind == KindHook {
-				r.Injections++
-			}
-			if e.Kind == KindTool {
-				r.ToolLines++
-			}
-			r.ServedBytes += e.Bytes
-			r.RawBytes += e.RawBytes
-		}
-	}
-	for _, n := range worn {
-		if n >= 2 {
-			r.ReusedTwice++
-		}
-	}
-	return r
 }
 
 // nothingToDrop remembers, per log, what the last full read found: the oldest

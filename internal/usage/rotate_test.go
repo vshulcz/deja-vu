@@ -65,9 +65,6 @@ func TestRotationLeavesTheNewestEventsWhenAllAreOld(t *testing.T) {
 	if tot := Totals(dir); tot.Since.IsZero() {
 		t.Error("the window says the log holds nothing, though it holds the newest events")
 	}
-	if imp := Impact(dir); imp.Recalls == 0 {
-		t.Error("the impact screen reports no activity after a rotation that kept events")
-	}
 	// The newest ones, not an arbitrary slice: the last thing that happened is
 	// what a reader wants when the rest has aged out.
 	newest := kept[0].Time

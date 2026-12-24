@@ -45,9 +45,6 @@ func TestBlankLinesAreReadPast(t *testing.T) {
 	if tot := Totals(dir); tot.Recalls != 3 || tot.Bytes != 300 {
 		t.Errorf("blank lines cost events: %d recalls, %d bytes", tot.Recalls, tot.Bytes)
 	}
-	if imp := Impact(dir); imp.Recalls != 3 {
-		t.Errorf("the impact screen counts %d of the three", imp.Recalls)
-	}
 	// `deja log` reads the same file through its own scanner, which keeps a
 	// line on a different condition (a kind rather than a stamp), so it is
 	// asserted here rather than assumed to follow.
@@ -248,8 +245,8 @@ func BenchmarkBriefFiguresOnePass(b *testing.B) {
 // Since #2472 the reader's own searches land in the log too, and someone who
 // lives in the CLI writes far more of them than the machine writes injections.
 // The window that rotation keeps is a window in time, not a count, so the
-// searches must not crowd a fortnight of session starts out of what the impact
-// screen reports.
+// searches must not crowd a fortnight of session starts out of what `deja stats`
+// reports.
 func TestASearchFloodDoesNotEvictTheFortnightOfStarts(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("DEJA_INDEX_DIR", dir)
@@ -293,18 +290,15 @@ func TestASearchFloodDoesNotEvictTheFortnightOfStarts(t *testing.T) {
 	}
 	rotate(path)
 
-	imp := Impact(dir)
-	if imp.Injections != starts {
-		t.Errorf("impact reports %d session starts of the %d in the log", imp.Injections, starts)
+	tot := Totals(dir)
+	if tot.Injections != starts {
+		t.Errorf("stats reports %d session starts of %d", tot.Injections, starts)
 	}
-	if imp.Recalls != 0 {
-		t.Errorf("searches are counted as recalls served: %d", imp.Recalls)
-	}
-	if got := Totals(dir); got.Injections != starts {
-		t.Errorf("stats reports %d session starts of %d", got.Injections, starts)
+	if tot.Recalls != 0 {
+		t.Errorf("searches are counted as recalls served: %d", tot.Recalls)
 	}
 	// The oldest event decides the period every count on that screen covers.
-	if age := time.Since(imp.Since); age < 13*24*time.Hour {
+	if age := time.Since(tot.Since); age < 13*24*time.Hour {
 		t.Errorf("the reported period covers only %s, so the oldest starts were dropped", age.Round(time.Hour))
 	}
 }
@@ -714,29 +708,6 @@ func oneEvent(t *testing.T, kind string) string {
 	return dir
 }
 
-// What deja served an agent is one question, and the two screens that answer it
-// walked the log with different rules: a blame was a recall to `deja stats` and
-// nothing to `deja stats --impact`, so its bytes were missing from the ratio the
-// impact screen prints (#1907). #1569 aligned five counters here; Impact was not
-// among them.
-func TestTheTwoScreensCountTheSameServings(t *testing.T) {
-	for _, kind := range []string{KindRecall, KindContext, KindBlame, KindResource} {
-		dir := oneEvent(t, kind)
-		tot := Totals(dir)
-		imp := Impact(dir)
-		if tot.Recalls != 1 {
-			t.Errorf("%s: stats counts %d recalls, want 1", kind, tot.Recalls)
-		}
-		if imp.Recalls != 1 {
-			t.Errorf("%s: impact counts %d recalls, want 1", kind, imp.Recalls)
-		}
-		if imp.ServedBytes != 100 || imp.RawBytes != 1000 {
-			t.Errorf("%s: impact served %d of %d raw, want 100 of 1000 — the distilled ratio is short by it",
-				kind, imp.ServedBytes, imp.RawBytes)
-		}
-	}
-}
-
 // A read of deja://session/… hands the agent a whole session, which is why the
 // kind exists — and nothing counted it at all.
 func TestAResourceReadIsCountedAsServed(t *testing.T) {
@@ -746,15 +717,12 @@ func TestAResourceReadIsCountedAsServed(t *testing.T) {
 	}
 }
 
-// The kinds that write rather than serve stay uncounted on both screens.
+// The kinds that write rather than serve stay uncounted.
 func TestWritingKindsAreNotServings(t *testing.T) {
 	for _, kind := range []string{KindRemember, KindSearch, KindHandoff} {
 		dir := oneEvent(t, kind)
 		if tot := Totals(dir); tot.Recalls != 0 || tot.Injections != 0 {
 			t.Errorf("%s: stats counts it as served: %#v", kind, tot)
-		}
-		if imp := Impact(dir); imp.Recalls != 0 || imp.Injections != 0 {
-			t.Errorf("%s: impact counts it as served: %#v", kind, imp)
 		}
 	}
 }

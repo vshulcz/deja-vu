@@ -58,15 +58,6 @@ func TestWornSessionsForQueryIsolatesTopicsAndKeepsGlobalCounts(t *testing.T) {
 			t.Fatalf("global WornSessions[%q] = %d, want 1", id, globalWorn[id])
 		}
 	}
-
-	RecordServedQueryFromInto(dir, KindRecall, "jwt refresh", "digest-jwt-2", "agent-1", 1, 1000, []string{"s-jwt"}, []string{"api"}, "local-only")
-	impact := Impact(dir)
-	if impact.Recalls != 6 {
-		t.Fatalf("Impact.Recalls = %d, want 6", impact.Recalls)
-	}
-	if impact.ReusedTwice != 1 {
-		t.Fatalf("Impact.ReusedTwice = %d, want 1", impact.ReusedTwice)
-	}
 }
 
 func TestWornSessionsForQueryInheritsRecallTopicOnIDContext(t *testing.T) {
