@@ -1,13 +1,14 @@
 package sources
 
 import (
+	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"strconv"
 	"strings"
 	"time"
@@ -30,20 +31,38 @@ func HermesPGDSN() string { return os.Getenv("DEJA_HERMES_PG_DSN") }
 // the two roles, tool-call rows (null content) skipped.
 const hermesPGWhere = `role in ('user','assistant') and content is not null and content <> ''`
 
+const (
+	maxHermesPGBytes    = 128 << 20
+	maxHermesPGErrBytes = 64 << 10
+)
+
+var hermesPGTimeout = 60 * time.Second
+
 // HermesPGRunner runs one SQL statement against a DSN and returns stdout. It is
 // a package var so a test can stand in for psql without a live cluster; the
 // default shells out exactly like the SQLite path shells out to sqlite3.
 var HermesPGRunner = func(dsn, sql string) ([]byte, error) {
-	cmd := proc.Command("psql", dsn, "-tAXq", "-v", "ON_ERROR_STOP=1", "-c", sql)
-	out, err := cmd.Output()
+	ctx, cancel := context.WithTimeout(context.Background(), hermesPGTimeout)
+	defer cancel()
+	cmd := proc.CommandContext(ctx, "psql", dsn, "-tAXq", "-v", "ON_ERROR_STOP=1", "-c", sql)
+	o := limitedBuffer{limit: maxHermesPGBytes}
+	e := limitedBuffer{limit: maxHermesPGErrBytes, truncate: true}
+	cmd.Stdout = &o
+	cmd.Stderr = &e
+	err := cmd.Run()
+	if o.exceeded {
+		return nil, fmt.Errorf("psql: output exceeds %d bytes: %w", maxHermesPGBytes, errOutputLimit)
+	}
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return nil, fmt.Errorf("psql: timed out after %s: %w", hermesPGTimeout, ctx.Err())
+	}
 	if err != nil {
-		var ee *exec.ExitError
-		if errors.As(err, &ee) && len(ee.Stderr) > 0 {
-			return nil, fmt.Errorf("psql: %s", strings.TrimSpace(string(ee.Stderr)))
+		if msg := strings.TrimSpace(e.buf.String()); msg != "" {
+			return nil, fmt.Errorf("psql: %s", msg)
 		}
 		return nil, err
 	}
-	return out, nil
+	return o.buf.Bytes(), nil
 }
 
 // HermesPGStorePath is the stable token that stands in for the Postgres store
@@ -129,21 +148,25 @@ func ParseHermesPG(dsn string, sinceNano int64) ([]model.Session, error) {
 			" and session_id in (select session_id from messages where %s > %d.%06d - 1)",
 			hermesPGEpoch(dsn), since.Unix(), since.Nanosecond()/1000)
 	}
-	sql := `select coalesce(json_agg(m),'[]') from (` +
+	sql := `select row_to_json(m) from (` +
 		`select session_id,role,content,timestamp from messages where ` + where +
 		` order by session_id,id) m`
 	out, err := HermesPGRunner(dsn, sql)
 	if err != nil {
 		return nil, err
 	}
-	dec := json.NewDecoder(strings.NewReader(string(out)))
-	dec.UseNumber()
-	tok, err := dec.Token()
-	if err != nil {
-		return nil, fmt.Errorf("hermes pg: %w", err)
+	trimmed := bytes.TrimSpace(out)
+	if len(trimmed) == 0 {
+		return nil, nil
 	}
-	if d, ok := tok.(json.Delim); !ok || d != '[' {
-		return nil, errors.New("hermes pg: expected a json array")
+	dec := json.NewDecoder(bytes.NewReader(trimmed))
+	dec.UseNumber()
+	if trimmed[0] == '[' {
+		if _, err = dec.Token(); err != nil {
+			return nil, fmt.Errorf("hermes pg: %w", err)
+		}
+	} else if trimmed[0] != '{' {
+		return nil, errors.New("hermes pg: expected a json array or object stream")
 	}
 	out2, err := decodeHermesArray(dec, "hermes", HermesPGStorePath(dsn))
 	if err != nil {

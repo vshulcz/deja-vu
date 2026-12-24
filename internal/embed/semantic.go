@@ -3,6 +3,7 @@ package embed
 import (
 	"context"
 	"fmt"
+	"math"
 	"sort"
 	"strings"
 
@@ -123,7 +124,7 @@ func semanticHitsByOffset(dir string, o search.Options, sidecar Sidecar, query [
 				continue
 			}
 			idx := cursor[key]
-			if idx >= len(list) || list[idx].score < floor {
+			if idx >= len(list) || math.IsNaN(list[idx].score) || math.IsInf(list[idx].score, 0) || !(list[idx].score >= floor) {
 				continue
 			}
 			pending = append(pending, key)

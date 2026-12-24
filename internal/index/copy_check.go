@@ -127,12 +127,25 @@ func walkLiveOffsetsSpans(f *os.File, offs []int64, fn func(idx int, payload []b
 	defer putSpanBuf(bp)
 	var singleBuf []byte
 	for i := 0; i < len(offs); {
+		if offs[i] < 0 {
+			return fmt.Errorf("%w: negative record offset %d", errCorruptIndex, offs[i])
+		}
 		j := i + 1
-		for j < len(offs) && offs[j]-offs[j-1] <= spanGapMax && offs[j]-offs[i] < spanSizeMax {
+		for j < len(offs) {
+			if offs[j] < 0 {
+				return fmt.Errorf("%w: negative record offset %d", errCorruptIndex, offs[j])
+			}
+			if offs[j] < offs[j-1] || offs[j]-offs[j-1] > spanGapMax || offs[j]-offs[i] >= spanSizeMax {
+				break
+			}
 			j++
 		}
 		start := offs[i]
-		size := int(offs[j-1]-start) + readAheadSize
+		endOff := offs[j-1]
+		if endOff < start || endOff-start > spanSizeMax {
+			return fmt.Errorf("%w: invalid offset span [%d, %d]", errCorruptIndex, start, endOff)
+		}
+		size := int(endOff-start) + readAheadSize
 		if cap(*bp) < size {
 			*bp = make([]byte, size)
 		}

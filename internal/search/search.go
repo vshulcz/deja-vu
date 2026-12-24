@@ -266,7 +266,7 @@ func runScored(ss []model.Session, o Options) ([]Hit, error) {
 		// By the id prefix a hit prints, and by the id a session was synced
 		// under, so "find the session, then search inside it" can use the id
 		// from the first step whichever machine it came from (#1321, #1316).
-		if o.Session != "" && !strings.HasPrefix(s.ID, o.Session) && !strings.HasPrefix(s.OrigID, o.Session) {
+		if !query.SessionMatches(s.Harness, s.ID, s.OrigID, o.Session) {
 			continue
 		}
 		if !cut.IsZero() && s.Updated.Before(cut) {

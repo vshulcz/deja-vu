@@ -618,10 +618,12 @@ func isEnvelopeTimestampLine(s string) bool {
 }
 
 func isMiddleOmittedMarker(s string) bool {
-	if !strings.HasPrefix(s, "...[middle ") || !strings.HasSuffix(s, " omitted]...") {
+	const pfx = "...[middle "
+	const sfx = " omitted]..."
+	if len(s) <= len(pfx)+len(sfx) || !strings.HasPrefix(s, pfx) || !strings.HasSuffix(s, sfx) {
 		return false
 	}
-	mid := s[len("...[middle ") : len(s)-len(" omitted]...")]
+	mid := s[len(pfx) : len(s)-len(sfx)]
 	return mid != "" && !strings.ContainsAny(mid, "\n[]")
 }
 

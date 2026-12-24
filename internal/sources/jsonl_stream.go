@@ -271,8 +271,14 @@ func decodeStreamedLine(src byteSrc) (m map[string]any, ok, empty bool) {
 	return m, true, false
 }
 
+const (
+	maxStreamContainerEntries = 100_000
+	maxStreamTotalValues      = 250_000
+)
+
 type streamDecoder struct {
-	src byteSrc
+	src    byteSrc
+	values int
 }
 
 func (d *streamDecoder) skipSpace() (byte, error) {
@@ -307,6 +313,10 @@ func (d *streamDecoder) literal(rest string) error {
 
 // value decodes the value whose first byte is c.
 func (d *streamDecoder) value(c byte, depth int) (any, error) {
+	d.values++
+	if d.values > maxStreamTotalValues {
+		return nil, errStreamSyntax
+	}
 	if (c == '{' || c == '[') && depth+1 > maxStreamDepth {
 		return nil, errStreamSyntax
 	}
@@ -335,6 +345,7 @@ func (d *streamDecoder) object(depth int) (map[string]any, error) {
 	if err != nil || c == '}' {
 		return m, err
 	}
+	entries := 0
 	for {
 		if c != '"' {
 			return nil, errStreamSyntax
@@ -352,6 +363,10 @@ func (d *streamDecoder) object(depth int) (map[string]any, error) {
 		v, err := d.value(c, depth)
 		if err != nil {
 			return nil, err
+		}
+		entries++
+		if entries > maxStreamContainerEntries {
+			return nil, errStreamSyntax
 		}
 		m[k] = v
 		if c, err = d.next(); err != nil {
@@ -379,6 +394,9 @@ func (d *streamDecoder) array(depth int) ([]any, error) {
 		v, err := d.value(c, depth)
 		if err != nil {
 			return nil, err
+		}
+		if len(out) >= maxStreamContainerEntries {
+			return nil, errStreamSyntax
 		}
 		out = append(out, v)
 		if c, err = d.next(); err != nil {

@@ -2,6 +2,7 @@ package embed
 
 import (
 	"context"
+	"math"
 	"sort"
 
 	"github.com/vshulcz/deja-vu/internal/search"
@@ -113,6 +114,9 @@ func rerankWithQuery(hits []search.Hit, q []float32, sidecar Sidecar) []search.H
 			continue
 		}
 		c := Cosine(q, v.Values)
+		if math.IsNaN(c) || math.IsInf(c, 0) {
+			continue
+		}
 		if !seen[v.Key] || c > cosines[v.Key] {
 			cosines[v.Key], seen[v.Key] = c, true
 		}

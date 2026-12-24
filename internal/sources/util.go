@@ -586,13 +586,19 @@ func decodeJSONObjectLine(line []byte) (m map[string]any, ok, empty bool) {
 	return m, true, false
 }
 
+// isRegularFile reports whether path is a regular file without following symlinks.
+func isRegularFile(path string) bool {
+	fi, err := os.Lstat(path)
+	return err == nil && fi.Mode().IsRegular()
+}
+
 // keepRegular drops any path that is not a regular file. Discovery paths that
 // glob or list names (rather than walking DirEntries) use it so a FIFO or
 // socket matching the pattern cannot reach a parser's Open and block it.
 func keepRegular(paths []string) []string {
 	out := paths[:0]
 	for _, p := range paths {
-		if fi, err := os.Lstat(p); err == nil && fi.Mode().IsRegular() {
+		if isRegularFile(p) {
 			out = append(out, p)
 		}
 	}
@@ -641,32 +647,41 @@ func walkRoot(root string) (string, func(string) string) {
 }
 
 func walkFiles(root string, pred func(string) bool) []string {
-	var out []string
-	// Walk the target, report paths under the configured root: everything
-	// downstream — the kind predicates that test strings.HasPrefix against the
-	// root, the manifest, the incremental offsets — keys on the path the user
-	// configured, and handing it two spellings of one file loses the file.
-	walked, under := walkRoot(root)
-	_ = filepath.WalkDir(walked, func(p string, d os.DirEntry, err error) error {
-		if err != nil {
-			// A directory the process cannot read takes its sessions out of
-			// recall. Dropping the error here left the index run with nothing
-			// to say: the only sign was a file count nobody has memorised
-			// (#816, and the ingest half of it #818).
-			if os.IsPermission(err) {
-				diagWalkError(p, err)
+	out, err := Watch(root, func() ([]string, error) {
+		var found []string
+		// Walk the target, report paths under the configured root: everything
+		// downstream — the kind predicates that test strings.HasPrefix against the
+		// root, the manifest, the incremental offsets — keys on the path the user
+		// configured, and handing it two spellings of one file loses the file.
+		walked, under := walkRoot(root)
+		markProgress(root)
+		_ = filepath.WalkDir(walked, func(p string, d os.DirEntry, err error) error {
+			markProgress(root)
+			if err != nil {
+				// A directory the process cannot read takes its sessions out of
+				// recall. Dropping the error here left the index run with nothing
+				// to say: the only sign was a file count nobody has memorised
+				// (#816, and the ingest half of it #818).
+				if os.IsPermission(err) {
+					diagWalkError(p, err)
+				}
+				return nil
+			}
+			// Only regular files. A FIFO or socket that matched the session glob
+			// hung the whole index: the parser's Open blocks on a named pipe with
+			// no writer and never returns, so one such file in a scanned store
+			// froze indexing for good.
+			if q := under(p); isRegularWalkEntry(d) && pred(q) {
+				found = append(found, q)
 			}
 			return nil
-		}
-		// Only regular files. A FIFO or socket that matched the session glob
-		// hung the whole index: the parser's Open blocks on a named pipe with
-		// no writer and never returns, so one such file in a scanned store
-		// froze indexing for good.
-		if q := under(p); isRegularWalkEntry(d) && pred(q) {
-			out = append(out, q)
-		}
-		return nil
+		})
+		return found, nil
 	})
+	if err != nil {
+		diagWalkError(root, err)
+		return nil
+	}
 	return out
 }
 

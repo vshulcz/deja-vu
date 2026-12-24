@@ -1092,6 +1092,7 @@ func harnessTable() []Harness { //nolint:funlen // one entry per supported harne
 				Match:     IsNotesFile,
 				Parse:     fullParse(ParseNotesFile),
 				ParseFrom: offsetParse(ParseNotesFileFromOffset),
+				Resumes:   notesResumes,
 			}},
 		},
 	}

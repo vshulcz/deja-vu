@@ -2,7 +2,6 @@ package sources
 
 import (
 	"bytes"
-	"context"
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
@@ -16,7 +15,6 @@ import (
 	"time"
 
 	"github.com/vshulcz/deja-vu/internal/model"
-	"github.com/vshulcz/deja-vu/internal/proc"
 )
 
 // Reasonix 1.x (npm `reasonix` 1.x, branch main-v2) keeps a session as a
@@ -153,15 +151,11 @@ func reasonixV4FramesOneByOne(frames [][]byte, sizes []int) ([][]byte, error) {
 }
 
 func reasonixZstd(in []byte) ([]byte, error) {
-	cmd := proc.CommandContext(context.Background(), "zstd", "-d", "-c", "-q")
-	cmd.Stdin = bytes.NewReader(in)
-	var out, errBuf bytes.Buffer
-	cmd.Stdout = &out
-	cmd.Stderr = &errBuf
-	if err := cmd.Run(); err != nil {
-		return nil, fmt.Errorf("zstd -d: %w: %s", err, strings.TrimSpace(errBuf.String()))
+	out, stderr, err := runZstdDecode(in)
+	if err != nil {
+		return nil, fmt.Errorf("zstd -d: %w: %s", err, stderr)
 	}
-	return out.Bytes(), nil
+	return out, nil
 }
 
 // reasonixV4Event is one event of a committed batch, with the batch's clock.

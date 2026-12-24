@@ -167,10 +167,10 @@ func ParseOpenClawDBDelta(db string, t time.Time, cursor string) ([]model.Sessio
 	if !canDelta || t.IsZero() {
 		var ss []model.Session
 		var err error
-		if t.IsZero() {
-			ss, err = ParseOpenClawDB(db)
-		} else {
+		if cursor == "" && !t.IsZero() {
 			ss, err = ParseOpenClawDBSince(db, t)
+		} else {
+			ss, err = ParseOpenClawDB(db)
 		}
 		if err != nil {
 			return nil, "", err
@@ -221,11 +221,13 @@ func parseOpenClawDBWhere(db, where string) ([]model.Session, error) {
 	var out []model.Session
 	var s *model.Session
 	var pending []openclawEventRow
-	flush := func() {
+	flush := func() error {
 		if s == nil {
-			return
+			return nil
 		}
-		openclawInflate(pending)
+		if err := openclawInflate(db, pending); err != nil {
+			return err
+		}
 		r := newPiReader(s, true)
 		r.openclaw = true
 		for _, row := range pending {
@@ -240,6 +242,7 @@ func parseOpenClawDBWhere(db, where string) ([]model.Session, error) {
 			out = append(out, *s)
 		}
 		s, pending = nil, nil
+		return nil
 	}
 	for dec.More() {
 		var row openclawEventRow
@@ -248,12 +251,16 @@ func parseOpenClawDBWhere(db, where string) ([]model.Session, error) {
 		}
 		rows++
 		if s == nil || s.ID != row.SessionID {
-			flush()
+			if err := flush(); err != nil {
+				return nil, err
+			}
 			s = &model.Session{Harness: "openclaw", ID: row.SessionID, Project: project, Path: db}
 		}
 		pending = append(pending, row)
 	}
-	flush()
+	if err := flush(); err != nil {
+		return nil, err
+	}
 	if _, err := dec.Token(); err != nil && err != io.EOF {
 		return nil, sqliteRowError(cmd, err)
 	}
@@ -301,15 +308,19 @@ func openclawZstdColumns(db string) string {
 	return `,'zstd',case when e.event_json is null then hex(e.event_zstd) end,'raw',e.event_utf8_bytes`
 }
 
+const maxOpenClawBatchRawBytes = 128 << 20
+
 // openclawInflate fills in the events a session stored compressed. Their frames
 // go through one zstd run and the output is cut at each event's recorded size;
-// a run that fails, or whose sizes do not add up, falls back to one frame at a
-// time, so a corrupt frame costs only its own event. Without zstd they stay
-// empty and are skipped, as before.
-func openclawInflate(rows []openclawEventRow) {
+// a run that fails, or whose sizes do not add up or exceed the batch cap, falls
+// back to one frame at a time, so a corrupt frame costs only its own event.
+// Without zstd the store is recorded as unreadable and returns errNoZstd so it
+// remains retryable once zstd is installed.
+func openclawInflate(db string, rows []openclawEventRow) error {
 	var at []int
 	var frames [][]byte
 	total := 0
+	canBatch := true
 	for i, r := range rows {
 		if r.Event != "" || r.Zstd == "" {
 			continue
@@ -320,21 +331,32 @@ func openclawInflate(rows []openclawEventRow) {
 		}
 		at = append(at, i)
 		frames = append(frames, frame)
-		total += r.RawBytes
-	}
-	if len(frames) == 0 || !ZstdAvailable() {
-		return
-	}
-	if out, _, err := zstdRun(bytes.Join(frames, nil)); err == nil && len(out) == total {
-		for _, i := range at {
-			n := rows[i].RawBytes
-			rows[i].Event, out = string(out[:n]), out[n:]
+		if r.RawBytes < 0 || r.RawBytes > maxOpenClawBatchRawBytes-total {
+			canBatch = false
+		} else {
+			total += r.RawBytes
 		}
-		return
+	}
+	if len(frames) == 0 {
+		return nil
+	}
+	if !ZstdAvailable() {
+		diagNoZstd(db)
+		return fmt.Errorf("openclaw: %s: %w", filepath.Base(db), errNoZstd)
+	}
+	if canBatch {
+		if out, _, err := zstdRun(bytes.Join(frames, nil)); err == nil && len(out) == total {
+			for _, i := range at {
+				n := rows[i].RawBytes
+				rows[i].Event, out = string(out[:n]), out[n:]
+			}
+			return nil
+		}
 	}
 	for k, i := range at {
 		if out, _, err := zstdRun(frames[k]); err == nil {
 			rows[i].Event = string(out)
 		}
 	}
+	return nil
 }

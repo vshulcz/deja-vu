@@ -215,6 +215,7 @@ func (c *Client) doEmbed(ctx context.Context, httpClient *http.Client, texts []s
 	var out struct {
 		Embeddings [][]float32 `json:"embeddings"`
 		Data       []struct {
+			Index     *int      `json:"index"`
 			Embedding []float32 `json:"embedding"`
 		} `json:"data"`
 	}
@@ -223,13 +224,33 @@ func (c *Client) doEmbed(ctx context.Context, httpClient *http.Client, texts []s
 	}
 	result := out.Embeddings
 	if len(result) == 0 {
+		if len(out.Data) != len(texts) {
+			return nil, resp.StatusCode, "", fmt.Errorf("embedding endpoint returned %d vectors for %d texts", len(out.Data), len(texts))
+		}
 		result = make([][]float32, len(out.Data))
-		for i := range out.Data {
-			result[i] = out.Data[i].Embedding
+		seen := make([]bool, len(out.Data))
+		for i, d := range out.Data {
+			idx := i
+			if d.Index != nil {
+				idx = *d.Index
+			}
+			if idx < 0 || idx >= len(result) || seen[idx] {
+				return nil, resp.StatusCode, "", fmt.Errorf("embedding endpoint returned invalid or duplicate index %d", idx)
+			}
+			seen[idx] = true
+			result[idx] = d.Embedding
 		}
 	}
 	if len(result) != len(texts) {
 		return nil, resp.StatusCode, "", fmt.Errorf("embedding endpoint returned %d vectors for %d texts", len(result), len(texts))
+	}
+	for i, vec := range result {
+		if len(vec) == 0 {
+			return nil, resp.StatusCode, "", fmt.Errorf("embedding endpoint returned empty vector at index %d", i)
+		}
+		if hasNonFiniteFloat32(vec) {
+			return nil, resp.StatusCode, "", fmt.Errorf("embedding endpoint returned non-finite vector at index %d", i)
+		}
 	}
 	return result, resp.StatusCode, "", nil
 }

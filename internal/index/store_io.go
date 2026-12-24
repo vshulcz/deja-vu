@@ -620,10 +620,19 @@ func eachOffsetRecordAtInRoles(f *os.File, offsets []int64, t *recordTables, rol
 	}
 	spans := make([]offsetSpan, 0, 16)
 	for i := 0; i < len(offsets); {
+		if offsets[i] < 0 {
+			return fmt.Errorf("%w: negative record offset %d", errCorruptIndex, offsets[i])
+		}
 		j := i + 1
-		for j < len(offsets) &&
-			offsets[j]-offsets[j-1] <= spanGapMax &&
-			offsets[j]-offsets[i] < spanSizeMax {
+		for j < len(offsets) {
+			if offsets[j] < 0 {
+				return fmt.Errorf("%w: negative record offset %d", errCorruptIndex, offsets[j])
+			}
+			if offsets[j] < offsets[j-1] ||
+				offsets[j]-offsets[j-1] > spanGapMax ||
+				offsets[j]-offsets[i] >= spanSizeMax {
+				break
+			}
 			j++
 		}
 		spans = append(spans, offsetSpan{i, j})
@@ -687,7 +696,11 @@ func eachOffsetRecordAtInRoles(f *os.File, offsets []int64, t *recordTables, rol
 
 func decodeOffsetSpan(f *os.File, spanOffs []int64, t *recordTables, roles map[string]bool, buf []byte, fn func(int64, Record)) ([]byte, error) {
 	start := spanOffs[0]
-	want := int(spanOffs[len(spanOffs)-1]-start) + readAheadSize
+	endOff := spanOffs[len(spanOffs)-1]
+	if start < 0 || endOff < start || endOff-start > spanSizeMax {
+		return buf, fmt.Errorf("%w: invalid offset span [%d, %d]", errCorruptIndex, start, endOff)
+	}
+	want := int(endOff-start) + readAheadSize
 	if cap(buf) < want {
 		buf = make([]byte, want)
 	}
@@ -701,6 +714,9 @@ func decodeOffsetSpan(f *os.File, spanOffs []int64, t *recordTables, roles map[s
 	}
 	b = b[:n]
 	for _, off := range spanOffs {
+		if off < start || off > endOff {
+			return buf, fmt.Errorf("%w: offset %d outside span [%d, %d]", errCorruptIndex, off, start, endOff)
+		}
 		if t.isDead(off) {
 			continue
 		}

@@ -94,6 +94,50 @@ func stampDatabaseStores(files map[string]FileState, sessions map[string]Session
 	setStoreLastUpdated(files, sessions, "zenflow", sources.ZenflowDB())
 }
 
+// snapshotDatabaseStoreCursors records rowid cursors for database stores that
+// lack a cursor before a full cold rebuild reads them, so rows written during
+// the read are not skipped on the next incremental pass.
+func snapshotDatabaseStoreCursors(files map[string]FileState) map[string]string {
+	if len(files) == 0 {
+		return nil
+	}
+	reg := sources.Registry()
+	var out map[string]string
+	for p, f := range files {
+		if f.DBCursor != "" {
+			continue
+		}
+		k, ok := kindIn(reg, p)
+		if !ok || k.CaptureDBCursor == nil {
+			continue
+		}
+		if cur := k.CaptureDBCursor(p); cur != "" {
+			if out == nil {
+				out = map[string]string{}
+			}
+			out[p] = cur
+		}
+	}
+	return out
+}
+
+// applyDatabaseStoreCursors attaches pre-read rowid cursors to database stores
+// that succeeded during the rebuild.
+func applyDatabaseStoreCursors(files map[string]FileState, pre map[string]string) {
+	if len(files) == 0 || len(pre) == 0 {
+		return
+	}
+	failed := sources.DiagFailedPaths()
+	for p, cur := range pre {
+		f, ok := files[p]
+		if !ok || failed[p] != "" || f.DBCursor != "" || cur == "" {
+			continue
+		}
+		f.DBCursor = cur
+		files[p] = f
+	}
+}
+
 // captureDatabaseStoreCursors snapshots rowid cursors for readable database
 // stores after a full cold rebuild so the next incremental pass starts with a
 // delta anchor instead of rescanning from rowid 0.

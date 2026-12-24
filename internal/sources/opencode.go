@@ -266,10 +266,10 @@ func parseOpencodeSchemaDBDelta(harness, db string, t time.Time, cursor string) 
 	if !canDelta || t.IsZero() {
 		var ss []model.Session
 		var err error
-		if t.IsZero() {
-			ss, err = parseOpencodeSchemaDB(harness, db, "", 0)
-		} else {
+		if cursor == "" && !t.IsZero() {
 			ss, err = parseOpencodeSchemaDBSince(harness, db, t)
+		} else {
+			ss, err = parseOpencodeSchemaDB(harness, db, "", 0)
 		}
 		if err != nil {
 			return nil, "", err
