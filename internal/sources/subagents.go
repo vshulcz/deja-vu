@@ -19,6 +19,10 @@ func SubagentsOff() bool { return os.Getenv("DEJA_INCLUDE_SUBAGENTS") == "0" }
 // SubagentsWhole reports DEJA_INCLUDE_SUBAGENTS=1.
 func SubagentsWhole() bool { return os.Getenv("DEJA_INCLUDE_SUBAGENTS") == "1" }
 
+// HeadlessOff reports DEJA_INCLUDE_HEADLESS=0, which skips non-interactive
+// sessions (codex exec, claude -p/SDK, opencode run, antigravity --print).
+func HeadlessOff() bool { return os.Getenv("DEJA_INCLUDE_HEADLESS") == "0" }
+
 // ChildOutputFailed reads a line of command output as a failure. The index sets
 // it to the reading `fix` mines with, which lives there and sources cannot
 // import. Unset, only a runner's own verdict lines are kept from a child.
@@ -71,6 +75,28 @@ func ApplySubagentSwitch(ss []model.Session) []model.Session {
 	return out
 }
 
+// ApplyHeadlessSwitch drops sessions marked as headless when
+// DEJA_INCLUDE_HEADLESS=0. Unset or any other value keeps them unchanged.
+func ApplyHeadlessSwitch(ss []model.Session) []model.Session {
+	if !HeadlessOff() {
+		return ss
+	}
+	for i, s := range ss {
+		if !s.IsHeadless() {
+			continue
+		}
+		out := make([]model.Session, i, len(ss)-1)
+		copy(out, ss[:i])
+		for _, rest := range ss[i+1:] {
+			if !rest.IsHeadless() {
+				out = append(out, rest)
+			}
+		}
+		return out
+	}
+	return ss
+}
+
 func switchedParse(f func(string, int64) ([]model.Session, error)) func(string, int64) ([]model.Session, error) {
 	if f == nil {
 		return nil
@@ -108,10 +134,12 @@ func switchedLoad(f func() []model.Session) func() []model.Session {
 	return func() []model.Session { return applyReadSwitches(f()) }
 }
 
-// applyReadSwitches is every switch on what a reader returned: resolve any
-// missing/home project attribution before ApplyParseSwitches can drop RoleFiles,
-// then run the parse switches and sub-agent filter.
+// applyReadSwitches is every switch on what a reader returned: drop headless
+// runs before project/remote I/O, resolve any missing/home project attribution
+// before ApplyParseSwitches can drop RoleFiles, then run the parse switches
+// and sub-agent filter.
 func applyReadSwitches(ss []model.Session) []model.Session {
+	ss = ApplyHeadlessSwitch(ss)
 	for i := range ss {
 		resolveFallbackProject(&ss[i])
 		resolveSessionRemote(&ss[i])

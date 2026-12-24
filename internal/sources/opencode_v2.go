@@ -46,6 +46,8 @@ type opencodeSchema struct {
 	sessionPartPopulated bool   // session_part holds at least one row
 	sessionPartSessionID bool   // session_part carries session_id
 	sessionPartStamped   bool   // session_part carries time_updated
+	hasTimeViewed        bool   // session_v2 carries time_viewed (null on headless `opencode run`)
+	hasLegacySession     bool   // store still has the 1.x `session` table (frozen or live)
 	sessionTable         string // session_v2 on a 2.0 store, session before it
 	// legacy is a 2.0 store that still holds 1.x sessions in session,
 	// message and part, read beside the 2.0 ones.
@@ -101,6 +103,7 @@ func readOpencodeSchema(db string) opencodeSchema {
 		` union all select 'part.'||name from pragma_table_info('part') where name in ('time_updated','session_id','id')`+
 		` union all select 'session_message.time_updated' from pragma_table_info('session_message') where name='time_updated'`+
 		` union all select 'session_part.'||name from pragma_table_info('session_part') where name in ('time_updated','session_id','id')`+
+		` union all select 'session_v2.time_viewed' from pragma_table_info('session_v2') where name='time_viewed'`+
 		`)`)
 	if err != nil {
 		return out
@@ -112,6 +115,8 @@ func readOpencodeSchema(db string) opencodeSchema {
 	out.hasSessionPart = have["session_part"]
 	out.sessionPartSessionID = have["session_part.session_id"]
 	out.sessionPartStamped = have["session_part.time_updated"]
+	out.hasTimeViewed = have["session_v2.time_viewed"]
+	out.hasLegacySession = have["session"]
 	for _, name := range []string{"session", "session_v2", "session_message", "message", "part", "session_part"} {
 		if !have[name] {
 			continue
@@ -321,10 +326,19 @@ func opencodeV2Query(sessionTable, where string, limit int, only string, schema 
 		// automatic covering index over parts when joining to session_v2.
 		join = `from parts p cross join ` + sessionTable + ` s on s.id=p.sid where 1=1`
 	}
+	unviewedCol := ""
+	if sc.hasTimeViewed && sessionTable == "session_v2" {
+		legacyGuard := ""
+		if sc.hasLegacySession {
+			legacyGuard = " and not exists (select 1 from session ls where ls.id=s.id)"
+		}
+		unviewedCol = `'unviewed',case when s.time_viewed is null` + legacyGuard + ` then 1 end,`
+	}
 	return opencodeV2Parts(sc, only, strings.Contains(where, "p.data")) +
 		`select json_object(` +
 		`'id',cast(s.id as text),'directory',cast(s.directory as text),` +
 		`'time_created',s.time_created,'time_updated',s.time_updated,` +
+		unviewedCol +
 		`'mid',cast(p.mid as text),` +
 		`'role',case p.role when 'assistant' then 'assistant' else 'user' end,` +
 		`'agent',p.agent,` +
@@ -353,7 +367,7 @@ func opencodeV2Query(sessionTable, where string, limit int, only string, schema 
 }
 
 // opencodeV2SinceSet is the query of those session ids on its own.
-func opencodeV2SinceSet(db string, t time.Time) string {
+func opencodeV2SinceSet(harness, db string, t time.Time) string {
 	touched := opencodeV2Touched(db, t)
 	sc := opencodeSchemaOf(db)
 	if !sc.turnsStamped {
@@ -376,7 +390,11 @@ func opencodeV2SinceSet(db string, t time.Time) string {
 			}
 		}
 	}
-	return opencodeTouchedSet(opencodeSessionTable(db), t, touched)
+	var viewedSince time.Time
+	if harness == "opencode" && sc.hasTimeViewed && sc.sessionTable == "session_v2" {
+		viewedSince = t
+	}
+	return opencodeTouchedSet(sc.sessionTable, t, touched, viewedSince)
 }
 
 // opencodeV2Touched names the sessions with a session_message row stamped

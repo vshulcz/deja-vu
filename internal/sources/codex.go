@@ -433,13 +433,15 @@ func parseCodexRolloutPath(path string, offset int64, id, project, harness strin
 	var seedLastTokens int64
 	if offset > 0 {
 		var seedBranch string
-		if id, cwd, payload, at := codexRolloutHead(path); id != "" {
-			s.ID, headID = id, id
+		if id, cwd, payload, at := codexRolloutHead(path); payload != nil {
+			if id != "" {
+				s.ID, headID = id, id
+			}
 			// The read from the start touches the meta line's time too. A
 			// rollout first read with nothing but its meta held no session,
 			// so its start would come from the tail alone.
 			s.Touch(at)
-			s.Kind, s.Parent = codexLineage(payload)
+			s.Kind, s.Parent = codexLineage(s.Harness, payload)
 			seedProvider, _ = payload["model_provider"].(string)
 			seedBranch = codexGitBranch(payload)
 			if cwd != "" {
@@ -1047,7 +1049,7 @@ func codexApplySessionMeta(s *model.Session, payload map[string]any, cwd, modelP
 		*cwd = c
 		s.Project = projectName(c)
 	}
-	s.Kind, s.Parent = codexLineage(payload)
+	s.Kind, s.Parent = codexLineage(s.Harness, payload)
 	if prov, _ := payload["model_provider"].(string); prov != "" {
 		*modelProvider = prov
 		s.SetModel(prov, "")
@@ -1806,7 +1808,7 @@ func codexRolloutHead(path string) (id, cwd string, payload map[string]any, at t
 // the edge to leave a live session's sub-agents out of it (#4547). A fork's
 // names the thread it was forked from, as forked_from_id, and a fork is not
 // told about its own source as if it were earlier work (#4549).
-func codexLineage(payload map[string]any) (kind, parent string) {
+func codexLineage(harness string, payload map[string]any) (kind, parent string) {
 	src, _ := payload["source"].(map[string]any)
 	sub, _ := src["subagent"].(map[string]any)
 	spawn, _ := sub["thread_spawn"].(map[string]any)
@@ -1822,6 +1824,11 @@ func codexLineage(payload map[string]any) (kind, parent string) {
 	}
 	if p, _ := payload["forked_from_id"].(string); p != "" {
 		return "fork", p
+	}
+	if harness == "codex" {
+		if srcStr, _ := payload["source"].(string); srcStr == "exec" {
+			return model.KindHeadless, ""
+		}
 	}
 	return "", ""
 }

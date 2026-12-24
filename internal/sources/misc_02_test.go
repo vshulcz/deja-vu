@@ -1959,6 +1959,7 @@ func hermeticEnv(t *testing.T) string {
 	t.Setenv("DEJA_CURSOR_CLI_ROOT", filepath.Join(tmp, "cursor-cli"))
 	t.Setenv("DEJA_ANTIGRAVITY_ROOT", filepath.Join(tmp, "antigravity"))
 	t.Setenv("DEJA_INCLUDE_SUBAGENTS", "")
+	t.Setenv("DEJA_INCLUDE_HEADLESS", "")
 	t.Setenv("DEJA_GROK_ROOT", filepath.Join(tmp, "grok"))
 	return tmp
 }

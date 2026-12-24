@@ -55,6 +55,7 @@ const (
 	KindSidechain    = "sidechain"
 	KindSubagentFork = "subagent_fork"
 	KindFork         = "fork"
+	KindHeadless     = "headless"
 )
 
 // IsWorkRole reports whether a message role records what an agent did rather
@@ -414,6 +415,12 @@ func (s *Session) IsSpawned() bool {
 	return SpawnedKind(s.Kind)
 }
 
+// IsHeadless reports whether the session was started non-interactively (e.g.
+// via a print/exec/SDK invocation rather than an interactive prompt).
+func (s *Session) IsHeadless() bool {
+	return HeadlessKind(s.Kind)
+}
+
 // InParentFile reports whether the session is a sub-agent run kept inside its
 // parent session's own transcript file (#5216).
 func (s *Session) InParentFile() bool {
@@ -511,6 +518,18 @@ func SpawnedKind(kind string) bool {
 		return true
 	}
 	return false
+}
+
+// HeadlessKind reports whether a session's kind marks a non-interactive run
+// (such as codex exec, claude -p/SDK, opencode run, or antigravity --print).
+func HeadlessKind(kind string) bool {
+	return kind == KindHeadless
+}
+
+// LineageKind reports whether kind marks a non-top-level lineage relationship
+// (subagent, sidechain, fork, cron, etc.) as opposed to interactive or headless.
+func LineageKind(kind string) bool {
+	return kind != "" && !HeadlessKind(kind)
 }
 
 // InParentFile reports whether a session is a sub-agent run its harness keeps

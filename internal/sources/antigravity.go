@@ -490,7 +490,92 @@ func parseAntigravityWithOffset(path string, offset int64, scan func(func(map[st
 		return nil, err
 	}
 	antigravityResolveProject(&s, path, cwd, subWorkspace, parent, offset > 0)
+	antigravityMarkHeadless(&s, path)
 	return []model.Session{s}, err
+}
+
+// antigravityMarkHeadless marks CLI conversations omitted from sibling
+// history.jsonl (such as `agy --print`) as KindHeadless when they fall within
+// history.jsonl's timestamp window. Spawned subagents keep their Kind, and
+// transcripts outside a standard `<root>/brain/<id>/.system_generated/logs/`
+// tree do not consult unrelated ancestor files.
+func antigravityMarkHeadless(s *model.Session, path string) {
+	if s.Kind != "" {
+		return
+	}
+	brainDir := filepath.Dir(filepath.Dir(filepath.Dir(filepath.Dir(path))))
+	if filepath.Base(brainDir) != "brain" {
+		return
+	}
+	root := filepath.Dir(brainDir)
+	ids, minTime, ok := antigravityHistoryWindow(root)
+	if !ok {
+		return
+	}
+	if !s.Started.IsZero() && !s.Started.Before(minTime) && !ids[s.ID] {
+		s.Kind = model.KindHeadless
+	}
+}
+
+type antigravityHistoryCacheEntry struct {
+	stamp   fileStamp
+	ids     map[string]bool
+	minTime time.Time
+	ok      bool
+}
+
+var (
+	antigravityHistoryMu    sync.Mutex
+	antigravityHistoryCache = map[string]antigravityHistoryCacheEntry{}
+)
+
+// antigravityHistoryWindow reads the CLI store's sibling history.jsonl, which
+// Antigravity writes for interactive TUI turns and omits on headless `--print`
+// runs. It returns the set of interactive conversation IDs and the earliest
+// timestamp recorded in the file; ok is false when history.jsonl is absent
+// (such as Desktop IDE stores), empty, or carries no timestamped entries, so
+// sessions outside the file's coverage are never misclassified as headless.
+func antigravityHistoryWindow(root string) (map[string]bool, time.Time, bool) {
+	histPath := filepath.Join(root, "history.jsonl")
+	stamp, ok := statFileStamp(histPath)
+	if !ok || stamp.size == 0 {
+		return nil, time.Time{}, false
+	}
+	antigravityHistoryMu.Lock()
+	if e, hit := antigravityHistoryCache[histPath]; hit && e.stamp == stamp {
+		antigravityHistoryMu.Unlock()
+		return e.ids, e.minTime, e.ok
+	}
+	antigravityHistoryMu.Unlock()
+	ids := map[string]bool{}
+	var minTime time.Time
+	if scanJSONLBytes(histPath, 0, func(line []byte) {
+		if !bytes.Contains(line, []byte(`"conversationId"`)) {
+			return
+		}
+		var rec struct {
+			ConversationID string `json:"conversationId"`
+			Timestamp      any    `json:"timestamp"`
+		}
+		if json.Unmarshal(line, &rec) == nil && rec.ConversationID != "" {
+			ids[rec.ConversationID] = true
+			if ts := parseTimeAny(rec.Timestamp); !ts.IsZero() && (minTime.IsZero() || ts.Before(minTime)) {
+				minTime = ts
+			}
+		}
+	}) != nil {
+		return nil, time.Time{}, false
+	}
+	valid := len(ids) > 0 && !minTime.IsZero()
+	antigravityHistoryMu.Lock()
+	antigravityHistoryCache[histPath] = antigravityHistoryCacheEntry{
+		stamp:   stamp,
+		ids:     ids,
+		minTime: minTime,
+		ok:      valid,
+	}
+	antigravityHistoryMu.Unlock()
+	return ids, minTime, valid
 }
 
 // antigravityResumes reports whether the tail from offset can be appended
