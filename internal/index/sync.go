@@ -480,6 +480,7 @@ func mergeCappedU64(a, b []uint64, limit int) []uint64 {
 }
 
 func appendImportedRecords(dir string, m *Manifest, recsByKey map[string][]Record, metas map[string]SessionMeta) error {
+	markTail(dir, *m)
 	rf, err := openIndexFileWrite(filepath.Join(dir, "records.bin"), os.O_CREATE|os.O_WRONLY|os.O_APPEND)
 	if err != nil {
 		return err
@@ -603,6 +604,9 @@ func appendImportedRecords(dir string, m *Manifest, recsByKey map[string][]Recor
 	}
 	m.BuiltAt = time.Now()
 	m.bucketsLeaving = staleCount(stale)
+	if err := unmarkTail(dir); err != nil {
+		return err
+	}
 	if err := writeManifest(dir, *m); err != nil {
 		return err
 	}

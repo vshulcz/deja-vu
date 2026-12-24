@@ -67,6 +67,7 @@ func appendPrepared(dir, harness, scope string, old Manifest, files, changed map
 	merged.Store(0)
 	lastIngestFiles.Store(int64(len(changed)))
 	readThisPass(changed)
+	markTail(dir, old)
 	// Deliberately not parsedThisPass: this path reads the appended tail, not
 	// the file, so what it finds adds to the file's count instead of replacing
 	// it. Marking the file re-read dropped every bad line in the part already
@@ -251,6 +252,9 @@ func appendPrepared(dir, harness, scope string, old Manifest, files, changed map
 	// A pass that recorded files is past a first build's early slice; what
 	// is still missing is what the next walk finds unread.
 	m.PartialOf = 0
+	if err := unmarkTail(dir); err != nil {
+		return filesTouched, messages, unreadable, err
+	}
 	if err := writeManifest(dir, m); err != nil {
 		return filesTouched, messages, unreadable, err
 	}
