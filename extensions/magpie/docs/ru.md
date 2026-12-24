@@ -40,7 +40,8 @@ curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh | s
 
 | Параметр | По умолчанию | Описание |
 |---|---|---|
-| `requestTimeoutMs` | `800` | Таймаут вызова `deja` (`50`–`5000` мс) |
+| `gatewayTimeoutMs` | `2000` | Таймаут хука самого шлюза Magpie (`100`–`30000` мс). Хук держит `requestTimeoutMs` строго внутри этого бюджета, чтобы шлюз не прерывал его с ошибкой "gateway request hook failed or timed out". |
+| `requestTimeoutMs` | `800` | Таймаут вызова `deja` (`50`–`5000` мс, ограничен `gatewayTimeoutMs` − `150`) |
 | `maxBytes` | `4000` | Максимальный размер вставки (`256`–`32768` байт) |
 | `recallRemote` | `false` | Разрешить поиск для удалённых запросов |
 | `allowUnscoped` | `false` | Разрешить поиск без `ctx.cwd` |
@@ -64,4 +65,4 @@ curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh | s
 
 Часть [deja-vu](https://github.com/vshulcz/deja-vu). Лицензия MIT.
 
-<!-- source-sha256: bedaf291d030610f -->
+<!-- source-sha256: 1ae94794a758798b -->

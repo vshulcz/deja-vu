@@ -40,7 +40,8 @@ curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh | s
 
 | オプション | 既定値 | 説明 |
 |---|---|---|
-| `requestTimeoutMs` | `800` | `deja` 呼び出しのタイムアウト（`50`–`5000` ms） |
+| `gatewayTimeoutMs` | `2000` | Magpie ゲートウェイ側の hook タイムアウト（`100`–`30000` ms）。`requestTimeoutMs` をこの予算内に収め、「gateway request hook failed or timed out」による中断を防ぎます |
+| `requestTimeoutMs` | `800` | `deja` 呼び出しのタイムアウト（`50`–`5000` ms、`gatewayTimeoutMs` − `150` 以下に制限） |
 | `maxBytes` | `4000` | 注入するコンテキストの上限サイズ（`256`–`32768` bytes） |
 | `recallRemote` | `false` | ローカル起点以外のリクエストでも記憶を呼び出すか |
 | `allowUnscoped` | `false` | `ctx.cwd` 不在時に全体検索を許可するか |
@@ -64,4 +65,4 @@ curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh | s
 
 [deja-vu](https://github.com/vshulcz/deja-vu) の一部です。MIT。
 
-<!-- source-sha256: bedaf291d030610f -->
+<!-- source-sha256: 1ae94794a758798b -->
