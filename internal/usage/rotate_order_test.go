@@ -80,8 +80,8 @@ func TestFallbackRotationKeepsAppendOrder(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			var got []int
-			for _, line := range strings.Split(strings.TrimSpace(string(b)), "\n") {
+			got := make([]int, 0, len(c.want))
+			for line := range strings.SplitSeq(strings.TrimSpace(string(b)), "\n") {
 				var e Event
 				if err := json.Unmarshal([]byte(line), &e); err != nil {
 					t.Fatal(err)
