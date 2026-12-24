@@ -558,9 +558,6 @@ func (io *ConfigIO) prepareNextBytes(path string, old, next []byte) ([]byte, boo
 
 func (io *ConfigIO) resolveSymlinkTarget(path string) (string, error) {
 	if resolved, rerr := filepath.EvalSymlinks(path); rerr == nil && resolved != path {
-		if io != nil && io.RememberSnapshot != nil {
-			io.RememberSnapshot(path + ".bak")
-		}
 		io.NoteCreatedDirs(filepath.Dir(resolved))
 		if err := os.MkdirAll(filepath.Dir(resolved), 0o755); err != nil {
 			return "", err
@@ -619,11 +616,12 @@ func (io *ConfigIO) WriteIfChanged(path string, old, next []byte) (string, error
 		return "", err
 	}
 	path = resolved
-	if _, err := io.BackupOnceUnlessCreated(path); err != nil {
+	took, err := io.BackupOnceUnlessCreated(path)
+	if err != nil {
 		return "", err
 	}
-	if removing {
-		defer func() { io.DropOwnBackup(path) }()
+	if took && path != given && io != nil && io.RememberSnapshot != nil {
+		io.RememberSnapshot(given + ".bak")
 	}
 	tmp, terr := os.CreateTemp(filepath.Dir(path), ".deja-tmp-")
 	if terr != nil {
@@ -670,6 +668,9 @@ func (io *ConfigIO) WriteIfChanged(path string, old, next []byte) (string, error
 		}
 		if io.NoteRunWrite != nil {
 			io.NoteRunWrite(given, next)
+		}
+		if removing && io.SnapshotTaken != nil && (io.SnapshotTaken(path) || io.SnapshotTaken(given)) {
+			io.DropOwnBackup(path)
 		}
 	}
 	if len(old) == 0 {

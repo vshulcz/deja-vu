@@ -84,7 +84,7 @@ func DropRetiredSkillFile(path, cliSkillName string, io *ConfigIO) error {
 	if !bytes.Contains(b, []byte("\nname: deja-history\n")) {
 		return nil
 	}
-	if err := os.Remove(retired); err != nil {
+	if err := io.removeFile(retired); err != nil {
 		return err
 	}
 	io.PruneCreatedDir(filepath.Dir(retired))

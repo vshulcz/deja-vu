@@ -679,3 +679,470 @@ func TestCoverageBoostJSONCAndTOML(t *testing.T) {
 		t.Fatalf("UnquoteTOMLKey bare=%q", u)
 	}
 }
+
+func TestWriteIfChangedSymlinkBackupOwnership(t *testing.T) {
+	dir := t.TempDir()
+	realDir := filepath.Join(dir, "real")
+	linkDir := filepath.Join(dir, "link")
+	if err := os.MkdirAll(realDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(realDir, linkDir); err != nil {
+		t.Fatal(err)
+	}
+	realCfg := filepath.Join(realDir, "mcp.json")
+	linkCfg := filepath.Join(linkDir, "mcp.json")
+
+	// Existing user .bak mentioning deja must not be remembered or dropped.
+	old := []byte(`{"mcpServers":{"deja":{"command":"/bin/deja","args":["mcp"]}}}` + "\n")
+	next := []byte(`{"mcpServers":{}}` + "\n")
+	if err := os.WriteFile(realCfg, old, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	resolvedCfg, err := filepath.EvalSymlinks(linkCfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(realCfg+".bak", old, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	snaps := map[string]bool{}
+	io := &wiring.ConfigIO{
+		Removing:         true,
+		RememberSnapshot: func(bak string) { snaps[bak] = true },
+		SnapshotTaken:    func(p string) bool { return snaps[p+".bak"] },
+		MentionsDeja:     func(b []byte) bool { return bytes.Contains(b, []byte("deja")) },
+	}
+	if _, err := io.WriteIfChanged(linkCfg, old, next); err != nil {
+		t.Fatalf("WriteIfChanged existing bak: %v", err)
+	}
+	if snaps[linkCfg+".bak"] {
+		t.Fatalf("claimed pre-existing symlink backup: %v", snaps)
+	}
+	if _, err := os.Stat(realCfg + ".bak"); err != nil {
+		t.Fatalf("pre-existing user backup was dropped: %v", err)
+	}
+
+	// Fresh backup through symlink: remembered under given+".bak", kept on
+	// ChangedSinceRead failure, dropped after Publish succeeds.
+	if err := os.Remove(realCfg + ".bak"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(realCfg, old, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	snaps = map[string]bool{}
+	io.ChangedSinceRead = func(string, []byte) error { return errors.New("stale") }
+	if _, err := io.WriteIfChanged(linkCfg, old, next); err == nil {
+		t.Fatal("expected stale read error")
+	}
+	if !snaps[linkCfg+".bak"] || !snaps[resolvedCfg+".bak"] {
+		t.Fatalf("expected both symlink and resolved backups remembered, got %v", snaps)
+	}
+	if _, err := os.Stat(realCfg + ".bak"); err != nil {
+		t.Fatalf("backup dropped even though publish did not run: %v", err)
+	}
+	io.ChangedSinceRead = nil
+	if _, err := io.WriteIfChanged(linkCfg, old, next); err != nil {
+		t.Fatalf("WriteIfChanged publish: %v", err)
+	}
+	if _, err := os.Stat(realCfg + ".bak"); !os.IsNotExist(err) {
+		t.Fatalf("expected deja-owned backup to be dropped after publish, err=%v", err)
+	}
+
+	// DropRetiredSkillFile must route removal through io.RemoveFile.
+	retired := filepath.Join(dir, "skills", "old-deja", "SKILL.md")
+	curSkill := filepath.Join(dir, "skills", "deja-history", "SKILL.md")
+	if err := os.MkdirAll(filepath.Dir(retired), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(retired, []byte("---\nname: deja-history\n---\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	removed := ""
+	hookIO := &wiring.ConfigIO{RemoveFile: func(p string) error { removed = p; return nil }}
+	if err := wiring.DropRetiredSkillFile(curSkill, "old-deja", hookIO); err != nil {
+		t.Fatalf("DropRetiredSkillFile: %v", err)
+	}
+	if removed != retired {
+		t.Fatalf("RemoveFile got %q, want %q", removed, retired)
+	}
+
+	// RunJSONSpec passes wres.Entry to ReplacedNote when present.
+	specPath := filepath.Join(dir, "spec.json")
+	var gotEntry any
+	ops := &harness.Ops{
+		ReadFile:  io.ReadConfig,
+		WriteFile: func(p string, o, n []byte) (string, error) { return (&wiring.ConfigIO{}).WriteIfChanged(p, o, n) },
+	}
+	spec := &harness.JSONMCPSpec{
+		HarnessName: "test",
+		Path:        specPath,
+		BlockKey:    "mcpServers",
+		Entry:       map[string]any{"command": "/bin/deja", "args": []string{"mcp"}},
+		Ops:         ops,
+	}
+	if _, err := wiring.RunJSONSpec(spec, false, false, wiring.JSONMCPRunnerHooks{
+		ReplacedNote: func(_, entry any) string { gotEntry = entry; return "" },
+	}); err != nil {
+		t.Fatalf("RunJSONSpec: %v", err)
+	}
+	if gotEntry == nil {
+		t.Fatal("expected ReplacedNote to receive entry")
+	}
+}
+
+func TestConfigIOAndJSONMCPEdgeCoverage(t *testing.T) {
+	// Line endings, BOM, and structurally empty helpers.
+	mixed := []byte("a\r\nb\nc")
+	if got := wiring.MatchLineEndings(mixed, []byte("x\ny")); string(got) != "x\ny" {
+		t.Fatalf("mixed MatchLineEndings=%q", got)
+	}
+	if got := wiring.MatchByteOrderMark([]byte("plain"), []byte("x")); string(got) != "x" {
+		t.Fatalf("plain MatchByteOrderMark=%q", got)
+	}
+	if got := wiring.MatchByteOrderMark(wiring.UTF8BOM, append([]byte(nil), wiring.UTF8BOM...)); !bytes.Equal(got, wiring.UTF8BOM) {
+		t.Fatalf("idempotent MatchByteOrderMark=%q", got)
+	}
+	if wiring.StructurallyEmptyConfig([]byte(`{"mcpServers":{"x":{}}}`)) {
+		t.Fatal("non-empty config should not be structurally empty")
+	}
+	if m, ok, err := wiring.MCPBlock(map[string]any{"mcp": nil}, "mcp", ""); err != nil || ok || m != nil {
+		t.Fatalf("nil MCPBlock=(%v,%v,%v)", m, ok, err)
+	}
+	if _, ok, err := wiring.MCPBlock(map[string]any{"mcp": map[string]any{"a": 1}}, "mcp", "p.json"); err != nil || !ok {
+		t.Fatalf("valid MCPBlock=(%v,%v)", ok, err)
+	}
+
+	dir := t.TempDir()
+	missingDeep := filepath.Join(dir, "a", "b", "c")
+	if got := wiring.FirstDirThatTakesAWrite(missingDeep); got != dir {
+		t.Fatalf("FirstDirThatTakesAWrite=%q, want %q", got, dir)
+	}
+	if err := wiring.ConfigCreatableFor(filepath.Join(missingDeep, "cfg.json"), true); err != nil {
+		t.Fatalf("dryRun ConfigCreatableFor=%v", err)
+	}
+	existing := filepath.Join(dir, "ok.json")
+	if err := os.WriteFile(existing, []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := wiring.ConfigWritable(existing); err != nil {
+		t.Fatalf("ConfigWritable existing=%v", err)
+	}
+	if err := wiring.ConfigCreatableFor(filepath.Join(existing, "child.json"), false); err == nil {
+		t.Fatal("expected ENOTDIR for file parent")
+	}
+	ro := filepath.Join(dir, "ro.json")
+	if err := os.WriteFile(ro, []byte("{}"), 0o400); err != nil {
+		t.Fatal(err)
+	}
+	if os.Geteuid() != 0 {
+		if err := wiring.ConfigWritable(ro); !errors.Is(err, fs.ErrPermission) {
+			t.Fatalf("ConfigWritable ro=%v, want ErrPermission", err)
+		}
+	}
+
+	// ReadConfig error path and BackupOnceUnlessCreated symlink match.
+	readErrIO := &wiring.ConfigIO{ReadFileBytes: func(string) ([]byte, error) { return nil, errors.New("boom") }}
+	if _, err := readErrIO.ReadConfig(existing); err == nil {
+		t.Fatal("expected ReadConfig error")
+	}
+	symTarget := filepath.Join(dir, "target.json")
+	symLink := filepath.Join(dir, "sub", "target.json")
+	if err := os.MkdirAll(filepath.Dir(symLink), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(symTarget, []byte(`{"a":1}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(symTarget, symLink); err != nil {
+		t.Fatal(err)
+	}
+	resolvedTarget, evalErr := filepath.EvalSymlinks(symTarget)
+	if evalErr != nil {
+		t.Fatal(evalErr)
+	}
+	symIO := &wiring.ConfigIO{CreatedFiles: func() []string { return []string{symLink} }}
+	if took, err := symIO.BackupOnceUnlessCreated(resolvedTarget); err != nil || took {
+		t.Fatalf("BackupOnceUnlessCreated symlink=(%v,%v)", took, err)
+	}
+	customIO := &wiring.ConfigIO{
+		CreatedFiles: func() []string { return []string{symLink} },
+		EvalSymlinks: func(string) (string, error) { return symTarget, nil },
+	}
+	if took, err := customIO.BackupOnceUnlessCreated(symTarget); err != nil || took {
+		t.Fatalf("BackupOnceUnlessCreated custom=(%v,%v)", took, err)
+	}
+
+	// PruneGuidanceDirs on non-deja-history dir and DryRun/YAMLWriteBreaks in WriteIfChanged.
+	plain := filepath.Join(dir, "plain", "cfg.json")
+	if err := os.MkdirAll(filepath.Dir(plain), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	created := map[string]bool{filepath.Dir(plain): true}
+	pruneIO := &wiring.ConfigIO{DirWiringCreated: func(d string) bool { return created[d] }}
+	pruneIO.PruneGuidanceDirs(plain)
+	if _, err := os.Stat(filepath.Dir(plain)); !os.IsNotExist(err) {
+		t.Fatalf("expected plain dir pruned, err=%v", err)
+	}
+	var recorded string
+	dryIO := &wiring.ConfigIO{DryRun: true, RecordStep: func(a, _ string) { recorded = a }}
+	if act, err := dryIO.WriteIfChanged(existing, []byte("{}"), []byte("{}")); err != nil || act != "unchanged" || recorded != "unchanged" {
+		t.Fatalf("dryRun unchanged=(%q,%v,%q)", act, err, recorded)
+	}
+	yamlIO := &wiring.ConfigIO{YAMLWriteBreaks: func(string, []byte, []byte) error { return errors.New("bad yaml") }}
+	if _, err := yamlIO.WriteIfChanged(existing, []byte("{}"), []byte("[]")); err == nil {
+		t.Fatal("expected YAMLWriteBreaks error")
+	}
+
+	// WriteIfChanged BOM preservation and removal of non-existent file.
+	bomPath := filepath.Join(dir, "bom.json")
+	bomOld := append(append([]byte(nil), wiring.UTF8BOM...), []byte(`{"a":1}`)...)
+	if err := os.WriteFile(bomPath, bomOld, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := (&wiring.ConfigIO{}).WriteIfChanged(bomPath, []byte(`{"a":1}`), []byte(`{"a":2}`)); err != nil {
+		t.Fatalf("bom WriteIfChanged=%v", err)
+	}
+	if b, _ := os.ReadFile(bomPath); !bytes.HasPrefix(b, wiring.UTF8BOM) {
+		t.Fatalf("expected UTF-8 BOM preserved, got %q", b)
+	}
+	if act, err := (&wiring.ConfigIO{Removing: true}).WriteIfChanged(filepath.Join(dir, "nope.json"), []byte(`{"a":1}`), nil); err != nil || act != "unchanged" {
+		t.Fatalf("remove nonexistent=(%q,%v)", act, err)
+	}
+
+	// JSON MCP helpers edge cases.
+	isDeja := func(s string) bool { return filepath.Base(s) == "deja" }
+	if k := wiring.DejaEntryKey(map[string]any{"custom": map[string]any{"command": "deja", "args": []any{"mcp"}}}, isDeja); k != "custom" {
+		t.Fatalf("DejaEntryKey=%q", k)
+	}
+	if q := wiring.QuotedList([]string{"a", "b", "c", "d"}, 2); q != `"a", "b", and 2 more` {
+		t.Fatalf("QuotedList=%q", q)
+	}
+	if wiring.QuotedList(nil, 2) != "" {
+		t.Fatal("QuotedList nil should be empty")
+	}
+	if note := wiring.WithOtherDejaNames("", []string{"alt"}); !strings.Contains(note, "alt") {
+		t.Fatalf("WithOtherDejaNames empty base=%q", note)
+	}
+	if note := wiring.WithOtherDejaNames("base", []string{"alt"}); !strings.HasPrefix(note, "base; ") {
+		t.Fatalf("WithOtherDejaNames joined=%q", note)
+	}
+	if note := wiring.WithOtherDejaNames("base", nil); note != "base" {
+		t.Fatalf("WithOtherDejaNames no others=%q", note)
+	}
+	if note := wiring.WithOtherDejaEntries("base", map[string]any{"deja": map[string]any{}, "alt": map[string]any{"command": "deja", "args": []any{"mcp"}}}, "deja", isDeja); !strings.Contains(note, "alt") {
+		t.Fatalf("WithOtherDejaEntries=%q", note)
+	}
+	if got := wiring.EntryCommandName(map[string]any{"command": "deja"}); got != "deja" {
+		t.Fatalf("EntryCommandName string=%q", got)
+	}
+	if got := wiring.EntryCommandName(map[string]any{"command": []any{"/bin/deja"}}); got != "/bin/deja" {
+		t.Fatalf("EntryCommandName slice=%q", got)
+	}
+	if wiring.EntryCommandName(nil) != "" {
+		t.Fatal("EntryCommandName nil should be empty")
+	}
+	if wiring.NaturalList([]string{"a", "b", "c"}) != "a, b, and c" {
+		t.Fatal("NaturalList 3 items failed")
+	}
+	if !wiring.EntrySwitchedOff(map[string]any{"disabled": true}) {
+		t.Fatal("EntrySwitchedOff disabled=true failed")
+	}
+	if _, err := wiring.ParseConfigRoot("bad.json", []byte("{"), nil, nil); err == nil {
+		t.Fatal("ParseConfigRoot should fail on invalid JSON")
+	}
+	if _, err := wiring.ParseConfigRoot("null.json", []byte("null"), nil, nil); err == nil {
+		t.Fatal("ParseConfigRoot should fail on null JSON")
+	}
+
+	// SameEntry, ReplacedEntryNote, DejaEntryKey, LeftNamedDejaEntriesNote, PortablePathCommand, EntrySwitchedOffFor.
+	if wiring.SameEntry(make(chan int), map[string]any{}) || wiring.SameEntry(map[string]any{}, make(chan int)) {
+		t.Fatal("SameEntry should return false on unmarshalable values")
+	}
+	if wiring.ReplacedEntryNote(nil, map[string]any{"command": "deja"}, nil, nil) != "" {
+		t.Fatal("ReplacedEntryNote nil prev should be empty")
+	}
+	if got := wiring.ReplacedEntryNote(map[string]any{}, map[string]any{"command": "deja"}, nil, nil); !strings.Contains(got, "already here") {
+		t.Fatalf("ReplacedEntryNote empty prev=%q", got)
+	}
+	if got := wiring.ReplacedEntryNote(
+		map[string]any{"command": "/old/deja"},
+		map[string]any{"command": "/new/deja"},
+		func(_, _ string) bool { return true },
+		nil,
+	); got != "" {
+		t.Fatalf("ReplacedEntryNote sameDeja=%q", got)
+	}
+	if got := wiring.ReplacedEntryNote(
+		map[string]any{"command": "/old/deja"},
+		map[string]any{"command": "/new/deja"},
+		nil,
+		func(s string, _ int) string { return "safe:" + s },
+	); !strings.Contains(got, "safe:/old/deja") {
+		t.Fatalf("ReplacedEntryNote safe=%q", got)
+	}
+	if k := wiring.DejaEntryKey(map[string]any{"deja": map[string]any{}}, isDeja); k != "deja" {
+		t.Fatalf("DejaEntryKey existing=%q", k)
+	}
+	if k := wiring.DejaEntryKey(map[string]any{"other": map[string]any{"command": "node"}}, isDeja); k != "deja" {
+		t.Fatalf("DejaEntryKey fallback=%q", k)
+	}
+	if note := wiring.LeftNamedDejaEntriesNote([]string{"alt"}); !strings.Contains(note, "also runs deja") {
+		t.Fatalf("LeftNamedDejaEntriesNote single=%q", note)
+	}
+	if wiring.PortablePathCommand(nil) || wiring.PortablePathCommand(map[string]any{"command": "node"}) {
+		t.Fatal("PortablePathCommand should reject nil and non-deja")
+	}
+	if !wiring.EntrySwitchedOffFor("claude", map[string]any{"disabled": true}) {
+		t.Fatal("EntrySwitchedOffFor disabled=true failed")
+	}
+	if wiring.EntrySwitchedOffFor("claude", map[string]any{"enabled": true}) {
+		t.Fatal("EntrySwitchedOffFor enabled=true should be false")
+	}
+
+	// ConfigIO SnapshotIfSameJSON, DryRun prune, ReadConfig RememberRead, BackupOnceUnlessCreated non-matching base.
+	var remembered bool
+	remIO := &wiring.ConfigIO{RememberRead: func(string, []byte, bool) { remembered = true }}
+	if _, err := remIO.ReadConfig(existing); err != nil || !remembered {
+		t.Fatalf("ReadConfig RememberRead err=%v remembered=%v", err, remembered)
+	}
+	baseIO := &wiring.ConfigIO{CreatedFiles: func() []string { return []string{filepath.Join(dir, "other.json")} }}
+	if took, err := baseIO.BackupOnceUnlessCreated(filepath.Join(dir, "missing.json")); err != nil || took {
+		t.Fatalf("BackupOnceUnlessCreated missing=(%v,%v)", took, err)
+	}
+	(&wiring.ConfigIO{DryRun: true}).PruneCreatedDir(dir)
+	(&wiring.ConfigIO{DryRun: true}).PruneGuidanceDirs(filepath.Join(dir, "deja-history", "SKILL.md"))
+	if got := (&wiring.ConfigIO{}).SnapshotIfSameJSON(existing, []byte("{}"), []byte("{}")); string(got) != "{}" {
+		t.Fatalf("SnapshotIfSameJSON equal=%q", got)
+	}
+	snapIO := &wiring.ConfigIO{
+		DecodeJSONCExact: wiring.DecodeJSONExact,
+		SnapshotTaken:    func(string) bool { return true },
+		JSONCommentText:  func(string) string { return "" },
+	}
+	if got := snapIO.SnapshotIfSameJSON(existing, []byte(`{"a":1}`), []byte(`{bad`)); string(got) != `{bad` {
+		t.Fatalf("SnapshotIfSameJSON invalid next=%q", got)
+	}
+	if got := snapIO.SnapshotIfSameJSON(existing, []byte(`{"a":1}`), []byte(`{"a": 1}`)); string(got) != `{"a": 1}` {
+		t.Fatalf("SnapshotIfSameJSON same semantic=%q", got)
+	}
+	snapPath := filepath.Join(dir, "snap.json")
+	if err := os.WriteFile(snapPath+".bak", []byte(`{"a":2}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := snapIO.SnapshotIfSameJSON(snapPath, []byte(`{"a":1}`), []byte(`{"a":3}`)); string(got) != `{"a":3}` {
+		t.Fatalf("SnapshotIfSameJSON differing bak=%q", got)
+	}
+	if err := os.WriteFile(snapPath+".bak", []byte(`{"a": 3}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := snapIO.SnapshotIfSameJSON(snapPath, []byte(`{"a":1}`), []byte(`{"a":3}`)); string(got) != `{"a": 3}` {
+		t.Fatalf("SnapshotIfSameJSON matching bak=%q", got)
+	}
+
+	// DropRetiredSkillFile guard branches.
+	if err := wiring.DropRetiredSkillFile(filepath.Join(dir, "other", "SKILL.md"), "old", nil); err != nil {
+		t.Fatalf("DropRetiredSkillFile non-deja-history=%v", err)
+	}
+	if err := wiring.DropRetiredSkillFile(filepath.Join(dir, "skills", "deja-history", "SKILL.md"), "absent", nil); err != nil {
+		t.Fatalf("DropRetiredSkillFile absent=%v", err)
+	}
+	mismatch := filepath.Join(dir, "skills", "other-name", "SKILL.md")
+	if err := os.MkdirAll(filepath.Dir(mismatch), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(mismatch, []byte("name: something-else\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := wiring.DropRetiredSkillFile(filepath.Join(dir, "skills", "deja-history", "SKILL.md"), "other-name", nil); err != nil {
+		t.Fatalf("DropRetiredSkillFile mismatch=%v", err)
+	}
+	failSkill := filepath.Join(dir, "skills", "fail-name", "SKILL.md")
+	if err := os.MkdirAll(filepath.Dir(failSkill), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(failSkill, []byte("---\nname: deja-history\n---\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := wiring.DropRetiredSkillFile(filepath.Join(dir, "skills", "deja-history", "SKILL.md"), "fail-name", &wiring.ConfigIO{
+		RemoveFile: func(string) error { return errors.New("rm fail") },
+	}); err == nil {
+		t.Fatal("DropRetiredSkillFile should propagate RemoveFile error")
+	}
+
+	// RunJSONSpec with pre-disabled entry covers PreservedDisabled + ReplacedNote branch.
+	disPath := filepath.Join(dir, "disabled.json")
+	if err := os.WriteFile(disPath, []byte(`{"mcpServers":{"deja":{"command":"/old/deja","args":["mcp"],"disabled":true}}}`+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	disOps := &harness.Ops{
+		ReadFile:  (&wiring.ConfigIO{}).ReadConfig,
+		WriteFile: func(p string, o, n []byte) (string, error) { return (&wiring.ConfigIO{}).WriteIfChanged(p, o, n) },
+	}
+	disRes, err := wiring.RunJSONSpec(&harness.JSONMCPSpec{
+		HarnessName: "test",
+		Path:        disPath,
+		BlockKey:    "mcpServers",
+		Entry:       map[string]any{"command": "/new/deja", "args": []string{"mcp"}},
+		Ops:         disOps,
+	}, false, false, wiring.JSONMCPRunnerHooks{
+		ReplacedNote: func(_, _ any) string { return "replaced" },
+	})
+	if err != nil || !strings.Contains(disRes.Note, "replaced") {
+		t.Fatalf("RunJSONSpec disabled res=%+v err=%v", disRes, err)
+	}
+
+	// JSONC, TOML, and WireRegisteredJSONMCP error/edge branches.
+	if out, ok := wiring.OpenInlineBlock([]string{`{"mcp": {"a": 1}`}, "mcp"); !ok || len(out) != 2 {
+		t.Fatalf("OpenInlineBlock open-ended=%v, %v", out, ok)
+	}
+	if _, ok := wiring.OpenInlineBlock([]string{`{"mcp": {"a": 1} // c`}, "mcp"); ok {
+		t.Fatal("OpenInlineBlock open-ended with comment should return false")
+	}
+	if out, ok := wiring.OpenInlineBlock([]string{`"mcp": {`}, "mcp"); !ok || len(out) != 1 {
+		t.Fatalf("OpenInlineBlock bare open=%v, %v", out, ok)
+	}
+	if got := wiring.MatchingBrace(`{"a":"\\\""}`, 0); got != 11 {
+		t.Fatalf("MatchingBrace escaped=%d", got)
+	}
+	if got := wiring.BraceOutsideString(`"\\{}"{`, '{'); got != 6 {
+		t.Fatalf("BraceOutsideString=%d", got)
+	}
+	if got := wiring.JSONCBraceDelta(`"\\{}"{}`); got != 0 {
+		t.Fatalf("JSONCBraceDelta=%d", got)
+	}
+	if p := wiring.TOMLKeyPath(`"a\"b".c`); len(p) != 2 || p[1] != "c" {
+		t.Fatalf("TOMLKeyPath escaped=%v", p)
+	}
+	if wiring.TOMLPathHasPrefix([]string{"a", "b"}, []string{"a", "c"}) {
+		t.Fatal("TOMLPathHasPrefix mismatch should be false")
+	}
+	codeLines := func(s string) []string { return strings.Split(s, "\n") }
+	stripComment := func(s string) string {
+		before, _, _ := strings.Cut(s, "#")
+		return strings.TrimSpace(before)
+	}
+	if err := wiring.TOMLInlineKey("[other]\nk = 1\n", "[mcp_servers.deja]", codeLines, stripComment); err != nil {
+		t.Fatalf("TOMLInlineKey unrelated=%v", err)
+	}
+	if _, ok := wiring.TOMLMCPHeader("[other.deja]", stripComment); ok {
+		t.Fatal("TOMLMCPHeader non-mcp_servers should be false")
+	}
+	if _, ok := wiring.TOMLMCPHeader("[mcp_servers.]", stripComment); ok {
+		t.Fatal("TOMLMCPHeader empty segment should be false")
+	}
+	if q := wiring.QuoteTOMLMCPKey(`"a.b"`); q != `"a.b"` {
+		t.Fatalf("QuoteTOMLMCPKey already quoted=%q", q)
+	}
+	if _, err := wiring.WireRegisteredJSONMCP(nil, "x", "", false, false, wiring.JSONMCPRunnerHooks{}); err == nil {
+		t.Fatal("expected error for nil registry")
+	}
+	emptyReg := harness.MustRegistry(harness.Descriptor{Name: "empty"})
+	if _, err := wiring.WireRegisteredJSONMCP(emptyReg, "missing", "", false, false, wiring.JSONMCPRunnerHooks{}); err == nil {
+		t.Fatal("expected error for unknown harness")
+	}
+	if _, err := wiring.WireRegisteredJSONMCP(emptyReg, "empty", "", false, false, wiring.JSONMCPRunnerHooks{}); err == nil {
+		t.Fatal("expected error for empty MCP specs")
+	}
+}

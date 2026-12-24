@@ -12,7 +12,7 @@ import (
 
 // removingWiring is set for the length of an uninstall run. Thirty-seven call
 // sites write configs through writeIfChanged, and on the uninstall path each
-// one computes "the file without deja in it" â€” which, for a file that does not
+// one computes "the file without deja in it" — which, for a file that does not
 // exist, is an empty config it then creates (#676). The flag is process-wide
 // because the command is: one run, one direction.
 var removingWiring bool
