@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"sort"
 	"strconv"
@@ -485,22 +486,52 @@ func runYAMLSectionSpec(spec *harness.YAMLSectionSpec, uninstall bool) (installR
 }
 
 func runJSONHooksSpec(spec *harness.JSONHooksSpec, uninstall bool) (installResult, error) {
-	if spec.Ops == nil {
+	cp := *spec
+	if cp.Ops == nil {
 		ops, _, _ := newCmdHarnessOps(false)
-		spec.Ops = ops
+		cp.Ops = ops
 	}
 	if uninstall {
-		ures, err := spec.Unwire()
+		ures, err := cp.Unwire()
 		if err != nil {
 			return installResult{}, err
 		}
-		return installResult{Path: spec.Path, Action: ures.Action, Note: ures.Note}, nil
+		return installResult{Path: cp.Path, Action: ures.Action, Note: ures.Note}, nil
 	}
-	wres, err := spec.Wire()
+	var kept, skipped []harness.JSONHookRule
+	for _, r := range spec.Rules {
+		if isHookEventSkipped(r.Event) {
+			skipped = append(skipped, r)
+		} else {
+			kept = append(kept, r)
+		}
+	}
+	if len(skipped) > 0 {
+		cp.Rules = kept
+		if cp.Mode != harness.JSONHooksFlatList {
+			retired := make(map[string]string, len(spec.Retired)+len(skipped))
+			maps.Copy(retired, spec.Retired)
+			for _, r := range skipped {
+				retired[r.Event] = ""
+			}
+			cp.Retired = retired
+		}
+		if len(cp.Rules) == 0 {
+			if !fileExists(cp.Path) {
+				return installResult{Path: cp.Path, Action: harness.ActionUnchanged}, nil
+			}
+			ures, err := cp.Unwire()
+			if err != nil {
+				return installResult{}, err
+			}
+			return installResult{Path: cp.Path, Action: ures.Action, Note: ures.Note}, nil
+		}
+	}
+	wres, err := cp.Wire()
 	if err != nil {
 		return installResult{}, err
 	}
-	return installResult{Path: spec.Path, Action: wres.Action, Note: wres.Note}, nil
+	return installResult{Path: cp.Path, Action: wres.Action, Note: wres.Note}, nil
 }
 
 func runFileAssetSpec(spec *harness.FileAssetSpec, uninstall bool) (installResult, error) {

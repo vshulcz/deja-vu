@@ -127,25 +127,34 @@ func grokHooksUpdate(exe string, uninstall bool) (path string, old, next []byte,
 	// inline. An empty matcher takes whatever source grok names next, and
 	// PreCompact drops its documented `manual|auto` for the same reason — every
 	// trigger it can name is a compaction, which is the one deja wants.
-	root = updateClaudeHook(root, "SessionStart", hookRun(exe, "hook-context"), "", false)
-	root = updateClaudeHook(root, "PreCompact", hookRun(exe, "hook-precompact"), "", false)
-	root = updateClaudeHook(root, "UserPromptSubmit", hookRun(exe, "hook-prompt"), "", false)
+	root = updateClaudeHook(root, "SessionStart", hookRun(exe, "hook-context"), "", isHookEventSkipped("SessionStart"))
+	root = updateClaudeHook(root, "PreCompact", hookRun(exe, "hook-precompact"), "", isHookEventSkipped("PreCompact"))
+	root = updateClaudeHook(root, "UserPromptSubmit", hookRun(exe, "hook-prompt"), "", isHookEventSkipped("UserPromptSubmit"))
 	// Grok maps the Claude names onto its own, so `Bash` here reaches
 	// run_terminal_command, `Read` read_file, `Write` write and `Agent`
 	// spawn_subagent. On 1.0.41 the context reaches the model too, as a
 	// system reminder after the tool's result, so the file line goes out at
 	// the read, the step before an edit, as well as at the edit.
-	root = updateClaudeHook(root, "PreToolUse", hookRun(exe, "hook-tool"), "Bash|Read|Edit|Write|MultiEdit|NotebookEdit|Task|Agent|ExitPlanMode", false)
+	root = updateClaudeHook(root, "PreToolUse", hookRun(exe, "hook-tool"), "Bash|Read|Edit|Write|MultiEdit|NotebookEdit|Task|Agent|ExitPlanMode", isHookEventSkipped("PreToolUse"))
 	// Grok fires PostToolUse for a run_terminal_command that exited non-zero
 	// and hands the hook's context to the model with the result, so a failure
 	// gets the earlier fix the way claude's does (#4499). PostToolUseFailure
 	// is not the failure event here: grok fires it when a tool fails to
 	// dispatch or an MCP tool errors, never for a command's exit code.
-	root = updateClaudeHook(root, "PostToolUse", hookRun(exe, "hook-tool-after"), "Bash", false)
+	root = updateClaudeHook(root, "PostToolUse", hookRun(exe, "hook-tool-after"), "Bash", isHookEventSkipped("PostToolUse"))
 	// The session is over, so its live stamp goes: the next session's MCP
 	// recall can answer with it now rather than twenty minutes from now. Grok
 	// bounds a SessionEnd hook at 1.5 s by default, which this fits in.
-	root = updateClaudeHook(root, "SessionEnd", hookRun(exe, "hook-session-end"), "", false)
+	root = updateClaudeHook(root, "SessionEnd", hookRun(exe, "hook-session-end"), "", isHookEventSkipped("SessionEnd"))
+	if h, _ := root["hooks"].(map[string]any); len(h) == 0 {
+		delete(root, "hooks")
+	}
+	if len(root) == 0 {
+		if len(bytes.TrimSpace(old)) == 0 {
+			return path, old, nil, false, nil
+		}
+		return path, old, nil, true, nil
+	}
 	next, err = marshalConfigLike(old, root)
 	if err != nil {
 		return path, old, nil, false, err

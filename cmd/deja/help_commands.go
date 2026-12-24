@@ -178,9 +178,9 @@ var helpEntries = []helpEntry{
 		examples: []string{"deja team init --remote https://git.example.internal/acme/deja-team.git", "deja team sync", "deja team search \"postgres lock\"", "deja team verify abcd1234"}},
 
 	{name: "install", group: groupSetup,
-		usage:    []string{"deja install <target>... | --all | --auto [--no-guidance] [--no-index] [--no-mcp] [--force] [--dry-run]"},
+		usage:    []string{"deja install <target>... | --all | --auto [--no-guidance] [--no-index] [--no-mcp] [--no-hook <event>] [--force] [--dry-run]"},
 		desc:     "wire recall, hooks and guidance into your agents",
-		more:     "--all wires MCP recall into every agent found on this machine; --auto adds the hooks and plugins each one takes; --no-mcp skips the MCP server entry. --dry-run lists proposed actions and paths without writing files or building the index.",
+		more:     "--all wires MCP recall into every agent found on this machine; --auto adds the hooks and plugins each one takes; --no-mcp skips the MCP server entry; --no-hook <event> skips a hook event (repeatable). --dry-run lists proposed actions and paths without writing files or building the index.",
 		examples: []string{"deja install --auto", "deja install claude-code codex"}},
 	{name: "uninstall", group: groupSetup,
 		usage:    []string{"deja uninstall <target>... | --all | --auto"},

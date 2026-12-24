@@ -49,7 +49,12 @@ func claudeHookWiringState() hookWiringState {
 		return st
 	}
 	st.hooks, _ = root["hooks"].(map[string]any)
-	wiring := claudeWiring()
+	var wiring []hookWire
+	for _, h := range claudeWiring() {
+		if !isHookEventSkipped(h.Event) {
+			wiring = append(wiring, h)
+		}
+	}
 	st.want = len(wiring)
 	for _, h := range wiring {
 		if !hookEventWired(st.hooks, h.Event, h.Sub) {
@@ -57,6 +62,8 @@ func claudeHookWiringState() hookWiringState {
 		}
 	}
 	switch {
+	case st.want == 0:
+		st.state = "missing"
 	case len(st.missing) == st.want:
 		st.state = "missing"
 	case len(st.missing) > 0:
@@ -134,6 +141,12 @@ func codexHookWiringState() hookWiringState {
 	// event holds the pin at :0:0 (#4313).
 	pins := codexDejaPins(string(cfg), st.path, st.hooks)
 	st.state = "untrusted"
+	var activeCodexWiring []struct{ Event, Sub, Matcher string }
+	for _, h := range codexHookWiring {
+		if !isHookEventSkipped(h.Event) {
+			activeCodexWiring = append(activeCodexWiring, h)
+		}
+	}
 	if section := codexPrimaryPin(pins); section != "" {
 		off, on := strings.Index(section, "enabled = false"), strings.Index(section, "enabled = true")
 		switch {
@@ -146,7 +159,7 @@ func codexHookWiringState() hookWiringState {
 			// runs none of those — its own screen says so ("5 hooks are new or
 			// changed… Continue without trusting (hooks won't run)") while this row
 			// said `wired` because the session_start pin was there (#3654).
-			st.approved, st.pinned = codexApprovedHooks(pins, codexHookWiring)
+			st.approved, st.pinned = codexApprovedHooks(pins, activeCodexWiring)
 		}
 	} else if codexHookExecuted(st.path) {
 		st.state = "wired"
@@ -154,7 +167,7 @@ func codexHookWiringState() hookWiringState {
 	if st.state != "wired" {
 		return st
 	}
-	for _, h := range codexHookWiring {
+	for _, h := range activeCodexWiring {
 		if !hookEventWired(st.hooks, h.Event, h.Sub) {
 			st.missing = append(st.missing, h.Event)
 		}

@@ -78,6 +78,127 @@ type wiringState struct {
 	// NoGuidance is set when `deja install` ran with `--no-guidance`, so an
 	// upgrade repair does not install skills, rules, or commands the user skipped.
 	NoGuidance bool `json:"no_guidance,omitempty"`
+	// NoHooks records canonical hook events opted out via `--no-hook`, so
+	// doctor and upgrade repairs leave them removed (#6873).
+	NoHooks []string `json:"no_hooks,omitempty"`
+}
+
+var canonicalHookEvents = []string{
+	"SessionStart",
+	"UserPromptSubmit",
+	"PreToolUse",
+	"PostToolUse",
+	"PostToolUseFailure",
+	"PreCompact",
+	"PostCompaction",
+	"Stop",
+	"SessionEnd",
+	"BeforeAgent",
+	"AfterAgent",
+	"BeforeTool",
+	"AfterTool",
+	"beforeSubmitPrompt",
+	"userPromptSubmitted",
+	"agentSpawn",
+}
+
+var (
+	skippingHooks       map[string]bool
+	skippingHookNames   []string
+	skippingHooksActive bool
+)
+
+func canonicalHookEvent(raw string) (string, bool) {
+	want := strings.TrimSpace(raw)
+	if want == "" {
+		return "", false
+	}
+	for _, ev := range canonicalHookEvents {
+		if strings.EqualFold(ev, want) {
+			return ev, true
+		}
+	}
+	return "", false
+}
+
+func hookEventKey(event string) string {
+	switch strings.ToLower(strings.TrimSpace(event)) {
+	case "sessionstart", "agentspawn":
+		return "sessionstart"
+	case "userpromptsubmit", "beforesubmitprompt", "userpromptsubmitted", "beforeagent":
+		return "userpromptsubmit"
+	case "pretooluse", "beforetool":
+		return "pretooluse"
+	case "posttooluse", "aftertool":
+		return "posttooluse"
+	case "posttoolusefailure":
+		return "posttoolusefailure"
+	case "precompact":
+		return "precompact"
+	case "postcompaction":
+		return "postcompaction"
+	case "stop":
+		return "stop"
+	case "afteragent":
+		return "afteragent"
+	case "sessionend":
+		return "sessionend"
+	default:
+		return strings.ToLower(strings.TrimSpace(event))
+	}
+}
+
+func setSkippingHooks(events []string) func() {
+	prevMap := skippingHooks
+	prevNames := skippingHookNames
+	prevActive := skippingHooksActive
+
+	skippingHooksActive = true
+	if len(events) > 0 {
+		skippingHooks = make(map[string]bool, len(events))
+		seen := make(map[string]bool, len(events))
+		names := make([]string, 0, len(events))
+		for _, raw := range events {
+			ev := strings.TrimSpace(raw)
+			if c, ok := canonicalHookEvent(ev); ok {
+				ev = c
+			}
+			if ev == "" {
+				continue
+			}
+			skippingHooks[hookEventKey(ev)] = true
+			if !seen[ev] {
+				seen[ev] = true
+				names = append(names, ev)
+			}
+		}
+		sort.Strings(names)
+		skippingHookNames = names
+	} else {
+		skippingHooks = nil
+		skippingHookNames = nil
+	}
+	return func() {
+		skippingHooks = prevMap
+		skippingHookNames = prevNames
+		skippingHooksActive = prevActive
+	}
+}
+
+func isHookEventSkipped(event string) bool {
+	want := hookEventKey(event)
+	if want == "" {
+		return false
+	}
+	if skippingHooksActive {
+		return skippingHooks[want]
+	}
+	for _, e := range readWiringState().NoHooks {
+		if hookEventKey(e) == want {
+			return true
+		}
+	}
+	return false
 }
 
 // writtenStillResolves reports whether the path the configs name still leads
@@ -380,15 +501,18 @@ func recordWiring(targets []string, uninstall bool) {
 	exes := append([]string(nil), st.Exes...)
 	noMCP := st.NoMCP
 	noGuidance := st.NoGuidance
+	noHooks := append([]string(nil), st.NoHooks...)
 	if !uninstall {
 		noMCP = skippingMCP
 		noGuidance = skippingGuidance
+		noHooks = append([]string(nil), skippingHookNames...)
 	} else if len(kept) == 0 {
 		noMCP = false
 		noGuidance = false
+		noHooks = nil
 	}
 	next := wiringState{Version: version, Targets: kept, Created: created, Dirs: dirs, Snapshots: snapshots,
-		Blocks: blocks, Exe: exe, Exes: exes, Home: homeDir(), Written: written, NoMCP: noMCP, NoGuidance: noGuidance}
+		Blocks: blocks, Exe: exe, Exes: exes, Home: homeDir(), Written: written, NoMCP: noMCP, NoGuidance: noGuidance, NoHooks: noHooks}
 	rememberWrittenExe(&next, exe)
 	rememberWrittenExe(&next, written)
 	st = next
@@ -580,6 +704,7 @@ func refreshWiringAfterUpgrade() []string {
 	prevSkippingGuidance := skippingGuidance
 	skippingGuidance = st.NoGuidance
 	defer func() { skippingGuidance = prevSkippingGuidance }()
+	defer setSkippingHooks(st.NoHooks)()
 	for _, target := range st.Targets {
 		res, err := installTarget(target, write, false)
 		if err != nil {

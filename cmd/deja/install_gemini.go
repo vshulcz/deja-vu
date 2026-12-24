@@ -66,70 +66,76 @@ func installGeminiExtension(exe string, uninstall bool) (installResult, error) {
 			return installResult{}, err
 		}
 	}
-	hooks, err := json.MarshalIndent(map[string]any{
-		"hooks": map[string]any{
-			// SessionStart injects additionalContext into the session history
-			// and prints systemMessage.
-			//
-			// Every hook's systemMessage lands in the TUI as an info line
-			// tagged with the hook's name, which falls back to the command:
-			// without a name each of deja's lines ended in a dim
-			// "[/path/to/deja-hook hook-prompt]" (checked on 0.64.0).
-			"SessionStart": []any{map[string]any{
-				"hooks": []any{map[string]any{
-					"type": "command", "name": geminiExtensionName, "command": hookRun(exe, "hook-context"),
-					// Gemini reads timeout in milliseconds; a Claude-style 10
-					// kills the hook before it can answer.
-					"timeout": 10000,
-				}},
+	geminiHooksMap := map[string]any{}
+	if !isHookEventSkipped("SessionStart") {
+		// SessionStart injects additionalContext into the session history
+		// and prints systemMessage.
+		//
+		// Every hook's systemMessage lands in the TUI as an info line
+		// tagged with the hook's name, which falls back to the command:
+		// without a name each of deja's lines ended in a dim
+		// "[/path/to/deja-hook hook-prompt]" (checked on 0.64.0).
+		geminiHooksMap["SessionStart"] = []any{map[string]any{
+			"hooks": []any{map[string]any{
+				"type": "command", "name": geminiExtensionName, "command": hookRun(exe, "hook-context"),
+				// Gemini reads timeout in milliseconds; a Claude-style 10
+				// kills the hook before it can answer.
+				"timeout": 10000,
 			}},
-			// BeforeAgent is gemini's name for UserPromptSubmit — it is handed
-			// the prompt and appends what the hook returns to the request as
-			// <hook_context>. systemMessage shows too, as an info line in
-			// the TUI and on stderr under -p (0.64.0).
-			"BeforeAgent": []any{map[string]any{
-				"hooks": []any{map[string]any{
-					"type": "command", "name": geminiExtensionName, "command": hookRun(exe, "hook-prompt"),
-					"timeout": 10000,
-				}},
+		}}
+	}
+	if !isHookEventSkipped("BeforeAgent") {
+		// BeforeAgent is gemini's name for UserPromptSubmit — it is handed
+		// the prompt and appends what the hook returns to the request as
+		// <hook_context>. systemMessage shows too, as an info line in
+		// the TUI and on stderr under -p (0.64.0).
+		geminiHooksMap["BeforeAgent"] = []any{map[string]any{
+			"hooks": []any{map[string]any{
+				"type": "command", "name": geminiExtensionName, "command": hookRun(exe, "hook-prompt"),
+				"timeout": 10000,
 			}},
-			// The fix pair, arriving where a failing command is read: what this
-			// hook returns is appended to the tool result as <hook_context>.
-			// Checked on gemini-cli 0.55.1, and BeforeTool is not the pair to
-			// it — that one fires, but what it returns decides whether the tool
-			// runs and never reaches the model, so wiring it would cost a
-			// process per command and inject nothing.
-			//
-			// Matched on the tool that runs a command; gemini honours the
-			// matcher, so this never spawns on a read or a glob.
-			//
-			// The file line goes the same way, after a read or an edit: the
-			// read is the step before an edit, and an edit's line still
-			// reaches the edits after it.
-			"AfterTool": []any{map[string]any{
-				"matcher": "run_shell_command",
-				"hooks": []any{map[string]any{
-					"type": "command", "name": geminiExtensionName, "command": hookRun(exe, "hook-tool-after"),
-					"timeout": 10000,
-				}},
-			}, map[string]any{
-				"matcher": "read_file|replace|write_file|mcp_deja_.*|deja__.*",
-				"hooks": []any{map[string]any{
-					"type": "command", "name": geminiExtensionName, "command": hookRun(exe, "hook-tool"),
-					"timeout": 10000,
-				}},
+		}}
+	}
+	if !isHookEventSkipped("AfterTool") {
+		// The fix pair, arriving where a failing command is read: what this
+		// hook returns is appended to the tool result as <hook_context>.
+		// Checked on gemini-cli 0.55.1, and BeforeTool is not the pair to
+		// it — that one fires, but what it returns decides whether the tool
+		// runs and never reaches the model, so wiring it would cost a
+		// process per command and inject nothing.
+		//
+		// Matched on the tool that runs a command; gemini honours the
+		// matcher, so this never spawns on a read or a glob.
+		//
+		// The file line goes the same way, after a read or an edit: the
+		// read is the step before an edit, and an edit's line still
+		// reaches the edits after it.
+		geminiHooksMap["AfterTool"] = []any{map[string]any{
+			"matcher": "run_shell_command",
+			"hooks": []any{map[string]any{
+				"type": "command", "name": geminiExtensionName, "command": hookRun(exe, "hook-tool-after"),
+				"timeout": 10000,
 			}},
-			// Fired on exit — `gemini -p` included — and on /clear, which starts
-			// a new session id. Drops the session's live stamp so the next
-			// session's MCP recall can answer with it (#4210).
-			"SessionEnd": []any{map[string]any{
-				"hooks": []any{map[string]any{
-					"type": "command", "name": geminiExtensionName, "command": hookRun(exe, "hook-session-end"),
-					"timeout": 10000,
-				}},
+		}, map[string]any{
+			"matcher": "read_file|replace|write_file|mcp_deja_.*|deja__.*",
+			"hooks": []any{map[string]any{
+				"type": "command", "name": geminiExtensionName, "command": hookRun(exe, "hook-tool"),
+				"timeout": 10000,
 			}},
-		},
-	}, "", "  ")
+		}}
+	}
+	if !isHookEventSkipped("SessionEnd") {
+		// Fired on exit — `gemini -p` included — and on /clear, which starts
+		// a new session id. Drops the session's live stamp so the next
+		// session's MCP recall can answer with it (#4210).
+		geminiHooksMap["SessionEnd"] = []any{map[string]any{
+			"hooks": []any{map[string]any{
+				"type": "command", "name": geminiExtensionName, "command": hookRun(exe, "hook-session-end"),
+				"timeout": 10000,
+			}},
+		}}
+	}
+	hooks, err := json.MarshalIndent(map[string]any{"hooks": geminiHooksMap}, "", "  ")
 	if err != nil {
 		return installResult{}, err
 	}

@@ -102,6 +102,7 @@ func loadBoundedHookExperience(dir, cwd string, pol policy.Policy, allowedProjec
 		persist = false
 	}
 	stamp := index.ExperienceHookStamp(dir)
+	preStoreStamp := index.ExperienceStoreStamp(dir)
 	polGate := pol.Describe(policy.ActivationAuto)
 	cachePath := hookExpCachePath(dir, allowedProjects)
 	maxDirty := hookExperienceMaxDirty(persist)
@@ -135,8 +136,10 @@ func loadBoundedHookExperience(dir, cwd string, pol policy.Policy, allowedProjec
 	if err != nil {
 		return nil
 	}
+	postStoreStamp := index.ExperienceStoreStamp(dir)
+	storeUnchanged := preStoreStamp != "" && postStoreStamp == preStoreStamp
 	newStamp := index.ExperienceHookStamp(dir)
-	if os.Getenv("DEJA_HOOK_REFRESH") == "" {
+	if storeUnchanged && os.Getenv("DEJA_HOOK_REFRESH") == "" {
 		if expMemoKey != "" {
 			storeHookExpMemo(expMemoKey, items, capped)
 		}
@@ -145,7 +148,7 @@ func loadBoundedHookExperience(dir, cwd string, pol policy.Policy, allowedProjec
 			storeHookExpMemo(newKey, items, capped)
 		}
 	}
-	if !inReadOnlyEval() && (persist || os.Getenv("DEJA_HOOK_REFRESH") != "") && newStamp != "" {
+	if storeUnchanged && !inReadOnlyEval() && (persist || os.Getenv("DEJA_HOOK_REFRESH") != "") && newStamp != "" {
 		entry := hookExpCacheEntry{
 			Stamp:    newStamp,
 			Policy:   polGate,

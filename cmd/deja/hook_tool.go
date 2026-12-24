@@ -709,13 +709,17 @@ func editTargetMismatchLine(cwd, path, oldStr, newStr string) string {
 	if len(oldNorm) == 0 {
 		return ""
 	}
+	diskNorm := make([]string, len(diskLines))
+	for i, l := range diskLines {
+		diskNorm[i] = norm(l)
+	}
 	win := min(len(oldLines), len(diskLines))
 	bestScore, bestStart, bestEnd := 0.0, -1, -1
 	for i := 0; i+win <= len(diskLines); i++ {
 		matches := 0
 		for _, on := range oldNorm {
 			for j := i; j < i+win; j++ {
-				dn := norm(diskLines[j])
+				dn := diskNorm[j]
 				if dn == on || (len(on) >= 8 && strings.Contains(dn, on)) || (len(dn) >= 8 && strings.Contains(on, dn)) {
 					matches++
 					break

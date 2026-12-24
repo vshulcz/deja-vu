@@ -141,6 +141,18 @@ func ProjectExperienceMode(dir string, projects []string, persist bool) ([]Exper
 // manifest, sessions table, records log, experience sidecar, and tombstones.
 // Returns "" when manifest.gob is absent.
 func ExperienceHookStamp(dir string) string {
+	return experienceStamp(dir, true)
+}
+
+// ExperienceStoreStamp returns the same stat-based cache stamp as
+// ExperienceHookStamp without the experience sidecar, so callers can detect
+// whether the underlying store changed while mining ran.
+// Returns "" when manifest.gob is absent.
+func ExperienceStoreStamp(dir string) string {
+	return experienceStamp(dir, false)
+}
+
+func experienceStamp(dir string, includeSidecar bool) string {
 	if dir == "" {
 		dir = DefaultDir()
 	}
@@ -155,9 +167,20 @@ func ExperienceHookStamp(dir string) string {
 		sSize, sMod = sfi.Size(), sfi.ModTime().UnixNano()
 	}
 	rExists, rSize, rMod := statSidecar(filepath.Join(dir, "records.bin"))
-	scExists, scSize, scMod := statSidecar(filepath.Join(dir, experienceSidecarFile))
 	gtExists, gtSize, gtMod := statSidecar(tombstonePath())
 	mtExists, mtSize, mtMod := statSidecar(tombstoneMirrorPath(dir))
+	if !includeSidecar {
+		return fmt.Sprintf(
+			"scope%d|v%d|m:%d@%d|s:%t:%d@%d|r:%t:%d@%d|gt:%t:%d@%d|mt:%t:%d@%d",
+			experienceHookScope, experienceSidecarVersion,
+			mSize, mMod,
+			sExists, sSize, sMod,
+			rExists, rSize, rMod,
+			gtExists, gtSize, gtMod,
+			mtExists, mtSize, mtMod,
+		)
+	}
+	scExists, scSize, scMod := statSidecar(filepath.Join(dir, experienceSidecarFile))
 	return fmt.Sprintf(
 		"scope%d|v%d|m:%d@%d|s:%t:%d@%d|r:%t:%d@%d|sc:%t:%d@%d|gt:%t:%d@%d|mt:%t:%d@%d",
 		experienceHookScope, experienceSidecarVersion,

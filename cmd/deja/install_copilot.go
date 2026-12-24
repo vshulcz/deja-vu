@@ -208,6 +208,15 @@ func (p copilotHooksPlan) apply() (installResult, error) {
 	return installResult{Path: p.path, Action: a}, err
 }
 
+func allCopilotHooksSkipped() bool {
+	for _, h := range copilotHooks {
+		if !isHookEventSkipped(h.event) {
+			return false
+		}
+	}
+	return true
+}
+
 func planCopilotHooks(path, exe string, uninstall bool) (copilotHooksPlan, error) {
 	unchanged := copilotHooksPlan{path: path, result: installResult{Path: path, Action: "unchanged"}}
 	exe = hookExeFor(exe, uninstall)
@@ -261,7 +270,7 @@ func planCopilotHooks(path, exe string, uninstall bool) (copilotHooksPlan, error
 	}
 	added := false
 	if hooks == nil {
-		if uninstall {
+		if uninstall || allCopilotHooksSkipped() {
 			return unchanged, nil
 		}
 		hooks = map[string]any{}
@@ -269,7 +278,7 @@ func planCopilotHooks(path, exe string, uninstall bool) (copilotHooksPlan, error
 		added = true
 	}
 	for _, h := range copilotHooks {
-		setCopilotHook(hooks, h.event, h.matcher, exe, uninstall, h.args...)
+		setCopilotHook(hooks, h.event, h.matcher, exe, uninstall || isHookEventSkipped(h.event), h.args...)
 	}
 	// The object deja added can be in either file by now: Copilot moves
 	// config.json's hooks into settings.json on start, and the record names

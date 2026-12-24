@@ -367,7 +367,7 @@ func receiptLine(base string, reused reusedMemory, svc string) string {
 		// Under a dozen columns the title is an ellipsis and two letters,
 		// which names nothing.
 		if room >= 12 {
-			line += " · most re-used: " + quoteWithin(trimBriefTitleTo(reused.Title, 1<<20), min(room, 34)) + tail
+			line += " · most re-used: " + quoteWithin(trimBriefTitleTo(reused.Title, 256), min(room, 34)) + tail
 		}
 	}
 	return fitNote(line, svc)
@@ -380,7 +380,7 @@ func quoteWithin(s string, width int) string {
 	if termwidth.Columns(q) <= width {
 		return q
 	}
-	for n := termwidth.Columns(s) - 1; n > 0; n-- {
+	for n := min(termwidth.Columns(s)-1, width); n > 0; n-- {
 		q = strconv.Quote(strings.TrimSpace(termwidth.Cut(s, n)) + "…")
 		if termwidth.Columns(q) <= width {
 			return q

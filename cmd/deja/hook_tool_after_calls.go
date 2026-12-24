@@ -322,12 +322,24 @@ func compilerSymbolSignatureLine(cwd, output string, pol policy.Policy) string {
 		"TypeError: ",
 	}
 	var fallbackSym, fallbackMod string
+	seenProbes := map[string]struct{}{}
+	repoScans := 0
+	markerLines := 0
+markerLoop:
 	for line := range strings.SplitSeq(output, "\n") {
 		trimmed := strings.TrimSpace(line)
+		lineHit := false
 		for _, m := range markers {
 			_, after, ok := strings.Cut(trimmed, m)
 			if !ok {
 				continue
+			}
+			if !lineHit {
+				lineHit = true
+				markerLines++
+				if markerLines > 64 {
+					break markerLoop
+				}
 			}
 			cand := strings.TrimSpace(after)
 			if idx := strings.IndexAny(cand, " \t'\"`();,"); idx > 0 {
@@ -346,6 +358,15 @@ func compilerSymbolSignatureLine(cwd, output string, pol policy.Policy) string {
 			if len(sym) < 3 || (qual == "" && len(sym) < 4) {
 				continue
 			}
+			probeKey := qual + "\x00" + sym
+			if _, seen := seenProbes[probeKey]; seen {
+				continue
+			}
+			seenProbes[probeKey] = struct{}{}
+			if repoScans >= 4 {
+				break markerLoop
+			}
+			repoScans++
 			if qual != "" {
 				if rel, lineNo, sig := findQualifiedMemberSignatureInRepo(cwd, qual, sym); rel != "" && sig != "" {
 					return formatSymbolSignatureLine(rel, lineNo, sig)

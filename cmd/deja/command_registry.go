@@ -241,6 +241,7 @@ var commandSpecs = []CommandSpec{
 			{Name: "--no-guidance"},
 			{Name: "--no-index"},
 			{Name: "--no-mcp"},
+			{Name: "--no-hook", TakesValue: true},
 			{Name: "--force"},
 			{Name: "--dry-run"},
 		},

@@ -132,7 +132,7 @@ func installDevinHooks(exe string, uninstall bool) (installResult, error) {
 	}
 	nextRoot := root
 	for _, h := range devinHookWiring {
-		nextRoot = updateClaudeHook(nextRoot, h.Event, hookRun(exe, h.Sub), h.Matcher, uninstall)
+		nextRoot = updateClaudeHook(nextRoot, h.Event, hookRun(exe, h.Sub), h.Matcher, uninstall || isHookEventSkipped(h.Event))
 	}
 	next, err := marshalConfigLike(old, nextRoot)
 	if err != nil {
