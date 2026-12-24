@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/vshulcz/deja-vu/internal/model"
+	"github.com/vshulcz/deja-vu/internal/sources/ingestio"
 )
 
 // Command Code (commandcode.ai) writes one transcript per session under a
@@ -41,7 +42,7 @@ func CommandCodeSessionFiles() []string {
 // (isSessionTranscriptFileName in command-code 1.73.4).
 func commandCodeIsTranscript(p string) bool {
 	base := filepath.Base(p)
-	return strings.HasSuffix(base, ".jsonl") && !strings.Contains(base, ".checkpoints.") &&
+	return ingestio.HasExt(base, ".jsonl") && !strings.Contains(base, ".checkpoints.") &&
 		!strings.Contains(base, ".prompts.") && !strings.Contains(base, ".v2.bak")
 }
 
@@ -51,10 +52,10 @@ func commandCodeIsTranscript(p string) bool {
 // as a file it failed to understand, which is how a store reports drift.
 func CommandCodeCheckpointFiles() []string {
 	return walkFiles(CommandCodeRoot(), func(p string) bool {
-		if strings.HasSuffix(p, ".meta.json") {
+		if ingestio.HasExt(p, ".meta.json") {
 			return true
 		}
-		return strings.HasSuffix(p, ".jsonl") && !commandCodeIsTranscript(p)
+		return ingestio.HasExt(p, ".jsonl") && !commandCodeIsTranscript(p)
 	})
 }
 
@@ -94,7 +95,7 @@ func ParseCommandCodeFileFromOffset(path string, offset int64) ([]model.Session,
 func parseCommandCodeWith(path string, scan func(func(map[string]any)) error) ([]model.Session, error) {
 	s := model.Session{
 		Harness: "commandcode",
-		ID:      strings.TrimSuffix(filepath.Base(path), ".jsonl"),
+		ID:      ingestio.TrimExt(filepath.Base(path), ".jsonl"),
 		Project: commandCodeProject(path),
 		Path:    path,
 	}

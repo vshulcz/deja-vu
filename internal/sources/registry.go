@@ -225,7 +225,7 @@ func harnessTable() []Harness { //nolint:funlen // one entry per supported harne
 				{
 					Name:      "claude-mem",
 					dbBacked:  true,
-					Match:     func(p string) bool { return filepath.Base(p) == "claude-mem.db" || IsClaudeMemDB(p) },
+					Match:     IsClaudeMemDB,
 					Parse:     dbParse(ParseClaudeMemDB, ParseClaudeMemDBSince),
 					ParseFrom: dbParseFrom(ParseClaudeMemDB, ParseClaudeMemDBSince),
 				},

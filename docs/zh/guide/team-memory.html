@@ -35,7 +35,7 @@
 <meta property="og:site_name" content="deja-vu">
 <link rel="apple-touch-icon" href="../../assets/icon.svg">
 <link rel="sitemap" type="application/xml" href="https://vshulcz.github.io/deja-vu/sitemap.xml">
-<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "团队共享记忆（deja team）", "description": "通过独立 Git 存储库和按成员分片的 JSONL，在团队成员之间共享经过脱敏的架构决定、修复、踩坑教训、主题说明与任务交接。", "url": "https://vshulcz.github.io/deja-vu/zh/guide/team-memory.html", "inLanguage": "zh-Hans", "author": {"@type": "Person", "name": "vshulcz"}, "publisher": {"@type": "Person", "name": "vshulcz"}, "mainEntityOfPage": {"@type": "WebPage", "@id": "https://vshulcz.github.io/deja-vu/zh/guide/team-memory.html"}, "isPartOf": {"@type": "WebSite", "name": "deja-vu", "url": "https://vshulcz.github.io/deja-vu/"}, "datePublished": "2026-11-05", "dateModified": "2026-12-21"}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "团队共享记忆（deja team）", "description": "通过独立 Git 存储库和按成员分片的 JSONL，在团队成员之间共享经过脱敏的架构决定、修复、踩坑教训、主题说明与任务交接。", "url": "https://vshulcz.github.io/deja-vu/zh/guide/team-memory.html", "inLanguage": "zh-Hans", "author": {"@type": "Person", "name": "vshulcz"}, "publisher": {"@type": "Person", "name": "vshulcz"}, "mainEntityOfPage": {"@type": "WebPage", "@id": "https://vshulcz.github.io/deja-vu/zh/guide/team-memory.html"}, "isPartOf": {"@type": "WebSite", "name": "deja-vu", "url": "https://vshulcz.github.io/deja-vu/"}, "datePublished": "2026-11-05", "dateModified": "2026-12-24"}</script>
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "deja-vu", "item": "https://vshulcz.github.io/deja-vu/"}, {"@type": "ListItem", "position": 2, "name": "团队共享记忆", "item": "https://vshulcz.github.io/deja-vu/zh/guide/team-memory.html"}]}</script>
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "怎么把我的编程智能体在项目里踩过的坑分享给团队成员？", "acceptedAnswer": {"@type": "Answer", "text": "运行一次 deja team init --remote <url>（或 --bare <path>），队友运行 deja team join --remote <url>。deja 会将每位成员脱敏后的卡片写入项目工作树之外独立 Git 仓库中的各自 JSONL 分片，无合并冲突。"}}, {"@type": "Question", "name": "deja 还会往代码仓库里写入 .deja/memory.jsonl 吗？", "acceptedAnswer": {"@type": "Answer", "text": "不会。deja team 取代了 .deja/memory.jsonl，把团队记忆保存在 ~/.config/deja/teams/ 下的独立检出中；旧仓库可用 deja team import-repo 一次性导入。"}}]}</script>
 </head>
@@ -94,7 +94,7 @@ deja team join --remote &lt;git-url&gt;</pre>
 <p>团队仓库保存在 <code>~/.config/deja/teams/</code> 下，支持任何标准 Git 远端（GitLab、Gitea、Bitbucket、Azure DevOps 或 SSH/HTTPS bare 仓库）。卡片分为五种类型：<code>decision</code>、<code>gotcha</code>、<code>fix</code>、<code>topic</code> 和 <code>handoff</code>。你也可以通过 <code>deja remember --scope team --kind gotcha "预发环境接收端会丢弃超过 1 MB 的 payload"</code> 或 MCP 的 <code>remember</code> 模式手动写入。</p>
 
 <h2>分片与从旧版迁移</h2>
-<p>每位成员写入独立的 <code>shards/&lt;handle&gt;-&lt;6hex&gt;.jsonl</code> 分片，并由本地 SQLite/FTS5 索引（<code>team_index.db</code>）提供毫秒级查询。写入前都会经过密钥、主目录路径、邮箱与私有 IP 脱敏。旧版 <code>deja repo</code> 和项目内 <code>.deja/memory.jsonl</code> 已在 0.27.0 移除，在旧仓库根目录执行下面命令即可一次性导入：</p>
+<p>每位成员写入独立的 <code>shards/&lt;handle&gt;-&lt;6hex&gt;.jsonl</code> 分片，并由本地 SQLite/FTS5 索引（<code>team_index.db</code>）提供毫秒级查询。写入前都会经过密钥、主目录路径、邮箱与私有 IP 脱敏。旧版 <code>deja repo</code> 和项目内 <code>.deja/memory.jsonl</code> 已在 0.26.1 移除，在旧仓库根目录执行下面命令即可一次性导入：</p>
 <pre>deja team import-repo</pre>
 
 <h2>队友会得到什么</h2>

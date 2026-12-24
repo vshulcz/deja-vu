@@ -25,23 +25,13 @@ type ingestioKindSpec struct {
 // Self-pruning: if a reader is migrated to ingestio.UnderRoot and stops
 // matching the sibling path, TestRegistryIngestioConformance fails until its
 // entry is removed here (#6842).
-var knownSiblingPrefixGaps = map[string]bool{
-	"claude/claude-mem": true,
-	"deepseek/deepseek": true,
-}
+var knownSiblingPrefixGaps = map[string]bool{}
 
 // knownCaseExtGaps records wildcard-extension FileKinds whose Match predicate
 // currently rejects an uppercase extension variant (e.g. .JSONL instead of
 // .jsonl). Self-pruning: remove each entry as the reader moves to
 // ingestio.HasExt (#6842).
-var knownCaseExtGaps = map[string]bool{
-	"codebuddy/codebuddy":     true,
-	"codewhale/codewhale":     true,
-	"commandcode/commandcode": true,
-	"jetbrains/jetbrains":     true,
-	"openclaw/openclaw":       true,
-	"reasonix/reasonix":       true,
-}
+var knownCaseExtGaps = map[string]bool{}
 
 func ingestioKindKey(h Harness, k FileKind) string {
 	dup := 0
