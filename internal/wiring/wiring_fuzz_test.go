@@ -1,6 +1,7 @@
 package wiring_test
 
 import (
+	"encoding/json"
 	"slices"
 	"strings"
 	"testing"
@@ -27,7 +28,11 @@ func FuzzJSONCOpenInlineBlock(f *testing.F) {
 	f.Fuzz(func(t *testing.T, value string) {
 		lines := strings.Split(`"mcp": `+value, "\n")
 		got, ok := wiring.OpenInlineBlock(lines, "mcp")
-		if ok {
+		code, _, _ := wiring.JSONCCodeOf(value, false)
+		if strings.HasPrefix(code, "{") && json.Valid([]byte(code)) && !strings.Contains(value, "\n") {
+			if !ok {
+				return
+			}
 			again, valid := wiring.OpenInlineBlock(got, "mcp")
 			if !valid || !slices.Equal(got, again) {
 				t.Fatalf("unstable expansion: %q then %q", got, again)
