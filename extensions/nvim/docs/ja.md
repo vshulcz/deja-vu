@@ -74,6 +74,8 @@ sections = {
 }
 ```
 
+ピッカーは選択したエージェントを使って同一 ID のセッションを区別します。フラグを文字列としてそのまま検索するには `#{deja:-race}` と指定します。
+
 Neovim 内で `:checkhealth deja` を実行すると、バイナリの検出状況と有効なピッカーを確認できます。
 
 ## ベンチマーク
@@ -90,4 +92,4 @@ Neovim 内で `:checkhealth deja` を実行すると、バイナリの検出状�
 
 [deja-vu](https://github.com/vshulcz/deja-vu) の一部です。MIT。
 
-<!-- source-sha256: 009b35139a4905f0 -->
+<!-- source-sha256: 1f6e75600ff3c34d -->

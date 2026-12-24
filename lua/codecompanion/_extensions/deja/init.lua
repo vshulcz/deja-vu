@@ -35,7 +35,11 @@ end
 ---@return string|nil, string|nil
 local function build_session_digest(item)
   local deja = require("deja")
-  local handoff, _ = deja.run({ "handoff", item.id }, { cwd = vim.fn.getcwd() })
+  local target = item.id
+  if item.harness and item.harness ~= "" and not vim.startswith(target, item.harness .. ":") then
+    target = item.harness .. ":" .. target
+  end
+  local handoff, _ = deja.run({ "handoff", target }, { cwd = vim.fn.getcwd() })
   if handoff and vim.trim(handoff) ~= "" then
     return string.format("<deja_session id=%q agent=%q project=%q>\n%s\n</deja_session>", item.id, item.harness or "agent", item.project or "", vim.trim(handoff)), nil
   end
@@ -57,7 +61,7 @@ local function resolve_editor_context(ctx)
   local deja = require("deja")
   local target = ctx and ((ctx.target and ctx.target ~= "" and ctx.target) or (ctx.params and ctx.params ~= "" and ctx.params)) or nil
   if target then
-    local out, err = deja.run({ "recall", target }, { cwd = vim.fn.getcwd() })
+    local out, err = deja.run({ "recall", "--", target }, { cwd = vim.fn.getcwd() })
     if out and vim.trim(out) ~= "" then
       return "<deja_recall query=" .. vim.inspect(target) .. ">\n" .. vim.trim(out) .. "\n</deja_recall>"
     end
@@ -143,7 +147,7 @@ Extension.exports = {
     if not query or vim.trim(query) == "" then
       return ""
     end
-    local out, _ = require("deja").run({ "recall", vim.trim(query) }, { cwd = vim.fn.getcwd() })
+    local out, _ = require("deja").run({ "recall", "--", vim.trim(query) }, { cwd = vim.fn.getcwd() })
     return out or ""
   end,
 }
