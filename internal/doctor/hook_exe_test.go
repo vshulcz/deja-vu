@@ -3,24 +3,30 @@ package doctor
 import (
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 )
 
 func TestHookExeMatch(t *testing.T) {
+	root := t.TempDir()
+	spaced := filepath.Join(root, "Application Support", "bin", "deja")
+	jsonSpaced := strings.ReplaceAll(spaced, "\\", "\\\\")
+	tools := filepath.Join(root, "my tools", "bin", "deja")
+	bin := filepath.Join(root, "bin", "deja")
 	cases := []struct {
 		name string
 		text string
 		want string
 	}{
-		{"json escaped quotes with spaces", `{"command": "\"/Users/alex/Application Support/bin/deja\" hook-prompt"}`, "/Users/alex/Application Support/bin/deja"},
-		{"plain quotes", `"/opt/my tools/bin/deja" hook-prompt`, "/opt/my tools/bin/deja"},
-		{"single quotes", `'/opt/my tools/bin/deja' recall`, "/opt/my tools/bin/deja"},
-		{"retired warmup-status", `"/opt/my tools/bin/deja" warmup-status`, ""},
-		{"unquoted warmup-status", `/opt/bin/deja warmup-status`, ""},
-		{"unquoted hook", `/opt/bin/deja hook-prompt`, "/opt/bin/deja"},
-		{"prose", `I once built /opt/checkout/deja and it was fine`, ""},
-		{"quoted prose", `"see /opt/my tools/deja" for details`, ""},
-		{"bound constant", `const DEJA = "/opt/bin/deja"`, "/opt/bin/deja"},
+		{"json escaped quotes with spaces", `{"command": "\"` + jsonSpaced + `\" hook-prompt"}`, spaced},
+		{"plain quotes", `"` + tools + `" hook-prompt`, tools},
+		{"single quotes", `'` + tools + `' recall`, tools},
+		{"retired warmup-status", `"` + tools + `" warmup-status`, ""},
+		{"unquoted warmup-status", bin + ` warmup-status`, ""},
+		{"unquoted hook", bin + ` hook-prompt`, bin},
+		{"prose", `I once built ` + filepath.Join(root, "checkout", "deja") + ` and it was fine`, ""},
+		{"quoted prose", `"see ` + filepath.Join(root, "my tools", "deja") + `" for details`, ""},
+		{"bound constant", `const DEJA = "` + bin + `"`, bin},
 	}
 	if runtime.GOOS == "windows" {
 		cases = append(cases, []struct {

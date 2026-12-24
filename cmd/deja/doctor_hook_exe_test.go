@@ -3,19 +3,22 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
 func TestHookExeEscapedQuotedPathWithSpaces(t *testing.T) {
+	exe := filepath.Join(t.TempDir(), "Application Support", "bin", "deja")
+	jsonExe := strings.ReplaceAll(exe, "\\", "\\\\")
 	cases := []struct {
 		name string
 		text string
 		want string
 	}{
-		{"json escaped quotes", `{"command": "\"/Users/alex/Application Support/bin/deja\" hook-prompt"}`, "/Users/alex/Application Support/bin/deja"},
-		{"plain double quotes", `"/Users/alex/Application Support/bin/deja" hook-prompt`, "/Users/alex/Application Support/bin/deja"},
-		{"single quotes", `'/Users/alex/Application Support/bin/deja' hook-prompt`, "/Users/alex/Application Support/bin/deja"},
-		{"retired warmup-status", `"/opt/my tools/bin/deja" warmup-status`, ""},
+		{"json escaped quotes", `{"command": "\"` + jsonExe + `\" hook-prompt"}`, exe},
+		{"plain double quotes", `"` + exe + `" hook-prompt`, exe},
+		{"single quotes", `'` + exe + `' hook-prompt`, exe},
+		{"retired warmup-status", `"` + exe + `" warmup-status`, ""},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
