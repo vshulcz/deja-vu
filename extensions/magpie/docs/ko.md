@@ -40,7 +40,8 @@ curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh | s
 
 | 옵션 | 기본값 | 설명 |
 |---|---|---|
-| `requestTimeoutMs` | `800` | `deja` 호출 제한 시간(`50`–`5000` ms) |
+| `gatewayTimeoutMs` | `2000` | Magpie 게이트웨이 자체 hook 제한 시간(`100`–`30000` ms). `requestTimeoutMs`를 이 예산 안으로 제한해 `gateway request hook failed or timed out` 중단을 방지합니다 |
+| `requestTimeoutMs` | `800` | `deja` 호출 제한 시간(`50`–`5000` ms, `gatewayTimeoutMs` − `150` 이하로 제한) |
 | `maxBytes` | `4000` | 주입 최대 바이트 수(`256`–`32768`) |
 | `recallRemote` | `false` | 원격 출처 요청에 대한 회상 허용 여부 |
 | `allowUnscoped` | `false` | `ctx.cwd`가 없을 때 전역 조회 허용 여부 |
@@ -64,4 +65,4 @@ curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh | s
 
 [deja-vu](https://github.com/vshulcz/deja-vu)의 일부입니다. MIT.
 
-<!-- source-sha256: bedaf291d030610f -->
+<!-- source-sha256: 1ae94794a758798b -->

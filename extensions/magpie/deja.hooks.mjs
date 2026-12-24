@@ -36,11 +36,28 @@ const foreignMarkers = [
   "<!-- deja:start -->",
 ];
 
+// The Magpie gateway aborts a gateway request hook after `options.gatewayTimeoutMs`.
+// Match the manifest default of 2000 ms (if the plugin omits options, the host may
+// still enforce a shorter deadline) so the subprocess finishes strictly inside that
+// budget instead of being aborted as "gateway request hook failed or timed out".
+const GATEWAY_HOOK_TIMEOUT_DEFAULT_MS = 2000;
+const GATEWAY_HOOK_HEADROOM_MS = 150;
+
 function resolveOptions(raw = {}) {
   const skip = Array.isArray(raw.skipAgents) ? raw.skipAgents : [];
+  const hostTimeoutMs = Number.isInteger(raw.gatewayTimeoutMs)
+    ? Math.min(Math.max(raw.gatewayTimeoutMs, 100), 30000)
+    : GATEWAY_HOOK_TIMEOUT_DEFAULT_MS;
+  const timeoutMs = Math.max(
+    50,
+    Math.min(
+      Math.min(Math.max(Number(raw.requestTimeoutMs) || 800, 50), 5000),
+      hostTimeoutMs - GATEWAY_HOOK_HEADROOM_MS,
+    ),
+  );
   return {
     bin: typeof raw.bin === "string" && raw.bin.trim() ? raw.bin.trim() : "",
-    timeoutMs: Math.min(Math.max(Number(raw.requestTimeoutMs) || 800, 50), 5000),
+    timeoutMs,
     maxBytes: Math.min(Math.max(Number(raw.maxBytes) || 4000, 256), 32768),
     recallRemote: raw.recallRemote === true,
     allowUnscoped: raw.allowUnscoped === true,
@@ -162,8 +179,12 @@ export async function onRequest(body, ctx = {}) {
     return undefined;
   }
   const tKey = turnKey(turn);
+  // Keep empty misses in the in-memory LRU so repeat calls on the same turn do
+  // not re-spawn deja, but skip synchronous disk rewrites for misses on the hot path.
   lru(conversation, tKey, () => formatted, maxTurns);
-  saveTurn(convKey, tKey, formatted, bin);
+  if (formatted.text) {
+    saveTurn(convKey, tKey, formatted, bin);
+  }
   ctx.report?.(formatted.bytes ? "ready" : "empty", formatted.bytes);
 
   return formatted.text || changed ? cloned : undefined;

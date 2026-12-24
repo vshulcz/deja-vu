@@ -514,4 +514,59 @@ process.stdout.write("[deja — 2026-10-30] PROMPT-" + n);
       stub.cleanup();
     }
   });
+
+  it("caps the subprocess timeout inside the gateway hook budget", async () => {
+    reset();
+    const stub = makeStubDeja(`
+      process.stdin.resume();
+      setTimeout(() => {}, 5000);
+    `);
+    try {
+      const started = performance.now();
+      const out = await onRequest(
+        { messages: [{ role: "user", content: "where is backoff configured?" }] },
+        {
+          protocol: "chat",
+          origin: "local",
+          cwd: "/workspace/service-x",
+          session: "s-cap",
+          report: () => {},
+          options: { bin: stub.bin, requestTimeoutMs: 5000, gatewayTimeoutMs: 200 },
+        },
+      );
+      const elapsed = performance.now() - started;
+      assert.equal(out, undefined);
+      assert.ok(elapsed < 1500, `expected subprocess timeout to be capped, took ${elapsed}ms`);
+    } finally {
+      stub.cleanup();
+    }
+  });
+
+  it("caches empty recall misses in memory without re-spawning deja", async () => {
+    const { readFileSync } = await import("node:fs");
+    reset();
+    const stub = makeStubDeja(`
+      const fs = require("node:fs");
+      const path = require("node:path");
+      const countPath = path.join(__dirname, "count");
+      let n = 0;
+      try { n = Number(fs.readFileSync(countPath, "utf8")) || 0; } catch {}
+      fs.writeFileSync(countPath, String(n + 1));
+    `);
+    try {
+      const body = { messages: [{ role: "user", content: "nothing matches this turn" }] };
+      const ctx = {
+        protocol: "chat",
+        origin: "local",
+        cwd: "/workspace/service-x",
+        session: "s-empty-miss",
+        options: { bin: stub.bin, requestTimeoutMs: 5000 },
+      };
+      assert.equal(await onRequest(body, ctx), undefined);
+      assert.equal(await onRequest(body, ctx), undefined);
+      assert.equal(readFileSync(join(stub.dir, "count"), "utf8"), "1");
+    } finally {
+      stub.cleanup();
+    }
+  });
 });

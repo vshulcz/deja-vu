@@ -55,7 +55,8 @@ deja blame internal/auth/jwt.go:42   # 追踪代码行来源会话
 
 | 选项 | 默认值 | 说明 |
 |---|---|---|
-| `requestTimeoutMs` | `800` | 调用 `deja` 子进程的超时时间（允许范围 `50`–`5000` 毫秒） |
+| `gatewayTimeoutMs` | `2000` | Magpie 网关自身的 hook 超时（`100`–`30000` 毫秒）。插件会把 `requestTimeoutMs` 限制在该预算之内，避免网关以「gateway request hook failed or timed out」中止 hook。 |
+| `requestTimeoutMs` | `800` | 调用 `deja` 子进程的超时时间（允许范围 `50`–`5000` 毫秒，且不超过 `gatewayTimeoutMs` − `150`） |
 | `maxBytes` | `4000` | 单次注入记忆的最大字节数（允许范围 `256`–`32768`） |
 | `recallRemote` | `false` | 是否对非本地来源的网关请求启用召回 |
 | `allowUnscoped` | `false` | 缺少 `ctx.cwd` 时是否仍允许跨全局索引查询 |
@@ -101,4 +102,4 @@ deja blame internal/auth/jwt.go:42   # 追踪代码行来源会话
 
 [deja-vu](https://github.com/vshulcz/deja-vu) 生态组件。MIT 协议。
 
-<!-- source-sha256: bedaf291d030610f -->
+<!-- source-sha256: 1ae94794a758798b -->

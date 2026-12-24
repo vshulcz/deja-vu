@@ -58,6 +58,7 @@
     },
     "hooks": "./deja.hooks.mjs",
     "options": {
+      "gatewayTimeoutMs": 2000,
       "requestTimeoutMs": 800,
       "maxBytes": 4000,
       "recallRemote": false,
