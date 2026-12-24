@@ -381,7 +381,10 @@ func loadSSHConfig(explicitPath string) map[string]SSHHostEntry {
 }
 
 func scpSeparator(raw string) int {
-	start := strings.IndexByte(raw, '@') + 1
+	start := 0
+	if !strings.HasPrefix(raw, "[") {
+		start = strings.IndexByte(raw, '@') + 1
+	}
 	if strings.HasPrefix(raw[start:], "[") {
 		if end := strings.Index(raw[start:], "]:"); end >= 0 {
 			return start + end + 1

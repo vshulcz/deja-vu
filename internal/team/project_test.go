@@ -190,12 +190,27 @@ func evalPath(p string) string {
 }
 
 func TestBracketedSCP(t *testing.T) {
-	for _, raw := range []string{"git@[2001:db8::1]:owner/repo.git", "[2001:db8::1]:owner/repo.git"} {
-		for _, got := range []string{normalizeAliasValue(raw), NormalizeRemoteURL(raw, nil)} {
-			if got != "2001:db8::1/owner/repo" {
-				t.Errorf("%q normalized to %q", raw, got)
+	cases := []struct {
+		name string
+		raw  string
+		want string
+	}{
+		{"username", "git@[2001:db8::1]:owner/repo.git", "2001:db8::1/owner/repo"},
+		{"no username", "[2001:db8::1]:owner/repo.git", "2001:db8::1/owner/repo"},
+		{"username with at in path", "git@[2001:db8::1]:owner/repo@work.git", "2001:db8::1/owner/repo@work"},
+		{"no username with at in path", "[2001:db8::1]:owner/repo@work.git", "2001:db8::1/owner/repo@work"},
+		{"loopback", "[::1]:owner/repo.git", "::1/owner/repo"},
+		{"mixed case", "git@[2001:DB8::A]:Owner/Repo.git", "2001:db8::a/owner/repo"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := normalizeAliasValue(tc.raw); got != tc.want {
+				t.Errorf("normalizeAliasValue(%q) = %q, want %q", tc.raw, got, tc.want)
 			}
-		}
+			if got := NormalizeRemoteURL(tc.raw, nil); got != tc.want {
+				t.Errorf("NormalizeRemoteURL(%q) = %q, want %q", tc.raw, got, tc.want)
+			}
+		})
 	}
 }
 

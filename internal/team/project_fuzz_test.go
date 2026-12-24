@@ -4,6 +4,7 @@ import "testing"
 
 func FuzzNormalizeRemoteURL(f *testing.F) {
 	f.Add("git@[2001:db8::1]:owner/repo.git")
+	f.Add("[2001:db8::1]:owner/repo@work.git")
 	f.Add("[::1")
 	f.Fuzz(func(_ *testing.T, raw string) {
 		NormalizeRemoteURL(raw, nil)
