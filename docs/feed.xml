@@ -25,6 +25,13 @@
     <summary>Reproducible benchmarks: 97.2% R@5 on LongMemEval-S (500q), 91.4% R@5 on LoCoMo, 13.6s build on 19,195 sessions, and 52,815 vs 103,443 real-task tokens.</summary>
   </entry>
   <entry>
+    <title>Claude Code, Codex, Cursor and 52 more agents — deja-vu</title>
+    <id>https://vshulcz.github.io/deja-vu/guide/harnesses.html</id>
+    <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/harnesses.html"></link>
+    <updated>2026-12-24T00:00:00Z</updated>
+    <summary>The fifty-five coding agents deja indexes today, where each stores its history, and how to add a new one.</summary>
+  </entry>
+  <entry>
     <title>Add memory to aider: its read-only context — deja-vu</title>
     <id>https://vshulcz.github.io/deja-vu/guide/memory-for-aider.html</id>
     <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/memory-for-aider.html"></link>
@@ -177,13 +184,6 @@
     <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/find-a-session.html"></link>
     <updated>2026-12-21T00:00:00Z</updated>
     <summary>Search past chat history across Claude Code, Codex, Cursor and 50 other agents by the error string, function name, file path or flag you remember.</summary>
-  </entry>
-  <entry>
-    <title>Claude Code, Codex, Cursor and 52 more agents — deja-vu</title>
-    <id>https://vshulcz.github.io/deja-vu/guide/harnesses.html</id>
-    <link rel="alternate" type="text/html" href="https://vshulcz.github.io/deja-vu/guide/harnesses.html"></link>
-    <updated>2026-12-21T00:00:00Z</updated>
-    <summary>The fifty-five coding agents deja indexes today, where each stores its history, and how to add a new one.</summary>
   </entry>
   <entry>
     <title>Add memory to Amp: every agent&#39;s sessions — deja-vu</title>

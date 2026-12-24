@@ -3740,10 +3740,11 @@
     {
       "id": "orca",
       "store_paths": [
-        "~/Library/Application Support/Orca/agent-session-journal.db",
-        "${XDG_CONFIG_HOME:-~/.config}/Orca/agent-session-journal.db",
-        "%APPDATA%/Orca/agent-session-journal.db",
-        "${DEJA_ORCA_ROOT}/agent-session-journal.db",
+        "~/Library/Application Support/orca/agent-session-domain.db",
+        "${XDG_CONFIG_HOME:-~/.config}/orca/agent-session-domain.db",
+        "%APPDATA%/orca/agent-session-domain.db",
+        "agent-session-journal.db beside agent-session-domain.db (the legacy name)",
+        "${DEJA_ORCA_ROOT}/agent-session-domain.db",
         "${DEJA_ORCA_DB}"
       ],
       "format_kind": "sqlite",
@@ -3751,7 +3752,7 @@
         "fixtures/registry/orca/orca.sql"
       ],
       "parser_source": "internal/sources/orca.go",
-      "last_verified": "2026-11-12",
+      "last_verified": "2026-12-24",
       "display_name": "Orca",
       "capabilities": {
         "mcp": true,

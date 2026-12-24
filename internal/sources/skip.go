@@ -103,7 +103,7 @@ func SkipReason(harness string) string {
 	case "omnigent":
 		present = fileExists(OmnigentDB())
 	case "orca":
-		present = fileExists(OrcaDB())
+		present = anyFileExists(OrcaDBPaths())
 	case "zenflow":
 		present = fileExists(ZenflowDB())
 	}

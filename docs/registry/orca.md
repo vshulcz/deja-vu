@@ -1,22 +1,26 @@
 # Orca
 
 - **ID**: `orca`
-- **Store**: `~/Library/Application Support/orca/agent-session-journal.db`, `~/.config/orca/agent-session-journal.db`, `%APPDATA%/orca/agent-session-journal.db`
+- **Store**: `~/Library/Application Support/orca/agent-session-domain.db`, `~/.config/orca/agent-session-domain.db`, `%APPDATA%/orca/agent-session-domain.db` (legacy: `agent-session-journal.db`)
 - **Read override**: `DEJA_ORCA_DB` or `DEJA_ORCA_ROOT`
-- **Format**: SQLite (`agent_session_records`, `journal_sessions`, `journal_rows`)
+- **Format**: SQLite (`agent_session_records`, `journal_chat_state`, `journal_items`, `journal_text_tail`, `journal_events`; legacy `journal_sessions`, `journal_rows`)
 - **Needs**: `sqlite3`
 
 Orca (`stablyai/orca`) is a desktop workspace manager for coding agents that
-records session activity in `agent-session-journal.db` (and dev builds under
+records session activity in `agent-session-domain.db` (and dev builds under
 `orca-dev`). Each recorded session has a metadata row in `agent_session_records`
-(`session_id`, `record_json` with `cwd`, `workspaceId`, `title`, `createdAt`,
-`updatedAt`) and structured journal items in `journal_rows` (`session_id`,
-`epoch`, `seq`, `ts`, `row_json`).
+(`session_id`, `record_json` with `launchDirectory`, `location.workspaceId`,
+`conversationName`, `createdAt`, `updatedAt`), head state in
+`journal_chat_state` (`epoch`, `workspace_id`, `last_activity_at`), and settled
+items in `journal_items` (`payload_json`) with streamed assistant text tails in
+`journal_text_tail`. Forgotten chats in `agent_session_store_meta` and
+tombstoned or hidden items are skipped.
 
-Because Orca streams revisions per `itemId`, the reader keeps the highest
-`revision` for each item in sequence order and parses `message`, `command`,
-and `system` item bodies along with embedded `text`, `tool-call`, and
-`tool-result` blocks.
+Older builds wrote `agent-session-journal.db` with `journal_sessions` and
+`journal_rows` (`row_json`). deja reads both stores and prefers
+`agent-session-domain.db` when the same `session_id` appears in both. Message
+blocks accept `"type"` (domain) and `"kind"` (legacy), along with `tool-call`,
+`tool-result`, and `diff` bodies.
 
 - **Wiring**: `deja install orca` writes the `mcpServers.deja` block into
   `<OrcaRoot>/mcp.json`, installs the skill at
@@ -27,4 +31,4 @@ and `system` item bodies along with embedded `text`, `tool-call`, and
   `statusLine` into `<OrcaRoot>/settings.json`.
 - **Resume**: `orca --resume <id>` in the session's recorded directory.
 
-**Last verified:** 2026-11-12
+**Last verified:** 2026-12-24
