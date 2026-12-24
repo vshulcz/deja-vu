@@ -23,6 +23,9 @@ var genKeys = []string{
 	"--password", "-password", "--token", "--api-key", "--secret", "--client_secret", "--passphrase",
 	"-pwd", "--auth-token", "--access_token",
 	"Bearer", "bearer", "Basic", "Authorization: Token",
+	"openssl enc -k", "openssl rsa -passin pass:", "-passout=\"pass:", "--ks-pass pass:", "-pass", "pass:",
+	"ssh-keygen -N", "SSH-Keygen -q -P", "ssh-keygen", "unzip -P", "zip", "-N", "-P", "-k", "-hmac",
+	"keytool -storepass", "-srckeypass", "-keypass",
 	"login", "redis-cli", "ftp", "sftp", "smbclient", "docker login", "machine host login",
 	"mysql", "sshpass", "Cookie:", "set-cookie:",
 }

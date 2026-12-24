@@ -217,7 +217,9 @@ The current patterns cover:
   Slack, and Google token prefixes;
 - URLs containing `scheme://user:password@host` credentials;
 - a credential handed to a program on its command line: `sshpass -p`,
-  `mysql -pSecret`, `curl -u user:pass`, and the long flags that name what they
+  `mysql -pSecret`, `curl -u user:pass`, `openssl -passin pass:…`, `-k`, `-K`
+  and `-hmac`, `ssh-keygen -N` and `-P`, `zip -P`, `keytool -storepass` and
+  `-keypass`, and the long flags that name what they
   carry — `--password`, `--passphrase`, `--secret`, `--token`, `--api-key`.
   With a space rather than an `=`, a value that reads as an ordinary word is
   left alone, so a sentence about the flag keeps its next word;
