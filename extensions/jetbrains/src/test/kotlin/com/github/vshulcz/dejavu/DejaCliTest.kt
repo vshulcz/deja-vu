@@ -3,11 +3,17 @@ package com.github.vshulcz.dejavu
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTimeoutPreemptively
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.condition.DisabledOnOs
+import org.junit.jupiter.api.condition.OS
+import org.junit.jupiter.api.function.ThrowingSupplier
 import org.junit.jupiter.api.io.TempDir
 import java.io.File
 import java.nio.file.Path
+import java.time.Duration
+import java.util.concurrent.TimeUnit
 
 class DejaCliTest {
 
@@ -281,5 +287,49 @@ class DejaCliTest {
     @Test
     fun `stripAnsi removes escape codes`() {
         assertEquals("ok ready", DejaCli.stripAnsi(" \u001B[32mok\u001B[0m ready "))
+    }
+
+    private fun shell(script: String): Process = ProcessBuilder("/bin/sh", "-c", script).start()
+
+    @Test
+    @DisabledOnOs(OS.WINDOWS)
+    fun `runWithStdin passes the input and returns both streams`() {
+        val result = DejaCli.runWithStdin(shell("cat; echo oops >&2; exit 3"), "{\"cwd\":\"/tmp\"}", 5_000)
+
+        assertEquals(DejaRunResult(3, "{\"cwd\":\"/tmp\"}", "oops\n"), result)
+    }
+
+    @Test
+    @DisabledOnOs(OS.WINDOWS)
+    fun `runWithStdin does not deadlock when stderr fills its pipe`() {
+        val script = "cat >/dev/null; head -c 1000000 /dev/zero | tr '\\0' x >&2; echo done"
+
+        val result = assertTimeoutPreemptively(Duration.ofSeconds(20), ThrowingSupplier {
+            DejaCli.runWithStdin(shell(script), "{}", 10_000)
+        })
+
+        assertEquals("done\n", result?.stdout)
+        assertEquals(1_000_000, result?.stderr?.length)
+    }
+
+    @Test
+    @DisabledOnOs(OS.WINDOWS)
+    fun `runWithStdin kills a process that outlives the timeout`() {
+        val process = shell("exec sleep 60")
+
+        val result = assertTimeoutPreemptively(Duration.ofSeconds(20), ThrowingSupplier {
+            DejaCli.runWithStdin(process, "{}", 200)
+        })
+
+        assertNull(result)
+        assertTrue(process.waitFor(5, TimeUnit.SECONDS))
+    }
+
+    @Test
+    @DisabledOnOs(OS.WINDOWS)
+    fun `runWithStdin returns the result of a process that ignores its input`() {
+        val result = DejaCli.runWithStdin(shell("exec <&-; echo ok"), "x".repeat(1_000_000), 5_000)
+
+        assertEquals(DejaRunResult(0, "ok\n", ""), result)
     }
 }

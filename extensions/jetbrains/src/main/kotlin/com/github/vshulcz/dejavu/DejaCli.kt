@@ -8,7 +8,13 @@ import com.intellij.execution.configurations.PathEnvironmentVariableUtil
 import com.intellij.execution.util.ExecUtil
 import com.intellij.openapi.project.Project
 import java.io.File
+import java.io.IOException
+import java.io.InputStream
 import java.nio.charset.StandardCharsets
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
+import kotlin.concurrent.thread
 
 data class DejaSessionItem(
     val id: String,
@@ -115,14 +121,7 @@ object DejaCli {
 
         return try {
             if (stdinJson != null) {
-                val process = cmd.createProcess()
-                process.outputStream.bufferedWriter(StandardCharsets.UTF_8).use { writer ->
-                    writer.write(stdinJson)
-                }
-                val stdout = process.inputStream.bufferedReader(StandardCharsets.UTF_8).readText()
-                val stderr = process.errorStream.bufferedReader(StandardCharsets.UTF_8).readText()
-                process.waitFor()
-                DejaRunResult(process.exitValue(), stdout, stderr)
+                runWithStdin(cmd.createProcess(), stdinJson, timeoutMs)
             } else {
                 val output = ExecUtil.execAndGetOutput(cmd, timeoutMs)
                 DejaRunResult(output.exitCode, output.stdout, output.stderr)
@@ -130,6 +129,49 @@ object DejaCli {
         } catch (_: Exception) {
             null
         }
+    }
+
+    /**
+     * Feeds [stdin] to [process] and collects its output. Every stream gets its own thread, so a
+     * full pipe on one of them cannot block the others. Returns null, with the process killed,
+     * when it does not finish within [timeoutMs].
+     */
+    internal fun runWithStdin(process: Process, stdin: String, timeoutMs: Int): DejaRunResult? {
+        val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs.toLong())
+        fun remaining() = (deadline - System.nanoTime()).coerceAtLeast(0)
+        try {
+            val stdout = readAsync(process.inputStream)
+            val stderr = readAsync(process.errorStream)
+            thread(isDaemon = true, name = "deja-stdin") {
+                try {
+                    process.outputStream.bufferedWriter(StandardCharsets.UTF_8).use { it.write(stdin) }
+                } catch (_: IOException) {
+                    // The process exited without reading its input; the exit code tells the rest.
+                }
+            }
+            if (!process.waitFor(remaining(), TimeUnit.NANOSECONDS)) return null
+            return DejaRunResult(
+                process.exitValue(),
+                stdout.get(remaining(), TimeUnit.NANOSECONDS),
+                stderr.get(remaining(), TimeUnit.NANOSECONDS),
+            )
+        } catch (_: TimeoutException) {
+            return null
+        } finally {
+            process.destroyForcibly()
+        }
+    }
+
+    private fun readAsync(stream: InputStream): CompletableFuture<String> {
+        val result = CompletableFuture<String>()
+        thread(isDaemon = true, name = "deja-output") {
+            try {
+                result.complete(stream.bufferedReader(StandardCharsets.UTF_8).use { it.readText() })
+            } catch (e: IOException) {
+                result.completeExceptionally(e)
+            }
+        }
+        return result
     }
 
     fun statusline(project: Project?): String? {
