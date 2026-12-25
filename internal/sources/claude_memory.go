@@ -455,6 +455,10 @@ func claudeMemoryLinkBase(target string) string {
 // IsClaudeAutoMemoryFile reports whether p is a markdown auto-memory note under
 // a Claude Code project directory (<root>/<encoded-project>/memory/*.md).
 func IsClaudeAutoMemoryFile(p string) bool {
+	return isClaudeAutoMemoryFile(p, UnderClaudeRoot)
+}
+
+func isClaudeAutoMemoryFile(p string, underRoot func(string) bool) bool {
 	clean := filepath.Clean(p)
 	if clean == "." || !strings.EqualFold(filepath.Ext(clean), ".md") {
 		return false
@@ -462,7 +466,7 @@ func IsClaudeAutoMemoryFile(p string) bool {
 	if !strings.EqualFold(filepath.Base(filepath.Dir(clean)), "memory") {
 		return false
 	}
-	return UnderClaudeRoot(clean)
+	return underRoot(clean)
 }
 
 // ClaudeAutoMemoryFiles lists markdown notes under Claude Code's per-project

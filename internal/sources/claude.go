@@ -69,10 +69,20 @@ func ClaudeRoots() []string {
 		return []string{p}
 	}
 	cfg := ClaudeConfigDir()
-	roots := append([]string{filepath.Join(cfg, claudeProjectsDirName()), filepath.Join(cfg, "transcripts"), XcodeClaudeRoot()}, ccMirrorRoots()...)
+	// Resolve project roots before walking so profiles sharing a symlink use
+	// one manifest identity. Bare transcripts keep their configured spelling
+	// because it distinguishes headless runs from interactive projects.
+	roots := []string{
+		resolvedRoot(filepath.Join(cfg, claudeProjectsDirName())),
+		filepath.Join(cfg, "transcripts"),
+		resolvedRoot(XcodeClaudeRoot()),
+	}
+	for _, r := range ccMirrorRoots() {
+		roots = append(roots, resolvedRoot(r))
+	}
 	for _, h := range extraHomeRoots() {
 		extraCfg := filepath.Join(h, ".claude")
-		for _, r := range []string{filepath.Join(extraCfg, claudeProjectsDirName()), filepath.Join(extraCfg, "transcripts")} {
+		for _, r := range []string{resolvedRoot(filepath.Join(extraCfg, claudeProjectsDirName())), filepath.Join(extraCfg, "transcripts")} {
 			if _, err := os.ReadDir(r); err == nil {
 				roots = append(roots, r)
 			}
@@ -184,11 +194,30 @@ func ClaudeSidecarFiles() []string {
 // registry matches a transcript to its harness by prefix, and with more than
 // one root that question is no longer "does it start with ClaudeRoot()".
 //
-// It is asked once per transcript, so it matches the roots as strings instead
-// of checking each exists on disk: a path under a root means the root is there,
-// and the stats and the cc-mirror listing per file were most of the time a
-// command spent on 27,000 sessions before it searched.
+// A registry reuses the resolved-root matcher while walking or classifying transcripts.
 func UnderClaudeRoot(p string) bool {
+	return claudeRootMatcher()(p)
+}
+
+// Registry walks build one matcher, so resolving the discovered roots does not
+// add filesystem work for every transcript. Keep the configured spelling too
+// for callers holding a path from an older index.
+func claudeRootMatcher() func(string) bool {
+	roots := sync.OnceValue(ClaudeRoots)
+	return func(p string) bool {
+		if underConfiguredClaudeRoot(p) {
+			return true
+		}
+		for _, r := range roots() {
+			if ingestio.UnderRoot(p, r) {
+				return true
+			}
+		}
+		return false
+	}
+}
+
+func underConfiguredClaudeRoot(p string) bool {
 	if cm := ClaudeMemDBPath(); cm != "" && filepath.Clean(p) == filepath.Clean(cm) {
 		return true
 	}
@@ -347,7 +376,11 @@ func parseClaudeFileFromOffset(path string, offset int64) ([]model.Session, erro
 }
 
 func claudeProjectDir(path string) string {
-	return projectDir(ClaudeRoot(), path)
+	root := ClaudeRoot()
+	if !ingestio.UnderRoot(path, root) {
+		root = resolvedRoot(root)
+	}
+	return projectDir(root, path)
 }
 
 func projectDir(root, path string) string {
