@@ -495,7 +495,10 @@ func PastedSelector(raw string) string {
 	return cliarg.CleanSelector(raw)
 }
 
-// Forget tombstones the sessions o selects and rebuilds the index without them.
+// Forget tombstones the sessions o selects and compacts the index without
+// them. An index that can be compacted from its own records is rewritten in
+// place without re-reading the stores; one that cannot (a legacy format, a
+// damaged record log) is rebuilt from its sources.
 func Forget(dir string, o ForgetOptions) (ForgetResult, error) {
 	if dir == "" {
 		dir = DefaultDir()
@@ -676,8 +679,19 @@ func Forget(dir string, o ForgetOptions) (ForgetResult, error) {
 		}
 		return result, nil
 	}
-	if err := rebuildWithTombstones(dir, "", "", currentFiles(""), nil, dead); err != nil {
+	// Rewrite the index from its own records, dropping the forgotten sessions
+	// in one pass, rather than re-reading every raw transcript from its
+	// source. A store that is not in a state that can be compacted safely
+	// (another format, a damaged log, a scoped or partial build) falls back to
+	// the full rebuild.
+	compacted, err := compactForgotten(dir, dead)
+	if err != nil {
 		return result, err
+	}
+	if !compacted {
+		if err := rebuildWithTombstones(dir, "", "", currentFiles(""), nil, dead); err != nil {
+			return result, err
+		}
 	}
 	// After the rebuild, not before: rebuilding recreates the index directory
 	// and takes the mirror with it, which is how the second copy silently

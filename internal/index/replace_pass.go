@@ -58,9 +58,15 @@ type replacePass struct {
 	keptOwner, keptCopy map[string]string
 	reprojected         map[string]bool
 	releasePostings     bool
-	passStart           time.Time
-	writeStart          time.Time
-	syncBefore          syncSnapshot
+	// rewriteLog makes the pass write records.bin anew instead of appending
+	// in place; a compaction pass has no new records to append and leaves no
+	// dead records behind. keepDeferred carries old.Deferred forward for a
+	// pass that walked no files and so has no walk to fold it against.
+	rewriteLog   bool
+	keepDeferred bool
+	passStart    time.Time
+	writeStart   time.Time
+	syncBefore   syncSnapshot
 }
 
 // run reads the changed files and the copies beside them, then writes the index.
@@ -376,7 +382,7 @@ func (rp *replacePass) write() error {
 	}
 	// Appended to the log the old index holds, or the log written anew: see
 	// append_replace.go (#5387).
-	rp.appending = appendsInPlace(rp.dir, rp.tmp, rp.old)
+	rp.appending = !rp.rewriteLog && appendsInPlace(rp.dir, rp.tmp, rp.old)
 	rp.swapped = false
 	// Appending, a record that is not carried stays where it is and is listed
 	// as dead, and is overwritten once the swap commits.
@@ -505,6 +511,12 @@ func (rp *replacePass) startManifest() {
 		// transcript changed (#2015). A store this pass re-read starts over,
 		// because a file rewritten clean has to be able to clear its count.
 		IngestFiles: copyIngestFiles(rp.old.IngestFiles, rp.reread, rp.logTails)}
+	if rp.keepDeferred {
+		// A pass that walked no files (forget's compaction) keeps the files
+		// held for zstd exactly as they were; there is no walk to fold them
+		// against.
+		rp.m.Deferred = rp.old.Deferred
+	}
 	if len(rp.old.ImportedRecords) > 0 {
 		if dedupe, rerr := readImportedRecords(rp.dir, rp.old.ImportedRecords); rerr == nil {
 			rp.m.ImportedRecords = dedupe
