@@ -611,7 +611,7 @@ func harnessPreamble(text string) bool {
 	t := strings.TrimSpace(text)
 	for _, p := range []string{
 		"<local-command", "<command-", "<task-notification", "<teammate-message",
-		"<bash-", "<system-reminder", "<deja-recall", "Caveat:",
+		"<bash-", "<system-reminder", "<deja-recall", "<external_codex_apps_", "Caveat:",
 		"[Request interrupted", "The following tool was executed",
 		"This session is being continued", "Continue from where you left off",
 		"You are picking up work handed off from a ",

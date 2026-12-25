@@ -266,3 +266,118 @@ func TestCodexExternalAgentUnclosedAndOrphan(t *testing.T) {
 		t.Fatalf("unclosed call counted as a tool call: %#v", s.ToolCalls)
 	}
 }
+
+func TestCodexAppsTagsStripped(t *testing.T) {
+	const meta = `{"timestamp":"2026-10-19T10:29:00.000Z","type":"session_meta","payload":{"session_id":"abc","cwd":"/w/app"}}`
+	cases := []struct {
+		name     string
+		line     string
+		wantUser []string
+	}{
+		{
+			name:     "tag only dropped",
+			line:     `{"timestamp":"2026-10-19T10:29:01.000Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"<external_codex_apps_open_page>{\"page_id\":null}</external_codex_apps_open_page>"}]}}`,
+			wantUser: nil,
+		},
+		{
+			name:     "tag plus prompt keeps prompt",
+			line:     `{"timestamp":"2026-10-19T10:29:02.000Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"<external_codex_apps_open_page>{\"page_id\":\"p1\"}</external_codex_apps_open_page>\ncheck the build failure"}]}}`,
+			wantUser: []string{"check the build failure"},
+		},
+		{
+			name:     "multiple tags keep surrounding prose",
+			line:     `{"timestamp":"2026-10-19T10:29:03.000Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"before <external_codex_apps_ctx>a</external_codex_apps_ctx> middle <external_codex_apps_tab_2>b</external_codex_apps_tab_2> after"}]}}`,
+			wantUser: []string{"before  middle  after"},
+		},
+		{
+			name:     "event_msg string content stripped",
+			line:     `{"timestamp":"2026-10-19T10:29:04.000Z","type":"event_msg","payload":{"type":"user_message","message":"<external_codex_apps_open_page>{\"page_id\":null}</external_codex_apps_open_page>\nreal question"}}`,
+			wantUser: []string{"real question"},
+		},
+		{
+			name:     "unclosed tag kept verbatim",
+			line:     `{"timestamp":"2026-10-19T10:29:05.000Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"<external_codex_apps_open_page>unclosed"}]}}`,
+			wantUser: []string{"<external_codex_apps_open_page>unclosed"},
+		},
+		{
+			name:     "invalid tag name kept verbatim",
+			line:     `{"timestamp":"2026-10-19T10:29:06.000Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"<external_codex_apps_BAD!>x</external_codex_apps_BAD!>"}]}}`,
+			wantUser: []string{"<external_codex_apps_BAD!>x</external_codex_apps_BAD!>"},
+		},
+		{
+			name:     "unclosed tag does not hide later closed tag",
+			line:     `{"timestamp":"2026-10-19T10:29:07.000Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"<external_codex_apps_foo> keep <external_codex_apps_open_page>{\"page_id\":null}</external_codex_apps_open_page>\nreal question"}]}}`,
+			wantUser: []string{"<external_codex_apps_foo> keep \nreal question"},
+		},
+		{
+			name:     "empty tag name does not hide later closed tag",
+			line:     `{"timestamp":"2026-10-19T10:29:08.000Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"<external_codex_apps_> <external_codex_apps_open_page>{\"page_id\":null}</external_codex_apps_open_page>tail"}]}}`,
+			wantUser: []string{"<external_codex_apps_> tail"},
+		},
+		{
+			name:     "app tag before IDE setup preamble",
+			line:     `{"timestamp":"2026-10-19T10:29:09.000Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"<external_codex_apps_open_page>{\"page_id\":\"p1\"}</external_codex_apps_open_page>\n# Context from my IDE setup:\n\n## Active file: a.go\n\n## My request:\nfix the bug\n"}]}}`,
+			wantUser: []string{"fix the bug"},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			lines := []string{meta, tc.line}
+			if !strings.Contains(tc.line, `"type":"event_msg"`) {
+				lines = append(lines, `{"timestamp":"2026-10-19T10:29:10.000Z","type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"ok"}]}}`)
+			}
+			s := codexParseLines(t, lines)
+			got := codexCollectUserTexts(s)
+			if len(got) != len(tc.wantUser) {
+				t.Fatalf("user texts = %#v, want %#v", got, tc.wantUser)
+			}
+			for i := range tc.wantUser {
+				if got[i] != tc.wantUser[i] {
+					t.Fatalf("user texts = %#v, want %#v", got, tc.wantUser)
+				}
+			}
+		})
+	}
+}
+
+func TestCodexEncryptedSendMessageSkipped(t *testing.T) {
+	cipher := "gAAAAABrI5pHlXm-s1_D3TUYGuBlxXJhJrYyli2tlJhKoAio8uaGk6ZvtgzqShEoJqCzYLJSp2JI7XbetXzYpDc=="
+
+	t.Run("isCodexEncryptedToken", func(t *testing.T) {
+		cases := []struct {
+			in   string
+			want bool
+		}{
+			{cipher, true},
+			{"  " + cipher + "\n", true},
+			{"gAAAAABrShort", false},
+			{"gAAAAABr" + strings.Repeat("A", 60) + " with space", false},
+			{"normal message starting with text", false},
+		}
+		for _, c := range cases {
+			if got := isCodexEncryptedToken(c.in); got != c.want {
+				t.Errorf("isCodexEncryptedToken(%q) = %v, want %v", c.in, got, c.want)
+			}
+		}
+	})
+
+	t.Run("function_call send_message", func(t *testing.T) {
+		s := codexParseLines(t, []string{
+			`{"timestamp":"2026-10-19T10:29:00.000Z","type":"session_meta","payload":{"session_id":"abc","cwd":"/w/app"}}`,
+			`{"timestamp":"2026-10-19T10:29:01.000Z","type":"response_item","payload":{"type":"function_call","name":"send_message","arguments":"{\"target\":\"w1\",\"message\":\"` + cipher + `\"}"}}`,
+			`{"timestamp":"2026-10-19T10:29:02.000Z","type":"response_item","payload":{"type":"function_call","name":"send_message","arguments":"{\"target\":\"w1\",\"message\":\"plain handoff summary\"}"}}`,
+		})
+		got := codexAssistantTexts(s)
+		if len(got) != 1 || got[0] != "plain handoff summary" {
+			t.Fatalf("assistant texts = %#v, want [\"plain handoff summary\"]", got)
+		}
+	})
+
+	t.Run("codexExecMessages", func(t *testing.T) {
+		body := `send_message({target: "a", message: "` + cipher + `"}); send_message({target: "b", message: "visible note"});`
+		got := codexExecMessages(body)
+		if len(got) != 1 || got[0] != "visible note" {
+			t.Fatalf("codexExecMessages = %#v, want [\"visible note\"]", got)
+		}
+	})
+}

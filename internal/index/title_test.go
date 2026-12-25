@@ -59,6 +59,10 @@ func TestSessionTitleFallsBackToTheAssistant(t *testing.T) {
 			msg("user", "<local-command-stdout>ok</local-command-stdout>", 0),
 			msg("assistant", "done", 1),
 		}, "done"},
+		{"codex external apps tag skipped", []model.Message{
+			msg("user", `<external_codex_apps_open_page>{"page_id":null}</external_codex_apps_open_page>`, 0),
+			msg("assistant", "fixed the layout", 1),
+		}, "fixed the layout"},
 		{"assistant plumbing is skipped too", []model.Message{
 			msg("assistant", "<command-name>/clear</command-name>", 0),
 			msg("assistant", "cleared it", 1),
