@@ -449,7 +449,7 @@ func TestExtractCheckpointSkipsExternalAgentScratchArtifacts(t *testing.T) {
 			},
 		}
 		ctx := ExtractCompactionContext(s, ExtractOptions{Workspace: "/work/alpha"})
-		var mods []string
+		mods := make([]string, 0, len(ctx.Modified))
 		for _, m := range ctx.Modified {
 			mods = append(mods, m.Text)
 		}

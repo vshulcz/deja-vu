@@ -27,7 +27,7 @@ func TestEnvironmentBlockSkipsTimeoutBannersAndGitPushRejects(t *testing.T) {
 			}
 			sid := fmt.Sprintf("sess-env-%d", p)
 			cwd := fmt.Sprintf("/work/proj%d", p)
-			var lines []string
+			lines := make([]string, 0, 1+len(outputs))
 			lines = append(lines, fmt.Sprintf(`{"type":"user","sessionId":%q,"cwd":%q,"timestamp":%q,"message":{"role":"user","content":"run checks"}}`, sid, cwd, at.Format(time.RFC3339)))
 			for i, out := range outputs {
 				ts := at.Add(time.Duration(i+1) * time.Minute).Format(time.RFC3339)
