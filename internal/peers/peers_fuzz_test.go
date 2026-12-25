@@ -91,11 +91,10 @@ func FuzzValidHostAndIdentity(f *testing.F) {
 		if strings.ContainsFunc(host, unicode.IsSpace) || strings.ContainsFunc(host, unicode.IsControl) {
 			t.Fatalf("ValidHost accepted %q", host)
 		}
-		login, machine, split := strings.Cut(host, "@")
+		login, _, split := strings.Cut(host, "@")
+		machine := login
 		if split {
 			machine = host[strings.LastIndex(host, "@")+1:]
-		} else {
-			machine = login
 		}
 		if login == "" || machine == "" || login[0] == '-' || machine[0] == '-' {
 			t.Fatalf("ValidHost accepted %q", host)
