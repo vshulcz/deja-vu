@@ -57,21 +57,13 @@ func semanticHitsForQuery(dir string, o search.Options, sidecar Sidecar, query [
 	if err != nil {
 		return nil, err
 	}
-	if sameLayout(sidecar.Generation, gen) && o.Role == "" {
+	layout := sameLayout(sidecar.Generation, gen)
+	if layout && o.Role == "" {
 		if hits, ok, oerr := semanticHitsByOffset(dir, o, sidecar, query, byKey); ok || oerr != nil {
 			return hits, oerr
 		}
 	}
-	records, err := index.ReadRecords(dir)
-	if err != nil {
-		return nil, err
-	}
-	lookup := newRecordLookup(records, sameLayout(sidecar.Generation, gen), identOf(sidecar.Version))
-	out, _ := rankVectors(o, sidecar, query, byKey, func(v Vector) (index.Record, bool) {
-		found, ok := lookup.find(v)
-		return found.Record, ok
-	})
-	return out, nil
+	return semanticHitsByKeys(dir, o, sidecar, query, byKey, layout)
 }
 
 const semanticLimit = 10
@@ -216,35 +208,119 @@ func effectiveSemanticFloor(modelName string, candidates map[string]match) float
 	return semanticFloor
 }
 
-func rankVectors(o search.Options, sidecar Sidecar, query []float32, byKey map[string]model.Session, find func(Vector) (index.Record, bool)) ([]search.Hit, map[string]match) {
-	candidates := make(map[string]match)
+// semanticHitsByKeys resolves semantic hits when vector offsets may have moved
+// (after a rewrite or rebuild) or when a role filter requires inspecting record
+// metadata. It ranks session upper bounds in memory first and reads records.bin
+// only for candidate sessions in descending upper-bound order until the top-N
+// cutoff proves no unread session can enter the result set.
+func semanticHitsByKeys(dir string, o search.Options, sidecar Sidecar, query []float32, byKey map[string]model.Session, layout bool) ([]search.Hit, error) {
+	groups := make(map[string][]match)
 	for _, vector := range sidecar.Vectors {
 		session, ok := byKey[vector.Key]
 		if !ok {
 			continue
 		}
-		var record index.Record
-		if find != nil {
-			record, ok = find(vector)
-			if !ok || !index.RecordServable(record.Role, record.Time, session.ID, o) {
-				continue
-			}
-		}
 		score := Cosine(query, vector.Values)
-		if old, ok := candidates[vector.Key]; !ok || score > old.score {
-			candidates[vector.Key] = match{session: session, vector: vector, record: record, score: score}
-		}
-	}
-	floor := effectiveSemanticFloor(sidecar.Model, candidates)
-	best := make(map[string]match)
-	for key, m := range candidates {
-		if m.score < floor {
+		if math.IsNaN(score) || math.IsInf(score, 0) {
 			continue
 		}
-		best[key] = m
+		groups[vector.Key] = append(groups[vector.Key], match{
+			session: session,
+			vector:  vector,
+			score:   score,
+		})
 	}
-	out := make([]search.Hit, 0, len(best))
-	for _, found := range best {
+	if len(groups) == 0 {
+		return []search.Hit{}, nil
+	}
+	top := make(map[string]match, len(groups))
+	for key, list := range groups {
+		sort.SliceStable(list, func(i, j int) bool {
+			if list[i].score != list[j].score {
+				return list[i].score > list[j].score
+			}
+			return list[i].vector.Offset < list[j].vector.Offset
+		})
+		groups[key] = list
+		top[key] = list[0]
+	}
+	// Match semanticHitsByOffset by computing the adaptive floor from session upper bounds.
+	floor := effectiveSemanticFloor(sidecar.Model, top)
+	pending := make([]string, 0, len(groups))
+	for key, best := range top {
+		if best.score < floor {
+			continue
+		}
+		pending = append(pending, key)
+	}
+	if len(pending) == 0 {
+		return []search.Hit{}, nil
+	}
+	sort.Slice(pending, func(i, j int) bool {
+		return matchBefore(top[pending[i]], top[pending[j]])
+	})
+	reader, err := index.OpenKeyRecordReader(dir)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = reader.Close() }()
+	batchSizes := []int{semanticLimit, 32, 128}
+	var resolved []match
+	for pos, step := 0, 0; pos < len(pending); step++ {
+		if len(resolved) >= semanticLimit {
+			sort.Slice(resolved, func(i, j int) bool { return matchBefore(resolved[i], resolved[j]) })
+			resolved = resolved[:semanticLimit]
+			if !matchBefore(top[pending[pos]], resolved[semanticLimit-1]) {
+				break
+			}
+		}
+		var end int
+		if !reader.Indexed() || step >= len(batchSizes) {
+			end = len(pending)
+		} else {
+			end = min(pos+batchSizes[step], len(pending))
+		}
+		if len(resolved) >= semanticLimit {
+			cutoff := resolved[semanticLimit-1]
+			for end > pos && !matchBefore(top[pending[end-1]], cutoff) {
+				end--
+			}
+			if end == pos {
+				break
+			}
+		}
+		batch := pending[pos:end]
+		pos = end
+		batchKeys := make(map[string]bool, len(batch))
+		for _, key := range batch {
+			batchKeys[key] = true
+		}
+		records, rErr := reader.Read(batchKeys)
+		if rErr != nil {
+			return nil, rErr
+		}
+		lookup := newRecordLookup(records, layout, identOf(sidecar.Version))
+		for _, key := range batch {
+			for _, cand := range groups[key] {
+				if cand.score < floor {
+					break
+				}
+				found, ok := lookup.find(cand.vector)
+				if !ok || !index.RecordServable(found.Record.Role, found.Record.Time, cand.session.ID, o) {
+					continue
+				}
+				cand.record = found.Record
+				resolved = append(resolved, cand)
+				break
+			}
+		}
+	}
+	sort.Slice(resolved, func(i, j int) bool { return matchBefore(resolved[i], resolved[j]) })
+	if len(resolved) > semanticLimit {
+		resolved = resolved[:semanticLimit]
+	}
+	out := make([]search.Hit, 0, len(resolved))
+	for _, found := range resolved {
 		out = append(out, search.Hit{
 			Session:    found.session,
 			Count:      0,
@@ -254,17 +330,5 @@ func rankVectors(o search.Options, sidecar Sidecar, query []float32, byKey map[s
 			TierDetail: fmt.Sprintf("%.2f", found.score),
 		})
 	}
-	sort.Slice(out, func(i, j int) bool {
-		if out[i].Score != out[j].Score {
-			return out[i].Score > out[j].Score
-		}
-		if !out[i].Session.Updated.Equal(out[j].Session.Updated) {
-			return out[i].Session.Updated.After(out[j].Session.Updated)
-		}
-		return out[i].Session.ID < out[j].Session.ID
-	})
-	if len(out) > 10 {
-		out = out[:10]
-	}
-	return out, best
+	return out, nil
 }
