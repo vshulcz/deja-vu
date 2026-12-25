@@ -216,10 +216,6 @@ func tomlCodeLines(text string) []string {
 	return doctor.TOMLCodeLines(text)
 }
 
-func tomlStringOpenAfter(line, open string) string {
-	return doctor.TOMLStringOpenAfter(line, open)
-}
-
 // dshRowDisabled reports whether dsh ends up with `disabled: true` on the row
 // with this id. dsh applies a layer's patches in order: the insert in deja's
 // block first, then any row the user wrote below it, the last one that says

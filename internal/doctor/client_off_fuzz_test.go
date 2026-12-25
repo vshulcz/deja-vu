@@ -36,7 +36,7 @@ func FuzzTOMLCodeLines(f *testing.F) {
 		lines := TOMLCodeLines(text)
 		// Number of output lines must always equal number of input lines.
 		wantLines := 1
-		for i := 0; i < len(text); i++ {
+		for i := range len(text) {
 			if text[i] == '\n' {
 				wantLines++
 			}
