@@ -193,19 +193,46 @@ fn now_seconds() -> Option<u64> {
 /// deja as installed by the user, if it sits in one of the places the install
 /// script, Homebrew and `go install` put it.
 fn installed_binary() -> Option<String> {
-    if zed::current_platform().0 == Os::Windows {
-        return None;
-    }
-    let home = std::env::var("HOME").ok()?;
-    let candidates = [
-        format!("{home}/.local/bin/deja"),
-        "/opt/homebrew/bin/deja".to_string(),
-        "/usr/local/bin/deja".to_string(),
-        format!("{home}/go/bin/deja"),
-    ];
-    candidates
+    let os = zed::current_platform().0;
+    candidate_binaries(os, &|name| std::env::var(name).ok())
         .into_iter()
         .find(|path| std::fs::metadata(path).is_ok())
+}
+
+/// The places an installed deja may sit, most specific first. `env` looks up an
+/// environment variable; candidates whose variable is unset or empty are left out.
+fn candidate_binaries(os: Os, env: &dyn Fn(&str) -> Option<String>) -> Vec<String> {
+    let var = |name: &str| env(name).filter(|v| !v.is_empty());
+    let mut out = Vec::new();
+    if os == Os::Windows {
+        if let Some(local) = var("LOCALAPPDATA") {
+            out.push(format!("{local}\\deja\\bin\\deja.exe"));
+            out.push(format!("{local}\\Programs\\deja\\deja.exe"));
+            out.push(format!("{local}\\Microsoft\\WinGet\\Links\\deja.exe"));
+        }
+        if let Some(scoop) = var("SCOOP") {
+            out.push(format!("{scoop}\\shims\\deja.exe"));
+        }
+        if let Some(profile) = var("USERPROFILE") {
+            out.push(format!("{profile}\\scoop\\shims\\deja.exe"));
+            out.push(format!("{profile}\\.local\\bin\\deja.exe"));
+            out.push(format!("{profile}\\.cargo\\bin\\deja.exe"));
+            out.push(format!("{profile}\\go\\bin\\deja.exe"));
+        }
+        return out;
+    }
+    let home = var("HOME");
+    if let Some(home) = &home {
+        out.push(format!("{home}/.local/bin/deja"));
+    }
+    out.push("/opt/homebrew/bin/deja".to_string());
+    out.push("/usr/local/bin/deja".to_string());
+    out.push("/home/linuxbrew/.linuxbrew/bin/deja".to_string());
+    if let Some(home) = &home {
+        out.push(format!("{home}/go/bin/deja"));
+        out.push(format!("{home}/.cargo/bin/deja"));
+    }
+    out
 }
 
 /// `deja` if the host can run it, which is the one question that matters.
@@ -387,7 +414,12 @@ fn newest_version_dir(dirs: Vec<String>) -> Option<String> {
 
 /// The settings the user gave the server; anything malformed means defaults.
 fn parse_settings(value: zed::serde_json::Value) -> DejaSettings {
-    zed::serde_json::from_value(value).unwrap_or_default()
+    let mut settings: DejaSettings = zed::serde_json::from_value(value).unwrap_or_default();
+    settings.binary = settings
+        .binary
+        .map(|b| b.trim().to_string())
+        .filter(|b| !b.is_empty());
+    settings
 }
 
 impl zed::Extension for DejaExtension {
@@ -432,6 +464,63 @@ zed::register_extension!(DejaExtension);
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn lookup<'a>(pairs: &'a [(&'a str, &'a str)]) -> impl Fn(&str) -> Option<String> + 'a {
+        move |name| {
+            pairs
+                .iter()
+                .find(|(k, _)| *k == name)
+                .map(|(_, v)| v.to_string())
+        }
+    }
+
+    #[test]
+    fn blank_binary_setting_is_ignored() {
+        use zed::serde_json::json;
+        assert_eq!(parse_settings(json!({"binary": ""})).binary, None);
+        assert_eq!(parse_settings(json!({"binary": "  \t"})).binary, None);
+        assert_eq!(
+            parse_settings(json!({"binary": " /x/deja "}))
+                .binary
+                .as_deref(),
+            Some("/x/deja")
+        );
+    }
+
+    #[test]
+    fn windows_candidates() {
+        let env = [
+            ("LOCALAPPDATA", "C:\\L"),
+            ("SCOOP", "D:\\S"),
+            ("USERPROFILE", "C:\\U"),
+        ];
+        assert_eq!(
+            candidate_binaries(Os::Windows, &lookup(&env)),
+            [
+                "C:\\L\\deja\\bin\\deja.exe",
+                "C:\\L\\Programs\\deja\\deja.exe",
+                "C:\\L\\Microsoft\\WinGet\\Links\\deja.exe",
+                "D:\\S\\shims\\deja.exe",
+                "C:\\U\\scoop\\shims\\deja.exe",
+                "C:\\U\\.local\\bin\\deja.exe",
+                "C:\\U\\.cargo\\bin\\deja.exe",
+                "C:\\U\\go\\bin\\deja.exe",
+            ]
+        );
+        assert!(candidate_binaries(Os::Windows, &lookup(&[])).is_empty());
+    }
+
+    #[test]
+    fn unix_candidates() {
+        let env = [("HOME", "/h")];
+        let got = candidate_binaries(Os::Linux, &lookup(&env));
+        assert_eq!(got.first().map(String::as_str), Some("/h/.local/bin/deja"));
+        assert!(got.contains(&"/h/.cargo/bin/deja".to_string()));
+        assert!(got.contains(&"/home/linuxbrew/.linuxbrew/bin/deja".to_string()));
+        let got = candidate_binaries(Os::Mac, &lookup(&[]));
+        assert!(got.contains(&"/opt/homebrew/bin/deja".to_string()));
+        assert!(!got.iter().any(|p| p.contains(".cargo")));
+    }
 
     fn dirs(names: &[&str]) -> Vec<String> {
         names.iter().map(|n| n.to_string()).collect()
