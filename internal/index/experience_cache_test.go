@@ -140,10 +140,7 @@ func TestExperienceCacheWarmedByRebuildAndCarriedByReplacePass(t *testing.T) {
 	if _, err := os.Stat(sidecarPath); err != nil {
 		t.Fatalf("expected %s to be warmed by rebuild: %v", experienceSidecarFile, err)
 	}
-	var disk experienceSidecar
-	if err := readGob(sidecarPath, &disk); err != nil {
-		t.Fatalf("read warmed %s: %v", experienceSidecarFile, err)
-	}
+	disk := readExperienceSidecarForTest(t, sidecarPath)
 	if len(disk.Sessions) == 0 {
 		t.Fatalf("warmed %s has empty Sessions map", experienceSidecarFile)
 	}
@@ -185,10 +182,7 @@ func TestExperienceCacheWarmedByRebuildAndCarriedByReplacePass(t *testing.T) {
 		t.Fatalf("expected %s to survive replacePass: %v", experienceSidecarFile, statErr)
 	}
 
-	var diskAfter experienceSidecar
-	if err = readGob(sidecarPath, &diskAfter); err != nil {
-		t.Fatalf("read post-replacePass %s: %v", experienceSidecarFile, err)
-	}
+	diskAfter := readExperienceSidecarForTest(t, sidecarPath)
 	m, err := readManifest(dir)
 	if err != nil {
 		t.Fatalf("readManifest: %v", err)
@@ -290,10 +284,7 @@ func TestExperienceCacheProjectScopedMiningAndMemo(t *testing.T) {
 		t.Fatalf("expected 1 record scan on cold proj-a, got %d", got)
 	}
 
-	var diskA experienceSidecar
-	if err = readGob(sidecarPath, &diskA); err != nil {
-		t.Fatalf("read %s after proj-a: %v", experienceSidecarFile, err)
-	}
+	diskA := readExperienceSidecarForTest(t, sidecarPath)
 	if diskA.Complete {
 		t.Fatalf("expected Complete=false after project-scoped proj-a pass")
 	}
@@ -325,10 +316,7 @@ func TestExperienceCacheProjectScopedMiningAndMemo(t *testing.T) {
 		t.Fatalf("expected 1 record scan when adding proj-b, got %d", got)
 	}
 
-	var diskAB experienceSidecar
-	if err := readGob(sidecarPath, &diskAB); err != nil {
-		t.Fatalf("read %s after proj-b: %v", experienceSidecarFile, err)
-	}
+	diskAB := readExperienceSidecarForTest(t, sidecarPath)
 	if !diskAB.Complete {
 		t.Fatalf("expected Complete=true once all allowed projects were cached")
 	}
@@ -531,10 +519,7 @@ func TestExperienceCacheStreamsDirtySessionsAndSkipsDeadAndEmpty(t *testing.T) {
 		t.Fatalf("expected live_stream_pkg and second_stream_pkg, got %+v", items)
 	}
 
-	var disk experienceSidecar
-	if err := readGob(sidecarPath, &disk); err != nil {
-		t.Fatalf("read %s: %v", experienceSidecarFile, err)
-	}
+	disk := readExperienceSidecarForTest(t, sidecarPath)
 	if _, ok := disk.Sessions[sDeadOnly.Key()]; !ok {
 		t.Fatalf("expected zero-live-record session %q in cached sessions", sDeadOnly.Key())
 	}
@@ -996,8 +981,8 @@ func TestExperienceCacheSkipsUnreusableSidecarWhenLocked(t *testing.T) {
 			"stale-key": {Project: "proj-lock"},
 		},
 	}
-	if writeErr := writeGobAtomic(sidecarPath, stale); writeErr != nil {
-		t.Fatalf("writeGobAtomic: %v", writeErr)
+	if writeErr := writeExperienceSidecarAtomic(sidecarPath, stale); writeErr != nil {
+		t.Fatalf("writeExperienceSidecarAtomic: %v", writeErr)
 	}
 	unlock, locked, err := tryLockWriteFile(sidecarPath + ".lock")
 	if err != nil || !locked {

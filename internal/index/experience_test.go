@@ -2543,10 +2543,7 @@ func TestExperienceSidecarV5AndViewerOutputNoiseFiltering(t *testing.T) {
 	}
 
 	sidecarPath := filepath.Join(dir, experienceSidecarFile)
-	var disk experienceSidecar
-	if readErr := readGob(sidecarPath, &disk); readErr != nil {
-		t.Fatalf("readGob(%s): %v", sidecarPath, readErr)
-	}
+	disk := readExperienceSidecarForTest(t, sidecarPath)
 	if disk.Version != experienceSidecarVersion {
 		t.Fatalf("expected persisted sidecar Version=%d, got %d", experienceSidecarVersion, disk.Version)
 	}
@@ -2561,8 +2558,8 @@ func TestExperienceSidecarV5AndViewerOutputNoiseFiltering(t *testing.T) {
 			disk.Sessions[k] = entry
 		}
 	}
-	if writeErr := writeGobAtomic(sidecarPath, disk); writeErr != nil {
-		t.Fatalf("writeGobAtomic v4 fixture: %v", writeErr)
+	if writeErr := writeExperienceSidecarAtomic(sidecarPath, disk); writeErr != nil {
+		t.Fatalf("writeExperienceSidecarAtomic v4 fixture: %v", writeErr)
 	}
 	invalidateExperienceMemo(dir)
 
@@ -2582,10 +2579,7 @@ func TestExperienceSidecarV5AndViewerOutputNoiseFiltering(t *testing.T) {
 	if !sawMemcache {
 		t.Fatalf("expected memcache_v1 after v5 rebuild, got %+v", rebuilt)
 	}
-	var upgraded experienceSidecar
-	if readUpErr := readGob(sidecarPath, &upgraded); readUpErr != nil {
-		t.Fatalf("readGob after rebuild: %v", readUpErr)
-	}
+	upgraded := readExperienceSidecarForTest(t, sidecarPath)
 	if upgraded.Version != experienceSidecarVersion {
 		t.Fatalf("expected rebuilt sidecar Version=%d, got %d", experienceSidecarVersion, upgraded.Version)
 	}
@@ -2731,10 +2725,7 @@ func TestExperienceSidecarV6PathSegmentsGenericNounsAndGrepReasons(t *testing.T)
 
 	// 4. v5 sidecar with stale entry must be invalidated and rebuilt as v6.
 	sidecarPath := filepath.Join(dir, experienceSidecarFile)
-	var disk experienceSidecar
-	if readErr := readGob(sidecarPath, &disk); readErr != nil {
-		t.Fatalf("readGob(%s): %v", sidecarPath, readErr)
-	}
+	disk := readExperienceSidecarForTest(t, sidecarPath)
 	if disk.Version != experienceSidecarVersion {
 		t.Fatalf("expected persisted sidecar Version=%d, got %d", experienceSidecarVersion, disk.Version)
 	}
@@ -2749,8 +2740,8 @@ func TestExperienceSidecarV6PathSegmentsGenericNounsAndGrepReasons(t *testing.T)
 			disk.Sessions[k] = entry
 		}
 	}
-	if writeErr := writeGobAtomic(sidecarPath, disk); writeErr != nil {
-		t.Fatalf("writeGobAtomic v5 fixture: %v", writeErr)
+	if writeErr := writeExperienceSidecarAtomic(sidecarPath, disk); writeErr != nil {
+		t.Fatalf("writeExperienceSidecarAtomic v5 fixture: %v", writeErr)
 	}
 	invalidateExperienceMemo(dir)
 
@@ -2763,10 +2754,7 @@ func TestExperienceSidecarV6PathSegmentsGenericNounsAndGrepReasons(t *testing.T)
 			t.Fatalf("stale v5 sidecar entry survived v6 invalidation: %+v", it)
 		}
 	}
-	var upgraded experienceSidecar
-	if readUpErr := readGob(sidecarPath, &upgraded); readUpErr != nil {
-		t.Fatalf("readGob after rebuild: %v", readUpErr)
-	}
+	upgraded := readExperienceSidecarForTest(t, sidecarPath)
 	if upgraded.Version != experienceSidecarVersion {
 		t.Fatalf("expected rebuilt sidecar Version=%d, got %d", experienceSidecarVersion, upgraded.Version)
 	}
