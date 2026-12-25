@@ -408,7 +408,7 @@ func collectDoctorEmbed(dir string) *doctorEmbedReport {
 	if c, err := embed.New(); err == nil {
 		r.State, r.Model, reachable = "reachable", c.Model, true
 	}
-	s, err := embed.Read(dir)
+	h, err := embed.ReadHeader(dir)
 	if err != nil {
 		// A sidecar that is there and will not parse is a fault to report even
 		// when no endpoint is configured: the file is the evidence, and the
@@ -423,17 +423,17 @@ func collectDoctorEmbed(dir string) *doctorEmbedReport {
 		}
 		return r
 	}
-	r.Model, r.Dim = s.Model, s.Dim
+	r.Model, r.Dim = h.Model, h.Dim
 	// Coverage the search will not use is not coverage. Vectors address records
 	// by offset, so search refuses a sidecar built for an earlier index (#1355)
 	// — and doctor is the screen someone opens to find out why semantic results
 	// stopped, which is the worst place to report 50% of a file nothing reads
 	// (#1359).
-	if embed.Stale(dir, s) {
+	if embed.StaleHeader(dir, h) {
 		return r
 	}
-	if records, err := index.ReadRecords(dir); err == nil && len(records) > 0 {
-		r.Coverage = float64(s.Covered) / float64(len(records)) * 100
+	if total, err := index.VisibleRecordCount(dir); err == nil && total > 0 {
+		r.Coverage = float64(h.Covered) / float64(total) * 100
 	}
 	return r
 }
