@@ -141,3 +141,84 @@ func TestExperienceNoiseRejectsUnitCountsGerundsAndTelemetryBanners(t *testing.T
 		t.Fatalf("expected real abandoned rwlock pivot in ProjectExperience, got %+v", items)
 	}
 }
+
+func TestExperienceNoiseRejectsPronounsAndDemonstratives(t *testing.T) {
+	t.Run("filters", func(t *testing.T) {
+		rejected := []string{
+			"You", "you", "YOU", "Your", "your", "yours", "yourself", "yourselves",
+			"They", "they", "them", "Their", "their", "theirs", "themselves",
+			"She", "she", "Her", "her", "hers", "herself",
+			"Him", "him", "His", "his", "himself",
+			"Its", "its", "itself",
+			"Our", "our", "ours", "ourselves",
+			"myself", "mine", "whom", "whose",
+			"These", "these", "Those", "those",
+			"ты", "вы", "они", "это", "эти",
+		}
+		for _, tok := range rejected {
+			for _, quoted := range []bool{false, true} {
+				if isPivotCandidateToken(tok, quoted) {
+					t.Fatalf("isPivotCandidateToken(%q, %v) = true, want false", tok, quoted)
+				}
+			}
+			if isEditReversalIdentifier(tok) {
+				t.Fatalf("isEditReversalIdentifier(%q) = true, want false", tok)
+			}
+			if isTechnicalOutputToken(tok) {
+				t.Fatalf("isTechnicalOutputToken(%q) = true, want false", tok)
+			}
+		}
+
+		for _, tok := range []string{"AWS", "SQL", "JWT", "Redis", "RwLock"} {
+			if !isPivotCandidateToken(tok, false) {
+				t.Fatalf("isPivotCandidateToken(%q, false) = false, want true", tok)
+			}
+			if !isEditReversalIdentifier(tok) {
+				t.Fatalf("isEditReversalIdentifier(%q) = false, want true", tok)
+			}
+		}
+	})
+
+	t.Run("edit_reversal_e2e", func(t *testing.T) {
+		dir := t.TempDir()
+		t0 := time.Date(2026, 12, 22, 10, 0, 0, 0, time.UTC)
+		sess := model.Session{
+			Harness: "claude",
+			ID:      "exp-pronoun-reversal-01",
+			Project: "idx-worker",
+			Started: t0,
+			Updated: t0.Add(10 * time.Minute),
+			Touched: []string{"docs/notes.md", "src/cache.rs"},
+			Messages: []model.Message{
+				{Role: roleEdit, Text: "/workspace/idx-worker/docs/notes.md\nYou should keep your draft concise."},
+				{Role: "assistant", Text: "Two reasons — and you caught both: dropped the verbose phrasing from your notes."},
+				{Role: roleEdit, Text: "/workspace/idx-worker/docs/notes.md\nKeep the draft concise."},
+				{Role: roleEdit, Text: "/workspace/idx-worker/src/cache.rs\nlet lock = RwLock::new(v);"},
+				{Role: "tool", Text: "error: deadlock in RwLock during write"},
+				{Role: "assistant", Text: "Dropped RwLock and switched to Mutex to stop the write deadlock."},
+				{Role: roleEdit, Text: "/workspace/idx-worker/src/cache.rs\nlet lock = Mutex::new(v);"},
+			},
+		}
+		writeTestStore(t, dir, sess)
+
+		items, err := ProjectExperience(dir, []string{"idx-worker"})
+		if err != nil {
+			t.Fatalf("ProjectExperience: %v", err)
+		}
+		var sawRwLock bool
+		for _, it := range items {
+			sub := strings.ToLower(it.Subject)
+			switch sub {
+			case "you", "your":
+				t.Fatalf("unexpected pronoun experience item extracted: %+v", it)
+			case "rwlock":
+				if it.Kind == ExperienceAbandoned {
+					sawRwLock = true
+				}
+			}
+		}
+		if !sawRwLock {
+			t.Fatalf("expected real abandoned rwlock pivot in ProjectExperience, got %+v", items)
+		}
+	})
+}
