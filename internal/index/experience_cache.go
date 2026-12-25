@@ -462,6 +462,44 @@ func loadOrUpdateExperienceCacheMode(dir string, m Manifest, projects []string, 
 		reusableMem = reusableMemoSessions(dir, m, scExists, scSize, scMod)
 	}
 
+	nextSessions, dirty := partitionExperienceSessions(m, projects, pol, excluded, reusableDisk, reusableMem)
+
+	if maxDirty > 0 && len(dirty) > maxDirty {
+		dirty = capDirtyExperienceKeys(m, dirty, maxDirty)
+		capped = true
+	}
+
+	if len(dirty) > 0 && !extractDirtyExperienceSessions(dir, m, dirty, nextSessions) {
+		// Degrade cleanly if the record log is momentarily missing on empty/in-flight store.
+		return experienceSidecar{Version: experienceSidecarVersion, Sessions: nextSessions}, capped
+	}
+
+	out := experienceSidecar{
+		Version:     experienceSidecarVersion,
+		Generation:  m.Generation,
+		RecordsSize: m.RecordsSize,
+		LogFP:       stampExperienceSidecarLogFP(recordsPath, m.RecordsSize, recSize, statErr),
+		Complete:    isCompleteExperienceCache(nextSessions, m.Sessions, pol, excluded),
+		Sessions:    nextSessions,
+	}
+	if persist && !capped {
+		// Acquire the main index lock only for the atomic write so mining never stalls reads.
+		if unlockDir, dirOK, dirErr := tryLockDir(dir); dirErr == nil && dirOK {
+			if curM, mErr := readVisibleManifest(dir); mErr == nil && curM.Generation == m.Generation && curM.RecordsSize == m.RecordsSize {
+				if writeExperienceSidecarAtomic(sidecarPath, out) == nil {
+					scExists, scSize, scMod = statSidecar(sidecarPath)
+				}
+			}
+			unlockDir()
+		}
+	}
+	if !capped {
+		storeExperienceMemo(dir, m, scExists, scSize, scMod, out)
+	}
+	return out, capped
+}
+
+func partitionExperienceSessions(m Manifest, projects []string, pol policy.Policy, excluded map[string]bool, reusableDisk, reusableMem map[string]experienceSessionCache) (map[string]experienceSessionCache, map[string]bool) {
 	nextSessions := make(map[string]experienceSessionCache, len(m.Sessions))
 	dirty := map[string]bool{}
 	for k, meta := range m.Sessions {
@@ -481,47 +519,23 @@ func loadOrUpdateExperienceCacheMode(dir string, m Manifest, projects []string, 
 			dirty[k] = true
 		}
 	}
+	return nextSessions, dirty
+}
 
-	if maxDirty > 0 && len(dirty) > maxDirty {
-		dirty = capDirtyExperienceKeys(m, dirty, maxDirty)
-		capped = true
+func stampExperienceSidecarLogFP(recordsPath string, recordsSize, actualSize int64, statErr error) []byte {
+	if statErr != nil || recordsSize <= 0 || actualSize < recordsSize {
+		return nil
 	}
-
-	if len(dirty) > 0 && !extractDirtyExperienceSessions(dir, m, dirty, nextSessions) {
-		// Degrade cleanly if the record log is momentarily missing on empty/in-flight store.
-		return experienceSidecar{Version: experienceSidecarVersion, Sessions: nextSessions}, capped
+	fpFile, err := os.Open(recordsPath)
+	if err != nil {
+		return nil
 	}
-
-	out := experienceSidecar{
-		Version:     experienceSidecarVersion,
-		Generation:  m.Generation,
-		RecordsSize: m.RecordsSize,
-		Complete:    isCompleteExperienceCache(nextSessions, m.Sessions, pol, excluded),
-		Sessions:    nextSessions,
+	defer fpFile.Close()
+	fp, err := recordLogFingerprint(fpFile, recordsSize)
+	if err != nil {
+		return nil
 	}
-	if statErr == nil && m.RecordsSize > 0 && recSize >= m.RecordsSize {
-		if fpFile, fpOpenErr := os.Open(recordsPath); fpOpenErr == nil {
-			if fp, fpErr := recordLogFingerprint(fpFile, m.RecordsSize); fpErr == nil {
-				out.LogFP = append([]byte(nil), fp[:]...)
-			}
-			_ = fpFile.Close()
-		}
-	}
-	if persist && !capped {
-		// Acquire the main index lock only for the atomic write so mining never stalls reads.
-		if unlockDir, dirOK, dirErr := tryLockDir(dir); dirErr == nil && dirOK {
-			if curM, mErr := readVisibleManifest(dir); mErr == nil && curM.Generation == m.Generation && curM.RecordsSize == m.RecordsSize {
-				if writeExperienceSidecarAtomic(sidecarPath, out) == nil {
-					scExists, scSize, scMod = statSidecar(sidecarPath)
-				}
-			}
-			unlockDir()
-		}
-	}
-	if !capped {
-		storeExperienceMemo(dir, m, scExists, scSize, scMod, out)
-	}
-	return out, capped
+	return append([]byte(nil), fp[:]...)
 }
 
 func redactSessionForExperience(s model.Session, redactFn func(string) string) model.Session {
