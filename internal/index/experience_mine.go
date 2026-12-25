@@ -271,7 +271,7 @@ func collectSettledCandidatesFromSentence(es *expSentence) []string {
 func upsertSettledExp(settled map[string]rawSettledExp, abandonedSubs map[string]bool, ctx *expSessionCtx, project string, touched []string, rawDisp, why string) {
 	dispClean := cleanExpToken(rawDisp)
 	dispQuoted := hasQuoteDelimiters(rawDisp)
-	if !isPivotCandidateToken(dispClean, dispQuoted) {
+	if !isPivotCandidateToken(dispClean, dispQuoted) || isHyphenatedProseModifier(dispClean, dispQuoted) {
 		return
 	}
 	sub := normalizeExpSubject(dispClean)
@@ -315,7 +315,7 @@ func extractSessionSettled(project string, gaveUp bool, touched []string, abando
 		}
 		for si := range pm.sents {
 			es := &pm.sents[si]
-			if strings.HasSuffix(es.raw, "?") || strings.HasSuffix(es.raw, "？") {
+			if strings.HasSuffix(es.raw, "?") || strings.HasSuffix(es.raw, "？") || isMetaCritiqueOrAuditSentence(es.raw, es.lowFold) {
 				continue
 			}
 			candidates := collectSettledCandidatesFromSentence(es)
@@ -377,7 +377,7 @@ func extractSessionAbandonedAndAdopted(project string, touched []string, ms []mo
 		dispClean := cleanExpToken(disp)
 		sub := normalizeExpSubject(dispClean)
 		dispQuoted := hasQuoteDelimiters(disp)
-		if sub == "" || isProjectSelfSubject(project, sub) || !isPivotCandidateToken(dispClean, dispQuoted) {
+		if sub == "" || isProjectSelfSubject(project, sub) || !isPivotCandidateToken(dispClean, dispQuoted) || isHyphenatedProseModifier(dispClean, dispQuoted) {
 			return
 		}
 		replClean := cleanExpToken(repl)
@@ -934,12 +934,101 @@ func isCalloutOrTestimonialSentence(sent, lowFold string) bool {
 	return strings.HasPrefix(low, "i switched from ") && strings.Contains(low, "lost all context")
 }
 
+func isMetaCritiqueOrAuditSentence(sent, lowFold string) bool {
+	s := strings.TrimSpace(sent)
+	low := strings.TrimSpace(lowFold)
+	for {
+		trimmed := false
+		for _, pfx := range []string{"- ", "* ", "+ ", "> "} {
+			if rest, ok := strings.CutPrefix(s, pfx); ok {
+				s = strings.TrimSpace(rest)
+				low = strings.TrimSpace(strings.TrimPrefix(low, pfx))
+				trimmed = true
+				break
+			}
+		}
+		if !trimmed {
+			break
+		}
+	}
+	for _, marker := range []string{
+		"<deja-recall>",
+		"recall radar:",
+		"active constraints refresh",
+		"likely target:",
+		"[experience]",
+		"| p0 |",
+		"| p1 |",
+		"| p2 |",
+	} {
+		if strings.Contains(low, marker) {
+			return true
+		}
+	}
+	for _, pfx := range []string{
+		"critical —", "critical -",
+		"high —", "high -",
+		"medium —", "medium -",
+		"low —", "low -",
+		"p0 —", "p0 -",
+		"p1 —", "p1 -",
+		"p2 —", "p2 -",
+	} {
+		if strings.HasPrefix(low, pfx) {
+			return true
+		}
+	}
+	return false
+}
+
+var hyphenatedProseModifiers = map[string]bool{
+	"still-open": true, "read-only": true, "write-only": true, "in-memory": true,
+	"non-empty": true, "non-nil": true, "non-zero": true, "built-in": true,
+	"long-running": true, "up-to-date": true, "out-of-date": true, "end-to-end": true,
+	"one-off": true, "opt-in": true, "opt-out": true, "no-op": true,
+	"best-effort": true, "fail-open": true, "fail-closed": true, "first-party": true,
+	"third-party": true, "cross-project": true, "mid-session": true, "pre-existing": true,
+	"short-lived": true, "single-line": true, "multi-line": true,
+}
+
+func isHyphenatedProseModifier(tok string, quoted bool) bool {
+	if quoted || !strings.ContainsRune(tok, '-') {
+		return false
+	}
+	return hyphenatedProseModifiers[strings.ToLower(strings.TrimSpace(tok))]
+}
+
+func isDescriptiveAuditPivot(lowFold, disp, repl string) bool {
+	if strings.TrimSpace(repl) != "" || hasQuoteDelimiters(disp) {
+		return false
+	}
+	lowDisp := strings.ToLower(cleanExpToken(disp))
+	if lowDisp == "" {
+		return false
+	}
+	for _, phrase := range []string{
+		"commands remove ", "commands drop ",
+		"workers remove ", "workers drop ",
+		"failures remove ", "failures drop ",
+		"errors remove ", "errors drop ",
+		"tasks remove ", "tasks drop ",
+	} {
+		if strings.Contains(lowFold, phrase+lowDisp) {
+			return true
+		}
+	}
+	return false
+}
+
 func extractPivotsFromSentence(sent, folded, lowFold string, scripts uint8, ms []model.Message, msgIdx int, touched []string, add func(disp, repl, why string, files, syms []string)) bool {
-	if isCalloutOrTestimonialSentence(sent, lowFold) {
+	if isCalloutOrTestimonialSentence(sent, lowFold) || isMetaCritiqueOrAuditSentence(sent, lowFold) {
 		return false
 	}
 	matchedForward := false
 	matchExpPivots(sent, folded, lowFold, scripts, func(forward bool, disp, repl string) bool {
+		if forward && isDescriptiveAuditPivot(lowFold, disp, repl) {
+			return true
+		}
 		if forward {
 			matchedForward = true
 		}

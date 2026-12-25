@@ -1245,6 +1245,55 @@ func TestPromptTaskTargetsSilentOnConversationalAndForeignToolCritique(t *testin
 	}
 }
 
+func TestPromptTaskTargetsSuppressesForeignToolAndSessionBoostOnlyNoise(t *testing.T) {
+	tmp := hermeticEnv(t)
+	idxDir := filepath.Join(tmp, "index.db")
+	t.Setenv("DEJA_INDEX_DIR", idxDir)
+	claudeRoot := os.Getenv("DEJA_CLAUDE_ROOT")
+
+	repo := filepath.Join(tmp, "work", "webapp")
+	initTestGitRepo(t, repo)
+	files := map[string]string{
+		"go.mod":               "module example.com/webapp\n\ngo 1.24\n",
+		"ui/dashboard_test.js": "export function checkDashboard() {}\n",
+		"worker.go":            "package webapp\n\nfunc RunWorkerLoop() {}\n",
+		"mail_router.go":       "package webapp\n\nfunc MailRouter() error { return errIMAPTimeout }\nvar errIMAPTimeout error\n",
+	}
+	for rel, body := range files {
+		full := filepath.Join(repo, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	targetWorker := filepath.Join(repo, "worker.go")
+	targetUI := filepath.Join(repo, "ui", "dashboard_test.js")
+	for i, sid := range []string{"boost-1", "boost-2", "boost-3"} {
+		writeClaudeFixture(t, filepath.Join(claudeRoot, "webapp", sid+".jsonl"), sid, []string{
+			fmt.Sprintf(`{"type":"user","sessionId":%q,"cwd":%q,"timestamp":"2026-10-0%dT10:00:00Z","message":{"role":"user","content":"как стал работать сейчас с проблемными хуками сегодня и что вчера стоило поправить в целом"}}`, sid, repo, i+1),
+			fmt.Sprintf(`{"type":"assistant","sessionId":%q,"cwd":%q,"timestamp":"2026-10-0%dT10:01:00Z","message":{"role":"assistant","content":[{"type":"tool_use","id":"e%d","name":"Edit","input":{"file_path":%q,"old_string":"RunWorkerLoop","new_string":"RunWorkerLoop"}},{"type":"tool_use","id":"u%d","name":"Edit","input":{"file_path":%q,"old_string":"checkDashboard","new_string":"checkDashboard"}}]}}`, sid, repo, i+1, i+1, targetWorker, i+1, targetUI),
+		})
+	}
+	if err := index.Ensure(idxDir, "", true, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, noisy := range []string{
+		"глянь как стал работать deja с проблемными хуками сегодня",
+		"что вчера и сегодня стоило поправить в целом?",
+		"critique how deja behaves with noisy alerts today",
+	} {
+		if line, _ := promptTaskTargetsLine(idxDir, repo, noisy, nil, nil); line != "" {
+			t.Fatalf("promptTaskTargetsLine(%q) = %q, want empty", noisy, line)
+		}
+	}
+	if line, _ := promptTaskTargetsLine(idxDir, repo, "fix MailRouter retry backoff when IMAP timeout fires", nil, nil); !strings.Contains(line, "mail_router.go") {
+		t.Fatalf("expected mail_router.go for concrete symbol prompt, got %q", line)
+	}
+}
+
 func TestSessionRecallDisclaimerEmittedOnceAndResetOnCompaction(t *testing.T) {
 	dir := t.TempDir()
 	sid := "sess-disclaimer"

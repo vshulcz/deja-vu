@@ -13,6 +13,7 @@ import (
 	"github.com/vshulcz/deja-vu/internal/index"
 	"github.com/vshulcz/deja-vu/internal/model"
 	"github.com/vshulcz/deja-vu/internal/policy"
+	"github.com/vshulcz/deja-vu/internal/sources"
 )
 
 func testJSONQuote(t *testing.T, s string) string {
@@ -1576,7 +1577,8 @@ func TestMidTurnExperienceDeliveryPrecision(t *testing.T) {
 		return strings.ToLower(out.String())
 	}
 
-	// 1. PostToolUse search: >=8 files in output still surfaces linked card.
+	// 1. PostToolUse search: unrelated rg over 8 files stays silent;
+	// subject-matched rg on cbor surfaces settled cbor.
 	var manyOut strings.Builder
 	for i := 1; i <= 8; i++ {
 		manyOut.WriteString("internal/files/file")
@@ -1591,8 +1593,19 @@ func TestMidTurnExperienceDeliveryPrecision(t *testing.T) {
 		"tool_input":      map[string]any{"command": "rg -n unrelated internal/files/"},
 		"tool_response":   map[string]any{"output": manyOut.String()},
 	})
-	if !strings.Contains(gotMany, "[experience] settled cbor") {
-		t.Fatalf("rg over 8 files missed settled cbor card: %q", gotMany)
+	if strings.Contains(gotMany, "[experience]") {
+		t.Fatalf("unrelated rg over 8 files leaked file-only experience card: %q", gotMany)
+	}
+	gotManySym := callAfter(map[string]any{
+		"hook_event_name": "PostToolUse",
+		"tool_name":       "Bash",
+		"session_id":      "prec-rg-many-sym",
+		"cwd":             repoRoot,
+		"tool_input":      map[string]any{"command": "rg -n cbor internal/files/"},
+		"tool_response":   map[string]any{"output": manyOut.String()},
+	})
+	if !strings.Contains(gotManySym, "[experience] settled cbor") {
+		t.Fatalf("subject-matched rg over 8 files missed settled cbor card: %q", gotManySym)
 	}
 
 	// Structured Grep and Bash rg on hub manifest match via query text.
@@ -2021,5 +2034,172 @@ func TestSearchWhisperIgnoresIncidentalAbandonedAndMultiRepoFileRoot(t *testing.
 	}
 	if line := searchOutputExperienceLine(idxDir, appA, "RouterHealth", "pkg/router.go:1:func RouterHealth()", "caller-sess"); line != "" {
 		t.Fatalf("searchOutputExperienceLine unexpectedly surfaced weak abandoned card: %q", line)
+	}
+}
+
+func TestSearchOutputExperienceSuppressesAbandonedAndBlindPathFallback(t *testing.T) {
+	tmp := hermeticEnv(t)
+	app := filepath.Join(tmp, "work", "webapp")
+	if err := os.MkdirAll(filepath.Join(app, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(app, "pkg"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(app, "pkg", "router.go"), []byte("package pkg\n\nfunc RouterHealth() {}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(app, "pkg", "legacy.go"), []byte("package pkg\n\nfunc LegacyCheck() {}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	routerPath := filepath.Join(app, "pkg", "router.go")
+	legacyPath := filepath.Join(app, "pkg", "legacy.go")
+	claudeRoot := os.Getenv("DEJA_CLAUDE_ROOT")
+	now := time.Now().UTC()
+	for i, sid := range []string{"exp-ab-1", "exp-ab-2"} {
+		ts := now.Add(-time.Duration(i+2) * time.Hour)
+		writeClaudeFixture(t, filepath.Join(benchClaudeFolder(claudeRoot, app), sid+".jsonl"), sid, []string{
+			`{"type":"user","sessionId":` + testJSONQuote(t, sid) + `,"cwd":` + testJSONQuote(t, app) + `,"timestamp":` + testJSONQuote(t, ts.Format(time.RFC3339)) + `,"message":{"role":"user","content":"investigate legacy_retry_flag in pkg/legacy.go"}}`,
+			`{"type":"assistant","sessionId":` + testJSONQuote(t, sid) + `,"cwd":` + testJSONQuote(t, app) + `,"timestamp":` + testJSONQuote(t, ts.Add(30*time.Second).Format(time.RFC3339)) + `,"message":{"role":"assistant","content":[{"type":"tool_use","id":"ab-e` + string(byte('0'+i)) + `","name":"Edit","input":{"file_path":` + testJSONQuote(t, legacyPath) + `,"old_string":"func LegacyCheck() {}","new_string":"func LegacyCheck() {} // legacy_retry_flag"}}]}}`,
+			`{"type":"user","sessionId":` + testJSONQuote(t, sid) + `,"cwd":` + testJSONQuote(t, app) + `,"timestamp":` + testJSONQuote(t, ts.Add(45*time.Second).Format(time.RFC3339)) + `,"message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"ab-e` + string(byte('0'+i)) + `","content":"ok"}]}}`,
+			`{"type":"assistant","sessionId":` + testJSONQuote(t, sid) + `,"cwd":` + testJSONQuote(t, app) + `,"timestamp":` + testJSONQuote(t, ts.Add(time.Minute).Format(time.RFC3339)) + `,"message":{"role":"assistant","content":[{"type":"text","text":"Reverted ` + "`legacy_retry_flag`" + ` in pkg/legacy.go because it caused timeout loops."}]}}`,
+		})
+	}
+	for i, sid := range []string{"exp-st-1", "exp-st-2"} {
+		ts := now.Add(-time.Duration(i+5) * time.Hour)
+		writeClaudeFixture(t, filepath.Join(benchClaudeFolder(claudeRoot, app), sid+".jsonl"), sid, []string{
+			`{"type":"user","sessionId":` + testJSONQuote(t, sid) + `,"cwd":` + testJSONQuote(t, app) + `,"timestamp":` + testJSONQuote(t, ts.Format(time.RFC3339)) + `,"message":{"role":"user","content":"update retry_backoff_policy in pkg/router.go"}}`,
+			`{"type":"assistant","sessionId":` + testJSONQuote(t, sid) + `,"cwd":` + testJSONQuote(t, app) + `,"timestamp":` + testJSONQuote(t, ts.Add(30*time.Second).Format(time.RFC3339)) + `,"message":{"role":"assistant","content":[{"type":"tool_use","id":"st-e` + string(byte('0'+i)) + `","name":"Edit","input":{"file_path":` + testJSONQuote(t, routerPath) + `,"old_string":"package pkg","new_string":"package pkg\nfunc applyRetryBackoff() {}"}}]}}`,
+			`{"type":"user","sessionId":` + testJSONQuote(t, sid) + `,"cwd":` + testJSONQuote(t, app) + `,"timestamp":` + testJSONQuote(t, ts.Add(45*time.Second).Format(time.RFC3339)) + `,"message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"st-e` + string(byte('0'+i)) + `","content":"ok"}]}}`,
+			`{"type":"assistant","sessionId":` + testJSONQuote(t, sid) + `,"cwd":` + testJSONQuote(t, app) + `,"timestamp":` + testJSONQuote(t, ts.Add(time.Minute).Format(time.RFC3339)) + `,"message":{"role":"assistant","content":[{"type":"text","text":"Settled on ` + "`retry_backoff_policy`" + ` in pkg/router.go because unbounded retries caused cascading timeouts."}]}}`,
+		})
+	}
+	idxDir := os.Getenv("DEJA_INDEX_DIR")
+	if err := index.Ensure(idxDir, "", true, &bytes.Buffer{}); err != nil {
+		t.Fatalf("index.Ensure: %v", err)
+	}
+	clearHookExpMemo()
+	t.Cleanup(clearHookExpMemo)
+
+	if line := searchOutputExperienceLine(idxDir, app, "legacy_retry_flag", "pkg/legacy.go:1:legacy_retry_flag", "caller-sess-1"); line != "" {
+		t.Fatalf("searchOutputExperienceLine surfaced unreplaced abandoned card on read-only search: %q", line)
+	}
+	if line := searchOutputExperienceLine(idxDir, app, "## what it changed|likely target:", "pkg/router.go:1:func RouterHealth()", "caller-sess-2"); line != "" {
+		t.Fatalf("searchOutputExperienceLine fired on prose/alternation query: %q", line)
+	}
+	if line := searchOutputExperienceLine(idxDir, app, "RouterHealth", "pkg/router.go:1:func RouterHealth()", "caller-sess-3"); !strings.Contains(line, "retry_backoff_policy") {
+		t.Fatalf("expected settled card via focused path fallback for RouterHealth, got %q", line)
+	}
+}
+
+func TestExtractActionableCommandTextSkipsReadOnlyGHAndHomeCWD(t *testing.T) {
+	readOnly := []string{
+		"gh pr view 42 --repo acme/webapp",
+		"gh pr list --state open",
+		"gh pr checks 42",
+		"gh pr diff 42",
+		"gh pr status",
+		"gh issue view 10",
+		"gh issue list",
+		"gh issue status",
+		"gh run view 123",
+		"gh run list",
+		"gh release view v1.0",
+		"gh release list",
+		"gh repo view acme/webapp",
+		"gh api repos/acme/webapp/pulls/42",
+		"gh api -X GET repos/acme/webapp/issues",
+		"gh api --method=get repos/acme/webapp/issues",
+		"env GH_PAGER=cat gh -R acme/webapp pr view 42",
+	}
+	for _, cmd := range readOnly {
+		if got := extractActionableCommandText(cmd); got != "" {
+			t.Errorf("extractActionableCommandText(%q) = %q, want empty", cmd, got)
+		}
+	}
+	mutating := []string{
+		"gh pr merge 42 --squash",
+		"gh issue comment 10 --body ok",
+		"gh api -X POST repos/acme/webapp/issues/10/comments -f body=ok",
+		"gh api --method=PATCH repos/acme/webapp/pulls/42 -F title=fix",
+		"gh api repos/acme/webapp/issues -f title=bug",
+		"gh api repos/acme/webapp/issues --input body.json",
+	}
+	for _, cmd := range mutating {
+		if got := extractActionableCommandText(cmd); got == "" {
+			t.Errorf("extractActionableCommandText(%q) = empty, want non-empty", cmd)
+		}
+	}
+
+	tmp := hermeticEnv(t)
+	home := sources.Home()
+	if home == "" {
+		t.Fatal("expected non-empty sources.Home() under hermeticEnv")
+	}
+	if got := experienceAllowedProjects(home, policy.Policy{}); len(got) != 0 {
+		t.Fatalf("experienceAllowedProjects($HOME) = %#v, want empty", got)
+	}
+	idxDir := filepath.Join(tmp, "index.db")
+	if got := experienceAllowedProjectsIn(idxDir, home, policy.Policy{}); len(got) != 0 {
+		t.Fatalf("experienceAllowedProjectsIn($HOME) = %#v, want empty", got)
+	}
+	if got := experienceAllowedProjects(filepath.Join(home, "work", "webapp"), policy.Policy{}); len(got) == 0 {
+		t.Fatalf("expected repo under $HOME/work/webapp to keep project candidates")
+	}
+}
+
+func TestLoadBoundedHookExperienceSkipsCappedCacheUnderNewStamp(t *testing.T) {
+	tmp := hermeticEnv(t)
+	repo := filepath.Join(tmp, "work", "webapp")
+	if err := os.MkdirAll(filepath.Join(repo, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	claudeRoot := os.Getenv("DEJA_CLAUDE_ROOT")
+	now := time.Now().UTC()
+	for i := range hookExperienceMaxDirtySessions + 2 {
+		sid := "cap-exp-" + string(rune('a'+(i/26))) + string(rune('a'+(i%26)))
+		ts := now.Add(-time.Duration(i+1) * time.Minute)
+		writeClaudeFixture(t, filepath.Join(benchClaudeFolder(claudeRoot, repo), sid+".jsonl"), sid, []string{
+			`{"type":"user","sessionId":` + testJSONQuote(t, sid) + `,"cwd":` + testJSONQuote(t, repo) + `,"timestamp":` + testJSONQuote(t, ts.Format(time.RFC3339)) + `,"message":{"role":"user","content":"update retry_helper_cap in app.go"}}`,
+			`{"type":"assistant","sessionId":` + testJSONQuote(t, sid) + `,"cwd":` + testJSONQuote(t, repo) + `,"timestamp":` + testJSONQuote(t, ts.Add(10*time.Second).Format(time.RFC3339)) + `,"message":{"role":"assistant","content":[{"type":"text","text":"Decided on retry_helper_cap in app.go for clean backoff."}]}}`,
+		})
+	}
+	idxDir := os.Getenv("DEJA_INDEX_DIR")
+	if err := index.Ensure(idxDir, "", true, &bytes.Buffer{}); err != nil {
+		t.Fatalf("index.Ensure: %v", err)
+	}
+	clearHookExpMemo()
+	t.Cleanup(clearHookExpMemo)
+
+	projects := []string{filepath.Base(repo)}
+	cachePath := hookExpCachePath(idxDir, projects)
+	_ = os.Remove(cachePath)
+
+	_ = loadBoundedHookExperience(idxDir, repo, policy.Load(), projects, true)
+	if _, err := os.Stat(cachePath); err == nil {
+		b, _ := os.ReadFile(cachePath)
+		var entry hookExpCacheEntry
+		if json.Unmarshal(b, &entry) == nil && entry.Capped {
+			t.Fatalf("loadBoundedHookExperience persisted capped snapshot under new stamp: %s", string(b))
+		}
+	}
+
+	cases := []struct {
+		preStore, postStore, oldStamp, newStamp string
+		capped                                  bool
+		wantOld, wantNew                        bool
+	}{
+		{"s1", "s2", "h1", "h1", false, false, false},
+		{"", "s1", "h1", "h1", false, false, false},
+		{"s1", "s1", "h1", "h2", true, false, false},
+		{"s1", "s1", "h1", "h2", false, true, true},
+		{"s1", "s1", "h1", "h1", true, true, true},
+	}
+	for _, tc := range cases {
+		gotOld, gotNew := hookExpCacheDecision(tc.preStore, tc.postStore, tc.oldStamp, tc.newStamp, tc.capped)
+		if gotOld != tc.wantOld || gotNew != tc.wantNew {
+			t.Errorf("hookExpCacheDecision(%q,%q,%q,%q,%v) = (%v,%v), want (%v,%v)",
+				tc.preStore, tc.postStore, tc.oldStamp, tc.newStamp, tc.capped, gotOld, gotNew, tc.wantOld, tc.wantNew)
+		}
 	}
 }

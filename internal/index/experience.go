@@ -13,9 +13,8 @@ import (
 
 const (
 	experienceSidecarFile = "experience.gob"
-	// 18 streams the sessions as records after a header (experience_sidecar_io.go)
-	// so a scoped query retains only its own projects (#6861).
-	experienceSidecarVersion = 18
+	// 19 skips audit/bug-table prose, meta-critique markers, and hyphenated prose modifiers.
+	experienceSidecarVersion = 19
 	experienceWhyMaxRunes    = 140
 	experienceCardMaxBytes   = 220
 	maxExpSessionMessages    = 1600

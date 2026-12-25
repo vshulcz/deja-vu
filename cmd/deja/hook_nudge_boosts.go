@@ -177,6 +177,7 @@ var conversationalHistStopWords = map[string]bool{
 	"глянь": true, "глянуть": true, "покритикуй": true, "критика": true, "критику": true,
 	"плохо": true, "хорошо": true, "мешает": true, "мешают": true, "мешать": true,
 	"стал": true, "стало": true, "стала": true, "стали": true,
+	"стоило": true, "поправить": true, "поправь": true, "целом": true,
 }
 
 var conversationalHistPrefixes = []string{
@@ -188,6 +189,7 @@ var conversationalHistPrefixes = []string{
 	"верн", "провер", "тест", "модул", "шаг", "подход", "будем", "будет",
 	"даль", "лучш", "обсуд", "хорош", "понял", "отличн", "критик", "проработ",
 	"покритик", "посмотр", "глян", "меша",
+	"плох", "вчера", "сегодн", "вообщ",
 }
 
 var foreignCodingToolNames = map[string]bool{

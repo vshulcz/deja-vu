@@ -137,19 +137,19 @@ func loadBoundedHookExperience(dir, cwd string, pol policy.Policy, allowedProjec
 	if err != nil {
 		return nil
 	}
-	postStoreStamp := index.ExperienceStoreStamp(dir)
-	storeUnchanged := preStoreStamp != "" && postStoreStamp == preStoreStamp
 	newStamp := index.ExperienceHookStamp(dir)
-	if storeUnchanged && os.Getenv("DEJA_HOOK_REFRESH") == "" {
-		if expMemoKey != "" {
+	postStoreStamp := index.ExperienceStoreStamp(dir)
+	storeOld, storeNew := hookExpCacheDecision(preStoreStamp, postStoreStamp, stamp, newStamp, capped)
+	if os.Getenv("DEJA_HOOK_REFRESH") == "" {
+		if storeOld && expMemoKey != "" {
 			storeHookExpMemo(expMemoKey, items, capped)
 		}
-		if newStamp != "" && newStamp != stamp {
+		if storeNew && newStamp != stamp {
 			newKey := cachePath + "\x00" + newStamp + "\x00" + polGate + "\x00" + strconv.Itoa(maxDirty)
 			storeHookExpMemo(newKey, items, capped)
 		}
 	}
-	if storeUnchanged && !inReadOnlyEval() && (persist || os.Getenv("DEJA_HOOK_REFRESH") != "") && newStamp != "" {
+	if storeNew && !inReadOnlyEval() && (persist || os.Getenv("DEJA_HOOK_REFRESH") != "") {
 		entry := hookExpCacheEntry{
 			Stamp:    newStamp,
 			Policy:   polGate,
@@ -162,6 +162,16 @@ func loadBoundedHookExperience(dir, cwd string, pol policy.Policy, allowedProjec
 		}
 	}
 	return items
+}
+
+func hookExpCacheDecision(preStoreStamp, postStoreStamp, oldStamp, newStamp string, capped bool) (storeOld, storeNew bool) {
+	if preStoreStamp == "" || postStoreStamp != preStoreStamp {
+		return false, false
+	}
+	if capped && newStamp != oldStamp {
+		return false, false
+	}
+	return true, newStamp != ""
 }
 
 var (
@@ -178,7 +188,11 @@ func experienceAllowedProjectsIn(dir, cwd string, pol policy.Policy) []string {
 }
 
 func filterAllowedExperienceProjects(cands []string, cwd string, pol policy.Policy) []string {
-	if strings.TrimSpace(cwd) == "" {
+	cwd = strings.TrimSpace(cwd)
+	if cwd == "" {
+		return nil
+	}
+	if home := strings.TrimSpace(sources.Home()); home != "" && filepath.Clean(cwd) == filepath.Clean(home) {
 		return nil
 	}
 	out := make([]string, 0, len(cands))
@@ -524,11 +538,11 @@ func extractActionableCommandText(cmd string) string {
 	var kept []string
 	for _, seg := range splitCommandSegments(clean) {
 		seg = strings.TrimSpace(seg)
-		if seg == "" || reExpPkgRejectSegment.MatchString(seg) || isReadOnlyShellCommand(seg) || isSearchCommand(seg) {
+		if seg == "" || reExpPkgRejectSegment.MatchString(seg) || isReadOnlyShellCommand(seg) || isSearchCommand(seg) || isReadOnlyGHSegment(seg) {
 			continue
 		}
 		unwrapped := unwrapReadOnlyShellSegment(seg)
-		if unwrapped == "" || reExpPkgRejectSegment.MatchString(unwrapped) || isReadOnlyShellCommand(unwrapped) || isSearchCommand(unwrapped) {
+		if unwrapped == "" || reExpPkgRejectSegment.MatchString(unwrapped) || isReadOnlyShellCommand(unwrapped) || isSearchCommand(unwrapped) || isReadOnlyGHSegment(unwrapped) {
 			continue
 		}
 		stripped := stripSegmentInlinePayload(unwrapped)
@@ -542,6 +556,95 @@ func extractActionableCommandText(cmd string) string {
 		kept = append(kept, nonFlagCommandTokens(rest)...)
 	}
 	return strings.Join(kept, " ")
+}
+
+func isReadOnlyGHSegment(seg string) bool {
+	rest := stripShellSegmentPrefixes(splitShellTokens(seg))
+	if len(rest) < 2 {
+		return false
+	}
+	if !strings.EqualFold(filepath.Base(strings.Trim(rest[0], "\"'")), "gh") {
+		return false
+	}
+	i := 1
+	for i < len(rest) {
+		tok := strings.Trim(rest[i], "\"'")
+		long, isLong := strings.CutPrefix(tok, "--")
+		if tok == "-R" || (isLong && (long == "repo" || long == "hostname")) {
+			i += 2
+			continue
+		}
+		if strings.HasPrefix(tok, "-") {
+			i++
+			continue
+		}
+		break
+	}
+	if i >= len(rest) {
+		return false
+	}
+	cmd := strings.ToLower(strings.Trim(rest[i], "\"'"))
+	if cmd == "api" {
+		return isReadOnlyGHAPIArgs(rest[i+1:])
+	}
+	if i+1 >= len(rest) {
+		return false
+	}
+	sub := strings.ToLower(strings.Trim(rest[i+1], "\"'"))
+	switch cmd {
+	case "pr":
+		return sub == "view" || sub == "list" || sub == "checks" || sub == "diff" || sub == "status"
+	case "issue":
+		return sub == "view" || sub == "list" || sub == "status"
+	case "run":
+		return sub == "view" || sub == "list"
+	case "release":
+		return sub == "view" || sub == "list"
+	case "repo":
+		return sub == "view"
+	}
+	return false
+}
+
+func isReadOnlyGHAPIArgs(args []string) bool {
+	for i := 0; i < len(args); i++ {
+		tok := strings.Trim(args[i], "\"'")
+		low := strings.ToLower(tok)
+		if low == "--" {
+			break
+		}
+		long, isLong := strings.CutPrefix(low, "--")
+		if low == "-f" || (isLong && (long == "field" || long == "raw-field" || long == "input")) ||
+			strings.HasPrefix(low, "--field=") || strings.HasPrefix(low, "--raw-field=") || strings.HasPrefix(low, "--input=") ||
+			((strings.HasPrefix(tok, "-f") || strings.HasPrefix(tok, "-F")) && len(tok) > 2) {
+			return false
+		}
+		if low == "-x" || (isLong && long == "method") {
+			if i+1 >= len(args) {
+				return false
+			}
+			m := strings.ToUpper(strings.Trim(args[i+1], "\"'"))
+			if m != "GET" && m != "HEAD" {
+				return false
+			}
+			i++
+			continue
+		}
+		if after, ok := strings.CutPrefix(low, "--method="); ok {
+			m := strings.ToUpper(after)
+			if m != "GET" && m != "HEAD" {
+				return false
+			}
+			continue
+		}
+		if strings.HasPrefix(tok, "-X") && len(tok) > 2 {
+			m := strings.ToUpper(tok[2:])
+			if m != "GET" && m != "HEAD" {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // dropCommandFilterArgs removes structured format/query/field flag values
@@ -1078,9 +1181,23 @@ func extractExistingRepoPathsFromText(cwd, text string) []string {
 	return out
 }
 
-// searchOutputExperienceLine surfaces an actionable experience card when a
-// search command or search tool matches its query or discovers existing
-// non-manifest repo files.
+func filterSearchEligibleExperience(items []index.ExperienceItem) []index.ExperienceItem {
+	var out []index.ExperienceItem
+	for _, it := range filterStrongActionableExperience(items) {
+		if it.Kind == index.ExperienceSettled {
+			out = append(out, it)
+			continue
+		}
+		if it.Kind == index.ExperienceAbandoned && strings.TrimSpace(it.Replacement) != "" && (len(it.Files) > 0 || len(it.Symbols) > 0) {
+			out = append(out, it)
+		}
+	}
+	return out
+}
+
+// searchOutputExperienceLine surfaces an eligible experience card when a
+// search command or search tool matches its query, or falls back to Settled
+// file-linked decisions on focused non-alternation searches.
 func searchOutputExperienceLine(dir, cwd, queryText, out, sessionID string) string {
 	if dir == "" || cwd == "" || strings.TrimSpace(out) == "" || !planIndexReady(dir) {
 		return ""
@@ -1090,21 +1207,21 @@ func searchOutputExperienceLine(dir, cwd, queryText, out, sessionID string) stri
 	if len(paths) == 0 && qText == "" {
 		return ""
 	}
-	actionable := filterStrongActionableExperience(experienceItemsForCWD(dir, cwd, policy.Load(), true))
-	if len(actionable) == 0 {
+	eligible := filterSearchEligibleExperience(experienceItemsForCWD(dir, cwd, policy.Load(), true))
+	if len(eligible) == 0 {
 		return ""
 	}
 	var matches []index.ExperienceItem
 	if qText != "" {
-		matches = index.MatchExperience(actionable, index.ExperienceQuery{
+		matches = index.MatchExperience(eligible, index.ExperienceQuery{
 			Text:           qText,
 			AllowFileMatch: false,
 			ExcludeID:      sessionID,
 			Limit:          3,
 		})
 	}
-	if len(matches) == 0 && len(paths) > 0 && len(paths) <= 12 {
-		if settled := filterSettledExperience(actionable); len(settled) > 0 {
+	if len(matches) == 0 && len(paths) > 0 && len(paths) <= 3 && !strings.Contains(qText, "|") {
+		if settled := filterSettledExperience(eligible); len(settled) > 0 {
 			matches = index.MatchExperience(settled, index.ExperienceQuery{
 				FilePaths:      paths,
 				AllowFileMatch: true,

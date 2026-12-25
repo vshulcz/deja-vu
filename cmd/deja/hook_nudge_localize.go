@@ -277,7 +277,12 @@ func promptTaskTargetsLine(dir, cwd, asked string, seen, skip map[string]bool) (
 		return "", nil
 	}
 	explicitDirFiles := matchExplicitSmallRepoDirs(focused, words, &idx)
-	if len(explicitDirFiles) == 0 && isConversationalOrForeignToolPrompt(asked, append(slices.Clone(words), prompt.Terms(focused)...), selfProjectWordSet(cwd), &idx) {
+	projSelf := selfProjectWordSet(cwd)
+	focusTerms := append(slices.Clone(words), prompt.Terms(focused)...)
+	if len(explicitDirFiles) == 0 && isConversationalOrForeignToolPrompt(asked, focusTerms, projSelf, &idx) {
+		return "", nil
+	}
+	if len(explicitDirFiles) == 0 && hasUnmatchedForeignToolWithoutRepoAnchor(cwd, asked, focused, focusTerms, quotedPhrases, projSelf, &idx) {
 		return "", nil
 	}
 	phraseFiles := matchAdjacentStemPhrases(&idx, words)
@@ -328,13 +333,57 @@ func isConversationalOrForeignToolPrompt(asked string, terms []string, projSelf 
 			continue
 		}
 		if foreignCodingToolNames[t] {
-			if idx == nil || (idx.stemDF[t] == 0 && idx.declDF[t] == 0) {
+			if idx == nil || (idx.stemDF[t] == 0 && idx.declDF[t] == 0 && idx.structDF[t] == 0) {
 				continue
 			}
 		}
 		domainTerms++
 	}
 	return domainTerms == 0
+}
+
+func hasUnmatchedForeignToolWithoutRepoAnchor(cwd, asked, focused string, terms, quotedPhrases []string, projSelf map[string]bool, idx *repoSymbolMap) bool {
+	sawForeign := false
+	for _, raw := range terms {
+		t := strings.Trim(strings.ToLower(strings.TrimSpace(raw)), "._-/")
+		if foreignCodingToolNames[t] && !projSelf[t] && (idx == nil || (idx.stemDF[t] == 0 && idx.declDF[t] == 0 && idx.structDF[t] == 0)) {
+			sawForeign = true
+			break
+		}
+	}
+	if !sawForeign {
+		return false
+	}
+	if len(explicitFileRefBasenames(asked)) > 0 ||
+		len(extractExplicitRepoDirScopes(focused, idx)) > 0 ||
+		len(matchDiagnosticPhraseFiles(cwd, idx, quotedPhrases, projSelf)) > 0 {
+		return false
+	}
+	structVeryRareCap := max(5, idx.numFiles/55)
+	structAnchors := 0
+	seenStruct := map[string]bool{}
+	for _, raw := range terms {
+		t := strings.Trim(strings.ToLower(strings.TrimSpace(raw)), "._-/")
+		if len(t) < 3 || localizeStopWords[t] || foreignCodingToolNames[t] || projSelf[t] {
+			continue
+		}
+		if d := idx.declDF[t]; d >= 1 && d <= structVeryRareCap {
+			return false
+		}
+		if s := idx.stemDF[t]; s >= 1 && s <= structVeryRareCap {
+			return false
+		}
+		if !seenStruct[t] {
+			if st := idx.structDF[t]; st >= 1 && st <= structVeryRareCap {
+				seenStruct[t] = true
+				structAnchors++
+				if structAnchors >= 2 {
+					return false
+				}
+			}
+		}
+	}
+	return true
 }
 
 func scoreExplicitDirFile(f repoFileEntry, wSet map[string]bool) int {
@@ -1185,7 +1234,8 @@ func scoreTaskTargetCandidates(dir, cwd, asked, focused string, codeSpans, quote
 	if dir != "" {
 		bm25Boost, bm25Sessions = bm25SessionTouchedBoost(dir, cwd, asked, skip)
 	}
-	if len(qWords) == 0 && len(dirScopes) == 0 && len(diagBoost) == 0 && len(fixBoost) == 0 && len(histBoost) == 0 && len(bm25Boost) == 0 {
+	if len(qWords) == 0 && len(dirScopes) == 0 && len(diagBoost) == 0 && len(fixBoost) == 0 &&
+		(!hasNonASCIIHistoricalTerms(cwd, asked) || (len(histBoost) == 0 && len(bm25Boost) == 0)) {
 		return nil
 	}
 	if namedBases == nil {

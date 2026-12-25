@@ -2,7 +2,9 @@ package main
 
 import (
 	"crypto/sha256"
+	"encoding/json"
 	"fmt"
+	"hash/fnv"
 	"os"
 	"path/filepath"
 	"slices"
@@ -12,6 +14,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/vshulcz/deja-vu/internal/atomicfile"
 	"github.com/vshulcz/deja-vu/internal/cjkfold"
 	"github.com/vshulcz/deja-vu/internal/digest"
 	"github.com/vshulcz/deja-vu/internal/index"
@@ -61,11 +64,24 @@ var (
 	tailDecisionMemo   = map[string]tailDecisionEntry{}
 )
 
+func clearUntouchedGiveUpMemos() {
+	untouchedGaveUpMemoMu.Lock()
+	clear(untouchedGaveUpMemo)
+	untouchedGaveUpMemoMu.Unlock()
+	untouchedGiveUpTurnsMemoMu.Lock()
+	clear(untouchedGiveUpTurnsMemo)
+	untouchedGiveUpTurnsMemoMu.Unlock()
+}
+
 func untouchedGaveUpMetas(dir string) []index.SessionMeta {
 	if dir == "" {
 		return nil
 	}
-	key := dir + "\x00" + fileStatStamp(filepath.Join(dir, "manifest.gob"))
+	storeStamp := index.ExperienceStoreStamp(dir)
+	if storeStamp == "" {
+		storeStamp = fileStatStamp(filepath.Join(dir, "manifest.gob"))
+	}
+	key := dir + "\x00" + storeStamp
 	untouchedGaveUpMemoMu.Lock()
 	if cached, ok := untouchedGaveUpMemo[key]; ok {
 		untouchedGaveUpMemoMu.Unlock()
@@ -124,52 +140,172 @@ func reversalCandidatesForText(text string) []reversalCandidate {
 	return cands
 }
 
-func untouchedGiveUpTurns(dir, path string, names []string, pol policy.Policy) []untouchedGiveUpTurnEntry {
+const giveUpCacheVersion = 1
+
+type giveUpDiskCand struct {
+	Clean   string `json:"c"`
+	Low     string `json:"l"`
+	Clipped string `json:"p"`
+}
+
+type giveUpDiskEntry struct {
+	Meta       index.SessionMeta `json:"m"`
+	Key        string            `json:"k"`
+	At         time.Time         `json:"a"`
+	Candidates []giveUpDiskCand  `json:"d"`
+}
+
+type giveUpDiskCache struct {
+	Version int               `json:"v"`
+	Stamp   string            `json:"s"`
+	Entries []giveUpDiskEntry `json:"e,omitempty"`
+}
+
+func normalizeGiveUpProjects(projects []string) []string {
+	if len(projects) == 0 {
+		return nil
+	}
+	seen := make(map[string]bool, len(projects))
+	out := make([]string, 0, len(projects))
+	for _, p := range projects {
+		p = strings.TrimSpace(p)
+		if p == "" || seen[p] {
+			continue
+		}
+		seen[p] = true
+		out = append(out, p)
+	}
+	slices.Sort(out)
+	return out
+}
+
+func giveUpCachePath(dir string, normProjects []string) string {
+	h := fnv.New32a()
+	_, _ = h.Write([]byte(strings.Join(normProjects, "\x00")))
+	return fmt.Sprintf("%s.hookcache-giveup-%08x", dir, h.Sum32())
+}
+
+func encodeGiveUpDiskCache(stamp string, entries []untouchedGiveUpTurnEntry) ([]byte, error) {
+	dc := giveUpDiskCache{
+		Version: giveUpCacheVersion,
+		Stamp:   stamp,
+		Entries: make([]giveUpDiskEntry, 0, len(entries)),
+	}
+	for _, e := range entries {
+		cands := make([]giveUpDiskCand, len(e.candidates))
+		for i, c := range e.candidates {
+			cands[i] = giveUpDiskCand{Clean: c.clean, Low: c.low, Clipped: c.clipped}
+		}
+		dc.Entries = append(dc.Entries, giveUpDiskEntry{
+			Meta:       e.meta,
+			Key:        e.key,
+			At:         e.at,
+			Candidates: cands,
+		})
+	}
+	return json.Marshal(dc)
+}
+
+func decodeGiveUpDiskCache(raw []byte, stamp string) ([]untouchedGiveUpTurnEntry, bool) {
+	var dc giveUpDiskCache
+	if json.Unmarshal(raw, &dc) != nil || dc.Version != giveUpCacheVersion || dc.Stamp != stamp {
+		return nil, false
+	}
+	if len(dc.Entries) == 0 {
+		return nil, true
+	}
+	out := make([]untouchedGiveUpTurnEntry, len(dc.Entries))
+	for i, e := range dc.Entries {
+		cands := make([]reversalCandidate, len(e.Candidates))
+		for j, c := range e.Candidates {
+			cands[j] = reversalCandidate{clean: c.Clean, low: c.Low, clipped: c.Clipped}
+		}
+		out[i] = untouchedGiveUpTurnEntry{
+			meta:       e.Meta,
+			key:        e.Key,
+			at:         e.At,
+			candidates: cands,
+		}
+	}
+	return out, true
+}
+
+func untouchedGiveUpTurns(dir, _ string, names []string, pol policy.Policy) []untouchedGiveUpTurnEntry {
+	return untouchedGiveUpTurnsForProjects(dir, pol, names)
+}
+
+func untouchedGiveUpTurnsForProjects(dir string, pol policy.Policy, projects []string) []untouchedGiveUpTurnEntry {
 	if dir == "" {
 		return nil
 	}
-	scope := slices.Clone(names)
-	slices.Sort(scope)
+	normProjects := normalizeGiveUpProjects(projects)
+	if len(normProjects) == 0 {
+		return nil
+	}
+	preStoreStamp := index.ExperienceStoreStamp(dir)
 	policyPath := policy.Path()
-	key := dir + "\x00" +
-		path + "\x00" +
-		strings.Join(scope, "\x00") + "\x00" +
-		fileStatStamp(filepath.Join(dir, "manifest.gob")) + "\x00" +
-		fileStatStamp(filepath.Join(dir, "records.bin")) + "\x00" +
+	stamp := dir + "\x00" +
+		preStoreStamp + "\x00" +
 		notesCacheStamp() + "\x00" +
 		policyPath + "\x00" +
 		fileStatStamp(policyPath) + "\x00" +
+		pol.Describe(policy.ActivationAuto) + "\x00" +
 		os.Getenv("DEJA_AUTORECALL_LOCAL_ONLY") + "\x00" +
 		os.Getenv("DEJA_CLIENT_TOKEN") + "\x00" +
-		activeClientForPolicy()
+		activeClientForPolicy() + "\x00" +
+		strings.Join(normProjects, "\x00")
 
-	untouchedGiveUpTurnsMemoMu.Lock()
-	if cached, ok := untouchedGiveUpTurnsMemo[key]; ok {
+	cachePath := giveUpCachePath(dir, normProjects)
+	if preStoreStamp != "" {
+		untouchedGiveUpTurnsMemoMu.Lock()
+		if cached, ok := untouchedGiveUpTurnsMemo[stamp]; ok {
+			untouchedGiveUpTurnsMemoMu.Unlock()
+			return cached
+		}
 		untouchedGiveUpTurnsMemoMu.Unlock()
-		return cached
-	}
-	untouchedGiveUpTurnsMemoMu.Unlock()
 
-	untouched := untouchedGaveUpMetas(dir)
-	if len(untouched) == 0 {
+		if raw, err := os.ReadFile(cachePath); err == nil {
+			if cached, ok := decodeGiveUpDiskCache(raw, stamp); ok {
+				untouchedGiveUpTurnsMemoMu.Lock()
+				if len(untouchedGiveUpTurnsMemo) >= untouchedGaveUpMemoMax {
+					clear(untouchedGiveUpTurnsMemo)
+				}
+				untouchedGiveUpTurnsMemo[stamp] = cached
+				untouchedGiveUpTurnsMemoMu.Unlock()
+				return cached
+			}
+		}
+	}
+
+	entries := collectUntouchedGiveUpTurnEntries(dir, pol, normProjects, untouchedGaveUpMetas(dir))
+
+	postStoreStamp := index.ExperienceStoreStamp(dir)
+	if preStoreStamp != "" && postStoreStamp == preStoreStamp {
 		untouchedGiveUpTurnsMemoMu.Lock()
 		if len(untouchedGiveUpTurnsMemo) >= untouchedGaveUpMemoMax {
 			clear(untouchedGiveUpTurnsMemo)
 		}
-		untouchedGiveUpTurnsMemo[key] = nil
+		untouchedGiveUpTurnsMemo[stamp] = entries
 		untouchedGiveUpTurnsMemoMu.Unlock()
+		if !inReadOnlyEval() {
+			if b, err := encodeGiveUpDiskCache(stamp, entries); err == nil {
+				_ = atomicfile.Write(cachePath, b, 0o600)
+			}
+		}
+	}
+	return entries
+}
+
+func collectUntouchedGiveUpTurnEntries(dir string, pol policy.Policy, normProjects []string, untouched []index.SessionMeta) []untouchedGiveUpTurnEntry {
+	if len(untouched) == 0 {
 		return nil
 	}
-
 	r := newLifecycleResolver(dir)
 	gaveKeys := make(map[string]bool, len(untouched))
 	metaByKey := make(map[string]index.SessionMeta, len(untouched))
 	metaAt := make(map[string]time.Time, len(untouched))
 	for _, meta := range untouched {
-		// The caller only accepts entries whose project and path are in this
-		// edit's scope, so drop everything else before GiveUpRecordsForKeys
-		// reads the records of every key it is given (#6929).
-		if !fileMetaInScope(meta, path, names) || !pol.Allows(policy.ActivationAuto, meta.Project) {
+		if !pol.Allows(policy.ActivationAuto, meta.Project) || !fileMetaInScope(meta, "", normProjects) {
 			continue
 		}
 		if state, _, _, ok := r.resolve(metaSession(meta)); ok && state == model.LifecycleAccepted {
@@ -182,47 +318,41 @@ func untouchedGiveUpTurns(dir, path string, names []string, pol policy.Policy) [
 			metaAt[k] = meta.Updated
 		}
 	}
-
-	var entries []untouchedGiveUpTurnEntry
-	if len(gaveKeys) > 0 {
-		if turns, err := index.GiveUpRecordsForKeys(dir, gaveKeys); err == nil && len(turns) > 0 {
-			// Order records newest-session-first, and within a session newest-turn-first.
-			slices.SortStableFunc(turns, func(a, b index.Record) int {
-				at, bt := a.Time, b.Time
-				if at.IsZero() {
-					at = metaAt[a.Key]
-				}
-				if bt.IsZero() {
-					bt = metaAt[b.Key]
-				}
-				return bt.Compare(at)
-			})
-			entries = make([]untouchedGiveUpTurnEntry, 0, len(turns))
-			for _, turn := range turns {
-				cands := reversalCandidatesForText(turn.Text)
-				if len(cands) == 0 {
-					continue
-				}
-				at := turn.Time
-				if at.IsZero() {
-					at = metaAt[turn.Key]
-				}
-				entries = append(entries, untouchedGiveUpTurnEntry{
-					meta:       metaByKey[turn.Key],
-					key:        turn.Key,
-					at:         at,
-					candidates: cands,
-				})
-			}
+	if len(gaveKeys) == 0 {
+		return nil
+	}
+	turns, err := index.GiveUpRecordsForKeys(dir, gaveKeys)
+	if err != nil || len(turns) == 0 {
+		return nil
+	}
+	// Order records newest-session-first, and within a session newest-turn-first.
+	slices.SortStableFunc(turns, func(a, b index.Record) int {
+		at, bt := a.Time, b.Time
+		if at.IsZero() {
+			at = metaAt[a.Key]
 		}
+		if bt.IsZero() {
+			bt = metaAt[b.Key]
+		}
+		return bt.Compare(at)
+	})
+	entries := make([]untouchedGiveUpTurnEntry, 0, len(turns))
+	for _, turn := range turns {
+		cands := reversalCandidatesForText(turn.Text)
+		if len(cands) == 0 {
+			continue
+		}
+		at := turn.Time
+		if at.IsZero() {
+			at = metaAt[turn.Key]
+		}
+		entries = append(entries, untouchedGiveUpTurnEntry{
+			meta:       metaByKey[turn.Key],
+			key:        turn.Key,
+			at:         at,
+			candidates: cands,
+		})
 	}
-
-	untouchedGiveUpTurnsMemoMu.Lock()
-	if len(untouchedGiveUpTurnsMemo) >= untouchedGaveUpMemoMax {
-		clear(untouchedGiveUpTurnsMemo)
-	}
-	untouchedGiveUpTurnsMemo[key] = entries
-	untouchedGiveUpTurnsMemoMu.Unlock()
 	return entries
 }
 
@@ -605,7 +735,7 @@ func fileReversalLineForWithTime(
 		if !pathMatch.canMatch() && len(distinctiveFileSyms) == 0 && len(distinctiveEditSyms) == 0 {
 			return "", time.Time{}
 		}
-		entries := untouchedGiveUpTurns(dir, path, names, pol)
+		entries := untouchedGiveUpTurnsForProjects(dir, pol, names)
 		if len(entries) == 0 {
 			return "", time.Time{}
 		}
