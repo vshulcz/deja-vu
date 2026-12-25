@@ -28,11 +28,15 @@ var genKeys = []string{
 	"openssl enc -k", "openssl rsa -passin pass:", "-passout=\"pass:", "--ks-pass pass:", "-pass", "pass:",
 	"ssh-keygen -N", "SSH-Keygen -q -P", "ssh-keygen", "unzip -P", "zip", "-N", "-P", "-k", "-hmac",
 	"keytool -storepass", "-srckeypass", "-keypass",
+	"name: DB_PASSWORD\n  value", "\"name\": \"api_key\", \"value\"", "\\\"Key\\\":\\\"token\\\",\\\"Value\\\"", "key=db_pass value",
+	"ParameterKey=DbPassword,ParameterValue", "name: secret", "NAME=\"pwd\" type=\"text\" value", "name", "key", "value",
+	"<password>", "<a:Api-Key x=\"1\">", "<db.pass>", "<keystorePassword>", "<name>db.password</name><value>", "<key>token</key> <string>", "</",
 	"login", "redis-cli", "ftp", "sftp", "smbclient", "docker login", "machine host login",
 	"mysql", "sshpass", "Cookie:", "set-cookie:",
 }
 
 var genGlue = []string{
+	"</", "</password>", "\" value=\"", "\\n  value: ",
 	"=", ":", " = ", ": ", "\\\": \\\"", "\": \"", "='", " is ", " was ", " for ", " IS ",
 	" это ", " будет ", " от стейджа: ", " ", "  ", "\t", "\n", ":\n", "=\n  ", "\\\\\"", "'",
 	"`", "\"", " -p ", " -a ", " --password=", " -u ", " --user=", " -p", "[", "]", "；", "：",

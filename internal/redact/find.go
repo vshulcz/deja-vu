@@ -715,6 +715,26 @@ var (
 			}
 			return wordStart(v, k)
 		})
+	namedQuotedFind = newFinder(namedQuotedRE, 0, true, []string{"name", "key"}, namedPairStart)
+	namedBareFind   = newFinder(namedBareRE, 0, true, []string{"name", "key"}, namedPairStart)
+	xmlSecretFind   = newFinder(xmlSecretRE, 0, true, []string{"pass", "pwd", "secret", "token", "key"},
+		func(v *view, k int) (int, int, bool) {
+			end := kwEnd(v.f, k, append([]string{"SECRET", "TOKEN", "KEY", "PASS"}, fwPwdAll...))
+			for end < len(v.f) && v.f[end] >= 'A' && v.f[end] <= 'Z' {
+				end++
+			}
+			if end >= len(v.s) || v.s[end] != '>' && !isRESpace(v.s[end]) {
+				return 0, 0, false
+			}
+			// 64 bytes of name, and `api-` or the byte before `pass`.
+			p := runBackMax(v.s, k, 68, func(c byte) bool { return isNameByte(c) || c == ':' })
+			if p == 0 || v.s[p-1] != '<' {
+				return 0, 0, false
+			}
+			return unique(p - 1)
+		})
+	xmlPairFind = newFinder(xmlPairRE, 0, true, []string{"<name>", "<key>"},
+		func(_ *view, k int) (int, int, bool) { return unique(k) })
 	awsSecretFind    = newFinder(awsSecretRE, 0, true, []string{"aws"}, wordStart)
 	authTokenFind    = newFinder(authTokenRE, 0, true, []string{"authorization"}, wordStart)
 	jwtFind          = newFinder(jwtRE, 0, false, []string{"eyJ"}, wordStart)
@@ -771,6 +791,17 @@ func quoteAfter(s string, i int) bool {
 	return i < len(s) && (s[i] == '"' || s[i] == '\'' || s[i] == '`')
 }
 
+// namedPairStart is where namedPair begins when its "name" or "key" sits at k.
+func namedPairStart(v *view, k int) (int, int, bool) {
+	if _, ok := delimAt(v.s, kwEnd(v.f, k, []string{"NAME", "KEY"}), false); !ok {
+		return 0, 0, false
+	}
+	if hasAt(v.f, k-len("PARAMETER"), "PARAMETER") {
+		k -= len("PARAMETER")
+	}
+	return prefixRegion(v, k)
+}
+
 // finders maps each rule that has one to its finder.
 var finders = map[*regexp.Regexp]*finder{
 	genericKVRE: genericKVFind, envKeyRE: envKeyFind,
@@ -782,6 +813,7 @@ var finders = map[*regexp.Regexp]*finder{
 	intlValueRE:     intlValueFind,
 	genericKVIntlRE: intlKVFind, netrcRE: netrcFind, sshpassRE: sshpassFind,
 	passArgRE: passArgFind, keyStorePassRE: keyStorePassFind, commandPassRE: commandPassFind,
+	namedQuotedRE: namedQuotedFind, namedBareRE: namedBareFind, xmlSecretRE: xmlSecretFind, xmlPairRE: xmlPairFind,
 	mysqlPassRE: mysqlFind, awsSecretRE: awsSecretFind, authTokenRE: authTokenFind,
 	jwtRE: jwtFind, awsAccessKeyRE: awsAccessKeyFind, webhookPathRE: webhookFind,
 	userPairRE: userPairFind, cookieRE: cookieFind, telegramBotTokenRE: telegramFind,
