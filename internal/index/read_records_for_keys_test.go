@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 
@@ -125,6 +126,205 @@ func TestReadRecordsForKeysRespectsTombstones(t *testing.T) {
 	for _, r := range got {
 		if r.Record.Key == "claude:drop" {
 			t.Fatalf("returned tombstoned session record: %+v", r)
+		}
+	}
+}
+
+func TestReadRecordsForKeysAndForgetDryRunAvoidFullScan(t *testing.T) {
+	setHome(t, t.TempDir())
+
+	dir := filepath.Join(t.TempDir(), "index.db")
+	now := time.Now().UTC().Truncate(time.Second)
+	writeTestStore(t, dir,
+		model.Session{
+			Harness: "claude", ID: "sess-keep", Project: "proj", Started: now, Updated: now,
+			Messages: []model.Message{
+				{Role: "user", Text: "unrelated session message", Time: now},
+				{Role: "assistant", Text: "unrelated reply", Time: now.Add(time.Second)},
+			},
+		},
+		model.Session{
+			Harness: "codex", ID: "sess-target", Project: "proj", Started: now, Updated: now,
+			Messages: []model.Message{
+				{Role: "user", Text: "target message one", Time: now},
+				{Role: "assistant", Text: "target message two", Time: now.Add(time.Second)},
+			},
+		},
+		model.Session{
+			Harness: model.NotesHarness, ID: "deja-2026-12-25", Project: "proj", Started: now, Updated: now,
+			Messages: []model.Message{
+				{Role: "user", Text: "remembered note for content key", Time: now},
+			},
+		},
+	)
+
+	allRecs, err := ReadRecords(dir)
+	if err != nil {
+		t.Fatalf("ReadRecords: %v", err)
+	}
+	wantKeys := map[string]bool{"codex:sess-target": true, "deja:deja-2026-12-25": true}
+	var want []OffsetRecord
+	for _, r := range allRecs {
+		if wantKeys[r.Record.Key] {
+			want = append(want, r)
+		}
+	}
+
+	// Fast path via recoffsets.bin must match ReadRecords and not trigger a full log scan.
+	scansBefore := RecordLogScans()
+	got, err := ReadRecordsForKeys(dir, wantKeys)
+	if err != nil {
+		t.Fatalf("ReadRecordsForKeys: %v", err)
+	}
+	if RecordLogScans() != scansBefore {
+		t.Fatal("ReadRecordsForKeys scanned full record log despite recoffsets.bin")
+	}
+	if len(got) != len(want) {
+		t.Fatalf("got %d records, want %d", len(got), len(want))
+	}
+	for i := range want {
+		if got[i].Offset != want[i].Offset || got[i].Record.Key != want[i].Record.Key || got[i].Record.Text != want[i].Record.Text {
+			t.Fatalf("record[%d] = %+v, want %+v", i, got[i], want[i])
+		}
+	}
+
+	// Empty keys and false-valued map entries return nil cleanly.
+	if empty, rErr := ReadRecordsForKeys(dir, nil); rErr != nil || len(empty) != 0 {
+		t.Fatalf("ReadRecordsForKeys(nil) = (%d, %v), want (0, nil)", len(empty), rErr)
+	}
+	if empty, rErr := ReadRecordsForKeys(dir, map[string]bool{"codex:sess-target": false}); rErr != nil || len(empty) != 0 {
+		t.Fatalf("ReadRecordsForKeys(false) = (%d, %v), want (0, nil)", len(empty), rErr)
+	}
+
+	// Forget --dry-run must report exact message count without scanning the full log.
+	scansBefore = RecordLogScans()
+	res, err := Forget(dir, ForgetOptions{Session: "sess-target", DryRun: true})
+	if err != nil {
+		t.Fatalf("Forget dry-run: %v", err)
+	}
+	if res.Sessions != 1 || res.Messages != 2 {
+		t.Fatalf("dry-run result = %+v, want 1 session and 2 messages", res)
+	}
+	if RecordLogScans() != scansBefore {
+		t.Fatal("Forget --dry-run scanned full record log despite recoffsets.bin")
+	}
+
+	// Forget a day-note session with DeferRebuild must record its content tombstone.
+	m, err := readManifest(dir)
+	if err != nil {
+		t.Fatalf("readManifest: %v", err)
+	}
+	var resNote ForgetResult
+	gotContentKeys := forgetContentKeys(dir, m, map[string]bool{"deja:deja-2026-12-25": true}, &resNote)
+	if resNote.Messages != 1 || len(gotContentKeys) != 1 {
+		t.Fatalf("day-note forgetContentKeys = (%v, %+v), want 1 message and 1 content key", gotContentKeys, resNote)
+	}
+
+	// Removing recoffsets.bin must fall back to scanning and produce identical results.
+	if rErr := os.Remove(filepath.Join(dir, recordOffsetsFile)); rErr != nil {
+		t.Fatal(rErr)
+	}
+	gotFallback, err := ReadRecordsForKeys(dir, wantKeys)
+	if err != nil {
+		t.Fatalf("ReadRecordsForKeys fallback: %v", err)
+	}
+	if len(gotFallback) != len(want) {
+		t.Fatalf("fallback got %d records, want %d", len(gotFallback), len(want))
+	}
+	var resFallback ForgetResult
+	gotFallbackKeys := forgetContentKeys(dir, m, map[string]bool{"deja:deja-2026-12-25": true}, &resFallback)
+	if !slices.Equal(gotFallbackKeys, gotContentKeys) || resFallback.Messages != resNote.Messages {
+		t.Fatalf("fallback content keys = (%v, %d), want (%v, %d)", gotFallbackKeys, resFallback.Messages, gotContentKeys, resNote.Messages)
+	}
+}
+
+func TestReadRecordsForKeysAndForgetSkipDeadOffsets(t *testing.T) {
+	home := t.TempDir()
+	setHome(t, home)
+	claudeRoot := filepath.Join(home, "claude")
+	proj := filepath.Join(claudeRoot, "proj")
+	if err := os.MkdirAll(proj, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("DEJA_CLAUDE_ROOT", claudeRoot)
+
+	p := filepath.Join(proj, "s1.jsonl")
+	line1 := `{"type":"user","sessionId":"s1","timestamp":"2026-12-25T10:00:00Z","message":{"role":"user","content":"version one"}}` + "\n"
+	if err := os.WriteFile(p, []byte(line1), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(home, "index.db")
+	if err := Ensure(dir, "", false, nil); err != nil {
+		t.Fatalf("initial Ensure: %v", err)
+	}
+
+	line2 := `{"type":"user","sessionId":"s1","timestamp":"2026-12-25T10:00:00Z","message":{"role":"user","content":"v2"}}` + "\n"
+	if err := os.WriteFile(p, []byte(line2), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	future := time.Now().Add(2 * time.Second)
+	if err := os.Chtimes(p, future, future); err != nil {
+		t.Fatal(err)
+	}
+	if err := Ensure(dir, "", false, nil); err != nil {
+		t.Fatalf("replace Ensure: %v", err)
+	}
+
+	m, err := readManifest(dir)
+	if err != nil {
+		t.Fatalf("readManifest: %v", err)
+	}
+	if len(m.DeadRecords) == 0 {
+		t.Fatal("expected non-empty DeadRecords after in-place transcript replacement")
+	}
+
+	recs, err := ReadRecordsForKeys(dir, map[string]bool{"claude:s1": true})
+	if err != nil {
+		t.Fatalf("ReadRecordsForKeys: %v", err)
+	}
+	if len(recs) != 1 || recs[0].Record.Text != "v2" {
+		t.Fatalf("ReadRecordsForKeys with dead offsets = %+v, want 1 live record 'v2'", recs)
+	}
+	res, err := Forget(dir, ForgetOptions{Session: "s1", DryRun: true})
+	if err != nil {
+		t.Fatalf("Forget dry-run: %v", err)
+	}
+	if res.Messages != 1 {
+		t.Fatalf("Forget dry-run messages = %d, want 1", res.Messages)
+	}
+}
+
+func BenchmarkForgetDryRun(b *testing.B) {
+	home := b.TempDir()
+	b.Setenv("HOME", home)
+	b.Setenv("USERPROFILE", home)
+	b.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	b.Setenv("XDG_CACHE_HOME", filepath.Join(home, ".cache"))
+
+	claudeRoot := filepath.Join(home, "claude")
+	proj := filepath.Join(claudeRoot, "proj")
+	if err := os.MkdirAll(proj, 0o755); err != nil {
+		b.Fatal(err)
+	}
+	b.Setenv("DEJA_CLAUDE_ROOT", claudeRoot)
+	for i := range 200 {
+		id := "sess-" + string(rune('a'+i/26)) + string(rune('a'+i%26))
+		body := `{"type":"user","sessionId":"` + id + `","timestamp":"2026-12-25T10:00:00Z","message":{"role":"user","content":"benchmark prompt ` + id + `"}}` + "\n" +
+			`{"type":"assistant","sessionId":"` + id + `","timestamp":"2026-12-25T10:00:01Z","message":{"role":"assistant","content":"benchmark response ` + id + `"}}` + "\n"
+		if err := os.WriteFile(filepath.Join(proj, id+".jsonl"), []byte(body), 0o600); err != nil {
+			b.Fatal(err)
+		}
+	}
+	dir := filepath.Join(home, "index.db")
+	if err := Ensure(dir, "", false, nil); err != nil {
+		b.Fatalf("Ensure: %v", err)
+	}
+
+	b.ResetTimer()
+	for b.Loop() {
+		res, err := Forget(dir, ForgetOptions{Session: "sess-aa", DryRun: true})
+		if err != nil || res.Messages != 2 {
+			b.Fatalf("Forget dry-run = (%+v, %v)", res, err)
 		}
 	}
 }
