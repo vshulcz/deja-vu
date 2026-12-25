@@ -206,6 +206,11 @@ The current patterns cover:
   hyphen, underscore or space, and with a colon or an equals sign as well as
   plain prose. The quotes are what makes this safe to be loose about the
   separator: a name with no quoted value behind it is left alone;
+- a secret whose name is in another field or in the tag around it: a Kubernetes
+  `env` entry, `{"name": "DB_PASSWORD", "value": "…"}`, `<add key="…"
+  value="…"/>`, CloudFormation's `ParameterKey` and `ParameterValue`, and
+  `<password>…</password>`. Under a name that ends in `token`, `secret` or
+  `api_key` the value needs eight characters and a digit;
 - a password stated in prose, with no delimiter at all — "the admin password is
   …", "passphrase was …", and the same shapes in Russian. Every other rule here
   needs a colon, an equals sign, a quote or a flag, and a person telling an

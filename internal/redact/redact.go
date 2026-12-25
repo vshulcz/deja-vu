@@ -207,6 +207,19 @@ var (
 	// A value that starts like a variable, a placeholder, a marker or another
 	// flag is passed over inside the pattern, so the flag after it is reached.
 	commandPassRE = regexp.MustCompile(`\b(?:(?i:ssh-keygen)\b[^\n;|&]{0,200}?\s-[NP]|(?i:openssl)\b[^\n;|&]{0,200}?\s-(?:[kK]|hmac)|(?i:(?:un)?zip)\b[^\n;|&]{0,200}?\s-P) {1,4}\\?['"]?([^\s'"\\$<%{*[-][^\s'"]{2,127})`)
+	// The name in one field and the value in the next, so no key word stands in
+	// front of the value: a Kubernetes `env` entry, `{"name": …, "value": …}`,
+	// `<add key=… value=…/>`, CloudFormation's `ParameterKey`. One `type` field
+	// may stand between them, as in the answer of `aws ssm get-parameter`.
+	namedQuotedRE = regexp.MustCompile(namedPair + `\\*["']([^"'\n]{2,}[^"'\n\\])\\*["']`)
+	// The same without quotes. The last byte is not one that closes a list or
+	// an object.
+	namedBareRE = regexp.MustCompile(namedPair + `([^\s"'<>]{2,}[^\s"'<>,;)}\]])`)
+	// `<password>…</password>`, with or without a namespace and attributes.
+	xmlSecretRE = regexp.MustCompile(`(?i)<([\w.:-]{0,64}?` + secretWord + `)(?:\s[^<>\n]*)?>([^<>\n]{3,})</`)
+	// The pair as elements, in a Hadoop file or a property list:
+	// `<name>…password</name><value>…</value>`.
+	xmlPairRE = regexp.MustCompile(`(?i)<(?:name|key)>([\w.:/-]{0,64}?` + secretWord + `)</(?:name|key)>\s*<(?:value|string)>([^<>\n]{3,})</`)
 	// A .netrc line: `machine api.example.com login deploy password hunter2`.
 	// The value follows the key word with no delimiter at all, so every
 	// key-value pattern here missed it, and `password` on its own is the
@@ -348,6 +361,31 @@ func notASecretValue(v string) bool {
 	}
 	return strings.HasPrefix(v, "[redacted")
 }
+
+// notANamedSecret reports whether v, the value of the field called name, is to
+// stay. A name that ends in a password word says what the value is. "token" and
+// "secret" name other things as often, so there the value has to look chosen
+// and carry a digit, and so does a value with a space in it, which can be a
+// label.
+func notANamedSecret(name, v string) bool {
+	if notASecretValue(v) || strings.Contains(v, Marker) {
+		return true
+	}
+	name = strings.ToLower(name)
+	if strings.HasSuffix(name, "pwd") && isFilesystemPathValue(v) {
+		return true
+	}
+	for _, w := range []string{"password", "passwd", "passphrase", "pwd", "pass"} {
+		if strings.HasSuffix(name, w) && !strings.Contains(v, " ") {
+			return false
+		}
+	}
+	return !chosenSecret(v) || !strings.ContainsAny(v, "0123456789")
+}
+
+// secretReference matches a value that only points at a secret, as in
+// `value = var.db_password`.
+var secretReference = regexp.MustCompile(`(?i)^[a-z_][\w.]*\.\w*` + secretWord + `$`)
 
 // chosenSecret reports whether a value someone stated in prose looks like a
 // credential they chose rather than the next word of the sentence. A digit or
@@ -803,6 +841,16 @@ var authHints = []string{"authorization"}
 // out inside a JSON string, with the next line's indentation.
 const pemBreak = `(?:[ \t]*\r?\n|(?:\\+r)?\\+n)[ \t]*`
 
+// secretWord ends the name of a field that holds a secret.
+const secretWord = `(?:password|passwd|passphrase|pwd|[_.-]pass|secret|token|api[_-]?key)`
+
+// namedPair is a field that names a secret and the one after it, up to its
+// value. A line break may be written out, as in pemBreak.
+const namedPair = `(?i)\b(?:parameter)?(?:name|key)\\*["']?\s*[:=]\s*\\*["']?([\w.:/-]{0,64}?` + secretWord + `)` + pairGap +
+	`(?:type\\*["']?\s*[:=]\s*\\*["']?\w{1,20}` + pairGap + `)?(?:parameter)?value\\*["']?\s*[:=]\s*`
+
+const pairGap = `(?:\\*["'],?|,|\s|\\+n)(?:\s|\\+n)*\\*["']?`
+
 // TextKinds applies only the rules named in allow, leaving every other shape as
 // written. `deja secrets --scrub` rewrites someone's own transcripts, and it may
 // only touch what the report named: the counted rules — `entropy`,
@@ -1033,6 +1081,7 @@ func redactAssignments(s, lower string, p *kindPass) string {
 			return notASecretValue(m[4]) || !chosenSecret(m[4])
 		})
 	}
+	s = redactNamedValues(s, lower, p)
 	// Its own gate, on the one thing the pattern needs: a byte outside ASCII.
 	// Every other pattern here can only match an ASCII value, so this runs
 	// exactly where they cannot.
@@ -1040,6 +1089,30 @@ func redactAssignments(s, lower string, p *kindPass) string {
 		s = replaceGroup(s, intlValueRE, 4, "[redacted:credential]", p, func(m []string) bool {
 			return !worthRedactingIntl(m[4])
 		})
+	}
+	return s
+}
+
+// secretWordHints are what secretWord cannot match without.
+var secretWordHints = []string{"pass", "pwd", "secret", "token", "key"}
+
+// redactNamedValues masks a secret whose name is in another field or in the
+// tag around it.
+func redactNamedValues(s, lower string, p *kindPass) string {
+	pair, tag := strings.Contains(lower, "value"), strings.Contains(lower, "</")
+	if !pair && !tag || !containsAny(lower, secretWordHints) {
+		return s
+	}
+	skip := func(m []string) bool { return notANamedSecret(m[1], m[2]) }
+	if pair {
+		s = replaceGroup(s, namedQuotedRE, 2, "[redacted:credential]", p, skip)
+		s = replaceGroup(s, namedBareRE, 2, "[redacted:credential]", p, func(m []string) bool {
+			return skip(m) || secretReference.MatchString(m[2])
+		})
+	}
+	if tag {
+		s = replaceGroup(s, xmlSecretRE, 2, "[redacted:credential]", p, skip)
+		s = replaceGroup(s, xmlPairRE, 2, "[redacted:credential]", p, skip)
 	}
 	return s
 }
