@@ -178,7 +178,8 @@ function clonePromptSession(raw) {
 function readPromptCacheFile(file) {
   try {
     if (!existsSync(file)) return { version: 1, sessions: Object.create(null) }
-    const parsed = JSON.parse(readFileSync(file, "utf8"))
+    const text = readFileSync(file, "utf8")
+    const parsed = JSON.parse(text.charCodeAt(0) === 0xfeff ? text.slice(1) : text)
     if (isPlainObject(parsed) && parsed.version === 1 && isPlainObject(parsed.sessions)) {
       return { version: 1, sessions: nullMap(parsed.sessions) }
     }
@@ -344,6 +345,7 @@ export function wellKnown(home = homedir(), platform = process.platform, env = p
       win32.join(local, "Programs", "deja", "deja.exe"),
       win32.join(home, ".local", "bin", "deja.exe"),
       win32.join(home, "go", "bin", "deja.exe"),
+      win32.join(userProfile, ".cargo", "bin", "deja.exe"),
       ...(scoop ? [win32.join(scoop, "shims", "deja.exe")] : []),
       win32.join(userProfile, "scoop", "shims", "deja.exe"),
       win32.join(local, "Microsoft", "WinGet", "Links", "deja.exe"),
@@ -355,8 +357,22 @@ export function wellKnown(home = homedir(), platform = process.platform, env = p
     "/opt/homebrew/bin/deja",
     "/usr/local/bin/deja",
     "/usr/bin/deja",
+    "/home/linuxbrew/.linuxbrew/bin/deja",
     join(home, "go", "bin", "deja"),
+    join(home, ".cargo", "bin", "deja"),
   ]
+}
+
+// cleanBinSetting normalises a user-supplied binary path: it drops one pair
+// of matching surrounding quotes (copied from a shell or a JSON string) and
+// expands a leading ~/ or ~\ the way the shell would have.
+function cleanBinSetting(value, home, platform) {
+  let v = value.trim()
+  if (v.length >= 2 && (v[0] === '"' || v[0] === "'") && v[v.length - 1] === v[0]) v = v.slice(1, -1).trim()
+  const joinPath = platform === "win32" ? win32.join : join
+  if (v === "~") return home
+  if (v.startsWith("~/") || v.startsWith("~\\")) return joinPath(home, v.slice(2))
+  return v
 }
 
 export function resolveDeja(setting, opts = {}) {
@@ -367,8 +383,8 @@ export function resolveDeja(setting, opts = {}) {
   const exists = opts.exists ?? isExecutableFile
   const bundledResolve = opts.bundledResolve ?? ((pkg) => require.resolve(pkg))
   const exe = platform === "win32" ? "deja.exe" : "deja"
-  const explicit = typeof setting === "string" ? setting.trim() : ""
-  const envBin = typeof env?.DEJA_BIN === "string" ? env.DEJA_BIN.trim() : ""
+  const explicit = typeof setting === "string" ? cleanBinSetting(setting, home, platform) : ""
+  const envBin = typeof env?.DEJA_BIN === "string" ? cleanBinSetting(env.DEJA_BIN, home, platform) : ""
 
   for (const candidate of [explicit, envBin]) {
     if (!candidate) continue
@@ -382,7 +398,7 @@ export function resolveDeja(setting, opts = {}) {
   const fromPath = findOnPath(env, platform, exists)
   if (fromPath) return fromPath
 
-  for (const candidate of wellKnown(home, platform, env)) {
+  for (const candidate of wellKnown(home, platform, env, opts.readdir)) {
     if (exists(candidate, platform)) return candidate
   }
 
