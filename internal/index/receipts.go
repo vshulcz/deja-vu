@@ -35,15 +35,31 @@ func updateReceipts(from, dir string, m Manifest, keys map[string]bool) {
 // messages are never all held in memory.
 const receiptKeyBatch = 64
 
+// receiptCopy names one parsed copy of a session. A full build parses every
+// file as a session of its own, so two transcripts sharing an id (#699) are
+// two sessions, each with its own turn boundaries and its own commands.
+type receiptCopy struct{ key, path string }
+
 // rebuildReceipts writes dir's receipts anew from its record log, for every
 // session in m, the way a full build writes them from the parsed sessions. A
 // pass that rewrites the index without reading transcripts (forget's
 // compaction) has no parsed sessions to carry receipts forward from, and a
 // receipt carried from before outlives the session it was built for — or the
-// transcript version it described. Every session reads all its records,
-// whichever copy of a shared row wrote them, as evidence.Build sees every
-// parsed copy; sessions that yield no receipts (harness "deja", no messages)
-// write none.
+// transcript version it described.
+//
+// One session is rebuilt per (session key, record SourcePath), not per key:
+// a shared row's copies each have the Path the full build parsed them from
+// (which evidence.Spawned reads), and keeping their records apart keeps one
+// copy's command from backing the other's answer. The copies are yielded in
+// sorted key then sorted source path order, matching the sorted file order a
+// full build parses them in, so a key whose assistant openings collide holds
+// the same receipt on both paths. Stored text goes through carriedText as
+// the rebuild's record reconstructions do, so a prompt an older reader left
+// in Claude Code's paste wrapper gets the same rules receipt. A turn the
+// record log stored once under the copy read first is in that copy alone;
+// the later copy's receipts are derived from the turns its own records hold,
+// as they were filed. Sessions that yield no receipts (harness "deja", no
+// messages) write none.
 //
 // When the records cannot be read or the receipts cannot be written the file
 // goes: a missing receipts file is safe, a stale one is not.
@@ -64,25 +80,35 @@ func rebuildReceipts(dir string, m Manifest) {
 			for _, k := range keys[lo:hi] {
 				want[k] = true
 			}
-			by := map[string]*model.Session{}
+			by := map[receiptCopy]*model.Session{}
+			paths := map[string][]string{}
 			if err := eachRecordForKeys(filepath.Join(dir, "records.bin"), t, want, func(r Record) {
 				meta, ok := m.Sessions[r.Key]
 				if !ok {
 					return
 				}
-				s := by[r.Key]
+				at := receiptCopy{key: r.Key, path: r.SourcePath}
+				s := by[at]
 				if s == nil {
 					cp := sessionFromMeta(meta)
+					cp.Path = r.SourcePath
 					s = &cp
-					by[r.Key] = s
+					by[at] = s
+					paths[r.Key] = append(paths[r.Key], r.SourcePath)
 				}
-				s.Messages = append(s.Messages, model.Message{Role: r.Role, Text: r.Text, Time: r.Time})
+				s.Messages = append(s.Messages, model.Message{
+					Role: r.Role, Text: carriedText(meta.Harness, r.Role, r.Text), Time: r.Time, Branch: r.Branch,
+				})
 			}); err != nil {
 				return err
 			}
 			for _, k := range keys[lo:hi] {
-				if s, ok := by[k]; ok && !yield(*s) {
-					return nil
+				ps := paths[k]
+				slices.Sort(ps)
+				for _, p := range ps {
+					if s := by[receiptCopy{key: k, path: p}]; s != nil && !yield(*s) {
+						return nil
+					}
 				}
 			}
 		}

@@ -93,9 +93,17 @@ func BuildFrom(dir string, each func(yield func(model.Session) bool) error, clea
 	return write(dir, all) == nil
 }
 
-// collect hands put the receipts of each session, one at a time.
+// collect hands put the receipts of each session, one at a time, in the
+// order ss holds them. Two sessions can yield the same key — copies of one id
+// whose assistant lines open alike — so handing each worker's map straight to
+// put left which receipt the key held to whichever finished last. Every
+// session's receipts are computed on the workers, then put in input order.
 func collect(ss []model.Session, clean func(string) string, put func(map[uint64]string, []uint64)) {
-	var mu sync.Mutex
+	type sessionReceipts struct {
+		r    map[uint64]string
+		keys []uint64
+	}
+	results := make([]sessionReceipts, len(ss))
 	var wg sync.WaitGroup
 	jobs := make(chan int)
 	for range max(1, runtime.GOMAXPROCS(0)) {
@@ -108,9 +116,7 @@ func collect(ss []model.Session, clean func(string) string, put func(map[uint64]
 					// writer, so it is not left to that.
 					r[k], _ = redact.Text(v)
 				}
-				mu.Lock()
-				put(r, keys)
-				mu.Unlock()
+				results[i] = sessionReceipts{r: r, keys: keys}
 			}
 		})
 	}
@@ -119,6 +125,9 @@ func collect(ss []model.Session, clean func(string) string, put func(map[uint64]
 	}
 	close(jobs)
 	wg.Wait()
+	for _, res := range results {
+		put(res.r, res.keys)
+	}
 }
 
 func canonicalVaultDir(dir string) string {

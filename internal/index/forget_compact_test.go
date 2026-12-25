@@ -400,6 +400,26 @@ func indexFilesContaining(t *testing.T, dir, needle string) []string {
 	return hits
 }
 
+// containsFileBase reports whether any of paths has the given base name.
+func containsFileBase(paths []string, base string) bool {
+	for _, p := range paths {
+		if filepath.Base(p) == base {
+			return true
+		}
+	}
+	return false
+}
+
+// containsPath reports whether paths lists target.
+func containsPath(paths []string, target string) bool {
+	for _, p := range paths {
+		if p == target {
+			return true
+		}
+	}
+	return false
+}
+
 // A default forget leaves no byte of the forgotten session's content in any
 // file of the index directory: records, sessions catalog, buckets,
 // recooffsets, manifest, receipts, compaction packets and the derived
@@ -408,8 +428,12 @@ func TestForgetLeavesNoContentResidue(t *testing.T) {
 	tmp := hermeticIndexEnv(t)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(tmp, "config"))
 	proj := filepath.Join(os.Getenv("DEJA_CLAUDE_ROOT"), "-proj")
+	if err := os.MkdirAll(proj, 0o755); err != nil {
+		t.Fatal(err)
+	}
 	const needle = "qzxresidue9"
 	const oldNeedle = "qzxresidue9old"
+	testName := "Test_" + needle
 	deadPath := filepath.Join(proj, "residue1.jsonl")
 	// A first version of the transcript, rewritten before forget, leaves a
 	// receipt naming oldNeedle in the receipts file until forget rebuilds it.
@@ -422,21 +446,32 @@ func TestForgetLeavesNoContentResidue(t *testing.T) {
 	if err := Ensure(dir, "", true, nil); err != nil {
 		t.Fatal(err)
 	}
-	// Shaped so the session produces a receipt whose text quotes the failing
-	// run and its output, with the needle in both the output and the answer.
-	write(t, deadPath, hPrompt("app", "residue1", 2, 0, "why does "+needle+" TestResidue fail in slug_test.go")+
-		hBash("app", "residue1", 2, 1, "residue1a", "go test -run TestResidue ./slug",
-			"--- FAIL: TestResidue (0.00s)\n    slug_test.go:41: "+needle+" got \"a-b\" want a_b\nFAIL", true)+
-		hSay("app", "residue1", 2, 2, "TestResidue failed at slug_test.go:41 because "+needle+" got a-b, want a_b"))
+	// The rewritten session names the needle in its prompt, failing command,
+	// failing output and path, edit path, passing remedy and answer, so
+	// every keyed sidecar the build mines from session text holds it. A
+	// second forgotten session runs the same failing command, which puts it
+	// in the recurring-command table too.
+	write(t, deadPath, hPrompt("app", "residue1", 2, 0, "why does "+needle+" "+testName+" fail in "+needle+"_test.go")+
+		hSay("app", "residue1", 2, 1, "We settled on `"+needle+"` because it catches the regression.")+
+		hBash("app", "residue1", 2, 2, "residue1a", "go test -run "+testName+" ./slug",
+			"--- FAIL: "+testName+" (0.00s)\n    "+needle+"_test.go:41: "+needle+" got \"a-b\" want a_b\nFAIL", true)+
+		hEdit("app", "residue1", 2, 3, "residue1e", needle+"_test.go", needle+"Old()", needle+"New()")+
+		hBash("app", "residue1", 2, 4, "residue1b", "go test -run "+testName+" -count=1 ./slug", "", false)+
+		hSay("app", "residue1", 2, 5, testName+" failed at "+needle+"_test.go:41 because "+needle+" got a-b, want a_b"))
+	write(t, filepath.Join(proj, "residue1b.jsonl"), hPrompt("app", "residue1b", 3, 0, "check "+needle+" regression")+
+		hBash("app", "residue1b", 3, 1, "residue1b1", "go test -run "+testName+" ./slug",
+			"--- FAIL: "+testName+" (0.00s)\n    "+needle+"_test.go:41: "+needle+" got \"a-b\" want a_b\nFAIL", true)+
+		hSay("app", "residue1b", 3, 2, testName+" failed at "+needle+"_test.go:41 because "+needle+" got a-b, want a_b"))
 	if err := Ensure(dir, "", false, nil); err != nil {
 		t.Fatal(err)
 	}
-	if hits := indexFilesContaining(t, dir, oldNeedle); len(hits) == 0 {
-		t.Fatal("premise: the earlier transcript version left no receipt behind")
+	if hits := indexFilesContaining(t, dir, oldNeedle); !containsFileBase(hits, "receipts.bin") {
+		t.Fatalf("premise: the earlier transcript version left no receipt in receipts.bin: %v", hits)
 	}
 
 	// A compaction packet for the same session carries its text in the
-	// manifest too.
+	// manifest, and a second workspace writes the busy-rebuild sidecar file
+	// beside the index, so both compaction stores hold the needle.
 	workspace := t.TempDir()
 	packet := compactionState("residue1", workspace, time.Now())
 	packet.Harness = "claude"
@@ -446,26 +481,56 @@ func TestForgetLeavesNoContentResidue(t *testing.T) {
 	if _, err := PutCompaction(dir, packet); err != nil {
 		t.Fatal(err)
 	}
+	sidecarPacket := compactionState("residue1", t.TempDir(), time.Now().Add(time.Minute))
+	sidecarPacket.Harness = "claude"
+	sidecarPacket.Project = "app"
+	sidecarPacket.TranscriptPath = deadPath
+	sidecarPacket.Data = model.CompactionContext{Conclusions: []model.ContextFact{{Text: "sidecar " + needle + " note"}}}
+	if _, err := putCompactionSidecar(dir, sidecarPacket); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(compactionSidecarPath(dir)); err != nil {
+		t.Fatalf("premise: compaction sidecar was not written: %v", err)
+	}
 
-	// Premise: the needle really is in records and receipts before forget.
+	// Premise: the needle really is in the index's records, receipts, catalog
+	// and keyed sidecars, in the manifest and in the compaction sidecar.
 	before := indexFilesContaining(t, dir, needle)
-	has := map[string]bool{}
-	for _, p := range before {
-		has[filepath.Base(p)] = true
+	if !containsPath(before, compactionSidecarPath(dir)) {
+		t.Fatalf("premise: compaction sidecar %s does not hold the needle; hits=%v", compactionSidecarPath(dir), before)
 	}
-	if !has["records.bin"] || !has["receipts.bin"] || !has["manifest.gob"] {
-		t.Fatalf("premise: needle in index files before forget = %v, want records.bin, receipts.bin and manifest.gob", before)
+	required := []string{
+		"records.bin", "receipts.bin", "manifest.gob",
+		"commands.gob", "commands-state.bin", "commandfails-state.gob",
+		"experience.gob", "fixes.gob", "fixraw.gob", "sessionfacts.gob",
+	}
+	var missing []string
+	for _, name := range required {
+		if !containsFileBase(before, name) {
+			missing = append(missing, name)
+		}
+	}
+	if len(missing) > 0 {
+		t.Fatalf("premise: needle absent before forget from %v; hits=%v", missing, before)
 	}
 
-	res, err := Forget(dir, ForgetOptions{Session: "residue1"})
-	if err != nil || res.Sessions != 1 || res.Tombstones != 1 || res.Deferred {
-		t.Fatalf("Forget = (%+v, %v), want the one session, not deferred", res, err)
+	res, err := Forget(dir, ForgetOptions{Sessions: []string{"residue1", "residue1b"}})
+	if err != nil || res.Sessions != 2 || res.Tombstones != 2 || res.Deferred {
+		t.Fatalf("Forget = (%+v, %v), want the two sessions, not deferred", res, err)
 	}
 	if hits := indexFilesContaining(t, dir, needle); len(hits) > 0 {
 		t.Errorf("forgotten content survives forget in %v", hits)
 	}
 	if hits := indexFilesContaining(t, dir, oldNeedle); len(hits) > 0 {
 		t.Errorf("earlier version's content survives forget in %v", hits)
+	}
+	if _, err := os.Stat(compactionSidecarPath(dir)); !os.IsNotExist(err) {
+		t.Errorf("compaction sidecar remains after forget: %v", err)
+	}
+	for _, name := range required {
+		if b, rerr := os.ReadFile(filepath.Join(dir, name)); rerr == nil && bytes.Contains(b, []byte(needle)) {
+			t.Errorf("%s still holds the needle after forget", name)
+		}
 	}
 
 	// The tombstone mirror is written into the swapped index and names the
@@ -869,6 +934,275 @@ func TestForgetCompactionReceiptsMatchFullRebuild(t *testing.T) {
 		}
 		if got := r.Lookup("claude", "shared", sharedBAnswer); len(got) == 0 {
 			t.Errorf("%s: shared copy B lost its receipt", filepath.Base(dir))
+		}
+	}
+	raw1, err1 := os.ReadFile(filepath.Join(dir1, "receipts.bin"))
+	raw2, err2 := os.ReadFile(filepath.Join(dir2, "receipts.bin"))
+	if err1 != nil || err2 != nil {
+		t.Fatalf("read receipts: compact=%v rebuild=%v", err1, err2)
+	}
+	if !bytes.Equal(raw1, raw2) {
+		t.Errorf("compact receipts.bin (%d bytes) differ from full rebuild (%d bytes)", len(raw1), len(raw2))
+	}
+}
+
+// Two transcripts sharing a session id are two sessions in a full build; the
+// receipt of each copy's answer must rest on that copy's own command, even
+// when the copies share the user prompt and its timestamp and the record log
+// stored that prompt once.
+func TestForgetCompactionReceiptsKeepSharedCopiesApart(t *testing.T) {
+	tmp := hermeticIndexEnv(t)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(tmp, "config"))
+	root := os.Getenv("DEJA_CLAUDE_ROOT")
+	proj := filepath.Join(root, "-proj")
+	projA := filepath.Join(root, "-projA")
+	projB := filepath.Join(root, "-projB")
+	for _, d := range []string{proj, projA, projB} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(t, filepath.Join(proj, "dead.jsonl"), claudeLine("dead", "2026-07-11T10:00:00Z", "deadneedle one"))
+	const sharedPrompt = "why does sharedslug fail in slug_test.go"
+	firstAnswer := "FirstAnswer sharedslug failed at slug_test.go:41 got a-b want a_b"
+	secondAnswer := "SecondAnswer sharedslug failed at slug_test.go:41 got a-b want a_b"
+	write(t, filepath.Join(projA, "shared.jsonl"),
+		hPrompt("app", "shared", 2, 0, sharedPrompt)+
+			hBash("app", "shared", 2, 1, "sharedA", "go test -run alpha ./slug",
+				"--- FAIL: TestAlpha (0.00s)\n    slug_test.go:41: sharedslug got \"a-b\" want a_b\nFAIL", true)+
+			hSay("app", "shared", 2, 2, firstAnswer))
+	write(t, filepath.Join(projB, "shared.jsonl"),
+		hPrompt("app", "shared", 2, 0, sharedPrompt)+
+			hBash("app", "shared", 2, 1, "sharedB", "go test -run beta ./slug",
+				"--- FAIL: TestBeta (0.00s)\n    slug_test.go:41: sharedslug got \"a-b\" want a_b\nFAIL", true)+
+			hSay("app", "shared", 2, 2, secondAnswer))
+	dir1 := filepath.Join(tmp, "compact-index")
+	dir2 := filepath.Join(tmp, "rebuild-index")
+	for _, dir := range []string{dir1, dir2} {
+		if err := Ensure(dir, "", true, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	m, err := readManifest(dir1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !m.Sessions["claude:shared"].Shared {
+		t.Fatalf("premise: colliding copies did not share a row: %+v", m.Sessions["claude:shared"])
+	}
+	recs, err := ReadRecords(dir1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	userPromptRecords := 0
+	for _, r := range recs {
+		if r.Record.Key == "claude:shared" && r.Record.Role == "user" && r.Record.Text == sharedPrompt {
+			userPromptRecords++
+		}
+	}
+	if userPromptRecords != 1 {
+		t.Fatalf("premise: shared prompt stored %d times in the record log, want 1", userPromptRecords)
+	}
+	rd := evidence.Open(dir1)
+	for _, c := range []struct{ answer, cmd string }{
+		{firstAnswer, "go test -run alpha ./slug"},
+		{secondAnswer, "go test -run beta ./slug"},
+	} {
+		got := strings.Join(rd.Lookup("claude", "shared", c.answer), "\n")
+		if !strings.Contains(got, c.cmd) {
+			t.Fatalf("premise: initial receipt for %q = %q, want %q", c.answer, got, c.cmd)
+		}
+	}
+
+	res, err := Forget(dir1, ForgetOptions{Session: "dead"})
+	if err != nil || res.Deferred {
+		t.Fatalf("compact Forget = (%+v, %v)", res, err)
+	}
+	if runs := ReadIndexRuns(dir1); len(runs) == 0 || runs[len(runs)-1].Mode != "compact" {
+		t.Fatalf("index runs after compact forget = %+v, want a compact pass", runs)
+	}
+	// Force the second index through the fallback rebuild on the same store.
+	if err := os.Truncate(filepath.Join(dir2, "records.bin"), 8); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Forget(dir2, ForgetOptions{Session: "dead"}); err != nil {
+		t.Fatalf("fallback Forget = %v", err)
+	}
+	if runs := ReadIndexRuns(dir2); len(runs) == 0 || runs[len(runs)-1].Mode == "compact" {
+		t.Fatalf("index runs after forced fallback = %+v, want a rebuild", runs)
+	}
+
+	for _, dir := range []string{dir1, dir2} {
+		r := evidence.Open(dir)
+		gotA := strings.Join(r.Lookup("claude", "shared", firstAnswer), "\n")
+		gotB := strings.Join(r.Lookup("claude", "shared", secondAnswer), "\n")
+		if !strings.Contains(gotA, "go test -run alpha ./slug") || strings.Contains(gotA, "go test -run beta") {
+			t.Errorf("%s: copy A receipt = %q, want the alpha run", filepath.Base(dir), gotA)
+		}
+		if !strings.Contains(gotB, "go test -run beta ./slug") || strings.Contains(gotB, "go test -run alpha") {
+			t.Errorf("%s: copy B receipt = %q, want the beta run", filepath.Base(dir), gotB)
+		}
+	}
+	raw1, err1 := os.ReadFile(filepath.Join(dir1, "receipts.bin"))
+	raw2, err2 := os.ReadFile(filepath.Join(dir2, "receipts.bin"))
+	if err1 != nil || err2 != nil {
+		t.Fatalf("read receipts: compact=%v rebuild=%v", err1, err2)
+	}
+	if !bytes.Equal(raw1, raw2) {
+		t.Errorf("compact receipts.bin (%d bytes) differ from full rebuild (%d bytes)", len(raw1), len(raw2))
+	}
+}
+
+// Two answers whose openings normalise to the same receipt key collide in
+// receipts.bin. The compact path must pick the same copy's receipt as a full
+// rebuild — deterministically, not by whichever worker finished last — and
+// Lookup of either opening resolves that one key.
+func TestForgetCompactionReceiptsCollidingKeysAreDeterministic(t *testing.T) {
+	tmp := hermeticIndexEnv(t)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(tmp, "config"))
+	root := os.Getenv("DEJA_CLAUDE_ROOT")
+	proj := filepath.Join(root, "-proj")
+	projA := filepath.Join(root, "-projA")
+	projB := filepath.Join(root, "-projB")
+	for _, d := range []string{proj, projA, projB} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(t, filepath.Join(proj, "dead.jsonl"), claudeLine("dead", "2026-07-11T10:00:00Z", "deadneedle one"))
+	const sharedPrompt = "why does sharedslug fail in slug_test.go"
+	const opening = "SharedCollision sharedslug failed at slug_test.go:41"
+	const failureA = "--- FAIL: TestSharedCollision (0.00s)\n    slug_test.go:41: sharedslug got \"a-b\" want a_b\nFAIL (alpha)"
+	const failureB = "--- FAIL: TestSharedCollision (0.00s)\n    slug_test.go:41: sharedslug got \"a-b\" want a_b\nFAIL (beta)"
+	answerA := opening + " with detail one"
+	answerB := opening + " with detail two"
+	if evidence.Key("claude", "collide", answerA) != evidence.Key("claude", "collide", answerB) {
+		t.Fatal("premise: the two answers do not collide on their receipt key")
+	}
+	write(t, filepath.Join(projA, "collide.jsonl"),
+		hPrompt("app", "collide", 2, 0, sharedPrompt)+
+			hBash("app", "collide", 2, 1, "collideA", "go test -run alpha ./slug", failureA, true)+
+			hSay("app", "collide", 2, 2, answerA))
+	write(t, filepath.Join(projB, "collide.jsonl"),
+		hPrompt("app", "collide", 2, 0, sharedPrompt)+
+			hBash("app", "collide", 2, 1, "collideB", "go test -run beta ./slug", failureB, true)+
+			hSay("app", "collide", 2, 2, answerB))
+	dir1 := filepath.Join(tmp, "compact-index")
+	dir2 := filepath.Join(tmp, "rebuild-index")
+	for _, dir := range []string{dir1, dir2} {
+		if err := Ensure(dir, "", true, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := Forget(dir1, ForgetOptions{Session: "dead"}); err != nil {
+		t.Fatalf("compact Forget = %v", err)
+	}
+	if runs := ReadIndexRuns(dir1); len(runs) == 0 || runs[len(runs)-1].Mode != "compact" {
+		t.Fatalf("index runs after compact forget = %+v, want a compact pass", runs)
+	}
+	if err := os.Truncate(filepath.Join(dir2, "records.bin"), 8); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Forget(dir2, ForgetOptions{Session: "dead"}); err != nil {
+		t.Fatalf("fallback Forget = %v", err)
+	}
+	if runs := ReadIndexRuns(dir2); len(runs) == 0 || runs[len(runs)-1].Mode == "compact" {
+		t.Fatalf("index runs after forced fallback = %+v, want a rebuild", runs)
+	}
+	for _, dir := range []string{dir1, dir2} {
+		r := evidence.Open(dir)
+		gotA := strings.Join(r.Lookup("claude", "collide", answerA), "\n")
+		gotB := strings.Join(r.Lookup("claude", "collide", answerB), "\n")
+		if len(gotA) == 0 || gotA != gotB {
+			t.Errorf("%s: colliding lookups = (%q, %q), want the same non-empty receipt", filepath.Base(dir), gotA, gotB)
+		}
+		// The copies are yielded in sorted source path order, so copy B's
+		// receipt is the one the key holds, on both paths.
+		if !strings.Contains(gotA, "go test -run beta ./slug") || strings.Contains(gotA, "go test -run alpha") {
+			t.Errorf("%s: colliding receipt = %q, want the last copy's beta run", filepath.Base(dir), gotA)
+		}
+	}
+	raw1, err1 := os.ReadFile(filepath.Join(dir1, "receipts.bin"))
+	raw2, err2 := os.ReadFile(filepath.Join(dir2, "receipts.bin"))
+	if err1 != nil || err2 != nil {
+		t.Fatalf("read receipts: compact=%v rebuild=%v", err1, err2)
+	}
+	if !bytes.Equal(raw1, raw2) {
+		t.Errorf("compact receipts.bin (%d bytes) differ from full rebuild (%d bytes)", len(raw1), len(raw2))
+	}
+}
+
+// The rebuilt receipts unwrap a legacy Claude paste wrapper in stored records
+// the way a rebuild's orphan reconstruction does, so a surviving session gets
+// the same rules receipt from compaction as from rebuilding the index.
+func TestForgetCompactionReceiptsUnwrapLegacyPrompts(t *testing.T) {
+	tmp := hermeticIndexEnv(t)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(tmp, "config"))
+	root := os.Getenv("DEJA_CLAUDE_ROOT")
+	proj := filepath.Join(root, "-proj")
+	if err := os.MkdirAll(proj, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(proj, "dead.jsonl"), claudeLine("dead", "2026-07-11T10:00:00Z", "deadneedle one"))
+	dir1 := filepath.Join(tmp, "compact-index")
+	if err := Ensure(dir1, "", true, nil); err != nil {
+		t.Fatal(err)
+	}
+	m, err := readManifest(dir1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const key = "claude:wrapped"
+	const wrappedPrompt = `<pasted_content id="1">always run TestWrapped check go test before commit</pasted_content id="1">`
+	const wrappedAnswer = "TestWrapped check now passes before commit after go test"
+	when := time.Date(2026, 7, 20, 10, 0, 0, 0, time.UTC)
+	// A transcript the client deleted: only the records and the file row are
+	// left, so a rebuild reconstructs the session from the records.
+	orphanPath := filepath.Join(proj, "wrapped.jsonl")
+	m.Files[orphanPath] = FileState{Path: orphanPath}
+	recs := map[string][]Record{key: {
+		{Key: key, Role: "user", Text: wrappedPrompt, Time: when, SourcePath: orphanPath},
+		{Key: key, Role: "assistant", Text: wrappedAnswer, Time: when.Add(time.Minute), SourcePath: orphanPath},
+	}}
+	metas := map[string]SessionMeta{key: {
+		ID: "wrapped", Harness: "claude", Project: "app", Path: orphanPath,
+		Started: when, Updated: when.Add(time.Minute),
+	}}
+	if err := appendImportedRecords(dir1, &m, recs, metas); err != nil {
+		t.Fatal(err)
+	}
+	dir2 := filepath.Join(tmp, "rebuild-index")
+	copyDir(t, dir1, dir2)
+	// A format the compact pass does not rewrite asks for the full rebuild,
+	// which reconstructs the surviving session from the same records.
+	m2, err := readManifest(dir2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m2.Format = onDiskFormat - 1
+	if err := writeManifestOnly(dir2, m2); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Forget(dir1, ForgetOptions{Session: "dead"}); err != nil {
+		t.Fatalf("compact Forget = %v", err)
+	}
+	if runs := ReadIndexRuns(dir1); len(runs) == 0 || runs[len(runs)-1].Mode != "compact" {
+		t.Fatalf("index runs after compact forget = %+v, want a compact pass", runs)
+	}
+	if _, err := Forget(dir2, ForgetOptions{Session: "dead"}); err != nil {
+		t.Fatalf("fallback Forget = %v", err)
+	}
+	if runs := ReadIndexRuns(dir2); len(runs) == 0 || runs[len(runs)-1].Mode == "compact" {
+		t.Fatalf("index runs after forced fallback = %+v, want a rebuild", runs)
+	}
+	for _, dir := range []string{dir1, dir2} {
+		got := strings.Join(evidence.Open(dir).Lookup("claude", "wrapped", wrappedAnswer), "\n")
+		if got == "" {
+			t.Errorf("%s: surviving wrapped session has no receipt", filepath.Base(dir))
+			continue
+		}
+		if want := "User: always run TestWrapped check go test before commit"; !strings.Contains(got, want) {
+			t.Errorf("%s: receipt = %q, want it to contain %q", filepath.Base(dir), got, want)
 		}
 	}
 	raw1, err1 := os.ReadFile(filepath.Join(dir1, "receipts.bin"))
