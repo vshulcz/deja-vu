@@ -64,6 +64,11 @@ type replacePass struct {
 	// pass that walked no files and so has no walk to fold it against.
 	rewriteLog   bool
 	keepDeferred bool
+	// goneSessions are sessions this pass removes without reading anything
+	// again (forget's compaction). Their receipts are derived from the old
+	// records, which the rewritten log no longer holds, so the pass drops
+	// their keys from the receipts it carries.
+	goneSessions []model.Session
 	passStart    time.Time
 	writeStart   time.Time
 	syncBefore   syncSnapshot
@@ -405,8 +410,11 @@ func (rp *replacePass) write() error {
 	rp.offsets = &passOffsets{byKey: map[string][]int64{}}
 	rp.freshKeys = map[string]bool{}
 	// The sessions that lost a record here, which the command failure walk
-	// has to read again along with the ones re-read (#4288).
-	rp.dropped = map[string]bool{}
+	// has to read again along with the ones re-read (#4288). A compaction
+	// seeds the keys it removes before this write.
+	if rp.dropped == nil {
+		rp.dropped = map[string]bool{}
+	}
 	// Seeded with the records carried for a session this pass replaces, so a
 	// turn a kept or skipped copy already holds is not written again.
 	rp.seenMsgs = msgSeen{}
@@ -1035,6 +1043,7 @@ func (rp *replacePass) commit() error {
 	failRedo := maps.Clone(changedKeys)
 	buildCommandFailsFromIndex(rp.tmp, carriedCommandFailState(rp.dir, rp.old, rp.tmp, rp.m.Generation, failRedo), failRedo)
 	updateReceipts(rp.dir, rp.tmp, rp.m, changedKeys)
+	removeReceipts(rp.dir, rp.tmp, rp.goneSessions)
 	refreshExperienceSidecarLocked(rp.tmp, rp.m, changedKeys)
 	return rp.swap()
 }

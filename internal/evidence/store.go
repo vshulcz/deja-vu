@@ -59,6 +59,25 @@ func Update(from, dir string, ss []model.Session, clean func(string) string) boo
 	return write(dir, all) == nil
 }
 
+// Remove writes to dir the receipts in from less every key of ss's assistant
+// messages: a session no longer in the index keeps no receipt of its
+// transcript, even though the new record log holds none of its records to name
+// those keys. It reports whether dir holds the remaining receipts; with no
+// readable receipts in from it writes nothing.
+func Remove(from, dir string, ss []model.Session) bool {
+	all, ok := load(from)
+	if !ok {
+		return false
+	}
+	for _, s := range ss {
+		_, keys := receipts(s, nil)
+		for _, k := range keys {
+			delete(all, k)
+		}
+	}
+	return write(dir, all) == nil
+}
+
 // collect hands put the receipts of each session, one at a time.
 func collect(ss []model.Session, clean func(string) string, put func(map[uint64]string, []uint64)) {
 	var mu sync.Mutex

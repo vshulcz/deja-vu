@@ -88,6 +88,48 @@ func TestBuildThenLookup(t *testing.T) {
 	}
 }
 
+func TestRemoveDropsTheSessionsGiven(t *testing.T) {
+	deadAnswer := "retry_limit in payments_client was missing"
+	keepAnswer := "backoff_limit in payments_client was wrong"
+	dead := model.Session{Harness: "claude", ID: "dead", Messages: []model.Message{
+		{Role: "user", Text: "why does retry_limit fail in payments_client.go"},
+		{Role: "command", Text: "go test ./payments"},
+		{Role: "tool-output", Text: "--- FAIL: TestRetry retry_limit was missing"},
+		{Role: "assistant", Text: deadAnswer},
+	}}
+	keep := model.Session{Harness: "claude", ID: "keep", Messages: []model.Message{
+		{Role: "user", Text: "why does backoff_limit fail in payments_client.go"},
+		{Role: "command", Text: "go test ./payments"},
+		{Role: "tool-output", Text: "--- FAIL: TestBackoff backoff_limit was wrong"},
+		{Role: "assistant", Text: keepAnswer},
+	}}
+	from, dir := t.TempDir(), t.TempDir()
+	Build(from, []model.Session{dead, keep}, nil)
+	if got := Open(from).Lookup("claude", "dead", deadAnswer); len(got) == 0 {
+		t.Fatal("premise: no receipt for the session to remove")
+	}
+	if !Remove(from, dir, []model.Session{dead}) {
+		t.Fatal("Remove reported no receipts written")
+	}
+	rd := Open(dir)
+	if got := rd.Lookup("claude", "dead", deadAnswer); len(got) != 0 {
+		t.Errorf("removed session kept its receipt: %q", got)
+	}
+	if got := rd.Lookup("claude", "keep", keepAnswer); len(got) == 0 {
+		t.Error("Remove dropped the surviving session's receipt")
+	}
+	if Remove(t.TempDir(), t.TempDir(), []model.Session{dead}) {
+		t.Error("Remove succeeded with no receipts in from")
+	}
+	corrupt := t.TempDir()
+	if err := os.WriteFile(filepath.Join(corrupt, fileName), []byte("garbage"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if Remove(corrupt, t.TempDir(), []model.Session{dead}) {
+		t.Error("Remove succeeded with unreadable receipts in from")
+	}
+}
+
 func TestOrdersAndTheirCut(t *testing.T) {
 	text := "Update docs/install.md. Project rule: every time you edit it, run ./scripts/linkcheck.sh afterwards.\nThen tell me."
 	if got := Orders(text); !slices.Equal(got, []string{"linkcheck.sh"}) {

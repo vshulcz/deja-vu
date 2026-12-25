@@ -2,12 +2,15 @@ package index
 
 import (
 	"bytes"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/vshulcz/deja-vu/internal/evidence"
+	"github.com/vshulcz/deja-vu/internal/model"
 	"github.com/vshulcz/deja-vu/internal/search"
 )
 
@@ -192,6 +195,71 @@ func TestForgetCompactionPrunesSidecars(t *testing.T) {
 	}
 }
 
+// A forgotten session's receipt goes with its records while the surviving
+// session keeps its own, and the compaction is recorded as a completed pass.
+func TestForgetCompactionDropsReceiptsAndRecordsThePass(t *testing.T) {
+	tmp := hermeticIndexEnv(t)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(tmp, "config"))
+	proj := filepath.Join(os.Getenv("DEJA_CLAUDE_ROOT"), "-proj")
+	if err := os.MkdirAll(proj, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	receiptTurns(t, filepath.Join(proj, "dead.jsonl"), "dead", 0, "TestForgetDead")
+	receiptTurns(t, filepath.Join(proj, "kept.jsonl"), "kept", 0, "TestForgetKept")
+	dir := filepath.Join(tmp, "index")
+	if err := Ensure(dir, "", true, nil); err != nil {
+		t.Fatal(err)
+	}
+	deadAnswer := "TestForgetDead failed at slug_test.go:41 because the separator is a hyphen, want a_b"
+	keptAnswer := "TestForgetKept failed at slug_test.go:41 because the separator is a hyphen, want a_b"
+	if r := evidence.Open(dir); r == nil || len(r.Lookup("claude", "dead", deadAnswer)) == 0 {
+		t.Fatal("premise: no receipt for the session to forget")
+	}
+	if st, ok := readCommandsStateFile(dir); !ok || st.Sessions["claude:dead"] == nil {
+		t.Fatal("premise: command state holds no entry for the session to forget")
+	}
+	if st := readCommandFailState(dir); st == nil || st.Acc.Sessions["claude:dead"] == nil {
+		t.Fatal("premise: command failure state holds no entry for the session to forget")
+	}
+	before := len(ReadIndexRuns(dir))
+	if _, err := Forget(dir, ForgetOptions{Session: "dead"}); err != nil {
+		t.Fatal(err)
+	}
+	r := evidence.Open(dir)
+	if got := r.Lookup("claude", "dead", deadAnswer); len(got) != 0 {
+		t.Errorf("forgotten session kept its receipt after compaction: %q", got)
+	}
+	if got := r.Lookup("claude", "kept", keptAnswer); len(got) == 0 {
+		t.Error("compaction dropped the surviving session's receipt")
+	}
+	// The omitted keys are announced to the state sidecars so their parts
+	// for the forgotten session are dropped, not carried.
+	if st, ok := readCommandsStateFile(dir); !ok {
+		t.Error("commands state unreadable after compaction")
+	} else {
+		if _, found := st.Sessions["claude:dead"]; found {
+			t.Error("command state still holds the forgotten session")
+		}
+		if _, found := st.Sessions["claude:kept"]; !found {
+			t.Error("command state lost the surviving session")
+		}
+	}
+	if st := readCommandFailState(dir); st == nil {
+		t.Error("command failure state unreadable after compaction")
+	} else {
+		if _, found := st.Acc.Sessions["claude:dead"]; found {
+			t.Error("command failure state still holds the forgotten session")
+		}
+		if _, found := st.Acc.Sessions["claude:kept"]; !found {
+			t.Error("command failure state lost the surviving session")
+		}
+	}
+	runs := ReadIndexRuns(dir)
+	if len(runs) != before+1 || runs[len(runs)-1].Mode != "compact" {
+		t.Errorf("index runs after forget = %+v, want one new compact pass", runs[before:])
+	}
+}
+
 // A session set aside in Empty (no indexable records) is still forgotten and
 // removed from Empty by the compaction pass without touching the listed row.
 func TestForgetCompactionRemovesSetAsideRow(t *testing.T) {
@@ -297,6 +365,122 @@ func TestCompactForgottenFiltersCompactionPackets(t *testing.T) {
 	}
 	if len(after.Sessions) != 2 {
 		t.Errorf("sessions = %d, want the 2 indexed sessions untouched", len(after.Sessions))
+	}
+}
+
+// indexFilesContaining walks the index directory and its compaction sidecar
+// and returns every file whose bytes contain needle.
+func indexFilesContaining(t *testing.T, dir, needle string) []string {
+	t.Helper()
+	var hits []string
+	check := func(path string) {
+		b, err := os.ReadFile(path)
+		if err != nil {
+			return
+		}
+		if bytes.Contains(b, []byte(needle)) {
+			hits = append(hits, path)
+		}
+	}
+	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			return nil
+		}
+		check(path)
+		return nil
+	})
+	if err != nil && !os.IsNotExist(err) {
+		t.Fatalf("walk %s: %v", dir, err)
+	}
+	check(dir + ".compactions.gob")
+	return hits
+}
+
+// A default forget leaves no byte of the forgotten session's content in any
+// file of the index directory: records, sessions catalog, buckets,
+// recooffsets, manifest, receipts, compaction packets and the derived
+// sidecars the build writes from session text.
+func TestForgetLeavesNoContentResidue(t *testing.T) {
+	tmp := hermeticIndexEnv(t)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(tmp, "config"))
+	proj := filepath.Join(os.Getenv("DEJA_CLAUDE_ROOT"), "-proj")
+	const needle = "qzxresidue9"
+	deadPath := filepath.Join(proj, "residue1.jsonl")
+	// Shaped so the session produces a receipt whose text quotes the failing
+	// run and its output, with the needle in both the output and the answer.
+	write(t, deadPath, hPrompt("app", "residue1", 1, 0, "why does "+needle+" TestResidue fail in slug_test.go")+
+		hBash("app", "residue1", 1, 1, "residue1a", "go test -run TestResidue ./slug",
+			"--- FAIL: TestResidue (0.00s)\n    slug_test.go:41: "+needle+" got \"a-b\" want a_b\nFAIL", true)+
+		hSay("app", "residue1", 1, 2, "TestResidue failed at slug_test.go:41 because "+needle+" got a-b, want a_b"))
+	write(t, filepath.Join(proj, "residue2.jsonl"), claudeLine("residue2", "2026-06-02T10:00:00Z", "kepttopic stays"))
+	dir := filepath.Join(tmp, "index")
+	if err := Ensure(dir, "", true, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	// A compaction packet for the same session carries its text in the
+	// manifest too.
+	workspace := t.TempDir()
+	packet := compactionState("residue1", workspace, time.Now())
+	packet.Harness = "claude"
+	packet.Project = "app"
+	packet.TranscriptPath = deadPath
+	packet.Data = model.CompactionContext{Conclusions: []model.ContextFact{{Text: "compaction " + needle + " note"}}}
+	if _, err := PutCompaction(dir, packet); err != nil {
+		t.Fatal(err)
+	}
+
+	// Premise: the needle really is in records and receipts before forget.
+	before := indexFilesContaining(t, dir, needle)
+	has := map[string]bool{}
+	for _, p := range before {
+		has[filepath.Base(p)] = true
+	}
+	if !has["records.bin"] || !has["receipts.bin"] || !has["manifest.gob"] {
+		t.Fatalf("premise: needle in index files before forget = %v, want records.bin, receipts.bin and manifest.gob", before)
+	}
+
+	res, err := Forget(dir, ForgetOptions{Session: "residue1"})
+	if err != nil || res.Sessions != 1 || res.Tombstones != 1 || res.Deferred {
+		t.Fatalf("Forget = (%+v, %v), want the one session, not deferred", res, err)
+	}
+	if hits := indexFilesContaining(t, dir, needle); len(hits) > 0 {
+		t.Errorf("forgotten content survives forget in %v", hits)
+	}
+
+	// The tombstone mirror is written into the swapped index and names the
+	// forgotten session; the staging directory is gone.
+	if !readTombstoneFile(tombstoneMirrorPath(dir))["claude:residue1"] {
+		t.Error("the tombstone mirror does not name the forgotten session")
+	}
+	if _, err := os.Stat(dir + ".tmp"); !os.IsNotExist(err) {
+		t.Errorf("staging directory left behind: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, recordOffsetsFile)); err != nil {
+		t.Errorf("%s missing after compaction: %v", recordOffsetsFile, err)
+	}
+	m, err := readManifest(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := m.Sessions["claude:residue1"]; ok {
+		t.Error("the forgotten session is still in the manifest")
+	}
+	if len(m.Compactions) != 0 {
+		t.Errorf("forgotten compaction packet still in manifest: %v", m.Compactions)
+	}
+	if len(m.DeadRecords) != 0 || m.DeadBytes != 0 {
+		t.Errorf("compaction left dead records: %d offsets, %d bytes", len(m.DeadRecords), m.DeadBytes)
+	}
+
+	if ss, serr := Search(dir, search.Options{Query: needle, All: true}); serr != nil || len(ss) != 0 {
+		t.Errorf("Search(%q) = (%+v, %v), want no results", needle, ss, serr)
+	}
+	if ss, serr := Search(dir, search.Options{Query: "kepttopic", All: true}); serr != nil || len(ss) != 1 {
+		t.Errorf("Search(kepttopic) = (%+v, %v), want residue2", ss, serr)
 	}
 }
 

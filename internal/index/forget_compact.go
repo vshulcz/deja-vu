@@ -1,6 +1,9 @@
 package index
 
-import "maps"
+import (
+	"maps"
+	"time"
+)
 
 // compactForgotten rewrites the index in dir from its own records after Forget
 // has tombstoned sessions: records.bin, the postings and the manifest are
@@ -62,6 +65,14 @@ func compactForgotten(dir string, dead map[string]bool) (bool, error) {
 		}
 		return true, nil
 	}
+	// The omitted sessions' receipts are keyed by their assistant text, which
+	// only the old log still describes: read them before the filtered
+	// manifest names the survivors alone. A log that cannot hand them back
+	// is not one this pass compacts safely.
+	gone, err := forgottenSessionsFromRecords(dir, old, omit)
+	if err != nil {
+		return false, nil
+	}
 	// A kept file is kept for the sessions this build still writes from it;
 	// one whose sessions were all forgotten holds no records once written and
 	// a rebuild no longer keeps it (#5521).
@@ -105,6 +116,21 @@ func compactForgotten(dir string, dead map[string]bool) (bool, error) {
 		releasePostings: true,
 		rewriteLog:      true,
 		keepDeferred:    true,
+		goneSessions:    gone,
 	}
-	return true, rp.write()
+	// The same pass bookkeeping run() does: the write is a completed pass for
+	// the ledger and for the per-pass counters the next caller reads.
+	rp.passStart = time.Now()
+	rp.syncBefore = currentSyncSnapshot()
+	defer tightenGCForBuild()()
+	beginPass()
+	emptied.Store(0)
+	collisions.Store(nil)
+	merged.Store(0)
+	lastIngestFiles.Store(0)
+	if err := rp.write(); err != nil {
+		return true, err
+	}
+	recordCompletedPass(rp.dir, "compact", 0, rp.passStart, rp.writeStart, rp.syncBefore)
+	return true, nil
 }
