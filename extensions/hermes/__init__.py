@@ -10,7 +10,9 @@ this machine already wrote to disk, indexed locally by the deja binary.
 """
 
 import json
+import ntpath
 import os
+import posixpath
 import re
 import shutil
 import subprocess
@@ -124,9 +126,69 @@ def _cwd(**kwargs):
 _HOOK_EXT = None
 
 
+def _well_known(env, os_name, home):
+    """Where the installers leave deja, for a host whose PATH never read a shell profile."""
+    if os_name == "nt":
+        join = ntpath.join
+        profile = env.get("USERPROFILE") or home
+        local = env.get("LOCALAPPDATA") or join(profile, "AppData", "Local")
+        found = [
+            join(local, "deja", "bin", "deja.exe"),
+            join(profile, ".local", "bin", "deja.exe"),
+            join(local, "Programs", "deja", "deja.exe"),
+            join(profile, "go", "bin", "deja.exe"),
+            join(profile, ".cargo", "bin", "deja.exe"),
+        ]
+        if env.get("SCOOP"):
+            found.append(join(env["SCOOP"], "shims", "deja.exe"))
+        found.append(join(profile, "scoop", "shims", "deja.exe"))
+        found.append(join(local, "Microsoft", "WinGet", "Links", "deja.exe"))
+        return found
+    join = posixpath.join
+    return [
+        join(home, ".local", "bin", "deja"),
+        "/usr/local/bin/deja",
+        "/opt/homebrew/bin/deja",
+        "/usr/bin/deja",
+        join(home, "go", "bin", "deja"),
+        join(home, ".cargo", "bin", "deja"),
+        "/home/linuxbrew/.linuxbrew/bin/deja",
+    ]
+
+
+def _is_exec(path):
+    # Windows has no execute bit: os.access says yes to any file there.
+    return os.path.isfile(path) and os.access(path, os.X_OK)
+
+
+def resolve_deja(env=None, os_name=None, home=None, which=None, is_exec=None):
+    """DEJA_BIN, then PATH, then the well-known install paths. None when no deja is found."""
+    env = os.environ if env is None else env
+    os_name = os_name or os.name
+    home = home or os.path.expanduser("~")
+    which = which or shutil.which
+    is_exec = is_exec or _is_exec
+    chosen = (env.get("DEJA_BIN") or "").strip()
+    if chosen:
+        # A bare name is looked up on PATH; one that is not there falls through.
+        is_path = "/" in chosen or (os_name == "nt" and "\\" in chosen)
+        found = (chosen if is_exec(chosen) else None) if is_path else which(chosen)
+        if found:
+            return found
+    found = which("deja")
+    if found:
+        return found
+    for path in _well_known(env, os_name, home):
+        if is_exec(path):
+            return path
+    return None
+
+
 def _run_deja(args, payload="", timeout=10, cwd=None):
+    # A DEJA set to anything but the bare name is a binary someone chose.
+    exe = DEJA if DEJA != "deja" else resolve_deja() or DEJA
     return subprocess.run(
-        [DEJA, *args],
+        [exe, *args],
         input=payload,
         capture_output=True,
         text=True,
@@ -301,9 +363,11 @@ class DejaMemoryProvider(MemoryProvider):
         return "deja"
 
     def is_available(self) -> bool:
+        if DEJA == "deja":
+            return resolve_deja() is not None
         # A bare name is found on PATH, as subprocess does; only a path is a file.
         if os.path.isabs(DEJA):
-            return os.path.isfile(DEJA)
+            return _is_exec(DEJA)
         return bool(shutil.which(DEJA))
 
     def unavailable_reason(self) -> str:
@@ -489,6 +553,8 @@ class DejaMemoryProvider(MemoryProvider):
         cwd = _cwd(**kwargs) if any(kwargs.get(k) for k in ("cwd", "workspace", "workspace_dir")) else (getattr(self, "_cwd", None) or _cwd())
         if tool_name == "deja_recall":
             query = str(args.get("query") or "").strip()
+            if not query:
+                return json.dumps({"error": "deja_recall needs a query"})
             try:
                 offset = max(0, min(int(args.get("offset") or 0), 10**9))
             except (TypeError, ValueError, OverflowError):
@@ -507,6 +573,8 @@ class DejaMemoryProvider(MemoryProvider):
                     text = "This deja cannot page recall. Run deja update, then ask again with the same offset."
         elif tool_name == "deja_fix":
             err_text = str(args.get("error") or "").strip()
+            if not err_text:
+                return json.dumps({"error": "deja_fix needs an error"})
             ext = _deja_ext("tool", {"tool": "deja_fix", "query": err_text, "tool_input": {"error": err_text}}, timeout=120, cwd=cwd)
             if ext is not None:
                 if not ext.get("ok"):
@@ -516,6 +584,8 @@ class DejaMemoryProvider(MemoryProvider):
                 text = _deja(["--framed"] + _query_args("fix", args.get("error", "")), timeout=120, cwd=cwd)
         elif tool_name == "deja_blame":
             path_text = str(args.get("path") or "").strip()
+            if not path_text:
+                return json.dumps({"error": "deja_blame needs a path"})
             ext = _deja_ext("tool", {"tool": "deja_blame", "query": path_text, "tool_input": {"path": path_text}}, timeout=120, cwd=cwd)
             if ext is not None:
                 if not ext.get("ok"):

@@ -18,7 +18,8 @@ key, no server. The history is indexed locally by
 
 ## Install
 
-deja has to be on PATH first:
+deja has to be installed first. The provider takes the binary from `DEJA_BIN`,
+then PATH, then the usual install locations:
 
 ```bash
 brew install deja-vu        # or: curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh | sh
@@ -81,7 +82,7 @@ Switching tools mid-task? Run `deja handoff --to <agent>` (or use `handoff` via 
 `deja install hermes-auto` writes this provider to `~/.hermes/plugins/deja-memory`
 along with the MCP server and a pre_llm_call hook plugin. The files here are
 generated from the same source (`cmd/deja/install_hermes_memory.go`); the only
-difference is that this copy finds deja on PATH instead of having the path
+difference is that this copy looks for deja instead of having the path
 written in. `TestHermesExtensionIsTheProviderInstallWrites` fails when the two
 drift.
 
