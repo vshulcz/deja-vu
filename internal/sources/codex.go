@@ -723,16 +723,91 @@ func codexStripIdeSetupPreamble(text string) string {
 	return ""
 }
 
-// codexUserText unwraps the IDE envelope from a user message's content. Blocks
-// unwrap one by one so a mixed message — an annotation block beside a wrapped
-// request — keeps both: joined first, the annotation header would hide the
-// envelope from the prefix check and the whole wrapper would be stored as the
-// person's words. joined is the textFromContent result used when the content
-// is not a block array (plain strings, event-stream fallbacks).
+// stripCodexAppsTags strips paired <external_codex_apps_<name>>...</external_codex_apps_<name>>
+// context blocks that Codex Desktop injects into user messages, preserving any
+// surrounding user prose. Unclosed tags are left untouched.
+func stripCodexAppsTags(text string) string {
+	const prefix = "<external_codex_apps_"
+	if !strings.Contains(text, prefix) {
+		return text
+	}
+	var b strings.Builder
+	b.Grow(len(text))
+	pos := 0
+	for {
+		rel := strings.Index(text[pos:], prefix)
+		if rel < 0 {
+			b.WriteString(text[pos:])
+			break
+		}
+		start := pos + rel
+		nameStart := start + len(prefix)
+		gtRel := strings.IndexByte(text[nameStart:], '>')
+		if gtRel < 0 {
+			b.WriteString(text[pos:])
+			break
+		}
+		if gtRel == 0 {
+			b.WriteString(text[pos : nameStart+1])
+			pos = nameStart + 1
+			continue
+		}
+		name := text[nameStart : nameStart+gtRel]
+		valid := true
+		for i := range len(name) {
+			c := name[i]
+			if (c < 'a' || c > 'z') && (c < '0' || c > '9') && c != '_' {
+				valid = false
+				break
+			}
+		}
+		if !valid {
+			b.WriteString(text[pos : nameStart+gtRel+1])
+			pos = nameStart + gtRel + 1
+			continue
+		}
+		closeTag := "</external_codex_apps_" + name + ">"
+		bodyStart := nameStart + gtRel + 1
+		closeRel := strings.Index(text[bodyStart:], closeTag)
+		if closeRel < 0 {
+			b.WriteString(text[pos:bodyStart])
+			pos = bodyStart
+			continue
+		}
+		b.WriteString(text[pos:start])
+		pos = bodyStart + closeRel + len(closeTag)
+	}
+	return strings.TrimSpace(b.String())
+}
+
+// isCodexEncryptedToken reports whether s is a single opaque Fernet ciphertext
+// token (gAAAAA... URL-safe base64, >= 64 bytes) emitted by Codex collaboration
+// send_message payloads.
+func isCodexEncryptedToken(s string) bool {
+	t := strings.TrimSpace(s)
+	if len(t) < 64 || !strings.HasPrefix(t, "gAAAAA") {
+		return false
+	}
+	for i := range len(t) {
+		c := t[i]
+		if (c < 'A' || c > 'Z') && (c < 'a' || c > 'z') && (c < '0' || c > '9') && c != '-' && c != '_' && c != '=' {
+			return false
+		}
+	}
+	return true
+}
+
+// codexUserText unwraps the IDE envelope and Codex app context tags from a user
+// message's content. Blocks unwrap one by one so a mixed message — an
+// annotation block beside a wrapped request — keeps both: joined first, the
+// annotation header would hide the envelope from the prefix check and the whole
+// wrapper would be stored as the person's words. joined is the textFromContent
+// result used when the content is not a block array (plain strings,
+// event-stream fallbacks).
 func codexUserText(content any, joined string) string {
 	blocks, ok := content.([]any)
 	if !ok {
-		return codexStripIdeSetupPreamble(joined)
+		return codexStripIdeSetupPreamble(stripCodexAppsTags(joined))
 	}
 	parts := make([]string, 0, len(blocks))
 	for _, it := range blocks {
@@ -744,7 +819,7 @@ func codexUserText(content any, joined string) string {
 		if s == "" {
 			s, _ = m["content"].(string)
 		}
-		if s = codexStripIdeSetupPreamble(s); s != "" {
+		if s = codexStripIdeSetupPreamble(stripCodexAppsTags(s)); s != "" {
 			parts = append(parts, s)
 		}
 	}
@@ -1126,7 +1201,7 @@ func codexCallWithBranch(s *model.Session, payload map[string]any, calls map[str
 		var in struct {
 			Message string `json:"message"`
 		}
-		if json.Unmarshal([]byte(args), &in) == nil && strings.TrimSpace(in.Message) != "" {
+		if json.Unmarshal([]byte(args), &in) == nil && strings.TrimSpace(in.Message) != "" && !isCodexEncryptedToken(in.Message) {
 			s.Messages = append(s.Messages, model.Message{Role: "assistant", Text: in.Message, Time: t})
 		}
 		return
@@ -1512,7 +1587,7 @@ func codexExecCalls(body string) []codexShellIn {
 func codexExecMessages(body string) []string {
 	var out []string
 	for _, obj := range codexJSCallObjects(body, "send_message") {
-		if msg := strings.TrimSpace(codexJSStringField(obj, "message")); msg != "" {
+		if msg := strings.TrimSpace(codexJSStringField(obj, "message")); msg != "" && !isCodexEncryptedToken(msg) {
 			out = append(out, msg)
 		}
 	}
