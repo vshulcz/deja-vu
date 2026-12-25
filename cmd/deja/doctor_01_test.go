@@ -1490,12 +1490,14 @@ func TestTheSyncSectionDescribesWhatTheRowsCarry(t *testing.T) {
 	tmp := hermeticEnv(t)
 	path := filepath.Join(tmp, "peers.json")
 	t.Setenv("DEJA_PEERS_FILE", path)
-	// The escape is in the error: a host that carries one is dropped on load.
+	// The escape is in machine: host rejects control bytes on load and last_error is stripped by safeForStatusline.
 	host := "box" + strings.Repeat("y", 400)
+	machine := "box\x1b[31m"
 	body, err := json.Marshal(map[string]any{"peers": []map[string]string{{
 		"host":       host,
+		"machine":    machine,
 		"last_push":  "2026-08-20T10:00:00Z",
-		"last_error": "\x1b[31mboom " + strings.Repeat("z", 400),
+		"last_error": "boom " + strings.Repeat("z", 400),
 	}}})
 	if err != nil {
 		t.Fatal(err)
@@ -1512,6 +1514,7 @@ func TestTheSyncSectionDescribesWhatTheRowsCarry(t *testing.T) {
 		Sync struct {
 			Peers []struct {
 				Host      string `json:"host"`
+				Machine   string `json:"machine"`
 				LastError string `json:"last_error"`
 			} `json:"peers"`
 		} `json:"sync"`
@@ -1526,6 +1529,9 @@ func TestTheSyncSectionDescribesWhatTheRowsCarry(t *testing.T) {
 	if row.Host != host {
 		t.Errorf("the host was altered, so what the JSON hands back is not a name to sync with: %q", row.Host)
 	}
+	if row.Machine != machine {
+		t.Errorf("the machine name was altered: %q", row.Machine)
+	}
 	// In columns, which is the bound safeForStatusline applies: a byte count
 	// would call a 200-column line of CJK unbounded and a bound written in
 	// bytes correct.
@@ -1536,6 +1542,9 @@ func TestTheSyncSectionDescribesWhatTheRowsCarry(t *testing.T) {
 	// never as a raw byte a terminal would act on.
 	if strings.Contains(out.String(), "\x1b") {
 		t.Error("a control byte was written into the JSON unescaped")
+	}
+	if !strings.Contains(out.String(), `\u001b[31m`) {
+		t.Error("expected escaped control byte in JSON output")
 	}
 
 	// The same bound with a wide script: two columns to the rune, so a bound
