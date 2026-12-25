@@ -2,6 +2,8 @@ package index
 
 import (
 	"maps"
+	"os"
+	"path/filepath"
 	"time"
 )
 
@@ -21,6 +23,23 @@ func compactForgotten(dir string, dead map[string]bool) (bool, error) {
 		return false, nil
 	}
 	if old.Version != version || old.Format != onDiskFormat || old.Scope != "" || old.PartialOf != 0 || !recordsIntact(dir, old) {
+		return false, nil
+	}
+	// A pass that stopped part-way left its marker for the next full build to
+	// finish; this pass rewrites the log from the manifest as it found it and
+	// would carry the unfinished state forward.
+	for _, marker := range []string{appendPendingFile, scrubPendingFile} {
+		if _, statErr := os.Stat(filepath.Join(dir, marker)); statErr == nil {
+			return false, nil
+		}
+	}
+	// Every live record must decode before anything is rewritten: carrying a
+	// record copies its stored bytes without reading them, so a corrupt one
+	// (an encoding flag that names no encoder, a deflate flag on a plain
+	// payload, a torn or short body) would be carried into the new log as
+	// sound and the index would stay broken. Such a log is one the full
+	// rebuild heals from the raw transcripts.
+	if err := eachRecordStrict(filepath.Join(dir, "records.bin"), old.RecordsSize, tablesFromManifest(old), func(Record) error { return nil }); err != nil {
 		return false, nil
 	}
 	// A tombstone can name a session by its own key, by the OrigID it came
@@ -65,14 +84,6 @@ func compactForgotten(dir string, dead map[string]bool) (bool, error) {
 		}
 		return true, nil
 	}
-	// The omitted sessions' receipts are keyed by their assistant text, which
-	// only the old log still describes: read them before the filtered
-	// manifest names the survivors alone. A log that cannot hand them back
-	// is not one this pass compacts safely.
-	gone, err := forgottenSessionsFromRecords(dir, old, omit)
-	if err != nil {
-		return false, nil
-	}
 	// A kept file is kept for the sessions this build still writes from it;
 	// one whose sessions were all forgotten holds no records once written and
 	// a rebuild no longer keeps it (#5521).
@@ -116,7 +127,7 @@ func compactForgotten(dir string, dead map[string]bool) (bool, error) {
 		releasePostings: true,
 		rewriteLog:      true,
 		keepDeferred:    true,
-		goneSessions:    gone,
+		rebuildReceipts: true,
 	}
 	// The same pass bookkeeping run() does: the write is a completed pass for
 	// the ledger and for the per-pass counters the next caller reads.
@@ -129,6 +140,14 @@ func compactForgotten(dir string, dead map[string]bool) (bool, error) {
 	merged.Store(0)
 	lastIngestFiles.Store(0)
 	if err := rp.write(); err != nil {
+		// Corruption the preflight did not see (a race or a format the
+		// decoder rejects late) leaves the live index untouched: let the
+		// caller rebuild it from the transcripts instead of failing forget
+		// after the tombstone was already appended.
+		if IsCorrupt(err) {
+			_ = removeOwnedStagingDir(rp.tmp)
+			return false, nil
+		}
 		return true, err
 	}
 	recordCompletedPass(rp.dir, "compact", 0, rp.passStart, rp.writeStart, rp.syncBefore)

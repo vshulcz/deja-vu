@@ -1,6 +1,8 @@
 package evidence
 
 import (
+	"errors"
+	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
@@ -88,7 +90,7 @@ func TestBuildThenLookup(t *testing.T) {
 	}
 }
 
-func TestRemoveDropsTheSessionsGiven(t *testing.T) {
+func TestBuildFromCollectsEveryYieldedSession(t *testing.T) {
 	deadAnswer := "retry_limit in payments_client was missing"
 	keepAnswer := "backoff_limit in payments_client was wrong"
 	dead := model.Session{Harness: "claude", ID: "dead", Messages: []model.Message{
@@ -103,30 +105,89 @@ func TestRemoveDropsTheSessionsGiven(t *testing.T) {
 		{Role: "tool-output", Text: "--- FAIL: TestBackoff backoff_limit was wrong"},
 		{Role: "assistant", Text: keepAnswer},
 	}}
-	from, dir := t.TempDir(), t.TempDir()
-	Build(from, []model.Session{dead, keep}, nil)
-	if got := Open(from).Lookup("claude", "dead", deadAnswer); len(got) == 0 {
-		t.Fatal("premise: no receipt for the session to remove")
-	}
-	if !Remove(from, dir, []model.Session{dead}) {
-		t.Fatal("Remove reported no receipts written")
+	dir := t.TempDir()
+	ss := []model.Session{dead, keep}
+	if !BuildFrom(dir, func(yield func(model.Session) bool) error {
+		for _, s := range ss {
+			if !yield(s) {
+				break
+			}
+		}
+		return nil
+	}, nil) {
+		t.Fatal("BuildFrom reported no receipts written")
 	}
 	rd := Open(dir)
-	if got := rd.Lookup("claude", "dead", deadAnswer); len(got) != 0 {
-		t.Errorf("removed session kept its receipt: %q", got)
+	if got := rd.Lookup("claude", "dead", deadAnswer); len(got) == 0 {
+		t.Error("BuildFrom dropped a yielded session's receipt")
 	}
 	if got := rd.Lookup("claude", "keep", keepAnswer); len(got) == 0 {
-		t.Error("Remove dropped the surviving session's receipt")
+		t.Error("BuildFrom dropped another yielded session's receipt")
 	}
-	if Remove(t.TempDir(), t.TempDir(), []model.Session{dead}) {
-		t.Error("Remove succeeded with no receipts in from")
+	want := strings.Split(Receipts(dead, nil)[Key("claude", "dead", deadAnswer)], "\n")
+	if got := rd.Lookup("claude", "dead", deadAnswer); !slices.Equal(got, want) {
+		t.Errorf("lookup %q, want %q", got, want)
 	}
-	corrupt := t.TempDir()
-	if err := os.WriteFile(filepath.Join(corrupt, fileName), []byte("garbage"), 0o600); err != nil {
-		t.Fatal(err)
+
+	// More sessions than one batch: every batch is added before the write.
+	many := make([]model.Session, buildFromBatch+2)
+	for i := range many {
+		many[i] = model.Session{Harness: "claude", ID: fmt.Sprintf("s%03d", i), Messages: []model.Message{
+			{Role: "user", Text: fmt.Sprintf("fix needle_%03d in slug_test.go", i)},
+			{Role: "command", Text: fmt.Sprintf("go test -run needle_%03d ./slug", i)},
+			{Role: "assistant", Text: fmt.Sprintf("needle_%03d failed at slug_test.go", i)},
+		}}
 	}
-	if Remove(corrupt, t.TempDir(), []model.Session{dead}) {
-		t.Error("Remove succeeded with unreadable receipts in from")
+	multi := t.TempDir()
+	if !BuildFrom(multi, func(yield func(model.Session) bool) error {
+		for _, s := range many {
+			if !yield(s) {
+				break
+			}
+		}
+		return nil
+	}, nil) {
+		t.Fatal("BuildFrom reported no receipts for the batched sessions")
+	}
+	rd = Open(multi)
+	for _, i := range []int{0, buildFromBatch - 1, buildFromBatch, len(many) - 1} {
+		s := many[i]
+		answer := s.Messages[2].Text
+		if got := rd.Lookup("claude", s.ID, answer); len(got) == 0 {
+			t.Errorf("batched session %d has no receipt", i)
+		}
+	}
+
+	// A session that produces none leaves no receipt; the empty table is still
+	// a valid file with no entries.
+	deja := t.TempDir()
+	if !BuildFrom(deja, func(yield func(model.Session) bool) error {
+		yield(model.Session{Harness: "deja", ID: "note", Messages: []model.Message{
+			{Role: "user", Text: "why does note fail in slug_test.go"},
+			{Role: "assistant", Text: "note failed at slug_test.go"},
+		}})
+		return nil
+	}, nil) {
+		t.Fatal("BuildFrom wrote no receipts for an empty set")
+	}
+	if got := Open(deja).Lookup("deja", "note", "note failed at slug_test.go"); len(got) != 0 {
+		t.Errorf("deja session produced a receipt: %q", got)
+	}
+
+	// A source that fails leaves no receipts file behind.
+	failed := t.TempDir()
+	if BuildFrom(failed, func(yield func(model.Session) bool) error {
+		yield(dead)
+		return errors.New("records unreadable")
+	}, nil) {
+		t.Error("BuildFrom succeeded when its source failed")
+	}
+	if Open(failed) != nil {
+		t.Error("BuildFrom wrote receipts after its source failed")
+	}
+	// A destination that cannot be written reports failure.
+	if BuildFrom(filepath.Join(t.TempDir(), "missing"), func(func(model.Session) bool) error { return nil }, nil) {
+		t.Error("BuildFrom succeeded with an unwritable destination")
 	}
 }
 

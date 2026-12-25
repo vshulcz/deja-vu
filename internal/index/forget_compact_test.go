@@ -2,6 +2,7 @@ package index
 
 import (
 	"bytes"
+	"encoding/binary"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -408,17 +409,30 @@ func TestForgetLeavesNoContentResidue(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(tmp, "config"))
 	proj := filepath.Join(os.Getenv("DEJA_CLAUDE_ROOT"), "-proj")
 	const needle = "qzxresidue9"
+	const oldNeedle = "qzxresidue9old"
 	deadPath := filepath.Join(proj, "residue1.jsonl")
-	// Shaped so the session produces a receipt whose text quotes the failing
-	// run and its output, with the needle in both the output and the answer.
-	write(t, deadPath, hPrompt("app", "residue1", 1, 0, "why does "+needle+" TestResidue fail in slug_test.go")+
-		hBash("app", "residue1", 1, 1, "residue1a", "go test -run TestResidue ./slug",
-			"--- FAIL: TestResidue (0.00s)\n    slug_test.go:41: "+needle+" got \"a-b\" want a_b\nFAIL", true)+
-		hSay("app", "residue1", 1, 2, "TestResidue failed at slug_test.go:41 because "+needle+" got a-b, want a_b"))
+	// A first version of the transcript, rewritten before forget, leaves a
+	// receipt naming oldNeedle in the receipts file until forget rebuilds it.
+	write(t, deadPath, hPrompt("app", "residue1", 1, 0, "why does "+oldNeedle+" TestResidueOld fail in slug_test.go")+
+		hBash("app", "residue1", 1, 1, "residue1old", "go test -run TestResidueOld ./slug",
+			"--- FAIL: TestResidueOld (0.00s)\n    slug_test.go:41: "+oldNeedle+" got \"a-b\" want a_b\nFAIL", true)+
+		hSay("app", "residue1", 1, 2, "TestResidueOld failed at slug_test.go:41 because "+oldNeedle+" got a-b, want a_b"))
 	write(t, filepath.Join(proj, "residue2.jsonl"), claudeLine("residue2", "2026-06-02T10:00:00Z", "kepttopic stays"))
 	dir := filepath.Join(tmp, "index")
 	if err := Ensure(dir, "", true, nil); err != nil {
 		t.Fatal(err)
+	}
+	// Shaped so the session produces a receipt whose text quotes the failing
+	// run and its output, with the needle in both the output and the answer.
+	write(t, deadPath, hPrompt("app", "residue1", 2, 0, "why does "+needle+" TestResidue fail in slug_test.go")+
+		hBash("app", "residue1", 2, 1, "residue1a", "go test -run TestResidue ./slug",
+			"--- FAIL: TestResidue (0.00s)\n    slug_test.go:41: "+needle+" got \"a-b\" want a_b\nFAIL", true)+
+		hSay("app", "residue1", 2, 2, "TestResidue failed at slug_test.go:41 because "+needle+" got a-b, want a_b"))
+	if err := Ensure(dir, "", false, nil); err != nil {
+		t.Fatal(err)
+	}
+	if hits := indexFilesContaining(t, dir, oldNeedle); len(hits) == 0 {
+		t.Fatal("premise: the earlier transcript version left no receipt behind")
 	}
 
 	// A compaction packet for the same session carries its text in the
@@ -449,6 +463,9 @@ func TestForgetLeavesNoContentResidue(t *testing.T) {
 	}
 	if hits := indexFilesContaining(t, dir, needle); len(hits) > 0 {
 		t.Errorf("forgotten content survives forget in %v", hits)
+	}
+	if hits := indexFilesContaining(t, dir, oldNeedle); len(hits) > 0 {
+		t.Errorf("earlier version's content survives forget in %v", hits)
 	}
 
 	// The tombstone mirror is written into the swapped index and names the
@@ -508,5 +525,454 @@ func TestForgetCompactionFallsBackOnDamagedRecords(t *testing.T) {
 	}
 	if raw, rerr := os.ReadFile(filepath.Join(dir, "records.bin")); rerr != nil || strings.Contains(string(raw), "deadneedle") {
 		t.Errorf("records.bin after fallback rebuild: err=%v holds dead text=%v", rerr, strings.Contains(string(raw), "deadneedle"))
+	}
+}
+
+// receiptAnswer is the assistant line receiptTurns writes for test.
+func receiptAnswer(test string) string {
+	return test + " failed at slug_test.go:41 because the separator is a hyphen, want a_b"
+}
+
+// recallOnlyLine is a Claude transcript whose only turn is a deja recall
+// result: the parser strips it to nothing and the row is set aside in Empty.
+func recallOnlyLine(sid string) string {
+	return `{"type":"user","sessionId":"` + sid + `","uuid":"u-` + sid + `","timestamp":"2026-10-15T01:00:01.000Z",` +
+		`"message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_1",` +
+		`"content":[{"type":"text","text":"<deja-recall>\nRecalled history\n</deja-recall>"}]}]}}` + "\n"
+}
+
+// patchRecordFlag rewrites the encoding-flag byte of one session's record in
+// records.bin, leaving its length and manifest stamp untouched, to plant a
+// corrupt record the decoder rejects.
+func patchRecordFlag(t *testing.T, dir, key string, flag byte) {
+	t.Helper()
+	m, err := readManifest(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tbl := tablesFromManifest(m)
+	path := filepath.Join(dir, "records.bin")
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for off := 0; off+4 <= len(raw); {
+		n := int(binary.LittleEndian.Uint32(raw[off:]))
+		if n < 0 || off+4+n > len(raw) {
+			t.Fatalf("records.bin frame at %d has length %d, file %d", off, n, len(raw))
+		}
+		payload := raw[off+4 : off+4+n]
+		p := 0
+		kid, k := binary.Uvarint(payload[p:])
+		if k <= 0 {
+			t.Fatalf("records.bin key id at %d malformed", off)
+		}
+		p += k
+		for range 2 {
+			_, k = binary.Uvarint(payload[p:])
+			if k <= 0 {
+				t.Fatalf("records.bin record ids at %d malformed", off)
+			}
+			p += k
+		}
+		if p >= len(payload) {
+			t.Fatalf("records.bin record at %d has no encoding flag", off)
+		}
+		if tbl.lookup(kid) == key {
+			raw[off+4+p] = flag
+			if err := os.WriteFile(path, raw, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			return
+		}
+		off += 4 + n
+	}
+	t.Fatalf("no record for %s in %s", key, path)
+}
+
+// A forgotten session whose transcript was rewritten before the forget leaves
+// an earlier version's receipt in receipts.bin; the default forget rebuilds the
+// receipts from the surviving records and drops it, as a full rebuild would.
+func TestForgetCompactionDropsReceiptsOfEarlierTranscriptVersions(t *testing.T) {
+	tmp := hermeticIndexEnv(t)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(tmp, "config"))
+	proj := filepath.Join(os.Getenv("DEJA_CLAUDE_ROOT"), "-proj")
+	if err := os.MkdirAll(proj, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	deadPath := filepath.Join(proj, "dead.jsonl")
+	receiptTurns(t, deadPath, "dead", 0, "TestProbeOld")
+	receiptTurns(t, filepath.Join(proj, "kept.jsonl"), "kept", 0, "TestProbeKept")
+	dir := filepath.Join(tmp, "index")
+	if err := Ensure(dir, "", true, nil); err != nil {
+		t.Fatal(err)
+	}
+	oldAnswer, newAnswer, keptAnswer := receiptAnswer("TestProbeOld"), receiptAnswer("TestProbeNew"), receiptAnswer("TestProbeKept")
+	if got := evidence.Open(dir).Lookup("claude", "dead", oldAnswer); len(got) == 0 {
+		t.Fatal("premise: no receipt for the old transcript")
+	}
+	// Rewrite the transcript under the same id and path: the incremental pass
+	// adds the new receipt and leaves the old one in the file.
+	write(t, deadPath, "")
+	receiptTurns(t, deadPath, "dead", 20, "TestProbeNew")
+	if err := Ensure(dir, "", false, nil); err != nil {
+		t.Fatal(err)
+	}
+	r := evidence.Open(dir)
+	if got := r.Lookup("claude", "dead", oldAnswer); len(got) == 0 {
+		t.Fatal("premise: the rewrite dropped the old receipt before forget")
+	}
+	if got := r.Lookup("claude", "dead", newAnswer); len(got) == 0 {
+		t.Fatal("premise: the rewrite added no receipt for the new transcript")
+	}
+	res, err := Forget(dir, ForgetOptions{Session: "dead"})
+	if err != nil || res.Sessions != 1 || res.Tombstones != 1 || res.Deferred || res.Messages != 4 {
+		t.Fatalf("Forget = (%+v, %v), want one session, one tombstone, four messages, compacted", res, err)
+	}
+	r = evidence.Open(dir)
+	if got := r.Lookup("claude", "dead", oldAnswer); len(got) != 0 {
+		t.Errorf("forgotten session kept the earlier version's receipt: %q", got)
+	}
+	if got := r.Lookup("claude", "dead", newAnswer); len(got) != 0 {
+		t.Errorf("forgotten session kept its receipt: %q", got)
+	}
+	if got := r.Lookup("claude", "kept", keptAnswer); len(got) == 0 {
+		t.Error("compaction dropped the surviving session's receipt")
+	}
+	if hits := indexFilesContaining(t, dir, "TestProbeOld"); len(hits) > 0 {
+		t.Errorf("the earlier transcript version survives forget in %v", hits)
+	}
+}
+
+// A session rewritten into a set-aside row leaves its earlier receipt in
+// receipts.bin even though its records are gone; forgetting the set-aside row
+// must still erase the receipt bytes.
+func TestForgetCompactionDropsReceiptOfSetAsideRow(t *testing.T) {
+	tmp := hermeticIndexEnv(t)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(tmp, "config"))
+	proj := filepath.Join(os.Getenv("DEJA_CLAUDE_ROOT"), "-proj")
+	if err := os.MkdirAll(proj, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	deadPath := filepath.Join(proj, "dead.jsonl")
+	receiptTurns(t, deadPath, "dead", 0, "TestEmptyOld")
+	receiptTurns(t, filepath.Join(proj, "kept.jsonl"), "kept", 0, "TestEmptyKept")
+	dir := filepath.Join(tmp, "index")
+	if err := Ensure(dir, "", true, nil); err != nil {
+		t.Fatal(err)
+	}
+	oldAnswer := receiptAnswer("TestEmptyOld")
+	if got := evidence.Open(dir).Lookup("claude", "dead", oldAnswer); len(got) == 0 {
+		t.Fatal("premise: no receipt for the session before the rewrite")
+	}
+	write(t, deadPath, recallOnlyLine("dead"))
+	if err := Ensure(dir, "", false, nil); err != nil {
+		t.Fatal(err)
+	}
+	m, err := readManifest(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := m.Empty["claude:dead"]; !ok {
+		t.Fatalf("premise: rewritten session not set aside: sessions=%v empty=%v", m.Sessions, m.Empty)
+	}
+	if got := evidence.Open(dir).Lookup("claude", "dead", oldAnswer); len(got) == 0 {
+		t.Fatal("premise: the rewrite dropped the old receipt before forget")
+	}
+	res, err := Forget(dir, ForgetOptions{Session: "dead"})
+	if err != nil || res.Sessions != 1 || res.Tombstones != 1 || res.Messages != 0 || res.Deferred {
+		t.Fatalf("Forget = (%+v, %v), want the set-aside row, no messages, compacted", res, err)
+	}
+	m, err = readManifest(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := m.Empty["claude:dead"]; ok {
+		t.Error("the forgotten set-aside row is still in Empty")
+	}
+	if got := evidence.Open(dir).Lookup("claude", "dead", oldAnswer); len(got) != 0 {
+		t.Errorf("forgotten set-aside row kept its receipt: %q", got)
+	}
+	if hits := indexFilesContaining(t, dir, "TestEmptyOld"); len(hits) > 0 {
+		t.Errorf("the set-aside row's earlier receipt survives forget in %v", hits)
+	}
+}
+
+// A surviving record with an encoding flag no decoder knows makes the
+// compaction fall back to the full rebuild, which heals the index instead of
+// carrying the corrupt payload into the new log.
+func TestForgetCompactionFallsBackOnUnknownRecordEncoding(t *testing.T) {
+	tmp := hermeticIndexEnv(t)
+	dir, _, _ := writeClaudeTwo(t, tmp)
+	patchRecordFlag(t, dir, "claude:s2", 0x7f)
+	res, err := Forget(dir, ForgetOptions{Session: "s1"})
+	if err != nil {
+		t.Fatalf("Forget on unknown record encoding = %v, want fallback rebuild", err)
+	}
+	if res.Sessions != 1 || res.Tombstones != 1 {
+		t.Fatalf("Forget = %+v, want one session and tombstone", res)
+	}
+	keys := IndexedSessionKeys(dir)
+	if keys["claude:s1"] || !keys["claude:s2"] {
+		t.Errorf("IndexedSessionKeys = %v, want only claude:s2", keys)
+	}
+	recs, rerr := ReadRecords(dir)
+	if rerr != nil || len(recs) != 1 {
+		t.Fatalf("ReadRecords after fallback = (%d records, %v), want 1 healed record", len(recs), rerr)
+	}
+	if ss, serr := Search(dir, search.Options{Query: "keepneedle", All: true}); serr != nil || len(ss) != 1 || ss[0].ID != "s2" {
+		t.Errorf("Search(keepneedle) = (%+v, %v), want s2", ss, serr)
+	}
+	if raw, rerr := os.ReadFile(filepath.Join(dir, "records.bin")); rerr != nil || bytes.Contains(raw, []byte("deadneedle")) {
+		t.Errorf("records.bin after fallback: err=%v holds dead text=%v", rerr, bytes.Contains(raw, []byte("deadneedle")))
+	}
+	if runs := ReadIndexRuns(dir); len(runs) == 0 || runs[len(runs)-1].Mode == "compact" {
+		t.Errorf("index runs after corrupt-log forget = %+v, want a rebuild not compaction", runs)
+	}
+}
+
+// A record flagged as deflated whose payload is not a deflate stream is
+// corruption too: compaction must not carry it through and leave the index
+// unreadable.
+func TestForgetCompactionFallsBackOnFalseDeflateFlag(t *testing.T) {
+	tmp := hermeticIndexEnv(t)
+	dir, _, _ := writeClaudeTwo(t, tmp)
+	patchRecordFlag(t, dir, "claude:s2", recordDeflated)
+	res, err := Forget(dir, ForgetOptions{Session: "s1"})
+	if err != nil {
+		t.Fatalf("Forget on false deflate flag = %v, want fallback rebuild", err)
+	}
+	if res.Sessions != 1 || res.Tombstones != 1 {
+		t.Fatalf("Forget = %+v, want one session and tombstone", res)
+	}
+	keys := IndexedSessionKeys(dir)
+	if keys["claude:s1"] || !keys["claude:s2"] {
+		t.Errorf("IndexedSessionKeys = %v, want only claude:s2", keys)
+	}
+	recs, rerr := ReadRecords(dir)
+	if rerr != nil || len(recs) != 1 {
+		t.Fatalf("ReadRecords after fallback = (%d records, %v), want 1 healed record", len(recs), rerr)
+	}
+	if ss, serr := Search(dir, search.Options{Query: "keepneedle", All: true}); serr != nil || len(ss) != 1 || ss[0].ID != "s2" {
+		t.Errorf("Search(keepneedle) = (%+v, %v), want s2", ss, serr)
+	}
+	if runs := ReadIndexRuns(dir); len(runs) == 0 || runs[len(runs)-1].Mode == "compact" {
+		t.Errorf("index runs after corrupt-log forget = %+v, want a rebuild not compaction", runs)
+	}
+}
+
+// Receipts written by a compaction forget match what the full rebuild writes
+// for the same surviving sessions: stale receipts of rewritten and set-aside
+// rows are gone, forgotten receipts are gone, and shared copies, tool outputs
+// and ordinary sessions keep the receipts a rebuild derives from the raw
+// transcripts.
+func TestForgetCompactionReceiptsMatchFullRebuild(t *testing.T) {
+	tmp := hermeticIndexEnv(t)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(tmp, "config"))
+	root := os.Getenv("DEJA_CLAUDE_ROOT")
+	proj := filepath.Join(root, "-proj")
+	projA := filepath.Join(root, "-projA")
+	projB := filepath.Join(root, "-projB")
+	for _, d := range []string{proj, projA, projB} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	deadAnswer := receiptAnswer("TestParityDead")
+	keptAnswer := receiptAnswer("TestParityKept")
+	oldAnswer := receiptAnswer("TestParityOld")
+	newAnswer := receiptAnswer("TestParityNew")
+	emptyOldAnswer := receiptAnswer("TestParityEmptyOld")
+	sharedAAnswer := receiptAnswer("TestParitySharedA")
+	sharedBAnswer := receiptAnswer("TestParitySharedB")
+
+	receiptTurns(t, filepath.Join(proj, "dead.jsonl"), "dead", 0, "TestParityDead")
+	receiptTurns(t, filepath.Join(proj, "kept.jsonl"), "kept", 0, "TestParityKept")
+	receiptTurns(t, filepath.Join(proj, "rewrite.jsonl"), "rewrite", 0, "TestParityOld")
+	receiptTurns(t, filepath.Join(proj, "empty.jsonl"), "empty", 0, "TestParityEmptyOld")
+	receiptTurns(t, filepath.Join(projA, "shared.jsonl"), "shared", 0, "TestParitySharedA")
+	receiptTurns(t, filepath.Join(projB, "shared.jsonl"), "shared", 30, "TestParitySharedB")
+	dir1 := filepath.Join(tmp, "compact-index")
+	dir2 := filepath.Join(tmp, "rebuild-index")
+	for _, dir := range []string{dir1, dir2} {
+		if err := Ensure(dir, "", true, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Rewrite one surviving transcript and set another aside: both leave stale
+	// receipts in the index the incremental pass carries forward.
+	write(t, filepath.Join(proj, "rewrite.jsonl"), "")
+	receiptTurns(t, filepath.Join(proj, "rewrite.jsonl"), "rewrite", 20, "TestParityNew")
+	write(t, filepath.Join(proj, "empty.jsonl"), recallOnlyLine("empty"))
+	for _, dir := range []string{dir1, dir2} {
+		if err := Ensure(dir, "", false, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	m, err := readManifest(dir1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := m.Empty["claude:empty"]; !ok {
+		t.Fatalf("premise: rewritten session not set aside: empty=%v", m.Empty)
+	}
+	if !m.Sessions["claude:shared"].Shared {
+		t.Fatalf("premise: colliding copies did not share a row: %+v", m.Sessions["claude:shared"])
+	}
+	rd := evidence.Open(dir1)
+	for _, c := range []struct{ id, answer string }{
+		{"dead", deadAnswer}, {"kept", keptAnswer}, {"rewrite", oldAnswer}, {"rewrite", newAnswer},
+		{"empty", emptyOldAnswer}, {"shared", sharedAAnswer}, {"shared", sharedBAnswer},
+	} {
+		if got := rd.Lookup("claude", c.id, c.answer); len(got) == 0 {
+			t.Fatalf("premise: receipt %s/%q is missing before forget", c.id, c.answer)
+		}
+	}
+
+	res, err := Forget(dir1, ForgetOptions{Session: "dead"})
+	if err != nil || res.Deferred {
+		t.Fatalf("compact Forget = (%+v, %v)", res, err)
+	}
+	if runs := ReadIndexRuns(dir1); len(runs) == 0 || runs[len(runs)-1].Mode != "compact" {
+		t.Fatalf("index runs after compact forget = %+v, want a compact pass", runs)
+	}
+	// Force the second index through the fallback rebuild on the same store.
+	if err := os.Truncate(filepath.Join(dir2, "records.bin"), 8); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Forget(dir2, ForgetOptions{Session: "dead"}); err != nil {
+		t.Fatalf("fallback Forget = %v", err)
+	}
+	if runs := ReadIndexRuns(dir2); len(runs) == 0 || runs[len(runs)-1].Mode == "compact" {
+		t.Fatalf("index runs after forced fallback = %+v, want a rebuild", runs)
+	}
+
+	for _, dir := range []string{dir1, dir2} {
+		r := evidence.Open(dir)
+		if got := r.Lookup("claude", "dead", deadAnswer); len(got) != 0 {
+			t.Errorf("%s: forgotten receipt survived: %q", filepath.Base(dir), got)
+		}
+		if got := r.Lookup("claude", "rewrite", oldAnswer); len(got) != 0 {
+			t.Errorf("%s: stale rewritten receipt survived: %q", filepath.Base(dir), got)
+		}
+		if got := r.Lookup("claude", "empty", emptyOldAnswer); len(got) != 0 {
+			t.Errorf("%s: set-aside row kept its receipt: %q", filepath.Base(dir), got)
+		}
+		if got := r.Lookup("claude", "rewrite", newAnswer); len(got) == 0 {
+			t.Errorf("%s: rewritten session lost its current receipt", filepath.Base(dir))
+		}
+		if got := r.Lookup("claude", "kept", keptAnswer); len(got) == 0 || !strings.Contains(got[0], "TestParityKept") {
+			t.Errorf("%s: kept session receipt = %q, want the failing run", filepath.Base(dir), got)
+		}
+		if got := r.Lookup("claude", "shared", sharedAAnswer); len(got) == 0 {
+			t.Errorf("%s: shared copy A lost its receipt", filepath.Base(dir))
+		}
+		if got := r.Lookup("claude", "shared", sharedBAnswer); len(got) == 0 {
+			t.Errorf("%s: shared copy B lost its receipt", filepath.Base(dir))
+		}
+	}
+	raw1, err1 := os.ReadFile(filepath.Join(dir1, "receipts.bin"))
+	raw2, err2 := os.ReadFile(filepath.Join(dir2, "receipts.bin"))
+	if err1 != nil || err2 != nil {
+		t.Fatalf("read receipts: compact=%v rebuild=%v", err1, err2)
+	}
+	if !bytes.Equal(raw1, raw2) {
+		t.Errorf("compact receipts.bin (%d bytes) differ from full rebuild (%d bytes)", len(raw1), len(raw2))
+	}
+}
+
+// Index states the compaction pass cannot rewrite safely ask for the full
+// rebuild, which heals the index with the forgotten session gone.
+func TestForgetCompactionFallsBackOnUnsafeIndexStates(t *testing.T) {
+	cases := []struct {
+		name    string
+		corrupt func(t *testing.T, dir string)
+	}{
+		{"legacy format", func(t *testing.T, dir string) {
+			m, err := readManifest(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			m.Format = onDiskFormat - 1
+			if err := writeManifestOnly(dir, m); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"other version", func(t *testing.T, dir string) {
+			m, err := readManifest(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			m.Version = version - 1
+			if err := writeManifestOnly(dir, m); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"scoped build", func(t *testing.T, dir string) {
+			m, err := readManifest(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			m.Scope = "project:/work/app"
+			if err := writeManifestOnly(dir, m); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"partial build", func(t *testing.T, dir string) {
+			m, err := readManifest(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			m.PartialOf = 1
+			if err := writeManifestOnly(dir, m); err != nil {
+				t.Fatal(err)
+			}
+		}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			tmp := hermeticIndexEnv(t)
+			dir, _, _ := writeClaudeTwo(t, tmp)
+			tc.corrupt(t, dir)
+			res, err := Forget(dir, ForgetOptions{Session: "s1"})
+			if err != nil || res.Sessions != 1 || res.Tombstones != 1 || res.Deferred {
+				t.Fatalf("Forget = (%+v, %v)", res, err)
+			}
+			keys := IndexedSessionKeys(dir)
+			if keys["claude:s1"] || !keys["claude:s2"] {
+				t.Errorf("IndexedSessionKeys = %v, want only claude:s2", keys)
+			}
+			if ss, serr := Search(dir, search.Options{Query: "keepneedle", All: true}); serr != nil || len(ss) != 1 {
+				t.Errorf("Search(keepneedle) = (%+v, %v), want s2", ss, serr)
+			}
+			if raw, rerr := os.ReadFile(filepath.Join(dir, "records.bin")); rerr != nil || bytes.Contains(raw, []byte("deadneedle")) {
+				t.Errorf("records.bin after fallback: err=%v holds dead text=%v", rerr, bytes.Contains(raw, []byte("deadneedle")))
+			}
+			if runs := ReadIndexRuns(dir); len(runs) == 0 || runs[len(runs)-1].Mode == "compact" {
+				t.Errorf("index runs = %+v, want a rebuild not compaction", runs)
+			}
+		})
+	}
+}
+
+// Markers an interrupted append or scrub left ask the compaction pass for the
+// full rebuild when they are still there under the lock.
+func TestCompactForgottenFallsBackOnInterruptedMarkers(t *testing.T) {
+	tmp := hermeticIndexEnv(t)
+	dir, _, _ := writeClaudeTwo(t, tmp)
+	for _, marker := range []string{appendPendingFile, scrubPendingFile} {
+		if err := os.WriteFile(filepath.Join(dir, marker), []byte("0"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if ok, err := compactForgotten(dir, map[string]bool{"claude:s1": true}); err != nil || ok {
+			t.Fatalf("compactForgotten with %s = (%v, %v), want fallback", marker, ok, err)
+		}
+		if err := os.Remove(filepath.Join(dir, marker)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// With the markers cleared the same index compacts.
+	if ok, err := compactForgotten(dir, map[string]bool{"claude:s1": true}); err != nil || !ok {
+		t.Fatalf("compactForgotten after clearing markers = (%v, %v), want applied", ok, err)
 	}
 }

@@ -59,21 +59,36 @@ func Update(from, dir string, ss []model.Session, clean func(string) string) boo
 	return write(dir, all) == nil
 }
 
-// Remove writes to dir the receipts in from less every key of ss's assistant
-// messages: a session no longer in the index keeps no receipt of its
-// transcript, even though the new record log holds none of its records to name
-// those keys. It reports whether dir holds the remaining receipts; with no
-// readable receipts in from it writes nothing.
-func Remove(from, dir string, ss []model.Session) bool {
-	all, ok := load(from)
-	if !ok {
-		return false
-	}
-	for _, s := range ss {
-		_, keys := receipts(s, nil)
-		for _, k := range keys {
-			delete(all, k)
+// buildFromBatch is how many sessions BuildFrom gathers before handing them
+// to collect: one call per session paid a worker pool per session, while a
+// whole store held at once costs its messages in memory.
+const buildFromBatch = 64
+
+// BuildFrom writes the receipts of the sessions each yields to dir, like
+// Build, without holding every session at once: sessions are collected in
+// batches of buildFromBatch and every batch is added to the same map before
+// the file is written. each returning an error, or a write that fails, leaves
+// the receipts unwritten and returns false so the caller can drop them.
+func BuildFrom(dir string, each func(yield func(model.Session) bool) error, clean func(string) string) bool {
+	all := map[uint64]string{}
+	batch := make([]model.Session, 0, buildFromBatch)
+	flush := func() {
+		if len(batch) == 0 {
+			return
 		}
+		collect(batch, clean, func(r map[uint64]string, _ []uint64) { maps.Copy(all, r) })
+		batch = batch[:0]
+	}
+	err := each(func(s model.Session) bool {
+		batch = append(batch, s)
+		if len(batch) >= buildFromBatch {
+			flush()
+		}
+		return true
+	})
+	flush()
+	if err != nil {
+		return false
 	}
 	return write(dir, all) == nil
 }

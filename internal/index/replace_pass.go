@@ -64,14 +64,15 @@ type replacePass struct {
 	// pass that walked no files and so has no walk to fold it against.
 	rewriteLog   bool
 	keepDeferred bool
-	// goneSessions are sessions this pass removes without reading anything
-	// again (forget's compaction). Their receipts are derived from the old
-	// records, which the rewritten log no longer holds, so the pass drops
-	// their keys from the receipts it carries.
-	goneSessions []model.Session
-	passStart    time.Time
-	writeStart   time.Time
-	syncBefore   syncSnapshot
+	// rebuildReceipts writes receipts.bin anew from the pass's record log
+	// instead of updating the old file. Forget's compaction sets it: a
+	// receipt derived from the old index cannot name what the filtered log
+	// dropped (a forgotten session, an earlier transcript version) the way a
+	// full rebuild does.
+	rebuildReceipts bool
+	passStart       time.Time
+	writeStart      time.Time
+	syncBefore      syncSnapshot
 }
 
 // run reads the changed files and the copies beside them, then writes the index.
@@ -1042,8 +1043,11 @@ func (rp *replacePass) commit() error {
 	buildCommandTables(rp.dir, rp.tmp, rp.m, len(rp.old.DeadRecords), maps.Clone(changedKeys))
 	failRedo := maps.Clone(changedKeys)
 	buildCommandFailsFromIndex(rp.tmp, carriedCommandFailState(rp.dir, rp.old, rp.tmp, rp.m.Generation, failRedo), failRedo)
-	updateReceipts(rp.dir, rp.tmp, rp.m, changedKeys)
-	removeReceipts(rp.dir, rp.tmp, rp.goneSessions)
+	if rp.rebuildReceipts {
+		rebuildReceipts(rp.tmp, rp.m)
+	} else {
+		updateReceipts(rp.dir, rp.tmp, rp.m, changedKeys)
+	}
 	refreshExperienceSidecarLocked(rp.tmp, rp.m, changedKeys)
 	return rp.swap()
 }
