@@ -14,7 +14,7 @@
 
 ## 설치
 
-먼저 `PATH`에 `deja`가 있어야 합니다:
+먼저 `deja`가 설치되어 있어야 합니다. 프로바이더는 `DEJA_BIN`, `PATH`, 일반 설치 경로 순서로 바이너리를 찾습니다:
 
 ```bash
 brew install deja-vu        # 또는: curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh | sh
@@ -52,8 +52,8 @@ Hermes 턴을 별도로 복제해 쓰지 않으며, Hermes가 저장한 데이�
 
 ## `deja install`과 동일한 코드
 
-`deja install hermes-auto`는 이 프로바이더를 `~/.hermes/plugins/deja-memory`에 기록하면서 MCP 서버와 `pre_llm_call` 훅 플러그인도 같이 씁니다. 여기 있는 파일은 동일한 소스(`cmd/deja/install_hermes_memory.go`)에서 생성되며, 유일한 차이는 경로를 고정하지 않고 PATH에서 `deja`를 찾는다는 점입니다. 둘이 어긋나면 `TestHermesExtensionIsTheProviderInstallWrites`가 실패합니다.
+`deja install hermes-auto`는 이 프로바이더를 `~/.hermes/plugins/deja-memory`에 기록하면서 MCP 서버와 `pre_llm_call` 훅 플러그인도 같이 씁니다. 여기 있는 파일은 동일한 소스(`cmd/deja/install_hermes_memory.go`)에서 생성되며, 유일한 차이는 경로를 고정하지 않고 실행 시 `deja`를 찾는다는 점입니다. 둘이 어긋나면 `TestHermesExtensionIsTheProviderInstallWrites`가 실패합니다.
 
 [deja-vu](https://github.com/vshulcz/deja-vu)의 일부입니다. MIT.
 
-<!-- source-sha256: e242ed3ef806cec7 -->
+<!-- source-sha256: 655a503417c32388 -->

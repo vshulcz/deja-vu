@@ -14,7 +14,7 @@
 
 ## 安装
 
-需确保 `PATH` 中已可调用 `deja`：
+需先安装 `deja`。后端按 `DEJA_BIN`、`PATH` 以及常见安装路径的顺序查找可执行文件：
 
 ```bash
 brew install deja-vu        # 或: curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh | sh
@@ -52,8 +52,8 @@ hermes config set memory.provider deja-memory
 
 ## 与 `deja install` 同源
 
-`deja install hermes-auto` 会将此后端写入 `~/.hermes/plugins/deja-memory`，并连同 MCP 服务与 `pre_llm_call` 钩子插件一并部署。此处扩展文件与安装器出自同一份源码（`cmd/deja/install_hermes_memory.go`）；唯一差异在于本扩展从 `PATH` 查找 `deja`，而安装器会把路径直接写入。一旦两者产生漂移，`TestHermesExtensionIsTheProviderInstallWrites` 测试就会报错。
+`deja install hermes-auto` 会将此后端写入 `~/.hermes/plugins/deja-memory`，并连同 MCP 服务与 `pre_llm_call` 钩子插件一并部署。此处扩展文件与安装器出自同一份源码（`cmd/deja/install_hermes_memory.go`）；唯一差异在于本扩展在运行时查找 `deja`，而安装器会把路径直接写入。一旦两者产生漂移，`TestHermesExtensionIsTheProviderInstallWrites` 测试就会报错。
 
 [deja-vu](https://github.com/vshulcz/deja-vu) 生态组件。MIT 协议。
 
-<!-- source-sha256: e242ed3ef806cec7 -->
+<!-- source-sha256: 655a503417c32388 -->

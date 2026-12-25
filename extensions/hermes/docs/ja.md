@@ -14,7 +14,7 @@
 
 ## インストール
 
-あらかじめ `deja` が PATH にある状態にします：
+あらかじめ `deja` をインストールしておきます。プロバイダは `DEJA_BIN`、PATH、標準的なインストール先の順にバイナリを探します：
 
 ```bash
 brew install deja-vu        # または: curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh | sh
@@ -52,8 +52,8 @@ Hermes の各ターンを別途書き出すこともありません。Hermes 自
 
 ## `deja install` と同じソースコード
 
-`deja install hermes-auto` は `~/.hermes/plugins/deja-memory` にこのプロバイダを書き込み、同時に MCP サーバと `pre_llm_call` フックプラグインを配置します。このディレクトリのファイルは `cmd/deja/install_hermes_memory.go` から同一ソースとして生成されており、違いはバイナリパスを埋め込むか PATH から探すかだけです。両者がずれると `TestHermesExtensionIsTheProviderInstallWrites` が失敗します。
+`deja install hermes-auto` は `~/.hermes/plugins/deja-memory` にこのプロバイダを書き込み、同時に MCP サーバと `pre_llm_call` フックプラグインを配置します。このディレクトリのファイルは `cmd/deja/install_hermes_memory.go` から同一ソースとして生成されており、違いはバイナリパスを埋め込むか実行時に `deja` を探すかだけです。両者がずれると `TestHermesExtensionIsTheProviderInstallWrites` が失敗します。
 
 [deja-vu](https://github.com/vshulcz/deja-vu) の一部です。MIT。
 
-<!-- source-sha256: e242ed3ef806cec7 -->
+<!-- source-sha256: 655a503417c32388 -->
