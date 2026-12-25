@@ -277,9 +277,11 @@ func ahead(t, now time.Time) bool {
 }
 
 // Path returns the usage log location for an index dir: a sibling file, like
-// the .lock file, so it survives full index rebuilds.
+// the .lock file, so it survives full index rebuilds. Repeated trailing
+// separators all come off, not just one — a caller that passes "dir/" or
+// "dir//" means the same index dir either way.
 func Path(indexDir string) string {
-	return strings.TrimSuffix(indexDir, string(filepath.Separator)) + ".usage.jsonl"
+	return strings.TrimRight(indexDir, string(filepath.Separator)) + ".usage.jsonl"
 }
 
 // Record appends one event. Errors are swallowed on purpose.
@@ -498,7 +500,14 @@ func DejaVuWeek(indexDir string) int {
 func Totals(indexDir string) Summary {
 	var out Summary
 	empty := 0
+	now := time.Now()
 	for _, e := range read(Path(indexDir)) {
+		// Future-dated rows are a clock that stepped ahead, not history: every
+		// other counter skips them (see ahead), so Totals does too — a "total"
+		// that counts what the counters refuse to would print two stories.
+		if ahead(e.Time, now) {
+			continue
+		}
 		// Measurement rows do not hand memory to an agent. Keep the recall
 		// window stable when they arrive before the first recall, rather than
 		// making an unchanged "Recalls served since …" claim look older.
@@ -604,6 +613,10 @@ func (e Event) usable() bool {
 	return !e.Time.IsZero() && e.Kind != ""
 }
 
+// utf8BOM is the byte order mark an editor may leave at the front of a log it
+// saved as UTF-8 with BOM; both readers strip it from line 1.
+var utf8BOM = []byte{0xEF, 0xBB, 0xBF}
+
 func read(p string) []Event {
 	f, err := os.Open(p)
 	if err != nil {
@@ -613,9 +626,18 @@ func read(p string) []Event {
 	var out []Event
 	s := bufio.NewScanner(f)
 	s.Buffer(make([]byte, 4096), 1<<20)
+	first := true
 	for s.Scan() {
+		line := s.Bytes()
+		if first {
+			first = false
+			// An editor that saves the log as UTF-8 with BOM would otherwise
+			// cost the first record: the decoder sees the BOM before the
+			// opening brace and drops the line.
+			line = bytes.TrimPrefix(line, utf8BOM)
+		}
 		var e Event
-		if json.Unmarshal(s.Bytes(), &e) == nil && e.usable() {
+		if json.Unmarshal(line, &e) == nil && e.usable() {
 			out = append(out, e)
 		}
 	}
@@ -725,8 +747,16 @@ func oldestStampIn(p string) (oldest time.Time, ok bool) {
 	// The same line ceiling read() uses: a line longer than that is one this
 	// scan cannot speak for either.
 	sc.Buffer(make([]byte, 4096), 1<<20)
+	first := true
 	for sc.Scan() {
-		line := strings.TrimSpace(sc.Text())
+		line := sc.Text()
+		if first {
+			first = false
+			// The same BOM read() strips: the scan speaks for the stamp by its
+			// position on the line, and the BOM sits before the brace.
+			line = strings.TrimPrefix(line, "\xEF\xBB\xBF")
+		}
+		line = strings.TrimSpace(line)
 		if line == "" {
 			continue
 		}
