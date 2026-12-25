@@ -197,19 +197,8 @@ func isWindowsDrivePath(s string) bool {
 		s[1] == ':' && (s[2] == '/' || s[2] == '\\')
 }
 
-func gitCommonDir(root string) string {
-	dotGit := filepath.Join(root, ".git")
-	fi, err := os.Stat(dotGit)
-	if err != nil {
-		return ""
-	}
-	if fi.IsDir() {
-		return dotGit
-	}
-	if !fi.Mode().IsRegular() {
-		return ""
-	}
-	data, ok := readSmallFile(dotGit, maxGitPointerBytes)
+func readGitPointerDir(root string) string {
+	data, ok := readSmallFile(filepath.Join(root, ".git"), maxGitPointerBytes)
 	if !ok {
 		return ""
 	}
@@ -224,20 +213,47 @@ func gitCommonDir(root string) string {
 	if gitDir == "" {
 		return ""
 	}
+	gitDir = filepath.FromSlash(gitDir)
 	if !filepath.IsAbs(gitDir) {
-		gitDir = filepath.Clean(filepath.Join(root, gitDir))
-	} else {
-		gitDir = filepath.Clean(gitDir)
+		return filepath.Clean(filepath.Join(root, gitDir))
 	}
-	commonFile := filepath.Join(gitDir, "commondir")
-	if commonData, ok := readSmallFile(commonFile, maxGitPointerBytes); ok {
-		common := strings.TrimSpace(string(commonData))
-		if common != "" {
-			if !filepath.IsAbs(common) {
-				return filepath.Clean(filepath.Join(gitDir, common))
-			}
-			return filepath.Clean(common)
-		}
+	return filepath.Clean(gitDir)
+}
+
+func readGitCommonDirFile(gitDir string) string {
+	commonData, ok := readSmallFile(filepath.Join(gitDir, "commondir"), maxGitPointerBytes)
+	if !ok {
+		return ""
+	}
+	common := strings.TrimSpace(string(commonData))
+	if common == "" {
+		return ""
+	}
+	common = filepath.FromSlash(common)
+	if !filepath.IsAbs(common) {
+		return filepath.Clean(filepath.Join(gitDir, common))
+	}
+	return filepath.Clean(common)
+}
+
+func gitCommonDir(root string) string {
+	dotGit := filepath.Join(root, ".git")
+	fi, err := os.Stat(dotGit)
+	if err != nil {
+		return ""
+	}
+	if fi.IsDir() {
+		return dotGit
+	}
+	if !fi.Mode().IsRegular() {
+		return ""
+	}
+	gitDir := readGitPointerDir(root)
+	if gitDir == "" {
+		return ""
+	}
+	if common := readGitCommonDirFile(gitDir); common != "" {
+		return common
 	}
 	return gitDir
 }
@@ -538,7 +554,7 @@ func noteObservedProjectRepo(name, cwd string) {
 	if !allowImplicitRepoCwd(dir) {
 		return
 	}
-	root := repoRoot(dir)
+	root := mainRepoRoot(dir)
 	if root == "" || isHomeRoot(root) {
 		return
 	}
@@ -622,7 +638,7 @@ func resolveSessionRemote(s *model.Session) {
 		}
 	}
 	if s.Path != "" && filepath.IsAbs(s.Path) && !agentScratch(s.Path) {
-		if root := repoRoot(filepath.Dir(s.Path)); root != "" && !isHomeRoot(root) && cwdProjectName(root) == s.Project {
+		if root := mainRepoRoot(filepath.Dir(s.Path)); root != "" && !isHomeRoot(root) && cwdProjectName(root) == s.Project {
 			if rem := RepoRemoteForDir(root); rem != "" {
 				s.Remote = rem
 				return

@@ -51,7 +51,7 @@ func repoProjectForFile(p string) (string, bool) {
 	if p == "" || !filepath.IsAbs(p) || agentScratch(p) {
 		return "", false
 	}
-	root := repoRoot(filepath.Dir(p))
+	root := mainRepoRoot(filepath.Dir(p))
 	if root == "" {
 		return "", false
 	}
@@ -151,7 +151,7 @@ func projectFromCommandCD(ms []model.Message) string {
 		if !isAbsolutePath(dir) || agentScratch(dir+string(filepath.Separator)) {
 			continue
 		}
-		root := repoRoot(dir)
+		root := mainRepoRoot(dir)
 		if root == "" {
 			continue
 		}
@@ -303,12 +303,16 @@ func parseCommandArgToken(s string) string {
 	return buf.String()
 }
 
-// IsAgentScratchPath reports whether p points into agent scratch, memory,
-// cache, or harness metadata directories rather than a user repository file.
-// Paths inside `.<dir>/worktrees/<name>` checkouts (excluding `.git`) have that
-// worktree prefix stripped before matching harness dot-directories.
-func IsAgentScratchPath(p string) bool {
-	s := stripWorktreeSegmentsForScratch(slashed(p))
+var agentScratchSegments = []string{
+	"/.claude/", "/.gemini/", "/.agents/", "/.codex/",
+	"/.qoder/", "/.cursor/", "/.windsurf/", "/.kiro/",
+	"/.roo/", "/.cline/", "/.zcode/", "/.codebuddy/", "/.trae/",
+	"/scratchpad/", "/tasks/", "/.cache/",
+	"/.opencode/", "/.openclaw/", "/.hermes/", "/.goose/",
+	"/.kimi/", "/.grok/", "/.devin/", "/.crush/",
+}
+
+func hasAgentScratchSegment(s string) bool {
 	s = strings.ToLower(s)
 	// Match /claude-<digits>/ scratch directories case-insensitively.
 	// (e.g. /tmp/claude-1000/, /home/username/.claude/claude-501/).
@@ -332,19 +336,69 @@ func IsAgentScratchPath(p string) bool {
 		}
 		offset = idx + 1
 	}
-	for _, seg := range []string{
-		"/.claude/", "/.gemini/", "/.agents/", "/.codex/",
-		"/.qoder/", "/.cursor/", "/.windsurf/", "/.kiro/",
-		"/.roo/", "/.cline/", "/.zcode/", "/.codebuddy/", "/.trae/",
-		"/scratchpad/", "/tasks/", "/.cache/",
-		"/.opencode/", "/.openclaw/", "/.hermes/", "/.goose/",
-		"/.kimi/", "/.grok/", "/.devin/", "/.crush/",
-	} {
+	for _, seg := range agentScratchSegments {
 		if strings.Contains(s, seg) {
 			return true
 		}
 	}
 	return false
+}
+
+// IsAgentScratchPath reports whether p points into agent scratch, memory,
+// cache, or harness metadata directories rather than a user repository file.
+// Paths inside `.<dir>/worktrees/<name>` checkouts (excluding `.git`) or live
+// linked git worktrees whose main repository sits outside agent scratch
+// directories are preserved as repository files.
+func IsAgentScratchPath(p string) bool {
+	s := stripWorktreeSegmentsForScratch(slashed(p))
+	if !hasAgentScratchSegment(s) {
+		return false
+	}
+	if isFileInsideLinkedGitWorktree(p) {
+		return false
+	}
+	return true
+}
+
+// isFileInsideLinkedGitWorktree reports whether an absolute path under an agent
+// dot-directory sits inside a live linked git worktree whose main repository
+// root lives outside agent scratch directories (and whose path within the
+// worktree does not itself enter a scratch directory).
+func isFileInsideLinkedGitWorktree(p string) bool {
+	p = strings.TrimSpace(p)
+	if p == "" {
+		return false
+	}
+	trailingSlash := strings.HasSuffix(slashed(p), "/")
+	native := filepath.FromSlash(p)
+	if !filepath.IsAbs(native) {
+		return false
+	}
+	cleanP := filepath.Clean(native)
+	probe := filepath.Dir(cleanP)
+	if fi, err := os.Stat(cleanP); err == nil && fi.IsDir() {
+		probe = cleanP
+	}
+	wtRoot := repoRoot(probe)
+	if wtRoot == "" || !hasAgentScratchSegment(slashed(wtRoot)+"/") {
+		return false
+	}
+	mainRoot := mainRepoRoot(wtRoot)
+	if mainRoot == "" || mainRoot == wtRoot || hasAgentScratchSegment(slashed(mainRoot)+"/") {
+		return false
+	}
+	rel, relErr := filepath.Rel(wtRoot, cleanP)
+	if relErr != nil {
+		return false
+	}
+	if rel == "." {
+		return true
+	}
+	relSlash := "/" + slashed(rel)
+	if trailingSlash {
+		relSlash += "/"
+	}
+	return !hasAgentScratchSegment(relSlash)
 }
 
 func stripWorktreeSegmentsForScratch(s string) string {
@@ -457,7 +511,10 @@ func handoffProject(ms []model.Message) string {
 	return ""
 }
 
-var repoRootCache sync.Map
+var (
+	repoRootCache     sync.Map
+	worktreeMainCache sync.Map
+)
 
 // RepoRoot is the checkout dir sits in, or "" when it is not in one. Exported
 // for the index, which needs to know whether a caller's directory is a
@@ -470,9 +527,68 @@ func RepoRoot(dir string) string {
 	return repoRoot(dir)
 }
 
+// mainRepoRoot returns the main repository checkout root for dir, collapsing
+// linked git worktrees (regular `.git` files pointing to `.../.git/worktrees/`
+// or a `commondir` ending in `.git`) back to their main checkout root while
+// leaving RepoRoot returning the checkout root itself.
+func mainRepoRoot(dir string) string {
+	root := repoRoot(dir)
+	if root == "" {
+		return ""
+	}
+	if v, ok := worktreeMainCache.Load(root); ok {
+		main, _ := v.(string)
+		return main
+	}
+	main := root
+	if fi, err := os.Stat(filepath.Join(root, ".git")); err == nil && fi.Mode().IsRegular() {
+		main = resolveGitWorktreeMainRoot(root)
+	}
+	worktreeMainCache.Store(root, main)
+	return main
+}
+
+// resolveGitWorktreeMainRoot resolves a linked git worktree checkout directory
+// (whose `.git` is a regular file containing `gitdir: ...`) back to the main
+// repository checkout root via `commondir` or `/.git/worktrees/<name>`.
+// Submodules (`/.git/modules/...`), bare repos, separate git dirs without
+// `commondir`, and unreadable pointers fall back to dir unchanged.
+func resolveGitWorktreeMainRoot(dir string) string {
+	gitDir := readGitPointerDir(dir)
+	if gitDir == "" {
+		return dir
+	}
+	if common := readGitCommonDirFile(gitDir); common != "" {
+		if strings.EqualFold(filepath.Base(common), ".git") {
+			mainRoot := filepath.Dir(common)
+			if isValidWorktreeMainRoot(mainRoot) {
+				return mainRoot
+			}
+		}
+	}
+	for d := filepath.Dir(filepath.Clean(gitDir)); d != "." && d != ""; {
+		parent := filepath.Dir(d)
+		if parent == d {
+			break
+		}
+		if strings.EqualFold(filepath.Base(d), "worktrees") && strings.EqualFold(filepath.Base(parent), ".git") {
+			mainRoot := filepath.Dir(parent)
+			if isValidWorktreeMainRoot(mainRoot) {
+				return mainRoot
+			}
+		}
+		d = parent
+	}
+	return dir
+}
+
+func isValidWorktreeMainRoot(mainRoot string) bool {
+	return mainRoot != "" && mainRoot != "." && mainRoot != filepath.Dir(mainRoot)
+}
+
 // repoRoot walks up until it finds a .git, which is what makes a directory a
-// project rather than a folder. Cached because one session touches the same few
-// directories hundreds of times.
+// project rather than a folder. Cached because one session touches the same
+// few directories hundreds of times.
 func repoRoot(dir string) string {
 	if dir == "" || dir == "/" {
 		return ""
