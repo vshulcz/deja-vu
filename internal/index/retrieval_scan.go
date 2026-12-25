@@ -302,7 +302,7 @@ func poolPostings(posts []posting, m Manifest, o query.Options, holding int) poo
 	denied, allowed := map[uint32]bool{}, map[uint32]bool{}
 	for sid := range records {
 		meta, _ := metaAt(metaByOrd, sid)
-		if excluded[strings.ToLower(meta.Harness)] || pol.Ignored(meta.Path, meta.Project) {
+		if sources.HarnessExcludedIn(excluded, meta.Harness) || pol.Ignored(meta.Path, meta.Project) {
 			continue
 		}
 		if o.Activation != "" && !pol.Allows(o.Activation, meta.Project) {

@@ -371,7 +371,7 @@ func ignoredByPolicy(ss []model.Session) []model.Session {
 	}
 	out := ss[:0:0]
 	for _, s := range ss {
-		if excluded[strings.ToLower(s.Harness)] {
+		if sources.HarnessExcludedIn(excluded, s.Harness) {
 			continue
 		}
 		if pol.Ignored(s.Path, s.Project) {
@@ -450,7 +450,7 @@ func metasNotIgnored(metas []SessionMeta) []SessionMeta {
 // metaIgnoredOrExcluded reports whether a manifest entry is withheld by the
 // ignore policy or by the excluded-harness list (#2541, #3965).
 func metaIgnoredOrExcluded(pol policy.Policy, excluded map[string]bool, meta SessionMeta) bool {
-	return excluded[strings.ToLower(meta.Harness)] || pol.Ignored(meta.Path, meta.Project)
+	return sources.HarnessExcludedIn(excluded, meta.Harness) || pol.Ignored(meta.Path, meta.Project)
 }
 
 func excludedHarnesses() map[string]bool {

@@ -17,6 +17,7 @@ import (
 	"github.com/vshulcz/deja-vu/internal/nfcfold"
 	"github.com/vshulcz/deja-vu/internal/policy"
 	"github.com/vshulcz/deja-vu/internal/query"
+	"github.com/vshulcz/deja-vu/internal/sources"
 )
 
 func postingsFor(dir, tok string) ([]posting, error) {
@@ -195,7 +196,7 @@ func ignoredSids(dir string) map[uint32]bool {
 	excluded := excludedHarnesses()
 	out := make(map[uint32]bool)
 	for _, meta := range m.Sessions {
-		if !excluded[strings.ToLower(meta.Harness)] && pol.Ignored(meta.Path, meta.Project) {
+		if !sources.HarnessExcludedIn(excluded, meta.Harness) && pol.Ignored(meta.Path, meta.Project) {
 			out[meta.Ord] = true
 		}
 	}

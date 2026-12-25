@@ -9,6 +9,7 @@ import (
 
 	"github.com/vshulcz/deja-vu/internal/policy"
 	"github.com/vshulcz/deja-vu/internal/redact"
+	"github.com/vshulcz/deja-vu/internal/sources"
 )
 
 // SecretFinding is one kind of credential in one session, with where to look
@@ -141,7 +142,7 @@ func ScanSecrets(dir string) (SecretScan, error) {
 			return
 		}
 		meta, ok := m.Sessions[r.Key]
-		if !ok || excluded[strings.ToLower(meta.Harness)] {
+		if !ok || sources.HarnessExcludedIn(excluded, meta.Harness) {
 			return
 		}
 		// The same rule every other answer follows: a project the user

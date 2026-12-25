@@ -396,7 +396,7 @@ func (imp *importer) admit(sr SyncRecord, origID, importID string) (text, branch
 		imp.excludedSkipped++
 		return "", "", nil, "", false
 	}
-	if imp.offHarnesses[strings.ToLower(sr.Harness)] {
+	if sources.HarnessExcludedIn(imp.offHarnesses, sr.Harness) {
 		imp.harnessSkipped++
 		return "", "", nil, "", false
 	}

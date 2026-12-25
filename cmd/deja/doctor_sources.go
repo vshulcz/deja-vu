@@ -260,7 +260,7 @@ func collectDoctorSources(dir string) []doctorSourceRow {
 			continue
 		}
 		present[i] = true
-		if skipStore[it.name] {
+		if sources.HarnessExcludedIn(skipStore, it.name) {
 			reason := harnessExclusionReason(it.name)
 			rows[i] = doctorSourceRow{
 				Name:     it.name,
@@ -364,7 +364,7 @@ func collectAiderSource(redactions map[string]int, skipStore map[string]bool, un
 		return doctorSourceRow{}, false
 	}
 	aiderLocationForSkip := filepath.Join(sources.Home(), ".aider.chat.history.md")
-	if skipStore["aider"] {
+	if sources.HarnessExcludedIn(skipStore, "aider") {
 		reason := harnessExclusionReason("aider")
 		return doctorSourceRow{
 			Name:     "aider",
@@ -430,7 +430,7 @@ func collectOpencodeSource(redactions map[string]int, skipStore map[string]bool,
 	if sources.StoreSilenced("opencode") {
 		return doctorSourceRow{}, false
 	}
-	if skipStore["opencode"] {
+	if sources.HarnessExcludedIn(skipStore, "opencode") {
 		reason := harnessExclusionReason("opencode")
 		return doctorSourceRow{
 			Name:     "opencode",

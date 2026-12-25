@@ -328,7 +328,7 @@ func exportRecordsState(dir, outDir, peer string, full, relay bool) (int, Export
 		// so the privacy rules below, which are written against real project
 		// names, match it at all.
 		project, sessionID, origin := exportNames(meta, relayed, self)
-		if (!ex.Empty() && ex.Match(project)) || pol.Ignored(meta.Path, project) || offHarnesses[strings.ToLower(meta.Harness)] {
+		if (!ex.Empty() && ex.Match(project)) || pol.Ignored(meta.Path, project) || sources.HarnessExcludedIn(offHarnesses, meta.Harness) {
 			// Held, not settled, for both: a watermark that ran past a
 			// withheld record would settle it forever, so lifting the rule
 			// later would never send that work.

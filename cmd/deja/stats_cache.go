@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/vshulcz/deja-vu/internal/atomicfile"
@@ -133,7 +132,7 @@ func loadStatsCached(dir string) ([]stats.SessionSummary, map[string]statsSpanEn
 	items := make([]visibleItem, 0, len(sm.Sessions))
 	visibleSpans := make(map[string]statsSpanEntry)
 	for k, meta := range sm.Sessions {
-		if excluded[strings.ToLower(meta.Harness)] || pol.Ignored(meta.Path, meta.Project) {
+		if sources.HarnessExcludedIn(excluded, meta.Harness) || pol.Ignored(meta.Path, meta.Project) {
 			continue
 		}
 		entry, ok := entries[k]
