@@ -113,7 +113,7 @@ func rerankWithQuery(hits []search.Hit, q []float32, sidecar Sidecar) []search.H
 		if !wanted[v.Key] {
 			continue
 		}
-		c := Cosine(q, v.Values)
+		c := v.similarity(q)
 		if math.IsNaN(c) || math.IsInf(c, 0) {
 			continue
 		}

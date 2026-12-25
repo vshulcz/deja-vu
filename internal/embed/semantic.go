@@ -96,7 +96,7 @@ func semanticHitsByOffset(dir string, o search.Options, sidecar Sidecar, query [
 		groups[vector.Key] = append(groups[vector.Key], match{
 			session: session,
 			vector:  vector,
-			score:   Cosine(query, vector.Values),
+			score:   vector.similarity(query),
 		})
 	}
 	if len(groups) == 0 {
@@ -230,7 +230,7 @@ func rankVectors(o search.Options, sidecar Sidecar, query []float32, byKey map[s
 				continue
 			}
 		}
-		score := Cosine(query, vector.Values)
+		score := vector.similarity(query)
 		if old, ok := candidates[vector.Key]; !ok || score > old.score {
 			candidates[vector.Key] = match{session: session, vector: vector, record: record, score: score}
 		}
