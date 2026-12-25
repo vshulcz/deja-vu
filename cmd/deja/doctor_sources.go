@@ -181,10 +181,7 @@ func collectDoctorSources(dir string) []doctorSourceRow {
 		return 0, ""
 	}
 	antigravityRoots := sources.AntigravityRoots()
-	antigravityLocation := strings.Join(antigravityRoots, string(os.PathListSeparator))
-	if antigravityLocation == "" {
-		antigravityLocation = filepath.Join(sources.Home(), ".gemini", "antigravity*")
-	}
+	antigravityLocation := doctorAntigravityLocation()
 	items := []struct {
 		name, location string
 		roots          []string
@@ -282,7 +279,8 @@ func collectDoctorSources(dir string) []doctorSourceRow {
 			read := presentFiles(allFiles...)
 			size := filesSize(read)
 			location := it.location
-			if where := commonDir(read); where != "" {
+			// Keep doctorAntigravityLocation's summary; commonDir collapses ~/.gemini and Orca roots to $HOME.
+			if where := commonDir(read); where != "" && it.name != "antigravity" {
 				location = where
 			}
 			var raw []model.Session
