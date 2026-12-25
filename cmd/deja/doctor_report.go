@@ -39,6 +39,29 @@ type doctorStoreCheck struct {
 	parse func(string) ([]model.Session, error)
 }
 
+// doctorStoreProbe walks one store on the doctor runner. The outcome keeps the
+// row and the store's newest transcript mtime together: the index freshness
+// check needs both, and the runner hands rows back in the checks' order.
+type doctorStoreProbe struct{ check doctorStoreCheck }
+
+func (p doctorStoreProbe) Run() doctorStoreOutcome {
+	store, mod := inspectDoctorStore(p.check)
+	return doctorStoreOutcome{store: store, mod: mod}
+}
+
+type doctorStoreOutcome struct {
+	store doctorStore
+	mod   time.Time
+}
+
+func storeProbes(checks []doctorStoreCheck) []doctor.Check[doctorStoreOutcome] {
+	probes := make([]doctor.Check[doctorStoreOutcome], len(checks))
+	for i, check := range checks {
+		probes[i] = doctorStoreProbe{check: check}
+	}
+	return probes
+}
+
 // The report types moved to internal/doctor; these aliases keep every
 // reference and the JSON output in cmd/deja exactly as they were.
 type (
@@ -226,23 +249,15 @@ func collectDoctorReport(lookup doctorVersionLookup, dir string) doctorReport {
 		filesByHarness[c.name] = c.files
 	}
 	neverRead := index.HarnessUnreadCountsFor(dir, filesByHarness)
-	var wg sync.WaitGroup
-	sem := make(chan struct{}, 8)
+	outcomes := doctor.RunOrdered(8, storeProbes(stores))
 	for i, check := range stores {
-		wg.Add(1)
-		go func(i int, check doctorStoreCheck) {
-			defer wg.Done()
-			sem <- struct{}{}
-			defer func() { <-sem }()
-			store, mod := inspectDoctorStore(check)
-			store.IndexedSessions = indexed[check.name]
-			store.Imported = fromElsewhere[check.name]
-			store.NeverRead = neverRead[check.name]
-			report.Stores[i] = store
-			storeMods[i] = mod
-		}(i, check)
+		store, mod := outcomes[i].store, outcomes[i].mod
+		store.IndexedSessions = indexed[check.name]
+		store.Imported = fromElsewhere[check.name]
+		store.NeverRead = neverRead[check.name]
+		report.Stores[i] = store
+		storeMods[i] = mod
 	}
-	wg.Wait()
 	report.Index = inspectDoctorIndex(dir, storeMods)
 	if sharedIndexClientReady(dir, report.Index) {
 		for i := range report.Stores {
