@@ -229,7 +229,8 @@ func (st *replayFoldState) insertCard(item parsedEvent) {
 			card.Status = StatusVerified
 		}
 	}
-	if card.TopicKey != "" && !st.retracted[card.ID] {
+	// Replaying a superseded revision must not replace the active topic.
+	if card.TopicKey != "" && !st.retracted[card.ID] && !st.superseded[card.ID] {
 		mergeCardTopic(st, &card, ev.Status)
 	}
 	st.cards[card.ID] = &card
