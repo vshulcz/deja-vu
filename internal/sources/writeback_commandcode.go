@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/vshulcz/deja-vu/internal/model"
+	"github.com/vshulcz/deja-vu/internal/sources/ingestio"
 )
 
 // Command Code: projects/<slug>/<id>.jsonl, a v3 `session` header with the id
@@ -17,7 +18,7 @@ func init() {
 }
 
 func renderCommandCode(s model.Session, turns []model.Message) (string, []byte, error) {
-	if !commandCodeIsTranscript(s.Path) || strings.TrimSuffix(filepath.Base(s.Path), ".jsonl") != s.ID {
+	if !commandCodeIsTranscript(s.Path) || ingestio.TrimExt(filepath.Base(s.Path), ".jsonl") != s.ID {
 		return "", nil, &WriteBackRefusal{Harness: s.Harness, Reason: "the index has no <id>.jsonl path for this session, which is where Command Code looks"}
 	}
 	header := map[string]any{

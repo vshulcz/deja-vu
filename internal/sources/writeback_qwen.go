@@ -2,9 +2,9 @@ package sources
 
 import (
 	"path/filepath"
-	"strings"
 
 	"github.com/vshulcz/deja-vu/internal/model"
+	"github.com/vshulcz/deja-vu/internal/sources/ingestio"
 )
 
 // Qwen Code: projects/<encoded dir>/chats/<id>.jsonl, one line per turn
@@ -37,7 +37,7 @@ func renderQwenFamily(s model.Session, turns []model.Message, displayName, resum
 	if s.Kind == "subagent" {
 		return "", nil, &WriteBackRefusal{Harness: s.Harness, Reason: "session is a sub-agent run, which " + displayName + " does not reopen on its own"}
 	}
-	if filepath.Base(filepath.Dir(s.Path)) != "chats" || !strings.HasSuffix(s.Path, ".jsonl") || strings.TrimSuffix(filepath.Base(s.Path), ".jsonl") != s.ID {
+	if filepath.Base(filepath.Dir(s.Path)) != "chats" || !ingestio.HasExt(s.Path, ".jsonl") || ingestio.TrimExt(filepath.Base(s.Path), ".jsonl") != s.ID {
 		return "", nil, &WriteBackRefusal{Harness: s.Harness, Reason: "the index has no chats/<id>.jsonl path for this session, which is where `" + resumeCmd + "` looks"}
 	}
 	cwd, _ := sessionDir(s.Path)

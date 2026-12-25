@@ -4,9 +4,9 @@ import (
 	"bytes"
 	"encoding/json"
 	"path/filepath"
-	"strings"
 
 	"github.com/vshulcz/deja-vu/internal/model"
+	"github.com/vshulcz/deja-vu/internal/sources/ingestio"
 )
 
 // CodeWhale: sessions/<id>.json, one JSON document holding the metadata and
@@ -20,7 +20,7 @@ func init() {
 
 func renderCodeWhale(s model.Session, turns []model.Message) (string, []byte, error) {
 	base := filepath.Base(s.Path)
-	if filepath.Ext(base) != ".json" || codeWhaleSidecars[base] || strings.TrimSuffix(base, ".json") != s.ID {
+	if !ingestio.HasExt(base, ".json") || codeWhaleSidecars[base] || ingestio.TrimExt(base, ".json") != s.ID {
 		return "", nil, &WriteBackRefusal{Harness: s.Harness, Reason: "the index has no sessions/<id>.json path for this session, which is where CodeWhale looks"}
 	}
 	messages := make([]any, 0, len(turns))

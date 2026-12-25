@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/vshulcz/deja-vu/internal/model"
+	"github.com/vshulcz/deja-vu/internal/sources/ingestio"
 )
 
 // kiro-cli writes two file layouts, and both are written back:
@@ -33,7 +34,7 @@ func init() {
 }
 
 func renderKiro(s model.Session, turns []model.Message) (string, []byte, error) {
-	if s.Path == KiroDB() || !strings.HasSuffix(s.Path, ".jsonl") {
+	if s.Path == KiroDB() || !ingestio.HasExt(s.Path, ".jsonl") {
 		return "", nil, &WriteBackRefusal{Harness: s.Harness, Reason: "kiro-cli keeps this conversation in its SQLite store (data.sqlite3), as a row of the model's full request state the index does not hold"}
 	}
 	turns = kiroAlternating(turns)
@@ -58,7 +59,7 @@ func renderKiro(s model.Session, turns []model.Message) (string, []byte, error) 
 			lines = append(lines, map[string]any{"id": writeBackUUID(s.ID, i), "timestamp": writeBackStamp(m.Time), "payload": payload})
 		}
 	default:
-		if filepath.Base(s.Path) != s.ID+".jsonl" || filepath.Base(filepath.Dir(s.Path)) != "cli" {
+		if !ingestio.HasExt(filepath.Base(s.Path), ".jsonl") || ingestio.TrimExt(filepath.Base(s.Path), ".jsonl") != s.ID || filepath.Base(filepath.Dir(s.Path)) != "cli" {
 			return "", nil, &WriteBackRefusal{Harness: s.Harness, Reason: "the index has no cli/<id>.jsonl path for this session, which is where kiro-cli looks"}
 		}
 		for i, m := range turns {
@@ -128,7 +129,7 @@ func kiroHeaderSidecar(s model.Session, turns []model.Message, f WriteBackFile) 
 			"lastModifiedAt":   writeBackStamp(end),
 		}
 	} else {
-		side = strings.TrimSuffix(path, ".jsonl") + ".json"
+		side = ingestio.TrimExt(path, ".jsonl") + ".json"
 		// The header kiro-cli 2.22.0 writes for a new session.
 		doc = map[string]any{
 			"session_id": s.ID,

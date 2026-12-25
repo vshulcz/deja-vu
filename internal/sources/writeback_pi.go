@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/vshulcz/deja-vu/internal/model"
+	"github.com/vshulcz/deja-vu/internal/sources/ingestio"
 )
 
 // pi and the agents built on its session format (omp, gjc, Kimchi, Senpi)
@@ -32,7 +33,7 @@ func renderPiShaped(s model.Session, turns []model.Message) (string, []byte, err
 	if s.Kind == "subagent" {
 		return "", nil, &WriteBackRefusal{Harness: s.Harness, Reason: "session is a sub-agent run, which " + s.Harness + " does not reopen on its own"}
 	}
-	if !strings.HasSuffix(s.Path, ".jsonl") {
+	if !ingestio.HasExt(s.Path, ".jsonl") {
 		return "", nil, &WriteBackRefusal{Harness: s.Harness, Reason: "the index has no .jsonl path for this session, which is where " + s.Harness + " keeps one"}
 	}
 	start := turns[0].Time

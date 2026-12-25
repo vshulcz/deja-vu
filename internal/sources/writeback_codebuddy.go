@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/vshulcz/deja-vu/internal/model"
+	"github.com/vshulcz/deja-vu/internal/sources/ingestio"
 )
 
 // CodeBuddy Code: <config>/projects/<folder>/<id>.jsonl, one Responses-style
@@ -29,7 +30,7 @@ func renderCodeBuddy(s model.Session, turns []model.Message) (string, []byte, er
 		}
 		return "", nil, &WriteBackRefusal{Harness: s.Harness, Reason: "the index holds a CodeBuddy IDE 4.x conversation, which `codebuddy -r` cannot open — opening it in CodeBuddy IDE 5.x converts it to a transcript deja can write back"}
 	}
-	if s.Kind == "subagent" || !strings.HasSuffix(s.Path, ".jsonl") || strings.TrimSuffix(filepath.Base(s.Path), ".jsonl") != s.ID {
+	if s.Kind == "subagent" || !ingestio.HasExt(s.Path, ".jsonl") || ingestio.TrimExt(filepath.Base(s.Path), ".jsonl") != s.ID {
 		return "", nil, &WriteBackRefusal{Harness: s.Harness, Reason: "the index has no <id>.jsonl path for this session, which is where `codebuddy -r` looks"}
 	}
 	cwd := codeBuddyFolderCWD(filepath.Dir(s.Path))
