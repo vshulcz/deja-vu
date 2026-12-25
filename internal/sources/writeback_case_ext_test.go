@@ -103,7 +103,7 @@ func TestWriteBackCaseCodeBuddyUppercaseJSONL(t *testing.T) {
 	if err != nil || len(back) != 1 {
 		t.Fatalf("parse: %v, %d sessions", err, len(back))
 	}
-	var got []string
+	got := make([]string, 0, len(back[0].Messages))
 	for _, m := range back[0].Messages {
 		got = append(got, m.Role+":"+m.Text)
 	}
