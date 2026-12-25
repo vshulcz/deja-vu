@@ -257,12 +257,21 @@ def _is_exec(path):
     return os.path.isfile(path) and os.access(path, os.X_OK)
 
 
+def _absolute(path, os_name):
+    # deja is started from the project's directory, where a relative path names another file.
+    mod = ntpath if os_name == "nt" else posixpath
+    return path if mod.isabs(path) else mod.join(os.getcwd(), path)
+
+
 def resolve_deja(env=None, os_name=None, home=None, which=None, is_exec=None):
     """DEJA_BIN, then PATH, then the well-known install paths. None when no deja is found."""
     env = os.environ if env is None else env
     os_name = os_name or os.name
     home = home or os.path.expanduser("~")
-    which = which or shutil.which
+    if which is None:
+        # An env passed in brings its own PATH, and one without PATH finds nothing on it.
+        def which(name):
+            return shutil.which(name) if env is os.environ else shutil.which(name, path=env.get("PATH", ""))
     is_exec = is_exec or _is_exec
     chosen = (env.get("DEJA_BIN") or "").strip()
     if chosen:
@@ -270,10 +279,10 @@ def resolve_deja(env=None, os_name=None, home=None, which=None, is_exec=None):
         is_path = "/" in chosen or (os_name == "nt" and "\\" in chosen)
         found = (chosen if is_exec(chosen) else None) if is_path else which(chosen)
         if found:
-            return found
+            return _absolute(found, os_name)
     found = which("deja")
     if found:
-        return found
+        return _absolute(found, os_name)
     for path in _well_known(env, os_name, home):
         if is_exec(path):
             return path

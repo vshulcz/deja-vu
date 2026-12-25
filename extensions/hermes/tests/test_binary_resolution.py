@@ -105,6 +105,35 @@ class ResolveDejaTest(unittest.TestCase):
             os.chmod(path, 0o755)
             self.assertTrue(self.mod._is_exec(path))
 
+    @unittest.skipIf(os.name == "nt", "makes a POSIX script")
+    def test_real_lookup_uses_the_given_path_only(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = os.path.realpath(tmp)
+            installed = os.path.join(tmp, "deja")
+            Path(installed).write_text("#!/bin/sh\n", encoding="utf-8")
+            os.chmod(installed, 0o755)
+            nowhere = os.path.join(tmp, "home")
+            none = lambda path: False  # noqa: E731
+            with mock.patch.dict(os.environ, {"PATH": ""}):
+                self.assertEqual(self.mod.resolve_deja(env={"PATH": tmp}, home=nowhere, is_exec=none), installed)
+            with mock.patch.dict(os.environ, {"PATH": tmp}):
+                self.assertIsNone(self.mod.resolve_deja(env={}, home=nowhere, is_exec=none))
+                self.assertEqual(self.mod.resolve_deja(home=nowhere, is_exec=none), installed)
+
+    @unittest.skipIf(os.name == "nt", "makes a POSIX script")
+    def test_relative_deja_bin_runs_from_another_directory(self):
+        with tempfile.TemporaryDirectory() as host, tempfile.TemporaryDirectory() as project:
+            os.mkdir(os.path.join(host, "bin"))
+            script = os.path.join(host, "bin", "deja")
+            Path(script).write_text("#!/bin/sh\necho found\n", encoding="utf-8")
+            os.chmod(script, 0o755)
+            self.addCleanup(os.chdir, os.getcwd())
+            os.chdir(host)
+            for env in ({"DEJA_BIN": "./bin/deja"}, {"DEJA_BIN": "", "PATH": "bin"}):
+                with self.subTest(env=env), mock.patch.dict(os.environ, env):
+                    self.assertEqual(self.mod._deja(["recall"], cwd=project), "found")
+            os.chdir(project)
+
 
 class ProviderBinaryTest(unittest.TestCase):
     def setUp(self):
