@@ -173,6 +173,7 @@ func clearFileHookProjMemo() {
 	fileHookProjMemoMu.Lock()
 	clear(fileHookProjMemo)
 	fileHookProjMemoMu.Unlock()
+	clearUntouchedGiveUpMemos()
 }
 
 func fileStatStamp(path string) string {

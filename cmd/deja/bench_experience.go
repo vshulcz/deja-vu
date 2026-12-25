@@ -1552,7 +1552,7 @@ func evaluateMidTurnTrajectoryCases(r *experienceReport, indexDir string, repos 
 
 	zhRate := filepath.Join(repos["zh-gateway"], "pkg", "proxy", "ratelimit.go")
 	check("mt-rg-after-settled",
-		invokeBenchToolAfter(indexDir, repos["zh-gateway"], "bx-mt-3", "Bash", "rg -n allowTokenBucket pkg/proxy/", "pkg/proxy/ratelimit.go:3:func allowTokenBucket() bool { return true }\n", record),
+		invokeBenchToolAfter(indexDir, repos["zh-gateway"], "bx-mt-3", "Bash", "rg -n 令牌桶 pkg/proxy/", "pkg/proxy/ratelimit.go:3:// 令牌桶\n", record),
 		invokeBenchTool(indexDir, repos["zh-gateway"], "bx-mt-3", "Read", map[string]any{"file_path": zhRate}, record),
 		"[experience] settled", "令牌桶",
 	)

@@ -3148,3 +3148,61 @@ func TestProjectExperienceByProjectSinceExcludesOldMetadata(t *testing.T) {
 		t.Fatalf("missing legacy_pool_x item: %+v", items)
 	}
 }
+
+func TestProjectExperienceSkipsAuditBugProseAndMetaCritique(t *testing.T) {
+	t.Setenv("DEJA_POLICY_FILE", filepath.Join(t.TempDir(), "policy.json"))
+	dir := t.TempDir()
+	t0 := time.Date(2026, 11, 20, 10, 0, 0, 0, time.UTC)
+
+	s := model.Session{
+		Harness: "claude",
+		ID:      "exp-audit-meta-001",
+		Project: "acme/webapp",
+		Started: t0,
+		Updated: t0.Add(15 * time.Minute),
+		Touched: []string{"internal/worker/queue.go"},
+		Messages: []model.Message{
+			{Role: "user", Text: "review findings and swap router", Time: t0},
+			{Role: "assistant", Text: "Medium — Failed close commands remove still-open carry in compaction_carry.go.", Time: t0.Add(time.Minute)},
+			{Role: "assistant", Text: "High — stale workers drop in-memory state on timeout.", Time: t0.Add(2 * time.Minute)},
+			{Role: "assistant", Text: "Low — background tasks remove stale_marker on exit.", Time: t0.Add(3 * time.Minute)},
+			{Role: "assistant", Text: "Active constraints refresh: we dropped retry_guard because it repeats prompt.", Time: t0.Add(4 * time.Minute)},
+			{Role: "assistant", Text: "likely target: always use stale_router because it points to wrong files.", Time: t0.Add(5 * time.Minute)},
+			{Role: "assistant", Text: "recall radar: removed bad_widget because it injected unrelated card.", Time: t0.Add(6 * time.Minute)},
+			{Role: "assistant", Text: "We removed legacy_router in favor of chi_router because subrouter middleware panicked.", Time: t0.Add(7 * time.Minute)},
+			{Role: "assistant", Text: "Switched to pgxpool instead of pq_driver because prepared statements deadlocked.", Time: t0.Add(8 * time.Minute)},
+		},
+	}
+
+	writeTestStore(t, dir, s)
+	_ = os.Remove(filepath.Join(dir, experienceSidecarFile))
+	invalidateExperienceMemo(dir)
+
+	items, err := ProjectExperience(dir, []string{"acme/webapp"})
+	if err != nil {
+		t.Fatalf("ProjectExperience: %v", err)
+	}
+	banned := map[string]bool{
+		"still-open":   true,
+		"in-memory":    true,
+		"stale_marker": true,
+		"retry_guard":  true,
+		"stale_router": true,
+		"bad_widget":   true,
+	}
+	var gotLegacy, gotPQ bool
+	for _, it := range items {
+		if banned[it.Subject] {
+			t.Errorf("audit/meta sentence mined as experience item: %+v", it)
+		}
+		if it.Kind == ExperienceAbandoned && it.Subject == "legacy_router" && it.Replacement == "chi_router" {
+			gotLegacy = true
+		}
+		if it.Kind == ExperienceAbandoned && it.Subject == "pq_driver" && it.Replacement == "pgxpool" {
+			gotPQ = true
+		}
+	}
+	if !gotLegacy || !gotPQ {
+		t.Fatalf("expected legacy_router->chi_router and pq_driver->pgxpool, got %+v", items)
+	}
+}
