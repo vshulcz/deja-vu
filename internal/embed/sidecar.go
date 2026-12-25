@@ -701,45 +701,17 @@ func readFile(path string) (Sidecar, error) {
 	// and on windows the file stays open for all of it, which refuses the
 	// publish of the next sidecar over it (#5412).
 	r := &sidecarReader{r: bufio.NewReaderSize(src, 1<<16), rem: fi.Size()}
-	var got [4]byte
-	if _, err = io.ReadFull(r, got[:]); err != nil || got != magic {
-		return Sidecar{}, errors.New("invalid vector sidecar")
-	}
-	var version, dim uint16
-	var count, covered uint64
-	var model, gen string
-	if err = binary.Read(r, binary.LittleEndian, &version); err != nil || version < 1 || version > sidecarVersion {
-		return Sidecar{}, errors.New("unsupported vector sidecar")
-	}
-	if err = binary.Read(r, binary.LittleEndian, &dim); err != nil {
+	h, err := readSidecarHeader(r)
+	if err != nil {
 		return Sidecar{}, err
 	}
-	if model, err = readString(r); err != nil {
-		return Sidecar{}, err
-	}
-	if gen, err = readString(r); err != nil {
-		return Sidecar{}, err
-	}
-	if err = binary.Read(r, binary.LittleEndian, &count); err != nil {
-		return Sidecar{}, err
-	}
-	if err = binary.Read(r, binary.LittleEndian, &covered); err != nil {
-		return Sidecar{}, err
-	}
-	if covered > uint64(math.MaxInt) {
-		return Sidecar{}, errors.New("invalid vector sidecar covered count")
-	}
-	var vecCount int
-	if vecCount, err = sidecarVectorCount(count, version, dim, r.rem); err != nil {
-		return Sidecar{}, err
-	}
-	out := Sidecar{Model: model, Generation: gen, Dim: int(dim), Covered: int(covered), Vectors: make([]Vector, vecCount), Version: version}
+	out := Sidecar{Model: h.Model, Generation: h.Generation, Dim: h.Dim, Covered: h.Covered, Vectors: make([]Vector, h.Count), Version: h.Version}
 	vecBytes := int64(out.Dim) * 4
 	for i := range out.Vectors {
 		if err = binary.Read(r, binary.LittleEndian, &out.Vectors[i].Offset); err != nil {
 			return Sidecar{}, err
 		}
-		if version >= 2 {
+		if h.Version >= 2 {
 			if err = binary.Read(r, binary.LittleEndian, &out.Vectors[i].Ident); err != nil {
 				return Sidecar{}, err
 			}

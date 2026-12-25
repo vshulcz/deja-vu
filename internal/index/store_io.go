@@ -68,6 +68,62 @@ func ReadRecords(dir string) ([]OffsetRecord, error) {
 	}
 }
 
+// VisibleRecordCount counts visible records in the log without decoding record
+// payloads when recoffsets.bin is available.
+func VisibleRecordCount(dir string) (int, error) {
+	f, t, err := openRecordLog(dir)
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = f.Close() }()
+	vis, err := readVisibleManifest(dir)
+	if err != nil {
+		return 0, err
+	}
+	keepKey, empty := keyVisibilityFilter(dir, vis)
+	if empty {
+		return 0, nil
+	}
+	if ro, oerr := readRecordOffsetsWithTailFor(dir, f, t, nil); oerr == nil {
+		total := 0
+		hasDead := len(t.dead) > 0
+		for key, offs := range ro.byKey {
+			if key == "" || (keepKey != nil && !keepKey(key)) {
+				continue
+			}
+			if !hasDead {
+				total += len(offs)
+				continue
+			}
+			for _, off := range offs {
+				if !t.isDead(off) {
+					total++
+				}
+			}
+		}
+		return total, nil
+	}
+	atomic.AddInt64(&recordLogScans, 1)
+	total := 0
+	w := newLogWalk(f, t, 0)
+	for {
+		_, payload, werr := w.next()
+		if errors.Is(werr, io.EOF) {
+			return total, nil
+		}
+		if werr != nil {
+			return 0, werr
+		}
+		r, derr := decodeRecord(payload, t)
+		if derr != nil {
+			return 0, derr
+		}
+		if r.Key != "" && (keepKey == nil || keepKey(r.Key)) {
+			total++
+		}
+	}
+}
+
 // keyVisibilityFilter returns a session-key predicate for vis and whether the
 // entire manifest is tombstoned. A nil keep with empty=false accepts all keys.
 func keyVisibilityFilter(dir string, vis Manifest) (keep func(string) bool, empty bool) {
