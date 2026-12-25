@@ -124,12 +124,16 @@ func reversalCandidatesForText(text string) []reversalCandidate {
 	return cands
 }
 
-func untouchedGiveUpTurns(dir string) []untouchedGiveUpTurnEntry {
+func untouchedGiveUpTurns(dir, path string, names []string, pol policy.Policy) []untouchedGiveUpTurnEntry {
 	if dir == "" {
 		return nil
 	}
+	scope := slices.Clone(names)
+	slices.Sort(scope)
 	policyPath := policy.Path()
 	key := dir + "\x00" +
+		path + "\x00" +
+		strings.Join(scope, "\x00") + "\x00" +
 		fileStatStamp(filepath.Join(dir, "manifest.gob")) + "\x00" +
 		fileStatStamp(filepath.Join(dir, "records.bin")) + "\x00" +
 		notesCacheStamp() + "\x00" +
@@ -162,6 +166,12 @@ func untouchedGiveUpTurns(dir string) []untouchedGiveUpTurnEntry {
 	metaByKey := make(map[string]index.SessionMeta, len(untouched))
 	metaAt := make(map[string]time.Time, len(untouched))
 	for _, meta := range untouched {
+		// The caller only accepts entries whose project and path are in this
+		// edit's scope, so drop everything else before GiveUpRecordsForKeys
+		// reads the records of every key it is given (#6929).
+		if !fileMetaInScope(meta, path, names) || !pol.Allows(policy.ActivationAuto, meta.Project) {
+			continue
+		}
 		if state, _, _, ok := r.resolve(metaSession(meta)); ok && state == model.LifecycleAccepted {
 			continue
 		}
@@ -595,7 +605,7 @@ func fileReversalLineForWithTime(
 		if !pathMatch.canMatch() && len(distinctiveFileSyms) == 0 && len(distinctiveEditSyms) == 0 {
 			return "", time.Time{}
 		}
-		entries := untouchedGiveUpTurns(dir)
+		entries := untouchedGiveUpTurns(dir, path, names, pol)
 		if len(entries) == 0 {
 			return "", time.Time{}
 		}
