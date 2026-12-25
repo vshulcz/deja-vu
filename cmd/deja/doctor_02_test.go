@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"github.com/vshulcz/deja-vu/internal/doctor"
 	"github.com/vshulcz/deja-vu/internal/embed"
 	"github.com/vshulcz/deja-vu/internal/index"
 	"github.com/vshulcz/deja-vu/internal/model"
@@ -1497,16 +1498,16 @@ func TestClientOffReadersStayOnWhenUnsure(t *testing.T) {
 	if _, items, _ := yamlLookup("plugins:\n  enabled:\n  - spotify\n  - deja\n", "plugins", "enabled"); !anyDeja(items) {
 		t.Errorf("items at the key's own indent: %q", items)
 	}
-	if !geminiExtensionEnabled([]string{"!/elsewhere/*"}, "/work/app") {
+	if !doctor.GeminiExtensionEnabled([]string{"!/elsewhere/*"}, "/work/app") {
 		t.Error("a rule for another directory turned the extension off")
 	}
-	if geminiExtensionEnabled([]string{"!/work/*"}, "/work/app") {
+	if doctor.GeminiExtensionEnabled([]string{"!/work/*"}, "/work/app") {
 		t.Error("a subdirectory rule did not reach /work/app")
 	}
-	if !geminiExtensionEnabled([]string{"!/work/*", "/work/app/"}, "/work/app") {
+	if !doctor.GeminiExtensionEnabled([]string{"!/work/*", "/work/app/"}, "/work/app") {
 		t.Error("the later rule did not win")
 	}
-	if got := piExtensionExcluded([]string{"!*", "+extensions/deja.ts"}, "/home/x/.pi/agent"); got != "" {
+	if got := doctor.PiExtensionExcluded([]string{"!*", "+extensions/deja.ts"}, "/home/x/.pi/agent"); got != "" {
 		t.Errorf("a force-include lost to a glob exclude: %q", got)
 	}
 	if !dshRowDisabled("- insert:\n    - id: mcp-deja\n      disabled: true\n    - id: deja-auto\n", "mcp-deja") ||
@@ -1907,7 +1908,7 @@ func codexTrustPin(hooks, event string) string {
 // would not otherwise check (#4509).
 func TestOffSwitchFixturesHoldAWindowsPath(t *testing.T) {
 	dir := `C:\Users\x\app`
-	if geminiExtensionEnabled([]string{"!" + geminiWorkspaceRule(dir) + "*"}, dir+`\pkg`) {
+	if doctor.GeminiExtensionEnabled([]string{"!" + geminiWorkspaceRule(dir) + "*"}, dir+`\pkg`) {
 		t.Errorf("gemini's own rule for %s did not reach a subdirectory: %q", dir, geminiWorkspaceRule(dir))
 	}
 	hooks := `C:\Users\x\.codex\hooks.json`

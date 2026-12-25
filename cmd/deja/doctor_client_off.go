@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/vshulcz/deja-vu/internal/doctor"
 	"github.com/vshulcz/deja-vu/internal/sources"
 )
 
@@ -102,7 +103,7 @@ func clientMCPDenied(name string) string {
 		}
 		last, off := "", false
 		for _, kv := range jsonObjectInOrder(b, "tools") {
-			if v, ok := kv.value.(bool); ok && serverPatternMatch(kv.key, "deja_deja") {
+			if v, ok := kv.value.(bool); ok && doctor.ServerPatternMatch(kv.key, "deja_deja") {
 				last, off = kv.key, !v
 			}
 		}
@@ -155,7 +156,7 @@ func geminiFamilyMCPDenied(name string) string {
 	// everything when the allow list is empty.
 	listed := func(v any) bool {
 		for _, s := range jsonStrings(v) {
-			if s == "deja" || qwenShaped && serverPatternMatch(s, "deja") {
+			if s == "deja" || qwenShaped && doctor.ServerPatternMatch(s, "deja") {
 				return true
 			}
 		}
@@ -227,7 +228,7 @@ func clientHooksOff(name string) string {
 			dir = sources.SenpiConfigDir()
 		}
 		p := filepath.Join(dir, "settings.json")
-		if s := piExtensionExcluded(jsonStrings(jsonAt(readJSONConfig(p), "extensions")), dir); s != "" {
+		if s := doctor.PiExtensionExcluded(jsonStrings(jsonAt(readJSONConfig(p), "extensions")), dir); s != "" {
 			return pluginOffNote(name, "`"+s+"` in `extensions`", p)
 		}
 	case "omp", "gjc":
@@ -281,7 +282,7 @@ func clientHooksOffGemini(name string) string {
 		if resolved, err := filepath.EvalSymlinks(cwd); err == nil {
 			cwd = resolved
 		}
-		if geminiExtensionEnabled(jsonStrings(jsonAt(readJSONConfig(p), "deja", "overrides")), cwd) {
+		if doctor.GeminiExtensionEnabled(jsonStrings(jsonAt(readJSONConfig(p), "deja", "overrides")), cwd) {
 			return ""
 		}
 		return pluginOffNote(name, "deja's extension is disabled for this directory", p)
@@ -487,84 +488,4 @@ var cursorSlugRun = regexp.MustCompile(`[^A-Za-z0-9]+`)
 
 func cursorProjectSlug(dir string) string {
 	return strings.Trim(cursorSlugRun.ReplaceAllString(dir, "-"), "-")
-}
-
-// geminiExtensionEnabled applies gemini's override rules to dir: `!` disables,
-// a trailing `*` takes the subdirectories too, the last match wins.
-func geminiExtensionEnabled(rules []string, dir string) bool {
-	slashed := func(s string) string {
-		s = strings.ReplaceAll(s, `\`, "/")
-		if !strings.HasPrefix(s, "/") {
-			s = "/" + s
-		}
-		if !strings.HasSuffix(s, "/") {
-			s += "/"
-		}
-		return s
-	}
-	at := slashed(dir)
-	enabled := true
-	for _, rule := range rules {
-		base, off := strings.CutPrefix(rule, "!")
-		base, subdirs := strings.CutSuffix(base, "*")
-		if subdirs && strings.HasPrefix(at, base) || !subdirs && at == base {
-			enabled = !off
-		}
-	}
-	return enabled
-}
-
-// piExtensionExcluded is the entry in pi's `extensions` setting that turns
-// deja's extension off, and "" when none does: `-path` excludes exactly and
-// wins over everything, `+path` brings back what a `!glob` took.
-func piExtensionExcluded(entries []string, dir string) string {
-	rel := "extensions/deja.ts"
-	abs := filepath.Join(dir, "extensions", "deja.ts")
-	exact := func(s string) bool {
-		s = strings.TrimPrefix(s, "./")
-		return s == rel || filepath.Clean(s) == abs
-	}
-	glob := func(s string) bool {
-		for _, p := range []string{rel, filepath.ToSlash(abs), "deja.ts"} {
-			if ok, _ := path.Match(strings.TrimPrefix(s, "./"), p); ok {
-				return true
-			}
-		}
-		return false
-	}
-	off, forced := "", false
-	for _, e := range entries {
-		switch {
-		case strings.HasPrefix(e, "-") && exact(e[1:]):
-			return e
-		case strings.HasPrefix(e, "+") && exact(e[1:]):
-			forced = true
-		case strings.HasPrefix(e, "!") && glob(e[1:]):
-			off = e
-		}
-	}
-	if forced {
-		return ""
-	}
-	return off
-}
-
-// serverPatternMatch is qwen's matchesServerPattern and opencode's
-// Wildcard.match: `*` any run, `?` one character, everything else literal.
-func serverPatternMatch(pattern, name string) bool {
-	if pattern == "" {
-		return name == ""
-	}
-	switch pattern[0] {
-	case '*':
-		for i := 0; i <= len(name); i++ {
-			if serverPatternMatch(pattern[1:], name[i:]) {
-				return true
-			}
-		}
-		return false
-	case '?':
-		return name != "" && serverPatternMatch(pattern[1:], name[1:])
-	}
-	return name != "" && name[0] == pattern[0] && serverPatternMatch(pattern[1:], name[1:])
 }
