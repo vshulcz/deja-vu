@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/vshulcz/deja-vu/internal/doctor"
 	"github.com/vshulcz/deja-vu/internal/sources"
 )
 
@@ -489,82 +490,14 @@ func cursorProjectSlug(dir string) string {
 	return strings.Trim(cursorSlugRun.ReplaceAllString(dir, "-"), "-")
 }
 
-// geminiExtensionEnabled applies gemini's override rules to dir: `!` disables,
-// a trailing `*` takes the subdirectories too, the last match wins.
 func geminiExtensionEnabled(rules []string, dir string) bool {
-	slashed := func(s string) string {
-		s = strings.ReplaceAll(s, `\`, "/")
-		if !strings.HasPrefix(s, "/") {
-			s = "/" + s
-		}
-		if !strings.HasSuffix(s, "/") {
-			s += "/"
-		}
-		return s
-	}
-	at := slashed(dir)
-	enabled := true
-	for _, rule := range rules {
-		base, off := strings.CutPrefix(rule, "!")
-		base, subdirs := strings.CutSuffix(base, "*")
-		if subdirs && strings.HasPrefix(at, base) || !subdirs && at == base {
-			enabled = !off
-		}
-	}
-	return enabled
+	return doctor.GeminiExtensionEnabled(rules, dir)
 }
 
-// piExtensionExcluded is the entry in pi's `extensions` setting that turns
-// deja's extension off, and "" when none does: `-path` excludes exactly and
-// wins over everything, `+path` brings back what a `!glob` took.
 func piExtensionExcluded(entries []string, dir string) string {
-	rel := "extensions/deja.ts"
-	abs := filepath.Join(dir, "extensions", "deja.ts")
-	exact := func(s string) bool {
-		s = strings.TrimPrefix(s, "./")
-		return s == rel || filepath.Clean(s) == abs
-	}
-	glob := func(s string) bool {
-		for _, p := range []string{rel, filepath.ToSlash(abs), "deja.ts"} {
-			if ok, _ := path.Match(strings.TrimPrefix(s, "./"), p); ok {
-				return true
-			}
-		}
-		return false
-	}
-	off, forced := "", false
-	for _, e := range entries {
-		switch {
-		case strings.HasPrefix(e, "-") && exact(e[1:]):
-			return e
-		case strings.HasPrefix(e, "+") && exact(e[1:]):
-			forced = true
-		case strings.HasPrefix(e, "!") && glob(e[1:]):
-			off = e
-		}
-	}
-	if forced {
-		return ""
-	}
-	return off
+	return doctor.PiExtensionExcluded(entries, dir)
 }
 
-// serverPatternMatch is qwen's matchesServerPattern and opencode's
-// Wildcard.match: `*` any run, `?` one character, everything else literal.
 func serverPatternMatch(pattern, name string) bool {
-	if pattern == "" {
-		return name == ""
-	}
-	switch pattern[0] {
-	case '*':
-		for i := 0; i <= len(name); i++ {
-			if serverPatternMatch(pattern[1:], name[i:]) {
-				return true
-			}
-		}
-		return false
-	case '?':
-		return name != "" && serverPatternMatch(pattern[1:], name[1:])
-	}
-	return name != "" && name[0] == pattern[0] && serverPatternMatch(pattern[1:], name[1:])
+	return doctor.ServerPatternMatch(pattern, name)
 }

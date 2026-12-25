@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"slices"
 	"strings"
+
+	"github.com/vshulcz/deja-vu/internal/doctor"
 )
 
 type jsonKeyValue struct {
@@ -202,111 +204,16 @@ func yamlLookup(text string, keys ...string) (scalar string, items []string, fou
 	return scalar, items, found
 }
 
-// yamlOpenQuote is the quote a value starts and does not close on its line,
-// 0 when it closes or is not quoted.
 func yamlOpenQuote(v string) byte {
-	if v == "" || v[0] != '"' && v[0] != '\'' {
-		return 0
-	}
-	if yamlQuoteEnd(v[1:], v[0]) >= 0 {
-		return 0
-	}
-	return v[0]
+	return doctor.YAMLOpenQuote(v)
 }
 
-// yamlQuoteEnd is the index of the quote that closes a scalar in s, or -1: a
-// `"` not escaped by a backslash, a `'` not doubled.
 func yamlQuoteEnd(s string, quote byte) int {
-	for i := 0; i < len(s); i++ {
-		switch {
-		case quote == '"' && s[i] == '\\':
-			i++
-		case s[i] == quote && quote == '\'' && i+1 < len(s) && s[i+1] == '\'':
-			i++
-		case s[i] == quote:
-			return i
-		}
-	}
-	return -1
+	return doctor.YAMLQuoteEnd(s, quote)
 }
 
-// tomlCodeLines is text's lines with those inside a multi-line string
-// blanked, so a line of a string never reads as a key or a table. The scan is
-// per character: a triple quote inside a one-line string or a literal, or an
-// escaped quote in a basic multi-line string, opens nothing. Counting
-// delimiters per line took any of them for an opening, blanked the file from
-// there on, and install could no longer see deja's own table (#5158).
 func tomlCodeLines(text string) []string {
-	lines := strings.Split(text, "\n")
-	open := ""
-	for i, line := range lines {
-		was := open
-		open = tomlStringOpenAfter(line, open)
-		if was != "" {
-			lines[i] = ""
-		}
-	}
-	return lines
-}
-
-// tomlStringOpenAfter says which multi-line delimiter is still open at the end
-// of line, given the one open at its start.
-func tomlStringOpenAfter(line, open string) string {
-	for i := 0; i < len(line); {
-		switch {
-		case open == `"""`:
-			if line[i] == '\\' {
-				i += 2
-				continue
-			}
-			if strings.HasPrefix(line[i:], `"""`) {
-				// Up to two more quotes may end the string's content.
-				i += 3
-				for i < len(line) && line[i] == '"' {
-					i++
-				}
-				open = ""
-				continue
-			}
-			i++
-		case open == "'''":
-			j := strings.Index(line[i:], "'''")
-			if j < 0 {
-				return open
-			}
-			i += j + 3
-			for i < len(line) && line[i] == '\'' {
-				i++
-			}
-			open = ""
-		case strings.HasPrefix(line[i:], `"""`):
-			open = `"""`
-			i += 3
-		case strings.HasPrefix(line[i:], "'''"):
-			open = "'''"
-			i += 3
-		case line[i] == '#':
-			return ""
-		case line[i] == '"':
-			i++
-			for i < len(line) && line[i] != '"' {
-				if line[i] == '\\' {
-					i++
-				}
-				i++
-			}
-			i++
-		case line[i] == '\'':
-			j := strings.IndexByte(line[i+1:], '\'')
-			if j < 0 {
-				return ""
-			}
-			i += j + 2
-		default:
-			i++
-		}
-	}
-	return open
+	return doctor.TOMLCodeLines(text)
 }
 
 // dshRowDisabled reports whether dsh ends up with `disabled: true` on the row
