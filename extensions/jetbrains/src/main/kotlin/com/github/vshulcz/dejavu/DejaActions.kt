@@ -15,7 +15,23 @@ import com.intellij.openapi.ui.Messages
 import com.intellij.openapi.ui.popup.JBPopupFactory
 import com.intellij.testFramework.LightVirtualFile
 import java.awt.datatransfer.StringSelection
-import java.io.File
+import java.nio.file.Path
+
+internal fun showArgs(id: String, harness: String): List<String> = buildList {
+    add("show")
+    add(id)
+    if (harness.isNotEmpty() && harness != "agent") {
+        add("--harness")
+        add(harness)
+    }
+}
+
+internal fun relativeBlamePath(base: Path, file: Path): String? {
+    val root = base.toAbsolutePath().normalize()
+    val target = file.toAbsolutePath().normalize()
+    if (!target.startsWith(root) || target == root) return null
+    return root.relativize(target).joinToString("/")
+}
 
 object DejaUi {
     fun notify(project: Project?, content: String, type: NotificationType = NotificationType.INFORMATION) {
@@ -47,18 +63,10 @@ object DejaUi {
 
     fun openSession(project: Project, item: DejaSessionItem) {
         ApplicationManager.getApplication().executeOnPooledThread {
-            val args = buildList {
-                add("show")
-                add(item.id)
-                if (item.harness.isNotEmpty() && item.harness != "agent") {
-                    add("--harness")
-                    add(item.harness)
-                }
-                add("--json")
-            }
-            val res = DejaCli.run(project, args)
+            val args = showArgs(item.id, item.harness)
+            val res = DejaCli.run(project, args + "--json")
             if (res == null || res.exitCode != 0 || res.stdout.isBlank()) {
-                val plain = DejaCli.run(project, listOf("show", item.id))
+                val plain = DejaCli.run(project, args)
                 val body = plain?.stdout?.takeIf { it.isNotBlank() } ?: res?.stderr ?: "No transcript available."
                 openMarkdownTab(project, "deja-${item.shortId}.md", DejaCli.stripAnsi(body))
                 return@executeOnPooledThread
@@ -103,7 +111,7 @@ class DejaSearchAction : DumbAwareAction() {
         if (!DejaUi.ensureBinaryOrNotify(project)) return
         val query = Messages.showInputDialog(
             project,
-            "Search local sessions across 50 AI coding agents:",
+            "Search local sessions across AI coding agents:",
             "deja-vu: Search AI Sessions",
             null,
         )?.trim() ?: return
@@ -151,13 +159,9 @@ class DejaBlameLineAction : DumbAwareAction() {
         if (!DejaUi.ensureBinaryOrNotify(project)) return
 
         val line = editor.caretModel.logicalPosition.line + 1
-        val baseDir = project.basePath?.let { File(it) }
-        val fileIo = runCatching { vFile.toNioPath().toFile() }.getOrElse { File(vFile.path) }
-        val relPath = if (baseDir != null && fileIo.absolutePath.startsWith(baseDir.absolutePath + File.separator)) {
-            fileIo.relativeTo(baseDir).invariantSeparatorsPath
-        } else {
-            vFile.path
-        }
+        val relPath = project.basePath?.let { base ->
+            runCatching { relativeBlamePath(Path.of(base), vFile.toNioPath()) }.getOrNull()
+        } ?: vFile.path
         val targetWithLine = "$relPath:$line"
 
         ApplicationManager.getApplication().executeOnPooledThread {
