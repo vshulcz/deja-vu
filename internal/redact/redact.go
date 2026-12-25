@@ -48,7 +48,11 @@ var (
 	// only English: a Russian speaker writes "пароль: …" or "токен: …" and the
 	// secret sat in the clear because every pattern here was English-only. The
 	// value class and length floor are the same, so the looseness is unchanged.
-	genericKVRE = regexp.MustCompile(`(?i)\b([\w.-]{0,64}?(?:api[_-]?key|secret|token|passwd|password|authorization))(\\*['"]?\s*[:=]\s*)(\\*['"]?)(` + kvValue + `)(\\*['"]?)`)
+	//
+	// Of the names that end in "key", only the ones whose value is always a
+	// secret are here: Flask's `secret_key`, Rails' `secret_key_base`,
+	// `encryptionKey`. envKeyRE below says why any `_key` would be too many.
+	genericKVRE = regexp.MustCompile(`(?i)\b([\w.-]{0,64}?(?:(?:api|secret|encryption|signing)[_-]?key|secret[_-]?key[_-]?base|secret|token|passwd|password|passphrase|authorization))(\\*['"]?\s*[:=]\s*)(\\*['"]?)(` + kvValue + `)(\\*['"]?)`)
 	// An environment variable holding a credential does not have to say "api" or
 	// "token" in its name: DEJA_EMBED_KEY, GROQ_KEY, VOYAGE_KEY all end in plain
 	// _KEY, which genericKVRE never matched, so an opaque value — one with no
@@ -101,12 +105,12 @@ var (
 	//
 	// The quotes are what make it safe to be this loose: "password
 	// authentication failed" has no quoted value and matches nothing.
-	quotedSecretRE = regexp.MustCompile(`(?i)\b(password|passwd|pwd|secret|token|api[\s_-]?key)(\s+(?:is\s+|was\s+|for\s+)?)(\\*["'` + "`" + `])([^"'` + "`" + `\n]{6,80})(\\*["'` + "`" + `])`)
+	quotedSecretRE = regexp.MustCompile(`(?i)\b(password|passwd|pwd|passphrase|secret|token|api[\s_-]?key)(\s+(?:is\s+|was\s+|for\s+)?)(\\*["'` + "`" + `])([^"'` + "`" + `\n]{6,80})(\\*["'` + "`" + `])`)
 	// The same names in the shape a header or a config line is written in, for
 	// a value too short for genericKVRE's class: `x-api-key: "s3cretvalue"`
 	// went through in the clear, because the prose rule wants whitespace after
 	// the name and the KV rule wants sixteen characters of value (#3614).
-	quotedAssignedSecretRE = regexp.MustCompile(`(?i)\b(password|passwd|pwd|secret|token|api[\s_-]?key)(\\*['"]?\s*[:=]\s*)(\\*["'` + "`" + `])([^"'` + "`" + `\n]{6,80})(\\*["'` + "`" + `])`)
+	quotedAssignedSecretRE = regexp.MustCompile(`(?i)\b(password|passwd|pwd|passphrase|secret|token|api[\s_-]?key)(\\*['"]?\s*[:=]\s*)(\\*["'` + "`" + `])([^"'` + "`" + `\n]{6,80})(\\*["'` + "`" + `])`)
 	pemPrivateRE           = regexp.MustCompile(`(?s)-----BEGIN [A-Z0-9 ]*PRIVATE KEY[A-Z0-9 ]*-----.*?-----END [A-Z0-9 ]*PRIVATE KEY[A-Z0-9 ]*-----`)
 	// A key pasted into a transcript is often not pasted whole: the output was
 	// truncated, the session ended, the tail landed in another message. The
@@ -135,8 +139,23 @@ var (
 	// The sk- form reads on past its last long run: `_` is a word character,
 	// so a key whose tail held one stopped at the last `-` before it, and the
 	// rest of the key went through (sk-proj-…-O1pQ…_tail).
-	providerRE = regexp.MustCompile(`\b(gh[opsur]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,}|glpat-[A-Za-z0-9_-]{20,}|(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{16,}|sk-[A-Za-z0-9_-]*[A-Za-z0-9]{20,}[A-Za-z0-9_-]*|gsk_[A-Za-z0-9]{20,}|xai-[A-Za-z0-9]{20,}|hf_[A-Za-z0-9]{20,}|npm_[A-Za-z0-9]{30,}|xox[bpcs]-[A-Za-z0-9-]{10,}|AIza[0-9A-Za-z_-]{30,})\b`)
-	jwtRE      = regexp.MustCompile(`\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{4,}\b`)
+	providerRE = regexp.MustCompile(`\b(gh[opsur]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,}|(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{16,}|sk-[A-Za-z0-9_-]*[A-Za-z0-9]{20,}[A-Za-z0-9_-]*|gsk_[A-Za-z0-9]{20,}|xai-[A-Za-z0-9]{20,}|hf_[A-Za-z0-9]{20,}|npm_[A-Za-z0-9]{30,}|xox[bpcse]-[A-Za-z0-9-]{10,}|AIza[0-9A-Za-z_-]{30,})\b`)
+	// More issuers that open their tokens with a fixed prefix. Most of these
+	// tokens are hex or hold a '.', so the entropy pass does not take them,
+	// even alone on a line. They are held to the length and alphabet the
+	// issuer uses.
+	//
+	// The tokens after the first \b can end in '-', '+', '/' or '='. A closing
+	// \b does not hold after such a byte: it would leave the end of the token
+	// in the text, or all of a token of the minimum length.
+	//
+	// This is a rule of its own because of its size. In providerRE it would
+	// push that one over the limit up to which Go's regexp backtracks, and
+	// text with an sk- key took a third longer.
+	issuerTokenRE = regexp.MustCompile(`\b(?:(?:xapp-[0-9]-[A-Za-z0-9-]{20,}|do[por]_v1_[a-f0-9]{64}|shp(?:at|ca|pa|ss)_[a-fA-F0-9]{32}|sbp_[a-f0-9]{40}|rubygems_[a-f0-9]{48})\b` +
+		`|gl(?:pat|dt|rt|cbt|ptt|ft|soat|imt|agent|oas|ffct)-[A-Za-z0-9_-]{20,}|dckr_[po]at_[A-Za-z0-9_-]{27,}|whsec_[A-Za-z0-9+/_-]{32,}={0,2}` +
+		`|pypi-AgE[A-Za-z0-9_-]{50,}|GOCSPX-[A-Za-z0-9_-]{28,}|ya29\.[A-Za-z0-9._-]{19,}[A-Za-z0-9_-]|hvs\.[A-Za-z0-9_-]{24,}|SG\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43,})`)
+	jwtRE = regexp.MustCompile(`\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{4,}\b`)
 	// A Telegram bot token: the bot's numeric id, a colon, and 35 characters
 	// that open with "A". It has no prefix providerRE could key on, and the
 	// colon in the middle defeats every assignment rule — `BOT_TOKEN=<id>:<…>`
@@ -175,6 +194,19 @@ var (
 	// accepts `-p` as a password: on redis-cli, ftp, and smbclient `-p` is a
 	// port or passive mode, and consuming it prevents matching `-a <secret>`.
 	loginPassRE = regexp.MustCompile(`(?i)\b(?:login\b[^\n]{0,120}?\s(?:-p|-a|--password|--with-token)|(?:redis-cli|ftp|smbclient)\b[^\n]{0,120}?\s(?:-a|--password|--with-token))[ =<]{1,6}['"]?([^\s'"]{3,})`)
+	// openssl and apksigner say where a password comes from and what it is in
+	// one argument: `-passin pass:…`, `--ks-pass pass:…`. The other sources
+	// (`env:`, `file:`, `stdin`) name no secret.
+	passArgRE = regexp.MustCompile(`(?i)(?:^|\s)--?(?:pass(?:in|out)?|ks-pass|key-pass)[ =]\\?['"]?pass:([^\s'"]{3,128})`)
+	// `keytool -storepass …`. `-storepass:env NAME` names a variable.
+	keyStorePassRE = regexp.MustCompile(`(?i)(?:^|\s)-(?:src|dest)?(?:store|key)pass[ =]\\?['"]?([^\s'"]{3,128})`)
+	// Single-letter flags, so the command has to be there: `ssh-keygen -N …`,
+	// `openssl enc -k …`, `unzip -P …`. The flags are case-sensitive, since
+	// `ssh-keygen -p` and `unzip -p` take no value. The gap stops where the
+	// command does, or `openssl version; curl -k https://…` would lose its URL.
+	// A value that starts like a variable, a placeholder, a marker or another
+	// flag is passed over inside the pattern, so the flag after it is reached.
+	commandPassRE = regexp.MustCompile(`\b(?:(?i:ssh-keygen)\b[^\n;|&]{0,200}?\s-[NP]|(?i:openssl)\b[^\n;|&]{0,200}?\s-(?:[kK]|hmac)|(?i:(?:un)?zip)\b[^\n;|&]{0,200}?\s-P) {1,4}\\?['"]?([^\s'"\\$<%{*[-][^\s'"]{2,127})`)
 	// A .netrc line: `machine api.example.com login deploy password hunter2`.
 	// The value follows the key word with no delimiter at all, so every
 	// key-value pattern here missed it, and `password` on its own is the
@@ -225,7 +257,7 @@ var (
 	// An equals sign and not a colon. `password: hunter2` is prose by an older
 	// decision this does not touch (escaped_json_test) — a colon is how a
 	// sentence is written and `=` is how a value is assigned.
-	passwordAssignRE = regexp.MustCompile(`(?i)\b([\w.-]{0,64}?(?:password|passwd|pwd))(\\*['"]?=\s*)(\\*['"]?)([^\s'"&]{3,128})`)
+	passwordAssignRE = regexp.MustCompile(`(?i)\b([\w.-]{0,64}?(?:password|passwd|pwd|passphrase))(\\*['"]?=\s*)(\\*['"]?)([^\s'"&]{3,128})`)
 	// `DB_PASS=…`, the other half of the same family. Its own pattern because
 	// `pass` is a word that lives inside others: the separator before it is
 	// what keeps this out of `bypass=` and `compass=`, and an env var is
@@ -250,7 +282,7 @@ var (
 	// Stops at '[' as well as a newline so a provenance tag (`[claude:id/user]`)
 	// whose truncated id carries `…` is not taken as the value of a key word
 	// earlier on the line.
-	intlValueRE = regexp.MustCompile(`(?i)(?:^|[^\p{L}\p{N}_])(парол[ьяею]|токен[ауы]?|секрет[ауы]?|ключ[аеиуом]?|contraseña|senha|passwort|密码|密碼|パスワード|비밀번호|api[_-]?key|secret|token|passwd|password)([^\p{L}\n:=\[]?[^\n:=\[]{0,32}[:=]\s*)(\\*['"]?)([^\s'"]*[^\x00-\x7f][^\s'"]*)(\\*['"]?)`)
+	intlValueRE = regexp.MustCompile(`(?i)(?:^|[^\p{L}\p{N}_])(парол[ьяею]|токен[ауы]?|секрет[ауы]?|ключ[аеиуом]?|contraseña|senha|passwort|密码|密碼|パスワード|비밀번호|api[_-]?key|secret|token|passwd|password|passphrase)([^\p{L}\n:=\[]?[^\n:=\[]{0,32}[:=]\s*)(\\*['"]?)([^\s'"]*[^\x00-\x7f][^\s'"]*)(\\*['"]?)`)
 	// A credential stated in prose rather than assigned. Every pattern above
 	// wants a delimiter — a colon, an equals sign, a flag — and a person
 	// telling an agent a password does not use one: "also the admin password is
@@ -456,7 +488,7 @@ func isSpaceByte(c byte) bool {
 // The non-English words are here for the same reason they are in genericKVRE:
 // the gate runs first, so a Russian "пароль:" never reached the regex at all.
 var kvHints = []string{
-	"key", "secret", "token", "passw", "authorization",
+	"key", "secret", "token", "passw", "passphrase", "authorization",
 	"пароль", "парол", "токен", "секрет", "ключ",
 	"contraseña", "senha", "mot de passe", "passwort",
 	"密码", "密碼", "パスワード", "비밀번호",
@@ -490,7 +522,15 @@ var kvIntlHints = []string{
 // "gh" is not a substring of "github".
 var providerHints = []string{
 	"ghp_", "gho_", "ghs_", "ghu_", "ghr_", "github_pat_",
-	"glpat-", "sk_", "rk_", "sk-", "gsk_", "xai-", "hf_", "npm_", "xox", "AIza",
+	"sk_", "rk_", "sk-", "gsk_", "xai-", "hf_", "npm_", "xox", "AIza",
+}
+
+// issuerHints are the literal prefixes of issuerTokenRE. hasIssuerHint knows
+// them too.
+var issuerHints = []string{
+	"glpat-", "gldt-", "glrt-", "glcbt-", "glptt-", "glft-", "glsoat-", "glimt-", "glagent-", "gloas-", "glffct-", "xapp-",
+	"dop_v1_", "doo_v1_", "dor_v1_", "shpat_", "shpca_", "shppa_", "shpss_", "sbp_", "rubygems_",
+	"dckr_pat_", "dckr_oat_", "whsec_", "pypi-AgE", "GOCSPX-", "ya29.", "hvs.", "SG.",
 }
 
 func containsAny(s string, hints []string) bool {
@@ -673,11 +713,57 @@ func hasHyphenPrefixAt(s string, k int) bool {
 	}
 	if k >= 4 && s[k-4] == 'x' && s[k-3] == 'o' && s[k-2] == 'x' && (k == 4 || !isRegexpWordByte(s[k-5])) {
 		switch s[k-1] {
-		case 'b', 'p', 'c', 's':
+		case 'b', 'p', 'c', 's', 'e':
 			return true
 		}
 	}
-	return k >= 5 && s[k-5:k] == "glpat" && (k == 5 || !isRegexpWordByte(s[k-6]))
+	return false
+}
+
+// hasIssuerHint reports whether s contains one of issuerHints at a word
+// boundary. Each opens with a word and one of these three bytes.
+func hasIssuerHint(s string) bool {
+	for _, sep := range [...]byte{'_', '-', '.'} {
+		for i := 0; i < len(s); {
+			j := strings.IndexByte(s[i:], sep)
+			if j < 0 {
+				break
+			}
+			if issuerPrefixAt(s, i+j) {
+				return true
+			}
+			i += j + 1
+		}
+	}
+	return false
+}
+
+// issuerPrefixAt reports whether the word that ends at s[k], with what follows
+// it, is the prefix of an issuer.
+func issuerPrefixAt(s string, k int) bool {
+	const longest = len("rubygems")
+	i := k
+	for i > 0 && isRegexpWordByte(s[i-1]) {
+		if i--; k-i > longest {
+			return false
+		}
+	}
+	rest := s[k+1:]
+	switch s[i:k] {
+	case "glpat", "gldt", "glrt", "glcbt", "glptt", "glft", "glsoat", "glimt", "glagent", "gloas", "glffct", "xapp", "GOCSPX":
+		return s[k] == '-'
+	case "pypi":
+		return s[k] == '-' && strings.HasPrefix(rest, "AgE")
+	case "shpat", "shpca", "shppa", "shpss", "sbp", "rubygems", "whsec":
+		return s[k] == '_'
+	case "dop", "doo", "dor":
+		return s[k] == '_' && strings.HasPrefix(rest, "v1_")
+	case "dckr":
+		return s[k] == '_' && (strings.HasPrefix(rest, "pat_") || strings.HasPrefix(rest, "oat_"))
+	case "ya29", "hvs", "SG":
+		return s[k] == '.'
+	}
+	return false
 }
 
 func hasAIzaProviderHint(s string) bool {
@@ -827,7 +913,10 @@ func redactKeyShapes(s, lower string, p *kindPass) string {
 	// either way; this is about being able to tell someone which key leaked
 	// (#536).
 	if hasProviderHint(s) {
-		s = replaceProvider(s, p)
+		s = replaceProvider(s, providerRE, p)
+	}
+	if hasIssuerHint(s) {
+		s = replaceProvider(s, issuerTokenRE, p)
 	}
 	if p.on("telegram-bot-token") && strings.Contains(s, ":A") {
 		s = replaceGroup(s, telegramBotTokenRE, 1, "[redacted:telegram-bot-token]", p, func(m []string) bool {
@@ -845,7 +934,8 @@ func redactKeyShapes(s, lower string, p *kindPass) string {
 	// to 769 on a 4851-message sample (#3491).
 	if p.on("quoted-secret") && strings.ContainsAny(s, "\"'`") &&
 		(strings.Contains(lower, "password") || strings.Contains(lower, "passwd") ||
-			strings.Contains(lower, "pwd") || strings.Contains(lower, "secret") ||
+			strings.Contains(lower, "pwd") || strings.Contains(lower, "passphrase") ||
+			strings.Contains(lower, "secret") ||
 			strings.Contains(lower, "token") || strings.Contains(lower, "api key") ||
 			strings.Contains(lower, "api-key") || strings.Contains(lower, "api_key") ||
 			strings.Contains(lower, "apikey")) {
@@ -926,7 +1016,7 @@ func redactAssignments(s, lower string, p *kindPass) string {
 	// A separate gate, and deliberately the older one: `DATABASE_PASSWORD=x`
 	// has no dash anywhere, so the flag gate above would have silently switched
 	// this pattern off.
-	if strings.Contains(lower, "passw") || strings.Contains(lower, "pwd") {
+	if strings.Contains(lower, "passw") || strings.Contains(lower, "pwd") || strings.Contains(lower, "passphrase") {
 		s = replaceGroup(s, passwordAssignRE, 4, "[redacted:credential]", p, func(m []string) bool {
 			return notASecretValue(m[4]) || isWorkingDirAssignment(m[1], m[4])
 		})
@@ -956,6 +1046,29 @@ func redactAssignments(s, lower string, p *kindPass) string {
 
 type cliFlagSpans struct {
 	sshpass, userPair, mysql, login bool
+	passArg, keyStore, command      bool
+}
+
+// scanPassFlag looks at the flag whose dash is at k, for the rules that need
+// its whole name.
+func (f *cliFlagSpans) scanPassFlag(lower string, k int) {
+	name := lower[k+1 : min(len(lower), k+16)]
+	end := strings.IndexAny(name, " =")
+	if end < 0 {
+		return
+	}
+	switch strings.TrimPrefix(name[:end], "-") {
+	case "pass", "passin", "passout", "ks-pass", "key-pass":
+		f.passArg = f.passArg || strings.Contains(lower[k:min(len(lower), k+24)], "pass:")
+	case "storepass", "keypass", "srcstorepass", "srckeypass", "deststorepass", "destkeypass":
+		f.keyStore = true
+	case "n", "p", "k", "hmac":
+		if !f.command {
+			// Two hundred runes of four bytes, and the command.
+			w := lower[max(0, k-816):k]
+			f.command = strings.Contains(w, "ssh-keygen") || strings.Contains(w, "openssl") || strings.Contains(w, "zip")
+		}
+	}
 }
 
 func isLoginSep(c byte) bool {
@@ -984,6 +1097,9 @@ func scanCLIFlagSpans(lower string) cliFlagSpans {
 		next := lower[k+1]
 		atStartOrSpace := k == 0 || isSpaceByte(lower[k-1])
 		hasSpaceBefore := k > 0 && isSpaceByte(lower[k-1])
+		if atStartOrSpace {
+			flags.scanPassFlag(lower, k)
+		}
 
 		switch next {
 		case 'p':
@@ -1052,6 +1168,22 @@ func redactCLIFlags(s, lower string, p *kindPass) string {
 			s = replaceGroup(s, loginPassRE, 1, "[redacted:command-password]", p, func(m []string) bool {
 				return isLoginPortFlag(m[0], m[1])
 			})
+		}
+		if flags.passArg {
+			s = replaceGroup(s, passArgRE, 1, "[redacted:command-password]", p, func(m []string) bool {
+				return notASecretValue(m[1])
+			})
+		}
+		word := func(m []string) bool { return notASecretValue(m[1]) || proseWordAfterFlag(" ", m[1]) }
+		if flags.keyStore {
+			s = replaceGroup(s, keyStorePassRE, 1, "[redacted:command-password]", p, word)
+		}
+		if flags.command {
+			// Twice: `ssh-keygen -p -P old -N new` holds two, and a match
+			// starts at the command.
+			for range 2 {
+				s = replaceGroup(s, commandPassRE, 1, "[redacted:command-password]", p, word)
+			}
 		}
 	}
 	if p.on("password") && containsAnchored(lower, "passw", 4) &&
@@ -1297,11 +1429,11 @@ func allDigits(s string) bool {
 	return true
 }
 
-func replaceProvider(s string, p *kindPass) string {
-	if f := p.finderFor(providerRE, s); f != nil {
+func replaceProvider(s string, re *regexp.Regexp, p *kindPass) string {
+	if f := p.finderFor(re, s); f != nil {
 		return spliceMatches(s, f.all(p.v), func(v string) string { return providerMask(v, p) })
 	}
-	return providerRE.ReplaceAllStringFunc(s, func(v string) string { return providerMask(v, p) })
+	return re.ReplaceAllStringFunc(s, func(v string) string { return providerMask(v, p) })
 }
 
 func providerMask(v string, p *kindPass) string {
@@ -1323,11 +1455,11 @@ func providerMask(v string, p *kindPass) string {
 		kind = "xai-key"
 	case strings.HasPrefix(v, "hf_"):
 		kind = "huggingface-token"
-	case strings.HasPrefix(v, "glpat-"):
+	case strings.HasPrefix(v, "gl"):
 		kind = "gitlab-token"
 	case strings.HasPrefix(v, "npm_"):
 		kind = "npm-token"
-	case strings.HasPrefix(v, "xoxb-"), strings.HasPrefix(v, "xoxp-"), strings.HasPrefix(v, "xoxc-"), strings.HasPrefix(v, "xoxs-"):
+	case strings.HasPrefix(v, "xox"), strings.HasPrefix(v, "xapp-"):
 		kind = "slack-token"
 	case strings.HasPrefix(v, "AIza"):
 		kind = "google-api-key"

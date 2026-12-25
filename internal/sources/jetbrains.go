@@ -17,6 +17,7 @@ import (
 
 	"github.com/vshulcz/deja-vu/internal/model"
 	"github.com/vshulcz/deja-vu/internal/ospaths"
+	"github.com/vshulcz/deja-vu/internal/sources/ingestio"
 )
 
 // JetBrains AI Assistant keeps its chats in the IDE's config directory, one
@@ -82,14 +83,30 @@ func JetBrainsSessionFiles() []string {
 		if !p.IsDir() {
 			continue
 		}
-		matches, _ := filepath.Glob(filepath.Join(JetBrainsRoot(), p.Name(), "workspace", "*.xml"))
-		out = append(out, keepRegular(matches)...)
+		out = append(out, keepRegular(jetBrainsWorkspaceFiles(filepath.Join(JetBrainsRoot(), p.Name(), "workspace")))...)
+	}
+	return out
+}
+
+// jetBrainsWorkspaceFiles lists the .xml workspace files in dir. It reads the
+// directory rather than globbing "*.xml", which matches the extension
+// case-sensitively and so missed an uppercase .XML.
+func jetBrainsWorkspaceFiles(dir string) []string {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for _, e := range entries {
+		if !e.IsDir() && ingestio.HasExt(e.Name(), ".xml") {
+			out = append(out, filepath.Join(dir, e.Name()))
+		}
 	}
 	return out
 }
 
 func isJetBrainsWorkspace(p string) bool {
-	return filepath.Ext(p) == ".xml" && filepath.Base(filepath.Dir(p)) == "workspace" &&
+	return ingestio.HasExt(p, ".xml") && filepath.Base(filepath.Dir(p)) == "workspace" &&
 		filepath.Dir(filepath.Dir(filepath.Dir(p))) == filepath.Clean(JetBrainsRoot())
 }
 

@@ -951,8 +951,12 @@ func resolveStorePaths() map[string]string {
 		sources.GrokDB():     "grok",
 		sources.ZedDB():      "zed",
 		sources.OmnigentDB(): "omnigent",
-		sources.OrcaDB():     "orca",
 		sources.ZenflowDB():  "zenflow",
+	}
+	for _, db := range sources.OrcaDBPaths() {
+		if db != "" {
+			out[db] = "orca"
+		}
 	}
 	for _, db := range []struct {
 		path    string

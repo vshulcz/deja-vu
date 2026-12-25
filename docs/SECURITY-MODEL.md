@@ -198,7 +198,9 @@ The current patterns cover:
 
 - AWS access key IDs and secret-key assignments;
 - generic credential assignments such as `api_key=`, `token=`, `secret=`,
-  `password=`, and `authorization=`;
+  `password=`, `passphrase=`, and `authorization=`, and the keys whose value is
+  always a secret: `secret_key`, `secret_key_base`, `encryption_key`, and
+  `signing_key`;
 - a secret named and quoted rather than assigned — `password "…"`, `token is
   "…"`, `api-key: "…"` — in every spelling of the name, with or without the
   hyphen, underscore or space, and with a colon or an equals sign as well as
@@ -217,7 +219,9 @@ The current patterns cover:
   Slack, and Google token prefixes;
 - URLs containing `scheme://user:password@host` credentials;
 - a credential handed to a program on its command line: `sshpass -p`,
-  `mysql -pSecret`, `curl -u user:pass`, and the long flags that name what they
+  `mysql -pSecret`, `curl -u user:pass`, `openssl -passin pass:…`, `-k`, `-K`
+  and `-hmac`, `ssh-keygen -N` and `-P`, `zip -P`, `keytool -storepass` and
+  `-keypass`, and the long flags that name what they
   carry — `--password`, `--passphrase`, `--secret`, `--token`, `--api-key`.
   With a space rather than an `=`, a value that reads as an ordinary word is
   left alone, so a sentence about the flag keeps its next word;

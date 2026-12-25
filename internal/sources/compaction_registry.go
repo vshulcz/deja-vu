@@ -1286,7 +1286,7 @@ func compactionPlanOmnigent(_ string, _ bool) compactionSearchPlan {
 }
 
 func compactionPlanOrca(_ string, _ bool) compactionSearchPlan {
-	return compactionSearchPlan{dbs: []string{OrcaDB()}}
+	return compactionSearchPlan{dbs: OrcaDBPaths()}
 }
 
 func compactionPlanZenflow(_ string, _ bool) compactionSearchPlan {

@@ -74,6 +74,8 @@ sections = {
 }
 ```
 
+选择器会按所选智能体区分相同 ID 的会话。可使用 `#{deja:-race}` 按字面搜索标志参数。
+
 在 Neovim 中运行 `:checkhealth deja`，即可验证二进制发现状态与当前生效的选择器后端。
 
 ## 基准评测
@@ -90,4 +92,4 @@ sections = {
 
 [deja-vu](https://github.com/vshulcz/deja-vu) 生态组件。MIT 协议。
 
-<!-- source-sha256: 009b35139a4905f0 -->
+<!-- source-sha256: 1f6e75600ff3c34d -->

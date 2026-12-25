@@ -23,6 +23,7 @@ var knownIndexEntries = []string{
 	"warmup.sentinel",
 	"tombstones",
 	appendPendingFile,
+	tailPendingFile,
 	scrubPendingFile,
 	keepFreshStampFile,
 	"vault.json",
@@ -35,6 +36,7 @@ var coreIndexArtifacts = []string{
 	"sessions.gob",
 	importedFile,
 	appendPendingFile,
+	tailPendingFile,
 	scrubPendingFile,
 }
 

@@ -74,6 +74,8 @@ sections = {
 }
 ```
 
+피커는 선택한 에이전트를 사용해 동일한 ID를 가진 세션을 구분합니다. 플래그를 문자 그대로 검색하려면 `#{deja:-race}`를 사용하세요.
+
 Neovim에서 `:checkhealth deja`를 실행하면 바이너리 탐색과 활성 피커 백엔드를 점검할 수 있습니다.
 
 ## 벤치마크
@@ -90,4 +92,4 @@ Neovim에서 `:checkhealth deja`를 실행하면 바이너리 탐색과 활성 �
 
 [deja-vu](https://github.com/vshulcz/deja-vu)의 일부입니다. MIT.
 
-<!-- source-sha256: 009b35139a4905f0 -->
+<!-- source-sha256: 1f6e75600ff3c34d -->

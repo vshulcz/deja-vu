@@ -12,6 +12,6 @@ func init() {
 	refuseWriteBack("mimo", "MiMo-Code keeps sessions as rows in its own database (mimocode.db), and the index has none of the message and part ids those rows need; deja writes back only transcript files")
 	refuseWriteBack("teleagent", "TeleAgent keeps sessions as rows in its own per-account databases (teleagent.db), and the index has none of the message and part ids those rows need; deja writes back only transcript files")
 	refuseWriteBack("omnigent", "Omnigent keeps conversations as rows in its chat.db; deja writes back only transcript files")
-	refuseWriteBack("orca", "Orca keeps sessions as rows in its agent-session-journal.db; deja writes back only transcript files")
+	refuseWriteBack("orca", "Orca keeps sessions as rows in its agent-session-domain.db (or agent-session-journal.db); deja writes back only transcript files")
 	refuseWriteBack("zenflow", "Zenflow keeps sessions as rows in its db.sqlite; deja writes back only transcript files")
 }

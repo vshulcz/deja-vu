@@ -485,6 +485,7 @@
       "name": "orca",
       "state": "missing",
       "paths": [
+        "<tmp>/home/.config/orca/agent-session-domain.db",
         "<tmp>/home/.config/orca/agent-session-journal.db"
       ],
       "files": 0,

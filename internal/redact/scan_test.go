@@ -127,8 +127,13 @@ func TestScanKindsSkipsDisabledPasses(t *testing.T) {
 func TestHasProviderHintCoversAllPrefixes(t *testing.T) {
 	wantTrue := []string{
 		"ghp_", "gho_", "ghs_", "ghu_", "ghr_", "github_pat_",
-		"glpat-", "sk_live_", "rk_test_", "sk-proj-", "gsk_",
-		"xai-", "hf_", "npm_", "xoxb-", "xoxp-", "xoxc-", "xoxs-", "AIza",
+		"sk_live_", "rk_test_", "sk-proj-", "gsk_",
+		"xai-", "hf_", "npm_", "xoxb-", "xoxp-", "xoxc-", "xoxs-", "xoxe-", "AIza",
+	}
+	issuers := []string{
+		"glpat-", "gldt-", "glrt-", "glcbt-", "glptt-", "glft-", "glsoat-", "glimt-", "glagent-", "gloas-", "glffct-",
+		"xapp-", "dop_v1_", "doo_v1_", "dor_v1_", "shpat_", "shpca_", "shppa_", "shpss_", "sbp_",
+		"rubygems_", "dckr_pat_", "dckr_oat_", "whsec_", "pypi-AgE", "GOCSPX-", "ya29.", "hvs.", "SG.",
 	}
 	for _, prefix := range wantTrue {
 		if !hasProviderHint(prefix) {
@@ -139,16 +144,27 @@ func TestHasProviderHintCoversAllPrefixes(t *testing.T) {
 			t.Errorf("hasProviderHint(%q) = false, want true", wrapped)
 		}
 	}
+	for _, prefix := range issuers {
+		for _, s := range []string{prefix, "export TOKEN=" + prefix + "0123456789abcdefghij"} {
+			if !hasIssuerHint(s) {
+				t.Errorf("hasIssuerHint(%q) = false, want true", s)
+			}
+		}
+	}
 
 	wantFalse := []string{
 		"thought_process", "my-var", "xox", "pat_", "",
 		"task_id", "ask_question", "work_dir", "disk-usage",
 		"my_sk_live_foo", "sk_other", "fooAIza012345678901234567890123456789",
-		"xAIz", "zzAIz", "-", "_",
+		"xAIz", "zzAIz", "-", "_", ".", "a.b", "MSG.id", "my_sbp_x", "notpypi-AgE",
+		"dop_x", "dckr_x", "pypi-x", "sbp-x", "glpat_x", "SG-x", "a_long_word_rubygems_x",
 	}
 	for _, clean := range wantFalse {
 		if hasProviderHint(clean) {
 			t.Errorf("hasProviderHint(%q) = true, want false", clean)
+		}
+		if hasIssuerHint(clean) {
+			t.Errorf("hasIssuerHint(%q) = true, want false", clean)
 		}
 	}
 
@@ -157,6 +173,8 @@ func TestHasProviderHintCoversAllPrefixes(t *testing.T) {
 		"ghp_", "gho_", "ghs_", "ghu_", "ghr_", "ghx_", "gh", "github_pat_",
 		"glpat-", "sk_live_", "sk_test_", "rk_live_", "rk_test_", "sk-", "gsk_", "xai-",
 		"hf_", "npm_", "xoxb-", "xoxp-", "xoxc-", "xoxs-", "AIza",
+		"glrt-", "glcbt-", "xapp-1-", "xoxe-", "dop_v1_", "shpat_", "sbp_", "rubygems_", "dckr_pat_",
+		"whsec_", "pypi-AgE", "GOCSPX-", "ya29.", "hvs.", "SG.", "c.", "+", "/", "=", strings.Repeat("0a1b2c3d", 4), strings.Repeat("0a1b2c3d", 8),
 		"task-", "work_", "disk-", "my_", "foo", "ant-", "proj-",
 		"abcdefghijklmnopqrst", "abcdefghijklmnopqrstuvwxyz0123456789",
 		"0123456789012345", " ", "\n", "-", "_", ".",
@@ -169,6 +187,9 @@ func TestHasProviderHintCoversAllPrefixes(t *testing.T) {
 		s := b.String()
 		if providerRE.FindStringIndex(s) != nil && !hasProviderHint(s) {
 			t.Fatalf("hasProviderHint skipped a real match: %q", s)
+		}
+		if issuerTokenRE.FindStringIndex(s) != nil && !hasIssuerHint(s) {
+			t.Fatalf("hasIssuerHint skipped a real match: %q", s)
 		}
 	}
 }
@@ -293,6 +314,12 @@ func TestPreGateSoundness(t *testing.T) {
 			{"login_p", loginPassRE, "docker login -p=hunter22 registry.example", func(f cliFlagSpans) bool { return f.login }},
 			{"login_pw_utf8", loginPassRE, "az login " + strings.Repeat("й", 100) + " --password=hunter22", func(f cliFlagSpans) bool { return f.login }},
 			{"redis_a", loginPassRE, "redis-cli -a hunter22 ping", func(f cliFlagSpans) bool { return f.login }},
+			{"openssl_pass", passArgRE, "openssl rsa -passin pass:hunter22 -in k.pem", func(f cliFlagSpans) bool { return f.passArg }},
+			{"apksigner_pass", passArgRE, `--key-pass=\"pass:hunter22\"`, func(f cliFlagSpans) bool { return f.passArg }},
+			{"keytool", keyStorePassRE, "keytool -list -deststorepass hunter22", func(f cliFlagSpans) bool { return f.keyStore }},
+			{"openssl_hmac", commandPassRE, "openssl dgst -sha256 -hmac hunter22", func(f cliFlagSpans) bool { return f.command }},
+			{"ssh_keygen_utf8", commandPassRE, "ssh-keygen " + strings.Repeat("😀", 199) + " -N hunter22", func(f cliFlagSpans) bool { return f.command }},
+			{"unzip", commandPassRE, "unzip -P hunter22 a.zip", func(f cliFlagSpans) bool { return f.command }},
 			{"ftp_with_token", loginPassRE, "ftp --with-token<hunter22", func(f cliFlagSpans) bool { return f.login }},
 		}
 		for _, tc := range checks {
@@ -391,4 +418,35 @@ func TestRedactEdgeBranches(t *testing.T) {
 			t.Errorf("Text entropy baseline failed")
 		}
 	})
+}
+
+// A token can end in a byte that is not a word character, and an access token
+// of Google holds dots. Neither may leave a part of the token in the text.
+func TestProviderTokensAreMaskedToTheirLastByte(t *testing.T) {
+	run := strings.Repeat("aB3dE5gH7jK9mN1p", 8)
+	for _, tc := range []struct{ name, token, kind string }{
+		{"webhook, shortest, +", "whsec_" + run[:31] + "+", "provider-token"},
+		{"webhook, shortest, /", "whsec_" + run[:31] + "/", "provider-token"},
+		{"webhook, longer, +", "whsec_" + run[:43] + "+", "provider-token"},
+		{"webhook, longer, /", "whsec_" + run[:43] + "/", "provider-token"},
+		{"webhook, padded with =", "whsec_" + run[:43] + "=", "provider-token"},
+		{"webhook, padded with ==", "whsec_" + run[:42] + "==", "provider-token"},
+		{"webhook, base64url", "whsec_" + run[:20] + "_-" + run[:21] + "-", "provider-token"},
+		{"google, ya29.c.", "ya29.c." + run[:60], "provider-token"},
+		{"google, several dots", "ya29.a0" + run[:20] + "." + run[:30] + "." + run[:40], "provider-token"},
+		{"google, -", "ya29." + run[:40] + "-", "provider-token"},
+		{"gitlab, shortest, -", "glpat-" + run[:19] + "-", "gitlab-token"},
+		{"docker hub, shortest, -", "dckr_pat_" + run[:26] + "-", "provider-token"},
+		{"pypi, shortest, -", "pypi-AgE" + run[:49] + "-", "provider-token"},
+		{"google client secret, -", "GOCSPX-" + run[:27] + "-", "provider-token"},
+		{"vault, shortest, -", "hvs." + run[:23] + "-", "provider-token"},
+		{"sendgrid, -", "SG." + run[:22] + "." + run[:42] + "-", "provider-token"},
+	} {
+		for _, text := range []string{"%", "it is % now", "The old one was %.", `{"value":"%"}`, "%\nnext line"} {
+			want := strings.Replace(text, "%", "[redacted:"+tc.kind+"]", 1)
+			if got, _ := Text(strings.Replace(text, "%", tc.token, 1)); got != want {
+				t.Errorf("%s: got %q, want %q", tc.name, got, want)
+			}
+		}
+	}
 }

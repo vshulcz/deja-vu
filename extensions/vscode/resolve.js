@@ -59,6 +59,7 @@ function wellKnown(home = os.homedir(), platform = process.platform, env = proce
       path.win32.join(home, "scoop", "shims", "deja.exe"),
       path.win32.join(home, ".local", "bin", "deja.exe"),
       path.win32.join(home, "go", "bin", "deja.exe"),
+      path.win32.join(home, ".cargo", "bin", "deja.exe"),
     ];
 
     const seen = new Set();
@@ -73,6 +74,8 @@ function wellKnown(home = os.homedir(), platform = process.platform, env = proce
   return [
     path.join(home, ".local", "bin", "deja"),
     path.join(home, ".config", "deja", "bin", "deja-hook"),
+    path.join(home, ".cargo", "bin", "deja"),
+    "/home/linuxbrew/.linuxbrew/bin/deja",
     "/opt/homebrew/bin/deja",
     "/usr/local/bin/deja",
     "/usr/bin/deja",

@@ -7,6 +7,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.26.3] - 2026-12-24
+
+Qoder CLI install and resume wiring, `deja install --no-hook` event filtering,
+`index.include_headless`, modular extractions for `mcpserver`, `wiring`, and
+`doctor`, quieter long-session hook recall, and parser, redaction, durability,
+and extension fixes across 16 contributors.
+
+### Added
+
+- `deja install qoder` and `deja install qoder-auto` wiring MCP, user hooks, managed instructions, and `deja resume` for Qoder CLI (from @JuanMCanchala, #6686).
+- `deja install --no-hook <event>` selective hook-event filtering across hook-capable harnesses (#6901), and `index.include_headless` (`DEJA_INCLUDE_HEADLESS=1`) to skip or include non-interactive headless CLI runs during indexing (from @ahmedhr, #6850).
+- Restored Magpie Discover listing alongside updated index architecture docs (#6869), new FreeHand memory and delete-session guides (#6870), team memory site guides (211d5957d), and a shared `ingestio` conformance test suite across all registered harnesses (#6854).
+
+### Changed
+
+- Extracted transport-independent JSON-RPC framing and request dispatch into `internal/mcpserver` (from @tadatrolai, #6856), declarative JSON/JSONC/TOML config patchers into `internal/wiring` (from @gomitrah, #6862), doctor report shapes into `internal/doctor` (from @h55n, #6857), `hookengine` payload helpers in `cmd/deja` (from @Pratham2511, #6866), and shared `ingestio` root and extension helpers across `kiro`, `doubao`, `qwen`, and `hermes` (from @fgyeu, #6863).
+- Gated `deja bench` behind the `dejabench` build tag (#6851), batched bucket `fsync` barriers with recorded index pass telemetry (#6864), bounded hot-path hook caches (#6901), reused the macOS CI runner for end-to-end checks (#6841), and aligned `SECURITY-MODEL.md` and `json-output.md` vault flags and `forget --dry-run` examples with the CLI (from @mvanhorn, #6895).
+
+### Fixed
+
+- Cut hook recall noise by suppressing rule-free mid-session goal echoes, gating conversational `likely target` nudges, compacting repeated recall disclaimers within a compaction epoch, scoping read-only `[experience]` injection to concrete file or symbol targets, and ordering `deja context` `## what it changed` newest-first (#6902). Isolated multi-repo hook recall by nearest Git root, marathon session compaction epochs, dead-end recovery summaries, live-tail mid-session goals, rune-safe Cyrillic truncation, wait/polling turn filtering, and rule promotion (#6855, #6867).
+- Enforced recall project scope, tombstone visibility, compaction verdicts, store durability, privacy guards, owned advisory locks, isolated MCP call lifecycles, `forget` TOCTOU and config ownership checks, team replay/sync scoping and redaction, and bounded source decoders, retrieval offsets, and embedding absorption (#6851, #6871, #6875, #6876, #6879, #6888, #6899).
+- Stopped IDE chat readers from claiming sibling-prefix directories (from @ADAMAMZAR, #6858), read uppercase `.JSONL` transcripts in `pi`, `goose`, and `codex` plus UTF-8 BOM `crush` registries (from @aryansingh4161-cmd, #6865, #6877, #6878), kept Doubao LevelDB WAL 64-bit sequences unshifted and skipped short SST keys (from @lvhaojie456, #6874), and prevented `cappedBuffer.ReadFrom` from bypassing its byte limit (from @ultradevx, #6892).
+- Kept the Magpie gateway request hook within the host timeout budget (from @huangx3137-png, #6872), ran Windows npm `.cmd` shims without `cmd.exe` and restored imported day notes after `unforget` (from @sevenv1, #6859, #6860), preserved literal `\\u0026` escapes when unescaping config JSON, covered `sessions.bin` in `ExperienceHookStamp`, and passed canonical `harness:id` selectors in `scripts/tmux-popup.sh` (from @ultradevx, #6890, #6891, #6893), preserved append order on `usage` fallback rotation and honored explicit `"ignore": []` in `policy.json` (from @abdelrahmanwesamgad, #6889, #6894), and enforced `timeoutMs` with `stdinJson` and concurrent stream draining in the JetBrains plugin's `DejaCli.kt` (from @mvanhorn, #6896).
+
 ## [0.26.2] - 2026-12-21
 
 Cross-clone project joining over canonical Git remotes, `deja install --dry-run`,
@@ -3118,7 +3143,8 @@ See the release notes: Antigravity harness, share redaction hardening.
 - Stdio MCP memory server with `recall` and `recall_context` tools.
 - Idempotent installers for claude-code, codex, and opencode MCP config.
 
-[Unreleased]: https://github.com/vshulcz/deja-vu/compare/v0.26.2...HEAD
+[Unreleased]: https://github.com/vshulcz/deja-vu/compare/v0.26.3...HEAD
+[0.26.3]: https://github.com/vshulcz/deja-vu/compare/v0.26.2...v0.26.3
 [0.26.2]: https://github.com/vshulcz/deja-vu/compare/v0.26.1...v0.26.2
 [0.26.1]: https://github.com/vshulcz/deja-vu/compare/v0.26.0...v0.26.1
 [0.26.0]: https://github.com/vshulcz/deja-vu/compare/v0.25.6...v0.26.0

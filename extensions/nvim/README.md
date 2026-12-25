@@ -74,6 +74,8 @@ sections = {
 }
 ```
 
+The picker uses the selected harness to distinguish sessions with the same ID. You can search for a flag literally with `#{deja:-race}`.
+
 Run `:checkhealth deja` inside Neovim to verify binary discovery and active picker backend.
 
 ## Benchmarks

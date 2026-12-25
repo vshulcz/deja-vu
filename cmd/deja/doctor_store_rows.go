@@ -459,8 +459,17 @@ func (r *doctorStoreRows) laterStores(sqlite bool) {
 	}
 	omnigentDB := sources.OmnigentDB()
 	r.row("omnigent", omnigentDB, doctorFilePresent(omnigentDB), doctorSQLiteDetail(omnigentDB, sqlite))
-	orcaDB := sources.OrcaDB()
-	r.row("orca", orcaDB, doctorFilePresent(orcaDB), doctorSQLiteDetail(orcaDB, sqlite))
+	orcaDomain := sources.OrcaDomainDB()
+	orcaLegacy := sources.OrcaLegacyDB()
+	orcaLoc := orcaDomain
+	orcaDetail := doctorSQLiteDetail(orcaDomain, sqlite)
+	orcaPresent := doctorFilePresent(orcaDomain)
+	if len(sources.OrcaDBPaths()) > 1 && !orcaPresent && doctorFilePresent(orcaLegacy) {
+		orcaLoc = orcaLegacy
+		orcaDetail = doctorSQLiteDetail(orcaLegacy, sqlite)
+		orcaPresent = true
+	}
+	r.row("orca", orcaLoc, orcaPresent, orcaDetail)
 	zenflowDB := sources.ZenflowDB()
 	r.row("zenflow", zenflowDB, doctorFilePresent(zenflowDB), doctorSQLiteDetail(zenflowDB, sqlite))
 	// One store per project rather than one per machine, so the registry is

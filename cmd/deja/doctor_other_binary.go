@@ -3,6 +3,8 @@ package main
 import (
 	"os"
 	"path/filepath"
+
+	"github.com/vshulcz/deja-vu/internal/doctor"
 )
 
 // dejaHookCommandMissing answers the loud half of this question: the wiring
@@ -60,27 +62,7 @@ func dejaHookCommandIn(path string) string {
 	if err != nil {
 		return ""
 	}
-	text := string(b)
-	for _, m := range quotedDejaCommandQuoted.FindAllStringSubmatch(text, -1) {
-		cand := quotedPathUnescape.Replace(m[1])
-		if filepath.IsAbs(cand) {
-			return filepath.FromSlash(cand)
-		}
-	}
-	for _, loc := range hookExePath.FindAllStringIndex(text, -1) {
-		if !hookExeBoundary(text, loc[0]-1) || !hookExeBoundary(text, loc[1]) {
-			continue
-		}
-		if !hookExeRuns.MatchString(text[loc[1]:]) && !hookExeAssigned.MatchString(text[:loc[0]]) {
-			continue
-		}
-		cand := quotedPathUnescape.Replace(text[loc[0]:loc[1]])
-		if !filepath.IsAbs(cand) {
-			continue
-		}
-		return cand
-	}
-	return ""
+	return doctor.HookExeIn(string(b))
 }
 
 // otherBinaryNote is the line doctor prints for it.
