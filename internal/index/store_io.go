@@ -118,6 +118,122 @@ func ReadRecordsAt(dir string, offsets []int64) ([]OffsetRecord, error) {
 	return out, err
 }
 
+// KeyRecordReader reads visible records for selected session keys while keeping
+// the log handle, manifest visibility filter, and recoffsets.bin table open
+// across multiple batches.
+type KeyRecordReader struct {
+	f       *os.File
+	t       *recordTables
+	keepKey func(string) bool
+	empty   bool
+	ro      recordOffsets
+	indexed bool
+}
+
+// OpenKeyRecordReader opens dir's record log once for repeated keyed reads.
+func OpenKeyRecordReader(dir string) (*KeyRecordReader, error) {
+	f, t, err := openRecordLog(dir)
+	if err != nil {
+		return nil, err
+	}
+	vis, err := readVisibleManifest(dir)
+	if err != nil {
+		_ = f.Close()
+		return nil, err
+	}
+	keepKey, empty := keyVisibilityFilter(dir, vis)
+	r := &KeyRecordReader{f: f, t: t, keepKey: keepKey, empty: empty}
+	if !empty {
+		if ro, roErr := readRecordOffsetsWithTailFor(dir, f, t, nil); roErr == nil {
+			r.ro = ro
+			r.indexed = true
+		}
+	}
+	return r, nil
+}
+
+// Indexed reports whether recoffsets.bin (plus any bounded tail) is available
+// for addressed reads without scanning the full record log.
+func (r *KeyRecordReader) Indexed() bool {
+	return r != nil && r.indexed
+}
+
+// Close closes the underlying record log file.
+func (r *KeyRecordReader) Close() error {
+	if r == nil || r.f == nil {
+		return nil
+	}
+	return r.f.Close()
+}
+
+// Read returns all visible records belonging to keys with their byte offsets.
+func (r *KeyRecordReader) Read(keys map[string]bool) ([]OffsetRecord, error) {
+	if r == nil || r.empty || len(keys) == 0 {
+		return nil, nil
+	}
+	want := make(map[string]bool, len(keys))
+	for k, ok := range keys {
+		if ok && k != "" && (r.keepKey == nil || r.keepKey(k)) {
+			want[k] = true
+		}
+	}
+	if len(want) == 0 {
+		return nil, nil
+	}
+	if r.indexed {
+		var offs []int64
+		for k := range want {
+			offs = append(offs, r.ro.byKey[k]...)
+		}
+		if len(offs) == 0 {
+			return nil, nil
+		}
+		slices.Sort(offs)
+		offs = slices.DeleteFunc(offs, r.t.isDead)
+		offs = slices.Compact(offs)
+		if len(offs) == 0 {
+			return nil, nil
+		}
+		atomic.AddInt64(&recordOffsetReads, 1)
+		out := make([]OffsetRecord, 0, len(offs))
+		err := eachOffsetRecordAtInRoles(r.f, offs, r.t, nil, func(off int64, rec Record) {
+			if want[rec.Key] {
+				out = append(out, OffsetRecord{Offset: off, Record: rec})
+			}
+		})
+		return out, err
+	}
+	if cErr := r.t.ensureCipherForFile(r.f.Name()); cErr != nil {
+		return nil, cErr
+	}
+	if _, sErr := r.f.Seek(0, io.SeekStart); sErr != nil {
+		return nil, sErr
+	}
+	atomic.AddInt64(&recordLogScans, 1)
+	var out []OffsetRecord
+	err := walkOffsetRecordsForKeys(bufio.NewReaderSize(r.f, 1024*1024), 0, r.t, want, nil, func(off int64, rec Record) {
+		if want[rec.Key] {
+			out = append(out, OffsetRecord{Offset: off, Record: rec})
+		}
+	})
+	return out, err
+}
+
+// ReadRecordsForKeys reads all visible records belonging to keys with their
+// byte offsets. When recoffsets.bin covers the log (or a bounded tail), it
+// reads only those sessions' spans instead of walking the full log.
+func ReadRecordsForKeys(dir string, keys map[string]bool) ([]OffsetRecord, error) {
+	if len(keys) == 0 {
+		return nil, nil
+	}
+	r, err := OpenKeyRecordReader(dir)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = r.Close() }()
+	return r.Read(keys)
+}
+
 func openRecordLog(dir string) (*os.File, *recordTables, error) {
 	if err := ensureVaultUnlocked(dir); err != nil {
 		return nil, nil, err
@@ -475,6 +591,12 @@ func eachRecordForKeysInRolesWindowedHeadTail(path string, t *recordTables, want
 // walkRecordsForKeys is the walk eachRecordForKeysInRoles does without a
 // table, from wherever r stands, which is offset from, to the end of the log.
 func walkRecordsForKeys(r *bufio.Reader, from int64, t *recordTables, want, roles map[string]bool, fn func(Record)) error {
+	return walkOffsetRecordsForKeys(r, from, t, want, roles, func(_ int64, rec Record) {
+		fn(rec)
+	})
+}
+
+func walkOffsetRecordsForKeys(r *bufio.Reader, from int64, t *recordTables, want, roles map[string]bool, fn func(int64, Record)) error {
 	var hdr [4]byte
 	var buf []byte
 	dead := t.deadFrom(from)
@@ -534,7 +656,7 @@ func walkRecordsForKeys(r *bufio.Reader, from int64, t *recordTables, want, role
 				return derr
 			}
 			if stubRole != "" {
-				fn(Record{Key: t.lookup(kid), Role: stubRole})
+				fn(at, Record{Key: t.lookup(kid), Role: stubRole})
 			}
 			continue
 		}
@@ -563,7 +685,7 @@ func walkRecordsForKeys(r *bufio.Reader, from int64, t *recordTables, want, role
 			// the read path rebuilds instead of silently dropping the message.
 			return fmt.Errorf("%w: %w", errCorruptIndex, derr)
 		}
-		fn(rec)
+		fn(at, rec)
 	}
 }
 
