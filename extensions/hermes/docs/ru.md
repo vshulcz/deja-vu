@@ -14,7 +14,7 @@
 
 ## Установка
 
-Сначала убедитесь, что `deja` доступен в `PATH`:
+Сначала установите `deja`. Провайдер ищет бинарник в `DEJA_BIN`, затем в `PATH`, затем в стандартных путях установки:
 
 ```bash
 brew install deja-vu        # или: curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh | sh
@@ -52,8 +52,8 @@ hermes config set memory.provider deja-memory
 
 ## Один код с `deja install`
 
-`deja install hermes-auto` записывает этот провайдер в `~/.hermes/plugins/deja-memory` вместе с MCP-сервером и хук-плагином `pre_llm_call`. Файлы здесь сгенерированы из того же исходника (`cmd/deja/install_hermes_memory.go`); единственное отличие — эта копия ищет `deja` в `PATH`, а не жёстко зашивает путь. Тест `TestHermesExtensionIsTheProviderInstallWrites` падает при любом расхождении.
+`deja install hermes-auto` записывает этот провайдер в `~/.hermes/plugins/deja-memory` вместе с MCP-сервером и хук-плагином `pre_llm_call`. Файлы здесь сгенерированы из того же исходника (`cmd/deja/install_hermes_memory.go`); единственное отличие — эта копия ищет `deja` сама, а не жёстко зашивает путь. Тест `TestHermesExtensionIsTheProviderInstallWrites` падает при любом расхождении.
 
 Часть [deja-vu](https://github.com/vshulcz/deja-vu). Лицензия MIT.
 
-<!-- source-sha256: e242ed3ef806cec7 -->
+<!-- source-sha256: 655a503417c32388 -->
