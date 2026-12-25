@@ -1828,16 +1828,16 @@ func TestARepointedAliasIsRelearned(t *testing.T) {
 	}
 }
 
-// A peer's name is a borrowed string: an ssh alias someone typed, or what
-// another machine called itself. The report must not hand a terminal what that
-// string asks for, and the JSON must hand a tool the name it needs to act on —
-// two different answers to one input, and the docs settle which is which.
+// A peer's machine name is a borrowed string: what another machine called
+// itself. The report must not hand a terminal what that string asks for, and
+// the JSON must hand a tool the name as it is: two different answers to one
+// input, and the docs settle which is which.
 func TestAPeerNameCannotWriteOnTheReport(t *testing.T) {
 	tmp := hermeticEnv(t)
 	const nasty = "lap\x1b[31mtop\x07\nSync: peers    everything is fine"
 	peersFile := filepath.Join(tmp, "peers.json")
 	body, err := json.Marshal(map[string]any{"peers": []map[string]any{
-		{"host": nasty, "machine": nasty, "last_pull": time.Now().UTC().Format(time.RFC3339)},
+		{"host": "mini", "machine": nasty, "last_pull": time.Now().UTC().Format(time.RFC3339)},
 		{"host": strings.Repeat("a", 120), "last_push": time.Now().UTC().Format(time.RFC3339)},
 	}})
 	if err != nil {
@@ -1873,9 +1873,8 @@ func TestAPeerNameCannotWriteOnTheReport(t *testing.T) {
 		t.Errorf("the name is gone rather than sanitised:\n%s", sync)
 	}
 
-	// The JSON is the other answer: `host` is a name to act on — `deja sync ssh
-	// <host>` — so it is reported as the file spells it, and the encoder is
-	// what keeps the control bytes out of a terminal.
+	// The JSON is the other answer: the name is reported as the file spells it,
+	// and the encoder is what keeps the control bytes out of a terminal.
 	raw, err := captureRun(t, "doctor", "--json")
 	if err != nil {
 		t.Fatal(err)
@@ -1886,7 +1885,7 @@ func TestAPeerNameCannotWriteOnTheReport(t *testing.T) {
 	var report struct {
 		Sync struct {
 			Peers []struct {
-				Host string `json:"host"`
+				Machine string `json:"machine"`
 			} `json:"peers"`
 		} `json:"sync"`
 	}
@@ -1895,12 +1894,12 @@ func TestAPeerNameCannotWriteOnTheReport(t *testing.T) {
 	}
 	found := false
 	for _, p := range report.Sync.Peers {
-		if p.Host == nasty {
+		if p.Machine == nasty {
 			found = true
 		}
 	}
 	if !found {
-		t.Errorf("doctor --json did not report the host as the file spells it: %+v", report.Sync.Peers)
+		t.Errorf("doctor --json did not report the machine as the file spells it: %+v", report.Sync.Peers)
 	}
 }
 

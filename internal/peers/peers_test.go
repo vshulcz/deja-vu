@@ -219,13 +219,14 @@ func TestNothingToSendLeavesAnEarlierFailureStanding(t *testing.T) {
 }
 
 func TestValidHostRejectsLeadingDashAndWhitespace(t *testing.T) {
-	valid := []string{"mini", "user@host", "203.0.113.10", "[::1]", "dev.example.org"}
+	valid := []string{"mini", "user@host", "me@corp@host", "203.0.113.10", "[::1]", "dev.example.org", "büro"}
 	for _, h := range valid {
 		if !ValidHost(h) {
 			t.Errorf("ValidHost(%q) = false, want true", h)
 		}
 	}
-	invalid := []string{"", "-oProxyCommand=id", "--help", "a b", "host\nfoo", "host\tbar", "host\x00"}
+	invalid := []string{"", "-oProxyCommand=id", "--help", "a b", "host\nfoo", "host\tbar", "host\x00",
+		"@", "@host", "@@host", "user@", "user@-oProxyCommand=id", "a@b@-flag", "a\u00a0b", "a\u2003b", "a\u2028b", "host\u009b2J"}
 	for _, h := range invalid {
 		if ValidHost(h) {
 			t.Errorf("ValidHost(%q) = true, want false", h)
@@ -250,13 +251,7 @@ func TestValidHostRejectsLeadingDashAndWhitespace(t *testing.T) {
 	if why != "" {
 		t.Fatalf("Snapshot why = %q, want empty", why)
 	}
-	want := map[string]bool{"-oProxyCommand=id": true, "mini": true, "bad host": true}
-	if len(snap) != len(want) {
-		t.Fatalf("Snapshot() = %+v, want %d raw rows", snap, len(want))
-	}
-	for _, p := range snap {
-		if !want[p.Host] {
-			t.Fatalf("Snapshot() unexpected host %q in %+v", p.Host, snap)
-		}
+	if len(snap) != 1 || snap[0].Host != "mini" {
+		t.Fatalf("Snapshot() = %+v, want only mini", snap)
 	}
 }

@@ -1294,7 +1294,7 @@ func TestTheJSONReportNamesThePeerExactly(t *testing.T) {
 	long := strings.Repeat("w", 300) + ".example.net"
 	body, err := json.Marshal(map[string]any{"peers": []map[string]any{
 		{"host": long, "last_push": "2026-08-22T10:00:00Z"},
-		{"host": "red\x1b[31malert", "last_push": "2026-08-22T10:00:00Z"},
+		{"host": "mini", "machine": "red\x1b[31malert", "last_push": "2026-08-22T10:00:00Z"},
 	}})
 	if err != nil {
 		t.Fatal(err)
@@ -1315,7 +1315,8 @@ func TestTheJSONReportNamesThePeerExactly(t *testing.T) {
 	var report struct {
 		Sync struct {
 			Peers []struct {
-				Host string `json:"host"`
+				Host    string `json:"host"`
+				Machine string `json:"machine"`
 			} `json:"peers"`
 		} `json:"sync"`
 	}
@@ -1323,8 +1324,10 @@ func TestTheJSONReportNamesThePeerExactly(t *testing.T) {
 		t.Fatal(err)
 	}
 	hosts := make([]string, 0, len(report.Sync.Peers))
+	machines := map[string]bool{}
 	for _, p := range report.Sync.Peers {
 		hosts = append(hosts, p.Host)
+		machines[p.Machine] = true
 	}
 	if len(hosts) != 2 {
 		t.Fatalf("want two peers, got %d", len(hosts))
@@ -1333,8 +1336,8 @@ func TestTheJSONReportNamesThePeerExactly(t *testing.T) {
 	if !found[long] {
 		t.Errorf("the long host came back changed, so a script cannot address it: %q", hosts)
 	}
-	if !found["red\x1b[31malert"] {
-		t.Errorf("the host with an escape byte came back changed: %q", hosts)
+	if !machines["red\x1b[31malert"] {
+		t.Errorf("the machine name with an escape byte came back changed: %v", machines)
 	}
 }
 
@@ -1487,9 +1490,12 @@ func TestTheSyncSectionDescribesWhatTheRowsCarry(t *testing.T) {
 	tmp := hermeticEnv(t)
 	path := filepath.Join(tmp, "peers.json")
 	t.Setenv("DEJA_PEERS_FILE", path)
-	host := "box" + strings.Repeat("y", 400) + "\x1b[31m"
+	// The escape is in machine: host rejects control bytes on load and last_error is stripped by safeForStatusline.
+	host := "box" + strings.Repeat("y", 400)
+	machine := "box\x1b[31m"
 	body, err := json.Marshal(map[string]any{"peers": []map[string]string{{
 		"host":       host,
+		"machine":    machine,
 		"last_push":  "2026-08-20T10:00:00Z",
 		"last_error": "boom " + strings.Repeat("z", 400),
 	}}})
@@ -1508,6 +1514,7 @@ func TestTheSyncSectionDescribesWhatTheRowsCarry(t *testing.T) {
 		Sync struct {
 			Peers []struct {
 				Host      string `json:"host"`
+				Machine   string `json:"machine"`
 				LastError string `json:"last_error"`
 			} `json:"peers"`
 		} `json:"sync"`
@@ -1522,6 +1529,9 @@ func TestTheSyncSectionDescribesWhatTheRowsCarry(t *testing.T) {
 	if row.Host != host {
 		t.Errorf("the host was altered, so what the JSON hands back is not a name to sync with: %q", row.Host)
 	}
+	if row.Machine != machine {
+		t.Errorf("the machine name was altered: %q", row.Machine)
+	}
 	// In columns, which is the bound safeForStatusline applies: a byte count
 	// would call a 200-column line of CJK unbounded and a bound written in
 	// bytes correct.
@@ -1532,6 +1542,9 @@ func TestTheSyncSectionDescribesWhatTheRowsCarry(t *testing.T) {
 	// never as a raw byte a terminal would act on.
 	if strings.Contains(out.String(), "\x1b") {
 		t.Error("a control byte was written into the JSON unescaped")
+	}
+	if !strings.Contains(out.String(), `\u001b[31m`) {
+		t.Error("expected escaped control byte in JSON output")
 	}
 
 	// The same bound with a wide script: two columns to the rune, so a bound

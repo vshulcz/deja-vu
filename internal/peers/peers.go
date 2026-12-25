@@ -17,9 +17,11 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/vshulcz/deja-vu/internal/atomicfile"
 	"github.com/vshulcz/deja-vu/internal/sources"
+	"github.com/vshulcz/deja-vu/internal/sources/ingestio"
 )
 
 // Peer is one machine and when memory last moved each way. Push and pull are
@@ -98,13 +100,23 @@ func Snapshot() ([]Peer, string) {
 		}
 		return nil, err.Error()
 	}
+	// Notepad and PowerShell 5 save UTF-8 with a BOM, which encoding/json
+	// refuses.
+	b, _ = ingestio.StripUTF8BOM(b)
 	if err := json.Unmarshal(b, &f); err != nil {
 		return nil, err.Error()
 	}
 	out := f.Peers[:0:0]
 	seen := map[string]int{}
+	var refused []string
 	for _, p := range f.Peers {
 		if p.Host = strings.TrimSpace(p.Host); p.Host == "" {
+			continue
+		}
+		// The file is hand-editable, and a host in it reaches ssh the same way
+		// one typed on the command line does.
+		if !ValidHost(p.Host) {
+			refused = append(refused, fmt.Sprintf("%q", p.Host))
 			continue
 		}
 		// One machine named twice was two rows, and Record only ever updated
@@ -123,6 +135,12 @@ func Snapshot() ([]Peer, string) {
 		out = append(out, p)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Host < out[j].Host })
+	if len(out) == 0 && len(refused) > 0 {
+		// A list holding only such rows would otherwise read as a machine that
+		// never synced. With a good row beside them there is no reason to give:
+		// a caller that gets one reports the whole file as unreadable.
+		return nil, trimError("no valid host in it, only " + strings.Join(refused, ", "))
+	}
 	return out, ""
 }
 
@@ -184,18 +202,20 @@ func mergePeers(a, b Peer) Peer {
 }
 
 // ValidHost reports whether host is safe to store and pass to ssh/scp as a
-// positional host operand (non-empty, not flag-shaped, and free of whitespace
-// or control characters).
+// positional host operand: non-empty, free of whitespace and control
+// characters, and with neither half empty or flag-shaped when it is written
+// user@host.
 func ValidHost(host string) bool {
-	if host == "" || strings.HasPrefix(host, "-") {
+	if host == "" || host[0] == '-' || host[0] == '@' {
 		return false
 	}
-	for _, r := range host {
-		if r <= 0x20 || r == 0x7f {
-			return false
-		}
+	// After the last @, as in identity: a login may hold one of its own.
+	if machine := host[strings.LastIndex(host, "@")+1:]; machine == "" || machine[0] == '-' {
+		return false
 	}
-	return true
+	return !strings.ContainsFunc(host, func(r rune) bool {
+		return unicode.IsSpace(r) || unicode.IsControl(r)
+	})
 }
 
 // Record notes an exchange with a host: which way it went, and whether it
@@ -257,6 +277,14 @@ const machineNameMax = 120
 // Learn notes what a host calls itself, so what arrived from it can be counted
 // against its row. Nothing is written when the name is empty or already there.
 func Learn(host, machine string) error {
+	// Control characters go first: the name is printed in reports, where an
+	// escape sequence from another machine would reach this terminal.
+	machine = strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return -1
+		}
+		return r
+	}, machine)
 	host, machine = strings.TrimSpace(host), strings.TrimSpace(machine)
 	if host == "" || machine == "" {
 		return nil
