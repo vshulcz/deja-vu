@@ -227,67 +227,89 @@ func (r *KeyRecordReader) Read(keys map[string]bool) ([]OffsetRecord, error) {
 	if r == nil || r.empty || len(keys) == 0 {
 		return nil, nil
 	}
-	want := make(map[string]bool, len(keys))
-	for k, ok := range keys {
-		if ok && k != "" && (r.keepKey == nil || r.keepKey(k)) {
-			want[k] = true
-		}
-	}
+	want := filterKeys(keys, r.keepKey)
 	if len(want) == 0 {
 		return nil, nil
 	}
-	if r.indexed {
+	return readWant(r.f, r.t, want, r.ro, r.indexed)
+}
+
+// ReadRecordsForKeys reads all visible records belonging to keys with their
+// byte offsets, using recoffsets.bin scoped to keys when available and falling
+// back to a streaming log scan.
+func ReadRecordsForKeys(dir string, keys map[string]bool) ([]OffsetRecord, error) {
+	if len(keys) == 0 {
+		return nil, nil
+	}
+	f, t, err := openRecordLog(dir)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = f.Close() }()
+	vis, err := readVisibleManifest(dir)
+	if err != nil {
+		return nil, err
+	}
+	keepKey, empty := keyVisibilityFilter(dir, vis)
+	if empty {
+		return nil, nil
+	}
+	want := filterKeys(keys, keepKey)
+	if len(want) == 0 {
+		return nil, nil
+	}
+	ro, oerr := readRecordOffsetsWithTailFor(dir, f, t, want)
+	return readWant(f, t, want, ro, oerr == nil)
+}
+
+func filterKeys(keys map[string]bool, keepKey func(string) bool) map[string]bool {
+	want := make(map[string]bool, len(keys))
+	for k, ok := range keys {
+		if ok && k != "" && (keepKey == nil || keepKey(k)) {
+			want[k] = true
+		}
+	}
+	return want
+}
+
+func readWant(f *os.File, t *recordTables, want map[string]bool, ro recordOffsets, indexed bool) ([]OffsetRecord, error) {
+	if indexed {
 		var offs []int64
 		for k := range want {
-			offs = append(offs, r.ro.byKey[k]...)
+			offs = append(offs, ro.byKey[k]...)
 		}
 		if len(offs) == 0 {
 			return nil, nil
 		}
 		slices.Sort(offs)
-		offs = slices.DeleteFunc(offs, r.t.isDead)
+		offs = slices.DeleteFunc(offs, t.isDead)
 		offs = slices.Compact(offs)
 		if len(offs) == 0 {
 			return nil, nil
 		}
 		atomic.AddInt64(&recordOffsetReads, 1)
 		out := make([]OffsetRecord, 0, len(offs))
-		err := eachOffsetRecordAtInRoles(r.f, offs, r.t, nil, func(off int64, rec Record) {
+		err := eachOffsetRecordAtInRoles(f, offs, t, nil, func(off int64, rec Record) {
 			if want[rec.Key] {
 				out = append(out, OffsetRecord{Offset: off, Record: rec})
 			}
 		})
 		return out, err
 	}
-	if cErr := r.t.ensureCipherForFile(r.f.Name()); cErr != nil {
+	if cErr := t.ensureCipherForFile(f.Name()); cErr != nil {
 		return nil, cErr
 	}
-	if _, sErr := r.f.Seek(0, io.SeekStart); sErr != nil {
+	if _, sErr := f.Seek(0, io.SeekStart); sErr != nil {
 		return nil, sErr
 	}
 	atomic.AddInt64(&recordLogScans, 1)
 	var out []OffsetRecord
-	err := walkOffsetRecordsForKeys(bufio.NewReaderSize(r.f, 1024*1024), 0, r.t, want, nil, func(off int64, rec Record) {
+	err := walkOffsetRecordsForKeys(bufio.NewReaderSize(f, 1024*1024), 0, t, want, nil, func(off int64, rec Record) {
 		if want[rec.Key] {
 			out = append(out, OffsetRecord{Offset: off, Record: rec})
 		}
 	})
 	return out, err
-}
-
-// ReadRecordsForKeys reads all visible records belonging to keys with their
-// byte offsets. When recoffsets.bin covers the log (or a bounded tail), it
-// reads only those sessions' spans instead of walking the full log.
-func ReadRecordsForKeys(dir string, keys map[string]bool) ([]OffsetRecord, error) {
-	if len(keys) == 0 {
-		return nil, nil
-	}
-	r, err := OpenKeyRecordReader(dir)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = r.Close() }()
-	return r.Read(keys)
 }
 
 func openRecordLog(dir string) (*os.File, *recordTables, error) {

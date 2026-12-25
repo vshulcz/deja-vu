@@ -775,7 +775,11 @@ func matchForget(rows, sessions map[string]SessionMeta, o ForgetOptions, exact m
 // returns the content keys of the day notes among them.
 func forgetContentKeys(dir string, m Manifest, matched map[string]bool, result *ForgetResult) []string {
 	var contentKeys []string
-	for _, r := range readRecordsForForget(dir) {
+	recs, err := ReadRecordsForKeys(dir, matched)
+	if err != nil {
+		return nil
+	}
+	for _, r := range recs {
 		if !matched[r.Record.Key] {
 			continue
 		}
