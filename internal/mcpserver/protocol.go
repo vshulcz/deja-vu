@@ -43,6 +43,7 @@ type Request struct {
 // IsNotification reports whether a request omitted id (a JSON-RPC notification,
 // which must get no reply). A literal null id counts as absent too.
 func IsNotification(id json.RawMessage) bool {
+	id = bytes.TrimSpace(id)
 	return len(id) == 0 || string(id) == "null"
 }
 
@@ -61,9 +62,11 @@ func IDProblem(req Request) string {
 		}
 		return "id must be a string or a number, not null"
 	}
-	switch c := id[0]; {
-	case c == '"', c == '-', c >= '0' && c <= '9':
-		return ""
+	if json.Valid(id) {
+		switch c := id[0]; {
+		case c == '"', c == '-', c >= '0' && c <= '9':
+			return ""
+		}
 	}
 	return "id must be a string or a number"
 }
@@ -83,7 +86,7 @@ func ParseBatch(frame string) ([]json.RawMessage, bool) {
 }
 
 // BatchReply says whether a batch is owed an answer and which id to put on it.
-// The id is the first request in the array that carries one, so the refusal can
+// The id is the first valid string or number in request order, so the refusal can
 // be matched to something the client sent. A batch of nothing but notifications
 // is owed no answer — the spec forbids replying to one, inside a batch or out
 // of it — while an empty or malformed array is an invalid request like any
@@ -95,6 +98,10 @@ func BatchReply(elems []json.RawMessage) (json.RawMessage, bool) {
 		if !bytes.HasPrefix(bytes.TrimSpace(elem), []byte("{")) || json.Unmarshal(elem, &req) != nil {
 			// Not a request object at all, so it asked for nothing and is not
 			// a notification either: the array is malformed and says so.
+			notificationsOnly = false
+			continue
+		}
+		if IDProblem(req) != "" {
 			notificationsOnly = false
 			continue
 		}
