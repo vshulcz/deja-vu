@@ -24,7 +24,6 @@ func TestRunOrderedReturnsRowsInTheChecksOrder(t *testing.T) {
 	}
 	checks := make([]Check[int], 3)
 	for i := range checks {
-		i := i
 		checks[i] = stubCheck{run: func() int {
 			<-releases[i]
 			return 10 + i
