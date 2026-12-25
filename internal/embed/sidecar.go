@@ -86,6 +86,8 @@ type Vector struct {
 	Ident  uint64
 	Key    string
 	Values []float32
+	// encodedStart is the offset into a search-sidecar lease, not a retained pointer.
+	encodedStart int64
 }
 
 // RecordIdent names a record by what it holds rather than where it sits: its
@@ -232,7 +234,9 @@ type Sidecar struct {
 	Covered           int
 	// Version is the format the file was read in, which names the identity
 	// its vectors hold. Zero means current.
-	Version uint16
+	Version        uint16
+	searchData     []byte
+	searchValidate func() error
 }
 
 // Stale reports whether a sidecar was built for a different index than the one
@@ -523,6 +527,7 @@ var memoIdle = 2 * time.Minute
 // ReleaseMemo drops the cached sidecar. Running readers keep their vectors,
 // but a load started before the release cannot refill the memo.
 func ReleaseMemo() {
+	releaseSearchMetadata()
 	readMemo.Lock()
 	readMemo.writeGen++
 	clearMemoLocked()
@@ -637,7 +642,7 @@ const (
 // ciphertext is strictly larger than the plaintext, so rem is a strict upper
 // bound on remaining decoded bytes.
 type sidecarReader struct {
-	r   *bufio.Reader
+	r   io.Reader
 	rem int64
 }
 
@@ -669,7 +674,6 @@ func sidecarVectorCount(count uint64, version, dim uint16, rem int64) (int, erro
 	return n, nil
 }
 
-//nolint:gocritic // one err carries through the fixed field sequence
 func readFile(path string) (Sidecar, error) {
 	indexDir := strings.TrimSuffix(path, ".vectors.bin")
 	dek, err := vault.CheckUnlocked(indexDir)
@@ -701,6 +705,12 @@ func readFile(path string) (Sidecar, error) {
 	// and on windows the file stays open for all of it, which refuses the
 	// publish of the next sidecar over it (#5412).
 	r := &sidecarReader{r: bufio.NewReaderSize(src, 1<<16), rem: fi.Size()}
+	return readSidecar(r, sr != nil, readHeapVector)
+}
+
+//nolint:gocritic // one err carries through the fixed field sequence
+func readSidecar(r *sidecarReader, encrypted bool, readVector func(*sidecarReader, *Vector, int64) error) (Sidecar, error) {
+	var err error
 	var got [4]byte
 	if _, err = io.ReadFull(r, got[:]); err != nil || got != magic {
 		return Sidecar{}, errors.New("invalid vector sidecar")
@@ -750,15 +760,11 @@ func readFile(path string) (Sidecar, error) {
 		if vecBytes > r.rem {
 			return Sidecar{}, io.ErrUnexpectedEOF
 		}
-		out.Vectors[i].Values = make([]float32, out.Dim)
-		if err = binary.Read(r, binary.LittleEndian, out.Vectors[i].Values); err != nil {
+		if err = readVector(r, &out.Vectors[i], vecBytes); err != nil {
 			return Sidecar{}, err
 		}
-		if hasNonFiniteFloat32(out.Vectors[i].Values) {
-			return Sidecar{}, errors.New("vector sidecar contains non-finite value")
-		}
 	}
-	if sr != nil {
+	if encrypted {
 		var extra [1]byte
 		if _, tErr := r.Read(extra[:]); !errors.Is(tErr, io.EOF) {
 			if tErr == nil {
@@ -768,6 +774,17 @@ func readFile(path string) (Sidecar, error) {
 		}
 	}
 	return out, nil
+}
+
+func readHeapVector(r *sidecarReader, v *Vector, size int64) error {
+	v.Values = make([]float32, int(size/4))
+	if err := binary.Read(r, binary.LittleEndian, v.Values); err != nil {
+		return err
+	}
+	if hasNonFiniteFloat32(v.Values) {
+		return errors.New("vector sidecar contains non-finite value")
+	}
+	return nil
 }
 
 // write publishes the sidecar in one step. The temp name used to be the
@@ -893,6 +910,10 @@ func Cosine(a, b []float32) float64 {
 		aa += x * x
 		bb += y * y
 	}
+	return finishCosine(dot, aa, bb)
+}
+
+func finishCosine(dot, aa, bb float64) float64 {
 	if aa <= 0 || bb <= 0 || math.IsNaN(dot) || math.IsInf(dot, 0) || math.IsNaN(aa) || math.IsInf(aa, 0) || math.IsNaN(bb) || math.IsInf(bb, 0) {
 		return 0
 	}

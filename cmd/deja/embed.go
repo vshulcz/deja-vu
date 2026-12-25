@@ -161,14 +161,16 @@ func rerankCandidateLimit(dir string, o search.Options) int {
 }
 
 func maybeRerank(dir string, hits []search.Hit, o search.Options, notice *os.File) []search.Hit {
-	if o.Regex || o.NoEmbed || embedOff() {
+	// With no lexical candidates the semantic tier reads the sidecar next.
+	if len(hits) == 0 || o.Regex || o.NoEmbed || embedOff() {
 		return hits
 	}
-	sidecar, err := embed.Read(dir)
+	sidecar, release, err := embed.ReadSearch(dir)
 	if err != nil {
 		fmt.Fprint(notice, unreadableSidecarNote(dir, err))
 		return hits
 	}
+	defer release()
 	saidSidecarUnreadable.Store(false)
 	if embed.Stale(dir, sidecar) {
 		fmt.Fprint(notice, staleSidecarNote())
@@ -207,11 +209,12 @@ func maybeSemantic(dir string, hits []search.Hit, o search.Options, notice *os.F
 	if len(hits) != 0 || o.Regex || o.NoEmbed || embedOff() {
 		return hits, false
 	}
-	sidecar, err := embed.Read(dir)
+	sidecar, release, err := embed.ReadSearch(dir)
 	if err != nil {
 		fmt.Fprint(notice, unreadableSidecarNote(dir, err))
 		return hits, false
 	}
+	defer release()
 	saidSidecarUnreadable.Store(false)
 	if embed.Stale(dir, sidecar) {
 		fmt.Fprint(notice, staleSidecarNote())

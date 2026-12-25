@@ -38,7 +38,14 @@ func SemanticSearch(ctx context.Context, dir string, o search.Options, sidecar S
 	if err != nil {
 		return nil, err
 	}
-	return semanticHitsForQuery(dir, o, sidecar, query)
+	if vErr := sidecar.validateSearch(); vErr != nil {
+		return nil, vErr
+	}
+	out, err := semanticHitsForQuery(dir, o, sidecar, query)
+	if vErr := sidecar.validateSearch(); vErr != nil {
+		return nil, vErr
+	}
+	return out, err
 }
 
 func semanticHitsForQuery(dir string, o search.Options, sidecar Sidecar, query []float32) ([]search.Hit, error) {
@@ -96,7 +103,7 @@ func semanticHitsByOffset(dir string, o search.Options, sidecar Sidecar, query [
 		groups[vector.Key] = append(groups[vector.Key], match{
 			session: session,
 			vector:  vector,
-			score:   Cosine(query, vector.Values),
+			score:   sidecar.similarity(vector, query),
 		})
 	}
 	if len(groups) == 0 {
@@ -230,7 +237,7 @@ func rankVectors(o search.Options, sidecar Sidecar, query []float32, byKey map[s
 				continue
 			}
 		}
-		score := Cosine(query, vector.Values)
+		score := sidecar.similarity(vector, query)
 		if old, ok := candidates[vector.Key]; !ok || score > old.score {
 			candidates[vector.Key] = match{session: session, vector: vector, record: record, score: score}
 		}

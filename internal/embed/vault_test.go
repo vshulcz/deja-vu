@@ -78,6 +78,15 @@ func TestSidecarLiveEncryptionLockPurgesMemoAndMigrates(t *testing.T) {
 	if err != nil || len(gotMemo.Vectors) != 1 || gotMemo.Vectors[0].Key != canaryKey {
 		t.Fatalf("Read encrypted sidecar memo hit = (%+v, %v)", gotMemo, err)
 	}
+	searchCar, release, searchErr := ReadSearch(dir)
+	if searchErr != nil {
+		t.Fatal(searchErr)
+	}
+	release()
+	if len(searchCar.Vectors) != 1 || len(searchCar.Vectors[0].Values) != 2 ||
+		searchCar.searchData != nil {
+		t.Fatal("encrypted search must use decrypted heap vectors")
+	}
 
 	// Idempotent migration when .vectors.bin is already encrypted.
 	dek, err := vault.CheckUnlocked(dir)
