@@ -314,6 +314,12 @@ func TestPreGateSoundness(t *testing.T) {
 			{"login_p", loginPassRE, "docker login -p=hunter22 registry.example", func(f cliFlagSpans) bool { return f.login }},
 			{"login_pw_utf8", loginPassRE, "az login " + strings.Repeat("й", 100) + " --password=hunter22", func(f cliFlagSpans) bool { return f.login }},
 			{"redis_a", loginPassRE, "redis-cli -a hunter22 ping", func(f cliFlagSpans) bool { return f.login }},
+			{"openssl_pass", passArgRE, "openssl rsa -passin pass:hunter22 -in k.pem", func(f cliFlagSpans) bool { return f.passArg }},
+			{"apksigner_pass", passArgRE, `--key-pass=\"pass:hunter22\"`, func(f cliFlagSpans) bool { return f.passArg }},
+			{"keytool", keyStorePassRE, "keytool -list -deststorepass hunter22", func(f cliFlagSpans) bool { return f.keyStore }},
+			{"openssl_hmac", commandPassRE, "openssl dgst -sha256 -hmac hunter22", func(f cliFlagSpans) bool { return f.command }},
+			{"ssh_keygen_utf8", commandPassRE, "ssh-keygen " + strings.Repeat("😀", 199) + " -N hunter22", func(f cliFlagSpans) bool { return f.command }},
+			{"unzip", commandPassRE, "unzip -P hunter22 a.zip", func(f cliFlagSpans) bool { return f.command }},
 			{"ftp_with_token", loginPassRE, "ftp --with-token<hunter22", func(f cliFlagSpans) bool { return f.login }},
 		}
 		for _, tc := range checks {

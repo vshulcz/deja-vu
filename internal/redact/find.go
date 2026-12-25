@@ -693,10 +693,28 @@ var (
 		return unique(runeStartBefore(v.s, k))
 	}
 
-	intlKVFind       = newFinder(genericKVIntlRE, 0, true, kvIntlHintsBase, prevRuneStart)
-	netrcFind        = newFinder(netrcRE, 0, true, []string{"machine", "login"}, wordStart)
-	sshpassFind      = newFinder(sshpassRE, 0, true, []string{"sshpass"}, wordStart)
-	mysqlFind        = newFinder(mysqlPassRE, 0, true, []string{"mysql", "mariadb"}, wordStart)
+	intlKVFind  = newFinder(genericKVIntlRE, 0, true, kvIntlHintsBase, prevRuneStart)
+	netrcFind   = newFinder(netrcRE, 0, true, []string{"machine", "login"}, wordStart)
+	sshpassFind = newFinder(sshpassRE, 0, true, []string{"sshpass"}, wordStart)
+	mysqlFind   = newFinder(mysqlPassRE, 0, true, []string{"mysql", "mariadb"}, wordStart)
+	// `(?:^|\s)--?<name>[ =]\\?['"]?` is at most fourteen bytes.
+	passArgFind = newFinder(passArgRE, 14, true, []string{"pass:"},
+		func(v *view, k int) (int, int, bool) {
+			if k == 0 || !strings.ContainsRune(" ='\"\\", rune(v.s[k-1])) {
+				return 0, 0, false
+			}
+			return max(k-14, 0), k, true
+		})
+	// `(?:^|\s)-(?:src|dest)?` is at most six.
+	keyStorePassFind = newFinder(keyStorePassRE, 6, true, []string{"storepass", "keypass"},
+		func(_ *view, k int) (int, int, bool) { return max(k-6, 0), k, true })
+	commandPassFind = newFinder(commandPassRE, 0, true, []string{"ssh-keygen", "openssl", "zip"},
+		func(v *view, k int) (int, int, bool) {
+			if hasAt(v.f, k, "ZIP") && hasAt(v.f, k-2, "UN") {
+				k -= 2
+			}
+			return wordStart(v, k)
+		})
 	awsSecretFind    = newFinder(awsSecretRE, 0, true, []string{"aws"}, wordStart)
 	authTokenFind    = newFinder(authTokenRE, 0, true, []string{"authorization"}, wordStart)
 	jwtFind          = newFinder(jwtRE, 0, false, []string{"eyJ"}, wordStart)
@@ -763,6 +781,7 @@ var finders = map[*regexp.Regexp]*finder{
 	prosePasswordRE: prosePasswordFind, genericKVIntlFillerRE: intlFillerFind,
 	intlValueRE:     intlValueFind,
 	genericKVIntlRE: intlKVFind, netrcRE: netrcFind, sshpassRE: sshpassFind,
+	passArgRE: passArgFind, keyStorePassRE: keyStorePassFind, commandPassRE: commandPassFind,
 	mysqlPassRE: mysqlFind, awsSecretRE: awsSecretFind, authTokenRE: authTokenFind,
 	jwtRE: jwtFind, awsAccessKeyRE: awsAccessKeyFind, webhookPathRE: webhookFind,
 	userPairRE: userPairFind, cookieRE: cookieFind, telegramBotTokenRE: telegramFind,

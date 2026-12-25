@@ -194,6 +194,19 @@ var (
 	// accepts `-p` as a password: on redis-cli, ftp, and smbclient `-p` is a
 	// port or passive mode, and consuming it prevents matching `-a <secret>`.
 	loginPassRE = regexp.MustCompile(`(?i)\b(?:login\b[^\n]{0,120}?\s(?:-p|-a|--password|--with-token)|(?:redis-cli|ftp|smbclient)\b[^\n]{0,120}?\s(?:-a|--password|--with-token))[ =<]{1,6}['"]?([^\s'"]{3,})`)
+	// openssl and apksigner say where a password comes from and what it is in
+	// one argument: `-passin pass:…`, `--ks-pass pass:…`. The other sources
+	// (`env:`, `file:`, `stdin`) name no secret.
+	passArgRE = regexp.MustCompile(`(?i)(?:^|\s)--?(?:pass(?:in|out)?|ks-pass|key-pass)[ =]\\?['"]?pass:([^\s'"]{3,128})`)
+	// `keytool -storepass …`. `-storepass:env NAME` names a variable.
+	keyStorePassRE = regexp.MustCompile(`(?i)(?:^|\s)-(?:src|dest)?(?:store|key)pass[ =]\\?['"]?([^\s'"]{3,128})`)
+	// Single-letter flags, so the command has to be there: `ssh-keygen -N …`,
+	// `openssl enc -k …`, `unzip -P …`. The flags are case-sensitive, since
+	// `ssh-keygen -p` and `unzip -p` take no value. The gap stops where the
+	// command does, or `openssl version; curl -k https://…` would lose its URL.
+	// A value that starts like a variable, a placeholder, a marker or another
+	// flag is passed over inside the pattern, so the flag after it is reached.
+	commandPassRE = regexp.MustCompile(`\b(?:(?i:ssh-keygen)\b[^\n;|&]{0,200}?\s-[NP]|(?i:openssl)\b[^\n;|&]{0,200}?\s-(?:[kK]|hmac)|(?i:(?:un)?zip)\b[^\n;|&]{0,200}?\s-P) {1,4}\\?['"]?([^\s'"\\$<%{*[-][^\s'"]{2,127})`)
 	// A .netrc line: `machine api.example.com login deploy password hunter2`.
 	// The value follows the key word with no delimiter at all, so every
 	// key-value pattern here missed it, and `password` on its own is the
@@ -1033,6 +1046,29 @@ func redactAssignments(s, lower string, p *kindPass) string {
 
 type cliFlagSpans struct {
 	sshpass, userPair, mysql, login bool
+	passArg, keyStore, command      bool
+}
+
+// scanPassFlag looks at the flag whose dash is at k, for the rules that need
+// its whole name.
+func (f *cliFlagSpans) scanPassFlag(lower string, k int) {
+	name := lower[k+1 : min(len(lower), k+16)]
+	end := strings.IndexAny(name, " =")
+	if end < 0 {
+		return
+	}
+	switch strings.TrimPrefix(name[:end], "-") {
+	case "pass", "passin", "passout", "ks-pass", "key-pass":
+		f.passArg = f.passArg || strings.Contains(lower[k:min(len(lower), k+24)], "pass:")
+	case "storepass", "keypass", "srcstorepass", "srckeypass", "deststorepass", "destkeypass":
+		f.keyStore = true
+	case "n", "p", "k", "hmac":
+		if !f.command {
+			// Two hundred runes of four bytes, and the command.
+			w := lower[max(0, k-816):k]
+			f.command = strings.Contains(w, "ssh-keygen") || strings.Contains(w, "openssl") || strings.Contains(w, "zip")
+		}
+	}
 }
 
 func isLoginSep(c byte) bool {
@@ -1061,6 +1097,9 @@ func scanCLIFlagSpans(lower string) cliFlagSpans {
 		next := lower[k+1]
 		atStartOrSpace := k == 0 || isSpaceByte(lower[k-1])
 		hasSpaceBefore := k > 0 && isSpaceByte(lower[k-1])
+		if atStartOrSpace {
+			flags.scanPassFlag(lower, k)
+		}
 
 		switch next {
 		case 'p':
@@ -1129,6 +1168,22 @@ func redactCLIFlags(s, lower string, p *kindPass) string {
 			s = replaceGroup(s, loginPassRE, 1, "[redacted:command-password]", p, func(m []string) bool {
 				return isLoginPortFlag(m[0], m[1])
 			})
+		}
+		if flags.passArg {
+			s = replaceGroup(s, passArgRE, 1, "[redacted:command-password]", p, func(m []string) bool {
+				return notASecretValue(m[1])
+			})
+		}
+		word := func(m []string) bool { return notASecretValue(m[1]) || proseWordAfterFlag(" ", m[1]) }
+		if flags.keyStore {
+			s = replaceGroup(s, keyStorePassRE, 1, "[redacted:command-password]", p, word)
+		}
+		if flags.command {
+			// Twice: `ssh-keygen -p -P old -N new` holds two, and a match
+			// starts at the command.
+			for range 2 {
+				s = replaceGroup(s, commandPassRE, 1, "[redacted:command-password]", p, word)
+			}
 		}
 	}
 	if p.on("password") && containsAnchored(lower, "passw", 4) &&
