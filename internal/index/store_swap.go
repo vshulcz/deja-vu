@@ -405,6 +405,7 @@ func recoverIndexDir(dir string) {
 	if _, err := os.Stat(dir); err == nil {
 		_, _ = clearParked(dir)
 		recoverAppendedTail(dir)
+		recoverTail(dir)
 		recoverScrub(dir)
 		return
 	}
@@ -417,6 +418,7 @@ func recoverIndexDir(dir string) {
 	}
 	if _, err := os.Stat(dir); err == nil {
 		recoverAppendedTail(dir)
+		recoverTail(dir)
 		recoverScrub(dir)
 	}
 }

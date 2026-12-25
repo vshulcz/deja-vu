@@ -302,7 +302,7 @@ func isVaultInfraFile(name string) bool {
 		return true
 	}
 	switch name {
-	case "vault.json", ".usage.jsonl", "vault.usage.jsonl", "tombstones", appendPendingFile, scrubPendingFile, keepFreshStampFile, indexOwnerMarker:
+	case "vault.json", ".usage.jsonl", "vault.usage.jsonl", "tombstones", appendPendingFile, tailPendingFile, scrubPendingFile, keepFreshStampFile, indexOwnerMarker:
 		return true
 	}
 	return false
