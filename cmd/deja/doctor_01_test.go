@@ -1294,7 +1294,7 @@ func TestTheJSONReportNamesThePeerExactly(t *testing.T) {
 	long := strings.Repeat("w", 300) + ".example.net"
 	body, err := json.Marshal(map[string]any{"peers": []map[string]any{
 		{"host": long, "last_push": "2026-08-22T10:00:00Z"},
-		{"host": "red\x1b[31malert", "last_push": "2026-08-22T10:00:00Z"},
+		{"host": "mini", "machine": "red\x1b[31malert", "last_push": "2026-08-22T10:00:00Z"},
 	}})
 	if err != nil {
 		t.Fatal(err)
@@ -1315,7 +1315,8 @@ func TestTheJSONReportNamesThePeerExactly(t *testing.T) {
 	var report struct {
 		Sync struct {
 			Peers []struct {
-				Host string `json:"host"`
+				Host    string `json:"host"`
+				Machine string `json:"machine"`
 			} `json:"peers"`
 		} `json:"sync"`
 	}
@@ -1323,8 +1324,10 @@ func TestTheJSONReportNamesThePeerExactly(t *testing.T) {
 		t.Fatal(err)
 	}
 	hosts := make([]string, 0, len(report.Sync.Peers))
+	machines := map[string]bool{}
 	for _, p := range report.Sync.Peers {
 		hosts = append(hosts, p.Host)
+		machines[p.Machine] = true
 	}
 	if len(hosts) != 2 {
 		t.Fatalf("want two peers, got %d", len(hosts))
@@ -1333,8 +1336,8 @@ func TestTheJSONReportNamesThePeerExactly(t *testing.T) {
 	if !found[long] {
 		t.Errorf("the long host came back changed, so a script cannot address it: %q", hosts)
 	}
-	if !found["red\x1b[31malert"] {
-		t.Errorf("the host with an escape byte came back changed: %q", hosts)
+	if !machines["red\x1b[31malert"] {
+		t.Errorf("the machine name with an escape byte came back changed: %v", machines)
 	}
 }
 
@@ -1487,11 +1490,12 @@ func TestTheSyncSectionDescribesWhatTheRowsCarry(t *testing.T) {
 	tmp := hermeticEnv(t)
 	path := filepath.Join(tmp, "peers.json")
 	t.Setenv("DEJA_PEERS_FILE", path)
-	host := "box" + strings.Repeat("y", 400) + "\x1b[31m"
+	// The escape is in the error: a host that carries one is dropped on load.
+	host := "box" + strings.Repeat("y", 400)
 	body, err := json.Marshal(map[string]any{"peers": []map[string]string{{
 		"host":       host,
 		"last_push":  "2026-08-20T10:00:00Z",
-		"last_error": "boom " + strings.Repeat("z", 400),
+		"last_error": "\x1b[31mboom " + strings.Repeat("z", 400),
 	}}})
 	if err != nil {
 		t.Fatal(err)
