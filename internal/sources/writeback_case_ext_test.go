@@ -2,6 +2,7 @@ package sources
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -248,5 +249,54 @@ func TestWriteBackCaseGeminiUppercaseChats(t *testing.T) {
 	}
 	if head.SessionID != id || head.Kind != "main" || head.ProjectHash == "" {
 		t.Fatalf(".JSONL header: %#v", head)
+	}
+}
+
+// The refusal arms of the same lines keep refusing on a mismatched index
+// path, whatever case the extension carries.
+func TestWriteBackCaseRefusalsOnMismatchedPaths(t *testing.T) {
+	const id = "0f1e2d3c-4b5a-6978-8798-a9b8c7d6e5f4"
+	var r *WriteBackRefusal
+
+	// claude: the .jsonl name no longer matches the session id.
+	_, err := RenderWriteBack(writeBackSample("claude", id, filepath.Join(t.TempDir(), "-work-api", "other-"+id+".JSONL")))
+	if !errors.As(err, &r) || !strings.Contains(r.Reason, "<id>.jsonl") {
+		t.Fatalf("claude id mismatch: %v", err)
+	}
+
+	// claude: the index lost the .jsonl suffix entirely.
+	_, err = RenderWriteBack(writeBackSample("claude", id, filepath.Join(t.TempDir(), "-work-api", id+".txt")))
+	if !errors.As(err, &r) || !strings.Contains(r.Reason, "<id>.jsonl") {
+		t.Fatalf("claude wrong ext: %v", err)
+	}
+
+	// codex: the rollout file lost its .jsonl suffix.
+	_, err = RenderWriteBack(codexWriteBackSample(id, filepath.Join(t.TempDir(), "sessions", "2026", "10", "01", "rollout-2026-10-01T12-00-00-"+id+".txt")))
+	if !errors.As(err, &r) || !strings.Contains(r.Reason, "rollout-") {
+		t.Fatalf("codex wrong ext: %v", err)
+	}
+
+	// codewhale: the .json name no longer matches the session id.
+	_, err = RenderWriteBack(writeBackSample("codewhale", id, filepath.Join(t.TempDir(), "sessions", "other.JSON")))
+	if !errors.As(err, &r) || !strings.Contains(r.Reason, "sessions/<id>.json") {
+		t.Fatalf("codewhale id mismatch: %v", err)
+	}
+
+	// gemini: the chats file carries neither transcript suffix.
+	_, err = RenderWriteBack(writeBackSample("gemini", id, filepath.Join(t.TempDir(), "tmp", "app", "chats", "session-2026-10-01T10-00-0b1c2d3e.TXT")))
+	if !errors.As(err, &r) || !strings.Contains(r.Reason, "chats/session-") {
+		t.Fatalf("gemini wrong ext: %v", err)
+	}
+
+	// kiro: the cli transcript lost the .jsonl suffix, so the store refusal stands.
+	_, err = RenderWriteBack(writeBackSample("kiro", id, filepath.Join(t.TempDir(), "cli", id+".JSON")))
+	if !errors.As(err, &r) || !strings.Contains(r.Reason, "SQLite store") {
+		t.Fatalf("kiro wrong ext: %v", err)
+	}
+
+	// pi: same.
+	_, err = RenderWriteBack(writeBackSample("pi", id, filepath.Join(t.TempDir(), "2026-10-08T10-13-56-362Z_"+id+".txt")))
+	if !errors.As(err, &r) || !strings.Contains(r.Reason, ".jsonl path") {
+		t.Fatalf("pi wrong ext: %v", err)
 	}
 }
