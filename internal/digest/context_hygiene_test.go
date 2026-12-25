@@ -378,3 +378,111 @@ func TestDetectEpochResetIgnoresTrailingHostSummary(t *testing.T) {
 		t.Fatal("DetectEpochReset was blinded by trailing host summary")
 	}
 }
+
+func TestExtractStandingRulesSkipsContrastiveRatherThanClauses(t *testing.T) {
+	t0 := time.Date(2026, 6, 1, 9, 0, 0, 0, time.UTC)
+	nonRules := []string{
+		"Инжектор стоит привязывать к целевому файлу, а не вызывать на каждый поиск по коду (плюс не возвращать закрытые записи без свежей привязки).",
+		"Парсер должен возвращать ошибку валидации, а не падать на пустом заголовке.",
+		"Лучше читать конфигурацию один раз при старте, а не открывать файл на каждый запрос.",
+		"索引器应该绑定到目标文件，而不是每次搜索都重新扫描仓库。",
+	}
+	for _, turn := range nonRules {
+		s := model.Session{
+			ID:       "sess-contrastive-nonrule",
+			Harness:  "claude",
+			Project:  "alpha",
+			Messages: []model.Message{{Role: "user", Text: turn, Time: t0}},
+		}
+		if got := ExtractStandingRules(s, nil); len(got) != 0 {
+			t.Errorf("contrastive clause %q extracted as standing rule: %+v", turn, got)
+		}
+	}
+
+	prev := []model.ContextFact{
+		{Text: "не вызывать на каждый поиск по коду (плюс не возвращать закрытые записи без свежей привязки)."},
+		{Text: "Always run pytest with -q."},
+	}
+	kept := ExtractStandingRules(model.Session{ID: "sess-prev", Harness: "claude"}, prev)
+	if len(kept) != 1 || kept[0].Text != "Always run pytest with -q." {
+		t.Fatalf("ExtractStandingRules(prev) = %+v; want only real rule", kept)
+	}
+
+	cases := []struct {
+		turn string
+		want string
+	}{
+		{"давай доработаем воркер, а кэш я трогать не буду, он общий", "кэш я трогать не буду, он общий"},
+		{"конфиг оставь локально, а вот пушить не надо в ветку", "пушить не надо в ветку"},
+		{"давай обновим хендлер, а не надо пока трогать миграции", "не надо пока трогать миграции"},
+		{"не трогай legacy и не коммить без проверки", "не трогай legacy и не коммить без проверки"},
+		{"Используй slices, а не sort в новом коде.", "Используй slices, а не sort в новом коде."},
+	}
+	for _, tc := range cases {
+		s := model.Session{
+			ID:       "sess-contrastive-real",
+			Harness:  "claude",
+			Project:  "alpha",
+			Messages: []model.Message{{Role: "user", Text: tc.turn, Time: t0}},
+		}
+		got := ExtractStandingRules(s, nil)
+		if len(got) != 1 || got[0].Text != tc.want {
+			t.Errorf("ExtractStandingRules(%q) = %+v; want [%q]", tc.turn, got, tc.want)
+		}
+	}
+}
+
+func TestExtractCheckpointSkipsExternalAgentScratchArtifacts(t *testing.T) {
+	t0 := time.Date(2026, 6, 1, 9, 0, 0, 0, time.UTC)
+
+	t.Run("external harness brain and plan artifacts excluded", func(t *testing.T) {
+		s := model.Session{
+			ID:      "sess-scratch-ckpt",
+			Harness: "antigravity",
+			Project: "alpha",
+			Messages: []model.Message{
+				{Role: "user", Text: "Fix retry parser.", Time: t0},
+				{Role: sources.RoleEdit, Text: "/work/alpha/pkg/retry.go\nupdated backoff", Time: t0.Add(time.Minute)},
+				{Role: sources.RoleCommand, Text: "go test ./pkg/retry -> exit 0", Time: t0.Add(2 * time.Minute)},
+				{Role: sources.RoleWrote, Text: "/Users/alex/.gemini/antigravity-cli/brain/1234/SESSION_CHECKPOINT.md\nsaved notes", Time: t0.Add(3 * time.Minute)},
+				{Role: sources.RoleWrote, Text: "/Users/alex/.claude/plans/migration.md\nsaved plan", Time: t0.Add(4 * time.Minute)},
+			},
+		}
+		ctx := ExtractCompactionContext(s, ExtractOptions{Workspace: "/work/alpha"})
+		var mods []string
+		for _, m := range ctx.Modified {
+			mods = append(mods, m.Text)
+		}
+		if len(mods) != 1 || mods[0] != "pkg/retry.go" {
+			t.Fatalf("Modified = %v; want [pkg/retry.go]", mods)
+		}
+		var hasVerified bool
+		for _, cp := range ctx.Checkpoint {
+			if cp.Status == "in_flight" {
+				t.Fatalf("external scratch artifact leaked into in_flight checkpoint: %+v", ctx.Checkpoint)
+			}
+			if cp.Status == "verified" && cp.Text == "pkg/retry.go" {
+				hasVerified = true
+			}
+		}
+		if !hasVerified {
+			t.Fatalf("Checkpoint = %+v; want verified pkg/retry.go", ctx.Checkpoint)
+		}
+	})
+
+	t.Run("workspace inside ~/.agents keeps workspace-relative edits", func(t *testing.T) {
+		s := model.Session{
+			ID:      "sess-skills-ws",
+			Harness: "claude",
+			Project: "skills",
+			Messages: []model.Message{
+				{Role: "user", Text: "Update demo skill.", Time: t0},
+				{Role: sources.RoleEdit, Text: "/Users/alex/.agents/skills/demo/SKILL.md\nupdated steps", Time: t0.Add(time.Minute)},
+			},
+		}
+		ctx := ExtractCompactionContext(s, ExtractOptions{Workspace: "/Users/alex/.agents/skills"})
+		if len(ctx.Modified) != 1 || ctx.Modified[0].Text != "demo/SKILL.md" {
+			t.Fatalf("Modified = %+v; want [demo/SKILL.md]", ctx.Modified)
+		}
+	})
+}

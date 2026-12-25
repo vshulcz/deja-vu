@@ -905,7 +905,7 @@ func isMalformedStandingRuleText(text string) bool {
 		return n
 	}
 	low := strings.NewReplacer("\u2019", "'", "\u2018", "'").Replace(strings.ToLower(s))
-	if isConversationalRefusalOrFiller(low) {
+	if isConversationalRefusalOrFiller(low) || digest.IsSeveredInfinitiveRuleFragment(s) {
 		return true
 	}
 	if rest, ok := strings.CutPrefix(s, "Do not suggest "); ok {

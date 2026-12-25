@@ -622,7 +622,7 @@ func extractModifiedFiles(s model.Session, maxItems int, workspace string) []mod
 			continue
 		}
 		norm := normalizeModifiedFilePath(path, workspace)
-		if norm == "" || hasFact(rev, norm) {
+		if norm == "" || sources.IsAgentScratchPath(norm) || hasFact(rev, norm) {
 			continue
 		}
 		rev = append(rev, model.ContextFact{Text: norm, Provenance: contextRef(s, m)})
@@ -1603,7 +1603,7 @@ func extractCheckpoint(s model.Session, messages []model.Message, workspace stri
 				continue
 			}
 			norm := normalizeModifiedFilePath(path, workspace)
-			if norm != "" {
+			if norm != "" && !sources.IsAgentScratchPath(norm) {
 				lastEditIdx[norm] = i
 				lastEditRef[norm] = contextRef(s, m)
 			}

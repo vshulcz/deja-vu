@@ -1344,3 +1344,17 @@ func TestSessionRecallDisclaimerEmittedOnceAndResetOnCompaction(t *testing.T) {
 		t.Fatalf("hookless MCP disclaimer tracking must not create .hookseen, stat err = %v", err)
 	}
 }
+
+func TestMalformedStandingRuleRejectsSeveredInfinitive(t *testing.T) {
+	if !isMalformedStandingRuleText("не вызывать на каждый поиск по коду (плюс не возвращать закрытые записи без свежей привязки).") {
+		t.Fatal("expected severed lowercase Russian infinitive clause to be rejected")
+	}
+	for _, valid := range []string{
+		"не трогай legacy и не коммить без проверки",
+		"никогда не отправлять коммиты без подтверждения",
+	} {
+		if isMalformedStandingRuleText(valid) {
+			t.Fatalf("valid rule %q was falsely rejected as malformed", valid)
+		}
+	}
+}

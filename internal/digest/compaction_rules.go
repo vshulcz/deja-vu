@@ -35,7 +35,7 @@ var (
 	// A sentence that opens with one of these is an instruction about how to
 	// work, not a description of what happened.
 	standingStartRE = regexp.MustCompile(`(?i)^(?:never|don't|dont|do not|always|avoid|must not|must|make sure|from now on|each time|every time|whenever|stop using|keep using|prefer\b|use \S+(?: \S+)? (?:instead of|rather than|not)\b|` +
-		`никогда|всегда|нельзя|обязательно|запомни|впредь|с этого момента|каждый раз|только не|ни в коем случае|не надо|не нужно|не смей|используй \S+(?: \S+)? (?:вместо|а не)\b|` +
+		`никогда|всегда|нельзя|обязательно|запомни|впредь|с этого момента|каждый раз|только не|ни в коем случае|не надо|не нужно|не смей|используй \S+(?: \S+)? (?:вместо|а не)(?:$|[^\p{L}])|` +
 		// "не трогай", "не запускай", "не пиши": a negated imperative. The
 		// ending is what separates it from "не работает", "не знаю", "не понял".
 		`(?:ничего\s+|никуда\s+|нигде\s+|никому\s+)?не \p{L}+(?:й|йте|ь|ьте|и|ите)(?:сь|ся)?(?:$|[^\p{L}])|` +
@@ -99,10 +99,54 @@ var (
 		`(?:永远不要|千万不要|绝对不要|千万别|切勿|请勿|禁止|严禁|不要|不用|不需要|不必|不会|不打算|不能|不可以|最好不要|别再|不要再|别\s*(?:再\s*|手动\s*)?(?:做|用|使用|运行|执行|跑|改|修改|动|建议|推荐|提及|推送|提交))|` +
 		`(?:絶対に|決して|しないで|やめて|使わないで|変更しないで|触らないで|いじらないで|手を出さないで|提案しないで|実行しないで|プッシュしないで|コミットしないで|するつもりはない|するつもりはありません|しないつもり|やりません|使いません|実行しません|しなくていい|やらなくていい|不要です|必要ありません)` +
 		`)`)
-	standingSlashCmdRE   = regexp.MustCompile(`(?:^|[\s` + "`" + `(*"«「『（])(\/[a-z][a-z0-9_-]{2,20})\b`)
-	standingBacktickRE   = regexp.MustCompile("`([^`\\n]{2,60})`")
-	standingProvenanceRE = regexp.MustCompile(`\s*\[[A-Za-z0-9_-]+:[^\]]+/[A-Za-z_-]+(?:\s+@[^\]]+)?\]\s*$`)
+	standingSlashCmdRE      = regexp.MustCompile(`(?:^|[\s` + "`" + `(*"«「『（])(\/[a-z][a-z0-9_-]{2,20})\b`)
+	standingBacktickRE      = regexp.MustCompile("`([^`\\n]{2,60})`")
+	standingProvenanceRE    = regexp.MustCompile(`\s*\[[A-Za-z0-9_-]+:[^\]]+/[A-Za-z_-]+(?:\s+@[^\]]+)?\]\s*$`)
+	standingContrastModalRE = regexp.MustCompile(`(?i)^не\s+(?:надо|нужно|стоит|следует|буду|будем|собираюсь|стану|смей|вздумай|забывай|предлагай)(?:$|[^\p{L}])`)
 )
+
+// IsSeveredInfinitiveRuleFragment reports whether text is a headless clause
+// starting with lowercase Russian "не <infinitive>" — the shape produced when
+// a compound contrastive phrase (", а не вызывать...") is split across ", а ".
+func IsSeveredInfinitiveRuleFragment(text string) bool {
+	s := strings.TrimLeft(text, "\"'«“`(「『 \t\r\n")
+	var rest string
+	switch {
+	case strings.HasPrefix(s, "не "):
+		rest = s[len("не "):]
+	case strings.HasPrefix(s, "не\t"):
+		rest = s[len("не\t"):]
+	default:
+		return false
+	}
+	rest = strings.TrimLeft(rest, " \t")
+	end := len(rest)
+	for i, r := range rest {
+		if !unicode.IsLetter(r) {
+			end = i
+			break
+		}
+	}
+	v := strings.ToLower(rest[:end])
+	if utf8.RuneCountInString(v) < 5 {
+		return false
+	}
+	// Exclude 2nd-person imperatives that end in vowel+ть.
+	switch v {
+	case "трать", "коммить", "закоммить", "отметь", "ответь", "встреть", "чисть", "порть", "почисть", "испорть":
+		return false
+	}
+	for _, suf := range []string{
+		"ать", "ять", "еть", "ёть", "ить", "ыть", "оть", "уть", "ють",
+		"аться", "яться", "еться", "ёться", "иться", "ыться", "оться", "уться", "ються",
+		"чь", "чься", "тись",
+	} {
+		if strings.HasSuffix(v, suf) {
+			return true
+		}
+	}
+	return false
+}
 
 // ExtractStandingRules returns the user's standing instructions from every
 // user turn of the session, oldest first, merged with the ones the last
@@ -122,7 +166,7 @@ func ExtractStandingRules(s model.Session, prev []model.ContextFact) []model.Con
 		out = append(out, f)
 	}
 	for _, f := range prev {
-		if isDejaPacketItem(f.Text) || isHarnessDirectiveLine(f.Text) {
+		if isDejaPacketItem(f.Text) || isHarnessDirectiveLine(f.Text) || IsSeveredInfinitiveRuleFragment(f.Text) {
 			continue
 		}
 		add(f)
@@ -284,9 +328,19 @@ func standingSentences(line string) []string {
 		if len(locs) > 0 && (!standingStartRE.MatchString(cjkfold.String(s)) || !fitsStanding(s)) {
 			addedClause := false
 			for _, loc := range locs {
+				delim := strings.ToLower(strings.TrimSpace(s[loc[0]:loc[1]]))
 				clause := strings.TrimSpace(strings.TrimRight(s[loc[1]:], "；;。"))
 				if subIdx := strings.Index(strings.ToLower(clause), ", а вот "); subIdx > 0 {
 					clause = strings.TrimSpace(clause[:subIdx])
+				}
+				lowClause := strings.ToLower(clause)
+				if strings.HasSuffix(delim, "а") &&
+					(strings.HasPrefix(lowClause, "не ") || strings.HasPrefix(lowClause, "не\t")) &&
+					!standingContrastModalRE.MatchString(clause) {
+					continue
+				}
+				if strings.HasSuffix(delim, "而") && (strings.HasPrefix(clause, "不是") || strings.HasPrefix(clause, "非")) {
+					continue
 				}
 				if clause != "" && standingRule(clause) && fitsStanding(clause) {
 					out = append(out, clause)
@@ -306,6 +360,9 @@ func standingSentences(line string) []string {
 }
 
 func standingRule(sentence string) bool {
+	if IsSeveredInfinitiveRuleFragment(sentence) {
+		return false
+	}
 	s := strings.TrimLeft(sentence, "\"'«“`(「『")
 	trimmed := strings.TrimRight(s, " \"'»”)」』。")
 	if strings.HasSuffix(trimmed, "?") || strings.HasSuffix(trimmed, "？") ||

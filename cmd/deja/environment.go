@@ -193,6 +193,9 @@ func environmentBlockFrom(dir, activation string) (string, []string) {
 		if len(keep) >= index.FrictionMinSessions && spansProjects(keep, held) {
 			w.Sessions = keep
 			w.Text = normalizeEnvironmentWallText(w.Text)
+			if isNonEnvironmentWall(w.Text) {
+				continue
+			}
 			if isLowSignalEnvironmentWall(w.Text) {
 				lowSignal = append(lowSignal, w)
 			} else {
@@ -400,7 +403,24 @@ func normalizeEnvironmentWallText(s string) string {
 	return s
 }
 
+func isNonEnvironmentWall(s string) bool {
+	low := strings.ToLower(strings.TrimSpace(s))
+	unbracketed := strings.TrimSpace(strings.TrimPrefix(low, "["))
+	if strings.Contains(low, "failed to push some refs") {
+		return true
+	}
+	if strings.HasPrefix(unbracketed, "command timed out after ") ||
+		strings.HasPrefix(unbracketed, "timed out after ") ||
+		(strings.HasPrefix(low, "[") && strings.Contains(low, "timed out after ")) {
+		return true
+	}
+	return false
+}
+
 func isLowSignalEnvironmentWall(s string) bool {
+	if isNonEnvironmentWall(s) {
+		return true
+	}
 	low := strings.ToLower(strings.TrimSpace(s))
 	if low == "== not found" || strings.HasPrefix(low, "no matches found: --include=") || strings.HasPrefix(low, "no matches found: --exclude=") {
 		return true
