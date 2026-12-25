@@ -281,6 +281,11 @@ func parseSearchCLIArgs(args []string) (o search.Options, force bool, sinceRaw, 
 	if rerr := checkRole(o.Role); rerr != nil {
 		return o, force, "", harnessRaw, rerr
 	}
+	if o.Regex {
+		if verr := validateQueryRegex(o.Query); verr != nil {
+			return o, force, "", harnessRaw, verr
+		}
+	}
 	if strings.TrimSpace(o.Project) != "" {
 		if _, projects := app.ResolveProjectInput(o.Project, howCwd()); len(projects) > 0 {
 			o.Projects = projects

@@ -3,9 +3,25 @@ package main
 import (
 	"errors"
 	"fmt"
+	"regexp"
 	"regexp/syntax"
 	"strconv"
 )
+
+// validateQueryRegex fails fast before index ensure/scan so an invalid --re
+// pattern never refreshes or scans the store only to be rejected later by
+// search.Run or team card filtering.
+func validateQueryRegex(pattern string) error {
+	if _, err := regexp.Compile("(?im)" + pattern); err != nil {
+		// The (?im) prefix is deja's, not the user's: re-compile the raw
+		// pattern so the syntax error names what the caller actually typed.
+		if _, uerr := regexp.Compile(pattern); uerr != nil {
+			return rePatternError(pattern, uerr)
+		}
+		return rePatternError(pattern, err)
+	}
+	return nil
+}
 
 // rePatternError says a pattern cannot be used, in the same voice the other
 // bad flags answer in: `--since bogus` is "not a duration deja understands",
