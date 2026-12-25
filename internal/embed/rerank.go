@@ -18,7 +18,17 @@ func Rerank(ctx context.Context, hits []search.Hit, query string, sidecar Sideca
 	if err != nil {
 		return nil, err
 	}
-	return rerankWithQuery(hits, q, sidecar), nil
+	if err := sidecar.validateSearch(); err != nil {
+		return nil, err
+	}
+	if sidecar.searchValidate != nil {
+		hits = append([]search.Hit(nil), hits...)
+	}
+	out := rerankWithQuery(hits, q, sidecar)
+	if err := sidecar.validateSearch(); err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 // rrfK is the reciprocal-rank smoothing constant used when fusing lexical and
@@ -29,13 +39,24 @@ const rrfK = 60
 // sidecar holds sessions above semanticFloor that the lexical pass missed,
 // fuses both legs by reciprocal rank (1/(60+rank)) using a single query
 // embedding.
-func RerankAndFuse(ctx context.Context, dir string, hits []search.Hit, o search.Options, sidecar Sidecar, client *Client) ([]search.Hit, bool, error) {
+func RerankAndFuse(ctx context.Context, dir string, hits []search.Hit, o search.Options, sidecar Sidecar, client *Client) (out []search.Hit, fusedResult bool, resultErr error) {
 	if len(hits) == 0 || len(sidecar.Vectors) == 0 {
 		return hits, false, nil
 	}
 	q, err := client.EmbedQuery(ctx, o.Query)
 	if err != nil {
 		return nil, false, err
+	}
+	if err := sidecar.validateSearch(); err != nil {
+		return nil, false, err
+	}
+	if sidecar.searchValidate != nil {
+		hits = append([]search.Hit(nil), hits...)
+		defer func() {
+			if e := sidecar.validateSearch(); e != nil {
+				out, fusedResult, resultErr = nil, false, e
+			}
+		}()
 	}
 	hits = rerankWithQuery(hits, q, sidecar)
 	if dir == "" {
@@ -113,7 +134,7 @@ func rerankWithQuery(hits []search.Hit, q []float32, sidecar Sidecar) []search.H
 		if !wanted[v.Key] {
 			continue
 		}
-		c := v.similarity(q)
+		c := sidecar.similarity(v, q)
 		if math.IsNaN(c) || math.IsInf(c, 0) {
 			continue
 		}

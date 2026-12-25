@@ -3,6 +3,9 @@
 package embed
 
 import (
+	"errors"
+	"github.com/vshulcz/deja-vu/internal/index"
+	"github.com/vshulcz/deja-vu/internal/search"
 	"math"
 	"os"
 	"path/filepath"
@@ -10,6 +13,7 @@ import (
 	"strconv"
 	"sync"
 	"testing"
+	"time"
 )
 
 func TestSearchReadDoesNotCopyPlaintextValues(t *testing.T) {
@@ -56,7 +60,7 @@ func TestSearchReadPreservesScoresAndSnapshot(t *testing.T) {
 			t.Fatalf("mapped metadata mismatch: %+v", v)
 		}
 		for _, q := range [][]float32{{1, 0}, {0, 1}, {1, 1}, {-1, 0}, {0, 0}, {1}, nil} {
-			if got, expected := v.similarity(q), Cosine(q, want.Values); got != expected {
+			if got, expected := car.similarity(v, q), Cosine(q, want.Values); got != expected {
 				t.Fatalf("score %v = %v, want %v", q, got, expected)
 			}
 		}
@@ -66,7 +70,7 @@ func TestSearchReadPreservesScoresAndSnapshot(t *testing.T) {
 	if err = write(dir, next); err != nil {
 		t.Fatal(err)
 	}
-	if got := car.Vectors[0].similarity([]float32{1, 0}); got != 1 {
+	if got := car.similarity(car.Vectors[0], []float32{1, 0}); got != 1 {
 		t.Fatalf("old snapshot changed: %v", got)
 	}
 	fresh, done, err := ReadSearch(dir)
@@ -74,7 +78,7 @@ func TestSearchReadPreservesScoresAndSnapshot(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer done()
-	if len(fresh.Vectors) != 1 || fresh.Vectors[0].similarity([]float32{1, 0}) != 0 {
+	if len(fresh.Vectors) != 1 || fresh.similarity(fresh.Vectors[0], []float32{1, 0}) != 0 {
 		t.Fatal("new read did not see replacement")
 	}
 	release()
@@ -144,7 +148,7 @@ func BenchmarkSearchRead(b *testing.B) {
 				if len(car.Vectors) != s.Covered {
 					b.Fatal("vector count changed")
 				}
-				if got := car.Vectors[0].similarity(values); got != 1 {
+				if got := car.similarity(car.Vectors[0], values); got != 1 {
 					b.Fatalf("unexpected score: %v", got)
 				}
 				runtime.KeepAlive(car)
@@ -167,7 +171,7 @@ func TestSearchReadSharedGroupKeepsHeapReader(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer release()
-	if len(car.Vectors) != 1 || len(car.Vectors[0].Values) != 1 || car.Vectors[0].similarity([]float32{1}) != 1 {
+	if len(car.Vectors) != 1 || len(car.Vectors[0].Values) != 1 || car.similarity(car.Vectors[0], []float32{1}) != 1 {
 		t.Fatal("shared writable store should use the heap reader")
 	}
 }
@@ -189,7 +193,7 @@ func TestSearchReadLegacyVersions(t *testing.T) {
 			wantIdent = 0
 		}
 		v := car.Vectors[0]
-		if v.Offset != 128 || v.Ident != wantIdent || v.Key != key || v.similarity(values) != Cosine(values, values) {
+		if v.Offset != 128 || v.Ident != wantIdent || v.Key != key || car.similarity(v, values) != Cosine(values, values) {
 			t.Fatalf("bad vector for version %d: %+v", ver, v)
 		}
 	}
@@ -226,7 +230,7 @@ func TestSearchReadConcurrentPublish(t *testing.T) {
 					return
 				}
 				v := car.Vectors[0]
-				score := v.similarity([]float32{1})
+				score := car.similarity(v, []float32{1})
 				release()
 				want := 1.0
 				if v.Offset%2 != 0 {
@@ -256,7 +260,7 @@ func TestSearchReadWritableByOtherUsersKeepsHeapReader(t *testing.T) {
 	}
 	if err := os.Chmod(Path(dir), 0o660); err != nil {
 		t.Fatal(err)
-	} //nolint:gosec // synthetic file exercises fallback
+	}
 	t.Cleanup(ReleaseMemo)
 	car, release, err := ReadSearch(dir)
 	if err != nil {
@@ -265,5 +269,168 @@ func TestSearchReadWritableByOtherUsersKeepsHeapReader(t *testing.T) {
 	defer release()
 	if len(car.Vectors) != 1 || len(car.Vectors[0].Values) != 1 {
 		t.Fatal("group-writable file should use the heap reader")
+	}
+}
+
+func TestSearchReadMetadataReuse(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "index.db")
+	t.Cleanup(ReleaseMemo)
+	car := Sidecar{Model: "m", Generation: "g", Dim: 1, Covered: 1, Vectors: []Vector{{Offset: 1, Ident: 1, Key: "claude:s1", Values: []float32{1}}}}
+	if err := write(dir, car); err != nil {
+		t.Fatal(err)
+	}
+	first, release, err := ReadSearch(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	second, done, err := ReadSearch(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer done()
+	if &first.Vectors[0] != &second.Vectors[0] {
+		t.Fatal("same file reparsed metadata")
+	}
+	if first.similarity(first.Vectors[0], []float32{1}) != 1 || second.similarity(second.Vectors[0], []float32{1}) != 1 {
+		t.Fatal("score mismatch")
+	}
+	searchMetadataMemo.Lock()
+	if searchMetadataMemo.sidecar.searchData != nil || searchMetadataMemo.sidecar.searchValidate != nil {
+		t.Error("idle metadata holds mapping")
+	}
+	searchMetadataMemo.Unlock()
+	car.Vectors[0].Values[0] = -1
+	if err = write(dir, car); err != nil {
+		t.Fatal(err)
+	}
+	next, finish, err := ReadSearch(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer finish()
+	if &first.Vectors[0] == &next.Vectors[0] || next.similarity(next.Vectors[0], []float32{1}) != -1 {
+		t.Fatal("replacement reused stale metadata")
+	}
+	if first.similarity(first.Vectors[0], []float32{1}) != 1 || first.validateSearch() != nil {
+		t.Fatal("atomic replacement invalidated old snapshot")
+	}
+}
+
+func TestSearchReadMappedEntrypoints(t *testing.T) {
+	dir, records := threeSessionStore(t)
+	t.Setenv("DEJA_VAULT_FILE", filepath.Join(t.TempDir(), "vault.json"))
+	t.Cleanup(ReleaseMemo)
+	gen, err := index.Generation(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := Sidecar{Model: "m", Generation: gen, Dim: 2}
+	for _, r := range records {
+		s.Vectors = append(s.Vectors, Vector{Offset: r.Offset, Ident: RecordIdent(r.Record), Key: r.Record.Key, Values: []float32{1, 0}})
+	}
+	s.Covered = len(s.Vectors)
+	if err = write(dir, s); err != nil {
+		t.Fatal(err)
+	}
+	car, release, err := ReadSearch(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	client := fakeEmbedClient(t)
+	o := search.Options{Query: "anything", All: true}
+	semantic, err := SemanticSearch(t.Context(), dir, o, car, client)
+	if err != nil || len(semantic) == 0 {
+		t.Fatalf("mapped semantic: %v, %d hits", err, len(semantic))
+	}
+	lex := []search.Hit{{Session: semantic[0].Session, Score: 1}}
+	out, err := Rerank(t.Context(), lex, o.Query, car, client)
+	if err != nil || len(out) != 1 {
+		t.Fatalf("mapped rerank: %v", err)
+	}
+	if _, _, err = RerankAndFuse(t.Context(), dir, lex, o, car, client); err != nil {
+		t.Fatal(err)
+	}
+	// Simulated invalidation at the final validation, after scoring: discard all
+	// computed output and preserve the original lexical order and scores.
+	for _, entry := range []string{"rerank", "fusion", "semantic"} {
+		t.Run(entry, func(t *testing.T) {
+			for _, failAt := range []int{1, 2} {
+				check := car
+				calls := 0
+				check.searchValidate = func() error {
+					calls++
+					if calls >= failAt {
+						return errSearchSnapshotChanged
+					}
+					return nil
+				}
+				before := lex[0].Score
+				var got []search.Hit
+				var err error
+				switch entry {
+				case "rerank":
+					got, err = Rerank(t.Context(), lex, o.Query, check, client)
+				case "fusion":
+					got, _, err = RerankAndFuse(t.Context(), dir, lex, o, check, client)
+				case "semantic":
+					got, err = SemanticSearch(t.Context(), dir, o, check, client)
+				}
+				if !errors.Is(err, errSearchSnapshotChanged) || got != nil || lex[0].Score != before {
+					t.Fatalf("%s: explicit invalidation failed (%v)", entry, err)
+				}
+			}
+		})
+	}
+}
+
+func TestSearchReadMetadataIdleAndFileChange(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "index.db")
+	t.Setenv("DEJA_VAULT_FILE", filepath.Join(t.TempDir(), "vault.json"))
+	t.Cleanup(ReleaseMemo)
+	s := Sidecar{Model: "m", Generation: "g", Dim: 1, Covered: 1, Vectors: []Vector{{Offset: 1, Ident: 1, Key: "claude:s1", Values: []float32{1}}}}
+	if err := write(dir, s); err != nil {
+		t.Fatal(err)
+	}
+	searchMetadataMemo.Lock()
+	oldIdle := searchMetadataIdle
+	searchMetadataIdle = 10 * time.Millisecond
+	searchMetadataMemo.Unlock()
+	t.Cleanup(func() { searchMetadataMemo.Lock(); searchMetadataIdle = oldIdle; searchMetadataMemo.Unlock() })
+	car, release, err := ReadSearch(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	deadline := time.Now().Add(time.Second)
+	for {
+		searchMetadataMemo.Lock()
+		cleared := searchMetadataMemo.info == nil
+		searchMetadataMemo.Unlock()
+		if cleared {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("idle metadata did not expire")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	if car.similarity(car.Vectors[0], []float32{1}) != 1 {
+		t.Fatal("metadata eviction changed active lease")
+	}
+	// Overwrite without truncation, as vault shredding does. An otherwise valid
+	// active mapping must fail validation if the file changed in place.
+	f, err := os.OpenFile(Path(dir), os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = f.WriteAt([]byte{0, 0, 0, 0}, car.Vectors[0].encodedStart)
+	_ = f.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = car.validateSearch(); !errors.Is(err, errSearchSnapshotChanged) {
+		t.Fatalf("in-place overwrite not detected: %v", err)
 	}
 }

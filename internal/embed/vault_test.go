@@ -84,7 +84,7 @@ func TestSidecarLiveEncryptionLockPurgesMemoAndMigrates(t *testing.T) {
 	}
 	release()
 	if len(searchCar.Vectors) != 1 || len(searchCar.Vectors[0].Values) != 2 ||
-		searchCar.Vectors[0].encoded != nil {
+		searchCar.searchData != nil {
 		t.Fatal("encrypted search must use decrypted heap vectors")
 	}
 

@@ -436,7 +436,12 @@ the lexical order and print one notice saying semantic search is off until
 index, and `deja doctor` reports it as unreadable.
 On Linux and macOS, search reads private plaintext sidecars through a read-only
 file mapping, released when that search finishes. The float32 payload stays
-file-backed rather than being copied into each MCP server's Go heap. The
+file-backed rather than being copied into each MCP server's Go heap. A two-minute
+idle memo stores only validated metadata and byte offsets, keyed by the opened
+file identity, size and modification/change times. Each search maps the file
+separately and retains its own publication snapshot. If vault initialization
+or an in-place overwrite invalidate the active mapping, discard its vector
+ranking rather than publishing scores computed over changed content. The
 existing buffered heap reader remains in use for encrypted or shared-group
 stores, files writable by other users, Windows, and when a mapping cannot be
 opened. Embedding and rewriting

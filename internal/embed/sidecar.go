@@ -86,8 +86,8 @@ type Vector struct {
 	Ident  uint64
 	Key    string
 	Values []float32
-	// encoded is a read-only view used only by a search-sidecar lease.
-	encoded []byte
+	// encodedStart is the offset into a search-sidecar lease, not a retained pointer.
+	encodedStart int64
 }
 
 // RecordIdent names a record by what it holds rather than where it sits: its
@@ -234,7 +234,9 @@ type Sidecar struct {
 	Covered           int
 	// Version is the format the file was read in, which names the identity
 	// its vectors hold. Zero means current.
-	Version uint16
+	Version        uint16
+	searchData     []byte
+	searchValidate func() error
 }
 
 // Stale reports whether a sidecar was built for a different index than the one
@@ -525,6 +527,7 @@ var memoIdle = 2 * time.Minute
 // ReleaseMemo drops the cached sidecar. Running readers keep their vectors,
 // but a load started before the release cannot refill the memo.
 func ReleaseMemo() {
+	releaseSearchMetadata()
 	readMemo.Lock()
 	readMemo.writeGen++
 	clearMemoLocked()
