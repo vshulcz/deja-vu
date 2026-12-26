@@ -1,6 +1,7 @@
 package team
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -211,38 +212,52 @@ func TestReplaySameSecondTopicBodyRevisionAndDuplicateIdempotency(t *testing.T) 
 	rawNonTopic := `{"v":1,"id":"tm_dup_plain","op":"upsert","team_id":"acme","project_key":"github.com/acme/api","author":"alex-111111","ts":"` + ts + `","kind":"decision","summary":"Keep SQLite WAL","status":"verified","confirmations":["alex-111111","sam-222222"]}`
 	rawNonTopicDup := `{"v":1,"id":"tm_dup_plain","op":"upsert","team_id":"acme","project_key":"github.com/acme/api","author":"alex-111111","ts":"` + ts + `","kind":"decision","summary":"Keep SQLite WAL","status":"unverified"}`
 
-	res, err := ReplayShards([]ShardInput{
-		{Path: "shards/alex-111111.jsonl", Data: []byte(stringsJoinLines(raw1, raw2, raw2, rawNonTopic, rawNonTopicDup))},
-	}, ReplayOptions{})
-	if err != nil {
-		t.Fatalf("ReplayShards failed: %v", err)
-	}
+	for _, tc := range []struct {
+		name  string
+		lines []string
+	}{
+		{name: "no_duplicate", lines: []string{raw1, raw2}},
+		{name: "current_duplicate", lines: []string{raw1, raw2, raw2}},
+		{name: "superseded_duplicate", lines: []string{raw1, raw2, raw1}},
+		{name: "repeated_superseded_duplicate", lines: []string{raw1, raw2, raw1, raw1}},
+		{name: "superseded_then_current_duplicate", lines: []string{raw1, raw2, raw1, raw2}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			lines := slices.Concat(tc.lines, []string{rawNonTopic, rawNonTopicDup})
+			res, err := ReplayShards([]ShardInput{
+				{Path: "shards/alex-111111.jsonl", Data: []byte(stringsJoinLines(lines...))},
+			}, ReplayOptions{})
+			if err != nil {
+				t.Fatalf("ReplayShards failed: %v", err)
+			}
 
-	byID := make(map[string]Card, len(res.Cards))
-	for _, c := range res.Cards {
-		byID[c.ID] = c
-	}
+			byID := make(map[string]Card, len(res.Cards))
+			for _, c := range res.Cards {
+				byID[c.ID] = c
+			}
 
-	if _, ok := byID[ev1.ID]; ok {
-		t.Fatalf("expected superseded rev1 %s to be hidden", ev1.ID)
-	}
-	got2, ok := byID[ev2.ID]
-	if !ok {
-		t.Fatalf("expected active rev2 %s to survive duplicate replay (not self-superseded)", ev2.ID)
-	}
-	if got2.Body != "Version 2 body" {
-		t.Fatalf("got2.Body = %q, want %q", got2.Body, "Version 2 body")
-	}
-	if len(got2.Supersedes) != 1 || got2.Supersedes[0] != ev1.ID {
-		t.Fatalf("got2.Supersedes = %v, want [%s]", got2.Supersedes, ev1.ID)
-	}
+			if _, ok := byID[ev1.ID]; ok {
+				t.Fatalf("expected superseded rev1 %s to be hidden", ev1.ID)
+			}
+			got2, ok := byID[ev2.ID]
+			if !ok {
+				t.Fatalf("expected active rev2 %s to survive duplicate replay (not self-superseded)", ev2.ID)
+			}
+			if got2.Body != "Version 2 body" {
+				t.Fatalf("got2.Body = %q, want %q", got2.Body, "Version 2 body")
+			}
+			if len(got2.Supersedes) != 1 || got2.Supersedes[0] != ev1.ID {
+				t.Fatalf("got2.Supersedes = %v, want [%s]", got2.Supersedes, ev1.ID)
+			}
 
-	gotPlain, ok := byID["tm_dup_plain"]
-	if !ok {
-		t.Fatal("duplicate non-topic card tm_dup_plain missing")
-	}
-	if gotPlain.Status != StatusVerified || len(gotPlain.Confirmations) != 2 {
-		t.Fatalf("duplicate non-topic card lost verification: status=%q confirmations=%v", gotPlain.Status, gotPlain.Confirmations)
+			gotPlain, ok := byID["tm_dup_plain"]
+			if !ok {
+				t.Fatal("duplicate non-topic card tm_dup_plain missing")
+			}
+			if gotPlain.Status != StatusVerified || len(gotPlain.Confirmations) != 2 {
+				t.Fatalf("duplicate non-topic card lost verification: status=%q confirmations=%v", gotPlain.Status, gotPlain.Confirmations)
+			}
+		})
 	}
 }
 
