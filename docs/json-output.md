@@ -277,8 +277,29 @@ maximum 200) with `"capped": true` whenever messages remain outside the window.
 }
 ```
 
-Use `--offset N --limit N` to page without parsing human output. An offset past
-the end returns a session with no `messages` key and a `returned` count of zero.
+To page on an unchanged index, advance by `window.returned`. Stop when
+`window.offset + window.returned >= window.total`. The last page still has
+`capped: true` if it omits earlier messages. An offset past the end returns a
+session with no `messages` key and a `returned` count of zero.
+
+To read just the user and assistant messages in order, filter the full session
+with [jq](https://jqlang.org/). Each output line is one JSON object, even
+when the text spans multiple lines.
+
+```sh
+deja show "$id" --harness "$harness" --json |
+  jq -c '.session.messages[]? | select(.role == "user" or .role == "assistant")'
+```
+
+Use `jq -r` to print only messages with the `user` role as plain text.
+
+```sh
+deja show "$id" --harness "$harness" --json |
+  jq -r '.session.messages[]? | select(.role == "user") | .text'
+```
+
+These are indexed roles. A harness can also send automated messages as
+`user`. The output includes assistant updates as well as final replies.
 
 Inside a `command` message, an optional `branch` string records the Git branch
 associated with that specific run when the transcript states one (`gitBranch`
