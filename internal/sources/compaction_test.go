@@ -1318,4 +1318,18 @@ func TestCompactionPathMatchersCaseInsensitive(t *testing.T) {
 	if keep, stop := compactionCandidateProbeMatch("codex", upperZST, "missing-id", []byte("missing-id"), &totalRead); keep || stop {
 		t.Fatalf("probe uppercase .ZST = (keep=%v, stop=%v), want (false, false)", keep, stop)
 	}
+
+	grokDir := filepath.Join(dir, "grok-sess")
+	if err := os.MkdirAll(grokDir, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(grokDir, "summary.json"), []byte(`{"info":{"cwd":"/work/grok-app"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := compactionSessionWorkspace("grok", filepath.Join(grokDir, "UPDATES.JSONL"), model.Session{}); got != "/work/grok-app" {
+		t.Fatalf("compactionSessionWorkspace(grok UPDATES.JSONL) = %q, want /work/grok-app", got)
+	}
+	if got := compactionSessionWorkspace("grok", filepath.Join(grokDir, "not_updates.jsonl"), model.Session{}); got != "" {
+		t.Fatalf("compactionSessionWorkspace(grok not_updates.jsonl) = %q, want empty", got)
+	}
 }

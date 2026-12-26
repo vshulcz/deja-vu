@@ -1454,7 +1454,7 @@ func compactionSessionWorkspace(harness, path string, s model.Session) string {
 		dir, _ := GigaCodeSessionDir(path)
 		return dir
 	case "grok":
-		if ingestio.HasExt(path, "updates.jsonl") {
+		if strings.EqualFold(filepath.Base(path), "updates.jsonl") {
 			return GrokCWDForSession(path)
 		}
 	case "cursor":
