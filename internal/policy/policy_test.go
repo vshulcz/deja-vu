@@ -247,3 +247,43 @@ func TestSourceHintsOptOutAndDiagnose(t *testing.T) {
 		t.Fatal("DEJA_NO_SOURCE_HINTS=1 must disable source hints")
 	}
 }
+
+func TestPolicy_UTF8BOM(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("HOME", dir)
+	t.Setenv("USERPROFILE", dir)
+	path := filepath.Join(dir, "policy.json")
+	t.Setenv("DEJA_POLICY_FILE", path)
+	t.Setenv("DEJA_AUTORECALL_LOCAL_ONLY", "")
+
+	bom := "\xef\xbb\xbf"
+	body := bom + `{"activations":{"auto":{"imported":false}},"ignore":["*/secrets/*"],"source_hints":false}`
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	p := Load()
+	if p.Allows(ActivationAuto, "imported:mini/deja-vu") {
+		t.Fatal("Load must enforce deny rules from a UTF-8 BOM policy.json")
+	}
+	if len(p.Ignore) != 1 || p.Ignore[0] != "*/secrets/*" {
+		t.Fatalf("Ignore = %v, want [*/secrets/*]", p.Ignore)
+	}
+	if !SourceHintsOff() {
+		t.Fatal("SourceHintsOff must honor source_hints=false in a UTF-8 BOM policy.json")
+	}
+
+	exists, unknown, err := Diagnose()
+	if !exists || err != nil || len(unknown) != 0 {
+		t.Fatalf("Diagnose(valid BOM) = (exists=%v, unknown=%v, err=%v), want (true, [], nil)", exists, unknown, err)
+	}
+
+	// Unknown top-level key still surfaces when preceded by a UTF-8 BOM.
+	if err := os.WriteFile(path, []byte(bom+`{"bogus":true}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	exists, unknown, err = Diagnose()
+	if !exists || err != nil || len(unknown) != 1 || unknown[0] != "bogus" {
+		t.Fatalf("Diagnose(unknown key with BOM) = (exists=%v, unknown=%v, err=%v), want (true, [bogus], nil)", exists, unknown, err)
+	}
+}
