@@ -345,9 +345,14 @@ func TestTraeDisplayCompletionsCarryThePrompt(t *testing.T) {
 	// The same prompt again from item_completed, as 0.201.4 wrote it, is one
 	// prompt, not two.
 	both := lines[:3:3]
+	offset := int64(len(strings.Join(both, "\n")) + 1)
 	both = append(both, `{"timestamp":"2026-10-01T09:00:01.001Z","type":"event_msg","payload":{"type":"item_completed","turn_id":"turn-1","item":{"type":"UserMessage","id":"msg-user","content":[{"type":"text","text":"why does the retry loop never back off"}]}}}`)
 	both = append(both, lines[3:]...)
-	s = parseTraeOne(t, writeTraeRollout(t, t.TempDir(), both...))
+	p := writeTraeRollout(t, t.TempDir(), both...)
+	if traeResumes(p, offset) {
+		t.Fatal("resuming at item_completed would count the display prompt twice")
+	}
+	s = parseTraeOne(t, p)
 	if got := textsOf(s, "user"); len(got) != 1 {
 		t.Fatalf("user turns with item_completed too = %q, want one", got)
 	}

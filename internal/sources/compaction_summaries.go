@@ -3,20 +3,7 @@ package sources
 import (
 	"regexp"
 	"strings"
-
-	"github.com/vshulcz/deja-vu/internal/model"
 )
-
-// onlySummaries reports whether ms holds nothing but compaction summaries,
-// which is also true of no messages at all.
-func onlySummaries(ms []model.Message) bool {
-	for _, m := range ms {
-		if m.Role != RoleSummary {
-			return false
-		}
-	}
-	return true
-}
 
 // antigravityCheckpointMarker is the line a CHECKPOINT step opens with.
 var antigravityCheckpointMarker = regexp.MustCompile(`^\{\{ CHECKPOINT \d+ \}\}$`)

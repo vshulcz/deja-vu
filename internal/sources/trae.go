@@ -161,7 +161,7 @@ func (tr *traeTurns) record(s *model.Session, m, payload map[string]any, cwd str
 			if it, _ := item["type"].(string); it == "UserMessage" {
 				turn, _ := dc["turn_id"].(string)
 				id, _ := item["id"].(string)
-				tr.userID(s, "item", turn, id, traeItemText(item, "text"), t)
+				tr.userID(s, "item", turn, id, rolloutItemText(item, "text"), t)
 			}
 		}
 		items, _ := payload["items"].([]any)
@@ -192,9 +192,9 @@ func (tr *traeTurns) record(s *model.Session, m, payload map[string]any, cwd str
 			switch it, _ := item["type"].(string); it {
 			case "UserMessage":
 				id, _ := item["id"].(string)
-				tr.userID(s, "item", turn, id, traeItemText(item, "text"), t)
+				tr.userID(s, "item", turn, id, rolloutItemText(item, "text"), t)
 			case "AgentMessage":
-				if txt := traeItemText(item, "Text", "text", "output_text"); txt != "" {
+				if txt := rolloutItemText(item, "Text", "text", "output_text"); txt != "" {
 					tr.items = append(tr.items, model.Message{Role: "assistant", Text: txt, Time: t})
 				}
 			}
@@ -301,9 +301,9 @@ func (tr *traeTurns) finish(s *model.Session) {
 	sort.SliceStable(s.Messages, func(i, j int) bool { return s.Messages[i].Time.Before(s.Messages[j].Time) })
 }
 
-// traeItemText joins an item_completed item's text blocks of the given types,
+// rolloutItemText joins an item_completed item's text blocks of the given types,
 // with nothing between them, as botmux's itemCompletedUserText does.
-func traeItemText(item map[string]any, types ...string) string {
+func rolloutItemText(item map[string]any, types ...string) string {
 	blocks, _ := item["content"].([]any)
 	var b strings.Builder
 	for _, bl := range blocks {
@@ -490,7 +490,7 @@ func traeKeys(line []byte) []traeKey {
 			item, _ := dc["item"].(map[string]any)
 			if it, _ := item["type"].(string); it == "UserMessage" {
 				dturn, _ := dc["turn_id"].(string)
-				out = append(out, traeKey{dialect: "display", turn: dturn, text: traeItemText(item, "text")})
+				out = append(out, traeKey{dialect: "display", turn: dturn, text: rolloutItemText(item, "text")})
 			}
 		}
 		items, _ := payload["items"].([]any)
@@ -510,7 +510,7 @@ func traeKeys(line []byte) []traeKey {
 		case "item_completed":
 			item, _ := payload["item"].(map[string]any)
 			if it, _ := item["type"].(string); it == "UserMessage" {
-				return []traeKey{{dialect: "item", turn: turn, text: traeItemText(item, "text")}}
+				return []traeKey{{dialect: "item", turn: turn, text: rolloutItemText(item, "text")}}
 			}
 		}
 	}

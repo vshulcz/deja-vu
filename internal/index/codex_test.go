@@ -338,3 +338,35 @@ func TestCodexHistoryTailFollowsRolloutsThatComeAndGo(t *testing.T) {
 		sameAsRebuild(t, inc)
 	})
 }
+
+func TestCodexAsyncAppendMatchesRebuild(t *testing.T) {
+	tmp := hermeticIndexEnv(t)
+	t.Setenv("DEJA_XCODE_CODEX_ROOT", "")
+	path := filepath.Join(os.Getenv("DEJA_CODEX_ROOT"), "sessions", "rollout-2026-07-31T00-00-00-cx-1.jsonl")
+	write(t, path, codexRolloutHead)
+	idx := filepath.Join(tmp, "idx")
+	if err := Ensure(idx, "codex", false, nil); err != nil {
+		t.Fatal(err)
+	}
+	const update = `{"timestamp":"2026-07-31T00:00:03Z","type":"event_msg","payload":{"type":"item_completed","item":{"type":"AgentMessage","id":"a","delivery":"async","phase":"final_answer","content":[{"type":"Text","text":"Tests blocked"}]}}}
+`
+	appendFileChecked(t, path, update+update, time.Now().Add(time.Second))
+	for _, rebuild := range []bool{false, true} {
+		if err := Ensure(idx, "codex", rebuild, nil); err != nil {
+			t.Fatal(err)
+		}
+		recs, err := ReadRecords(idx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var answers []string
+		for _, r := range recs {
+			if r.Record.Key == "codex:cx-1" && r.Record.Role == "assistant" {
+				answers = append(answers, r.Record.Text)
+			}
+		}
+		if len(answers) != 1 || answers[0] != "Tests blocked" {
+			t.Errorf("rebuild=%v: answers = %q", rebuild, answers)
+		}
+	}
+}

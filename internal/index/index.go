@@ -841,7 +841,8 @@ import (
 // 118: command messages retain per-command git branch context where transcripts record it.
 // 119: sessions record their repository's canonical git remote so clones under different folder names share memory (#6819).
 // 120: non-interactive/headless runs (Codex exec, Claude SDK/headless, OpenCode unviewed, Antigravity --print) record KindHeadless so DEJA_INCLUDE_HEADLESS=0 applies cleanly.
-const version = 120
+// 121: re-read Codex rollouts for async assistant messages recorded only as events.
+const version = 121
 
 // onDiskFormat is how the store is laid out on disk — the record encoding, the
 // bucket encoding, the manifest's own shape. It moves only when a reader of an

@@ -504,14 +504,14 @@ func parseCodexRolloutWithSeed(s model.Session, idSettled bool, knownCWD, seedPr
 	// for its own (#5210). Codex 0.149 leaves thread_settings_applied out of
 	// the copy and writes one before the child's first turn, so that record
 	// ends it; a rollout that never writes one keeps everything, as before.
-	inheritedAt, inheritedEvents := -1, 0
+	inheritedAt := -1
 	var inheritedTokens *model.Tokens
 	var inheritedTools map[string]int
 	var inheritedToolErrs int
 	var inheritedBranch string
 	modelProvider := seedProvider
 	lastTokenTotal := seedLastTokens
-	var events []model.Message
+	var events, inheritedEvents codexEventStream
 	var trae *traeTurns
 	if s.Harness == "trae" {
 		trae = newTraeTurns()
@@ -532,7 +532,7 @@ func parseCodexRolloutWithSeed(s model.Session, idSettled bool, knownCWD, seedPr
 					cwd, _ = payload["cwd"].(string)
 				}
 				if id, _ := payload["id"].(string); id != "" && id != s.ID && inheritedAt < 0 {
-					inheritedAt, inheritedEvents = len(s.Messages), len(events)
+					inheritedAt, inheritedEvents = len(s.Messages), events
 					inheritedTokens = s.Tokens.Clone()
 					inheritedTools = maps.Clone(s.ToolCalls)
 					inheritedToolErrs = s.ToolErrors
@@ -548,7 +548,7 @@ func parseCodexRolloutWithSeed(s model.Session, idSettled bool, knownCWD, seedPr
 			return
 		}
 		if pt, _ := payload["type"].(string); pt == "thread_settings_applied" && inheritedAt >= 0 {
-			s.Messages, events = s.Messages[:inheritedAt], events[:inheritedEvents]
+			s.Messages, events = s.Messages[:inheritedAt], inheritedEvents
 			s.Tokens = inheritedTokens
 			s.ToolCalls = inheritedTools
 			s.ToolErrors = inheritedToolErrs
@@ -584,7 +584,7 @@ func parseCodexRolloutWithSeed(s model.Session, idSettled bool, knownCWD, seedPr
 		// remote compaction leaves message empty: its summary is encrypted.
 		if typ, _ := m["type"].(string); typ == "compacted" {
 			if msg, _ := payload["message"].(string); strings.TrimSpace(msg) != "" {
-				s.Messages = append(s.Messages, model.Message{Role: RoleSummary, Text: msg, Time: t})
+				events.appendStandalone(&s, model.Message{Role: RoleSummary, Text: msg, Time: t})
 			}
 			return
 		}
@@ -637,12 +637,12 @@ func parseCodexRolloutWithSeed(s model.Session, idSettled bool, knownCWD, seedPr
 		// Collected rather than appended: a rollout that also carries roled
 		// response_items has each turn twice, and the two copies differ by
 		// microseconds so the ingest de-duplicator never collapses them.
-		// Measured on this store: all 68 event turns duplicate a response_item
-		// exactly, none is unique. Older rollouts carry only the event stream,
-		// which is why it is kept rather than skipped outright.
+		// Async replies are the exception: only the event carries them.
 		if typ, _ := m["type"].(string); typ == "event_msg" {
-			if role != "" && txt != "" {
-				events = append(events, model.Message{Role: role, Text: txt, Time: t})
+			if async := codexAsyncText(payload); async != "" {
+				events.appendStandalone(&s, model.Message{Role: "assistant", Text: async, Time: t})
+			} else if role != "" && txt != "" {
+				events.appendFallback(&s, model.Message{Role: role, Text: txt, Time: t})
 			}
 			return
 		}
@@ -664,12 +664,12 @@ func parseCodexRolloutWithSeed(s model.Session, idSettled bool, knownCWD, seedPr
 	}
 	// Only when the roled stream said nothing: an older rollout that carries
 	// its turns as events alone still has to be readable.
-	// A compaction summary is not the roled stream speaking.
 	// Decided for the rollout, not for the read: a tail written between an
 	// event and the response_item that repeats it holds only the event, and
 	// keeping it stored the turn twice once the response_item came in.
-	if onlySummaries(s.Messages) && len(events) > 0 && (roledBefore == nil || !roledBefore()) {
-		s.Messages = append(events, s.Messages...)
+	if len(s.Messages) == events.standalone && len(events.turns) > events.standalone &&
+		(roledBefore == nil || !roledBefore()) {
+		s.Messages = events.turns
 		sort.SliceStable(s.Messages, func(i, j int) bool { return s.Messages[i].Time.Before(s.Messages[j].Time) })
 	}
 	if len(s.Messages) == 0 {
@@ -684,6 +684,47 @@ func parseCodexRolloutWithSeed(s model.Session, idSettled bool, knownCWD, seedPr
 	}
 	resolveHomeOrEmptyProject(&s)
 	return []model.Session{s}, err
+}
+
+// codexEventStream tracks the fallback turns and the number of standalone
+// messages in s.Messages. A fork restores both together.
+type codexEventStream struct {
+	turns      []model.Message
+	standalone int
+}
+
+// Keep ordinary events only while the fallback can still be used.
+func (events *codexEventStream) appendFallback(s *model.Session, msg model.Message) {
+	if len(s.Messages) == events.standalone {
+		events.turns = append(events.turns, msg)
+	}
+}
+
+// Summaries and async replies have no matching response item. Put them
+// in both streams in file order so equal timestamps keep that order.
+func (events *codexEventStream) appendStandalone(s *model.Session, msg model.Message) {
+	events.appendFallback(s, msg)
+	s.Messages = append(s.Messages, msg)
+	events.standalone++
+}
+
+// Codex persists an async message as a completed AgentMessage in paginated
+// history or an agent_message in legacy history. Both include any questions
+// and options in the text. Ordinary completions also have a response_item.
+func codexAsyncText(payload map[string]any) string {
+	switch payload["type"] {
+	case "item_completed":
+		item, _ := payload["item"].(map[string]any)
+		if item["type"] == "AgentMessage" && item["delivery"] == "async" {
+			return rolloutItemText(item, "Text")
+		}
+	case "agent_message":
+		if payload["delivery"] == "async" {
+			msg, _ := payload["message"].(string)
+			return msg
+		}
+	}
+	return ""
 }
 
 // The VS Code extension wraps every real input in a fixed two-part envelope:
