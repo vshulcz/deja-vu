@@ -1264,3 +1264,58 @@ insert into sessions values('goose-present','demo','/work/demo','2026-11-21T10:0
 		t.Fatalf("compactionCandidatesByID returned %d candidates for missing goose id, want 0", len(got))
 	}
 }
+
+func TestCompactionPathMatchersCaseInsensitive(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("HOME", dir)
+	t.Setenv("USERPROFILE", dir)
+
+	for _, tc := range []struct {
+		path       string
+		text       bool
+		compressed bool
+		db         bool
+	}{
+		{"a.JSONL", true, false, false},
+		{"a.Json", true, false, false},
+		{"a.TXT", true, false, false},
+		{"a.MD", true, false, false},
+		{"a.JSONL.ZST", false, true, false},
+		{"a.GZ", false, true, false},
+		{"sessions.DB", false, false, true},
+		{"state.SQLITE", false, false, true},
+		{"state.SQLite3", false, false, true},
+		{"state.VSCDB", false, false, true},
+		{"notes.bin", false, false, false},
+	} {
+		if got := isCompactionTextTranscript(tc.path); got != tc.text {
+			t.Errorf("isCompactionTextTranscript(%q) = %v, want %v", tc.path, got, tc.text)
+		}
+		if got := isCompactionCompressedTranscript(tc.path); got != tc.compressed {
+			t.Errorf("isCompactionCompressedTranscript(%q) = %v, want %v", tc.path, got, tc.compressed)
+		}
+		if got := isCompactionDBPath(tc.path); got != tc.db {
+			t.Errorf("isCompactionDBPath(%q) = %v, want %v", tc.path, got, tc.db)
+		}
+	}
+
+	// Probe on an uppercase .JSONL without the session id must return keep=false
+	// rather than falling through to the default keep=true branch.
+	upperJSONL := filepath.Join(dir, "session.JSONL")
+	if err := os.WriteFile(upperJSONL, []byte(`{"id":"other-session"}`+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var totalRead int64
+	if keep, stop := compactionCandidateProbeMatch("claude", upperJSONL, "missing-id", []byte("missing-id"), &totalRead); keep || stop {
+		t.Fatalf("probe uppercase .JSONL without id = (keep=%v, stop=%v), want (false, false)", keep, stop)
+	}
+	if totalRead == 0 {
+		t.Fatal("expected uppercase .JSONL to be read during bounded text probe")
+	}
+
+	// Probe on an uppercase .ZST must skip decompression (keep=false) rather than defaulting to keep=true.
+	upperZST := filepath.Join(dir, "rollout.JSONL.ZST")
+	if keep, stop := compactionCandidateProbeMatch("codex", upperZST, "missing-id", []byte("missing-id"), &totalRead); keep || stop {
+		t.Fatalf("probe uppercase .ZST = (keep=%v, stop=%v), want (false, false)", keep, stop)
+	}
+}

@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/vshulcz/deja-vu/internal/model"
+	"github.com/vshulcz/deja-vu/internal/sources/ingestio"
 )
 
 // compactionScanFiles bounds the fallback that looks for a session by its id in
@@ -1345,21 +1346,15 @@ func compactionCandidateProbeMatch(harness, path, id string, needle []byte, tota
 }
 
 func isCompactionTextTranscript(path string) bool {
-	return strings.HasSuffix(path, ".jsonl") ||
-		strings.HasSuffix(path, ".json") ||
-		strings.HasSuffix(path, ".txt") ||
-		strings.HasSuffix(path, ".md")
+	return ingestio.HasExt(path, ".jsonl", ".json", ".txt", ".md")
 }
 
 func isCompactionCompressedTranscript(path string) bool {
-	return strings.HasSuffix(path, ".zst") || strings.HasSuffix(path, ".gz")
+	return ingestio.HasExt(path, ".zst", ".gz")
 }
 
 func isCompactionDBPath(path string) bool {
-	return strings.HasSuffix(path, ".db") ||
-		strings.HasSuffix(path, ".sqlite") ||
-		strings.HasSuffix(path, ".sqlite3") ||
-		strings.HasSuffix(path, ".vscdb")
+	return ingestio.HasExt(path, ".db", ".sqlite", ".sqlite3", ".vscdb")
 }
 
 func fileContainsTokenBounded(path string, needle []byte) (bool, int64) {
@@ -1459,7 +1454,7 @@ func compactionSessionWorkspace(harness, path string, s model.Session) string {
 		dir, _ := GigaCodeSessionDir(path)
 		return dir
 	case "grok":
-		if strings.HasSuffix(path, "updates.jsonl") {
+		if ingestio.HasExt(path, "updates.jsonl") {
 			return GrokCWDForSession(path)
 		}
 	case "cursor":
