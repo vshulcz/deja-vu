@@ -279,7 +279,7 @@ func TestPolicy_UTF8BOM(t *testing.T) {
 	}
 
 	// Unknown top-level key still surfaces when preceded by a UTF-8 BOM.
-	if err := os.WriteFile(path, []byte(bom+`{"bogus":true}`), 0o600); err != nil {
+	if err = os.WriteFile(path, []byte(bom+`{"bogus":true}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	exists, unknown, err = Diagnose()
