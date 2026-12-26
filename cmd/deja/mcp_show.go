@@ -5,7 +5,6 @@ import (
 	"errors"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/vshulcz/deja-vu/internal/evidence"
 	"github.com/vshulcz/deja-vu/internal/index"
@@ -15,6 +14,7 @@ import (
 	"github.com/vshulcz/deja-vu/internal/search"
 	"github.com/vshulcz/deja-vu/internal/sources"
 	"github.com/vshulcz/deja-vu/internal/usage"
+	"github.com/vshulcz/deja-vu/internal/utf8cut"
 )
 
 type mcpShowArgs struct {
@@ -128,14 +128,16 @@ func (r *dialogueRow) fragment(text string) (json.RawMessage, error) {
 	// row much larger than its UTF-8 text.
 	const maxRow = 7 << 10
 	for n := min(len(text), maxRow); n > 0; {
-		for n > 0 && n < len(text) && !utf8.RuneStart(text[n]) {
-			n--
+		r.Text = utf8cut.Bytes(text, n)
+		if r.Text == "" {
+			// A combining sequence can exceed a whole page. In that case
+			// defer just the incomplete rune to the following fragment.
+			r.Text = strings.ToValidUTF8(text[:n], "")
+			if r.Text == "" {
+				break
+			}
 		}
-		if n == 0 {
-			break
-		}
-		r.Text = text[:n]
-		r.More = n < len(text)
+		r.More = len(r.Text) < len(text)
 		data, err := json.Marshal(r)
 		if err != nil {
 			return nil, err
@@ -145,7 +147,7 @@ func (r *dialogueRow) fragment(text string) (json.RawMessage, error) {
 		}
 		// Estimate the next cut from the measured expansion, leaving room
 		// for fields that stay the same size when the text gets shorter.
-		n = n * (maxRow - 256) / len(data)
+		n = len(r.Text) * (maxRow - 256) / len(data)
 	}
 	return nil, errors.New("show: cannot fit a message fragment")
 }

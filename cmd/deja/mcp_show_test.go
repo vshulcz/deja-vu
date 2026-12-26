@@ -92,7 +92,8 @@ func TestMCPShowPagesOneSessionByRole(t *testing.T) {
 func TestMCPShowReassemblesLongEscapedText(t *testing.T) {
 	hermeticEnv(t)
 	const id = "long-message"
-	text := strings.Repeat("中文🌏 <>& \"a\"\n", 1250) + "end"
+	// Even a single combining sequence longer than a page must make progress.
+	text := "x" + strings.Repeat("\u0301", 4100) + strings.Repeat("中文🌏 <>& \"a\"\n", 1250) + "end"
 	seedClaude(t, os.Getenv("DEJA_CLAUDE_ROOT"), "app", id, "start", text)
 	dir := index.DefaultDir()
 	if err := index.Ensure(dir, "", false, nil); err != nil {

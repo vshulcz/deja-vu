@@ -206,7 +206,7 @@
 <p class="pagelede">what each agent gets, and what it does with it<span class="mins" data-mins></span></p>
 <p>deja runs an MCP server (<code>deja mcp</code>, stdio) that exposes your indexed history to any MCP-capable agent. <code>deja install</code> wires it into the agents it detects.</p>
 <h2>Tools</h2>
-<p>One tool, <code>deja</code>, with a <code>mode</code> argument — ten capabilities behind one entry so an agent's tool list stays short. Older clients can still call the original six tools; <code>context</code> was <code>recall_context</code>.</p>
+<p>One tool, <code>deja</code>, with a <code>mode</code> argument — ten capabilities behind one entry so an agent's tool list stays short. Older clients can still use legacy names such as <code>recall_context</code> for <code>context</code>.</p>
 <table><thead><tr><th>Mode</th><th>What it does</th></tr></thead><tbody>
 <tr><td><code>recall</code></td><td>Search past sessions across every agent and return dense matches under ~4&nbsp;KB. Fires on phrases like "didn't we fix this before".</td></tr>
 <tr><td><code>show</code></td><td>Read indexed messages in order. Pass the exact session ID in <code>q</code> and the agent in <code>harness</code>. Optionally filter by <code>role</code>.</td></tr>
