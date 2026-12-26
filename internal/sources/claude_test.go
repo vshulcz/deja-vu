@@ -6,6 +6,7 @@ import (
 	"github.com/vshulcz/deja-vu/internal/model"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -1766,5 +1767,79 @@ func TestClaudeFailedInlineEditIsDroppedFIFO(t *testing.T) {
 	}
 	if len(arrEdits) != 1 || arrEdits[0] != "/w/main.go\narr_ok_old" {
 		t.Fatalf("generic RoleEdit = %q, want [/w/main.go\\narr_ok_old]", arrEdits)
+	}
+}
+
+func TestClaudeSharedProjectRootAliases(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("DEJA_HOME_ROOTS", "")
+	t.Setenv("DEJA_CLAUDE_ROOT", "")
+	t.Setenv("DEJA_CLAUDE_HISTORY_FILE", filepath.Join(home, "absent-history"))
+	t.Setenv("DEJA_CLAUDE_MEM_DB", filepath.Join(home, "absent-mem.db"))
+	t.Setenv("DEJA_CC_MIRROR_ROOT", filepath.Join(home, "absent-mirror"))
+	t.Setenv("DEJA_CHERRYSTUDIO_ROOTS", filepath.Join(home, "absent-cherry"))
+	t.Setenv("DEJA_QODER_ROOT", filepath.Join(home, "absent-qoder"))
+	t.Setenv("CLAUDE_CODE_PROJECT_DIR_NAME", "")
+	cfg := filepath.Join(home, "profile")
+	t.Setenv("CLAUDE_CONFIG_DIR", cfg)
+	shared := filepath.Join(home, "shared")
+	project := filepath.Join(shared, "-work-app")
+	writeClaudeTranscript(t, project, "shared-1", "shared turn")
+	memDir := filepath.Join(project, "memory")
+	if err := os.MkdirAll(memDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(memDir, "MEMORY.md"), []byte("one memory note\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	subagent := filepath.Join(project, "parent", "subagents", "agent-1.jsonl")
+	xcode := filepath.Join(home, "xcode-projects")
+	t.Setenv("DEJA_XCODE_CLAUDE_ROOT", xcode)
+	if err := os.MkdirAll(cfg, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	headlessRoot := filepath.Join(home, "headless")
+	headless := writeClaudeTranscript(t, headlessRoot, "headless-1", "headless turn")
+	for link, target := range map[string]string{
+		filepath.Join(cfg, "projects"):    shared,
+		xcode:                             shared,
+		filepath.Join(cfg, "transcripts"): headlessRoot,
+	} {
+		if err := os.Symlink(target, link); err != nil {
+			if runtime.GOOS == "windows" {
+				t.Skipf("creating directory symlink: %v", err)
+			}
+			t.Fatal(err)
+		}
+	}
+	sharedResolved, err := filepath.EvalSymlinks(shared)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Two aliases to one project directory are offered once to the index,
+	// and the path still has a Claude parser and the correct project.
+	roots := ClaudeRoots()
+	if len(roots) != 2 || !slices.Contains(roots, sharedResolved) {
+		t.Fatalf("roots=%v, want one project root and the separate headless root", roots)
+	}
+	canonical := filepath.Join(sharedResolved, "-work-app", "shared-1.jsonl")
+	if got := KindForPath(canonical); got != "claude" || !UnderClaudeRoot(canonical) {
+		t.Fatalf("canonical path kind=%q", got)
+	}
+	if got := KindForPath(filepath.Join(sharedResolved, "-work-app", "memory", "MEMORY.md")); got != "claude-memory" {
+		t.Fatalf("canonical memory kind=%q", got)
+	}
+	if root := claudeProjectDir(subagent); filepath.Base(root) != "-work-app" {
+		t.Fatalf("nested subagent project=%q", root)
+	}
+	headlessAlias := filepath.Join(cfg, "transcripts", filepath.Base(headless))
+	if !slices.Contains(ClaudeFiles(), headlessAlias) || !claudeIsHeadlessPath("claude", headlessAlias) {
+		t.Fatal("bare transcript lost its headless path")
+	}
+	t.Setenv("DEJA_CLAUDE_ROOT", filepath.Join(cfg, "projects"))
+	if files := ClaudeFiles(); len(files) != 2 || !slices.Contains(files, filepath.Join(cfg, "projects", "-work-app", "shared-1.jsonl")) || !slices.Contains(files, filepath.Join(cfg, "projects", "-work-app", "memory", "MEMORY.md")) {
+		t.Fatalf("explicit root read outside its configured store: %v", files)
 	}
 }

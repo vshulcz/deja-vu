@@ -210,6 +210,7 @@ func OutsideStoresRead(p string) bool {
 func allHarnesses() []Harness { return withSubagentSwitch(harnessTable()) }
 
 func harnessTable() []Harness { //nolint:funlen // one entry per supported harness
+	underClaude := claudeRootMatcher()
 	return []Harness{
 		{
 			Name: "claude", Load: LoadClaude, Files: ClaudeFiles,
@@ -231,12 +232,12 @@ func harnessTable() []Harness { //nolint:funlen // one entry per supported harne
 				},
 				{
 					Name:  "claude-memory",
-					Match: IsClaudeAutoMemoryFile,
+					Match: func(p string) bool { return isClaudeAutoMemoryFile(p, underClaude) },
 					Parse: fullParse(ParseClaudeAutoMemoryFile),
 				},
 				{
 					Name:      "claude",
-					Match:     func(p string) bool { return ingestio.HasExt(p, ".jsonl") && UnderClaudeRoot(p) },
+					Match:     func(p string) bool { return ingestio.HasExt(p, ".jsonl") && underClaude(p) },
 					Parse:     fullParse(ParseClaudeFile),
 					ParseFrom: offsetParse(ParseClaudeFileFromOffset),
 					Resumes:   claudeResumes,

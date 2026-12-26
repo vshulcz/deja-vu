@@ -1096,6 +1096,40 @@ func TestCherryStudioMovedToHomeLeavesClaudesStoreAlone(t *testing.T) {
 	}
 }
 
+// The same guard applies when Claude's project store is a symlink.
+func TestCherryStudioMovedToHomeLeavesSymlinkedClaudeStoreAlone(t *testing.T) {
+	home := cherryHome(t)
+	t.Setenv("DEJA_CLAUDE_ROOT", "")
+	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(home, ".claude"))
+	t.Setenv("CLAUDE_CODE_PROJECT_DIR_NAME", "")
+	t.Setenv("DEJA_HOME_ROOTS", "")
+	t.Setenv("DEJA_XCODE_CLAUDE_ROOT", filepath.Join(home, "absent-xcode"))
+	t.Setenv("DEJA_CC_MIRROR_ROOT", filepath.Join(home, "absent-mirror"))
+	t.Setenv("DEJA_CLAUDE_HISTORY_FILE", filepath.Join(home, "absent-history"))
+	t.Setenv("DEJA_CLAUDE_MEM_DB", filepath.Join(home, "absent-mem.db"))
+	shared := filepath.Join(home, "shared-projects")
+	stock := filepath.Join(shared, "-work-api", "s-1.jsonl")
+	readerWrite(t, stock, cherrySnapshotTranscript)
+	if err := os.MkdirAll(filepath.Join(home, ".claude"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	alias := filepath.Join(home, ".claude", "projects")
+	if err := os.Symlink(shared, alias); err != nil {
+		if runtime.GOOS == "windows" {
+			t.Skipf("creating directory symlink: %v", err)
+		}
+		t.Fatal(err)
+	}
+	cfg := mustJSON(t, map[string]any{"app.user_data_path": map[string]string{"app": home}})
+	readerWrite(t, filepath.Join(home, ".cherrystudio", "boot-config.json"), string(cfg))
+	if len(ClaudeFiles()) != 1 {
+		t.Fatal("Claude must still discover its transcript")
+	}
+	if got := CherryStudioSessionFiles(); len(got) != 0 {
+		t.Fatalf("Cherry Studio re-read Claude's symlinked transcript: %v", got)
+	}
+}
+
 // A move can leave the old data dir behind. The directory the app runs from
 // comes first, so a reader that takes one file of the app's — its database,
 // for doctor — reads the live one rather than the copy left at the default
