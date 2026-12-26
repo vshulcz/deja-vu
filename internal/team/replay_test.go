@@ -1,6 +1,7 @@
 package team
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -222,7 +223,7 @@ func TestReplaySameSecondTopicBodyRevisionAndDuplicateIdempotency(t *testing.T) 
 		{name: "superseded_then_current_duplicate", lines: []string{raw1, raw2, raw1, raw2}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			lines := append(tc.lines, rawNonTopic, rawNonTopicDup)
+			lines := slices.Concat(tc.lines, []string{rawNonTopic, rawNonTopicDup})
 			res, err := ReplayShards([]ShardInput{
 				{Path: "shards/alex-111111.jsonl", Data: []byte(stringsJoinLines(lines...))},
 			}, ReplayOptions{})
