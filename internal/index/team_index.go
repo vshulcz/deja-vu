@@ -892,7 +892,7 @@ func extractQueryFileCandidates(q string) []string {
 	var out []string
 	for field := range strings.FieldsSeq(q) {
 		cand := cleanRepoPath(field)
-		if cand == "" {
+		if cand == "" || strings.ContainsAny(cand, "<>") || strings.HasPrefix(cand, "[") || cand == "(eval)" {
 			continue
 		}
 		if strings.Contains(cand, "/") || (strings.Contains(cand, ".") && !strings.HasSuffix(cand, ".")) {
@@ -927,6 +927,75 @@ func normalizeErrorSig(s string) string {
 	return strings.ToLower(strings.Join(strings.Fields(s), " "))
 }
 
+var fixBoilerplateTokens = map[string]bool{
+	"traceback":        true,
+	"most":             true,
+	"recent":           true,
+	"call":             true,
+	"last":             true,
+	"file":             true,
+	"line":             true,
+	"string":           true,
+	"stdin":            true,
+	"eval":             true,
+	"module":           true,
+	"error":            true,
+	"invalid":          true,
+	"syntax":           true,
+	"syntaxerror":      true,
+	"indentationerror": true,
+	"taberror":         true,
+	"unexpected":       true,
+	"eof":              true,
+	"while":            true,
+	"parsing":          true,
+	"token":            true,
+	"command":          true,
+	"failed":           true,
+	"exit":             true,
+	"status":           true,
+	"code":             true,
+	"goroutine":        true,
+	"running":          true,
+	"fail":             true,
+}
+
+func isFixBoilerplateToken(tok string) bool {
+	tok = strings.ToLower(strings.TrimSpace(tok))
+	if tok == "" || fixBoilerplateTokens[tok] {
+		return true
+	}
+	for i := 0; i < len(tok); i++ {
+		if tok[i] < '0' || tok[i] > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+func distinctiveFixTokens(terms []string) []string {
+	var out []string
+	seen := make(map[string]bool, len(terms))
+	for _, t := range terms {
+		low := strings.ToLower(strings.TrimSpace(t))
+		if isFixBoilerplateToken(low) || seen[low] {
+			continue
+		}
+		seen[low] = true
+		out = append(out, t)
+	}
+	return out
+}
+
+func trimErrorDiagPrefix(nl string) string {
+	for _, prefix := range []string{"fail: ", "error: ", "fatal: ", "panic: "} {
+		if rest, ok := strings.CutPrefix(nl, prefix); ok {
+			return strings.TrimSpace(rest)
+		}
+	}
+	return nl
+}
+
 func matchCardErrorDetail(card team.Card, q, mode string) (exactSig, errMatch bool) {
 	if (card.Kind != team.KindFix && card.Kind != team.KindGotcha) || strings.TrimSpace(q) == "" {
 		return false, false
@@ -944,17 +1013,27 @@ func matchCardErrorDetail(card team.Card, q, mode string) (exactSig, errMatch bo
 		if len(nl) >= 12 && strings.Contains(hay, nl) {
 			return true, true
 		}
+		if trimmed := trimErrorDiagPrefix(nl); trimmed != nl && len(trimmed) >= 12 && strings.Contains(hay, trimmed) {
+			return true, true
+		}
 	}
 	if mode != "fix" {
 		return false, false
 	}
 	terms, _ := query.QueryParts(q)
-	if len(terms) > 0 && query.MatchesParts(hay, terms, nil, nil) {
+	if dt := distinctiveFixTokens(terms); len(dt) >= 3 && query.MatchesParts(hay, dt, nil, nil) {
 		return false, true
 	}
 	for line := range strings.SplitSeq(q, "\n") {
 		lt, lp := query.QueryParts(line)
-		if (len(lt) >= 2 || len(lp) >= 1) && query.MatchesParts(hay, lt, lp, nil) {
+		dlt := distinctiveFixTokens(lt)
+		var validPhrases []string
+		for _, p := range lp {
+			if len(distinctiveFixTokens(strings.Fields(p))) >= 2 {
+				validPhrases = append(validPhrases, p)
+			}
+		}
+		if (len(dlt) >= 3 || len(validPhrases) >= 1) && query.MatchesParts(hay, dlt, validPhrases, nil) {
 			return false, true
 		}
 	}
@@ -978,6 +1057,15 @@ func scoreCardMatch(card team.Card, mode, rawQuery string, terms, phrases []stri
 
 	if re != nil && !re.MatchString(fullText) {
 		return 0, false
+	}
+
+	if mode == "fix" && !exactSig && !exactFile {
+		if len(card.Files) > 0 && len(files) > 0 && !matchCardFiles(card, files) {
+			return 0, false
+		}
+		if rawQuery != "" && len(distinctiveFixTokens(terms)) < 3 && len(phrases) == 0 {
+			return 0, false
+		}
 	}
 
 	if rawQuery == "" {

@@ -154,7 +154,7 @@ func runAntigravityMidTurn(dir string, input antigravityHookInput, stdout io.Wri
 	}
 	currentPrompt := input.PreferredPrompt(latestUserRequestFromSteps(tailSteps))
 	block := antigravityFixPair(dir, failedOut, input.ConversationID, projectWorkspace)
-	if block == "" {
+	if block == "" && recovery == "" {
 		block = antigravityPromptBlockFrom(dir, currentPrompt, input.ConversationID, projectWorkspace, input.TranscriptPath, nil)
 	}
 	// The line the pre-tool hook gives before an edit, for the file the
@@ -372,19 +372,22 @@ func antigravityRecoveryOrRefreshStep(dir, projectWorkspace, conversationID, tra
 	if recovery != "" {
 		return antigravityInjectStep{EphemeralMessage: recovery}, true
 	}
-	refresh, tok := maybeMidSessionRefreshForPrompt(dir, projectWorkspace, conversationID, transcriptPath, currentCoordFailStreak(dir, conversationID, projectWorkspace), currentPrompt)
+	refresh, toks := maybeMidSessionRefreshTokensForPrompt(dir, projectWorkspace, conversationID, transcriptPath, currentCoordFailStreak(dir, conversationID, projectWorkspace), currentPrompt)
 	if refresh == "" {
 		if file, count := antigravityThrashFile(projectWorkspace, tailSteps); count >= midSessionThrashThreshold {
-			tok = fmt.Sprintf("midrefresh:thrash:%s:%d", shortHash(file), count/midSessionThrashThreshold)
+			tok := fmt.Sprintf("midrefresh:thrash:%s:%d", shortHash(file), count/midSessionThrashThreshold)
 			if !loadSeen(dir).injected(conversationID)[tok] {
 				refresh = midSessionThrashLine(dir, conversationID, projectWorkspace, transcriptPath, coordDisplayPath(projectWorkspace, file), count)
+				if refresh != "" {
+					toks = []string{tok}
+				}
 			}
 		}
 	}
 	if refresh == "" {
 		return antigravityInjectStep{}, false
 	}
-	rememberInjectedIDs(dir, conversationID, tok)
+	rememberInjectedIDs(dir, conversationID, toks...)
 	return antigravityInjectStep{EphemeralMessage: frameRecall(refresh)}, true
 }
 

@@ -1581,6 +1581,12 @@ func mcpFixScoped(dir, name string, raw json.RawMessage) (string, int, []string,
 	if strings.TrimSpace(a.Error) == "" {
 		return "", 0, nil, nil, argErrorf("error text required")
 	}
+	if index.IsInlineOrBareSyntaxFailure("", a.Error) {
+		if readScope == query.ScopeTeam {
+			return "No team knowledge mentions a fix for that error.", 0, nil, nil, nil
+		}
+		return "No session on this machine ran a command after that error." + emptyStoreNote(dir), 0, nil, nil, nil
+	}
 	cwd := howCwd()
 	teamLimit := int(a.Limit)
 	if teamLimit <= 0 {

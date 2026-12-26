@@ -590,6 +590,9 @@ func EnsureForSearchCoverage(dir string, o query.Options, progress io.Writer) (C
 // the work on, how many transcripts are new or changed since the snapshot and
 // how many it found; zeros when it did not walk or could not tell.
 func ensureForSearchStale(dir string, o query.Options, progress io.Writer) (bool, int, int, error) {
+	if err := ensureVaultUnlocked(dir); err != nil {
+		return false, 0, 0, err
+	}
 	if autoUpdatesOff() {
 		return false, 0, 0, manualCheck(dir)
 	}

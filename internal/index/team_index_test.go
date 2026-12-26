@@ -730,7 +730,7 @@ func TestTeamIndexFixExactErrorSignatureOutranksLexical(t *testing.T) {
 		t.Fatal(idxErr)
 	}
 
-	traceQuery := "goroutine 1 [running]:\nconnection reset by peer on migrate\ndial exit"
+	traceQuery := "goroutine 1 [running]:\nconnection reset by peer on migrate\ndial tcp retry"
 	res, err := QueryTeamCards(context.Background(), idxDir, TeamQueryOptions{
 		Query:   traceQuery,
 		Mode:    "fix",
@@ -1013,5 +1013,69 @@ func TestTeamIndexExpiresHandoffByClockAndBypassesStaleReadOnlySidecar(t *testin
 	}
 	if rec, err := LookupTeamCard(context.Background(), idxDir, decision.ID, repo, entry.ID); err == nil {
 		t.Fatalf("retracted card leaked from stale read-only sidecar in LookupTeamCard: %+v", rec)
+	}
+}
+
+func TestTeamIndexFixRejectsBoilerplateAndMismatchedFileCards(t *testing.T) {
+	idxDir, teamsDir := setupTeamIndexEnv(t)
+	repo := initTestRepoWithOrigin(t, "https://git.example.internal/acme/api.git")
+	entry := setupLocalTeamCheckout(t, teamsDir, "acme", "Acme", nil, true)
+	pKey, _, err := team.ResolveProjectKey(context.Background(), repo, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	boilerplateCard := makeSignedTeamEvent(t, entry.ID, pKey, "alice-111111", "2026-10-01T10:00:00Z",
+		team.KindFix, "", "module string syntax helper",
+		"Check line parsing inside ingest_incremental.go when handling invalid input.",
+		team.StatusVerified, []team.FileRef{{Path: "internal/index/ingest_incremental.go"}}, nil)
+	lexicalOnly := makeSignedTeamEvent(t, entry.ID, pKey, "bob-222222", "2026-10-01T10:05:00Z",
+		team.KindFix, "", "dial tcp database socket retry loop",
+		"Ensure pool retries dial failures on exit.", team.StatusVerified, nil, nil)
+	pinnedMismatch := makeSignedTeamEvent(t, entry.ID, pKey, "alice-111111", "2026-10-01T10:10:00Z",
+		team.KindFix, "", "pool saturation retry timeout",
+		"Adjust queue limits for worker backoff.",
+		team.StatusVerified, []team.FileRef{{Path: "internal/index/ingest_incremental.go"}}, nil)
+
+	for _, ev := range []team.Event{boilerplateCard, lexicalOnly, pinnedMismatch} {
+		w := entry
+		w.MemberID = ev.Author
+		if _, aErr := team.AppendEvent(context.Background(), &w, ev, team.WriteOptions{Direct: true}); aErr != nil {
+			t.Fatal(aErr)
+		}
+	}
+	if idxErr := EnsureTeamIndex(idxDir, false); idxErr != nil {
+		t.Fatal(idxErr)
+	}
+
+	// 1. Python inline traceback boilerplate returns 0 hits.
+	pyTrace := "Traceback (most recent call last):\n  File \"<string>\", line 1, in <module>\nSyntaxError: invalid syntax"
+	if res, qErr := QueryTeamCards(context.Background(), idxDir, TeamQueryOptions{
+		Query:   pyTrace,
+		Mode:    "fix",
+		Scope:   query.ScopeTeam,
+		RepoDir: repo,
+	}); qErr != nil || len(res.Hits) != 0 {
+		t.Fatalf("inline traceback unexpectedly matched team fix cards: hits=%+v err=%v", res.Hits, qErr)
+	}
+
+	// 2. Single distinctive token ("dial exit") returns 0 hits against unpinned card.
+	if res, qErr := QueryTeamCards(context.Background(), idxDir, TeamQueryOptions{
+		Query:   "dial exit",
+		Mode:    "fix",
+		Scope:   query.ScopeTeam,
+		RepoDir: repo,
+	}); qErr != nil || len(res.Hits) != 0 {
+		t.Fatalf("1-token query unexpectedly matched unpinned fix card: hits=%+v err=%v", res.Hits, qErr)
+	}
+
+	// 3. Error naming cmd/worker/main.go with 3 overlapping words skips card pinned to ingest_incremental.go.
+	if res, qErr := QueryTeamCards(context.Background(), idxDir, TeamQueryOptions{
+		Query:   "cmd/worker/main.go: pool saturation retry timeout happened during startup",
+		Mode:    "fix",
+		Scope:   query.ScopeTeam,
+		RepoDir: repo,
+	}); qErr != nil || len(res.Hits) != 0 {
+		t.Fatalf("mismatched file-pinned card unexpectedly matched: hits=%+v err=%v", res.Hits, qErr)
 	}
 }

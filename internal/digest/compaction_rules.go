@@ -55,6 +55,7 @@ var (
 	standingFenceRE     = regexp.MustCompile("(?s)```.*?```")
 	standingTagRE       = regexp.MustCompile(`(?s)<([A-Za-z][\w-]*)(?:\s[^<>]*)?>.*?</([A-Za-z][\w-]*)>`)
 	standingSentRE      = regexp.MustCompile(`([.!;]\s+|[。！；]\s*)`)
+	standingRulesHeadRE = regexp.MustCompile(`(?i)^(?:standing instructions\b|house rules\b|rules for (?:this|the) (?:repo|repository|project|session)\b|правила (?:для )?(?:этого )?(?:репо|репозитория|проекта|сессии)\b).*:$`)
 	standingClauseRE    = regexp.MustCompile(`(?i)(?:,\s*(?:а\s+вот|а|но|только|однако|зато|при\s+этом|просто|but|except|however|though)\s+|[,，；]\s*(?:不过|但是|但|只是|就是|而)|[、,，]\s*(?:ただし|ただ|でも|しかし|けれど|けど)\s*|(?:だけど|ですが|ますが)[、,，\s]+)`)
 	standingPredicateRE = regexp.MustCompile(`(?i)(?:` +
 		`(?:^|[^\p{L}])(?:` +
@@ -63,7 +64,8 @@ var (
 		`\p{L}+\s+(?:я\s+|мы\s+)\p{L}+(?:ть|ти|чь|ться|тися)\s+не\s+(?:буду|будем|собираюсь|стану)|` +
 		`(?:это|этого|так)\s+(?:делать\s+)?не\s+(?:надо|нужно|стоит|следует)|` +
 		`не\s+(?:надо|нужно|стоит|следует)\s+\p{L}+(?:ть|ти|чь|ться|тися)|` +
-		`не\s+предлагай\p{L}*|хватит\s+\p{L}+|перестань\p{L}*\s+\p{L}+|не\s+забывай\p{L}*,?\s+что|` +
+		`не\s+предлагай\p{L}*|хватит\s+\p{L}+|перестань\p{L}*\s+\p{L}+|` +
+		`не\s+забывай\p{L}*,?\s+что\s+(?:нужно|надо|следует|нельзя|обязательно)|` +
 		`лучше\s+на\s+\p{L}+\s+делать|` +
 		`i\s+(?:won't|will\s+not|am\s+not\s+going\s+to)\s+\w+|i'm\s+not\s+going\s+to\s+\w+|` +
 		`we\s+(?:don't|do\s+not|won't|never)\s+(?:use|run|do|need|want|touch|modify|disable|enable|allow|set|pass|add|drop|delete|remove|commit|push)\b|` +
@@ -99,17 +101,119 @@ var (
 		`(?:永远不要|千万不要|绝对不要|千万别|切勿|请勿|禁止|严禁|不要|不用|不需要|不必|不会|不打算|不能|不可以|最好不要|别再|不要再|别\s*(?:再\s*|手动\s*)?(?:做|用|使用|运行|执行|跑|改|修改|动|建议|推荐|提及|推送|提交))|` +
 		`(?:絶対に|決して|しないで|やめて|使わないで|変更しないで|触らないで|いじらないで|手を出さないで|提案しないで|実行しないで|プッシュしないで|コミットしないで|するつもりはない|するつもりはありません|しないつもり|やりません|使いません|実行しません|しなくていい|やらなくていい|不要です|必要ありません)` +
 		`)`)
-	standingSlashCmdRE      = regexp.MustCompile(`(?:^|[\s` + "`" + `(*"«「『（])(\/[a-z][a-z0-9_-]{2,20})\b`)
-	standingBacktickRE      = regexp.MustCompile("`([^`\\n]{2,60})`")
-	standingProvenanceRE    = regexp.MustCompile(`\s*\[[A-Za-z0-9_-]+:[^\]]+/[A-Za-z_-]+(?:\s+@[^\]]+)?\]\s*$`)
-	standingContrastModalRE = regexp.MustCompile(`(?i)^не\s+(?:надо|нужно|стоит|следует|буду|будем|собираюсь|стану|смей|вздумай|забывай|предлагай)(?:$|[^\p{L}])`)
+	standingSlashCmdRE          = regexp.MustCompile(`(?:^|[\s` + "`" + `(*"«「『（])(\/[a-z][a-z0-9_-]{2,20})\b`)
+	standingBacktickRE          = regexp.MustCompile("`([^`\\n]{2,60})`")
+	standingProvenanceRE        = regexp.MustCompile(`\s*\[[A-Za-z0-9_-]+:[^\]]+/[A-Za-z_-]+(?:\s+@[^\]]+)?\]\s*$`)
+	standingContrastModalRE     = regexp.MustCompile(`(?i)^не\s+(?:надо|нужно|стоит|следует|буду|будем|собираюсь|стану|смей|вздумай|забывай|предлагай)(?:$|[^\p{L}])`)
+	standingRulePrefixRE        = regexp.MustCompile(`(?i)^(?:[-*+•]\s*)?rule:\s*`)
+	standingTelemetryCountRE    = regexp.MustCompile(`(?i)(?:[—–]\s*\d+\s*(?:раз\p{L}*|times?\b|x\b)|\(\+\d+\s*(?:раз\p{L}*|times?\b))`)
+	standingRuPastNegLeadRE     = regexp.MustCompile(`(?i)^(?:[-*+•]\s*|\d{1,2}[.)]\s*)*(?:(?:давай|ок|окей|ладно|нет|и|а|но|кстати|просто)[,\s]+)*не\s+(\p{Cyrillic}+)`)
+	standingRuPastPluralRE      = regexp.MustCompile(`(?:али|яли|ели|оли|ули|ыли|или|лили|[бвгджзкмнпрстфхцчшщ]ли)(?:сь)?$`)
+	standingForgetReminderRE    = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:не\s+забыва(?:й|йте)|не\s+забудь(?:те)?|(?:don't|dont|do\s+not|never)\s+forget)(?:$|[^\p{L}])`)
+	standingTechAnchorRE        = regexp.MustCompile("(?:" + "`[^`\\n]+`" + `|(?:^|\s)--?[a-zA-Z0-9][a-zA-Z0-9_-]*|/[a-zA-Z0-9_.-]+|\b[a-zA-Z0-9_.-]+\.(?:go|py|ts|tsx|js|jsx|rs|sql|json|yaml|yml|toml|md|sh|proto)\b|\b[a-zA-Z0-9]+_[a-zA-Z0-9_]+\b|\b[a-z]+[A-Z][a-zA-Z0-9]*\b)`)
+	standingEngActionVerbRE     = regexp.MustCompile(`(?i)(?:(?:^|[^\p{L}])(?:обновлять|обновить|запускать|запустить|проверять|проверить|прогонять|прогнать|пересобрать|пересобирать|добавлять|добавить|удалять|удалить|линтовать|форматировать|коммитить|пушить|мержить|мигрировать)(?:$|[^\p{L}])|\b(?:run|update|check|test|verify|build|lint|format|add|remove|clean|rebuild|regenerate|keep|pass|set|use)\b)`)
+	standingEngArtifactNounRE   = regexp.MustCompile(`(?i)(?:(?:^|[^\p{L}])(?:тест\p{L}*|билд\p{L}*|сборк\p{L}*|миграц\p{L}*|схем\p{L}*|индекс\p{L}*|линтер\p{L}*|ветк\p{L}*|коммит\p{L}*|бинар\p{L}*|кэш\p{L}*|флаг\p{L}*|конфиг\p{L}*)(?:$|[^\p{L}])|\b(?:tests?|builds?|schemas?|migrations?|linters?|branches|commits?|binaries|caches?|configs?|flags?)\b)`)
+	standingRuImperativeLiAllow = map[string]bool{
+		"удали": true, "раздели": true, "выдели": true, "подели": true,
+		"отдели": true, "определи": true, "надели": true, "распредели": true,
+		"обнули": true, "рули": true, "зарули": true, "разрули": true,
+		"стели": true, "постели": true, "застели": true,
+		"коли": true, "расколи": true, "уколи": true,
+		"пили": true, "распили": true, "вали": true, "свали": true,
+		"хвали": true, "соли": true, "пали": true, "продли": true,
+		"округли": true, "замедли": true, "осветли": true, "заземли": true,
+		"пришли": true, "перешли": true, "отошли": true, "разошли": true,
+	}
 )
+
+// IsRussianPastTenseNegation reports whether text opens with a Russian plural
+// past-tense negation ("не страховали", "не проверяли", "не смогли") that the
+// generic -и imperative pattern would otherwise mistake for a rule.
+func IsRussianPastTenseNegation(text string) bool {
+	s := strings.TrimLeft(text, "\"'«“`(「『 \t\r\n")
+	s = standingRulePrefixRE.ReplaceAllString(s, "")
+	m := standingRuPastNegLeadRE.FindStringSubmatch(s)
+	if len(m) < 2 {
+		return false
+	}
+	v := strings.ToLower(m[1])
+	if standingRuImperativeLiAllow[v] {
+		return false
+	}
+	switch v {
+	case "были", "жили", "дали", "шли":
+		return true
+	}
+	return utf8.RuneCountInString(v) >= 4 && standingRuPastPluralRE.MatchString(v)
+}
+
+// IsUnanchoredForgetReminder reports whether text is only a conversational
+// "don't forget" / "не забывай" / "не забудь" reminder without a concrete
+// technical anchor, engineering verb+artifact pair, or independent constraint.
+func IsUnanchoredForgetReminder(text string) bool {
+	if !standingForgetReminderRE.MatchString(text) {
+		return false
+	}
+	for _, sub := range standingSubClauseSplitRE.Split(text, -1) {
+		sub = strings.TrimSpace(sub)
+		if sub == "" || standingForgetReminderRE.MatchString(sub) {
+			continue
+		}
+		folded := standingLeadAckRE.ReplaceAllString(cjkfold.String(sub), "")
+		if standingNotRE.MatchString(folded) || standingSymptomRE.MatchString(folded) || IsRussianPastTenseNegation(sub) {
+			continue
+		}
+		if standingStartRE.MatchString(folded) || standingPredicateRE.MatchString(folded) {
+			return false
+		}
+	}
+	if standingTechAnchorRE.MatchString(text) {
+		return false
+	}
+	if standingEngActionVerbRE.MatchString(text) && standingEngArtifactNounRE.MatchString(text) {
+		return false
+	}
+	return true
+}
+
+// IsStandingRuleNoise reports whether text is quoted telemetry/hook output,
+// a severed infinitive fragment, a Russian plural past-tense negation, or an
+// unanchored conversational forget-reminder rather than a standing rule.
+func IsStandingRuleNoise(text string) bool {
+	s := strings.TrimSpace(text)
+	if s == "" {
+		return true
+	}
+	if standingRulePrefixRE.MatchString(s) || standingTelemetryCountRE.MatchString(s) {
+		return true
+	}
+	low := strings.ToLower(s)
+	for _, marker := range []string{
+		"active constraints refresh",
+		"compaction context",
+		"recall radar:",
+		"known trap here:",
+		"deja past fix",
+		"<deja-recall>",
+		"</deja-recall>",
+		"[experience]",
+		"has been worked on in ",
+	} {
+		if strings.Contains(low, marker) {
+			return true
+		}
+	}
+	return IsSeveredInfinitiveRuleFragment(s) || IsRussianPastTenseNegation(s) || IsUnanchoredForgetReminder(s)
+}
 
 // IsSeveredInfinitiveRuleFragment reports whether text is a headless clause
 // starting with lowercase Russian "не <infinitive>" — the shape produced when
 // a compound contrastive phrase (", а не вызывать...") is split across ", а ".
 func IsSeveredInfinitiveRuleFragment(text string) bool {
 	s := strings.TrimLeft(text, "\"'«“`(「『 \t\r\n")
+	if strings.HasPrefix(s, "а ") || strings.HasPrefix(s, "а\t") {
+		s = strings.TrimLeft(s[len("а"):], " \t")
+	}
 	var rest string
 	switch {
 	case strings.HasPrefix(s, "не "):
@@ -157,16 +261,24 @@ func ExtractStandingRules(s model.Session, prev []model.ContextFact) []model.Con
 	seen := map[string]bool{}
 	size := 0
 	add := func(f model.ContextFact) {
-		key := normalizedContextText(f.Text)
-		if key == "" || seen[key] || len(out) == standingRulesMax || size+len(f.Text) > standingRulesBytes {
+		if IsStandingRuleNoise(f.Text) {
 			return
+		}
+		key := normalizedContextText(f.Text)
+		if key == "" || seen[key] || len(f.Text) > standingRulesBytes {
+			return
+		}
+		for len(out) > 0 && (len(out) == standingRulesMax || size+len(f.Text) > standingRulesBytes) {
+			size -= len(out[0].Text)
+			delete(seen, normalizedContextText(out[0].Text))
+			out = out[1:]
 		}
 		seen[key] = true
 		size += len(f.Text)
 		out = append(out, f)
 	}
 	for _, f := range prev {
-		if isDejaPacketItem(f.Text) || isHarnessDirectiveLine(f.Text) || IsSeveredInfinitiveRuleFragment(f.Text) {
+		if isDejaPacketItem(f.Text) || isHarnessDirectiveLine(f.Text) || IsStandingRuleNoise(f.Text) {
 			continue
 		}
 		add(f)
@@ -207,15 +319,18 @@ func standingLines(text string) []string {
 	text = standingFenceRE.ReplaceAllString(text, "\n")
 	text = stripTagBlocks(text)
 	var items, hits []string
-	listHits := 0
 	inRulesBlock := false
 	flushItems := func() {
 		if len(items) == 0 {
 			inRulesBlock = false
 			return
 		}
-		if inRulesBlock || (listHits >= 2 && listHits*3 >= len(items)*2) {
-			hits = append(hits, items...)
+		if inRulesBlock {
+			for _, it := range items {
+				if !IsStandingRuleNoise(it) {
+					hits = append(hits, it)
+				}
+			}
 		} else {
 			for _, it := range items {
 				for _, sentence := range standingSentences(it) {
@@ -226,7 +341,6 @@ func standingLines(text string) []string {
 			}
 		}
 		items = nil
-		listHits = 0
 		inRulesBlock = false
 	}
 	for line := range strings.SplitSeq(text, "\n") {
@@ -235,7 +349,7 @@ func standingLines(text string) []string {
 			flushItems()
 			continue
 		}
-		if strings.HasPrefix(raw, "Standing instructions ") {
+		if strings.HasPrefix(raw, "Standing instructions ") || standingRulesHeadRE.MatchString(raw) {
 			flushItems()
 			inRulesBlock = true
 			continue
@@ -253,9 +367,6 @@ func standingLines(text string) []string {
 		switch {
 		case item && fitsStanding(line):
 			items = append(items, line)
-			if hit {
-				listHits++
-			}
 		case hit:
 			for _, sentence := range standingSentences(line) {
 				if standingRule(sentence) && fitsStanding(sentence) {
@@ -269,7 +380,7 @@ func standingLines(text string) []string {
 }
 
 func isDejaPacketItem(line string) bool {
-	if standingProvenanceRE.MatchString(line) {
+	if standingProvenanceRE.MatchString(line) || IsStandingRuleNoise(line) {
 		return true
 	}
 	for _, prefix := range []string{
@@ -360,7 +471,7 @@ func standingSentences(line string) []string {
 }
 
 func standingRule(sentence string) bool {
-	if IsSeveredInfinitiveRuleFragment(sentence) {
+	if IsStandingRuleNoise(sentence) {
 		return false
 	}
 	s := strings.TrimLeft(sentence, "\"'«“`(「『")
@@ -1151,7 +1262,16 @@ func sameRequest(goal, objective string) bool {
 const rulesHeader = "Standing instructions the user gave earlier in this session (quoted; a later turn may have changed them)"
 
 func addRulesSection(b *strings.Builder, omitted *bool, limit int, rules []model.ContextFact) {
-	if len(rules) == 0 {
+	var clean []model.ContextFact
+	for _, r := range rules {
+		stripped := strings.TrimSpace(standingRulePrefixRE.ReplaceAllString(strings.TrimSpace(r.Text), ""))
+		if stripped == "" || IsStandingRuleNoise(r.Text) || IsStandingRuleNoise(stripped) {
+			continue
+		}
+		r.Text = stripped
+		clean = append(clean, r)
+	}
+	if len(clean) == 0 {
 		return
 	}
 	if b.Len()+len("\n"+rulesHeader+"\n") > limit {
@@ -1159,7 +1279,7 @@ func addRulesSection(b *strings.Builder, omitted *bool, limit int, rules []model
 		return
 	}
 	b.WriteString("\n" + rulesHeader + "\n")
-	for _, r := range rules {
+	for _, r := range clean {
 		line := "- " + r.Text + "\n"
 		if b.Len()+len(line) > limit {
 			*omitted = true

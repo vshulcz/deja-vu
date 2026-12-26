@@ -109,6 +109,17 @@ func runFix(dir string, args []string, stdout io.Writer) error {
 	if text == "" {
 		return errors.New("fix: give the error text as an argument, or pipe the failing output in")
 	}
+	if index.IsInlineOrBareSyntaxFailure("", text) {
+		if asJSON {
+			return writeFixJSONWithTeam(stdout, nil, nil)
+		}
+		if readScope == query.ScopeTeam {
+			fmt.Fprintln(stdout, "deja: no team fix recorded for that error")
+			return nil
+		}
+		fmt.Fprintln(stdout, "deja: no session on this machine ran a command after that error")
+		return nil
+	}
 	var teamHits []index.TeamHit
 	if readScope != query.ScopePersonal {
 		var tErr error
@@ -244,6 +255,10 @@ func printFixPairsFrom(dir string, stdout io.Writer, pairs []index.FixPair) erro
 // answers is a whole line typed short, and a reader who typed something else
 // entirely deserves the plain "nothing recorded" rather than a guess.
 func nearestRecordedError(dir, text string, allow func(string) bool) string {
+	return nearestRecordedErrorExcluding(dir, text, allow, nil)
+}
+
+func nearestRecordedErrorExcluding(dir, text string, allow func(string) bool, excludeIDs []string) string {
 	want := strings.ToLower(strings.TrimSpace(text))
 	if len(want) < 8 {
 		return ""
@@ -251,7 +266,7 @@ func nearestRecordedError(dir, text string, allow func(string) bool) string {
 	best := ""
 	var bestWhen time.Time
 	for _, p := range index.ReadFixes(dir) {
-		if p.Candidate || p.Error == "" {
+		if p.Candidate || p.Error == "" || sessionKeyExcluded(p.Key, excludeIDs) {
 			continue
 		}
 		if allow != nil && !allow(p.Project) {

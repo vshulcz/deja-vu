@@ -198,3 +198,40 @@ func TestProjectsForRemoteOmitsExcludedAndPolicyIgnored(t *testing.T) {
 		t.Fatalf("ProjectsForRemote = %v, want [work/widget]", got)
 	}
 }
+
+func TestProjectsForRemoteExcludesUmbrellaAndMixedBuckets(t *testing.T) {
+	home, claudeRoot, dir := setupRemoteCloneIndexEnv(t)
+
+	keepDir := filepath.Join(home, "work", "widget")
+	otherDir := filepath.Join(home, "work", "other-svc")
+	const widgetRemote = "https://github.com/Acme/Widget.git"
+	const otherRemote = "https://github.com/Acme/Other.git"
+	makeGitRepoWithRemote(t, keepDir, widgetRemote)
+	makeGitRepoWithRemote(t, otherDir, otherRemote)
+
+	baseTime := time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
+	writeRemoteCloneClaudeSession(t, claudeRoot, keepDir, "keep-1", "Check widget retry", "Widget ok", baseTime)
+	if err := Ensure(dir, "claude", false, io.Discard); err != nil {
+		t.Fatalf("Ensure: %v", err)
+	}
+
+	// Inject synthetic umbrella/mixed bucket manifest entries.
+	m, err := readManifest(dir)
+	if err != nil {
+		t.Fatalf("readManifest: %v", err)
+	}
+	m.Sessions["claude:hermes-1"] = SessionMeta{ID: "hermes-1", Harness: "claude", Project: "hermes", Remote: "github.com/acme/widget"}
+	m.Sessions["claude:mixed-1"] = SessionMeta{ID: "mixed-1", Harness: "claude", Project: "shared-chat", Remote: "github.com/acme/widget"}
+	m.Sessions["claude:mixed-2"] = SessionMeta{ID: "mixed-2", Harness: "claude", Project: "shared-chat", Remote: "github.com/acme/other"}
+	m.Sessions["claude:diluted-1"] = SessionMeta{ID: "diluted-1", Harness: "claude", Project: "general-chat", Remote: "github.com/acme/widget"}
+	m.Sessions["claude:diluted-2"] = SessionMeta{ID: "diluted-2", Harness: "claude", Project: "general-chat"}
+	m.Sessions["claude:diluted-3"] = SessionMeta{ID: "diluted-3", Harness: "claude", Project: "general-chat"}
+	if err := writeManifest(dir, m); err != nil {
+		t.Fatalf("writeManifest: %v", err)
+	}
+
+	got := ProjectsForRemote(dir, "github.com/acme/widget")
+	if !slices.Equal(got, []string{"work/widget"}) {
+		t.Fatalf("ProjectsForRemote = %v, want [work/widget] only", got)
+	}
+}

@@ -905,7 +905,7 @@ func isMalformedStandingRuleText(text string) bool {
 		return n
 	}
 	low := strings.NewReplacer("\u2019", "'", "\u2018", "'").Replace(strings.ToLower(s))
-	if isConversationalRefusalOrFiller(low) || digest.IsSeveredInfinitiveRuleFragment(s) {
+	if isConversationalRefusalOrFiller(low) || digest.IsStandingRuleNoise(s) || digest.IsStandingRuleNoise(stripRulePrefix(s)) {
 		return true
 	}
 	if rest, ok := strings.CutPrefix(s, "Do not suggest "); ok {
@@ -1564,9 +1564,30 @@ func appendLiveRuleWithRepo(targetPath string, entry sources.RepoEntry, syms []s
 		}
 	}
 	kept = append(kept, incoming)
-	if len(kept) > 20 {
-		kept = kept[len(kept)-20:]
+	const maxRulesPerScope = 5
+	bySession := make(map[string]int)
+	byRepo := make(map[string]int)
+	var capped []liveRuleRecord
+	for _, e := range slices.Backward(kept) {
+		if e.From != "" && bySession[e.From] >= maxRulesPerScope {
+			continue
+		}
+		if e.Repo != "" && byRepo[e.Repo] >= maxRulesPerScope {
+			continue
+		}
+		if e.From != "" {
+			bySession[e.From]++
+		}
+		if e.Repo != "" {
+			byRepo[e.Repo]++
+		}
+		capped = append(capped, e)
+		if len(capped) >= 20 {
+			break
+		}
 	}
+	slices.Reverse(capped)
+	kept = capped
 	var b bytes.Buffer
 	for _, e := range kept {
 		data := struct {
