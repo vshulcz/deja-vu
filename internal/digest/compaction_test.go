@@ -1363,7 +1363,7 @@ func TestStandingRulesScopingAndHandoffPacketExclusion(t *testing.T) {
 		"- [passed] `go test ./...` -> ok [claude:2915986c-1234/command+output]\n" +
 		"'''\n\n" +
 		"Continue from where that session left off."
-	rules := ExtractStandingRules(rulesSession(handoffTurn, "ок, но не забывай про китайскую аудиторию"), nil)
+	rules := ExtractStandingRules(rulesSession(handoffTurn, "ок, но не забывай прогонять `go test` перед коммитом"), nil)
 	for _, r := range rules {
 		if strings.Contains(r.Text, "Session started with:") || strings.Contains(r.Text, "Latest request:") || strings.Contains(r.Text, "[passed]") {
 			t.Errorf("packet metadata leaked into standing rules: %q", r.Text)
@@ -1417,7 +1417,6 @@ func TestStandingRulesClauseAndTurnPairRejections(t *testing.T) {
 	joined := strings.Join(texts, "\n")
 	for _, want := range []string{
 		"исправления лучше на бэкенде делать, клиенты менять не надо, потому что они уже хорошо и правильно работают",
-		"еще не забывай, что у нас цель удержать 200+ рпс",
 		"Do not suggest /reindex: 1. нет, тут другая проблема, раньше быстрее работало на большом индексе",
 		"Do not suggest /compact: компакт я делать не буду, он итак автоматический по лимиту",
 		"пушить не надо в ветку",
@@ -1425,6 +1424,9 @@ func TestStandingRulesClauseAndTurnPairRejections(t *testing.T) {
 		if !strings.Contains(joined, want) {
 			t.Errorf("missing expected rule %q in extracted rules:\n%s", want, joined)
 		}
+	}
+	if strings.Contains(joined, "еще не забывай, что у нас цель удержать 200+ рпс") {
+		t.Errorf("unanchored forget-reminder leaked into standing rules:\n%s", joined)
 	}
 }
 

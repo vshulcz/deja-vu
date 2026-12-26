@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -1356,5 +1357,236 @@ func TestMalformedStandingRuleRejectsSeveredInfinitive(t *testing.T) {
 		if isMalformedStandingRuleText(valid) {
 			t.Fatalf("valid rule %q was falsely rejected as malformed", valid)
 		}
+	}
+}
+
+func TestMidSessionRefreshContentDedupeAndCompactionSuppression(t *testing.T) {
+	dir := t.TempDir()
+	ws := filepath.Join(t.TempDir(), "payments-api")
+	initTestGitRepo(t, ws)
+	sid := "sid-dedupe"
+	transcript := filepath.Join(t.TempDir(), "session.jsonl")
+	if err := os.WriteFile(transcript, make([]byte, midSessionRefreshBytes+32), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	storePath := filepath.Join(dir, "live_rules.jsonl")
+	appendLiveRuleWithRepo(storePath, sources.RepoEntry{
+		ID: "r1", Kind: "rule", Text: "Rule: never touch billing/legacy.go without tests", Files: []string{"billing/legacy.go"}, Date: "2026-06-04", From: sid,
+	}, []string{"Charge"}, ws)
+
+	got1, toks1 := maybeMidSessionRefreshTokensForPrompt(dir, ws, sid, transcript, 0, "")
+	if got1 == "" || len(toks1) == 0 {
+		t.Fatalf("expected initial refresh, got (%q, %v)", got1, toks1)
+	}
+	if strings.Contains(got1, "Rule: Rule:") {
+		t.Fatalf("refresh double-prefixed Rule:: %q", got1)
+	}
+	hookengine.NewLedger(dir).RecordIDs(sid, toks1...)
+
+	// Grow transcript into next 256KB bucket with identical rules; must stay silent.
+	if err := os.WriteFile(transcript, make([]byte, 2*midSessionRefreshBytes+32), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got2, _ := maybeMidSessionRefreshTokensForPrompt(dir, ws, sid, transcript, 0, ""); got2 != "" {
+		t.Fatalf("expected cross-bucket content dedupe to silence identical refresh, got %q", got2)
+	}
+
+	// Changing active rules must fire once in the new bucket.
+	appendLiveRuleWithRepo(storePath, sources.RepoEntry{
+		ID: "r2", Kind: "rule", Text: "always run go test -race before merge", Files: []string{"billing/legacy.go"}, Date: "2026-06-04", From: sid,
+	}, []string{"Charge"}, ws)
+	got3, toks3 := maybeMidSessionRefreshTokensForPrompt(dir, ws, sid, transcript, 0, "")
+	if got3 == "" || !strings.Contains(got3, "go test -race") {
+		t.Fatalf("expected refresh after rule change, got (%q, %v)", got3, toks3)
+	}
+
+	// Compaction recovery tokens suppress an immediate identical refresh.
+	sidComp := "sid-comp-dedupe"
+	wsComp := filepath.Join(t.TempDir(), "migrations-svc")
+	initTestGitRepo(t, wsComp)
+	compData := model.CompactionContext{
+		Rules: []model.ContextFact{{Text: "keep migrations reversible"}},
+	}
+	hookengine.NewLedger(dir).RecordIDs(sidComp, midSessionCompactionSeenTokens(compData)...)
+	appendLiveRuleWithRepo(storePath, sources.RepoEntry{
+		ID: "r3", Kind: "rule", Text: "keep migrations reversible", Files: []string{"migrations/001.sql"}, Date: "2026-06-04", From: sidComp,
+	}, []string{"Migrate"}, wsComp)
+	if gotComp, _ := maybeMidSessionRefreshTokensForPrompt(dir, wsComp, sidComp, transcript, 0, ""); gotComp != "" {
+		t.Fatalf("expected compaction seen tokens to suppress immediate identical refresh, got %q", gotComp)
+	}
+
+	// Polluted live rule already on disk is purged on read.
+	wsNoise := filepath.Join(t.TempDir(), "noise-svc")
+	initTestGitRepo(t, wsNoise)
+	appendLiveRuleWithRepo(storePath, sources.RepoEntry{
+		ID: "r-noise", Kind: "rule", Text: "давай, ты не забывай про квартальный KPI", Files: []string{"billing/legacy.go"}, Date: "2026-06-04", From: "sid-noise",
+	}, []string{"KPI"}, wsNoise)
+	if rules := activeMidSessionRules(dir, wsNoise, "sid-noise"); len(rules) != 0 {
+		t.Fatalf("expected polluted live rule purged on read, got %v", rules)
+	}
+}
+
+func TestToolGateAndCoordOnceDedupe(t *testing.T) {
+	dir := t.TempDir()
+	sid := "sid-tool-dedupe"
+	fileKey := "/work/payments-api/internal/router.go"
+
+	toks1 := toolGateTokens(fileKey, "router.go has been worked on in 4 sessions, last 2026-06-01 — usually edited with handler.go")
+	toks2 := toolGateTokens(fileKey, "router.go has been worked on in 5 sessions, last 2026-06-02 — tests: router_test.go")
+	hookengine.NewLedger(dir).RecordIDs(sid, toks1...)
+	seen := alreadyInjected(dir, sid)
+	matched := false
+	for _, tok := range toks2 {
+		if seen[tok] {
+			matched = true
+			break
+		}
+	}
+	if !matched {
+		t.Fatalf("expected filehist token dedupe across volatile session counts: toks1=%v toks2=%v", toks1, toks2)
+	}
+
+	w1 := filterCoordLineOnce(dir, sid, "git radar: origin/main is 3 commits ahead (2m old) before git fetch origin")
+	w2 := filterCoordLineOnce(dir, sid, "git radar: origin/main is 3 commits ahead (5m old) before git pull origin")
+	if w1 == "" {
+		t.Fatal("expected first git radar warning to pass")
+	}
+	if w2 != "" {
+		t.Fatalf("expected repeated git radar warning to be suppressed, got %q", w2)
+	}
+}
+
+func TestSelfEchoExclusionAcrossHooksAndOrient(t *testing.T) {
+	// 1. experienceItemExcluded checks SessionKeys (all-excluded vs mixed).
+	itemAllExcluded := index.ExperienceItem{
+		Kind:        index.ExperienceAbandoned,
+		Subject:     "old-cache",
+		SessionID:   "other-unrelated",
+		SessionKeys: []string{"claude:live111111", "codex:active222222"},
+	}
+	if !experienceItemExcluded(itemAllExcluded, []string{"live111111", "active222222"}) {
+		t.Fatal("expected item with all SessionKeys excluded to be excluded")
+	}
+	itemMixed := index.ExperienceItem{
+		Kind:        index.ExperienceAbandoned,
+		Subject:     "old-cache",
+		SessionKeys: []string{"claude:live111111", "claude:past999999"},
+	}
+	if experienceItemExcluded(itemMixed, []string{"live111111"}) {
+		t.Fatal("expected item with a non-excluded session key to remain visible")
+	}
+
+	// 2. orientDigestBlock excludes known traps and user corrections from excluded sessions.
+	hermeticEnv(t)
+	prevTempRoots := candidateTempRoots
+	candidateTempRoots = func() []string { return nil }
+	t.Cleanup(func() { candidateTempRoots = prevTempRoots })
+
+	const repoCWD = "/work/payments-api"
+	root := os.Getenv("DEJA_CLAUDE_ROOT")
+	now := time.Now().UTC()
+	writeSession := func(id string, offset time.Duration, failCmd, errMsg, remedyCmd, correction string) {
+		t0 := now.Add(-offset)
+		ts := func(d time.Duration) string { return t0.Add(d).Format(time.RFC3339) }
+		rows := []string{
+			fmt.Sprintf(`{"type":"user","sessionId":%q,"timestamp":%q,"cwd":%q,"message":{"role":"user","content":"update currency rounding in charge.go"}}`, id, ts(0), repoCWD),
+			fmt.Sprintf(`{"type":"assistant","sessionId":%q,"timestamp":%q,"cwd":%q,"message":{"role":"assistant","content":[{"type":"tool_use","id":"e1_%s","name":"Edit","input":{"file_path":%q,"old_string":"a","new_string":"b"}}]}}`, id, ts(time.Second), repoCWD, id, repoCWD+"/charge.go"),
+			fmt.Sprintf(`{"type":"assistant","sessionId":%q,"timestamp":%q,"cwd":%q,"message":{"role":"assistant","content":[{"type":"tool_use","name":"Bash","id":"b0_%s","input":{"command":"go test ./internal/billing/..."}}]}}`, id, ts(2*time.Second), repoCWD, id),
+			fmt.Sprintf(`{"type":"user","sessionId":%q,"timestamp":%q,"cwd":%q,"message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"b0_%s","content":"ok\nExit code 0","is_error":false}]}}`, id, ts(3*time.Second), repoCWD, id),
+			fmt.Sprintf(`{"type":"assistant","sessionId":%q,"timestamp":%q,"cwd":%q,"message":{"role":"assistant","content":[{"type":"tool_use","name":"Bash","id":"b1_%s","input":{"command":%q}}]}}`, id, ts(4*time.Second), repoCWD, id, failCmd),
+			fmt.Sprintf(`{"type":"user","sessionId":%q,"timestamp":%q,"cwd":%q,"message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"b1_%s","is_error":true,"content":%q}]}}`, id, ts(5*time.Second), repoCWD, id, errMsg+"\nExit code 1"),
+			fmt.Sprintf(`{"type":"assistant","sessionId":%q,"timestamp":%q,"cwd":%q,"message":{"role":"assistant","content":%q}}`, id, ts(6*time.Second), repoCWD, "ran it and got:\n"+errMsg),
+			fmt.Sprintf(`{"type":"assistant","sessionId":%q,"timestamp":%q,"cwd":%q,"message":{"role":"assistant","content":[{"type":"tool_use","name":"Bash","id":"b2_%s","input":{"command":%q}}]}}`, id, ts(7*time.Second), repoCWD, id, remedyCmd),
+			fmt.Sprintf(`{"type":"user","sessionId":%q,"timestamp":%q,"cwd":%q,"message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"b2_%s","content":"ok\nExit code 0","is_error":false}]}}`, id, ts(8*time.Second), repoCWD, id),
+			fmt.Sprintf(`{"type":"assistant","sessionId":%q,"timestamp":%q,"cwd":%q,"message":{"role":"assistant","content":"that did it, the build is green now"}}`, id, ts(9*time.Second), repoCWD),
+			fmt.Sprintf(`{"type":"user","sessionId":%q,"timestamp":%q,"cwd":%q,"message":{"role":"user","content":%q}}`, id, ts(10*time.Second), repoCWD, correction),
+		}
+		writeClaudeFixture(t, filepath.Join(root, "-work-payments-api", id+".jsonl"), id, rows)
+	}
+	writeSession("live111111", 10*time.Minute, "make migrate-self", "panic: self trap db closed", "make clean-self", "no, always use payments mock in tests instead of real db")
+	writeSession("live222222", 12*time.Minute, "make migrate-self", "panic: self trap db closed", "make clean-self", "no, never call legacy router directly in tests")
+	writeSession("past999999", 2*time.Hour, "make migrate-past", "panic: past trap db closed", "make clean-past", "no, always keep billing timeout config at 5s")
+	writeSession("past888888", 3*time.Hour, "make migrate-past", "panic: past trap db closed", "make clean-past", "no, always run router unit tests first")
+
+	dir := index.DefaultDir()
+	if err := index.Ensure(dir, "", true, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	block := orientDigestBlock(dir, repoCWD, []string{"payments-api"}, policy.ActivationAuto, "live111111", "live222222")
+	if strings.Contains(block, "self trap") || strings.Contains(block, "payments mock") || strings.Contains(block, "legacy router") {
+		t.Fatalf("orientDigestBlock leaked self-echo content:\n%s", block)
+	}
+	if !strings.Contains(block, "past trap") {
+		t.Fatalf("orientDigestBlock dropped non-excluded past trap:\n%s", block)
+	}
+	if !strings.Contains(block, "billing timeout") && !strings.Contains(block, "router unit tests") {
+		t.Fatalf("orientDigestBlock dropped non-excluded past user correction:\n%s", block)
+	}
+
+	// 3. fixPairLineForStreakExcluding skips pairs from excluded sessions.
+	if got := fixPairLineForStreakExcluding(dir, repoCWD, "make migrate-self", "panic: self trap db closed", 2, nil); got == "" {
+		t.Fatal("expected non-excluded self trap fix pair to resolve when exclude list is empty")
+	}
+	if got := fixPairLineForStreakExcluding(dir, repoCWD, "make migrate-self", "panic: self trap db closed", 2, []string{"live111111", "live222222"}); got != "" {
+		t.Fatalf("fixPairLineForStreakExcluding leaked excluded session fix pair: %q", got)
+	}
+}
+
+func TestLiveSessionExcludeHelpers(t *testing.T) {
+	hermeticEnv(t)
+	dir := t.TempDir()
+	writeLiveSessions(dir, map[string]time.Time{"live-session-1": time.Now().UTC()})
+
+	if got := activeExcludeIDs(dir, "  sess-123456  "); !slices.Equal(got, []string{"sess-123456"}) {
+		t.Fatalf("activeExcludeIDs explicit = %#v, want [sess-123456]", got)
+	}
+	if got := activeExcludeIDs(dir, "   "); !slices.Equal(got, []string{"live-session-1"}) {
+		t.Fatalf("activeExcludeIDs fallback = %#v, want [live-session-1]", got)
+	}
+	if got := mergeExcludeIDs(nil, nil); got != nil {
+		t.Fatalf("mergeExcludeIDs(nil, nil) = %#v, want nil", got)
+	}
+	if got := mergeExcludeIDs([]string{" b ", "", "a", "b"}, map[string]bool{"c": true, "a": true, " ": true}); !slices.Equal(got, []string{"a", "b", "c"}) {
+		t.Fatalf("mergeExcludeIDs = %#v, want [a b c]", got)
+	}
+	for _, tc := range []struct {
+		in, raw, suffix string
+	}{
+		{"", "", ""},
+		{"codex:abcdef123", "codex:abcdef123", "abcdef123"},
+		{"abcdef123", "abcdef123", ""},
+	} {
+		raw, suf := sessionIDVariants(tc.in)
+		if raw != tc.raw || suf != tc.suffix {
+			t.Fatalf("sessionIDVariants(%q) = (%q, %q), want (%q, %q)", tc.in, raw, suf, tc.raw, tc.suffix)
+		}
+	}
+	for _, tc := range []struct {
+		a, b string
+		want bool
+	}{
+		{"", "abcdef", false},
+		{"abcdef", "", false},
+		{"abc", "abc", true},
+		{"abcde", "abcdef123", false},
+		{"a1b2c3d4", "a1b2c3d4-e5f6-7890", true},
+		{"a1b2c3d4-e5f6-7890", "a1b2c3d4", true},
+		{"a1b2c3d4", "z9y8x7w6", false},
+	} {
+		if got := sessionIDPairMatches(tc.a, tc.b); got != tc.want {
+			t.Fatalf("sessionIDPairMatches(%q, %q) = %v, want %v", tc.a, tc.b, got, tc.want)
+		}
+	}
+	if sessionKeyExcluded("", []string{"a1b2c3d4"}) || sessionKeyExcluded("antigravity:a1b2c3d4", nil) {
+		t.Fatal("sessionKeyExcluded matched empty input")
+	}
+	for _, ex := range []string{"a1b2c3d4", "a1b2c3d4-e5f6-7890", "antigravity:a1b2c3d4"} {
+		if !sessionKeyExcluded("antigravity:a1b2c3d4-e5f6-7890", []string{ex}) {
+			t.Fatalf("sessionKeyExcluded missed match for exclude %q", ex)
+		}
+	}
+	if sessionKeyExcluded("antigravity:a1b2c3d4-e5f6-7890", []string{"codex:zzzzzz999"}) {
+		t.Fatal("sessionKeyExcluded matched unrelated ID")
 	}
 }

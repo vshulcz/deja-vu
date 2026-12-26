@@ -170,7 +170,7 @@ func hookGate() string {
 	// out — search agreed it was gone and the block went on quoting it, which
 	// is the one thing the privacy command must not do (#2537). A promotion
 	// made a moment ago has the same problem in reverse. Stat, not read.
-	return "v5|" + mode + "|" + policy.Load().Describe(policy.ActivationAuto) + "|" + notesStamp()
+	return "v6|" + mode + "|" + policy.Load().Describe(policy.ActivationAuto) + "|" + notesStamp()
 }
 
 // notesStamp identifies the notes file as it is now. A file that cannot be
@@ -665,15 +665,20 @@ func hookDigestBuild(dir, fromPayload string, exclude []string, variants bool, c
 		}
 		return envText, envFrom
 	}
-	orientDone := false
-	var orient string
-	orientBlock := func() string {
-		if !orientDone {
-			orientDone = true
-			orient = orientDigestBlock(dir, cwd, allowedNames, policy.ActivationAuto)
+	orientMemo := map[string]string{}
+	orientMarked := false
+	orientBlock := func(ex []string) string {
+		key := strings.Join(ex, "\x00")
+		if v, ok := orientMemo[key]; ok {
+			return v
+		}
+		v := orientDigestBlock(dir, cwd, allowedNames, policy.ActivationAuto, ex...)
+		orientMemo[key] = v
+		if !orientMarked {
+			orientMarked = true
 			mark("orient")
 		}
-		return orient
+		return v
 	}
 	radarBlock := newMemoBlock(
 		"radar",
@@ -764,7 +769,7 @@ func hookDigestBuild(dir, fromPayload string, exclude []string, variants bool, c
 		// sessions, and an agent opening a repository it does not know spends its
 		// first turns finding the command and the files instead. Same read as the
 		// environment block, from tables the build already wrote.
-		if om := orientBlock(); om != "" {
+		if om := orientBlock(exclude); om != "" {
 			text += "\n" + om
 		}
 		if withheld == 0 {

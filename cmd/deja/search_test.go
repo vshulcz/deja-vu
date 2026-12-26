@@ -18,13 +18,14 @@ import (
 )
 
 // Two doors, two answers to "another deja is building the index". `deja search`
-// answers from the store as it stands and asks for a refresh in the background;
-// the doors that must see a current store — `deja files` among them — take the
-// blocking lock and say so, which is what #994 added the notice for. Both
-// halves were only ever true by inspection: `mcp_no_block_test.go` pins the MCP
-// server's side and `internal/index/lock_wait_test.go` pins that the wait is
-// reported once, and nothing said what a person at a terminal gets — which of
-// the two doors they are standing at decides whether they wait out a rebuild.
+// and `deja stats` answer from the store as it stands and ask for a refresh in
+// the background; the doors that must see a current store — `deja handoff`
+// among them — take the blocking lock and say so, which is what #994 added
+// the notice for. Both halves were only ever true by inspection:
+// `mcp_no_block_test.go` pins the MCP server's side and
+// `internal/index/lock_wait_test.go` pins that the wait is reported once, and
+// nothing said what a person at a terminal gets — which of the two doors they
+// are standing at decides whether they wait out a rebuild.
 func TestASearchDoesNotWaitBehindAPassWhereTheOtherDoorsDo(t *testing.T) {
 	tmp := hermeticEnv(t)
 	root := filepath.Join(tmp, "claude", "projects", "-tmp-app")
@@ -88,7 +89,6 @@ func TestASearchDoesNotWaitBehindAPassWhereTheOtherDoorsDo(t *testing.T) {
 
 	// The blocking doors: they come back only once the pass is over.
 	for _, args := range [][]string{
-		{"stats"},
 		{"handoff", "s001"},
 	} {
 		_, _, started, returned := behind(args...)
@@ -114,6 +114,17 @@ func TestASearchDoesNotWaitBehindAPassWhereTheOtherDoorsDo(t *testing.T) {
 	}
 	if searchStarted && !searchReturned {
 		t.Log("the search came back after the pass had finished: a slow box, or a rebuild that ended early")
+	}
+
+	statsOut, statsSaid, statsStarted, statsReturned := behind("stats")
+	if !strings.Contains(statsOut, "600") {
+		t.Fatalf("stats missed the indexed sessions:\n%s", statsOut)
+	}
+	if !strings.Contains(statsSaid, "answering from the index of") {
+		t.Errorf("stats did not answer from the store as it stands:\n%s", statsSaid)
+	}
+	if statsStarted && !statsReturned {
+		t.Log("stats came back after the pass had finished: a slow box, or a rebuild that ended early")
 	}
 }
 

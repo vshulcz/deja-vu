@@ -193,7 +193,117 @@ func dedupeFact(line string) string {
 			return line[i:]
 		}
 	}
-	return line
+	return normalizeWorkedOnFact(line)
+}
+
+func normalizeWorkedOnFact(line string) string {
+	const marker = " has been worked on in "
+	before, rest, ok := strings.Cut(line, marker)
+	if !ok {
+		return line
+	}
+	head := before + " has been worked on"
+	// Cut at the first clause separator so volatile session counts, last dates,
+	// and co-change/caller suffixes do not defeat dedupe.
+	if j := strings.Index(rest, " — "); j >= 0 {
+		tail := rest[j:]
+		for _, volatile := range []string{" — usually edited with ", " — callers: ", " — tests: "} {
+			if strings.HasPrefix(tail, volatile) {
+				return head
+			}
+		}
+		return head + tail
+	}
+	return head
+}
+
+func normalizeCoordFact(line string) string {
+	s := strings.TrimSpace(line)
+	if !strings.HasPrefix(s, "git radar:") {
+		return s
+	}
+	if i := strings.Index(s, " ("); i >= 0 {
+		if j := strings.Index(s[i:], " old)"); j >= 0 {
+			s = s[:i] + s[i+j+len(" old)"):]
+		}
+	}
+	if i := strings.Index(s, " before git "); i >= 0 {
+		end := strings.Index(s[i+len(" before git "):], " ")
+		if end >= 0 {
+			s = s[:i] + s[i+len(" before git ")+end:]
+		} else {
+			s = s[:i]
+		}
+	}
+	if i := strings.Index(s, " file(s) "); i >= 0 {
+		start := i
+		for start > 0 && s[start-1] >= '0' && s[start-1] <= '9' {
+			start--
+		}
+		if start < i {
+			s = s[:start] + "N" + s[i:]
+		}
+	}
+	return s
+}
+
+func filterCoordLineOnce(dir, sessionID, coordLine string) string {
+	if strings.TrimSpace(coordLine) == "" || dir == "" || strings.TrimSpace(sessionID) == "" {
+		return coordLine
+	}
+	ledger := hookengine.NewLedger(dir)
+	var kept []string
+	for part := range strings.SplitSeq(coordLine, "\n") {
+		p := strings.TrimSpace(part)
+		if p == "" {
+			continue
+		}
+		if !strings.HasPrefix(p, "git radar:") {
+			kept = append(kept, part)
+			continue
+		}
+		tok := "coord:" + shortHash(normalizeCoordFact(p))
+		if ledger.ClaimOnce(sessionID, tok) {
+			kept = append(kept, part)
+		}
+	}
+	return strings.Join(kept, "\n")
+}
+
+func toolHookFileKey(cwd string, input toolHookInput) string {
+	p := strings.TrimSpace(toolInputFilePath(input))
+	if p == "" {
+		return ""
+	}
+	if !filepath.IsAbs(p) && cwd != "" {
+		p = filepath.Join(cwd, p)
+	}
+	return filepath.ToSlash(filepath.Clean(p))
+}
+
+func toolHasSubstantiveLabel(line string) bool {
+	for _, label := range []string{standingLabel, decisionLabel, modelOrderLabel, revertedLabel, breakageLabel, "[experience] ", "[team ", "edit target not verbatim", " — assert ", " — unknown "} {
+		if strings.Contains(line, label) {
+			return true
+		}
+	}
+	return false
+}
+
+func toolGateTokens(fileKey, candidate string) []string {
+	fact := dedupeFact(candidate)
+	toks := []string{
+		"tool:" + shortHash(fact),
+		"blk:" + hookengine.BlockFingerprint(candidate),
+	}
+	if fileKey != "" && strings.Contains(candidate, " has been worked on in ") {
+		if toolHasSubstantiveLabel(candidate) {
+			toks = append(toks, "filerule:"+shortHash(fileKey+"\x00"+fact))
+		} else {
+			toks = append(toks, "filehist:"+shortHash(fileKey))
+		}
+	}
+	return toks
 }
 
 func runHookToolMode(dir string, stdin io.Reader, stdout io.Writer, shape hookToolShape) error {
@@ -314,21 +424,36 @@ func runHookToolMode(dir string, stdin io.Reader, stdout io.Writer, shape hookTo
 	// the call, so a repeated fact took the line behind it with it (#3603).
 	var line string
 	if indexReady || cwd != "" {
+		fileKey := toolHookFileKey(cwd, input)
 		for range 3 {
 			injected := alreadyInjected(dir, input.SessionID)
-			used := func(candidate string) bool { return injected["tool:"+shortHash(dedupeFact(candidate))] }
+			used := func(candidate string) bool {
+				for _, tok := range toolGateTokens(fileKey, candidate) {
+					if injected[tok] {
+						return true
+					}
+				}
+				return false
+			}
 			candidate := toolHookLineSkipping(dir, cwd, input, used)
 			if candidate == "" {
 				break
 			}
-			token := "tool:" + shortHash(dedupeFact(candidate))
-			if dir != "" && input.SessionID != "" && !hookengine.NewLedger(dir).ClaimOnce(input.SessionID, token) {
-				continue
+			toks := toolGateTokens(fileKey, candidate)
+			if dir != "" && input.SessionID != "" {
+				ledger := hookengine.NewLedger(dir)
+				if !ledger.ClaimOnce(input.SessionID, toks[0]) {
+					continue
+				}
+				if len(toks) > 1 {
+					ledger.RecordIDs(input.SessionID, toks[1:]...)
+				}
 			}
 			line = candidate
 			break
 		}
 	}
+	coordLine = filterCoordLineOnce(dir, input.SessionID, coordLine)
 	if line != "" {
 		line = truncateToolLine(line, toolHookMaxBytes)
 	}

@@ -209,3 +209,232 @@ func without(sigs, drop map[uint64]bool) map[uint64]bool {
 	}
 	return out
 }
+
+var inlineSourceExts = map[string]bool{
+	".go": true, ".py": true, ".js": true, ".mjs": true, ".cjs": true,
+	".ts": true, ".tsx": true, ".jsx": true, ".rs": true, ".rb": true,
+	".java": true, ".kt": true, ".c": true, ".cc": true, ".cpp": true,
+	".h": true, ".hpp": true, ".sh": true, ".bash": true, ".zsh": true,
+	".json": true, ".yaml": true, ".yml": true, ".toml": true, ".sql": true,
+	".lua": true, ".php": true, ".pl": true,
+}
+
+// IsInlineOrBareSyntaxFailure reports whether a syntax/parse failure came from
+// an inline snippet (`python3 -c`, `node -e`, `File "<string>"`, `[eval]:`) or
+// is solely bare generic syntax-error boilerplate with no concrete source file.
+func IsInlineOrBareSyntaxFailure(command, text string) bool {
+	if strings.TrimSpace(text) == "" || hasConcreteSourcePathInOutput(text) {
+		return false
+	}
+	inlineCmd := isInlineEvalCommand(command)
+	if hasSyntaxParseDiagnostic(text) && (inlineCmd || hasInlineEvalPseudoFile(text)) {
+		return true
+	}
+	if strings.TrimSpace(command) == "" || inlineCmd {
+		return isBareGenericSyntaxOnlyOutput(text)
+	}
+	return false
+}
+
+func isInlineEvalCommand(cmd string) bool {
+	if strings.TrimSpace(cmd) == "" {
+		return false
+	}
+	for _, seg := range strings.FieldsFunc(cmd, func(r rune) bool {
+		return r == ';' || r == '|' || r == '&' || r == '\n'
+	}) {
+		toks := strings.Fields(seg)
+		for len(toks) > 0 {
+			head := toks[0]
+			if strings.Contains(head, "=") && !strings.HasPrefix(head, "-") {
+				toks = toks[1:]
+				continue
+			}
+			base := strings.ToLower(filepath.Base(head))
+			if base == "env" || base == "rtk" || base == "time" {
+				toks = toks[1:]
+				continue
+			}
+			if base == "uv" && len(toks) >= 2 && toks[1] == "run" {
+				toks = toks[2:]
+				continue
+			}
+			break
+		}
+		if len(toks) < 2 {
+			continue
+		}
+		prog := strings.ToLower(filepath.Base(toks[0]))
+		args := toks[1:]
+		switch {
+		case prog == "python" || prog == "python3" || strings.HasPrefix(prog, "python3."):
+			if hasEvalFlag(args, "-c") {
+				return true
+			}
+		case prog == "node" || prog == "nodejs" || prog == "bun":
+			if hasEvalFlag(args, "-e", "--eval", "-p", "--print") {
+				return true
+			}
+		case prog == "ruby" || prog == "perl" || prog == "lua":
+			if hasEvalFlag(args, "-e") {
+				return true
+			}
+		case prog == "php":
+			if hasEvalFlag(args, "-r") {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func hasEvalFlag(args []string, flags ...string) bool {
+	for _, arg := range args {
+		if arg == "--" {
+			return false
+		}
+		for _, fl := range flags {
+			if arg == fl || (strings.HasPrefix(fl, "--") && strings.HasPrefix(arg, fl+"=")) {
+				return true
+			}
+		}
+		if !strings.HasPrefix(arg, "-") {
+			return false
+		}
+	}
+	return false
+}
+
+func hasInlineEvalPseudoFile(text string) bool {
+	low := strings.ToLower(text)
+	for _, marker := range []string{
+		`file "<string>"`,
+		`file "<stdin>"`,
+		`file '<string>'`,
+		`file '<stdin>'`,
+		"[eval]:",
+		"[stdin]:",
+		"-e:1:",
+		"(eval):",
+	} {
+		if strings.Contains(low, marker) {
+			return true
+		}
+	}
+	return false
+}
+
+func hasSyntaxParseDiagnostic(text string) bool {
+	low := strings.ToLower(text)
+	for _, marker := range []string{
+		"syntaxerror:",
+		"indentationerror:",
+		"taberror:",
+		"unexpected eof while parsing",
+		"unterminated string literal",
+		"unexpected token",
+	} {
+		if strings.Contains(low, marker) {
+			return true
+		}
+	}
+	return false
+}
+
+func hasConcreteSourcePathInOutput(text string) bool {
+	for raw := range strings.FieldsSeq(text) {
+		tok := strings.Trim(raw, `"'`+"`()[]{},;")
+		if tok == "" {
+			continue
+		}
+		low := strings.ToLower(tok)
+		if low == "<string>" || low == "<stdin>" || low == "[eval]" || low == "[stdin]" || low == "-e" || low == "(eval)" {
+			continue
+		}
+		tok = trimTrailingLineCol(tok)
+		if tok == "" || strings.ContainsAny(tok, "<>") {
+			continue
+		}
+		ext := strings.ToLower(filepath.Ext(tok))
+		if inlineSourceExts[ext] {
+			return true
+		}
+	}
+	return false
+}
+
+func trimTrailingLineCol(tok string) string {
+	tok = strings.TrimRight(tok, ":")
+	for range 2 {
+		idx := strings.LastIndexByte(tok, ':')
+		if idx <= 0 || idx == len(tok)-1 {
+			break
+		}
+		allDigits := true
+		for i := idx + 1; i < len(tok); i++ {
+			if tok[i] < '0' || tok[i] > '9' {
+				allDigits = false
+				break
+			}
+		}
+		if !allDigits {
+			break
+		}
+		tok = tok[:idx]
+	}
+	return tok
+}
+
+func isGenericSyntaxLine(low string) bool {
+	for _, prefix := range []string{
+		"syntaxerror: invalid syntax",
+		"syntaxerror: unexpected eof",
+		"syntaxerror: unterminated string",
+		"syntaxerror: expected",
+		"syntaxerror: invalid decimal",
+		"syntaxerror: cannot assign",
+		"indentationerror:",
+		"taberror:",
+	} {
+		if strings.HasPrefix(low, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+func isCaretPointerLine(s string) bool {
+	if s == "" {
+		return false
+	}
+	for i := range len(s) {
+		if s[i] != '^' && s[i] != '~' && s[i] != ' ' && s[i] != '\t' {
+			return false
+		}
+	}
+	return strings.ContainsAny(s, "^~")
+}
+
+func isBareGenericSyntaxOnlyOutput(text string) bool {
+	sawSyntax := false
+	for raw := range strings.SplitSeq(text, "\n") {
+		trimmed := strings.TrimSpace(raw)
+		if trimmed == "" {
+			continue
+		}
+		low := strings.ToLower(trimmed)
+		switch {
+		case isGenericSyntaxLine(low):
+			sawSyntax = true
+		case low == "traceback (most recent call last):":
+		case strings.HasPrefix(low, `file "<string>"`),
+			strings.HasPrefix(low, `file "<stdin>"`),
+			strings.HasPrefix(low, `file '<string>'`),
+			strings.HasPrefix(low, `file '<stdin>'`):
+		case isCaretPointerLine(trimmed):
+		default:
+			return false
+		}
+	}
+	return sawSyntax
+}

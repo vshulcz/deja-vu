@@ -486,3 +486,108 @@ func TestExtractCheckpointSkipsExternalAgentScratchArtifacts(t *testing.T) {
 		}
 	})
 }
+
+func TestStandingRuleNoiseFilters(t *testing.T) {
+	t.Run("russian plural past tense negations rejected while imperatives kept", func(t *testing.T) {
+		for _, past := range []string{
+			"не страховали ретраи брокера",
+			"не проверяли миграцию на копии",
+			"не смогли воспроизвести гонку",
+			"не прошли smoke проверки",
+			"не были готовы к переключению",
+			"не шли в прод без флага",
+			"не оставлялись старые ветки",
+		} {
+			if !IsRussianPastTenseNegation(past) {
+				t.Errorf("IsRussianPastTenseNegation(%q) = false, want true", past)
+			}
+			if !IsStandingRuleNoise(past) {
+				t.Errorf("IsStandingRuleNoise(%q) = false, want true", past)
+			}
+		}
+		for _, imp := range []string{
+			"не удали локальную базу",
+			"не перешли старый дамп",
+			"не продли токен вручную",
+			"не трогай legacy конфиг",
+			"не коммить без тестов",
+		} {
+			if IsRussianPastTenseNegation(imp) {
+				t.Errorf("IsRussianPastTenseNegation(%q) = true, want false", imp)
+			}
+		}
+	})
+
+	t.Run("unanchored forget reminders rejected while anchored reminders kept", func(t *testing.T) {
+		for _, noisy := range []string{
+			"давай, ты не забывай про квартальный KPI",
+			"Не забудьте про квартальный бонус и налоги",
+			"don't forget about our roadmap target this week",
+		} {
+			if !IsUnanchoredForgetReminder(noisy) {
+				t.Errorf("IsUnanchoredForgetReminder(%q) = false, want true", noisy)
+			}
+		}
+		for _, valid := range []string{
+			"не забывай обновлять worker.py перед деплоем",
+			"не забывай прогонять тесты перед коммитом",
+			"don't forget to run `go test -race` before pushing",
+			"не забывай про флаг --strict в сборке",
+			"Нет, не пушь пока, не забывай про квартальный KPI",
+		} {
+			if IsUnanchoredForgetReminder(valid) {
+				t.Errorf("IsUnanchoredForgetReminder(%q) = true, want false", valid)
+			}
+		}
+	})
+
+	t.Run("telemetry quotes and severed contrastive infinitives rejected", func(t *testing.T) {
+		for _, bad := range []string{
+			"Rule: давай, ты не забывай про KPI — 113 раз",
+			"- Rule: keep old retry loop (+39 раз без префикса)",
+			"Active constraints refresh: check payments-api",
+			"recall radar: [experience] abandoned foo",
+			"а не стрелять на любой rg по репозиторию",
+		} {
+			if !IsStandingRuleNoise(bad) {
+				t.Errorf("IsStandingRuleNoise(%q) = false, want true", bad)
+			}
+		}
+	})
+
+	t.Run("ordinary markdown bullet list does not bulk-spill non-rule items", func(t *testing.T) {
+		turn := "- never commit broken fixtures\n" +
+			"- always verify migrations locally\n" +
+			"- quarterly budget discussion notes from tuesday"
+		rules := ExtractStandingRules(model.Session{
+			ID:       "sess-bullets",
+			Harness:  "claude",
+			Messages: []model.Message{{Role: "user", Text: turn}},
+		}, nil)
+		for _, r := range rules {
+			if strings.Contains(r.Text, "quarterly budget") {
+				t.Fatalf("ordinary bullet item spilled into standing rules: %+v", rules)
+			}
+		}
+		if len(rules) != 2 {
+			t.Fatalf("got %d rules (%+v), want 2", len(rules), rules)
+		}
+	})
+
+	t.Run("newest rules survive when exceeding standingRulesMax", func(t *testing.T) {
+		msgs := make([]model.Message, 0, 10)
+		for i := range 10 {
+			msgs = append(msgs, model.Message{Role: "user", Text: "Never touch file_" + string(rune('a'+i)) + ".go in payments-api."})
+		}
+		rules := ExtractStandingRules(model.Session{ID: "sess-cap", Harness: "claude", Messages: msgs}, nil)
+		if len(rules) != standingRulesMax {
+			t.Fatalf("len(rules) = %d, want %d", len(rules), standingRulesMax)
+		}
+		if !strings.Contains(rules[len(rules)-1].Text, "file_j.go") {
+			t.Fatalf("newest rule evicted: %+v", rules)
+		}
+		if strings.Contains(rules[0].Text, "file_a.go") {
+			t.Fatalf("oldest rule was not evicted: %+v", rules)
+		}
+	})
+}

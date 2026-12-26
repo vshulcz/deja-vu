@@ -591,7 +591,7 @@ func compactionRecovery(dir, sessionID, cwd string) (index.CompactionState, stri
 		state.Data.Freshness.Error = "Repository changed since compaction. Revalidate conclusions and rerun relevant tests."
 	}
 	budget := compactionRecoveryBytes - recallFrameOverhead - 1
-	radar := experienceRadarBlock(dir, experienceAllowedProjectsIn(dir, state.Workspace, pol))
+	radar := experienceRadarBlock(dir, experienceAllowedProjectsIn(dir, state.Workspace, pol), activeExcludeIDs(dir, sessionID)...)
 	renderBudget := budget
 	if radar != "" {
 		if reserve := len(radar) + 2; renderBudget > reserve {
@@ -673,10 +673,11 @@ func emitCompactionRecoveryLocked(seenTx *hookengine.SeenTx, dir, sessionID, cwd
 	if err != nil {
 		return true, err
 	}
+	recToks := append([]string{compactionDeliveryToken(state)}, midSessionCompactionSeenTokens(state.Data)...)
 	if seenTx != nil {
-		seenTx.RecordForProject(sessionID, state.Project, compactionDeliveryToken(state))
+		seenTx.RecordForProject(sessionID, state.Project, recToks...)
 	} else {
-		rememberInjectedIDsFor(dir, sessionID, state.Project, []string{compactionDeliveryToken(state)})
+		rememberInjectedIDsFor(dir, sessionID, state.Project, recToks)
 	}
 	usage.RecordDigestPolicySessionsFrom(dir, usage.KindHook, packet, sessionID, 1, state.SourceSize,
 		policy.Load().Describe(policy.ActivationAuto), []string{state.SessionID}, []string{state.Project})

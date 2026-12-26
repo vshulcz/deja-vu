@@ -730,7 +730,7 @@ func TestTeamIndexFixExactErrorSignatureOutranksLexical(t *testing.T) {
 		t.Fatal(idxErr)
 	}
 
-	traceQuery := "goroutine 1 [running]:\nconnection reset by peer on migrate\ndial exit"
+	traceQuery := "goroutine 1 [running]:\nconnection reset by peer on migrate\ndial tcp retry"
 	res, err := QueryTeamCards(context.Background(), idxDir, TeamQueryOptions{
 		Query:   traceQuery,
 		Mode:    "fix",
@@ -1013,5 +1013,171 @@ func TestTeamIndexExpiresHandoffByClockAndBypassesStaleReadOnlySidecar(t *testin
 	}
 	if rec, err := LookupTeamCard(context.Background(), idxDir, decision.ID, repo, entry.ID); err == nil {
 		t.Fatalf("retracted card leaked from stale read-only sidecar in LookupTeamCard: %+v", rec)
+	}
+}
+
+func TestTeamIndexFixRejectsBoilerplateAndMismatchedFileCards(t *testing.T) {
+	idxDir, teamsDir := setupTeamIndexEnv(t)
+	repo := initTestRepoWithOrigin(t, "https://git.example.internal/acme/api.git")
+	entry := setupLocalTeamCheckout(t, teamsDir, "acme", "Acme", nil, true)
+	pKey, _, err := team.ResolveProjectKey(context.Background(), repo, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	boilerplateCard := makeSignedTeamEvent(t, entry.ID, pKey, "alice-111111", "2026-10-01T10:00:00Z",
+		team.KindFix, "", "module string syntax helper",
+		"Check line parsing inside ingest_incremental.go when handling invalid input.",
+		team.StatusVerified, []team.FileRef{{Path: "internal/index/ingest_incremental.go"}}, nil)
+	lexicalOnly := makeSignedTeamEvent(t, entry.ID, pKey, "bob-222222", "2026-10-01T10:05:00Z",
+		team.KindFix, "", "dial tcp database socket retry loop",
+		"Ensure pool retries dial failures on exit.", team.StatusVerified, nil, nil)
+	pinnedMismatch := makeSignedTeamEvent(t, entry.ID, pKey, "alice-111111", "2026-10-01T10:10:00Z",
+		team.KindFix, "", "pool saturation retry timeout",
+		"Adjust queue limits for worker backoff.",
+		team.StatusVerified, []team.FileRef{{Path: "internal/index/ingest_incremental.go"}}, nil)
+
+	for _, ev := range []team.Event{boilerplateCard, lexicalOnly, pinnedMismatch} {
+		w := entry
+		w.MemberID = ev.Author
+		if _, aErr := team.AppendEvent(context.Background(), &w, ev, team.WriteOptions{Direct: true}); aErr != nil {
+			t.Fatal(aErr)
+		}
+	}
+	if idxErr := EnsureTeamIndex(idxDir, false); idxErr != nil {
+		t.Fatal(idxErr)
+	}
+
+	// 1. Python inline traceback boilerplate returns 0 hits.
+	pyTrace := "Traceback (most recent call last):\n  File \"<string>\", line 1, in <module>\nSyntaxError: invalid syntax"
+	if res, qErr := QueryTeamCards(context.Background(), idxDir, TeamQueryOptions{
+		Query:   pyTrace,
+		Mode:    "fix",
+		Scope:   query.ScopeTeam,
+		RepoDir: repo,
+	}); qErr != nil || len(res.Hits) != 0 {
+		t.Fatalf("inline traceback unexpectedly matched team fix cards: hits=%+v err=%v", res.Hits, qErr)
+	}
+
+	// 2. Single distinctive token ("dial exit") returns 0 hits against unpinned card.
+	if res, qErr := QueryTeamCards(context.Background(), idxDir, TeamQueryOptions{
+		Query:   "dial exit",
+		Mode:    "fix",
+		Scope:   query.ScopeTeam,
+		RepoDir: repo,
+	}); qErr != nil || len(res.Hits) != 0 {
+		t.Fatalf("1-token query unexpectedly matched unpinned fix card: hits=%+v err=%v", res.Hits, qErr)
+	}
+
+	// 3. Error naming cmd/worker/main.go with 3 overlapping words skips card pinned to ingest_incremental.go.
+	if res, qErr := QueryTeamCards(context.Background(), idxDir, TeamQueryOptions{
+		Query:   "cmd/worker/main.go: pool saturation retry timeout happened during startup",
+		Mode:    "fix",
+		Scope:   query.ScopeTeam,
+		RepoDir: repo,
+	}); qErr != nil || len(res.Hits) != 0 {
+		t.Fatalf("mismatched file-pinned card unexpectedly matched: hits=%+v err=%v", res.Hits, qErr)
+	}
+}
+
+func TestIsInlineOrBareSyntaxFailureMatrix(t *testing.T) {
+	cases := []struct {
+		name string
+		cmd  string
+		out  string
+		want bool
+	}{
+		{"empty_output", `python3 -c "1+"`, "   \n", false},
+		{"wrapper_python312", `FOO=1 env time rtk python3.12 -c "import sys"`, "SyntaxError: invalid syntax", true},
+		{"uv_run_python", `uv run python -c "1+"`, "SyntaxError: expected ':'", true},
+		{"node_short_eval", `node -e "foo("`, "SyntaxError: Unexpected token '}'", true},
+		{"node_long_eval_eq", `node --eval="foo("`, "SyntaxError: unexpected token", true},
+		{"bun_print", `bun -p "1+"`, "SyntaxError: invalid decimal literal", true},
+		{"nodejs_print", `nodejs --print "x"`, "SyntaxError: cannot assign to literal", true},
+		{"ruby_eval", `ruby -e "end"`, "syntax error, unexpected token", true},
+		{"perl_eval", `perl -e "{"`, "syntax error, unexpected token", true},
+		{"lua_eval", `lua -e "then"`, "syntax error, unexpected token", true},
+		{"php_eval", `php -r "$x="`, "syntax error, unexpected token", true},
+		{"stop_at_double_dash", `python3 -- -c "1+"`, "ModuleNotFoundError: foo", false},
+		{"stop_at_positional", `python3 app.py -c "1+"`, "ModuleNotFoundError: foo", false},
+		{"single_token_cmd", `python3`, "ModuleNotFoundError: foo", false},
+		{"non_eval_cmd", `go test ./...`, "ModuleNotFoundError: foo", false},
+		{"pseudo_stdin_single_quote", "", "File '<stdin>', line 1\nIndentationError: unexpected indent", true},
+		{"pseudo_eval_node", "", "[eval]:1\nSyntaxError: Unexpected token '}'", true},
+		{"pseudo_stdin_node", "", "[stdin]:1\nTabError: inconsistent use of tabs", true},
+		{"pseudo_dash_e", "", "-e:1: unterminated string literal", true},
+		{"pseudo_paren_eval", "", "(eval):1: unexpected token", true},
+		{"real_source_path_wins", `python3 -c "1+"`, "/work/app/parser.py:42:9: SyntaxError: invalid syntax", false},
+		{"trailing_colon_and_non_digit", `python3 -c "1+"`, "foo: bar:baz [eval] <stdin>\nSyntaxError: invalid syntax", true},
+		{"bare_multiline_with_caret", "", "Traceback (most recent call last):\n  File \"<string>\", line 1\n    ^^^~~~\nSyntaxError: invalid syntax", true},
+		{"bare_multiline_with_extra_line", "", "Traceback (most recent call last):\n    foo = bar(\nSyntaxError: invalid syntax", false},
+		{"non_inline_non_syntax", `go test ./...`, "FAIL: TestAlpha\nexpected 1 got 2", false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := IsInlineOrBareSyntaxFailure(tc.cmd, tc.out); got != tc.want {
+				t.Fatalf("IsInlineOrBareSyntaxFailure(%q, %q) = %v, want %v", tc.cmd, tc.out, got, tc.want)
+			}
+		})
+	}
+	for _, tc := range []struct {
+		in   string
+		want bool
+	}{
+		{"", false},
+		{"   \t ", false},
+		{"  ^~ ", true},
+		{"  ^x ", false},
+	} {
+		if got := isCaretPointerLine(tc.in); got != tc.want {
+			t.Fatalf("isCaretPointerLine(%q) = %v, want %v", tc.in, got, tc.want)
+		}
+	}
+}
+
+func TestFixStoreRejectsInlineSyntaxQueries(t *testing.T) {
+	dir := t.TempDir()
+	trace := "File \"<string>\", line 1\nSyntaxError: invalid syntax"
+	if got := FixesForCommand(dir, `python3 -c "1+"`, "SyntaxError: invalid syntax", 3, nil); got != nil {
+		t.Fatalf("FixesForCommand returned %v, want nil", got)
+	}
+	if FixCandidateSeen(dir, trace, nil) {
+		t.Fatal("FixCandidateSeen returned true for inline syntax failure")
+	}
+	if FixWithheldAsIrreversible(dir, trace, nil) {
+		t.Fatal("FixWithheldAsIrreversible returned true for inline syntax failure")
+	}
+}
+
+func TestFixBoilerplateAndDiagPrefixHelpers(t *testing.T) {
+	for _, tc := range []struct {
+		tok  string
+		want bool
+	}{
+		{"", true},
+		{"Traceback", true},
+		{"12345", true},
+		{"err42", false},
+		{"sqlite", false},
+	} {
+		if got := isFixBoilerplateToken(tc.tok); got != tc.want {
+			t.Fatalf("isFixBoilerplateToken(%q) = %v, want %v", tc.tok, got, tc.want)
+		}
+	}
+	if got := distinctiveFixTokens([]string{"Traceback", "123", "sqlite", "SQLITE", "wal"}); !slices.Equal(got, []string{"sqlite", "wal"}) {
+		t.Fatalf("distinctiveFixTokens = %#v, want [sqlite wal]", got)
+	}
+	for _, tc := range []struct {
+		in, want string
+	}{
+		{"error: bad flag", "bad flag"},
+		{"fatal: repository not found", "repository not found"},
+		{"panic: nil deref", "nil deref"},
+		{"fail: TestX", "TestX"},
+		{"plain message", "plain message"},
+	} {
+		if got := trimErrorDiagPrefix(tc.in); got != tc.want {
+			t.Fatalf("trimErrorDiagPrefix(%q) = %q, want %q", tc.in, got, tc.want)
+		}
 	}
 }

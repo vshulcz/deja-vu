@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"sort"
 	"strings"
@@ -126,6 +127,34 @@ func checkStatsArgs(a *statsArgs) error {
 	return nil
 }
 
+// ensureForCLIStats keeps `deja stats` off the rewrite path when a readable
+// snapshot is already on disk. Small append-only transcript growth stays
+// inline; rewrite-grade store changes are handed to the detached warmup while
+// stats answers from the snapshot.
+func ensureForCLIStats(dir string) error {
+	if dir == "" {
+		dir = index.DefaultDir()
+	}
+	cov, err := index.EnsureForSearchCoverage(dir, search.Options{}, os.Stderr)
+	if err != nil {
+		return err
+	}
+	if line := manualIndexLine(dir); line != "" {
+		saidManualIndex.Do(func() { fmt.Fprintln(os.Stderr, line) })
+	}
+	if cov.Stale {
+		if !index.ReadableSnapshot(dir) {
+			return index.Ensure(dir, "", false, os.Stderr)
+		}
+		if !index.RebuildInProgress(dir) && !indexDirWritable(dir) {
+			return fs.ErrPermission
+		}
+		requestWarmup(dir)
+		fmt.Fprintln(os.Stderr, "deja: "+coverageLine(cov))
+	}
+	return nil
+}
+
 func runStats(dir string, args []string) error {
 	a, perr := parseStatsArgs(args)
 	if perr != nil {
@@ -139,7 +168,7 @@ func runStats(dir string, args []string) error {
 	}
 	jsonOut, redaction := a.jsonOut, a.redaction
 	options, sinceRaw, harnessRaw := a.options, a.sinceRaw, a.harnessRaw
-	if err := index.Ensure(dir, "", false, os.Stderr); err != nil {
+	if err := ensureForCLIStats(dir); err != nil {
 		// `mkdir …/idx.tmp: permission denied` names a path nobody chose and a
 		// syscall nobody can act on. index and search have worded this since
 		// #798; stats was the one screen still handing it back raw (#1004).

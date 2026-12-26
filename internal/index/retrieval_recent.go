@@ -93,8 +93,9 @@ func RecentMatchingCounted(dir string, n int, o query.Options) ([]model.Session,
 }
 
 // ProjectsForRemote returns sorted distinct project names whose indexed
-// sessions share canonical remote, excluding repo-origin entries, excluded
-// harnesses/projects, and policy-ignored sessions (#6819).
+// sessions unambiguously share canonical remote, excluding repo-origin entries,
+// bare harness/umbrella buckets, excluded harnesses/projects, and
+// policy-ignored sessions (#6819).
 func ProjectsForRemote(dir, remote string) []string {
 	remote = strings.TrimSpace(remote)
 	if remote == "" {
@@ -116,23 +117,48 @@ func ProjectsForRemote(dir, remote string) []string {
 	}
 	pol, excluded := metaIgnoredOrExcludedLoad()
 	ex := sources.NewExcluder()
-	seen := make(map[string]bool)
-	var out []string
+	type projectRemoteCounts struct {
+		total       int
+		matching    int
+		conflicting int
+	}
+	counts := make(map[string]projectRemoteCounts)
 	for _, meta := range m.Sessions {
-		if meta.Remote != remote || meta.Project == "" || strings.HasPrefix(meta.Project, model.RepoOriginPrefix) {
+		if meta.Project == "" || strings.HasPrefix(meta.Project, model.RepoOriginPrefix) {
 			continue
 		}
 		if metaIgnoredOrExcluded(pol, excluded, meta) || ex.Match(meta.Project) {
 			continue
 		}
-		if seen[meta.Project] {
-			continue
+		c := counts[meta.Project]
+		c.total++
+		switch {
+		case meta.Remote == remote:
+			c.matching++
+		case meta.Remote != "":
+			c.conflicting++
 		}
-		seen[meta.Project] = true
-		out = append(out, meta.Project)
+		counts[meta.Project] = c
+	}
+	var out []string
+	for proj, c := range counts {
+		if c.matching > 0 && c.conflicting == 0 && !isUmbrellaOrHarnessProject(proj) && c.matching*2 > c.total {
+			out = append(out, proj)
+		}
 	}
 	slices.Sort(out)
 	return out
+}
+
+func isUmbrellaOrHarnessProject(proj string) bool {
+	switch strings.ToLower(strings.Trim(strings.TrimSpace(proj), "/\\")) {
+	case "antigravity", "claude", "claude-code", "codex", "cursor",
+		"gemini", "hermes", "opencode", "qwen", "trae", "windsurf", "zed",
+		"chats", "sessions", "default", "workspace", "home", "users", "tmp":
+		return true
+	default:
+		return false
+	}
 }
 
 // newestN orders sessions newest first and keeps the first n, or all of them

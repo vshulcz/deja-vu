@@ -24,7 +24,7 @@ const (
 	midSessionRefreshTools       = 90
 	midSessionRefreshFailStreak  = 3
 	midSessionThrashThreshold    = 4
-	midSessionMaxRules           = 2
+	midSessionMaxRules           = 3
 	midSessionRefreshMaxBytes    = 768
 	midSessionItemMaxRunes       = 120
 	midSessionThrashItemMaxRunes = 110
@@ -66,8 +66,77 @@ func midSessionWorkspaceAllowed(pol policy.Policy, cwd, transcriptPath string) (
 	return ws, true
 }
 
+func stripRulePrefix(s string) string {
+	s = strings.TrimSpace(s)
+	for {
+		lower := strings.ToLower(s)
+		switch {
+		case strings.HasPrefix(lower, "- rule:"):
+			s = strings.TrimSpace(s[len("- rule:"):])
+		case strings.HasPrefix(lower, "rule:"):
+			s = strings.TrimSpace(s[len("rule:"):])
+		default:
+			return s
+		}
+	}
+}
+
+func midSessionRulesToken(rules []string) string {
+	if len(rules) == 0 {
+		return ""
+	}
+	norm := make([]string, 0, len(rules))
+	for _, r := range rules {
+		if t := strings.ToLower(strings.Join(strings.Fields(stripRulePrefix(r)), " ")); t != "" {
+			norm = append(norm, t)
+		}
+	}
+	if len(norm) == 0 {
+		return ""
+	}
+	slices.Sort(norm)
+	return "midrefresh:rules:" + shortHash(strings.Join(norm, "\n"))
+}
+
+func midSessionBodyToken(goal string, rules []string) string {
+	g := strings.ToLower(strings.Join(strings.Fields(goal), " "))
+	var parts []string
+	if g != "" {
+		parts = append(parts, "g:"+g)
+	}
+	for _, r := range rules {
+		if t := strings.ToLower(strings.Join(strings.Fields(stripRulePrefix(r)), " ")); t != "" {
+			parts = append(parts, "r:"+t)
+		}
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return "midrefresh:body:" + shortHash(strings.Join(parts, "\n"))
+}
+
+func midSessionCompactionSeenTokens(data model.CompactionContext) []string {
+	goal, rules := midSessionContextGoalAndRules(data)
+	var toks []string
+	if rt := midSessionRulesToken(rules); rt != "" {
+		toks = append(toks, rt)
+	}
+	if bt := midSessionBodyToken(goal, rules); bt != "" {
+		toks = append(toks, bt)
+	}
+	return toks
+}
+
 func maybeMidSessionRefresh(dir, cwd, sessionID, transcriptPath string, failStreak int) (string, string) {
 	return maybeMidSessionRefreshForPrompt(dir, cwd, sessionID, transcriptPath, failStreak, "")
+}
+
+func maybeMidSessionRefreshForPrompt(dir, cwd, sessionID, transcriptPath string, failStreak int, currentPrompt string) (string, string) {
+	out, toks := maybeMidSessionRefreshTokensForPrompt(dir, cwd, sessionID, transcriptPath, failStreak, currentPrompt)
+	if out == "" || len(toks) == 0 {
+		return "", ""
+	}
+	return out, toks[0]
 }
 
 func isMidSessionPromptEcho(goal, currentPrompt string) bool {
@@ -90,21 +159,22 @@ func isMidSessionPromptEcho(goal, currentPrompt string) bool {
 	return false
 }
 
-func maybeMidSessionRefreshForPrompt(dir, cwd, sessionID, transcriptPath string, failStreak int, currentPrompt string) (string, string) {
+func maybeMidSessionRefreshTokensForPrompt(dir, cwd, sessionID, transcriptPath string, failStreak int, currentPrompt string) (string, []string) {
 	sessionID = strings.TrimSpace(sessionID)
 	if dir == "" || sessionID == "" || recallIsOff() || liveRulesDisabled() {
-		return "", ""
+		return "", nil
 	}
 	pol := policy.Load()
 	if _, ok := midSessionWorkspaceAllowed(pol, cwd, transcriptPath); !ok {
-		return "", ""
+		return "", nil
 	}
 	bucket := midSessionRefreshBucket(transcriptPath, failStreak)
 	if bucket == "" {
-		return "", ""
+		return "", nil
 	}
-	if loadSeen(dir).injected(sessionID)[bucket] {
-		return "", ""
+	seen := loadSeen(dir).injected(sessionID)
+	if seen[bucket] {
+		return "", nil
 	}
 	rules := activeMidSessionRules(dir, cwd, sessionID)
 	goal, fallbackRules := activeMidSessionGoalAndRules(dir, cwd, sessionID, transcriptPath)
@@ -113,12 +183,22 @@ func maybeMidSessionRefreshForPrompt(dir, cwd, sessionID, transcriptPath string,
 	}
 	if failStreak < midSessionRefreshFailStreak && isMidSessionPromptEcho(goal, currentPrompt) {
 		if len(rules) == 0 {
-			return "", ""
+			return "", nil
 		}
 		goal = ""
 	}
 	if len(rules) == 0 && goal == "" && failStreak < midSessionRefreshFailStreak {
-		return "", ""
+		return "", nil
+	}
+	bodyTok := midSessionBodyToken(goal, rules)
+	rulesTok := midSessionRulesToken(rules)
+	if failStreak < midSessionRefreshFailStreak {
+		if bodyTok != "" && seen[bodyTok] {
+			return "", nil
+		}
+		if goal == "" && rulesTok != "" && seen[rulesTok] {
+			return "", nil
+		}
 	}
 	header := "Active constraints refresh:"
 	if failStreak >= midSessionRefreshFailStreak {
@@ -130,16 +210,25 @@ func maybeMidSessionRefreshForPrompt(dir, cwd, sessionID, transcriptPath string,
 		lines = append(lines, "- Goal: "+utf8cut.WordsEllipsis(goal, midSessionItemMaxRunes, "…"))
 	}
 	for _, r := range rules {
-		lines = append(lines, "- Rule: "+utf8cut.WordsEllipsis(r, midSessionItemMaxRunes, "…"))
+		lines = append(lines, "- Rule: "+utf8cut.WordsEllipsis(stripRulePrefix(r), midSessionItemMaxRunes, "…"))
 	}
 	if len(lines) == 1 && failStreak < midSessionRefreshFailStreak {
-		return "", ""
+		return "", nil
 	}
 	out := fitMidSessionRefresh(lines, midSessionRefreshMaxBytes)
 	if out == "" {
-		return "", ""
+		return "", nil
 	}
-	return out, bucket
+	toks := []string{bucket}
+	if failStreak < midSessionRefreshFailStreak {
+		if bodyTok != "" {
+			toks = append(toks, bodyTok)
+		}
+		if rulesTok != "" {
+			toks = append(toks, rulesTok)
+		}
+	}
+	return out, toks
 }
 
 func midSessionThrashLine(dir, sessionID, cwd, transcriptPath, displayPath string, count int) string {
@@ -162,7 +251,7 @@ func midSessionThrashLine(dir, sessionID, cwd, transcriptPath, displayPath strin
 		lines = append(lines, "- Goal: "+utf8cut.WordsEllipsis(goal, midSessionThrashItemMaxRunes, "…"))
 	}
 	for _, r := range rules {
-		lines = append(lines, "- Rule: "+utf8cut.WordsEllipsis(r, midSessionThrashItemMaxRunes, "…"))
+		lines = append(lines, "- Rule: "+utf8cut.WordsEllipsis(stripRulePrefix(r), midSessionThrashItemMaxRunes, "…"))
 	}
 	return fitMidSessionRefresh(lines, midSessionRefreshMaxBytes)
 }
@@ -214,7 +303,7 @@ func activeMidSessionRules(dir, cwd, sessionID string) []string {
 	seen := map[string]bool{}
 	for _, p := range liveRuleStorePaths(dir) {
 		for _, rec := range slices.Backward(readLiveRuleRecords(p)) {
-			text := strings.TrimSpace(rec.Text)
+			text := stripRulePrefix(rec.Text)
 			if text == "" || isMalformedStandingRuleText(text) {
 				continue
 			}
@@ -283,7 +372,7 @@ func activeMidSessionGoalAndRules(dir, cwd, sessionID, transcriptPath string) (s
 	if goal == "" {
 		goal = compGoal
 	}
-	return goal, mergeMidSessionRules(2, liveRules, compRules)
+	return goal, mergeMidSessionRules(midSessionMaxRules, liveRules, compRules)
 }
 
 func readLiveMidSessionGoalAndRules(pol policy.Policy, ws, sessionID, transcriptPath string) (string, []string) {
@@ -330,7 +419,7 @@ func mergeMidSessionRules(limit int, groups ...[]string) []string {
 	seen := map[string]bool{}
 	for _, group := range groups {
 		for _, r := range group {
-			norm := strings.Join(strings.Fields(strings.TrimSpace(r)), " ")
+			norm := strings.Join(strings.Fields(stripRulePrefix(r)), " ")
 			if norm == "" || isMalformedStandingRuleText(norm) {
 				continue
 			}
@@ -355,9 +444,9 @@ func midSessionContextGoalAndRules(ctx model.CompactionContext) (string, []strin
 	}
 	var rules []string
 	for _, r := range ctx.Rules {
-		if norm := strings.Join(strings.Fields(strings.TrimSpace(r.Text)), " "); norm != "" && !isMalformedStandingRuleText(norm) {
+		if norm := strings.Join(strings.Fields(stripRulePrefix(r.Text)), " "); norm != "" && !isMalformedStandingRuleText(norm) {
 			rules = append(rules, norm)
-			if len(rules) >= 2 {
+			if len(rules) >= midSessionMaxRules {
 				break
 			}
 		}

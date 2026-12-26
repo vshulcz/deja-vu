@@ -445,6 +445,9 @@ func FixesFor(dir, text string, limit int, allow func(project string) bool) []Fi
 // complaint is the same for any command that trips it, and the next command
 // of another session that tripped it is that session's work.
 func FixesForCommand(dir, command, text string, limit int, allow func(project string) bool) []FixPair {
+	if IsInlineOrBareSyntaxFailure(command, text) {
+		return nil
+	}
 	if limit <= 0 {
 		limit = 3
 	}
@@ -680,6 +683,9 @@ func remedyIsIrreversible(cmd string) bool {
 // it worked. The command that says "nothing ran after that error" asks first,
 // so it does not deny holding what it is holding (#2282).
 func FixCandidateSeen(dir, text string, allow func(project string) bool) bool {
+	if IsInlineOrBareSyntaxFailure("", text) {
+		return false
+	}
 	sigs := fixSignaturesFor(dir, text)
 	if len(sigs) == 0 {
 		return false
@@ -716,6 +722,9 @@ func FixCandidateSeen(dir, text string, allow func(project string) bool) bool {
 // after that error", which is false exactly then: the store holds the pair and
 // deja chose not to show it.
 func FixWithheldAsIrreversible(dir, text string, allow func(project string) bool) bool {
+	if IsInlineOrBareSyntaxFailure("", text) {
+		return false
+	}
 	sigs := fixSignaturesFor(dir, text)
 	if len(sigs) == 0 {
 		return false
@@ -742,7 +751,8 @@ func FixWithheldAsIrreversible(dir, text string, allow func(project string) bool
 // itself repair or substitute the failing command, a non-source edit path,
 // or a viewer command.
 func nonServableFixPair(p FixPair) bool {
-	return remedyIsTheFailure(p) ||
+	return IsInlineOrBareSyntaxFailure(p.Failed, p.Error) ||
+		remedyIsTheFailure(p) ||
 		remedyIsIrreversible(p.Command) ||
 		(!p.Repaired && !p.Substitute && isAbandonmentOrWorkflowCmd(p.Command)) ||
 		(p.Edit != "" && !looksLikeEditedPath(p.Edit)) ||

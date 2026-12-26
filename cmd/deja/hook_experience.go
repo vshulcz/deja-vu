@@ -279,8 +279,8 @@ func formatExperienceRadarBlock(items []index.ExperienceItem, excludeIDs ...stri
 
 // experienceRadarBlock formats a compact (<=360B) peripheral memory radar of
 // settled project lessons and concepts.
-func experienceRadarBlock(dir string, allowedProjects []string) string {
-	return formatExperienceRadarBlock(experienceRadarItems(dir, "", allowedProjects))
+func experienceRadarBlock(dir string, allowedProjects []string, excludeIDs ...string) string {
+	return formatExperienceRadarBlock(experienceRadarItems(dir, "", allowedProjects), excludeIDs...)
 }
 
 func clipExperienceCardPreserveProv(card string, maxBytes int) string {
@@ -328,9 +328,10 @@ func promptExperienceAdvisories(dir, cwd, sessionID, asked string, readOnly bool
 	if len(items) == 0 {
 		return nil
 	}
+	excludeIDs := activeExcludeIDs(dir, sessionID)
 	filteredItems := make([]index.ExperienceItem, 0, len(items))
 	for _, it := range items {
-		if isWeakSingleSessionAbandoned(it) {
+		if isWeakSingleSessionAbandoned(it) || experienceItemExcluded(it, excludeIDs) {
 			continue
 		}
 		filteredItems = append(filteredItems, it)
@@ -386,7 +387,7 @@ func planExperienceFindings(dir, cwd, plan string, pol policy.Policy, projects [
 	if len(allowed) == 0 {
 		return nil
 	}
-	items := loadBoundedHookExperience(dir, cwd, pol, allowed, true)
+	items := filterExcludedExperience(loadBoundedHookExperience(dir, cwd, pol, allowed, true), activeExcludeIDs(dir, sessionID))
 	if len(items) == 0 {
 		return nil
 	}
@@ -428,7 +429,7 @@ func spawnExperienceBlock(dir, sessionID, cwd, text string) string {
 	if dir == "" || cwd == "" || strings.TrimSpace(text) == "" {
 		return ""
 	}
-	items := experienceItemsForCWD(dir, cwd, policy.Load(), true)
+	items := filterExcludedExperience(experienceItemsForCWD(dir, cwd, policy.Load(), true), activeExcludeIDs(dir, sessionID))
 	if len(items) == 0 {
 		return ""
 	}
@@ -465,7 +466,7 @@ func webLookupExperienceLine(dir, cwd string, input toolHookInput, used func(str
 	if q == "" {
 		return ""
 	}
-	items := experienceItemsForCWD(dir, cwd, policy.Load(), true)
+	items := filterExcludedExperience(experienceItemsForCWD(dir, cwd, policy.Load(), true), activeExcludeIDs(dir, input.SessionID))
 	if len(items) == 0 {
 		return ""
 	}
@@ -500,7 +501,7 @@ func commandExperienceLookup(dir, cwd, cmd, self string, used func(string) bool)
 	if len(items) == 0 {
 		return "", false
 	}
-	actionable := filterStrongActionableExperience(items)
+	actionable := filterExcludedExperience(filterStrongActionableExperience(items), activeExcludeIDs(dir, self))
 	if len(actionable) == 0 {
 		return "", false
 	}
@@ -512,15 +513,39 @@ func commandExperienceLookup(dir, cwd, cmd, self string, used func(string) bool)
 	return claimActionableExperienceCardStatus(dir, self, matches, used, false)
 }
 
-func experienceItemExcluded(it index.ExperienceItem, excludeIDs []string) bool {
-	for _, ex := range excludeIDs {
-		if ex == "" {
+func filterExcludedExperience(items []index.ExperienceItem, excludeIDs []string) []index.ExperienceItem {
+	if len(items) == 0 || len(excludeIDs) == 0 {
+		return items
+	}
+	out := make([]index.ExperienceItem, 0, len(items))
+	for _, it := range items {
+		if experienceItemExcluded(it, excludeIDs) {
 			continue
 		}
-		if it.SessionID != "" && (it.SessionID == ex || strings.HasPrefix(it.SessionID, ex) || strings.HasPrefix(ex, it.SessionID)) {
-			return true
+		out = append(out, it)
+	}
+	return out
+}
+
+func experienceItemExcluded(it index.ExperienceItem, excludeIDs []string) bool {
+	if len(excludeIDs) == 0 {
+		return false
+	}
+	if sessionKeyExcluded(it.SessionID, excludeIDs) || sessionKeyExcluded(it.ShortID, excludeIDs) {
+		return true
+	}
+	if len(it.SessionKeys) > 0 {
+		total := 0
+		for _, k := range it.SessionKeys {
+			if strings.TrimSpace(k) == "" {
+				continue
+			}
+			total++
+			if !sessionKeyExcluded(k, excludeIDs) {
+				return false
+			}
 		}
-		if it.ShortID != "" && (it.ShortID == ex || strings.HasPrefix(ex, it.ShortID) || strings.HasPrefix(it.ShortID, ex)) {
+		if total > 0 {
 			return true
 		}
 	}
@@ -740,6 +765,7 @@ func editExperienceLine(dir, cwd, path, oldText, newText, selfID string, used fu
 		}
 		abandoned = append(abandoned, it)
 	}
+	abandoned = filterExcludedExperience(abandoned, activeExcludeIDs(dir, selfID))
 	if len(abandoned) == 0 {
 		return ""
 	}
@@ -948,6 +974,7 @@ func fileExperienceLineFor(dir, cwd, path, oldText, newText, sessionID string, s
 			items = append(items, it)
 		}
 	}
+	items = filterExcludedExperience(items, activeExcludeIDs(dir, sessionID))
 	if len(items) == 0 {
 		return ""
 	}
@@ -1207,7 +1234,7 @@ func searchOutputExperienceLine(dir, cwd, queryText, out, sessionID string) stri
 	if len(paths) == 0 && qText == "" {
 		return ""
 	}
-	eligible := filterSearchEligibleExperience(experienceItemsForCWD(dir, cwd, policy.Load(), true))
+	eligible := filterExcludedExperience(filterSearchEligibleExperience(experienceItemsForCWD(dir, cwd, policy.Load(), true)), activeExcludeIDs(dir, sessionID))
 	if len(eligible) == 0 {
 		return ""
 	}

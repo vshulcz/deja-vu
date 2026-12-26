@@ -121,6 +121,9 @@ func TestVaultGuardFailsClosed(t *testing.T) {
 	if _, err := EnsureForSearchNoWait(dir, query.Options{}, nil); !errors.Is(err, vault.ErrLocked) {
 		t.Fatalf("EnsureForSearchNoWait locked = %v, want ErrLocked", err)
 	}
+	if _, err := EnsureForSearchCoverage(dir, query.Options{}, nil); !errors.Is(err, vault.ErrLocked) {
+		t.Fatalf("EnsureForSearchCoverage locked = %v, want ErrLocked", err)
+	}
 	if _, _, err := openRecordLog(dir); !errors.Is(err, vault.ErrLocked) {
 		t.Fatalf("openRecordLog locked = %v, want ErrLocked", err)
 	}

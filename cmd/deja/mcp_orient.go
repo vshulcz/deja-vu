@@ -737,7 +737,7 @@ func orientFilesForMetas(dir string, projects []string, cwd string, useHookTree 
 //
 // Empty when the project has nothing recurring, because a map of one session's
 // keystrokes is noise sitting in every prompt of every session after it.
-func orientDigestBlock(dir, cwd string, projects []string, activation string) string { //nolint:unparam // forwarded to orientRecurringCommands
+func orientDigestBlock(dir, cwd string, projects []string, activation string, excludeIDs ...string) string { //nolint:unparam // forwarded to orientRecurringCommands
 	pol := policy.Load()
 	if cwd == "" || (!filepath.IsAbs(cwd) && howProjectMatches(cwd, howScope(howCwd(), "", false))) {
 		// The hook is handed the project by the harness and not always the
@@ -754,8 +754,8 @@ func orientDigestBlock(dir, cwd string, projects []string, activation string) st
 		return ""
 	}
 	coupled := orientCoChangePairs(dir, projects, cwd, files, activation)
-	fixes := orientProjectFixes(dir, projects, cwd, activation)
-	corrections := orientProjectCorrections(dir, projects, activation)
+	fixes := orientProjectFixes(dir, projects, cwd, activation, excludeIDs...)
+	corrections := orientProjectCorrections(dir, projects, activation, excludeIDs...)
 	var b strings.Builder
 	b.WriteString("What work looks like in this project, from its past sessions:\n")
 	for i, c := range recurring {
@@ -1046,14 +1046,17 @@ func orientPairsForMetas(dir string, projects []string, cwd string, files []orie
 
 // orientProjectFixes returns confirmed (non-candidate) error->fix pairs mined
 // from past sessions in this project, newest first.
-func orientProjectFixes(dir string, projects []string, cwd, activation string) []string {
-	return orientFixes(dir, projects, cwd, activation, nil)
+func orientProjectFixes(dir string, projects []string, cwd, activation string, excludeIDs ...string) []string {
+	return orientFixes(dir, projects, cwd, activation, nil, excludeIDs...)
 }
 
-func orientFixes(dir string, projects []string, cwd, activation string, history *orientHistory) []string {
+func orientFixes(dir string, projects []string, cwd, activation string, history *orientHistory, excludeIDs ...string) []string {
 	pol := policy.Load()
 	var pairs []index.FixPair
 	for _, p := range index.ReadFixes(dir) {
+		if sessionKeyExcluded(p.Key, excludeIDs) {
+			continue
+		}
 		if history != nil {
 			session := history.Sessions[p.Key]
 			p.When = orientEventTime(p.When, session.Updated)
@@ -1143,7 +1146,7 @@ func orientFixes(dir string, projects []string, cwd, activation string, history 
 	return out
 }
 
-func orientProjectCorrections(dir string, projects []string, activation string) []string {
+func orientProjectCorrections(dir string, projects []string, activation string, excludeIDs ...string) []string {
 	if len(projects) == 0 {
 		return nil
 	}
@@ -1151,16 +1154,19 @@ func orientProjectCorrections(dir string, projects []string, activation string) 
 	if err != nil || len(metas) == 0 {
 		return nil
 	}
-	return orientCorrectionsForMetas(dir, projects, activation, metas, time.Time{})
+	return orientCorrectionsForMetas(dir, projects, activation, metas, time.Time{}, excludeIDs...)
 }
 
-func orientCorrectionsForMetas(dir string, projects []string, activation string, metas []index.SessionMeta, cutoff time.Time) []string {
+func orientCorrectionsForMetas(dir string, projects []string, activation string, metas []index.SessionMeta, cutoff time.Time, excludeIDs ...string) []string {
 	if len(projects) == 0 {
 		return nil
 	}
 	pol := policy.Load()
 	var cands []index.SessionMeta
 	for _, m := range metas {
+		if sessionKeyExcluded(m.ID, excludeIDs) || sessionKeyExcluded(m.Key(), excludeIDs) {
+			continue
+		}
 		if !howProjectMatches(m.Project, projects) || !metaVisible(pol, activation, m) {
 			continue
 		}

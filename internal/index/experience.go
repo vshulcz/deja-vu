@@ -27,7 +27,7 @@ const (
 	// under the old basename rule can hold another project's concepts
 	// (#2333), and an upgrade must not serve them. Bump it whenever the rule
 	// that picks a session's project changes.
-	experienceHookScope = 2
+	experienceHookScope = 3
 )
 
 // ExperienceKind distinguishes abandoned approaches, settled decisions, and recurring domain concepts.

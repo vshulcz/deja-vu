@@ -181,7 +181,7 @@ func teamFileHookTail(dir, cwd, path string) string {
 }
 
 func teamFixHookLine(dir, cwd, command, output string) string {
-	if dir == "" || strings.TrimSpace(cwd) == "" || strings.TrimSpace(output) == "" || vault.IsLocked(dir) {
+	if dir == "" || strings.TrimSpace(cwd) == "" || strings.TrimSpace(output) == "" || vault.IsLocked(dir) || index.IsInlineOrBareSyntaxFailure(command, output) {
 		return ""
 	}
 	cfg, err := team.LoadTeamsConfig()

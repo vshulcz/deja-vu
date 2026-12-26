@@ -253,6 +253,78 @@ func liveSessionIDs(dir string) map[string]bool {
 	return out
 }
 
+func activeExcludeIDs(dir, sessionID string) []string {
+	if sid := strings.TrimSpace(sessionID); sid != "" {
+		return []string{sid}
+	}
+	return mergeExcludeIDs(nil, liveSessionIDs(dir))
+}
+
+func mergeExcludeIDs(base []string, live map[string]bool) []string {
+	if len(base) == 0 && len(live) == 0 {
+		return nil
+	}
+	seen := make(map[string]bool, len(base)+len(live))
+	out := make([]string, 0, len(base)+len(live))
+	add := func(id string) {
+		id = strings.TrimSpace(id)
+		if id == "" || seen[id] {
+			return
+		}
+		seen[id] = true
+		out = append(out, id)
+	}
+	for _, id := range base {
+		add(id)
+	}
+	for id := range live {
+		add(id)
+	}
+	sort.Strings(out)
+	return out
+}
+
+func sessionIDVariants(keyOrID string) (raw, suffix string) {
+	raw = strings.TrimSpace(keyOrID)
+	if raw == "" {
+		return "", ""
+	}
+	if _, rest, ok := strings.Cut(raw, ":"); ok && rest != "" {
+		suffix = rest
+	}
+	return raw, suffix
+}
+
+func sessionIDPairMatches(a, b string) bool {
+	if a == "" || b == "" {
+		return false
+	}
+	if a == b {
+		return true
+	}
+	if min(len(a), len(b)) < 6 {
+		return false
+	}
+	return strings.HasPrefix(a, b) || strings.HasPrefix(b, a)
+}
+
+func sessionKeyExcluded(keyOrID string, excludeIDs []string) bool {
+	raw, suffix := sessionIDVariants(keyOrID)
+	if raw == "" || len(excludeIDs) == 0 {
+		return false
+	}
+	for _, ex := range excludeIDs {
+		exRaw, exSuffix := sessionIDVariants(ex)
+		if sessionIDPairMatches(raw, exRaw) ||
+			sessionIDPairMatches(raw, exSuffix) ||
+			sessionIDPairMatches(suffix, exRaw) ||
+			sessionIDPairMatches(suffix, exSuffix) {
+			return true
+		}
+	}
+	return false
+}
+
 // liveLineage is the live sessions and every session that counts as one of
 // them: a sub-agent a live session spawned is being written too, under an id
 // no hook stamps, since its hooks fire under the parent's (#4547). A live

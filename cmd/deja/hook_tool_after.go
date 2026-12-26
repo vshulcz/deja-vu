@@ -281,10 +281,20 @@ func runHookToolAfterMode(dir string, stdin io.Reader, stdout io.Writer, plain b
 	}
 	var line string
 	if cmdTool {
-		if fixLine := fixPairLineForStreak(dir, resolvedCWD, cmdStr, out, streak); fixLine != "" {
+		if fixLine := fixPairLineForStreakExcluding(dir, resolvedCWD, cmdStr, out, streak, activeExcludeIDs(dir, sessionID)); fixLine != "" {
 			token := "fix:" + shortHash(fixLine)
-			if dir == "" || sessionID == "" || hookengine.NewLedger(dir).ClaimOnce(sessionID, token) {
+			blkTok := "blk:" + hookengine.BlockFingerprint(fixLine)
+			if dir == "" || sessionID == "" {
 				line = fixLine
+			} else {
+				seen := alreadyInjected(dir, sessionID)
+				if !seen[token] && !seen[blkTok] {
+					ledger := hookengine.NewLedger(dir)
+					if ledger.ClaimOnce(sessionID, token) {
+						ledger.RecordIDs(sessionID, blkTok)
+						line = fixLine
+					}
+				}
 			}
 		}
 	}
@@ -613,6 +623,13 @@ func fixPairLineFor(dir, cwd, command, output string) string {
 }
 
 func fixPairLineForStreak(dir, cwd, command, output string, streak int) string {
+	return fixPairLineForStreakExcluding(dir, cwd, command, output, streak, nil)
+}
+
+func fixPairLineForStreakExcluding(dir, cwd, command, output string, streak int, excludeIDs []string) string {
+	if index.IsInlineOrBareSyntaxFailure(command, output) {
+		return ""
+	}
 	pol := policy.Load()
 	names := sync.OnceValue(func() []string { return hookProjectCandidates(dir, cwd) })
 	here := func(project string) bool { return project != "" && namesInclude(names(), project) }
@@ -628,7 +645,7 @@ func fixPairLineForStreak(dir, cwd, command, output string, streak int) string {
 		pairs = index.FixesForCommand(dir, command, output, 4, allowHere)
 	}
 	for _, p := range pairs {
-		if p.Candidate || orientSkipFixPairForHook(p) {
+		if p.Candidate || orientSkipFixPairForHook(p) || sessionKeyExcluded(p.Key, excludeIDs) {
 			continue
 		}
 		if streak < 2 && !fixPairAllowedOnFirstStrike(p, output) {
@@ -651,12 +668,12 @@ func fixPairLineForStreak(dir, cwd, command, output string, streak int) string {
 		return teamFixHookLine(dir, cwd, command, output)
 	}
 	for _, probe := range nearErrorProbesFromOutput(output) {
-		near := nearestRecordedError(dir, probe, allowHere)
+		near := nearestRecordedErrorExcluding(dir, probe, allowHere, excludeIDs)
 		if near == "" {
 			continue
 		}
 		for _, p := range index.FixesForCommand(dir, command, near, 4, allowHere) {
-			if p.Candidate || orientSkipFixPairForHook(p) {
+			if p.Candidate || orientSkipFixPairForHook(p) || sessionKeyExcluded(p.Key, excludeIDs) {
 				continue
 			}
 			if streak < 2 && !fixPairAllowedOnFirstStrike(p, output) {

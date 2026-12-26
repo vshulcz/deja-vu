@@ -605,9 +605,6 @@ func resolveSessionRemote(s *model.Session) {
 			s.Remote = rem
 			return
 		}
-	} else if rem := remoteFromCommandCD(s.Messages); rem != "" {
-		s.Remote = rem
-		return
 	}
 	if s.Harness == "claude" && s.Path != "" {
 		dir := claudeProjectDir(s.Path)
@@ -632,8 +629,30 @@ func resolveSessionRemote(s *model.Session) {
 			}
 		}
 	}
-	if !isHomeOrEmptyProject(s.Project) {
-		s.Remote = observedRemoteForProject(s.Project)
+	unanimous := ""
+	if !isHomeOrEmptyProject(s.Project) && !isUmbrellaProjectName(s.Project) {
+		unanimous = observedRemoteForProject(s.Project)
+	}
+	if unanimous != "" {
+		s.Remote = unanimous
+		return
+	}
+	if hasRole(s.Messages, RoleFiles) && !isUmbrellaProjectName(s.Project) {
+		if rem := remoteFromCommandCD(s.Messages); rem != "" {
+			s.Remote = rem
+			return
+		}
+	}
+}
+
+func isUmbrellaProjectName(proj string) bool {
+	switch strings.ToLower(strings.Trim(strings.TrimSpace(proj), "/\\")) {
+	case "antigravity", "claude", "claude-code", "codex", "cursor",
+		"gemini", "hermes", "opencode", "qwen", "trae", "windsurf", "zed",
+		"chats", "sessions", "default", "workspace", "home", "users", "tmp":
+		return true
+	default:
+		return false
 	}
 }
 

@@ -166,8 +166,8 @@ func runHookPromptMode(dir string, stdin io.Reader, stdout io.Writer, plain bool
 	subReader := isSubagent || isSpawnedReader(input.SessionID)
 	advisories := collectPromptDirectAdvisories(dir, cwd, input.SessionID, asked, isSubagent, repeatAsked || !hasSpec, seen, nil, prevAssistant)
 	if !subReader {
-		if refresh, tok := maybeMidSessionRefreshForPrompt(dir, cwd, input.SessionID, input.TranscriptPath, currentCoordFailStreak(dir, input.SessionID, cwd), asked); refresh != "" {
-			advisories = append(advisories, promptAdvisoryItem{line: refresh, tokens: []string{tok}})
+		if refresh, toks := maybeMidSessionRefreshTokensForPrompt(dir, cwd, input.SessionID, input.TranscriptPath, currentCoordFailStreak(dir, input.SessionID, cwd), asked); refresh != "" {
+			advisories = append(advisories, promptAdvisoryItem{line: refresh, tokens: toks})
 		}
 	}
 	failNudge := failureNudge(dir, asked)

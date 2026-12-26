@@ -891,3 +891,96 @@ func TestMCPFixNormalizesWorktreeEditPathLikeCLI(t *testing.T) {
 		}
 	}
 }
+
+func TestFixSuppressesInlineAndBareSyntaxFailures(t *testing.T) {
+	hermeticEnv(t)
+	repoDir := filepath.Join(t.TempDir(), "payments-api")
+	if err := os.MkdirAll(repoDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(repoDir)
+	root := os.Getenv("DEJA_CLAUDE_ROOT")
+	editFile := filepath.Join(repoDir, "internal", "index", "ingest_incremental.go")
+	for i, id := range []string{"syn1", "syn2"} {
+		at := time.Now().Add(-time.Duration(i+1) * time.Hour).UTC().Format(time.RFC3339)
+		rows := []string{
+			fmt.Sprintf(`{"type":"user","sessionId":%q,"timestamp":%q,"cwd":%q,"message":{"role":"user","content":"debug script"}}`, id, at, repoDir),
+			fmt.Sprintf(`{"type":"assistant","sessionId":%q,"timestamp":%q,"cwd":%q,"message":{"role":"assistant","content":[{"type":"tool_use","name":"Bash","id":"b%s","input":{"command":"python3 -c \"import json\""}}]}}`, id, at, repoDir, id),
+			fmt.Sprintf(`{"type":"user","sessionId":%q,"timestamp":%q,"cwd":%q,"message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"b%s","content":"File \"<string>\", line 1, in <module>\nSyntaxError: invalid syntax"}]}}`, id, at, repoDir, id),
+			fmt.Sprintf(`{"type":"assistant","sessionId":%q,"timestamp":%q,"cwd":%q,"message":{"role":"assistant","content":[{"type":"tool_use","name":"Edit","id":"e%s","input":{"file_path":%q,"old_string":"func AppendNote() {}","new_string":"func AppendNote() { return }"}}]}}`, id, at, repoDir, id, editFile),
+		}
+		writeClaudeFixture(t, filepath.Join(root, "-payments-api", id+".jsonl"), id, rows)
+	}
+	dir := index.DefaultDir()
+	if err := index.Ensure(dir, "", true, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	inlineErr := "File \"<string>\", line 1, in <module>\nSyntaxError: invalid syntax"
+	bareErr := "SyntaxError: invalid syntax"
+	for _, tc := range []struct {
+		name string
+		cmd  string
+		err  string
+	}{
+		{name: "inline_python", cmd: `python3 -c "x="`, err: inlineErr},
+		{name: "bare_syntax", cmd: "", err: bareErr},
+	} {
+		cliOut, err := captureRun(t, "fix", tc.err)
+		if err != nil {
+			t.Fatalf("%s cli fix error: %v", tc.name, err)
+		}
+		if strings.Contains(cliOut, "ingest_incremental.go") || strings.Contains(cliOut, "AppendNote") {
+			t.Fatalf("%s cli fix leaked unrelated pair:\n%s", tc.name, cliOut)
+		}
+		if !strings.Contains(cliOut, "no session on this machine ran a command after that error") {
+			t.Fatalf("%s cli fix unexpected output:\n%s", tc.name, cliOut)
+		}
+
+		mcpOut, err := callMCPTool(dir, "fix", json.RawMessage(fmt.Sprintf(`{"error":%q}`, tc.err)))
+		if err != nil {
+			t.Fatalf("%s mcp fix error: %v", tc.name, err)
+		}
+		if strings.Contains(mcpOut, "ingest_incremental.go") || strings.Contains(mcpOut, "AppendNote") {
+			t.Fatalf("%s mcp fix leaked unrelated pair:\n%s", tc.name, mcpOut)
+		}
+
+		if hookLine := fixPairLineForStreak(dir, repoDir, tc.cmd, tc.err, 2); hookLine != "" {
+			t.Fatalf("%s fixPairLineForStreak expected empty, got %q", tc.name, hookLine)
+		}
+	}
+}
+
+func TestFixFallbackSpecificityHelpers(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		text string
+		want bool
+	}{
+		{"bare_traceback", "Traceback (most recent call last):\nSyntaxError: invalid syntax\nline 12", false},
+		{"quoted_phrase", `"connection reset by peer"`, true},
+		{"concrete_path", "error in internal/db/pool.go", true},
+		{"concrete_ext", "config.yaml invalid", true},
+		{"url_and_digits_only", "https://example.com/a/b failed status 500", false},
+		{"pseudo_tokens_only", "[eval] [stdin] (eval) -e <string> SyntaxError", false},
+		{"three_domain_terms", "sqlite wal checkpoint locked", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := fixFallbackSpecificEnough(tc.text); got != tc.want {
+				t.Fatalf("fixFallbackSpecificEnough(%q) = %v, want %v", tc.text, got, tc.want)
+			}
+		})
+	}
+	for _, tc := range []struct {
+		in   string
+		want bool
+	}{
+		{"", false},
+		{"0129", true},
+		{"12a", false},
+	} {
+		if got := isASCIIDigits(tc.in); got != tc.want {
+			t.Fatalf("isASCIIDigits(%q) = %v, want %v", tc.in, got, tc.want)
+		}
+	}
+}
