@@ -7,6 +7,7 @@
 package policy
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
@@ -29,6 +30,8 @@ import (
 // NoSourceHintsEnv disables live workspace source-file discovery in recall and
 // hooks while keeping historical recall, repo memory and hook guards active.
 const NoSourceHintsEnv = "DEJA_NO_SOURCE_HINTS"
+
+var utf8BOM = []byte{0xEF, 0xBB, 0xBF}
 
 // Activations a policy can restrict.
 const (
@@ -223,7 +226,7 @@ func Load() Policy {
 		}
 	}
 	if hasRaw {
-		_ = json.Unmarshal(raw, &p)
+		_ = json.Unmarshal(bytes.TrimPrefix(raw, utf8BOM), &p)
 	}
 	if localOnly == "1" {
 		if p.Activations == nil {
@@ -400,6 +403,7 @@ func Diagnose() (exists bool, unknown []string, err error) {
 		}
 		return true, nil, rerr
 	}
+	b = bytes.TrimPrefix(b, utf8BOM)
 	var p Policy
 	if jerr := json.Unmarshal(b, &p); jerr != nil {
 		return true, nil, jerr
