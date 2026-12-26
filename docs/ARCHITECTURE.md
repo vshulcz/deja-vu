@@ -312,6 +312,7 @@ One tool, `deja`, with a required `mode`:
 
 - `recall`: compact snippets for matching sessions.
 - `context`: the markdown digest `deja ctx` prints.
+- `show`: page the indexed dialogue for a `harness` and exact session ID in `q`. The optional `role` filter runs before pagination. Message indices retain their original CLI positions.
 - `blame`: the sessions that discussed a file, and what was decided.
 - `fix`: what this machine ran after the same error last time.
 - `how`: the real invocation for a tool here, from what agents ran.

@@ -40,6 +40,7 @@ func mcpInstructions(dir, client string) string {
 	// ahead unchecked: Opus on Claude Code called deja on 0 of 10 such tasks,
 	// and 10 of 10 with this sentence (#4760).
 	b.WriteString(" " + recallBeforeChange)
+	b.WriteString(" For indexed messages, use mode show with the exact session ID in q and a separate harness. Keep the session and role filter fixed and pass next_offset as offset until null.")
 	if isClaudeCodeClient(client) {
 		b.WriteString(" " + claudeCodeToolSearchHint)
 	}

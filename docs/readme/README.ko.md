@@ -219,12 +219,13 @@ $ deja "jwt refresh token"
 
 | 도구 | 인수 | 반환값 |
 | --- | --- | --- |
-| `deja` | `mode`, `q`, `scope?`, `kind?`, `topic?`, `body?`, `harness?`, `project?`, `since?`, `limit?`, `offset?` | 아래 각 모드에 정의된 크기 제한 페이로드. |
+| `deja` | `mode`, `q`, `scope?`, `kind?`, `topic?`, `body?`, `harness?`, `project?`, `since?`, `limit?`, `offset?`, `role?` | 아래 각 모드에 정의된 크기 제한 페이로드. |
 
-| 모드 | `q` | 선택 인수 | 반환값 |
+| 모드 | `q` | 기타 인수 | 반환값 |
 | --- | --- | --- | --- |
 | `recall` | 1–3개 정확 검색어(경로, 오류, 플래그, 심볼) | `scope?`, `harness?`, `limit?`, `offset?` | 4 KB 상한의 간결한 개인·팀 스니펫. |
-| `context` | 1–3개 정확 검색어 또는 `team:<id>` | `scope?`, `harness?` | 수정된 코드 스팬 포함 Markdown 요약 또는 팀 카드 전체 본문. |
+| `context` | 검색어, 세션 ID 또는 `team:<id>` | `scope?`, `harness?` | 수정된 코드 조각이 포함된 길이 제한 요약 또는 팀 카드 전체 본문. |
+| `show` | 정확한 세션 ID | `harness` (필수), `role?` (`user` / `assistant`), `offset?`, `limit?` | [색인된 대화](../INTEGRATING.md#reading-a-session-over-mcp). `next_offset`이 `null`이 될 때까지 해당 값을 다음 요청의 `offset`으로 전달합니다. |
 | `blame` | 파일 경로(선택 `:line`) 또는 커밋/범위 | `scope?`, `harness?`, `project?`, `since?`, `limit?`, `all?` | 해당 파일·줄·커밋과 관련된 세션 및 결정. |
 | `fix` | 오류 출력 원문 | `scope?`, `limit?` | 동일 오류 이후 성공적으로 실행된 명령 및 팀 해결책. |
 | `how` | 명령어 또는 도구명(예: `go test`) | `scope?`, `project?`, `limit?` | 현재 환경에서 관측된 호출 및 플래그. |
@@ -450,4 +451,4 @@ PR을 열기 전에 `make build test lint`를 실행하세요. 자세한 내용�
 
 MIT © [Vladislav Shulcz](https://github.com/vshulcz)
 
-<!-- source-sha256: 630348a86fdfafea -->
+<!-- source-sha256: 45255b76c0203fd0 -->

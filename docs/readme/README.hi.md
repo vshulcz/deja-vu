@@ -218,12 +218,13 @@ $ deja "jwt refresh token"
 
 | टूल | तर्क | आउटपुट |
 | --- | --- | --- |
-| `deja` | `mode`, `q`, `scope?`, `kind?`, `topic?`, `body?`, `harness?`, `project?`, `since?`, `limit?`, `offset?` | मोड के अनुसार आकार-सीमित पेलोड। |
+| `deja` | `mode`, `q`, `scope?`, `kind?`, `topic?`, `body?`, `harness?`, `project?`, `since?`, `limit?`, `offset?`, `role?` | मोड के अनुसार आकार-सीमित पेलोड। |
 
-| मोड | `q` | वैकल्पिक तर्क | आउटपुट |
+| मोड | `q` | अन्य तर्क | आउटपुट |
 | --- | --- | --- | --- |
 | `recall` | 1–3 सटीक शब्द (पाथ, एरर, फ्लैग, सिम्बल) | `harness?`, `scope?`, `limit?`, `offset?` | अधिकतम ~4 KB के संक्षिप्त अंश। |
-| `context` | 1–3 सटीक शब्द | `harness?` | बदले कोड सहित Markdown सेशन सार। |
+| `context` | खोज शब्द या सेशन आईडी | `harness?` | बदले हुए कोड अंशों सहित सीमित लंबाई का सार। |
+| `show` | सटीक सेशन आईडी | `harness` (अनिवार्य), `role?` (`user` / `assistant`), `offset?`, `limit?` | [अनुक्रमित संवाद](../INTEGRATING.md#reading-a-session-over-mcp)। `next_offset` का मान `null` होने तक उसे `offset` में दें। |
 | `blame` | फाइल पथ (`:line`), कमिट या `rev..rev` रेंज | `harness?`, `project?`, `scope?`, `since?`, `limit?`, `all?` | फाइल से जुड़े सेशन, लाइन या कमिट स्रोत। |
 | `fix` | सटीक एरर स्ट्रिंग | `scope?`, `limit?` | उसी त्रुटि के बाद सफल कमांड। |
 | `how` | कमांड या टूल नाम (जैसे `go test`) | `project?`, `scope?`, `limit?` | इस मशीन पर देखे गए कॉल और फ्लैग। |
@@ -449,4 +450,4 @@ PR से पहले `make build test lint` चलाएं; देखें [
 
 MIT © [Vladislav Shulcz](https://github.com/vshulcz)
 
-<!-- source-sha256: 630348a86fdfafea -->
+<!-- source-sha256: 45255b76c0203fd0 -->

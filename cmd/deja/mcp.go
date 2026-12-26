@@ -428,9 +428,9 @@ func harnessFilterDescription() string {
 		names = append(names, h.Name)
 	}
 	if len(names) <= 4 {
-		return "Optional filter: " + strings.Join(names, ", ") + "."
+		return "Agent: " + strings.Join(names, ", ") + "."
 	}
-	return fmt.Sprintf("Optional filter, the agent that wrote it: %s and %d more (`deja doctor --sources`).",
+	return fmt.Sprintf("Agent: %s and %d more (`deja doctor --sources`).",
 		strings.Join(names[:4], ", "), len(names)-4)
 }
 
@@ -482,7 +482,8 @@ func dejaTool() map[string]any {
 				"harness": map[string]any{"type": "string", "description": harnessFilterDescription()},
 				"project": map[string]any{"type": "string", "description": "Project filter or remember target."},
 				"since":   map[string]any{"type": "string"},
-				"limit":   map[string]any{"type": "number", "description": "Max hits (~4 KB)."},
+				"role":    map[string]any{"type": "string", "enum": []string{model.RoleUser, model.RoleAssistant}},
+				"limit":   map[string]any{"type": "number", "description": "Page size."},
 				"offset":  map[string]any{"type": "number"},
 			},
 			"required": []string{"mode"},
@@ -772,6 +773,8 @@ func callMCPToolRaw(dir, name string, raw json.RawMessage, served *int) (string,
 		return callMCPRecall(dir, raw, served)
 	case "recall_context":
 		return mcpRecallContextTool(dir, name, raw, served)
+	case "show":
+		return mcpShowTool(dir, raw, served)
 	case "blame":
 		return mcpBlameTool(dir, name, raw)
 	case "fix":

@@ -218,12 +218,13 @@ $ deja "jwt refresh token"
 
 | ツール | 引数 | 戻り値 |
 | --- | --- | --- |
-| `deja` | `mode`, `q`, `scope?`, `kind?`, `topic?`, `body?`, `harness?`, `project?`, `since?`, `limit?`, `offset?` | 下表の各モードに応じたサイズ制限付き応答。 |
+| `deja` | `mode`, `q`, `scope?`, `kind?`, `topic?`, `body?`, `harness?`, `project?`, `since?`, `limit?`, `offset?`, `role?` | 下表の各モードに応じたサイズ制限付き応答。 |
 
-| モード | `q` | 任意引数 | 戻り値 |
+| モード | `q` | その他の引数 | 戻り値 |
 | --- | --- | --- | --- |
 | `recall` | 1–3 個の厳密語（パス、エラー、フラグ、シンボル） | `harness?`, `scope?`, `limit?`, `offset?` | 上限 4 KB のコンパクトスニペット。 |
-| `context` | 1–3 個の厳密語 | `harness?` | 変更コードスパン付きの Markdown 要約。 |
+| `context` | 検索語またはセッション ID | `harness?` | 変更したコード片を含む長さ制限付きの要約。 |
+| `show` | 正確なセッション ID | `harness` (必須), `role?` (`user` / `assistant`), `offset?`, `limit?` | [インデックス済みの対話](../INTEGRATING.md#reading-a-session-over-mcp)。`next_offset` が `null` になるまで、その値を次の `offset` に指定します。 |
 | `blame` | ファイルパス（任意 `:line`）、コミット、または `rev..rev` 範囲 | `harness?`, `project?`, `scope?`, `since?`, `limit?`, `all?` | 関連セッション・行帰属・コミット起源。 |
 | `fix` | エラー出力原文 | `scope?`, `limit?` | 同じエラーの後に成功したコマンド履歴。 |
 | `how` | コマンドやツール名（例：`go test`） | `project?`, `scope?`, `limit?` | この環境で観測された実際の引数とフラグ。 |
@@ -449,4 +450,4 @@ PR 作成前に `make build test lint` を実行してください。詳細は [
 
 MIT © [Vladislav Shulcz](https://github.com/vshulcz)
 
-<!-- source-sha256: 630348a86fdfafea -->
+<!-- source-sha256: 45255b76c0203fd0 -->
