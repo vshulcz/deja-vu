@@ -59,18 +59,18 @@ func TestGeminiParseBOMAndUppercaseExtensions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(root, "projects.json"), append([]byte(bom), regBytes...), 0o600); err != nil {
+	if err = os.WriteFile(filepath.Join(root, "projects.json"), append([]byte(bom), regBytes...), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	chatsB := filepath.Join(root, "tmp", "proj-b", "chats")
-	if err := os.MkdirAll(chatsB, 0o750); err != nil {
+	if err = os.MkdirAll(chatsB, 0o750); err != nil {
 		t.Fatal(err)
 	}
 	jsonlDoc := bom + `{"sessionId":"upper-jsonl-1","startTime":"2026-10-02T10:00:00Z","lastUpdated":"2026-10-02T10:01:00Z","kind":"main"}` + "\n" +
 		`{"id":"u1","timestamp":"2026-10-02T10:00:00Z","type":"user","content":[{"text":"check uppercase jsonl"}]}` + "\n" +
 		`{"id":"a1","timestamp":"2026-10-02T10:01:00Z","type":"gemini","content":"parsed via jsonl"}` + "\n"
 	upperJSONL := filepath.Join(chatsB, "session-2026-10-02T10-00-up1.JSONL")
-	if err := os.WriteFile(upperJSONL, []byte(jsonlDoc), 0o600); err != nil {
+	if err = os.WriteFile(upperJSONL, []byte(jsonlDoc), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
