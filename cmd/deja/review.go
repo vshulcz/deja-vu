@@ -319,7 +319,7 @@ func collectReview(dir string, o reviewOptions, activation string, ensureFn func
 func gitReviewFiles(repoRoot, rev string) (string, []string, error) {
 	if rev == "" {
 		// Uncommitted tracked changes first; fall back to HEAD when clean.
-		out, err := gitRun(repoRoot, "status", "--porcelain", "--untracked-files=no")
+		out, err := gitRun(repoRoot, "status", "--porcelain", "-z", "--untracked-files=no")
 		if err == nil {
 			files := parsePorcelainPaths(out)
 			if len(files) > 0 {
@@ -329,14 +329,14 @@ func gitReviewFiles(repoRoot, rev string) (string, []string, error) {
 		rev = "HEAD"
 	}
 	if strings.Contains(rev, "..") {
-		out, err := gitRun(repoRoot, "diff", "--name-only", "--end-of-options", rev, "--")
+		out, err := gitRun(repoRoot, "diff", "--name-only", "-z", "--end-of-options", rev, "--")
 		if err != nil {
 			if msg := gitStderrLine(err); msg != "" {
 				return "", nil, fmt.Errorf("review %s: %s", rev, msg)
 			}
 			return "", nil, fmt.Errorf("review: unknown revision or range %q", rev)
 		}
-		return rev, splitNonEmptyLines(out), nil
+		return rev, sortedPaths(strings.Split(out, "\x00")), nil
 	}
 	shaOut, err := gitRun(repoRoot, "rev-parse", "--verify", "--end-of-options", rev+"^{commit}")
 	if err != nil || strings.TrimSpace(shaOut) == "" {
@@ -346,47 +346,43 @@ func gitReviewFiles(repoRoot, rev string) (string, []string, error) {
 		return "", nil, fmt.Errorf("review: unknown revision %q", rev)
 	}
 	sha := strings.TrimSpace(shaOut)
-	out, showErr := gitRun(repoRoot, "show", "--pretty=format:", "--name-only", sha)
+	out, showErr := gitRun(repoRoot, "show", "--pretty=format:", "--name-only", "-z", sha)
 	if showErr != nil {
 		return shortSHA(sha), nil, nil //nolint:nilerr // fall back to empty file list if git show fails
 	}
-	return shortSHA(sha), splitNonEmptyLines(out), nil
+	return shortSHA(sha), sortedPaths(strings.Split(out, "\x00")), nil
 }
 
+// parsePorcelainPaths reads `git status --porcelain -z`. Without -z git quotes
+// and escapes a name like café.go, and no session matches the escaped path.
 func parsePorcelainPaths(out string) []string {
-	seen := map[string]bool{}
 	var files []string
-	for line := range strings.SplitSeq(out, "\n") {
-		if len(line) < 4 {
+	entries := strings.Split(out, "\x00")
+	for i := 0; i < len(entries); i++ {
+		e := entries[i]
+		if len(e) < 4 {
 			continue
 		}
-		p := strings.TrimSpace(line[3:])
-		if _, after, ok := strings.Cut(p, " -> "); ok {
-			p = strings.TrimSpace(after)
-		}
-		p = strings.Trim(p, `"`)
-		p = filepath.ToSlash(p)
-		if p != "" && !seen[p] {
-			seen[p] = true
-			files = append(files, p)
+		files = append(files, e[3:])
+		if strings.ContainsAny(e[:2], "RC") {
+			i++ // the old name follows in an entry of its own
 		}
 	}
-	sort.Strings(files)
-	return files
+	return sortedPaths(files)
 }
 
-func splitNonEmptyLines(out string) []string {
+// sortedPaths drops empty and repeated paths.
+func sortedPaths(paths []string) []string {
 	seen := map[string]bool{}
-	var lines []string
-	for line := range strings.SplitSeq(out, "\n") {
-		s := filepath.ToSlash(strings.TrimSpace(line))
-		if s != "" && !seen[s] {
-			seen[s] = true
-			lines = append(lines, s)
+	var out []string
+	for _, p := range paths {
+		if p = filepath.ToSlash(p); p != "" && !seen[p] {
+			seen[p] = true
+			out = append(out, p)
 		}
 	}
-	sort.Strings(lines)
-	return lines
+	sort.Strings(out)
+	return out
 }
 
 func collectReviewNotes(scope, changed []string, pol policy.Policy, activation string) ([]reviewNoteJSON, int, int) {
