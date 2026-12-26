@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/vshulcz/deja-vu/internal/model"
+	"github.com/vshulcz/deja-vu/internal/sources/ingestio"
 )
 
 // A transcript an agent deleted stays in the index (#2970), and `deja resume
@@ -200,7 +201,7 @@ func renderClaude(s model.Session, turns []model.Message) (string, []byte, error
 	if IsPromptLog(s.Path) {
 		return "", nil, &WriteBackRefusal{Harness: s.Harness, Reason: "session is only its prompts from history.jsonl; Claude Code deleted the transcript with the replies, and a session of questions alone is not one to reopen"}
 	}
-	if !strings.HasSuffix(s.Path, ".jsonl") || strings.TrimSuffix(filepath.Base(s.Path), ".jsonl") != s.ID {
+	if !ingestio.HasExt(s.Path, ".jsonl") || ingestio.TrimExt(filepath.Base(s.Path), ".jsonl") != s.ID {
 		return "", nil, &WriteBackRefusal{Harness: s.Harness, Reason: "the index has no <id>.jsonl path for this session, which is where `claude --resume` looks"}
 	}
 	cwd := ClaudeSessionDir(s.Path)
@@ -265,9 +266,9 @@ func renderCodex(s model.Session, turns []model.Message) (string, []byte, error)
 	}
 	// A compressed rollout goes back uncompressed: codex reads either, and
 	// turns one back into .jsonl before it appends anyway.
-	path := strings.TrimSuffix(s.Path, ".zst")
+	path := ingestio.TrimExt(s.Path, ".zst")
 	base := filepath.Base(path)
-	if !strings.HasPrefix(base, "rollout-") || !strings.HasSuffix(base, ".jsonl") {
+	if !strings.HasPrefix(base, "rollout-") || !ingestio.HasExt(base, ".jsonl") {
 		return "", nil, &WriteBackRefusal{Harness: s.Harness, Reason: "the index has no rollout-….jsonl path for this session, which is what `codex resume` looks for"}
 	}
 	cwd := codexWriteBackCWD(s)

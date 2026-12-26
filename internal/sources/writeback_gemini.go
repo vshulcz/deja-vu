@@ -6,9 +6,9 @@ import (
 	"encoding/json"
 	"path/filepath"
 	"regexp"
-	"strings"
 
 	"github.com/vshulcz/deja-vu/internal/model"
+	"github.com/vshulcz/deja-vu/internal/sources/ingestio"
 )
 
 // Gemini CLI: tmp/<project>/chats/session-<time>-<id8>.jsonl, a header line
@@ -30,7 +30,7 @@ func renderGemini(s model.Session, turns []model.Message) (string, []byte, error
 	if s.Kind == "subagent" {
 		return "", nil, &WriteBackRefusal{Harness: s.Harness, Reason: "session is a sub-agent run filed under its parent's chat, which Gemini CLI does not reopen on its own"}
 	}
-	if filepath.Base(filepath.Dir(s.Path)) != "chats" || !strings.HasSuffix(s.Path, ".jsonl") && !strings.HasSuffix(s.Path, ".json") {
+	if filepath.Base(filepath.Dir(s.Path)) != "chats" || !ingestio.HasExt(s.Path, ".jsonl", ".json") {
 		return "", nil, &WriteBackRefusal{Harness: s.Harness, Reason: "the index has no chats/session-….jsonl path for this session"}
 	}
 	hash := ""
@@ -69,7 +69,7 @@ func renderGemini(s model.Session, turns []model.Message) (string, []byte, error
 		"startTime":   writeBackStamp(start),
 		"lastUpdated": writeBackStamp(last),
 	}
-	if strings.HasSuffix(s.Path, ".json") {
+	if ingestio.HasExt(s.Path, ".json") {
 		head["messages"] = msgs
 		data, err := json.MarshalIndent(head, "", "  ")
 		return s.Path, append(data, '\n'), err
