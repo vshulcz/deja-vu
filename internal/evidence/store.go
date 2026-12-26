@@ -59,9 +59,51 @@ func Update(from, dir string, ss []model.Session, clean func(string) string) boo
 	return write(dir, all) == nil
 }
 
-// collect hands put the receipts of each session, one at a time.
+// buildFromBatch is how many sessions BuildFrom gathers before handing them
+// to collect: one call per session paid a worker pool per session, while a
+// whole store held at once costs its messages in memory.
+const buildFromBatch = 64
+
+// BuildFrom writes the receipts of the sessions each yields to dir, like
+// Build, without holding every session at once: sessions are collected in
+// batches of buildFromBatch and every batch is added to the same map before
+// the file is written. each returning an error, or a write that fails, leaves
+// the receipts unwritten and returns false so the caller can drop them.
+func BuildFrom(dir string, each func(yield func(model.Session) bool) error, clean func(string) string) bool {
+	all := map[uint64]string{}
+	batch := make([]model.Session, 0, buildFromBatch)
+	flush := func() {
+		if len(batch) == 0 {
+			return
+		}
+		collect(batch, clean, func(r map[uint64]string, _ []uint64) { maps.Copy(all, r) })
+		batch = batch[:0]
+	}
+	err := each(func(s model.Session) bool {
+		batch = append(batch, s)
+		if len(batch) >= buildFromBatch {
+			flush()
+		}
+		return true
+	})
+	flush()
+	if err != nil {
+		return false
+	}
+	return write(dir, all) == nil
+}
+
+// collect hands put the receipts of each session, one at a time, in the
+// order ss holds them. Two sessions can yield the same key — copies of one id
+// whose assistant lines open alike — so handing each worker's map straight to
+// put left which receipt the key held to whichever finished last. Every
+// session's receipts are computed on the workers, then put in input order.
 func collect(ss []model.Session, clean func(string) string, put func(map[uint64]string, []uint64)) {
-	var mu sync.Mutex
+	type sessionReceipts struct {
+		r    map[uint64]string
+		keys []uint64
+	}
+	results := make([]sessionReceipts, len(ss))
 	var wg sync.WaitGroup
 	jobs := make(chan int)
 	for range max(1, runtime.GOMAXPROCS(0)) {
@@ -74,9 +116,7 @@ func collect(ss []model.Session, clean func(string) string, put func(map[uint64]
 					// writer, so it is not left to that.
 					r[k], _ = redact.Text(v)
 				}
-				mu.Lock()
-				put(r, keys)
-				mu.Unlock()
+				results[i] = sessionReceipts{r: r, keys: keys}
 			}
 		})
 	}
@@ -85,6 +125,9 @@ func collect(ss []model.Session, clean func(string) string, put func(map[uint64]
 	}
 	close(jobs)
 	wg.Wait()
+	for _, res := range results {
+		put(res.r, res.keys)
+	}
 }
 
 func canonicalVaultDir(dir string) string {

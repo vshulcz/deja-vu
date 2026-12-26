@@ -58,9 +58,21 @@ type replacePass struct {
 	keptOwner, keptCopy map[string]string
 	reprojected         map[string]bool
 	releasePostings     bool
-	passStart           time.Time
-	writeStart          time.Time
-	syncBefore          syncSnapshot
+	// rewriteLog makes the pass write records.bin anew instead of appending
+	// in place; a compaction pass has no new records to append and leaves no
+	// dead records behind. keepDeferred carries old.Deferred forward for a
+	// pass that walked no files and so has no walk to fold it against.
+	rewriteLog   bool
+	keepDeferred bool
+	// rebuildReceipts writes receipts.bin anew from the pass's record log
+	// instead of updating the old file. Forget's compaction sets it: a
+	// receipt derived from the old index cannot name what the filtered log
+	// dropped (a forgotten session, an earlier transcript version) the way a
+	// full rebuild does.
+	rebuildReceipts bool
+	passStart       time.Time
+	writeStart      time.Time
+	syncBefore      syncSnapshot
 }
 
 // run reads the changed files and the copies beside them, then writes the index.
@@ -376,7 +388,7 @@ func (rp *replacePass) write() error {
 	}
 	// Appended to the log the old index holds, or the log written anew: see
 	// append_replace.go (#5387).
-	rp.appending = appendsInPlace(rp.dir, rp.tmp, rp.old)
+	rp.appending = !rp.rewriteLog && appendsInPlace(rp.dir, rp.tmp, rp.old)
 	rp.swapped = false
 	// Appending, a record that is not carried stays where it is and is listed
 	// as dead, and is overwritten once the swap commits.
@@ -399,8 +411,11 @@ func (rp *replacePass) write() error {
 	rp.offsets = &passOffsets{byKey: map[string][]int64{}}
 	rp.freshKeys = map[string]bool{}
 	// The sessions that lost a record here, which the command failure walk
-	// has to read again along with the ones re-read (#4288).
-	rp.dropped = map[string]bool{}
+	// has to read again along with the ones re-read (#4288). A compaction
+	// seeds the keys it removes before this write.
+	if rp.dropped == nil {
+		rp.dropped = map[string]bool{}
+	}
 	// Seeded with the records carried for a session this pass replaces, so a
 	// turn a kept or skipped copy already holds is not written again.
 	rp.seenMsgs = msgSeen{}
@@ -505,6 +520,12 @@ func (rp *replacePass) startManifest() {
 		// transcript changed (#2015). A store this pass re-read starts over,
 		// because a file rewritten clean has to be able to clear its count.
 		IngestFiles: copyIngestFiles(rp.old.IngestFiles, rp.reread, rp.logTails)}
+	if rp.keepDeferred {
+		// A pass that walked no files (forget's compaction) keeps the files
+		// held for zstd exactly as they were; there is no walk to fold them
+		// against.
+		rp.m.Deferred = rp.old.Deferred
+	}
 	if len(rp.old.ImportedRecords) > 0 {
 		if dedupe, rerr := readImportedRecords(rp.dir, rp.old.ImportedRecords); rerr == nil {
 			rp.m.ImportedRecords = dedupe
@@ -1022,7 +1043,11 @@ func (rp *replacePass) commit() error {
 	buildCommandTables(rp.dir, rp.tmp, rp.m, len(rp.old.DeadRecords), maps.Clone(changedKeys))
 	failRedo := maps.Clone(changedKeys)
 	buildCommandFailsFromIndex(rp.tmp, carriedCommandFailState(rp.dir, rp.old, rp.tmp, rp.m.Generation, failRedo), failRedo)
-	updateReceipts(rp.dir, rp.tmp, rp.m, changedKeys)
+	if rp.rebuildReceipts {
+		rebuildReceipts(rp.tmp, rp.m)
+	} else {
+		updateReceipts(rp.dir, rp.tmp, rp.m, changedKeys)
+	}
 	refreshExperienceSidecarLocked(rp.tmp, rp.m, changedKeys)
 	return rp.swap()
 }
