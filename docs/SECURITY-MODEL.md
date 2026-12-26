@@ -230,6 +230,11 @@ The current patterns cover:
   carry — `--password`, `--passphrase`, `--secret`, `--token`, `--api-key`.
   With a space rather than an `=`, a value that reads as an ordinary word is
   left alone, so a sentence about the flag keeps its next word;
+- a value handed to a secret store: `gh secret set --body`, `aws secretsmanager
+  … --secret-string`, `aws ssm put-parameter` with `--type SecureString`,
+  `az keyvault secret set --value`, and the `NAME=value` arguments of
+  `fly secrets set`, `doppler secrets set`, `supabase secrets set`,
+  `vault kv put` and `kubectl create secret generic`;
 - bare high-entropy values in secret-shaped positions: the value side of an
   assignment (`ANYTHING=<random-looking string>`, including the Telegram
   `digits:token` shape) and a token standing alone on its own line. Entropy

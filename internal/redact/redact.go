@@ -919,6 +919,7 @@ func scanPass(s string, allow map[string]bool, fast bool) (string, Counts) {
 	s = redactKeyShapes(s, lower, &p)
 	s = redactAssignments(s, lower, &p)
 	s = redactCLIFlags(s, lower, &p)
+	s = redactStoreCommands(s, &p)
 	s = redactEntropy(s, &p)
 	return s, p.counts
 }
