@@ -138,7 +138,7 @@ insert into session_message values('m2','run-1','user',1,1797800020000,179780002
 	meta := m.Sessions[model.SessionKey("opencode", "run-1")]
 	meta.Kind = ""
 	m.Sessions[model.SessionKey("opencode", "run-1")] = meta
-	m.Version = version - 1
+	m.Version = 119
 	if wErr := writeManifest(idxDir, m); wErr != nil {
 		t.Fatal(wErr)
 	}
