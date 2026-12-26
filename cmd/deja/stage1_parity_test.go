@@ -15,7 +15,7 @@ import (
 	"github.com/vshulcz/deja-vu/internal/jsonout"
 )
 
-func TestStage1BlameOriginHandoffWipAnd9MCPModes(t *testing.T) {
+func TestStage1BlameOriginHandoffWipAndMCPModes(t *testing.T) {
 	hermeticEnv(t)
 
 	// 1. CLI retired commands redirect to blame and handoff.
@@ -49,8 +49,8 @@ func TestStage1BlameOriginHandoffWipAnd9MCPModes(t *testing.T) {
 		}
 	}
 
-	// 3. MCP deja tool exposes the exact 9 modes and stays within 2400 bytes.
-	wantModes := []string{"blame", "context", "fix", "handoff", "how", "orient", "recall", "remember", "review"}
+	// 3. The single MCP tool exposes the public modes within its byte budget.
+	wantModes := []string{"blame", "context", "fix", "handoff", "how", "orient", "recall", "remember", "review", "show"}
 	gotModes := append([]string(nil), declaredModes()...)
 	sort.Strings(gotModes)
 	if !slices.Equal(gotModes, wantModes) {
@@ -60,8 +60,8 @@ func TestStage1BlameOriginHandoffWipAnd9MCPModes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(toolJSON) > 2400 {
-		t.Errorf("dejaTool() marshaled size = %d bytes, want <= 2400:\n%s", len(toolJSON), string(toolJSON))
+	if len(toolJSON) > mcpToolsListCharBudget {
+		t.Errorf("dejaTool() marshaled size = %d bytes, want <= %d:\n%s", len(toolJSON), mcpToolsListCharBudget, toolJSON)
 	}
 
 	// 4. Git commit + range attribution via deja blame (CLI + MCP) and handoff --json / argumentless fallback.

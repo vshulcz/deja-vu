@@ -224,12 +224,13 @@ $ deja "jwt refresh token"
 
 | 工具 | 参数 | 返回值 |
 | --- | --- | --- |
-| `deja` | `mode`、`q`、`scope?`、`kind?`、`topic?`、`body?`、`harness?`、`project?`、`since?`、`limit?`、`offset?` | 下表各模式对应的有界响应内容。 |
+| `deja` | `mode`、`q`、`scope?`、`kind?`、`topic?`、`body?`、`harness?`、`project?`、`since?`、`limit?`、`offset?`、`role?` | 下表各模式对应的有界响应内容。 |
 
-| 模式 | `q` | 可选参数 | 返回值 |
+| 模式 | `q` | 其他参数 | 返回值 |
 | --- | --- | --- | --- |
 | `recall` | 1–3 个精确词（路径、报错、参数或符号） | `harness?`、`scope?`、`limit?`、`offset?` | 限制在 4 KB 内的紧凑片段。 |
-| `context` | 1–3 个精确词 | `harness?` | 包含修改代码片段的 Markdown 会话摘要。 |
+| `context` | 检索词或会话 ID | `harness?` | 长度受限的摘要，包含修改过的代码片段。 |
+| `show` | 完整且准确的会话 ID | `harness` (必填)、`role?` (`user` / `assistant`)、`offset?`、`limit?` | [已索引的对话](../INTEGRATING.md#reading-a-session-over-mcp)。将 `next_offset` 的值作为下一次请求的 `offset`，直到该值为 `null`。 |
 | `blame` | 文件路径（可选 `:line`）、commit 或 `rev..rev` 区间 | `harness?`、`project?`、`scope?`、`since?`、`limit?`、`all?` | 相关会话、行级归属或提交起源。 |
 | `fix` | 报错原文 | `scope?`、`limit?` | 同报错之后实际执行成功的修复命令。 |
 | `how` | 命令或工具名（如 `go test`） | `project?`、`scope?`、`limit?` | 在本机观测到过的真实调用与参数。 |
@@ -455,4 +456,4 @@ rm -rf ~/.cache/deja ~/.local/share/deja ~/.config/deja
 
 MIT © [Vladislav Shulcz](https://github.com/vshulcz)
 
-<!-- source-sha256: 630348a86fdfafea -->
+<!-- source-sha256: 45255b76c0203fd0 -->

@@ -218,12 +218,13 @@ Referenz: [CLI-Befehle](https://vshulcz.github.io/deja-vu/guide/commands.html) �
 
 | Tool | Argumente | Rückgabe |
 | --- | --- | --- |
-| `deja` | `mode`, `q`, `scope?`, `kind?`, `topic?`, `body?`, `harness?`, `project?`, `since?`, `limit?`, `offset?` | Modus-spezifische, größenbegrenzte Nutzlast. |
+| `deja` | `mode`, `q`, `scope?`, `kind?`, `topic?`, `body?`, `harness?`, `project?`, `since?`, `limit?`, `offset?`, `role?` | Modus-spezifische, größenbegrenzte Nutzlast. |
 
-| Modus | `q` | Optionale Args | Rückgabe |
+| Modus | `q` | Weitere Argumente | Rückgabe |
 | --- | --- | --- | --- |
 | `recall` | 1–3 exakte Begriffe (Pfad, Fehler, Flag, Symbol) | `harness?`, `scope?`, `limit?`, `offset?` | Kompakte Snippets bis max. 4 KB. |
-| `context` | 1–3 exakte Begriffe | `harness?` | Markdown-Session-Digest inkl. geänderter Code-Spans. |
+| `context` | Suchbegriffe oder Session-ID | `harness?` | Längenbegrenzte Zusammenfassung mit geänderten Codeabschnitten. |
+| `show` | Exakte Session-ID | `harness` (Pflichtfeld), `role?` (`user` / `assistant`), `offset?`, `limit?` | [Indexierter Dialog](../INTEGRATING.md#reading-a-session-over-mcp). `next_offset` als `offset` übergeben, bis der Wert `null` ist. |
 | `blame` | Dateipfad (optional `:line`), Commit oder `rev..rev`-Bereich | `harness?`, `project?`, `scope?`, `since?`, `limit?`, `all?` | Sessions, Zeilenzuordnung oder Commit-Herkunft. |
 | `fix` | Exakte Fehlermeldung | `scope?`, `limit?` | Erfolgreiche Kommandos nach derselben Fehlermeldung. |
 | `how` | Befehls- oder Tool-Name (z. B. `go test`) | `project?`, `scope?`, `limit?` | Hier beobachtete Aufrufe und Flags. |
@@ -449,4 +450,4 @@ Fehler bitte in [GitHub Issues](https://github.com/vshulcz/deja-vu/issues) melde
 
 MIT © [Vladislav Shulcz](https://github.com/vshulcz)
 
-<!-- source-sha256: 630348a86fdfafea -->
+<!-- source-sha256: 45255b76c0203fd0 -->

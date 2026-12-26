@@ -218,12 +218,13 @@ $ deja "jwt refresh token"
 
 | Инструмент | Аргументы | Возвращает |
 | --- | --- | --- |
-| `deja` | `mode`, `q`, `scope?`, `kind?`, `topic?`, `body?`, `harness?`, `project?`, `since?`, `limit?`, `offset?` | Ограниченный по объёму ответ согласно режиму ниже. |
+| `deja` | `mode`, `q`, `scope?`, `kind?`, `topic?`, `body?`, `harness?`, `project?`, `since?`, `limit?`, `offset?`, `role?` | Ограниченный по объёму ответ согласно режиму ниже. |
 
-| Режим | `q` | Необязательные поля | Возвращает |
+| Режим | `q` | Другие аргументы | Возвращает |
 | --- | --- | --- | --- |
 | `recall` | 1–3 точных термина (путь, ошибка, флаг, символ) | `harness?`, `scope?`, `limit?`, `offset?` | Компактные сниппеты до 4 KB. |
-| `context` | 1–3 точных термина | `harness?` | Markdown-дайджест с изменёнными фрагментами кода. |
+| `context` | Поисковые термины или ID сессии | `harness?` | Сводка ограниченного объёма с изменёнными фрагментами кода. |
+| `show` | Точный ID сессии | `harness` (обязательно), `role?` (`user` / `assistant`), `offset?`, `limit?` | [Проиндексированный диалог](../INTEGRATING.md#reading-a-session-over-mcp). Передавайте `next_offset` в `offset`, пока не получите `null`. |
 | `blame` | Путь к файлу (`:line`), коммит или диапазон `rev..rev` | `harness?`, `project?`, `scope?`, `since?`, `limit?`, `all?` | Сессии, атрибуция строк и источник коммитов. |
 | `fix` | Дословный текст ошибки | `scope?`, `limit?` | Команды, сработавшие после такой же ошибки. |
 | `how` | Имя команды или инструмента (напр. `go test`) | `project?`, `scope?`, `limit?` | Наблюдавшиеся в этой среде вызовы и флаги. |
@@ -449,4 +450,4 @@ rm -rf ~/.cache/deja ~/.local/share/deja ~/.config/deja
 
 MIT © [Vladislav Shulcz](https://github.com/vshulcz)
 
-<!-- source-sha256: 630348a86fdfafea -->
+<!-- source-sha256: 45255b76c0203fd0 -->

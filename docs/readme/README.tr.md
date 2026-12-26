@@ -219,12 +219,13 @@ Başvuru: [CLI komutları](https://vshulcz.github.io/deja-vu/guide/commands.html
 
 | Araç | Parametreler | Dönüş değeri |
 | --- | --- | --- |
-| `deja` | `mode`, `q`, `scope?`, `kind?`, `topic?`, `body?`, `harness?`, `project?`, `since?`, `limit?`, `offset?` | Seçilen moda özel boyut sınırlı yanıt. |
+| `deja` | `mode`, `q`, `scope?`, `kind?`, `topic?`, `body?`, `harness?`, `project?`, `since?`, `limit?`, `offset?`, `role?` | Seçilen moda özel boyut sınırlı yanıt. |
 
-| Mod | `q` | İsteğe bağlı | Dönüş değeri |
+| Mod | `q` | Diğer bağımsız değişkenler | Dönüş değeri |
 | --- | --- | --- | --- |
 | `recall` | 1–3 kesin terim (yol, hata, bayrak, sembol) | `scope?`, `harness?`, `limit?`, `offset?` | En fazla ~4 KB kompakt kişisel ve ekip parçaları. |
-| `context` | 1–3 kesin terim veya `team:<id>` | `scope?`, `harness?` | Değiştirilmiş kod aralıklarıyla Markdown özeti veya tam ekip kartı gövdesi. |
+| `context` | Arama terimleri, oturum kimliği veya `team:<id>` | `scope?`, `harness?` | Değiştirilen kod parçalarını içeren sınırlı uzunlukta özet veya ekip kartının tam metni. |
+| `show` | Tam oturum kimliği | `harness` (zorunlu), `role?` (`user` / `assistant`), `offset?`, `limit?` | [Dizine eklenmiş diyalog](../INTEGRATING.md#reading-a-session-over-mcp). `next_offset` değeri `null` olana kadar bu değeri `offset` olarak iletin. |
 | `blame` | Dosya yolu (isteğe bağlı `:line`) veya commit/aralık | `scope?`, `harness?`, `project?`, `since?`, `limit?`, `all?` | Dosya, satır ve commit'lerle ilişkili oturumlar ve kararlar. |
 | `fix` | Birebir hata metni | `scope?`, `limit?` | Aynı hatadan sonra çalışan komutlar ve ekip düzeltmeleri. |
 | `how` | Komut veya araç adı (örn. `go test`) | `scope?`, `project?`, `limit?` | Bu ortamda gözlenen çağrılar ve bayraklar. |
@@ -450,4 +451,4 @@ Hata bildirimlerini [GitHub Issues](https://github.com/vshulcz/deja-vu/issues) �
 
 MIT © [Vladislav Shulcz](https://github.com/vshulcz)
 
-<!-- source-sha256: 630348a86fdfafea -->
+<!-- source-sha256: 45255b76c0203fd0 -->

@@ -33,7 +33,7 @@ grok plugin install deja
 
 ## 含まれる機能
 
-- **`deja` MCP ツール**（11 モード：`recall`・`fix`・`blame`・`how`・`orient`・`context`・`remember`・`handoff`・`wip`・`review`・`origin`）
+- **`deja` MCP ツール**（10 モード：`recall`・`context`・`show`・`blame`・`fix`・`how`・`orient`・`remember`・`handoff`・`review`）
 - **`deja-history` スキル**および **`/deja:recall <query>`** コマンド
 - **6 つのフック（`hooks/recall.mjs`）**：`SessionStart`、`UserPromptSubmit`、`PreToolUse`（`updatedInput`）、`PostToolUse`（Grok 1.0.41 の `Bash` 実行対応）、`PreCompact`、`SessionEnd`
 
@@ -65,4 +65,4 @@ grok plugin install deja
 
 MIT
 
-<!-- source-sha256: 3703fe4a302305ec -->
+<!-- source-sha256: 8e4c5ff7ed394091 -->
