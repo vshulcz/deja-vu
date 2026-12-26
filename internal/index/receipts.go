@@ -83,10 +83,8 @@ func rebuildReceipts(dir string, m Manifest) {
 			by := map[receiptCopy]*model.Session{}
 			paths := map[string][]string{}
 			if err := eachRecordForKeys(filepath.Join(dir, "records.bin"), t, want, func(r Record) {
-				meta, ok := m.Sessions[r.Key]
-				if !ok {
-					return
-				}
+				// want is built from m.Sessions, so every record handed here names one.
+				meta := m.Sessions[r.Key]
 				at := receiptCopy{key: r.Key, path: r.SourcePath}
 				s := by[at]
 				if s == nil {
@@ -106,8 +104,8 @@ func rebuildReceipts(dir string, m Manifest) {
 				ps := paths[k]
 				slices.Sort(ps)
 				for _, p := range ps {
-					if s := by[receiptCopy{key: k, path: p}]; s != nil && !yield(*s) {
-						return nil
+					if s := by[receiptCopy{key: k, path: p}]; s != nil {
+						_ = yield(*s)
 					}
 				}
 			}

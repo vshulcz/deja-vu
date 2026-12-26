@@ -599,8 +599,8 @@ func Forget(dir string, o ForgetOptions) (ForgetResult, error) {
 		}
 	}
 	if o.Validate != nil {
-		if err := o.Validate(result); err != nil {
-			return result, err
+		if validateErr := o.Validate(result); validateErr != nil {
+			return result, validateErr
 		}
 	}
 	if unindexed != nil {
@@ -641,8 +641,8 @@ func Forget(dir string, o ForgetOptions) (ForgetResult, error) {
 	// had forgotten a million note lines (#1029). A torn append loses the keys
 	// it was in the middle of writing, which is the same outcome as crashing a
 	// moment earlier; unforget, which removes keys, still rewrites in full.
-	if err := appendTombstones(added); err != nil {
-		return result, err
+	if tombErr := appendTombstones(added); tombErr != nil {
+		return result, tombErr
 	}
 	// Persist the removal before the rebuild. The rebuild intentionally carries
 	// compactions through an index swap, so leaving the packet in the old core
@@ -654,14 +654,14 @@ func Forget(dir string, o ForgetOptions) (ForgetResult, error) {
 			hasCore = statErr == nil
 		}
 		if hasCore {
-			if err := writeManifestOnly(dir, m); err != nil {
-				return result, err
+			if manifestErr := writeManifestOnly(dir, m); manifestErr != nil {
+				return result, manifestErr
 			}
 			invalidateManifestCache(dir)
 		}
 	}
-	if err := forgetCompactionSidecar(dir, o, exact); err != nil {
-		return result, err
+	if cleanupErr := forgetCompactionSidecar(dir, o, exact); cleanupErr != nil {
+		return result, cleanupErr
 	}
 	if compactionOnly || o.DeferRebuild {
 		// When compactionOnly or DeferRebuild is set, there is no rebuild to
@@ -671,8 +671,8 @@ func Forget(dir string, o ForgetOptions) (ForgetResult, error) {
 			keys = append(keys, key)
 		}
 		sort.Strings(keys)
-		if err := writeTombstoneMirrorAt(dir, keys); err != nil {
-			return result, err
+		if mirrorErr := writeTombstoneMirrorAt(dir, keys); mirrorErr != nil {
+			return result, mirrorErr
 		}
 		if o.DeferRebuild && !compactionOnly {
 			result.Deferred = true
@@ -689,8 +689,8 @@ func Forget(dir string, o ForgetOptions) (ForgetResult, error) {
 		return result, err
 	}
 	if !compacted {
-		if err := rebuildWithTombstones(dir, "", "", currentFiles(""), nil, dead); err != nil {
-			return result, err
+		if rebuildErr := rebuildWithTombstones(dir, "", "", currentFiles(""), nil, dead); rebuildErr != nil {
+			return result, rebuildErr
 		}
 	}
 	// After the rebuild, not before: rebuilding recreates the index directory

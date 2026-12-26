@@ -3,9 +3,12 @@ package index
 import (
 	"bytes"
 	"encoding/binary"
+	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -16,11 +19,11 @@ import (
 )
 
 // writeClaudeTwo seeds two Claude transcripts with distinct needles.
-func writeClaudeTwo(t *testing.T, tmp string) (dir, s1, s2 string) {
+func writeClaudeTwo(t *testing.T, tmp string) (dir, s2 string) {
 	t.Helper()
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(tmp, "config"))
 	proj := filepath.Join(os.Getenv("DEJA_CLAUDE_ROOT"), "-proj")
-	s1 = filepath.Join(proj, "s1.jsonl")
+	s1 := filepath.Join(proj, "s1.jsonl")
 	s2 = filepath.Join(proj, "s2.jsonl")
 	write(t, s1, claudeLine("s1", "2026-07-11T10:00:00Z", "deadneedle one")+
 		claudeLine("s1", "2026-07-11T10:00:01Z", "deadneedle two"))
@@ -29,7 +32,7 @@ func writeClaudeTwo(t *testing.T, tmp string) (dir, s1, s2 string) {
 	if err := Ensure(dir, "", true, nil); err != nil {
 		t.Fatal(err)
 	}
-	return dir, s1, s2
+	return dir, s2
 }
 
 // A default `deja forget` compacts the existing index instead of re-reading
@@ -38,7 +41,7 @@ func writeClaudeTwo(t *testing.T, tmp string) (dir, s1, s2 string) {
 // transcript the index has never read is not picked up by the forget (#6955).
 func TestForgetCompactsFromIndexWithoutReadingTranscripts(t *testing.T) {
 	tmp := hermeticIndexEnv(t)
-	dir, _, s2 := writeClaudeTwo(t, tmp)
+	dir, s2 := writeClaudeTwo(t, tmp)
 
 	// Changes on disk after the last build: s2 is rewritten and a new
 	// transcript appears. A full rebuild would read both; compaction must not.
@@ -130,7 +133,7 @@ func TestForgetCompactsFromIndexWithoutReadingTranscripts(t *testing.T) {
 // valid empty index (#6955).
 func TestForgetCompactionDropsPendingDeferredTombstones(t *testing.T) {
 	tmp := hermeticIndexEnv(t)
-	dir, _, _ := writeClaudeTwo(t, tmp)
+	dir, _ := writeClaudeTwo(t, tmp)
 
 	deferred, err := Forget(dir, ForgetOptions{Session: "s1", DeferRebuild: true})
 	if err != nil || !deferred.Deferred {
@@ -177,7 +180,7 @@ func TestForgetCompactionDropsPendingDeferredTombstones(t *testing.T) {
 // the surviving session's on the compaction path.
 func TestForgetCompactionPrunesSidecars(t *testing.T) {
 	tmp := hermeticIndexEnv(t)
-	dir, _, _ := writeClaudeTwo(t, tmp)
+	dir, _ := writeClaudeTwo(t, tmp)
 	now := time.Now()
 	writeFixTables(dir, []FixPair{
 		{Sig: 991101, Error: "gone fix error", Command: "gone fix command", Key: "claude:s1", When: now, Project: "/proj", Repaired: true},
@@ -303,7 +306,7 @@ func TestForgetCompactionRemovesSetAsideRow(t *testing.T) {
 // the index is left serving.
 func TestForgetCompactionOnlyPacketOnIndexedStore(t *testing.T) {
 	tmp := hermeticIndexEnv(t)
-	dir, _, _ := writeClaudeTwo(t, tmp)
+	dir, _ := writeClaudeTwo(t, tmp)
 	workspace := t.TempDir()
 	state := compactionState("native-only", workspace, time.Unix(20, 0))
 	if _, err := PutCompaction(dir, state); err != nil {
@@ -335,7 +338,7 @@ func TestCompactForgottenFiltersCompactionPackets(t *testing.T) {
 		t.Fatalf("missing manifest: compactForgotten = (%v, %v), want fallback", ok, err)
 	}
 	tmp := hermeticIndexEnv(t)
-	dir, _, _ := writeClaudeTwo(t, tmp)
+	dir, _ := writeClaudeTwo(t, tmp)
 	workspace := t.TempDir()
 	live := compactionState("kept-native", workspace, time.Unix(20, 0))
 	dead := compactionState("dead-native", workspace, time.Unix(21, 0))
@@ -347,7 +350,7 @@ func TestCompactForgottenFiltersCompactionPackets(t *testing.T) {
 		compactionKey(live.SessionID, live.Workspace): live,
 		compactionKey(dead.SessionID, dead.Workspace): dead,
 	}
-	if err := writeManifestOnly(dir, m); err != nil {
+	if err = writeManifestOnly(dir, m); err != nil {
 		t.Fatal(err)
 	}
 	ok, err := compactForgotten(dir, map[string]bool{"codex:dead-native": true})
@@ -412,12 +415,7 @@ func containsFileBase(paths []string, base string) bool {
 
 // containsPath reports whether paths lists target.
 func containsPath(paths []string, target string) bool {
-	for _, p := range paths {
-		if p == target {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(paths, target)
 }
 
 // A default forget leaves no byte of the forgotten session's content in any
@@ -500,9 +498,10 @@ func TestForgetLeavesNoContentResidue(t *testing.T) {
 		t.Fatalf("premise: compaction sidecar %s does not hold the needle; hits=%v", compactionSidecarPath(dir), before)
 	}
 	required := []string{
-		"records.bin", "receipts.bin", "manifest.gob",
-		"commands.gob", "commands-state.bin", "commandfails-state.gob",
-		"experience.gob", "fixes.gob", "fixraw.gob", "sessionfacts.gob",
+		"records.bin", "receipts.bin", "manifest.gob", "sessions.bin",
+		"commands.gob", "commands-state.bin", "commandfails.gob",
+		"commandfails-state.gob", "experience.gob", "fixes.gob",
+		"fixraw.gob", "sessionfacts.gob",
 	}
 	var missing []string
 	for _, name := range required {
@@ -524,7 +523,7 @@ func TestForgetLeavesNoContentResidue(t *testing.T) {
 	if hits := indexFilesContaining(t, dir, oldNeedle); len(hits) > 0 {
 		t.Errorf("earlier version's content survives forget in %v", hits)
 	}
-	if _, err := os.Stat(compactionSidecarPath(dir)); !os.IsNotExist(err) {
+	if _, err = os.Stat(compactionSidecarPath(dir)); !os.IsNotExist(err) {
 		t.Errorf("compaction sidecar remains after forget: %v", err)
 	}
 	for _, name := range required {
@@ -538,10 +537,10 @@ func TestForgetLeavesNoContentResidue(t *testing.T) {
 	if !readTombstoneFile(tombstoneMirrorPath(dir))["claude:residue1"] {
 		t.Error("the tombstone mirror does not name the forgotten session")
 	}
-	if _, err := os.Stat(dir + ".tmp"); !os.IsNotExist(err) {
+	if _, err = os.Stat(dir + ".tmp"); !os.IsNotExist(err) {
 		t.Errorf("staging directory left behind: %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(dir, recordOffsetsFile)); err != nil {
+	if _, err = os.Stat(filepath.Join(dir, recordOffsetsFile)); err != nil {
 		t.Errorf("%s missing after compaction: %v", recordOffsetsFile, err)
 	}
 	m, err := readManifest(dir)
@@ -570,7 +569,7 @@ func TestForgetLeavesNoContentResidue(t *testing.T) {
 // full rebuild and still leaves the index usable without the named session.
 func TestForgetCompactionFallsBackOnDamagedRecords(t *testing.T) {
 	tmp := hermeticIndexEnv(t)
-	dir, _, _ := writeClaudeTwo(t, tmp)
+	dir, _ := writeClaudeTwo(t, tmp)
 	if err := os.Truncate(filepath.Join(dir, "records.bin"), 8); err != nil {
 		t.Fatal(err)
 	}
@@ -768,7 +767,7 @@ func TestForgetCompactionDropsReceiptOfSetAsideRow(t *testing.T) {
 // carrying the corrupt payload into the new log.
 func TestForgetCompactionFallsBackOnUnknownRecordEncoding(t *testing.T) {
 	tmp := hermeticIndexEnv(t)
-	dir, _, _ := writeClaudeTwo(t, tmp)
+	dir, _ := writeClaudeTwo(t, tmp)
 	patchRecordFlag(t, dir, "claude:s2", 0x7f)
 	res, err := Forget(dir, ForgetOptions{Session: "s1"})
 	if err != nil {
@@ -801,7 +800,7 @@ func TestForgetCompactionFallsBackOnUnknownRecordEncoding(t *testing.T) {
 // unreadable.
 func TestForgetCompactionFallsBackOnFalseDeflateFlag(t *testing.T) {
 	tmp := hermeticIndexEnv(t)
-	dir, _, _ := writeClaudeTwo(t, tmp)
+	dir, _ := writeClaudeTwo(t, tmp)
 	patchRecordFlag(t, dir, "claude:s2", recordDeflated)
 	res, err := Forget(dir, ForgetOptions{Session: "s1"})
 	if err != nil {
@@ -1168,7 +1167,7 @@ func TestForgetCompactionReceiptsUnwrapLegacyPrompts(t *testing.T) {
 		ID: "wrapped", Harness: "claude", Project: "app", Path: orphanPath,
 		Started: when, Updated: when.Add(time.Minute),
 	}}
-	if err := appendImportedRecords(dir1, &m, recs, metas); err != nil {
+	if err = appendImportedRecords(dir1, &m, recs, metas); err != nil {
 		t.Fatal(err)
 	}
 	dir2 := filepath.Join(tmp, "rebuild-index")
@@ -1223,6 +1222,7 @@ func TestForgetCompactionFallsBackOnUnsafeIndexStates(t *testing.T) {
 		corrupt func(t *testing.T, dir string)
 	}{
 		{"legacy format", func(t *testing.T, dir string) {
+			t.Helper()
 			m, err := readManifest(dir)
 			if err != nil {
 				t.Fatal(err)
@@ -1233,6 +1233,7 @@ func TestForgetCompactionFallsBackOnUnsafeIndexStates(t *testing.T) {
 			}
 		}},
 		{"other version", func(t *testing.T, dir string) {
+			t.Helper()
 			m, err := readManifest(dir)
 			if err != nil {
 				t.Fatal(err)
@@ -1243,6 +1244,7 @@ func TestForgetCompactionFallsBackOnUnsafeIndexStates(t *testing.T) {
 			}
 		}},
 		{"scoped build", func(t *testing.T, dir string) {
+			t.Helper()
 			m, err := readManifest(dir)
 			if err != nil {
 				t.Fatal(err)
@@ -1253,6 +1255,7 @@ func TestForgetCompactionFallsBackOnUnsafeIndexStates(t *testing.T) {
 			}
 		}},
 		{"partial build", func(t *testing.T, dir string) {
+			t.Helper()
 			m, err := readManifest(dir)
 			if err != nil {
 				t.Fatal(err)
@@ -1266,7 +1269,7 @@ func TestForgetCompactionFallsBackOnUnsafeIndexStates(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			tmp := hermeticIndexEnv(t)
-			dir, _, _ := writeClaudeTwo(t, tmp)
+			dir, _ := writeClaudeTwo(t, tmp)
 			tc.corrupt(t, dir)
 			res, err := Forget(dir, ForgetOptions{Session: "s1"})
 			if err != nil || res.Sessions != 1 || res.Tombstones != 1 || res.Deferred {
@@ -1293,7 +1296,7 @@ func TestForgetCompactionFallsBackOnUnsafeIndexStates(t *testing.T) {
 // full rebuild when they are still there under the lock.
 func TestCompactForgottenFallsBackOnInterruptedMarkers(t *testing.T) {
 	tmp := hermeticIndexEnv(t)
-	dir, _, _ := writeClaudeTwo(t, tmp)
+	dir, _ := writeClaudeTwo(t, tmp)
 	for _, marker := range []string{appendPendingFile, scrubPendingFile} {
 		if err := os.WriteFile(filepath.Join(dir, marker), []byte("0"), 0o600); err != nil {
 			t.Fatal(err)
@@ -1309,4 +1312,156 @@ func TestCompactForgottenFallsBackOnInterruptedMarkers(t *testing.T) {
 	if ok, err := compactForgotten(dir, map[string]bool{"claude:s1": true}); err != nil || !ok {
 		t.Fatalf("compactForgotten after clearing markers = (%v, %v), want applied", ok, err)
 	}
+}
+
+// A manifest-only compaction update that cannot be written is returned to the
+// caller instead of silently counting as compacted.
+func TestCompactForgottenSurfacesManifestWriteError(t *testing.T) {
+	tmp := hermeticIndexEnv(t)
+	dir, _ := writeClaudeTwo(t, tmp)
+	workspace := t.TempDir()
+	live := compactionState("kept-native", workspace, time.Unix(20, 0))
+	dead := compactionState("dead-native", workspace, time.Unix(21, 0))
+	m, err := readManifest(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.Compactions = map[string]CompactionState{
+		compactionKey(live.SessionID, live.Workspace): live,
+		compactionKey(dead.SessionID, dead.Workspace): dead,
+	}
+	if manifestErr := writeManifestOnly(dir, m); manifestErr != nil {
+		t.Fatal(manifestErr)
+	}
+	// A directory where the atomic manifest temp file would be opened makes
+	// writeManifestOnly fail on every platform.
+	if mkdirErr := os.Mkdir(filepath.Join(dir, "manifest.gob.tmp"), 0o755); mkdirErr != nil {
+		t.Fatal(mkdirErr)
+	}
+	ok, err := compactForgotten(dir, map[string]bool{"codex:dead-native": true})
+	if err == nil || ok {
+		t.Fatalf("compactForgotten = (%v, %v), want the manifest write error", ok, err)
+	}
+}
+
+func TestCompactWriteFailedSplitsCorruptFromOtherErrors(t *testing.T) {
+	tmp := filepath.Join(t.TempDir(), "idx.tmp")
+	if err := mkdirIndexAll(filepath.Join(tmp, "buckets")); err != nil {
+		t.Fatal(err)
+	}
+	if err := stampIndexOwner(tmp); err != nil {
+		t.Fatal(err)
+	}
+	ok, err := compactWriteFailed(tmp, fmt.Errorf("%w: torn record", errCorruptIndex))
+	if ok || err != nil {
+		t.Fatalf("corrupt error: compactWriteFailed = (%v, %v), want fallback", ok, err)
+	}
+	if _, statErr := os.Stat(tmp); !os.IsNotExist(statErr) {
+		t.Fatalf("staging directory not cleaned up: %v", statErr)
+	}
+	other := errors.New("disk full")
+	keep := filepath.Join(t.TempDir(), "keep.tmp")
+	ok, err = compactWriteFailed(keep, other)
+	if !ok || !errors.Is(err, other) {
+		t.Fatalf("other error: compactWriteFailed = (%v, %v), want passthrough", ok, err)
+	}
+}
+
+// Errors from the compaction write and from the fallback rebuild reach the
+// Forget caller instead of being reported as a successful forget.
+func TestForgetReturnsCompactionWriteAndFallbackErrors(t *testing.T) {
+	t.Run("compaction write", func(t *testing.T) {
+		tmp := hermeticIndexEnv(t)
+		dir, _ := writeClaudeTwo(t, tmp)
+		write(t, dir+".tmp", "blocks staging")
+		if _, err := Forget(dir, ForgetOptions{Session: "s1"}); err == nil {
+			t.Fatal("Forget returned nil with the compaction staging path blocked")
+		}
+	})
+	t.Run("fallback rebuild", func(t *testing.T) {
+		tmp := hermeticIndexEnv(t)
+		dir, _ := writeClaudeTwo(t, tmp)
+		m, err := readManifest(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		m.Format = onDiskFormat - 1
+		if err = writeManifestOnly(dir, m); err != nil {
+			t.Fatal(err)
+		}
+		write(t, dir+".tmp", "blocks staging")
+		if _, err = Forget(dir, ForgetOptions{Session: "s1"}); err == nil {
+			t.Fatal("Forget returned nil with the fallback staging path blocked")
+		}
+	})
+}
+
+func TestRebuildReceiptsHandlesSearchOnlyOrphansAndCorruptRecords(t *testing.T) {
+	t.Run("search only", func(t *testing.T) {
+		tmp := hermeticIndexEnv(t)
+		dir := filepath.Join(tmp, "index")
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		rebuildReceipts(dir, Manifest{SearchOnly: true})
+		if _, err := os.Stat(filepath.Join(dir, "receipts.bin")); !os.IsNotExist(err) {
+			t.Fatalf("SearchOnly wrote receipts: %v", err)
+		}
+	})
+	t.Run("orphan record ignored", func(t *testing.T) {
+		tmp := hermeticIndexEnv(t)
+		dir := filepath.Join(tmp, "index")
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		f, err := os.Create(filepath.Join(dir, "records.bin"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		tbl := newRecordTables()
+		records := []Record{
+			{Key: "claude:orphan", SourcePath: "/orphan.jsonl", Role: "assistant", Text: "Orphan answer unmatched 1234567890"},
+			{Key: "claude:live", SourcePath: "/live.jsonl", Role: "user", Text: "payments_client gives up on the first timeout, fix it"},
+			{Key: "claude:live", SourcePath: "/live.jsonl", Role: "command", Text: "grep -n retry_limit payments_client.go"},
+			{Key: "claude:live", SourcePath: "/live.jsonl", Role: "tool-output", Text: "12: retry_limit = 0 // payments_client"},
+			{Key: "claude:live", SourcePath: "/live.jsonl", Role: "assistant", Text: "Fixed: retry_limit in payments_client was 0, set it to 5"},
+		}
+		for _, r := range records {
+			if _, err = writeRecord(f, r, tbl); err != nil {
+				_ = f.Close()
+				t.Fatal(err)
+			}
+		}
+		if err = f.Close(); err != nil {
+			t.Fatal(err)
+		}
+		m := Manifest{RecordStrings: tbl.strs, Sessions: map[string]SessionMeta{
+			"claude:live": {ID: "live", Harness: "claude", Project: "app", Path: "/live.jsonl"},
+		}}
+		rebuildReceipts(dir, m)
+		if _, err := os.Stat(filepath.Join(dir, "receipts.bin")); err != nil {
+			t.Fatalf("receipts.bin not written for live session: %v", err)
+		}
+		if got := evidence.Open(dir).Lookup("claude", "live", records[4].Text); len(got) == 0 {
+			t.Fatal("live session receipt missing")
+		}
+	})
+	t.Run("corrupt records drop stale receipts", func(t *testing.T) {
+		tmp := hermeticIndexEnv(t)
+		dir := filepath.Join(tmp, "index")
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "receipts.bin"), []byte("stale receipts"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "records.bin"), []byte{0xff, 0xff, 0xff, 0xff, 0xff, 0xff}, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		m := Manifest{Sessions: map[string]SessionMeta{"claude:live": {ID: "live", Harness: "claude", Path: "/live.jsonl"}}}
+		rebuildReceipts(dir, m)
+		if _, err := os.Stat(filepath.Join(dir, "receipts.bin")); !os.IsNotExist(err) {
+			t.Fatalf("stale receipts kept after record read error: %v", err)
+		}
+	})
 }

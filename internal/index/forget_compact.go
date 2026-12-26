@@ -140,16 +140,21 @@ func compactForgotten(dir string, dead map[string]bool) (bool, error) {
 	merged.Store(0)
 	lastIngestFiles.Store(0)
 	if err := rp.write(); err != nil {
-		// Corruption the preflight did not see (a race or a format the
-		// decoder rejects late) leaves the live index untouched: let the
-		// caller rebuild it from the transcripts instead of failing forget
-		// after the tombstone was already appended.
-		if IsCorrupt(err) {
-			_ = removeOwnedStagingDir(rp.tmp)
-			return false, nil
-		}
-		return true, err
+		return compactWriteFailed(rp.tmp, err)
 	}
 	recordCompletedPass(rp.dir, "compact", 0, rp.passStart, rp.writeStart, rp.syncBefore)
 	return true, nil
+}
+
+// compactWriteFailed decides what a failed compaction write means for Forget.
+// Corruption the preflight did not see (a race or a format the decoder rejects
+// late) leaves the live index untouched: its staging directory is removed and
+// the caller falls back to rebuilding from the transcripts instead of failing
+// forget after the tombstone was already appended. Any other error is returned.
+func compactWriteFailed(tmp string, err error) (bool, error) {
+	if IsCorrupt(err) {
+		_ = removeOwnedStagingDir(tmp)
+		return false, nil
+	}
+	return true, err
 }
