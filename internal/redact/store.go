@@ -2,25 +2,25 @@ package redact
 
 import "strings"
 
-// secretStore is a command that hands a value to a secret store. Its arguments
+// storeCommand is a command that hands a value to a secret store. Its arguments
 // name the value as anything (`SESSION=…`, `--value …`), so no rule that wants a
 // key word beside the value sees it.
-type secretStore struct {
+type storeCommand struct {
 	head  string   // the words that name the command
 	flags []string // the value follows one of these
 	pairs bool     // the values are in NAME=value words
 	only  string   // a word without which the command stores no secret
 }
 
-// secretStores holds the commands behind a word that all of them have, the
+// storeCommands holds the commands behind a word that all of them have, the
 // rarest byte of it to look for, and what can follow the word.
-var secretStores = []struct {
+var storeCommands = []struct {
 	gate     string
 	anchor   int
 	next     []string
-	commands []secretStore
+	commands []storeCommand
 }{
-	{gate: "secret", anchor: 2, next: []string{" set ", "s set ", "smanager ", " generic "}, commands: []secretStore{
+	{gate: "secret", anchor: 2, next: []string{" set ", "s set ", "smanager ", " generic "}, commands: []storeCommand{
 		// `gh secret set NAME --body …`, `az keyvault secret set --name … --value …`
 		{head: "secret set ", flags: []string{"--body", "-b", "--value"}},
 		{head: "secretsmanager ", flags: []string{"--secret-string"}},
@@ -28,11 +28,11 @@ var secretStores = []struct {
 		{head: "secrets set ", pairs: true},
 		{head: "create secret generic ", pairs: true},
 	}},
-	{gate: "vault kv ", anchor: 6, next: []string{"put ", "patch "}, commands: []secretStore{
+	{gate: "vault kv ", anchor: 6, next: []string{"put ", "patch "}, commands: []storeCommand{
 		{head: "vault kv put ", pairs: true},
 		{head: "vault kv patch ", pairs: true},
 	}},
-	{gate: "ssm put-parameter ", anchor: 7, next: []string{""}, commands: []secretStore{
+	{gate: "ssm put-parameter ", anchor: 7, next: []string{""}, commands: []storeCommand{
 		{head: "ssm put-parameter ", flags: []string{"--value"}, only: "SecureString"},
 	}},
 }
@@ -44,13 +44,13 @@ const fromLiteral = "--from-literal="
 // closed costs its own line and not the text after it.
 const maxQuoted = 4096
 
-// redactSecretStores masks the values of the commands above, over continued
+// redactStoreCommands masks the values of the commands above, over continued
 // lines too.
-func redactSecretStores(s string, p *kindPass) string {
+func redactStoreCommands(s string, p *kindPass) string {
 	if !p.on("credential") {
 		return s
 	}
-	for _, group := range secretStores {
+	for _, group := range storeCommands {
 		if !containsAnchored(s, group.gate, group.anchor) || !followed(s, group.gate, group.next) {
 			continue
 		}
@@ -77,7 +77,7 @@ func followed(s, word string, next []string) bool {
 	}
 }
 
-func (c secretStore) mask(s string, p *kindPass) string {
+func (c storeCommand) mask(s string, p *kindPass) string {
 	var b strings.Builder
 	at, n := 0, 0
 	for i := 0; ; {
@@ -109,9 +109,9 @@ func (c secretStore) mask(s string, p *kindPass) string {
 
 // values returns where the values to mask are in the command whose arguments
 // follow the space at i, and where the command ends.
-func (c secretStore) values(s string, i int) (values [][2]int, end int) {
+func (c storeCommand) values(s string, i int) (values [][2]int, end int) {
 	add := func(lo, hi int) {
-		if lo, hi = unquoted(s, lo, hi); !storesNoSecret(s[lo:hi]) {
+		if lo, hi = unquoted(s, lo, hi); !isStoreReference(s[lo:hi]) {
 			values = append(values, [2]int{lo, hi})
 		}
 	}
@@ -149,9 +149,9 @@ func (c secretStore) values(s string, i int) (values [][2]int, end int) {
 	return values, i
 }
 
-// storesNoSecret reports whether v, given to a secret store, only points at the
+// isStoreReference reports whether v, given to a secret store, only points at the
 // secret or stands for one.
-func storesNoSecret(v string) bool {
+func isStoreReference(v string) bool {
 	if len(v) < 3 || strings.EqualFold(v, "value") {
 		return true
 	}

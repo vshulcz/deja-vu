@@ -120,7 +120,7 @@ func TestSecretStoresOnRandomText(t *testing.T) {
 		}
 		in := b.String()
 		p := kindPass{}
-		out := redactSecretStores(in, &p)
+		out := redactStoreCommands(in, &p)
 		if n := strings.Count(out, stored) - strings.Count(in, stored); n > p.counts["credential"] {
 			t.Fatalf("%q -> %q counted %v", in, out, p.counts)
 		}
