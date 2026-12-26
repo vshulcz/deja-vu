@@ -1079,3 +1079,105 @@ func TestTeamIndexFixRejectsBoilerplateAndMismatchedFileCards(t *testing.T) {
 		t.Fatalf("mismatched file-pinned card unexpectedly matched: hits=%+v err=%v", res.Hits, qErr)
 	}
 }
+
+func TestIsInlineOrBareSyntaxFailureMatrix(t *testing.T) {
+	cases := []struct {
+		name string
+		cmd  string
+		out  string
+		want bool
+	}{
+		{"empty_output", `python3 -c "1+"`, "   \n", false},
+		{"wrapper_python312", `FOO=1 env time rtk python3.12 -c "import sys"`, "SyntaxError: invalid syntax", true},
+		{"uv_run_python", `uv run python -c "1+"`, "SyntaxError: expected ':'", true},
+		{"node_short_eval", `node -e "foo("`, "SyntaxError: Unexpected token '}'", true},
+		{"node_long_eval_eq", `node --eval="foo("`, "SyntaxError: unexpected token", true},
+		{"bun_print", `bun -p "1+"`, "SyntaxError: invalid decimal literal", true},
+		{"nodejs_print", `nodejs --print "x"`, "SyntaxError: cannot assign to literal", true},
+		{"ruby_eval", `ruby -e "end"`, "syntax error, unexpected token", true},
+		{"perl_eval", `perl -e "{"`, "syntax error, unexpected token", true},
+		{"lua_eval", `lua -e "then"`, "syntax error, unexpected token", true},
+		{"php_eval", `php -r "$x="`, "syntax error, unexpected token", true},
+		{"stop_at_double_dash", `python3 -- -c "1+"`, "ModuleNotFoundError: foo", false},
+		{"stop_at_positional", `python3 app.py -c "1+"`, "ModuleNotFoundError: foo", false},
+		{"single_token_cmd", `python3`, "ModuleNotFoundError: foo", false},
+		{"non_eval_cmd", `go test ./...`, "ModuleNotFoundError: foo", false},
+		{"pseudo_stdin_single_quote", "", "File '<stdin>', line 1\nIndentationError: unexpected indent", true},
+		{"pseudo_eval_node", "", "[eval]:1\nSyntaxError: Unexpected token '}'", true},
+		{"pseudo_stdin_node", "", "[stdin]:1\nTabError: inconsistent use of tabs", true},
+		{"pseudo_dash_e", "", "-e:1: unterminated string literal", true},
+		{"pseudo_paren_eval", "", "(eval):1: unexpected token", true},
+		{"real_source_path_wins", `python3 -c "1+"`, "/work/app/parser.py:42:9: SyntaxError: invalid syntax", false},
+		{"trailing_colon_and_non_digit", `python3 -c "1+"`, "foo: bar:baz [eval] <stdin>\nSyntaxError: invalid syntax", true},
+		{"bare_multiline_with_caret", "", "Traceback (most recent call last):\n  File \"<string>\", line 1\n    ^^^~~~\nSyntaxError: invalid syntax", true},
+		{"bare_multiline_with_extra_line", "", "Traceback (most recent call last):\n    foo = bar(\nSyntaxError: invalid syntax", false},
+		{"non_inline_non_syntax", `go test ./...`, "FAIL: TestAlpha\nexpected 1 got 2", false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := IsInlineOrBareSyntaxFailure(tc.cmd, tc.out); got != tc.want {
+				t.Fatalf("IsInlineOrBareSyntaxFailure(%q, %q) = %v, want %v", tc.cmd, tc.out, got, tc.want)
+			}
+		})
+	}
+	for _, tc := range []struct {
+		in   string
+		want bool
+	}{
+		{"", false},
+		{"   \t ", false},
+		{"  ^~ ", true},
+		{"  ^x ", false},
+	} {
+		if got := isCaretPointerLine(tc.in); got != tc.want {
+			t.Fatalf("isCaretPointerLine(%q) = %v, want %v", tc.in, got, tc.want)
+		}
+	}
+}
+
+func TestFixStoreRejectsInlineSyntaxQueries(t *testing.T) {
+	dir := t.TempDir()
+	trace := "File \"<string>\", line 1\nSyntaxError: invalid syntax"
+	if got := FixesForCommand(dir, `python3 -c "1+"`, "SyntaxError: invalid syntax", 3, nil); got != nil {
+		t.Fatalf("FixesForCommand returned %v, want nil", got)
+	}
+	if FixCandidateSeen(dir, trace, nil) {
+		t.Fatal("FixCandidateSeen returned true for inline syntax failure")
+	}
+	if FixWithheldAsIrreversible(dir, trace, nil) {
+		t.Fatal("FixWithheldAsIrreversible returned true for inline syntax failure")
+	}
+}
+
+func TestFixBoilerplateAndDiagPrefixHelpers(t *testing.T) {
+	for _, tc := range []struct {
+		tok  string
+		want bool
+	}{
+		{"", true},
+		{"Traceback", true},
+		{"12345", true},
+		{"err42", false},
+		{"sqlite", false},
+	} {
+		if got := isFixBoilerplateToken(tc.tok); got != tc.want {
+			t.Fatalf("isFixBoilerplateToken(%q) = %v, want %v", tc.tok, got, tc.want)
+		}
+	}
+	if got := distinctiveFixTokens([]string{"Traceback", "123", "sqlite", "SQLITE", "wal"}); !slices.Equal(got, []string{"sqlite", "wal"}) {
+		t.Fatalf("distinctiveFixTokens = %#v, want [sqlite wal]", got)
+	}
+	for _, tc := range []struct {
+		in, want string
+	}{
+		{"error: bad flag", "bad flag"},
+		{"fatal: repository not found", "repository not found"},
+		{"panic: nil deref", "nil deref"},
+		{"fail: TestX", "TestX"},
+		{"plain message", "plain message"},
+	} {
+		if got := trimErrorDiagPrefix(tc.in); got != tc.want {
+			t.Fatalf("trimErrorDiagPrefix(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+}

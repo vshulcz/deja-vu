@@ -198,12 +198,11 @@ func dedupeFact(line string) string {
 
 func normalizeWorkedOnFact(line string) string {
 	const marker = " has been worked on in "
-	i := strings.Index(line, marker)
-	if i < 0 {
+	before, rest, ok := strings.Cut(line, marker)
+	if !ok {
 		return line
 	}
-	head := line[:i] + " has been worked on"
-	rest := line[i+len(marker):]
+	head := before + " has been worked on"
 	// Cut at the first clause separator so volatile session counts, last dates,
 	// and co-change/caller suffixes do not defeat dedupe.
 	if j := strings.Index(rest, " — "); j >= 0 {

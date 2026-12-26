@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -1529,5 +1530,63 @@ func TestSelfEchoExclusionAcrossHooksAndOrient(t *testing.T) {
 	}
 	if got := fixPairLineForStreakExcluding(dir, repoCWD, "make migrate-self", "panic: self trap db closed", 2, []string{"live111111", "live222222"}); got != "" {
 		t.Fatalf("fixPairLineForStreakExcluding leaked excluded session fix pair: %q", got)
+	}
+}
+
+func TestLiveSessionExcludeHelpers(t *testing.T) {
+	hermeticEnv(t)
+	dir := t.TempDir()
+	writeLiveSessions(dir, map[string]time.Time{"live-session-1": time.Now().UTC()})
+
+	if got := activeExcludeIDs(dir, "  sess-123456  "); !slices.Equal(got, []string{"sess-123456"}) {
+		t.Fatalf("activeExcludeIDs explicit = %#v, want [sess-123456]", got)
+	}
+	if got := activeExcludeIDs(dir, "   "); !slices.Equal(got, []string{"live-session-1"}) {
+		t.Fatalf("activeExcludeIDs fallback = %#v, want [live-session-1]", got)
+	}
+	if got := mergeExcludeIDs(nil, nil); got != nil {
+		t.Fatalf("mergeExcludeIDs(nil, nil) = %#v, want nil", got)
+	}
+	if got := mergeExcludeIDs([]string{" b ", "", "a", "b"}, map[string]bool{"c": true, "a": true, " ": true}); !slices.Equal(got, []string{"a", "b", "c"}) {
+		t.Fatalf("mergeExcludeIDs = %#v, want [a b c]", got)
+	}
+	for _, tc := range []struct {
+		in, raw, suffix string
+	}{
+		{"", "", ""},
+		{"codex:abcdef123", "codex:abcdef123", "abcdef123"},
+		{"abcdef123", "abcdef123", ""},
+	} {
+		raw, suf := sessionIDVariants(tc.in)
+		if raw != tc.raw || suf != tc.suffix {
+			t.Fatalf("sessionIDVariants(%q) = (%q, %q), want (%q, %q)", tc.in, raw, suf, tc.raw, tc.suffix)
+		}
+	}
+	for _, tc := range []struct {
+		a, b string
+		want bool
+	}{
+		{"", "abcdef", false},
+		{"abcdef", "", false},
+		{"abc", "abc", true},
+		{"abcde", "abcdef123", false},
+		{"a1b2c3d4", "a1b2c3d4-e5f6-7890", true},
+		{"a1b2c3d4-e5f6-7890", "a1b2c3d4", true},
+		{"a1b2c3d4", "z9y8x7w6", false},
+	} {
+		if got := sessionIDPairMatches(tc.a, tc.b); got != tc.want {
+			t.Fatalf("sessionIDPairMatches(%q, %q) = %v, want %v", tc.a, tc.b, got, tc.want)
+		}
+	}
+	if sessionKeyExcluded("", []string{"a1b2c3d4"}) || sessionKeyExcluded("antigravity:a1b2c3d4", nil) {
+		t.Fatal("sessionKeyExcluded matched empty input")
+	}
+	for _, ex := range []string{"a1b2c3d4", "a1b2c3d4-e5f6-7890", "antigravity:a1b2c3d4"} {
+		if !sessionKeyExcluded("antigravity:a1b2c3d4-e5f6-7890", []string{ex}) {
+			t.Fatalf("sessionKeyExcluded missed match for exclude %q", ex)
+		}
+	}
+	if sessionKeyExcluded("antigravity:a1b2c3d4-e5f6-7890", []string{"codex:zzzzzz999"}) {
+		t.Fatal("sessionKeyExcluded matched unrelated ID")
 	}
 }

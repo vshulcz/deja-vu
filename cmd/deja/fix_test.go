@@ -950,3 +950,37 @@ func TestFixSuppressesInlineAndBareSyntaxFailures(t *testing.T) {
 		}
 	}
 }
+
+func TestFixFallbackSpecificityHelpers(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		text string
+		want bool
+	}{
+		{"bare_traceback", "Traceback (most recent call last):\nSyntaxError: invalid syntax\nline 12", false},
+		{"quoted_phrase", `"connection reset by peer"`, true},
+		{"concrete_path", "error in internal/db/pool.go", true},
+		{"concrete_ext", "config.yaml invalid", true},
+		{"url_and_digits_only", "https://example.com/a/b failed status 500", false},
+		{"pseudo_tokens_only", "[eval] [stdin] (eval) -e <string> SyntaxError", false},
+		{"three_domain_terms", "sqlite wal checkpoint locked", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := fixFallbackSpecificEnough(tc.text); got != tc.want {
+				t.Fatalf("fixFallbackSpecificEnough(%q) = %v, want %v", tc.text, got, tc.want)
+			}
+		})
+	}
+	for _, tc := range []struct {
+		in   string
+		want bool
+	}{
+		{"", false},
+		{"0129", true},
+		{"12a", false},
+	} {
+		if got := isASCIIDigits(tc.in); got != tc.want {
+			t.Fatalf("isASCIIDigits(%q) = %v, want %v", tc.in, got, tc.want)
+		}
+	}
+}

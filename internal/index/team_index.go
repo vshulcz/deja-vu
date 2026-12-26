@@ -965,7 +965,7 @@ func isFixBoilerplateToken(tok string) bool {
 	if tok == "" || fixBoilerplateTokens[tok] {
 		return true
 	}
-	for i := 0; i < len(tok); i++ {
+	for i := range len(tok) {
 		if tok[i] < '0' || tok[i] > '9' {
 			return false
 		}

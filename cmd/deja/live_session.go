@@ -302,11 +302,7 @@ func sessionIDPairMatches(a, b string) bool {
 	if a == b {
 		return true
 	}
-	minLen := len(a)
-	if len(b) < minLen {
-		minLen = len(b)
-	}
-	if minLen < 6 {
+	if min(len(a), len(b)) < 6 {
 		return false
 	}
 	return strings.HasPrefix(a, b) || strings.HasPrefix(b, a)

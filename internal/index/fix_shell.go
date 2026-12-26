@@ -364,6 +364,7 @@ func hasConcreteSourcePathInOutput(text string) bool {
 }
 
 func trimTrailingLineCol(tok string) string {
+	tok = strings.TrimRight(tok, ":")
 	for range 2 {
 		idx := strings.LastIndexByte(tok, ':')
 		if idx <= 0 || idx == len(tok)-1 {
@@ -406,7 +407,7 @@ func isCaretPointerLine(s string) bool {
 	if s == "" {
 		return false
 	}
-	for i := 0; i < len(s); i++ {
+	for i := range len(s) {
 		if s[i] != '^' && s[i] != '~' && s[i] != ' ' && s[i] != '\t' {
 			return false
 		}

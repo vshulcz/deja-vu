@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/vshulcz/deja-vu/internal/model"
 )
 
 func TestRepoRemoteForDir(t *testing.T) {
@@ -239,4 +241,64 @@ func TestRepoRemoteForDir(t *testing.T) {
 			t.Fatalf("updated got %q, want github.com/acme/two", got)
 		}
 	})
+}
+
+func TestIsUmbrellaProjectNameAndResolveSessionRemote(t *testing.T) {
+	for _, tc := range []struct {
+		proj string
+		want bool
+	}{
+		{"antigravity", true},
+		{"  /Claude-Code/ ", true},
+		{"workspace", true},
+		{"users", true},
+		{"billing-api", false},
+		{"", false},
+	} {
+		if got := isUmbrellaProjectName(tc.proj); got != tc.want {
+			t.Fatalf("isUmbrellaProjectName(%q) = %v, want %v", tc.proj, got, tc.want)
+		}
+	}
+
+	tmp := t.TempDir()
+	home := filepath.Join(tmp, "home")
+	repo := filepath.Join(home, "work", "app")
+	if err := os.MkdirAll(filepath.Join(repo, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cfg := "[remote \"origin\"]\n\turl = https://github.com/acme/app.git\n"
+	if err := os.WriteFile(filepath.Join(repo, ".git", "config"), []byte(cfg), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+
+	// Guard exits: nil session, preset Remote, notes harness.
+	resolveSessionRemote(nil)
+	preset := &model.Session{Project: "app", Remote: "github.com/acme/keep"}
+	resolveSessionRemote(preset)
+	if preset.Remote != "github.com/acme/keep" {
+		t.Fatalf("preset Remote overwritten: %q", preset.Remote)
+	}
+	note := &model.Session{Harness: model.NotesHarness, Project: "app"}
+	resolveSessionRemote(note)
+	if note.Remote != "" {
+		t.Fatalf("notes session got Remote %q", note.Remote)
+	}
+
+	msgs := []model.Message{
+		{Role: RoleFiles, Text: filepath.Join(home, "other", "a.go")},
+		{Role: RoleCommand, Text: "$ cd " + repo + " && go test ./..."},
+	}
+	umbrella := &model.Session{Harness: "codex", Project: "antigravity", Messages: msgs}
+	resolveSessionRemote(umbrella)
+	if umbrella.Remote != "" {
+		t.Fatalf("umbrella project resolved cd fallback remote: %q", umbrella.Remote)
+	}
+
+	realProj := &model.Session{Harness: "codex", Project: "app", Messages: msgs}
+	resolveSessionRemote(realProj)
+	if realProj.Remote != "github.com/acme/app" {
+		t.Fatalf("real project remote = %q, want github.com/acme/app", realProj.Remote)
+	}
 }
