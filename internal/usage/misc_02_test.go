@@ -585,14 +585,15 @@ func TestTheDayBoundaryIsHalfOpen(t *testing.T) {
 	}
 }
 
-// Totals still report what the log holds: the guard is on the windows, not on
-// the record.
-func TestTotalsStillSeeTheFutureEvent(t *testing.T) {
+// The counters agree on a clock that stepped ahead: the windows skip a
+// future-dated event and Totals does too (#6942), so no figure counts what
+// the others hide.
+func TestTotalsHidesTheFutureEvent(t *testing.T) {
 	dir := t.TempDir()
 	Record(dir, KindRecall, 900)
 	appendAt(t, dir, time.Now().AddDate(1, 0, 0), KindRecall, 4000)
-	if got := Totals(dir).Recalls; got != 2 {
-		t.Errorf("Totals hid a recorded event: %d, want 2", got)
+	if got := Totals(dir).Recalls; got != 1 {
+		t.Errorf("Totals counted a future-dated event: %d, want 1", got)
 	}
 }
 
