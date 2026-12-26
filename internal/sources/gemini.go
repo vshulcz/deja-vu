@@ -81,9 +81,9 @@ func GeminiSidecarFiles() []string {
 		out = append(out, walkFiles(filepath.Join(gRoot, "tmp"), func(p string) bool {
 			base, dir := filepath.Base(p), filepath.Base(filepath.Dir(p))
 			switch {
-			case base == "logs.json":
+			case strings.EqualFold(base, "logs.json"):
 				return true
-			case strings.HasPrefix(base, "checkpoint-") && strings.HasSuffix(base, ".json"):
+			case strings.HasPrefix(base, "checkpoint-") && ingestio.HasExt(base, ".json"):
 				return true
 			case dir == "checkpoints" || dir == "tasks":
 				return true
@@ -133,7 +133,7 @@ func GeminiChatFiles() []string {
 			_ = filepath.WalkDir(walked, func(p string, d os.DirEntry, err error) error {
 				// Regular files only: a FIFO matching the glob would block the
 				// parser's Open forever (same hang walkFiles guards against).
-				if err == nil && isRegularWalkEntry(d) && (strings.HasSuffix(p, ".json") || strings.HasSuffix(p, ".jsonl")) {
+				if err == nil && isRegularWalkEntry(d) && ingestio.HasExt(p, ".json", ".jsonl") {
 					out = append(out, under(p))
 				}
 				return nil
@@ -170,20 +170,22 @@ func dedupeGeminiSessions(ss []model.Session) []model.Session {
 		if len(idx) < 2 {
 			continue
 		}
-		paths := map[string]bool{}
+		jsonlStems := map[string]bool{}
 		for _, i := range idx {
-			paths[ss[i].Path] = true
+			if ingestio.HasExt(ss[i].Path, ".jsonl") {
+				jsonlStems[ingestio.TrimExt(ss[i].Path, ".jsonl")] = true
+			}
 		}
 		bestJ, bestN := -1, -1
 		var jsons []int
 		for _, i := range idx {
-			if strings.HasSuffix(ss[i].Path, ".jsonl") {
+			if ingestio.HasExt(ss[i].Path, ".jsonl") {
 				if bestJ < 0 || larger(ss[i], ss[bestJ]) { //nolint:gosec // bestJ indexes ss once set
 					bestJ = i
 				}
 				continue
 			}
-			if paths[ss[i].Path+"l"] {
+			if ingestio.HasExt(ss[i].Path, ".json") && jsonlStems[ingestio.TrimExt(ss[i].Path, ".json")] {
 				// Its own rewrite is held.
 				drop[i] = true
 				continue
@@ -224,7 +226,7 @@ func larger(a, b model.Session) bool {
 
 // ParseGeminiFile reads one Gemini CLI chat, .json or .jsonl.
 func ParseGeminiFile(path string) ([]model.Session, error) {
-	if strings.HasSuffix(path, ".jsonl") {
+	if ingestio.HasExt(path, ".jsonl") {
 		return parseGeminiJSONL(path)
 	}
 	return parseGeminiJSON(path)
@@ -251,6 +253,7 @@ func parseGeminiJSON(path string) ([]model.Session, error) {
 	if err != nil {
 		return nil, err
 	}
+	b, _ = ingestio.StripUTF8BOM(b)
 	var doc struct {
 		SessionID   string          `json:"sessionId"`
 		StartTime   string          `json:"startTime"`
@@ -890,6 +893,7 @@ func GeminiProjectDir(path string) string {
 	// .project_root first: Gemini treats it as the authority and deletes a
 	// projects.json entry that disagrees with it.
 	if b, err := os.ReadFile(filepath.Join(idDir, ".project_root")); err == nil {
+		b, _ = ingestio.StripUTF8BOM(b)
 		if dir := strings.TrimSpace(string(b)); dir != "" {
 			return dir
 		}
@@ -914,6 +918,7 @@ func geminiProjectFromRegistry(id string) string {
 	if err != nil {
 		return ""
 	}
+	b, _ = ingestio.StripUTF8BOM(b)
 	var doc struct {
 		Projects map[string]string `json:"projects"`
 	}
