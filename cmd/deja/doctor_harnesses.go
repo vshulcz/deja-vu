@@ -374,10 +374,30 @@ func doctorAiderDetail() string {
 const aiderNoHistoryHint = "aider writes .aider.chat.history.md in each project; set DEJA_AIDER_ROOTS to index project dirs"
 
 func doctorAntigravityLocation() string {
-	if roots := sources.AntigravityRoots(); len(roots) > 0 {
-		return strings.Join(roots, string(os.PathListSeparator))
+	if v := os.Getenv("DEJA_ANTIGRAVITY_ROOT"); v != "" {
+		return v
 	}
-	return filepath.Join(sources.Home(), ".gemini", "antigravity*")
+	roots := sources.AntigravityRoots()
+	if len(roots) == 0 {
+		return filepath.Join(sources.Home(), ".gemini", "antigravity*")
+	}
+	agyBase := filepath.Clean(filepath.Join(sources.OrcaRoot(), "agy-sessions"))
+	other := make([]string, 0, len(roots))
+	agySeen := false
+	for _, root := range roots {
+		clean := filepath.Clean(root)
+		rel, err := filepath.Rel(agyBase, clean)
+		if err == nil && rel != "." && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) &&
+			!strings.ContainsRune(rel, filepath.Separator) {
+			agySeen = true
+			continue
+		}
+		other = append(other, clean)
+	}
+	if agySeen {
+		other = append(other, filepath.Join(agyBase, "*"))
+	}
+	return strings.Join(other, string(os.PathListSeparator))
 }
 
 func doctorTools(w io.Writer) {

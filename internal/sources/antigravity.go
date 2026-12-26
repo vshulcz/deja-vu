@@ -34,7 +34,8 @@ var antigravityUserBlockREs = []*regexp.Regexp{
 	regexp.MustCompile(`(?s)<USER_SETTINGS_CHANGE>.*?</USER_SETTINGS_CHANGE>`),
 }
 
-// AntigravityRoots lists the Antigravity data dirs under ~/.gemini.
+// AntigravityRoots lists the Antigravity data dirs under ~/.gemini and
+// Orca's per-session Antigravity stores under <OrcaRoot>/agy-sessions/*.
 func AntigravityRoots() []string {
 	if v := os.Getenv("DEJA_ANTIGRAVITY_ROOT"); v != "" {
 		return []string{v}
@@ -43,12 +44,31 @@ func AntigravityRoots() []string {
 	if err != nil {
 		return nil
 	}
+	seen := map[string]bool{}
 	var out []string
+	add := func(root string) {
+		root = filepath.Clean(root)
+		if seen[root] {
+			return
+		}
+		if fi, err := os.Stat(root); err != nil || !fi.IsDir() {
+			return
+		}
+		seen[root] = true
+		out = append(out, root)
+	}
 	for _, root := range roots {
-		if fi, err := os.Stat(root); err == nil && fi.IsDir() {
-			out = append(out, root)
+		add(root)
+	}
+	if orcaRoots, err := filepath.Glob(filepath.Join(OrcaRoot(), "agy-sessions", "*")); err == nil {
+		for _, root := range orcaRoots {
+			if fi, err := os.Stat(filepath.Join(root, "brain")); err != nil || !fi.IsDir() {
+				continue
+			}
+			add(root)
 		}
 	}
+	slices.Sort(out)
 	return out
 }
 
@@ -71,8 +91,9 @@ func antigravityTopSidecarDir(dir string) bool {
 	switch dir {
 	case "annotations", "bin", "browser_recordings", "builtin", "cache",
 		"code_tracker", "conversations", "crashes", "daemon", "implicit",
-		"knowledge", "log", "mcp", "persistent_terminals", "plugin_data",
-		"plugins", "presence", "scratch", "skills", "tmp", "updater":
+		"knowledge", "log", "mcp", "media_cas", "persistent_terminals",
+		"plugin_bin", "plugin_cli_shims", "plugin_data", "plugins", "presence",
+		"scratch", "skills", "tmp", "updater":
 		return true
 	}
 	return false
@@ -132,7 +153,9 @@ func IsAntigravitySidecar(root, p string) bool {
 		}
 		switch filepath.Base(p) {
 		case "settings.json", "history.jsonl", "import_manifest.json",
-			"conversation_summaries.db", "conversation_summaries.db-wal", "conversation_summaries.db-shm":
+			"conversation_summaries.db", "conversation_summaries.db-wal", "conversation_summaries.db-shm",
+			"mcp_oauth_tokens.json", "jetski_state.pbtxt", "jetbox_summaries_proto.pb",
+			"antigravity-oauth-token", "installation_id":
 			return true
 		}
 		return false
@@ -341,7 +364,8 @@ func parseAntigravityWithOffset(path string, offset int64, scan func(func(map[st
 	if id == "" || id == "." || id == string(filepath.Separator) {
 		return nil, nil
 	}
-	s := model.Session{Harness: "antigravity", ID: id, Project: antigravityProject(id), Path: path, Title: antigravityTitle(id)}
+	metaRoots := antigravityMetadataRoots(path)
+	s := model.Session{Harness: "antigravity", ID: id, Project: antigravityProjectIn(metaRoots, id), Path: path, Title: antigravityTitle(metaRoots, id)}
 	parent, agent, subWorkspace := antigravitySubagentInfo(path)
 	if parent != "" {
 		s.Kind = "subagent"
@@ -1762,14 +1786,64 @@ func antigravityBody(text string) string {
 	return strings.TrimSpace(strings.Join(lines[cut:], "\n"))
 }
 
+// antigravityRootOf returns the Antigravity root containing a transcript at
+// <root>/brain/<id>/.system_generated/logs/transcript.jsonl, or "" when the
+// path does not have that shape.
+func antigravityRootOf(p string) string {
+	logsDir := filepath.Dir(p)
+	sysDir := filepath.Dir(logsDir)
+	idDir := filepath.Dir(sysDir)
+	brainDir := filepath.Dir(idDir)
+	if filepath.Base(logsDir) != "logs" || filepath.Base(sysDir) != ".system_generated" ||
+		filepath.Base(idDir) == "" || filepath.Base(idDir) == "." || filepath.Base(brainDir) != "brain" {
+		return ""
+	}
+	return filepath.Clean(filepath.Dir(brainDir))
+}
+
+// antigravityMetadataRoots limits per-transcript metadata lookup to the
+// transcript's own root and ~/.gemini/antigravity*, avoiding a scan of every
+// sibling Orca agy-sessions hashed root.
+func antigravityMetadataRoots(p string) []string {
+	if os.Getenv("DEJA_ANTIGRAVITY_ROOT") != "" {
+		return AntigravityRoots()
+	}
+	own := antigravityRootOf(p)
+	if own == "" {
+		return AntigravityRoots()
+	}
+	roots := []string{own}
+	seen := map[string]bool{own: true}
+	matches, err := filepath.Glob(filepath.Join(Home(), ".gemini", "antigravity*"))
+	if err == nil {
+		slices.Sort(matches)
+		for _, root := range matches {
+			if fi, err := os.Stat(root); err != nil || !fi.IsDir() {
+				continue
+			}
+			clean := filepath.Clean(root)
+			if seen[clean] {
+				continue
+			}
+			seen[clean] = true
+			roots = append(roots, clean)
+		}
+	}
+	return roots
+}
+
 // antigravityProject resolves a conversation to the workspace it belongs to.
 //
 // The parser hardcoded "-" for every session, so antigravity was unreachable
 // from any `--project` query — and the workspace was sitting in plain JSON in
 // a directory deja already walks, no protobuf involved.
 func antigravityProject(id string) string {
+	return antigravityProjectIn(AntigravityRoots(), id)
+}
+
+func antigravityProjectIn(roots []string, id string) string {
 	fallback := ""
-	for _, root := range AntigravityRoots() {
+	for _, root := range roots {
 		p := filepath.Join(root, "cache", "conversation_metadata.json")
 		b, err := os.ReadFile(p)
 		if err != nil {
@@ -1812,7 +1886,7 @@ func antigravityProject(id string) string {
 	// in it, so every `agy` session landed with no project — and a session
 	// with no project is invisible to recall, which ranks within the project
 	// the user is in. The CLI records the mapping in its own cache instead.
-	for _, root := range AntigravityRoots() {
+	for _, root := range roots {
 		b, err := os.ReadFile(filepath.Join(root, "cache", "last_conversations.json"))
 		if err != nil {
 			continue
@@ -1857,10 +1931,10 @@ var (
 	antigravityTitleCache = map[string]antigravityTitleEntry{} // database -> names by conversation
 )
 
-// antigravityTitle is the name Antigravity gave a conversation, or "" when no
-// root's conversation_summaries.db has one (#6800).
-func antigravityTitle(id string) string {
-	for _, root := range AntigravityRoots() {
+// antigravityTitle is the name Antigravity gave a conversation in one of the
+// given roots, or "" when no root's conversation_summaries.db has one (#6800).
+func antigravityTitle(roots []string, id string) string {
+	for _, root := range roots {
 		if title := antigravityTitles(filepath.Join(root, "conversation_summaries.db"))[id]; title != "" {
 			return title
 		}
@@ -1994,7 +2068,7 @@ type antigravityCachedProj struct {
 }
 
 func antigravityParentProject(path, parent string) string {
-	if pp := antigravityProject(parent); !isHomeOrEmptyProject(pp) {
+	if pp := antigravityProjectIn(antigravityMetadataRoots(path), parent); !isHomeOrEmptyProject(pp) {
 		return pp
 	}
 	root := filepath.Dir(filepath.Dir(filepath.Dir(filepath.Dir(filepath.Dir(path)))))

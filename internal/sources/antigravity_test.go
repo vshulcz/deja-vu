@@ -673,6 +673,9 @@ func TestAntigravityRootsGlob(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	t.Setenv("APPDATA", filepath.Join(home, "AppData", "Roaming"))
+	t.Setenv("DEJA_ORCA_ROOT", "")
 	want := filepath.Join(home, ".gemini", "antigravity-cli")
 	if err := os.MkdirAll(want, 0o755); err != nil {
 		t.Fatal(err)
