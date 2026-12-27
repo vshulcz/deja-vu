@@ -225,8 +225,11 @@ The current patterns cover:
 - URLs containing `scheme://user:password@host` credentials;
 - a credential handed to a program on its command line: `sshpass -p`,
   `mysql -pSecret`, `curl -u user:pass`, `openssl -passin pass:…`, `-k`, `-K`
-  and `-hmac`, `ssh-keygen -N` and `-P`, `zip -P`, `keytool -storepass` and
-  `-keypass`, and the long flags that name what they
+  and `-hmac`, `ssh-keygen -N` and `-P`, `zip -P`, `7z -pSecret`, `keytool
+  -storepass` and `-keypass`, `redis-cli -a` and `--pass`, `-p` of `mongosh`,
+  `mongodump` and its siblings, `cqlsh` and `twine`, `-P` of `sqlcmd`, `bcp`
+  and `ipmitool`, `-w` of `ldapsearch` and its siblings and of `security
+  add-generic-password`, and the long flags that name what they
   carry — `--password`, `--passphrase`, `--secret`, `--token`, `--api-key`.
   With a space rather than an `=`, a value that reads as an ordinary word is
   left alone, so a sentence about the flag keeps its next word;

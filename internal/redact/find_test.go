@@ -28,6 +28,8 @@ var genKeys = []string{
 	"openssl enc -k", "openssl rsa -passin pass:", "-passout=\"pass:", "--ks-pass pass:", "-pass", "pass:",
 	"ssh-keygen -N", "SSH-Keygen -q -P", "ssh-keygen", "unzip -P", "zip", "-N", "-P", "-k", "-hmac",
 	"keytool -storepass", "-srckeypass", "-keypass",
+	"mongosh -p", "MongoDump -u me -p", "sqlcmd -P", "bcp", "ipmitool", "cqlsh -p", "twine", "ldapsearch -w",
+	"security add-generic-password -w", "security", "ldap", "-p", "-w", "7z a -p", "7za", "redis-cli --pass",
 	"name: DB_PASSWORD\n  value", "\"name\": \"api_key\", \"value\"", "\\\"Key\\\":\\\"token\\\",\\\"Value\\\"", "key=db_pass value",
 	"ParameterKey=DbPassword,ParameterValue", "name: secret", "NAME=\"pwd\" type=\"text\" value", "name", "key", "value",
 	"<password>", "<a:Api-Key x=\"1\">", "<db.pass>", "<keystorePassword>", "<name>db.password</name><value>", "<key>token</key> <string>", "</",

@@ -320,6 +320,11 @@ func TestPreGateSoundness(t *testing.T) {
 			{"openssl_hmac", commandPassRE, "openssl dgst -sha256 -hmac hunter22", func(f cliFlagSpans) bool { return f.command }},
 			{"ssh_keygen_utf8", commandPassRE, "ssh-keygen " + strings.Repeat("😀", 199) + " -N hunter22", func(f cliFlagSpans) bool { return f.command }},
 			{"unzip", commandPassRE, "unzip -P hunter22 a.zip", func(f cliFlagSpans) bool { return f.command }},
+			{"mongosh_utf8", clientPassRE, "mongosh " + strings.Repeat("😀", 199) + " -p hunter22", func(f cliFlagSpans) bool { return f.client }},
+			{"sqlcmd", clientPassRE, "sqlcmd -S srv -U sa -P hunter22", func(f cliFlagSpans) bool { return f.client }},
+			{"keychain_utf8", clientPassRE, "security    add-internet-password " + strings.Repeat("😀", 199) + " -w hunter22", func(f cliFlagSpans) bool { return f.client }},
+			{"seven_zip", mysqlPassRE, "7za a -phunter22 a.7z", func(f cliFlagSpans) bool { return f.mysql }},
+			{"redis_pass", loginPassRE, "redis-cli -h db --pass hunter22", func(f cliFlagSpans) bool { return f.login }},
 			{"ftp_with_token", loginPassRE, "ftp --with-token<hunter22", func(f cliFlagSpans) bool { return f.login }},
 		}
 		for _, tc := range checks {

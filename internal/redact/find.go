@@ -696,7 +696,7 @@ var (
 	intlKVFind  = newFinder(genericKVIntlRE, 0, true, kvIntlHintsBase, prevRuneStart)
 	netrcFind   = newFinder(netrcRE, 0, true, []string{"machine", "login"}, wordStart)
 	sshpassFind = newFinder(sshpassRE, 0, true, []string{"sshpass"}, wordStart)
-	mysqlFind   = newFinder(mysqlPassRE, 0, true, []string{"mysql", "mariadb"}, wordStart)
+	mysqlFind   = newFinder(mysqlPassRE, 0, true, mysqlPassHints, wordStart)
 	// `(?:^|\s)--?<name>[ =]\\?['"]?` is at most fourteen bytes.
 	passArgFind = newFinder(passArgRE, 14, true, []string{"pass:"},
 		func(v *view, k int) (int, int, bool) {
@@ -708,13 +708,14 @@ var (
 	// `(?:^|\s)-(?:src|dest)?` is at most six.
 	keyStorePassFind = newFinder(keyStorePassRE, 6, true, []string{"storepass", "keypass"},
 		func(_ *view, k int) (int, int, bool) { return max(k-6, 0), k, true })
-	commandPassFind = newFinder(commandPassRE, 0, true, []string{"ssh-keygen", "openssl", "zip"},
+	commandPassFind = newFinder(commandPassRE, 0, true, commandPassHints,
 		func(v *view, k int) (int, int, bool) {
 			if hasAt(v.f, k, "ZIP") && hasAt(v.f, k-2, "UN") {
 				k -= 2
 			}
 			return wordStart(v, k)
 		})
+	clientPassFind  = newFinder(clientPassRE, 0, true, clientPassHints, wordStart)
 	namedQuotedFind = newFinder(namedQuotedRE, 0, true, []string{"name", "key"}, namedPairStart)
 	namedBareFind   = newFinder(namedBareRE, 0, true, []string{"name", "key"}, namedPairStart)
 	xmlSecretFind   = newFinder(xmlSecretRE, 0, true, []string{"pass", "pwd", "secret", "token", "key"},
@@ -813,6 +814,7 @@ var finders = map[*regexp.Regexp]*finder{
 	intlValueRE:     intlValueFind,
 	genericKVIntlRE: intlKVFind, netrcRE: netrcFind, sshpassRE: sshpassFind,
 	passArgRE: passArgFind, keyStorePassRE: keyStorePassFind, commandPassRE: commandPassFind,
+	clientPassRE:  clientPassFind,
 	namedQuotedRE: namedQuotedFind, namedBareRE: namedBareFind, xmlSecretRE: xmlSecretFind, xmlPairRE: xmlPairFind,
 	mysqlPassRE: mysqlFind, awsSecretRE: awsSecretFind, authTokenRE: authTokenFind,
 	jwtRE: jwtFind, awsAccessKeyRE: awsAccessKeyFind, webhookPathRE: webhookFind,
