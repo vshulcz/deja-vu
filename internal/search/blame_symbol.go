@@ -96,26 +96,84 @@ func hasLeadingIdent(s, symbol string) bool {
 
 func braceSymbolEndLine(lines []string, startIdx int) int {
 	depth := 0
+	parenDepth := 0
+	bracketDepth := 0
 	opened := false
+	inWhere := false
 	limit := min(len(lines), startIdx+400)
+	headerLimit := min(limit, startIdx+20)
 	for i := startIdx; i < limit; i++ {
 		for _, r := range lines[i] {
+			if !opened {
+				switch r {
+				case '(':
+					parenDepth++
+				case ')':
+					if parenDepth > 0 {
+						parenDepth--
+					}
+				case '[':
+					bracketDepth++
+				case ']':
+					if bracketDepth > 0 {
+						bracketDepth--
+					}
+				case '{':
+					if parenDepth == 0 && bracketDepth == 0 {
+						depth = 1
+						opened = true
+					}
+				}
+				continue
+			}
 			switch r {
 			case '{':
 				depth++
-				opened = true
 			case '}':
 				depth--
-				if opened && depth <= 0 {
+				if depth <= 0 {
 					return i + 1
 				}
 			}
 		}
-		if !opened && i == startIdx {
+		if opened {
+			continue
+		}
+		trimmed := strings.TrimSpace(lines[i])
+		if strings.HasSuffix(trimmed, ";") && parenDepth == 0 && bracketDepth == 0 {
+			return i + 1
+		}
+		if isWhereLine(trimmed) {
+			inWhere = true
+		}
+		if i+1 >= headerLimit {
 			return startIdx + 1
 		}
+		if parenDepth > 0 || bracketDepth > 0 || inWhere || nextHeaderLineContinues(lines, i+1, headerLimit) {
+			continue
+		}
+		return i + 1
 	}
 	return limit
+}
+
+func isWhereLine(trimmed string) bool {
+	return trimmed == "where" || strings.HasPrefix(trimmed, "where ") || strings.HasPrefix(trimmed, "where\t")
+}
+
+func nextHeaderLineContinues(lines []string, from, limit int) bool {
+	for j := from; j < limit; j++ {
+		trimmed := strings.TrimSpace(lines[j])
+		if trimmed == "" || strings.HasPrefix(trimmed, "//") || strings.HasPrefix(trimmed, "/*") || strings.HasPrefix(trimmed, "*") {
+			continue
+		}
+		return strings.HasPrefix(trimmed, "{") ||
+			isWhereLine(trimmed) ||
+			strings.HasPrefix(trimmed, "->") ||
+			strings.HasPrefix(trimmed, "extends ") ||
+			strings.HasPrefix(trimmed, "implements ")
+	}
+	return false
 }
 
 func pythonSymbolEndLine(lines []string, startIdx int) int {
