@@ -8,24 +8,26 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
 
+	"github.com/vshulcz/deja-vu/internal/atomicfile"
 	"github.com/vshulcz/deja-vu/internal/testenv"
 )
 
 const helperEnv = "DEJA_PROC_TEST_HELPER"
 
-func writeTestMarker(path string, data []byte) {
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o600); err == nil {
-		if err := os.Rename(tmp, path); err == nil {
-			return
-		}
-		_ = os.Remove(tmp)
+func writeTestMarker(path string, data []byte) error {
+	return atomicfile.Write(path, data, 0o600)
+}
+
+func mustWriteTestMarker(path string, data []byte) {
+	if err := writeTestMarker(path, data); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
 	}
-	_ = os.WriteFile(path, data, 0o600)
 }
 
 func TestMain(m *testing.M) {
@@ -35,7 +37,7 @@ func TestMain(m *testing.M) {
 			switch args[0] {
 			case "write-file":
 				if len(args) == 3 {
-					writeTestMarker(args[1], []byte(args[2]))
+					mustWriteTestMarker(args[1], []byte(args[2]))
 					os.Exit(0)
 				}
 			case "sleep":
@@ -45,11 +47,11 @@ func TestMain(m *testing.M) {
 						_ = os.Stdout.Close()
 					}
 					if readyFile != "" {
-						writeTestMarker(readyFile, []byte("ready\n"))
+						mustWriteTestMarker(readyFile, []byte("ready\n"))
 					}
 					time.Sleep(30 * time.Second)
 					if doneFile != "" {
-						writeTestMarker(doneFile, []byte("done"))
+						mustWriteTestMarker(doneFile, []byte("done"))
 					}
 					os.Exit(0)
 				}
@@ -57,13 +59,13 @@ func TestMain(m *testing.M) {
 				if len(args) == 4 {
 					ms, _ := strconv.Atoi(args[1])
 					time.Sleep(time.Duration(ms) * time.Millisecond)
-					writeTestMarker(args[2], []byte(args[3]))
+					mustWriteTestMarker(args[2], []byte(args[3]))
 					os.Exit(0)
 				}
 			case "exec-replace":
 				if len(args) >= 4 {
 					pidFile, dir, argv := args[1], args[2], args[3:]
-					writeTestMarker(pidFile, []byte(strconv.Itoa(os.Getpid())))
+					mustWriteTestMarker(pidFile, []byte(strconv.Itoa(os.Getpid())))
 					if err := ExecInteractive(dir, argv); err != nil {
 						fmt.Fprintln(os.Stderr, err)
 						os.Exit(2)
@@ -193,9 +195,9 @@ func TestStartDetachedErrorOnNil(t *testing.T) {
 	}
 }
 
-func waitForFile(t *testing.T, path string, timeout time.Duration) []byte {
+func waitForFile(t *testing.T, path string) []byte {
 	t.Helper()
-	deadline := time.Now().Add(timeout)
+	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
 		if b, err := os.ReadFile(path); err == nil && len(b) > 0 {
 			return b
@@ -212,21 +214,45 @@ func TestWaitForFileWaitsForNonEmptyContent(t *testing.T) {
 	if err := os.WriteFile(p, nil, 0o600); err != nil {
 		t.Fatalf("os.WriteFile: %v", err)
 	}
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		time.Sleep(40 * time.Millisecond)
-		tmp := p + ".tmp"
-		if err := os.WriteFile(tmp, []byte("detached-ok"), 0o600); err != nil {
-			return
-		}
-		_ = os.Rename(tmp, p)
-	}()
-	defer func() { <-done }()
 
-	got := string(waitForFile(t, p, time.Second))
+	var attempts atomic.Int32
+	restore := atomicfile.SetPublishHookForTest(func(oldpath, newpath string, realRename func(string, string) error) error {
+		switch attempts.Add(1) {
+		case 1:
+			return &os.LinkError{Op: "rename", Old: oldpath, New: newpath, Err: syscall.Errno(5)}
+		case 2:
+			return &os.LinkError{Op: "rename", Old: oldpath, New: newpath, Err: syscall.Errno(32)}
+		default:
+			return realRename(oldpath, newpath)
+		}
+	})
+	defer restore()
+
+	errCh := make(chan error, 1)
+	go func() {
+		time.Sleep(40 * time.Millisecond)
+		errCh <- writeTestMarker(p, []byte("detached-ok"))
+	}()
+	var writeErr error
+	var waited bool
+	waitWriter := func() {
+		if !waited {
+			writeErr = <-errCh
+			waited = true
+		}
+	}
+	defer waitWriter()
+
+	got := string(waitForFile(t, p))
+	waitWriter()
+	if writeErr != nil {
+		t.Fatalf("writeTestMarker: %v", writeErr)
+	}
 	if got != "detached-ok" {
 		t.Fatalf("waitForFile returned %q, want %q", got, "detached-ok")
+	}
+	if n := attempts.Load(); n < 3 {
+		t.Fatalf("publish attempts = %d, want >= 3", n)
 	}
 }
 
@@ -263,8 +289,8 @@ func TestCancelManagedKillsRunningChildAndSparesDetached(t *testing.T) {
 		t.Fatalf("StartDetachedPID: %v", err)
 	}
 
-	waitForFile(t, ready1, 5*time.Second)
-	waitForFile(t, ready2, 5*time.Second)
+	waitForFile(t, ready1)
+	waitForFile(t, ready2)
 
 	CancelManaged()
 
@@ -291,7 +317,7 @@ func TestCancelManagedKillsRunningChildAndSparesDetached(t *testing.T) {
 		}
 	}
 
-	got := string(waitForFile(t, detachedFile, 3*time.Second))
+	got := string(waitForFile(t, detachedFile))
 	if got != "detached-ok" {
 		t.Fatalf("detached pid=%d wrote %q, want %q", dpid, got, "detached-ok")
 	}
@@ -350,7 +376,7 @@ func TestLifecycleGracefulHoldAndEdgeCases(t *testing.T) {
 	if err := cmd.Start(); err != nil {
 		t.Fatalf("cmd.Start: %v", err)
 	}
-	waitForFile(t, ready, 5*time.Second)
+	waitForFile(t, ready)
 
 	CancelManaged()
 	untrack := TrackProcess(cmd.Process)
