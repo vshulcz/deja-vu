@@ -165,6 +165,11 @@ the newest of the whole match. The `relevance` and `error` tiers rank a window
 of at most 50 sessions first, so there it is the newest of that window, and on
 `relevance` the hits with `strict` set come before the rest.
 
+To match the terminal's `today` and `1d ago` labels for a transcript, compare
+the local calendar dates of `session.updated` and now in the reader's time
+zone. A day can be 23 hours long when clocks move forward. If any hit is
+seven or more calendar days old, the whole column shows dates.
+
 ### What a hit's `messages` are
 
 The passages that matched, each with the message after it — the answer to what

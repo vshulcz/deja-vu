@@ -73,6 +73,32 @@ func TestRelevanceHitsFoldsAcrossScripts(t *testing.T) {
 	}
 }
 
+// The midnights on either side of March 8 in New York are 23 hours apart.
+// A session from Sunday night is still yesterday on Monday, even when its
+// stored UTC timestamp already says Monday.
+func TestDaysAgoAcrossClockChanges(t *testing.T) {
+	ny, err := time.LoadLocation("America/New_York")
+	if err != nil {
+		t.Skip("no tzdata: ", err)
+	}
+	spring := time.Date(2026, time.March, 9, 12, 0, 0, 0, ny)
+	autumn := time.Date(2026, time.November, 2, 12, 0, 0, 0, ny)
+	for _, tc := range []struct {
+		now, when time.Time
+		want      int
+	}{
+		{spring, spring.UTC(), 0},
+		{spring, time.Date(2026, time.March, 9, 3, 30, 0, 0, time.UTC), 1},
+		{spring, spring.AddDate(0, 0, -6), 6},
+		{spring, spring.AddDate(0, 0, -7), 7},
+		{autumn, autumn.AddDate(0, 0, -1), 1},
+	} {
+		if got := daysAgo(tc.when, tc.now); got != tc.want {
+			t.Errorf("daysAgo(%v, %v) = %d, want %d", tc.when, tc.now, got, tc.want)
+		}
+	}
+}
+
 func TestRelativeDateReadsAsAHuman(t *testing.T) {
 	now := time.Now()
 	for name, tc := range map[string]struct {

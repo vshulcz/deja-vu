@@ -404,18 +404,17 @@ func dateColumn(times []time.Time) func(time.Time) string {
 
 // isRelativeAge reports whether relativeDate would answer in the relative form.
 func isRelativeAge(t time.Time) bool {
-	return daysAgo(t) < 7
+	return daysAgo(t, time.Now()) < 7
 }
 
-func daysAgo(t time.Time) int {
-	now := time.Now()
-	// In the reader's zone, not the timestamp's — see relativeDate.
-	t = t.In(now.Location())
+// Count dates in the reader's zone. Use UTC for the subtraction only:
+// local midnights can be 23 hours apart when the clocks go forward.
+func daysAgo(t, now time.Time) int {
 	y1, m1, d1 := now.Date()
-	y2, m2, d2 := t.Date()
-	today := time.Date(y1, m1, d1, 0, 0, 0, 0, now.Location())
-	day := time.Date(y2, m2, d2, 0, 0, 0, 0, now.Location())
-	return int(today.Sub(day).Hours() / 24)
+	y2, m2, d2 := t.In(now.Location()).Date()
+	today := time.Date(y1, m1, d1, 0, 0, 0, 0, time.UTC)
+	day := time.Date(y2, m2, d2, 0, 0, 0, 0, time.UTC)
+	return int(today.Sub(day) / (24 * time.Hour))
 }
 
 func absoluteDate(t time.Time) string {
@@ -428,28 +427,16 @@ func absoluteDate(t time.Time) string {
 }
 
 func relativeDate(t time.Time) string {
-	now := time.Now()
-	// In the reader's zone, not the timestamp's: work done at 00:30 local time
-	// is stored as 21:30 UTC the day before, and taking its calendar date in
-	// UTC made this morning read as "1d ago" — while the counter above it, which
-	// compares instants, said "today" (#767).
-	t = t.In(now.Location())
-	y1, m1, d1 := now.Date()
-	y2, m2, d2 := t.Date()
-	today := time.Date(y1, m1, d1, 0, 0, 0, 0, now.Location())
-	day := time.Date(y2, m2, d2, 0, 0, 0, 0, now.Location())
-	days := int(today.Sub(day).Hours() / 24)
+	days := daysAgo(t, time.Now())
 	if days == 0 {
 		return "today"
 	}
 	if days > 0 && days < 7 {
 		return fmt.Sprintf("%dd ago", days)
 	}
-	if y1 == y2 {
-		return t.Format("Jan 2")
-	}
-	return t.Format("Jan 2 2006")
+	return absoluteDate(t)
 }
+
 func collapseTool(s string) string {
 	if strings.Contains(s, "tool_use") || strings.Contains(s, "tool_result") || strings.Contains(s, "<local-command") {
 		if utf8.RuneCountInString(s) > 400 {
