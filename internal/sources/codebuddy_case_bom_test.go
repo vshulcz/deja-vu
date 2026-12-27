@@ -78,6 +78,20 @@ func TestCodeBuddyIDE4ConversionTranscriptUppercaseAndBOM(t *testing.T) {
 			t.Errorf("CodeBuddyIDE4ConversionTranscript(%s) = false, want true", p)
 		}
 	}
+
+	upperMain := filepath.Join(cli, "converted", id+".JSONL")
+	cb4Write(t, upperMain, []byte("{}\n"))
+	const memberID = "c3d4e5f60718293a4b5c6d7e8f901234"
+	upperMember := filepath.Join(cli, "converted", id, "subagents", "agent-"+memberID+".JSONL")
+	cb4Write(t, upperMember, []byte("{}\n"))
+	walkGeneration.Add(1)
+	converted := codeBuddyIDE4ConvertedIDs()
+	if converted[id] != upperMain {
+		t.Errorf("codeBuddyIDE4ConvertedIDs()[%s] = %q, want %q", id, converted[id], upperMain)
+	}
+	if converted[memberID] != upperMember {
+		t.Errorf("codeBuddyIDE4ConvertedIDs()[%s] = %q, want %q", memberID, converted[memberID], upperMember)
+	}
 }
 
 func TestCodeBuddyIDE4ReadFilesWithUTF8BOM(t *testing.T) {
