@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/vshulcz/deja-vu/internal/model"
+	"github.com/vshulcz/deja-vu/internal/sources/ingestio"
 )
 
 // CodeBuddy IDE 4.x, the IDE before it ran CodeBuddy Code underneath, kept its
@@ -425,7 +426,9 @@ func codeBuddyIDE4ReadFile(p string) ([]byte, error) {
 	if fi.Size() > codeBuddyIDE4FileMax {
 		return nil, fmt.Errorf("%s is %d bytes, over the %d a CodeBuddy IDE file can be", p, fi.Size(), codeBuddyIDE4FileMax)
 	}
-	return os.ReadFile(p)
+	b, err := os.ReadFile(p)
+	b, _ = ingestio.StripUTF8BOM(b)
+	return b, err
 }
 
 // codeBuddyIDE4Sidecar fingerprints what the reader takes from beside the
@@ -551,6 +554,7 @@ func codeBuddyIDE4MarkerID(p string) string {
 	if err != nil || len(b) > 64<<10 {
 		return ""
 	}
+	b, _ = ingestio.StripUTF8BOM(b)
 	var m struct {
 		ConversationID string `json:"conversationId"`
 	}

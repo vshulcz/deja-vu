@@ -4,6 +4,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/vshulcz/deja-vu/internal/sources/ingestio"
 )
 
 // CodeBuddyIDE4BookkeepingFile reports a file under one of the 4.x roots
@@ -93,7 +95,7 @@ func CodeBuddyIDE4ConversionTranscript(p string) bool {
 	if !isCodeBuddySession(p) {
 		return false
 	}
-	id := strings.TrimSuffix(filepath.Base(p), ".jsonl")
+	id := ingestio.TrimExt(filepath.Base(p), ".jsonl")
 	if !codeBuddyIDE4SafeID(id) {
 		return false
 	}
