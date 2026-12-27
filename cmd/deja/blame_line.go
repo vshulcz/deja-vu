@@ -68,7 +68,7 @@ func gitLineCommit(path string, line int) (lineCommit, string) {
 		return lineCommit{}, "that is a directory, not a file"
 	}
 	dir := filepath.Dir(path)
-	out, err := gitRun(dir, "blame", "-L", fmt.Sprintf("%d,%d", line, line), "--porcelain", "--", path)
+	out, err := gitRun(dir, "-c", "core.quotepath=false", "blame", "-L", fmt.Sprintf("%d,%d", line, line), "--porcelain", "--", path)
 	if err != nil || strings.TrimSpace(out) == "" {
 		return lineCommit{}, lineBlameRefusal(dir, path, line)
 	}
@@ -190,7 +190,7 @@ func countLines(path string) (int, error) {
 func gitRemovedLines(path string, c lineCommit) map[string]bool {
 	args := []string{"show", "--unified=0", "--format=", c.SHA}
 	if c.File != "" {
-		args = append(args, "--", ":(top)"+c.File)
+		args = append(args, "--", ":(top,literal)"+c.File)
 	}
 	out, err := gitRun(filepath.Dir(path), args...)
 	if err != nil {

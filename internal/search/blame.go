@@ -150,12 +150,9 @@ func ResolveBlamePathIn(cwd, name string) (BlameTarget, error) {
 	if len(name) > maxBlamePath {
 		return BlameTarget{}, fmt.Errorf("path is %d bytes, longer than any file path (%d)", len(name), maxBlamePath)
 	}
-	name, line, endLine, lineNote, symbol := cutLineRangeSuffix(name)
-	fullPathInput := name
-	if !filepath.IsAbs(fullPathInput) && strings.TrimSpace(cwd) != "" {
-		fullPathInput = filepath.Join(strings.TrimSpace(cwd), fullPathInput)
-	}
-	full, err := filepath.Abs(fullPathInput)
+	cwd = strings.TrimSpace(cwd)
+	name, line, endLine, lineNote, symbol := cutLineRangeSuffixIn(cwd, name)
+	full, err := filepath.Abs(resolvePathIn(cwd, name))
 	if err != nil {
 		return BlameTarget{}, err
 	}
@@ -179,9 +176,16 @@ func ResolveBlamePathIn(cwd, name string) (BlameTarget, error) {
 	}, nil
 }
 
-func cutLineRangeSuffix(name string) (string, int, int, string, string) {
+func resolvePathIn(cwd, name string) string {
+	if !filepath.IsAbs(name) && cwd != "" {
+		return filepath.Join(cwd, name)
+	}
+	return name
+}
+
+func cutLineRangeSuffixIn(cwd, name string) (string, int, int, string, string) {
 	if head, tail, ok := strings.Cut(name, "#L"); ok && head != "" && tail != "" {
-		if _, err := os.Stat(name); err != nil {
+		if _, err := os.Stat(resolvePathIn(cwd, name)); err != nil {
 			startStr, endStr, hasRange := strings.Cut(tail, "-")
 			endStr = strings.TrimPrefix(endStr, "L")
 			if allDigits(startStr) && (!hasRange || allDigits(endStr)) {
@@ -199,7 +203,7 @@ func cutLineRangeSuffix(name string) (string, int, int, string, string) {
 	}
 	if head, tail, ok := lastColon(name); ok && head != "" && !strings.HasSuffix(head, ":") {
 		if startStr, endStr, hasDash := strings.Cut(tail, "-"); hasDash && allDigits(startStr) && allDigits(endStr) {
-			if _, err := os.Stat(name); err != nil {
+			if _, err := os.Stat(resolvePathIn(cwd, name)); err != nil {
 				start, err1 := strconv.Atoi(startStr)
 				end, err2 := strconv.Atoi(endStr)
 				if err1 == nil && err2 == nil && start > 0 && end >= start {
@@ -208,14 +212,14 @@ func cutLineRangeSuffix(name string) (string, int, int, string, string) {
 			}
 		}
 		if isSymbolName(tail) {
-			if _, err := os.Stat(name); err != nil {
-				if start, end, ok := resolveSymbolLineRange(head, tail); ok {
+			if _, err := os.Stat(resolvePathIn(cwd, name)); err != nil {
+				if start, end, resolved := resolveSymbolLineRange(resolvePathIn(cwd, head), tail); resolved {
 					return head, start, end, "", tail
 				}
 			}
 		}
 	}
-	trimmed, line, note := cutLineSuffix(name)
+	trimmed, line, note := cutLineSuffixIn(cwd, name)
 	return trimmed, line, line, note, ""
 }
 
@@ -228,6 +232,10 @@ func cutLineRangeSuffix(name string) (string, int, int, string, string) {
 // line had never been asked about, which is the thing #3726 set out to stop
 // one case earlier (#3738).
 func cutLineSuffix(name string) (string, int, string) {
+	return cutLineSuffixIn("", name)
+}
+
+func cutLineSuffixIn(cwd, name string) (string, int, string) {
 	trimmed := trimLineSuffix(name)
 	if trimmed == name {
 		note := mistypedLineNote(name)
@@ -238,7 +246,7 @@ func cutLineSuffix(name string) (string, int, string) {
 		// searching `pool.go:abc` as written found nothing under a line that
 		// said it was answering for pool.go. A file really named that way is
 		// still taken as written.
-		if _, err := os.Stat(name); err == nil {
+		if _, err := os.Stat(resolvePathIn(cwd, name)); err == nil {
 			return name, 0, ""
 		}
 		head, _, _ := lastColon(name)
