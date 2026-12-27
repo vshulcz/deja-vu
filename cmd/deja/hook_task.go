@@ -55,7 +55,7 @@ func changedTaskFiles(cwd string) []string {
 	var out []string
 	seen := map[string]bool{}
 	add := func(path string) {
-		base := strings.ToLower(filepath.Base(strings.TrimSpace(path)))
+		base := strings.ToLower(filepath.Base(filepath.FromSlash(strings.TrimSpace(path))))
 		if base == "" || base == "." || taskNoiseFiles[base] || strings.HasSuffix(base, ".lock") {
 			return
 		}
@@ -67,21 +67,24 @@ func changedTaskFiles(cwd string) []string {
 			out = append(out, base)
 		}
 	}
-	if b, err := gitread.Command(ctx, "-C", cwd, "status", "--porcelain").Output(); err == nil {
-		for line := range strings.SplitSeq(string(b), "\n") {
-			if len(line) < 4 {
+	if b, err := gitread.Command(ctx, "-C", cwd, "status", "--porcelain", "-z").Output(); err == nil {
+		entries := strings.Split(string(b), "\x00")
+		for i := 0; i < len(entries); i++ {
+			e := entries[i]
+			if len(e) < 4 {
 				continue
 			}
-			path := line[3:]
-			if i := strings.Index(path, " -> "); i >= 0 {
-				path = path[i+4:]
+			add(e[3:])
+			if strings.ContainsAny(e[:2], "RC") {
+				i++ // the old path follows in an entry of its own
 			}
-			add(path)
 		}
 	}
-	if b, err := gitread.Command(ctx, "-C", cwd, "log", "--no-renames", "--name-only", "-3", "--pretty=format:").Output(); err == nil {
-		for line := range strings.SplitSeq(string(b), "\n") {
-			add(line)
+	if b, err := gitread.Command(ctx, "-C", cwd, "log", "--no-renames", "--name-only", "-z", "-3", "--pretty=format:").Output(); err == nil {
+		for path := range strings.SplitSeq(string(b), "\x00") {
+			if path != "" {
+				add(path)
+			}
 		}
 	}
 	return out
