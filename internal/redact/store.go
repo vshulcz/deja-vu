@@ -10,6 +10,9 @@ type storeCommand struct {
 	flags []string // the value follows one of these
 	pairs bool     // the values are in NAME=value words
 	only  string   // a word without which the command stores no secret
+
+	// args finds the values where neither a flag nor a pair shows them.
+	args func(s string, i int) (values [][2]int, end int)
 }
 
 // storeCommands holds the commands behind a word that all of them have, the
@@ -34,6 +37,25 @@ var storeCommands = []struct {
 	}},
 	{gate: "ssm put-parameter ", anchor: 7, next: []string{""}, commands: []storeCommand{
 		{head: "ssm put-parameter ", flags: []string{"--value"}, only: "SecureString"},
+	}},
+	// The value follows the name of a setting, or the command takes only a token.
+	{gate: "config", anchor: 5, next: []string{" set ", "ure set ", " -", " git", " pypi-", " http-", " bearer.", " create ", " update ", " add-"}, commands: []storeCommand{
+		{head: "config set ", args: settingValues}, // npm, pnpm, yarn, kubectl, pulumi
+		{head: "aws configure set ", args: settingValues},
+		{head: "git config ", args: settingValues},
+		{head: "poetry config ", args: settingValues},
+		{head: "composer config ", args: settingValues},
+		{head: "rclone config create ", args: settingValues},
+		{head: "rclone config update ", args: settingValues},
+		{head: "ngrok config add-authtoken ", args: loginTokens},
+	}},
+	{gate: "setx ", anchor: 3, next: []string{""}, commands: []storeCommand{
+		{head: "setx ", args: settingValues},
+	}},
+	{gate: " login ", anchor: 3, next: []string{""}, commands: []storeCommand{
+		{head: "cargo login ", args: loginTokens},
+		{head: "wandb login ", args: loginTokens},
+		{head: "vault login ", args: loginTokens},
 	}},
 }
 
@@ -91,7 +113,11 @@ func (c storeCommand) mask(s string, p *kindPass) string {
 			continue
 		}
 		var values [][2]int
-		values, i = c.values(s, i)
+		if c.args != nil {
+			values, i = c.args(s, i)
+		} else {
+			values, i = c.values(s, i)
+		}
 		for _, v := range values {
 			b.WriteString(s[at:v[0]])
 			b.WriteString("[redacted:credential]")

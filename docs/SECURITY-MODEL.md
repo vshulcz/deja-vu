@@ -235,6 +235,10 @@ The current patterns cover:
   `az keyvault secret set --value`, and the `NAME=value` arguments of
   `fly secrets set`, `doppler secrets set`, `supabase secrets set`,
   `vault kv put` and `kubectl create secret generic`;
+- the value of a setting with a secret name in `npm`, `pnpm`, `yarn`, `kubectl`
+  and `pulumi config set`, `aws configure set`, `git`, `poetry` and `composer
+  config`, `rclone config create` and `setx`, and the token given to `cargo`,
+  `vault` and `wandb login` or `ngrok config add-authtoken`;
 - bare high-entropy values in secret-shaped positions: the value side of an
   assignment (`ANYTHING=<random-looking string>`, including the Telegram
   `digits:token` shape) and a token standing alone on its own line. Entropy
