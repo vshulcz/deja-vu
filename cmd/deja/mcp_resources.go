@@ -42,6 +42,19 @@ func mcpResourcesList(dir string) (any, int, string) {
 	}
 	pol := policy.Load()
 	client := mcpActiveClientName()
+	resources := collectMCPResources(ss, pol, client)
+	if len(resources) < mcpResourceLimit && len(ss) == mcpResourceLimit*2 {
+		var all []model.Session
+		all, err = index.Recent(dir, 0)
+		if err != nil {
+			return nil, -32603, err.Error()
+		}
+		resources = collectMCPResources(all, pol, client)
+	}
+	return map[string]any{"resources": resources}, 0, ""
+}
+
+func collectMCPResources(ss []model.Session, pol policy.Policy, client string) []map[string]any {
 	resources := make([]map[string]any, 0, mcpResourceLimit)
 	for _, s := range ss {
 		if !pol.Allows(policy.ActivationMCP, s.Project) || !pol.AllowsClientProject(client, s.Project) {
@@ -74,7 +87,7 @@ func mcpResourcesList(dir string) (any, int, string) {
 			break
 		}
 	}
-	return map[string]any{"resources": resources}, 0, ""
+	return resources
 }
 
 // mcpResourceRead serves one session's digest by its deja://session/ URI.
@@ -131,7 +144,15 @@ func mcpResourceRead(dir, uri string) (any, int, string) {
 		note = fmt.Sprintf("deja: %d sessions match %q — this is the most recent; ask for a longer prefix to read another.\n\n",
 			n, neutralizeFrameMarkers(safeForStatusline(id, mcpResourceNameMax)))
 	}
+	cwdScope, _ := resolveQueryScope(QueryScopeInput{CWD: howCwd(), Activation: policy.ActivationMCP})
+	index.MarkUserRules(dir, &s, cwdScope.Projects)
+	search.ScrubMessages(&s)
 	var b bytes.Buffer
+	hits := []search.Hit{{Session: s}}
+	attachLifecycles(dir, hits)
+	if line := lifecycleLine(hits[0]); line != "" {
+		b.WriteString(line + "\n")
+	}
 	search.PrintContext(&b, s, "")
 	// Same transcript, same frame as recall_context. Reading a session through
 	// the resources surface used to skip the untrusted-data wrapper and the
@@ -141,7 +162,7 @@ func mcpResourceRead(dir, uri string) (any, int, string) {
 	text := note + frameRecall(fitContextDigest(withChanges(b.String(), s), "", s.ID, contextMCPBudget-recallFrameOverhead))
 	// It also left no trace: a whole session reached the agent and `deja log`
 	// stayed empty — the gap #682 closed for blame.
-	usage.RecordServedFromInto(dir, usage.KindResource, text, mcpConnID(), 1, rawSize([]model.Session{s}), []string{s.ID}, projectsOf(s), policy.Load().Describe(policy.ActivationMCP))
+	usage.RecordServedFromInto(dir, usage.KindResource, text, mcpConnID(), 1, rawSize([]model.Session{s}), []string{s.ID}, projectsOf(s), pol.Describe(policy.ActivationMCP))
 	return map[string]any{"contents": []map[string]any{{
 		"uri":      uri,
 		"mimeType": "text/markdown",
