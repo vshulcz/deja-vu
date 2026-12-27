@@ -195,9 +195,9 @@ func TestStartDetachedErrorOnNil(t *testing.T) {
 	}
 }
 
-func waitForFile(t *testing.T, path string, timeout time.Duration) []byte {
+func waitForFile(t *testing.T, path string) []byte {
 	t.Helper()
-	deadline := time.Now().Add(timeout)
+	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
 		if b, err := os.ReadFile(path); err == nil && len(b) > 0 {
 			return b
@@ -243,7 +243,7 @@ func TestWaitForFileWaitsForNonEmptyContent(t *testing.T) {
 	}
 	defer waitWriter()
 
-	got := string(waitForFile(t, p, 5*time.Second))
+	got := string(waitForFile(t, p))
 	waitWriter()
 	if writeErr != nil {
 		t.Fatalf("writeTestMarker: %v", writeErr)
@@ -289,8 +289,8 @@ func TestCancelManagedKillsRunningChildAndSparesDetached(t *testing.T) {
 		t.Fatalf("StartDetachedPID: %v", err)
 	}
 
-	waitForFile(t, ready1, 5*time.Second)
-	waitForFile(t, ready2, 5*time.Second)
+	waitForFile(t, ready1)
+	waitForFile(t, ready2)
 
 	CancelManaged()
 
@@ -317,7 +317,7 @@ func TestCancelManagedKillsRunningChildAndSparesDetached(t *testing.T) {
 		}
 	}
 
-	got := string(waitForFile(t, detachedFile, 5*time.Second))
+	got := string(waitForFile(t, detachedFile))
 	if got != "detached-ok" {
 		t.Fatalf("detached pid=%d wrote %q, want %q", dpid, got, "detached-ok")
 	}
@@ -376,7 +376,7 @@ func TestLifecycleGracefulHoldAndEdgeCases(t *testing.T) {
 	if err := cmd.Start(); err != nil {
 		t.Fatalf("cmd.Start: %v", err)
 	}
-	waitForFile(t, ready, 5*time.Second)
+	waitForFile(t, ready)
 
 	CancelManaged()
 	untrack := TrackProcess(cmd.Process)
