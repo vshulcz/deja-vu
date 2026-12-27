@@ -36,13 +36,13 @@ type behindRow struct {
 func changedFiles(cwd string) []string {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	out, err := gitread.Command(ctx, "-C", cwd, "diff", "--name-only", "--relative", "HEAD").Output()
+	out, err := gitread.Command(ctx, "-C", cwd, "diff", "--name-only", "-z", "--relative", "HEAD").Output()
 	if err != nil {
 		return nil
 	}
 	var files []string
-	for f := range strings.SplitSeq(strings.TrimSpace(string(out)), "\n") {
-		if f = strings.TrimSpace(f); f != "" {
+	for f := range strings.SplitSeq(string(out), "\x00") {
+		if f != "" {
 			files = append(files, f)
 		}
 		if len(files) == behindFiles {
@@ -58,7 +58,7 @@ func tuiBehind(dir, cwd string, files []string) []behindRow {
 	var out []behindRow
 	seen := map[string]bool{}
 	for _, f := range files {
-		target, err := search.ResolveBlamePath(filepath.Join(cwd, f))
+		target, err := search.ResolveBlamePath(filepath.Join(cwd, filepath.FromSlash(f)))
 		if err != nil {
 			continue
 		}
