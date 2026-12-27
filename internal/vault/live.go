@@ -477,7 +477,7 @@ func OpenSidecarLine(indexDir, domain, line string) ([]byte, bool, error) {
 	if len(dek) == 32 {
 		defer clear(dek)
 	}
-	trimmed := strings.TrimSpace(line)
+	trimmed := strings.TrimSpace(strings.TrimPrefix(line, "\ufeff"))
 	if !strings.HasPrefix(trimmed, NoteLinePrefix) {
 		return []byte(line), false, nil
 	}
@@ -559,8 +559,8 @@ func encryptExistingSidecars(indexDir string, dek []byte) error {
 		if err != nil {
 			return err
 		}
+		raw, changed := bytes.CutPrefix(raw, utf8BOM)
 		lines := strings.Split(string(raw), "\n")
-		changed := false
 		var out strings.Builder
 		for _, line := range lines {
 			trimmed := strings.TrimSpace(line)

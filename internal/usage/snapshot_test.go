@@ -380,3 +380,22 @@ func TestRotationSurvivesAPartialTail(t *testing.T) {
 		t.Errorf("newest digest is %d bytes of the wrong record", len(got[0].Digest))
 	}
 }
+
+func TestSnapshotsAndEventsStripLeadingUTF8BOM(t *testing.T) {
+	dir := t.TempDir()
+	bom := []byte{0xEF, 0xBB, 0xBF}
+	snapLine := `{"t":"2026-08-20T10:00:00Z","kind":"hook","bytes":100,"sessions":1,"digest":"bom digest"}` + "\n"
+	if err := os.WriteFile(SnapshotPath(dir), append(append([]byte(nil), bom...), snapLine...), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := Snapshots(dir, 0); len(got) != 1 || got[0].Digest != "bom digest" {
+		t.Fatalf("Snapshots with BOM = %+v, want 1 entry", got)
+	}
+	eventLine := `{"t":"2026-08-20T10:00:00Z","kind":"recall","bytes":100,"sessions":1}` + "\n"
+	if err := os.WriteFile(Path(dir), append(append([]byte(nil), bom...), eventLine...), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if events, total := EventsCounted(dir, 0); total != 1 || len(events) != 1 {
+		t.Fatalf("EventsCounted with BOM = (%d, %d), want (1, 1)", len(events), total)
+	}
+}

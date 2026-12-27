@@ -1775,9 +1775,12 @@ func TestLoadConfigAndEncryptExistingStripUTF8BOM(t *testing.T) {
 	if readErr != nil {
 		t.Fatal(readErr)
 	}
-	gotSealed = bytes.TrimSpace(bytes.TrimPrefix(gotSealed, bom))
+	gotSealed = bytes.TrimSpace(gotSealed)
 	if string(gotSealed) != sealed {
-		t.Fatalf("already-sealed first line was re-encrypted: got %q, want %q", gotSealed, sealed)
+		t.Fatalf("already-sealed first line kept BOM or changed: got %q, want %q", gotSealed, sealed)
+	}
+	if openedBOM, openBOMErr := OpenNoteLine(dek, "\ufeff"+sealed); openBOMErr != nil || string(openedBOM) != `{"text":"already sealed"}` {
+		t.Fatalf("OpenNoteLine with leading BOM = %q (%v)", openedBOM, openBOMErr)
 	}
 
 	plainLine := `{"text":"plain note"}`
@@ -1824,5 +1827,50 @@ func TestLoadConfigAndEncryptExistingStripUTF8BOM(t *testing.T) {
 	plainDigest, openSnapErr := OpenSnapshot(dek, digestStr)
 	if openSnapErr != nil || plainDigest != "secret summary" {
 		t.Fatalf("OpenSnapshot = %q (%v), want secret summary", plainDigest, openSnapErr)
+	}
+
+	// encryptExistingSidecars must strip leading UTF-8 BOM on .hookseen without double-encrypting.
+	hookseenPath := indexDir + ".hookseen"
+	sealedHook, sealHookErr := SealLine(dek, DomainSidecar, []byte("seen-1"))
+	if sealHookErr != nil {
+		t.Fatal(sealHookErr)
+	}
+	if wErr := os.WriteFile(hookseenPath, append(append([]byte(nil), bom...), sealedHook+"\n"...), 0o600); wErr != nil {
+		t.Fatal(wErr)
+	}
+	if encErr := encryptExistingSidecars(indexDir, dek); encErr != nil {
+		t.Fatalf("encryptExistingSidecars on sealed BOM .hookseen: %v", encErr)
+	}
+	gotHook, readHookErr := os.ReadFile(hookseenPath)
+	if readHookErr != nil {
+		t.Fatal(readHookErr)
+	}
+	if string(bytes.TrimSpace(gotHook)) != sealedHook {
+		t.Fatalf(".hookseen kept BOM or re-encrypted: got %q, want %q", gotHook, sealedHook)
+	}
+	if plainHook, openHookErr := OpenLine(dek, DomainSidecar, "\ufeff"+sealedHook); openHookErr != nil || string(plainHook) != "seen-1" {
+		t.Fatalf("OpenLine sidecar with leading BOM = %q (%v)", plainHook, openHookErr)
+	}
+	sidecarCfg := `{"version":1,"kdf":"pbkdf2-sha256","salt":"c2FsdA==","iterations":600000,"wrapped_dek":"d3JhcA==","key_id":"` + keyIDFor(dek) + `","key_backend":"passphrase","locked":false}` + "\n"
+	if wErr := os.WriteFile(vaultPath, append(append([]byte(nil), bom...), sidecarCfg...), 0o600); wErr != nil {
+		t.Fatal(wErr)
+	}
+	invalidateConfigCache()
+	t.Setenv(EnvVaultKey, hex.EncodeToString(dek))
+	if plainSidecar, wasEnc, openSidecarErr := OpenSidecarLine(indexDir, DomainSidecar, "\ufeff"+sealedHook); openSidecarErr != nil || !wasEnc || string(plainSidecar) != "seen-1" {
+		t.Fatalf("OpenSidecarLine with leading BOM = %q, enc=%v (%v)", plainSidecar, wasEnc, openSidecarErr)
+	}
+	if wErr := os.WriteFile(hookseenPath, append(append([]byte(nil), bom...), "plain-hook\n"...), 0o600); wErr != nil {
+		t.Fatal(wErr)
+	}
+	if encErr := encryptExistingSidecars(indexDir, dek); encErr != nil {
+		t.Fatalf("encryptExistingSidecars on plaintext BOM .hookseen: %v", encErr)
+	}
+	encHook, readEncHookErr := os.ReadFile(hookseenPath)
+	if readEncHookErr != nil {
+		t.Fatal(readEncHookErr)
+	}
+	if plainHook, openHookErr := OpenLine(dek, DomainSidecar, strings.TrimSpace(string(encHook))); openHookErr != nil || string(plainHook) != "plain-hook" {
+		t.Fatalf("opened .hookseen = %q (%v), want plain-hook", plainHook, openHookErr)
 	}
 }

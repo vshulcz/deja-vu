@@ -444,7 +444,7 @@ func SealLine(dek []byte, domain string, plain []byte) (string, error) {
 
 // OpenLine decrypts a NoteLinePrefix-encoded ciphertext under the domain subkey.
 func OpenLine(dek []byte, domain, encoded string) ([]byte, error) {
-	rest, ok := strings.CutPrefix(strings.TrimSpace(encoded), NoteLinePrefix)
+	rest, ok := strings.CutPrefix(strings.TrimSpace(strings.TrimPrefix(encoded, "\ufeff")), NoteLinePrefix)
 	if !ok {
 		return nil, errors.New("not a vault-sealed line")
 	}
