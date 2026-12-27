@@ -400,7 +400,7 @@ func snapshotsFrom(p string, n int) []Snapshot {
 		// plus the digest, which is the whole point of this file. Without it a
 		// half-written line could print a heading with no kind, or a digest
 		// dated the year 1 (#1946).
-		if json.Unmarshal(sc.Bytes(), &s) == nil && s.usable() {
+		if json.Unmarshal(bytes.TrimSpace(bytes.TrimPrefix(sc.Bytes(), utf8BOM)), &s) == nil && s.usable() {
 			out = append(out, s)
 		}
 	}
@@ -458,7 +458,7 @@ func EventsCounted(indexDir string, n int) ([]Event, int) {
 		var e Event
 		// The same rule the counters read by, so a line is an event on both
 		// surfaces or on neither (#1917).
-		if json.Unmarshal(sc.Bytes(), &e) == nil && e.usable() {
+		if json.Unmarshal(bytes.TrimSpace(bytes.TrimPrefix(sc.Bytes(), utf8BOM)), &e) == nil && e.usable() {
 			out = append(out, e)
 		}
 	}

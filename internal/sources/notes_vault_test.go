@@ -68,6 +68,20 @@ func TestPersonalNotesEncryptTransparentlyWithVault(t *testing.T) {
 		t.Fatalf("LoadNotes = %d sessions, want 1", len(got))
 	}
 
+	// A UTF-8 BOM before a sealed first line must still decrypt without dropping the note.
+	bomRaw := append([]byte{0xEF, 0xBB, 0xBF}, raw...)
+	if writeErr := os.WriteFile(NotesFile(), bomRaw, 0o600); writeErr != nil {
+		t.Fatal(writeErr)
+	}
+	DiagBeginPass()
+	bomSS, bomErr := ParseNotesFile(NotesFile())
+	if bomErr != nil {
+		t.Fatalf("ParseNotesFile with BOM: %v", bomErr)
+	}
+	if len(bomSS) != 1 || DiagMalformedCounts()[NotesFile()] != 0 {
+		t.Fatalf("BOM ParseNotesFile = %d sessions, malformed=%d; want 1, 0", len(bomSS), DiagMalformedCounts()[NotesFile()])
+	}
+
 	// Lock vault: personal notes read/write must fail closed.
 	t.Setenv("DEJA_VAULT_PASSPHRASE", "")
 	if err := vault.Lock(idxDir, "sources-vault-pass"); err != nil {

@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"io"
 
+	"github.com/vshulcz/deja-vu/internal/sources/ingestio"
 	"github.com/vshulcz/deja-vu/internal/vault"
 )
 
@@ -28,13 +29,15 @@ func sealPersonalNoteLine(dek, rawJSON []byte) ([]byte, error) {
 }
 
 func openPersonalNoteLine(dek, line []byte) ([]byte, bool) {
-	if !bytes.HasPrefix(bytes.TrimSpace(line), []byte(vault.NoteLinePrefix)) {
+	lineNoBOM, _ := ingestio.StripUTF8BOM(line)
+	trimmed := bytes.TrimSpace(lineNoBOM)
+	if !bytes.HasPrefix(trimmed, []byte(vault.NoteLinePrefix)) {
 		return line, true
 	}
 	if len(dek) == 0 {
 		return nil, false
 	}
-	plain, err := vault.OpenNoteLine(dek, string(line))
+	plain, err := vault.OpenNoteLine(dek, string(trimmed))
 	if err != nil {
 		return nil, false
 	}
@@ -65,7 +68,8 @@ func (vr *vaultLineReader) Read(p []byte) (int, error) {
 		line, err := vr.br.ReadBytes('\n')
 		if len(line) > 0 {
 			trimmed := bytes.TrimRight(line, "\r\n")
-			if bytes.HasPrefix(bytes.TrimSpace(trimmed), []byte(vault.NoteLinePrefix)) {
+			lineNoBOM, _ := ingestio.StripUTF8BOM(trimmed)
+			if bytes.HasPrefix(bytes.TrimSpace(lineNoBOM), []byte(vault.NoteLinePrefix)) {
 				if vr.skipSealed {
 					vr.buf = []byte("\n")
 				} else if plain, ok := openPersonalNoteLine(vr.dek, trimmed); ok {
