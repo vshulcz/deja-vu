@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"encoding/binary"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -1723,5 +1724,105 @@ func TestLockRetryAfterInterruptedCleanupPreservesArchive(t *testing.T) {
 	}
 	if got, readErr := os.ReadFile(filepath.Join(indexDir, "records.bin")); readErr != nil || string(got) != wantRecords {
 		t.Fatalf("records.bin = %q (%v), want %q", got, readErr, wantRecords)
+	}
+}
+
+func TestLoadConfigAndEncryptExistingStripUTF8BOM(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	vaultPath := filepath.Join(home, "vault.json")
+	t.Setenv(EnvVaultFile, vaultPath)
+	t.Setenv("DEJA_VAULT_BACKEND", "passphrase")
+	t.Setenv(EnvVaultKey, "")
+	invalidateConfigCache()
+	t.Cleanup(invalidateConfigCache)
+
+	bom := []byte{0xEF, 0xBB, 0xBF}
+	cfgJSON := `{"version":1,"kdf":"pbkdf2-sha256","salt":"c2FsdA==","iterations":600000,"wrapped_dek":"d3JhcA==","key_id":"kid-bom","key_backend":"passphrase","locked":false}` + "\n"
+	if wErr := os.WriteFile(vaultPath, append(append([]byte(nil), bom...), cfgJSON...), 0o600); wErr != nil {
+		t.Fatal(wErr)
+	}
+
+	cfg, loadErr := LoadConfig()
+	if loadErr != nil {
+		t.Fatalf("LoadConfig with UTF-8 BOM: %v", loadErr)
+	}
+	if cfg.KeyID != "kid-bom" || cfg.WrappedDEK != "d3JhcA==" || cfg.Salt != "c2FsdA==" {
+		t.Fatalf("LoadConfig = %+v", cfg)
+	}
+
+	dek := make([]byte, 32)
+	for i := range dek {
+		dek[i] = byte(i + 1)
+	}
+
+	// encryptExistingNotes must not double-encrypt a BOM-prefixed sealed line
+	// and must strip the BOM before sealing a plaintext first line.
+	notesPath := filepath.Join(home, "notes.jsonl")
+	t.Setenv("DEJA_NOTES_FILE", notesPath)
+	sealed, sealErr := SealNoteLine(dek, []byte(`{"text":"already sealed"}`))
+	if sealErr != nil {
+		t.Fatal(sealErr)
+	}
+	if wErr := os.WriteFile(notesPath, append(append([]byte(nil), bom...), sealed+"\n"...), 0o600); wErr != nil {
+		t.Fatal(wErr)
+	}
+	if encErr := encryptExistingNotes(dek); encErr != nil {
+		t.Fatalf("encryptExistingNotes on sealed BOM file: %v", encErr)
+	}
+	gotSealed, readErr := os.ReadFile(notesPath)
+	if readErr != nil {
+		t.Fatal(readErr)
+	}
+	gotSealed = bytes.TrimSpace(bytes.TrimPrefix(gotSealed, bom))
+	if string(gotSealed) != sealed {
+		t.Fatalf("already-sealed first line was re-encrypted: got %q, want %q", gotSealed, sealed)
+	}
+
+	plainLine := `{"text":"plain note"}`
+	if wErr := os.WriteFile(notesPath, append(append([]byte(nil), bom...), plainLine+"\n"...), 0o600); wErr != nil {
+		t.Fatal(wErr)
+	}
+	if encErr := encryptExistingNotes(dek); encErr != nil {
+		t.Fatalf("encryptExistingNotes on plaintext BOM file: %v", encErr)
+	}
+	encNotes, readPlainErr := os.ReadFile(notesPath)
+	if readPlainErr != nil {
+		t.Fatal(readPlainErr)
+	}
+	opened, openErr := OpenNoteLine(dek, strings.TrimSpace(string(encNotes)))
+	if openErr != nil {
+		t.Fatalf("OpenNoteLine: %v", openErr)
+	}
+	if string(opened) != plainLine {
+		t.Fatalf("opened note = %q, want %q", opened, plainLine)
+	}
+
+	// encryptExistingSnapshots must preserve and seal a BOM-prefixed first line.
+	indexDir := filepath.Join(home, "idx")
+	snapPath := indexDir + ".injections.jsonl"
+	snapLine := `{"session":"s1","digest":"secret summary","terms":["a"]}` + "\n"
+	if wErr := os.WriteFile(snapPath, append(append([]byte(nil), bom...), snapLine...), 0o600); wErr != nil {
+		t.Fatal(wErr)
+	}
+	if encErr := encryptExistingSnapshots(indexDir, dek); encErr != nil {
+		t.Fatalf("encryptExistingSnapshots with UTF-8 BOM: %v", encErr)
+	}
+	snapBytes, readSnapErr := os.ReadFile(snapPath)
+	if readSnapErr != nil {
+		t.Fatal(readSnapErr)
+	}
+	var rec map[string]any
+	if unmErr := json.Unmarshal(bytes.TrimSpace(snapBytes), &rec); unmErr != nil {
+		t.Fatalf("snapshot line dropped or invalid JSON (%q): %v", snapBytes, unmErr)
+	}
+	digestStr, _ := rec["digest"].(string)
+	if !strings.HasPrefix(digestStr, NoteLinePrefix) {
+		t.Fatalf("digest = %q, want %s prefix", digestStr, NoteLinePrefix)
+	}
+	plainDigest, openSnapErr := OpenSnapshot(dek, digestStr)
+	if openSnapErr != nil || plainDigest != "secret summary" {
+		t.Fatalf("OpenSnapshot = %q (%v), want secret summary", plainDigest, openSnapErr)
 	}
 }

@@ -3,6 +3,7 @@
 package vault
 
 import (
+	"bytes"
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/hkdf"
@@ -56,6 +57,8 @@ var (
 
 	// KDFIterations controls PBKDF2-SHA256 cost when deriving KEKs.
 	KDFIterations = 600_000
+
+	utf8BOM = []byte{0xEF, 0xBB, 0xBF}
 )
 
 // Config persists encrypted-store metadata (never the raw DEK or passphrase).
@@ -201,8 +204,9 @@ func LoadConfig() (Config, error) {
 		}
 		return Config{}, fmt.Errorf("vault unavailable (failing closed): %w", err)
 	}
+	b = bytes.TrimPrefix(b, utf8BOM)
 	var cfg Config
-	if err := json.Unmarshal(b, &cfg); err != nil {
+	if err = json.Unmarshal(b, &cfg); err != nil {
 		return Config{}, fmt.Errorf("vault config malformed (failing closed): %w", err)
 	}
 	if cfg.Version != 1 || cfg.WrappedDEK == "" || cfg.Salt == "" || cfg.KeyID == "" {

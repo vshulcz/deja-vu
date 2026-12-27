@@ -847,6 +847,7 @@ func encryptExistingNotes(dek []byte) error {
 		}
 		return err
 	}
+	b = bytes.TrimPrefix(b, utf8BOM)
 	var out bytes.Buffer
 	changed := false
 	sc := bufio.NewScanner(bytes.NewReader(b))
@@ -890,6 +891,7 @@ func encryptExistingSnapshots(indexDir string, dek []byte) error {
 		}
 		return err
 	}
+	b = bytes.TrimPrefix(b, utf8BOM)
 	var out bytes.Buffer
 	sc := bufio.NewScanner(bytes.NewReader(b))
 	sc.Buffer(make([]byte, 0, 64<<10), 4<<20)
