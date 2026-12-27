@@ -897,26 +897,27 @@ func TombstoneMatches(prefix string) int {
 // tombstoneMatches is the selector Unforget applies, factored out so the count
 // and the action cannot drift apart.
 func tombstoneMatches(key, prefix string) bool {
-	// A prefix containing ':' is a key/harness-scoped prefix (claude:abc, z:);
-	// a bare prefix is an id-prefix symmetric with forget --session, so "c"
+	if prefix == "" {
+		return false
+	}
+	harness, id, hasKeyHarness := strings.Cut(key, ":")
+	if !hasKeyHarness {
+		return selectorMatchesID(key, prefix)
+	}
+	// Same widening as the forget selector: an id-prefix, an elided id copied
+	// off a result line (#855), or the original id a synced session came with
+	// (#2843). Checked before splitting a harness prefix so bare ids containing
+	// ':' (such as openclaw's agent:main:...) still match, while a bare "c"
 	// cannot resurrect every claude/codex/cursor session at once.
-	if strings.ContainsRune(prefix, ':') {
-		return strings.HasPrefix(key, prefix)
-	}
-	id := key
-	if _, after, ok0 := strings.Cut(key, ":"); ok0 {
-		id = after
-	}
-	// Same widening as the forget selector: the id a reader copies off a
-	// result line carries the elision (#855), and a session that arrived by
-	// sync answers to the id it came with — which forget now takes, so undo
-	// has to take it too or the reader can drop a session and not put it back
-	// without reading `forget --list` for an id they never chose (#2843).
-	if key == prefix || strings.HasPrefix(id, prefix) || idMatchesElided(id, prefix) {
+	if selectorMatchesID(id, prefix) || id == ImportedSessionID(harness, prefix) {
 		return true
 	}
-	harness, _, ok := strings.Cut(key, ":")
-	return ok && id == ImportedSessionID(harness, prefix)
+	// Harness-scoped form (`claude:abc`, `claude:orig`, `claude:ab…yz`,
+	// `Claude:abc`, or `cursor:` for every tombstone under that harness).
+	if h, rest, hasColon := strings.Cut(prefix, ":"); hasColon && h != "" && strings.EqualFold(harness, h) {
+		return rest == "" || selectorMatchesID(id, rest) || id == ImportedSessionID(harness, rest)
+	}
+	return false
 }
 
 // UnforgetOptions configures UnforgetWithOptions.
