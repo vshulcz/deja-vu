@@ -25,7 +25,7 @@ Three ways in, in order of how little work they are:
 | way | what it gives | cost to you |
 |---|---|---|
 | `deja install --auto` | wires MCP and session-start recall into every agent found on the machine | one command |
-| `deja mcp` | an MCP server on stdio: one tool, eight modes | one config entry |
+| `deja mcp` | an MCP server on stdio: one tool, ten modes | one config entry |
 | `deja <command> --json` | search, blame, fix, how, files, wip, friction, secrets, tests, recap as JSON | a subprocess |
 
 ## Detecting it, and installing it if missing
@@ -54,8 +54,8 @@ eighty-odd of them — and `--all` wires the MCP entry for every agent found, wi
 deja mcp        # stdio
 ```
 
-One tool, `deja`, with a `mode` argument: `recall`, `context`, `blame`, `fix`,
-`how`, `orient`, `remember`, `handoff`. The older per-capability tool names still work, so a client
+One tool, `deja`, with a `mode` argument: `recall`, `context`, `show`, `blame`, `fix`,
+`how`, `orient`, `remember`, `handoff`, `review`. The older per-capability tool names still work, so a client
 wired to them keeps working.
 
 Whatever writes the config, **name the server `deja`**. Every manifest we ship
@@ -82,6 +82,33 @@ do not reset the wait. The next call that needs the index reads it from disk
 again. Set `DEJA_MCP_IDLE_RELEASE` to change the wait, in seconds (`45`, `2.5`)
 or as a Go duration (`10m`), or set it to `0` to disable this release and keep
 the index caches. A negative or invalid value keeps the five-minute default.
+
+### Reading a session over MCP
+
+Use `context` for a bounded digest. To read the indexed conversation in order,
+call `deja` with the exact session ID in `q` and its `harness`.
+
+```json
+{"mode":"show","harness":"codex","q":"<session ID>","limit":50}
+```
+
+The recall frame contains JSON. Each row in `messages` has a `role`, `text`,
+a `time` when known and the original zero-based `index` in `deja show --json`.
+Indices can skip over omitted records. Set `role` to `user` or `assistant`
+to read just that side of the conversation. These are indexed roles. Some agents
+record automated notices as user messages or progress updates as assistant replies.
+
+Pages hold up to `limit` rows (default 50, maximum 200) within the same byte
+budget as `context`. A long message can span pages. Join consecutive fragments
+with the same `index` in order. `byte_offset` starts at zero (omitted) and
+`more: true` means the next row continues the message.
+
+`offset` counts rows after role filtering, including fragments. For an unchanged
+index, repeat the same request with the returned `next_offset` as `offset`
+until `next_offset` is null. Keep the session and role filter unchanged.
+Start over if the session changes during a read. Each request checks the current
+access policy. A response with `prompt_log: true` comes from a prompts-only
+source. `clipping_recorded: true` means indexing shortened text in this session.
 
 ## The JSON surfaces
 

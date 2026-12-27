@@ -218,12 +218,13 @@ Referencia: [comandos CLI](https://vshulcz.github.io/deja-vu/guide/commands.html
 
 | Herramienta | Argumentos | Qué devuelve |
 | --- | --- | --- |
-| `deja` | `mode`, `q`, `scope?`, `kind?`, `topic?`, `body?`, `harness?`, `project?`, `since?`, `limit?`, `offset?` | Respuesta acotada específica de cada modo. |
+| `deja` | `mode`, `q`, `scope?`, `kind?`, `topic?`, `body?`, `harness?`, `project?`, `since?`, `limit?`, `offset?`, `role?` | Respuesta acotada específica de cada modo. |
 
-| Modo | `q` | Args opcionales | Qué devuelve |
+| Modo | `q` | Otros argumentos | Qué devuelve |
 | --- | --- | --- | --- |
 | `recall` | 1–3 términos exactos (ruta, error, flag, símbolo) | `harness?`, `scope?`, `limit?`, `offset?` | Fragmentos compactos hasta ~4 KB. |
-| `context` | 1–3 términos exactos | `harness?` | Digest Markdown con fragmentos modificados. |
+| `context` | Términos o ID de sesión | `harness?` | Resumen de tamaño limitado con fragmentos de código modificados. |
+| `show` | ID exacto de sesión | `harness` (obligatorio), `role?` (`user` / `assistant`), `offset?`, `limit?` | [Diálogo indexado](../INTEGRATING.md#reading-a-session-over-mcp). Usa `next_offset` como `offset` hasta que valga `null`. |
 | `blame` | Ruta de archivo (`:line`), commit o rango `rev..rev` | `harness?`, `project?`, `scope?`, `since?`, `limit?`, `all?` | Sesiones, atribución de línea u origen de commit. |
 | `fix` | Cadena exacta del error | `scope?`, `limit?` | Comandos exitosos tras el mismo fallo. |
 | `how` | Nombre de comando o herramienta (ej. `go test`) | `project?`, `scope?`, `limit?` | Invocaciones y flags vistos en este equipo. |
@@ -449,4 +450,4 @@ Reporta fallos en [GitHub Issues](https://github.com/vshulcz/deja-vu/issues) y p
 
 MIT © [Vladislav Shulcz](https://github.com/vshulcz)
 
-<!-- source-sha256: 630348a86fdfafea -->
+<!-- source-sha256: 45255b76c0203fd0 -->

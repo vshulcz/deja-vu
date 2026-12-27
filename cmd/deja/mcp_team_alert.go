@@ -101,7 +101,7 @@ func maybePrependMCPTeamAlert(dir, name string, raw json.RawMessage, out string)
 		return out
 	}
 	mode, scope, cwd, project := extractMCPCallModeAndCWD(name, raw)
-	if mode == "remember" || scope == "personal" {
+	if mode == "remember" || mode == "show" || scope == "personal" {
 		return out
 	}
 	if mode == "orient" {

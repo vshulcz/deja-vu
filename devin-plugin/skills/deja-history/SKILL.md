@@ -20,6 +20,7 @@ Pick from the modes of the one deja tool by what you are about to do instead of 
 
 - recall: before a plan, design, review, recommendation, denial, or calling work done — and mid-task batched with reads when concrete names appear — search with 1-3 exact terms (error string, function name, file path, flag). Every word has to match for an exact hit; not for library docs or general knowledge, only this user's own sessions.
 - context: a full digest of the single best-matching session, with the code it changed, once a recall hit looks right and the reasoning behind it matters. Inline recalled constraints, real commands, and `blame` checks into any written plan or subagent prompt so execution steps retain them.
+- show: read indexed messages with the exact session ID in q and a separate harness. Keep the session and optional role fixed and pass next_offset as offset until null.
 - blame: before editing, refactoring or deleting a file (`path` or `path:line`), or on a commit/range, the prior sessions that discussed or produced it, so you know why it is shaped the way it is. Session history, not git authorship.
 - review: before reviewing uncommitted changes, a commit, or a branch range, the prior sessions, personal notes, and team cards touching those files.
 - fix: after an unfamiliar failure, paste the failing output verbatim to see the commands that followed that same error before, in sessions where it did not come back.

@@ -212,12 +212,13 @@ Reference: [CLI commands](https://vshulcz.github.io/deja-vu/guide/commands.html)
 
 | Tool | Arguments | Returns |
 | --- | --- | --- |
-| `deja` | `mode`, `q`, `scope?`, `kind?`, `topic?`, `body?`, `harness?`, `project?`, `since?`, `limit?`, `offset?` | Mode-specific bounded payload below. |
+| `deja` | `mode`, `q`, `scope?`, `kind?`, `topic?`, `body?`, `harness?`, `project?`, `since?`, `limit?`, `offset?`, `role?` | Mode-specific bounded payload below. |
 
-| Mode | `q` | Optional args | Returns |
+| Mode | `q` | Other args | Returns |
 | --- | --- | --- | --- |
 | `recall` | 1–3 exact terms (path, error, flag, symbol) | `harness?`, `scope?`, `limit?`, `offset?` | Compact snippets capped at 4 KB. |
-| `context` | 1–3 exact terms | `harness?` | Markdown session digest with modified code spans. |
+| `context` | Terms or session ID | `harness?` | Bounded digest with modified code spans. |
+| `show` | Exact session ID | `harness` (required), `role?`, `offset?`, `limit?` | [Indexed dialogue](docs/INTEGRATING.md#reading-a-session-over-mcp). Pass `next_offset` as `offset` until null. |
 | `blame` | File path (optional `:line`), commit, or `rev..rev` range | `harness?`, `project?`, `scope?`, `since?`, `limit?`, `all?` | Sessions, line attribution, or commit origin. |
 | `fix` | Verbatim failing output | `scope?`, `limit?` | Prior successful commands after the same error. |
 | `how` | Command or tool name (e.g. `go test`) | `project?`, `scope?`, `limit?` | Observed invocations and flags here. |

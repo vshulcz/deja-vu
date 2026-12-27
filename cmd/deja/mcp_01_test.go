@@ -1876,6 +1876,10 @@ func TestMCPToolContract(t *testing.T) {
 		tool := typedOrFatal[map[string]any](t, tools[0])
 		schema := typedOrFatal[map[string]any](t, tool["inputSchema"])
 		props := typedOrFatal[map[string]any](t, schema["properties"])
+		role := typedOrFatal[map[string]any](t, props["role"])
+		if role["type"] != "string" || !reflect.DeepEqual(role["enum"], []any{"user", "assistant"}) {
+			t.Fatalf("show role filter = %#v", role)
+		}
 		mode, ok := props["mode"].(map[string]any)
 		if !ok {
 			t.Fatalf("the tool has no mode: %#v", props)

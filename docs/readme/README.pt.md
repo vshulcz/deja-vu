@@ -219,12 +219,13 @@ Referência: [comandos CLI](https://vshulcz.github.io/deja-vu/guide/commands.htm
 
 | Ferramenta | Argumentos | O que retorna |
 | --- | --- | --- |
-| `deja` | `mode`, `q`, `scope?`, `kind?`, `topic?`, `body?`, `harness?`, `project?`, `since?`, `limit?`, `offset?` | Resposta compacta específica do modo. |
+| `deja` | `mode`, `q`, `scope?`, `kind?`, `topic?`, `body?`, `harness?`, `project?`, `since?`, `limit?`, `offset?`, `role?` | Resposta compacta específica do modo. |
 
-| Modo | `q` | Args opcionais | O que retorna |
+| Modo | `q` | Outros argumentos | O que retorna |
 | --- | --- | --- | --- |
 | `recall` | 1–3 termos exatos (caminho, erro, flag, símbolo) | `scope?`, `harness?`, `limit?`, `offset?` | Trechos compactos pessoais e da equipe limitados a ~4 KB. |
-| `context` | 1–3 termos exatos ou `team:<id>` | `scope?`, `harness?` | Resumo Markdown com trechos de código editados ou corpo completo do card da equipe. |
+| `context` | Termos, ID da sessão ou `team:<id>` | `scope?`, `harness?` | Resumo de tamanho limitado com trechos de código alterados ou corpo completo do card da equipe. |
+| `show` | ID exato da sessão | `harness` (obrigatório), `role?` (`user` / `assistant`), `offset?`, `limit?` | [Diálogo indexado](../INTEGRATING.md#reading-a-session-over-mcp). Passe `next_offset` como `offset` até que seu valor seja `null`. |
 | `blame` | Caminho de arquivo (opcional `:line`) ou commit/intervalo | `scope?`, `harness?`, `project?`, `since?`, `limit?`, `all?` | Sessões, atribuição de linha/commit e decisões ligadas ao escopo. |
 | `fix` | Mensagem exata do erro | `scope?`, `limit?` | Comandos bem-sucedidos e correções da equipe após o mesmo erro. |
 | `how` | Comando ou ferramenta (ex.: `go test`) | `scope?`, `project?`, `limit?` | Chamadas e flags observados aqui. |
@@ -450,4 +451,4 @@ Abra bugs em [GitHub Issues](https://github.com/vshulcz/deja-vu/issues) e relate
 
 MIT © [Vladislav Shulcz](https://github.com/vshulcz)
 
-<!-- source-sha256: 630348a86fdfafea -->
+<!-- source-sha256: 45255b76c0203fd0 -->

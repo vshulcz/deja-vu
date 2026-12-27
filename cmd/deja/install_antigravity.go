@@ -51,6 +51,7 @@ var antigravityPluginRules = "# deja\n\n" + tier1Guidance("`<plan>`/`invoke_suba
 
 var retiredAntigravityPluginRules = []string{
 	"# deja\n\n" + retiredTier1Guidance0260("`<plan>`/`invoke_subagent`") + "\n",
+	"# deja\n\n" + retiredTier1BeforeShow("`<plan>`/`invoke_subagent`") + "\n",
 	"# deja\n\n" + retiredTier1Guidance0256("`<plan>`/`invoke_subagent`") + "\n",
 	antigravityRulesHeader +
 		"Before your first edit in a task — and mid-task whenever a concrete name\n" +
