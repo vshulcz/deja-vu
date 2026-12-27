@@ -391,7 +391,7 @@ func codeBuddyIDE4ConversionPair(a, b string, roots []string) (legacy, jsonl str
 	default:
 		return "", "", false
 	}
-	return legacy, jsonl, filepath.Ext(jsonl) == ".jsonl"
+	return legacy, jsonl, strings.EqualFold(filepath.Ext(jsonl), ".jsonl")
 }
 
 // isOpencodeDiff reports whether a path is one of opencode's per-session diff

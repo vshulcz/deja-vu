@@ -198,7 +198,7 @@ func CodeBuddySidecarFiles() []string {
 			case len(parts) < 2 || codeBuddySubagentParts(parts):
 				return false
 			case len(parts) == 2:
-				return strings.HasSuffix(parts[1], ".meta.json")
+				return ingestio.HasExt(parts[1], ".meta.json")
 			default:
 				return true
 			}
@@ -429,7 +429,7 @@ func ParseCodeBuddyFile(path string) ([]model.Session, error) {
 func parseCodeBuddy(path string, scan func(func(map[string]any)) error) ([]model.Session, error) {
 	s := model.Session{
 		Harness: "codebuddy",
-		ID:      strings.TrimSuffix(filepath.Base(path), ".jsonl"),
+		ID:      ingestio.TrimExt(filepath.Base(path), ".jsonl"),
 		Path:    path,
 	}
 	projDir := filepath.Dir(path)

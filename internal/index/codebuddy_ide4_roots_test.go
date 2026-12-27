@@ -156,6 +156,7 @@ func TestCodeBuddyIDE4ConversionPairRoles(t *testing.T) {
 		wantOK     bool
 	}{
 		{"4.x held, transcript arriving", legacy, jsonl, legacy, jsonl, true},
+		{"4.x held, uppercase transcript arriving", legacy, filepath.Join("cli", "work-p", cb4SessionID+".JSONL"), legacy, filepath.Join("cli", "work-p", cb4SessionID+".JSONL"), true},
 		{"transcript held, 4.x arriving", jsonl, legacy, legacy, jsonl, true},
 		{"two 4.x indexes", legacy, other, "", "", false},
 		{"two transcripts", jsonl, filepath.Join("cli", "x", cb4SessionID+".jsonl"), "", "", false},

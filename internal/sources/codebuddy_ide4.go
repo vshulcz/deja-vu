@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/vshulcz/deja-vu/internal/model"
+	"github.com/vshulcz/deja-vu/internal/sources/ingestio"
 )
 
 // CodeBuddy IDE 4.x, the IDE before it ran CodeBuddy Code underneath, kept its
@@ -425,7 +426,9 @@ func codeBuddyIDE4ReadFile(p string) ([]byte, error) {
 	if fi.Size() > codeBuddyIDE4FileMax {
 		return nil, fmt.Errorf("%s is %d bytes, over the %d a CodeBuddy IDE file can be", p, fi.Size(), codeBuddyIDE4FileMax)
 	}
-	return os.ReadFile(p)
+	b, err := os.ReadFile(p)
+	b, _ = ingestio.StripUTF8BOM(b)
+	return b, err
 }
 
 // codeBuddyIDE4Sidecar fingerprints what the reader takes from beside the
@@ -507,19 +510,37 @@ func codeBuddyIDE4ConvertedIDs() map[string]string {
 			if !codeBuddyIDE4SafeID(id) || codeBuddyIDE4MarkerID(m) != id {
 				continue
 			}
-			transcript := filepath.Join(filepath.Dir(sidecar), id+".jsonl")
-			if codeBuddyIDE4Readable(transcript) {
-				out[id] = transcript
+			parent := filepath.Dir(sidecar)
+			// Match via ReadDir so the returned path keeps the on-disk casing
+			// (e.g. .JSONL on case-insensitive macOS/Windows too); callers
+			// compare CodeBuddyIDE4ConvertedTranscript(legacy) == jsonl.
+			if entries, readErr := os.ReadDir(parent); readErr == nil {
+				for _, e := range entries {
+					if !e.IsDir() && ingestio.HasExt(e.Name(), ".jsonl") && ingestio.TrimExt(e.Name(), ".jsonl") == id {
+						cand := filepath.Join(parent, e.Name())
+						if codeBuddyIDE4Readable(cand) {
+							out[id] = cand
+							break
+						}
+					}
+				}
 			}
 			// A team member's conversation goes into the lead's transcript as
 			// subagents/agent-<member id>.jsonl (teamMemberSidecarPath), and
 			// is read from there once the lead is converted.
-			members, _ := filepath.Glob(filepath.Join(sidecar, "subagents", "agent-*.jsonl"))
-			for _, m := range members {
-				member := strings.TrimSuffix(strings.TrimPrefix(filepath.Base(m), "agent-"), ".jsonl")
-				if codeBuddyIDE4SafeID(member) && codeBuddyIDE4Readable(m) {
-					if _, taken := out[member]; !taken {
-						out[member] = m
+			subDir := filepath.Join(sidecar, "subagents")
+			if entries, readErr := os.ReadDir(subDir); readErr == nil {
+				for _, e := range entries {
+					name := e.Name()
+					if e.IsDir() || !strings.HasPrefix(name, "agent-") || !ingestio.HasExt(name, ".jsonl") {
+						continue
+					}
+					member := ingestio.TrimExt(strings.TrimPrefix(name, "agent-"), ".jsonl")
+					cand := filepath.Join(subDir, name)
+					if codeBuddyIDE4SafeID(member) && codeBuddyIDE4Readable(cand) {
+						if _, taken := out[member]; !taken {
+							out[member] = cand
+						}
 					}
 				}
 			}
@@ -551,6 +572,7 @@ func codeBuddyIDE4MarkerID(p string) string {
 	if err != nil || len(b) > 64<<10 {
 		return ""
 	}
+	b, _ = ingestio.StripUTF8BOM(b)
 	var m struct {
 		ConversationID string `json:"conversationId"`
 	}
