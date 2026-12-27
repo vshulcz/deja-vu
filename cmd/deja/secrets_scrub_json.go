@@ -136,7 +136,8 @@ func scrubLiteral(lit, keyLit []byte, kinds map[string]bool, counts redact.Count
 	if clean == s {
 		return nil, false
 	}
-	return encodeJSONString(clean)
+	encoded := encodeJSONString(clean)
+	return encoded, len(encoded) > 0
 }
 
 // scrubKeyedValue redacts JSON string values whose rule needs the object key
@@ -149,13 +150,8 @@ func scrubKeyedValue(keyLit []byte, val string, kinds map[string]bool, counts re
 	if json.Unmarshal(keyLit, &key) != nil {
 		return val
 	}
-	keyEnc, keyOK := encodeJSONString(key)
-	valEnc, valOK := encodeJSONString(val)
-	if !keyOK || !valOK {
-		return val
-	}
-	prefix := string(keyEnc) + ": "
-	pair := prefix + string(valEnc)
+	prefix := string(encodeJSONString(key)) + ": "
+	pair := prefix + string(encodeJSONString(val))
 	redacted, c := redact.TextKinds(pair, kinds)
 	if redacted == pair || !strings.HasPrefix(redacted, prefix) {
 		return val
@@ -168,16 +164,16 @@ func scrubKeyedValue(keyLit []byte, val string, kinds map[string]bool, counts re
 	return next
 }
 
-func encodeJSONString(s string) ([]byte, bool) {
+func encodeJSONString(s string) []byte {
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)
 	// The clients write `<`, `>` and `&` as they are; Go's default would turn
 	// them into < and friends.
 	enc.SetEscapeHTML(false)
 	if err := enc.Encode(s); err != nil {
-		return nil, false
+		return nil
 	}
-	return bytes.TrimRight(buf.Bytes(), "\n"), true
+	return bytes.TrimRight(buf.Bytes(), "\n")
 }
 
 func addCounts(dst, src redact.Counts) {

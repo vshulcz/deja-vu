@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/vshulcz/deja-vu/internal/index"
+	"github.com/vshulcz/deja-vu/internal/redact"
 )
 
 const (
@@ -179,5 +180,9 @@ func TestScrubJSONKeyPairedEdgeCases(t *testing.T) {
 		if string(got) != doc || counts.Total() != 0 {
 			t.Errorf("unexpected rewrite for %s:\n%s\ncounts=%v", doc, got, counts)
 		}
+	}
+
+	if gotVal := scrubKeyedValue([]byte("not-json"), fakeAWSSecret, kinds, redact.Counts{}); gotVal != fakeAWSSecret {
+		t.Errorf("invalid key literal changed value: %q", gotVal)
 	}
 }
