@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en" class="no-js">
+<head>
+<script>document.documentElement.className=document.documentElement.className.replace("no-js","js")</script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Where Pi Roam stores its history — session format</title>
+<meta name="description" content="Where Pi Roam writes its conversation history on disk, what the files contain, the quirks deja found in them, and when the format was last verified against a real store.">
+<link rel="canonical" href="https://vshulcz.github.io/deja-vu/registry/pi-roam.html">
+<meta property="og:type" content="article">
+<meta property="og:title" content="Where Pi Roam stores its history — session format">
+<meta property="og:description" content="Where Pi Roam writes its conversation history on disk, what the files contain, the quirks deja found in them, and when the format was last verified against a real store.">
+<meta property="og:url" content="https://vshulcz.github.io/deja-vu/registry/pi-roam.html">
+<meta property="og:image" content="https://vshulcz.github.io/deja-vu/assets/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" type="image/svg+xml" sizes="16x16" href="../assets/favicon.svg">
+<link rel="icon" type="image/svg+xml" sizes="any" href="../assets/icon.svg">
+<link rel="stylesheet" href="../assets/site.css">
+<meta name="author" content="vshulcz">
+<meta name="robots" content="noindex,follow">
+<meta name="theme-color" content="#0d0b16">
+<meta name="color-scheme" content="dark light">
+<meta property="og:site_name" content="deja-vu">
+<meta name="twitter:title" content="Where Pi Roam stores its history — session format">
+<meta name="twitter:description" content="Where Pi Roam writes its conversation history on disk, what the files contain, the quirks deja found in them, and when the format was last verified against a real store.">
+<meta name="twitter:image" content="https://vshulcz.github.io/deja-vu/assets/og.png">
+<link rel="apple-touch-icon" href="../assets/icon.svg">
+<link rel="sitemap" type="application/xml" href="https://vshulcz.github.io/deja-vu/sitemap.xml">
+<link rel="describedby" type="text/markdown" href="https://vshulcz.github.io/deja-vu/llms.txt">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","author":{"@type":"Person","name":"vshulcz"},"description":"Where Pi Roam writes its conversation history on disk, what the files contain, the quirks deja found in them, and when the format was last verified against a real store.","headline":"Pi Roam","inLanguage":"en","isPartOf":{"@type":"WebSite","name":"deja-vu","url":"https://vshulcz.github.io/deja-vu/"},"publisher":{"@type":"Person","name":"vshulcz"},"url":"https://vshulcz.github.io/deja-vu/registry/pi-roam.html"}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","item":"https://vshulcz.github.io/deja-vu/","name":"deja-vu","position":1},{"@type":"ListItem","item":"https://vshulcz.github.io/deja-vu/guide/harnesses.html","name":"Harnesses","position":2},{"@type":"ListItem","item":"https://vshulcz.github.io/deja-vu/registry/pi-roam.html","name":"Pi Roam","position":3}]}</script>
+</head>
+<body>
+<div class="glow"></div>
+<nav><a class="brand" href="../"><img src="../assets/icon.svg" alt="" width="22" height="22">deja-vu</a><span class="spacer"></span><a class="lnk" href="../">Home</a><a class="lnk" href="../guide/getting-started.html">Docs</a><a class="nav-cta" href="https://github.com/vshulcz/deja-vu"><span class="star-ic" aria-hidden="true">★</span>GitHub</a></nav>
+<div class="wrap"><div class="doc">
+<aside><a href="../">&larr; deja-vu</a><div class="grp">Guide</div><a href="../guide/getting-started.html">Getting started</a><a href="../guide/harnesses.html">Harnesses</a><div class="grp">Session formats</div><a href="README.html">All formats</a><a href="aider.html">aider</a><a href="amp.html">Amp</a><a href="ante.html">Ante</a><a href="antigravity.html">Antigravity</a><a href="cherrystudio.html">Cherry Studio</a><a href="claude-code.html">Claude Code</a><a href="clawcode.html">Claw Code</a><a href="cline.html">Cline</a><a href="codearts.html">CodeArts Desktop</a><a href="codebuddy.html">CodeBuddy Code</a><a href="codewhale.html">CodeWhale</a><a href="codex.html">Codex CLI</a><a href="commandcode.html">Command Code</a><a href="continue.html">Continue</a><a href="copilot.html">Copilot CLI</a><a href="crush.html">Crush</a><a href="cursor.html">Cursor</a><a href="deepseek.html">DeepSeek Harness</a><a href="devin.html">Devin CLI</a><a href="doubao.html">Doubao</a><a href="freehand.html">FreeHand</a><a href="gjc.html">gajae-code</a><a href="gemini.html">Gemini CLI</a><a href="gigacode.html">GigaCode CLI</a><a href="goose.html">Goose</a><a href="grok.html">Grok Build</a><a href="hermes.html">Hermes</a><a href="jetbrains.html">JetBrains AI Assistant</a><a href="junie.html">Junie</a><a href="kilocode.html">Kilo Code</a><a href="kimchi.html">Kimchi Coding</a><a href="kimi.html">Kimi Code</a><a href="kiro.html">Kiro</a><a href="mimo.html">MiMo-Code</a><a href="mcode.html">MiniMax Code</a><a href="muse.html">Muse Code</a><a href="omnigent.html">Omnigent</a><a href="omp.html">omp (Oh My Pi)</a><a href="openclaw.html">OpenClaw</a><a href="opencode.html">opencode</a><a href="orca.html">Orca</a><a href="pi.html">pi</a><a href="pi-roam.html" aria-current="page">Pi Roam</a><a href="prime.html">prime-agent (PrimeIntellect)</a><a href="qoder.html">Qoder</a><a href="qwen.html">Qwen Code</a><a href="reasonix.html">Reasonix</a><a href="roo.html">Roo Code</a><a href="senpi.html">Senpi</a><a href="teleagent.html">TeleAgent</a><a href="trae.html">TRAE CLI</a><a href="copilot-chat.html">VS Code Copilot Chat</a><a href="windsurf.html">Windsurf / Devin Desktop</a><a href="zcode.html">ZCode</a><a href="zed.html">Zed</a><a href="zenflow.html">Zenflow</a></aside>
+<article>
+<h1>Pi Roam</h1>
+<ul>
+<li><strong>ID</strong>: <code>pi-roam</code></li>
+<li><strong>Store</strong>: <code>~/.local/share/pi/pis/&lt;name&gt;/workers/&lt;session&gt;/store.sqlite</code> (Linux, under <code>$XDG_DATA_HOME</code> when set), <code>~/Library/Application Support/Pi/pis/&lt;name&gt;/workers/&lt;session&gt;/store.sqlite</code> (macOS), <code>%LOCALAPPDATA%\Pi\pis\&lt;name&gt;\workers\&lt;session&gt;\store.sqlite</code> (Windows)</li>
+<li><strong>Read override</strong>: <code>DEJA_PI_ROAM_ROOT</code>, the <code>pis</code> directory or one Pi&#39;s own folder (<code>pi-roam --dir</code>)</li>
+<li><strong>Format</strong>: SQLite (<code>pi.harness.durable:conversations</code>, <code>pi.harness.durable:entries</code>), one store per session</li>
+<li><strong>Needs</strong>: <code>sqlite3</code></li>
+</ul>
+<p>Pi Roam (<code>apps/roam</code> in <code>earendil-works/pi</code>) keeps each session in a store of</p>
+<p>its own, in WAL mode. pi&#39;s JSONL sessions under <code>~/.pi/agent/sessions</code> are a</p>
+<p>different store, read by the <a href="pi.html">pi</a> parser. <code>server/store.sqlite</code> beside</p>
+<p>the <code>workers</code> directory holds logins and keys, and deja never opens it.</p>
+<p>Both tables carry a JSON <code>record</code> and two version columns, <code>$v</code> and <code>record$v</code>.</p>
+<p>deja reads version 1 and reports a store with any other as unreadable.</p>
+<h2 id="conversations">Conversations</h2>
+<p>The main conversation is id 1 and takes the session&#39;s id, the name of the</p>
+<p>store&#39;s directory. A sub-agent (<code>owner</code>) or a fork (<code>parent</code>) is another row</p>
+<p>and becomes a session of its own, <code>&lt;session&gt;-&lt;id&gt;</code>, under the one it came from.</p>
+<p>A fork&#39;s record names its parent&#39;s last shared entry; the earlier turns are not</p>
+<p>copied into it.</p>
+<h2 id="entries">Entries</h2>
+<p>An entry&#39;s <code>model</code> is a list of messages in the shape of pi&#39;s.</p>
+<div class="tablewrap"><table>
+<tr><th><code>kind</code></th><th>deja maps to</th></tr>
+<tr><td><code>pi.harness.input</code> from a person, <code>pi.user</code>, a sub-agent&#39;s task</td><td><code>user</code></td></tr>
+<tr><td><code>pi.harness.input</code> from a sub-agent, another agent or a plugin</td><td>tool output</td></tr>
+<tr><td><code>pi.assistant</code></td><td><code>assistant</code>, with its tool calls</td></tr>
+<tr><td><code>pi.tool-result</code></td><td>tool output</td></tr>
+<tr><td><code>pi.compaction</code>, <code>pi.reset</code></td><td><code>summary</code></td></tr>
+<tr><td><code>pi.system</code></td><td>not indexed; names the folder</td></tr>
+</table></div>
+<p>The first text part of an input is a <code>&lt;sender&gt;</code> tag, a digest of people&#39;s chat</p>
+<p>can follow it (<code>data.chat</code>), and the parts mentions expand to close it</p>
+<p>(<code>data.mentions[].blocks</code>). deja keeps what is between. The turns before a</p>
+<p>compaction stay in the store and are indexed.</p>
+<p>A codemode script&#39;s calls are in the result&#39;s <code>details.calls</code>, their arguments</p>
+<p>as JSON cut at 200 characters. An edit or a command that was cut leaves the</p>
+<p>tool&#39;s name, and the file where the call names one in <code>subject.path</code>.</p>
+<h2 id="project">Project</h2>
+<p>The store has no field for the folder. The <code>machine</code> section of a <code>pi.system</code></p>
+<p>entry says it in words, <code>Tools run on &lt;machine&gt;, in &lt;folder&gt;.</code>, and deja reads</p>
+<p>it from there when the whole section has exactly that form. That is prompt text</p>
+<p>and not a format. Worded otherwise, the session has no folder, and deja takes</p>
+<p>the repository most of the touched files are in, or leaves the project unknown.</p>
+<p>A session moved to another folder belongs to the last one named.</p>
+<ul>
+<li><strong>Wiring</strong>: Read-only source (no install target).</li>
+<li><strong>Resume</strong>: Paste-only handoff (no CLI command that opens a session by id).</li>
+</ul>
+<p><strong>Last verified:</strong> 2026-12-24</p>
+
+<hr>
+<p>deja reads this format and 55 others, and turns what it finds into memory your
+agents can search. See the <a href="../guide/harnesses.html">harness matrix</a> for what is
+wired where, or <a href="../guide/getting-started.html">install it</a> and search your own
+history.</p>
+<p class="star-cta">Found this useful? <a href="https://github.com/vshulcz/deja-vu">Star deja-vu on GitHub</a>.</p>
+</article>
+</div>
+</div>
+<footer>deja-vu is MIT-licensed and runs on your machine. <a href="https://github.com/vshulcz/deja-vu">Source on GitHub</a> · <a href="../">Home</a></footer>
+<script src="../assets/guide.js" defer></script>
+</body>
+</html>

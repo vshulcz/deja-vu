@@ -106,6 +106,8 @@ func SkipReason(harness string) string {
 		present = anyFileExists(OrcaDBPaths())
 	case "zenflow":
 		present = fileExists(ZenflowDB())
+	case "pi-roam":
+		present = anyFileExists(PiRoamDBs())
 	}
 	// Checked after the store: a harness with no database on this machine has
 	// nothing to explain, and asking sqlite3 would cost a process for nothing.

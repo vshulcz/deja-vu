@@ -65,4 +65,4 @@ brew install deja-vu
 
 [deja-vu](https://github.com/vshulcz/deja-vu) の一部です。MIT。
 
-<!-- source-sha256: 76540ee230618f6d -->
+<!-- source-sha256: 1976cd3deb17d525 -->

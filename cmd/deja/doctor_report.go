@@ -396,7 +396,7 @@ func doctorSQLite3() doctorComponent {
 // storeNeedsSQLite3 names the harnesses deja reads through the sqlite3 CLI.
 func storeNeedsSQLite3(name string) bool {
 	switch name {
-	case "opencode", "cursor", "grok", "hermes", "goose", "zed", "kilocode", "zcode", "mimo", "teleagent", "omnigent", "orca", "zenflow":
+	case "opencode", "cursor", "grok", "hermes", "goose", "zed", "kilocode", "zcode", "mimo", "teleagent", "omnigent", "orca", "zenflow", "pi-roam":
 		return true
 	}
 	return false
@@ -527,6 +527,7 @@ func doctorStoreChecks() []doctorStoreCheck {
 		{"omnigent", []string{sources.OmnigentDB()}, func() []string { return presentDoctorFile(sources.OmnigentDB()) }, sources.ParseOmnigentDB},
 		{"orca", sources.OrcaDBPaths(), sources.OrcaFiles, sources.ParseOrcaDB},
 		{"zenflow", []string{sources.ZenflowDB()}, func() []string { return presentDoctorFile(sources.ZenflowDB()) }, sources.ParseZenflowDB},
+		{"pi-roam", []string{sources.PiRoamRoot()}, sources.PiRoamDBs, sources.ParsePiRoamDB},
 		{"deja", []string{sources.NotesFile()}, func() []string { return presentDoctorFile(sources.NotesFile()) }, sources.ParseNotesFile},
 	}
 	// A store DEJA_STORES silences has no row: it is not missing, not empty and

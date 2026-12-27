@@ -20,7 +20,7 @@ Magpie의 OpenAI(`chat`, `responses`), Anthropic(`anthropic`), Gemini(`gemini`) 
 magpie plugin add @vshulcz/magpie-deja
 ```
 
-`@vshulcz/deja-vu`, `brew install deja-vu`, 또는 공식 `install.sh` 스크립트로 `deja`를 설치한 뒤 `deja index`로 색인을 생성해야 합니다. 55개 코딩 에이전트 전체에 `recall`, `fix`, `blame`, `how`, `orient`, `context`, `remember`, `handoff` 도구를 연결하려면:
+`@vshulcz/deja-vu`, `brew install deja-vu`, 또는 공식 `install.sh` 스크립트로 `deja`를 설치한 뒤 `deja index`로 색인을 생성해야 합니다. 56개 코딩 에이전트 전체에 `recall`, `fix`, `blame`, `how`, `orient`, `context`, `remember`, `handoff` 도구를 연결하려면:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh | sh && deja install --auto
@@ -53,7 +53,7 @@ curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh | s
 
 | 재현율 (Recall) | 토큰 사용량 | 인덱싱 & 조회 속도 |
 |---|---|---|
-| LongMemEval-S **97.2% R@5** (470문항 88.9% hit@1) | **토큰 58% 절감** (반복 저장소 작업) | 19,195개 세션 **13.6초** 인덱싱 / 55개 코딩 에이전트 통합 **0.7 ms** 조회 |
+| LongMemEval-S **97.2% R@5** (470문항 88.9% hit@1) | **토큰 58% 절감** (반복 저장소 작업) | 19,195개 세션 **13.6초** 인덱싱 / 56개 코딩 에이전트 통합 **0.7 ms** 조회 |
 
 ## 저장소 메모리 및 에이전트 간 핸드오프
 
@@ -65,4 +65,4 @@ curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/main/install.sh | s
 
 [deja-vu](https://github.com/vshulcz/deja-vu)의 일부입니다. MIT.
 
-<!-- source-sha256: 1ae94794a758798b -->
+<!-- source-sha256: 02c425e7c1c487fb -->

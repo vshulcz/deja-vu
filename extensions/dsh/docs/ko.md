@@ -93,4 +93,4 @@ React 18 CDN 기반의 브라우저 테스트 파일 `extensions/dsh/test/search
 
 [deja-vu](https://github.com/vshulcz/deja-vu)의 일부입니다. MIT.
 
-<!-- source-sha256: b78b0a989c16935a -->
+<!-- source-sha256: 195ca4d3c09bfeaf -->

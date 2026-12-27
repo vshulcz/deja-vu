@@ -1058,6 +1058,18 @@ func harnessTable() []Harness { //nolint:funlen // one entry per supported harne
 			}},
 		},
 		{
+			// Pi Roam (earendil-works/pi, apps/roam): one store.sqlite per
+			// session under a Pi's workers directory.
+			Name: "pi-roam", Load: LoadPiRoam, Files: PiRoamDBs,
+			Kinds: []FileKind{{
+				Name:      "pi-roam",
+				dbBacked:  true,
+				Match:     piRoamMatch,
+				Parse:     dbParse(ParsePiRoamDB, ParsePiRoamDBSince),
+				ParseFrom: dbParseFrom(ParsePiRoamDB, ParsePiRoamDBSince),
+			}},
+		},
+		{
 			// Ante (AntigmaLabs/ante): per-session directory holding events.jsonl,
 			// meta.json and an optional dialog.json snapshot.
 			Name: "ante", Load: LoadAnte, Files: AnteSessionFiles,

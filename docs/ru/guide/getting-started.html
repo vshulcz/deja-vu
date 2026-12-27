@@ -50,7 +50,7 @@
 <a href="agents.html">MCP-сервер и агенты</a>
 <a href="does-my-agent-remember.html">Помнит ли агент прошлые сессии?</a>
 <a href="after-compaction.html">Что теряется при компакции</a>
-<a href="where-sessions-are-stored.html">Где хранятся сессии 55 агентов</a>
+<a href="where-sessions-are-stored.html">Где хранятся сессии 56 агентов</a>
 <a href="recover-a-deleted-session.html">Восстановление удалённых сессий</a>
 <div class="grp">По агентам (RU)</div>
 <a href="memory-for-claude-code.html">Память для Claude Code</a>
@@ -76,7 +76,7 @@
 <h1>Быстрый старт</h1>
 <p class="pagelede">десять секунд на установку, десять на индекс — и агенты помнят всё, что вы уже чинили<span class="mins" data-mins></span></p>
 
-<p><a href="https://github.com/vshulcz/deja-vu">deja-vu</a> (<code>github.com/vshulcz/deja-vu</code>, CLI <code>deja</code>) — локальный инструмент памяти и поиска по истории сессий для кодинг-агентов. Он индексирует транскрипты, которые Claude Code, Codex, Cursor, Qwen Code, Gemini CLI, opencode, Crush и ещё 48 агентов уже пишут на диск, и возвращает нужный контекст через MCP и хуки. Один Go-бинарник, без LLM и без облака.</p>
+<p><a href="https://github.com/vshulcz/deja-vu">deja-vu</a> (<code>github.com/vshulcz/deja-vu</code>, CLI <code>deja</code>) — локальный инструмент памяти и поиска по истории сессий для кодинг-агентов. Он индексирует транскрипты, которые Claude Code, Codex, Cursor, Qwen Code, Gemini CLI, opencode, Crush и ещё 49 агентов уже пишут на диск, и возвращает нужный контекст через MCP и хуки. Один Go-бинарник, без LLM и без облака.</p>
 <div class="term-shot"><img src="../../assets/demo.gif" alt="Один и тот же вопрос дважды: без памяти агент не помнит решение, с deja находит его в сессии восьмимесячной давности" loading="lazy"><p class="cap">один и тот же запрос до и после deja — локальный BM25-поиск по сессиям на диске, без вызовов LLM</p></div>
 
 <h2>Установка</h2>
@@ -88,7 +88,7 @@ deja install --auto</pre>
 <h2>Проверка найденных агентов</h2>
 <pre>deja doctor --sources
 deja stats</pre>
-<p><code>deja doctor --sources</code> показывает пути и число сессий каждого найденного агента; <code>deja stats</code> выводит общую сводку по проектам и активности. Полный список путей для всех 55 агентов — в <a href="../../guide/harnesses.html">таблице поддержки</a>.</p>
+<p><code>deja doctor --sources</code> показывает пути и число сессий каждого найденного агента; <code>deja stats</code> выводит общую сводку по проектам и активности. Полный список путей для всех 56 агентов — в <a href="../../guide/harnesses.html">таблице поддержки</a>.</p>
 
 <h2>Поиск в терминале</h2>
 <p>Запустите <code>deja</code> без аргументов — откроется интерактивный полноэкранный поиск по истории всех агентов. Вверху списка — сессии, связанные с текущими незакоммиченными изменениями, ниже — недавние сессии этого проекта.</p>

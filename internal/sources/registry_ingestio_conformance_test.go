@@ -729,6 +729,14 @@ func ingestioConformanceSpecs() map[string]ingestioKindSpec {
 				return root, rel, ""
 			},
 		},
+		"pi-roam/pi-roam": {
+			setup: func(t *testing.T, tmp string) (string, string, string) {
+				t.Helper()
+				root := filepath.Join(tmp, "pi-roam")
+				t.Setenv("DEJA_PI_ROAM_ROOT", root)
+				return root, filepath.Join("default", "workers", "s1", "store.sqlite"), ""
+			},
+		},
 		"ante/ante": {
 			setup: func(t *testing.T, tmp string) (string, string, string) {
 				t.Helper()

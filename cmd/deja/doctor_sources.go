@@ -243,6 +243,7 @@ func collectDoctorSources(dir string) []doctorSourceRow {
 		{"omnigent", sources.OmnigentDB(), []string{sources.OmnigentDB()}, func() []string { return presentFiles(sources.OmnigentDB()) }, sources.LoadOmnigent},
 		{"orca", sources.OrcaDB(), sources.OrcaDBPaths(), sources.OrcaFiles, sources.LoadOrca},
 		{"zenflow", sources.ZenflowDB(), []string{sources.ZenflowDB()}, func() []string { return presentFiles(sources.ZenflowDB()) }, sources.LoadZenflow},
+		{"pi-roam", sources.PiRoamRoot(), []string{sources.PiRoamRoot()}, sources.PiRoamDBs, sources.LoadPiRoam},
 		{"crush", sources.CrushDataHome(), sources.CrushDBs(), sources.CrushDBs, sources.LoadCrush},
 		{"deja", sources.NotesFile(), []string{sources.NotesFile()}, func() []string { return presentFiles(sources.NotesFile()) }, sources.LoadNotes},
 	}

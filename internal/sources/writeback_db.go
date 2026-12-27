@@ -14,4 +14,5 @@ func init() {
 	refuseWriteBack("omnigent", "Omnigent keeps conversations as rows in its chat.db; deja writes back only transcript files")
 	refuseWriteBack("orca", "Orca keeps sessions as rows in its agent-session-domain.db (or agent-session-journal.db); deja writes back only transcript files")
 	refuseWriteBack("zenflow", "Zenflow keeps sessions as rows in its db.sqlite; deja writes back only transcript files")
+	refuseWriteBack("pi-roam", "Pi Roam keeps each session as rows in its own store.sqlite; deja writes back only transcript files")
 }

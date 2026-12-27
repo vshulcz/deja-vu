@@ -65,4 +65,4 @@ brew install deja-vu
 
 Часть [deja-vu](https://github.com/vshulcz/deja-vu). Лицензия MIT.
 
-<!-- source-sha256: 76540ee230618f6d -->
+<!-- source-sha256: 1976cd3deb17d525 -->
