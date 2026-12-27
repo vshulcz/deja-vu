@@ -72,8 +72,12 @@ func scrubLine(line []byte, kinds map[string]bool, counts redact.Counts) []byte 
 func scrubJSON(doc []byte, kinds map[string]bool, counts redact.Counts, depth int) []byte {
 	var out []byte
 	last := 0
+	var keyLit []byte
 	for i := 0; i < len(doc); i++ {
 		if doc[i] != '"' {
+			if doc[i] != ':' && doc[i] != ' ' && doc[i] != '\t' && doc[i] != '\n' && doc[i] != '\r' {
+				keyLit = nil
+			}
 			continue
 		}
 		// Valid JSON, so every quote outside a string opens one, and the
@@ -91,12 +95,15 @@ func scrubJSON(doc []byte, kinds map[string]bool, counts redact.Counts, depth in
 			k++
 		}
 		isKey := k < len(doc) && doc[k] == ':'
-		if !isKey {
-			if fixed, ok := scrubLiteral(lit, kinds, counts, depth); ok {
+		if isKey {
+			keyLit = lit
+		} else {
+			if fixed, ok := scrubLiteral(lit, keyLit, kinds, counts, depth); ok {
 				out = append(out, doc[last:i]...)
 				out = append(out, fixed...)
 				last = j + 1
 			}
+			keyLit = nil
 		}
 		i = j
 	}
@@ -106,7 +113,7 @@ func scrubJSON(doc []byte, kinds map[string]bool, counts redact.Counts, depth in
 	return append(out, doc[last:]...)
 }
 
-func scrubLiteral(lit []byte, kinds map[string]bool, counts redact.Counts, depth int) ([]byte, bool) {
+func scrubLiteral(lit, keyLit []byte, kinds map[string]bool, counts redact.Counts, depth int) ([]byte, bool) {
 	var s string
 	if json.Unmarshal(lit, &s) != nil {
 		return nil, false
@@ -122,16 +129,52 @@ func scrubLiteral(lit []byte, kinds map[string]bool, counts redact.Counts, depth
 		var c redact.Counts
 		clean, c = redact.TextKinds(s, kinds)
 		addCounts(counts, c)
+		if len(keyLit) > 0 && clean != "" {
+			clean = scrubKeyedValue(keyLit, clean, kinds, counts)
+		}
 	}
 	if clean == s {
 		return nil, false
 	}
+	return encodeJSONString(clean)
+}
+
+// scrubKeyedValue redacts JSON string values whose rule needs the object key
+// beside the value (such as aws_secret_access_key and Authorization: Token).
+// It formats the decoded pair as JSON `"key": "value"` so key-paired rules
+// match the same shape deja index saw, while refusing any match that would
+// alter the key or break JSON string encoding.
+func scrubKeyedValue(keyLit []byte, val string, kinds map[string]bool, counts redact.Counts) string {
+	var key string
+	if json.Unmarshal(keyLit, &key) != nil {
+		return val
+	}
+	keyEnc, keyOK := encodeJSONString(key)
+	valEnc, valOK := encodeJSONString(val)
+	if !keyOK || !valOK {
+		return val
+	}
+	prefix := string(keyEnc) + ": "
+	pair := prefix + string(valEnc)
+	redacted, c := redact.TextKinds(pair, kinds)
+	if redacted == pair || !strings.HasPrefix(redacted, prefix) {
+		return val
+	}
+	var next string
+	if json.Unmarshal([]byte(redacted[len(prefix):]), &next) != nil {
+		return val
+	}
+	addCounts(counts, c)
+	return next
+}
+
+func encodeJSONString(s string) ([]byte, bool) {
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)
 	// The clients write `<`, `>` and `&` as they are; Go's default would turn
 	// them into < and friends.
 	enc.SetEscapeHTML(false)
-	if err := enc.Encode(clean); err != nil {
+	if err := enc.Encode(s); err != nil {
 		return nil, false
 	}
 	return bytes.TrimRight(buf.Bytes(), "\n"), true
