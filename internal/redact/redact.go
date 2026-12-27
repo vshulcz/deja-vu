@@ -188,12 +188,14 @@ var (
 	// gid in the same shape, so an all-numeric pair is left alone below.
 	userPairRE = regexp.MustCompile(`(?i)(?:^|\s)(?:-u|--user)[ =]['"]?([^\s:'"]{1,64}):([^\s'"]{3,})`)
 	// `mysql -pSecret` attaches the value to the flag, which is the one form
-	// that cannot be confused with ssh's `-p <port>`.
-	mysqlPassRE = regexp.MustCompile(`(?i)\b(?:mysql|mysqladmin|mysqldump|mariadb)\b[^\n]{0,120}?\s-p([^\s'"-]\S{2,})`)
+	// that cannot be confused with ssh's `-p <port>`. So does `7z a -pSecret`.
+	// The value ends before its closing quote, and before the backslash that JSON
+	// puts in front of one.
+	mysqlPassRE = regexp.MustCompile(`(?i)\b(?:mysql|mysqladmin|mysqldump|mariadb|7z[arz]?)\b[^\n]{0,120}?\s-p(?:\\?['"])?((?:[^\s'"\\-]|\\[^\s'"])(?:[^\s'"\\]|\\[^\s'"]){2,})`)
 	// `docker login -p …`, `az login -p …`, `redis-cli -a …`. Only `login`
 	// accepts `-p` as a password: on redis-cli, ftp, and smbclient `-p` is a
 	// port or passive mode, and consuming it prevents matching `-a <secret>`.
-	loginPassRE = regexp.MustCompile(`(?i)\b(?:login\b[^\n]{0,120}?\s(?:-p|-a|--password|--with-token)|(?:redis-cli|ftp|smbclient)\b[^\n]{0,120}?\s(?:-a|--password|--with-token))[ =<]{1,6}['"]?([^\s'"]{3,})`)
+	loginPassRE = regexp.MustCompile(`(?i)\b(?:login\b[^\n]{0,120}?\s(?:-p|-a|--password|--with-token)|(?:redis-cli|ftp|smbclient)\b[^\n]{0,120}?\s(?:-a|--pass(?:word)?|--with-token))[ =<]{1,6}(?:\\?['"])?((?:[^\s'"\\]|\\[^\s'"]){3,})`)
 	// openssl and apksigner say where a password comes from and what it is in
 	// one argument: `-passin pass:…`, `--ks-pass pass:…`. The other sources
 	// (`env:`, `file:`, `stdin`) name no secret.
@@ -206,7 +208,13 @@ var (
 	// command does, or `openssl version; curl -k https://…` would lose its URL.
 	// A value that starts like a variable, a placeholder, a marker or another
 	// flag is passed over inside the pattern, so the flag after it is reached.
-	commandPassRE = regexp.MustCompile(`\b(?:(?i:ssh-keygen)\b[^\n;|&]{0,200}?\s-[NP]|(?i:openssl)\b[^\n;|&]{0,200}?\s-(?:[kK]|hmac)|(?i:(?:un)?zip)\b[^\n;|&]{0,200}?\s-P) {1,4}\\?['"]?([^\s'"\\$<%{*[-][^\s'"]{2,127})`)
+	commandPassRE = regexp.MustCompile(`\b(?:(?i:ssh-keygen)\b[^\n;|&]{0,200}?\s-[NP]|(?i:openssl)\b[^\n;|&]{0,200}?\s-(?:[kK]|hmac)|(?i:(?:un)?zip)\b[^\n;|&]{0,200}?\s-P) {1,4}\\?['"]?([^\s'"\\$<%{*[-](?:[^\s'"\\]|\\[^\s'"]){2,127})`)
+	// The same for clients of databases, directories and other servers:
+	// `mongosh -p …`, `sqlcmd -P …`, `ldapsearch -w …`, and the keychain of
+	// macOS. A rule of its own, so that text without them doesn't pay for them.
+	// The old `mongo` shell is left out, because containers have that name:
+	// `docker run --name mongo -p 27017:27017`.
+	clientPassRE = regexp.MustCompile(`\b(?:(?i:mongo(?:sh|dump|restore|export|import)|cqlsh|twine)\b[^\n;|&]{0,200}?\s-p|(?i:sqlcmd|bcp|ipmitool)\b[^\n;|&]{0,200}?\s-P|(?i:ldap(?:search|add|modify|delete|whoami|passwd|compare|modrdn|exop)|security {1,4}add-(?:generic|internet)-password)\b[^\n;|&]{0,200}?\s-w) {1,4}\\?['"]?([^\s'"\\$<%{*[-](?:[^\s'"\\]|\\[^\s'"]){2,127})`)
 	// The name in one field and the value in the next, so no key word stands in
 	// front of the value: a Kubernetes `env` entry, `{"name": …, "value": …}`,
 	// `<add key=… value=…/>`, CloudFormation's `ParameterKey`. One `type` field
@@ -1118,9 +1126,17 @@ func redactNamedValues(s, lower string, p *kindPass) string {
 	return s
 }
 
+// How the commands of mysqlPassRE, commandPassRE and clientPassRE start.
+var (
+	mysqlPassHints   = []string{"mysql", "mariadb", "7z"}
+	commandPassHints = []string{"ssh-keygen", "openssl", "zip"}
+	clientPassHints  = []string{"mongo", "cqlsh", "twine", "sqlcmd", "bcp", "ipmitool", "ldap", "security"}
+)
+
 type cliFlagSpans struct {
 	sshpass, userPair, mysql, login bool
-	passArg, keyStore, command      bool
+	passArg, keyStore               bool
+	command, client                 bool
 }
 
 // scanPassFlag looks at the flag whose dash is at k, for the rules that need
@@ -1136,12 +1152,14 @@ func (f *cliFlagSpans) scanPassFlag(lower string, k int) {
 		f.passArg = f.passArg || strings.Contains(lower[k:min(len(lower), k+24)], "pass:")
 	case "storepass", "keypass", "srcstorepass", "srckeypass", "deststorepass", "destkeypass":
 		f.keyStore = true
-	case "n", "p", "k", "hmac":
-		if !f.command {
-			// Two hundred runes of four bytes, and the command.
-			w := lower[max(0, k-816):k]
-			f.command = strings.Contains(w, "ssh-keygen") || strings.Contains(w, "openssl") || strings.Contains(w, "zip")
+	case "n", "p", "k", "hmac", "w":
+		if f.command && f.client {
+			return
 		}
+		// Two hundred runes of four bytes, and the command.
+		w := lower[max(0, k-840):k]
+		f.command = f.command || containsAny(w, commandPassHints)
+		f.client = f.client || containsAny(w, clientPassHints)
 	}
 }
 
@@ -1182,7 +1200,7 @@ func scanCLIFlagSpans(lower string) cliFlagSpans {
 			}
 			if hasSpaceBefore {
 				w := lower[max(0, k-496):k]
-				if !flags.mysql && (strings.Contains(w, "mysql") || strings.Contains(w, "mariadb")) {
+				if !flags.mysql && containsAny(w, mysqlPassHints) {
 					flags.mysql = true
 				}
 				if !flags.login && k+2 < len(lower) && isLoginSep(lower[k+2]) && strings.Contains(w, "login") {
@@ -1209,6 +1227,7 @@ func scanCLIFlagSpans(lower string) cliFlagSpans {
 			}
 			if hasSpaceBefore && !flags.login &&
 				((k+10 < len(lower) && lower[k+1:k+10] == "-password" && isLoginSep(lower[k+10])) ||
+					(k+6 < len(lower) && lower[k+1:k+6] == "-pass" && isLoginSep(lower[k+6])) ||
 					(k+12 < len(lower) && lower[k+1:k+12] == "-with-token" && isLoginSep(lower[k+12]))) &&
 				hasLoginCommand(lower[max(0, k-496):k]) {
 				flags.login = true
@@ -1259,6 +1278,12 @@ func redactCLIFlags(s, lower string, p *kindPass) string {
 				s = replaceGroup(s, commandPassRE, 1, "[redacted:command-password]", p, word)
 			}
 		}
+		if flags.client {
+			s = replaceGroup(s, clientPassRE, 1, "[redacted:command-password]", p, func(m []string) bool {
+				// A container can have the name of its client: `-p 27017:27017`.
+				return word(m) || strings.Contains(m[1], ":") && isPortSpec(m[1])
+			})
+		}
 	}
 	if p.on("password") && containsAnchored(lower, "passw", 4) &&
 		(strings.Contains(lower, "machine ") || strings.Contains(lower, "login ")) {
@@ -1271,7 +1296,7 @@ func redactCLIFlags(s, lower string, p *kindPass) string {
 }
 
 func isLoginPortFlag(fullMatch, value string) bool {
-	prefix := strings.TrimRight(strings.TrimSuffix(fullMatch, value), " =<'\"")
+	prefix := strings.TrimRight(strings.TrimSuffix(fullMatch, value), " =<\\'\"")
 	if !strings.HasSuffix(strings.ToLower(prefix), "-p") {
 		return false
 	}
