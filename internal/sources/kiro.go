@@ -75,7 +75,7 @@ func KiroCLIFiles() []string {
 // KiroIDEFiles lists the IDE transcripts, which are named rather than numbered.
 func KiroIDEFiles() []string {
 	return walkFiles(KiroRoot(), func(p string) bool {
-		return filepath.Base(p) == "messages.jsonl" && kiroUnderSessDir(p)
+		return strings.EqualFold(filepath.Base(p), "messages.jsonl") && kiroUnderSessDir(p)
 	})
 }
 
@@ -98,7 +98,7 @@ func KiroUnderCLI(p string) bool {
 
 // KiroUnderIDE is the same question for the IDE layout.
 func KiroUnderIDE(p string) bool {
-	return filepath.Base(p) == "messages.jsonl" &&
+	return strings.EqualFold(filepath.Base(p), "messages.jsonl") &&
 		ingestio.UnderRoot(p, KiroRoot()) && kiroUnderSessDir(p)
 }
 
@@ -127,10 +127,10 @@ func ParseKiroCLIFile(path string) ([]model.Session, error) {
 func ParseKiroCLIFileFromOffset(path string, offset int64) ([]model.Session, error) {
 	s := model.Session{
 		Harness: "kiro",
-		ID:      strings.TrimSuffix(filepath.Base(path), ".jsonl"),
+		ID:      ingestio.TrimExt(filepath.Base(path), ".jsonl"),
 		Path:    path,
 	}
-	applyKiroCLIHeader(&s, strings.TrimSuffix(path, ".jsonl")+".json")
+	applyKiroCLIHeader(&s, ingestio.TrimExt(path, ".jsonl")+".json")
 
 	// A streamed reply arrives as several records under one message id. Joining
 	// them needs the run to be contiguous, which it is: the client appends as
@@ -300,6 +300,7 @@ func applyKiroCLIHeader(s *model.Session, path string) {
 	if err != nil {
 		return
 	}
+	b, _ = ingestio.StripUTF8BOM(b)
 	var header kiroCLIHeader
 	if json.Unmarshal(b, &header) != nil {
 		return
@@ -347,6 +348,7 @@ func KiroSessionHead(id string) (model.Session, bool) {
 	if err != nil {
 		return model.Session{}, false
 	}
+	b, _ = ingestio.StripUTF8BOM(b)
 	var header kiroCLIHeader
 	if json.Unmarshal(b, &header) != nil {
 		return model.Session{}, false
@@ -365,6 +367,7 @@ func KiroSessionDir(path string) string {
 		if err != nil {
 			return ""
 		}
+		b, _ = ingestio.StripUTF8BOM(b)
 		var header struct {
 			WorkspacePaths []string `json:"workspacePaths"`
 		}
@@ -373,10 +376,11 @@ func KiroSessionDir(path string) string {
 		}
 		return header.WorkspacePaths[0]
 	}
-	b, err := os.ReadFile(strings.TrimSuffix(path, ".jsonl") + ".json")
+	b, err := os.ReadFile(ingestio.TrimExt(path, ".jsonl") + ".json")
 	if err != nil {
 		return ""
 	}
+	b, _ = ingestio.StripUTF8BOM(b)
 	var header struct {
 		CWD string `json:"cwd"`
 	}
@@ -705,6 +709,7 @@ func applyKiroIDEHeader(s *model.Session, path string) {
 	if err != nil {
 		return
 	}
+	b, _ = ingestio.StripUTF8BOM(b)
 	var header struct {
 		ID             string   `json:"id"`
 		WorkspacePaths []string `json:"workspacePaths"`
