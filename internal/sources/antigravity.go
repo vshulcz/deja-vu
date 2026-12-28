@@ -90,10 +90,11 @@ func AntigravitySidecarFiles() []string {
 func antigravityTopSidecarDir(dir string) bool {
 	switch dir {
 	case "annotations", "bin", "browser_recordings", "builtin", "cache",
-		"code_tracker", "conversations", "crashes", "daemon", "implicit",
-		"knowledge", "log", "mcp", "media_cas", "persistent_terminals",
-		"plugin_bin", "plugin_cli_shims", "plugin_data", "plugins", "presence",
-		"scratch", "skills", "tmp", "updater":
+		"chapter_titles", "code_tracker", "conversations", "crashes", "daemon",
+		"implicit", "knowledge", "lib", "log", "mcp", "media_cas",
+		"persistent_terminals", "plugin_bin", "plugin_cli_shims", "plugin_data",
+		"plugins", "presence", "scratch", "sidecar_data", "skills", "tmp",
+		"updater", "voice_chats":
 		return true
 	}
 	return false
@@ -121,10 +122,10 @@ func AntigravitySkipUnplacedDir(root, dir string) bool {
 	}
 	if len(parts) >= 4 && parts[2] == ".system_generated" {
 		switch parts[3] {
-		case "messages", "subagents", "swarm":
+		case "messages", "steps", "subagents", "swarm", "tasks":
 			return true
 		case "logs":
-			return len(parts) >= 5 && parts[4] == "chunks"
+			return len(parts) >= 5 && (parts[4] == "chunks" || parts[4] == "media")
 		}
 	}
 	return false
@@ -155,6 +156,7 @@ func IsAntigravitySidecar(root, p string) bool {
 		case "settings.json", "history.jsonl", "import_manifest.json",
 			"conversation_summaries.db", "conversation_summaries.db-wal", "conversation_summaries.db-shm",
 			"mcp_oauth_tokens.json", "jetski_state.pbtxt", "jetbox_summaries_proto.pb",
+			"antigravity_state.pbtxt", "agyhub_summaries_proto.pb",
 			"antigravity-oauth-token", "installation_id":
 			return true
 		}
@@ -492,7 +494,7 @@ func parseAntigravityWithOffset(path string, offset int64, scan func(func(map[st
 				s.Messages = append(s.Messages, rec)
 			}
 			stepFailed := false
-			if code, ok := antigravityExitCode(str(m["type"]), text); ok {
+			if code, ok := antigravityStepExitCode(str(m["type"]), text, m); ok {
 				if code != 0 {
 					s.ToolErrors++
 					stepFailed = true
@@ -640,7 +642,7 @@ func antigravityResumes(path string, offset int64) bool {
 			return
 		}
 		if IndexCommands() {
-			if _, hasExit := antigravityExitCode(kind, text); hasExit {
+			if _, hasExit := antigravityStepExitCode(kind, text, m); hasExit {
 				ok = false
 			}
 		}
@@ -686,9 +688,10 @@ func antigravityTelemetry(s *model.Session, m map[string]any) {
 		for _, k := range []string{"usage", "usage_metadata", "usageMetadata", "token_usage"} {
 			if u, _ := src[k].(map[string]any); u != nil {
 				applyUsageMap(s, u)
-				break
+				return
 			}
 		}
+		applyUsageMap(s, src)
 	}
 	extract(m)
 	if meta, _ := m["metadata"].(map[string]any); meta != nil {
@@ -1299,16 +1302,8 @@ func antigravityToolCalls(v any, t time.Time) ([]model.Message, string) {
 			// in tool_calls are the only record of what changed.
 			switch name {
 			case "edit_file":
-				if p != "" && IndexEdits() {
-					if span := strings.TrimSpace(antigravityArg(args, "Target")); span != "" {
-						span = capEditSpan(span)
-						out = append(out, model.Message{Role: RoleEdit, Text: p + "\n" + span, Time: t})
-					}
-				}
-				if p != "" && IndexWrites() {
-					if rec := WroteRecord(p, antigravityArg(args, "Replacement")); rec != "" {
-						out = append(out, model.Message{Role: RoleWrote, Text: rec, Time: t})
-					}
+				if p != "" {
+					out = append(out, antigravityEditFileRecords(p, args, t)...)
 				}
 			case "write_file":
 				if p != "" && IndexWrites() {
@@ -1330,6 +1325,23 @@ func antigravityToolCalls(v any, t time.Time) ([]model.Message, string) {
 		}
 	}
 	return out, cwd
+}
+
+func antigravityStepExitCode(kind, text string, m map[string]any) (int, bool) {
+	if code, ok := antigravityExitCode(kind, text); ok {
+		return code, true
+	}
+	if kind != "GENERIC" && kind != "RUN_COMMAND" {
+		return 0, false
+	}
+	code, ok := anyExitCode(m["exit_code"])
+	if !ok {
+		return 0, false
+	}
+	if code < 0 {
+		return 1, true
+	}
+	return code, true
 }
 
 // antigravityExitCode reads how a command ended off the step that ran it: a
@@ -1574,22 +1586,12 @@ func AntigravityEditCalls(toolCalls any) []EditCall {
 			antigravityArg(args, "new_string"),
 		)
 		if oldS == "" && newS == "" {
-			if rawChunks := antigravityArg(args, "ReplacementChunks"); rawChunks != "" {
-				var chunks []map[string]any
-				if json.Unmarshal([]byte(rawChunks), &chunks) == nil {
-					var olds, news []string
-					for _, ch := range chunks {
-						if o := strings.TrimSpace(str(ch["TargetContent"])); o != "" {
-							olds = append(olds, o)
-						}
-						if n := strings.TrimSpace(str(ch["ReplacementContent"])); n != "" {
-							news = append(news, n)
-						}
-					}
-					oldS = strings.Join(olds, "\n")
-					newS = strings.Join(news, "\n")
-				}
+			olds, news := antigravityEditPairs(args, "Edits", "Target", "Replacement")
+			if len(olds) == 0 && len(news) == 0 {
+				olds, news = antigravityEditPairs(args, "ReplacementChunks", "TargetContent", "ReplacementContent")
 			}
+			oldS = strings.Join(olds, "\n")
+			newS = strings.TrimSpace(strings.Join(news, "\n"))
 		}
 		for _, rawP := range paths {
 			cleanP := antigravityArgPath(strings.TrimSpace(rawP))
@@ -1631,6 +1633,49 @@ func AntigravityCommandCalls(toolCalls any) []string {
 	return out
 }
 
+func antigravityEditFileRecords(p string, args map[string]any, t time.Time) []model.Message {
+	var out []model.Message
+	olds, news := antigravityEditPairs(args, "Edits", "Target", "Replacement")
+	if IndexEdits() {
+		if span := firstNonEmpty(strings.TrimSpace(antigravityArg(args, "Target")), strings.Join(olds, "\n")); span != "" {
+			out = append(out, model.Message{Role: RoleEdit, Text: p + "\n" + capEditSpan(span), Time: t})
+		}
+	}
+	if IndexWrites() {
+		if rep := firstNonEmpty(antigravityArg(args, "Replacement"), strings.Join(news, "\n")); rep != "" {
+			if rec := WroteRecord(p, rep); rec != "" {
+				out = append(out, model.Message{Role: RoleWrote, Text: rec, Time: t})
+			}
+		}
+	}
+	return out
+}
+
+func antigravityEditPairs(args map[string]any, key, oldKey, newKey string) (olds, news []string) {
+	var items []any
+	switch raw := args[key].(type) {
+	case []any:
+		items = raw
+	case string:
+		if s := antigravityArg(args, key); s != "" {
+			_ = json.Unmarshal([]byte(s), &items)
+		}
+	}
+	for _, rawItem := range items {
+		item, ok := rawItem.(map[string]any)
+		if !ok {
+			continue
+		}
+		if o := strings.TrimSpace(str(item[oldKey])); o != "" {
+			olds = append(olds, o)
+		}
+		if n := str(item[newKey]); strings.TrimSpace(n) != "" {
+			news = append(news, n)
+		}
+	}
+	return olds, news
+}
+
 // antigravityArg reads one call argument. On disk each value is JSON in its
 // own right — CommandLine is `"go test ./..."` with the quotes — so a value
 // that decodes as a JSON string is that string; a bare one is taken as it is.
@@ -1670,12 +1715,13 @@ func antigravityField(text, label string) string {
 var antigravityEditSentence = regexp.MustCompile(`changes were made by the \S+ tool to: (\S+?)\.?(?:\s|$)`)
 
 // antigravityCLIEditSentence is how Antigravity CLI (agy) edit_file GENERIC
-// steps name the edited file: "Made 1 replacement in /path/to/file starting at line 10".
-var antigravityCLIEditSentence = regexp.MustCompile(`(?m)^Made \d+ replacements? in (.+?) starting at line \d+`)
+// steps name the edited file: "Made 1 replacement in /path/to/file starting at line 10"
+// or "Applied 2 edits (2 replacements) in /path/to/file (+4/-2 lines).".
+var antigravityCLIEditSentence = regexp.MustCompile(`(?m)^(?:Made \d+ replacements? in (.+?) starting at line \d+|Applied \d+ edits? \(\d+ replacements?\) in (.+?) \(\+)`)
 
 func antigravityCLIEditPath(text string) string {
 	if m := antigravityCLIEditSentence.FindStringSubmatch(text); m != nil {
-		return decodeURIPath(strings.TrimPrefix(strings.Trim(strings.TrimSpace(m[1]), "`"), "file://"))
+		return decodeURIPath(strings.TrimPrefix(strings.Trim(strings.TrimSpace(firstNonEmpty(m[1], m[2])), "`"), "file://"))
 	}
 	return ""
 }
