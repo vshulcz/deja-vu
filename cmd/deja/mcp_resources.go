@@ -9,6 +9,7 @@ import (
 	"github.com/vshulcz/deja-vu/internal/model"
 	"github.com/vshulcz/deja-vu/internal/policy"
 	"github.com/vshulcz/deja-vu/internal/search"
+	"github.com/vshulcz/deja-vu/internal/sources"
 	"github.com/vshulcz/deja-vu/internal/usage"
 )
 
@@ -57,7 +58,7 @@ func mcpResourcesList(dir string) (any, int, string) {
 func collectMCPResources(ss []model.Session, pol policy.Policy, client string) []map[string]any {
 	resources := make([]map[string]any, 0, mcpResourceLimit)
 	for _, s := range ss {
-		if !pol.Allows(policy.ActivationMCP, s.Project) || !pol.AllowsClientProject(client, s.Project) {
+		if !pol.Allows(policy.ActivationMCP, s.Project) || !pol.AllowsClientProject(client, s.Project) || sources.ExcludedProject(s.Project) {
 			continue
 		}
 		// A title is the first thing someone typed into some session, which may
@@ -126,7 +127,8 @@ func mcpResourceRead(dir, uri string) (any, int, string) {
 	}
 	pol := policy.Load()
 	client := mcpActiveClientName()
-	if !pol.Allows(policy.ActivationMCP, s.Project) || !pol.AllowsClientProject(client, s.Project) || pol.Ignored(s.Path, s.Project) {
+	if !pol.Allows(policy.ActivationMCP, s.Project) || !pol.AllowsClientProject(client, s.Project) ||
+		pol.Ignored(s.Path, s.Project) || sources.ExcludedProject(s.Project) {
 		if !pol.AllowsClientProject(client, s.Project) {
 			usage.RecordAccess(dir, "mcp", client, "read", s.Project, "deny", "project outside client scope")
 		}
@@ -139,7 +141,7 @@ func mcpResourceRead(dir, uri string) (any, int, string) {
 	// frame, so it reads as deja's own words and not as recalled text.
 	note := ""
 	if n := index.PrefixMatchesIn(dir, id, harness, func(project string) bool {
-		return pol.Allows(policy.ActivationMCP, project) && pol.AllowsClientProject(client, project)
+		return pol.Allows(policy.ActivationMCP, project) && pol.AllowsClientProject(client, project) && !sources.ExcludedProject(project)
 	}); n > 1 {
 		note = fmt.Sprintf("deja: %d sessions match %q — this is the most recent; ask for a longer prefix to read another.\n\n",
 			n, neutralizeFrameMarkers(safeForStatusline(id, mcpResourceNameMax)))

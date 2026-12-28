@@ -93,7 +93,7 @@ func contextByIDIn(dir, q, project string, harness ...string) (string, idContext
 	if err != nil || !ok {
 		return "", idContext{}, false
 	}
-	if policy.Load().Ignored(s.Path, s.Project) {
+	if sources.ExcludedProject(s.Project) || policy.Load().Ignored(s.Path, s.Project) {
 		return "", idContext{}, false
 	}
 	kept, _ := policyFilterSessionsCounted(policy.ActivationMCP, []model.Session{s})
