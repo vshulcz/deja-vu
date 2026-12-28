@@ -9,6 +9,7 @@ import {
   formatNotificationBody,
   installerOwns,
   isSubagentTool,
+  mcpPresent,
   orcaRoots,
   parseRecallArgs,
   resolveDeja,
@@ -76,6 +77,22 @@ test("installerOwns detects UserPromptSubmit deja hook in Orca settings.json", (
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
+})
+
+test("mcpPresent disabled entries and code-point truncation", () => {
+  const raw = (entry) => JSON.stringify({ mcpServers: { deja: entry } })
+  assert.equal(mcpPresent(raw({ command: "deja", args: ["mcp"] })), true)
+  assert.equal(mcpPresent(raw({ command: "deja", disabled: true })), false)
+  assert.equal(mcpPresent(raw({ command: "deja", enabled: false })), false)
+  assert.equal(mcpPresent(raw(null)), false)
+  assert.equal(mcpPresent(JSON.stringify({ mcpServers: {} })), false)
+
+  // "😀" is two UTF-16 code units; a naive slice would split it at the cut point.
+  const text = `${"a".repeat(9)}😀bcdef`
+  const out = formatNotificationBody(text, 11)
+  assert.equal(out, `${"a".repeat(9)}😀…`)
+  assert.equal(Array.from(out).length, 11)
+  assert.doesNotMatch(out, /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/)
 })
 
 test("resolveDeja honors DEJA_BIN then well-known paths then PATH", () => {
