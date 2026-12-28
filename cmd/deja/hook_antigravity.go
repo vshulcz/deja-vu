@@ -321,7 +321,7 @@ func antigravityThrashFile(workspace string, steps []transcriptStep) (string, in
 			break
 		}
 		if st.Type == "GENERIC" {
-			if isAntigravityToolFailure(st.Content) {
+			if isAntigravityToolFailureStep(st) {
 				lastCmdFailed = true
 			} else if latestToolStepSucceededFromSteps([]transcriptStep{st}) {
 				lastCmdFailed = false
@@ -341,8 +341,8 @@ func antigravityThrashFile(workspace string, steps []transcriptStep) (string, in
 			name := mapString(call, "name", "tool_name", "toolName")
 			args, _ := call["args"].(map[string]any)
 			if isCommandTool(name) {
-				cmd := mapString(args, "CommandLine", "command", "command_line", "cmd")
-				if cmd != "" && isCoordVerifyCommand(cmd) && !lastCmdFailed && !isAntigravityToolFailure(st.Content) {
+				cmd := antigravityDecodeCallArg(mapString(args, "CommandLine", "command", "command_line", "cmd"))
+				if cmd != "" && isCoordVerifyCommand(cmd) && !lastCmdFailed && !isAntigravityToolFailureStep(st) {
 					stepPassedVerify = true
 				}
 				continue
