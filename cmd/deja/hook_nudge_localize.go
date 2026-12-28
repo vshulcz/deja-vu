@@ -322,11 +322,15 @@ func isConversationalOrForeignToolPrompt(asked string, terms []string, projSelf 
 	if rePromptSpecAnchor.MatchString(asked) {
 		return false
 	}
+	var structVeryRareCap int
+	if idx != nil && idx.numFiles > 0 {
+		structVeryRareCap = max(5, idx.numFiles/55)
+	}
 	domainTerms := 0
 	for _, raw := range terms {
 		t := strings.Trim(strings.ToLower(strings.TrimSpace(raw)), "._-/")
 		rCount := len([]rune(t))
-		if rCount < 3 || (rCount == 3 && !isThreeCharASCIIToken(t)) {
+		if rCount < 3 || (rCount == 3 && !isAnchoredThreeCharASCII(t, idx, structVeryRareCap)) {
 			continue
 		}
 		if localizeStopWords[t] || commonThreeLetterStopWords[t] || workflowMetaWords[t] || metaPlanningENWords[t] || isConversationalHistStop(t) || projSelf[t] || search.IsHexHashLike(t) {
@@ -706,7 +710,7 @@ func collectCooccurNeighborVotes(dir, asked string, idx *repoSymbolMap, qWords, 
 	if dir == "" || !planIndexReady(dir) {
 		return votes
 	}
-	for _, qt := range extractHistoricalQueryTerms(asked, projSelf) {
+	for _, qt := range extractHistoricalQueryTermsWithIdx(asked, projSelf, idx) {
 		if idx.structDF[qt] > 0 || idx.bodyDF[qt] > 0 {
 			continue
 		}
@@ -1228,11 +1232,11 @@ func scoreTaskTargetCandidates(dir, cwd, asked, focused string, codeSpans, quote
 	dirScopes := extractExplicitRepoDirScopes(focused, idx)
 	diagBoost := matchDiagnosticPhraseFiles(cwd, idx, quotedPhrases, projSelf)
 	fixBoost, fixHits := fixPairTargetBoost(dir, cwd, asked, skip)
-	histBoost, histSessions := historicalTitleTouchedBoost(dir, cwd, asked, skip)
+	histBoost, histSessions := historicalTitleTouchedBoostWithIdx(dir, cwd, asked, idx, skip)
 	var bm25Boost map[string]float64
 	var bm25Sessions map[string]int
 	if dir != "" {
-		bm25Boost, bm25Sessions = bm25SessionTouchedBoost(dir, cwd, asked, skip)
+		bm25Boost, bm25Sessions = bm25SessionTouchedBoostWithIdx(dir, cwd, asked, idx, skip)
 	}
 	if len(qWords) == 0 && len(dirScopes) == 0 && len(diagBoost) == 0 && len(fixBoost) == 0 &&
 		(!hasNonASCIIHistoricalTerms(cwd, asked) || (len(histBoost) == 0 && len(bm25Boost) == 0)) {

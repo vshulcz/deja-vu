@@ -590,4 +590,65 @@ func TestStandingRuleNoiseFilters(t *testing.T) {
 			t.Fatalf("oldest rule was not evicted: %+v", rules)
 		}
 	})
+
+	t.Run("numbered task shorthand and soft hedging without tech anchor rejected", func(t *testing.T) {
+		for _, bad := range []string{
+			"п 3 доделай и баннер давай обновим тогда но все таки не будем сильно уходить от темы релиза",
+			"пункт 2 закрой и давай обновим макет, но не будем слишком углубляться в детали",
+			"не будем сильно уходить от сути архитектуры",
+			"не будем пока трогать эту тему",
+		} {
+			if !IsStandingRuleNoise(bad) {
+				t.Errorf("IsStandingRuleNoise(%q) = false, want true", bad)
+			}
+			rules := ExtractStandingRules(model.Session{
+				ID:       "sess-hedge",
+				Harness:  "claude",
+				Messages: []model.Message{{Role: "user", Text: bad}},
+			}, nil)
+			if len(rules) != 0 {
+				t.Errorf("ExtractStandingRules(%q) = %+v, want 0", bad, rules)
+			}
+		}
+
+		for _, tc := range []struct {
+			input       string
+			wantContain string
+			wantExclude string
+		}{
+			{
+				input:       "баннер давай обновим тогда но все таки никогда не пушь в main без тестов",
+				wantContain: "никогда не пушь в main без тестов",
+				wantExclude: "баннер",
+			},
+			{
+				input:       "не будем использовать cgo в сборке",
+				wantContain: "не будем использовать cgo в сборке",
+			},
+			{
+				input:       "не будем трогать worker_pool.go без миграции",
+				wantContain: "не будем трогать worker_pool.go без миграции",
+			},
+		} {
+			if IsStandingRuleNoise(tc.input) {
+				t.Errorf("IsStandingRuleNoise(%q) = true, want false", tc.input)
+			}
+			rules := ExtractStandingRules(model.Session{
+				ID:       "sess-hedge-keep",
+				Harness:  "claude",
+				Messages: []model.Message{{Role: "user", Text: tc.input}},
+			}, nil)
+			if len(rules) == 0 {
+				t.Errorf("ExtractStandingRules(%q) returned empty, want %q", tc.input, tc.wantContain)
+				continue
+			}
+			got := rules[0].Text
+			if !strings.Contains(got, tc.wantContain) {
+				t.Errorf("ExtractStandingRules(%q)[0] = %q, want substring %q", tc.input, got, tc.wantContain)
+			}
+			if tc.wantExclude != "" && strings.Contains(got, tc.wantExclude) {
+				t.Errorf("ExtractStandingRules(%q)[0] = %q, unexpected substring %q", tc.input, got, tc.wantExclude)
+			}
+		}
+	})
 }

@@ -957,3 +957,50 @@ func TestNoUnseenSetLeavesTheOrderAlone(t *testing.T) {
 		t.Fatalf("the same input gave two orders: %v then %v", a.IDs, b.IDs)
 	}
 }
+
+func TestPickSnippetsAndScanMessagesPreferAssistantDecisionPivot(t *testing.T) {
+	cands := []snipCand{
+		{text: "Let's use SQLite for the database choice initially.", weight: 3, window: 12, at: 1, pivot: false},
+		{text: "Switching from SQLite to PostgreSQL for the database choice.", weight: 2, window: 14, at: 5, pivot: true},
+	}
+	var doc bm25Document
+	pickSnippets(&doc, cands)
+	if len(doc.hit.snipTexts) == 0 || !strings.Contains(doc.hit.snipTexts[0], "PostgreSQL") {
+		t.Fatalf("pickSnippets did not promote decision pivot first: %v", doc.hit.snipTexts)
+	}
+
+	// scanMessages must set pivot only on assistant turns, never on edit or tool-output.
+	now := time.Now().UTC()
+	s := model.Session{
+		ID:      "pivot-roles",
+		Project: "app",
+		Updated: now,
+		Messages: []model.Message{
+			{Role: "user", Text: "database choice for writes", Time: now},
+			{Role: "edit", Text: "switched from SQLite to PostgreSQL in database config", Time: now.Add(time.Minute)},
+			{Role: roleToolOutput, Text: "replaced SQLite with PostgreSQL in database migration log", Time: now.Add(2 * time.Minute)},
+			{Role: "assistant", Text: "Initial database choice is SQLite for writes.", Time: now.Add(3 * time.Minute)},
+			{Role: "assistant", Text: "Switching from SQLite to PostgreSQL for database writes.", Time: now.Add(4 * time.Minute)},
+		},
+	}
+	sq := scoredQuery{qtoks: []string{"database", "writes"}}
+	var scanDoc bm25Document
+	scanDoc.termCount = make([]int, len(sq.qtoks))
+	scanDoc.userCount = make([]int, len(sq.qtoks))
+	got := sq.scanMessages(&scanDoc, s, Options{Query: "database writes"}, nil)
+	var assistantPivot, nonAssistantPivot bool
+	for _, c := range got {
+		if strings.Contains(c.text, "Switching from SQLite to PostgreSQL") && c.pivot {
+			assistantPivot = true
+		}
+		if (strings.Contains(c.text, "switched from SQLite") || strings.Contains(c.text, "replaced SQLite")) && c.pivot {
+			nonAssistantPivot = true
+		}
+	}
+	if !assistantPivot {
+		t.Fatalf("expected assistant pivot turn to have pivot=true, got %+v", got)
+	}
+	if nonAssistantPivot {
+		t.Fatalf("expected edit/tool-output turns to have pivot=false, got %+v", got)
+	}
+}

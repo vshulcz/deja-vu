@@ -2509,6 +2509,42 @@ func TestCompactionFreshnessNamesRepositoryErrors(t *testing.T) {
 	}
 }
 
+func TestReconcileCommittedInFlight(t *testing.T) {
+	repo := compactionGitRepo(t)
+	compactionWrite(t, filepath.Join(repo, "pre.go"), "package p\n")
+	compactionWrite(t, filepath.Join(repo, "clean.go"), "package p\n")
+	compactionWrite(t, filepath.Join(repo, "dirty.go"), "package p\n")
+	compactionGit(t, repo, "add", "pre.go")
+	compactionGit(t, repo, "commit", "-m", "pre edit")
+	preTime := time.Now().Add(2 * time.Second)
+	compactionGit(t, repo, "add", "clean.go", "dirty.go")
+	compactionGit(t, repo, "commit", "-m", "commit clean and dirty")
+	compactionWrite(t, filepath.Join(repo, "dirty.go"), "package p // dirty\n")
+
+	now := time.Now()
+	data := model.CompactionContext{
+		Freshness: compactionFreshness(repo),
+		Modified: []model.ContextFact{
+			{Text: "pre.go", Provenance: model.ContextRef{At: preTime}},
+			{Text: "clean.go", Provenance: model.ContextRef{At: now.Add(-time.Minute)}},
+			{Text: "dirty.go", Provenance: model.ContextRef{At: now.Add(-time.Minute)}},
+		},
+		Checkpoint: []model.ContextCheckpoint{
+			{Status: "in_flight", Text: "pre.go, clean.go, dirty.go", Evidence: "edited without passing verification yet"},
+		},
+	}
+	reconcileCommittedInFlight(repo, &data)
+	if len(data.Checkpoint) != 2 {
+		t.Fatalf("Checkpoint = %+v, want verified + in_flight", data.Checkpoint)
+	}
+	if data.Checkpoint[0].Status != "verified" || data.Checkpoint[0].Text != "clean.go" || data.Checkpoint[0].Evidence != "committed in git HEAD" {
+		t.Fatalf("verified entry = %+v, want clean.go committed in git HEAD", data.Checkpoint[0])
+	}
+	if data.Checkpoint[1].Status != "in_flight" || data.Checkpoint[1].Text != "pre.go, dirty.go" {
+		t.Fatalf("in_flight entry = %+v, want pre.go, dirty.go", data.Checkpoint[1])
+	}
+}
+
 func TestFingerprintStreamsFailClosedAfterCancellation(t *testing.T) {
 	repo := compactionGitRepo(t)
 	ctx, cancel := context.WithCancel(context.Background())

@@ -467,15 +467,12 @@ func aggregateQualifiedHistBoosts(qualifiedDocs []scoredHistDoc, fileSessionDF m
 	return boost, sessCount
 }
 
-// historicalTitleTouchedBoost scans cached SessionMeta rows of the current
-// project in RAM (0 disk reads) to transfer domain/multilingual prompt terms
-// from prior coding sessions onto the live files those sessions edited.
-func historicalTitleTouchedBoost(dir, cwd, asked string, skip map[string]bool) (map[string]float64, map[string]int) {
+func historicalTitleTouchedBoostWithIdx(dir, cwd, asked string, idx *repoSymbolMap, skip map[string]bool) (map[string]float64, map[string]int) {
 	if dir == "" || cwd == "" || !planIndexReady(dir) {
 		return nil, nil
 	}
 	projSelf := selfProjectWordSet(cwd)
-	qTerms := extractHistoricalQueryTerms(asked, projSelf)
+	qTerms := extractHistoricalQueryTermsWithIdx(asked, projSelf, idx)
 	if len(qTerms) == 0 || (len(qTerms) == 1 && len([]rune(qTerms[0])) < 5) {
 		return nil, nil
 	}

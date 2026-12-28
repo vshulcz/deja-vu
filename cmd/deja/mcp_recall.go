@@ -18,7 +18,117 @@ import (
 	"github.com/vshulcz/deja-vu/internal/query"
 	"github.com/vshulcz/deja-vu/internal/search"
 	"github.com/vshulcz/deja-vu/internal/usage"
+	"github.com/vshulcz/deja-vu/internal/utf8cut"
 )
+
+var recallDecisionPivotCues = []string{
+	"switching from ",
+	"switched from ",
+	"switched to ",
+	"replaced ",
+	"instead of ",
+	"decision:",
+	"decided to use ",
+	"we moved to ",
+	"перешли на ",
+	"заменили ",
+	"вместо ",
+	"решили использовать ",
+}
+
+func hasRecallDecisionPivot(s string) bool {
+	if s == "" {
+		return false
+	}
+	low := strings.ToLower(s)
+	for _, cue := range recallDecisionPivotCues {
+		if strings.Contains(low, cue) {
+			return true
+		}
+	}
+	return false
+}
+
+func attachAnswerFromSession(h *search.Hit, full model.Session, queryText, matchedUser string) {
+	for mi, m := range full.Messages {
+		if m.Role != "user" || m.Text != matchedUser {
+			continue
+		}
+		origAns := search.AnswerAfter(full.Messages, mi)
+		about := contentWords(queryText)
+		for w := range contentWords(matchedUser) {
+			about[w] = true
+		}
+		for w := range contentWords(origAns) {
+			about[w] = true
+		}
+		pivAns := ""
+		sawLaterUser := false
+		limit := min(len(full.Messages), mi+64)
+		for mj := mi + 1; mj < limit; mj++ {
+			msg := full.Messages[mj]
+			if msg.Role == "user" {
+				sawLaterUser = true
+				continue
+			}
+			if !sawLaterUser || msg.Role != "assistant" || !hasRecallDecisionPivot(msg.Text) {
+				continue
+			}
+			if len(about) > 0 && !sharesAWord(contentWords(msg.Text), about) {
+				continue
+			}
+			if cand := search.DecisionText(msg.Text); cand != "" {
+				pivAns = cand
+			}
+		}
+		if pivAns != "" {
+			if slices.ContainsFunc(h.Snippets, func(sn string) bool { return strings.Contains(sn, pivAns) }) {
+				break
+			}
+			replaced := false
+			if origAns != "" {
+				for k, sn := range h.Snippets {
+					if strings.HasPrefix(sn, search.UserRuleLabel) {
+						continue
+					}
+					plain := strings.TrimPrefix(sn, "→ ")
+					if strings.Contains(sn, origAns) || (plain != "" && strings.Contains(origAns, plain)) {
+						h.Snippets[k] = "→ " + pivAns
+						replaced = true
+						break
+					}
+				}
+			}
+			if !replaced {
+				if len(h.Snippets) < 3 {
+					h.Snippets = append(h.Snippets, "→ "+pivAns)
+				} else if last := len(h.Snippets) - 1; !strings.HasPrefix(h.Snippets[last], search.UserRuleLabel) {
+					h.Snippets[last] = "→ " + pivAns
+				}
+			}
+		} else if origAns != "" && len(h.Snippets) < 3 {
+			h.Snippets = append(h.Snippets, "→ "+origAns)
+		}
+		break
+	}
+}
+
+func findMatchedUserMessage(h *search.Hit) string {
+	quoted := h.QuotedMessages()
+	if len(quoted) > 0 {
+		for _, m := range h.Session.Messages {
+			if m.Role == "user" && slices.Contains(quoted, m.Text) {
+				return m.Text
+			}
+		}
+	}
+	for _, m := range h.Session.Messages {
+		if m.Role == "user" {
+			return m.Text
+		}
+	}
+	return ""
+}
 
 // attachAnswers puts the decision next to the question.
 //
@@ -40,32 +150,15 @@ func attachAnswers(dir string, hits []search.Hit, o search.Options) {
 		"command":            true,
 		index.RoleStubOthers: true,
 	}
-	attachFrom := func(h *search.Hit, full model.Session, matchedUser string) {
-		for mi, m := range full.Messages {
-			if m.Role != "user" || m.Text != matchedUser {
-				continue
-			}
-			if a := search.AnswerAfter(full.Messages, mi); a != "" {
-				h.Snippets = append(h.Snippets, "→ "+a)
-			}
-			break
-		}
-	}
 	var want []index.Identity
 	var pend []pending
 	seen := map[string]bool{}
 	for i := range hits {
 		h := &hits[i]
-		if len(h.Snippets) == 0 || len(h.Snippets) >= 3 {
+		if len(h.Snippets) == 0 || len(h.Snippets) > 3 {
 			continue
 		}
-		var matchedUser string
-		for _, m := range h.Session.Messages {
-			if m.Role == "user" {
-				matchedUser = m.Text
-				break
-			}
-		}
+		matchedUser := findMatchedUserMessage(h)
 		if matchedUser == "" {
 			continue
 		}
@@ -73,7 +166,7 @@ func attachAnswers(dir string, hits []search.Hit, o search.Options) {
 			ep, ok, err := index.FindForRecallConclusions(dir, h.Session, []string{matchedUser}, 1, false, roles)
 			if err == nil && ok {
 				ep = cutSession(ep, o)
-				attachFrom(h, ep, matchedUser)
+				attachAnswerFromSession(h, ep, o.Query, matchedUser)
 				continue
 			}
 		}
@@ -102,7 +195,7 @@ func attachAnswers(dir string, hits []search.Hit, o search.Options) {
 			continue
 		}
 		full = cutSession(full, o)
-		attachFrom(h, full, p.matchedUser)
+		attachAnswerFromSession(h, full, o.Query, p.matchedUser)
 	}
 }
 
@@ -736,6 +829,11 @@ func recallFinishRankedIn(dir, q, project string, limit, offset, budget int, r r
 	if len(hits) > limit {
 		hits = hits[:limit]
 	}
+	if offset == 0 {
+		if invHead := recallActiveInvariantsBlock(dir, q, hits); invHead != "" {
+			fixHead = invHead + fixHead
+		}
+	}
 	pageBudget := budget - len(fixHead)
 	if pageBudget < 200 {
 		pageBudget = budget
@@ -746,6 +844,99 @@ func recallFinishRankedIn(dir, q, project string, limit, offset, budget int, r r
 		out = fixHead + out
 	}
 	return out, served, raw, ids, projects, nil
+}
+
+const recallInvariantsMaxBytes = 320
+
+func recallActiveInvariantsBlock(dir, q string, hits []search.Hit) string {
+	if len(hits) == 0 || strings.TrimSpace(q) == "" {
+		return ""
+	}
+	topProj := strings.TrimSpace(hits[0].Session.Project)
+	if topProj == "" || !policyAllowsProject(policy.Load(), policy.ActivationMCP, topProj) {
+		return ""
+	}
+	items, _, err := index.ProjectExperienceBounded(dir, []string{topProj}, false, 12)
+	if err != nil || len(items) == 0 {
+		return ""
+	}
+	qLow := strings.ToLower(q)
+	tokens := query.Tokens(q)
+	topHits := hits[:min(len(hits), 5)]
+	var lines []string
+	for _, it := range items {
+		if !strings.EqualFold(strings.TrimSpace(it.Project), topProj) || isUnanchoredSingleSessionAbandoned(it) {
+			continue
+		}
+		rep := strings.TrimSpace(it.Replacement)
+		if it.Kind != index.ExperienceSettled && (it.Kind != index.ExperienceAbandoned || rep == "") {
+			continue
+		}
+		relevant := experienceSubjectMatchesQuery(qLow, tokens, it.Subject) ||
+			(rep != "" && experienceSubjectMatchesQuery(qLow, tokens, rep))
+		if !relevant {
+			for _, h := range topHits {
+				if hitMentionsExperienceSubject(h, it.Subject) || (rep != "" && hitMentionsExperienceSubject(h, rep)) {
+					relevant = true
+					break
+				}
+			}
+		}
+		if !relevant {
+			continue
+		}
+		label := strings.TrimSpace(it.Display)
+		if label == "" {
+			label = strings.TrimSpace(it.Subject)
+		}
+		label = search.SafeLine(label)
+		why := search.SafeLine(strings.TrimSpace(it.Why))
+		var line string
+		if it.Kind == index.ExperienceSettled {
+			line = "- settled: " + label
+			if why != "" {
+				line += " — " + why
+			}
+		} else {
+			line = "- active: " + search.SafeLine(rep) + " (replaces " + label
+			if why != "" {
+				line += " — " + why
+			}
+			line += ")"
+		}
+		lines = append(lines, line)
+		if len(lines) >= 3 {
+			break
+		}
+	}
+	if len(lines) == 0 {
+		return ""
+	}
+	const header = "Active project invariants:\n"
+	var b strings.Builder
+	b.WriteString(header)
+	kept := 0
+	for _, line := range lines {
+		// Reserve 1 byte for trailing newline that closes the header block.
+		rem := recallInvariantsMaxBytes - b.Len() - 2
+		if rem <= 16 {
+			break
+		}
+		if len(line) > rem {
+			if kept > 0 {
+				break
+			}
+			line = utf8cut.Bytes(line, rem)
+		}
+		b.WriteString(line)
+		b.WriteByte('\n')
+		kept++
+	}
+	if kept == 0 {
+		return ""
+	}
+	b.WriteByte('\n')
+	return b.String()
 }
 
 // recallErrorFixesBlockIn returns a compact remedy header when a default recall

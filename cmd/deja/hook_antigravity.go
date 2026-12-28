@@ -91,7 +91,10 @@ func runHookAntigravity(dir string, stdin io.Reader, stdout io.Writer) error {
 	// reading it as per-conversation put it in again on every turn of a
 	// continued one — so the conversation's own ledger decides, and the
 	// counter only says which call inside the turn we are on.
-	if input.InvocationNum > 0 || digestAlreadyInjected(dir, input.ConversationID) {
+	if recovery != "" {
+		rememberDigestInjected(dir, input.ConversationID)
+	}
+	if input.InvocationNum > 0 || recovery != "" || digestAlreadyInjected(dir, input.ConversationID) {
 		return runAntigravityMidTurn(dir, input, stdout, tailSteps, projectWorkspace, compactionWS, recovery)
 	}
 	// The payload, and nothing written back into the environment: deja used to
@@ -112,13 +115,14 @@ func runHookAntigravity(dir string, stdin io.Reader, stdout io.Writer) error {
 	}
 	digest, sessions, raw, _, _, ids, projects := cachedHookDigestFor(dir, projectWorkspace, self...)
 	digest, _, projects = attachClaudeAutoMemory(dir, input.ConversationID, input.TranscriptPath, "antigravity", hookCWD(projectWorkspace), digest, projects)
+	digest = claimUnseenRadarFromDigest(dir, input.ConversationID, digest)
 	rememberDigestInjected(dir, input.ConversationID)
 	if digest != "" {
 		if len(ids) > 0 {
 			rememberInjectedIDs(dir, input.ConversationID, ids...)
 		}
 		digest = frameRecall(startLead(antigravityLead) + digest)
-		usage.RecordDigestPolicySessionsFrom(dir, usage.KindHook, digest, "", sessions, raw,
+		usage.RecordDigestPolicySessionsFrom(dir, usage.KindHook, digest, input.ConversationID, sessions, raw,
 			policy.Load().Describe(policy.ActivationAuto), ids, projects)
 		steps = append(steps, antigravityInjectStep{EphemeralMessage: digest})
 	}

@@ -420,6 +420,65 @@ func hitMentionsExperienceSubject(h search.Hit, subject string) bool {
 	return false
 }
 
+func collectProjectSupersessionItems(dir, qLow string, tokens, projs []string, hits []search.Hit) map[string][]index.ExperienceItem {
+	byProj := make(map[string][]index.ExperienceItem, len(projs))
+	for _, proj := range projs {
+		items, _, err := index.ProjectExperienceBounded(dir, []string{proj}, false, 12)
+		if err != nil {
+			continue
+		}
+		pk := strings.ToLower(proj)
+		for _, it := range items {
+			if it.Kind != index.ExperienceAbandoned || it.Updated.IsZero() || isUnanchoredSingleSessionAbandoned(it) {
+				continue
+			}
+			if !strings.EqualFold(strings.TrimSpace(it.Project), proj) {
+				continue
+			}
+			matched := experienceSubjectMatchesQuery(qLow, tokens, it.Subject)
+			if !matched && strings.TrimSpace(it.Replacement) != "" {
+				if experienceSubjectMatchesQuery(qLow, tokens, it.Replacement) {
+					matched = true
+				} else {
+					for _, h := range hits {
+						if strings.EqualFold(strings.TrimSpace(h.Session.Project), proj) && hitMentionsExperienceSubject(h, it.Subject) {
+							matched = true
+							break
+						}
+					}
+				}
+			}
+			if !matched {
+				continue
+			}
+			byProj[pk] = append(byProj[pk], it)
+		}
+		if list := byProj[pk]; len(list) > 1 {
+			sort.SliceStable(list, func(i, j int) bool {
+				return list[i].Updated.After(list[j].Updated)
+			})
+		}
+	}
+	return byProj
+}
+
+func matchSupersedingExperience(h search.Hit, items []index.ExperienceItem) (index.ExperienceItem, bool) {
+	for j := range items {
+		it := items[j]
+		if !it.Updated.After(h.Session.Updated.Add(time.Minute)) {
+			continue
+		}
+		if h.Session.ID == it.SessionID || slices.Contains(it.SessionKeys, h.Session.Key()) {
+			continue
+		}
+		if !hitMentionsExperienceSubject(h, it.Subject) {
+			continue
+		}
+		return it, true
+	}
+	return index.ExperienceItem{}, false
+}
+
 // applyExperienceSupersession annotates and stably demotes hits whose queried
 // subject was later abandoned in a newer session of the same project. It does
 // not change demoted counts reserved for user-marked rejections.
@@ -452,31 +511,7 @@ func applyExperienceSupersession(dir, q string, hits []search.Hit) {
 	if len(projs) == 0 {
 		return
 	}
-	byProj := make(map[string][]index.ExperienceItem, len(projs))
-	for _, proj := range projs {
-		items, _, err := index.ProjectExperienceBounded(dir, []string{proj}, false, 4)
-		if err != nil {
-			continue
-		}
-		pk := strings.ToLower(proj)
-		for _, it := range items {
-			if it.Kind != index.ExperienceAbandoned || it.Updated.IsZero() {
-				continue
-			}
-			if !strings.EqualFold(strings.TrimSpace(it.Project), proj) {
-				continue
-			}
-			if !experienceSubjectMatchesQuery(qLow, tokens, it.Subject) {
-				continue
-			}
-			byProj[pk] = append(byProj[pk], it)
-		}
-		if list := byProj[pk]; len(list) > 1 {
-			sort.SliceStable(list, func(i, j int) bool {
-				return list[i].Updated.After(list[j].Updated)
-			})
-		}
-	}
+	byProj := collectProjectSupersessionItems(dir, qLow, tokens, projs, hits)
 	if len(byProj) == 0 {
 		return
 	}
@@ -491,25 +526,10 @@ func applyExperienceSupersession(dir, q string, hits []search.Hit) {
 		if len(items) == 0 {
 			continue
 		}
-		var matched *index.ExperienceItem
-		for j := range items {
-			it := &items[j]
-			if !it.Updated.After(h.Session.Updated.Add(time.Minute)) {
-				continue
-			}
-			if h.Session.ID == it.SessionID || slices.Contains(it.SessionKeys, h.Session.Key()) {
-				continue
-			}
-			if !hitMentionsExperienceSubject(*h, it.Subject) {
-				continue
-			}
-			matched = it
-			break
-		}
-		if matched == nil {
+		it, ok := matchSupersedingExperience(*h, items)
+		if !ok {
 			continue
 		}
-		it := *matched
 		h.Lifecycle = lifecycleSuperseded
 		h.LifecycleAt = it.Updated.Local().Format("2006-01-02")
 		label := it.Display

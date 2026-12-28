@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/vshulcz/deja-vu/internal/atomicfile"
@@ -19,6 +20,7 @@ import (
 	"github.com/vshulcz/deja-vu/internal/digest"
 	"github.com/vshulcz/deja-vu/internal/hookengine"
 	"github.com/vshulcz/deja-vu/internal/index"
+	"github.com/vshulcz/deja-vu/internal/model"
 	"github.com/vshulcz/deja-vu/internal/policy"
 	"github.com/vshulcz/deja-vu/internal/prompt"
 	"github.com/vshulcz/deja-vu/internal/sources"
@@ -233,7 +235,134 @@ func experienceRadarItems(dir, cwd string, allowedProjects []string) []index.Exp
 	return items
 }
 
+func radarSeenLedgerKey(sessionID string) string {
+	sid := strings.TrimSpace(sessionID)
+	if sid == "" {
+		return ""
+	}
+	return onceDigestKey("compaction-radar:" + sid)
+}
+
+func radarCardSeenToken(card string) string {
+	clean := strings.TrimSpace(card)
+	clean = strings.TrimPrefix(clean, "- ")
+	clean = strings.TrimSpace(strings.TrimSuffix(clean, "</deja-recall>"))
+	if clean == "" {
+		return ""
+	}
+	return "compaction-radar:" + shortHash(dedupeFact(clean))
+}
+
+func findRadarHeader(text string) (headerStart, bodyStart int, ok bool) {
+	const header = "recall radar:\n"
+	if strings.HasPrefix(text, header) {
+		return 0, len(header), true
+	}
+	if idx := strings.Index(text, "\n"+header); idx >= 0 {
+		return idx + 1, idx + 1 + len(header), true
+	}
+	return 0, 0, false
+}
+
+func scanRadarBullets(text string) (headerStart, bodyStart, bodyEnd int, bullets []string, ok bool) {
+	headerStart, bodyStart, ok = findRadarHeader(text)
+	if !ok {
+		return 0, 0, 0, nil, false
+	}
+	pos := bodyStart
+	for pos < len(text) {
+		nl := strings.IndexByte(text[pos:], '\n')
+		lineEnd := len(text)
+		nextPos := len(text)
+		if nl >= 0 {
+			lineEnd = pos + nl
+			nextPos = lineEnd + 1
+		}
+		line := text[pos:lineEnd]
+		if !strings.HasPrefix(strings.TrimSpace(line), "- ") {
+			break
+		}
+		bullets = append(bullets, line)
+		pos = nextPos
+	}
+	return headerStart, bodyStart, pos, bullets, true
+}
+
+func extractRadarTokensFromText(text string) []string {
+	_, _, _, bullets, ok := scanRadarBullets(text)
+	if !ok || len(bullets) == 0 {
+		return nil
+	}
+	seen := make(map[string]bool, len(bullets))
+	out := make([]string, 0, len(bullets))
+	for _, line := range bullets {
+		tok := radarCardSeenToken(line)
+		if tok == "" || seen[tok] {
+			continue
+		}
+		seen[tok] = true
+		out = append(out, tok)
+	}
+	return out
+}
+
+func claimUnseenRadarFromDigest(dir, sessionID, text string) string {
+	if dir == "" || strings.TrimSpace(sessionID) == "" || inReadOnlyEval() || !strings.Contains(text, "recall radar:") {
+		return text
+	}
+	headerStart, bodyStart, bodyEnd, bullets, ok := scanRadarBullets(text)
+	if !ok || len(bullets) == 0 {
+		return text
+	}
+	key := radarSeenLedgerKey(sessionID)
+	seen := loadSeen(dir).injected(key)
+	kept := make([]string, 0, len(bullets))
+	newToks := make([]string, 0, len(bullets))
+	addedTok := make(map[string]bool, len(bullets))
+	for _, line := range bullets {
+		tok := radarCardSeenToken(line)
+		if tok != "" && seen[tok] {
+			continue
+		}
+		kept = append(kept, line)
+		if tok != "" && !addedTok[tok] {
+			addedTok[tok] = true
+			newToks = append(newToks, tok)
+		}
+	}
+	if len(newToks) > 0 {
+		rememberInjectedIDs(dir, key, newToks...)
+	}
+	if len(kept) == len(bullets) {
+		return text
+	}
+	if len(kept) == 0 {
+		cutStart := headerStart
+		for cutStart > 0 && text[cutStart-1] == '\n' {
+			cutStart--
+		}
+		prefix := text[:cutStart]
+		suffix := text[bodyEnd:]
+		if prefix == "" {
+			return strings.TrimLeft(suffix, "\n")
+		}
+		if suffix == "" {
+			return prefix
+		}
+		return prefix + "\n" + suffix
+	}
+	trailingNL := ""
+	if bodyEnd > bodyStart && text[bodyEnd-1] == '\n' {
+		trailingNL = "\n"
+	}
+	return text[:bodyStart] + strings.Join(kept, "\n") + trailingNL + text[bodyEnd:]
+}
+
 func formatExperienceRadarBlock(items []index.ExperienceItem, excludeIDs ...string) string {
+	return formatExperienceRadarBlockFiltered(items, nil, false, excludeIDs...)
+}
+
+func formatExperienceRadarBlockFiltered(items []index.ExperienceItem, seen map[string]bool, allowAnchoredConcepts bool, excludeIDs ...string) string {
 	if len(items) == 0 {
 		return ""
 	}
@@ -242,7 +371,7 @@ func formatExperienceRadarBlock(items []index.ExperienceItem, excludeIDs ...stri
 	b.WriteString(header)
 	added := 0
 	for _, it := range items {
-		if experienceItemExcluded(it, excludeIDs) || isWeakSingleSessionAbandoned(it) {
+		if experienceItemExcluded(it, excludeIDs) || isUnanchoredSingleSessionAbandoned(it) || (!allowAnchoredConcepts && isUnanchoredSingleSessionConcept(it)) {
 			continue
 		}
 		if it.Kind != index.ExperienceConcept && it.Sessions < 2 && len(it.Files) == 0 && len(it.Symbols) == 0 && it.Replacement == "" {
@@ -250,6 +379,9 @@ func formatExperienceRadarBlock(items []index.ExperienceItem, excludeIDs ...stri
 		}
 		card := index.FormatExperienceCard(it)
 		if card == "" {
+			continue
+		}
+		if seen != nil && seen[radarCardSeenToken(card)] {
 			continue
 		}
 		line := "\n- " + card
@@ -263,7 +395,7 @@ func formatExperienceRadarBlock(items []index.ExperienceItem, excludeIDs ...stri
 		}
 		if added == 0 {
 			budget := experienceRadarMaxBytes - len(header) - len("\n- ")
-			if clipped := clipExperienceCardPreserveProv(card, budget); clipped != "" {
+			if clipped := clipExperienceCardPreserveProv(card, budget); clipped != "" && (seen == nil || !seen[radarCardSeenToken(clipped)]) {
 				b.WriteString("\n- ")
 				b.WriteString(clipped)
 				added++
@@ -279,8 +411,137 @@ func formatExperienceRadarBlock(items []index.ExperienceItem, excludeIDs ...stri
 
 // experienceRadarBlock formats a compact (<=360B) peripheral memory radar of
 // settled project lessons and concepts.
-func experienceRadarBlock(dir string, allowedProjects []string, excludeIDs ...string) string {
-	return formatExperienceRadarBlock(experienceRadarItems(dir, "", allowedProjects), excludeIDs...)
+func experienceRadarBlock(dir string, allowedProjects []string) string {
+	return formatExperienceRadarBlock(experienceRadarItems(dir, "", allowedProjects))
+}
+
+func compactionExperienceRadarBlock(dir string, allowedProjects []string, data model.CompactionContext, excludeIDs ...string) string {
+	return compactionExperienceRadarBlockWithSeen(dir, allowedProjects, data, nil, excludeIDs...)
+}
+
+func compactionExperienceRadarBlockWithSeen(dir string, allowedProjects []string, data model.CompactionContext, seen map[string]bool, excludeIDs ...string) string {
+	items := experienceRadarItems(dir, "", allowedProjects)
+	if len(items) == 0 {
+		return ""
+	}
+	filtered := make([]index.ExperienceItem, 0, len(items))
+	for _, it := range items {
+		if isUnanchoredSingleSessionAbandoned(it) {
+			continue
+		}
+		if isUnanchoredSingleSessionConcept(it) && !compactionModifiedTouchesExperienceFiles(it.Files, data.Modified) {
+			continue
+		}
+		filtered = append(filtered, it)
+	}
+	return formatExperienceRadarBlockFiltered(filtered, seen, true, excludeIDs...)
+}
+
+func hasCodeExperienceFile(files []string) bool {
+	for _, f := range files {
+		switch strings.ToLower(filepath.Ext(strings.TrimSpace(f))) {
+		case ".go", ".rs", ".py", ".ts", ".tsx", ".js", ".jsx", ".java", ".kt", ".c", ".cc", ".cpp", ".h", ".rb", ".sh", ".sql", ".toml", ".yaml", ".yml":
+			return true
+		}
+	}
+	return false
+}
+
+func isUnanchoredSingleSessionConcept(it index.ExperienceItem) bool {
+	return it.Kind == index.ExperienceConcept && it.Sessions < 2 && len(it.Symbols) == 0 && len(it.Files) > 0 && !hasCodeExperienceFile(it.Files)
+}
+
+func experienceFilesTouchPaths(itemFiles, targetPaths []string) bool {
+	if len(itemFiles) == 0 || len(targetPaths) == 0 {
+		return false
+	}
+	modPaths := make(map[string]bool, len(targetPaths))
+	modBases := make(map[string]bool, len(targetPaths))
+	for _, raw := range targetPaths {
+		p := strings.TrimPrefix(strings.ToLower(filepath.ToSlash(strings.TrimSpace(raw))), "./")
+		if p == "" {
+			continue
+		}
+		modPaths[p] = true
+		if b := filepath.Base(p); len(b) >= 3 && b != "." && b != "/" {
+			modBases[b] = true
+		}
+	}
+	if len(modPaths) == 0 {
+		return false
+	}
+	for _, f := range itemFiles {
+		nf := strings.TrimPrefix(strings.ToLower(filepath.ToSlash(strings.TrimSpace(f))), "./")
+		if nf == "" {
+			continue
+		}
+		if modPaths[nf] {
+			return true
+		}
+		for mp := range modPaths {
+			if strings.HasSuffix(mp, "/"+nf) || strings.HasSuffix(nf, "/"+mp) {
+				return true
+			}
+		}
+		if b := filepath.Base(nf); len(b) >= 3 && modBases[b] {
+			return true
+		}
+	}
+	return false
+}
+
+func compactionModifiedTouchesExperienceFiles(itemFiles []string, modified []model.ContextFact) bool {
+	if len(itemFiles) == 0 || len(modified) == 0 {
+		return false
+	}
+	targets := make([]string, 0, len(modified))
+	for _, m := range modified {
+		targets = append(targets, m.Text)
+		targets = append(targets, promptPathTokens(m.Text)...)
+	}
+	return experienceFilesTouchPaths(itemFiles, targets)
+}
+
+func compactionExperienceAnchored(it index.ExperienceItem, data model.CompactionContext) bool {
+	if isUnanchoredSingleSessionConcept(it) {
+		return compactionModifiedTouchesExperienceFiles(it.Files, data.Modified)
+	}
+	if compactionModifiedTouchesExperienceFiles(it.Files, data.Modified) {
+		return true
+	}
+	anchorText := strings.TrimSpace(data.Objective.Text)
+	for _, c := range data.Conclusions {
+		if t := strings.TrimSpace(c.Text); t != "" {
+			if anchorText == "" {
+				anchorText = t
+			} else {
+				anchorText += " " + t
+			}
+		}
+	}
+	if anchorText != "" {
+		terms := prompt.Terms(anchorText)
+		if len(terms) > 0 {
+			objSet := make(map[string]bool, len(terms))
+			for _, t := range terms {
+				objSet[strings.ToLower(t)] = true
+			}
+			for _, sym := range it.Symbols {
+				if s := strings.ToLower(strings.TrimSpace(sym)); s != "" && objSet[s] {
+					return true
+				}
+			}
+			if subj := strings.ToLower(strings.TrimSpace(it.Subject)); len(subj) >= 3 && objSet[subj] {
+				return true
+			}
+			for _, t := range prompt.Terms(it.Subject) {
+				if len(t) >= 3 && objSet[strings.ToLower(t)] {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }
 
 func clipExperienceCardPreserveProv(card string, maxBytes int) string {
@@ -328,10 +589,14 @@ func promptExperienceAdvisories(dir, cwd, sessionID, asked string, readOnly bool
 	if len(items) == 0 {
 		return nil
 	}
+	queryFiles, _ := extractLiveRulePathsAndSymbols(cwd, asked)
 	excludeIDs := activeExcludeIDs(dir, sessionID)
 	filteredItems := make([]index.ExperienceItem, 0, len(items))
 	for _, it := range items {
-		if isWeakSingleSessionAbandoned(it) || experienceItemExcluded(it, excludeIDs) {
+		if isUnanchoredSingleSessionAbandoned(it) || experienceItemExcluded(it, excludeIDs) {
+			continue
+		}
+		if isUnanchoredSingleSessionConcept(it) && !experienceFilesTouchPaths(it.Files, queryFiles) {
 			continue
 		}
 		filteredItems = append(filteredItems, it)
@@ -339,7 +604,6 @@ func promptExperienceAdvisories(dir, cwd, sessionID, asked string, readOnly bool
 	if len(filteredItems) == 0 {
 		return nil
 	}
-	queryFiles, _ := extractLiveRulePathsAndSymbols(cwd, asked)
 	matches := index.MatchExperience(filteredItems, index.ExperienceQuery{
 		Text:           asked,
 		FilePaths:      queryFiles,
@@ -387,11 +651,11 @@ func planExperienceFindings(dir, cwd, plan string, pol policy.Policy, projects [
 	if len(allowed) == 0 {
 		return nil
 	}
-	items := filterExcludedExperience(loadBoundedHookExperience(dir, cwd, pol, allowed, true), activeExcludeIDs(dir, sessionID))
+	queryFiles, _ := extractLiveRulePathsAndSymbols(cwd, plan)
+	items := filterExperienceItemsForQuery(filterExcludedExperience(loadBoundedHookExperience(dir, cwd, pol, allowed, true), activeExcludeIDs(dir, sessionID)), queryFiles)
 	if len(items) == 0 {
 		return nil
 	}
-	queryFiles, _ := extractLiveRulePathsAndSymbols(cwd, plan)
 	matches := index.MatchExperience(items, index.ExperienceQuery{
 		Text:           plan,
 		FilePaths:      queryFiles,
@@ -429,11 +693,11 @@ func spawnExperienceBlock(dir, sessionID, cwd, text string) string {
 	if dir == "" || cwd == "" || strings.TrimSpace(text) == "" {
 		return ""
 	}
-	items := filterExcludedExperience(experienceItemsForCWD(dir, cwd, policy.Load(), true), activeExcludeIDs(dir, sessionID))
+	queryFiles, _ := extractLiveRulePathsAndSymbols(cwd, text)
+	items := filterExperienceItemsForQuery(filterExcludedExperience(experienceItemsForCWD(dir, cwd, policy.Load(), true), activeExcludeIDs(dir, sessionID)), queryFiles)
 	if len(items) == 0 {
 		return ""
 	}
-	queryFiles, _ := extractLiveRulePathsAndSymbols(cwd, text)
 	matches := index.MatchExperience(items, index.ExperienceQuery{
 		Text:           text,
 		FilePaths:      queryFiles,
@@ -466,7 +730,7 @@ func webLookupExperienceLine(dir, cwd string, input toolHookInput, used func(str
 	if q == "" {
 		return ""
 	}
-	items := filterExcludedExperience(experienceItemsForCWD(dir, cwd, policy.Load(), true), activeExcludeIDs(dir, input.SessionID))
+	items := filterExperienceItemsForQuery(filterExcludedExperience(experienceItemsForCWD(dir, cwd, policy.Load(), true), activeExcludeIDs(dir, input.SessionID)), nil)
 	if len(items) == 0 {
 		return ""
 	}
@@ -502,6 +766,16 @@ func commandExperienceLookup(dir, cwd, cmd, self string, used func(string) bool)
 		return "", false
 	}
 	actionable := filterExcludedExperience(filterStrongActionableExperience(items), activeExcludeIDs(dir, self))
+	if len(actionable) > 0 {
+		kept := actionable[:0:0]
+		for _, it := range actionable {
+			if isUnanchoredSingleSessionAbandoned(it) {
+				continue
+			}
+			kept = append(kept, it)
+		}
+		actionable = kept
+	}
 	if len(actionable) == 0 {
 		return "", false
 	}
@@ -825,10 +1099,76 @@ func isStaleSingleSessionAbandoned(it index.ExperienceItem) bool {
 	return isWeakSingleSessionAbandoned(it) && !it.Updated.IsZero() && time.Since(it.Updated) > 14*24*time.Hour
 }
 
+func isGenericExperienceStopSubject(s string) bool {
+	switch strings.ToLower(strings.TrimSpace(s)) {
+	case "json", "jsonl", "yaml", "yml", "toml", "xml", "html", "css", "csv",
+		"txt", "md", "markdown", "memory", "lecture", "лекция", "лекции",
+		"семинар", "заметки", "конспект", "notes", "todo", "plan",
+		"test", "tests", "fail", "error", "bug", "fix", "issue", "pr":
+		return true
+	}
+	return false
+}
+
+func isProseOrQuotedExperienceSpan(s string) bool {
+	s = strings.TrimSpace(s)
+	if s == "" || len(s) > 64 || strings.ContainsAny(s, "\"'«»“”„") {
+		return true
+	}
+	fields := strings.Fields(s)
+	if len(fields) > 4 {
+		return true
+	}
+	for _, r := range s {
+		if unicode.Is(unicode.Cyrillic, r) {
+			return len(fields) != 1 || !strings.ContainsAny(s, "_/\\:-+@")
+		}
+	}
+	return false
+}
+
+func isUnanchoredSingleSessionAbandoned(it index.ExperienceItem) bool {
+	if it.Kind != index.ExperienceAbandoned {
+		return false
+	}
+	sub := strings.TrimSpace(it.Subject)
+	if len(it.Symbols) == 0 && isGenericExperienceStopSubject(sub) {
+		return true
+	}
+	if it.Sessions >= 2 {
+		return false
+	}
+	rep := strings.TrimSpace(it.Replacement)
+	if rep == "" {
+		return true
+	}
+	if len(it.Symbols) == 0 && (isProseOrQuotedExperienceSpan(sub) || isProseOrQuotedExperienceSpan(rep)) {
+		return true
+	}
+	return false
+}
+
+func filterExperienceItemsForQuery(items []index.ExperienceItem, queryFiles []string) []index.ExperienceItem {
+	if len(items) == 0 {
+		return nil
+	}
+	out := make([]index.ExperienceItem, 0, len(items))
+	for _, it := range items {
+		if isUnanchoredSingleSessionAbandoned(it) {
+			continue
+		}
+		if isUnanchoredSingleSessionConcept(it) && !experienceFilesTouchPaths(it.Files, queryFiles) {
+			continue
+		}
+		out = append(out, it)
+	}
+	return out
+}
+
 func filterStrongActionableExperience(items []index.ExperienceItem) []index.ExperienceItem {
 	var out []index.ExperienceItem
 	for _, it := range experienceActionableItems(items) {
-		if isWeakSingleSessionAbandoned(it) {
+		if isWeakSingleSessionAbandoned(it) || isUnanchoredSingleSessionAbandoned(it) {
 			continue
 		}
 		out = append(out, it)
@@ -968,7 +1308,7 @@ func fileExperienceLineFor(dir, cwd, path, oldText, newText, sessionID string, s
 		items = filterSettledExperience(all)
 	} else {
 		for _, it := range experienceActionableItems(all) {
-			if isStaleSingleSessionAbandoned(it) {
+			if isStaleSingleSessionAbandoned(it) || isUnanchoredSingleSessionAbandoned(it) {
 				continue
 			}
 			items = append(items, it)

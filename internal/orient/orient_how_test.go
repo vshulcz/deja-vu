@@ -134,3 +134,80 @@ func TestScanHowEntriesAndHistory(t *testing.T) {
 		t.Fatalf("unreadable exclude file: ScanHowEntries = %+v, err=%v, want nothing", withheld, err)
 	}
 }
+
+func TestNewHistoryPoolsSingleProjectFrictionAcrossVariantNames(t *testing.T) {
+	tmp := t.TempDir()
+	claudeRoot := filepath.Join(tmp, "claude")
+	t.Setenv("HOME", filepath.Join(tmp, "home"))
+	t.Setenv("USERPROFILE", filepath.Join(tmp, "home"))
+	t.Setenv("DEJA_CLAUDE_ROOT", claudeRoot)
+	t.Setenv("DEJA_STORES", "claude")
+
+	stamp := time.Now().UTC().Add(-time.Hour).Truncate(time.Second).Format(time.RFC3339)
+	errText := "panic: migration checksum mismatch on v42"
+	for _, tc := range []struct{ folder, id, cwd string }{
+		{"-work-acme", "s1", "/work/acme"},
+		{"-alt-acme", "s2", "/alt/acme"},
+		{"-mirror-acme", "s3", "/mirror/acme"},
+	} {
+		projDir := filepath.Join(claudeRoot, tc.folder)
+		if err := os.MkdirAll(projDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		lines := []string{
+			`{"type":"user","sessionId":"` + tc.id + `","cwd":"` + tc.cwd + `","timestamp":"` + stamp + `","message":{"role":"user","content":"run migrations"}}`,
+			`{"type":"assistant","sessionId":"` + tc.id + `","cwd":"` + tc.cwd + `","timestamp":"` + stamp + `","message":{"role":"assistant","content":[{"type":"tool_use","id":"c1","name":"Bash","input":{"command":"migrate up"}}]}}`,
+			`{"type":"user","sessionId":"` + tc.id + `","cwd":"` + tc.cwd + `","timestamp":"` + stamp + `","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"c1","is_error":true,"content":"Exit code 1\n` + errText + `"}]}}`,
+		}
+		if err := os.WriteFile(filepath.Join(projDir, tc.id+".jsonl"), []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	dir := filepath.Join(tmp, "index.db")
+	if err := index.Ensure(dir, "", false, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	scoped := NewHistory(dir, []string{"acme"}, policy.ActivationSearch, "", 24*time.Hour)
+	ev := scoped.Evidence(dir, 5)
+	if len(ev.OpenFriction) != 1 || ev.OpenFriction[0].Sessions != 3 || !strings.Contains(ev.OpenFriction[0].Text, "migration checksum mismatch") {
+		t.Fatalf("scoped OpenFriction = %+v, want pooled 3-session wall", ev.OpenFriction)
+	}
+
+	unscoped := NewHistory(dir, nil, policy.ActivationSearch, "", 24*time.Hour)
+	evAll := unscoped.Evidence(dir, 5)
+	if len(evAll.OpenFriction) != 0 {
+		t.Fatalf("unscoped OpenFriction = %+v, want no cross-project pooling", evAll.OpenFriction)
+	}
+
+	// Parent-prefix scope ("work") must not pool distinct sibling projects.
+	siblingErr := "panic: sibling pool guard checksum mismatch"
+	for _, tc := range []struct{ folder, id, cwd string }{
+		{"-work-widget", "w1", "/work/widget"},
+		{"-work-widget", "w2", "/work/widget"},
+		{"-work-other", "o1", "/work/other"},
+		{"-work-other", "o2", "/work/other"},
+	} {
+		projDir := filepath.Join(claudeRoot, tc.folder)
+		if err := os.MkdirAll(projDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		lines := []string{
+			`{"type":"user","sessionId":"` + tc.id + `","cwd":"` + tc.cwd + `","timestamp":"` + stamp + `","message":{"role":"user","content":"run build"}}`,
+			`{"type":"assistant","sessionId":"` + tc.id + `","cwd":"` + tc.cwd + `","timestamp":"` + stamp + `","message":{"role":"assistant","content":[{"type":"tool_use","id":"c1","name":"Bash","input":{"command":"make build"}}]}}`,
+			`{"type":"user","sessionId":"` + tc.id + `","cwd":"` + tc.cwd + `","timestamp":"` + stamp + `","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"c1","is_error":true,"content":"Exit code 1\n` + siblingErr + `"}]}}`,
+		}
+		if err := os.WriteFile(filepath.Join(projDir, tc.id+".jsonl"), []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := index.Ensure(dir, "", false, nil); err != nil {
+		t.Fatal(err)
+	}
+	parentScoped := NewHistory(dir, []string{"work"}, policy.ActivationSearch, "", 24*time.Hour)
+	evParent := parentScoped.Evidence(dir, 5)
+	if len(evParent.OpenFriction) != 0 {
+		t.Fatalf("parent-prefix OpenFriction = %+v, want no pooling across sibling projects", evParent.OpenFriction)
+	}
+}

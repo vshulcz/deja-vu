@@ -89,7 +89,7 @@ func variantCitesExcluded(v hookDigestVariant, exclude []string) bool {
 	if len(exclude) == 0 {
 		return false
 	}
-	if slices.ContainsFunc(exclude, func(id string) bool { return id != "" && slices.Contains(v.IDs, id) }) {
+	if slices.ContainsFunc(v.IDs, func(vid string) bool { return sessionKeyExcluded(vid, exclude) }) {
 		return true
 	}
 	// Recall radar or inline provenance can cite a session excluded by the
@@ -691,7 +691,9 @@ func hookDigestBuild(dir, fromPayload string, exclude []string, variants bool, c
 	// place, and the next variant has to start from the order the store gave.
 	render := func(exclude []string) hookCacheEntry {
 		hookDigestRenders.Add(1)
-		variant := slices.DeleteFunc(slices.Clone(ss), func(s model.Session) bool { return s.ID != "" && slices.Contains(exclude, s.ID) })
+		variant := slices.DeleteFunc(slices.Clone(ss), func(s model.Session) bool {
+			return sessionKeyExcluded(s.Key(), exclude) || sessionKeyExcluded(s.ID, exclude)
+		})
 		if len(cut) > 0 {
 			variant = slices.DeleteFunc(variant, func(s model.Session) bool { return len(cutSessionAt(s, cut).Messages) == 0 })
 			for i := range variant {

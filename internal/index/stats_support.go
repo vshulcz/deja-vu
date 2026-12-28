@@ -15,7 +15,6 @@ import (
 // disk caches (such as stats-cache.gob) can skip unchanged sessions and reload
 // only added or updated ones.
 type StatsSessionStamp struct {
-	Ord           uint32
 	Updated       int64
 	Started       int64
 	Counted       int
@@ -43,7 +42,6 @@ func stampNano(t time.Time) int64 {
 
 func sessionStampFor(meta SessionMeta) StatsSessionStamp {
 	return StatsSessionStamp{
-		Ord:           meta.Ord,
 		Updated:       stampNano(meta.Updated),
 		Started:       stampNano(meta.Started),
 		Counted:       meta.Counted,
@@ -93,11 +91,12 @@ func WriteSidecarGob(dir, name string, src any) error {
 // StatsManifest holds the visible manifest snapshot and per-session cache
 // stamps needed to drive incremental summary caches in cmd/deja.
 type StatsManifest struct {
-	Generation  string
-	RecordsSize int64
-	Redacted    int
-	Sessions    map[string]SessionMeta
-	Stamps      map[string]StatsSessionStamp
+	IndexVersion int
+	Generation   string
+	RecordsSize  int64
+	Redacted     int
+	Sessions     map[string]SessionMeta
+	Stamps       map[string]StatsSessionStamp
 }
 
 // ReadStatsManifest returns the visible manifest snapshot together with
@@ -125,11 +124,12 @@ func ReadStatsManifest(dir string) (StatsManifest, error) {
 		stamps[k] = sessionStampFor(meta)
 	}
 	return StatsManifest{
-		Generation:  m.Generation,
-		RecordsSize: effectiveRecordsSize(dir, m),
-		Redacted:    m.Redacted,
-		Sessions:    m.Sessions,
-		Stamps:      stamps,
+		IndexVersion: m.Version,
+		Generation:   m.Generation,
+		RecordsSize:  effectiveRecordsSize(dir, m),
+		Redacted:     m.Redacted,
+		Sessions:     m.Sessions,
+		Stamps:       stamps,
 	}, nil
 }
 

@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vshulcz/deja-vu/internal/digest"
 	"github.com/vshulcz/deja-vu/internal/gitread"
 	"github.com/vshulcz/deja-vu/internal/model"
 )
@@ -264,4 +265,53 @@ func safeGitRelativePath(name string) bool {
 func hashWorktreeField(h io.Writer, value string) {
 	_, _ = io.WriteString(h, value)
 	_, _ = h.Write([]byte{0})
+}
+
+func reconcileCommittedInFlight(root string, data *model.CompactionContext) {
+	if root == "" || data == nil || data.Freshness.Error != "" || data.Freshness.Head == "" {
+		return
+	}
+	modTimes := make(map[string]time.Time, len(data.Modified))
+	for _, m := range data.Modified {
+		if !m.Provenance.At.IsZero() {
+			modTimes[m.Text] = m.Provenance.At
+		}
+	}
+	var candidates []string
+	seen := map[string]bool{}
+	for _, cp := range data.Checkpoint {
+		if cp.Status != "in_flight" {
+			continue
+		}
+		for part := range strings.SplitSeq(cp.Text, ", ") {
+			p := strings.TrimSpace(part)
+			if p == "" || seen[p] || !safeGitRelativePath(p) || modTimes[p].IsZero() {
+				continue
+			}
+			seen[p] = true
+			candidates = append(candidates, p)
+		}
+	}
+	if len(candidates) == 0 {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), compactionGitBudget)
+	defer cancel()
+	committed := map[string]bool{}
+	for _, p := range candidates {
+		statusOut, err := gitread.Command(ctx, "-C", root, "status", "--porcelain=v1", "--", p).Output()
+		if err != nil || strings.TrimSpace(string(statusOut)) != "" {
+			continue
+		}
+		logOut, err := gitread.Command(ctx, "-C", root, "log", "-1", "--format=%ct", "--", p).Output()
+		if err != nil {
+			continue
+		}
+		ct, err := strconv.ParseInt(strings.TrimSpace(string(logOut)), 10, 64)
+		if err != nil || ct < modTimes[p].Unix() {
+			continue
+		}
+		committed[p] = true
+	}
+	digest.ReconcileCheckpointCommitted(data, committed)
 }

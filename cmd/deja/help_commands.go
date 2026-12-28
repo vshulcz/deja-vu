@@ -155,6 +155,7 @@ var helpEntries = []helpEntry{
 		usage: []string{
 			"deja rules [sync]",
 			"deja rules candidates [--json] [--limit n] [--since 90d] [--project name]",
+			"deja rules promote <#n> [--target name] [--project name] [--text rule] [--since 90d] [--dry-run] [--json]",
 		},
 		desc:     "one rules file, copied into every agent's rules",
 		more:     "The file is ~/.config/deja/rules.md. sync writes it into each agent's global rules file as a marked block. candidates lists corrections (rule), recurring errors (gotcha), and previous workarounds (fix). Only rule rows count toward standing rules.",

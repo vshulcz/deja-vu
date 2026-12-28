@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/vshulcz/deja-vu/internal/cjkfold"
 	"github.com/vshulcz/deja-vu/internal/index"
@@ -234,6 +235,19 @@ func runRulesCandidates(dir string, w io.Writer, args []string) error {
 			continue
 		}
 		fmt.Fprintf(w, "#%d %s %s deja:%s\nuser: %s\nbefore it, the agent: %s\n", c.N, c.Harness, c.Date, c.Session, c.Correction, c.AgentBefore)
+		if c.SessionCount >= 3 {
+			refs := make([]string, 0, len(c.Sessions))
+			for _, ref := range c.Sessions {
+				refs = append(refs, "deja:"+ref.Session)
+			}
+			fmt.Fprintf(w, "sessions: %d (%s)\n", c.SessionCount, strings.Join(refs, " "))
+			if c.Target != "" {
+				fmt.Fprintf(w, "target: %s\n", c.Target)
+			}
+			if c.DraftRule != "" {
+				fmt.Fprintf(w, "draft: %s\n", c.DraftRule)
+			}
+		}
 	}
 	return nil
 }
@@ -342,6 +356,7 @@ func collectRuleCandidates(dir string, since time.Duration, limit int, scope []s
 	}
 	sort.SliceStable(out, before)
 	out = dedupeCandidates(out)
+	out = clusterRecurringRuleCandidates(out)
 	walls := index.OpenFrictionWhere(dir, func(meta index.SessionMeta) bool {
 		return !meta.Updated.Before(cutoff) && eligible(meta)
 	})
@@ -482,6 +497,189 @@ func dedupeCandidates(in []ruleCandidate) []ruleCandidate {
 		}
 		seen[k] = true
 		out = append(out, c)
+	}
+	return out
+}
+
+var ruleCorrectionPrefixes = []string{
+	"no, ",
+	"no: ",
+	"no - ",
+	"нет, ",
+	"нет: ",
+	"не так, ",
+	"не надо, ",
+	"stop, ",
+	"wrong, ",
+	"я же говорил, ",
+	"я же просил, ",
+	"я же сказал, ",
+	"i said ",
+	"i told you ",
+	"please ",
+}
+
+var ruleCorrectionStopwords = map[string]bool{
+	"the": true, "a": true, "an": true, "to": true, "of": true,
+	"in": true, "on": true, "at": true, "for": true, "is": true,
+	"it": true, "this": true, "that": true, "you": true, "your": true,
+	"please": true,
+	"и":      true, "в": true, "на": true, "с": true, "к": true,
+	"у": true, "о": true, "по": true, "из": true, "за": true,
+	"что": true, "это": true, "мы": true, "ты": true, "вы": true,
+}
+
+func ruleCorrectionFingerprint(s string) string {
+	low := strings.ToLower(s)
+	parts := strings.FieldsFunc(low, func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r)
+	})
+	seen := make(map[string]bool, len(parts))
+	toks := make([]string, 0, len(parts))
+	for _, p := range parts {
+		if len([]rune(p)) < 2 || ruleCorrectionStopwords[p] || seen[p] {
+			continue
+		}
+		seen[p] = true
+		toks = append(toks, p)
+	}
+	if len(toks) < 3 {
+		return ""
+	}
+	sort.Strings(toks)
+	return strings.Join(toks, " ")
+}
+
+func normalizeRuleCorrectionDraft(text string) (draft string, fp string) {
+	s := strings.Join(strings.Fields(text), " ")
+	for {
+		low := strings.ToLower(s)
+		stripped := false
+		for _, pfx := range ruleCorrectionPrefixes {
+			if strings.HasPrefix(low, pfx) {
+				s = strings.TrimLeft(s[len(pfx):], " ,:-—")
+				stripped = true
+				break
+			}
+		}
+		if !stripped {
+			break
+		}
+	}
+	s = strings.TrimLeft(s, " ,:-—")
+	fp = ruleCorrectionFingerprint(s)
+	if s != "" && s[0] >= 'a' && s[0] <= 'z' {
+		s = string(rune(s[0]-'a'+'A')) + s[1:]
+	}
+	return search.SafeLine(squeezeTrim(s, candidateQuote)), fp
+}
+
+func clusterRecurringRuleCandidates(in []ruleCandidate) []ruleCandidate {
+	type ruleGroup struct {
+		indices   []int
+		lineages  map[string]bool
+		newestIdx int
+	}
+	groups := map[string]*ruleGroup{}
+	indexGroup := make([]string, len(in))
+	for i, c := range in {
+		if c.Kind != "rule" {
+			continue
+		}
+		_, fp := normalizeRuleCorrectionDraft(firstNonEmpty(c.fullCorrection, c.Correction))
+		if fp == "" {
+			continue
+		}
+		key := strings.ToLower(strings.TrimSpace(c.Project)) + "\x00" + fp
+		indexGroup[i] = key
+		g := groups[key]
+		if g == nil {
+			g = &ruleGroup{
+				lineages:  map[string]bool{},
+				newestIdx: i,
+			}
+			groups[key] = g
+		}
+		g.indices = append(g.indices, i)
+		lineage := c.lineageKey
+		if lineage == "" {
+			lineage = model.SessionKey(c.Harness, c.SessionID)
+		}
+		if lineage != "" {
+			g.lineages[lineage] = true
+		}
+		cur := in[g.newestIdx]
+		if c.time.After(cur.time) || (c.time.Equal(cur.time) && c.SessionID > cur.SessionID) {
+			g.newestIdx = i
+		}
+	}
+	out := make([]ruleCandidate, 0, len(in))
+	for i, c := range in {
+		key := indexGroup[i]
+		if key == "" {
+			out = append(out, c)
+			continue
+		}
+		g := groups[key]
+		if len(g.lineages) < 3 {
+			out = append(out, c)
+			continue
+		}
+		if i != g.newestIdx {
+			continue
+		}
+		rep := c
+		rep.Kind = "rule"
+		rep.SessionCount = len(g.lineages)
+		members := make([]ruleCandidate, 0, len(g.indices))
+		for _, idx := range g.indices {
+			members = append(members, in[idx])
+		}
+		sort.SliceStable(members, func(a, b int) bool {
+			if !members[a].time.Equal(members[b].time) {
+				return members[a].time.After(members[b].time)
+			}
+			return members[a].SessionID < members[b].SessionID
+		})
+		seenSess := map[string]bool{}
+		seenMeta := map[string]bool{}
+		var metas []index.SessionMeta
+		for _, m := range members {
+			skey := model.SessionKey(m.Harness, m.SessionID)
+			if skey != "" && !seenSess[skey] && len(rep.Sessions) < 5 {
+				seenSess[skey] = true
+				rep.Sessions = append(rep.Sessions, candidateCitation{
+					Harness:   search.SafeLine(m.Harness),
+					Session:   search.SafeLine(m.Session),
+					SessionID: search.SafeLine(m.SessionID),
+				})
+			}
+			mk := m.meta.Key()
+			if mk != "" && !seenMeta[mk] {
+				seenMeta[mk] = true
+				metas = append(metas, m.meta)
+			}
+		}
+		root := candidateRepoRoot(metas)
+		if files := recurringCandidateFiles(metas, root); len(files) > 0 {
+			clean := make([]string, 0, len(files))
+			for _, f := range files {
+				if s := search.SafeLine(f); s != "" {
+					clean = append(clean, s)
+				}
+			}
+			rep.Files = clean
+		}
+		rep.Target = candidateTarget(rep.Project, root, rep.Files)
+		if rep.Target == "" {
+			if rep.Project != "" {
+				rep.Target = "AGENTS.md"
+			} else {
+				rep.Target = "rules"
+			}
+		}
+		rep.DraftRule, _ = normalizeRuleCorrectionDraft(firstNonEmpty(rep.fullCorrection, rep.Correction))
+		out = append(out, rep)
 	}
 	return out
 }

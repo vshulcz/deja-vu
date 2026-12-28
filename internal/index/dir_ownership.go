@@ -26,6 +26,8 @@ var knownIndexEntries = []string{
 	tailPendingFile,
 	scrubPendingFile,
 	keepFreshStampFile,
+	"stats-cache.gob",
+	frictionSidecarFile,
 	"vault.json",
 }
 

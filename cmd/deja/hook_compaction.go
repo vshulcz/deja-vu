@@ -23,7 +23,7 @@ import (
 
 // This is one delivery per compaction, shared by the existing hook surfaces.
 // The budget includes the untrusted-history frame and trailing newline.
-const compactionRecoveryBytes = 4 << 10
+const compactionRecoveryBytes = 2800
 
 func compactionWorkspace(cwd string) string {
 	path, err := filepath.Abs(hookCWD(cwd))
@@ -357,6 +357,7 @@ func captureCompactionFromWith(seenTx *hookengine.SeenTx, dir string, input prec
 	withCommandOutcomes(&data, transcript.Session)
 	data.Truncated = data.Truncated || transcript.Truncated
 	data.Freshness = compactionFreshness(workspace)
+	reconcileCommittedInFlight(workspace, &data)
 	// The list the last compaction of this session left, so what it held
 	// stays until this segment closes it. The stored state is replaced below,
 	// which is what makes each line's age count compactions.
@@ -591,7 +592,7 @@ func compactionRecovery(dir, sessionID, cwd string) (index.CompactionState, stri
 		state.Data.Freshness.Error = "Repository changed since compaction. Revalidate conclusions and rerun relevant tests."
 	}
 	budget := compactionRecoveryBytes - recallFrameOverhead - 1
-	radar := experienceRadarBlock(dir, experienceAllowedProjectsIn(dir, state.Workspace, pol), activeExcludeIDs(dir, sessionID)...)
+	radar := compactionExperienceRadarBlockWithSeen(dir, experienceAllowedProjectsIn(dir, state.Workspace, pol), state.Data, ledger.injected(radarSeenLedgerKey(sessionID)), activeExcludeIDs(dir, sessionID)...)
 	renderBudget := budget
 	if radar != "" {
 		if reserve := len(radar) + 2; renderBudget > reserve {
@@ -678,6 +679,15 @@ func emitCompactionRecoveryLocked(seenTx *hookengine.SeenTx, dir, sessionID, cwd
 		seenTx.RecordForProject(sessionID, state.Project, recToks...)
 	} else {
 		rememberInjectedIDsFor(dir, sessionID, state.Project, recToks)
+	}
+	if radarToks := extractRadarTokensFromText(packet); len(radarToks) > 0 {
+		if radarKey := radarSeenLedgerKey(sessionID); radarKey != "" {
+			if seenTx != nil {
+				seenTx.RecordIDs(radarKey, radarToks...)
+			} else {
+				rememberInjectedIDs(dir, radarKey, radarToks...)
+			}
+		}
 	}
 	usage.RecordDigestPolicySessionsFrom(dir, usage.KindHook, packet, sessionID, 1, state.SourceSize,
 		policy.Load().Describe(policy.ActivationAuto), []string{state.SessionID}, []string{state.Project})

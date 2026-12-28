@@ -178,6 +178,9 @@ var conversationalHistStopWords = map[string]bool{
 	"плохо": true, "хорошо": true, "мешает": true, "мешают": true, "мешать": true,
 	"стал": true, "стало": true, "стала": true, "стали": true,
 	"стоило": true, "поправить": true, "поправь": true, "целом": true,
+	"выполняй": true, "выполнять": true, "выполнить": true,
+	"продукт": true, "продукта": true, "продукту": true, "продукте": true,
+	"роадмап": true, "дорожную": true, "дорожной": true,
 }
 
 var conversationalHistPrefixes = []string{
@@ -226,6 +229,25 @@ var metaPlanningENWords = map[string]bool{
 	"cool": true, "done": true, "everything": true, "something": true,
 	"anything": true, "nothing": true, "here": true, "today": true, "ready": true,
 	"critique": true, "critiquing": true, "feedback": true, "noisy": true, "annoying": true,
+	"roadmap": true, "roadmaps": true, "backlog": true,
+}
+
+var conversationalThreeLetterAcronyms = map[string]bool{
+	"gfi": true, "prs": true, "wip": true, "tbd": true,
+	"eta": true, "faq": true, "rfc": true, "lgtm": true,
+}
+
+func isAnchoredThreeCharASCII(t string, idx *repoSymbolMap, structVeryRareCap int) bool {
+	if !isThreeCharASCIIToken(t) {
+		return false
+	}
+	if idx != nil && idx.numFiles > 0 {
+		if structVeryRareCap <= 0 {
+			structVeryRareCap = max(5, idx.numFiles/55)
+		}
+		return idx.structDF[t] > 0 && idx.structDF[t] <= structVeryRareCap
+	}
+	return !conversationalThreeLetterAcronyms[t]
 }
 
 var cjkMetaReplacer = strings.NewReplacer(
@@ -375,13 +397,21 @@ func isThreeCharASCIIToken(t string) bool {
 }
 
 func extractHistoricalQueryTerms(asked string, projSelf map[string]bool) []string {
+	return extractHistoricalQueryTermsWithIdx(asked, projSelf, nil)
+}
+
+func extractHistoricalQueryTermsWithIdx(asked string, projSelf map[string]bool, idx *repoSymbolMap) []string {
 	focused, codeSpans, quotedPhrases := focusTaskPrompt(asked)
 	seen := map[string]bool{}
 	var out []string
+	var structVeryRareCap int
+	if idx != nil && idx.numFiles > 0 {
+		structVeryRareCap = max(5, idx.numFiles/55)
+	}
 	add := func(t string) {
 		t = strings.Trim(strings.ToLower(t), "._-/")
 		rCount := len([]rune(t))
-		if rCount < 3 || (rCount == 3 && !isThreeCharASCIIToken(t)) {
+		if rCount < 3 || (rCount == 3 && !isAnchoredThreeCharASCII(t, idx, structVeryRareCap)) {
 			return
 		}
 		if localizeStopWords[t] || commonThreeLetterStopWords[t] || workflowMetaWords[t] || metaPlanningENWords[t] || isConversationalHistStop(t) || projSelf[t] || (foreignCodingToolNames[t] && !projSelf[t]) || search.IsHexHashLike(t) || seen[t] {
@@ -1115,10 +1145,26 @@ func fixPairTargetBoost(dir, cwd, asked string, skip map[string]bool) (map[strin
 }
 
 func bm25SessionTouchedBoost(dir, cwd, asked string, skip map[string]bool) (map[string]float64, map[string]int) {
+	return bm25SessionTouchedBoostWithIdx(dir, cwd, asked, nil, skip)
+}
+
+func bm25SessionTouchedBoostWithIdx(dir, cwd, asked string, idx *repoSymbolMap, skip map[string]bool) (map[string]float64, map[string]int) {
 	if dir == "" || cwd == "" || !planIndexReady(dir) {
 		return nil, nil
 	}
-	terms := prompt.Terms(focusPromptForTaskRecall(asked))
+	rawTerms := prompt.Terms(focusPromptForTaskRecall(asked))
+	var structVeryRareCap int
+	if idx != nil && idx.numFiles > 0 {
+		structVeryRareCap = max(5, idx.numFiles/55)
+	}
+	terms := make([]string, 0, len(rawTerms))
+	for _, raw := range rawTerms {
+		low := strings.Trim(strings.ToLower(strings.TrimSpace(raw)), "._-/")
+		if len([]rune(low)) == 3 && !isAnchoredThreeCharASCII(low, idx, structVeryRareCap) {
+			continue
+		}
+		terms = append(terms, raw)
+	}
 	if len(terms) == 0 {
 		return nil, nil
 	}

@@ -56,7 +56,7 @@ var (
 	standingTagRE       = regexp.MustCompile(`(?s)<([A-Za-z][\w-]*)(?:\s[^<>]*)?>.*?</([A-Za-z][\w-]*)>`)
 	standingSentRE      = regexp.MustCompile(`([.!;]\s+|[。！；]\s*)`)
 	standingRulesHeadRE = regexp.MustCompile(`(?i)^(?:standing instructions\b|house rules\b|rules for (?:this|the) (?:repo|repository|project|session)\b|правила (?:для )?(?:этого )?(?:репо|репозитория|проекта|сессии)\b).*:$`)
-	standingClauseRE    = regexp.MustCompile(`(?i)(?:,\s*(?:а\s+вот|а|но|только|однако|зато|при\s+этом|просто|but|except|however|though)\s+|[,，；]\s*(?:不过|但是|但|只是|就是|而)|[、,，]\s*(?:ただし|ただ|でも|しかし|けれど|けど)\s*|(?:だけど|ですが|ますが)[、,，\s]+)`)
+	standingClauseRE    = regexp.MustCompile(`(?i)(?:,\s*(?:а\s+вот|а|но|только|однако|зато|при\s+этом|просто|but|except|however|though)\s+|\s+(?:но|однако)(?:\s+вс[её][- ]?таки)?\s+|\s+только\s+вс[её][- ]?таки\s+|[,，；]\s*(?:不过|但是|但|只是|就是|而)|[、,，]\s*(?:ただし|ただ|でも|しかし|けれど|けど)\s*|(?:だけど|ですが|ますが)[、,，\s]+)`)
 	standingPredicateRE = regexp.MustCompile(`(?i)(?:` +
 		`(?:^|[^\p{L}])(?:` +
 		`(?:я\s+|мы\s+)?не\s+(?:буду|будем|собираюсь|стану)\s+\p{L}+|` +
@@ -113,6 +113,8 @@ var (
 	standingTechAnchorRE        = regexp.MustCompile("(?:" + "`[^`\\n]+`" + `|(?:^|\s)--?[a-zA-Z0-9][a-zA-Z0-9_-]*|/[a-zA-Z0-9_.-]+|\b[a-zA-Z0-9_.-]+\.(?:go|py|ts|tsx|js|jsx|rs|sql|json|yaml|yml|toml|md|sh|proto)\b|\b[a-zA-Z0-9]+_[a-zA-Z0-9_]+\b|\b[a-z]+[A-Z][a-zA-Z0-9]*\b)`)
 	standingEngActionVerbRE     = regexp.MustCompile(`(?i)(?:(?:^|[^\p{L}])(?:обновлять|обновить|запускать|запустить|проверять|проверить|прогонять|прогнать|пересобрать|пересобирать|добавлять|добавить|удалять|удалить|линтовать|форматировать|коммитить|пушить|мержить|мигрировать)(?:$|[^\p{L}])|\b(?:run|update|check|test|verify|build|lint|format|add|remove|clean|rebuild|regenerate|keep|pass|set|use)\b)`)
 	standingEngArtifactNounRE   = regexp.MustCompile(`(?i)(?:(?:^|[^\p{L}])(?:тест\p{L}*|билд\p{L}*|сборк\p{L}*|миграц\p{L}*|схем\p{L}*|индекс\p{L}*|линтер\p{L}*|ветк\p{L}*|коммит\p{L}*|бинар\p{L}*|кэш\p{L}*|флаг\p{L}*|конфиг\p{L}*)(?:$|[^\p{L}])|\b(?:tests?|builds?|schemas?|migrations?|linters?|branches|commits?|binaries|caches?|configs?|flags?)\b)`)
+	standingTaskItemLeadRE      = regexp.MustCompile(`(?i)^(?:[-*+•]\s*)?(?:п\.?|пункт|шаг|подпункт)\s*№?\s*\d+(?:[.)]|\s)`)
+	standingSoftHedgingRE       = regexp.MustCompile(`(?i)(?:^|[^\p{L}])не\s+(?:будем|буду|надо|нужно|стоит|следует|хочу|хочется)\s+(?:(?:сильно|слишком|особо|пока|сейчас|тут|здесь|далеко|глубоко|долго|лишний\s+раз)(?:$|[^\p{L}])|(?:уходить\s+от\s+(?:темы|сути)|углубляться|распыляться|отвлекаться|закапываться)(?:$|[^\p{L}]))`)
 	standingRuImperativeLiAllow = map[string]bool{
 		"удали": true, "раздели": true, "выдели": true, "подели": true,
 		"отдели": true, "определи": true, "надели": true, "распредели": true,
@@ -176,6 +178,24 @@ func IsUnanchoredForgetReminder(text string) bool {
 	return true
 }
 
+// IsTaskDirectiveOrSoftHedgingNoise reports whether text starts with a numbered
+// task shorthand ("п 3 доделай", "пункт 2 закрой") or contains soft
+// conversational hedging without a concrete technical anchor or engineering
+// verb+artifact pair.
+func IsTaskDirectiveOrSoftHedgingNoise(text string) bool {
+	s := strings.TrimLeft(text, "\"'«“`(「『 \t\r\n")
+	s = standingRulePrefixRE.ReplaceAllString(s, "")
+	if standingTaskItemLeadRE.MatchString(s) {
+		return true
+	}
+	if standingSoftHedgingRE.MatchString(s) {
+		if !standingTechAnchorRE.MatchString(s) && !standingEngArtifactNounRE.MatchString(s) {
+			return true
+		}
+	}
+	return false
+}
+
 // IsStandingRuleNoise reports whether text is quoted telemetry/hook output,
 // a severed infinitive fragment, a Russian plural past-tense negation, or an
 // unanchored conversational forget-reminder rather than a standing rule.
@@ -203,7 +223,7 @@ func IsStandingRuleNoise(text string) bool {
 			return true
 		}
 	}
-	return IsSeveredInfinitiveRuleFragment(s) || IsRussianPastTenseNegation(s) || IsUnanchoredForgetReminder(s)
+	return IsSeveredInfinitiveRuleFragment(s) || IsRussianPastTenseNegation(s) || IsUnanchoredForgetReminder(s) || IsTaskDirectiveOrSoftHedgingNoise(s)
 }
 
 // IsSeveredInfinitiveRuleFragment reports whether text is a headless clause

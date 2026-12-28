@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -624,6 +625,90 @@ func TestRecallAnnotatesAndDemotesAbandonedApproachBelowPivotSession(t *testing.
 	}
 	if !strings.Contains(text, "[a later decision replaced this") || !strings.Contains(text, "nats_jetstream") {
 		t.Errorf("expected superseded annotation mentioning nats_jetstream:\n%s", text)
+	}
+}
+
+func TestRecallIntraSessionPivotSurfacesLatestDatabaseChoice(t *testing.T) {
+	hermeticEnv(t)
+	claudeRoot := os.Getenv("DEJA_CLAUDE_ROOT")
+	cwd := "/work/alpha"
+	lines := []string{
+		fixtureRow("db-intra", "user", "2026-09-01T10:00:00Z", cwd, "What should we use for our database choice in this service?"),
+		fixtureRow("db-intra", "assistant", "2026-09-01T10:01:00Z", cwd, "Use SQLite for the database choice so local setup stays small."),
+		fixtureRow("db-intra", "user", "2026-09-01T10:05:00Z", cwd, "We hit SQLITE_BUSY under concurrent writes on the database choice."),
+		fixtureRow("db-intra", "assistant", "2026-09-01T10:06:00Z", cwd, "Switching from SQLite to PostgreSQL for the database choice because SQLITE_BUSY broke concurrent writes."),
+	}
+	writeClaudeFixture(t, filepath.Join(claudeRoot, "-work-alpha", "db-intra.jsonl"), "db-intra", lines)
+
+	dir := index.DefaultDir()
+	if err := index.Ensure(dir, "", true, nil); err != nil {
+		t.Fatal(err)
+	}
+	text := recallPageText(t, dir, "database choice")
+	if !strings.Contains(text, "PostgreSQL") {
+		t.Fatalf("expected intra-session pivot to surface PostgreSQL in recall output:\n%s", text)
+	}
+}
+
+func TestRecallCrossSessionSupersessionAndActiveInvariants(t *testing.T) {
+	hermeticEnv(t)
+	claudeRoot := os.Getenv("DEJA_CLAUDE_ROOT")
+	cwd := "/work/alpha"
+	oldLines := []string{
+		fixtureRow("db-old", "user", "2026-09-01T10:00:00Z", cwd, "Configure SQLite as our database layer (db_old_marker)."),
+		fixtureRow("db-old", "assistant", "2026-09-01T10:02:00Z", cwd, "Configured SQLite defaults for the database layer (db_old_marker)."),
+		fixtureRow("db-old", "user", "2026-09-01T10:04:00Z", cwd, "Confirm SQLite settings for the database (db_old_marker)."),
+		fixtureRow("db-old", "assistant", "2026-09-01T10:05:00Z", cwd, "Verified SQLite startup defaults for the database (db_old_marker)."),
+	}
+	newLines := []string{
+		fixtureRow("db-new", "user", "2026-09-05T10:00:00Z", cwd, "Fix concurrent write lock errors in the database (db_new_marker)."),
+		fixtureToolUse("db-new", "2026-09-05T10:01:00Z", cwd, "b-db", "go test ./pkg/db/..."),
+		fixtureToolResult("db-new", "2026-09-05T10:01:00Z", cwd, "b-db", "ok  pkg/db 0.1s", false),
+		fixtureRow("db-new", "assistant", "2026-09-05T10:02:00Z", cwd, "We replaced SQLite with PostgreSQL as our database because SQLite locked under concurrent writes (db_new_marker)."),
+	}
+	unrelatedLines := []string{
+		fixtureRow("palette-note", "user", "2026-09-06T10:00:00Z", cwd, "Adjust color palette spacing tokens (unrelated_marker)."),
+		fixtureRow("palette-note", "assistant", "2026-09-06T10:01:00Z", cwd, "Updated spacing scale to 8px (unrelated_marker)."),
+	}
+	writeClaudeFixture(t, filepath.Join(claudeRoot, "-work-alpha", "db-old.jsonl"), "db-old", oldLines)
+	writeClaudeFixture(t, filepath.Join(claudeRoot, "-work-alpha", "db-new.jsonl"), "db-new", newLines)
+	writeClaudeFixture(t, filepath.Join(claudeRoot, "-work-alpha", "palette-note.jsonl"), "palette-note", unrelatedLines)
+
+	dir := index.DefaultDir()
+	if err := index.Ensure(dir, "", true, nil); err != nil {
+		t.Fatal(err)
+	}
+	text := recallPageText(t, dir, "database")
+	newIdx := strings.Index(text, "db_new_marker")
+	oldIdx := strings.Index(text, "db_old_marker")
+	if newIdx < 0 || oldIdx < 0 {
+		t.Fatalf("expected both database sessions in recall output (new=%d old=%d):\n%s", newIdx, oldIdx, text)
+	}
+	if newIdx > oldIdx {
+		t.Errorf("expected replacement session before superseded SQLite session:\n%s", text)
+	}
+	if !strings.Contains(text, "[a later decision replaced this") || !strings.Contains(text, "PostgreSQL") {
+		t.Errorf("expected superseded annotation mentioning PostgreSQL:\n%s", text)
+	}
+	invStart := strings.Index(text, "Active project invariants:\n")
+	if invStart < 0 {
+		t.Fatalf("expected Active project invariants header:\n%s", text)
+	}
+	invBlock := text[invStart:]
+	if end := strings.Index(invBlock, "\n\n"); end >= 0 {
+		invBlock = invBlock[:end+2]
+	}
+	if len(invBlock) > recallInvariantsMaxBytes {
+		t.Errorf("Active project invariants block exceeded %d bytes (%d):\n%s", recallInvariantsMaxBytes, len(invBlock), invBlock)
+	}
+	lowInv := strings.ToLower(invBlock)
+	if !strings.Contains(lowInv, "postgresql") || !strings.Contains(lowInv, "sqlite") {
+		t.Errorf("expected Active project invariants to name PostgreSQL replacing SQLite:\n%s", invBlock)
+	}
+
+	unrelated := recallPageText(t, dir, "color palette spacing")
+	if strings.Contains(unrelated, "Active project invariants:") {
+		t.Errorf("expected Active project invariants to stay silent on unrelated query:\n%s", unrelated)
 	}
 }
 
@@ -1588,5 +1673,337 @@ func TestLiveSessionExcludeHelpers(t *testing.T) {
 	}
 	if sessionKeyExcluded("antigravity:a1b2c3d4-e5f6-7890", []string{"codex:zzzzzz999"}) {
 		t.Fatal("sessionKeyExcluded matched unrelated ID")
+	}
+}
+
+func TestRadarDeduplicatesAcrossCompactionsAndSessionStart(t *testing.T) {
+	tmp := hermeticEnv(t)
+	hostsNoWarmup(t)
+	claudeRoot := filepath.Join(tmp, "claude")
+	t.Setenv("DEJA_CLAUDE_ROOT", claudeRoot)
+	t.Setenv("DEJA_CODEX_DIR", filepath.Join(tmp, "codex"))
+	t.Setenv("DEJA_CURSOR_DIR", filepath.Join(tmp, "cursor"))
+
+	repoRoot := filepath.Join(tmp, "radar-dedup-proj")
+	initTestGitRepo(t, repoRoot)
+	cwdJSON := testJSONQuote(t, repoRoot)
+
+	writeClaudeFixture(t, filepath.Join(benchClaudeFolder(claudeRoot, repoRoot), "seedrad1-1111.jsonl"), "seedrad1-1111", []string{
+		`{"type":"user","sessionId":"seedrad1-1111","cwd":` + cwdJSON + `,"timestamp":"2026-10-08T09:00:00Z","message":{"role":"user","content":"pick queue driver"}}`,
+		`{"type":"assistant","sessionId":"seedrad1-1111","cwd":` + cwdJSON + `,"timestamp":"2026-10-08T09:01:00Z","message":{"role":"assistant","content":[{"type":"text","text":"Abandoned ` + "`legacy_poller`" + ` and switched to ` + "`bounded_worker`" + ` because polling stalled under burst load."}]}}`,
+	})
+	writeClaudeFixture(t, filepath.Join(benchClaudeFolder(claudeRoot, repoRoot), "seedrad2-2222.jsonl"), "seedrad2-2222", []string{
+		`{"type":"user","sessionId":"seedrad2-2222","cwd":` + cwdJSON + `,"timestamp":"2026-10-08T09:10:00Z","message":{"role":"user","content":"confirm queue driver"}}`,
+		`{"type":"assistant","sessionId":"seedrad2-2222","cwd":` + cwdJSON + `,"timestamp":"2026-10-08T09:11:00Z","message":{"role":"assistant","content":[{"type":"text","text":"Abandoned ` + "`legacy_poller`" + ` and switched to ` + "`bounded_worker`" + ` because polling stalled under burst load."}]}}`,
+	})
+
+	idxDir := index.DefaultDir()
+	if err := index.Ensure(idxDir, "", true, &bytes.Buffer{}); err != nil {
+		t.Fatalf("index.Ensure: %v", err)
+	}
+	ws := compactionWorkspace(repoRoot)
+	fresh := compactionFreshness(ws)
+	sid := "sess-radar-1"
+	t1 := time.Date(2026, 10, 7, 10, 0, 0, 0, time.UTC)
+
+	putRev := func(digestTag string, at time.Time) {
+		if _, err := index.PutCompaction(idxDir, index.CompactionState{
+			SessionID:    sid,
+			Harness:      "claude",
+			Workspace:    ws,
+			Project:      filepath.Base(ws),
+			SourceDigest: digestTag,
+			CapturedAt:   at,
+			Data: model.CompactionContext{
+				Objective: model.ContextFact{Text: "fix queue backoff"},
+				Freshness: fresh,
+			},
+		}); err != nil {
+			t.Fatalf("PutCompaction(%s): %v", digestTag, err)
+		}
+	}
+
+	putRev("rev-1", t1)
+	var out1 bytes.Buffer
+	delivered, err := emitCompactionRecovery(idxDir, sid, ws, "SessionStart", hookToolPlain, &out1)
+	if err != nil || !delivered {
+		t.Fatalf("first emitCompactionRecovery = (%v, %v), want (true, nil)", delivered, err)
+	}
+	if !strings.Contains(out1.String(), "recall radar:") || !strings.Contains(out1.String(), "legacy_poller") {
+		t.Fatalf("first compaction recovery missing expected radar card:\n%s", out1.String())
+	}
+
+	// Simulate a second compaction after ForgetCheckpoint wipes normal session seen tokens.
+	forgetOnCheckpoint(idxDir, sid, "2026-10-07T11:00:00Z")
+	putRev("rev-2", t1.Add(time.Hour))
+	var out2 bytes.Buffer
+	delivered, err = emitCompactionRecovery(idxDir, sid, ws, "SessionStart", hookToolPlain, &out2)
+	if err != nil || !delivered {
+		t.Fatalf("second emitCompactionRecovery = (%v, %v), want (true, nil)", delivered, err)
+	}
+	if !strings.Contains(out2.String(), "Compaction context") {
+		t.Fatalf("second compaction recovery missing packet:\n%s", out2.String())
+	}
+	if strings.Contains(out2.String(), "legacy_poller") || strings.Contains(out2.String(), "recall radar:") {
+		t.Fatalf("second compaction recovery repeated already-shown radar card:\n%s", out2.String())
+	}
+
+	// SessionStart claim helper strips already-shown radar bullets even after ForgetCheckpoint.
+	rawDigest := "header\n\nrecall radar:\n- [experience] abandoned foo -> bar (deja:abc12345)"
+	firstClaim := claimUnseenRadarFromDigest(idxDir, "sess-radar-2", rawDigest)
+	if !strings.Contains(firstClaim, "recall radar:") || !strings.Contains(firstClaim, "abandoned foo") {
+		t.Fatalf("first claimUnseenRadarFromDigest dropped unseen radar:\n%q", firstClaim)
+	}
+	forgetOnCheckpoint(idxDir, "sess-radar-2", "ckpt-1")
+	secondClaim := claimUnseenRadarFromDigest(idxDir, "sess-radar-2", rawDigest)
+	if strings.Contains(secondClaim, "recall radar:") || strings.Contains(secondClaim, "abandoned foo") {
+		t.Fatalf("second claimUnseenRadarFromDigest repeated radar after checkpoint:\n%q", secondClaim)
+	}
+	if strings.TrimSpace(secondClaim) != "header" {
+		t.Fatalf("second claimUnseenRadarFromDigest = %q, want %q", secondClaim, "header")
+	}
+}
+
+func TestAntigravityInvocationZeroAfterCheckpointDoesNotDoubleInjectSessionStartDigest(t *testing.T) {
+	hermeticEnv(t)
+	hostsNoWarmup(t)
+	workspace := compactionGitRepo(t)
+	claudeRoot := filepath.Join(t.TempDir(), "claude")
+	t.Setenv("DEJA_CLAUDE_ROOT", claudeRoot)
+	cwdJSON := testJSONQuote(t, workspace)
+	writeClaudeFixture(t, filepath.Join(benchClaudeFolder(claudeRoot, workspace), "hist0001-1111.jsonl"), "hist0001-1111", []string{
+		`{"type":"user","sessionId":"hist0001-1111","cwd":` + cwdJSON + `,"timestamp":"2026-10-06T09:00:00Z","message":{"role":"user","content":"adjust parser seed validation"}}`,
+		`{"type":"assistant","sessionId":"hist0001-1111","cwd":` + cwdJSON + `,"timestamp":"2026-10-06T09:01:00Z","message":{"role":"assistant","content":"Decided to keep parser seed checks strict and reject empty tokens."}}`,
+	})
+	dir := index.DefaultDir()
+	if err := index.Ensure(dir, "", true, &bytes.Buffer{}); err != nil {
+		t.Fatalf("index.Ensure: %v", err)
+	}
+
+	logs := filepath.Join(t.TempDir(), "brain", "agy-dbl", ".system_generated", "logs")
+	if err := os.MkdirAll(logs, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	transcript := filepath.Join(logs, "transcript.jsonl")
+	baseSteps := []string{
+		`{"source":"USER_EXPLICIT","type":"USER_INPUT","created_at":"2026-10-07T10:00:00Z","content":"<USER_REQUEST>fix the parser test</USER_REQUEST>"}`,
+		`{"source":"MODEL","type":"RUN_COMMAND","created_at":"2026-10-07T10:00:01Z","content":"Task Description: go test ./parser/...\nOutput:\n--- FAIL: TestParseSeed\nwant 3, got 4\nFAIL"}`,
+		`{"source":"MODEL","type":"PLANNER_RESPONSE","created_at":"2026-10-07T10:00:02Z","content":"The parser test fails: want 3, got 4. I decided to fix parse.go next."}`,
+	}
+	write := func(extra ...string) {
+		if err := os.WriteFile(transcript, []byte(strings.Join(append(append([]string{}, baseSteps...), extra...), "\n")+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	call := func(n int) string {
+		payload := mustMarshal(t, map[string]any{
+			"invocationNum": n, "workspacePaths": []string{workspace},
+			"transcriptPath": transcript, "conversationId": "agy-dbl",
+		})
+		var out bytes.Buffer
+		if err := runHookAntigravity(dir, bytes.NewReader(payload), &out); err != nil {
+			t.Fatal(err)
+		}
+		var resp antigravityHookResponse
+		if err := json.Unmarshal(out.Bytes(), &resp); err != nil {
+			t.Fatalf("decode response %q: %v", out.String(), err)
+		}
+		msgs := make([]string, 0, len(resp.InjectSteps))
+		for _, s := range resp.InjectSteps {
+			msgs = append(msgs, s.EphemeralMessage)
+		}
+		return strings.Join(msgs, "\n")
+	}
+
+	write()
+	if first := call(0); !strings.Contains(first, antigravityLead) {
+		t.Fatalf("expected initial invocation 0 to emit SessionStart digest, got:\n%s", first)
+	}
+
+	write(
+		`{"source":"SYSTEM","type":"CHECKPOINT","created_at":"2026-10-07T10:05:00Z","content":"summary of the work so far"}`,
+		`{"source":"USER_EXPLICIT","type":"USER_INPUT","created_at":"2026-10-07T10:05:01Z","content":"<USER_REQUEST>continue parser fix</USER_REQUEST>"}`,
+	)
+	after := call(0)
+	if !strings.Contains(after, "Compaction context") {
+		t.Fatalf("expected post-checkpoint invocation 0 to emit Compaction context, got:\n%s", after)
+	}
+	if strings.Contains(after, antigravityLead) {
+		t.Fatalf("post-checkpoint invocation 0 double-injected SessionStart digest alongside Compaction context:\n%s", after)
+	}
+}
+
+func TestSingleSessionMarkdownConceptAndUnanchoredAbandonedFiltered(t *testing.T) {
+	mdConcept := index.ExperienceItem{
+		Kind:      index.ExperienceConcept,
+		Subject:   "hook-router",
+		Files:     []string{"ROADMAP-NOTES.md"},
+		Sessions:  1,
+		Why:       "draft notes about routing",
+		SessionID: "sess-notes-1",
+	}
+	if got := formatExperienceRadarBlock([]index.ExperienceItem{mdConcept}); got != "" {
+		t.Fatalf("formatExperienceRadarBlock leaked single-session markdown concept:\n%s", got)
+	}
+
+	tmp := hermeticEnv(t)
+	hostsNoWarmup(t)
+	repoRoot := filepath.Join(tmp, "concept-filter-proj")
+	initTestGitRepo(t, repoRoot)
+	dir := index.DefaultDir()
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := index.Ensure(dir, "", true, &bytes.Buffer{}); err != nil {
+		t.Fatalf("index.Ensure: %v", err)
+	}
+	pol := policy.Load()
+	projs := experienceAllowedProjects(repoRoot, pol)
+	stamp := index.ExperienceHookStamp(dir)
+	entry := hookExpCacheEntry{
+		Stamp:    stamp,
+		Policy:   pol.Describe(policy.ActivationAuto),
+		Projects: projs,
+		Items:    []index.ExperienceItem{mdConcept},
+	}
+	raw, err := json.Marshal(entry)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(hookExpCachePath(dir, projs), raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	clearHookExpMemo()
+
+	noFileData := model.CompactionContext{
+		Objective:   model.ContextFact{Text: "update hook-router behavior"},
+		Conclusions: []model.ContextFact{{Text: "reviewed hook-router draft"}},
+	}
+	if got := compactionExperienceRadarBlock(dir, projs, noFileData); got != "" {
+		t.Fatalf("compactionExperienceRadarBlock leaked unanchored markdown concept:\n%s", got)
+	}
+	if compactionExperienceAnchored(mdConcept, noFileData) {
+		t.Fatal("compactionExperienceAnchored matched unanchored markdown concept via prose words")
+	}
+	withFileData := model.CompactionContext{
+		Modified: []model.ContextFact{{Text: "ROADMAP-NOTES.md"}},
+	}
+	if !compactionExperienceAnchored(mdConcept, withFileData) {
+		t.Fatal("compactionExperienceAnchored should still match when Modified touches ROADMAP-NOTES.md")
+	}
+
+	if got := promptExperienceAdvisories(dir, repoRoot, "", "check hook-router behavior", true, nil, nil); len(got) != 0 {
+		t.Fatalf("promptExperienceAdvisories leaked unanchored markdown concept: %+v", got)
+	}
+
+	genericAbandoned := index.ExperienceItem{
+		Kind:        index.ExperienceAbandoned,
+		Subject:     "memory",
+		Replacement: "hook-router",
+		Files:       []string{"pkg/worker.go"},
+		Sessions:    1,
+		SessionID:   "sess-ab-1",
+	}
+	if got := filterStrongActionableExperience([]index.ExperienceItem{genericAbandoned}); len(got) != 0 {
+		t.Fatalf("filterStrongActionableExperience leaked unanchored generic-stop abandoned item: %+v", got)
+	}
+}
+
+func TestResolveQueryScopeExcludesCompactedLiveSessionByDefault(t *testing.T) {
+	dir := t.TempDir()
+	ws := filepath.Join(t.TempDir(), "alpha")
+	initTestGitRepo(t, ws)
+	t2 := time.Date(2026, 5, 1, 10, 30, 0, 0, time.UTC)
+
+	markSessionLive(dir, "sess-live-compacted")
+	if _, err := index.PutCompaction(dir, index.CompactionState{
+		SessionID:        "sess-live-compacted",
+		Harness:          "antigravity",
+		Workspace:        ws,
+		Project:          "alpha",
+		SourceDigest:     "d1",
+		CapturedAt:       t2.Add(time.Minute),
+		CompactedThrough: t2,
+	}); err != nil {
+		t.Fatalf("PutCompaction: %v", err)
+	}
+
+	sc, err := resolveQueryScope(QueryScopeInput{
+		IndexDir:           dir,
+		CWD:                ws,
+		IncludeLiveLineage: true,
+	})
+	if err != nil {
+		t.Fatalf("resolveQueryScope: %v", err)
+	}
+	if !sc.ExcludeIDs["sess-live-compacted"] {
+		t.Fatalf("ExcludeIDs = %v; want sess-live-compacted excluded by default", sc.ExcludeIDs)
+	}
+	if len(sc.ExcludeFrom) != 0 {
+		t.Fatalf("ExcludeFrom = %v; want empty map by default", sc.ExcludeFrom)
+	}
+
+	if !variantCitesExcluded(hookDigestVariant{IDs: []string{"antigravity:sess-live-1"}}, []string{"sess-live-1"}) {
+		t.Fatal("variantCitesExcluded missed bare exclude ID matching harnessed variant ID")
+	}
+	if !variantCitesExcluded(hookDigestVariant{IDs: []string{"sess-live-1"}}, []string{"antigravity:sess-live-1"}) {
+		t.Fatal("variantCitesExcluded missed harnessed exclude ID matching bare variant ID")
+	}
+}
+
+func TestMidSessionRefreshUnchangedRulesDeduplicatedAcrossBuckets(t *testing.T) {
+	dir := t.TempDir()
+	ws := filepath.Join(t.TempDir(), "alpha")
+	initTestGitRepo(t, ws)
+	transcript := filepath.Join(t.TempDir(), "session.jsonl")
+	if err := os.WriteFile(transcript, make([]byte, midSessionRefreshBytes+16), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	rule := []model.ContextFact{{Text: "Never commit broken fixtures in payments-api."}}
+	if _, err := index.PutCompaction(dir, index.CompactionState{
+		SessionID:    "sid-dedup",
+		Harness:      "claude",
+		Workspace:    ws,
+		Project:      "alpha",
+		SourceDigest: "d1",
+		CapturedAt:   now,
+		Data: model.CompactionContext{
+			Objective: model.ContextFact{Text: "Implement retry backoff cap for billing sync worker."},
+			Rules:     rule,
+		},
+	}); err != nil {
+		t.Fatalf("PutCompaction bucket 1: %v", err)
+	}
+
+	got1, toks1 := maybeMidSessionRefreshTokensForPrompt(dir, ws, "sid-dedup", transcript, 0, "")
+	if got1 == "" || !strings.Contains(got1, "- Rule:") || !strings.Contains(got1, "retry backoff cap") {
+		t.Fatalf("bucket 1 refresh = (%q, %v); want goal and - Rule:", got1, toks1)
+	}
+	hookengine.NewLedger(dir).RecordIDs("sid-dedup", toks1...)
+
+	if err := os.WriteFile(transcript, make([]byte, 2*midSessionRefreshBytes+16), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := index.PutCompaction(dir, index.CompactionState{
+		SessionID:    "sid-dedup",
+		Harness:      "claude",
+		Workspace:    ws,
+		Project:      "alpha",
+		SourceDigest: "d2",
+		CapturedAt:   now.Add(time.Minute),
+		Data: model.CompactionContext{
+			Objective: model.ContextFact{Text: "Wire circuit breaker metrics into worker health endpoint."},
+			Rules:     rule,
+		},
+	}); err != nil {
+		t.Fatalf("PutCompaction bucket 2: %v", err)
+	}
+
+	if got2, _ := maybeMidSessionRefreshTokensForPrompt(dir, ws, "sid-dedup", transcript, 0, ""); got2 != "" {
+		t.Fatalf("bucket 2 re-emitted unchanged rules with new goal at failStreak=0:\n%s", got2)
+	}
+	if gotFail, _ := maybeMidSessionRefreshTokensForPrompt(dir, ws, "sid-dedup", transcript, midSessionRefreshFailStreak, ""); gotFail == "" {
+		t.Fatal("expected failStreak refresh to still fire when rules are unchanged")
 	}
 }

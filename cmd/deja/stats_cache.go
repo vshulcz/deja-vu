@@ -18,7 +18,7 @@ import (
 
 const (
 	statsCacheFile    = "stats-cache.gob"
-	statsCacheVersion = 2
+	statsCacheVersion = 3
 )
 
 type statsCacheEntry struct {
@@ -35,11 +35,12 @@ type statsSpanEntry struct {
 }
 
 type statsCacheFileData struct {
-	Version     int
-	Generation  string
-	RecordsSize int64
-	Redacted    int
-	Entries     map[string]statsCacheEntry
+	Version      int
+	IndexVersion int
+	Generation   string
+	RecordsSize  int64
+	Redacted     int
+	Entries      map[string]statsCacheEntry
 }
 
 func loadStatsCached(dir string) ([]stats.SessionSummary, map[string]statsSpanEntry, error) {
@@ -53,11 +54,15 @@ func loadStatsCached(dir string) ([]stats.SessionSummary, map[string]statsSpanEn
 	var disk statsCacheFileData
 	if index.ReadSidecarGob(dir, statsCacheFile, &disk) == nil &&
 		disk.Version == statsCacheVersion &&
-		disk.Generation == sm.Generation &&
-		disk.Redacted == sm.Redacted &&
-		sm.RecordsSize >= disk.RecordsSize &&
+		(disk.IndexVersion == 0 || disk.IndexVersion == sm.IndexVersion) &&
 		disk.Entries != nil {
 		entries = disk.Entries
+		if disk.IndexVersion != sm.IndexVersion ||
+			disk.Generation != sm.Generation ||
+			disk.RecordsSize != sm.RecordsSize ||
+			disk.Redacted != sm.Redacted {
+			dirty = true
+		}
 	} else {
 		dirty = true
 	}
@@ -114,11 +119,12 @@ func loadStatsCached(dir string) ([]stats.SessionSummary, map[string]statsSpanEn
 
 	if dirty {
 		_ = index.WriteSidecarGob(dir, statsCacheFile, statsCacheFileData{
-			Version:     statsCacheVersion,
-			Generation:  sm.Generation,
-			RecordsSize: sm.RecordsSize,
-			Redacted:    sm.Redacted,
-			Entries:     entries,
+			Version:      statsCacheVersion,
+			IndexVersion: sm.IndexVersion,
+			Generation:   sm.Generation,
+			RecordsSize:  sm.RecordsSize,
+			Redacted:     sm.Redacted,
+			Entries:      entries,
 		})
 	}
 
