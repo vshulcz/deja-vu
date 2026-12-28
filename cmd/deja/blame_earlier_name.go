@@ -170,6 +170,12 @@ func earlierNameNote(dir, typed string, target search.BlameTarget) string {
 		search.SafeLine(shortHome(best)), pasteSafe(best))
 }
 
+// crossSlash normalizes Windows and POSIX separators to forward slashes so
+// path.Dir, path.Ext, and path.Base work identically across host platforms.
+func crossSlash(p string) string {
+	return strings.ReplaceAll(filepath.ToSlash(p), "\\", "/")
+}
+
 // blameSamePath asks whether a touched path is the file blame was asked about.
 // What the reader typed, not what deja resolved it to: the file is named the
 // way their editor shows it — `internal/search/x.go` — while the session
@@ -179,10 +185,6 @@ func earlierNameNote(dir, typed string, target search.BlameTarget) string {
 // `internal/b/util.go` are two files, and folding them together dragged one
 // file's first touch back to the other's, which killed the very renames this
 // note is about.
-func crossSlash(p string) string {
-	return strings.ReplaceAll(filepath.ToSlash(p), "\\", "/")
-}
-
 func blameSamePath(touched, typed string, target search.BlameTarget) bool {
 	if touched == target.FullPath {
 		return true
