@@ -108,16 +108,16 @@ func filesMovedSince(paths []string, since time.Time, budget time.Duration) move
 	ctx, cancel := context.WithTimeout(context.Background(), budget)
 	defer cancel()
 	for root, files := range byRepo {
-		args := append([]string{"-C", root, "log", "--format=", "--name-only",
+		args := append([]string{"-C", root, "log", "--format=", "--name-only", "-z",
 			"--since=" + since.UTC().Format(time.RFC3339), "--"}, files...)
 		out, err := gitread.Command(ctx, args...).Output()
 		if err != nil {
 			continue
 		}
 		seen := map[string]bool{}
-		for line := range strings.SplitSeq(string(out), "\n") {
-			if line = strings.TrimSpace(line); line != "" {
-				seen[line] = true
+		for path := range strings.SplitSeq(string(out), "\x00") {
+			if path != "" {
+				seen[path] = true
 			}
 		}
 		r.Changed += len(seen)
