@@ -34,7 +34,7 @@
 <meta property="og:site_name" content="deja-vu">
 <link rel="apple-touch-icon" href="../../assets/icon.svg">
 <link rel="sitemap" type="application/xml" href="https://vshulcz.github.io/deja-vu/sitemap.xml">
-<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "怎么删掉 Claude Code 的旧会话", "description": "按时间删除 Claude Code 会话：find 命令、cleanupPeriodDays 设置、一份旧会话在磁盘上到底占多少，以及删掉之后失去什么。", "url": "https://vshulcz.github.io/deja-vu/zh/guide/delete-old-claude-sessions.html", "inLanguage": "zh-Hans", "author": {"@type": "Person", "name": "vshulcz"}, "publisher": {"@type": "Person", "name": "vshulcz"}, "mainEntityOfPage": {"@type": "WebPage", "@id": "https://vshulcz.github.io/deja-vu/zh/guide/delete-old-claude-sessions.html"}, "isPartOf": {"@type": "WebSite", "name": "deja-vu", "url": "https://vshulcz.github.io/deja-vu/"}, "datePublished": "2026-10-15", "dateModified": "2026-11-18"}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "怎么删掉 Claude Code 的旧会话", "description": "按时间删除 Claude Code 会话：find 命令、cleanupPeriodDays 设置、一份旧会话在磁盘上到底占多少，以及删掉之后失去什么。", "url": "https://vshulcz.github.io/deja-vu/zh/guide/delete-old-claude-sessions.html", "inLanguage": "zh-Hans", "author": {"@type": "Person", "name": "vshulcz"}, "publisher": {"@type": "Person", "name": "vshulcz"}, "mainEntityOfPage": {"@type": "WebPage", "@id": "https://vshulcz.github.io/deja-vu/zh/guide/delete-old-claude-sessions.html"}, "isPartOf": {"@type": "WebSite", "name": "deja-vu", "url": "https://vshulcz.github.io/deja-vu/"}, "datePublished": "2026-10-15", "dateModified": "2026-12-28"}</script>
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "deja-vu", "item": "https://vshulcz.github.io/deja-vu/"}, {"@type": "ListItem", "position": 2, "name": "怎么删掉 Claude Code 的旧会话", "item": "https://vshulcz.github.io/deja-vu/zh/guide/delete-old-claude-sessions.html"}]}</script>
 </head>
 <body>
@@ -95,7 +95,7 @@ find ~/.claude/projects -name '*.jsonl' -mtime +30 -exec du -ch {} + | tail -1
 find ~/.claude/projects -name '*.jsonl' -mtime +30 -delete</pre>
 <p><code>-mtime</code> 看的是最后一次写入，而不是开始时间，所以上周刚恢复过的会话，不管第一行是多久以前写的，都算上周的。如果设置了 <code>CLAUDE_CONFIG_DIR</code>，路径也跟着变。</p>
 
-<p>如果想整个项目一起删，而不是只删旧会话，<code>claude project purge</code>（Claude Code 2.1.126 及以后）会把该项目的所有会话记录连同它的记忆目录和文件编辑历史一起删掉；<code>--dry-run</code> 会先列出来。只删一次会话的情况见<a href="session-files-on-disk.html">会话文件怎么删</a>。</p>
+<p>如果想整个项目一起删，而不是只删旧会话，<code>claude purge &lt;path&gt;</code>（Claude Code 2.1.126 加入时叫 <code>claude project purge</code>，2.1.288 更名为 <code>claude purge</code>；不带参数会打开交互式选择）会把该项目的所有会话记录连同记忆目录、任务列表、调试日志、提示词历史行和文件编辑历史一起删掉；<code>--dry-run</code> 会先列出来。只删一次会话的情况见<a href="session-files-on-disk.html">会话文件怎么删</a>。</p>
 
 <h2>让 Claude Code 自己删</h2>
 <p>同样的清理也可以是一个设置。<code>~/.claude/settings.json</code> 里的 <code>cleanupPeriodDays</code> 是保留天数，不设就是 30，超过这个天数的会话记录会自动删除。</p>

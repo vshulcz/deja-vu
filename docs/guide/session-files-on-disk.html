@@ -5,7 +5,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>How to Delete Claude Code Sessions (CLI, VS Code) — deja-vu</title>
-<meta name="description" content="Delete a Claude Code session by removing its .jsonl in ~/.claude/projects, or run claude project purge (CLI and VS Code). /clear leaves transcripts on disk.">
+<meta name="description" content="Delete a Claude Code session by removing its .jsonl in ~/.claude/projects, or run claude purge (CLI and VS Code). /clear leaves transcripts on disk.">
 <link rel="canonical" href="https://vshulcz.github.io/deja-vu/guide/session-files-on-disk.html">
 <link rel="alternate" hreflang="zh-Hans" href="https://vshulcz.github.io/deja-vu/zh/guide/session-files-on-disk.html">
 <link rel="alternate" hreflang="ru" href="https://vshulcz.github.io/deja-vu/ru/guide/session-files-on-disk.html">
@@ -13,7 +13,7 @@
 <link rel="alternate" hreflang="x-default" href="https://vshulcz.github.io/deja-vu/guide/session-files-on-disk.html">
 <meta property="og:type" content="article">
 <meta property="og:title" content="How to Delete Claude Code Sessions (CLI, VS Code)">
-<meta property="og:description" content="Delete a Claude Code session by removing its .jsonl in ~/.claude/projects, or run claude project purge (CLI and VS Code). /clear leaves transcripts on disk.">
+<meta property="og:description" content="Delete a Claude Code session by removing its .jsonl in ~/.claude/projects, or run claude purge (CLI and VS Code). /clear leaves transcripts on disk.">
 <meta property="og:url" content="https://vshulcz.github.io/deja-vu/guide/session-files-on-disk.html">
 <meta property="og:image" content="https://vshulcz.github.io/deja-vu/assets/og.png">
 <meta name="twitter:card" content="summary_large_image">
@@ -30,15 +30,15 @@
 <meta property="og:image:height" content="640">
 <meta property="og:image:alt" content="deja-vu — searchable local memory for coding agents">
 <meta name="twitter:title" content="How to Delete Claude Code Sessions (CLI, VS Code)">
-<meta name="twitter:description" content="Delete a Claude Code session by removing its .jsonl in ~/.claude/projects, or run claude project purge (CLI and VS Code). /clear leaves transcripts on disk.">
+<meta name="twitter:description" content="Delete a Claude Code session by removing its .jsonl in ~/.claude/projects, or run claude purge (CLI and VS Code). /clear leaves transcripts on disk.">
 <meta name="twitter:image" content="https://vshulcz.github.io/deja-vu/assets/og.png">
 <meta name="twitter:image:alt" content="deja-vu — searchable local memory for coding agents">
 <link rel="apple-touch-icon" href="../assets/icon.svg">
 <link rel="sitemap" type="application/xml" href="https://vshulcz.github.io/deja-vu/sitemap.xml">
 <link rel="describedby" type="text/markdown" href="https://vshulcz.github.io/deja-vu/llms.txt">
-<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "How to Delete Claude Code Sessions (CLI, VS Code)", "description": "Delete a Claude Code session by removing its .jsonl in ~/.claude/projects, or run claude project purge (CLI and VS Code). /clear leaves transcripts on disk.", "url": "https://vshulcz.github.io/deja-vu/guide/session-files-on-disk.html", "inLanguage": "en", "author": {"@type": "Person", "name": "vshulcz"}, "publisher": {"@type": "Person", "name": "vshulcz"}, "mainEntityOfPage": {"@type": "WebPage", "@id": "https://vshulcz.github.io/deja-vu/guide/session-files-on-disk.html"}, "isPartOf": {"@type": "WebSite", "name": "deja-vu", "url": "https://vshulcz.github.io/deja-vu/"}, "datePublished": "2026-09-02", "dateModified": "2026-12-22"}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "How to Delete Claude Code Sessions (CLI, VS Code)", "description": "Delete a Claude Code session by removing its .jsonl in ~/.claude/projects, or run claude purge (CLI and VS Code). /clear leaves transcripts on disk.", "url": "https://vshulcz.github.io/deja-vu/guide/session-files-on-disk.html", "inLanguage": "en", "author": {"@type": "Person", "name": "vshulcz"}, "publisher": {"@type": "Person", "name": "vshulcz"}, "mainEntityOfPage": {"@type": "WebPage", "@id": "https://vshulcz.github.io/deja-vu/guide/session-files-on-disk.html"}, "isPartOf": {"@type": "WebSite", "name": "deja-vu", "url": "https://vshulcz.github.io/deja-vu/"}, "datePublished": "2026-09-02", "dateModified": "2026-12-28"}</script>
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "deja-vu", "item": "https://vshulcz.github.io/deja-vu/"}, {"@type": "ListItem", "position": 2, "name": "Delete Claude Code sessions", "item": "https://vshulcz.github.io/deja-vu/guide/session-files-on-disk.html"}]}</script>
-<script type="application/ld+json">{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "How do I delete a single Claude Code session?", "acceptedAnswer": {"@type": "Answer", "text": "Claude Code has no built-in command to delete one interactive transcript. Find the file under ~/.claude/projects/<project-slug>/ (the project path with slashes replaced by dashes) and delete its <session-id>.jsonl file, or run deja delete <session-id>. It disappears from claude --resume immediately."}}, {"@type": "Question", "name": "How do I delete Claude Code sessions for a project or in VS Code?", "acceptedAnswer": {"@type": "Answer", "text": "Run claude project purge --dry-run to preview, then claude project purge (or --all for every project). The Claude Code VS Code extension stores its conversations in the same ~/.claude/projects/<workspace-slug>/*.jsonl files, so deleting a file or running claude project purge removes it from VS Code's past conversations list too."}}, {"@type": "Question", "name": "Does /clear delete Claude Code sessions, and is there an archive?", "acceptedAnswer": {"@type": "Answer", "text": "No. /clear starts a fresh context and leaves the previous .jsonl transcript on disk. Claude Code CLI has no archive or trash folder: sessions older than cleanupPeriodDays (30 days by default) are permanently deleted from ~/.claude/projects."}}]}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "How do I delete a single Claude Code session?", "acceptedAnswer": {"@type": "Answer", "text": "Claude Code has no built-in command to delete one interactive transcript. Find the file under ~/.claude/projects/<project-slug>/ (the project path with slashes replaced by dashes) and delete its <session-id>.jsonl file, or run deja delete <session-id>. It disappears from claude --resume immediately."}}, {"@type": "Question", "name": "How do I delete Claude Code sessions for a project or in VS Code?", "acceptedAnswer": {"@type": "Answer", "text": "Run claude purge . --dry-run to preview, then claude purge . (bare claude purge opens an interactive picker; --all covers every project). Older builds used claude project purge. The Claude Code VS Code extension stores its conversations in the same ~/.claude/projects/<workspace-slug>/*.jsonl files, so deleting a file or running claude purge . removes it from VS Code's past conversations list too."}}, {"@type": "Question", "name": "Does /clear delete Claude Code sessions, and is there an archive?", "acceptedAnswer": {"@type": "Answer", "text": "No. /clear starts a fresh context and leaves the previous .jsonl transcript on disk. Claude Code CLI has no archive or trash folder: sessions older than cleanupPeriodDays (30 days by default) are permanently deleted from ~/.claude/projects."}}]}</script>
 </head>
 <body>
 <div class="glow"></div>
@@ -205,24 +205,25 @@
 <article>
 
 <h1>How to delete Claude Code sessions, and what you lose</h1>
-<p class="pagelede">single-chat cleanup vs <code>claude project purge</code> (CLI &amp; VS Code), why <code>/clear</code> leaves files behind, and how to keep deleted chats searchable<span class="mins" data-mins></span></p>
+<p class="pagelede">single-chat cleanup vs <code>claude purge</code> (CLI &amp; VS Code), why <code>/clear</code> leaves files behind, and how to keep deleted chats searchable<span class="mins" data-mins></span></p>
 
 <p>Every session your agent runs is written to disk as it happens. Claude Code puts JSONL under <code>~/.claude/projects</code>, one directory per project and one file per session; Codex writes <code>~/.codex/sessions/**/rollout-*.jsonl</code> (<a href="delete-codex-sessions.html">deleting those</a>); Cursor keeps chats in a SQLite database (<a href="delete-cursor-chat-history.html">deleting those</a>). <a href="where-sessions-are-stored.html">Where each agent writes</a> has the rest.</p>
 <p>Nobody tells you these files exist until they are large — 875 of them and 1.6 GB on the laptop measured below, one file of which was 586 MB.</p>
 
-<div class="save-first"><b>Before you run <code>rm</code> or <code>claude project purge</code>:</b> run <code>deja doctor</code> first to see session sizes and 30-day retention risk, and index <code>~/.claude/projects</code> with <a href="https://github.com/vshulcz/deja-vu">deja-vu</a> (local, ~10 seconds, credentials stripped) before removing files. Use <code>D</code> in the TUI or <code>deja delete &lt;id&gt;</code> for safer single-session deletion; deleted sessions stay searchable and <code>deja resume &lt;id&gt; --write-back</code> puts one back on disk later.<div class="save-actions"><div class="save-cmd"><span class="p">$</span><code>npx @vshulcz/deja-vu doctor</code><button type="button">copy</button></div><div class="save-cmd"><span class="p">$</span><code>npx @vshulcz/deja-vu install --auto</code><button type="button">copy</button></div><a class="save-btn" href="https://github.com/vshulcz/deja-vu">★ Star on GitHub</a><a class="save-demo" href="getting-started.html">Other ways to install &rarr;</a></div></div>
+<div class="save-first"><b>Before you run <code>rm</code> or <code>claude purge</code>:</b> run <code>deja doctor</code> first to see session sizes and 30-day retention risk, and index <code>~/.claude/projects</code> with <a href="https://github.com/vshulcz/deja-vu">deja-vu</a> (local, ~10 seconds, credentials stripped) before removing files. Use <code>D</code> in the TUI or <code>deja delete &lt;id&gt;</code> for safer single-session deletion; deleted sessions stay searchable and <code>deja resume &lt;id&gt; --write-back</code> puts one back on disk later.<div class="save-actions"><div class="save-cmd"><span class="p">$</span><code>npx @vshulcz/deja-vu doctor</code><button type="button">copy</button></div><div class="save-cmd"><span class="p">$</span><code>npx @vshulcz/deja-vu install --auto</code><button type="button">copy</button></div><a class="save-btn" href="https://github.com/vshulcz/deja-vu">★ Star on GitHub</a><a class="save-demo" href="getting-started.html">Other ways to install &rarr;</a></div></div>
 
 <h2 id="how-to-delete-claude-code-sessions">How to delete Claude Code sessions</h2>
-<p>From the terminal, a whole project goes with one command: <code>claude project purge</code>, in Claude Code since 2.1.126. It deletes the project's transcripts, and with them its <code>memory/</code> directory, the file-edit history of each session, and the project's entry in <code>~/.claude.json</code> (trust, prompt history, MCP servers). Run it with <code>--dry-run</code> first; it prints exactly that list.</p>
+<p>From the terminal, a whole project goes with one command: <code>claude purge</code> (originally added in Claude Code 2.1.126 as <code>claude project purge</code> and renamed in 2.1.288; the old name still works as an alias with a notice). Bare <code>claude purge</code> opens an interactive picker; pass a path such as <code>claude purge .</code> to target one project, or <code>--all</code> for every project. It deletes the project's transcripts, task lists, debug logs, <code>memory/</code> directory, file-edit history, prompt history lines, and the project's entry in <code>~/.claude.json</code>. Run it with <code>--dry-run</code> first; it prints exactly what would be deleted.</p>
 <p>A single session has no command. It is a file, and deleting the file is the whole operation. The directory name is the project path with slashes turned into dashes, the file name is the session id. (<code>claude rm &lt;id&gt;</code> is for background sessions started with <code>claude --bg</code>, not for these.)</p>
 <p>Or pick it from a list. In <a href="https://github.com/vshulcz/deja-vu">deja</a>'s terminal UI, <code>D</code> on a session erases it from Claude Code, or from Codex, Cursor CLI, Gemini CLI, Qwen Code, Copilot CLI and the other agents whose sessions are files of their own, and drops deja's copy with it. It asks first and there is no undo. <code>deja delete &lt;id&gt;</code> does the same from a script; <code>--dry-run</code> lists the files it would remove. A session that is still running is refused.</p>
 <p><code>/clear</code> does not delete anything either. It starts a new conversation with an empty context; the one before it stays on disk as its own <code>.jsonl</code>.</p>
 <pre># every session of this project, and the state that goes with it
-claude project purge --dry-run      # see what would be deleted
-claude project purge
+claude purge . --dry-run            # see what would be deleted
+claude purge .
 
-# every project
-claude project purge --all
+# interactive picker, or every project
+claude purge
+claude purge --all
 
 # one session: see what is there, newest first, then remove the file
 ls -t ~/.claude/projects/-Users-you-project/*.jsonl
@@ -264,14 +265,14 @@ find ~/.claude/projects -name '*.jsonl' -size +50M</pre>
 <p>The sweep is Claude Code's own, not a cron job, and it pauses whenever the client cannot safely determine the retention period — which is why the machine measured above, on the default setting, still holds 69 files older than 31 days. Do not read that as safety. The documented behaviour is deletion after 30 days, and the day the sweep runs is the day the June session goes.</p>
 
 <h2 id="are-old-sessions-archived-anywhere">How to delete archived sessions in Claude Code (and whether an archive exists)</h2>
-<p>Not for the terminal sessions under <code>~/.claude/projects</code>. Unlike Codex (which moves hidden sessions into <code>~/.codex/archived_sessions</code>), Claude Code CLI has no archive folder, no trash and no recycle bin on disk: a session that has left <code>claude --resume</code> was swept by <code>cleanupPeriodDays</code> and its <code>.jsonl</code> file is already deleted. If you meant cloud or desktop sessions archived in the Claude Desktop sidebar, those live in your Anthropic account rather than <code>~/.claude/projects</code> and are deleted from the app's Archived list; if you meant old local sessions still sitting on disk, delete them with <code>rm ~/.claude/projects/&lt;project&gt;/&lt;session-id&gt;.jsonl</code>, <code>claude project purge</code>, or <code>deja delete &lt;id&gt;</code>.</p>
+<p>Not for the terminal sessions under <code>~/.claude/projects</code>. Unlike Codex (which moves hidden sessions into <code>~/.codex/archived_sessions</code>), Claude Code CLI has no archive folder, no trash and no recycle bin on disk: a session that has left <code>claude --resume</code> was swept by <code>cleanupPeriodDays</code> and its <code>.jsonl</code> file is already deleted. If you meant cloud or desktop sessions archived in the Claude Desktop sidebar, those live in your Anthropic account rather than <code>~/.claude/projects</code> and are deleted from the app's Archived list; if you meant old local sessions still sitting on disk, delete them with <code>rm ~/.claude/projects/&lt;project&gt;/&lt;session-id&gt;.jsonl</code>, <code>claude purge .</code>, or <code>deja delete &lt;id&gt;</code>.</p>
 <p>Two things are worth checking before you accept that a swept session is gone. A Time Machine or Backblaze snapshot from before the sweep still holds the JSONL file, and restoring it puts the session back in <code>--resume</code>. And an index built while the file existed still answers from it: that is the one copy that survives the sweep by design.</p>
 
 <h2 id="the-same-question-in-vs-code">How to delete a Claude Code session in VS Code</h2>
-<p>The Claude Code extension for VS Code runs the same Claude Code underneath and writes the same files: its conversations are the JSONL under <code>~/.claude/projects</code>, in the directory named after the workspace folder. Everything above applies unchanged, <code>claude project purge</code> included, and a deleted file leaves the extension's list of past conversations the same way it leaves <code>--resume</code>.</p>
+<p>The Claude Code extension for VS Code runs the same Claude Code underneath and writes the same files: its conversations are the JSONL under <code>~/.claude/projects</code>, in the directory named after the workspace folder. Everything above applies unchanged, <code>claude purge</code> included, and a deleted file leaves the extension's list of past conversations the same way it leaves <code>--resume</code>.</p>
 <pre># from the workspace root in VS Code's integrated terminal
-claude project purge --dry-run
-claude project purge
+claude purge . --dry-run
+claude purge .
 
 # or remove one session from that workspace's folder
 ls -t ~/.claude/projects/-Users-you-my-workspace/*.jsonl
@@ -290,7 +291,7 @@ rm ~/.claude/projects/-Users-you-my-workspace/&lt;session-id&gt;.jsonl</pre>
 find ~/.claude/projects -name '*.jsonl' -size +100M -ls
 
 # a project you will never open again
-claude project purge ~/code/old-project</pre>
+claude purge ~/code/old-project</pre>
 <p>Deleting by age is the tempting one and the one to avoid: old sessions are exactly the ones you no longer remember, so they are worth the most per byte. If you do want it, <a href="delete-old-claude-sessions.html">deleting old Claude Code sessions</a> has the <code>find -mtime</code> line and what it frees.</p>
 
 <h2 id="backing-them-up">Backing them up</h2>
