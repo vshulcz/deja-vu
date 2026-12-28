@@ -74,7 +74,7 @@ func mcpShowTool(dir string, raw json.RawMessage, served *int) (string, error) {
 	}
 	pol := policy.Load()
 	if !found || s.ID != a.Session || s.Harness != a.Harness || sources.HarnessExcluded(s.Harness) ||
-		pol.Ignored(s.Path, s.Project) || !policyAllowsProject(pol, policy.ActivationMCP, s.Project) {
+		sources.ExcludedProject(s.Project) || pol.Ignored(s.Path, s.Project) || !policyAllowsProject(pol, policy.ActivationMCP, s.Project) {
 		return "", argErrorf("session unavailable for show")
 	}
 	if allowed := allowedProjectsForQuery(dir, a.Harness, a.Project); len(allowed) > 0 && !projectInAny(s.Project, allowed) {
