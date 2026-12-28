@@ -455,3 +455,60 @@ func TestStatsRunCacheBranchesPruningAndSyncTip(t *testing.T) {
 		t.Fatalf("loadStatsCached corrupt err = %v, want IsCorrupt", err)
 	}
 }
+
+func TestStatsCacheSurvivesFullRebuildSwapAndOrdShift(t *testing.T) {
+	hermeticEnv(t)
+	root := filepath.Join(t.TempDir(), "claude")
+	t.Setenv("DEJA_CLAUDE_ROOT", root)
+	t.Setenv("DEJA_POLICY_FILE", filepath.Join(t.TempDir(), "policy.json"))
+
+	repoA := filepath.Join(root, "-Users-alex-repo-a")
+	now := time.Now().UTC()
+	writeStatsClaudeSession(t, repoA, "s-1", "/Users/alex/repo-a", now.Add(-6*time.Hour),
+		"check worker queue retry logic", "capped retries at 3", "")
+	writeStatsClaudeSession(t, repoA, "s-2", "/Users/alex/repo-a", now.Add(-4*time.Hour),
+		"check pool timeout settings", "bumped timeout to 5s", "")
+	writeStatsClaudeSession(t, repoA, "s-3", "/Users/alex/repo-a", now.Add(-2*time.Hour),
+		"check graceful shutdown path", "drained in-flight jobs", "")
+
+	dir := index.DefaultDir()
+	if err := index.Ensure(dir, "", true, nil); err != nil {
+		t.Fatalf("initial index.Ensure: %v", err)
+	}
+	if _, _, err := loadStatsCached(dir); err != nil {
+		t.Fatalf("initial loadStatsCached: %v", err)
+	}
+
+	writeStatsClaudeSession(t, repoA, "s-0", "/Users/alex/repo-a", now.Add(-10*time.Hour),
+		"seed initial repo scaffold", "created module layout", "")
+	if err := index.Ensure(dir, "", true, nil); err != nil {
+		t.Fatalf("rebuild index.Ensure: %v", err)
+	}
+
+	var disk statsCacheFileData
+	if err := index.ReadSidecarGob(dir, statsCacheFile, &disk); err != nil {
+		t.Fatalf("stats-cache.gob missing after full rebuild swap: %v", err)
+	}
+	sm, err := index.ReadStatsManifest(dir)
+	if err != nil {
+		t.Fatalf("ReadStatsManifest: %v", err)
+	}
+	if disk.Entries["claude:s-1"].Stamp != sm.Stamps["claude:s-1"] {
+		t.Fatalf("stamp changed across Ord shift:\ngot  %+v\nwant %+v", disk.Entries["claude:s-1"].Stamp, sm.Stamps["claude:s-1"])
+	}
+
+	summaries, _, err := loadStatsCached(dir)
+	if err != nil {
+		t.Fatalf("post-swap loadStatsCached: %v", err)
+	}
+	if len(summaries) != 4 {
+		t.Fatalf("len(summaries) = %d, want 4", len(summaries))
+	}
+	var afterLoad statsCacheFileData
+	if err := index.ReadSidecarGob(dir, statsCacheFile, &afterLoad); err != nil {
+		t.Fatalf("ReadSidecarGob after load: %v", err)
+	}
+	if afterLoad.Generation != sm.Generation || afterLoad.IndexVersion != sm.IndexVersion {
+		t.Fatalf("afterLoad (gen=%q ver=%d), want (gen=%q ver=%d)", afterLoad.Generation, afterLoad.IndexVersion, sm.Generation, sm.IndexVersion)
+	}
+}
