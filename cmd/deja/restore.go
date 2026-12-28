@@ -138,10 +138,10 @@ func runRestore(dir string, args []string, stdout io.Writer) error {
 			// The flag was given and could not be honoured. Silence here read
 			// as a file written (#2417).
 			fmt.Fprintf(stdout, "\nnothing was written to %s — name the span you want:\ndeja restore %s --span 1 -o %s\n",
-				out, path, out)
+				out, pasteSafe(path), pasteSafe(out))
 			return nil
 		}
-		fmt.Fprintf(stdout, "\ndeja restore %s --span 1 -o recovered.txt\n", path)
+		fmt.Fprintf(stdout, "\ndeja restore %s --span 1 -o recovered.txt\n", pasteSafe(path))
 		return nil
 	}
 	if want > len(spans) {
