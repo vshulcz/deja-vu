@@ -16,6 +16,7 @@ import (
 	"github.com/vshulcz/deja-vu/internal/hookengine"
 	"github.com/vshulcz/deja-vu/internal/index"
 	"github.com/vshulcz/deja-vu/internal/jsonout"
+	"github.com/vshulcz/deja-vu/internal/redact"
 	"github.com/vshulcz/deja-vu/internal/search"
 	"github.com/vshulcz/deja-vu/internal/sources"
 )
@@ -140,6 +141,37 @@ func parseRuleCandidateIndex(arg string) (int, error) {
 	return n, nil
 }
 
+func rulesPromoteWriteProject(project, candProject string) string {
+	cwdProject := ""
+	if cwd := howCwd(); cwd != "" {
+		cwdProject = sources.ClaudeProjectName(cwd)
+	}
+	return firstNonEmpty(strings.TrimSpace(project), strings.TrimSpace(candProject), cwdProject)
+}
+
+func validateRulesPromoteAccess(dir, target, project string) error {
+	if target != "" {
+		if err := validatePromoteTarget(target); err != nil {
+			return err
+		}
+	}
+	return checkCLIAccess(dir, "read", project)
+}
+
+func enforceRulesPromoteAccess(dir, project, candProject string, dryRun bool) error {
+	if candProject != "" && candProject != project {
+		if err := checkCLIAccess(dir, "read", candProject); err != nil {
+			return err
+		}
+	}
+	if !dryRun {
+		if err := checkCLIAccess(dir, "write", rulesPromoteWriteProject(project, candProject)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 var rulesPromoteFlags = []string{"--project", "--target", "--text", "--since", "--dry-run", "--json"}
 
 func runRulesPromote(dir string, w io.Writer, args []string) error {
@@ -200,10 +232,8 @@ func runRulesPromote(dir string, w io.Writer, args []string) error {
 	if idx == 0 {
 		return errors.New("rules promote: missing candidate number — usage: `deja rules promote <#n> [--target name] [--dry-run]`")
 	}
-	if target != "" {
-		if err := validatePromoteTarget(target); err != nil {
-			return err
-		}
+	if err := validateRulesPromoteAccess(dir, target, project); err != nil {
+		return err
 	}
 	var scope []string
 	if project != "" {
@@ -226,6 +256,9 @@ func runRulesPromote(dir string, w io.Writer, args []string) error {
 	if cand == nil {
 		return fmt.Errorf("rules promote: candidate #%d not found", idx)
 	}
+	if aerr := enforceRulesPromoteAccess(dir, project, cand.Project, dryRun); aerr != nil {
+		return aerr
+	}
 	ruleText := textFlag
 	if ruleText == "" {
 		ruleText = cand.DraftRule
@@ -233,6 +266,7 @@ func runRulesPromote(dir string, w io.Writer, args []string) error {
 	if ruleText == "" {
 		ruleText, _ = normalizeRuleCorrectionDraft(firstNonEmpty(cand.fullCorrection, cand.Correction))
 	}
+	ruleText, _ = redact.Text(ruleText)
 	ruleText = search.SafeLine(strings.Join(strings.Fields(ruleText), " "))
 	if ruleText == "" {
 		return fmt.Errorf("rules promote: candidate #%d produced an empty rule — pass --text", idx)
