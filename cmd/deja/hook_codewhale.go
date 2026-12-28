@@ -90,13 +90,15 @@ func codewhaleMessageSubmit(dir string, stdin io.Reader, stdout io.Writer) error
 	}
 	if packet := codewhaleCompactionPacket(dir, in.SessionID, in.Workspace); packet != "" {
 		parts = append(parts, packet)
+		codewhaleRememberDigest(dir, in.SessionID)
 	}
 	if !codewhaleDigestSent(dir, in.SessionID) {
-		digest, sessions, raw, _, _, ids, projects := cachedHookDigestFor(dir, in.Workspace, "")
+		digest, sessions, raw, _, _, ids, projects := cachedHookDigestFor(dir, in.Workspace, in.SessionID)
+		digest = claimUnseenRadarFromDigest(dir, in.SessionID, digest)
 		if digest != "" {
 			digest = frameRecall(startLead(sessionStartLead) + digest)
 			markSessionDisclaimerShown(dir, in.SessionID, digest)
-			usage.RecordDigestPolicySessionsFrom(dir, usage.KindHook, digest, "", sessions, raw,
+			usage.RecordDigestPolicySessionsFrom(dir, usage.KindHook, digest, in.SessionID, sessions, raw,
 				policy.Load().Describe(policy.ActivationAuto), ids, projects)
 			parts = append(parts, digest)
 		}

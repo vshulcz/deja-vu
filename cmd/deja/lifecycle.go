@@ -454,19 +454,32 @@ func applyExperienceSupersession(dir, q string, hits []search.Hit) {
 	}
 	byProj := make(map[string][]index.ExperienceItem, len(projs))
 	for _, proj := range projs {
-		items, _, err := index.ProjectExperienceBounded(dir, []string{proj}, false, 4)
+		items, _, err := index.ProjectExperienceBounded(dir, []string{proj}, false, 12)
 		if err != nil {
 			continue
 		}
 		pk := strings.ToLower(proj)
 		for _, it := range items {
-			if it.Kind != index.ExperienceAbandoned || it.Updated.IsZero() {
+			if it.Kind != index.ExperienceAbandoned || it.Updated.IsZero() || isUnanchoredSingleSessionAbandoned(it) {
 				continue
 			}
 			if !strings.EqualFold(strings.TrimSpace(it.Project), proj) {
 				continue
 			}
-			if !experienceSubjectMatchesQuery(qLow, tokens, it.Subject) {
+			matched := experienceSubjectMatchesQuery(qLow, tokens, it.Subject)
+			if !matched && strings.TrimSpace(it.Replacement) != "" {
+				if experienceSubjectMatchesQuery(qLow, tokens, it.Replacement) {
+					matched = true
+				} else {
+					for _, h := range hits {
+						if strings.EqualFold(strings.TrimSpace(h.Session.Project), proj) && hitMentionsExperienceSubject(h, it.Subject) {
+							matched = true
+							break
+						}
+					}
+				}
+			}
+			if !matched {
 				continue
 			}
 			byProj[pk] = append(byProj[pk], it)

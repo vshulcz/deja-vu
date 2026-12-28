@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -85,6 +86,7 @@ func ExtractCompactionContext(s model.Session, opts ExtractOptions) model.Compac
 	}
 	c.Rules = ExtractStandingRules(s, nil)
 	c.Modified = extractModifiedFiles(tail, opts.MaxItems, opts.Workspace)
+	asyncRuns := resolveAsyncRunnerCommands(tail.Messages)
 	verdicts := runOutputVerdicts(tail.Messages, opts.OutputVerdict)
 	afterSwitch := commandRunsAfterRefSwitch(window, opts.Workspace)
 
@@ -126,10 +128,15 @@ func ExtractCompactionContext(s model.Session, opts ExtractOptions) model.Compac
 				}
 			}
 		case sources.RoleCommand:
-			if !isVerificationCommand(m.Text) {
+			effectiveCmd := m.Text
+			outcome := outcomeWithOutput(commandOutcome(m.Text), verdicts, m)
+			if ar, ok := asyncRuns[runKey(m)]; ok {
+				effectiveCmd = ar.innerCmd
+				outcome = ar.outcome
+			} else if !isVerificationCommand(m.Text) {
 				continue
 			}
-			command := contextCommand(m.Text)
+			command := contextCommand(effectiveCmd)
 			branch := strings.TrimSpace(m.Branch)
 			afterRef := branch == "" && afterSwitch[i]
 			if command == "" || hasTestRun(c.Tests, command, branch, afterRef) {
@@ -141,7 +148,7 @@ func ExtractCompactionContext(s model.Session, opts ExtractOptions) model.Compac
 			}
 			c.Tests = append(c.Tests, model.ContextTest{
 				Command:        command,
-				Outcome:        outcomeWithOutput(commandOutcome(m.Text), verdicts, m),
+				Outcome:        outcome,
 				Branch:         branch,
 				AfterRefSwitch: afterRef,
 				Provenance:     ref,
@@ -156,8 +163,8 @@ func ExtractCompactionContext(s model.Session, opts ExtractOptions) model.Compac
 	reverseTests(c.Tests)
 	reverseOpenItems(c.Gaps)
 	reverseOpenItems(c.Conflicts)
-	c.DeadEnds = extractDeadEnds(s, window, verdicts, min(opts.MaxItems, maxDeadEndItems))
-	c.Checkpoint = extractCheckpoint(s, tail.Messages, opts.Workspace, c.Modified, c.Gaps, c.Conflicts, verdicts, opts.MaxItems)
+	c.DeadEnds = extractDeadEnds(s, window, verdicts, asyncRuns, min(opts.MaxItems, maxDeadEndItems))
+	c.Checkpoint = extractCheckpoint(s, tail.Messages, opts.Workspace, c.Modified, c.Gaps, c.Conflicts, verdicts, asyncRuns, opts.MaxItems)
 	c = RedactCompactionContext(c)
 	rebuildSources(&c)
 	return boundCompactionContext(c)
@@ -622,7 +629,7 @@ func extractModifiedFiles(s model.Session, maxItems int, workspace string) []mod
 			continue
 		}
 		norm := normalizeModifiedFilePath(path, workspace)
-		if norm == "" || sources.IsAgentScratchPath(norm) || hasFact(rev, norm) {
+		if norm == "" || sources.IsAgentScratchPath(norm) || isExternalTempScratchPath(norm, workspace) || hasFact(rev, norm) {
 			continue
 		}
 		rev = append(rev, model.ContextFact{Text: norm, Provenance: contextRef(s, m)})
@@ -736,6 +743,25 @@ func stripDriveLetterPrefix(p string) string {
 	return p
 }
 
+func isExternalTempScratchPath(norm, workspace string) bool {
+	if workspace == "" || norm == "" {
+		return false
+	}
+	slash := strings.ReplaceAll(strings.TrimSpace(norm), "\\", "/")
+	stripped := stripDriveLetterPrefix(slash)
+	if !strings.HasPrefix(stripped, "/") && !filepath.IsAbs(norm) {
+		return false
+	}
+	low := strings.ToLower(stripped)
+	for _, prefix := range []string{"/tmp/", "/private/tmp/", "/var/folders/", "/private/var/folders/"} {
+		if strings.HasPrefix(low, prefix) {
+			return true
+		}
+	}
+	tmpDir := strings.ToLower(strings.TrimRight(filepath.ToSlash(os.TempDir()), "/"))
+	return tmpDir != "" && strings.HasPrefix(low, tmpDir+"/")
+}
+
 func isVerificationCommand(command string) bool {
 	return isVerificationCommandDepth(command, 0)
 }
@@ -759,7 +785,7 @@ func isVerificationCommandDepth(command string, depth int) bool {
 			return true
 		}
 		if (bin == "sh" || bin == "bash" || bin == "zsh") && len(words) >= 2 {
-			if depth < 1 {
+			if depth < 2 {
 				for i := 1; i < len(words)-1; i++ {
 					w := words[i]
 					if w == "--" {
@@ -1207,39 +1233,481 @@ const maxDeadEndItems = 4
 
 var deadEndRejectRE = regexp.MustCompile(`(?i)(?:^|[^\p{L}])(?:wrong|revert|reverted|rollback|discard|discarded|abort|aborted|dead end|don'?t use|do not use|stop using|skip that|drop that|rejected|отмени|откати|откатил|откатили|отброси|отказал|тупик|не надо|не так|не то|убери|не используй)(?:$|[^\p{L}])`)
 
-func extractDeadEnds(s model.Session, window []model.Message, verdicts map[string]string, maxItems int) []model.ContextFact {
-	if maxItems <= 0 {
-		return nil
+type asyncRunInfo struct {
+	innerCmd string
+	outcome  string
+}
+
+var (
+	asyncJobIDTokenRE     = regexp.MustCompile(`^[A-Za-z0-9_-]{6,64}$`)
+	asyncJobIDOutKVRE     = regexp.MustCompile(`(?i)\bJOB_ID=([A-Za-z0-9_-]{6,64})\b`)
+	asyncJobIDOutJSONRE   = regexp.MustCompile(`(?i)"job_id"\s*:\s*"([A-Za-z0-9_-]{6,64})"`)
+	asyncStatusRunningRE  = regexp.MustCompile(`(?i)"status"\s*:\s*"running"|\bSTATUS=running\b`)
+	asyncStatusExitedRE   = regexp.MustCompile(`(?i)"status"\s*:\s*"(?:exited|done|completed|failed)"`)
+	asyncExitCodeJSONRE   = regexp.MustCompile(`(?i)"exit_code"\s*:\s*(-?[0-9]+)`)
+	asyncExitCodeLineKVRE = regexp.MustCompile(`(?m)^EXIT_CODE=(-?[0-9]+)\b`)
+)
+
+func isPythonBin(tok string) bool {
+	base := strings.ToLower(pathBaseAnySlash(tok))
+	return base == "python" || base == "python3" || strings.HasPrefix(base, "python3.")
+}
+
+func stripLeadingShellSetup(s string) string {
+	s = strings.TrimSpace(s)
+	for s != "" {
+		clauses := splitTopLevelAnd(s)
+		if len(clauses) < 2 {
+			return s
+		}
+		head := strings.TrimSpace(clauses[0])
+		if strings.HasPrefix(head, "cd ") || strings.HasPrefix(head, "export ") {
+			s = strings.TrimSpace(strings.Join(clauses[1:], " && "))
+			continue
+		}
+		return s
 	}
-	passedCmd := map[string]bool{}
-	for _, m := range window {
+	return s
+}
+
+func splitTopLevelAnd(s string) []string {
+	var out []string
+	var cur strings.Builder
+	var quote byte
+	escaped := false
+	flush := func() {
+		if seg := strings.TrimSpace(cur.String()); seg != "" {
+			out = append(out, seg)
+		}
+		cur.Reset()
+	}
+	for i := 0; i < len(s); i++ {
+		ch := s[i]
+		if escaped {
+			cur.WriteByte(ch)
+			escaped = false
+			continue
+		}
+		if quote == '\'' {
+			cur.WriteByte(ch)
+			if ch == '\'' {
+				quote = 0
+			}
+			continue
+		}
+		if ch == '\\' {
+			cur.WriteByte(ch)
+			escaped = true
+			continue
+		}
+		if quote != 0 {
+			cur.WriteByte(ch)
+			if ch == quote {
+				quote = 0
+			}
+			continue
+		}
+		if ch == '\'' || ch == '"' || ch == '`' {
+			quote = ch
+			cur.WriteByte(ch)
+			continue
+		}
+		if ch == '&' && i+1 < len(s) && s[i+1] == '&' {
+			flush()
+			i++
+			continue
+		}
+		cur.WriteByte(ch)
+	}
+	flush()
+	return out
+}
+
+func splitUnquotedDashDash(s string) (prefix, rest string, ok bool) {
+	var quote byte
+	escaped := false
+	for i := 0; i < len(s); i++ {
+		ch := s[i]
+		if escaped {
+			escaped = false
+			continue
+		}
+		if quote == '\'' {
+			if ch == '\'' {
+				quote = 0
+			}
+			continue
+		}
+		if ch == '\\' {
+			escaped = true
+			continue
+		}
+		if quote != 0 {
+			if ch == quote {
+				quote = 0
+			}
+			continue
+		}
+		if ch == '\'' || ch == '"' || ch == '`' {
+			quote = ch
+			continue
+		}
+		if ch == '-' && i+1 < len(s) && s[i+1] == '-' {
+			leftSpace := i > 0 && (s[i-1] == ' ' || s[i-1] == '\t')
+			rightSpace := i+2 < len(s) && (s[i+2] == ' ' || s[i+2] == '\t')
+			if leftSpace && rightSpace {
+				return strings.TrimSpace(s[:i]), strings.TrimSpace(s[i+2:]), true
+			}
+		}
+	}
+	return "", "", false
+}
+
+func unwrapAsyncRunnerSpawn(cmd string) (string, bool) {
+	s := stripLeadingShellSetup(stripVerificationPromptAndExit(cmd))
+	prefix, inner, ok := splitUnquotedDashDash(s)
+	if !ok || inner == "" {
+		return "", false
+	}
+	words := stripShellWrappers(tokenizeShellSegment(prefix))
+	if len(words) < 2 {
+		return "", false
+	}
+	idx := 0
+	if isPythonBin(words[idx]) {
+		idx++
+	}
+	if idx+1 >= len(words) || !strings.HasSuffix(strings.ToLower(words[idx]), ".py") || words[idx+1] != "run" {
+		return "", false
+	}
+	if !isVerificationCommand(inner) {
+		return "", false
+	}
+	return inner, true
+}
+
+func parseAsyncRunnerWaitCmd(cmd string) (string, bool) {
+	s := stripLeadingShellSetup(stripVerificationPromptAndExit(cmd))
+	words := stripShellWrappers(tokenizeShellSegment(s))
+	if len(words) < 3 {
+		return "", false
+	}
+	idx := 0
+	if isPythonBin(words[idx]) {
+		idx++
+	}
+	if idx+2 >= len(words) || !strings.HasSuffix(strings.ToLower(words[idx]), ".py") {
+		return "", false
+	}
+	sub := words[idx+1]
+	if sub != "wait" && sub != "status" {
+		return "", false
+	}
+	for _, tok := range words[idx+2:] {
+		if strings.HasPrefix(tok, "-") {
+			continue
+		}
+		if asyncJobIDTokenRE.MatchString(tok) {
+			return tok, true
+		}
+	}
+	return "", false
+}
+
+func extractAsyncJobIDFromOutput(text string) string {
+	if m := asyncJobIDOutJSONRE.FindStringSubmatch(text); len(m) == 2 {
+		return m[1]
+	}
+	if m := asyncJobIDOutKVRE.FindStringSubmatch(text); len(m) == 2 {
+		return m[1]
+	}
+	return ""
+}
+
+func extractAsyncExitVerdictFromOutput(text string) string {
+	hasRunning := asyncStatusRunningRE.MatchString(text)
+	hasExited := asyncStatusExitedRE.MatchString(text)
+	if hasRunning && !hasExited {
+		return ""
+	}
+	var codeStr string
+	if m := asyncExitCodeJSONRE.FindStringSubmatch(text); len(m) == 2 {
+		codeStr = m[1]
+	} else if m := asyncExitCodeLineKVRE.FindStringSubmatch(text); len(m) == 2 {
+		codeStr = m[1]
+	} else {
+		return ""
+	}
+	code, err := strconv.Atoi(codeStr)
+	if err != nil {
+		return ""
+	}
+	if code == 0 {
+		return "passed"
+	}
+	return "failed"
+}
+
+func resolveAsyncRunnerCommands(messages []model.Message) map[string]asyncRunInfo {
+	out := map[string]asyncRunInfo{}
+	byJobID := map[string][]string{}
+	for i, m := range messages {
 		if m.Role != sources.RoleCommand {
 			continue
 		}
-		if outcomeWithOutput(commandOutcome(m.Text), verdicts, m) == "passed" {
-			passedCmd[normalizedContextText(rawCommandText(m.Text))] = true
+		inner, ok := unwrapAsyncRunnerSpawn(m.Text)
+		if !ok {
+			continue
+		}
+		outcome := "recorded"
+		if commandOutcome(m.Text) == "failed" {
+			outcome = "failed"
+		}
+		jobID := ""
+		for j := i + 1; j < len(messages) && messages[j].Role == sources.RoleToolOutput; j++ {
+			if jobID == "" {
+				jobID = extractAsyncJobIDFromOutput(messages[j].Text)
+			}
+			if outcome != "failed" {
+				if v := extractAsyncExitVerdictFromOutput(messages[j].Text); v != "" {
+					outcome = v
+				}
+			}
+		}
+		rk := runKey(m)
+		out[rk] = asyncRunInfo{innerCmd: inner, outcome: outcome}
+		if jobID != "" {
+			byJobID[jobID] = append(byJobID[jobID], rk)
 		}
 	}
+	if len(byJobID) == 0 {
+		return out
+	}
+	for i, m := range messages {
+		if m.Role != sources.RoleCommand {
+			continue
+		}
+		jobID, ok := parseAsyncRunnerWaitCmd(m.Text)
+		if !ok {
+			continue
+		}
+		rks := byJobID[jobID]
+		if len(rks) == 0 {
+			continue
+		}
+		verdict := ""
+		for j := i + 1; j < len(messages) && messages[j].Role == sources.RoleToolOutput; j++ {
+			if v := extractAsyncExitVerdictFromOutput(messages[j].Text); v != "" {
+				verdict = v
+			}
+		}
+		if verdict == "" {
+			continue
+		}
+		for _, rk := range rks {
+			info := out[rk]
+			info.outcome = verdict
+			out[rk] = info
+		}
+	}
+	return out
+}
+
+func isSetupShellClause(clause string) bool {
+	low := strings.ToLower(strings.TrimSpace(clause))
+	return strings.HasPrefix(low, "cd ") ||
+		strings.HasPrefix(low, "export ") ||
+		strings.HasPrefix(low, "mkdir ") ||
+		strings.HasPrefix(low, "rm -f ") ||
+		strings.HasPrefix(low, "rm -rf ")
+}
+
+func actionableAndClauses(rawCmd string) []string {
+	parts := splitTopLevelAnd(rawCmd)
+	var out []string
+	for _, p := range parts {
+		if isSetupShellClause(p) {
+			continue
+		}
+		if norm := normalizedContextText(p); norm != "" {
+			out = append(out, norm)
+		}
+	}
+	return out
+}
+
+func parseGoTestArgs(normClause string) (hasRun bool, pkgs []string, ok bool) {
+	words := stripShellWrappers(tokenizeShellSegment(normClause))
+	if len(words) < 2 || strings.ToLower(pathBaseAnySlash(words[0])) != "go" || words[1] != "test" {
+		return false, nil, false
+	}
+	valueFlags := map[string]bool{
+		"-run": true, "-skip": true, "-timeout": true, "-count": true,
+		"-parallel": true, "-cpu": true, "-bench": true, "-benchtime": true,
+		"-fuzz": true, "-fuzztime": true, "-coverpkg": true, "-coverprofile": true,
+		"-covermode": true, "-tags": true, "-gcflags": true, "-ldflags": true,
+		"-mod": true, "-o": true, "-exec": true,
+	}
+	for i := 2; i < len(words); i++ {
+		w := words[i]
+		if w == "-args" {
+			break
+		}
+		if w == "|" {
+			break
+		}
+		if strings.HasPrefix(w, "-run=") {
+			hasRun = true
+			continue
+		}
+		if w == "-run" {
+			hasRun = true
+			i++
+			continue
+		}
+		if valueFlags[w] {
+			i++
+			continue
+		}
+		if strings.HasPrefix(w, "-") {
+			continue
+		}
+		pkgs = append(pkgs, w)
+	}
+	if len(pkgs) == 0 {
+		pkgs = []string{"."}
+	}
+	return hasRun, pkgs, true
+}
+
+func goTestPkgCovers(passedPkg, failedPkg string) bool {
+	if passedPkg == failedPkg {
+		return true
+	}
+	if passedPkg == "./..." {
+		return strings.HasPrefix(failedPkg, "./") || failedPkg == "."
+	}
+	if prefix, ok := strings.CutSuffix(passedPkg, "/..."); ok {
+		return failedPkg == prefix || strings.HasPrefix(failedPkg, prefix+"/")
+	}
+	return false
+}
+
+func goTestBroaderPassSupersedes(failedClause, passedClause string) bool {
+	fRun, fPkgs, fOK := parseGoTestArgs(failedClause)
+	pRun, pPkgs, pOK := parseGoTestArgs(passedClause)
+	if !fOK || !pOK || !fRun || pRun {
+		return false
+	}
+	for _, fp := range fPkgs {
+		covered := false
+		for _, pp := range pPkgs {
+			if goTestPkgCovers(pp, fp) {
+				covered = true
+				break
+			}
+		}
+		if !covered {
+			return false
+		}
+	}
+	return true
+}
+
+func extractDeadEnds(s model.Session, window []model.Message, verdicts map[string]string, asyncRuns map[string]asyncRunInfo, maxItems int) []model.ContextFact {
+	if maxItems <= 0 {
+		return nil
+	}
+	type passedEntry struct {
+		idx     int
+		norm    string
+		clauses []string
+	}
+	var passedEntries []passedEntry
+	for i, m := range window {
+		if m.Role != sources.RoleCommand {
+			continue
+		}
+		effectiveCmd := m.Text
+		outcome := outcomeWithOutput(commandOutcome(m.Text), verdicts, m)
+		if ar, ok := asyncRuns[runKey(m)]; ok {
+			effectiveCmd = ar.innerCmd
+			outcome = ar.outcome
+		}
+		if outcome == "passed" {
+			rawCmd := rawCommandText(effectiveCmd)
+			norm := normalizedContextText(rawCmd)
+			if norm != "" {
+				passedEntries = append(passedEntries, passedEntry{
+					idx:     i,
+					norm:    norm,
+					clauses: actionableAndClauses(rawCmd),
+				})
+			}
+		}
+	}
+	isResolvedLater := func(failIdx int, norm string, clauses []string) bool {
+		for _, p := range passedEntries {
+			if p.idx > failIdx && p.norm == norm {
+				return true
+			}
+		}
+		if len(clauses) == 0 {
+			return false
+		}
+		for _, fc := range clauses {
+			matched := false
+			for _, p := range passedEntries {
+				if p.idx <= failIdx {
+					continue
+				}
+				if p.norm == fc || goTestBroaderPassSupersedes(fc, p.norm) {
+					matched = true
+					break
+				}
+				for _, pc := range p.clauses {
+					if pc == fc || goTestBroaderPassSupersedes(fc, pc) {
+						matched = true
+						break
+					}
+				}
+				if matched {
+					break
+				}
+			}
+			if !matched {
+				return false
+			}
+		}
+		return true
+	}
 	var rev []model.ContextFact
-	for _, m := range slices.Backward(window) {
+	for i := len(window) - 1; i >= 0; i-- {
 		if len(rev) >= maxItems {
 			break
 		}
+		m := window[i]
 		ref := contextRef(s, m)
 		switch m.Role {
 		case sources.RoleCommand:
-			if outcomeWithOutput(commandOutcome(m.Text), verdicts, m) != "failed" {
+			effectiveCmd := m.Text
+			outcome := outcomeWithOutput(commandOutcome(m.Text), verdicts, m)
+			if ar, ok := asyncRuns[runKey(m)]; ok {
+				effectiveCmd = ar.innerCmd
+				outcome = ar.outcome
+			}
+			if outcome != "failed" {
 				continue
 			}
-			rawCmd := rawCommandText(m.Text)
+			rawCmd := rawCommandText(effectiveCmd)
 			if isReadOnlyOrPollingCommand(rawCmd) {
 				continue
 			}
 			norm := normalizedContextText(rawCmd)
-			if norm == "" || passedCmd[norm] {
+			if norm == "" || isResolvedLater(i, norm, actionableAndClauses(rawCmd)) {
 				continue
 			}
-			text := "Failed: " + contextCommand(m.Text)
+			text := "Failed: " + contextCommand(effectiveCmd)
 			if text == "Failed: " || hasFact(rev, text) {
 				continue
 			}
@@ -1304,6 +1772,9 @@ func isReadOnlyOrPollingCommand(cmd string) bool {
 	}
 	if len(fields) == 0 {
 		return false
+	}
+	if _, ok := parseAsyncRunnerWaitCmd(s); ok {
+		return true
 	}
 	switch fields[0] {
 	case "ps", "pgrep", "lsof", "ls", "cat", "head", "tail", "stat", "wc", "which", "sleep":
@@ -1557,7 +2028,7 @@ func scriptNeutralAnchors(text string) map[string]bool {
 
 // extractCheckpoint classifies modified files against verification command
 // positions and records open gaps/conflicts.
-func extractCheckpoint(s model.Session, messages []model.Message, workspace string, modified []model.ContextFact, gaps, conflicts []model.ContextOpenItem, verdicts map[string]string, maxItems int) []model.ContextCheckpoint {
+func extractCheckpoint(s model.Session, messages []model.Message, workspace string, modified []model.ContextFact, gaps, conflicts []model.ContextOpenItem, verdicts map[string]string, asyncRuns map[string]asyncRunInfo, maxItems int) []model.ContextCheckpoint {
 	if maxItems <= 0 {
 		maxItems = defaultContextItems
 	}
@@ -1603,22 +2074,30 @@ func extractCheckpoint(s model.Session, messages []model.Message, workspace stri
 				continue
 			}
 			norm := normalizeModifiedFilePath(path, workspace)
-			if norm != "" && !sources.IsAgentScratchPath(norm) {
+			if norm != "" && !sources.IsAgentScratchPath(norm) && !isExternalTempScratchPath(norm, workspace) {
 				lastEditIdx[norm] = i
 				lastEditRef[norm] = contextRef(s, m)
 			}
 		case sources.RoleCommand:
-			if msgEpoch[i] != finalEpoch || !isVerificationCommand(m.Text) {
+			if msgEpoch[i] != finalEpoch {
 				continue
 			}
-			switch outcomeWithOutput(commandOutcome(m.Text), verdicts, m) {
+			effectiveCmd := m.Text
+			outcome := outcomeWithOutput(commandOutcome(m.Text), verdicts, m)
+			if ar, ok := asyncRuns[runKey(m)]; ok {
+				effectiveCmd = ar.innerCmd
+				outcome = ar.outcome
+			} else if !isVerificationCommand(m.Text) {
+				continue
+			}
+			switch outcome {
 			case "passed":
 				lastPassIdx = i
-				lastPassCmd = contextCommand(m.Text)
+				lastPassCmd = contextCommand(effectiveCmd)
 				lastPassRef = contextRef(s, m)
 			case "failed":
 				lastFailIdx = i
-				lastFailCmd = contextCommand(m.Text)
+				lastFailCmd = contextCommand(effectiveCmd)
 			}
 		}
 	}
@@ -1685,6 +2164,75 @@ func extractCheckpoint(s model.Session, messages []model.Message, workspace stri
 		})
 	}
 	return out
+}
+
+// ReconcileCheckpointCommitted moves clean paths already committed in git HEAD
+// from an "in_flight" checkpoint entry into a "verified" entry.
+func ReconcileCheckpointCommitted(data *model.CompactionContext, committed map[string]bool) {
+	if data == nil || len(committed) == 0 {
+		return
+	}
+	inFlightIdx := -1
+	verifiedIdx := -1
+	for i, cp := range data.Checkpoint {
+		switch cp.Status {
+		case "in_flight":
+			if inFlightIdx < 0 {
+				inFlightIdx = i
+			}
+		case "verified":
+			if verifiedIdx < 0 {
+				verifiedIdx = i
+			}
+		}
+	}
+	if inFlightIdx < 0 {
+		return
+	}
+	cp := data.Checkpoint[inFlightIdx]
+	var stillInFlight, newlyCommitted []string
+	for _, part := range strings.Split(cp.Text, ", ") {
+		p := strings.TrimSpace(part)
+		if p == "" {
+			continue
+		}
+		if committed[p] {
+			newlyCommitted = append(newlyCommitted, p)
+		} else {
+			stillInFlight = append(stillInFlight, p)
+		}
+	}
+	if len(newlyCommitted) == 0 {
+		return
+	}
+	if verifiedIdx >= 0 {
+		existing := strings.Split(data.Checkpoint[verifiedIdx].Text, ", ")
+		seen := make(map[string]bool, len(existing)+len(newlyCommitted))
+		var merged []string
+		for _, part := range append(existing, newlyCommitted...) {
+			p := strings.TrimSpace(part)
+			if p == "" || seen[p] {
+				continue
+			}
+			seen[p] = true
+			merged = append(merged, p)
+		}
+		data.Checkpoint[verifiedIdx].Text = strings.Join(merged, ", ")
+	} else {
+		entry := model.ContextCheckpoint{
+			Status:     "verified",
+			Text:       strings.Join(newlyCommitted, ", "),
+			Evidence:   "committed in git HEAD",
+			Provenance: cp.Provenance,
+		}
+		data.Checkpoint = append([]model.ContextCheckpoint{entry}, data.Checkpoint...)
+		inFlightIdx++
+	}
+	if len(stillInFlight) == 0 {
+		data.Checkpoint = append(data.Checkpoint[:inFlightIdx], data.Checkpoint[inFlightIdx+1:]...)
+	} else {
+		data.Checkpoint[inFlightIdx].Text = strings.Join(stillInFlight, ", ")
+	}
 }
 
 // SyncCheckpointCarry appends unclosed carry items ("open", "recheck",

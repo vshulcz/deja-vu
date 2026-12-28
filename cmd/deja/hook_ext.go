@@ -447,7 +447,11 @@ func runHookExtTool(dir, host string, req hookengine.ExtRequest) hookengine.ExtR
 	}
 	output := strings.TrimSpace(out)
 	if output != "" {
-		output = frameRecall(output)
+		if sid := strings.TrimSpace(req.SessionID); sid != "" {
+			output = sealRecallForSession(dir, sid, output)
+		} else {
+			output = frameRecall(output)
+		}
 	}
 	if host == "dsh" || req.Neutralize {
 		output = hookengine.NeutralizeHostTemplates(output)

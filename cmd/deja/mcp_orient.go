@@ -790,11 +790,17 @@ func orientDigestBlock(dir, cwd string, projects []string, activation string, ex
 		}
 		fmt.Fprintf(&b, "- known trap here: %s\n", fx)
 	}
+	for _, fr := range orientProjectOpenFriction(dir, projects, fixes, activation, excludeIDs...) {
+		fmt.Fprintf(&b, "- recurring open friction here: %s\n", fr)
+	}
 	for i, corr := range corrections {
 		if i >= 2 {
 			break
 		}
 		fmt.Fprintf(&b, "- user correction here: %s\n", corr)
+	}
+	if nudge := orientRulePromotionNudge(dir, cwd, projects); nudge != "" {
+		fmt.Fprintf(&b, "- %s\n", nudge)
 	}
 	b.WriteString("Check a command still fits before running it.\n")
 	return b.String()
@@ -1141,6 +1147,45 @@ func orientFixes(dir string, projects []string, cwd, activation string, history 
 		out = append(out, line)
 		if history != nil {
 			history.Fixes = append(history.Fixes, orientItem{SessionID: history.Sessions[p.Key].ID, Text: line, When: p.When})
+		}
+	}
+	return out
+}
+
+func orientProjectOpenFriction(dir string, projects, fixes []string, activation string, excludeIDs ...string) []string {
+	if len(projects) == 0 {
+		return nil
+	}
+	pol := policy.Load()
+	walls := index.OpenFrictionWhere(dir, func(m index.SessionMeta) bool {
+		return !sessionKeyExcluded(m.ID, excludeIDs) &&
+			!sessionKeyExcluded(m.Key(), excludeIDs) &&
+			howProjectMatches(m.Project, projects) &&
+			metaVisible(pol, activation, m)
+	})
+	if len(walls) == 0 {
+		return nil
+	}
+	var out []string
+	for _, wall := range walls {
+		raw := strings.TrimSpace(search.SafeLine(wall.Text))
+		if raw == "" || orientSkipFixError(raw) {
+			continue
+		}
+		key := strings.ToLower(truncateToolLine(raw, 60))
+		covered := false
+		for _, fx := range fixes {
+			if strings.HasPrefix(strings.ToLower(fx), "`"+key) {
+				covered = true
+				break
+			}
+		}
+		if covered {
+			continue
+		}
+		out = append(out, fmt.Sprintf("`%s` · %s", truncateToolLine(raw, 80), pluralSessions(len(wall.Sessions))))
+		if len(out) >= 2 {
+			break
 		}
 	}
 	return out

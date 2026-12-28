@@ -213,9 +213,17 @@ _deja_completion() {
             ;;
         rules)
             if (( COMP_CWORD == 2 )); then
-                COMPREPLY=( $(compgen -W "sync status candidates" -- "$cur") )
+                COMPREPLY=( $(compgen -W "sync status candidates promote" -- "$cur") )
             elif [[ "$action" == "candidates" && "$prev" != "--limit" && "$prev" != "--since" && "$prev" != "--project" ]]; then
                 COMPREPLY=( $(compgen -W "--json --limit --since --project" -- "$cur") )
+            elif [[ "$action" == "promote" ]]; then
+                if [[ "$prev" == "--target" ]]; then
+                    COMPREPLY=( $(compgen -W "AGENTS.md CODING_STANDARDS.md CLAUDE.md rules team" -- "$cur") )
+                elif [[ "$prev" == "--project" || "$prev" == "--text" || "$prev" == "--since" ]]; then
+                    COMPREPLY=()
+                else
+                    COMPREPLY=( $(compgen -W "--target --project --text --since --dry-run --json" -- "$cur") )
+                fi
             else
                 COMPREPLY=()
             fi
@@ -512,9 +520,11 @@ _deja() {
       ;;
     rules)
       if (( CURRENT == 3 )); then
-        _values 'rules action' sync status candidates
+        _values 'rules action' sync status candidates promote
       elif [[ "$words[3]" == "candidates" ]]; then
         _arguments '--json[print JSON]' '--limit=[maximum candidates]:count:' '--since=[filter by age]:duration:' '--project=[filter by project]:project:'
+      elif [[ "$words[3]" == "promote" ]]; then
+        _arguments '--target=[destination target]:target:(AGENTS.md CODING_STANDARDS.md CLAUDE.md rules team)' '--project=[filter by project]:project:' '--text=[override rule line]:rule:' '--since=[filter by age]:duration:' '--dry-run[preview without writing]' '--json[print JSON]' '1:candidate index:'
       fi
       ;;
     resume)
@@ -760,11 +770,17 @@ complete -c deja -n '__fish_seen_subcommand_from remember' -l kind -x -a 'decisi
 complete -c deja -n '__fish_seen_subcommand_from remember' -l topic -r
 complete -c deja -n '__fish_seen_subcommand_from remember' -l body -r
 complete -c deja -n '__fish_seen_subcommand_from remember' -l team -r
-complete -c deja -n '__fish_seen_subcommand_from rules; and not __fish_seen_subcommand_from sync status candidates' -f -a 'sync status candidates'
+complete -c deja -n '__fish_seen_subcommand_from rules; and not __fish_seen_subcommand_from sync status candidates promote' -f -a 'sync status candidates promote'
 complete -c deja -n '__fish_seen_subcommand_from rules; and __fish_seen_subcommand_from candidates' -l json
 complete -c deja -n '__fish_seen_subcommand_from rules; and __fish_seen_subcommand_from candidates' -l limit -r
 complete -c deja -n '__fish_seen_subcommand_from rules; and __fish_seen_subcommand_from candidates' -l since -r
 complete -c deja -n '__fish_seen_subcommand_from rules; and __fish_seen_subcommand_from candidates' -l project -r
+complete -c deja -n '__fish_seen_subcommand_from rules; and __fish_seen_subcommand_from promote' -l target -x -a 'AGENTS.md CODING_STANDARDS.md CLAUDE.md rules team'
+complete -c deja -n '__fish_seen_subcommand_from rules; and __fish_seen_subcommand_from promote' -l project -r
+complete -c deja -n '__fish_seen_subcommand_from rules; and __fish_seen_subcommand_from promote' -l text -r
+complete -c deja -n '__fish_seen_subcommand_from rules; and __fish_seen_subcommand_from promote' -l since -r
+complete -c deja -n '__fish_seen_subcommand_from rules; and __fish_seen_subcommand_from promote' -l dry-run
+complete -c deja -n '__fish_seen_subcommand_from rules; and __fish_seen_subcommand_from promote' -l json
 complete -c deja -n '__fish_seen_subcommand_from resume' -l exec
 complete -c deja -n '__fish_seen_subcommand_from resume' -l write-back -d 'Write a deleted transcript back from the index'
 complete -c deja -n '__fish_seen_subcommand_from resume' -l app -d 'Open a Codex session in the ChatGPT app'
@@ -945,8 +961,11 @@ Register-ArgumentCompleter -Native -CommandName deja -ScriptBlock {
                 else { @('--project', '--tag', '--scope', '--kind', '--topic', '--body', '--team') }
             }
             'rules' {
-                if ($argumentPosition -eq 1) { @('sync', 'status', 'candidates') }
+                if ($argumentPosition -eq 1) { @('sync', 'status', 'candidates', 'promote') }
                 elseif ($action -eq 'candidates' -and $previous -notin @('--limit', '--since', '--project')) { @('--json', '--limit', '--since', '--project') }
+                elseif ($action -eq 'promote' -and $previous -eq '--target') { @('AGENTS.md', 'CODING_STANDARDS.md', 'CLAUDE.md', 'rules', 'team') }
+                elseif ($action -eq 'promote' -and $previous -in @('--project', '--text', '--since')) { @() }
+                elseif ($action -eq 'promote') { @('--target', '--project', '--text', '--since', '--dry-run', '--json') }
                 else { @() }
             }
             'resume' { @('--exec', '--write-back', '--app') }

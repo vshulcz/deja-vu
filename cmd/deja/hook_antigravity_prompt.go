@@ -112,7 +112,7 @@ func antigravityPlanBlock(dir string, steps []transcriptStep, convID, workspace 
 	if len(lines) == 0 {
 		return ""
 	}
-	framed := frameRecall(strings.Join(lines, "\n"))
+	framed := sealRecallForSession(dir, convID, strings.Join(lines, "\n"))
 	usage.RecordDigestInto(dir, usage.KindTool, framed, convID, len(lines), int64(len(plan)), nil)
 	return framed
 }

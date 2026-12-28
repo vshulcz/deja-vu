@@ -1,12 +1,14 @@
 package orient
 
 import (
+	"slices"
 	"sort"
 	"strings"
 	"time"
 
 	"github.com/vshulcz/deja-vu/internal/app"
 	"github.com/vshulcz/deja-vu/internal/index"
+	"github.com/vshulcz/deja-vu/internal/model"
 	"github.com/vshulcz/deja-vu/internal/policy"
 	"github.com/vshulcz/deja-vu/internal/search"
 	"github.com/vshulcz/deja-vu/internal/sources"
@@ -70,6 +72,7 @@ type History struct {
 	Sessions map[string]Session
 	Fixes    []Item
 	failures map[string]Item
+	scope    []string
 }
 
 // NewHistory collects visible sessions matching scope, activation, client
@@ -78,6 +81,7 @@ func NewHistory(dir string, scope []string, activation, client string, since tim
 	h := &History{
 		Sessions: map[string]Session{},
 		failures: map[string]Item{},
+		scope:    slices.Clone(scope),
 	}
 	if since > 0 {
 		h.Cutoff = time.Now().Add(-since)
@@ -148,41 +152,128 @@ func (h *History) Evidence(dir string, limit int) Evidence {
 	return out
 }
 
-func (h *History) friction(dir string, limit int) []Item {
-	counts := map[string]map[uint64]int{}
-	projects := map[string]bool{}
-	for _, m := range h.Metas {
-		if m.Project == "" || len(m.Hit) == 0 {
-			continue
-		}
-		if counts[m.Project] == nil {
-			counts[m.Project] = map[uint64]int{}
-		}
-		for _, hash := range m.Hit {
-			counts[m.Project][hash]++
-			if counts[m.Project][hash] == index.FrictionMinSessions {
-				projects[m.Project] = true
+func orientProjectLeaf(p string) string {
+	s := strings.TrimSpace(strings.ToLower(p))
+	for _, prefix := range []string{model.ImportedPrefix, model.RepoOriginPrefix} {
+		s = strings.TrimPrefix(s, prefix)
+	}
+	s = strings.ReplaceAll(s, "\\", "/")
+	s = strings.TrimRight(s, "/")
+	s = strings.TrimSuffix(s, ".git")
+	if i := strings.LastIndexByte(s, '/'); i >= 0 {
+		s = s[i+1:]
+	}
+	return strings.TrimSpace(s)
+}
+
+func orientScopedProjectGroup(recordProject string, scope []string) string {
+	proj := strings.TrimSpace(recordProject)
+	if proj == "" {
+		return ""
+	}
+	if len(scope) > 0 {
+		leaf := orientProjectLeaf(proj)
+		if leaf != "" {
+			for _, raw := range scope {
+				s := strings.ToLower(strings.TrimSpace(raw))
+				if s == "" {
+					continue
+				}
+				sLeaf := orientProjectLeaf(s)
+				if (sLeaf != "" && sLeaf == leaf) || (!strings.ContainsAny(s, `/\`) && strings.Contains(leaf, s)) {
+					return "leaf:" + leaf
+				}
 			}
 		}
 	}
+	return "proj:" + strings.ToLower(proj)
+}
+
+func (h *History) friction(dir string, limit int) []Item {
 	items := []Item{}
-	if len(projects) > 0 {
-		allowed := make(map[string]bool, len(h.Sessions))
-		for k := range h.Sessions {
-			allowed[k] = true
-		}
-		walls := index.OpenFrictionGroupedByProject(dir, counts, allowed, limit)
-		for _, wall := range walls {
-			n := counts[wall.Project][wall.Hash]
-			if n < index.FrictionMinSessions || h.Sessions[wall.Sessions[0].Key()].ID == "" {
+	if len(h.scope) > 0 {
+		groupSessions := map[string]map[string]bool{}
+		groupCounts := map[string]map[uint64]int{}
+		qualifying := map[string]bool{}
+		for _, m := range h.Metas {
+			if m.Project == "" || len(m.Hit) == 0 {
 				continue
 			}
-			items = append(items, Item{
-				SessionID: wall.Sessions[0].ID,
-				Text:      utf8cut.Bytes(search.SafeLine(wall.Text), 140),
-				When:      wall.Last,
-				Sessions:  n,
-			})
+			gk := orientScopedProjectGroup(m.Project, h.scope)
+			if gk == "" {
+				continue
+			}
+			if groupSessions[gk] == nil {
+				groupSessions[gk] = map[string]bool{}
+				groupCounts[gk] = map[uint64]int{}
+			}
+			groupSessions[gk][m.Key()] = true
+			for _, hash := range m.Hit {
+				groupCounts[gk][hash]++
+				if groupCounts[gk][hash] == index.FrictionMinSessions {
+					qualifying[gk] = true
+				}
+			}
+		}
+		if len(qualifying) > 0 {
+			qualifyingGroups := make([]string, 0, len(qualifying))
+			for gk := range qualifying {
+				qualifyingGroups = append(qualifyingGroups, gk)
+			}
+			sort.Strings(qualifyingGroups)
+			for _, gk := range qualifyingGroups {
+				allowed := groupSessions[gk]
+				walls := index.OpenFrictionWhere(dir, func(meta index.SessionMeta) bool {
+					return allowed[meta.Key()]
+				})
+				for _, wall := range walls {
+					if len(wall.Sessions) < index.FrictionMinSessions || !allowed[wall.Sessions[0].Key()] {
+						continue
+					}
+					items = append(items, Item{
+						SessionID: wall.Sessions[0].ID,
+						Text:      utf8cut.Bytes(search.SafeLine(wall.Text), 140),
+						When:      wall.Last,
+						Sessions:  len(wall.Sessions),
+					})
+				}
+			}
+		}
+	} else {
+		counts := map[string]map[uint64]int{}
+		projects := map[string]bool{}
+		for _, m := range h.Metas {
+			if m.Project == "" || len(m.Hit) == 0 {
+				continue
+			}
+			if counts[m.Project] == nil {
+				counts[m.Project] = map[uint64]int{}
+			}
+			for _, hash := range m.Hit {
+				counts[m.Project][hash]++
+				if counts[m.Project][hash] == index.FrictionMinSessions {
+					projects[m.Project] = true
+				}
+			}
+		}
+		if len(projects) > 0 {
+			allowed := make(map[string]bool, len(h.Sessions))
+			for k := range h.Sessions {
+				allowed[k] = true
+			}
+			walls := index.OpenFrictionGroupedByProject(dir, counts, allowed, limit)
+			for _, wall := range walls {
+				n := counts[wall.Project][wall.Hash]
+				if n < index.FrictionMinSessions || h.Sessions[wall.Sessions[0].Key()].ID == "" {
+					continue
+				}
+				items = append(items, Item{
+					SessionID: wall.Sessions[0].ID,
+					Text:      utf8cut.Bytes(search.SafeLine(wall.Text), 140),
+					When:      wall.Last,
+					Sessions:  n,
+				})
+			}
 		}
 	}
 	sort.Slice(items, func(i, j int) bool {

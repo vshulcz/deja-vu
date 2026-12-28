@@ -447,8 +447,8 @@ func BuildAutoRecall(ss []model.Session, o AutoRecallOptions) AutoRecallResult {
 		return candidates[i].Updated.After(candidates[j].Updated)
 	})
 
-	budget := 4096
-	maxSessions := 7
+	budget := 2600
+	maxSessions := 5
 	if mode == RecallSafe {
 		budget = 2048
 		maxSessions = 3

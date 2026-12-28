@@ -2365,3 +2365,136 @@ func TestStandingRulesProposalTargetAndPolarityPrecision(t *testing.T) {
 		}
 	})
 }
+
+func TestCompactionCheckpointClosureAndAsyncRunner(t *testing.T) {
+	t0 := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	ws := "/work/repo"
+
+	t.Run("external temp scratch path excluded while workspace relative survives", func(t *testing.T) {
+		tmpFile := filepath.Join(os.TempDir(), "pr_body.md")
+		s := model.Session{
+			ID:      "ext-tmp-1",
+			Harness: "claude",
+			Messages: []model.Message{
+				{Role: "user", Text: "Fix widget rendering", Time: t0},
+				{Role: sources.RoleEdit, Text: "/tmp/pr_body.md\n-a\n+b", Time: t0.Add(time.Minute)},
+				{Role: sources.RoleWrote, Text: tmpFile + "\nhello", Time: t0.Add(2 * time.Minute)},
+				{Role: sources.RoleEdit, Text: ws + "/pkg/widget.go\n-x\n+y", Time: t0.Add(3 * time.Minute)},
+			},
+		}
+		c := ExtractCompactionContext(s, ExtractOptions{Workspace: ws})
+		if len(c.Modified) != 1 || c.Modified[0].Text != "pkg/widget.go" {
+			t.Fatalf("Modified = %+v, want [pkg/widget.go]", c.Modified)
+		}
+		for _, cp := range c.Checkpoint {
+			if strings.Contains(cp.Text, "pr_body.md") {
+				t.Fatalf("checkpoint leaked temp scratch file: %+v", cp)
+			}
+		}
+	})
+
+	t.Run("two-level shell wrapper recognized", func(t *testing.T) {
+		cmd := `zsh -lc "CGO_ENABLED=0 sh -c 'go test ./pkg/...'"`
+		if !isVerificationCommand(cmd) {
+			t.Fatalf("expected nested shell wrapper command to be recognized: %s", cmd)
+		}
+	})
+
+	t.Run("generic async python runner correlates spawn with wait verdict", func(t *testing.T) {
+		// Running only: spawn exit 0 must stay recorded, never passed.
+		running := model.Session{
+			ID:      "async-running",
+			Harness: "claude",
+			Messages: []model.Message{
+				{Role: "user", Text: "Run pkg tests", Time: t0},
+				{Role: sources.RoleEdit, Text: ws + "/pkg/a.go\n-a\n+b", Time: t0.Add(time.Minute)},
+				{Role: sources.RoleCommand, Text: "python3 /tools/runner.py run --scope s1 -- go test ./pkg/... → exit 0", Time: t0.Add(2 * time.Minute)},
+				{Role: sources.RoleToolOutput, Text: `{"job_id":"job123456","status":"running","exit_code":null}`, Time: t0.Add(2*time.Minute + time.Second)},
+				{Role: sources.RoleCommand, Text: "python3 /tools/runner.py wait job123456 → exit 0", Time: t0.Add(3 * time.Minute)},
+				{Role: sources.RoleToolOutput, Text: `{"job_id":"job123456","status":"running","exit_code":null}`, Time: t0.Add(3*time.Minute + time.Second)},
+			},
+		}
+		cr := ExtractCompactionContext(running, ExtractOptions{Workspace: ws})
+		if len(cr.Tests) != 1 || cr.Tests[0].Command != "go test ./pkg/..." || cr.Tests[0].Outcome != "recorded" {
+			t.Fatalf("running async Tests = %+v, want go test ./pkg/... recorded", cr.Tests)
+		}
+
+		// Exited 0: resolves to passed and verifies edited file.
+		passed := model.Session{
+			ID:      "async-pass",
+			Harness: "claude",
+			Messages: []model.Message{
+				{Role: "user", Text: "Run pkg tests", Time: t0},
+				{Role: sources.RoleEdit, Text: ws + "/pkg/a.go\n-a\n+b", Time: t0.Add(time.Minute)},
+				{Role: sources.RoleCommand, Text: "python3 /tools/runner.py run --scope s1 -- go test -race ./pkg/... → exit 0", Time: t0.Add(2 * time.Minute)},
+				{Role: sources.RoleToolOutput, Text: "JOB_ID=jobabcdef\nSTATUS=running\n", Time: t0.Add(2*time.Minute + time.Second)},
+				{Role: sources.RoleCommand, Text: "python3 /tools/runner.py wait jobabcdef → exit 0", Time: t0.Add(3 * time.Minute)},
+				{Role: sources.RoleToolOutput, Text: "STATUS=exited\nEXIT_CODE=0\n", Time: t0.Add(3*time.Minute + time.Second)},
+			},
+		}
+		cp := ExtractCompactionContext(passed, ExtractOptions{Workspace: ws})
+		if len(cp.Tests) != 1 || cp.Tests[0].Command != "go test -race ./pkg/..." || cp.Tests[0].Outcome != "passed" {
+			t.Fatalf("passed async Tests = %+v, want passed", cp.Tests)
+		}
+		if len(cp.Checkpoint) == 0 || cp.Checkpoint[0].Status != "verified" || cp.Checkpoint[0].Text != "pkg/a.go" {
+			t.Fatalf("passed async Checkpoint = %+v, want verified pkg/a.go", cp.Checkpoint)
+		}
+
+		// Exited 1: resolves to failed and records inner command in DeadEnds; wait wrapper is ignored.
+		failed := model.Session{
+			ID:      "async-fail",
+			Harness: "claude",
+			Messages: []model.Message{
+				{Role: "user", Text: "Run pkg tests", Time: t0},
+				{Role: sources.RoleCommand, Text: "python3 /tools/runner.py run --scope s1 -- go test ./pkg/... → exit 0", Time: t0.Add(time.Minute)},
+				{Role: sources.RoleToolOutput, Text: `{"job_id":"jobfail99","status":"running","exit_code":null}`, Time: t0.Add(time.Minute + time.Second)},
+				{Role: sources.RoleCommand, Text: "python3 /tools/runner.py wait jobfail99 → exit 1", Time: t0.Add(2 * time.Minute)},
+				{Role: sources.RoleToolOutput, Text: `{"job_id":"jobfail99","status":"exited","exit_code":1}`, Time: t0.Add(2*time.Minute + time.Second)},
+			},
+		}
+		cf := ExtractCompactionContext(failed, ExtractOptions{Workspace: ws})
+		if len(cf.Tests) != 1 || cf.Tests[0].Outcome != "failed" {
+			t.Fatalf("failed async Tests = %+v, want failed", cf.Tests)
+		}
+		if len(cf.DeadEnds) != 1 || cf.DeadEnds[0].Text != "Failed: go test ./pkg/..." {
+			t.Fatalf("failed async DeadEnds = %+v, want [Failed: go test ./pkg/...]", cf.DeadEnds)
+		}
+	})
+
+	t.Run("compound AND and targeted go test dead ends resolve on later pass", func(t *testing.T) {
+		s := model.Session{
+			ID:      "dead-end-resolve",
+			Harness: "claude",
+			Messages: []model.Message{
+				{Role: "user", Text: "Verify package", Time: t0},
+				{Role: sources.RoleCommand, Text: "cd /work/repo && go vet ./pkg && go test ./pkg -run TestOne → exit 1", Time: t0.Add(time.Minute)},
+				{Role: sources.RoleCommand, Text: "go vet ./pkg → exit 0", Time: t0.Add(2 * time.Minute)},
+				{Role: sources.RoleCommand, Text: "go test -race ./pkg → exit 0", Time: t0.Add(3 * time.Minute)},
+				{Role: sources.RoleCommand, Text: "go test ./other → exit 1", Time: t0.Add(4 * time.Minute)},
+			},
+		}
+		c := ExtractCompactionContext(s, ExtractOptions{Workspace: ws})
+		if len(c.DeadEnds) != 1 || c.DeadEnds[0].Text != "Failed: go test ./other → exit 1" {
+			t.Fatalf("DeadEnds = %+v, want only Failed: go test ./other → exit 1", c.DeadEnds)
+		}
+	})
+
+	t.Run("ReconcileCheckpointCommitted moves clean committed files to verified", func(t *testing.T) {
+		data := model.CompactionContext{
+			Checkpoint: []model.ContextCheckpoint{
+				{Status: "in_flight", Text: "pkg/a.go, pkg/b.go", Evidence: "edited without passing verification yet"},
+			},
+		}
+		ReconcileCheckpointCommitted(&data, map[string]bool{"pkg/a.go": true})
+		if len(data.Checkpoint) != 2 || data.Checkpoint[0].Status != "verified" || data.Checkpoint[0].Text != "pkg/a.go" || data.Checkpoint[0].Evidence != "committed in git HEAD" {
+			t.Fatalf("partial reconcile Checkpoint = %+v", data.Checkpoint)
+		}
+		if data.Checkpoint[1].Status != "in_flight" || data.Checkpoint[1].Text != "pkg/b.go" {
+			t.Fatalf("partial reconcile remaining in_flight = %+v", data.Checkpoint[1])
+		}
+		ReconcileCheckpointCommitted(&data, map[string]bool{"pkg/b.go": true})
+		if len(data.Checkpoint) != 1 || data.Checkpoint[0].Status != "verified" || data.Checkpoint[0].Text != "pkg/a.go, pkg/b.go" {
+			t.Fatalf("full reconcile Checkpoint = %+v", data.Checkpoint)
+		}
+	})
+}

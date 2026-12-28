@@ -206,6 +206,37 @@ type snipCand struct {
 	// dump is tool output that is a JSON document or a listing: it holds
 	// the query's words as entries, not as anything said about them.
 	dump bool
+	// pivot marks an assistant turn that records a decision or switch away
+	// from an earlier choice.
+	pivot bool
+}
+
+var decisionPivotCues = []string{
+	"switching from ",
+	"switched from ",
+	"switched to ",
+	"replaced ",
+	"instead of ",
+	"decision:",
+	"decided to use ",
+	"we moved to ",
+	"перешли на ",
+	"заменили ",
+	"вместо ",
+	"решили использовать ",
+}
+
+func hasDecisionPivotCue(s string) bool {
+	if s == "" {
+		return false
+	}
+	low := strings.ToLower(s)
+	for _, cue := range decisionPivotCues {
+		if strings.Contains(low, cue) {
+			return true
+		}
+	}
+	return false
 }
 
 // scoredQuery is the query as the exact tier counts it, with the CJK-folded
@@ -442,8 +473,15 @@ func (sq scoredQuery) scanMessages(doc *bm25Document, s model.Session, o Options
 			// first three showed wherever a word happened to appear early
 			// rather than the passage that carries the answer.
 			w := tokenWindow(windowText, windowToks)
-			snipCands = append(snipCands, snipCand{text: text, weight: c, window: w, at: mi, when: m.Time,
-				dump: m.Role == roleToolOutput && isDataDump(text)})
+			snipCands = append(snipCands, snipCand{
+				text:   text,
+				weight: c,
+				window: w,
+				at:     mi,
+				when:   m.Time,
+				dump:   m.Role == roleToolOutput && isDataDump(text),
+				pivot:  m.Role == "assistant" && hasDecisionPivotCue(text),
+			})
 			if w > 0 && (doc.minWindow == 0 || w < doc.minWindow) {
 				doc.minWindow = w
 			}
@@ -491,8 +529,24 @@ func pickSnippets(doc *bm25Document, snipCands []snipCand) {
 		if (a.window > 0) != (b.window > 0) {
 			return a.window > 0
 		}
+		if a.window > 0 && a.window <= 240 && b.window <= 240 {
+			if a.pivot != b.pivot {
+				return a.pivot
+			}
+			if a.pivot && b.pivot && a.at != b.at {
+				return a.at > b.at
+			}
+		}
 		if a.window > 0 && a.window != b.window {
 			return a.window < b.window
+		}
+		if a.window == 0 {
+			if a.pivot != b.pivot {
+				return a.pivot
+			}
+			if a.pivot && b.pivot && a.at != b.at {
+				return a.at > b.at
+			}
 		}
 		return a.weight > b.weight
 	})

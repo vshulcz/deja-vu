@@ -173,6 +173,16 @@ func runOrient(dir string, args []string, w io.Writer) error {
 			TeamCards:      teamHits,
 		})
 	}
+	if !o.JSON && res.Body != "" {
+		resolvedScope, _ := resolveQueryScope(QueryScopeInput{
+			CWD:        cwd,
+			Project:    o.Project,
+			Activation: policy.ActivationSearch,
+		})
+		if nudge := orientRulePromotionNudge(dir, cwd, resolvedScope.Projects); nudge != "" {
+			body += "\n\nTip: " + nudge
+		}
+	}
 	_, err = fmt.Fprintln(w, body)
 	return err
 }

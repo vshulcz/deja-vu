@@ -71,15 +71,19 @@ func emitAskedHandoff(dir string, input promptHookInput, asked, cwd string, plai
 	if dir != "" && input.SessionID != "" && key != "" && !hookengine.NewLedger(dir).ClaimOnce(input.SessionID, hookseenKey(key)) {
 		return false
 	}
-	usage.RecordDigestFrom(dir, usage.KindHandoff, frameRecall(body), input.SessionID, 1,
+	framed := sealRecallForSession(dir, input.SessionID, body)
+	usage.RecordDigestFrom(dir, usage.KindHandoff, framed, input.SessionID, 1,
 		rawSize([]model.Session{src}), nil, sessionProjects([]model.Session{src}), sessionIDs([]model.Session{src}))
 	receipt := fitNote(fmt.Sprintf("deja — handed off %s session %s (%s)", src.Harness, digest.Short(src.ID), age))
-	emitHandoffResponse(stdout, plain, body, receipt)
+	emitHandoffResponse(stdout, plain, framed, receipt)
 	return true
 }
 
 func emitHandoffResponse(stdout io.Writer, plain bool, body, receipt string) {
-	out := frameRecall(body)
+	out := body
+	if _, _, ok := hookengine.CutFrameHeader(strings.TrimSpace(body)); !ok {
+		out = frameRecall(body)
+	}
 	if out == "" {
 		return
 	}

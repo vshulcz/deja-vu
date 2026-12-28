@@ -347,6 +347,9 @@ var commandSpecs = []CommandSpec{
 			{Name: "--limit", TakesValue: true},
 			{Name: "--since", TakesValue: true},
 			{Name: "--project", TakesValue: true},
+			{Name: "--target", TakesValue: true},
+			{Name: "--text", TakesValue: true},
+			{Name: "--dry-run"},
 		},
 	},
 	{

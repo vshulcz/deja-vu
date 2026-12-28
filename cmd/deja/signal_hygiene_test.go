@@ -68,6 +68,81 @@ func TestPromptTaskTargetsSkipsConversationalCyrillicWithoutCorroboration(t *tes
 	}
 }
 
+func TestPromptTaskTargetsSkipsUnanchoredThreeCharAcronyms(t *testing.T) {
+	tmp := hermeticEnv(t)
+	idxDir := filepath.Join(tmp, "index.db")
+	t.Setenv("DEJA_INDEX_DIR", idxDir)
+	claudeRoot := os.Getenv("DEJA_CLAUDE_ROOT")
+
+	proj := filepath.Join(tmp, "work", "app")
+	if err := os.MkdirAll(filepath.Join(proj, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	files := map[string]string{
+		"go.mod":             "module example.com/app\n\ngo 1.24\n",
+		"scripts/genreg.go":  "package main\n\nfunc main() {}\n",
+		"internal/auth.go":   "package internal\n\nfunc VerifyToken() {}\n",
+		"internal/cache.go":  "package internal\n\nfunc WarmCache() {}\n",
+		"internal/router.go": "package internal\n\nfunc MountRoutes() {}\n",
+		"internal/jwt.go":    "package internal\n\nfunc ParseJWT() {}\n",
+	}
+	for name, body := range files {
+		full := filepath.Join(proj, name)
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	target := filepath.Join(proj, "scripts", "genreg.go")
+	for i := range 2 {
+		sid := fmt.Sprintf("gfi-hist-%d", i+1)
+		writeClaudeFixture(t, filepath.Join(claudeRoot, "app", sid+".jsonl"), sid, []string{
+			fmt.Sprintf(`{"type":"user","sessionId":%q,"cwd":%q,"timestamp":"2026-09-0%dT10:00:00Z","message":{"role":"user","content":"publish gfi batch and roadmap improvements"}}`, sid, proj, i+1),
+			fmt.Sprintf(`{"type":"assistant","sessionId":%q,"cwd":%q,"timestamp":"2026-09-0%dT10:01:00Z","message":{"role":"assistant","content":[{"type":"tool_use","id":"e%d","name":"Edit","input":{"file_path":%q,"old_string":"main()","new_string":"main()"}}]}}`, sid, proj, i+1, i+1, target),
+		})
+	}
+	otherTargets := []string{"internal/auth.go", "internal/cache.go", "internal/router.go"}
+	for i := range 12 {
+		sid := fmt.Sprintf("bg-hist-%d", i+1)
+		ot := filepath.Join(proj, otherTargets[i%len(otherTargets)])
+		writeClaudeFixture(t, filepath.Join(claudeRoot, "app", sid+".jsonl"), sid, []string{
+			fmt.Sprintf(`{"type":"user","sessionId":%q,"cwd":%q,"timestamp":"2026-09-1%dT10:00:00Z","message":{"role":"user","content":"refactor background service worker %d"}}`, sid, proj, i%9, i),
+			fmt.Sprintf(`{"type":"assistant","sessionId":%q,"cwd":%q,"timestamp":"2026-09-1%dT10:01:00Z","message":{"role":"assistant","content":[{"type":"tool_use","id":"b%d","name":"Edit","input":{"file_path":%q,"old_string":"package internal","new_string":"package internal"}}]}}`, sid, proj, i%9, i, ot),
+		})
+	}
+	if err := index.Ensure(idxDir, "", true, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	idx := hookRepoSymbolMap(idxDir, proj)
+	for _, bad := range []string{"gfi", "prs", "wip"} {
+		if !isConversationalOrForeignToolPrompt("next "+bad+" plan", []string{bad}, nil, &idx) {
+			t.Fatalf("expected unanchored 3-char acronym %q to be treated as conversational", bad)
+		}
+		for _, qt := range extractHistoricalQueryTermsWithIdx("next "+bad+" plan", nil, &idx) {
+			if qt == bad {
+				t.Fatalf("extractHistoricalQueryTermsWithIdx kept unanchored 3-char acronym %q", bad)
+			}
+		}
+	}
+
+	for _, conversational := range []string{
+		"давай 1, 2 но не выполняй gfi, 3, а так же что у нас там по плану улучшения продукта?",
+		"what's our roadmap next for prs and gfi?",
+	} {
+		if got, _ := promptTaskTargetsLine(idxDir, proj, conversational, nil, nil); got != "" {
+			t.Fatalf("promptTaskTargetsLine(%q) = %q, want empty", conversational, got)
+		}
+	}
+
+	if got, _ := promptTaskTargetsLine(idxDir, proj, "check jwt parsing", nil, nil); !strings.Contains(got, "jwt.go") {
+		t.Fatalf("expected anchored 3-char repo term jwt to localize internal/jwt.go, got %q", got)
+	}
+}
+
 func TestLiveRulesSkipSubagentTranscriptsAndProbePrompts(t *testing.T) {
 	if !isSubagentTranscriptPath("/work/app/.claude/projects/p/subagents/agent-1.jsonl") {
 		t.Fatal("expected /subagents/ transcript path to be rejected")

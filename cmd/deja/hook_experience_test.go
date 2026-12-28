@@ -2203,3 +2203,136 @@ func TestLoadBoundedHookExperienceSkipsCappedCacheUnderNewStamp(t *testing.T) {
 		}
 	}
 }
+
+func TestUnanchoredAbandonedCompactionAnchorAndExcludeIDs(t *testing.T) {
+	now := time.Now().UTC()
+	cases := []struct {
+		name string
+		item index.ExperienceItem
+		want bool
+	}{
+		{
+			name: "prose single-session abandoned with quoted replacement",
+			item: index.ExperienceItem{Kind: index.ExperienceAbandoned, Subject: "Лекция", Replacement: `"Математика 20 и 23.10"`, Sessions: 1, Updated: now},
+			want: true,
+		},
+		{
+			name: "generic stopword single-session abandoned",
+			item: index.ExperienceItem{Kind: index.ExperienceAbandoned, Subject: "JSON", Replacement: "YAML", Sessions: 1, Updated: now},
+			want: true,
+		},
+		{
+			name: "unreplaced single-session abandoned",
+			item: index.ExperienceItem{Kind: index.ExperienceAbandoned, Subject: "old_mode", Replacement: "", Sessions: 1, Updated: now},
+			want: true,
+		},
+		{
+			name: "technical single-session pivot without files stays eligible even when old",
+			item: index.ExperienceItem{Kind: index.ExperienceAbandoned, Subject: "bullmq", Replacement: "sql_outbox", Sessions: 1, Updated: now.Add(-85 * 24 * time.Hour)},
+			want: false,
+		},
+		{
+			name: "cjk single-session technical pivot without files stays eligible",
+			item: index.ExperienceItem{Kind: index.ExperienceAbandoned, Subject: "全局鎖", Replacement: "分段互斥", Sessions: 1, Updated: now},
+			want: false,
+		},
+		{
+			name: "multi-session abandoned without replacement stays eligible",
+			item: index.ExperienceItem{Kind: index.ExperienceAbandoned, Subject: "old_mode", Sessions: 2, Updated: now.Add(-40 * 24 * time.Hour)},
+			want: false,
+		},
+	}
+	for _, tc := range cases {
+		if got := isUnanchoredSingleSessionAbandoned(tc.item); got != tc.want {
+			t.Errorf("%s: got %v, want %v", tc.name, got, tc.want)
+		}
+	}
+
+	radar := formatExperienceRadarBlock([]index.ExperienceItem{
+		{Kind: index.ExperienceAbandoned, Subject: "Лекция", Replacement: `"Математика 20 и 23.10"`, Sessions: 1, ShortID: "a1", Updated: now},
+		{Kind: index.ExperienceAbandoned, Subject: "JSON", Replacement: "YAML", Sessions: 1, ShortID: "a2", Updated: now},
+		{Kind: index.ExperienceAbandoned, Subject: "old_unreplaced", Replacement: "", Sessions: 1, ShortID: "a3", Updated: now},
+		{Kind: index.ExperienceAbandoned, Subject: "bullmq", Replacement: "sql_outbox", Sessions: 1, ShortID: "a4", Updated: now.Add(-85 * 24 * time.Hour)},
+	})
+	if strings.Contains(radar, "Лекция") || strings.Contains(radar, "JSON") || strings.Contains(radar, "old_unreplaced") || !strings.Contains(radar, "bullmq") {
+		t.Fatalf("formatExperienceRadarBlock = %q; want only bullmq", radar)
+	}
+
+	ctxData := model.CompactionContext{
+		Objective: model.ContextFact{Text: "Fix retry backoff in worker"},
+		Modified:  []model.ContextFact{{Text: "cmd/worker/queue.go"}},
+	}
+	if !compactionExperienceAnchored(index.ExperienceItem{Kind: index.ExperienceSettled, Subject: "misc", Files: []string{"queue.go"}, Sessions: 1}, ctxData) {
+		t.Fatalf("expected modified basename anchor to match")
+	}
+	if !compactionExperienceAnchored(index.ExperienceItem{Kind: index.ExperienceSettled, Subject: "backoff", Sessions: 1}, ctxData) {
+		t.Fatalf("expected objective term anchor to match")
+	}
+	if compactionExperienceAnchored(index.ExperienceItem{Kind: index.ExperienceConcept, Subject: "unrelated_lecture", Files: []string{"notes/other.md"}, Sessions: 1}, ctxData) {
+		t.Fatalf("expected unrelated single-session concept not to anchor")
+	}
+
+	tmp := hermeticEnv(t)
+	batch := filepath.Join(tmp, "batch")
+	if err := os.MkdirAll(batch, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	srcID := "57c41f2e-1111-2222-3333-444444444444"
+	migID := "20261228_100000_mig_cl_57c41f2e"
+	appA := filepath.Join(tmp, "work", "app")
+	if err := os.MkdirAll(filepath.Join(appA, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	recs := `{"harness":"claude","session_id":"` + srcID + `","project":"org/app","role":"user","text":"first turn","time":"2026-12-27T10:00:00Z"}` + "\n"
+	if err := os.WriteFile(filepath.Join(batch, "deja-sync-excl-1.jsonl"), []byte(recs), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := captureRunStderr(t, "sync", "import", batch); err != nil {
+		t.Fatal(err)
+	}
+	claudeRoot := os.Getenv("DEJA_CLAUDE_ROOT")
+	writeClaudeFixture(t, filepath.Join(benchClaudeFolder(claudeRoot, appA), migID+".jsonl"), migID, []string{
+		`{"type":"user","sessionId":"` + migID + `","cwd":` + testJSONQuote(t, appA) + `,"timestamp":"2026-12-27T10:01:00Z","message":{"role":"user","content":"migrated turn"}}`,
+	})
+	idxDir := index.DefaultDir()
+	if err := index.Ensure(idxDir, "", true, &bytes.Buffer{}); err != nil {
+		t.Fatalf("index.Ensure: %v", err)
+	}
+	metas, err := index.AllMetaShared(idxDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var syncedID string
+	for _, m := range metas {
+		if m.OrigID == srcID {
+			syncedID = m.ID
+			break
+		}
+	}
+	if syncedID == "" {
+		t.Fatalf("expected imported session with OrigID=%s in metas=%+v", srcID, metas)
+	}
+	contains := func(list []string, want string) bool {
+		for _, v := range list {
+			if v == want {
+				return true
+			}
+		}
+		return false
+	}
+	got := activeExcludeIDs(idxDir, srcID)
+	if !contains(got, srcID) || !contains(got, syncedID) || !contains(got, migID) {
+		t.Fatalf("activeExcludeIDs(%s) = %v; want %s, %s, and %s", srcID, got, srcID, syncedID, migID)
+	}
+	// Disclaimer sealing: emitHandoffResponse preserves pre-framed compact recall without double-wrapping.
+	_ = sealRecallForSession(idxDir, srcID, "first recall")
+	compact := sealRecallForSession(idxDir, srcID, "handoff body")
+	if !strings.HasPrefix(compact, recallCompactFrameHeader) {
+		t.Fatalf("expected compact disclaimer header after prior seal, got %q", compact)
+	}
+	var buf bytes.Buffer
+	emitHandoffResponse(&buf, true, compact, "")
+	if gotOut := buf.String(); strings.Count(gotOut, "<deja-recall>") != 1 || !strings.Contains(gotOut, recallCompactFrameHeader) {
+		t.Fatalf("emitHandoffResponse double-wrapped or dropped compact header: %q", gotOut)
+	}
+}

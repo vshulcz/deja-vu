@@ -196,7 +196,7 @@ func maybeMidSessionRefreshTokensForPrompt(dir, cwd, sessionID, transcriptPath s
 		if bodyTok != "" && seen[bodyTok] {
 			return "", nil
 		}
-		if goal == "" && rulesTok != "" && seen[rulesTok] {
+		if rulesTok != "" && seen[rulesTok] {
 			return "", nil
 		}
 	}

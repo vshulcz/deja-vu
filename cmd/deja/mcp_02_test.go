@@ -300,6 +300,31 @@ func TestInstallProjectXRayAndOrientSurfaces(t *testing.T) {
 	if strings.Contains(digestBlock, "candidate-only") {
 		t.Errorf("orientDigestBlock leaked unconfirmed candidate fix pair:\n%s", digestBlock)
 	}
+	if !strings.Contains(digestBlock, "- recurring open friction here:") {
+		// Seed a 2-session recurring tool error not covered by fixes and verify orientDigestBlock emits it.
+		t.Run("recurring open friction", func(t *testing.T) {
+			fdir := seedDay1MagicStore(t)
+			claudeDir := filepath.Join(os.Getenv("DEJA_CLAUDE_ROOT"), "-work-payments")
+			stamp := time.Now().UTC().Add(-30 * time.Minute).Truncate(time.Second).Format(time.RFC3339)
+			for _, id := range []string{"fric-1", "fric-2", "fric-3"} {
+				lines := []string{
+					fmt.Sprintf(`{"type":"user","sessionId":%q,"timestamp":%q,"cwd":"/work/payments","message":{"role":"user","content":"run settlement"}}`, id, stamp),
+					fmt.Sprintf(`{"type":"assistant","sessionId":%q,"timestamp":%q,"cwd":"/work/payments","message":{"role":"assistant","content":[{"type":"tool_use","id":"c1","name":"Bash","input":{"command":"go run ./cmd/settle"}}]}}`, id, stamp),
+					fmt.Sprintf(`{"type":"user","sessionId":%q,"timestamp":%q,"cwd":"/work/payments","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"c1","is_error":true,"content":"Exit code 1\npanic: ledger snapshot lock timed out"}]}}`, id, stamp),
+				}
+				if err := os.WriteFile(filepath.Join(claudeDir, id+".jsonl"), []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := index.Ensure(fdir, "", true, nil); err != nil {
+				t.Fatal(err)
+			}
+			got := orientDigestBlock(fdir, "/work/payments", []string{"payments"}, policy.ActivationAuto)
+			if !strings.Contains(got, "- recurring open friction here: `panic: ledger snapshot lock timed out` · 3 sessions") {
+				t.Fatalf("orientDigestBlock missing recurring open friction:\n%s", got)
+			}
+		})
+	}
 	// Verification command (go test, 3 sessions) must rank ahead of non-verify
 	// command (git log, 4 sessions).
 	idxVerify := strings.Index(digestBlock, "go test ./internal/charge/... -race")
