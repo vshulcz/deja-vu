@@ -245,7 +245,7 @@ func runBlame(dir string, args []string) error {
 		if target.LineNote != "" {
 			return fmt.Errorf("blame --attribution: %s", target.LineNote)
 		}
-		return fmt.Errorf("blame --attribution answers about one line — `deja blame %s:42 --attribution`", path)
+		return fmt.Errorf("blame --attribution answers about one line — `deja blame %s --attribution`", pasteSafe(path+":42"))
 	}
 	var teamHits []index.TeamHit
 	if readScope != query.ScopePersonal {
