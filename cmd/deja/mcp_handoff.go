@@ -100,7 +100,16 @@ func mcpHandoffScoped(dir, name string, raw json.RawMessage) (string, int, []str
 			s = full
 		}
 	}
+	cwd, _ := mcpWorkingDir()
+	cwdScope, _ := resolveQueryScope(QueryScopeInput{CWD: cwd, Activation: policy.ActivationMCP})
+	index.MarkUserRules(dir, &s, cwdScope.Projects)
+	search.ScrubMessages(&s)
 	body := digest.Handoff(s, handoffBudget)
+	hits := []search.Hit{{Session: s}}
+	attachLifecycles(dir, hits)
+	if line := lifecycleLine(hits[0]); line != "" {
+		body = line + "\n\n" + body
+	}
 	count := 1
 	var servedIDs, servedProjects []string
 	if s.ID != "" {
@@ -128,16 +137,21 @@ func handoffTargetForAgent(dir, sel, harness string, projects ...string) (model.
 		project = strings.TrimSpace(projects[0])
 	}
 	if sel != "" {
+		safeSel := neutralizeFrameMarkers(safeForStatusline(sel, mcpResourceNameMax))
 		s, ok, err := index.FindByPrefixIn(dir, sel, harness)
 		if err != nil || !ok {
-			return model.Session{}, fmt.Sprintf("no session matches %q", sel)
+			return model.Session{}, fmt.Sprintf("no session matches %q", safeSel)
 		}
-		if policy.Load().Ignored(s.Path, s.Project) {
-			return model.Session{}, fmt.Sprintf("%q is withheld by this machine's trust policy", sel)
+		if sources.HarnessExcluded(s.Harness) || sources.ExcludedProject(s.Project) || policy.Load().Ignored(s.Path, s.Project) {
+			return model.Session{}, fmt.Sprintf("%q is withheld by this machine's trust policy", safeSel)
 		}
 		kept, _ := policyFilterSessionsCounted(policy.ActivationMCP, []model.Session{s})
 		if len(kept) == 0 {
-			return model.Session{}, fmt.Sprintf("%q is withheld by this machine's trust policy", sel)
+			return model.Session{}, fmt.Sprintf("%q is withheld by this machine's trust policy", safeSel)
+		}
+		if project != "" && !handoffMatchesScope(kept[0].Project, howScope("", project, false), true) {
+			safeProj := neutralizeFrameMarkers(safeForStatusline(project, mcpResourceNameMax))
+			return model.Session{}, fmt.Sprintf("session %s is in project %q, not %q", digest.Short(kept[0].ID), kept[0].Project, safeProj)
 		}
 		return kept[0], ""
 	}
@@ -166,10 +180,10 @@ func handoffTargetForAgent(dir, sel, harness string, projects ...string) (model.
 			if !isHandoverMeta(m) || !inScope || app.ShouldExcludeSession(m.ID, m.Updated, handoffScope.ExcludeIDs, handoffScope.ExcludeUpTo) {
 				continue
 			}
-			if harness != "" && m.Harness != harness {
+			if harness != "" && !strings.EqualFold(m.Harness, harness) {
 				continue
 			}
-			if !metaVisible(pol, policy.ActivationMCP, m) {
+			if !metaVisible(pol, policy.ActivationMCP, m) || sources.ExcludedProject(m.Project) {
 				continue
 			}
 			if newestMeta.ID == "" || m.Updated.After(newestMeta.Updated) || (m.Updated.Equal(newestMeta.Updated) && m.ID > newestMeta.ID) {
