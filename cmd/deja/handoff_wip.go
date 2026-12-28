@@ -1,6 +1,7 @@
 package main
 
 import (
+	"sort"
 	"strings"
 	"time"
 
@@ -8,6 +9,7 @@ import (
 	"github.com/vshulcz/deja-vu/internal/index"
 	"github.com/vshulcz/deja-vu/internal/model"
 	"github.com/vshulcz/deja-vu/internal/policy"
+	"github.com/vshulcz/deja-vu/internal/query"
 	"github.com/vshulcz/deja-vu/internal/search"
 	"github.com/vshulcz/deja-vu/internal/sources"
 )
@@ -37,6 +39,7 @@ type wipJSON struct {
 	SchemaVersion int                       `json:"schema_version"`
 	Session       string                    `json:"session,omitempty"`
 	Harness       string                    `json:"harness,omitempty"`
+	Project       string                    `json:"project,omitempty"`
 	Asked         string                    `json:"asked,omitempty"`
 	Decision      string                    `json:"decision,omitempty"`
 	Files         []string                  `json:"files,omitempty"`
@@ -48,16 +51,18 @@ type wipJSON struct {
 }
 
 type wipResult struct {
-	Session    model.Session
-	Resume     digest.Resume
-	Checkpoint []model.ContextCheckpoint
-	Found      bool
-	Hidden     int
-	Ignored    int
+	Session      model.Session
+	Resume       digest.Resume
+	Checkpoint   []model.ContextCheckpoint
+	Found        bool
+	Hidden       int
+	HiddenNewest time.Time
+	Ignored      int
 }
 
 func wipSessionFor(dir, project, harness string) (wipResult, error) {
 	const activation = policy.ActivationSearch
+	excluded := sources.ExcludedHarnesses()
 	// The same lookup the session-start hook uses: the project by every name it
 	// answers to, plus the working directory itself, because a session started
 	// in a subdirectory keeps that directory's name and no list of names reaches
@@ -78,7 +83,35 @@ func wipSessionFor(dir, project, harness string) (wipResult, error) {
 		if rerr != nil {
 			return wipResult{}, rerr
 		}
-		metas, err = index.RecentProjectMetasUnder(dir, resolved.Projects, "", time.Time{}, wipScan)
+		allMetas, merr := index.AllMetaShared(dir)
+		if merr != nil {
+			return wipResult{}, merr
+		}
+		var matched []index.SessionMeta
+		for _, m := range allMetas {
+			if !isHandoverMeta(m) {
+				continue
+			}
+			if harness != "" && !strings.EqualFold(m.Harness, harness) {
+				continue
+			}
+			if sources.ExcludedProject(m.Project) || sources.HarnessExcludedIn(excluded, m.Harness) {
+				continue
+			}
+			if query.ProjectAnyMatches(m.Project, m.From, resolved.Projects) {
+				matched = append(matched, m)
+			}
+		}
+		sort.Slice(matched, func(i, j int) bool {
+			if !matched[i].Updated.Equal(matched[j].Updated) {
+				return matched[i].Updated.After(matched[j].Updated)
+			}
+			return matched[i].ID > matched[j].ID
+		})
+		if len(matched) > wipScan {
+			matched = matched[:wipScan]
+		}
+		metas = matched
 	} else {
 		_, cands := handoffProjectCandidates(dir, cwd, activation)
 		metas, err = index.RecentProjectMetasUnder(dir, cands, cwd, time.Time{}, wipScan)
@@ -97,12 +130,18 @@ func wipSessionFor(dir, project, harness string) (wipResult, error) {
 		if harness != "" && !strings.EqualFold(meta.Harness, harness) {
 			continue
 		}
+		if sources.ExcludedProject(meta.Project) || sources.HarnessExcludedIn(excluded, meta.Harness) {
+			continue
+		}
 		if pol.Ignored(meta.Path, meta.Project) {
 			res.Ignored++
 			continue
 		}
-		if !pol.Allows(activation, meta.Project) || !pol.AllowsClientProject(activeClientForPolicy(), meta.Project) {
+		if !policyAllowsProject(pol, activation, meta.Project) {
 			res.Hidden++
+			if meta.Updated.After(res.HiddenNewest) {
+				res.HiddenNewest = meta.Updated
+			}
 			continue
 		}
 		s, r, ok, lerr := wipResumeForMeta(dir, meta)

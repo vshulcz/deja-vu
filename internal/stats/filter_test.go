@@ -17,18 +17,21 @@ func TestFilterNoCriteriaReturnsInput(t *testing.T) {
 
 func TestFilterByHarnessAndProject(t *testing.T) {
 	ss := []model.Session{
-		{Harness: "claude", Project: "Agent-Fabric"},
-		{Harness: "codex", Project: "agent-fabric"},
+		{Harness: "claude", Project: "acme/Agent-Fabric"},
+		{Harness: "codex", Project: "acme/agent-fabric"},
 		{Harness: "claude", Project: "other"},
 	}
 	got := Filter(ss, search.Options{Harness: "claude"})
 	if len(got) != 2 {
 		t.Fatalf("harness filter = %d, want 2", len(got))
 	}
-	// Project match is case-insensitive substring.
-	got = Filter(ss, search.Options{Project: "fabric"})
+	// Project match is case-insensitive on segment boundaries.
+	got = Filter(ss, search.Options{Project: "agent-fabric"})
 	if len(got) != 2 {
 		t.Fatalf("project filter = %d, want 2", len(got))
+	}
+	if sub := Filter(ss, search.Options{Project: "fabric"}); len(sub) != 0 {
+		t.Fatalf("substring project filter = %d, want 0", len(sub))
 	}
 }
 

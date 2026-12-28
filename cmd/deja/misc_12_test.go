@@ -1994,9 +1994,12 @@ func TestDoctorEmbedAndStatsFilters(t *testing.T) {
 		{Harness: "claude", Project: "Alpha", Updated: now, Messages: []model.Message{{Role: "user"}}},
 		{Harness: "codex", Project: "Beta", Updated: now.Add(-time.Hour), Messages: []model.Message{{Role: "assistant"}}},
 	}
-	got := stats.Filter(ss, search.Options{Harness: "claude", Project: "alp", Since: time.Minute, Role: "user"})
+	got := stats.Filter(ss, search.Options{Harness: "claude", Project: "alpha", Since: time.Minute, Role: "user"})
 	if len(got) != 1 || len(got[0].Messages) != 1 || got[0].Messages[0].Role != "user" {
 		t.Fatalf("filtered stats=%#v", got)
+	}
+	if sub := stats.Filter(ss, search.Options{Project: "alp"}); len(sub) != 0 {
+		t.Fatalf("substring stats filter matched %#v", sub)
 	}
 	if got := stats.Filter(ss, search.Options{Role: "system"}); len(got) != 0 {
 		t.Fatalf("role filter retained sessions=%#v", got)

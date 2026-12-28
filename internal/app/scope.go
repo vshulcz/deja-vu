@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/vshulcz/deja-vu/internal/digest"
+	"github.com/vshulcz/deja-vu/internal/query"
 	"github.com/vshulcz/deja-vu/internal/search"
 	"github.com/vshulcz/deja-vu/internal/sources"
 )
@@ -293,19 +294,9 @@ func ScopeName(scope []string) string {
 }
 
 // ProjectMatches reports whether recordProject matches any normalized scope name
-// case-insensitively, or returns true when projects is empty.
+// on segment boundaries (case-insensitively), or returns true when projects is empty.
 func ProjectMatches(recordProject string, projects []string) bool {
-	if len(projects) == 0 {
-		return true
-	}
-	low := strings.ToLower(recordProject)
-	for _, name := range projects {
-		name = strings.ToLower(strings.TrimSpace(name))
-		if name != "" && strings.Contains(low, name) {
-			return true
-		}
-	}
-	return false
+	return query.ProjectAnyMatches(recordProject, "", projects)
 }
 
 var knownRoles = []string{

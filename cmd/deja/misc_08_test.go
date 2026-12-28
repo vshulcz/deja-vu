@@ -396,9 +396,12 @@ func TestLastParserAndSourceFilters(t *testing.T) {
 	if got := filterRecentSources(sessions, search.Options{}); len(got) != 3 {
 		t.Fatalf("unfiltered sources = %#v", got)
 	}
-	got := filterRecentSources(sessions, search.Options{Harness: "codex", Project: "API"})
+	got := filterRecentSources(sessions, search.Options{Harness: "codex", Project: "API-GATEWAY"})
 	if len(got) != 1 || got[0].ID != "c1" {
 		t.Fatalf("filtered sources = %#v", got)
+	}
+	if sub := filterRecentSources(sessions, search.Options{Project: "API"}); len(sub) != 0 {
+		t.Fatalf("substring project matched %#v", sub)
 	}
 	got = filterRecentSources(sessions, search.Options{Since: time.Hour})
 	if len(got) != 2 || got[0].ID != "c1" || got[1].ID != "c2" {

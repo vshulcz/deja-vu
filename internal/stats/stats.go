@@ -14,6 +14,7 @@ import (
 	"github.com/vshulcz/deja-vu/internal/cjkfold"
 	"github.com/vshulcz/deja-vu/internal/jsonout"
 	"github.com/vshulcz/deja-vu/internal/model"
+	"github.com/vshulcz/deja-vu/internal/query"
 	"github.com/vshulcz/deja-vu/internal/redact"
 	"github.com/vshulcz/deja-vu/internal/search"
 	"github.com/vshulcz/deja-vu/internal/usage"
@@ -136,7 +137,8 @@ type DayStat struct {
 
 // Filter keeps the sessions that match the search options' harness, project, age and role.
 func Filter(ss []model.Session, o search.Options) []model.Session {
-	if o.Harness == "" && o.Project == "" && o.Since <= 0 && o.Role == "" {
+	wants := o.ProjectWants()
+	if o.Harness == "" && len(wants) == 0 && o.Since <= 0 && o.Role == "" {
 		return ss
 	}
 	cut := time.Time{}
@@ -148,7 +150,7 @@ func Filter(ss []model.Session, o search.Options) []model.Session {
 		if o.Harness != "" && s.Harness != o.Harness {
 			continue
 		}
-		if o.Project != "" && !strings.Contains(strings.ToLower(s.Project), strings.ToLower(o.Project)) {
+		if len(wants) > 0 && !query.ProjectAnyMatches(s.Project, s.From, wants) {
 			continue
 		}
 		if !cut.IsZero() && s.Updated.Before(cut) {

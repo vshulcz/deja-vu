@@ -103,12 +103,18 @@ func TestResolveQueryScope(t *testing.T) {
 			t.Fatalf("tilde Projects = %v, want match for work/sample-repo", tildeScope.Projects)
 		}
 
-		winScope, err := ResolveQueryScope(QueryScopeInput{Project: `C:\work\sample-repo`})
+		winScope, err := ResolveQueryScope(QueryScopeInput{Project: `C:\work\team-a\atlas`})
 		if err != nil {
 			t.Fatalf("windows drive path: %v", err)
 		}
-		if !slices.Contains(winScope.Projects, "work/sample-repo") || !slices.Contains(winScope.Projects, "sample-repo") {
-			t.Fatalf("windows drive Projects = %v, want work/sample-repo and sample-repo", winScope.Projects)
+		if !slices.Contains(winScope.Projects, "team-a/atlas") || !slices.Contains(winScope.Projects, "atlas") {
+			t.Fatalf("windows drive Projects = %v, want team-a/atlas and atlas", winScope.Projects)
+		}
+		if !winScope.MatchesProject("team-a/atlas") || !winScope.MatchesProject("atlas") {
+			t.Fatalf("windows drive scope should match team-a/atlas and bare atlas, got Projects=%v", winScope.Projects)
+		}
+		if winScope.MatchesProject("team-b/atlas") || winScope.MatchesProject("team-a/atlas-demo") {
+			t.Fatalf("windows drive scope leaked into conflicting owner or hyphenated sibling, Projects=%v", winScope.Projects)
 		}
 
 		subScope, err := ResolveQueryScope(QueryScopeInput{Project: "sample"})
@@ -118,7 +124,7 @@ func TestResolveQueryScope(t *testing.T) {
 		if subScope.ProjectDir != "" || !slices.Equal(subScope.Projects, []string{"sample"}) {
 			t.Fatalf("substring scope = %+v, want empty dir and [sample]", subScope)
 		}
-		if !subScope.MatchesProject("org/SAMPLE-repo") || subScope.MatchesProject("org/other") {
+		if !subScope.MatchesProject("org/SAMPLE") || subScope.MatchesProject("org/SAMPLE-repo") || subScope.MatchesProject("org/other") {
 			t.Fatalf("unexpected MatchesProject behavior for %+v", subScope)
 		}
 	})

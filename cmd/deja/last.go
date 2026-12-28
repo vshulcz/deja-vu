@@ -14,6 +14,7 @@ import (
 	"github.com/vshulcz/deja-vu/internal/index"
 	"github.com/vshulcz/deja-vu/internal/model"
 	"github.com/vshulcz/deja-vu/internal/policy"
+	"github.com/vshulcz/deja-vu/internal/query"
 	"github.com/vshulcz/deja-vu/internal/search"
 	"github.com/vshulcz/deja-vu/internal/sources"
 )
@@ -300,7 +301,8 @@ func filterRecentSources(ss []model.Session, o search.Options) []model.Session {
 	if o.From != "" && !strings.EqualFold(o.From, "local") {
 		return nil
 	}
-	if o.Harness == "" && o.Project == "" && o.Since <= 0 && o.Role == "" {
+	wants := o.ProjectWants()
+	if o.Harness == "" && len(wants) == 0 && o.Since <= 0 && o.Role == "" {
 		return ss
 	}
 	cut := time.Time{}
@@ -308,12 +310,11 @@ func filterRecentSources(ss []model.Session, o search.Options) []model.Session {
 		cut = time.Now().Add(-o.Since)
 	}
 	out := make([]model.Session, 0, len(ss))
-	project := strings.ToLower(o.Project)
 	for _, s := range ss {
 		if o.Harness != "" && s.Harness != o.Harness {
 			continue
 		}
-		if project != "" && !strings.Contains(strings.ToLower(s.Project), project) {
+		if len(wants) > 0 && !query.ProjectAnyMatches(s.Project, s.From, wants) {
 			continue
 		}
 		if !cut.IsZero() && s.Updated.Before(cut) {

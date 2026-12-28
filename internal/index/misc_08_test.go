@@ -837,11 +837,11 @@ func TestOldManifestRedactionCompatibility(t *testing.T) {
 }
 
 func TestPrivacyHelpers(t *testing.T) {
-	meta := SessionMeta{ID: "abcdef", Project: "My-App", Updated: time.Unix(20, 0)}
-	if !sessionMatches(meta, ForgetOptions{Session: "abc"}) || !sessionMatches(meta, ForgetOptions{Project: "app"}) || !sessionMatches(meta, ForgetOptions{Before: time.Unix(21, 0)}) {
+	meta := SessionMeta{ID: "abcdef", Project: "acme/My-App", Updated: time.Unix(20, 0)}
+	if !sessionMatches(meta, ForgetOptions{Session: "abc"}) || !sessionMatches(meta, ForgetOptions{Project: "my-app"}) || !sessionMatches(meta, ForgetOptions{Before: time.Unix(21, 0)}) {
 		t.Fatal("selectors did not match")
 	}
-	if sessionMatches(meta, ForgetOptions{Session: "zzz"}) || sessionMatches(meta, ForgetOptions{Project: "none"}) || sessionMatches(meta, ForgetOptions{Before: time.Unix(10, 0)}) || sessionMatches(meta, ForgetOptions{}) {
+	if sessionMatches(meta, ForgetOptions{Session: "zzz"}) || sessionMatches(meta, ForgetOptions{Project: "app"}) || sessionMatches(meta, ForgetOptions{Project: "none"}) || sessionMatches(meta, ForgetOptions{Before: time.Unix(10, 0)}) || sessionMatches(meta, ForgetOptions{}) {
 		t.Fatal("selectors matched unexpectedly")
 	}
 	ss := []model.Session{{Harness: "a", ID: "one"}, {Harness: "a", ID: "two"}}

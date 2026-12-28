@@ -18,6 +18,7 @@ import (
 	"github.com/vshulcz/deja-vu/internal/atomicfile"
 	"github.com/vshulcz/deja-vu/internal/cliarg"
 	"github.com/vshulcz/deja-vu/internal/model"
+	"github.com/vshulcz/deja-vu/internal/query"
 	"github.com/vshulcz/deja-vu/internal/sources"
 )
 
@@ -27,6 +28,7 @@ type ForgetOptions struct {
 	Session      string
 	Sessions     []string
 	Project      string
+	Projects     []string
 	Before       time.Time
 	DryRun       bool
 	DeferRebuild bool
@@ -34,6 +36,18 @@ type ForgetOptions struct {
 	// before any mutation (unindexed or indexed). Returning an error aborts
 	// Forget without writing tombstones or rebuilding.
 	Validate func(ForgetResult) error
+}
+
+// ProjectWants returns resolved project scope candidates when populated, or the
+// raw Project flag otherwise.
+func (o ForgetOptions) ProjectWants() []string {
+	if len(o.Projects) > 0 {
+		return o.Projects
+	}
+	if strings.TrimSpace(o.Project) != "" {
+		return []string{o.Project}
+	}
+	return nil
 }
 
 func (o ForgetOptions) sessionSelectors() []string {
@@ -419,14 +433,15 @@ func sessionMatches(meta SessionMeta, o ForgetOptions) bool {
 }
 
 func matchingSelectors(meta SessionMeta, o ForgetOptions, sels []string, exact map[string]bool) ([]string, bool) {
-	if o.Project != "" && !strings.Contains(strings.ToLower(meta.Project), strings.ToLower(o.Project)) {
+	wants := o.ProjectWants()
+	if len(wants) > 0 && !query.ProjectAnyMatches(meta.Project, meta.From, wants) {
 		return nil, false
 	}
 	if !o.Before.IsZero() && !meta.Updated.Before(o.Before) {
 		return nil, false
 	}
 	if len(sels) == 0 {
-		return nil, o.Project != "" || !o.Before.IsZero()
+		return nil, len(wants) > 0 || !o.Before.IsZero()
 	}
 	var matched []string
 	for _, sel := range sels {

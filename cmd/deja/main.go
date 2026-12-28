@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vshulcz/deja-vu/internal/app"
 	"github.com/vshulcz/deja-vu/internal/index"
 	"github.com/vshulcz/deja-vu/internal/model"
 	"github.com/vshulcz/deja-vu/internal/policy"
@@ -977,6 +978,11 @@ func cmdLast(dir string, rest []string, sourceInstance string) error {
 	}
 	if rerr := checkRole(o.Role); rerr != nil {
 		return rerr
+	}
+	if strings.TrimSpace(o.Project) != "" {
+		if _, projects := app.ResolveProjectInput(o.Project, howCwd()); len(projects) > 0 {
+			o.Projects = projects
+		}
 	}
 	// Uncut, because the count the reader is told about has to be the count
 	// they would get by asking again — and the trust policy filters below,

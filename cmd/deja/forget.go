@@ -11,9 +11,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vshulcz/deja-vu/internal/app"
 	"github.com/vshulcz/deja-vu/internal/index"
 	"github.com/vshulcz/deja-vu/internal/jsonout"
 	"github.com/vshulcz/deja-vu/internal/policy"
+	"github.com/vshulcz/deja-vu/internal/query"
 	"github.com/vshulcz/deja-vu/internal/sources"
 	"github.com/vshulcz/deja-vu/internal/usage"
 )
@@ -112,6 +114,11 @@ func runForgetIn(dir string, args []string, in io.Reader, w io.Writer) error {
 	}
 	if unforget != "" {
 		return runUnforget(dir, unforget, allMatches, o.DryRun)
+	}
+	if strings.TrimSpace(o.Project) != "" {
+		if _, projects := app.ResolveProjectInput(o.Project, howCwd()); len(projects) > 0 {
+			o.Projects = projects
+		}
 	}
 	if parent, gone := indexLooksUnmounted(dir); gone && !index.HasManifest(dir) {
 		return fmt.Errorf("the index directory is not there (%s) — the disk it lives on may have been unmounted; reconnect it, or point DEJA_INDEX_DIR somewhere local", parent)
@@ -454,7 +461,7 @@ func forgetKeyOf(dir string, o index.ForgetOptions) string {
 		return ""
 	}
 	for _, m := range metas {
-		if o.Project != "" && !strings.Contains(strings.ToLower(m.Project), strings.ToLower(o.Project)) {
+		if wants := o.ProjectWants(); len(wants) > 0 && !query.ProjectAnyMatches(m.Project, m.From, wants) {
 			continue
 		}
 		if !o.Before.IsZero() && !m.Updated.Before(o.Before) {
@@ -527,11 +534,11 @@ func forgetDigestMatcher(o index.ForgetOptions, keys []string) func(usage.Snapsh
 		}
 	}
 	return func(s usage.Snapshot) bool {
-		if o.Project != "" {
-			if slices.Contains(s.Projects, o.Project) {
+		if wants := o.ProjectWants(); len(wants) > 0 {
+			if slices.ContainsFunc(s.Projects, func(p string) bool { return query.ProjectAnyMatches(p, "", wants) }) {
 				return true
 			}
-			if len(s.Projects) == 0 && digestNames(s.Digest, o.Project) {
+			if len(s.Projects) == 0 && slices.ContainsFunc(wants, func(w string) bool { return digestNames(s.Digest, w) }) {
 				return true
 			}
 		}
