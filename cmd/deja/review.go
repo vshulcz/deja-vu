@@ -16,6 +16,7 @@ import (
 	"github.com/vshulcz/deja-vu/internal/model"
 	"github.com/vshulcz/deja-vu/internal/policy"
 	"github.com/vshulcz/deja-vu/internal/query"
+	"github.com/vshulcz/deja-vu/internal/redact"
 	"github.com/vshulcz/deja-vu/internal/search"
 	"github.com/vshulcz/deja-vu/internal/sources"
 )
@@ -405,9 +406,17 @@ func collectReviewNotes(scope, changed []string, pol policy.Policy, activation s
 	var notes []reviewNoteJSON
 	var hidden, ignored int
 	seen := map[string]bool{}
+	excluded := sources.ExcludedHarnesses()
+	forgotten := map[string]bool{}
+	for _, key := range index.Tombstones() {
+		forgotten[key] = true
+	}
 	clientProj := activeClientForPolicy()
 	addSessions := func(ss []model.Session, defaultOrigin string) {
 		for _, s := range ss {
+			if sources.HarnessExcludedIn(excluded, s.Harness) || forgotten[s.Key()] {
+				continue
+			}
 			inScope := len(scope) == 0 || howProjectMatches(s.Project, scope) || defaultOrigin == "repo"
 			if !inScope {
 				continue
@@ -415,7 +424,7 @@ func collectReviewNotes(scope, changed []string, pol policy.Policy, activation s
 			origin := defaultOrigin
 			policyProject := s.Project
 			for _, m := range s.Messages {
-				text := strings.TrimSpace(m.Text)
+				text, _ := redact.Text(strings.TrimSpace(m.Text))
 				if text == "" {
 					continue
 				}
