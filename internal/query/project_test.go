@@ -114,3 +114,12 @@ func TestOptionsProjectWants(t *testing.T) {
 		t.Errorf("got %v, want the set", got)
 	}
 }
+
+func TestProjectSegmentMatches(t *testing.T) {
+	if !ProjectSegmentMatches("work/app", "   ") {
+		t.Errorf("blank want should match any project")
+	}
+	if ProjectSegmentMatches("work/app", "///") {
+		t.Errorf("separator-only want should not match")
+	}
+}

@@ -95,37 +95,10 @@ func runSearch(dir string, args []string, sourceInstance string) error {
 }
 
 func searchWithOptions(dir string, args []string, sourceInstance string, bare bool) error {
-	force := false
-	var filtered []string
-	for _, a := range args {
-		if a == "--rebuild" || a == "-rebuild" {
-			force = true
-			continue
-		}
-		filtered = append(filtered, a)
-	}
-	o, err := parseSearch(filtered)
+	o, force, sinceRaw, harnessRaw, err := parseSearchCLIArgs(args)
 	if err != nil {
 		return err
 	}
-	scope, serr := parseReadScope(o.Scope)
-	if serr != nil {
-		return serr
-	}
-	o.Scope = scope
-	harnessRaw := o.Harness
-	if herr := checkHarness(&o.Harness); herr != nil {
-		return herr
-	}
-	if rerr := checkRole(o.Role); rerr != nil {
-		return rerr
-	}
-	if strings.TrimSpace(o.Project) != "" {
-		if _, projects := app.ResolveProjectInput(o.Project, howCwd()); len(projects) > 0 {
-			o.Projects = projects
-		}
-	}
-	sinceRaw := sinceRawArg(filtered)
 	// Before the index build, so the reader who meant a command sees it first,
 	// and then the search runs as typed. On stderr like every other command
 	// hint, and never for --json, where a script reads the results (#4628).
@@ -281,6 +254,39 @@ func searchWithOptions(dir string, args []string, sourceInstance string, bare bo
 			n, pluralS(n))
 	}
 	return searchAfterPrint(dir, o, len(hits)+len(teamHits), bare, hinted, mistyped)
+}
+
+func parseSearchCLIArgs(args []string) (o search.Options, force bool, sinceRaw, harnessRaw string, err error) {
+	var filtered []string
+	for _, a := range args {
+		if a == "--rebuild" || a == "-rebuild" {
+			force = true
+			continue
+		}
+		filtered = append(filtered, a)
+	}
+	o, err = parseSearch(filtered)
+	if err != nil {
+		return o, force, "", "", err
+	}
+	scope, serr := parseReadScope(o.Scope)
+	if serr != nil {
+		return o, force, "", "", serr
+	}
+	o.Scope = scope
+	harnessRaw = o.Harness
+	if herr := checkHarness(&o.Harness); herr != nil {
+		return o, force, "", harnessRaw, herr
+	}
+	if rerr := checkRole(o.Role); rerr != nil {
+		return o, force, "", harnessRaw, rerr
+	}
+	if strings.TrimSpace(o.Project) != "" {
+		if _, projects := app.ResolveProjectInput(o.Project, howCwd()); len(projects) > 0 {
+			o.Projects = projects
+		}
+	}
+	return o, force, sinceRawArg(filtered), harnessRaw, nil
 }
 
 func teamSearchQueryParams(o search.Options) (queryText, regexText string, teamLimit int) {

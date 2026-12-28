@@ -415,23 +415,30 @@ func handoffSourceFiltered(dir, prefix, project, harness string) (model.Session,
 		}
 		return s, nil
 	}
-	res, werr := wipSessionFor(dir, project, harness)
-	if werr != nil {
-		return model.Session{}, werr
-	}
-	if res.Found {
-		return res.Session, nil
+	pol := policy.Load()
+	excluded := sources.ExcludedHarnesses()
+	allowNotes := strings.EqualFold(harness, model.NotesHarness)
+	var hiddenNewest time.Time
+	if !allowNotes {
+		res, werr := wipSessionFor(dir, project, harness)
+		if werr != nil {
+			return model.Session{}, werr
+		}
+		hiddenNewest = res.HiddenNewest
+		if res.Found {
+			if res.HiddenNewest.After(res.Session.Updated) {
+				fmt.Fprintf(os.Stderr, "deja: newer work in this project is withheld by the trust policy (%s: %s) — this is the newest session it allows\n",
+					policy.ActivationSearch, pol.Describe(policy.ActivationSearch))
+			}
+			return res.Session, nil
+		}
 	}
 	metas, err := index.AllMetaShared(dir)
 	if err != nil {
 		return model.Session{}, err
 	}
-	pol := policy.Load()
-	excluded := sources.ExcludedHarnesses()
-	allowNotes := strings.EqualFold(harness, model.NotesHarness)
 	var newest index.SessionMeta
 	hidden := 0
-	var hiddenNewest time.Time
 	for _, m := range metas {
 		if !allowNotes && !isHandoverMeta(m) {
 			continue

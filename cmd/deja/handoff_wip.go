@@ -51,16 +51,18 @@ type wipJSON struct {
 }
 
 type wipResult struct {
-	Session    model.Session
-	Resume     digest.Resume
-	Checkpoint []model.ContextCheckpoint
-	Found      bool
-	Hidden     int
-	Ignored    int
+	Session      model.Session
+	Resume       digest.Resume
+	Checkpoint   []model.ContextCheckpoint
+	Found        bool
+	Hidden       int
+	HiddenNewest time.Time
+	Ignored      int
 }
 
 func wipSessionFor(dir, project, harness string) (wipResult, error) {
 	const activation = policy.ActivationSearch
+	excluded := sources.ExcludedHarnesses()
 	// The same lookup the session-start hook uses: the project by every name it
 	// answers to, plus the working directory itself, because a session started
 	// in a subdirectory keeps that directory's name and no list of names reaches
@@ -91,6 +93,9 @@ func wipSessionFor(dir, project, harness string) (wipResult, error) {
 				continue
 			}
 			if harness != "" && !strings.EqualFold(m.Harness, harness) {
+				continue
+			}
+			if sources.ExcludedProject(m.Project) || sources.HarnessExcludedIn(excluded, m.Harness) {
 				continue
 			}
 			if query.ProjectAnyMatches(m.Project, m.From, resolved.Projects) {
@@ -125,12 +130,18 @@ func wipSessionFor(dir, project, harness string) (wipResult, error) {
 		if harness != "" && !strings.EqualFold(meta.Harness, harness) {
 			continue
 		}
+		if sources.ExcludedProject(meta.Project) || sources.HarnessExcludedIn(excluded, meta.Harness) {
+			continue
+		}
 		if pol.Ignored(meta.Path, meta.Project) {
 			res.Ignored++
 			continue
 		}
-		if !pol.Allows(activation, meta.Project) || !pol.AllowsClientProject(activeClientForPolicy(), meta.Project) {
+		if !policyAllowsProject(pol, activation, meta.Project) {
 			res.Hidden++
+			if meta.Updated.After(res.HiddenNewest) {
+				res.HiddenNewest = meta.Updated
+			}
 			continue
 		}
 		s, r, ok, lerr := wipResumeForMeta(dir, meta)
