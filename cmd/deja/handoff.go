@@ -405,12 +405,30 @@ func handoffSourceFiltered(dir, prefix, project, harness string) (model.Session,
 	if err != nil {
 		return model.Session{}, err
 	}
+	pol := policy.Load()
+	excluded := sources.ExcludedHarnesses()
+	allowNotes := strings.EqualFold(harness, model.NotesHarness)
 	var newest index.SessionMeta
+	var hidden int
+	var hiddenNewest time.Time
 	for _, m := range metas {
-		if harness != "" && m.Harness != harness {
+		if !allowNotes && !isHandoverMeta(m) {
+			continue
+		}
+		if harness != "" && !strings.EqualFold(m.Harness, harness) {
 			continue
 		}
 		if !handoffMatchesScope(m.Project, scope, explicitProject) {
+			continue
+		}
+		if sources.ExcludedProject(m.Project) || sources.HarnessExcludedIn(excluded, m.Harness) || pol.Ignored(m.Path, m.Project) {
+			continue
+		}
+		if !policyAllowsProject(pol, policy.ActivationSearch, m.Project) {
+			hidden++
+			if m.Updated.After(hiddenNewest) {
+				hiddenNewest = m.Updated
+			}
 			continue
 		}
 		if newest.ID == "" || m.Updated.After(newest.Updated) || (m.Updated.Equal(newest.Updated) && m.ID > newest.ID) {
@@ -418,9 +436,16 @@ func handoffSourceFiltered(dir, prefix, project, harness string) (model.Session,
 		}
 	}
 	if newest.ID != "" {
-		if s, ok, err := index.FindByIdentity(dir, newest.Harness, newest.ID); err == nil && ok {
+		if s, ok, ferr := index.FindByIdentity(dir, newest.Harness, newest.ID); ferr == nil && ok {
+			if hiddenNewest.After(newest.Updated) {
+				fmt.Fprintf(os.Stderr, "deja: newer work in this project is withheld by the trust policy (%s: %s) — this is the newest session it allows\n",
+					policy.ActivationSearch, pol.Describe(policy.ActivationSearch))
+			}
 			return s, nil
 		}
+	}
+	if hidden > 0 {
+		return model.Session{}, errors.New(strings.TrimPrefix(policyHiddenNote(policy.ActivationSearch, hidden), "deja: "))
 	}
 	if explicitProject && harness != "" {
 		return model.Session{}, fmt.Errorf("no %s session indexed for project %q — run `deja last --harness %s` to pick by id", harness, project, harness)
