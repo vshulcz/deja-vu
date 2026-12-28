@@ -14,6 +14,7 @@ import (
 
 	"github.com/vshulcz/deja-vu/internal/model"
 	"github.com/vshulcz/deja-vu/internal/policy"
+	"github.com/vshulcz/deja-vu/internal/sources"
 )
 
 const fixRawVersion = 4
@@ -309,7 +310,7 @@ func ReadFixes(dir string) []FixPair {
 		snapshots.touchLocked(norm)
 		cached := snap.fixesPairs
 		snapshots.mu.Unlock()
-		return filterTombstonedFixes(dir, cached)
+		return filterVisibleFixes(dir, cached)
 	}
 	wantEpoch := snap.epoch
 	snapshots.mu.Unlock()
@@ -318,7 +319,32 @@ func ReadFixes(dir string) []FixPair {
 		return nil
 	}
 	storeFixesAtEpoch(dir, wantEpoch, fi, out)
-	return filterTombstonedFixes(dir, out)
+	return filterVisibleFixes(dir, out)
+}
+
+func filterVisibleFixes(dir string, fixes []FixPair) []FixPair {
+	visible := filterTombstonedFixes(dir, fixes)
+	if len(visible) == 0 {
+		return visible
+	}
+	isIgnored := fixIgnoreGate(dir)
+	var out []FixPair
+	for i, p := range visible {
+		if isIgnored(p) {
+			if out == nil {
+				out = make([]FixPair, i, len(visible)-1)
+				copy(out, visible[:i])
+			}
+			continue
+		}
+		if out != nil {
+			out = append(out, p)
+		}
+	}
+	if out == nil {
+		return visible
+	}
+	return out
 }
 
 func filterTombstonedFixes(dir string, fixes []FixPair) []FixPair {
@@ -398,11 +424,12 @@ func fixSignaturesFor(dir, text string) map[uint64]bool {
 
 func fixIgnoreGate(dir string) func(FixPair) bool {
 	var (
-		loaded   bool
-		m        Manifest
-		pol      policy.Policy
-		excluded map[string]bool
-		touched  map[string]bool
+		loaded      bool
+		m           Manifest
+		pol         policy.Policy
+		excluded    map[string]bool
+		exclProject sources.Excluder
+		touched     map[string]bool
 	)
 	return func(p FixPair) bool {
 		if !loaded {
@@ -412,7 +439,11 @@ func fixIgnoreGate(dir string) func(FixPair) bool {
 			m, _ = readVisibleManifest(dir)
 			pol = policy.Load()
 			excluded = excludedHarnesses()
+			exclProject = sources.NewExcluder()
 			loaded = true
+		}
+		if exclProject.Match(p.Project) {
+			return true
 		}
 		if p.Edit != "" && pol.Ignored(p.Edit, p.Project) {
 			return true
@@ -458,7 +489,6 @@ func FixesForCommand(dir, command, text string, limit int, allow func(project st
 	shell := shellOnlySigs(text, command, sigs)
 	timeoutOnly := timeoutOnlySigs(text, sigs)
 	var out, alsoOut, held, alsoHeld []FixPair
-	isIgnored := fixIgnoreGate(dir)
 	for _, p := range ReadFixes(dir) {
 		if !p.answers(sigs) {
 			continue
@@ -492,9 +522,6 @@ func FixesForCommand(dir, command, text string, limit int, allow func(project st
 		if allow != nil && !allow(p.Project) {
 			continue
 		}
-		if isIgnored(p) {
-			continue
-		}
 		if sigs[p.Sig] {
 			out = append(out, p)
 			if len(out) >= limit {
@@ -516,13 +543,6 @@ func FixesForCommand(dir, command, text string, limit int, allow func(project st
 	if len(out) == 0 {
 		for _, p := range append(held, alsoHeld...) {
 			if allow != nil && !allow(p.Project) {
-				continue
-			}
-			// The ignore rule holds for a sighting as well as for a pair:
-			// search and `deja how` refuse the session, and `deja fix` handed
-			// back what it ran there (#3403). #2660 fixed the confirmed half;
-			// the candidates arrived after it.
-			if isIgnored(p) {
 				continue
 			}
 			out = append(out, p)
@@ -690,7 +710,6 @@ func FixCandidateSeen(dir, text string, allow func(project string) bool) bool {
 	if len(sigs) == 0 {
 		return false
 	}
-	isIgnored := fixIgnoreGate(dir)
 	for _, p := range ReadFixes(dir) {
 		if !p.answers(sigs) || !p.Candidate {
 			continue
@@ -704,11 +723,6 @@ func FixCandidateSeen(dir, text string, allow func(project string) bool) bool {
 			continue
 		}
 		if allow != nil && !allow(p.Project) {
-			continue
-		}
-		// The same rule as FixesFor: saying deja holds a sighting it will not
-		// show is worse than saying nothing (#2660).
-		if isIgnored(p) {
 			continue
 		}
 		return true
@@ -729,15 +743,11 @@ func FixWithheldAsIrreversible(dir, text string, allow func(project string) bool
 	if len(sigs) == 0 {
 		return false
 	}
-	isIgnored := fixIgnoreGate(dir)
 	for _, p := range ReadFixes(dir) {
 		if !p.answers(sigs) || !remedyIsIrreversible(p.Command) {
 			continue
 		}
 		if allow != nil && !allow(p.Project) {
-			continue
-		}
-		if isIgnored(p) {
 			continue
 		}
 		return true
@@ -784,6 +794,7 @@ func RecurringFixes(dir string, cutoff time.Time, eligible func(SessionMeta) boo
 		return nil
 	}
 	pol, excluded := metaIgnoredOrExcludedLoad()
+	exclProject := sources.NewExcluder()
 	type identity struct{ project, fix string }
 	type group struct {
 		RecurringFix
@@ -806,7 +817,7 @@ func RecurringFixes(dir string, cutoff time.Time, eligible func(SessionMeta) boo
 			continue
 		}
 		meta, ok := m.Sessions[p.Key]
-		if !ok || metaIgnoredOrExcluded(pol, excluded, meta) || (eligible != nil && !eligible(meta)) {
+		if !ok || metaIgnoredOrExcluded(pol, excluded, meta) || exclProject.Match(meta.Project) || (eligible != nil && !eligible(meta)) {
 			continue
 		}
 		// At the two-session threshold these are the same confirmation

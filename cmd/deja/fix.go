@@ -147,9 +147,10 @@ func runFix(dir string, args []string, stdout io.Writer) error {
 	// withheld. FixesFor returns candidates; the cmd layer filters, as it does
 	// for every other surface.
 	pol := policy.Load()
-	pairs := index.FixesFor(dir, text, limit, func(project string) bool {
-		return pol.Allows(policy.ActivationSearch, project)
-	})
+	allow := func(project string) bool {
+		return policyAllowsProject(pol, policy.ActivationSearch, project)
+	}
+	pairs := index.FixesFor(dir, text, limit, allow)
 	if asJSON {
 		return writeFixJSONWithTeam(stdout, pairs, teamHits)
 	}
@@ -169,15 +170,11 @@ func runFix(dir string, args []string, stdout io.Writer) error {
 		// Held-but-unconfirmed is not the same as never seen, and saying the
 		// second about the first tells someone who fixed this an hour ago that
 		// deja lost it (#2282).
-		if index.FixCandidateSeen(dir, text, func(project string) bool {
-			return pol.Allows(policy.ActivationSearch, project)
-		}) {
+		if index.FixCandidateSeen(dir, text, allow) {
 			fmt.Fprintln(stdout, "deja: something was run after that error before, and nothing has confirmed it worked — deja names no remedy until something does")
 			return nil
 		}
-		if index.FixWithheldAsIrreversible(dir, text, func(project string) bool {
-			return pol.Allows(policy.ActivationSearch, project)
-		}) {
+		if index.FixWithheldAsIrreversible(dir, text, allow) {
 			fmt.Fprintln(stdout, fixWithheldLine)
 			return nil
 		}
@@ -186,18 +183,14 @@ func runFix(dir string, args []string, stdout io.Writer) error {
 		// the machine never saw it is then a claim about the store rather than
 		// about the wording, and the store may hold exactly what was asked for
 		// (#2365).
-		if near := nearestRecordedError(dir, text, func(project string) bool {
-			return pol.Allows(policy.ActivationSearch, project)
-		}); near != "" {
+		if near := nearestRecordedError(dir, text, allow); near != "" {
 			// The echo is read and the argument is pasted, so they are treated
 			// differently: `%q` is Go's quoting, and a shell still expands
 			// `$(…)` and backticks inside double quotes — which an error line
 			// out of a transcript can carry (#2768).
 			fmt.Fprintf(stdout, "deja: nothing recorded for that line — deja matches a whole error line, and the closest it holds is:\n  %s\ntry: %s\n",
 				search.SafeLine(near), fixHintCommand(near))
-			if nearPairs := index.FixesFor(dir, near, limit, func(project string) bool {
-				return pol.Allows(policy.ActivationSearch, project)
-			}); len(nearPairs) > 0 {
+			if nearPairs := index.FixesFor(dir, near, limit, allow); len(nearPairs) > 0 {
 				return printFixPairsFrom(dir, stdout, nearPairs)
 			}
 			return nil
