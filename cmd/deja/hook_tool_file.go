@@ -17,6 +17,7 @@ import (
 	"github.com/vshulcz/deja-vu/internal/model"
 	"github.com/vshulcz/deja-vu/internal/policy"
 	"github.com/vshulcz/deja-vu/internal/prompt"
+	"github.com/vshulcz/deja-vu/internal/redact"
 	"github.com/vshulcz/deja-vu/internal/search"
 	"github.com/vshulcz/deja-vu/internal/sources"
 	"github.com/vshulcz/deja-vu/internal/utf8cut"
@@ -43,12 +44,13 @@ func fileHookLineOutsideWithMode(dir, cwd, path, editText string, readOnly bool,
 	// A hook that fires unasked is the auto activation, so a session the trust
 	// policy withholds must not even be counted here.
 	pol := policy.Load()
+	filter := newMetaFilter(pol, policy.ActivationAuto)
 	var sessions int
 	var last time.Time
 	var inScope []index.SessionMeta
 	if planIndexReady(dir) {
 		for _, meta := range index.FileSessions(dir, path) {
-			if !pol.Allows(policy.ActivationAuto, meta.Project) {
+			if !filter.allow(meta) {
 				continue
 			}
 			if !fileMetaInScope(meta, path, nil) && !fileMetaInScope(meta, path, projects()) {
@@ -648,13 +650,20 @@ func personalNoteDecisionForFile(path string, allSymbols []string, projects func
 		return ""
 	}
 	notesPath := sources.NotesFile()
+	forgotten := map[string]bool{}
+	for _, key := range index.Tombstones() {
+		forgotten[key] = true
+	}
 	var matched []personalNoteCandidate
 	for _, s := range notes {
+		if forgotten[s.Key()] {
+			continue
+		}
 		notePath := s.Path
 		if notePath == "" {
 			notePath = notesPath
 		}
-		if s.Project == "" || s.Project == "notes" || pol.Ignored(notePath, s.Project) || !pol.Allows(policy.ActivationAuto, s.Project) {
+		if s.Project == "" || s.Project == "notes" || pol.Ignored(notePath, s.Project) || !policyAllowsProject(pol, policy.ActivationAuto, s.Project) {
 			continue
 		}
 		projs := projects()
@@ -662,7 +671,7 @@ func personalNoteDecisionForFile(path string, allSymbols []string, projects func
 			continue
 		}
 		for _, m := range s.Messages {
-			text := strings.TrimSpace(m.Text)
+			text, _ := redact.Text(strings.TrimSpace(m.Text))
 			if text == "" || (!mentionsExplicitFile(path, text) && !mentionsSpecificSymbol(allSymbols, text)) {
 				continue
 			}

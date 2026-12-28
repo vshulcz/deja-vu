@@ -20,6 +20,7 @@ import (
 	"github.com/vshulcz/deja-vu/internal/model"
 	"github.com/vshulcz/deja-vu/internal/policy"
 	"github.com/vshulcz/deja-vu/internal/prompt"
+	"github.com/vshulcz/deja-vu/internal/redact"
 	"github.com/vshulcz/deja-vu/internal/search"
 	"github.com/vshulcz/deja-vu/internal/sources"
 	"github.com/vshulcz/deja-vu/internal/usage"
@@ -305,11 +306,9 @@ func planFindingsIn(dir, cwd, plan, sessionID string) []string {
 	if cwd != "" {
 		extraFindings = append(extraFindings, planLocalDecisionFindings(proseSteps, pol, projects, sessionID, extraFindings, seen)...)
 	}
+	filter := newMetaFilter(pol, policy.ActivationAuto)
 	keep := func(meta index.SessionMeta) bool {
-		if sources.HarnessExcluded(meta.Harness) || pol.Ignored(meta.Path, meta.Project) {
-			return false
-		}
-		if !pol.Allows(policy.ActivationAuto, meta.Project) {
+		if !filter.allow(meta) {
 			return false
 		}
 		if scopeToProject && !planMetaInProject(meta, projects) {
@@ -450,9 +449,16 @@ func planLocalDecisionFindings(
 		}
 		return notes[i].ID < notes[j].ID
 	})
+	forgotten := map[string]bool{}
+	for _, key := range index.Tombstones() {
+		forgotten[key] = true
+	}
 	for _, s := range notes {
+		if forgotten[s.Key()] {
+			continue
+		}
 		notePath := firstNonEmpty(s.Path, sources.NotesFile())
-		if sources.HarnessExcluded(s.Harness) || pol.Ignored(notePath, s.Project) || !pol.Allows(policy.ActivationAuto, s.Project) {
+		if sources.HarnessExcluded(s.Harness) || pol.Ignored(notePath, s.Project) || !policyAllowsProject(pol, policy.ActivationAuto, s.Project) {
 			continue
 		}
 		if s.Project == "" || !inAnyProject(s.Project, projects) {
@@ -461,8 +467,8 @@ func planLocalDecisionFindings(
 		if sessionID != "" && (s.ID == sessionID || s.Key() == sessionID || seen[s.ID] || seen[s.Key()]) {
 			continue
 		}
-		body := planDecisionNoteText(s)
-		title := strings.TrimSpace(s.Title)
+		body, _ := redact.Text(planDecisionNoteText(s))
+		title, _ := redact.Text(strings.TrimSpace(s.Title))
 		summary := firstNonEmpty(body, title)
 		matchText := strings.TrimSpace(title + " " + body)
 		if summary == "" || !planStepsMatchDecision(proseSteps, matchText) {
@@ -511,12 +517,10 @@ func planLifecycleDecisionFindings(
 		return metas[i].ID < metas[j].ID
 	})
 	lr := newLifecycleResolver(dir)
+	filter := newMetaFilter(pol, policy.ActivationAuto)
 	var out []planFinding
 	for _, meta := range metas {
-		if sources.HarnessExcluded(meta.Harness) || pol.Ignored(meta.Path, meta.Project) {
-			continue
-		}
-		if !pol.Allows(policy.ActivationAuto, meta.Project) {
+		if !filter.allow(meta) {
 			continue
 		}
 		if len(projects) > 0 && !planMetaInProject(meta, projects) {
@@ -801,12 +805,10 @@ func planReferencedRepoFiles(cwd, plan string) []string {
 }
 
 func planScopedMetasForFile(dir, root, fullPath string, pol policy.Policy, projects []string, sessionID string) []index.SessionMeta {
+	filter := newMetaFilter(pol, policy.ActivationAuto)
 	var inScope []index.SessionMeta
 	for _, meta := range index.FileSessions(dir, fullPath) {
-		if sources.HarnessExcluded(meta.Harness) || pol.Ignored(meta.Path, meta.Project) {
-			continue
-		}
-		if !pol.Allows(policy.ActivationAuto, meta.Project) {
+		if !filter.allow(meta) {
 			continue
 		}
 		if len(projects) > 0 && !planMetaInProject(meta, projects) {
@@ -1122,7 +1124,7 @@ func planSearchSteps(plan string) [][]string {
 func planRemedy(dir, wall string) string {
 	pol := policy.Load()
 	fixes := index.FixesFor(dir, wall, 5, func(project string) bool {
-		return pol.Allows(policy.ActivationAuto, project)
+		return policyAllowsProject(pol, policy.ActivationAuto, project)
 	})
 	for _, f := range fixes {
 		if f.Candidate || f.Repaired {
