@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/vshulcz/deja-vu/internal/app"
 	"github.com/vshulcz/deja-vu/internal/embed"
 	"github.com/vshulcz/deja-vu/internal/harnesscolor"
 	"github.com/vshulcz/deja-vu/internal/index"
@@ -124,6 +125,11 @@ func checkStatsArgs(a *statsArgs) error {
 	if a.noIndex && redaction {
 		return errors.New("stats: --no-index cannot combine with --redaction")
 	}
+	if strings.TrimSpace(options.Project) != "" {
+		if _, projects := app.ResolveProjectInput(options.Project, howCwd()); len(projects) > 0 {
+			options.Projects = projects
+		}
+	}
 	return nil
 }
 
@@ -182,7 +188,7 @@ func runStats(dir string, args []string) error {
 	var keptSessions []model.Session
 	var cachedSpans map[string]statsSpanEntry
 	var sshTip string
-	filtered := options.Harness != "" || options.Project != "" || options.Since > 0 || options.Role != ""
+	filtered := options.Harness != "" || len(options.ProjectWants()) > 0 || options.Since > 0 || options.Role != ""
 
 	usedCache := false
 	if options.Role == "" {

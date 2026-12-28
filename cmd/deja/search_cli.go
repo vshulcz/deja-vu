@@ -120,6 +120,11 @@ func searchWithOptions(dir string, args []string, sourceInstance string, bare bo
 	if rerr := checkRole(o.Role); rerr != nil {
 		return rerr
 	}
+	if strings.TrimSpace(o.Project) != "" {
+		if _, projects := app.ResolveProjectInput(o.Project, howCwd()); len(projects) > 0 {
+			o.Projects = projects
+		}
+	}
 	sinceRaw := sinceRawArg(filtered)
 	// Before the index build, so the reader who meant a command sees it first,
 	// and then the search runs as typed. On stderr like every other command

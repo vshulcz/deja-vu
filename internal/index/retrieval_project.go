@@ -345,8 +345,9 @@ func fuseFocus(scored []relevanceScored, order []int32) []int32 {
 // against another's history, which is the one thing project scoping exists to
 // prevent.
 //
-// The explicit --project filter is left as a substring on purpose: that one is
-// documented as a substring and is the user asking, not deja guessing.
+// The explicit --project filter matches on segment boundaries via
+// query.ProjectMatches so `--project atlas` selects `team-a/atlas` and
+// `team-b/atlas` without matching `team-a/atlas-demo`.
 func projectInScope(project, want string) bool {
 	if want == "" {
 		return false

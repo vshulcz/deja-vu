@@ -1114,7 +1114,7 @@ func TestIndexHelperBranchCoverage(t *testing.T) {
 		t.Fatalf("sessionTitle=%q", title)
 	}
 	meta := SessionMeta{Harness: "claude", Project: "deja-vu", Updated: time.Now()}
-	if !sessionMetaMatches(meta, search.Options{Harness: "claude", Project: "deja", Since: time.Hour}) || sessionMetaMatches(meta, search.Options{Harness: "codex"}) || sessionMetaMatches(meta, search.Options{Project: "missing"}) || sessionMetaMatches(SessionMeta{Updated: time.Now().Add(-48 * time.Hour)}, search.Options{Since: time.Hour}) {
+	if !sessionMetaMatches(meta, search.Options{Harness: "claude", Project: "deja-vu", Since: time.Hour}) || sessionMetaMatches(meta, search.Options{Harness: "codex"}) || sessionMetaMatches(meta, search.Options{Project: "deja"}) || sessionMetaMatches(meta, search.Options{Project: "missing"}) || sessionMetaMatches(SessionMeta{Updated: time.Now().Add(-48 * time.Hour)}, search.Options{Since: time.Hour}) {
 		t.Fatalf("sessionMetaMatches branches failed")
 	}
 

@@ -9,6 +9,7 @@ import (
 	"github.com/vshulcz/deja-vu/internal/cjkfold"
 	"github.com/vshulcz/deja-vu/internal/jsonout"
 	"github.com/vshulcz/deja-vu/internal/model"
+	"github.com/vshulcz/deja-vu/internal/query"
 	"github.com/vshulcz/deja-vu/internal/search"
 	"github.com/vshulcz/deja-vu/internal/usage"
 )
@@ -166,20 +167,20 @@ func floorDiv64(a, b int64) int64 {
 
 // FilterSummaries keeps the summaries matching o's harness, project, and age filters.
 func FilterSummaries(ss []SessionSummary, o search.Options) []SessionSummary {
-	if o.Harness == "" && o.Project == "" && o.Since <= 0 {
+	wants := o.ProjectWants()
+	if o.Harness == "" && len(wants) == 0 && o.Since <= 0 {
 		return ss
 	}
 	cut := time.Time{}
 	if o.Since > 0 {
 		cut = time.Now().Add(-o.Since)
 	}
-	projNeedle := strings.ToLower(o.Project)
 	out := make([]SessionSummary, 0, len(ss))
 	for _, s := range ss {
 		if o.Harness != "" && s.Harness != o.Harness {
 			continue
 		}
-		if projNeedle != "" && !strings.Contains(strings.ToLower(s.Project), projNeedle) {
+		if len(wants) > 0 && !query.ProjectAnyMatches(s.Project, "", wants) {
 			continue
 		}
 		if !cut.IsZero() && s.Updated.Before(cut) {

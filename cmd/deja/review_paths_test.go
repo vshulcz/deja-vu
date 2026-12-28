@@ -39,7 +39,7 @@ func TestReviewFindsSessionsOnNonASCIIFile(t *testing.T) {
 	git("commit", "-m", "add café.go")
 
 	at := `"sessionId":"sess-cafe-1234","cwd":"` + filepath.ToSlash(repo) + `"`
-	write(filepath.Join(os.Getenv("DEJA_CLAUDE_ROOT"), "-home-u-proj", "sess-cafe-1234.jsonl"),
+	write(filepath.Join(os.Getenv("DEJA_CLAUDE_ROOT"), encodeClaudeDirForTest(repo), "sess-cafe-1234.jsonl"),
 		`{"type":"user",`+at+`,"timestamp":"2026-03-14T10:00:00Z","message":{"role":"user","content":"fix the café.go connection leak"}}`+"\n"+
 			`{"type":"assistant",`+at+`,"timestamp":"2026-03-14T10:01:00Z","message":{"role":"assistant","content":"closed idle connections in café.go before retry"}}`+"\n")
 

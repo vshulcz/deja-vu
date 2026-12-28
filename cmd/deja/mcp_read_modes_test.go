@@ -152,7 +152,7 @@ func TestMCPReadModesReviewPolicyAndUsage(t *testing.T) {
 	if err := sources.AppendNoteTagged("proj", "pool.go connections must close before retry", []string{"pool"}, now); err != nil {
 		t.Fatal(err)
 	}
-	claudeFile := filepath.Join(os.Getenv("DEJA_CLAUDE_ROOT"), "-home-u-proj", "sess-pool-review.jsonl")
+	claudeFile := filepath.Join(os.Getenv("DEJA_CLAUDE_ROOT"), encodeClaudeDirForTest(repo), "sess-pool-review.jsonl")
 	if err := os.MkdirAll(filepath.Dir(claudeFile), 0o755); err != nil {
 		t.Fatal(err)
 	}

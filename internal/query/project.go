@@ -16,14 +16,15 @@ import (
 // imported:alpha` matched, so the string a reader can copy off the screen
 // worked nowhere (#2644).
 //
-// Both forms match here. The stored one keeps its substring rule, which is what
-// makes `--project alpha` and `--project imported` both work; the rendered one
-// is matched the same way once the machine name is put back.
+// Both forms match here on path and prefix segment boundaries (start/end, '/',
+// '\', or ':'), so `--project atlas` matches `team-a/atlas` and `team-b/atlas`
+// without matching `team-a/atlas-demo`, and `--project imported` still works.
+// The rendered form is matched the same way once the machine name is put back.
 func ProjectMatches(project, from, want string) bool {
-	if want == "" {
+	if strings.TrimSpace(want) == "" {
 		return true
 	}
-	if strings.Contains(strings.ToLower(project), strings.ToLower(want)) {
+	if ProjectSegmentMatches(project, want) {
 		return true
 	}
 	// Only for a want that carries the separator. Without that guard,
@@ -34,7 +35,37 @@ func ProjectMatches(project, from, want string) bool {
 		return false
 	}
 	shown := DisplayProject(project, from)
-	return shown != project && strings.Contains(strings.ToLower(shown), strings.ToLower(want))
+	return shown != project && ProjectSegmentMatches(shown, want)
+}
+
+// ProjectSegmentMatches reports whether want matches project on segment
+// boundaries (start or end of string, '/', or ':'), case-insensitively with
+// '\' normalized to '/'.
+func ProjectSegmentMatches(project, want string) bool {
+	want = strings.TrimSpace(want)
+	if want == "" {
+		return true
+	}
+	p := strings.ReplaceAll(strings.ToLower(project), `\`, "/")
+	w := strings.Trim(strings.ReplaceAll(strings.ToLower(want), `\`, "/"), "/")
+	if w == "" {
+		return false
+	}
+	start := 0
+	for {
+		idx := strings.Index(p[start:], w)
+		if idx < 0 {
+			return false
+		}
+		pos := start + idx
+		end := pos + len(w)
+		leftOK := pos == 0 || p[pos-1] == '/' || p[pos-1] == ':'
+		rightOK := end == len(p) || p[end] == '/' || p[end] == ':'
+		if leftOK && rightOK {
+			return true
+		}
+		start = pos + 1
+	}
 }
 
 // ProjectAnyMatches is ProjectMatches over a set of names. A project has more
@@ -42,12 +73,36 @@ func ProjectMatches(project, from, want string) bool {
 // surface scoped to "the project I was asked in" has to ask about all of them
 // or it misses its own worktrees (#3713). No names means no filter, the way an
 // empty --project has always meant the machine.
+//
+// When wants includes a parent-qualified name (e.g. "team-a/atlas") alongside
+// its bare basename ("atlas"), the bare fallback only matches single-segment
+// local stored names (and synced imported: sessions, which keep the peer's
+// path; #2333) so it cannot leak into another local owner ("team-b/atlas").
 func ProjectAnyMatches(project, from string, wants []string) bool {
 	if len(wants) == 0 {
 		return true
 	}
+	var qualifiedBases map[string]bool
 	for _, want := range wants {
-		if want = strings.TrimSpace(want); want == "" {
+		w := strings.Trim(strings.ReplaceAll(model.BareProject(strings.ToLower(strings.TrimSpace(want))), `\`, "/"), "/")
+		if i := strings.LastIndexByte(w, '/'); i >= 0 && i+1 < len(w) {
+			if qualifiedBases == nil {
+				qualifiedBases = map[string]bool{}
+			}
+			qualifiedBases[w[i+1:]] = true
+		}
+	}
+	lowProj := strings.ToLower(project)
+	isImported := strings.HasPrefix(lowProj, model.ImportedPrefix)
+	bareProj := strings.Trim(strings.ReplaceAll(model.BareProject(lowProj), `\`, "/"), "/")
+	projHasParent := !isImported && strings.Contains(bareProj, "/")
+	for _, want := range wants {
+		want = strings.TrimSpace(want)
+		if want == "" {
+			continue
+		}
+		wClean := strings.Trim(strings.ReplaceAll(strings.ToLower(want), `\`, "/"), "/")
+		if projHasParent && !strings.ContainsAny(wClean, "/:") && qualifiedBases[wClean] {
 			continue
 		}
 		if ProjectMatches(project, from, want) {

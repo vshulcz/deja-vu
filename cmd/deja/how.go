@@ -306,8 +306,7 @@ func howScopeName(scope []string) string {
 }
 
 // howProjectMatches reports whether a record's project is one the answer was
-// scoped to. Substring, the way `--project` has always matched, so `--project
-// deja` still finds `goprojects/deja-vu`; an empty scope takes everything.
+// scoped to on segment boundaries; an empty scope takes everything.
 func howProjectMatches(recordProject string, projects []string) bool {
 	return app.ProjectMatches(recordProject, projects)
 }

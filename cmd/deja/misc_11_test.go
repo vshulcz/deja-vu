@@ -2932,13 +2932,23 @@ func TestReviewSurfacesRepoNotesAndPriorSessions(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	claudeFile := filepath.Join(os.Getenv("DEJA_CLAUDE_ROOT"), "-home-u-proj", "sess-pool-1234.jsonl")
+	claudeFile := filepath.Join(os.Getenv("DEJA_CLAUDE_ROOT"), encodeClaudeDirForTest(repo), "sess-pool-1234.jsonl")
 	if err := os.MkdirAll(filepath.Dir(claudeFile), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	rec1 := `{"type":"user","sessionId":"sess-pool-1234","cwd":` + `"` + filepath.ToSlash(repo) + `"` + `,"timestamp":"2026-03-14T10:00:00Z","message":{"role":"user","content":"fix pool.go connection leak"}}`
 	rec2 := `{"type":"assistant","sessionId":"sess-pool-1234","cwd":` + `"` + filepath.ToSlash(repo) + `"` + `,"timestamp":"2026-03-14T10:01:00Z","message":{"role":"assistant","content":"closed idle connections in pool.go before retry"}}`
 	if err := os.WriteFile(claudeFile, []byte(rec1+"\n"+rec2+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// Seed a sibling local repo sharing the basename "proj" to verify review isolates it.
+	siblingFile := filepath.Join(os.Getenv("DEJA_CLAUDE_ROOT"), "-work-other-proj", "sess-other-9999.jsonl")
+	if err := os.MkdirAll(filepath.Dir(siblingFile), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	sib1 := `{"type":"user","sessionId":"sess-other-9999","cwd":"/work/other/proj","timestamp":"2026-03-14T10:02:00Z","message":{"role":"user","content":"fix pool.go in other repo"}}`
+	sib2 := `{"type":"assistant","sessionId":"sess-other-9999","cwd":"/work/other/proj","timestamp":"2026-03-14T10:03:00Z","message":{"role":"assistant","content":"updated pool.go in other repo"}}`
+	if err := os.WriteFile(siblingFile, []byte(sib1+"\n"+sib2+"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
@@ -2967,6 +2977,9 @@ func TestReviewSurfacesRepoNotesAndPriorSessions(t *testing.T) {
 	if len(env.Files) != 1 || len(env.Files[0].Sessions) == 0 || env.Files[0].Sessions[0].Harness != "claude" {
 		t.Fatalf("files = %+v, want claude session on pool.go", env.Files)
 	}
+	if strings.Contains(out, "sess-oth") {
+		t.Fatalf("review --json leaked sibling local repo session:\n%s", out)
+	}
 
 	// Text output should also include both the note and the prior session.
 	textOut, err := captureRun(t, "review", "HEAD")
@@ -2977,6 +2990,9 @@ func TestReviewSurfacesRepoNotesAndPriorSessions(t *testing.T) {
 		if !strings.Contains(textOut, want) {
 			t.Errorf("review HEAD text missing %q:\n%s", want, textOut)
 		}
+	}
+	if strings.Contains(textOut, "sess-oth") {
+		t.Errorf("review HEAD text leaked sibling local repo session:\n%s", textOut)
 	}
 }
 

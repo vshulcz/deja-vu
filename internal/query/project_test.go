@@ -25,6 +25,17 @@ func TestProjectMatches(t *testing.T) {
 		// so only the stored name matches.
 		{"from without the prefix", "alpha", "mini", "mini:alpha", false},
 		{"a want with a colon and no match", "alpha", "", "a:b", false},
+		{"qualified exact match", "team-a/atlas", "", "team-a/atlas", true},
+		{"qualified want excludes hyphenated sibling", "team-a/atlas-demo", "", "team-a/atlas", false},
+		{"bare want excludes hyphenated suffix", "team-a/atlas-demo", "", "atlas", false},
+		{"bare want excludes hyphenated prefix", "team-a/demo-atlas", "", "atlas", false},
+		{"bare want matches team-a segment", "team-a/atlas", "", "atlas", true},
+		{"bare want matches team-b segment", "team-b/atlas", "", "atlas", true},
+		{"windows separator normalization", `team-a\atlas`, "", "team-a/atlas", true},
+		{"imported qualified excludes hyphenated sibling", "imported:team-a/atlas-demo", "mini", "team-a/atlas", false},
+		{"imported rendered excludes hyphenated sibling", "imported:team-a/atlas-demo", "mini", "mini:team-a/atlas", false},
+		{"imported host boundary blocks partial host match", "imported:beta", "alpha-mini", "mini:beta", false},
+		{"imported rendered exact match", "imported:team-a/atlas", "mini", "mini:team-a/atlas", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := ProjectMatches(tc.project, tc.from, tc.want); got != tc.match {
@@ -65,6 +76,16 @@ func TestProjectAnyMatches(t *testing.T) {
 		{"a blank name is skipped, not a wildcard", "beta", "", []string{"  ", "alpha"}, false},
 		{"only blanks means nothing matches", "beta", "", []string{"", " "}, false},
 		{"the imported label still works", "imported:alpha", "mini", []string{"mini:alpha"}, true},
+		{"qualified path candidates match owner/repo", "team-a/atlas", "", []string{"team-a/atlas", "atlas", `C:\work\team-a\atlas`}, true},
+		{"qualified path candidates match bare basename", "atlas", "", []string{"team-a/atlas", "atlas", `C:\work\team-a\atlas`}, true},
+		{"qualified path candidates block conflicting owner", "team-b/atlas", "", []string{"team-a/atlas", "atlas", `C:\work\team-a\atlas`}, false},
+		{"qualified path candidates block hyphenated sibling", "team-a/atlas-demo", "", []string{"team-a/atlas", "atlas", `C:\work\team-a\atlas`}, false},
+		{"bare want matches team-a", "team-a/atlas", "", []string{"atlas"}, true},
+		{"bare want matches team-b", "team-b/atlas", "", []string{"atlas"}, true},
+		{"bare want blocks hyphenated sibling", "team-a/atlas-demo", "", []string{"atlas"}, false},
+		{"qualified path candidates allow imported peer parent", "imported:bob/atlas", "mini", []string{"alice/atlas", "atlas", "/Users/alice/atlas"}, true},
+		{"qualified path candidates block imported hyphenated sibling", "imported:bob/atlas-demo", "mini", []string{"alice/atlas", "atlas", "/Users/alice/atlas"}, false},
+		{"explicit owner/repo without bare fallback blocks imported conflicting owner", "imported:team-b/atlas", "mini", []string{"team-a/atlas"}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := ProjectAnyMatches(tc.project, tc.from, tc.wants); got != tc.match {

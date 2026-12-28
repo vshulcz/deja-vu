@@ -129,10 +129,13 @@ func TestSummaryTimeFloorDivAndSinceFilter(t *testing.T) {
 	}
 	got := FilterSummaries(sample, search.Options{
 		Harness: "claude",
-		Project: "app",
+		Project: "app-one",
 		Since:   24 * time.Hour,
 	})
 	if len(got) != 1 || got[0].Project != "/work/app-one" {
 		t.Fatalf("FilterSummaries Since got %+v, want only /work/app-one", got)
+	}
+	if got := FilterSummaries(sample, search.Options{Project: "app"}); len(got) != 0 {
+		t.Fatalf("FilterSummaries substring matched %+v", got)
 	}
 }
