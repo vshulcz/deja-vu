@@ -35,6 +35,8 @@ var genKeys = []string{
 	"<password>", "<a:Api-Key x=\"1\">", "<db.pass>", "<keystorePassword>", "<name>db.password</name><value>", "<key>token</key> <string>", "</",
 	"login", "redis-cli", "ftp", "sftp", "smbclient", "docker login", "machine host login",
 	"mysql", "sshpass", "Cookie:", "set-cookie:",
+	"curl --proxy-user me:", "--src-creds=me:", "--dest-creds \"me:", "--creds", "http -a me:", "HTTPS --auth me:", "xh -a \\\"me:",
+	"smbclient -U me%", "net rpc -Ume%", "RpcClient --user=me%", "lftp -u me,", "http", "xhs", "net", "lftp",
 }
 
 var genGlue = []string{

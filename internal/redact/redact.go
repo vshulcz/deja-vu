@@ -184,9 +184,16 @@ var (
 	// indistinguishable from a word, which is why the length floors here are
 	// well under the 16 the key-value patterns need.
 	sshpassRE = regexp.MustCompile(`(?i)\bsshpass\b[^\n]{0,64}?-p[ =]?['"]?([^\s'"]{3,})`)
-	// Both halves of `-u user:pass`. `docker run -u 1000:1000` is a uid and a
-	// gid in the same shape, so an all-numeric pair is left alone below.
-	userPairRE = regexp.MustCompile(`(?i)(?:^|\s)(?:-u|--user)[ =]['"]?([^\s:'"]{1,64}):([^\s'"]{3,})`)
+	// Both halves of `-u user:pass`. notALogin has what else takes that shape.
+	// `--creds` and its two siblings are the registry flags of skopeo and podman.
+	userPairRE = regexp.MustCompile(`(?i)(?:^|\s)(?:-u|--(?:proxy-)?user|--(?:src-|dest-)?creds)[ =]\\?['"]?([^\s:'"]{1,64}):((?:[^\s'"\\]|\\[^\s'"]){3,})`)
+	// The same pair where the flag is another one, or the two halves are joined
+	// by another character, so that the command has to be there: `http -a
+	// user:pass`, `smbclient -U user%pass`, `lftp -u user,pass`. `date -u +%F`
+	// is why the `-U` has to be upper case.
+	commandPairRE = regexp.MustCompile(`\b(?:(?i:https?|xhs?)(?:\s[^\n;|&]{0,200}?)?\s(?:-a|--auth)[ =]\\?['"]?[^\s:'"]{1,64}:` +
+		`|(?i:smb(?:client|get|cacls)|rpcclient|winexe|net)\b[^\n;|&]{0,200}?\s(?:-U|--user)[ =]?\\?['"]?[^\s%'"]{1,64}%` +
+		`|(?i:lftp)\b[^\n;|&]{0,200}?\s(?:-u|--user)[ =]?\\?['"]?[^\s,'"]{1,64},)((?:[^\s'"\\]|\\[^\s'"]){3,128})`)
 	// `mysql -pSecret` attaches the value to the flag, which is the one form
 	// that cannot be confused with ssh's `-p <port>`. So does `7z a -pSecret`.
 	// The value ends before its closing quote, and before the backslash that JSON
@@ -1126,8 +1133,10 @@ func redactNamedValues(s, lower string, p *kindPass) string {
 	return s
 }
 
-// How the commands of mysqlPassRE, commandPassRE and clientPassRE start.
+// How the commands of mysqlPassRE, commandPassRE, clientPassRE and
+// commandPairRE start.
 var (
+	commandPairHints = []string{"http", "xh", "smb", "rpcclient", "winexe", "net", "lftp"}
 	mysqlPassHints   = []string{"mysql", "mariadb", "7z"}
 	commandPassHints = []string{"ssh-keygen", "openssl", "zip"}
 	clientPassHints  = []string{"mongo", "cqlsh", "twine", "sqlcmd", "bcp", "ipmitool", "ldap", "security"}
@@ -1136,7 +1145,31 @@ var (
 type cliFlagSpans struct {
 	sshpass, userPair, mysql, login bool
 	passArg, keyStore               bool
-	command, client                 bool
+	command, client, commandPair    bool
+}
+
+// scanPairFlag looks at the flag whose dash is at k, for the rules that mask
+// the password of a user and password in one argument.
+func (f *cliFlagSpans) scanPairFlag(lower string, k int) {
+	name := strings.TrimLeft(lower[k:min(len(lower), k+16)], "-")
+	if end := strings.IndexAny(name, " ="); end >= 0 {
+		name = name[:end]
+	}
+	value := lower[k:min(len(lower), k+300)]
+	switch name {
+	case "u", "user", "proxy-user", "creds", "src-creds", "dest-creds":
+		f.userPair = f.userPair || strings.Contains(value, ":")
+	case "a", "auth":
+	default:
+		// `smbclient -Uuser%pass`
+		if name == "" || name[0] != 'u' {
+			return
+		}
+	}
+	if !f.commandPair && strings.ContainsAny(value, ":%,") {
+		// Two hundred runes of four bytes, and the command.
+		f.commandPair = containsAny(lower[max(0, k-840):k], commandPairHints)
+	}
 }
 
 // scanPassFlag looks at the flag whose dash is at k, for the rules that need
@@ -1191,6 +1224,7 @@ func scanCLIFlagSpans(lower string) cliFlagSpans {
 		hasSpaceBefore := k > 0 && isSpaceByte(lower[k-1])
 		if atStartOrSpace {
 			flags.scanPassFlag(lower, k)
+			flags.scanPairFlag(lower, k)
 		}
 
 		switch next {
@@ -1212,18 +1246,9 @@ func scanCLIFlagSpans(lower string) cliFlagSpans {
 				hasLoginCommand(lower[max(0, k-496):k]) {
 				flags.login = true
 			}
-		case 'u':
-			if atStartOrSpace && !flags.userPair && k+2 < len(lower) && (lower[k+2] == ' ' || lower[k+2] == '=') &&
-				strings.IndexByte(lower[k:min(len(lower), k+300)], ':') >= 0 {
-				flags.userPair = true
-			}
 		case '-':
 			if !atStartOrSpace {
 				continue
-			}
-			if !flags.userPair && k+6 < len(lower) && lower[k+1:k+6] == "-user" && (lower[k+6] == ' ' || lower[k+6] == '=') &&
-				strings.IndexByte(lower[k:min(len(lower), k+300)], ':') >= 0 {
-				flags.userPair = true
 			}
 			if hasSpaceBefore && !flags.login &&
 				((k+10 < len(lower) && lower[k+1:k+10] == "-password" && isLoginSep(lower[k+10])) ||
@@ -1248,10 +1273,12 @@ func redactCLIFlags(s, lower string, p *kindPass) string {
 		if flags.sshpass {
 			s = replaceGroup(s, sshpassRE, 1, "[redacted:command-password]", p, nil)
 		}
+		if flags.commandPair {
+			s = replaceGroup(s, commandPairRE, 1, "[redacted:command-password]", p, nil)
+		}
 		if flags.userPair {
 			s = replaceGroup(s, userPairRE, 2, "[redacted:command-password]", p, func(m []string) bool {
-				// A uid:gid pair, not a login.
-				return allDigits(m[1]) && allDigits(m[2])
+				return notALogin(m[1], m[2])
 			})
 		}
 		if flags.mysql {
@@ -1293,6 +1320,16 @@ func redactCLIFlags(s, lower string, p *kindPass) string {
 		s = replaceGroup(s, cookieRE, 1, "[redacted:cookie]", p, nil)
 	}
 	return s
+}
+
+// notALogin reports whether before:after, given to a flag of userPairRE, is no
+// user and password.
+func notALogin(before, after string) bool {
+	return allDigits(before) && allDigits(after) || // `docker run -u 1000:1000`
+		strings.HasPrefix(after, "//") || // `ffuf -u https://host/`
+		len(before) == 1 && strings.ContainsAny(after[:1], `/\`) || // `--creds C:\keys\me.creds`
+		strings.HasPrefix(before, "+%") || // `date -u +%H:%M:%S`
+		strings.HasSuffix(before, "[redacted") // `-U user%[redacted:command-password]`
 }
 
 func isLoginPortFlag(fullMatch, value string) bool {
