@@ -86,7 +86,7 @@ func earlierNameNote(dir, typed string, target search.BlameTarget) string {
 					targetLast = when
 				}
 				targetProjects[m.Project] = true
-				targetDirs[path.Dir(filepath.ToSlash(p))] = true
+				targetDirs[path.Dir(crossSlash(p))] = true
 				continue
 			}
 			if when.After(lastTouch[p]) {
@@ -133,10 +133,11 @@ func earlierNameNote(dir, typed string, target search.BlameTarget) string {
 		// Same directory and same kind of file. A rename moves a name, not a
 		// file's place in the tree — and when it does move one, saying nothing
 		// beats pointing at a vendored copy or a file from another package.
-		if !targetDirs[path.Dir(filepath.ToSlash(p))] {
+		slashP := crossSlash(p)
+		if !targetDirs[path.Dir(slashP)] {
 			continue
 		}
-		if path.Ext(p) != path.Ext(target.Base) {
+		if path.Ext(slashP) != path.Ext(target.Base) {
 			continue
 		}
 		// The timing is the same for a rename and for two files that merely
@@ -153,7 +154,7 @@ func earlierNameNote(dir, typed string, target search.BlameTarget) string {
 			break
 		}
 		reads++
-		if !sessionSaysItMoved(dir, j.harness, j.session, path.Base(p), target.Base) {
+		if !sessionSaysItMoved(dir, j.harness, j.session, path.Base(slashP), target.Base) {
 			continue
 		}
 		best = p
@@ -178,12 +179,16 @@ func earlierNameNote(dir, typed string, target search.BlameTarget) string {
 // `internal/b/util.go` are two files, and folding them together dragged one
 // file's first touch back to the other's, which killed the very renames this
 // note is about.
+func crossSlash(p string) string {
+	return strings.ReplaceAll(filepath.ToSlash(p), "\\", "/")
+}
+
 func blameSamePath(touched, typed string, target search.BlameTarget) bool {
 	if touched == target.FullPath {
 		return true
 	}
-	q := strings.TrimPrefix(filepath.ToSlash(typed), "./")
-	t := filepath.ToSlash(touched)
+	q := strings.TrimPrefix(crossSlash(typed), "./")
+	t := crossSlash(touched)
 	if q == "" {
 		return false
 	}
@@ -209,7 +214,7 @@ func sessionSaysItMoved(dir, harness, id, from, to string) bool {
 		// Not what a file says about itself: an edit's payload is carried in
 		// the message text, so a file whose contents read "renamed from x" was
 		// voting for a rename nobody performed.
-		if m.Role == sources.RoleFiles || m.Role == sources.RoleEdit || m.Role == "tool_result" {
+		if m.Role == sources.RoleFiles || m.Role == sources.RoleEdit || m.Role == sources.RoleToolOutput {
 			continue
 		}
 		text := strings.ToLower(m.Text)

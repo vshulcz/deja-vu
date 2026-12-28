@@ -211,10 +211,10 @@ func isBlameCommitOrRange(cwd, raw string) bool {
 	}
 	repoRoot := strings.TrimSpace(rootOut)
 	if strings.Contains(raw, "..") {
-		_, err = gitRun(repoRoot, "rev-list", "--max-count=1", raw, "--")
+		_, err = gitRun(repoRoot, "rev-list", "--max-count=1", "--end-of-options", raw, "--")
 		return err == nil
 	}
-	out, err := gitRun(repoRoot, "rev-parse", "--verify", raw+"^{commit}")
+	out, err := gitRun(repoRoot, "rev-parse", "--verify", "--end-of-options", raw+"^{commit}")
 	return err == nil && strings.TrimSpace(out) != ""
 }
 
@@ -222,7 +222,7 @@ func gitOriginCommits(repoRoot, rev string, limit int) ([]originCommit, error) {
 	isRange := strings.Contains(rev, "..")
 	var shas []string
 	if isRange {
-		out, err := gitRun(repoRoot, "rev-list", fmt.Sprintf("--max-count=%d", limit), rev, "--")
+		out, err := gitRun(repoRoot, "rev-list", fmt.Sprintf("--max-count=%d", limit), "--end-of-options", rev, "--")
 		if err != nil {
 			if msg := gitStderrLine(err); msg != "" {
 				return nil, fmt.Errorf("blame: %s: %s", rev, msg)
@@ -235,7 +235,7 @@ func gitOriginCommits(repoRoot, rev string, limit int) ([]originCommit, error) {
 			}
 		}
 	} else {
-		out, err := gitRun(repoRoot, "rev-parse", "--verify", rev+"^{commit}")
+		out, err := gitRun(repoRoot, "rev-parse", "--verify", "--end-of-options", rev+"^{commit}")
 		if err != nil || strings.TrimSpace(out) == "" {
 			if msg := gitStderrLine(err); msg != "" {
 				return nil, fmt.Errorf("blame: %s: %s", rev, msg)
@@ -269,7 +269,7 @@ func gitOriginOneCommit(repoRoot, sha string) (originCommit, error) {
 	if sec, err := strconv.ParseInt(strings.TrimSpace(lines[2]), 10, 64); err == nil {
 		when = time.Unix(sec, 0)
 	}
-	diffOut, _ := gitRun(repoRoot, "show", "--unified=0", "--format=", sha)
+	diffOut, _ := gitRun(repoRoot, "-c", "core.quotepath=false", "-c", "diff.noprefix=false", "-c", "diff.mnemonicPrefix=false", "show", "--unified=0", "--format=", sha)
 	return originCommit{
 		SHA:     strings.TrimSpace(lines[0]),
 		Author:  strings.TrimSpace(lines[1]),
