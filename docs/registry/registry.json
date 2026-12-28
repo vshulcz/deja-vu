@@ -3896,6 +3896,125 @@
       }
     },
     {
+      "id": "pi-roam",
+      "store_paths": [
+        "~/.local/share/pi/pis/<name>/workers/<session>/store.sqlite",
+        "~/Library/Application Support/Pi/pis/<name>/workers/<session>/store.sqlite",
+        "%LOCALAPPDATA%\\Pi\\pis\\<name>\\workers\\<session>\\store.sqlite",
+        "${DEJA_PI_ROAM_ROOT}"
+      ],
+      "format_kind": "sqlite",
+      "fixture_paths": [
+        "fixtures/registry/pi-roam/session.sql"
+      ],
+      "parser_source": "internal/sources/pi_roam.go",
+      "last_verified": "2026-12-24",
+      "display_name": "Pi Roam",
+      "capabilities": {
+        "mcp": false,
+        "auto": false,
+        "skill": false,
+        "command": false,
+        "resume": false,
+        "handoff": "paste",
+        "prereq": "sqlite3"
+      },
+      "gaps": {
+        "mcp": {
+          "state": "todo",
+          "why": "Pi Roam reads MCP servers from ~/.config/pi/mcp.json; deja has no install target that writes an entry there",
+          "source": "https://github.com/vshulcz/deja-vu/issues/6925"
+        },
+        "auto": {
+          "state": "todo",
+          "why": "Pi Roam takes hooks and prompt sections from its own plugins; deja ships no Pi Roam plugin to deliver recall through",
+          "source": "https://github.com/vshulcz/deja-vu/issues/6925"
+        },
+        "skill": {
+          "state": "todo",
+          "why": "Pi Roam loads skills from ~/.config/pi/skills and ~/.agents/skills; no deja install target writes one for it",
+          "source": "https://github.com/vshulcz/deja-vu/issues/6925"
+        },
+        "command": {
+          "state": "todo",
+          "why": "Pi Roam loads prompt templates from ~/.config/pi/prompts; no deja install target writes a /deja template there",
+          "source": "https://github.com/vshulcz/deja-vu/issues/6925"
+        },
+        "resume": {
+          "state": "impossible",
+          "why": "Pi Roam sessions open in its page or app, and the pi-roam CLI has no command that opens one by id",
+          "source": "https://github.com/earendil-works/pi/tree/main/apps/roam"
+        }
+      },
+      "surfaces": {
+        "digest": {
+          "status": "no",
+          "proof": "todo",
+          "note": "no install target: a digest needs a Pi Roam plugin with a prompt section (#6925)"
+        },
+        "prompt": {
+          "status": "no",
+          "proof": "todo",
+          "note": "no install target: per-prompt recall needs a Pi Roam plugin (#6925)"
+        },
+        "pre_tool": {
+          "status": "no",
+          "proof": "todo",
+          "note": "no install target: a hook before a tool needs a Pi Roam plugin (#6925)"
+        },
+        "failure": {
+          "status": "no",
+          "proof": "todo",
+          "note": "no install target: a hook after a tool needs a Pi Roam plugin (#6925)"
+        },
+        "compaction_reset": {
+          "status": "no",
+          "proof": "todo",
+          "note": "no install target; the store keeps the turns before a compaction and the reader reads them (#6925)"
+        },
+        "compaction_capture": {
+          "status": "no",
+          "proof": "todo",
+          "note": "no install target that sees a compaction as it happens (#6925)"
+        },
+        "compaction_packet": {
+          "status": "no",
+          "proof": "todo",
+          "note": "no install target to deliver a packet through (#6925)"
+        },
+        "mcp": {
+          "status": "no",
+          "proof": "todo",
+          "note": "no install target writes ~/.config/pi/mcp.json (#6925)"
+        },
+        "handoff": {
+          "status": "partial",
+          "proof": "fixture",
+          "note": "paste only: the pi-roam CLI takes no prompt, so deja prints the packet to paste"
+        },
+        "session_end": {
+          "status": "no",
+          "proof": "todo",
+          "note": "no install target that hears a session end (#6925)"
+        },
+        "rules": {
+          "status": "no",
+          "proof": "todo",
+          "note": "no install target writes rules for Pi Roam (#6925)"
+        },
+        "statusline": {
+          "status": "no",
+          "proof": "todo",
+          "note": "no install target: a status line needs a Pi Roam plugin (#6925)"
+        },
+        "reader": {
+          "status": "yes",
+          "proof": "fixture",
+          "note": "internal/sources/pi_roam.go reads each session's store.sqlite read-only, with its sub-agents and forks; server/store.sqlite is never opened"
+        }
+      }
+    },
+    {
       "id": "prime",
       "store_paths": [
         "${DEJA_PRIME_ROOT:-~/.prime/agent/sessions}/**/*.jsonl",

@@ -92,6 +92,7 @@ func stampDatabaseStores(files map[string]FileState, sessions map[string]Session
 	setStoreLastUpdated(files, sessions, "omnigent", sources.OmnigentDB())
 	stampAll("orca", sources.OrcaDBPaths())
 	setStoreLastUpdated(files, sessions, "zenflow", sources.ZenflowDB())
+	stampAll("pi-roam", sources.PiRoamDBs())
 }
 
 // snapshotDatabaseStoreCursors records rowid cursors for database stores that

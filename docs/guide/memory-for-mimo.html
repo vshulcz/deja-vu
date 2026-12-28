@@ -219,7 +219,7 @@
 <p>Everything above, plus <code>~/.config/mimocode/plugins/deja.js</code> and the TUI status plugin <code>~/.config/mimocode/plugins/deja-status.tsx</code> registered in <code>tui.json</code>. The plugin injects the project digest on the first turn, recalls relevant sessions per prompt, captures compactions, and surfaces file history and past error fixes on tool calls.</p>
 
 <h2>The part that is not about this harness</h2>
-<p>The index covers every agent's transcripts on the machine — fifty-five of them today, <a href="where-sessions-are-stored.html">each in its own format</a> — so a fix found in Claude Code or Codex answers a question asked in MiMo-Code, and the reverse. <a href="privacy.html">Indexing and search stay local</a>, and credentials are stripped as the index is built.</p>
+<p>The index covers every agent's transcripts on the machine — fifty-six of them today, <a href="where-sessions-are-stored.html">each in its own format</a> — so a fix found in Claude Code or Codex answers a question asked in MiMo-Code, and the reverse. <a href="privacy.html">Indexing and search stay local</a>, and credentials are stripped as the index is built.</p>
 
 <h2>Repository memory &amp; handoff</h2>
 <p>Share vetted project decisions, gotchas, and handoffs through a dedicated team git repository (<code>deja team init --remote &lt;url&gt;</code>, <code>deja remember --scope team</code>, <code>deja team sync</code>). Entries are scrubbed before write, stored in per-member JSONL shards under <code>~/.config/deja/teams/</code>, and loaded with trust tiers (<code>{"activations":{"auto":{"team":false}}}</code> in the trust policy keeps them out of hooks). See <a href="team-memory.html">team memory</a>.</p>

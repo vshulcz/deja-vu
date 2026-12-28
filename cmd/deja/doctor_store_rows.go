@@ -472,6 +472,14 @@ func (r *doctorStoreRows) laterStores(sqlite bool) {
 	r.row("orca", orcaLoc, orcaPresent, orcaDetail)
 	zenflowDB := sources.ZenflowDB()
 	r.row("zenflow", zenflowDB, doctorFilePresent(zenflowDB), doctorSQLiteDetail(zenflowDB, sqlite))
+	// A store per session: one row counts them, where a row each would be
+	// hundreds.
+	roamRoot, roamStores := sources.PiRoamRoot(), len(sources.PiRoamDBs())
+	roamDetail := doctorCount(roamStores, "store")
+	if roamStores > 0 && !sqlite {
+		roamDetail += ", sqlite3 CLI " + sqliteGap() + " — sessions unavailable"
+	}
+	r.row("pi-roam", roamRoot, doctorExists(roamRoot), roamDetail)
 	// One store per project rather than one per machine, so the registry is
 	// what makes them findable at all. Name it even when it lists nothing:
 	// "the registry is empty" is the answer for someone whose crush sessions

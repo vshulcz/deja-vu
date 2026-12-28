@@ -687,6 +687,7 @@ var compactionPlanBuilders = map[string]func(id string, safeID bool) compactionS
 	"omnigent":     compactionPlanOmnigent,
 	"orca":         compactionPlanOrca,
 	"zenflow":      compactionPlanZenflow,
+	"pi-roam":      compactionPlanPiRoam,
 	"ante":         compactionPlanAnte,
 	"freehand":     compactionPlanFreeHand,
 	"deja":         compactionPlanDeja,
@@ -1292,6 +1293,19 @@ func compactionPlanOrca(_ string, _ bool) compactionSearchPlan {
 
 func compactionPlanZenflow(_ string, _ bool) compactionSearchPlan {
 	return compactionSearchPlan{dbs: []string{ZenflowDB()}}
+}
+
+// compactionPlanPiRoam goes by the store's directory, which is named after the
+// session: a sub-agent's or fork's id is that name and a conversation number.
+func compactionPlanPiRoam(id string, safeID bool) compactionSearchPlan {
+	if !safeID {
+		return compactionSearchPlan{}
+	}
+	rel := filepath.Join("workers", piRoamStoreName(id), piRoamDBName)
+	return compactionSearchPlan{
+		direct:  []string{filepath.Join(PiRoamRoot(), rel)},
+		shallow: []compactionShallowSpec{{dir: PiRoamRoot(), rels: []string{rel}}},
+	}
 }
 
 func compactionPlanAnte(id string, safeID bool) compactionSearchPlan {

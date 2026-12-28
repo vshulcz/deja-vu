@@ -344,6 +344,7 @@ var mcpClientPrefixHarnesses = []struct {
 	{"reasonix", []string{"reasonix"}},
 	{"cherrystudio", []string{"cherrystudio"}},
 	{"cherry-studio", []string{"cherrystudio"}},
+	{"pi-roam", []string{"pi-roam"}},
 	{"pi-", []string{"pi"}},
 	{"omp", []string{"omp"}},
 	{"oh-my-pi", []string{"omp"}},

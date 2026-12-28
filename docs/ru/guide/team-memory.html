@@ -5,7 +5,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Командная память через Git (deja team) — deja-vu</title>
-<meta name="description" content="Общая память команды в отдельном Git-репозитории: очищенные шарды JSONL на участника, 5 типов карточек, индекс FTS5 и работа во всех 55 агентах.">
+<meta name="description" content="Общая память команды в отдельном Git-репозитории: очищенные шарды JSONL на участника, 5 типов карточек, индекс FTS5 и работа во всех 56 агентах.">
 <link rel="canonical" href="https://vshulcz.github.io/deja-vu/ru/guide/team-memory.html">
 <link rel="alternate" hreflang="ru" href="https://vshulcz.github.io/deja-vu/ru/guide/team-memory.html">
 <link rel="alternate" hreflang="en" href="https://vshulcz.github.io/deja-vu/guide/team-memory.html">
@@ -14,7 +14,7 @@
 <meta property="og:type" content="article">
 <meta property="og:locale" content="ru_RU">
 <meta property="og:title" content="Командная память через Git (deja team)">
-<meta property="og:description" content="Общая память команды в отдельном Git-репозитории: очищенные шарды JSONL на участника, 5 типов карточек, индекс FTS5 и работа во всех 55 агентах.">
+<meta property="og:description" content="Общая память команды в отдельном Git-репозитории: очищенные шарды JSONL на участника, 5 типов карточек, индекс FTS5 и работа во всех 56 агентах.">
 <meta property="og:url" content="https://vshulcz.github.io/deja-vu/ru/guide/team-memory.html">
 <meta property="og:image" content="https://vshulcz.github.io/deja-vu/assets/og.png">
 <meta name="twitter:card" content="summary_large_image">
@@ -23,7 +23,7 @@
 <meta property="og:image:alt" content="deja-vu — локальная память и поиск по истории для кодинг-агентов">
 <link rel="describedby" type="text/markdown" href="https://vshulcz.github.io/deja-vu/llms.txt">
 <meta name="twitter:title" content="Командная память через Git (deja team)">
-<meta name="twitter:description" content="Общая память команды в отдельном Git-репозитории: очищенные шарды JSONL на участника, 5 типов карточек, индекс FTS5 и работа во всех 55 агентах.">
+<meta name="twitter:description" content="Общая память команды в отдельном Git-репозитории: очищенные шарды JSONL на участника, 5 типов карточек, индекс FTS5 и работа во всех 56 агентах.">
 <meta name="twitter:image" content="https://vshulcz.github.io/deja-vu/assets/og.png">
 <link rel="icon" type="image/svg+xml" sizes="16x16" href="../../assets/favicon.svg">
 <link rel="icon" type="image/svg+xml" sizes="any" href="../../assets/icon.svg">
@@ -35,7 +35,7 @@
 <meta property="og:site_name" content="deja-vu">
 <link rel="apple-touch-icon" href="../../assets/icon.svg">
 <link rel="sitemap" type="application/xml" href="https://vshulcz.github.io/deja-vu/sitemap.xml">
-<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Командная память через Git (deja team)", "description": "Общая память команды в отдельном Git-репозитории: очищенные шарды JSONL на участника, 5 типов карточек, индекс FTS5 и работа во всех 55 агентах.", "url": "https://vshulcz.github.io/deja-vu/ru/guide/team-memory.html", "inLanguage": "ru", "author": {"@type": "Person", "name": "vshulcz"}, "publisher": {"@type": "Person", "name": "vshulcz"}, "mainEntityOfPage": {"@type": "WebPage", "@id": "https://vshulcz.github.io/deja-vu/ru/guide/team-memory.html"}, "isPartOf": {"@type": "WebSite", "name": "deja-vu", "url": "https://vshulcz.github.io/deja-vu/"}, "datePublished": "2026-12-22", "dateModified": "2026-12-24"}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Командная память через Git (deja team)", "description": "Общая память команды в отдельном Git-репозитории: очищенные шарды JSONL на участника, 5 типов карточек, индекс FTS5 и работа во всех 56 агентах.", "url": "https://vshulcz.github.io/deja-vu/ru/guide/team-memory.html", "inLanguage": "ru", "author": {"@type": "Person", "name": "vshulcz"}, "publisher": {"@type": "Person", "name": "vshulcz"}, "mainEntityOfPage": {"@type": "WebPage", "@id": "https://vshulcz.github.io/deja-vu/ru/guide/team-memory.html"}, "isPartOf": {"@type": "WebSite", "name": "deja-vu", "url": "https://vshulcz.github.io/deja-vu/"}, "datePublished": "2026-12-22", "dateModified": "2026-12-24"}</script>
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "deja-vu", "item": "https://vshulcz.github.io/deja-vu/"}, {"@type": "ListItem", "position": 2, "name": "Командная память", "item": "https://vshulcz.github.io/deja-vu/ru/guide/team-memory.html"}]}</script>
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity":[{"@type": "Question","name": "Как поделиться находками кодинг-агента с командой?","acceptedAnswer": {"@type": "Answer", "text": "Один раз выполните deja team init --remote <url> (или --bare <path>), а коллеги подключаются через deja team join --remote <url>. Карточки хранятся в отдельном Git-репозитории вне рабочего дерева проекта."}},{"@type": "Question", "name": "Пишет ли deja файлы .deja/memory.jsonl в репозиторий кода?", "acceptedAnswer": {"@type": "Answer", "text": "Нет. deja team заменяет .deja/memory.jsonl и хранит шарды участников в ~/.config/deja/teams/. Старые файлы .deja/ переносятся командой deja team import-repo."}},{"@type": "Question", "name": "Можно ли проверять записи перед отправкой в команду?", "acceptedAnswer": {"@type": "Answer", "text": "Да. Передайте --mode manual в deja team init или deja team join. Кандидаты останутся в локальной очереди до одобрения через deja team queue approve, edit или drop."}}]}</script>
 </head>
@@ -50,7 +50,7 @@
 <a href="agents.html">MCP-сервер и агенты</a>
 <a href="does-my-agent-remember.html">Помнит ли агент прошлые сессии?</a>
 <a href="after-compaction.html">Что теряется при компакции</a>
-<a href="where-sessions-are-stored.html">Где хранятся сессии 55 агентов</a>
+<a href="where-sessions-are-stored.html">Где хранятся сессии 56 агентов</a>
 <a href="recover-a-deleted-session.html">Восстановление удалённых сессий</a>
 <div class="grp">По агентам (RU)</div>
 <a href="memory-for-claude-code.html">Память для Claude Code</a>
@@ -119,7 +119,7 @@ deja team queue drop &lt;id-prefix&gt;</pre>
 <h2>Тройной барьер очистки</h2>
 <p>Перед записью в шард или очередь <code>deja team</code> отбрасывает маркеры сырых промптов, вырезает домашние каталоги, абсолютные пути и секреты и отклоняет событие, если после очистки остался секрет или одни заглушки. Очистка командной памяти остаётся включённой даже при <code>DEJA_NO_REDACT=1</code>.</p>
 
-<h2>Доставка во всех 55 агентах</h2>
+<h2>Доставка во всех 56 агентах</h2>
 <ul>
   <li><b>Хуки жизненного цикла:</b> <code>SessionStart</code>, хуки промптов и инструментов подставляют проверенные сводки в рамках бюджета байт (отключается через <code>DEJA_RECALL=off</code> или <code>{"activations":{"auto":{"team":false}}}</code>).</li>
   <li><b>MCP и CLI 1:1:</b> первый вызов MCP приносит <code>[team alert]</code>; режимы <code>orient</code>, <code>review</code>, <code>blame</code>, <code>fix</code>, <code>context</code> и <code>remember</code> (<code>scope:"team"</code>) имеют точные CLI-аналоги, включая <code>deja team search</code> и <code>deja team show</code> для агентов без хуков и MCP.</li>

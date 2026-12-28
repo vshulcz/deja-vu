@@ -277,6 +277,7 @@ func TestSQLiteStoreReadersDecodeTrailingAndSubqueryErrors(t *testing.T) {
 		{"omnigent", func(db string) error { _, err := ParseOmnigentDB(db); return err }},
 		{"orca", func(db string) error { _, err := ParseOrcaDB(db); return err }},
 		{"zenflow", func(db string) error { _, err := ParseZenflowDB(db); return err }},
+		{"pi-roam", func(db string) error { _, err := ParsePiRoamDB(db); return err }},
 		{"openclaw", func(db string) error { _, err := parseOpenClawDBWhere(db, ""); return err }},
 		{"grok", func(db string) error { _, err := ParseGrokDBSince(db, time.Time{}); return err }},
 		{"kiro", func(db string) error { _, err := ParseKiroDB(db); return err }},
@@ -289,6 +290,7 @@ func TestSQLiteStoreReadersDecodeTrailingAndSubqueryErrors(t *testing.T) {
 	}{
 		{"bad_decode", `printf '{"bad":\n'; printf 'Error: bad row\n' >&2; exit 1`, "Error: bad row"},
 		{"trailing_tokens", `printf 'Progr'; printf 'Error: trailing\n' >&2; exit 1`, "Error: trailing"},
+		{"trailing_brace", `printf '}garbage'`, "unexpected shell output"},
 	}
 	for _, r := range readers {
 		for _, a := range actions {

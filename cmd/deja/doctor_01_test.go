@@ -780,11 +780,43 @@ func TestDoctorNamesABrokenSQLite3(t *testing.T) {
 	}
 }
 
+// A Pi Roam session is a database of its own, so without the CLI the store is
+// named as needing it, the way openclaw's is, and not as a changed format.
+func TestDoctorPiRoamNeedsSQLite3(t *testing.T) {
+	root := filepath.Join(hermeticEnv(t), "pis")
+	t.Setenv("DEJA_PI_ROAM_ROOT", root)
+	db := filepath.Join(root, "default", "workers", "s1", "store.sqlite")
+	if err := os.MkdirAll(filepath.Dir(db), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(db, []byte("SQLite format 3\x00"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", t.TempDir())
+	sources.ResetSQLite3Probe()
+	t.Cleanup(sources.ResetSQLite3Probe)
+
+	var store doctorStore
+	for _, check := range doctorStoreChecks() {
+		if check.name == "pi-roam" {
+			store, _ = inspectDoctorStore(check)
+		}
+	}
+	if store.State != "needs-sqlite3" || store.Files != 1 {
+		t.Fatalf("pi-roam store = %+v, want needs-sqlite3 over one file", store)
+	}
+	var warn strings.Builder
+	printDoctorStoreWarnings(&warn, []doctorStore{store})
+	if !strings.Contains(warn.String(), "pi-roam store needs the sqlite3 CLI") {
+		t.Errorf("warning:\n%s", warn.String())
+	}
+}
+
 // Removing the sqlite3 CLI told the user their harness had changed its format
 // and asked them to report it — two lines above deja naming the missing CLI
 // itself (#792).
 func TestDoctorSeparatesAMissingToolFromAChangedFormat(t *testing.T) {
-	for _, name := range []string{"opencode", "cursor", "grok", "hermes", "goose"} {
+	for _, name := range []string{"opencode", "cursor", "grok", "hermes", "goose", "pi-roam"} {
 		if !storeNeedsSQLite3(name) {
 			t.Errorf("%s reads through the sqlite3 CLI but is not listed", name)
 		}
@@ -1901,6 +1933,9 @@ func TestDoctorJSONGolden(t *testing.T) {
 	// Zenflow's app data directory on macOS and Windows normalises to ~/.local/share/zenflow.
 	got = strings.ReplaceAll(got, "<tmp>/home/Library/Application Support/zenflow", "<tmp>/home/.local/share/zenflow")
 	got = strings.ReplaceAll(got, "<tmp>/home/AppData/Local/zenflow", "<tmp>/home/.local/share/zenflow")
+	// Pi Roam's data directory on macOS and Windows normalises to ~/.local/share/pi.
+	got = strings.ReplaceAll(got, "<tmp>/home/Library/Application Support/Pi", "<tmp>/home/.local/share/pi")
+	got = strings.ReplaceAll(got, "<tmp>/home/AppData/Local/Pi", "<tmp>/home/.local/share/pi")
 	// Doubao Desktop's user data directory normalises across macOS and Windows to ~/.config/Doubao.
 	got = strings.ReplaceAll(got, "<tmp>/home/Library/Application Support/Doubao", "<tmp>/home/.config/Doubao")
 	got = strings.ReplaceAll(got, "<tmp>/home/AppData/Local/Doubao/User Data", "<tmp>/home/.config/Doubao")

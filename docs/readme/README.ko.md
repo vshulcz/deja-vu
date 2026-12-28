@@ -5,7 +5,7 @@
   </picture>
 </p>
 
-<p align="center"><b>Claude Code, Codex, Cursor, OpenCode, Gemini CLI (+50개)를 위한 즉각적인 로컬 메모리 — 디스크에 이미 남아 있는 세션 로그를 바로 읽습니다.</b><br>
+<p align="center"><b>Claude Code, Codex, Cursor, OpenCode, Gemini CLI (+51개)를 위한 즉각적인 로컬 메모리 — 디스크에 이미 남아 있는 세션 로그를 바로 읽습니다.</b><br>
 에이전트 간 작업 인계 &middot; 암호화된 머신 간 SSH 동기화 &middot; LLM 호출 <b>0</b>회, API 비용 <b>$0</b> &middot; 로컬 역인덱스 &middot; 단일 Go 바이너리.</p>
 
 <!-- lang-switcher:start -->
@@ -41,7 +41,7 @@ sh -c 'installer=$(curl -fsSL https://raw.githubusercontent.com/vshulcz/deja-vu/
 <!-- install-hero:end -->
 
 ```sh
-$ deja "jwt refresh token"             # 55개 코딩 에이전트 통합 어휘·구조 검색
+$ deja "jwt refresh token"             # 56개 코딩 에이전트 통합 어휘·구조 검색
 $ deja handoff --to codex              # 목표·결정 사항·남은 작업을 다른 에이전트로 인계
 $ deja sync ssh devbox                 # SSH로 머신 간 암호화된 세션 및 메모리 동기화
 $ deja restore internal/auth/jwt.go    # git commit 전에 덮어쓴 편집 스팬 복원
@@ -52,7 +52,7 @@ $ deja blame internal/auth/jwt.go:42   # 해당 줄을 작성·수정한 에이�
 
 코딩 에이전트는 이미 대화 내역을 로컬 JSONL 및 SQLite(`~/.claude`, `~/.codex`, Cursor `state.vscdb`, OpenCode, Gemini CLI, Hermes 및 나머지 지원 하네스)에 기록합니다. `deja`는 이 기록을 제자리에서 인덱싱해 `~/.cache/deja` 아래의 추가 전용(append-only) 역인덱스로 저장하고 터미널 TUI, CLI, MCP 서버, 수명주기 훅으로 제공합니다.
 
-- **첫날부터 과거 기록까지 소급 검색.** 백그라운드 캡처 데몬이나 API 키 없이도 전체 [55개 에이전트](#supported-harnesses)의 기존 세션을 즉시 검색할 수 있습니다.
+- **첫날부터 과거 기록까지 소급 검색.** 백그라운드 캡처 데몬이나 API 키 없이도 전체 [56개 에이전트](#supported-harnesses)의 기존 세션을 즉시 검색할 수 있습니다.
 - **`/compact` 및 컨텍스트 초기화 이후에도 맥락 유지.** 압축 시작 시 진행 작업, 확정 결정, 수정 파일, 검증 명령을 추출해 다음 턴에 크기 제한이 있는 복구 패킷으로 다시 주입합니다([세부 정보](../compaction.md)).
 - **에이전트 간 작업 인계(`deja handoff`).** 목표, 상시 규칙, 수정 파일, 통과한 검증, 미완료 작업을 다른 에이전트로 넘깁니다.
 - **머신 간 암호화 SSH 동기화(`deja sync ssh`).** SSH 명령 하나로 로컬 워크스테이션과 원격 개발 서버 사이에 암호화된 세션 델타, 고정 메모리, 삭제 마커를 동기화합니다.
@@ -76,7 +76,7 @@ $ deja blame internal/auth/jwt.go:42   # 해당 줄을 작성·수정한 에이�
 
 | 도구 | 기존 기록 (첫날부터) | LLM / 키 필요 여부 | MCP 스키마 부담 / 턴 | 19,195개 세션 색인 | 런타임 구성 |
 | --- | --- | --- | --- | --- | --- |
-| **deja-vu** | **지원** — 55개 에이전트 (`36/100` hit@5) | **불필요** (`$0`) | **477 tokens** (도구 1개) | **13.6 s** (`97 ms` p50) | **18.6 MB** Go 단일 바이너리, 데몬 없음 |
+| **deja-vu** | **지원** — 56개 에이전트 (`36/100` hit@5) | **불필요** (`$0`) | **477 tokens** (도구 1개) | **13.6 s** (`97 ms` p50) | **18.6 MB** Go 단일 바이너리, 데몬 없음 |
 | [claude-mem](https://github.com/thedotmack/claude-mem) | 미지원 — 빈 상태에서 시작 (`0/100`) | 필요 (모델 옵저버) | 2,307 tokens (도구 15개) | — (앞으로만 기록) | Bun 워커 + SQLite + Chroma |
 | [MemPalace](https://github.com/MemPalace/mempalace) | `mine` 실행 필요 (`20/100` hit@5) | 로컬 임베딩 | 8,183 tokens (도구 45개) | ≈3 h (`2.6 s` p50) | 312 MB + 168 MB 모델 + Chroma |
 | [agentmemory](https://github.com/rohitg00/agentmemory) | Claude JSONL 가져오기 (`34/100`) | 선택 (키 없는 BM25) | 745 tokens (도구 7개) | 95 s (`145 ms` p50) | 689 MB npm + 28 MB 엔진, 포트 4개 |
@@ -240,10 +240,10 @@ $ deja "jwt refresh token"
 
 ## 지원 하네스
 
-지원하는 55개 코딩 에이전트가 모두 하나의 인덱스, CLI, MCP 서버를 공유합니다(`DEJA_*_ROOT` 및 업스트림 경로 환경 변수 지원, [세션 형식 레지스트리](https://vshulcz.github.io/deja-vu/registry/README.html)). TRAE IDE 로그는 암호화된 DB에 저장되므로 `deja install trae-ide`는 로그 수집 없이 MCP와 스킬(`trae-ide-auto`로 훅 추가 가능)을 연결합니다.
+지원하는 56개 코딩 에이전트가 모두 하나의 인덱스, CLI, MCP 서버를 공유합니다(`DEJA_*_ROOT` 및 업스트림 경로 환경 변수 지원, [세션 형식 레지스트리](https://vshulcz.github.io/deja-vu/registry/README.html)). TRAE IDE 로그는 암호화된 DB에 저장되므로 `deja install trae-ide`는 로그 수집 없이 MCP와 스킬(`trae-ide-auto`로 훅 추가 가능)을 연결합니다.
 
 <!-- matrix:start -->
-Claude Code &middot; Codex CLI &middot; Cursor &middot; opencode &middot; Gemini CLI &middot; Antigravity &middot; OpenClaw &middot; Hermes &middot; Zed &middot; aider &middot; Amp &middot; Ante &middot; FreeHand &middot; Cherry Studio &middot; Claw Code &middot; Cline &middot; CodeArts Desktop &middot; CodeBuddy Code &middot; CodeWhale &middot; Command Code &middot; Continue &middot; Copilot CLI &middot; VS Code Copilot Chat &middot; Crush &middot; DeepSeek Harness &middot; Devin CLI &middot; Doubao &middot; gajae-code &middot; Goose &middot; Grok Build &middot; JetBrains AI Assistant &middot; Junie &middot; Kilo Code &middot; Kimchi Coding &middot; Kimi Code &middot; Kiro &middot; MiniMax Code &middot; MiMo-Code &middot; Muse Code &middot; TeleAgent &middot; Omnigent &middot; omp (Oh My Pi) &middot; Orca &middot; pi &middot; prime-agent (PrimeIntellect) &middot; Qoder &middot; Qwen Code &middot; GigaCode CLI &middot; Reasonix &middot; Roo Code &middot; Senpi &middot; TRAE CLI &middot; Windsurf / Devin Desktop &middot; ZCode &middot; Zenflow.
+Claude Code &middot; Codex CLI &middot; Cursor &middot; opencode &middot; Gemini CLI &middot; Antigravity &middot; OpenClaw &middot; Hermes &middot; Zed &middot; aider &middot; Amp &middot; Ante &middot; FreeHand &middot; Cherry Studio &middot; Claw Code &middot; Cline &middot; CodeArts Desktop &middot; CodeBuddy Code &middot; CodeWhale &middot; Command Code &middot; Continue &middot; Copilot CLI &middot; VS Code Copilot Chat &middot; Crush &middot; DeepSeek Harness &middot; Devin CLI &middot; Doubao &middot; gajae-code &middot; Goose &middot; Grok Build &middot; JetBrains AI Assistant &middot; Junie &middot; Kilo Code &middot; Kimchi Coding &middot; Kimi Code &middot; Kiro &middot; MiniMax Code &middot; MiMo-Code &middot; Muse Code &middot; TeleAgent &middot; Omnigent &middot; omp (Oh My Pi) &middot; Orca &middot; pi &middot; Pi Roam &middot; prime-agent (PrimeIntellect) &middot; Qoder &middot; Qwen Code &middot; GigaCode CLI &middot; Reasonix &middot; Roo Code &middot; Senpi &middot; TRAE CLI &middot; Windsurf / Devin Desktop &middot; ZCode &middot; Zenflow.
 
 <details>
 <summary>에이전트별 지원 기능</summary>
@@ -293,6 +293,7 @@ Claude Code &middot; Codex CLI &middot; Cursor &middot; opencode &middot; Gemini
 | opencode | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | sqlite3 |
 | Orca | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | sqlite3 |
 | pi | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — |
+| Pi Roam | — | — | — | — | ✕ | 붙여넣기 | sqlite3 |
 | prime-agent (PrimeIntellect) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — |
 | Qoder | ✅ | ✅ | ✅ | — | ✅ | 붙여넣기 | none |
 | Qwen Code | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — |
@@ -404,7 +405,7 @@ go run ./scripts/bench read       # SQLite 스토어 파서 확장성 벤치마�
 
 | 모델 | 설치 전 기존 이력 | 캡처 단계 | 런타임 종속성 | 파일 복구 |
 | --- | --- | --- | --- | --- |
-| **deja-vu** (세션 로그 인덱스) | 55개 하네스 전체 기록 | 없음 | 단일 Go 바이너리 | `deja restore <path>` |
+| **deja-vu** (세션 로그 인덱스) | 56개 하네스 전체 기록 | 없음 | 단일 Go 바이너리 | `deja restore <path>` |
 | 순방향 기록 MCP 서버 | 설치 시 빈 상태 | 명시적 쓰기 / 옵저버 훅 | 백그라운드 워커 / LLM 호출 | 불가 |
 | 원본 로그 grep | 전체 로그 | 없음 | 수동 검색, 높은 노이즈 | 불가 |
 
@@ -451,4 +452,4 @@ PR을 열기 전에 `make build test lint`를 실행하세요. 자세한 내용�
 
 MIT © [Vladislav Shulcz](https://github.com/vshulcz)
 
-<!-- source-sha256: 45255b76c0203fd0 -->
+<!-- source-sha256: 71bcda70e955ddd9 -->
