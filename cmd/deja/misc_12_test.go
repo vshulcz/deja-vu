@@ -1148,10 +1148,13 @@ func rawScrub(b []byte, kinds map[string]bool) ([]byte, redact.Counts) {
 // the file and names why, in a dry run as well.
 func TestScrubRefusesARewriteThatBreaksALine(t *testing.T) {
 	old := scrubContent
-	scrubContent = rawScrub
+	// A rule that takes the backslash of an escaped quote with the value.
+	scrubContent = func(b []byte, _ map[string]bool) ([]byte, redact.Counts) {
+		return bytes.Replace(b, []byte(`hunter22\"`), []byte(`[redacted:command-password]"`), 1), redact.Counts{"command-password": 1}
+	}
 	t.Cleanup(func() { scrubContent = old })
 
-	call := jsonLine(t, map[string]any{"type": "tool_use", "input": map[string]any{"command": "echo \"$(date -u +%H:%M:%SZ)\""}})
+	call := jsonLine(t, map[string]any{"type": "tool_use", "input": map[string]any{"command": `curl -u "me:hunter22" https://example.com`}})
 	p := scrubFixture(t, "s.jsonl", `{"type":"user"}`, call)
 	before, err := os.ReadFile(p)
 	if err != nil {

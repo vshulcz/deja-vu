@@ -743,9 +743,11 @@ var (
 		func(_ *view, k int) (int, int, bool) { return unique(k) })
 	webhookFind = newFinder(webhookPathRE, 0, false, []string{"/services/", "/workflows/", "/triggers/", "/api/webhooks/"},
 		func(_ *view, k int) (int, int, bool) { return unique(k) })
-	// `(?:^|\s)(?:-u|--user)`: the space sits one or two bytes before the "-u".
-	userPairFind = newFinder(userPairRE, 2, true, []string{"-u"},
-		func(_ *view, k int) (int, int, bool) { return max(k-2, 0), k, true })
+	// The space sits at most eight bytes before the "-u" of `--proxy-user` and
+	// the "creds" of `--dest-creds`.
+	userPairFind = newFinder(userPairRE, 8, true, []string{"-u", "creds"},
+		func(_ *view, k int) (int, int, bool) { return max(k-8, 0), k, true })
+	commandPairFind = newFinder(commandPairRE, 0, true, commandPairHints, wordStart)
 	// `\b(?:set-)?cookie:` starts at the "set-" when there is one.
 	cookieFind = newFinder(cookieRE, 4, true, []string{"cookie:"},
 		func(_ *view, k int) (int, int, bool) { return max(k-4, 0), k, true })
@@ -818,5 +820,5 @@ var finders = map[*regexp.Regexp]*finder{
 	namedQuotedRE: namedQuotedFind, namedBareRE: namedBareFind, xmlSecretRE: xmlSecretFind, xmlPairRE: xmlPairFind,
 	mysqlPassRE: mysqlFind, awsSecretRE: awsSecretFind, authTokenRE: authTokenFind,
 	jwtRE: jwtFind, awsAccessKeyRE: awsAccessKeyFind, webhookPathRE: webhookFind,
-	userPairRE: userPairFind, cookieRE: cookieFind, telegramBotTokenRE: telegramFind,
+	userPairRE: userPairFind, commandPairRE: commandPairFind, cookieRE: cookieFind, telegramBotTokenRE: telegramFind,
 }
