@@ -166,7 +166,7 @@ func TestDeleteCompanionsRefuseUnsafeIDs(t *testing.T) {
 	writeFile(t, filepath.Join(home, ".codex", "sessions", "2026", "01", "02", "rollout-x-other.jsonl"), "{}\n")
 	writeFile(t, filepath.Join(home, ".cursor", "chats", "h", "other", "store.db"), "db")
 	writeFile(t, filepath.Join(home, "secret"), "x")
-	for _, id := range []string{"", "*", "?", "[o]ther", "other]", "../secret", `..\secret`, "a/b", `a\b`} {
+	for _, id := range []string{"", "*", "?", "ot[h]er", "other]", "../secret", `..\secret`, "a/b", `a\b`} {
 		for _, harness := range []string{"codex", "qwen", "cursor", "antigravity"} {
 			s := model.Session{Harness: harness, ID: id, Path: filepath.Join(home, ".cursor", "chats", "h", "x", "x.jsonl")}
 			if got := companions(s); len(got) != 0 {
