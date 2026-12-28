@@ -37,7 +37,10 @@ const (
 // transcriptStep is as much of an antigravity step as this hook reads.
 type transcriptStep struct {
 	Type      string `json:"type"`
+	Status    string `json:"status"`
 	Content   string `json:"content"`
+	Error     string `json:"error"`
+	ExitCode  *int   `json:"exit_code"`
 	CreatedAt string `json:"created_at"`
 	ToolCalls any    `json:"tool_calls"`
 }
@@ -158,9 +161,6 @@ func selectAntigravityWorkspaces(paths []string, convFallback string, steps []tr
 	if len(cands) == 0 && strings.TrimSpace(convFallback) != "" {
 		cands = append(cands, strings.TrimSpace(convFallback))
 	}
-	if len(cands) == 0 {
-		return "", ""
-	}
 	var gitCands []string
 	for _, ws := range cands {
 		if fi, err := os.Stat(ws); err == nil && fi.IsDir() && sources.RepoRoot(ws) != "" {
@@ -202,6 +202,9 @@ func selectAntigravityWorkspaces(paths []string, convFallback string, steps []tr
 			}
 		}
 	}
+	if len(cands) == 0 {
+		return "", ""
+	}
 	for _, ws := range cands {
 		if fi, err := os.Stat(ws); err == nil && fi.IsDir() && len(digest.ProjectNameCandidates(ws)) > 0 && sources.RepoRoot(ws) != "" {
 			return ws, ws
@@ -222,7 +225,7 @@ func selectAntigravityWorkspaces(paths []string, convFallback string, steps []tr
 
 func antigravityCallPaths(args map[string]any) []string {
 	var out []string
-	for _, k := range []string{"TargetFile", "AbsolutePath", "Path", "cwd", "Cwd", "where"} {
+	for _, k := range []string{"TargetFile", "AbsolutePath", "Path", "SearchDirectory", "DirectoryPath", "SearchPath", "file_path", "filePath", "path", "cwd", "Cwd", "where"} {
 		if s, ok := args[k].(string); ok && s != "" {
 			var decoded string
 			if strings.HasPrefix(s, `"`) && json.Unmarshal([]byte(s), &decoded) == nil {
@@ -561,11 +564,13 @@ func latestToolFailureFromSteps(steps []transcriptStep) string {
 		if step.Type != "GENERIC" {
 			continue
 		}
-		body := step.Content
-		if !isAntigravityToolFailure(body) {
+		if !isAntigravityToolFailureStep(step) {
 			return ""
 		}
-		return extractAntigravityToolOutput(body)
+		if out := extractAntigravityToolOutput(step.Content); out != "" {
+			return out
+		}
+		return strings.TrimSpace(step.Error)
 	}
 	return ""
 }
@@ -622,11 +627,10 @@ func latestSearchFromSteps(steps []transcriptStep) (query, out string) {
 			return "", ""
 		}
 		if step.Type == "GENERIC" {
-			body := step.Content
-			if isAntigravityToolFailure(body) {
+			if isAntigravityToolFailureStep(step) {
 				return "", ""
 			}
-			if extracted := extractAntigravityToolOutput(body); extracted != "" {
+			if extracted := extractAntigravityToolOutput(step.Content); extracted != "" {
 				outs = append(outs, extracted)
 			}
 			continue
@@ -668,6 +672,16 @@ func antigravitySearchWhisperBlock(dir string, steps []transcriptStep, convID, w
 	return strings.TrimSpace(buf.String())
 }
 
+func isAntigravityToolFailureStep(step transcriptStep) bool {
+	if step.Status == "ERROR" || strings.TrimSpace(step.Error) != "" {
+		return true
+	}
+	if step.ExitCode != nil {
+		return *step.ExitCode != 0
+	}
+	return isAntigravityToolFailure(step.Content)
+}
+
 func isAntigravityToolFailure(body string) bool {
 	for _, prefix := range []string{exitedWithCode, commandExitedWithCode} {
 		if strings.Contains(body, prefix) {
@@ -688,10 +702,13 @@ func latestToolStepSucceededFromSteps(steps []transcriptStep) bool {
 		if step.Type != "GENERIC" {
 			continue
 		}
-		body := step.Content
-		if isAntigravityToolFailure(body) {
+		if isAntigravityToolFailureStep(step) {
 			return false
 		}
+		if step.ExitCode != nil {
+			return true
+		}
+		body := step.Content
 		return strings.Contains(body, exitedWithCode+" 0.") ||
 			strings.Contains(body, exitedWithCode+" 0\n") ||
 			strings.Contains(body, commandExitedWithCode+" 0.") ||
