@@ -2379,8 +2379,12 @@ func TestCompactionCheckpointClosureAndAsyncRunner(t *testing.T) {
 				{Role: "user", Text: "Fix widget rendering", Time: t0},
 				{Role: sources.RoleEdit, Text: "/tmp/pr_body.md\n-a\n+b", Time: t0.Add(time.Minute)},
 				{Role: sources.RoleWrote, Text: tmpFile + "\nhello", Time: t0.Add(2 * time.Minute)},
+				{Role: sources.RoleWrote, Text: `C:\Users\RUNNER~1\AppData\Local\Temp\win_scratch.md` + "\nhello", Time: t0.Add(2*time.Minute + 30*time.Second)},
 				{Role: sources.RoleEdit, Text: ws + "/pkg/widget.go\n-x\n+y", Time: t0.Add(3 * time.Minute)},
 			},
+		}
+		if !isExternalTempScratchPath(`C:\Users\RUNNER~1\AppData\Local\Temp\pr_body.md`, ws) {
+			t.Fatal("expected Windows Temp path excluded")
 		}
 		c := ExtractCompactionContext(s, ExtractOptions{Workspace: ws})
 		if len(c.Modified) != 1 || c.Modified[0].Text != "pkg/widget.go" {

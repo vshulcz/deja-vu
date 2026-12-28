@@ -758,7 +758,11 @@ func isExternalTempScratchPath(norm, workspace string) bool {
 			return true
 		}
 	}
-	tmpDir := strings.ToLower(strings.TrimRight(filepath.ToSlash(os.TempDir()), "/"))
+	if strings.Contains(low, "/appdata/local/temp/") {
+		return true
+	}
+	tmpSlash := stripDriveLetterPrefix(strings.ReplaceAll(strings.TrimSpace(os.TempDir()), `\`, "/"))
+	tmpDir := strings.ToLower(strings.TrimRight(tmpSlash, "/"))
 	return tmpDir != "" && strings.HasPrefix(low, tmpDir+"/")
 }
 

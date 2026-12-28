@@ -420,9 +420,6 @@ func hitMentionsExperienceSubject(h search.Hit, subject string) bool {
 	return false
 }
 
-// applyExperienceSupersession annotates and stably demotes hits whose queried
-// subject was later abandoned in a newer session of the same project. It does
-// not change demoted counts reserved for user-marked rejections.
 func collectProjectSupersessionItems(dir, qLow string, tokens, projs []string, hits []search.Hit) map[string][]index.ExperienceItem {
 	byProj := make(map[string][]index.ExperienceItem, len(projs))
 	for _, proj := range projs {
@@ -482,6 +479,9 @@ func matchSupersedingExperience(h search.Hit, items []index.ExperienceItem) (ind
 	return index.ExperienceItem{}, false
 }
 
+// applyExperienceSupersession annotates and stably demotes hits whose queried
+// subject was later abandoned in a newer session of the same project. It does
+// not change demoted counts reserved for user-marked rejections.
 func applyExperienceSupersession(dir, q string, hits []search.Hit) {
 	if len(hits) == 0 || strings.TrimSpace(q) == "" {
 		return

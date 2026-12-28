@@ -49,13 +49,6 @@ func hasRecallDecisionPivot(s string) bool {
 	return false
 }
 
-// attachAnswers puts the decision next to the question.
-//
-// A recall query describes a symptom, so the user turn wins on term overlap and
-// its snippet restates what the caller already knows. Search cannot fix this on
-// its own: it returns only the messages that matched, so the reply that resolved
-// the session is not in memory at that point. Here the index is at hand, so the
-// session is read back and the reply carried along.
 func attachAnswerFromSession(h *search.Hit, full model.Session, queryText, matchedUser string) {
 	for mi, m := range full.Messages {
 		if m.Role != "user" || m.Text != matchedUser {
@@ -137,6 +130,13 @@ func findMatchedUserMessage(h *search.Hit) string {
 	return ""
 }
 
+// attachAnswers puts the decision next to the question.
+//
+// A recall query describes a symptom, so the user turn wins on term overlap and
+// its snippet restates what the caller already knows. Search cannot fix this on
+// its own: it returns only the messages that matched, so the reply that resolved
+// the session is not in memory at that point. Here the index is at hand, so the
+// session is read back and the reply carried along.
 func attachAnswers(dir string, hits []search.Hit, o search.Options) {
 	type pending struct {
 		hitIdx      int
