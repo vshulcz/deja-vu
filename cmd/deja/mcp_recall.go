@@ -56,6 +56,87 @@ func hasRecallDecisionPivot(s string) bool {
 // its own: it returns only the messages that matched, so the reply that resolved
 // the session is not in memory at that point. Here the index is at hand, so the
 // session is read back and the reply carried along.
+func attachAnswerFromSession(h *search.Hit, full model.Session, queryText, matchedUser string) {
+	for mi, m := range full.Messages {
+		if m.Role != "user" || m.Text != matchedUser {
+			continue
+		}
+		origAns := search.AnswerAfter(full.Messages, mi)
+		about := contentWords(queryText)
+		for w := range contentWords(matchedUser) {
+			about[w] = true
+		}
+		for w := range contentWords(origAns) {
+			about[w] = true
+		}
+		pivAns := ""
+		sawLaterUser := false
+		limit := min(len(full.Messages), mi+64)
+		for mj := mi + 1; mj < limit; mj++ {
+			msg := full.Messages[mj]
+			if msg.Role == "user" {
+				sawLaterUser = true
+				continue
+			}
+			if !sawLaterUser || msg.Role != "assistant" || !hasRecallDecisionPivot(msg.Text) {
+				continue
+			}
+			if len(about) > 0 && !sharesAWord(contentWords(msg.Text), about) {
+				continue
+			}
+			if cand := search.DecisionText(msg.Text); cand != "" {
+				pivAns = cand
+			}
+		}
+		if pivAns != "" {
+			if slices.ContainsFunc(h.Snippets, func(sn string) bool { return strings.Contains(sn, pivAns) }) {
+				break
+			}
+			replaced := false
+			if origAns != "" {
+				for k, sn := range h.Snippets {
+					if strings.HasPrefix(sn, search.UserRuleLabel) {
+						continue
+					}
+					plain := strings.TrimPrefix(sn, "→ ")
+					if strings.Contains(sn, origAns) || (plain != "" && strings.Contains(origAns, plain)) {
+						h.Snippets[k] = "→ " + pivAns
+						replaced = true
+						break
+					}
+				}
+			}
+			if !replaced {
+				if len(h.Snippets) < 3 {
+					h.Snippets = append(h.Snippets, "→ "+pivAns)
+				} else if last := len(h.Snippets) - 1; !strings.HasPrefix(h.Snippets[last], search.UserRuleLabel) {
+					h.Snippets[last] = "→ " + pivAns
+				}
+			}
+		} else if origAns != "" && len(h.Snippets) < 3 {
+			h.Snippets = append(h.Snippets, "→ "+origAns)
+		}
+		break
+	}
+}
+
+func findMatchedUserMessage(h *search.Hit) string {
+	quoted := h.QuotedMessages()
+	if len(quoted) > 0 {
+		for _, m := range h.Session.Messages {
+			if m.Role == "user" && slices.Contains(quoted, m.Text) {
+				return m.Text
+			}
+		}
+	}
+	for _, m := range h.Session.Messages {
+		if m.Role == "user" {
+			return m.Text
+		}
+	}
+	return ""
+}
+
 func attachAnswers(dir string, hits []search.Hit, o search.Options) {
 	type pending struct {
 		hitIdx      int
@@ -69,69 +150,6 @@ func attachAnswers(dir string, hits []search.Hit, o search.Options) {
 		"command":            true,
 		index.RoleStubOthers: true,
 	}
-	attachFrom := func(h *search.Hit, full model.Session, matchedUser string) {
-		for mi, m := range full.Messages {
-			if m.Role != "user" || m.Text != matchedUser {
-				continue
-			}
-			origAns := search.AnswerAfter(full.Messages, mi)
-			about := contentWords(o.Query)
-			for w := range contentWords(matchedUser) {
-				about[w] = true
-			}
-			for w := range contentWords(origAns) {
-				about[w] = true
-			}
-			pivAns := ""
-			sawLaterUser := false
-			limit := min(len(full.Messages), mi+64)
-			for mj := mi + 1; mj < limit; mj++ {
-				msg := full.Messages[mj]
-				if msg.Role == "user" {
-					sawLaterUser = true
-					continue
-				}
-				if !sawLaterUser || msg.Role != "assistant" || !hasRecallDecisionPivot(msg.Text) {
-					continue
-				}
-				if len(about) > 0 && !sharesAWord(contentWords(msg.Text), about) {
-					continue
-				}
-				if cand := search.DecisionText(msg.Text); cand != "" {
-					pivAns = cand
-				}
-			}
-			if pivAns != "" {
-				if slices.ContainsFunc(h.Snippets, func(sn string) bool { return strings.Contains(sn, pivAns) }) {
-					break
-				}
-				replaced := false
-				if origAns != "" {
-					for k, sn := range h.Snippets {
-						if strings.HasPrefix(sn, search.UserRuleLabel) {
-							continue
-						}
-						plain := strings.TrimPrefix(sn, "→ ")
-						if strings.Contains(sn, origAns) || (plain != "" && strings.Contains(origAns, plain)) {
-							h.Snippets[k] = "→ " + pivAns
-							replaced = true
-							break
-						}
-					}
-				}
-				if !replaced {
-					if len(h.Snippets) < 3 {
-						h.Snippets = append(h.Snippets, "→ "+pivAns)
-					} else if last := len(h.Snippets) - 1; !strings.HasPrefix(h.Snippets[last], search.UserRuleLabel) {
-						h.Snippets[last] = "→ " + pivAns
-					}
-				}
-			} else if origAns != "" && len(h.Snippets) < 3 {
-				h.Snippets = append(h.Snippets, "→ "+origAns)
-			}
-			break
-		}
-	}
 	var want []index.Identity
 	var pend []pending
 	seen := map[string]bool{}
@@ -140,24 +158,7 @@ func attachAnswers(dir string, hits []search.Hit, o search.Options) {
 		if len(h.Snippets) == 0 || len(h.Snippets) > 3 {
 			continue
 		}
-		var matchedUser string
-		quoted := h.QuotedMessages()
-		if len(quoted) > 0 {
-			for _, m := range h.Session.Messages {
-				if m.Role == "user" && slices.Contains(quoted, m.Text) {
-					matchedUser = m.Text
-					break
-				}
-			}
-		}
-		if matchedUser == "" {
-			for _, m := range h.Session.Messages {
-				if m.Role == "user" {
-					matchedUser = m.Text
-					break
-				}
-			}
-		}
+		matchedUser := findMatchedUserMessage(h)
 		if matchedUser == "" {
 			continue
 		}
@@ -165,7 +166,7 @@ func attachAnswers(dir string, hits []search.Hit, o search.Options) {
 			ep, ok, err := index.FindForRecallConclusions(dir, h.Session, []string{matchedUser}, 1, false, roles)
 			if err == nil && ok {
 				ep = cutSession(ep, o)
-				attachFrom(h, ep, matchedUser)
+				attachAnswerFromSession(h, ep, o.Query, matchedUser)
 				continue
 			}
 		}
@@ -194,7 +195,7 @@ func attachAnswers(dir string, hits []search.Hit, o search.Options) {
 			continue
 		}
 		full = cutSession(full, o)
-		attachFrom(h, full, p.matchedUser)
+		attachAnswerFromSession(h, full, o.Query, p.matchedUser)
 	}
 }
 
@@ -868,7 +869,7 @@ func recallActiveInvariantsBlock(dir, q string, hits []search.Hit) string {
 			continue
 		}
 		rep := strings.TrimSpace(it.Replacement)
-		if it.Kind != index.ExperienceSettled && !(it.Kind == index.ExperienceAbandoned && rep != "") {
+		if it.Kind != index.ExperienceSettled && (it.Kind != index.ExperienceAbandoned || rep == "") {
 			continue
 		}
 		relevant := experienceSubjectMatchesQuery(qLow, tokens, it.Subject) ||

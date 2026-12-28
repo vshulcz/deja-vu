@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -2312,17 +2313,12 @@ func TestUnanchoredAbandonedCompactionAnchorAndExcludeIDs(t *testing.T) {
 	if syncedID == "" {
 		t.Fatalf("expected imported session with OrigID=%s in metas=%+v", srcID, metas)
 	}
-	contains := func(list []string, want string) bool {
-		for _, v := range list {
-			if v == want {
-				return true
-			}
-		}
-		return false
-	}
 	got := activeExcludeIDs(idxDir, srcID)
-	if !contains(got, srcID) || !contains(got, syncedID) || !contains(got, migID) {
+	if !slices.Contains(got, srcID) || !slices.Contains(got, syncedID) || !slices.Contains(got, migID) {
 		t.Fatalf("activeExcludeIDs(%s) = %v; want %s, %s, and %s", srcID, got, srcID, syncedID, migID)
+	}
+	if !isUnanchoredSingleSessionAbandoned(index.ExperienceItem{Kind: index.ExperienceAbandoned, Subject: "memory", Sessions: 2, Why: "prose fragment"}) {
+		t.Fatal("expected generic stopword abandoned item to stay filtered across migrated twins")
 	}
 	// Disclaimer sealing: emitHandoffResponse preserves pre-framed compact recall without double-wrapping.
 	_ = sealRecallForSession(idxDir, srcID, "first recall")

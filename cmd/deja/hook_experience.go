@@ -411,8 +411,8 @@ func formatExperienceRadarBlockFiltered(items []index.ExperienceItem, seen map[s
 
 // experienceRadarBlock formats a compact (<=360B) peripheral memory radar of
 // settled project lessons and concepts.
-func experienceRadarBlock(dir string, allowedProjects []string, excludeIDs ...string) string {
-	return formatExperienceRadarBlock(experienceRadarItems(dir, "", allowedProjects), excludeIDs...)
+func experienceRadarBlock(dir string, allowedProjects []string) string {
+	return formatExperienceRadarBlock(experienceRadarItems(dir, "", allowedProjects))
 }
 
 func compactionExperienceRadarBlock(dir string, allowedProjects []string, data model.CompactionContext, excludeIDs ...string) string {
@@ -448,7 +448,7 @@ func hasCodeExperienceFile(files []string) bool {
 }
 
 func isUnanchoredSingleSessionConcept(it index.ExperienceItem) bool {
-	return it.Kind == index.ExperienceConcept && it.Sessions < 2 && len(it.Symbols) == 0 && !hasCodeExperienceFile(it.Files)
+	return it.Kind == index.ExperienceConcept && it.Sessions < 2 && len(it.Symbols) == 0 && len(it.Files) > 0 && !hasCodeExperienceFile(it.Files)
 }
 
 func experienceFilesTouchPaths(itemFiles, targetPaths []string) bool {
@@ -1121,22 +1121,25 @@ func isProseOrQuotedExperienceSpan(s string) bool {
 	}
 	for _, r := range s {
 		if unicode.Is(unicode.Cyrillic, r) {
-			return !(len(fields) == 1 && strings.ContainsAny(s, "_/\\:-+@"))
+			return len(fields) != 1 || !strings.ContainsAny(s, "_/\\:-+@")
 		}
 	}
 	return false
 }
 
 func isUnanchoredSingleSessionAbandoned(it index.ExperienceItem) bool {
-	if it.Kind != index.ExperienceAbandoned || it.Sessions >= 2 {
+	if it.Kind != index.ExperienceAbandoned {
 		return false
 	}
 	sub := strings.TrimSpace(it.Subject)
-	rep := strings.TrimSpace(it.Replacement)
-	if rep == "" {
+	if len(it.Symbols) == 0 && isGenericExperienceStopSubject(sub) {
 		return true
 	}
-	if len(it.Symbols) == 0 && isGenericExperienceStopSubject(sub) {
+	if it.Sessions >= 2 {
+		return false
+	}
+	rep := strings.TrimSpace(it.Replacement)
+	if rep == "" {
 		return true
 	}
 	if len(it.Symbols) == 0 && (isProseOrQuotedExperienceSpan(sub) || isProseOrQuotedExperienceSpan(rep)) {

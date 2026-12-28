@@ -254,48 +254,52 @@ func liveSessionIDs(dir string) map[string]bool {
 }
 
 func activeExcludeIDs(dir, sessionID string) []string {
-	if sid := strings.TrimSpace(sessionID); sid != "" {
-		seen := map[string]bool{sid: true}
-		out := []string{sid}
-		add := func(id string) {
-			id = strings.TrimSpace(id)
-			if id == "" || seen[id] {
-				return
-			}
-			seen[id] = true
-			out = append(out, id)
-		}
-		if dir != "" {
-			for lid := range askerLineage(dir, sid, "") {
-				add(lid)
-			}
-			base := append([]string(nil), out...)
-			if metas, err := index.AllMetaShared(dir); err == nil {
-				for _, lid := range base {
-					migSuffix := ""
-					if len(lid) >= 8 {
-						migSuffix = "_" + lid[:8]
-					}
-					for _, m := range metas {
-						if m.OrigID == lid {
-							add(m.ID)
-							continue
-						}
-						if m.ID == lid && m.OrigID != "" {
-							add(m.OrigID)
-							continue
-						}
-						if migSuffix != "" && strings.Contains(m.ID, "_mig_") && strings.HasSuffix(m.ID, migSuffix) {
-							add(m.ID)
-						}
-					}
-				}
-			}
-		}
-		sort.Strings(out)
-		return out
+	sid := strings.TrimSpace(sessionID)
+	if sid == "" {
+		return mergeExcludeIDs(nil, liveSessionIDs(dir))
 	}
-	return mergeExcludeIDs(nil, liveSessionIDs(dir))
+	seen := map[string]bool{sid: true}
+	out := []string{sid}
+	add := func(id string) {
+		id = strings.TrimSpace(id)
+		if id == "" || seen[id] {
+			return
+		}
+		seen[id] = true
+		out = append(out, id)
+	}
+	if dir != "" {
+		for lid := range askerLineage(dir, sid, "") {
+			add(lid)
+		}
+		base := append([]string(nil), out...)
+		addMetaLineageIDs(dir, base, add)
+	}
+	sort.Strings(out)
+	return out
+}
+
+func addMetaLineageIDs(dir string, base []string, add func(string)) {
+	metas, err := index.AllMetaShared(dir)
+	if err != nil {
+		return
+	}
+	for _, lid := range base {
+		migSuffix := ""
+		if len(lid) >= 8 {
+			migSuffix = "_" + lid[:8]
+		}
+		for _, m := range metas {
+			switch {
+			case m.OrigID == lid:
+				add(m.ID)
+			case m.ID == lid && m.OrigID != "":
+				add(m.OrigID)
+			case migSuffix != "" && strings.Contains(m.ID, "_mig_") && strings.HasSuffix(m.ID, migSuffix):
+				add(m.ID)
+			}
+		}
+	}
 }
 
 func mergeExcludeIDs(base []string, live map[string]bool) []string {

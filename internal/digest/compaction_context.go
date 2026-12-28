@@ -1326,7 +1326,7 @@ func splitTopLevelAnd(s string) []string {
 func splitUnquotedDashDash(s string) (prefix, rest string, ok bool) {
 	var quote byte
 	escaped := false
-	for i := 0; i < len(s); i++ {
+	for i := range len(s) {
 		ch := s[i]
 		if escaped {
 			escaped = false
@@ -1682,11 +1682,10 @@ func extractDeadEnds(s model.Session, window []model.Message, verdicts map[strin
 		return true
 	}
 	var rev []model.ContextFact
-	for i := len(window) - 1; i >= 0; i-- {
+	for i, m := range slices.Backward(window) {
 		if len(rev) >= maxItems {
 			break
 		}
-		m := window[i]
 		ref := contextRef(s, m)
 		switch m.Role {
 		case sources.RoleCommand:
@@ -2191,7 +2190,7 @@ func ReconcileCheckpointCommitted(data *model.CompactionContext, committed map[s
 	}
 	cp := data.Checkpoint[inFlightIdx]
 	var stillInFlight, newlyCommitted []string
-	for _, part := range strings.Split(cp.Text, ", ") {
+	for part := range strings.SplitSeq(cp.Text, ", ") {
 		p := strings.TrimSpace(part)
 		if p == "" {
 			continue
@@ -2207,15 +2206,17 @@ func ReconcileCheckpointCommitted(data *model.CompactionContext, committed map[s
 	}
 	if verifiedIdx >= 0 {
 		existing := strings.Split(data.Checkpoint[verifiedIdx].Text, ", ")
-		seen := make(map[string]bool, len(existing)+len(newlyCommitted))
+		seen := make(map[string]bool)
 		var merged []string
-		for _, part := range append(existing, newlyCommitted...) {
-			p := strings.TrimSpace(part)
-			if p == "" || seen[p] {
-				continue
+		for _, list := range [][]string{existing, newlyCommitted} {
+			for _, part := range list {
+				p := strings.TrimSpace(part)
+				if p == "" || seen[p] {
+					continue
+				}
+				seen[p] = true
+				merged = append(merged, p)
 			}
-			seen[p] = true
-			merged = append(merged, p)
 		}
 		data.Checkpoint[verifiedIdx].Text = strings.Join(merged, ", ")
 	} else {

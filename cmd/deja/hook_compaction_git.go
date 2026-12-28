@@ -283,7 +283,7 @@ func reconcileCommittedInFlight(root string, data *model.CompactionContext) {
 		if cp.Status != "in_flight" {
 			continue
 		}
-		for _, part := range strings.Split(cp.Text, ", ") {
+		for part := range strings.SplitSeq(cp.Text, ", ") {
 			p := strings.TrimSpace(part)
 			if p == "" || seen[p] || !safeGitRelativePath(p) || modTimes[p].IsZero() {
 				continue

@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -54,10 +55,8 @@ func validatePromoteTarget(target string) error {
 	if strings.ContainsAny(target, `/\`) || strings.Contains(target, "..") {
 		return fmt.Errorf("rules promote: invalid --target %q — allowed: %s", target, strings.Join(promoteTargetNames, ", "))
 	}
-	for _, allowed := range promoteTargetNames {
-		if target == allowed {
-			return nil
-		}
+	if slices.Contains(promoteTargetNames, target) {
+		return nil
 	}
 	return fmt.Errorf("rules promote: invalid --target %q — allowed: %s", target, strings.Join(promoteTargetNames, ", "))
 }
@@ -351,8 +350,7 @@ func orientRulePromotionNudge(dir, cwd string, projects []string) string {
 		root = cwd
 	}
 	ledgerKey := "rule-promote:" + hookengine.SeenKey(strings.ToLower(strings.TrimSpace(projects[0])))
-	for i := len(cands) - 1; i >= 0; i-- {
-		c := cands[i]
+	for _, c := range slices.Backward(cands) {
 		if c.Kind != "rule" || c.SessionCount < 3 || c.DraftRule == "" {
 			continue
 		}

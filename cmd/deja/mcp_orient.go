@@ -1183,7 +1183,7 @@ func orientProjectOpenFriction(dir string, projects, fixes []string, activation 
 		if covered {
 			continue
 		}
-		out = append(out, fmt.Sprintf("`%s` · %s", truncateToolLine(raw, 80), pluralSessions(len(wall.Sessions))))
+		out = append(out, "`"+truncateToolLine(raw, 80)+"` · "+pluralSessions(len(wall.Sessions)))
 		if len(out) >= 2 {
 			break
 		}

@@ -13,8 +13,9 @@ import (
 	"github.com/vshulcz/deja-vu/internal/policy"
 )
 
-func seedRecurringRuleSessions(t *testing.T, rel, projDir string) {
+func seedRecurringRuleSessions(t *testing.T, projDir string) {
 	t.Helper()
+	const rel = "-work-alpha"
 	claudeRoot := os.Getenv("DEJA_CLAUDE_ROOT")
 	ruleCases := []struct {
 		id, open, corr string
@@ -44,7 +45,7 @@ func TestClusterRecurringRuleCandidatesThreeVsTwoSessions(t *testing.T) {
 		t.Fatal(err)
 	}
 	const rel = "-work-alpha"
-	seedRecurringRuleSessions(t, rel, projDir)
+	seedRecurringRuleSessions(t, projDir)
 
 	claudeRoot := os.Getenv("DEJA_CLAUDE_ROOT")
 	for i, tc := range []struct{ id, open string }{
@@ -111,7 +112,7 @@ func TestRulesPromoteDryRunAtomicWriteAndIdempotency(t *testing.T) {
 	projDir := filepath.Join(t.TempDir(), "alpha")
 	initTestGitRepo(t, projDir)
 	t.Chdir(projDir)
-	seedRecurringRuleSessions(t, "-work-alpha", projDir)
+	seedRecurringRuleSessions(t, projDir)
 
 	cands := runCandidatesJSON(t)
 	idx := 0
@@ -131,8 +132,8 @@ func TestRulesPromoteDryRunAtomicWriteAndIdempotency(t *testing.T) {
 		t.Fatalf("dry-run promote failed: %v", err)
 	}
 	var dry rulesPromoteJSON
-	if err := json.Unmarshal([]byte(dryOut), &dry); err != nil {
-		t.Fatalf("dry-run JSON parse failed: %v\n%s", err, dryOut)
+	if uerr := json.Unmarshal([]byte(dryOut), &dry); uerr != nil {
+		t.Fatalf("dry-run JSON parse failed: %v\n%s", uerr, dryOut)
 	}
 	if !dry.DryRun || dry.Written || dry.AlreadyPresent || dry.Target != "AGENTS.md" {
 		t.Fatalf("unexpected dry-run result: %+v", dry)
@@ -146,8 +147,8 @@ func TestRulesPromoteDryRunAtomicWriteAndIdempotency(t *testing.T) {
 		t.Fatalf("promote write failed: %v", err)
 	}
 	var wr rulesPromoteJSON
-	if err := json.Unmarshal([]byte(writeOut), &wr); err != nil {
-		t.Fatalf("promote JSON parse failed: %v\n%s", err, writeOut)
+	if uerr := json.Unmarshal([]byte(writeOut), &wr); uerr != nil {
+		t.Fatalf("promote JSON parse failed: %v\n%s", uerr, writeOut)
 	}
 	if !wr.Written || wr.AlreadyPresent || wr.DryRun {
 		t.Fatalf("unexpected write result: %+v", wr)
@@ -166,8 +167,8 @@ func TestRulesPromoteDryRunAtomicWriteAndIdempotency(t *testing.T) {
 		t.Fatalf("idempotent promote failed: %v", err)
 	}
 	var idem rulesPromoteJSON
-	if err := json.Unmarshal([]byte(idemOut), &idem); err != nil {
-		t.Fatalf("idempotent JSON parse failed: %v\n%s", err, idemOut)
+	if uerr := json.Unmarshal([]byte(idemOut), &idem); uerr != nil {
+		t.Fatalf("idempotent JSON parse failed: %v\n%s", uerr, idemOut)
 	}
 	if !idem.AlreadyPresent || idem.Written {
 		t.Fatalf("expected already_present=true written=false, got %+v", idem)
@@ -205,7 +206,7 @@ func TestOrientRulePromotionNudgeOneShotAndSuppressedWhenPresent(t *testing.T) {
 		candidateEnv(t)
 		projDir := filepath.Join(t.TempDir(), "alpha")
 		initTestGitRepo(t, projDir)
-		seedRecurringRuleSessions(t, "-work-alpha", projDir)
+		seedRecurringRuleSessions(t, projDir)
 
 		dir := index.DefaultDir()
 		if err := index.Ensure(dir, "", true, nil); err != nil {
@@ -225,7 +226,7 @@ func TestOrientRulePromotionNudgeOneShotAndSuppressedWhenPresent(t *testing.T) {
 		candidateEnv(t)
 		projDir := filepath.Join(t.TempDir(), "alpha")
 		initTestGitRepo(t, projDir)
-		seedRecurringRuleSessions(t, "-work-alpha", projDir)
+		seedRecurringRuleSessions(t, projDir)
 		if err := os.WriteFile(filepath.Join(projDir, "AGENTS.md"), []byte("## Standing Rules\n\n- Always run go test with -race flag\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}

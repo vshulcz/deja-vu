@@ -1808,7 +1808,7 @@ func TestAntigravityInvocationZeroAfterCheckpointDoesNotDoubleInjectSessionStart
 		if err := json.Unmarshal(out.Bytes(), &resp); err != nil {
 			t.Fatalf("decode response %q: %v", out.String(), err)
 		}
-		var msgs []string
+		msgs := make([]string, 0, len(resp.InjectSteps))
 		for _, s := range resp.InjectSteps {
 			msgs = append(msgs, s.EphemeralMessage)
 		}
