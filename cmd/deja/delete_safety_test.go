@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/vshulcz/deja-vu/internal/index"
+	"github.com/vshulcz/deja-vu/internal/model"
 	"github.com/vshulcz/deja-vu/internal/search"
 )
 
@@ -151,5 +152,50 @@ func TestCLIStoreRunTimesOut(t *testing.T) {
 	}
 	if elapsed >= 1500*time.Millisecond {
 		t.Fatalf("cliStore.run did not respect cliStoreTimeout (took %s, err=%v)", elapsed, err)
+	}
+}
+
+// A session id goes into glob patterns and joined paths, so one that could
+// widen a glob or leave the session's directory names no companions.
+func TestDeleteCompanionsRefuseUnsafeIDs(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("DEJA_CODEX_ROOT", filepath.Join(home, ".codex"))
+	t.Setenv("DEJA_CURSOR_CLI_ROOT", filepath.Join(home, ".cursor"))
+	// Companions that a widened glob or a parent reference would reach.
+	writeFile(t, filepath.Join(home, ".codex", "sessions", "2026", "01", "02", "rollout-x-other.jsonl"), "{}\n")
+	writeFile(t, filepath.Join(home, ".cursor", "chats", "h", "other", "store.db"), "db")
+	writeFile(t, filepath.Join(home, "secret"), "x")
+	for _, id := range []string{"", "*", "?", "[o]ther", "other]", "../secret", `..\secret`, "a/b", `a\b`} {
+		for _, harness := range []string{"codex", "qwen", "cursor", "antigravity"} {
+			s := model.Session{Harness: harness, ID: id, Path: filepath.Join(home, ".cursor", "chats", "h", "x", "x.jsonl")}
+			if got := companions(s); len(got) != 0 {
+				t.Errorf("%s id %q: companions %v", harness, id, got)
+			}
+		}
+	}
+}
+
+// A root containing [ or ] is not a glob: a valid id's companions under
+// such a directory are still found.
+func TestDeleteCompanionsFoundUnderBracketedRoot(t *testing.T) {
+	home := filepath.Join(t.TempDir(), "[test]")
+	t.Setenv("HOME", home)
+	t.Setenv("DEJA_CODEX_ROOT", filepath.Join(home, ".codex"))
+	t.Setenv("DEJA_CURSOR_CLI_ROOT", filepath.Join(home, ".cursor"))
+	id := "cf555555-f21f-4493-b8f8-7eaf2c0a80d4"
+	rollout := filepath.Join(home, ".codex", "sessions", "2026", "01", "02", "rollout-2026-01-02T10-00-00-"+id+".jsonl")
+	archived := filepath.Join(home, ".codex", "archived_sessions", "rollout-2026-01-02T10-00-00-"+id+".jsonl.gz")
+	store := filepath.Join(home, ".cursor", "chats", "42802a0c", id, "store.db")
+	for _, p := range []string{rollout, archived, store} {
+		writeFile(t, p, "x")
+	}
+	got := companions(model.Session{Harness: "codex", ID: id, Path: rollout})
+	if len(got) != 1 || got[0] != archived {
+		t.Errorf("codex companions %v, want [%s]", got, archived)
+	}
+	got = companions(model.Session{Harness: "cursor", ID: id, Path: filepath.Join(home, ".cursor", "projects", "p", "agent-transcripts", id, id+".jsonl")})
+	if len(got) != 1 || got[0] != filepath.Dir(store) {
+		t.Errorf("cursor companions %v, want [%s]", got, filepath.Dir(store))
 	}
 }

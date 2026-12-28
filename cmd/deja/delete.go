@@ -246,17 +246,22 @@ func sessionDir(s model.Session) string {
 // chats/<hash>/<id>/store.db and the transcript is a copy, Antigravity keeps
 // it in conversations/<id>.db beside brain/<id>, and Codex compresses a
 // week-old rollout or archives it.
+//
+// The id is interpolated into paths and glob patterns, so one that could
+// escape the session's own directory or widen a glob names no companions.
 func companions(s model.Session) []string {
+	if !safeCompanionID(s.ID) {
+		return nil
+	}
 	var out []string
 	switch s.Harness {
 	case "codex":
 		for _, root := range sources.CodexRoots() {
 			for _, pattern := range []string{
-				filepath.Join(root, "sessions", "*", "*", "*", "rollout-*"+s.ID+".jsonl*"),
-				filepath.Join(root, "archived_sessions", "rollout-*"+s.ID+".jsonl*"),
+				"sessions/*/*/*/rollout-*" + s.ID + ".jsonl*",
+				"archived_sessions/rollout-*" + s.ID + ".jsonl*",
 			} {
-				m, _ := filepath.Glob(pattern)
-				for _, p := range m {
+				for _, p := range globUnder(root, pattern) {
 					if p != s.Path {
 						out = append(out, p)
 					}
@@ -269,7 +274,7 @@ func companions(s model.Session) []string {
 			out = []string{filepath.Join(filepath.Dir(chats), "subagents", s.ID)}
 		}
 	case "cursor":
-		out, _ = filepath.Glob(filepath.Join(sources.CursorCLIRoot(), "chats", "*", s.ID))
+		out = globUnder(sources.CursorCLIRoot(), "chats/*/"+s.ID)
 	case "antigravity":
 		if root := sessionDir(s); filepath.Base(filepath.Dir(root)) == "brain" {
 			// The conversation database is the session's own, named by its id.
@@ -278,6 +283,28 @@ func companions(s model.Session) []string {
 			out = []string{base + ".db", base + ".db-shm", base + ".db-wal", base + ".pb",
 				filepath.Join(ag, "annotations", s.ID+".pbtxt"), filepath.Join(ag, "implicit", s.ID+".pb")}
 		}
+	}
+	return out
+}
+
+// safeCompanionID reports whether id can name companion files: not empty,
+// no glob metacharacters, no path separators and no parent references, as
+// codexRolloutExists requires.
+func safeCompanionID(id string) bool {
+	return id != "" && !strings.ContainsAny(id, `*?[]\/`) && !strings.Contains(id, "..")
+}
+
+// globUnder matches pattern (slash-separated, relative) below root and
+// returns absolute paths. Matching against the relative pattern keeps a
+// root containing [ or ] from being read as a glob and failing silently.
+func globUnder(root, pattern string) []string {
+	rel, err := fs.Glob(os.DirFS(root), pattern)
+	if err != nil {
+		return nil
+	}
+	out := make([]string, 0, len(rel))
+	for _, r := range rel {
+		out = append(out, filepath.Join(root, filepath.FromSlash(r)))
 	}
 	return out
 }
