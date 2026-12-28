@@ -262,8 +262,9 @@ func collectRuleCandidates(dir string, since time.Duration, limit int, scope []s
 		lastAgent           string
 	}
 	pol := policy.Load()
+	filter := newMetaFilter(pol, policy.ActivationSearch)
 	eligible := func(meta index.SessionMeta) bool {
-		return candidateSession(meta, pol) && (len(scope) == 0 || howProjectMatches(meta.Project, scope))
+		return candidateSessionWith(meta, filter) && (len(scope) == 0 || howProjectMatches(meta.Project, scope))
 	}
 	allMetas, _ := index.AllMetaShared(dir)
 	metaByKey := make(map[string]index.SessionMeta, len(allMetas))
@@ -281,7 +282,7 @@ func collectRuleCandidates(dir string, since time.Duration, limit int, scope []s
 	standKeys := map[string]bool{}
 	err := index.EachRecordInRolesWhere(dir, []string{"user", "assistant", "command", index.RoleEdit}, func(meta index.SessionMeta) bool {
 		cand := eligible(meta)
-		if !cand && (throwawayPath(meta.Path) || throwawayPath(meta.Project)) {
+		if !cand && candidateVisible(meta, filter) && (throwawayPath(meta.Path) || throwawayPath(meta.Project)) {
 			key := meta.Key()
 			if !standKeys[key] {
 				standKeys[key] = true
@@ -413,13 +414,22 @@ func isCorrection(x string) bool {
 // candidateSession drops sessions whose corrections are not the user's: a
 // spawned agent's turns are its parent's words, and a session run from a
 // temporary directory is a test stand or a benchmark, which is where most of
-// the measured noise came from. A path the user's ignore rule covers stays out
-// here as it does everywhere else.
+// the measured noise came from. Trust policy, harness exclusion, project
+// exclusion, and ignore rules stay enforced here as on every other search
+// surface.
 func candidateSession(meta index.SessionMeta, pol policy.Policy) bool {
+	return candidateSessionWith(meta, newMetaFilter(pol, policy.ActivationSearch))
+}
+
+func candidateVisible(meta index.SessionMeta, filter metaFilter) bool {
 	if meta.Kind != "" || sources.IsSubagentPath(meta.Path) {
 		return false
 	}
-	if pol.Ignored(meta.Path, meta.Project) {
+	return filter.allow(meta) && !sources.ExcludedProject(meta.Project)
+}
+
+func candidateSessionWith(meta index.SessionMeta, filter metaFilter) bool {
+	if !candidateVisible(meta, filter) {
 		return false
 	}
 	return !slices.ContainsFunc([]string{meta.Path, meta.Project}, throwawayPath)
